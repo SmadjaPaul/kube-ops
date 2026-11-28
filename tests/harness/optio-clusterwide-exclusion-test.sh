@@ -28,4 +28,8 @@ for namespace in optio pg-shared-restore-drill; do
     echo "OPTIO_CLUSTERWIDE_EXCLUSION=FAIL namespace $namespace is not excluded from clusterwide-dns-kubeapi ($policy)"; exit 1
   fi
 done
+drill_policy="$root/k8s/applications/platform/pg-shared-restore-drill/networkpolicy.yaml"
+if ! yq -e '.spec.egress[].toPorts[]? | select(.rules.dns[]?.matchPattern == "*")' "$drill_policy" >/dev/null; then
+  echo "OPTIO_CLUSTERWIDE_EXCLUSION=FAIL restore drill lacks DNS proxy for FQDN rules"; exit 1
+fi
 echo "OPTIO_CLUSTERWIDE_EXCLUSION=PASS"

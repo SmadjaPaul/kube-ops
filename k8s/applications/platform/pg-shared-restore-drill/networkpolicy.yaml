@@ -26,6 +26,9 @@ spec:
             k8s:k8s-app: kube-dns
       toPorts:
         - ports: [{port: "53", protocol: TCP}, {port: "53", protocol: UDP}]
+          rules:
+            dns:
+              - matchPattern: "*"
     - toEntities: [kube-apiserver]
     - toFQDNs:
         - matchPattern: "*.eu.r2.cloudflarestorage.com"
