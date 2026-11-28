@@ -72,6 +72,7 @@ redis:
 existingSecrets:
   DATABASE_URL: {name: optio-db, key: DATABASE_URL}
   OPTIO_ENCRYPTION_KEY: {name: optio-app, key: OPTIO_ENCRYPTION_KEY}
+  OPTIO_ENCRYPTION_KEY_PREVIOUS: {name: optio-app, key: OPTIO_ENCRYPTION_KEY_PREVIOUS}
   OIDC_CLIENT_ID: {name: optio-oidc, key: OIDC_CLIENT_ID}
   OIDC_CLIENT_SECRET: {name: optio-oidc, key: OIDC_CLIENT_SECRET}
   # Deployment admins (comma-separated sign-in identities), read from a Secret: never in this public repo.

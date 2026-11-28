@@ -64,7 +64,7 @@ patches:
       metadata:
         name: optio-api
         annotations:
-          secret.reloader.stakater.com/reload: "optio-github-app"
+          secret.reloader.stakater.com/reload: "optio-github-app,optio-app"
   # MANDAT 35: 10 repository agents in parallel (upstream default 5; no chart value for it).
   - target: {group: apps, version: v1, kind: Deployment, name: optio-api}
     patch: |-
