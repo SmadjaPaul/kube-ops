@@ -34,6 +34,24 @@ spec:
           args:
             - |
               const { spawnSync } = require('node:child_process');
+              const net = require('node:net');
+              async function waitForDatabase() {
+                const deadline = Date.now() + 1200000;
+                while (Date.now() < deadline) {
+                  const ready = await new Promise((resolve) => {
+                    const socket = net.createConnection({ host: 'pg-shared-restore-rw.pg-shared-restore-drill.svc.cluster.local', port: 5432 });
+                    socket.setTimeout(5000);
+                    socket.once('connect', () => { socket.destroy(); resolve(true); });
+                    socket.once('error', () => { socket.destroy(); resolve(false); });
+                    socket.once('timeout', () => { socket.destroy(); resolve(false); });
+                  });
+                  if (ready) return;
+                  await new Promise((resolve) => setTimeout(resolve, 10000));
+                }
+                throw new Error('restored database unavailable');
+              }
+              async function main() {
+              await waitForDatabase();
               const url = new URL('postgres://pg-shared-restore-rw.pg-shared-restore-drill.svc.cluster.local:5432/optio?sslmode=require');
               url.username = process.env.PGUSER;
               url.password = process.env.PGPASSWORD;
@@ -65,6 +83,8 @@ spec:
               delete env.OPTIO_ENCRYPTION_KEY_PREVIOUS;
               const result = spawnSync('tsx', ['scripts/check-encryption-key.ts'], { env, stdio: 'inherit' });
               process.exit(result.error ? 2 : (result.status ?? 2));
+              }
+              main().catch(() => { console.error('OPTIO_ROTATION_DRILL=FAIL reason=setup_or_database'); process.exit(2); });
           env:
             - {name: HOME, value: /tmp}
             - name: PGUSER
