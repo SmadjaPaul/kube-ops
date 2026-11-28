@@ -44,8 +44,18 @@ spec:
               delete oldKeyEnv.OPTIO_ENCRYPTION_KEY_PREVIOUS;
               const initial = spawnSync('tsx', ['scripts/rotate-encryption-key.ts', '--verify'], { env: oldKeyEnv, stdio: 'inherit' });
               if (initial.error || initial.status !== 0) process.exit(initial.status || 2);
+              const dryRun = spawnSync('tsx', ['scripts/rotate-encryption-key.ts', '--dry-run'], { env, encoding: 'utf8' });
+              if (dryRun.error || dryRun.status !== 0) {
+                console.error('OPTIO_ROTATION_DRILL=FAIL reason=dry_run');
+                process.exit(dryRun.status || 2);
+              }
+              const count = dryRun.stdout.match(/dry run in [^\n]+: (\d+) values would be re-sealed under the new key/);
+              if (!count || Number(count[1]) < 1) {
+                console.error('OPTIO_ROTATION_DRILL=FAIL reason=no_encrypted_values');
+                process.exit(1);
+              }
+              console.log(`OPTIO_ROTATION_DRILL_VALUES=${count[1]}`);
               for (const args of [
-                ['scripts/rotate-encryption-key.ts', '--dry-run'],
                 ['scripts/rotate-encryption-key.ts'],
                 ['scripts/rotate-encryption-key.ts', '--verify'],
               ]) {
