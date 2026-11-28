@@ -34,28 +34,31 @@ spec:
           args:
             - |
               const { spawnSync } = require('node:child_process');
-              const net = require('node:net');
-              async function waitForDatabase() {
+              const postgres = require('postgres');
+              async function waitForDatabase(url) {
                 const deadline = Date.now() + 1200000;
                 while (Date.now() < deadline) {
-                  const ready = await new Promise((resolve) => {
-                    const socket = net.createConnection({ host: 'pg-shared-restore-rw.pg-shared-restore-drill.svc.cluster.local', port: 5432 });
-                    socket.setTimeout(5000);
-                    socket.once('connect', () => { socket.destroy(); resolve(true); });
-                    socket.once('error', () => { socket.destroy(); resolve(false); });
-                    socket.once('timeout', () => { socket.destroy(); resolve(false); });
-                  });
+                  const sql = postgres(url, { max: 1, connect_timeout: 5, ssl: 'require' });
+                  let ready = false;
+                  try {
+                    const rows = await sql`select to_regclass('public.secrets') is not null as ready`;
+                    ready = rows[0]?.ready === true;
+                  } catch (_) {
+                    // Wait for the restored role, database and schema to become available.
+                  } finally {
+                    await sql.end({ timeout: 5 }).catch(() => undefined);
+                  }
                   if (ready) return;
                   await new Promise((resolve) => setTimeout(resolve, 10000));
                 }
                 throw new Error('restored database unavailable');
               }
               async function main() {
-              await waitForDatabase();
               const url = new URL('postgres://pg-shared-restore-rw.pg-shared-restore-drill.svc.cluster.local:5432/optio?sslmode=require');
               url.username = process.env.PGUSER;
               url.password = process.env.PGPASSWORD;
               if (!url.username || !url.password) throw new Error('Missing restored database credentials');
+              await waitForDatabase(url.toString());
               const env = { ...process.env, DATABASE_URL: url.toString() };
               delete env.PGPASSWORD;
               const oldKeyEnv = { ...env, OPTIO_ENCRYPTION_KEY: env.OPTIO_ENCRYPTION_KEY_PREVIOUS };
