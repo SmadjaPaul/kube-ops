@@ -1,0 +1,179 @@
+# Restore drill de la base MySQL (preuve avant la montée 8.4 -> 9.7).
+# Lit le dernier dump logique de backup-logical.yaml (même PVC, aucun secret
+# nouveau), le restaure dans une base jetable 8.4.13 (image de la prod), compte
+# les lignes, rouvre la même datadir en 9.7.4 (montée en place), recompte, puis
+# interroge la prod en lecture avec le compte du CronJob de sauvegarde.
+# Seules les lignes `RESTORE_DRILL=` et `drill:` sont écrites : aucun contenu
+# de table, aucun secret.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: invoice-ninja-mysql-restore-drill
+  namespace: invoice-ninja
+data:
+  lib.sh: |
+    W=/work
+    SOCK=$W/mysqld.sock
+    DUMP=/backup/logical-backups/mysql-latest.sql
+    say() { echo "drill: $*"; }
+    fail() { echo "RESTORE_DRILL=FAIL raison=$1"; exit 1; }
+    start_mysqld() { # $1 = fichier journal d'erreurs
+      mysqld --no-defaults --datadir=$W/data --socket=$SOCK --skip-networking \
+        --mysqlx=OFF --pid-file=$W/mysqld.pid --tmpdir=$W/tmp --secure-file-priv=NULL \
+        --log-error="$1" --performance-schema=OFF --innodb-buffer-pool-size=128M \
+        --max-allowed-packet=256M --disable-log-bin &
+      MYSQLD_PID=$!
+      i=0
+      until mysqladmin --no-defaults -uroot --socket=$SOCK ping --silent >/dev/null 2>&1; do
+        kill -0 "$MYSQLD_PID" 2>/dev/null || return 1
+        i=$((i + 1)); [ "$i" -le 300 ] || return 1
+        sleep 2
+      done
+    }
+    stop_mysqld() {
+      mysql --no-defaults -uroot --socket=$SOCK -e 'SET GLOBAL innodb_fast_shutdown=0' || true
+      mysqladmin --no-defaults -uroot --socket=$SOCK shutdown
+      wait "$MYSQLD_PID" || true
+    }
+    # Écrit "table<TAB>lignes" pour chaque table de ninja dans $1.
+    count_rows() {
+      : > "$1"
+      for t in $(mysql --no-defaults -uroot --socket=$SOCK -N -B -e \
+        "SELECT table_name FROM information_schema.tables WHERE table_schema='ninja' AND table_type='BASE TABLE' ORDER BY 1"); do
+        n=$(mysql --no-defaults -uroot --socket=$SOCK -N -B ninja -e "SELECT COUNT(*) FROM \`$t\`")
+        printf '%s\t%s\n' "$t" "$n" >> "$1"
+      done
+    }
+    total() { awk -F'\t' '{s+=$2} END {print s+0}' "$1"; }
+  restore-84.sh: |
+    set -eu
+    umask 077
+    . /scripts/lib.sh
+    [ -s "$DUMP" ] || fail dump_absent_ou_vide
+    say "dump_octets=$(wc -c < "$DUMP")"
+    mkdir -p $W/data $W/tmp
+    mysqld --no-defaults --initialize-insecure --datadir=$W/data --tmpdir=$W/tmp \
+      --log-error=$W/init-84.err >/dev/null 2>&1 || { tail -n 20 $W/init-84.err; fail initialisation_84; }
+    start_mysqld $W/run-84.err || { tail -n 20 $W/run-84.err; fail demarrage_84; }
+    say "version_84=$(mysql --no-defaults -uroot --socket=$SOCK -N -B -e 'SELECT VERSION()')"
+    mysql --no-defaults -uroot --socket=$SOCK -e 'CREATE DATABASE ninja'
+    mysql --no-defaults -uroot --socket=$SOCK ninja < "$DUMP" 2>$W/restore.err \
+      || { tail -n 5 $W/restore.err | cut -c1-200; fail restauration_dump; }
+    count_rows $W/rows-84.tsv
+    [ -s $W/rows-84.tsv ] || fail aucune_table_restauree
+    say "tables=$(wc -l < $W/rows-84.tsv | tr -d ' ') rows_84=$(total $W/rows-84.tsv)"
+    stop_mysqld
+  upgrade-97.sh: |
+    set -eu
+    umask 077
+    . /scripts/lib.sh
+    start_mysqld $W/run-97.err || { tail -n 20 $W/run-97.err; fail demarrage_97; }
+    i=0
+    until grep -Eq 'Server upgrade from .* to .* completed' $W/run-97.err; do
+      i=$((i + 1)); [ "$i" -le 60 ] || fail montee_97_non_terminee
+      sleep 2
+    done
+    say "upgrade completed version_97=$(mysql --no-defaults -uroot --socket=$SOCK -N -B -e 'SELECT VERSION()')"
+    count_rows $W/rows-97.tsv
+    say "tables=$(wc -l < $W/rows-97.tsv | tr -d ' ') rows_97=$(total $W/rows-97.tsv)"
+    stop_mysqld
+    [ "$(cat $W/rows-84.tsv)" = "$(cat $W/rows-97.tsv)" ] || fail comptes_differents_84_97
+  report.sh: |
+    set -eu
+    . /scripts/lib.sh
+    # MYSQL_PWD vient du secret de la sauvegarde ; si le compte n'a pas le droit
+    # de lire mysql.user, on le note sans échouer le reste.
+    na=$(mysql --no-defaults -h invoice-ninja-mysql -P 3306 -u ninja --protocol=tcp \
+      --connect-timeout=10 -N -B -e "SELECT COUNT(*) FROM mysql.user WHERE plugin='mysql_native_password'" 2>/dev/null) \
+      || na=inconnu_droit_refuse
+    echo "RESTORE_DRILL=PASS tables=$(wc -l < $W/rows-97.tsv | tr -d ' ') rows_84=$(total $W/rows-84.tsv) rows_97=$(total $W/rows-97.tsv) native_password_accounts=$na"
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: invoice-ninja-mysql-restore-drill
+  namespace: invoice-ninja
+spec:
+  schedule: "*/15 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 1800
+      ttlSecondsAfterFinished: 604800
+      template:
+        metadata:
+          labels:
+            # Même étiquette que la sauvegarde : la NetworkPolicy
+            # invoice-ninja-mysql l'admet déjà sur 3306.
+            app.kubernetes.io/name: invoice-ninja-backup
+            app.kubernetes.io/component: restore-drill
+        spec:
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 33
+            runAsGroup: 33
+            fsGroup: 33
+            seccompProfile: { type: RuntimeDefault }
+          # Le PVC de stockage est ReadWriteOnce : même noeud que l'application.
+          affinity:
+            podAffinity:
+              requiredDuringSchedulingIgnoredDuringExecution:
+                - topologyKey: kubernetes.io/hostname
+                  labelSelector:
+                    matchLabels: { app.kubernetes.io/name: invoice-ninja }
+          initContainers:
+            - name: restore-84
+              image: mysql:8.4.13@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902
+              command: [/bin/sh, /scripts/restore-84.sh]
+              securityContext: &sc
+                runAsNonRoot: true
+                runAsUser: 33
+                runAsGroup: 33
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: { drop: [ALL] }
+                seccompProfile: { type: RuntimeDefault }
+              resources: &res
+                requests: { cpu: 100m, memory: 384Mi }
+                limits: { cpu: "1", memory: 1Gi }
+              volumeMounts: &vm
+                - { name: storage, mountPath: /backup, readOnly: true }
+                - { name: work, mountPath: /work }
+                - { name: scripts, mountPath: /scripts, readOnly: true }
+                - { name: tmp, mountPath: /tmp }
+            - name: upgrade-97
+              image: mysql:9.7.4@sha256:1f2ca53a9e94ff9f1f313099fa7dc7fb2f72e180ca5b2ef83574031e451bbbf1
+              command: [/bin/sh, /scripts/upgrade-97.sh]
+              securityContext: *sc
+              resources: *res
+              volumeMounts: *vm
+          containers:
+            - name: report
+              image: mysql:8.4.13@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902
+              command: [/bin/sh, /scripts/report.sh]
+              env:
+                - name: MYSQL_PWD
+                  valueFrom:
+                    secretKeyRef:
+                      name: invoice-ninja-mysql
+                      key: MYSQL_PASSWORD
+              securityContext: *sc
+              resources:
+                requests: { cpu: 25m, memory: 64Mi }
+                limits: { cpu: 300m, memory: 256Mi }
+              volumeMounts: *vm
+          volumes:
+            - name: storage
+              persistentVolumeClaim:
+                claimName: invoice-ninja-storage
+            - name: work
+              emptyDir: { sizeLimit: 4Gi }
+            - name: tmp
+              emptyDir: { sizeLimit: 256Mi }
+            - name: scripts
+              configMap:
+                name: invoice-ninja-mysql-restore-drill
