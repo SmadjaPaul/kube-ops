@@ -51,6 +51,14 @@ disk writes in total. It is not the source of the NVMe bursts: the gains here ar
 | node-exporter | default | Cilium `lxc*` interfaces excluded (per-pod traffic comes from cAdvisor) |
 | Grafana | 60s | histograms and feature toggles dropped |
 
+Lot 2b (PLT-470, 2026-11-29), familles sans lecteur : cAdvisor
+`container_fs_{reads,writes}_total`, `container_memory_{cache,rss,swap}`,
+`container_pressure_memory_*` ; kubelet `prober_probe_duration_seconds_*` ;
+apiserver `etcd_requests_total`, `etcd_request_duration_seconds_{sum,count}`,
+`apiserver_flowcontrol_*_bucket` ; histogrammes de Longhorn (workqueue), Loki
+(taille des messages, index shipper) et Optio (HTTP, coût, jetons). Mesure
+avant : environ 12,5k séries sur 91,5k actives. Mesure après merge : à faire.
+
 Revue 2026-11-23 (« Observabilité utile ») : further drops with no reader
 (scheduler plugin and controller-manager informer histograms, workqueue
 buckets, `kubernetes_feature_enabled`, Longhorn `longhorn_rest_client_*`,

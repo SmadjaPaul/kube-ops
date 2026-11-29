@@ -24,7 +24,7 @@ spec:
       # at target level; their data is not monitored.
       relabelings:
         - sourceLabels: [__meta_kubernetes_namespace]
-          regex: "hindsight-restore-drill|pg-shared-oke-drill"
+          regex: "hindsight-restore-drill|pg-shared-oke-drill|pg-shared-restore-drill"
           action: drop
       metricRelabelings:
         - sourceLabels: [__name__]
