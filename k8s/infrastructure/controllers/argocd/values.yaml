@@ -145,6 +145,15 @@ configs:
         end
       end
       return hs
+    # PLT-586: Argo CD ne connait pas nativement le kind argoproj.io/Rollout.
+    # L'API server met `creationTimestamp: null` dans le template de pods et le
+    # controleur Rollouts ecrit le status : sans exclusion, le diff est toujours
+    # different et l'Application reste OutOfSync. Meme correction que celle que
+    # Argo CD applique nativement aux Deployment/StatefulSet.
+    resource.customizations.ignoreDifferences.argoproj.io_Rollout: |
+      jqPathExpressions:
+        - .spec.template.metadata.creationTimestamp
+        - .status
     dex.config: |
       connectors:
       - config:

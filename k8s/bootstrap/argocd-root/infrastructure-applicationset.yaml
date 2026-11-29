@@ -8,6 +8,8 @@ metadata:
     app.kubernetes.io/managed-by: argocd
   annotations:
     argocd.argoproj.io/sync-wave: '-10'
+    # PLT-586 : le root ne supprime jamais cet ApplicationSet par prune.
+    argocd.argoproj.io/sync-options: Prune=false
 spec:
   # PLT-394 I1-I3 : les dossiers migres vers infra-root (k8s/bootstrap/infra-root) sortent de cette
   # liste dans le meme commit que l'arrivee de leurs Applications (monitoring : I1).

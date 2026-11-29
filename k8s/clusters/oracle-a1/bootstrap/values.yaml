@@ -6,6 +6,42 @@ configs:
     application.resourceTrackingMethod: annotation
     admin.enabled: true
     kustomize.buildOptions: '--enable-helm'
+    # PLT-586: regle de sante Lua pour argoproj.io/Application, identique a celle du
+    # homelab (PLT-396). Elle avait ete perdue a la reprise du bootstrap OKE (PLT-405),
+    # alors que l'ApplicationSet `apps` y cree deja les Applications : sans elle, le
+    # root OKE reste Healthy meme quand une Application enfant est cassee, et les
+    # vagues de sync ne servent plus a rien.
+    resource.customizations.health.argoproj.io_Application: |
+      hs = {status = "Progressing", message = "Waiting for the child Application to be Synced and Healthy"}
+      -- A self-managed Application (root tracks itself) must not wait for its
+      -- own health, or its sync deadlocks until the controller timeout.
+      -- Argo's Lua VM has no string library: exact match, concatenation only.
+      if obj.metadata ~= nil and obj.metadata.annotations ~= nil and obj.metadata.name ~= nil and obj.metadata.namespace ~= nil then
+        local name = obj.metadata.name
+        local self_tid = name .. ":argoproj.io/Application:" .. obj.metadata.namespace .. "/" .. name
+        if obj.metadata.annotations["argocd.argoproj.io/tracking-id"] == self_tid then
+          hs.status = "Healthy"
+          hs.message = "Self-managed Application"
+          return hs
+        end
+      end
+      if obj.status ~= nil and obj.status.health ~= nil and obj.status.sync ~= nil then
+        if obj.status.health.status == "Healthy" and obj.status.sync.status == "Synced" then
+          hs.status = "Healthy"
+          hs.message = obj.status.health.message or ""
+        elseif obj.status.health.status == "Degraded" then
+          hs.status = "Degraded"
+          hs.message = obj.status.health.message or ""
+        end
+      end
+      return hs
+    # PLT-586: meme exclusion que le homelab, Argo CD ne connait pas nativement le
+    # kind argoproj.io/Rollout (creationTimestamp: null dans le template de pods,
+    # status ecrit par le controleur) : sans elle l'Application reste OutOfSync.
+    resource.customizations.ignoreDifferences.argoproj.io_Rollout: |
+      jqPathExpressions:
+        - .spec.template.metadata.creationTimestamp
+        - .status
   params:
     server.insecure: true
     controller.diff.server.side: true

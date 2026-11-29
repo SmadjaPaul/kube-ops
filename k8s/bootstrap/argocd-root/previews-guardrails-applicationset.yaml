@@ -13,6 +13,9 @@ metadata:
   labels:
     app.kubernetes.io/part-of: previews
     app.kubernetes.io/managed-by: argocd
+  annotations:
+    # PLT-586 : le root ne supprime jamais cet ApplicationSet par prune.
+    argocd.argoproj.io/sync-options: Prune=false
 spec:
   goTemplate: true
   goTemplateOptions: ["missingkey=error"]
