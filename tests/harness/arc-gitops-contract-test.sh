@@ -401,6 +401,19 @@ assert_yq_ah 'select(.kind == "CiliumNetworkPolicy" and .metadata.name != "incid
 assert_yq_ah 'select(.kind == "CiliumNetworkPolicy" and .metadata.name == "incident-sentinel-egress") | [.spec.egress[]?.toEntities[]?] | join(",")' 'kube-apiserver'
 assert_yq_ah 'select(.kind == "Application" and .metadata.name == "apps-arc-agent-harness-sentinel") | .spec.source.helm.valuesObject.template.spec.serviceAccountName' 'incident-sentinel'
 assert_yq_ah 'select(.kind == "Application" and .metadata.name == "apps-arc-agent-harness-sentinel") | .spec.source.helm.valuesObject.template.spec.containers[0].env | map(.name) | join(",")' 'INCIDENT_SENTINEL_AGENTGATEWAY_KEY'
+# PLT-542: GHCR and dl.google.com (daemonless Factory image build) only for the CI scale set, never for
+# the agents scale set (pr-triage key) or the sentinel.
+fi_policy='select(.kind == "CiliumNetworkPolicy" and .metadata.name == "arc-runners-agent-harness-factory-images")'
+assert_yq_ah "$fi_policy | .spec.endpointSelector.matchLabels | to_entries | map(.key + \"=\" + .value) | join(\",\")" 'k8s:actions.github.com/scale-set-name=agent-harness-ci-arc'
+assert_yq_ah "$fi_policy | [.spec.egress[].toFQDNs[].matchName] | join(\",\")" 'ghcr.io,pkg-containers.githubusercontent.com,dl.google.com'
+assert_yq_ah "$fi_policy | [.spec.egress[].toPorts[].ports[] | .port + \"/\" + .protocol] | join(\",\")" '443/TCP'
+assert_yq_ah "$fi_policy | [.spec.egress[].toFQDNs[] | has(\"matchPattern\")] | any" 'false'
+for fqdn in ghcr.io pkg-containers.githubusercontent.com dl.google.com; do
+  [[ "$(grep -cE "^ +- matchName: ${fqdn//./\\.}$" "$agent_harness_rendered")" == "1" ]] || {
+    printf 'ARC_GITOPS_CONTRACT=FAIL agent-harness fqdn=%s outside the factory-images policy\n' "$fqdn" >&2
+    exit 1
+  }
+done
 rm -f "$agent_harness_rendered"
 for project in "$infrastructure_project" "$applications_project"; do
   grep -F -- '    - namespace: arc-runners-agent-harness' "$project" >/dev/null || {
