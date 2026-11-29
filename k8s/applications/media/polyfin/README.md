@@ -17,7 +17,7 @@ does not remove application data or cache contents.
 The T2 acceptance is machine-checked by
 `.github/polyfin/private-pilot-admission.json` and
 `scripts/polyfin-admission-check.sh`. It is bound to the official upstream
-`ghcr.io/moodiness/polyfin:0.85.0` linux/amd64 digest and expires at
+`ghcr.io/moodiness/polyfin:0.89.2` linux/amd64 digest and expires at
 `2026-12-05T23:59:59Z`. The upstream release and GHCR digest are recorded, but
 no upstream Cosign signature or GitHub artifact attestation was found and none
 is claimed. Trivy output remains complete and visible.
