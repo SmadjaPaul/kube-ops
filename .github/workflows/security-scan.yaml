@@ -88,7 +88,8 @@ jobs:
           # 128 = aucun fichier de dépendances ; tout autre code est une panne.
           findings() {
             local rc=0
-            osv-scanner scan source --recursive --format json --output-file "$2" "$1" || rc=$?
+            # --no-ignore : .gitignore masque des package-lock.json pourtant suivis par Git.
+            osv-scanner scan source --recursive --no-ignore --format json --output-file "$2" "$1" || rc=$?
             case "$rc" in 0 | 1) ;; 128) echo '{}' >"$2" ;; *) echo "osv-scanner: code $rc" >&2; return "$rc" ;; esac
             jq -r '.results[]?.packages[] | .package.name as $name | .vulnerabilities[]? | "\($name) \(.id)"' "$2" | LC_ALL=C sort -u
           }
