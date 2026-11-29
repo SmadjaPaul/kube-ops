@@ -24,9 +24,6 @@
 # Sans --apply, le script n'écrit rien (ni Optio, ni Linear) : il affiche
 # seulement les actions prévues, en JSON. Avec --apply, il les exécute.
 #
-# PLT-603 : garde quota. Tant que le quota du modèle paraît vide (échec 429 récent d'une
-# tâche), aucune tâche n'est créée ni relancée ; puis une seule à la fois sert d'essai.
-#
 # Usage :
 #   bash scripts/optio/dispatch.sh [--apply] [--slots N] [--instructions FILE]
 #                                 [--select-actions FILE] [--api-url URL]
@@ -47,6 +44,9 @@
 #
 # Codes de retour : 0 succès, 1 erreur d'API, 2 usage ou configuration,
 # 3 un passage est déjà en cours.
+#
+# PLT-603 : garde quota. Tant que le quota du modèle paraît vide (échec 429 récent d'une
+# tâche), aucune tâche n'est créée ni relancée ; puis une seule à la fois sert d'essai.
 set -euo pipefail
 
 readonly DEFAULT_API_URL="http://optio-api.optio.svc.cluster.local:4000"
@@ -62,6 +62,13 @@ readonly MAX_RETRIES=2
 readonly MAX_LIMIT_RETRIES=6
 readonly LIMIT_RETRY_DELAY=3600
 readonly LIMIT_ERROR_PATTERN='usage limit|(^|[^0-9A-Za-z])429([^0-9A-Za-z]|$)'
+# Une panne de pod (CPU saturé) ne se répare pas en quelques secondes : reprise
+# différée, avec un plafond.
+readonly MAX_INFRA_RETRIES=6
+readonly INFRA_RETRY_DELAY=1800
+readonly INFRA_ERROR_PATTERN='Timed out waiting for pod|Pod needs recovery|Pod is recovering'
+# Tâches de REPRISE d'une PR d'un autre dépôt : 3 au plus par PR, une par tête.
+readonly MAX_RESUMES=3
 # PLT-603 : garde quota. L'état est déduit des seules tâches Optio, sans appel au modèle.
 # Après un échec de quota : aucun lancement pendant QUOTA_COOLDOWN ; ensuite un essai à la
 # fois, jusqu'à ce qu'un agent lancé après l'échec aboutisse ou tourne QUOTA_PROBE_PROOF
@@ -71,13 +78,6 @@ readonly QUOTA_ERROR_PATTERN='usage limit|rejected \(429\)'
 readonly QUOTA_COOLDOWN=1800
 readonly QUOTA_PROBE_PROOF=900
 readonly QUOTA_MEMORY=21600
-# Une panne de pod (CPU saturé) ne se répare pas en quelques secondes : reprise
-# différée, avec un plafond.
-readonly MAX_INFRA_RETRIES=6
-readonly INFRA_RETRY_DELAY=1800
-readonly INFRA_ERROR_PATTERN='Timed out waiting for pod|Pod needs recovery|Pod is recovering'
-# Tâches de REPRISE d'une PR d'un autre dépôt : 3 au plus par PR, une par tête.
-readonly MAX_RESUMES=3
 # Dépôts PR-only. L'agent y ouvre la PR et le merge reste humain.
 readonly NO_MERGE_REPOS=(website atlas)
 readonly NO_CHECKS_DELAY=900
@@ -875,6 +875,21 @@ plan_retries() {
   ' "$work_dir/retries.ndjson" >"$work_dir/retries.json"
 }
 
+# Les places libres : les revues et corrections reprises passent en premier,
+# puis le sélecteur reçoit ce qui reste.
+count_places() {
+  free_places="$(jq --argjson slots "$slots" '
+    [.[] | (.state // "" | ascii_downcase)
+     | select(. != "completed" and . != "cancelled" and . != "canceled" and . != "failed"
+              and . != "pr_opened" and . != "needs_attention" and . != "waiting_on_deps")]
+    | ($slots - length) | if . < 0 then 0 else . end' "$work_dir/tasks.json")"
+  apply_quota_guard
+  review_retries="$(jq --argjson free "$free_places" \
+    '[.eligible[] | select(.kind != "ticket")] | .[0:$free] | length' "$work_dir/retries.json")"
+  resume_places="$(jq --argjson free "$((free_places - review_retries))" \
+    '.eligible[0:$free] | length' "$work_dir/resumes.json")"
+}
+
 # Le message d'Optio porte ensuite la fin de stderr, qui n'est pas lue. Une date
 # illisible ou future n'est pas retenue, une erreur de lecture n'arrête rien.
 apply_quota_guard() {
@@ -917,21 +932,6 @@ apply_quota_guard() {
     slots=$((slots - free_places + cap))
     free_places=$cap
   fi
-}
-
-# Les places libres : les revues et corrections reprises passent en premier,
-# puis le sélecteur reçoit ce qui reste.
-count_places() {
-  free_places="$(jq --argjson slots "$slots" '
-    [.[] | (.state // "" | ascii_downcase)
-     | select(. != "completed" and . != "cancelled" and . != "canceled" and . != "failed"
-              and . != "pr_opened" and . != "needs_attention" and . != "waiting_on_deps")]
-    | ($slots - length) | if . < 0 then 0 else . end' "$work_dir/tasks.json")"
-  apply_quota_guard
-  review_retries="$(jq --argjson free "$free_places" \
-    '[.eligible[] | select(.kind != "ticket")] | .[0:$free] | length' "$work_dir/retries.json")"
-  resume_places="$(jq --argjson free "$((free_places - review_retries))" \
-    '.eligible[0:$free] | length' "$work_dir/resumes.json")"
 }
 
 # --- décision ----------------------------------------------------------------
