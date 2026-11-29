@@ -1,5 +1,5 @@
 # PLT-339 (D-2026-11-25-05, MANDAT 30): Agentgateway key of the `optio` consumer (Optio agent pods,
-# namespace optio, workspace "passerelle"), generated inside the cluster like pr-triage-key.yaml
+# namespace optio, workspace "passerelle"), generated inside the cluster like incident-sentinel-key.yaml
 # (D-2026-11-20-04, class T4: disposable, not backed up). Never in Doppler, never in Git.
 # Source named `llm-optio` (store k8s-agentgateway, prefix `llm-` + consumer namespace, eso-k8s-store-guard).
 #   - the gateway reads it through `envFrom` (resources.yaml) and checks it in config.yaml

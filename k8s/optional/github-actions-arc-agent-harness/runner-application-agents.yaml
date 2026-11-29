@@ -1,5 +1,5 @@
-# PLT-490: dedicated scale set for agent jobs (pr-triage). It alone carries the Agentgateway key; the
-# common scale set (runner-application.yaml) does not, so ci.yml on pull_request never sees it.
+# PLT-490: dedicated scale set for agent jobs (pr-triage). PLT-499: it carries no secret any more (the
+# Agentgateway key `pr-triage` is retired).
 # Only .github/workflows/pr-triage.yml may use this label (guard: agent-harness scripts/check-runner-labels.sh).
 apiVersion: argoproj.io/v1alpha1
 kind: Application
@@ -66,12 +66,6 @@ spec:
                 volumeMounts:
                   - {name: work, mountPath: /home/runner/_work}
                   - {name: tmp, mountPath: /tmp}
-                # PLT-453: key of the Agentgateway consumer `pr-triage` (ExternalSecret
-                # pr-triage-agentgateway). optional: CI keeps running if the copy is absent.
-                env:
-                  - name: PR_TRIAGE_AGENTGATEWAY_KEY
-                    valueFrom:
-                      secretKeyRef: {name: pr-triage-agentgateway, key: PR_TRIAGE_AGENTGATEWAY_KEY, optional: true}
                 resources:
                   requests: {cpu: 250m, memory: 512Mi, ephemeral-storage: 512Mi}
                   limits: {cpu: "2", memory: 2Gi, ephemeral-storage: 4Gi}

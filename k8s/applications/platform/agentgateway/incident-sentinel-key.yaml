@@ -1,5 +1,5 @@
 # PLT-453: Agentgateway key of the `incident-sentinel` consumer (PLT-455, runner namespace arc-runners-agent-harness),
-# generated inside the cluster like pr-triage-key.yaml (D-2026-11-20-04, class T4: disposable, not
+# generated inside the cluster like optio-key.yaml (D-2026-11-20-04, class T4: disposable, not
 # backed up). Never in Doppler, never in Git. Source named `llm-arc-runners-agent-harness--sentinel` (store k8s-agentgateway,
 # prefix `llm-`, bound to the consumer namespace arc-runners-agent-harness (suffix --sentinel, eso-k8s-store-guard)). The gateway reads it through
 # `envFrom` (resources.yaml) and checks it in config.yaml (budget 300000 tokens / 24 h, Block).

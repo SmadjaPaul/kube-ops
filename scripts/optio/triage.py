@@ -39,6 +39,8 @@ STOCK = 15
 BATCH = 12
 MAX_SPLITS = 2
 MAX_SUBTICKETS = 4
+# Title, or its part after a « prefix : », that only asks for a check (PLT-605, PLT-606).
+VERIFY_TITLE = re.compile(r"(?:^|:)\s*(?:v[ée]rifi(?:er|cation)|confirmer)\b", re.I)
 MAX_RECONCILE = 15
 MAX_MARKERS = 3
 MARKER_WINDOW = dt.timedelta(days=21)  # MAX_MARKERS counts the markers of this window only
@@ -696,7 +698,8 @@ class Triage:
                 if v.startswith("zone interdite") and not v.endswith(": ha-config")}
 
     def ask_model(self, instructions, batch, zones, room):
-        payload = {"places_disponibles": room, "depots": self.repos, "tickets": []}
+        payload = {"date": self.now.date().isoformat(), "places_disponibles": room,
+                   "depots": self.repos, "tickets": []}
         open_ids = [i["identifier"] for i in self.issues]
         for issue in batch:
             payload["tickets"].append({
@@ -705,7 +708,8 @@ class Triage:
                 "priorite": issue.get("priority"), "labels": label_names(issue),
                 "parent": (issue.get("parent") or {}).get("identifier"),
                 "zone_refusee": zones.get(issue["identifier"]),
-                "commentaires": [clean(c.get("body"), 600) for c in sorted(
+                "cree": (issue.get("createdAt") or "")[:10],
+                "commentaires": [f"{(c.get('createdAt') or '')[:10]} {clean(c.get('body'), 600)}" for c in sorted(
                     nodes(issue.get("comments")), key=lambda c: c.get("createdAt") or "")[-4:]],
             })
         payload["tickets_ouverts"] = open_ids
@@ -824,6 +828,9 @@ class Triage:
             body = REPO_LINE.sub("", str(part.get("description") or "") if repo else "").strip()[:4000]
             if repo not in self.repos or not title or not body:
                 self.reject(identifier, "sous-ticket incomplet ou dépôt absent de la liste", issue)
+                return 0
+            if VERIFY_TITLE.search(title):
+                self.reject(identifier, "sous-ticket de simple vérification interdit", issue)
                 return 0
             drafts.append({
                 "identifier": f"NEW-{index}", "title": title, "priority": issue.get("priority") or 3,

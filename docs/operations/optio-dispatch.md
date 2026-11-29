@@ -303,6 +303,23 @@ Optio v0.26.4 expose un plafond **par dépôt**, pas par tâche : `maxTurnsCodin
 une requête : les sous-agents ajoutent des requêtes. Valeur proposée pour l'essai : `maxTurnsCoding` 150 sur chaque
 dépôt (réglages du dépôt dans Optio). Ce commit ne change pas ce réglage. Retour : revenir à la valeur précédente.
 
+## Refus du check `pr-scope-check` (PLT-580)
+
+Aucun agent ne rend mergeable une PR refusée par ce seul check (taille, chemin réservé, ligne « Reste : »). Pour les
+PR ouvertes de kube-ops qui recevraient une correction, ou dont une revue ou correction a échoué, le dispatch lit les
+checks et les statuts de la tête sur GitHub, sans jeton.
+
+| Tête | Effet |
+|---|---|
+| seul `pr-scope-check` est en échec, même avec un conflit | ni correction, ni revue, ni reprise ; un commentaire sur le ticket |
+| il tourne encore, ou il est redevenu vert pendant que d'autres checks tournent | rien à ce passage |
+| il est redevenu vert (description corrigée), l'ancien échec reste | la PR est traitée comme verte : revue |
+| un autre check ou statut est en échec, ou le check est absent | règles habituelles |
+| lecture impossible (quota anonyme : 60 appels par heure) | rien pour cette PR à ce passage, avertissement |
+
+Les reprises `[REPRISE …]` ne concernent que les autres dépôts, qui n'ont pas ce check. Après la correction de la
+description, la revue part au passage suivant. Une PR refusée et laissée en brouillon n'est pas relue.
+
 ## Vérification RUNTIME (PLT-580)
 
 Le triage remet en Todo, sans `wip:optio`, un ticket dont la PR mergée est « Part of » ou sans ligne `Fixes`

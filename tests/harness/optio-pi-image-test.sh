@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # PLT-542 : contrat hors reseau de la politique de l'image Pi (MutatingAdmissionPolicy).
-#   * seul un pod de depot de terraform-provider-aiostreams change d'image et recoit le secret de
+#   * seuls les pods de depot de terraform-provider-aiostreams et agent-harness changent d'image et recoit le secret de
 #     tirage ; les pods des autres depots et les pods de travaux ne changent pas ;
 #   * l'image est epinglee par un digest reel (le digest nul de preparation est refuse).
 # La CLI Kyverno 1.20 simule les MutatingAdmissionPolicy en v1alpha1 seulement : le test convertit
@@ -44,11 +44,13 @@ YAML
   kyverno apply "$tmp/policy.yaml" --resource "$tmp/pod.yaml" -f "$tmp/values.yaml" 2>&1 || true
 }
 
-out="$(apply repo-pod terraform-provider-aiostreams main)"
-grep -q 'image: ghcr.io/smadjapaul/factory-optio-pi@sha256:' <<<"$out" || fail "image Pi non posee : $out"
-grep -q -- '- name: optio-ghcr-pull' <<<"$out" || fail "secret de tirage non pose : $out"
+for admitted in terraform-provider-aiostreams agent-harness; do
+  out="$(apply repo-pod "$admitted" main)"
+  grep -q 'image: ghcr.io/smadjapaul/factory-optio-pi@sha256:' <<<"$out" || fail "image Pi non posee ($admitted) : $out"
+  grep -q -- '- name: optio-ghcr-pull' <<<"$out" || fail "secret de tirage non pose ($admitted) : $out"
+done
 
-for other in kube-ops homelab-infra agent-harness website ha-config terraform-provider-polyfin Atlas; do
+for other in kube-ops homelab-infra website ha-config terraform-provider-polyfin Atlas; do
   out="$(apply repo-pod "$(tr '[:upper:]' '[:lower:]' <<<"$other")" main)"
   grep -q 'pass: 0, fail: 0, warn: 0, error: 0' <<<"$out" || fail "$other ne doit pas changer : $out"
 done
@@ -62,8 +64,10 @@ grep -qF 'kind: ValidatingAdmissionPolicy' "$policy" || fail "garde de validatio
 grep -qF 'name: optio-agent-pi-main-container-guard' "$policy" || fail "garde de validation du conteneur principal absente"
 grep -qF "object.spec.containers[0].name == 'main'" "$policy" || fail "la validation n'impose pas le conteneur main"
 grep -qF 'validationActions: [Deny]' "$policy" || fail "la validation ne refuse pas les conteneurs inattendus"
-selector_count="$(grep -cF 'optio.repo-url: https___github.com_smadjapaul_terraform-provider-aiostreams' "$policy")"
-[[ "$selector_count" -ge 2 ]] || fail "la validation ne cible pas le même dépôt canari"
+for admitted in terraform-provider-aiostreams agent-harness; do
+  selector_count="$(grep -cxF "            - https___github.com_smadjapaul_$admitted" "$policy")"
+  [[ "$selector_count" -eq 2 ]] || fail "la mutation et la validation ne ciblent pas les mêmes dépôts ($admitted)"
+done
 
 # Keep the patch payload as a CEL map literal. A typed Object initializer is
 # converted to *structpb.Struct where Kubernetes expects *structpb.Value and
