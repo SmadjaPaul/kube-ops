@@ -39,7 +39,8 @@ STOCK = 15
 BATCH = 12
 MAX_SPLITS = 2
 MAX_SUBTICKETS = 4
-VERIFY_TITLE = re.compile(r"\s*v[ée]rifi(?:er|cation)\b", re.I)
+# Title, or its part after a « prefix : », that only asks for a check (PLT-605, PLT-606).
+VERIFY_TITLE = re.compile(r"(?:^|:)\s*(?:v[ée]rifi(?:er|cation)|confirmer)\b", re.I)
 MAX_RECONCILE = 15
 MAX_MARKERS = 3
 MARKER_WINDOW = dt.timedelta(days=21)  # MAX_MARKERS counts the markers of this window only
@@ -828,7 +829,7 @@ class Triage:
             if repo not in self.repos or not title or not body:
                 self.reject(identifier, "sous-ticket incomplet ou dépôt absent de la liste", issue)
                 return 0
-            if VERIFY_TITLE.match(title):
+            if VERIFY_TITLE.search(title):
                 self.reject(identifier, "sous-ticket de simple vérification interdit", issue)
                 return 0
             drafts.append({

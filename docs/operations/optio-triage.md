@@ -45,7 +45,7 @@ supprime rien, ne merge rien et n'écrit rien dans Optio (requêtes `GET` seulem
    un candidat : un appel par passage, 12 tickets au plus. Sinon aucun jeton consommé.
 5. **Écritures** — `take` : ligne `Dépôt:` si elle manque, puis `wip:optio` ; le sélecteur du dispatch doit
    accepter le ticket. `split` : 2 à 4 sous-tickets, jamais d'un sous-ticket, 2 découpages par passage au plus,
-   aucun sous-ticket dont le titre commence par « Vérifier » ou « Vérification » (règles Atlas
+   aucun sous-ticket dont le titre (ou sa partie après « : ») commence par « Vérifier », « Vérification » ou « Confirmer » (règles Atlas
    [Fin d'un ticket](https://github.com/SmadjaPaul/Atlas/blob/main/policies/coordination.md#fin-dun-ticket)).
    `block` : label adapté, commentaire avec la raison et le geste attendu. `later` : un commentaire.
 6. **Bilan** — une ligne par ticket touché, puis un JSON de compteurs (dont les jetons) dans le journal du travail.
