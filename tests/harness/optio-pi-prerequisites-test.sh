@@ -24,7 +24,7 @@ key='.llm.policies.apiKey.keys[] | select(.metadata.name == "optio-pi")'
 [ "$(yq -r "$key | .budgets[] | .limit.unit + \" \" + (.limit.amount | tostring) + \" \" + .onBudgetExceeded" "$tmp/config.yaml")" \
   = "Tokens 5000000 Block" ] || fail "budget optio-pi inattendu"
 grep -q 'secretRef: {name: llm-optio--pi}' "$gateway/resources.yaml" || fail "envFrom llm-optio--pi absent"
-grep -qE '^      - llm-optio--pi( |$)' "$gateway/pr-triage-key.yaml" || fail "Role sans llm-optio--pi"
+grep -qE '^      - llm-optio--pi( |$)' "$gateway/eso-k8s-reader-rbac.yaml" || fail "Role sans llm-optio--pi"
 grep -qxF '  - optio-pi-key.yaml' "$gateway/kustomization.yaml" || fail "optio-pi-key.yaml hors kustomization"
 
 if grep -qE 'imagePullSecrets' "$optio"/*.yaml; then

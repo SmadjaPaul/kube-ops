@@ -140,7 +140,7 @@ metrics of the gateway itself (namespace `agentgateway`), served on `/metrics`
 PLT-536 by the PodMonitor `agentgateway`. The gateway emits no per-key label of
 its own: `api_key` is the custom metric field that the repository declares in
 the gateway configuration (`config.metrics.fields.add` -> `apiKey.name`), which
-resolves to the name of the key (`optio`, `pr-triage`, ...) and never to the
+resolves to the name of the key (`optio`, `librechat`, ...) and never to the
 secret. The cost panel is an estimation computed from the tokens with the
 tariff written in the first panel of the dashboard, marked as an estimation and
 not an invoice: `agentgateway_gen_ai_client_cost_usd_total` needs a model cost

@@ -22,7 +22,7 @@ for d in docs:
 sa = yaml.safe_load(open(sent))["spec"]["source"]["helm"]["valuesObject"]["template"]["spec"]
 assert sa["serviceAccountName"] == "incident-sentinel" and sa["automountServiceAccountToken"] is True
 ag = yaml.safe_load(open(agents))["spec"]["source"]["helm"]["valuesObject"]["template"]["spec"]
-assert ag["automountServiceAccountToken"] is False, "le scale set pr-triage ne doit pas monter de jeton"
+assert ag["automountServiceAccountToken"] is False, "le scale set agents ne doit pas monter de jeton"
 assert "incident-sentinel" not in open(agents).read().lower().replace("incident-sentinel-key", "")
 print("incident-sentinel-rbac OK")
 PY
