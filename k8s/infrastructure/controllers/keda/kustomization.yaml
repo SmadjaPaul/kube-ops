@@ -9,6 +9,8 @@ resources:
   - mealie-referencegrant.yaml
   - stirling-pdf-referencegrant.yaml
   - opencode-referencegrant.yaml
+  - sure-referencegrant.yaml
+  - romm-referencegrant.yaml
 helmCharts:
   - name: keda
     repo: https://kedacore.github.io/charts

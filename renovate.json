@@ -400,6 +400,141 @@
         "/qbittorrent-nox/"
       ],
       "enabled": false
+    },
+    {
+      "description": "Majeures : jamais d'automerge, label montee-majeure, checklist dans le corps de la PR",
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "automerge": false,
+      "addLabels": [
+        "montee-majeure"
+      ],
+      "prBodyNotes": [
+        "### Checklist avant merge (montée majeure)\n\n- [ ] Notes de version lues (changements incompatibles, dépréciations)\n- [ ] Chemin de montée vérifié (pas de saut de version interdit par l'éditeur)\n- [ ] Sauvegarde récente et restauration testée\n- [ ] Retour arrière décrit (un downgrade de base est souvent impossible)"
+      ]
+    },
+    {
+      "description": "Bases et stockages a etat (images) : majeure jamais automatique, approbation depuis le dashboard, label montee-majeure, 14 jours de maturite pour minor/major (une base ne revient pas en arriere)",
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "mysql",
+        "docker.io/library/mysql",
+        "mariadb",
+        "docker.io/library/mariadb",
+        "postgres",
+        "docker.io/library/postgres",
+        "/cloudnative-pg\\/postgresql/",
+        "redis",
+        "docker.io/library/redis",
+        "/bitnami\\/redis/",
+        "valkey/valkey",
+        "mongo",
+        "docker.io/library/mongo"
+      ],
+      "groupName": null,
+      "automerge": false,
+      "separateMajorMinor": true
+    },
+    {
+      "description": "Bases et stockages a etat (charts cnpg, longhorn) : meme garde que les images",
+      "matchDatasources": [
+        "helm"
+      ],
+      "matchPackageNames": [
+        "cloudnative-pg",
+        "cnpg",
+        "longhorn"
+      ],
+      "groupName": null,
+      "automerge": false,
+      "separateMajorMinor": true
+    },
+    {
+      "description": "Bases et stockages a etat : majeure sur approbation du dashboard, label montee-majeure",
+      "matchPackageNames": [
+        "mysql",
+        "docker.io/library/mysql",
+        "mariadb",
+        "docker.io/library/mariadb",
+        "postgres",
+        "docker.io/library/postgres",
+        "/cloudnative-pg\\/postgresql/",
+        "redis",
+        "docker.io/library/redis",
+        "/bitnami\\/redis/",
+        "valkey/valkey",
+        "mongo",
+        "docker.io/library/mongo",
+        "cloudnative-pg",
+        "cnpg",
+        "longhorn"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "dependencyDashboardApproval": true,
+      "addLabels": [
+        "montee-majeure",
+        "base-a-etat"
+      ],
+      "minimumReleaseAge": "14 days"
+    },
+    {
+      "description": "Bases et stockages a etat : minor avec 14 jours de maturite",
+      "matchPackageNames": [
+        "mysql",
+        "docker.io/library/mysql",
+        "mariadb",
+        "docker.io/library/mariadb",
+        "postgres",
+        "docker.io/library/postgres",
+        "/cloudnative-pg\\/postgresql/",
+        "redis",
+        "docker.io/library/redis",
+        "/bitnami\\/redis/",
+        "valkey/valkey",
+        "mongo",
+        "docker.io/library/mongo",
+        "cloudnative-pg",
+        "cnpg",
+        "longhorn"
+      ],
+      "matchUpdateTypes": [
+        "minor"
+      ],
+      "minimumReleaseAge": "14 days"
+    },
+    {
+      "description": "MySQL : seules les lignes LTS (8.4 et 9.7), pas les versions Innovation (ex. 26.10) ; MySQL refuse la montee directe 8.4 vers Innovation, le chemin est LTS vers LTS. Ajouter la LTS suivante ici quand elle est annoncee. Source : https://dev.mysql.com/doc/refman/9.7/en/mysql-releases.html",
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "mysql",
+        "docker.io/library/mysql"
+      ],
+      "allowedVersions": "/^(8\\.4|9\\.7)\\./"
+    },
+    {
+      "description": "Node : versions paires seulement (les impaires ne passent jamais LTS). Source : https://nodejs.org/en/about/previous-releases",
+      "matchPackageNames": [
+        "node",
+        "nodejs",
+        "@types/node",
+        "docker.io/library/node"
+      ],
+      "allowedVersions": "/^v?\\d*[02468]\\./"
+    },
+    {
+      "description": "Ubuntu : LTS seulement (avril des annees paires : 24.04, 26.04). Source : https://ubuntu.com/about/release-cycle",
+      "matchPackageNames": [
+        "ubuntu",
+        "docker.io/library/ubuntu"
+      ],
+      "allowedVersions": "/^\\d*[02468]\\.04(\\.|-|$)/"
     }
   ],
   "kubernetes": {
@@ -417,5 +552,9 @@
     ],
     "minimumReleaseAge": null
   },
-  "rebaseWhen": "conflicted"
+  "rebaseWhen": "conflicted",
+  "prBodyNotes": [
+    "### Checklist avant merge (montée majeure)\n\n- [ ] Notes de version lues (changements incompatibles, dépréciations)\n- [ ] Chemin de montée vérifié (pas de saut de version interdit par l'éditeur)\n- [ ] Sauvegarde récente et restauration testée\n- [ ] Retour arrière décrit (un downgrade de base est souvent impossible)"
+  ],
+  "separateMajorMinor": true
 }

@@ -58,8 +58,8 @@
     "create_reviews": [],
     "create_fixes": [],
     "skipped": [
-      { "id": "PLT-703", "reason": "description sans ligne Dépôt reconnue" },
-      { "id": "PLT-704", "reason": "description sans ligne Dépôt reconnue" }
+      { "id": "PLT-703", "reason": "description sans ligne Dépôt reconnue", "rule": "dépôt absent", "motif": "" },
+      { "id": "PLT-704", "reason": "description sans ligne Dépôt reconnue", "rule": "dépôt absent", "motif": "" }
     ]
   }
 }

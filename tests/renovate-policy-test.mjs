@@ -46,3 +46,40 @@ test('Meilisearch reste bloque sur sa mineure (migration manuelle de la base)', 
   assert.match('v1.46.0', new RegExp(meili.allowedVersions.slice(1, -1)));
   assert.doesNotMatch('v1.57.0', new RegExp(meili.allowedVersions.slice(1, -1)));
 });
+
+const rule = (frag) => cfg.packageRules.find((r) => r.description?.includes(frag));
+const allowed = (r, v) => new RegExp(r.allowedVersions.slice(1, -1)).test(v);
+
+test('MySQL : seules les LTS 8.4 et 9.7, pas les Innovation', () => {
+  const r = rule('MySQL : seules');
+  assert.ok(r);
+  for (const v of ['8.4.13', '9.7.4']) assert.ok(allowed(r, v), v);
+  for (const v of ['26.10.0', '9.5.0', '9.6.0', '8.0.40', '8.3.0']) assert.ok(!allowed(r, v), v);
+});
+
+test('Node versions paires, Ubuntu LTS seulement', () => {
+  const n = rule('Node : versions paires');
+  for (const v of ['26.13.1', 'v24.22.3', '22.23.5']) assert.ok(allowed(n, v), v);
+  for (const v of ['27.0.0', 'v25.1.0', '23.3.0']) assert.ok(!allowed(n, v), v);
+  const u = rule('Ubuntu : LTS');
+  for (const v of ['24.04', '26.04', '26.04-20261101']) assert.ok(allowed(u, v), v);
+  for (const v of ['25.10', '26.10', '25.04']) assert.ok(!allowed(u, v), v);
+});
+
+test('bases a etat : majeure sur approbation, sans automerge, label et maturite 14 jours', () => {
+  const r = rule('majeure sur approbation');
+  assert.equal(r.dependencyDashboardApproval, true);
+  assert.deepEqual(r.matchUpdateTypes, ['major']);
+  assert.ok(r.addLabels.includes('montee-majeure'));
+  assert.equal(r.minimumReleaseAge, '14 days');
+  for (const n of ['mysql', 'mariadb', 'postgres', 'redis', 'valkey/valkey', 'mongo', 'cloudnative-pg', 'longhorn']) {
+    assert.ok(r.matchPackageNames.includes(n), n);
+  }
+});
+
+test('majeures : separees, sans automerge, checklist dans la PR', () => {
+  assert.equal(cfg.separateMajorMinor, true);
+  const r = rule("Majeures : jamais d'automerge");
+  assert.equal(r.automerge, false);
+  assert.match(r.prBodyNotes.join('\n'), /Sauvegarde.*restauration/);
+});

@@ -278,27 +278,27 @@
     "skipped": [
       {
         "id": "PLT-920",
-        "reason": "description sans ligne Dépôt reconnue"
+        "reason": "description sans ligne Dépôt reconnue", "rule": "dépôt absent", "motif": ""
       },
       {
         "id": "PLT-921",
-        "reason": "plusieurs dépôts désignés : Atlas, website"
+        "reason": "plusieurs dépôts désignés : Atlas, website", "rule": "dépôt ambigu", "motif": "Atlas, website"
       },
       {
         "id": "PLT-922",
-        "reason": "description sans ligne Dépôt reconnue"
+        "reason": "description sans ligne Dépôt reconnue", "rule": "dépôt absent", "motif": ""
       },
       {
         "id": "PLT-923",
-        "reason": "zone interdite citée : ha-config"
+        "reason": "zone interdite citée : ha-config", "rule": "zone interdite", "motif": "ha-config"
       },
       {
         "id": "PLT-924",
-        "reason": "zone interdite citée : des secrets"
+        "reason": "zone interdite citée : des secrets", "rule": "zone interdite", "motif": "des secrets"
       },
       {
         "id": "PLT-925",
-        "reason": "zone interdite citée : Proxmox"
+        "reason": "zone interdite citée : Proxmox", "rule": "zone interdite", "motif": "Proxmox"
       }
     ]
   }

@@ -37,13 +37,17 @@ patches:
         path: /spec/template/spec/hostIPC
         value: false
   # The chart always appends its default clusterRules (nodes, nodes/metrics,
-  # /metrics). Alloy uses only pod discovery, pod logs and events: replace the
-  # rendered rules with that read scope.
+  # /metrics). Alloy uses pod and node discovery, pod logs, events and the node
+  # proxy (kubelet metrics, GET only): replace the rendered rules with that
+  # read scope.
   - target: {group: rbac.authorization.k8s.io, version: v1, kind: ClusterRole, name: alloy}
     patch: |-
       - op: replace
         path: /rules
         value:
           - apiGroups: [""]
-            resources: ["pods", "pods/log", "namespaces", "events"]
+            resources: ["pods", "pods/log", "namespaces", "events", "nodes"]
             verbs: ["get", "list", "watch"]
+          - apiGroups: [""]
+            resources: ["nodes/proxy"]
+            verbs: ["get"]

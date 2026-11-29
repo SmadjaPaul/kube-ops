@@ -1,0 +1,111 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: optio-rotation-drill
+  labels:
+    app.kubernetes.io/name: optio-rotation-drill
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 1800
+  template:
+    metadata:
+      labels:
+        app: optio-rotation-drill
+        app.kubernetes.io/name: optio-rotation-drill
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      hostNetwork: false
+      hostPID: false
+      hostIPC: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: rotate
+          image: ghcr.io/jonwiggins/optio-api:0.26.4@sha256:31de15bb8cd9d672cec1cac21717b0ef488f3d1c255a0a91b1fd99c695eedc68
+          workingDir: /app/apps/api
+          command: [node, -e]
+          args:
+            - |
+              const { spawnSync } = require('node:child_process');
+              const postgres = require('postgres');
+              async function waitForDatabase(url) {
+                const deadline = Date.now() + 1200000;
+                while (Date.now() < deadline) {
+                  const sql = postgres(url, { max: 1, connect_timeout: 5, ssl: 'require' });
+                  let ready = false;
+                  try {
+                    const rows = await sql`select to_regclass('public.secrets') is not null as ready`;
+                    ready = rows[0]?.ready === true;
+                  } catch (_) {
+                    // Wait for the restored role, database and schema to become available.
+                  } finally {
+                    await sql.end({ timeout: 5 }).catch(() => undefined);
+                  }
+                  if (ready) return;
+                  await new Promise((resolve) => setTimeout(resolve, 10000));
+                }
+                throw new Error('restored database unavailable');
+              }
+              async function main() {
+              const url = new URL('postgres://pg-shared-restore-rw.pg-shared-restore-drill.svc.cluster.local:5432/optio?sslmode=require');
+              url.username = process.env.PGUSER;
+              url.password = process.env.PGPASSWORD;
+              if (!url.username || !url.password) throw new Error('Missing restored database credentials');
+              await waitForDatabase(url.toString());
+              const env = { ...process.env, DATABASE_URL: url.toString() };
+              delete env.PGPASSWORD;
+              const oldKeyEnv = { ...env, OPTIO_ENCRYPTION_KEY: env.OPTIO_ENCRYPTION_KEY_PREVIOUS };
+              delete oldKeyEnv.OPTIO_ENCRYPTION_KEY_PREVIOUS;
+              const initial = spawnSync('tsx', ['scripts/rotate-encryption-key.ts', '--verify'], { env: oldKeyEnv, stdio: 'inherit' });
+              if (initial.error || initial.status !== 0) process.exit(initial.status || 2);
+              const dryRun = spawnSync('tsx', ['scripts/rotate-encryption-key.ts', '--dry-run'], { env, encoding: 'utf8' });
+              if (dryRun.error || dryRun.status !== 0) {
+                console.error('OPTIO_ROTATION_DRILL=FAIL reason=dry_run');
+                process.exit(dryRun.status || 2);
+              }
+              const count = dryRun.stdout.match(/dry run in [^\n]+: (\d+) values would be re-sealed under the new key/);
+              if (!count || Number(count[1]) < 1) {
+                console.error('OPTIO_ROTATION_DRILL=FAIL reason=no_encrypted_values');
+                process.exit(1);
+              }
+              console.log(`OPTIO_ROTATION_DRILL_VALUES=${count[1]}`);
+              for (const args of [
+                ['scripts/rotate-encryption-key.ts'],
+                ['scripts/rotate-encryption-key.ts', '--verify'],
+              ]) {
+                const result = spawnSync('tsx', args, { env, stdio: 'inherit' });
+                if (result.error || result.status !== 0) process.exit(result.status || 2);
+              }
+              delete env.OPTIO_ENCRYPTION_KEY_PREVIOUS;
+              const result = spawnSync('tsx', ['scripts/check-encryption-key.ts'], { env, stdio: 'inherit' });
+              process.exit(result.error ? 2 : (result.status ?? 2));
+              }
+              main().catch(() => { console.error('OPTIO_ROTATION_DRILL=FAIL reason=setup_or_database'); process.exit(2); });
+          env:
+            - {name: HOME, value: /tmp}
+            - name: PGUSER
+              valueFrom: {secretKeyRef: {name: pg-optio-rotation-drill, key: username}}
+            - name: PGPASSWORD
+              valueFrom: {secretKeyRef: {name: pg-optio-rotation-drill, key: password}}
+            - name: OPTIO_ENCRYPTION_KEY
+              valueFrom: {secretKeyRef: {name: optio-rotation-drill-new, key: key}}
+            - name: OPTIO_ENCRYPTION_KEY_PREVIOUS
+              valueFrom: {secretKeyRef: {name: optio-rotation-drill-previous, key: key}}
+          resources:
+            requests: {cpu: 50m, memory: 192Mi}
+            limits: {cpu: 500m, memory: 512Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - {name: tmp, emptyDir: {sizeLimit: 64Mi}}
