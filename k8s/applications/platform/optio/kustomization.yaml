@@ -11,6 +11,8 @@ resources:
   - httproute.yaml
   - secret-sync.yaml
   - servicemonitor.yaml
+  - production-key-rotation-networkpolicy.yaml
+  - production-key-rotation-job.yaml
 
 helmCharts:
   - name: optio
