@@ -75,15 +75,20 @@ grep -q 'name: internal' k8s/applications/business/invoice-ninja/service-route.y
 # policy is strict. Retired Qdrant/OpenWebUI routes must not be referenced.
 grep -q 'type: ClusterIP' k8s/applications/platform/agentgateway/resources.yaml
 grep -q 'mode: strict' k8s/applications/platform/agentgateway/resources.yaml
-# PLT-453: each AI SDK agent key (pr-triage, incident-sentinel) is restricted to text/fast with
-# a blocking 300000-token / 24 h budget.
+# PLT-453: the AI SDK agent key (incident-sentinel) is restricted to text/fast with a blocking
+# 300000-token / 24 h budget.
 ag=k8s/applications/platform/agentgateway/resources.yaml
 # PLT-496: consumers use the capability alias text/fast, never a provider model name.
-for k in pr-triage incident-sentinel; do
+for k in incident-sentinel; do
   [ "$(awk -v k="$k" '$0 ~ "name: "k"$" {f=1} f && /allowedModels/ {getline; print $2; exit}' "$ag")" = 'text/fast' ]
   grep -q "name: $k-daily-tokens" "$ag"
+  [ "$(awk -v k="$k-daily-tokens" '$0 ~ "name: "k"$" {f=1} f && /amount:/ {print $2; exit}' "$ag")" = '300000' ]
 done
-[ "$(grep -c 'amount: 300000' "$ag")" -ge 2 ]
+# PLT-499: the gateway knows no pr-triage key and exposes no media route.
+if grep -qE 'PR_TRIAGE_AGENTGATEWAY_KEY|name: pr-triage|secretRef: \{name: llm-arc-runners-agent-harness\}|pathPrefix: /(speech|image|video)' "$ag"; then
+  echo 'ERROR: the pr-triage key or a media route is back in the Agentgateway (PLT-499)' >&2
+  exit 1
+fi
 # PLT-496 / D-2026-11-24-03: no Factory identity or factory/* alias remains in the gateway.
 if grep -qE 'factory/(fast|code|research|embedding)|factory-canary|AGENTGATEWAY_CLIENT_KEY' "$ag" k8s/applications/platform/agentgateway/secrets.yaml; then
   echo 'ERROR: a Factory identity or factory/* alias remains in the Agentgateway (D-2026-11-24-03)' >&2
