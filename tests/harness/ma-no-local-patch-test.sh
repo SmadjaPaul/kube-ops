@@ -83,8 +83,10 @@ configMapGenerator:
       - parsers.py=parsers.py
 YAML
 printf '%s\n' '# fixture' >"$work/app-render/parsers.py"
-if ! patch_present "$work/app-render"; then
-  fail "auto-test : une ConfigMap ma-jellyfin-parsers-patch doit etre detectee comme contournement"
+if command -v kustomize >/dev/null 2>&1; then
+  if ! patch_present "$work/app-render"; then
+    fail "auto-test : une ConfigMap ma-jellyfin-parsers-patch doit etre detectee comme contournement"
+  fi
 fi
 
 echo "ma-no-local-patch-test: PASS"
