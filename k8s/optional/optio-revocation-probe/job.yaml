@@ -1,0 +1,64 @@
+# NOT WIRED: deploy only after rotation and the new API are verified.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: optio-old-hmac-rejection-probe
+  namespace: optio
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 300
+  template:
+    metadata:
+      labels: {app: optio-old-hmac-rejection-probe}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      hostNetwork: false
+      hostPID: false
+      hostIPC: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: probe
+          image: ghcr.io/jonwiggins/optio-api:0.26.4@sha256:31de15bb8cd9d672cec1cac21717b0ef488f3d1c255a0a91b1fd99c695eedc68
+          command: [node, -e]
+          args:
+            - |
+              const { createHmac } = require('node:crypto');
+              const scope = Buffer.from(JSON.stringify({ workspaceId: '00000000-0000-4000-8000-000000000001', ownerUserId: '00000000-0000-4000-8000-000000000002', repo: null })).toString('base64url');
+              const path = `/api/internal/git-credentials?scope=${encodeURIComponent(scope)}&host=optio-probe.invalid`;
+              async function request(root) {
+                if (!root) throw new Error('missing key');
+                const key = createHmac('sha256', root).update(`git-credentials:v1:${scope}`).digest('hex');
+                const timestamp = Math.floor(Date.now() / 1000);
+                const signature = createHmac('sha256', key).update(`${timestamp}.${path}`).digest('hex');
+                const response = await fetch(`http://optio-api.optio.svc.cluster.local:4000${path}`, { headers: { 'x-optio-signature': `t=${timestamp},sig=${signature}` }, signal: AbortSignal.timeout(10000) });
+                const body = await response.json();
+                return { status: response.status, error: body.error };
+              }
+              async function main() {
+                const old = await request(process.env.OPTIO_ENCRYPTION_KEY_PREVIOUS);
+                const current = await request(process.env.OPTIO_ENCRYPTION_KEY);
+                const positive = (current.status === 401 && current.error === 'Credential owner no longer has workspace execution access') || (current.status === 404 && current.error === 'optio-probe.invalid is not a known GitLab host');
+                if (old.status !== 401 || old.error !== 'Invalid signature' || !positive) throw new Error('probe failed');
+                console.log('OPTIO_OLD_HMAC_REJECTED=PASS');
+              }
+              main().catch(() => { console.error('OPTIO_OLD_HMAC_REJECTED=FAIL'); process.exit(1); });
+          env:
+            - name: OPTIO_ENCRYPTION_KEY
+              valueFrom: {secretKeyRef: {name: optio-app, key: OPTIO_ENCRYPTION_KEY}}
+            - name: OPTIO_ENCRYPTION_KEY_PREVIOUS
+              valueFrom: {secretKeyRef: {name: optio-app, key: OPTIO_ENCRYPTION_KEY_PREVIOUS}}
+          resources:
+            requests: {cpu: 20m, memory: 64Mi}
+            limits: {cpu: 200m, memory: 128Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}

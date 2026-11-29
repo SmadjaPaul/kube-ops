@@ -1,0 +1,15 @@
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: optio-production-key-rotation
+  namespace: databases
+spec:
+  endpointSelector:
+    matchLabels: {cnpg.io/cluster: pg-shared-homelab}
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: optio
+            app: optio-production-key-rotation
+      toPorts:
+        - ports: [{port: "5432", protocol: TCP}]

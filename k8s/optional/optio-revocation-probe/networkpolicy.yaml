@@ -1,0 +1,27 @@
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: optio-old-hmac-probe-egress
+  namespace: optio
+spec:
+  endpointSelector:
+    matchLabels: {app: optio-old-hmac-rejection-probe}
+  egress:
+    - toEndpoints:
+        - matchLabels: {app: optio-api}
+      toPorts:
+        - ports: [{port: "4000", protocol: TCP}]
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: optio-old-hmac-probe-ingress
+  namespace: optio
+spec:
+  endpointSelector:
+    matchLabels: {app: optio-api}
+  ingress:
+    - fromEndpoints:
+        - matchLabels: {app: optio-old-hmac-rejection-probe}
+      toPorts:
+        - ports: [{port: "4000", protocol: TCP}]

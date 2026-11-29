@@ -3,3 +3,4 @@ kind: Kustomization
 namespace: optio
 resources:
   - job.yaml
+  - networkpolicy.yaml
