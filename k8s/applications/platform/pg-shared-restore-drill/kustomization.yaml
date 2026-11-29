@@ -10,3 +10,5 @@ resources:
   - cluster.yaml
   - networkpolicy.yaml
   - verify-job.yaml
+  - optio-rotation-keys.yaml
+  - optio-rotation-job.yaml
