@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # PLT-605 : contrat du diagnostic en lecture seule du .frm MySQL 8.4 de Fleet.
 #
-# Le test construit une instance 8.4 représentative (client mysql simule qui repond
+# Le test construit une instance 8.4 representative (client mysql simule qui repond
 # comme un serveur 8.4.13 + datadir 8.4 avec le .frm herite de 5.7) et verifie que
 # le diagnostic :
 # - indique que la table existe dans le dictionnaire 8.4 ;
@@ -25,12 +25,11 @@ bash -n "$script" || fail "syntaxe invalide : $script"
 [[ -x "$script" ]] || fail "diagnostic non executable : $script"
 
 # --- instance 8.4 representative ---------------------------------------------
-# Client mysql simule : repond comme un serveur 8.4.13 et journalise chaque
-# requete recue (le test verifie ensuite que ce sont toutes des SELECT).
+# Client mysql simule : repond comme un serveur 8.4.13 et journalise chaque requete
+# (le test verifie ensuite que ce sont toutes des SELECT).
 mkdir -p "$tmp/bin"
 cat >"$tmp/bin/mysql" <<'SH'
 #!/usr/bin/env bash
-# Faux client mysql : repond comme un serveur MySQL 8.4.13 et journalise le SQL.
 sql=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -39,15 +38,11 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 printf '%s\n' "$sql" >>"${FLEET_FAKE_MYSQL_LOG:-/dev/null}"
-[ "${FLEET_FAKE_MYSQL_FAIL:-0}" = 1 ] && {
-  echo "ERROR 1045 (28000): access denied" >&2
-  exit 1
-}
+[ "${FLEET_FAKE_MYSQL_FAIL:-0}" = 1 ] && { echo "ERROR 1045: access denied" >&2; exit 1; }
 case "$sql" in
   *VERSION\(\)*) echo "${FLEET_FAKE_MYSQL_VERSION:-8.4.13}" ;;
   *information_schema.tables*)
-    [ "${FLEET_FAKE_MYSQL_NO_TABLE:-0}" = 1 ] ||
-      printf 'BASE TABLE\tInnoDB\t2026-02-11 09:12:44\n' ;;
+    [ "${FLEET_FAKE_MYSQL_NO_TABLE:-0}" = 1 ] || printf 'BASE TABLE\tInnoDB\t2026-02-11 09:12:44\n' ;;
   *) echo "unexpected sql: $sql" >&2; exit 1 ;;
 esac
 SH
@@ -78,29 +73,28 @@ run_check() { # run_check [args...] : remplit $out et $rc
   rc=$?
   set -e
 }
-
 assert_line() { # assert_line <ligne attendue>
   grep -qxF -- "$1" <<<"$out" || fail "ligne absente : $1 (sortie : $(tr '\n' '|' <<<"$out"))"
+}
+assert_status() { # assert_status <code> <statut>
+  [[ "$rc" == "$1" ]] || fail "code de retour $rc (attendu $1) : $(tr '\n' '|' <<<"$out")"
+  assert_line "FLEET_MYSQL_FRM_ORPHAN_CHECK=$2"
 }
 
 # --- 1. instance 8.4 representative : table presente, .frm orphelin ------------
 make_datadir "$tmp/datadir" avec_frm
 before_frm="$(cd "$tmp/datadir" && find . -type f -name '*.frm' | LC_ALL=C sort)"
 run_check --datadir "$tmp/datadir"
-[[ "$rc" == 0 ]] || fail "code de retour $rc (attendu 0) : $(tr '\n' '|' <<<"$out")"
-assert_line "FLEET_MYSQL_FRM_ORPHAN_CHECK=PASS"
-assert_line "server_version=8.4.13"
-assert_line "dictionary_table=fleet.mdm_android_configuration_profiles"
-assert_line "dictionary_table_present=yes"
-assert_line "dictionary_table_engine=InnoDB"
-assert_line "frm_file_present=yes"
-assert_line "frm_orphan=yes"
-assert_line "frm_orphan_reason=mysql_8_4_does_not_read_frm_files"
-assert_line "ibd_file_present=yes"
-assert_line "mutations=0"
-assert_line "CHECK fleet_mysql_dictionary_table PASS"
-assert_line "CHECK fleet_mysql_frm_orphan PASS"
-assert_line "CHECK fleet_mysql_read_only PASS"
+assert_status 0 PASS
+for expected in \
+  "server_version=8.4.13" "dictionary_table=fleet.mdm_android_configuration_profiles" \
+  "dictionary_table_present=yes" "dictionary_table_engine=InnoDB" \
+  "frm_file_present=yes" "frm_orphan=yes" \
+  "frm_orphan_reason=mysql_8_4_does_not_read_frm_files" "ibd_file_present=yes" \
+  "mutations=0" "CHECK fleet_mysql_dictionary_table PASS" \
+  "CHECK fleet_mysql_frm_orphan PASS" "CHECK fleet_mysql_read_only PASS"; do
+  assert_line "$expected"
+done
 grep -q 'mdm_android_configuration_profiles.frm' <<<"$out" || fail "chemin du .frm absent de la sortie"
 
 # Le mot de passe ne doit jamais etre affiche.
@@ -124,8 +118,7 @@ rm -f "$tmp/sql.log"
 export FLEET_FAKE_MYSQL_NO_TABLE=1
 run_check --datadir "$tmp/datadir"
 unset FLEET_FAKE_MYSQL_NO_TABLE
-[[ "$rc" == 1 ]] || fail "code de retour $rc (attendu 1) : $(tr '\n' '|' <<<"$out")"
-assert_line "FLEET_MYSQL_FRM_ORPHAN_CHECK=FAIL"
+assert_status 1 FAIL
 assert_line "dictionary_table_present=no"
 assert_line "CHECK fleet_mysql_dictionary_table FAIL"
 
@@ -133,8 +126,7 @@ assert_line "CHECK fleet_mysql_dictionary_table FAIL"
 make_datadir "$tmp/datadir-sans-frm"
 rm -f "$tmp/sql.log"
 run_check --datadir "$tmp/datadir-sans-frm"
-[[ "$rc" == 1 ]] || fail "code de retour $rc (attendu 1) : $(tr '\n' '|' <<<"$out")"
-assert_line "FLEET_MYSQL_FRM_ORPHAN_CHECK=FAIL"
+assert_status 1 FAIL
 assert_line "frm_file_present=no"
 assert_line "frm_orphan=no"
 assert_line "CHECK fleet_mysql_frm_file_present FAIL"
@@ -144,23 +136,20 @@ rm -f "$tmp/sql.log"
 export FLEET_FAKE_MYSQL_FAIL=1
 run_check --datadir "$tmp/datadir"
 unset FLEET_FAKE_MYSQL_FAIL
-[[ "$rc" == 2 ]] || fail "code de retour $rc (attendu 2) : $(tr '\n' '|' <<<"$out")"
-assert_line "FLEET_MYSQL_FRM_ORPHAN_CHECK=BLOCKED"
+assert_status 2 BLOCKED
 
 # --- 5. version differente de 8.4 : le regle du diagnostic ne s'applique pas ---
 rm -f "$tmp/sql.log"
 export FLEET_FAKE_MYSQL_VERSION=9.7.4
 run_check --datadir "$tmp/datadir"
 unset FLEET_FAKE_MYSQL_VERSION
-[[ "$rc" == 2 ]] || fail "code de retour $rc (attendu 2) : $(tr '\n' '|' <<<"$out")"
-assert_line "FLEET_MYSQL_FRM_ORPHAN_CHECK=BLOCKED"
+assert_status 2 BLOCKED
 assert_line "server_version=9.7.4"
 
 # --- 6. datadir absent : BLOCKED ---------------------------------------------
 rm -f "$tmp/sql.log"
 run_check --datadir "$tmp/inexistant"
-[[ "$rc" == 2 ]] || fail "code de retour $rc (attendu 2) : $(tr '\n' '|' <<<"$out")"
-assert_line "FLEET_MYSQL_FRM_ORPHAN_CHECK=BLOCKED"
+assert_status 2 BLOCKED
 
 # --- 7. contrat statique : aucune commande de mutation dans le script ---------
 # Seul le nettoyage du repertoire temporaire du diagnostic est admis.
@@ -168,11 +157,8 @@ code="$(sed 's/#.*$//' "$script" | grep -vE "trap 'rm -rf \"\\\$tmp\"' EXIT")"
 if grep -nE '\b(DROP|DELETE|TRUNCATE|ALTER|UPDATE|INSERT|REPLACE|CREATE|RENAME|REPAIR|FLUSH|GRANT|REVOKE|SHUTDOWN)\b' <<<"$code" >"$tmp/mutations.txt"; then
   fail "verbe SQL de mutation dans le script : $(tr '\n' ' ' <"$tmp/mutations.txt")"
 fi
-if grep -nE '\b(rm|mv|dd|shred|chmod|chown|mkfs|tar|unzip)\b' <<<"$code" >"$tmp/shell.txt"; then
-  fail "commande shell de mutation dans le script : $(tr '\n' ' ' <"$tmp/shell.txt")"
-fi
-if grep -nE 'mysqladmin|my\.cnf|--defaults-file' <<<"$code" >"$tmp/admin.txt"; then
-  fail "commande d administration MySQL dans le script : $(tr '\n' ' ' <"$tmp/admin.txt")"
+if grep -nE '\b(rm|mv|dd|shred|chmod|chown|mkfs|tar|unzip)\b|mysqladmin|my\.cnf|--defaults-file' <<<"$code" >"$tmp/shell.txt"; then
+  fail "commande de mutation ou d administration MySQL dans le script : $(tr '\n' ' ' <"$tmp/shell.txt")"
 fi
 
 echo "FLEET_MYSQL_FRM_ORPHAN_CHECK_CONTRACT=PASS"
