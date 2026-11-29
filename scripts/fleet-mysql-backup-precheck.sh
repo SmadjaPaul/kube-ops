@@ -11,10 +11,8 @@
 # namespace du StatefulSet fleet-mysql-fast (PVC data-fleet-mysql-fast-0,
 # k8s/optional/fleet/mysql.yaml). La journée est celle de l'horloge Velero (UTC) :
 # le Schedule part à 02:35 UTC.
-#
-# Verdict : PRECHECK=PASS si le Backup du jour existe et est Completed,
-#           PRECHECK=FAIL si le Backup du jour est absent ou dans un autre état,
-#           PRECHECK=BLOCKED si la lecture du cluster est impossible.
+# Verdict : PRECHECK=PASS si le Backup du jour existe et est Completed, FAIL sinon
+# (absent ou autre état), BLOCKED si la lecture du cluster est impossible.
 # Codes de sortie : 0 PASS, 1 FAIL, 2 BLOCKED.
 set -euo pipefail
 
@@ -29,9 +27,8 @@ FLEET_PVC=data-fleet-mysql-fast-0
 usage() {
   cat <<'USAGE'
 Usage : bash scripts/fleet-mysql-backup-precheck.sh [--cluster homelab|oracle-a1] [--date AAAA-MM-JJ]
-
-Précontrôle en lecture seule : le Backup Velero du jour qui couvre fleet-mysql-fast
-est-il Completed ? Aucune mutation (ni fichier, ni image, ni pod).
+Précontrôle en lecture seule : le Backup Velero du jour qui couvre fleet-mysql-fast est-il
+Completed ? Aucune mutation (ni fichier, ni image, ni pod).
 USAGE
 }
 
@@ -44,18 +41,10 @@ while [ $# -gt 0 ]; do
       cluster="$2"
       shift 2
       ;;
-    --cluster=*)
-      cluster="${1#*=}"
-      shift
-      ;;
     --date)
       [ $# -ge 2 ] || { echo "option --date sans valeur" >&2; exit 2; }
       day="$2"
       shift 2
-      ;;
-    --date=*)
-      day="${1#*=}"
-      shift
       ;;
     -h | --help)
       usage
@@ -89,8 +78,7 @@ trap 'rm -rf "$work"' EXIT
 kro_session_begin "$work"
 
 blocked() { # $1 = raison
-  echo "FLEET_MYSQL_BACKUP_REASON=blocked_$1"
-  echo "PRECHECK=BLOCKED"
+  printf 'FLEET_MYSQL_BACKUP_REASON=blocked_%s\nPRECHECK=BLOCKED\n' "$1"
   exit 2
 }
 
@@ -105,9 +93,8 @@ schedules="$(jq -c --arg ns "$FLEET_NS" '
     | select(((.spec.template.excludedNamespaces // []) | any(. == $ns)) | not)
     | .metadata.name ]' "$work/schedules.json")"
 
-echo "FLEET_MYSQL_BACKUP_DATE=$day"
-echo "FLEET_MYSQL_BACKUP_NAMESPACE=$FLEET_NS"
-echo "FLEET_MYSQL_PVC=$FLEET_PVC"
+printf 'FLEET_MYSQL_BACKUP_DATE=%s\nFLEET_MYSQL_BACKUP_NAMESPACE=%s\nFLEET_MYSQL_PVC=%s\n' \
+  "$day" "$FLEET_NS" "$FLEET_PVC"
 
 if [ "$schedules" = "[]" ]; then
   echo "FLEET_MYSQL_BACKUP_SCHEDULE=none"
@@ -147,11 +134,9 @@ last_phase="$(jq -r '.previous.status.phase // ""' <<<"$selected")"
 last_completed_at="$(jq -r '.previous.status.completionTimestamp // .previous.status.startTimestamp // ""' <<<"$selected")"
 
 if [ -z "$name" ]; then
-  echo "FLEET_MYSQL_BACKUP=absent"
-  echo "FLEET_MYSQL_BACKUP_REASON=backup_absent"
-  echo "FLEET_MYSQL_LAST_BACKUP=$last_name"
-  echo "FLEET_MYSQL_LAST_BACKUP_PHASE=$last_phase"
-  echo "FLEET_MYSQL_LAST_BACKUP_COMPLETED_AT=$last_completed_at"
+  printf 'FLEET_MYSQL_BACKUP=absent\nFLEET_MYSQL_BACKUP_REASON=backup_absent\n'
+  printf 'FLEET_MYSQL_LAST_BACKUP=%s\nFLEET_MYSQL_LAST_BACKUP_PHASE=%s\nFLEET_MYSQL_LAST_BACKUP_COMPLETED_AT=%s\n' \
+    "$last_name" "$last_phase" "$last_completed_at"
   echo "PRECHECK=FAIL"
   exit 1
 fi
@@ -169,10 +154,8 @@ if kro get podvolumebackups.velero.io -n "$VELERO_NS" -l "velero.io/backup-name=
       else "incomplete" end' "$work/podvolumebackups.json")"
 fi
 
-echo "FLEET_MYSQL_BACKUP=$name"
-echo "FLEET_MYSQL_BACKUP_PHASE=$phase"
-echo "FLEET_MYSQL_BACKUP_COMPLETED_AT=$completed_at"
-echo "FLEET_MYSQL_PVC_BACKUP=$pvc_backup"
+printf 'FLEET_MYSQL_BACKUP=%s\nFLEET_MYSQL_BACKUP_PHASE=%s\nFLEET_MYSQL_BACKUP_COMPLETED_AT=%s\nFLEET_MYSQL_PVC_BACKUP=%s\n' \
+  "$name" "$phase" "$completed_at" "$pvc_backup"
 
 if [ "$phase" != "Completed" ]; then
   echo "FLEET_MYSQL_BACKUP_REASON=backup_not_completed"

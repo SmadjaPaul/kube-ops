@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Précontrôle de sauvegarde Velero du jour pour fleet-mysql-fast (PLT-606).
 # Hors ligne : faux kubectl-ro.sh (KUBECTL_RO_SCRIPT) + fixtures JSON.
-# Vérifie le verdict (PASS quand le Backup du jour est Completed) et l'absence
-# de toute mutation : le wrapper journalise chaque appel et doit rester en lecture.
+# Couvre le verdict (PASS quand le Backup du jour est Completed) et l'absence de
+# toute mutation : le wrapper journalise chaque appel et doit rester en lecture.
 # Usage : bash tests/harness/fleet-mysql-backup-precheck-test.sh
 set -euo pipefail
 
@@ -31,18 +31,15 @@ mkdir -p "$tmp/bin"
 cat >"$tmp/kubectl-ro.sh" <<'SH'
 #!/usr/bin/env bash
 echo "RO $*" >>"${FAKE_LOG:?}"
-resource=""
-selector=""
-prev=""
-want_resource=0
+resource=""; selector=""; prev=""; want=0
 for a in "$@"; do
   case "$prev" in
-    -l|--selector) selector="$a" ;;
+    -l | --selector) selector="$a" ;;
   esac
   case "$a" in
-    get) want_resource=1 ;;
+    get) want=1 ;;
     -*) ;;
-    *) if [ "$want_resource" = 1 ]; then resource="$a"; want_resource=0; fi ;;
+    *) if [ "$want" = 1 ]; then resource="$a"; want=0; fi ;;
   esac
   prev="$a"
 done
@@ -57,9 +54,7 @@ esac
   exit 3
 }
 if [ -n "$selector" ]; then
-  key="${selector%%=*}"
-  val="${selector#*=}"
-  jq --arg k "$key" --arg v "$val" \
+  jq --arg k "${selector%%=*}" --arg v "${selector#*=}" \
     '{items: [.items[]? | select((.metadata.labels[$k] // "") == $v)]}' "$file"
 else
   cat "$file"
@@ -72,75 +67,37 @@ fix="$tmp/fixtures"
 mkdir -p "$fix"
 echo '{"items":[]}' >"$fix/empty.json"
 
-write_schedules() { # $1 = "fleet" (schedule fleet présent) ou "other"
-  if [ "$1" = "fleet" ]; then
-    jq -n '{
-      "apiVersion":"velero.io/v1","kind":"ScheduleList",
-      "items":[
-        {"metadata":{"name":"velero-daily-fleet","namespace":"velero"},
-         "spec":{"schedule":"35 2 * * *","template":{"includedNamespaces":["fleet"],
-           "includedResources":["*"],"defaultVolumesToFsBackup":true,"storageLocation":"r2"}}},
-        {"metadata":{"name":"velero-daily-media","namespace":"velero"},
-         "spec":{"schedule":"0 3 * * *","template":{"includedNamespaces":["media"]}}}
-      ]}' >"$fix/schedules.json"
-  else
-    jq -n '{
-      "apiVersion":"velero.io/v1","kind":"ScheduleList",
-      "items":[
-        {"metadata":{"name":"velero-daily-media","namespace":"velero"},
-         "spec":{"schedule":"0 3 * * *","template":{"includedNamespaces":["media"]}}}
-      ]}' >"$fix/schedules.json"
-  fi
+sched() { # $1 = fleet (Schedule fleet présent) | other
+  jq -n --arg keep "$1" '{
+    apiVersion:"velero.io/v1",kind:"ScheduleList",
+    items:[
+      {metadata:{name:"velero-daily-fleet",namespace:"velero"},
+       spec:{schedule:"35 2 * * *",template:{includedNamespaces:["fleet"],includedResources:["*"],
+         defaultVolumesToFsBackup:true,storageLocation:"r2"}}},
+      {metadata:{name:"velero-daily-media",namespace:"velero"},
+       spec:{schedule:"0 3 * * *",template:{includedNamespaces:["media"]}}}
+    ] | map(select($keep == "fleet" or .metadata.name != "velero-daily-fleet"))}' >"$fix/schedules.json"
 }
 
-write_backups() { # $1 = "today-ok" | "today-failed" | "yesterday-only" | "none"
-  case "$1" in
-    today-ok)
-      jq -n --arg t "$today" --arg y "$yesterday" '{
-        "apiVersion":"velero.io/v1","kind":"BackupList","items":[
-          {"metadata":{"name":("velero-daily-fleet-"+($t|gsub("-";""))+"023500"),
-            "namespace":"velero","labels":{"velero.io/schedule-name":"velero-daily-fleet"}},
-           "status":{"phase":"Completed","startTimestamp":($t+"T02:35:00Z"),
-             "completionTimestamp":($t+"T03:24:00Z")}},
-          {"metadata":{"name":("velero-daily-fleet-"+($y|gsub("-";""))+"023500"),
-            "namespace":"velero","labels":{"velero.io/schedule-name":"velero-daily-fleet"}},
-           "status":{"phase":"Completed","startTimestamp":($y+"T02:35:00Z"),
-             "completionTimestamp":($y+"T03:24:00Z")}},
-          {"metadata":{"name":("velero-daily-media-"+($t|gsub("-";""))+"030000"),
-            "namespace":"velero","labels":{"velero.io/schedule-name":"velero-daily-media"}},
-           "status":{"phase":"Completed","startTimestamp":($t+"T03:00:00Z"),
-             "completionTimestamp":($t+"T03:30:00Z")}}
-        ]}' >"$fix/backups.json"
-      ;;
-    today-failed)
-      jq -n --arg t "$today" '{
-        "apiVersion":"velero.io/v1","kind":"BackupList","items":[
-          {"metadata":{"name":("velero-daily-fleet-"+($t|gsub("-";""))+"023500"),
-            "namespace":"velero","labels":{"velero.io/schedule-name":"velero-daily-fleet"}},
-           "status":{"phase":"Failed","startTimestamp":($t+"T02:35:00Z"),
-             "completionTimestamp":($t+"T02:41:00Z")}}
-        ]}' >"$fix/backups.json"
-      ;;
-    yesterday-only)
-      jq -n --arg y "$yesterday" '{
-        "apiVersion":"velero.io/v1","kind":"BackupList","items":[
-          {"metadata":{"name":("velero-daily-fleet-"+($y|gsub("-";""))+"023500"),
-            "namespace":"velero","labels":{"velero.io/schedule-name":"velero-daily-fleet"}},
-           "status":{"phase":"Completed","startTimestamp":($y+"T02:35:00Z"),
-             "completionTimestamp":($y+"T03:24:00Z")}}
-        ]}' >"$fix/backups.json"
-      ;;
-    none) echo '{"items":[]}' >"$fix/backups.json" ;;
-  esac
+backups() { # $1 = ok | failed | yesterday | none
+  jq -n --arg mode "$1" --arg t "$today" --arg y "$yesterday" '
+    def bak($sched; $day; $phase):
+      {metadata:{name:($sched+"-"+($day|gsub("-";""))+"023500"),namespace:"velero",
+        labels:{"velero.io/schedule-name":$sched}},
+       status:{phase:$phase,startTimestamp:($day+"T02:35:00Z"),completionTimestamp:($day+"T03:24:00Z")}};
+    [(if ($mode=="ok" or $mode=="failed") then
+        bak("velero-daily-fleet";$t;(if $mode=="failed" then "Failed" else "Completed" end)) else empty end),
+     (if ($mode=="ok" or $mode=="yesterday") then bak("velero-daily-fleet";$y;"Completed") else empty end),
+     (if $mode=="ok" then bak("velero-daily-media";$t;"Completed") else empty end)]
+    | {apiVersion:"velero.io/v1",kind:"BackupList",items:.}' >"$fix/backups.json"
 }
 
-write_pvb() { # $1 = nom du backup couvert
+pvb() { # $1 = nom du Backup couvert
   jq -n --arg b "$1" --arg pvc "$FLEET_PVC" --arg ns "$FLEET_NS" '{
-    "apiVersion":"velero.io/v1beta1","kind":"PodVolumeBackupList","items":[
-      {"metadata":{"name":"pvb-1","namespace":"velero","labels":{
-        "velero.io/backup-name":$b,"velero.io/pvc-name":$pvc,"velero.io/pvc-namespace":$ns}},
-       "status":{"phase":"Completed"}}
-    ]}' >"$fix/podvolumebackups.json"
+    apiVersion:"velero.io/v1beta1",kind:"PodVolumeBackupList",
+    items:[{metadata:{name:"pvb-1",namespace:"velero",labels:{"velero.io/backup-name":$b,
+      "velero.io/pvc-name":$pvc,"velero.io/pvc-namespace":$ns}},status:{phase:"Completed"}}]}' \
+    >"$fix/podvolumebackups.json"
 }
 
 # ---- cas de test
@@ -155,9 +112,9 @@ run_case() { # $1 = nom, $2 = rc attendu, $3 = marqueur stdout attendu ; suite =
 }
 
 # 1. Backup du jour Completed -> PASS
-write_schedules fleet
-write_backups today-ok
-write_pvb "$today_backup"
+sched fleet
+backups ok
+pvb "$today_backup"
 run_case completed 0 "PRECHECK=PASS"
 run_case completed 0 "FLEET_MYSQL_BACKUP=$today_backup"
 run_case completed 0 "FLEET_MYSQL_BACKUP_PHASE=Completed"
@@ -165,34 +122,32 @@ run_case completed 0 "FLEET_MYSQL_BACKUP_DATE=$today"
 run_case completed 0 "FLEET_MYSQL_BACKUP_SCHEDULE=velero-daily-fleet"
 
 # 2. Aucun Backup du jour -> absence signalée
-write_backups yesterday-only
-write_pvb "velero-daily-fleet-${yesterday//-/}023500"
+backups yesterday
 run_case absent 1 "PRECHECK=FAIL"
 run_case absent 1 "FLEET_MYSQL_BACKUP=absent"
 
 # 3. Backup du jour dans un état non Completed -> FAIL
-write_backups today-failed
-write_pvb "$today_backup"
+backups failed
+pvb "$today_backup"
 run_case not-completed 1 "PRECHECK=FAIL"
 run_case not-completed 1 "FLEET_MYSQL_BACKUP_PHASE=Failed"
 
 # 4. Aucun Schedule ne couvre le namespace fleet -> FAIL
-write_schedules other
-write_backups today-ok
+sched other
+backups ok
 run_case no-schedule 1 "PRECHECK=FAIL"
 
 # 5. --date : le Backup du jour demandé est Completed -> PASS
-write_schedules fleet
-write_backups yesterday-only
+sched fleet
+backups yesterday
 run_case date-override 0 "PRECHECK=PASS" --date "$yesterday"
 run_case date-override 0 "FLEET_MYSQL_BACKUP_DATE=$yesterday" --date "$yesterday"
 
 # 6. Lecture impossible -> BLOCKED
-write_schedules fleet
-write_backups none
+sched fleet
+backups none
 rm -f "$fix/schedules.json"
 run_case unreadable 2 "PRECHECK=BLOCKED"
-write_schedules fleet
 
 # ---- aucune mutation : lecture seule stricte
 if grep -vE '^RO (--cluster [a-z0-9-]+ )?get ' "$tmp/ro.log" | grep -q .; then
@@ -200,16 +155,11 @@ if grep -vE '^RO (--cluster [a-z0-9-]+ )?get ' "$tmp/ro.log" | grep -q .; then
 else
   ok "appels limités à la lecture"
 fi
-if grep -q 'secret' "$tmp/ro.log"; then
-  ko "lecture de Secret"
-else
-  ok "aucune lecture de Secret"
-fi
-if grep -q 'kubectl-rw.sh' "$ROOT/$SCRIPT"; then
-  ko "le précontrôle passe par le chemin d'écriture"
-else
-  ok "aucun chemin d'écriture"
-fi
+no_match() { # $1 = motif, $2 = fichier, $3 = message
+  if grep -q "$1" "$2"; then ko "$3"; else ok "$3"; fi
+}
+no_match 'secret' "$tmp/ro.log" "aucune lecture de Secret"
+no_match 'kubectl-rw.sh' "$ROOT/$SCRIPT" "aucun chemin d'écriture"
 if grep -nE '(^|[^-/.[:alnum:]_])kubectl( |$)' "$ROOT/$SCRIPT" | grep -vE '^[0-9]+:\s*#' | grep -q .; then
   ko "le précontrôle appelle kubectl directement"
 else

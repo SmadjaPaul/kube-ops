@@ -5,8 +5,6 @@ StatefulSet `fleet-mysql-fast` (namespace `fleet`, PVC `data-fleet-mysql-fast-0`
 `k8s/optional/fleet/mysql.yaml`). Découpé de PLT-600 : le précontrôle ne supprime
 aucun fichier, ne change aucune image et ne supprime aucun pod.
 
-## Usage
-
 ```bash
 bash scripts/fleet-mysql-backup-precheck.sh [--cluster homelab|oracle-a1] [--date AAAA-MM-JJ]
 ```
@@ -18,16 +16,13 @@ bash scripts/fleet-mysql-backup-precheck.sh [--cluster homelab|oracle-a1] [--dat
 ## Ce qui est lu
 
 Uniquement via le chemin de lecture unique `scripts/kubectl-ro.sh`
-(`scripts/lib/kube-read.sh`), dans le namespace `velero` :
-
-- `schedules.velero.io` : le Schedule qui couvre le namespace `fleet`
-  (`k8s/infrastructure/controllers/velero/schedules/daily-fleet.yaml`).
-- `backups.velero.io` : les Backups produits par ce Schedule (sélecteur
-  `velero.io/schedule-name`), celui de la journée demandée.
-- `podvolumebackups.velero.io` : preuve complémentaire, le PVC
-  `data-fleet-mysql-fast-0` est-il dans ce Backup (non décisif).
-
-Aucune écriture : ni `kubectl-rw.sh`, ni suppression, ni patch.
+(`scripts/lib/kube-read.sh`), dans le namespace `velero` : `schedules.velero.io`
+(le Schedule qui couvre le namespace `fleet`,
+`k8s/infrastructure/controllers/velero/schedules/daily-fleet.yaml`),
+`backups.velero.io` (les Backups produits par ce Schedule, sélecteur
+`velero.io/schedule-name`) et `podvolumebackups.velero.io` (preuve complémentaire :
+le PVC `data-fleet-mysql-fast-0` est-il dans ce Backup, non décisif). Aucune écriture :
+ni `kubectl-rw.sh`, ni suppression, ni patch.
 
 ## Verdict
 
@@ -39,19 +34,18 @@ Aucune écriture : ni `kubectl-rw.sh`, ni suppression, ni patch.
 
 Sortie informative : `FLEET_MYSQL_BACKUP`, `FLEET_MYSQL_BACKUP_PHASE`,
 `FLEET_MYSQL_BACKUP_COMPLETED_AT`, `FLEET_MYSQL_BACKUP_SCHEDULE`,
-`FLEET_MYSQL_BACKUP_DATE`, `FLEET_MYSQL_PVC_BACKUP`,
-`FLEET_MYSQL_LAST_BACKUP*` (dernier Backup connu, pour contexte).
+`FLEET_MYSQL_BACKUP_DATE`, `FLEET_MYSQL_PVC_BACKUP`, `FLEET_MYSQL_LAST_BACKUP*`.
 
 ## Portée de la preuve
 
-`PRECHECK=PASS` prouve l'état **RUNTIME** du Backup du jour (`Completed`) et sa
-présence dans le cluster. Il ne prouve pas qu'une restauration fonctionne : la
-restauration reste démontrée par un drill (`just backup-audit`, runbooks de
-restauration). Un Backup `Completed` est le préalable à l'action, pas sa garantie.
+`PRECHECK=PASS` prouve l'état **RUNTIME** du Backup du jour (`Completed`), pas qu'une
+restauration fonctionne : celle-ci reste démontrée par un drill (`just backup-audit`,
+runbooks de restauration). Un Backup `Completed` est le préalable à l'action, pas sa
+garantie.
 
 ## Test
 
 `tests/harness/fleet-mysql-backup-precheck-test.sh` : hors ligne (faux
-`kubectl-ro.sh` et fixtures JSON), il couvre le Backup du jour `Completed`, son
-absence, un état non `Completed`, l'absence de Schedule, la surcharge `--date`,
-la lecture impossible, et vérifie qu'aucun appel mutant n'est émis.
+`kubectl-ro.sh` et fixtures JSON), il couvre le Backup du jour `Completed`, son absence,
+un état non `Completed`, l'absence de Schedule, la surcharge `--date`, la lecture
+impossible, et vérifie qu'aucun appel mutant n'est émis.
