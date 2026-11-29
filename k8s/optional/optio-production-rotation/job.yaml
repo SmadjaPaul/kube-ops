@@ -1,0 +1,76 @@
+# NOT WIRED: use only after API replicas and secret-sync writers are verified stopped.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: optio-production-key-rotation
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 1800
+  template:
+    metadata:
+      labels: {app: optio-production-key-rotation}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      hostNetwork: false
+      hostPID: false
+      hostIPC: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: rotate
+          image: ghcr.io/jonwiggins/optio-api:0.26.4@sha256:31de15bb8cd9d672cec1cac21717b0ef488f3d1c255a0a91b1fd99c695eedc68
+          workingDir: /app/apps/api
+          command: [node, -e]
+          args:
+            - |
+              const { spawnSync } = require('node:child_process');
+              const env = { ...process.env };
+              const oldEnv = { ...env, OPTIO_ENCRYPTION_KEY: env.OPTIO_ENCRYPTION_KEY_PREVIOUS };
+              delete oldEnv.OPTIO_ENCRYPTION_KEY_PREVIOUS;
+              function run(args, vars) {
+                const result = spawnSync('tsx', args, { env: vars, encoding: 'utf8' });
+                if (result.error || result.status !== 0) {
+                  console.error(`OPTIO_PRODUCTION_ROTATION=FAIL phase=${args.at(-1)} status=${result.status ?? 'error'}`);
+                  process.exit(result.status || 2);
+                }
+                return result.stdout;
+              }
+              run(['scripts/rotate-encryption-key.ts', '--verify'], oldEnv);
+              const dry = run(['scripts/rotate-encryption-key.ts', '--dry-run'], env);
+              const count = dry.match(/dry run in [^\n]+: (\d+) values would be re-sealed under the new key/);
+              if (!count || Number(count[1]) < 1 || /[1-9]\d* open with neither key/.test(dry)) {
+                console.error('OPTIO_PRODUCTION_ROTATION=FAIL phase=dry_run');
+                process.exit(1);
+              }
+              console.log(`OPTIO_PRODUCTION_ROTATION_VALUES=${count[1]}`);
+              run(['scripts/rotate-encryption-key.ts'], env);
+              run(['scripts/rotate-encryption-key.ts', '--verify'], env);
+              delete env.OPTIO_ENCRYPTION_KEY_PREVIOUS;
+              run(['scripts/check-encryption-key.ts'], env);
+              console.log('OPTIO_PRODUCTION_ROTATION=PASS');
+          env:
+            - {name: HOME, value: /tmp}
+            - name: DATABASE_URL
+              valueFrom: {secretKeyRef: {name: optio-db, key: DATABASE_URL}}
+            - name: OPTIO_ENCRYPTION_KEY
+              valueFrom: {secretKeyRef: {name: optio-app, key: OPTIO_ENCRYPTION_KEY}}
+            - name: OPTIO_ENCRYPTION_KEY_PREVIOUS
+              valueFrom: {secretKeyRef: {name: optio-app, key: OPTIO_ENCRYPTION_KEY_PREVIOUS}}
+          resources:
+            requests: {cpu: 50m, memory: 192Mi}
+            limits: {cpu: 500m, memory: 512Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - {name: tmp, emptyDir: {sizeLimit: 64Mi}}
