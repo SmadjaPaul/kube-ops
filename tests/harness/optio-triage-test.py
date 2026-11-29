@@ -304,5 +304,66 @@ class OrderTest(unittest.TestCase):
                          [i["identifier"] for i in sorted(tickets, key=triage.order_key)])
 
 
+class RejudgeTest(unittest.TestCase):
+    """Verdicts later, block and rejected are judged again; take and split are not (PLT-562 suite)."""
+
+    def marked(self, verdict="later", age_days=1, labels=("J5",), state="unstarted", priority=3, ident="PLT-1", **extra):
+        stamp = (NOW - dt.timedelta(days=age_days)).isoformat()
+        base = issue(ident, state=state, labels=labels, priority=priority)
+        tag = triage.marker_tag(base, verdict)
+        body = f"optio-triage [{triage.content_hash(base)}] {tag} texte"
+        return issue(ident, state=state, labels=labels, priority=priority,
+                     comments={"nodes": [{"body": body, "createdAt": stamp}]}, **extra)
+
+    def judged(self, ticket):
+        return triage.already_triaged(ticket, NOW)
+
+    def test_recent_verdict_stays_judged(self):
+        for verdict in ("later", "block", "rejected", "take", "split"):
+            self.assertTrue(self.judged(self.marked(verdict, 1)), verdict)
+
+    def test_later_block_rejected_are_judged_again_after_seven_days(self):
+        for verdict in ("later", "block", "rejected"):
+            self.assertFalse(self.judged(self.marked(verdict, 8)), verdict)
+
+    def test_take_and_split_are_never_replayed_by_age(self):
+        for verdict in ("take", "split"):
+            self.assertTrue(self.judged(self.marked(verdict, 15)), verdict)
+
+    def test_palier_priority_or_state_change_triggers_a_new_judgement(self):
+        ticket = self.marked("later", 1)
+        moved = lambda **kw: dict(ticket, **kw)
+        labels = lambda *names: {"nodes": [{"id": "l-" + n, "name": n} for n in names]}
+        self.assertFalse(self.judged(moved(labels=labels("J3"))))
+        self.assertFalse(self.judged(moved(priority=2)))
+        self.assertFalse(self.judged(moved(state={"id": "s", "type": "backlog", "name": "Backlog"})))
+        self.assertTrue(self.judged(self.marked("take", 1, labels=("J5",))))
+
+    def test_old_marker_without_tag_follows_the_text_and_comment_rules_only(self):
+        base = issue("PLT-1")
+        old = issue("PLT-1", comments={"nodes": [{
+            "body": f"optio-triage [{triage.content_hash(base)}] écarté", "createdAt": "2026-10-01T00:00:00Z"}]})
+        self.assertTrue(self.judged(old))
+
+    def test_three_judgements_in_21_days_freeze_the_ticket(self):
+        ticket = self.marked("later", 8)
+        marker = ticket["comments"]["nodes"][0]
+        recent = [dict(marker, createdAt=(NOW - dt.timedelta(days=d)).isoformat()) for d in (8, 9, 10)]
+        self.assertTrue(self.judged(dict(ticket, comments={"nodes": recent})))
+        spread = [dict(marker, createdAt=(NOW - dt.timedelta(days=d)).isoformat()) for d in (8, 30, 40)]
+        self.assertFalse(self.judged(dict(ticket, comments={"nodes": spread})))
+
+    def test_lower_palier_ticket_is_sent_when_nothing_else_is_judgeable(self):
+        world = World([issue("PLT-9", labels=["J4"], priority=4),
+                       self.marked("take", 1, ident="PLT-8", priority=2)])
+        case = TriageTest("test_dry_run_writes_nothing")
+        case.setUp()
+        case.run_pass(world, [{"id": "PLT-9", "verdict": "later", "reason": "x"}])
+        self.assertEqual(1, case.summary["model_calls"])
+        prompt = (case.dir / "stdin").read_text()
+        self.assertIn("PLT-9", prompt)
+        self.assertNotIn('"id": "PLT-8"', prompt)
+
+
 if __name__ == "__main__":
     unittest.main()
