@@ -154,6 +154,15 @@ tâches sur Claude sans conversion des tâches existantes. Pour rendre au dépô
 fois ses tâches Pi terminées : revert de la politique `pi-image.yaml`, puis suppression du pod inactif par
 Optio. Aucun preset ou réglage du travail planifié n'est changé par ce raccord.
 
+**Release versionnée.** La release du travail planifié est
+[`scripts/optio/pi-release.json`](../../scripts/optio/pi-release.json) : export Atlas, image et bundles par digest,
+dépôts admis et une preuve par dépôt (UUID de tâche, aucun secret). Le travail planifié la télécharge depuis `main`
+comme `dispatch.sh`, et reçoit `OPTIO_PI_CREDENTIAL_ID` (UUID du credential, pas sa valeur) dans sa commande.
+`tests/harness/optio-pi-release-test.sh` vérifie la forme, les épinglages, l'égalité avec l'image de `pi-image.yaml`
+et une preuve par dépôt admis. Ajouter un dépôt : canari Pi sur un pod neuf, puis son nom dans `pi.admit` et sa preuve
+dans `pi.evidence`, dans la même PR. Retour arrière : vider `pi.admit` dans ce fichier (effet au passage suivant) ;
+retour complet : retirer `--pi-release` de la commande du travail planifié.
+
 ## Places
 
 Seuls les travaux qui consomment un agent comptent : `pending`, `queued`, `provisioning`, `running` et tout état
