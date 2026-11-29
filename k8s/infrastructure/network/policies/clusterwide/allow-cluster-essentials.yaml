@@ -27,6 +27,8 @@ spec:
         operator: NotIn
         values:
           - optio
+          # The restore contains a copy of Optio data and its encryption key.
+          - pg-shared-restore-drill
   enableDefaultDeny:
     ingress: false
     egress: false
