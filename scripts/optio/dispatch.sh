@@ -16,6 +16,11 @@
 # REPRISE bornée ; une tâche sans PR détectée dont la PR est mergée est annulée
 # et son ticket reçoit la preuve ; une panne de pod est reprise plus tard.
 #
+# PLT-580 : un ticket dont la PR est mergée et qui porte le commentaire « Reste : preuve
+# RUNTIME » reçoit UNE tâche « [PLT-n] vérification RUNTIME » (lecture seule, sans PR) ;
+# le verdict que la tâche écrit dans ses journaux (ligne OPTIO_VERIF=) est posté dans
+# Linear par ce script, qui passe le ticket à Done si chaque critère est prouvé.
+#
 # Sans --apply, le script n'écrit rien (ni Optio, ni Linear) : il affiche
 # seulement les actions prévues, en JSON. Avec --apply, il les exécute.
 #
@@ -35,7 +40,7 @@
 # Sortie : deux lignes JSON. La première décrit les actions (prévues en mode
 # essai, effectuées en mode --apply), la dernière est le compte rendu :
 # {"tickets_read":n,"created":n,"reviews":n,"fixes":n,"retried":n,"cancelled":n,
-#  "skipped":n,"errors":n,"resumed":n,"closed":n,"notices":n}.
+#  "skipped":n,"errors":n,"resumed":n,"closed":n,"notices":n,"verified":n}.
 #
 # Codes de retour : 0 succès, 1 erreur d'API, 2 usage ou configuration,
 # 3 un passage est déjà en cours.
@@ -69,6 +74,14 @@ readonly DEFAULT_SLOTS=5
 readonly TASKS_LIMIT=1000
 readonly PER_PAGE=100
 readonly MAX_PAGES=5
+# PLT-580 : tâche de vérification RUNTIME, une par ticket tant qu'elle est active ou
+# terminée depuis moins de 24 h, 3 au plus au total ; 10 candidats lus, 5 verdicts par passage.
+readonly VERIFY_SUFFIX=' vérification RUNTIME'
+readonly VERIFY_REMAINDER='Reste : preuve RUNTIME'
+readonly VERIFY_RECENT=86400
+readonly MAX_VERIFY_TASKS=3
+readonly MAX_VERIFY_CANDIDATES=10
+readonly MAX_VERDICTS=5
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
@@ -101,6 +114,7 @@ errors=0
 resumed=0
 closed=0
 notices=0
+verified=0
 resume_places=0
 
 HTTP_CODE=""
@@ -120,6 +134,7 @@ other_consigne=""
 resume_consigne=""
 nomerge_consigne=""
 resume_nomerge_consigne=""
+verify_consigne=""
 no_merge_json=""
 
 usage() {
@@ -1135,6 +1150,165 @@ plan_followups() {
   jq -s '.' "$work_dir/closures.ndjson" >"$work_dir/closures.json"
 }
 
+# --- vérification RUNTIME (PLT-580) ---------------------------------------------
+
+# Tickets ouverts qui portent le commentaire du triage « Reste : preuve RUNTIME »
+# (ou un verdict déjà posté). Le triage a retiré wip:optio : la requête d'entrée ne les voit pas.
+# shellcheck disable=SC2016
+linear_verify_query='query OptioVerify {
+  issues(filter: { state: { type: { in: ["backlog", "unstarted"] } },
+                   comments: { some: { body: { contains: "Reste : preuve RUNTIME" } } } }, first: 30) {
+    nodes {
+      id
+      identifier
+      title
+      description
+      url
+      team {
+        states(first: 20) { nodes { id name type } }
+        labels(first: 5, filter: { name: { eq: "Needs-operator" } }) { nodes { id name } }
+      }
+      labels { nodes { name } }
+      assignee { id }
+      comments(first: 50, filter: { or: [{ body: { contains: "Reste : preuve RUNTIME" } }, { body: { contains: "optio-dispatch, preuve RUNTIME" } }] }) { nodes { body createdAt } }
+    }
+  }
+}'
+
+fetch_verify_issues() {
+  echo '[]' >"$work_dir/verify-issues.json"
+  jq -n --arg q "$linear_verify_query" '{query: $q}' >"$work_dir/verify-request.json"
+  linear_send "$work_dir/verify-request.json" || return 1
+  jq '.data.issues.nodes // []' "$HTTP_BODY" >"$work_dir/verify-issues.json"
+}
+
+# Candidats : ticket sans assigné ni label d'attente, sans autre tâche active, sans tâche de
+# vérification active ou récente, 3 tâches de vérification au plus ; la PR est celle que le triage cite.
+build_verify_candidates() {
+  jq -c -n --slurpfile issues "$work_dir/verify-issues.json" --slurpfile tasks "$work_dir/tasks.json" \
+    --arg repo "$repo_url" --arg suffix "$VERIFY_SUFFIX" --arg reste "$VERIFY_REMAINDER" \
+    --argjson recent "$VERIFY_RECENT" --argjson max "$MAX_VERIFY_TASKS" \
+    --argjson cap "$MAX_VERIFY_CANDIDATES" "$JQ_COMMON"'
+    ($tasks[0]) as $T
+    | [$issues[0][]
+       | . as $i
+       | ([($i.labels.nodes // [])[] | (.name // "") | ascii_downcase]) as $labels
+       | select(($i.assignee // null) == null)
+       | select(any($labels[]; . == "needs-operator" or . == "différé"
+                    or startswith("attend:") or startswith("wip:")) | not)
+       | ("[" + $i.identifier + "]" + $suffix) as $name
+       | ([$T[] | select((.title // "") | startswith($name) and (ltrimstr($name) | test("^( [0-9]+)?$")))]) as $mine
+       | select(($mine | length) < $max)
+       | select(any($mine[]; (idle | not)
+                    or (((.completedAt // .updatedAt // "") | epoch) as $e
+                        | $e == null or (now - $e) < $recent)) | not)
+       | select(any($T[]; ((.title // "") | startswith("[" + $i.identifier + "]"))
+                    and (((.title // "") | startswith($name)) | not) and (idle | not)) | not)
+       | ([($i.comments.nodes // [])[] | (.body // "") | select(contains($reste))
+           | ([match("merge à vérifier (https://github\\.com/[^ ]+/pull/[0-9]+)")]
+              | .[0] | if . == null then empty else .captures[0].string end)] | last) as $pr
+       | select($pr != null)
+       | {identifier: $i.identifier, issueId: $i.id, title: ($i.title // ""),
+          description: ($i.description // ""), url: ($i.url // ""), prUrl: $pr,
+          name: (if ($mine | length) == 0 then $name else $name + " " + (($mine | length) + 1 | tostring) end),
+          repo: "kube-ops", repoUrl: $repo, main: true, model: "text/strong"}]
+    | .[0:$cap]' >"$work_dir/verify-candidates.json"
+}
+
+# Verdict d'une tâche de vérification : la dernière ligne OPTIO_VERIF={...} valide de ses journaux.
+read_verdict() {
+  local id=$1
+  echo 'null' >"$work_dir/verdict.json"
+  if ! http_request GET "$api_url/api/tasks/$id/logs?search=OPTIO_VERIF&limit=100" "$work_dir/optio-headers"; then
+    api_error "Optio" "verification logs: $HTTP_ERROR"
+    return 1
+  fi
+  jq -c '[(.logs // [])[] | (.content // "") | select(contains("OPTIO_VERIF="))
+          | (sub("^.*OPTIO_VERIF="; "") | fromjson?)
+          | select(type == "object" and ((.verdict // "") | IN("proven", "not_proven", "needs_operator")))
+          | {verdict, comment: ((.comment // "") | tostring | gsub("[\r\n]+"; " ") | .[0:1500])}]
+         | last' "$HTTP_BODY" >"$work_dir/verdict.json" 2>/dev/null || echo 'null' >"$work_dir/verdict.json"
+}
+
+# Les tâches de vérification terminées (completed, ou needs_attention faute de PR) dont le verdict
+# n'est pas encore dans Linear : un commentaire, Done si tout est prouvé, Needs-operator si un geste
+# humain est requis, puis l'annulation de la tâche restée en needs_attention.
+plan_verdicts() {
+  echo '[]' >"$work_dir/verdicts.json"
+  : >"$work_dir/verdicts.ndjson"
+  local entry id
+  jq -c -n --slurpfile issues "$work_dir/verify-issues.json" --slurpfile tasks "$work_dir/tasks.json" \
+    --arg repo "$repo_url" --arg suffix "$VERIFY_SUFFIX" --argjson recent "$VERIFY_RECENT" \
+    --argjson cap "$MAX_VERDICTS" "$JQ_COMMON"'
+    [$tasks[0][]
+     | select((.title // "") | endswith($suffix) or test($suffix + " [0-9]+$"))
+     | select(st == "completed" or st == "needs_attention")
+     | select(((.completedAt // .updatedAt // "") | epoch) as $e | $e == null or (now - $e) < $recent * 2)
+     | . as $t
+     | (ident) as $ident
+     | select($ident != null and ((.title | startswith("[" + $ident + "]" + $suffix))))
+     | {taskId: (.id | tostring), name: .title, state: st, identifier: $ident}]
+    | .[0:$cap][]' >"$work_dir/verdict-tasks.ndjson"
+  while IFS= read -r entry; do
+    [ -n "$entry" ] || continue
+    id="$(jq -r '.taskId' <<<"$entry")"
+    # Le verdict n'est lu que si le ticket est ouvert et sans verdict déjà posté pour cette tâche.
+    if jq -e --argjson e "$entry" '
+         any(.[]; .identifier == $e.identifier
+             and (any(.comments.nodes[]?; (.body // "") | contains("optio-dispatch, preuve RUNTIME " + ($e.taskId | .[0:8]))) | not))' \
+         "$work_dir/verify-issues.json" >/dev/null; then
+      read_verdict "$id" || echo 'null' >"$work_dir/verdict.json"
+      jq -c -n --argjson e "$entry" --slurpfile v "$work_dir/verdict.json" \
+        --slurpfile issues "$work_dir/verify-issues.json" '
+        ($issues[0][] | select(.identifier == $e.identifier)) as $i
+        | ($v[0]) as $v
+        | ("optio-dispatch, preuve RUNTIME " + ($e.taskId | .[0:8])) as $marker
+        | ([$i.team.states.nodes[]? | select(.type == "completed")]
+           | (map(select(.name == "Done")) + .) | .[0].id // null) as $state
+        | ($i.team.labels.nodes[0].id // null) as $label
+        | ($v != null and $v.verdict == "proven" and $state != null) as $done
+        | ($v != null and $v.verdict == "needs_operator" and $label != null) as $flag
+        | $e + {issueId: $i.id, verdict: ($v.verdict // "none"), done: $done, stateId: $state,
+                labelId: (if $flag then $label else null end),
+                comment: ($marker + " : "
+                  + (if $v == null then "la tâche de vérification " + $e.taskId
+                       + " s est terminée sans verdict lisible (ligne OPTIO_VERIF absente de ses journaux). Ticket laissé ouvert."
+                     elif $v.verdict == "proven" then "Preuve RUNTIME : " + $v.comment
+                       + (if $done then " Ticket passé à Done." else " Ticket laissé ouvert : état Done introuvable." end)
+                     elif $v.verdict == "needs_operator" then "Preuve RUNTIME non faite, geste humain requis : " + $v.comment
+                       + (if $flag then " Label Needs-operator posé." else "" end)
+                     else "Preuve RUNTIME non faite : " + $v.comment end))}' \
+        >>"$work_dir/verdicts.ndjson"
+    elif [ "$(jq -r '.state' <<<"$entry")" = needs_attention ]; then
+      # Rien à poster (déjà fait, ou ticket fermé) : seule l'attente sans objet est annulée.
+      jq -c -n --argjson e "$entry" '$e + {issueId: null, verdict: "none", done: false, comment: null}' \
+        >>"$work_dir/verdicts.ndjson"
+    fi
+  done <"$work_dir/verdict-tasks.ndjson"
+  jq -s '.' "$work_dir/verdicts.ndjson" >"$work_dir/verdicts.json"
+}
+
+plan_verifications() {
+  echo '[]' >"$work_dir/verifications.json"
+  echo '[]' >"$work_dir/verdicts.json"
+  echo '[]' >"$work_dir/verify-issues.json"
+  fetch_verify_issues || return 0
+  [ "$(jq 'length' "$work_dir/verify-issues.json")" != "0" ] || return 0
+  build_verify_candidates || { errors=$((errors + 1)); return 0; }
+  : >"$work_dir/verifications.ndjson"
+  local entry
+  while IFS= read -r entry; do
+    [ -n "$entry" ] || continue
+    # Seule une PR mergée ouvre la vérification ; une PR ouverte ou illisible attend.
+    if pr_status "$(jq -r '.prUrl' <<<"$entry")" &&
+      [ "$(jq -r '.prState' "$work_dir/pr-status.json")" = merged ]; then
+      printf '%s\n' "$entry" >>"$work_dir/verifications.ndjson"
+    fi
+  done < <(jq -c '.[]' "$work_dir/verify-candidates.json")
+  jq -s '.' "$work_dir/verifications.ndjson" >"$work_dir/verifications.json"
+  plan_verdicts
+}
+
 # --- consignes ----------------------------------------------------------------
 
 # Les consignes de code, de revue et de correction sont recopiées mot pour mot
@@ -1189,6 +1363,7 @@ extract_consignes() {
     /^[[:space:]]*Consigne CORRECTION[[:space:]]*:[[:space:]]*$/ { mode = "CORRECTION"; next }
     /^[[:space:]]*Consigne AUTRE-DEPOT[[:space:]]*:[[:space:]]*$/ { mode = "OTHER"; next }
     /^[[:space:]]*Consigne SANS-MERGE[[:space:]]*:[[:space:]]*$/ { mode = "SANSMERGE"; next }
+    /^[[:space:]]*Consigne VERIFICATION[[:space:]]*:[[:space:]]*$/ { mode = "VERIF"; next }
     /^[[:space:]]*Consigne REPRISE-SANS-MERGE[[:space:]]*:[[:space:]]*$/ { mode = "RESUMENOMERGE"; next }
     /^[[:space:]]*Consigne REPRISE[[:space:]]*:[[:space:]]*$/ { mode = "RESUME"; next }
     mode != "" && /^[[:space:]]*<<<[[:space:]]*$/ { section = mode; text = ""; mode = ""; next }
@@ -1236,6 +1411,7 @@ AWK
   resume_consigne=""
   nomerge_consigne=""
   resume_nomerge_consigne=""
+  verify_consigne=""
   local current="" line
   while IFS= read -r line; do
     case "$line" in
@@ -1247,6 +1423,7 @@ AWK
       "@@RESUME@@") current="resume"; continue ;;
       "@@SANSMERGE@@") current="nomerge"; continue ;;
       "@@RESUMENOMERGE@@") current="resumenomerge"; continue ;;
+      "@@VERIF@@") current="verif"; continue ;;
     esac
     case "$current" in
       code) code_instruction="${code_instruction:+$code_instruction }$line" ;;
@@ -1256,6 +1433,7 @@ AWK
       other) other_consigne="${other_consigne:+$other_consigne }$line" ;;
       resume) resume_consigne="${resume_consigne:+$resume_consigne }$line" ;;
       nomerge) nomerge_consigne="${nomerge_consigne:+$nomerge_consigne }$line" ;;
+      verif) verify_consigne="${verify_consigne:+$verify_consigne }$line" ;;
       resumenomerge) resume_nomerge_consigne="${resume_nomerge_consigne:+$resume_nomerge_consigne }$line" ;;
     esac
   done <"$work_dir/consignes.txt"
@@ -1350,6 +1528,11 @@ def sha8($s):
 | ([$R.eligible[] | select(.kind == "ticket")] | .[0:$after_reviews]) as $ticket_retries
 | ($after_reviews - ($ticket_retries | length)) as $task_places
 | (([$R.eligible[] | select(.kind != "ticket")] | .[0:$review_retries]) + $ticket_retries) as $retryable
+# PLT-580 : les vérifications RUNTIME passent avant les tickets sur les places restantes ; un ticket
+# vérifié ne reçoit pas en plus une tâche de code.
+| ([$verifications[0][] | select(.name as $n | ($names | index($n)) == null)] | .[0:$task_places]) as $verifs
+| ([$verifs[] | .identifier]) as $verif_ids
+| ($task_places - ($verifs | length)) as $task_places
 | ([$T[]
     | select(is_active and is_main)
     | select(((.title // "") | test("^\\[(REVUE|CORRIGE) PR-[0-9]+")))
@@ -1388,7 +1571,10 @@ def sha8($s):
     | select(.name as $n | ($names | index($n)) != null)
     | {id: .name, reason: ("travail existant : " + .name)}]) as $skip_existing
 | {
-    tasks: ([$cand_tasks[] | . as $c | select(.name as $n | ($names | index($n)) == null)]
+    verifications: $verifs,
+    verdicts: $verdicts[0],
+    tasks: ([$cand_tasks[] | . as $c | select(.name as $n | ($names | index($n)) == null)
+             | select(.identifier as $i | ($verif_ids | index($i)) == null)]
             | .[0:$task_places]),
     reviews: [$cand_reviews[] | . as $c | select(.name as $n | ($names | index($n)) == null)],
     fixes: [$cand_fixes[] | . as $c | select(.name as $n | ($names | index($n)) == null)],
@@ -1413,6 +1599,8 @@ JQ
     --slurpfile resumes "$work_dir/resumes.json" \
     --slurpfile closures "$work_dir/closures.json" \
     --slurpfile notices "$work_dir/notices.json" \
+    --slurpfile verifications "$work_dir/verifications.json" \
+    --slurpfile verdicts "$work_dir/verdicts.json" \
     --argjson resume_places "$resume_places" \
     --argjson free "$free_places" \
     --argjson review_retries "$review_retries" \
@@ -1437,6 +1625,7 @@ build_prompts() {
     --arg suffix "$consigne_suffix" \
     --arg resume "$resume_consigne" \
     --arg resumenomerge "$resume_nomerge_consigne" \
+    --arg verif "$verify_consigne" \
     --argjson pi_admissions "$pi_admissions" \
     --argjson no_merge "$no_merge_json" '
     .resumes |= map(. as $s
@@ -1445,6 +1634,10 @@ build_prompts() {
       | .prompt = ($consigne | gsub("\\bN\\b(?![^ ,.;:)])"; ($s.prNumber | tostring))
                    | split("IDENTIFIANT") | join($s.identifier)
                    | split("REPO") | join($s.repo)))
+    | .verifications |= map(. as $v
+      | .prompt = ($v.identifier + "\n" + ($v.url // "") + "\n\n<ticket>\n"
+                   + ($v.description // "") + "\n</ticket>\n\nPR mergée : " + $v.prUrl + "\n\n"
+                   + ($verif | split("IDENTIFIANT") | join($v.identifier))))
     | .tasks |= map(. as $t
       | ($pi_admissions[($t.repo | ascii_downcase)] // null) as $pi
       | ($pi != null or ($no_merge | index(($t.repo | ascii_downcase))) != null) as $pr_only
@@ -1468,12 +1661,12 @@ build_prompts() {
 }
 
 plan_count() {
-  jq -r "[.tasks, .reviews, .fixes, .resumes | length] | add" "$work_dir/plan.json"
+  jq -r "[.tasks, .reviews, .fixes, .resumes, .verifications | length] | add" "$work_dir/plan.json"
 }
 
 # Toute action à créer, reprises et annulations comprises.
 plan_count_all() {
-  jq -r '[.tasks, .reviews, .fixes, .resumes, .retries, .cancellations, .closures]
+  jq -r '[.tasks, .reviews, .fixes, .resumes, .verifications, .retries, .cancellations, .closures]
          | map(if type == "array" then length else 0 end) | add' \
     "$work_dir/plan.json"
 }
@@ -1699,6 +1892,7 @@ apply_followups() {
       add_skip "$(jq -r '.name' <<<"$entry")" "clôture non faite : état changé ou écriture refusée"
     fi
   done <"$work_dir/apply-closures.ndjson"
+  apply_verdicts
   jq -c '.notices[]' "$work_dir/plan.json" >"$work_dir/apply-notices.ndjson"
   while IFS= read -r entry; do
     [ -n "$entry" ] || continue
@@ -1706,6 +1900,37 @@ apply_followups() {
       notices=$((notices + 1))
     fi
   done <"$work_dir/apply-notices.ndjson"
+}
+
+# PLT-580 : le verdict d'une tâche de vérification. Commentaire d'abord ; une écriture refusée laisse
+# la tâche en place pour le passage suivant. La tâche restée en needs_attention est ensuite annulée.
+apply_verdicts() {
+  local entry id state
+  jq -c '.verdicts[]?' "$work_dir/plan.json" >"$work_dir/apply-verdicts.ndjson"
+  while IFS= read -r entry; do
+    [ -n "$entry" ] || continue
+    id="$(jq -r '.taskId' <<<"$entry")"
+    if [ "$(jq -r '.comment // ""' <<<"$entry")" != "" ]; then
+      linear_comment "$(jq -r '.issueId' <<<"$entry")" "$(jq -r '.comment' <<<"$entry")" || continue
+      notices=$((notices + 1))
+      if [ "$(jq -r '.done' <<<"$entry")" = true ]; then
+        jq -n --argjson e "$entry" '{
+          query: "mutation OptioDone($id: String!, $stateId: String!) { issueUpdate(id: $id, input: {stateId: $stateId}) { success } }",
+          variables: {id: $e.issueId, stateId: $e.stateId}}' >"$work_dir/linear-write.json"
+        if linear_send "$work_dir/linear-write.json"; then closed=$((closed + 1)); fi
+      fi
+      if [ "$(jq -r '.labelId // ""' <<<"$entry")" != "" ]; then
+        jq -n --argjson e "$entry" '{
+          query: "mutation OptioFlag($id: String!, $labelId: String!) { issueAddLabel(id: $id, labelId: $labelId) { success } }",
+          variables: {id: $e.issueId, labelId: $e.labelId}}' >"$work_dir/linear-write.json"
+        linear_send "$work_dir/linear-write.json" || true
+      fi
+    fi
+    state="$(jq -r '.state' <<<"$entry")"
+    if [ "$state" = needs_attention ]; then
+      post_action cancel "$id" || true
+    fi
+  done <"$work_dir/apply-verdicts.ndjson"
 }
 
 # Une création ou une reprise refusée par l'API est comptée et n'arrête pas les
@@ -1783,6 +2008,8 @@ apply_plan() {
   fixes_created=$applied
   apply_creations resumes || return 1
   resumed=$applied
+  apply_creations verifications || return 1
+  verified=$applied
   apply_retries '.kind == "ticket"' || return 1
   apply_creations tasks || return 1
   created=$applied
@@ -1819,6 +2046,7 @@ emit_output() {
     jq -n --argjson apply "$apply_mode" \
       '{mode: (if $apply then "apply" else "dry-run" end), apply: $apply,
         tasks: [], reviews: [], fixes: [], resumes: [], closures: [], notices: [],
+        verifications: [], verdicts: [],
         retries: [], cancellations: [],
         skipped: []}' >"$plan"
   fi
@@ -1826,6 +2054,7 @@ emit_output() {
   jq -c --argjson apply "$apply_mode" '
     {mode: (if $apply then "apply" else "dry-run" end), apply: $apply,
      tasks: .tasks, reviews: .reviews, fixes: .fixes, resumes: .resumes,
+     verifications: .verifications, verdicts: .verdicts,
      closures: .closures, notices: .notices, retries: .retries,
      cancellations: .cancellations, skipped: .skipped}
   ' "$plan"
@@ -1834,10 +2063,11 @@ emit_output() {
     --argjson retried "$retried" --argjson cancelled "$cancelled" \
     --argjson skipped "$skipped" --argjson errors "$errors" \
     --argjson resumed "$resumed" --argjson closed "$closed" --argjson notices "$notices" \
+    --argjson verified "$verified" \
     '{tickets_read: $tickets_read, created: $created, reviews: $reviews,
       fixes: $fixes, retried: $retried, cancelled: $cancelled,
       skipped: $skipped, errors: $errors, resumed: $resumed, closed: $closed,
-      notices: $notices}'
+      notices: $notices, verified: $verified}'
 }
 
 main() {
@@ -1881,6 +2111,7 @@ main() {
     return 1
   fi
   plan_followups
+  plan_verifications
   if ! build_plan; then
     emit_output
     return 1
@@ -1894,6 +2125,12 @@ main() {
       warn "the instructions do not hold the resume passage: no pull request is resumed"
       errors=$((errors + 1))
       jq '.resumes = []' "$work_dir/plan.json" >"$work_dir/plan.tmp"
+      mv "$work_dir/plan.tmp" "$work_dir/plan.json"
+    fi
+    if [ -z "$verify_consigne" ] && [ "$(jq '.verifications | length' "$work_dir/plan.json")" != "0" ]; then
+      warn "the instructions do not hold the verification passage: no verification task is created"
+      errors=$((errors + 1))
+      jq '.verifications = []' "$work_dir/plan.json" >"$work_dir/plan.tmp"
       mv "$work_dir/plan.tmp" "$work_dir/plan.json"
     fi
     # Une tâche Pi ou d'un dépôt PR-only a besoin de sa consigne.

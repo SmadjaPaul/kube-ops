@@ -32,7 +32,8 @@ supprime rien, ne merge rien et n'écrit rien dans Optio (requêtes `GET` seulem
    - Sinon (`Part of`, pas de ligne `Fixes` prouvée) : un commentaire `Reste : preuve RUNTIME du critère de fin`
      une seule fois, ticket remis en Todo, `wip:optio` retiré, label `exec:local` ajouté s'il n'a aucun label
      `exec:*`. Le dispatch ne le reprend pas (le nom de tâche existe) : le triage et la voie locale le jugent.
-     Une tâche de vérification créée par le dispatch reste à faire (PLT-580).
+     Le dispatch crée alors une tâche `[ID] vérification RUNTIME` (PLT-580, [optio-dispatch.md](optio-dispatch.md)) : tant
+     qu'elle est active ou terminée depuis moins de 24 h, le triage ne remet pas le ticket en Todo une seconde fois.
    Les autres tickets avec PR mergée sont listés dans le journal, sans écriture.
 2. **Orphelins** — ticket In Progress sans PR ni tâche active, avec un verrou `wip:*` et aucune activité depuis
    3 h (Atlas `policies/coordination.md`), ou sans assigné ni verrou depuis 24 h : retour en Todo, assigné et
