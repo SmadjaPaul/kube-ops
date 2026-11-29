@@ -59,7 +59,7 @@ Les ApplicationSets `previews` et `previews-guardrails` (`k8s/bootstrap/argocd-r
 
 ## Durcissement Argo CD (PLT-586, lot B1 de PLT-394)
 
-Trois regles, dans les deux Argo CD du depot (homelab : `k8s/infrastructure/controllers/argocd/values.yaml`, OKE : `k8s/clusters/oracle-a1/bootstrap/values.yaml`) :
+Trois regles, declarees dans Git pour les deux Argo CD du depot (homelab : `k8s/infrastructure/controllers/argocd/values.yaml`, OKE : `k8s/clusters/oracle-a1/bootstrap/values.yaml`) :
 
 | Ou | Regle | Pourquoi |
 |---|---|---|
@@ -67,7 +67,9 @@ Trois regles, dans les deux Argo CD du depot (homelab : `k8s/infrastructure/cont
 | `argocd-cm` | `resource.customizations.ignoreDifferences.argoproj.io_Rollout` | Argo CD ne connait pas nativement le kind `argoproj.io/Rollout` : `creationTimestamp: null` dans le template de pods et le status ecrit par le controleur font toujours differer le diff, l'Application reste OutOfSync. |
 | `AppProject` et `ApplicationSet` | annotation `argocd.argoproj.io/sync-options: Prune=false` | Ces objets portent les Applications de toutes les apps : le root ne doit jamais les elaguer. La protection est permanente ici, contrairement au `Prune=false` pose avant une migration puis retire apres. |
 
-Le controle statique est `tests/harness/argo-health-prune-contract-test.sh` (declare dans `scripts/check-bash-tests.list`, joue par `just check`) : regle de sante et exclusions dans les deux `argocd-cm`, `Prune=false` sur chaque AppProject et ApplicationSet de `k8s/`. Le Lua est execute avec `lupa` quand la bibliotheque est installee, sinon le test le declare SKIP (jamais un PASS).
+Le controle statique est `tests/harness/argo-health-prune-contract-test.sh` (declare dans `scripts/check-bash-tests.list`, joue par `just check`) : regle de sante et exclusions dans les deux `argocd-cm`, `Prune=false` sur chaque AppProject et ApplicationSet de `k8s/`. Le Lua est execute avec `lupa` quand la bibliotheque est installee, sinon le test le declare SKIP (jamais un PASS). La CI de la PR (`v1-contract`) ne joue pas ce test.
+
+**Application : le merge ne suffit pas sur OKE.** Sur le homelab, les Applications `root` et `infra-controllers` appliquent ces regles apres le merge. Sur `oracle-a1`, `k8s/clusters/oracle-a1/bootstrap/` n'est synchronise par aucun Argo CD : la regle de sante, `ignoreDifferences` et l'annotation de `bootstrap-project.yaml` restent dans Git tant qu'un operateur n'a pas lance `scripts/oke-bootstrap.sh --kubeconfig <admin>`. Seul `argocd-root/infrastructure-project.yaml` s'applique au merge. Releve du 29/11/2026 (lecture seule) : l'`argocd-cm` d'`oracle-a1` n'a pas la regle de sante, et le chart en place est `argo-cd-10.3.3` alors que Git demande `10.18.2` : ce geste met donc aussi le chart a niveau. Lancer d'abord `--dry-run` et comparer le rendu.
 
 ## Controles CI
 
