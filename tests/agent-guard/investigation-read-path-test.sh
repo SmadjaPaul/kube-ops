@@ -113,6 +113,7 @@ INVESTIGATION_SCRIPTS=(
   scripts/investigate.sh scripts/status-app.sh scripts/diagnose-app.sh scripts/observe.sh
   scripts/runtime-inventory.sh scripts/runtime-smoke.sh scripts/cluster-reality.sh scripts/backup-audit.sh
   scripts/lib/argo-app.sh scripts/lib/kube-read.sh .agents/skills/cilium-hubble/scripts/hubble-check.sh
+  scripts/fleet-mysql-backup-precheck.sh
 )
 for f in "${INVESTIGATION_SCRIPTS[@]}"; do
   if grep -nE '(^|[^-/.[:alnum:]_])kubectl( |$)' "$f" | grep -vE '^[0-9]+:\s*#' | grep -q .; then
