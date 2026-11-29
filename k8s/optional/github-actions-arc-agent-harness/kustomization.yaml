@@ -11,6 +11,7 @@ resources:
   - pr-triage-key.yaml
   - runner-quota.yaml
   - egress-networkpolicy.yaml
+  - factory-images-egress.yaml
   - runner-application.yaml
   - runner-application-agents.yaml
   - incident-sentinel-rbac.yaml

@@ -16,6 +16,10 @@ data:
             - invoice-ninja
             - longhorn-tier-dr-source
             - home-assistant
+            # PLT-602: namespace de drill de la restauration isolee de
+            # media/polyfin-data (le PVC du drill ne doit pas revendiquer le
+            # PV de production).
+            - restore-polyfin
         # JSON Merge Patch deletion is idempotent: unlike a JSON Patch remove,
         # it also succeeds when Velero has already omitted volumeName.
         mergePatches:
@@ -34,6 +38,7 @@ data:
             - invoice-ninja
             - longhorn-tier-dr-source
             - home-assistant
+            - restore-polyfin
         mergePatches:
           - patchData: |
               {

@@ -1,0 +1,58 @@
+# Règles par défaut de gitleaks, plus les faux positifs vérifiés le 29/11 (PLT-596).
+# Chaque exception exige le fichier ET la ligne (condition AND) : ne pas élargir à un
+# dossier ni à un fichier entier.
+title = "kube-ops"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "identityKey : UID d'objet Kubernetes dans un inventaire Argo sans secret"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^docs/operations/argo-orphan-baseline-2026-10-09\.json$''']
+regexTarget = "line"
+regexes = ['''"identityKey": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"''']
+
+[[allowlists]]
+description = "Résumé de compteurs d'un test d'activation LibreChat"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^docs/operations/librechat-activation-agent-test-result-2026-11-10\.json$''']
+regexTarget = "line"
+regexes = ['''"reference": "ai=34-valid-0-''']
+
+[[allowlists]]
+description = "Valeur factice d'un test du harnais e2e"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^tests/harness/agent-e2e-run-test\.sh$''']
+regexTarget = "line"
+regexes = ['''export APP_OTHER_SECRET''']
+
+[[allowlists]]
+description = "Faux jeton du test d'intégrité documentaire"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^tests/harness/documentation-integrity-test\.mjs$''']
+regexTarget = "line"
+regexes = ['''token=ghp_123456''']
+
+[[allowlists]]
+description = "Champ de contrat sharedCredentialReuse : une décision, pas un identifiant"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = [
+  '''^tests/harness/mastra-factory-checkpoint-s3-contract-test\.sh$''',
+  '''^tests/fixtures/recovery/factory-checkpoint-s3-qualification\.yaml$''',
+]
+regexTarget = "line"
+regexes = ['''sharedCredentialReuse(:| ==) "?accepted-by-''']
+
+[[allowlists]]
+description = "Liste de noms DNS autorisés dans le contrat ARC"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^tests/harness/arc-gitops-contract-test\.sh$''']
+regexTarget = "line"
+regexes = ['''api\.cloudflare\.com,api\.github\.com,api\.sanity\.io''']

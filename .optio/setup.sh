@@ -71,6 +71,7 @@ readonly TOOL_RECIPES=(
   'kubeconform|kubeconform|tar'
   'ripgrep|rg|tar'
   'prek|prek|tar'
+  'gitleaks|gitleaks|tar'
   'vale|vale|tar'
   'kyverno|kyverno|tar'
   'helm|helm|tar'
