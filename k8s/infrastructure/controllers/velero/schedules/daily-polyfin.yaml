@@ -1,17 +1,17 @@
 # PLT-602: media/polyfin-data is USEFUL data (Polyfin server configuration;
 # users and watch state live in the CNPG cluster polyfin-db). The backup
-# contract requires one application-level offsite copy, so the Pod opts in the
-# single durable volume 'data' (its rebuildable /data/cache travels with the
-# volume, bounded by the 20Gi claim). FSB is pod opt-in: snapshots are
-# disabled to avoid fallbacks for excluded volumes, and the Longhorn offsite
-# recurring job stays the safety net of the whole volume.
+# contract requires one application-level offsite copy, so the file-system
+# backup covers the durable volume 'data' of the Polyfin pod (its rebuildable
+# /data/cache travels with the volume, bounded by the 20Gi claim). The FS
+# backup is driven by this Schedule, not by a Pod annotation, so the Polyfin
+# manifest stays untouched. Snapshots are disabled (no CSI fallback on
+# Proxmox CSI), and the Longhorn offsite recurring job stays the safety net
+# of the whole volume.
 apiVersion: velero.io/v1
 kind: Schedule
 metadata:
   name: velero-daily-polyfin
   namespace: velero
-  annotations:
-    kube-ops.io/fs-backup-opt-out: "opt-in par volume : annotation de pod backup.velero.io/backup-volumes (data -> /data seulement)"
   labels:
     backup-tier: daily
     backup-app: polyfin
@@ -30,8 +30,10 @@ spec:
     excludedResources:
       - events
       - storageclasses.storage.k8s.io
-    # Pod annotation backup.velero.io/backup-volumes: data permits only /data.
-    defaultVolumesToFsBackup: false
+    # Kopia file-system backup of the pod volumes: the PVC 'data'
+    # (media/polyfin-data) and the bounded /tmp scratch. The radios ConfigMap
+    # volume is never copied (Velero skips ConfigMap volumes).
+    defaultVolumesToFsBackup: true
     snapshotVolumes: false
     storageLocation: r2
     ttl: 336h

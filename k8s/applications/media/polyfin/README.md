@@ -367,11 +367,15 @@ for network-local-only enforcement*. Playlist URLs and logins are secrets.
 
 The PVC `media/polyfin-data` (server configuration, rebuildable caches under
 `/data/cache`) is covered by the daily Velero/Kopia file-system backup
-`velero-daily-polyfin` to the R2 BackupStorageLocation (TTL 336h), with the
-Pod opting in the single durable volume (`backup.velero.io/backup-volumes: data`).
-The Longhorn offsite recurring job stays the safety net of the whole volume;
-it is not a backup in the sense of the contract. Users, watch state and
-settings in the database stay covered by CNPG/Barman (`polyfin-db`, below).
+`velero-daily-polyfin` to the R2 BackupStorageLocation (TTL 336h). The
+file-system backup is driven by the Schedule
+(`defaultVolumesToFsBackup: true`): it copies the PVC volume `data` and the
+`/tmp` scratch (bounded to 1Gi); the radios ConfigMap volume is never copied.
+This Deployment carries no Velero annotation and is not modified by that
+ruling. The Longhorn offsite recurring job stays the safety net of the whole
+volume; it is not a backup in the sense of the contract. Users, watch state
+and settings in the database stay covered by CNPG/Barman (`polyfin-db`,
+below).
 
 The decision, the acceptance steps (a `Completed` PodVolumeBackup and an
 isolated restore) and the rollback are written in

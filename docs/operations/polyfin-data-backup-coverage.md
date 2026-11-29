@@ -29,23 +29,45 @@ Ce que la décision ne change pas :
 - la réclamation reste `longhorn-fast` et `20Gi`, avec les labels de job
   récurrent Longhorn existants ;
 - le Pod ne monte que trois volumes : le PVC `data`, un `emptyDir` `/tmp` et
-  une ConfigMap en lecture seule. Seuls `data` est copié.
+  une ConfigMap en lecture seule. La sauvegarde de système de fichiers copie
+  le PVC `data` et le scratch `/tmp` (borné à `1Gi`) ; le volume ConfigMap
+  n'est jamais copié (Velero saute les volumes ConfigMap).
 
 ## Ce qui est écrit dans Git
 
 | Objet | Fichier | Rôle |
 |---|---|---|
-| Schedule Velero | `k8s/infrastructure/controllers/velero/schedules/daily-polyfin.yaml` | `velero-daily-polyfin`, namespace `velero`, pods `app.kubernetes.io/name: polyfin` du namespace `media`, BSL `r2`, TTL `336h`, 04:45 UTC, `defaultVolumesToFsBackup: false`, `snapshotVolumes: false` |
-| Opt-in du Pod | `k8s/applications/media/polyfin/deployment.yaml` | `backup.velero.io/backup-volumes: data` |
+| Schedule Velero | `k8s/infrastructure/controllers/velero/schedules/daily-polyfin.yaml` | `velero-daily-polyfin`, namespace `velero`, pods `app.kubernetes.io/name: polyfin` du namespace `media`, BSL `r2`, TTL `336h`, 04:45 UTC, `defaultVolumesToFsBackup: true`, `snapshotVolumes: false` |
+| Mécanisme | `k8s/infrastructure/controllers/velero/schedules/daily-polyfin.yaml` | la sauvegarde de système de fichiers est pilotée par le Schedule (`defaultVolumesToFsBackup: true`) ; le Deployment Polyfin ne porte **aucune** annotation Velero et n'est pas modifié |
 | Filet Longhorn | `k8s/applications/media/polyfin/pvc.yaml` | `recurring-job.longhorn.io/source: enabled`, `recurring-job.longhorn.io/persistent-offsite-backup: enabled` |
 | Classe | `docs/operations/backup-coverage-classes.tsv` | `media polyfin-data USEFUL` |
-| Contrat | `tests/harness/polyfin-backup-coverage-contract-test.sh` | verrouille la sélection, la destination R2, l'opt-in, le filet et la classe |
+| Contrat | `tests/harness/polyfin-backup-coverage-contract-test.sh` | verrouille la sélection, la destination R2, le mécanisme, le filet et la classe |
 
 Le tableau `docs/operations/backup-coverage-static.md` porte la même ligne :
 `Velero(velero-daily-polyfin) + Longhorn(persistent-offsite-backup)`.
 
-Effet de bord assumé : l'annotation du Pod change son gabarit, donc Argo
-redémarre le Pod Polyfin (`strategy: Recreate`, une réplique).
+### Pourquoi le Pod n'est pas annoté
+
+L'opt-in par pod (`backup.velero.io/backup-volumes: data`) est la variante la
+plus stricte, mais elle impose de modifier le Deployment Polyfin. Ce fichier
+est un déclencheur du contrôle d'image
+(`.github/workflows/polyfin-image-audit.yaml`) : le moindre changement du
+manifeste rejoue l'audit Trivy complet, dont le verdict dépend du registre
+d'admission `.github/polyfin/private-pilot-admission.json` (chemin réservé,
+décision d'opérateur : chaque nouveau CVE publié par la base Trivy doit y
+être accepté explicitement). Aucun CVE n'est publié par ce ticket, et
+l'image `polyfin:0.85.0` n'est pas modifiée : le mécanisme est donc porté
+par le Schedule, qui laisse le manifeste de l'application intact.
+
+Conséquence assumée : le scratch `/tmp` (borné à `1Gi`) voyage avec la
+sauvegarde, alors que l'opt-in par pod l'aurait laissé dehors. Le volume
+ConfigMap des radios n'est jamais copié. Si le scratch devient un coût, la
+correction est de l'exclure par pod
+(`backup.velero.io/backup-volumes-excludes: tmp`), qui modifiera de nouveau
+le Deployment et donc rejouera l'audit d'image.
+
+Aucun redémarrage du Pod Polyfin n'est nécessaire : le gabarit du Pod ne
+change pas.
 
 ## `/data/cache` : copied, and bounded
 
@@ -73,6 +95,8 @@ Ces étapes ne sont pas exécutables depuis une PR : elles demandent le cluster.
    ```
 
    Attendu : une ligne `PHASE=Completed`, `VOLUME=polyfin-data`, `POD=polyfin-…`.
+   Le scratch `/tmp` peut produire une ligne supplémentaire
+   (`VOLUME=tmp`), c'est attendu : il est copié avec le pod.
    Un volume sauté (Pod non `Running` pendant la fenêtre) est remonté par
    l'alerte `VeleroBackupSkippedVolumes` : le run suivant doit être rejoué.
 
@@ -109,10 +133,9 @@ Ces étapes ne sont pas exécutables depuis une PR : elles demandent le cluster.
 
 ## Retour arrière
 
-Revert du commit : le Schedule et l'annotation disparaissent, le PVC retombe
-sur la protection Longhorn hors site seule. Ne jamais supprimer le PVC
-`media/polyfin-data` ni son volume Longhorn : la réclamation porte
-`Prune=false,Delete=false`.
+Revert du commit : le Schedule disparaît, le PVC retombe sur la protection
+Longhorn hors site seule. Ne jamais supprimer le PVC `media/polyfin-data` ni
+son volume Longhorn : la réclamation porte `Prune=false,Delete=false`.
 
 ## Références
 

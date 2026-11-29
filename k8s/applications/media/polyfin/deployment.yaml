@@ -16,11 +16,6 @@ spec:
     metadata:
       labels:
         app.kubernetes.io/name: polyfin
-      annotations:
-        # PLT-602: opt-in the single durable volume for the Velero/Kopia FS
-        # backup (Schedule velero-daily-polyfin). The 'tmp' emptyDir and the
-        # read-only radios ConfigMap are never copied.
-        backup.velero.io/backup-volumes: data
     spec:
       automountServiceAccountToken: false
       # Scoped split-DNS fix: the configured AIOStreams manifest uses this

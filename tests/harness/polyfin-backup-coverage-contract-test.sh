@@ -7,6 +7,12 @@
 # application-level offsite copy: a daily Velero/Kopia FS backup to the R2
 # BackupStorageLocation. The Longhorn offsite recurring job stays as the
 # safety net of the whole volume, it is not credited as the contract copy.
+#
+# The file-system backup is driven by the Schedule
+# (defaultVolumesToFsBackup: true), not by a Pod annotation: the Polyfin
+# manifest stays untouched by this ruling. The Pod therefore carries no
+# Velero volume annotation, and the Schedule must cover the pod of the
+# application (label + namespace) that mounts the PVC.
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
@@ -41,12 +47,6 @@ check "name" "$(yq -r '.metadata.name' "$schedule")" "velero-daily-polyfin"
 check "namespace" "$(yq -r '.metadata.namespace' "$schedule")" "velero"
 check "backup-tier label" "$(yq -r '.metadata.labels["backup-tier"]' "$schedule")" "daily"
 check "backup-app label" "$(yq -r '.metadata.labels["backup-app"]' "$schedule")" "polyfin"
-# repo-contract-velero-fs-backup: a Schedule without defaultVolumesToFsBackup
-# must justify the opt-out in the annotation.
-optout="$(yq -r '.metadata.annotations["kube-ops.io/fs-backup-opt-out"]' "$schedule")"
-if [[ -z "$optout" ]]; then
-  fail "the Schedule must carry the kube-ops.io/fs-backup-opt-out annotation"
-fi
 
 # 2. Selection: the media namespace, the Polyfin pods only.
 check "includedNamespaces" "$(yq -r '.spec.template.includedNamespaces | join(",")' "$schedule")" "media"
@@ -57,15 +57,26 @@ check "excludedResources" \
   "events,storageclasses.storage.k8s.io"
 
 # 3. Offsite contract: Kopia FS backup to R2, no CSI snapshot, 14-day TTL.
-check "defaultVolumesToFsBackup" "$(yq -r '.spec.template.defaultVolumesToFsBackup' "$schedule")" "false"
+# repo-contract-velero-fs-backup: defaultVolumesToFsBackup: true satisfies the
+# policy, no kube-ops.io/fs-backup-opt-out annotation is needed.
+check "defaultVolumesToFsBackup" "$(yq -r '.spec.template.defaultVolumesToFsBackup' "$schedule")" "true"
 check "snapshotVolumes" "$(yq -r '.spec.template.snapshotVolumes' "$schedule")" "false"
 check "storageLocation" "$(yq -r '.spec.template.storageLocation' "$schedule")" "r2"
 check "ttl" "$(yq -r '.spec.template.ttl' "$schedule")" "336h"
+optout="$(yq -r '.metadata.annotations["kube-ops.io/fs-backup-opt-out"] // ""' "$schedule")"
+if [[ -n "$optout" ]]; then
+  fail "the Schedule fs-backs the volumes by default: the fs-backup-opt-out annotation must be absent ($optout)"
+fi
 
-# 4. The Pod opts in the single durable volume; the cache inside it is
-# rebuildable but travels with the volume (bounded by the 20Gi claim).
-check "pod volume opt-in" \
-  "$(yq -r '.spec.template.metadata.annotations["backup.velero.io/backup-volumes"]' "$deployment")" "data"
+# 4. The Pod mounts the covered PVC and carries no Velero volume annotation:
+# the file-system backup is driven by the Schedule, the application manifest
+# stays untouched. The scratch emptyDir travels with the backup and stays
+# bounded; the ConfigMap volume is never copied by Velero.
+pod_optin="$(yq -r '.spec.template.metadata.annotations["backup.velero.io/backup-volumes"] // ""' "$deployment")"
+if [[ -n "$pod_optin" ]]; then
+  fail "the Pod must not carry backup.velero.io/backup-volumes: the FS backup is driven by the Schedule ($pod_optin)"
+fi
+check "pod label" "$(yq -r '.spec.template.metadata.labels["app.kubernetes.io/name"]' "$deployment")" "polyfin"
 check "PVC volumes in the pod" \
   "$(yq -r '[.spec.template.spec.volumes[] | select(.persistentVolumeClaim)] | length' "$deployment")" "1"
 check "PVC volume name" \
@@ -73,6 +84,12 @@ check "PVC volume name" \
 check "PVC claim name" \
   "$(yq -r '.spec.template.spec.volumes[] | select(.persistentVolumeClaim) | .persistentVolumeClaim.claimName' "$deployment")" \
   "polyfin-data"
+check "scratch emptyDir volumes" \
+  "$(yq -r '[.spec.template.spec.volumes[] | select(.emptyDir)] | length' "$deployment")" "1"
+check "scratch emptyDir size limit" \
+  "$(yq -r '.spec.template.spec.volumes[] | select(.emptyDir) | .emptyDir.sizeLimit' "$deployment")" "1Gi"
+check "configMap volumes" \
+  "$(yq -r '[.spec.template.spec.volumes[] | select(.configMap)] | length' "$deployment")" "1"
 
 # 5. The Longhorn offsite recurring job stays the safety net of the volume.
 check "longhorn source label" \
