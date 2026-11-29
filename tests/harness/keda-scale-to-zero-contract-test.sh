@@ -234,7 +234,7 @@ break_app() {
 }
 
 mutate() { # <copie> <keda copie> <fichier> <kind> <expression yq>
-  yq -i "if .kind == \"$4\" then $5 else . end" "$1/$3"
+  yq -i "with(select(.kind == \"$4\"); $5)" "$1/$3"
 }
 mutate_no_grant() { # <copie> <keda copie> <nom de l app> : le ReferenceGrant disparait
   rm -f "$2/$3-referencegrant.yaml"
