@@ -47,6 +47,9 @@
 #
 # Codes de retour : 0 succès, 1 erreur d'API, 2 usage ou configuration,
 # 3 un passage est déjà en cours.
+#
+# PLT-603 : garde quota. Tant que le quota du modèle paraît vide (échec 429 récent d'une
+# tâche), aucune tâche n'est créée ni relancée ; puis une seule à la fois sert d'essai.
 set -euo pipefail
 
 readonly DEFAULT_API_URL="http://optio-api.optio.svc.cluster.local:4000"
@@ -73,6 +76,15 @@ readonly INFRA_RETRY_DELAY=1800
 readonly INFRA_ERROR_PATTERN='Timed out waiting for pod|Pod needs recovery|Pod is recovering'
 # Tâches de REPRISE d'une PR d'un autre dépôt : 3 au plus par PR, une par tête.
 readonly MAX_RESUMES=3
+# PLT-603 : garde quota. L'état est déduit des seules tâches Optio, sans appel au modèle.
+# Après un échec de quota : aucun lancement pendant QUOTA_COOLDOWN ; ensuite un essai à la
+# fois, jusqu'à ce qu'un agent lancé après l'échec aboutisse ou tourne QUOTA_PROBE_PROOF
+# sans échouer. Un échec plus vieux que QUOTA_MEMORY (au-delà de la fenêtre de 5 h) est
+# oublié : la file ne reste jamais bloquée.
+readonly QUOTA_ERROR_PATTERN='usage limit|rejected \(429\)'
+readonly QUOTA_COOLDOWN=1800
+readonly QUOTA_PROBE_PROOF=900
+readonly QUOTA_MEMORY=21600
 # Dépôts PR-only. L'agent y ouvre la PR et le merge reste humain.
 readonly NO_MERGE_REPOS=(website atlas)
 readonly NO_CHECKS_DELAY=900
@@ -130,6 +142,7 @@ HTTP_ERROR=""
 
 configured_repos=""
 free_places=0
+quota_reason=""
 review_retries=0
 applied=0
 
@@ -909,10 +922,55 @@ count_places() {
      | select(. != "completed" and . != "cancelled" and . != "canceled" and . != "failed"
               and . != "pr_opened" and . != "needs_attention" and . != "waiting_on_deps")]
     | ($slots - length) | if . < 0 then 0 else . end' "$work_dir/tasks.json")"
+  apply_quota_guard
   review_retries="$(jq --argjson free "$free_places" \
     '[.eligible[] | select(.kind != "ticket")] | .[0:$free] | length' "$work_dir/retries.json")"
   resume_places="$(jq --argjson free "$((free_places - review_retries))" \
     '.eligible[0:$free] | length' "$work_dir/resumes.json")"
+}
+
+# Le message d'Optio porte ensuite la fin de stderr, qui n'est pas lue. Une date
+# illisible ou future n'est pas retenue, une erreur de lecture n'arrête rien.
+apply_quota_guard() {
+  local guard cap
+  if ! guard="$(jq -c --arg pattern "$QUOTA_ERROR_PATTERN" \
+    --argjson cooldown "$QUOTA_COOLDOWN" --argjson proof "$QUOTA_PROBE_PROOF" \
+    --argjson memory "$QUOTA_MEMORY" '
+    def epoch: (try (sub("\\.[0-9]+"; "") | fromdateiso8601) catch null);
+    def st: ((.state // "") | ascii_downcase);
+    def busy: st as $s | ["completed", "cancelled", "canceled", "failed", "pr_opened",
+      "needs_attention", "waiting_on_deps"] | index($s) == null;
+    ([.[]
+      | select(st == "failed")
+      | select((.errorMessage // "") | tostring | split("Agent stderr")[0] | test($pattern; "i"))
+      | (.completedAt // .updatedAt // "") | epoch
+      | select(. != null and . <= now + 300 and now - . < $memory)] | max) as $last
+    | if $last == null then {cap: null}
+      else (now - $last) as $age
+      | [.[] | . + {since: ((.startedAt // "") | epoch)}] as $T
+      | if $age < $cooldown then
+          {cap: 0, reason: ("quota du modèle vide : dernier échec il y a " + ($age / 60 | floor | tostring)
+                            + " min, aucun lancement avant " + ($cooldown / 60 | tostring) + " min")}
+        elif any($T[]; .since != null and .since > $last
+                 and ((st as $s | ["completed", "pr_opened", "needs_attention"] | index($s) != null)
+                      or (st == "running" and now - .since >= $proof))) then {cap: null}
+        elif any($T[]; busy and (.since == null or .since > $last)) then
+          {cap: 0, reason: "quota du modèle à confirmer : un essai est en cours"}
+        else {cap: 1, reason: "quota du modèle à confirmer : un seul lancement, à l essai"}
+        end
+      end' "$work_dir/tasks.json")"; then
+    warn "the model quota state could not be read: the quota guard is skipped"
+    return 0
+  fi
+  cap="$(jq -r '.cap // ""' <<<"$guard")"
+  [ -n "$cap" ] || return 0
+  quota_reason="$(jq -r '.reason' <<<"$guard")"
+  warn "$quota_reason"
+  # slots et places libres baissent ensemble : le sélecteur reçoit le même plafond.
+  if [ "$free_places" -gt "$cap" ]; then
+    slots=$((slots - free_places + cap))
+    free_places=$cap
+  fi
 }
 
 # --- décision ----------------------------------------------------------------
@@ -2154,6 +2212,9 @@ main() {
   if ! build_plan; then
     emit_output
     return 1
+  fi
+  if [ -n "$quota_reason" ]; then
+    add_skip "quota" "$quota_reason"
   fi
   if [ "$(plan_count)" != "0" ]; then
     if ! load_instructions; then

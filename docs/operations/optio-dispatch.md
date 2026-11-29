@@ -160,6 +160,34 @@ inconnu. `pr_opened`, `needs_attention`, `waiting_on_deps` et les états termin�
 places libres sont servies dans cet ordre : reprises de revue et de correction, reprises de PR d'autres dépôts,
 nouvelles revues, nouvelles corrections, reprises de ticket, nouveaux tickets.
 
+## Garde quota (PLT-603)
+
+Quota vide, un lancement ne produit que des 429 : 430 réponses 429 relevées le 29/11, et une relance de PLT-483 sur
+un quota vide. Le dispatch déduit l'état du quota de `GET /api/tasks`, sans appel au modèle, sans clé et sans appel
+réseau de plus.
+
+**Signal** : une tâche `failed` dont `errorMessage`, avant `Agent stderr`, contient `usage limit` ou `rejected (429)`.
+La date est `completedAt` (repli `updatedAt`). La plus récente compte.
+
+| Âge du dernier échec | Effet |
+|---|---|
+| moins de 30 min | aucun lancement : ni tâche, ni revue, ni correction, ni reprise, ni vérification |
+| 30 min à 6 h | un lancement à la fois (essai) ; rien tant qu'un essai est en file ou tourne depuis moins de 15 min |
+| 30 min à 6 h, et un agent lancé après l'échec a abouti ou tourne depuis 15 min | normal |
+| plus de 6 h, aucun échec, ou état illisible | normal |
+
+Annulations, clôtures, verdicts et commentaires Linear continuent. L'action écartée apparaît dans `skipped` avec
+`id` `quota` ; la raison est aussi écrite sur stderr. Le code de retour ne change pas.
+
+**La file ne reste pas bloquée** : un échec est oublié après 6 h (la fenêtre du forfait est de 5 h) ; une date
+illisible ou située plus de 5 min dans le futur est ignorée ; si le calcul échoue, la garde est sautée.
+
+Limites : les messages ne donnent pas l'heure de retour du quota, le délai est donc fixe. Une tâche reprise perd son
+`errorMessage` : si elle portait le seul échec connu, la garde s'ouvre au passage suivant. Optio v0.26.4 passe en
+`pr_opened`, sans message, une tâche en échec qui a une PR : ce 429 n'est pas vu. Les échecs Pi (`Pi run aborted`) et
+les travaux hors `/api/tasks` (Job planifié, agent persistant) ne sont ni lus ni retenus. La garde ne couvre ni les
+tâches créées à la main ni le triage. Retour arrière : revert du commit.
+
 ## Ce que fait un passage
 
 1. **Un passage à la fois** — verrou local `flock` (facultatif : le script continue sans, en le signalant).
