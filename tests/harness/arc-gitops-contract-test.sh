@@ -413,6 +413,17 @@ for fqdn in ghcr.io pkg-containers.githubusercontent.com dl.google.com; do
     exit 1
   }
 done
+# PLT-583: api.osv.dev (443) only, and only for the CI scale set.
+osv_policy='select(.kind == "CiliumNetworkPolicy" and .metadata.name == "arc-runners-agent-harness-osv")'
+assert_yq_ah "$osv_policy | .spec.endpointSelector.matchLabels | to_entries | map(.key + \"=\" + .value) | join(\",\")" 'k8s:actions.github.com/scale-set-name=agent-harness-ci-arc'
+assert_yq_ah "$osv_policy | [.spec.egress[].toFQDNs[].matchName] | join(\",\")" 'api.osv.dev'
+assert_yq_ah "$osv_policy | [.spec.egress[].toPorts[].ports[] | .port + \"/\" + .protocol] | join(\",\")" '443/TCP'
+assert_yq_ah "$osv_policy | [.spec.egress[] | keys | .[]] | sort | join(\",\")" 'toFQDNs,toPorts'
+assert_yq_ah "$osv_policy | [.spec.egress[].toFQDNs[] | has(\"matchPattern\")] | any" 'false'
+[[ "$(grep -cE '^ +- matchName: api\.osv\.dev$' "$agent_harness_rendered")" == "1" ]] || {
+  printf 'ARC_GITOPS_CONTRACT=FAIL agent-harness fqdn=api.osv.dev outside the osv policy\n' >&2
+  exit 1
+}
 rm -f "$agent_harness_rendered"
 for project in "$infrastructure_project" "$applications_project"; do
   grep -F -- '    - namespace: arc-runners-agent-harness' "$project" >/dev/null || {
