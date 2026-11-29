@@ -272,6 +272,8 @@ setup_case() {
   cp "$fixture_dir/api-error.json" "$dir/api-error.json"
   cp "$fixture_dir/optio-repos.json" "$dir/optio-repos.json"
   cp "$fixture_dir/optio-events-empty.json" "$dir/optio-events.json"
+  printf '{"total_count":0,"check_runs":[]}\n' >"$dir/github-check-runs.json"
+  printf '{"statuses":[]}\n' >"$dir/github-status.json"
   : >"$dir/calls.log"
   : >"$dir/argv.log"
   : >"$dir/headers.log"
@@ -284,6 +286,8 @@ setup_case() {
   {
     printf '%s\n' 'POST https://api.linear.app/graphql linear.json'
     printf '%s\n' 'GET https://api.github.com/repos/smadjapaul/kube-ops/pulls github-pulls.json'
+    printf '%s\n' 'GET /check-runs?per_page= github-check-runs.json'
+    printf '%s\n' 'GET /status?per_page= github-status.json'
     printf '%s\n' 'GET /main/docs/operations/optio-intake.md intake.md'
     printf '%s\n' 'GET /api/pull-requests optio-prs.json'
     printf '%s\n' 'POST /retry optio-retry.json'
@@ -2133,6 +2137,79 @@ expect_rc "$dir" 1 retry-linear-error
 expect_counter "$dir" retried 0 retry-linear-error
 expect_posts "$dir" "/retry" 0 retry-linear-error
 cases=$((cases + 1))
+
+# --- 19 bis. PLT-580 : refus du seul check pr-scope-check ---------------------
+
+# check_runs <dossier> <programme jq> : les checks de la tête de la PR 42.
+check_runs() {
+  jq -n 'def run($id; $name; $conclusion): {id: $id, name: $name, conclusion: $conclusion,
+      status: (if $conclusion == null then "in_progress" else "completed" end)};
+    ('"$2"') as $r | {total_count: ($r | length), check_runs: $r}' >"$1/github-check-runs.json"
+}
+
+scope_red='run(1; "pr-scope-check"; "failure")'
+
+# scope_case <nom> <checks> <corrections> <revues> <avis> [filtre du travail]
+scope_case() {
+  local name=$1
+  dir="$(setup_case "$name" linear-empty.json optio-tasks-empty.json github-pulls-new-head.json)"
+  write_tasks "$dir" "[task(\"s1\"; \"[PLT-552] travail\"; \"pr_opened\") | with_pr(42)
+    | .prChecksStatus = \"failing\" | ${6:-.}]"
+  followup "$dir" started none "" 42
+  check_runs "$dir" "$2"
+  run_dispatch "$dir" --apply
+  expect_rc "$dir" 0 "$name"
+  expect_counter "$dir" fixes "$3" "$name"
+  expect_counter "$dir" reviews "$4" "$name"
+  expect_counter "$dir" notices "$5" "$name"
+  expect_posts "$dir" "/api/tasks" "$(($3 + $4))" "$name"
+  cases=$((cases + 1))
+}
+
+scope_case scope-only "[$scope_red, run(2; \"v1-contract\"; \"success\")]" 0 0 1
+grep -hq 'pr-scope-check refusé' "$dir"/body.* || fail "reason=missing_scope_notice"
+scope_case scope-conflict "[$scope_red]" 0 0 1 '.conflicts = true'
+scope_case scope-others-running "[$scope_red, run(2; \"v1-contract\"; null)]" 0 0 1
+scope_case scope-running "[run(1; \"pr-scope-check\"; null)]" 0 0 0
+scope_case scope-and-other "[$scope_red, run(2; \"v1-contract\"; \"failure\")]" 1 0 0
+scope_case scope-absent '[run(2; "v1-contract"; "failure")]' 1 0 0
+scope_case scope-green-only '[run(1; "pr-scope-check"; "success"), run(2; "v1-contract"; "success")]' 1 0 0
+# Description corrigée : le nouveau passage est vert, l'ancien échec reste sur la tête.
+scope_case scope-cleared "[$scope_red, run(3; \"pr-scope-check\"; \"success\")]" 0 1 0
+
+# Un statut de commit en échec n'est pas le périmètre : la correction reste.
+dir="$(setup_case scope-status linear-empty.json optio-tasks-pr-failing.json github-pulls-new-head.json)"
+check_runs "$dir" "[$scope_red]"
+printf '{"statuses":[{"context":"autre","state":"failure"}]}\n' >"$dir/github-status.json"
+run_dispatch "$dir" --apply
+expect_counter "$dir" fixes 1 scope-status
+cases=$((cases + 1))
+
+# Checks illisibles (quota GitHub anonyme) : rien n'est créé, sans erreur.
+dir="$(setup_case scope-unreadable linear-empty.json optio-tasks-pr-failing.json github-pulls-new-head.json)"
+printf '403\n' >"$dir/github-check-runs.json.status"
+run_dispatch "$dir" --apply
+expect_rc "$dir" 0 scope-unreadable
+expect_counter "$dir" fixes 0 scope-unreadable
+expect_posts "$dir" "/api/tasks" 0 scope-unreadable
+cases=$((cases + 1))
+
+# Une correction ou une revue arrêtée par le forfait n'est pas reprise sur une PR refusée.
+for variant in "refused 0 $scope_red" 'other 1 run(2; "v1-contract"; "failure")'; do
+  read -r label want run <<<"$variant"
+  for kind in "CORRIGE PR-42 1" "REVUE PR-42 bbbb2222"; do
+    name="scope-retry-$label-${kind%% *}"
+    dir="$(setup_case "$name" linear-empty.json optio-tasks-empty.json github-pulls-new-head.json)"
+    write_tasks "$dir" "[task(\"s1\"; \"[PLT-552] travail\"; \"pr_opened\") | with_pr(42) | .prChecksStatus = \"failing\",
+      task(\"sr\"; \"[$kind]\"; \"failed\")
+        + {errorMessage: \"API Error: 429 usage limit exceeded\", completedAt: \"2026-01-01T00:00:00.000Z\"}]"
+    check_runs "$dir" "[$run]"
+    run_dispatch "$dir" --apply
+    expect_counter "$dir" retried "$want" "$name"
+    expect_posts "$dir" "/retry" "$want" "$name"
+    cases=$((cases + 1))
+  done
+done
 
 # --- 20. le script n'écrit pas dans le dépôt ----------------------------------
 
