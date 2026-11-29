@@ -27,7 +27,7 @@ bash scripts/optio/dispatch.sh --apply     # exécution
 | `OPTIO_WORKSPACE_ID` | variable du travail | en-tête `x-workspace-id` |
 | `OPTIO_DISPATCH_LOCK_FILE` | variable du travail | fichier de verrou local (défaut `$TMPDIR/optio-dispatch.lock`) |
 
-Options : `--apply`, `--slots N` (places d'agent, 5 par défaut), `--instructions FILE`,
+Options : `--apply`, `--slots N` (places d'agent, 8 par défaut), `--instructions FILE`,
 `--select-actions FILE`, `--api-url URL`, `--repo-url URL`, `--pi-release FILE`.
 
 Les secrets ne passent jamais en argument : ils sont écrits dans un fichier d'en-têtes en mode 600, lu par
@@ -178,7 +178,7 @@ nouvelles revues, nouvelles corrections, reprises de ticket, nouveaux tickets.
    Une tâche `needs_attention` est aussi annulée quand elle est sans objet : revue ou correction terminée
    (« did not open a pull request »), ou tâche de ce dépôt dont la PR est fermée ou mergée. Son état est relu
    avant l'annulation. Tout autre motif (agent bloqué, CI en échec sur une PR ouverte) reste visible.
-   Le sélecteur ne reçoit que les PR ouvertes : une PR fermée ne prend aucune des 5 places de revue ou de
+   Le sélecteur ne reçoit que les PR ouvertes : une PR fermée ne prend aucune des 8 places de revue ou de
    correction (PLT-537).
 5. **Une création à la fois** — la liste des travaux est relue avant chaque création. Une création refusée
    par Optio est comptée et n'arrête pas les suivantes. Si le nom
@@ -243,13 +243,34 @@ pas d'état `started` ou si Linear refuse l'écriture, un avertissement est écr
 `--apply`, rien n'est écrit. Si la tâche échoue sans PR, le triage remet le ticket en Todo (orphelin, voir
 [optio-triage.md](optio-triage.md)). La fermeture reste celle de la section suivante et du triage : Done sur preuve.
 
+## Vérification RUNTIME (PLT-580)
+
+Le triage remet en Todo, sans `wip:optio`, un ticket dont la PR mergée est « Part of » ou sans ligne `Fixes`
+prouvée, avec le commentaire « Reste : preuve RUNTIME ». Le dispatch ne le prend pas par la requête d'entrée
+(`wip:optio`) et le refuserait de toute façon (« travail existant »). Une seconde requête Linear,
+`OptioVerify`, lit les tickets Backlog ou Todo qui portent ce commentaire.
+
+* Création : une tâche `[PLT-n] vérification RUNTIME` quand la PR citée par le commentaire (`merge à vérifier
+  <url>`) est mergée (état lu par l'API Optio), sans assigné ni label `Needs-operator`, `Différé`, `Attend:*`,
+  `wip:*`, et sans autre tâche active du ticket. Idempotence : aucune seconde tâche tant qu'une tâche de ce nom est
+  active ou terminée depuis moins de 24 h ; 3 tâches de vérification au plus par ticket. Elle prend une place
+  d'agent, avant les tâches de code, et ne fait pas partie du plafond de 5 créations. Consigne VERIFICATION
+  ([optio-intake.md](optio-intake.md)) : mesure en lecture seule, aucune PR, aucune écriture dans le cluster.
+* Verdict : la tâche n'a pas d'accès à Linear. Elle termine par une ligne `OPTIO_VERIF={"verdict":…,"comment":…}`.
+  Au passage suivant, le script la lit dans les journaux de la tâche terminée (`completed`, ou `needs_attention`
+  faute de PR) et écrit dans Linear un commentaire `optio-dispatch, preuve RUNTIME <id8> : Preuve RUNTIME : …` (une
+  fois par tâche). `proven` passe aussi le ticket à Done ; `needs_operator` pose `Needs-operator` ; `not_proven` ou
+  l'absence de ligne laissent le ticket ouvert. La tâche restée en `needs_attention` est ensuite annulée.
+* Pas de boucle : le triage ne remet pas en Todo un ticket dont une tâche de vérification est active ou terminée
+  depuis moins de 24 h. Une requête `OptioVerify` en erreur est comptée dans `errors`, le reste du passage continue.
+
 ## Sortie
 
 Deux lignes JSON, la dernière est le compte rendu :
 
 ```json
-{"mode":"dry-run","apply":false,"tasks":[],"reviews":[],"fixes":[],"resumes":[],"closures":[],"notices":[],"retries":[],"cancellations":[],"skipped":[]}
-{"tickets_read":1,"created":0,"reviews":0,"fixes":0,"retried":0,"cancelled":0,"skipped":0,"errors":0,"resumed":0,"closed":0,"notices":0}
+{"mode":"dry-run","apply":false,"tasks":[],"reviews":[],"fixes":[],"resumes":[],"verifications":[],"verdicts":[],"closures":[],"notices":[],"retries":[],"cancellations":[],"skipped":[]}
+{"tickets_read":1,"created":0,"reviews":0,"fixes":0,"retried":0,"cancelled":0,"skipped":0,"errors":0,"resumed":0,"closed":0,"notices":0,"verified":0}
 ```
 
 En mode `--apply`, la première ligne décrit les actions **effectuées** ; en mode essai, les actions

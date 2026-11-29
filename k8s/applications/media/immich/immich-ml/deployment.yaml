@@ -7,7 +7,6 @@ metadata:
   name: immich-machine-learning
   namespace: immich
 spec:
-  replicas: 1
   revisionHistoryLimit: 3
   selector:
     matchLabels:
@@ -37,6 +36,10 @@ spec:
               value: 'true'
             - name: DB_USERNAME
               value: immich
+            # Racine en lecture seule : sans HF_HOME, huggingface ecrit sous /.cache et le
+            # telechargement des modeles echoue (« Read-only file system »).
+            - name: HF_HOME
+              value: /cache/huggingface
             - name: IMMICH_CONFIG_FILE
               value: /config/immich-config.yaml
             - name: IMMICH_MACHINE_LEARNING_URL

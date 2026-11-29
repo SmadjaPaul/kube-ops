@@ -20,7 +20,7 @@
 #   --work FILE    travaux Optio : name, state, repoUrl, prUrl, prNumber,
 #                  prChecksStatus, conflicts ; headSha8 (tête actuelle de la PR)
 #                  et retryPending (reprise attendue), facultatifs.
-#   --slots N      places d'agent (défaut 5).
+#   --slots N      places d'agent (défaut 8).
 #   --repos a,b    dépôts configurés dans Optio (défaut : tous les dépôts admis).
 #   --main-repo URL  seul dépôt dont les PR donnent des revues et corrections
 #                  (défaut : github.com/smadjapaul/kube-ops). Un travail
@@ -102,7 +102,7 @@ die() {
 
 linear_file=""
 work_file=""
-slots=5
+slots=8
 repos_csv=""
 repos_given=false
 main_repo="github.com/smadjapaul/kube-ops"

@@ -121,3 +121,8 @@ metrics:
       - action: drop
         sourceLabels: [__name__]
         regex: "longhorn_backup_(actual_size|uploaded_data_size)_bytes|longhorn_(volume|replica|engine)_state"
+      # PLT-470 lot 2b: workqueue latency histograms (~880 series), no reader.
+      # longhorn_workqueue_depth stays.
+      - action: drop
+        sourceLabels: [__name__]
+        regex: "longhorn_workqueue_(queue|work)_duration_seconds_bucket"

@@ -46,6 +46,8 @@ REJUDGE_AFTER = dt.timedelta(days=7)  # a ticket put aside is judged again after
 RETRYABLE = ("later", "block", "rejected")  # take and split are never replayed by age
 ORPHAN_WIP = dt.timedelta(hours=3)  # Atlas policies/coordination.md
 ORPHAN_UNCLAIMED = dt.timedelta(hours=24)
+VERIFY_SUFFIX = " vérification RUNTIME"  # dispatch.sh names its verification task "[ID] vérification RUNTIME" (PLT-580)
+VERIFY_RECENT = dt.timedelta(hours=24)
 MARKER = "optio-triage"
 OPEN_TYPES = ("backlog", "unstarted", "started")
 IDLE_TASKS = ("completed", "cancelled", "canceled", "failed", "pr_opened", "needs_attention")
@@ -373,6 +375,19 @@ class Triage:
         tag = re.compile(r"(^\[" + identifier + r"\]|[\(\[]" + identifier + r"[\)\]])", re.I)
         return [t for t in self.tasks if tag.search(t.get("title") or "")]
 
+    def verifying(self, tasks, identifier):
+        """A verification task (PLT-580) is active, or ended less than 24 h ago: the ticket is not put back to Todo."""
+        name = f"[{identifier}]{VERIFY_SUFFIX}".lower()
+        for task in tasks:
+            if not re.fullmatch(re.escape(name) + r"( \d+)?", (task.get("title") or "").lower()):
+                continue
+            if (task.get("state") or "").lower() not in IDLE_TASKS:
+                return True
+            stamp = parse_time(task.get("completedAt") or task.get("updatedAt"))
+            if stamp is None or self.now - stamp < VERIFY_RECENT:
+                return True
+        return False
+
     def linked_tasks(self, issue):
         """Tasks named after the ticket, plus the tasks that opened a pull request linked to it (PLT-578)."""
         urls = {(a.get("url") or "").lower() for a in nodes(issue.get("attachments")) if PR_URL.match(a.get("url") or "")}
@@ -567,6 +582,9 @@ class Triage:
                 self.touched.add(identifier)
                 self.log(identifier, f"Done, {proof}")
                 return True
+            if self.verifying(tasks, identifier):
+                self.log(identifier, "PR mergée, tâche de vérification RUNTIME en cours ou récente : non remis en Todo")
+                return wrote
             return self.leave_remainder(issue, attachment, sha, started) or wrote
         if wrote:
             return True

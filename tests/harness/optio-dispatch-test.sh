@@ -186,7 +186,8 @@ done <"$dir/routes.tsv"
 # Les requêtes Linear partagent une URL : le nom de l'opération les distingue.
 case "$body_content" in
   *OptioFollowUp*) response="linear-followup.json" ;;
-  *OptioNote* | *OptioDone*) response="linear-write.json" ;;
+  *OptioVerify*) response="linear-verify.json" ;;
+  *OptioNote* | *OptioDone* | *OptioFlag*) response="linear-write.json" ;;
 esac
 
 serve=""
@@ -267,6 +268,7 @@ setup_case() {
   # Aucune PR dans la liste d'Optio : le dépôt principal est relu sur GitHub.
   printf '{"pullRequests":[]}\n' >"$dir/optio-prs.json"
   printf '{"data":{"issues":{"nodes":[]}}}\n' >"$dir/linear-followup.json"
+  printf '{"data":{"issues":{"nodes":[]}}}\n' >"$dir/linear-verify.json"
   # Les routes sont ordonnées : /retry et /cancel avant /api/tasks.
   {
     printf '%s\n' 'POST https://api.linear.app/graphql linear.json'
@@ -371,10 +373,10 @@ expect_output_shape() {
   lines="$(wc -l <"$dir/out" | tr -d ' ')"
   [[ "$lines" == "2" ]] ||
     fail "reason=unexpected_output_lines case=$name want=2 got=$lines"
-  jq -e 'keys == ["cancelled", "closed", "created", "errors", "fixes", "notices", "resumed", "retried", "reviews", "skipped", "tickets_read"]' \
+  jq -e 'keys == ["cancelled", "closed", "created", "errors", "fixes", "notices", "resumed", "retried", "reviews", "skipped", "tickets_read", "verified"]' \
     <<<"$(summary_of "$dir")" >/dev/null ||
     fail "reason=unexpected_summary_keys case=$name summary=$(summary_of "$dir")"
-  jq -e 'has("tasks") and has("reviews") and has("fixes") and has("retries") and has("resumes") and has("closures") and has("notices") and has("cancellations") and has("skipped")' \
+  jq -e 'has("tasks") and has("reviews") and has("fixes") and has("retries") and has("resumes") and has("closures") and has("notices") and has("cancellations") and has("skipped") and has("verifications") and has("verdicts")' \
     <<<"$(actions_of "$dir")" >/dev/null ||
     fail "reason=unexpected_actions_keys case=$name actions=$(actions_of "$dir")"
 }
@@ -809,9 +811,9 @@ jq -e '.title | startswith("[REVUE PR-42 ")' <<<"$(body_of "$dir" "/api/tasks" 1
   fail "reason=review_not_first case=waiting-prs"
 cases=$((cases + 1))
 
-# Une seule place libre (quatre agents en cours) : la revue, pas le ticket.
+# Une seule place libre (sept agents en cours sur huit) : la revue, pas le ticket.
 dir="$(setup_case one-place linear-one-ticket.json optio-tasks-empty.json github-pulls-new-head.json)"
-write_tasks "$dir" '[range(1; 5) as $i | task("r\($i)"; "[PLT-\(800 + $i)] travail"; "running")]
+write_tasks "$dir" '[range(1; 8) as $i | task("r\($i)"; "[PLT-\(800 + $i)] travail"; "running")]
   + [task("w42"; "[PLT-842] travail"; "pr_opened") | with_pr(42)]'
 run_dispatch "$dir" --apply
 expect_rc "$dir" 0 one-place
@@ -1658,6 +1660,171 @@ mv "$dir/linear.tmp" "$dir/linear.json"
 run_dispatch "$dir" --apply
 expect_counter "$dir" notices 0 reject-assigned
 expect_writes "$dir" 0 0 reject-assigned
+cases=$((cases + 1))
+
+# --- 19 bis. vérification RUNTIME (PLT-580) ------------------------------------
+
+PR2100="https://github.com/SmadjaPaul/kube-ops/pull/2100"
+RESTE="optio-triage [abc] (J3|2|started|) merge à vérifier $PR2100 : PR mergée (tête 1234abcd). Reste : preuve RUNTIME du critère de fin (la PR est « Part of »). Ticket remis en Todo pour jugement."
+
+# verify_issue <dossier> <labels JSON> <commentaires du ticket>...
+verify_issue() {
+  local dir=$1 labels=$2
+  shift 2
+  printf '%s\n' "$@" | jq -R . | jq -s --argjson labels "$labels" '
+    {data: {issues: {nodes: [{id: "uuid-560", identifier: "PLT-560",
+      title: "KEDA : première requête à froid et RAM libérée",
+      description: "Dépôt: kube-ops\n\nCritère de fin : preuve RUNTIME.",
+      url: "https://linear.app/boule/issue/PLT-560",
+      team: {states: {nodes: [{id: "st-todo", name: "Todo", type: "unstarted"},
+                              {id: "st-done", name: "Done", type: "completed"}]},
+             labels: {nodes: [{id: "lab-op", name: "Needs-operator"}]}},
+      labels: {nodes: ($labels | map({name: .}))}, assignee: null,
+      comments: {nodes: (map({body: ., createdAt: "2026-11-29T15:00:00.000Z"}))}}]}}}' \
+    >"$dir/linear-verify.json"
+  printf '{"data":{"commentCreate":{"success":true},"issueUpdate":{"success":true},"issueAddLabel":{"success":true}}}\n' \
+    >"$dir/linear-write.json"
+}
+
+merged_pr() {
+  printf '{"prState":"%s","checksStatus":"passing","mergeable":true,"headSha":"1234abcd5678"}\n' "$2" >"$1/status-2100.json"
+  add_route "$1" "kube-ops%2Fpull%2F2100" "status-2100.json"
+}
+
+# Création : une tâche au nom distinct, la consigne et le ticket dans le prompt, pas de seconde tâche.
+dir="$(new_case verify-create)"
+verify_issue "$dir" '["exec:local"]' "$RESTE"
+merged_pr "$dir" merged
+run_dispatch "$dir"
+expect_rc "$dir" 0 verify-dry
+expect_posts "$dir" "/api/tasks" 0 verify-dry
+jq -e '.verifications | length == 1 and .[0].name == "[PLT-560] vérification RUNTIME"' <<<"$(actions_of "$dir")" >/dev/null ||
+  fail "reason=missing_planned_verification actions=$(actions_of "$dir")"
+run_dispatch "$dir" --apply
+expect_rc "$dir" 0 verify-create
+expect_output_shape "$dir" verify-create
+expect_counter "$dir" verified 1 verify-create
+expect_counter "$dir" created 0 verify-create
+expect_posts "$dir" "/api/tasks" 1 verify-create
+body="$(body_of "$dir" "/api/tasks")"
+jq -e '.title == "[PLT-560] vérification RUNTIME" and .autoMerge == false' <<<"$body" >/dev/null ||
+  fail "reason=unexpected_verification_task body=$body"
+for kept in "Vérifie UNE chose : le critère de fin du ticket PLT-560" "Critère de fin : preuve RUNTIME." "OPTIO_VERIF=" \
+  "Lecture seule" "$PR2100"; do
+  grep -Fq "$kept" <<<"$body" || fail "reason=mangled_verification_prompt text=$kept"
+done
+grep -Eq 'IDENTIFIANT|REPO' <<<"$body" && fail "reason=unreplaced_placeholder case=verify-create"
+run_dispatch "$dir" --apply
+expect_counter "$dir" verified 0 verify-again
+expect_posts "$dir" "/api/tasks" 1 verify-again
+cases=$((cases + 1))
+
+# Pas de vérification : PR encore ouverte, label d'attente, aucune place, ligne de triage absente.
+dir="$(new_case verify-pr-open)"
+verify_issue "$dir" '[]' "$RESTE"
+merged_pr "$dir" open
+run_dispatch "$dir" --apply
+expect_counter "$dir" verified 0 verify-pr-open
+dir="$(new_case verify-needs-operator)"
+verify_issue "$dir" '["Needs-operator"]' "$RESTE"
+merged_pr "$dir" merged
+run_dispatch "$dir" --apply
+expect_counter "$dir" verified 0 verify-needs-operator
+dir="$(new_case verify-no-place)"
+verify_issue "$dir" '[]' "$RESTE"
+merged_pr "$dir" merged
+run_dispatch "$dir" --apply --slots 0
+expect_counter "$dir" verified 0 verify-no-place
+dir="$(new_case verify-no-remainder)"
+verify_issue "$dir" '[]' "optio-triage [abc] autre commentaire"
+merged_pr "$dir" merged
+run_dispatch "$dir" --apply
+expect_counter "$dir" verified 0 verify-no-remainder
+cases=$((cases + 1))
+
+# Idempotence : active, terminée depuis moins de 24 h, ou 3 tâches déjà faites ; une tâche ancienne n'empêche pas la suivante.
+vtasks() {
+  write_tasks "$1" 'def v($id; $state; $done): task($id; "[PLT-560] vérification RUNTIME"; $state)
+    + {createdAt: "2026-01-01T01:00:00.000Z", completedAt: $done};
+    '"$2"
+}
+old="2026-01-01T02:00:00.000Z"
+for variant in 'running||0' 'completed|now|0' 'needs_attention|now|0' 'completed|old|1' 'cancelled|old|1'; do
+  IFS='|' read -r state when want <<<"$variant"
+  dir="$(new_case "verify-$state-$when")"
+  verify_issue "$dir" '[]' "$RESTE"
+  merged_pr "$dir" merged
+  if [ "$when" = now ]; then stamp="$(date -u +%Y-%m-%dT%H:%M:%S.000Z)"; else stamp="$old"; fi
+  vtasks "$dir" "[v(\"v1\"; \"$state\"; \"$stamp\")]"
+  run_dispatch "$dir" --apply
+  expect_counter "$dir" verified "$want" "verify-$state-$when"
+done
+dir="$(new_case verify-three)"
+verify_issue "$dir" '[]' "$RESTE"
+merged_pr "$dir" merged
+vtasks "$dir" "[v(\"v1\"; \"cancelled\"; \"$old\"), v(\"v2\"; \"cancelled\"; \"$old\"), v(\"v3\"; \"cancelled\"; \"$old\")]"
+run_dispatch "$dir" --apply
+expect_counter "$dir" verified 0 verify-three
+dir="$(new_case verify-other-active)"
+verify_issue "$dir" '[]' "$RESTE"
+merged_pr "$dir" merged
+write_tasks "$dir" '[task("o1"; "[PLT-560] KEDA : première requête"; "running")]'
+run_dispatch "$dir" --apply
+expect_counter "$dir" verified 0 verify-other-active
+cases=$((cases + 1))
+
+# Verdict : la ligne OPTIO_VERIF des journaux est postée dans Linear, une seule fois.
+verdict_case() {
+  local name=$1 content=$2 state=${3:-completed}
+  local dir
+  dir="$(new_case "$name")"
+  verify_issue "$dir" '[]' "$RESTE"
+  merged_pr "$dir" merged
+  vtasks "$dir" "[v(\"verif-12345678\"; \"$state\"; \"$(date -u +%Y-%m-%dT%H:%M:%S.000Z)\")]"
+  jq -n --arg c "$content" '{logs: [{content: "prompt : OPTIO_VERIF={\"verdict\":\"<proven>\"}"}, {content: $c}]}' >"$dir/verif-logs.json"
+  add_route "$dir" "/api/tasks/verif-12345678/logs" "verif-logs.json"
+  printf '%s' "$dir"
+}
+note_text() { body_of "$1" "/graphql" 1 >/dev/null 2>&1 || true; grep -l 'mutation OptioNote' "$1"/body.[0-9]* | head -1 | xargs cat; }
+
+dir="$(verdict_case verdict-proven 'OPTIO_VERIF={"verdict":"proven","comment":"Première requête à froid 3,2 s, RAM libérée 410 Mi."}')"
+run_dispatch "$dir" --apply
+expect_rc "$dir" 0 verdict-proven
+expect_counter "$dir" notices 1 verdict-proven
+expect_counter "$dir" closed 1 verdict-proven
+expect_counter "$dir" verified 0 verdict-proven
+expect_writes "$dir" 1 1 verdict-proven
+note="$(note_text "$dir")"
+grep -Fq "optio-dispatch, preuve RUNTIME verif-12" <<<"$note" || fail "reason=missing_verdict_marker note=$note"
+grep -Fq "Preuve RUNTIME : Première requête à froid 3,2 s" <<<"$note" || fail "reason=missing_verdict_text note=$note"
+grep -Fq 'st-done' "$(grep -l 'mutation OptioDone' "$dir"/body.[0-9]*)" || fail "reason=missing_done_state"
+# Le commentaire existe déjà : rien de plus.
+verify_issue "$dir" '[]' "$RESTE" "optio-dispatch, preuve RUNTIME verif-12 : Preuve RUNTIME : déjà dit"
+rm -f "$dir"/body.[0-9]*
+run_dispatch "$dir" --apply
+expect_counter "$dir" notices 0 verdict-posted
+expect_writes "$dir" 0 0 verdict-posted
+cases=$((cases + 1))
+
+dir="$(verdict_case verdict-not-proven 'OPTIO_VERIF={"verdict":"not_proven","comment":"Série absente dans Prometheus."}')"
+run_dispatch "$dir" --apply
+expect_counter "$dir" notices 1 verdict-not-proven
+expect_counter "$dir" closed 0 verdict-not-proven
+expect_writes "$dir" 1 0 verdict-not-proven
+grep -Fq "Preuve RUNTIME non faite : Série absente" <<<"$(note_text "$dir")" || fail "reason=missing_not_proven_text"
+dir="$(verdict_case verdict-operator 'OPTIO_VERIF={"verdict":"needs_operator","comment":"Accès Grafana absent du pod."}')"
+run_dispatch "$dir" --apply
+expect_writes "$dir" 1 0 verdict-operator
+[[ "$(count_bodies "$dir" 'mutation OptioFlag')" == 1 ]] || fail "reason=missing_needs_operator_label"
+dir="$(verdict_case verdict-none 'rien à lire')"
+run_dispatch "$dir" --apply
+expect_writes "$dir" 1 0 verdict-none
+grep -Fq "sans verdict lisible" <<<"$(note_text "$dir")" || fail "reason=missing_no_verdict_text"
+# needs_attention faute de PR : le verdict est posté puis la tâche est annulée.
+dir="$(verdict_case verdict-attention 'OPTIO_VERIF={"verdict":"proven","comment":"ok"}' needs_attention)"
+run_dispatch "$dir" --apply
+expect_writes "$dir" 1 1 verdict-attention
+expect_posts "$dir" "/cancel" 1 verdict-attention
 cases=$((cases + 1))
 
 # --- 20. le script n'écrit pas dans le dépôt ----------------------------------

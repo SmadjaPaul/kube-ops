@@ -129,6 +129,17 @@ jobs:
       - name: Validate D recovery contract (alerting, restore fixtures, storage classification)
         run: bash tests/harness/d-recovery-contract-test.sh
 
+      - name: Install promtool (pinned to the deployed Prometheus, sha256 from the v3.16.0 release digest)
+        run: |
+          curl --retry 5 --retry-all-errors --retry-delay 2 -fsSLo /tmp/prometheus.tgz https://github.com/prometheus/prometheus/releases/download/v3.16.0/prometheus-3.16.0.linux-amd64.tar.gz
+          echo "68727009472a2c02e1ff7f062fd5b3e637285bffc8fc2d340c76fb449d6e0f34  /tmp/prometheus.tgz" | sha256sum -c -
+          tar -xzf /tmp/prometheus.tgz -C /tmp prometheus-3.16.0.linux-amd64/promtool
+          sudo install -m 0755 /tmp/prometheus-3.16.0.linux-amd64/promtool /usr/local/bin/promtool
+          promtool --version
+
+      - name: Validate the Watchdog dead-man switch rule with promtool (PLT-584)
+        run: bash tests/harness/alertmanager-watchdog-promtool-test.sh
+
       - name: Validate Authentik human accounts contract (PLT-176)
         run: bash tests/harness/authentik-human-users-contract-test.sh
       - name: Validate Authentik friends access contract (PLT-176)
