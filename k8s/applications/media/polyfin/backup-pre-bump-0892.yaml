@@ -1,0 +1,17 @@
+# PRD-97 : sauvegarde nommée de polyfin-db avant la montée 0.85.0 -> 0.89.2
+# (README, « Backup CNPG and pre-bump guard »). Exécutée une fois ; à retirer ensuite.
+apiVersion: postgresql.cnpg.io/v1
+kind: Backup
+metadata:
+  name: polyfin-pre-bump-20261130-0-89-2
+  namespace: media
+  labels:
+    backup.smadja.dev/purpose: pre-bump
+spec:
+  cluster:
+    name: polyfin-db
+  method: plugin
+  pluginConfiguration:
+    name: barman-cloud.cloudnative-pg.io
+    parameters:
+      barmanObjectName: polyfin-r2-store

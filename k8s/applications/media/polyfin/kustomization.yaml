@@ -6,6 +6,7 @@ resources:
   - backup.yaml
   - backup-r2.yaml
   - backup-r2-initial.yaml
+  - backup-pre-bump-0892.yaml
   - external-secret.yaml
   - radios-configmap.yaml
   - pvc.yaml
