@@ -136,8 +136,8 @@ for case_file in "${cases[@]}"; do
   run_case "$case_file"
 done
 
-# Le nombre de places par défaut est 5 : 4 travaux en cours laissent une place,
-# 5 travaux en cours n'en laissent aucune.
+# Le nombre de places par défaut est 8 : 7 travaux en cours laissent une place,
+# 8 travaux en cours n'en laissent aucune.
 default_places() {
   local active=$1
   local expected=$2
@@ -167,8 +167,8 @@ default_places() {
     fail "reason=unexpected_default_places active=$active expected_tasks=$expected"
 }
 
-default_places 4 1
-default_places 5 0
+default_places 7 1
+default_places 8 0
 
 # --repos limite les tickets aux dépôts configurés dans Optio.
 jq -n '{data: {issues: {nodes: [
