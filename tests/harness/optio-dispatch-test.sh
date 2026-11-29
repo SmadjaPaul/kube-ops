@@ -920,6 +920,45 @@ jq -e '
   fail "reason=invalid_pi_api_payload"
 cases=$((cases + 1))
 
+# Plusieurs dépôts admis : chacun exige sa propre preuve ; un dépôt sans preuve retombe seul sur Claude.
+# Fixe `dir` et `RC` dans le shell courant (pas de substitution de commande).
+pi_multi_case() {
+  local name=$1 repo=$2 evidence=$3
+  dir="$(setup_case "$name" linear-one-ticket.json optio-tasks-empty.json github-pulls-empty.json)"
+  set_repo "$dir" "$repo"
+  pi_release_fixture agent-harness | jq --argjson ev "$evidence" '.pi.admit = ["agent-harness", "Atlas"]
+    | .pi.evidence = ($ev | if has("task") then . + {image: $image} else map_values(. + {image: $image}) end)' \
+    --arg image "ghcr.io/test/worker@sha256:$(printf '%064d' 1)" >"$dir/release.json"
+  printf 'GET /api/tasks/00000000-0000-4000-8000-000000000001/logs?search=FACTORY_PI_EVIDENCE&limit=100 evidence.json\n' >>"$dir/routes.tsv"
+  printf 'GET /api/tasks/00000000-0000-4000-8000-000000000001 proof.json\n' >>"$dir/routes.tsv"
+  jq -n --arg repo "$HARNESS" '{task: {id: "00000000-0000-4000-8000-000000000001",
+    type: "repo-task", repoUrl: $repo, agentType: "pi", state: "completed",
+    prUrl: ($repo | sub("\\.git$"; "") | . + "/pull/107")}}' >"$dir/proof.json"
+  jq -n --arg bundle "$(jq -r '.pi.bundles.harness' "$dir/release.json")" '
+    {logs: [{content: ("FACTORY_PI_EVIDENCE=" + ({type: "factory_run", status: "completed",
+       run_id: "00000000-0000-4000-8000-000000000001", profile: "harness", bundle_ref: $bundle} | tojson))}]}' \
+    >"$dir/evidence.json"
+  OPTIO_PI_CREDENTIAL_ID=00000000-0000-4000-8000-000000000002 \
+    run_dispatch "$dir" --apply --pi-release "$dir/release.json"
+}
+proof='{"optio": "0.26.4", "task": "00000000-0000-4000-8000-000000000001"}'
+pi_multi_case pi-multi-proven agent-harness "{\"agent-harness\": $proof}"
+expect_rc "$dir" 1 pi-multi-proven
+jq -e '.agentType == "pi"' <<<"$(body_of "$dir" "/api/tasks")" >/dev/null ||
+  fail "reason=pi_multi_proven_repo_not_pi"
+grep -Fq 'Pi is disabled for atlas' "$dir/err" || fail "reason=pi_multi_unproven_repo_kept"
+pi_multi_case pi-multi-unproven Atlas "{\"agent-harness\": $proof}"
+expect_claude_fallback "$dir" pi-multi-unproven
+# La preuve d'un autre dépôt ne vaut pas pour celui-ci.
+pi_multi_case pi-multi-borrowed Atlas "{\"Atlas\": $proof}"
+expect_claude_fallback "$dir" pi-multi-borrowed
+grep -Fq 'Pi canary (atlas) is not a successful task of this repository' "$dir/err" ||
+  fail "reason=pi_borrowed_proof_accepted"
+# La forme historique à une preuve n'admet pas deux dépôts.
+pi_multi_case pi-multi-legacy agent-harness "$proof"
+expect_claude_fallback "$dir" pi-multi-legacy
+cases=$((cases + 1))
+
 dir="$(setup_case pi-invalid-release linear-one-ticket.json optio-tasks-empty.json github-pulls-empty.json)"
 pi_release_fixture agent-harness | jq '.pi.bundles.harness = "ghcr.io/test/bundle:latest"' >"$dir/release.json"
 run_dispatch "$dir" --pi-release "$dir/release.json"

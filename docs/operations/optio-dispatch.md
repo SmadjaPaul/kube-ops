@@ -90,17 +90,18 @@ Le planificateur accepte un fichier local `--pi-release`. Il part de l'export
 | `pi.image` | Référence OCI de l'image de pod Optio dérivée, épinglée par `@sha256:<digest>` |
 | `pi.bundles` | Objet qui associe chaque profil admis à la référence OCI épinglée de son bundle |
 | `pi.admit` | Noms des dépôts autorisés à démarrer de nouvelles tâches d'implémentation en Pi. Comparaison insensible à la casse |
-| `pi.evidence` | Pour `--apply` avec une liste non vide, renseigner `optio: "0.26.4"`, `image` identique à `pi.image` et `task` avec l'UUID de la tâche canari qui a prouvé l'exécution |
+| `pi.evidence` | Pour `--apply`, une preuve par dépôt admis : `pi.evidence.<dépôt>` = `{optio: "0.26.4", image, task}`, `image` identique à `pi.image`, `task` l'UUID de la tâche canari de ce dépôt. La forme historique `pi.evidence` = `{optio, image, task}` ne vaut que si un seul dépôt est admis |
 
 L'essai à blanc détaille `agentType: "pi"`, profil, image et bundle des tâches admises. Une release invalide
-arrête le passage avant tout appel réseau : ses exceptions de merge humain sont illisibles. En mode écriture, une
-preuve absente, illisible ou non conforme, un `OPTIO_PI_CREDENTIAL_ID` absent ou plusieurs dépôts admis désactivent
-Pi pour le passage : les nouvelles tâches restent sur Claude Code (y compris celles du dépôt admis, qui ne pourront
-plus passer en Pi), les autres actions continuent, `errors` augmente et le code de sortie vaut 1. Avant toute
-écriture, le dispatcher relit le UUID auprès d'Optio : la tâche du même espace doit utiliser Pi,
-viser l'unique dépôt admis, être dans l'état `pr_opened` ou `completed` et avoir une PR détectée. Le dispatcher
-relit également le journal `FACTORY_PI_EVIDENCE` via l'API Optio et exige le même identifiant de tâche, profil et
-digest de bundle. Une preuve unique ne permet pas d'admettre plusieurs dépôts. Le digest de l'image réellement
+arrête le passage avant tout appel réseau : ses exceptions de merge humain sont illisibles. En mode écriture, un
+`OPTIO_PI_CREDENTIAL_ID` absent désactive Pi pour tout le passage. Un dépôt admis dont la preuve est absente,
+illisible ou non conforme est retiré seul : ses nouvelles tâches restent sur Claude Code, les dépôts prouvés gardent
+Pi, les autres actions continuent, `errors` augmente et le code de sortie vaut 1. Avant toute
+écriture, le dispatcher relit chaque UUID auprès d'Optio : la tâche du même espace doit utiliser Pi,
+viser exactement le dépôt dont elle est la preuve, être dans l'état `pr_opened` ou `completed` et avoir une PR
+détectée. Le dispatcher relit également le journal `FACTORY_PI_EVIDENCE` via l'API Optio et exige le même
+identifiant de tâche, le profil et le digest de bundle de ce dépôt. La preuve d'un dépôt ne vaut jamais pour un autre,
+même de profil identique. Le digest de l'image réellement
 chargée reste une preuve externe à relever depuis `status.containerStatuses[].imageID` du pod ; l'API de tâche
 Optio ne fournit pas cette attestation. Le dispatcher envoie
 `agentType: "pi"`, `metadata.agentOptions.piModel` et
@@ -142,7 +143,7 @@ L'export Atlas peut ajouter des exceptions de merge humain, y compris pour les t
    [Sélection du credential](https://github.com/jonwiggins/optio/blob/v0.26.4/apps/api/src/services/pi-provider-secrets.ts)
 4. Créer manuellement une tâche Pi canari bornée sur un pod neuf. Vérifier la sélection du profil, le bundle,
    le résultat natif visible dans Optio et l'appel Agentgateway. Reporter le UUID et le digest observé dans la
-   release externe où seul le dépôt canari est admis. Comparer le
+   release externe, sous `pi.evidence.<dépôt>`. Comparer le
    plan du dispatch sans `--apply` avec l'état réel avant la première écriture.
 
 Les nouvelles revues, corrections CI et reprises de PR restent sur Claude. Les reprises d'une tâche Claude
