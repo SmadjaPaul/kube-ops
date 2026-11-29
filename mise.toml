@@ -21,7 +21,7 @@ kubectl = "1.37.2"      # scripts/ci-install-tools.sh pin; read-only access via 
 shellcheck = "0.11.0"
 ripgrep = "14.1.1"
 vale = "3.28.1"         # .pre-commit-config.yaml (errata-ai/vale v3.28.1)
-prek = "0.5.11"         # runs .pre-commit-config.yaml
+prek = "0.5.12"         # runs .pre-commit-config.yaml
 
 [settings]
 lockfile = true
