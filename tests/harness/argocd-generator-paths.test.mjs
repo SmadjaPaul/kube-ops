@@ -99,6 +99,8 @@ test('infra-root: every child Application is ordered, non-cascading and owns a d
     assert.equal(app.project, 'infrastructure', `${app.name}: project`);
     assert.match(app.src, /sync-options: Prune=false/, `${app.name}: infra-root must never prune it`);
     assert.doesNotMatch(app.src, /finalizers:/, `${app.name}: no resources-finalizer (no cascade)`);
+    // Argo CD removes an empty source block from a live Application: infra-root would then stay OutOfSync.
+    assert.doesNotMatch(app.src, /^\s+(kustomize|helm|directory):\s*\{\}\s*$/m, `${app.name}: empty source block`);
     assert.ok(app.path && !app.path.includes('..'), `${app.name}: source path`);
     assert.ok(!paths.has(app.path), `${app.path} owned by two infra-root Applications`);
     paths.add(app.path);
