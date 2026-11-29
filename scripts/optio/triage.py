@@ -41,6 +41,9 @@ MAX_SPLITS = 2
 MAX_SUBTICKETS = 4
 MAX_RECONCILE = 15
 MAX_MARKERS = 3
+MARKER_WINDOW = dt.timedelta(days=21)  # MAX_MARKERS counts the markers of this window only
+REJUDGE_AFTER = dt.timedelta(days=7)  # a ticket put aside is judged again after this delay
+RETRYABLE = ("later", "block", "rejected")  # take and split are never replayed by age
 ORPHAN_WIP = dt.timedelta(hours=3)  # Atlas policies/coordination.md
 ORPHAN_UNCLAIMED = dt.timedelta(hours=24)
 MARKER = "optio-triage"
@@ -175,21 +178,43 @@ def triage_comments(issue):
     return sorted(found, key=lambda c: c.get("createdAt") or "")
 
 
-def already_triaged(issue):
-    """A ticket is judged again only after its text changed or someone commented, 3 times at most."""
+TAG = re.compile(r"^" + MARKER + r" \[[0-9a-f]+\] \(([A-Z0-9-]*)\|(\d)\|([a-z]*)\|([a-z]*)\)")
+
+
+def marker_tag(issue, verdict=""):
+    """Palier, priority, state and verdict seen at judgement time (read back by already_triaged)."""
+    palier = next((n for n in label_names(issue) if n == "P0" or re.fullmatch(r"J[1-7]", n)), "")
+    return f"({palier}|{issue.get('priority') or 0}|{issue['state']['type']}|{verdict})"
+
+
+def already_triaged(issue, now=None):
+    """Not judged again, unless: the text changed, someone commented, or (verdict later, block or
+    rejected) the palier, the priority or the state changed, or 7 days passed. At most 3 judgements
+    in 21 days; markers without tag (old format) only follow the text and comment rules."""
+    now = now or dt.datetime.now(dt.timezone.utc)
     markers = triage_comments(issue)
     if not markers:
         return False
-    if len(markers) >= MAX_MARKERS:
+    recent = [m for m in markers if (parse_time(m.get("createdAt")) or now) >= now - MARKER_WINDOW]
+    if len(recent) >= MAX_MARKERS:
         return True
     last = markers[-1]
     if f"[{content_hash(issue)}]" not in last["body"]:
         return False
-    return not any(
+    if any(
         (c.get("createdAt") or "") > (last.get("createdAt") or "")
         and not (c.get("body") or "").startswith(("optio-", "This comment thread is synced"))
         for c in nodes(issue.get("comments"))
-    )
+    ):
+        return False
+    tag = TAG.match(last["body"])
+    if not tag or tag.group(4) not in RETRYABLE:
+        return True
+    current = marker_tag(issue)[1:-1].split("|")
+    if current[:3] != list(tag.groups()[:3]):
+        return False
+    stamp = parse_time(last.get("createdAt"))
+    return not (stamp and now - stamp >= REJUDGE_AFTER)
 
 
 class Triage:
@@ -326,8 +351,8 @@ class Triage:
                     "{ issueUpdate(id: $id, input: $input) { success } }",
                     {"id": issue["id"], "input": fields})
 
-    def comment(self, issue, text):
-        body = f"{MARKER} [{content_hash(issue)}] {text}"
+    def comment(self, issue, text, verdict=""):
+        body = f"{MARKER} [{content_hash(issue)}] {marker_tag(issue, verdict)} {text}"
         self.mutate("commentCreate", "mutation($input: CommentCreateInput!) "
                     "{ commentCreate(input: $input) { success } }",
                     {"input": {"issueId": issue["id"], "body": body}})
@@ -479,7 +504,7 @@ class Triage:
                 continue
             if any(c["state"]["type"] in OPEN_TYPES for c in nodes(issue.get("children"))):
                 continue
-            if self.ticket_tasks(issue["identifier"]) or already_triaged(issue):
+            if self.ticket_tasks(issue["identifier"]) or already_triaged(issue, self.now):
                 continue
             pool.append(issue)
         pool.sort(key=order_key)
@@ -566,7 +591,7 @@ class Triage:
         self.counts["rejected"] += 1
         self.log(identifier, f"verdict refusé par le script : {reason}")
         if issue:
-            self.comment(issue, f"écarté : verdict refusé par le script ({clean(reason, 200)}).")
+            self.comment(issue, f"écarté : verdict refusé par le script ({clean(reason, 200)}).", "rejected")
 
     def take(self, issue, verdict, zones):
         identifier = issue["identifier"]
@@ -588,7 +613,7 @@ class Triage:
         if not written:
             self.update(issue, {"description": updated["description"]})
         self.add_label(issue, "wip:optio")
-        self.comment(updated, f"pris : confié à la factory, dépôt {repo}. {clean(verdict.get('reason'), 300)}")
+        self.comment(updated, f"pris : confié à la factory, dépôt {repo}. {clean(verdict.get('reason'), 300)}", "take")
         self.counts["taken"] += 1
         self.log(identifier, f"pris, dépôt {repo}")
         return True
@@ -610,7 +635,7 @@ class Triage:
                         {"input": {"issueId": other["id"], "relatedIssueId": issue["id"], "type": "blocks"}})
         for name in BLOCK_LABELS[category]:
             self.add_label(issue, name)
-        self.comment(issue, f"bloqué ({category}) : {reason} Geste attendu : {action}")
+        self.comment(issue, f"bloqué ({category}) : {reason} Geste attendu : {action}", "block")
         self.counts["blocked"] += 1
         self.log(identifier, f"bloqué ({category}) : {reason} | geste : {action}")
 
@@ -648,7 +673,7 @@ class Triage:
                      if not (label["name"].startswith(("wip:", "agent:", "exec:")) or label["name"] in dropped
                              or is_blocking_label(label["name"]))]
         # The parent is marked first: an interrupted split is never replayed.
-        self.comment(issue, f"découpé en {len(drafts)} sous-tickets. {clean(verdict.get('reason'), 300)}")
+        self.comment(issue, f"découpé en {len(drafts)} sous-tickets. {clean(verdict.get('reason'), 300)}", "split")
         used = 0
         for draft in drafts:
             fields = {"teamId": issue["team"]["id"], "parentId": issue["id"], "title": draft["title"],
@@ -685,7 +710,7 @@ class Triage:
                     room -= self.split(issue, verdict, zones, room)
                 elif kind == "later":
                     reason = clean(verdict.get("reason")) or "rien à faire maintenant"
-                    self.comment(issue, f"écarté pour l'instant : {reason}")
+                    self.comment(issue, f"écarté pour l'instant : {reason}", "later")
                     self.counts["later"] += 1
                     self.log(issue["identifier"], f"écarté : {reason}")
                 else:

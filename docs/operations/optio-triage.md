@@ -1,7 +1,7 @@
 # Optio : triage planifié des tickets (PLT-562)
 
 Le dispatch ([optio-dispatch.md](optio-dispatch.md)) ne prend que les tickets `wip:optio` avec une ligne
-`Dépôt:`. Le travail planifié « Triage des tickets (triage.py) » prépare ces tickets toutes les 30 minutes,
+`Dépôt:`. Le travail planifié « Triage des tickets (triage.py) » prépare ces tickets chaque heure,
 pour que la file ne soit pas vide tant qu'il reste du travail faisable.
 
 ## Qui fait quoi
@@ -39,9 +39,20 @@ supprime rien, ne merge rien et n'écrit rien dans Optio (requêtes `GET` seulem
 
 ## Ne pas reprendre sans fin
 
-Chaque jugement laisse un commentaire `optio-triage [empreinte]`. Le ticket n'est rejugé que si son titre ou sa
-description change, ou si quelqu'un commente après ; 3 commentaires `optio-triage` au plus par ticket. Pour forcer
-un nouveau jugement : modifier la description. Pour retirer un ticket à la factory : enlever `wip:optio`.
+Chaque jugement laisse un commentaire `optio-triage [empreinte] (palier|priorité|état|verdict)`. Le triage ne
+filtre pas par palier ni par priorité : tous les tickets prenables entrent dans la file, triés par priorité, palier,
+tickets débloqués, ancienneté. Quand les tickets prioritaires sont écartés ou déjà jugés, le lot du passage est donc
+rempli par les paliers et priorités inférieurs.
+
+Un ticket est rejugé :
+
+- si son titre ou sa description change, ou si quelqu'un commente après le jugement ;
+- si son jugement était `later`, `block` ou refusé, et que son palier, sa priorité ou son état (Backlog vers Todo)
+  a changé, ou que 7 jours se sont écoulés ;
+- jamais par l'âge après `take` ou `split` (retirer `wip:optio` d'un ticket pris le retire de la factory).
+
+Plafond : 3 jugements par ticket sur 21 jours. Les anciens commentaires sans le tuple suivent seulement les deux
+premières règles. Pour forcer un nouveau jugement : modifier la description.
 
 ## Configuration du travail (interface Optio)
 
@@ -49,7 +60,7 @@ un nouveau jugement : modifier la description. Pour retirer un ticket à la fact
 |---|---|
 | Type | travail de commande (`shell`), propriétaire « moi » |
 | Secrets de pod | `LINEAR_INTAKE_KEY`, `OPTIO_API_TOKEN`, `OPTIO_GATEWAY_URL`, `OPTIO_GATEWAY_KEY` (existants) |
-| Planification | `5,35 * * * *` |
+| Planification | `5 * * * *` (une passe sans candidat n'appelle pas le modèle) |
 | Instances | 1 pod, 1 exécution à la fois, aucune reprise |
 
 Commande :

@@ -58,8 +58,8 @@
     "create_reviews": [],
     "create_fixes": [],
     "skipped": [
-      { "id": "PLT-401", "reason": "zone interdite citée : Talos" },
-      { "id": "PLT-402", "reason": "zone interdite citée : .github/workflows" }
+      { "id": "PLT-401", "reason": "zone interdite citée : Talos", "rule": "zone interdite", "motif": "Talos" },
+      { "id": "PLT-402", "reason": "zone interdite citée : .github/workflows", "rule": "zone interdite", "motif": ".github/workflows" }
     ]
   }
 }

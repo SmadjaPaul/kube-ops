@@ -8,20 +8,28 @@ root=$(cd "$(dirname "$0")/../.." && pwd)
 policy="$root/k8s/infrastructure/network/policies/clusterwide/allow-cluster-essentials.yaml"
 command -v yq >/dev/null || { echo "OPTIO_CLUSTERWIDE_EXCLUSION=BLOCKED missing yq"; exit 2; }
 
-excluded() { # excluded FILE -> 0 when namespace optio is excluded by a NotIn expression
+excluded() { # excluded FILE NAMESPACE -> 0 when namespace is excluded by a NotIn expression
+  local namespace=$2
+  export namespace
   yq -e '
     select(.kind == "CiliumClusterwideNetworkPolicy" and .metadata.name == "clusterwide-dns-kubeapi")
     | .spec.endpointSelector.matchExpressions[]
     | select(.key == "k8s:io.kubernetes.pod.namespace" and .operator == "NotIn")
-    | .values[] | select(. == "optio")' "$1" >/dev/null 2>&1
+    | .values[] | select(. == strenv(namespace))' "$1" >/dev/null 2>&1
 }
 
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 yq 'del(.spec.endpointSelector.matchExpressions[] | select(.key == "k8s:io.kubernetes.pod.namespace"))' "$policy" > "$tmp/neg.yaml"
-if excluded "$tmp/neg.yaml"; then
-  echo "OPTIO_CLUSTERWIDE_EXCLUSION=FAIL self-test: a policy without the exclusion was accepted"; exit 1
-fi
-if ! excluded "$policy"; then
-  echo "OPTIO_CLUSTERWIDE_EXCLUSION=FAIL namespace optio is not excluded from clusterwide-dns-kubeapi ($policy)"; exit 1
+for namespace in optio pg-shared-restore-drill; do
+  if excluded "$tmp/neg.yaml" "$namespace"; then
+    echo "OPTIO_CLUSTERWIDE_EXCLUSION=FAIL self-test: a policy without the exclusion was accepted"; exit 1
+  fi
+  if ! excluded "$policy" "$namespace"; then
+    echo "OPTIO_CLUSTERWIDE_EXCLUSION=FAIL namespace $namespace is not excluded from clusterwide-dns-kubeapi ($policy)"; exit 1
+  fi
+done
+drill_policy="$root/k8s/applications/platform/pg-shared-restore-drill/networkpolicy.yaml"
+if ! yq -e '.spec.egress[].toPorts[]? | select(.rules.dns[]?.matchPattern == "*")' "$drill_policy" >/dev/null; then
+  echo "OPTIO_CLUSTERWIDE_EXCLUSION=FAIL restore drill lacks DNS proxy for FQDN rules"; exit 1
 fi
 echo "OPTIO_CLUSTERWIDE_EXCLUSION=PASS"
