@@ -57,6 +57,20 @@ Les ApplicationSets `previews` et `previews-guardrails` (`k8s/bootstrap/argocd-r
 
 `preview: true` exige un Service `<app>-preview-service` (port 8080) dans le rendu : la route de preview y est redirigée (la référence vers l'interceptor KEDA d'un autre namespace est refusée). `preview: true` n'est valide que si l'app ne rend que des kinds admis par l'AppProject `previews` (hors `Namespace`, `ScaledObject`, `InterceptorRoute`, retires par l'ApplicationSet). Les secrets restent regis par Kyverno (aucun store de prod). Les apps sans descripteur (domaine non migre, aujourd'hui `media/polyfin`) n'ont plus de preview tant que leur domaine n'est pas migre.
 
+## Durcissement Argo CD (PLT-586, lot B1 de PLT-394)
+
+Trois regles, declarees dans Git pour les deux Argo CD du depot (homelab : `k8s/infrastructure/controllers/argocd/values.yaml`, OKE : `k8s/clusters/oracle-a1/bootstrap/values.yaml`) :
+
+| Ou | Regle | Pourquoi |
+|---|---|---|
+| `argocd-cm` | `resource.customizations.health.argoproj.io_Application` (Lua) | Argo CD 3.x n'evalue plus la sante des Applications enfants : sans la regle, un App of Apps reste Healthy alors qu'une app est cassee, et les vagues de sync ne servent a rien. Regle identique sur les deux clusters (elle avait ete perdue a la reprise du bootstrap OKE, PLT-405) ; une Application auto-geree (le root se suit lui-meme) est Healthy sans attendre sa propre sante. |
+| `argocd-cm` | `resource.customizations.ignoreDifferences.argoproj.io_Rollout` | Argo CD ne connait pas nativement le kind `argoproj.io/Rollout` : `creationTimestamp: null` dans le template de pods et le status ecrit par le controleur font toujours differer le diff, l'Application reste OutOfSync. |
+| `AppProject` et `ApplicationSet` | annotation `argocd.argoproj.io/sync-options: Prune=false` | Ces objets portent les Applications de toutes les apps : le root ne doit jamais les elaguer. La protection est permanente ici, contrairement au `Prune=false` pose avant une migration puis retire apres. |
+
+Le controle statique est `tests/harness/argo-health-prune-contract-test.sh` (declare dans `scripts/check-bash-tests.list`, joue par `just check`) : regle de sante et exclusions dans les deux `argocd-cm`, `Prune=false` sur chaque AppProject et ApplicationSet de `k8s/`. Le Lua est execute avec `lupa` quand la bibliotheque est installee, sinon le test le declare SKIP (jamais un PASS). La CI de la PR (`v1-contract`) ne joue pas ce test.
+
+**Application : le merge ne suffit pas sur OKE.** Sur le homelab, les Applications `root` et `infra-controllers` appliquent ces regles apres le merge. Sur `oracle-a1`, `k8s/clusters/oracle-a1/bootstrap/` n'est synchronise par aucun Argo CD : la regle de sante, `ignoreDifferences` et l'annotation de `bootstrap-project.yaml` restent dans Git tant qu'un operateur n'a pas lance `scripts/oke-bootstrap.sh --kubeconfig <admin>`. Seul `argocd-root/infrastructure-project.yaml` s'applique au merge. Releve du 29/11/2026 (lecture seule) : l'`argocd-cm` d'`oracle-a1` n'a pas la regle de sante, et le chart en place est `argo-cd-10.3.3` alors que Git demande `10.18.2` : ce geste met donc aussi le chart a niveau. Lancer d'abord `--dry-run` et comparer le rendu.
+
 ## Controles CI
 
 `scripts/check-argo-app-descriptors.sh` (valide aussi les descripteurs OKE ; test : `tests/harness/argo-app-descriptors-contract-test.sh`, branche dans `check:argo-app-descriptors`, `scripts/check-bash-tests.list` et le workflow `v1-contract`) :
@@ -72,6 +86,76 @@ Les ApplicationSets `previews` et `previews-guardrails` (`k8s/bootstrap/argocd-r
 `scripts/post-merge-affected.sh` nomme l'Application Argo attendue d'une app : `app-<name>` si `k8s/applications/<domaine>/<app>/argocd-app.yaml` ou `argocd-app.oracle-a1.yaml` existe, sinon `apps-<domaine>`. `post-merge-verify.sh` et `verify-revision.sh` reprennent ce nom tel quel ; `scripts/lib/argo-app.sh` et `scripts/observe.sh` resolvent aussi `app-<name>`. Le skill `deploy-a-service` (section Files) decrit la creation d'une app ; `scripts/argo-orphan-inventory.sh` lit les descripteurs (`--list-applications`) pour connaitre les Applications `app-<name>`.
 
 Migration d'un domaine, dans **un seul commit** : descripteurs de toutes les apps, retrait du domaine du generateur de `applications`, `scripts/affected-tests.conf` (une entree par app migree a la place du domaine), `scope.tsv` (colonne racine Argo). L'ancienne Application `apps-<domaine>` disparait sans cascade (`preserveResourcesOnDeletion`, pas de finalizer) ; `app-<name>` reprend les ressources : Argo CD identifie les objets par le tracking annotation (`argocd.argoproj.io/tracking-id`, `<application>:<group>/<kind>:<ns>/<name>`) et la reecrit au premier sync de la nouvelle Application, sans suppression ni recreation (ServerSideApply et `ApplyOutOfSyncOnly` : l'ecriture suit le premier sync).
+
+## Retour arriere d'une app generee par l'ApplicationSet `apps` (PLT-589)
+
+Portee : homelab. Git est la source : `selfHeal` ecrase tout changement fait a la main sur le cluster. Un retour arriere est donc une PR. Aucune etape ci-dessous ne supprime une Application, une ressource, un PVC ou un finalizer a la main.
+
+L'ancienne forme ne revient pas avec un `git revert` de la PR de migration : l'ApplicationSet `applications` (`apps-<domaine>`) est supprime (PLT-394). Le retour a une Application par domaine n'a pas de procedure et n'a jamais ete essaye.
+
+### Avant toute PR de retour
+
+Relever l'etat, et garder la sortie pour la comparaison (`<app>`, `<ns>`) :
+
+```bash
+bash scripts/kubectl-ro.sh get applications.argoproj.io app-<app> -n argocd \
+  -o jsonpath='{.status.sync.status}{" "}{.status.health.status}{" "}{.status.sync.revision}{" finalizers="}{.metadata.finalizers}{"\n"}'
+bash scripts/kubectl-ro.sh get applicationsets.argoproj.io apps -n argocd \
+  -o jsonpath='{.spec.syncPolicy}{"\n"}'
+bash scripts/kubectl-ro.sh get deploy,statefulset,service,pvc,scaledobject,httproute -n <ns> \
+  -o custom-columns=KIND:.kind,NAME:.metadata.name,UID:.metadata.uid
+bash scripts/kubectl-ro.sh get clusters.postgresql.cnpg.io -n <ns> \
+  -o custom-columns=KIND:.kind,NAME:.metadata.name,UID:.metadata.uid
+bash scripts/kubectl-ro.sh get namespace <ns> -o jsonpath='{.metadata.uid}{"\n"}'
+```
+
+Arret si `app-<app>` porte un finalizer (`resources-finalizer.argocd.argoproj.io` : la suppression de l'Application supprimerait ses ressources), ou si l'ApplicationSet n'a plus `preserveResourcesOnDeletion: true`.
+
+### Cas 1 : annuler un changement de l'app (cas normal)
+
+1. `git revert <sha>` sur une branche `claude/`, PR, checks verts, merge.
+2. Avant le merge, lire le diff du revert : `prune: true` est actif. Un revert qui retire un objet du rendu le **supprime** du cluster. Si cet objet porte des donnees (PVC, `Cluster` CNPG), arreter : poser d'abord `argocd.argoproj.io/sync-options: Prune=false,Delete=false` sur l'objet, dans une PR separee, et verifier l'annotation sur l'objet vivant.
+3. Le revert ne restaure aucune donnee et n'annule aucune migration de base ou de volume.
+4. Le revert automatique ([post-merge-verify.md](post-merge-verify.md)) ne s'applique qu'avec `postMerge: revert`, un deploiement casse, une app sans etat et un commit qui ne touche que des apps. Une app avec PVC ou CNPG sort en ESCALATE. Une PR de revert existe peut-etre deja : la chercher avant d'en ouvrir une (`claude/post-merge-revert-<sha12>`).
+
+### Cas 2 : retirer l'app de l'ApplicationSet (retrait du descripteur)
+
+A utiliser seulement pour que Argo cesse de gerer l'app. Ce n'est pas un retour a une version anterieure.
+
+1. Dans une seule PR : supprimer `k8s/applications/<domaine>/<app>/argocd-app.yaml` **et** retirer `<app>` de `k8s/applications/<domaine>/kustomization.yaml`. Sans la seconde ligne, `check-argo-app-descriptors.sh` refuse la PR tant que le domaine garde un autre descripteur (objets rendus par le domaine mais par aucune app). Lancer `just check` : `scripts/affected-tests.conf`, `scope.tsv` ou l'inventaire peuvent aussi nommer `app-<app>`.
+2. Effet attendu : l'ApplicationSet supprime l'Application `app-<app>`. `preserveResourcesOnDeletion: true` fait qu'elle est creee sans finalizer de ressources : les objets restent sur le cluster, avec leurs UID. Ils n'ont alors plus de proprietaire Git : plus de `selfHeal`, plus de mise a jour. Ne pas les supprimer.
+3. Le workflow post-merge ne couvre pas ce cas : `post-merge-affected.sh` nomme `apps-<domaine>` pour un dossier sans descripteur, qui n'existe plus. Verifier a la main (section suivante).
+4. Reprise : revert de la PR du point 1. L'ApplicationSet recree `app-<app>`, qui retrouve les objets par leur annotation `argocd.argoproj.io/tracking-id`. L'UID de l'Application change ; ceux des ressources ne doivent pas changer.
+
+### Controle apres le merge
+
+```bash
+just verify-delivery homelab app-<app>   # signal Grafana ; ne prouve pas la revision
+```
+
+- Cas 1 et reprise du cas 2 : `app-<app>` `Synced`, `Healthy`, revision egale au commit merge (commande `get applications.argoproj.io` ci-dessus).
+- Cas 2 : `app-<app>` est introuvable (`NotFound`) ; les pods restent `Ready`.
+- Dans tous les cas, comparer les UID avec le releve : lignes identiques. Un UID different signifie une recreation ; un objet absent signifie une suppression. Arreter et prevenir Paul, sans autre merge sur l'app.
+
+### Ce qui a ete essaye, ce qui ne l'a pas ete
+
+Essaye en reel : drill `app-searxng` du 22/11/2026 (kube-ops#1810, revert automatique kube-ops#1822 ; releve dans PLT-394). Casse : `progressDeadlineSeconds: 300` et un `secretRef` vers un Secret absent.
+
+| Instant (UTC) | Fait |
+|---|---|
+| 02:06 | merge du changement casse |
+| 02:16 | `app-searxng` `Degraded` |
+| 02:34 | `DECISION=REVERT` (le job a attendu un runner 18 min) |
+| 02:42 | PR de revert mergee |
+| 02:45 au plus tard | `Synced` et `Healthy` |
+
+UID identiques avant et apres (Deployment, Service, HTTPRoute, ConfigMap, ExternalSecret, CiliumNetworkPolicy) ; l'ancien pod n'a pas redemarre.
+
+Limites du drill : une seule app, sans PVC ni CNPG ; l'ancien pod servait toujours ; le revert n'ajoutait ni ne retirait aucun objet (aucun prune) ; le descripteur est reste en place ; aucune migration de domaine n'a ete annulee.
+
+Preuve statique seulement (29/11/2026) : retrait du descripteur `it-tools` dans un worktree : `check-argo-app-descriptors.sh` echoue seul, passe avec la ligne retiree du domaine. Lecture seule du meme jour : `preserveResourcesOnDeletion: true` sur l'ApplicationSet `apps` et aucun finalizer sur les Applications `app-*`.
+
+Non essaye : cas 2 sur le cluster (retrait puis reprise), revert d'une app avec etat, revert qui retire un objet, OKE (`argocd-app.oracle-a1.yaml`, `postMerge: notify`, sans revert automatique), retour a l'ApplicationSet `applications`.
 
 ## Cas du domaine `ai` (objets Argo hors du domaine)
 

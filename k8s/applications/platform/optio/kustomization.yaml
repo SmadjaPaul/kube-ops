@@ -9,6 +9,8 @@ resources:
   - networkpolicy.yaml
   - externalsecrets.yaml
   - httproute.yaml
+  - secret-sync.yaml
+  - servicemonitor.yaml
 
 helmCharts:
   - name: optio
@@ -54,6 +56,32 @@ patches:
       - op: add
         path: /spec/template/spec/containers/1/livenessProbe
         value: {tcpSocket: {port: 3000}, initialDelaySeconds: 30, periodSeconds: 20, failureThreshold: 3}
+  # Restart the API when the GitHub App secret changes: envFrom is read at start only.
+  - target: {group: apps, version: v1, kind: Deployment, name: optio-api}
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: optio-api
+        annotations:
+          secret.reloader.stakater.com/reload: "optio-github-app"
+  # MANDAT 35: 10 repository agents in parallel (upstream default 5; no chart value for it).
+  - target: {group: apps, version: v1, kind: Deployment, name: optio-api}
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: optio-api
+      spec:
+        template:
+          spec:
+            containers:
+              - name: api
+                env:
+                  - {name: OPTIO_MAX_CONCURRENT, value: "10"}
+                  # PLT-515: 15 min (upstream default 5). A long test command prints nothing and
+                  # was killed as stalled on 26/11. The per-repository column has no API.
+                  - {name: OPTIO_STALL_THRESHOLD_MS, value: "900000"}
   # Redis: RuntimeDefault seccomp and probes.
   - target: {group: apps, version: v1, kind: Deployment, name: optio-redis}
     patch: |-

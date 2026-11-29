@@ -6,6 +6,9 @@ metadata:
   labels:
     app.kubernetes.io/part-of: applications
     app.kubernetes.io/managed-by: argocd
+  annotations:
+    # PLT-586 : le root ne supprime jamais cet AppProject par prune.
+    argocd.argoproj.io/sync-options: Prune=false
 spec:
   description: User workloads reconciled from the canonical kube-ops repository
   sourceRepos:

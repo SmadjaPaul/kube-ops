@@ -1,0 +1,27 @@
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: optio-rotation-drill-previous
+  annotations:
+    argocd.argoproj.io/sync-wave: "-5"
+spec:
+  refreshInterval: 1h
+  secretStoreRef: {kind: ClusterSecretStore, name: doppler-cluster}
+  target: {name: optio-rotation-drill-previous, creationPolicy: Owner}
+  data:
+    - secretKey: key
+      remoteRef: {key: APP_OPTIO_ENCRYPTION_KEY}
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: optio-rotation-drill-new
+  annotations:
+    argocd.argoproj.io/sync-wave: "-5"
+spec:
+  refreshInterval: 1h
+  secretStoreRef: {kind: ClusterSecretStore, name: doppler-cluster}
+  target: {name: optio-rotation-drill-new, creationPolicy: Owner}
+  data:
+    - secretKey: key
+      remoteRef: {key: APP_OPTIO_ROTATION_DRILL_KEY}

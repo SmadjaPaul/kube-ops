@@ -12,12 +12,17 @@ resources:
   - prometheus-http-route.yaml
   - grafana-catalog.yaml
   - grafana-resource-efficiency.yaml
+  # PLT-528: tableau de bord de la factory Optio (metriques de l'API 0.26.4).
+  - grafana-factory-optio.yaml
+  # PLT-536: tableau de bord de la passerelle Agentgateway (jetons, cout estime, 429).
+  - grafana-agentgateway.yaml
   - nvme-endurance-rules.yaml
   - proxmox-updates-rules.yaml
   - ups-thermal-rules.yaml
   - control-plane-rules.yaml
   - golden-signals-rules.yaml
   - quota-rules.yaml
+  - optio-rules.yaml
 
 patches:
   - path: kube-apiserver-cardinality-patch.json
@@ -29,6 +34,9 @@ patches:
   # PLT-212 lot 1: appended to the chart's cAdvisor relabelings (values would
   # replace the chart defaults). The test ops fail the build if the chart
   # reorders endpoints instead of silently patching the wrong one.
+  # PLT-538 lot 2a: the cAdvisor families without a reader (memory_failcnt,
+  # pressure, oom_events, kernel_usage, total_inactive_file) are dropped here;
+  # npm run check:monitoring-cardinality proves none of them is read.
   - path: kubelet-cardinality-patch.json
     target:
       group: monitoring.coreos.com
@@ -39,7 +47,7 @@ patches:
 helmCharts:
   - name: kube-prometheus-stack
     repo: https://prometheus-community.github.io/helm-charts
-    version: 93.3.0 # renovate: datasource=helm depName=prometheus-community/kube-prometheus-stack
+    version: 93.7.0 # renovate: datasource=helm depName=prometheus-community/kube-prometheus-stack
     releaseName: kube-prometheus-stack
     namespace: monitoring
     valuesFile: values.yaml

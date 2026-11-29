@@ -1,8 +1,16 @@
 ---
 repos:
   - repo: https://github.com/errata-ai/vale
-    rev: v3.28.1
+    rev: v3.29.0
     hooks:
       - id: vale
         files: ^website/docs/.*\.md$
         args: ["--config=website/utils/vale/.vale.ini", "--minAlertLevel=error"]
+  - repo: local
+    hooks:
+      - id: gitleaks
+        name: gitleaks (contenu indexé par Git)
+        entry: bash scripts/gitleaks-scan.sh
+        language: system
+        pass_filenames: false
+        always_run: true

@@ -8,6 +8,7 @@
 # Rotate: rename both ExternalSecrets `llm-arc-runners-agent-harness` -> `...-r2` (keep target.name),
 # docs/operations/secrets-generated-runbook.md. Revert: remove this file, its line in
 # kustomization.yaml, the key block in config.yaml and the envFrom entry (Secrets are orphaned, delete by hand).
+# PLT-499: the gateway no longer reads or accepts this key; the objects are removed by the next PR.
 apiVersion: generators.external-secrets.io/v1alpha1
 kind: Password
 metadata:
@@ -60,6 +61,7 @@ rules:
       - llm-arc-runners-agent-harness
       - llm-arc-runners-agent-harness--sentinel   # PLT-453: incident-sentinel source (incident-sentinel-key.yaml)
       - llm-optio   # PLT-339: Optio source (optio-key.yaml)
+      - llm-optio--pi   # PLT-542: Optio Pi tasks source (optio-pi-key.yaml)
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding

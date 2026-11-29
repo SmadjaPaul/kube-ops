@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+# PLT-584 : la regle Watchdog (dead-man switch) doit etre rendue par le chart et
+# toujours tirer. promtool evalue la regle rendue, pas une copie.
+#
+# Chaine couverte : cette regle (ici) -> route `alertname = Watchdog` vers le
+# receiver `healthchecks-watchdog` (tests/harness/d-recovery-contract-test.sh)
+# -> check Healthchecks.io (homelab-infra). La reception hors cluster est une
+# preuve RUNTIME, hors de ce test.
+#
+# Outils : kustomize, helm, yq, promtool (PROMTOOL=<chemin> pour surcharger).
+# Sans promtool : BLOCKED (code 2), jamais un succes silencieux.
+set -euo pipefail
+
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+cd "$repo_root"
+# shellcheck source=scripts/lib/render-cache.sh
+source scripts/lib/render-cache.sh
+
+promtool="${PROMTOOL:-promtool}"
+for tool in "$promtool" kustomize helm yq; do
+  command -v "$tool" >/dev/null 2>&1 || {
+    echo "WATCHDOG_PROMTOOL=BLOCKED missing_tool=$tool" >&2
+    exit 2
+  }
+done
+
+fail() {
+  echo "WATCHDOG_PROMTOOL=FAIL $*" >&2
+  exit 1
+}
+
+work="$(mktemp -d "${TMPDIR:-/tmp}/watchdog-promtool.XXXXXX")"
+trap 'rm -rf "$work"' EXIT
+
+rendered="$(render_root k8s/infrastructure/monitoring/prometheus-stack)" || fail "rendu kustomize impossible"
+
+# Toutes les regles rendues nommees Watchdog, sans leurs annotations (texte
+# amont, hors contrat).
+yq eval-all '
+  [select(.kind == "PrometheusRule") | .spec.groups[].rules[] | select(.alert == "Watchdog") | del(.annotations)]
+  | {"groups": [{"name": "watchdog", "rules": .}]}
+' "$rendered" >"$work/watchdog.rules.yaml"
+
+count="$(yq '.groups[0].rules | length' "$work/watchdog.rules.yaml")"
+[[ "$count" == "1" ]] || fail "attendu 1 regle Watchdog rendue, trouve $count"
+
+cat >"$work/watchdog.test.yaml" <<'YAML'
+rule_files:
+  - watchdog.rules.yaml
+evaluation_interval: 1m
+tests:
+  # Aucune serie en entree : le Watchdog ne depend d'aucune cible.
+  - interval: 1m
+    alert_rule_test:
+      - eval_time: 0m
+        alertname: Watchdog
+        exp_alerts:
+          - exp_labels:
+              severity: none
+      - eval_time: 24h
+        alertname: Watchdog
+        exp_alerts:
+          - exp_labels:
+              severity: none
+    promql_expr_test:
+      - expr: ALERTS{alertname="Watchdog"}
+        eval_time: 1h
+        exp_samples:
+          - labels: ALERTS{alertname="Watchdog", alertstate="firing", severity="none"}
+            value: 1
+YAML
+
+(cd "$work" && "$promtool" test rules watchdog.test.yaml) || fail "la regle Watchdog ne tire pas comme attendu"
+
+# Cas negatif : une regle qui ne tire plus doit faire echouer le meme test.
+yq -i '.groups[0].rules[0].expr = "vector(1) == 0"' "$work/watchdog.rules.yaml"
+if (cd "$work" && "$promtool" test rules watchdog.test.yaml) >"$work/negative.log" 2>&1; then
+  fail "self-test : une regle Watchdog muette a ete acceptee"
+fi
+
+echo "WATCHDOG_PROMTOOL=PASS"

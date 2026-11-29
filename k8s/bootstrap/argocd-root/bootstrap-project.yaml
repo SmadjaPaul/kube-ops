@@ -9,6 +9,8 @@ metadata:
   annotations:
     # Doit exister avant que l'Application root ne le référence (wave -100).
     argocd.argoproj.io/sync-wave: "-200"
+    # PLT-586 : le root ne supprime jamais cet AppProject par prune.
+    argocd.argoproj.io/sync-options: Prune=false
 spec:
   description: Root app-of-apps (PLT-399), Argo CD objects only, namespace argocd
   sourceRepos:
