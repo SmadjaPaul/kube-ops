@@ -3,6 +3,7 @@ apiVersion: batch/v1
 kind: Job
 metadata:
   name: optio-production-key-rotation
+  namespace: optio
 spec:
   backoffLimit: 0
   activeDeadlineSeconds: 1800
@@ -32,28 +33,30 @@ spec:
             - |
               const { spawnSync } = require('node:child_process');
               const env = { ...process.env };
-              const oldEnv = { ...env, OPTIO_ENCRYPTION_KEY: env.OPTIO_ENCRYPTION_KEY_PREVIOUS };
-              delete oldEnv.OPTIO_ENCRYPTION_KEY_PREVIOUS;
-              function run(args, vars) {
-                const result = spawnSync('tsx', args, { env: vars, encoding: 'utf8' });
+              function run(args, vars, discard = false) {
+                const result = spawnSync('tsx', args, { env: vars, encoding: 'utf8', stdio: discard ? 'ignore' : 'pipe' });
                 if (result.error || result.status !== 0) {
                   console.error(`OPTIO_PRODUCTION_ROTATION=FAIL phase=${args.at(-1)} status=${result.status ?? 'error'}`);
                   process.exit(result.status || 2);
                 }
                 return result.stdout;
               }
-              run(['scripts/rotate-encryption-key.ts', '--verify'], oldEnv);
               const dry = run(['scripts/rotate-encryption-key.ts', '--dry-run'], env);
               const count = dry.match(/dry run in [^\n]+: (\d+) values would be re-sealed under the new key/);
-              if (!count || Number(count[1]) < 1 || /[1-9]\d* open with neither key/.test(dry)) {
+              if (!count || /[1-9]\d* open with neither key/.test(dry)) {
                 console.error('OPTIO_PRODUCTION_ROTATION=FAIL phase=dry_run');
                 process.exit(1);
               }
               console.log(`OPTIO_PRODUCTION_ROTATION_VALUES=${count[1]}`);
-              run(['scripts/rotate-encryption-key.ts'], env);
+              run(['scripts/rotate-encryption-key.ts'], env, true);
               run(['scripts/rotate-encryption-key.ts', '--verify'], env);
               delete env.OPTIO_ENCRYPTION_KEY_PREVIOUS;
-              run(['scripts/check-encryption-key.ts'], env);
+              const checked = run(['scripts/check-encryption-key.ts'], env);
+              const opened = checked.match(/encryption key: opens (\d+) of (\d+) stored secrets/);
+              if (!opened || Number(opened[2]) < 1 || opened[1] !== opened[2]) {
+                console.error('OPTIO_PRODUCTION_ROTATION=FAIL phase=current_only');
+                process.exit(1);
+              }
               console.log('OPTIO_PRODUCTION_ROTATION=PASS');
           env:
             - {name: HOME, value: /tmp}
