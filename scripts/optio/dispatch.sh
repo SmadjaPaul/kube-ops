@@ -752,6 +752,10 @@ def epoch: (try (sub("\\.[0-9]+"; "") | fromdateiso8601) catch null);
 def ident: ([(.title // "") | match("^\\[([A-Za-z][A-Za-z0-9]*-[0-9]+)\\]")] | .[0])
   | if . == null then null else .captures[0].string end;
 def tagged($id): ((. // "") | test("[\\(\\[]" + $id + "[\\)\\]]"; "i"));
+# Filtre Linear pour des identifiants (« PLT-1 ») : « and » croise équipe et numéro ;
+# en clés voisines dans un élément de « or », Linear rend aussi des tickets non demandés.
+def issue_filter: map(split("-")) | group_by(.[0])
+  | {"or": map({"and": [{team: {key: {eq: .[0][0]}}}, {number: {in: map(.[1] | tonumber)}}]})};
 '
 
 # Une PR ouverte appartient à une tâche de ticket quand c'est sa PR, ou quand une
@@ -978,26 +982,28 @@ linear_retry_query='query OptioRetry($filter: IssueFilter!) {
 }'
 
 # Écrit retry-tickets.json : les tickets lus. Un lot illisible n'ajoute rien, et ses
-# tâches ne sont pas reprises à ce passage.
+# tâches ne sont pas reprises à ce passage. D'une réponse, seuls les tickets demandés
+# par son lot sont gardés.
 fetch_retry_tickets() {
   echo '[]' >"$work_dir/retry-tickets.json"
-  jq -c '[.[] | select(.kind == "ticket")
+  jq -c "$JQ_COMMON"'[.[] | select(.kind == "ticket")
           | .name | match("^\\[([A-Za-z][A-Za-z0-9]*-[0-9]+)\\]") | .captures[0].string
           | ascii_upcase]
-         | unique | . as $ids | range(0; length; 50) as $i | $ids[$i:$i + 50]
-         | {"or": (map(split("-")) | group_by(.[0])
-                   | map({team: {key: {eq: .[0][0]}}, number: {in: map(.[1] | tonumber)}}))}' \
-    "$work_dir/candidates.json" >"$work_dir/retry-filters.ndjson" || return 1
-  local filter
-  while IFS= read -r filter; do
-    [ -n "$filter" ] || continue
-    jq -n --arg q "$linear_retry_query" --argjson filter "$filter" \
-      '{query: $q, variables: {filter: $filter}}' >"$work_dir/retry-request.json"
+         | unique | . as $all | range(0; length; 50) as $i | $all[$i:$i + 50]
+         | {ids: ., filter: issue_filter}' \
+    --arg repo "$repo_url" "$work_dir/candidates.json" >"$work_dir/retry-batches.ndjson" || return 1
+  local batch
+  while IFS= read -r batch; do
+    [ -n "$batch" ] || continue
+    jq --arg q "$linear_retry_query" '{query: $q, variables: {filter: .filter}}' \
+      <<<"$batch" >"$work_dir/retry-request.json"
     linear_send "$work_dir/retry-request.json" || continue
-    jq --slurpfile old "$work_dir/retry-tickets.json" '$old[0] + (.data.issues.nodes // [])' \
+    jq --slurpfile old "$work_dir/retry-tickets.json" --argjson batch "$batch" \
+      '$old[0] + [(.data.issues.nodes // [])[]
+                  | select(.identifier as $id | $batch.ids | index($id))]' \
       "$HTTP_BODY" >"$work_dir/retry-tickets.tmp" || return 1
     mv "$work_dir/retry-tickets.tmp" "$work_dir/retry-tickets.json"
-  done <"$work_dir/retry-filters.ndjson"
+  done <"$work_dir/retry-batches.ndjson"
 }
 
 # Ajoute « ticket » à chaque candidat : la raison de ne pas le reprendre, ou null.
@@ -1366,14 +1372,12 @@ plan_followups() {
   jq -n --slurpfile closures "$work_dir/closure-candidates.json" \
     --slurpfile resumes "$work_dir/resumes.json" \
     --slurpfile retries "$work_dir/retries.json" \
-    --arg q "$linear_followup_query" '
+    --arg q "$linear_followup_query" --arg repo "$repo_url" "$JQ_COMMON"'
     ([$closures[0][], $resumes[0].blocked[], $resumes[0].ready[], $retries[0].blocked[]
       | .identifier | ascii_upcase]
      | unique | .[0:30]) as $ids
     | if ($ids | length) == 0 then empty else
-        {query: $q, variables: {filter: {"or":
-          ($ids | map(split("-")) | group_by(.[0])
-           | map({team: {key: {eq: .[0][0]}}, number: {in: map(.[1] | tonumber)}}))}}}
+        {query: $q, variables: {filter: ($ids | issue_filter)}}
       end' >"$work_dir/followup-request.json"
   [ -s "$work_dir/followup-request.json" ] || return 0
   # Une lecture impossible n'arrête pas le passage : l'erreur est comptée.
