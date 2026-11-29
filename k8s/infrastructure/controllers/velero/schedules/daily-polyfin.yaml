@@ -1,0 +1,37 @@
+# PLT-602: media/polyfin-data is USEFUL data (Polyfin server configuration;
+# users and watch state live in the CNPG cluster polyfin-db). The backup
+# contract requires one application-level offsite copy, so the Pod opts in the
+# single durable volume 'data' (its rebuildable /data/cache travels with the
+# volume, bounded by the 20Gi claim). FSB is pod opt-in: snapshots are
+# disabled to avoid fallbacks for excluded volumes, and the Longhorn offsite
+# recurring job stays the safety net of the whole volume.
+apiVersion: velero.io/v1
+kind: Schedule
+metadata:
+  name: velero-daily-polyfin
+  namespace: velero
+  annotations:
+    kube-ops.io/fs-backup-opt-out: "opt-in par volume : annotation de pod backup.velero.io/backup-volumes (data -> /data seulement)"
+  labels:
+    backup-tier: daily
+    backup-app: polyfin
+spec:
+  # Outside the busy 02:00 Media burst and after the 03:17 Longhorn offsite
+  # job, so the node-agent can produce a completed PodVolumeBackup.
+  schedule: "45 4 * * *"
+  template:
+    includedNamespaces:
+      - media
+    orLabelSelectors:
+      - matchLabels:
+          app.kubernetes.io/name: polyfin
+    includedResources:
+      - '*'
+    excludedResources:
+      - events
+      - storageclasses.storage.k8s.io
+    # Pod annotation backup.velero.io/backup-volumes: data permits only /data.
+    defaultVolumesToFsBackup: false
+    snapshotVolumes: false
+    storageLocation: r2
+    ttl: 336h

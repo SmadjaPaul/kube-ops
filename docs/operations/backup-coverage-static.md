@@ -53,7 +53,7 @@ Règles : Velero couvre un PVC si un pod qui le monte est sélectionné par un S
 | media | bookorbit-data | longhorn-fast | 10Gi | media | Velero(velero-daily-bookorbit) + Longhorn(persistent-offsite-backup-default-group) | - | USEFUL — BookOrbit app data (library index, settings) |
 | media | bookorbit-postgresql-1 | longhorn-fast | 10Gi | media | CNPG(R2) | - | USEFUL — BookOrbit database (users, reading progress) |
 | media | media-share | longhorn-bulk | 2Ti | media | **aucune** | Velero: PVC label velero.io/exclude-from-backup; Longhorn: PVC source labels name no backup job | REBUILDABLE — Re-downloadable media (2Ti) |
-| media | polyfin-data | longhorn-fast | 20Gi | media | Longhorn(persistent-offsite-backup-default-group) | Velero: pod not selected by any Schedule | USEFUL — Polyfin users, watch state, settings |
+| media | polyfin-data | longhorn-fast | 20Gi | media | Velero(velero-daily-polyfin) + Longhorn(persistent-offsite-backup) | - | USEFUL — Polyfin server configuration under /data, costly to rebuild by hand; users and watch state in polyfin-db (CNPG, PLT-602) |
 | media | polyfin-db-1 | longhorn-fast | 5Gi | media | CNPG(R2) | - | USEFUL — Polyfin database (R2 cutover PLT-227) |
 | monitoring | storage-loki-0 | longhorn-bulk | 20Gi | monitoring | Longhorn(persistent-offsite-backup-default-group) | Velero: pod not selected by any Schedule | REBUILDABLE — Logs |
 | mqtt | data-mosquitto-0 | longhorn-fast | 1Gi | automation | Velero(velero-daily-mqtt) + Longhorn(persistent-offsite-backup-default-group) | - | REBUILDABLE — MQTT retained messages |
