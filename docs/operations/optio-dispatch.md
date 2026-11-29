@@ -243,6 +243,33 @@ pas d'état `started` ou si Linear refuse l'écriture, un avertissement est écr
 `--apply`, rien n'est écrit. Si la tâche échoue sans PR, le triage remet le ticket en Todo (orphelin, voir
 [optio-triage.md](optio-triage.md)). La fermeture reste celle de la section suivante et du triage : Done sur preuve.
 
+## Budget par tâche (PLT-603)
+
+Mesure du 29/11 : médiane 64 requêtes par tâche, p90 163 ; PLT-483 a fait 396 requêtes, `error_max_turns`, puis
+deux relances.
+
+* **Consigne** (code, AUTRE-DEPOT, SANS-MERGE) : 150 requêtes au plus, plus petite tranche d'abord, PR en brouillon
+  dès le premier commit, `gh pr ready` quand le travail est vérifié, 2 sous-agents au plus. C'est une consigne : le
+  script ne compte pas les requêtes. Les consignes de revue, correction, reprise et vérification ne changent pas.
+* **Pas de relance à neuf** : une tâche de ticket en échec `error_max_turns` n'est pas reprise ; le ticket reçoit un
+  commentaire, une fois. Une reprise de PR (`[REPRISE …]`) arrêtée de même n'est pas recréée sur la même tête. Les
+  corrections (3 au plus) et les vérifications (3 au plus) gardent leur règle.
+* **Brouillon** : une PR en brouillon n'est jamais relue. Quand plus aucun travail du ticket n'est actif, le ticket
+  reçoit un commentaire, une fois (kube-ops : pas de revue `[REVUE PR-N …]` existante ; autres dépôts : la PR n'est
+  pas reprise). La suite est un geste humain.
+* **Limite connue** : Optio v0.26.4 passe en `pr_opened`, sans message d'erreur, toute tâche en échec qui a une PR.
+  Une tâche coupée (429, budget) après l'ouverture du brouillon n'est donc pas reprise : elle donne ce commentaire.
+
+### Plafond dur (réglage Optio, hors Git)
+
+Optio v0.26.4 expose un plafond **par dépôt**, pas par tâche : `maxTurnsCoding` (défaut 250) et `maxTurnsReview`
+(défaut 30), de 1 à 10000, passés à `claude --max-turns`
+([constantes](https://github.com/jonwiggins/optio/blob/v0.26.4/packages/shared/src/constants.ts),
+[route des dépôts](https://github.com/jonwiggins/optio/blob/v0.26.4/apps/api/src/routes/repos.ts),
+[worker](https://github.com/jonwiggins/optio/blob/v0.26.4/apps/api/src/workers/task-worker.ts)). Un tour n'est pas
+une requête : les sous-agents ajoutent des requêtes. Valeur proposée pour l'essai : `maxTurnsCoding` 150 sur chaque
+dépôt (réglages du dépôt dans Optio). Ce commit ne change pas ce réglage. Retour : revenir à la valeur précédente.
+
 ## Vérification RUNTIME (PLT-580)
 
 Le triage remet en Todo, sans `wip:optio`, un ticket dont la PR mergée est « Part of » ou sans ligne `Fixes`
