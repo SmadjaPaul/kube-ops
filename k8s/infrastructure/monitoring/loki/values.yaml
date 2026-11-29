@@ -121,3 +121,9 @@ monitoring:
     interval: 60s
     labels:
       release: kube-prometheus-stack
+    # PLT-470 lot 2b: message size and index shipper histograms (~780
+    # series), no reader. loki_request_duration_seconds stays.
+    metricRelabelings:
+      - action: drop
+        sourceLabels: [__name__]
+        regex: "loki_(request|response)_message_bytes_bucket|loki_tsdb_shipper_(table_sync_latency|query_wait_time)_seconds_bucket"

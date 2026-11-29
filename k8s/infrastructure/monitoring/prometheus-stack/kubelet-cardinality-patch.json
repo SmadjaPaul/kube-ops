@@ -25,5 +25,16 @@
         "__name__"
       ]
     }
+  },
+  {
+    "op": "add",
+    "path": "/spec/endpoints/1/metricRelabelings/-",
+    "value": {
+      "action": "drop",
+      "regex": "^container_(fs_(reads|writes)_total|memory_(cache|rss|swap)|pressure_memory_(stalled|waiting)_seconds_total)$",
+      "sourceLabels": [
+        "__name__"
+      ]
+    }
   }
 ]
