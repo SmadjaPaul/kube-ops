@@ -863,6 +863,87 @@ JQ
     "$jq_program" >"$work_dir/candidates.json"
 }
 
+# Une tâche de ticket n'est reprise que si son ticket peut encore être travaillé : un
+# échec ancien reste dans Optio après que le ticket est fini, en revue, retiré de la
+# factory ou bloqué. L'état est lu ici, par lots de 50 tickets au plus.
+# shellcheck disable=SC2016
+linear_retry_query='query OptioRetry($filter: IssueFilter!) {
+  issues(filter: $filter, first: 50) {
+    nodes {
+      identifier
+      state { type name }
+      labels { nodes { name } }
+      assignee { id }
+      relations(first: 50) { nodes { type relatedIssue { identifier state { type name } } } }
+      inverseRelations(first: 50) { nodes { type issue { identifier state { type name } } } }
+    }
+  }
+}'
+
+# Écrit retry-tickets.json : les tickets lus. Un lot illisible n'ajoute rien, et ses
+# tâches ne sont pas reprises à ce passage.
+fetch_retry_tickets() {
+  echo '[]' >"$work_dir/retry-tickets.json"
+  jq -c '[.[] | select(.kind == "ticket")
+          | .name | match("^\\[([A-Za-z][A-Za-z0-9]*-[0-9]+)\\]") | .captures[0].string
+          | ascii_upcase]
+         | unique | . as $ids | range(0; length; 50) as $i | $ids[$i:$i + 50]
+         | {"or": (map(split("-")) | group_by(.[0])
+                   | map({team: {key: {eq: .[0][0]}}, number: {in: map(.[1] | tonumber)}}))}' \
+    "$work_dir/candidates.json" >"$work_dir/retry-filters.ndjson" || return 1
+  local filter
+  while IFS= read -r filter; do
+    [ -n "$filter" ] || continue
+    jq -n --arg q "$linear_retry_query" --argjson filter "$filter" \
+      '{query: $q, variables: {filter: $filter}}' >"$work_dir/retry-request.json"
+    linear_send "$work_dir/retry-request.json" || continue
+    jq --slurpfile old "$work_dir/retry-tickets.json" '$old[0] + (.data.issues.nodes // [])' \
+      "$HTTP_BODY" >"$work_dir/retry-tickets.tmp" || return 1
+    mv "$work_dir/retry-tickets.tmp" "$work_dir/retry-tickets.json"
+  done <"$work_dir/retry-filters.ndjson"
+}
+
+# Ajoute « ticket » à chaque candidat : la raison de ne pas le reprendre, ou null.
+# Jamais de reprise si le ticket est assigné, en attente (label) ou bloqué. Une tâche
+# de code exige wip:optio et un état à faire ou « In Progress » ; une vérification
+# exige un état à faire, sans label wip:.
+mark_retry_tickets() {
+  jq --slurpfile tickets "$work_dir/retry-tickets.json" --arg suffix "$VERIFY_SUFFIX" '
+    def lc: ascii_downcase;
+    def finished: . == "completed" or . == "canceled" or . == "cancelled" or . == "duplicate";
+    map(. as $c
+      | if .kind != "ticket" then . + {ticket: null} else
+          ($c.name | match("^\\[([A-Za-z][A-Za-z0-9]*-[0-9]+)\\]") | .captures[0].string
+           | ascii_upcase) as $id
+          | ($c.name | startswith(($c.name | split("]")[0]) + "]" + $suffix)) as $verify
+          | ([$tickets[0][] | select(.identifier == $id)] | .[0]) as $t
+          | . + {ticket:
+              (if $t == null then "état du ticket Linear illisible"
+               else
+                 (($t.state.type // "") | lc) as $type
+                 | ($t.state.name // "") as $name
+                 | ([($t.labels.nodes // [])[] | (.name // "") | lc]) as $labels
+                 | ([($t.relations.nodes // [])[] | select((.type // "") | lc | . == "blockedby" or . == "blocked_by")
+                     | .relatedIssue]
+                    + [($t.inverseRelations.nodes // [])[] | select((.type // "") | lc == "blocks") | .issue]
+                    | map(select(. != null and ((.state.type // "") | lc | finished | not)) | .identifier)
+                    | unique) as $open
+                 | if ($type == "backlog" or $type == "unstarted"
+                       or ($type == "started" and $name == "In Progress" and ($verify | not))) | not
+                   then "ticket Linear " + $name
+                   elif $t.assignee != null then "ticket Linear assigné"
+                   elif any($labels[]; . == "needs-operator" or . == "différé" or startswith("attend:"))
+                   then "ticket Linear en attente (label)"
+                   elif ($open | length) > 0 then "ticket Linear bloqué par " + ($open | join(", "))
+                   elif $verify then
+                     (if any($labels[]; startswith("wip:")) then "ticket Linear réservé (label wip:)" else null end)
+                   elif ($labels | index("wip:optio")) == null then "ticket Linear sans le label wip:optio"
+                   else null end
+               end)}
+        end)' <"$work_dir/candidates.json" >"$work_dir/candidates.tmp" || return 1
+  mv "$work_dir/candidates.tmp" "$work_dir/candidates.json"
+}
+
 # Le nombre de reprises vient de l'historique de la tâche : Optio v0.26.4
 # n'incrémente pas retryCount quand une tâche de dépôt est reprise par l'API.
 # Sans historique lisible, la tâche n'est pas reprise.
@@ -872,6 +953,11 @@ plan_retries() {
     errors=$((errors + 1))
     return 1
   fi
+  if ! fetch_retry_tickets || ! mark_retry_tickets; then
+    warn "the tickets of the failed tasks could not be checked: nothing is retried"
+    errors=$((errors + 1))
+    echo '[]' >"$work_dir/candidates.json"
+  fi
   : >"$work_dir/retries.ndjson"
   local entry id count
   while IFS= read -r entry; do
@@ -879,7 +965,8 @@ plan_retries() {
     id="$(jq -r '.id' <<<"$entry")"
     count=-1
     # La reprise Pi native existe mais le retry reste désactivé avant preuve runtime.
-    if [ "$(jq -r '.agentType' <<<"$entry")" != pi ]; then
+    # Un ticket qui ne peut plus être travaillé : son historique n'est pas lu.
+    if [ "$(jq -r '.agentType' <<<"$entry")" != pi ] && [ "$(jq -r '.ticket // ""' <<<"$entry")" = "" ]; then
       if ! http_request GET "$api_url/api/tasks/$id/events" "$work_dir/optio-headers"; then
         api_error "Optio" "$HTTP_ERROR"
       elif ! jq -e '(.events? | type) == "array"' "$HTTP_BODY" >/dev/null 2>&1; then
@@ -902,7 +989,8 @@ plan_retries() {
                wait: (if .limit then $delay elif .infra then $infra_delay else 0 end)}
         | (.failedAt | age) as $age
         | . + {skip:
-            (if .turns then $turns_reason
+            (if .ticket != null then .ticket + " : pas de reprise"
+             elif .turns then $turns_reason
              elif .agentType == "pi" then "reprise Pi non qualifiée : session à examiner"
              elif .events < 0 then "historique des reprises illisible"
              elif .count >= .ceiling then
@@ -914,9 +1002,9 @@ plan_retries() {
              else null end)})
     | {eligible: map(select(.skip == null)),
        skipped: map(select(.skip != null) | {id: .name, reason: .skip}),
-       pending: map(select((.turns | not) and .agentType != "pi" and (.events < 0 or .count < .ceiling))
+       pending: map(select(.ticket == null and (.turns | not) and .agentType != "pi" and (.events < 0 or .count < .ceiling))
                     | .name),
-       blocked: map(select(.kind == "ticket" and (.turns or (.events >= 0 and .count >= .ceiling)))
+       blocked: map(select(.kind == "ticket" and .ticket == null and (.turns or (.events >= 0 and .count >= .ceiling)))
                     | ([.name | match("^\\[([A-Za-z][A-Za-z0-9]*-[0-9]+)\\]")] | .[0].captures[0].string) as $i
                     | {identifier: $i, key: ($i + " " + .id), prUrl: "",
                        reason: (if .turns then $turns_reason

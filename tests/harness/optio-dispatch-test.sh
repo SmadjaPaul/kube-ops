@@ -187,6 +187,17 @@ done <"$dir/routes.tsv"
 case "$body_content" in
   *OptioFollowUp*) response="linear-followup.json" ;;
   *OptioVerify*) response="linear-verify.json" ;;
+  *OptioRetry*)
+    response="linear-retry.json"
+    # Sans fixture, chaque ticket demandé est encore à travailler.
+    if [ ! -f "$dir/$response" ]; then
+      response="linear-retry-default.json"
+      printf '%s' "$body_content" | jq '{data: {issues: {nodes: [
+        .variables.filter.or[] | .team.key.eq as $k | .number.in[]
+        | {identifier: "\($k)-\(.)", state: {type: "started", name: "In Progress"},
+           labels: {nodes: [{name: "wip:optio"}]}}]}}}' >"$dir/$response"
+    fi
+    ;;
   *OptioNote* | *OptioDone* | *OptioFlag*) response="linear-write.json" ;;
 esac
 
@@ -2046,6 +2057,81 @@ dir="$(verdict_case verdict-attention 'OPTIO_VERIF={"verdict":"proven","comment"
 run_dispatch "$dir" --apply
 expect_writes "$dir" 1 1 verdict-attention
 expect_posts "$dir" "/cancel" 1 verdict-attention
+cases=$((cases + 1))
+
+# --- reprise d'une tâche de ticket : le ticket doit rester à travailler ---------
+
+# retry_case <nom> <titre de la tâche> <expression jq appliquée au ticket PLT-900>
+retry_case() {
+  local dir
+  dir="$(setup_case "$1" linear-empty.json optio-tasks-failed.json github-pulls-empty.json)"
+  jq --arg t "$2" '.[0].title = $t' "$dir/optio-tasks.json" >"$dir/tasks.tmp"
+  mv "$dir/tasks.tmp" "$dir/optio-tasks.json"
+  jq -n '{identifier: "PLT-900", state: {type: "started", name: "In Progress"},
+    labels: {nodes: [{name: "wip:optio"}]}, assignee: null} | '"$3"'
+    | {data: {issues: {nodes: [.]}}}' >"$dir/linear-retry.json"
+  printf '%s' "$dir"
+}
+
+check_retry() {
+  local name=$1 dir=$2 want=$3 reason=${4:-}
+  run_dispatch "$dir" --apply
+  expect_rc "$dir" 0 "$name"
+  expect_counter "$dir" retried "$want" "$name"
+  expect_posts "$dir" "/retry" "$want" "$name"
+  if [ -n "$reason" ]; then
+    jq -e --arg r "$reason : pas de reprise" 'any(.skipped[]; .reason == $r)' \
+      <<<"$(actions_of "$dir")" >/dev/null ||
+      fail "reason=missing_ticket_skip case=$name actions=$(actions_of "$dir")"
+    # Aucune lecture d'historique ni aucun commentaire pour un ticket écarté.
+    grep -q '/events' "$dir/calls.log" && fail "reason=history_read case=$name"
+    [[ "$(count_bodies "$dir" 'mutation OptioNote')" == 0 ]] ||
+      fail "reason=comment_posted case=$name"
+  fi
+  cases=$((cases + 1))
+}
+
+code='[PLT-900] reproduction'
+verify='[PLT-900] vérification RUNTIME'
+todo='.state = {type: "unstarted", name: "Todo"}'
+blocked='.inverseRelations = {nodes: [{type: "blocks", issue: {identifier: "PLT-901", state: {type: "unstarted"}}}]}'
+
+check_retry retry-in-progress "$(retry_case retry-in-progress "$code" '.')" 1
+check_retry retry-todo "$(retry_case retry-todo "$code" "$todo")" 1
+check_retry retry-done "$(retry_case retry-done "$code" '.state = {type: "completed", name: "Done"}')" \
+  0 'ticket Linear Done'
+check_retry retry-canceled \
+  "$(retry_case retry-canceled "$code" '.state = {type: "canceled", name: "Canceled"}')" \
+  0 'ticket Linear Canceled'
+check_retry retry-review "$(retry_case retry-review "$code" '.state.name = "In Review"')" \
+  0 'ticket Linear In Review'
+check_retry retry-released "$(retry_case retry-released "$code" "$todo | .labels.nodes = []")" \
+  0 'ticket Linear sans le label wip:optio'
+check_retry retry-blocked "$(retry_case retry-blocked "$code" "$todo | $blocked")" \
+  0 'ticket Linear bloqué par PLT-901'
+check_retry retry-unblocked \
+  "$(retry_case retry-unblocked "$code" "$blocked"' | .inverseRelations.nodes[0].issue.state.type = "completed"')" 1
+check_retry retry-waiting \
+  "$(retry_case retry-waiting "$code" '.labels.nodes += [{name: "Needs-operator"}]')" \
+  0 'ticket Linear en attente (label)'
+check_retry retry-assigned "$(retry_case retry-assigned "$code" '.assignee = {id: "u"}')" \
+  0 'ticket Linear assigné'
+check_retry retry-unknown "$(retry_case retry-unknown "$code" '.identifier = "PLT-1"')" \
+  0 'état du ticket Linear illisible'
+check_retry retry-verify "$(retry_case retry-verify "$verify" "$todo | .labels.nodes = []")" 1
+check_retry retry-verify-blocked \
+  "$(retry_case retry-verify-blocked "$verify" "$todo | .labels.nodes = [] | $blocked")" \
+  0 'ticket Linear bloqué par PLT-901'
+check_retry retry-verify-started \
+  "$(retry_case retry-verify-started "$verify" '.labels.nodes = []')" 0 'ticket Linear In Progress'
+
+# Linear en erreur : aucune reprise, erreur comptée.
+dir="$(retry_case retry-linear-error "$code" '.')"
+printf '500\n' >"$dir/linear-retry.json.status"
+run_dispatch "$dir" --apply
+expect_rc "$dir" 1 retry-linear-error
+expect_counter "$dir" retried 0 retry-linear-error
+expect_posts "$dir" "/retry" 0 retry-linear-error
 cases=$((cases + 1))
 
 # --- 20. le script n'écrit pas dans le dépôt ----------------------------------

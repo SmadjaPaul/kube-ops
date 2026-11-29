@@ -213,7 +213,11 @@ tâches créées à la main ni le triage. Retour arrière : revert du commit.
    par Optio est comptée et n'arrête pas les suivantes. Si le nom
    `[IDENTIFIANT]`, `[REVUE PR-N <sha8>]` ou `[CORRIGE PR-N k]` existe déjà, le script s'abstient et
    l'écarte avec la raison.
-6. **Les reprises** — une tâche de ticket échouée sans PR est reprise, quel que soit son dépôt. Une revue ou une
+6. **Les reprises** — une tâche de ticket échouée sans PR est reprise, quel que soit son dépôt. Le ticket doit
+   encore être à travailler (requête Linear `OptioRetry`) : non assigné, sans `Needs-operator`, `Différé` ni
+   `attend:*`, sans bloqueur ouvert ; tâche de code avec `wip:optio` et état à faire ou « In Progress » ;
+   vérification RUNTIME à faire, sans label `wip:`. Sinon, ou si le ticket est illisible : aucune reprise, aucun
+   commentaire. Une revue ou une
    correction de kube-ops est reprise seulement si `errorMessage` contient `usage limit` ou `429`, si la PR est
    ouverte (même tête pour une revue ; pour une correction, la plus récente d'une PR encore en échec ou en
    conflit). La même règle vaut pour une panne de pod (`Timed out waiting for pod`, `Pod needs recovery`,
