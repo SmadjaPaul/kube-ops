@@ -193,22 +193,22 @@ break_app() {
 }
 
 mutate_scaledobject() { # <copie> <keda copie> <expression yq>
-  yq -i "if .kind == \"ScaledObject\" then $3 else . end" "$1/interceptorroute.yaml"
+  yq -i "with(select(.kind == \"ScaledObject\"); $3)" "$1/interceptorroute.yaml"
 }
 mutate_interceptorroute() { # <copie> <keda copie> <expression yq>
-  yq -i "if .kind == \"InterceptorRoute\" then $3 else . end" "$1/interceptorroute.yaml"
+  yq -i "with(select(.kind == \"InterceptorRoute\"); $3)" "$1/interceptorroute.yaml"
 }
 mutate_httproute() { # <copie> <keda copie> <expression yq>
-  yq -i "if .kind == \"HTTPRoute\" then $3 else . end" "$1/http-route.yaml"
+  yq -i "with(select(.kind == \"HTTPRoute\"); $3)" "$1/http-route.yaml"
 }
 mutate_deployment() { # <copie> <keda copie> <expression yq>
-  yq -i "if .kind == \"Deployment\" then $3 else . end" "$1/deployment.yaml"
+  yq -i "with(select(.kind == \"Deployment\"); $3)" "$1/deployment.yaml"
 }
 mutate_cnp() { # <copie> <keda copie> <expression yq>
-  yq -i "if .kind == \"CiliumNetworkPolicy\" then $3 else . end" "$1/app.yaml"
+  yq -i "with(select(.kind == \"CiliumNetworkPolicy\"); $3)" "$1/app.yaml"
 }
 mutate_cnp_trilium() { # <copie> <keda copie> <expression yq>
-  yq -i "if .kind == \"CiliumNetworkPolicy\" then $3 else . end" "$1/network-policy.yaml"
+  yq -i "with(select(.kind == \"CiliumNetworkPolicy\"); $3)" "$1/network-policy.yaml"
 }
 mutate_no_grant() { # <copie> <keda copie> <nom de l app> : le ReferenceGrant disparait
   rm -f "$2/$3-referencegrant.yaml"
