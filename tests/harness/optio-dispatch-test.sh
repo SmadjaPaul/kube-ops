@@ -809,9 +809,9 @@ jq -e '.title | startswith("[REVUE PR-42 ")' <<<"$(body_of "$dir" "/api/tasks" 1
   fail "reason=review_not_first case=waiting-prs"
 cases=$((cases + 1))
 
-# Une seule place libre (quatre agents en cours) : la revue, pas le ticket.
+# Une seule place libre (sept agents en cours sur huit) : la revue, pas le ticket.
 dir="$(setup_case one-place linear-one-ticket.json optio-tasks-empty.json github-pulls-new-head.json)"
-write_tasks "$dir" '[range(1; 5) as $i | task("r\($i)"; "[PLT-\(800 + $i)] travail"; "running")]
+write_tasks "$dir" '[range(1; 8) as $i | task("r\($i)"; "[PLT-\(800 + $i)] travail"; "running")]
   + [task("w42"; "[PLT-842] travail"; "pr_opened") | with_pr(42)]'
 run_dispatch "$dir" --apply
 expect_rc "$dir" 0 one-place
