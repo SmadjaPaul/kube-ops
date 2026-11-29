@@ -1,0 +1,69 @@
+{
+  "owner": "SmadjaPaul",
+  "repos": [
+    {
+      "name": "kube-ops",
+      "entrypoint": "AGENTS.md",
+      "factory_profile": "gitops",
+      "factory_merge": "policy"
+    },
+    {
+      "name": "homelab-infra",
+      "entrypoint": "AGENTS.md",
+      "factory_profile": "iac",
+      "factory_merge": "policy"
+    },
+    {
+      "name": "agent-harness",
+      "entrypoint": "README.md",
+      "factory_profile": "harness",
+      "factory_merge": "policy"
+    },
+    {
+      "name": "website",
+      "entrypoint": "AGENTS.md",
+      "factory_profile": "web",
+      "factory_merge": "pr-only"
+    },
+    {
+      "name": "ha-config",
+      "entrypoint": "README.md",
+      "factory_profile": "home-assistant",
+      "factory_merge": "policy"
+    },
+    {
+      "name": "terraform-provider-polyfin",
+      "entrypoint": "AGENTS.md",
+      "factory_profile": "go-provider",
+      "factory_merge": "policy"
+    },
+    {
+      "name": "terraform-provider-aiostreams",
+      "entrypoint": "README.md",
+      "factory_profile": "go-provider",
+      "factory_merge": "policy"
+    },
+    {
+      "name": "Atlas",
+      "entrypoint": "AGENTS.md",
+      "factory_profile": "atlas",
+      "factory_merge": "pr-only"
+    }
+  ],
+  "pi": {
+    "image": "ghcr.io/smadjapaul/factory-optio-pi@sha256:f9f594523c3faa6f926462e428f9fff8bcf4557b97208941b4867d52e1fb7d97",
+    "bundles": {
+      "harness": "ghcr.io/smadjapaul/factory-bundles@sha256:924cc7d688ff74790b9ca1b8b3dcda687c9b2773419c7338be636bfc940e384e"
+    },
+    "admit": [
+      "agent-harness"
+    ],
+    "evidence": {
+      "agent-harness": {
+        "optio": "0.26.4",
+        "image": "ghcr.io/smadjapaul/factory-optio-pi@sha256:f9f594523c3faa6f926462e428f9fff8bcf4557b97208941b4867d52e1fb7d97",
+        "task": "d1a770d1-18e4-41ff-ba22-9d9fe966c0b8"
+      }
+    }
+  }
+}
