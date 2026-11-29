@@ -19,8 +19,9 @@
 #                  blocks (dans inverseRelations) désigne le ticket bloquant.
 #   --work FILE    travaux Optio : name, state, repoUrl, prUrl, prNumber,
 #                  prChecksStatus, conflicts ; headSha8 (tête actuelle de la PR),
-#                  draft (PR en brouillon : jamais relue) et retryPending
-#                  (reprise attendue), facultatifs.
+#                  draft (PR en brouillon : jamais relue), retryPending
+#                  (reprise attendue) et scopeHold (PR refusée par le seul check
+#                  pr-scope-check : ni correction ni revue), facultatifs.
 #   --slots N      places d'agent (défaut 8).
 #   --repos a,b    dépôts configurés dans Optio (défaut : tous les dépôts admis).
 #   --main-repo URL  seul dépôt dont les PR donnent des revues et corrections
@@ -320,7 +321,8 @@ def norm_work:
     prUrl: ((.prUrl // "") | tostring),
     checks: ((.prChecksStatus // "") | lc),
     conflicts: ((.conflicts // false) | truthy),
-    draft: ((.draft // false) | truthy)
+    draft: ((.draft // false) | truthy),
+    scopeHold: ((.scopeHold // false) | truthy)
   };
 
 # --- entrées ---------------------------------------------------------------
@@ -407,7 +409,8 @@ def norm_work:
     | ([$main_works[] | select((.name | startswith("[CORRIGE PR-" + $n + " ")))]) as $corrections
     | ($corrections | length) as $corr_count
     | ([$corrections[] | select((.state | active_state) or .retryPending)] | length) as $corr_active
-    | (if ($w.conflicts or $w.checks == "failing") then
+    | (if $w.scopeHold then empty
+       elif ($w.conflicts or $w.checks == "failing") then
          (if ($corr_count < 3 and $corr_active == 0) then
             {kind: "fix", prNumber: $w.prNumber, prUrl: $w.prUrl,
              name: ("[CORRIGE PR-" + $n + " " + (($corr_count + 1) | tostring) + "]"),

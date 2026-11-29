@@ -1,7 +1,7 @@
 # PLT-542 : construction et publication des images Factory (factory-bundles, factory-optio-pi) sans démon
 # sur le runner CI d'agent-harness (workflow factory-images.yml), au lieu des runners GitHub hébergés
 # (facturation, décision de Paul du 29/11). Ajout à la politique de base du namespace, pour le seul
-# scale set CI : ni le scale set agents (clé pr-triage) ni la sentinelle n'en héritent.
+# scale set CI : ni le scale set agents (pr-triage) ni la sentinelle n'en héritent.
 #   ghcr.io                              API du registre : jeton, manifestes, envoi des blobs
 #   pkg-containers.githubusercontent.com redirection de lecture des blobs GHCR (image de base Optio)
 #   dl.google.com                        archive Go épinglée par sha256 (profil go-provider)
