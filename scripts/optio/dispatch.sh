@@ -356,6 +356,7 @@ linear_query='query OptioIntake {
       priority
       createdAt
       url
+      team { states(first: 20) { nodes { id name type } } }
       labels { nodes { name } }
       comments(first: 20, filter: { body: { contains: "optio-dispatch, écarté" } }) { nodes { body } }
       assignee { id name }
@@ -1658,6 +1659,27 @@ apply_closure() {
   post_action cancel "$id"
 }
 
+# Le ticket dont la tâche vient d'être créée passe à « In Progress » (état de type
+# started). Il sort ainsi de la requête d'entrée (backlog, unstarted) : plus de
+# double prise, et le tableau montre l'état réel. Une écriture refusée est
+# comptée et n'arrête rien : la tâche existe déjà.
+start_ticket() {
+  local identifier=$1 ids
+  ids="$(jq -r --arg id "$identifier" '
+    ((.data.issues.nodes // []) | map(select(.identifier == $id)) | .[0] // {}) as $i
+    | ([($i.team.states.nodes // [])[] | select(.type == "started")]
+       | (map(select(.name == "In Progress")) + .) | .[0].id // "") as $state
+    | if ($i.id // "") != "" and $state != "" then $i.id + " " + $state else empty end' \
+    "$work_dir/linear.json" 2>/dev/null)" || return 0
+  [ -n "$ids" ] || return 0
+  jq -n --arg id "${ids% *}" --arg state "${ids#* }" '{
+    query: "mutation OptioStart($id: String!, $stateId: String!) { issueUpdate(id: $id, input: {stateId: $stateId}) { success } }",
+    variables: {id: $id, stateId: $state}}' >"$work_dir/linear-write.json"
+  if ! linear_send "$work_dir/linear-write.json"; then
+    warn "ticket $identifier : passage à In Progress refusé, la tâche existe"
+  fi
+}
+
 linear_comment() {
   jq -n --arg issue "$1" --arg body "$2" '{
     query: "mutation OptioNote($issueId: String!, $body: String!) { commentCreate(input: {issueId: $issueId, body: $body}) { success } }",
@@ -1712,6 +1734,9 @@ apply_creations() {
       continue
     fi
     applied=$((applied + 1))
+    if [ "$section" = tasks ]; then
+      start_ticket "$(jq -r '.identifier // ""' <<<"$entry")"
+    fi
   done <"$work_dir/apply-$section.ndjson"
   return 0
 }

@@ -457,6 +457,33 @@ grep -Fq "Ne lance jamais la suite complète" <<<"$body" ||
 grep -Fq "<ticket>" <<<"$body" || fail "reason=missing_ticket_marker case=one-ticket-apply"
 cases=$((cases + 1))
 
+
+# PLT-584 : la tâche créée fait passer le ticket à « In Progress » (une seule écriture, état started).
+dir="$(setup_case start-ticket linear-one-ticket-team.json optio-tasks-empty.json github-pulls-empty.json)"
+run_dispatch "$dir" --apply
+expect_rc "$dir" 0 start-ticket
+expect_counter "$dir" created 1 start-ticket
+expect_counter "$dir" errors 0 start-ticket
+[[ "$({ grep -l -- 'mutation OptioStart' "$dir"/body.[0-9]* 2>/dev/null || true; } | wc -l | tr -d ' ')" == "1" ]] ||
+  fail "reason=start_mutation_count case=start-ticket"
+grep -l 'mutation OptioStart' "$dir"/body.[0-9]* | xargs grep -Fq '"stateId": "st-progress"' ||
+  fail "reason=start_state case=start-ticket"
+grep -l 'mutation OptioStart' "$dir"/body.[0-9]* | xargs grep -Fq '"id": "uuid-900"' ||
+  fail "reason=start_issue case=start-ticket"
+cases=$((cases + 1))
+
+dir="$(setup_case start-ticket-dry linear-one-ticket-team.json optio-tasks-empty.json github-pulls-empty.json)"
+run_dispatch "$dir"
+[[ "$({ grep -l -- 'mutation OptioStart' "$dir"/body.[0-9]* 2>/dev/null || true; } | wc -l | tr -d ' ')" == "0" ]] ||
+  fail "reason=start_in_dry_run case=start-ticket-dry"
+cases=$((cases + 1))
+
+dir="$(setup_case start-ticket-none linear-one-ticket.json optio-tasks-empty.json github-pulls-empty.json)"
+run_dispatch "$dir" --apply
+expect_counter "$dir" created 1 start-ticket-none
+[[ "$({ grep -l -- 'mutation OptioStart' "$dir"/body.[0-9]* 2>/dev/null || true; } | wc -l | tr -d ' ')" == "0" ]] ||
+  fail "reason=start_without_team case=start-ticket-none"
+cases=$((cases + 1))
 # --- 4. second passage : aucun doublon ----------------------------------------
 
 dir="$(setup_case second-pass linear-one-ticket.json optio-tasks-empty.json github-pulls-empty.json)"

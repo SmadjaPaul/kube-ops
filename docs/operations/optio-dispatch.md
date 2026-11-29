@@ -234,6 +234,15 @@ le corrige : lien Linear `closes` (métadonnée `linkKind`), ou, sans cette mét
 `Fixes IDENTIFIANT` sans `Part of`. Sinon il reste ouvert, avec le commentaire. Si une écriture Linear échoue, la
 tâche n'est pas annulée. Ce sont les seules écritures Linear du script, avec les commentaires de blocage.
 
+## Ticket en cours dès la tâche (PLT-584)
+
+Après la création d'une tâche de ticket, le script fait passer le ticket à l'état « In Progress » (état de type
+`started`, nom « In Progress » de préférence) : une mutation `issueUpdate`, sans commentaire. Le ticket sort de la
+requête d'entrée (Backlog, Todo) : pas de double prise, et le tableau Linear montre le travail réel. Si l'équipe n'a
+pas d'état `started` ou si Linear refuse l'écriture, un avertissement est écrit et la tâche reste créée. Sans
+`--apply`, rien n'est écrit. Si la tâche échoue sans PR, le triage remet le ticket en Todo (orphelin, voir
+[optio-triage.md](optio-triage.md)). La fermeture reste celle de la section suivante et du triage : Done sur preuve.
+
 ## Sortie
 
 Deux lignes JSON, la dernière est le compte rendu :
