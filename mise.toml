@@ -22,6 +22,7 @@ shellcheck = "0.11.0"
 ripgrep = "14.1.1"
 vale = "3.29.0"         # .pre-commit-config.yaml (errata-ai/vale v3.28.1)
 prek = "0.5.12"         # runs .pre-commit-config.yaml
+gitleaks = "8.30.1"     # scripts/gitleaks-scan.sh (hook pre-commit)
 
 [settings]
 lockfile = true
