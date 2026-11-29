@@ -1,0 +1,45 @@
+{
+  "applications": {
+    "items": [
+      {
+        "metadata": { "name": "infra-monitoring-factory-dora" },
+        "spec": { "source": { "repoURL": "https://github.com/SmadjaPaul/kube-ops.git" } }
+      },
+      {
+        "metadata": { "name": "app-factory-platform" },
+        "spec": { "source": { "repoURL": "https://github.com/SmadjaPaul/factory-platform.git" } }
+      }
+    ]
+  },
+  "history": {
+    "infra-monitoring-factory-dora": {
+      "items": [
+        {
+          "id": "0",
+          "revision": "abc123",
+          "deployedAt": "2026-11-28T10:00:00Z",
+          "deployStartedAt": "2026-11-28T09:58:00Z",
+          "source": { "repoURL": "https://github.com/SmadjaPaul/kube-ops.git" }
+        },
+        {
+          "id": "1",
+          "revision": "abc124",
+          "deployedAt": "2026-11-28T12:00:00Z",
+          "deployStartedAt": "2026-11-28T11:59:00Z",
+          "source": { "repoURL": "https://github.com/SmadjaPaul/kube-ops.git" }
+        }
+      ]
+    },
+    "app-factory-platform": {
+      "items": [
+        {
+          "id": "0",
+          "revision": "def456",
+          "deployedAt": "2026-11-24T10:00:00Z",
+          "deployStartedAt": "2026-11-24T09:59:00Z",
+          "source": { "repoURL": "https://github.com/SmadjaPaul/factory-platform.git" }
+        }
+      ]
+    }
+  }
+}

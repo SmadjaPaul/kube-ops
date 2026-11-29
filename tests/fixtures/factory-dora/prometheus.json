@@ -1,0 +1,46 @@
+{
+  "sync_total": {
+    "status": "success",
+    "data": {
+      "resultType": "vector",
+      "result": [{ "metric": {}, "value": [1795992000, "4"] }]
+    }
+  },
+  "failed_total": {
+    "status": "success",
+    "data": {
+      "resultType": "vector",
+      "result": [{ "metric": {}, "value": [1795992000, "1"] }]
+    }
+  },
+  "cost_total": {
+    "status": "success",
+    "data": {
+      "resultType": "vector",
+      "result": [{ "metric": {}, "value": [1795992000, "1.40"] }]
+    }
+  },
+  "degraded": {
+    "status": "success",
+    "data": {
+      "resultType": "matrix",
+      "result": [
+        {
+          "metric": { "name": "infra-monitoring-factory-dora", "project": "infrastructure" },
+          "values": [
+            [1795392000, "1"],
+            [1795392900, "1"],
+            [1795393800, "0"]
+          ]
+        },
+        {
+          "metric": { "name": "app-factory-platform", "project": "apps" },
+          "values": [
+            [1795593600, "1"],
+            [1795599000, "0"]
+          ]
+        }
+      ]
+    }
+  }
+}

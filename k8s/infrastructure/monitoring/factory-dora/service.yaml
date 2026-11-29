@@ -1,0 +1,18 @@
+# PLT-578 : le port de scrape du collecteur DORA. ClusterIP, un seul port.
+apiVersion: v1
+kind: Service
+metadata:
+  name: factory-dora
+  namespace: monitoring
+  labels:
+    app.kubernetes.io/name: factory-dora
+    app.kubernetes.io/part-of: monitoring
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: factory-dora
+  ports:
+    - name: metrics
+      port: 9465
+      targetPort: metrics
+      protocol: TCP

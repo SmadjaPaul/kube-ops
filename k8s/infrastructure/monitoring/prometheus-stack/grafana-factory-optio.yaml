@@ -10,6 +10,11 @@
 # Upstream exposes no per-issue label, so the completed tasks are counted by
 # state. The contract test (tests/harness/grafana-dashboard-contract-test.sh)
 # refuses any other metric or label.
+#
+# PLT-578: the six panels at the bottom (ids 9-14) read the `factory_dora_*`
+# metrics of the kube-ops collector (k8s/infrastructure/monitoring/factory-dora).
+# They hold the DORA indicators and the cost per successful ticket on the
+# seven-day rolling window of the collector, not on the range of the picker.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -24,7 +29,7 @@ data:
     {
       "uid": "factory-optio",
       "title": "Factory Optio",
-      "description": "Optio factory queue, task outcomes, task duration, tokens per model and estimated cost.",
+      "description": "Optio factory queue, task outcomes, task duration, tokens per model, estimated cost, and the DORA indicators of the factory on a seven-day rolling window.",
       "tags": [
         "factory",
         "observability"
@@ -92,7 +97,7 @@ data:
           },
           "options": {
             "mode": "markdown",
-            "content": "**Scope.** Metrics of the Optio API 0.26.4 (`optio_*`), scraped every 60 s from the namespace `optio` by the ServiceMonitor `optio-api`. The default period is 24 h; the time picker also gives 7 days, and the panels that count a period follow the selected range.\n\n**Limits to keep in mind.**\n- MiniMax token counts can come back empty on the Optio side; the source of truth for the tokens is the gateway (Agentgateway).\n- The cost of a ticket is in the recap comment of that ticket in Linear.\n- Upstream 0.26.4 emits the labels `state`, `agent_type`, `model`, `repo_url`, `direction` and `terminal_state`. There is no per-issue label, so the completed tasks are counted by `state`.\n- The cost panel is an Optio estimate, not an invoice."
+            "content": "**Scope.** Metrics of the Optio API 0.26.4 (`optio_*`), scraped every 60 s from the namespace `optio` by the ServiceMonitor `optio-api`. The default period is 24 h; the time picker also gives 7 days, and the panels that count a period follow the selected range.\n\n**Limits to keep in mind.**\n- MiniMax token counts can come back empty on the Optio side; the source of truth for the tokens is the gateway (Agentgateway).\n- The cost of a ticket is in the recap comment of that ticket in Linear.\n- Upstream 0.26.4 emits the labels `state`, `agent_type`, `model`, `repo_url`, `direction` and `terminal_state`. There is no per-issue label, so the completed tasks are counted by `state`.\n- The cost panel is an Optio estimate, not an invoice.\n\n**DORA (six panels at the bottom).** They come from the kube-ops collector `monitoring/factory-dora`, which reads Linear (delivered tickets), Argo CD (deployments) and Prometheus (sync failures, health, Optio cost). Their window is seven rolling days, fixed by the collector: the time picker of the dashboard does not apply to them. A value that was not observed is absent, so the panel shows 'No data' and never a zero. The first-pass rate counts the delivered tickets whose repository reached the cluster in a single deployment; the verdict of the CI itself is not collected in kube-ops (no GitHub credential in the cluster)."
           }
         },
         {
@@ -385,6 +390,254 @@ data:
                 "max"
               ]
             }
+          }
+        },
+        {
+          "id": 9,
+          "type": "stat",
+          "title": "Deployment frequency (per day)",
+          "description": "Deployments observed per day on the seven-day rolling window of the collector (factory_dora_deployment_frequency_per_day).",
+          "gridPos": {
+            "x": 0,
+            "y": 28,
+            "w": 4,
+            "h": 6
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "max(factory_dora_deployment_frequency_per_day)",
+              "instant": true,
+              "legendFormat": "deployments / day"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "No data",
+              "min": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ]
+            },
+            "colorMode": "value",
+            "graphMode": "none"
+          }
+        },
+        {
+          "id": 10,
+          "type": "stat",
+          "title": "Lead time for changes",
+          "description": "Median delay between a delivered ticket and the deployment that carries it (factory_dora_lead_time_seconds).",
+          "gridPos": {
+            "x": 4,
+            "y": 28,
+            "w": 4,
+            "h": 6
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "max(factory_dora_lead_time_seconds)",
+              "instant": true,
+              "legendFormat": "lead time"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "noValue": "No data",
+              "min": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ]
+            },
+            "colorMode": "value",
+            "graphMode": "none"
+          }
+        },
+        {
+          "id": 11,
+          "type": "stat",
+          "title": "Change failure rate",
+          "description": "Share of the deployments of the window that ended on a failed sync (factory_dora_change_failure_rate).",
+          "gridPos": {
+            "x": 8,
+            "y": 28,
+            "w": 4,
+            "h": 6
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "max(factory_dora_change_failure_rate)",
+              "instant": true,
+              "legendFormat": "failure rate"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percentunit",
+              "noValue": "No data",
+              "min": 0,
+              "max": 1
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ]
+            },
+            "colorMode": "value",
+            "graphMode": "none"
+          }
+        },
+        {
+          "id": 12,
+          "type": "stat",
+          "title": "Time to restore (MTTR)",
+          "description": "Median time between a degraded application and the sync that restores it (factory_dora_time_to_restore_seconds).",
+          "gridPos": {
+            "x": 12,
+            "y": 28,
+            "w": 4,
+            "h": 6
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "max(factory_dora_time_to_restore_seconds)",
+              "instant": true,
+              "legendFormat": "MTTR"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "noValue": "No data",
+              "min": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ]
+            },
+            "colorMode": "value",
+            "graphMode": "none"
+          }
+        },
+        {
+          "id": 13,
+          "type": "stat",
+          "title": "Cost per successful ticket",
+          "description": "Optio cost of the window divided by the number of delivered tickets (factory_dora_cost_per_successful_ticket_usd).",
+          "gridPos": {
+            "x": 16,
+            "y": 28,
+            "w": 4,
+            "h": 6
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "max(factory_dora_cost_per_successful_ticket_usd)",
+              "instant": true,
+              "legendFormat": "cost / ticket"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "currencyUSD",
+              "noValue": "No data",
+              "min": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ]
+            },
+            "colorMode": "value",
+            "graphMode": "none"
+          }
+        },
+        {
+          "id": 14,
+          "type": "stat",
+          "title": "First-pass success rate",
+          "description": "Share of the delivered tickets whose repository reached the cluster in a single deployment (factory_dora_first_pass_success_rate).",
+          "gridPos": {
+            "x": 20,
+            "y": 28,
+            "w": 4,
+            "h": 6
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "max(factory_dora_first_pass_success_rate)",
+              "instant": true,
+              "legendFormat": "first pass"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percentunit",
+              "noValue": "No data",
+              "min": 0,
+              "max": 1
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ]
+            },
+            "colorMode": "value",
+            "graphMode": "none"
           }
         }
       ]

@@ -1,0 +1,62 @@
+# PLT-578 : le collecteur DORA ne parle qu'a trois sources.
+#   - Argo CD, en lecture seule (port 8080 du pod, le port 80 du Service) ;
+#   - Prometheus du cluster, pour les compteurs de synchronisation, la sante des
+#     applications et le cout Optio ;
+#   - l'API Linear (api.linear.app, 443) ;
+#   - le DNS du cluster, dont la regle proxy est requise par toFQDNs.
+# Le scrape vient du Prometheus du namespace monitoring (9465).
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: factory-dora
+  namespace: monitoring
+spec:
+  description: "factory-dora: Argo CD (lecture seule), Prometheus, api.linear.app et DNS ; scrape 9465 par monitoring"
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: factory-dora
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: monitoring
+            app.kubernetes.io/name: prometheus
+      toPorts:
+        - ports:
+            - port: "9465"
+              protocol: TCP
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: argocd
+            app.kubernetes.io/name: argocd-server
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: monitoring
+            app.kubernetes.io/name: prometheus
+      toPorts:
+        - ports:
+            - port: "9090"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s:k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: UDP
+            - port: "53"
+              protocol: TCP
+          rules:
+            dns:
+              - matchPattern: "*"
+    - toFQDNs:
+        - matchName: api.linear.app
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP

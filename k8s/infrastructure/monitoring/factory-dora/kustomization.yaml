@@ -1,0 +1,21 @@
+# PLT-578 : collecteur DORA de la factory (kube-ops).
+#
+# Le collecteur lit Linear (tickets livres), Argo CD (deploiements) et Prometheus
+# (synchronisations, sante, cout Optio), puis expose six indicateurs sur /metrics :
+# frequence de deploiement, delai de livraison, taux d'echec des changements, temps
+# de retablissement, cout par ticket livre et taux de reussite au premier passage.
+# Le tableau de bord qui les affiche est « Factory Optio ».
+# Runbook : docs/operations/factory-dora.md.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: monitoring
+resources:
+  - externalsecret.yaml
+  - networkpolicy.yaml
+  - deployment.yaml
+  - service.yaml
+  - servicemonitor.yaml
+configMapGenerator:
+  - name: factory-dora-script
+    files:
+      - factory_dora.py

@@ -1,0 +1,30 @@
+{
+  "sync_total": {
+    "status": "success",
+    "data": {
+      "resultType": "vector",
+      "result": [{ "metric": {}, "value": [1795992000, "2"] }]
+    }
+  },
+  "failed_total": {
+    "status": "success",
+    "data": {
+      "resultType": "vector",
+      "result": []
+    }
+  },
+  "cost_total": {
+    "status": "success",
+    "data": {
+      "resultType": "vector",
+      "result": []
+    }
+  },
+  "degraded": {
+    "status": "success",
+    "data": {
+      "resultType": "matrix",
+      "result": []
+    }
+  }
+}

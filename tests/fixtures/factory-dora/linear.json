@@ -1,0 +1,54 @@
+{
+  "data": {
+    "issues": {
+      "nodes": [
+        {
+          "id": "issue-578",
+          "identifier": "PLT-578",
+          "title": "Factory : DORA et cout par ticket reussi",
+          "description": "Dépôt: kube-ops\n\nConstat : les indicateurs DORA ne sont pas calcules.",
+          "createdAt": "2026-11-27T08:00:00.000Z",
+          "completedAt": "2026-11-28T09:00:00.000Z",
+          "state": { "type": "completed", "name": "Done" }
+        },
+        {
+          "id": "issue-577",
+          "identifier": "PLT-577",
+          "title": "Factory : revue d'architecture globale",
+          "description": "Dépôt: kube-ops\n\nRevue de la grille Software Factory.",
+          "createdAt": "2026-11-25T10:00:00.000Z",
+          "completedAt": "2026-11-26T14:00:00.000Z",
+          "state": { "type": "completed", "name": "Done" }
+        },
+        {
+          "id": "issue-576",
+          "identifier": "PLT-576",
+          "title": "Factory : triage des tickets ecartes",
+          "description": "Dépôt: kube-ops\n\nTicket ecarte, jamais livre.",
+          "createdAt": "2026-11-24T09:00:00.000Z",
+          "completedAt": "2026-11-25T09:00:00.000Z",
+          "state": { "type": "canceled", "name": "Canceled" }
+        },
+        {
+          "id": "issue-575",
+          "identifier": "PLT-575",
+          "title": "Factory : contrat de la PR",
+          "description": "Dépôt: factory-platform\n\nTicket livre dans un autre depot.",
+          "createdAt": "2026-11-23T09:00:00.000Z",
+          "completedAt": "2026-11-24T09:00:00.000Z",
+          "state": { "type": "completed", "name": "Done" }
+        },
+        {
+          "id": "issue-574",
+          "identifier": "PLT-574",
+          "title": "Factory : ticket livre avant la fenetre",
+          "description": "Dépôt: kube-ops\n\nLivre avant la fenetre glissante.",
+          "createdAt": "2026-11-20T09:00:00.000Z",
+          "completedAt": "2026-11-21T12:00:00.000Z",
+          "state": { "type": "completed", "name": "Done" }
+        }
+      ],
+      "pageInfo": { "hasNextPage": false, "endCursor": null }
+    }
+  }
+}

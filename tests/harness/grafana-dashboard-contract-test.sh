@@ -178,6 +178,34 @@ for metric in optio_queue_depth optio_active_tasks optio_pod_count optio_tasks_t
   }
 done
 
+# PLT-578 : the six DORA indicators of the kube-ops collector. They come from
+# the collector `monitoring/factory-dora` (Linear + Argo CD + Prometheus), on a
+# seven-day rolling window. A value that was not observed is absent: the panel
+# shows "No data", never a zero.
+for metric in factory_dora_deployment_frequency_per_day factory_dora_lead_time_seconds \
+  factory_dora_change_failure_rate factory_dora_time_to_restore_seconds \
+  factory_dora_cost_per_successful_ticket_usd factory_dora_first_pass_success_rate; do
+  jq -e --arg metric "$metric" \
+    '[.panels[].targets[]?.expr | select(test($metric))] | length > 0' \
+    "$factory_dashboard_json" >/dev/null || {
+    echo "the Factory Optio dashboard does not query $metric" >&2
+    exit 1
+  }
+done
+
+jq -e '
+  ([.panels[] | select(.title == "Deployment frequency (per day)") | .type] == ["stat"]) and
+  ([.panels[] | select(.title == "Lead time for changes") | .type] == ["stat"]) and
+  ([.panels[] | select(.title == "Change failure rate") | .type] == ["stat"]) and
+  ([.panels[] | select(.title == "Time to restore (MTTR)") | .type] == ["stat"]) and
+  ([.panels[] | select(.title == "Cost per successful ticket") | .type] == ["stat"]) and
+  ([.panels[] | select(.title == "First-pass success rate") | .type] == ["stat"]) and
+  ([.panels[] | select(.type == "stat") | .fieldConfig.defaults.noValue] | all(. == "No data"))
+' "$factory_dashboard_json" >/dev/null || {
+  echo "the Factory Optio dashboard must show the six DORA indicators of PLT-578" >&2
+  exit 1
+}
+
 # No invented metric, no invented label: the names and the labels below are the
 # ones the deployed upstream really emits. Prometheus adds the scrape labels,
 # `le` comes from the histogram exposition.
@@ -206,6 +234,10 @@ upstream_labels() { # <metric> -> the labels it carries
     optio_worker_job_duration_seconds) echo "worker success" ;;
     optio_pod_health_events_total) echo "event_type repo" ;;
     optio_webhook_deliveries_total) echo "event success" ;;
+    # PLT-578: the kube-ops collector (monitoring/factory-dora) exposes its six
+    # indicators without a label of its own: one value for the cluster, and the
+    # scrape labels added by Prometheus.
+    factory_dora_*) echo "" ;;
     agentgateway_gen_ai_client_token_usage)
       echo "gen_ai_token_type gen_ai_operation_name gen_ai_system gen_ai_request_model gen_ai_response_model bind gateway listener route route_rule api_key" ;;
     agentgateway_requests_total)
@@ -271,7 +303,9 @@ check_no_invented_label() { # <dashboard json> <metric prefix> <dashboard name> 
   done <<<"$(jq -r '[.panels[].targets[]?.expr] | .[]' "$dashboard")"
 }
 
-check_no_invented_label "$factory_dashboard_json" 'optio_' 'Factory Optio' 'Optio 0.26.4'
+# The Factory Optio dashboard reads two families: the Optio API metrics
+# (0.26.4) and the six DORA indicators of the kube-ops collector (PLT-578).
+check_no_invented_label "$factory_dashboard_json" '(optio_|factory_dora_)' 'Factory Optio' 'Optio 0.26.4 and the kube-ops collector'
 
 # --- Agentgateway (PLT-536) --------------------------------------------------
 # The dashboard reads the Prometheus metrics of the gateway itself
@@ -383,7 +417,7 @@ jq -e '
   exit 1
 }
 
-check_no_invented_label "$agentgateway_dashboard_json" 'agentgateway_' 'Agentgateway' 'Agentgateway v1.6.0'
+check_no_invented_label "$agentgateway_dashboard_json" '(agentgateway_)' 'Agentgateway' 'Agentgateway v1.6.0'
 
 # The source of the metrics must exist in the repository, otherwise the panels
 # stay empty: the custom field `api_key`, the scraped port and its network

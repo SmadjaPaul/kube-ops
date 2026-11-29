@@ -83,3 +83,4 @@ tests/harness/mealie-stirling-pdf-keda-scale-to-zero-contract-test.sh
 tests/harness/opencode-keda-scale-to-zero-contract-test.sh
 tests/harness/optio-pi-prerequisites-test.sh
 tests/harness/optio-pi-image-test.sh
+tests/harness/factory-dora-test.sh

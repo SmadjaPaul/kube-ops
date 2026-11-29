@@ -150,6 +150,17 @@ cost (0 USD/M). The runtime check after the merge is therefore: the dashboard
 appears in Grafana, its token panels carry data after a real run through the
 gateway, and the estimated cost agrees with the tokens it displays.
 
+Factory Optio also carries, since PLT-578, the six DORA panels (ids 9 to 14)
+that read the `factory_dora_*` metrics of the kube-ops collector
+(`k8s/infrastructure/monitoring/factory-dora`). The collector reads Linear
+(delivered tickets), Argo CD (deployments) and Prometheus (sync failures,
+degraded health, Optio cost), and holds a seven-day rolling window of its own:
+the picker of the dashboard does not apply to those six panels. A value that
+was not observed stays absent, so the panel reads 'No data' and never a zero.
+The runtime check after the merge is therefore: the six panels carry values on
+a live seven-day window, and the details are in
+`docs/operations/factory-dora.md`.
+
 The pre-merge Prometheus audit evaluated 81 unique PromQL expressions (94
 panel usages): there were no query errors. Before the blackbox relabel fix,
 the only empty results were the user-ready probe selector and the OOMKilled

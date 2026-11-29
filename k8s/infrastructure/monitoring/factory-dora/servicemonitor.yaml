@@ -1,0 +1,23 @@
+# PLT-578 : scrape des six indicateurs DORA par le Prometheus de kube-prometheus-stack.
+# 60 s : la fenetre est de sept jours, une collecte plus rapide n'apporte rien.
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: factory-dora
+  namespace: monitoring
+  labels:
+    release: kube-prometheus-stack
+    app.kubernetes.io/name: factory-dora
+    app.kubernetes.io/part-of: monitoring
+spec:
+  namespaceSelector:
+    matchNames:
+      - monitoring
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: factory-dora
+  endpoints:
+    - port: metrics
+      path: /metrics
+      interval: 60s
+      scrapeTimeout: 10s
