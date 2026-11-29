@@ -22,7 +22,8 @@ workspaces:
 
 api:
   image: {repository: ghcr.io/jonwiggins/optio-api, tag: "0.26.4@sha256:31de15bb8cd9d672cec1cac21717b0ef488f3d1c255a0a91b1fd99c695eedc68", pullPolicy: IfNotPresent}
-  replicas: 1
+  # Temporary rotation maintenance: resume only after the migration is verified.
+  replicas: 0
   resources:
     requests: {cpu: 250m, memory: 512Mi}
     limits: {cpu: "1", memory: 1Gi}
