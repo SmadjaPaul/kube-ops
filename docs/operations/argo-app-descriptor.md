@@ -57,6 +57,18 @@ Les ApplicationSets `previews` et `previews-guardrails` (`k8s/bootstrap/argocd-r
 
 `preview: true` exige un Service `<app>-preview-service` (port 8080) dans le rendu : la route de preview y est redirigée (la référence vers l'interceptor KEDA d'un autre namespace est refusée). `preview: true` n'est valide que si l'app ne rend que des kinds admis par l'AppProject `previews` (hors `Namespace`, `ScaledObject`, `InterceptorRoute`, retires par l'ApplicationSet). Les secrets restent regis par Kyverno (aucun store de prod). Les apps sans descripteur (domaine non migre, aujourd'hui `media/polyfin`) n'ont plus de preview tant que leur domaine n'est pas migre.
 
+## Durcissement Argo CD (PLT-586, lot B1 de PLT-394)
+
+Trois regles, dans les deux Argo CD du depot (homelab : `k8s/infrastructure/controllers/argocd/values.yaml`, OKE : `k8s/clusters/oracle-a1/bootstrap/values.yaml`) :
+
+| Ou | Regle | Pourquoi |
+|---|---|---|
+| `argocd-cm` | `resource.customizations.health.argoproj.io_Application` (Lua) | Argo CD 3.x n'evalue plus la sante des Applications enfants : sans la regle, un App of Apps reste Healthy alors qu'une app est cassee, et les vagues de sync ne servent a rien. Regle identique sur les deux clusters (elle avait ete perdue a la reprise du bootstrap OKE, PLT-405) ; une Application auto-geree (le root se suit lui-meme) est Healthy sans attendre sa propre sante. |
+| `argocd-cm` | `resource.customizations.ignoreDifferences.argoproj.io_Rollout` | Argo CD ne connait pas nativement le kind `argoproj.io/Rollout` : `creationTimestamp: null` dans le template de pods et le status ecrit par le controleur font toujours differer le diff, l'Application reste OutOfSync. |
+| `AppProject` et `ApplicationSet` | annotation `argocd.argoproj.io/sync-options: Prune=false` | Ces objets portent les Applications de toutes les apps : le root ne doit jamais les elaguer. La protection est permanente ici, contrairement au `Prune=false` pose avant une migration puis retire apres. |
+
+Le controle statique est `tests/harness/argo-health-prune-contract-test.sh` (declare dans `scripts/check-bash-tests.list`, joue par `just check`) : regle de sante et exclusions dans les deux `argocd-cm`, `Prune=false` sur chaque AppProject et ApplicationSet de `k8s/`. Le Lua est execute avec `lupa` quand la bibliotheque est installee, sinon le test le declare SKIP (jamais un PASS).
+
 ## Controles CI
 
 `scripts/check-argo-app-descriptors.sh` (valide aussi les descripteurs OKE ; test : `tests/harness/argo-app-descriptors-contract-test.sh`, branche dans `check:argo-app-descriptors`, `scripts/check-bash-tests.list` et le workflow `v1-contract`) :

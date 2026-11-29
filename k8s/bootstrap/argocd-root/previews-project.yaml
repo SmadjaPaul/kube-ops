@@ -6,6 +6,9 @@ metadata:
   labels:
     app.kubernetes.io/part-of: previews
     app.kubernetes.io/managed-by: argocd
+  annotations:
+    # PLT-586 : le root ne supprime jamais cet AppProject par prune.
+    argocd.argoproj.io/sync-options: Prune=false
 spec:
   description: Per-PR preview environments (PLT-390), namespaces pr-* only
   sourceRepos:
@@ -81,6 +84,9 @@ metadata:
   labels:
     app.kubernetes.io/part-of: previews
     app.kubernetes.io/managed-by: argocd
+  annotations:
+    # PLT-586 : le root ne supprime jamais cet AppProject par prune.
+    argocd.argoproj.io/sync-options: Prune=false
 spec:
   description: Guardrails of per-PR preview namespaces (PLT-395), from main, namespaces pr-* only
   sourceRepos:

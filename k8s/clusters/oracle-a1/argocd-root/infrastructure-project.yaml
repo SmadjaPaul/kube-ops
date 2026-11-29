@@ -6,6 +6,8 @@ metadata:
   annotations:
     # Le projet existe avant que les ApplicationSets generent leurs Applications.
     argocd.argoproj.io/sync-wave: "-1"
+    # PLT-586 : le root ne supprime jamais cet AppProject par prune.
+    argocd.argoproj.io/sync-options: Prune=false
   labels:
     app.kubernetes.io/part-of: infrastructure
     app.kubernetes.io/managed-by: argocd
