@@ -86,3 +86,4 @@ tests/harness/immich-ml-keda-scale-to-zero-contract-test.sh
 tests/harness/keda-backup-window-contract-test.sh
 tests/harness/optio-pi-prerequisites-test.sh
 tests/harness/optio-pi-image-test.sh
+tests/harness/fleet-mysql-frm-orphan-check-test.sh
