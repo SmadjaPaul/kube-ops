@@ -179,9 +179,27 @@ printf '%s\n' '{"works":[]}' >"$tmp/repos-work.json"
 bash "$script" --linear "$tmp/repos-linear.json" --work "$tmp/repos-work.json" \
   --repos "kube-ops,atlas" >"$tmp/repos-out.json"
 jq -e '(.create_tasks | map(.identifier)) == ["PLT-951"]
-  and .skipped == [{id: "PLT-950", reason: "dépôt non configuré dans Optio : website"}]' \
+  and .skipped == [{id: "PLT-950", reason: "dépôt non configuré dans Optio : website",
+                    rule: "dépôt non admis", motif: "website"}]' \
   "$tmp/repos-out.json" >/dev/null ||
   fail "reason=unexpected_configured_repos out=$(cat "$tmp/repos-out.json")"
+
+# PLT-542 : un rejet par zone porte sa règle et son terme (jamais un extrait du
+# ticket) ; un rejet sans règle publiable (assigné) n'en porte pas. Les zones
+# restent interdites, même citées en passant.
+jq -n '{data: {issues: {nodes: [
+  {identifier: "PLT-970", title: "CI", description: "Modifier .github/workflows/ci.yml\nDépôt: kube-ops\n", priority: 1},
+  {identifier: "PLT-971", title: "Garde de secrets", description: "Dépôt: kube-ops\n", priority: 1},
+  {identifier: "PLT-972", title: "Pris", description: "Dépôt: kube-ops\n", priority: 1, assignee: {name: "Paul"}}
+]}}}' >"$tmp/zone-linear.json"
+bash "$script" --linear "$tmp/zone-linear.json" --work "$tmp/repos-work.json" >"$tmp/zone-out.json"
+jq -e '.create_tasks == []
+  and .skipped == [
+    {id: "PLT-970", reason: "zone interdite citée : .github/workflows", rule: "zone interdite", motif: ".github/workflows"},
+    {id: "PLT-971", reason: "zone interdite citée : des secrets", rule: "zone interdite", motif: "des secrets"},
+    {id: "PLT-972", reason: "assigné"}]' \
+  "$tmp/zone-out.json" >/dev/null ||
+  fail "reason=unexpected_zone_rejections out=$(cat "$tmp/zone-out.json")"
 
 # Usage : sortie 2 sur une entrée absente, illisible ou invalide.
 printf '%s\n' '{"works":[]}' >"$tmp/empty-work.json"

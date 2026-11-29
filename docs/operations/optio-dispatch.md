@@ -43,6 +43,17 @@ dépôt figure dans `GET /api/repos` (`{"repos":[{"repoUrl":…}]}`), sous le m�
 si cette liste est illisible, aucun ticket n'est pris et l'erreur est comptée. Les zones interdites restent les
 mêmes ; seule la zone `ha-config` ne s'applique pas à un ticket du dépôt ha-config.
 
+### Rejet visible dans Linear (PLT-542)
+
+Un ticket `wip:optio` écarté pour une zone interdite, une ligne `Dépôt:` absente, ambiguë ou non admise reçoit
+UN commentaire Linear : `optio-dispatch, écarté : <règle> (<motif>)`. Le motif est le terme de la liste des zones
+ou le nom du dépôt, jamais un extrait du ticket. Le passage suivant lit les commentaires du ticket (marque
+`optio-dispatch, écarté`) et se tait ; un autre motif donne un nouveau commentaire. Sans `--apply`, le commentaire
+est seulement prévu (`notices` de la sortie JSON). Les écarts normaux (assigné, bloqué, label, travail existant) ne
+sont pas commentés. Les zones ne sont pas assouplies : le filtre reste une recherche de terme dans le titre et la
+description, même en simple mention (« garde de secrets », chemin cité en passant), comme dit dans
+[optio-triage.md](optio-triage.md). Reformuler la mention ou traiter le ticket hors Optio est un choix de Paul.
+
 Ordre de prise (PLT-562, comme Atlas `priorities.yaml`) : priorité Linear, puis palier, puis nombre de tickets
 ouverts débloqués, puis ancienneté. Une relation bloquante entrante se lit dans `inverseRelations.issue`.
 

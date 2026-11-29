@@ -1539,6 +1539,100 @@ expect_rc "$dir" 1 website-no-resume-consigne
 expect_posts "$dir" "/api/tasks" 0 website-no-resume-consigne
 cases=$((cases + 1))
 
+# --- 19b. PLT-542 : le rejet d'un ticket est visible dans Linear --------------
+
+# reject_case <nom> <description> [commentaire déjà posé] : un ticket kube-ops
+# dont la description est donnée ; la fixture de base sert les écritures Linear.
+reject_case() {
+  local d
+  d="$(setup_case "$1" linear-one-ticket.json optio-tasks-empty.json github-pulls-empty.json)"
+  jq --arg desc "$2" --arg c "${3:-}" \
+    '.data.issues.nodes[0].id = "uuid-900"
+     | .data.issues.nodes[0].description = $desc
+     | .data.issues.nodes[0].comments = {nodes: (if $c == "" then [] else [{body: $c}] end)}' \
+    "$d/linear.json" >"$d/linear.tmp"
+  mv "$d/linear.tmp" "$d/linear.json"
+  printf '{"data":{"commentCreate":{"success":true}}}\n' >"$d/linear-write.json"
+  printf '%s' "$d"
+}
+
+# Corps de la première écriture de commentaire Linear.
+note_of() {
+  grep -l 'mutation OptioNote' "$1"/body.[0-9]* | head -n 1 | xargs cat
+}
+
+# Comme PLT-570 : la description cite un chemin réservé. Essai : rien n'est
+# écrit, le commentaire est seulement prévu. Exécution : un commentaire, avec la
+# règle et le terme, sans le nom du fichier cité.
+dir="$(reject_case reject-path $'Ajouter une étape dans .github/workflows/ci.yml.\n\nDépôt: kube-ops\n')"
+run_dispatch "$dir"
+expect_rc "$dir" 0 reject-path-dry
+expect_writes "$dir" 0 0 reject-path-dry
+jq -e '.tasks == [] and (.notices | length) == 1 and (.notices[0].body | contains("zone interdite (.github/workflows)"))' \
+  <<<"$(actions_of "$dir")" >/dev/null ||
+  fail "reason=missing_planned_rejection actions=$(actions_of "$dir")"
+run_dispatch "$dir" --apply
+expect_rc "$dir" 0 reject-path
+expect_counter "$dir" notices 1 reject-path
+expect_counter "$dir" created 0 reject-path
+expect_writes "$dir" 1 0 reject-path
+note="$(note_of "$dir")"
+grep -Fq "optio-dispatch, écarté : zone interdite (.github/workflows)" <<<"$note" ||
+  fail "reason=missing_rejection_marker case=reject-path"
+grep -Fq "ci.yml" <<<"$note" && fail "reason=ticket_content_in_comment case=reject-path"
+jq -e '.variables.issueId == "uuid-900"' <<<"$note" >/dev/null ||
+  fail "reason=wrong_issue case=reject-path"
+cases=$((cases + 1))
+
+# Comme PLT-571 : « secrets » dans le titre ou la description reste une zone
+# interdite (garantie documentée) ; le rejet est maintenant dit une fois.
+dir="$(reject_case reject-secret $'Ajouter une garde de secrets.\n\nDépôt: kube-ops\n')"
+run_dispatch "$dir" --apply
+expect_rc "$dir" 0 reject-secret
+expect_counter "$dir" created 0 reject-secret
+expect_counter "$dir" notices 1 reject-secret
+expect_writes "$dir" 1 0 reject-secret
+grep -Fq "zone interdite (des secrets)" <<<"$(note_of "$dir")" ||
+  fail "reason=missing_secret_rule case=reject-secret"
+cases=$((cases + 1))
+
+# Idempotence : le marqueur déjà posé empêche tout nouveau commentaire.
+dir="$(reject_case reject-once $'Ajouter une garde de secrets.\n\nDépôt: kube-ops\n' \
+  'optio-dispatch, écarté : zone interdite (des secrets). déjà dit')"
+run_dispatch "$dir" --apply
+expect_rc "$dir" 0 reject-once
+expect_counter "$dir" notices 0 reject-once
+expect_writes "$dir" 0 0 reject-once
+jq -e '.notices == []' <<<"$(actions_of "$dir")" >/dev/null ||
+  fail "reason=rejection_replanned actions=$(actions_of "$dir")"
+cases=$((cases + 1))
+
+# Une autre zone n'est pas couverte par l'ancien marqueur.
+dir="$(reject_case reject-other $'Modifier policies/ du dépôt.\n\nDépôt: kube-ops\n' \
+  'optio-dispatch, écarté : zone interdite (des secrets). déjà dit')"
+run_dispatch "$dir" --apply
+expect_counter "$dir" notices 1 reject-other
+grep -Fq "zone interdite (policies/)" <<<"$(note_of "$dir")" ||
+  fail "reason=missing_other_rule case=reject-other"
+cases=$((cases + 1))
+
+# Dépôt non admis dans Optio : commentaire avec le nom du dépôt.
+dir="$(reject_case reject-repo $'Un changement.\n\nDépôt: website\n')"
+run_dispatch "$dir" --apply
+expect_counter "$dir" notices 1 reject-repo
+grep -Fq "dépôt non admis (website)" <<<"$(note_of "$dir")" ||
+  fail "reason=missing_repo_rule case=reject-repo"
+cases=$((cases + 1))
+
+# Un ticket assigné ne reçoit aucun commentaire de rejet.
+dir="$(reject_case reject-assigned $'Ajouter une garde de secrets.\n\nDépôt: kube-ops\n')"
+jq '.data.issues.nodes[0].assignee = {id: "u1", name: "Paul"}' "$dir/linear.json" >"$dir/linear.tmp"
+mv "$dir/linear.tmp" "$dir/linear.json"
+run_dispatch "$dir" --apply
+expect_counter "$dir" notices 0 reject-assigned
+expect_writes "$dir" 0 0 reject-assigned
+cases=$((cases + 1))
+
 # --- 20. le script n'écrit pas dans le dépôt ----------------------------------
 
 snapshot_after="$(repo_snapshot)"
