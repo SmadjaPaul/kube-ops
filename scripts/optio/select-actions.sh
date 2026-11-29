@@ -28,7 +28,11 @@
 #
 # Sortie (stdout, une ligne JSON) :
 #   {"create_tasks":[...],"create_reviews":[...],"create_fixes":[...],
-#    "skipped":[{"id","reason"}]}
+#    "skipped":[{"id","reason"[,"rule","motif"]}]}
+#   "rule" et "motif" (PLT-542) n'existent que pour un rejet que le dispatcher
+#   signale dans Linear : zone interdite, dépôt absent, ambigu ou non admis. Le
+#   motif est le terme de la liste des règles ou le nom de dépôt, jamais un
+#   extrait du ticket.
 #
 # Règles reprises de la consigne de l'orchestrateur, sans en ajouter :
 #   - un ticket écarté porte sa raison dans skipped (première règle satisfaite,
@@ -351,21 +355,27 @@ def norm_work:
    | ($i.description | repo_names) as $repos
    | ($repos[0] // "") as $repo
    | ([$zones[] | select((. == "ha-config" and $repo == "ha-config") | not)]) as $blocking
-   | . + {repo: $repo, skip_reason:
-       (if $i.assigned then "assigné"
-        elif ($open | length) > 0 then
-          "bloqué par un ticket non terminé : " + ($open | join(", "))
-        elif $needs_operator != null then "label interdit : Needs-operator"
-        elif $deferred != null then "label interdit : Différé"
-        elif ($attend | length) > 0 then "label interdit : " + $attend[0]
-        elif ($repos | length) == 0 then "description sans ligne Dépôt reconnue"
-        elif ($repos | length) > 1 then
-          "plusieurs dépôts désignés : " + ($repos | join(", "))
-        elif ($repo | lc) as $r | ($configured | index($r)) == null then
-          "dépôt non configuré dans Optio : " + $repo
-        elif ($blocking | length) > 0 then "zone interdite citée : " + $blocking[0]
-        elif ($dupes | length) > 0 then "travail existant : " + $dupes[0]
-        else null end)}
+   | (if $i.assigned then {reason: "assigné"}
+      elif ($open | length) > 0 then
+        {reason: ("bloqué par un ticket non terminé : " + ($open | join(", ")))}
+      elif $needs_operator != null then {reason: "label interdit : Needs-operator"}
+      elif $deferred != null then {reason: "label interdit : Différé"}
+      elif ($attend | length) > 0 then {reason: ("label interdit : " + $attend[0])}
+      elif ($repos | length) == 0 then
+        {reason: "description sans ligne Dépôt reconnue", rule: "dépôt absent", motif: ""}
+      elif ($repos | length) > 1 then
+        {reason: ("plusieurs dépôts désignés : " + ($repos | join(", "))),
+         rule: "dépôt ambigu", motif: ($repos | join(", "))}
+      elif ($repo | lc) as $r | ($configured | index($r)) == null then
+        {reason: ("dépôt non configuré dans Optio : " + $repo),
+         rule: "dépôt non admis", motif: $repo}
+      elif ($blocking | length) > 0 then
+        {reason: ("zone interdite citée : " + $blocking[0]),
+         rule: "zone interdite", motif: $blocking[0]}
+      elif ($dupes | length) > 0 then {reason: ("travail existant : " + $dupes[0])}
+      else null end) as $skip
+   | . + {repo: $repo, skip_reason: ($skip.reason // null), skip_rule: ($skip.rule // null),
+          skip_motif: ($skip.motif // null)}
   ] as $decided
 
 # --- étape 4 : places --------------------------------------------------------
@@ -440,7 +450,8 @@ def norm_work:
                     | {prNumber: .prNumber, prUrl: .prUrl, name: .name, attempt: .attempt}]),
     skipped: ([$decided[]
                | select(.skip_reason != null)
-               | {id: .identifier, reason: .skip_reason}]
+               | {id: .identifier, reason: .skip_reason}
+                 + (if .skip_rule != null then {rule: .skip_rule, motif: .skip_motif} else {} end)]
               | sort_by(.id))
   }
 JQ

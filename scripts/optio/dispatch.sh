@@ -349,6 +349,7 @@ api_error() {
 linear_query='query OptioIntake {
   issues(filter: { labels: { name: { eq: "wip:optio" } }, state: { type: { in: ["backlog", "unstarted"] } } }, first: 50) {
     nodes {
+      id
       identifier
       title
       description
@@ -356,6 +357,7 @@ linear_query='query OptioIntake {
       createdAt
       url
       labels { nodes { name } }
+      comments(first: 20, filter: { body: { contains: "optio-dispatch, écarté" } }) { nodes { body } }
       assignee { id name }
       relations(first: 50) { nodes { type relatedIssue { identifier state { type name } } } }
       inverseRelations(first: 50) { nodes { type issue { identifier state { type name } } } }
@@ -1302,6 +1304,25 @@ def sha8($s):
        main: ((url_of($t.repo) | norm) == ($repo | norm)),
        model: (if ($labels | index("agent:opus")) != null
                then "code/frontier" else "text/strong" end)}]) as $cand_tasks
+# PLT-542 : un ticket wip:optio écarté par une règle de dépôt ou de zone reçoit UN
+# commentaire Linear, avec le nom de la règle et son motif (un terme de la liste
+# des règles ou un nom de dépôt, jamais un extrait du ticket). Le marqueur lu
+# dans les commentaires déjà posés empêche toute republication.
+| ([$d.skipped[]?
+    | select((.rule // "") != "")
+    | . as $s
+    | (($issues | map(select(.identifier == $s.id)) | .[0]) // null) as $i
+    | select($i != null and ($i.id // "") != "")
+    | ("optio-dispatch, écarté : " + $s.rule
+       + (if ($s.motif // "") != "" then " (" + $s.motif + ")" else "" end)) as $marker
+    | select(any($i.comments.nodes[]?; (.body // "") | contains($marker)) | not)
+    | {identifier: $s.id, issueId: $i.id, key: $s.rule,
+       body: ($marker + ". Le dispatch Optio n'a pas pris ce ticket : "
+              + (if $s.rule == "zone interdite"
+                 then "le terme est cherché dans le titre et la description, même en simple mention. Si le ticket ne touche pas cette zone, reformule la mention ; sinon il reste hors Optio."
+                 else "la ligne « Dépôt: <nom> » doit désigner un seul dépôt admis et configuré dans Optio."
+                 end)
+              + " Ce commentaire n'est posté qu'une fois.")}]) as $rejections
 | ([$d.create_reviews[]?
     | . as $r
     | (open_pr($P; $r.prNumber)) as $p
@@ -1373,7 +1394,7 @@ def sha8($s):
     resumes: [$cand_resumes[] | . as $c | select(.name as $n | ($names | index($n)) == null)
               | {name, identifier, repo, repoUrl, prNumber, prUrl, sha8}],
     closures: $closures[0],
-    notices: $notices[0],
+    notices: ($notices[0] + $rejections),
     retries: [$retryable[] | {id, name, kind, prNumber, sha8, retryCount: .count, ceiling}],
     cancellations: (($stale + ([$cancels[] | select(.id as $i | all($stale[]; .id != $i))]))
                     | map(select(.id as $i | all($closures[0][]; .taskId != $i)))),
