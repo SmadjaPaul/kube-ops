@@ -44,7 +44,7 @@ media	aiostreams-data	USEFUL	AIOStreams user configurations (SQLite)
 media	bookorbit-data	USEFUL	BookOrbit app data (library index, settings)
 media	bookorbit-postgresql-1	USEFUL	BookOrbit database (users, reading progress)
 media	media-share	REBUILDABLE	Re-downloadable media (2Ti)
-media	polyfin-data	USEFUL	Polyfin users, watch state, settings
+media	polyfin-data	USEFUL	Polyfin server configuration under /data, costly to rebuild by hand; users and watch state in polyfin-db (CNPG, PLT-602)
 media	polyfin-db-1	USEFUL	Polyfin database (R2 cutover PLT-227)
 monitoring	storage-loki-0	REBUILDABLE	Logs
 mqtt	data-mosquitto-0	REBUILDABLE	MQTT retained messages

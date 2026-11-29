@@ -11,6 +11,8 @@ resources:
   - daily-immich.yaml
   - daily-bookorbit.yaml
   - daily-qbittorrent-mam.yaml
+  # PLT-602: Polyfin application data (media/polyfin-data), FS backup to R2.
+  - daily-polyfin.yaml
   - daily-karakeep.yaml
   - daily-pinepods.yaml
   - daily-mqtt.yaml

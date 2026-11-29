@@ -19,6 +19,7 @@ tests/harness/mastra-factory-promotion-test.sh
 tests/harness/arc-gitops-contract-test.sh
 tests/harness/invoice-backup-test.sh
 tests/harness/restic-backup-contract-test.sh
+tests/harness/polyfin-backup-coverage-contract-test.sh
 tests/harness/aiostreams-staged-contract-test.sh
 tests/harness/fleet-public-route-contract-test.sh
 tests/harness/aiostreams-sqlite-restore-test.sh
