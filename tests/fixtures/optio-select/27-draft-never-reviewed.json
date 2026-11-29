@@ -1,0 +1,39 @@
+{
+  "slots": 10,
+  "linear": { "data": { "issues": { "nodes": [] } } },
+  "work": {
+    "works": [
+      {
+        "name": "[PLT-700] Travail",
+        "state": "pr_opened",
+        "prUrl": "https://github.com/SmadjaPaul/kube-ops/pull/201",
+        "prNumber": 201,
+        "prChecksStatus": "passing",
+        "conflicts": false,
+        "draft": true
+      },
+      {
+        "name": "[PLT-701] Travail",
+        "state": "pr_opened",
+        "prUrl": "https://github.com/SmadjaPaul/kube-ops/pull/202",
+        "prNumber": 202,
+        "prChecksStatus": "failing",
+        "conflicts": false,
+        "draft": true
+      }
+    ]
+  },
+  "expected": {
+    "create_tasks": [],
+    "create_reviews": [],
+    "create_fixes": [
+      {
+        "prNumber": 202,
+        "prUrl": "https://github.com/SmadjaPaul/kube-ops/pull/202",
+        "name": "[CORRIGE PR-202 1]",
+        "attempt": 1
+      }
+    ],
+    "skipped": []
+  }
+}

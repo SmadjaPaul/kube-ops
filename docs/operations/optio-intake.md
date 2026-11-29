@@ -85,6 +85,13 @@ mémoire partagée, même quand tu t'arrêtes sans travail. Un passage ne modifi
      Ne lance jamais la suite complète (just check, npm run check:local), même pour comparer avec main :
      la CI de la PR fait foi. Un outil absent du pod n'est pas à installer : signale-le dans la PR.
      Aucune commande en arrière-plan.
+     Budget : 150 requêtes au modèle au plus pour toute la tâche, sous-agents compris (environ une par appel
+     d'outil). Traite d'abord la plus petite tranche utile, un commit par étape. Dès le premier commit, pousse ta
+     branche et ouvre la PR en brouillon (gh pr create --draft), puis pousse à chaque étape. Sous-agents : 2 au plus
+     sur toute la tâche, un à la fois, avec une demande courte et bornée, jamais pour un fichier que tu peux lire.
+     Travail fini et vérifié : passe la PR en prête (gh pr ready) avant de t'arrêter. Vers la 120e requête sans fin
+     proche : n'élargis plus, pousse, écris dans la PR « Fait » et « Reste à faire », mets la ligne Part of
+     IDENTIFIANT à la place de la ligne Fixes, laisse la PR en brouillon et arrête-toi.
      Si la demande sort de kube-ops ou exige un chemin réservé, explique-le et n'ouvre pas de PR." ;
    - then : exits ; settings.controllerAccess : off.
 7. Revue des PR. Pour chaque tâche de dépôt privée qui a une PR ouverte et dont le nom ne commence ni par
@@ -148,6 +155,13 @@ donnée personnelle, ne supprime aucune donnée et n'affaiblis aucun contrôle d
 La description de la PR contient la ligne "Fixes IDENTIFIANT" ; si le critère de fin demande un contrôle après le
 déploiement, écris "Part of IDENTIFIANT". Lance les tests et le lint des fichiers modifiés. Un outil absent du pod
 n'est pas à installer : signale-le dans la PR. Aucune commande en arrière-plan.
+Budget : 150 requêtes au modèle au plus pour toute la tâche, sous-agents compris (environ une par appel d'outil).
+Traite d'abord la plus petite tranche utile, un commit par étape. Dès le premier commit, pousse ta branche et ouvre
+la PR en brouillon (gh pr create --draft), puis pousse à chaque étape. Sous-agents : 2 au plus sur toute la tâche, un
+à la fois, avec une demande courte et bornée, jamais pour un fichier que tu peux lire. Travail fini et vérifié : passe
+la PR en prête (gh pr ready) avant la suite. Vers la 120e requête sans fin proche : n'élargis plus, pousse, écris dans
+la PR « Fait » et « Reste à faire », mets la ligne Part of IDENTIFIANT à la place de la ligne Fixes, laisse la PR en
+brouillon, ne la merge pas et arrête-toi.
 Merge : tu merges toi-même ta PR, et seulement elle, avec gh pr merge --squash --match-head-commit (tête vérifiée),
 quand tous les checks de la CI sont verts. Un check en échec, annulé ou en attente interdit le merge. S'il n'y a
 pas de CI, lance d'abord les tests du dépôt, mets la preuve (commandes et résultats) dans la PR, puis merge ; sans
@@ -177,6 +191,13 @@ donnée personnelle, ne supprime aucune donnée et n'affaiblis aucun contrôle d
 La description de la PR contient la ligne "Fixes IDENTIFIANT" ; si le critère de fin demande un contrôle après le
 déploiement, écris "Part of IDENTIFIANT". Lance les tests et le lint des fichiers modifiés. Un outil absent du pod
 n'est pas à installer : signale-le dans la PR. Aucune commande en arrière-plan.
+Budget : 150 requêtes au modèle au plus pour toute la tâche, sous-agents compris (environ une par appel d'outil).
+Traite d'abord la plus petite tranche utile, un commit par étape. Dès le premier commit, pousse ta branche et ouvre
+la PR en brouillon (gh pr create --draft), puis pousse à chaque étape. Sous-agents : 2 au plus sur toute la tâche, un
+à la fois, avec une demande courte et bornée, jamais pour un fichier que tu peux lire. Travail fini et vérifié : passe
+la PR en prête (gh pr ready) avant la suite. Vers la 120e requête sans fin proche : n'élargis plus, pousse, écris dans
+la PR « Fait » et « Reste à faire », mets la ligne Part of IDENTIFIANT à la place de la ligne Fixes, laisse la PR en
+brouillon, ne la merge pas et arrête-toi.
 Merge : tu ne merges pas. Ouvre la PR, rends-la verte si le dépôt dispose d'une CI puis arrête-toi : le merge
 est attendu d'un humain. Si la CI est suspendue, indique les preuves locales requises par le dépôt dans la PR.
 Un check en échec, annulé ou en attente se corrige à la place : corrige-le, pousse sur ta branche et laisse la CI repasser. N'utilise jamais

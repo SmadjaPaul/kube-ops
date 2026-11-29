@@ -1662,6 +1662,92 @@ expect_counter "$dir" notices 0 reject-assigned
 expect_writes "$dir" 0 0 reject-assigned
 cases=$((cases + 1))
 
+# --- 22. PLT-603 : budget par tâche --------------------------------------------
+
+MAX_TURNS='Agent reported an error result (error_max_turns)'
+turns_task='[task("m1"; "[PLT-552] travail"; "failed") + {errorMessage: "'"$MAX_TURNS"'",
+  completedAt: "2026-01-01T01:30:00.000Z"}]'
+
+# Tâche arrêtée par le budget : jamais relancée à neuf, un seul commentaire.
+dir="$(new_case turns-ticket)"
+write_tasks "$dir" "$turns_task"
+followup "$dir" started none
+run_dispatch "$dir" --apply
+expect_rc "$dir" 0 turns-ticket
+expect_counter "$dir" retried 0 turns-ticket
+expect_posts "$dir" "/retry" 0 turns-ticket
+expect_counter "$dir" notices 1 turns-ticket
+grep -Fq "pas de relance à neuf" <<<"$(note_of "$dir")" || fail "reason=missing_turns_note"
+jq -e 'any(.skipped[]; .reason | test("error_max_turns"))' <<<"$(actions_of "$dir")" >/dev/null ||
+  fail "reason=missing_turns_skip actions=$(actions_of "$dir")"
+dir="$(new_case turns-noticed)"
+write_tasks "$dir" "$turns_task"
+followup "$dir" started none "optio-dispatch, blocage PLT-552 m1 : déjà dit"
+run_dispatch "$dir" --apply
+expect_counter "$dir" retried 0 turns-noticed
+expect_counter "$dir" notices 0 turns-noticed
+cases=$((cases + 1))
+
+# Une reprise de PR arrêtée par le budget n'est pas recréée sur la même tête.
+dir="$(new_case turns-resume)"
+harness_tasks "$dir" "$pr98 + [h(\"p1\"; \"[REPRISE agent-harness#98 cccc3333 1]\"; \"failed\")
+  + {errorMessage: \"$MAX_TURNS\"}]"
+open_pr "$dir" 98 "feat: travail (PLT-552)" false
+followup "$dir" started closes
+run_dispatch "$dir" --apply
+expect_counter "$dir" resumed 0 turns-resume
+expect_posts "$dir" "/api/tasks" 0 turns-resume
+expect_counter "$dir" notices 1 turns-resume
+cases=$((cases + 1))
+
+# PR d'un autre dépôt laissée en brouillon : ni reprise ni silence.
+dir="$(new_case draft-other-repo)"
+harness_tasks "$dir" "$pr98"
+open_pr "$dir" 98 "feat: travail (PLT-552)" true
+followup "$dir" started closes
+run_dispatch "$dir" --apply
+expect_counter "$dir" resumed 0 draft-other-repo
+expect_counter "$dir" notices 1 draft-other-repo
+grep -Fq "PR en brouillon" <<<"$(note_of "$dir")" || fail "reason=missing_draft_note"
+cases=$((cases + 1))
+
+# PR kube-ops en brouillon, checks verts : aucune revue ; ticket prévenu une fois
+# quand la tâche est finie, silence tant qu'elle travaille ou après une revue.
+main_pr='task("d1"; "[PLT-552] travail"; "pr_opened") + {prNumber: 42,
+  prUrl: "https://github.com/SmadjaPaul/kube-ops/pull/42", prChecksStatus: "passing"}'
+draft_case() {
+  local d
+  d="$(new_case "$1")"
+  write_tasks "$d" "$2"
+  jq '.[0].draft = true' "$fixture_dir/github-pulls-old-head.json" >"$d/github-pulls.json"
+  followup "$d" started none
+  printf '%s' "$d"
+}
+dir="$(draft_case draft-idle "[$main_pr]")"
+run_dispatch "$dir" --apply
+expect_rc "$dir" 0 draft-idle
+expect_counter "$dir" reviews 0 draft-idle
+expect_counter "$dir" notices 1 draft-idle
+grep -Fq "PR laissée en brouillon" <<<"$(note_of "$dir")" || fail "reason=missing_main_draft_note"
+dir="$(draft_case draft-running "[$main_pr + {state: \"running\"}]")"
+run_dispatch "$dir" --apply
+expect_counter "$dir" reviews 0 draft-running
+expect_counter "$dir" notices 0 draft-running
+dir="$(draft_case draft-reviewed "[$main_pr, task(\"r1\"; \"[REVUE PR-42 aaaa1111]\"; \"completed\")]")"
+run_dispatch "$dir" --apply
+expect_counter "$dir" reviews 0 draft-reviewed
+expect_counter "$dir" notices 0 draft-reviewed
+cases=$((cases + 1))
+
+# Chaque consigne de code porte le budget, la PR brouillon et la limite de sous-agents.
+for passage in '/puis :/,/ouvre pas de PR\./' '/^Consigne AUTRE-DEPOT :/,/^>>>/' '/^Consigne SANS-MERGE :/,/^>>>/'; do
+  text="$(sed -n "${passage}p" "$intake" | tr '\n' ' ' | tr -s ' ')"
+  for wanted in "150 requêtes au modèle au plus" "gh pr create --draft" "gh pr ready" "Sous-agents : 2 au plus"; do
+    grep -Fq "$wanted" <<<"$text" || fail "reason=missing_budget_consigne passage=$passage text=$wanted"
+  done
+done
+cases=$((cases + 1))
+
 # --- 19 bis. vérification RUNTIME (PLT-580) ------------------------------------
 
 PR2100="https://github.com/SmadjaPaul/kube-ops/pull/2100"

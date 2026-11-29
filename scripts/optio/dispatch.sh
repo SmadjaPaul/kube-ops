@@ -21,6 +21,9 @@
 # le verdict que la tâche écrit dans ses journaux (ligne OPTIO_VERIF=) est posté dans
 # Linear par ce script, qui passe le ticket à Done si chaque critère est prouvé.
 #
+# PLT-603 : budget par tâche. Une tâche arrêtée par error_max_turns n'est jamais relancée
+# à neuf ; une PR laissée en brouillon n'est pas relue et son ticket est prévenu une fois.
+#
 # Sans --apply, le script n'écrit rien (ni Optio, ni Linear) : il affiche
 # seulement les actions prévues, en JSON. Avec --apply, il les exécute.
 #
@@ -59,6 +62,10 @@ readonly MAX_RETRIES=2
 readonly MAX_LIMIT_RETRIES=6
 readonly LIMIT_RETRY_DELAY=3600
 readonly LIMIT_ERROR_PATTERN='usage limit|(^|[^0-9A-Za-z])429([^0-9A-Za-z]|$)'
+# PLT-603 : le budget de requêtes de la tâche est épuisé. Une reprise repartirait à
+# neuf et dépenserait le même budget : aucune reprise, un humain découpe le ticket.
+readonly TURNS_ERROR_PATTERN='error_max_turns'
+readonly TURNS_REASON='budget de requêtes épuisé (error_max_turns) : pas de relance à neuf, ticket à découper'
 # Une panne de pod (CPU saturé) ne se répare pas en quelques secondes : reprise
 # différée, avec un plafond.
 readonly MAX_INFRA_RETRIES=6
@@ -524,7 +531,7 @@ fetch_pr_state() {
       def norm: (ascii_downcase | sub("/+$"; "") | sub("\\.git$"; "") | sub("/+$"; ""));
       [.[] | select((.repoUrl | norm) == ($repo | norm))]
       | if length > 0 and length < 50
-        then map({number, head: {sha: .sha}}) else false end' \
+        then map({number, draft, head: {sha: .sha}}) else false end' \
       "$work_dir/open-prs.json" >"$work_dir/pulls.tmp"; then
     mv "$work_dir/pulls.tmp" "$work_dir/pulls.json"
     return 0
@@ -640,8 +647,10 @@ build_resume_candidates() {
    | ([$done[] | select((.title // "") | startswith($prefix + $c.sha8 + " "))]) as $same
    | $c + {name: ($prefix + $c.sha8 + " " + (($done | length) + 1 | tostring) + "]"),
            key: ($c.repo + "#" + ($c.prNumber | tostring) + " " + $c.sha8)}
-   | . + (if $c.draft then {skip: "PR en brouillon"}
+   | . + (if $c.draft then {skip: "PR en brouillon", blocked: true}
           elif any($done[]; idle | not) then {skip: "reprise de PR en cours"}
+          elif any($same[]; (.errorMessage // "") | test($turns)) then
+            {skip: $turns_reason, blocked: true}
           elif any($same[]; st != "failed") then
             {skip: "PR laissée ouverte après une reprise sur cette tête", blocked: true}
           elif ($done | length) >= $max then
@@ -655,6 +664,7 @@ JQ
   jq -n --slurpfile tasks "$work_dir/tasks.json" \
     --slurpfile prs "$work_dir/open-prs.json" \
     --arg repo "$repo_url" --argjson max "$MAX_RESUMES" --argjson delay "$LIMIT_RETRY_DELAY" \
+    --arg turns "$TURNS_ERROR_PATTERN" --arg turns_reason "$TURNS_REASON" \
     "$JQ_COMMON$jq_program" >"$work_dir/resume-candidates.json"
 }
 
@@ -741,13 +751,14 @@ def has_pr:
   or (((.prNumber // null) | tostring) as $n | $n != "null" and $n != "" and $n != "0");
 def limit_hit: ((.errorMessage // "") | tostring | test($limit_pattern; "i"));
 def infra_hit: ((.errorMessage // "") | tostring | test($infra_pattern; "i"));
+def turns_hit: ((.errorMessage // "") | tostring | test($turns_pattern));
 def parts($re): ([(.title // "") | match($re)] | .[0] // null)
   | if . == null then null else [.captures[] | .string] end;
 def open_pr($n): ([$pulls[0][] | select((.number | tostring) == $n)] | .[0]) // null;
 def candidate($kind; $pr; $sha):
   {id: (.id | tostring), name: (.title // ""), kind: $kind, prNumber: $pr, sha8: $sha,
    agentType: (.agentType // ""),
-   limit: limit_hit, infra: ((limit_hit | not) and infra_hit),
+   limit: limit_hit, infra: ((limit_hit | not) and infra_hit), turns: turns_hit,
    failedAt: (.completedAt // .updatedAt // ""),
    retryCount: ((.retryCount // 0)
                 | if type == "number" then . else (try tonumber catch 0) end)};
@@ -800,6 +811,7 @@ JQ
     --arg repo "$repo_url" \
     --arg limit_pattern "$LIMIT_ERROR_PATTERN" \
     --arg infra_pattern "$INFRA_ERROR_PATTERN" \
+    --arg turns_pattern "$TURNS_ERROR_PATTERN" \
     "$jq_program" >"$work_dir/candidates.json"
 }
 
@@ -835,14 +847,15 @@ plan_retries() {
   # pending : sous le plafond (une correction en attente bloque la suivante).
   jq -s -c --argjson max "$MAX_RETRIES" --argjson limit_max "$MAX_LIMIT_RETRIES" \
     --argjson delay "$LIMIT_RETRY_DELAY" --argjson infra_max "$MAX_INFRA_RETRIES" \
-    --argjson infra_delay "$INFRA_RETRY_DELAY" '
+    --argjson infra_delay "$INFRA_RETRY_DELAY" --arg turns_reason "$TURNS_REASON" '
     def age: (try (now - (sub("\\.[0-9]+"; "") | fromdateiso8601)) catch null);
     map(. + {count: ([.retryCount, .events] | max)}
         | . + {ceiling: (if .limit then $limit_max elif .infra then $infra_max else $max end),
                wait: (if .limit then $delay elif .infra then $infra_delay else 0 end)}
         | (.failedAt | age) as $age
         | . + {skip:
-            (if .agentType == "pi" then "reprise Pi non qualifiée : session à examiner"
+            (if .turns then $turns_reason
+             elif .agentType == "pi" then "reprise Pi non qualifiée : session à examiner"
              elif .events < 0 then "historique des reprises illisible"
              elif .count >= .ceiling then
                "reprise au plafond : " + (.count | tostring) + " reprises déjà faites"
@@ -853,13 +866,39 @@ plan_retries() {
              else null end)})
     | {eligible: map(select(.skip == null)),
        skipped: map(select(.skip != null) | {id: .name, reason: .skip}),
-       pending: map(select(.agentType != "pi" and (.events < 0 or .count < .ceiling)) | .name),
-       blocked: map(select(.kind == "ticket" and .events >= 0 and .count >= .ceiling)
+       pending: map(select((.turns | not) and .agentType != "pi" and (.events < 0 or .count < .ceiling))
+                    | .name),
+       blocked: map(select(.kind == "ticket" and (.turns or (.events >= 0 and .count >= .ceiling)))
                     | ([.name | match("^\\[([A-Za-z][A-Za-z0-9]*-[0-9]+)\\]")] | .[0].captures[0].string) as $i
                     | {identifier: $i, key: ($i + " " + .id), prUrl: "",
-                       reason: ("tâche Optio en échec, " + (.count | tostring)
-                                + " reprises déjà faites")})}
+                       reason: (if .turns then $turns_reason
+                                else "tâche Optio en échec, " + (.count | tostring) + " reprises déjà faites"
+                                end)})}
   ' "$work_dir/retries.ndjson" >"$work_dir/retries.json"
+  add_draft_blocks
+}
+
+# PLT-603 : l'agent ouvre sa PR en brouillon dès le premier commit. Une PR de kube-ops
+# encore en brouillon quand plus aucun travail du ticket n'est actif est inachevée : le
+# ticket reçoit un commentaire, une fois. Une PR remise en brouillon par une revue a déjà
+# son motif en commentaire : elle est ignorée. Les autres dépôts passent par les reprises.
+add_draft_blocks() {
+  jq -c -n --slurpfile retries "$work_dir/retries.json" --slurpfile tasks "$work_dir/tasks.json" \
+    --slurpfile pulls "$work_dir/pulls.json" --arg repo "$repo_url" "$JQ_COMMON"'
+    ($tasks[0]) as $T
+    | $retries[0]
+    | .blocked += ([$T[]
+        | select(is_main and idle and st != "cancelled" and st != "canceled")
+        | (ident) as $id
+        | select($id != null)
+        | select(any($T[]; ident == $id and (idle | not)) | not)
+        | ((.prNumber // 0) | tostring) as $n
+        | select(any($pulls[0][]; (.number | tostring) == $n and .draft == true))
+        | select(any($T[]; (.title // "") | test("^\\[REVUE PR-" + $n + "[ \\]]")) | not)
+        | {identifier: $id, key: ($id + " brouillon #" + $n), prUrl: (.prUrl // ""),
+           reason: "PR laissée en brouillon par la tâche : travail inachevé, voir « Reste à faire » dans la PR"}]
+      | unique_by(.key))' >"$work_dir/retries.tmp"
+  mv "$work_dir/retries.tmp" "$work_dir/retries.json"
 }
 
 # Les places libres : les revues et corrections reprises passent en premier,
@@ -940,7 +979,7 @@ run_decision() {
             | ((.repoUrl // "") | norm) as $u
             | ([$pulls[0][] | select((.number | tostring) == $n)] | .[0]) as $p
             | (if ($u == "" or $u == ($repo | norm)) and $p != null
-               then .headSha8 = (($p.head.sha // "") | .[0:8])
+               then .headSha8 = (($p.head.sha // "") | .[0:8]) | .draft = ($p.draft == true)
                else .prNumber = null | .prUrl = "" end)
             | .retryPending = (($pending | index($w.name)) != null))' >"$work_dir/work-open.json"; then
     warn "the work list could not be filtered"
