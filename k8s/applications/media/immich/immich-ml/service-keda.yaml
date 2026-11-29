@@ -1,0 +1,17 @@
+# PLT-594 : immich-server ne peut pas poser l'en-tete Host. Cet alias donne au proxy KEDA un
+# hote propre a l'application (l'hote interne du proxy appartient deja a SearXNG, PLT-564).
+apiVersion: v1
+kind: Service
+metadata:
+  name: immich-machine-learning-keda
+  namespace: immich
+  labels:
+    app.kubernetes.io/instance: immich
+    app.kubernetes.io/name: machine-learning
+spec:
+  type: ExternalName
+  externalName: keda-add-ons-http-interceptor-proxy.keda.svc.cluster.local
+  ports:
+    - name: http
+      port: 8080
+      protocol: TCP

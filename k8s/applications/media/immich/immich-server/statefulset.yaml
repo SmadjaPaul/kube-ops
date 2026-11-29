@@ -58,8 +58,9 @@ spec:
                   name: immich-postgresql-app
             - name: IMMICH_CONFIG_FILE
               value: /config/immich-config.yaml
+            # PLT-594 : via le proxy KEDA, qui reveille le machine learning a zero.
             - name: IMMICH_MACHINE_LEARNING_URL
-              value: http://immich-machine-learning:3003
+              value: http://immich-machine-learning-keda:8080
             - name: IMMICH_TELEMETRY_INCLUDE
               value: all
             - name: REDIS_HOSTNAME

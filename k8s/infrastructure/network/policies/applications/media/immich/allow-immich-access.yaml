@@ -39,13 +39,15 @@ spec:
     - ports:
       - port: "6379"
         protocol: TCP
+  # PLT-594 : le machine learning est joint par le proxy KEDA, qui le reveille a zero.
   - toEndpoints:
     - matchLabels:
-        k8s:io.kubernetes.pod.namespace: immich
-        app.kubernetes.io/name: machine-learning
+        k8s:io.kubernetes.pod.namespace: keda
+        app.kubernetes.io/name: http-add-on
+        app.kubernetes.io/component: interceptor
     toPorts:
     - ports:
-      - port: "3003"
+      - port: "8080"
         protocol: TCP
   - toEndpoints:
     - matchLabels:
