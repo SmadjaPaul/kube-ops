@@ -41,3 +41,12 @@ spec:
       metadata:
         scalerAddress: keda-add-ons-http-external-scaler.keda:9090
         interceptorRoute: stirling-pdf
+    # PLT-601 : Velero (fichiers) et Longhorn (allowRecurringJobWhileVolumeDetached: false,
+    # PLT-187) ne copient pas un volume sans pod. Reveil pendant la fenetre de sauvegarde ;
+    # contrat : tests/harness/keda-backup-window-contract-test.sh.
+    - type: cron
+      metadata:
+        timezone: Etc/UTC
+        start: 50 1 * * *
+        end: 45 5 * * *
+        desiredReplicas: "1"
