@@ -8,6 +8,7 @@ resources:
   - trilium-referencegrant.yaml
   - mealie-referencegrant.yaml
   - stirling-pdf-referencegrant.yaml
+  - opencode-referencegrant.yaml
   - sure-referencegrant.yaml
   - romm-referencegrant.yaml
 helmCharts:
