@@ -6,27 +6,28 @@
   },
   "approval": {
     "type": "explicit-operator-risk-acceptance",
-    "scope": "Official Polyfin 0.85.0 private LAN/VPN pilot only",
+    "scope": "Official Polyfin 0.89.2 private LAN/VPN pilot only",
+    "record": "Operator accepted in chat on 2026-11-30 (Europe/Paris): « J'accepte », then « Oui, continue » after the 0.89.2 scan triage (32 CVE, 30 already tracked, 2 new HIGH, fixable ones listed). Recorded by an agent. Evidence: workflow run 46322899587, artifact polyfin-oci-trivy-amd64. Expiry unchanged.",
     "expiresAt": "2026-12-05T23:59:59Z",
     "revocation": "Revoke immediately when an upstream or Debian fix is available, the digest changes, the network perimeter changes, or a new unapproved finding appears."
   },
   "provenance": {
     "model": "upstream-release-and-ghcr-digest",
-    "releaseUrl": "https://github.com/moodiness/polyfin/releases/tag/v0.85.0",
-    "releaseCommit": "765b53d1788c750658ed6c6d70a210e54d02faf5",
-    "manifestListDigest": "sha256:4193cc608ecb94e62a5e9615d57639dbee80acba684823304b61ca130aec92d8",
-    "platformDigest": "sha256:ea4fd8f69ec8a9e893ddb4d41622b660b5387c3d57be54951fc89930db8dde04",
+    "releaseUrl": "https://github.com/moodiness/polyfin/releases/tag/v0.89.2",
+    "releaseCommit": "6924a46d9c7f2237b6bd5ef65adcb3034b5e6bc3",
+    "manifestListDigest": "sha256:3f00dbfae7d33cb04ff76656dc85d3ebe8f271161e4ce0d6cfb7654cef6899f0",
+    "platformDigest": "sha256:f90a48136d8b67f04b4187d6ff3f23d0b901ac40bc4b28240d80722356956f08",
     "cosign": "NOT_VERIFIED_UPSTREAM_SIGNATURE_NOT_FOUND",
     "githubAttestation": "NOT_FOUND",
     "decision": "Official publisher and immutable GHCR digest are verified; no upstream Cosign or GitHub attestation is claimed. Promotion remains bounded by this T2 policy and complete Trivy evidence."
   },
   "image": {
     "repository": "ghcr.io/moodiness/polyfin",
-    "tag": "0.85.0",
-    "digest": "sha256:ea4fd8f69ec8a9e893ddb4d41622b660b5387c3d57be54951fc89930db8dde04",
+    "tag": "0.89.2",
+    "digest": "sha256:f90a48136d8b67f04b4187d6ff3f23d0b901ac40bc4b28240d80722356956f08",
     "platform": "linux/amd64",
-    "upstreamTag": "v0.85.0",
-    "upstreamCommit": "765b53d1788c750658ed6c6d70a210e54d02faf5"
+    "upstreamTag": "v0.89.2",
+    "upstreamCommit": "6924a46d9c7f2237b6bd5ef65adcb3034b5e6bc3"
   },
   "perimeter": {
     "hostname": null,
@@ -76,7 +77,9 @@
     {"id":"CVE-2026-119379","severity":"HIGH","disposition":"temporary-risk-acceptance","rationale":"New SQLite session-changeset finding from the complete CI scan; non-reachability is not proven. Polyfin uses PostgreSQL and no user SQLite database is mounted, but the residual remains explicitly accepted only for the private pilot.","controls":["PostgreSQL application database","No user SQLite database mount","Private LAN/VPN only","No public route","Admission expires 2026-12-05"]},
     {"id":"CVE-2026-124709","severity":"HIGH","disposition":"temporary-risk-acceptance","rationale":"New OpenSSL finding (libssl3t64 and openssl-provider-legacy 3.5.7-1~deb13u2, no Debian fix) from the complete 0.85.0 scan; non-reachability is not proven. Accepted by the operator only for the private pilot while no public route or IPTV/XMLTV source is admitted; revoke on a Debian/upstream fix or perimeter change.","controls":["Private LAN/VPN only","No public route","No IPTV/XMLTV source","Read-only root filesystem","Admission expires 2026-12-05"]},
     {"id":"CVE-2026-85091","severity":"HIGH","disposition":"fixed-required","rationale":"The official image contains zlib with a scanner-recognized fixed status; keep it tracked and reject any future digest where it is affected.","controls":["Complete Trivy scan","Digest-specific admission"]},
-    {"id":"CVE-2026-78661","severity":"HIGH","disposition":"fixed-required","rationale":"The official Polyfin binary contains golang.org/x/net with a scanner-recognized fixed status; keep it tracked and reject any future digest where it is affected.","controls":["Complete Trivy scan","Digest-specific admission"]}
+    {"id":"CVE-2026-78661","severity":"HIGH","disposition":"fixed-required","rationale":"The official Polyfin binary contains golang.org/x/net with a scanner-recognized fixed status; keep it tracked and reject any future digest where it is affected.","controls":["Complete Trivy scan","Digest-specific admission"]},
+    {"id": "CVE-2026-107494", "severity": "HIGH", "disposition": "temporary-risk-acceptance", "rationale": "New in the 0.89.2 scan (libssl3t64, openssl-provider-legacy; Debian fix deferred). Reachability not analysed; accepted by the operator for the private pilot.", "controls": ["Private LAN/VPN perimeter", "Non-root process", "Complete Trivy scan"]},
+    {"id": "CVE-2026-124851", "severity": "HIGH", "disposition": "fixed-required", "rationale": "New in the 0.89.2 scan (libzstd1; Debian fix available, not yet in the official image). Reachability not analysed; accepted by the operator; reject any future digest where it is affected.", "controls": ["Complete Trivy scan", "Digest-specific admission"]}
   ],
   "acceptedFindings": [
     {

@@ -17,7 +17,7 @@ does not remove application data or cache contents.
 The T2 acceptance is machine-checked by
 `.github/polyfin/private-pilot-admission.json` and
 `scripts/polyfin-admission-check.sh`. It is bound to the official upstream
-`ghcr.io/moodiness/polyfin:0.85.0` linux/amd64 digest and expires at
+`ghcr.io/moodiness/polyfin:0.89.2` linux/amd64 digest and expires at
 `2026-12-05T23:59:59Z`. The upstream release and GHCR digest are recorded, but
 no upstream Cosign signature or GitHub artifact attestation was found and none
 is claimed. Trivy output remains complete and visible.
@@ -76,6 +76,28 @@ release up to 0.85.0 adds a subtitle-language allow-list.
 The previous downstream build/backport evidence is historical only. It is
 preserved in closed PR [#1018](https://github.com/SmadjaPaul/kube-ops/pull/1018)
 and is not part of the official-image promotion path.
+
+### Upgrade 0.85.0 to 0.89.2 (proposed, not admitted)
+
+Reason: 0.89.2 reports tracks as downloadable (moodiness/polyfin#1504); Music
+Assistant needs it (PRD-97). Images: `linux/amd64`
+`sha256:f90a48136d8b67f04b4187d6ff3f23d0b901ac40bc4b28240d80722356956f08`,
+index `sha256:3f00dbfae7d33cb04ff76656dc85d3ebe8f271161e4ce0d6cfb7654cef6899f0`
+(release commit `6924a46d9c7f2237b6bd5ef65adcb3034b5e6bc3`). The T2 admission
+still names 0.85.0: the operator must review the complete scan of this digest
+and rebind `.github/polyfin/private-pilot-admission.json` before any merge.
+
+- 18 database migrations (0267 to 0284) run at first start.
+- 0.86.0 stores addon and IPTV addresses encrypted with
+  `POLYFIN_SECRET_KEY`; "Prefer versions the app plays without conversion"
+  turns on.
+- 0.87.0 replaces `sendAppsToSource` with `sendToSource` in the admin API and
+  turns "Start remote plays faster" on. `terraform-provider-polyfin` still
+  reads `sendAppsToSource` (`homelab-infra` `terraform/polyfin`): its plan is
+  expected to fail until the provider follows.
+- 0.88.0 turns the Live TV pause buffer on (disk use on `polyfin-data`).
+- Rollback: reverting the pin does not undo the migrations. Restore the
+  pre-bump Backup into a NEW Cluster (see below).
 
 ## Historical upstream vulnerability baseline — 2026-10-27
 
