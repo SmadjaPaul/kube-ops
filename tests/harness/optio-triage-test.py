@@ -221,6 +221,13 @@ class TriageTest(unittest.TestCase):
         self.run_pass(too_many, [{"id": "PLT-1", "verdict": "split", "subtickets": parts * 3}])
         self.assertEqual(["commentCreate"], self.names(too_many))
 
+    def test_split_refuses_a_verification_subticket(self):
+        world = World([issue("PLT-1")])
+        parts = [{"title": "Partie A", "repo": "kube-ops", "description": "a"},
+                 {"title": "Vérifier le déploiement", "repo": "kube-ops", "description": "b"}]
+        self.run_pass(world, [{"id": "PLT-1", "verdict": "split", "subtickets": parts}])
+        self.assertEqual(["commentCreate"], self.names(world))
+
     def test_split_cannot_smuggle_a_forbidden_zone(self):
         world = World([issue("PLT-1")])
         parts = [{"title": "Lot", "repo": "kube-ops", "description": "Lire le secret."}] * 2

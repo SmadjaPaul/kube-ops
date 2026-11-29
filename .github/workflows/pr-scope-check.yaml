@@ -1,0 +1,44 @@
+name: PR scope check
+
+# PLT-580 : porte de merge, check « pr-scope-check » (scripts/optio/pr-gate.sh).
+# Toute PR : « Part of » exige une ligne « Reste : ». PR de la factory : chemins réservés et taille du diff.
+on:
+  pull_request_target:
+    branches: [main]
+    # edited : une description corrigée rejoue le check sans nouveau commit.
+    types: [opened, synchronize, reopened, ready_for_review, edited]
+  # Requis pour la merge queue : même job, même nom de check (rien à juger, la PR l'a déjà été).
+  merge_group:
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: pr-scope-check-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request_target' }}
+
+jobs:
+  pr-scope-check:
+    name: pr-scope-check
+    runs-on: ubuntu-latest
+    steps:
+      # pull_request_target : le dépôt est celui de la base. Aucun code de la PR n'est lu ni exécuté.
+      - name: Check out the trusted base revision
+        if: github.event_name == 'pull_request_target'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Judge the pull request
+        if: github.event_name == 'pull_request_target'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}" >"$RUNNER_TEMP/pull.json"
+          gh api --paginate "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/files?per_page=100" |
+            jq -s 'add' >"$RUNNER_TEMP/files.json"
+          bash scripts/optio/pr-gate.sh --pull "$RUNNER_TEMP/pull.json" --files "$RUNNER_TEMP/files.json"

@@ -39,7 +39,8 @@
         "required_status_checks": [
           { "context": "v1-contract", "integration_id": 15368 },
           { "context": "workflow-integrity", "integration_id": 15368 },
-          { "context": "docs-required", "integration_id": 15368 }
+          { "context": "docs-required", "integration_id": 15368 },
+          { "context": "pr-scope-check", "integration_id": 15368 }
         ]
       }
     }
