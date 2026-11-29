@@ -1087,6 +1087,102 @@ expect_counter "$dir" retried 1 jq16-multi
 expect_counter "$dir" created 1 jq16-multi
 cases=$((cases + 1))
 
+# --- 18 bis. PLT-603 : garde quota ---------------------------------------------
+
+# quota_case <nom> <âge de l'échec en s> [travaux ajoutés] : un ticket à prendre et une
+# tâche en échec sur le quota ; l'horodatage est relatif à maintenant.
+QUOTA_ERROR='API Error: Request rejected (429) · The Token Plan usage limit has been reached.'
+quota_case() {
+  local d
+  d="$(setup_case "$1" linear-one-ticket.json optio-tasks-empty.json github-pulls-empty.json)"
+  write_tasks "$d" "def ago(\$s): now - \$s | floor | todate;
+    [task(\"q1\"; \"[PLT-801] travail\"; \"failed\") + {errorMessage: \"$QUOTA_ERROR\", completedAt: ago($2)}]
+    + [${3:-}]"
+  printf '%s' "$d"
+}
+
+# check_quota <nom> <créations attendues> <reprises attendues>
+check_quota() {
+  run_dispatch "$dir" --apply
+  expect_rc "$dir" 0 "$1"
+  expect_counter "$dir" created "$2" "$1"
+  expect_counter "$dir" retried "$3" "$1"
+  expect_posts "$dir" "/api/tasks" "$2" "$1"
+  expect_posts "$dir" "/retry" "$3" "$1"
+}
+
+quota_skip() {
+  jq -e --arg text "$1" 'any(.skipped[]; .id == "quota" and (.reason | test($text)))' \
+    <<<"$(actions_of "$dir")" >/dev/null || fail "reason=missing_quota_skip text=$1 actions=$(actions_of "$dir")"
+}
+
+no_quota_skip() {
+  jq -e 'all(.skipped[]; .id != "quota")' <<<"$(actions_of "$dir")" >/dev/null ||
+    fail "reason=unexpected_quota_skip actions=$(actions_of "$dir")"
+}
+
+# Échec récent : ni création, ni reprise d'une tâche pourtant éligible.
+older='task("q0"; "[PLT-800] travail"; "failed") + {errorMessage: "'"$QUOTA_ERROR"'", completedAt: ago(7200)}'
+dir="$(quota_case quota-empty 300 "$older")"
+check_quota quota-empty 0 0
+quota_skip "quota du modèle vide"
+cases=$((cases + 1))
+
+# Le délai passé : un seul lancement, même avec une reprise et un ticket éligibles.
+dir="$(quota_case quota-probe 2400 "$older")"
+check_quota quota-probe 0 1
+quota_skip "un seul lancement"
+cases=$((cases + 1))
+
+# Essai en cours (en file, ou en route depuis peu) : rien de plus.
+for probe in '{state: "queued"}' '{state: "running", startedAt: ago(120)}'; do
+  dir="$(quota_case "quota-flight-$cases" 2400 "task(\"p1\"; \"[PLT-802] essai\"; \"x\") + $probe")"
+  check_quota quota-flight 0 0
+  quota_skip "essai est en cours"
+  cases=$((cases + 1))
+done
+
+# Un agent lancé avant l'échec ne compte pas comme essai.
+dir="$(quota_case quota-before 2400 'task("p1"; "[PLT-802] ancien"; "running") + {startedAt: ago(7200)}')"
+check_quota quota-before 1 0
+cases=$((cases + 1))
+
+# Preuve du retour du quota : un agent lancé après l'échec aboutit ou tient 15 min.
+for proof in '{state: "running", startedAt: ago(1200)}' '{state: "completed", startedAt: ago(600)}'; do
+  dir="$(quota_case "quota-back-$cases" 2400 "task(\"p1\"; \"[PLT-802] essai\"; \"x\") + $proof, $older")"
+  check_quota quota-back 1 1
+  no_quota_skip
+  cases=$((cases + 1))
+done
+
+# Fail-safe : échec oublié après 6 h, date illisible ou future, annulation, ou 429
+# présent seulement dans stderr : la file n'est pas bloquée.
+dir="$(quota_case quota-forgotten 22000)"
+check_quota quota-forgotten 1 1
+no_quota_skip
+for variant in '.completedAt = "pas une date"' '.completedAt = (now + 3600 | floor | todate)' \
+  '.state = "cancelled"' '.errorMessage = "Exit code: 1\n\nAgent stderr (last 8 KB):\nrejected (429) usage limit"'; do
+  dir="$(quota_case "quota-ignored-$cases" 300)"
+  jq ".[0] |= ($variant)" "$dir/optio-tasks.json" >"$dir/tasks.tmp"
+  mv "$dir/tasks.tmp" "$dir/optio-tasks.json"
+  run_dispatch "$dir" --apply
+  expect_counter "$dir" created 1 "quota-ignored: $variant"
+  no_quota_skip
+  cases=$((cases + 1))
+done
+
+# Le budget de la passerelle (429) bloque aussi ; les revues attendent comme le reste.
+dir="$(quota_case quota-gateway 300)"
+jq '.[0].errorMessage = "API Error: Request rejected (429) · budget exceeded"' "$dir/optio-tasks.json" >"$dir/tasks.tmp"
+mv "$dir/tasks.tmp" "$dir/optio-tasks.json"
+jq '. + [{id: "r1", title: "[PLT-803] travail", state: "pr_opened", repoUrl: .[0].repoUrl, prNumber: 42,
+  prUrl: (.[0].repoUrl + "/pull/42"), prChecksStatus: "passing"}]' "$dir/optio-tasks.json" >"$dir/tasks.tmp"
+mv "$dir/tasks.tmp" "$dir/optio-tasks.json"
+cp "$fixture_dir/github-pulls-old-head.json" "$dir/github-pulls.json"
+check_quota quota-gateway 0 0
+expect_counter "$dir" reviews 0 quota-gateway
+cases=$((cases + 1))
+
 # --- 19. PLT-560 : reprises de PR, clôtures, pannes de pod, appels GitHub -----
 
 # add_route <dossier> <fragment> <fichier> : la route passe devant les autres.
