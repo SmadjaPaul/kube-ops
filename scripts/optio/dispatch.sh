@@ -24,6 +24,10 @@
 # PLT-603 : budget par tâche. Une tâche arrêtée par error_max_turns n'est jamais relancée
 # à neuf ; une PR laissée en brouillon n'est pas relue et son ticket est prévenu une fois.
 #
+# PLT-580 : une PR de kube-ops refusée par le seul check « pr-scope-check » (taille,
+# chemin réservé, ligne « Reste : ») ne reçoit ni correction, ni revue, ni reprise : aucun
+# agent ne peut la rendre mergeable. Son ticket est prévenu une fois.
+#
 # Sans --apply, le script n'écrit rien (ni Optio, ni Linear) : il affiche
 # seulement les actions prévues, en JSON. Avec --apply, il les exécute.
 #
@@ -96,6 +100,7 @@ readonly MAX_PAGES=5
 # PLT-580 : tâche de vérification RUNTIME, une par ticket tant qu'elle est active ou
 # terminée depuis moins de 24 h, 3 au plus au total ; 10 candidats lus, 5 verdicts par passage.
 readonly VERIFY_SUFFIX=' vérification RUNTIME'
+readonly SCOPE_CHECK='pr-scope-check'
 readonly VERIFY_REMAINDER='Reste : preuve RUNTIME'
 readonly VERIFY_RECENT=86400
 readonly MAX_VERIFY_TASKS=3
@@ -641,6 +646,98 @@ pr_is_open() {
   jq -e --arg n "$number" 'any(.[]; (.number | tostring) == $n)' "$work_dir/pulls.json" >/dev/null
 }
 
+# --- refus du check de périmètre (PLT-580) --------------------------------------
+
+# Verdict d'une tête de PR, lu dans les checks et les statuts GitHub :
+#   refused  seul pr-scope-check échoue ;
+#   pending  il est rejoué, ou vert après un échec avec d'autres checks en cours : attendre ;
+#   cleared  son dernier passage est vert, un ancien échec reste sur la même tête ;
+#   other    tout autre cas : le comportement ne change pas ;
+#   unknown  lecture impossible : rien n'est créé pour cette PR à ce passage.
+scope_verdict() {
+  local sha=$1 runs
+  scope_result=unknown
+  write_github_headers
+  http_request GET "$GITHUB_REPO_API/commits/$sha/check-runs?per_page=$PER_PAGE" \
+    "$work_dir/github-headers" || return 0
+  runs="$(jq -c --arg name "$SCOPE_CHECK" '
+    def red: .conclusion as $c
+      | ["failure", "timed_out", "cancelled", "action_required", "startup_failure", "stale"]
+      | index($c) != null;
+    if (.check_runs | type) != "array" or .total_count > (.check_runs | length) then error("partial")
+    else
+      ([.check_runs[] | select(.name == $name)] | sort_by(.id)) as $scope
+      | {other: any(.check_runs[]; .name != $name and red),
+         running: any(.check_runs[]; .status != "completed"),
+         latest: (($scope | last) as $l
+                  | if $l == null then "absent" elif $l.status != "completed" then "running"
+                    elif ($l | red) then "red" else "green" end),
+         before: any($scope[]; red)}
+    end' "$HTTP_BODY" 2>/dev/null)" || return 0
+  if jq -e '.other or .latest == "absent" or (.latest == "green" and (.before | not))' \
+    <<<"$runs" >/dev/null; then
+    scope_result=other
+    return 0
+  fi
+  http_request GET "$GITHUB_REPO_API/commits/$sha/status?per_page=$PER_PAGE" \
+    "$work_dir/github-headers" || return 0
+  scope_result="$(jq -r --argjson runs "$runs" '
+    if (.statuses | type) != "array" then "unknown"
+    elif any(.statuses[]; .state == "failure" or .state == "error") then "other"
+    elif $runs.latest == "running" then "pending"
+    elif $runs.latest == "red" then "refused"
+    elif $runs.running or any(.statuses[]; .state == "pending") then "pending"
+    else "cleared" end' "$HTTP_BODY" 2>/dev/null)" || scope_result=unknown
+}
+
+# Seules les PR ouvertes du dépôt principal qui recevraient une correction, ou dont une
+# revue ou correction a échoué, sont lues : les lectures anonymes de GitHub sont comptées.
+check_scope_refusals() {
+  echo '{}' >"$work_dir/scope.json"
+  local number sha
+  while read -r number sha; do
+    [ -n "$sha" ] || continue
+    scope_verdict "$sha"
+    [ "$scope_result" != unknown ] ||
+      warn "the checks of pull request #$number could not be read: nothing is created for it"
+    jq --arg n "$number" --arg v "$scope_result" '.[$n] = $v' "$work_dir/scope.json" \
+      >"$work_dir/scope.tmp"
+    mv "$work_dir/scope.tmp" "$work_dir/scope.json"
+  done < <(jq -r -n --slurpfile tasks "$work_dir/tasks.json" \
+    --slurpfile pulls "$work_dir/pulls.json" --arg repo "$repo_url" "$JQ_COMMON"'
+    [$tasks[0][] | select(is_main)
+     | (if ((.prChecksStatus // "") | ascii_downcase) == "failing" or .conflicts == true
+        then ((.prNumber // ((.prUrl // "") | split("/") | last)) | tostring) else empty end),
+       (select(st == "failed") | (.title // "")
+        | match("^\\[(?:REVUE|CORRIGE) PR-([0-9]+)") | .captures[0].string)]
+    | unique[] as $n
+    | $pulls[0][] | select((.number | tostring) == $n)
+    | $n + " " + (.head.sha // "")')
+}
+
+# Les reprises d'une revue ou d'une correction d'une PR refusée sont retirées, et le
+# ticket de la PR reçoit un seul commentaire.
+drop_scope_refusals() {
+  jq -n --slurpfile retries "$work_dir/retries.json" --slurpfile scope "$work_dir/scope.json" \
+    --slurpfile tasks "$work_dir/tasks.json" --arg repo "$repo_url" "$JQ_COMMON"'
+    ($scope[0]) as $S
+    | def held: ([(.name // "") | match("^\\[(?:REVUE|CORRIGE) PR-([0-9]+)")] | .[0]) as $m
+        | $m != null and ($S[$m.captures[0].string] as $v
+                          | $v == "refused" or $v == "pending" or $v == "unknown");
+    $retries[0]
+    | .eligible |= map(select(held | not))
+    | .blocked += ([$tasks[0][]
+        | select(is_main)
+        | (ident) as $id
+        | select($id != null)
+        | ((.prNumber // ((.prUrl // "") | split("/") | last)) | tostring) as $n
+        | select($S[$n] == "refused")
+        | {identifier: $id, key: ($id + " pr-scope-check #" + $n), prUrl: (.prUrl // ""),
+           reason: "check pr-scope-check refusé : aucune correction ni revue. Lire le journal du check : ajouter la ligne « Reste : » à la description, ou reprendre la PR sur une branche claude/"}]
+      | unique_by(.key))' >"$work_dir/retries.tmp"
+  mv "$work_dir/retries.tmp" "$work_dir/retries.json"
+}
+
 # --- PR d'autres dépôts restées ouvertes (PLT-560) ------------------------------
 
 # Fonctions jq communes aux reprises et aux clôtures.
@@ -1151,6 +1248,7 @@ run_decision() {
   if ! jq -n --slurpfile works "$work_dir/work.json" \
     --slurpfile pulls "$work_dir/pulls.json" \
     --slurpfile retries "$work_dir/retries.json" \
+    --slurpfile scope "$work_dir/scope.json" \
     --arg repo "$repo_url" '
       def norm: (ascii_downcase | sub("/+$"; "") | sub("\\.git$"; "") | sub("/+$"; ""));
       ($retries[0].pending) as $pending
@@ -1161,6 +1259,9 @@ run_decision() {
             | ([$pulls[0][] | select((.number | tostring) == $n)] | .[0]) as $p
             | (if ($u == "" or $u == ($repo | norm)) and $p != null
                then .headSha8 = (($p.head.sha // "") | .[0:8]) | .draft = ($p.draft == true)
+                 | ($scope[0][$n] // "") as $v
+                 | .scopeHold = ($v == "refused" or $v == "pending" or $v == "unknown")
+                 | (if $v == "cleared" then .prChecksStatus = "passing" else . end)
                else .prNumber = null | .prUrl = "" end)
             | .retryPending = (($pending | index($w.name)) != null))' >"$work_dir/work-open.json"; then
     warn "the work list could not be filtered"
@@ -2317,10 +2418,12 @@ main() {
     emit_output
     return 1
   fi
+  check_scope_refusals
   if ! plan_retries; then
     emit_output
     return 1
   fi
+  drop_scope_refusals
   count_places
   if ! run_decision; then
     emit_output
