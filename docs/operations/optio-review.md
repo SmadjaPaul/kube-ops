@@ -35,28 +35,48 @@ Une PR mise en brouillon attend une personne. Une PR corrigée après un refus n
 PR de la factory refusée pour son périmètre : aucun label ni contournement. Paul, ou un agent local, relit le diff,
 le reprend sur une branche `claude/…` et ouvre une nouvelle PR ; les chemins CODEOWNERS restent à Paul.
 
-### Rendre le check requis (une fois, après le merge du workflow)
+### État : check requis
 
-1. Prouver que le check passe sur de vraies PR : une PR de Renovate, une PR hors factory, une PR de la factory.
-2. Une PR ouverte avant le merge n'a pas le check et resterait bloquée. Le déclencher sur chacune (fermer puis
-   rouvrir, ou nouveau commit), puis vérifier que cette commande ne liste rien :
+Depuis le 29/11 vers 22:06 UTC, le ruleset `27341423` de `main` exige `docs-required`, `pr-scope-check`,
+`v1-contract` et `workflow-integrity` (App `15368`). Lecture :
 
-   ```bash
-   gh pr list -R SmadjaPaul/kube-ops --state open --limit 100 --json number,statusCheckRollup \
-     --jq '.[]|select(any(.statusCheckRollup[];.name=="pr-scope-check")|not)|.number'
-   ```
+```bash
+gh api repos/SmadjaPaul/kube-ops/rulesets/27341423 \
+  --jq '.rules[]|select(.type=="required_status_checks").parameters.required_status_checks'
+```
 
-3. Ajouter le seul contexte, sans toucher aux autres règles (jeton administrateur du dépôt) :
+Retour arrière : retirer ce seul contexte, sans toucher aux autres règles (jeton administrateur du dépôt) :
 
-   ```bash
-   gh api repos/SmadjaPaul/kube-ops/rulesets/27341423 |
-     jq '{name,target,enforcement,conditions,bypass_actors,rules}
-         | (.rules[]|select(.type=="required_status_checks").parameters.required_status_checks)
-           |= (. + [{context:"pr-scope-check",integration_id:15368}] | unique_by(.context))' |
-     gh api -X PUT repos/SmadjaPaul/kube-ops/rulesets/27341423 --input -
-   ```
+```bash
+gh api repos/SmadjaPaul/kube-ops/rulesets/27341423 |
+  jq '{name,target,enforcement,conditions,bypass_actors,rules}
+      | (.rules[]|select(.type=="required_status_checks").parameters.required_status_checks)
+        |= map(select(.context!="pr-scope-check"))' |
+  gh api -X PUT repos/SmadjaPaul/kube-ops/rulesets/27341423 --input -
+```
 
-Retour : la même commande avec `map(select(.context!="pr-scope-check"))`.
+### Rejouer le check
+
+Modifier la description de la PR (événement `edited`), sans commit. **Ne pas fermer puis rouvrir** :
+`branch-cleanup.yml` peut supprimer la branche d'une PR fermée sans merge, et Renovate traite une PR fermée
+comme refusée.
+
+```bash
+n=<numéro>
+body=$(gh api "repos/SmadjaPaul/kube-ops/pulls/$n" --jq '.body // ""') &&
+  jq -n --arg b "$body" '{body: ($b + "\n\n<!-- rejeu pr-scope-check -->")}' |
+  gh api -X PATCH "repos/SmadjaPaul/kube-ops/pulls/$n" --input - --silent
+```
+
+Prouvé le 29/11 (22:03-22:06 UTC) sur 13 PR : #2170 (Renovate) et #2181 (factory) en succès, #2152 et #2183
+refusées.
+
+Une PR ouverte sans le check reste bloquée ; cette commande les liste :
+
+```bash
+gh pr list -R SmadjaPaul/kube-ops --state open --limit 100 --json number,statusCheckRollup \
+  --jq '.[]|select(any(.statusCheckRollup[];.name=="pr-scope-check")|not)|.number'
+```
 
 ## Contrôle déterministe
 
