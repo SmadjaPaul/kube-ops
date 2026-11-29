@@ -4,7 +4,7 @@ namespace: agentgateway
 resources:
   - resources.yaml
   - secrets.yaml
-  - pr-triage-key.yaml
+  - eso-k8s-reader-rbac.yaml
   - incident-sentinel-key.yaml
   - optio-key.yaml
   - optio-pi-key.yaml

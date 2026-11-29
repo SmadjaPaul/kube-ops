@@ -24,6 +24,10 @@
 # PLT-603 : budget par tâche. Une tâche arrêtée par error_max_turns n'est jamais relancée
 # à neuf ; une PR laissée en brouillon n'est pas relue et son ticket est prévenu une fois.
 #
+# PLT-580 : une PR de kube-ops refusée par le seul check « pr-scope-check » (taille,
+# chemin réservé, ligne « Reste : ») ne reçoit ni correction, ni revue, ni reprise : aucun
+# agent ne peut la rendre mergeable. Son ticket est prévenu une fois.
+#
 # Sans --apply, le script n'écrit rien (ni Optio, ni Linear) : il affiche
 # seulement les actions prévues, en JSON. Avec --apply, il les exécute.
 #
@@ -96,6 +100,7 @@ readonly MAX_PAGES=5
 # PLT-580 : tâche de vérification RUNTIME, une par ticket tant qu'elle est active ou
 # terminée depuis moins de 24 h, 3 au plus au total ; 10 candidats lus, 5 verdicts par passage.
 readonly VERIFY_SUFFIX=' vérification RUNTIME'
+readonly SCOPE_CHECK='pr-scope-check'
 readonly VERIFY_REMAINDER='Reste : preuve RUNTIME'
 readonly VERIFY_RECENT=86400
 readonly MAX_VERIFY_TASKS=3
@@ -114,7 +119,7 @@ repo_url=$DEFAULT_REPO_URL
 pi_release=""
 pi_admissions='{}'
 pi_credential_id=""
-pi_evidence_task=""
+pi_proofs='{}'
 
 linear_key=""
 optio_token=""
@@ -273,8 +278,18 @@ load_pi_release() {
           bundle: $release.pi.bundles[.factory_profile], image: $release.pi.image
         }}) | from_entries),
         prOnly: [.repos[] | select(.factory_merge == "pr-only") | .name | ascii_downcase],
-        proofTask: (if .pi.evidence.optio == "0.26.4" and .pi.evidence.image == .pi.image
-          and ((.pi.evidence.task // "") | test($uuid)) then .pi.evidence.task else "" end)
+        # Une preuve par dépôt admis : `pi.evidence.<dépôt>` = {optio, image, task}. La forme
+        # historique `pi.evidence` = {optio, image, task} ne vaut que pour un seul dépôt admis.
+        proofs: ((.pi.evidence // {}) as $ev
+          | (if ($ev | type) == "object" and ($ev | has("task")) then
+              (if ($repos | length) == 1 then {($repos[0].name | ascii_downcase): $ev} else {} end)
+            elif ($ev | type) == "object" then
+              ($ev | with_entries(.key |= ascii_downcase))
+            else {} end) as $by
+          | $repos | map((.name | ascii_downcase) as $n | ($by[$n] // {}) as $p
+            | {key: $n, value: (if ($p | type) == "object" and $p.optio == "0.26.4"
+                and $p.image == $release.pi.image and (($p.task // "") | test($uuid))
+              then $p.task else "" end)}) | from_entries)
       }
   ' "$pi_release" 2>/dev/null)"; then
     die_usage "invalid Pi release: expected Atlas repository mapping and pinned image and bundles"
@@ -282,14 +297,16 @@ load_pi_release() {
   pi_admissions="$(jq -c '.admissions' <<<"$release")"
   no_merge_json="$(jq -c --argjson base "$no_merge_json" '($base + .prOnly) | unique' <<<"$release")"
   if [ "$apply_mode" = true ] && [ "$pi_admissions" != '{}' ]; then
-    pi_evidence_task="$(jq -r '.proofTask' <<<"$release")"
+    pi_proofs="$(jq -c '.proofs' <<<"$release")"
     pi_credential_id="${OPTIO_PI_CREDENTIAL_ID:-}"
-    # Une preuve unique ne couvre pas d'autres dépôts ou profils.
-    if [ "$(jq 'length' <<<"$pi_admissions")" != 1 ]; then
-      disable_pi "Pi canary apply admits exactly one repository per release"
-    elif [ -z "$pi_evidence_task" ]; then
-      disable_pi "Pi apply requires a recorded Optio v0.26.4 runtime task"
-    elif ! [[ "$pi_credential_id" =~ $uuid ]]; then
+    # Une preuve ne couvre que son dépôt et son profil : un dépôt sans preuve propre est retiré,
+    # les autres dépôts prouvés restent admis.
+    local missing name
+    missing="$(jq -r 'to_entries[] | select(.value == "") | .key' <<<"$pi_proofs")"
+    for name in $missing; do
+      drop_pi_repo "$name" "Pi apply requires a recorded Optio v0.26.4 runtime task for this repository"
+    done
+    if [ "$pi_admissions" != '{}' ] && ! [[ "$pi_credential_id" =~ $uuid ]]; then
       disable_pi "Pi apply requires OPTIO_PI_CREDENTIAL_ID for the Agentgateway virtual key"
     fi
   fi
@@ -301,7 +318,17 @@ load_pi_release() {
 disable_pi() {
   warn "$*: Pi is disabled for this pass, new tasks stay on Claude Code"
   pi_admissions='{}'
-  pi_evidence_task=""
+  pi_proofs='{}'
+  errors=$((errors + 1))
+}
+
+# Retire un seul dépôt de l'admission Pi ; ses nouvelles tâches restent sur Claude Code.
+drop_pi_repo() {
+  local name=$1
+  shift
+  warn "$* ($name): Pi is disabled for $name in this pass, its new tasks stay on Claude Code"
+  pi_admissions="$(jq -c --arg n "$name" 'del(.[$n])' <<<"$pi_admissions")"
+  pi_proofs="$(jq -c --arg n "$name" 'del(.[$n])' <<<"$pi_proofs")"
   errors=$((errors + 1))
 }
 
@@ -477,40 +504,53 @@ fetch_optio_repos() {
   return 0
 }
 
-# Le UUID de preuve dans la release désigne un vrai canari du même workspace.
+# Chaque UUID de preuve désigne un vrai canari du même workspace, sur son propre dépôt.
 check_pi_evidence() {
-  [ -n "$pi_evidence_task" ] || return 0
-  if ! http_request GET "$api_url/api/tasks/$pi_evidence_task" "$work_dir/optio-headers"; then
-    api_error "Optio" "Pi canary: $HTTP_ERROR"
+  local name task
+  while IFS=$'\t' read -r name task; do
+    [ -n "$name" ] || continue
+    if ! check_pi_repo_evidence "$name" "$task"; then
+      # api_error a déjà compté l'échec.
+      warn "Pi is disabled for $name in this pass, its new tasks stay on Claude Code"
+      pi_admissions="$(jq -c --arg n "$name" 'del(.[$n])' <<<"$pi_admissions")"
+    fi
+  done < <(jq -r 'to_entries[] | select(.value != "") | [.key, .value] | @tsv' <<<"$pi_proofs")
+  return 0
+}
+
+check_pi_repo_evidence() {
+  local name=$1 task=$2
+  if ! http_request GET "$api_url/api/tasks/$task" "$work_dir/optio-headers"; then
+    api_error "Optio" "Pi canary ($name): $HTTP_ERROR"
     return 1
   fi
   local expected
-  if ! expected="$(jq -ce --arg id "$pi_evidence_task" --arg main "$repo_url" --argjson admit "$pi_admissions" '
+  if ! expected="$(jq -ce --arg id "$task" --arg main "$repo_url" --arg name "$name" --argjson admit "$pi_admissions" '
     def norm: (ascii_downcase | sub("/+$"; "") | sub("\\.git$"; ""));
     ($main | norm | sub("[^/]+$"; "")) as $owner
     | .task
     | ((.repoUrl // "") | norm) as $repo
     | (.id == $id and .type == "repo-task" and .agentType == "pi"
       and (.state == "pr_opened" or .state == "completed")
-      and ($repo | startswith($owner) and ($admit[ltrimstr($owner)] != null))
+      and $repo == ($owner + $name) and ($admit[$name] != null)
       and ((.prUrl // "" | ascii_downcase) | startswith($repo + "/pull/")))
-    | if . then $admit[$repo | ltrimstr($owner)] else empty end
+    | if . then $admit[$name] else empty end
   ' "$HTTP_BODY" 2>/dev/null)"; then
-    api_error "Optio" "Pi canary is not a successful repository task with a detected PR in the release"
+    api_error "Optio" "Pi canary ($name) is not a successful task of this repository with a detected PR"
     return 1
   fi
-  if ! http_request GET "$api_url/api/tasks/$pi_evidence_task/logs?search=FACTORY_PI_EVIDENCE&limit=100" "$work_dir/optio-headers"; then
-    api_error "Optio" "Pi canary evidence: $HTTP_ERROR"
+  if ! http_request GET "$api_url/api/tasks/$task/logs?search=FACTORY_PI_EVIDENCE&limit=100" "$work_dir/optio-headers"; then
+    api_error "Optio" "Pi canary evidence ($name): $HTTP_ERROR"
     return 1
   fi
-  if ! jq -e --arg id "$pi_evidence_task" --argjson expected "$expected" '
+  if ! jq -e --arg id "$task" --argjson expected "$expected" '
     (.logs | type) == "array" and any(.logs[];
       (.content // "" | select(startswith("FACTORY_PI_EVIDENCE="))
        | ltrimstr("FACTORY_PI_EVIDENCE=") | fromjson?)
       | .type == "factory_run" and .status == "completed" and .run_id == $id
         and .profile == $expected.profile and .bundle_ref == $expected.bundle)
   ' "$HTTP_BODY" >/dev/null 2>&1; then
-    api_error "Optio" "Pi canary runtime bundle/profile evidence missing or mismatched"
+    api_error "Optio" "Pi canary ($name) runtime bundle/profile evidence missing or mismatched"
     return 1
   fi
 }
@@ -606,6 +646,98 @@ pr_is_open() {
   jq -e --arg n "$number" 'any(.[]; (.number | tostring) == $n)' "$work_dir/pulls.json" >/dev/null
 }
 
+# --- refus du check de périmètre (PLT-580) --------------------------------------
+
+# Verdict d'une tête de PR, lu dans les checks et les statuts GitHub :
+#   refused  seul pr-scope-check échoue ;
+#   pending  il est rejoué, ou vert après un échec avec d'autres checks en cours : attendre ;
+#   cleared  son dernier passage est vert, un ancien échec reste sur la même tête ;
+#   other    tout autre cas : le comportement ne change pas ;
+#   unknown  lecture impossible : rien n'est créé pour cette PR à ce passage.
+scope_verdict() {
+  local sha=$1 runs
+  scope_result=unknown
+  write_github_headers
+  http_request GET "$GITHUB_REPO_API/commits/$sha/check-runs?per_page=$PER_PAGE" \
+    "$work_dir/github-headers" || return 0
+  runs="$(jq -c --arg name "$SCOPE_CHECK" '
+    def red: .conclusion as $c
+      | ["failure", "timed_out", "cancelled", "action_required", "startup_failure", "stale"]
+      | index($c) != null;
+    if (.check_runs | type) != "array" or .total_count > (.check_runs | length) then error("partial")
+    else
+      ([.check_runs[] | select(.name == $name)] | sort_by(.id)) as $scope
+      | {other: any(.check_runs[]; .name != $name and red),
+         running: any(.check_runs[]; .status != "completed"),
+         latest: (($scope | last) as $l
+                  | if $l == null then "absent" elif $l.status != "completed" then "running"
+                    elif ($l | red) then "red" else "green" end),
+         before: any($scope[]; red)}
+    end' "$HTTP_BODY" 2>/dev/null)" || return 0
+  if jq -e '.other or .latest == "absent" or (.latest == "green" and (.before | not))' \
+    <<<"$runs" >/dev/null; then
+    scope_result=other
+    return 0
+  fi
+  http_request GET "$GITHUB_REPO_API/commits/$sha/status?per_page=$PER_PAGE" \
+    "$work_dir/github-headers" || return 0
+  scope_result="$(jq -r --argjson runs "$runs" '
+    if (.statuses | type) != "array" then "unknown"
+    elif any(.statuses[]; .state == "failure" or .state == "error") then "other"
+    elif $runs.latest == "running" then "pending"
+    elif $runs.latest == "red" then "refused"
+    elif $runs.running or any(.statuses[]; .state == "pending") then "pending"
+    else "cleared" end' "$HTTP_BODY" 2>/dev/null)" || scope_result=unknown
+}
+
+# Seules les PR ouvertes du dépôt principal qui recevraient une correction, ou dont une
+# revue ou correction a échoué, sont lues : les lectures anonymes de GitHub sont comptées.
+check_scope_refusals() {
+  echo '{}' >"$work_dir/scope.json"
+  local number sha
+  while read -r number sha; do
+    [ -n "$sha" ] || continue
+    scope_verdict "$sha"
+    [ "$scope_result" != unknown ] ||
+      warn "the checks of pull request #$number could not be read: nothing is created for it"
+    jq --arg n "$number" --arg v "$scope_result" '.[$n] = $v' "$work_dir/scope.json" \
+      >"$work_dir/scope.tmp"
+    mv "$work_dir/scope.tmp" "$work_dir/scope.json"
+  done < <(jq -r -n --slurpfile tasks "$work_dir/tasks.json" \
+    --slurpfile pulls "$work_dir/pulls.json" --arg repo "$repo_url" "$JQ_COMMON"'
+    [$tasks[0][] | select(is_main)
+     | (if ((.prChecksStatus // "") | ascii_downcase) == "failing" or .conflicts == true
+        then ((.prNumber // ((.prUrl // "") | split("/") | last)) | tostring) else empty end),
+       (select(st == "failed") | (.title // "")
+        | match("^\\[(?:REVUE|CORRIGE) PR-([0-9]+)") | .captures[0].string)]
+    | unique[] as $n
+    | $pulls[0][] | select((.number | tostring) == $n)
+    | $n + " " + (.head.sha // "")')
+}
+
+# Les reprises d'une revue ou d'une correction d'une PR refusée sont retirées, et le
+# ticket de la PR reçoit un seul commentaire.
+drop_scope_refusals() {
+  jq -n --slurpfile retries "$work_dir/retries.json" --slurpfile scope "$work_dir/scope.json" \
+    --slurpfile tasks "$work_dir/tasks.json" --arg repo "$repo_url" "$JQ_COMMON"'
+    ($scope[0]) as $S
+    | def held: ([(.name // "") | match("^\\[(?:REVUE|CORRIGE) PR-([0-9]+)")] | .[0]) as $m
+        | $m != null and ($S[$m.captures[0].string] as $v
+                          | $v == "refused" or $v == "pending" or $v == "unknown");
+    $retries[0]
+    | .eligible |= map(select(held | not))
+    | .blocked += ([$tasks[0][]
+        | select(is_main)
+        | (ident) as $id
+        | select($id != null)
+        | ((.prNumber // ((.prUrl // "") | split("/") | last)) | tostring) as $n
+        | select($S[$n] == "refused")
+        | {identifier: $id, key: ($id + " pr-scope-check #" + $n), prUrl: (.prUrl // ""),
+           reason: "check pr-scope-check refusé : aucune correction ni revue. Lire le journal du check : ajouter la ligne « Reste : » à la description, ou reprendre la PR sur une branche claude/"}]
+      | unique_by(.key))' >"$work_dir/retries.tmp"
+  mv "$work_dir/retries.tmp" "$work_dir/retries.json"
+}
+
 # --- PR d'autres dépôts restées ouvertes (PLT-560) ------------------------------
 
 # Fonctions jq communes aux reprises et aux clôtures.
@@ -620,6 +752,10 @@ def epoch: (try (sub("\\.[0-9]+"; "") | fromdateiso8601) catch null);
 def ident: ([(.title // "") | match("^\\[([A-Za-z][A-Za-z0-9]*-[0-9]+)\\]")] | .[0])
   | if . == null then null else .captures[0].string end;
 def tagged($id): ((. // "") | test("[\\(\\[]" + $id + "[\\)\\]]"; "i"));
+# Filtre Linear pour des identifiants (« PLT-1 ») : « and » croise équipe et numéro ;
+# en clés voisines dans un élément de « or », Linear rend aussi des tickets non demandés.
+def issue_filter: map(split("-")) | group_by(.[0])
+  | {"or": map({"and": [{team: {key: {eq: .[0][0]}}}, {number: {in: map(.[1] | tonumber)}}]})};
 '
 
 # Une PR ouverte appartient à une tâche de ticket quand c'est sa PR, ou quand une
@@ -828,6 +964,89 @@ JQ
     "$jq_program" >"$work_dir/candidates.json"
 }
 
+# Une tâche de ticket n'est reprise que si son ticket peut encore être travaillé : un
+# échec ancien reste dans Optio après que le ticket est fini, en revue, retiré de la
+# factory ou bloqué. L'état est lu ici, par lots de 50 tickets au plus.
+# shellcheck disable=SC2016
+linear_retry_query='query OptioRetry($filter: IssueFilter!) {
+  issues(filter: $filter, first: 50) {
+    nodes {
+      identifier
+      state { type name }
+      labels { nodes { name } }
+      assignee { id }
+      relations(first: 50) { nodes { type relatedIssue { identifier state { type name } } } }
+      inverseRelations(first: 50) { nodes { type issue { identifier state { type name } } } }
+    }
+  }
+}'
+
+# Écrit retry-tickets.json : les tickets lus. Un lot illisible n'ajoute rien, et ses
+# tâches ne sont pas reprises à ce passage. D'une réponse, seuls les tickets demandés
+# par son lot sont gardés.
+fetch_retry_tickets() {
+  echo '[]' >"$work_dir/retry-tickets.json"
+  jq -c "$JQ_COMMON"'[.[] | select(.kind == "ticket")
+          | .name | match("^\\[([A-Za-z][A-Za-z0-9]*-[0-9]+)\\]") | .captures[0].string
+          | ascii_upcase]
+         | unique | . as $all | range(0; length; 50) as $i | $all[$i:$i + 50]
+         | {ids: ., filter: issue_filter}' \
+    --arg repo "$repo_url" "$work_dir/candidates.json" >"$work_dir/retry-batches.ndjson" || return 1
+  local batch
+  while IFS= read -r batch; do
+    [ -n "$batch" ] || continue
+    jq --arg q "$linear_retry_query" '{query: $q, variables: {filter: .filter}}' \
+      <<<"$batch" >"$work_dir/retry-request.json"
+    linear_send "$work_dir/retry-request.json" || continue
+    jq --slurpfile old "$work_dir/retry-tickets.json" --argjson batch "$batch" \
+      '$old[0] + [(.data.issues.nodes // [])[]
+                  | select(.identifier as $id | $batch.ids | index($id))]' \
+      "$HTTP_BODY" >"$work_dir/retry-tickets.tmp" || return 1
+    mv "$work_dir/retry-tickets.tmp" "$work_dir/retry-tickets.json"
+  done <"$work_dir/retry-batches.ndjson"
+}
+
+# Ajoute « ticket » à chaque candidat : la raison de ne pas le reprendre, ou null.
+# Jamais de reprise si le ticket est assigné, en attente (label) ou bloqué. Une tâche
+# de code exige wip:optio et un état à faire ou « In Progress » ; une vérification
+# exige un état à faire, sans label wip:.
+mark_retry_tickets() {
+  jq --slurpfile tickets "$work_dir/retry-tickets.json" --arg suffix "$VERIFY_SUFFIX" '
+    def lc: ascii_downcase;
+    def finished: . == "completed" or . == "canceled" or . == "cancelled" or . == "duplicate";
+    map(. as $c
+      | if .kind != "ticket" then . + {ticket: null} else
+          ($c.name | match("^\\[([A-Za-z][A-Za-z0-9]*-[0-9]+)\\]") | .captures[0].string
+           | ascii_upcase) as $id
+          | ($c.name | startswith(($c.name | split("]")[0]) + "]" + $suffix)) as $verify
+          | ([$tickets[0][] | select(.identifier == $id)] | .[0]) as $t
+          | . + {ticket:
+              (if $t == null then "état du ticket Linear illisible"
+               else
+                 (($t.state.type // "") | lc) as $type
+                 | ($t.state.name // "") as $name
+                 | ([($t.labels.nodes // [])[] | (.name // "") | lc]) as $labels
+                 | ([($t.relations.nodes // [])[] | select((.type // "") | lc | . == "blockedby" or . == "blocked_by")
+                     | .relatedIssue]
+                    + [($t.inverseRelations.nodes // [])[] | select((.type // "") | lc == "blocks") | .issue]
+                    | map(select(. != null and ((.state.type // "") | lc | finished | not)) | .identifier)
+                    | unique) as $open
+                 | if ($type == "backlog" or $type == "unstarted"
+                       or ($type == "started" and $name == "In Progress" and ($verify | not))) | not
+                   then "ticket Linear " + $name
+                   elif $t.assignee != null then "ticket Linear assigné"
+                   elif any($labels[]; . == "needs-operator" or . == "différé" or startswith("attend:"))
+                   then "ticket Linear en attente (label)"
+                   elif ($open | length) > 0 then "ticket Linear bloqué par " + ($open | join(", "))
+                   elif $verify then
+                     (if any($labels[]; startswith("wip:")) then "ticket Linear réservé (label wip:)" else null end)
+                   elif ($labels | index("wip:optio")) == null then "ticket Linear sans le label wip:optio"
+                   else null end
+               end)}
+        end)' <"$work_dir/candidates.json" >"$work_dir/candidates.tmp" || return 1
+  mv "$work_dir/candidates.tmp" "$work_dir/candidates.json"
+}
+
 # Le nombre de reprises vient de l'historique de la tâche : Optio v0.26.4
 # n'incrémente pas retryCount quand une tâche de dépôt est reprise par l'API.
 # Sans historique lisible, la tâche n'est pas reprise.
@@ -837,6 +1056,11 @@ plan_retries() {
     errors=$((errors + 1))
     return 1
   fi
+  if ! fetch_retry_tickets || ! mark_retry_tickets; then
+    warn "the tickets of the failed tasks could not be checked: nothing is retried"
+    errors=$((errors + 1))
+    echo '[]' >"$work_dir/candidates.json"
+  fi
   : >"$work_dir/retries.ndjson"
   local entry id count
   while IFS= read -r entry; do
@@ -844,7 +1068,8 @@ plan_retries() {
     id="$(jq -r '.id' <<<"$entry")"
     count=-1
     # La reprise Pi native existe mais le retry reste désactivé avant preuve runtime.
-    if [ "$(jq -r '.agentType' <<<"$entry")" != pi ]; then
+    # Un ticket qui ne peut plus être travaillé : son historique n'est pas lu.
+    if [ "$(jq -r '.agentType' <<<"$entry")" != pi ] && [ "$(jq -r '.ticket // ""' <<<"$entry")" = "" ]; then
       if ! http_request GET "$api_url/api/tasks/$id/events" "$work_dir/optio-headers"; then
         api_error "Optio" "$HTTP_ERROR"
       elif ! jq -e '(.events? | type) == "array"' "$HTTP_BODY" >/dev/null 2>&1; then
@@ -867,7 +1092,8 @@ plan_retries() {
                wait: (if .limit then $delay elif .infra then $infra_delay else 0 end)}
         | (.failedAt | age) as $age
         | . + {skip:
-            (if .turns then $turns_reason
+            (if .ticket != null then .ticket + " : pas de reprise"
+             elif .turns then $turns_reason
              elif .agentType == "pi" then "reprise Pi non qualifiée : session à examiner"
              elif .events < 0 then "historique des reprises illisible"
              elif .count >= .ceiling then
@@ -879,9 +1105,9 @@ plan_retries() {
              else null end)})
     | {eligible: map(select(.skip == null)),
        skipped: map(select(.skip != null) | {id: .name, reason: .skip}),
-       pending: map(select((.turns | not) and .agentType != "pi" and (.events < 0 or .count < .ceiling))
+       pending: map(select(.ticket == null and (.turns | not) and .agentType != "pi" and (.events < 0 or .count < .ceiling))
                     | .name),
-       blocked: map(select(.kind == "ticket" and (.turns or (.events >= 0 and .count >= .ceiling)))
+       blocked: map(select(.kind == "ticket" and .ticket == null and (.turns or (.events >= 0 and .count >= .ceiling)))
                     | ([.name | match("^\\[([A-Za-z][A-Za-z0-9]*-[0-9]+)\\]")] | .[0].captures[0].string) as $i
                     | {identifier: $i, key: ($i + " " + .id), prUrl: "",
                        reason: (if .turns then $turns_reason
@@ -1028,6 +1254,7 @@ run_decision() {
   if ! jq -n --slurpfile works "$work_dir/work.json" \
     --slurpfile pulls "$work_dir/pulls.json" \
     --slurpfile retries "$work_dir/retries.json" \
+    --slurpfile scope "$work_dir/scope.json" \
     --arg repo "$repo_url" '
       def norm: (ascii_downcase | sub("/+$"; "") | sub("\\.git$"; "") | sub("/+$"; ""));
       ($retries[0].pending) as $pending
@@ -1038,6 +1265,9 @@ run_decision() {
             | ([$pulls[0][] | select((.number | tostring) == $n)] | .[0]) as $p
             | (if ($u == "" or $u == ($repo | norm)) and $p != null
                then .headSha8 = (($p.head.sha // "") | .[0:8]) | .draft = ($p.draft == true)
+                 | ($scope[0][$n] // "") as $v
+                 | .scopeHold = ($v == "refused" or $v == "pending" or $v == "unknown")
+                 | (if $v == "cleared" then .prChecksStatus = "passing" else . end)
                else .prNumber = null | .prUrl = "" end)
             | .retryPending = (($pending | index($w.name)) != null))' >"$work_dir/work-open.json"; then
     warn "the work list could not be filtered"
@@ -1142,14 +1372,12 @@ plan_followups() {
   jq -n --slurpfile closures "$work_dir/closure-candidates.json" \
     --slurpfile resumes "$work_dir/resumes.json" \
     --slurpfile retries "$work_dir/retries.json" \
-    --arg q "$linear_followup_query" '
+    --arg q "$linear_followup_query" --arg repo "$repo_url" "$JQ_COMMON"'
     ([$closures[0][], $resumes[0].blocked[], $resumes[0].ready[], $retries[0].blocked[]
       | .identifier | ascii_upcase]
      | unique | .[0:30]) as $ids
     | if ($ids | length) == 0 then empty else
-        {query: $q, variables: {filter: {"or":
-          ($ids | map(split("-")) | group_by(.[0])
-           | map({team: {key: {eq: .[0][0]}}, number: {in: map(.[1] | tonumber)}}))}}}
+        {query: $q, variables: {filter: ($ids | issue_filter)}}
       end' >"$work_dir/followup-request.json"
   [ -s "$work_dir/followup-request.json" ] || return 0
   # Une lecture impossible n'arrête pas le passage : l'erreur est comptée.
@@ -2184,11 +2412,7 @@ main() {
     emit_output
     return 1
   fi
-  if ! check_pi_evidence; then
-    # api_error a déjà compté l'échec.
-    warn "Pi is disabled for this pass, new tasks stay on Claude Code"
-    pi_admissions='{}'
-  fi
+  check_pi_evidence
   fetch_optio_repos
   if ! fetch_pr_state; then
     emit_output
@@ -2198,10 +2422,12 @@ main() {
     emit_output
     return 1
   fi
+  check_scope_refusals
   if ! plan_retries; then
     emit_output
     return 1
   fi
+  drop_scope_refusals
   count_places
   if ! run_decision; then
     emit_output

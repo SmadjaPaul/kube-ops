@@ -1,0 +1,39 @@
+# PLT-602: media/polyfin-data is USEFUL data (Polyfin server configuration;
+# users and watch state live in the CNPG cluster polyfin-db). The backup
+# contract requires one application-level offsite copy, so the file-system
+# backup covers the durable volume 'data' of the Polyfin pod (its rebuildable
+# /data/cache travels with the volume, bounded by the 20Gi claim). The FS
+# backup is driven by this Schedule, not by a Pod annotation, so the Polyfin
+# manifest stays untouched. Snapshots are disabled (no CSI fallback on
+# Proxmox CSI), and the Longhorn offsite recurring job stays the safety net
+# of the whole volume.
+apiVersion: velero.io/v1
+kind: Schedule
+metadata:
+  name: velero-daily-polyfin
+  namespace: velero
+  labels:
+    backup-tier: daily
+    backup-app: polyfin
+spec:
+  # Outside the busy 02:00 Media burst and after the 03:17 Longhorn offsite
+  # job, so the node-agent can produce a completed PodVolumeBackup.
+  schedule: "45 4 * * *"
+  template:
+    includedNamespaces:
+      - media
+    orLabelSelectors:
+      - matchLabels:
+          app.kubernetes.io/name: polyfin
+    includedResources:
+      - '*'
+    excludedResources:
+      - events
+      - storageclasses.storage.k8s.io
+    # Kopia file-system backup of the pod volumes: the PVC 'data'
+    # (media/polyfin-data) and the bounded /tmp scratch. The radios ConfigMap
+    # volume is never copied (Velero skips ConfigMap volumes).
+    defaultVolumesToFsBackup: true
+    snapshotVolumes: false
+    storageLocation: r2
+    ttl: 336h

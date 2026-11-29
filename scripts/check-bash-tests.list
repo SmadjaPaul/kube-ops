@@ -19,6 +19,7 @@ tests/harness/mastra-factory-promotion-test.sh
 tests/harness/arc-gitops-contract-test.sh
 tests/harness/invoice-backup-test.sh
 tests/harness/restic-backup-contract-test.sh
+tests/harness/polyfin-backup-coverage-contract-test.sh
 tests/harness/aiostreams-staged-contract-test.sh
 tests/harness/fleet-public-route-contract-test.sh
 tests/harness/aiostreams-sqlite-restore-test.sh
@@ -73,6 +74,7 @@ tests/harness/optio-clusterwide-exclusion-test.sh
 tests/harness/optio-metrics-contract-test.sh
 tests/harness/optio-select-actions-test.sh
 tests/harness/optio-pr-scope-check-test.sh
+tests/harness/optio-pr-gate-test.sh
 tests/harness/optio-dispatch-test.sh
 tests/harness/optio-triage-test.sh
 tests/harness/optio-factory-report-test.sh
@@ -86,3 +88,4 @@ tests/harness/immich-ml-keda-scale-to-zero-contract-test.sh
 tests/harness/keda-backup-window-contract-test.sh
 tests/harness/optio-pi-prerequisites-test.sh
 tests/harness/optio-pi-image-test.sh
+tests/harness/gitleaks-scan-test.sh

@@ -90,17 +90,18 @@ Le planificateur accepte un fichier local `--pi-release`. Il part de l'export
 | `pi.image` | Référence OCI de l'image de pod Optio dérivée, épinglée par `@sha256:<digest>` |
 | `pi.bundles` | Objet qui associe chaque profil admis à la référence OCI épinglée de son bundle |
 | `pi.admit` | Noms des dépôts autorisés à démarrer de nouvelles tâches d'implémentation en Pi. Comparaison insensible à la casse |
-| `pi.evidence` | Pour `--apply` avec une liste non vide, renseigner `optio: "0.26.4"`, `image` identique à `pi.image` et `task` avec l'UUID de la tâche canari qui a prouvé l'exécution |
+| `pi.evidence` | Pour `--apply`, une preuve par dépôt admis : `pi.evidence.<dépôt>` = `{optio: "0.26.4", image, task}`, `image` identique à `pi.image`, `task` l'UUID de la tâche canari de ce dépôt. La forme historique `pi.evidence` = `{optio, image, task}` ne vaut que si un seul dépôt est admis |
 
 L'essai à blanc détaille `agentType: "pi"`, profil, image et bundle des tâches admises. Une release invalide
-arrête le passage avant tout appel réseau : ses exceptions de merge humain sont illisibles. En mode écriture, une
-preuve absente, illisible ou non conforme, un `OPTIO_PI_CREDENTIAL_ID` absent ou plusieurs dépôts admis désactivent
-Pi pour le passage : les nouvelles tâches restent sur Claude Code (y compris celles du dépôt admis, qui ne pourront
-plus passer en Pi), les autres actions continuent, `errors` augmente et le code de sortie vaut 1. Avant toute
-écriture, le dispatcher relit le UUID auprès d'Optio : la tâche du même espace doit utiliser Pi,
-viser l'unique dépôt admis, être dans l'état `pr_opened` ou `completed` et avoir une PR détectée. Le dispatcher
-relit également le journal `FACTORY_PI_EVIDENCE` via l'API Optio et exige le même identifiant de tâche, profil et
-digest de bundle. Une preuve unique ne permet pas d'admettre plusieurs dépôts. Le digest de l'image réellement
+arrête le passage avant tout appel réseau : ses exceptions de merge humain sont illisibles. En mode écriture, un
+`OPTIO_PI_CREDENTIAL_ID` absent désactive Pi pour tout le passage. Un dépôt admis dont la preuve est absente,
+illisible ou non conforme est retiré seul : ses nouvelles tâches restent sur Claude Code, les dépôts prouvés gardent
+Pi, les autres actions continuent, `errors` augmente et le code de sortie vaut 1. Avant toute
+écriture, le dispatcher relit chaque UUID auprès d'Optio : la tâche du même espace doit utiliser Pi,
+viser exactement le dépôt dont elle est la preuve, être dans l'état `pr_opened` ou `completed` et avoir une PR
+détectée. Le dispatcher relit également le journal `FACTORY_PI_EVIDENCE` via l'API Optio et exige le même
+identifiant de tâche, le profil et le digest de bundle de ce dépôt. La preuve d'un dépôt ne vaut jamais pour un autre,
+même de profil identique. Le digest de l'image réellement
 chargée reste une preuve externe à relever depuis `status.containerStatuses[].imageID` du pod ; l'API de tâche
 Optio ne fournit pas cette attestation. Le dispatcher envoie
 `agentType: "pi"`, `metadata.agentOptions.piModel` et
@@ -142,7 +143,7 @@ L'export Atlas peut ajouter des exceptions de merge humain, y compris pour les t
    [Sélection du credential](https://github.com/jonwiggins/optio/blob/v0.26.4/apps/api/src/services/pi-provider-secrets.ts)
 4. Créer manuellement une tâche Pi canari bornée sur un pod neuf. Vérifier la sélection du profil, le bundle,
    le résultat natif visible dans Optio et l'appel Agentgateway. Reporter le UUID et le digest observé dans la
-   release externe où seul le dépôt canari est admis. Comparer le
+   release externe, sous `pi.evidence.<dépôt>`. Comparer le
    plan du dispatch sans `--apply` avec l'état réel avant la première écriture.
 
 Les nouvelles revues, corrections CI et reprises de PR restent sur Claude. Les reprises d'une tâche Claude
@@ -212,7 +213,11 @@ tâches créées à la main ni le triage. Retour arrière : revert du commit.
    par Optio est comptée et n'arrête pas les suivantes. Si le nom
    `[IDENTIFIANT]`, `[REVUE PR-N <sha8>]` ou `[CORRIGE PR-N k]` existe déjà, le script s'abstient et
    l'écarte avec la raison.
-6. **Les reprises** — une tâche de ticket échouée sans PR est reprise, quel que soit son dépôt. Une revue ou une
+6. **Les reprises** — une tâche de ticket échouée sans PR est reprise, quel que soit son dépôt. Le ticket doit
+   encore être à travailler (requête Linear `OptioRetry`) : non assigné, sans `Needs-operator`, `Différé` ni
+   `attend:*`, sans bloqueur ouvert ; tâche de code avec `wip:optio` et état à faire ou « In Progress » ;
+   vérification RUNTIME à faire, sans label `wip:`. Sinon, ou si le ticket est illisible : aucune reprise, aucun
+   commentaire. Une revue ou une
    correction de kube-ops est reprise seulement si `errorMessage` contient `usage limit` ou `429`, si la PR est
    ouverte (même tête pour une revue ; pour une correction, la plus récente d'une PR encore en échec ou en
    conflit). La même règle vaut pour une panne de pod (`Timed out waiting for pod`, `Pod needs recovery`,
@@ -297,6 +302,23 @@ Optio v0.26.4 expose un plafond **par dépôt**, pas par tâche : `maxTurnsCodin
 [worker](https://github.com/jonwiggins/optio/blob/v0.26.4/apps/api/src/workers/task-worker.ts)). Un tour n'est pas
 une requête : les sous-agents ajoutent des requêtes. Valeur proposée pour l'essai : `maxTurnsCoding` 150 sur chaque
 dépôt (réglages du dépôt dans Optio). Ce commit ne change pas ce réglage. Retour : revenir à la valeur précédente.
+
+## Refus du check `pr-scope-check` (PLT-580)
+
+Aucun agent ne rend mergeable une PR refusée par ce seul check (taille, chemin réservé, ligne « Reste : »). Pour les
+PR ouvertes de kube-ops qui recevraient une correction, ou dont une revue ou correction a échoué, le dispatch lit les
+checks et les statuts de la tête sur GitHub, sans jeton.
+
+| Tête | Effet |
+|---|---|
+| seul `pr-scope-check` est en échec, même avec un conflit | ni correction, ni revue, ni reprise ; un commentaire sur le ticket |
+| il tourne encore, ou il est redevenu vert pendant que d'autres checks tournent | rien à ce passage |
+| il est redevenu vert (description corrigée), l'ancien échec reste | la PR est traitée comme verte : revue |
+| un autre check ou statut est en échec, ou le check est absent | règles habituelles |
+| lecture impossible (quota anonyme : 60 appels par heure) | rien pour cette PR à ce passage, avertissement |
+
+Les reprises `[REPRISE …]` ne concernent que les autres dépôts, qui n'ont pas ce check. Après la correction de la
+description, la revue part au passage suivant. Une PR refusée et laissée en brouillon n'est pas relue.
 
 ## Vérification RUNTIME (PLT-580)
 

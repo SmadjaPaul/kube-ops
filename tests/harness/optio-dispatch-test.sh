@@ -187,6 +187,43 @@ done <"$dir/routes.tsv"
 case "$body_content" in
   *OptioFollowUp*) response="linear-followup.json" ;;
   *OptioVerify*) response="linear-verify.json" ;;
+  *OptioRetry*)
+    response="linear-retry.json"
+    # Sans fixture, chaque ticket demandé est encore à travailler.
+    if [ ! -f "$dir/$response" ]; then
+      response="linear-retry-default.json"
+      printf '%s' "$body_content" | jq '{data: {issues: {nodes: [
+        .variables.filter.or[] | (if has("and") then (.and | add) else . end)
+        | .team.key.eq as $k | .number.in[]
+        | {identifier: "\($k)-\(.)", state: {type: "started", name: "In Progress"},
+           labels: {nodes: [{name: "wip:optio"}]}}]}}}' >"$dir/$response"
+    fi
+    # Un faux Linear applique le filtre à ses tickets, comme observé le 29/11 : dans un
+    # élément de « or », les clés voisines s'additionnent (union) ; seul « and » les
+    # croise. 50 tickets au plus, les plus récents d'abord. linear-leak.json : des
+    # tickets non demandés, ajoutés à la première réponse.
+    if [ -f "$dir/linear-universe.json" ]; then
+      response="linear-retry-universe.json"
+      leak='[]'
+      if [ -f "$dir/linear-leak.json" ] && [ ! -f "$dir/leak.done" ]; then
+        leak="$(cat "$dir/linear-leak.json")"
+        : >"$dir/leak.done"
+      fi
+      printf '%s' "$body_content" | jq --slurpfile all "$dir/linear-universe.json" --argjson leak "$leak" '
+        def leaf($t):
+          to_entries[]
+          | if .key == "team" then ($t.identifier | split("-")[0]) == .value.key.eq
+            elif .key == "number" then
+              (($t.identifier | split("-")[1] | tonumber) as $n | .value.in | index($n)) != null
+            else error("filtre non simulé : " + .key) end;
+        def element($t):
+          if has("and") then all(.and[]; all(leaf($t); .)) else any(leaf($t); .) end;
+        .variables.filter as $f
+        | [$all[0][] | . as $t | select(any($f.or[]; element($t)))]
+        | sort_by(.identifier | split("-")[1] | tonumber) | reverse | .[0:50]
+        | {data: {issues: {nodes: (. + $leak)}}}' >"$dir/$response"
+    fi
+    ;;
   *OptioNote* | *OptioDone* | *OptioFlag*) response="linear-write.json" ;;
 esac
 
@@ -261,6 +298,8 @@ setup_case() {
   cp "$fixture_dir/api-error.json" "$dir/api-error.json"
   cp "$fixture_dir/optio-repos.json" "$dir/optio-repos.json"
   cp "$fixture_dir/optio-events-empty.json" "$dir/optio-events.json"
+  printf '{"total_count":0,"check_runs":[]}\n' >"$dir/github-check-runs.json"
+  printf '{"statuses":[]}\n' >"$dir/github-status.json"
   : >"$dir/calls.log"
   : >"$dir/argv.log"
   : >"$dir/headers.log"
@@ -273,6 +312,8 @@ setup_case() {
   {
     printf '%s\n' 'POST https://api.linear.app/graphql linear.json'
     printf '%s\n' 'GET https://api.github.com/repos/smadjapaul/kube-ops/pulls github-pulls.json'
+    printf '%s\n' 'GET /check-runs?per_page= github-check-runs.json'
+    printf '%s\n' 'GET /status?per_page= github-status.json'
     printf '%s\n' 'GET /main/docs/operations/optio-intake.md intake.md'
     printf '%s\n' 'GET /api/pull-requests optio-prs.json'
     printf '%s\n' 'POST /retry optio-retry.json'
@@ -920,6 +961,45 @@ jq -e '
   fail "reason=invalid_pi_api_payload"
 cases=$((cases + 1))
 
+# Plusieurs dépôts admis : chacun exige sa propre preuve ; un dépôt sans preuve retombe seul sur Claude.
+# Fixe `dir` et `RC` dans le shell courant (pas de substitution de commande).
+pi_multi_case() {
+  local name=$1 repo=$2 evidence=$3
+  dir="$(setup_case "$name" linear-one-ticket.json optio-tasks-empty.json github-pulls-empty.json)"
+  set_repo "$dir" "$repo"
+  pi_release_fixture agent-harness | jq --argjson ev "$evidence" '.pi.admit = ["agent-harness", "Atlas"]
+    | .pi.evidence = ($ev | if has("task") then . + {image: $image} else map_values(. + {image: $image}) end)' \
+    --arg image "ghcr.io/test/worker@sha256:$(printf '%064d' 1)" >"$dir/release.json"
+  printf 'GET /api/tasks/00000000-0000-4000-8000-000000000001/logs?search=FACTORY_PI_EVIDENCE&limit=100 evidence.json\n' >>"$dir/routes.tsv"
+  printf 'GET /api/tasks/00000000-0000-4000-8000-000000000001 proof.json\n' >>"$dir/routes.tsv"
+  jq -n --arg repo "$HARNESS" '{task: {id: "00000000-0000-4000-8000-000000000001",
+    type: "repo-task", repoUrl: $repo, agentType: "pi", state: "completed",
+    prUrl: ($repo | sub("\\.git$"; "") | . + "/pull/107")}}' >"$dir/proof.json"
+  jq -n --arg bundle "$(jq -r '.pi.bundles.harness' "$dir/release.json")" '
+    {logs: [{content: ("FACTORY_PI_EVIDENCE=" + ({type: "factory_run", status: "completed",
+       run_id: "00000000-0000-4000-8000-000000000001", profile: "harness", bundle_ref: $bundle} | tojson))}]}' \
+    >"$dir/evidence.json"
+  OPTIO_PI_CREDENTIAL_ID=00000000-0000-4000-8000-000000000002 \
+    run_dispatch "$dir" --apply --pi-release "$dir/release.json"
+}
+proof='{"optio": "0.26.4", "task": "00000000-0000-4000-8000-000000000001"}'
+pi_multi_case pi-multi-proven agent-harness "{\"agent-harness\": $proof}"
+expect_rc "$dir" 1 pi-multi-proven
+jq -e '.agentType == "pi"' <<<"$(body_of "$dir" "/api/tasks")" >/dev/null ||
+  fail "reason=pi_multi_proven_repo_not_pi"
+grep -Fq 'Pi is disabled for atlas' "$dir/err" || fail "reason=pi_multi_unproven_repo_kept"
+pi_multi_case pi-multi-unproven Atlas "{\"agent-harness\": $proof}"
+expect_claude_fallback "$dir" pi-multi-unproven
+# La preuve d'un autre dépôt ne vaut pas pour celui-ci.
+pi_multi_case pi-multi-borrowed Atlas "{\"Atlas\": $proof}"
+expect_claude_fallback "$dir" pi-multi-borrowed
+grep -Fq 'Pi canary (atlas) is not a successful task of this repository' "$dir/err" ||
+  fail "reason=pi_borrowed_proof_accepted"
+# La forme historique à une preuve n'admet pas deux dépôts.
+pi_multi_case pi-multi-legacy agent-harness "$proof"
+expect_claude_fallback "$dir" pi-multi-legacy
+cases=$((cases + 1))
+
 dir="$(setup_case pi-invalid-release linear-one-ticket.json optio-tasks-empty.json github-pulls-empty.json)"
 pi_release_fixture agent-harness | jq '.pi.bundles.harness = "ghcr.io/test/bundle:latest"' >"$dir/release.json"
 run_dispatch "$dir" --pi-release "$dir/release.json"
@@ -1416,6 +1496,10 @@ dir="$(merged_case closure-part-of started contributes)"
 run_dispatch "$dir" --apply
 expect_writes "$dir" 1 0 closure-part-of
 expect_posts "$dir" "/cancel" 1 closure-part-of
+# La lecture de suivi croise elle aussi équipe et numéro.
+followup_body="$(grep -l 'query OptioFollowUp' "$dir"/body.[0-9]* | head -n 1)"
+jq -e '.variables.filter == {"or": [{"and": [{team: {key: {eq: "PLT"}}}, {number: {in: [552]}}]}]}' \
+  "$followup_body" >/dev/null || fail "reason=followup_filter_not_and body=$(cat "$followup_body")"
 # Sans lien connu, dépôt privé : preuve seule ; ligne Fixes lisible : Done.
 dir="$(merged_case closure-private started none)"
 run_dispatch "$dir" --apply
@@ -2007,6 +2091,198 @@ dir="$(verdict_case verdict-attention 'OPTIO_VERIF={"verdict":"proven","comment"
 run_dispatch "$dir" --apply
 expect_writes "$dir" 1 1 verdict-attention
 expect_posts "$dir" "/cancel" 1 verdict-attention
+cases=$((cases + 1))
+
+# --- reprise d'une tâche de ticket : le ticket doit rester à travailler ---------
+
+# retry_case <nom> <titre de la tâche> <expression jq appliquée au ticket PLT-900>
+retry_case() {
+  local dir
+  dir="$(setup_case "$1" linear-empty.json optio-tasks-failed.json github-pulls-empty.json)"
+  jq --arg t "$2" '.[0].title = $t' "$dir/optio-tasks.json" >"$dir/tasks.tmp"
+  mv "$dir/tasks.tmp" "$dir/optio-tasks.json"
+  jq -n '{identifier: "PLT-900", state: {type: "started", name: "In Progress"},
+    labels: {nodes: [{name: "wip:optio"}]}, assignee: null} | '"$3"'
+    | {data: {issues: {nodes: [.]}}}' >"$dir/linear-retry.json"
+  printf '%s' "$dir"
+}
+
+check_retry() {
+  local name=$1 dir=$2 want=$3 reason=${4:-}
+  run_dispatch "$dir" --apply
+  expect_rc "$dir" 0 "$name"
+  expect_counter "$dir" retried "$want" "$name"
+  expect_posts "$dir" "/retry" "$want" "$name"
+  if [ -n "$reason" ]; then
+    jq -e --arg r "$reason : pas de reprise" 'any(.skipped[]; .reason == $r)' \
+      <<<"$(actions_of "$dir")" >/dev/null ||
+      fail "reason=missing_ticket_skip case=$name actions=$(actions_of "$dir")"
+    # Aucune lecture d'historique ni aucun commentaire pour un ticket écarté.
+    grep -q '/events' "$dir/calls.log" && fail "reason=history_read case=$name"
+    [[ "$(count_bodies "$dir" 'mutation OptioNote')" == 0 ]] ||
+      fail "reason=comment_posted case=$name"
+  fi
+  cases=$((cases + 1))
+}
+
+code='[PLT-900] reproduction'
+verify='[PLT-900] vérification RUNTIME'
+todo='.state = {type: "unstarted", name: "Todo"}'
+blocked='.inverseRelations = {nodes: [{type: "blocks", issue: {identifier: "PLT-901", state: {type: "unstarted"}}}]}'
+
+check_retry retry-in-progress "$(retry_case retry-in-progress "$code" '.')" 1
+check_retry retry-todo "$(retry_case retry-todo "$code" "$todo")" 1
+check_retry retry-done "$(retry_case retry-done "$code" '.state = {type: "completed", name: "Done"}')" \
+  0 'ticket Linear Done'
+check_retry retry-canceled \
+  "$(retry_case retry-canceled "$code" '.state = {type: "canceled", name: "Canceled"}')" \
+  0 'ticket Linear Canceled'
+check_retry retry-review "$(retry_case retry-review "$code" '.state.name = "In Review"')" \
+  0 'ticket Linear In Review'
+check_retry retry-released "$(retry_case retry-released "$code" "$todo | .labels.nodes = []")" \
+  0 'ticket Linear sans le label wip:optio'
+check_retry retry-blocked "$(retry_case retry-blocked "$code" "$todo | $blocked")" \
+  0 'ticket Linear bloqué par PLT-901'
+check_retry retry-unblocked \
+  "$(retry_case retry-unblocked "$code" "$blocked"' | .inverseRelations.nodes[0].issue.state.type = "completed"')" 1
+check_retry retry-waiting \
+  "$(retry_case retry-waiting "$code" '.labels.nodes += [{name: "Needs-operator"}]')" \
+  0 'ticket Linear en attente (label)'
+check_retry retry-assigned "$(retry_case retry-assigned "$code" '.assignee = {id: "u"}')" \
+  0 'ticket Linear assigné'
+check_retry retry-unknown "$(retry_case retry-unknown "$code" '.identifier = "PLT-1"')" \
+  0 'état du ticket Linear illisible'
+check_retry retry-verify "$(retry_case retry-verify "$verify" "$todo | .labels.nodes = []")" 1
+check_retry retry-verify-blocked \
+  "$(retry_case retry-verify-blocked "$verify" "$todo | .labels.nodes = [] | $blocked")" \
+  0 'ticket Linear bloqué par PLT-901'
+check_retry retry-verify-started \
+  "$(retry_case retry-verify-started "$verify" '.labels.nodes = []')" 0 'ticket Linear In Progress'
+
+# Linear en erreur : aucune reprise, erreur comptée.
+dir="$(retry_case retry-linear-error "$code" '.')"
+printf '500\n' >"$dir/linear-retry.json.status"
+run_dispatch "$dir" --apply
+expect_rc "$dir" 1 retry-linear-error
+expect_counter "$dir" retried 0 retry-linear-error
+expect_posts "$dir" "/retry" 0 retry-linear-error
+cases=$((cases + 1))
+
+# --- 19 bis. PLT-580 : refus du seul check pr-scope-check ---------------------
+
+# check_runs <dossier> <programme jq> : les checks de la tête de la PR 42.
+check_runs() {
+  jq -n 'def run($id; $name; $conclusion): {id: $id, name: $name, conclusion: $conclusion,
+      status: (if $conclusion == null then "in_progress" else "completed" end)};
+    ('"$2"') as $r | {total_count: ($r | length), check_runs: $r}' >"$1/github-check-runs.json"
+}
+
+scope_red='run(1; "pr-scope-check"; "failure")'
+
+# scope_case <nom> <checks> <corrections> <revues> <avis> [filtre du travail]
+scope_case() {
+  local name=$1
+  dir="$(setup_case "$name" linear-empty.json optio-tasks-empty.json github-pulls-new-head.json)"
+  write_tasks "$dir" "[task(\"s1\"; \"[PLT-552] travail\"; \"pr_opened\") | with_pr(42)
+    | .prChecksStatus = \"failing\" | ${6:-.}]"
+  followup "$dir" started none "" 42
+  check_runs "$dir" "$2"
+  run_dispatch "$dir" --apply
+  expect_rc "$dir" 0 "$name"
+  expect_counter "$dir" fixes "$3" "$name"
+  expect_counter "$dir" reviews "$4" "$name"
+  expect_counter "$dir" notices "$5" "$name"
+  expect_posts "$dir" "/api/tasks" "$(($3 + $4))" "$name"
+  cases=$((cases + 1))
+}
+
+scope_case scope-only "[$scope_red, run(2; \"v1-contract\"; \"success\")]" 0 0 1
+grep -hq 'pr-scope-check refusé' "$dir"/body.* || fail "reason=missing_scope_notice"
+scope_case scope-conflict "[$scope_red]" 0 0 1 '.conflicts = true'
+scope_case scope-others-running "[$scope_red, run(2; \"v1-contract\"; null)]" 0 0 1
+scope_case scope-running "[run(1; \"pr-scope-check\"; null)]" 0 0 0
+scope_case scope-and-other "[$scope_red, run(2; \"v1-contract\"; \"failure\")]" 1 0 0
+scope_case scope-absent '[run(2; "v1-contract"; "failure")]' 1 0 0
+scope_case scope-green-only '[run(1; "pr-scope-check"; "success"), run(2; "v1-contract"; "success")]' 1 0 0
+# Description corrigée : le nouveau passage est vert, l'ancien échec reste sur la tête.
+scope_case scope-cleared "[$scope_red, run(3; \"pr-scope-check\"; \"success\")]" 0 1 0
+
+# Un statut de commit en échec n'est pas le périmètre : la correction reste.
+dir="$(setup_case scope-status linear-empty.json optio-tasks-pr-failing.json github-pulls-new-head.json)"
+check_runs "$dir" "[$scope_red]"
+printf '{"statuses":[{"context":"autre","state":"failure"}]}\n' >"$dir/github-status.json"
+run_dispatch "$dir" --apply
+expect_counter "$dir" fixes 1 scope-status
+cases=$((cases + 1))
+
+# Checks illisibles (quota GitHub anonyme) : rien n'est créé, sans erreur.
+dir="$(setup_case scope-unreadable linear-empty.json optio-tasks-pr-failing.json github-pulls-new-head.json)"
+printf '403\n' >"$dir/github-check-runs.json.status"
+run_dispatch "$dir" --apply
+expect_rc "$dir" 0 scope-unreadable
+expect_counter "$dir" fixes 0 scope-unreadable
+expect_posts "$dir" "/api/tasks" 0 scope-unreadable
+cases=$((cases + 1))
+
+# Une correction ou une revue arrêtée par le forfait n'est pas reprise sur une PR refusée.
+for variant in "refused 0 $scope_red" 'other 1 run(2; "v1-contract"; "failure")'; do
+  read -r label want run <<<"$variant"
+  for kind in "CORRIGE PR-42 1" "REVUE PR-42 bbbb2222"; do
+    name="scope-retry-$label-${kind%% *}"
+    dir="$(setup_case "$name" linear-empty.json optio-tasks-empty.json github-pulls-new-head.json)"
+    write_tasks "$dir" "[task(\"s1\"; \"[PLT-552] travail\"; \"pr_opened\") | with_pr(42) | .prChecksStatus = \"failing\",
+      task(\"sr\"; \"[$kind]\"; \"failed\")
+        + {errorMessage: \"API Error: 429 usage limit exceeded\", completedAt: \"2026-01-01T00:00:00.000Z\"}]"
+    check_runs "$dir" "[$run]"
+    run_dispatch "$dir" --apply
+    expect_counter "$dir" retried "$want" "$name"
+    expect_posts "$dir" "/retry" "$want" "$name"
+    cases=$((cases + 1))
+  done
+done
+
+# Le filtre Linear croise équipe et numéro (« and ») : plus de 50 tickets dans
+# l'équipe, deux équipes, un ticket demandé non rendu.
+universe_ticket='def ticket($id): {identifier: $id, state: {type: "started", name: "In Progress"},
+  labels: {nodes: [{name: "wip:optio"}]}, assignee: null};'
+
+skipped_unread() {
+  jq -e --arg id "$2" 'any(.skipped[]; .id == $id
+    and .reason == "état du ticket Linear illisible : pas de reprise")' \
+    <<<"$(actions_of "$1")" >/dev/null
+}
+
+dir="$(setup_case retry-two-teams linear-empty.json optio-tasks-empty.json github-pulls-empty.json)"
+write_tasks "$dir" '[("PLT-483", "PLT-600", "PRD-483", "PLT-999") as $id
+  | task($id; "[" + $id + "] reproduction"; "failed")]'
+jq -n "$universe_ticket"' [ticket("PLT-483"), ticket("PRD-483"), ticket("PRD-600"),
+  (range(556; 607) | ticket("PLT-\(.)"))]' >"$dir/linear-universe.json"
+run_dispatch "$dir" --apply --slots 10
+expect_rc "$dir" 0 retry-two-teams
+for id in PLT-483 PLT-600 PRD-483; do
+  grep -q "/api/tasks/$id/retry" "$dir/calls.log" ||
+    fail "reason=missing_retry case=retry-two-teams id=$id actions=$(actions_of "$dir")"
+done
+expect_posts "$dir" "/retry" 3 retry-two-teams
+skipped_unread "$dir" "[PLT-999] reproduction" ||
+  fail "reason=missing_unread_skip case=retry-two-teams actions=$(actions_of "$dir")"
+cases=$((cases + 1))
+
+# Deux lots (51 tickets). PLT-1050, demandé par le second, n'est pas rendu par lui ;
+# le premier le rend sans l'avoir demandé : cette réponse n'autorise aucune reprise.
+dir="$(setup_case retry-unrequested linear-empty.json optio-tasks-empty.json github-pulls-empty.json)"
+write_tasks "$dir" '[range(1000; 1051) | task("t\(.)"; "[PLT-\(.)] reproduction"; "failed")]'
+jq -n "$universe_ticket"' [range(1000; 1050) | ticket("PLT-\(.)")]' >"$dir/linear-universe.json"
+jq -n "$universe_ticket"' [ticket("PLT-1050")]' >"$dir/linear-leak.json"
+run_dispatch "$dir" --apply --slots 60
+expect_rc "$dir" 0 retry-unrequested
+[[ "$(count_bodies "$dir" 'query OptioRetry')" == 2 ]] ||
+  fail "reason=unexpected_batches case=retry-unrequested"
+expect_posts "$dir" "/retry" 50 retry-unrequested
+grep -q "/api/tasks/t1050/retry" "$dir/calls.log" &&
+  fail "reason=unrequested_ticket_authorized_retry case=retry-unrequested"
+skipped_unread "$dir" "[PLT-1050] reproduction" ||
+  fail "reason=missing_unread_skip case=retry-unrequested actions=$(actions_of "$dir")"
 cases=$((cases + 1))
 
 # --- 20. le script n'écrit pas dans le dépôt ----------------------------------
