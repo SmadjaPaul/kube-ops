@@ -1,0 +1,32 @@
+# PLT-453: read access of the store k8s-agentgateway to the generated consumer keys of this
+# namespace (same file name as in auth and database/pg-shared-homelab).
+# Layer 1 of the store k8s-agentgateway: `get` on the named Secrets only. The sentinel MUST stay
+# (an empty resourceNames list would grant every Secret of the namespace, spec F4).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: eso-k8s-agentgateway-reader
+  namespace: agentgateway
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [get]
+    resourceNames:
+      - eso-k8s-sentinel-none   # never remove: an empty list would grant all Secrets
+      - llm-arc-runners-agent-harness--sentinel   # PLT-453: incident-sentinel source (incident-sentinel-key.yaml)
+      - llm-optio   # PLT-339: Optio source (optio-key.yaml)
+      - llm-optio--pi   # PLT-542: Optio Pi tasks source (optio-pi-key.yaml)
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: eso-k8s-agentgateway-reader
+  namespace: agentgateway
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: eso-k8s-agentgateway-reader
+subjects:
+  - kind: ServiceAccount
+    name: eso-k8s-agentgateway-reader
+    namespace: external-secrets

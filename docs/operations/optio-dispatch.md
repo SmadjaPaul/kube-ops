@@ -27,7 +27,7 @@ bash scripts/optio/dispatch.sh --apply     # exécution
 | `OPTIO_WORKSPACE_ID` | variable du travail | en-tête `x-workspace-id` |
 | `OPTIO_DISPATCH_LOCK_FILE` | variable du travail | fichier de verrou local (défaut `$TMPDIR/optio-dispatch.lock`) |
 
-Options : `--apply`, `--slots N` (places d'agent, 5 par défaut), `--instructions FILE`,
+Options : `--apply`, `--slots N` (places d'agent, 8 par défaut), `--instructions FILE`,
 `--select-actions FILE`, `--api-url URL`, `--repo-url URL`, `--pi-release FILE`.
 
 Les secrets ne passent jamais en argument : ils sont écrits dans un fichier d'en-têtes en mode 600, lu par
@@ -90,17 +90,18 @@ Le planificateur accepte un fichier local `--pi-release`. Il part de l'export
 | `pi.image` | Référence OCI de l'image de pod Optio dérivée, épinglée par `@sha256:<digest>` |
 | `pi.bundles` | Objet qui associe chaque profil admis à la référence OCI épinglée de son bundle |
 | `pi.admit` | Noms des dépôts autorisés à démarrer de nouvelles tâches d'implémentation en Pi. Comparaison insensible à la casse |
-| `pi.evidence` | Pour `--apply` avec une liste non vide, renseigner `optio: "0.26.4"`, `image` identique à `pi.image` et `task` avec l'UUID de la tâche canari qui a prouvé l'exécution |
+| `pi.evidence` | Pour `--apply`, une preuve par dépôt admis : `pi.evidence.<dépôt>` = `{optio: "0.26.4", image, task}`, `image` identique à `pi.image`, `task` l'UUID de la tâche canari de ce dépôt. La forme historique `pi.evidence` = `{optio, image, task}` ne vaut que si un seul dépôt est admis |
 
 L'essai à blanc détaille `agentType: "pi"`, profil, image et bundle des tâches admises. Une release invalide
-arrête le passage avant tout appel réseau : ses exceptions de merge humain sont illisibles. En mode écriture, une
-preuve absente, illisible ou non conforme, un `OPTIO_PI_CREDENTIAL_ID` absent ou plusieurs dépôts admis désactivent
-Pi pour le passage : les nouvelles tâches restent sur Claude Code (y compris celles du dépôt admis, qui ne pourront
-plus passer en Pi), les autres actions continuent, `errors` augmente et le code de sortie vaut 1. Avant toute
-écriture, le dispatcher relit le UUID auprès d'Optio : la tâche du même espace doit utiliser Pi,
-viser l'unique dépôt admis, être dans l'état `pr_opened` ou `completed` et avoir une PR détectée. Le dispatcher
-relit également le journal `FACTORY_PI_EVIDENCE` via l'API Optio et exige le même identifiant de tâche, profil et
-digest de bundle. Une preuve unique ne permet pas d'admettre plusieurs dépôts. Le digest de l'image réellement
+arrête le passage avant tout appel réseau : ses exceptions de merge humain sont illisibles. En mode écriture, un
+`OPTIO_PI_CREDENTIAL_ID` absent désactive Pi pour tout le passage. Un dépôt admis dont la preuve est absente,
+illisible ou non conforme est retiré seul : ses nouvelles tâches restent sur Claude Code, les dépôts prouvés gardent
+Pi, les autres actions continuent, `errors` augmente et le code de sortie vaut 1. Avant toute
+écriture, le dispatcher relit chaque UUID auprès d'Optio : la tâche du même espace doit utiliser Pi,
+viser exactement le dépôt dont elle est la preuve, être dans l'état `pr_opened` ou `completed` et avoir une PR
+détectée. Le dispatcher relit également le journal `FACTORY_PI_EVIDENCE` via l'API Optio et exige le même
+identifiant de tâche, le profil et le digest de bundle de ce dépôt. La preuve d'un dépôt ne vaut jamais pour un autre,
+même de profil identique. Le digest de l'image réellement
 chargée reste une preuve externe à relever depuis `status.containerStatuses[].imageID` du pod ; l'API de tâche
 Optio ne fournit pas cette attestation. Le dispatcher envoie
 `agentType: "pi"`, `metadata.agentOptions.piModel` et
@@ -142,7 +143,7 @@ L'export Atlas peut ajouter des exceptions de merge humain, y compris pour les t
    [Sélection du credential](https://github.com/jonwiggins/optio/blob/v0.26.4/apps/api/src/services/pi-provider-secrets.ts)
 4. Créer manuellement une tâche Pi canari bornée sur un pod neuf. Vérifier la sélection du profil, le bundle,
    le résultat natif visible dans Optio et l'appel Agentgateway. Reporter le UUID et le digest observé dans la
-   release externe où seul le dépôt canari est admis. Comparer le
+   release externe, sous `pi.evidence.<dépôt>`. Comparer le
    plan du dispatch sans `--apply` avec l'état réel avant la première écriture.
 
 Les nouvelles revues, corrections CI et reprises de PR restent sur Claude. Les reprises d'une tâche Claude
@@ -159,6 +160,34 @@ Seuls les travaux qui consomment un agent comptent : `pending`, `queued`, `provi
 inconnu. `pr_opened`, `needs_attention`, `waiting_on_deps` et les états terminés ne prennent aucune place. Les
 places libres sont servies dans cet ordre : reprises de revue et de correction, reprises de PR d'autres dépôts,
 nouvelles revues, nouvelles corrections, reprises de ticket, nouveaux tickets.
+
+## Garde quota (PLT-603)
+
+Quota vide, un lancement ne produit que des 429 : 430 réponses 429 relevées le 29/11, et une relance de PLT-483 sur
+un quota vide. Le dispatch déduit l'état du quota de `GET /api/tasks`, sans appel au modèle, sans clé et sans appel
+réseau de plus.
+
+**Signal** : une tâche `failed` dont `errorMessage`, avant `Agent stderr`, contient `usage limit` ou `rejected (429)`.
+La date est `completedAt` (repli `updatedAt`). La plus récente compte.
+
+| Âge du dernier échec | Effet |
+|---|---|
+| moins de 30 min | aucun lancement : ni tâche, ni revue, ni correction, ni reprise, ni vérification |
+| 30 min à 6 h | un lancement à la fois (essai) ; rien tant qu'un essai est en file ou tourne depuis moins de 15 min |
+| 30 min à 6 h, et un agent lancé après l'échec a abouti ou tourne depuis 15 min | normal |
+| plus de 6 h, aucun échec, ou état illisible | normal |
+
+Annulations, clôtures, verdicts et commentaires Linear continuent. L'action écartée apparaît dans `skipped` avec
+`id` `quota` ; la raison est aussi écrite sur stderr. Le code de retour ne change pas.
+
+**La file ne reste pas bloquée** : un échec est oublié après 6 h (la fenêtre du forfait est de 5 h) ; une date
+illisible ou située plus de 5 min dans le futur est ignorée ; si le calcul échoue, la garde est sautée.
+
+Limites : les messages ne donnent pas l'heure de retour du quota, le délai est donc fixe. Une tâche reprise perd son
+`errorMessage` : si elle portait le seul échec connu, la garde s'ouvre au passage suivant. Optio v0.26.4 passe en
+`pr_opened`, sans message, une tâche en échec qui a une PR : ce 429 n'est pas vu. Les échecs Pi (`Pi run aborted`) et
+les travaux hors `/api/tasks` (Job planifié, agent persistant) ne sont ni lus ni retenus. La garde ne couvre ni les
+tâches créées à la main ni le triage. Retour arrière : revert du commit.
 
 ## Ce que fait un passage
 
@@ -178,13 +207,17 @@ nouvelles revues, nouvelles corrections, reprises de ticket, nouveaux tickets.
    Une tâche `needs_attention` est aussi annulée quand elle est sans objet : revue ou correction terminée
    (« did not open a pull request »), ou tâche de ce dépôt dont la PR est fermée ou mergée. Son état est relu
    avant l'annulation. Tout autre motif (agent bloqué, CI en échec sur une PR ouverte) reste visible.
-   Le sélecteur ne reçoit que les PR ouvertes : une PR fermée ne prend aucune des 5 places de revue ou de
+   Le sélecteur ne reçoit que les PR ouvertes : une PR fermée ne prend aucune des 8 places de revue ou de
    correction (PLT-537).
 5. **Une création à la fois** — la liste des travaux est relue avant chaque création. Une création refusée
    par Optio est comptée et n'arrête pas les suivantes. Si le nom
    `[IDENTIFIANT]`, `[REVUE PR-N <sha8>]` ou `[CORRIGE PR-N k]` existe déjà, le script s'abstient et
    l'écarte avec la raison.
-6. **Les reprises** — une tâche de ticket échouée sans PR est reprise, quel que soit son dépôt. Une revue ou une
+6. **Les reprises** — une tâche de ticket échouée sans PR est reprise, quel que soit son dépôt. Le ticket doit
+   encore être à travailler (requête Linear `OptioRetry`) : non assigné, sans `Needs-operator`, `Différé` ni
+   `attend:*`, sans bloqueur ouvert ; tâche de code avec `wip:optio` et état à faire ou « In Progress » ;
+   vérification RUNTIME à faire, sans label `wip:`. Sinon, ou si le ticket est illisible : aucune reprise, aucun
+   commentaire. Une revue ou une
    correction de kube-ops est reprise seulement si `errorMessage` contient `usage limit` ou `429`, si la PR est
    ouverte (même tête pour une revue ; pour une correction, la plus récente d'une PR encore en échec ou en
    conflit). La même règle vaut pour une panne de pod (`Timed out waiting for pod`, `Pod needs recovery`,
@@ -243,13 +276,78 @@ pas d'état `started` ou si Linear refuse l'écriture, un avertissement est écr
 `--apply`, rien n'est écrit. Si la tâche échoue sans PR, le triage remet le ticket en Todo (orphelin, voir
 [optio-triage.md](optio-triage.md)). La fermeture reste celle de la section suivante et du triage : Done sur preuve.
 
+## Budget par tâche (PLT-603)
+
+Mesure du 29/11 : médiane 64 requêtes par tâche, p90 163 ; PLT-483 a fait 396 requêtes, `error_max_turns`, puis
+deux relances.
+
+* **Consigne** (code, AUTRE-DEPOT, SANS-MERGE) : 150 requêtes au plus, plus petite tranche d'abord, PR en brouillon
+  dès le premier commit, `gh pr ready` quand le travail est vérifié, 2 sous-agents au plus. C'est une consigne : le
+  script ne compte pas les requêtes. Les consignes de revue, correction, reprise et vérification ne changent pas.
+* **Pas de relance à neuf** : une tâche de ticket en échec `error_max_turns` n'est pas reprise ; le ticket reçoit un
+  commentaire, une fois. Une reprise de PR (`[REPRISE …]`) arrêtée de même n'est pas recréée sur la même tête. Les
+  corrections (3 au plus) et les vérifications (3 au plus) gardent leur règle.
+* **Brouillon** : une PR en brouillon n'est jamais relue. Quand plus aucun travail du ticket n'est actif, le ticket
+  reçoit un commentaire, une fois (kube-ops : pas de revue `[REVUE PR-N …]` existante ; autres dépôts : la PR n'est
+  pas reprise). La suite est un geste humain.
+* **Limite connue** : Optio v0.26.4 passe en `pr_opened`, sans message d'erreur, toute tâche en échec qui a une PR.
+  Une tâche coupée (429, budget) après l'ouverture du brouillon n'est donc pas reprise : elle donne ce commentaire.
+
+### Plafond dur (réglage Optio, hors Git)
+
+Optio v0.26.4 expose un plafond **par dépôt**, pas par tâche : `maxTurnsCoding` (défaut 250) et `maxTurnsReview`
+(défaut 30), de 1 à 10000, passés à `claude --max-turns`
+([constantes](https://github.com/jonwiggins/optio/blob/v0.26.4/packages/shared/src/constants.ts),
+[route des dépôts](https://github.com/jonwiggins/optio/blob/v0.26.4/apps/api/src/routes/repos.ts),
+[worker](https://github.com/jonwiggins/optio/blob/v0.26.4/apps/api/src/workers/task-worker.ts)). Un tour n'est pas
+une requête : les sous-agents ajoutent des requêtes. Valeur proposée pour l'essai : `maxTurnsCoding` 150 sur chaque
+dépôt (réglages du dépôt dans Optio). Ce commit ne change pas ce réglage. Retour : revenir à la valeur précédente.
+
+## Refus du check `pr-scope-check` (PLT-580)
+
+Aucun agent ne rend mergeable une PR refusée par ce seul check (taille, chemin réservé, ligne « Reste : »). Pour les
+PR ouvertes de kube-ops qui recevraient une correction, ou dont une revue ou correction a échoué, le dispatch lit les
+checks et les statuts de la tête sur GitHub, sans jeton.
+
+| Tête | Effet |
+|---|---|
+| seul `pr-scope-check` est en échec, même avec un conflit | ni correction, ni revue, ni reprise ; un commentaire sur le ticket |
+| il tourne encore, ou il est redevenu vert pendant que d'autres checks tournent | rien à ce passage |
+| il est redevenu vert (description corrigée), l'ancien échec reste | la PR est traitée comme verte : revue |
+| un autre check ou statut est en échec, ou le check est absent | règles habituelles |
+| lecture impossible (quota anonyme : 60 appels par heure) | rien pour cette PR à ce passage, avertissement |
+
+Les reprises `[REPRISE …]` ne concernent que les autres dépôts, qui n'ont pas ce check. Après la correction de la
+description, la revue part au passage suivant. Une PR refusée et laissée en brouillon n'est pas relue.
+
+## Vérification RUNTIME (PLT-580)
+
+Le triage remet en Todo, sans `wip:optio`, un ticket dont la PR mergée est « Part of » ou sans ligne `Fixes`
+prouvée, avec le commentaire « Reste : preuve RUNTIME ». Le dispatch ne le prend pas par la requête d'entrée
+(`wip:optio`) et le refuserait de toute façon (« travail existant »). Une seconde requête Linear,
+`OptioVerify`, lit les tickets Backlog ou Todo qui portent ce commentaire.
+
+* Création : une tâche `[PLT-n] vérification RUNTIME` quand la PR citée par le commentaire (`merge à vérifier
+  <url>`) est mergée (état lu par l'API Optio), sans assigné ni label `Needs-operator`, `Différé`, `Attend:*`,
+  `wip:*`, et sans autre tâche active du ticket. Idempotence : aucune seconde tâche tant qu'une tâche de ce nom est
+  active ou terminée depuis moins de 24 h ; 3 tâches de vérification au plus par ticket. Elle prend une place
+  d'agent, avant les tâches de code, et ne fait pas partie du plafond de 5 créations. Consigne VERIFICATION
+  ([optio-intake.md](optio-intake.md)) : mesure en lecture seule, aucune PR, aucune écriture dans le cluster.
+* Verdict : la tâche n'a pas d'accès à Linear. Elle termine par une ligne `OPTIO_VERIF={"verdict":…,"comment":…}`.
+  Au passage suivant, le script la lit dans les journaux de la tâche terminée (`completed`, ou `needs_attention`
+  faute de PR) et écrit dans Linear un commentaire `optio-dispatch, preuve RUNTIME <id8> : Preuve RUNTIME : …` (une
+  fois par tâche). `proven` passe aussi le ticket à Done ; `needs_operator` pose `Needs-operator` ; `not_proven` ou
+  l'absence de ligne laissent le ticket ouvert. La tâche restée en `needs_attention` est ensuite annulée.
+* Pas de boucle : le triage ne remet pas en Todo un ticket dont une tâche de vérification est active ou terminée
+  depuis moins de 24 h. Une requête `OptioVerify` en erreur est comptée dans `errors`, le reste du passage continue.
+
 ## Sortie
 
 Deux lignes JSON, la dernière est le compte rendu :
 
 ```json
-{"mode":"dry-run","apply":false,"tasks":[],"reviews":[],"fixes":[],"resumes":[],"closures":[],"notices":[],"retries":[],"cancellations":[],"skipped":[]}
-{"tickets_read":1,"created":0,"reviews":0,"fixes":0,"retried":0,"cancelled":0,"skipped":0,"errors":0,"resumed":0,"closed":0,"notices":0}
+{"mode":"dry-run","apply":false,"tasks":[],"reviews":[],"fixes":[],"resumes":[],"verifications":[],"verdicts":[],"closures":[],"notices":[],"retries":[],"cancellations":[],"skipped":[]}
+{"tickets_read":1,"created":0,"reviews":0,"fixes":0,"retried":0,"cancelled":0,"skipped":0,"errors":0,"resumed":0,"closed":0,"notices":0,"verified":0}
 ```
 
 En mode `--apply`, la première ligne décrit les actions **effectuées** ; en mode essai, les actions

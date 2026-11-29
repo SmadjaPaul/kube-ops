@@ -1,0 +1,103 @@
+---
+# PLT-583 : scan de secrets, SAST et dépendances. Outils et règles épinglés.
+# Pull request : échec sur un secret, ou sur un constat Semgrep ou une vulnérabilité NOUVEAUX
+# par rapport à la base. Push sur main : Semgrep et OSV rapportent seulement.
+name: Security scan
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-scan-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  gitleaks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Version et somme de contrôle de mise.lock.
+      - name: Install gitleaks
+        run: |
+          set -euo pipefail
+          curl --retry 5 --retry-all-errors --retry-delay 2 -fsSLo /tmp/gitleaks.tgz https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          echo '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  /tmp/gitleaks.tgz' | sha256sum -c -
+          tar -xzf /tmp/gitleaks.tgz -C /tmp gitleaks
+          sudo install -m 0755 /tmp/gitleaks /usr/local/bin/gitleaks
+
+      - name: Fixture test (a fake token must fail)
+        run: bash tests/harness/gitleaks-scan-test.sh
+
+      - name: Scan tracked content
+        run: bash scripts/gitleaks-scan.sh
+
+  semgrep:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Semgrep CE
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          RULES_SHA: a5ad1714f00c9f7fde980cab0ea1d6dc6d414fd2 # semgrep/semgrep-rules
+        run: |
+          set -euo pipefail
+          rules="$RUNNER_TEMP/semgrep-rules"
+          git init -q "$rules"
+          git -C "$rules" fetch -q --depth 1 https://github.com/semgrep/semgrep-rules "$RULES_SHA"
+          git -C "$rules" checkout -q FETCH_HEAD
+          args=(scan --metrics=off --disable-version-check)
+          for dir in bash dockerfile javascript python typescript yaml/github-actions yaml/kubernetes; do
+            args+=(--config "$rules/$dir")
+          done
+          if [[ -n "$BASE_SHA" ]]; then args+=(--error --baseline-commit "$BASE_SHA"); fi
+          pipx run --spec semgrep==1.187.0 semgrep "${args[@]}" .
+
+  osv-scanner:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install OSV-Scanner
+        run: |
+          set -euo pipefail
+          curl --retry 5 --retry-all-errors --retry-delay 2 -fsSLo /tmp/osv-scanner https://github.com/google/osv-scanner/releases/download/v2.7.1/osv-scanner_linux_amd64
+          echo 'fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8  /tmp/osv-scanner' | sha256sum -c -
+          sudo install -m 0755 /tmp/osv-scanner /usr/local/bin/osv-scanner
+
+      - name: OSV-Scanner (new vulnerabilities fail a pull request)
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          # Sortie : une ligne « paquet identifiant » par vulnérabilité. 0 = aucune, 1 = trouvées,
+          # 128 = aucun fichier de dépendances ; tout autre code est une panne.
+          findings() {
+            local rc=0
+            # --no-ignore : .gitignore masque des package-lock.json pourtant suivis par Git.
+            osv-scanner scan source --recursive --no-ignore --format json --output-file "$2" "$1" || rc=$?
+            case "$rc" in 0 | 1) ;; 128) echo '{}' >"$2" ;; *) echo "osv-scanner: code $rc" >&2; return "$rc" ;; esac
+            jq -r '.results[]?.packages[] | .package.name as $name | .vulnerabilities[]? | "\($name) \(.id)"' "$2" | LC_ALL=C sort -u
+          }
+          findings . "$RUNNER_TEMP/head.json" >"$RUNNER_TEMP/head.txt"
+          printf 'Vulnérabilités connues : %s\n' "$(wc -l <"$RUNNER_TEMP/head.txt")" | tee -a "$GITHUB_STEP_SUMMARY"
+          cat "$RUNNER_TEMP/head.txt"
+          [[ -n "$BASE_SHA" ]] || exit 0
+          git worktree add -q --detach "$RUNNER_TEMP/base" "$BASE_SHA"
+          findings "$RUNNER_TEMP/base" "$RUNNER_TEMP/base.json" >"$RUNNER_TEMP/base.txt"
+          new="$(LC_ALL=C comm -23 "$RUNNER_TEMP/head.txt" "$RUNNER_TEMP/base.txt")"
+          if [[ -n "$new" ]]; then printf 'Nouvelles vulnérabilités :\n%s\n' "$new" >&2; exit 1; fi

@@ -18,9 +18,11 @@
 #                  Une relation de type blockedBy (dans relations) ou de type
 #                  blocks (dans inverseRelations) désigne le ticket bloquant.
 #   --work FILE    travaux Optio : name, state, repoUrl, prUrl, prNumber,
-#                  prChecksStatus, conflicts ; headSha8 (tête actuelle de la PR)
-#                  et retryPending (reprise attendue), facultatifs.
-#   --slots N      places d'agent (défaut 5).
+#                  prChecksStatus, conflicts ; headSha8 (tête actuelle de la PR),
+#                  draft (PR en brouillon : jamais relue), retryPending
+#                  (reprise attendue) et scopeHold (PR refusée par le seul check
+#                  pr-scope-check : ni correction ni revue), facultatifs.
+#   --slots N      places d'agent (défaut 8).
 #   --repos a,b    dépôts configurés dans Optio (défaut : tous les dépôts admis).
 #   --main-repo URL  seul dépôt dont les PR donnent des revues et corrections
 #                  (défaut : github.com/smadjapaul/kube-ops). Un travail
@@ -102,7 +104,7 @@ die() {
 
 linear_file=""
 work_file=""
-slots=5
+slots=8
 repos_csv=""
 repos_given=false
 main_repo="github.com/smadjapaul/kube-ops"
@@ -318,7 +320,9 @@ def norm_work:
     prNumber: pr_number,
     prUrl: ((.prUrl // "") | tostring),
     checks: ((.prChecksStatus // "") | lc),
-    conflicts: ((.conflicts // false) | truthy)
+    conflicts: ((.conflicts // false) | truthy),
+    draft: ((.draft // false) | truthy),
+    scopeHold: ((.scopeHold // false) | truthy)
   };
 
 # --- entrées ---------------------------------------------------------------
@@ -405,13 +409,14 @@ def norm_work:
     | ([$main_works[] | select((.name | startswith("[CORRIGE PR-" + $n + " ")))]) as $corrections
     | ($corrections | length) as $corr_count
     | ([$corrections[] | select((.state | active_state) or .retryPending)] | length) as $corr_active
-    | (if ($w.conflicts or $w.checks == "failing") then
+    | (if $w.scopeHold then empty
+       elif ($w.conflicts or $w.checks == "failing") then
          (if ($corr_count < 3 and $corr_active == 0) then
             {kind: "fix", prNumber: $w.prNumber, prUrl: $w.prUrl,
              name: ("[CORRIGE PR-" + $n + " " + (($corr_count + 1) | tostring) + "]"),
              attempt: ($corr_count + 1)}
           else empty end)
-       elif $w.checks == "passing" then
+       elif $w.checks == "passing" and ($w.draft | not) then
          (if $reviews == 0 then
             {kind: "review", prNumber: $w.prNumber, prUrl: $w.prUrl,
              name: ("[REVUE PR-" + $n + "]")}

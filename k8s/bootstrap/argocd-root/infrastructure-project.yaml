@@ -6,6 +6,9 @@ metadata:
   labels:
     app.kubernetes.io/part-of: infrastructure
     app.kubernetes.io/managed-by: argocd
+  annotations:
+    # PLT-586 : le root ne supprime jamais cet AppProject par prune.
+    argocd.argoproj.io/sync-options: Prune=false
 spec:
   description: Cluster infrastructure reconciled from the canonical kube-ops repository
   sourceRepos:

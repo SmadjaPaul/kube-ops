@@ -21,6 +21,9 @@
 #      principe 4). Les seules mentions autorisees sont les regles de drop
 #      verifiees en 1 et la documentation de la politique de telemetrie.
 #
+# Lot 2b (PLT-470) : memes deux garanties pour des familles cAdvisor, sondes
+# kubelet, apiserver (etcd client, flowcontrol), Longhorn, Loki et Optio.
+#
 # Les cas negatifs (famille lue, famille non coupee, regex non ancree) doivent
 # etre refuses.
 set -euo pipefail
@@ -66,7 +69,78 @@ CADVISOR_FAMILIES = (
     "container_memory_total_inactive_file_bytes",
 )
 FEATURE_FAMILIES = ("kubernetes_feature_enabled",)
-SCOPED_FAMILIES = CADVISOR_FAMILIES + FEATURE_FAMILIES
+# --- perimetre PLT-470 lot 2b -------------------------------------------------
+
+LOT2B_CADVISOR = (
+    "container_fs_reads_total",
+    "container_fs_writes_total",
+    "container_memory_cache",
+    "container_memory_rss",
+    "container_memory_swap",
+    "container_pressure_memory_stalled_seconds_total",
+    "container_pressure_memory_waiting_seconds_total",
+)
+LOT2B_APISERVER = (
+    "etcd_requests_total",
+    "etcd_request_duration_seconds_sum",
+    "etcd_request_duration_seconds_count",
+    "apiserver_flowcontrol_request_execution_seconds_bucket",
+    "apiserver_flowcontrol_request_wait_duration_seconds_bucket",
+)
+LOT2B_PROBES = (
+    "prober_probe_duration_seconds_bucket",
+    "prober_probe_duration_seconds_sum",
+    "prober_probe_duration_seconds_count",
+)
+# fichier -> (cle des relabelings, familles coupees)
+LOT2B_FILES = {
+    "k8s/infrastructure/storage/longhorn/values.yaml": (
+        "metrics.serviceMonitor.metricRelabelings",
+        (
+            "longhorn_workqueue_queue_duration_seconds_bucket",
+            "longhorn_workqueue_work_duration_seconds_bucket",
+        ),
+    ),
+    "k8s/infrastructure/monitoring/loki/values.yaml": (
+        "monitoring.serviceMonitor.metricRelabelings",
+        (
+            "loki_request_message_bytes_bucket",
+            "loki_response_message_bytes_bucket",
+            "loki_tsdb_shipper_table_sync_latency_seconds_bucket",
+            "loki_tsdb_shipper_query_wait_time_seconds_bucket",
+        ),
+    ),
+    "k8s/applications/platform/optio/servicemonitor.yaml": (
+        "spec.endpoints.0.metricRelabelings",
+        (
+            "http_server_request_duration_seconds_bucket",
+            "http_server_request_duration_bucket",
+            "http_client_request_duration_bucket",
+            "optio_task_cost_usd_bucket",
+            "optio_task_tokens_bucket",
+        ),
+    ),
+}
+# Familles voisines qui ont un lecteur : aucune regle ci-dessus ne les coupe.
+LOT2B_KEPT = (
+    "container_fs_writes_bytes_total",
+    "container_memory_working_set_bytes",
+    "prober_probe_total",
+    "longhorn_workqueue_depth",
+    "loki_request_duration_seconds_bucket",
+    "optio_task_duration_seconds_bucket",
+    "optio_task_cost_usd_sum",
+    "optio_task_tokens_sum",
+    "etcd_request_errors_total",
+)
+SCOPED_FAMILIES = (
+    CADVISOR_FAMILIES
+    + FEATURE_FAMILIES
+    + LOT2B_CADVISOR
+    + LOT2B_APISERVER
+    + LOT2B_PROBES
+    + tuple(f for _, families in LOT2B_FILES.values() for f in families)
+)
 
 # Racines ou un lecteur (PromQL) peut vivre.
 CORPUS_ROOTS = ("k8s", "scripts", "docs", "website", "tests", "integrations", "policy", ".github")
@@ -132,18 +206,21 @@ def patch_tested_path(path, endpoint):
     return None
 
 
-def values_drop_rules(dotted_path):
-    node = yaml.safe_load((ROOT / VALUES).read_text())
+def values_drop_rules(dotted_path, source=VALUES):
+    node = yaml.safe_load((ROOT / source).read_text())
     for part in dotted_path.split("."):
+        if isinstance(node, list) and part.isdigit() and int(part) < len(node):
+            node = node[int(part)]
+            continue
         if not isinstance(node, dict) or part not in node:
-            raise ValueError(f"{VALUES}: cle absente : {dotted_path}")
+            raise ValueError(f"{source}: cle absente : {dotted_path}")
         node = node[part]
     rules = []
     for entry in node or []:
         if entry.get("action") != "drop":
-            raise ValueError(f"{VALUES}: relabeling non-drop dans {dotted_path} : {entry}")
+            raise ValueError(f"{source}: relabeling non-drop dans {dotted_path} : {entry}")
         if not entry.get("regex"):
-            raise ValueError(f"{VALUES}: regle drop sans regex dans {dotted_path} : {entry}")
+            raise ValueError(f"{source}: regle drop sans regex dans {dotted_path} : {entry}")
         rules.append(entry["regex"])
     return rules
 
@@ -185,7 +262,7 @@ def reader_corpus():
             continue
         if path in CORPUS_EXCLUDED:
             continue
-        if path == VALUES:
+        if path == VALUES or path in LOT2B_FILES:
             # Les valeurs Helm ne portent que des drop : on retire les cles de
             # relabeling avant de chercher un lecteur dans le reste du fichier.
             data = yaml.safe_load((ROOT / path).read_text())
@@ -254,6 +331,31 @@ for family in families_without_drop(kubelet_rules, FEATURE_FAMILIES):
 
 for family in families_without_drop(apiserver_rules, FEATURE_FAMILIES):
     fail(f"famille non coupee sur l'apiserver : {family}")
+
+for family in families_without_drop(cadvisor_rules, LOT2B_CADVISOR):
+    fail(f"famille cAdvisor non coupee (lot 2b) : {family}")
+for family in families_without_drop(apiserver_rules, LOT2B_APISERVER):
+    fail(f"famille apiserver non coupee (lot 2b) : {family}")
+try:
+    probe_rules = values_drop_rules("kubelet.serviceMonitor.probesMetricRelabelings")
+except ValueError as exc:
+    fail(str(exc))
+    probe_rules = []
+for family in families_without_drop(probe_rules, LOT2B_PROBES):
+    fail(f"famille de sonde non coupee (lot 2b) : {family}")
+all_lot2b_rules = cadvisor_rules + apiserver_rules + probe_rules
+for source, (key, families) in LOT2B_FILES.items():
+    try:
+        rules = values_drop_rules(key, source)
+    except ValueError as exc:
+        fail(str(exc))
+        rules = []
+    all_lot2b_rules += rules
+    for family in families_without_drop(rules, families):
+        fail(f"{source}: famille non coupee (lot 2b) : {family}")
+for family in LOT2B_KEPT:
+    if len(families_without_drop(all_lot2b_rules, [family])) != 1:
+        fail(f"famille avec lecteur coupee : {family}")
 
 try:
     corpus = reader_corpus()

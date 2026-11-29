@@ -54,11 +54,15 @@ outil dont l'artefact vient d'un autre hôte est signalé ABSENT, pas installé.
 | `ripgrep` | 14.1.1 | github.com | installé (binaire `rg`) |
 | `prek` | 0.5.11 | github.com | installé |
 | `vale` | 3.28.1 | github.com | installé |
+| `gitleaks` | 8.30.1 | github.com | installé par la recette (PLT-596 ; non vérifié dans un pod) |
 | `kyverno` | 1.20.0 | github.com | installé |
 | `pyyaml` | 6.0.2 | pypi.org, files.pythonhosted.org | installé (module du python épinglé) |
 | `node` | 26.13.1 | nodejs.org | déjà dans l'image du pod (hôte non autorisé, non installé par le script) |
 | `helm` | 4.3.2 | get.helm.sh | **absent** : hôte non autorisé |
 | `kubectl` | 1.36.3 | dl.k8s.io | **absent** : hôte non autorisé |
+
+`gitleaks` sert au hook pre-commit et à `just check` : `scripts/gitleaks-scan.sh` scanne l'index Git avec
+`.gitleaks.toml` et échoue si le binaire manque. La CI hébergée ne l'exécute pas encore (PLT-583).
 
 ## Les outils restés absents
 

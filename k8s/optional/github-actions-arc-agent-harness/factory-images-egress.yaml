@@ -1,0 +1,33 @@
+# PLT-542 : construction et publication des images Factory (factory-bundles, factory-optio-pi) sans démon
+# sur le runner CI d'agent-harness (workflow factory-images.yml), au lieu des runners GitHub hébergés
+# (facturation, décision de Paul du 29/11). Ajout à la politique de base du namespace, pour le seul
+# scale set CI : ni le scale set agents (pr-triage) ni la sentinelle n'en héritent.
+#   ghcr.io                              API du registre : jeton, manifestes, envoi des blobs
+#   pkg-containers.githubusercontent.com redirection de lecture des blobs GHCR (image de base Optio)
+#   dl.google.com                        archive Go épinglée par sha256 (profil go-provider)
+# Aucun privilège, socket ni secret : le job pousse avec son GITHUB_TOKEN (packages:write, main seulement).
+# Retour arrière : retirer ce fichier et sa ligne dans kustomization.yaml.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: arc-runners-agent-harness-factory-images
+  namespace: arc-runners-agent-harness
+  annotations:
+    argocd.argoproj.io/sync-wave: "5"
+  labels:
+    app.kubernetes.io/part-of: github-actions-arc
+    policy-type: github-actions-arc
+spec:
+  description: "agent-harness CI runner only: GHCR (registry API and blob redirects) and dl.google.com for the daemonless Factory image build"
+  endpointSelector:
+    matchLabels:
+      k8s:actions.github.com/scale-set-name: agent-harness-ci-arc
+  egress:
+    - toFQDNs:
+        - matchName: ghcr.io
+        - matchName: pkg-containers.githubusercontent.com
+        - matchName: dl.google.com
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP

@@ -8,9 +8,10 @@ kind: Kustomization
 resources:
   - namespace.yaml
   - github-app-secret.yaml
-  - pr-triage-key.yaml
   - runner-quota.yaml
   - egress-networkpolicy.yaml
+  - factory-images-egress.yaml
+  - osv-egress.yaml
   - runner-application.yaml
   - runner-application-agents.yaml
   - incident-sentinel-rbac.yaml

@@ -1,4 +1,4 @@
-# PLT-542: the Pi canary image, for the agent pods of one repository only. Optio 0.26.4 has no image
+# PLT-542: the Pi image, for the agent pods of the admitted repositories only. Optio 0.26.4 has no image
 # per repository (the task worker passes the preset alone, and every preset shares one prefix and one
 # tag), and it cannot set imagePullSecrets on the pods it creates. This policy changes, at pod
 # creation, the image of the main container and adds the pull secret `optio-ghcr-pull`. The other
@@ -31,7 +31,7 @@ spec:
           [
             JSONPatch{op: "test", path: "/spec/containers/0/name", value: "main"},
             JSONPatch{op: "replace", path: "/spec/containers/0/image",
-              value: "ghcr.io/smadjapaul/factory-optio-pi@sha256:91b0a9a09d5efed8c5c974c87be462b534eb6207e06797b3a0756d63b8a3b4bd"},
+              value: "ghcr.io/smadjapaul/factory-optio-pi@sha256:f9f594523c3faa6f926462e428f9fff8bcf4557b97208941b4867d52e1fb7d97"},
             JSONPatch{op: "add", path: "/spec/imagePullSecrets",
               value: [{"name": "optio-ghcr-pull"}]}
           ]
@@ -49,8 +49,14 @@ spec:
       matchLabels:
         managed-by: optio
         optio.type: repo-pod
+      matchExpressions:
         # Optio label: the lower-case repository URL, other characters replaced by `_`.
-        optio.repo-url: https___github.com_smadjapaul_terraform-provider-aiostreams
+        # One entry per repository admitted by the image (agent-harness factory/scripts/build-images.sh).
+        - key: optio.repo-url
+          operator: In
+          values:
+            - https___github.com_smadjapaul_terraform-provider-aiostreams
+            - https___github.com_smadjapaul_agent-harness
 
 ---
 apiVersion: admissionregistration.k8s.io/v1
@@ -85,4 +91,9 @@ spec:
       matchLabels:
         managed-by: optio
         optio.type: repo-pod
-        optio.repo-url: https___github.com_smadjapaul_terraform-provider-aiostreams
+      matchExpressions:
+        - key: optio.repo-url
+          operator: In
+          values:
+            - https___github.com_smadjapaul_terraform-provider-aiostreams
+            - https___github.com_smadjapaul_agent-harness

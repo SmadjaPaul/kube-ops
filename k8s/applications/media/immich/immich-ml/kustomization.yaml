@@ -4,5 +4,7 @@ namespace: immich
 resources:
 - service.yaml
 - deployment.yaml
+- service-keda.yaml
+- interceptorroute.yaml
 generatorOptions:
   disableNameSuffixHash: true

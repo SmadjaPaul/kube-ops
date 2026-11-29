@@ -173,8 +173,37 @@ jobs:
           file: images/${{ matrix.image }}/Dockerfile
           pull: true
           push: false
+          load: true # image locale lue par Syft
           platforms: ${{ matrix.platform }}
           tags: local/${{ matrix.image }}:pr-${{ github.event.pull_request.number }}-${{ matrix.arch }}
+
+      # PLT-583 : SBOM de l'image avec Syft (version et somme de contrôle épinglées).
+      - name: Install Syft
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          case "$ARCH" in
+            amd64) sha=ad92bd3ec1b94a3df01d4d0aec199afa9c42b72e86da436ff5f837914d32706b ;;
+            arm64) sha=8efe605309c98798e1ee0cffdcf8c05ca26819b4cd44c0b03650f1e963e9bdb6 ;;
+            *) echo "Unsupported architecture: $ARCH" >&2; exit 1 ;;
+          esac
+          curl --retry 5 --retry-all-errors --retry-delay 2 -fsSLo /tmp/syft.tgz "https://github.com/anchore/syft/releases/download/v1.57.2/syft_1.57.2_linux_${ARCH}.tar.gz"
+          echo "$sha  /tmp/syft.tgz" | sha256sum -c -
+          tar -xzf /tmp/syft.tgz -C /tmp syft
+          sudo install -m 0755 /tmp/syft /usr/local/bin/syft
+
+      - name: Generate SBOM
+        env:
+          IMAGE_REF: local/${{ matrix.image }}:pr-${{ github.event.pull_request.number }}-${{ matrix.arch }}
+        run: syft scan "docker:$IMAGE_REF" -o "spdx-json=$RUNNER_TEMP/sbom.spdx.json"
+
+      - name: Upload SBOM
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom-${{ matrix.image }}-${{ matrix.arch }}
+          path: ${{ runner.temp }}/sbom.spdx.json
+          if-no-files-found: error
 
   # Only trusted main pushes and explicit manual dispatches from main may
   # receive packages:write or authenticate to GHCR.
@@ -277,6 +306,36 @@ jobs:
           cache-to: type=registry,ref=ghcr.io/${{ env.OWNER_LC }}/${{ matrix.image }}:buildcache-${{ matrix.arch }},mode=max
           tags: |
             ghcr.io/${{ env.OWNER_LC }}/${{ matrix.image }}:${{ steps.revision.outputs.revision_tag }}-${{ matrix.arch }}
+
+      # PLT-583 : SBOM de l'image avec Syft (version et somme de contrôle épinglées).
+      - name: Install Syft
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          case "$ARCH" in
+            amd64) sha=ad92bd3ec1b94a3df01d4d0aec199afa9c42b72e86da436ff5f837914d32706b ;;
+            arm64) sha=8efe605309c98798e1ee0cffdcf8c05ca26819b4cd44c0b03650f1e963e9bdb6 ;;
+            *) echo "Unsupported architecture: $ARCH" >&2; exit 1 ;;
+          esac
+          curl --retry 5 --retry-all-errors --retry-delay 2 -fsSLo /tmp/syft.tgz "https://github.com/anchore/syft/releases/download/v1.57.2/syft_1.57.2_linux_${ARCH}.tar.gz"
+          echo "$sha  /tmp/syft.tgz" | sha256sum -c -
+          tar -xzf /tmp/syft.tgz -C /tmp syft
+          sudo install -m 0755 /tmp/syft /usr/local/bin/syft
+
+      - name: Generate SBOM from the published digest
+        env:
+          IMAGE_NAME: ${{ matrix.image }}
+          PLATFORM: ${{ matrix.platform }}
+          DIGEST: ${{ steps.publish.outputs.digest }}
+        run: syft scan "registry:ghcr.io/${OWNER_LC}/${IMAGE_NAME}@${DIGEST}" --platform "$PLATFORM" -o "spdx-json=$RUNNER_TEMP/sbom.spdx.json"
+
+      - name: Upload SBOM
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom-${{ matrix.image }}-${{ matrix.arch }}
+          path: ${{ runner.temp }}/sbom.spdx.json
+          if-no-files-found: error
 
       - name: Record platform digest
         env:
