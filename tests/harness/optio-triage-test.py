@@ -20,7 +20,7 @@ triage = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(triage)
 NOW = dt.datetime(2026, 11, 27, 12, 0, tzinfo=dt.timezone.utc)
 OLD = "2026-11-26T08:00:00.000Z"
-LABELS = ["wip:optio", "wip:claude-abc", "Needs-operator", "Attend:décision", "Attend:tiers", "Intake", "J5", "agents"]
+LABELS = ["wip:optio", "wip:claude-abc", "Needs-operator", "Attend:décision", "Attend:tiers", "Intake", "J5", "agents", "exec:local"]
 
 
 def issue(identifier, state="unstarted", labels=(), description="Corriger le test.", **extra):
@@ -28,7 +28,7 @@ def issue(identifier, state="unstarted", labels=(), description="Corriger le tes
     base = {
         "id": "id-" + identifier, "identifier": identifier, "title": "Titre " + identifier,
         "description": description, "priority": 3, "createdAt": OLD, "startedAt": OLD, "url": "u",
-        "team": {"id": "team-" + team, "key": team}, "state": {"id": "s", "type": state, "name": state},
+        "team": {"id": "team-" + team, "key": team}, "state": {"id": "s", "type": state, "name": extra.pop("state_name", state)},
         "labels": {"nodes": [{"id": "l-" + n, "name": n} for n in labels]}, "assignee": None, "parent": None,
         "children": {"nodes": []}, "relations": {"nodes": []}, "inverseRelations": {"nodes": []},
         "attachments": {"nodes": []}, "comments": {"nodes": []},
@@ -60,6 +60,8 @@ class World:
             if "OptioTriageMeta" in query:
                 teams = [{"id": "team-" + k, "key": k, "states": {"nodes": [
                     {"id": k + "-todo", "name": "Todo", "type": "unstarted", "position": 1},
+                    {"id": k + "-progress", "name": "In Progress", "type": "started", "position": 2},
+                    {"id": k + "-review", "name": "In Review", "type": "started", "position": 2.5},
                     {"id": k + "-done", "name": "Done", "type": "completed", "position": 3}]}} for k in ("PLT", "PRD")]
                 labels = [{"id": "l-" + n, "name": n, "team": None} for n in LABELS]
                 data = {"teams": {"nodes": teams}, "issueLabels": {"nodes": labels}}
@@ -233,21 +235,37 @@ class TriageTest(unittest.TestCase):
         self.assertEqual({"stateId": "PRD-done"}, world.writes[1][1]["input"])
         self.assertIn("pull/1", world.writes[0][1]["input"]["body"])
 
-    def test_part_of_merge_is_noted_once_and_not_closed(self):
-        ticket = issue("PLT-1", state="started", attachments={"nodes": [pr("PLT-1", kind="contributes")]})
+    def test_part_of_merge_leaves_a_remainder_once_and_goes_back_to_todo(self):
+        ticket = issue("PLT-1", state="started", labels=["wip:optio"],
+                       description="Critère : preuve RUNTIME.", attachments={"nodes": [pr("PLT-1", kind="contributes")]})
         world = World([ticket], tasks=[task("PLT-1")], prs={"1": "merged"})
         self.run_pass(world)
-        self.assertEqual(["commentCreate"], self.names(world))
+        self.assertEqual(["commentCreate", "issueUpdate", "issueRemoveLabel", "issueAddLabel"], self.names(world))
+        self.assertIn("Reste : preuve RUNTIME", world.writes[0][1]["input"]["body"])
+        self.assertEqual({"stateId": "PLT-todo"}, world.writes[1][1]["input"])
+        self.assertEqual([("id-PLT-1", "l-exec:local")], self.labelled(world))
+        # Next pass: the ticket is in Todo without the claim: nothing more is written.
+        after = issue("PLT-1", state="unstarted", attachments={"nodes": [pr("PLT-1", kind="contributes")]})
+        again = World([after], tasks=[task("PLT-1")], prs={"1": "merged"})
+        self.run_pass(again)
+        self.assertEqual([], again.writes)
+
+    def test_remainder_keeps_an_existing_exec_label_and_comments_once(self):
+        ticket = issue("PLT-1", state="started", labels=["exec:cloud"], attachments={"nodes": [pr("PLT-1", kind="contributes")]})
+        world = World([ticket], tasks=[task("PLT-1")], prs={"1": "merged"})
+        self.run_pass(world)
+        self.assertEqual(["commentCreate", "issueUpdate"], self.names(world))
         ticket["comments"] = {"nodes": [{"body": world.writes[0][1]["input"]["body"], "createdAt": OLD}]}
         again = World([ticket], tasks=[task("PLT-1")], prs={"1": "merged"})
         self.run_pass(again)
-        self.assertEqual([], again.writes)
+        self.assertEqual(["issueUpdate"], self.names(again))
 
     def test_part_of_wins_over_the_closes_link(self):
         world = World([issue("PLT-1", state="started", attachments={"nodes": [pr("PLT-1")]})],
                       tasks=[task("PLT-1")], prs={"1": "merged"}, github={"1": "Fixes PLT-1\nPart of PLT-1"})
         self.run_pass(world)
-        self.assertEqual((0, ["commentCreate"]), (self.summary["closed"], self.names(world)))
+        self.assertEqual((0, ["commentCreate", "issueUpdate", "issueAddLabel"]),
+                         (self.summary["closed"], self.names(world)))
 
     def test_public_fixes_line_proves_the_merge_and_part_of_does_not(self):
         for body, expected in (("Fixes PLT-1", 1), ("Fixes PLT-1\nPart of PLT-1", 0), (None, 0)):
@@ -266,12 +284,76 @@ class TriageTest(unittest.TestCase):
             self.run_pass(world)
             self.assertEqual([], world.writes, extra)
 
-    def test_open_pr_or_running_task_keeps_the_ticket(self):
-        opened = World([issue("PLT-1", state="started", attachments={"nodes": [pr("PLT-1")]})])
-        running = World([issue("PLT-1", state="started")], tasks=[{"title": "[PLT-1] x", "state": "running"}])
-        for world in (opened, running):
-            self.run_pass(world)
-            self.assertEqual([], world.writes)
+    def test_open_pr_moves_the_ticket_to_review_once(self):
+        ticket = issue("PLT-1", state="started", state_name="In Progress", attachments={"nodes": [pr("PLT-1")]})
+        world = World([ticket])
+        self.run_pass(world)
+        self.assertEqual(["commentCreate", "issueUpdate"], self.names(world))
+        self.assertEqual({"stateId": "PLT-review"}, world.writes[1][1]["input"])
+        self.assertIn("pull/1", world.writes[0][1]["input"]["body"])
+        self.assertEqual(1, self.summary["review"])
+        # A human puts it back to In Progress: the same pull request does not move it again.
+        ticket["comments"] = {"nodes": [{"body": world.writes[0][1]["input"]["body"], "createdAt": OLD}]}
+        again = World([ticket])
+        self.run_pass(again)
+        self.assertEqual([], again.writes)
+        # Already in review: nothing to write.
+        reviewed = World([issue("PLT-1", state="started", state_name="In Review", attachments={"nodes": [pr("PLT-1")]})])
+        self.run_pass(reviewed)
+        self.assertEqual([], reviewed.writes)
+
+    def test_running_task_with_an_open_pr_moves_to_review_and_without_pr_keeps_the_ticket(self):
+        running = [{"title": "[PLT-1] x", "state": "running"}]
+        opened = World([issue("PLT-1", state="started", attachments={"nodes": [pr("PLT-1")]})], tasks=running)
+        plain = World([issue("PLT-1", state="started")], tasks=running)
+        self.run_pass(opened)
+        self.assertEqual(["commentCreate", "issueUpdate"], self.names(opened))
+        self.run_pass(plain)
+        self.assertEqual([], plain.writes)
+
+    def test_backlog_ticket_with_a_running_task_goes_to_in_progress(self):
+        running = [{"title": "[PLT-1] x", "state": "running"}]
+        world = World([issue("PLT-1", state="backlog", labels=["wip:optio"])], tasks=running)
+        self.run_pass(world)
+        self.assertEqual(["issueUpdate"], self.names(world))
+        self.assertEqual({"stateId": "PLT-progress"}, world.writes[0][1]["input"])
+        blocked = World([issue("PLT-1", state="backlog", labels=["wip:optio", "Attend:tiers"])], tasks=running)
+        self.run_pass(blocked)
+        self.assertEqual([], blocked.writes)
+
+    def test_task_named_after_another_ticket_is_linked_by_its_pull_request(self):
+        # PLT-576: the task is titled [PLT-542], the pull request is linked to PLT-576 by its branch.
+        link = pr("PLT-576", kind=None)
+        link["title"] = "fix(document) : liste vide"
+        link["metadata"] = {"branch": "claude/plt-576-liste-vide"}
+        other = task("PLT-542", number=1)
+        world = World([issue("PLT-576", state="started", attachments={"nodes": [link]})], tasks=[other],
+                      prs={"1": "merged"}, github={"1": "Fixes PLT-576"})
+        self.run_pass(world)
+        self.assertEqual((1, ["commentCreate", "issueUpdate"]), (self.summary["closed"], self.names(world)))
+        self.assertEqual({"stateId": "PLT-done"}, world.writes[1][1]["input"])
+
+    def test_pull_request_matched_by_its_body_when_title_and_branch_say_nothing(self):
+        link = pr("PLT-5", kind=None)
+        link["title"] = "fix : sans identifiant"
+        world = World([issue("PLT-5", state="started", attachments={"nodes": [link]})],
+                      tasks=[task("PLT-9", number=1)], prs={"1": "merged"}, github={"1": "Fixes PLT-5"})
+        self.run_pass(world)
+        self.assertEqual(1, self.summary["closed"])
+
+    def test_contradicting_evidence_never_closes_and_comments_once(self):
+        link = pr("PLT-576", kind="closes")
+        link["title"] = "fix : liste vide (PLT-542)"
+        ticket = issue("PLT-576", state="started", attachments={"nodes": [link]})
+        world = World([ticket], tasks=[task("PLT-542", number=1)], prs={"1": "merged"}, github={"1": "Fixes PLT-542"})
+        self.run_pass(world)
+        self.assertEqual((0, ["commentCreate"]), (self.summary["closed"], self.names(world)))
+        self.assertIn("PLT-542", world.writes[0][1]["input"]["body"])
+        ticket["comments"] = {"nodes": [{"body": world.writes[0][1]["input"]["body"], "createdAt": OLD}]}
+        again = World([ticket], tasks=[task("PLT-542", number=1)], prs={"1": "merged"}, github={"1": "Fixes PLT-542"})
+        self.run_pass(again)
+        self.assertNotIn("PR contradictoire", json.dumps(again.writes))
+        self.assertEqual(0, self.summary["closed"])
 
     def test_orphan_is_released_only_when_stale_and_claimed_or_unassigned(self):
         stale = issue("PLT-1", state="started", labels=["wip:claude-abc"], assignee={"id": "x"})

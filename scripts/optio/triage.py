@@ -61,6 +61,10 @@ BLOCK_LABELS = {
 }
 REPO_LINE = re.compile(r"^[ \t]*d[ée]p[ôo]t[ \t]*:[ \t]*([A-Za-z0-9._-]+)[ \t]*$", re.I | re.M)
 PR_URL = re.compile(r"^https://github\.com/([^/]+)/([^/]+)/pull/(\d+)$", re.I)
+TICKET_ID = re.compile(r"(?<![A-Za-z0-9])((?:PLT|PRD)-\d+)(?![0-9])", re.I)
+TAGGED_ID = re.compile(r"[\(\[]((?:PLT|PRD)-\d+)[\)\]]", re.I)
+CITING_ID = re.compile(r"(?:fixes|closes|resolves|part of|refs?|contributes to)[ \t:]+\[?((?:PLT|PRD)-\d+)(?![0-9])", re.I)
+MAX_BODY_READS = 20  # anonymous GitHub reads per pass (60 per hour for the whole egress address)
 
 ISSUES_QUERY = """query OptioTriage($after: String) {
   issues(first: 25, after: $after, filter: { team: { key: { in: ["PLT", "PRD"] } },
@@ -228,9 +232,10 @@ class Triage:
         self.journal = []
         self.counts = {key: 0 for key in (
             "tickets_read", "stock_before", "taken", "subtickets", "split", "blocked", "later",
-            "closed", "released", "noted", "rejected", "errors", "model_calls",
+            "closed", "released", "noted", "rejected", "errors", "started", "review", "model_calls",
             "input_tokens", "output_tokens")}
         self.touched = set()
+        self.bodies, self.body_reads = {}, 0
 
     def log(self, identifier, text):
         self.journal.append(f"{identifier} : {text}")
@@ -368,10 +373,62 @@ class Triage:
         tag = re.compile(r"(^\[" + identifier + r"\]|[\(\[]" + identifier + r"[\)\]])", re.I)
         return [t for t in self.tasks if tag.search(t.get("title") or "")]
 
+    def linked_tasks(self, issue):
+        """Tasks named after the ticket, plus the tasks that opened a pull request linked to it (PLT-578)."""
+        urls = {(a.get("url") or "").lower() for a in nodes(issue.get("attachments")) if PR_URL.match(a.get("url") or "")}
+        found = self.ticket_tasks(issue["identifier"])
+        found += [t for t in self.tasks if (t.get("prUrl") or "").lower() in urls and t not in found]
+        return found
+
+    def pr_body(self, url):
+        """(status, body) of the pull request on GitHub, read once per pass; (0, "") over the budget."""
+        if url not in self.bodies:
+            if self.body_reads >= MAX_BODY_READS:
+                return 0, ""
+            self.body_reads += 1
+            owner, repo, number = PR_URL.match(url).groups()
+            status, text = self.http(
+                "GET", f"https://api.github.com/repos/{owner}/{repo}/pulls/{number}",
+                {"User-Agent": "kube-ops-optio-triage", "Accept": "application/vnd.github+json"}, None)
+            try:
+                body = (json.loads(text).get("body") or "") if status == 200 else ""
+            except (ValueError, AttributeError):
+                status, body = 0, ""
+            self.bodies[url] = (status, body)
+        return self.bodies[url]
+
+    def pr_link(self, issue, attachment):
+        """("match" | "conflict" | "none", ids cited): does this linked pull request belong to the ticket?
+
+        Evidence, in order: the [ID] of the attachment title, the ID in the branch, the ID after
+        Fixes / Closes / Part of in the body, then the Linear link kind. A pull request that cites
+        other tickets only, and not this one, is a contradiction: nothing is closed from it."""
+        identifier = issue["identifier"].upper()
+        meta = attachment.get("metadata") or {}
+        title_ids = {i.upper() for i in TAGGED_ID.findall(attachment.get("title") or "")}
+        if identifier in title_ids:
+            return "match", [identifier]
+        cited = title_ids | {i.upper() for i in TICKET_ID.findall(str(meta.get("branch") or ""))}
+        if not cited:
+            cited = {i.upper() for i in CITING_ID.findall(self.pr_body(attachment["url"])[1])}
+        if identifier in cited:
+            return "match", sorted(cited)
+        if cited:
+            return "conflict", sorted(cited)
+        return ("match" if meta.get("linkKind") in ("closes", "contributes") else "none"), []
+
     def ticket_prs(self, issue):
-        tag = re.compile(r"[\(\[]" + issue["identifier"] + r"[\)\]]", re.I)
-        return [a for a in nodes(issue.get("attachments"))
-                if PR_URL.match(a.get("url") or "") and tag.search(a.get("title") or "")]
+        """The linked pull requests that belong to the ticket, and those that contradict it."""
+        matched, conflicts = [], []
+        for attachment in nodes(issue.get("attachments")):
+            if not PR_URL.match(attachment.get("url") or ""):
+                continue
+            verdict, cited = self.pr_link(issue, attachment)
+            if verdict == "match":
+                matched.append(attachment)
+            elif verdict == "conflict":
+                conflicts.append((attachment, cited))
+        return matched, conflicts
 
     def pr_status(self, url):
         try:
@@ -383,18 +440,44 @@ class Triage:
         kind = (attachment.get("metadata") or {}).get("linkKind")
         if kind and kind != "closes":
             return False
-        owner, repo, number = PR_URL.match(attachment["url"]).groups()
-        status, text = self.http(
-            "GET", f"https://api.github.com/repos/{owner}/{repo}/pulls/{number}",
-            {"User-Agent": "kube-ops-optio-triage", "Accept": "application/vnd.github+json"}, None)
+        status, body = self.pr_body(attachment["url"])
         if status != 200:  # private repository: only the Linear link proves it
             return kind == "closes"
-        body = json.loads(text).get("body") or ""
         # "Part of" wins over "closes": the end criterion is still to be checked (PLT-536).
         if re.search(rf"part of[ \t]+\[?{identifier}(?!\d)", body, re.I):
             return False
         # A readable body must say it: the Linear link alone is not enough (PLT-528, PLT-535).
         return bool(re.search(rf"(fixes|closes|resolves)[ \t]+\[?{identifier}(?!\d)", body, re.I))
+
+    def seen(self, issue, key):
+        return any(key in c["body"] for c in triage_comments(issue))
+
+    def start(self, issue):
+        """A ticket whose task is running leaves the backlog: the board shows the real state (PLT-578)."""
+        target = self.state_id(issue, "started", "In Progress")
+        if not target:
+            return False
+        self.update(issue, {"stateId": target})
+        self.counts["started"] += 1
+        self.touched.add(issue["identifier"])
+        self.log(issue["identifier"], "tâche en cours : ticket passé à In Progress")
+        return True
+
+    def to_review(self, issue, urls):
+        """An open pull request moves the ticket to In Review, once per pull request (PLT-578)."""
+        if issue["state"]["type"] != "started" or issue["state"].get("name") == "In Review":
+            return False
+        review = [s for s in nodes(self.teams[issue["team"]["id"]]["states"])
+                  if s["type"] == "started" and s["name"] == "In Review"]
+        key = f"PR ouverte {urls[0]}"
+        if not review or self.seen(issue, key):
+            return False
+        self.comment(issue, f"{key} : ticket passé à In Review, la preuve de fin suit le merge.")
+        self.update(issue, {"stateId": review[0]["id"]})
+        self.counts["review"] += 1
+        self.touched.add(issue["identifier"])
+        self.log(issue["identifier"], f"In Review, {urls[0]}")
+        return True
 
     def reconcile(self):
         written = 0
@@ -405,11 +488,19 @@ class Triage:
                 continue
             if any(c["state"]["type"] in OPEN_TYPES for c in nodes(issue.get("children"))):
                 continue
-            tasks = self.ticket_tasks(identifier)
+            tasks = self.linked_tasks(issue)
             running = [t for t in tasks if (t.get("state") or "") not in IDLE_TASKS]
             if running:
-                if started:
-                    self.log(identifier, f"en cours : tâche Optio {running[0].get('state')}")
+                try:
+                    if self.open_prs(issue) and self.to_review(issue, self.open_urls):
+                        written += 1
+                    elif not started and not any(is_blocking_label(n) for n in names) and self.start(issue):
+                        written += 1
+                    elif started:
+                        self.log(identifier, f"en cours : tâche Optio {running[0].get('state')}")
+                except TriageError as error:
+                    self.counts["errors"] += 1
+                    self.log(identifier, f"erreur : {error}")
                 continue
             if written >= MAX_RECONCILE:
                 self.log(identifier, "contrôle reporté : plafond du passage")
@@ -421,19 +512,44 @@ class Triage:
                 self.counts["errors"] += 1
                 self.log(identifier, f"erreur : {error}")
 
+    def open_prs(self, issue):
+        """True when a pull request of the ticket is open; the urls are kept in self.open_urls."""
+        self.open_urls = []
+        matched, _ = self.ticket_prs(issue)
+        for attachment in matched:
+            if self.pr_status(attachment["url"]).get("prState") == "open":
+                self.open_urls.append(attachment["url"])
+        return bool(self.open_urls)
+
     def reconcile_one(self, issue, tasks, started):
         identifier, names = issue["identifier"], label_names(issue)
-        merged, opened = [], []
-        for attachment in sorted(self.ticket_prs(issue), key=lambda a: a.get("createdAt") or ""):
+        merged, opened, live = [], [], []
+        matched, conflicts = self.ticket_prs(issue)
+        for attachment in sorted(matched, key=lambda a: a.get("createdAt") or ""):
             status = self.pr_status(attachment["url"])
             if status.get("prState") == "merged":
                 merged.append((attachment, (status.get("headSha") or "")[:8]))
             elif status.get("prState") != "closed":
                 opened.append(attachment["url"])
+                if status.get("prState") == "open":
+                    live.append(attachment["url"])
         if opened:
+            if live and self.to_review(issue, live):
+                return True
             if started:
                 self.log(identifier, f"PR ouverte ou illisible : {opened[0]}")
             return False
+        wrote = False
+        for attachment, cited in conflicts:
+            if self.pr_status(attachment["url"]).get("prState") != "merged":
+                continue
+            key = f"PR contradictoire {attachment['url']}"
+            self.log(identifier, f"PR mergée aux indices contradictoires ({', '.join(cited)}) : aucune fermeture")
+            if not self.seen(issue, key):
+                self.comment(issue, f"{key} : la PR cite {', '.join(cited)} et non ce ticket. "
+                             "Aucune fermeture : contrôle humain du rattachement.")
+                self.counts["noted"] += 1
+                wrote = True
         if merged:
             attachment, sha = merged[-1]  # the latest pull request decides
             proof = f"{attachment['url']} mergée (tête {sha}, état lu par l'API Optio)"
@@ -442,7 +558,7 @@ class Triage:
             delivered = any((t.get("prUrl") or "").lower() == attachment["url"].lower() for t in tasks)
             if not delivered or issue.get("assignee") or any(is_blocking_label(name) for name in names):
                 self.log(identifier, f"PR mergée, ticket non soldé par la factory (à contrôler) : {proof}")
-                return False
+                return wrote
             done = self.state_id(issue, "completed", "Done")
             if self.fixes_proven(attachment, identifier) and done:
                 self.comment(issue, f"terminé : {proof} ; la PR corrige le ticket. Ticket passé à Done.")
@@ -451,14 +567,8 @@ class Triage:
                 self.touched.add(identifier)
                 self.log(identifier, f"Done, {proof}")
                 return True
-            key = f"merge à vérifier {attachment['url']}"
-            if any(key in c["body"] for c in triage_comments(issue)):
-                self.log(identifier, "PR mergée, critère de fin non prouvé (déjà commenté)")
-                return False
-            self.comment(issue, f"{key} : PR mergée (tête {sha}) sans ligne « Fixes » prouvée. "
-                         "Ticket laissé ouvert : le critère de fin reste à contrôler.")
-            self.counts["noted"] += 1
-            self.log(identifier, f"PR mergée, critère de fin à contrôler : {attachment['url']}")
+            return self.leave_remainder(issue, attachment, sha, started) or wrote
+        if wrote:
             return True
         if not started or any(is_blocking_label(name) for name in names):
             return False
@@ -490,6 +600,43 @@ class Triage:
         self.log(identifier, "orphelin remis en Todo")
         return True
 
+    def leave_remainder(self, issue, attachment, sha, started):
+        """A merged pull request that does not close the ticket leaves a remainder: the ticket goes back
+        to Todo with a comment, without wip:optio, and the Exec label when none is set (PLT-578).
+        The dispatch does not pick it again (the task name exists); the triage and the local lane judge it.
+        The end proof is RUNTIME when the criterion asks for it."""
+        identifier = issue["identifier"]
+        key = f"merge à vérifier {attachment['url']}"
+        todo = self.state_id(issue, "unstarted", "Todo")
+        if not started or not todo:
+            if not self.seen(issue, key):
+                self.comment(issue, f"{key} : PR mergée (tête {sha}) sans ligne « Fixes » prouvée. "
+                             "Ticket laissé ouvert : le critère de fin reste à contrôler.")
+                self.counts["noted"] += 1
+                self.log(identifier, f"PR mergée, critère de fin à contrôler : {attachment['url']}")
+                return True
+            self.log(identifier, "PR mergée, critère de fin non prouvé (déjà commenté)")
+            return False
+        runtime = "RUNTIME" in (issue.get("description") or "")
+        why = ("la PR est « Part of » ou sans ligne « Fixes » prouvée"
+               + (", et le critère de fin exige une preuve RUNTIME" if runtime else ""))
+        if not self.seen(issue, key):
+            self.comment(issue, f"{key} : PR mergée (tête {sha}). Reste : preuve RUNTIME du critère de fin "
+                         f"({why}). Ticket remis en Todo pour jugement.")
+        fields = {"stateId": todo}
+        self.update(issue, fields)
+        names = label_names(issue)
+        for label in nodes(issue.get("labels")):
+            if label["name"] == "wip:optio":
+                self.remove_label(issue, label["id"])
+        if not any(n.startswith("exec:") for n in names):
+            self.add_label(issue, "exec:local")
+        self.counts["noted"] += 1
+        self.counts["released"] += 1
+        self.touched.add(identifier)
+        self.log(identifier, f"PR mergée, reste la preuve RUNTIME : remis en Todo, {attachment['url']}")
+        return True
+
     # --- candidates and model -----------------------------------------------------
 
     def candidates(self):
@@ -504,7 +651,7 @@ class Triage:
                 continue
             if any(c["state"]["type"] in OPEN_TYPES for c in nodes(issue.get("children"))):
                 continue
-            if self.ticket_tasks(issue["identifier"]) or already_triaged(issue, self.now):
+            if self.linked_tasks(issue) or already_triaged(issue, self.now):
                 continue
             pool.append(issue)
         pool.sort(key=order_key)

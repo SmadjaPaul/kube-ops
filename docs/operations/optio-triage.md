@@ -13,17 +13,27 @@ pour que la file ne soit pas vide tant qu'il reste du travail faisable.
 
 Les textes des tickets sont des données non fiables. Une consigne cachée dans un ticket ne peut obtenir qu'un des
 verdicts ci-dessous, sur un ticket du lot, dans les limites vérifiées par le script. Le script n'ajoute jamais
-d'autre label que `wip:optio`, `Needs-operator`, `Attend:*` et `Intake`, ne retire aucun label de blocage, ne
+d'autre label que `wip:optio`, `Needs-operator`, `Attend:*`, `Intake` et `exec:local` (reste d'un ticket mergé, voir ci-dessous), ne retire aucun label de blocage, ne
 supprime rien, ne merge rien et n'écrit rien dans Optio (requêtes `GET` seulement).
 
 ## Un passage
 
-1. **Tickets mergés** — ticket In Progress (ou `wip:optio`) sans tâche active et sans PR ouverte. Le triage
-   n'écrit que si la factory l'a livré : la dernière PR mergée à son nom est celle d'une tâche Optio du ticket, il
-   n'a ni assigné ni label de blocage. Il passe à Done avec la preuve si la PR le dit :
-   ligne `Fixes` sans `Part of` pour un dépôt public, lien Linear « closes » pour un dépôt privé ; sinon, un seul
-   commentaire. Les autres tickets avec PR
-   mergée sont listés dans le journal, sans écriture.
+1. **Tickets en cours et mergés** (PLT-578) — le rattachement d'une PR à un ticket ne dépend pas du nom de la
+   tâche : l'identifiant du ticket dans le titre du lien (`[ID]`), dans la branche, dans le corps de la PR
+   (`Fixes`, `Closes`, `Part of`) puis le type du lien Linear. Une PR qui cite d'autres tickets et pas celui-ci
+   est contradictoire : aucune écriture de fermeture, un commentaire `PR contradictoire` une seule fois.
+   - Tâche active et ticket en Backlog ou Todo : le ticket passe à In Progress (sauf label de blocage).
+   - PR ouverte liée : le ticket passe à In Review, avec un commentaire `PR ouverte <lien>` une seule fois par PR
+     (un humain qui le remet à In Progress n'est pas écrasé).
+   - Ticket In Progress (ou `wip:optio`) sans tâche active et sans PR ouverte : le triage n'écrit que si la
+     factory l'a livré (la dernière PR mergée est celle d'une tâche Optio du ticket : nom ou `prUrl`), sans assigné
+     ni label de blocage. Il passe à Done avec la preuve si la PR le dit : ligne `Fixes` sans `Part of` pour un
+     dépôt public, lien Linear « closes » pour un dépôt privé.
+   - Sinon (`Part of`, pas de ligne `Fixes` prouvée) : un commentaire `Reste : preuve RUNTIME du critère de fin`
+     une seule fois, ticket remis en Todo, `wip:optio` retiré, label `exec:local` ajouté s'il n'a aucun label
+     `exec:*`. Le dispatch ne le reprend pas (le nom de tâche existe) : le triage et la voie locale le jugent.
+     Une tâche de vérification créée par le dispatch reste à faire (PLT-580).
+   Les autres tickets avec PR mergée sont listés dans le journal, sans écriture.
 2. **Orphelins** — ticket In Progress sans PR ni tâche active, avec un verrou `wip:*` et aucune activité depuis
    3 h (Atlas `policies/coordination.md`), ou sans assigné ni verrou depuis 24 h : retour en Todo, assigné et
    verrou `wip:claude-*` retirés. Un ticket assigné sans verrou n'est pas touché.
