@@ -104,3 +104,6 @@ tests/harness/v1-contract-scope-test.sh
 tests/harness/harness-test-registration-test.sh
 tests/harness/prometheus-rule-contract-test.sh
 tests/harness/render-cache-retry-test.sh
+# PLT-657 : contrat du fichier verify.yaml (paliers P1 a P3) : le runner
+# d'agent-harness lit ce fichier, la porte locale doit le garder coherent.
+tests/harness/verify-tiers-contract-test.sh

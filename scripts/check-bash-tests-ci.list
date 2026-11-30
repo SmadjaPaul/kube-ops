@@ -62,3 +62,6 @@ tests/harness/polyfin-backup-coverage-contract-test.sh
 # Le test qui refuse qu'un groupe disparaisse de la liste CI doit lui aussi etre joue par la
 # CI : sans lui, la liste CI peut perdre ses gardes sans que la CI vire au rouge.
 tests/harness/check-bash-tests-ci-contract-test.sh
+# PLT-657 : le contrat de verify.yaml (paliers de verification) est joue par la CI :
+# un fichier incoherent ne peut pas attendre la prochaine PR pour etre refuse.
+tests/harness/verify-tiers-contract-test.sh
