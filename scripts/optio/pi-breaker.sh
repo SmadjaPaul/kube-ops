@@ -66,7 +66,9 @@ done
 command -v jq >/dev/null || die "jq is required"
 
 readonly TS='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$'
-readonly REPO='^[a-z0-9][a-z0-9._-]*$'
+# Pour jq (Oniguruma), « $ » accepte un saut de ligne final : ancres \A et \z, jamais ^ et $.
+readonly TS_JQ='\A[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\z'
+readonly REPO_JQ='\A[a-z0-9][a-z0-9._-]*\z'
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
@@ -81,7 +83,7 @@ load() { # load <fichier> <défaut> <sortie>
 
 [ -n "$state" ] || die "--state required (a missing state never means no suspension)"
 load "$state" 'null' "$work/state.json"
-jq -e --arg ts "$TS" --arg repo "$REPO" '
+jq -e --arg ts "$TS_JQ" --arg repo "$REPO_JQ" '
   .schema == 1 and (.suspended | type == "object")
   and all(.suspended | to_entries[]; (.key | test($repo))
       and (.value.since | type == "string" and test($ts)))
@@ -112,19 +114,20 @@ jq -e '
   and ((.immediate + .functional + .neutral + .success) | length == (unique | length))
 ' "$work/policy.json" >/dev/null || die "invalid policy (kinds must be disjoint, thresholds >= 1)"
 
-jq -e --arg ts "$TS" --arg repo "$REPO" '
+jq -e --arg ts "$TS_JQ" --arg repo "$REPO_JQ" '
   .schema == 1 and (.lifts | type == "array")
   and all(.lifts[]; (.repo | type == "string" and (ascii_downcase | test($repo)))
-      and (.at | type == "string" and test($ts)) and (.by | type == "string"))
+      and (.at | type == "string" and test($ts))
+      and (.by | type == "string" and (explode | all(. >= 32 and . != 127))))
 ' "$work/lifts.json" >/dev/null || die "invalid lifts"
 
-jq -e --arg ts "$TS" --arg repo "$REPO" --slurpfile p "$work/policy.json" '
+jq -e --arg ts "$TS_JQ" --arg repo "$REPO_JQ" --slurpfile p "$work/policy.json" '
   ($p[0] | .immediate + .functional + .neutral + .success) as $known
   | type == "array"
   and all(.[]; (.repo | type == "string" and (ascii_downcase | test($repo)))
-      and (.task_id | type == "string" and length > 0)
+      and (.task_id | type == "string" and length > 0 and (explode | all(. >= 32 and . != 127)))
       and (.finished_at | type == "string" and test($ts))
-      and (.source | type == "string" and length > 0)
+      and (.source | type == "string" and length > 0 and (explode | all(. >= 32 and . != 127)))
       # observed_at : date du premier constat, stable d un passage à l autre, jamais avant la fin.
       and ((.observed_at // .finished_at) | type == "string" and test($ts))
       and ((.observed_at // .finished_at) >= .finished_at)
@@ -155,6 +158,9 @@ jq -S --arg now "$now" --slurpfile p "$work/policy.json" --slurpfile s "$work/st
       # Une exécution = (tâche, finished_at) : une reprise sous le même task_id finit à une autre date et
       # compte à nouveau ; deux sortes fonctionnelles de la même exécution ne comptent qu une fois.
       | group_by(.task_id, .finished_at, .class) | map(sort_by(.seen) | first)
+      # Une exécution à la fois en échec et en succès : le succès est écarté (le doute va à la suspension).
+      | ([.[] | select(.class == "functional") | [.task_id, .finished_at]]) as $failed
+      | map(select((.kind as $k | $pol.success | index($k) != null) and ([.task_id, .finished_at] as $r | $failed | index([$r]) != null) | not))
       | sort_by(.finished_at, .task_id) as $seq
       | ([$seq[] | select(.kind as $k | $pol.immediate | index($k) != null)] | last) as $imm
       # Tous les points de la séquence comptent : un succès ultérieur ne fait pas oublier un seuil atteint.
