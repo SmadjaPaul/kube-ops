@@ -91,7 +91,9 @@ MAX_BODY_READS = 20  # anonymous GitHub reads per pass (60 per hour for the whol
 MAX_MODEL_CALLS = 2  # per pass: one triage batch, one supervisor batch
 MAX_SUPERVISE = 4  # blocked tickets sent to the model per pass
 SUPERVISE_VERDICTS = ("split", "block", "later")
-VERDICTS = ("take", "split", "block", "later", "rejected")
+# Markers that carry a verdict ("seen": the ticket was sent to the model, written before the call).
+VERDICTS = ("take", "split", "block", "later", "rejected", "seen")
+EXHAUSTED = re.compile(r"^" + MARKER + r" \[[0-9a-f]+\] \([^)]*\) tentatives épuisées ")
 REJUDGE_MIN = dt.timedelta(hours=24)  # an empty queue judges a put-aside ticket again after this delay
 RECURRING_TITLE = "Factory Optio : causes d'échec récurrentes"
 RECURRING_WINDOW = dt.timedelta(days=7)
@@ -128,7 +130,7 @@ META_QUERY = """query OptioTriageMeta {
 
 RECURRING_QUERY = """query OptioRecurring($title: String!) {
   issues(first: 10, includeArchived: true, filter: { title: { eq: $title } }) {
-    nodes { id identifier description state { type } }
+    nodes { id identifier description completedAt canceledAt updatedAt state { type } }
   }
 }"""
 
@@ -246,7 +248,7 @@ def blocking_comment(issue):
     """Latest comment that stopped the factory on this ticket (dispatch block, attempts exhausted), or None."""
     found = [c for c in nodes(issue.get("comments"))
              if (c.get("body") or "").startswith("optio-dispatch, blocage")
-             or ((c.get("body") or "").startswith(MARKER) and " tentatives épuisées " in (c.get("body") or ""))]
+             or EXHAUSTED.match(c.get("body") or "")]
     return max(found, key=lambda c: c.get("createdAt") or "", default=None)
 
 
@@ -898,7 +900,11 @@ class Triage:
             verdicts = None
         if not isinstance(verdicts, list):
             raise TriageError("claude: the reply is not a JSON list")
-        return [v for v in verdicts if isinstance(v, dict)]
+        # The reply is untrusted: a field of an unexpected type is dropped, never used as a key.
+        return [{k: (v if not isinstance(v, (dict, list)) or k == "subtickets" else None) for k, v in verdict.items()}
+                | {k: (verdict.get(k) if isinstance(verdict.get(k), str) else None)
+                   for k in ("id", "verdict", "category", "repo", "blocked_by", "reason", "action")}
+                for verdict in verdicts if isinstance(verdict, dict)]
 
     # --- verdicts -----------------------------------------------------------------
 
@@ -1050,30 +1056,55 @@ class Triage:
             if not stop:
                 continue
             # Same filters as candidates(): never a ticket in progress, held, blocked or with live work.
+            # Removing wip:optio takes the ticket out of the factory, supervisor included.
+            names = label_names(issue)
             if issue["state"]["type"] not in ("backlog", "unstarted") or open_blockers(issue):
                 continue
-            if any(n.startswith("wip:") and n != "wip:optio" for n in label_names(issue)):
+            if "wip:optio" not in names or any(n.startswith("wip:") and n != "wip:optio" for n in names):
+                continue
+            # Différé, Attend:*, Research, Needs-operator: held. Needs-operator only when the factory set it
+            # itself with the « tentatives épuisées » comment.
+            exhausted = bool(EXHAUSTED.match(stop.get("body") or ""))
+            if any((is_blocking_label(n) or n == "Research") and not (exhausted and n.lower() == "needs-operator")
+                   for n in names):
                 continue
             if any(c["state"]["type"] in OPEN_TYPES for c in nodes(issue.get("children"))):
                 continue
             if any((t.get("state") or "") not in IDLE_TASKS for t in self.linked_tasks(issue)):
                 continue
-            markers = triage_comments(issue)
-            # Only a verdict marker hides the block (not « PR ouverte », « orphelin » or « reprise »).
-            if any((m.get("createdAt") or "") > (stop.get("createdAt") or "")
-                   and (TAG.match(m["body"]) or [None] * 5)[4] in VERDICTS for m in markers):
+            # Only a verdict marker hides the block and counts in the cap (not « PR ouverte », « orphelin »,
+            # « reprise »). The model calls stay bounded: a « seen » marker is written before each call.
+            markers = [m for m in triage_comments(issue) if (TAG.match(m["body"]) or [None] * 5)[4] in VERDICTS]
+            if any((m.get("createdAt") or "") > (stop.get("createdAt") or "") for m in markers):
                 continue
             if len([m for m in markers if (parse_time(m.get("createdAt")) or self.now)
                     >= self.now - MARKER_WINDOW]) >= MAX_MARKERS:
                 continue
-            try:
-                if self.open_prs(issue):
-                    continue
-            except TriageError:
+            if self.pr_live(issue):
                 continue
             pool.append(issue)
         pool.sort(key=order_key)
         return pool[:MAX_SUPERVISE]
+
+    def pr_live(self, issue):
+        """True unless every pull request of the ticket (Linear attachment or linked task) is merged or closed;
+        an unreadable state counts as live."""
+        urls = {a["url"] for a in nodes(issue.get("attachments")) if PR_URL.match(a.get("url") or "")}
+        urls |= {t["prUrl"] for t in self.linked_tasks(issue) if PR_URL.match(t.get("prUrl") or "")}
+        return any(self.pr_status(url).get("prState") not in ("merged", "closed") for url in sorted(urls))
+
+    def premark(self, batch, text):
+        """A « seen » marker before the model call: an omitted ticket, an unreadable reply or an error never
+        lead to a new call at every pass, and a refused Linear write keeps the ticket out of the call."""
+        kept = []
+        for issue in batch:
+            try:
+                self.comment(issue, f"{text} le {self.now.strftime('%Y-%m-%d %H:%M UTC')}.", "seen")
+                kept.append(issue)
+            except TriageError as error:
+                self.counts["errors"] += 1
+                self.log(issue["identifier"], f"marqueur refusé, ticket non soumis au modèle : {error}")
+        return kept
 
     def supervise(self, instructions, room):
         """One model call for the blocked tickets; the verdicts go through the same checks as the triage."""
@@ -1084,6 +1115,9 @@ class Triage:
         if instructions is None:
             self.counts["errors"] += 1
             self.journal.append("superviseur : consigne SUPERVISEUR absente, aucun appel")
+            return
+        batch = self.premark(batch, "aucun verdict du superviseur pour l'instant : ticket soumis au modèle")
+        if not batch:
             return
         zones = self.zones(batch)
         extra = {i["identifier"]: {"blocage": clean(blocking_comment(i).get("body"), 600)} for i in batch}
@@ -1098,20 +1132,10 @@ class Triage:
         verdicts = [v if v.get("verdict") in SUPERVISE_VERDICTS else dict(v, verdict="hors liste")
                     for v in replies]
         self.apply_verdicts(verdicts, batch, zones, 0)
-        # A ticket without verdict (omitted, invalid reply, error) gets a marker: the cap of 3 judgements in
-        # 21 days then bounds the model calls spent on it.
-        answered = {v.get("id") for v in replies}
-        for issue in batch:
-            if issue["identifier"] not in answered:
-                try:
-                    self.reject(issue["identifier"], "aucun verdict du superviseur", issue)
-                except TriageError as error:
-                    self.counts["errors"] += 1
-                    self.log(issue["identifier"], f"erreur : {error}")
 
     def recurring(self):
         """Causes seen at least 3 times in 7 days, in ONE Linear ticket created once then updated (no model)."""
-        counts, last = {}, {}
+        counts, last, ends = {}, {}, []
         for task in self.tasks:
             if not (dead_task(task) or (task.get("state") or "").lower() == "failed"):
                 continue
@@ -1119,6 +1143,7 @@ class Triage:
             if not ended or self.now - ended > RECURRING_WINDOW:
                 continue
             cause = failure_cause(task)
+            ends.append(ended)
             counts[cause] = counts.get(cause, 0) + 1
             last[cause] = max(last.get(cause, ""), ended.strftime("%Y-%m-%d %H:%M UTC"))
         rows = sorted((c for c in counts if counts[c] >= RECURRING_MIN), key=lambda c: (-counts[c], c))
@@ -1129,10 +1154,17 @@ class Triage:
         key = hashlib.sha256(table.encode()).hexdigest()[:12]
         if not existing:
             # A ticket Paul closed is not created again while the table is the one it holds.
+            # A ticket Paul closed comes back only after a failure later than its closing, or a new cause.
             closed = nodes(self.linear(RECURRING_QUERY, {"title": RECURRING_TITLE}).get("issues"))
-            if any(f"<!-- optio-recurrent:{key} -->" in (i.get("description") or "") for i in closed):
-                self.log("causes récurrentes", "tableau inchangé depuis la fermeture du ticket : rien recréé")
-                return
+            stamps = [(parse_time(i.get("completedAt") or i.get("canceledAt") or i.get("updatedAt")), i)
+                      for i in closed]
+            stamps = [(t, i) for t, i in stamps if t]
+            if stamps:
+                closed_at, last_closed = max(stamps, key=lambda pair: pair[0])
+                known = last_closed.get("description") or ""
+                if not any(e > closed_at for e in ends) and all(f"| {c} |" in known for c in rows):
+                    self.log("causes récurrentes", "aucun échec ni cause nouvelle depuis la fermeture : rien recréé")
+                    return
         if existing and f"<!-- optio-recurrent:{key} -->" in (existing.get("description") or ""):
             self.log(existing["identifier"], "causes récurrentes inchangées")
             return
@@ -1173,18 +1205,25 @@ class Triage:
         self.reconcile()
         stock = self.counts["stock_before"] = self.stock()
         room = max(0, self.args.stock - stock)
-        pool = self.candidates()
+        pool, rejudge = self.candidates(), False
         if stock == 0 and not pool:
+            rejudge = True
             pool = self.candidates(rejudge=True)  # PLT-533: an empty queue judges put-aside tickets again
             if pool:
                 self.journal.append(f"file vide : {len(pool)} ticket(s) écarté(s) rejugé(s)")
         batch = pool[:self.args.batch] if room else []
         self.journal.append(f"file : {stock} ticket(s) en attente, {room} place(s), "
                             f"{len(pool)} candidat(s) non jugé(s), {len(batch)} envoyé(s) au modèle")
+        if batch and rejudge:
+            batch = self.premark(batch, "rejugé, file vide : ticket soumis au modèle")
         if batch:
             zones = self.zones(batch)
-            verdicts = self.ask_model(block.group(1), batch, zones, room)
-            self.apply_verdicts(verdicts, batch, zones, room)
+            try:
+                verdicts = self.ask_model(block.group(1), batch, zones, room)
+                self.apply_verdicts(verdicts, batch, zones, room)
+            except TriageError as error:  # the supervisor and the recurring causes still run
+                self.counts["errors"] += 1
+                self.journal.append(f"triage : erreur : {error}")
             room = max(0, room - self.counts["taken"] - self.counts["subtickets"])
         try:
             self.supervise(supervisor.group(1) if supervisor else None, room)

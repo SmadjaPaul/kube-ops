@@ -57,21 +57,27 @@ supprime rien, ne merge rien et n'écrit rien dans Optio (requêtes `GET` seulem
 6. **Superviseur** (PLT-533) — même pod, mêmes accès, aucun jeton ni mandat nouveau. Le modèle reste sans
    outils et choisit dans une liste fermée que le script contrôle puis applique.
    - File vide et aucun candidat : les tickets écartés (`later`, refusé, ancien commentaire sans tuple) sont rejugés
-     24 h après leur dernier jugement, dans le plafond de 3 jugements sur 21 jours. Jamais `take` ni `split` ;
+     24 h après leur dernier jugement, dans le plafond de 3 jugements sur 21 jours. Chaque ticket envoyé reçoit
+     d'abord un marqueur `seen` ; une erreur du modèle n'arrête ni le superviseur ni les causes récurrentes. Jamais `take` ni `split` ;
      `block` garde sa règle de 7 jours.
    - Tickets arrêtés par la factory (commentaire `optio-dispatch, blocage …` ou `tentatives épuisées`) et pas encore
      revus (aucun commentaire de verdict `optio-triage` plus récent ; « PR ouverte », « orphelin » ou « reprise » ne
-     comptent pas) : Backlog ou Todo seulement, sans assigné, sans verrou `wip:claude-*`, sans bloqueur ni
-     sous-ticket ouvert, sans tâche active ni PR ouverte, sous le plafond de 3 jugements en 21 jours. 4 au plus, un
-     appel avec la consigne SUPERVISEUR. Verdicts admis : `split` (la part faisable), `block` (geste attendu),
-     `later`. Tout autre verdict, `take` compris, est refusé avec un commentaire ; un ticket sans verdict (oubli,
-     réponse illisible, erreur) reçoit aussi un commentaire et compte donc dans le plafond. Les sous-tickets du
+     comptent pas) : Backlog ou Todo seulement, avec `wip:optio` (le retirer sort le ticket de la factory,
+     superviseur compris), sans assigné, sans verrou `wip:claude-*`, sans `Différé`, `Attend:*` ni `Research`,
+     sans `Needs-operator` sauf s'il vient du commentaire `tentatives épuisées`, sans bloqueur ni sous-ticket
+     ouvert, sans tâche active, et dont chaque PR (lien Linear ou `prUrl` d'une tâche liée) est mergée ou fermée
+     (un état illisible compte comme ouvert). Plafond : 3 marqueurs de verdict en 21 jours. 4 au plus, un appel
+     avec la consigne SUPERVISEUR. Avant l'appel, chaque ticket reçoit un marqueur `seen` (« aucun verdict du
+     superviseur pour l'instant ») : un oubli, une réponse illisible ou une erreur ne relancent pas d'appel, et une
+     écriture Linear refusée retire le ticket de l'appel. Verdicts admis : `split` (la part faisable), `block`
+     (geste attendu), `later`. Tout autre verdict, `take` compris, est refusé avec un commentaire ; un champ de
+     type inattendu dans la réponse est ignoré. Les sous-tickets du
      superviseur ne reçoivent jamais `wip:optio` : le triage les juge comme tout ticket. Les marqueurs sont lus
      au-delà des 30 premiers commentaires (50 commentaires `optio-` au plus).
    - Causes récurrentes : tâches Optio en échec ou finies sans PR sur 7 jours, classées par catégorie (jamais
      d'extrait de journal) ; une cause vue 3 fois au moins va dans UN ticket `Factory Optio : causes d'échec
      récurrentes` (équipe PLT, `Needs-operator`), créé une fois puis mis à jour seulement quand le tableau change.
-     Fermé par Paul, il n'est recréé que si le tableau a changé depuis la fermeture.
+     Fermé par Paul, il n'est recréé qu'après un échec postérieur à la fermeture ou une cause absente de son tableau.
    - Coût : 2 appels de modèle par passage au plus (triage, superviseur) ; un troisième est refusé par le script.
 7. **Bilan** — une ligne par ticket touché, puis un JSON de compteurs (dont les jetons) dans le journal du travail.
 
