@@ -44,8 +44,7 @@ Media). La preuve se fait sur Hubble, en lecture seule :
 bash scripts/ma-speaker-flow-proof.sh
 ```
 
-Les enceintes viennent de `reconcile/desired.json` (fournisseur `chromecast`), les CIDR et ports
-admis de `networkpolicy.yaml`.
+Enceintes : `reconcile/desired.json` (fournisseur `chromecast`) ; CIDR et ports admis : `networkpolicy.yaml`.
 
 | Ligne | Signification |
 |---|---|
@@ -58,7 +57,8 @@ admis de `networkpolicy.yaml`.
 `BLOCKED` n'est pas un échec : aucun flux observé (personne n'a joué de piste pendant la fenêtre
 Hubble) — jouer une piste sur l'enceinte Chromecast, puis relancer. `FAIL` = la politique refuse
 (`POLICY_DENIED`) : corriger `networkpolicy.yaml` avant de rejouer. Le CLI `hubble` est requis en
-local, sinon `kubectl-ro.sh` sort en 2 et la preuve reste BLOCKED.
+local, sinon `kubectl-ro.sh` sort en 2 et la preuve reste BLOCKED. Une sortie Hubble illisible
+(format `compact`) reste BLOCKED : elle ne prouve ni flux ni refus.
 
 Garde : `tests/harness/ma-speaker-flow-proof-test.sh`.
 
