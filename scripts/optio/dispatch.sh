@@ -697,11 +697,14 @@ scope_verdict() {
     else "cleared" end' "$HTTP_BODY" 2>/dev/null)" || scope_result=unknown
 }
 
-# Seules les PR ouvertes du dépôt principal qui recevraient une correction, ou dont une
-# revue ou correction a échoué, sont lues : les lectures anonymes de GitHub sont comptées.
+# Seules les PR ouvertes du dépôt principal qui recevraient une correction (checks, conflit
+# ou refus de revue), ou dont une revue ou correction a échoué, sont lues : les lectures anonymes de GitHub sont comptées.
 check_scope_refusals() {
   echo '{}' >"$work_dir/scope.json"
   local number sha
+  jq -n --slurpfile tasks "$work_dir/tasks.json" --slurpfile pulls "$work_dir/pulls.json" \
+    --arg repo "$repo_url" "$JQ_COMMON"'review_refused($tasks[0]; $pulls[0])' \
+    >"$work_dir/refused.json"
   while read -r number sha; do
     [ -n "$sha" ] || continue
     scope_verdict "$sha"
@@ -711,12 +714,13 @@ check_scope_refusals() {
       >"$work_dir/scope.tmp"
     mv "$work_dir/scope.tmp" "$work_dir/scope.json"
   done < <(jq -r -n --slurpfile tasks "$work_dir/tasks.json" \
+    --slurpfile refused "$work_dir/refused.json" \
     --slurpfile pulls "$work_dir/pulls.json" --arg repo "$repo_url" "$JQ_COMMON"'
-    [$tasks[0][] | select(is_main)
+    [$refused[0][], ($tasks[0][] | select(is_main)
      | (if ((.prChecksStatus // "") | ascii_downcase) == "failing" or .conflicts == true
         then ((.prNumber // ((.prUrl // "") | split("/") | last)) | tostring) else empty end),
        (select(st == "failed") | (.title // "")
-        | match("^\\[(?:REVUE|CORRIGE) PR-([0-9]+)") | .captures[0].string)]
+        | match("^\\[(?:REVUE|CORRIGE) PR-([0-9]+)") | .captures[0].string))]
     | unique[] as $n
     | $pulls[0][] | select((.number | tostring) == $n)
     | $n + " " + (.head.sha // "")')
@@ -756,6 +760,17 @@ def st: ((.state // "") | ascii_downcase);
 def idle: (st as $s | $s == "completed" or $s == "cancelled" or $s == "canceled"
            or $s == "failed" or $s == "pr_opened" or $s == "needs_attention");
 def epoch: (try (sub("\\.[0-9]+"; "") | fromdateiso8601) catch null);
+# Numéros des PR du dépôt principal refusées par leur revue : brouillon, revue finie sur la
+# tête actuelle (la revue met en brouillon la PR qu elle refuse) et aucune correction depuis.
+def review_refused($T; $P):
+  [$P[] | select(.draft == true) | (.number | tostring) as $n
+   | ((.head.sha // "") | .[0:8]) as $sha | select($sha != "")
+   | ([$T[] | select(is_main and idle and (.title // "") == "[REVUE PR-" + $n + " " + $sha + "]")
+       | .createdAt // ""] | max) as $at
+   | select($at != null)
+   | select(any($T[]; is_main and ((.title // "") | startswith("[CORRIGE PR-" + $n + " "))
+                      and (.createdAt // "") > $at) | not)
+   | $n];
 def ident: ([(.title // "") | match("^\\[([A-Za-z][A-Za-z0-9]*-[0-9]+)\\]")] | .[0])
   | if . == null then null else .captures[0].string end;
 def tagged($id): ((. // "") | test("[\\(\\[]" + $id + "[\\)\\]]"; "i"));
@@ -1262,6 +1277,7 @@ run_decision() {
     --slurpfile pulls "$work_dir/pulls.json" \
     --slurpfile retries "$work_dir/retries.json" \
     --slurpfile scope "$work_dir/scope.json" \
+    --slurpfile refused "$work_dir/refused.json" \
     --arg repo "$repo_url" '
       def norm: (ascii_downcase | sub("/+$"; "") | sub("\\.git$"; "") | sub("/+$"; ""));
       ($retries[0].pending) as $pending
@@ -1275,6 +1291,8 @@ run_decision() {
                  | ($scope[0][$n] // "") as $v
                  | .scopeHold = ($v == "refused" or $v == "pending" or $v == "unknown")
                  | (if $v == "cleared" then .prChecksStatus = "passing" else . end)
+                 # Un refus de revue se corrige comme un check en échec.
+                 | (if ($refused[0] | index($n)) != null then .prChecksStatus = "failing" else . end)
                else .prNumber = null | .prUrl = "" end)
             | .retryPending = (($pending | index($w.name)) != null))' >"$work_dir/work-open.json"; then
     warn "the work list could not be filtered"
