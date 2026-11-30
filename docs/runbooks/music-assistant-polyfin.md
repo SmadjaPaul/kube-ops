@@ -33,6 +33,35 @@ Lecture seule d'abord. Ne jamais afficher un jeton ni `apiKey`.
 | Fournisseur Jellyfin de MA en `auth_required`, invisible au plan | plan vide, fournisseur en erreur | Le réconciliateur renvoie les secrets d'un fournisseur en erreur (kube-ops#1971) |
 | Salon et Bureau groupés côté Sonos | lecture sur une seule enceinte | `media_player.unjoin` ; état d'exécution, pas Git |
 
+## Preuve des flux vers les enceintes (PRD-125)
+
+Chromecast et Android TV : Music Assistant parle le protocole Cast aux enceintes du VLAN Media
+(10.0.35.0/24) sur les ports de contrôle 8008, 8009 et 8443. Ces flux sortent du pod vers une IP
+hors cluster : ils sont donc SNATés par le nœud (le CIDR des pods n'est pas routé vers le VLAN
+Media). La preuve se fait sur Hubble, en lecture seule :
+
+```bash
+bash scripts/ma-speaker-flow-proof.sh
+```
+
+Les enceintes viennent de `reconcile/desired.json` (fournisseur `chromecast`), les CIDR et ports
+admis de `networkpolicy.yaml`.
+
+| Ligne | Signification |
+|---|---|
+| `ma-speaker-policy PASS` | l'enceinte et les ports de contrôle sont admis en sortie par la politique |
+| `ma-speaker-control PASS` | au moins un flux FORWARDED vers l'enceinte, sur un port de contrôle |
+| `ma-speaker-drops PASS` | aucun flux DROPPED vers l'enceinte (POLICY_DENIED) |
+| `ma-speaker-return PASS` | l'enceinte a répondu : elle a vu l'adresse du nœud, pas celle du pod (SNAT) |
+| `MA_SPEAKER_PROOF=PASS\|FAIL\|BLOCKED` | verdict global, code de retour 0, 1 ou 2 |
+
+`BLOCKED` n'est pas un échec : aucun flux observé (personne n'a joué de piste pendant la fenêtre
+Hubble) — jouer une piste sur l'enceinte Chromecast, puis relancer. `FAIL` = la politique refuse
+(`POLICY_DENIED`) : corriger `networkpolicy.yaml` avant de rejouer. Le CLI `hubble` est requis en
+local, sinon `kubectl-ro.sh` sort en 2 et la preuve reste BLOCKED.
+
+Garde : `tests/harness/ma-speaker-flow-proof-test.sh`.
+
 ## Patch jellyfin (contournement `CanDownload`)
 
 - Fichiers : `k8s/applications/automation/music-assistant/patches/jellyfin-parsers.py` (parsers.py complet patché) et `jellyfin-parsers.diff` (une ligne : `available = True`).
