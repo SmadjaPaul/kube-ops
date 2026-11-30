@@ -65,4 +65,5 @@ tests/harness/check-bash-tests-ci-contract-test.sh
 # PLT-657 : le contrat de verify.yaml (paliers de verification) est joue par la CI :
 # un fichier incoherent ne peut pas attendre la prochaine PR pour etre refuse.
 tests/harness/verify-tiers-contract-test.sh
+tests/harness/optio-pi-breaker-test.sh
 tests/harness/optio-pi-merge-test.sh

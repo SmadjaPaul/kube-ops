@@ -18,7 +18,7 @@ spec:
       annotations:
         # ConfigMap montée en subPath : elle n'est relue qu'au démarrage du pod.
         # Incrémenter pour redémarrer HA après un changement de configuration.yaml.
-        smadja.dev/config-rev: "3"
+        smadja.dev/config-rev: "4"
       labels:
         app.kubernetes.io/name: home-assistant
         app.kubernetes.io/instance: home-assistant

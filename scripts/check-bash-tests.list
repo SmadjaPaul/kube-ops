@@ -105,4 +105,5 @@ tests/harness/render-cache-retry-test.sh
 tests/harness/verify-tiers-contract-test.sh
 # PLT-478 : garde de la StorageClass longhorn-workspace (ancien test mastra-sandbox).
 tests/harness/longhorn-workspace-storageclass-contract-test.sh
+tests/harness/optio-pi-breaker-test.sh
 tests/harness/optio-pi-merge-test.sh
