@@ -83,6 +83,7 @@ tests/harness/optio-factory-report-test.sh
 tests/harness/plan-replay-retry-test.sh
 tests/harness/agentgateway-cost-catalog-test.sh
 tests/harness/run-checks-parallel-test.sh
+tests/harness/check-bash-tests-ci-contract-test.sh
 tests/harness/github-queued-runs-check-test.sh
 tests/harness/mealie-stirling-pdf-keda-scale-to-zero-contract-test.sh
 tests/harness/opencode-keda-scale-to-zero-contract-test.sh
@@ -90,6 +91,7 @@ tests/harness/immich-ml-keda-scale-to-zero-contract-test.sh
 tests/harness/keda-backup-window-contract-test.sh
 tests/harness/optio-pi-prerequisites-test.sh
 tests/harness/optio-pi-image-test.sh
+tests/harness/fleet-mysql-frm-orphan-check-test.sh
 tests/harness/optio-pi-release-test.sh
 tests/harness/gitleaks-scan-test.sh
 tests/harness/cluster-reality-test.sh

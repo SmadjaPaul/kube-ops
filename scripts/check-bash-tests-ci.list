@@ -1,0 +1,15 @@
+# Tests bash joues par la CI de la PR (`npm run check`, check `v1-contract`).
+# Un chemin par ligne ; les commentaires et les lignes vides sont ignores.
+# Chaque entree doit exister dans le depot et etre aussi declaree dans
+# scripts/check-bash-tests.list : controle scripts/check-bash-tests-ci-contract.sh.
+tests/harness/optio-clusterwide-exclusion-test.sh
+tests/harness/optio-dispatch-test.sh
+tests/harness/optio-factory-report-test.sh
+tests/harness/optio-metrics-contract-test.sh
+tests/harness/optio-pi-image-test.sh
+tests/harness/optio-pi-prerequisites-test.sh
+tests/harness/optio-pi-release-test.sh
+tests/harness/optio-pr-gate-test.sh
+tests/harness/optio-pr-scope-check-test.sh
+tests/harness/optio-select-actions-test.sh
+tests/harness/optio-triage-test.sh
