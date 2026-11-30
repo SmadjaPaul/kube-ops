@@ -187,6 +187,7 @@ done <"$dir/routes.tsv"
 case "$body_content" in
   *OptioFollowUp*) response="linear-followup.json" ;;
   *OptioVerify*) response="linear-verify.json" ;;
+  *OptioStale*) response="linear-stale.json" ;;
   *OptioRetry*)
     response="linear-retry.json"
     # Sans fixture, chaque ticket demandé est encore à travailler.
@@ -308,6 +309,7 @@ setup_case() {
   printf '{"pullRequests":[]}\n' >"$dir/optio-prs.json"
   printf '{"data":{"issues":{"nodes":[]}}}\n' >"$dir/linear-followup.json"
   printf '{"data":{"issues":{"nodes":[]}}}\n' >"$dir/linear-verify.json"
+  printf '{"data":{"issues":{"nodes":[]}}}\n' >"$dir/linear-stale.json"
   # Les routes sont ordonnées : /retry et /cancel avant /api/tasks.
   {
     printf '%s\n' 'POST https://api.linear.app/graphql linear.json'
@@ -2325,6 +2327,129 @@ grep -q "/api/tasks/t1050/retry" "$dir/calls.log" &&
   fail "reason=unrequested_ticket_authorized_retry case=retry-unrequested"
 skipped_unread "$dir" "[PLT-1050] reproduction" ||
   fail "reason=missing_unread_skip case=retry-unrequested actions=$(actions_of "$dir")"
+cases=$((cases + 1))
+
+# --- 23. PLT-651 : une tâche figée libère sa place et laisse un avis -----------
+
+# Deux tickets : PLT-900 a une tâche, PLT-901 est un candidat à une place.
+stale_case() {
+  local d
+  d="$(setup_case "$1" linear-empty.json optio-tasks-empty.json github-pulls-empty.json)"
+  jq -n '{data: {issues: {nodes: [
+    {id: "uuid-900", identifier: "PLT-900", title: "Reprise du graphique de latence",
+     description: "Reprise du graphique de latence.\n\nDépôt: kube-ops\n",
+     priority: 1, createdAt: "2026-01-01T00:00:00.000Z",
+     url: "https://linear.app/boule/issue/PLT-900",
+     labels: {nodes: [{name: "wip:optio"}]}, assignee: null, relations: {nodes: []}},
+    {id: "uuid-901", identifier: "PLT-901", title: "Reprise du graphique de latence",
+     description: "Reprise du graphique de latence.\n\nDépôt: kube-ops\n",
+     priority: 1, createdAt: "2026-01-01T00:00:00.000Z",
+     url: "https://linear.app/boule/issue/PLT-901",
+     labels: {nodes: [{name: "wip:optio"}]}, assignee: null, relations: {nodes: []}}
+  ]}}}' >"$d/linear.json"
+  printf '{"data":{"commentCreate":{"success":true}}}\n' >"$d/linear-write.json"
+  printf '%s' "$d"
+}
+
+# Le ticket de la tâche figée, avec ses commentaires.
+stale_ticket() {
+  local dir=$1 comment=${2:-}
+  jq -n --arg comment "$comment" '{data: {issues: {nodes: [
+    {id: "uuid-900", identifier: "PLT-900", state: {type: "started"},
+     comments: {nodes: (if $comment == "" then [] else [{body: $comment}] end)}}]}}}' \
+    >"$dir/linear-stale.json"
+}
+
+# Une tâche de PLT-900, active depuis <âge> secondes.
+stale_task() {
+  write_tasks "$1" "def ago(\$s): now - \$s | floor | todate;
+    [task(\"s1\"; \"[PLT-900] travail\"; \"running\") + {startedAt: ago($2)}]"
+}
+
+# La tâche figée ne prend plus de place : PLT-901 reçoit une tâche, et PLT-900
+# reçoit un avis unique. Sans --apply, l'avis est seulement prévu.
+dir="$(stale_case stale-dry)"
+stale_task "$dir" 14400
+stale_ticket "$dir"
+run_dispatch "$dir" --slots 1
+expect_rc "$dir" 0 stale-dry
+jq -e '(.tasks | length) == 1 and .tasks[0].identifier == "PLT-901"' <<<"$(actions_of "$dir")" >/dev/null ||
+  fail "reason=missing_freed_place actions=$(actions_of "$dir")"
+jq -e '.notices | length == 1' <<<"$(actions_of "$dir")" >/dev/null ||
+  fail "reason=missing_planned_notice actions=$(actions_of "$dir")"
+expect_writes "$dir" 0 0 stale-dry
+cases=$((cases + 1))
+
+dir="$(stale_case stale-apply)"
+stale_task "$dir" 14400
+stale_ticket "$dir"
+run_dispatch "$dir" --apply --slots 1
+expect_rc "$dir" 0 stale-apply
+expect_counter "$dir" created 1 stale-apply
+expect_counter "$dir" notices 1 stale-apply
+# La tâche figée n'est ni annulée ni relancée : le geste reste humain.
+expect_counter "$dir" cancelled 0 stale-apply
+expect_counter "$dir" retried 0 stale-apply
+expect_posts "$dir" "/cancel" 0 stale-apply
+expect_posts "$dir" "/retry" 0 stale-apply
+body="$(body_of "$dir" "/api/tasks")"
+jq -e '.title == "[PLT-901] Reprise du graphique de latence"' <<<"$body" >/dev/null ||
+  fail "reason=unexpected_created_title case=stale-apply body=$body"
+note="$(note_of "$dir")"
+grep -Fq "optio-dispatch, tâche figée" <<<"$note" || fail "reason=missing_stale_marker case=stale-apply"
+grep -Fq "PLT-900" <<<"$note" || fail "reason=missing_stale_ticket case=stale-apply"
+grep -Fq "s1" <<<"$note" || fail "reason=missing_stale_task case=stale-apply"
+grep -Fq "running" <<<"$note" || fail "reason=missing_stale_state case=stale-apply"
+grep -Fq "4 h" <<<"$note" || fail "reason=missing_stale_age case=stale-apply"
+cases=$((cases + 1))
+
+# Une tâche jeune garde sa place : aucun autre ticket n'est pris, aucun avis.
+dir="$(stale_case stale-young)"
+stale_task "$dir" 600
+stale_ticket "$dir"
+run_dispatch "$dir" --apply --slots 1
+expect_rc "$dir" 0 stale-young
+expect_counter "$dir" created 0 stale-young
+expect_counter "$dir" notices 0 stale-young
+expect_posts "$dir" "/api/tasks" 0 stale-young
+expect_writes "$dir" 0 0 stale-young
+cases=$((cases + 1))
+
+# L'avis déjà posé sur le ticket fait taire le passage ; la place reste libérée.
+dir="$(stale_case stale-noticed)"
+stale_task "$dir" 14400
+stale_ticket "$dir" 'optio-dispatch, tâche figée : PLT-900, tâche s1 (running). déjà dit'
+run_dispatch "$dir" --apply --slots 1
+expect_rc "$dir" 0 stale-noticed
+expect_counter "$dir" notices 0 stale-noticed
+expect_counter "$dir" created 1 stale-noticed
+expect_writes "$dir" 0 0 stale-noticed
+jq -e '.notices == []' <<<"$(actions_of "$dir")" >/dev/null ||
+  fail "reason=stale_replanned actions=$(actions_of "$dir")"
+cases=$((cases + 1))
+
+# Deux tâches figées du même ticket : un seul avis, qui cite les deux.
+dir="$(stale_case stale-twice)"
+write_tasks "$dir" 'def ago($s): now - $s | floor | todate;
+  [task("s1"; "[PLT-900] travail"; "running") + {startedAt: ago(14400)},
+   task("s2"; "[PLT-900] autre travail"; "running") + {startedAt: ago(18000)}]'
+stale_ticket "$dir"
+run_dispatch "$dir" --apply --slots 1
+expect_rc "$dir" 0 stale-twice
+expect_counter "$dir" notices 1 stale-twice
+note="$(note_of "$dir")"
+grep -Fq "s1" <<<"$note" || fail "reason=missing_first_stale_task case=stale-twice"
+grep -Fq "s2" <<<"$note" || fail "reason=missing_second_stale_task case=stale-twice"
+cases=$((cases + 1))
+
+# Une tâche sans date lisible garde sa place : rien n'est daté, rien n'est dit.
+dir="$(stale_case stale-undated)"
+write_tasks "$dir" '[task("s1"; "[PLT-900] travail"; "running")]'
+stale_ticket "$dir"
+run_dispatch "$dir" --apply --slots 1
+expect_rc "$dir" 0 stale-undated
+expect_counter "$dir" created 0 stale-undated
+expect_counter "$dir" notices 0 stale-undated
 cases=$((cases + 1))
 
 # --- 20. le script n'écrit pas dans le dépôt ----------------------------------

@@ -170,6 +170,36 @@ default_places() {
 default_places 7 1
 default_places 8 0
 
+# PLT-651 : une tâche active depuis plus de 3 h est figée : elle ne prend plus de
+# place. Une tâche jeune garde la place. La date illisible n'est pas retenue : la
+# tâche garde sa place.
+stale_places() {
+  local age=$1 expected=$2
+  local case_dir="$tmp/stale-$age"
+  mkdir -p "$case_dir"
+  jq -n '{data: {issues: {nodes: [{
+    identifier: "PLT-900", title: "Reprise du graphique de latence",
+    description: "Reprise du graphique de latence.\n\nDépôt: kube-ops\n",
+    priority: 1, createdAt: "2026-01-01T00:00:00.000Z",
+    url: "https://linear.app/boule/issue/PLT-900",
+    labels: {nodes: [{name: "wip:optio"}]},
+    assignee: null, relations: {nodes: []}
+  }]}}}' >"$case_dir/linear.json"
+  jq -n --arg age "$age" '{works: [ (if $age == "none" then {} else
+    {startedAt: (now - ($age | tonumber) | floor | todate)} end)
+    + {name: "[PLT-800] travail", state: "running"} ]}' >"$case_dir/work.json"
+  local rc=0
+  bash "$script" --linear "$case_dir/linear.json" --work "$case_dir/work.json" \
+    --slots 1 >"$case_dir/out.json" 2>"$case_dir/err" || rc=$?
+  ((rc == 0)) || fail "reason=script_failed case=stale-$age rc=$rc detail=$(tr '\n' ' ' <"$case_dir/err")"
+  jq -e --argjson n "$expected" '(.create_tasks | length) == $n' "$case_dir/out.json" >/dev/null ||
+    fail "reason=unexpected_stale_places age=$age expected_tasks=$expected out=$(cat "$case_dir/out.json")"
+}
+
+stale_places 14400 1
+stale_places 600 0
+stale_places none 0
+
 # --repos limite les tickets aux dépôts configurés dans Optio.
 jq -n '{data: {issues: {nodes: [
   {identifier: "PLT-950", title: "Site", description: "Dépôt: website\n", priority: 1},
