@@ -15,8 +15,8 @@
 #
 # Le test refuse :
 #   - aucun modèle payant ou aucune clé qui en autorise un (le contrat ne vérifierait rien). Un
-#     modèle est payant quand son fournisseur n'est pas `custom` (MiniMax est un abonnement) : un
-#     nouvel alias Anthropic ou OpenAI l'est d'office ;
+#     modèle est gratuit seulement si son fournisseur est `custom` ET son URL de base un hôte
+#     d'abonnement listé (MiniMax Token Plan) ; tout autre alias, Anthropic compris, est payant ;
 #   - une clé qui autorise un modèle payant sans budget USD `Block`. Une clé sans `allowedModels`
 #     autorise tout, un motif (`*`, `code/*`) compte s'il couvre un modèle payant ;
 #   - une fenêtre de budget USD dont la durée n'est pas reconnue (formes admises : `24h`, `7d`,
@@ -45,10 +45,16 @@ trap 'rm -rf "$work"' EXIT
 yq -o=json eval-all '[select(.kind == "ConfigMap" and .metadata.name == "agentgateway-config")
   | .data["config.yaml"]]' "$gateway" | jq -r '.[0]' >"$work/config.yaml"
 yq -o=json '.llm.policies.apiKey.keys' "$work/config.yaml" >"$work/keys.json"
-# Modèles payés à l'usage : tout alias dont le fournisseur est intégré (anthropic, openai, ...) et pas
-# `custom` (MiniMax, abonnement Token Plan). Un nouvel alias Anthropic est donc payant d'office.
-yq -o=json '[.llm.models[] | select((.provider | type) != "!!map" or (.provider | has("custom") | not)) | .name]' \
-  "$work/config.yaml" >"$work/paid.json"
+# Modèles payés à l'usage : tout alias, sauf un fournisseur `custom` dont l'URL de base est un hôte
+# d'abonnement de la liste ci-dessous (MiniMax Token Plan). Un fournisseur intégré (anthropic, openai,
+# ...) ou un `custom` pointé vers un autre hôte (Anthropic compris) est donc payant d'office.
+subscription_hosts='["api.minimax.io"]'
+yq -o=json '.llm.models' "$work/config.yaml" | jq --argjson subs "$subscription_hosts" '
+  [ .[] | select(
+      ((.provider | type) == "object" and (.provider | has("custom"))
+       and ((first((.params.baseUrl // "") | capture("^https://(?<h>[^/:]+)(:443)?(/|$)") | .h) // "")
+            as $h | ($subs | index($h)) != null)) | not)
+    | .name ]' >"$work/paid.json"
 
 jq -r \
   --slurpfile paidset "$work/paid.json" \
