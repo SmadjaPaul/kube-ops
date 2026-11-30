@@ -5,16 +5,15 @@
 # depot. Ce test prouve, sans cluster et sans reseau, que :
 #   - le fichier existe et se parse ;
 #   - les paliers P1 a P3 sont declares, avec un budget de duree et des etapes ;
-#   - les budgets des etapes tiennent dans le budget du palier et les budgets de
-#     palier croissent (P1 < P2 < P3) ;
-#   - chaque commande de palier existe deja dans le depot (justfile, package.json,
-#     scripts/ ou tests/) : un palier ne peut pas inventer une commande ;
-#   - un palier statique ne lance ni acces cluster ni appel reseau.
+#   - les budgets des etapes tiennent dans le budget du palier (paliers croissants) ;
+#   - chaque commande de palier existe deja dans le depot, jamais inventee ;
+#   - un palier statique ne lance ni acces cluster ni appel reseau ;
+#   - une commande est analysee invocation par invocation : un separateur en ouvre
+#     une nouvelle, qui doit respecter la liste blanche, et une invocation `bash -n`
+#     ne peut nommer qu'un fichier (`bash -n A B` n'en parse que A).
 #
-# La liste blanche des scripts admis dans un palier statique est explicite : mettre
-# un script dans un palier exige de mettre a jour cette liste, donc une revue.
-#
-# Outils : `yq` (lu par `scripts/ci-install-tools.sh`) et `python3` (stdlib seul).
+# La liste blanche des scripts d'un palier statique est explicite : l'ajouter exige
+# une revue. Outils : `yq` (scripts/ci-install-tools.sh) et `python3` (stdlib seul).
 #
 # Usage : bash tests/harness/verify-tiers-contract-test.sh
 # Codes de retour : 0 PASS, 1 FAIL, 2 BLOCKED (outil absent).
@@ -85,8 +84,8 @@ def error(reason, **detail):
     errors.append((reason, detail))
 
 
-def tokens(command):
-    return [token for token in re.split(r"[\s;&|]+", command) if token]
+def tokens(command):  # separateurs conserves : chaque invocation est analysee separement
+    return [token for token in re.split(r"(&&|\|\||;|\|)|\s+", command) if token]
 
 
 def is_repo_path(token):
@@ -95,7 +94,7 @@ def is_repo_path(token):
 
 def check_command(command, tier_id, step_id, repo):
     parts = tokens(command)
-    syntax_only = parts[:2] == ["bash", "-n"]
+    syntax_only, syntax_files = False, 0
     for fragment in FORBIDDEN_FRAGMENTS:
         if fragment in command:
             error("forbidden_fragment", tier=tier_id, step=step_id, fragment=fragment)
@@ -104,6 +103,11 @@ def check_command(command, tier_id, step_id, repo):
         token = parts[index]
         index += 1
         if token in ("&&", "||", ";", "|"):
+            syntax_only, syntax_files = False, 0
+            continue
+        if token == "bash" and index < len(parts) and parts[index] == "-n":
+            syntax_only, syntax_files = True, 0
+            index += 1
             continue
         if token in FORBIDDEN_PROGRAMS:
             error("forbidden_program", tier=tier_id, step=step_id, token=token)
@@ -129,7 +133,11 @@ def check_command(command, tier_id, step_id, repo):
             continue
         if not os.path.isfile(os.path.join(repo, token)):
             error("missing_repo_path", tier=tier_id, step=step_id, path=token)
-        elif token.startswith("scripts/") and not syntax_only and token not in STATIC_SCRIPT_ALLOWLIST:
+        elif syntax_only:
+            syntax_files += 1
+            if syntax_files > 1:
+                error("multiple_files_syntax_check", tier=tier_id, step=step_id, path=token)
+        elif token.startswith("scripts/") and token not in STATIC_SCRIPT_ALLOWLIST:
             error("script_not_allowed", tier=tier_id, step=step_id, path=token)
 
 
@@ -263,6 +271,8 @@ dump("overflow", lambda broken: broken["tiers"][0].update(budget_seconds=1))
 dump("missing_path", lambda broken: broken["tiers"][0]["steps"][0].update(run="bash scripts/does-not-exist.sh"))
 dump("cluster_access", lambda broken: broken["tiers"][0]["steps"][0].update(run="kubectl get pods"))
 dump("missing_tier", lambda broken: broken.update(tiers=broken["tiers"][:2]))
+dump("chained_script", lambda broken: broken["tiers"][0]["steps"][0].update(run="bash -n scripts/check-harness-negations.sh && bash scripts/app-test.sh"))
+dump("multi_file_syntax", lambda broken: broken["tiers"][0]["steps"][0].update(run="bash -n scripts/check-agent-harness-contract.sh scripts/check-v1-active-contract.sh"))
 PY
 
 expect_failure() { # <nom> <raison attendue>
@@ -278,5 +288,7 @@ expect_failure overflow step_budget_overflows_tier
 expect_failure missing_path missing_repo_path
 expect_failure cluster_access forbidden_program
 expect_failure missing_tier unexpected_tiers
+expect_failure chained_script script_not_allowed
+expect_failure multi_file_syntax multiple_files_syntax_check
 
 echo "VERIFY_TIERS_CONTRACT_TEST=PASS"

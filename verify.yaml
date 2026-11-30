@@ -1,24 +1,16 @@
 # PLT-657 : paliers de verification de kube-ops.
 #
 # Le runner d'agent-harness (`verify --tier N`) lit ce fichier a la racine du depot.
-# Un palier est un ensemble de commandes deja presentes dans le depot (justfile,
-# scripts/, tests/) : un palier n'invente jamais une commande, il ne fait que
-# declarer celles qui existent deja et leur budget de duree.
-#
-#   P1 : syntaxe et garde-fous du depot, quelques secondes, aucun outil externe.
-#   P2 : contrats statiques du depot (sans cluster ni reseau), moins d'une minute.
-#   P3 : porte statique complete (rendu Kustomize/Helm, politique, tests).
-#
+# Un palier ne declare que des commandes deja presentes dans le depot (justfile,
+# scripts/, tests/) et leur budget de duree : il n'invente jamais une commande.
+# P1 : syntaxe et garde-fous, P2 : contrats statiques (sans cluster ni reseau),
+# P3 : porte statique complete (rendu Kustomize/Helm, politique, tests).
 # P4 (runtime : Argo, Gateway, DNS, TLS) n'est pas decrit ici : il demande un
-# cluster et sort du STATIC. Les preuves runtime de kube-ops passent par
-# `just investigate`, `just app-test APP NAMESPACE --phase runtime` et
-# `just runtime-smoke` (voir AGENTS.md).
-#
-# `budget_seconds` est la duree maximale allouee : une etape qui la depasse, ou
-# un palier dont le total depasse son budget, font echouer le palier.
-# Durees mesurees sur la branche (pod Factory, 30/11) : P1 < 0,1 s, P2 ~ 9 s ;
-# P3 est budgetee sur la porte locale complete (reference CI : check `v1-contract`,
-# ~4 min sur main).
+# cluster et sort du STATIC ; les preuves runtime restent `just investigate`,
+# `just app-test APP NAMESPACE --phase runtime` et `just runtime-smoke` (AGENTS.md).
+# `budget_seconds` est la duree maximale allouee : une etape qui la depasse, ou un
+# palier dont le total depasse son budget, font echouer le palier (durees mesurees
+# le 30/11 : P1 < 0,1 s, P2 ~ 9 s ; P3 suit la porte locale, CI `v1-contract`).
 version: 1
 repository: kube-ops
 tiers:
@@ -35,7 +27,7 @@ tiers:
     steps:
       - id: entry-script-syntax
         name: "Syntaxe bash des scripts d'entree du depot"
-        run: "bash -n scripts/check-agent-harness-contract.sh scripts/check-v1-active-contract.sh scripts/backup-static-contract.sh"
+        run: "bash -n scripts/check-agent-harness-contract.sh && bash -n scripts/check-v1-active-contract.sh && bash -n scripts/backup-static-contract.sh"
         budget_seconds: 10
       - id: harness-negations
         name: "Assertions `! cmd` sures sous set -e"
@@ -43,7 +35,7 @@ tiers:
         budget_seconds: 10
       - id: kube-wrapper-syntax
         name: "Syntaxe bash des wrappers kubectl en lecture et en ecriture"
-        run: "bash -n scripts/kubectl-ro.sh scripts/kubectl-rw.sh"
+        run: "bash -n scripts/kubectl-ro.sh && bash -n scripts/kubectl-rw.sh"
         budget_seconds: 10
   - id: P2
     tier: 2
