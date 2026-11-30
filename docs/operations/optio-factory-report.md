@@ -4,7 +4,7 @@ La vue « Needs you » d'Optio affiche un titre et un motif générique : Paul n
 font. `scripts/optio/factory-report.sh` rend ce qui manque, en Markdown, sans modèle et sans écriture : il
 relit la liste des tâches de l'API Optio (`GET /api/tasks?limit=200`) et assemble un rapport
 déterministe. Aucune planification n'est faite ici : le script ne crée, ne modifie et n'annule aucune
-tâche.
+tâche. `--weekly` rend le bilan hebdomadaire des blocages (PLT-642), pas le rapport par tâche.
 
 ## Usage
 
@@ -28,7 +28,8 @@ script n'écrit aucun fichier.
 Options : `--hours N` (période couverte, 24 par défaut), `--input FILE` (liste de tâches JSON locale, deux
 formes acceptées : un tableau de tâches ou un objet `{"tasks": [...]}`), `--api-url URL`, `--by-ticket`
 (ajoute les tableaux par ticket et par type d'agent), `--requests` (lit le journal de chaque tâche de la
-période pour compter les requêtes au modèle, impose `--by-ticket`).
+période pour compter les requêtes au modèle, impose `--by-ticket`), `--weekly` (rend le bilan
+hebdomadaire des blocages, 168 h par défaut ; incompatible avec `--by-ticket` et `--requests`).
 
 Le jeton ne passe jamais en argument : il est écrit dans un fichier d'en-têtes en mode 600, lu par curl avec
 `-H @fichier`. Le test vérifie qu'aucune valeur de secret n'apparaît ni dans la sortie ni dans la ligne de
@@ -102,6 +103,66 @@ bash scripts/optio/factory-report.sh --hours 168 --by-ticket --requests
 - **Les totaux par ticket et par agent** portent les mêmes règles que les lignes par tâche : une valeur
   absente vaut « inconnu », jamais zéro.
 
+## Bilan hebdomadaire (PLT-642)
+
+Les erreurs des pods d'agent n'étaient ni classées ni suivies dans le temps : le rapport par tâche dit ce
+qu'a fait chaque tâche, pas ce qui a bloqué la factory sur la semaine. `--weekly` rend ce bilan, sur sept
+jours par défaut, déterministe comme le rapport : aucun modèle, chaque cause est reconnue par un motif
+fixe, dans un ordre fixe.
+
+```bash
+bash scripts/optio/factory-report.sh --weekly
+```
+
+```markdown
+# Bilan hebdomadaire Optio — 168 h
+
+Période : 2026-11-23T08:00:00Z → 2026-11-30T08:00:00Z
+Source : API Optio — GET /api/tasks?limit=200 (lecture seule)
+
+## Résumé
+
+- Tâches : 10
+- Blocages : 9
+- Tickets clos sur preuve : 1
+- Tickets sans preuve de merge : 7
+- Tickets revenus : 2
+
+## Blocages par cause
+
+| Cause | Tâches | Tickets | Ticket à ouvrir |
+|---|---|---|---|
+| quota | 2 | PLT-641 | 1 |
+| pod en panne | 2 | PLT-640, PLT-644 | 1 |
+
+Une cause récurrente donne un seul ticket : une tâche répétée n'ouvre pas de ticket de plus.
+```
+
+### Les causes
+
+| Cause | Motifs lus dans le motif de la tâche |
+|---|---|
+| `quota` | `usage limit`, `quota`, `429`, `rate limit`, `too many requests` |
+| `budget de requêtes` | `budget`, `request limit`, `request budget`, `turn limit` |
+| `pod en panne` | `pod`, `container`, `crash`, `oom`, `out of memory`, `evict`, `terminated` |
+| `outil absent` | `command not found`, `not installed`, `no such file`, `executable not found` |
+| `accès refusé` | `permission denied`, `access denied`, `forbidden`, `unauthorized`, `401`, `403`, `refused` |
+| `PR bloquée` | `pr`, `pull request`, `merge conflict`, `checks failing`, `ci_failing`, `blocked` |
+| `non classée` | aucun motif : la tâche est comptée et montrée, jamais rangée dans une cause inventée |
+
+Les motifs sont lus dans l'`errorMessage` de la tâche, sans distinction de casse. L'ordre est fixe : le
+premier motif qui correspond gagne. Une tâche dont les checks échouent et dont le motif est inconnu est
+rangée en `PR bloquée`.
+
+### Clos sur preuve, revenus, un seul ticket
+
+- **Un ticket est clos sur preuve** quand une de ses tâches porte une PR mergée : le merge est la preuve.
+  Le bilan liste aussi les tickets sans preuve de merge.
+- **Un ticket est revenu** quand une tâche réussie (terminée, ou PR mergée) est suivie d'une tâche en
+  échec, ou quand une de ses tâches porte une reprise (`(tentative N)`).
+- **Une cause récurrente donne un seul ticket** : la colonne « Ticket à ouvrir » vaut 1 quelle que soit la
+  répétition. Le même ticket suit la cause d'une semaine à l'autre.
+
 ## Règles de lecture
 
 - **Un champ absent vaut « inconnu », jamais zéro.** C'est la règle qui distingue une tâche sans compte de
@@ -123,7 +184,9 @@ bash scripts/optio/factory-report.sh --hours 168 --by-ticket --requests
 (compteurs, liste `needs_attention`, ligne par tâche, échappement Markdown, résumé tronqué), les champs
 absents, la forme `{"tasks": [...]}`, le filtrage par période, l'appel API (une seule requête GET, aucun
 jeton dans la sortie ni dans la ligne de commande), les tableaux par ticket et par type d'agent, la lecture
-des journaux pour les requêtes au modèle, l'erreur d'API et la compatibilité jq 1.6.
+des journaux pour les requêtes au modèle, le bilan hebdomadaire (PLT-642 : échecs par cause, tickets clos
+sur preuve, tickets revenus, une cause récurrente donne un seul ticket), l'erreur d'API et la compatibilité
+jq 1.6.
 
 ## Limites acceptées
 
@@ -142,4 +205,6 @@ et le test disparaissent avec lui.
 
 Preuve STATIC : script et tests relus, `shellcheck` propre, test
 `bash tests/harness/optio-factory-report-test.sh` vert (jq 1.6 et jq 1.8). L'exécution réelle contre
-l'API Optio du cluster est **NOT_TESTED** : elle demande le jeton privé et le réseau du cluster.
+l'API Optio du cluster est **NOT_TESTED** : elle demande le jeton privé et le réseau du cluster. Le bilan
+hebdomadaire se publie sur l'API Optio du cluster : deux publications d'affilée prouvent le critère de fin
+(PLT-642).

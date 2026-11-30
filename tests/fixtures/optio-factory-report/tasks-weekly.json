@@ -1,0 +1,12 @@
+[
+  {"id": "w-closed", "title": "[PLT-640] Un ticket clos", "state": "completed", "ticketExternalId": "PLT-640", "prNumber": 2230, "prState": "merged", "updatedAt": "2026-11-20T11:00:00.000Z"},
+  {"id": "w-quota", "title": "[PLT-641] Quota atteint", "state": "failed", "ticketExternalId": "PLT-641", "errorMessage": "usage limit reached for this workspace", "updatedAt": "2026-11-21T11:00:00.000Z"},
+  {"id": "w-quota-2", "title": "[PLT-641] Quota atteint (tentative 2)", "state": "failed", "ticketExternalId": "PLT-641", "errorMessage": "429 Too Many Requests", "updatedAt": "2026-11-22T11:00:00.000Z"},
+  {"id": "w-pr", "title": "[PLT-642] La CI est rouge", "state": "needs_attention", "ticketExternalId": "PLT-642", "prNumber": 2231, "prState": "open", "prChecksStatus": "failing", "errorMessage": "ci_failing_needs_attention", "updatedAt": "2026-11-23T11:00:00.000Z"},
+  {"id": "w-tool", "title": "[PLT-643] L'outil manque", "state": "failed", "ticketExternalId": "PLT-643", "errorMessage": "helm: command not found", "updatedAt": "2026-11-24T11:00:00.000Z"},
+  {"id": "w-pod", "title": "[PLT-644] Le pod est mort", "state": "failed", "ticketExternalId": "PLT-644", "errorMessage": "pod optio-agent-xyz crashed", "updatedAt": "2026-11-25T11:00:00.000Z"},
+  {"id": "w-denied", "title": "[PLT-645] Accès refusé", "state": "failed", "ticketExternalId": "PLT-645", "errorMessage": "permission denied reading the secret", "updatedAt": "2026-11-26T11:00:00.000Z"},
+  {"id": "w-budget", "title": "[PLT-646] Budget de requêtes atteint", "state": "failed", "ticketExternalId": "PLT-646", "errorMessage": "request budget exceeded", "updatedAt": "2026-11-27T11:00:00.000Z"},
+  {"id": "w-unknown", "title": "[PLT-647] Cause inconnue", "state": "failed", "ticketExternalId": "PLT-647", "errorMessage": "boom", "updatedAt": "2026-11-28T11:00:00.000Z"},
+  {"id": "w-returned", "title": "[PLT-640] Un ticket clos", "state": "failed", "ticketExternalId": "PLT-640", "errorMessage": "agent_crashed", "updatedAt": "2026-11-29T11:00:00.000Z"}
+]
