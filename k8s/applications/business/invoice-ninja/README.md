@@ -37,8 +37,15 @@ must remain when a future agent-specific MCP is qualified.
 The upstream Debian image performs root-owned first-boot filesystem preparation;
 the namespace therefore uses Pod Security Baseline rather than a custom image.
 
-A daily `mysqldump --single-transaction` runs at 04:15 UTC into the existing
-`invoice-ninja-storage` PVC. Velero runs at 04:35 UTC and therefore captures both
+A daily `mysqldump --single-transaction --set-gtid-purged=OFF` runs at 04:15 UTC
+into the existing `invoice-ninja-storage` PVC. `--set-gtid-purged=OFF` is
+required: with its default (`AUTO`), mysqldump locks the tables with a
+`FLUSH TABLES WITH READ LOCK` that asks for a global `RELOAD` or `FLUSH_TABLES`
+right, which the `ninja` backup account does not hold (`GRANT ALL ON ninja.*`
+only) — the Job failed with `Access denied ... (1227)` (PLT-668). The dump keeps
+`--single-transaction`, so it stays a consistent snapshot, and no longer
+carries `SET @@GLOBAL.GTID_PURGED`, which a restore into an empty instance does
+not need. Velero runs at 04:35 UTC and therefore captures both
 the application storage and the latest logical SQL dump without introducing a
 second backup destination or long-lived backup credential.
 
