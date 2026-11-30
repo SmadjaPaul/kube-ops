@@ -27,7 +27,7 @@ bash scripts/optio/dispatch.sh --apply     # exécution
 | `OPTIO_WORKSPACE_ID` | variable du travail | en-tête `x-workspace-id` |
 | `OPTIO_DISPATCH_LOCK_FILE` | variable du travail | fichier de verrou local (défaut `$TMPDIR/optio-dispatch.lock`) |
 
-Options : `--apply`, `--slots N` (places d'agent, 8 par défaut), `--instructions FILE`,
+Options : `--apply`, `--slots N` (places d’agent, 3 par défaut), `--instructions FILE`,
 `--select-actions FILE`, `--api-url URL`, `--repo-url URL`, `--pi-release FILE`.
 
 Les secrets ne passent jamais en argument : ils sont écrits dans un fichier d'en-têtes en mode 600, lu par
@@ -216,7 +216,7 @@ tâches créées à la main ni le triage. Retour arrière : revert du commit.
    Une tâche `needs_attention` est aussi annulée quand elle est sans objet : revue ou correction terminée
    (« did not open a pull request »), ou tâche de ce dépôt dont la PR est fermée ou mergée. Son état est relu
    avant l'annulation. Tout autre motif (agent bloqué, CI en échec sur une PR ouverte) reste visible.
-   Le sélecteur ne reçoit que les PR ouvertes : une PR fermée ne prend aucune des 8 places de revue ou de
+   Le sélecteur ne reçoit que les PR ouvertes : une PR fermée ne prend aucune des 3 places de revue ou de
    correction (PLT-537).
 5. **Une création à la fois** — la liste des travaux est relue avant chaque création. Une création refusée
    par Optio est comptée et n'arrête pas les suivantes. Si le nom

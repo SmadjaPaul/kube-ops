@@ -852,9 +852,9 @@ jq -e '.title | startswith("[REVUE PR-42 ")' <<<"$(body_of "$dir" "/api/tasks" 1
   fail "reason=review_not_first case=waiting-prs"
 cases=$((cases + 1))
 
-# Une seule place libre (sept agents en cours sur huit) : la revue, pas le ticket.
+# Une seule place libre (deux agents en cours sur trois) : la revue, pas le ticket.
 dir="$(setup_case one-place linear-one-ticket.json optio-tasks-empty.json github-pulls-new-head.json)"
-write_tasks "$dir" '[range(1; 8) as $i | task("r\($i)"; "[PLT-\(800 + $i)] travail"; "running")]
+write_tasks "$dir" '[range(1; 3) as $i | task("r\($i)"; "[PLT-\(800 + $i)] travail"; "running")]
   + [task("w42"; "[PLT-842] travail"; "pr_opened") | with_pr(42)]'
 run_dispatch "$dir" --apply
 expect_rc "$dir" 0 one-place
@@ -2203,6 +2203,13 @@ scope_case scope-others-running "[$scope_red, run(2; \"v1-contract\"; null)]" 0 
 scope_case scope-running "[run(1; \"pr-scope-check\"; null)]" 0 0 0
 scope_case scope-and-other "[$scope_red, run(2; \"v1-contract\"; \"failure\")]" 1 0 0
 scope_case scope-absent '[run(2; "v1-contract"; "failure")]' 1 0 0
+# Un contrôle annulé puis rejoué ne masque pas le refus de périmètre ; un dernier
+# passage annulé, ou un échec suivi d'un succès, reste « other ».
+wi() { printf 'run(%s; "workflow-integrity"; "%s")' "$1" "$2"; }
+scope_case scope-cancelled-rerun "[$scope_red, $(wi 2 cancelled), $(wi 3 success)]" 0 0 1
+scope_case scope-cancelled-last "[$scope_red, $(wi 2 success), $(wi 3 cancelled)]" 1 0 0
+scope_case scope-failure-kept "[$scope_red, $(wi 2 failure), $(wi 3 success)]" 1 0 0
+scope_case scope-cancelled-other-name "[$scope_red, $(wi 2 cancelled), run(3; \"v1-contract\"; \"success\")]" 1 0 0
 scope_case scope-green-only '[run(1; "pr-scope-check"; "success"), run(2; "v1-contract"; "success")]' 1 0 0
 # Description corrigée : le nouveau passage est vert, l'ancien échec reste sur la tête.
 scope_case scope-cleared "[$scope_red, run(3; \"pr-scope-check\"; \"success\")]" 0 1 0

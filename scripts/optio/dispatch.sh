@@ -93,7 +93,9 @@ readonly QUOTA_MEMORY=21600
 readonly NO_MERGE_REPOS=(website atlas)
 readonly NO_CHECKS_DELAY=900
 readonly NO_PR_PATTERN='did not open a pull request'
-readonly DEFAULT_SLOTS=8
+# Trois places : les fenêtres de quota du 29/11 se sont épuisées vers 1500 requêtes, et
+# une tâche en vol à la coupure est perdue (budget de 150 requêtes par tâche).
+readonly DEFAULT_SLOTS=3
 readonly TASKS_LIMIT=1000
 readonly PER_PAGE=100
 readonly MAX_PAGES=5
@@ -667,7 +669,12 @@ scope_verdict() {
     if (.check_runs | type) != "array" or .total_count > (.check_runs | length) then error("partial")
     else
       ([.check_runs[] | select(.name == $name)] | sort_by(.id)) as $scope
-      | {other: any(.check_runs[]; .name != $name and red),
+      # Un passage annulé puis rejoué sous le même nom ne compte pas (concurrence
+      # des workflows) ; un échec reste un échec, même suivi par un autre passage.
+      | .check_runs as $all
+      | {other: any($all[]; . as $r | .name != $name and red
+                   and ((.conclusion == "cancelled"
+                         and any($all[]; .name == $r.name and .id > $r.id)) | not)),
          running: any(.check_runs[]; .status != "completed"),
          latest: (($scope | last) as $l
                   | if $l == null then "absent" elif $l.status != "completed" then "running"
