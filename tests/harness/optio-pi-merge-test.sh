@@ -60,7 +60,8 @@ run() { # run <cas> <rc attendu> <motif attendu> [arguments en plus]
   shift 3
   "$script" --repo "${REPO:-SmadjaPaul/kube-ops}" --release "$release" --policy "${POLICY:-$policy}" \
     --pull "$tmp/pull.json" --files "$tmp/files.json" --reviews "$tmp/reviews.json" \
-    --checks "$tmp/checks.json" --rules "$tmp/rules.json" --review-task-id "${RTASK:-$TASK}" --base-sha "${RBASE:-$B}" "$@" >"$tmp/out" 2>"$tmp/err" || rc=$?
+    --checks "$tmp/checks.json" --rules "$tmp/rules.json" --review-task-id "${RTASK:-$TASK}" --base-sha "${RBASE:-$B}" \
+    --envelope-sha256 "${RESHA:-$(printf 'a%.0s' $(seq 1 64))}" --envelope-nonce "${RENONCE:-$(printf 'b%.0s' $(seq 1 32))}" "$@" >"$tmp/out" 2>"$tmp/err" || rc=$?
   [ "$rc" -eq "$want" ] || fail "case=$name rc=$rc want=$want out=$(cat "$tmp/out") err=$(tr '\n' ' ' <"$tmp/err")"
   grep -qF -- "$pattern" "$tmp/out" || fail "case=$name missing=$pattern out=$(cat "$tmp/out")"
   cases=$((cases + 1))
@@ -70,7 +71,7 @@ reset() {
     draft: false, mergeable: true, changed_files: 1, title: "feat: x", body: "Fixes PLT-1", mergeable_state: "clean", user: {login: $bot},
     base: {ref: "main", repo: {full_name: "SmadjaPaul/kube-ops"}},
     head: {ref: "optio/task-1", sha: $h, repo: {full_name: "SmadjaPaul/kube-ops"}}}' >"$tmp/pull.json"
-  echo '[{"filename":"docs/x.md","additions":3,"deletions":1}]' >"$tmp/files.json"
+  echo '[{"filename":"docs/x.md","additions":3,"deletions":1,"patch":"@@ -1 +1 @@"}]' >"$tmp/files.json"
   jq -n --arg h "$H" '{total_count: 3, check_runs: [
     {id: 1, name: "v1-contract", head_sha: $h, status: "completed", conclusion: "success", app: {id: 15368}},
     {id: 2, name: "pr-scope-check", head_sha: $h, status: "completed", conclusion: "success", app: {id: 15368}},
@@ -79,8 +80,9 @@ reset() {
   echo "[$(review "$rev" APPROVED "$H" "Revue PASS
 $(verdict)")]" >"$tmp/reviews.json"
 }
-files_are() { # files_are <JSON> : met aussi changed_files à jour
-  printf '%s\n' "$1" >"$tmp/files.json"
+files_are() { # files_are <JSON> : met aussi changed_files à jour ; patch factice si absent (sauf NOPATCH=1)
+  if [ "${NOPATCH:-0}" = 1 ]; then printf '%s\n' "$1" >"$tmp/files.json"
+  else jq 'map(. + {patch: (.patch // "@@ -0,0 +1 @@")})' <<<"$1" >"$tmp/files.json"; fi
   jq --argjson n "$(jq length <<<"$1")" '.changed_files = $n' "$tmp/pull.json" >"$tmp/p" && mv "$tmp/p" "$tmp/pull.json"
 }
 pull_set() { jq "$1" "$tmp/pull.json" >"$tmp/p" && mv "$tmp/p" "$tmp/pull.json"; }
@@ -154,7 +156,7 @@ reset; reviews_are "$(review "$rev" APPROVED "$H" "$(verdict '"schema":"factory.
 reset; reviews_are "$(review "$rev" APPROVED "$H" "$(verdict '"verdict":"abstain"')")"; run verdict-abstain 1 'verdict_not_approve'
 reset; reviews_are "$(review "$rev" APPROVED "$H" "$(verdict '"escalate":true')")"; run verdict-escalate 1 'verdict_escalated'
 reset; reviews_are "$(review "$rev" APPROVED "$H" "$(verdict '"role":"repair"')")"; run verdict-role 1 'verdict_invalid'
-reset; reviews_are "$(review "$rev" APPROVED "$H" "$(verdict '"envelope_sha256":null')")"; run verdict-no-envelope 1 'provenance'
+reset; reviews_are "$(review "$rev" APPROVED "$H" "$(verdict '"envelope_sha256":null')")"; run verdict-no-envelope 1 'verdict_wrong_envelope'
 reset; reviews_are "$(review "$rev" APPROVED "$H" "$(verdict '"blocking":"0"')")"; run verdict-blocking-text 1 'verdict_blocking'
 reset; reviews_are "$(review "$rev" APPROVED "$H" 'LGTM')"; run verdict-absent 1 'verdict_missing'
 reset; reviews_are "$(review "$rev" APPROVED "$H" "$(verdict)
@@ -235,6 +237,23 @@ reset; reviews_are "$(review "$rev" CHANGES_REQUESTED "$OLD" non 1)" "$(review "
 run old-head-refusal 0 '"decision":"merge"'
 reset; run no-task-id 2 'invalid_input' --review-task-id ''
 reset; run short-base 2 'invalid_input' --base-sha abc
+
+# Relecture de #2237 : chemins réservés à Paul au-delà de pr-scope-check, mandat sans casse, patch absent,
+# enveloppe différente de celle enregistrée, essai d'une politique livrée sans merge possible.
+for p in k8s/applications/x/AGENTS.md k8s/x/CLAUDE.md scripts/kubectl-ro.sh scripts/lib/kube-preflight.sh \
+  scripts/agent-operator-token.sh scripts/check-bash-tests-ci.list package.json .pi/settings.json \
+  docs/MANDAT-50.md docs/operations/mandats.md; do
+  reset; files_are "[{\"filename\":\"$p\",\"additions\":1,\"deletions\":0}]"; run "reserved-$p" 1 'owner_reserved'
+done
+reset; files_are '[{"filename":"docs/y.md","previous_filename":".pi/x.json","additions":0,"deletions":0}]'
+run reserved-renamed-from 1 'owner_reserved'
+for t in "Mandat 50" "mandat 50" "MANDAT_50"; do reset; pull_set ".title = \"$t\""; run "mandat-$t" 1 'owner_reserved'; done
+reset; NOPATCH=1 files_are '[{"filename":"docs/x.bin","additions":0,"deletions":0}]'; run patch-missing 1 'patch_missing'
+reset; RENONCE=$(printf 'd%.0s' $(seq 1 32)) run other-nonce 1 'verdict_wrong_envelope'
+reset; RESHA=$(printf 'e%.0s' $(seq 1 64)) run other-envelope 1 'verdict_wrong_envelope'
+reset; run no-envelope-arg 2 'invalid_input' --envelope-nonce ''
+jq '.reviewers = ["homelab-optio-reviewer[bot]"]' "$repo_root/scripts/optio/pi-merge-policy.json" >"$tmp/armed.json"
+reset; POLICY="$tmp/armed.json" run shipped-dry-run 0 '"apply_allowed":false'
 
 # Entrées illisibles : refus.
 reset; echo '{' >"$tmp/reviews.json"; run bad-json 2 'invalid_input'

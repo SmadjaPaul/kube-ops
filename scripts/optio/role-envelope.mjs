@@ -13,6 +13,7 @@
 // Code 2 : usage.
 import crypto from "node:crypto";
 import fs from "node:fs";
+import { fileURLToPath } from "node:url";
 
 export const ENVELOPE_PREFIX = "FACTORY_ROLE_ENVELOPE=";
 const DOMAIN = "factory-role-envelope/v1.";
@@ -139,7 +140,16 @@ function usage() {
   process.exit(2);
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+// Point d'entrée : chemins réels comparés (lien symbolique, espace dans le chemin), jamais l'URL brute.
+function isMain() {
+  try {
+    return fs.realpathSync(process.argv[1] || "") === fs.realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+}
+
+if (isMain()) {
   const [mode, ...rest] = process.argv.slice(2);
   const opt = args(rest);
   if (mode === "verify") {

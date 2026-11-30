@@ -101,7 +101,7 @@ jq -n --arg h "$head" --arg bot "$bot" --argjson pr "$pr" '{number: $pr, state: 
   draft: false, mergeable: true, mergeable_state: "clean", changed_files: 1, title: "feat: x", body: "",
   user: {login: $bot}, base: {ref: "main", repo: {full_name: "smadjapaul/kube-ops"}},
   head: {ref: "optio/task-1", sha: $h, repo: {full_name: "smadjapaul/kube-ops"}}}' >"$tmp/pull.json"
-echo '[{"filename":"docs/x.md","additions":1,"deletions":0}]' >"$tmp/files.json"
+echo '[{"filename":"docs/x.md","additions":1,"deletions":0,"patch":"@@ -0,0 +1 @@"}]' >"$tmp/files.json"
 jq -n --arg h "$head" '{total_count: 1, check_runs: [{id: 1, name: "v1-contract", head_sha: $h,
   status: "completed", conclusion: "success", app: {id: 15368}}]}' >"$tmp/checks.json"
 jq -n '[{type: "required_status_checks", parameters: {required_status_checks: [{context: "v1-contract", integration_id: 15368}]}}]' \
@@ -118,7 +118,9 @@ for i in 0 1 2; do
   rc=0
   bash "$merge" --repo smadjapaul/kube-ops --release "$tmp/release.json" --policy "$tmp/policy.json" \
     --pull "$tmp/pull.json" --files "$tmp/files.json" --reviews "$tmp/reviews.json" --checks "$tmp/checks.json" \
-    --rules "$tmp/rules.json" --review-task-id "$task" --base-sha "$base" --head-sha "$head" >"$tmp/out" 2>&1 || rc=$?
+    --rules "$tmp/rules.json" --review-task-id "$task" --base-sha "$base" --head-sha "$head" \
+    --envelope-sha256 "$(jq -r '.envelopes.valid[0].expected.sha256' "$fixture")" \
+    --envelope-nonce "$(jq -r '.envelopes.valid[0].expected.payload.nonce' "$fixture")" >"$tmp/out" 2>&1 || rc=$?
   jq -e --slurpfile f "$fixture" --argjson i "$i" '.verdict == $f[0].verdicts[$i].record' "$tmp/out" >/dev/null ||
     fail "case=verdict name=$name reason=not_rebuilt out=$(cat "$tmp/out")"
   if [ "$i" -eq 0 ]; then
@@ -126,8 +128,8 @@ for i in 0 1 2; do
       fail "case=verdict name=$name rc=$rc out=$(cat "$tmp/out")"
     fi
   else
-    if [ "$rc" -ne 1 ] ||
-      ! jq -e --arg c "${want_code[$i]}" '.decision == "refuse" and any(.reasons[]; .code == $c)' "$tmp/out" >/dev/null; then
+    if [ "$rc" -ne 1 ] || ! jq -e --arg c "${want_code[$i]}" \
+      '.decision == "refuse" and any(.reasons[]; .code == $c)' "$tmp/out" >/dev/null; then
       fail "case=verdict name=$name want=${want_code[$i]} out=$(cat "$tmp/out")"
     fi
   fi
