@@ -10,6 +10,7 @@ cp "$repo_root"/scripts/post-merge-*.sh "$r/scripts/"; cp "$repo_root/scripts/li
 cd "$r"
 git init -q -b main; git config user.email t@t; git config user.name t
 mkdir -p k8s/applications/media/prowlarr k8s/applications/media/bookorbit k8s/applications/tools/it-tools k8s/applications/tools/migrated k8s/applications/business/ledger k8s/applications/platform/x k8s/infrastructure/net k8s/applications/tools/okeapp
+mkdir -p k8s/applications/media/media-shared k8s/applications/ai/personal-librechat k8s/applications/ai/personal-hindsight k8s/applications/ai/personal-nodesc
 printf 'namespace: media\nresources: [app.yaml]\n' >k8s/applications/media/prowlarr/kustomization.yaml; echo 'kind: Deployment' >k8s/applications/media/prowlarr/app.yaml
 printf 'namespace: media\n' >k8s/applications/media/bookorbit/kustomization.yaml; echo 'kind: PersistentVolumeClaim' >k8s/applications/media/bookorbit/pvc.yaml
 printf 'resources: []\n' >k8s/applications/tools/it-tools/kustomization.yaml; echo 'kind: Deployment' >k8s/applications/tools/it-tools/d.yaml
@@ -18,6 +19,11 @@ printf 'name: migrated\nnamespace: migrated\n' >k8s/applications/tools/migrated/
 printf 'name: ledger\nnamespace: ledger\n' >k8s/applications/business/ledger/argocd-app.yaml; echo 'kind: Deployment' >k8s/applications/business/ledger/d.yaml
 printf 'name: okeapp\nnamespace: okeapp\ncluster: oracle-a1\n' >k8s/applications/tools/okeapp/argocd-app.oracle-a1.yaml; printf 'namespace: okeapp\n' >k8s/applications/tools/okeapp/kustomization.yaml; echo 'kind: Deployment' >k8s/applications/tools/okeapp/d.yaml   # OKE descriptor (PLT-407)
 echo x >k8s/applications/platform/x/a.yaml; echo x >k8s/infrastructure/net/a.yaml
+# PLT-625: the descriptor carries the destination namespace of the app; the app name is not the namespace.
+printf 'name: media-shared\nnamespace: media\npostMerge: notify\n' >k8s/applications/media/media-shared/argocd-app.yaml; printf 'resources: []\n' >k8s/applications/media/media-shared/kustomization.yaml; echo 'kind: Deployment' >k8s/applications/media/media-shared/d.yaml
+printf 'name: personal-librechat\nnamespace: librechat\n' >k8s/applications/ai/personal-librechat/argocd-app.yaml; printf 'resources: []\n' >k8s/applications/ai/personal-librechat/kustomization.yaml; echo 'kind: Deployment' >k8s/applications/ai/personal-librechat/d.yaml
+printf 'name: personal-hindsight\nnamespace: hindsight-personal\n' >k8s/applications/ai/personal-hindsight/argocd-app.yaml; printf 'resources: []\n' >k8s/applications/ai/personal-hindsight/kustomization.yaml; echo 'kind: Deployment' >k8s/applications/ai/personal-hindsight/d.yaml
+printf 'namespace: personal-ns\n' >k8s/applications/ai/personal-nodesc/kustomization.yaml; echo 'kind: Deployment' >k8s/applications/ai/personal-nodesc/d.yaml   # no descriptor: kustomization namespace (fallback)
 git add -A; git commit -qm "chore: base"
 commit() { git add -A; git commit -qm "$1"; git rev-parse HEAD; } # prints sha
 
@@ -71,6 +77,26 @@ echo y >>k8s/applications/platform/x/a.yaml; s3=$(commit "feat: platform")
 out=$(bash scripts/post-merge-affected.sh "$s3"); expect "AFFECTED_CLASS=none"; expect "AFFECTED_OTHER count=1"
 echo y >>k8s/applications/media/prowlarr/app.yaml; echo y >>k8s/infrastructure/net/a.yaml; s4=$(commit "feat: app and infra")
 out=$(bash scripts/post-merge-affected.sh "$s4"); expect "AFFECTED_CLASS=mixed"
+
+# --- namespace of the descriptor (PLT-625): `argocd-app.yaml` carries destination.namespace, the app name is not it
+echo y >>k8s/applications/media/media-shared/d.yaml; echo y >>k8s/applications/ai/personal-librechat/d.yaml
+echo y >>k8s/applications/ai/personal-hindsight/d.yaml; echo y >>k8s/applications/ai/personal-nodesc/d.yaml
+s5=$(commit "feat: descriptor namespaces")
+out=$(bash scripts/post-merge-affected.sh "$s5")
+expect "AFFECTED_APP name=media-shared namespace=media argo=app-media-shared stateful=no"
+expect "AFFECTED_APP name=personal-librechat namespace=librechat argo=app-personal-librechat stateful=no"
+expect "AFFECTED_APP name=personal-hindsight namespace=hindsight-personal argo=app-personal-hindsight stateful=no"
+expect "AFFECTED_APP name=personal-nodesc namespace=personal-ns argo=apps-ai stateful=no"   # no descriptor: kustomization namespace, fallback kept
+refute "name=media-shared namespace=media-shared"
+refute "name=personal-librechat namespace=personal-librechat"
+refute "name=personal-hindsight namespace=personal-hindsight"
+# The namespace of the app-test is the one of the descriptor (the app-test would probe an empty namespace otherwise).
+rm -f "$tmp/just.log"
+FX_JUST_LOG="$tmp/just.log" FX_APPTEST=PASS run 0 --dry-run "$s5"; expect "DECISION=NONE"
+grep -q -- 'app-test media-shared media --phase runtime' "$tmp/just.log" || { echo "FAIL: app-test not called with the descriptor namespace media"; cat "$tmp/just.log"; exit 1; }
+grep -q -- 'app-test personal-librechat librechat --phase runtime' "$tmp/just.log" || { echo "FAIL: app-test not called with the descriptor namespace librechat"; cat "$tmp/just.log"; exit 1; }
+grep -q -- 'app-test personal-hindsight hindsight-personal --phase runtime' "$tmp/just.log" || { echo "FAIL: app-test not called with the descriptor namespace hindsight-personal"; cat "$tmp/just.log"; exit 1; }
+grep -q -- 'app-test personal-nodesc personal-ns --phase runtime' "$tmp/just.log" || { echo "FAIL: app-test lost the kustomization namespace"; cat "$tmp/just.log"; exit 1; }
 
 # --- orchestrator cases (each on its own commit; PM_MAIN_REF=HEAD so a later commit on the same app is "newer")
 echo z >>k8s/applications/tools/it-tools/d.yaml; pass_sha=$(commit "feat(tools): it-tools")
