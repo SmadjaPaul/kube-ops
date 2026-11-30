@@ -2572,6 +2572,117 @@ for variant in 'passing true "Fait.\n**Merge réservé à Paul** : racine OpenTo
   cases=$((cases + 1))
 done
 
+# --- 19 quater. PLT-603 : revue bloquante sur PR verte --------------------------
+
+green_runs='[run(1; "pr-scope-check"; "success"), run(2; "v1-contract"; "success")]'
+rerun_runs="[run(1; \"pr-scope-check\"; \"success\"), $(wi 2 cancelled), $(wi 3 success)]"
+quota_fix=', task("c1"; "[CORRIGE PR-42 1]"; "failed")
+  + {errorMessage: "API Error: 429 usage limit exceeded", completedAt: "2026-01-01T00:00:00.000Z",
+     createdAt: "2026-11-30T04:00:00.000Z"}'
+done_review=', task("sr"; "[REVUE PR-42 bbbb2222]"; "needs_attention") + {createdAt: "2026-11-30T03:20:00.000Z"}'
+
+# blocking_case <nom> <brouillon> <failing|passing> <live|-> <checks> <tâches en plus>
+blocking_case() {
+  dir="$(new_pr42 "$1")"
+  pr42 "$dir" "$2" "| .prChecksStatus = \"$3\" $6"
+  [ "$4" = - ] || live "$dir" "$4"
+  check_runs "$dir" "$5"
+  followup "$dir" started none "" 42
+  run_dispatch "$dir" --apply
+  expect_rc "$dir" 0 "$1"
+  cases=$((cases + 1))
+}
+
+# Brouillon refusé par sa revue, checks verts : la correction part, sa consigne ne s'arrête pas au vert.
+blocking_case blocked-draft true passing . "$green_runs" "$done_review"
+expect_counter "$dir" fixes 1 blocked-draft
+grep -Fq "Green checks never clear a blocking review" <<<"$(body_of "$dir" "/api/tasks")" ||
+  fail "reason=missing_blocking_consigne case=blocked-draft"
+# Même brouillon, correction arrêtée par le quota : elle est reprise, sauf si Paul l'a revu.
+blocking_case blocked-draft-retry true passing . "$green_runs" "$done_review $quota_fix"
+expect_posts "$dir" "/retry" 1 blocked-draft-retry
+dir="$(new_pr42 blocked-draft-owner)"
+pr42 "$dir" true "| .prChecksStatus = \"passing\" $done_review $quota_fix"
+printf '%s\n' "$(paul CHANGES_REQUESTED)" >"$dir/github-reviews.json"
+check_runs "$dir" "$green_runs"
+run_dispatch "$dir" --apply
+expect_posts "$dir" "/retry" 0 blocked-draft-owner
+expect_posts "$dir" "/api/tasks" 0 blocked-draft-owner
+cases=$((cases + 1))
+# PR prête, verte, revue « request changes » : ni la correction ni sa reprise ne sont retirées.
+changes='.reviewStatus = "changes_requested"'
+blocking_case blocked-ready false failing "$changes" "$green_runs" ""
+expect_counter "$dir" fixes 1 blocked-ready
+blocking_case blocked-ready-retry false failing "$changes" "$green_runs" "$quota_fix"
+expect_posts "$dir" "/retry" 1 blocked-ready-retry
+
+# Check annulé puis rejoué : Optio dit « failing », GitHub est vert. Aucune correction.
+blocking_case rerun-green false failing '.checksStatus = "failing"' "$rerun_runs" ""
+expect_counter "$dir" fixes 0 rerun-green
+expect_counter "$dir" reviews 1 rerun-green
+for variant in "$changes" '.mergeable = false'; do
+  blocking_case "rerun-kept-$cases" false failing "$variant | .checksStatus = \"failing\"" "$rerun_runs" ""
+  expect_counter "$dir" fixes 1 "rerun-kept $variant"
+done
+dir="$(new_pr42 rerun-status)"
+pr42 "$dir" false
+live "$dir" '.checksStatus = "failing"'
+check_runs "$dir" "$rerun_runs"
+printf '{"statuses":[{"context":"autre","state":"failure"}]}\n' >"$dir/github-status.json"
+run_dispatch "$dir" --apply
+expect_counter "$dir" fixes 1 rerun-status
+cases=$((cases + 1))
+
+# Revue finie sur la tête, PR prête toujours ouverte : un avis, une seule fois.
+blocking_case review-stuck false passing - "$green_runs" "$done_review"
+expect_counter "$dir" notices 1 review-stuck
+expect_posts "$dir" "/api/tasks" 0 review-stuck
+grep -hq 'revue terminée sur la tête actuelle sans merge' "$dir"/body.* || fail "reason=missing_review_notice"
+followup "$dir" started none "optio-dispatch, blocage PLT-552 revue #42 bbbb2222 : déjà dit" 42
+run_dispatch "$dir" --apply
+expect_counter "$dir" notices 0 review-stuck-once
+turns=', task("sr"; "[REVUE PR-42 bbbb2222]"; "failed") + {errorMessage: "error_max_turns"}'
+blocking_case review-turns false passing - "$green_runs" "$turns"
+expect_counter "$dir" notices 1 review-turns
+# Reprise de la revue attendue, revue ou correction en cours, autre tête, checks rouges : aucun avis.
+for extra in \
+  ', task("sr"; "[REVUE PR-42 bbbb2222]"; "failed") + {errorMessage: "API Error: 429 usage limit exceeded", completedAt: "2026-01-01T00:00:00.000Z"}' \
+  ', task("sr"; "[REVUE PR-42 bbbb2222]"; "running")' \
+  "$done_review, task(\"c1\"; \"[CORRIGE PR-42 1]\"; \"running\")" \
+  ', task("sr"; "[REVUE PR-42 cccc3333]"; "needs_attention")'; do
+  blocking_case "review-quiet-$cases" false passing - "$green_runs" "$extra"
+  expect_counter "$dir" notices 0 "review-quiet $cases"
+done
+blocking_case review-quiet-red false failing - '[run(2; "v1-contract"; "failure")]' "$done_review"
+expect_counter "$dir" notices 0 review-quiet-red
+
+# Autres dépôts : PR verte avec demande de changement, merge réservé compris : reprise.
+dir="$(new_case resume-changes-reserved)"
+harness_tasks "$dir" "$pr98"
+open_pr "$dir" 98 "feat: travail (PLT-552)" false
+jq '.pullRequests[0].body = "Merge réservé à Paul : hooks"' "$dir/optio-prs.json" >"$dir/optio-prs.tmp"
+mv "$dir/optio-prs.tmp" "$dir/optio-prs.json"
+status_of "$dir" 98 open passing
+jq "$changes" "$dir/status-98.json" >"$dir/status.tmp" && mv "$dir/status.tmp" "$dir/status-98.json"
+run_dispatch "$dir" --apply
+expect_counter "$dir" resumed 1 resume-changes-reserved
+grep -Fq "conflit ou revue bloquante" <<<"$(body_of "$dir" "/api/tasks")" ||
+  fail "reason=missing_blocking_resume case=resume-changes-reserved"
+cases=$((cases + 1))
+dir="$(new_case website-changes)"
+website_repos "$dir"
+website_tasks "$dir" '[task("w98"; "[PLT-552] travail"; "pr_opened") | own(98)]'
+open_website_pr "$dir" 98 "feat: travail (PLT-552)" false
+website_status "$dir" 98 open passing
+jq "$changes" "$dir/status-website-98.json" >"$dir/status.tmp" &&
+  mv "$dir/status.tmp" "$dir/status-website-98.json"
+run_dispatch "$dir" --apply
+expect_counter "$dir" resumed 1 website-changes
+body="$(body_of "$dir" "/api/tasks")"
+grep -Fq "tu ne merges pas" <<<"$body" || fail "reason=missing_no_merge_resume case=website-changes"
+grep -Fq "revue bloquante" <<<"$body" || fail "reason=missing_blocking_resume case=website-changes"
+cases=$((cases + 1))
+
 # --- 20. le script n'écrit pas dans le dépôt ----------------------------------
 
 snapshot_after="$(repo_snapshot)"

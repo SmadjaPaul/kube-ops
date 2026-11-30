@@ -272,7 +272,8 @@ enregistré, une PR dont le titre porte `(IDENTIFIANT)` ou `[IDENTIFIANT]`, cré
   donne un commentaire sur le ticket (« PR prête, merge attendu »). De même (PLT-603) pour une PR verte d'un
   autre dépôt dont la description porte une ligne « Merge réservé à Paul : … » : les consignes AUTRE-DEPOT et
   REPRISE la demandent pour toute exception de merge. Le diff d'un dépôt privé n'est pas lu : sans cette ligne,
-  la reprise part comme avant. Un échec de CI ou un conflit est toujours repris.
+  la reprise part comme avant. Un échec de CI, un conflit ou une demande de changement (`reviewStatus` de l'API Optio)
+  est toujours repris, dépôts sans merge compris, dans la limite des 3 reprises.
 * Plafond : 3 reprises par PR et une seule par tête (une reprise en échec est retentée après 60 min). Au plafond, ou
   quand une reprise a laissé la PR ouverte sur la même tête, le ticket reçoit un commentaire, une seule fois.
 * Une reprise terminée sans PR est annulée : elle ne reste pas dans « Needs you ».
@@ -345,7 +346,10 @@ checks et les statuts de la tête sur GitHub, sans jeton.
 | un autre check ou statut est en échec, ou le check est absent | règles habituelles |
 | lecture impossible (quota anonyme : 60 appels par heure) | rien pour cette PR à ce passage, avertissement |
 | brouillon que `SmadjaPaul` a revu (approbation, demande de changement, revue écartée) | ni correction, ni revue, ni reprise ; les revues ne sont lues (un appel) que si le verdict autoriserait une correction ou une revue |
-| PR prête (hors brouillon) que l'API Optio dit ouverte, sans conflit et verte sur la même tête | aucune correction, même si la tâche dit « failing » (état ancien) ; la revue part si elle manque ; aucun appel GitHub anonyme |
+| PR prête (hors brouillon) que l'API Optio dit ouverte, sans conflit, sans demande de changement et verte sur la même tête | aucune correction, même si la tâche dit « failing » (état ancien) ; la revue part si elle manque ; aucun appel GitHub anonyme |
+| PR prête, sans conflit ni demande de changement, que l'API Optio dit « failing » alors que GitHub ne montre rien de rouge ni en cours (check annulé puis rejoué) | traitée comme verte : aucune correction |
+| brouillon passé par une revue, correction arrêtée par le quota ou une panne de pod | la correction est reprise, même avec des checks verts |
+| PR prête, revue finie sur la tête actuelle, PR toujours ouverte, aucune reprise ni travail attendu | un commentaire sur le ticket, une fois par tête |
 
 Une réponse 200 vide de GitHub compte comme une lecture impossible. Une PR refusée par le seul périmètre donne son
 commentaire sans lecture des revues, donc aussi quand `SmadjaPaul` l'a déjà revue.

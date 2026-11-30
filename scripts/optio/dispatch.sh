@@ -29,9 +29,10 @@
 # agent ne peut la rendre mergeable. Son ticket est prévenu une fois. Chemin réservé :
 # le merge est réservé à Paul (D-2026-11-30-05).
 #
-# PLT-603 : aucune tâche sans issue. Une PR de kube-ops que l'API Optio dit verte et sans
-# conflit n'est pas corrigée sur un « failing » ancien. Une PR d'un autre dépôt, verte, dont
-# la description porte « Merge réservé à Paul » n'est pas reprise : son ticket est prévenu.
+# PLT-603 : aucune tâche sans issue. Une PR de kube-ops que l'API Optio dit verte, sans
+# conflit ni demande de changement, n'est pas corrigée sur un « failing » ancien. Une PR d'un
+# autre dépôt, verte, dont la description porte « Merge réservé à Paul » n'est pas reprise.
+# Une revue finie sans merge sur la tête actuelle donne un avis, une fois.
 #
 # Sans --apply, le script n'écrit rien (ni Optio, ni Linear) : il affiche
 # seulement les actions prévues, en JSON. Avec --apply, il les exécute.
@@ -667,10 +668,12 @@ pr_is_open() {
 #   refused  seul pr-scope-check échoue ;
 #   pending  il est rejoué, ou vert après un échec avec d'autres checks en cours : attendre ;
 #   cleared  son dernier passage est vert, un ancien échec reste sur la même tête ;
+#   green    (PLT-603) rien n'est rouge ni en cours, et l'état en direct d'Optio, donné en
+#            second argument, est sans conflit ni demande de changement ;
 #   other    tout autre cas : le comportement ne change pas ;
 #   unknown  lecture impossible : rien n'est créé pour cette PR à ce passage.
 scope_verdict() {
-  local sha=$1 runs
+  local sha=$1 live=${2:-} runs
   scope_result=unknown
   write_github_headers
   http_request GET "$GITHUB_REPO_API/commits/$sha/check-runs?per_page=$PER_PAGE" \
@@ -696,7 +699,9 @@ scope_verdict() {
     end' "$HTTP_BODY" 2>/dev/null)" || return 0
   # Une réponse 200 vide ne prouve rien.
   [ -n "$runs" ] || return 0
-  if jq -e '.other or .latest == "absent" or (.latest == "green" and (.before | not))' \
+  # Optio dit « failing » après un check annulé puis rejoué : tout vert se lit aussi ici.
+  if jq -e --arg live "$live" '.other or .latest == "absent"
+    or (.latest == "green" and (.before | not) and ($live == "" or .running))' \
     <<<"$runs" >/dev/null; then
     scope_result=other
     return 0
@@ -706,6 +711,8 @@ scope_verdict() {
   scope_result="$(jq -r --argjson runs "$runs" '
     if (.statuses | type) != "array" then "unknown"
     elif any(.statuses[]; .state == "failure" or .state == "error") then "other"
+    elif $runs.latest == "green" and ($runs.before | not) then
+      if any(.statuses[]; .state == "pending") then "other" else "green" end
     elif $runs.latest == "running" then "pending"
     elif $runs.latest == "red" then "refused"
     elif $runs.running or any(.statuses[]; .state == "pending") then "pending"
@@ -715,15 +722,16 @@ scope_verdict() {
 
 # PLT-603 : Optio ne rafraîchit les checks d'une tâche que tant qu'il surveille sa PR ; un
 # « failing » ancien lançait des corrections sur une PR verte. L'état est relu par l'API Optio
-# (aucun appel anonyme). Vrai seulement pour la même tête, ouverte, sans conflit et verte ;
-# toute autre réponse, même illisible, laisse les règles habituelles.
-live_green() {
+# (aucun appel anonyme). Écrit l'état des checks seulement pour la même tête, ouverte, sans
+# conflit et sans demande de changement ; sinon, ou illisible, rien : les règles habituelles.
+live_checks() {
   local number=$1 sha=$2 encoded
   encoded="$(jq -rn --arg u "${repo_url%.git}/pull/$number" '$u | @uri')"
   http_request GET "$api_url/api/pull-requests/status?prUrl=$encoded" "$work_dir/optio-headers" ||
-    return 1
-  jq -es --arg sha "$sha" 'length == 1 and (.[0] | .prState == "open" and .mergeable == true
-    and .checksStatus == "passing" and .headSha == $sha)' "$HTTP_BODY" >/dev/null 2>&1
+    return 0
+  jq -rs --arg sha "$sha" 'if length == 1 then .[0] | select(.prState == "open"
+      and .mergeable == true and .headSha == $sha and .reviewStatus != "changes_requested")
+    | .checksStatus // empty else empty end' "$HTTP_BODY" 2>/dev/null || true
 }
 
 # D-2026-11-30-05 : un brouillon que Paul a revu (approbation, demande de changement ou revue
@@ -748,17 +756,19 @@ owner_review() {
 # ou refus de revue), ou dont une revue ou correction a échoué, sont lues : les lectures anonymes de GitHub sont comptées.
 check_scope_refusals() {
   echo '{}' >"$work_dir/scope.json"
-  local number sha draft
+  local number sha draft live
   jq -n --slurpfile tasks "$work_dir/tasks.json" --slurpfile pulls "$work_dir/pulls.json" \
     --arg repo "$repo_url" "$JQ_COMMON"'review_refused($tasks[0]; $pulls[0])' \
     >"$work_dir/refused.json"
   while read -r number sha draft; do
     [ -n "$sha" ] || continue
     # Un brouillon n'est jamais dit « vert » : sa revue peut avoir listé des défauts.
-    if [ "$draft" != true ] && live_green "$number" "$sha"; then
+    live=""
+    if [ "$draft" != true ]; then live="$(live_checks "$number" "$sha")"; fi
+    if [ "$live" = passing ]; then
       scope_result=green
     else
-      scope_verdict "$sha"
+      scope_verdict "$sha" "$live"
       # Les revues ne sont lues que si le verdict autoriserait une action (quota anonyme).
       case "$draft $scope_result" in
         "true other" | "true cleared") owner_review "$number" ;;
@@ -806,6 +816,42 @@ drop_scope_refusals() {
         | select(($have | index($id + " brouillon #" + $n)) == null)
         | {identifier: $id, key: ($id + " pr-scope-check #" + $n), prUrl: (.prUrl // ""),
            reason: "check pr-scope-check refusé : aucune correction ni revue. Lire le journal du check : chemin réservé, merge réservé à Paul (approuver la tête, puis « Ready for review ») ; sinon ajouter la ligne « Reste : » à la description, ou reprendre la PR sur une branche claude/"}]
+      | unique_by(.key))' >"$work_dir/retries.tmp"
+  mv "$work_dir/retries.tmp" "$work_dir/retries.json"
+}
+
+# PLT-603 : une revue finie sur la tête actuelle d'une PR prête qui reste ouverte (budget
+# épuisé, merge refusé) ne sera pas refaite : le ticket reçoit un avis, une fois par tête.
+# Rien tant qu'une reprise de la revue, une correction ou un travail du ticket est attendu.
+add_review_blocks() {
+  jq -n --slurpfile retries "$work_dir/retries.json" --slurpfile tasks "$work_dir/tasks.json" \
+    --slurpfile pulls "$work_dir/pulls.json" --slurpfile scope "$work_dir/scope.json" \
+    --arg repo "$repo_url" "$JQ_COMMON"'
+    ($tasks[0]) as $T
+    | $retries[0]
+    | .pending as $pending
+    | .blocked += ([$pulls[0][]
+        | select(.draft != true)
+        | (.number | tostring) as $n
+        | ((.head.sha // "") | .[0:8]) as $sha
+        | select($sha != "")
+        | ("[REVUE PR-" + $n + " " + $sha + "]") as $name
+        | [$T[] | select(is_main and (.title // "") == $name)] as $reviews
+        | select(($reviews | length) > 0 and all($reviews[]; idle))
+        | select(($pending | index($name)) == null)
+        | [$T[] | select(is_main and ident != null
+            and (((.prNumber // ((.prUrl // "") | split("/") | last)) | tostring) == $n))] as $own
+        | select(($own | length) > 0)
+        # Checks rouges ou conflit : la correction suit ses propres règles.
+        | select(($scope[0][$n] // "") as $v
+                 | $v == "green" or $v == "cleared"
+                   or (($v == "" or $v == "other") and all($own[]; .conflicts != true
+                         and ((.prChecksStatus // "") | ascii_downcase) != "failing")))
+        | ($own[0] | ident) as $id
+        | select(any($T[]; (idle | not) and (ident == $id
+                 or ((.title // "") | startswith("[CORRIGE PR-" + $n + " ")))) | not)
+        | {identifier: $id, key: ($id + " revue #" + $n + " " + $sha), prUrl: ($own[0].prUrl // ""),
+           reason: "revue terminée sur la tête actuelle sans merge (budget épuisé, merge refusé ou revue interrompue) : pas de nouvelle revue sur cette tête"}]
       | unique_by(.key))' >"$work_dir/retries.tmp"
   mv "$work_dir/retries.tmp" "$work_dir/retries.json"
 }
@@ -904,8 +950,8 @@ JQ
 # La CI est relue pour chaque PR candidate : des checks en attente interdisent
 # la reprise (le passage suivant reviendra). Une PR d'un dépôt sans merge, ou dont
 # la description réserve le merge à Paul, n'est reprise que pour corriger la CI ou
-# un conflit ; verte, elle attend le merge d'un humain et son ticket est prévenu
-# une seule fois.
+# un conflit ou une demande de changement ; sinon, verte, elle attend le merge d'un
+# humain et son ticket est prévenu une seule fois.
 plan_resumes() {
   if ! build_resume_candidates; then
     warn "the pull requests to resume could not be listed"
@@ -941,8 +987,10 @@ plan_resumes() {
           waiting) reason="aucun check encore publié";;
           green | no-ci)
             # Dépôt sans merge ou merge réservé : la PR n'est jamais reprise pour être mergée.
-            # Elle attend le merge d'un humain, prévenu sur le ticket.
-            if is_no_merge_repo "$repo" || [ "$(jq -r '.reserved' <<<"$entry")" = true ]; then
+            # Elle attend le merge d'un humain, prévenu sur le ticket. Une demande de
+            # changement est un défaut à corriger : la reprise reste, checks verts compris.
+            if [ "$(jq -r '.reviewStatus // ""' "$work_dir/pr-status.json")" != changes_requested ] &&
+              { is_no_merge_repo "$repo" || [ "$(jq -r '.reserved' <<<"$entry")" = true ]; }; then
               jq -c --arg state "$state" '. + {ci: $state}' <<<"$entry" \
                 >>"$work_dir/resume-ready.ndjson"
               continue
@@ -1024,11 +1072,15 @@ def candidate($kind; $pr; $sha):
     | select(all($corrections[];
                  .pr != $c.pr or ((.task | st) as $s
                  | $s == "failed" or $s == "completed" or $s == "cancelled" or $s == "canceled")))
-    # La PR doit encore avoir besoin d'une correction.
+    # La PR doit encore avoir besoin d'une correction : checks, conflit, ou (PLT-603)
+    # brouillon passé par une revue, même avec des checks verts.
     | select(any($T[];
                  is_main and ((.prNumber // 0) | tostring) == ($c.pr | tostring)
                  and (((.prChecksStatus // "") | ascii_downcase) as $k
-                      | $k == "failing" or $k == "conflicts" or (.conflicts // false) == true)))
+                      | $k == "failing" or $k == "conflicts" or (.conflicts // false) == true))
+             or (open_pr($c.pr | tostring).draft == true
+                 and any($T[]; is_main and ((.title // "")
+                       | test("^\\[REVUE PR-" + ($c.pr | tostring) + "[ \\]]")))))
     | $c.task | candidate("fix"; $c.pr; "")]) as $fixes
 | ([$T[]
     | select((.title // "") | test("^\\[[A-Za-z][A-Za-z0-9]*-[0-9]+\\]"))
@@ -2527,6 +2579,7 @@ main() {
     return 1
   fi
   drop_scope_refusals
+  add_review_blocks
   count_places
   if ! run_decision; then
     emit_output
