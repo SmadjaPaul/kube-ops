@@ -21,13 +21,38 @@ has() { jq -e "$1" "$tmp/all.json" >/dev/null || fail "case=$2"; cases=$((cases 
 # Dormant : aucun fichier YAML ou JSON du dépôt, hors ce dossier, ne référence le dossier, même par un
 # échappement YAML ou un glob. Chaque fichier est décodé (yq), docs/ compris ; chaque chaîne décodée est jugée :
 #   - elle contient « factory-review » : refus, sauf les deux valeurs d'exclusion de la politique clusterwide
-#     et, dans la passerelle (lot 4), le nom exact de la source de la clé (`llm-factory-review`) et le
-#     namespace exact de la règle d'entrée (`factory-review`) : ni l'un ni l'autre ne vise le dossier ;
+#     et, dans la passerelle (lot 4), deux chaînes exactes à des champs précis seulement (gateway_field_only) :
+#     `llm-factory-review` comme nom de la source de la clé (générateur, ExternalSecret, Role, envFrom) et
+#     `factory-review` comme namespace de la règle d'entrée. Ailleurs dans ces fichiers (un ApplicationSet,
+#     une autre clé), la chaîne reste refusée ;
 #   - dans une Application ou un ApplicationSet (seuls à accepter des globs de chemins), elle contient un
 #     caractère de glob et son motif couvre k8s/optional/factory-review : refus.
 # Un fichier illisible (ni kustomize ni Argo ne peuvent le lire) est jugé sur son texte brut.
+# gateway_field_only <fichier> <chaîne> : vrai si chaque occurrence exacte de la chaîne dans le fichier
+# est à un champ admis du lot 4 (comptage de toutes les occurrences contre celles des champs admis).
+gateway_field_only() {
+  local file=$1 str=$2 allowed
+  case "$file:$str" in
+    */agentgateway/review-llm-key.yaml:llm-factory-review)
+      allowed='(select(.kind == "Password") | .metadata.name),
+        (select(.kind == "ExternalSecret") | .metadata.name, .spec.target.name,
+          .spec.dataFrom[].sourceRef.generatorRef.name)' ;;
+    */agentgateway/eso-k8s-reader-rbac.yaml:llm-factory-review)
+      allowed='select(.kind == "Role") | .rules[].resourceNames[]' ;;
+    */agentgateway/resources.yaml:llm-factory-review)
+      allowed='select(.kind == "Deployment") | .spec.template.spec.containers[].envFrom[].secretRef.name' ;;
+    */agentgateway/resources.yaml:factory-review)
+      allowed='select(.kind == "CiliumNetworkPolicy") | .spec.ingress[].fromEndpoints[].matchLabels["k8s:io.kubernetes.pod.namespace"]' ;;
+    *) return 1 ;;
+  esac
+  local all ok
+  all=$(S="$str" yq eval-all '[.. | select(tag == "!!str" and . == strenv(S))] | length' "$file" | awk '{n += $1} END {print n + 0}')
+  ok=$(S="$str" yq eval-all "[$allowed | select(. == strenv(S))] | length" "$file" 2>/dev/null | awk '{n += $1} END {print n + 0}')
+  [ "$all" -gt 0 ] && [ "$all" = "$ok" ]
+}
 # shellcheck disable=SC2016  # script de sh -c : ses variables s'étendent dans sh, pas ici
 dormant_scan() { # dormant_scan <racine> : écrit les références trouvées
+  local root=$1
   (cd "$1" && find . -path ./.git -prune -o -path ./node_modules -prune -o -path ./k8s/optional/factory-review -prune \
     -o \( -name '*.yaml' -o -name '*.yml' -o -name '*.json' \) -type f -print0 |
     xargs -0 -n 200 sh -c '
@@ -52,10 +77,9 @@ dormant_scan() { # dormant_scan <racine> : écrit les références trouvées
           { [ "$str" = factory-review ] || [ "$str" = factory-review-control ]; }; then continue; fi
         case "$file" in
           ./k8s/applications/platform/agentgateway/review-llm-key.yaml | \
-            ./k8s/applications/platform/agentgateway/eso-k8s-reader-rbac.yaml)
-            [ "$str" = llm-factory-review ] && continue ;;
-          ./k8s/applications/platform/agentgateway/resources.yaml)
-            { [ "$str" = llm-factory-review ] || [ "$str" = factory-review ]; } && continue ;;
+            ./k8s/applications/platform/agentgateway/eso-k8s-reader-rbac.yaml | \
+            ./k8s/applications/platform/agentgateway/resources.yaml)
+            gateway_field_only "$root/$file" "$str" && continue ;;
         esac
         printf '%s: %s\n' "$file" "$str" ;;
       *[*?[]*)
@@ -77,6 +101,17 @@ for body in 'resources: ["../../../optional/factory-review"]' 'resources: ["../.
   cases=$((cases + 1))
 done
 rm "$tmp/fake/k8s/applications/x/kustomization.yaml"
+# Auto-test du lot 4 : dans resources.yaml de la passerelle, la chaîne exacte hors des champs admis est
+# refusée (un ApplicationSet glissé là), au champ admis elle passe.
+mkdir -p "$tmp/fake/k8s/applications/platform/agentgateway"
+gw="$tmp/fake/k8s/applications/platform/agentgateway/resources.yaml"
+printf '%s\n' '{kind: CiliumNetworkPolicy, spec: {ingress: [{fromEndpoints: [{matchLabels: {"k8s:io.kubernetes.pod.namespace": factory-review}}]}]}}' >"$gw"
+[ -z "$(dormant_scan "$tmp/fake")" ] || fail "case=dormant-self-test-gateway-allowed"
+cases=$((cases + 1))
+printf '%s\n' '---' '{kind: ApplicationSet, spec: {generators: [{list: {elements: [{name: factory-review}]}}]}}' >>"$gw"
+[ -n "$(dormant_scan "$tmp/fake")" ] || fail "case=dormant-self-test-gateway-appset"
+cases=$((cases + 1))
+rm "$gw"
 printf 'resources: ["../../k8s/optional/factory-review"]\n' >"$tmp/fake/docs/zz/kustomization.yaml"
 [ -n "$(dormant_scan "$tmp/fake")" ] || fail "case=dormant-self-test-docs"
 cases=$((cases + 1))
