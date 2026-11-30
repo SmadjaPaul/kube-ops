@@ -19,10 +19,10 @@ désactivé : aucun appelant, aucun manifeste synchronisé par Argo, aucun secre
 |---|---|---|
 | 1 | `scripts/optio/review-job-render.sh` : rendu du Job d'une revue, testé | #2248 |
 | 2 | `k8s/optional/factory-review/` (dormant) : deux namespaces en Pod Security `restricted`, comptes de service sans jeton, Role du runner, CiliumNetworkPolicy en refus par défaut ; paquet en ConfigMap immuable liée à son empreinte (`review-bundle-render.sh`), namespace du Job figé | cette PR |
-| 2b | CronJob `review-runner` suspendu (jeton projeté explicite), décisions du runner testées (choix des PR, paquet, publication, preuve du Job), essai par défaut | PR suivante |
+| 2b | CronJob `review-runner` suspendu (jeton projeté explicite, `ndots: 1`), décisions du runner testées (`scripts/optio/review-runner.mjs` : choix des PR, relecture du paquet, preuve du Job, publication) ; `run` refuse tant que l'enchaînement n'est pas câblé | cette PR |
 | 3 | agent-harness : entrée `review-job.mjs` du rôle `pr-reviewer` dans l'image Pi existante (lit `/work`, écrit une ligne `FACTORY_REVIEW_VERDICT`) | agent-harness, lot PLT-672 |
 | 4 | clé Agentgateway des revues (générée dans le cluster, comme `optio-pi-key.yaml`) et entrée d'Agentgateway depuis `factory-review` | PR agentgateway, merge de Paul |
-| 5 | activation : chemin `k8s/optional/factory-review` dans un ApplicationSet, CronJob non suspendu | PR de Paul, après les gestes |
+| 5 | enchaînement réel de `run` (jetons, API), Secrets montés, admission, projet Argo ; puis activation | PR, gestes et merge de Paul |
 
 ## Job d'une revue (lot 1)
 
@@ -81,6 +81,25 @@ Tests : `tests/harness/optio-review-job-test.sh` (Job et paquet) et `tests/harne
   donnerait sinon 10.0.0.0/8, l'API Kubernetes et le DNS « * » par addition. `allow-gateway-http` reste
   additif (entrée host et ingress en 80/443) : les pods de revue n'écoutent sur aucun port.
 
+## Runner (lot 2b)
+
+CronJob `review-runner` (`factory-review-control`), **suspendu** : ServiceAccount sans montage automatique,
+jeton Kubernetes projeté explicitement (une heure, monté en lecture seule), `ndots: 1`, image `pi.image`,
+racine en lecture seule. Un conteneur d'initialisation clone `main` (dépôt public, chemins réservés au merge
+de Paul). Aucun Secret monté ; `run` refuse (code 3) tant que le lot 5 n'est pas fusionné.
+
+Décisions de `scripts/optio/review-runner.mjs`, toutes sans réseau et testées
+(`tests/harness/optio-review-runner-test.sh`) :
+
+| Étape | Règle | Refus |
+|---|---|---|
+| `plan` | PR d'un dépôt `policy`, auteur worker, branche `optio/…` du dépôt, prête, checks verts, SHA complets, aucun Job pour cette tête ; deux revues par passage au plus | `pr_only`, `fork`, `already_started`, `pass_limit`… |
+| `bundle` | ConfigMap relue : `immutable: true`, aucune donnée binaire, clés autorisées, empreinte recalculée égale à l'attendue, à l'annotation et au nom, namespace `factory-review` | `bundle_*` |
+| `proof` | Job relu identique au rendu (spécification et annotations) ; pod à un seul propriétaire, ce Job (même `uid`) ; spécification du pod identique au rendu (image, ServiceAccount, volumes, variables, aucun conteneur éphémère) ; pod réussi sans redémarrage ; Job réussi une fois | `job_*`, `pod_*` |
+| `publish` | une seule ligne `FACTORY_REVIEW_VERDICT` dans le journal du pod prouvé ; `task_id` = nom du Job ; enveloppe, tête et merge-base identiques ; tête encore actuelle ; verdict daté après le démarrage du pod. `approve` → APPROVE, `request_changes` → REQUEST_CHANGES, `abstain` → COMMENT, sur `commit_id` = tête | `verdict_*`, `head_moved` |
+
+`pi-merge.sh` refait ensuite le contrôle complet du contrat (`checkVerdictRecord`) avant tout merge.
+
 ## Préalables à l'activation (lot 5)
 
 - Admission : le Role du runner peut créer n'importe quel Job dans `factory-review`. Pod Security
@@ -91,51 +110,47 @@ Tests : `tests/harness/optio-review-job-test.sh` (Job et paquet) et `tests/harne
 - Projet Argo : le projet des applications accepte des destinations « * ». L'Application qui portera ce
   dossier doit vivre dans un projet limité aux namespaces `factory-review` et `factory-review-control`.
 
-## Gestes du propriétaire
+## Gestes du propriétaire pour activer (dans l'ordre)
 
-Aucun secret n'est créé par les PR. Trois gestes, à faire après le merge du lot 2 (les namespaces existent
-alors). Les deux clés vont dans `factory-review-control`, jamais dans `factory-review`.
+Aucune PR ne crée de Secret ni n'active rien. Les namespaces n'existent qu'après le premier merge
+d'activation : les Secrets se créent donc entre deux merges.
 
-### 1. App GitHub relecteur
+1. **Merger** les PR de l'option B (lots 1 à 4) et la PR d'activation 5a : chemin
+   `k8s/optional/factory-review` dans un ApplicationSet, projet Argo limité aux deux namespaces, admission
+   des Jobs, **CronJob toujours suspendu**. Les namespaces sont alors créés, rien ne tourne.
+2. **Créer l'App GitHub relecteur.** Dans GitHub, Settings, Developer settings, GitHub Apps, New GitHub App :
+   nom `homelab-optio-reviewer`, sans webhook. Permissions : Pull requests en lecture et écriture, Contents
+   en lecture, Metadata en lecture. L'installer sur les dépôts `factory_merge: policy` de `pi-release.json`.
+   Générer une clé privée, puis :
 
-Dans GitHub, Settings, Developer settings, GitHub Apps, New GitHub App :
+   ```bash
+   kubectl -n factory-review-control create secret generic factory-review-github-app \
+     --from-file=private-key.pem=<chemin de la clé téléchargée> \
+     --from-literal=app-id=<App ID> --from-literal=installation-id=<Installation ID>
+   shred -u <chemin de la clé téléchargée>
+   ```
 
-- nom `homelab-optio-reviewer`, sans webhook ;
-- permissions : Pull requests en lecture et écriture, Contents en lecture, Metadata en lecture ;
-- installée sur les dépôts `factory_merge: policy` de `pi-release.json`.
+   Le runner en tire deux jetons courts, qui ne quittent jamais son pod : `contents: read` pour récupérer le
+   dépôt, `pull_requests: write` pour publier la revue.
+3. **Créer la paire Ed25519 des enveloppes de revue :**
 
-Générer une clé privée, puis :
+   ```bash
+   openssl genpkey -algorithm ed25519 -out role-key.pem
+   openssl pkey -in role-key.pem -pubout -outform DER | base64     # clé publique, à transmettre
+   kubectl -n factory-review-control create secret generic factory-review-role-key --from-file=role-key.pem=role-key.pem
+   shred -u role-key.pem
+   ```
 
-```bash
-kubectl -n factory-review-control create secret generic factory-review-github-app \
-  --from-file=private-key.pem=<chemin de la clé téléchargée> \
-  --from-literal=app-id=<App ID> --from-literal=installation-id=<Installation ID>
-shred -u <chemin de la clé téléchargée>
-```
-
-Le runner l'utilise pour deux jetons courts, qui ne quittent jamais son pod : `contents: read` pour récupérer
-le dépôt, et `pull_requests: write` pour publier la revue. Ajouter ensuite `homelab-optio-reviewer[bot]` à `reviewers` dans `pi-merge-policy.json` (PR,
-merge de Paul).
-
-### 2. Clé Agentgateway des revues
-
-Pas de geste manuel : le lot 4 ajoute un générateur `llm-factory-review` dans `agentgateway`, sur le modèle de
-`optio-pi-key.yaml`. Il comprend le bloc de clé dans `config.yaml` (`text/strong`, budget en jetons, `Block`),
-la ligne du Role `eso-k8s-agentgateway-reader` et l'ExternalSecret `factory-review-llm` dans
-`factory-review`. Geste de Paul : merger cette PR.
-
-### 3. Paire Ed25519 des enveloppes de revue
-
-```bash
-openssl genpkey -algorithm ed25519 -out role-key.pem
-openssl pkey -in role-key.pem -pubout -outform DER | base64     # clé publique, à publier
-kubectl -n factory-review-control create secret generic factory-review-role-key --from-file=role-key.pem=role-key.pem
-shred -u role-key.pem
-```
-
-La clé publique part dans la release de l'image Pi (`compile-optio-manifest.mjs --role-keys`, côté
-agent-harness, identifiant `review-runner-1`). La clé privée n'existe que dans ce Secret : ni Git, ni Doppler,
-ni pod Optio.
+   La clé publique part dans la release de l'image Pi (`compile-optio-manifest.mjs --role-keys`, côté
+   agent-harness, identifiant `review-runner-1`) par une PR agent ; la clé privée n'existe que dans ce
+   Secret.
+4. **Clé Agentgateway des revues :** aucun geste manuel. Elle est générée dans le cluster par le lot 4
+   (générateur `llm-factory-review`, comme `optio-pi-key.yaml`) ; geste : merger cette PR.
+5. **Vérifier**, en lecture seule : les deux Secrets existent dans `factory-review-control` et aucun dans
+   `factory-review` hors `factory-review-llm` (`kubectl -n factory-review get secrets` : un seul).
+6. **Merger** la PR d'activation 5b : relecteur ajouté à `reviewers` dans `pi-merge-policy.json`, Secrets
+   montés dans le CronJob, `suspend: false`. `"apply": false` reste en place dans `pi-merge-policy.json`
+   jusqu'à la preuve RUNTIME d'une revue canari ; sa levée est un dernier merge de Paul.
 
 ## Retour arrière
 
