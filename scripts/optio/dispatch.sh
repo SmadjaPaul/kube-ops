@@ -29,6 +29,10 @@
 # agent ne peut la rendre mergeable. Son ticket est prévenu une fois. Chemin réservé :
 # le merge est réservé à Paul (D-2026-11-30-05).
 #
+# PLT-603 : aucune tâche sans issue. Une PR de kube-ops que l'API Optio dit verte et sans
+# conflit n'est pas corrigée sur un « failing » ancien. Une PR d'un autre dépôt, verte, dont
+# la description porte « Merge réservé à Paul » n'est pas reprise : son ticket est prévenu.
+#
 # Sans --apply, le script n'écrit rien (ni Optio, ni Linear) : il affiche
 # seulement les actions prévues, en JSON. Avec --apply, il les exécute.
 #
@@ -579,6 +583,10 @@ fetch_optio_prs() {
   jq '[.pullRequests[]
        | {number, title: (.title // ""), draft: (.draft // false), url: (.url // ""),
           sha: (.headSha // ""), createdAt: (.createdAt // ""),
+          # PLT-603 : seule la présence de la ligne est gardée, jamais la description. Test
+          # ligne par ligne : une recherche sur un long texte peut faire échouer jq.
+          reserved: ((.body // "") | tostring | split("\n")
+                     | any(.[]; test("^\\s*(?:[*_]+\\s*)?Merge réservé à Paul[^:A-Za-z0-9]*:"; "i"))),
           repoUrl: (.repo.repoUrl // "")}]' "$HTTP_BODY" >"$work_dir/open-prs.json"
 }
 
@@ -686,6 +694,8 @@ scope_verdict() {
                     elif ($l | red) then "red" else "green" end),
          before: any($scope[]; red)}
     end' "$HTTP_BODY" 2>/dev/null)" || return 0
+  # Une réponse 200 vide ne prouve rien.
+  [ -n "$runs" ] || return 0
   if jq -e '.other or .latest == "absent" or (.latest == "green" and (.before | not))' \
     <<<"$runs" >/dev/null; then
     scope_result=other
@@ -700,6 +710,20 @@ scope_verdict() {
     elif $runs.latest == "red" then "refused"
     elif $runs.running or any(.statuses[]; .state == "pending") then "pending"
     else "cleared" end' "$HTTP_BODY" 2>/dev/null)" || scope_result=unknown
+  [ -n "$scope_result" ] || scope_result=unknown
+}
+
+# PLT-603 : Optio ne rafraîchit les checks d'une tâche que tant qu'il surveille sa PR ; un
+# « failing » ancien lançait des corrections sur une PR verte. L'état est relu par l'API Optio
+# (aucun appel anonyme). Vrai seulement pour la même tête, ouverte, sans conflit et verte ;
+# toute autre réponse, même illisible, laisse les règles habituelles.
+live_green() {
+  local number=$1 sha=$2 encoded
+  encoded="$(jq -rn --arg u "${repo_url%.git}/pull/$number" '$u | @uri')"
+  http_request GET "$api_url/api/pull-requests/status?prUrl=$encoded" "$work_dir/optio-headers" ||
+    return 1
+  jq -es --arg sha "$sha" 'length == 1 and (.[0] | .prState == "open" and .mergeable == true
+    and .checksStatus == "passing" and .headSha == $sha)' "$HTTP_BODY" >/dev/null 2>&1
 }
 
 # D-2026-11-30-05 : un brouillon que Paul a revu (approbation, demande de changement ou revue
@@ -709,10 +733,10 @@ owner_review() {
   write_github_headers
   if ! http_request GET "$GITHUB_REPO_API/pulls/$number/reviews?per_page=$PER_PAGE" \
     "$work_dir/github-headers" ||
-    ! found="$(jq -r --arg owner "$OWNER_LOGIN" --argjson page "$PER_PAGE" '
-      if type != "array" or length >= $page then error("partial") else
-        any(.[]; .user.login == $owner
-                 and (.state | IN("APPROVED", "CHANGES_REQUESTED", "DISMISSED"))) end' \
+    ! found="$(jq -rs --arg owner "$OWNER_LOGIN" --argjson page "$PER_PAGE" '
+      if length != 1 or (.[0] | type != "array" or length >= $page) then error("partial") else
+        any(.[0][]; .user.login == $owner
+                    and (.state | IN("APPROVED", "CHANGES_REQUESTED", "DISMISSED"))) end' \
       "$HTTP_BODY" 2>/dev/null)"; then
     scope_result=unknown
   elif [ "$found" = true ]; then
@@ -730,8 +754,16 @@ check_scope_refusals() {
     >"$work_dir/refused.json"
   while read -r number sha draft; do
     [ -n "$sha" ] || continue
-    scope_verdict "$sha"
-    if [ "$draft" = true ] && [ "$scope_result" != unknown ]; then owner_review "$number"; fi
+    # Un brouillon n'est jamais dit « vert » : sa revue peut avoir listé des défauts.
+    if [ "$draft" != true ] && live_green "$number" "$sha"; then
+      scope_result=green
+    else
+      scope_verdict "$sha"
+      # Les revues ne sont lues que si le verdict autoriserait une action (quota anonyme).
+      case "$draft $scope_result" in
+        "true other" | "true cleared") owner_review "$number" ;;
+      esac
+    fi
     [ "$scope_result" != unknown ] ||
       warn "the checks of pull request #$number could not be read: nothing is created for it"
     jq --arg n "$number" --arg v "$scope_result" '.[$n] = $v' "$work_dir/scope.json" \
@@ -758,7 +790,9 @@ drop_scope_refusals() {
     ($scope[0]) as $S
     | def held: ([(.name // "") | match("^\\[(?:REVUE|CORRIGE) PR-([0-9]+)")] | .[0]) as $m
         | $m != null and ($S[$m.captures[0].string] as $v
-                          | $v == "refused" or $v == "pending" or $v == "unknown" or $v == "owner");
+                          | $v == "refused" or $v == "pending" or $v == "unknown" or $v == "owner"
+                            # PR verte : sa revue reste reprise, jamais sa correction.
+                            or ($v == "green" and ((.name // "") | startswith("[CORRIGE "))));
     $retries[0]
     | .eligible |= map(select(held | not))
     # Un brouillon déjà signalé ne reçoit pas un second avis pour la même PR.
@@ -834,7 +868,8 @@ build_resume_candidates() {
                         and ($to == null or $c <= $to + 600))))
     | {task: ($t.title // ""), identifier: $id, repoUrl: $t.repoUrl,
        repo: ($p.repoKey | split("/") | last), prNumber: $p.number, prUrl: $p.url,
-       draft: $p.draft, sha8: ($p.sha | .[0:8]), createdAt: $p.createdAt}]
+       draft: $p.draft, sha8: ($p.sha | .[0:8]), createdAt: $p.createdAt,
+       reserved: $p.reserved}]
    ) as $matched
 | ($matched | group_by(.prUrl) | map(.[0])) as $unique
 | [$unique[]
@@ -867,9 +902,10 @@ JQ
 }
 
 # La CI est relue pour chaque PR candidate : des checks en attente interdisent
-# la reprise (le passage suivant reviendra). Une PR d'un dépôt sans merge n'est
-# reprise que pour corriger la CI ou un conflit ; verte, elle attend le merge
-# d'un humain et son ticket est prévenu une seule fois.
+# la reprise (le passage suivant reviendra). Une PR d'un dépôt sans merge, ou dont
+# la description réserve le merge à Paul, n'est reprise que pour corriger la CI ou
+# un conflit ; verte, elle attend le merge d'un humain et son ticket est prévenu
+# une seule fois.
 plan_resumes() {
   if ! build_resume_candidates; then
     warn "the pull requests to resume could not be listed"
@@ -904,9 +940,9 @@ plan_resumes() {
           pending) reason="CI en cours";;
           waiting) reason="aucun check encore publié";;
           green | no-ci)
-            # Un dépôt sans merge : la PR n'est jamais reprise pour être mergée.
+            # Dépôt sans merge ou merge réservé : la PR n'est jamais reprise pour être mergée.
             # Elle attend le merge d'un humain, prévenu sur le ticket.
-            if is_no_merge_repo "$repo"; then
+            if is_no_merge_repo "$repo" || [ "$(jq -r '.reserved' <<<"$entry")" = true ]; then
               jq -c --arg state "$state" '. + {ci: $state}' <<<"$entry" \
                 >>"$work_dir/resume-ready.ndjson"
               continue
@@ -1320,6 +1356,7 @@ run_decision() {
                  | ($scope[0][$n] // "") as $v
                  | .scopeHold = ($v == "refused" or $v == "pending" or $v == "unknown" or $v == "owner")
                  | (if $v == "cleared" then .prChecksStatus = "passing" else . end)
+               | (if $v == "green" then .prChecksStatus = "passing" | .conflicts = false else . end)
                  # Un refus de revue se corrige comme un check en échec.
                  | (if ($refused[0] | index($n)) != null then .prChecksStatus = "failing" else . end)
                else .prNumber = null | .prUrl = "" end)
@@ -1460,7 +1497,9 @@ plan_followups() {
         body: ($marker + " : " + $r.prUrl + ". "
                + (if $r.ci == "green" then "Les checks de la CI sont verts."
                   else "Aucun check de CI publié : rien à corriger dans la PR." end)
-               + " Le merge attend un humain : le dépôt refuse le merge par un agent.")}])' \
+               + (if $r.reserved
+                  then " Le merge attend un humain : la description de la PR porte « Merge réservé à Paul »."
+                  else " Le merge attend un humain : le dépôt refuse le merge par un agent." end))}])' \
     >"$work_dir/notices.json"
 
   : >"$work_dir/closures.ndjson"

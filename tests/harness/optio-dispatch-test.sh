@@ -2461,6 +2461,117 @@ skipped_unread "$dir" "[PLT-1050] reproduction" ||
   fail "reason=missing_unread_skip case=retry-unrequested actions=$(actions_of "$dir")"
 cases=$((cases + 1))
 
+# --- 19 ter. PLT-603 : aucune tâche sans issue ----------------------------------
+
+kube_sha=bbbb222233334444555566667777888899990000
+# live <dossier> <programme jq> : l'état en direct de la PR 42 selon l'API Optio.
+live() {
+  jq -n --arg sha "$kube_sha" '{prState: "open", checksStatus: "passing", mergeable: true, headSha: $sha}
+    | '"$2" >"$1/live-42.json"
+  add_route "$1" "kube-ops%2Fpull%2F42" live-42.json
+}
+# pr42 <dossier> <brouillon> [travaux en plus]
+pr42() {
+  jq --argjson draft "$2" 'map(.draft = $draft)' "$1/github-pulls.json" >"$1/pulls.tmp"
+  mv "$1/pulls.tmp" "$1/github-pulls.json"
+  write_tasks "$1" "[task(\"s1\"; \"[PLT-552] travail\"; \"pr_opened\") | with_pr(42)
+    | .prChecksStatus = \"failing\" ${3:-}]"
+}
+new_pr42() {
+  setup_case "$1" linear-empty.json optio-tasks-empty.json github-pulls-new-head.json
+}
+
+# « failing » ancien sur une PR verte : pas de correction, la revue part, aucun appel anonyme.
+dir="$(new_pr42 live-green)"
+pr42 "$dir" false
+live "$dir" .
+check_runs "$dir" "[$scope_red]"
+run_dispatch "$dir" --apply
+expect_rc "$dir" 0 live-green
+expect_counter "$dir" fixes 0 live-green
+expect_counter "$dir" reviews 1 live-green
+grep -Eq 'check-runs|/reviews\?' "$dir/calls.log" && fail "reason=anonymous_read case=live-green"
+grep -Fq "at most 30 model requests" <<<"$(body_of "$dir" "/api/tasks")" ||
+  fail "reason=missing_review_budget case=live-green"
+cases=$((cases + 1))
+
+# Conflit, état inconnu, autre tête, check rouge, brouillon ou réponse vide : la correction reste.
+for variant in '.mergeable = false' '.mergeable = null' '.headSha = "cccc"' \
+  '.checksStatus = "failing"' '.checksStatus = "pending"' empty draft; do
+  dir="$(new_pr42 "live-kept-$cases")"
+  if [ "$variant" = draft ]; then
+    pr42 "$dir" true
+    live "$dir" .
+  else
+    pr42 "$dir" false
+    live "$dir" "$variant"
+  fi
+  check_runs "$dir" '[run(2; "v1-contract"; "failure")]'
+  run_dispatch "$dir" --apply
+  expect_rc "$dir" 0 "live-kept $variant"
+  expect_counter "$dir" fixes 1 "live-kept $variant"
+  expect_counter "$dir" errors 0 "live-kept $variant"
+  cases=$((cases + 1))
+done
+
+# PR verte : la reprise d'une correction est retirée, celle d'une revue reste.
+for variant in "CORRIGE PR-42 1:0" "REVUE PR-42 bbbb2222:1"; do
+  dir="$(new_pr42 "live-retry-$cases")"
+  pr42 "$dir" false ", task(\"sr\"; \"[${variant%:*}]\"; \"failed\")
+    + {errorMessage: \"API Error: 429 usage limit exceeded\", completedAt: \"2026-01-01T00:00:00.000Z\"}"
+  live "$dir" .
+  run_dispatch "$dir" --apply
+  expect_posts "$dir" "/retry" "${variant#*:}" "live-retry $variant"
+  cases=$((cases + 1))
+done
+
+# Les revues ne sont lues que si le verdict autoriserait une action.
+dir="$(new_pr42 reviews-not-read)"
+pr42 "$dir" true
+check_runs "$dir" "[$scope_red]"
+run_dispatch "$dir" --apply
+expect_posts "$dir" "/api/tasks" 0 reviews-not-read
+grep -q '/reviews?' "$dir/calls.log" && fail "reason=useless_review_read"
+cases=$((cases + 1))
+
+# Réponse 200 vide de GitHub : illisible, rien n'est créé.
+for file in github-reviews.json github-check-runs.json github-status.json; do
+  dir="$(new_pr42 "empty-$file")"
+  pr42 "$dir" true
+  check_runs "$dir" "[$scope_red]"
+  [ "$file" != github-reviews.json ] || check_runs "$dir" '[run(2; "v1-contract"; "failure")]'
+  : >"$dir/$file"
+  run_dispatch "$dir" --apply
+  expect_rc "$dir" 0 "empty-$file"
+  expect_posts "$dir" "/api/tasks" 0 "empty-$file"
+  cases=$((cases + 1))
+done
+
+# Merge réservé à Paul (ligne de la description) : une PR verte n'est pas reprise, son ticket est
+# prévenu ; un check rouge ou un conflit est repris. Texte long, vide ou absent : reprise.
+long='("Texte sans la ligne attendue. Merge réservé à Paul : cité en cours de ligne. " * 4000) + ("\nligne" * 4000)'
+for variant in 'passing true "Fait.\n**Merge réservé à Paul** : racine OpenTofu\nSuite"|0 1' \
+  'passing true "Merge réservé à Paul : .justfile\r\n"|0 1' \
+  "passing true $long + \"\\nMerge réservé à Paul : MANDAT\"|0 1" \
+  'failing true "Merge réservé à Paul : .justfile"|1 0' \
+  'passing false "Merge réservé à Paul : .justfile"|1 0' \
+  "passing true $long|1 0" 'passing true ""|1 0' 'passing true null|1 0'; do
+  read -r checks mergeable body <<<"${variant%|*}"
+  read -r want notes <<<"${variant##*|}"
+  dir="$(new_case "resume-reserved-$cases")"
+  harness_tasks "$dir" "$pr98"
+  open_pr "$dir" 98 "feat: travail (PLT-552)" false
+  jq ".pullRequests[0].body = ($body)" "$dir/optio-prs.json" >"$dir/optio-prs.tmp"
+  mv "$dir/optio-prs.tmp" "$dir/optio-prs.json"
+  status_of "$dir" 98 open "$checks" "$mergeable"
+  followup "$dir" started closes "" 98
+  run_dispatch "$dir" --apply
+  expect_rc "$dir" 0 "resume-reserved $cases"
+  expect_counter "$dir" resumed "$want" "resume-reserved $cases"
+  expect_counter "$dir" notices "$notes" "resume-reserved $cases"
+  cases=$((cases + 1))
+done
+
 # --- 20. le script n'écrit pas dans le dépôt ----------------------------------
 
 snapshot_after="$(repo_snapshot)"

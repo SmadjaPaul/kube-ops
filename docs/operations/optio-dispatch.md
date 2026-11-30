@@ -269,7 +269,10 @@ enregistré, une PR dont le titre porte `(IDENTIFIANT)` ou `[IDENTIFIANT]`, cré
 * Sinon le script crée `[REPRISE <dépôt>#N <sha8> k]` avec la consigne REPRISE : corriger sur la branche, ou
   merger quand tout est vert, avec les mêmes exceptions que la consigne AUTRE-DEPOT. Un dépôt sans merge
   (`website`) n'est pas repris pour être mergé : une PR verte et sans conflit n'y donne aucune reprise, elle
-  donne un commentaire sur le ticket (« PR prête, merge attendu »).
+  donne un commentaire sur le ticket (« PR prête, merge attendu »). De même (PLT-603) pour une PR verte d'un
+  autre dépôt dont la description porte une ligne « Merge réservé à Paul : … » : les consignes AUTRE-DEPOT et
+  REPRISE la demandent pour toute exception de merge. Le diff d'un dépôt privé n'est pas lu : sans cette ligne,
+  la reprise part comme avant. Un échec de CI ou un conflit est toujours repris.
 * Plafond : 3 reprises par PR et une seule par tête (une reprise en échec est retentée après 60 min). Au plafond, ou
   quand une reprise a laissé la PR ouverte sur la même tête, le ticket reçoit un commentaire, une seule fois.
 * Une reprise terminée sans PR est annulée : elle ne reste pas dans « Needs you ».
@@ -306,6 +309,8 @@ deux relances.
 * **Pas de relance à neuf** : une tâche de ticket en échec `error_max_turns` n'est pas reprise ; le ticket reçoit un
   commentaire, une fois. Une reprise de PR (`[REPRISE …]`) arrêtée de même n'est pas recréée sur la même tête. Les
   corrections (3 au plus) et les vérifications (3 au plus) gardent leur règle.
+* **Revue** (PLT-603) : la consigne REVUE vise 30 requêtes, lit la PR par `gh pr view/diff/checks`, sans clone,
+  test ni skill de tâche ; ce qu'elle ne peut pas juger est un défaut. C'est une consigne, pas un plafond.
 * **Brouillon** : une PR en brouillon n'est jamais relue. Quand plus aucun travail du ticket n'est actif, le ticket
   reçoit un commentaire, une fois (kube-ops : pas de revue `[REVUE PR-N …]` existante ; autres dépôts : la PR n'est
   pas reprise). La suite est un geste humain.
@@ -322,6 +327,10 @@ Optio v0.26.4 expose un plafond **par dépôt**, pas par tâche : `maxTurnsCodin
 une requête : les sous-agents ajoutent des requêtes. Valeur proposée pour l'essai : `maxTurnsCoding` 150 sur chaque
 dépôt (réglages du dépôt dans Optio). Ce commit ne change pas ce réglage. Retour : revenir à la valeur précédente.
 
+`maxTurnsReview` ne vise que les tâches de type `review` d'Optio. Une tâche créée par `POST /api/tasks` garde le type
+`coding` : les `[REVUE PR-N …]` du dispatch suivent `maxTurnsCoding` (lu dans le code v0.26.4 ; réglage courant non
+lu).
+
 ## Refus du check `pr-scope-check` (PLT-580)
 
 Aucun agent ne rend mergeable une PR refusée par ce seul check (taille, chemin réservé, ligne « Reste : »). Pour les
@@ -335,7 +344,11 @@ checks et les statuts de la tête sur GitHub, sans jeton.
 | il est redevenu vert (description corrigée), l'ancien échec reste | la PR est traitée comme verte : revue |
 | un autre check ou statut est en échec, ou le check est absent | règles habituelles |
 | lecture impossible (quota anonyme : 60 appels par heure) | rien pour cette PR à ce passage, avertissement |
-| brouillon que `SmadjaPaul` a revu (approbation, demande de changement, revue écartée) | ni correction, ni revue, ni reprise ; un appel de plus par brouillon lu |
+| brouillon que `SmadjaPaul` a revu (approbation, demande de changement, revue écartée) | ni correction, ni revue, ni reprise ; les revues ne sont lues (un appel) que si le verdict autoriserait une correction ou une revue |
+| PR prête (hors brouillon) que l'API Optio dit ouverte, sans conflit et verte sur la même tête | aucune correction, même si la tâche dit « failing » (état ancien) ; la revue part si elle manque ; aucun appel GitHub anonyme |
+
+Une réponse 200 vide de GitHub compte comme une lecture impossible. Une PR refusée par le seul périmètre donne son
+commentaire sans lecture des revues, donc aussi quand `SmadjaPaul` l'a déjà revue.
 
 Les reprises `[REPRISE …]` ne concernent que les autres dépôts, qui n'ont pas ce check. Après la correction de la
 description, la revue part au passage suivant. Une PR refusée et laissée en brouillon n'est pas relue.
