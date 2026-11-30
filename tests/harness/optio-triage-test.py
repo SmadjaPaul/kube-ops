@@ -184,6 +184,14 @@ class TriageTest(unittest.TestCase):
         self.run_pass(edited)
         self.assertEqual(1, self.summary["model_calls"])
 
+    def test_repo_line_with_a_final_punctuation_mark_is_read(self):
+        # PLT-533: « Dépôt: kube-ops. » names kube-ops; the line is not added a second time.
+        world = World([issue("PLT-1", description="Corriger le test.\n\nDépôt: kube-ops.")])
+        self.run_pass(world, [{"id": "PLT-1", "verdict": "take", "repo": "kube-ops"}])
+        self.assertEqual(["issueAddLabel", "commentCreate"], self.names(world))
+        self.assertEqual(["Atlas"], triage.REPO_LINE.findall("Dépôt : Atlas ;"))
+        self.assertEqual([], triage.REPO_LINE.findall("Dépôt: kube-ops (copie)"))
+
     def test_take_is_not_replayed_after_the_label_is_removed(self):
         world = World([issue("PLT-1")])
         self.run_pass(world, [{"id": "PLT-1", "verdict": "take", "repo": "kube-ops"}])

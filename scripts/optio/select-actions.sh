@@ -40,7 +40,7 @@
 #   - un ticket écarté porte sa raison dans skipped (première règle satisfaite,
 #     dans l'ordre de la consigne) ;
 #   - la ligne « Dépôt: <nom> » est cherchée ligne par ligne, avec un nom de la
-#     liste ALLOWED_REPOS : une mention dans une autre phrase ne vaut pas la
+#     liste ALLOWED_REPOS (une ponctuation finale est ignorée) : une mention dans une autre phrase ne vaut pas la
 #     ligne, et deux dépôts différents écartent le ticket ;
 #   - un ticket éligible mais sans place libre n'est ni créé ni écarté : il sera
 #     repris au passage suivant ;
@@ -205,7 +205,8 @@ def norm_url:
 
 def repo_names:
   [split("\n")[]
-   | [match("^\\s*dépôt\\s*:\\s*([A-Za-z0-9._-]+)\\s*$"; "i")]
+   # Une ponctuation finale (« Dépôt: kube-ops. ») ne fait pas partie du nom (PLT-533).
+   | [match("^\\s*dépôt\\s*:\\s*([A-Za-z0-9._-]*[A-Za-z0-9_-])[ \\t]*[.,;:!]*\\s*$"; "i")]
    | .[0] // empty
    | (.captures[0].string | lc) as $n
    | $allowed[]
