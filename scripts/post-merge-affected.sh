@@ -5,7 +5,7 @@
 #   Without BASE, unknown or all-zero BASE: the first-parent diff of SHA alone.
 # Mapping (keep aligned with k8s/bootstrap/argocd-root/apps-applicationset.yaml: one Application
 # `app-<name>` per `argocd-app.yaml` descriptor, PLT-394; the ApplicationSet `applications` is gone):
-#   k8s/applications/<domain>/<app>/**   app=<app>, namespace from the kustomization, and
+#   k8s/applications/<domain>/<app>/**   app=<app>, namespace from the descriptor (PLT-625), else from the kustomization, and
 #       argo=app-<app>      if k8s/applications/<domain>/<app>/argocd-app.yaml exists (migrated app, homelab)
 #       argo=app-<app>      if argocd-app.oracle-a1.yaml exists (OKE, PLT-407): cluster=oracle-a1, verified on that
 #                           cluster, never auto-reverted (the check refuses both descriptors in one folder)
@@ -48,13 +48,25 @@ while IFS= read -r f; do
 done < <(if [[ -n $base ]] && git rev-parse --verify "$base^{commit}" >/dev/null 2>&1; then git diff --name-only "$base" "$sha"
          else git show --first-parent --name-only --format= "$sha"; fi)
 
-ns_of() { # kustomization `namespace:` (top level) of DIR, else of its domain dir, else APP
+yaml_ns() { # top-level `namespace:` of a YAML file (empty when the key is absent)
+  awk '/^namespace:[[:space:]]*/ {sub(/^namespace:[[:space:]]*/, ""); gsub(/["'"'"']/, ""); print; exit}' "$1"
+}
+
+ns_of() { # namespace of the app: the descriptor `argocd-app.yaml` (PLT-625, it carries destination.namespace)
+  # first, then the kustomization `namespace:` (top level) of DIR, else of its domain dir, else APP
   local dir=$1 dom=$2 app=$3 v="" k
-  for k in "$dir/kustomization.yaml" "$dir/kustomization.yml" "k8s/applications/$dom/kustomization.yaml"; do
+  for k in "$dir/argocd-app.oracle-a1.yaml" "$dir/argocd-app.yaml"; do
     [[ -f $k ]] || continue
-    v=$(awk '/^namespace:[[:space:]]*/ {sub(/^namespace:[[:space:]]*/, ""); gsub(/["'"'"']/, ""); print; exit}' "$k")
+    v=$(yaml_ns "$k")
     [[ -z $v ]] || break
   done
+  if [[ -z $v ]]; then
+    for k in "$dir/kustomization.yaml" "$dir/kustomization.yml" "k8s/applications/$dom/kustomization.yaml"; do
+      [[ -f $k ]] || continue
+      v=$(yaml_ns "$k")
+      [[ -z $v ]] || break
+    done
+  fi
   printf '%s' "${v:-$app}"
 }
 
