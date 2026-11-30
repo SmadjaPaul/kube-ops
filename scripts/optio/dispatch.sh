@@ -478,7 +478,10 @@ fetch_optio_tasks() {
         prUrl: (.prUrl // ""),
         prNumber: (.prNumber // null),
         prChecksStatus: (.prChecksStatus // ""),
-        conflicts: (.conflicts // false)
+        conflicts: (.conflicts // false),
+        agentType: (.agentType // ""),
+        # PLT-533 : seule la cause est lue (échec de quota ou non), jamais la fin de stderr.
+        errorMessage: ((.errorMessage // "") | tostring | split("Agent stderr")[0] | .[0:300])
       }]' "$work_dir/tasks.json" >"$work_dir/work.json"
   return 0
 }

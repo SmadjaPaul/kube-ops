@@ -1,0 +1,250 @@
+{
+  "_comment": "PLT-533 : reprise bornée d'un ticket dont les tâches finissent sans PR.",
+  "slots": 10,
+  "linear": {
+    "data": {
+      "issues": {
+        "nodes": [
+          {
+            "identifier": "PLT-801",
+            "title": "Tâche PLT-801",
+            "description": "Faire.\n\nDépôt: kube-ops\n",
+            "priority": 2,
+            "createdAt": "2026-01-20T00:00:00.000Z",
+            "url": "https://linear.app/boule/issue/PLT-801",
+            "labels": {
+              "nodes": [
+                {
+                  "name": "wip:optio"
+                }
+              ]
+            },
+            "assignee": null,
+            "relations": {
+              "nodes": []
+            }
+          },
+          {
+            "identifier": "PLT-802",
+            "title": "Tâche PLT-802",
+            "description": "Faire.\n\nDépôt: kube-ops\n",
+            "priority": 2,
+            "createdAt": "2026-01-21T00:00:00.000Z",
+            "url": "https://linear.app/boule/issue/PLT-802",
+            "labels": {
+              "nodes": [
+                {
+                  "name": "wip:optio"
+                }
+              ]
+            },
+            "assignee": null,
+            "relations": {
+              "nodes": []
+            }
+          },
+          {
+            "identifier": "PLT-803",
+            "title": "Tâche PLT-803",
+            "description": "Faire.\n\nDépôt: kube-ops\n",
+            "priority": 2,
+            "createdAt": "2026-01-22T00:00:00.000Z",
+            "url": "https://linear.app/boule/issue/PLT-803",
+            "labels": {
+              "nodes": [
+                {
+                  "name": "wip:optio"
+                }
+              ]
+            },
+            "assignee": null,
+            "relations": {
+              "nodes": []
+            }
+          },
+          {
+            "identifier": "PLT-804",
+            "title": "Tâche PLT-804",
+            "description": "Faire.\n\nDépôt: kube-ops\n",
+            "priority": 2,
+            "createdAt": "2026-01-23T00:00:00.000Z",
+            "url": "https://linear.app/boule/issue/PLT-804",
+            "labels": {
+              "nodes": [
+                {
+                  "name": "wip:optio"
+                }
+              ]
+            },
+            "assignee": null,
+            "relations": {
+              "nodes": []
+            }
+          },
+          {
+            "identifier": "PLT-805",
+            "title": "Tâche PLT-805",
+            "description": "Faire.\n\nDépôt: kube-ops\n",
+            "priority": 2,
+            "createdAt": "2026-01-24T00:00:00.000Z",
+            "url": "https://linear.app/boule/issue/PLT-805",
+            "labels": {
+              "nodes": [
+                {
+                  "name": "wip:optio"
+                }
+              ]
+            },
+            "assignee": null,
+            "relations": {
+              "nodes": []
+            }
+          },
+          {
+            "identifier": "PLT-806",
+            "title": "Tâche PLT-806",
+            "description": "Faire.\n\nDépôt: kube-ops\n",
+            "priority": 2,
+            "createdAt": "2026-01-25T00:00:00.000Z",
+            "url": "https://linear.app/boule/issue/PLT-806",
+            "labels": {
+              "nodes": [
+                {
+                  "name": "wip:optio"
+                }
+              ]
+            },
+            "assignee": null,
+            "relations": {
+              "nodes": []
+            }
+          },
+          {
+            "identifier": "PLT-807",
+            "title": "Tâche PLT-807",
+            "description": "Faire.\n\nDépôt: kube-ops\n",
+            "priority": 2,
+            "createdAt": "2026-01-26T00:00:00.000Z",
+            "url": "https://linear.app/boule/issue/PLT-807",
+            "labels": {
+              "nodes": [
+                {
+                  "name": "wip:optio"
+                }
+              ]
+            },
+            "assignee": null,
+            "relations": {
+              "nodes": []
+            }
+          }
+        ]
+      }
+    }
+  },
+  "work": [
+    {
+      "name": "[PLT-801] Tâche PLT-801",
+      "state": "needs_attention",
+      "errorMessage": "Agent finished but did not open a pull request"
+    },
+    {
+      "name": "[PLT-802] Tâche PLT-802",
+      "state": "failed",
+      "agentType": "pi",
+      "errorMessage": "Pi: provider rejected (429) usage limit"
+    },
+    {
+      "name": "[PLT-802] Tâche PLT-802 (tentative 2)",
+      "state": "needs_attention",
+      "errorMessage": "Agent finished but did not open a pull request"
+    },
+    {
+      "name": "[PLT-803] Tâche PLT-803",
+      "state": "needs_attention",
+      "errorMessage": "Agent finished but did not open a pull request"
+    },
+    {
+      "name": "[PLT-803] Tâche PLT-803 (tentative 2)",
+      "state": "failed",
+      "agentType": "pi",
+      "errorMessage": "error_max_turns"
+    },
+    {
+      "name": "[PLT-804] Tâche PLT-804",
+      "state": "failed",
+      "agentType": "claude-code",
+      "errorMessage": "exit 1"
+    },
+    {
+      "name": "[PLT-805] Tâche PLT-805",
+      "state": "failed",
+      "agentType": "pi",
+      "errorMessage": "exit 1",
+      "retryPending": true
+    },
+    {
+      "name": "[PLT-806] Tâche PLT-806",
+      "state": "needs_attention",
+      "prUrl": "https://github.com/smadjapaul/kube-ops/pull/9",
+      "prNumber": 9
+    },
+    {
+      "name": "[PLT-807] Tâche PLT-807",
+      "state": "needs_attention",
+      "errorMessage": "Agent finished but did not open a pull request"
+    },
+    {
+      "name": "[PLT-807] vérification RUNTIME",
+      "state": "needs_attention"
+    }
+  ],
+  "expected": {
+    "create_tasks": [
+      {
+        "identifier": "PLT-801",
+        "name": "[PLT-801] Tâche PLT-801 (tentative 2)",
+        "title": "Tâche PLT-801",
+        "repo": "kube-ops",
+        "url": "https://linear.app/boule/issue/PLT-801",
+        "priority": 2,
+        "createdAt": "2026-01-20T00:00:00.000Z",
+        "description": "Faire.\n\nDépôt: kube-ops\n"
+      },
+      {
+        "identifier": "PLT-802",
+        "name": "[PLT-802] Tâche PLT-802 (tentative 3)",
+        "title": "Tâche PLT-802",
+        "repo": "kube-ops",
+        "url": "https://linear.app/boule/issue/PLT-802",
+        "priority": 2,
+        "createdAt": "2026-01-21T00:00:00.000Z",
+        "description": "Faire.\n\nDépôt: kube-ops\n"
+      }
+    ],
+    "create_reviews": [],
+    "create_fixes": [],
+    "skipped": [
+      {
+        "id": "PLT-803",
+        "reason": "tentatives épuisées : 2 tâches finies sans PR"
+      },
+      {
+        "id": "PLT-804",
+        "reason": "travail existant : [PLT-804] Tâche PLT-804"
+      },
+      {
+        "id": "PLT-805",
+        "reason": "travail existant : [PLT-805] Tâche PLT-805"
+      },
+      {
+        "id": "PLT-806",
+        "reason": "travail existant : [PLT-806] Tâche PLT-806"
+      },
+      {
+        "id": "PLT-807",
+        "reason": "travail existant : [PLT-807] Tâche PLT-807"
+      }
+    ]
+  }
+}

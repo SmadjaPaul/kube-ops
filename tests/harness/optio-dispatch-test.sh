@@ -852,6 +852,27 @@ jq -e '.title | startswith("[REVUE PR-42 ")' <<<"$(body_of "$dir" "/api/tasks" 1
   fail "reason=review_not_first case=waiting-prs"
 cases=$((cases + 1))
 
+# PLT-533 : tâche du ticket finie sans PR (needs_attention) : nouvelle tentative sous un
+# nom distinct ; deux tentatives finies sans PR (hors quota) : plus rien.
+dir="$(setup_case bounded-retry linear-one-ticket.json optio-tasks-empty.json github-pulls-empty.json)"
+write_tasks "$dir" '[task("d1"; "[PLT-900] Reprise du graphique de latence"; "needs_attention")
+  + {errorMessage: "Agent completed successfully but did not open a pull request. Agent stderr: token=SECRET"}]'
+run_dispatch "$dir" --apply
+expect_rc "$dir" 0 bounded-retry
+expect_counter "$dir" created 1 bounded-retry
+jq -e '.title == "[PLT-900] Reprise du graphique de latence (tentative 2)"' \
+  <<<"$(body_of "$dir" "/api/tasks" 1)" >/dev/null ||
+  fail "reason=missing_second_attempt case=bounded-retry body=$(body_of "$dir" "/api/tasks" 1)"
+dir="$(setup_case bounded-retry-ceiling linear-one-ticket.json optio-tasks-empty.json github-pulls-empty.json)"
+write_tasks "$dir" '[task("d1"; "[PLT-900] Reprise du graphique de latence"; "needs_attention"),
+  task("d2"; "[PLT-900] Reprise du graphique de latence (tentative 2)"; "failed")
+  + {agentType: "pi", errorMessage: "exit 1"}]'
+run_dispatch "$dir" --apply
+expect_counter "$dir" created 0 bounded-retry-ceiling
+jq -e 'any(.skipped[]; .reason | startswith("tentatives épuisées"))' <<<"$(actions_of "$dir")" >/dev/null ||
+  fail "reason=missing_ceiling case=bounded-retry-ceiling actions=$(actions_of "$dir")"
+cases=$((cases + 1))
+
 # Une seule place libre (deux agents en cours sur trois) : la revue, pas le ticket.
 dir="$(setup_case one-place linear-one-ticket.json optio-tasks-empty.json github-pulls-new-head.json)"
 write_tasks "$dir" '[range(1; 3) as $i | task("r\($i)"; "[PLT-\(800 + $i)] travail"; "running")]
