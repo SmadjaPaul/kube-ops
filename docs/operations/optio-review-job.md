@@ -21,7 +21,7 @@ désactivé : aucun appelant, aucun manifeste synchronisé par Argo, aucun secre
 | 2 | `k8s/optional/factory-review/` (dormant) : deux namespaces en Pod Security `restricted`, comptes de service sans jeton, Role du runner, CiliumNetworkPolicy en refus par défaut ; paquet en ConfigMap immuable liée à son empreinte (`review-bundle-render.sh`), namespace du Job figé | cette PR |
 | 2b | CronJob `review-runner` suspendu (jeton projeté explicite), décisions du runner testées (choix des PR, paquet, publication, preuve du Job), essai par défaut | PR suivante |
 | 3 | agent-harness : entrée `review-job.mjs` du rôle `pr-reviewer` dans l'image Pi existante (lit `/work`, écrit une ligne `FACTORY_REVIEW_VERDICT`) | agent-harness, lot PLT-672 |
-| 4 | clé Agentgateway des revues (générée dans le cluster, comme `optio-pi-key.yaml`) et entrée d'Agentgateway depuis `factory-review` | PR agentgateway, merge de Paul |
+| 4 | clé Agentgateway des revues (générée dans le cluster, comme `optio-pi-key.yaml`) et entrée d'Agentgateway depuis `factory-review` | PR empilée sur le lot 2, merge de Paul |
 | 5 | activation : chemin `k8s/optional/factory-review` dans un ApplicationSet, CronJob non suspendu | PR de Paul, après les gestes |
 
 ## Job d'une revue (lot 1)
@@ -119,10 +119,16 @@ merge de Paul).
 
 ### 2. Clé Agentgateway des revues
 
-Pas de geste manuel : le lot 4 ajoute un générateur `llm-factory-review` dans `agentgateway`, sur le modèle de
-`optio-pi-key.yaml`. Il comprend le bloc de clé dans `config.yaml` (`text/strong`, budget en jetons, `Block`),
-la ligne du Role `eso-k8s-agentgateway-reader` et l'ExternalSecret `factory-review-llm` dans
-`factory-review`. Geste de Paul : merger cette PR.
+Pas de geste manuel. Le lot 4 ajoute dans `agentgateway` :
+- le générateur `llm-factory-review` (`review-llm-key.yaml`, sur le modèle de `optio-pi-key.yaml`) ;
+- le bloc de clé dans `config.yaml` : nom `review-pi`, `text/strong` seul, budget 10 000 000 jetons par 24 h, `Block`.
+  Aucun modèle payant, donc aucune part du plafond PAYG de 10 € ;
+- la ligne du Role `eso-k8s-agentgateway-reader` et l'entrée depuis le namespace `factory-review` seulement.
+
+Il ajoute aussi l'ExternalSecret `factory-review-llm` dans `factory-review`, qui reste dormant jusqu'au lot 5.
+La clé est générée dès le merge, mais rien ne la lit tant que le namespace n'existe pas. Vagues Argo : générateur
+-6, ExternalSecret -5, Deployment 0. Le test de dormance admet, dans la passerelle seulement, les deux chaînes
+exactes `llm-factory-review` et `factory-review`. Geste de Paul : merger cette PR.
 
 ### 3. Paire Ed25519 des enveloppes de revue
 

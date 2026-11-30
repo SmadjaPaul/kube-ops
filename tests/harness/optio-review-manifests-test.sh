@@ -20,7 +20,9 @@ has() { jq -e "$1" "$tmp/all.json" >/dev/null || fail "case=$2"; cases=$((cases 
 
 # Dormant : aucun fichier YAML ou JSON du dépôt, hors ce dossier, ne référence le dossier, même par un
 # échappement YAML ou un glob. Chaque fichier est décodé (yq), docs/ compris ; chaque chaîne décodée est jugée :
-#   - elle contient « factory-review » : refus, sauf les deux valeurs d'exclusion de la politique clusterwide ;
+#   - elle contient « factory-review » : refus, sauf les deux valeurs d'exclusion de la politique clusterwide
+#     et, dans la passerelle (lot 4), le nom exact de la source de la clé (`llm-factory-review`) et le
+#     namespace exact de la règle d'entrée (`factory-review`) : ni l'un ni l'autre ne vise le dossier ;
 #   - dans une Application ou un ApplicationSet (seuls à accepter des globs de chemins), elle contient un
 #     caractère de glob et son motif couvre k8s/optional/factory-review : refus.
 # Un fichier illisible (ni kustomize ni Argo ne peuvent le lire) est jugé sur son texte brut.
@@ -48,6 +50,13 @@ dormant_scan() { # dormant_scan <racine> : écrit les références trouvées
       *factory-review*)
         if [ "$file" = ./k8s/infrastructure/network/policies/clusterwide/allow-cluster-essentials.yaml ] &&
           { [ "$str" = factory-review ] || [ "$str" = factory-review-control ]; }; then continue; fi
+        case "$file" in
+          ./k8s/applications/platform/agentgateway/review-llm-key.yaml | \
+            ./k8s/applications/platform/agentgateway/eso-k8s-reader-rbac.yaml)
+            [ "$str" = llm-factory-review ] && continue ;;
+          ./k8s/applications/platform/agentgateway/resources.yaml)
+            { [ "$str" = llm-factory-review ] || [ "$str" = factory-review ]; } && continue ;;
+        esac
         printf '%s: %s\n' "$file" "$str" ;;
       *[*?[]*)
         case "$kind" in ApplicationSet|Application) ;; *) continue ;; esac
@@ -79,7 +88,13 @@ for ns in factory-review factory-review-control; do
     "$cw" >/dev/null 2>&1 || fail "case=clusterwide-exclusion ns=$ns"
   cases=$((cases + 1))
 done
-has '[.[].kind] | unique == ["CiliumNetworkPolicy", "Namespace", "Role", "RoleBinding", "ServiceAccount"]' kinds
+has '[.[].kind] | unique == ["CiliumNetworkPolicy", "ExternalSecret", "Namespace", "Role", "RoleBinding", "ServiceAccount"]' kinds
+# Lot 4 : une seule source de Secret, la clé Agentgateway des revues, générée dans le cluster.
+has '[.[] | select(.kind == "ExternalSecret")] | length == 1 and .[0].metadata.namespace == "factory-review"
+  and .[0].spec.secretStoreRef == {"kind": "ClusterSecretStore", "name": "k8s-agentgateway"}
+  and .[0].spec.target.name == "factory-review-llm"
+  and .[0].spec.data == [{"secretKey": "FACTORY_REVIEW_AGENTGATEWAY_KEY",
+       "remoteRef": {"key": "llm-factory-review", "property": "FACTORY_REVIEW_AGENTGATEWAY_KEY"}}]' review-llm-secret
 # Pod Security « restricted » sur les deux namespaces.
 has '[.[] | select(.kind == "Namespace") | .metadata.labels["pod-security.kubernetes.io/enforce"]] == ["restricted", "restricted"]' psa
 has '[.[] | select(.kind == "Namespace") | .metadata.name] | sort == ["factory-review", "factory-review-control"]' namespaces
