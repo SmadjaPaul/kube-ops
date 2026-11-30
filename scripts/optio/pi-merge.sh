@@ -55,7 +55,7 @@ readonly VERDICT_MARKER='FACTORY_REVIEW_VERDICT='
 readonly RESERVED_LINE='^FAIL: (chemin|fichier) réservé '
 
 repo="" release="" policy="$script_dir/pi-merge-policy.json" pull="" files="" reviews=""
-checks="" rules="" want_head="" apply=false review_task="" base_sha=""
+checks="" rules="" want_head="" apply=false review_task="" base_sha="" env_sha="" env_nonce=""
 
 # Entrée illisible : refus, jamais merge.
 die() {
@@ -68,13 +68,14 @@ die() {
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    --repo|--release|--policy|--pull|--files|--reviews|--checks|--rules|--head-sha|--review-task-id|--base-sha)
+    --repo|--release|--policy|--pull|--files|--reviews|--checks|--rules|--head-sha|--review-task-id|--base-sha|--envelope-sha256|--envelope-nonce)
       [ "$#" -ge 2 ] || die "$1 needs a value"
       case "$1" in
         --repo) repo=$2 ;; --release) release=$2 ;; --policy) policy=$2 ;;
         --pull) pull=$2 ;; --files) files=$2 ;; --reviews) reviews=$2 ;;
         --checks) checks=$2 ;; --rules) rules=$2 ;; --head-sha) want_head=$2 ;;
         --review-task-id) review_task=$2 ;; --base-sha) base_sha=$2 ;;
+        --envelope-sha256) env_sha=$2 ;; --envelope-nonce) env_nonce=$2 ;;
       esac
       shift 2 ;;
     --apply) apply=true; shift ;;
@@ -86,6 +87,9 @@ command -v jq >/dev/null || die "jq is required"
 # Tâche de revue enregistrée par le dispatcher pour cette tête, et base de la revue (merge-base).
 [[ "$review_task" =~ ^[A-Za-z0-9-]{1,64}$ ]] || die "--review-task-id required (task recorded by the dispatcher)"
 [[ "$base_sha" =~ ^[0-9a-f]{40}$ ]] || die "--base-sha required (merge-base of the PR, full SHA)"
+# Enveloppe enregistrée par le dispatcher pour cette tâche de revue (registre nonce -> tâche).
+[[ "$env_sha" =~ ^[0-9a-f]{64}$ ]] || die "--envelope-sha256 required (envelope recorded by the dispatcher)"
+[[ "$env_nonce" =~ ^[0-9a-f]{32}$ ]] || die "--envelope-nonce required (nonce recorded by the dispatcher)"
 for f in "$release" "$policy" "$pull" "$files" "$reviews" "$checks" "$rules"; do
   [ -n "$f" ] && [ -r "$f" ] || die "missing or unreadable input file: ${f:-<none>}"
 done
@@ -169,7 +173,7 @@ jq -r --slurpfile p "$policy" --arg repo "$repo" --arg want "$want_head" '
    then r("not_factory_branch"; "branche \(.head.ref) hors \($pol.branch_prefix)") else empty end),
   (if ((.user.login // "") | ascii_downcase) as $a | [$pol.workers[] | ascii_downcase] | index($a) == null
    then r("not_factory_author"; "auteur \(.user.login) hors des identités de worker") else empty end),
-  (if ([(.title // ""), (.body // "")] | any(test("\\bMANDAT\\b")))
+  (if ([(.title // ""), (.body // "")] | any(test("mandat"; "i")))
    then r("owner_reserved"; "MANDAT dans le titre ou la description : merge réservé à Paul") else empty end),
   (if $want != "" and .head.sha != $want then r("head_moved"; "tête \(.head.sha), attendue \($want)") else empty end),
   (if .mergeable != true then r("not_mergeable"; "mergeable=\(.mergeable) (conflit ou calcul en cours)")
@@ -197,6 +201,22 @@ jq -r --arg head "$head" --slurpfile rules "$rules" '
 while IFS=$'\t' read -r code detail; do refuse "$code" "$detail"; done <"$work/checks.tsv"
 
 # 5. Périmètre (même conversion que pr-gate.sh : un renommage compte l'ancien chemin).
+# En plus de pr-scope-check.sh, ce script réserve à Paul ce qu'il ne doit jamais merger seul : consignes
+# d'agent à toute profondeur, réglages Pi, scripts d'accès, listes et contrôles de la CI, dépendances,
+# tout fichier dont le nom évoque un mandat, et tout fichier sans patch lisible (binaire, trop gros).
+jq -r '.[] | .filename, (.previous_filename // empty)' "$files" | while IFS= read -r path; do
+  lower=$(printf '%s' "$path" | tr '[:upper:]' '[:lower:]')
+  case "$path" in
+    AGENTS.md|*/AGENTS.md|CLAUDE.md|*/CLAUDE.md|.pi/*|*/.pi/*|.claude/*|*/.claude/*|.agents/*|\
+    scripts/kubectl-*|scripts/lib/*|scripts/agent-*|scripts/check-*|scripts/run-checks*|\
+    package.json|package-lock.json|*/package.json|*/package-lock.json|justfile|.justfile)
+      printf 'owner_reserved\tchemin réservé au merge de Paul : %s\n' "$path" ;;
+  esac
+  case "$lower" in *mandat*) printf 'owner_reserved\tfichier de mandat : %s\n' "$path" ;; esac
+done >"$work/reserved.tsv"
+jq -r '.[] | select((.patch | type) != "string") | "patch_missing\tpatch absent (binaire ou trop gros) : \(.filename)"' \
+  "$files" >>"$work/reserved.tsv"
+while IFS=$'\t' read -r code detail; do refuse "$code" "$detail"; done <"$work/reserved.tsv"
 if jq -e 'length > 0' "$files" >/dev/null; then
   jq '[ .[] | {path: .filename, additions, deletions},
         (select(.previous_filename != null) | {path: .previous_filename, additions: 0, deletions: 0}) ]' \
@@ -222,7 +242,8 @@ fi
 
 # 6. Verdict indépendant.
 jq -r --slurpfile p "$policy" --arg head "$head" --arg repo "$repo" --argjson pr "$number" \
-  --arg schema "$VERDICT_SCHEMA" --arg marker "$VERDICT_MARKER" --arg task "$review_task" --arg base "$base_sha" '
+  --arg schema "$VERDICT_SCHEMA" --arg marker "$VERDICT_MARKER" --arg task "$review_task" --arg base "$base_sha" \
+  --arg esha "$env_sha" --arg enonce "$env_nonce" '
   $p[0] as $pol
   | ([$pol.reviewers[] | ascii_downcase]) as $rev
   | ([$pol.workers[] | ascii_downcase]) as $wrk
@@ -249,6 +270,8 @@ jq -r --slurpfile p "$policy" --arg head "$head" --arg repo "$repo" --argjson pr
                  elif (($v.repo // "") | ascii_downcase) != ($repo | ascii_downcase) then "NOREV\tverdict_mismatch\tdépôt \($v.repo)"
                  elif $v.pr != $pr then "NOREV\tverdict_mismatch\tPR \($v.pr)"
                  elif $v.head_sha != $head then "NOREV\tverdict_mismatch\ttête du verdict \($v.head_sha)"
+                 elif $v.envelope_sha256 != $esha or $v.envelope_nonce != $enonce
+                   then "NOREV\tverdict_wrong_envelope\tenveloppe du verdict différente de celle enregistrée"
                  elif $v.task_id != $task then "NOREV\tverdict_wrong_task\ttâche \($v.task_id), attendue \($task) (enregistrée par le dispatcher)"
                  elif $v.base_sha != $base then "NOREV\tverdict_base_mismatch\tbase du verdict \($v.base_sha), attendue \($base)"
                  elif $v.role != "pr-reviewer" then "NOREV\tverdict_invalid\trôle \($v.role)"
@@ -315,10 +338,10 @@ emit() { # emit <décision> [objet JSON fusionné]
   jq -cn --arg d "$1" --arg repo "$repo" --argjson pr "$number" --arg head "$head" \
     --argjson sec "$security" --arg reviewer "$reviewer" --argjson cmd "$command_json" \
     --argjson extra "$extra" --slurpfile reasons "$work/reasons.ndjson" \
-    --slurpfile verdict "$work/verdict.json" \
+    --slurpfile verdict "$work/verdict.json" --argjson applyok "$(jq '.apply == true' "$policy")" \
     '{decision: $d, repo: $repo, pr: $pr, head: $head, security: $sec,
       reviewer: (if $reviewer == "" then null else $reviewer end),
-      reasons: $reasons, verdict: $verdict[0], command: $cmd} + $extra'
+      reasons: $reasons, verdict: $verdict[0], apply_allowed: $applyok, command: $cmd} + $extra'
 }
 
 if [ "$decision" != merge ]; then

@@ -20,7 +20,10 @@ Tests : `tests/harness/optio-pi-merge-test.sh` (hors réseau, joué par `v1-cont
 | Aucun check de la tête en cours ou en échec ; liste complète (`total_count`) | `check_pending`, `check_failed` |
 | `pr-scope-check.sh` au vert, liste complète (`changed_files`) | `out_of_scope` ; chemin réservé : `owner_reserved` |
 | Dépôt dans `scope_repos` (la liste de chemins réservés est celle de kube-ops) | `scope_unknown` |
-| Aucun `MANDAT` dans le titre ou la description | `owner_reserved` |
+| Aucun « mandat » (sans casse) dans le titre, la description ou un nom de fichier | `owner_reserved` |
+| Aucun fichier réservé au merge de Paul en plus de `pr-scope-check.sh` : `AGENTS.md` et `CLAUDE.md` à toute profondeur, `.pi/`, `.claude/`, `.agents/`, `scripts/kubectl-*`, `scripts/lib/`, `scripts/agent-*`, `scripts/check-*` (listes et contrôles de la CI), `scripts/run-checks*`, `package.json`, `package-lock.json`, `justfile` ; ancien chemin d'un renommage compris | `owner_reserved` |
+| Chaque fichier a un patch lisible (sinon binaire ou trop gros) | `patch_missing` |
+| `envelope_sha256` et `envelope_nonce` du verdict = ceux enregistrés par le dispatcher (`--envelope-sha256`, `--envelope-nonce`) | `verdict_wrong_envelope` |
 | Dernière revue décisive d'un relecteur autorisé : `APPROVED` sur la tête exacte | `no_review`, `stale_review`, `review_not_approved` |
 | Une seule ligne `FACTORY_REVIEW_VERDICT=` dans cette revue, au schéma `factory.review-verdict/v1` | `verdict_*` |
 | Aucune demande de changement en cours de `SmadjaPaul` ni d'un autre relecteur autorisé | `owner_changes_requested`, `reviewer_changes_requested` |
@@ -159,8 +162,10 @@ Conditions pour lever `"apply": false` (PR sur chemin réservé, merge de Paul) 
    en cours, autre agent).
 2. Merge : dans `dispatch.sh`, après la revue publiée, lire `pulls/N`, `pulls/N/files`, `pulls/N/reviews`,
    `commits/<tête>/check-runs` et `rules/branches/main`, avec toutes les pages. Puis appeler `pi-merge.sh`
-   avec `--head-sha` (tête de l'enveloppe), `--review-task-id` (tâche enregistrée) et `--base-sha`
-   (`compare/<base>...<tête>`, `merge_base_commit.sha`), en essai. Ajouter `--apply` seulement après la levée de
+   avec `--head-sha` (tête de l'enveloppe), `--review-task-id` (tâche enregistrée), `--base-sha`
+   (`compare/<base>...<tête>`, `merge_base_commit.sha`), `--envelope-sha256` et `--envelope-nonce` (registre
+   nonce → tâche du dispatcher), en essai. La sortie porte `apply_allowed` : faux tant que la politique
+   porte `"apply": false`. Ajouter `--apply` seulement après la levée de
    `"apply": false`, et pour un dépôt non suspendu par le coupe-circuit. Reporter `"security": true` au
    coupe-circuit.
 3. Le merge exige un jeton qui peut merger (Contents en écriture), absent du dispatcher aujourd'hui : jeton
