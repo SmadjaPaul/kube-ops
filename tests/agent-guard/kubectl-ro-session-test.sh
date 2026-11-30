@@ -46,8 +46,45 @@ echo ran
 EOF
 chmod +x "$WORK/bin/kubectl"
 
+# Faux stat : la forme reelle de stat n'est pas celle du pod, les deux formes
+# (GNU -c, BSD -f) sont donc simulees. Une forme a la fois :
+#   FAKE_STAT_FORM=gnu : -c FORMAT FILE ; -f ecrit la description du systeme de
+#     fichiers sur stdout puis echoue (comme GNU coreutils).
+#   FAKE_STAT_FORM=bsd : -f FORMAT FILE ; -c est refuse (comme macOS).
+# Droits annonces : FAKE_STAT_MODE_DIR (dossier, 700), FAKE_STAT_MODE_FILE (fichier, 600).
+REAL_STAT=$(command -v stat)
+export REAL_STAT
+mkdir -p "$WORK/fakestat"
+cat >"$WORK/fakestat/stat" <<'EOF'
+#!/usr/bin/env bash
+mode_of() {
+  if [ -d "$1" ]; then printf '%s' "${FAKE_STAT_MODE_DIR:-700}"; else printf '%s' "${FAKE_STAT_MODE_FILE:-600}"; fi
+}
+case "${FAKE_STAT_FORM:-gnu}" in
+  bsd)
+    [ "${1:-}" = "-f" ] || { echo "fake stat (bsd): illegal option -- ${1:-}" >&2; exit 1; }
+    ;;
+  *)
+    if [ "${1:-}" != "-c" ]; then
+      echo "  File: \"${3:-}\""
+      echo "  ID: 0 Namelen: 255     Type: overlayfs"
+      exit 1
+    fi
+    ;;
+esac
+fmt=${2:-}; file=${3:-}
+if printf '%s' "$fmt" | grep -q '%u'; then
+  printf '%s %s\n' "$("$REAL_STAT" -c '%u' "$file")" "$(mode_of "$file")"
+else
+  printf '%s\n' "$(mode_of "$file")"
+fi
+EOF
+chmod +x "$WORK/fakestat/stat"
+
 acquires() { [ -f "$WORK/acquires" ] && wc -l <"$WORK/acquires" | tr -d ' ' || echo 0; }
 ro() { OUT=$(PATH="$WORK/bin:$PATH" bash "$WORK/scripts/kubectl-ro.sh" "$@" 2>&1); RC=$?; }
+# ro_fake : kubectl-ro.sh avec le faux stat devant le PATH (forme GNU ou BSD)
+ro_fake() { OUT=$(PATH="$WORK/fakestat:$WORK/bin:$PATH" bash "$WORK/scripts/kubectl-ro.sh" "$@" 2>&1); RC=$?; }
 reset() { rm -f "$WORK/acquires" "$WORK/calls"; }
 newsession() { rm -rf "$WORK/s"; mkdir -m 700 "$WORK/s"; export KUBECTL_RO_SESSION_DIR="$WORK/s"; }
 perm() { stat -f '%Lp' "$1" 2>/dev/null || stat -c '%a' "$1"; }
@@ -125,6 +162,27 @@ for s in runtime-smoke runtime-inventory backup-audit cluster-reality investigat
   grep -q 'kro_session_begin "\$' "$ROOT/scripts/$s.sh" && ok "$s ouvre une session de lecture" || ko "$s sans kro_session_begin"
 done
 ! grep -q 'kro_session_begin "\$artifact_dir"' "$ROOT/scripts/runtime-smoke.sh" && ok "runtime-smoke : session hors du dossier d'artefacts" || ko "runtime-smoke : session dans les artefacts"
+
+# 11. stat portable : les deux formes (GNU -c, BSD -f) et les cas négatifs
+reset; newsession
+export FAKE_STAT_FORM=gnu
+ro_fake get ns; ro_fake get pods -A
+[ "$(acquires)" = 1 ] && ok "stat GNU (-c) : session de lecture réutilisée" || ko "stat GNU : $(acquires) préflights"
+export FAKE_STAT_FORM=bsd
+reset; newsession
+ro_fake get ns; ro_fake get pods -A
+[ "$(acquires)" = 1 ] && ok "stat BSD (-f) : session de lecture réutilisée" || ko "stat BSD : $(acquires) préflights"
+# cas négatif : un dossier de session à 0755 reste refusé
+export FAKE_STAT_MODE_DIR=755
+reset; newsession
+ro_fake get ns; ro_fake get pods -A
+[ "$(acquires)" = 2 ] && ok "stat : dossier 0755 refusé (forme BSD)" || ko "stat 0755 : $(acquires) préflights"
+# cas négatif : un kubeconfig de session à 0644 n'est jamais réutilisé
+export FAKE_STAT_MODE_DIR=700 FAKE_STAT_MODE_FILE=644
+reset; newsession
+ro_fake get ns; ro_fake get pods -A
+[ "$(acquires)" = 2 ] && ok "stat : kubeconfig 0644 refusé (forme GNU)" || ko "stat 0644 : $(acquires) préflights"
+unset FAKE_STAT_FORM FAKE_STAT_MODE_DIR FAKE_STAT_MODE_FILE
 
 echo "# $PASS ok, $FAIL échec(s)"
 [ "$FAIL" = 0 ] && echo KUBECTL_RO_SESSION_TEST=PASS
