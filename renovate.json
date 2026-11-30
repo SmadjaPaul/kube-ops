@@ -163,11 +163,8 @@
       "pinDigests": true
     },
     {
-      "description": "Gel Factory/Mastra : aucune mise a jour (decision 22/11)",
+      "description": "Gel factory Optio : aucune mise a jour (decision 22/11)",
       "matchFileNames": [
-        "mastra-factory/**",
-        "factory-platform/**",
-        "k8s/**/factory-platform/**",
         "k8s/**/optio/**"
       ],
       "enabled": false

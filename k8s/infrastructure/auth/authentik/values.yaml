@@ -59,9 +59,6 @@ global:
     - secretRef:
         name: authentik-blueprint-sure
     - secretRef:
-        name: authentik-blueprint-factory-oidc
-        optional: true
-    - secretRef:
         name: authentik-blueprint-matrix-mas-oidc
         optional: true
     - secretRef:

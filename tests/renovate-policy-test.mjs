@@ -38,8 +38,8 @@ test('composants critiques en PR individuelles, apres les groupes', () => {
   }
 });
 
-test('Factory/Mastra gele', () => {
-  const freeze = cfg.packageRules.find((r) => r.matchFileNames?.includes('mastra-factory/**'));
+test('factory Optio gelee', () => {
+  const freeze = cfg.packageRules.find((r) => r.matchFileNames?.includes('k8s/**/optio/**'));
   assert.equal(freeze.enabled, false);
 });
 

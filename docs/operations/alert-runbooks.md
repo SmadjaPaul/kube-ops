@@ -74,11 +74,6 @@ Routage : `critical` va sur ntfy (téléphone). `warning` et `info` vont sur le 
 - **Première vérification** : `get pods -n monitoring` pour Tempo, puis ses logs.
 - **Action** : redémarrer ou restaurer Tempo ; les traces perdues ne se rattrapent pas.
 
-### FactoryDBTJobFailed
-- **Signal** : un run dbt de la plateforme Factory a échoué ; les marts peuvent être périmés.
-- **Première vérification** : le Job en échec (`get jobs`, `logs`).
-- **Action** : corriger le Job et le relancer. Frozen platform : ne pas ajouter de travail nouveau.
-
 ### ExternalSecretSyncFailingLong
 - **Signal** : un ExternalSecret n'est pas synchronisé depuis plus d'1 h. Le Secret monté ne se met plus à jour.
 - **Première vérification** : `describe externalsecret <name> -n <ns>` (champ `Message`). `SecretSyncedError` avec « could not get secret data » = clé absente dans Doppler `cluster/prd`.

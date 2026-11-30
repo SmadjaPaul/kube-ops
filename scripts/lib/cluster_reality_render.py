@@ -64,9 +64,6 @@ MAP = {
     "executor": ("REC", "ALLÉGER", "préparé à 0 réplica dans Git ; activer ou retirer, décision Factory (D-09)"),
     "opencode": ("REC", "GARDER", "poste agent (D-13)"),
     "open-connector": ("REC", "GARDER", "connecteurs agents"),
-    "mastra-factory": ("REC", "GARDER", "Factory MVP (D-09)"),
-    "mastra-sandbox": ("REC", "GARDER", "Factory MVP (D-09)"),
-    "factory-platform": ("REC", "GARDER", "Factory MVP (D-09)"),
     "media": ("REC", "DÉPLACER-ORACLE", "AIOStreams + Polyfin candidats Oracle (D-07, hypothèse pilote)"),
     # --- socle
     "argocd": ("SOCLE", "GARDER", "reconciler unique"),

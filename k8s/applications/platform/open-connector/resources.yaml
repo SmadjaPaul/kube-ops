@@ -127,13 +127,6 @@ spec:
       toPorts:
         - ports:
             - {port: "3000", protocol: TCP}
-    - fromEndpoints:
-        - matchLabels:
-            k8s:io.kubernetes.pod.namespace: mastra-factory
-            app.kubernetes.io/name: mastra-factory
-      toPorts:
-        - ports:
-            - {port: "3000", protocol: TCP}
   egress:
     - toEndpoints:
         - matchLabels:

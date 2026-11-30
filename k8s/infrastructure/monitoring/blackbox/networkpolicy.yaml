@@ -28,7 +28,7 @@ spec:
     # CoreDNS -> UniFi, so they are Gateway hairpins. Cilium's L7 proxy answers
     # 403 unless the client may reach the VIP and the routed backend Pod and
     # backend port (cilium/cilium#47617; same pattern as Matrix MAS, AIOStreams,
-    # mastra-factory, Polyfin). Additive: the world:443 rule above is unchanged,
+    # Polyfin). Additive: the world:443 rule above is unchanged,
     # the shared "ingress" entity is deliberately not allowed. Every backend's
     # own ingress policy already admits the ingress entity on these ports.
     - toCIDRSet:

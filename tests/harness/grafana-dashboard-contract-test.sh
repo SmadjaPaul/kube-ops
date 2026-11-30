@@ -14,7 +14,6 @@ folders=(
   '20 — Kubernetes'
   '30 — Observability'
   '40 — Software Factory'
-  '50 — Data Platform'
   '90 — Advanced Diagnostics'
 )
 expected_titles=(
@@ -24,10 +23,6 @@ expected_titles=(
   'Cluster & Workloads'
   'Networking'
   'Telemetry Pipeline'
-  'Factory Operations'
-  'Factory Performance'
-  'dbt V2 Operations'
-  'Data Quality'
   'Factory Optio'
   'Agentgateway'
 )
@@ -71,7 +66,7 @@ yq -o=json eval-all '[select(.kind == "ConfigMap")]' "$agentgateway" >"$agentgat
 jq -s '.[0] + .[1] + .[2]' "$catalog_json" "$factory_json" "$agentgateway_json" >"$dashboards_json"
 
 count="$(jq 'length' "$catalog_json")"
-[[ "$count" -eq 11 ]] || { echo "expected 11 curated dashboards, got $count" >&2; exit 1; }
+[[ "$count" -eq 7 ]] || { echo "expected 7 curated dashboards, got $count" >&2; exit 1; }
 
 factory_count="$(jq 'length' "$factory_json")"
 [[ "$factory_count" -eq 1 ]] || {
@@ -86,7 +81,7 @@ agentgateway_count="$(jq 'length' "$agentgateway_json")"
 }
 
 total="$(jq 'length' "$dashboards_json")"
-[[ "$total" -eq 13 ]] || { echo "expected 13 dashboards in the catalogue, got $total" >&2; exit 1; }
+[[ "$total" -eq 9 ]] || { echo "expected 9 dashboards in the catalogue, got $total" >&2; exit 1; }
 
 jq -e '
   (map(.metadata.labels.grafana_dashboard == "1") | all) and
@@ -96,7 +91,6 @@ jq -e '
     "20 — Kubernetes",
     "30 — Observability",
     "40 — Software Factory",
-    "50 — Data Platform",
     "90 — Advanced Diagnostics"
   ] | sort)) and
   (map(.data | to_entries | length == 1) | all)

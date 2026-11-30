@@ -1,4 +1,4 @@
-# DORMANT: fail closed until a reviewed Mastra/OpenConnector ingress owner
+# DORMANT: fail closed until a reviewed OpenConnector ingress owner
 # and an authenticated MCP_TOKEN_* bearer credential are configured.
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy

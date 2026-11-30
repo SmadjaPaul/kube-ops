@@ -43,8 +43,6 @@ spec:
       server: https://kubernetes.default.svc
     - namespace: executor
       server: https://kubernetes.default.svc
-    - namespace: factory-platform
-      server: https://kubernetes.default.svc
     # PLT-315: Fleet, LAN only.
     - namespace: fleet
       server: https://kubernetes.default.svc
@@ -77,10 +75,6 @@ spec:
       server: https://kubernetes.default.svc
     # PLT-393: dormant La Suite candidate (k8s/optional/lasuite, outside every ApplicationSet).
     - namespace: lasuite
-      server: https://kubernetes.default.svc
-    - namespace: mastra-factory
-      server: https://kubernetes.default.svc
-    - namespace: mastra-sandbox
       server: https://kubernetes.default.svc
     - namespace: matrix
       server: https://kubernetes.default.svc

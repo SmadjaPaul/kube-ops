@@ -21,8 +21,8 @@
 #
 # static  : rendu `kustomize build --enable-helm` de k8s/applications/**/APP (render-cache),
 #           aucun acces cluster. L'app est jugee sur ce qu'elle declare (NAMESPACE non utilise).
-#           Un dossier sans workload (RBAC, gabarits, ressources seules : agent-operator-access,
-#           mastra-sandbox) : selfheal SKIP "l.app ne declare aucun workload" (rien a auto-reparer) ;
+#           Un dossier sans workload (RBAC, gabarits, ressources seules : agent-operator-access)
+#           : selfheal SKIP "l.app ne declare aucun workload" (rien a auto-reparer) ;
 #           un vrai defaut (probes, requests/limits, PDB) reste en FAIL.
 # runtime : lecture seule via scripts/kubectl-ro.sh. --chaos supprime UN pod via
 #           scripts/kubectl-rw.sh, uniquement si NAMESPACE = pr-* (jamais en prod).

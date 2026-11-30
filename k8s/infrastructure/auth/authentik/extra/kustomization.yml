@@ -5,7 +5,6 @@ resources:
   - secrets.yml
   - eso-k8s-reader-rbac.yaml
   - smtp-externalsecret.yaml
-  - factory-oidc-external-secret.dormant.yaml
   - matrix-mas-oidc-externalsecret.yaml
   # Legacy filename retained; this AIOStreams ExternalSecret is active.
   - aiostreams-oidc-externalsecret.dormant.yaml
@@ -58,7 +57,6 @@ configMapGenerator:
       # Human users enroll through short-lived Authentik invitations; no human
       # password or invitation token is stored in Git/Doppler. notifications.yaml
       # stays excluded until its optional Slack webhook exists.
-      - ./blueprints/apps-factory.yaml
       - ./blueprints/apps-fleet.yaml
       - ./blueprints/apps-matrix-mas.yaml
       - ./blueprints/apps-aiostreams.yaml
