@@ -21,7 +21,7 @@ Tests : `tests/harness/optio-pi-merge-test.sh` (hors réseau, joué par `v1-cont
 | `pr-scope-check.sh` au vert, liste complète (`changed_files`) | `out_of_scope` ; chemin réservé : `owner_reserved` |
 | Dépôt dans `scope_repos` (la liste de chemins réservés est celle de kube-ops) | `scope_unknown` |
 | Aucun « mandat » (sans casse) dans le titre, la description ou un nom de fichier | `owner_reserved` |
-| Aucun fichier réservé au merge de Paul en plus de `pr-scope-check.sh` : `AGENTS.md` et `CLAUDE.md` à toute profondeur, `.pi/`, `.claude/`, `.agents/`, `scripts/kubectl-*`, `scripts/lib/`, `scripts/agent-*`, `scripts/check-*` (listes et contrôles de la CI), `scripts/run-checks*`, `package.json`, `package-lock.json`, `justfile` ; ancien chemin d'un renommage compris | `owner_reserved` |
+| Aucun fichier réservé au merge de Paul en plus de `pr-scope-check.sh`, par catégories et sans casse : tout fichier à la racine, tout `scripts/` et `tests/`, tout chemin avec un segment caché (`.agents`, `.claude`, `.codex`, `.pi`…), toute consigne d'agent (`agents*.md`, `claude*.md`) et tout fichier de dépendances à toute profondeur ; ancien chemin d'un renommage compris | `owner_reserved` |
 | Chaque fichier a un patch lisible (sinon binaire ou trop gros) | `patch_missing` |
 | `envelope_sha256` et `envelope_nonce` du verdict = ceux enregistrés par le dispatcher (`--envelope-sha256`, `--envelope-nonce`) | `verdict_wrong_envelope` |
 | Dernière revue décisive d'un relecteur autorisé : `APPROVED` sur la tête exacte | `no_review`, `stale_review`, `review_not_approved` |

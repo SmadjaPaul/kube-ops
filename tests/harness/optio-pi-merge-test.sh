@@ -245,6 +245,17 @@ for p in k8s/applications/x/AGENTS.md k8s/x/CLAUDE.md scripts/kubectl-ro.sh scri
   docs/MANDAT-50.md docs/operations/mandats.md; do
   reset; files_are "[{\"filename\":\"$p\",\"additions\":1,\"deletions\":0}]"; run "reserved-$p" 1 'owner_reserved'
 done
+# Relecture 2 de #2237 (poc2/m2.sh) : réserve par catégories, sans casse.
+for p in AGENTS.md agents.md k8s/x/AGENTS.md x/.claude/s.md .agents/skills/a.md x/.agents/skills/a.md \
+  website/.agents/s.sh AGENTS.override.md CLAUDE.local.md .codex/config.toml scripts/select-v1-contract-roots.sh \
+  scripts/gitleaks-scan.sh .gitleaks.toml scripts/policy-check.sh scripts/app-test-changed.sh \
+  scripts/ci-install-tools.sh scripts/affected-tests.sh mise.toml .pre-commit-config.yaml scripts/oke-admin.sh \
+  scripts/doppler-safe.sh scripts/bootstrap-cluster.sh scripts/post-merge-revert.sh scripts/verify-main-protection.py \
+  tests/harness/arc-gitops-contract-test.sh tests/policies/x.yaml renovate.json docs/MaNdAt.md \
+  k8s/x/Agents.MD website/package.json k8s/x/go.sum; do
+  reset; files_are "[{\"filename\":\"$p\",\"additions\":1,\"deletions\":0}]"; run "reserved2-$p" 1 'owner_reserved'
+done
+reset; files_are '[{"filename":"k8s/applications/x/deployment.yaml","additions":1,"deletions":0}]'; run ordinary-path 0 '"decision":"merge"'
 reset; files_are '[{"filename":"docs/y.md","previous_filename":".pi/x.json","additions":0,"deletions":0}]'
 run reserved-renamed-from 1 'owner_reserved'
 for t in "Mandat 50" "mandat 50" "MANDAT_50"; do reset; pull_set ".title = \"$t\""; run "mandat-$t" 1 'owner_reserved'; done

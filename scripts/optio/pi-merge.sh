@@ -201,18 +201,28 @@ jq -r --arg head "$head" --slurpfile rules "$rules" '
 while IFS=$'\t' read -r code detail; do refuse "$code" "$detail"; done <"$work/checks.tsv"
 
 # 5. Périmètre (même conversion que pr-gate.sh : un renommage compte l'ancien chemin).
-# En plus de pr-scope-check.sh, ce script réserve à Paul ce qu'il ne doit jamais merger seul : consignes
-# d'agent à toute profondeur, réglages Pi, scripts d'accès, listes et contrôles de la CI, dépendances,
-# tout fichier dont le nom évoque un mandat, et tout fichier sans patch lisible (binaire, trop gros).
+# En plus de pr-scope-check.sh, ce script réserve à Paul, sans tenir compte de la casse, tout ce qu'il ne
+# doit jamais merger seul (liste par catégories, pas par fichiers connus) :
+#   - tout fichier à la racine du dépôt (réglages, outils, CI : mise.toml, renovate.json, .gitleaks.toml…) ;
+#   - tout scripts/ et tout tests/ (accès, contrôles, gardes et leurs tests) ;
+#   - tout chemin dont un segment commence par « . » (.agents, .claude, .codex, .pi, .github…) ;
+#   - toute consigne d'agent et tout fichier de dépendances, à toute profondeur ;
+#   - tout nom qui contient « mandat » ;
+#   - tout fichier sans patch lisible (binaire, trop gros).
 jq -r '.[] | .filename, (.previous_filename // empty)' "$files" | while IFS= read -r path; do
   lower=$(printf '%s' "$path" | tr '[:upper:]' '[:lower:]')
-  case "$path" in
-    AGENTS.md|*/AGENTS.md|CLAUDE.md|*/CLAUDE.md|.pi/*|*/.pi/*|.claude/*|*/.claude/*|.agents/*|\
-    scripts/kubectl-*|scripts/lib/*|scripts/agent-*|scripts/check-*|scripts/run-checks*|\
-    package.json|package-lock.json|*/package.json|*/package-lock.json|justfile|.justfile)
-      printf 'owner_reserved\tchemin réservé au merge de Paul : %s\n' "$path" ;;
+  base=${lower##*/}
+  reason=""
+  case "$lower" in
+    */*) ;;
+    *) reason="fichier à la racine" ;;
   esac
-  case "$lower" in *mandat*) printf 'owner_reserved\tfichier de mandat : %s\n' "$path" ;; esac
+  case "$lower" in scripts/*|tests/*) reason="scripts ou tests" ;; esac
+  case "/$lower" in */.*) reason="chemin caché (configuration d'outil ou d'agent)" ;; esac
+  case "$base" in agents*.md|claude*.md) reason="consigne d'agent" ;; esac
+  case "$base" in package.json|package-lock.json|go.mod|go.sum|requirements*.txt|*.lock) reason="dépendances" ;; esac
+  case "$lower" in *mandat*) reason="mandat" ;; esac
+  [ -z "$reason" ] || printf 'owner_reserved\t%s, merge réservé à Paul : %s\n' "$reason" "$path"
 done >"$work/reserved.tsv"
 jq -r '.[] | select((.patch | type) != "string") | "patch_missing\tpatch absent (binaire ou trop gros) : \(.filename)"' \
   "$files" >>"$work/reserved.tsv"

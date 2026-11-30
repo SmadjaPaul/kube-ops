@@ -124,7 +124,7 @@ PROVEN seulement si tout tient :
 
 1. la revue a une enveloppe `pr-reviewer` valide, est terminée (`completed`), sans `controllerAccess` ;
 2. son nonce n'apparaît sur aucune autre tâche ;
-3. son pod existe, n'a pas été recréé depuis la revue, porte `optio.isolation` et
+3. son pod existe, n'a pas été recréé depuis le démarrage de la revue (`creationTimestamp` ≤ `startedAt`), porte `optio.isolation` et
    `optio.network-policy=restricted`, sans jeton Kubernetes, avec le ServiceAccount `optio-agent`, sans hôte
    ni espace de processus partagé ;
 4. volumes `persistentVolumeClaim` ou `emptyDir` seulement (ni `secret`, ni `projected`), aucun conteneur

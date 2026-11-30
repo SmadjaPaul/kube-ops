@@ -45,7 +45,8 @@ task() {
 $(cat "$tmp/rest.txt")"
   fi
   jq -cn --arg id "$id" --arg p "$prompt" --arg pod "$pod" --arg s "$state" --arg c "$created" \
-    '{id: $id, title: "Tâche \($id)", prompt: $p, state: $s, containerId: $pod, createdAt: $c}'
+    '{id: $id, title: "Tâche \($id)", prompt: $p, state: $s, containerId: $pod, createdAt: $c,
+      startedAt: ($c | sub("T00:00:00Z$"; "T00:05:00Z"))}'
 }
 # Toute liste commence par une tâche plus ancienne que les pods : l'historique est couvert.
 OLDEST=$(task w0 repo-worker optio-repo-work1-0 '' completed 2026-11-30T22:00:00Z)
@@ -130,6 +131,11 @@ base; pod_set '.items[0].volumes += [{name: "t", type: "projected"}]'; judge pro
 base; pod_set '.items[0].containers += [{name: "debug", kind: "ephemeral", env: [], envFrom: []}]'; judge ephemeral NOT_PROVEN ephemeral_container
 base; tasks_set '(.[] | select(.id == "w1")).containerId = null'; judge container-id-erased NOT_PROVEN task_without_pod
 base; pods "$(pod "$R" iso-review 2026-12-01T01:00:00Z)" "$(pod "$W" iso-work)"; pvcs_for; judge pod-recreated NOT_PROVEN pod_recreated
+# Pod neuf, créé après la tâche mais avant son démarrage : c'est bien le sien.
+base; pods "$(pod "$R" iso-review 2026-12-01T00:02:00Z)" "$(pod "$W" iso-work)"; pvcs_for
+jq '.items |= map(.creationTimestamp = "2026-11-30T23:00:00Z")' "$tmp/pvcs.json" >"$tmp/v" && mv "$tmp/v" "$tmp/pvcs.json"
+judge fresh-pod PROVEN '"status":"PROVEN"'
+base; tasks_set '(.[] | select(.id == "r1")) |= del(.startedAt)'; judge no-started-at NOT_PROVEN pod_recreated
 base; pod_set '(.items[0].containers[0].env) += [{name: "X", from: "secretKeyRef"}]'; judge env-secret NOT_PROVEN env_secret
 # Résumé : toute valeur ou champ hors liste est refusé.
 base; pod_set '(.items[0].containers[0].env[0]) += {value: "x"}'; judge env-value INVALID '"INVALID"'
