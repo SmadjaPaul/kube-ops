@@ -24,6 +24,9 @@ Tests : `tests/harness/optio-pi-merge-test.sh` (hors réseau, joué par `v1-cont
 | Dernière revue décisive d'un relecteur autorisé : `APPROVED` sur la tête exacte | `no_review`, `stale_review`, `review_not_approved` |
 | Une seule ligne `FACTORY_REVIEW_VERDICT=` dans cette revue, au schéma `factory.review-verdict/v1` | `verdict_*` |
 | Aucune demande de changement en cours de `SmadjaPaul` ni d'un autre relecteur autorisé | `owner_changes_requested`, `reviewer_changes_requested` |
+| Aucun refus sur la tête (demande de changement, ou verdict autre que `approve`), même suivi d'une approbation | `head_changes_requested` |
+| `task_id` du verdict = tâche de revue enregistrée par le dispatcher (`--review-task-id`) | `verdict_wrong_task` |
+| `base_sha` du verdict = merge-base de la PR (`--base-sha`) ; `null` refusé | `verdict_base_mismatch` |
 
 Un chemin réservé n'est jamais mergé par le script, même approuvé par Paul. Un commentaire libre, une revue
 `COMMENTED` ou un commentaire de PR ne comptent jamais. Un verdict publié par une identité de worker est ignoré
@@ -42,7 +45,8 @@ d'entrée doit contenir exactement un document JSON.
 ## Chaîne de preuve
 
 Le verdict a un seul format : `factory.review-verdict/v1`, défini par agent-harness
-(`docs/optio-pi-roles.md`, PR agent-harness#137). Trois étapes :
+(`docs/optio-pi-roles.md`, PR agent-harness#137, encore en relecture : à réaligner si le contrat change).
+Trois étapes :
 
 1. **Harnais** (agent-harness, PLT-672) : la tâche de revue Pi, lancée avec une enveloppe de rôle
    `pr-reviewer` signée par le dispatcher, écrit une ligne `FACTORY_REVIEW_VERDICT={…}` dans ses journaux
@@ -53,14 +57,21 @@ Le verdict a un seul format : `factory.review-verdict/v1`, défini par agent-har
      la PR, `head` égal à la tête actuelle, `exp` non dépassé ;
    - une seule ligne de verdict : `task_id`, `repo`, `pr`, `head_sha`, `envelope_sha256`, `envelope_nonce`
      concordants ; une ligne `FACTORY_PI_EVIDENCE` `completed` avec le même `role` et `envelope_sha256` ;
-   - que la tâche n'est ni l'autrice de la PR (`optio/task-<id>`) ni un `repair` de la PR.
+   - que la tâche n'est ni l'autrice de la PR (`optio/task-<id>`) ni un `repair` de la PR ;
+   - que la tâche est celle que le dispatcher a créée et enregistrée pour cette tête, avec ce `nonce`.
+     L'enveloppe seule est rejouable : elle n'est liée ni à la tâche, ni au prompt, ni à la base ;
+   - que la tâche a réussi (état Optio terminé sans échec). Une évidence `completed` peut précéder une
+     sortie 70 (`read_only_violation`) : l'évidence seule ne suffit pas ;
+   - que `base_sha` vaut la merge-base actuelle de la PR.
 
    Il publie alors, avec l'App relecteur, une revue `APPROVE` (verdict `approve`, 0 bloquant, sans
    escalade) ou `REQUEST_CHANGES` sur `commit_id` = tête, dont le corps reprend la ligne
    `FACTORY_REVIEW_VERDICT=` telle quelle.
 3. **Merge** (`pi-merge.sh`) : il ne lit que cette revue GitHub. Il exige l'identité du relecteur autorisé,
    `APPROVED` sur la tête exacte, et un verdict v1 concordant : `approve`, `blocking` = 0, `escalate` faux,
-   `role` `pr-reviewer`, même dépôt, PR et tête, `task_id`, `envelope_sha256` et `envelope_nonce` présents.
+   `role` `pr-reviewer`, même dépôt, PR et tête, `task_id` égal à la tâche enregistrée, `base_sha` égal à
+   la merge-base, `envelope_sha256` et `envelope_nonce` présents. Tout refus publié sur la tête bloque,
+   même suivi d'une approbation.
    Il fait confiance à l'identité de l'auteur de la revue, pas au texte : la signature est contrôlée par le
    publicateur.
 
@@ -131,7 +142,8 @@ Conditions pour lever `"apply": false` (PR sur chemin réservé, merge de Paul) 
    en cours, autre agent).
 2. Merge : dans `dispatch.sh`, après la revue publiée, lire `pulls/N`, `pulls/N/files`, `pulls/N/reviews`,
    `commits/<tête>/check-runs` et `rules/branches/main`, avec toutes les pages. Puis appeler `pi-merge.sh`
-   avec `--head-sha` égal à la tête de l'enveloppe, en essai. Ajouter `--apply` seulement après la levée de
+   avec `--head-sha` (tête de l'enveloppe), `--review-task-id` (tâche enregistrée) et `--base-sha`
+   (`compare/<base>...<tête>`, `merge_base_commit.sha`), en essai. Ajouter `--apply` seulement après la levée de
    `"apply": false`, et pour un dépôt non suspendu par le coupe-circuit. Reporter `"security": true` au
    coupe-circuit.
 3. Le merge exige un jeton qui peut merger (Contents en écriture), absent du dispatcher aujourd'hui : jeton

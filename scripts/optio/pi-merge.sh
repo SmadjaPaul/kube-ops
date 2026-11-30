@@ -30,7 +30,10 @@
 #
 # Usage :
 #   bash scripts/optio/pi-merge.sh --repo OWNER/NAME --release FILE --pull FILE --files FILE
-#        --reviews FILE --checks FILE --rules FILE [--policy FILE] [--head-sha SHA] [--apply]
+#        --reviews FILE --checks FILE --rules FILE --review-task-id ID --base-sha SHA
+#        [--policy FILE] [--head-sha SHA] [--apply]
+#   --review-task-id  tâche de revue créée et enregistrée par le dispatcher pour cette tête
+#   --base-sha        merge-base de la PR (API compare), égal au base_sha du verdict
 #   --release  scripts/optio/pi-release.json (politique de merge par dépôt)
 #   --policy   identités et réglages (défaut : scripts/optio/pi-merge-policy.json)
 #   --pull     API REST « pulls/N »
@@ -52,7 +55,7 @@ readonly VERDICT_MARKER='FACTORY_REVIEW_VERDICT='
 readonly RESERVED_LINE='^FAIL: (chemin|fichier) réservé '
 
 repo="" release="" policy="$script_dir/pi-merge-policy.json" pull="" files="" reviews=""
-checks="" rules="" want_head="" apply=false
+checks="" rules="" want_head="" apply=false review_task="" base_sha=""
 
 # Entrée illisible : refus, jamais merge.
 die() {
@@ -65,12 +68,13 @@ die() {
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    --repo|--release|--policy|--pull|--files|--reviews|--checks|--rules|--head-sha)
+    --repo|--release|--policy|--pull|--files|--reviews|--checks|--rules|--head-sha|--review-task-id|--base-sha)
       [ "$#" -ge 2 ] || die "$1 needs a value"
       case "$1" in
         --repo) repo=$2 ;; --release) release=$2 ;; --policy) policy=$2 ;;
         --pull) pull=$2 ;; --files) files=$2 ;; --reviews) reviews=$2 ;;
         --checks) checks=$2 ;; --rules) rules=$2 ;; --head-sha) want_head=$2 ;;
+        --review-task-id) review_task=$2 ;; --base-sha) base_sha=$2 ;;
       esac
       shift 2 ;;
     --apply) apply=true; shift ;;
@@ -79,6 +83,9 @@ while [ "$#" -gt 0 ]; do
 done
 command -v jq >/dev/null || die "jq is required"
 [[ "$repo" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || die "--repo OWNER/NAME required"
+# Tâche de revue enregistrée par le dispatcher pour cette tête, et base de la revue (merge-base).
+[[ "$review_task" =~ ^[A-Za-z0-9-]{1,64}$ ]] || die "--review-task-id required (task recorded by the dispatcher)"
+[[ "$base_sha" =~ ^[0-9a-f]{40}$ ]] || die "--base-sha required (merge-base of the PR, full SHA)"
 for f in "$release" "$policy" "$pull" "$files" "$reviews" "$checks" "$rules"; do
   [ -n "$f" ] && [ -r "$f" ] || die "missing or unreadable input file: ${f:-<none>}"
 done
@@ -215,7 +222,7 @@ fi
 
 # 6. Verdict indépendant.
 jq -r --slurpfile p "$policy" --arg head "$head" --arg repo "$repo" --argjson pr "$number" \
-  --arg schema "$VERDICT_SCHEMA" --arg marker "$VERDICT_MARKER" '
+  --arg schema "$VERDICT_SCHEMA" --arg marker "$VERDICT_MARKER" --arg task "$review_task" --arg base "$base_sha" '
   $p[0] as $pol
   | ([$pol.reviewers[] | ascii_downcase]) as $rev
   | ([$pol.workers[] | ascii_downcase]) as $wrk
@@ -242,6 +249,8 @@ jq -r --slurpfile p "$policy" --arg head "$head" --arg repo "$repo" --argjson pr
                  elif (($v.repo // "") | ascii_downcase) != ($repo | ascii_downcase) then "NOREV\tverdict_mismatch\tdépôt \($v.repo)"
                  elif $v.pr != $pr then "NOREV\tverdict_mismatch\tPR \($v.pr)"
                  elif $v.head_sha != $head then "NOREV\tverdict_mismatch\ttête du verdict \($v.head_sha)"
+                 elif $v.task_id != $task then "NOREV\tverdict_wrong_task\ttâche \($v.task_id), attendue \($task) (enregistrée par le dispatcher)"
+                 elif $v.base_sha != $base then "NOREV\tverdict_base_mismatch\tbase du verdict \($v.base_sha), attendue \($base)"
                  elif $v.role != "pr-reviewer" then "NOREV\tverdict_invalid\trôle \($v.role)"
                  elif (($v.task_id // "") | type != "string" or length == 0)
                    or ((($v.envelope_sha256 // "") | tostring | test("^[a-f0-9]{64}$")) | not)
@@ -254,6 +263,14 @@ jq -r --slurpfile p "$policy" --arg head "$head" --arg repo "$repo" --argjson pr
              end
          end
      end),
+    # Tout refus sur la tête bloque, même suivi d une approbation : demande de changement d un
+    # relecteur autorisé ou de Paul, ou verdict autre que approve publié sur la tête.
+    ([.[] | select(.commit_id == $head)
+          | select(((.user.login | ascii_downcase) as $l | ($rev + [$pol.owner | ascii_downcase]) | index($l)) != null)
+          | select(.state == "CHANGES_REQUESTED"
+                   or ([verdict_lines[] | ltrimstr($marker) | fromjson? // {} | .verdict]
+                       | any(. != "approve")))]
+     | if length > 0 then "NOREV\thead_changes_requested\t\(length) refus ou verdict non approve sur la tête" else empty end),
     # Refus en cours d un autre relecteur autorisé : la dernière approbation ne l efface pas.
     ([.[] | select(((.user.login | ascii_downcase) as $l | $rev | index($l)) != null) | select(decisive)]
      | group_by(.user.login | ascii_downcase) | map(ordered | last)

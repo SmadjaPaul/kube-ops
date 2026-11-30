@@ -21,6 +21,8 @@ jq -e '.reviewers == [] and .workers == ["homelab-optio-factory[bot]"] and .scop
   "$repo_root/scripts/optio/pi-merge-policy.json" >/dev/null || fail "reason=shipped_policy"
 
 H=1111111111111111111111111111111111111111
+B=3333333333333333333333333333333333333333
+TASK=3f1c0c1e-0000-4000-8000-000000000001
 OLD=2222222222222222222222222222222222222222
 bot='homelab-optio-factory[bot]'
 rev='homelab-optio-reviewer[bot]'
@@ -41,7 +43,7 @@ verdict() { # verdict [champ=valeur JSON]...
   local v
   # Schéma d'agent-harness docs/optio-pi-roles.md (#137).
   v=$(jq -cn --arg h "$H" '{schema: "factory.review-verdict/v1", task_id: "3f1c0c1e-0000-4000-8000-000000000001",
-    repo: "smadjapaul/kube-ops", pr: 7, head_sha: $h, base_sha: null,
+    repo: "smadjapaul/kube-ops", pr: 7, head_sha: $h, base_sha: "3333333333333333333333333333333333333333",
     envelope_sha256: ("a" * 64), envelope_nonce: ("b" * 32), role: "pr-reviewer", model: "text/strong",
     harness: "pi", verdict: "approve", blocking: 0, escalate: false, escalation_reason: null,
     findings: [], findings_sha256: ("c" * 64), summary: "ok", reviewed_at: "2026-11-30T20:00:00Z"}')
@@ -58,7 +60,7 @@ run() { # run <cas> <rc attendu> <motif attendu> [arguments en plus]
   shift 3
   "$script" --repo "${REPO:-SmadjaPaul/kube-ops}" --release "$release" --policy "${POLICY:-$policy}" \
     --pull "$tmp/pull.json" --files "$tmp/files.json" --reviews "$tmp/reviews.json" \
-    --checks "$tmp/checks.json" --rules "$tmp/rules.json" "$@" >"$tmp/out" 2>"$tmp/err" || rc=$?
+    --checks "$tmp/checks.json" --rules "$tmp/rules.json" --review-task-id "${RTASK:-$TASK}" --base-sha "${RBASE:-$B}" "$@" >"$tmp/out" 2>"$tmp/err" || rc=$?
   [ "$rc" -eq "$want" ] || fail "case=$name rc=$rc want=$want out=$(cat "$tmp/out") err=$(tr '\n' ' ' <"$tmp/err")"
   grep -qF -- "$pattern" "$tmp/out" || fail "case=$name missing=$pattern out=$(cat "$tmp/out")"
   cases=$((cases + 1))
@@ -215,6 +217,24 @@ reset; files_are '[{"filename":"scripts/optio/x.sh","additions":1e300,"deletions
 reset; cat "$tmp/reviews.json" "$tmp/reviews.json" >"$tmp/r2" && mv "$tmp/r2" "$tmp/reviews.json"
 run multi-doc 2 'invalid_input'
 reset; : >"$tmp/checks.json"; run empty-checks 2 'invalid_input'
+
+# Relecture d'agent-harness#137 : tâche enregistrée, base, tout refus sur la tête bloque.
+reset; RTASK=other-task run wrong-task 1 'verdict_wrong_task'
+reset; RBASE=4444444444444444444444444444444444444444 run base-moved 1 'verdict_base_mismatch'
+reset; reviews_are "$(review "$rev" APPROVED "$H" "$(verdict '"base_sha":null')")"; run base-null 1 'verdict_base_mismatch'
+reset; reviews_are "$(review "$rev" CHANGES_REQUESTED "$H" "$(verdict '"verdict":"request_changes","blocking":1')" 1)" \
+  "$(review "$rev" APPROVED "$H" "$(verdict)" 2)"
+run changes-then-approve 1 'head_changes_requested'
+reset; reviews_are "$(review "$rev" COMMENTED "$H" "$(verdict '"verdict":"request_changes"')" 1)" \
+  "$(review "$rev" APPROVED "$H" "$(verdict)" 2)"
+run verdict-refusal-then-approve 1 'head_changes_requested'
+reset; reviews_are "$(review SmadjaPaul CHANGES_REQUESTED "$H" non 1)" "$(review SmadjaPaul APPROVED "$H" ok 2)" \
+  "$(review "$rev" APPROVED "$H" "$(verdict)" 3)"
+run owner-changes-on-head 1 'head_changes_requested'
+reset; reviews_are "$(review "$rev" CHANGES_REQUESTED "$OLD" non 1)" "$(review "$rev" APPROVED "$H" "$(verdict)" 2)"
+run old-head-refusal 0 '"decision":"merge"'
+reset; run no-task-id 2 'invalid_input' --review-task-id ''
+reset; run short-base 2 'invalid_input' --base-sha abc
 
 # Entrées illisibles : refus.
 reset; echo '{' >"$tmp/reviews.json"; run bad-json 2 'invalid_input'
