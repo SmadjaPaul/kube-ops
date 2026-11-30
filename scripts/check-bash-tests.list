@@ -95,3 +95,4 @@ tests/harness/cluster-reality-test.sh
 tests/harness/ha-agent-music-smoke-test.sh
 tests/harness/polyfin-private-pilot-admission-test.sh
 tests/harness/v1-contract-scope-test.sh
+tests/harness/harness-test-registration-test.sh
