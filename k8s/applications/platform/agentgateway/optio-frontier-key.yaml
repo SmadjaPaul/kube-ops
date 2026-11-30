@@ -4,9 +4,10 @@
 # Source named `llm-optio--frontier` (store k8s-agentgateway, prefix `llm-` + consumer namespace optio,
 # suffix --frontier, eso-k8s-store-guard).
 #   - the gateway reads it through `envFrom` (resources.yaml) and checks it in config.yaml
-#     (strict, allowedModels code/frontier only, budgets 0.80 USD / 24 h and 1.10 USD / 7 d, Block):
-#     a budget that trips blocks code/frontier only, never text/strong (keys `optio`, `optio-pi`);
-#   - the copy in namespace optio and its use by agent:opus tasks are NOT wired here (Optio side).
+#     (strict, allowedModels code/frontier and text/strong, budgets 0.80 USD / 24 h and 1.10 USD / 7 d,
+#     Block): a budget that trips blocks the agent:opus tasks only, never the keys `optio`, `optio-pi`;
+#   - the copy in namespace optio is the ExternalSecret `optio-llm-frontier`
+#     (k8s/applications/platform/optio/externalsecrets.yaml), written into Optio by optio-secret-sync.
 # Revert: remove this file, its line in kustomization.yaml, the key block in config.yaml, the envFrom
 # entry and the Role line, and give `code/frontier` back to the key `optio` (Secret is orphaned,
 # delete by hand).

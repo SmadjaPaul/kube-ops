@@ -15,8 +15,10 @@
 #
 # Le test refuse :
 #   - une clé qui autorise `code/frontier` (seul modèle payé à l'usage) sans budget USD `Block` ;
-#   - un budget USD `Block` de plus de 24 h sur une clé qui autorise aussi un autre modèle : son
-#     déclenchement bloquerait toute la clé (la factory) plus d'un jour UTC ;
+#   - un budget USD `Block` de plus de 24 h sur une clé partagée, c'est-à-dire qui autorise aussi un
+#     autre modèle et dont le nom ne finit pas par `-frontier` : son déclenchement bloquerait la
+#     factory plus d'un jour UTC. Une clé `*-frontier` (PLT-607) ne sert qu'aux tâches qui demandent
+#     le modèle payé, son blocage ne touche qu'elles ;
 #   - une somme des bornes nominales supérieure à 8,49 USD.
 set -euo pipefail
 
@@ -51,7 +53,8 @@ jq -r \
     | . as $k
     | [ (.budgets // [])[] | select(.limit.unit == "USD" and .onBudgetExceeded == "Block") ] as $usd
     | { name: $k.metadata.name,
-        shared: (($k.allowedModels | map(select(. != $paid)) | length) > 0),
+        shared: ((($k.metadata.name // "") | endswith("-frontier") | not)
+                and (($k.allowedModels | map(select(. != $paid)) | length) > 0)),
         usd: [ $usd[] | { name, amount: .limit.amount, hours: (.window.rolling | hours) } ] }
     | . + { bound: ([ .usd[] | (($month / .hours) | ceil_ + 1) * .amount ] | min) } ] as $keys
   | ( $keys[] | select(.usd | length == 0) | "FAIL reason=no_usd_block_budget key=\(.name)" ),

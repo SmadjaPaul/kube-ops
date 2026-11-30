@@ -39,6 +39,39 @@ Ne jamais écrire, afficher ni committer une valeur de secret (clé, jeton, en-t
 - Retour arrière : revert du commit, puis suppression de la ligne privée `OPENAI_API_KEY` dans Optio
   (le revert seul la laisse en place).
 
+## Tâches `agent:opus` : clé `optio-frontier` (PLT-607)
+
+- La clé virtuelle `optio-frontier` (`k8s/applications/platform/agentgateway/optio-frontier-key.yaml`) est
+  générée dans le cluster. C'est la seule clé qui atteint l'API Claude payante (`code/frontier`). Elle
+  admet aussi `text/strong`. Budgets : 0,80 USD / 24 h et 1,10 USD / 7 j, `Block`. Un dépassement ne
+  bloque que les tâches opus. La clé `optio` n'admet plus que `text/strong`.
+- `optio-secret-sync` l'écrit dans la ligne privée `ANTHROPIC_API_KEY` et journalise
+  `credential=secret:<uuid>`. Cet UUID devient `OPTIO_FRONTIER_CREDENTIAL_ID` dans la commande du
+  travail planifié. Le dispatcher l'envoie dans `agentOptions.credential` des seules tâches `code/frontier`.
+  Sans cet UUID, les tickets `agent:opus` attendent : ils ne sont pas créés.
+- Tant que `CLAUDE_AUTH_MODE` = `gateway`, Optio 0.26.4 n'injecte cette ligne dans aucune autre tâche
+  (`pooled-agent-env.ts` : `ANTHROPIC_API_KEY` seulement en mode `api-key`).
+- Passerelle : l'en-tête `x-api-key` l'emporte sur le jeton bearer
+  (`apiKey.location.expression`). La transformation `request.remove` retire les deux identifiants du client
+  avant que l'identifiant du fournisseur soit posé.
+- Preuve locale du 30/11 : image de prod (digest de `resources.yaml`, version 1.7.0), faux fournisseur
+  local, clés factices.
+  - Bearer `optio` + `x-api-key` `optio-frontier` sur `code/frontier` : 200.
+  - `optio` seul sur `code/frontier` : 403.
+  - Troisième requête frontier, après 1,20 USD débités : 429.
+  - `optio` sur `text/strong` pendant ce blocage : 200.
+  - En amont : seule la clé du fournisseur arrive (MiniMax en bearer, Anthropic en `x-api-key`), aucune
+    clé client.
+  - Sans la transformation, la clé `x-api-key` du client partait chez MiniMax.
+
+  Reste à prouver en production : un ticket opus canari, puis `api_key=optio-frontier` dans les journaux
+  de la passerelle.
+- Retour arrière :
+  1. Retirer `OPTIO_FRONTIER_CREDENTIAL_ID` : les tickets opus attendent.
+  2. Revert du commit.
+  3. Supprimer la ligne privée `ANTHROPIC_API_KEY`, **avant** toute suppression de `CLAUDE_AUTH_MODE`.
+     Sans `CLAUDE_AUTH_MODE`, Optio passe en mode `api-key` et injecterait cette clé dans toutes les tâches.
+
 ## Vérification
 
 1. Dernier Job : `bash scripts/kubectl-ro.sh logs -n optio job/<job>` doit montrer trois lignes

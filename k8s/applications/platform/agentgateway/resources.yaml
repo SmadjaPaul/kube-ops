@@ -50,8 +50,20 @@ data:
     llm:
       gateways: default
       policies:
+        # PLT-607: an Optio task labelled agent:opus picks the `optio-frontier` key as its Claude Code
+        # credential (Optio sets ANTHROPIC_API_KEY, sent as `x-api-key`) while the private connection
+        # still sends the `optio` key as bearer. The `x-api-key` header wins when present; every other
+        # consumer keeps the bearer. An expression location removes nothing from the request, so the
+        # transformation drops both client credentials before the provider credential is attached
+        # (proven locally on the production image, 2026-11-30: provider auth intact, no client key
+        # upstream). Rollback: remove `location` and `transformations` together.
+        transformations:
+          request:
+            remove: [authorization, x-api-key]
         apiKey:
           mode: strict
+          location:
+            expression: 'coalesce(request.headers["x-api-key"], request.headers["authorization"].stripPrefix("Bearer "))'
           keys:
             - key: "$GPT_RESEARCHER_API_KEY"
               metadata:
@@ -129,12 +141,13 @@ data:
                     rolling: 24h
                   onBudgetExceeded: Block
             # PLT-607: Optio tasks labelled agent:opus (scripts/optio/dispatch.sh), the only paid
-            # pay-as-you-go model. Generated key, see optio-frontier-key.yaml. A budget that trips
-            # blocks code/frontier only. Windows are fixed and aligned to the Unix epoch (24h = UTC
-            # day, 7d = Thursday 00:00 UTC); v1.6.0 has no calendar month. Nominal worst 31-day
-            # month: 4 full weeks + 2 partial weeks capped by the daily budget = 4 x 1.10 + 0.80 +
-            # 1.10 = 6.30 USD. NOT a hard ceiling (charged after the response, requests in flight
-            # pass); the hard ceiling is the Anthropic Console spend limit (PLT-509).
+            # pay-as-you-go model. Generated key, see optio-frontier-key.yaml. text/strong is allowed
+            # too, for the secondary calls of the same opus task. A budget that trips blocks the opus
+            # tasks only, never the keys `optio` and `optio-pi`. Windows are fixed and aligned to the
+            # Unix epoch (24h = UTC day, 7d = Thursday 00:00 UTC); no calendar month. Nominal worst
+            # 31-day month: 4 full weeks + 2 partial weeks capped by the daily budget = 4 x 1.10 +
+            # 0.80 + 1.10 = 6.30 USD. NOT a hard ceiling (charged after the response, requests in
+            # flight pass); the hard ceiling is the Anthropic Console spend limit (PLT-509), 8 USD.
             # Contract: tests/harness/agentgateway-budgets-test.sh.
             - key: "$OPTIO_FRONTIER_AGENTGATEWAY_KEY"
               metadata:
@@ -142,6 +155,7 @@ data:
                 owner: optio
               allowedModels:
                 - code/frontier
+                - text/strong
               budgets:
                 - name: optio-frontier-daily-usd
                   limit:
@@ -238,7 +252,7 @@ spec:
       # Bump when the config or envFrom secret contract changes so the
       # process starts with the current runtime configuration.
       annotations:
-        checksum/agentgateway-runtime: plt-607-optio-frontier-key-v1
+        checksum/agentgateway-runtime: plt-607-optio-frontier-key-v2
     spec:
       automountServiceAccountToken: false
       securityContext:
