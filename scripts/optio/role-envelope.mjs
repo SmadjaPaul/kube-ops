@@ -19,6 +19,7 @@ const DOMAIN = "factory-role-envelope/v1.";
 const MAX_LIFETIME = 7 * 24 * 3600;
 const CLOCK_SKEW = 300;
 const SHA = /^[a-f0-9]{40}$/;
+const SOURCE_TAIL = /^(?:\n\*Source: \[[^\]\n]*\]\([^)\n]*\)\*)?\n?$/;
 
 export const ROLES = Object.freeze({
   "repo-worker": { needs: [] },
@@ -54,9 +55,12 @@ export function signEnvelope(payload, privateKey) {
 // `*Optio Task ID: <id>*`, ligne de source facultative.
 export function parseTaskFile(taskFile, taskId) {
   const id = String(taskId).replace(/[^A-Za-z0-9-]/g, "");
-  const trailer = new RegExp(`\\n\\n---\\n\\*Optio Task ID: ${id}\\*(?:\\n\\*Source: \\[[^\\]\\n]*\\]\\([^)\\n]*\\)\\*)?\\n?$`);
+  // Même règle que la regex d'agent-harness, sans regex construite à partir de l'identifiant :
+  // la dernière occurrence du marqueur, suivie au plus d'une ligne de source et d'un saut de ligne.
+  const marker = "\n\n---\n*Optio Task ID: " + id + "*";
+  const at = taskFile.lastIndexOf(marker);
+  const end = at >= 0 && SOURCE_TAIL.test(taskFile.slice(at + marker.length)) ? at : -1;
   const start = taskFile.indexOf("\n\n");
-  const end = taskFile.search(trailer);
   if (!id || !taskFile.startsWith("# ") || start < 0 || end < start) fail("invalid_task_file");
   const prompt = taskFile.slice(start + 2, end);
   const newline = prompt.indexOf("\n");
@@ -144,16 +148,16 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       const parsed = parseTaskFile(fs.readFileSync(opt["task-file"], "utf8"), opt["task-id"]);
       const keys = JSON.parse(fs.readFileSync(opt.keys, "utf8"));
       const envelope = verifyEnvelope(parsed.line, { keys, repository: opt.repo, promptSha256: parsed.promptSha256, now: Number(opt.now) });
-      process.stdout.write(`${JSON.stringify({ ok: true, envelope })}\n`);
+      process.stdout.write(JSON.stringify({ ok: true, envelope }) + "\n");
     } catch (error) {
-      process.stdout.write(`${JSON.stringify({ ok: false, reason: error.message })}\n`);
+      process.stdout.write(JSON.stringify({ ok: false, reason: error.message }) + "\n");
       process.exit(1);
     }
   } else if (mode === "sign") {
     if (!opt.payload || !opt["prompt-rest"] || !opt.key) usage();
     const payload = JSON.parse(fs.readFileSync(opt.payload, "utf8"));
     payload.prompt_sha256 = sha256(fs.readFileSync(opt["prompt-rest"], "utf8"));
-    process.stdout.write(`${signEnvelope(payload, crypto.createPrivateKey(fs.readFileSync(opt.key)))}\n`);
+    process.stdout.write(signEnvelope(payload, crypto.createPrivateKey(fs.readFileSync(opt.key))) + "\n");
   } else {
     usage();
   }
