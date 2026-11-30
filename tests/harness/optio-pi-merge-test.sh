@@ -17,7 +17,7 @@ grep -qx 'tests/harness/optio-pi-merge-test.sh' "$repo_root/scripts/check-bash-t
 # Aucun contournement : ni --admin, ni bypass, hors commentaires.
 if grep -vE '^[[:space:]]*#' "$script" | grep -qiE -- '--admin|bypass'; then fail "reason=bypass_in_script"; fi
 # Politique livrée : aucun relecteur autorisé tant que la seconde identité n'existe pas.
-jq -e '.reviewers == [] and .workers == ["homelab-optio-factory[bot]"]' \
+jq -e '.reviewers == [] and .workers == ["homelab-optio-factory[bot]"] and .scope_repos == ["kube-ops"]' \
   "$repo_root/scripts/optio/pi-merge-policy.json" >/dev/null || fail "reason=shipped_policy"
 
 H=1111111111111111111111111111111111111111
@@ -27,10 +27,12 @@ rev='homelab-optio-reviewer[bot]'
 
 release="$tmp/release.json"
 jq -n '{owner: "SmadjaPaul", repos: [
-  {name: "kube-ops", factory_merge: "policy"}, {name: "website", factory_merge: "pr-only"}]}' >"$release"
+  {name: "kube-ops", factory_merge: "policy"}, {name: "website", factory_merge: "pr-only"},
+  {name: "agent-harness", factory_merge: "policy"}]}' >"$release"
 policy="$tmp/policy.json"
 jq -n --arg rev "$rev" --arg bot "$bot" '{schema: 1, owner: "SmadjaPaul", base: "main",
-  branch_prefix: "optio/", merge_method: "squash", workers: [$bot], reviewers: [$rev]}' >"$policy"
+  branch_prefix: "optio/", merge_method: "squash", workers: [$bot], reviewers: [$rev, "r2[bot]"],
+  scope_repos: ["kube-ops", "website"]}' >"$policy"
 jq -n '[{type: "pull_request"}, {type: "required_status_checks", parameters: {required_status_checks: [
   {context: "v1-contract", integration_id: 15368}, {context: "pr-scope-check", integration_id: 15368}]}}]' \
   >"$tmp/rules.json"
@@ -59,7 +61,7 @@ run() { # run <cas> <rc attendu> <motif attendu> [arguments en plus]
 }
 reset() {
   jq -n --arg h "$H" --arg bot "$bot" '{number: 7, state: "open", merged: false, merged_at: null,
-    draft: false, mergeable: true, mergeable_state: "clean", user: {login: $bot},
+    draft: false, mergeable: true, changed_files: 1, title: "feat: x", body: "Fixes PLT-1", mergeable_state: "clean", user: {login: $bot},
     base: {ref: "main", repo: {full_name: "SmadjaPaul/kube-ops"}},
     head: {ref: "optio/task-1", sha: $h, repo: {full_name: "SmadjaPaul/kube-ops"}}}' >"$tmp/pull.json"
   echo '[{"filename":"docs/x.md","additions":3,"deletions":1}]' >"$tmp/files.json"
@@ -70,6 +72,10 @@ reset() {
     >"$tmp/checks.json"
   echo "[$(review "$rev" APPROVED "$H" "Revue PASS
 $(verdict)")]" >"$tmp/reviews.json"
+}
+files_are() { # files_are <JSON> : met aussi changed_files à jour
+  printf '%s\n' "$1" >"$tmp/files.json"
+  jq --argjson n "$(jq length <<<"$1")" '.changed_files = $n' "$tmp/pull.json" >"$tmp/p" && mv "$tmp/p" "$tmp/pull.json"
 }
 pull_set() { jq "$1" "$tmp/pull.json" >"$tmp/p" && mv "$tmp/p" "$tmp/pull.json"; }
 checks_set() { jq "$1" "$tmp/checks.json" >"$tmp/c" && mv "$tmp/c" "$tmp/checks.json"; }
@@ -172,14 +178,28 @@ reset; pull_set '.user.login = "renovate[bot]"'; run author 1 'not_factory_autho
 reset; REPO=SmadjaPaul/website run pr-only 1 'pr_only'
 reset; REPO=SmadjaPaul/unknown run unknown-repo 1 'unknown_repo'
 reset; REPO=Someone/kube-ops run other-owner 1 'unknown_repo'
-reset; echo '[{"filename":"scripts/optio/pi-merge.sh","additions":1,"deletions":0}]' >"$tmp/files.json"
+reset; files_are '[{"filename":"scripts/optio/pi-merge.sh","additions":1,"deletions":0}]'
 run reserved 1 'owner_reserved'
 reset; reviews_are "$(review "$rev" APPROVED "$H" "$(verdict)")" "$(review SmadjaPaul APPROVED "$H" ok 2)"
-echo '[{"filename":"docs/y.md","previous_filename":"k8s/bootstrap/y.md","additions":0,"deletions":0}]' >"$tmp/files.json"
+files_are '[{"filename":"docs/y.md","previous_filename":"k8s/bootstrap/y.md","additions":0,"deletions":0}]'
 run reserved-even-owner-approved 1 'owner_reserved'
-reset; echo '[{"filename":"docs/x.md","additions":401,"deletions":0}]' >"$tmp/files.json"
+reset; files_are '[{"filename":"docs/x.md","additions":401,"deletions":0}]'
 run too-big 1 'out_of_scope'
-reset; echo '[]' >"$tmp/files.json"; run no-files 1 'no_files'
+reset; files_are '[]'; run no-files 1 'no_files'
+
+# Revue du 30/11 : MANDAT, dépôt sans liste de chemins réservés, refus d'un second relecteur,
+# fichiers incomplets ou non entiers, plusieurs documents JSON.
+reset; pull_set '.title = "MANDAT 50 : retrait"'; run mandat-title 1 'owner_reserved'
+reset; pull_set '.body = "Contexte\nMANDAT (irréversible)"'; run mandat-body 1 'owner_reserved'
+reset; REPO=SmadjaPaul/agent-harness run scope-unknown-repo 1 'scope_unknown'
+reset; reviews_are "$(review r2[bot] CHANGES_REQUESTED "$H" non 1)" "$(review "$rev" APPROVED "$H" "$(verdict)" 2)"
+run second-reviewer-veto 1 'reviewer_changes_requested'
+reset; pull_set '.changed_files = 20'; run files-incomplete 2 'invalid_input'
+reset; files_are '[{"filename":"scripts/optio/x.sh","additions":"nan","deletions":0}]'; run files-nan 2 'invalid_input'
+reset; files_are '[{"filename":"scripts/optio/x.sh","additions":1e300,"deletions":0}]'; run files-huge 2 'invalid_input'
+reset; cat "$tmp/reviews.json" "$tmp/reviews.json" >"$tmp/r2" && mv "$tmp/r2" "$tmp/reviews.json"
+run multi-doc 2 'invalid_input'
+reset; : >"$tmp/checks.json"; run empty-checks 2 'invalid_input'
 
 # Entrées illisibles : refus.
 reset; echo '{' >"$tmp/reviews.json"; run bad-json 2 'invalid_input'

@@ -78,7 +78,8 @@ for f in "$release" "$policy" "$pull" "$files" "$reviews" "$checks" "$rules"; do
   [ -n "$f" ] && [ -r "$f" ] || die "missing or unreadable input file: ${f:-<none>}"
 done
 for f in "$release" "$policy" "$pull" "$files" "$reviews" "$checks" "$rules"; do
-  jq -e . "$f" >/dev/null 2>&1 || die "invalid JSON: $f"
+  # Exactement un document : des pages concaténées ou un fichier vide sont refusés.
+  jq -se 'length == 1' "$f" >/dev/null 2>&1 || die "invalid JSON (one document expected): $f"
 done
 
 # Politique d'identités : relecteurs et workers disjoints, sinon l'indépendance est impossible.
@@ -88,13 +89,19 @@ jq -e '
   and (.base | type == "string" and length > 0)
   and (.branch_prefix | type == "string" and length > 0)
   and (.merge_method | IN("merge", "squash", "rebase"))
-  and (.workers | logins and length > 0) and (.reviewers | logins)
+  and (.workers | logins and length > 0) and (.reviewers | logins) and (.scope_repos | logins)
   and ([.reviewers[] | ascii_downcase] - [.workers[] | ascii_downcase] | length) == (.reviewers | length)
 ' "$policy" >/dev/null || die "invalid merge policy (reviewers must be disjoint from workers): $policy"
 
 jq -e '(type == "object") and (.number | type == "number") and (.head.sha | type == "string")' "$pull" >/dev/null ||
   die "pull: number and head.sha required"
-jq -e 'type == "array"' "$files" >/dev/null || die "files: array expected"
+jq -e 'type == "array" and all(.[]; (.filename | type == "string")
+       and (.additions | type == "number" and . >= 0 and . == floor and . < 1e9)
+       and (.deletions | type == "number" and . >= 0 and . == floor and . < 1e9))' "$files" >/dev/null ||
+  die "files: array of files with integer additions and deletions expected"
+# Toutes les pages : la liste doit compter autant de fichiers que la PR.
+jq -e --slurpfile f "$files" '(.changed_files | type == "number") and .changed_files == ($f[0] | length)' \
+  "$pull" >/dev/null || die "files: list incomplete (changed_files differs)"
 jq -e 'type == "array" and all(.[]; (.user.login | type == "string") and (.state | type == "string"))' "$reviews" >/dev/null ||
   die "reviews: array of reviews expected"
 jq -e '(.check_runs | type == "array") and (.total_count == (.check_runs | length))' "$checks" >/dev/null ||
@@ -127,6 +134,12 @@ case "$repo_policy" in
   *) refuse unknown_repo "dépôt absent de pi-release.json ou propriétaire inattendu ($repo_policy)" ;;
 esac
 
+# La liste des chemins réservés de pr-scope-check.sh est celle de kube-ops : ailleurs, refus.
+if ! jq -e --arg n "$repo_name" '[.scope_repos[] | ascii_downcase] | index($n | ascii_downcase) != null' \
+  "$policy" >/dev/null; then
+  refuse scope_unknown "chemins réservés de $repo_name non décrits par pr-scope-check.sh"
+fi
+
 # 2. État de la PR et identité de l'auteur.
 jq -r --slurpfile p "$policy" --arg repo "$repo" --arg want "$want_head" '
   $p[0] as $pol
@@ -143,6 +156,8 @@ jq -r --slurpfile p "$policy" --arg repo "$repo" --arg want "$want_head" '
    then r("not_factory_branch"; "branche \(.head.ref) hors \($pol.branch_prefix)") else empty end),
   (if ((.user.login // "") | ascii_downcase) as $a | [$pol.workers[] | ascii_downcase] | index($a) == null
    then r("not_factory_author"; "auteur \(.user.login) hors des identités de worker") else empty end),
+  (if ([(.title // ""), (.body // "")] | any(test("\\bMANDAT\\b")))
+   then r("owner_reserved"; "MANDAT dans le titre ou la description : merge réservé à Paul") else empty end),
   (if $want != "" and .head.sha != $want then r("head_moved"; "tête \(.head.sha), attendue \($want)") else empty end),
   (if .mergeable != true then r("not_mergeable"; "mergeable=\(.mergeable) (conflit ou calcul en cours)")
    elif .mergeable_state != "clean" then r("not_clean"; "mergeable_state=\(.mergeable_state)") else empty end)
@@ -178,6 +193,7 @@ if jq -e 'length > 0' "$files" >/dev/null; then
   case "$rc" in
     0) ;;
     1)
+      grep -qE '^FAIL: ' "$work/scope" || refuse scope_unreadable "pr-scope-check refuse sans raison lisible"
       if grep -qE "$RESERVED_LINE" "$work/scope"; then
         refuse owner_reserved "chemin réservé : merge réservé à Paul, jamais par ce script"
       fi
@@ -227,6 +243,11 @@ jq -r --slurpfile p "$policy" --arg head "$head" --arg repo "$repo" --argjson pr
              end
          end
      end),
+    # Refus en cours d un autre relecteur autorisé : la dernière approbation ne l efface pas.
+    ([.[] | select(((.user.login | ascii_downcase) as $l | $rev | index($l)) != null) | select(decisive)]
+     | group_by(.user.login | ascii_downcase) | map(ordered | last)
+     | .[] | select(.state == "CHANGES_REQUESTED")
+     | "NOREV\treviewer_changes_requested\tdemande de changement de \(.user.login)"),
     # Veto du propriétaire : sa dernière revue décisive demande des changements.
     ([.[] | select((.user.login | ascii_downcase) == ($pol.owner | ascii_downcase)) | select(decisive)]
      | ordered | last

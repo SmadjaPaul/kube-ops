@@ -17,10 +17,12 @@ Tests : `tests/harness/optio-pi-merge-test.sh` (hors réseau, joué par `v1-cont
 | `mergeable == true` et `mergeable_state == "clean"` ; `unknown` refusé | `not_mergeable`, `not_clean` |
 | Chaque check requis par `rules/branches/main` au succès sur la tête, émis par l'App attendue | `check_missing`, `check_not_green` |
 | Aucun check de la tête en cours ou en échec ; liste complète (`total_count`) | `check_pending`, `check_failed` |
-| `pr-scope-check.sh` au vert | `out_of_scope` ; chemin réservé : `owner_reserved` |
+| `pr-scope-check.sh` au vert, liste complète (`changed_files`) | `out_of_scope` ; chemin réservé : `owner_reserved` |
+| Dépôt dans `scope_repos` (la liste de chemins réservés est celle de kube-ops) | `scope_unknown` |
+| Aucun `MANDAT` dans le titre ou la description | `owner_reserved` |
 | Dernière revue décisive d'un relecteur autorisé : `APPROVED` sur la tête exacte | `no_review`, `stale_review`, `review_not_approved` |
 | Une seule ligne `FACTORY_VERDICT=` dans cette revue, valide et `PASS` | `verdict_*` |
-| Aucune demande de changement en cours de `SmadjaPaul` | `owner_changes_requested` |
+| Aucune demande de changement en cours de `SmadjaPaul` ni d'un autre relecteur autorisé | `owner_changes_requested`, `reviewer_changes_requested` |
 
 Un chemin réservé n'est jamais mergé par le script, même approuvé par Paul. Un commentaire libre, une revue
 `COMMENTED` ou un commentaire de PR ne comptent jamais. Un verdict publié par une identité de worker est ignoré
@@ -30,10 +32,11 @@ Le merge (`--apply`) appelle `PUT repos/<dépôt>/pulls/<n>/merge` avec `sha=<t�
 tête a bougé entre la décision et le merge (code 4). Le script n'utilise ni `--admin` ni contournement : les
 règles de `main` s'appliquent au merge.
 
-Ce que le script ne vérifie pas : la qualité du verdict (le relecteur peut se tromper), qu'un autre compte
-écrive dans le dépôt entre la décision et le merge (le `sha` borne seulement la tête), et la complétude des
-listes paginées de revues et de fichiers (l'appelant lit toutes les pages ; les checks sont contrôlés par
-`total_count`).
+Ce que le script ne vérifie pas : la qualité du verdict (le relecteur peut se tromper) ; qu'un autre compte
+écrive dans le dépôt entre la décision et le merge (le `sha` borne seulement la tête) ; un garde-fou d'agent
+hors des chemins réservés listés (d'où `scope_repos` limité à kube-ops) ; la complétude des revues (l'appelant
+lit toutes les pages ; fichiers et checks sont contrôlés par `changed_files` et `total_count`). Chaque fichier
+d'entrée doit contenir exactement un document JSON.
 
 ## Format du verdict (proposé, `factory.pr-verdict/v1`)
 
