@@ -170,6 +170,19 @@ inconnu. `pr_opened`, `needs_attention`, `waiting_on_deps` et les états termin�
 places libres sont servies dans cet ordre : reprises de revue et de correction, reprises de PR d'autres dépôts,
 nouvelles revues, nouvelles corrections, reprises de ticket, nouveaux tickets.
 
+## Tâche figée (PLT-651)
+
+Une tâche active depuis plus de 3 h (`STALE_TASK_HOURS`) est **figée** : elle ne prend plus de place. La place
+libérée sert à un autre ticket ; la tâche figée n'est ni annulée ni relancée (aucune action irréversible
+ajoutée). Son âge est mesuré depuis `startedAt`, à défaut de `createdAt` ; une date illisible ou située dans le
+futur n'est pas retenue : la tâche garde sa place. Les deux scripts appliquent la même règle
+(`scripts/optio/select-actions.sh` et `scripts/optio/dispatch.sh`) : ils comptent les mêmes places.
+
+Le ticket reçoit **un** avis, une seule fois : le commentaire porte la marque `optio-dispatch, tâche figée`,
+l'identifiant du ticket, celui de la tâche, son âge et son état. Le passage suivant relit les commentaires du
+ticket et se tait : l'avis n'est pas répété. Sans `--apply`, l'avis est seulement prévu (`notices` de la sortie
+JSON). Le geste reste humain.
+
 ## Garde quota (PLT-603)
 
 Quota vide, un lancement ne produit que des 429 : 430 réponses 429 relevées le 29/11, et une relance de PLT-483 sur
@@ -204,7 +217,8 @@ tâches créées à la main ni le triage. Retour arrière : revert du commit.
    Un passage déjà en cours fait sortir le nouveau avec le code 3, sans rien créer.
 2. **Une seule requête Linear** — GraphQL, filtrée côté serveur : label `wip:optio`, états `backlog` et
    `unstarted`, 50 au plus, sans pagination. Les clôtures et les blocages (ci-dessous) ajoutent une seule requête
-   groupée.
+   groupée. Les tâches figées (PLT-651) ajoutent une requête groupée de plus, pour les tickets concernés et
+   leurs commentaires.
 3. **La décision** — `scripts/optio/select-actions.sh` (PLT-522), la version testable des étapes 2 à 7 de la
    consigne. Le fichier local est utilisé quand il existe ; sinon il est téléchargé depuis `main`, le travail
    de commande n'ayant pas de dépôt cloné.
@@ -373,7 +387,7 @@ En mode `--apply`, la première ligne décrit les actions **effectuées** ; en m
 
 | Destination | Appels | Authentification |
 |---|---|---|
-| Linear (`POST /graphql`) | 1 par passage ; 1 de plus s'il y a une clôture ou un blocage ; 1 par écriture | clé Linear, en-tête |
+| Linear (`POST /graphql`) | 1 par passage ; 1 de plus s'il y a une clôture, un blocage ou une tâche figée ; 1 par écriture | clé Linear, en-tête |
 | API Optio (`GET /api/tasks?limit=1000`) | 1 au début, puis 1 avant chaque création, reprise ou clôture | jeton, en-tête |
 | API Optio (`GET /api/repos`) | 1 par passage | jeton, en-tête |
 | API Optio (`GET /api/pull-requests`) | 1 par passage, 1 de plus avant les écritures | jeton, en-tête |
@@ -401,7 +415,10 @@ jq 1.6 et, pour PLT-560, les reprises de PR (plafond, tête, CI en attente), les
 écriture Linear refusée), les pannes de pod et le repli GitHub. Pour PLT-573 : la consigne d'un dépôt sans merge
 (« tu ne merges pas », jamais `gh pr merge`), l'absence de reprise sur une PR verte, le commentaire unique
 « PR prête, merge attendu » (et son absence au passage suivant), la reprise sur CI en échec ou conflit, et le
-refus de créer une tâche ou une reprise quand la consigne manque dans les instructions.
+refus de créer une tâche ou une reprise quand la consigne manque dans les instructions. Pour PLT-651 : une tâche
+figée (active depuis plus de 3 h) libère sa place et son ticket reçoit l'avis unique (marque, identifiant de
+tâche, âge, état) ; une tâche jeune garde sa place ; une date illisible garde la place ; un avis déjà posé fait
+taire le passage suivant ; le dispatcher n'annule ni ne relance la tâche figée.
 
 ## Limites acceptées
 
