@@ -39,3 +39,12 @@ tests/harness/invoice-backup-test.sh
 tests/harness/restic-backup-contract-test.sh
 tests/harness/cnpg-cluster-allowlist-test.sh
 tests/harness/db-storage-tier-guard-test.sh
+# Gardes d'acces des agents (PLT-633) : la CI joue desormais ces gardes comme la porte
+# locale, une CI verte les prouve.
+tests/agent-guard/kubectl-rw-exec-test.sh
+tests/agent-guard/investigation-read-path-test.sh
+tests/agent-guard/kubectl-ro-session-test.sh
+tests/agent-guard/kubectl-ro-in-cluster-test.sh
+tests/agent-guard/agent-memory-entry-test.sh
+tests/harness/agent-e2e-run-test.sh
+tests/harness/polyfin-backup-coverage-contract-test.sh
