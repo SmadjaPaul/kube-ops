@@ -281,7 +281,7 @@ while IFS=$'\t' read -r cluster f; do
         fi
       fi
     else
-      fail "$d: kustomize build failed for $rel: $(head -3 "$tmp/render.err" | tr '\n' ' ')"
+      fail "$d: kustomize build failed for $rel: $(grep -v '^render-cache:' "$tmp/render.err" | head -3 | tr '\n' ' ')"
     fi
   else
     fail "$d: $rel has no kustomization.yaml"
@@ -297,7 +297,7 @@ while IFS= read -r domain; do
 
   # c. equivalence de rendu : domaine == union des apps
   if ! render "$drel" >"$tmp/domain.rendered" 2>"$tmp/render.err"; then
-    fail "kustomize build failed for $drel: $(head -3 "$tmp/render.err" | tr '\n' ' ')"
+    fail "kustomize build failed for $drel: $(grep -v '^render-cache:' "$tmp/render.err" | head -3 | tr '\n' ' ')"
     continue
   fi
   objects <"$tmp/domain.rendered" >"$tmp/domain.objects"
