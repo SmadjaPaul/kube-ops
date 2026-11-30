@@ -564,6 +564,15 @@ run_report --weekly --by-ticket --input "$fixture_dir/tasks-weekly.json"
 expect_rc 2 weekly-with-by-ticket
 cases=$((cases + 1))
 
+# Un bilan vide : aucune section ne ment sur une absence.
+run_report --weekly --input "$fixture_dir/tasks-empty.json"
+expect_rc 0 weekly-empty
+expect_contains "- Tâches : 0" weekly-empty
+expect_contains "Aucun blocage sur la période." weekly-empty
+expect_contains "Aucun ticket clos sur preuve." weekly-empty
+expect_contains "Aucun ticket revenu." weekly-empty
+cases=$((cases + 1))
+
 # Le même bilan avec jq 1.6.
 RC=0
 PATH="$jq16_bin:$PATH" bash "$script" --weekly --input "$fixture_dir/tasks-weekly.json" \
@@ -571,6 +580,8 @@ PATH="$jq16_bin:$PATH" bash "$script" --weekly --input "$fixture_dir/tasks-weekl
 [[ "$RC" == "0" ]] || fail "reason=unexpected_rc case=jq16-weekly got=$RC err=$(tr '\n' ' ' <"$tmp/err")"
 expect_contains "| quota | 2 | PLT-641 | 1 |" jq16-weekly
 expect_contains "- Tâches : 10" jq16-weekly
+# La reprise « (tentative N) » est lue de la même façon par jq 1.6.
+expect_contains "- Tickets revenus : 2" jq16-weekly
 cases=$((cases + 1))
 
 # --- 16. le script n'écrit pas dans le dépôt ----------------------------------
