@@ -1,0 +1,15 @@
+# Volume de donnees commun d'oracle-a1 (PLT-670). Namespace d'infrastructure, exempte de la VAP
+# baseline-pod-hardening (guardrails/pod-hardening.yaml) : le DaemonSet data-volume (privilegie,
+# hostPID) et les pods auxiliaires du provisionneur (privilegies, hostPath) en dependent. Rien d'autre
+# ne s'y deploie. ISOLE : egress-isolated=true, flux regis par network-policy.yaml.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: node-storage
+  labels:
+    platform.smadja.dev/egress-isolated: "true"
+    pod-security.kubernetes.io/enforce: privileged
+    pod-security.kubernetes.io/audit: privileged
+    pod-security.kubernetes.io/warn: privileged
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"

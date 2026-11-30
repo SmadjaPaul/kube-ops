@@ -49,7 +49,8 @@ jobs:
       - name: Acceptance script (syntax, shellcheck, dry run)
         run: |
           bash -n tests/oke-baseline/acceptance.sh tests/oke-baseline/run.sh
-          shellcheck tests/oke-baseline/acceptance.sh tests/oke-baseline/run.sh
+          shellcheck tests/oke-baseline/acceptance.sh tests/oke-baseline/run.sh \
+            tests/oke-baseline/node-storage-volume-test.sh k8s/clusters/oracle-a1/node-storage/data-volume.sh
           bash tests/oke-baseline/acceptance.sh --dry
 
       - name: Static render and checks

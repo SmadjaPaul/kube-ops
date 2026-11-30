@@ -1,0 +1,25 @@
+# OpenEBS Dynamic LocalPV Provisioner 4.6.0, mode pods auxiliaires (un Deployment). Les StorageClass
+# sont dans storage-classes.yaml. Images : index multi-arch (linux/arm64 inclus), epinglees par
+# digest, registre explicite (CRI-O).
+fullnameOverride: localpv-provisioner
+analytics:
+  enabled: false
+hostpathClass:
+  enabled: false
+localpv:
+  basePath: /var/mnt/data/openebs
+  replicas: 1
+  enableLeaderElection: false
+  image:
+    registry: docker.io/
+    repository: openebs/provisioner-localpv
+    tag: "4.6.0@sha256:99f5116f5cb83fb9d046ef5ff5b8ea98da90e7da5250d7b101bd650662238a0a"
+  resources:
+    requests: {cpu: 10m, memory: 48Mi}
+    limits: {cpu: 200m, memory: 192Mi}
+helperPod:
+  image:
+    registry: docker.io/
+    repository: openebs/linux-utils
+    tag: "4.6.0@sha256:a3043d266b1c06fb42377ced0c3fc190c66e1e83ae1efda7670ed73feb4ede14"
+  hostNetwork: false

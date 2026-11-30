@@ -1,0 +1,11 @@
+# Les pods auxiliaires du provisionneur (init, quota, cleanup) ne declarent aucune ressource : ces
+# valeurs par defaut les bornent.
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: defaults
+spec:
+  limits:
+    - type: Container
+      default: {cpu: 200m, memory: 128Mi}
+      defaultRequest: {cpu: 10m, memory: 16Mi}

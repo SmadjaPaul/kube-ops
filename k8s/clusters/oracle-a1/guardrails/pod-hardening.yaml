@@ -1,9 +1,10 @@
 # PLT-405 : pod-hardening de #1620 (testee en admission serveur sur kind), repris pour oracle-a1.
 # Pas de privileged, hostNetwork, hostPID, hostIPC ni hostPath. Couvre pods/ephemeralcontainers
 # (kubectl debug). Exemptions par binding : `kube-system` (Cilium, CSI, kube-proxy : hostNetwork et
-# hostPath obligatoires) et `netbird` (le routeur monte le hostPath /var/lib/netbird-router ; PSA
-# privileged deja declare dans netbird-router/namespace.yaml). Releve du 22/11 : seuls ces deux
-# namespaces portent un pod hostPath/hostNetwork/privileged sur le cluster.
+# hostPath obligatoires), `netbird` (le routeur monte le hostPath /var/lib/netbird-router ; PSA
+# privileged deja declare dans netbird-router/namespace.yaml) et `node-storage` (PLT-670 : le
+# DaemonSet data-volume est privilegie avec hostPID, les pods auxiliaires du provisionneur local sont
+# privilegies avec hostPath).
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:
@@ -61,4 +62,4 @@ spec:
       matchExpressions:
         - key: kubernetes.io/metadata.name
           operator: NotIn
-          values: [kube-system, netbird]
+          values: [kube-system, netbird, node-storage]

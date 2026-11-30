@@ -94,7 +94,7 @@ for name, cond in {
     "policy failurePolicy Fail (fail-closed)": spec["failurePolicy"] == "Fail",
     "binding validationActions == [Deny]": BINDING["spec"]["validationActions"] == ["Deny"],
     "binding lie a la policy": BINDING["spec"]["policyName"] == POLICY["metadata"]["name"],
-    "exemptions exactes kube-system + netbird": exempt["operator"] == "NotIn" and sorted(exempt["values"]) == ["kube-system", "netbird"],
+    "exemptions exactes kube-system + netbird + node-storage": exempt["operator"] == "NotIn" and sorted(exempt["values"]) == ["kube-system", "netbird", "node-storage"],
     "ressources couvertes : pods/ephemeralcontainers, deployments, jobs": all(
         r in sum([rr["resources"] for rr in spec["matchConstraints"]["resourceRules"]], [])
         for r in ("pods", "pods/ephemeralcontainers", "deployments", "daemonsets", "statefulsets", "jobs")),
