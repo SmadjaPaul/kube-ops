@@ -51,6 +51,11 @@ readonly RESERVED_PATHS=(
   'k8s/infrastructure/network/'
   'k8s/infrastructure/controllers/argocd/'
   'k8s/infrastructure/controllers/external-secrets/'
+  # Garde-fous de la factory elle-même (MANDAT 42, point 3) : scripts, consignes et leurs tests.
+  'scripts/optio/'
+  'docs/operations/optio-*'
+  'tests/harness/optio-*'
+  'tests/fixtures/optio-*'
 )
 
 # Même consigne REVUE, dernière entrée : « any rbac, role, rolebinding, secret store or

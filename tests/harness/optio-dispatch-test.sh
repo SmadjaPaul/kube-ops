@@ -1936,6 +1936,8 @@ cases=$((cases + 1))
 # consigne de code ouvre la PR sur un chemin réservé et la laisse en brouillon.
 for case_ in '/puis :/,/ouvre pas de PR\./|ouvre la PR. Son merge est réservé à Paul' \
   '/puis :/,/ouvre pas de PR\./|la PR reste en brouillon à la fin, sans gh pr ready' \
+  '/^ *Consigne REVUE :/,/^ *>>>/|changes an agent guard rail' \
+  '/^ *Consigne REVUE :/,/^ *>>>/|carries a MANDAT' \
   '/^ *Consigne REVUE :/,/^ *>>>/|its merge is reserved for Paul, whatever the checks say: never merge it' \
   '/^ *Consigne CORRECTION :/,/^ *>>>/|never run gh pr ready or gh pr merge' \
   '/^Consigne AUTRE-DEPOT :/,/^>>>/|un garde-fou d'"'"'agent ou un MANDAT' \
@@ -1943,6 +1945,16 @@ for case_ in '/puis :/,/ouvre pas de PR\./|ouvre la PR. Son merge est réservé 
   text="$(sed -n "${case_%%|*}p" "$intake" | tr '\n' ' ' | tr -s ' ')"
   grep -Fq "${case_#*|}" <<<"$text" || fail "reason=missing_owner_merge_consigne passage=${case_%%|*}"
 done
+cases=$((cases + 1))
+
+# Aucune phrase de la consigne de code ne demande « gh pr ready » sans l'exception réservée.
+ready_sentences="$(awk '/puis :$/ && !seen { on = 1; seen = 1 } on { print } on && /ouvre pas de PR\./ { exit }' "$intake" |
+  tr '\n' ' ' | tr -s ' ' |
+  sed 's/\. /.\n/g' | grep -F 'gh pr ready' | grep -vF 'sans gh pr ready' || true)"
+[[ -n "$ready_sentences" ]] || fail "reason=ready_sentence_not_found"
+if grep -vF 'sauf chemin réservé' <<<"$ready_sentences" >&2; then
+  fail "reason=ready_without_reserved_exception"
+fi
 cases=$((cases + 1))
 
 # Chaque consigne de code porte le budget, la PR brouillon et la limite de sous-agents.
@@ -2305,6 +2317,20 @@ for variant in "refused 0 $scope_red" 'other 1 run(2; "v1-contract"; "failure")'
     cases=$((cases + 1))
   done
 done
+
+# Brouillon refusé par le seul périmètre, tâche finie : un seul avis sur le ticket.
+dir="$(setup_case scope-draft-one-notice linear-empty.json optio-tasks-empty.json github-pulls-new-head.json)"
+jq 'map(.draft = true)' "$dir/github-pulls.json" >"$dir/pulls.tmp"
+mv "$dir/pulls.tmp" "$dir/github-pulls.json"
+write_tasks "$dir" "[task(\"s1\"; \"[PLT-552] travail\"; \"pr_opened\") | with_pr(42) | .prChecksStatus = \"failing\"]"
+followup "$dir" started none "" 42
+check_runs "$dir" "[$scope_red]"
+run_dispatch "$dir" --apply
+expect_rc "$dir" 0 scope-draft-one-notice
+expect_counter "$dir" notices 1 scope-draft-one-notice
+expect_posts "$dir" "/api/tasks" 0 scope-draft-one-notice
+grep -hq 'PR laissée en brouillon' "$dir"/body.* || fail "reason=missing_single_draft_notice"
+cases=$((cases + 1))
 
 # PLT-542 : une PR mise en brouillon par la revue de sa tête actuelle reçoit une correction.
 # refused_case <nom> <checks> <corrections> <brouillon> [tâches en plus] [tête relue]

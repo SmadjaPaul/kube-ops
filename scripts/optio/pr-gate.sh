@@ -11,9 +11,11 @@
 # Les autres PR (Renovate, Paul, agents locaux) ne passent que le contrôle 1.
 #
 # Usage : bash scripts/optio/pr-gate.sh --pull <fichier> --files <fichier> [--reviews <fichier>]
+#                                       [--head-sha <sha>]
 #   --pull     objet de l'API REST « pulls/N » (body, user.login, head.ref, head.sha, auto_merge)
 #   --files    tableau de l'API REST « pulls/N/files »
 #   --reviews  tableau de l'API REST « pulls/N/reviews » ; absent : aucune approbation
+#   --head-sha tête portée par l'événement ; différente de celle lue par l'API : refus
 #
 # Codes de retour : 0 admise, 1 refusée (une ligne « FAIL: … » par raison), 2 usage ou entrée invalide.
 set -euo pipefail
@@ -32,16 +34,19 @@ die() {
 pull_file=""
 files_file=""
 reviews_file=""
+event_head=""
+check_head=false
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --pull) [ "$#" -ge 2 ] || die "--pull needs a file"; pull_file=$2; shift 2 ;;
     --files) [ "$#" -ge 2 ] || die "--files needs a file"; files_file=$2; shift 2 ;;
     --reviews) [ "$#" -ge 2 ] || die "--reviews needs a file"; reviews_file=$2; shift 2 ;;
+    --head-sha) [ "$#" -ge 2 ] || die "--head-sha needs a value"; event_head=$2; check_head=true; shift 2 ;;
     *) die "unknown argument $1" ;;
   esac
 done
 [ -r "$pull_file" ] && [ -r "$files_file" ] ||
-  die "usage: pr-gate.sh --pull FILE --files FILE [--reviews FILE]"
+  die "usage: pr-gate.sh --pull FILE --files FILE [--reviews FILE] [--head-sha SHA]"
 command -v jq >/dev/null || die "jq is required"
 
 author=$(jq -er '.user.login | strings' "$pull_file") || die "pull: user.login missing"
@@ -63,6 +68,16 @@ owner_approved() {
     end' "$reviews_file") || die "reviews: unreadable list"
   [ "$verdict" = true ]
 }
+
+# Le check s'attache à la tête de l'événement : les fichiers et revues lus doivent être les siens.
+if [ "$check_head" = true ]; then
+  [ -n "$event_head" ] || die "--head-sha is empty"
+  api_head=$(jq -er '.head.sha | strings | select(length > 0)' "$pull_file") || die "pull: head.sha missing"
+  if [ "$api_head" != "$event_head" ]; then
+    echo "FAIL: la tête a changé (événement $event_head, API $api_head) : le check de la nouvelle tête fait foi"
+    exit 1
+  fi
+fi
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT

@@ -88,13 +88,22 @@ cases=0
 
 # 1. PR documentaire : dans le périmètre, sortie OK.
 run_case doc-pr '[
-  {"path":"docs/operations/optio-review.md","additions":12,"deletions":3},
-  {"path":"docs/operations/optio-intake.md","additions":1,"deletions":0}
+  {"path":"docs/operations/notes-review.md","additions":12,"deletions":3},
+  {"path":"docs/operations/notes-intake.md","additions":1,"deletions":0}
 ]'
 expect_rc 0 doc-pr
 expect_out "OK" doc-pr
 expect_no_out "FAIL" doc-pr
 cases=$((cases + 1))
+
+# 1 bis. Les garde-fous de la factory sont réservés (MANDAT 42, point 3).
+for guard in scripts/optio/pr-gate.sh scripts/optio/dispatch.sh docs/operations/optio-intake.md \
+  tests/harness/optio-pr-gate-test.sh tests/fixtures/optio-select/x.json; do
+  run_case "guard-${guard##*/}" "[{\"path\":\"$guard\",\"additions\":1,\"deletions\":0}]"
+  expect_rc 1 "guard-${guard##*/}"
+  expect_out "chemin réservé" "guard-${guard##*/}"
+  cases=$((cases + 1))
+done
 
 # 2. Un fichier sous un préfixe réservé (.github/) : refus.
 run_case reserved-github '[
@@ -126,7 +135,7 @@ cases=$((cases + 1))
 
 # 5. Diff trop gros : 450 lignes pour un maximum de 400.
 run_case diff-too-large '[
-  {"path":"docs/operations/optio-review.md","additions":300,"deletions":150}
+  {"path":"docs/operations/notes-review.md","additions":300,"deletions":150}
 ]'
 expect_rc 1 diff-too-large
 expect_out "diff trop gros" diff-too-large
@@ -150,9 +159,9 @@ cases=$((cases + 1))
 
 # 8. Seuils personnalisés : les deux raisons sont affichées.
 run_case custom-limits '[
-  {"path":"docs/operations/optio-review.md","additions":20,"deletions":0},
-  {"path":"docs/operations/optio-intake.md","additions":20,"deletions":0},
-  {"path":"docs/operations/optio-alerts.md","additions":20,"deletions":0}
+  {"path":"docs/operations/notes-review.md","additions":20,"deletions":0},
+  {"path":"docs/operations/notes-intake.md","additions":20,"deletions":0},
+  {"path":"docs/operations/notes-alerts.md","additions":20,"deletions":0}
 ]' --max-lines 30 --max-files 2
 expect_rc 1 custom-limits
 expect_out "diff trop gros" custom-limits
@@ -187,9 +196,9 @@ cases=$((cases + 1))
 
 # 11. Entrées tolérées : tableau JSON nu, additions ou suppressions absentes,
 #     chemin contenant un espace.
-run_case bare-array '[{"path":"docs/operations/optio-review.md","additions":1,"deletions":0}]'
+run_case bare-array '[{"path":"docs/operations/notes-review.md","additions":1,"deletions":0}]'
 expect_rc 0 bare-array
-run_case missing-counts '[{"path":"docs/operations/optio-review.md"}]'
+run_case missing-counts '[{"path":"docs/operations/notes-review.md"}]'
 expect_rc 0 missing-counts
 run_case spaced-path '[{"path":"docs/operations/une note.md","additions":2,"deletions":0}]'
 expect_rc 0 spaced-path
@@ -248,6 +257,20 @@ if ! diff -u <(printf '%s\n' "$doc_paths" | sort) <(printf '%s\n' "$script_paths
   >"$tmp/reserved.diff" 2>&1; then
   cat "$tmp/reserved.diff" >&2
   fail "reason=reserved_list_out_of_sync file=docs/operations/optio-intake.md"
+fi
+# La consigne CORRECTION interdit la même liste que celle de la consigne REVUE.
+correction_list="$(awk '
+  /^ *Consigne CORRECTION :/ { section = 1 }
+  section && index($0, "(.github/") { started = 1 }
+  started { print }
+  started && index($0, "exception file)") { exit }
+' "$intake" | tr '\n' ' ' | tr -s ' ')"
+correction_paths="$(printf '%s' "${correction_list%%any *}" | tr ',' '\n' |
+  sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | sed '1s/^(//' | grep -v '^$' || true)"
+if ! diff -u <(printf '%s\n' "$correction_paths" | sort) <(printf '%s\n' "$script_paths" | sort) \
+  >"$tmp/reserved.diff" 2>&1; then
+  cat "$tmp/reserved.diff" >&2
+  fail "reason=correction_list_out_of_sync file=docs/operations/optio-intake.md"
 fi
 for keyword in rbac role rolebinding 'secret store' 'policy exception'; do
   grep -Fq -- "$keyword" <<<"$tail_part" ||

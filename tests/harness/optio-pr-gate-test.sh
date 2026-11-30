@@ -17,7 +17,18 @@ grep -qx 'tests/harness/optio-pr-gate-test.sh' "$repo_root/scripts/check-bash-te
 grep -qx '    name: pr-scope-check' "$workflow" || fail "reason=check_name"
 grep -qx '  pull_request_target:' "$workflow" || fail "reason=trigger"
 grep -qx '  merge_group:' "$workflow" || fail "reason=merge_group"
-if grep -qE 'pull_request\.head|gh pr checkout|ref:' "$workflow"; then fail "reason=untrusted_checkout"; fi
+# Seule lecture de la tête admise : son SHA, comparé à celui de l'API, jamais extrait.
+# shellcheck disable=SC2016  # texte littéral du workflow
+head_line='          EVENT_HEAD_SHA: ${{ github.event.pull_request.head.sha }}'
+if grep -vxF -- "$head_line" "$workflow" | grep -qE 'pull_request\.head|gh pr checkout|ref:'; then
+  fail "reason=untrusted_checkout"
+fi
+grep -qxF -- "$head_line" "$workflow" || fail "reason=event_head_not_passed"
+# Un workflow déclenché par une revue viendrait de la branche de la PR.
+if grep -qE '^[[:space:]]*pull_request(_review[a-z_]*)?:' "$workflow"; then fail "reason=untrusted_trigger"; fi
+for type in opened synchronize reopened ready_for_review edited converted_to_draft auto_merge_enabled auto_merge_disabled; do
+  grep -qE "^    types: \[(.*, )?${type}(, .*)?\]$" "$workflow" || fail "reason=missing_type type=$type"
+done
 # shellcheck disable=SC2016  # texte littéral du workflow
 grep -qF -- '--reviews "$RUNNER_TEMP/reviews.json"' "$workflow" || fail "reason=reviews_not_passed"
 
@@ -80,6 +91,46 @@ fcheck reserved-big-approved 1 'diff trop gros' "$both" "$ok"
 fcheck big-approved 1 'diff trop gros' "$big" "$ok"
 fcheck reserved-approved-no-rest 1 'sans ligne « Reste :' "$reserved" "$ok" 'Part of PLT-1'
 fcheck reviews-unreadable 2 'reviews: unreadable list' "$reserved" '{}'
+
+# Le bloc « run » du workflow, joué avec un gh factice : tête de l'événement et revues illisibles.
+awk '/^        run: \|$/ { on = 1; next } on && /^      - / { exit } on { sub(/^          /, ""); print }' \
+  "$workflow" >"$tmp/run.sh"
+mkdir -p "$tmp/bin"
+cat >"$tmp/bin/gh" <<'GH'
+#!/usr/bin/env bash
+case "${*: -1}" in
+  */files?*) cat "$FAKE/files.json" ;;
+  */reviews?*) [ -f "$FAKE/reviews.json" ] || exit 1; cat "$FAKE/reviews.json" ;;
+  *) cat "$FAKE/pull.json" ;;
+esac
+GH
+chmod +x "$tmp/bin/gh"
+# job <nom> <rc> <motif> <auteur> <branche> <fichiers> <tête de l'événement> [revues]
+job() {
+  local name=$1 want=$2 pattern=$3 rc=0 dir="$tmp/job-$1"
+  mkdir -p "$dir/runner"
+  jq -n --arg a "$4" --arg b "$5" '{user: {login: $a}, head: {ref: $b, sha: "head-2"}, body: "", auto_merge: null}' \
+    >"$dir/pull.json"
+  printf '%s\n' "$6" >"$dir/files.json"
+  [ -z "${8:-}" ] || printf '%s\n' "$8" >"$dir/reviews.json"
+  (cd "$repo_root" && FAKE="$dir" PATH="$tmp/bin:$PATH" RUNNER_TEMP="$dir/runner" GITHUB_REPOSITORY=o/r \
+    PR_NUMBER=1 EVENT_HEAD_SHA="$7" bash "$tmp/run.sh") >"$tmp/out" 2>&1 || rc=$?
+  [ "$rc" -eq "$want" ] || fail "case=$name rc=$rc want=$want out=$(tr '\n' ' ' <"$tmp/out")"
+  grep -qF -- "$pattern" "$tmp/out" || fail "case=$name missing=$pattern"
+  cases=$((cases + 1))
+}
+job job-approved 0 'tête approuvée' "$bot" optio/task-1 "$reserved" head-2 "$ok"
+job job-moved-head 1 'la tête a changé' "$bot" optio/task-1 "$small" head-1 '[]'
+job job-moved-head-human 1 'la tête a changé' SmadjaPaul claude/x "$small" head-1 '[]'
+job job-empty-head 2 '--head-sha is empty' SmadjaPaul claude/x "$small" '' '[]'
+job job-reviews-down-human 0 'non applicable' SmadjaPaul claude/x "$reserved" head-2
+job job-reviews-down-factory-ok 0 'périmètre factory : OK' "$bot" optio/task-1 "$small" head-2
+job job-reviews-down-reserved 1 "$held" "$bot" optio/task-1 "$reserved" head-2
+
+for guard in scripts/optio/pr-gate.sh scripts/optio/dispatch.sh docs/operations/optio-intake.md \
+  tests/harness/optio-pr-gate-test.sh tests/fixtures/optio-select/x.json; do
+  fcheck "guard-${guard##*/}" 1 "$held" "[{\"filename\":\"$guard\",\"additions\":1,\"deletions\":0}]" '[]'
+done
 
 no_rest='sans ligne « Reste :'
 check part-of-no-rest 1 "$no_rest" SmadjaPaul claude/x 'Part of PLT-1' "$small"

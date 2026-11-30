@@ -741,12 +741,15 @@ drop_scope_refusals() {
                           | $v == "refused" or $v == "pending" or $v == "unknown");
     $retries[0]
     | .eligible |= map(select(held | not))
+    # Un brouillon déjà signalé ne reçoit pas un second avis pour la même PR.
+    | [.blocked[].key] as $have
     | .blocked += ([$tasks[0][]
         | select(is_main)
         | (ident) as $id
         | select($id != null)
         | ((.prNumber // ((.prUrl // "") | split("/") | last)) | tostring) as $n
         | select($S[$n] == "refused")
+        | select(($have | index($id + " brouillon #" + $n)) == null)
         | {identifier: $id, key: ($id + " pr-scope-check #" + $n), prUrl: (.prUrl // ""),
            reason: "check pr-scope-check refusé : aucune correction ni revue. Lire le journal du check : chemin réservé, merge réservé à Paul (approuver la tête, puis « Ready for review ») ; sinon ajouter la ligne « Reste : » à la description, ou reprendre la PR sur une branche claude/"}]
       | unique_by(.key))' >"$work_dir/retries.tmp"
@@ -1161,7 +1164,7 @@ add_draft_blocks() {
         | select(any($pulls[0][]; (.number | tostring) == $n and .draft == true))
         | select(any($T[]; (.title // "") | test("^\\[REVUE PR-" + $n + "[ \\]]")) | not)
         | {identifier: $id, key: ($id + " brouillon #" + $n), prUrl: (.prUrl // ""),
-           reason: "PR laissée en brouillon par la tâche : travail inachevé (voir « Reste à faire ») ou merge réservé à Paul (voir la ligne « Merge réservé à Paul » de la PR)"}]
+           reason: "PR laissée en brouillon par la tâche : travail inachevé (voir « Reste à faire ») ou merge réservé à Paul (voir la ligne « Merge réservé à Paul » de la PR et le journal du check pr-scope-check)"}]
       | unique_by(.key))' >"$work_dir/retries.tmp"
   mv "$work_dir/retries.tmp" "$work_dir/retries.json"
 }
