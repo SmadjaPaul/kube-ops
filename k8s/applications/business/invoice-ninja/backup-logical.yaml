@@ -31,6 +31,15 @@ spec:
           containers:
             - name: mysqldump
               image: mysql:9.7.4@sha256:1f2ca53a9e94ff9f1f313099fa7dc7fb2f72e180ca5b2ef83574031e451bbbf1
+              # PLT-668 : mysqldump 9.7 verrouille les tables (FLUSH TABLES WITH
+              # READ LOCK) des que --single-transaction rencontre un serveur GTID
+              # actif et que --set-gtid-purged n'est pas OFF (defaut AUTO). Ce
+              # FLUSH exige un droit global RELOAD ou FLUSH_TABLES ; le compte de
+              # sauvegarde n'a que GRANT ALL ON ninja.* : le Job echouait en 1227.
+              # --set-gtid-purged=OFF supprime ce FLUSH, sans elargir les droits
+              # du compte : le dump garde --single-transaction (instantane
+              # coherent) et ne porte plus SET @@GLOBAL.GTID_PURGED, inutile pour
+              # une restauration dans une instance vide.
               command:
                 - /bin/sh
                 - -ec
@@ -73,6 +82,7 @@ spec:
                     --quick \
                     --skip-lock-tables \
                     --no-tablespaces \
+                    --set-gtid-purged=OFF \
                     --routines \
                     --events \
                     --triggers \
