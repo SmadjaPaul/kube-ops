@@ -91,3 +91,7 @@ tests/harness/optio-pi-prerequisites-test.sh
 tests/harness/optio-pi-image-test.sh
 tests/harness/optio-pi-release-test.sh
 tests/harness/gitleaks-scan-test.sh
+tests/harness/cluster-reality-test.sh
+tests/harness/ha-agent-music-smoke-test.sh
+tests/harness/polyfin-private-pilot-admission-test.sh
+tests/harness/v1-contract-scope-test.sh
