@@ -1,3 +1,5 @@
+# PLT-478: volume hors liste des mandats 39 et 40 (pas un cluster CNPG). Conserve et protege
+# jusqu'a la decision de Paul. Les workloads CubeStore sont retires.
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -9,53 +11,3 @@ spec:
   accessModes: [ReadWriteOnce]
   storageClassName: longhorn-bulk
   resources: {requests: {storage: 2Gi}}
----
-apiVersion: apps/v1
-kind: Deployment
-metadata: {name: factory-cubestore, namespace: factory-platform}
-spec:
-  replicas: 1
-  strategy: {type: Recreate}
-  selector: {matchLabels: {app: factory-cubestore}}
-  template:
-    metadata: {labels: {app: factory-cubestore}}
-    spec:
-      automountServiceAccountToken: false
-      securityContext:
-        runAsNonRoot: true
-        runAsUser: 1000
-        runAsGroup: 1000
-        fsGroup: 1000
-        seccompProfile: {type: RuntimeDefault}
-      containers:
-        - name: cubestore
-          image: cubejs/cubestore@sha256:eff693a536312de1a8d0a35c337dfa9d091d92c53b44da5661f8b8f25dd3cf6c
-          env: [{name: CUBESTORE_REMOTE_DIR, value: /cube/data}]
-          ports: [{name: http, containerPort: 3030}]
-          resources:
-            requests: {cpu: 25m, memory: 128Mi}
-            limits: {cpu: "1", memory: 2Gi}
-          securityContext:
-            runAsNonRoot: true
-            readOnlyRootFilesystem: true
-            allowPrivilegeEscalation: false
-            capabilities: {drop: [ALL]}
-            seccompProfile: {type: RuntimeDefault}
-          volumeMounts:
-            - {name: data, mountPath: /cube/data}
-            - {name: metastore, mountPath: /cube/.cubestore}
-            - {name: tmp, mountPath: /tmp}
-      volumes:
-        - name: data
-          persistentVolumeClaim: {claimName: factory-cubestore-data}
-        - name: metastore
-          emptyDir: {sizeLimit: 256Mi}
-        - name: tmp
-          emptyDir: {sizeLimit: 128Mi}
----
-apiVersion: v1
-kind: Service
-metadata: {name: factory-cubestore, namespace: factory-platform}
-spec:
-  selector: {app: factory-cubestore}
-  ports: [{name: http, port: 3030, targetPort: http}]

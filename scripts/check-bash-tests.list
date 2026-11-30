@@ -12,10 +12,6 @@ tests/harness/trilium-probe-test.sh
 tests/harness/keda-scale-to-zero-contract-test.sh
 tests/harness/ma-jellyfin-patch-test.sh
 tests/harness/hass-openid-patch-test.sh
-tests/harness/mastra-factory-readiness-test.sh
-tests/harness/mastra-factory-checkpoint-s3-contract-test.sh
-tests/harness/mastra-sandbox-tmp-contract-test.sh
-tests/harness/mastra-factory-promotion-test.sh
 tests/harness/arc-gitops-contract-test.sh
 tests/harness/invoice-backup-test.sh
 tests/harness/restic-backup-contract-test.sh
@@ -107,3 +103,5 @@ tests/harness/render-cache-retry-test.sh
 # PLT-657 : contrat du fichier verify.yaml (paliers P1 a P3) : le runner
 # d'agent-harness lit ce fichier, la porte locale doit le garder coherent.
 tests/harness/verify-tiers-contract-test.sh
+# PLT-478 : garde de la StorageClass longhorn-workspace (ancien test mastra-sandbox).
+tests/harness/longhorn-workspace-storageclass-contract-test.sh
