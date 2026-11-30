@@ -13,3 +13,5 @@ metadata:
     pod-security.kubernetes.io/warn: privileged
   annotations:
     argocd.argoproj.io/sync-wave: "-1"
+    # Contient un PVC : jamais supprime par prune ni avec l'Application (plan statique).
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
