@@ -160,7 +160,7 @@ Routage : `critical` va sur ntfy (téléphone). `warning` et `info` vont sur le 
 - **Action** : rétablir le contrôleur. Impact : rapports et nettoyage à l'arrêt, pas de blocage des créations.
 
 ### VeleroBackupFailure
-- **Signal** : une sauvegarde Velero a échoué.
+- **Signal** : une sauvegarde planifiée Velero a échoué dans la dernière heure. Warning : pas de notification immédiate (digest Grafana Cloud).
 - **Première vérification** : `get backups -n velero`, puis `describe backup <nom>`.
 - **Action** : corriger la cause (R2, PVC, timeout). Relancer une sauvegarde manuelle après correction.
 
@@ -170,16 +170,17 @@ Routage : `critical` va sur ntfy (téléphone). `warning` et `info` vont sur le 
 - **Action** : remettre le pod Running, puis lancer un backup depuis le Schedule ou attendre le passage suivant. Vérifier un `PodVolumeBackup` `Completed` par volume attendu. L'alerte s'éteint 25 h après le dernier volume sauté, ou au redémarrage d'Alloy : son extinction ne prouve pas un backup complet. Détail et limites : [velero-node-boot-catch-up.md](../runbooks/velero-node-boot-catch-up.md).
 
 ### VeleroBackupPartialFailure
-- **Signal** : une sauvegarde Velero est partielle.
+- **Signal** : une sauvegarde planifiée Velero est partielle (dernière heure). Warning : pas de notification immédiate (digest Grafana Cloud).
 - **Première vérification** : `describe backup <nom>` (erreurs et avertissements par ressource).
 - **Action** : identifier la ressource en erreur et la corriger. Une sauvegarde partielle n'est pas une sauvegarde complète. Si le backup suit un démarrage du nœud : [velero-node-boot-catch-up](../runbooks/velero-node-boot-catch-up.md).
 
 ### VeleroBackupNotRunRecently
-- **Signal** : aucune sauvegarde Velero réussie depuis 48 h.
-- **Première vérification** : `get schedules -n velero` et les dernières sauvegardes.
+- **Signal** : un Schedule Velero n'a aucune sauvegarde réussie depuis 48 h et a été tenté (essai ou échec de validation) dans les 72 h. Si aucun Schedule n'a été tenté depuis 72 h, tous les Schedules en retard restent en alerte, retirés compris.
+- **Première vérification** : `get schedules -n velero` (`PAUSED`, `LAST BACKUP`), les dernières sauvegardes, puis `get backupstoragelocations -n velero`.
 - **Action** : rétablir le planning. Vérifier la restauration selon `docs/operations/velero-auth-databases-restore-drill.md`.
+- **Limites** : un Schedule retiré ou en pause sort de l'alerte 72 h après son dernier essai. Un Schedule actif qui ne crée plus de Backup, alors que les autres tournent, sort aussi après 72 h : son extinction ne prouve pas une sauvegarde. Velero arrêté : la série disparaît et cette alerte reste muette ; seules les sondes warning `Télémétrie absente : Velero` et `cible Velero` (Grafana Cloud, digest) le signalent, ou `system_pod_crashloop` (critique) si le pod boucle.
 
 ### VeleroScheduleNeverSucceeded
-- **Signal** : un Schedule Velero n'a jamais réussi depuis 30 min après sa création.
-- **Première vérification** : `describe schedule <nom> -n velero`.
+- **Signal** : un Schedule Velero a été tenté (essai ou échec de validation) dans les 72 h et n'a aucune sauvegarde réussie depuis au moins 30 min.
+- **Première vérification** : `describe schedule <nom> -n velero`, puis `get backups -n velero` pour ce Schedule.
 - **Action** : corriger la configuration du Schedule. Si le Schedule est obsolète, le retirer de Git.
