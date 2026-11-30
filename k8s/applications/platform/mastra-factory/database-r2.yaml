@@ -15,7 +15,7 @@ apiVersion: external-secrets.io/v1
 kind: ExternalSecret
 metadata:
   annotations:
-    argocd.argoproj.io/sync-options: Prune=false
+    argocd.argoproj.io/sync-options: Prune=true
   name: mastra-factory-cnpg-r2-credentials
   namespace: mastra-factory
 spec:
@@ -41,7 +41,7 @@ apiVersion: barmancloud.cnpg.io/v1
 kind: ObjectStore
 metadata:
   annotations:
-    argocd.argoproj.io/sync-options: Prune=false
+    argocd.argoproj.io/sync-options: Prune=true
   name: mastra-factory-r2-store
   namespace: mastra-factory
 spec:

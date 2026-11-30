@@ -9,7 +9,9 @@ metadata:
   name: factory-platform-pg2
   namespace: factory-platform
   annotations:
-    argocd.argoproj.io/sync-options: Prune=false
+    # PLT-478 (mandats 39 et 40): prune autorise pour le retrait definitif.
+    # Retirer ce manifeste detruit le Cluster et, par CNPG, ses PVC.
+    argocd.argoproj.io/sync-options: Prune=true
     # PLT-369 opt-in read by scripts/backup-coverage-static.py and
     # scripts/backup-static-contract.sh: the Velero FS backup of the instance PVCs
     # (defaultVolumesToFsBackup, namespace schedule) is accepted as a crash-consistent

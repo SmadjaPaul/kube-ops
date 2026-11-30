@@ -4,7 +4,9 @@ metadata:
   name: mastra-factory-postgresql
   namespace: mastra-factory
   annotations:
-    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+    # PLT-478 (mandats 39 et 40): prune autorise pour le retrait definitif.
+    # Retirer ce manifeste detruit le Cluster et, par CNPG, ses PVC.
+    argocd.argoproj.io/sync-options: Prune=true,Delete=false
     # PLT-246: rolling restart (same mechanism as `kubectl cnpg restart`) so the
     # barman sidecar picks up the environment added to mastra-factory-hetzner-store.
     kubectl.kubernetes.io/restartedAt: "2026-11-13T19:30:00Z"
