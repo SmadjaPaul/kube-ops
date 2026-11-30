@@ -6,13 +6,13 @@
 #   2. PR de la factory seulement (auteur homelab-optio-factory[bot] ou branche optio/…) :
 #      périmètre de pr-scope-check.sh (chemins réservés, 400 lignes, 15 fichiers).
 #      Un chemin réservé est un merge réservé à Paul (D-2026-11-30-05) : refusé tant que
-#      la dernière revue de SmadjaPaul n'approuve pas la tête actuelle, auto-merge coupé.
+#      la dernière revue de SmadjaPaul n'approuve pas la tête actuelle, PR prête, auto-merge coupé.
 #      Cette approbation ne lève ni la taille du diff, ni le nombre de fichiers.
 # Les autres PR (Renovate, Paul, agents locaux) ne passent que le contrôle 1.
 #
 # Usage : bash scripts/optio/pr-gate.sh --pull <fichier> --files <fichier> [--reviews <fichier>]
 #                                       [--head-sha <sha>]
-#   --pull     objet de l'API REST « pulls/N » (body, user.login, head.ref, head.sha, auto_merge)
+#   --pull     objet de l'API REST « pulls/N » (body, user.login, head.ref, head.sha, draft, auto_merge)
 #   --files    tableau de l'API REST « pulls/N/files »
 #   --reviews  tableau de l'API REST « pulls/N/reviews » ; absent : aucune approbation
 #   --head-sha tête portée par l'événement ; différente de celle lue par l'API : refus
@@ -111,6 +111,11 @@ if [ "$author" = "$FACTORY_AUTHOR" ] || [[ "$branch" == "$FACTORY_BRANCH_PREFIX"
       elif ! owner_approved; then
         cat "$work/scope"
         echo "FAIL: merge réservé à Paul : $OWNER_LOGIN approuve la tête actuelle, puis « Ready for review » ou relance du check"
+        status=1
+      elif ! jq -e '.draft == false' "$pull_file" >/dev/null; then
+        # Un brouillon garde les revues : sans ce refus, il resterait vert après un retrait.
+        cat "$work/scope"
+        echo "FAIL: merge réservé à Paul : PR en brouillon, la passer en « Ready for review »"
         status=1
       elif ! jq -e '.auto_merge == null' "$pull_file" >/dev/null; then
         cat "$work/scope"

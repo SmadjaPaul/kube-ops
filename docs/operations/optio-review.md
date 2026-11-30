@@ -64,7 +64,8 @@ local, relit le diff, le reprend sur une branche `claude/…` et ouvre une nouve
 ### Chemin réservé : merge réservé à Paul (D-2026-11-30-05, MANDAT 42 point 1)
 
 La tâche ouvre la PR, écrit « Merge réservé à Paul : … » dans la description et la laisse en brouillon. Les
-garde-fous de la factory (`scripts/optio/`, `docs/operations/optio-*`, leurs tests et fixtures) sont des chemins
+garde-fous de la factory (`scripts/optio/`, `docs/operations/optio-*`, leurs tests et fixtures), `.claude/`, `.optio/`
+et la politique réseau des pods d'agent (`k8s/applications/platform/optio/networkpolicy.yaml`) sont des chemins
 réservés. Un autre garde-fou d'agent ou un `MANDAT` hors de ces chemins n'est retenu que par les consignes (brouillon,
 revue qui ne merge pas) : le check ne le détecte pas.
 Un brouillon n'est jamais relu et une PR refusée par ce seul check ne reçoit ni revue ni correction. Gestes de Paul :
@@ -77,10 +78,16 @@ Le check lit la dernière revue de `SmadjaPaul` (approbation, retrait ou demande
 compte pas). Elle doit porter sur la tête actuelle : un nouveau commit remet le check au rouge. Auto-merge activé :
 refus. La tête lue par l'API doit être celle de l'événement. Revues illisibles : aucune approbation.
 
-Le check est rejoué sur `converted_to_draft` et `auto_merge_enabled` / `auto_merge_disabled`. Il **ne l'est pas** sur
-« Request changes » ni sur une revue écartée : `pull_request_review` exécuterait le workflow de la branche. Le check
-reste alors vert. Pour retirer un accord : **Convert to draft** (le check est rejoué et passe au rouge).
- L'approbation ne lève ni la limite de taille, ni la ligne « Reste : ». Les workflows suivent la même règle
+Un brouillon sur un chemin réservé est refusé, même approuvé. Le check est rejoué sur `converted_to_draft` et
+`auto_merge_enabled` / `auto_merge_disabled`. Il **ne l'est pas** sur « Request changes » ni sur une revue écartée :
+`pull_request_review` exécuterait le workflow de la branche.
+
+**Retirer un accord : « Request changes », puis « Convert to draft », dans cet ordre.** « Convert to draft » seul
+rejoue le check au rouge, mais GitHub garde l'approbation : un « Ready for review » le repasserait au vert. Après
+« Request changes », il reste rouge. Le dispatch ne crée ni correction ni revue pour un brouillon que `SmadjaPaul`
+a revu.
+
+L'approbation ne lève ni la limite de taille, ni la ligne « Reste : ». Les workflows suivent la même règle
 (D-2026-11-30-06, MANDAT 43) : Paul donne la permission `workflows` à l'App dans GitHub ; sans elle, le push sous
 `.github/workflows/` est refusé.
 

@@ -33,12 +33,13 @@ done
 grep -qF -- '--reviews "$RUNNER_TEMP/reviews.json"' "$workflow" || fail "reason=reviews_not_passed"
 
 cases=0
-# check <nom> <rc> <motif attendu> <auteur> <branche> <description> <fichiers JSON> [revues JSON] [auto_merge JSON]
+# check <nom> <rc> <motif attendu> <auteur> <branche> <description> <fichiers JSON> [revues JSON] [auto_merge JSON] [brouillon]
 check() {
   local name=$1 want=$2 pattern=$3 rc=0
   local -a extra=()
-  jq -n --arg a "$4" --arg b "$5" --arg body "$6" --argjson auto "${9:-null}" \
-    '{user: {login: $a}, head: {ref: $b, sha: "head-2"}, body: $body, auto_merge: $auto}' >"$tmp/pull.json"
+  jq -n --arg a "$4" --arg b "$5" --arg body "$6" --argjson auto "${9:-null}" --argjson draft "${10:-false}" \
+    '{user: {login: $a}, head: {ref: $b, sha: "head-2"}, body: $body, auto_merge: $auto, draft: $draft}' \
+    >"$tmp/pull.json"
   printf '%s\n' "$7" >"$tmp/files.json"
   if [ -n "${8:-}" ]; then
     printf '%s\n' "$8" >"$tmp/reviews.json"
@@ -86,6 +87,13 @@ fcheck reserved-comment-after 0 'tête approuvée' "$reserved" "[$(review $owner
 fcheck reserved-withdrawn 1 "$held" "$reserved" "[$(review $owner CHANGES_REQUESTED head-2 2),$(review $owner APPROVED head-2 1)]"
 fcheck reserved-dismissed 1 "$held" "$reserved" "[$(review $owner DISMISSED head-2)]"
 fcheck reserved-auto-merge 1 'auto-merge activé' "$reserved" "$ok" '' '{"merge_method":"squash"}'
+# Retrait d'accord. Un brouillon garde l'approbation : il est refusé. « Ready » après
+# « Request changes » reste rouge ; avant comme après le passage en brouillon.
+withdrawn="[$(review $owner APPROVED head-2 1),$(review $owner CHANGES_REQUESTED head-2 2)]"
+check reserved-draft-approved 1 'PR en brouillon' "$bot" optio/task-1 '' "$reserved" "$ok" null true
+check reserved-draft-withdrawn 1 "$held" "$bot" optio/task-1 '' "$reserved" "$withdrawn" null true
+check reserved-ready-withdrawn 1 "$held" "$bot" optio/task-1 '' "$reserved" "$withdrawn" null false
+check factory-draft-ok 0 'périmètre factory : OK' "$bot" optio/task-1 '' "$small" '[]' null true
 both='[{"filename":".github/x.yaml","additions":401,"deletions":0}]'
 fcheck reserved-big-approved 1 'diff trop gros' "$both" "$ok"
 fcheck big-approved 1 'diff trop gros' "$big" "$ok"
@@ -109,7 +117,7 @@ chmod +x "$tmp/bin/gh"
 job() {
   local name=$1 want=$2 pattern=$3 rc=0 dir="$tmp/job-$1"
   mkdir -p "$dir/runner"
-  jq -n --arg a "$4" --arg b "$5" '{user: {login: $a}, head: {ref: $b, sha: "head-2"}, body: "", auto_merge: null}' \
+  jq -n --arg a "$4" --arg b "$5" '{user: {login: $a}, head: {ref: $b, sha: "head-2"}, body: "", auto_merge: null, draft: false}' \
     >"$dir/pull.json"
   printf '%s\n' "$6" >"$dir/files.json"
   [ -z "${8:-}" ] || printf '%s\n' "$8" >"$dir/reviews.json"
@@ -128,7 +136,8 @@ job job-reviews-down-factory-ok 0 'périmètre factory : OK' "$bot" optio/task-1
 job job-reviews-down-reserved 1 "$held" "$bot" optio/task-1 "$reserved" head-2
 
 for guard in scripts/optio/pr-gate.sh scripts/optio/dispatch.sh docs/operations/optio-intake.md \
-  tests/harness/optio-pr-gate-test.sh tests/fixtures/optio-select/x.json; do
+  tests/harness/optio-pr-gate-test.sh tests/fixtures/optio-select/x.json .claude/settings.json .optio/setup.sh \
+  k8s/applications/platform/optio/networkpolicy.yaml; do
   fcheck "guard-${guard##*/}" 1 "$held" "[{\"filename\":\"$guard\",\"additions\":1,\"deletions\":0}]" '[]'
 done
 

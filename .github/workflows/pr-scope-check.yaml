@@ -9,7 +9,8 @@ on:
   pull_request_target:
     branches: [main]
     # edited : une description corrigée rejoue le check sans nouveau commit.
-    # converted_to_draft et auto_merge_* : retrait d'accord et auto-merge sont rejugés.
+    # converted_to_draft : un brouillon sur un chemin réservé est refusé, approbation comprise.
+    # Retirer un accord : « Request changes », puis « Convert to draft ». auto_merge_* : rejugé.
     types: [opened, synchronize, reopened, ready_for_review, edited, converted_to_draft, auto_merge_enabled, auto_merge_disabled]
   # Requis pour la merge queue : même job, même nom de check (rien à juger, la PR l'a déjà été).
   merge_group:

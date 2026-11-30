@@ -333,6 +333,7 @@ checks et les statuts de la tête sur GitHub, sans jeton.
 | il est redevenu vert (description corrigée), l'ancien échec reste | la PR est traitée comme verte : revue |
 | un autre check ou statut est en échec, ou le check est absent | règles habituelles |
 | lecture impossible (quota anonyme : 60 appels par heure) | rien pour cette PR à ce passage, avertissement |
+| brouillon que `SmadjaPaul` a revu (approbation, demande de changement, revue écartée) | ni correction, ni revue, ni reprise ; un appel de plus par brouillon lu |
 
 Les reprises `[REPRISE …]` ne concernent que les autres dépôts, qui n'ont pas ce check. Après la correction de la
 description, la revue part au passage suivant. Une PR refusée et laissée en brouillon n'est pas relue.

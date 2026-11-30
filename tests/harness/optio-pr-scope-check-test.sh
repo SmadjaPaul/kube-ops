@@ -98,7 +98,8 @@ cases=$((cases + 1))
 
 # 1 bis. Les garde-fous de la factory sont réservés (MANDAT 42, point 3).
 for guard in scripts/optio/pr-gate.sh scripts/optio/dispatch.sh docs/operations/optio-intake.md \
-  tests/harness/optio-pr-gate-test.sh tests/fixtures/optio-select/x.json; do
+  tests/harness/optio-pr-gate-test.sh tests/fixtures/optio-select/x.json .claude/settings.json .optio/setup.sh \
+  k8s/applications/platform/optio/networkpolicy.yaml; do
   run_case "guard-${guard##*/}" "[{\"path\":\"$guard\",\"additions\":1,\"deletions\":0}]"
   expect_rc 1 "guard-${guard##*/}"
   expect_out "chemin réservé" "guard-${guard##*/}"

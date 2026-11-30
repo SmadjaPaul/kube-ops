@@ -56,6 +56,10 @@ readonly RESERVED_PATHS=(
   'docs/operations/optio-*'
   'tests/harness/optio-*'
   'tests/fixtures/optio-*'
+  # Réglages et démarrage des agents, politique réseau de leurs pods.
+  '.claude/'
+  '.optio/'
+  'k8s/applications/platform/optio/networkpolicy.yaml'
 )
 
 # Même consigne REVUE, dernière entrée : « any rbac, role, rolebinding, secret store or
