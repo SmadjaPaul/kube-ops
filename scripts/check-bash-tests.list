@@ -17,6 +17,9 @@ tests/harness/ma-speaker-flow-proof-test.sh
 tests/harness/hass-openid-patch-test.sh
 tests/harness/arc-gitops-contract-test.sh
 tests/harness/invoice-backup-test.sh
+# PLT-692 : le drill de restauration MySQL d'invoice-ninja doit importer le dump
+# dans la version du serveur de production ; le contrat refuse tout ecart.
+tests/harness/invoice-mysql-drill-version-contract-test.sh
 tests/harness/restic-backup-contract-test.sh
 tests/harness/polyfin-backup-coverage-contract-test.sh
 tests/harness/aiostreams-staged-contract-test.sh
