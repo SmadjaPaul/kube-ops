@@ -202,15 +202,15 @@ jq -r --arg head "$head" --slurpfile rules "$rules" '
 while IFS=$'\t' read -r code detail; do refuse "$code" "$detail"; done <"$work/checks.tsv"
 
 # 5. Périmètre (même conversion que pr-gate.sh : un renommage compte l'ancien chemin).
-# En plus de pr-scope-check.sh, ce script ne merge que des chemins d'une LISTE AUTORISÉE fermée ; tout
-# le reste est réservé à Paul (owner_reserved). Comparaison sans casse, ancien chemin d'un renommage compris :
-#   - docs/**.md, hors docs/operations/optio-*, docs/decisions*, consignes d'agent ;
+# En plus de pr-scope-check.sh, ce script ne merge que de la DOCUMENTATION (première version, décision de
+# la relecture du 30/11) ; tout le reste, k8s/** compris, revient à Paul (owner_reserved). Autoriser un
+# manifeste par son nom ne tient pas : un fichier d'application peut porter un ClusterRoleBinding, un
+# argocd-app.yaml d'un autre projet, une route ou une suppression de volume. L'élargissement à k8s/**
+# demandera un contrôle du rendu (objets et champs), pas des noms de fichiers.
+# Liste autorisée, sans casse, ancien chemin d'un renommage et fichiers supprimés compris :
+#   - docs/**.md, hors docs/operations/optio-*, docs/decisions* ;
 #   - website/docs/**.md et .mdx ;
-#   - k8s/applications/<catégorie>/<app>/**.yaml|.yml pour les catégories applicatives (pas platform),
-#     hors applications et segments d'outillage d'agent (agent, optio, gateway, arc, operator, harness,
-#     factory) et hors noms de fichiers sensibles (kustomization, rbac, role, binding, serviceaccount,
-#     networkpolicy, policy, secret, externalsecret, webhook, crd).
-# Tout nom contenant « mandat » ou un segment caché est refusé même dans ces zones.
+#   - jamais un segment caché, une consigne d'agent (agents*.md, claude*.md) ou « mandat ».
 allowed_path() { # allowed_path <chemin en minuscules>
   local p=$1 base=${1##*/}
   case "/$p" in */.*) return 1 ;; esac
@@ -220,15 +220,8 @@ allowed_path() { # allowed_path <chemin en minuscules>
     docs/operations/optio-*|docs/decisions*) return 1 ;;
     docs/*.md) return 0 ;;
     website/docs/*.md|website/docs/*.mdx) return 0 ;;
-    k8s/applications/platform/*) return 1 ;;
-    k8s/applications/*/*/*.yaml|k8s/applications/*/*/*.yml) ;;
-    *) return 1 ;;
   esac
-  case "/$p/" in */*agent*/*|*/*optio*/*|*/*gateway*/*|*/*arc*/*|*/*operator*/*|*/*harness*/*|*/*factory*/*) return 1 ;; esac
-  case "$base" in
-    *kustomization*|*rbac*|*role*|*binding*|*serviceaccount*|*networkpolicy*|*policy*|*secret*|*webhook*|*crd*) return 1 ;;
-  esac
-  return 0
+  return 1
 }
 jq -r '.[] | .filename, (.previous_filename // empty)' "$files" | while IFS= read -r path; do
   lower=$(printf '%s' "$path" | tr '[:upper:]' '[:lower:]')

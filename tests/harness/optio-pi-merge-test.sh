@@ -262,7 +262,21 @@ for p in AGENTS.md agents.md k8s/x/AGENTS.md x/.claude/s.md .agents/skills/a.md 
   k8s/x/Agents.MD website/package.json k8s/x/go.sum; do
   reset; files_are "[{\"filename\":\"$p\",\"additions\":1,\"deletions\":0}]"; run "reserved2-$p" 1 'owner_reserved'
 done
-reset; files_are '[{"filename":"k8s/applications/media/jellyfin/deployment.yaml","additions":1,"deletions":0}]'; run ordinary-path 0 '"decision":"merge"'
+# Première version : documentation seule ; tout k8s/** revient à Paul, quel que soit le nom du fichier.
+reset; files_are '[{"filename":"docs/operations/factory-platform-pg2-restore.md","additions":1,"deletions":0}]'; run ordinary-doc 0 '"decision":"merge"'
+for p in k8s/applications/media/jellyfin/deployment.yaml k8s/applications/media/jellyfin/argocd-app.yaml \
+  k8s/applications/media/jellyfin/cluster-admin.yaml k8s/applications/media/jellyfin/httproute.yaml \
+  k8s/applications/media/jellyfin/cronjob.yaml k8s/applications/media/jellyfin/cnpg-cluster.yaml docs/x.yaml docs/x.json; do
+  reset; files_are "[{\"filename\":\"$p\",\"additions\":1,\"deletions\":0}]"; run "doc-only-$p" 1 'owner_reserved'
+done
+# Suppressions : un document réservé supprimé reste refusé ; un manifeste supprimé aussi.
+for p in docs/operations/optio-review.md docs/decisions.md k8s/applications/media/jellyfin/pvc.yaml; do
+  reset; files_are "[{\"filename\":\"$p\",\"status\":\"removed\",\"additions\":0,\"deletions\":5}]"
+  jq '.tree = []' "$tmp/tree.json" >"$tmp/t" && mv "$tmp/t" "$tmp/tree.json"
+  run "removed-$p" 1 'owner_reserved'
+done
+reset; files_are '[{"filename":"docs/old.md","status":"removed","additions":0,"deletions":5}]'
+jq '.tree = []' "$tmp/tree.json" >"$tmp/t" && mv "$tmp/t" "$tmp/tree.json"; run removed-doc 0 '"decision":"merge"'
 # Relecture 3 de #2251 : liste autorisée fermée ; tout chemin trouvé mergeable par la relecture est refusé.
 for p in k8s/applications/platform/optio/kustomization.yaml k8s/applications/platform/optio/values.yaml \
   k8s/applications/platform/agentgateway/resources.yaml k8s/optional/github-actions-arc-kube-ops/egress-networkpolicy.yaml \
@@ -274,6 +288,7 @@ for p in k8s/applications/platform/optio/kustomization.yaml k8s/applications/pla
   reset; files_are "[{\"filename\":\"$p\",\"additions\":1,\"deletions\":0}]"; run "allowlist-$p" 1 'owner_reserved'
 done
 reset; files_are '[{"filename":"website/docs/guide.mdx","additions":1,"deletions":0}]'; run website-doc 0 '"decision":"merge"'
+reset; files_are '[{"filename":"website/docs/x.js","additions":1,"deletions":0}]'; run website-js 1 'owner_reserved'
 # Mode de fichier : lien symbolique, sous-module, exécutable refusés même dans la liste autorisée.
 for m in 120000:blob 160000:commit 100755:blob; do
   reset; TREE_MODE=${m%%:*} TREE_TYPE=${m#*:} files_are '[{"filename":"docs/x.md","additions":1,"deletions":0}]'
