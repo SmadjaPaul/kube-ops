@@ -40,11 +40,20 @@ else
   sort -u -o "$tmp/dirs" "$tmp/dirs"
   [[ -s $tmp/dirs ]] || { echo "ERROR: no OKE directory found (apps with argocd-app.oracle-a1.yaml, infrastructure directories)" >&2; exit 2; }
   : >"$tmp/images"
+  # Rendu partage quand il existe : cache et rejeu borne des incidents reseau (PLT-607).
+  render() {
+    if [[ -f $repo/scripts/lib/render-cache.sh && -e $repo/.git ]]; then
+      # shellcheck source=lib/render-cache.sh
+      (cd "$repo" && source scripts/lib/render-cache.sh && f="$(render_root "${1#"$repo"/}")" && cat "$f")
+    else
+      kustomize build --enable-helm "$1"
+    fi
+  }
   while IFS= read -r d; do
-    if kustomize build --enable-helm "$d" >"$tmp/render.yaml" 2>"$tmp/render.err"; then
+    if render "$d" >"$tmp/render.yaml" 2>"$tmp/render.err"; then
       yq eval --no-doc '[.. | select(tag == "!!map") | (.image, .imageName) | select(tag == "!!str")] | .[]' "$tmp/render.yaml" >>"$tmp/images"
     else
-      fail "${d#"$repo"/}: kustomize build failed: $(head -3 "$tmp/render.err" | tr '\n' ' ')"
+      fail "${d#"$repo"/}: kustomize build failed: $(grep -v '^render-cache:' "$tmp/render.err" | head -3 | tr '\n' ' ')"
     fi
   done <"$tmp/dirs"
   grep -v '^[[:space:]]*$' "$tmp/images" | sort -u >"$tmp/images.sorted" || true

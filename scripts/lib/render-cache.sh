@@ -91,8 +91,18 @@ _rc_transient_render_error() { # <fichier stderr> : vrai si l'echec est un incid
   grep -qiE '429 Too Many Requests|500 Internal Server Error|502 Bad Gateway|503 Service Unavailable|504 Gateway Timeout|TLS handshake timeout|i/o timeout|connection reset by peer|connection refused|unexpected EOF|no such host' "$err"
 }
 
+# Asset de release GitHub non servi (PLT-607) : « 618 jwt:expired » sur un chart, ou, pour
+# une ressource distante, une erreur kustomize qui masque le code HTTP et tente un clone git
+# de l'URL de release. Budget de rejeu plus long (comme tests/plan/replay.sh). Une URL
+# fausse prend aussi la seconde forme : elle est rejouee, puis echoue avec son message.
+_rc_release_asset_error() { # <fichier stderr>
+  local err=$1
+  [[ -s $err ]] || return 1
+  grep -qE "618 jwt:expired|accumulating resources from 'https://github\.com/[^']+/releases/download/[^']+': URL is a git repository" "$err"
+}
+
 render_root() { # <racine> -> chemin du YAML rendu sur stdout ; code != 0 si le rendu echoue
-  local root dir key out tmp lock group attempt max_attempts delay
+  local root dir key out tmp lock group attempt max_attempts delay budget pause
   root="$(_rc_norm "${1:?racine manquante}")"
   [[ -f "$root/kustomization.yaml" || -f "$root/kustomization.yml" ]] || {
     echo "render-cache: pas de kustomization dans $root" >&2
@@ -118,10 +128,18 @@ render_root() { # <racine> -> chemin du YAML rendu sur stdout ; code != 0 si le 
   max_attempts="${RENDER_RETRY_ATTEMPTS:-3}"
   delay="${RENDER_RETRY_DELAY_SECONDS:-3}"
   while ! kustomize build --enable-helm "$root" >"$tmp" 2>"$tmp.err"; do
-    if ((attempt < max_attempts)) && _rc_transient_render_error "$tmp.err"; then
-      echo "render-cache: incident reseau temporaire sur $root, nouvelle tentative ($attempt/$max_attempts)" >&2
+    budget=0
+    if _rc_release_asset_error "$tmp.err"; then
+      budget="${RENDER_ASSET_RETRY_ATTEMPTS:-6}"
+      pause="${RENDER_ASSET_RETRY_DELAY_SECONDS:-10}"
+    elif _rc_transient_render_error "$tmp.err"; then
+      budget=$max_attempts
+      pause=$delay
+    fi
+    if ((attempt < budget)); then
+      echo "render-cache: incident reseau temporaire sur $root, nouvelle tentative ($attempt/$budget)" >&2
       attempt=$((attempt + 1))
-      sleep "$delay"
+      sleep "$pause"
       continue
     fi
     echo "render-cache: kustomize build --enable-helm $root a echoue :" >&2
