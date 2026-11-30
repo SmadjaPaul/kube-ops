@@ -10,11 +10,12 @@
 # par defaut en `compact` (texte) illisible ici. Lecture seule : aucun jeton, aucune
 # ecriture, aucun port fixe. Sortie : CHECK ma-speaker-{policy,control,drops,return}
 # PASS|FAIL|BLOCKED <raison> puis MA_SPEAKER_PROOF=PASS|FAIL|BLOCKED (code 0, 1, 2).
-# Le flux de retour prouve le SNAT du noeud (l'enceinte ne route pas vers le CIDR
-# des pods).
+# Le flux de retour prouve que l'enceinte repond vers le namespace (SNAT non compare).
 set -euo pipefail
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck source=lib/kube-read.sh
+source "$HERE/lib/kube-read.sh"
 KRO=${KUBECTL_RO_SCRIPT:-$HERE/kubectl-ro.sh}
 APP_DIR=${MA_APP_DIR:-$(cd "$HERE/.." && pwd)/k8s/applications/automation/music-assistant}
 DESIRED="$APP_DIR/reconcile/desired.json"
@@ -53,6 +54,7 @@ for t in jq yq python3; do command -v "$t" >/dev/null || die "$t absent"; done
 
 work="$(mktemp -d "${TMPDIR:-/tmp}/ma-speaker-flow.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
+kro_session_begin "$work" # un seul preflight pour toutes les lectures Hubble
 
 # --- etat voulu : les enceintes declarees ------------------------------------------
 jq -e . "$DESIRED" >/dev/null 2>&1 || die "desired.json illisible: $DESIRED"
@@ -83,30 +85,29 @@ observe() { # <filtres hubble> : remplit OBS_RAW / OBS_RC (stderr laisse a l'app
   OBS_RAW=$(bash "$KRO" hubble observe "$@") || OBS_RC=$?
 }
 
-# Resume des flux : verdict, ports, noeud. Les cles du JSON Hubble sont normalisees
-# en minuscules (le format peut varier selon la version du CLI).
+# Resume des flux : verdict, ports, noeud. Cles normalisees en minuscules sans tirets bas ; le CLI sort un document JSON par flux.
 JQ_SUMMARY='
-def norm: if type == "object" then to_entries | map({(.key|ascii_downcase): (.value|norm)}) | add
+def norm: if type == "object" then to_entries | map({((.key|ascii_downcase|gsub("_";""))): (.value|norm)}) | add
            elif type == "array" then map(norm) else . end;
 def fl:
   if type == "array" then .
-  elif type == "object" then (norm | if (.flows|type)=="array" then .flows else [.] end)
+  elif type == "object" then (norm | if (.flows|type)=="array" then .flows elif (.flow|type)=="object" then [.flow] else [.] end)
   else [] end;
-def v: (.verdict // .policy_verdict // "") | tostring | ascii_upcase;
+def v: (.verdict // .policyverdict // "") | tostring | ascii_upcase | sub("^VERDICT_"; "");
 def dport: (if (.destination|type)=="object" then (.destination.port // "") else "" end) | tostring;
-def dnode: (.node_name // "") | tostring;
+def dnode: (.nodename // "") | tostring;
 map(fl) | add // [] | map(norm) | . as $f
 | { fwd: [$f[] | select(v == "FORWARDED")], drop: [$f[] | select(v == "DROPPED")] }
 | [ (.fwd|length), (.drop|length),
     ([.fwd[] | dport] | map(select(. != "")) | unique | join(",")),
     ([.fwd[] | dnode] | map(select(. != "")) | unique | join(",")) ] | @tsv'
 
-# Une sortie non analysable (compact, erreur, vide) ne prouve aucun flux : elle est
-# traitee comme BLOCKED, jamais comme « 0 flux DROPPED ».
+# Une sortie illisible (compact, erreur) ne prouve aucun flux : BLOCKED. Une sortie
+# vide = aucun flux observe : 0 flux DROPPED pour une requete filtree par verdict.
 summarize() { # : 0 si la sortie JSON a ete analysee, 1 sinon
   local line
   FWD=0 DROP=0 FWD_PORTS="" FWD_NODES=""
-  if line=$(jq -r "$JQ_SUMMARY" <<<"$OBS_RAW" 2>/dev/null) && [ -n "$line" ]; then
+  if line=$(jq -rs "$JQ_SUMMARY" <<<"$OBS_RAW" 2>/dev/null) && [ -n "$line" ]; then
     IFS=$'\t' read -r FWD DROP FWD_PORTS FWD_NODES <<<"$line"
     FWD=${FWD:-0}
     DROP=${DROP:-0}
@@ -185,7 +186,7 @@ for ip in "${SPEAKERS[@]}"; do
     fi
   fi
 
-  # 4. retour : l'enceinte repond a Music Assistant (preuve du SNAT du noeud)
+  # 4. retour : l'enceinte repond a Music Assistant (l'adresse source n'est pas comparee)
   observe --from-ip "$ip" --to-namespace "$NS" --last "$LAST" --output json
   if [ "$OBS_RC" -ne 0 ]; then
     add_check ma-speaker-return BLOCKED "acces Hubble refuse (rc=$OBS_RC)"
@@ -193,7 +194,7 @@ for ip in "${SPEAKERS[@]}"; do
     add_check ma-speaker-return BLOCKED "sortie Hubble illisible (ni JSON ni verdict)"
   else
     if [ "$FWD" -gt 0 ]; then
-      add_check ma-speaker-return PASS "$FWD flux de retour depuis $ip (SNAT du noeud)"
+      add_check ma-speaker-return PASS "$FWD flux de retour depuis $ip (l'enceinte a repondu)"
     elif [ "$DROP" -gt 0 ]; then
       add_check ma-speaker-return FAIL "$DROP flux de retour DROPPED depuis $ip"
     else

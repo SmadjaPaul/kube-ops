@@ -37,8 +37,8 @@ Lecture seule d'abord. Ne jamais afficher un jeton ni `apiKey`.
 
 Chromecast et Android TV : Music Assistant parle le protocole Cast aux enceintes du VLAN Media
 (10.0.35.0/24) sur les ports de contrôle 8008, 8009 et 8443. Ces flux sortent du pod vers une IP
-hors cluster : ils sont donc SNATés par le nœud (le CIDR des pods n'est pas routé vers le VLAN
-Media). La preuve se fait sur Hubble, en lecture seule :
+hors cluster : ils sont SNATés par le nœud si le CIDR des pods n'est pas routé vers le VLAN Media
+(prémisse que le script ne vérifie pas). La preuve se fait sur Hubble, en lecture seule :
 
 ```bash
 bash scripts/ma-speaker-flow-proof.sh
@@ -51,7 +51,7 @@ Enceintes : `reconcile/desired.json` (fournisseur `chromecast`) ; CIDR et ports 
 | `ma-speaker-policy PASS` | l'enceinte et les ports de contrôle sont admis en sortie par la politique |
 | `ma-speaker-control PASS` | au moins un flux FORWARDED vers l'enceinte, sur un port de contrôle |
 | `ma-speaker-drops PASS` | aucun flux DROPPED vers l'enceinte (POLICY_DENIED) |
-| `ma-speaker-return PASS` | l'enceinte a répondu : elle a vu l'adresse du nœud, pas celle du pod (SNAT) |
+| `ma-speaker-return PASS` | l'enceinte a répondu vers le namespace : un flux de retour est observé, mais l'adresse source vue par l'enceinte n'est pas comparée (le SNAT n'est pas prouvé) |
 | `MA_SPEAKER_PROOF=PASS\|FAIL\|BLOCKED` | verdict global, code de retour 0, 1 ou 2 |
 
 `BLOCKED` n'est pas un échec : aucun flux observé (personne n'a joué de piste pendant la fenêtre

@@ -33,19 +33,19 @@ case "$1 $2" in
   "hubble observe") ;;
   *) exit 9 ;;
 esac
-# Le CLI reel ne sort du JSON que si `--output json` est demande ; sans ce flag il
-# sort en `compact` (texte). Le faux refuse l'appel sans le flag : le script doit
-# toujours le demander.
+# Le CLI reel sort un document JSON par flux (`{"flow":{...}}`) et rien sur stdout
+# quand aucun flux ne correspond ; sans `--output json` il sort en `compact` (texte).
 case "$*" in
   *"--output json"*) ;;
   *) exit 2 ;;
 esac
-fwd='{"flows":[{"verdict":"FORWARDED","source":{"ip":"10.42.3.7","namespace":"music-assistant"},"destination":{"ip":"10.0.35.241","port":"8009"},"node_name":"talos-worker-1"}]}'
-drop='{"flows":[{"verdict":"DROPPED","source":{"ip":"10.42.3.7","namespace":"music-assistant"},"destination":{"ip":"10.0.35.241","port":"8443"},"drop_reason":"POLICY_DENIED"}]}'
+fwd='{"flow":{"verdict":"FORWARDED","source":{"ip":"10.42.3.7","namespace":"music-assistant"},"destination":{"ip":"10.0.35.241","port":"8009"},"node_name":"talos-worker-1"}}'
+drop='{"flow":{"verdict":"DROPPED","source":{"ip":"10.42.3.7","namespace":"music-assistant"},"destination":{"ip":"10.0.35.241","port":"8443"},"drop_reason":"POLICY_DENIED"}}'
 case "${FAKE_SCENARIO:?}" in
-  pass) [[ "$*" == *"--verdict DROPPED"* ]] && echo '{"flows":[]}' || echo "$fwd" ;;
-  drop) [[ "$*" == *"--verdict DROPPED"* ]] && echo "$drop" || echo '{"flows":[]}' ;;
-  empty) echo '{"flows":[]}' ;;
+  pass) [[ "$*" == *"--verdict DROPPED"* ]] || echo "$fwd" ;;
+  drop) [[ "$*" == *"--verdict DROPPED"* ]] && echo "$drop" || : ;;
+  empty) ;;
+  multi) case "$*" in *DROPPED*) echo "$drop"; echo "$drop" ;; *FORWARDED*) echo "$fwd" ;; *) echo "$drop"; echo "$fwd" ;; esac ;;
   broken) exit 2 ;;
   compact) echo "music-assistant/ma-abc 41234 -> 10.0.35.241 8009 ipv4 ALLOWED (TCP Flags: SYN)" ;;
   *) exit 9 ;;
@@ -138,4 +138,9 @@ for ip in speakers:
 print(f"policy : {len(speakers)} enceinte(s) Chromecast admises sur {sorted(needed)}")
 PY
 
-echo "MA_SPEAKER_FLOW_PROOF_TEST=PASS scenarios pass/drop/empty/refus/compact ; ports Cast admis par la politique"
+# --- 9. Plusieurs documents : les compteurs agregent tous les flux -------------------
+run multi  # requete de retour : DROP puis FORWARDED, le verdict ne depend pas du 1er flux
+expect_rc 1 "deux flux refuses"
+grep -q 'ma-speaker-drops FAIL 2 flux DROPPED' "$tmp/out" && grep -q 'ma-speaker-return PASS' "$tmp/out" || fail "compteurs faux: $(cat "$tmp/out")"
+
+echo "MA_SPEAKER_FLOW_PROOF_TEST=PASS scenarios pass/drop/empty/multi/refus/compact ; ports Cast admis par la politique"
