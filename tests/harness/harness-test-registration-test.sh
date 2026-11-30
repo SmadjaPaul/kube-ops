@@ -25,7 +25,7 @@ guard_rel="tests/harness/$(basename "${BASH_SOURCE[0]}")"
 list_rel="scripts/check-bash-tests.list"
 exemptions_rel="scripts/check-bash-tests.exemptions.tsv"
 harness_rel="tests/harness"
-marker="@@SOURCE@@"
+marker="@@KUBE_OPS_SOURCE@@"
 
 fail() {
   echo "HARNESS_TEST_REGISTRATION=FAIL $*" >&2
@@ -40,8 +40,11 @@ build_corpus() {
   : >"$out"
   for rel in package.json .justfile; do
     if [[ -f "$root/$rel" ]]; then
-      printf '%s%s\n' "$marker" "$rel" >>"$out"
-      cat "$root/$rel" >>"$out"
+      {
+        printf '%s%s\n' "$marker" "$rel"
+        cat "$root/$rel"
+        printf '\n'
+      } >>"$out"
     fi
   done
   for dir in scripts tests .github; do
@@ -51,8 +54,13 @@ build_corpus() {
       case "$rel" in
         "$exemptions_rel"|"$guard_rel") continue ;;
       esac
-      printf '%s%s\n' "$marker" "$rel" >>"$out"
-      cat "$file" >>"$out" 2>/dev/null || true
+      {
+        printf '%s%s\n' "$marker" "$rel"
+        cat "$file" 2>/dev/null || true
+        # Un fichier sans retour a la ligne finale ne doit pas coller le
+        # marqueur du fichier suivant a sa derniere ligne.
+        printf '\n'
+      } >>"$out"
     done < <(find "$root/$dir" -type f | sort)
   done
 }
@@ -145,7 +153,7 @@ check_root() {
     fi
   done <"$exemptions"
 
-  # 2. Chaque test de tests/harness/ est inscrit ou exempté.
+  # 2. Chaque test de tests/harness/ est inscrit ou exempte.
   while IFS= read -r file; do
     path="$harness_rel/$(basename "$file")"
     if is_registered "$mentions_file" "$path"; then continue; fi
