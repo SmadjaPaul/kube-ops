@@ -1,16 +1,21 @@
 #!/usr/bin/env python3
 """Static backup coverage audit (PLT-222). Git only, no cluster access.
 
-Renders every Argo ApplicationSet root with `kustomize build --enable-helm`,
-plus the child Argo Applications that use an external Helm chart, then
-crosses each declared PVC with the rendered Velero Schedules, Longhorn
-RecurringJobs and CNPG ScheduledBackups/ObjectStores.
+Renders every deployed root with `kustomize build --enable-helm`: the Argo
+ApplicationSet roots, one root per application (the directory of its descriptor
+`k8s/applications/<domain>/<app>/argocd-app.yaml`, PLT-394) and the local
+paths of the Applications declared in the Argo root, plus the child Argo
+Applications that use an external Helm chart, then crosses each declared PVC
+with the rendered Velero Schedules, Longhorn RecurringJobs and CNPG
+ScheduledBackups/ObjectStores.
 
 Output: a Markdown coverage table on stdout (or --output FILE).
+`--roots` prints the rendered roots and stops (no render, no Helm).
 STATIC evidence only: runtime state (attached volumes, Volume CR labels,
 completed backups) must be confirmed separately.
 """
 import argparse
+import glob
 import json
 import os
 import re
@@ -19,12 +24,13 @@ import sys
 import tempfile
 from collections import defaultdict
 
-import yaml
-
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 APPSETS = [
     'k8s/bootstrap/argocd-root/infrastructure-applicationset.yaml',
 ]
+APPS_DIR = 'k8s/applications'
+ARGO_ROOT_DIR = 'k8s/bootstrap/argocd-root'
+DESCRIPTOR = 'argocd-app.yaml'
 CLASSES_FILE = 'docs/operations/backup-coverage-classes.tsv'
 R2_HINT = re.compile(r'homelab-backup-|r2\.cloudflarestorage|\br2\b', re.I)
 LEGACY_HINT = re.compile(r'your-objectstorage|smadja-dev-homelab-backups', re.I)  # abandoned offsite store
@@ -32,38 +38,109 @@ LEGACY_HINT = re.compile(r'your-objectstorage|smadja-dev-homelab-backups', re.I)
 # FS backup of their namespace. Crash-consistent at best (data and WAL PVCs are
 # captured separately), restore unproven: reported as Velero-crash, never CNPG(R2).
 VELERO_CRASH_ANN = 'backup.smadja.dev/velero-crash-consistent'
+# The roots are read with yq, not with PyYAML: the contract test that guards
+# them (tests/harness/velero-storage-tier-test.sh) must run on a python without
+# PyYAML. PyYAML is only needed to read the rendered manifests.
+GIT_DIRS_EXPR = ('[.spec.generators[] | (.git.directories[]?, .list.elements[]?)'
+                 ' | select((.exclude // false) != true) | .path]')
+APP_SOURCE_EXPR = 'select(.kind == "Application") | .spec.source.path // ""'
 
 
-class Loader(yaml.SafeLoader):
-    pass
+def yaml_module():
+    """PyYAML is imported lazily: the root discovery must work without it."""
+    try:
+        import yaml
+    except ImportError:
+        raise SystemExit('PyYAML is required to read the rendered manifests')
+    return yaml
 
 
-Loader.add_constructor('tag:yaml.org,2002:value', lambda l, n: l.construct_scalar(n))
+_LOADER = None
+
+
+def loader_class():
+    global _LOADER
+    if _LOADER is None:
+        yaml = yaml_module()
+        _LOADER = type('Loader', (yaml.SafeLoader,), {})
+        _LOADER.add_constructor('tag:yaml.org,2002:value', lambda l, n: l.construct_scalar(n))
+    return _LOADER
 
 
 def load_all(text):
-    return [d for d in yaml.load_all(text, Loader=Loader) if isinstance(d, dict)]
+    yaml = yaml_module()
+    return [d for d in yaml.load_all(text, Loader=loader_class()) if isinstance(d, dict)]
+
+
+def yq_json(expr, path):
+    """JSON value read with yq (empty list when the file or the key is absent)."""
+    rc, out, err = run(['yq', 'eval', '-o=json', '-I=0', expr, path])
+    if rc != 0:
+        return []
+    try:
+        value = json.loads(out)
+    except ValueError:
+        return []
+    return value if isinstance(value, list) else [value]
+
+
+def yq_lines(expr, *paths):
+    """Raw values read with yq (one per line, document separators removed)."""
+    rc, out, err = run(['yq', 'eval-all', '-r', expr] + list(paths))
+    if rc != 0:
+        return []
+    return [line.strip() for line in out.splitlines()
+            if line.strip() and line.strip() != '---']
+
+
+def app_roots():
+    """One root per application of the homelab: the directory of its descriptor
+    `k8s/applications/<domain>/<app>/argocd-app.yaml` (PLT-394). The
+    descriptor of another cluster (`argocd-app.oracle-a1.yaml`) is not an
+    application of the homelab."""
+    out = []
+    for d in sorted(glob.glob(os.path.join(ROOT, APPS_DIR, '*', '*', DESCRIPTOR))):
+        out.append(os.path.relpath(os.path.dirname(d), ROOT))
+    return out
+
+
+def argocd_root_paths():
+    """Local source paths of the Applications declared in the Argo root. A path
+    that is not a directory of this repository (an external Helm chart or an
+    external git source) stays ignored."""
+    files = sorted(glob.glob(os.path.join(ROOT, ARGO_ROOT_DIR, '*.yaml')))
+    if not files:
+        return []
+    out = []
+    for path in yq_lines(APP_SOURCE_EXPR, *files):
+        if path.startswith('k8s/') and os.path.isdir(os.path.join(ROOT, path)):
+            out.append(path)
+    return out
 
 
 def roots():
     out = []
     for f in APPSETS:
-        for d in load_all(open(os.path.join(ROOT, f)).read()):
-            for g in (d.get('spec') or {}).get('generators') or []:
-                items = ((g.get('git') or {}).get('directories') or []) + \
-                    ((g.get('list') or {}).get('elements') or [])
-                for el in items:
-                    path = str(el.get('path', '')) if isinstance(el, dict) else ''
-                    # A git directory generator creates no Application for a
-                    # missing directory, and `exclude: true` removes one.
-                    if path.startswith('k8s/') and not el.get('exclude') \
-                            and os.path.isdir(os.path.join(ROOT, path)):
-                        out.append(path)
-    return out
+        for path in yq_json(GIT_DIRS_EXPR, os.path.join(ROOT, f)):
+            # A git directory generator creates no Application for a
+            # missing directory, and `exclude: true` removes one.
+            if path.startswith('k8s/') and os.path.isdir(os.path.join(ROOT, path)):
+                out.append(path)
+    out += app_roots() + argocd_root_paths()
+    seen, uniq = set(), []
+    for r in out:
+        if r not in seen:
+            seen.add(r)
+            uniq.append(r)
+    return uniq
 
 
 def run(cmd):
-    r = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
+    try:
+        r = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
+    except FileNotFoundError:
+        # A missing tool is a source that cannot be rendered, not a crash.
+        return 127, '', '%s is not installed' % cmd[0]
     return r.returncode, r.stdout, r.stderr
 
 
@@ -83,6 +160,7 @@ def render_external_app(app):
     if not chart:
         return [], 'git-source chart not rendered'
     helm = src.get('helm', {})
+    yaml = yaml_module()
     values = helm.get('valuesObject') or (yaml.safe_load(helm['values']) if helm.get('values') else {})
     with tempfile.NamedTemporaryFile('w', suffix='.yaml', delete=False) as tf:
         yaml.safe_dump(values or {}, tf)
@@ -298,7 +376,13 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--output')
     ap.add_argument('--json', action='store_true')
+    ap.add_argument('--roots', action='store_true',
+                    help='print the rendered roots and stop (no render, no Helm)')
     a = ap.parse_args()
+    if a.roots:
+        for r in roots():
+            print(r)
+        return
     docs_by_root, errors, pending_ns = {}, [], []
     for r in roots():
         docs, err = render_root(r)
@@ -306,8 +390,14 @@ def main():
         docs_by_root[r] = docs
         for d in list(docs):
             if d.get('kind') == 'Application':
-                ext, e = render_external_app(d)
                 key = 'Application/' + d['metadata']['name']
+                src = (d.get('spec') or {}).get('source') or {}
+                if src.get('path') in docs_by_root:
+                    # Already rendered as a root (an Application of the Argo root
+                    # points at a path of this repository): its manifests are in
+                    # the rendered root, no second render and no false gap.
+                    continue
+                ext, e = render_external_app(d)
                 if e:
                     ns = d['spec'].get('destination', {}).get('namespace')
                     pending_ns.append((key, ns, e))
