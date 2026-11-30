@@ -31,9 +31,10 @@ modifie aucun fichier Git.
 
 Les sortes neutres (`quota` reconnu par la garde, `infra`, `cancelled`) ne comptent ni comme échec ni comme
 succès. Un `success` ne compte que s'il vient d'une source de `success_sources` (`pi-merge`, `owner-merge` :
-merge prouvé) ; un succès déclaré ailleurs est ignoré et ne coupe pas une série. Une tâche compte une seule
-fois comme échec fonctionnel (`no_pr` et `functional_failure` de la même tâche : un échec). Les événements
-sont ordonnés par `finished_at`, puis par tâche ; une tâche garde la date de sa première entrée retenue.
+merge prouvé) ; un succès déclaré ailleurs est ignoré et ne coupe pas une série. Une exécution est le
+couple (`task_id`, `finished_at`) : une reprise sous le même `task_id` finit à une autre date et compte de
+nouveau ; deux sortes fonctionnelles d'une même exécution (`no_pr` et `functional_failure`) font un seul
+échec. Les événements sont ordonnés par `finished_at`, puis par tâche.
 Chaque événement porte une `source` textuelle. `observed_at` est la date du premier constat : stable d'un
 passage à l'autre, jamais antérieure à `finished_at`, obligatoire quand le constat est tardif.
 
