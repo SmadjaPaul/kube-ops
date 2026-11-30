@@ -360,7 +360,8 @@ grep -F -- 'path: k8s/optional/github-actions-arc-website' \
   exit 1
 }
 
-# agent-harness scale set: own namespace, repository scope, ephemeral (min 0, max 1), no secret in the CI runner nor in the agents runner (PLT-499).
+# agent-harness scale sets: own namespace, repository scope, ephemeral (min 0; CI max 3, agents and
+# sentinel max 1, PLT-607), no secret in the CI runner nor in the agents runner (PLT-499).
 agent_harness_rendered="$(mktemp)"
 kubectl kustomize "$repo_root/k8s/optional/github-actions-arc-agent-harness" >"$agent_harness_rendered"
 ah_values='select(.kind == "Application" and .metadata.name == "apps-arc-agent-harness-ci") | .spec.source.helm.valuesObject'
@@ -379,7 +380,7 @@ assert_yq_ah 'select(.kind == "Application" and .metadata.name == "apps-arc-agen
 assert_yq_ah 'select(.kind == "Application" and .metadata.name == "apps-arc-agent-harness-agents") | .spec.destination.namespace' 'arc-runners-agent-harness'
 assert_yq_ah "$ah_values | .githubConfigUrl" 'https://github.com/SmadjaPaul/agent-harness'
 assert_yq_ah "$ah_values | .minRunners" '0'
-assert_yq_ah "$ah_values | .maxRunners" '1'
+assert_yq_ah "$ah_values | .maxRunners" '3'
 assert_yq_ah "$ah_values | .template.spec.automountServiceAccountToken" 'false'
 # PLT-490 / PLT-499: neither the common CI scale set (pull_request jobs run PR code) nor the agents
 # scale set carries a secret; the pr-triage Agentgateway key is retired and its copy is not rendered.
@@ -389,8 +390,11 @@ for v in "$ah_values" "$ah_agents_values"; do
   assert_yq_ah "$v | .template.spec.containers[0] | has(\"envFrom\")" 'false'
   assert_yq_ah "$v | [.template.spec.containers[0].volumeMounts[].name] | join(\",\")" 'work,tmp'
   assert_yq_ah "$v | .githubConfigUrl" 'https://github.com/SmadjaPaul/agent-harness'
-  assert_yq_ah "$v | .maxRunners" '1'
 done
+assert_yq_ah "$ah_agents_values | .maxRunners" '1'
+assert_yq_ah 'select(.kind == "Application" and .metadata.name == "apps-arc-agent-harness-sentinel") | .spec.source.helm.valuesObject.maxRunners' '1'
+# PLT-607: the namespace quota admits exactly the sum of the maxRunners (3 + 1 + 1 pods).
+assert_yq_ah 'select(.kind == "ResourceQuota") | .spec.hard | [.pods, .["requests.cpu"], .["requests.memory"], .["requests.ephemeral-storage"], .["limits.cpu"], .["limits.memory"], .["limits.ephemeral-storage"]] | join(",")' '5,1250m,3Gi,3Gi,10,12Gi,20Gi'
 assert_yq_ah "$ah_values | .template.spec.containers[0] | has(\"env\")" 'false'
 assert_yq_ah "$ah_agents_values | .template.spec.containers[0] | has(\"env\")" 'false'
 assert_yq_ah '[select(.kind == "ExternalSecret" and .metadata.name == "pr-triage-agentgateway")] | length' '0'
