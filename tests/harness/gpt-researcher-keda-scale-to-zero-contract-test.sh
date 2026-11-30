@@ -14,7 +14,8 @@
 # (Velero 02:00, Longhorn 03:17) ; la HTTPRoute vers le proxy KEDA sur toutes ses regles ; les
 # Deployments sans `replicas` fige (KEDA reste le proprietaire) ; le ReferenceGrant dans le
 # namespace keda ; les CiliumNetworkPolicy admettant le proxy keda sur 8000 et 3000 ; le relais
-# Caddy qui attend le reveil du backend (qui dort lui aussi).
+# Caddy qui attend le reveil du backend (qui dort lui aussi) ; le ConfigMap du relais genere
+# avec hash, pour que la Caddyfile changee fasse rouler le pod (PLT-660).
 #
 # Lecture seule : aucun appel reseau, aucun acces cluster, aucune ecriture dans le depot.
 set -euo pipefail
@@ -146,15 +147,30 @@ cnp_allows() { # <nom du CiliumNetworkPolicy> <port>
 cnp_allows ws-rewriter-network-policy 8000 || fail "reason=proxy_not_allowed_on_8000 file=$app/networkpolicy.yaml"
 cnp_allows gptr-nextjs-network-policy 3000 || fail "reason=proxy_not_allowed_on_3000 file=$app/networkpolicy.yaml"
 
-# ------------------------------------------------------------------ 6. le relais Caddy attend le reveil du backend
-caddy="$(yq '.data.Caddyfile' "$app/ws-rewriter-configmap.yaml")"
+# ------------------------------------------------------------------ 6. le ConfigMap du relais est genere avec hash
+# Le Caddyfile est une configuration, pas une donnee : monte par son nom (`ws-rewriter-config`),
+# un changement de Caddyfile ne change ni le nom du ConfigMap ni le modele du pod ; le pod garde
+# l'ancien Caddyfile (PLT-660 : /openapi.json rendait 502, le pod portait la configuration
+# d'avant `lb_try_duration`). `configMapGenerator` suffixe le nom d'une empreinte du contenu :
+# le Deployment suit la renommage, le pod est recree avec le nouveau Caddyfile.
+gen_names="$(yq '.configMapGenerator[]?.name' "$app/kustomization.yaml" | tr '\n' ' ')"
+[[ " $gen_names " == *" ws-rewriter-config "* ]] ||
+  fail "reason=ws_rewriter_config_not_generated generators=$gen_names file=$app/kustomization.yaml"
+if grep -Eq '^[[:space:]]*-[[:space:]]*ws-rewriter-configmap\.yaml[[:space:]]*$' "$app/kustomization.yaml"; then
+  fail "reason=ws_rewriter_configmap_still_a_resource file=$app/kustomization.yaml"
+fi
+
+# ------------------------------------------------------------------ 7. le relais Caddy attend le reveil du backend
+caddy_file="$app/ws-rewriter-Caddyfile"
+[[ -f "$caddy_file" ]] || fail "reason=missing_caddyfile path=$caddy_file"
+caddy="$(cat "$caddy_file")"
 relays="$(grep -c 'reverse_proxy gpt-researcher-backend:8000' <<<"$caddy")"
 tries="$(grep -c 'lb_try_duration' <<<"$caddy" || true)"
 intervals="$(grep -c 'lb_try_interval' <<<"$caddy" || true)"
 [[ "$tries" == "$relays" && "$intervals" == "$relays" ]] ||
-  fail "reason=relay_does_not_wait_for_backend relays=$relays try=$tries interval=$intervals file=$app/ws-rewriter-configmap.yaml"
+  fail "reason=relay_does_not_wait_for_backend relays=$relays try=$tries interval=$intervals file=$caddy_file"
 
-# ------------------------------------------------------------------ 7. le rendu de l'application (preuve, sans helm)
+# ------------------------------------------------------------------ 8. le rendu de l'application (preuve, sans helm)
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/gptr-keda.XXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
 kustomize build --enable-helm "$app" >"$tmp/render.yaml" 2>"$tmp/render.err" ||
@@ -168,5 +184,19 @@ rendered_cron="$(yq eval-all --no-doc 'select(.kind == "ScaledObject" and .metad
 [[ "$rendered_cron" == "50 1 * * *" ]] || fail "reason=rendered_cron_start value=$rendered_cron"
 pinned="$(yq eval-all --no-doc 'select(.kind == "Deployment" and (.metadata.name == "gpt-researcher" or .metadata.name == "gptr-nextjs")) | .spec.replicas' "$tmp/render.yaml" | grep -v -e '^null$' -e '^$' | wc -l || true)"
 [[ "$pinned" == "0" ]] || fail "reason=rendered_pins_replicas count=$pinned"
+
+# Le ConfigMap du relais porte une empreinte dans son nom, et le Deployment monte ce nom-la :
+# un changement de Caddyfile change le modele du pod, donc fait rouler ws-rewriter (PLT-660).
+rendered_cm="$(yq eval-all --no-doc 'select(.kind == "ConfigMap" and (.metadata.name | test("^ws-rewriter-config-"))) | .metadata.name' "$tmp/render.yaml")"
+[[ -n "$rendered_cm" ]] || fail "reason=rendered_ws_rewriter_config_not_hashed"
+[[ "$rendered_cm" =~ ^ws-rewriter-config-[a-z0-9]{6,}$ ]] || fail "reason=rendered_ws_rewriter_config_bad_hash name=$rendered_cm"
+rendered_plain="$(yq eval-all --no-doc 'select(.kind == "ConfigMap" and .metadata.name == "ws-rewriter-config") | .metadata.name' "$tmp/render.yaml")"
+[[ -z "$rendered_plain" ]] || fail "reason=rendered_ws_rewriter_config_without_hash name=$rendered_plain"
+rendered_ref="$(yq eval-all --no-doc 'select(.kind == "Deployment" and .metadata.name == "ws-rewriter") | .spec.template.spec.volumes[] | select(.name == "caddy-config") | .configMap.name' "$tmp/render.yaml")"
+[[ "$rendered_ref" == "$rendered_cm" ]] ||
+  fail "reason=rendered_deployment_not_bound_to_hashed_configmap deployment=$rendered_ref configmap=$rendered_cm"
+# Le contenu genere reste le Caddyfile du depot.
+rendered_caddy="$(yq eval-all --no-doc "select(.kind == \"ConfigMap\" and .metadata.name == \"$rendered_cm\") | .data.Caddyfile" "$tmp/render.yaml")"
+[[ "$rendered_caddy" == "$caddy" ]] || fail "reason=rendered_caddyfile_content_changed"
 
 echo "GPT_RESEARCHER_KEDA_SCALE_TO_ZERO=PASS"

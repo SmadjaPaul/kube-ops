@@ -14,7 +14,6 @@ resources:
   - gptr-nextjs-service.yaml
   - http-route.yaml
   - interceptorroute.yaml
-  - ws-rewriter-configmap.yaml
   - ws-rewriter-deployment.yaml
   - services-updated.yaml
 
@@ -22,3 +21,9 @@ configMapGenerator:
   - name: gpt-researcher-config
     files:
       - config.json
+  # PLT-660 : le Caddyfile est une configuration. Genere avec une empreinte dans le nom, un
+  # changement de Caddyfile change le modele du pod : ws-rewriter roule avec la nouvelle
+  # configuration au lieu de garder l'ancienne (le pod ne se redemarre pas tout seul).
+  - name: ws-rewriter-config
+    files:
+      - Caddyfile=ws-rewriter-Caddyfile
