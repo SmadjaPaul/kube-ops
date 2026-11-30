@@ -46,7 +46,10 @@ recalculée ; l'entrée `review-job.mjs` recalcule l'empreinte des fichiers de `
 diffère de `FACTORY_BUNDLE_SHA256` (lots 2b et 3).
 
 `review-job-render.sh` rend, sans appel réseau, le Job qui monte ce paquet, toujours dans `factory-review`
-(namespace figé). Le runner vérifie la signature
+(namespace figé). Contrat de l'entrée `review-job.mjs` (agent-harness #147) : l'enveloppe signe `base` = merge-base de la PR, et
+`FACTORY_REVIEW_MERGE_BASE` reçoit la même valeur (le pod n'a pas git ; une seule valeur, signée), `FACTORY_BUNDLE_SHA256` l'empreinte, `FACTORY_TRUSTED_DIR` le montage `/work`,
+`FACTORY_TASK_ID` le nom du Job ; `task.md` vaut « ligne d'enveloppe, saut de ligne, consigne ». Un vecteur
+partagé (`d35043d2…`) fixe l'empreinte d'un paquet type des deux côtés ; sinon le Job s'arrête (code 78). Le runner vérifie la signature
 de l'enveloppe avant l'appel ; le script contrôle que l'enveloppe désigne ce dépôt, cette PR, cette tête et
 cette base.
 
@@ -86,21 +89,30 @@ Tests : `tests/harness/optio-review-job-test.sh` (Job et paquet) et `tests/harne
 CronJob `review-runner` (`factory-review-control`), **suspendu** : ServiceAccount sans montage automatique,
 jeton Kubernetes projeté explicitement (une heure, monté en lecture seule), `ndots: 1`, image `pi.image`,
 racine en lecture seule. Un conteneur d'initialisation clone `main` (dépôt public, chemins réservés au merge
-de Paul). Aucun Secret monté ; `run` refuse (code 3) tant que le lot 5 n'est pas fusionné.
+de Paul). Le conteneur d'initialisation récupère un **commit épinglé** (`RUNNER_COMMIT`), jamais une branche :
+un merge sur `main` ne s'exécute pas avec les clés du runner avant qu'une PR ne déplace l'épingle. Aucun Secret
+monté ; `run` refuse (code 3) tant que le lot 5 n'est pas fusionné.
 
 Décisions de `scripts/optio/review-runner.mjs`, toutes sans réseau et testées
 (`tests/harness/optio-review-runner-test.sh`) :
 
 | Étape | Règle | Refus |
 |---|---|---|
-| `plan` | PR d'un dépôt `policy`, auteur worker, branche `optio/…` du dépôt, prête, checks verts, SHA complets, aucun Job pour cette tête ; deux revues par passage au plus | `pr_only`, `fork`, `already_started`, `pass_limit`… |
+| `plan` | PR d'un dépôt `policy`, ouverte, sur la base `main`, auteur worker, branche `optio/…` du dépôt, prête, checks verts, SHA complets ; aucun Job pour cette tête et aucune revue déjà publiée sur cette tête (les Jobs disparaissent après 24 h) ; deux revues par passage au plus | `not_open`, `wrong_base`, `already_started`, `already_reviewed`, `pass_limit`… |
 | `bundle` | ConfigMap relue : `immutable: true`, aucune donnée binaire, clés autorisées, empreinte recalculée égale à l'attendue, à l'annotation et au nom, namespace `factory-review` | `bundle_*` |
-| `proof` | Job relu identique au rendu (spécification et annotations) ; pod à un seul propriétaire, ce Job (même `uid`) ; spécification du pod identique au rendu (image, ServiceAccount, volumes, variables, aucun conteneur éphémère) ; pod réussi sans redémarrage ; Job réussi une fois | `job_*`, `pod_*` |
-| `publish` | une seule ligne `FACTORY_REVIEW_VERDICT` dans le journal du pod prouvé ; `task_id` = nom du Job ; enveloppe, tête et merge-base identiques ; tête encore actuelle ; verdict daté après le démarrage du pod. `approve` → APPROVE, `request_changes` → REQUEST_CHANGES, `abstain` → COMMENT, sur `commit_id` = tête | `verdict_*`, `head_moved` |
+| `proof` | paquet relu au moment de la preuve : empreinte égale à celle reçue par le Job (le runner reste seul garant du diff et des consignes `trusted-*`) ; Job relu = UID retourné à sa création, spécification complète identique au rendu (défauts du serveur retirés par une liste fermée : tout autre champ compte, `args`, sondes, `lifecycle`, `items`, `subPath`, `hostAliases`, `restartPolicy`, `workingDir`…), annotations identiques ; pod au seul propriétaire ce Job (même UID), spécification complète identique au rendu ; pod réussi sans redémarrage ; Job réussi une fois | `job_*`, `pod_*` |
+| `publish` | préalables : preuve PROVEN de ce Job et même UID ; enveloppe du paquet relue et **signature vérifiée** (rôle `pr-reviewer`, cette PR, empreinte du reste) ; PR relue ouverte sur `main`, même tête, même merge-base que celle du Job, égale à la base signée. Puis une seule ligne `FACTORY_REVIEW_VERDICT`, jugée par le **contrat complet** (`checkVerdictRecord`, même code qu'agent-harness), datée entre le démarrage et la fin du pod (et pas dans le futur). `approve` → APPROVE, `request_changes` → REQUEST_CHANGES, `abstain` → COMMENT, sur `commit_id` = tête. Tout champ manquant : code 2, rien n'est publié | `verdict_*`, `envelope_*`, `job_not_proven`, `head_moved`, `base_moved` |
 
-`pi-merge.sh` refait ensuite le contrôle complet du contrat (`checkVerdictRecord`) avant tout merge.
+`pi-merge.sh` refait le même contrôle de contrat avant tout merge. `role-envelope.mjs` et
+`review-verdict-check.mjs` sont des copies identiques des fichiers de `main` et de #2251.
 
 ## Préalables à l'activation (lot 5)
+
+- Release de l'image Pi avec la clé publique du runner : `scripts/build-images.sh` (agent-harness) compile
+  aujourd'hui sans `--role-keys` ni `--role`, et `review-job.mjs` s'arrête alors (`role_envelope_unverifiable`,
+  code 78). La release doit porter `pi.role_keys` = `[{"id": "review-runner-1", "spki": "<clé publique>"}]` et
+  `pi.roles` avec `pr-reviewer` (PR agent-harness), puis `pi.image` de `pi-release.json` doit pointer sur cette
+  image (PR kube-ops).
 
 - Admission : le Role du runner peut créer n'importe quel Job dans `factory-review`. Pod Security
   `restricted` borne les privilèges, mais pas l'image, le ServiceAccount ni les volumes. Avant activation,

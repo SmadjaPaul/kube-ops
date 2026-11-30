@@ -1,8 +1,8 @@
 # PLT-676 (option B, lot 2b) : runner des revues Pi. Suspendu et dormant (dossier hors de tout
 # ApplicationSet). Jeton Kubernetes projeté explicitement (aucun montage automatique), une heure au
 # plus, pour le seul Role review-runner de factory-review. ndots:1 : noms résolus tels quels, comme
-# l'exigent les règles DNS exactes de la CiliumNetworkPolicy. Les scripts viennent de main (dépôt
-# public, chemins réservés au merge de Paul). Aucun Secret monté : la clé de l'App relecteur et la clé
+# l'exigent les règles DNS exactes de la CiliumNetworkPolicy. Les scripts viennent d'un commit épinglé
+# du dépôt public (RUNNER_COMMIT), jamais d'une branche. Aucun Secret monté : la clé de l'App relecteur et la clé
 # Ed25519 seront montées par la PR d'activation (lot 5) ; d'ici là, `run` refuse (code 3).
 # Image : pi.image de scripts/optio/pi-release.json (aucun nouveau runtime), vérifiée par le test.
 apiVersion: batch/v1
@@ -59,8 +59,19 @@ spec:
           initContainers:
             - name: fetch-scripts
               image: ghcr.io/smadjapaul/factory-optio-pi@sha256:6b0feb756f3984bc4bca5c61843d86177e625deca1eab9d6c5552b7b435778c9
-              command: [git, clone, --quiet, --depth=1, --branch=main, "https://github.com/SmadjaPaul/kube-ops.git", /work/kube-ops]
-              env: [{name: HOME, value: /tmp}]
+              # Commit épinglé, jamais une branche : un merge sur main ne s'exécute pas avec les clés du runner
+              # avant qu'une PR ne déplace cette épingle. Le lot 5 la place sur un commit qui contient le runner.
+              command:
+                - sh
+                - -c
+                - >-
+                  set -eu; git init -q /work/kube-ops; cd /work/kube-ops;
+                  git fetch -q --depth=1 https://github.com/SmadjaPaul/kube-ops.git "$RUNNER_COMMIT";
+                  git -c advice.detachedHead=false checkout -q FETCH_HEAD;
+                  test "$(git rev-parse HEAD)" = "$RUNNER_COMMIT"
+              env:
+                - {name: HOME, value: /tmp}
+                - {name: RUNNER_COMMIT, value: "7d9b62401628d0a3aae17fcdb19ea311d0be968b"}
               securityContext: &csc
                 allowPrivilegeEscalation: false
                 readOnlyRootFilesystem: true
@@ -69,7 +80,7 @@ spec:
                 seccompProfile: {type: RuntimeDefault}
               resources:
                 requests: {cpu: 50m, memory: 128Mi}
-                limits: {cpu: 500m, memory: 512Mi}
+                limits: {cpu: "1", memory: 512Mi}
               volumeMounts:
                 - {name: work, mountPath: /work}
                 - {name: tmp, mountPath: /tmp}
@@ -81,7 +92,7 @@ spec:
               securityContext: *csc
               resources:
                 requests: {cpu: 50m, memory: 128Mi}
-                limits: {cpu: 500m, memory: 512Mi}
+                limits: {cpu: "1", memory: 512Mi}
               volumeMounts:
                 - {name: kube-api, mountPath: /var/run/secrets/factory-review/kubernetes, readOnly: true}
                 - {name: work, mountPath: /work, readOnly: true}
