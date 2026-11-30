@@ -4,6 +4,10 @@ import test from 'node:test';
 
 const cfg = JSON.parse(await readFile(new URL('../renovate.json', import.meta.url), 'utf8'));
 
+// Job ponctuel de creation d arborescence : son template est immuable, une montee
+// d image le rendrait different du Job vivant et Argo echouerait en ComparisonError.
+const MEDIA_LAYOUT_JOB = 'k8s/applications/media/media-shared/media-layout-job.yaml';
+
 test('Renovate global defaults : pas d automerge Renovate, CI obligatoire', () => {
   assert.equal(cfg.automerge, false);
   assert.equal(cfg.platformAutomerge, false);
@@ -82,4 +86,16 @@ test('majeures : separees, sans automerge, checklist dans la PR', () => {
   const r = rule("Majeures : jamais d'automerge");
   assert.equal(r.automerge, false);
   assert.match(r.prBodyNotes.join('\n'), /Sauvegarde.*restauration/);
+});
+
+test('Job media-layout-v1 : hors perimetre Renovate (template de Job immuable)', () => {
+  const freeze = cfg.packageRules.find((r) => r.matchFileNames?.includes(MEDIA_LAYOUT_JOB));
+  assert.ok(freeze, `renovate.json doit exclure ${MEDIA_LAYOUT_JOB} des montees Renovate`);
+  assert.equal(freeze.enabled, false, 'le fichier du Job media-layout-v1 ne doit plus etre mis a jour');
+});
+
+test('Job media-layout-v1 : image figee sur celle du Job vivant, sans digest', async () => {
+  const manifest = await readFile(new URL(`../${MEDIA_LAYOUT_JOB}`, import.meta.url), 'utf8');
+  const images = [...manifest.matchAll(/^\s*image:\s*(\S+)$/gm)].map((m) => m[1]);
+  assert.deepEqual(images, ['busybox:1.36.1'], 'image differente du Job vivant : Argo renverrait ComparisonError');
 });
