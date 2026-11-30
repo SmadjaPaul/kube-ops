@@ -1,19 +1,9 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: mastra-factory
+
+# PLT-478: etat de retrait. Seuls restent le namespace, les objets hors liste des mandats
+# et les enregistrements de sauvegarde. Voir README.md.
 resources:
   - namespace.yaml
-  - secrets.yaml
-  - linear-external-secret.yaml
-  - registry-externalsecret.yaml
-  - matrix-externalsecret.yaml
-  - checkpoint-s3-externalsecret.dormant.yaml
-  - database-r2.yaml
   - database-r2-initial-backup.yaml
-  - database.yaml
-  - database-scheduled-backup.yaml
-  - deployment.yaml
-  - service.yaml
-  - httproute.yaml
-  - networkpolicy.yaml
-  - vpa.yaml

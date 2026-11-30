@@ -12,10 +12,6 @@ tests/harness/trilium-probe-test.sh
 tests/harness/keda-scale-to-zero-contract-test.sh
 tests/harness/ma-jellyfin-patch-test.sh
 tests/harness/hass-openid-patch-test.sh
-tests/harness/mastra-factory-readiness-test.sh
-tests/harness/mastra-factory-checkpoint-s3-contract-test.sh
-tests/harness/mastra-sandbox-tmp-contract-test.sh
-tests/harness/mastra-factory-promotion-test.sh
 tests/harness/arc-gitops-contract-test.sh
 tests/harness/invoice-backup-test.sh
 tests/harness/restic-backup-contract-test.sh

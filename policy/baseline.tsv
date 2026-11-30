@@ -39,7 +39,6 @@ platform-baseline-env-secret-via-secretkeyref	immich/Deployment/immich-machine-l
 platform-baseline-env-secret-via-secretkeyref	immich/StatefulSet/immich-redis-master
 platform-baseline-env-secret-via-secretkeyref	karakeep/StatefulSet/web
 platform-baseline-env-secret-via-secretkeyref	keda/Deployment/keda-operator
-platform-baseline-env-secret-via-secretkeyref	mastra-factory/Deployment/mastra-factory
 platform-baseline-env-secret-via-secretkeyref	matrix/Job/matrix-synapse-check-config
 platform-baseline-env-secret-via-secretkeyref	matrix/StatefulSet/matrix-synapse-main
 platform-baseline-env-secret-via-secretkeyref	rustical-pilot/Deployment/rustical
