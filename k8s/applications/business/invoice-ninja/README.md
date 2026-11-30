@@ -22,7 +22,7 @@ Authority:
   The original upstream server **refuses startup** unless at least one
   `MCP_TOKEN_*` is configured, so removing the tokens without deactivating its
   Deployment would leave Invoice Ninja Degraded. Reactivate only with a
-  reviewed Mastra/OpenConnector identity, scoped bearer token and Cilium
+  reviewed OpenConnector consumer identity, scoped bearer token and Cilium
   ingress. Keep the Invoice Ninja API token separate from MCP client auth.
   No business database, volume, main application or backup is removed.
 

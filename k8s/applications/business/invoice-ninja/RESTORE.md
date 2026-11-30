@@ -28,7 +28,7 @@ review cluster-scoped PV metadata before using
 `--include-cluster-resources=true`.
 
 Measure free CPU, memory, ephemeral disk and Longhorn capacity immediately
-before the test. Preserve headroom for Mastra and Factory workloads. A restore
+before the test. Preserve headroom for the other workloads. A restore
 must not change their namespaces, PVCs, deployments or resource quotas.
 
 Exclude public routes and production credentials. Also verify isolation from

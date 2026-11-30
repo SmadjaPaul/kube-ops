@@ -7,13 +7,10 @@ kind: Kustomization
 # hermes-personal-tenants et l'Application personal-sparkyfitness sont geres par le root
 # (k8s/bootstrap/argocd-root), hors de ce rendu.
 resources:
-  - factory-platform
   - open-connector
   - agentgateway
   # PLT-339: Optio (MANDAT 30).
   - optio
-  - mastra-factory
-  - mastra-sandbox
   - matrix
   - fleet
   - rustical-pilot
