@@ -27,11 +27,12 @@
 # Entrees non relues depuis plus de RENDER_CACHE_TTL_DAYS (defaut 3) jours supprimees.
 #
 # Rejeu : un rendu qui echoue sur un incident reseau temporaire (chart Helm telecharge en
-# 500 depuis GitHub, timeout) est rejoue : le chart est retelecharge a chaque tentative,
-# un rendu rejoue n'a donc rien a nettoyer. RENDER_RETRY_ATTEMPTS = nombre total de
-# tentatives (defaut 3), RENDER_RETRY_DELAY_SECONDS = pause entre deux tentatives
-# (defaut 3). Une erreur de configuration (chart absent, kustomization invalide) n'est pas
-# rejouee : le message d'origine est rendu tel quel.
+# 500 depuis GitHub, timeout, « 618 jwt:expired » du CDN GitHub) est rejoue : le chart est
+# retelecharge a chaque tentative, un rendu rejoue n'a donc rien a nettoyer.
+# RENDER_RETRY_ATTEMPTS = nombre total de tentatives (defaut 3),
+# RENDER_RETRY_DELAY_SECONDS = pause entre deux tentatives (defaut 3). Une erreur de
+# configuration (chart absent, kustomization invalide) n'est pas rejouee : le message
+# d'origine est rendu tel quel.
 
 _rc_dir() { printf '%s\n' "${RENDER_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/kube-ops/render}"; }
 
@@ -85,10 +86,12 @@ _rc_lock() { # <fichier verrou> ; attente max ~15 min, verrou orphelin repris
 
 # Incident reseau temporaire pendant le rendu (chart Helm telecharge en 500 depuis
 # GitHub, timeout) : le rendu est rejoue. Les erreurs de configuration ne le sont pas.
+# « 618 jwt:expired » est la signature du CDN de github.com quand le jeton de signature
+# du lien de telecharge est expire : elle est temporaire comme les autres (2026-11-30).
 _rc_transient_render_error() { # <fichier stderr> : vrai si l'echec est un incident reseau
   local err=$1
   [[ -s $err ]] || return 1
-  grep -qiE '429 Too Many Requests|500 Internal Server Error|502 Bad Gateway|503 Service Unavailable|504 Gateway Timeout|TLS handshake timeout|i/o timeout|connection reset by peer|connection refused|unexpected EOF|no such host' "$err"
+  grep -qiE '429 Too Many Requests|500 Internal Server Error|502 Bad Gateway|503 Service Unavailable|504 Gateway Timeout|TLS handshake timeout|i/o timeout|connection reset by peer|connection refused|unexpected EOF|no such host|618 jwt:expired' "$err"
 }
 
 render_root() { # <racine> -> chemin du YAML rendu sur stdout ; code != 0 si le rendu echoue

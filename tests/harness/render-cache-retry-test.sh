@@ -8,6 +8,10 @@
 # trois controles de la CI (check:v1-contract, check:policy,
 # check:argo-project-namespaces) sont devenus rouges alors que le diff de la PR n'y
 # touchait rien. Le chart est retelecharge a chaque tentative : rejouer le rendu suffit.
+# Le meme jour, le CDN de github.com a repondu « 618 jwt:expired » (jeton de signature
+# expire) sur plusieurs charts et manifestes : cette signature n'etait pas dans la liste
+# des incidents transitoires, donc check:v1-contract est reste rouge sur la PR 2245 et sur
+# les trois derniers commits de main.
 #
 # Le rendu est simule par un faux `kustomize` dans le PATH : aucun reseau, aucune
 # ecriture dans le depot, aucun port fixe.
@@ -72,6 +76,12 @@ cat >"$test_tmp/permanent.err" <<'ERR'
 Error: no matches found for kind "ApplicationSet" in version "argoproj.io/v1alpha1"
 ERR
 
+# Le message reel de la CI du 2026-11-30 (CDN github.com : jeton de signature expire).
+cat >"$test_tmp/github-cdn.err" <<'ERR'
+Error: accumulating resources: accumulation err='accumulating resources from 'cloudnative-pg': '/home/runner/work/kube-ops/kube-ops/k8s/infrastructure/database/cloudnative-pg' must resolve to a file': recursed accumulation of path '/home/runner/work/kube-ops/kube-ops/k8s/infrastructure/database/cloudnative-pg': Error: failed to fetch https://github.com/cloudnative-pg/charts/releases/download/cloudnative-pg-v0.28.2/cloudnative-pg-0.28.2.tgz : 618 jwt:expired
+: unable to run: 'helm pull --untar --untardir /home/runner/work/kube-ops/kube-ops/k8s/infrastructure/database/cloudnative-pg/charts/cloudnative-pg-0.28.2 --repo https://cloudnative-pg.github.io/charts cloudnative-pg --version 0.28.2' with env=[HELM_CONFIG_HOME=/tmp/kustomize-helm-460466022/helm HELM_CACHE_HOME=/tmp/kustomize-helm-460466022/helm/.cache HELM_DATA_HOME=/tmp/kustomize-helm-460466022/helm/.data] (is 'helm' installed?): exit status 1
+ERR
+
 count_file="$test_tmp/kustomize.count"
 
 render() { # <racine> <nb echecs simules> <fichier d'erreur> ; stdout = chemin du rendu
@@ -119,5 +129,13 @@ if render k8s/app 99 "$test_tmp/transient.err" >/dev/null 2>"$test_tmp/err3"; th
   fail "reason=transient_never_clears_must_fail"
 fi
 [[ "$(calls)" == "3" ]] || fail "reason=unbounded_retry calls=$(calls) want=3"
+
+# --- 4. incident reseau du CDN github.com (« 618 jwt:expired ») : le rendu est rejoue --
+rm -rf "$test_tmp/cache"
+: >"$count_file"
+out="$(render k8s/app 1 "$test_tmp/github-cdn.err" 2>"$test_tmp/err4")" ||
+  fail "reason=github_cdn_error_not_retried stderr=$(cat "$test_tmp/err4")"
+[[ -s $out ]] || fail "reason=no_rendered_file"
+[[ "$(calls)" == "2" ]] || fail "reason=unexpected_calls want=2 got=$(calls)"
 
 printf '%s\n' 'RENDER_CACHE_RETRY_TEST=PASS'
