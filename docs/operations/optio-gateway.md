@@ -23,7 +23,7 @@ Ne jamais écrire, afficher ni committer une valeur de secret (clé, jeton, en-t
 ## Tâches Pi : clé `optio-pi` (PLT-542)
 
 - Clé virtuelle `optio-pi` (`k8s/applications/platform/agentgateway/optio-pi-key.yaml`), générée dans le
-  cluster. Alias admis : `text/strong` seul. Budget : 5 000 000 tokens par 24 h, blocage au dépassement.
+  cluster. Alias admis : `text/strong` seul. Budget : 60 000 000 tokens par 24 h, blocage au dépassement.
   `code/frontier` est refusé : un ticket `agent:opus` reste sur Claude Code.
 - `optio-secret-sync` l'écrit dans la ligne privée `OPENAI_API_KEY` (le nom que le sélecteur de
   credential Pi d'Optio 0.26.4 accepte). Le journal du Job donne `credential=secret:<uuid>` : cet
