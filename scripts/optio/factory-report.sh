@@ -22,12 +22,13 @@
 #
 # PLT-642 : le bilan hebdomadaire. L'option --weekly rend, sur sept jours par
 # défaut, ce qui a bloqué la factory : les échecs par cause (quota, budget de
-# requêtes, pod en panne, outil absent, accès refusé, PR bloquée), les tickets
-# clos sur preuve (une PR mergée) et les tickets revenus (une tâche réussie
-# puis une tâche en échec, ou une reprise « tentative N »). Une cause
-# récurrente donne un seul ticket à ouvrir. Le bilan est déterministe comme
-# le rapport : aucun modèle, chaque cause est reconnue par un motif fixe, dans
-# un ordre fixe ; ce qui n'est pas dans l'API n'est pas dans le bilan.
+# requêtes, pod en panne, outil absent, agent arrêté sans PR, délai dépassé,
+# accès refusé, PR bloquée), les tickets clos sur preuve (une PR mergée) et les
+# tickets revenus (une tâche réussie puis une tâche en échec, ou une reprise
+# « tentative N »). Une cause récurrente donne un seul ticket à ouvrir. Le
+# bilan est déterministe comme le rapport : aucun modèle, chaque cause est
+# reconnue par un motif fixe, dans un ordre fixe ; ce qui n'est pas dans l'API
+# n'est pas dans le bilan.
 #
 # Usage :
 #   bash scripts/optio/factory-report.sh [--hours N] [--input FILE]
@@ -71,6 +72,9 @@ readonly DEFAULT_API_URL="http://optio-api.optio.svc.cluster.local:4000"
 readonly DEFAULT_HOURS=24
 readonly WEEKLY_HOURS=168
 readonly TASK_LIMIT=200
+# PLT-642 : le seuil de récurrence est celui d'optio-triage (RECURRING_MIN) :
+# une cause vue ce nombre de fois sur sept jours va dans un ticket unique.
+readonly RECURRING_MIN=3
 readonly SUMMARY_MAX=120
 readonly TITLE_MAX=60
 
@@ -352,27 +356,33 @@ def attempt_of($title):
 
 # PLT-642 : la cause d'un blocage. L'ordre est fixe : le premier motif qui
 # correspond gagne ; un motif qui ne correspond pas laisse la tâche « non
-# classée » plutôt qu'une cause inventée.
-def cause_of($reason; $checks):
-  (if ($reason | test("usage limit|\\bquota\\b|(^|[^0-9a-z])429([^0-9a-z]|$)|rate limit|too many requests"; "i"))
+# classée » plutôt qu'une cause inventée. Les motifs sont ceux d'optio-triage
+# (scripts/optio/triage.py) : le bilan et le ticket unique des causes
+# récurrentes comptent les mêmes échecs.
+def cause_of($reason; $checks; $conflict):
+  (if ($reason | test("usage limit|(^|[^0-9a-z])429([^0-9a-z]|$)|rate limit|too many requests|\\bquota\\b"; "i"))
    then "quota"
-   elif ($reason | test("\\bbudget\\b|request limit|request budget|turn limit|budget de requ"; "i"))
+   elif ($reason | test("error_max_turns|\\bbudget\\b|request limit|request budget|turn limit"; "i"))
    then "budget de requêtes"
-   elif ($reason | test("permission denied|access denied|\\bforbidden\\b|\\bunauthorized\\b|\\b401\\b|\\b403\\b|refused|token expired"; "i"))
-   then "accès refusé"
-   elif ($reason | test("\\bpr\\b|pull request|merge conflict|\\bconflict\\b|checks? failing|ci_failing|ci failing|blocked|scope hold"; "i"))
-   then "PR bloquée"
-   elif ($reason | test("\\bpod\\b|container|crash|\\boom\\b|out of memory|evict|imagepullback|terminated"; "i"))
+   elif ($reason | test("Timed out waiting for pod|Pod needs recovery|Pod is recovering|\\bpod\\b|container|crash|\\boom\\b|out of memory|evict|imagepullback|terminated"; "i"))
    then "pod en panne"
    elif ($reason | test("command not found|not installed|no such file|executable not found|unknown command"; "i"))
    then "outil absent"
-   elif ($checks == "failing") then "PR bloquée"
+   elif ($reason | test("did not open a pull request"; "i"))
+   then "agent arrêté sans PR"
+   elif ($reason | test("timed? ?out|timeout"; "i"))
+   then "délai dépassé"
+   elif ($reason | test("permission denied|access denied|\\bforbidden\\b|\\bunauthorized\\b|\\b401\\b|\\b403\\b|token expired|refused"; "i"))
+   then "accès refusé"
+   elif ($reason | test("\\bpr\\b|pull request|merge conflict|\\bconflict\\b|checks? failing|ci_failing|ci failing|blocked|scope hold"; "i"))
+   then "PR bloquée"
+   elif ($checks == "failing" or $checks == "conflicts" or $conflict) then "PR bloquée"
    else "non classée" end);
 
 # L'ordre d'affichage des causes : celui de la consigne, « non classée » en
 # dernier.
 def cause_rank($cause):
-  (["quota", "budget de requêtes", "pod en panne", "outil absent", "accès refusé", "PR bloquée", "non classée"]
+  (["quota", "budget de requêtes", "pod en panne", "outil absent", "agent arrêté sans PR", "délai dépassé", "accès refusé", "PR bloquée", "non classée"]
    | index($cause)) as $i
   | (if $i == null then 99 else $i end);
 
@@ -412,13 +422,19 @@ def norm_task:
   | (($t.inputTokens? // null) | as_int) as $in
   | (($t.outputTokens? // null) | as_int) as $out
   | (($t.costUsd? // "") | norm_text | one_line) as $cost
-  | (($t.errorMessage? // "") | norm_text | one_line) as $reason
+  # PLT-642 : le motif est une catégorie, jamais la fin de stderr : la queue
+  # « Agent stderr » est retirée et le motif est tronqué (comme dispatch.sh).
+  # split d'une chaîne vide rend un tableau vide : la première part vaut null,
+  # jamais une erreur.
+  | (((($t.errorMessage? // "") | norm_text | split("Agent stderr")[0]) // "")
+     | one_line | .[0:300]) as $reason
   | (($t.resultSummary? // "") | norm_text | one_line) as $summary
   | (($t | ticket_of) | one_line) as $ticket
   | (($t | pr_of) | one_line) as $pr
   | (($t.agentType? // "") | norm_text | one_line) as $agent
   | (($t.prState? // "") | norm_text | one_line | lc) as $prstate
   | (($t.prChecksStatus? // "") | norm_text | one_line | lc) as $checks
+  | (($t.conflicts? // false) | norm_text | one_line | lc) as $conflict
   | (($t.title? // "") | norm_text | one_line) as $title
   | {
       title: (if $title == "" then "inconnu" else ($title | md_cell) end),
@@ -436,6 +452,7 @@ def norm_task:
       agent: (if $agent == "" then "inconnu" else $agent end),
       prState: (if $prstate == "" then "inconnu" else $prstate end),
       checks: (if $checks == "" then "inconnu" else $checks end),
+      conflict: (if $conflict == "true" then true else false end),
       attempt: (attempt_of($title)),
       failed: ($state == "failed"),
       tokensNum: (if $in == null or $out == null then null else ($in + $out) end),
@@ -550,12 +567,14 @@ def task_list:
                     + " | " + .cost + " | " + .activity + " |"))
       end) + $ticket_lines) as $task_lines
 # PLT-642 : le bilan hebdomadaire. Un blocage est une tâche en échec, une
-# tâche qui attend, ou une PR dont les checks échouent.
+# tâche qui attend, une PR dont les checks échouent ou une PR en conflit.
 | ([$ordered[]
-   | select((.state == "failed") or (.state == "needs_attention") or (.checks == "failing"))
-   | . + {cause: (cause_of(.reason; .checks))}]) as $blocked
+   | select((.state == "failed") or (.state == "needs_attention")
+            or (.checks == "failing") or (.checks == "conflicts") or .conflict)
+   | . + {cause: (cause_of(.reason; .checks; .conflict))}]) as $blocked
 | ($blocked | group_by(.cause)
-   | map({cause: .[0].cause, tasks: length, tickets: ([.[] | .ticket] | unique)})
+   | map({cause: .[0].cause, tasks: length, tickets: ([.[] | .ticket] | unique | sort),
+          recurring: (length >= $recurring_min)})
    | sort_by(cause_rank(.cause))) as $causes
 # Les tickets, groupés : une PR mergée est la preuve qu'un ticket est clos,
 # une tâche réussie puis une tâche en échec (ou une reprise) dit qu'un ticket
@@ -565,11 +584,15 @@ def task_list:
    | map(sort_by([-(.epoch // 0), .title]) as $ts
         | ([$ts[1:][] | select((.state == "completed") or (.prState == "merged"))] | length) as $before
         | ([$ts[] | select(.attempt > 1)] | length) as $resumed
+        # Le motif du ticket est celui de son dernier échec, pas celui d'une
+        # reprise réussie.
+        | ([$ts[] | select((.state == "failed") or (.state == "needs_attention"))]
+           | sort_by([-(.epoch // 0), .title]) | .[0].reason) as $reason
         | {ticket: $ts[0].ticket,
            pr: (([$ts[] | select(.prState == "merged") | .pr] | unique) | join(", ")),
            merged: ([$ts[] | select(.prState == "merged")] | length),
            attempts: ($ts | length),
-           lastReason: $ts[0].reason,
+           lastReason: (if $reason == null then $ts[0].reason else $reason end),
            returned: (((($ts[0].state == "failed") or ($ts[0].state == "needs_attention"))
                        and ($before > 0)) or ($resumed > 0))})) as $tickets
 | (if $weekly == true then
@@ -585,17 +608,22 @@ def task_list:
        "- Tickets clos sur preuve : " + ([$tickets[] | select(.merged > 0)] | length | tostring),
        "- Tickets sans preuve de merge : " + ([$tickets[] | select(.merged == 0)] | length | tostring),
        "- Tickets revenus : " + ([$tickets[] | select(.returned)] | length | tostring),
+       "- Causes récurrentes : " + ([$causes[] | select(.recurring)] | length | tostring)
+         + " (un seul ticket)",
        "",
        "## Blocages par cause",
        ""]
       + (if ($causes | length) == 0
          then ["Aucun blocage sur la période."]
-         else ["| Cause | Tâches | Tickets | Ticket à ouvrir |", "|---|---|---|---|"]
+         else ["| Cause | Tâches | Tickets | Récurrente |", "|---|---|---|---|"]
               + ($causes
                  | map("| " + .cause + " | " + (.tasks | tostring) + " | "
-                       + (.tickets | join(", ")) + " | 1 |"))
+                       + (.tickets | join(", ")) + " | "
+                       + (if .recurring then "oui" else "non" end) + " |"))
          end)
-      + ["", "Une cause récurrente donne un seul ticket : une tâche répétée n'ouvre pas de ticket de plus.", ""]
+      + ["", "Une cause récurrente donne un seul ticket : les causes vues "
+         + ($recurring_min | tostring) + " fois ou plus sur la période vont dans le ticket unique "
+         + "« Factory Optio : causes d'échec récurrentes » que tient optio-triage, pas un ticket par tâche.", ""]
       + ["## Blocages", ""]
       + (if ($blocked | length) == 0
          then ["Aucun blocage sur la période."]
@@ -636,6 +664,7 @@ render_report() {
     --argjson summary_max "$SUMMARY_MAX" \
     --argjson by_ticket "$by_ticket" \
     --argjson weekly "$weekly" \
+    --argjson recurring_min "$RECURRING_MIN" \
     --argjson requests "$requests_json" \
     --arg source "$source" \
     "$jq_program" "$file"; then

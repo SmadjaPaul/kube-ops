@@ -57,6 +57,7 @@ Les volumes d'agents sont supprimés avec leur StatefulSet (PLT-516,
 `OptioAgentSlotsStuck` (plus de place depuis 3 h). Preuve STATIC : valeurs lues dans Git, cluster non vérifié.
 
 Le bilan hebdomadaire (`bash scripts/optio/factory-report.sh --weekly`, voir
-`docs/operations/optio-factory-report.md`) classe les blocages de la factory par cause : un quota de
-requêtes atteint par l'agent y apparaît en cause `quota`, avec le nombre de tâches et de tickets touchés.
-Une cause récurrente donne un seul ticket à ouvrir, que la fiche de capacité suit d'une semaine à l'autre.
+`docs/operations/optio-factory-report.md`) classe les blocages de la factory par cause : un quota atteint
+y apparaît en cause `quota`, un budget de requêtes épuisé en cause `budget de requêtes`, avec le nombre de
+tâches et de tickets touchés. Une cause récurrente donne un seul ticket à ouvrir, que la fiche de capacité
+suit d'une semaine à l'autre.

@@ -5,8 +5,11 @@
   {"id": "w-pr", "title": "[PLT-642] La CI est rouge", "state": "needs_attention", "ticketExternalId": "PLT-642", "prNumber": 2231, "prState": "open", "prChecksStatus": "failing", "errorMessage": "ci_failing_needs_attention", "updatedAt": "2026-11-23T11:00:00.000Z"},
   {"id": "w-tool", "title": "[PLT-643] L'outil manque", "state": "failed", "ticketExternalId": "PLT-643", "errorMessage": "helm: command not found", "updatedAt": "2026-11-24T11:00:00.000Z"},
   {"id": "w-pod", "title": "[PLT-644] Le pod est mort", "state": "failed", "ticketExternalId": "PLT-644", "errorMessage": "pod optio-agent-xyz crashed", "updatedAt": "2026-11-25T11:00:00.000Z"},
-  {"id": "w-denied", "title": "[PLT-645] Accès refusé", "state": "failed", "ticketExternalId": "PLT-645", "errorMessage": "permission denied reading the secret", "updatedAt": "2026-11-26T11:00:00.000Z"},
-  {"id": "w-budget", "title": "[PLT-646] Budget de requêtes atteint", "state": "failed", "ticketExternalId": "PLT-646", "errorMessage": "request budget exceeded", "updatedAt": "2026-11-27T11:00:00.000Z"},
-  {"id": "w-unknown", "title": "[PLT-647] Cause inconnue", "state": "failed", "ticketExternalId": "PLT-647", "errorMessage": "boom", "updatedAt": "2026-11-28T11:00:00.000Z"},
+  {"id": "w-pod-infra", "title": "[PLT-644] Le pod ne répond plus", "state": "failed", "ticketExternalId": "PLT-644", "errorMessage": "Timed out waiting for pod optio-agent-abc: connect: connection refused", "updatedAt": "2026-11-26T11:00:00.000Z"},
+  {"id": "w-denied", "title": "[PLT-645] Accès refusé", "state": "failed", "ticketExternalId": "PLT-645", "errorMessage": "permission denied reading the secret", "updatedAt": "2026-11-27T11:00:00.000Z"},
+  {"id": "w-budget", "title": "[PLT-646] Budget de requêtes atteint", "state": "failed", "ticketExternalId": "PLT-646", "errorMessage": "error_max_turns", "updatedAt": "2026-11-28T11:00:00.000Z"},
+  {"id": "w-nopr", "title": "[PLT-648] L'agent n'a pas ouvert de PR", "state": "failed", "ticketExternalId": "PLT-648", "errorMessage": "did not open a pull request", "updatedAt": "2026-11-28T12:00:00.000Z"},
+  {"id": "w-unknown", "title": "[PLT-647] Cause inconnue", "state": "failed", "ticketExternalId": "PLT-647", "errorMessage": "échec inattendu du runner\nAgent stderr: sortie brute de l'agent", "updatedAt": "2026-11-28T13:00:00.000Z"},
+  {"id": "w-conflict", "title": "[PLT-649] La PR est en conflit", "state": "pr_opened", "ticketExternalId": "PLT-649", "prNumber": 2232, "prState": "open", "prChecksStatus": "conflicts", "updatedAt": "2026-11-28T14:00:00.000Z"},
   {"id": "w-returned", "title": "[PLT-640] Un ticket clos", "state": "failed", "ticketExternalId": "PLT-640", "errorMessage": "agent_crashed", "updatedAt": "2026-11-29T11:00:00.000Z"}
 ]

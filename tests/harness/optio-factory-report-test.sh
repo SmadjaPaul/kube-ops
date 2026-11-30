@@ -527,27 +527,36 @@ cases=$((cases + 1))
 run_report --weekly --input "$fixture_dir/tasks-weekly.json" --hours 1000000
 expect_rc 0 weekly
 expect_contains "# Bilan hebdomadaire Optio — 1000000 h" weekly
-expect_contains "- Tâches : 10" weekly
-expect_contains "- Blocages : 9" weekly
+expect_contains "- Tâches : 13" weekly
+expect_contains "- Blocages : 12" weekly
 expect_contains "- Tickets clos sur preuve : 1" weekly
-expect_contains "- Tickets sans preuve de merge : 7" weekly
+expect_contains "- Tickets sans preuve de merge : 9" weekly
 expect_contains "- Tickets revenus : 2" weekly
 # Les causes, dans un ordre fixe : le premier motif qui correspond gagne.
-expect_contains "| quota | 2 | PLT-641 | 1 |" weekly
-expect_contains "| budget de requêtes | 1 | PLT-646 | 1 |" weekly
-expect_contains "| pod en panne | 2 | PLT-640, PLT-644 | 1 |" weekly
-expect_contains "| outil absent | 1 | PLT-643 | 1 |" weekly
-expect_contains "| accès refusé | 1 | PLT-645 | 1 |" weekly
-expect_contains "| PR bloquée | 1 | PLT-642 | 1 |" weekly
-expect_contains "| non classée | 1 | PLT-647 | 1 |" weekly
+expect_contains "| quota | 2 | PLT-641 | non |" weekly
+expect_contains "| budget de requêtes | 1 | PLT-646 | non |" weekly
+# Un délai d'attente du pod reste une panne de pod, même quand le motif dit
+# « connection refused ».
+expect_contains "| pod en panne | 3 | PLT-640, PLT-644 | oui |" weekly
+expect_contains "| outil absent | 1 | PLT-643 | non |" weekly
+expect_contains "| agent arrêté sans PR | 1 | PLT-648 | non |" weekly
+expect_contains "| accès refusé | 1 | PLT-645 | non |" weekly
+# Une PR dont les checks échouent et une PR en conflit sont des PR bloquées.
+expect_contains "| PR bloquée | 2 | PLT-642, PLT-649 | non |" weekly
+expect_contains "| non classée | 1 | PLT-647 | non |" weekly
 # Une cause récurrente donne un seul ticket.
 expect_contains "Une cause récurrente donne un seul ticket" weekly
+expect_contains "- Causes récurrentes : 1 (un seul ticket)" weekly
 # Un ticket clos sur preuve : la PR mergée fait preuve.
 expect_contains "- PLT-640 (#2230)" weekly
 # Un ticket revenu : une réussite puis un échec, ou une reprise.
 expect_contains "## Tickets revenus" weekly
 expect_contains "- PLT-640 (#2230) — 2 tâches, motif : agent_crashed" weekly
 expect_contains "- PLT-641 — 2 tâches, motif : 429 Too Many Requests" weekly
+# Le motif publié s'arrête avant la sortie brute de l'agent.
+expect_contains "- PLT-647 — non classée — échec inattendu du runner" weekly
+expect_missing "Agent stderr" weekly
+expect_missing "sortie brute de l'agent" weekly
 cases=$((cases + 1))
 
 # La période par défaut du bilan hebdomadaire est une semaine.
@@ -578,8 +587,8 @@ RC=0
 PATH="$jq16_bin:$PATH" bash "$script" --weekly --input "$fixture_dir/tasks-weekly.json" \
   --hours 1000000 >"$tmp/out" 2>"$tmp/err" || RC=$?
 [[ "$RC" == "0" ]] || fail "reason=unexpected_rc case=jq16-weekly got=$RC err=$(tr '\n' ' ' <"$tmp/err")"
-expect_contains "| quota | 2 | PLT-641 | 1 |" jq16-weekly
-expect_contains "- Tâches : 10" jq16-weekly
+expect_contains "| quota | 2 | PLT-641 | non |" jq16-weekly
+expect_contains "- Tâches : 13" jq16-weekly
 # La reprise « (tentative N) » est lue de la même façon par jq 1.6.
 expect_contains "- Tickets revenus : 2" jq16-weekly
 cases=$((cases + 1))

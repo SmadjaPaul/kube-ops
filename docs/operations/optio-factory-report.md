@@ -11,6 +11,7 @@ tâche. `--weekly` rend le bilan hebdomadaire des blocages (PLT-642), pas le rap
 ```bash
 bash scripts/optio/factory-report.sh                     # 24 h, l'API Optio
 bash scripts/optio/factory-report.sh --hours 168         # sept jours
+bash scripts/optio/factory-report.sh --weekly            # bilan hebdomadaire (PLT-642)
 bash scripts/optio/factory-report.sh --input tasks.json  # relecture locale, hors réseau
 ```
 
@@ -122,37 +123,59 @@ Source : API Optio — GET /api/tasks?limit=200 (lecture seule)
 
 ## Résumé
 
-- Tâches : 10
-- Blocages : 9
+- Tâches : 13
+- Blocages : 12
 - Tickets clos sur preuve : 1
-- Tickets sans preuve de merge : 7
+- Tickets sans preuve de merge : 9
 - Tickets revenus : 2
+- Causes récurrentes : 1 (un seul ticket)
 
 ## Blocages par cause
 
-| Cause | Tâches | Tickets | Ticket à ouvrir |
+| Cause | Tâches | Tickets | Récurrente |
 |---|---|---|---|
-| quota | 2 | PLT-641 | 1 |
-| pod en panne | 2 | PLT-640, PLT-644 | 1 |
+| quota | 2 | PLT-641 | non |
+| budget de requêtes | 1 | PLT-646 | non |
+| pod en panne | 3 | PLT-640, PLT-644 | oui |
+| outil absent | 1 | PLT-643 | non |
+| agent arrêté sans PR | 1 | PLT-648 | non |
+| accès refusé | 1 | PLT-645 | non |
+| PR bloquée | 2 | PLT-642, PLT-649 | non |
+| non classée | 1 | PLT-647 | non |
 
-Une cause récurrente donne un seul ticket : une tâche répétée n'ouvre pas de ticket de plus.
+Une cause récurrente donne un seul ticket : les causes vues 3 fois ou plus sur la période vont dans le
+ticket unique « Factory Optio : causes d'échec récurrentes » que tient optio-triage, pas un ticket par
+tâche.
 ```
+
+Le bilan liste ensuite chaque blocage (ticket, PR, cause, motif), les tickets clos sur preuve, les tickets
+sans preuve de merge et les tickets revenus.
 
 ### Les causes
 
 | Cause | Motifs lus dans le motif de la tâche |
 |---|---|
-| `quota` | `usage limit`, `quota`, `429`, `rate limit`, `too many requests` |
-| `budget de requêtes` | `budget`, `request limit`, `request budget`, `turn limit` |
-| `pod en panne` | `pod`, `container`, `crash`, `oom`, `out of memory`, `evict`, `terminated` |
-| `outil absent` | `command not found`, `not installed`, `no such file`, `executable not found` |
-| `accès refusé` | `permission denied`, `access denied`, `forbidden`, `unauthorized`, `401`, `403`, `refused` |
-| `PR bloquée` | `pr`, `pull request`, `merge conflict`, `checks failing`, `ci_failing`, `blocked` |
+| `quota` | `usage limit`, `429`, `rate limit`, `too many requests`, `quota` |
+| `budget de requêtes` | `error_max_turns`, `budget`, `request limit`, `request budget`, `turn limit` |
+| `pod en panne` | `Timed out waiting for pod`, `Pod needs recovery`, `Pod is recovering`, `pod`, `container`, `crash`, `oom`, `out of memory`, `evict`, `imagepullback`, `terminated` |
+| `outil absent` | `command not found`, `not installed`, `no such file`, `executable not found`, `unknown command` |
+| `agent arrêté sans PR` | `did not open a pull request` |
+| `délai dépassé` | `timed out`, `timeout` |
+| `accès refusé` | `permission denied`, `access denied`, `forbidden`, `unauthorized`, `401`, `403`, `token expired`, `refused` |
+| `PR bloquée` | `pr`, `pull request`, `merge conflict`, `conflict`, `checks failing`, `ci_failing`, `blocked`, `scope hold` |
 | `non classée` | aucun motif : la tâche est comptée et montrée, jamais rangée dans une cause inventée |
 
 Les motifs sont lus dans l'`errorMessage` de la tâche, sans distinction de casse. L'ordre est fixe : le
-premier motif qui correspond gagne. Une tâche dont les checks échouent et dont le motif est inconnu est
-rangée en `PR bloquée`.
+premier motif qui correspond gagne. Les motifs communs sont ceux d'`optio-triage`
+(`scripts/optio/triage.py`) : le bilan et le ticket unique des causes récurrentes classent un échec de la
+même façon ; le bilan y ajoute les causes qu'optio-triage ne suit pas. L'ordre a des conséquences, et
+elles sont voulues :
+
+- un délai d'attente de pod qui finit par « connection refused » est une **panne de pod**, pas un accès
+  refusé ;
+- `did not open a pull request` est un **agent arrêté sans PR**, pas une PR bloquée ;
+- une tâche dont les checks échouent (`prChecksStatus: failing`) ou dont la PR est en conflit
+  (`prChecksStatus: conflicts`, `conflicts`) est une **PR bloquée**, même quand son motif est inconnu.
 
 ### Clos sur preuve, revenus, un seul ticket
 
@@ -160,8 +183,12 @@ rangée en `PR bloquée`.
   Le bilan liste aussi les tickets sans preuve de merge.
 - **Un ticket est revenu** quand une tâche réussie (terminée, ou PR mergée) est suivie d'une tâche en
   échec, ou quand une de ses tâches porte une reprise (`(tentative N)`).
-- **Une cause récurrente donne un seul ticket** : la colonne « Ticket à ouvrir » vaut 1 quelle que soit la
-  répétition. Le même ticket suit la cause d'une semaine à l'autre.
+- **Les compteurs se recouvrent** : un ticket revenu peut être clos sur preuve (un ticket mergé puis
+  repris). Le bilan donne les deux listes, pas deux découpages exclusifs.
+- **Une cause récurrente donne un seul ticket** : une cause vue 3 fois ou plus sur la période (le seuil
+  d'`optio-triage`) porte la mention « récurrente » et va dans le ticket unique « Factory Optio : causes
+  d'échec récurrentes » que tient `optio-triage`, pas un ticket par tâche. Le même ticket suit la cause
+  d'une semaine à l'autre.
 
 ## Règles de lecture
 
@@ -174,6 +201,9 @@ rangée en `PR bloquée`.
 - **La période** est filtrée sur la dernière activité connue de la tâche (`updatedAt`, sinon `createdAt`).
   Une tâche sans horodatage lisible est conservée : son activité est inconnue, pas absente.
 - **Les lignes sont triées** par dernière activité décroissante.
+- **Le motif s'arrête avant la sortie brute de l'agent** : la queue « Agent stderr » de l'`errorMessage` est
+  retirée et le motif est tronqué à 300 caractères, comme `dispatch.sh`. Le motif publié est une catégorie,
+  pas une trace : le bilan hebdomadaire s'y fie pour classer la cause.
 - **Aucun résumé n'est inventé.** Le rapport ne lit que des champs de l'API : pas de modèle, donc pas
   d'interprétation.
 
@@ -184,9 +214,10 @@ rangée en `PR bloquée`.
 (compteurs, liste `needs_attention`, ligne par tâche, échappement Markdown, résumé tronqué), les champs
 absents, la forme `{"tasks": [...]}`, le filtrage par période, l'appel API (une seule requête GET, aucun
 jeton dans la sortie ni dans la ligne de commande), les tableaux par ticket et par type d'agent, la lecture
-des journaux pour les requêtes au modèle, le bilan hebdomadaire (PLT-642 : échecs par cause, tickets clos
-sur preuve, tickets revenus, une cause récurrente donne un seul ticket), l'erreur d'API et la compatibilité
-jq 1.6.
+des journaux pour les requêtes au modèle, le bilan hebdomadaire (PLT-642 : échecs par cause selon la
+taxonomie d'`optio-triage`, une PR en conflit comptée comme blocage, un motif censuré avant la sortie
+brute de l'agent, tickets clos sur preuve, tickets revenus, une cause récurrente donne un seul ticket),
+l'erreur d'API et la compatibilité jq 1.6.
 
 ## Limites acceptées
 
