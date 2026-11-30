@@ -38,6 +38,12 @@ supprime rien, ne merge rien et n'écrit rien dans Optio (requêtes `GET` seulem
 2. **Orphelins** — ticket In Progress sans PR ni tâche active, avec un verrou `wip:*` et aucune activité depuis
    3 h (Atlas `policies/coordination.md`), ou sans assigné ni verrou depuis 24 h : retour en Todo, assigné et
    verrou `wip:claude-*` retirés. Un ticket assigné sans verrou n'est pas touché.
+   **Tâches finies sans PR** (PLT-533) — ticket `wip:optio` dont toutes les tâches `[ID]…` sont finies sans PR
+   (`needs_attention`, ou `failed` d'un agent Pi) : commentaire `reprise <tâche>` daté avec la catégorie de la
+   cause (quota, budget de requêtes, panne de pod, agent arrêté sans PR, délai, autre), ticket remis en Todo et
+   verrous `wip:claude-*` retirés, sans attendre 3 h ; le dispatch crée la tentative suivante. Après 2 tentatives
+   hors quota (6 tâches au total) : commentaire `tentatives épuisées <tâche>` avec le geste attendu et label
+   `Needs-operator`. Un ticket assigné ou déjà bloqué n'est pas touché ; chaque commentaire n'est posté qu'une fois.
 3. **Candidats** — Backlog ou Todo, sans assigné, sans `wip:*`, sans `Needs-operator`, `Différé`, `Attend:*` ni
    `Research`, sans bloqueur ouvert, sans sous-ticket ouvert, sans tâche Optio à son nom, et pas déjà jugé.
    Ordre : priorité Linear, palier, nombre de tickets débloqués, ancienneté (Atlas `priorities.yaml`).

@@ -236,6 +236,13 @@ tâches créées à la main ni le triage. Retour arrière : revert du commit.
    son ticket reçoit un commentaire, une seule fois. Le nombre de reprises est le plus grand de `retryCount` et du nombre d'événements `user_retry`
    (`GET /api/tasks/:id/events`) : Optio v0.26.4 n'incrémente pas `retryCount` pour une tâche de dépôt. Sans
    historique lisible, aucune reprise. L'état de la tâche et des PR est relu avant la reprise.
+   **Reprise bornée (PLT-533)** — une tâche de ticket finie sans PR que cette règle ne reprend pas
+   (`needs_attention`, ou `failed` d'un agent Pi) n'enterre plus le ticket : quand toutes ses tâches `[ID]…` sont
+   dans ce cas, sans reprise en attente ni tâche de vérification, le sélecteur crée `[ID] <titre> (tentative N)`.
+   Deux tentatives au plus hors échecs de quota (`usage limit`, `429`), six tâches au total ; au-delà :
+   `tentatives épuisées`, aucune création. Le triage horaire libère le ticket (Todo, commentaire daté avec la
+   catégorie de la cause, jamais un extrait de journal) et, au plafond, pose `Needs-operator` avec le geste attendu
+   ([optio-triage.md](optio-triage.md)).
 7. **Les consignes** — recopiées mot pour mot depuis `docs/operations/optio-intake.md` : la consigne de code
    (avec `(IDENTIFIANT)` remplacé par l'identifiant du ticket), la consigne REVUE, la consigne CORRECTION, la
    consigne AUTRE-DEPOT, la consigne REPRISE, la consigne SANS-MERGE, la consigne REPRISE-SANS-MERGE et la

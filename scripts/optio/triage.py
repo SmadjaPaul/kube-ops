@@ -69,6 +69,18 @@ PR_URL = re.compile(r"^https://github\.com/([^/]+)/([^/]+)/pull/(\d+)$", re.I)
 TICKET_ID = re.compile(r"(?<![A-Za-z0-9])((?:PLT|PRD)-\d+)(?![0-9])", re.I)
 TAGGED_ID = re.compile(r"[\(\[]((?:PLT|PRD)-\d+)[\)\]]", re.I)
 CITING_ID = re.compile(r"(?:fixes|closes|resolves|part of|refs?|contributes to)[ \t:]+\[?((?:PLT|PRD)-\d+)(?![0-9])", re.I)
+# PLT-533: bounded retry of a ticket whose tasks end without a pull request. Same limits as select-actions.sh.
+MAX_TICKET_ATTEMPTS = 2
+MAX_TICKET_TASKS = 6
+QUOTA_ERROR = re.compile(r"usage limit|(?:^|[^0-9A-Za-z])429(?:[^0-9A-Za-z]|$)", re.I)
+# The cause is a category, never a log excerpt: the task logs are untrusted and may hold a value.
+CAUSES = (
+    ("quota du modèle (429)", QUOTA_ERROR),
+    ("budget de requêtes épuisé (error_max_turns)", re.compile(r"error_max_turns")),
+    ("panne de pod", re.compile(r"Timed out waiting for pod|Pod needs recovery|Pod is recovering", re.I)),
+    ("agent arrêté sans PR", re.compile(r"did not open a pull request", re.I)),
+    ("délai dépassé", re.compile(r"timed? ?out|timeout", re.I)),
+)
 MAX_BODY_READS = 20  # anonymous GitHub reads per pass (60 per hour for the whole egress address)
 
 ISSUES_QUERY = """query OptioTriage($after: String) {
@@ -180,6 +192,18 @@ def order_key(issue):
     priority = issue.get("priority") or 0
     return (priority if priority in (1, 2, 3, 4) else 5, palier_rank(issue),
             -unblocks(issue), issue.get("createdAt") or "", issue["identifier"])
+
+
+def failure_cause(task):
+    message = str(task.get("errorMessage") or "").split("Agent stderr")[0]
+    return next((name for name, pattern in CAUSES if pattern.search(message)), "autre : lire la session Optio")
+
+
+def dead_task(task):
+    """A ticket task ended without a pull request that the dispatch does not retry itself (select-actions.sh)."""
+    state = (task.get("state") or "").lower()
+    return (not task.get("prUrl") and not task.get("prNumber")
+            and (state == "needs_attention" or (state == "failed" and (task.get("agentType") or "").lower() == "pi")))
 
 
 def triage_comments(issue):
@@ -315,7 +339,10 @@ class Triage:
             json.dump({"data": {"issues": {"nodes": simulated}}}, handle)
         with open(work_file, "w", encoding="utf-8") as handle:
             json.dump([{"name": t.get("title") or "", "state": t.get("state") or "",
-                        "repoUrl": t.get("repoUrl") or ""} for t in self.tasks], handle)
+                        "repoUrl": t.get("repoUrl") or "", "prUrl": t.get("prUrl") or "",
+                        "prNumber": t.get("prNumber"), "agentType": t.get("agentType") or "",
+                        "errorMessage": str(t.get("errorMessage") or "").split("Agent stderr")[0][:300]}
+                       for t in self.tasks], handle)
         result = subprocess.run(
             ["bash", self.selector, "--linear", linear_file, "--work", work_file, "--slots", "0",
              "--repos", ",".join(self.repos)],
@@ -591,6 +618,9 @@ class Triage:
             return self.leave_remainder(issue, attachment, sha, started) or wrote
         if wrote:
             return True
+        retried = self.bounded_retry(issue, started)
+        if retried is not None:
+            return retried
         if not started or any(is_blocking_label(name) for name in names):
             return False
         claims = [label for label in nodes(issue.get("labels")) if label["name"].startswith("wip:")]
@@ -620,6 +650,60 @@ class Triage:
         self.touched.add(identifier)
         self.log(identifier, "orphelin remis en Todo")
         return True
+
+    def bounded_retry(self, issue, started):
+        """PLT-533: every task of the ticket ended without a pull request. The ticket is released with a dated
+        comment (cause category only) and the dispatch makes a new attempt « (tentative N) »; after 2 attempts
+        outside quota failures (6 tasks in all) it waits for Paul: Needs-operator and the expected action.
+        None when the rule does not apply; each comment is posted once (key = task id)."""
+        identifier, names = issue["identifier"], label_names(issue)
+        own = self.ticket_tasks(identifier)
+        if not own or "wip:optio" not in names or not all(dead_task(t) for t in own):
+            return None
+        if any((t.get("title") or "").startswith(f"[{identifier}]{VERIFY_SUFFIX}") for t in own):
+            return None
+        if issue.get("assignee") or any(is_blocking_label(name) for name in names):
+            return False
+        own = sorted(own, key=lambda t: t.get("completedAt") or t.get("updatedAt") or "")
+        last = own[-1]
+        attempts = sum(1 for t in own if not QUOTA_ERROR.search(str(t.get("errorMessage") or "").split("Agent stderr")[0]))
+        ended = parse_time(last.get("completedAt") or last.get("updatedAt"))
+        when = ended.strftime("%Y-%m-%d %H:%M UTC") if ended else "date inconnue"
+        task_id = clean(last.get("id"), 40)
+        causes = ", ".join(sorted({failure_cause(t) for t in own}))
+        todo = self.state_id(issue, "unstarted", "Todo")
+        wrote = False
+        if attempts >= MAX_TICKET_ATTEMPTS or len(own) >= MAX_TICKET_TASKS:
+            key = f"tentatives épuisées {task_id}"
+            if self.seen(issue, key):
+                return False
+            self.comment(issue, f"{key} : {len(own)} tâches finies sans PR ({attempts} hors quota), la dernière "
+                         f"le {when}. Causes : {causes}. Geste attendu : lire la dernière session Optio, puis "
+                         "préciser le critère de fin ou découper le ticket, et retirer Needs-operator ; le "
+                         "dispatch ne crée plus de tentative pour ce ticket.", "block")
+            self.add_label(issue, "Needs-operator")
+            self.counts["blocked"] += 1
+            self.log(identifier, f"tentatives épuisées ({len(own)} tâches sans PR) : attend Paul")
+            wrote = True
+        else:
+            key = f"reprise {task_id}"
+            if not self.seen(issue, key):
+                self.comment(issue, f"{key} : tâche « {clean(last.get('title'), 120)} » finie sans PR le {when}. "
+                             f"Cause : {failure_cause(last)}. Ticket libéré : tentative {len(own) + 1} au "
+                             f"prochain passage du dispatch ({MAX_TICKET_ATTEMPTS} tentatives au plus hors quota).")
+                self.counts["noted"] += 1
+                wrote = True
+        if started and todo:
+            self.update(issue, {"stateId": todo, "assigneeId": None})
+            for label in nodes(issue.get("labels")):
+                if label["name"].startswith("wip:") and label["name"] != "wip:optio":
+                    self.remove_label(issue, label["id"])
+            self.counts["released"] += 1
+            self.log(identifier, "tâche finie sans PR : ticket remis en Todo")
+            wrote = True
+        if wrote:
+            self.touched.add(identifier)
+        return wrote
 
     def leave_remainder(self, issue, attachment, sha, started):
         """A merged pull request that does not close the ticket leaves a remainder: the ticket goes back
