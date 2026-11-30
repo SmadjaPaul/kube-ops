@@ -55,11 +55,32 @@ disparaisse de la liste CI.
 | PR | Contrôle |
 |---|---|
 | toutes | une description « Part of PLT-n » exige une ligne « Reste : … » |
-| factory (auteur `homelab-optio-factory[bot]` ou branche `optio/…`) | aussi le périmètre de `pr-scope-check.sh` |
+| factory (auteur `homelab-optio-factory[bot]` ou branche `optio/…`) | aussi le périmètre de `pr-scope-check.sh` ; chemin réservé : merge réservé à Paul |
 | autres (Renovate, Paul, agents locaux) | périmètre non appliqué |
 
-PR de la factory refusée pour son périmètre : aucun label ni contournement. Paul, ou un agent local, relit le diff,
-le reprend sur une branche `claude/…` et ouvre une nouvelle PR ; les chemins CODEOWNERS restent à Paul.
+PR de la factory refusée pour sa taille ou son nombre de fichiers : aucun label ni contournement. Paul, ou un agent
+local, relit le diff, le reprend sur une branche `claude/…` et ouvre une nouvelle PR.
+
+### Chemin réservé : merge réservé à Paul (D-2026-11-30-05, MANDAT 42 point 1)
+
+La tâche ouvre la PR, écrit « Merge réservé à Paul : chemin réservé » dans la description et la laisse en brouillon.
+Un brouillon n'est jamais relu et une PR refusée par ce seul check ne reçoit ni revue ni correction. Gestes de Paul :
+
+1. relire le diff, puis **Approve** sur la tête actuelle ;
+2. **Ready for review** : le check est rejoué et passe au vert (PR déjà prête : « Re-run jobs » sur le check) ;
+3. merger, sans `--admin`.
+
+Le check lit la dernière revue de `SmadjaPaul` (approbation, retrait ou demande de changement ; un commentaire ne
+compte pas). Elle doit porter sur la tête actuelle : un nouveau commit remet le check au rouge. Auto-merge activé :
+refus. L'approbation ne lève ni la limite de taille, ni la ligne « Reste : ». Les workflows suivent la même règle
+(D-2026-11-30-06, MANDAT 43) : Paul donne la permission `workflows` à l'App dans GitHub ; sans elle, le push sous
+`.github/workflows/` est refusé.
+
+Limites : entre le passage au vert et le merge, le check n'empêche pas un autre compte qui écrit dans le dépôt de
+merger la tête approuvée ; seules les consignes REVUE et CORRECTION l'interdisent. Tout processus qui utilise le
+compte de Paul peut approuver. Avec la permission `workflows`, un workflow ajouté sur une branche du dépôt peut
+publier un check nommé `pr-scope-check` avec la même App GitHub Actions (`15368`) avant toute relecture : le check
+requis n'est alors plus une barrière technique (non essayé).
 
 ### État : check requis
 

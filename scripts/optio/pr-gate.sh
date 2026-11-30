@@ -5,17 +5,24 @@
 #   1. toute PR : une description « Part of PLT-n » exige une ligne « Reste : … » ;
 #   2. PR de la factory seulement (auteur homelab-optio-factory[bot] ou branche optio/…) :
 #      périmètre de pr-scope-check.sh (chemins réservés, 400 lignes, 15 fichiers).
+#      Un chemin réservé est un merge réservé à Paul (D-2026-11-30-05) : refusé tant que
+#      la dernière revue de SmadjaPaul n'approuve pas la tête actuelle, auto-merge coupé.
+#      Cette approbation ne lève ni la taille du diff, ni le nombre de fichiers.
 # Les autres PR (Renovate, Paul, agents locaux) ne passent que le contrôle 1.
 #
-# Usage : bash scripts/optio/pr-gate.sh --pull <fichier> --files <fichier>
-#   --pull   objet de l'API REST « pulls/N » (body, user.login, head.ref)
-#   --files  tableau de l'API REST « pulls/N/files »
+# Usage : bash scripts/optio/pr-gate.sh --pull <fichier> --files <fichier> [--reviews <fichier>]
+#   --pull     objet de l'API REST « pulls/N » (body, user.login, head.ref, head.sha, auto_merge)
+#   --files    tableau de l'API REST « pulls/N/files »
+#   --reviews  tableau de l'API REST « pulls/N/reviews » ; absent : aucune approbation
 #
 # Codes de retour : 0 admise, 1 refusée (une ligne « FAIL: … » par raison), 2 usage ou entrée invalide.
 set -euo pipefail
 
 readonly FACTORY_AUTHOR='homelab-optio-factory[bot]'
 readonly FACTORY_BRANCH_PREFIX='optio/'
+readonly OWNER_LOGIN='SmadjaPaul'
+# Les deux lignes de refus de pr-scope-check.sh qui désignent un chemin réservé.
+readonly RESERVED_LINE='^FAIL: (chemin|fichier) réservé '
 
 die() {
   echo "optio-pr-gate: $*" >&2
@@ -24,19 +31,38 @@ die() {
 
 pull_file=""
 files_file=""
+reviews_file=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --pull) [ "$#" -ge 2 ] || die "--pull needs a file"; pull_file=$2; shift 2 ;;
     --files) [ "$#" -ge 2 ] || die "--files needs a file"; files_file=$2; shift 2 ;;
+    --reviews) [ "$#" -ge 2 ] || die "--reviews needs a file"; reviews_file=$2; shift 2 ;;
     *) die "unknown argument $1" ;;
   esac
 done
-[ -r "$pull_file" ] && [ -r "$files_file" ] || die "usage: pr-gate.sh --pull FILE --files FILE"
+[ -r "$pull_file" ] && [ -r "$files_file" ] ||
+  die "usage: pr-gate.sh --pull FILE --files FILE [--reviews FILE]"
 command -v jq >/dev/null || die "jq is required"
 
 author=$(jq -er '.user.login | strings' "$pull_file") || die "pull: user.login missing"
 branch=$(jq -er '.head.ref | strings' "$pull_file") || die "pull: head.ref missing"
 body=$(jq -r '.body // ""' "$pull_file") || die "pull: unreadable body"
+
+# 0 si la dernière revue décisive de Paul approuve la tête actuelle. Un commentaire de revue
+# ne compte pas ; un nouveau commit, un retrait ou une demande de changement annule l'accord.
+owner_approved() {
+  [ -n "$reviews_file" ] || return 1
+  local head verdict
+  head=$(jq -er '.head.sha | strings | select(length > 0)' "$pull_file") || die "pull: head.sha missing"
+  verdict=$(jq -r --arg owner "$OWNER_LOGIN" --arg head "$head" '
+    if type != "array" then error("reviews: array expected") else
+      [ .[] | select(.user.login == $owner
+                     and (.state | IN("APPROVED", "CHANGES_REQUESTED", "DISMISSED"))) ]
+      | sort_by(.submitted_at) | last
+      | .state == "APPROVED" and .commit_id == $head
+    end' "$reviews_file") || die "reviews: unreadable list"
+  [ "$verdict" = true ]
+}
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -63,7 +89,24 @@ if [ "$author" = "$FACTORY_AUTHOR" ] || [[ "$branch" == "$FACTORY_BRANCH_PREFIX"
   bash "$(dirname "${BASH_SOURCE[0]}")/pr-scope-check.sh" --files "$work/files.json" >"$work/scope" || rc=$?
   case "$rc" in
     0) echo "périmètre factory : OK" ;;
-    1) cat "$work/scope"; status=1 ;;
+    1)
+      if ! grep -qE "$RESERVED_LINE" "$work/scope"; then
+        cat "$work/scope"
+        status=1
+      elif ! owner_approved; then
+        cat "$work/scope"
+        echo "FAIL: merge réservé à Paul : $OWNER_LOGIN approuve la tête actuelle, puis « Ready for review » ou relance du check"
+        status=1
+      elif ! jq -e '.auto_merge == null' "$pull_file" >/dev/null; then
+        cat "$work/scope"
+        echo "FAIL: merge réservé à Paul : auto-merge activé, le désactiver puis relancer le check"
+        status=1
+      else
+        echo "merge réservé à Paul : tête approuvée par $OWNER_LOGIN"
+        sed -nE "s/$RESERVED_LINE/réservé approuvé : /p" "$work/scope"
+        if grep -vE "$RESERVED_LINE" "$work/scope"; then status=1; fi
+      fi
+      ;;
     *) die "pr-scope-check failed (rc=$rc)" ;;
   esac
 else

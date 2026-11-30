@@ -2,6 +2,8 @@ name: PR scope check
 
 # PLT-580 : porte de merge, check « pr-scope-check » (scripts/optio/pr-gate.sh).
 # Toute PR : « Part of » exige une ligne « Reste : ». PR de la factory : chemins réservés et taille du diff.
+# Chemin réservé : vert seulement quand SmadjaPaul approuve la tête actuelle. Une revue ne
+# déclenche rien : « Ready for review », une description modifiée ou « Re-run jobs » rejoue le check.
 on:
   pull_request_target:
     branches: [main]
@@ -41,4 +43,7 @@ jobs:
           gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}" >"$RUNNER_TEMP/pull.json"
           gh api --paginate "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/files?per_page=100" |
             jq -s 'add' >"$RUNNER_TEMP/files.json"
-          bash scripts/optio/pr-gate.sh --pull "$RUNNER_TEMP/pull.json" --files "$RUNNER_TEMP/files.json"
+          gh api --paginate "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/reviews?per_page=100" |
+            jq -s 'add' >"$RUNNER_TEMP/reviews.json"
+          bash scripts/optio/pr-gate.sh --pull "$RUNNER_TEMP/pull.json" --files "$RUNNER_TEMP/files.json" \
+            --reviews "$RUNNER_TEMP/reviews.json"

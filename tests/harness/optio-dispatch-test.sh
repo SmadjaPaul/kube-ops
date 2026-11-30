@@ -1932,6 +1932,19 @@ expect_counter "$dir" reviews 0 draft-reviewed
 expect_counter "$dir" notices 0 draft-reviewed
 cases=$((cases + 1))
 
+# D-2026-11-30-05 : les consignes qui peuvent merger réservent le merge à Paul ; la
+# consigne de code ouvre la PR sur un chemin réservé et la laisse en brouillon.
+for case_ in '/puis :/,/ouvre pas de PR\./|ouvre la PR. Son merge est réservé à Paul' \
+  '/puis :/,/ouvre pas de PR\./|la PR reste en brouillon à la fin, sans gh pr ready' \
+  '/^ *Consigne REVUE :/,/^ *>>>/|its merge is reserved for Paul, whatever the checks say: never merge it' \
+  '/^ *Consigne CORRECTION :/,/^ *>>>/|never run gh pr ready or gh pr merge' \
+  '/^Consigne AUTRE-DEPOT :/,/^>>>/|un garde-fou d'"'"'agent ou un MANDAT' \
+  '/^Consigne REPRISE :/,/^>>>/|un garde-fou d'"'"'agent ou un MANDAT'; do
+  text="$(sed -n "${case_%%|*}p" "$intake" | tr '\n' ' ' | tr -s ' ')"
+  grep -Fq "${case_#*|}" <<<"$text" || fail "reason=missing_owner_merge_consigne passage=${case_%%|*}"
+done
+cases=$((cases + 1))
+
 # Chaque consigne de code porte le budget, la PR brouillon et la limite de sous-agents.
 for passage in '/puis :/,/ouvre pas de PR\./' '/^Consigne AUTRE-DEPOT :/,/^>>>/' '/^Consigne SANS-MERGE :/,/^>>>/'; do
   text="$(sed -n "${passage}p" "$intake" | tr '\n' ' ' | tr -s ' ')"

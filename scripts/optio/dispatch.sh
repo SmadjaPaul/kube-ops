@@ -26,7 +26,8 @@
 #
 # PLT-580 : une PR de kube-ops refusée par le seul check « pr-scope-check » (taille,
 # chemin réservé, ligne « Reste : ») ne reçoit ni correction, ni revue, ni reprise : aucun
-# agent ne peut la rendre mergeable. Son ticket est prévenu une fois.
+# agent ne peut la rendre mergeable. Son ticket est prévenu une fois. Chemin réservé :
+# le merge est réservé à Paul (D-2026-11-30-05).
 #
 # Sans --apply, le script n'écrit rien (ni Optio, ni Linear) : il affiche
 # seulement les actions prévues, en JSON. Avec --apply, il les exécute.
@@ -747,7 +748,7 @@ drop_scope_refusals() {
         | ((.prNumber // ((.prUrl // "") | split("/") | last)) | tostring) as $n
         | select($S[$n] == "refused")
         | {identifier: $id, key: ($id + " pr-scope-check #" + $n), prUrl: (.prUrl // ""),
-           reason: "check pr-scope-check refusé : aucune correction ni revue. Lire le journal du check : ajouter la ligne « Reste : » à la description, ou reprendre la PR sur une branche claude/"}]
+           reason: "check pr-scope-check refusé : aucune correction ni revue. Lire le journal du check : chemin réservé, merge réservé à Paul (approuver la tête, puis « Ready for review ») ; sinon ajouter la ligne « Reste : » à la description, ou reprendre la PR sur une branche claude/"}]
       | unique_by(.key))' >"$work_dir/retries.tmp"
   mv "$work_dir/retries.tmp" "$work_dir/retries.json"
 }
@@ -1160,7 +1161,7 @@ add_draft_blocks() {
         | select(any($pulls[0][]; (.number | tostring) == $n and .draft == true))
         | select(any($T[]; (.title // "") | test("^\\[REVUE PR-" + $n + "[ \\]]")) | not)
         | {identifier: $id, key: ($id + " brouillon #" + $n), prUrl: (.prUrl // ""),
-           reason: "PR laissée en brouillon par la tâche : travail inachevé, voir « Reste à faire » dans la PR"}]
+           reason: "PR laissée en brouillon par la tâche : travail inachevé (voir « Reste à faire ») ou merge réservé à Paul (voir la ligne « Merge réservé à Paul » de la PR)"}]
       | unique_by(.key))' >"$work_dir/retries.tmp"
   mv "$work_dir/retries.tmp" "$work_dir/retries.json"
 }
