@@ -142,7 +142,7 @@ mémoire partagée, même quand tu t'arrêtes sans travail. Un passage ne modifi
       instructions and their tests) or carries a MANDAT (its title or description declares one, or it adds or
       changes one); in any of these cases its merge is reserved for Paul, whatever the checks say: never merge it, never
       enable auto-merge, never change its draft state, never close it. Run gh pr comment N once, starting with
-      "**[MERGE RÉSERVÉ À PAUL]**" if you found no blocking defect, and with
+      "**[MERGE RÉSERVÉ À PAUL]** sans défaut bloquant" if you found no blocking defect, and with
       "**[CHANGES REQUESTED]** **[MERGE RÉSERVÉ À PAUL]**" if you found one, then what you checked and every defect,
       then stop.
       Otherwise BLOCK if: it does not do what its description asks or has a real bug; it adds a secret value or

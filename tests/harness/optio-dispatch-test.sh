@@ -302,6 +302,7 @@ setup_case() {
   printf '{"total_count":0,"check_runs":[]}\n' >"$dir/github-check-runs.json"
   printf '{"statuses":[]}\n' >"$dir/github-status.json"
   printf '[]\n' >"$dir/github-reviews.json"
+  printf '[]\n' >"$dir/github-comments.json"
   : >"$dir/calls.log"
   : >"$dir/argv.log"
   : >"$dir/headers.log"
@@ -314,6 +315,7 @@ setup_case() {
   {
     printf '%s\n' 'POST https://api.linear.app/graphql linear.json'
     printf '%s\n' 'GET /reviews?per_page= github-reviews.json'
+    printf '%s\n' 'GET /comments?per_page= github-comments.json'
     printf '%s\n' 'GET https://api.github.com/repos/smadjapaul/kube-ops/pulls github-pulls.json'
     printf '%s\n' 'GET /check-runs?per_page= github-check-runs.json'
     printf '%s\n' 'GET /status?per_page= github-status.json'
@@ -2725,7 +2727,8 @@ expect_counter "$dir" notices 1 changes-ceiling
 # Verdict écrit en commentaire après la revue de la tête : factory ou Paul seulement.
 for variant in 'homelab-optio-factory[bot]|**[CHANGES REQUESTED]** **[MERGE RÉSERVÉ À PAUL]**|1|0' \
   'SmadjaPaul|**[CHANGES REQUESTED]**|1|0' 'intrus|**[CHANGES REQUESTED]**|0|1' \
-  'homelab-optio-factory[bot]|**[MERGE RÉSERVÉ À PAUL]**|0|1'; do
+  'homelab-optio-factory[bot]|**[MERGE RÉSERVÉ À PAUL]**|1|0' \
+  'homelab-optio-factory[bot]|**[MERGE RÉSERVÉ À PAUL]** sans défaut bloquant|0|1'; do
   IFS='|' read -r author mark want notes <<<"$variant"
   dir="$(new_pr42 "verdict-$cases")"
   pr42 "$dir" false "| .prChecksStatus = \"passing\" $done_review"
@@ -2801,6 +2804,118 @@ for variant in '**[CHANGES REQUESTED]** 1' '**[APPROVED]** 0'; do
   expect_counter "$dir" resumed "$want" "public-verdict $mark"
   cases=$((cases + 1))
 done
+
+# --- 19 sexies. PLT-603 : auteurs, demandes dépassées et lectures bornées -------
+
+# panel <dossier> <numéro> <dépôt> <programme jq> : le panneau des PR d'Optio.
+panel() {
+  jq -n --arg url "https://github.com/smadjapaul/$3/pull/$2" \
+    '{items: [{facts: ({url: $url, lastPushAt: "2026-11-30T05:00:00Z", reviews: [], comments: []} | '"$4"')}]}' \
+    >"$1/inbox.json"
+  add_route "$1" /api/pr-inbox inbox.json
+}
+asked() { printf '.reviews = [{author: "%s", state: "changes_requested", submittedAt: "2026-11-30T%s:00Z"}]' "$1" "$2"; }
+fix_after=', task("c1"; "[CORRIGE PR-42 1]"; "completed") + {createdAt: "2026-11-30T04:30:00.000Z"}'
+
+# nom | auteur | heure de la demande | tâches | corrections | avis | texte de l'avis
+for variant in "foreign|intrus|06:00||0|1|d un tiers" \
+  "trusted|homelab-optio-factory|06:00||1|0|" \
+  "unfixed|SmadjaPaul|04:00||1|0|" \
+  "stale|SmadjaPaul|04:00|$fix_after|0|1|antérieure à la tête corrigée" \
+  "not-pushed|SmadjaPaul|06:00|$fix_after|1|0|"; do
+  IFS='|' read -r name author at extra want notes text <<<"$(tr '\n' ' ' <<<"$variant")"
+  dir="$(new_pr42 "request-$name")"
+  pr42 "$dir" false "| .prChecksStatus = \"passing\" $extra"
+  panel "$dir" 42 kube-ops "$(asked "$author" "$at")"
+  live "$dir" "$changes"
+  check_runs "$dir" "$green_runs"
+  followup "$dir" started none "" 42
+  run_dispatch "$dir" --apply
+  expect_rc "$dir" 0 "request-$name"
+  expect_counter "$dir" fixes "$want" "request-$name"
+  expect_counter "$dir" reviews 0 "request-$name"
+  expect_counter "$dir" notices "$notes" "request-$name"
+  [ -z "${text% }" ] || grep -hq "${text% }" "$dir"/body.* || fail "reason=missing_notice case=request-$name"
+  cases=$((cases + 1))
+done
+
+# Ancien avis réservé avec défaut, refus dépassé, verdict illisible, panneau sans avis.
+reviewed_case() {
+  dir="$(new_pr42 "$1")"
+  pr42 "$dir" false "| .prChecksStatus = \"passing\" $done_review"
+  check_runs "$dir" "$green_runs"
+  live "$dir" .
+  followup "$dir" started none "" 42
+}
+old='[{"user":{"login":"SmadjaPaul"},"body":"**[MERGE RÉSERVÉ À PAUL]**\nDéfaut : x","created_at":"2026-11-30T06:00:00Z"}]'
+reviewed_case old-reserved
+printf '%s\n' "$old" >"$dir/github-comments.json"
+run_dispatch "$dir" --apply
+expect_counter "$dir" fixes 1 old-reserved
+cases=$((cases + 1))
+reviewed_case comments-unreadable
+printf '403\n' >"$dir/github-comments.json.status"
+run_dispatch "$dir" --apply
+expect_rc "$dir" 0 comments-unreadable
+expect_posts "$dir" "/api/tasks" 0 comments-unreadable
+expect_counter "$dir" notices 0 comments-unreadable
+cases=$((cases + 1))
+reviewed_case no-trusted-comment
+panel "$dir" 42 kube-ops '.comments = [{author: "intrus", at: "2026-11-30T06:00:00Z"}]'
+run_dispatch "$dir" --apply
+grep -q '/issues/42/comments' "$dir/calls.log" && fail "reason=useless_comment_read"
+expect_counter "$dir" notices 1 no-trusted-comment
+cases=$((cases + 1))
+
+# Huit PR prêtes revues : trois lectures au plus par passage.
+dir="$(new_pr42 comment-budget)"
+jq '[range(41; 49) as $n | .[0] | .number = $n]' "$dir/github-pulls.json" >"$dir/pulls.tmp"
+mv "$dir/pulls.tmp" "$dir/github-pulls.json"
+write_tasks "$dir" '[range(41; 49) as $n
+  | (task("s\($n)"; "[PLT-\($n)] travail"; "pr_opened") | with_pr($n)),
+    task("r\($n)"; "[REVUE PR-\($n) bbbb2222]"; "needs_attention")]'
+run_dispatch "$dir" --apply
+expect_rc "$dir" 0 comment-budget
+[[ "$(grep -c '/comments?per_page=' "$dir/calls.log")" == 3 ]] || fail "reason=comment_budget"
+expect_posts "$dir" "/api/tasks" 0 comment-budget
+cases=$((cases + 1))
+
+# Dépôt public, PR verte réservée : refus antérieur à la tête signalé sans reprise ; illisible :
+# ni reprise ni avis ; demande d un tiers : avis, aucune reprise.
+provider_case() {
+  dir="$(new_case "$1")"
+  write_tasks "$dir" "[task(\"p\"; \"[PLT-552] travail\"; \"pr_opened\") + {repoUrl: \"$provider\", prNumber: 98,
+    prUrl: \"$provider/pull/98\", createdAt: \"2026-01-01T01:00:00.000Z\"}]"
+  jq --arg repo "$provider" '.pullRequests += [{number: 98, title: "t (PLT-552)", draft: false,
+    url: ($repo + "/pull/98"), headSha: "cccc3333dddd", createdAt: "2026-01-01T01:10:00Z",
+    body: "Merge réservé à Paul : MANDAT", repo: {repoUrl: $repo}}]' "$dir/optio-prs.json" >"$dir/prs.tmp"
+  mv "$dir/prs.tmp" "$dir/optio-prs.json"
+  jq -n "{prState: \"open\", checksStatus: \"passing\", mergeable: true, headSha: \"cccc3333dddd\"} | $2" >"$dir/tf.json"
+  add_route "$dir" "terraform-provider-polyfin%2Fpull%2F98" tf.json
+  followup "$dir" started none "" 98
+}
+provider_case provider-stale .
+panel "$dir" 98 terraform-provider-polyfin '.comments = [{author: "SmadjaPaul", at: "2026-11-30T04:00:00Z"}]'
+printf '[{"user":{"login":"SmadjaPaul"},"body":"**[CHANGES REQUESTED]** x","created_at":"2026-11-30T04:00:00Z"}]\n' \
+  >"$dir/github-comments.json"
+run_dispatch "$dir" --apply
+expect_counter "$dir" resumed 0 provider-stale
+expect_counter "$dir" notices 1 provider-stale
+grep -hq 'précède la tête actuelle' "$dir"/body.* || fail "reason=missing_stale_warning"
+cases=$((cases + 1))
+provider_case provider-unreadable .
+printf '403\n' >"$dir/github-comments.json.status"
+run_dispatch "$dir" --apply
+expect_counter "$dir" resumed 0 provider-unreadable
+expect_counter "$dir" notices 0 provider-unreadable
+cases=$((cases + 1))
+provider_case provider-foreign "$changes"
+panel "$dir" 98 terraform-provider-polyfin "$(asked intrus 06:00)"
+run_dispatch "$dir" --apply
+expect_counter "$dir" resumed 0 provider-foreign
+expect_counter "$dir" notices 1 provider-foreign
+grep -hq 'Un tiers demande un changement' "$dir"/body.* || fail "reason=missing_foreign_warning"
+cases=$((cases + 1))
 
 # --- 20. le script n'écrit pas dans le dépôt ----------------------------------
 

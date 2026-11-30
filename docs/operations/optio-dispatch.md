@@ -276,6 +276,12 @@ enregistré, une PR dont le titre porte `(IDENTIFIANT)` ou `[IDENTIFIANT]`, cré
   `GET /api/pr-inbox`). Refus écrit en commentaire : lu sur les dépôts publics (`terraform-provider-*`, anonyme) pour
   une PR verte réservée ; l'API Optio ne rend pas le texte des commentaires, donc sur un dépôt privé il n'est pas
   détecté, et l'avis « merge attendu » le dit.
+* Demande de changement (PLT-603) : sur un dépôt public, seuls la factory et Paul comptent (auteurs lus par
+  `GET /api/pr-inbox`) ; un tiers ne donne ni correction ni revue, seulement un avis. Une demande antérieure à la
+  tête, déjà suivie d'une correction ou d'une reprise, n'en lance pas d'autre : le relecteur doit revoir.
+* Commentaires (PLT-603) : 3 lectures anonymes au plus par passage, les avis de moins de 30 min d'abord, puis à tour
+  de rôle ; aucune lecture quand le panneau Optio ne montre aucun avis de la factory ou de Paul. Un avis pas lu ne
+  vaut jamais « aucun refus ». Un refus antérieur à la tête actuelle est signalé, sans reprise.
 * Plafond : 3 reprises par PR et une seule par tête (une reprise en échec est retentée après 60 min). Au plafond, ou
   quand une reprise a laissé la PR ouverte sur la même tête, le ticket reçoit un commentaire, une seule fois.
 * Une reprise terminée sans PR est annulée : elle ne reste pas dans « Needs you ».

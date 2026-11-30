@@ -115,6 +115,8 @@ readonly OWNER_LOGIN='SmadjaPaul'
 readonly FACTORY_LOGIN='homelab-optio-factory[bot]'
 # Dépôts dont les commentaires d'une PR sont lisibles sans jeton, en plus du dépôt principal.
 readonly PUBLIC_REPOS=(terraform-provider-polyfin terraform-provider-aiostreams)
+# Lectures anonymes de commentaires par passage (60 appels GitHub par heure, 6 passages).
+readonly MAX_COMMENT_READS=3
 readonly VERIFY_REMAINDER='Reste : preuve RUNTIME'
 readonly VERIFY_RECENT=86400
 readonly MAX_VERIFY_TASKS=3
@@ -135,6 +137,8 @@ pi_admissions='{}'
 pi_credential_id=""
 pi_proofs='{}'
 retries_unreadable=false
+comment_reads=0
+verdict_result=""
 
 linear_key=""
 optio_token=""
@@ -739,47 +743,161 @@ live_changes_requested() {
       "$HTTP_BODY" >/dev/null 2>&1
 }
 
+# Panneau des PR d'Optio (auteurs et dates des revues et commentaires, jamais leur texte),
+# lu une fois par passage. Illisible : liste vide.
+load_inbox() {
+  [ ! -f "$work_dir/inbox.json" ] || return 0
+  if http_request GET "$api_url/api/pr-inbox" "$work_dir/optio-headers" &&
+    jq -es 'length == 1 and (.[0].items | type == "array")' "$HTTP_BODY" >/dev/null 2>&1; then
+    jq '[.items[] | .facts | select(type == "object")]' "$HTTP_BODY" >"$work_dir/inbox.json"
+  else
+    echo '[]' >"$work_dir/inbox.json"
+  fi
+}
+
+# shellcheck disable=SC2016
+readonly JQ_INBOX='
+def lc: ascii_downcase;
+def facts($url): [.[] | select((.url // "" | lc) == ($url | lc))] | .[0];
+def trusted: ((.author // "") | lc) as $a
+  | $a == ($owner | lc) or $a == ($bot | lc) or $a == ($bot | lc | sub("\\[bot\\]$"; ""));
+'
+
+is_public_repo() {
+  local name=$1 public
+  for public in "${repo_url##*/}" "${PUBLIC_REPOS[@]}"; do
+    [ "$public" != "$name" ] || return 0
+  done
+  return 1
+}
+
+# Une demande de changement qu'Optio signale, écrit sur la sortie standard :
+#   foreign  dépôt public, aucun auteur de confiance : elle ne dicte rien ;
+#   stale    la tête est postérieure à la demande et une tâche l'a déjà traitée ;
+#   trusted  à corriger, aussi quand les auteurs sont illisibles.
+# change_request <url> <dépôt> <préfixe des tâches de correction>
+change_request() {
+  local url=$1 public=false
+  ! is_public_repo "$2" || public=true
+  load_inbox
+  jq -r -n --arg url "$url" --arg public "$public" --arg owner "$OWNER_LOGIN" --arg bot "$FACTORY_LOGIN" \
+    --arg prefix "$3" --arg repo "$repo_url" --slurpfile tasks "$work_dir/tasks.json" \
+    --slurpfile inbox "$work_dir/inbox.json" "$JQ_COMMON$JQ_INBOX"'
+    ($inbox[0] | facts($url)) as $f
+    | [$f.reviews[]? | select(.state == "changes_requested")] as $asked
+    | [$asked[] | select($public != "true" or trusted)] as $ok
+    | if ($asked | length) == 0 then "trusted"
+      elif ($ok | length) == 0 then "foreign"
+      else ([$ok[] | (.submittedAt // "") | epoch | select(. != null)] | max) as $at
+        | (($f.lastPushAt // "") | epoch) as $push
+        | if $at != null and $push != null and $push > $at
+             and any($tasks[0][]; ((.title // "") | startswith($prefix))
+                     and (((.createdAt // "") | epoch) as $c | $c != null and $c > $at))
+          then "stale" else "trusted" end
+      end'
+}
+
 # PLT-603 : un relecteur qui partage le compte de l'auteur ne peut refuser qu'en commentaire.
-# factory_verdict <dépôt> <numéro> : « blocked » si le dernier avis de la factory ou de Paul
-# commence par « [CHANGES REQUESTED] », « clear » sinon, « unreadable » sans lecture sûre.
-# Seuls les dépôts publics se lisent : l'API Optio ne rend pas le texte des commentaires.
-factory_verdict() {
-  write_github_headers
-  if ! http_request GET "https://api.github.com/repos/smadjapaul/$1/issues/$2/comments?per_page=$PER_PAGE" \
-    "$work_dir/github-headers"; then
-    echo unreadable
+# comment_verdict <dépôt public> <numéro> <url> écrit dans verdict_result :
+#   blocked     le dernier avis de la factory ou de Paul est un refus ;
+#   stale       ce refus précède la tête actuelle ;
+#   clear       aucun refus ;
+#   unreadable  pas lu (quota, panne, budget du passage) : jamais traité comme « clear ».
+# L'API Optio ne rend pas le texte des commentaires ; sans avis de confiance dans son
+# panneau, aucune lecture. Un ancien « MERGE RÉSERVÉ » sans « sans défaut bloquant » refuse.
+comment_verdict() {
+  local repo=$1 number=$2 url=$3 since
+  load_inbox
+  if jq -e --arg url "$url" --arg owner "$OWNER_LOGIN" --arg bot "$FACTORY_LOGIN" "$JQ_INBOX"'
+      facts($url) as $f | $f != null and (($f.comments // []) | length < 20 and all(.[]; trusted | not))' \
+    "$work_dir/inbox.json" >/dev/null; then
+    verdict_result=clear
     return 0
   fi
-  jq -rs --arg owner "$OWNER_LOGIN" --arg bot "$FACTORY_LOGIN" --argjson page "$PER_PAGE" '
+  since="$(jq -r --arg url "$url" --arg owner "$OWNER_LOGIN" --arg bot "$FACTORY_LOGIN" \
+    "$JQ_INBOX"'facts($url).lastPushAt // ""' "$work_dir/inbox.json")"
+  verdict_result=unreadable
+  [ "$comment_reads" -lt "$MAX_COMMENT_READS" ] || return 0
+  comment_reads=$((comment_reads + 1))
+  write_github_headers
+  http_request GET "https://api.github.com/repos/smadjapaul/$repo/issues/$number/comments?per_page=$PER_PAGE" \
+    "$work_dir/github-headers" || return 0
+  verdict_result="$(jq -rs --arg owner "$OWNER_LOGIN" --arg bot "$FACTORY_LOGIN" --arg since "$since" \
+    --argjson page "$PER_PAGE" --arg repo "$repo_url" "$JQ_COMMON"'
     if length != 1 or (.[0] | type != "array" or length >= $page) then "unreadable" else
-      [.[0][] | select(.user.login == $owner or .user.login == $bot) | (.body // "")
-       | if startswith("**[CHANGES REQUESTED]**") then "blocked"
-         elif startswith("**[APPROVED]**") or startswith("**[MERGE RÉSERVÉ À PAUL]**") then "clear"
-         else empty end]
-      | last // "clear" end' "$HTTP_BODY" 2>/dev/null || echo unreadable
+      [.[0][] | select(.user.login == $owner or .user.login == $bot) | (.body // "") as $b
+       | {at: ((.created_at // "") | epoch),
+          refusal: (if ($b | startswith("**[CHANGES REQUESTED]**")) then true
+                    elif ($b | startswith("**[APPROVED]**")) then false
+                    elif ($b | startswith("**[MERGE RÉSERVÉ À PAUL]**"))
+                    then ($b | split("\n")[0] | contains("sans défaut bloquant") | not)
+                    else null end)}
+       | select(.refusal != null)]
+      | last as $v | ($since | epoch) as $push
+      | if $v == null or ($v.refusal | not) then "clear"
+        elif $v.at != null and $push != null and $v.at < $push then "stale"
+        else "blocked" end
+    end' "$HTTP_BODY" 2>/dev/null)" || verdict_result=unreadable
+  [ -n "$verdict_result" ] || verdict_result=unreadable
+}
+
+refuse_pr() {
+  jq --arg n "$1" '. + [$n] | unique' "$work_dir/refused.json" >"$work_dir/refused.tmp"
+  mv "$work_dir/refused.tmp" "$work_dir/refused.json"
+}
+
+# Ni correction ni revue : le ticket reçoit la raison.
+hold_pr() {
+  jq --arg n "$1" --arg r "$2" '.[$n] = $r' "$work_dir/held.json" >"$work_dir/held.tmp"
+  mv "$work_dir/held.tmp" "$work_dir/held.json"
 }
 
 # Les PR prêtes du dépôt principal qui portent un défaut bloquant rejoignent les PR refusées :
-# correction (le sélecteur la borne à 3), et aucune revue qui mergerait par-dessus.
+# correction (le sélecteur la borne à 3), et aucune revue qui mergerait par-dessus. Les
+# commentaires récents sont lus d'abord, les autres à tour de rôle d'un passage à l'autre.
 check_blocking_reviews() {
-  local number reviewed
+  local number reviewed url
+  echo '{}' >"$work_dir/held.json"
+  echo '[]' >"$work_dir/unread.json"
+  load_inbox
   while read -r number reviewed; do
     [ -n "$number" ] || continue
-    if live_changes_requested "${repo_url%.git}/pull/$number" ||
-      { [ "$reviewed" = true ] && [ "$(factory_verdict "${repo_url##*/}" "$number")" = blocked ]; }; then
-      jq --arg n "$number" '. + [$n] | unique' "$work_dir/refused.json" >"$work_dir/refused.tmp"
-      mv "$work_dir/refused.tmp" "$work_dir/refused.json"
+    url="${repo_url%.git}/pull/$number"
+    if live_changes_requested "$url"; then
+      case "$(change_request "$url" "${repo_url##*/}" "[CORRIGE PR-$number ")" in
+        foreign) hold_pr "$number" "demande de changement d un tiers : ni correction ni revue, un relecteur humain décide" ;;
+        stale) hold_pr "$number" "demande de changement antérieure à la tête corrigée : au relecteur de revoir, ni revue ni correction d ici là" ;;
+        *) refuse_pr "$number" ;;
+      esac
+    elif [ "$reviewed" = true ]; then
+      comment_verdict "${repo_url##*/}" "$number" "$url"
+      case "$verdict_result" in
+        blocked) refuse_pr "$number" ;;
+        unreadable)
+          jq --arg n "$number" '. + [$n]' "$work_dir/unread.json" >"$work_dir/unread.tmp"
+          mv "$work_dir/unread.tmp" "$work_dir/unread.json"
+          ;;
+      esac
     fi
-  done < <(jq -r -n --slurpfile tasks "$work_dir/tasks.json" \
-    --slurpfile pulls "$work_dir/pulls.json" --arg repo "$repo_url" "$JQ_COMMON"'
+  done < <(jq -r -n --slurpfile tasks "$work_dir/tasks.json" --slurpfile pulls "$work_dir/pulls.json" \
+    --slurpfile inbox "$work_dir/inbox.json" --arg owner "$OWNER_LOGIN" --arg bot "$FACTORY_LOGIN" \
+    --argjson reads "$MAX_COMMENT_READS" --arg repo "$repo_url" "$JQ_COMMON$JQ_INBOX"'
     ($tasks[0]) as $T
-    | $pulls[0][]
-    | select(.draft != true)
-    | (.number | tostring) as $n
-    | select(any($T[]; is_main and pr_of == $n))
-    | ("[REVUE PR-" + $n + " " + ((.head.sha // "") | .[0:8]) + "]") as $name
-    | [$T[] | select(is_main and (.title // "") == $name)] as $reviews
-    | $n + " " + (($reviews | length) > 0 and all($reviews[]; idle) | tostring)')
+    | [$pulls[0][]
+       | select(.draft != true)
+       | (.number | tostring) as $n
+       | select(any($T[]; is_main and pr_of == $n))
+       | ("[REVUE PR-" + $n + " " + ((.head.sha // "") | .[0:8]) + "]") as $name
+       | [$T[] | select(is_main and (.title // "") == $name)] as $reviews
+       | ($inbox[0] | facts(($repo | sub("\\.git$"; "")) + "/pull/" + $n)) as $f
+       | {n: $n, reviewed: (($reviews | length) > 0 and all($reviews[]; idle)),
+          recent: any($f.comments[]?; trusted and (((.at // "") | epoch) as $at
+                      | $at != null and now - $at < 1800))}] as $all
+    | ($all | length) as $len
+    | $all | to_entries
+    | sort_by([(if .value.recent then 0 else 1 end),
+               ((.key + $len - (((now / 600 | floor) * $reads) % ([$len, 1] | max))) % ([$len, 1] | max))])
+    | .[].value | .n + " " + (.reviewed | tostring)')
 }
 
 # PLT-603 : Optio ne rafraîchit les checks d'une tâche que tant qu'il surveille sa PR ; un
@@ -846,15 +964,20 @@ check_scope_refusals() {
     mv "$work_dir/scope.tmp" "$work_dir/scope.json"
   done < <(jq -r -n --slurpfile tasks "$work_dir/tasks.json" \
     --slurpfile refused "$work_dir/refused.json" \
-    --slurpfile pulls "$work_dir/pulls.json" --arg repo "$repo_url" "$JQ_COMMON"'
+    --slurpfile pulls "$work_dir/pulls.json" --slurpfile held "$work_dir/held.json" \
+    --arg repo "$repo_url" "$JQ_COMMON"'
     [$refused[0][], ($tasks[0][] | select(is_main)
      | (if ((.prChecksStatus // "") | ascii_downcase) == "failing" or .conflicts == true
         then ((.prNumber // ((.prUrl // "") | split("/") | last)) | tostring) else empty end),
        (select(st == "failed") | (.title // "")
         | match("^\\[(?:REVUE|CORRIGE) PR-([0-9]+)") | .captures[0].string))]
     | unique[] as $n
+    | select($held[0] | has($n) | not)
     | $pulls[0][] | select((.number | tostring) == $n)
     | $n + " " + (.head.sha // "") + " " + (.draft == true | tostring)')
+  jq -n --slurpfile scope "$work_dir/scope.json" --slurpfile held "$work_dir/held.json" \
+    '$scope[0] + ($held[0] | map_values("held"))' >"$work_dir/scope.tmp"
+  mv "$work_dir/scope.tmp" "$work_dir/scope.json"
 }
 
 # Les reprises d'une revue ou d'une correction d'une PR refusée sont retirées, et le
@@ -867,6 +990,7 @@ drop_scope_refusals() {
     | def held: ([(.name // "") | match("^\\[(?:REVUE|CORRIGE) PR-([0-9]+)")] | .[0]) as $m
         | $m != null and ($S[$m.captures[0].string] as $v
                           | $v == "refused" or $v == "pending" or $v == "unknown" or $v == "owner"
+                            or $v == "held"
                             # PR verte : sa revue reste reprise, jamais sa correction.
                             or ($v == "green" and ((.name // "") | startswith("[CORRIGE ")))
                             # PR refusée : aucune revue reprise qui mergerait par-dessus.
@@ -897,7 +1021,8 @@ add_review_blocks() {
   [ "$retries_unreadable" = false ] || return 0
   jq -n --slurpfile retries "$work_dir/retries.json" --slurpfile tasks "$work_dir/tasks.json" \
     --slurpfile pulls "$work_dir/pulls.json" --slurpfile scope "$work_dir/scope.json" \
-    --slurpfile refused "$work_dir/refused.json" \
+    --slurpfile refused "$work_dir/refused.json" --slurpfile held "$work_dir/held.json" \
+    --slurpfile unread "$work_dir/unread.json" \
     --arg repo "$repo_url" --arg no_pr "$NO_PR_PATTERN" "$JQ_COMMON"'
     ($tasks[0]) as $T
     | $retries[0]
@@ -909,7 +1034,10 @@ add_review_blocks() {
         | select($sha != "")
         | (($refused[0] | index($n)) != null) as $refusal
         | [$T[] | select(is_main and ((.title // "") | test("^\\[REVUE PR-" + $n + "[ \\]]")))] as $reviews
-        | select($refusal or ($reviews | length) > 0)
+        | ($held[0][$n]) as $hold
+        | select($refusal or $hold != null or ($reviews | length) > 0)
+        # Commentaires pas lus à ce passage : on ne sait pas si un refus attend.
+        | select(($unread[0] | index($n)) == null)
         | [$reviews[] | select(.title == "[REVUE PR-" + $n + " " + $sha + "]")] as $head
         | [$T[] | fixes_of($n)] as $fix
         | select(all(($head + $fix)[]; .title as $t | ($pending | index($t)) == null))
@@ -924,7 +1052,8 @@ add_review_blocks() {
         # Checks rouges ou conflit : la correction suit ses propres règles.
         | ($v == "green" or $v == "cleared" or all($own[]; .conflicts != true
              and ((.prChecksStatus // "") | ascii_downcase) != "failing")) as $quiet
-        | (if any($fix[]; st == "needs_attention" and ((.errorMessage // "") | test($no_pr) | not))
+        | (if $hold != null then $hold
+           elif any($fix[]; st == "needs_attention" and ((.errorMessage // "") | test($no_pr) | not))
            then "correction en attente d une intervention : aucune autre ne sera lancée"
            elif ($refusal or $p.draft == true) and ($fix | length) >= 3
            then "refus de revue non levé après 3 corrections"
@@ -1040,17 +1169,20 @@ JQ
 # la description réserve le merge à Paul, n'est reprise que pour corriger la CI ou
 # un conflit ou une demande de changement ; sinon, verte, elle attend le merge d'un
 # humain et son ticket est prévenu une seule fois.
-# Brouillon d'un autre dépôt : repris si un relecteur autre que Paul demande un changement.
-# D-2026-11-30-05 : un brouillon que Paul a revu est à lui. Auteurs illisibles : rien.
+# Brouillon d'un autre dépôt : repris si un relecteur autre que Paul demande un changement
+# (D-2026-11-30-05 : un brouillon que Paul a revu est à lui). Sur un dépôt public, seule la
+# factory le peut. Auteurs illisibles : rien.
 draft_changes_requested() {
-  local url=$1
+  local url=$1 repo=$2 public=false
   live_changes_requested "$url" || return 1
-  http_request GET "$api_url/api/pr-inbox" "$work_dir/optio-headers" || return 1
-  jq -es --arg url "$url" --arg owner "$OWNER_LOGIN" 'def lc: ascii_downcase;
-    length == 1 and ([.[0].items[]? | .facts | select((.url // "" | lc) == ($url | lc)) | .reviews[]?]
-      | any(.[]; .state == "changes_requested")
-        and all(.[]; (.author // "" | lc) != ($owner | lc) or .state == "commented"))' \
-    "$HTTP_BODY" >/dev/null 2>&1
+  load_inbox
+  ! is_public_repo "$repo" || public=true
+  jq -e --arg url "$url" --arg public "$public" --arg owner "$OWNER_LOGIN" --arg bot "$FACTORY_LOGIN" \
+    "$JQ_INBOX"'[facts($url).reviews[]?]
+      | any(.[]; .state == "changes_requested" and ($public != "true" or trusted))
+        and all(.[]; (.author // "" | lc) != ($owner | lc) or .state == "commented")' \
+    "$work_dir/inbox.json" >/dev/null || return 1
+  [ "$(change_request "$url" "$repo" "$3")" = trusted ]
 }
 
 plan_resumes() {
@@ -1062,13 +1194,15 @@ plan_resumes() {
   : >"$work_dir/resumes.ndjson"
   : >"$work_dir/resume-skips.ndjson"
   : >"$work_dir/resume-ready.ndjson"
-  local entry reason state repo changes verdict public
+  local entry reason state repo changes verdict url number prefix
   while IFS= read -r entry; do
     [ -n "$entry" ] || continue
     repo="$(jq -r '.repo // ""' <<<"$entry")"
     reason="$(jq -r '.skip // ""' <<<"$entry")"
-    if [ "$reason" = "PR en brouillon" ] &&
-      draft_changes_requested "$(jq -r '.prUrl' <<<"$entry")"; then
+    url="$(jq -r '.prUrl' <<<"$entry")"
+    number="$(jq -r '.prNumber' <<<"$entry")"
+    prefix="[REPRISE $repo#$number "
+    if [ "$reason" = "PR en brouillon" ] && draft_changes_requested "$url" "$repo" "$prefix"; then
       reason=""
     fi
     if [ -z "$reason" ]; then
@@ -1095,18 +1229,29 @@ plan_resumes() {
             # Elle attend le merge d'un humain, prévenu sur le ticket. Une demande de
             # changement est un défaut à corriger : la reprise reste, checks verts compris.
             changes="$(jq -r '.reviewStatus // ""' "$work_dir/pr-status.json")"
-            if [ "$changes" != changes_requested ] &&
-              { is_no_merge_repo "$repo" || [ "$(jq -r '.reserved' <<<"$entry")" = true ]; }; then
+            verdict=""
+            if [ "$changes" = changes_requested ]; then
+              case "$(change_request "$url" "$repo" "$prefix")" in
+                foreign) verdict=foreign ;;
+                stale) verdict=stale-request ;;
+              esac
+            elif is_no_merge_repo "$repo" || [ "$(jq -r '.reserved' <<<"$entry")" = true ]; then
               verdict=unreadable
-              for public in "${PUBLIC_REPOS[@]}"; do
-                [ "$public" != "$repo" ] ||
-                  verdict="$(factory_verdict "$repo" "$(jq -r '.prNumber' <<<"$entry")")"
-              done
-              if [ "$verdict" != blocked ]; then
-                jq -c --arg state "$state" --arg verdict "$verdict" \
-                  '. + {ci: $state, comments: $verdict}' <<<"$entry" >>"$work_dir/resume-ready.ndjson"
-                continue
+              if is_public_repo "$repo"; then
+                comment_verdict "$repo" "$number" "$url"
+                verdict=$verdict_result
+                # Lisible mais pas lu : ni reprise, ni avis avant de savoir.
+                if [ "$verdict" = unreadable ]; then
+                  reason="commentaires de la PR pas lus à ce passage"
+                  verdict=""
+                fi
               fi
+              [ "$verdict" != blocked ] || verdict=""
+            fi
+            if [ -n "$verdict" ]; then
+              jq -c --arg state "$state" --arg verdict "$verdict" \
+                '. + {ci: $state, comments: $verdict}' <<<"$entry" >>"$work_dir/resume-ready.ndjson"
+              continue
             fi
             ;;
         esac
@@ -1520,7 +1665,8 @@ run_decision() {
             | (if ($u == "" or $u == ($repo | norm)) and $p != null
                then .headSha8 = (($p.head.sha // "") | .[0:8]) | .draft = ($p.draft == true)
                  | ($scope[0][$n] // "") as $v
-                 | .scopeHold = ($v == "refused" or $v == "pending" or $v == "unknown" or $v == "owner")
+                 | .scopeHold = ($v == "refused" or $v == "pending" or $v == "unknown" or $v == "owner"
+                                 or $v == "held")
                  | (if $v == "cleared" then .prChecksStatus = "passing" else . end)
                | (if $v == "green" then .prChecksStatus = "passing" | .conflicts = false else . end)
                  # Un refus de revue se corrige comme un check en échec.
@@ -1663,12 +1809,16 @@ plan_followups() {
         body: ($marker + " : " + $r.prUrl + ". "
                + (if $r.ci == "green" then "Les checks de la CI sont verts."
                   else "Aucun check de CI publié : rien à corriger dans la PR." end)
-               + (if $r.reserved
+               + (if $r.comments == "foreign" or $r.comments == "stale-request"
+                  then " Le merge attend un humain."
+                  elif $r.reserved
                   then " Le merge attend un humain : la description de la PR porte « Merge réservé à Paul »."
                   else " Le merge attend un humain : le dépôt refuse le merge par un agent." end)
-               + (if $r.comments == "unreadable"
-                  then " Commentaires de la PR non lus : un refus peut y être écrit, lis-les avant de merger."
-                  else "" end))}])' \
+               + ({unreadable: " Commentaires de la PR non lus : un refus peut y être écrit, lis-les avant de merger.",
+                   stale: " Un refus en commentaire précède la tête actuelle : vérifie-le avant de merger.",
+                   foreign: " Un tiers demande un changement : aucune reprise, à toi de juger.",
+                   "stale-request": " La demande de changement précède la tête corrigée : au relecteur de revoir."}
+                  [$r.comments // ""] // ""))}])' \
     >"$work_dir/notices.json"
 
   : >"$work_dir/closures.ndjson"
