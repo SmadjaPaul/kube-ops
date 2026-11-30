@@ -1532,11 +1532,18 @@ run_decision() {
     errors=$((errors + 1))
     return 1
   fi
+  # PLT-607 : sans credential optio-frontier, agent:opus est écarté dès la sélection.
+  local hold=()
+  if [ -z "$frontier_credential_id" ]; then
+    hold=(--hold-label agent:opus
+          --hold-reason "agent:opus en attente : OPTIO_FRONTIER_CREDENTIAL_ID absent")
+  fi
   if ! bash "$select_actions" \
     --linear "$work_dir/linear.json" \
     --work "$work_dir/work-open.json" \
     --slots "$((slots - review_retries - resume_places))" \
     --repos "$configured_repos" \
+    ${hold[@]+"${hold[@]}"} \
     --main-repo "$repo_url" >"$work_dir/decision.json" 2>"$work_dir/decision-error"; then
     warn "the selection failed: $(tr '\n' ' ' <"$work_dir/decision-error" | cut -c1-200)"
     errors=$((errors + 1))
@@ -2119,7 +2126,20 @@ def sha8($s):
 | ($resumes[0].eligible[0:$resume_places]) as $cand_resumes
 | ($free - $review_retries - ($cand_resumes | length) - ($cand_reviews | length) - ($cand_fixes | length)
    | if . < 0 then 0 else . end) as $after_reviews
-| ([$R.eligible[] | select(.kind == "ticket")] | .[0:$after_reviews]) as $ticket_retries
+# PLT-607 : une tâche code/frontier sans le credential `optio-frontier` courant
+# échouerait (la clé `optio` n'admet plus code/frontier). Elle est écartée AVANT
+# l'attribution des places : ni reprise d'une ancienne tâche opus, ni création
+# d'un ticket agent:opus sans OPTIO_FRONTIER_CREDENTIAL_ID.
+| (if $frontier == "" then "" else "secret:" + $frontier end) as $frontier_cred
+| ([$R.eligible[] | select(.kind == "ticket") | . as $e
+    | select(any($T[]; ((.id | tostring) == ($e.id | tostring))
+        and ((.metadata.agentOptions.claudeModel // "") == "code/frontier")
+        and ($frontier_cred == "" or (.metadata.agentOptions.credential // "") != $frontier_cred)))
+    | {id: .name, reason: "reprise agent:opus écartée : credential optio-frontier absent"}]) as $skip_opus_retries
+| ([$skip_opus_retries[] | .id]) as $skip_opus_retry_names
+| ([$R.eligible[] | select(.kind == "ticket")
+    | select(.name as $n | ($skip_opus_retry_names | index($n)) == null)]
+   | .[0:$after_reviews]) as $ticket_retries
 | ($after_reviews - ($ticket_retries | length)) as $task_places
 | (([$R.eligible[] | select(.kind != "ticket")] | .[0:$review_retries]) + $ticket_retries) as $retryable
 # PLT-580 : les vérifications RUNTIME passent avant les tickets sur les places restantes ; un ticket
@@ -2168,7 +2188,8 @@ def sha8($s):
     verifications: $verifs,
     verdicts: $verdicts[0],
     tasks: ([$cand_tasks[] | . as $c | select(.name as $n | ($names | index($n)) == null)
-             | select(.identifier as $i | ($verif_ids | index($i)) == null)]
+             | select(.identifier as $i | ($verif_ids | index($i)) == null)
+             | select(.model != "code/frontier" or $frontier != "")]
             | .[0:$task_places]),
     reviews: [$cand_reviews[] | . as $c | select(.name as $n | ($names | index($n)) == null)],
     fixes: [$cand_fixes[] | . as $c | select(.name as $n | ($names | index($n)) == null)],
@@ -2181,6 +2202,12 @@ def sha8($s):
                     | map(select(.id as $i | all($closures[0][]; .taskId != $i)))),
     skipped: ((($d.skipped // []) | map({id: (.id // ""), reason: (.reason // "")}))
               + $skip_existing + $skip_closed_pr + $R.skipped + $resumes[0].skipped
+              + $skip_opus_retries
+              + (if $frontier == "" then
+                   [$cand_tasks[] | select(.model == "code/frontier")
+                    | select(.name as $n | ($names | index($n)) == null)
+                    | {id: .identifier, reason: "agent:opus en attente : OPTIO_FRONTIER_CREDENTIAL_ID absent"}]
+                 else [] end)
               + ($resumes[0].ready | map({id: (.repo + "#" + (.prNumber | tostring)),
                                           reason: "PR prête : le merge attend un humain"})))
   }
@@ -2199,6 +2226,7 @@ JQ
     --argjson free "$free_places" \
     --argjson review_retries "$review_retries" \
     --arg repo "$repo_url" \
+    --arg frontier "$frontier_credential_id" \
     "$jq_program" >"$work_dir/plan.json" || {
     warn "the plan could not be built"
     errors=$((errors + 1))

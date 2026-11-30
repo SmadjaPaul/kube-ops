@@ -481,6 +481,36 @@ for bad in "" not-a-uuid; do
   cases=$((cases + 1))
 done
 
+# PLT-607 : sans UUID, le ticket agent:opus est écarté AVANT l'attribution des places :
+# il ne prend pas la seule place au ticket texte de priorité plus basse.
+dir="$(setup_case opus-and-text linear-opus-and-text.json optio-tasks-empty.json github-pulls-empty.json)"
+OPTIO_FRONTIER_CREDENTIAL_ID="" run_dispatch "$dir" --apply --slots 1
+expect_rc "$dir" 0 opus-and-text
+expect_counter "$dir" created 1 opus-and-text
+body="$(body_of "$dir" "/api/tasks")"
+jq -e '(.title | startswith("[PLT-901]")) and .metadata.agentOptions.claudeModel == "text/strong"' <<<"$body" >/dev/null ||
+  fail "reason=opus_took_the_place case=opus-and-text body=$body"
+jq -e '.skipped | any(.id == "PLT-900" and (.reason | test("OPTIO_FRONTIER_CREDENTIAL_ID")))' <<<"$(actions_of "$dir")" >/dev/null ||
+  fail "reason=missing_frontier_skip case=opus-and-text actions=$(actions_of "$dir")"
+cases=$((cases + 1))
+
+# PLT-607 : une ancienne tâche opus sans le credential courant n'est pas reprise.
+for setup in "optio-tasks-failed-opus.json|00000000-0000-4000-8000-000000000007|0" \
+             "optio-tasks-failed-opus.json||0" \
+             "optio-tasks-failed-opus-credential.json|00000000-0000-4000-8000-000000000007|1"; do
+  IFS='|' read -r fixture uuid want <<<"$setup"
+  dir="$(setup_case opus-retry linear-empty.json "$fixture" github-pulls-empty.json)"
+  OPTIO_FRONTIER_CREDENTIAL_ID="$uuid" run_dispatch "$dir" --apply
+  expect_rc "$dir" 0 opus-retry
+  expect_counter "$dir" retried "$want" opus-retry
+  expect_posts "$dir" "/retry" "$want" opus-retry
+  if [ "$want" = 0 ]; then
+    jq -e '.skipped | any(.reason | test("optio-frontier"))' <<<"$(actions_of "$dir")" >/dev/null ||
+      fail "reason=missing_opus_retry_skip case=opus-retry fixture=$fixture actions=$(actions_of "$dir")"
+  fi
+  cases=$((cases + 1))
+done
+
 # --- 2 ter. ticket assigné : aucun travail ------------------------------------
 
 dir="$(setup_case assigned linear-assigned-ticket.json optio-tasks-empty.json github-pulls-empty.json)"
