@@ -8,7 +8,7 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cluster="$root/k8s/clusters/oracle-a1"
 for t in kustomize kubeconform yq; do command -v "$t" >/dev/null || { echo "FAIL: $t requis" >&2; exit 2; }; done
 out="$(mktemp -d)"
-trap 'rm -rf "$out" "$cluster/cilium/charts"' EXIT
+trap 'rm -rf "$out" "$cluster/cilium/charts" "$cluster/observability/charts"' EXIT
 
 kustomize build --enable-helm "$cluster/cilium" >"$out/cilium.yaml"
 kustomize build "$cluster/baseline" >"$out/baseline.yaml"
@@ -45,6 +45,17 @@ while IFS=$'\t' read -r ns rcpu rmem lmem pods; do
   got="$(yq ea -r "select(.kind == \"ResourceQuota\" and .metadata.namespace == \"$ns\") | .spec.hard | [.[\"requests.cpu\"], .[\"requests.memory\"], .[\"limits.memory\"], .pods] | join(\"/\")" "$out/baseline.yaml")"
   if [[ "$got" == "$rcpu/$rmem/$lmem/$pods" ]]; then echo "PASS: quota $ns $got"; else echo "FAIL: quota $ns attendu $rcpu/$rmem/$lmem/$pods lu '$got'"; bad=1; fi
 done <"$root/tests/oke-baseline/expected-quotas.tsv"
+
+# PLT-670 : le scrape kubelet d'Alloy lit l'export `.targets` de la decouverte (`.output` n'existe pas
+# sur discovery.kubernetes), le ClusterRole rendu permet le proxy de noeud, et les metriques de
+# sauvegarde du plugin barman-cloud passent la liste admise.
+kustomize build --enable-helm "$cluster/observability" >"$out/observability.yaml"
+alloy="$(yq ea -r 'select(.kind == "ConfigMap" and .metadata.name == "alloy") | .data["config.alloy"]' "$out/observability.yaml")"
+if [[ "$(grep -c 'targets = discovery\.kubernetes\.nodes\.targets' <<<"$alloy")" == 2 ]] && ! grep -qE 'discovery\.kubernetes\.[a-z_]+\.output' <<<"$alloy"; then echo "PASS: alloy lit discovery.kubernetes.*.targets"; else echo "FAIL: alloy lit un export inexistant de discovery.kubernetes"; bad=1; fi
+if [[ "$(yq ea -r 'select(.kind == "ClusterRole" and .metadata.name == "alloy") | .rules[] | select(.resources[] == "nodes/proxy") | .verbs | join(",")' "$out/observability.yaml")" == get ]]; then echo "PASS: alloy a get nodes/proxy"; else echo "FAIL: alloy sans get nodes/proxy (ou plus que get)"; bad=1; fi
+for m in last_available_backup_timestamp last_failed_backup_timestamp first_recoverability_point; do
+  if grep -E '^ *regex += "up\|' <<<"$alloy" | grep -q "barman_cloud_cloudnative_pg_io_$m"; then echo "PASS: barman $m admise"; else echo "FAIL: barman $m absente de la liste admise"; bad=1; fi
+done
 
 [[ $bad -eq 0 ]] && echo "STATIC=PASS"
 [[ $bad -eq 0 ]]

@@ -39,7 +39,7 @@ The admission policy `agent-operator-guard` exempts only that CONNECT on those t
 oracle-a1 has no local Prometheus/Loki, so it gets no such Role.
 
 Series are an allowlist: no result is a collection gap, not proof of health.
-oracle-a1 exports no `ALERTS`, `velero_*`, `longhorn_*`, `kubelet_volume_stats_*`.
+oracle-a1 exports no `ALERTS`, `velero_*` or `longhorn_*`. Its `kubelet_volume_stats_*` come from the Alloy kubelet scrape (PLT-670) and exist only for volumes whose driver reports statistics.
 
 ## Thresholds
 

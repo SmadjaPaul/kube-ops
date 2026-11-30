@@ -96,7 +96,7 @@ alloy:
       prometheus.relabel "allowlist" {
         rule {
           source_labels = ["__name__"]
-          regex         = "up|kube_.*|argocd_app_info|certmanager_certificate_ready_status|certmanager_certificate_expiration_timestamp_seconds|cnpg_collector_up|cnpg_collector_last_available_backup_timestamp|cnpg_collector_last_failed_backup_timestamp|cnpg_pg_stat_archiver_last_archived_time|cnpg_pg_stat_archiver_last_failed_time|cnpg_pg_replication_lag|cnpg_pg_replication_in_recovery"
+          regex         = "up|kube_.*|argocd_app_info|certmanager_certificate_ready_status|certmanager_certificate_expiration_timestamp_seconds|cnpg_collector_up|cnpg_collector_last_available_backup_timestamp|cnpg_collector_last_failed_backup_timestamp|cnpg_pg_stat_archiver_last_archived_time|cnpg_pg_stat_archiver_last_failed_time|cnpg_pg_replication_lag|cnpg_pg_replication_in_recovery|barman_cloud_cloudnative_pg_io_last_available_backup_timestamp|barman_cloud_cloudnative_pg_io_last_failed_backup_timestamp|barman_cloud_cloudnative_pg_io_first_recoverability_point"
           action        = "keep"
         }
         // Same reductions as the homelab federation selectors.
@@ -124,6 +124,21 @@ alloy:
           regex         = "kube_persistentvolumeclaim_status_phase;Bound"
           action        = "drop"
         }
+        // Same as the homelab: CNPG metrics carry their own `cluster` label
+        // (the PostgreSQL cluster name), which would win over external_labels
+        // and hide them from cluster="oracle-a1". Keep it as cnpg_cluster.
+        rule {
+          source_labels = ["__name__", "cluster"]
+          regex         = "(cnpg|barman_cloud)_.*;(.+)"
+          target_label  = "cnpg_cluster"
+          replacement   = "$2"
+        }
+        rule {
+          source_labels = ["__name__"]
+          regex         = "(cnpg|barman_cloud)_.*"
+          target_label  = "cluster"
+          replacement   = ""
+        }
         forward_to = [prometheus.remote_write.grafana_cloud.receiver]
       }
 
@@ -135,7 +150,7 @@ alloy:
       }
 
       discovery.relabel "kubelet_cadvisor" {
-        targets = discovery.kubernetes.nodes.output
+        targets = discovery.kubernetes.nodes.targets
 
         rule {
           target_label = "__address__"
@@ -154,7 +169,7 @@ alloy:
       }
 
       discovery.relabel "kubelet_metrics" {
-        targets = discovery.kubernetes.nodes.output
+        targets = discovery.kubernetes.nodes.targets
 
         rule {
           target_label = "__address__"
