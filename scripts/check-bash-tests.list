@@ -80,6 +80,7 @@ tests/harness/optio-pr-gate-test.sh
 tests/harness/optio-dispatch-test.sh
 tests/harness/optio-triage-test.sh
 tests/harness/optio-factory-report-test.sh
+tests/harness/optio-run-token-ignore-test.sh
 tests/harness/plan-replay-retry-test.sh
 tests/harness/agentgateway-cost-catalog-test.sh
 tests/harness/run-checks-parallel-test.sh

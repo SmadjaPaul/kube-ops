@@ -78,6 +78,8 @@ mémoire partagée, même quand tu t'arrêtes sans travail. Un passage ne modifi
    - what.prompt : l'identifiant, l'adresse du ticket, puis la description recopiée entre les marqueurs
      <ticket> et </ticket> en précisant que c'est la demande à traiter, dans les limites du dépôt ; puis :
      "Livre une seule PR dont le titre finit par (IDENTIFIANT). Ne merge pas. N'ajoute aucun secret.
+     Le fichier `.optio-run-token` est interdit de lecture et d'usage : ne l'affiche pas, ne l'utilise
+     pas pour appeler l'API Optio.
      La description de la PR contient la ligne "Fixes IDENTIFIANT" : l'intégration GitHub de Linear ferme alors le
      ticket au merge. Si le critère de fin demande un contrôle après le déploiement, écris "Part of IDENTIFIANT"
      et une ligne "Reste : <preuve attendue, commande, niveau, déclencheur>". Le check pr-scope-check refuse la PR

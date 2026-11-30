@@ -66,3 +66,6 @@ opencode.json
 # The !.claude/** negation above re-includes everything under .claude, which
 # defeats the global __pycache__/ rule for the skill scripts.
 .claude/**/__pycache__/
+
+# Optio task token: written by the pod in the working copy, never committed (PLT-658).
+.optio-run-token
