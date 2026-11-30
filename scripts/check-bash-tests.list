@@ -11,6 +11,9 @@ tests/harness/argo-orphan-contract-test.sh
 tests/harness/trilium-probe-test.sh
 tests/harness/keda-scale-to-zero-contract-test.sh
 tests/harness/ma-jellyfin-patch-test.sh
+# PRD-125 : preuve des flux Music Assistant -> enceintes Chromecast / Android TV
+# (ports de controle Cast) et contrat de la politique qui les admet.
+tests/harness/ma-speaker-flow-proof-test.sh
 tests/harness/hass-openid-patch-test.sh
 tests/harness/arc-gitops-contract-test.sh
 tests/harness/invoice-backup-test.sh
@@ -106,4 +109,6 @@ tests/harness/verify-tiers-contract-test.sh
 # PLT-478 : garde de la StorageClass longhorn-workspace (ancien test mastra-sandbox).
 tests/harness/longhorn-workspace-storageclass-contract-test.sh
 tests/harness/optio-pi-breaker-test.sh
+tests/harness/optio-pi-merge-test.sh
+tests/harness/optio-role-contract-test.sh
 tests/harness/optio-review-job-test.sh
