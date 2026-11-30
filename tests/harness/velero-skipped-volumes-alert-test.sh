@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # PLT-506: the Alloy counter and the VeleroBackupSkippedVolumes alert stay wired.
+# PLT-622: all Velero PrometheusRules stay selected by Prometheus.
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
@@ -9,8 +10,10 @@ alloy="$ROOT/k8s/infrastructure/monitoring/alloy/values.yaml"
 rules="$ROOT/k8s/infrastructure/controllers/velero/prometheusrule.yaml"
 rule='select(.metadata.name == "velero-backup-volume-alerts")'
 
-[ "$(yq -r "$rule | .metadata.labels.release" "$rules")" = kube-prometheus-stack ] ||
-  fail "label release absent : Prometheus ne chargerait pas la règle"
+# PLT-622: every PrometheusRule of this file, or Prometheus silently ignores it.
+unlabelled=$(yq -N -r 'select(.kind == "PrometheusRule" and .metadata.labels.release != "kube-prometheus-stack") | .metadata.name' "$rules")
+[ -z "$unlabelled" ] ||
+  fail "label release absent, Prometheus ne chargerait pas : $(echo "$unlabelled" | tr '\n' ' ')"
 yq -r "$rule | .spec.groups[].rules[].expr" "$rules" |
   grep -qF 'loki_process_custom_velero_skipped_pod_volumes_total{velero_schedule!=""}' ||
   fail "expression sans le compteur Alloy"
