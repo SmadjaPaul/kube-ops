@@ -1,0 +1,106 @@
+# PLT-657 : paliers de verification de kube-ops.
+#
+# Le runner d'agent-harness (`verify --tier N`) lit ce fichier a la racine du depot.
+# Un palier est un ensemble de commandes deja presentes dans le depot (justfile,
+# scripts/, tests/) : un palier n'invente jamais une commande, il ne fait que
+# declarer celles qui existent deja et leur budget de duree.
+#
+#   P1 : syntaxe et garde-fous du depot, quelques secondes, aucun outil externe.
+#   P2 : contrats statiques du depot (sans cluster ni reseau), moins d'une minute.
+#   P3 : porte statique complete (rendu Kustomize/Helm, politique, tests).
+#
+# P4 (runtime : Argo, Gateway, DNS, TLS) n'est pas decrit ici : il demande un
+# cluster et sort du STATIC. Les preuves runtime de kube-ops passent par
+# `just investigate`, `just app-test APP NAMESPACE --phase runtime` et
+# `just runtime-smoke` (voir AGENTS.md).
+#
+# `budget_seconds` est la duree maximale allouee : une etape qui la depasse, ou
+# un palier dont le total depasse son budget, font echouer le palier.
+# Durees mesurees sur la branche (pod Factory, 30/11) : P1 < 0,1 s, P2 ~ 9 s ;
+# P3 est budgetee sur la porte locale complete (reference CI : check `v1-contract`,
+# ~4 min sur main).
+version: 1
+repository: kube-ops
+tiers:
+  - id: P1
+    tier: 1
+    name: "Syntaxe et garde-fous du depot"
+    description: >-
+      Verifie la forme des scripts d'entree et les garde-fous du harness, sans
+      rendu, sans cluster et sans reseau.
+    evidence: STATIC
+    requires:
+      - bash
+    budget_seconds: 60
+    steps:
+      - id: entry-script-syntax
+        name: "Syntaxe bash des scripts d'entree du depot"
+        run: "bash -n scripts/check-agent-harness-contract.sh scripts/check-v1-active-contract.sh scripts/backup-static-contract.sh"
+        budget_seconds: 10
+      - id: harness-negations
+        name: "Assertions `! cmd` sures sous set -e"
+        run: "bash scripts/check-harness-negations.sh"
+        budget_seconds: 10
+      - id: kube-wrapper-syntax
+        name: "Syntaxe bash des wrappers kubectl en lecture et en ecriture"
+        run: "bash -n scripts/kubectl-ro.sh scripts/kubectl-rw.sh"
+        budget_seconds: 10
+  - id: P2
+    tier: 2
+    name: "Contrats statiques du depot"
+    description: >-
+      Joue les contrats statiques qui ne demandent ni cluster ni reseau : harnais,
+      scripts de decouverte Argo, documentation.
+    evidence: STATIC
+    requires:
+      - bash
+      - node
+      - npm
+    budget_seconds: 300
+    steps:
+      - id: agent-harness-contract
+        name: "Contrat du harnais (acces agent, jetons, identite)"
+        run: "npm run check:agent-harness"
+        budget_seconds: 60
+      - id: harness-test-registration
+        name: "Chaque test du harnais est appele par une porte"
+        run: "bash tests/harness/harness-test-registration-test.sh"
+        budget_seconds: 30
+      - id: argo-orphan-contract
+        name: "Contrat des applications Argo orphelines"
+        run: "bash tests/harness/argo-orphan-contract-test.sh"
+        budget_seconds: 30
+      - id: runtime-smoke-contract
+        name: "Contrat du smoke runtime (decouverte des routes)"
+        run: "bash tests/harness/runtime-smoke-test.sh"
+        budget_seconds: 30
+      - id: argo-terminate-contract
+        name: "Contrat de l'arret d'une synchronisation Argo bloquee"
+        run: "bash tests/harness/argo-terminate-stuck-sync-test.sh"
+        budget_seconds: 30
+      - id: documentation-integrity
+        name: "Integrite de la documentation et des references"
+        run: "node scripts/check-documentation-integrity.mjs && node --test tests/harness/documentation-integrity-test.mjs"
+        budget_seconds: 30
+  - id: P3
+    tier: 3
+    name: "Porte statique complete"
+    description: >-
+      La porte locale canonique : rendu Kustomize/Helm de toutes les racines
+      actives, politique Kyverno, tests du harnais et documentation.
+    evidence: CI
+    requires:
+      - bash
+      - node
+      - npm
+      - just
+      - kustomize
+      - helm
+      - jq
+      - python3
+    budget_seconds: 1800
+    steps:
+      - id: local-gate
+        name: "Porte locale complete du depot"
+        run: "just check"
+        budget_seconds: 1800
