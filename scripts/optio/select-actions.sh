@@ -65,12 +65,12 @@
 set -euo pipefail
 
 # Seule exclusion par le texte (décision de Paul du 30/11) : un ticket qui demande un apply
-# OpenTofu ou Terraform sur le serveur (Proxmox ou Talos). Entrée "<terme>|<motif>" : le
-# motif, tout ce qui suit le premier « | », est une expression régulière insensible à la
-# casse, cherchée dans le titre et la description. Les deux mots doivent être présents.
-readonly FORBIDDEN_ZONES=(
-  'apply Proxmox ou Talos|^(?=[\s\S]*(proxmox|talos))(?=[\s\S]*(\bapply\b|terraform|opentofu|\btofu\b))'
-)
+# OpenTofu ou Terraform sur le serveur (Proxmox ou Talos). Chaque motif est une expression
+# régulière insensible à la casse, cherchée dans le titre et la description ; tous doivent
+# correspondre. Pas de « (?=…) » : sur un long texte, jq échoue (retry-limit-in-match) et
+# tout le passage tombe.
+readonly FORBIDDEN_ZONES='[{"term": "apply Proxmox ou Talos",
+  "patterns": ["proxmox|talos", "\\bapply\\b|terraform|opentofu|\\btofu\\b"]}]'
 
 # Dépôts qu'un ticket peut désigner par sa ligne « Dépôt: <nom> ».
 # PLT-533 : tentatives d'un ticket dont les tâches finissent sans PR.
@@ -154,7 +154,7 @@ esac
 jq . "$linear_file" >/dev/null 2>&1 || die "invalid JSON in --linear file: $linear_file"
 jq . "$work_file" >/dev/null 2>&1 || die "invalid JSON in --work file: $work_file"
 
-forbidden_json="$(printf '%s\n' "${FORBIDDEN_ZONES[@]}" | jq -Rn '[inputs | split("|") | {term: .[0], pattern: (.[1:] | join("|"))}]')"
+forbidden_json=$FORBIDDEN_ZONES
 
 allowed_json="$(printf '%s\n' "${ALLOWED_REPOS[@]}" | jq -Rn '[inputs]')"
 if [ "$repos_given" = false ]; then
@@ -357,7 +357,7 @@ def quota_failure:
 | [$issues[]
    | . as $i
    | ($i.title + "\n" + $i.description) as $text
-   | ([$forbidden[] | select((.pattern) as $p | ($text | test($p; "i"))) | .term]) as $zones
+   | ([$forbidden[] | select(all(.patterns[]; . as $p | $text | test($p; "i"))) | .term]) as $zones
    | ([$works[] | select((.name | startswith("[" + $i.identifier + "]")))]) as $own
    | ($own | map(select(.name | startswith("[" + $i.identifier + "] vérification RUNTIME")) | not)) as $code
    | ((($own | length) > 0) and ($code | all) and ($own | all(dead_ticket_task))) as $reprise
