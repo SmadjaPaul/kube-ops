@@ -17,7 +17,9 @@
 # forme de l'API ({"tasks": [...]}) ; période (tâche récente gardée, tâche
 # ancienne écartée, tâche sans horodatage conservée) ; appel API (une seule
 # requête GET /api/tasks?limit=200, aucun jeton dans la sortie ni dans la ligne
-# de commande, en-têtes présents) ; erreur d'API ; jq 1.6 ; le dépôt n'est pas
+# de commande, en-têtes présents) ; par ticket (PLT-637 : tableaux par ticket
+# et par type d'agent, tentatives en échec comprises) ; requêtes au modèle
+# (journal de chaque tâche) ; erreur d'API ; jq 1.6 ; le dépôt n'est pas
 # modifié par le test.
 set -euo pipefail
 
@@ -45,8 +47,10 @@ grep -qx 'tests/harness/optio-factory-report-test.sh' "$bash_list" ||
   fail "reason=not_listed file=scripts/check-bash-tests.list"
 
 # Le rapport est en lecture seule : le script ne doit jamais choisir une autre
-# méthode que GET, ni contenir un verbe d'écriture.
-if grep -nE '(^|[^-])-X[[:space:]]|--request' "$script"; then
+# méthode que GET, ni contenir un verbe d'écriture. Le motif suit l'option de
+# méthode de curl (--request, --request=) : une option du script qui commence
+# par --request ne l'est pas.
+if grep -nE '(^|[^-])-X[[:space:]]|--request([=[:space:]]|$)' "$script"; then
   fail "reason=explicit_method_detected"
 fi
 if grep -nE '(^|[^A-Za-z])(POST|PUT|PATCH|DELETE)([^A-Za-z]|$)' "$script"; then
@@ -142,6 +146,17 @@ serve=""
 if [ -f "$dir/response.json" ]; then
   serve="$dir/response.json"
 fi
+# Un journal de tâche : logs-<id>.json quand la fixture existe, la liste des
+# tâches sinon.
+case "$url" in
+  */api/tasks/*/logs*)
+    log_id="${url#*/api/tasks/}"
+    log_id="${log_id%%/logs*}"
+    if [ -f "$dir/logs-$log_id.json" ]; then
+      serve="$dir/logs-$log_id.json"
+    fi
+    ;;
+esac
 if [ -f "$dir/response.status" ]; then
   status="$(cat "$dir/response.status")"
 fi
@@ -441,7 +456,71 @@ expect_contains "- Par état : completed 1, failed 1, needs_attention 1" jq16
 expect_contains "- PLT-541 (#2106) — ci_failing_needs_attention" jq16
 cases=$((cases + 1))
 
-# --- 12. le script n'écrit pas dans le dépôt ----------------------------------
+# --- 12. par ticket (PLT-637) ------------------------------------------------
+
+run_report --input "$fixture_dir/tasks-tickets.json" --hours 1000000 --by-ticket
+expect_rc 0 by-ticket
+expect_contains "## Par ticket" by-ticket
+expect_contains "## Par type d'agent" by-ticket
+# Deux tickets, un mergé, quatre exécutions.
+expect_contains "- Tickets : 2 (mergés : 1) — exécutions : 4" by-ticket
+# Une ligne par ticket et par type d'agent : la tentative en échec compte
+# dans les exécutions et dans les échecs.
+expect_contains "| PLT-637 | #2220 (merged) | claude-code | 2 | 1 | inconnu | 1350 | \$0.471 |" by-ticket
+expect_contains "| PLT-637 | #2220 (merged) | pi | 1 | 0 | inconnu | 600 | \$0.0731 |" by-ticket
+expect_contains "| PLT-638 | #2221 (open) | claude-code | 1 | 0 | inconnu | inconnu | inconnu |" by-ticket
+# Le tableau par type d'agent : la comparaison Pi contre Claude Code.
+expect_contains "| claude-code | 2 | 3 | 1 | inconnu | 1350 | \$0.471 |" by-ticket
+expect_contains "| pi | 1 | 1 | 0 | inconnu | 600 | \$0.0731 |" by-ticket
+# Le cache d'une tâche Pi n'est pas exposé par l'API : la limite est dite.
+expect_contains "sous-évalués" by-ticket
+cases=$((cases + 1))
+
+# Sans --by-ticket, le rapport reste une ligne par tâche.
+run_report --input "$fixture_dir/tasks-tickets.json" --hours 1000000
+expect_rc 0 no-by-ticket
+expect_missing "## Par ticket" no-by-ticket
+cases=$((cases + 1))
+
+# --- 13. requêtes au modèle : le journal de chaque tâche ----------------------
+
+tickets_dir="$tmp/api-tickets"
+mkdir -p "$tickets_dir/bin"
+cp "$fixture_dir/tasks-tickets.json" "$tickets_dir/response.json"
+cat >"$tickets_dir/logs-task-claude.json" <<'JSON'
+{"logs": [{"content": "{\"type\":\"result\",\"num_turns\":12,\"total_cost_usd\":0.42}"}]}
+JSON
+: >"$tickets_dir/calls.log"
+: >"$tickets_dir/argv.log"
+make_fake_curl "$tickets_dir/bin"
+
+RC=0
+PATH="$tickets_dir/bin:$PATH" \
+  OPTIO_REPORT_FAKE_DIR="$tickets_dir" \
+  OPTIO_API_TOKEN="fake-optio-token" \
+  OPTIO_API_URL="http://optio-api.test:4000" \
+  bash "$script" --hours 1000000 --by-ticket --requests >"$tmp/out" 2>"$tmp/err" || RC=$?
+[[ "$RC" == "0" ]] || fail "reason=unexpected_rc case=requests got=$RC err=$(tr '\n' ' ' <"$tmp/err")"
+# Le journal de chaque tâche de la période est lu, en lecture.
+grep -Fq "/api/tasks/task-claude/logs?search=num_turns" "$tickets_dir/calls.log" ||
+  fail "reason=missing_logs_call case=requests calls=$(tr '\n' ' ' <"$tickets_dir/calls.log")"
+if grep -Eq '(^|[^-])-X[[:space:]]' "$tickets_dir/argv.log"; then
+  fail "reason=write_call case=requests argv=$(tr '\n' ' ' <"$tickets_dir/argv.log")"
+fi
+# Les requêtes au modèle sont lues dans le journal ; une tâche dont le journal
+# ne les porte pas garde des requêtes inconnues.
+expect_contains "| PLT-637 | #2220 (merged) | claude-code | 2 | 1 | 12 | 1350 | \$0.471 |" requests
+expect_contains "| PLT-638 | #2221 (open) | claude-code | 1 | 0 | inconnu | inconnu | inconnu |" requests
+cases=$((cases + 1))
+
+# --- 14. --requests avec une liste locale : aucun journal lu -----------------
+
+run_report --input "$fixture_dir/tasks-tickets.json" --hours 1000000 --by-ticket --requests
+expect_rc 0 requests-local
+expect_contains "| PLT-637 | #2220 (merged) | claude-code | 2 | 1 | inconnu | 1350 | \$0.471 |" requests-local
+cases=$((cases + 1))
+
+# --- 15. le script n'écrit pas dans le dépôt ----------------------------------
 
 snapshot_after="$(repo_snapshot)"
 if [[ "$snapshot_after" != "$snapshot_before" ]]; then
