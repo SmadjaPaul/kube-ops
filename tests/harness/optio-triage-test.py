@@ -48,8 +48,9 @@ def task(identifier, number=1, repo="website"):
 
 
 class World:
-    def __init__(self, issues, tasks=(), prs=None, github=None):
+    def __init__(self, issues, tasks=(), prs=None, github=None, closed=()):
         self.issues, self.tasks, self.prs, self.github = issues, list(tasks), prs or {}, github or {}
+        self.closed = list(closed)  # closed tickets returned by the OptioRecurring query
         self.writes, self.calls = [], []
 
     def http(self, method, url, headers, body=None):
@@ -65,6 +66,8 @@ class World:
                     {"id": k + "-done", "name": "Done", "type": "completed", "position": 3}]}} for k in ("PLT", "PRD")]
                 labels = [{"id": "l-" + n, "name": n, "team": None} for n in LABELS]
                 data = {"teams": {"nodes": teams}, "issueLabels": {"nodes": labels}}
+            elif "OptioRecurring(" in query:
+                data = {"issues": {"nodes": self.closed}}
             elif "OptioTriage(" in query:
                 data = {"issues": {"nodes": self.issues, "pageInfo": {"hasNextPage": False, "endCursor": None}}}
             else:
@@ -242,6 +245,63 @@ class TriageTest(unittest.TestCase):
         self.assertEqual(["commentCreate"], self.names(world))
         self.assertEqual(1, self.summary["rejected"])
 
+    def split_parts(self):
+        return {"id": "PLT-1", "verdict": "split", "reason": "r", "subtickets": [
+            {"title": "A partie un", "description": "Faire A.", "repo": "kube-ops"},
+            {"title": "B partie deux", "description": "Faire B.", "repo": "kube-ops"}]}
+
+    def test_supervisor_skips_live_or_held_tickets(self):
+        # Review finding: a ticket in progress with an open PR was split into wip:optio sub-tickets.
+        blocker = {"type": "blocks", "issue": {"identifier": "PLT-9", "state": {"type": "started"}}}
+        stop = {"nodes": [self.STOP]}
+        live = [
+            issue("PLT-1", state="started", labels=["wip:optio"], comments=stop,
+                  attachments={"nodes": [pr("PLT-1", 7, repo="kube-ops")]}),
+            issue("PLT-2", labels=["wip:optio"], comments=stop, attachments={"nodes": [pr("PLT-2", 8, repo="kube-ops")]}),
+            issue("PLT-3", labels=["wip:optio", "wip:claude-abc"], comments=stop),
+            issue("PLT-4", labels=["wip:optio"], comments=stop, inverseRelations={"nodes": [blocker]}),
+            issue("PLT-5", labels=["wip:optio"], comments=stop),
+        ]
+        world = World(live, tasks=[{"title": "[PLT-5] x", "state": "running"}], prs={"7": "open", "8": "open"})
+        self.run_pass(world, [self.split_parts()])
+        self.assertEqual(0, self.summary["model_calls"])
+        self.assertNotIn("issueCreate", self.names(world))
+
+    def test_supervisor_subtickets_never_get_wip_optio(self):
+        world = World([issue("PLT-1", labels=["wip:optio"], comments={"nodes": [self.STOP]})])
+        self.run_pass(world, [self.split_parts()])
+        created = [v["input"] for n, v in world.writes if n == "issueCreate"]
+        self.assertEqual(2, len(created))
+        self.assertTrue(all("l-wip:optio" not in c["labelIds"] for c in created))
+
+    def test_ticket_without_verdict_gets_a_marker_and_the_cap_applies(self):
+        world = World([issue("PLT-1", labels=["wip:optio"], comments={"nodes": [self.STOP]})])
+        self.run_pass(world, [])
+        self.assertEqual(["commentCreate"], self.names(world))
+        body = world.writes[0][1]["input"]["body"]
+        self.assertIn("aucun verdict du superviseur", body)
+        # 30 ordinary comments first: the marker comes from the second, filtered comment list.
+        filler = [{"body": f"note {n}", "createdAt": "2026-11-26T09:00:00.000Z"} for n in range(30)]
+        later = {"body": body, "createdAt": "2026-11-27T11:00:00.000Z"}
+        again = World([issue("PLT-1", labels=["wip:optio"], comments={"nodes": filler},
+                             markers={"nodes": [self.STOP, later]})])
+        self.run_pass(again, [])
+        self.assertEqual((0, []), (self.summary["model_calls"], again.writes))
+
+    def test_judgement_cap_stops_the_supervisor(self):
+        stop = dict(self.STOP, createdAt="2026-11-27T11:30:00.000Z")
+        tag = "(|3|unstarted|later)"
+        old = [{"body": f"optio-triage [x] {tag} écarté", "createdAt": f"2026-11-2{d}T10:00:00.000Z"} for d in (3, 4, 5)]
+        world = World([issue("PLT-1", labels=["wip:optio"], comments={"nodes": old + [stop]})])
+        self.run_pass(world, [])
+        self.assertEqual((0, []), (self.summary["model_calls"], world.writes))
+
+    def test_only_a_verdict_marker_hides_a_block(self):
+        note = {"body": "optio-triage [x] (|3|unstarted|) orphelin depuis hier", "createdAt": "2026-11-27T11:00:00.000Z"}
+        world = World([issue("PLT-1", labels=["wip:optio"], comments={"nodes": [self.STOP, note]})])
+        self.run_pass(world, [{"id": "PLT-1", "verdict": "later", "reason": "x"}])
+        self.assertEqual(1, self.summary["model_calls"])
+
     def test_model_calls_are_bounded_per_pass(self):
         run = triage.Triage(triage.parse_args([]), self.env, World([]).http, NOW)
         run.counts["model_calls"] = triage.MAX_MODEL_CALLS
@@ -268,6 +328,13 @@ class TriageTest(unittest.TestCase):
         same = World([ticket], tasks=tasks)
         self.run_pass(same)
         self.assertEqual([], same.writes)
+        # Closed by Paul with the same table: not created again; a changed table creates it.
+        closed = dict(ticket, state={"type": "completed"})
+        self.run_pass(World([], tasks=tasks, closed=[closed]))
+        self.assertIn("rien recréé", self.output)
+        changed = World([], tasks=tasks + [failed(5, 27)], closed=[closed])
+        self.run_pass(changed)
+        self.assertEqual(["issueCreate"], self.names(changed))
         more = World([ticket], tasks=tasks + [failed(5, 27)])
         self.run_pass(more)
         self.assertEqual(["issueUpdate"], self.names(more))
@@ -516,7 +583,9 @@ class TriageTest(unittest.TestCase):
         again = World([issue("PLT-1", labels=["wip:optio"], comments={"nodes": [{"body": body, "createdAt": OLD}]})],
                       tasks=tasks)
         self.run_pass(again)
-        self.assertEqual([], again.writes)
+        # The exhausted note is not posted again (the supervisor may then judge the stopped ticket once).
+        self.assertFalse(any("tentatives épuisées" in str(v) or n == "issueAddLabel" for n, v in again.writes))
+        self.assertIn("Needs-operator retiré", self.output)
 
     def test_claude_failure_keeps_the_dispatch_retry_and_no_new_attempt_note(self):
         world = World([issue("PLT-1", labels=["wip:optio"])], tasks=[self.dead("PLT-1", 1, "failed", agent="claude-code")])

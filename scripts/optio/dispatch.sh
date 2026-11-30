@@ -1289,6 +1289,8 @@ run_decision() {
             | ((.prNumber // ((.prUrl // "") | split("/") | last)) | tostring) as $n
             | ((.repoUrl // "") | norm) as $u
             | ([$pulls[0][] | select((.number | tostring) == $n)] | .[0]) as $p
+            # PLT-533 : une tâche qui a eu une PR, même fermée ou mergée, reste hors de la reprise bornée.
+            | .hadPr = (((.prUrl // "") != "") or ((.prNumber // 0) | tostring) != "0")
             | (if ($u == "" or $u == ($repo | norm)) and $p != null
                then .headSha8 = (($p.head.sha // "") | .[0:8]) | .draft = ($p.draft == true)
                  | ($scope[0][$n] // "") as $v

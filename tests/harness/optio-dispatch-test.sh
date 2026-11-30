@@ -872,6 +872,11 @@ run_dispatch "$dir" --apply
 expect_counter "$dir" created 0 bounded-retry-ceiling
 jq -e 'any(.skipped[]; .reason | startswith("tentatives épuisées"))' <<<"$(actions_of "$dir")" >/dev/null ||
   fail "reason=missing_ceiling case=bounded-retry-ceiling actions=$(actions_of "$dir")"
+# Une tâche dont la PR est fermée ou mergée (retirée de la sélection) n'est pas « finie sans PR ».
+dir="$(setup_case bounded-retry-had-pr linear-one-ticket.json optio-tasks-empty.json github-pulls-empty.json)"
+write_tasks "$dir" '[task("d1"; "[PLT-900] Reprise du graphique de latence"; "needs_attention") | with_pr(77)]'
+run_dispatch "$dir" --apply
+expect_counter "$dir" created 0 bounded-retry-had-pr
 cases=$((cases + 1))
 
 # Une seule place libre (deux agents en cours sur trois) : la revue, pas le ticket.
