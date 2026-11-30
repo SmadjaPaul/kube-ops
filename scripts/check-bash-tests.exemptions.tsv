@@ -1,0 +1,6 @@
+# Exemptions de la porte d'inscription des tests (tests/harness/harness-test-registration-test.sh).
+# Une ligne = un test non inscrit dans le depot, avec sa raison : <chemin><TAB><raison>.
+# Ne jamais exempter un test pour le faire passer : inscrire le test (scripts/check-bash-tests.list,
+# package.json, un script du depot ou la CI) ou corriger le test. Une exemption sans
+# raison, ou devenue inutile parce que le test est desormais inscrit, est refusee.
+tests/harness/dns-exact-resolver-routes-test.sh	les routes music.smadja.dev et optio.smadja.dev sont absentes de la liste du resolveur exact ; la correction du resolveur est hors perimetre (dossier reseau reserve)
