@@ -82,7 +82,7 @@ les autres outils, à la version de `mise.toml` et avec la somme de contrôle de
   cluster ; la lecture du cluster passe par `scripts/kubectl-ro.sh`, qui n'a pas de source utilisable dans le
   pod. Les contrôles du pod sont statiques (Git), comme le veut le modèle de l'agent.
 - **`node`** (`nodejs.org`) : l'image de l'agent embarque déjà node à la version de `.nvmrc` (26.13.1) ;
-  le script l'installe seulement s'il est absent.
+  le script ne le retélécharge pas dans ce cas.
 
 Une version déjà présente qui n'est pas celle de `mise.toml` est remplacée : le script installe la version
 épinglée, pas celle de l'image.
