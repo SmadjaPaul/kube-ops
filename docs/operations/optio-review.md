@@ -19,7 +19,10 @@ déclenche pas (constaté le 26/11 : PR mergées sans revue), alors que le merge
   (D-2026-11-29-03) : le paramètre `require_code_owner_review` de
   `docs/platform/kube-ops-main-ruleset.json` n'est pas à appliquer.
 
-Une PR mise en brouillon attend une personne. Une PR corrigée après un refus n'est pas relue automatiquement.
+Une PR refusée reçoit une tâche de correction (3 au plus par PR, échecs de checks compris). La correction pousse
+puis repasse la PR en prête : la nouvelle tête est relue. Condition lue par `dispatch.sh` : PR en brouillon, revue
+`[REVUE PR-N <tête>]` terminée sur la tête actuelle, aucune correction créée depuis. Une PR attend une personne si la
+correction la laisse en brouillon ou si les 3 corrections sont consommées.
 
 ## Ce que la CI joue
 

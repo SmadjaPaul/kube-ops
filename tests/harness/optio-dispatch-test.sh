@@ -2248,6 +2248,41 @@ for variant in "refused 0 $scope_red" 'other 1 run(2; "v1-contract"; "failure")'
   done
 done
 
+# PLT-542 : une PR mise en brouillon par la revue de sa tête actuelle reçoit une correction.
+# refused_case <nom> <checks> <corrections> <brouillon> [tâches en plus] [tête relue]
+refused_case() {
+  local name=$1
+  dir="$(setup_case "$name" linear-empty.json optio-tasks-empty.json github-pulls-new-head.json)"
+  jq --argjson draft "$4" 'map(.draft = $draft)' "$dir/github-pulls.json" >"$dir/pulls.tmp"
+  mv "$dir/pulls.tmp" "$dir/github-pulls.json"
+  write_tasks "$dir" "[task(\"s1\"; \"[PLT-552] travail\"; \"pr_opened\") | with_pr(42)
+    | .prChecksStatus = \"passing\",
+    task(\"sr\"; \"[REVUE PR-42 ${6:-bbbb2222}]\"; \"needs_attention\")
+      + {createdAt: \"2026-11-30T03:20:00.000Z\"} ${5:-}]"
+  followup "$dir" started none "" 42
+  check_runs "$dir" "$2"
+  run_dispatch "$dir" --apply
+  expect_rc "$dir" 0 "$name"
+  expect_counter "$dir" fixes "$3" "$name"
+  expect_counter "$dir" reviews 0 "$name"
+  cases=$((cases + 1))
+}
+
+green='[run(1; "pr-scope-check"; "success"), run(2; "v1-contract"; "success")]'
+# fix_at <numéro> <heure> : une correction terminée, créée à cette heure.
+fix_at() {
+  printf ', task("c%s"; "[CORRIGE PR-42 %s]"; "completed") + {createdAt: "2026-11-30T%s:00.000Z"}' \
+    "$1" "$1" "$2"
+}
+refused_case refused-draft "$green" 1 true
+refused_case refused-ready "$green" 0 false
+refused_case refused-already-fixed "$green" 0 true "$(fix_at 1 04:00)"
+refused_case refused-after-older-fix "$green" 1 true "$(fix_at 1 02:00)"
+refused_case refused-ceiling "$green" 0 true "$(fix_at 1 01:00)$(fix_at 2 01:30)$(fix_at 3 02:00)"
+refused_case refused-scope "[$scope_red]" 0 true
+# Brouillon sans revue de la tête actuelle : travail inachevé, pas un refus.
+refused_case refused-stale-head "$green" 0 true "" cccc3333
+
 # Le filtre Linear croise équipe et numéro (« and ») : plus de 50 tickets dans
 # l'équipe, deux équipes, un ticket demandé non rendu.
 universe_ticket='def ticket($id): {identifier: $id, state: {type: "started", name: "In Progress"},
