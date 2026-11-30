@@ -68,3 +68,4 @@ tests/harness/verify-tiers-contract-test.sh
 tests/harness/optio-pi-breaker-test.sh
 tests/harness/optio-pi-merge-test.sh
 tests/harness/optio-role-contract-test.sh
+tests/harness/optio-review-isolation-test.sh
