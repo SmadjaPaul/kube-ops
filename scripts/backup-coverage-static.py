@@ -106,6 +106,8 @@ def argocd_root_paths():
     that is not a directory of this repository (an external Helm chart or an
     external git source) stays ignored."""
     files = sorted(glob.glob(os.path.join(ROOT, ARGO_ROOT_DIR, '*.yaml')))
+    if not files:
+        return []
     out = []
     for path in yq_lines(APP_SOURCE_EXPR, *files):
         if path.startswith('k8s/') and os.path.isdir(os.path.join(ROOT, path)):
