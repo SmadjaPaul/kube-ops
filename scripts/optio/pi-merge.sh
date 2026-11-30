@@ -208,7 +208,7 @@ while IFS=$'\t' read -r code detail; do refuse "$code" "$detail"; done <"$work/c
 # demandera un contrôle du rendu (objets et champs), pas des noms de fichiers.
 # Liste autorisée, sans casse, ancien chemin d'un renommage et fichiers supprimés compris :
 #   - docs/**.md, hors docs/operations/optio-*, docs/decisions* ;
-#   - website/docs/**.md et .mdx ;
+#   - jamais website/ : MDX et Markdown du site sont compilés en JavaScript au build ;
 #   - jamais un segment caché, une consigne d'agent (agents*.md, claude*.md) ou « mandat ».
 allowed_path() { # allowed_path <chemin en minuscules>
   local p=$1 base=${1##*/}
@@ -218,7 +218,6 @@ allowed_path() { # allowed_path <chemin en minuscules>
   case "$p" in
     docs/operations/optio-*|docs/decisions*) return 1 ;;
     docs/*.md) return 0 ;;
-    website/docs/*.md|website/docs/*.mdx) return 0 ;;
   esac
   return 1
 }

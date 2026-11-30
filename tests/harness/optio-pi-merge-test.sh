@@ -289,7 +289,10 @@ for p in k8s/applications/platform/optio/kustomization.yaml k8s/applications/pla
   k8s/applications/media/arc-x/deployment.yaml docs/operations/optio-x.md k8s/applications/media/x/secret.yaml; do
   reset; files_are "[{\"filename\":\"$p\",\"additions\":1,\"deletions\":0}]"; run "allowlist-$p" 1 'owner_reserved'
 done
-reset; files_are '[{"filename":"website/docs/guide.mdx","additions":1,"deletions":0}]'; run website-doc 0 '"decision":"merge"'
+# Le site n'est jamais mergé seul : MDX et Markdown y sont compilés en JavaScript au build.
+for p in website/docs/guide.mdx website/docs/guide.md website/docs/x/y.md; do
+  reset; files_are "[{\"filename\":\"$p\",\"additions\":1,\"deletions\":0}]"; run "website-$p" 1 'owner_reserved'
+done
 reset; files_are '[{"filename":"website/docs/x.js","additions":1,"deletions":0}]'; run website-js 1 'owner_reserved'
 # Mode de fichier : lien symbolique, sous-module, exécutable refusés même dans la liste autorisée.
 for m in 120000:blob 160000:commit 100755:blob; do
