@@ -22,7 +22,8 @@
 #                  draft (PR en brouillon : jamais relue), retryPending
 #                  (reprise attendue) et scopeHold (PR refusée par le seul check
 #                  pr-scope-check : ni correction ni revue), facultatifs ;
-#                  errorMessage et agentType (PLT-533 : reprise bornée), facultatifs.
+#                  errorMessage, agentType et hadPr (PR un jour enregistrée, même
+#                  retirée de la sélection ; PLT-533 : reprise bornée), facultatifs.
 #   --slots N      places d'agent (défaut 8).
 #   --repos a,b    dépôts configurés dans Optio (défaut : tous les dépôts admis).
 #   --main-repo URL  seul dépôt dont les PR donnent des revues et corrections
@@ -321,13 +322,14 @@ def norm_work:
     draft: ((.draft // false) | truthy),
     scopeHold: ((.scopeHold // false) | truthy),
     errorMessage: ((.errorMessage // "") | tostring),
+    hadPr: ((.hadPr // false) | truthy),
     agentType: ((.agentType // "") | tostring | lc)
   };
 
 # PLT-533 : tâche de ticket finie sans PR, que le dispatch ne reprend pas lui-même.
 # Une tâche Claude en échec garde la reprise du dispatch (retryPending, puis le plafond).
 def dead_ticket_task:
-  (.prNumber == null) and (.prUrl == "") and (.retryPending | not)
+  (.prNumber == null) and (.prUrl == "") and (.hadPr | not) and (.retryPending | not)
   and (.state == "needs_attention" or (.state == "failed" and .agentType == "pi"));
 
 def quota_failure:

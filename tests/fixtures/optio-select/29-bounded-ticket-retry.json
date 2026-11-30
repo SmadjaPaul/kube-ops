@@ -137,6 +137,25 @@
             "relations": {
               "nodes": []
             }
+          },
+          {
+            "identifier": "PLT-808",
+            "title": "Tâche PLT-808",
+            "description": "Faire.\n\nDépôt: kube-ops\n",
+            "priority": 2,
+            "createdAt": "2026-01-29T00:00:00.000Z",
+            "url": "https://linear.app/boule/issue/PLT-808",
+            "labels": {
+              "nodes": [
+                {
+                  "name": "wip:optio"
+                }
+              ]
+            },
+            "assignee": null,
+            "relations": {
+              "nodes": []
+            }
           }
         ]
       }
@@ -197,6 +216,12 @@
     {
       "name": "[PLT-807] vérification RUNTIME",
       "state": "needs_attention"
+    },
+    {
+      "name": "[PLT-808] Tâche PLT-808",
+      "state": "needs_attention",
+      "hadPr": true,
+      "errorMessage": "did not open a pull request"
     }
   ],
   "expected": {
@@ -244,6 +269,10 @@
       {
         "id": "PLT-807",
         "reason": "travail existant : [PLT-807] Tâche PLT-807"
+      },
+      {
+        "id": "PLT-808",
+        "reason": "travail existant : [PLT-808] Tâche PLT-808"
       }
     ]
   }
