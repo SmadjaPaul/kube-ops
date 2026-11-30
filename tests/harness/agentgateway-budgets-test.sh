@@ -14,7 +14,11 @@
 # limite de la Console Anthropic l'est.
 #
 # Le test refuse :
-#   - une clé qui autorise `code/frontier` (seul modèle payé à l'usage) sans budget USD `Block` ;
+#   - aucune clé qui autorise `code/frontier` (le contrat ne vérifierait rien) ;
+#   - une clé qui autorise `code/frontier` (seul modèle payé à l'usage) sans budget USD `Block`. Une
+#     clé sans `allowedModels` autorise tout, un motif (`*`, `code/*`) compte s'il couvre ce modèle ;
+#   - une fenêtre de budget USD dont la durée n'est pas reconnue (formes admises : `24h`, `7d`,
+#     `604800s`, `7d0h`) ;
 #   - un budget USD `Block` de plus de 24 h sur une clé partagée, c'est-à-dire qui autorise aussi un
 #     autre modèle et dont le nom ne finit pas par `-frontier` : son déclenchement bloquerait la
 #     factory plus d'un jour UTC. Une clé `*-frontier` (PLT-607) ne sert qu'aux tâches qui demandent
@@ -45,20 +49,35 @@ jq -r \
   --arg paid "$paid_model" \
   --argjson ceiling "$ceiling_usd" \
   --argjson month "$month_hours" '
+  # Durée Agentgateway : une suite de <entier><unité>, unités d h m s ms ("24h", "7d", "604800s",
+  # "7d0h"). Toute autre forme rend null : le test échoue au lieu de deviner.
   def hours:
-    capture("^(?<n>[0-9]+)(?<u>[hdm])$") as $c
-    | ($c.n | tonumber) * (if $c.u == "d" then 24 elif $c.u == "h" then 1 else 1 / 60 end);
+    if type != "string" then null
+    else [scan("([0-9]+)(ms|d|h|m|s)")] as $p
+      | if ($p | length) == 0 or ($p | map(.[0] + .[1]) | join("")) != . then null
+        else [$p[] | (.[0] | tonumber) * ({"d": 24, "h": 1, "m": (1 / 60), "s": (1 / 3600),
+                                            "ms": (1 / 3600000)}[.[1]])] | add end end;
   def ceil_: if . == floor then . else floor + 1 end;
-  [ .[] | select((.allowedModels // []) | index($paid))
+  # Motif de allowedModels (glob `*`) vers une expression régulière ancrée.
+  def glob_re: "^" + (gsub("(?<c>[.+?^${}()|\\[\\]\\\\])"; "\\\(.c)") | gsub("\\*"; ".*")) + "$";
+  def allows($m): (.allowedModels // null) as $a
+    | if $a == null then true else any($a[]; . as $g | $m | test($g | glob_re)) end;
+  [ .[] | select(allows($paid))
     | . as $k
     | [ (.budgets // [])[] | select(.limit.unit == "USD" and .onBudgetExceeded == "Block") ] as $usd
-    | { name: $k.metadata.name,
+    | { name: ($k.metadata.name // "?"),
         shared: ((($k.metadata.name // "") | endswith("-frontier") | not)
-                and (($k.allowedModels | map(select(. != $paid)) | length) > 0)),
-        usd: [ $usd[] | { name, amount: .limit.amount, hours: (.window.rolling | hours) } ] }
-    | . + { bound: ([ .usd[] | (($month / .hours) | ceil_ + 1) * .amount ] | min) } ] as $keys
-  | ( $keys[] | select(.usd | length == 0) | "FAIL reason=no_usd_block_budget key=\(.name)" ),
-    ( $keys[] | select(.shared) | .name as $n | .usd[] | select(.hours > 24)
+                 and (($k.allowedModels // null) == null
+                      or ($k.allowedModels | any(. != $paid)))),
+        usd: [ $usd[] | { name, amount: .limit.amount, rolling: .window.rolling,
+                          hours: (.window.rolling | hours) } ] }
+    | . + { bound: ([ .usd[] | select(.hours != null)
+                      | (($month / .hours) | ceil_ + 1) * .amount ] | min) } ] as $keys
+  | ( if ($keys | length) == 0 then "FAIL reason=no_paid_key model=\($paid)" else empty end ),
+    ( $keys[] | select(.usd | length == 0) | "FAIL reason=no_usd_block_budget key=\(.name)" ),
+    ( $keys[] | .name as $n | .usd[] | select(.hours == null)
+      | "FAIL reason=unrecognized_window key=\($n) budget=\(.name) rolling=\(.rolling)" ),
+    ( $keys[] | select(.shared) | .name as $n | .usd[] | select(.hours != null and .hours > 24)
       | "FAIL reason=shared_key_window_over_24h key=\($n) budget=\(.name) hours=\(.hours)" ),
     ( ([ $keys[] | .bound // 0 ] | add // 0) as $total
       | if $total > $ceiling
