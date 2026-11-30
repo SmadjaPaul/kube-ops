@@ -128,15 +128,28 @@ data:
                   window:
                     rolling: 24h
                   onBudgetExceeded: Block
-                # PLT-515: caps the paid Claude API. The gateway prices code/frontier only (no cost
-                # for the MiniMax custom provider, so it is not charged here). Once exceeded, the
-                # whole key is blocked until the window resets, text/strong included.
+                # PLT-515, PLT-607: caps the paid Claude API (PAYG ceiling 10 EUR/month TTC). The
+                # gateway prices code/frontier only, from the built-in model catalog of v1.6.0 (no
+                # cost for the MiniMax custom provider, so it is not charged here). Windows are fixed
+                # and aligned to the Unix epoch (24h = UTC day, 7d = Thursday 00:00 UTC); v1.6.0 has
+                # no calendar month. A 31-day month touches at most 4 full weeks plus 2 partial weeks
+                # capped by the daily budget: 4 x 1.10 + 2.20 = 6.60 USD, before the overshoot of the
+                # requests in flight when a budget trips (charged after the response). Once a budget
+                # is exceeded, the whole key is blocked until its window resets, text/strong included.
+                # The hard calendar-month ceiling is the Anthropic Console spend limit (PLT-509).
                 - name: optio-daily-usd
                   limit:
                     unit: USD
-                    amount: 2
+                    amount: 0.8
                   window:
                     rolling: 24h
+                  onBudgetExceeded: Block
+                - name: optio-weekly-usd
+                  limit:
+                    unit: USD
+                    amount: 1.1
+                  window:
+                    rolling: 7d
                   onBudgetExceeded: Block
             # PLT-542: Optio repository tasks that run the Pi harness (optio-pi-key.yaml). One alias,
             # text/strong (MiniMax): no paid Claude API, so no USD budget.
@@ -219,7 +232,7 @@ spec:
       # Bump when the config or envFrom secret contract changes so the
       # process starts with the current runtime configuration.
       annotations:
-        checksum/agentgateway-runtime: plt-641-optio-pi-budget-v1
+        checksum/agentgateway-runtime: plt-607-optio-usd-budgets-v1
     spec:
       automountServiceAccountToken: false
       securityContext:
