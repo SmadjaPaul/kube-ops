@@ -14,10 +14,14 @@
 # aussi le module Python PyYAML epingle (6.0.2, meme epinglage que
 # scripts/policy-check.sh).
 #
-# Ce qu'il ne fait pas : aucune regle reseau n'est touchee. Les hotes non autorises
-# (get.helm.sh, dl.k8s.io, nodejs.org) restent inaccessibles : helm, kubectl et node
-# sont signales ABSENT, pas installes. Aucun privilege n'est demande : tout se passe
-# dans $HOME.
+# PLT-655 : depuis PLT-541 (26/11), les pods d'agents sortent en 443 public. Les hotes
+# officiels de helm (get.helm.sh), de kubectl (dl.k8s.io) et de node (nodejs.org) sont
+# donc joignables : ces trois outils s'installent comme les autres, a la version de
+# `mise.toml` et avec la somme de controle de `mise.lock`.
+#
+# Ce qu'il ne fait pas : aucune regle reseau n'est touchee. Un hote non autorise reste
+# inaccessible : l'outil correspondant est signale ABSENT, pas installe. Aucun privilege
+# n'est demande : tout se passe dans $HOME.
 #
 # Contrat de sortie : une ligne par outil (`SETUP_TOOL=OK ...` ou
 # `SETUP_TOOL=ABSENT ...`), puis une ligne `SETUP_SUMMARY=...`, et un code de retour
@@ -40,12 +44,19 @@ readonly PYYAML_VERSION="6.0.2"
 # Hotes deja autorises au pod d'agent (CiliumNetworkPolicy optio-agents,
 # k8s/applications/platform/optio/networkpolicy.yaml). Cette liste ne sert qu'a
 # decide : un outil dont l'artefact vient d'un autre hote est signale, pas installe.
+# PLT-655 : get.helm.sh, dl.k8s.io et nodejs.org sont les hotes officiels de helm,
+# kubectl et node ; la regle reseau des pods d'agents ouvre le 443 public (PLT-541),
+# ils sont donc joignables. La meme liste est reprise dans
+# scripts/optio/preflight.sh : les deux scripts doivent dire la meme chose.
 readonly ALLOWED_HOSTS=(
   github.com
   objects.githubusercontent.com
   pypi.org
   files.pythonhosted.org
   registry.npmjs.org
+  get.helm.sh
+  dl.k8s.io
+  nodejs.org
 )
 
 BIN_DIR="${OPTIO_SETUP_BIN_DIR:-$HOME/.local/bin}"
@@ -59,6 +70,7 @@ mkdir -p "$TMP_ROOT" 2>/dev/null || true
 trap 'rm -rf "$TMP_ROOT"' EXIT
 
 # Outils de `mise.toml`, dans l'ordre d'importance pour les controles du depot :
+# helm et kubectl viennent avec kustomize, dont le rendu `--enable-helm` a besoin ;
 # le module yaml (qui depend de python) passe avant les outils secondaires.
 # Format : nom|binaire installe|genre d'installation (binary, tar, prefix).
 readonly TOOL_RECIPES=(
@@ -66,6 +78,8 @@ readonly TOOL_RECIPES=(
   'yq|yq|binary'
   'just|just|tar'
   'kustomize|kustomize|tar'
+  'helm|helm|tar'
+  'kubectl|kubectl|binary'
   'shellcheck|shellcheck|tar'
   'python|python3|prefix'
   'kubeconform|kubeconform|tar'
@@ -74,8 +88,6 @@ readonly TOOL_RECIPES=(
   'gitleaks|gitleaks|tar'
   'vale|vale|tar'
   'kyverno|kyverno|tar'
-  'helm|helm|tar'
-  'kubectl|kubectl|binary'
   'node|node|tar'
 )
 
