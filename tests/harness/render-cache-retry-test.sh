@@ -81,6 +81,7 @@ render() { # <racine> <nb echecs simules> <fichier d'erreur> ; stdout = chemin d
     export RENDER_CACHE_REPO="$sandbox"
     export RENDER_CACHE_DIR="$test_tmp/cache"
     export RENDER_RETRY_DELAY_SECONDS=0
+    export RENDER_ASSET_RETRY_DELAY_SECONDS=0
     export FAKE_KUSTOMIZE_COUNT="$count_file"
     export FAKE_KUSTOMIZE_FAIL_TIMES="$2"
     export FAKE_KUSTOMIZE_ERROR_FILE="$3"
@@ -119,5 +120,32 @@ if render k8s/app 99 "$test_tmp/transient.err" >/dev/null 2>"$test_tmp/err3"; th
   fail "reason=transient_never_clears_must_fail"
 fi
 [[ "$(calls)" == "3" ]] || fail "reason=unbounded_retry calls=$(calls) want=3"
+
+# --- 4. asset de release non servi (PLT-607) : budget long, puis succes ou echec visible ---
+# Messages reels de la CI : chart en « 618 jwt:expired », ressource distante dont kustomize
+# masque le code HTTP.
+cat >"$test_tmp/jwt.err" <<'ERR'
+Error: accumulating resources: Error: failed to fetch https://github.com/argoproj/argo-helm/releases/download/argo-cd-10.18.2/argo-cd-10.18.2.tgz : 618 jwt:expired
+ERR
+cat >"$test_tmp/asset.err" <<'ERR'
+Error: accumulating resources: accumulation err='accumulating resources from 'https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.6.1/standard-install.yaml': URL is a git repository': evalsymlink failure on '/tmp/kustomize-1/releases/download/v1.6.1/standard-install.yaml' : no such file or directory
+ERR
+
+for kind in jwt asset; do
+  rm -rf "$test_tmp/cache"
+  : >"$count_file"
+  render k8s/app 5 "$test_tmp/$kind.err" >/dev/null 2>"$test_tmp/err4" ||
+    fail "reason=${kind}_not_retried stderr=$(cat "$test_tmp/err4")"
+  [[ "$(calls)" == "6" ]] || fail "reason=${kind}_unexpected_calls want=6 got=$(calls)"
+
+  rm -rf "$test_tmp/cache"
+  : >"$count_file"
+  if render k8s/app 99 "$test_tmp/$kind.err" >/dev/null 2>"$test_tmp/err5"; then
+    fail "reason=${kind}_never_clears_must_fail"
+  fi
+  [[ "$(calls)" == "6" ]] || fail "reason=${kind}_unbounded_retry calls=$(calls) want=6"
+  grep -qF "$(cut -c1-80 "$test_tmp/$kind.err")" "$test_tmp/err5" ||
+    fail "reason=${kind}_lost_error_message stderr=$(cat "$test_tmp/err5")"
+done
 
 printf '%s\n' 'RENDER_CACHE_RETRY_TEST=PASS'
