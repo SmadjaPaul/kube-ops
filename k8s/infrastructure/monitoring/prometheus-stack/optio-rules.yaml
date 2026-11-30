@@ -19,6 +19,7 @@ spec:
           labels:
             severity: warning
           annotations:
+            runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#optioagentvolumesnearlyfull
             summary: Optio agent volumes are nearly exhausted.
             description: Volume quota of namespace optio at {{ $value | humanizePercentage }} for 30 minutes.
         - alert: OptioAgentSlotsStuck
@@ -29,6 +30,7 @@ spec:
           labels:
             severity: warning
           annotations:
+            runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#optioagentslotsstuck
             summary: Every Optio pod slot has been taken for 3 hours.
             description: No new agent pod can start in namespace optio.
         - alert: OptioMaintenanceStale
@@ -38,5 +40,6 @@ spec:
           labels:
             severity: warning
           annotations:
+            runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#optiomaintenancestale
             summary: Optio maintenance has not succeeded for an hour.
             description: CronJob optio-secret-sync (gateway key and cleanup) in namespace optio.

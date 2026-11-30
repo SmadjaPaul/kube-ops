@@ -1,6 +1,6 @@
 # Runbooks des alertes locales (Prometheus)
 
-Chaque règle locale hors CNPG, Authentik, NVMe, UPS et Django a un `runbook_url` qui pointe ici, sur son ancre. Format par alerte : **Signal** (ce que l'alerte mesure), **Première vérification** (commande en lecture seule via `scripts/kubectl-ro.sh`), **Action** (ce qui corrige la cause). Une alerte sans action possible doit être retirée ou passée en `info`.
+Chaque alerte d'une règle locale porte un `runbook_url` : ici, sur son ancre, quand le runbook est dans ce document ; dans un autre document d'exploitation quand il est ailleurs (NVMe, UPS, Django, homelab-infra). Format par alerte : **Signal** (ce que l'alerte mesure), **Première vérification** (commande en lecture seule via `scripts/kubectl-ro.sh`), **Action** (ce qui corrige la cause). Une alerte sans action possible doit être retirée ou passée en `info`.
 
 Routage : `critical` va sur ntfy (téléphone). `warning` et `info` vont sur le receiver `null` : elles sont visibles dans Prometheus et Alertmanager, pas notifiées. `InfoInhibitor` ne notifie jamais.
 
@@ -189,3 +189,63 @@ Routage : `critical` va sur ntfy (téléphone). `warning` et `info` vont sur le 
 - **Première vérification** : `describe schedule <nom> -n velero`, puis `get backups -n velero` pour ce Schedule.
 - **Action** : corriger la configuration du Schedule. Si le Schedule est obsolète, le retirer de Git.
 - **Limites** : sans nouvel essai depuis 72 h, l'alerte s'éteint sans sauvegarde réussie. Velero absent : règle muette (voir `VeleroBackupNotRunRecently`).
+
+### CNPGPluginBackupStale
+- **Signal** : le dernier backup barman-cloud réussi d'un cluster CNPG est vieux de plus de 8 jours. C'est le plugin barman-cloud qui est mesuré, pas le collecteur natif de CNPG.
+- **Première vérification** : `get scheduledbackups -A` pour le cluster concerné, puis `get jobs -A` et les logs du Job de sauvegarde.
+- **Action** : corriger la cause de l'échec (accès R2, identifiants barman, ObjectStore) puis relancer une sauvegarde (`ScheduledBackup` en `method: plugin`). La reprise se prouve par une restauration : [pg-shared-app-restore-drill.md](pg-shared-app-restore-drill.md).
+
+### CNPGPluginBackupFailed
+- **Signal** : le dernier backup barman-cloud a échoué alors qu'un backup réussi plus ancien existe : l'échec est plus récent que le succès.
+- **Première vérification** : `get scheduledbackups -A`, puis `logs` du Job de sauvegarde correspondant.
+- **Action** : corriger la cause de l'échec et relancer une sauvegarde : l'alerte s'éteint au prochain succès. Ne pas ignorer l'échec : le dernier backup encore restaurable reste l'ancien.
+
+### PGReplication
+- **Signal** : le standby d'un cluster CNPG a plus de 300 s (5 min) de retard sur le primaire.
+- **Première vérification** : `get pods -n <ns> -l cnpg.io/cluster=<cluster>` pour localiser le standby, puis ses logs (section replication).
+- **Action** : vérifier le réseau primaire↔standby et la position WAL. Ne pas redémarrer le primaire sans avoir vérifié la reprise du standby.
+
+### LastFailedArchiveTime
+- **Signal** : l'archivage WAL a échoué plus récemment qu'il n'a réussi (écart supérieur à 1 s) : les WAL s'accumulent sur le primaire.
+- **Première vérification** : `get pods -n <ns> -l cnpg.io/cluster=<cluster>` puis les logs de l'instance manager (section `WAL archiving`).
+- **Action** : rétablir l'accès à l'ObjectStore R2 et vérifier l'espace du PVC du primaire : sans archivage, le primaire sature.
+
+### ReplicaFailingReplication
+- **Signal** : un réplica CNPG est en recovery alors que son receveur WAL n'est pas monté : la réplication est rompue.
+- **Première vérification** : `get pods -n <ns> -l cnpg.io/cluster=<cluster>` et les logs du pod standby.
+- **Action** : corriger la cause (réseau primaire↔standby, slot de réplication, stockage). La réplication repart seule quand le receveur WAL remonte.
+
+### PgSharedHomelabDumpFailed
+- **Signal** : le Job de dump logique de `pg-shared-homelab` a échoué.
+- **Première vérification** : `get jobs -n databases` puis `logs job/<job> -n databases`.
+- **Action** : corriger la cause (connexion, droits, place disponible) et relancer le Job depuis le CronJob. Le dump logique est une copie lisible : la reprise reste la sauvegarde barman-cloud.
+
+### PgSharedHomelabDumpStale
+- **Signal** : aucun dump logique réussi de `pg-shared-homelab` depuis 36 h, ou aucun depuis la création du CronJob.
+- **Première vérification** : `get cronjob pg-shared-homelab-dump -n databases` (date de dernière réussite) puis `get jobs -n databases`.
+- **Action** : relancer le CronJob et corriger la cause. Une copie lisible qui ne se renouvelle plus ne prouve plus rien sur les données applicatives.
+
+### HaMcpTokenRotateFailed
+- **Signal** : le Job de rotation du jeton Home Assistant de l'agent `ha-mcp` a échoué.
+- **Première vérification** : `get jobs -n home-assistant` puis `logs job/<job> -n home-assistant`.
+- **Action** : corriger la cause (API Home Assistant injoignable, droits sur le Secret) et relancer le Job. Le script conserve le jeton courant et le précédent : un échec isolé est sans effet immédiat.
+
+### HaMcpTokenRotateStale
+- **Signal** : aucune rotation réussie du jeton `ha-mcp` depuis 15 jours, alors que le jeton courant expire 30 jours après sa création.
+- **Première vérification** : `get cronjob ha-mcp-token-rotate -n home-assistant` (date de dernière réussite) puis `get jobs -n home-assistant`.
+- **Action** : relancer la rotation avant l'expiration. La marge est de 15 jours : une semaine perdue reste tolérable, deux semaines font expirer le jeton.
+
+### OptioAgentVolumesNearlyFull
+- **Signal** : au moins 75 % des PVC du quota de volumes du namespace `optio` sont pris depuis 30 min : un nouvel agent ne pourra plus démarrer.
+- **Première vérification** : `get resourcequota optio-agents -n optio -o yaml` (`used`/`hard`), puis `get pvc -n optio` et `get statefulsets -n optio -l managed-by=optio`.
+- **Action** : libérer les volumes des agents inactifs (janitor de la maintenance Optio), ou augmenter le quota dans Git. Détail : [optio-alerts.md](optio-alerts.md).
+
+### OptioAgentSlotsStuck
+- **Signal** : les 12 places du quota de pods de `optio` sont prises depuis 3 h : plus aucun agent ne démarre, Optio ne prend plus de ticket.
+- **Première vérification** : `get pods -n optio` (qui tient une place, depuis quand), puis `get resourcequota optio-agent-pods -n optio -o yaml`.
+- **Action** : libérer les pods d'agents bloqués. Détail : [optio-alerts.md](optio-alerts.md).
+
+### OptioMaintenanceStale
+- **Signal** : la maintenance Optio (`optio-secret-sync`) n'a pas réussi depuis plus d'une heure : ni la clef de la passerelle ni le nettoyage des volumes ne sont rafraîchis.
+- **Première vérification** : `get cronjob optio-secret-sync -n optio -o yaml` (`lastScheduleTime`, `suspend`), `get jobs -n optio`, puis `logs job/<job> -n optio`.
+- **Action** : relancer le CronJob et corriger la cause : c'est la cause amont des deux alertes ci-dessus. Détail : [optio-alerts.md](optio-alerts.md).
