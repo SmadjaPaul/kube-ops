@@ -18,6 +18,7 @@
 # docs/operations/optio-intake.md ; secret jamais dans la sortie ni dans la
 # ligne de commande ; un seul passage à la fois ; jq 1.6. PLT-542 : places,
 # plusieurs dépôts, PR d'un autre dépôt, reprises après la limite du forfait.
+# PLT-652 : verdict OPTIO_VERIF lu dans une entrée de journal multiligne.
 #
 # Lecture seule, aucun accès cluster, aucun appel réseau. Autonome : mktemp,
 # aucune écriture dans le dépôt.
@@ -2086,6 +2087,38 @@ dir="$(verdict_case verdict-none 'rien à lire')"
 run_dispatch "$dir" --apply
 expect_writes "$dir" 1 0 verdict-none
 grep -Fq "sans verdict lisible" <<<"$(note_text "$dir")" || fail "reason=missing_no_verdict_text"
+# PLT-652 : le verdict est dans une ligne de l'entrée de journal, pas dans
+# l'entrée entière : le texte qui précède ou suit la ligne OPTIO_VERIF= ne
+# doit pas le faire disparaître.
+dir="$(verdict_case verdict-multiline $'démarrage de la tâche\nOPTIO_VERIF={"verdict":"proven","comment":"Verdict lu dans un journal multiligne."}\nfin du journal')"
+run_dispatch "$dir" --apply
+expect_rc "$dir" 0 verdict-multiline
+expect_counter "$dir" notices 1 verdict-multiline
+expect_counter "$dir" closed 1 verdict-multiline
+expect_writes "$dir" 1 1 verdict-multiline
+grep -Fq "Preuve RUNTIME : Verdict lu dans un journal multiligne." <<<"$(note_text "$dir")" ||
+  fail "reason=missing_multiline_verdict_text"
+cases=$((cases + 1))
+# Entrée multiligne sans ligne de verdict : aucun verdict, le ticket reste ouvert.
+dir="$(verdict_case verdict-multiline-none $'journal de la tâche\naucune ligne de verdict\nfin du journal')"
+run_dispatch "$dir" --apply
+expect_rc "$dir" 0 verdict-multiline-none
+expect_counter "$dir" notices 1 verdict-multiline-none
+expect_counter "$dir" closed 0 verdict-multiline-none
+expect_writes "$dir" 1 0 verdict-multiline-none
+grep -Fq "sans verdict lisible" <<<"$(note_text "$dir")" || fail "reason=missing_no_verdict_text"
+cases=$((cases + 1))
+# Le marqueur peut être précédé de texte sur sa ligne (préfixe de rôle) : ce cas
+# était lu avant PLT-652 et doit le rester.
+dir="$(verdict_case verdict-prefixed 'assistant : OPTIO_VERIF={"verdict":"proven","comment":"Verdict après un préfixe de rôle."}')"
+run_dispatch "$dir" --apply
+expect_rc "$dir" 0 verdict-prefixed
+expect_counter "$dir" notices 1 verdict-prefixed
+expect_counter "$dir" closed 1 verdict-prefixed
+expect_writes "$dir" 1 1 verdict-prefixed
+grep -Fq "Preuve RUNTIME : Verdict après un préfixe de rôle." <<<"$(note_text "$dir")" ||
+  fail "reason=missing_prefixed_verdict_text"
+cases=$((cases + 1))
 # needs_attention faute de PR : le verdict est posté puis la tâche est annulée.
 dir="$(verdict_case verdict-attention 'OPTIO_VERIF={"verdict":"proven","comment":"ok"}' needs_attention)"
 run_dispatch "$dir" --apply

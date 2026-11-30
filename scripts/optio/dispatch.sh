@@ -1566,6 +1566,10 @@ build_verify_candidates() {
 }
 
 # Verdict d'une tâche de vérification : la dernière ligne OPTIO_VERIF={...} valide de ses journaux.
+# La ligne de verdict est cherchée ligne par ligne : une entrée de journal qui
+# contient d'autres lignes avant ou après ne doit pas perdre son verdict
+# (PLT-652). Le marqueur est lu comme avant (il peut être précédé de texte sur
+# sa ligne) : seule l'entrée entière n'est plus analysée d'un bloc.
 read_verdict() {
   local id=$1
   echo 'null' >"$work_dir/verdict.json"
@@ -1573,7 +1577,9 @@ read_verdict() {
     api_error "Optio" "verification logs: $HTTP_ERROR"
     return 1
   fi
-  jq -c '[(.logs // [])[] | (.content // "") | select(contains("OPTIO_VERIF="))
+  jq -c '[(.logs // [])[] | (.content // "")
+          | split("\n")[]
+          | select(contains("OPTIO_VERIF="))
           | (sub("^.*OPTIO_VERIF="; "") | fromjson?)
           | select(type == "object" and ((.verdict // "") | IN("proven", "not_proven", "needs_operator")))
           | {verdict, comment: ((.comment // "") | tostring | gsub("[\r\n]+"; " ") | .[0:1500])}]
