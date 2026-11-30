@@ -5,6 +5,11 @@ set -euo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/post-merge-verify-test.XXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
+# PLT-631 : sur le runner CI, GITHUB_OUTPUT est defini pour chaque step du workflow : un
+# test qui l'herite ecrit dans le fichier de sortie du step qui le joue (ici `npm run
+# check`). On l'isole dans le bac a sable du test, sinon la CI ecrit 136 lignes
+# decision=/reason=/stateful=/sha= dans la sortie du step, ce que le local ne fait jamais.
+export GITHUB_OUTPUT="$tmp/github-output"
 r="$tmp/repo"; mkdir -p "$r/scripts/lib" "$tmp/bin"
 cp "$repo_root"/scripts/post-merge-*.sh "$r/scripts/"; cp "$repo_root/scripts/lib/post-merge-decision.sh" "$r/scripts/lib/"
 cd "$r"
@@ -176,4 +181,7 @@ echo h1 >>k8s/applications/business/ledger/d.yaml; g=$(commit "fix(business): le
 FX_DEPLOY=FAIL FX_APPTEST=FAIL run 1 --dry-run "$g"; expect "DECISION=REVERT"; expect "oke=no"
 rm -f "$tmp/just.log"; FX_JUST_LOG="$tmp/just.log" FX_APPTEST=PASS run 0 --dry-run "$g"
 grep -q -- '--cluster homelab' "$tmp/just.log" || { echo "FAIL: homelab app-test lost --cluster homelab"; exit 1; }
+# The decision is exported to the step output file, sandboxed: the CI step that plays this
+# test keeps its own output file untouched (PLT-631).
+grep -q '^decision=' "$tmp/github-output" || { echo "FAIL: decision not exported to the sandbox step output"; exit 1; }
 echo "post-merge verify test: PASS"
