@@ -12,3 +12,4 @@ Guides d'exploitation d'Optio dans `docs/operations/`, un par sujet :
 - [optio-intake.md](optio-intake.md) — prise des tickets Linear par l'orchestrateur, configuration et limites.
 - [optio-triage.md](optio-triage.md) — le triage planifié : tickets rendus prenables, découpés, bloqués, soldés.
 - [optio-review.md](optio-review.md) — revue et merge automatiques, ce qui bloque un merge, retour arrière.
+- [optio-pi-merge.md](optio-pi-merge.md) — merge sans modèle d'une PR de la factory : conditions, format du verdict, indépendance du relecteur.

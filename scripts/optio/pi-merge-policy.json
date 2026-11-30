@@ -1,0 +1,9 @@
+{
+  "schema": 1,
+  "owner": "SmadjaPaul",
+  "base": "main",
+  "branch_prefix": "optio/",
+  "merge_method": "squash",
+  "workers": ["homelab-optio-factory[bot]"],
+  "reviewers": []
+}

@@ -1,0 +1,189 @@
+#!/usr/bin/env bash
+# PLT-676 : tests hors réseau de scripts/optio/pi-merge.sh (merge déterministe, sans modèle).
+set -euo pipefail
+
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+script="$repo_root/scripts/optio/pi-merge.sh"
+command -v jq >/dev/null || { echo "OPTIO_PI_MERGE=BLOCKED reason=jq_required"; exit 2; }
+
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+fail() { echo "OPTIO_PI_MERGE=FAIL $*" >&2; exit 1; }
+
+grep -qx 'tests/harness/optio-pi-merge-test.sh' "$repo_root/scripts/check-bash-tests.list" ||
+  fail "reason=not_listed"
+grep -qx 'tests/harness/optio-pi-merge-test.sh' "$repo_root/scripts/check-bash-tests-ci.list" ||
+  fail "reason=not_listed_ci"
+# Aucun contournement : ni --admin, ni bypass, hors commentaires.
+if grep -vE '^[[:space:]]*#' "$script" | grep -qiE -- '--admin|bypass'; then fail "reason=bypass_in_script"; fi
+# Politique livrée : aucun relecteur autorisé tant que la seconde identité n'existe pas.
+jq -e '.reviewers == [] and .workers == ["homelab-optio-factory[bot]"]' \
+  "$repo_root/scripts/optio/pi-merge-policy.json" >/dev/null || fail "reason=shipped_policy"
+
+H=1111111111111111111111111111111111111111
+OLD=2222222222222222222222222222222222222222
+bot='homelab-optio-factory[bot]'
+rev='homelab-optio-reviewer[bot]'
+
+release="$tmp/release.json"
+jq -n '{owner: "SmadjaPaul", repos: [
+  {name: "kube-ops", factory_merge: "policy"}, {name: "website", factory_merge: "pr-only"}]}' >"$release"
+policy="$tmp/policy.json"
+jq -n --arg rev "$rev" --arg bot "$bot" '{schema: 1, owner: "SmadjaPaul", base: "main",
+  branch_prefix: "optio/", merge_method: "squash", workers: [$bot], reviewers: [$rev]}' >"$policy"
+jq -n '[{type: "pull_request"}, {type: "required_status_checks", parameters: {required_status_checks: [
+  {context: "v1-contract", integration_id: 15368}, {context: "pr-scope-check", integration_id: 15368}]}}]' \
+  >"$tmp/rules.json"
+
+verdict() { # verdict [champ=valeur JSON]...
+  local v
+  v=$(jq -cn --arg h "$H" '{schema: "factory.pr-verdict/v1", repo: "SmadjaPaul/kube-ops", pr: 7,
+    head_sha: $h, verdict: "PASS", blocking: [], summary: "ok", reviewer: {role: "pr-reviewer"}}')
+  for kv in "$@"; do v=$(jq -c --argjson x "{${kv}}" '. + $x' <<<"$v"); done
+  printf 'FACTORY_VERDICT=%s' "$v"
+}
+review() { # review <login> <état> <commit> <corps> [rang]
+  jq -cn --arg l "$1" --arg s "$2" --arg c "$3" --arg b "$4" --argjson i "${5:-1}" \
+    '{id: $i, user: {login: $l}, state: $s, commit_id: $c, body: $b,
+      submitted_at: "2026-11-30T1\($i):00:00Z"}'
+}
+run() { # run <cas> <rc attendu> <motif attendu> [arguments en plus]
+  local name=$1 want=$2 pattern=$3 rc=0
+  shift 3
+  "$script" --repo "${REPO:-SmadjaPaul/kube-ops}" --release "$release" --policy "${POLICY:-$policy}" \
+    --pull "$tmp/pull.json" --files "$tmp/files.json" --reviews "$tmp/reviews.json" \
+    --checks "$tmp/checks.json" --rules "$tmp/rules.json" "$@" >"$tmp/out" 2>"$tmp/err" || rc=$?
+  [ "$rc" -eq "$want" ] || fail "case=$name rc=$rc want=$want out=$(cat "$tmp/out") err=$(tr '\n' ' ' <"$tmp/err")"
+  grep -qF -- "$pattern" "$tmp/out" || fail "case=$name missing=$pattern out=$(cat "$tmp/out")"
+  cases=$((cases + 1))
+}
+reset() {
+  jq -n --arg h "$H" --arg bot "$bot" '{number: 7, state: "open", merged: false, merged_at: null,
+    draft: false, mergeable: true, mergeable_state: "clean", user: {login: $bot},
+    base: {ref: "main", repo: {full_name: "SmadjaPaul/kube-ops"}},
+    head: {ref: "optio/task-1", sha: $h, repo: {full_name: "SmadjaPaul/kube-ops"}}}' >"$tmp/pull.json"
+  echo '[{"filename":"docs/x.md","additions":3,"deletions":1}]' >"$tmp/files.json"
+  jq -n --arg h "$H" '{total_count: 3, check_runs: [
+    {id: 1, name: "v1-contract", head_sha: $h, status: "completed", conclusion: "success", app: {id: 15368}},
+    {id: 2, name: "pr-scope-check", head_sha: $h, status: "completed", conclusion: "success", app: {id: 15368}},
+    {id: 3, name: "lint", head_sha: $h, status: "completed", conclusion: "skipped", app: {id: 15368}}]}' \
+    >"$tmp/checks.json"
+  echo "[$(review "$rev" APPROVED "$H" "Revue PASS
+$(verdict)")]" >"$tmp/reviews.json"
+}
+pull_set() { jq "$1" "$tmp/pull.json" >"$tmp/p" && mv "$tmp/p" "$tmp/pull.json"; }
+checks_set() { jq "$1" "$tmp/checks.json" >"$tmp/c" && mv "$tmp/c" "$tmp/checks.json"; }
+reviews_are() { printf '[%s]\n' "$(IFS=,; echo "$*")" >"$tmp/reviews.json"; }
+
+cases=0
+
+# Chemin nominal : essai sans écriture, commande liée à la tête exacte.
+reset; run nominal 0 '"decision":"merge"'
+grep -qF "\"sha=$H\"" "$tmp/out" || fail "case=nominal reason=sha_not_bound"
+grep -qF '"applied":false' "$tmp/out" || fail "case=nominal reason=dry_run"
+
+# --apply : appelle gh avec sha=<tête>, jamais --admin.
+mkdir -p "$tmp/bin"
+cat >"$tmp/bin/gh" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$@" >"$GH_ARGS"
+[ "${GH_FAIL:-0}" = 1 ] && { echo 'HTTP 409: Head branch was modified'; exit 1; }
+echo '{"merged":true}'
+EOF
+chmod +x "$tmp/bin/gh"
+export GH_ARGS="$tmp/gh-args"
+reset; PATH="$tmp/bin:$PATH" run apply 0 '"applied":true' --apply
+grep -qx "sha=$H" "$GH_ARGS" || fail "case=apply reason=sha_arg"
+grep -qx 'repos/SmadjaPaul/kube-ops/pulls/7/merge' "$GH_ARGS" || fail "case=apply reason=endpoint"
+if grep -q -- '--admin' "$GH_ARGS"; then fail "case=apply reason=admin"; fi
+reset; GH_FAIL=1 PATH="$tmp/bin:$PATH" run apply-409 4 'merge_failed' --apply
+rm -f "$GH_ARGS"
+# Refus : gh n'est jamais appelé.
+reset; reviews_are "$(review "$rev" APPROVED "$OLD" "$(verdict)")"; PATH="$tmp/bin:$PATH" run apply-refused 1 'stale_review' --apply
+[ ! -e "$GH_ARGS" ] || fail "case=apply-refused reason=gh_called"
+
+# SHA : la revue doit porter sur la tête exacte ; la tête attendue doit être celle de l'API.
+reset; reviews_are "$(review "$rev" APPROVED "$OLD" "$(verdict)")"; run stale-review 1 'stale_review'
+reset; run head-moved 1 'head_moved' --head-sha "$OLD"
+reset; reviews_are "$(review "$rev" APPROVED "$H" "$(verdict "\"head_sha\":\"$OLD\"")")"
+run verdict-head 1 'verdict_mismatch'
+reset; reviews_are "$(review "$rev" APPROVED "$H" "$(verdict '"pr":8')")"; run verdict-pr 1 'verdict_mismatch'
+reset; reviews_are "$(review "$rev" APPROVED "$H" "$(verdict '"repo":"SmadjaPaul/other"')")"; run verdict-repo 1 'verdict_mismatch'
+
+# Indépendance : commentaire libre, revue COMMENTED, worker auto-approuvé.
+reset; reviews_are "$(review "$rev" COMMENTED "$H" "$(verdict)")"; run commented 1 'no_review'
+reset; reviews_are "$(review "$bot" APPROVED "$H" "$(verdict)")"; run worker-verdict 1 '"security":true'
+grep -qF 'worker_verdict' "$tmp/out" || fail "case=worker-verdict reason=code"
+reset; reviews_are "$(review "$rev" APPROVED "$H" "$(verdict)")" "$(review "$bot" COMMENTED "$H" "$(verdict)" 2)"
+run worker-extra-verdict 1 'worker_verdict'
+reset; reviews_are "$(review someone APPROVED "$H" "$(verdict)")"; run other-identity 1 'no_review'
+reset; reviews_are "$(review "$rev" APPROVED "$H" "$(verdict)" 1)" "$(review "$rev" CHANGES_REQUESTED "$H" 'bloquant' 2)"
+run reviewer-retracts 1 'review_not_approved'
+reset; reviews_are "$(review "$rev" APPROVED "$H" "$(verdict)" 1)" "$(review "$rev" DISMISSED "$H" '' 2)"
+run review-dismissed 1 'review_not_approved'
+reset; reviews_are "$(review "$rev" APPROVED "$H" "$(verdict)")" "$(review SmadjaPaul CHANGES_REQUESTED "$OLD" non 2)"
+run owner-veto 1 'owner_changes_requested'
+reset
+POLICY="$repo_root/scripts/optio/pi-merge-policy.json" run shipped-policy 1 'no_independent_reviewer'
+jq --arg bot "$bot" '.reviewers = [$bot]' "$policy" >"$tmp/bad-policy.json"
+reset; POLICY="$tmp/bad-policy.json" run overlapping-identities 2 'invalid_input'
+
+# Contenu du verdict.
+reset; reviews_are "$(review "$rev" APPROVED "$H" "$(verdict '"verdict":"FAIL"')")"; run verdict-fail 1 'verdict_not_pass'
+reset; reviews_are "$(review "$rev" APPROVED "$H" "$(verdict '"blocking":[{"path":"x","reason":"y"}]')")"
+run verdict-blocking 1 'verdict_blocking'
+reset; reviews_are "$(review "$rev" APPROVED "$H" "$(verdict '"schema":"v0"')")"; run verdict-schema 1 'verdict_invalid'
+reset; reviews_are "$(review "$rev" APPROVED "$H" 'LGTM')"; run verdict-absent 1 'verdict_missing'
+reset; reviews_are "$(review "$rev" APPROVED "$H" "$(verdict)
+$(verdict)")"; run verdict-twice 1 'verdict_missing'
+reset; reviews_are "$(review "$rev" APPROVED "$H" 'FACTORY_VERDICT={pas du json')"; run verdict-json 1 'verdict_invalid'
+
+# Checks.
+reset; checks_set '.check_runs |= map(select(.name != "v1-contract")) | .total_count = (.check_runs | length)'
+run check-missing 1 'check_missing'
+reset; checks_set '(.check_runs[] | select(.name == "v1-contract") | .conclusion) = "failure"'
+run check-red 1 'check_not_green'
+reset; checks_set '(.check_runs[] | select(.name == "lint")) |= (.status = "in_progress" | .conclusion = null)'
+run check-pending 1 'check_pending'
+reset; checks_set '(.check_runs[] | select(.name == "lint") | .conclusion) = "failure"'
+run check-other-red 1 'check_failed'
+reset; checks_set '(.check_runs[] | select(.name == "pr-scope-check") | .app.id) = 999'
+run check-wrong-app 1 'check_missing'
+reset; checks_set "(.check_runs[] | select(.name == \"v1-contract\") | .head_sha) = \"$OLD\""
+run check-old-head 1 'check_missing'
+reset; checks_set '.total_count = 150'; run checks-paginated 2 'invalid_input'
+reset; echo '[{"type":"pull_request"}]' >"$tmp/rules.json"; run no-required 1 'no_required_checks'
+jq -n '[{type: "required_status_checks", parameters: {required_status_checks: [
+  {context: "v1-contract", integration_id: 15368}, {context: "pr-scope-check", integration_id: 15368}]}}]' \
+  >"$tmp/rules.json"
+
+# Conflits et état de la PR.
+reset; pull_set '.mergeable = null'; run mergeable-unknown 1 'not_mergeable'
+reset; pull_set '.mergeable = false | .mergeable_state = "dirty"'; run conflict 1 'not_mergeable'
+reset; pull_set '.mergeable_state = "blocked"'; run blocked 1 'not_clean'
+reset; pull_set '.draft = true'; run draft 1 '"draft"'
+reset; pull_set '.state = "closed"'; run closed 1 'not_open'
+reset; pull_set '.base.ref = "dev"'; run base 1 'wrong_base'
+reset; pull_set '.head.repo.full_name = "evil/kube-ops"'; run fork 1 '"fork"'
+reset; pull_set '.head.ref = "claude/x"'; run branch 1 'not_factory_branch'
+reset; pull_set '.user.login = "renovate[bot]"'; run author 1 'not_factory_author'
+
+# Politique du dépôt et chemins réservés.
+reset; REPO=SmadjaPaul/website run pr-only 1 'pr_only'
+reset; REPO=SmadjaPaul/unknown run unknown-repo 1 'unknown_repo'
+reset; REPO=Someone/kube-ops run other-owner 1 'unknown_repo'
+reset; echo '[{"filename":"scripts/optio/pi-merge.sh","additions":1,"deletions":0}]' >"$tmp/files.json"
+run reserved 1 'owner_reserved'
+reset; reviews_are "$(review "$rev" APPROVED "$H" "$(verdict)")" "$(review SmadjaPaul APPROVED "$H" ok 2)"
+echo '[{"filename":"docs/y.md","previous_filename":"k8s/bootstrap/y.md","additions":0,"deletions":0}]' >"$tmp/files.json"
+run reserved-even-owner-approved 1 'owner_reserved'
+reset; echo '[{"filename":"docs/x.md","additions":401,"deletions":0}]' >"$tmp/files.json"
+run too-big 1 'out_of_scope'
+reset; echo '[]' >"$tmp/files.json"; run no-files 1 'no_files'
+
+# Entrées illisibles : refus.
+reset; echo '{' >"$tmp/reviews.json"; run bad-json 2 'invalid_input'
+reset; pull_set '.head.sha = "abc"'; run short-sha 2 'invalid_input'
+reset; run no-repo 2 'invalid_input' --repo ''
+
+echo "OPTIO_PI_MERGE=PASS cases=$cases"
