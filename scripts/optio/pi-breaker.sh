@@ -69,7 +69,9 @@ trap 'rm -rf "$work"' EXIT
 # Lit un fichier JSON facultatif ; absent : valeur par défaut ; présent mais illisible : refus.
 load() { # load <fichier> <défaut> <sortie>
   if [ -z "$1" ]; then printf '%s\n' "$2" >"$3"
-  elif [ -r "$1" ] && jq -e . "$1" >"$3" 2>/dev/null; then :
+  # Exactement un document JSON : des pages concaténées ou un fichier vide sont refusés.
+  elif [ -r "$1" ] && jq -se 'if length == 1 then .[0] else error("one JSON document expected") end' \
+    "$1" >"$3" 2>/dev/null; then :
   else die "unreadable JSON: $1"; fi
 }
 
@@ -117,33 +119,37 @@ jq -e --arg ts "$TS" --arg repo "$REPO" --slurpfile p "$work/policy.json" '
   and all(.[]; (.repo | type == "string" and (ascii_downcase | test($repo)))
       and (.task_id | type == "string" and length > 0)
       and (.finished_at | type == "string" and test($ts))
-      and (.kind as $k | $known | index($k) != null))
+      and (.kind | type == "string") and (.kind as $k | $known | index($k) != null))
 ' "$work/events.json" >/dev/null || die "invalid events (unknown kind, repo or timestamp)"
 
 # Les horodatages ont tous la même forme UTC : l'ordre des chaînes est l'ordre du temps.
 jq -S --arg now "$now" --slurpfile p "$work/policy.json" --slurpfile s "$work/state.json" \
   --slurpfile l "$work/lifts.json" '
   $p[0] as $pol | $s[0].suspended as $prev
-  | (map(.repo |= ascii_downcase) | unique_by(.repo, .task_id)) as $events
+  # Une tâche peut porter plusieurs sortes (succès puis violation) : chacune compte une fois.
+  | (map(.repo |= ascii_downcase) | unique_by(.repo, .task_id, .kind)) as $events
   # Dernière levée valide par dépôt : signée par un login autorisé, jamais dans le futur.
   | ([$l[0].lifts[] | select(.by as $b | $pol.lift_by | index($b) != null) | select(.at <= $now)
       | .repo |= ascii_downcase] | group_by(.repo) | map({key: .[0].repo, value: (map(.at) | max)})
      | from_entries) as $lift
-  | def judge($repo):
+  | def isfunc: .kind as $k | $pol.functional | index($k) != null;
+    def judge($repo):
       ($lift[$repo] // "") as $base
       | [$events[] | select(.repo == $repo and .finished_at > $base)
          | select(.kind as $k | $pol.neutral | index($k) == null)]
       | sort_by(.finished_at, .task_id) as $seq
       | ([$seq[] | select(.kind as $k | $pol.immediate | index($k) != null)] | last) as $imm
-      | (($seq | map(.kind as $k | $pol.functional | index($k) != null)) as $f
-         | [range($f | length) as $i | $i | select(all($f[$i:][]; .))] | first // null
-         | if . == null then [] else $seq[.:] end) as $run
-      | ($seq[-($pol.window.size):] | map(select(.kind as $k | $pol.functional | index($k) != null))) as $win
+      # Tous les points de la séquence comptent : un succès ultérieur ne fait pas oublier un seuil atteint.
+      | $pol.consecutive_failures as $t | $pol.window.size as $w
+      | ([range(0; ($seq | length) - $t + 1) as $i | $seq[$i:$i + $t] | select(all(.[]; isfunc))]
+         | first // []) as $run
+      | ([range(0; ([($seq | length) - $w + 1, 1] | max)) as $i | $seq[$i:$i + $w] | map(select(isfunc))
+          | select(length >= $pol.window.max_failures)] | first // []) as $win
       | if $imm != null then
           {rule: "immediate", reason: "\($imm.kind) (\($imm.source // "?"))", tasks: [$imm.task_id]}
         elif ($run | length) >= $pol.consecutive_failures then
           {rule: "consecutive", reason: "\($run | length) échecs fonctionnels de suite", tasks: [$run[].task_id]}
-        elif ($win | length) >= $pol.window.max_failures then
+        elif ($win | length) > 0 then
           {rule: "window", reason: "\($win | length) échecs sur les \($pol.window.size) derniers", tasks: [$win[].task_id]}
         else null end;
   ([$prev | keys[]] + [$events[].repo] | unique) as $repos

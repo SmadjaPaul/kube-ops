@@ -113,6 +113,23 @@ events "$(ev kube-ops a 10 security_violation)" "$(ev kube-ops b 12 security_vio
 evaluate new-violation 0 --lifts "$tmp/lifts.json"
 suspended kube-ops || fail "case=new-violation"
 
+# Revue du 30/11 : une violation sur une tâche déjà comptée en succès ; un seuil atteint puis
+# suivi de succès dans le même passage ; documents JSON multiples ; sorte non textuelle.
+events "$(ev kube-ops t1 10 success)" "$(ev kube-ops t1 11 security_violation)"; evaluate same-task-two-kinds 0
+rule_is kube-ops immediate || fail "case=same-task-two-kinds"
+events "$(ev kube-ops a 10 no_pr)" "$(ev kube-ops b 11 no_pr)" "$(ev kube-ops c 12 success)"; evaluate run-then-success 0
+rule_is kube-ops consecutive || fail "case=run-then-success"
+list=()
+for i in 0 1 2 3 4; do list+=("$(ev kube-ops "f$i" "0$i" no_pr)" "$(ev kube-ops "s$i" "0$i" success)"); done
+for i in 0 1 2 3 4 5 6 7 8 9; do list+=("$(ev kube-ops "z$i" "1$i" success)"); done
+events "${list[@]}"; evaluate window-then-success 0
+rule_is kube-ops window || fail "case=window-then-success"
+printf '[%s]\n[%s]\n' "$(ev kube-ops a 10 success)" "$(ev kube-ops b 11 security_violation)" >"$tmp/events.json"
+evaluate multi-doc-events 2
+echo '[{"repo":"kube-ops","task_id":"a","finished_at":"2026-11-30T10:00:00Z","kind":["quota"]}]' >"$tmp/events.json"
+evaluate kind-array 2
+: >"$tmp/events.json"; evaluate empty-events 2
+
 # Échec fermé : entrée illisible ou inconnue, code 2 et aucun état.
 events "$(ev kube-ops a 10 weird_kind)"; evaluate unknown-kind 2
 [ -s "$tmp/out" ] && fail "case=unknown-kind reason=state_written"
@@ -136,6 +153,10 @@ out=$(bash "$script" filter --admit "$tmp/admit.json" --state "$tmp/state.json")
 [ "$out" = '["ha-config"]' ] || fail "case=filter out=$out"; cases=$((cases + 1))
 out=$(bash "$script" filter --admit "$tmp/admit.json")
 [ "$out" = '["kube-ops","ha-config"]' ] || fail "case=filter-no-state out=$out"; cases=$((cases + 1))
+printf '{"schema":1,"suspended":{}}\n{"schema":1,"suspended":{"kube-ops":{"since":"2026-11-30T10:00:00Z"}}}\n' \
+  >"$tmp/state.json"
+rc=0; out=$(bash "$script" filter --admit "$tmp/admit.json" --state "$tmp/state.json" 2>/dev/null) || rc=$?
+[ "$rc" -eq 2 ] && [ "$out" = '[]' ] || fail "case=filter-multi-doc rc=$rc out=$out"; cases=$((cases + 1))
 printf '{' >"$tmp/state.json"
 rc=0; out=$(bash "$script" filter --admit "$tmp/admit.json" --state "$tmp/state.json" 2>/dev/null) || rc=$?
 [ "$rc" -eq 2 ] && [ "$out" = '[]' ] || fail "case=filter-bad-state rc=$rc out=$out"; cases=$((cases + 1))
