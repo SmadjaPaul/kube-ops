@@ -41,8 +41,8 @@ spec:
               in the last 48 hours. This may indicate storage full, scheduler
               issues, or broken repositories.
             summary: "No successful Velero backup in 48 hours: {{ $labels.schedule }}."
-          # PLT-622: Velero keeps this timestamp for removed or paused schedules
-          # (until the Backups expire), so only schedules tried in the last 72 h
+          # PLT-622: Velero still exports this timestamp for removed schedules
+          # (seen 2026-11-30), so only schedules tried in the last 72 h
           # (attempt or validation failure) count. Second branch: if no schedule
           # at all was attempted in 72 h, the scheduler is stuck and every stale
           # schedule stays firing. Velero stopped = no series, not covered here.
