@@ -98,7 +98,10 @@ check "longhorn job label" \
   "$(yq -r '.metadata.labels["recurring-job.longhorn.io/persistent-offsite-backup"]' "$pvc")" "enabled"
 
 # 6. The class and the coverage table agree with the ruling.
-class_line="$(grep -P '^media\tpolyfin-data\t' "$classes" || true)"
+# grep -P (PCRE) does not exist on macOS: the tab is written as is by printf and
+# the pattern stays an ERE (POSIX), so the test runs on Linux and macOS.
+tab=$(printf '\t')
+class_line="$(grep -E "^media${tab}polyfin-data${tab}" "$classes" || true)"
 if [[ -z "$class_line" ]]; then
   fail "media/polyfin-data is missing from docs/operations/backup-coverage-classes.tsv"
 fi
