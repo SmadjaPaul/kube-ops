@@ -1,5 +1,9 @@
 # Mastra Factory — deployed, not yet qualified for autonomous use
 
+> **Retrait en cours (PLT-478, mandats 39 et 40).** La route publique du webhook
+> GitHub est retiree et la protection de prune des ressources visees est levee.
+> Les gestes d'activation decrits plus bas ne sont plus a faire.
+
 The previous 'STAGED, NOT ENABLED' instructions became obsolete when Factory
 was deployed. The current parent `k8s/applications/platform/kustomization.yaml`
 **already includes** `mastra-factory` at one replica. Do **not** repeat the

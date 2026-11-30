@@ -20,8 +20,9 @@ metadata:
     # CNPG R2 backup rule, for this fenced forensic copy (PLT-168/PLT-252). Its
     # WAL still goes to Hetzner and no R2 base exists. Decision owner: Paul.
     backup.smadja.dev/forensic-fenced: "PLT-168/PLT-252"
-    # Never let Argo prune this Cluster: CNPG would delete its PVCs with it.
-    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+    # PLT-478 (mandats 39 et 40): prune autorise pour le retrait definitif.
+    # Retirer ce manifeste detruit le Cluster et, par CNPG, ses PVC.
+    argocd.argoproj.io/sync-options: Prune=true,Delete=false
     # PLT-213: the fenced instance is expected to be unhealthy; do not let it
     # drive the app-factory-platform health.
     argocd.argoproj.io/ignore-healthcheck: "true"
