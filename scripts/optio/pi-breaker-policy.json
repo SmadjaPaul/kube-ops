@@ -4,6 +4,7 @@
   "functional": ["no_pr", "functional_failure"],
   "neutral": ["quota", "infra", "cancelled"],
   "success": ["success"],
+  "success_sources": ["pi-merge", "owner-merge"],
   "consecutive_failures": 2,
   "window": { "size": 10, "max_failures": 5 },
   "lift_by": ["SmadjaPaul"]
