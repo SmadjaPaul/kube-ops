@@ -1027,6 +1027,19 @@ pi_multi_case pi-multi-legacy agent-harness "$proof"
 expect_claude_fallback "$dir" pi-multi-legacy
 cases=$((cases + 1))
 
+# PLT-641 : admission vide pendant la preuve d'une nouvelle image : Claude Code, aucun échec.
+dir="$(setup_case pi-admit-empty linear-one-ticket.json optio-tasks-empty.json github-pulls-empty.json)"
+set_repo "$dir" agent-harness
+pi_release_fixture agent-harness | jq '.pi.admit = [] | .pi.evidence = {}' >"$dir/release.json"
+OPTIO_PI_CREDENTIAL_ID=00000000-0000-4000-8000-000000000002 \
+  run_dispatch "$dir" --apply --pi-release "$dir/release.json"
+expect_rc "$dir" 0 pi-admit-empty
+expect_counter "$dir" created 1 pi-admit-empty
+expect_counter "$dir" errors 0 pi-admit-empty
+jq -e '.agentType == "claude-code"' <<<"$(body_of "$dir" "/api/tasks")" >/dev/null ||
+  fail "reason=empty_admit_not_claude"
+cases=$((cases + 1))
+
 dir="$(setup_case pi-invalid-release linear-one-ticket.json optio-tasks-empty.json github-pulls-empty.json)"
 pi_release_fixture agent-harness | jq '.pi.bundles.harness = "ghcr.io/test/bundle:latest"' >"$dir/release.json"
 run_dispatch "$dir" --pi-release "$dir/release.json"
