@@ -4,8 +4,9 @@
 # Deux sources séparées :
 #   - la politique (GitOps, chemin réservé, merge de Paul) : scripts/optio/pi-breaker-policy.json
 #     et l'admission scripts/optio/pi-release.json ; ce script ne les modifie jamais ;
-#   - l'état opérationnel (hors Git) : les suspensions, écrites par le dispatcher, et les levées,
-#     écrites par Paul seul. Le script ne fait que les lire et calculer le nouvel état.
+#   - l'état opérationnel (hors Git, namespace optio-guard) : les suspensions, écrites par le CronJob
+#     pi-breaker seul, et les levées, écrites par Paul seul. Le script ne fait que les lire et calculer
+#     le nouvel état ; le dispatcher ne l'écrit jamais.
 #
 # Règles (seuils dans la politique) :
 #   - un événement d'une sorte « immediate » (violation de sécurité, 429 non reconnu, régression de
@@ -149,10 +150,11 @@ jq -S --arg now "$now" --slurpfile p "$work/policy.json" --slurpfile s "$work/st
          # Un succès ne compte que venu d une source de confiance (merge prouvé) ; sinon ignoré.
          | select((.kind as $k | $pol.success | index($k) == null)
                   or (.source as $s | $pol.success_sources | index($s) != null))
-         # Une tâche compte une seule fois comme échec fonctionnel, quelle que soit la sorte.
+         # Une exécution compte une seule fois comme échec fonctionnel, quelle que soit la sorte.
          | .class = (if (.kind as $k | $pol.functional | index($k) != null) then "functional" else .kind end)]
-      # Une tâche garde la date de sa première entrée retenue : une sorte tardive ne la déplace pas.
-      | group_by(.task_id, .class) | map(sort_by(.finished_at, .seen) | first)
+      # Une exécution = (tâche, finished_at) : une reprise sous le même task_id finit à une autre date et
+      # compte à nouveau ; deux sortes fonctionnelles de la même exécution ne comptent qu une fois.
+      | group_by(.task_id, .finished_at, .class) | map(sort_by(.seen) | first)
       | sort_by(.finished_at, .task_id) as $seq
       | ([$seq[] | select(.kind as $k | $pol.immediate | index($k) != null)] | last) as $imm
       # Tous les points de la séquence comptent : un succès ultérieur ne fait pas oublier un seuil atteint.
