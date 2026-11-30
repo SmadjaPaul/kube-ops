@@ -88,6 +88,9 @@ jq -n --arg name "$name" --arg ns "$NAMESPACE" --arg image "$image" --arg repo "
                            "factory.review/pr": $pr, "factory.review/head": $head}},
        spec: {restartPolicy: "Never", serviceAccountName: "review-job", automountServiceAccountToken: false,
          enableServiceLinks: false, hostNetwork: false, hostPID: false, hostIPC: false,
+         # ndots:1 : le nom de la passerelle est résolu tel quel, sans essais par domaines de recherche que
+         # la règle DNS exacte de la CiliumNetworkPolicy refuserait.
+         dnsConfig: {options: [{name: "ndots", value: "1"}]},
          securityContext: {runAsNonRoot: true, runAsUser: $uid, runAsGroup: $uid, fsGroup: $uid,
                            fsGroupChangePolicy: "OnRootMismatch", seccompProfile: {type: "RuntimeDefault"}},
          volumes: [

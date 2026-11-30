@@ -50,6 +50,7 @@ has ".metadata.name == \"review-7-${H:0:12}-${N:0:8}\" and .metadata.namespace =
 # Aucun jeton Kubernetes, aucun volume partagé ni secret ni hôte, restrictions de k8s/CLAUDE.md.
 has "$pod.automountServiceAccountToken == false and $pod.serviceAccountName == \"review-job\" and $pod.enableServiceLinks == false" sa
 has "$pod.hostNetwork == false and $pod.hostPID == false and $pod.hostIPC == false" host
+has "$pod.dnsConfig.options == [{\"name\": \"ndots\", \"value\": \"1\"}]" ndots
 has "$pod.securityContext.runAsNonRoot == true and $pod.securityContext.fsGroupChangePolicy == \"OnRootMismatch\"" pod-sc
 has "[$pod.volumes[] | keys[] | select(. != \"name\")] | all(IN(\"emptyDir\", \"configMap\"))" volumes
 has "[$pod.volumes[] | select(.emptyDir) | .emptyDir.sizeLimit] | all(. != null)" emptydir-limit

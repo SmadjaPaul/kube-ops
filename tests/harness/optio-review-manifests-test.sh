@@ -18,18 +18,58 @@ done
 kustomize build "$dir" | yq -o=json eval-all '[.]' - >"$tmp/all.json"
 has() { jq -e "$1" "$tmp/all.json" >/dev/null || fail "case=$2"; cases=$((cases + 1)); }
 
-# Dormant : aucun fichier du dépôt, hors ce dossier, la doc et les tests, ne référence son chemin
-# (ApplicationSet, Application, kustomization, extraPaths…). Seule exception : l'exclusion de ses
-# namespaces dans la politique clusterwide, qui ne cite que les noms.
-refs=$(cd "$repo_root" && grep -rIn --exclude-dir=.git --exclude-dir=node_modules -e 'factory-review' . |
-  grep -vE '^\./(k8s/optional/factory-review/|docs/|tests/|scripts/optio/review-|website/docs/)' |
-  grep -vE '^\./k8s/infrastructure/network/policies/clusterwide/allow-cluster-essentials\.yaml:[0-9]+:( *- factory-review(-control)?$| *#)' || true)
+# Dormant : aucun fichier YAML ou JSON du dépôt, hors ce dossier, ne référence le dossier, même par un
+# échappement YAML ou un glob. Chaque fichier est décodé (yq), docs/ compris ; chaque chaîne décodée est jugée :
+#   - elle contient « factory-review » : refus, sauf les deux valeurs d'exclusion de la politique clusterwide ;
+#   - dans une Application ou un ApplicationSet (seuls à accepter des globs de chemins), elle contient un
+#     caractère de glob et son motif couvre k8s/optional/factory-review : refus.
+# Un fichier illisible (ni kustomize ni Argo ne peuvent le lire) est jugé sur son texte brut.
+# shellcheck disable=SC2016  # script de sh -c : ses variables s'étendent dans sh, pas ici
+dormant_scan() { # dormant_scan <racine> : écrit les références trouvées
+  (cd "$1" && find . -path ./.git -prune -o -path ./node_modules -prune -o -path ./k8s/optional/factory-review -prune \
+    -o \( -name '*.yaml' -o -name '*.yml' -o -name '*.json' \) -type f -print0 |
+    xargs -0 -n 200 sh -c '
+      for f; do
+        case "$f" in
+          *.json) out=$(jq -c "(.kind? // \"\") as \$k | .. | strings | {k: \$k, v: .}" "$f" 2>/dev/null) ;;
+          *) out=$(yq -o=json -I0 "(.kind // \"\") as \$k | .. | select(tag == \"!!str\") | {\"k\": \$k, \"v\": .}" "$f" 2>/dev/null) ;;
+        esac && parsed=1 || parsed=0
+        if [ "$parsed" = 1 ]; then
+          printf "%s\n" "$out" | sed "s|^|$f\t|"
+        elif grep -q factory-review "$f"; then printf "%s\tUNPARSED\n" "$f"; fi
+      done' sh) |
+  # Seules les chaînes candidates (nom du dossier ou caractère de glob) sont décodées une à une.
+  grep -E 'factory-review|UNPARSED|"k":"(ApplicationSet|Application)".*[*?[]' |
+  while IFS=$'\t' read -r file value; do
+    [ "$value" = UNPARSED ] && { printf '%s (illisible)\n' "$file"; continue; }
+    kind=$(jq -r '.k' <<<"$value" 2>/dev/null) || continue
+    str=$(jq -r '.v' <<<"$value" 2>/dev/null) || continue
+    case "$str" in
+      *factory-review*)
+        if [ "$file" = ./k8s/infrastructure/network/policies/clusterwide/allow-cluster-essentials.yaml ] &&
+          { [ "$str" = factory-review ] || [ "$str" = factory-review-control ]; }; then continue; fi
+        printf '%s: %s\n' "$file" "$str" ;;
+      *[*?[]*)
+        case "$kind" in ApplicationSet|Application) ;; *) continue ;; esac
+        # shellcheck disable=SC2053  # motif voulu : la chaîne est un glob
+        if [[ k8s/optional/factory-review == $str ]]; then printf '%s: glob %s\n' "$file" "$str"; fi ;;
+    esac
+  done
+}
+refs=$(dormant_scan "$repo_root")
 [ -z "$refs" ] || fail "case=dormant refs=$(printf '%s' "$refs" | tr '\n' ' ')"
 cases=$((cases + 1))
-# Auto-test : une référence ajoutée ailleurs (kustomization d'une autre app) est détectée.
-mkdir -p "$tmp/fake/k8s/applications/x"
-printf 'resources:\n  - ../../../optional/factory-review\n' >"$tmp/fake/k8s/applications/x/kustomization.yaml"
-if ! (cd "$tmp/fake" && grep -rIq -e 'factory-review' .); then fail "case=dormant-self-test"; fi
+# Auto-tests : référence directe, dans docs/, par échappement YAML, par glob.
+mkdir -p "$tmp/fake/k8s/applications/x" "$tmp/fake/docs/zz"
+for body in 'resources: ["../../../optional/factory-review"]' 'resources: ["../../../optional/f\x61ctory-review"]' \
+  '{kind: ApplicationSet, spec: {generators: [{git: {directories: [{path: "k8s/optional/factory-*"}]}}]}}'; do
+  printf '%s\n' "$body" >"$tmp/fake/k8s/applications/x/kustomization.yaml"
+  [ -n "$(dormant_scan "$tmp/fake")" ] || fail "case=dormant-self-test body=$body"
+  cases=$((cases + 1))
+done
+rm "$tmp/fake/k8s/applications/x/kustomization.yaml"
+printf 'resources: ["../../k8s/optional/factory-review"]\n' >"$tmp/fake/docs/zz/kustomization.yaml"
+[ -n "$(dormant_scan "$tmp/fake")" ] || fail "case=dormant-self-test-docs"
 cases=$((cases + 1))
 # Politique clusterwide : les deux namespaces exclus de clusterwide-dns-kubeapi (10.0.0.0/8, API, DNS « * »).
 cw="$repo_root/k8s/infrastructure/network/policies/clusterwide/allow-cluster-essentials.yaml"

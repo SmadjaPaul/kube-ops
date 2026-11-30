@@ -51,7 +51,8 @@ de l'enveloppe avant l'appel ; le script contrôle que l'enveloppe désigne ce d
 cette base.
 
 - Image : `pi.image` de `pi-release.json`, épinglée par digest. Aucun nouveau runtime.
-- Pod : un conteneur, ServiceAccount `review-job` sans RBAC, `automountServiceAccountToken: false`, aucun
+- Pod : un conteneur, `dnsConfig` `ndots: 1` (noms résolus tels quels, compatibles avec les règles DNS
+  exactes), ServiceAccount `review-job` sans RBAC, `automountServiceAccountToken: false`, aucun
   lien de service, pas d'hôte, non root, racine en lecture seule. Volumes : la ConfigMap du paquet en lecture
   seule et un `emptyDir` borné. `backoffLimit: 0`, 20 minutes au plus, suppression après 24 h.
 - Conteneur `review` : rôle `pr-reviewer`, shell interdit, aucune variable GitHub ni Optio, aucun `envFrom`.
@@ -73,6 +74,8 @@ Tests : `tests/harness/optio-review-job-test.sh` (Job et paquet) et `tests/harne
 - CiliumNetworkPolicy `endpointSelector: {}` dans chaque namespace, aucune entrée. Les pods de revue ne
   sortent que vers le DNS (nom d'Agentgateway seulement) et Agentgateway. Le runner sort vers le DNS (trois
   noms GitHub seulement), l'API Kubernetes, et `github.com`, `api.github.com`, `codeload.github.com` en 443 ;
+- les règles DNS sont des noms exacts ; les pods du namespace utilisent `ndots: 1` (le Job de revue dès
+  maintenant, le CronJob du runner au lot 2b) pour qu'aucun essai par domaine de recherche ne soit refusé ;
 - les deux namespaces sont exclus de la politique clusterwide `clusterwide-dns-kubeapi`
   (`k8s/infrastructure/network/policies/clusterwide/allow-cluster-essentials.yaml`, chemin réservé), qui
   donnerait sinon 10.0.0.0/8, l'API Kubernetes et le DNS « * » par addition. `allow-gateway-http` reste
