@@ -369,6 +369,46 @@ class TriageTest(unittest.TestCase):
         self.assertNotIn("TypeError", self.output)
         self.assertEqual(0, status)
 
+    def test_failed_rejudge_leaves_the_ticket_judgeable_again(self):
+        # A later ticket rejudged during a model error keeps only a « seen » marker: 8 days later the
+        # ordinary triage sends it again (it was out of the triage for good).
+        stamp = "2026-11-25T12:00:00.000Z"
+        later = {"body": f"optio-triage [{triage.content_hash(issue('PLT-1'))}] (|3|unstarted|later) écarté",
+                 "createdAt": stamp}
+        world = World([issue("PLT-1", comments={"nodes": [later]})])
+        (self.dir / "reply").write_text("pas du json")
+        argv = ["--select-actions", str(ROOT / "scripts/optio/select-actions.sh"),
+                "--instructions", str(ROOT / "docs/operations/optio-triage.md"), "--apply"]
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            triage.main(argv, self.env, world.http, NOW)
+        seen = {"body": world.writes[0][1]["input"]["body"], "createdAt": NOW.isoformat()}
+        self.assertIn("|seen)", seen["body"])
+        ticket = issue("PLT-1", comments={"nodes": [later, seen]})
+        self.assertTrue(triage.already_triaged(ticket, NOW + dt.timedelta(days=1)))
+        self.assertFalse(triage.already_triaged(ticket, NOW + dt.timedelta(days=8)))
+
+    def test_seen_followed_by_a_verdict_counts_once(self):
+        def m(verdict, day):
+            return {"body": f"optio-triage [ab] (|3|unstarted|{verdict}) x", "createdAt": f"2026-11-{day}T10:00:00.000Z"}
+        self.assertEqual(2, len(triage.counted([m("later", 10), m("seen", 18), m("later", 18)])))
+        self.assertEqual(2, len(triage.counted([m("later", 10), m("seen", 18)])))
+        # Two judgements (one through a « seen » then later), 8 days old: judged again, not frozen.
+        base = issue("PLT-1")
+        body = lambda v: f"optio-triage [{triage.content_hash(base)}] (|3|unstarted|{v}) x"
+        ticket = issue("PLT-1", comments={"nodes": [{"body": body("later"), "createdAt": "2026-11-10T10:00:00.000Z"},
+                                                    {"body": body("seen"), "createdAt": "2026-11-18T10:00:00.000Z"},
+                                                    {"body": body("later"), "createdAt": "2026-11-18T10:00:01.000Z"}]})
+        self.assertFalse(triage.already_triaged(ticket, NOW))
+
+    def test_supervisor_seen_without_verdict_is_judged_again_after_seven_days(self):
+        for age, calls in ((1, 0), (8, 1)):
+            seen = {"body": "optio-triage [ab] (|3|unstarted|seen) aucun verdict du superviseur pour l'instant",
+                    "createdAt": (NOW - dt.timedelta(days=age)).isoformat()}
+            stop = dict(self.STOP, createdAt=(NOW - dt.timedelta(days=age + 1)).isoformat())
+            world = World([issue("PLT-1", labels=["wip:optio"], comments={"nodes": [stop, seen]})])
+            self.run_pass(world, [])
+            self.assertEqual(calls, self.summary["model_calls"], age)
+
     def test_model_calls_are_bounded_per_pass(self):
         run = triage.Triage(triage.parse_args([]), self.env, World([]).http, NOW)
         run.counts["model_calls"] = triage.MAX_MODEL_CALLS

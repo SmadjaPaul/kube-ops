@@ -49,7 +49,8 @@ MAX_RECONCILE = 15
 MAX_MARKERS = 3
 MARKER_WINDOW = dt.timedelta(days=21)  # MAX_MARKERS counts the markers of this window only
 REJUDGE_AFTER = dt.timedelta(days=7)  # a ticket put aside is judged again after this delay
-RETRYABLE = ("later", "block", "rejected")  # take and split are never replayed by age
+# take and split are never replayed by age; "seen" (sent to the model, no verdict yet) is (PLT-533).
+RETRYABLE = ("later", "block", "rejected", "seen")
 ORPHAN_WIP = dt.timedelta(hours=3)  # Atlas policies/coordination.md
 ORPHAN_UNCLAIMED = dt.timedelta(hours=24)
 VERIFY_SUFFIX = " vérification RUNTIME"  # dispatch.sh names its verification task "[ID] vérification RUNTIME" (PLT-580)
@@ -252,6 +253,18 @@ def blocking_comment(issue):
     return max(found, key=lambda c: c.get("createdAt") or "", default=None)
 
 
+def verdict_of(marker):
+    tag = TAG.match(marker.get("body") or "")
+    return tag.group(4) if tag else None
+
+
+def counted(markers):
+    """Markers that count in the cap: a « seen » followed by a verdict is the same judgement (PLT-533)."""
+    return [m for i, m in enumerate(markers)
+            if verdict_of(m) != "seen"
+            or not any(verdict_of(n) not in (None, "", "seen") for n in markers[i + 1:])]
+
+
 def rejudgeable(issue, now):
     """PLT-533: with an empty queue, a ticket put aside (later, rejected, or an old marker without tag) is judged
     again 24 h after its last marker, within the 3 judgements in 21 days. Never take or split (removing wip:optio
@@ -259,7 +272,7 @@ def rejudgeable(issue, now):
     markers = triage_comments(issue)
     if not markers:
         return False
-    recent = [m for m in markers if (parse_time(m.get("createdAt")) or now) >= now - MARKER_WINDOW]
+    recent = [m for m in counted(markers) if (parse_time(m.get("createdAt")) or now) >= now - MARKER_WINDOW]
     tag = TAG.match(markers[-1]["body"])
     stamp = parse_time(markers[-1].get("createdAt"))
     return (len(recent) < MAX_MARKERS and not (tag and tag.group(4) in ("take", "split", "block"))
@@ -274,7 +287,7 @@ def already_triaged(issue, now=None):
     markers = triage_comments(issue)
     if not markers:
         return False
-    recent = [m for m in markers if (parse_time(m.get("createdAt")) or now) >= now - MARKER_WINDOW]
+    recent = [m for m in counted(markers) if (parse_time(m.get("createdAt")) or now) >= now - MARKER_WINDOW]
     if len(recent) >= MAX_MARKERS:
         return True
     last = markers[-1]
@@ -1074,8 +1087,12 @@ class Triage:
                 continue
             # Only a verdict marker hides the block and counts in the cap (not « PR ouverte », « orphelin »,
             # « reprise »). The model calls stay bounded: a « seen » marker is written before each call.
-            markers = [m for m in triage_comments(issue) if (TAG.match(m["body"]) or [None] * 5)[4] in VERDICTS]
-            if any((m.get("createdAt") or "") > (stop.get("createdAt") or "") for m in markers):
+            # A « seen » without verdict hides the block for REJUDGE_AFTER only; the cap still bounds the calls.
+            markers = counted([m for m in triage_comments(issue) if verdict_of(m) in VERDICTS])
+            if any((m.get("createdAt") or "") > (stop.get("createdAt") or "")
+                   and (verdict_of(m) != "seen"
+                        or self.now - (parse_time(m.get("createdAt")) or self.now) < REJUDGE_AFTER)
+                   for m in markers):
                 continue
             if len([m for m in markers if (parse_time(m.get("createdAt")) or self.now)
                     >= self.now - MARKER_WINDOW]) >= MAX_MARKERS:
@@ -1116,7 +1133,8 @@ class Triage:
             self.counts["errors"] += 1
             self.journal.append("superviseur : consigne SUPERVISEUR absente, aucun appel")
             return
-        batch = self.premark(batch, "aucun verdict du superviseur pour l'instant : ticket soumis au modèle")
+        batch = self.premark(batch, "aucun verdict du superviseur pour l'instant : sans verdict, le ticket est "
+                             "soumis à nouveau 7 jours plus tard, 3 jugements au plus en 21 jours ; soumis au modèle")
         if not batch:
             return
         zones = self.zones(batch)
