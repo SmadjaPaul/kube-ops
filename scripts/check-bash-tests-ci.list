@@ -47,6 +47,9 @@ tests/harness/fleet-mysql-backup-precheck-test.sh
 tests/harness/backup-audit-contract-test.sh
 tests/harness/agentgateway-cost-catalog-test.sh
 tests/harness/invoice-backup-test.sh
+# PLT-692 : le drill de restauration MySQL d'invoice-ninja doit importer le dump
+# dans la version du serveur de production ; le contrat refuse tout ecart.
+tests/harness/invoice-mysql-drill-version-contract-test.sh
 tests/harness/restic-backup-contract-test.sh
 tests/harness/cnpg-cluster-allowlist-test.sh
 tests/harness/db-storage-tier-guard-test.sh
@@ -65,7 +68,13 @@ tests/harness/check-bash-tests-ci-contract-test.sh
 # PLT-657 : le contrat de verify.yaml (paliers de verification) est joue par la CI :
 # un fichier incoherent ne peut pas attendre la prochaine PR pour etre refuse.
 tests/harness/verify-tiers-contract-test.sh
+# PRD-125 : la preuve des flux Music Assistant -> enceintes Chromecast / Android TV
+# et le contrat de la politique qui les admet sont joues par la CI.
+tests/harness/ma-speaker-flow-proof-test.sh
 tests/harness/optio-pi-breaker-test.sh
+tests/harness/optio-pi-merge-test.sh
+tests/harness/optio-role-contract-test.sh
+tests/harness/optio-review-isolation-test.sh
 tests/harness/optio-review-job-test.sh
 tests/harness/optio-review-manifests-test.sh
 tests/harness/optio-review-runner-test.sh

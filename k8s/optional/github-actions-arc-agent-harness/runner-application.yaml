@@ -18,9 +18,10 @@ spec:
         githubConfigUrl: https://github.com/SmadjaPaul/agent-harness
         # Used only by the controller and listener; never mounted in the runner.
         githubConfigSecret: arc-github-app
-        # Ephemeral runner pods, none idle: budget minimal.
+        # Ephemeral runner pods, none idle. PLT-607: three concurrent CI jobs (a single runner
+        # queued every pull request job); each pod has its own scratch volumes, nothing shared.
         minRunners: 0
-        maxRunners: 1
+        maxRunners: 3
         controllerServiceAccount:
           namespace: arc-systems
           name: arc-gha-rs-controller

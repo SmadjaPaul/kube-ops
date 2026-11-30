@@ -31,9 +31,10 @@ modifie aucun fichier Git.
 
 Les sortes neutres (`quota` reconnu par la garde, `infra`, `cancelled`) ne comptent ni comme échec ni comme
 succès. Un `success` ne compte que s'il vient d'une source de `success_sources` (`pi-merge`, `owner-merge` :
-merge prouvé) ; un succès déclaré ailleurs est ignoré et ne coupe pas une série. Une tâche compte une seule
-fois comme échec fonctionnel (`no_pr` et `functional_failure` de la même tâche : un échec). Les événements
-sont ordonnés par `finished_at`, puis par tâche ; une tâche garde la date de sa première entrée retenue.
+merge prouvé) ; un succès déclaré ailleurs est ignoré et ne coupe pas une série. Une exécution est le
+couple (`task_id`, `finished_at`) : une reprise sous le même `task_id` finit à une autre date et compte de
+nouveau ; deux sortes fonctionnelles d'une même exécution (`no_pr` et `functional_failure`) font un seul
+échec. Une exécution déclarée à la fois en échec et en succès garde l'échec : le succès est écarté. Les événements sont ordonnés par `finished_at`, puis par tâche.
 Chaque événement porte une `source` textuelle. `observed_at` est la date du premier constat : stable d'un
 passage à l'autre, jamais antérieure à `finished_at`, obligatoire quand le constat est tardif.
 
@@ -51,7 +52,8 @@ Le script vérifie le login déclaré. La barrière réelle est l'écriture : au
 
 ## Échec fermé
 
-Fichier illisible, état absent, sorte d'événement inconnue, horodatage non UTC, politique incohérente
+Fichier illisible, état absent, sorte d'événement inconnue, horodatage non UTC, dépôt, date, tâche,
+source ou login avec un saut de ligne ou un caractère de contrôle, politique incohérente
 (sortes non disjointes, seuil nul) : code 2 et aucun état. `filter` écrit alors `[]` : aucun dépôt admis sur
 Pi pour ce passage. `--state` est obligatoire pour `evaluate` comme pour `filter` : un état perdu ne vaut
 jamais « aucune suspension ». L'initialisation est un geste explicite : `{"schema":1,"suspended":{}}`.

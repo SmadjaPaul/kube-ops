@@ -162,8 +162,8 @@ evaluate bad-observed 2
 # Relecture de #2244 : une sorte tardive ne redate pas la tâche ; source textuelle ; constat avant la fin.
 events "$(ev kube-ops a 10 no_pr)" "$(ev kube-ops b 11 no_pr)" "$(ev kube-ops s 12 success)" \
   "$(ev kube-ops a 13 functional_failure)"
-evaluate late-kind-keeps-date 0
-rule_is kube-ops consecutive || fail "case=late-kind-keeps-date out=$(cat "$tmp/out")"
+evaluate late-failure-new-run 0
+rule_is kube-ops consecutive || fail "case=late-failure-new-run out=$(cat "$tmp/out")"
 echo '[{"repo":"kube-ops","task_id":"a","finished_at":"2026-11-30T10:00:00Z","kind":"success","source":["pi-merge"]}]' \
   >"$tmp/events.json"
 evaluate source-array 2
@@ -172,6 +172,33 @@ evaluate source-missing 2
 echo '[{"repo":"kube-ops","task_id":"a","finished_at":"2026-11-30T10:00:00Z","observed_at":"2026-11-30T09:00:00Z","kind":"no_pr","source":"optio"}]' \
   >"$tmp/events.json"
 evaluate observed-before-finish 2
+
+# Relecture 2 de #2244 : une reprise sous le même task_id (autre finished_at) est une nouvelle exécution.
+events "$(ev kube-ops t1 10 no_pr)" "$(ev kube-ops t1 11 no_pr)"; evaluate rerun-same-task 0
+rule_is kube-ops consecutive || fail "case=rerun-same-task out=$(cat "$tmp/out")"
+events "$(ev kube-ops t1 10 no_pr)" "$(ev kube-ops t1 10 no_pr)"; evaluate same-run-twice 0
+suspended kube-ops && fail "case=same-run-twice"
+
+# Relecture 3 : ancres jq (un saut de ligne final n'est pas accepté), caractères de contrôle refusés,
+# succès de la même exécution qu'un échec écarté.
+jq -n '[{repo: "kube-ops\n", task_id: "a", finished_at: "2026-11-30T10:00:00Z", kind: "security_violation", source: "x"}]' \
+  >"$tmp/events.json"
+evaluate repo-trailing-newline 2
+jq -n '[{repo: "kube-ops", task_id: "a", finished_at: "2026-11-30T10:00:00Z\n", kind: "no_pr", source: "x"}]' >"$tmp/events.json"
+evaluate time-trailing-newline 2
+jq -n '[{repo: "kube-ops", task_id: "a\u0001", finished_at: "2026-11-30T10:00:00Z", kind: "no_pr", source: "x"}]' >"$tmp/events.json"
+evaluate task-control-char 2
+jq -n '{schema: 1, suspended: {"kube-ops\n": {since: "2026-11-30T10:00:00Z", rule: "immediate"}}}' >"$tmp/state.json"
+echo '["kube-ops"]' >"$tmp/admit.json"
+rc=0; out=$(bash "$script" filter --admit "$tmp/admit.json" --state "$tmp/state.json" 2>/dev/null) || rc=$?
+if [ "$rc" -ne 2 ] || [ "$out" != '[]' ]; then fail "case=state-trailing-newline rc=$rc out=$out"; fi
+cases=$((cases + 1))
+events "$(ev kube-ops a 10 no_pr)" "$(ev kube-ops a 10 success)" "$(ev kube-ops b 11 no_pr)"
+evaluate success-same-run-as-failure 0
+rule_is kube-ops consecutive || fail "case=success-same-run-as-failure out=$(cat "$tmp/out")"
+events "$(ev kube-ops a 10 no_pr)" "$(ev kube-ops s 10 success)" "$(ev kube-ops b 11 no_pr)"
+evaluate success-other-task 0
+suspended kube-ops && fail "case=success-other-task"
 
 # Échec fermé : entrée illisible ou inconnue, code 2 et aucun état.
 events "$(ev kube-ops a 10 weird_kind)"; evaluate unknown-kind 2
