@@ -26,7 +26,8 @@
 #
 # Entrées :
 #   --events  [{"repo","task_id","finished_at","observed_at"?,"kind","source","detail"}] ; un événement
-#             compte s'il est fini ou constaté après la dernière levée. Sources que le worker
+#             compte s'il est fini ou constaté après la dernière levée. observed_at = date du premier
+#             constat, stable, >= finished_at, obligatoire pour un constat tardif. Sources que le worker
 #             n'écrit pas (état Optio, checks GitHub, décision de pi-merge.sh, garde Pi) ;
 #   --state   {"schema":1,"suspended":{"<dépôt>":{"since","rule","reason","tasks"}}} ; obligatoire :
 #             un état perdu ne vaut jamais « aucune suspension » (initialisation : {"schema":1,"suspended":{}}) ;
@@ -122,7 +123,10 @@ jq -e --arg ts "$TS" --arg repo "$REPO" --slurpfile p "$work/policy.json" '
   and all(.[]; (.repo | type == "string" and (ascii_downcase | test($repo)))
       and (.task_id | type == "string" and length > 0)
       and (.finished_at | type == "string" and test($ts))
+      and (.source | type == "string" and length > 0)
+      # observed_at : date du premier constat, stable d un passage à l autre, jamais avant la fin.
       and ((.observed_at // .finished_at) | type == "string" and test($ts))
+      and ((.observed_at // .finished_at) >= .finished_at)
       and (.kind | type == "string") and (.kind as $k | $known | index($k) != null))
 ' "$work/events.json" >/dev/null || die "invalid events (unknown kind, repo or timestamp)"
 
@@ -147,7 +151,8 @@ jq -S --arg now "$now" --slurpfile p "$work/policy.json" --slurpfile s "$work/st
                   or (.source as $s | $pol.success_sources | index($s) != null))
          # Une tâche compte une seule fois comme échec fonctionnel, quelle que soit la sorte.
          | .class = (if (.kind as $k | $pol.functional | index($k) != null) then "functional" else .kind end)]
-      | group_by(.task_id, .class) | map(sort_by(.seen) | last)
+      # Une tâche garde la date de sa première entrée retenue : une sorte tardive ne la déplace pas.
+      | group_by(.task_id, .class) | map(sort_by(.finished_at, .seen) | first)
       | sort_by(.finished_at, .task_id) as $seq
       | ([$seq[] | select(.kind as $k | $pol.immediate | index($k) != null)] | last) as $imm
       # Tous les points de la séquence comptent : un succès ultérieur ne fait pas oublier un seuil atteint.

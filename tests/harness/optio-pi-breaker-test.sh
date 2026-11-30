@@ -159,6 +159,20 @@ echo '[{"repo":"kube-ops","task_id":"a","finished_at":"2026-11-30T10:00:00Z","ob
   >"$tmp/events.json"
 evaluate bad-observed 2
 
+# Relecture de #2244 : une sorte tardive ne redate pas la tâche ; source textuelle ; constat avant la fin.
+events "$(ev kube-ops a 10 no_pr)" "$(ev kube-ops b 11 no_pr)" "$(ev kube-ops s 12 success)" \
+  "$(ev kube-ops a 13 functional_failure)"
+evaluate late-kind-keeps-date 0
+rule_is kube-ops consecutive || fail "case=late-kind-keeps-date out=$(cat "$tmp/out")"
+echo '[{"repo":"kube-ops","task_id":"a","finished_at":"2026-11-30T10:00:00Z","kind":"success","source":["pi-merge"]}]' \
+  >"$tmp/events.json"
+evaluate source-array 2
+echo '[{"repo":"kube-ops","task_id":"a","finished_at":"2026-11-30T10:00:00Z","kind":"no_pr"}]' >"$tmp/events.json"
+evaluate source-missing 2
+echo '[{"repo":"kube-ops","task_id":"a","finished_at":"2026-11-30T10:00:00Z","observed_at":"2026-11-30T09:00:00Z","kind":"no_pr","source":"optio"}]' \
+  >"$tmp/events.json"
+evaluate observed-before-finish 2
+
 # Échec fermé : entrée illisible ou inconnue, code 2 et aucun état.
 events "$(ev kube-ops a 10 weird_kind)"; evaluate unknown-kind 2
 [ -s "$tmp/out" ] && fail "case=unknown-kind reason=state_written"

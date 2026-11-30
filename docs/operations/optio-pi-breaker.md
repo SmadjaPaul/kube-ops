@@ -12,8 +12,11 @@ Tests : `tests/harness/optio-pi-breaker-test.sh` (hors réseau, joué par `v1-co
 |---|---|---|
 | `scripts/optio/pi-release.json` (`pi.admit`) | dépôts admissibles sur Pi | PR sur chemin réservé, merge de Paul |
 | `scripts/optio/pi-breaker-policy.json` | sortes d'événements et seuils | PR sur chemin réservé, merge de Paul |
-| ConfigMap `optio-pi-breaker` (à créer) | suspensions en cours | le dispatcher seul |
-| ConfigMap `optio-pi-breaker-lifts` (à créer) | levées | Paul seul (aucun compte de service) |
+| ConfigMap `pi-breaker-state`, namespace `optio-guard` (à créer) | suspensions en cours | le CronJob `pi-breaker` seul |
+| ConfigMap `pi-breaker-lifts`, namespace `optio-guard` (à créer) | levées | Paul seul (aucun compte de service) |
+
+`optio-guard` ne contient aucun compte de service d'Optio : le Role `optio-pod-manager` du chart Optio
+(`configmaps` `create`/`delete` dans `optio`) n'y donne aucun droit.
 
 Admission effective : `pi.admit` moins les dépôts suspendus (`pi-breaker.sh filter`). Une suspension ne
 modifie aucun fichier Git.
@@ -30,7 +33,9 @@ Les sortes neutres (`quota` reconnu par la garde, `infra`, `cancelled`) ne compt
 succès. Un `success` ne compte que s'il vient d'une source de `success_sources` (`pi-merge`, `owner-merge` :
 merge prouvé) ; un succès déclaré ailleurs est ignoré et ne coupe pas une série. Une tâche compte une seule
 fois comme échec fonctionnel (`no_pr` et `functional_failure` de la même tâche : un échec). Les événements
-sont ordonnés par `finished_at`, puis par tâche.
+sont ordonnés par `finished_at`, puis par tâche ; une tâche garde la date de sa première entrée retenue.
+Chaque événement porte une `source` textuelle. `observed_at` est la date du premier constat : stable d'un
+passage à l'autre, jamais antérieure à `finished_at`, obligatoire quand le constat est tardif.
 
 ## Levée : Paul seul
 
@@ -41,8 +46,8 @@ lève rien : la suspension est recalculée depuis les événements postérieurs 
 écrite par un autre login est ignorée.
 
 Le script vérifie le login déclaré. La barrière réelle est l'écriture : aucun compte de service n'écrit
-`optio-pi-breaker-lifts`, et les pods de worker n'ont aucun accès à l'API Kubernetes. Un faux événement ne
-peut que suspendre, jamais lever.
+`pi-breaker-lifts` dans `optio-guard`, et les pods de worker n'ont aucun accès à l'API Kubernetes. Un faux
+événement ne peut que suspendre, jamais lever.
 
 ## Échec fermé
 
@@ -66,26 +71,26 @@ Le test fige la politique livrée en entier : changer un seuil ou une sorte exig
 
 ## Points ouverts avant câblage (relecture de #2238, PLT-691)
 
-- Levée falsifiable : le Role `optio-pod-manager` du chart Optio donne `configmaps` `create`/`delete` dans
-  `optio`. Les ConfigMaps doivent vivre dans un namespace sans compte de service Optio, par exemple
-  `optio-guard`. Preuve : `kubectl auth can-i --as=system:serviceaccount:optio:optio create configmaps -n
-  optio-guard` rend `no`.
-- Exécutant : `dispatch.sh` tourne dans un pod d'agent sans accès à l'API Kubernetes. Le calcul et l'écriture
-  de l'état reviennent à un CronJob dédié hors pod d'agent, dans `optio-guard`. Le canal de lecture par le
-  dispatcher reste à décider.
+- Preuve de C2 à faire au câblage : `kubectl auth can-i --as=system:serviceaccount:optio:optio create
+  configmaps -n optio-guard` rend `no`, comme pour chaque compte de service d'`optio`.
+- C3 : `dispatch.sh` tourne dans un pod d'agent sans accès à l'API Kubernetes ; il n'écrit donc jamais l'état.
+  Le CronJob `pi-breaker` calcule et écrit. Le canal par lequel le dispatcher lit l'admission effective reste à
+  décider.
 - La réservation de `scripts/optio/` par `pr-scope-check` ne vaut que pour les PR de la factory. Une PR
   d'agent local peut changer la politique ; seul le merge de Paul la retient.
 - État effacé avec historique purgé : `--state` obligatoire ferme le cas « état absent » ; la durabilité
-  de l'état reste à fournir par le stockage (ConfigMap que le dispatcher ne peut pas supprimer).
+  de l'état vient du stockage : `pi-breaker-state` n'est modifiable que par le CronJob `pi-breaker`
+  (`patch`, jamais `delete`).
 
 ## Câblage (PR suivante, chemins réservés)
 
-1. RBAC : rôle du dispatcher limité à `get` et `patch` sur `optio-pi-breaker` (`resourceNames`), `get` sur
-   `optio-pi-breaker-lifts`. Aucun autre compte de service.
-2. `dispatch.sh` : construire les événements depuis l'API Optio, appeler `evaluate`, écrire le nouvel état,
-   puis réduire `pi_admissions` par `filter`. Code 2 : Pi désactivé pour le passage (`disable_pi`), état
-   inchangé.
-3. Signaler chaque nouvelle suspension sur le ticket Linear de la tâche fautive.
+1. Namespace `optio-guard`, ServiceAccount `pi-breaker`, Role limité à `get` et `patch` sur
+   `pi-breaker-state` et `get` sur `pi-breaker-lifts` (`resourceNames`). Aucun autre compte de service.
+2. CronJob `pi-breaker` dans `optio-guard` : construit les événements depuis l'API Optio (jeton en lecture),
+   appelle `evaluate`, puis écrit le nouvel état. Code 2 : état inchangé, et admission vide pour ce passage.
+3. Le dispatcher réduit `pi_admissions` par l'admission effective, par un canal à décider (C3). Sans
+   lecture valide, Pi est désactivé pour le passage (`disable_pi`).
+4. Signaler chaque nouvelle suspension sur le ticket Linear de la tâche fautive.
 
 ## Gestes de Paul
 
@@ -93,7 +98,7 @@ Le test fige la politique livrée en entier : changer un seuil ou une sorte exig
 - Lever une suspension, après examen :
 
 ```bash
-kubectl -n optio patch configmap optio-pi-breaker-lifts --type merge -p "$(jq -cn \
+kubectl -n optio-guard patch configmap pi-breaker-lifts --type merge -p "$(jq -cn \
   --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
   '{data: {"lifts.json": ({schema: 1, lifts: [{repo: "kube-ops", at: $at, by: "SmadjaPaul"}]} | tojson)}}')"
 ```
