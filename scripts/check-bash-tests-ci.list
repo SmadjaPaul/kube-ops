@@ -69,4 +69,6 @@ tests/harness/verify-tiers-contract-test.sh
 # et le contrat de la politique qui les admet sont joues par la CI.
 tests/harness/ma-speaker-flow-proof-test.sh
 tests/harness/optio-pi-breaker-test.sh
+tests/harness/optio-pi-merge-test.sh
+tests/harness/optio-role-contract-test.sh
 tests/harness/optio-review-job-test.sh
