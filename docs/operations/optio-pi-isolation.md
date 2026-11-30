@@ -22,8 +22,9 @@ code, sans essai sur le cluster, sauf mention.
 | `taskType: "review"` est réservé aux sous-tâches ; `POST /api/tasks` ne l'accepte pas | `apps/api/src/db/schema.ts:173`, `apps/api/src/services/review-service.ts:124-130` |
 | Les tâches d'un pod partagent UID 1001, `/workspace`, `/home/agent` (PVC) et l'espace de processus | `apps/api/src/services/k8s-workload-service.ts:662-678`, `repo-pool-service.ts:362` |
 | La sortie de l'agent part dans `/home/agent/optio/runs/<id>/output.ndjson`, que l'API relit ; aucun contrôle d'intégrité | `packages/container-runtime/src/run-protocol.ts:161`, `:310-327` |
-| Chaque exécution reçoit `OPTIO_CREDENTIAL_SECRET` = HMAC de la portée {workspace, owner, dépôt} : même valeur pour la revue et le worker | `apps/api/src/services/git-access-env.ts:109-121`, `git-credential-scope.ts:53-59` |
-| Le jeton obtenu est un jeton d'installation limité au dépôt, sans réduction de permissions : il écrit | `apps/api/src/services/github-app-service.ts:108-118` |
+| `OPTIO_CREDENTIAL_SECRET` = HMAC de la portée {workspace, owner, dépôt} : même valeur pour la revue et le worker. Il est écrit **en valeur littérale dans la spécification du pod** (env de démarrage du pod, `POD_ENV_KEYS`) et dans l'env de chaque exécution : quiconque lit la spécification complète du pod lit ce secret | `apps/api/src/services/git-access-env.ts:109-121`, `repo-pool-service.ts:52-80`, `git-credential-scope.ts:53-59` |
+| Le jeton servi est d'abord le jeton OAuth de l'utilisateur ou un PAT quand la tâche a un owner, sinon un jeton d'installation limité au dépôt, sans réduction de permissions : il écrit | `apps/api/src/services/github-token-service.ts:33-90`, `github-app-service.ts:108-118` |
+| Les revues natives d'Optio (`/api/pr-reviews`) ont leur propre clé d'isolation (but `review`, sans owner), donc un pod séparé ; elles reçoivent la même App en écriture | `apps/api/src/workers/pr-review-worker.ts:434`, `:464-482` |
 | Un seul ServiceAccount d'agent (`optio-agent`, sans jeton monté) et une seule GitHub App par déploiement | `helm/optio/templates/api-deployment.yaml:123-124`, `agent-service-account.yaml:14` |
 | `controllerAccess` vaut `off` par défaut ; seul un réglage explicite donne les outils contrôleur | `apps/api/src/services/agent-environment-service.ts:382`, `controller-mcp.ts:264` |
 | La tâche garde le nom de son pod (`containerId`) | `apps/api/src/db/schema.ts:144` |
@@ -60,22 +61,37 @@ reste utile tout de suite pour séparer les pods (moins de surface), mais ne lè
 
 ### Option B : Job de revue
 
-- Namespace `factory-review`, sans ServiceAccount Optio. Un CronJob déterministe (« runner », même image que
-  le dispatcher) lit les tâches de revue enregistrées, puis crée un Job par revue. Son rôle est limité à
-  `create` `jobs`, `get`/`list` `pods` et `pods/log` dans ce namespace.
-- Le pod du Job : image Pi épinglée par digest, `automountServiceAccountToken: false`, `emptyDir` seulement,
-  aucun volume partagé, UID non root, système de fichiers racine en lecture seule.
-- Conteneur d'initialisation : récupère le dépôt au SHA exact avec un jeton en lecture seule (App relecteur,
-  `contents: read`), vérifie `git rev-parse HEAD` = `head`, produit `pr-<n>.diff` = `git diff <base>...<head>`.
-  Les consignes (`AGENTS.md`, catalogue) viennent du commit `base`, jamais de la PR. Le jeton ne passe pas au
-  conteneur principal.
-- Conteneur principal : lanceur Pi en rôle `pr-reviewer`, sans jeton GitHub. Une NetworkPolicy Cilium limite
-  la sortie à Agentgateway, avec une clé virtuelle propre aux revues.
-- Verdict : le runner lit les journaux du pod du Job avec son propre compte, vérifie l'enveloppe et le
-  verdict, puis publie la revue avec l'App relecteur. Aucun worker ne partage ce pod ni ce namespace.
+Deux namespaces, pour qu'un droit de créer des Jobs ne donne accès à aucun secret du runner.
 
-Gestes de Paul pour B : seconde App GitHub (relecteur, `pull_requests: write`, `contents: read`), clé
-virtuelle Agentgateway des revues, merge des manifestes (chemins réservés : RBAC, NetworkPolicy).
+- `factory-review-control` : le CronJob déterministe `review-runner`. Il est seul à détenir la clé de l'App
+  relecteur et la clé privée Ed25519 des enveloppes (Secrets de ce namespace, jamais ailleurs). Le dispatcher
+  ne signe pas les enveloppes de ce chemin.
+- `factory-review` : uniquement les pods des Jobs de revue. Seul Secret présent : la clé Agentgateway des
+  revues. Le Role du runner y donne `create` sur `jobs` et `configmaps`, `get`/`list` sur `pods` et
+  `get` sur `pods/log` : un Job qu'il crée ne peut monter aucun autre Secret, puisqu'il n'y en a pas.
+
+Remise des données, sans jeton dans le pod de revue :
+
+1. Le runner obtient de l'App relecteur un jeton d'installation limité au dépôt et à `contents: read`, dans
+   son propre pod. Il récupère `head` et `base`, vérifie `head`, puis calcule `pr-<n>.diff` (`base...head`).
+2. Il construit un paquet : le diff, les fichiers modifiés lus à `head` (données), et les consignes lues à
+   `base` (`AGENTS.md`, `CLAUDE.md`). Les fichiers de consignes de `head` (`AGENTS.md`, `CLAUDE.md`, `.pi/`,
+   `.claude/`, `.agents/`) n'y entrent que comme lignes du diff, jamais comme consignes. Le paquet tient dans
+   une ConfigMap (1 Mio au plus ; une PR de la factory fait 400 lignes et 15 fichiers au plus) ; au-delà, pas
+   de revue.
+3. Le Job monte cette ConfigMap en lecture seule. Le pod n'a qu'un conteneur, aucun jeton GitHub ni
+   Kubernetes. Sa CiliumNetworkPolicy (par pod, donc pour tout le pod) n'autorise que DNS et Agentgateway.
+4. Pour publier, le runner obtient un second jeton de la même App, limité à `pull_requests: write`. Les deux
+   jetons ne quittent jamais le pod du runner. Une seconde App n'apporte rien tant que la clé reste dans ce
+   seul pod.
+
+Verdict : le runner lit les journaux du pod du Job avec son propre compte. Il vérifie l'enveloppe, le
+verdict et la preuve du Job (ci-dessous), puis publie la revue. Aucun worker ne partage ce pod ni ces
+namespaces.
+
+Gestes de Paul pour B : App relecteur (`pull_requests: write`, `contents: read`), clé Agentgateway des
+revues générée dans le cluster (merge d'une PR), paire Ed25519 du runner, merge des manifestes (chemins
+réservés : RBAC, NetworkPolicy).
 
 ## Preuve RUNTIME
 
@@ -83,27 +99,50 @@ La preuve d'isolation porte sur la revue elle-même, pas sur sa signature. `scri
 la juge sur des lectures fournies (aucun appel réseau, aucune valeur de secret) :
 
 - tâches Optio du dépôt (`/api/tasks`), couvrant toute la vie du pod et de ses volumes ;
-- `kubectl-ro.sh get pods -n optio -o json`, valeurs `env[].value` retirées (le script refuse sinon) ;
-- `kubectl-ro.sh get pvc -n optio -o json` ;
+- un **résumé** des pods, filtré dans le même tube que la lecture, sans fichier brut. La spécification complète
+  contient `OPTIO_CREDENTIAL_SECRET` en clair : elle ne doit jamais être écrite, affichée ni transmise.
+
+  ```bash
+  bash scripts/kubectl-ro.sh get pods -n optio -l managed-by=optio -o json | jq '{items: [.items[] | {
+    name: .metadata.name, creationTimestamp: .metadata.creationTimestamp, labels: .metadata.labels,
+    serviceAccountName: .spec.serviceAccountName, automountServiceAccountToken: .spec.automountServiceAccountToken,
+    shareProcessNamespace: .spec.shareProcessNamespace, hostNetwork: .spec.hostNetwork, hostPID: .spec.hostPID,
+    hostIPC: .spec.hostIPC,
+    volumes: [.spec.volumes[]? | {name, type: ((keys - ["name"])[0]), claimName: .persistentVolumeClaim.claimName}],
+    containers: [(.spec.containers[]? | . + {kind: "container"}), (.spec.initContainers[]? | . + {kind: "init"}),
+                 (.spec.ephemeralContainers[]? | . + {kind: "ephemeral"})
+      | {name, kind, env: [.env[]? | {name, from: (.valueFrom // {} | keys[0])}],
+         envFrom: [.envFrom[]? | {secret: .secretRef.name, configMap: .configMapRef.name}]}]}]}' >pods-summary.json
+  ```
+
+  Le script refuse tout champ hors de ce résumé, dont toute valeur d'environnement ;
+- `bash scripts/kubectl-ro.sh get pvc -n optio -o json | jq '{items: [.items[] | {name: .metadata.name,
+  creationTimestamp: .metadata.creationTimestamp}]}'` ;
 - clés publiques des enveloppes.
 
 PROVEN seulement si tout tient :
 
 1. la revue a une enveloppe `pr-reviewer` valide, est terminée (`completed`), sans `controllerAccess` ;
 2. son nonce n'apparaît sur aucune autre tâche ;
-3. son pod existe, porte `optio.isolation` et `optio.network-policy=restricted`, sans jeton Kubernetes,
-   sans `hostPath`, sans `shareProcessNamespace`, avec le ServiceAccount `optio-agent` ;
-4. aucune variable de jeton d'écriture (`OPTIO_CREDENTIAL_SECRET`, `OPTIO_GIT_*`, `GITHUB_TOKEN`) dans le pod,
-   et aucune clé d'écriture dans l'env d'exécution (`runWriteCredential`) ;
-5. toutes les tâches qui ont tourné sur ce StatefulSet sont des revues signées ; aucun autre pod n'a la même
-   clé d'isolation ;
-6. le pod et ses volumes sont plus récents que la plus vieille tâche listée (historique complet).
+3. son pod existe, n'a pas été recréé depuis la revue, porte `optio.isolation` et
+   `optio.network-policy=restricted`, sans jeton Kubernetes, avec le ServiceAccount `optio-agent`, sans hôte
+   ni espace de processus partagé ;
+4. volumes `persistentVolumeClaim` ou `emptyDir` seulement (ni `secret`, ni `projected`), aucun conteneur
+   éphémère, aucun `envFrom`, aucune variable lue d'un Secret, aucune variable de jeton d'écriture ;
+5. aucune clé d'écriture dans l'env d'exécution (`runWriteCredential`) et une liste de tâches prouvée
+   complète (`taskListComplete`) ;
+6. toutes les tâches du StatefulSet sont des revues signées ; aucune tâche démarrée n'a perdu son
+   `containerId` ; aucun autre pod n'a la même clé d'isolation ;
+7. le pod et ses volumes sont plus récents que la plus vieille tâche listée.
 
-Avec Optio 0.26.4, le point 4 échoue toujours : la preuve rend NOT_PROVEN (`run_write_credential`), comme
-attendu. Le test `tests/harness/optio-review-isolation-test.sh` couvre chaque règle (19 cas).
+En ligne de commande, la politique est celle d'Optio 0.26.4 et n'est pas réglable : le point 5 échoue
+toujours, la preuve rend NOT_PROVEN. Le test `tests/harness/optio-review-isolation-test.sh` juge chaque règle
+avec la politique cible, par l'API du module (30 cas).
 
-Pour l'option B, la même preuve s'applique au pod du Job : il n'a tourné qu'une revue, et sa spécification
-ne contient aucun jeton. Le runner l'exécute avant de publier.
+La preuve d'un Job de l'option B est différente et reste à écrire avec le runner : pod créé par le Job de
+cette revue (`ownerReferences`), un seul conteneur, ServiceAccount `review-job` sans jeton, volumes
+`configMap` et `emptyDir` seulement, une seule variable lue d'un Secret (`factory-review-llm`), et
+`kubectl auth can-i` négatif pour `review-job`.
 
 Preuve finale attendue au niveau RUNTIME, sur un canari :
 

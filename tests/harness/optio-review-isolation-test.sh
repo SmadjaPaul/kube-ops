@@ -31,7 +31,8 @@ f.writeFileSync(process.argv[2], JSON.stringify([{ id: "test-1", spki: publicKey
 
 # task <id> <rôle|none> <conteneur> [nonce] [état] : une tâche Optio, prompt signé par le dispatcher.
 task() {
-  local id=$1 role=$2 pod=$3 nonce=${4:-$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')} state=${5:-completed} prompt
+  local id=$1 role=$2 pod=$3 nonce=${4:-$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')} state=${5:-completed}
+  local created=${6:-2026-12-01T00:00:00Z} prompt
   printf 'Texte du ticket, non fiable.' >"$tmp/rest.txt"
   if [ "$role" = none ]; then
     prompt="[REVUE PR-7 $H] sans enveloppe"
@@ -43,10 +44,12 @@ task() {
     prompt="$(node "$envelope" sign --payload "$tmp/payload.json" --prompt-rest "$tmp/rest.txt" --key "$tmp/key.pem")
 $(cat "$tmp/rest.txt")"
   fi
-  jq -cn --arg id "$id" --arg p "$prompt" --arg pod "$pod" --arg s "$state" \
-    '{id: $id, title: "Tâche \($id)", prompt: $p, state: $s, containerId: $pod, createdAt: "2026-12-01T00:00:00Z"}'
+  jq -cn --arg id "$id" --arg p "$prompt" --arg pod "$pod" --arg s "$state" --arg c "$created" \
+    '{id: $id, title: "Tâche \($id)", prompt: $p, state: $s, containerId: $pod, createdAt: $c}'
 }
-tasks() { printf '[%s]\n' "$(IFS=,; echo "$*")" >"$tmp/tasks.json"; }
+# Toute liste commence par une tâche plus ancienne que les pods : l'historique est couvert.
+OLDEST=$(task w0 repo-worker optio-repo-work1-0 '' completed 2026-11-30T22:00:00Z)
+tasks() { printf '[%s]\n' "$(IFS=,; echo "$OLDEST,$*")" >"$tmp/tasks.json"; }
 # Résumé de pod (forme produite par le filtre documenté) : noms et types, aucune valeur.
 pod() { # pod <nom> <isolation> [création]
   jq -cn --arg n "$1" --arg i "$2" --arg c "${3:-2026-11-30T23:00:00Z}" '{name: $n, creationTimestamp: $c,
@@ -62,16 +65,18 @@ tasks_set() { jq "$1" "$tmp/tasks.json" >"$tmp/t" && mv "$tmp/t" "$tmp/tasks.jso
 # Règles jugées avec la politique cible (environnement de revue sans clé d'écriture, liste complète) :
 # seule l'API du module le permet, la ligne de commande garde la politique d'Optio 0.26.4.
 judge() { # judge <cas> <statut> <motif> [revue]
+  # Premier argument factice : process.argv[1] ne doit pas désigner le module, sinon il se lancerait en CLI.
   node --input-type=module -e '
     import fs from "node:fs";
-    const m = await import(process.argv[1]);
+    const [, , modulePath, tasks, pods, pvcs, keys, now, review] = process.argv;
+    const m = await import(modulePath);
     const read = (p) => JSON.parse(fs.readFileSync(p, "utf8"));
-    if (!m.checkPodSummary(read(process.argv[3]))) { console.log(JSON.stringify({ status: "INVALID" })); process.exit(0); }
-    const r = m.prove({ reviewTaskId: process.argv[7] || "r1", tasks: read(process.argv[2]), pods: read(process.argv[3]),
-      pvcs: read(process.argv[4]), keys: read(process.argv[5]), repo: "smadjapaul/kube-ops", now: Number(process.argv[6]),
+    if (!m.checkPodSummary(read(pods))) { console.log(JSON.stringify({ status: "INVALID" })); process.exit(0); }
+    const r = m.prove({ reviewTaskId: review || "r1", tasks: read(tasks), pods: read(pods), pvcs: read(pvcs),
+      keys: read(keys), repo: "smadjapaul/kube-ops", now: Number(now),
       policy: { ...m.OPTIO_0264_POLICY, runWriteCredential: false, taskListComplete: true } });
     console.log(JSON.stringify(r));
-  ' "$proof" "$tmp/tasks.json" "$tmp/pods.json" "$tmp/pvcs.json" "$tmp/keys.json" "$NOW" "${4:-}" >"$tmp/out"
+  ' judge "$proof" "$tmp/tasks.json" "$tmp/pods.json" "$tmp/pvcs.json" "$tmp/keys.json" "$NOW" "${4:-}" >"$tmp/out"
   jq -e --arg s "$2" '.status == $s' "$tmp/out" >/dev/null || fail "case=$1 want=$2 out=$(cat "$tmp/out")"
   grep -qF -- "$3" "$tmp/out" || fail "case=$1 missing=$3 out=$(cat "$tmp/out")"
   cases=$((cases + 1))
