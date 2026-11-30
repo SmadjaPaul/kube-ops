@@ -161,9 +161,7 @@ dépôts admis et une preuve par dépôt (UUID de tâche, aucun secret). Le trav
 comme `dispatch.sh`, et reçoit `OPTIO_PI_CREDENTIAL_ID` (UUID du credential, pas sa valeur) dans sa commande.
 `tests/harness/optio-pi-release-test.sh` vérifie la forme, les épinglages, l'égalité avec l'image de `pi-image.yaml`
 et une preuve par dépôt admis. Ajouter un dépôt : canari Pi sur un pod neuf, puis son nom dans `pi.admit` et sa preuve
-dans `pi.evidence`, dans la même PR. Nouvelle image : tant que son canari manque, laisser `pi.admit` et `pi.evidence` vides ; les dépôts retirés
-démarrent leurs nouvelles tâches sur Claude Code, sans erreur du passage, avec la consigne de merge de leur
-`factory_merge`. Retour arrière : vider `pi.admit` dans ce fichier (effet au passage suivant) ;
+dans `pi.evidence`, dans la même PR. Retour arrière : vider `pi.admit` dans ce fichier (effet au passage suivant) ;
 retour complet : retirer `--pi-release` de la commande du travail planifié.
 
 ## Places
