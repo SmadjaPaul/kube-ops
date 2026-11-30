@@ -15,8 +15,11 @@ cp "$repo_root/tests/plan/replay.sh" "$tmp/repo/tests/plan/replay.sh"
 : >"$tmp/repo/scripts/plan/roots.txt"
 
 # Faux plan_diff.py : le verdict est commande par FAKE_PLAN_MODE.
-#   transient  : premier calcul en rc 2 (rendu impossible), suivants au verdict attendu.
-#   persistent : toujours rc 2 (rendu impossible qui dure).
+#   transient           : premier calcul en rc 2 (rendu impossible), suivants au verdict attendu.
+#   persistent          : toujours rc 2 (rendu impossible qui dure).
+#   network             : rc 2 sur incident reseau temporaire (asset GitHub « 618 jwt:expired »)
+#                         pendant les FAKE_PLAN_NETWORK_FAILURES premiers calculs, puis verdict.
+#   network-persistent  : toujours rc 2 sur incident reseau temporaire.
 cat >"$tmp/repo/scripts/plan/plan_diff.py" <<'PY'
 import os
 import sys
@@ -32,8 +35,16 @@ with open(counter, "w", encoding="utf-8") as fh:
     fh.write(str(count))
 short = next((c for c in EXPECTED if head.startswith(c)), head)
 mode = os.environ.get("FAKE_PLAN_MODE", "transient")
+network_failures = int(os.environ.get("FAKE_PLAN_NETWORK_FAILURES", "0"))
+network_error = (
+    "Error: failed to fetch https://github.com/cloudnative-pg/charts/releases/download/"
+    "cloudnative-pg-v0.28.2/cloudnative-pg-0.28.2.tgz : 618 jwt:expired\n"
+)
 if mode == "persistent" or (mode == "transient" and count == 1):
     sys.stderr.write("helm: chart injoignable\n")
+    sys.exit(2)
+if mode == "network-persistent" or (mode == "network" and count <= network_failures):
+    sys.stderr.write(network_error)
     sys.exit(2)
 with open(md, "w", encoding="utf-8") as fh:
     if short == "b9a307f7":
@@ -44,12 +55,12 @@ sys.exit(EXPECTED.get(short, 0))
 PY
 
 run_replay() {
-  local mode=$1
+  local mode=$1 failures=${2:-0}
   local out="$tmp/out-$mode"
   mkdir -p "$out"
   set +e
-  FAKE_PLAN_MODE="$mode" PLAN_PYTHON=python3 REPLAY_OUT="$out" \
-    REPLAY_ATTEMPTS=3 REPLAY_RETRY_SLEEP=0 \
+  FAKE_PLAN_MODE="$mode" FAKE_PLAN_NETWORK_FAILURES="$failures" PLAN_PYTHON=python3 REPLAY_OUT="$out" \
+    REPLAY_ATTEMPTS=3 REPLAY_RETRY_SLEEP=0 REPLAY_TRANSIENT_ATTEMPTS=6 REPLAY_TRANSIENT_SLEEP=0 \
     bash "$tmp/repo/tests/plan/replay.sh" >"$out/log" 2>&1
   replay_rc=$?
   set -e
@@ -81,4 +92,26 @@ grep -q 'REPLAY b9a307f7 .*: FAIL (rc=2, attendu 3)' "$replay_log" || { cat "$re
 # Les tentatives sont bornees : trois calculs, pas une boucle infinie.
 [[ "$(cat "$replay_out/b9a307f7.md.count")" == "3" ]] || { cat "$replay_log" >&2; exit 1; }
 
-echo "plan replay retry: PASS (echec de rendu transitoire rejoue, rendu impossible durable toujours en echec)"
+# Un incident reseau temporaire sur l'asset GitHub (« 618 jwt:expired ») survit au budget
+# court : le CDN GitHub peut degrader plusieurs minutes, le rejeu attend la reprise.
+run_replay network 4
+[[ "$replay_rc" -eq 0 ]] || {
+  cat "$replay_log" >&2
+  echo "expected the replay to survive a temporary network incident on the chart download" >&2
+  exit 1
+}
+grep -q 'REPLAY b9a307f7 .*: PASS' "$replay_log" || { cat "$replay_log" >&2; exit 1; }
+# Quatre echecs de rendu incidents, puis un calcul qui aboutit.
+[[ "$(cat "$replay_out/b9a307f7.md.count")" == "5" ]] || { cat "$replay_log" >&2; exit 1; }
+
+# Un incident reseau qui dure reste borne et fait echouer le rejeu (fail-closed).
+run_replay network-persistent
+[[ "$replay_rc" -eq 1 ]] || {
+  cat "$replay_log" >&2
+  echo "expected the replay to fail when the network incident lasts" >&2
+  exit 1
+}
+# Les tentatives sont bornees : six calculs, pas une boucle infinie.
+[[ "$(cat "$replay_out/b9a307f7.md.count")" == "6" ]] || { cat "$replay_log" >&2; exit 1; }
+
+echo "plan replay retry: PASS (echec de rendu transitoire rejoue, incident reseau patient, rendu impossible durable toujours en echec)"
