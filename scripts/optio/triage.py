@@ -78,12 +78,13 @@ CITING_ID = re.compile(r"(?:fixes|closes|resolves|part of|refs?|contributes to)[
 MAX_TICKET_ATTEMPTS = 2
 MAX_TICKET_TASKS = 6
 QUOTA_ERROR = re.compile(r"usage limit|(?:^|[^0-9A-Za-z])429(?:[^0-9A-Za-z]|$)", re.I)
+NO_PR_CAUSE = "agent arrêté sans PR"
 # The cause is a category, never a log excerpt: the task logs are untrusted and may hold a value.
 CAUSES = (
     ("quota du modèle (429)", QUOTA_ERROR),
     ("budget de requêtes épuisé (error_max_turns)", re.compile(r"error_max_turns")),
     ("panne de pod", re.compile(r"Timed out waiting for pod|Pod needs recovery|Pod is recovering", re.I)),
-    ("agent arrêté sans PR", re.compile(r"did not open a pull request", re.I)),
+    (NO_PR_CAUSE, re.compile(r"did not open a pull request", re.I)),
     ("délai dépassé", re.compile(r"timed? ?out|timeout", re.I)),
 )
 MAX_BODY_READS = 20  # anonymous GitHub reads per pass (60 per hour for the whole egress address)
@@ -222,6 +223,13 @@ def order_key(issue):
 def failure_cause(task):
     message = str(task.get("errorMessage") or "").split("Agent stderr")[0]
     return next((name for name, pattern in CAUSES if pattern.search(message)), "autre : lire la session Optio")
+
+
+def no_pr_expected(task):
+    """Optio reports these tasks « needs_attention, did not open a pull request » when they succeed."""
+    title = task.get("title") or ""
+    return ((task.get("state") or "").lower() == "needs_attention"
+            and (title.startswith(("[REVUE PR-", "[CORRIGE PR-")) or VERIFY_SUFFIX in title))
 
 
 def dead_task(task):
@@ -1161,6 +1169,8 @@ class Triage:
             if not ended or self.now - ended > RECURRING_WINDOW:
                 continue
             cause = failure_cause(task)
+            if cause == NO_PR_CAUSE and no_pr_expected(task):
+                continue  # a review, a correction or a verification opens no pull request: not a failure
             ends.append(ended)
             counts[cause] = counts.get(cause, 0) + 1
             last[cause] = max(last.get(cause, ""), ended.strftime("%Y-%m-%d %H:%M UTC"))

@@ -452,6 +452,15 @@ class TriageTest(unittest.TestCase):
         self.assertEqual(["issueUpdate"], self.names(more))
         self.assertIn("| 4 |", more.writes[0][1]["input"]["description"])
 
+    def test_successful_tasks_without_pull_request_are_not_recurring_failures(self):
+        titles = ("[REVUE PR-2217 c198bfbd]", "[CORRIGE PR-2208 1]", "[PLT-9] vérification RUNTIME")
+        tasks = [{"id": f"t{n}", "title": title, "state": "needs_attention", "agentType": "pi",
+                  "errorMessage": "Agent completed successfully but did not open a pull request.",
+                  "completedAt": "2026-11-27T10:00:00.000Z"} for n, title in enumerate(titles)]
+        world = World([], tasks=tasks)
+        self.run_pass(world)
+        self.assertEqual([], world.writes)
+
     def test_full_queue_costs_no_model_call(self):
         queued = [issue(f"PLT-{n}", labels=["wip:optio"], description="x\nDépôt: kube-ops") for n in range(10, 12)]
         world = World(queued + [issue("PLT-1")])
