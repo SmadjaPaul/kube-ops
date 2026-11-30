@@ -33,6 +33,8 @@
 # conflit ni demande de changement, n'est pas corrigée sur un « failing » ancien. Une PR d'un
 # autre dépôt, verte, dont la description porte « Merge réservé à Paul » n'est pas reprise.
 # Une revue finie sans merge sur la tête actuelle donne un avis, une fois.
+# Une revue bloquante (brouillon refusé, demande de changement, verdict de la factory ou de
+# Paul) est corrigée, 3 fois au plus ; sinon le ticket est prévenu.
 #
 # Sans --apply, le script n'écrit rien (ni Optio, ni Linear) : il affiche
 # seulement les actions prévues, en JSON. Avec --apply, il les exécute.
@@ -110,6 +112,9 @@ readonly MAX_PAGES=5
 readonly VERIFY_SUFFIX=' vérification RUNTIME'
 readonly SCOPE_CHECK='pr-scope-check'
 readonly OWNER_LOGIN='SmadjaPaul'
+readonly FACTORY_LOGIN='homelab-optio-factory[bot]'
+# Dépôts dont les commentaires d'une PR sont lisibles sans jeton, en plus du dépôt principal.
+readonly PUBLIC_REPOS=(terraform-provider-polyfin terraform-provider-aiostreams)
 readonly VERIFY_REMAINDER='Reste : preuve RUNTIME'
 readonly VERIFY_RECENT=86400
 readonly MAX_VERIFY_TASKS=3
@@ -129,6 +134,7 @@ pi_release=""
 pi_admissions='{}'
 pi_credential_id=""
 pi_proofs='{}'
+retries_unreadable=false
 
 linear_key=""
 optio_token=""
@@ -720,15 +726,69 @@ scope_verdict() {
   [ -n "$scope_result" ] || scope_result=unknown
 }
 
+# État en direct d'une PR par l'API Optio, dans HTTP_BODY. Un échec n'est pas compté.
+live_status() {
+  local encoded
+  encoded="$(jq -rn --arg u "$1" '$u | @uri')"
+  http_request GET "$api_url/api/pull-requests/status?prUrl=$encoded" "$work_dir/optio-headers"
+}
+
+live_changes_requested() {
+  live_status "$1" &&
+    jq -es 'length == 1 and (.[0] | .prState == "open" and .reviewStatus == "changes_requested")' \
+      "$HTTP_BODY" >/dev/null 2>&1
+}
+
+# PLT-603 : un relecteur qui partage le compte de l'auteur ne peut refuser qu'en commentaire.
+# factory_verdict <dépôt> <numéro> : « blocked » si le dernier avis de la factory ou de Paul
+# commence par « [CHANGES REQUESTED] », « clear » sinon, « unreadable » sans lecture sûre.
+# Seuls les dépôts publics se lisent : l'API Optio ne rend pas le texte des commentaires.
+factory_verdict() {
+  write_github_headers
+  if ! http_request GET "https://api.github.com/repos/smadjapaul/$1/issues/$2/comments?per_page=$PER_PAGE" \
+    "$work_dir/github-headers"; then
+    echo unreadable
+    return 0
+  fi
+  jq -rs --arg owner "$OWNER_LOGIN" --arg bot "$FACTORY_LOGIN" --argjson page "$PER_PAGE" '
+    if length != 1 or (.[0] | type != "array" or length >= $page) then "unreadable" else
+      [.[0][] | select(.user.login == $owner or .user.login == $bot) | (.body // "")
+       | if startswith("**[CHANGES REQUESTED]**") then "blocked"
+         elif startswith("**[APPROVED]**") or startswith("**[MERGE RÉSERVÉ À PAUL]**") then "clear"
+         else empty end]
+      | last // "clear" end' "$HTTP_BODY" 2>/dev/null || echo unreadable
+}
+
+# Les PR prêtes du dépôt principal qui portent un défaut bloquant rejoignent les PR refusées :
+# correction (le sélecteur la borne à 3), et aucune revue qui mergerait par-dessus.
+check_blocking_reviews() {
+  local number reviewed
+  while read -r number reviewed; do
+    [ -n "$number" ] || continue
+    if live_changes_requested "${repo_url%.git}/pull/$number" ||
+      { [ "$reviewed" = true ] && [ "$(factory_verdict "${repo_url##*/}" "$number")" = blocked ]; }; then
+      jq --arg n "$number" '. + [$n] | unique' "$work_dir/refused.json" >"$work_dir/refused.tmp"
+      mv "$work_dir/refused.tmp" "$work_dir/refused.json"
+    fi
+  done < <(jq -r -n --slurpfile tasks "$work_dir/tasks.json" \
+    --slurpfile pulls "$work_dir/pulls.json" --arg repo "$repo_url" "$JQ_COMMON"'
+    ($tasks[0]) as $T
+    | $pulls[0][]
+    | select(.draft != true)
+    | (.number | tostring) as $n
+    | select(any($T[]; is_main and pr_of == $n))
+    | ("[REVUE PR-" + $n + " " + ((.head.sha // "") | .[0:8]) + "]") as $name
+    | [$T[] | select(is_main and (.title // "") == $name)] as $reviews
+    | $n + " " + (($reviews | length) > 0 and all($reviews[]; idle) | tostring)')
+}
+
 # PLT-603 : Optio ne rafraîchit les checks d'une tâche que tant qu'il surveille sa PR ; un
 # « failing » ancien lançait des corrections sur une PR verte. L'état est relu par l'API Optio
 # (aucun appel anonyme). Écrit l'état des checks seulement pour la même tête, ouverte, sans
 # conflit et sans demande de changement ; sinon, ou illisible, rien : les règles habituelles.
 live_checks() {
-  local number=$1 sha=$2 encoded
-  encoded="$(jq -rn --arg u "${repo_url%.git}/pull/$number" '$u | @uri')"
-  http_request GET "$api_url/api/pull-requests/status?prUrl=$encoded" "$work_dir/optio-headers" ||
-    return 0
+  local number=$1 sha=$2
+  live_status "${repo_url%.git}/pull/$number" || return 0
   jq -rs --arg sha "$sha" 'if length == 1 then .[0] | select(.prState == "open"
       and .mergeable == true and .headSha == $sha and .reviewStatus != "changes_requested")
     | .checksStatus // empty else empty end' "$HTTP_BODY" 2>/dev/null || true
@@ -760,11 +820,16 @@ check_scope_refusals() {
   jq -n --slurpfile tasks "$work_dir/tasks.json" --slurpfile pulls "$work_dir/pulls.json" \
     --arg repo "$repo_url" "$JQ_COMMON"'review_refused($tasks[0]; $pulls[0])' \
     >"$work_dir/refused.json"
+  check_blocking_reviews
   while read -r number sha draft; do
     [ -n "$sha" ] || continue
     # Un brouillon n'est jamais dit « vert » : sa revue peut avoir listé des défauts.
     live=""
-    if [ "$draft" != true ]; then live="$(live_checks "$number" "$sha")"; fi
+    # Une PR refusée non plus : la correction de son défaut ne doit pas être retirée.
+    if [ "$draft" != true ] &&
+      ! jq -e --arg n "$number" 'index($n) != null' "$work_dir/refused.json" >/dev/null; then
+      live="$(live_checks "$number" "$sha")"
+    fi
     if [ "$live" = passing ]; then
       scope_result=green
     else
@@ -796,13 +861,17 @@ check_scope_refusals() {
 # ticket de la PR reçoit un seul commentaire.
 drop_scope_refusals() {
   jq -n --slurpfile retries "$work_dir/retries.json" --slurpfile scope "$work_dir/scope.json" \
-    --slurpfile tasks "$work_dir/tasks.json" --arg repo "$repo_url" "$JQ_COMMON"'
+    --slurpfile tasks "$work_dir/tasks.json" --slurpfile refused "$work_dir/refused.json" \
+    --arg repo "$repo_url" "$JQ_COMMON"'
     ($scope[0]) as $S
     | def held: ([(.name // "") | match("^\\[(?:REVUE|CORRIGE) PR-([0-9]+)")] | .[0]) as $m
         | $m != null and ($S[$m.captures[0].string] as $v
                           | $v == "refused" or $v == "pending" or $v == "unknown" or $v == "owner"
                             # PR verte : sa revue reste reprise, jamais sa correction.
-                            or ($v == "green" and ((.name // "") | startswith("[CORRIGE "))));
+                            or ($v == "green" and ((.name // "") | startswith("[CORRIGE ")))
+                            # PR refusée : aucune revue reprise qui mergerait par-dessus.
+                            or (($refused[0] | index($m.captures[0].string)) != null
+                                and ((.name // "") | startswith("[REVUE "))));
     $retries[0]
     | .eligible |= map(select(held | not))
     # Un brouillon déjà signalé ne reçoit pas un second avis pour la même PR.
@@ -820,38 +889,55 @@ drop_scope_refusals() {
   mv "$work_dir/retries.tmp" "$work_dir/retries.json"
 }
 
-# PLT-603 : une revue finie sur la tête actuelle d'une PR prête qui reste ouverte (budget
-# épuisé, merge refusé) ne sera pas refaite : le ticket reçoit un avis, une fois par tête.
-# Rien tant qu'une reprise de la revue, une correction ou un travail du ticket est attendu.
+# PLT-603 : une PR passée par une revue (ou refusée) pour laquelle plus rien n'est prévu ne
+# reste pas silencieuse : le ticket reçoit un avis, une fois par tête. Rien tant qu'une
+# reprise, une correction ou un travail du ticket est attendu.
 add_review_blocks() {
+  # Reprises illisibles à ce passage : on ignore ce qui est prévu, donc aucun avis.
+  [ "$retries_unreadable" = false ] || return 0
   jq -n --slurpfile retries "$work_dir/retries.json" --slurpfile tasks "$work_dir/tasks.json" \
     --slurpfile pulls "$work_dir/pulls.json" --slurpfile scope "$work_dir/scope.json" \
-    --arg repo "$repo_url" "$JQ_COMMON"'
+    --slurpfile refused "$work_dir/refused.json" \
+    --arg repo "$repo_url" --arg no_pr "$NO_PR_PATTERN" "$JQ_COMMON"'
     ($tasks[0]) as $T
     | $retries[0]
     | .pending as $pending
     | .blocked += ([$pulls[0][]
-        | select(.draft != true)
+        | . as $p
         | (.number | tostring) as $n
         | ((.head.sha // "") | .[0:8]) as $sha
         | select($sha != "")
-        | ("[REVUE PR-" + $n + " " + $sha + "]") as $name
-        | [$T[] | select(is_main and (.title // "") == $name)] as $reviews
-        | select(($reviews | length) > 0 and all($reviews[]; idle))
-        | select(($pending | index($name)) == null)
-        | [$T[] | select(is_main and ident != null
-            and (((.prNumber // ((.prUrl // "") | split("/") | last)) | tostring) == $n))] as $own
+        | (($refused[0] | index($n)) != null) as $refusal
+        | [$T[] | select(is_main and ((.title // "") | test("^\\[REVUE PR-" + $n + "[ \\]]")))] as $reviews
+        | select($refusal or ($reviews | length) > 0)
+        | [$reviews[] | select(.title == "[REVUE PR-" + $n + " " + $sha + "]")] as $head
+        | [$T[] | fixes_of($n)] as $fix
+        | select(all(($head + $fix)[]; .title as $t | ($pending | index($t)) == null))
+        | select(all($head[]; idle))
+        | [$T[] | select(is_main and ident != null and pr_of == $n)] as $own
         | select(($own | length) > 0)
-        # Checks rouges ou conflit : la correction suit ses propres règles.
-        | select(($scope[0][$n] // "") as $v
-                 | $v == "green" or $v == "cleared"
-                   or (($v == "" or $v == "other") and all($own[]; .conflicts != true
-                         and ((.prChecksStatus // "") | ascii_downcase) != "failing")))
         | ($own[0] | ident) as $id
         | select(any($T[]; (idle | not) and (ident == $id
                  or ((.title // "") | startswith("[CORRIGE PR-" + $n + " ")))) | not)
+        | ($scope[0][$n] // "") as $v
+        | select($v != "refused" and $v != "pending" and $v != "unknown" and $v != "owner")
+        # Checks rouges ou conflit : la correction suit ses propres règles.
+        | ($v == "green" or $v == "cleared" or all($own[]; .conflicts != true
+             and ((.prChecksStatus // "") | ascii_downcase) != "failing")) as $quiet
+        | (if any($fix[]; st == "needs_attention" and ((.errorMessage // "") | test($no_pr) | not))
+           then "correction en attente d une intervention : aucune autre ne sera lancée"
+           elif ($refusal or $p.draft == true) and ($fix | length) >= 3
+           then "refus de revue non levé après 3 corrections"
+           elif $refusal then empty
+           elif $p.draft == true then
+             (if ($head | length) == 0 and $quiet
+              then "PR laissée en brouillon après une revue, tête changée : ni revue ni correction prévue"
+              else empty end)
+           elif ($head | length) > 0 and $quiet
+           then "revue terminée sur la tête actuelle sans merge (budget épuisé, merge refusé ou revue interrompue) : pas de nouvelle revue sur cette tête"
+           else empty end) as $reason
         | {identifier: $id, key: ($id + " revue #" + $n + " " + $sha), prUrl: ($own[0].prUrl // ""),
-           reason: "revue terminée sur la tête actuelle sans merge (budget épuisé, merge refusé ou revue interrompue) : pas de nouvelle revue sur cette tête"}]
+           reason: $reason}]
       | unique_by(.key))' >"$work_dir/retries.tmp"
   mv "$work_dir/retries.tmp" "$work_dir/retries.json"
 }
@@ -867,16 +953,17 @@ def st: ((.state // "") | ascii_downcase);
 def idle: (st as $s | $s == "completed" or $s == "cancelled" or $s == "canceled"
            or $s == "failed" or $s == "pr_opened" or $s == "needs_attention");
 def epoch: (try (sub("\\.[0-9]+"; "") | fromdateiso8601) catch null);
-# Numéros des PR du dépôt principal refusées par leur revue : brouillon, revue finie sur la
-# tête actuelle (la revue met en brouillon la PR qu elle refuse) et aucune correction depuis.
+def pr_of: (.prNumber // ((.prUrl // "") | split("/") | last)) | tostring;
+def fixes_of($n): select(is_main and ((.title // "") | startswith("[CORRIGE PR-" + $n + " ")));
+# Numéros des PR du dépôt principal refusées par leur revue : brouillon et revue finie sur la
+# tête actuelle (la revue met en brouillon la PR qu elle refuse). Tant que la tête ne change
+# pas, chaque correction finie sans résultat en appelle une autre, 3 au plus.
 def review_refused($T; $P):
   [$P[] | select(.draft == true) | (.number | tostring) as $n
    | ((.head.sha // "") | .[0:8]) as $sha | select($sha != "")
-   | ([$T[] | select(is_main and idle and (.title // "") == "[REVUE PR-" + $n + " " + $sha + "]")
-       | .createdAt // ""] | max) as $at
-   | select($at != null)
-   | select(any($T[]; is_main and ((.title // "") | startswith("[CORRIGE PR-" + $n + " "))
-                      and (.createdAt // "") > $at) | not)
+   | select(any($T[]; is_main and idle and (.title // "") == "[REVUE PR-" + $n + " " + $sha + "]"))
+   | [$T[] | fixes_of($n)] as $fix
+   | select(($fix | length) < 3 and all($fix[]; idle))
    | $n];
 def ident: ([(.title // "") | match("^\\[([A-Za-z][A-Za-z0-9]*-[0-9]+)\\]")] | .[0])
   | if . == null then null else .captures[0].string end;
@@ -926,8 +1013,7 @@ build_resume_candidates() {
    | ([$done[] | select((.title // "") | startswith($prefix + $c.sha8 + " "))]) as $same
    | $c + {name: ($prefix + $c.sha8 + " " + (($done | length) + 1 | tostring) + "]"),
            key: ($c.repo + "#" + ($c.prNumber | tostring) + " " + $c.sha8)}
-   | . + (if $c.draft then {skip: "PR en brouillon", blocked: true}
-          elif any($done[]; idle | not) then {skip: "reprise de PR en cours"}
+   | . + (if any($done[]; idle | not) then {skip: "reprise de PR en cours"}
           elif any($same[]; (.errorMessage // "") | test($turns)) then
             {skip: $turns_reason, blocked: true}
           elif any($same[]; st != "failed") then
@@ -937,7 +1023,9 @@ build_resume_candidates() {
           elif any($same[]; ((.completedAt // .updatedAt // "") | epoch) as $f
                             | $f != null and (now - $f) < $delay) then
             {skip: "reprise de PR en attente : échec récent"}
-          else {skip: null} end)] as $all
+          else {skip: null} end)
+   # Un brouillon n est repris que sur une demande de changement (plan_resumes).
+   | . + (if .draft and .skip == null then {skip: "PR en brouillon", blocked: true} else {} end)] as $all
 | {matched: ($matched | map(.task) | unique), candidates: $all}
 JQ
   jq -n --slurpfile tasks "$work_dir/tasks.json" \
@@ -952,6 +1040,19 @@ JQ
 # la description réserve le merge à Paul, n'est reprise que pour corriger la CI ou
 # un conflit ou une demande de changement ; sinon, verte, elle attend le merge d'un
 # humain et son ticket est prévenu une seule fois.
+# Brouillon d'un autre dépôt : repris si un relecteur autre que Paul demande un changement.
+# D-2026-11-30-05 : un brouillon que Paul a revu est à lui. Auteurs illisibles : rien.
+draft_changes_requested() {
+  local url=$1
+  live_changes_requested "$url" || return 1
+  http_request GET "$api_url/api/pr-inbox" "$work_dir/optio-headers" || return 1
+  jq -es --arg url "$url" --arg owner "$OWNER_LOGIN" 'def lc: ascii_downcase;
+    length == 1 and ([.[0].items[]? | .facts | select((.url // "" | lc) == ($url | lc)) | .reviews[]?]
+      | any(.[]; .state == "changes_requested")
+        and all(.[]; (.author // "" | lc) != ($owner | lc) or .state == "commented"))' \
+    "$HTTP_BODY" >/dev/null 2>&1
+}
+
 plan_resumes() {
   if ! build_resume_candidates; then
     warn "the pull requests to resume could not be listed"
@@ -961,11 +1062,15 @@ plan_resumes() {
   : >"$work_dir/resumes.ndjson"
   : >"$work_dir/resume-skips.ndjson"
   : >"$work_dir/resume-ready.ndjson"
-  local entry reason state repo
+  local entry reason state repo changes verdict public
   while IFS= read -r entry; do
     [ -n "$entry" ] || continue
     repo="$(jq -r '.repo // ""' <<<"$entry")"
     reason="$(jq -r '.skip // ""' <<<"$entry")"
+    if [ "$reason" = "PR en brouillon" ] &&
+      draft_changes_requested "$(jq -r '.prUrl' <<<"$entry")"; then
+      reason=""
+    fi
     if [ -z "$reason" ]; then
       if ! pr_status "$(jq -r '.prUrl' <<<"$entry")"; then
         reason="état de la PR illisible"
@@ -989,11 +1094,19 @@ plan_resumes() {
             # Dépôt sans merge ou merge réservé : la PR n'est jamais reprise pour être mergée.
             # Elle attend le merge d'un humain, prévenu sur le ticket. Une demande de
             # changement est un défaut à corriger : la reprise reste, checks verts compris.
-            if [ "$(jq -r '.reviewStatus // ""' "$work_dir/pr-status.json")" != changes_requested ] &&
+            changes="$(jq -r '.reviewStatus // ""' "$work_dir/pr-status.json")"
+            if [ "$changes" != changes_requested ] &&
               { is_no_merge_repo "$repo" || [ "$(jq -r '.reserved' <<<"$entry")" = true ]; }; then
-              jq -c --arg state "$state" '. + {ci: $state}' <<<"$entry" \
-                >>"$work_dir/resume-ready.ndjson"
-              continue
+              verdict=unreadable
+              for public in "${PUBLIC_REPOS[@]}"; do
+                [ "$public" != "$repo" ] ||
+                  verdict="$(factory_verdict "$repo" "$(jq -r '.prNumber' <<<"$entry")")"
+              done
+              if [ "$verdict" != blocked ]; then
+                jq -c --arg state "$state" --arg verdict "$verdict" \
+                  '. + {ci: $state, comments: $verdict}' <<<"$entry" >>"$work_dir/resume-ready.ndjson"
+                continue
+              fi
             fi
             ;;
         esac
@@ -1196,6 +1309,7 @@ plan_retries() {
   if ! fetch_retry_tickets || ! mark_retry_tickets; then
     warn "the tickets of the failed tasks could not be checked: nothing is retried"
     errors=$((errors + 1))
+    retries_unreadable=true
     echo '[]' >"$work_dir/candidates.json"
   fi
   : >"$work_dir/retries.ndjson"
@@ -1551,7 +1665,10 @@ plan_followups() {
                   else "Aucun check de CI publié : rien à corriger dans la PR." end)
                + (if $r.reserved
                   then " Le merge attend un humain : la description de la PR porte « Merge réservé à Paul »."
-                  else " Le merge attend un humain : le dépôt refuse le merge par un agent." end))}])' \
+                  else " Le merge attend un humain : le dépôt refuse le merge par un agent." end)
+               + (if $r.comments == "unreadable"
+                  then " Commentaires de la PR non lus : un refus peut y être écrit, lis-les avant de merger."
+                  else "" end))}])' \
     >"$work_dir/notices.json"
 
   : >"$work_dir/closures.ndjson"

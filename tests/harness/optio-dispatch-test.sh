@@ -2375,7 +2375,8 @@ fix_at() {
 }
 refused_case refused-draft "$green" 1 true
 refused_case refused-ready "$green" 0 false
-refused_case refused-already-fixed "$green" 0 true "$(fix_at 1 04:00)"
+# PLT-603 : une correction finie sans résultat sur la même tête en appelle une autre (3 au plus).
+refused_case refused-already-fixed "$green" 1 true "$(fix_at 1 04:00)"
 refused_case refused-after-older-fix "$green" 1 true "$(fix_at 1 02:00)"
 refused_case refused-ceiling "$green" 0 true "$(fix_at 1 01:00)$(fix_at 2 01:30)$(fix_at 3 02:00)"
 refused_case refused-scope "[$scope_red]" 0 true
@@ -2682,6 +2683,124 @@ body="$(body_of "$dir" "/api/tasks")"
 grep -Fq "tu ne merges pas" <<<"$body" || fail "reason=missing_no_merge_resume case=website-changes"
 grep -Fq "revue bloquante" <<<"$body" || fail "reason=missing_blocking_resume case=website-changes"
 cases=$((cases + 1))
+
+# --- 19 quinquies. PLT-603 : aucun refus sans suite ----------------------------
+
+verdict() { printf '[{"user":{"login":"%s"},"body":"%s défaut"}]\n' "$2" "$3" >"$1/github-comments.json"
+  add_route "$1" '/comments?per_page=' github-comments.json; }
+done_fix() { printf ', task("c%s"; "[CORRIGE PR-42 %s]"; "completed")' "$1" "$1"; }
+three_fixes="$(done_fix 1)$(done_fix 2)$(done_fix 3)"
+turns_fix=', task("c1"; "[CORRIGE PR-42 1]"; "failed") + {errorMessage: "error_max_turns"}'
+
+# Brouillon refusé, correction finie sans résultat : la suivante ; au plafond, un seul avis.
+blocking_case again-turns true passing - "$green_runs" "$done_review $turns_fix"
+expect_counter "$dir" fixes 1 again-turns
+expect_counter "$dir" notices 0 again-turns
+blocking_case again-ceiling true passing - "$green_runs" "$done_review $three_fixes"
+expect_counter "$dir" fixes 0 again-ceiling
+expect_counter "$dir" notices 1 again-ceiling
+grep -hq 'non levé après 3 corrections' "$dir"/body.* || fail "reason=missing_ceiling_notice"
+# Tête changée, brouillon sans suite ; correction en attente d'une intervention : un avis.
+blocking_case again-new-head true passing - "$green_runs" \
+  "$(done_fix 1), task(\"sr\"; \"[REVUE PR-42 cccc3333]\"; \"needs_attention\")"
+expect_counter "$dir" notices 1 again-new-head
+blocking_case again-stuck true passing - "$green_runs" \
+  "$done_review, task(\"c1\"; \"[CORRIGE PR-42 1]\"; \"needs_attention\")"
+expect_counter "$dir" fixes 0 again-stuck
+expect_counter "$dir" notices 1 again-stuck
+
+# Demande de changement sur une PR prête dite verte : correction, aucune revue ni reprise de revue.
+blocking_case changes-passing false passing "$changes" "$green_runs" ""
+expect_counter "$dir" fixes 1 changes-passing
+expect_counter "$dir" reviews 0 changes-passing
+quota_review=', task("sr"; "[REVUE PR-42 bbbb2222]"; "failed")
+  + {errorMessage: "API Error: 429 usage limit exceeded", completedAt: "2026-01-01T00:00:00.000Z"}'
+blocking_case changes-review-retry false passing "$changes" "$green_runs" "$quota_review"
+expect_posts "$dir" "/retry" 0 changes-review-retry
+blocking_case changes-ceiling false passing "$changes" "$green_runs" "$three_fixes"
+expect_counter "$dir" reviews 0 changes-ceiling
+expect_counter "$dir" fixes 0 changes-ceiling
+expect_counter "$dir" notices 1 changes-ceiling
+
+# Verdict écrit en commentaire après la revue de la tête : factory ou Paul seulement.
+for variant in 'homelab-optio-factory[bot]|**[CHANGES REQUESTED]** **[MERGE RÉSERVÉ À PAUL]**|1|0' \
+  'SmadjaPaul|**[CHANGES REQUESTED]**|1|0' 'intrus|**[CHANGES REQUESTED]**|0|1' \
+  'homelab-optio-factory[bot]|**[MERGE RÉSERVÉ À PAUL]**|0|1'; do
+  IFS='|' read -r author mark want notes <<<"$variant"
+  dir="$(new_pr42 "verdict-$cases")"
+  pr42 "$dir" false "| .prChecksStatus = \"passing\" $done_review"
+  verdict "$dir" "$author" "$mark"
+  check_runs "$dir" "$green_runs"
+  live "$dir" .
+  followup "$dir" started none "" 42
+  run_dispatch "$dir" --apply
+  expect_counter "$dir" fixes "$want" "verdict $variant"
+  expect_counter "$dir" notices "$notes" "verdict $variant"
+  cases=$((cases + 1))
+done
+
+# Reprises illisibles (Linear) : aucun avis qui affirmerait que rien n'est prévu.
+dir="$(new_pr42 unread-retries)"
+pr42 "$dir" false "| .prChecksStatus = \"passing\" $quota_review"
+printf '{"errors":[{"message":"x"}]}\n' >"$dir/linear-retry.json"
+write_tasks "$dir" "[task(\"s1\"; \"[PLT-552] travail\"; \"pr_opened\") | with_pr(42) $quota_review,
+  task(\"t9\"; \"[PLT-999] autre\"; \"failed\")]"
+followup "$dir" started none "" 42
+run_dispatch "$dir" --apply
+expect_counter "$dir" notices 0 unread-retries
+cases=$((cases + 1))
+
+# Autre dépôt, brouillon : repris sur la demande d'un autre que Paul seulement.
+inbox() {
+  jq -n --arg author "$2" '{items: [{facts: {url: "https://github.com/SmadjaPaul/agent-harness/pull/98",
+    reviews: [{author: $author, state: "changes_requested"}]}}]}' >"$1/inbox.json"
+  add_route "$1" /api/pr-inbox inbox.json
+}
+for variant in 'relecteur 1' 'SmadjaPaul 0' '- 0'; do
+  read -r author want <<<"$variant"
+  dir="$(new_case "draft-changes-$cases")"
+  harness_tasks "$dir" "$pr98"
+  open_pr "$dir" 98 "feat: travail (PLT-552)" true
+  status_of "$dir" 98 open passing
+  jq "$changes" "$dir/status-98.json" >"$dir/status.tmp" && mv "$dir/status.tmp" "$dir/status-98.json"
+  [ "$author" = - ] || inbox "$dir" "$author"
+  run_dispatch "$dir" --apply
+  expect_counter "$dir" resumed "$want" "draft-changes $author"
+  expect_counter "$dir" errors 0 "draft-changes $author"
+  cases=$((cases + 1))
+done
+
+# PR verte réservée : le verdict en commentaire d'un dépôt public est repris ; sur un dépôt
+# privé il n'est pas lu, et l'avis le dit.
+dir="$(new_case ready-unread)"
+website_repos "$dir"
+website_tasks "$dir" '[task("w98"; "[PLT-552] travail"; "pr_opened") | own(98)]'
+open_website_pr "$dir" 98 "feat: travail (PLT-552)" false
+website_status "$dir" 98 open passing
+followup "$dir" started none
+run_dispatch "$dir" --apply
+grep -hq 'Commentaires de la PR non lus' "$dir"/body.* || fail "reason=missing_unread_warning"
+grep -q '/issues/' "$dir/calls.log" && fail "reason=private_comment_read"
+cases=$((cases + 1))
+provider=https://github.com/smadjapaul/terraform-provider-polyfin
+for variant in '**[CHANGES REQUESTED]** 1' '**[APPROVED]** 0'; do
+  want="${variant##* }"
+  mark="${variant% *}"
+  dir="$(new_case "public-verdict-$cases")"
+  write_tasks "$dir" "[task(\"p\"; \"[PLT-552] travail\"; \"pr_opened\") + {repoUrl: \"$provider\", prNumber: 98,
+    prUrl: \"$provider/pull/98\", createdAt: \"2026-01-01T01:00:00.000Z\"}]"
+  jq --arg repo "$provider" '.pullRequests += [{number: 98, title: "t (PLT-552)", draft: false,
+    url: ($repo + "/pull/98"), headSha: "cccc3333dddd", createdAt: "2026-01-01T01:10:00Z",
+    body: "Merge réservé à Paul : MANDAT", repo: {repoUrl: $repo}}]' "$dir/optio-prs.json" >"$dir/prs.tmp"
+  mv "$dir/prs.tmp" "$dir/optio-prs.json"
+  jq -n '{prState: "open", checksStatus: "passing", mergeable: true, headSha: "cccc3333dddd"}' >"$dir/tf.json"
+  add_route "$dir" "terraform-provider-polyfin%2Fpull%2F98" tf.json
+  verdict "$dir" SmadjaPaul "$mark"
+  followup "$dir" started none "" 98
+  run_dispatch "$dir" --apply
+  expect_counter "$dir" resumed "$want" "public-verdict $mark"
+  cases=$((cases + 1))
+done
 
 # --- 20. le script n'écrit pas dans le dépôt ----------------------------------
 

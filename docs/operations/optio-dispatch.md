@@ -274,6 +274,10 @@ enregistré, une PR dont le titre porte `(IDENTIFIANT)` ou `[IDENTIFIANT]`, cré
   REPRISE la demandent pour toute exception de merge. Le diff d'un dépôt privé n'est pas lu : sans cette ligne,
   la reprise part comme avant. Un échec de CI, un conflit ou une demande de changement (`reviewStatus` de l'API Optio)
   est toujours repris, dépôts sans merge compris, dans la limite des 3 reprises.
+* Brouillon d'un autre dépôt : repris seulement sur une demande de changement d'un autre que Paul (auteurs lus par
+  `GET /api/pr-inbox`). Refus écrit en commentaire : lu sur les dépôts publics (`terraform-provider-*`, anonyme) pour
+  une PR verte réservée ; l'API Optio ne rend pas le texte des commentaires, donc sur un dépôt privé il n'est pas
+  détecté, et l'avis « merge attendu » le dit.
 * Plafond : 3 reprises par PR et une seule par tête (une reprise en échec est retentée après 60 min). Au plafond, ou
   quand une reprise a laissé la PR ouverte sur la même tête, le ticket reçoit un commentaire, une seule fois.
 * Une reprise terminée sans PR est annulée : elle ne reste pas dans « Needs you ».
@@ -350,6 +354,9 @@ checks et les statuts de la tête sur GitHub, sans jeton.
 | PR prête, sans conflit ni demande de changement, que l'API Optio dit « failing » alors que GitHub ne montre rien de rouge ni en cours (check annulé puis rejoué) | traitée comme verte : aucune correction |
 | brouillon passé par une revue, correction arrêtée par le quota ou une panne de pod | la correction est reprise, même avec des checks verts |
 | PR prête, revue finie sur la tête actuelle, PR toujours ouverte, aucune reprise ni travail attendu | un commentaire sur le ticket, une fois par tête |
+| brouillon refusé, même tête, correction finie sans résultat | nouvelle correction, 3 au plus ; ensuite un commentaire |
+| PR prête avec demande de changement (API Optio), ou dernier verdict « [CHANGES REQUESTED] » de la factory ou de Paul après la revue de la tête | correction (3 au plus), aucune revue créée ni reprise ; au plafond, un commentaire |
+| brouillon passé par une revue, tête changée, rien de prévu ; correction en attente d'une intervention | un commentaire |
 
 Une réponse 200 vide de GitHub compte comme une lecture impossible. Une PR refusée par le seul périmètre donne son
 commentaire sans lecture des revues, donc aussi quand `SmadjaPaul` l'a déjà revue.

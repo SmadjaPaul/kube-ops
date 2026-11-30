@@ -21,8 +21,10 @@ déclenche pas (constaté le 26/11 : PR mergées sans revue), alors que le merge
 
 Une PR refusée reçoit une tâche de correction (3 au plus par PR, échecs de checks compris). La correction pousse
 puis repasse la PR en prête : la nouvelle tête est relue. Condition lue par `dispatch.sh` : PR en brouillon, revue
-`[REVUE PR-N <tête>]` terminée sur la tête actuelle, aucune correction créée depuis. Une PR attend une personne si la
-correction la laisse en brouillon ou si les 3 corrections sont consommées.
+`[REVUE PR-N <tête>]` terminée sur la tête actuelle, aucune correction en cours. Tant que la tête ne change pas, une
+correction finie sans résultat en appelle une autre (PLT-603). Une demande de changement sur une PR prête suit la même
+règle et interdit toute revue. Une PR attend une personne, avec un commentaire sur le ticket, si la correction la
+laisse en brouillon sur une nouvelle tête ou si les 3 corrections sont consommées.
 
 ## Ce que la CI joue
 
