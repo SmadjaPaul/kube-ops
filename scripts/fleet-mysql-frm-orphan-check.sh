@@ -1,32 +1,24 @@
 #!/usr/bin/env bash
-# PLT-605 : diagnostic en lecture seule du caractere orphelin d'un fichier .frm MySQL 8.4.
-#
-# Fleet est revenu a MySQL 8.4.13 ; un .frm herite de MySQL 5.7 bloque la conversion du
-# datadir vers 9.7.4. Ce diagnostic etablit deux faits sur une instance 8.4 : la table
-# `mdm_android_configuration_profiles` existe dans le dictionnaire 8.4 ; le .frm du datadir
-# est orphelin (8.4 ne lit plus les .frm, la definition fait foi dans le dictionnaire).
-# Il ne supprime rien, ne modifie pas l'image et n'execute aucune commande de mutation :
-# deux SELECT (information_schema) et un find en lecture ; le mot de passe n'est jamais affiche.
-#
-# Usage : bash scripts/fleet-mysql-frm-orphan-check.sh [options]
-#   --datadir DIR --socket PATH --host H --port P --user U --password-env NAME
-#   --database DB --table NAME --mysql-bin PATH --expect-version V
-#   (defauts : datadir /var/lib/mysql/data, socket /var/run/mysqld/mysqld.sock, user root,
-#    mot de passe MYSQL_ROOT_PASSWORD, schema fleet, table mdm_android_configuration_profiles,
-#    client mysql, version attendue 8.4)
-#
-# Dans le conteneur MySQL de Fleet (identite operateur) :
-#   kubectl -n fleet exec -i fleet-mysql-fast-0 -- bash -s -- --datadir /var/lib/mysql/data \
-#     < scripts/fleet-mysql-frm-orphan-check.sh
-#
-# Sortie : lignes KEY=value, `CHECK <id> PASS|FAIL` par fait, puis
-#   FLEET_MYSQL_FRM_ORPHAN_CHECK=PASS|FAIL|BLOCKED  (code de retour 0, 1, 2)
-# PASS : la table existe dans le dictionnaire 8.4 et le .frm est orphelin ; FAIL : le
-# diagnostic a tourne mais les faits ne sont pas ceux attendus ; BLOCKED : l'environnement
-# a empeche le diagnostic.
+# PLT-605 : diagnostic en lecture seule d'un .frm MySQL 5.7 reste dans un datadir 8.4.
+# Orphelin = table presente dans le dictionnaire 8.4 ET fichier .frm present (8.4 ne le lit pas).
+# Aucune suppression ; run_sql refuse toute requete non SELECT avant execution.
 set -uo pipefail
 
-usage() { sed -n '2,/^set -uo/p' "${BASH_SOURCE[0]}" | sed -e 's/^# \{0,1\}//' -e '/^set -uo/d'; }
+usage() {
+  cat <<'EOF'
+Usage : bash scripts/fleet-mysql-frm-orphan-check.sh [options]
+  --datadir DIR --socket PATH --host H --port P --user U --password-env NAME
+  --database DB --table NAME --mysql-bin PATH --expect-version V
+  (defauts : datadir /var/lib/mysql/data, socket /var/run/mysqld/mysqld.sock, user root,
+   mot de passe MYSQL_ROOT_PASSWORD, schema fleet, table mdm_android_configuration_profiles,
+   client mysql, version attendue 8.4)
+Dans le conteneur MySQL de Fleet (identite operateur) :
+  kubectl -n fleet exec -i fleet-mysql-fast-0 -- bash -s -- --datadir /var/lib/mysql/data \
+    < scripts/fleet-mysql-frm-orphan-check.sh
+Sortie : lignes KEY=value, `CHECK <id> PASS|FAIL`, puis
+FLEET_MYSQL_FRM_ORPHAN_CHECK=PASS|FAIL|BLOCKED (code de retour 0, 1, 2).
+EOF
+}
 say() { printf '%s\n' "$*"; }
 check() { printf 'CHECK %s %s\n' "$1" "$2"; }
 blocked() { say "blocked_reason=$1"; say "FLEET_MYSQL_FRM_ORPHAN_CHECK=BLOCKED"; exit 2; }
@@ -74,10 +66,23 @@ err_file="$tmp/mysql.err"
 conn=(--user "$user")
 if [ -n "$host" ]; then conn+=(--host "$host" --port "$port"); else conn+=(--socket "$socket"); fi
 
-sql_statements=()
+select_only() { # une seule instruction SELECT, sans ecriture de fichier
+  case "$1" in
+    *';'* | *\\* | *[[:space:]][Ii][Nn][Tt][Oo][[:space:]]*) return 1 ;;
+    'SELECT '*) return 0 ;;
+  esac
+  return 1
+}
+# Les requetes envoyees et refusees sont notees dans des fichiers : run_sql tourne dans $(...),
+# une variable modifiee ici serait perdue avec le sous-shell.
 run_sql() { # run_sql STATEMENT : stdout = resultat, stderr = trace SQL
   local stmt=$1 out rc
-  sql_statements+=("$stmt")
+  if ! select_only "$stmt"; then
+    printf '%s\n' "$stmt" >>"$tmp/refused"
+    printf 'sql_refused=%s\n' "$stmt" >&2
+    return 1
+  fi
+  printf '%s\n' "$stmt" >>"$tmp/sent"
   printf 'sql=%s\n' "$stmt" >&2
   out="$(MYSQL_PWD="$password" "$mysql_bin" --no-defaults -N -B "${conn[@]}" -e "$stmt" 2>"$err_file")"
   rc=$?
@@ -101,9 +106,7 @@ esac
 table_out="$(run_sql "SELECT table_type, engine, create_time FROM information_schema.tables WHERE table_schema = '$database' AND table_name = '$table'")" \
   || blocked "mysql_lecture_dictionnaire_non"
 dictionary_present=no
-dictionary_type=""
-dictionary_engine=""
-dictionary_create_time=""
+dictionary_type="" dictionary_engine="" dictionary_create_time=""
 if [ -n "${table_out//[[:space:]]/}" ]; then
   dictionary_present=yes
   IFS=$'\t' read -r dictionary_type dictionary_engine dictionary_create_time <<<"$table_out"
@@ -118,13 +121,23 @@ ibd_file="$datadir/$database/$table.ibd"
 ibd_file_present=no
 [ -f "$ibd_file" ] && ibd_file_present=yes
 
-# 4. verdict : le .frm est orphelin (8.4 ne lit pas les .frm)
+# 4. verdict : orphelin seulement si la table ET le fichier sont presents
 frm_orphan=no
-frm_orphan_reason=""
-if [ "$frm_file_present" = yes ]; then
-  frm_orphan=yes
-  frm_orphan_reason="mysql_${expect_version//./_}_does_not_read_frm_files"
-fi
+case "$dictionary_present/$frm_file_present" in
+  yes/yes)
+    frm_orphan=yes
+    frm_orphan_reason="mysql_${expect_version//./_}_does_not_read_frm_files"
+    verdict="table presente et fichier .frm present : .frm orphelin (MySQL $expect_version ne le lit pas)" ;;
+  yes/no)
+    frm_orphan_reason=fichier_frm_absent
+    verdict="table presente, fichier .frm absent : aucun .frm orphelin confirme" ;;
+  no/yes)
+    frm_orphan_reason=table_absente
+    verdict="table absente, fichier .frm present : aucun .frm orphelin confirme" ;;
+  *)
+    frm_orphan_reason=table_et_fichier_absents
+    verdict="table absente et fichier .frm absent : aucun .frm orphelin confirme" ;;
+esac
 say "dictionary_table=$database.$table"
 say "dictionary_table_present=$dictionary_present"
 say "dictionary_table_type=$dictionary_type"
@@ -136,15 +149,11 @@ say "frm_orphan=$frm_orphan"
 say "frm_orphan_reason=$frm_orphan_reason"
 say "ibd_file_present=$ibd_file_present"
 
-# 5. controles : seul du SELECT, .frm inchanges pendant le diagnostic
+# 5. controles : requetes reellement envoyees et refusees, .frm inchanges
+sql_sent=$(grep -c . "$tmp/sent")
+mutations=$(grep -vc '^SELECT ' "$tmp/sent")
 read_only=yes
-mutations=0
-for stmt in "${sql_statements[@]}"; do
-  case "$stmt" in
-    SELECT\ *) ;;
-    *) read_only=no; mutations=$((mutations + 1)) ;;
-  esac
-done
+if [ -s "$tmp/refused" ] || [ "$sql_sent" -eq 0 ] || [ "$mutations" -ne 0 ]; then read_only=no; fi
 frm_files_after="$(find "$datadir" -type f -name '*.frm' 2>/dev/null | LC_ALL=C sort)"
 frm_list_unchanged=yes
 [ "$frm_files_before" = "$frm_files_after" ] || frm_list_unchanged=no
@@ -155,12 +164,10 @@ check_state fleet_mysql_frm_file_present "$frm_file_present" yes
 check_state fleet_mysql_frm_orphan "$frm_orphan" yes
 check_state fleet_mysql_read_only "$read_only" yes
 check_state fleet_mysql_frm_list_unchanged "$frm_list_unchanged" yes
+say "sql_sent=$sql_sent"
+say "read_only=$read_only"
 say "mutations=$mutations"
-if [ "$dictionary_present" = yes ]; then
-  say "resume=la table $database.$table existe dans le dictionnaire $expect_version ; le fichier .frm est orphelin (MySQL $expect_version ne lit pas les .frm, la definition fait foi dans le dictionnaire) ; aucune commande de mutation executee."
-else
-  say "resume=la table $database.$table est absente du dictionnaire $expect_version ; aucun .frm orphelin confirme ; aucune commande de mutation executee."
-fi
+say "resume=$database.$table, dictionnaire $expect_version : $verdict."
 
 status=PASS
 code=0
