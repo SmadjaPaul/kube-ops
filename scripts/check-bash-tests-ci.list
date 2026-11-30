@@ -24,3 +24,18 @@ tests/harness/velero-node-boot-wait-test.sh
 tests/harness/velero-skipped-volumes-alert-test.sh
 tests/harness/verify-delivery-test.sh
 tests/harness/verify-revision-test.sh
+# Contrats de sauvegarde, de stockage et de mise a l'echelle (PLT-632) : la CI joue desormais
+# ces contrats comme la porte locale, une CI verte les prouve.
+tests/harness/keda-backup-window-contract-test.sh
+tests/harness/mealie-stirling-pdf-keda-scale-to-zero-contract-test.sh
+tests/harness/opencode-keda-scale-to-zero-contract-test.sh
+tests/harness/immich-ml-keda-scale-to-zero-contract-test.sh
+tests/harness/longhorn-servicemonitor-contract-test.sh
+tests/harness/longhorn-tier-restore-runbook-test.sh
+tests/harness/fleet-mysql-backup-precheck-test.sh
+tests/harness/backup-audit-contract-test.sh
+tests/harness/agentgateway-cost-catalog-test.sh
+tests/harness/invoice-backup-test.sh
+tests/harness/restic-backup-contract-test.sh
+tests/harness/cnpg-cluster-allowlist-test.sh
+tests/harness/db-storage-tier-guard-test.sh

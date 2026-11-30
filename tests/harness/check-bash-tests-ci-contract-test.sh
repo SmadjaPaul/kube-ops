@@ -8,6 +8,8 @@
 #   - la liste CI existe et declare les onze tests `tests/harness/optio-*-test.sh` ;
 #   - la liste CI declare aussi les neuf tests de verification apres merge et de livraison
 #     (PLT-631) : sans eux, la CI ne joue pas ces contrats et une porte verte ne les prouve pas ;
+#   - la liste CI declare les treize contrats de sauvegarde, de stockage et de mise a l'echelle
+#     (PLT-632) : sans eux, la CI ne joue pas ces contrats non plus ;
 #   - chaque entree de la liste CI existe dans le depot ;
 #   - chaque entree de la liste CI est aussi declaree dans `scripts/check-bash-tests.list`
 #     (une liste CI ne peut pas jouer un test que la porte locale ignore) ;
@@ -75,6 +77,28 @@ for entry in "${delivery_tests[@]}"; do
   grep -qxF "$entry" "$ci_list" || fail "reason=not_in_ci_list entry=$entry"
 done
 
+# --- la liste CI declare les contrats de sauvegarde, de stockage et de scale-to-zero -----
+# PLT-632 : ces contrats n'etaient joues que par la porte locale (`just check`) : la CI
+# pouvait etre verte sans les jouer. La liste CI les declare desormais.
+backup_storage_scale_tests=(
+  tests/harness/keda-backup-window-contract-test.sh
+  tests/harness/mealie-stirling-pdf-keda-scale-to-zero-contract-test.sh
+  tests/harness/opencode-keda-scale-to-zero-contract-test.sh
+  tests/harness/immich-ml-keda-scale-to-zero-contract-test.sh
+  tests/harness/longhorn-servicemonitor-contract-test.sh
+  tests/harness/longhorn-tier-restore-runbook-test.sh
+  tests/harness/fleet-mysql-backup-precheck-test.sh
+  tests/harness/backup-audit-contract-test.sh
+  tests/harness/agentgateway-cost-catalog-test.sh
+  tests/harness/invoice-backup-test.sh
+  tests/harness/restic-backup-contract-test.sh
+  tests/harness/cnpg-cluster-allowlist-test.sh
+  tests/harness/db-storage-tier-guard-test.sh
+)
+for entry in "${backup_storage_scale_tests[@]}"; do
+  grep -qxF "$entry" "$ci_list" || fail "reason=not_in_ci_list entry=$entry"
+done
+
 # --- chaque entree de la liste CI existe et est aussi dans la liste locale ----------
 mapfile -t ci_entries < <(sed -e 's/#.*//' -e 's/[[:space:]]//g' "$ci_list" | sed '/^$/d')
 [[ "${#ci_entries[@]}" -gt 0 ]] || fail "reason=empty_ci_list file=scripts/check-bash-tests-ci.list"
@@ -136,4 +160,4 @@ if command -v shellcheck >/dev/null; then
   shellcheck -s bash "$test_file" "$contract" || fail "reason=shellcheck_failed"
 fi
 
-echo "CHECK_BASH_TESTS_CI=PASS cases=9"
+echo "CHECK_BASH_TESTS_CI=PASS cases=10"
