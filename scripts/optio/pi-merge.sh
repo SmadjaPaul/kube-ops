@@ -15,13 +15,17 @@
 #   5. périmètre : pr-scope-check.sh au vert ; chemin réservé = merge réservé à Paul, jamais
 #      fait par ce script, même approuvé ;
 #   6. verdict indépendant : la dernière revue décisive d'un relecteur autorisé est APPROVED
-#      sur la tête exacte et porte une seule ligne FACTORY_VERDICT={...} valide (PASS, même
-#      dépôt, même PR, même tête, aucun point bloquant) ; aucun refus en cours du propriétaire.
+#      sur la tête exacte et porte une seule ligne FACTORY_REVIEW_VERDICT={...} au schéma
+#      factory.review-verdict/v1 d'agent-harness (approve, 0 bloquant, sans escalade, rôle
+#      pr-reviewer, même dépôt, même PR, même tête, enveloppe citée) ; aucun refus en cours.
+#      La revue est publiée par le publicateur du dispatcher après contrôle de l'enveloppe
+#      signée : ce script fait confiance à l'identité du relecteur, pas au texte.
 #      Un commentaire (revue COMMENTED, commentaire de PR) ne compte jamais. Un relecteur
 #      autorisé ne peut pas être une identité de worker (politique refusée sinon) : un verdict
 #      écrit par le worker ne vaut rien, et s'il en écrit un, la raison est marquée sécurité.
 #
-# Merge (--apply) : PUT pulls/N/merge avec sha=<tête jugée> (équivalent de --match-head-commit :
+# Merge (--apply) : refusé tant que la politique porte "apply": false (isolation des revues non
+# prouvée : pod Optio partagé). Ensuite : PUT pulls/N/merge avec sha=<tête jugée> (équivalent de --match-head-commit :
 # GitHub refuse si la tête a bougé). Jamais --admin, jamais de contournement des règles.
 #
 # Usage :
@@ -42,8 +46,9 @@
 set -euo pipefail
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-readonly VERDICT_SCHEMA='factory.pr-verdict/v1'
-readonly VERDICT_MARKER='FACTORY_VERDICT='
+# Format du verdict : agent-harness docs/optio-pi-roles.md (#137), seul schéma accepté.
+readonly VERDICT_SCHEMA='factory.review-verdict/v1'
+readonly VERDICT_MARKER='FACTORY_REVIEW_VERDICT='
 readonly RESERVED_LINE='^FAIL: (chemin|fichier) réservé '
 
 repo="" release="" policy="$script_dir/pi-merge-policy.json" pull="" files="" reviews=""
@@ -90,6 +95,7 @@ jq -e '
   and (.branch_prefix | type == "string" and length > 0)
   and (.merge_method | IN("merge", "squash", "rebase"))
   and (.workers | logins and length > 0) and (.reviewers | logins) and (.scope_repos | logins)
+  and (.apply | type == "boolean")
   and ([.reviewers[] | ascii_downcase] - [.workers[] | ascii_downcase] | length) == (.reviewers | length)
 ' "$policy" >/dev/null || die "invalid merge policy (reviewers must be disjoint from workers): $policy"
 
@@ -236,9 +242,14 @@ jq -r --slurpfile p "$policy" --arg head "$head" --arg repo "$repo" --argjson pr
                  elif (($v.repo // "") | ascii_downcase) != ($repo | ascii_downcase) then "NOREV\tverdict_mismatch\tdépôt \($v.repo)"
                  elif $v.pr != $pr then "NOREV\tverdict_mismatch\tPR \($v.pr)"
                  elif $v.head_sha != $head then "NOREV\tverdict_mismatch\ttête du verdict \($v.head_sha)"
-                 elif $v.verdict != "PASS" then "NOREV\tverdict_not_pass\tverdict \($v.verdict)"
-                 elif (($v.blocking // null) | type) != "array" or ($v.blocking | length) > 0
-                   then "NOREV\tverdict_blocking\tpoints bloquants présents ou illisibles"
+                 elif $v.role != "pr-reviewer" then "NOREV\tverdict_invalid\trôle \($v.role)"
+                 elif (($v.task_id // "") | type != "string" or length == 0)
+                   or ((($v.envelope_sha256 // "") | tostring | test("^[a-f0-9]{64}$")) | not)
+                   or ((($v.envelope_nonce // "") | tostring | test("^[a-f0-9]{32}$")) | not)
+                   then "NOREV\tverdict_invalid\tprovenance absente (task_id, envelope_sha256, envelope_nonce)"
+                 elif $v.verdict != "approve" then "NOREV\tverdict_not_approve\tverdict \($v.verdict)"
+                 elif $v.blocking != 0 then "NOREV\tverdict_blocking\t\($v.blocking) constat(s) bloquant(s) ou champ illisible"
+                 elif $v.escalate != false then "NOREV\tverdict_escalated\tescalade demandée : \($v.escalation_reason)"
                  else "OK\t\($last.user.login)\t\($last.id // "")" end
              end
          end
@@ -287,6 +298,11 @@ fi
 if [ "$apply" != true ]; then
   emit merge '{"applied":false}'
   exit 0
+fi
+if ! jq -e '.apply == true' "$policy" >/dev/null; then
+  refuse apply_disabled "merge désactivé par pi-merge-policy.json (isolation des revues non prouvée)"
+  emit refuse '{"applied":false}'
+  exit 1
 fi
 command -v gh >/dev/null || die "gh is required for --apply"
 cmd=()

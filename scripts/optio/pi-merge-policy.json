@@ -6,5 +6,6 @@
   "merge_method": "squash",
   "workers": ["homelab-optio-factory[bot]"],
   "reviewers": [],
-  "scope_repos": ["kube-ops"]
+  "scope_repos": ["kube-ops"],
+  "apply": false
 }
