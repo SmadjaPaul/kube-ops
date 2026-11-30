@@ -51,7 +51,6 @@ set -euo pipefail
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # Format du verdict : agent-harness docs/optio-pi-roles.md (#137), seul schéma accepté.
-readonly VERDICT_SCHEMA='factory.review-verdict/v1'
 readonly VERDICT_MARKER='FACTORY_REVIEW_VERDICT='
 readonly RESERVED_LINE='^FAIL: (chemin|fichier) réservé '
 
@@ -268,8 +267,7 @@ fi
 
 # 6. Verdict indépendant.
 jq -r --slurpfile p "$policy" --arg head "$head" --arg repo "$repo" --argjson pr "$number" \
-  --arg schema "$VERDICT_SCHEMA" --arg marker "$VERDICT_MARKER" --arg task "$review_task" --arg base "$base_sha" \
-  --arg esha "$env_sha" --arg enonce "$env_nonce" '
+  --arg marker "$VERDICT_MARKER" '
   $p[0] as $pol
   | ([$pol.reviewers[] | ascii_downcase]) as $rev
   | ([$pol.workers[] | ascii_downcase]) as $wrk
@@ -290,25 +288,8 @@ jq -r --slurpfile p "$policy" --arg head "$head" --arg repo "$repo" --argjson pr
          elif $last.commit_id != $head then "NOREV\tstale_review\trevue sur \($last.commit_id), tête \($head)"
          else ($last | verdict_lines) as $lines
            | if ($lines | length) != 1 then "NOREV\tverdict_missing\t\($lines | length) ligne(s) \($marker) dans la revue (une exigée)"
-             else ($lines[0] | ltrimstr($marker) | fromjson? // null) as $v
-               | if ($v | type) != "object" then "NOREV\tverdict_invalid\tJSON du verdict illisible"
-                 elif $v.schema != $schema then "NOREV\tverdict_invalid\tschema \($v.schema)"
-                 elif (($v.repo // "") | ascii_downcase) != ($repo | ascii_downcase) then "NOREV\tverdict_mismatch\tdépôt \($v.repo)"
-                 elif $v.pr != $pr then "NOREV\tverdict_mismatch\tPR \($v.pr)"
-                 elif $v.head_sha != $head then "NOREV\tverdict_mismatch\ttête du verdict \($v.head_sha)"
-                 elif $v.envelope_sha256 != $esha or $v.envelope_nonce != $enonce
-                   then "NOREV\tverdict_wrong_envelope\tenveloppe du verdict différente de celle enregistrée"
-                 elif $v.task_id != $task then "NOREV\tverdict_wrong_task\ttâche \($v.task_id), attendue \($task) (enregistrée par le dispatcher)"
-                 elif $v.base_sha != $base then "NOREV\tverdict_base_mismatch\tbase du verdict \($v.base_sha), attendue \($base)"
-                 elif $v.role != "pr-reviewer" then "NOREV\tverdict_invalid\trôle \($v.role)"
-                 elif (($v.task_id // "") | type != "string" or length == 0)
-                   or ((($v.envelope_sha256 // "") | tostring | test("^[a-f0-9]{64}$")) | not)
-                   or ((($v.envelope_nonce // "") | tostring | test("^[a-f0-9]{32}$")) | not)
-                   then "NOREV\tverdict_invalid\tprovenance absente (task_id, envelope_sha256, envelope_nonce)"
-                 elif $v.verdict != "approve" then "NOREV\tverdict_not_approve\tverdict \($v.verdict)"
-                 elif $v.blocking != 0 then "NOREV\tverdict_blocking\t\($v.blocking) constat(s) bloquant(s) ou champ illisible"
-                 elif $v.escalate != false then "NOREV\tverdict_escalated\tescalade demandée : \($v.escalation_reason)"
-                 else "OK\t\($last.user.login)\t\($last.id // "")" end
+             # Champs du verdict : contrôle identique au harnais (review-verdict-check.mjs, contrat partagé).
+             else "CHECK\t\($last.user.login)\t\($lines[0] | ltrimstr($marker))"
              end
          end
      end),
@@ -333,7 +314,17 @@ jq -r --slurpfile p "$policy" --arg head "$head" --arg repo "$repo" --argjson pr
 reviewer=""
 while IFS=$'\t' read -r kind code detail; do
   case "$kind" in
-    OK) reviewer=$code ;;
+    CHECK)
+      printf '%s' "$detail" >"$work/record.json"
+      vrc=0
+      vcode=$(node "$script_dir/review-verdict-check.mjs" --record "$work/record.json" --task-id "$review_task" \
+        --repo "$repo" --pr "$number" --envelope-sha256 "$env_sha" --envelope-nonce "$env_nonce" \
+        --head "$head" --merge-base "$base_sha") || vrc=$?
+      case "$vrc:$vcode" in
+        0:ok) reviewer=$code ;;
+        1:verdict_*) refuse "$vcode" "verdict refusé par le contrat factory.review-verdict/v1" ;;
+        *) die "review-verdict-check failed (rc=$vrc)" ;;
+      esac ;;
     SECURITY) security=true; refuse "$code" "$detail" ;;
     NOREV) refuse "$code" "$detail" ;;
     *) die "internal: unexpected verdict line" ;;

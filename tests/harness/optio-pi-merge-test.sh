@@ -45,8 +45,10 @@ verdict() { # verdict [champ=valeur JSON]...
   v=$(jq -cn --arg h "$H" '{schema: "factory.review-verdict/v1", task_id: "3f1c0c1e-0000-4000-8000-000000000001",
     repo: "smadjapaul/kube-ops", pr: 7, head_sha: $h, base_sha: "3333333333333333333333333333333333333333",
     envelope_sha256: ("a" * 64), envelope_nonce: ("b" * 32), role: "pr-reviewer", model: "text/strong",
-    harness: "pi", verdict: "approve", blocking: 0, escalate: false, escalation_reason: null,
-    findings: [], findings_sha256: ("c" * 64), summary: "ok", reviewed_at: "2026-11-30T20:00:00Z"}')
+    harness: "pi", bundle_ref: "ghcr.io/smadjapaul/factory-bundles@sha256:\("c" * 64)", bound_plan_sha: ("d" * 64),
+    verdict: "approve", blocking: 0, escalate: false, escalation_reason: null, findings: [],
+    findings_sha256: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+    summary: "ok", reviewed_at: "2026-11-30T20:00:00Z"}')
   for kv in "$@"; do v=$(jq -c --argjson x "{${kv}}" '. + $x' <<<"$v"); done
   printf 'FACTORY_REVIEW_VERDICT=%s' "$v"
 }
@@ -133,9 +135,9 @@ reset; reviews_are "$(review "$rev" APPROVED "$OLD" "$(verdict)")"; PATH="$tmp/b
 reset; reviews_are "$(review "$rev" APPROVED "$OLD" "$(verdict)")"; run stale-review 1 'stale_review'
 reset; run head-moved 1 'head_moved' --head-sha "$OLD"
 reset; reviews_are "$(review "$rev" APPROVED "$H" "$(verdict "\"head_sha\":\"$OLD\"")")"
-run verdict-head 1 'verdict_mismatch'
-reset; reviews_are "$(review "$rev" APPROVED "$H" "$(verdict '"pr":8')")"; run verdict-pr 1 'verdict_mismatch'
-reset; reviews_are "$(review "$rev" APPROVED "$H" "$(verdict '"repo":"SmadjaPaul/other"')")"; run verdict-repo 1 'verdict_mismatch'
+run verdict-head 1 'verdict_head_mismatch'
+reset; reviews_are "$(review "$rev" APPROVED "$H" "$(verdict '"pr":8')")"; run verdict-pr 1 'verdict_envelope_mismatch'
+reset; reviews_are "$(review "$rev" APPROVED "$H" "$(verdict '"repo":"SmadjaPaul/other"')")"; run verdict-repo 1 'verdict_envelope_mismatch'
 
 # Indépendance : commentaire libre, revue COMMENTED, worker auto-approuvé.
 reset; reviews_are "$(review "$rev" COMMENTED "$H" "$(verdict)")"; run commented 1 'no_review'
@@ -158,17 +160,17 @@ reset; POLICY="$tmp/bad-policy.json" run overlapping-identities 2 'invalid_input
 # Contenu du verdict.
 reset; reviews_are "$(review "$rev" APPROVED "$H" "$(verdict '"verdict":"request_changes"')")"; run verdict-fail 1 'verdict_not_approve'
 reset; reviews_are "$(review "$rev" APPROVED "$H" "$(verdict '"blocking":1')")"
-run verdict-blocking 1 'verdict_blocking'
-reset; reviews_are "$(review "$rev" APPROVED "$H" "$(verdict '"schema":"factory.pr-verdict/v1"')")"; run verdict-schema 1 'verdict_invalid'
+run verdict-blocking 1 'verdict_findings_mismatch'
+reset; reviews_are "$(review "$rev" APPROVED "$H" "$(verdict '"schema":"factory.pr-verdict/v1"')")"; run verdict-schema 1 'verdict_malformed'
 reset; reviews_are "$(review "$rev" APPROVED "$H" "$(verdict '"verdict":"abstain"')")"; run verdict-abstain 1 'verdict_not_approve'
-reset; reviews_are "$(review "$rev" APPROVED "$H" "$(verdict '"escalate":true')")"; run verdict-escalate 1 'verdict_escalated'
-reset; reviews_are "$(review "$rev" APPROVED "$H" "$(verdict '"role":"repair"')")"; run verdict-role 1 'verdict_invalid'
-reset; reviews_are "$(review "$rev" APPROVED "$H" "$(verdict '"envelope_sha256":null')")"; run verdict-no-envelope 1 'verdict_wrong_envelope'
-reset; reviews_are "$(review "$rev" APPROVED "$H" "$(verdict '"blocking":"0"')")"; run verdict-blocking-text 1 'verdict_blocking'
+reset; reviews_are "$(review "$rev" APPROVED "$H" "$(verdict '"escalate":true')")"; run verdict-escalate 1 'verdict_escalation_mismatch'
+reset; reviews_are "$(review "$rev" APPROVED "$H" "$(verdict '"role":"repair"')")"; run verdict-role 1 'verdict_malformed'
+reset; reviews_are "$(review "$rev" APPROVED "$H" "$(verdict '"envelope_sha256":null')")"; run verdict-no-envelope 1 'verdict_envelope_mismatch'
+reset; reviews_are "$(review "$rev" APPROVED "$H" "$(verdict '"blocking":"0"')")"; run verdict-blocking-text 1 'verdict_findings_mismatch'
 reset; reviews_are "$(review "$rev" APPROVED "$H" 'LGTM')"; run verdict-absent 1 'verdict_missing'
 reset; reviews_are "$(review "$rev" APPROVED "$H" "$(verdict)
 $(verdict)")"; run verdict-twice 1 'verdict_missing'
-reset; reviews_are "$(review "$rev" APPROVED "$H" 'FACTORY_REVIEW_VERDICT={pas du json')"; run verdict-json 1 'verdict_invalid'
+reset; reviews_are "$(review "$rev" APPROVED "$H" 'FACTORY_REVIEW_VERDICT={pas du json')"; run verdict-json 1 'verdict_malformed'
 
 # Checks.
 reset; checks_set '.check_runs |= map(select(.name != "v1-contract")) | .total_count = (.check_runs | length)'
@@ -228,7 +230,7 @@ run multi-doc 2 'invalid_input'
 reset; : >"$tmp/checks.json"; run empty-checks 2 'invalid_input'
 
 # Relecture d'agent-harness#137 : tâche enregistrée, base, tout refus sur la tête bloque.
-reset; RTASK=other-task run wrong-task 1 'verdict_wrong_task'
+reset; RTASK=other-task run wrong-task 1 'verdict_task_mismatch'
 reset; RBASE=4444444444444444444444444444444444444444 run base-moved 1 'verdict_base_mismatch'
 reset; reviews_are "$(review "$rev" APPROVED "$H" "$(verdict '"base_sha":null')")"; run base-null 1 'verdict_base_mismatch'
 reset; reviews_are "$(review "$rev" CHANGES_REQUESTED "$H" "$(verdict '"verdict":"request_changes","blocking":1')" 1)" \
@@ -302,8 +304,8 @@ reset; files_are '[{"filename":"docs/y.md","previous_filename":".pi/x.json","add
 run reserved-renamed-from 1 'owner_reserved'
 for t in "Mandat 50" "mandat 50" "MANDAT_50"; do reset; pull_set ".title = \"$t\""; run "mandat-$t" 1 'owner_reserved'; done
 reset; NOPATCH=1 files_are '[{"filename":"docs/x.bin","additions":0,"deletions":0}]'; run patch-missing 1 'patch_missing'
-reset; RENONCE=$(printf 'd%.0s' $(seq 1 32)) run other-nonce 1 'verdict_wrong_envelope'
-reset; RESHA=$(printf 'e%.0s' $(seq 1 64)) run other-envelope 1 'verdict_wrong_envelope'
+reset; RENONCE=$(printf 'd%.0s' $(seq 1 32)) run other-nonce 1 'verdict_envelope_mismatch'
+reset; RESHA=$(printf 'e%.0s' $(seq 1 64)) run other-envelope 1 'verdict_envelope_mismatch'
 reset; run no-envelope-arg 2 'invalid_input' --envelope-nonce ''
 jq '.reviewers = ["homelab-optio-reviewer[bot]"]' "$repo_root/scripts/optio/pi-merge-policy.json" >"$tmp/armed.json"
 reset; POLICY="$tmp/armed.json" run shipped-dry-run 0 '"apply_allowed":false'

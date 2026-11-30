@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# PLT-676 : contrat partagé factory.optio-roles/v1 (agent-harness#139,
+# PLT-676 : contrat partagé factory.optio-roles/v1 (agent-harness#139, tête 2e67523f,
 # factory/contracts/optio-roles-v1.json, copié à l'identique dans tests/fixtures/).
 # Le vérificateur et le signataire de kube-ops (scripts/optio/role-envelope.mjs) et le script de
 # merge (scripts/optio/pi-merge.sh) rendent les mêmes résultats que le lanceur d'agent-harness.
@@ -22,7 +22,7 @@ for list in check-bash-tests.list check-bash-tests-ci.list; do
   grep -qx 'tests/harness/optio-role-contract-test.sh' "$repo_root/scripts/$list" || fail "reason=not_listed list=$list"
 done
 # Copie à l'identique : changer le contrat exige de recopier le fichier d'agent-harness et ce hachage.
-want=e12c4ff1baa8b686657248dc4d92eb1510f2309b23c2424306e9760d5449ee96
+want=b8adb116e0cc061acc2d3d9450f046bea1a3a1eaa21e4994a3ecadf94a8ea20a
 got=$(node -e 'const c=require("crypto"),f=require("fs");console.log(c.createHash("sha256").update(f.readFileSync(process.argv[1])).digest("hex"))' "$fixture")
 [ "$got" = "$want" ] || fail "reason=fixture_changed sha256=$got"
 grep -q 'PRIVATE KEY' "$fixture" && fail "reason=private_key_in_fixture"
@@ -90,7 +90,6 @@ cases=$((cases + 2))
 
 # 3 verdicts : pi-merge relit la ligne publiée dans la revue, champ pour champ, et ne merge que l'approbation.
 head=$(jq -r '.verdict_context.headSha' "$fixture")
-base=$(jq -r '.verdict_context.baseSha' "$fixture")
 pr=$(jq -r '.envelopes.valid[0].expected.payload.pr' "$fixture")
 bot='homelab-optio-factory[bot]'
 rev='homelab-optio-reviewer[bot]'
@@ -107,35 +106,58 @@ jq -n --arg h "$head" '{total_count: 1, check_runs: [{id: 1, name: "v1-contract"
   status: "completed", conclusion: "success", app: {id: 15368}}]}' >"$tmp/checks.json"
 jq -n '[{type: "required_status_checks", parameters: {required_status_checks: [{context: "v1-contract", integration_id: 15368}]}}]' \
   >"$tmp/rules.json"
-# Escalade : le harnais normalise en « abstain », refusé comme tout verdict autre que approve.
+# Valeurs enregistrées par le dispatcher : tâche, merge-base et enveloppe de la revue approuvée du contrat.
+mbase=$(jq -r '.verdict_context.merge_base' "$fixture")
+esha=$(jq -r '.verdicts[0].record.envelope_sha256' "$fixture")
+enonce=$(jq -r '.verdicts[0].record.envelope_nonce' "$fixture")
+merge_record() { # merge_record <filtre jq du verdict dans le contrat> : publie le verdict dans une revue, juge
+  jq --arg rev "$rev" --arg h "$head" \
+    "[{id: 1, user: {login: \$rev}, state: \"APPROVED\", commit_id: \$h, submitted_at: \"2026-12-01T00:00:00Z\",
+       body: (\"Revue\n\nFACTORY_REVIEW_VERDICT=\" + ($1 | tojson))}]" "$fixture" >"$tmp/reviews.json"
+  rc=0
+  bash "$merge" --repo smadjapaul/kube-ops --release "$tmp/release.json" --policy "$tmp/policy.json" \
+    --pull "$tmp/pull.json" --files "$tmp/files.json" --reviews "$tmp/reviews.json" --checks "$tmp/checks.json" \
+    --rules "$tmp/rules.json" --review-task-id "$task" --base-sha "$mbase" --head-sha "$head" \
+    --envelope-sha256 "$esha" --envelope-nonce "$enonce" --tree "$tmp/tree.json" >"$tmp/out" 2>&1 || rc=$?
+}
+# 3 verdicts : relus champ pour champ ; seule l'approbation est mergeable, les deux autres ne le sont pas.
 want_code=(none verdict_not_approve verdict_not_approve)
 n=$(jq '.verdicts | length' "$fixture")
 [ "$n" -eq 3 ] || fail "reason=verdict_count n=$n"
 for i in 0 1 2; do
   name=$(jq -r ".verdicts[$i].name" "$fixture")
-  jq --argjson i "$i" --arg rev "$rev" --arg h "$head" \
-    '[{id: 1, user: {login: $rev}, state: "APPROVED", commit_id: $h, submitted_at: "2026-12-01T00:00:00Z",
-       body: ("Revue\n\nFACTORY_REVIEW_VERDICT=" + (.verdicts[$i].record | tojson))}]' "$fixture" >"$tmp/reviews.json"
-  rc=0
-  bash "$merge" --repo smadjapaul/kube-ops --release "$tmp/release.json" --policy "$tmp/policy.json" \
-    --pull "$tmp/pull.json" --files "$tmp/files.json" --reviews "$tmp/reviews.json" --checks "$tmp/checks.json" \
-    --rules "$tmp/rules.json" --review-task-id "$task" --base-sha "$base" --head-sha "$head" \
-    --envelope-sha256 "$(jq -r '.envelopes.valid[0].expected.sha256' "$fixture")" \
-    --envelope-nonce "$(jq -r '.envelopes.valid[0].expected.payload.nonce' "$fixture")" \
-    --tree "$tmp/tree.json" >"$tmp/out" 2>&1 || rc=$?
+  merge_record ".verdicts[$i].record"
   jq -e --slurpfile f "$fixture" --argjson i "$i" '.verdict == $f[0].verdicts[$i].record' "$tmp/out" >/dev/null ||
     fail "case=verdict name=$name reason=not_rebuilt out=$(cat "$tmp/out")"
   if [ "$i" -eq 0 ]; then
     if [ "$rc" -ne 0 ] || ! jq -e '.decision == "merge"' "$tmp/out" >/dev/null; then
       fail "case=verdict name=$name rc=$rc out=$(cat "$tmp/out")"
     fi
-  else
-    if [ "$rc" -ne 1 ] || ! jq -e --arg c "${want_code[$i]}" \
-      '.decision == "refuse" and any(.reasons[]; .code == $c)' "$tmp/out" >/dev/null; then
-      fail "case=verdict name=$name want=${want_code[$i]} out=$(cat "$tmp/out")"
-    fi
+  elif [ "$rc" -ne 1 ] || ! jq -e --arg c "${want_code[$i]}" \
+    '.decision == "refuse" and any(.reasons[]; .code == $c)' "$tmp/out" >/dev/null; then
+    fail "case=verdict name=$name want=${want_code[$i]} out=$(cat "$tmp/out")"
   fi
   cases=$((cases + 1))
 done
+# Tous les verdicts refusés du contrat : refus avec le code exact de checkVerdictRecord.
+n=$(jq '.refused_verdicts | length' "$fixture")
+[ "$n" -ge 11 ] || fail "reason=refused_count n=$n"
+for i in $(seq 0 $((n - 1))); do
+  name=$(jq -r ".refused_verdicts[$i].name" "$fixture")
+  reason=$(jq -r ".refused_verdicts[$i].reason" "$fixture")
+  merge_record ".refused_verdicts[$i].record"
+  if [ "$rc" -ne 1 ] || ! jq -e --arg c "$reason" '.decision == "refuse" and any(.reasons[]; .code == $c)' "$tmp/out" >/dev/null; then
+    fail "case=refused name=$name want=$reason rc=$rc out=$(cat "$tmp/out")"
+  fi
+  cases=$((cases + 1))
+done
+# Le port kube-ops du contrôle rend le même code que le contrat pour chaque vecteur, hors pi-merge.
+for i in $(seq 0 $((n - 1))); do
+  jq ".refused_verdicts[$i].record" "$fixture" >"$tmp/record.json"
+  got=$(node "$repo_root/scripts/optio/review-verdict-check.mjs" --record "$tmp/record.json" --task-id "$task" \
+    --repo "$repo" --pr "$pr" --envelope-sha256 "$esha" --envelope-nonce "$enonce" --head "$head" --merge-base "$mbase" || true)
+  [ "$got" = "$(jq -r ".refused_verdicts[$i].reason" "$fixture")" ] || fail "case=check-port i=$i got=$got"
+done
+cases=$((cases + 1))
 
 echo "OPTIO_ROLE_CONTRACT=PASS cases=$cases"
