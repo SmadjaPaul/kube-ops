@@ -28,6 +28,10 @@
 # chemin réservé, ligne « Reste : ») ne reçoit ni correction, ni revue, ni reprise : aucun
 # agent ne peut la rendre mergeable. Son ticket est prévenu une fois.
 #
+# PLT-651 : une tâche figée — active depuis plus de STALE_TASK_HOURS — ne prend plus
+# de place : elle rend une place aux autres tickets. Son ticket reçoit un avis, une
+# seule fois ; le dispatcher n'annule ni ne relance la tâche.
+#
 # Sans --apply, le script n'écrit rien (ni Optio, ni Linear) : il affiche
 # seulement les actions prévues, en JSON. Avec --apply, il les exécute.
 #
@@ -108,6 +112,10 @@ readonly VERIFY_RECENT=86400
 readonly MAX_VERIFY_TASKS=3
 readonly MAX_VERIFY_CANDIDATES=10
 readonly MAX_VERDICTS=5
+# PLT-651 : une tâche active depuis plus de 3 h est figée (règle d'orphelin
+# d'Atlas) : elle ne prend plus de place et son ticket reçoit un avis, une fois.
+readonly STALE_TASK_HOURS=3
+readonly STALE_MARKER='optio-dispatch, tâche figée'
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
@@ -478,7 +486,9 @@ fetch_optio_tasks() {
         prUrl: (.prUrl // ""),
         prNumber: (.prNumber // null),
         prChecksStatus: (.prChecksStatus // ""),
-        conflicts: (.conflicts // false)
+        conflicts: (.conflicts // false),
+        startedAt: (.startedAt // ""),
+        createdAt: (.createdAt // "")
       }]' "$work_dir/tasks.json" >"$work_dir/work.json"
   return 0
 }
@@ -1162,14 +1172,36 @@ add_draft_blocks() {
   mv "$work_dir/retries.tmp" "$work_dir/retries.json"
 }
 
+# PLT-651 : les tâches figées — actives depuis plus de STALE_TASK_HOURS — ne
+# prennent plus de place. L'âge est mesuré depuis startedAt, à défaut de
+# createdAt ; une date illisible ou future n'est pas retenue : la tâche garde sa
+# place. La même règle est appliquée par scripts/optio/select-actions.sh.
+find_stale_tasks() {
+  jq --argjson stale_seconds "$((STALE_TASK_HOURS * 3600))" --arg repo "$repo_url" "$JQ_COMMON"'
+    def busy: st as $s | (["completed", "cancelled", "canceled", "failed", "pr_opened",
+      "needs_attention", "waiting_on_deps"] | index($s)) == null;
+    def since: (((.startedAt // "") | epoch) // ((.createdAt // "") | epoch));
+    def since_iso: (if ((.startedAt // "") | epoch) != null then (.startedAt // "")
+                    else (.createdAt // "") end);
+    [.[] | select(busy)
+      | (since) as $s
+      | select($s != null and (now - $s) > $stale_seconds)
+      | {id: ((.id // "") | tostring), identifier: (ident), title: (.title // ""),
+         state: st, since: since_iso, age: ((now - $s) | floor)}]' \
+    "$work_dir/tasks.json" >"$work_dir/stale.json"
+}
+
 # Les places libres : les revues et corrections reprises passent en premier,
-# puis le sélecteur reçoit ce qui reste.
+# puis le sélecteur reçoit ce qui reste. Une tâche figée ne prend pas de place.
 count_places() {
-  free_places="$(jq --argjson slots "$slots" '
-    [.[] | (.state // "" | ascii_downcase)
-     | select(. != "completed" and . != "cancelled" and . != "canceled" and . != "failed"
-              and . != "pr_opened" and . != "needs_attention" and . != "waiting_on_deps")]
-    | ($slots - length) | if . < 0 then 0 else . end' "$work_dir/tasks.json")"
+  free_places="$(jq -n --argjson slots "$slots" --slurpfile stale "$work_dir/stale.json" \
+    --slurpfile tasks "$work_dir/tasks.json" '
+    ([$stale[0][] | (.id // "") | select(length > 0)] | unique) as $figees
+    | [$tasks[0][] | select(((.id // "") as $id | ($figees | index($id)) == null))
+       | (.state // "" | ascii_downcase)
+       | select(. != "completed" and . != "cancelled" and . != "canceled" and . != "failed"
+                and . != "pr_opened" and . != "needs_attention" and . != "waiting_on_deps")]
+    | ($slots - length) | if . < 0 then 0 else . end')"
   apply_quota_guard
   review_retries="$(jq --argjson free "$free_places" \
     '[.eligible[] | select(.kind != "ticket")] | .[0:$free] | length' "$work_dir/retries.json")"
@@ -1498,6 +1530,65 @@ plan_followups() {
                         end)}' >>"$work_dir/closures.ndjson"
   done < <(jq -c '.[]' "$work_dir/closure-candidates.json")
   jq -s '.' "$work_dir/closures.ndjson" >"$work_dir/closures.json"
+}
+
+# --- tâche figée (PLT-651) ------------------------------------------------------
+
+# Les tickets des tâches figées et leurs commentaires : le passage suivant relit
+# les commentaires et se tait si l'avis est déjà posé.
+linear_stale_query="query OptioStale(\$filter: IssueFilter) {
+  issues(filter: \$filter, first: 30) {
+    nodes {
+      id
+      identifier
+      state { type }
+      comments(first: 50, filter: { body: { contains: \"$STALE_MARKER\" } }) { nodes { body } }
+    }
+  }
+}"
+
+# PLT-651 : un avis unique par ticket pour les tâches figées. L'avis porte la
+# marque, l'identifiant du ticket, celui de la tâche, son âge et son état. Le
+# dispatcher n'annule ni ne relance la tâche : le geste reste humain.
+plan_stale_notices() {
+  echo '[]' >"$work_dir/stale-notices.json"
+  jq -e '[.[] | select((.identifier // "") != "")] | length > 0' "$work_dir/stale.json" >/dev/null ||
+    return 0
+  jq -n --slurpfile stale "$work_dir/stale.json" --arg q "$linear_stale_query" "$JQ_COMMON"'
+    ([$stale[0][] | select((.identifier // "") != "") | .identifier | ascii_upcase]
+     | unique | .[0:30]) as $ids
+    | if ($ids | length) == 0 then empty else
+        {query: $q, variables: {filter: ($ids | issue_filter)}}
+      end' >"$work_dir/stale-request.json"
+  [ -s "$work_dir/stale-request.json" ] || return 0
+  # Une lecture impossible n'arrête pas le passage : l'erreur est comptée.
+  linear_send "$work_dir/stale-request.json" || return 0
+  jq '.data.issues.nodes // []' "$HTTP_BODY" >"$work_dir/stale-issues.json"
+  jq -n --slurpfile stale "$work_dir/stale.json" --slurpfile issues "$work_dir/stale-issues.json" \
+    --arg marker "$STALE_MARKER" '
+    ($stale[0]) as $S
+    | ([$S[] | select((.identifier // "") != "")]
+       | group_by(.identifier)
+       | map({identifier: .[0].identifier,
+              tasks: map({id: (.id // ""), state: (.state // ""), since: (.since // ""),
+                          age: (.age // 0)})})) as $by_ticket
+    | [$by_ticket[]
+       | . as $t
+       | ($issues[0][] | select(.identifier == ($t.identifier | ascii_upcase))) as $i
+       | select(($i.id // "") != "")
+       | select($i.state.type != "completed" and $i.state.type != "canceled")
+       # Un avis déjà posé sur le ticket fait taire le passage.
+       | select(any($i.comments.nodes[]?; (.body // "") | contains($marker)) | not)
+       | {identifier: $t.identifier, issueId: $i.id, key: $t.identifier,
+          body: ($marker + " : " + $t.identifier + ", "
+                 + ([$t.tasks[]
+                     | "tâche " + (if (.id // "") == "" then "sans identifiant" else .id end)
+                       + " (" + .state + ") active depuis "
+                       + ((.age / 3600) | floor | tostring) + " h (début " + .since + ")"]
+                    | join(" ; "))
+                 + ". Constat du " + (now | todate)
+                 + " : la place est libérée ; le dispatch ne fait rien de plus sur la tâche (ni annulation, ni relance). Geste humain attendu.")}]' \
+    >"$work_dir/stale-notices.json"
 }
 
 # --- vérification RUNTIME (PLT-580) ---------------------------------------------
@@ -1931,7 +2022,7 @@ def sha8($s):
     resumes: [$cand_resumes[] | . as $c | select(.name as $n | ($names | index($n)) == null)
               | {name, identifier, repo, repoUrl, prNumber, prUrl, sha8}],
     closures: $closures[0],
-    notices: ($notices[0] + $rejections),
+    notices: ($notices[0] + $rejections + ($stale_notices[0] // [])),
     retries: [$retryable[] | {id, name, kind, prNumber, sha8, retryCount: .count, ceiling}],
     cancellations: (($stale + ([$cancels[] | select(.id as $i | all($stale[]; .id != $i))]))
                     | map(select(.id as $i | all($closures[0][]; .taskId != $i)))),
@@ -1949,6 +2040,7 @@ JQ
     --slurpfile resumes "$work_dir/resumes.json" \
     --slurpfile closures "$work_dir/closures.json" \
     --slurpfile notices "$work_dir/notices.json" \
+    --slurpfile stale_notices "$work_dir/stale-notices.json" \
     --slurpfile verifications "$work_dir/verifications.json" \
     --slurpfile verdicts "$work_dir/verdicts.json" \
     --argjson resume_places "$resume_places" \
@@ -2437,6 +2529,7 @@ main() {
     emit_output
     return 1
   fi
+  find_stale_tasks
   check_pi_evidence
   fetch_optio_repos
   if ! fetch_pr_state; then
@@ -2459,6 +2552,7 @@ main() {
     return 1
   fi
   plan_followups
+  plan_stale_notices
   plan_verifications
   if ! build_plan; then
     emit_output

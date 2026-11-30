@@ -21,7 +21,8 @@
 #                  prChecksStatus, conflicts ; headSha8 (tête actuelle de la PR),
 #                  draft (PR en brouillon : jamais relue), retryPending
 #                  (reprise attendue) et scopeHold (PR refusée par le seul check
-#                  pr-scope-check : ni correction ni revue), facultatifs.
+#                  pr-scope-check : ni correction ni revue), facultatifs ;
+#                  startedAt et createdAt (âge de la tâche, PLT-651), facultatifs.
 #   --slots N      places d'agent (défaut 8).
 #   --repos a,b    dépôts configurés dans Optio (défaut : tous les dépôts admis).
 #   --main-repo URL  seul dépôt dont les PR donnent des revues et corrections
@@ -55,6 +56,12 @@
 # place, faute d'agent en cours : pr_opened, needs_attention, waiting_on_deps.
 # Tout autre état (pending, queued, provisioning, running, état inconnu) occupe
 # une place.
+#
+# PLT-651 : une tâche active depuis plus de STALE_TASK_HOURS est figée : elle ne
+# prend plus de place (même règle dans scripts/optio/dispatch.sh). Son âge est
+# mesuré depuis startedAt, à défaut de createdAt ; une date illisible ou future
+# n'est pas retenue : la tâche garde sa place. Un ticket dont le travail existe
+# reste écarté (« travail existant ») : la place libérée sert à un autre ticket.
 #
 # Codes de retour : 0 succès, 2 usage ou entrée invalide.
 set -euo pipefail
@@ -92,6 +99,10 @@ readonly ALLOWED_REPOS=(
   terraform-provider-polyfin
   terraform-provider-aiostreams
 )
+
+# PLT-651 : une tâche active depuis plus de 3 h est figée et ne prend plus de
+# place (règle d'orphelin d'Atlas).
+readonly STALE_TASK_HOURS=3
 
 usage() {
   echo "usage: optio/select-actions.sh --linear FILE --work FILE [--slots N] [--repos a,b] [--main-repo URL]" >&2
@@ -215,6 +226,20 @@ def agent_state:
   (active_state
    and . != "pr_opened" and . != "needs_attention" and . != "waiting_on_deps");
 
+# PLT-651 : age de la tache en secondes. La date est lue depuis startedAt, a defaut
+# de createdAt ; une date illisible ou future n est pas retenue.
+def epoch: (try (sub("\\.[0-9]+"; "") | fromdateiso8601) catch null);
+
+def since:
+  (((.startedAt // "") | epoch) // ((.createdAt // "") | epoch));
+
+# PLT-651 : une tâche active depuis plus de STALE_TASK_HOURS est figée : elle ne
+# prend plus de place. La même règle est appliquée par scripts/optio/dispatch.sh.
+def stale:
+  ((.state | agent_state)
+   and ((since) != null)
+   and ((now - since) > $stale_seconds));
+
 def norm_url:
   (lc | sub("^https?://"; "") | sub("/+$"; "") | sub("\\.git$"; "") | sub("/+$"; ""));
 
@@ -322,8 +347,11 @@ def norm_work:
     checks: ((.prChecksStatus // "") | lc),
     conflicts: ((.conflicts // false) | truthy),
     draft: ((.draft // false) | truthy),
-    scopeHold: ((.scopeHold // false) | truthy)
-  };
+    scopeHold: ((.scopeHold // false) | truthy),
+    startedAt: ((.startedAt // "") | tostring),
+    createdAt: ((.createdAt // "") | tostring)
+  }
+  | . + {stale: (stale)};
 
 # --- entrées ---------------------------------------------------------------
 
@@ -384,7 +412,8 @@ def norm_work:
 
 # --- étape 4 : places --------------------------------------------------------
 
-| ([$works[] | select((.state | agent_state))] | length) as $busy_count
+# PLT-651 : une tâche figée ne prend plus de place.
+| ([$works[] | select((.state | agent_state) and ((.stale // false) | not))] | length) as $busy_count
 | ($slots - $busy_count) as $free_raw
 | (if $free_raw < 0 then 0 else $free_raw end) as $free_slots
 
@@ -465,6 +494,7 @@ decision="$(jq -c -n \
   --slurpfile linear "$linear_file" \
   --slurpfile work "$work_file" \
   --argjson slots "$slots" \
+  --argjson stale_seconds "$((STALE_TASK_HOURS * 3600))" \
   --argjson forbidden "$forbidden_json" \
   --argjson allowed "$allowed_json" \
   --argjson configured "$configured_json" \
