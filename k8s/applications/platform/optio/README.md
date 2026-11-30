@@ -34,8 +34,10 @@ Exploitation générale : `docs/operations/optio.md`.
 
 L'alias est choisi **par exécution** ; chaque exécution tourne avec une fenêtre de contexte de **200k tokens**.
 La clé `optio` de l'Agentgateway n'accepte que `text/strong` (budget 1 000 000 000 tokens / 24 h, `Block`). PLT-607 : `code/frontier` passe par la clé dédiée
-`optio-frontier` (0,80 USD / 24 h et 1,10 USD / 7 j, `Block`) ; un dépassement ne bloque que le frontier. Le câblage côté Optio
-(copie de la clé dans le namespace optio, choix de la clé par les tâches `agent:opus`) reste à faire.
+`optio-frontier` (0,80 USD / 24 h, 1,10 USD / 7 j et 50 000 000 tokens / 24 h, `Block`) ; un dépassement ne bloque que les
+tâches `agent:opus`. La clé est copiée dans le namespace optio (`optio-llm-frontier`), écrite par `optio-secret-sync` dans la
+ligne privée `ANTHROPIC_API_KEY`, et choisie par le dispatcher (`OPTIO_FRONTIER_CREDENTIAL_ID`, PR #2254). Détail :
+[optio-gateway.md](../../../../docs/operations/optio-gateway.md).
 
 ## À re-vérifier à chaque montée de version
 

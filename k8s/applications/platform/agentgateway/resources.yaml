@@ -171,6 +171,15 @@ data:
                   window:
                     rolling: 7d
                   onBudgetExceeded: Block
+                # Bounds text/strong (MiniMax, not priced) on this key; the USD budgets trip first
+                # for code/frontier.
+                - name: optio-frontier-daily-tokens
+                  limit:
+                    unit: Tokens
+                    amount: 50000000
+                  window:
+                    rolling: 24h
+                  onBudgetExceeded: Block
             # PLT-542: Optio repository tasks that run the Pi harness (optio-pi-key.yaml). One alias,
             # text/strong (MiniMax): no paid Claude API, so no USD budget.
             - key: "$OPTIO_PI_AGENTGATEWAY_KEY"
@@ -252,7 +261,7 @@ spec:
       # Bump when the config or envFrom secret contract changes so the
       # process starts with the current runtime configuration.
       annotations:
-        checksum/agentgateway-runtime: plt-607-optio-frontier-key-v2
+        checksum/agentgateway-runtime: plt-607-optio-frontier-key-v3
     spec:
       automountServiceAccountToken: false
       securityContext:

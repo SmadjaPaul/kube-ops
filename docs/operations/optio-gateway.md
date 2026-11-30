@@ -43,7 +43,7 @@ Ne jamais écrire, afficher ni committer une valeur de secret (clé, jeton, en-t
 
 - La clé virtuelle `optio-frontier` (`k8s/applications/platform/agentgateway/optio-frontier-key.yaml`) est
   générée dans le cluster. C'est la seule clé qui atteint l'API Claude payante (`code/frontier`). Elle
-  admet aussi `text/strong`. Budgets : 0,80 USD / 24 h et 1,10 USD / 7 j, `Block`. Un dépassement ne
+  admet aussi `text/strong`. Budgets : 0,80 USD / 24 h, 1,10 USD / 7 j et 50 000 000 tokens / 24 h, `Block`. Un dépassement ne
   bloque que les tâches opus. La clé `optio` n'admet plus que `text/strong`.
 - `optio-secret-sync` l'écrit dans la ligne privée `ANTHROPIC_API_KEY` et journalise
   `credential=secret:<uuid>`. Cet UUID devient `OPTIO_FRONTIER_CREDENTIAL_ID` dans la commande du
@@ -82,8 +82,10 @@ Ne jamais écrire, afficher ni committer une valeur de secret (clé, jeton, en-t
 
 | Réponse de la passerelle | Cause | Action |
 |---|---|---|
-| `no API Key found` | Seul un en-tête `x-api-key` a été envoyé. | Vérifier que la connexion privée exporte la clé et que le pod l'envoie en jeton bearer. |
-| `invalid credentials` | Un jeton bearer qui n'est pas la clé de la passerelle a été envoyé. | Vérifier que la ligne `OPTIO_GATEWAY_KEY` est à jour (prochain passage du CronJob) et que le pod n'envoie pas un autre identifiant. |
+| `no API Key found` | Ni `x-api-key` ni jeton bearer. | Vérifier que la connexion privée exporte la clé et que le pod l'envoie. |
+| `invalid credentials` | La clé lue n'est pas une clé de la passerelle. `x-api-key` l'emporte sur le bearer (PLT-607) : une ancienne valeur dans `ANTHROPIC_API_KEY` masque la clé bearer. | Vérifier les lignes `OPTIO_GATEWAY_KEY` et `ANTHROPIC_API_KEY` (prochain passage du CronJob) et que le pod n'envoie pas un autre identifiant. |
+| 403 sur `code/frontier` | Tâche opus authentifiée avec la clé `optio` : pas de credential `optio-frontier`, ou Claude Code n'a envoyé que le bearer. | Vérifier `metadata.agentOptions.credential` de la tâche et `OPTIO_FRONTIER_CREDENTIAL_ID` du dispatcher. |
+| 429 sur une tâche opus | Budget `optio-frontier-*` atteint. Seules les tâches opus attendent la fin de la fenêtre (00:00 UTC, ou jeudi 00:00 UTC pour le budget hebdomadaire). | Aucune action ; ne pas déplacer le frontier sur la clé `optio`. |
 
 ## Retour arrière
 

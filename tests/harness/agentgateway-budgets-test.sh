@@ -14,9 +14,11 @@
 # limite de la Console Anthropic l'est.
 #
 # Le test refuse :
-#   - aucune clé qui autorise `code/frontier` (le contrat ne vérifierait rien) ;
-#   - une clé qui autorise `code/frontier` (seul modèle payé à l'usage) sans budget USD `Block`. Une
-#     clé sans `allowedModels` autorise tout, un motif (`*`, `code/*`) compte s'il couvre ce modèle ;
+#   - aucun modèle payant ou aucune clé qui en autorise un (le contrat ne vérifierait rien). Un
+#     modèle est payant quand son fournisseur n'est pas `custom` (MiniMax est un abonnement) : un
+#     nouvel alias Anthropic ou OpenAI l'est d'office ;
+#   - une clé qui autorise un modèle payant sans budget USD `Block`. Une clé sans `allowedModels`
+#     autorise tout, un motif (`*`, `code/*`) compte s'il couvre un modèle payant ;
 #   - une fenêtre de budget USD dont la durée n'est pas reconnue (formes admises : `24h`, `7d`,
 #     `604800s`, `7d0h`) ;
 #   - un budget USD `Block` de plus de 24 h sur une clé partagée, c'est-à-dire qui autorise aussi un
@@ -34,7 +36,6 @@ gateway="k8s/applications/platform/agentgateway/resources.yaml"
 command -v yq >/dev/null || { echo "yq is required" >&2; exit 1; }
 command -v jq >/dev/null || { echo "jq is required" >&2; exit 1; }
 
-paid_model="code/frontier"
 ceiling_usd="8.49"
 month_hours=744
 
@@ -44,9 +45,13 @@ trap 'rm -rf "$work"' EXIT
 yq -o=json eval-all '[select(.kind == "ConfigMap" and .metadata.name == "agentgateway-config")
   | .data["config.yaml"]]' "$gateway" | jq -r '.[0]' >"$work/config.yaml"
 yq -o=json '.llm.policies.apiKey.keys' "$work/config.yaml" >"$work/keys.json"
+# Modèles payés à l'usage : tout alias dont le fournisseur est intégré (anthropic, openai, ...) et pas
+# `custom` (MiniMax, abonnement Token Plan). Un nouvel alias Anthropic est donc payant d'office.
+yq -o=json '[.llm.models[] | select((.provider | type) != "!!map" or (.provider | has("custom") | not)) | .name]' \
+  "$work/config.yaml" >"$work/paid.json"
 
 jq -r \
-  --arg paid "$paid_model" \
+  --slurpfile paidset "$work/paid.json" \
   --argjson ceiling "$ceiling_usd" \
   --argjson month "$month_hours" '
   # Durée Agentgateway : une suite de <entier><unité>, unités d h m s ms ("24h", "7d", "604800s",
@@ -62,18 +67,21 @@ jq -r \
   def glob_re: "^" + (gsub("(?<c>[.+?^${}()|\\[\\]\\\\])"; "\\\(.c)") | gsub("\\*"; ".*")) + "$";
   def allows($m): (.allowedModels // null) as $a
     | if $a == null then true else any($a[]; . as $g | $m | test($g | glob_re)) end;
-  [ .[] | select(allows($paid))
+  ($paidset[0]) as $paid_models
+  | ($paid_models | join(",")) as $paid
+  | [ .[] | select(. as $k | any($paid_models[]; . as $m | $k | allows($m)))
     | . as $k
     | [ (.budgets // [])[] | select(.limit.unit == "USD" and .onBudgetExceeded == "Block") ] as $usd
     | { name: ($k.metadata.name // "?"),
         shared: ((($k.metadata.name // "") | endswith("-frontier") | not)
                  and (($k.allowedModels // null) == null
-                      or ($k.allowedModels | any(. != $paid)))),
+                      or ($k.allowedModels | any(. as $g | ($paid_models | index($g)) == null)))),
         usd: [ $usd[] | { name, amount: .limit.amount, rolling: .window.rolling,
                           hours: (.window.rolling | hours) } ] }
     | . + { bound: ([ .usd[] | select(.hours != null)
                       | (($month / .hours) | ceil_ + 1) * .amount ] | min) } ] as $keys
-  | ( if ($keys | length) == 0 then "FAIL reason=no_paid_key model=\($paid)" else empty end ),
+  | ( if ($paid_models | length) == 0 then "FAIL reason=no_paid_model" else empty end ),
+    ( if ($keys | length) == 0 then "FAIL reason=no_paid_key models=\($paid)" else empty end ),
     ( $keys[] | select(.usd | length == 0) | "FAIL reason=no_usd_block_budget key=\(.name)" ),
     ( $keys[] | .name as $n | .usd[] | select(.hours == null)
       | "FAIL reason=unrecognized_window key=\($n) budget=\(.name) rolling=\(.rolling)" ),
