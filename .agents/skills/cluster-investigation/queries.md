@@ -89,8 +89,9 @@ sum by (cluster, namespace, pod, phase) (min_over_time(kube_pod_status_phase{pha
   A missing series is a collection gap, not a healthy state.
 - Logs below warning, and namespaces outside the homelab allowlist, are not exported.
 - oracle-a1 has no node CPU/memory usage series, and does not export
-  `ALERTS`, `velero_*`, `longhorn_*` or `kubelet_volume_stats_*`: these
-  queries return no oracle-a1 results.
+  `ALERTS`, `velero_*` or `longhorn_*`: these queries return no oracle-a1
+  results. `kubelet_volume_stats_*` come from the Alloy kubelet scrape
+  (PLT-670), only for volumes whose driver reports statistics.
 - Log rate limits drop lines above the ceiling (homelab: pods 5 lines/s,
   burst 200; events 2/s, burst 100; oracle-a1: 2/s and 1/s). During an
   incident, use local Loki for the complete history.
