@@ -202,6 +202,16 @@ jq -e '[.create_tasks[].identifier] == ["PLT-973"]
   "$tmp/zone-out.json" >/dev/null ||
   fail "reason=unexpected_zone_rejections out=$(cat "$tmp/zone-out.json")"
 
+# Un long ticket qui ne correspond qu'à un motif ne fait pas échouer le passage.
+jq -n '{data: {issues: {nodes: [
+  {identifier: "PLT-980", title: "Long", description: (("Texte de ticket sans rapport. " * 4000) + "\nDépôt: kube-ops\n"), priority: 1},
+  {identifier: "PLT-981", title: "Long Talos", description: (("Talos et rien. " * 4000) + "\nDépôt: kube-ops\n"), priority: 2}
+]}}}' >"$tmp/long-linear.json"
+bash "$script" --linear "$tmp/long-linear.json" --work "$tmp/repos-work.json" >"$tmp/long-out.json" ||
+  fail "reason=long_ticket_breaks_selection"
+jq -e '[.create_tasks[].identifier] == ["PLT-980", "PLT-981"]' "$tmp/long-out.json" >/dev/null ||
+  fail "reason=long_ticket_rejected out=$(jq -c .skipped "$tmp/long-out.json")"
+
 # Usage : sortie 2 sur une entrée absente, illisible ou invalide.
 printf '%s\n' '{"works":[]}' >"$tmp/empty-work.json"
 printf '%s\n' 'pas du json' >"$tmp/broken.json"
