@@ -35,13 +35,16 @@ sauvegarde, de stockage et de mise à l'échelle (`keda-backup-window`,
 `mealie-stirling-pdf-keda-scale-to-zero`, `opencode-keda-scale-to-zero`,
 `immich-ml-keda-scale-to-zero`, `longhorn-servicemonitor`, `longhorn-tier-restore-runbook`,
 `fleet-mysql-backup-precheck`, `backup-audit`, `agentgateway-cost-catalog`, `invoice-backup`,
-`restic-backup-contract`, `cnpg-cluster-allowlist`, `db-storage-tier-guard`). Une CI verte prouve donc
-le contrat de ces tests, et pas seulement les sous-checks npm.
+`restic-backup-contract`, `cnpg-cluster-allowlist`, `db-storage-tier-guard`) et, depuis PLT-633, les
+sept tests des gardes d'accès des agents (`kubectl-rw-exec`, `investigation-read-path`,
+`kubectl-ro-session`, `kubectl-ro-in-cluster`, `agent-memory-entry`, `agent-e2e-run`,
+`polyfin-backup-coverage-contract`). Une CI verte prouve donc le contrat de ces tests, et pas
+seulement les sous-checks npm.
 
 Le contrôle `scripts/check-bash-tests-ci-contract.sh` refuse une entrée de cette liste absente de
 `scripts/check-bash-tests.list` (la porte locale, `just check`) ou inexistante : la CI ne peut pas jouer un
 test que la porte locale ignore, ni un fichier absent du dépôt. Le test
-`tests/harness/check-bash-tests-ci-contract-test.sh` refuse de même qu'un des trois groupes ci-dessus
+`tests/harness/check-bash-tests-ci-contract-test.sh` refuse de même qu'un des quatre groupes ci-dessus
 disparaisse de la liste CI.
 
 ## Check `pr-scope-check`

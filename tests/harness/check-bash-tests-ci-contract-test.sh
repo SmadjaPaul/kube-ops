@@ -10,6 +10,8 @@
 #     (PLT-631) : sans eux, la CI ne joue pas ces contrats et une porte verte ne les prouve pas ;
 #   - la liste CI declare les treize contrats de sauvegarde, de stockage et de mise a l'echelle
 #     (PLT-632) : sans eux, la CI ne joue pas ces contrats non plus ;
+#   - la liste CI declare les sept tests des gardes d'acces des agents (PLT-633) : sans eux,
+#     la CI ne joue pas ces gardes et une porte verte ne les prouve pas ;
 #   - chaque entree de la liste CI existe dans le depot ;
 #   - chaque entree de la liste CI est aussi declaree dans `scripts/check-bash-tests.list`
 #     (une liste CI ne peut pas jouer un test que la porte locale ignore) ;
@@ -99,6 +101,23 @@ for entry in "${backup_storage_scale_tests[@]}"; do
   grep -qxF "$entry" "$ci_list" || fail "reason=not_in_ci_list entry=$entry"
 done
 
+# --- la liste CI declare les tests des gardes d'acces des agents -------------------------
+# PLT-633 : les gardes d'acces des agents (lecture seule, ecritures bornees, session
+# partagee, mode in-cluster, memoire, e2e, couverture de sauvegarde) n'etaient joues que
+# par la porte locale (`just check`) : la CI pouvait etre verte sans jamais les jouer.
+agent_guard_tests=(
+  tests/agent-guard/kubectl-rw-exec-test.sh
+  tests/agent-guard/investigation-read-path-test.sh
+  tests/agent-guard/kubectl-ro-session-test.sh
+  tests/agent-guard/kubectl-ro-in-cluster-test.sh
+  tests/agent-guard/agent-memory-entry-test.sh
+  tests/harness/agent-e2e-run-test.sh
+  tests/harness/polyfin-backup-coverage-contract-test.sh
+)
+for entry in "${agent_guard_tests[@]}"; do
+  grep -qxF "$entry" "$ci_list" || fail "reason=not_in_ci_list entry=$entry"
+done
+
 # --- chaque entree de la liste CI existe et est aussi dans la liste locale ----------
 mapfile -t ci_entries < <(sed -e 's/#.*//' -e 's/[[:space:]]//g' "$ci_list" | sed '/^$/d')
 [[ "${#ci_entries[@]}" -gt 0 ]] || fail "reason=empty_ci_list file=scripts/check-bash-tests-ci.list"
@@ -160,4 +179,4 @@ if command -v shellcheck >/dev/null; then
   shellcheck -s bash "$test_file" "$contract" || fail "reason=shellcheck_failed"
 fi
 
-echo "CHECK_BASH_TESTS_CI=PASS cases=10"
+echo "CHECK_BASH_TESTS_CI=PASS cases=11"
