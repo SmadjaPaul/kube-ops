@@ -1,0 +1,143 @@
+#!/usr/bin/env bash
+# PLT-691 : tests hors réseau du coupe-circuit d'admission Pi (scripts/optio/pi-breaker.sh).
+set -euo pipefail
+
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+script="$repo_root/scripts/optio/pi-breaker.sh"
+policy="$repo_root/scripts/optio/pi-breaker-policy.json"
+command -v jq >/dev/null || { echo "OPTIO_PI_BREAKER=BLOCKED reason=jq_required"; exit 2; }
+
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+fail() { echo "OPTIO_PI_BREAKER=FAIL $*" >&2; exit 1; }
+cases=0
+
+for list in check-bash-tests.list check-bash-tests-ci.list; do
+  grep -qx 'tests/harness/optio-pi-breaker-test.sh' "$repo_root/scripts/$list" || fail "reason=not_listed list=$list"
+done
+# Séparation : le coupe-circuit lit la politique GitOps, il ne l'écrit jamais.
+# shellcheck disable=SC2016  # motif littéral
+if grep -vE '^[[:space:]]*#' "$script" | grep -qE '>[[:space:]]*"?\$(policy|admit)|pi-release\.json'; then
+  fail "reason=writes_policy"
+fi
+# Politique livrée : seuils du ticket, levée par Paul seul.
+jq -e '.consecutive_failures == 2 and .lift_by == ["SmadjaPaul"]
+       and (.immediate | index("security_violation") != null)
+       and (.neutral | index("quota") != null)' "$policy" >/dev/null || fail "reason=shipped_policy"
+
+NOW=2026-11-30T20:00:00Z
+ev() { # ev <dépôt> <tâche> <heure HH> <sorte>
+  jq -cn --arg r "$1" --arg t "$2" --arg h "$3" --arg k "$4" \
+    '{repo: $r, task_id: $t, finished_at: "2026-11-30T\($h):00:00Z", kind: $k, source: "optio"}'
+}
+events() { printf '[%s]\n' "$(IFS=,; echo "$*")" >"$tmp/events.json"; }
+lifts() { printf '{"schema":1,"lifts":[%s]}\n' "$(IFS=,; echo "$*")" >"$tmp/lifts.json"; }
+lift() { jq -cn --arg r "$1" --arg h "$2" --arg b "${3:-SmadjaPaul}" '{repo: $r, at: "2026-11-30T\($h):00:00Z", by: $b}'; }
+evaluate() { # evaluate <cas> <rc attendu> [arguments en plus]
+  local name=$1 want=$2 rc=0
+  shift 2
+  bash "$script" evaluate --events "$tmp/events.json" --now "$NOW" "$@" >"$tmp/out" 2>"$tmp/err" || rc=$?
+  [ "$rc" -eq "$want" ] || fail "case=$name rc=$rc want=$want err=$(tr '\n' ' ' <"$tmp/err")"
+  cases=$((cases + 1))
+}
+suspended() { jq -e --arg r "$1" '.suspended | has($r)' "$tmp/out" >/dev/null; }
+rule_is() { jq -e --arg r "$1" --arg x "$2" '.suspended[$r].rule == $x' "$tmp/out" >/dev/null; }
+
+# Violation de sécurité : suspension immédiate, dès un seul événement, même après des succès.
+events "$(ev kube-ops a 10 success)" "$(ev kube-ops b 11 security_violation)" "$(ev kube-ops c 12 success)"
+evaluate security 0
+rule_is kube-ops immediate || fail "case=security out=$(cat "$tmp/out")"
+jq -e '.suspended["kube-ops"].since == "'"$NOW"'" and .suspended["kube-ops"].tasks == ["b"]' "$tmp/out" >/dev/null ||
+  fail "case=security reason=record"
+events "$(ev kube-ops a 10 quota_unrecognized)"; evaluate quota-unrecognized 0
+rule_is kube-ops immediate || fail "case=quota-unrecognized"
+
+# Échecs fonctionnels : 2 de suite suspendent ; 1 seul, ou interrompus par un succès, non.
+events "$(ev kube-ops a 10 no_pr)" "$(ev kube-ops b 11 functional_failure)"; evaluate two-in-a-row 0
+rule_is kube-ops consecutive || fail "case=two-in-a-row out=$(cat "$tmp/out")"
+events "$(ev kube-ops a 10 no_pr)"; evaluate below-threshold 0
+suspended kube-ops && fail "case=below-threshold"
+events "$(ev kube-ops a 10 no_pr)" "$(ev kube-ops b 11 success)" "$(ev kube-ops c 12 no_pr)"; evaluate interrupted 0
+suspended kube-ops && fail "case=interrupted"
+# Sortes neutres (quota reconnu, panne de pod) : ni échec, ni succès.
+events "$(ev kube-ops a 10 no_pr)" "$(ev kube-ops b 11 quota)" "$(ev kube-ops c 12 infra)" "$(ev kube-ops d 13 no_pr)"
+evaluate neutral-skipped 0
+rule_is kube-ops consecutive || fail "case=neutral-skipped"
+events "$(ev kube-ops a 10 quota)" "$(ev kube-ops b 11 quota)" "$(ev kube-ops c 12 infra)"; evaluate neutral-only 0
+suspended kube-ops && fail "case=neutral-only"
+# Fenêtre : 5 échecs sur les 10 derniers, sans 2 de suite.
+list=()
+for i in 0 1 2 3 4; do list+=("$(ev kube-ops "f$i" "1$i" no_pr)" "$(ev kube-ops "s$i" "1$i" success)"); done
+events "${list[@]}"; evaluate window 0
+rule_is kube-ops window || fail "case=window out=$(cat "$tmp/out")"
+events "${list[@]:0:8}"; evaluate window-below 0
+suspended kube-ops && fail "case=window-below"
+# Ordre par horodatage, pas par position dans le fichier ; doublons ignorés.
+events "$(ev kube-ops b 12 no_pr)" "$(ev kube-ops s 11 success)" "$(ev kube-ops a 10 no_pr)"; evaluate order 0
+suspended kube-ops && fail "case=order"
+events "$(ev kube-ops a 10 no_pr)" "$(ev kube-ops a 10 no_pr)"; evaluate duplicate 0
+suspended kube-ops && fail "case=duplicate"
+# Portée : un dépôt seulement.
+events "$(ev kube-ops a 10 security_violation)" "$(ev ha-config b 10 success)"; evaluate scope 0
+suspended ha-config && fail "case=scope"
+events "$(ev Kube-Ops a 10 security_violation)"; evaluate case-insensitive 0
+suspended kube-ops || fail "case=case-insensitive"
+
+# Persistance : une suspension reste sans levée, même sans nouvel événement.
+events "$(ev kube-ops a 10 security_violation)"; evaluate first 0
+# Suspension commencée à 15:00, évaluée à 20:00.
+jq '.suspended["kube-ops"].since = "2026-11-30T15:00:00Z"' "$tmp/out" >"$tmp/state.json"
+events '[]'; echo '[]' >"$tmp/events.json"; evaluate persists 0 --state "$tmp/state.json"
+suspended kube-ops || fail "case=persists"
+# Levée par Paul, postérieure au début : suspension levée.
+lifts "$(lift kube-ops 16)"; evaluate lifted 0 --state "$tmp/state.json" --lifts "$tmp/lifts.json"
+suspended kube-ops && fail "case=lifted out=$(cat "$tmp/out")"
+# Levée par un worker ou un autre login : ignorée.
+lifts "$(lift kube-ops 16 'homelab-optio-factory[bot]')"
+evaluate worker-lift 0 --state "$tmp/state.json" --lifts "$tmp/lifts.json"
+suspended kube-ops || fail "case=worker-lift"
+# Levée antérieure au début de la suspension, ou dans le futur : ignorée.
+lifts "$(lift kube-ops 14)"; evaluate old-lift 0 --state "$tmp/state.json" --lifts "$tmp/lifts.json"
+suspended kube-ops || fail "case=old-lift"
+lifts "$(lift kube-ops 23)"; evaluate future-lift 0 --state "$tmp/state.json" --lifts "$tmp/lifts.json"
+suspended kube-ops || fail "case=future-lift"
+# État effacé : la suspension est recalculée depuis les événements postérieurs à la dernière levée.
+events "$(ev kube-ops a 10 security_violation)"; evaluate state-erased 0
+suspended kube-ops || fail "case=state-erased"
+# Après une levée, seuls les événements postérieurs comptent ; une nouvelle violation resuspend.
+lifts "$(lift kube-ops 11)"
+events "$(ev kube-ops a 10 security_violation)" "$(ev kube-ops b 12 success)"
+evaluate after-lift 0 --lifts "$tmp/lifts.json"
+suspended kube-ops && fail "case=after-lift"
+events "$(ev kube-ops a 10 security_violation)" "$(ev kube-ops b 12 security_violation)"
+evaluate new-violation 0 --lifts "$tmp/lifts.json"
+suspended kube-ops || fail "case=new-violation"
+
+# Échec fermé : entrée illisible ou inconnue, code 2 et aucun état.
+events "$(ev kube-ops a 10 weird_kind)"; evaluate unknown-kind 2
+[ -s "$tmp/out" ] && fail "case=unknown-kind reason=state_written"
+printf '{' >"$tmp/events.json"; evaluate bad-events 2
+echo '[{"repo":"kube-ops","task_id":"a","finished_at":"2026-11-30 10:00","kind":"success"}]' >"$tmp/events.json"
+evaluate bad-time 2
+echo '[]' >"$tmp/events.json"
+printf '{' >"$tmp/state.json"; evaluate bad-state 2 --state "$tmp/state.json"
+printf '{' >"$tmp/lifts.json"; evaluate bad-lifts 2 --lifts "$tmp/lifts.json"
+evaluate missing-state-file 2 --state "$tmp/absent.json"
+jq '.functional += ["success"]' "$policy" >"$tmp/policy.json"; evaluate overlapping-policy 2 --policy "$tmp/policy.json"
+jq '.consecutive_failures = 0' "$policy" >"$tmp/policy.json"; evaluate zero-threshold 2 --policy "$tmp/policy.json"
+rc=0; bash "$script" evaluate --events "$tmp/events.json" --now 'demain' >/dev/null 2>&1 || rc=$?
+[ "$rc" -eq 2 ] || fail "case=bad-now rc=$rc"; cases=$((cases + 1))
+
+# filter : n'ôte que des dépôts, n'en ajoute jamais ; état illisible : aucun dépôt.
+echo '["kube-ops","ha-config"]' >"$tmp/admit.json"
+echo '{"schema":1,"suspended":{"kube-ops":{"since":"2026-11-30T10:00:00Z","rule":"immediate"},"website":{"since":"2026-11-30T10:00:00Z"}}}' \
+  >"$tmp/state.json"
+out=$(bash "$script" filter --admit "$tmp/admit.json" --state "$tmp/state.json")
+[ "$out" = '["ha-config"]' ] || fail "case=filter out=$out"; cases=$((cases + 1))
+out=$(bash "$script" filter --admit "$tmp/admit.json")
+[ "$out" = '["kube-ops","ha-config"]' ] || fail "case=filter-no-state out=$out"; cases=$((cases + 1))
+printf '{' >"$tmp/state.json"
+rc=0; out=$(bash "$script" filter --admit "$tmp/admit.json" --state "$tmp/state.json" 2>/dev/null) || rc=$?
+[ "$rc" -eq 2 ] && [ "$out" = '[]' ] || fail "case=filter-bad-state rc=$rc out=$out"; cases=$((cases + 1))
+
+echo "OPTIO_PI_BREAKER=PASS cases=$cases"
