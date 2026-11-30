@@ -79,3 +79,6 @@ if (cd "$work" && "$promtool" test rules watchdog.test.yaml) >"$work/negative.lo
 fi
 
 echo "WATCHDOG_PROMTOOL=PASS"
+
+# PLT-622 : appele ici car c'est l'etape CI qui dispose de promtool.
+PROMTOOL="$promtool" bash tests/harness/velero-backup-alerts-promtool-test.sh

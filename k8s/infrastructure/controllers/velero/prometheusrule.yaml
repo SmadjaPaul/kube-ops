@@ -41,23 +41,13 @@ spec:
               in the last 48 hours. This may indicate storage full, scheduler
               issues, or broken repositories.
             summary: "No successful Velero backup in 48 hours: {{ $labels.schedule }}."
-          # PLT-622: Velero still exports this timestamp for removed schedules
-          # (seen 2026-11-30), so only schedules tried in the last 72 h
-          # (attempt or validation failure) count. Second branch: if no schedule
-          # at all was attempted in 72 h, the scheduler is stuck and every stale
-          # schedule stays firing. Velero stopped = no series, not covered here.
+          # PLT-622: Velero deletes the counters of a removed schedule but keeps
+          # re-exporting this timestamp from its Backups: require the current
+          # counter. No range window: a stuck scheduler or rejected backups stay
+          # firing. Limits (pause, deletion, Velero absent): see the runbook.
           expr: |-
-            (
-              time() - velero_backup_last_successful_timestamp{schedule!=""} > 48 * 60 * 60
-              and on (schedule) (
-                increase(velero_backup_attempt_total{schedule!=""}[72h]) > 0
-                or increase(velero_backup_validation_failure_total{schedule!=""}[72h]) > 0
-              )
-            )
-            or (
-              time() - velero_backup_last_successful_timestamp{schedule!=""} > 48 * 60 * 60
-              unless on () (sum(increase(velero_backup_attempt_total{schedule!=""}[72h])) > 0)
-            )
+            time() - max by (namespace, schedule) (velero_backup_last_successful_timestamp{schedule!=""}) > 48 * 60 * 60
+            and on (schedule) velero_backup_attempt_total{schedule!=""}
           for: 5m
           labels:
             severity: critical
@@ -70,10 +60,15 @@ spec:
               velero_backup_last_successful_timestamp series). VeleroBackupNotRunRecently
               cannot fire in that case because the series does not exist.
             summary: Velero schedule has never had a successful backup.
+          # The current counter is required: without it, a stopped Velero keeps
+          # the 72 h range samples while the timestamp vanishes (false alerts).
           expr: |-
-            (
-              increase(velero_backup_attempt_total{schedule!=""}[72h]) > 0
-              or increase(velero_backup_validation_failure_total{schedule!=""}[72h]) > 0
+            max by (namespace, schedule) (
+              (
+                increase(velero_backup_attempt_total{schedule!=""}[72h]) > 0
+                or increase(velero_backup_validation_failure_total{schedule!=""}[72h]) > 0
+              )
+              and on (schedule) velero_backup_attempt_total{schedule!=""}
             )
             unless on (schedule) velero_backup_last_successful_timestamp
           for: 30m

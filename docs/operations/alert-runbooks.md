@@ -175,12 +175,17 @@ Routage : `critical` va sur ntfy (téléphone). `warning` et `info` vont sur le 
 - **Action** : identifier la ressource en erreur et la corriger. Une sauvegarde partielle n'est pas une sauvegarde complète. Si le backup suit un démarrage du nœud : [velero-node-boot-catch-up](../runbooks/velero-node-boot-catch-up.md).
 
 ### VeleroBackupNotRunRecently
-- **Signal** : un Schedule Velero n'a aucune sauvegarde réussie depuis 48 h et a été tenté (essai ou échec de validation) dans les 72 h. Si aucun Schedule n'a été tenté depuis 72 h, tous les Schedules en retard restent en alerte, retirés compris.
+- **Signal** : un Schedule connu de Velero n'a aucune sauvegarde réussie depuis 48 h (y compris échecs de validation répétés ou ordonnanceur bloqué).
 - **Première vérification** : `get schedules -n velero` (`PAUSED`, `LAST BACKUP`), les dernières sauvegardes, puis `get backupstoragelocations -n velero`.
 - **Action** : rétablir le planning. Vérifier la restauration selon `docs/operations/velero-auth-databases-restore-drill.md`.
-- **Limites** : un Schedule retiré ou en pause sort de l'alerte 72 h après son dernier essai. Un Schedule actif qui ne crée plus de Backup, alors que les autres tournent, sort aussi après 72 h : son extinction ne prouve pas une sauvegarde. Velero arrêté : la série disparaît et cette alerte reste muette ; seules les sondes warning `Télémétrie absente : Velero` et `cible Velero` (Grafana Cloud, digest) le signalent, ou `system_pod_crashloop` (critique) si le pod boucle.
+- **Limites** :
+  - Un Schedule retiré sort de l'alerte tout de suite. Une suppression accidentelle est donc muette : comparer `get schedules -n velero` avec Git.
+  - Un Schedule en pause reste en alerte après 48 h, et ne devient muet qu'au redémarrage de Velero. Un Schedule supprimé alors qu'il est en pause reste aussi en alerte jusqu'à ce redémarrage.
+  - Velero absent (pod arrêté, 0 réplica) : les séries disparaissent et ces règles restent muettes. Elles ne couvrent pas ce cas. Signaux connus : sondes warning `Télémétrie absente : Velero` et `cible Velero` (Grafana Cloud, digest) ; `system_pod_crashloop` (critique) seulement si le pod boucle.
+  - Sans aucun Backup `Completed` conservé après un redémarrage de Velero, la série manque : voir `VeleroScheduleNeverSucceeded`.
 
 ### VeleroScheduleNeverSucceeded
-- **Signal** : un Schedule Velero a été tenté (essai ou échec de validation) dans les 72 h et n'a aucune sauvegarde réussie depuis au moins 30 min.
+- **Signal** : un Schedule connu de Velero a été tenté (essai ou échec de validation) dans les 72 h et n'a aucune sauvegarde réussie, depuis au moins 30 min.
 - **Première vérification** : `describe schedule <nom> -n velero`, puis `get backups -n velero` pour ce Schedule.
 - **Action** : corriger la configuration du Schedule. Si le Schedule est obsolète, le retirer de Git.
+- **Limites** : sans nouvel essai depuis 72 h, l'alerte s'éteint sans sauvegarde réussie. Velero absent : règle muette (voir `VeleroBackupNotRunRecently`).
