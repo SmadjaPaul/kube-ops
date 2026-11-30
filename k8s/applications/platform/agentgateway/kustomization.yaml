@@ -8,3 +8,4 @@ resources:
   - incident-sentinel-key.yaml
   - optio-key.yaml
   - optio-pi-key.yaml
+  - optio-frontier-key.yaml

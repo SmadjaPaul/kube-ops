@@ -33,8 +33,9 @@ Exploitation générale : `docs/operations/optio.md`.
 | `code/frontier` | API Claude (Anthropic) | tickets `agent:opus` (`scripts/optio/dispatch.sh`) |
 
 L'alias est choisi **par exécution** ; chaque exécution tourne avec une fenêtre de contexte de **200k tokens**.
-La clé `optio` de l'Agentgateway n'accepte que ces deux alias (budgets 1 000 000 000 tokens / 24 h et 0,25 USD / 24 h, `Block`, PLT-607 ; le budget en dollars ne compte que `code/frontier`,
-mais son dépassement bloque la clé entière jusqu'à 00:00 UTC, `text/strong` compris, et le 429 arme la garde de quota du dispatch).
+La clé `optio` de l'Agentgateway n'accepte que `text/strong` (budget 1 000 000 000 tokens / 24 h, `Block`). PLT-607 : `code/frontier` passe par la clé dédiée
+`optio-frontier` (0,80 USD / 24 h et 1,10 USD / 7 j, `Block`) ; un dépassement ne bloque que le frontier. Le câblage côté Optio
+(copie de la clé dans le namespace optio, choix de la clé par les tâches `agent:opus`) reste à faire.
 
 ## À re-vérifier à chaque montée de version
 
