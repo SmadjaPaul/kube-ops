@@ -308,7 +308,16 @@ session_ttl=${KUBECTL_RO_SESSION_TTL:-300}
 case "$session_ttl" in ''|*[!0-9]*) session_ttl=300 ;; esac
 [ "$session_ttl" -le 900 ] || session_ttl=900
 session_name="$cluster-$identity_mode"
-stat_owner_mode() { stat -f '%u %Lp' "$1" 2>/dev/null || stat -c '%u %a' "$1" 2>/dev/null; }
+# stat portable : GNU (Linux) -c, BSD (macOS) -f. La forme est choisie
+# explicitement, jamais enchainee : sur GNU, `stat -f` decrit le systeme de
+# fichiers, l'ecrit sur stdout puis echoue, donc `stat -f ... || stat -c ...`
+# lit une valeur fausse (bloc du systeme de fichiers + valeur reelle).
+# Affiche "<uid> <mode en octal>" (mode sans les bits de type).
+if stat -c '%a' /dev/null >/dev/null 2>&1; then
+  stat_owner_mode() { stat -c '%u %a' "$1" 2>/dev/null; }
+else
+  stat_owner_mode() { stat -f '%u %Lp' "$1" 2>/dev/null; }
+fi
 if [ -n "$session_dir" ]; then
   if [ -L "$session_dir" ] || [ ! -d "$session_dir" ] || [ "$(stat_owner_mode "$session_dir")" != "$(id -u) 700" ]; then
     echo "kubectl-ro: KUBECTL_RO_SESSION_DIR ignoré (dossier absent, lien symbolique ou droits différents de 0700 à l'utilisateur courant)" >&2

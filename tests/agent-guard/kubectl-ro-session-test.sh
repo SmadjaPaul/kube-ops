@@ -87,7 +87,13 @@ ro() { OUT=$(PATH="$WORK/bin:$PATH" bash "$WORK/scripts/kubectl-ro.sh" "$@" 2>&1
 ro_fake() { OUT=$(PATH="$WORK/fakestat:$WORK/bin:$PATH" bash "$WORK/scripts/kubectl-ro.sh" "$@" 2>&1); RC=$?; }
 reset() { rm -f "$WORK/acquires" "$WORK/calls"; }
 newsession() { rm -rf "$WORK/s"; mkdir -m 700 "$WORK/s"; export KUBECTL_RO_SESSION_DIR="$WORK/s"; }
-perm() { stat -f '%Lp' "$1" 2>/dev/null || stat -c '%a' "$1"; }
+# stat portable : GNU (Linux) -c, BSD (macOS) -f, forme choisie explicitement
+# (sur GNU, `stat -f` ecrit le bloc du systeme de fichiers sur stdout puis echoue).
+if stat -c '%a' /dev/null >/dev/null 2>&1; then
+  perm() { stat -c '%a' "$1" 2>/dev/null; }
+else
+  perm() { stat -f '%Lp' "$1" 2>/dev/null; }
+fi
 
 # 1. sans session : une préflight par appel, rien ne reste sur disque
 reset; unset KUBECTL_RO_SESSION_DIR

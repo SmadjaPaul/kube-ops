@@ -11,6 +11,14 @@ ok() { echo "ok   $*"; }
 ko() { echo "FAIL $*" >&2; fails=$((fails + 1)); }
 check() { local d=$1; shift; if "$@" >/dev/null 2>&1; then ok "$d"; else ko "$d"; fi; }
 
+# stat portable : GNU (Linux) -c, BSD (macOS) -f, forme choisie explicitement
+# (sur GNU, `stat -f` ecrit le bloc du systeme de fichiers sur stdout puis echoue).
+if stat -c '%a' /dev/null >/dev/null 2>&1; then
+  perm() { stat -c '%a' "$1" 2>/dev/null; }
+else
+  perm() { stat -f '%Lp' "$1" 2>/dev/null; }
+fi
+
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/investigation-read-path.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/bin"
@@ -93,7 +101,7 @@ for marker in '=== ARGO ===' '=== WORKLOADS ===' '=== METRICS ===' 'pods_running
 done
 [ "$(grep -c '^VERIFY=' <<<"$inv")" = 1 ] && ok "investigate : un seul VERIFY=" || ko "investigate : VERIFY= multiple"
 ev=$(sed -n 's/^EVIDENCE=//p' <<<"$inv")
-[ -s "$ev" ] && [ "$(stat -f %Lp "$ev" 2>/dev/null || stat -c %a "$ev")" = 600 ] && ok "investigate : EVIDENCE privé 0600" || ko "investigate : EVIDENCE absent ou non 0600"
+[ -s "$ev" ] && [ "$(perm "$ev")" = 600 ] && ok "investigate : EVIDENCE privé 0600" || ko "investigate : EVIDENCE absent ou non 0600"
 grep -q '^OBSERVE app media$' "$FAKE_LOG" && ok "investigate : observe app media appelé" || ko "investigate : observe non appelé"
 ! grep -q DIRECT_KUBECTL "$FAKE_LOG" && ok "investigate : aucun kubectl direct" || ko "investigate : kubectl direct"
 # métriques indisponibles : non bloquant
