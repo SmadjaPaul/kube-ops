@@ -1,0 +1,114 @@
+# PLT-654 : gpt-researcher dort a zero et se reveille sur le premier hit. Le trafic passe par
+# le proxy KEDA (namespace keda), qui route sur le chemin (prefixe le plus long gagne) et
+# previent le scaler : les chemins de l'API (dont le websocket /ws) vont au frontal Caddy
+# `ws-rewriter` (qui reecrit /api/ws et /api/outputs), le reste au frontend `gptr-nextjs`.
+# Le ReferenceGrant (reference inter-namespace) est dans k8s/infrastructure/controllers/keda/ :
+# le projet Argo `apps` interdit ReferenceGrant dans une application.
+apiVersion: http.keda.sh/v1beta1
+kind: InterceptorRoute
+metadata:
+  name: gpt-researcher
+  namespace: gpt-researcher
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  target:
+    service: ws-rewriter
+    port: 8000
+  rules:
+    - hosts:
+        - research.smadja.dev
+      paths:
+        - value: /api
+        - value: /ws
+        - value: /docs
+        - value: /openapi.json
+        - value: /report
+        - value: /upload
+        - value: /files
+  scalingMetric:
+    concurrency:
+      targetValue: 10
+  coldStart:
+    maxPendingRequests: 100
+  timeouts:
+    # PLT-654 : le backend demarre a froid ; le relais Caddy attend son reveil
+    # (lb_try_duration dans le ConfigMap ws-rewriter-config).
+    readiness: 120s
+    responseHeader: 120s
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: gpt-researcher
+  namespace: gpt-researcher
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: gpt-researcher
+  minReplicaCount: 0
+  maxReplicaCount: 1
+  cooldownPeriod: 300
+  triggers:
+    - type: external-push
+      metadata:
+        scalerAddress: keda-add-ons-http-external-scaler.keda:9090
+        interceptorRoute: gpt-researcher
+    # PLT-601 : Velero (fichiers) et Longhorn (PLT-187) ne copient pas un volume sans pod :
+    # reveil pendant la fenetre de sauvegarde (tests/harness/keda-backup-window-contract-test.sh).
+    - type: cron
+      metadata:
+        timezone: Etc/UTC
+        start: 50 1 * * *
+        end: 45 5 * * *
+        desiredReplicas: "1"
+---
+apiVersion: http.keda.sh/v1beta1
+kind: InterceptorRoute
+metadata:
+  name: gptr-nextjs
+  namespace: gpt-researcher
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  target:
+    service: gptr-nextjs
+    port: 3000
+  rules:
+    - hosts:
+        - research.smadja.dev
+      paths:
+        - value: /
+  scalingMetric:
+    concurrency:
+      targetValue: 10
+  coldStart:
+    maxPendingRequests: 100
+  timeouts:
+    # PLT-654 : Next.js compile au premier lancement.
+    readiness: 120s
+    responseHeader: 120s
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: gptr-nextjs
+  namespace: gpt-researcher
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: gptr-nextjs
+  minReplicaCount: 0
+  maxReplicaCount: 1
+  cooldownPeriod: 300
+  triggers:
+    - type: external-push
+      metadata:
+        scalerAddress: keda-add-ons-http-external-scaler.keda:9090
+        interceptorRoute: gptr-nextjs

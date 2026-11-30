@@ -9,6 +9,7 @@ resources:
   - mealie-referencegrant.yaml
   - stirling-pdf-referencegrant.yaml
   - opencode-referencegrant.yaml
+  - gpt-researcher-referencegrant.yaml
   - sure-referencegrant.yaml
   - romm-referencegrant.yaml
 helmCharts:

@@ -34,6 +34,7 @@ tests/harness/keda-backup-window-contract-test.sh
 tests/harness/mealie-stirling-pdf-keda-scale-to-zero-contract-test.sh
 tests/harness/opencode-keda-scale-to-zero-contract-test.sh
 tests/harness/immich-ml-keda-scale-to-zero-contract-test.sh
+tests/harness/gpt-researcher-keda-scale-to-zero-contract-test.sh
 tests/harness/longhorn-servicemonitor-contract-test.sh
 tests/harness/longhorn-tier-restore-runbook-test.sh
 tests/harness/fleet-mysql-backup-precheck-test.sh
