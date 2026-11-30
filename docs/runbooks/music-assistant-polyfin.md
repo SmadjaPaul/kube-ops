@@ -1,6 +1,6 @@
 # Music Assistant et Polyfin : diagnostic « No playable items found » (PRD-77)
 
-**Conclusion** : « No playable items found » vient presque toujours d'un titre `available=false` dans Music Assistant (MA 2.10.8) parce que Polyfin renvoie `CanDownload=false` pour l'audio. La cause amont est corrigée depuis Polyfin 0.89.2 et le patch local qui la contournait est retiré (PRD-97) : la seule cause restante est une version de Polyfin antérieure à 0.89.2. Si le titre est disponible et que la lecture échoue, la cause suivante est le réseau (Cilium, hôtes du CDN TorBox). Chaîne prouvée de bout en bout : Home Assistant, Music Assistant, Polyfin, Sonos Salon et Bureau (RUNTIME : `play_media` 200, état `playing` ; USER : Paul entend).
+**Conclusion** : « No playable items found » vient presque toujours d'un titre `available=false` dans Music Assistant (MA 2.10.8) parce que Polyfin renvoie `CanDownload=false` pour l'audio. Le contournement est un patch monté sur `parsers.py`. Si le titre est disponible et que la lecture échoue, la cause suivante est le réseau (Cilium, hôtes du CDN TorBox). Chaîne prouvée de bout en bout : Home Assistant, Music Assistant, Polyfin, Sonos Salon et Bureau (RUNTIME : `play_media` 200, état `playing` ; USER : Paul entend).
 
 Réconciliation, jeton et `--sync` : [music-assistant-reconcile.md](music-assistant-reconcile.md). Politiques Cilium : `.agents/skills/cilium-hubble`.
 
@@ -28,19 +28,18 @@ Lecture seule d'abord. Ne jamais afficher un jeton ni `apiKey`.
 
 | Cause | Signe | Correctif |
 |---|---|---|
-| Polyfin met `CanDownload=false` pour l'audio ; MA lit ce champ comme `available` | `available=false`, 0 titre, « No playable items found » | Corrigé en amont (Polyfin ≥ 0.89.2) ; plus de patch local (PRD-97). Voir la section suivante |
+| Polyfin met `CanDownload=false` pour l'audio ; MA lit ce champ comme `available` | `available=false`, 0 titre, « No playable items found » | Patch ci-dessous (kube-ops#1977). Amont : moodiness/polyfin#1504 |
 | Cilium : `*` ne franchit pas un point dans `toFQDNs` ; le CDN TorBox a des hôtes à deux labels | `POLICY_DENIED` vers `nexus-NNN.<région>.tb-cdn.st` | `matchPattern: "**.tb-cdn.st"` dans `networkpolicy.yaml` (kube-ops#1981, #1986) |
 | Fournisseur Jellyfin de MA en `auth_required`, invisible au plan | plan vide, fournisseur en erreur | Le réconciliateur renvoie les secrets d'un fournisseur en erreur (kube-ops#1971) |
 | Salon et Bureau groupés côté Sonos | lecture sur une seule enceinte | `media_player.unjoin` ; état d'exécution, pas Git |
 
-## Contournement `CanDownload` : retiré (PRD-97)
+## Patch jellyfin (contournement `CanDownload`)
 
-- La cause amont est corrigée : [moodiness/polyfin#1504](https://github.com/moodiness/polyfin/issues/1504) est fermé (24/11/2026) et le correctif `6924a46` (« tell apps that tracks can be downloaded ») est livré depuis **Polyfin 0.89.2** : un track audio est `CanDownload=true` pour un utilisateur qui a le droit de télécharger.
-- Music Assistant n'a pas été corrigé : les versions 2.10.8, 2.10.14 et 2.11.0b12 lisent toujours `available = jellyfin_track[ITEM_KEY_CAN_DOWNLOAD]` (`providers/jellyfin/parsers.py`). C'est donc Polyfin qui devait être corrigé, pas MA.
-- Le patch local de kube-ops#1977 (`parsers.py` complet patché, monté en `subPath` sur le paquet jellyfin de MA via la ConfigMap `ma-jellyfin-parsers-patch`) est retiré de kube-ops (PRD-97) : plus de dossier `patches/`, plus de `configMapGenerator`, plus de volume ni de montage `subPath`, plus d'annotation Reloader, plus de garde `tests/harness/ma-jellyfin-patch-test.sh` (elle cassait la CI à chaque bump d'image MA).
-- Contrat qui tient la place de la garde : `tests/harness/ma-no-local-patch-test.sh` (absence de contournement, avec deux fixtures négatives). Il ne dépend pas de la version de MA : un bump d'image ne le casse plus.
-- Prérequis runtime : **Polyfin ≥ 0.89.2 doit être déployé** avant que la lecture ne revienne. L'image épinglée est encore 0.85.0 ; son bump passe par l'admission T2 `.github/polyfin/` (chemin réservé, décision d'opérateur) et par la sauvegarde CNPG préalable décrite dans `k8s/applications/media/polyfin/README.md`. Tant que ce bump n'est pas mergé, `CanDownload` reste `false` et la bibliothèque de MA reste vide : c'est la seule cause restante de « No playable items found ».
-- Contrôle après déploiement : `music/tracks/count` supérieur à 0 après `ma-sync`, puis une recherche et une lecture d'un titre Polyfin sur Salon et Bureau.
+- Fichiers : `k8s/applications/automation/music-assistant/patches/jellyfin-parsers.py` (parsers.py complet patché) et `jellyfin-parsers.diff` (une ligne : `available = True`).
+- Montage : ConfigMap générée `ma-jellyfin-parsers-patch`, montée en `subPath` lecture seule sur `/app/venv/lib/python3.14/site-packages/music_assistant/providers/jellyfin/parsers.py` ; l'annotation Reloader relance le pod à chaque changement.
+- Garde : `tests/harness/ma-jellyfin-patch-test.sh` échoue si l'image n'est plus `PATCHED_FOR` (2.10.8) ou si le fichier s'écarte de `parsers.py` amont plus le diff. Un bump de MA (Renovate) casse donc la CI et force la décision.
+- Retrait, quand moodiness/polyfin#1504 est corrigé ou que MA dépasse 2.10.8 : vérifier que `available` suit `CanDownload` correctement, supprimer le montage et le volume du `deployment.yaml`, le `configMapGenerator`, le dossier `patches/` et le test (retrait du test : à dire dans la PR). Contrôle : `music/tracks/count` à 0 puis supérieur à 0 après `ma-sync`, et une lecture sur enceinte.
+- Si MA change de version sans correctif : régénérer le `.py` et le `.diff` sur la nouvelle version, puis mettre à jour `PATCHED_FOR` et `UPSTREAM_SHA256` du test.
 
 ## Entrée Home Assistant `music_assistant`
 
@@ -54,4 +53,4 @@ Vérification : `ha.py` en lecture (entrées de configuration, `media_player.*` 
 
 ## Suivi long terme
 
-Passer à MA 2.11 stable (fuite d'`api_key` dans les journaux corrigée) ; le patch `CanDownload` est retiré (PRD-97), il ne reste que le bump de Polyfin vers 0.89.2 ou plus (voir la section précédente).
+Passer à MA 2.11 stable (fuite d'`api_key` dans les journaux corrigée) ; retirer le patch dès que la cause amont est levée.
