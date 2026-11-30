@@ -13,3 +13,14 @@ tests/harness/optio-pr-gate-test.sh
 tests/harness/optio-pr-scope-check-test.sh
 tests/harness/optio-select-actions-test.sh
 tests/harness/optio-triage-test.sh
+# Tests de verification apres merge et de livraison (PLT-631) : la CI joue desormais ces
+# contrats comme la porte locale, une CI verte les prouve.
+tests/harness/affected-tests-test.sh
+tests/harness/app-test-contract-test.sh
+tests/harness/post-merge-decision-test.sh
+tests/harness/post-merge-revert-test.sh
+tests/harness/post-merge-verify-test.sh
+tests/harness/velero-node-boot-wait-test.sh
+tests/harness/velero-skipped-volumes-alert-test.sh
+tests/harness/verify-delivery-test.sh
+tests/harness/verify-revision-test.sh

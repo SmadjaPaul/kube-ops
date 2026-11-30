@@ -72,7 +72,7 @@ Nothing else: no Doppler token, no kubeconfig, no ntfy URL in GitHub. The reposi
 
 ## Evidence
 
-Contract tests: `tests/harness/verify-revision-test.sh`, `post-merge-decision-test.sh`, `post-merge-verify-test.sh`, `post-merge-revert-test.sh`, `tests/agent-guard/kubectl-ro-in-cluster-test.sh`. `just post-merge-verify --dry-run SHA` shows the decision and the revert plan without creating a PR or sending ntfy.
+Contract tests: `tests/harness/verify-revision-test.sh`, `post-merge-decision-test.sh`, `post-merge-verify-test.sh` and `post-merge-revert-test.sh` are played by the local gate (`just check`) and, since PLT-631, by the pull-request CI (check `v1-contract` → `npm run check` → `scripts/check-bash-tests-ci.list`): a green CI proves them. `tests/agent-guard/kubectl-ro-in-cluster-test.sh` is played by the local gate only: the pull-request CI does not play it. `just post-merge-verify --dry-run SHA` shows the decision and the revert plan without creating a PR or sending ntfy.
 
 ## OKE (PLT-407)
 
