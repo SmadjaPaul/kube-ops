@@ -1854,7 +1854,7 @@ def sha8($s):
     | {identifier: $s.id, issueId: $i.id, key: $s.rule,
        body: ($marker + ". Le dispatch Optio n'a pas pris ce ticket : "
               + (if $s.rule == "zone interdite"
-                 then "le terme est cherché dans le titre et la description, même en simple mention. Si le ticket ne touche pas cette zone, reformule la mention ; sinon il reste hors Optio."
+                 then "le ticket cite Proxmox ou Talos avec un apply, OpenTofu ou Terraform. Si aucun apply sur ce serveur n est demandé, reformule la mention ; sinon il reste hors Optio."
                  else "la ligne « Dépôt: <nom> » doit désigner un seul dépôt admis et configuré dans Optio."
                  end)
               + " Ce commentaire n'est posté qu'une fois.")}]) as $rejections

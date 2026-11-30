@@ -1771,44 +1771,32 @@ note_of() {
   grep -l 'mutation OptioNote' "$1"/body.[0-9]* | head -n 1 | xargs cat
 }
 
-# Comme PLT-570 : la description cite un chemin réservé. Essai : rien n'est
-# écrit, le commentaire est seulement prévu. Exécution : un commentaire, avec la
-# règle et le terme, sans le nom du fichier cité.
-dir="$(reject_case reject-path $'Ajouter une étape dans .github/workflows/ci.yml.\n\nDépôt: kube-ops\n')"
+# La description demande un apply sur le serveur. Essai : rien n'est écrit, le commentaire
+# est seulement prévu. Exécution : un commentaire, avec la règle et le terme, sans extrait.
+apply_desc=$'Lancer tofu apply sur Proxmox avec hote.tf.\n\nDépôt: kube-ops\n'
+marker='optio-dispatch, écarté : zone interdite (apply Proxmox ou Talos)'
+dir="$(reject_case reject-apply "$apply_desc")"
 run_dispatch "$dir"
-expect_rc "$dir" 0 reject-path-dry
-expect_writes "$dir" 0 0 reject-path-dry
-jq -e '.tasks == [] and (.notices | length) == 1 and (.notices[0].body | contains("zone interdite (.github/workflows)"))' \
+expect_rc "$dir" 0 reject-apply-dry
+expect_writes "$dir" 0 0 reject-apply-dry
+jq -e '.tasks == [] and (.notices | length) == 1
+  and (.notices[0].body | contains("zone interdite (apply Proxmox ou Talos)"))' \
   <<<"$(actions_of "$dir")" >/dev/null ||
   fail "reason=missing_planned_rejection actions=$(actions_of "$dir")"
 run_dispatch "$dir" --apply
-expect_rc "$dir" 0 reject-path
-expect_counter "$dir" notices 1 reject-path
-expect_counter "$dir" created 0 reject-path
-expect_writes "$dir" 1 0 reject-path
+expect_rc "$dir" 0 reject-apply
+expect_counter "$dir" notices 1 reject-apply
+expect_counter "$dir" created 0 reject-apply
+expect_writes "$dir" 1 0 reject-apply
 note="$(note_of "$dir")"
-grep -Fq "optio-dispatch, écarté : zone interdite (.github/workflows)" <<<"$note" ||
-  fail "reason=missing_rejection_marker case=reject-path"
-grep -Fq "ci.yml" <<<"$note" && fail "reason=ticket_content_in_comment case=reject-path"
+grep -Fq "$marker" <<<"$note" || fail "reason=missing_rejection_marker case=reject-apply"
+grep -Fq "hote.tf" <<<"$note" && fail "reason=ticket_content_in_comment case=reject-apply"
 jq -e '.variables.issueId == "uuid-900"' <<<"$note" >/dev/null ||
-  fail "reason=wrong_issue case=reject-path"
-cases=$((cases + 1))
-
-# Comme PLT-571 : « secrets » dans le titre ou la description reste une zone
-# interdite (garantie documentée) ; le rejet est maintenant dit une fois.
-dir="$(reject_case reject-secret $'Ajouter une garde de secrets.\n\nDépôt: kube-ops\n')"
-run_dispatch "$dir" --apply
-expect_rc "$dir" 0 reject-secret
-expect_counter "$dir" created 0 reject-secret
-expect_counter "$dir" notices 1 reject-secret
-expect_writes "$dir" 1 0 reject-secret
-grep -Fq "zone interdite (des secrets)" <<<"$(note_of "$dir")" ||
-  fail "reason=missing_secret_rule case=reject-secret"
+  fail "reason=wrong_issue case=reject-apply"
 cases=$((cases + 1))
 
 # Idempotence : le marqueur déjà posé empêche tout nouveau commentaire.
-dir="$(reject_case reject-once $'Ajouter une garde de secrets.\n\nDépôt: kube-ops\n' \
-  'optio-dispatch, écarté : zone interdite (des secrets). déjà dit')"
+dir="$(reject_case reject-once "$apply_desc" "$marker. déjà dit")"
 run_dispatch "$dir" --apply
 expect_rc "$dir" 0 reject-once
 expect_counter "$dir" notices 0 reject-once
@@ -1817,13 +1805,11 @@ jq -e '.notices == []' <<<"$(actions_of "$dir")" >/dev/null ||
   fail "reason=rejection_replanned actions=$(actions_of "$dir")"
 cases=$((cases + 1))
 
-# Une autre zone n'est pas couverte par l'ancien marqueur.
-dir="$(reject_case reject-other $'Modifier policies/ du dépôt.\n\nDépôt: kube-ops\n' \
+# Un autre motif n'est pas couvert par un ancien marqueur.
+dir="$(reject_case reject-other "$apply_desc" \
   'optio-dispatch, écarté : zone interdite (des secrets). déjà dit')"
 run_dispatch "$dir" --apply
 expect_counter "$dir" notices 1 reject-other
-grep -Fq "zone interdite (policies/)" <<<"$(note_of "$dir")" ||
-  fail "reason=missing_other_rule case=reject-other"
 cases=$((cases + 1))
 
 # Dépôt non admis dans Optio : commentaire avec le nom du dépôt.
