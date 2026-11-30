@@ -36,16 +36,18 @@ grep -q 'home-assistant-token-rules.yaml' "$repo_root/$root_rel/kustomization.ya
 
 [[ -f "$repo_root/$rule_rel" ]] || fail "regle absente : $rule_rel"
 
+# Les annotations sont retirees : promtool compare aussi les annotations de
+# l'alerte, or le test n'en attend aucune.
 yq 'select(.metadata.name == "home-assistant-token-expiry") | .spec | del(.groups[].rules[].annotations)' \
   "$repo_root/$rule_rel" >"$work/ha-token.rules.yaml"
 
 count="$(yq '[.groups[].rules[]] | length' "$work/ha-token.rules.yaml")"
 [[ "$count" == "1" ]] || fail "attendue 1 regle rendue, trouve $count"
 
-# L'horloge de promtool test rules part de 1970-01-01 : le seuil (2027-01-22)
-# est le 20840e jour, l'echeance (2027-02-21) le 20870e jour, soit 30 jours
-# plus tard. La regle s'arme a 30 jours de l'echeance : elle est donc muette
-# la veille du seuil et active a partir de celui-ci.
+# L'horloge de promtool test rules part de `start_timestamp` (2027-01-01) : le
+# seuil (2027-01-22) est le 21e jour, l'echeance (2027-02-21) le 51e jour.
+# time() vaut alors 1800576000 au seuil et 1803168000 a l'echeance, les deux
+# instants que la regle compare.
 cat >"$work/ha-token.test.yaml" <<'YAML'
 rule_files:
   - ha-token.rules.yaml
@@ -53,24 +55,26 @@ evaluation_interval: 1d
 tests:
   - name: avant-le-seuil
     interval: 1d
+    start_timestamp: "2027-01-01T00:00:00Z"
     alert_rule_test:
-      - eval_time: 20839d
+      - eval_time: 20d
         alertname: HaReconcilerTokenExpiring
         exp_alerts: []
   - name: a-partir-du-seuil
     interval: 1d
+    start_timestamp: "2027-01-01T00:00:00Z"
     alert_rule_test:
-      - eval_time: 20840d
+      - eval_time: 21d
         alertname: HaReconcilerTokenExpiring
         exp_alerts:
           - exp_labels:
               severity: warning
-      - eval_time: 20870d
+      - eval_time: 51d
         alertname: HaReconcilerTokenExpiring
         exp_alerts:
           - exp_labels:
               severity: warning
-      - eval_time: 20900d
+      - eval_time: 81d
         alertname: HaReconcilerTokenExpiring
         exp_alerts:
           - exp_labels:
