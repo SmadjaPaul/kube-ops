@@ -173,6 +173,12 @@ echo '[{"repo":"kube-ops","task_id":"a","finished_at":"2026-11-30T10:00:00Z","ob
   >"$tmp/events.json"
 evaluate observed-before-finish 2
 
+# Relecture 2 de #2244 : une reprise sous le même task_id (autre finished_at) est une nouvelle exécution.
+events "$(ev kube-ops t1 10 no_pr)" "$(ev kube-ops t1 11 no_pr)"; evaluate rerun-same-task 0
+rule_is kube-ops consecutive || fail "case=rerun-same-task out=$(cat "$tmp/out")"
+events "$(ev kube-ops t1 10 no_pr)" "$(ev kube-ops t1 10 no_pr)"; evaluate same-run-twice 0
+suspended kube-ops && fail "case=same-run-twice"
+
 # Échec fermé : entrée illisible ou inconnue, code 2 et aucun état.
 events "$(ev kube-ops a 10 weird_kind)"; evaluate unknown-kind 2
 [ -s "$tmp/out" ] && fail "case=unknown-kind reason=state_written"
