@@ -13,6 +13,7 @@ resources:
   - gptr-nextjs-deployment.yaml
   - gptr-nextjs-service.yaml
   - http-route.yaml
+  - interceptorroute.yaml
   - ws-rewriter-configmap.yaml
   - ws-rewriter-deployment.yaml
   - services-updated.yaml

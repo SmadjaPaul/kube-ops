@@ -60,7 +60,7 @@ MAP = {
     "stirling-pdf": ("REC", "GARDER", "outil PDF sans état"),
     "pinepods": ("REC", "GARDER", "podcasts re-téléchargeables"),
     "romm": ("REC?", "GARDER", "bibliothèque ROM ; usage à mesurer"),
-    "gpt-researcher": ("REC", "ALLÉGER", "usage non mesurable ; candidat scale 0 si inutilisé"),
+    "gpt-researcher": ("REC", "ALLÉGER", "scale-to-zero KEDA (PLT-654) ; réveil pendant la fenêtre de sauvegarde"),
     "executor": ("REC", "ALLÉGER", "préparé à 0 réplica dans Git ; activer ou retirer, décision Factory (D-09)"),
     "opencode": ("REC", "GARDER", "poste agent (D-13)"),
     "open-connector": ("REC", "GARDER", "connecteurs agents"),
