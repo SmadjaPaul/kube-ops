@@ -9,6 +9,9 @@
 # rendu, le plus souvent un chart Helm injoignable (reseau). Ces echecs sont transitoires :
 # le calcul est relance avant de conclure. Les verdicts attendus (0 PASS, 3 BLOCK) restent
 # verifies tels quels : seul un rendu impossible est reessaye, jamais un verdict.
+#
+# Deux budgets : un incident reseau temporaire (asset GitHub « 618 jwt:expired », 5xx,
+# timeout) est rejoue plus longtemps qu'une erreur de configuration, qui ne partira pas.
 set -uo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
@@ -28,10 +31,25 @@ case "$REPLAY_ATTEMPTS" in (''|*[!0-9]*) REPLAY_ATTEMPTS=3 ;; esac
 [ "$REPLAY_ATTEMPTS" -ge 1 ] || REPLAY_ATTEMPTS=1
 # Pause entre deux tentatives (secondes).
 REPLAY_RETRY_SLEEP=${REPLAY_RETRY_SLEEP:-10}
+# Meme chose pour un incident reseau temporaire : plus de tentatives, pause plus longue
+# (le CDN GitHub peut degrader plusieurs minutes d'affilee).
+REPLAY_TRANSIENT_ATTEMPTS=${REPLAY_TRANSIENT_ATTEMPTS:-6}
+case "$REPLAY_TRANSIENT_ATTEMPTS" in (''|*[!0-9]*) REPLAY_TRANSIENT_ATTEMPTS=6 ;; esac
+[ "$REPLAY_TRANSIENT_ATTEMPTS" -ge 1 ] || REPLAY_TRANSIENT_ATTEMPTS=1
+REPLAY_TRANSIENT_SLEEP=${REPLAY_TRANSIENT_SLEEP:-30}
+
+# Incident reseau temporaire sur le telechargement d'un chart : l'asset GitHub renvoie
+# « 618 jwt:expired », ou une erreur 5xx / timeout. Mots-cles repris de
+# scripts/lib/render-cache.sh (PLT-652), ou le CDN GitHub en est absent.
+_transient_render_failure() { # <sortie du plan> : vrai si l'echec est un incident reseau
+  local out=$1
+  [ -s "$out" ] || return 1
+  grep -qiE '618 jwt:expired|429 Too Many Requests|500 Internal Server Error|502 Bad Gateway|503 Service Unavailable|504 Gateway Timeout|TLS handshake timeout|i/o timeout|connection reset by peer|connection refused|unexpected EOF|no such host' "$out"
+}
 
 replay() {
   local commit=$1 want=$2 label=$3
-  local rc attempt=1
+  local rc attempt=1 transient=0 budget pause
   while :; do
     "$PY" "$ROOT/scripts/plan/plan_diff.py" pr --repo "$ROOT" --roots "$REPLAY_ROOTS" \
       --base-ref "$commit^" --head-ref "$commit" \
@@ -39,12 +57,21 @@ replay() {
     rc=$?
     # rc 2 : rendu impossible (chart injoignable, reseau). Ce n'est pas un verdict du
     # plan, on reessaie ; un verdict (0 ou 3) sort de la boucle tel quel.
-    if [ "$rc" -ne 2 ] || [ "$attempt" -ge "$REPLAY_ATTEMPTS" ]; then
+    [ "$rc" -eq 2 ] || break
+    # Un incident reseau temporaire merite d'etre vu : budget long, pause longue.
+    if _transient_render_failure "$OUT/$commit.stdout"; then transient=1; fi
+    budget=$REPLAY_ATTEMPTS
+    pause=$REPLAY_RETRY_SLEEP
+    if [ "$transient" -eq 1 ]; then
+      budget=$REPLAY_TRANSIENT_ATTEMPTS
+      pause=$REPLAY_TRANSIENT_SLEEP
+    fi
+    if [ "$attempt" -ge "$budget" ]; then
       break
     fi
     attempt=$((attempt + 1))
-    echo "REPLAY $commit $label : rendu impossible (rc=2), tentative $attempt/$REPLAY_ATTEMPTS"
-    sleep "$REPLAY_RETRY_SLEEP"
+    echo "REPLAY $commit $label : rendu impossible (rc=2), tentative $attempt/$budget"
+    sleep "$pause"
   done
   if [ "$rc" -eq "$want" ]; then
     echo "REPLAY $commit $label : PASS (rc=$rc attendu $want)"
