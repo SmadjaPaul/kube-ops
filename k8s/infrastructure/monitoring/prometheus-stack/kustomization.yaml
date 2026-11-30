@@ -23,6 +23,8 @@ resources:
   - golden-signals-rules.yaml
   - quota-rules.yaml
   - optio-rules.yaml
+  # PRD-137 : echeance du jeton Home Assistant de l'utilisateur `reconciler`.
+  - home-assistant-token-rules.yaml
 
 patches:
   - path: kube-apiserver-cardinality-patch.json

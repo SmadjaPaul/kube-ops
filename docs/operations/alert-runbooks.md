@@ -235,6 +235,11 @@ Routage : `critical` va sur ntfy (téléphone). `warning` et `info` vont sur le 
 - **Première vérification** : `get cronjob ha-mcp-token-rotate -n home-assistant` (date de dernière réussite) puis `get jobs -n home-assistant`.
 - **Action** : relancer la rotation avant l'expiration. La marge est de 15 jours : une semaine perdue reste tolérable, deux semaines font expirer le jeton.
 
+### HaReconcilerTokenExpiring
+- **Signal** : l'échéance déclarée du jeton long-lived Home Assistant de l'utilisateur `reconciler` (21/02/2027) est à moins de 30 jours. L'alerte s'arme le 22/01/2027 et reste active tant que le jeton n'est pas renouvelé.
+- **Première vérification** : `bash scripts/kubectl-ro.sh get prometheusrule home-assistant-token-expiry -n monitoring` (la règle est-elle chargée ?), puis le registre des jetons Maison (Atlas, [home-assistant-as-code.md](https://github.com/SmadjaPaul/Atlas/blob/main/docs/capabilities/livraison/home-assistant-as-code.md), ligne `reconciler`) : l'échéance inscrite est-elle toujours le 21/02/2027 ? Aucune valeur de jeton ne se lit dans ce dépôt.
+- **Action** : renouveler le jeton selon la procédure de la fiche Atlas (aucune valeur dans Git, dans le chat ni dans un ticket), puis mettre à jour la date d'échéance dans `k8s/infrastructure/monitoring/prometheus-stack/home-assistant-token-rules.yaml` : l'alerte ne s'éteint que lorsque la date déclarée a changé.
+
 ### OptioAgentVolumesNearlyFull
 - **Signal** : au moins 75 % des PVC du quota de volumes du namespace `optio` sont pris depuis 30 min : un nouvel agent ne pourra plus démarrer.
 - **Première vérification** : `get resourcequota optio-agents -n optio -o yaml` (`used`/`hard`), puis `get pvc -n optio` et `get statefulsets -n optio -l managed-by=optio`.
