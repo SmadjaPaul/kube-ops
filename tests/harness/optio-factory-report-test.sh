@@ -21,8 +21,8 @@
 # et par type d'agent, tentatives en échec comprises) ; requêtes au modèle
 # (journal de chaque tâche) ; bilan hebdomadaire (PLT-642 : échecs par cause,
 # tickets clos sur preuve, tickets revenus, une cause récurrente donne un seul
-# ticket) ; erreur d'API ; jq 1.6 ; le dépôt n'est pas
-# modifié par le test.
+# ticket, une revue réussie n'est pas un blocage) ; erreur d'API ; jq 1.6 ;
+# le dépôt n'est pas modifié par le test.
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -571,6 +571,31 @@ cases=$((cases + 1))
 # Les options du rapport par ticket ne font pas partie du bilan hebdomadaire.
 run_report --weekly --by-ticket --input "$fixture_dir/tasks-weekly.json"
 expect_rc 2 weekly-with-by-ticket
+cases=$((cases + 1))
+
+# Une revue, une correction ou une vérification réussie n'ouvre pas de PR :
+# elle n'est ni un blocage ni un motif de ticket revenu
+# (scripts/optio/triage.py:no_pr_expected).
+cat >"$tmp/revue.json" <<'JSON'
+[{"id": "r-0", "title": "[PLT-900] Une tâche réussie", "state": "completed",
+  "ticketExternalId": "PLT-900", "updatedAt": "2026-11-28T10:00:00.000Z"},
+ {"id": "r-1", "title": "[REVUE PR-2223 4a7a5a56]", "state": "needs_attention",
+  "ticketExternalId": "PLT-900", "errorMessage": "needs_attention, did not open a pull request",
+  "updatedAt": "2026-11-29T10:00:00.000Z"},
+ {"id": "r-2", "title": "[CORRIGE PR-2223 1]", "state": "needs_attention",
+  "ticketExternalId": "PLT-901", "errorMessage": "needs_attention, did not open a pull request",
+  "updatedAt": "2026-11-29T11:00:00.000Z"},
+ {"id": "r-3", "title": "[PLT-902] vérification RUNTIME", "state": "needs_attention",
+  "ticketExternalId": "PLT-902", "errorMessage": "needs_attention, did not open a pull request",
+  "updatedAt": "2026-11-29T12:00:00.000Z"}]
+JSON
+
+run_report --weekly --input "$tmp/revue.json" --hours 1000000
+expect_rc 0 weekly-revue
+expect_contains "- Tâches : 4" weekly-revue
+expect_contains "- Blocages : 0" weekly-revue
+expect_contains "- Tickets revenus : 0" weekly-revue
+expect_missing "agent arrêté sans PR" weekly-revue
 cases=$((cases + 1))
 
 # Un bilan vide : aucune section ne ment sur une absence.

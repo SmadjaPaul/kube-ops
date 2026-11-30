@@ -115,41 +115,9 @@ fixe, dans un ordre fixe.
 bash scripts/optio/factory-report.sh --weekly
 ```
 
-```markdown
-# Bilan hebdomadaire Optio — 168 h
-
-Période : 2026-11-23T08:00:00Z → 2026-11-30T08:00:00Z
-Source : API Optio — GET /api/tasks?limit=200 (lecture seule)
-
-## Résumé
-
-- Tâches : 13
-- Blocages : 12
-- Tickets clos sur preuve : 1
-- Tickets sans preuve de merge : 9
-- Tickets revenus : 2
-- Causes récurrentes : 1 (un seul ticket)
-
-## Blocages par cause
-
-| Cause | Tâches | Tickets | Récurrente |
-|---|---|---|---|
-| quota | 2 | PLT-641 | non |
-| budget de requêtes | 1 | PLT-646 | non |
-| pod en panne | 3 | PLT-640, PLT-644 | oui |
-| outil absent | 1 | PLT-643 | non |
-| agent arrêté sans PR | 1 | PLT-648 | non |
-| accès refusé | 1 | PLT-645 | non |
-| PR bloquée | 2 | PLT-642, PLT-649 | non |
-| non classée | 1 | PLT-647 | non |
-
-Une cause récurrente donne un seul ticket : les causes vues 3 fois ou plus sur la période vont dans le
-ticket unique « Factory Optio : causes d'échec récurrentes » que tient optio-triage, pas un ticket par
-tâche.
-```
-
-Le bilan liste ensuite chaque blocage (ticket, PR, cause, motif), les tickets clos sur preuve, les tickets
-sans preuve de merge et les tickets revenus.
+Le bilan donne les compteurs (tâches, blocages, tickets clos sur preuve, tickets sans preuve de merge,
+tickets revenus, causes récurrentes), le tableau des blocages par cause, puis la liste des blocages et
+des trois listes de tickets.
 
 ### Les causes
 
@@ -166,10 +134,11 @@ sans preuve de merge et les tickets revenus.
 | `non classée` | aucun motif : la tâche est comptée et montrée, jamais rangée dans une cause inventée |
 
 Les motifs sont lus dans l'`errorMessage` de la tâche, sans distinction de casse. L'ordre est fixe : le
-premier motif qui correspond gagne. Les motifs communs sont ceux d'`optio-triage`
-(`scripts/optio/triage.py`) : le bilan et le ticket unique des causes récurrentes classent un échec de la
-même façon ; le bilan y ajoute les causes qu'optio-triage ne suit pas. L'ordre a des conséquences, et
-elles sont voulues :
+premier motif qui correspond gagne. Les motifs reprennent ceux d'`optio-triage`
+(`scripts/optio/triage.py`) et y ajoutent des causes qu'il ne suit pas. Le bilan ne parle pas à la place
+du ticket des causes récurrentes : il a ses propres motifs, sa population (toute tâche bloquée, pas
+seulement les tâches mortes ou en échec) et sa fenêtre (`updatedAt`/`createdAt`, pas
+`completedAt`/`updatedAt`). L'ordre a des conséquences, et elles sont voulues :
 
 - un délai d'attente de pod qui finit par « connection refused » est une **panne de pod**, pas un accès
   refusé ;
@@ -182,13 +151,13 @@ elles sont voulues :
 - **Un ticket est clos sur preuve** quand une de ses tâches porte une PR mergée : le merge est la preuve.
   Le bilan liste aussi les tickets sans preuve de merge.
 - **Un ticket est revenu** quand une tâche réussie (terminée, ou PR mergée) est suivie d'une tâche en
-  échec, ou quand une de ses tâches porte une reprise (`(tentative N)`).
-- **Les compteurs se recouvrent** : un ticket revenu peut être clos sur preuve (un ticket mergé puis
-  repris). Le bilan donne les deux listes, pas deux découpages exclusifs.
+  échec, ou quand une de ses tâches porte une reprise (`(tentative N)`). Les compteurs se recouvrent.
+- **Une revue, une correction ou une vérification réussie n'est pas un blocage** : elle n'ouvre pas de PR
+  (`scripts/optio/triage.py`, `no_pr_expected`). Le bilan les exclut des blocages et des tickets revenus.
 - **Une cause récurrente donne un seul ticket** : une cause vue 3 fois ou plus sur la période (le seuil
-  d'`optio-triage`) porte la mention « récurrente » et va dans le ticket unique « Factory Optio : causes
-  d'échec récurrentes » que tient `optio-triage`, pas un ticket par tâche. Le même ticket suit la cause
-  d'une semaine à l'autre.
+  d'`optio-triage`) porte la mention « récurrente » et se suit dans un seul ticket, pas un ticket par
+  tâche. Le bilan ne dit pas lequel : son classement et sa population sont plus larges que ceux
+  d'`optio-triage`.
 
 ## Règles de lecture
 
@@ -214,9 +183,9 @@ elles sont voulues :
 (compteurs, liste `needs_attention`, ligne par tâche, échappement Markdown, résumé tronqué), les champs
 absents, la forme `{"tasks": [...]}`, le filtrage par période, l'appel API (une seule requête GET, aucun
 jeton dans la sortie ni dans la ligne de commande), les tableaux par ticket et par type d'agent, la lecture
-des journaux pour les requêtes au modèle, le bilan hebdomadaire (PLT-642 : échecs par cause selon la
-taxonomie d'`optio-triage`, une PR en conflit comptée comme blocage, un motif censuré avant la sortie
-brute de l'agent, tickets clos sur preuve, tickets revenus, une cause récurrente donne un seul ticket),
+des journaux pour les requêtes au modèle, le bilan hebdomadaire (PLT-642 : échecs par cause, une PR en
+conflit comptée comme blocage, un motif censuré avant la sortie brute de l'agent, tickets clos sur preuve,
+tickets revenus, une cause récurrente donne un seul ticket, une revue réussie n'est pas un blocage),
 l'erreur d'API et la compatibilité jq 1.6.
 
 ## Limites acceptées

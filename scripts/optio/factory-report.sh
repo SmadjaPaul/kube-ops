@@ -354,37 +354,37 @@ def attempt_of($title):
   ([try ($title | match("\\(tentative ([0-9]+)\\)") | .captures[0].string) catch empty] | .[0]) as $n
   | (if $n == null or $n == "" then 1 else ($n | tonumber) end);
 
-# PLT-642 : la cause d'un blocage. L'ordre est fixe : le premier motif qui
-# correspond gagne ; un motif qui ne correspond pas laisse la tâche « non
-# classée » plutôt qu'une cause inventée. Les motifs sont ceux d'optio-triage
-# (scripts/optio/triage.py) : le bilan et le ticket unique des causes
-# récurrentes comptent les mêmes échecs.
-def cause_of($reason; $checks; $conflict):
-  (if ($reason | test("usage limit|(^|[^0-9a-z])429([^0-9a-z]|$)|rate limit|too many requests|\\bquota\\b"; "i"))
-   then "quota"
-   elif ($reason | test("error_max_turns|\\bbudget\\b|request limit|request budget|turn limit"; "i"))
-   then "budget de requêtes"
-   elif ($reason | test("Timed out waiting for pod|Pod needs recovery|Pod is recovering|\\bpod\\b|container|crash|\\boom\\b|out of memory|evict|imagepullback|terminated"; "i"))
-   then "pod en panne"
-   elif ($reason | test("command not found|not installed|no such file|executable not found|unknown command"; "i"))
-   then "outil absent"
-   elif ($reason | test("did not open a pull request"; "i"))
-   then "agent arrêté sans PR"
-   elif ($reason | test("timed? ?out|timeout"; "i"))
-   then "délai dépassé"
-   elif ($reason | test("permission denied|access denied|\\bforbidden\\b|\\bunauthorized\\b|\\b401\\b|\\b403\\b|token expired|refused"; "i"))
-   then "accès refusé"
-   elif ($reason | test("\\bpr\\b|pull request|merge conflict|\\bconflict\\b|checks? failing|ci_failing|ci failing|blocked|scope hold"; "i"))
-   then "PR bloquée"
-   elif ($checks == "failing" or $checks == "conflicts" or $conflict) then "PR bloquée"
-   else "non classée" end);
+# PLT-642 : les causes et leurs motifs, dans l'ordre d'affichage. Le premier
+# motif qui correspond gagne ; un motif qui ne correspond pas laisse la tâche
+# « non classée » plutôt qu'une cause inventée. Les motifs reprennent ceux
+# d'optio-triage (scripts/optio/triage.py) et y ajoutent des causes qu'il ne
+# suit pas : le bilan ne parle pas à la place du ticket des causes récurrentes.
+def causes:
+  [["quota", "usage limit|(^|[^0-9a-z])429([^0-9a-z]|$)|rate limit|too many requests|\\bquota\\b"],
+   ["budget de requêtes", "error_max_turns|\\bbudget\\b|request limit|request budget|turn limit"],
+   ["pod en panne", "Timed out waiting for pod|Pod needs recovery|Pod is recovering|\\bpod\\b|container|crash|\\boom\\b|out of memory|evict|imagepullback|terminated"],
+   ["outil absent", "command not found|not installed|no such file|executable not found|unknown command"],
+   ["agent arrêté sans PR", "did not open a pull request"],
+   ["délai dépassé", "timed? ?out|timeout"],
+   ["accès refusé", "permission denied|access denied|\\bforbidden\\b|\\bunauthorized\\b|\\b401\\b|\\b403\\b|token expired|refused"],
+   ["PR bloquée", "\\bpr\\b|pull request|merge conflict|\\bconflict\\b|checks? failing|ci_failing|ci failing|blocked|scope hold"]];
 
-# L'ordre d'affichage des causes : celui de la consigne, « non classée » en
+def cause_of($reason; $checks; $conflict):
+  ([causes[] | select(.[1] as $p | ($reason | test($p; "i"))) | .[0]] | .[0])
+  // (if ($checks == "failing" or $checks == "conflicts" or $conflict)
+      then "PR bloquée" else "non classée" end);
+
+# L'ordre d'affichage des causes : celui de la table, « non classée » en
 # dernier.
 def cause_rank($cause):
-  (["quota", "budget de requêtes", "pod en panne", "outil absent", "agent arrêté sans PR", "délai dépassé", "accès refusé", "PR bloquée", "non classée"]
-   | index($cause)) as $i
+  ([causes[][0]] | index($cause)) as $i
   | (if $i == null then 99 else $i end);
+
+# PLT-642 : un échec de la factory. Une revue, une correction ou une
+# vérification n'ouvre pas de PR (scripts/optio/triage.py:no_pr_expected) :
+# réussie, elle n'est ni un blocage ni un motif de ticket revenu.
+def is_failure:
+  (((.state == "failed") or (.state == "needs_attention")) and (.noPr | not));
 
 # Le ticket : l'identifiant du fournisseur quand l'API le donne, sinon
 # l'identifiant du titre (« [PLT-540] … »).
@@ -455,6 +455,10 @@ def norm_task:
       conflict: (if $conflict == "true" then true else false end),
       attempt: (attempt_of($title)),
       failed: ($state == "failed"),
+      # PLT-642 : une revue, une correction ou une vérification réussie
+      # n'ouvre pas de PR (scripts/optio/triage.py:no_pr_expected).
+      noPr: (($state == "needs_attention")
+             and ($title | test("^\\[(REVUE|CORRIGE) PR-| vérification RUNTIME"))),
       tokensNum: (if $in == null or $out == null then null else ($in + $out) end),
       costNum: (if $cost == "" then null else (try ($cost | tonumber) catch null) end),
       requests: ($requests[($t.id? // "")] // null)
@@ -567,10 +571,12 @@ def task_list:
                     + " | " + .cost + " | " + .activity + " |"))
       end) + $ticket_lines) as $task_lines
 # PLT-642 : le bilan hebdomadaire. Un blocage est une tâche en échec, une
-# tâche qui attend, une PR dont les checks échouent ou une PR en conflit.
+# tâche qui attend, une PR dont les checks échouent ou une PR en conflit. Une
+# revue, une correction ou une vérification réussie n'en est pas un.
 | ([$ordered[]
-   | select((.state == "failed") or (.state == "needs_attention")
-            or (.checks == "failing") or (.checks == "conflicts") or .conflict)
+   | select((.noPr | not)
+            and ((.state == "failed") or (.state == "needs_attention")
+                 or (.checks == "failing") or (.checks == "conflicts") or .conflict))
    | . + {cause: (cause_of(.reason; .checks; .conflict))}]) as $blocked
 | ($blocked | group_by(.cause)
    | map({cause: .[0].cause, tasks: length, tickets: ([.[] | .ticket] | unique | sort),
@@ -584,17 +590,17 @@ def task_list:
    | map(sort_by([-(.epoch // 0), .title]) as $ts
         | ([$ts[1:][] | select((.state == "completed") or (.prState == "merged"))] | length) as $before
         | ([$ts[] | select(.attempt > 1)] | length) as $resumed
-        # Le motif du ticket est celui de son dernier échec, pas celui d'une
-        # reprise réussie.
-        | ([$ts[] | select((.state == "failed") or (.state == "needs_attention"))]
-           | sort_by([-(.epoch // 0), .title]) | .[0].reason) as $reason
+        # PLT-642 : le motif du ticket est celui de son dernier échec, pas
+        # celui d'une reprise réussie. Une revue, une correction ou une
+        # vérification réussie n'est pas un échec.
+        | ([$ts[] | select(.noPr | not)]) as $real
+        | ($real | map(select(is_failure)) | .[0].reason) as $reason
         | {ticket: $ts[0].ticket,
            pr: (([$ts[] | select(.prState == "merged") | .pr] | unique) | join(", ")),
            merged: ([$ts[] | select(.prState == "merged")] | length),
            attempts: ($ts | length),
            lastReason: (if $reason == null then $ts[0].reason else $reason end),
-           returned: (((($ts[0].state == "failed") or ($ts[0].state == "needs_attention"))
-                       and ($before > 0)) or ($resumed > 0))})) as $tickets
+           returned: (((($real[0] | is_failure)) and ($before > 0)) or ($resumed > 0))})) as $tickets
 | (if $weekly == true then
      (["# Bilan hebdomadaire Optio — " + ($hours | tostring) + " h",
        "",
@@ -622,8 +628,9 @@ def task_list:
                        + (if .recurring then "oui" else "non" end) + " |"))
          end)
       + ["", "Une cause récurrente donne un seul ticket : les causes vues "
-         + ($recurring_min | tostring) + " fois ou plus sur la période vont dans le ticket unique "
-         + "« Factory Optio : causes d'échec récurrentes » que tient optio-triage, pas un ticket par tâche.", ""]
+         + ($recurring_min | tostring) + " fois ou plus sur la période se suivent dans un seul "
+         + "ticket, pas un ticket par tâche. Le bilan ne parle pas à la place du ticket "
+         + "d'optio-triage : ses motifs, sa population et sa fenêtre sont plus larges.", ""]
       + ["## Blocages", ""]
       + (if ($blocked | length) == 0
          then ["Aucun blocage sur la période."]
