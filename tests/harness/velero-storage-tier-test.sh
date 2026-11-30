@@ -132,3 +132,49 @@ for res in clusters.postgresql.cnpg.io objectstores.barmancloud.cnpg.io schedule
   fi
 done
 echo "VELERO_INTERNAL_NAMESPACE_COVERAGE=PASS"
+
+# PLT-623 : les controles statiques de sauvegarde doivent voir toute application
+# deployee. Le contrat (scripts/backup-static-contract.sh) rend les domaines de
+# k8s/applications, le generateur de couverture (scripts/backup-coverage-static.py)
+# rend une racine par application (descripteur k8s/applications/<domaine>/<app>/
+# argocd-app.yaml, PLT-394). Un domaine ou une application absente de ces racines
+# disparait silencieusement du calcul des ecarts.
+# Ce controle ne fait aucun rendu (ni Helm, ni kustomize) : il ne lit que des chemins.
+
+# 1. chaque domaine de k8s/applications est rendu par le contrat
+contract_roots="$(awk '
+  /^roots=\(/ { in_roots = 1; next }
+  in_roots && /^\)/ { in_roots = 0 }
+  in_roots && $1 !~ /^#/ { print $1 }
+' "$repo_root/scripts/backup-static-contract.sh")"
+if [[ -z $contract_roots ]]; then
+  echo "BACKUP_STATIC_ROOTS=FAIL: no roots array found in scripts/backup-static-contract.sh" >&2
+  exit 1
+fi
+for domain_dir in "$repo_root"/k8s/applications/*/; do
+  domain_root="k8s/applications/$(basename "$domain_dir")"
+  if ! grep -Fxq "$domain_root" <<<"$contract_roots"; then
+    echo "BACKUP_STATIC_ROOTS=FAIL: $domain_root is not rendered by scripts/backup-static-contract.sh" >&2
+    exit 1
+  fi
+done
+echo "BACKUP_STATIC_ROOTS=PASS"
+
+# 2. chaque descripteur homelab a une racine dans le generateur de couverture
+command -v python3 >/dev/null || {
+  echo "BACKUP_COVERAGE_ROOTS=FAIL: python3 is required" >&2
+  exit 2
+}
+if ! generator_roots="$(python3 -I "$repo_root/scripts/backup-coverage-static.py" --roots)"; then
+  echo "BACKUP_COVERAGE_ROOTS=FAIL: scripts/backup-coverage-static.py --roots failed" >&2
+  exit 1
+fi
+while IFS= read -r descriptor; do
+  [[ -n $descriptor ]] || continue
+  app_root="$(dirname "${descriptor#"$repo_root"/}")"
+  if ! grep -Fxq "$app_root" <<<"$generator_roots"; then
+    echo "BACKUP_COVERAGE_ROOTS=FAIL: $app_root is not a root of scripts/backup-coverage-static.py" >&2
+    exit 1
+  fi
+done < <(find "$repo_root/k8s/applications" -mindepth 3 -maxdepth 3 -name argocd-app.yaml | LC_ALL=C sort)
+echo "BACKUP_COVERAGE_ROOTS=PASS"
