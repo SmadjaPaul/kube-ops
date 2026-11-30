@@ -153,7 +153,9 @@ seulement les tâches mortes ou en échec) et sa fenêtre (`updatedAt`/`createdA
 - **Un ticket est revenu** quand une tâche réussie (terminée, ou PR mergée) est suivie d'une tâche en
   échec, ou quand une de ses tâches porte une reprise (`(tentative N)`). Les compteurs se recouvrent.
 - **Une revue, une correction ou une vérification réussie n'est pas un blocage** : elle n'ouvre pas de PR
-  (`scripts/optio/triage.py`, `no_pr_expected`). Le bilan les exclut des blocages et des tickets revenus.
+  (`scripts/optio/triage.py`, `no_pr_expected`). Seule une tâche dont le motif est « did not open a pull
+  request » est exclue : une revue qui échoue pour un autre motif (quota, pod en panne) reste un blocage.
+  Le bilan exclut les unes des blocages et des tickets revenus.
 - **Une cause récurrente donne un seul ticket** : une cause vue 3 fois ou plus sur la période (le seuil
   d'`optio-triage`) porte la mention « récurrente » et se suit dans un seul ticket, pas un ticket par
   tâche. Le bilan ne dit pas lequel : son classement et sa population sont plus larges que ceux

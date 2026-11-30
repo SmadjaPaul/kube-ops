@@ -576,9 +576,11 @@ cases=$((cases + 1))
 # Une revue, une correction ou une vérification réussie n'ouvre pas de PR :
 # elle n'est ni un blocage ni un motif de ticket revenu
 # (scripts/optio/triage.py:no_pr_expected).
+# Une revue qui échoue pour un autre motif reste un blocage : le motif décide.
 cat >"$tmp/revue.json" <<'JSON'
 [{"id": "r-0", "title": "[PLT-900] Une tâche réussie", "state": "completed",
   "ticketExternalId": "PLT-900", "updatedAt": "2026-11-28T10:00:00.000Z"},
+ {"id": "r-4", "title": "[REVUE PR-2224 1]", "state": "needs_attention", "ticketExternalId": "PLT-903", "errorMessage": "429 Too Many Requests", "updatedAt": "2026-11-29T13:00:00.000Z"},
  {"id": "r-1", "title": "[REVUE PR-2223 4a7a5a56]", "state": "needs_attention",
   "ticketExternalId": "PLT-900", "errorMessage": "needs_attention, did not open a pull request",
   "updatedAt": "2026-11-29T10:00:00.000Z"},
@@ -592,8 +594,9 @@ JSON
 
 run_report --weekly --input "$tmp/revue.json" --hours 1000000
 expect_rc 0 weekly-revue
-expect_contains "- Tâches : 4" weekly-revue
-expect_contains "- Blocages : 0" weekly-revue
+expect_contains "- Tâches : 5" weekly-revue
+expect_contains "- Blocages : 1" weekly-revue
+expect_contains "| quota | 1 | PLT-903 | non |" weekly-revue
 expect_contains "- Tickets revenus : 0" weekly-revue
 expect_missing "agent arrêté sans PR" weekly-revue
 cases=$((cases + 1))

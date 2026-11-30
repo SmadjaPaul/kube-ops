@@ -457,8 +457,10 @@ def norm_task:
       failed: ($state == "failed"),
       # PLT-642 : une revue, une correction ou une vérification réussie
       # n'ouvre pas de PR (scripts/optio/triage.py:no_pr_expected).
+      # PLT-642 : le motif décide : seul « did not open a pull request » exclut.
       noPr: (($state == "needs_attention")
-             and ($title | test("^\\[(REVUE|CORRIGE) PR-| vérification RUNTIME"))),
+             and ($title | test("^\\[(REVUE|CORRIGE) PR-| vérification RUNTIME"))
+             and ((cause_of($reason; $checks; ($conflict == "true"))) == "agent arrêté sans PR")),
       tokensNum: (if $in == null or $out == null then null else ($in + $out) end),
       costNum: (if $cost == "" then null else (try ($cost | tonumber) catch null) end),
       requests: ($requests[($t.id? // "")] // null)
