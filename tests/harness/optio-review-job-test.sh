@@ -56,6 +56,10 @@ has "[$pod.volumes[] | keys[] | select(. != \"name\")] | all(IN(\"emptyDir\", \"
 has "[$pod.volumes[] | select(.emptyDir) | .emptyDir.sizeLimit] | all(. != null)" emptydir-limit
 has "[$pod.volumes[] | select(.configMap) | .configMap.name] == [\"review-bundle-${BSHA:0:16}\"]" bundle
 has ".metadata.annotations[\"factory.review/bundle-sha256\"] == \"$BSHA\" and ([$main.env[] | select(.name == \"FACTORY_BUNDLE_SHA256\")][0].value == \"$BSHA\")" bundle-sha
+# Contrat du lot 3 (agent-harness #147, review-job.mjs) : le pod n'a pas git ; la merge-base est la base signée
+# dans l'enveloppe, une seule valeur.
+has ".metadata.annotations[\"factory.review/merge-base\"] == \"$B\" and ([$main.env[] | select(.name == \"FACTORY_REVIEW_MERGE_BASE\")][0].value == \"$B\")" merge-base
+has "[$main.env[] | select(.name == \"FACTORY_TRUSTED_DIR\")][0].value == \"/work\" and [$main.volumeMounts[] | select(.name == \"work\")][0].mountPath == \"/work\"" bundle-dir
 has "$main.securityContext | .allowPrivilegeEscalation == false and .readOnlyRootFilesystem == true and .capabilities.drop == [\"ALL\"]" container-sc
 has "$main.resources.limits.cpu and $main.resources.limits.memory and $main.resources.requests.memory" resources
 # Données en lecture seule, aucun jeton GitHub ni variable Optio, une seule valeur lue d'un Secret.
@@ -79,6 +83,7 @@ render bad-nonce 2 --envelope "$(envelope '"nonce":"x"')"
 render malformed 2 --envelope 'FACTORY_ROLE_ENVELOPE=v1.abc'
 render short-head 2 --envelope "$(envelope)" --head abc
 render bad-bundle-sha 2 --envelope "$(envelope)" --bundle-sha256 abc
+render no-separate-merge-base 2 --envelope "$(envelope)" --merge-base "$B"
 render namespace-fixed 2 --envelope "$(envelope)" --namespace other
 render upper-repo 2 --envelope "$(envelope)" --repo SmadjaPaul/kube-ops
 jq '.pi.image = "ghcr.io/x/y:latest"' "$release" >"$tmp/release.json"
@@ -124,5 +129,18 @@ cases=$((cases + 1))
 head -c 1000001 /dev/zero | tr '\0' 'a' >"$tmp/b/pr.diff"; bundle_refused bundle-too-big
 printf 'd\n' >"$tmp/b/pr.diff"; rm "$tmp/b/task.md"; bundle_refused bundle-missing-task
 cases=$((cases + 3))
+
+# Vecteur partagé avec agent-harness (bundleDigest de review-job.mjs, tête ce75427e) : même paquet, même
+# empreinte des deux côtés. Paquet : clés exactes, task.md = « <ligne d'enveloppe>\n<consigne> ».
+mkdir -p "$tmp/v"
+printf 'diff --git a/README.md b/README.md\n+ligne\n' >"$tmp/v/pr.diff"
+printf 'FACTORY_ROLE_ENVELOPE=v1.e30.%s\nRelis la PR.\n' "$(printf 'A%.0s' $(seq 1 86))" >"$tmp/v/task.md"
+printf '# Consignes\n' >"$tmp/v/trusted-AGENTS.md"
+bash "$bundle" --dir "$tmp/v" >"$tmp/v.json"
+jq -e '.metadata.annotations["factory.review/bundle-sha256"] == "d35043d24e315b16d8542716072405a592ade8f1380682e17a0387675dc43d1d"
+  and (.data["task.md"] | test("^FACTORY_ROLE_ENVELOPE=v1\\.[^\n]*\nRelis la PR\\.\n$"))
+  and ((.data | keys) - ["pr.diff", "task.md", "trusted-AGENTS.md", "trusted-CLAUDE.md"] | length) == 0' "$tmp/v.json" >/dev/null ||
+  fail "case=shared-vector out=$(jq -c '.metadata.annotations' "$tmp/v.json")"
+cases=$((cases + 1))
 
 echo "OPTIO_REVIEW_JOB=PASS cases=$cases"

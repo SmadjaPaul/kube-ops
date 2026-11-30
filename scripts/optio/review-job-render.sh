@@ -14,6 +14,8 @@
 # Usage :
 #   bash scripts/optio/review-job-render.sh --release FILE --repo owner/nom --pr N --head SHA --base SHA
 #        --envelope LINE --bundle-sha256 HEX
+#   --base           merge-base de la PR : l'enveloppe signe base = merge-base, et le Job la reçoit dans
+#                    FACTORY_REVIEW_MERGE_BASE (le pod n'a pas git) ; une seule valeur, signée.
 #   --bundle-sha256  empreinte du paquet (scripts/optio/review-bundle-render.sh) : la ConfigMap immuable
 #                    review-bundle-<16 premiers caractères> est la seule montée. Namespace figé : factory-review.
 # Sortie : le Job en JSON (stdout). Codes : 0 rendu, 2 entrée invalide (rien n'est rendu).
@@ -81,7 +83,7 @@ jq -n --arg name "$name" --arg ns "$NAMESPACE" --arg image "$image" --arg repo "
      labels: {"app.kubernetes.io/name": "factory-review-job", "app.kubernetes.io/part-of": "factory-review",
               "factory.review/pr": $pr, "factory.review/head": $head},
      annotations: {"factory.review/repo": $repo, "factory.review/base": $base, "factory.review/nonce": $nonce,
-                   "factory.review/bundle-sha256": $bsha}},
+                   "factory.review/bundle-sha256": $bsha, "factory.review/merge-base": $base}},
    spec: {backoffLimit: 0, activeDeadlineSeconds: 1200, ttlSecondsAfterFinished: 86400,
      template: {
        metadata: {labels: {"app.kubernetes.io/name": "factory-review-job", "app.kubernetes.io/part-of": "factory-review",
@@ -101,7 +103,7 @@ jq -n --arg name "$name" --arg ns "$NAMESPACE" --arg image "$image" --arg repo "
                  {name: "FACTORY_MODEL_CAPABILITY", value: $model}, {name: "FACTORY_SHELL_POLICY", value: "forbidden"},
                  {name: "FACTORY_PROMPT_FILE", value: "/work/task.md"}, {name: "FACTORY_REVIEW_DIFF", value: "/work/pr.diff"},
                  {name: "FACTORY_TRUSTED_DIR", value: "/work"}, {name: "AGENT_WORK_DIR", value: "/work"},
-                 {name: "FACTORY_BUNDLE_SHA256", value: $bsha},
+                 {name: "FACTORY_BUNDLE_SHA256", value: $bsha}, {name: "FACTORY_REVIEW_MERGE_BASE", value: $base},
                  {name: "AGENT_OUT_DIR", value: "/tmp/agent-out"}, {name: "AGENTGATEWAY_URL", value: $gw},
                  {name: "HOME", value: "/tmp"},
                  {name: "AGENTGATEWAY_API_KEY", valueFrom: {secretKeyRef: {name: $llm, key: $llmkey}}}],

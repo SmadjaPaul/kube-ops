@@ -117,7 +117,7 @@ for ns in factory-review factory-review-control; do
     "$cw" >/dev/null 2>&1 || fail "case=clusterwide-exclusion ns=$ns"
   cases=$((cases + 1))
 done
-has '[.[].kind] | unique == ["CiliumNetworkPolicy", "Namespace", "Role", "RoleBinding", "ServiceAccount"]' kinds
+has '[.[].kind] | unique == ["CiliumNetworkPolicy", "CronJob", "Namespace", "Role", "RoleBinding", "ServiceAccount"]' kinds
 # Pod Security « restricted » sur les deux namespaces.
 has '[.[] | select(.kind == "Namespace") | .metadata.labels["pod-security.kubernetes.io/enforce"]] == ["restricted", "restricted"]' psa
 has '[.[] | select(.kind == "Namespace") | .metadata.name] | sort == ["factory-review", "factory-review-control"]' namespaces
