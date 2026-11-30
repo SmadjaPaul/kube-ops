@@ -30,7 +30,7 @@ render() { # render <cas> <rc> [arguments en plus]
   local name=$1 want=$2 rc=0
   shift 2
   bash "$script" --release "$release" --repo smadjapaul/kube-ops --pr 7 --head "$H" --base "$B" \
-    --fetch-secret review-7-fetch "$@" >"$tmp/job.json" 2>"$tmp/err" || rc=$?
+    --bundle review-7-bundle "$@" >"$tmp/job.json" 2>"$tmp/err" || rc=$?
   [ "$rc" -eq "$want" ] || fail "case=$name rc=$rc want=$want err=$(cat "$tmp/err")"
   cases=$((cases + 1))
 }
@@ -40,36 +40,30 @@ render nominal 0 --envelope "$(envelope)"
 image=$(jq -r '.pi.image' "$release")
 pod='.spec.template.spec'
 main="$pod.containers[0]"
-init="$pod.initContainers[0]"
-# Image et bundle Pi existants, épinglés : aucun nouveau runtime.
-has "[$pod.containers[], $pod.initContainers[] | .image] | all(. == \"$image\")" image
-has "$pod.containers | length == 1" one-container
+# Image Pi existante, épinglée : aucun nouveau runtime. Un seul conteneur, aucun conteneur d'initialisation.
+has "($pod.containers | length == 1) and $main.image == \"$image\"" image
+has "($pod.initContainers // []) | length == 0" no-init
 # Un pod neuf par revue, jamais relancé, borné dans le temps.
 has '.kind == "Job" and .spec.backoffLimit == 0 and .spec.activeDeadlineSeconds == 1200 and .spec.ttlSecondsAfterFinished == 86400' job
 has ".metadata.name == \"review-7-${H:0:12}-${N:0:8}\" and .metadata.namespace == \"factory-review\"" name
-# Aucun jeton Kubernetes, aucun volume partagé ni hôte, restrictions de k8s/CLAUDE.md.
+# Aucun jeton Kubernetes, aucun volume partagé ni secret ni hôte, restrictions de k8s/CLAUDE.md.
 has "$pod.automountServiceAccountToken == false and $pod.serviceAccountName == \"review-job\" and $pod.enableServiceLinks == false" sa
 has "$pod.hostNetwork == false and $pod.hostPID == false and $pod.hostIPC == false" host
 has "$pod.securityContext.runAsNonRoot == true and $pod.securityContext.fsGroupChangePolicy == \"OnRootMismatch\"" pod-sc
-has "[$pod.volumes[] | keys[] | select(. != \"name\")] | all(IN(\"emptyDir\", \"secret\"))" volumes
+has "[$pod.volumes[] | keys[] | select(. != \"name\")] | all(IN(\"emptyDir\", \"configMap\"))" volumes
 has "[$pod.volumes[] | select(.emptyDir) | .emptyDir.sizeLimit] | all(. != null)" emptydir-limit
-has "[$pod.containers[], $pod.initContainers[] | .securityContext | .allowPrivilegeEscalation == false and .readOnlyRootFilesystem == true and .capabilities.drop == [\"ALL\"]] | all" container-sc
-has "[$pod.containers[], $pod.initContainers[] | .resources.limits.cpu and .resources.limits.memory and .resources.requests.memory] | all" resources
-# Le jeton GitHub (lecture) n'est monté que dans fetch ; le conteneur de revue n'a ni jeton ni écriture.
-has "[$init.volumeMounts[] | select(.name == \"github-read\")] | length == 1" fetch-token
-has "[$main.volumeMounts[] | select(.name == \"github-read\")] | length == 0" review-no-token
-has "[$main.env[] | .name] | all(test(\"GITHUB|GH_TOKEN|OPTIO\") | not)" review-no-github-env
+has "[$pod.volumes[] | select(.configMap) | .configMap.name] == [\"review-7-bundle\"]" bundle
+has "$main.securityContext | .allowPrivilegeEscalation == false and .readOnlyRootFilesystem == true and .capabilities.drop == [\"ALL\"]" container-sc
+has "$main.resources.limits.cpu and $main.resources.limits.memory and $main.resources.requests.memory" resources
+# Données en lecture seule, aucun jeton GitHub ni variable Optio, une seule valeur lue d'un Secret.
 has "[$main.volumeMounts[] | select(.mountPath == \"/work\")][0].readOnly == true" work-read-only
+has "[$main.env[] | .name] | all(test(\"GITHUB|GH_TOKEN|OPTIO\") | not)" no-github-env
 has "[$main.env[] | select(.valueFrom)] | map(.valueFrom.secretKeyRef.name) == [\"factory-review-llm\"]" only-gateway-key
+has "($main.envFrom // []) | length == 0" no-env-from
 has "[$main.env[] | select(.name == \"FACTORY_SHELL_POLICY\")][0].value == \"forbidden\"" no-shell
 has "[$main.env[] | select(.name == \"FACTORY_AGENT_NAME\")][0].value == \"pr-reviewer\"" role
-# Diff lié au SHA : fetch vérifie HEAD, prend les consignes du commit de base, jamais de la PR.
-has "$init.command[2] | contains(\"rev-parse HEAD)\\\" = \\\"\$REVIEW_HEAD\\\"\")" head-check
-has "$init.command[2] | contains(\"\$REVIEW_BASE:\$f\")" trusted-from-base
-has "$init.command[2] | contains(\"\$REVIEW_BASE...\$REVIEW_HEAD\")" diff-range
-has "[$init.env[] | select(.name == \"REVIEW_HEAD\")][0].value == \"$H\"" head-env
-# Aucune valeur de l'enveloppe ou du dépôt n'est interpolée dans le script de fetch.
-if jq -r "$init.command[2]" "$tmp/job.json" | grep -qE "$H|$N|smadjapaul"; then fail "case=no-interpolation"; fi
+has "[$main.env[] | select(.name == \"FACTORY_TASK_ID\")][0].value == .metadata.name" task-id
+has "[$main.env[] | select(.name == \"FACTORY_REVIEW_DIFF\")][0].value == \"/work/pr.diff\"" diff
 cases=$((cases + 1))
 
 # Refus : enveloppe d'un autre rôle, d'une autre PR ou tête, modèle brut, entrées invalides.
@@ -81,11 +75,11 @@ render raw-model 2 --envelope "$(envelope '"model":"minimax-m2"')"
 render bad-nonce 2 --envelope "$(envelope '"nonce":"x"')"
 render malformed 2 --envelope 'FACTORY_ROLE_ENVELOPE=v1.abc'
 render short-head 2 --envelope "$(envelope)" --head abc
-render bad-secret-name 2 --envelope "$(envelope)" --fetch-secret 'Bad_Name'
+render bad-bundle-name 2 --envelope "$(envelope)" --bundle 'Bad_Name'
 render upper-repo 2 --envelope "$(envelope)" --repo SmadjaPaul/kube-ops
 jq '.pi.image = "ghcr.io/x/y:latest"' "$release" >"$tmp/release.json"
 rc=0; bash "$script" --release "$tmp/release.json" --repo smadjapaul/kube-ops --pr 7 --head "$H" --base "$B" \
-  --fetch-secret s --envelope "$(envelope)" >/dev/null 2>&1 || rc=$?
+  --bundle s --envelope "$(envelope)" >/dev/null 2>&1 || rc=$?
 [ "$rc" -eq 2 ] || fail "case=unpinned-image rc=$rc"; cases=$((cases + 1))
 
 echo "OPTIO_REVIEW_JOB=PASS cases=$cases"
