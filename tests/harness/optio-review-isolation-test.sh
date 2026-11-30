@@ -136,6 +136,11 @@ base; pods "$(pod "$R" iso-review 2026-12-01T00:02:00Z)" "$(pod "$W" iso-work)";
 jq '.items |= map(.creationTimestamp = "2026-11-30T23:00:00Z")' "$tmp/pvcs.json" >"$tmp/v" && mv "$tmp/v" "$tmp/pvcs.json"
 judge fresh-pod PROVEN '"status":"PROVEN"'
 base; tasks_set '(.[] | select(.id == "r1")) |= del(.startedAt)'; judge no-started-at NOT_PROVEN pod_recreated
+# Relecture 3 : dates analysées, pas comparées comme chaînes (fuseau, fraction de seconde).
+base; tasks_set '(.[] | select(.id == "r1")).startedAt = "2026-12-01T01:05:00+01:00"'; judge offset-date PROVEN '"status":"PROVEN"'
+base; tasks_set '(.[] | select(.id == "r1")).startedAt = "2026-11-30T22:30:00.000-01:00"'; judge offset-after PROVEN '"status":"PROVEN"'
+base; tasks_set '(.[] | select(.id == "r1")).startedAt = "pas une date"'; judge bad-date NOT_PROVEN pod_recreated
+base; tasks_set '(.[] | select(.id == "w1")).createdAt = "hier"'; judge bad-created NOT_PROVEN history_not_covered
 base; pod_set '(.items[0].containers[0].env) += [{name: "X", from: "secretKeyRef"}]'; judge env-secret NOT_PROVEN env_secret
 # Résumé : toute valeur ou champ hors liste est refusé.
 base; pod_set '(.items[0].containers[0].env[0]) += {value: "x"}'; judge env-value INVALID '"INVALID"'

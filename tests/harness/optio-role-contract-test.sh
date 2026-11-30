@@ -102,6 +102,7 @@ jq -n --arg h "$head" --arg bot "$bot" --argjson pr "$pr" '{number: $pr, state: 
   user: {login: $bot}, base: {ref: "main", repo: {full_name: "smadjapaul/kube-ops"}},
   head: {ref: "optio/task-1", sha: $h, repo: {full_name: "smadjapaul/kube-ops"}}}' >"$tmp/pull.json"
 echo '[{"filename":"docs/x.md","additions":1,"deletions":0,"patch":"@@ -0,0 +1 @@"}]' >"$tmp/files.json"
+jq -n --arg h "$head" '{sha: $h, truncated: false, tree: [{path: "docs/x.md", mode: "100644", type: "blob"}]}' >"$tmp/tree.json"
 jq -n --arg h "$head" '{total_count: 1, check_runs: [{id: 1, name: "v1-contract", head_sha: $h,
   status: "completed", conclusion: "success", app: {id: 15368}}]}' >"$tmp/checks.json"
 jq -n '[{type: "required_status_checks", parameters: {required_status_checks: [{context: "v1-contract", integration_id: 15368}]}}]' \
@@ -120,7 +121,8 @@ for i in 0 1 2; do
     --pull "$tmp/pull.json" --files "$tmp/files.json" --reviews "$tmp/reviews.json" --checks "$tmp/checks.json" \
     --rules "$tmp/rules.json" --review-task-id "$task" --base-sha "$base" --head-sha "$head" \
     --envelope-sha256 "$(jq -r '.envelopes.valid[0].expected.sha256' "$fixture")" \
-    --envelope-nonce "$(jq -r '.envelopes.valid[0].expected.payload.nonce' "$fixture")" >"$tmp/out" 2>&1 || rc=$?
+    --envelope-nonce "$(jq -r '.envelopes.valid[0].expected.payload.nonce' "$fixture")" \
+    --tree "$tmp/tree.json" >"$tmp/out" 2>&1 || rc=$?
   jq -e --slurpfile f "$fixture" --argjson i "$i" '.verdict == $f[0].verdicts[$i].record' "$tmp/out" >/dev/null ||
     fail "case=verdict name=$name reason=not_rebuilt out=$(cat "$tmp/out")"
   if [ "$i" -eq 0 ]; then

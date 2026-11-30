@@ -21,7 +21,8 @@ Tests : `tests/harness/optio-pi-merge-test.sh` (hors réseau, joué par `v1-cont
 | `pr-scope-check.sh` au vert, liste complète (`changed_files`) | `out_of_scope` ; chemin réservé : `owner_reserved` |
 | Dépôt dans `scope_repos` (la liste de chemins réservés est celle de kube-ops) | `scope_unknown` |
 | Aucun « mandat » (sans casse) dans le titre, la description ou un nom de fichier | `owner_reserved` |
-| Aucun fichier réservé au merge de Paul en plus de `pr-scope-check.sh`, par catégories et sans casse : tout fichier à la racine, tout `scripts/` et `tests/`, tout chemin avec un segment caché (`.agents`, `.claude`, `.codex`, `.pi`…), toute consigne d'agent (`agents*.md`, `claude*.md`) et tout fichier de dépendances à toute profondeur ; ancien chemin d'un renommage compris | `owner_reserved` |
+| Chaque chemin (ancien chemin d'un renommage compris, sans casse) est dans la **liste autorisée fermée** : `docs/**.md` (hors `docs/operations/optio-*`, `docs/decisions*`), `website/docs/**.md|.mdx`, `k8s/applications/<catégorie>/<app>/**.yaml` hors `platform`, hors segments d'outillage d'agent (`agent`, `optio`, `gateway`, `arc`, `operator`, `harness`, `factory`) et hors fichiers `kustomization`, `rbac`, `role`, `binding`, `serviceaccount`, `networkpolicy`, `policy`, `secret`, `webhook`, `crd` ; jamais un segment caché, une consigne d'agent ou « mandat ». Tout le reste est réservé à Paul | `owner_reserved` |
+| Chaque fichier présent à la tête est un fichier ordinaire non exécutable (`100644`) dans l'arbre Git de la tête (`--tree`, non tronqué) : lien symbolique, sous-module ou exécutable refusés | `file_mode` |
 | Chaque fichier a un patch lisible (sinon binaire ou trop gros) | `patch_missing` |
 | `envelope_sha256` et `envelope_nonce` du verdict = ceux enregistrés par le dispatcher (`--envelope-sha256`, `--envelope-nonce`) | `verdict_wrong_envelope` |
 | Dernière revue décisive d'un relecteur autorisé : `APPROVED` sur la tête exacte | `no_review`, `stale_review`, `review_not_approved` |
@@ -163,7 +164,7 @@ Conditions pour lever `"apply": false` (PR sur chemin réservé, merge de Paul) 
 2. Merge : dans `dispatch.sh`, après la revue publiée, lire `pulls/N`, `pulls/N/files`, `pulls/N/reviews`,
    `commits/<tête>/check-runs` et `rules/branches/main`, avec toutes les pages. Puis appeler `pi-merge.sh`
    avec `--head-sha` (tête de l'enveloppe), `--review-task-id` (tâche enregistrée), `--base-sha`
-   (`compare/<base>...<tête>`, `merge_base_commit.sha`), `--envelope-sha256` et `--envelope-nonce` (registre
+   (`compare/<base>...<tête>`, `merge_base_commit.sha`), `--tree` (`git/trees/<tête>?recursive=1`), `--envelope-sha256` et `--envelope-nonce` (registre
    nonce → tâche du dispatcher), en essai. La sortie porte `apply_allowed` : faux tant que la politique
    porte `"apply": false`. Ajouter `--apply` seulement après la levée de
    `"apply": false`, et pour un dépôt non suspendu par le coupe-circuit. Reporter `"security": true` au

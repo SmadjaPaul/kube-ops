@@ -61,7 +61,7 @@ run() { # run <cas> <rc attendu> <motif attendu> [arguments en plus]
   "$script" --repo "${REPO:-SmadjaPaul/kube-ops}" --release "$release" --policy "${POLICY:-$policy}" \
     --pull "$tmp/pull.json" --files "$tmp/files.json" --reviews "$tmp/reviews.json" \
     --checks "$tmp/checks.json" --rules "$tmp/rules.json" --review-task-id "${RTASK:-$TASK}" --base-sha "${RBASE:-$B}" \
-    --envelope-sha256 "${RESHA:-$(printf 'a%.0s' $(seq 1 64))}" --envelope-nonce "${RENONCE:-$(printf 'b%.0s' $(seq 1 32))}" "$@" >"$tmp/out" 2>"$tmp/err" || rc=$?
+    --envelope-sha256 "${RESHA:-$(printf 'a%.0s' $(seq 1 64))}" --envelope-nonce "${RENONCE:-$(printf 'b%.0s' $(seq 1 32))}" --tree "$tmp/tree.json" "$@" >"$tmp/out" 2>"$tmp/err" || rc=$?
   [ "$rc" -eq "$want" ] || fail "case=$name rc=$rc want=$want out=$(cat "$tmp/out") err=$(tr '\n' ' ' <"$tmp/err")"
   grep -qF -- "$pattern" "$tmp/out" || fail "case=$name missing=$pattern out=$(cat "$tmp/out")"
   cases=$((cases + 1))
@@ -72,6 +72,7 @@ reset() {
     base: {ref: "main", repo: {full_name: "SmadjaPaul/kube-ops"}},
     head: {ref: "optio/task-1", sha: $h, repo: {full_name: "SmadjaPaul/kube-ops"}}}' >"$tmp/pull.json"
   echo '[{"filename":"docs/x.md","additions":3,"deletions":1,"patch":"@@ -1 +1 @@"}]' >"$tmp/files.json"
+  tree_for
   jq -n --arg h "$H" '{total_count: 3, check_runs: [
     {id: 1, name: "v1-contract", head_sha: $h, status: "completed", conclusion: "success", app: {id: 15368}},
     {id: 2, name: "pr-scope-check", head_sha: $h, status: "completed", conclusion: "success", app: {id: 15368}},
@@ -80,10 +81,16 @@ reset() {
   echo "[$(review "$rev" APPROVED "$H" "Revue PASS
 $(verdict)")]" >"$tmp/reviews.json"
 }
+# Arbre Git de la tête (git/trees/<tête>?recursive=1) : chaque fichier de la PR, mode TREE_MODE (100644).
+tree_for() {
+  jq --arg h "$H" --arg mode "${TREE_MODE:-100644}" --arg type "${TREE_TYPE:-blob}" \
+    '{sha: $h, truncated: false, tree: [.[] | {path: .filename, mode: $mode, type: $type}]}' "$tmp/files.json" >"$tmp/tree.json"
+}
 files_are() { # files_are <JSON> : met aussi changed_files à jour ; patch factice si absent (sauf NOPATCH=1)
   if [ "${NOPATCH:-0}" = 1 ]; then printf '%s\n' "$1" >"$tmp/files.json"
   else jq 'map(. + {patch: (.patch // "@@ -0,0 +1 @@")})' <<<"$1" >"$tmp/files.json"; fi
   jq --argjson n "$(jq length <<<"$1")" '.changed_files = $n' "$tmp/pull.json" >"$tmp/p" && mv "$tmp/p" "$tmp/pull.json"
+  tree_for
 }
 pull_set() { jq "$1" "$tmp/pull.json" >"$tmp/p" && mv "$tmp/p" "$tmp/pull.json"; }
 checks_set() { jq "$1" "$tmp/checks.json" >"$tmp/c" && mv "$tmp/c" "$tmp/checks.json"; }
@@ -255,7 +262,27 @@ for p in AGENTS.md agents.md k8s/x/AGENTS.md x/.claude/s.md .agents/skills/a.md 
   k8s/x/Agents.MD website/package.json k8s/x/go.sum; do
   reset; files_are "[{\"filename\":\"$p\",\"additions\":1,\"deletions\":0}]"; run "reserved2-$p" 1 'owner_reserved'
 done
-reset; files_are '[{"filename":"k8s/applications/x/deployment.yaml","additions":1,"deletions":0}]'; run ordinary-path 0 '"decision":"merge"'
+reset; files_are '[{"filename":"k8s/applications/media/jellyfin/deployment.yaml","additions":1,"deletions":0}]'; run ordinary-path 0 '"decision":"merge"'
+# Relecture 3 de #2251 : liste autorisée fermée ; tout chemin trouvé mergeable par la relecture est refusé.
+for p in k8s/applications/platform/optio/kustomization.yaml k8s/applications/platform/optio/values.yaml \
+  k8s/applications/platform/agentgateway/resources.yaml k8s/optional/github-actions-arc-kube-ops/egress-networkpolicy.yaml \
+  k8s/optional/factory-review/networkpolicy.yaml k8s/applications/ai/agent-operator-access/scope.tsv \
+  k8s/applications/media/x/RBAC.yaml images/arc-ci-runner/Dockerfile vendor/sub website/scripts/build.sh \
+  docs/documentation-integrity.json pnpm-lock.yaml pyproject.toml k8s/applications/media/x/mise.toml \
+  k8s/applications/media/x/kustomization.yaml k8s/applications/media/x/networkpolicy.yaml \
+  k8s/applications/media/arc-x/deployment.yaml docs/operations/optio-x.md k8s/applications/media/x/secret.yaml; do
+  reset; files_are "[{\"filename\":\"$p\",\"additions\":1,\"deletions\":0}]"; run "allowlist-$p" 1 'owner_reserved'
+done
+reset; files_are '[{"filename":"website/docs/guide.mdx","additions":1,"deletions":0}]'; run website-doc 0 '"decision":"merge"'
+# Mode de fichier : lien symbolique, sous-module, exécutable refusés même dans la liste autorisée.
+for m in 120000:blob 160000:commit 100755:blob; do
+  reset; TREE_MODE=${m%%:*} TREE_TYPE=${m#*:} files_are '[{"filename":"docs/x.md","additions":1,"deletions":0}]'
+  run "mode-$m" 1 'file_mode'
+done
+reset; jq '.sha = "0000000000000000000000000000000000000000"' "$tmp/tree.json" >"$tmp/t" && mv "$tmp/t" "$tmp/tree.json"
+run tree-other-head 2 'invalid_input'
+reset; jq '.truncated = true' "$tmp/tree.json" >"$tmp/t" && mv "$tmp/t" "$tmp/tree.json"; run tree-truncated 2 'invalid_input'
+reset; jq '.tree = []' "$tmp/tree.json" >"$tmp/t" && mv "$tmp/t" "$tmp/tree.json"; run tree-missing-file 1 'file_mode'
 reset; files_are '[{"filename":"docs/y.md","previous_filename":".pi/x.json","additions":0,"deletions":0}]'
 run reserved-renamed-from 1 'owner_reserved'
 for t in "Mandat 50" "mandat 50" "MANDAT_50"; do reset; pull_set ".title = \"$t\""; run "mandat-$t" 1 'owner_reserved'; done

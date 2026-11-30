@@ -30,7 +30,7 @@
 #
 # Usage :
 #   bash scripts/optio/pi-merge.sh --repo OWNER/NAME --release FILE --pull FILE --files FILE
-#        --reviews FILE --checks FILE --rules FILE --review-task-id ID --base-sha SHA
+#        --reviews FILE --checks FILE --rules FILE --tree FILE --review-task-id ID --base-sha SHA
 #        [--policy FILE] [--head-sha SHA] [--apply]
 #   --review-task-id  tâche de revue créée et enregistrée par le dispatcher pour cette tête
 #   --base-sha        merge-base de la PR (API compare), égal au base_sha du verdict
@@ -41,6 +41,7 @@
 #   --reviews  API REST « pulls/N/reviews » (toutes les pages)
 #   --checks   API REST « commits/<tête>/check-runs » (objet avec total_count, toutes les pages)
 #   --rules    API REST « rules/branches/<base> »
+#   --tree     API REST « git/trees/<tête>?recursive=1 » (non tronqué) : mode de chaque fichier
 #
 # Sortie : une ligne JSON {"decision":"merge"|"refuse","repo","pr","head","security",
 #   "reasons":[{"code","detail"}],"command":[...]} sur stdout.
@@ -55,7 +56,7 @@ readonly VERDICT_MARKER='FACTORY_REVIEW_VERDICT='
 readonly RESERVED_LINE='^FAIL: (chemin|fichier) réservé '
 
 repo="" release="" policy="$script_dir/pi-merge-policy.json" pull="" files="" reviews=""
-checks="" rules="" want_head="" apply=false review_task="" base_sha="" env_sha="" env_nonce=""
+checks="" rules="" want_head="" apply=false review_task="" base_sha="" env_sha="" env_nonce="" tree=""
 
 # Entrée illisible : refus, jamais merge.
 die() {
@@ -68,14 +69,14 @@ die() {
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    --repo|--release|--policy|--pull|--files|--reviews|--checks|--rules|--head-sha|--review-task-id|--base-sha|--envelope-sha256|--envelope-nonce)
+    --repo|--release|--policy|--pull|--files|--reviews|--checks|--rules|--head-sha|--review-task-id|--base-sha|--envelope-sha256|--envelope-nonce|--tree)
       [ "$#" -ge 2 ] || die "$1 needs a value"
       case "$1" in
         --repo) repo=$2 ;; --release) release=$2 ;; --policy) policy=$2 ;;
         --pull) pull=$2 ;; --files) files=$2 ;; --reviews) reviews=$2 ;;
         --checks) checks=$2 ;; --rules) rules=$2 ;; --head-sha) want_head=$2 ;;
         --review-task-id) review_task=$2 ;; --base-sha) base_sha=$2 ;;
-        --envelope-sha256) env_sha=$2 ;; --envelope-nonce) env_nonce=$2 ;;
+        --envelope-sha256) env_sha=$2 ;; --envelope-nonce) env_nonce=$2 ;; --tree) tree=$2 ;;
       esac
       shift 2 ;;
     --apply) apply=true; shift ;;
@@ -90,10 +91,10 @@ command -v jq >/dev/null || die "jq is required"
 # Enveloppe enregistrée par le dispatcher pour cette tâche de revue (registre nonce -> tâche).
 [[ "$env_sha" =~ ^[0-9a-f]{64}$ ]] || die "--envelope-sha256 required (envelope recorded by the dispatcher)"
 [[ "$env_nonce" =~ ^[0-9a-f]{32}$ ]] || die "--envelope-nonce required (nonce recorded by the dispatcher)"
-for f in "$release" "$policy" "$pull" "$files" "$reviews" "$checks" "$rules"; do
+for f in "$release" "$policy" "$pull" "$files" "$reviews" "$checks" "$rules" "$tree"; do
   [ -n "$f" ] && [ -r "$f" ] || die "missing or unreadable input file: ${f:-<none>}"
 done
-for f in "$release" "$policy" "$pull" "$files" "$reviews" "$checks" "$rules"; do
+for f in "$release" "$policy" "$pull" "$files" "$reviews" "$checks" "$rules" "$tree"; do
   # Exactement un document : des pages concaténées ou un fichier vide sont refusés.
   jq -se 'length == 1' "$f" >/dev/null 2>&1 || die "invalid JSON (one document expected): $f"
 done
@@ -201,29 +202,51 @@ jq -r --arg head "$head" --slurpfile rules "$rules" '
 while IFS=$'\t' read -r code detail; do refuse "$code" "$detail"; done <"$work/checks.tsv"
 
 # 5. Périmètre (même conversion que pr-gate.sh : un renommage compte l'ancien chemin).
-# En plus de pr-scope-check.sh, ce script réserve à Paul, sans tenir compte de la casse, tout ce qu'il ne
-# doit jamais merger seul (liste par catégories, pas par fichiers connus) :
-#   - tout fichier à la racine du dépôt (réglages, outils, CI : mise.toml, renovate.json, .gitleaks.toml…) ;
-#   - tout scripts/ et tout tests/ (accès, contrôles, gardes et leurs tests) ;
-#   - tout chemin dont un segment commence par « . » (.agents, .claude, .codex, .pi, .github…) ;
-#   - toute consigne d'agent et tout fichier de dépendances, à toute profondeur ;
-#   - tout nom qui contient « mandat » ;
-#   - tout fichier sans patch lisible (binaire, trop gros).
+# En plus de pr-scope-check.sh, ce script ne merge que des chemins d'une LISTE AUTORISÉE fermée ; tout
+# le reste est réservé à Paul (owner_reserved). Comparaison sans casse, ancien chemin d'un renommage compris :
+#   - docs/**.md, hors docs/operations/optio-*, docs/decisions*, consignes d'agent ;
+#   - website/docs/**.md et .mdx ;
+#   - k8s/applications/<catégorie>/<app>/**.yaml|.yml pour les catégories applicatives (pas platform),
+#     hors applications et segments d'outillage d'agent (agent, optio, gateway, arc, operator, harness,
+#     factory) et hors noms de fichiers sensibles (kustomization, rbac, role, binding, serviceaccount,
+#     networkpolicy, policy, secret, externalsecret, webhook, crd).
+# Tout nom contenant « mandat » ou un segment caché est refusé même dans ces zones.
+allowed_path() { # allowed_path <chemin en minuscules>
+  local p=$1 base=${1##*/}
+  case "/$p" in */.*) return 1 ;; esac
+  case "$p" in *mandat*) return 1 ;; esac
+  case "$base" in agents*.md|claude*.md) return 1 ;; esac
+  case "$p" in
+    docs/operations/optio-*|docs/decisions*) return 1 ;;
+    docs/*.md) return 0 ;;
+    website/docs/*.md|website/docs/*.mdx) return 0 ;;
+    k8s/applications/platform/*) return 1 ;;
+    k8s/applications/*/*/*.yaml|k8s/applications/*/*/*.yml) ;;
+    *) return 1 ;;
+  esac
+  case "/$p/" in */*agent*/*|*/*optio*/*|*/*gateway*/*|*/*arc*/*|*/*operator*/*|*/*harness*/*|*/*factory*/*) return 1 ;; esac
+  case "$base" in
+    *kustomization*|*rbac*|*role*|*binding*|*serviceaccount*|*networkpolicy*|*policy*|*secret*|*webhook*|*crd*) return 1 ;;
+  esac
+  return 0
+}
 jq -r '.[] | .filename, (.previous_filename // empty)' "$files" | while IFS= read -r path; do
   lower=$(printf '%s' "$path" | tr '[:upper:]' '[:lower:]')
-  base=${lower##*/}
-  reason=""
-  case "$lower" in
-    */*) ;;
-    *) reason="fichier à la racine" ;;
-  esac
-  case "$lower" in scripts/*|tests/*) reason="scripts ou tests" ;; esac
-  case "/$lower" in */.*) reason="chemin caché (configuration d'outil ou d'agent)" ;; esac
-  case "$base" in agents*.md|claude*.md) reason="consigne d'agent" ;; esac
-  case "$base" in package.json|package-lock.json|go.mod|go.sum|requirements*.txt|*.lock) reason="dépendances" ;; esac
-  case "$lower" in *mandat*) reason="mandat" ;; esac
-  [ -z "$reason" ] || printf 'owner_reserved\t%s, merge réservé à Paul : %s\n' "$reason" "$path"
+  allowed_path "$lower" || printf 'owner_reserved\thors de la liste autorisée, merge réservé à Paul : %s\n' "$path"
 done >"$work/reserved.tsv"
+# Mode de chaque fichier présent à la tête (arbre Git de la tête, non tronqué) : fichier ordinaire non
+# exécutable seulement ; un lien symbolique (120000), un sous-module (160000) ou un exécutable est refusé.
+jq -r --slurpfile t "$tree" --arg head "$head" '
+  if ($t[0].sha != $head or $t[0].truncated != false or ($t[0].tree | type) != "array")
+  then "invalid_tree"
+  else ($t[0].tree | map({key: .path, value: {mode, type}}) | from_entries) as $m
+    | .[] | select(.status != "removed")
+    | ($m[.filename] // null) as $e
+    | if $e == null then "file_mode\tfichier absent de l arbre de la tête : \(.filename)"
+      elif $e.type != "blob" or $e.mode != "100644" then "file_mode\tmode \($e.mode) \($e.type) : \(.filename)"
+      else empty end end' "$files" >"$work/modes.tsv" || die "tree: unreadable"
+grep -qx 'invalid_tree' "$work/modes.tsv" && die "tree: head mismatch, truncated or invalid (git/trees/<head>?recursive=1)"
+cat "$work/modes.tsv" >>"$work/reserved.tsv"
 jq -r '.[] | select((.patch | type) != "string") | "patch_missing\tpatch absent (binaire ou trop gros) : \(.filename)"' \
   "$files" >>"$work/reserved.tsv"
 while IFS=$'\t' read -r code detail; do refuse "$code" "$detail"; done <"$work/reserved.tsv"

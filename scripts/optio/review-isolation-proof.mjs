@@ -94,6 +94,9 @@ function rawNonce(task) {
   }
 }
 
+// Dates analysées, jamais comparées comme chaînes (formats et fuseaux variables) ; illisible : NaN.
+const at = (value) => (typeof value === "string" ? Date.parse(value) : Number.NaN);
+
 const NOT_STARTED = new Set(["pending", "queued", "waiting_on_deps"]);
 
 export function prove({ reviewTaskId, tasks, pods, pvcs, keys, repo, now, policy = OPTIO_0264_POLICY }) {
@@ -126,7 +129,11 @@ export function prove({ reviewTaskId, tasks, pods, pvcs, keys, repo, now, policy
   if (labels["optio.network-policy"] !== policy.networkPolicy) no("network_policy", "optio.network-policy=" + labels["optio.network-policy"]);
   // Le pod relu doit être celui où la revue a tourné : pas recréé depuis.
   // Un pod neuf est créé après la tâche mais avant son démarrage : la borne est startedAt, pas createdAt.
-  if (!pod.creationTimestamp || !review.startedAt || pod.creationTimestamp > review.startedAt) {
+  // Optio remet startedAt et containerId à zéro quand il remet une tâche en file (task-service.ts:476-482) :
+  // ils désignent la dernière exécution. Le publicateur n'accepte qu'un verdict daté après startedAt.
+  const podAt = at(pod.creationTimestamp);
+  const startAt = at(review.startedAt);
+  if (!Number.isFinite(podAt) || !Number.isFinite(startAt) || podAt > startAt) {
     no("pod_recreated", "pod créé après le démarrage de la revue (ou démarrage inconnu) : ce n'est pas celui où elle a tourné");
   }
   if (pod.automountServiceAccountToken !== false) no("sa_token", "automountServiceAccountToken n'est pas false");
@@ -146,15 +153,16 @@ export function prove({ reviewTaskId, tasks, pods, pvcs, keys, repo, now, policy
     }
   }
 
-  const oldest = tasks.map((task) => task.createdAt).filter(Boolean).sort()[0];
+  const created = tasks.map((task) => at(task.createdAt));
+  const oldest = created.some((value) => !Number.isFinite(value)) ? Number.NaN : Math.min(...created);
   const claims = (pod.volumes || []).map((v) => v.claimName).filter(Boolean);
-  const starts = [pod.creationTimestamp];
+  const starts = [podAt];
   for (const claim of claims) {
     const pvc = (pvcs.items || []).find((item) => item.name === claim);
     if (!pvc) no("pvc_unknown", "PVC " + claim + " absente : historique invérifiable");
-    else starts.push(pvc.creationTimestamp);
+    else starts.push(at(pvc.creationTimestamp));
   }
-  if (!oldest || starts.some((start) => !start || start < oldest)) no("history_not_covered", "pod ou volumes plus anciens que la plus vieille tâche listée");
+  if (!Number.isFinite(oldest) || starts.some((start) => !Number.isFinite(start) || start < oldest)) no("history_not_covered", "pod ou volumes plus anciens que la plus vieille tâche listée");
 
   const set = podName.replace(/-[0-9]+$/, "");
   const sameSet = (name) => typeof name === "string" && name.replace(/-[0-9]+$/, "") === set;
