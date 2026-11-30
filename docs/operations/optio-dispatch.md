@@ -253,6 +253,10 @@ tâches créées à la main ni le triage. Retour arrière : revert du commit.
    sinon téléchargé depuis `main` par `raw.githubusercontent.com` (hors quota de l'API GitHub) ; il n'est
    téléchargé que s'il y a au moins une création à faire.
 8. **Le modèle** — `text/strong`, ou `code/frontier` si le ticket porte le label `agent:opus`.
+   PLT-607 : une tâche `code/frontier` porte `credential: secret:<OPTIO_FRONTIER_CREDENTIAL_ID>`, la clé
+   `optio-frontier` de la passerelle (UUID de la ligne privée `ANTHROPIC_API_KEY` journalisé par
+   `optio-secret-sync`, pas sa valeur). Sans UUID valide, le ticket attend (`skipped`, aucune création) :
+   la clé `optio` n'admet plus `code/frontier` (docs/operations/optio-gateway.md).
 9. **Le compte rendu** — la dernière ligne est un JSON : `{"tickets_read":n,"created":n,"reviews":n,
    "fixes":n,"retried":n,"cancelled":n,"skipped":n,"errors":n,"resumed":n,"closed":n,"notices":n}`. Une erreur d'API donne un code de retour non
    nul et n'est jamais passée en silence : le compte rendu des actions est alors affiché avec `errors` à 1.

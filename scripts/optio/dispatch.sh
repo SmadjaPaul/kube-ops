@@ -133,6 +133,7 @@ repo_url=$DEFAULT_REPO_URL
 pi_release=""
 pi_admissions='{}'
 pi_credential_id=""
+frontier_credential_id=""
 pi_proofs='{}'
 retries_unreadable=false
 
@@ -2373,13 +2374,16 @@ create_task() {
   local name=$1 prompt=$2 model=$3 repo=$4 agent_type=$5
   jq -n --arg title "$name" --arg prompt "$prompt" --arg repo "$repo" \
     --arg model "$model" --arg agent "$agent_type" --arg credential "$pi_credential_id" \
+    --arg frontier "$frontier_credential_id" \
     '{title: $title, prompt: $prompt, repoUrl: $repo, owner: "me", agentType: $agent,
       autoMerge: false, autoResume: false}
      + (if $agent == "pi" then {maxRetries: 0,
           metadata: {agentOptions: {piModel: $model, credential: ("secret:" + $credential)}}}
-        else {metadata: {agentOptions: {claudeModel: $model,
+        else {metadata: {agentOptions: ({claudeModel: $model,
                                  claudeContextWindow: "200k",
-                                 claudeEffort: "medium"}}} end)' \
+                                 claudeEffort: "medium"}
+            + (if $model == "code/frontier" and $frontier != ""
+               then {credential: ("secret:" + $frontier)} else {} end))}} end)' \
     >"$work_dir/create.json"
   if ! http_request POST "$api_url/api/tasks" "$work_dir/optio-headers" "$work_dir/create.json"; then
     api_error "Optio" "$HTTP_ERROR"
@@ -2546,6 +2550,12 @@ apply_creations() {
       add_skip "$name" "travail existant : $name"
       continue
     fi
+    if [ "$agent_type" = claude-code ] && [ "$model" = code/frontier ] \
+      && [ -z "$frontier_credential_id" ]; then
+      remove_from_plan "$section" "$name"
+      add_skip "$name" "agent:opus en attente : OPTIO_FRONTIER_CREDENTIAL_ID absent"
+      continue
+    fi
     if ! create_task "$name" "$prompt" "$model" "$repo" "$agent_type"; then
       remove_from_plan "$section" "$name"
       add_skip "$name" "création refusée par Optio : $HTTP_ERROR"
@@ -2663,10 +2673,22 @@ emit_output() {
       notices: $notices, verified: $verified}'
 }
 
+# PLT-607 : une tâche code/frontier (label agent:opus) s'authentifie avec la clé
+# `optio-frontier` de la passerelle, choisie par son credential Optio (UUID de la
+# ligne privée ANTHROPIC_API_KEY écrite par optio-secret-sync, pas sa valeur).
+# Sans UUID valide, les tickets agent:opus attendent : la clé `optio` n'admet
+# plus code/frontier.
+load_frontier_credential() {
+  local uuid='^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$'
+  frontier_credential_id="${OPTIO_FRONTIER_CREDENTIAL_ID:-}"
+  [[ "$frontier_credential_id" =~ $uuid ]] || frontier_credential_id=""
+}
+
 main() {
   parse_args "$@"
   load_no_merge_repos
   load_pi_release
+  load_frontier_credential
   check_environment
   work_dir="$(mktemp -d)"
   trap 'rm -rf "$work_dir"' EXIT

@@ -458,14 +458,28 @@ cases=$((cases + 1))
 
 # --- 2 bis. label agent:opus : le modèle code/frontier ------------------------
 
+# PLT-607 : la tâche choisit la clé `optio-frontier` par son credential Optio.
 dir="$(setup_case opus linear-one-ticket-opus.json optio-tasks-empty.json github-pulls-empty.json)"
-run_dispatch "$dir" --apply
+OPTIO_FRONTIER_CREDENTIAL_ID=00000000-0000-4000-8000-000000000007 run_dispatch "$dir" --apply
 expect_rc "$dir" 0 opus
 expect_counter "$dir" created 1 opus
 body="$(body_of "$dir" "/api/tasks")"
-jq -e '.metadata.agentOptions.claudeModel == "code/frontier"' <<<"$body" >/dev/null ||
+jq -e '.metadata.agentOptions.claudeModel == "code/frontier"
+  and .metadata.agentOptions.credential == "secret:00000000-0000-4000-8000-000000000007"' <<<"$body" >/dev/null ||
   fail "reason=unexpected_model case=opus body=$body"
 cases=$((cases + 1))
+
+# PLT-607 : sans UUID valide, le ticket agent:opus attend (aucune création).
+for bad in "" not-a-uuid; do
+  dir="$(setup_case opus-no-credential linear-one-ticket-opus.json optio-tasks-empty.json github-pulls-empty.json)"
+  OPTIO_FRONTIER_CREDENTIAL_ID="$bad" run_dispatch "$dir" --apply
+  expect_rc "$dir" 0 opus-no-credential
+  expect_counter "$dir" created 0 opus-no-credential
+  expect_posts "$dir" "/api/tasks" 0 opus-no-credential
+  jq -e '.skipped | any(.reason | test("OPTIO_FRONTIER_CREDENTIAL_ID"))' <<<"$(actions_of "$dir")" >/dev/null ||
+    fail "reason=missing_frontier_skip case=opus-no-credential actions=$(actions_of "$dir")"
+  cases=$((cases + 1))
+done
 
 # --- 2 ter. ticket assigné : aucun travail ------------------------------------
 
@@ -493,7 +507,8 @@ jq -e '.owner == "me" and .autoMerge == false and .autoResume == false' <<<"$bod
   fail "reason=unexpected_created_flags case=one-ticket-apply body=$body"
 jq -e '.metadata.agentOptions.claudeModel == "text/strong"
   and .metadata.agentOptions.claudeContextWindow == "200k"
-  and .metadata.agentOptions.claudeEffort == "medium"' <<<"$body" >/dev/null ||
+  and .metadata.agentOptions.claudeEffort == "medium"
+  and (.metadata.agentOptions | has("credential") | not)' <<<"$body" >/dev/null ||
   fail "reason=unexpected_created_options case=one-ticket-apply body=$body"
 # La consigne de code est recopiée depuis docs/operations/optio-intake.md.
 grep -Fq "Livre une seule PR dont le titre finit par (PLT-900)." <<<"$body" ||
