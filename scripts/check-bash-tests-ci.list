@@ -48,3 +48,6 @@ tests/agent-guard/kubectl-ro-in-cluster-test.sh
 tests/agent-guard/agent-memory-entry-test.sh
 tests/harness/agent-e2e-run-test.sh
 tests/harness/polyfin-backup-coverage-contract-test.sh
+# Le test qui refuse qu'un groupe disparaisse de la liste CI doit lui aussi etre joue par la
+# CI : sans lui, la liste CI peut perdre ses gardes sans que la CI vire au rouge.
+tests/harness/check-bash-tests-ci-contract-test.sh
