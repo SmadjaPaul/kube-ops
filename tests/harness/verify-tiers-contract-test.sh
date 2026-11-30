@@ -14,8 +14,10 @@
 # La liste blanche des scripts admis dans un palier statique est explicite : mettre
 # un script dans un palier exige de mettre a jour cette liste, donc une revue.
 #
+# Outils : `yq` (lu par `scripts/ci-install-tools.sh`) et `python3` (stdlib seul).
+#
 # Usage : bash tests/harness/verify-tiers-contract-test.sh
-# Codes de retour : 0 PASS, 1 FAIL, 2 BLOCKED (module python absent).
+# Codes de retour : 0 PASS, 1 FAIL, 2 BLOCKED (outil absent).
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -27,25 +29,24 @@ fail() {
   exit 1
 }
 
-python3 -I -c 'import yaml' 2>/dev/null || {
-  echo 'VERIFY_TIERS_CONTRACT_TEST=BLOCKED missing_python_module=yaml (voir docs/runbooks/agent-tooling-notes.md : PyYAML)' >&2
+command -v yq >/dev/null 2>&1 || {
+  echo 'VERIFY_TIERS_CONTRACT_TEST=BLOCKED missing_tool=yq (voir scripts/ci-install-tools.sh)' >&2
   exit 2
 }
 
 verify_file="$repo_root/verify.yaml"
 [ -f "$verify_file" ] || fail "reason=missing_verify_file path=verify.yaml"
+yq -o=json '.' "$verify_file" >"$work/verify.json" || fail "reason=unreadable_verify_yaml path=verify.yaml"
 
 # Validateur partage : le meme programme est rejoue sur des fixtures negatives
 # pour prouver qu'il refuse un verify.yaml incoherent.
 cat >"$work/validate.py" <<'PY'
-"""Valide le contrat verify.yaml de kube-ops (PLT-657)."""
+"""Valide le contrat verify.yaml de kube-ops (PLT-657), en JSON."""
 
 import json
 import os
 import re
 import sys
-
-import yaml
 
 EXPECTED_TIERS = ["P1", "P2", "P3"]
 ALLOWED_EVIDENCE = {"STATIC", "CI"}
@@ -138,7 +139,7 @@ def positive_int(value):
 
 def validate(path, repo):
     with open(path, encoding="utf-8") as handle:
-        document = yaml.safe_load(handle)
+        document = json.load(handle)
     if not isinstance(document, dict):
         error("not_a_mapping", path=path)
         return
@@ -213,12 +214,12 @@ def validate(path, repo):
 
 def main():
     if len(sys.argv) != 3:
-        print("usage: validate.py <verify.yaml> <repo_root>", file=sys.stderr)
+        print("usage: validate.py <verify.json> <repo_root>", file=sys.stderr)
         return 2
     path, repo = sys.argv[1], sys.argv[2]
     try:
         validate(path, repo)
-    except (OSError, ValueError, yaml.YAMLError) as error:
+    except (OSError, ValueError) as error:
         print(f"unreadable_verify_yaml error={error}", file=sys.stderr)
         return 1
     if errors:
@@ -226,7 +227,7 @@ def main():
             rendered = " ".join(f"{key}={value}" for key, value in detail.items())
             print(f"reason={reason} {rendered}".rstrip(), file=sys.stderr)
         return 1
-    document = yaml.safe_load(open(path, encoding="utf-8"))
+    document = json.load(open(path, encoding="utf-8"))
     steps = sum(len(tier["steps"]) for tier in document["tiers"])
     print(f"VERIFY_TIERS=PASS tiers={len(document['tiers'])} steps={steps}")
     return 0
@@ -235,28 +236,27 @@ def main():
 sys.exit(main())
 PY
 
-out="$(python3 -I "$work/validate.py" "$verify_file" "$repo_root" 2>&1)" ||
+out="$(python3 -I "$work/validate.py" "$work/verify.json" "$repo_root" 2>&1)" ||
   fail "reason=invalid_verify_yaml detail=$(tr '\n' ' ' <<<"$out")"
 echo "$out"
 
 # --- fixtures negatives : le validateur doit refuser un fichier incoherent ------
 # Elles sont derivees du fichier reel : une fixture qui ne diverge plus du
 # contrat reels ne prouverait rien.
-python3 -I - "$verify_file" "$work" <<'PY'
+python3 -I - "$work/verify.json" "$work" <<'PY'
 import copy
+import json
 import sys
 
-import yaml
-
-source, output = sys.argv[1], sys.argv[2]
-document = yaml.safe_load(open(source, encoding="utf-8"))
+document = json.load(open(sys.argv[1], encoding="utf-8"))
+output = sys.argv[2]
 
 
 def dump(name, mutate):
     broken = copy.deepcopy(document)
     mutate(broken)
-    with open(f"{output}/{name}.yaml", "w", encoding="utf-8") as handle:
-        yaml.safe_dump(broken, handle, sort_keys=False)
+    with open(f"{output}/{name}.json", "w", encoding="utf-8") as handle:
+        json.dump(broken, handle, indent=2)
 
 
 dump("overflow", lambda broken: broken["tiers"][0].update(budget_seconds=1))
@@ -267,7 +267,7 @@ PY
 
 expect_failure() { # <nom> <raison attendue>
   local name="$1" reason="$2" output
-  if output="$(python3 -I "$work/validate.py" "$work/$name.yaml" "$repo_root" 2>&1)"; then
+  if output="$(python3 -I "$work/validate.py" "$work/$name.json" "$repo_root" 2>&1)"; then
     fail "reason=fixture_accepted name=$name expected=$reason"
   fi
   grep -q "reason=$reason" <<<"$output" ||
