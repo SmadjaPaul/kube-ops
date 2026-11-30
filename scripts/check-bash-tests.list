@@ -107,3 +107,4 @@ tests/harness/verify-tiers-contract-test.sh
 tests/harness/longhorn-workspace-storageclass-contract-test.sh
 tests/harness/optio-pi-breaker-test.sh
 tests/harness/optio-review-job-test.sh
+tests/harness/optio-review-manifests-test.sh

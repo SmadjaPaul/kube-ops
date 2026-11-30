@@ -26,11 +26,12 @@ envelope() { # envelope [champ=valeur JSON]... : charge utile pr-reviewer (signa
   printf 'FACTORY_ROLE_ENVELOPE=v1.%s.%s' "$(printf '%s' "$p" | base64 | tr -d '\n=' | tr '+/' '-_')" "$SIG"
 }
 release="$repo_root/scripts/optio/pi-release.json"
+BSHA=$(printf 'c%.0s' $(seq 1 64))
 render() { # render <cas> <rc> [arguments en plus]
   local name=$1 want=$2 rc=0
   shift 2
   bash "$script" --release "$release" --repo smadjapaul/kube-ops --pr 7 --head "$H" --base "$B" \
-    --bundle review-7-bundle "$@" >"$tmp/job.json" 2>"$tmp/err" || rc=$?
+    --bundle-sha256 "$BSHA" "$@" >"$tmp/job.json" 2>"$tmp/err" || rc=$?
   [ "$rc" -eq "$want" ] || fail "case=$name rc=$rc want=$want err=$(cat "$tmp/err")"
   cases=$((cases + 1))
 }
@@ -52,7 +53,8 @@ has "$pod.hostNetwork == false and $pod.hostPID == false and $pod.hostIPC == fal
 has "$pod.securityContext.runAsNonRoot == true and $pod.securityContext.fsGroupChangePolicy == \"OnRootMismatch\"" pod-sc
 has "[$pod.volumes[] | keys[] | select(. != \"name\")] | all(IN(\"emptyDir\", \"configMap\"))" volumes
 has "[$pod.volumes[] | select(.emptyDir) | .emptyDir.sizeLimit] | all(. != null)" emptydir-limit
-has "[$pod.volumes[] | select(.configMap) | .configMap.name] == [\"review-7-bundle\"]" bundle
+has "[$pod.volumes[] | select(.configMap) | .configMap.name] == [\"review-bundle-${BSHA:0:16}\"]" bundle
+has ".metadata.annotations[\"factory.review/bundle-sha256\"] == \"$BSHA\" and ([$main.env[] | select(.name == \"FACTORY_BUNDLE_SHA256\")][0].value == \"$BSHA\")" bundle-sha
 has "$main.securityContext | .allowPrivilegeEscalation == false and .readOnlyRootFilesystem == true and .capabilities.drop == [\"ALL\"]" container-sc
 has "$main.resources.limits.cpu and $main.resources.limits.memory and $main.resources.requests.memory" resources
 # Données en lecture seule, aucun jeton GitHub ni variable Optio, une seule valeur lue d'un Secret.
@@ -75,11 +77,39 @@ render raw-model 2 --envelope "$(envelope '"model":"minimax-m2"')"
 render bad-nonce 2 --envelope "$(envelope '"nonce":"x"')"
 render malformed 2 --envelope 'FACTORY_ROLE_ENVELOPE=v1.abc'
 render short-head 2 --envelope "$(envelope)" --head abc
-render bad-bundle-name 2 --envelope "$(envelope)" --bundle 'Bad_Name'
+render bad-bundle-sha 2 --envelope "$(envelope)" --bundle-sha256 abc
+render namespace-fixed 2 --envelope "$(envelope)" --namespace other
 render upper-repo 2 --envelope "$(envelope)" --repo SmadjaPaul/kube-ops
 jq '.pi.image = "ghcr.io/x/y:latest"' "$release" >"$tmp/release.json"
 rc=0; bash "$script" --release "$tmp/release.json" --repo smadjapaul/kube-ops --pr 7 --head "$H" --base "$B" \
-  --bundle s --envelope "$(envelope)" >/dev/null 2>&1 || rc=$?
+  --bundle-sha256 "$BSHA" --envelope "$(envelope)" >/dev/null 2>&1 || rc=$?
 [ "$rc" -eq 2 ] || fail "case=unpinned-image rc=$rc"; cases=$((cases + 1))
+
+# Paquet : ConfigMap immuable, nom et annotation liés à l'empreinte du contenu, clés autorisées seulement.
+bundle="$repo_root/scripts/optio/review-bundle-render.sh"
+mkdir -p "$tmp/b"; printf 'diff --git a/x b/x\n' >"$tmp/b/pr.diff"; printf '%s\nConsigne.\n' "$(envelope)" >"$tmp/b/task.md"
+printf '# Consignes de base\n' >"$tmp/b/trusted-AGENTS.md"
+bash "$bundle" --dir "$tmp/b" >"$tmp/cm.json" || fail "case=bundle-nominal"
+jq -e '.kind == "ConfigMap" and .immutable == true and .metadata.namespace == "factory-review"
+  and (.metadata.annotations["factory.review/bundle-sha256"] | test("^[0-9a-f]{64}$"))
+  and .metadata.name == "review-bundle-" + .metadata.annotations["factory.review/bundle-sha256"][0:16]
+  and (.data | keys) == ["pr.diff", "task.md", "trusted-AGENTS.md"]' "$tmp/cm.json" >/dev/null ||
+  fail "case=bundle-shape out=$(cat "$tmp/cm.json")"
+sha=$(jq -r '.metadata.annotations["factory.review/bundle-sha256"]' "$tmp/cm.json")
+recomputed=$(jq -cS '.data' "$tmp/cm.json" | tr -d '\n' | node -e 'let s="";process.stdin.on("data",c=>s+=c).on("end",()=>console.log(require("crypto").createHash("sha256").update(s).digest("hex")))')
+[ "$sha" = "$recomputed" ] || fail "case=bundle-sha sha=$sha recomputed=$recomputed"
+printf 'autre\n' >>"$tmp/b/pr.diff"; bash "$bundle" --dir "$tmp/b" >"$tmp/cm2.json"
+[ "$(jq -r .metadata.name "$tmp/cm2.json")" != "$(jq -r .metadata.name "$tmp/cm.json")" ] || fail "case=bundle-content-changes-name"
+bundle_refused() { # bundle_refused <cas> : le dossier $tmp/b est refusé
+  if bash "$bundle" --dir "$tmp/b" >/dev/null 2>&1; then fail "case=$1 reason=accepted"; fi
+  cases=$((cases + 1))
+}
+printf 'x' >"$tmp/b/AGENTS.md"; bundle_refused bundle-extra-file; rm "$tmp/b/AGENTS.md"
+mkdir "$tmp/b/.pi"; bundle_refused bundle-subdir; rmdir "$tmp/b/.pi"
+ln -s /etc/hosts "$tmp/b/trusted-CLAUDE.md"; bundle_refused bundle-symlink; rm "$tmp/b/trusted-CLAUDE.md"
+printf '\xff\xfe' >"$tmp/b/trusted-CLAUDE.md"; bundle_refused bundle-not-utf8; rm "$tmp/b/trusted-CLAUDE.md"
+head -c 1000001 /dev/zero | tr '\0' 'a' >"$tmp/b/pr.diff"; bundle_refused bundle-too-big
+printf 'd\n' >"$tmp/b/pr.diff"; rm "$tmp/b/task.md"; bundle_refused bundle-missing-task
+cases=$((cases + 3))
 
 echo "OPTIO_REVIEW_JOB=PASS cases=$cases"

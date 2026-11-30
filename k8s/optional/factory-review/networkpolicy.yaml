@@ -1,0 +1,52 @@
+# PLT-676 : refus par défaut dans les deux namespaces (endpointSelector {} : Cilium applique une
+# direction dès qu'une règle sélectionne le pod pour elle). Aucune entrée n'est permise.
+# Pods de revue : DNS et Agentgateway seulement, aucun accès à GitHub ni à l'API Kubernetes.
+# Runner : DNS, API Kubernetes et GitHub (récupérer le dépôt, publier la revue).
+# Agentgateway doit aussi accepter l'entrée depuis factory-review : PR du lot 4.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: factory-review-baseline
+  namespace: factory-review
+spec:
+  endpointSelector: {}
+  ingress:
+    - fromEndpoints:
+        - matchLabels: {factory.review/no-ingress: "true"}
+  egress:
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: kube-system, k8s:k8s-app: kube-dns}
+      toPorts:
+        - ports: [{port: "53", protocol: UDP}, {port: "53", protocol: TCP}]
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: agentgateway, app: agentgateway}
+      toPorts:
+        - ports: [{port: "4000", protocol: TCP}]
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: factory-review-control-baseline
+  namespace: factory-review-control
+spec:
+  endpointSelector: {}
+  ingress:
+    - fromEndpoints:
+        - matchLabels: {factory.review/no-ingress: "true"}
+  egress:
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: kube-system, k8s:k8s-app: kube-dns}
+      toPorts:
+        - ports: [{port: "53", protocol: UDP}, {port: "53", protocol: TCP}]
+          rules:
+            dns:
+              - matchPattern: "*"
+    - toEntities: [kube-apiserver]
+      toPorts:
+        - ports: [{port: "6443", protocol: TCP}, {port: "443", protocol: TCP}]
+    - toFQDNs:
+        - matchName: github.com
+        - matchName: api.github.com
+        - matchName: codeload.github.com
+      toPorts:
+        - ports: [{port: "443", protocol: TCP}]

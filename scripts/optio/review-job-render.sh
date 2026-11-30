@@ -13,7 +13,9 @@
 #
 # Usage :
 #   bash scripts/optio/review-job-render.sh --release FILE --repo owner/nom --pr N --head SHA --base SHA
-#        --envelope LINE --bundle NOM_DE_CONFIGMAP [--namespace factory-review]
+#        --envelope LINE --bundle-sha256 HEX
+#   --bundle-sha256  empreinte du paquet (scripts/optio/review-bundle-render.sh) : la ConfigMap immuable
+#                    review-bundle-<16 premiers caractères> est la seule montée. Namespace figé : factory-review.
 # Sortie : le Job en JSON (stdout). Codes : 0 rendu, 2 entrée invalide (rien n'est rendu).
 set -euo pipefail
 
@@ -27,14 +29,15 @@ readonly UID_GID=1001
 
 die() { echo "optio-review-job-render: $*" >&2; exit 2; }
 
-release="" repo="" pr="" head="" base="" envelope="" bundle="" namespace=factory-review
+release="" repo="" pr="" head="" base="" envelope="" bundle_sha=""
+readonly NAMESPACE=factory-review
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    --release|--repo|--pr|--head|--base|--envelope|--bundle|--namespace)
+    --release|--repo|--pr|--head|--base|--envelope|--bundle-sha256)
       [ "$#" -ge 2 ] || die "$1 needs a value"
       case "$1" in
         --release) release=$2 ;; --repo) repo=$2 ;; --pr) pr=$2 ;; --head) head=$2 ;; --base) base=$2 ;;
-        --envelope) envelope=$2 ;; --bundle) bundle=$2 ;; --namespace) namespace=$2 ;;
+        --envelope) envelope=$2 ;; --bundle-sha256) bundle_sha=$2 ;;
       esac
       shift 2 ;;
     *) die "unknown argument $1" ;;
@@ -46,8 +49,8 @@ command -v jq >/dev/null || die "jq is required"
 [[ "$pr" =~ ^[1-9][0-9]{0,6}$ ]] || die "--pr must be a positive integer"
 [[ "$head" =~ ^[0-9a-f]{40}$ ]] || die "--head must be a full SHA"
 [[ "$base" =~ ^[0-9a-f]{40}$ ]] || die "--base must be a full SHA"
-[[ "$bundle" =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]] || die "--bundle must be a DNS label"
-[[ "$namespace" =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]] || die "--namespace must be a DNS label"
+[[ "$bundle_sha" =~ ^[0-9a-f]{64}$ ]] || die "--bundle-sha256 must be a sha256 (64 hex)"
+bundle="review-bundle-${bundle_sha:0:16}"
 # Pas de répétition {1,4096} : la limite des regex POSIX (RE_DUP_MAX, 255) la rendrait invalide.
 [[ "$envelope" =~ ^FACTORY_ROLE_ENVELOPE=v1\.([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]+)$ ]] || die "--envelope malformed"
 body=${BASH_REMATCH[1]}
@@ -69,7 +72,7 @@ image=$(jq -er '.pi.image | strings | select(test("^[a-z0-9][a-z0-9.:/_-]+@sha25
   die "release: pinned pi.image required"
 
 name="review-${pr}-${head:0:12}-${nonce:0:8}"
-jq -n --arg name "$name" --arg ns "$namespace" --arg image "$image" --arg repo "$repo" \
+jq -n --arg name "$name" --arg ns "$NAMESPACE" --arg image "$image" --arg repo "$repo" --arg bsha "$bundle_sha" \
   --arg pr "$pr" --arg head "$head" --arg base "$base" --arg model "$model" --arg nonce "$nonce" \
   --arg bundle "$bundle" --arg gw "$GATEWAY_URL" --arg llm "$LLM_SECRET" --arg llmkey "$LLM_KEY" \
   --argjson cmd "$REVIEW_COMMAND" --argjson uid "$UID_GID" '
@@ -77,7 +80,8 @@ jq -n --arg name "$name" --arg ns "$namespace" --arg image "$image" --arg repo "
    metadata: {name: $name, namespace: $ns,
      labels: {"app.kubernetes.io/name": "factory-review-job", "app.kubernetes.io/part-of": "factory-review",
               "factory.review/pr": $pr, "factory.review/head": $head},
-     annotations: {"factory.review/repo": $repo, "factory.review/base": $base, "factory.review/nonce": $nonce}},
+     annotations: {"factory.review/repo": $repo, "factory.review/base": $base, "factory.review/nonce": $nonce,
+                   "factory.review/bundle-sha256": $bsha}},
    spec: {backoffLimit: 0, activeDeadlineSeconds: 1200, ttlSecondsAfterFinished: 86400,
      template: {
        metadata: {labels: {"app.kubernetes.io/name": "factory-review-job", "app.kubernetes.io/part-of": "factory-review",
@@ -94,6 +98,7 @@ jq -n --arg name "$name" --arg ns "$namespace" --arg image "$image" --arg repo "
                  {name: "FACTORY_MODEL_CAPABILITY", value: $model}, {name: "FACTORY_SHELL_POLICY", value: "forbidden"},
                  {name: "FACTORY_PROMPT_FILE", value: "/work/task.md"}, {name: "FACTORY_REVIEW_DIFF", value: "/work/pr.diff"},
                  {name: "FACTORY_TRUSTED_DIR", value: "/work"}, {name: "AGENT_WORK_DIR", value: "/work"},
+                 {name: "FACTORY_BUNDLE_SHA256", value: $bsha},
                  {name: "AGENT_OUT_DIR", value: "/tmp/agent-out"}, {name: "AGENTGATEWAY_URL", value: $gw},
                  {name: "HOME", value: "/tmp"},
                  {name: "AGENTGATEWAY_API_KEY", valueFrom: {secretKeyRef: {name: $llm, key: $llmkey}}}],
