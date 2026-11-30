@@ -695,7 +695,7 @@ class Triage:
                 copy["description"] = (issue.get("description") or "") + "\n\nDépôt: kube-ops"
             probes.append(copy)
         return {k: v for k, v in self.select(probes).items()
-                if v.startswith("zone interdite") and not v.endswith(": ha-config")}
+                if v.startswith("zone interdite")}
 
     def ask_model(self, instructions, batch, zones, room):
         payload = {"date": self.now.date().isoformat(), "places_disponibles": room,

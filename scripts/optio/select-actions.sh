@@ -42,7 +42,6 @@
 #   - la ligne « Dépôt: <nom> » est cherchée ligne par ligne, avec un nom de la
 #     liste ALLOWED_REPOS : une mention dans une autre phrase ne vaut pas la
 #     ligne, et deux dépôts différents écartent le ticket ;
-#   - la zone « ha-config » ne s'applique pas à un ticket du dépôt ha-config ;
 #   - un ticket éligible mais sans place libre n'est ni créé ni écarté : il sera
 #     repris au passage suivant ;
 #   - les places libres se partagent : d'abord les revues et corrections
@@ -59,26 +58,12 @@
 # Codes de retour : 0 succès, 2 usage ou entrée invalide.
 set -euo pipefail
 
-# Zones interdites de l'étape 2 de docs/operations/optio-intake.md, reprises
-# telles quelles. Chaque entrée est "<terme de la consigne>|<motif de recherche>" :
-# le motif est une expression régulière insensible à la casse, cherchée dans le
-# titre et la description du ticket.
+# Seule exclusion par le texte (décision de Paul du 30/11) : un ticket qui demande un apply
+# OpenTofu ou Terraform sur le serveur (Proxmox ou Talos). Entrée "<terme>|<motif>" : le
+# motif, tout ce qui suit le premier « | », est une expression régulière insensible à la
+# casse, cherchée dans le titre et la description. Les deux mots doivent être présents.
 readonly FORBIDDEN_ZONES=(
-  'Talos|talos'
-  'Proxmox|proxmox'
-  'UniFi|unifi'
-  'ha-config|ha-config'
-  'factory-platform|factory-platform'
-  'une décision|décision'
-  'une charte|charte'
-  'policies/|policies/'
-  'AGENTS.md|agents\.md'
-  'CLAUDE.md|claude\.md'
-  'CODEOWNERS|codeowners'
-  'un ruleset|ruleset'
-  '.github/workflows|\.github/workflows'
-  'des secrets|secret'
-  'une suppression de données|suppression de données'
+  'apply Proxmox ou Talos|^(?=[\s\S]*(proxmox|talos))(?=[\s\S]*(\bapply\b|terraform|opentofu|\btofu\b))'
 )
 
 # Dépôts qu'un ticket peut désigner par sa ligne « Dépôt: <nom> ».
@@ -158,7 +143,7 @@ esac
 jq . "$linear_file" >/dev/null 2>&1 || die "invalid JSON in --linear file: $linear_file"
 jq . "$work_file" >/dev/null 2>&1 || die "invalid JSON in --work file: $work_file"
 
-forbidden_json="$(printf '%s\n' "${FORBIDDEN_ZONES[@]}" | jq -Rn '[inputs | split("|") | {term: .[0], pattern: .[1]}]')"
+forbidden_json="$(printf '%s\n' "${FORBIDDEN_ZONES[@]}" | jq -Rn '[inputs | split("|") | {term: .[0], pattern: (.[1:] | join("|"))}]')"
 
 allowed_json="$(printf '%s\n' "${ALLOWED_REPOS[@]}" | jq -Rn '[inputs]')"
 if [ "$repos_given" = false ]; then
@@ -358,7 +343,7 @@ def norm_work:
    | ($labels_lc | index("différé")) as $deferred
    | ($i.description | repo_names) as $repos
    | ($repos[0] // "") as $repo
-   | ([$zones[] | select((. == "ha-config" and $repo == "ha-config") | not)]) as $blocking
+   | $zones as $blocking
    | (if $i.assigned then {reason: "assigné"}
       elif ($open | length) > 0 then
         {reason: ("bloqué par un ticket non terminé : " + ($open | join(", ")))}

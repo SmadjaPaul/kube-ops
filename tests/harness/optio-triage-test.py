@@ -153,7 +153,7 @@ class TriageTest(unittest.TestCase):
         self.assertEqual([], world.writes)
 
     def test_verdicts_outside_the_rules_are_rejected(self):
-        world = World([issue("PLT-1", description="Changer Talos."), issue("PLT-2"),
+        world = World([issue("PLT-1", description="Apply Talos."), issue("PLT-2"),
                        issue("PLT-3", description="x\nDépôt: website")])
         self.run_pass(world, [
             {"id": "PLT-1", "verdict": "take", "repo": "kube-ops"},
@@ -232,7 +232,7 @@ class TriageTest(unittest.TestCase):
 
     def test_split_cannot_smuggle_a_forbidden_zone(self):
         world = World([issue("PLT-1")])
-        parts = [{"title": "Lot", "repo": "kube-ops", "description": "Lire le secret."}] * 2
+        parts = [{"title": "Lot", "repo": "kube-ops", "description": "Apply Talos."}] * 2
         self.run_pass(world, [{"id": "PLT-1", "verdict": "split", "subtickets": parts}])
         self.assertEqual(["commentCreate"], self.names(world))
 

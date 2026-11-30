@@ -159,7 +159,7 @@
           {
             "identifier": "PLT-923",
             "title": "Reprise du graphique de latence",
-            "description": "Dépôt: kube-ops\n\nModifier ha-config.\n",
+            "description": "Dépôt: kube-ops\n\nApply Talos.\n",
             "priority": 2,
             "createdAt": "2026-01-01T00:00:00.000Z",
             "url": "https://linear.app/boule/issue/PLT-923",
@@ -178,7 +178,7 @@
           {
             "identifier": "PLT-924",
             "title": "Reprise du graphique de latence",
-            "description": "Dépôt: ha-config\n\nChanger un secret.\n",
+            "description": "Dépôt: ha-config\n\nPlan terraform Proxmox.\n",
             "priority": 2,
             "createdAt": "2026-01-01T00:00:00.000Z",
             "url": "https://linear.app/boule/issue/PLT-924",
@@ -197,7 +197,7 @@
           {
             "identifier": "PLT-925",
             "title": "Reprise du graphique de latence",
-            "description": "Dépôt: homelab-infra\n\nRéglage Proxmox.\n",
+            "description": "Dépôt: homelab-infra\n\nRéglage Proxmox par tofu apply.\n",
             "priority": 2,
             "createdAt": "2026-01-01T00:00:00.000Z",
             "url": "https://linear.app/boule/issue/PLT-925",
@@ -290,15 +290,15 @@
       },
       {
         "id": "PLT-923",
-        "reason": "zone interdite citée : ha-config", "rule": "zone interdite", "motif": "ha-config"
+        "reason": "zone interdite citée : apply Proxmox ou Talos", "rule": "zone interdite", "motif": "apply Proxmox ou Talos"
       },
       {
         "id": "PLT-924",
-        "reason": "zone interdite citée : des secrets", "rule": "zone interdite", "motif": "des secrets"
+        "reason": "zone interdite citée : apply Proxmox ou Talos", "rule": "zone interdite", "motif": "apply Proxmox ou Talos"
       },
       {
         "id": "PLT-925",
-        "reason": "zone interdite citée : Proxmox", "rule": "zone interdite", "motif": "Proxmox"
+        "reason": "zone interdite citée : apply Proxmox ou Talos", "rule": "zone interdite", "motif": "apply Proxmox ou Talos"
       }
     ]
   }
