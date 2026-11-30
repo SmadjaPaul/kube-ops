@@ -291,6 +291,18 @@ while IFS=$'\t' read -r kind code detail; do
   esac
 done <"$work/verdict.tsv"
 
+# Verdict lu dans la dernière revue décisive d un relecteur autorisé, reconstruit tel quel
+# (null si absent, multiple ou illisible) : sortie de contrôle, comparée au contrat partagé.
+jq -c --slurpfile p "$policy" --arg marker "$VERDICT_MARKER" '
+  ([$p[0].reviewers[] | ascii_downcase]) as $rev
+  | [.[] | select(((.user.login | ascii_downcase) as $l | $rev | index($l)) != null)
+         | select(.state | IN("APPROVED", "CHANGES_REQUESTED", "DISMISSED"))]
+  | sort_by(.submitted_at // "", .id // 0) | last
+  | if . == null then null
+    else [(.body // "") | split("\n")[] | sub("\r$"; "") | select(startswith($marker))]
+      | if length == 1 then (.[0] | ltrimstr($marker) | fromjson? // null) else null end end
+' "$reviews" >"$work/verdict.json" 2>/dev/null || echo null >"$work/verdict.json"
+
 method=$(jq -r '.merge_method' "$policy")
 command_json=$(jq -cn --arg r "$repo" --arg n "$number" --arg s "$head" --arg m "$method" \
   '["gh", "api", "-X", "PUT", "repos/\($r)/pulls/\($n)/merge", "-f", "sha=\($s)", "-f", "merge_method=\($m)"]')
@@ -303,9 +315,10 @@ emit() { # emit <décision> [objet JSON fusionné]
   jq -cn --arg d "$1" --arg repo "$repo" --argjson pr "$number" --arg head "$head" \
     --argjson sec "$security" --arg reviewer "$reviewer" --argjson cmd "$command_json" \
     --argjson extra "$extra" --slurpfile reasons "$work/reasons.ndjson" \
+    --slurpfile verdict "$work/verdict.json" \
     '{decision: $d, repo: $repo, pr: $pr, head: $head, security: $sec,
       reviewer: (if $reviewer == "" then null else $reviewer end),
-      reasons: $reasons, command: $cmd} + $extra'
+      reasons: $reasons, verdict: $verdict[0], command: $cmd} + $extra'
 }
 
 if [ "$decision" != merge ]; then

@@ -42,6 +42,23 @@ hors des chemins réservés listés (d'où `scope_repos` limité à kube-ops) ; 
 lit toutes les pages ; fichiers et checks sont contrôlés par `changed_files` et `total_count`). Chaque fichier
 d'entrée doit contenir exactement un document JSON.
 
+## Contrat partagé avec agent-harness
+
+`tests/fixtures/optio-roles-v1.json` est la copie à l'identique de `factory/contracts/optio-roles-v1.json`
+(agent-harness#139, contrat `factory.optio-roles/v1` : une clé publique, une horloge fixe, 5 enveloppes
+valides, 12 invalides avec leur raison, 3 verdicts, aucune clé privée). `tests/harness/optio-role-contract-test.sh`
+vérifie, hors réseau :
+
+- le hachage du fichier (une mise à jour du contrat exige de recopier le fichier et le hachage) ;
+- `scripts/optio/role-envelope.mjs verify` : 5 acceptées avec la même charge utile et la même empreinte,
+  12 refusées avec la raison exacte du contrat ;
+- `role-envelope.mjs sign` (le signataire du dispatcher, clé jetable) : son enveloppe passe la même
+  vérification, et échoue sous une autre clé ou pour une autre tâche ;
+- `pi-merge.sh` : le verdict publié dans la revue est reconstruit champ pour champ (`verdict` de la sortie),
+  seule l'approbation est mergeable.
+
+Le contrat peut encore bouger tant que agent-harness#137 n'est pas relue : recopier alors le fichier.
+
 ## Chaîne de preuve
 
 Le verdict a un seul format : `factory.review-verdict/v1`, défini par agent-harness
