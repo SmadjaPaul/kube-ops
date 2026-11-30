@@ -4,12 +4,17 @@ kind: PrometheusRule
 metadata:
   name: pg-shared-homelab-dump-alerts
   namespace: databases
+  # PLT-630: label exige par le ruleSelector du Prometheus, sans lui les
+  # regles ci-dessous ne sont jamais chargees.
+  labels:
+    release: kube-prometheus-stack
 spec:
   groups:
     - name: pg-shared-homelab-dump.rules
       rules:
         - alert: PgSharedHomelabDumpFailed
           annotations:
+            runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#pgsharedhomelabdumpfailed
             summary: Logical dump of pg-shared-homelab failed.
             description: >-
               Job {{ $labels.job_name }} of CronJob pg-shared-homelab-dump has failed.
@@ -21,6 +26,7 @@ spec:
             severity: warning
         - alert: PgSharedHomelabDumpStale
           annotations:
+            runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#pgsharedhomelabdumpstale
             summary: No successful logical dump of pg-shared-homelab for 36 hours.
             description: >-
               The last successful run of CronJob pg-shared-homelab-dump is older than 36 h

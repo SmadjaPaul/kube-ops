@@ -150,6 +150,9 @@ metadata:
   name: ha-mcp-token-rotate-alerts
   namespace: home-assistant
   labels:
+    # PLT-630: label exige par le ruleSelector du Prometheus, sans lui les
+    # regles ci-dessous ne sont jamais chargees.
+    release: kube-prometheus-stack
     app.kubernetes.io/name: ha-mcp-token-rotate
     app.kubernetes.io/instance: ha-mcp
 spec:
@@ -158,6 +161,7 @@ spec:
       rules:
         - alert: HaMcpTokenRotateFailed
           annotations:
+            runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#hamcptokenrotatefailed
             summary: Rotation of the ha-mcp Home Assistant token failed.
             description: >-
               Job {{ $labels.job_name }} of CronJob ha-mcp-token-rotate has failed.
@@ -169,6 +173,7 @@ spec:
             severity: warning
         - alert: HaMcpTokenRotateStale
           annotations:
+            runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#hamcptokenrotatestale
             summary: No successful ha-mcp token rotation for 15 days.
             description: >-
               The last successful run of CronJob ha-mcp-token-rotate is older than 15 days
