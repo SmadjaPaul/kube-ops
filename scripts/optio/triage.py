@@ -84,7 +84,7 @@ CAUSES = (
     ("agent arrêté sans PR", re.compile(r"did not open a pull request", re.I)),
     ("délai dépassé", re.compile(r"timed? ?out|timeout", re.I)),
 )
-MAX_BODY_READS = 20
+MAX_BODY_READS = 20  # anonymous GitHub reads per pass (60 per hour for the whole egress address)
 # PLT-533: hourly supervisor, same pod and credentials. The model stays without tools and picks verdicts from
 # a closed list that this script checks and applies.
 MAX_MODEL_CALLS = 2  # per pass: one triage batch, one supervisor batch
@@ -94,7 +94,6 @@ REJUDGE_MIN = dt.timedelta(hours=24)  # an empty queue judges a put-aside ticket
 RECURRING_TITLE = "Factory Optio : causes d'échec récurrentes"
 RECURRING_WINDOW = dt.timedelta(days=7)
 RECURRING_MIN = 3  # occurrences of one cause in the window
-RECURRING_KEY = re.compile(r"<!-- optio-recurrent:([0-9a-f]+) -->")  # anonymous GitHub reads per pass (60 per hour for the whole egress address)
 
 ISSUES_QUERY = """query OptioTriage($after: String) {
   issues(first: 25, after: $after, filter: { team: { key: { in: ["PLT", "PRD"] } },
