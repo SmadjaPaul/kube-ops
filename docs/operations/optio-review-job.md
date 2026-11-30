@@ -17,10 +17,11 @@ désactivé : aucun appelant, aucun manifeste synchronisé par Argo, aucun secre
 
 | Lot | Contenu | État |
 |---|---|---|
-| 1 | `scripts/optio/review-job-render.sh` : rendu du Job d'une revue, testé | cette PR |
-| 2 | `k8s/optional/factory-review/` : deux namespaces, comptes de service, RBAC, CiliumNetworkPolicy, CronJob `review-runner` suspendu ; décisions du runner testées, essai par défaut | PR suivante |
+| 1 | `scripts/optio/review-job-render.sh` : rendu du Job d'une revue, testé | #2248 |
+| 2 | `k8s/optional/factory-review/` (dormant) : deux namespaces en Pod Security `restricted`, comptes de service sans jeton, Role du runner, CiliumNetworkPolicy en refus par défaut ; paquet en ConfigMap immuable liée à son empreinte (`review-bundle-render.sh`), namespace du Job figé | cette PR |
+| 2b | CronJob `review-runner` suspendu (jeton projeté explicite), décisions du runner testées (choix des PR, paquet, publication, preuve du Job), essai par défaut | PR suivante |
 | 3 | agent-harness : entrée `review-job.mjs` du rôle `pr-reviewer` dans l'image Pi existante (lit `/work`, écrit une ligne `FACTORY_REVIEW_VERDICT`) | agent-harness, lot PLT-672 |
-| 4 | clé Agentgateway des revues (générée dans le cluster, comme `optio-pi-key.yaml`) | PR agentgateway, merge de Paul |
+| 4 | clé Agentgateway des revues (générée dans le cluster, comme `optio-pi-key.yaml`) et entrée d'Agentgateway depuis `factory-review` | PR agentgateway, merge de Paul |
 | 5 | activation : chemin `k8s/optional/factory-review` dans un ApplicationSet, CronJob non suspendu | PR de Paul, après les gestes |
 
 ## Job d'une revue (lot 1)
@@ -33,20 +34,62 @@ dépôt et à `contents: read`. Il vérifie `head` et dépose dans une ConfigMap
 - `trusted-AGENTS.md`, `trusted-CLAUDE.md` : lus au commit de base. Les fichiers de consignes de la PR
   (`AGENTS.md`, `CLAUDE.md`, `.pi/`, `.claude/`, `.agents/`) n'y figurent que comme lignes du diff.
 
-Au-delà de 1 Mio, la revue n'a pas lieu (une PR de la factory fait 400 lignes et 15 fichiers au plus).
+`scripts/optio/review-bundle-render.sh` en fait une ConfigMap `immutable: true` de `factory-review` : clés
+autorisées seulement (fichiers ordinaires, ni lien ni sous-dossier), texte UTF-8, 1 000 000 octets au plus
+(au-delà, pas de revue). Le dossier source ne peut pas être un lien symbolique ; le contenu passe par des
+fichiers, jamais par la ligne de commande. L'empreinte est le sha256 des lignes `<clé>\0<sha256 du contenu>`,
+clés triées, jointes par un saut de ligne : elle se recalcule sans dépendre d'un encodeur JSON. Le nom vaut
+`review-bundle-<16 premiers caractères>`. Le Job reçoit l'empreinte (`--bundle-sha256`, annotation et
+`FACTORY_BUNDLE_SHA256`) et monte ce nom : un contenu différent porte un autre nom, et une ConfigMap immuable
+ne change pas. Avant usage, le runner relit la ConfigMap créée et vérifie `immutable: true` et l'empreinte
+recalculée ; l'entrée `review-job.mjs` recalcule l'empreinte des fichiers de `/work` et s'arrête si elle
+diffère de `FACTORY_BUNDLE_SHA256` (lots 2b et 3).
 
-`review-job-render.sh` rend, sans appel réseau, le Job qui monte ce paquet. Le runner vérifie la signature
+`review-job-render.sh` rend, sans appel réseau, le Job qui monte ce paquet, toujours dans `factory-review`
+(namespace figé). Le runner vérifie la signature
 de l'enveloppe avant l'appel ; le script contrôle que l'enveloppe désigne ce dépôt, cette PR, cette tête et
 cette base.
 
 - Image : `pi.image` de `pi-release.json`, épinglée par digest. Aucun nouveau runtime.
-- Pod : un conteneur, ServiceAccount `review-job` sans RBAC, `automountServiceAccountToken: false`, aucun
+- Pod : un conteneur, `dnsConfig` `ndots: 1` (noms résolus tels quels, compatibles avec les règles DNS
+  exactes), ServiceAccount `review-job` sans RBAC, `automountServiceAccountToken: false`, aucun
   lien de service, pas d'hôte, non root, racine en lecture seule. Volumes : la ConfigMap du paquet en lecture
   seule et un `emptyDir` borné. `backoffLimit: 0`, 20 minutes au plus, suppression après 24 h.
 - Conteneur `review` : rôle `pr-reviewer`, shell interdit, aucune variable GitHub ni Optio, aucun `envFrom`.
   Seule valeur lue d'un Secret : la clé Agentgateway des revues (`factory-review-llm`).
 
-Tests : `tests/harness/optio-review-job-test.sh` (hors réseau).
+Tests : `tests/harness/optio-review-job-test.sh` (Job et paquet) et `tests/harness/optio-review-manifests-test.sh`
+(manifestes dormants), hors réseau.
+
+## Manifestes dormants (lot 2)
+
+`k8s/optional/factory-review/` n'est visé par aucun ApplicationSet (le test le vérifie) :
+
+- deux namespaces, Pod Security `restricted` (enforce, audit, warn) ;
+- ServiceAccounts `review-job` et `review-runner`, `automountServiceAccountToken: false` ; le CronJob du
+  runner montera un jeton projeté explicite (lot 2b) ;
+- Role `review-runner` dans `factory-review` seulement : `create`/`get`/`list`/`watch` sur `jobs`,
+  `create`/`get` sur `configmaps`, lecture des `pods` et `get` sur `pods/log` ; ni Secrets, ni suppression, ni
+  modification ;
+- CiliumNetworkPolicy `endpointSelector: {}` dans chaque namespace, aucune entrée. Les pods de revue ne
+  sortent que vers le DNS (nom d'Agentgateway seulement) et Agentgateway. Le runner sort vers le DNS (trois
+  noms GitHub seulement), l'API Kubernetes, et `github.com`, `api.github.com`, `codeload.github.com` en 443 ;
+- les règles DNS sont des noms exacts ; les pods du namespace utilisent `ndots: 1` (le Job de revue dès
+  maintenant, le CronJob du runner au lot 2b) pour qu'aucun essai par domaine de recherche ne soit refusé ;
+- les deux namespaces sont exclus de la politique clusterwide `clusterwide-dns-kubeapi`
+  (`k8s/infrastructure/network/policies/clusterwide/allow-cluster-essentials.yaml`, chemin réservé), qui
+  donnerait sinon 10.0.0.0/8, l'API Kubernetes et le DNS « * » par addition. `allow-gateway-http` reste
+  additif (entrée host et ingress en 80/443) : les pods de revue n'écoutent sur aucun port.
+
+## Préalables à l'activation (lot 5)
+
+- Admission : le Role du runner peut créer n'importe quel Job dans `factory-review`. Pod Security
+  `restricted` borne les privilèges, mais pas l'image, le ServiceAccount ni les volumes. Avant activation,
+  une ValidatingAdmissionPolicy (ou une règle Kyverno en Deny) limite les Jobs de ce namespace à l'image
+  `pi.image`, au ServiceAccount `review-job`, sans jeton, aux volumes ConfigMap `review-bundle-*` et
+  `emptyDir`, et à la seule variable lue du Secret `factory-review-llm`.
+- Projet Argo : le projet des applications accepte des destinations « * ». L'Application qui portera ce
+  dossier doit vivre dans un projet limité aux namespaces `factory-review` et `factory-review-control`.
 
 ## Gestes du propriétaire
 

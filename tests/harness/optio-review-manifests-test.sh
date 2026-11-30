@@ -1,0 +1,144 @@
+#!/usr/bin/env bash
+# PLT-676 : manifestes dormants de l'option B (k8s/optional/factory-review), hors réseau.
+set -euo pipefail
+
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+dir="$repo_root/k8s/optional/factory-review"
+for tool in kustomize yq jq; do
+  command -v "$tool" >/dev/null || { echo "OPTIO_REVIEW_MANIFESTS=BLOCKED reason=${tool}_required"; exit 2; }
+done
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+fail() { echo "OPTIO_REVIEW_MANIFESTS=FAIL $*" >&2; exit 1; }
+cases=0
+for list in check-bash-tests.list check-bash-tests-ci.list; do
+  grep -qx 'tests/harness/optio-review-manifests-test.sh' "$repo_root/scripts/$list" || fail "reason=not_listed list=$list"
+done
+
+kustomize build "$dir" | yq -o=json eval-all '[.]' - >"$tmp/all.json"
+has() { jq -e "$1" "$tmp/all.json" >/dev/null || fail "case=$2"; cases=$((cases + 1)); }
+
+# Dormant : aucun fichier du dépôt, hors ce dossier, ne mène au dossier :
+#   - fichiers YAML, JSON et tout fichier nommé « kustomization* » (sans tenir compte de la casse ni de
+#     l'extension) : chaque chaîne est décodée (yq, jq), docs/ compris ;
+#   - une chaîne qui contient « factory-review » est refusée, sauf les deux valeurs d'exclusion de la
+#     politique clusterwide ;
+#   - dans une Application ou un ApplicationSet (seuls à accepter des globs), un motif est développé
+#     (accolades comprises) et refusé s'il couvre k8s/optional/factory-review ;
+#   - un fichier illisible est jugé sur son texte brut ;
+#   - un lien symbolique qui mène dans le dossier est refusé, où qu'il soit.
+# Le jugement des chaînes est fait par node, sans eval ni développement par le shell.
+# shellcheck disable=SC2016  # script de sh -c : ses variables s'étendent dans sh, pas ici
+dormant_scan() { # dormant_scan <racine> : écrit les références trouvées
+  local root=$1
+  (cd "$root" && find . -path ./.git -prune -o -path ./node_modules -prune -o -path ./k8s/optional/factory-review -prune \
+    -o \( -name '*.yaml' -o -name '*.yml' -o -name '*.json' -o -iname 'kustomization*' \) -type f -print0 |
+    xargs -0 -n 200 sh -c '
+      for f; do
+        case "$f" in
+          *.json) out=$(jq -c "(.kind? // \"\") as \$k | .. | strings | {k: \$k, v: .}" "$f" 2>/dev/null) ;;
+          *) out=$(yq -o=json -I0 "(.kind // \"\") as \$k | .. | select(tag == \"!!str\") | {\"k\": \$k, \"v\": .}" "$f" 2>/dev/null) ;;
+        esac && parsed=1 || parsed=0
+        if [ "$parsed" = 1 ]; then
+          printf "%s\n" "$out" | sed "s|^|$f\t|"
+        elif grep -q factory-review "$f"; then printf "%s\tUNPARSED\n" "$f"; fi
+      done' sh) |
+  grep -E 'factory-review|UNPARSED|"k":"(ApplicationSet|Application)".*[*?[{]' |
+  node -e '
+    const cw = "./k8s/infrastructure/network/policies/clusterwide/allow-cluster-essentials.yaml";
+    const target = "k8s/optional/factory-review";
+    // Développement des accolades {a,b} (imbriquées), puis motif glob -> regex (* et ** traversent « / »).
+    const expand = (p) => {
+      const m = /\{([^{}]*)\}/.exec(p);
+      return m ? m[1].split(",").flatMap((alt) => expand(p.slice(0, m.index) + alt + p.slice(m.index + m[0].length))) : [p];
+    };
+    const toRe = (g) => new RegExp("^(\\./)?" + g.replace(/[.+^$()|\\]/g, "\\$&").replace(/\*+/g, ".*").replace(/\?/g, ".") + "(/.*)?$");
+    const out = [];
+    for (const raw of require("fs").readFileSync(0, "utf8").split("\n").filter(Boolean)) {
+      const tab = raw.indexOf("\t"), file = raw.slice(0, tab), rest = raw.slice(tab + 1);
+      if (rest === "UNPARSED") { out.push(file + " (illisible)"); continue; }
+      let k, v;
+      try { ({ k, v } = JSON.parse(rest)); } catch { out.push(file + " (illisible)"); continue; }
+      if (v.includes("factory-review")) {
+        if (file === cw && (v === "factory-review" || v === "factory-review-control")) continue;
+        out.push(file + ": " + v); continue;
+      }
+      // Un chemin ne contient ni espace, ni guillemet, ni deux-points (sinon : JSON ou texte, pas un motif).
+      if ((k === "ApplicationSet" || k === "Application") && /[*?[{]/.test(v) && !/[\s":]/.test(v)) {
+        let hit = false;
+        for (const g of expand(v)) { try { if (toRe(g).test(target)) hit = true; } catch { hit = true; } }
+        if (hit) out.push(file + ": glob " + v);
+      }
+    }
+    if (out.length) console.log(out.join("\n"));'
+  # Liens symboliques vers le dossier (ou vers un parent qui le contient).
+  (cd "$root" && find . -path ./.git -prune -o -type l -print) | while IFS= read -r link; do
+    real=$(cd "$root" && node -e 'try { console.log(require("fs").realpathSync(process.argv[1])) } catch { console.log("") }' "$link")
+    dir=$(cd "$root" && node -e 'console.log(require("path").resolve("k8s/optional/factory-review"))')
+    case "$real/" in "$dir"/*|"${dir%/factory-review}/") printf '%s: lien vers %s\n' "$link" "$real" ;; esac
+    case "$dir/" in "$real"/*) [ -n "$real" ] && printf '%s: lien vers un parent %s\n' "$link" "$real" ;; esac
+  done
+}
+refs=$(dormant_scan "$repo_root")
+[ -z "$refs" ] || fail "case=dormant refs=$(printf '%s' "$refs" | tr '\n' ' ')"
+cases=$((cases + 1))
+# Auto-tests : référence directe, dans docs/, par échappement YAML, par glob.
+mkdir -p "$tmp/fake/k8s/applications/x" "$tmp/fake/docs/zz"
+for body in 'resources: ["../../../optional/factory-review"]' 'resources: ["../../../optional/f\x61ctory-review"]' \
+  '{kind: ApplicationSet, spec: {generators: [{git: {directories: [{path: "k8s/optional/factory-*"}]}}]}}'; do
+  printf '%s\n' "$body" >"$tmp/fake/k8s/applications/x/kustomization.yaml"
+  [ -n "$(dormant_scan "$tmp/fake")" ] || fail "case=dormant-self-test body=$body"
+  cases=$((cases + 1))
+done
+rm "$tmp/fake/k8s/applications/x/kustomization.yaml"
+printf 'resources: ["../../k8s/optional/factory-review"]\n' >"$tmp/fake/docs/zz/kustomization.yaml"
+[ -n "$(dormant_scan "$tmp/fake")" ] || fail "case=dormant-self-test-docs"
+cases=$((cases + 1))
+rm "$tmp/fake/docs/zz/kustomization.yaml"
+# Relecture de #2253 : fichier sans extension, glob à accolades, lien symbolique.
+printf 'resources: ["../../../optional/factory-review"]\n' >"$tmp/fake/k8s/applications/x/Kustomization"
+[ -n "$(dormant_scan "$tmp/fake")" ] || fail "case=dormant-self-test-no-extension"
+rm "$tmp/fake/k8s/applications/x/Kustomization"
+printf '{kind: ApplicationSet, spec: {generators: [{git: {directories: [{path: "k8s/optional/{factory,x}-review"}]}}]}}\n' \
+  >"$tmp/fake/k8s/applications/x/appset.yaml"
+[ -n "$(dormant_scan "$tmp/fake")" ] || fail "case=dormant-self-test-braces"
+rm "$tmp/fake/k8s/applications/x/appset.yaml"
+mkdir -p "$tmp/fake/k8s/optional/factory-review"
+ln -s ../k8s/optional/factory-review "$tmp/fake/docs/link"
+[ -n "$(dormant_scan "$tmp/fake")" ] || fail "case=dormant-self-test-symlink"
+rm "$tmp/fake/docs/link"
+[ -z "$(dormant_scan "$tmp/fake")" ] || fail "case=dormant-self-test-clean out=$(dormant_scan "$tmp/fake")"
+cases=$((cases + 4))
+# Politique clusterwide : les deux namespaces exclus de clusterwide-dns-kubeapi (10.0.0.0/8, API, DNS « * »).
+cw="$repo_root/k8s/infrastructure/network/policies/clusterwide/allow-cluster-essentials.yaml"
+for ns in factory-review factory-review-control; do
+  yq -e "select(.metadata.name == \"clusterwide-dns-kubeapi\") | .spec.endpointSelector.matchExpressions[]
+    | select(.key == \"k8s:io.kubernetes.pod.namespace\" and .operator == \"NotIn\") | .values[] | select(. == \"$ns\")" \
+    "$cw" >/dev/null 2>&1 || fail "case=clusterwide-exclusion ns=$ns"
+  cases=$((cases + 1))
+done
+has '[.[].kind] | unique == ["CiliumNetworkPolicy", "Namespace", "Role", "RoleBinding", "ServiceAccount"]' kinds
+# Pod Security « restricted » sur les deux namespaces.
+has '[.[] | select(.kind == "Namespace") | .metadata.labels["pod-security.kubernetes.io/enforce"]] == ["restricted", "restricted"]' psa
+has '[.[] | select(.kind == "Namespace") | .metadata.name] | sort == ["factory-review", "factory-review-control"]' namespaces
+# Comptes de service : aucun jeton monté par défaut.
+has '[.[] | select(.kind == "ServiceAccount") | .automountServiceAccountToken] | all(. == false)' sa-no-token
+# Runner : droits bornés dans factory-review, aucun sur les Secrets, aucune suppression ni modification.
+has '[.[] | select(.kind == "Role")] | length == 1 and .[0].metadata.namespace == "factory-review"' one-role
+has '[.[] | select(.kind == "Role") | .rules[] | .resources[]] | index("secrets") == null' no-secrets
+has '[.[] | select(.kind == "Role") | .rules[] | .verbs[]] | all(IN("create", "get", "list", "watch"))' verbs
+has '[.[] | select(.kind == "Role") | .rules[] | select(.resources | index("pods/log")) | .verbs] == [["get"]]' pods-log
+has '[.[] | select(.kind == "RoleBinding") | .subjects] == [[{"kind": "ServiceAccount", "name": "review-runner", "namespace": "factory-review-control"}]]' binding
+# Réseau : refus par défaut dans les deux namespaces ; pods de revue vers DNS et Agentgateway seulement.
+has '[.[] | select(.kind == "CiliumNetworkPolicy") | select(.spec.endpointSelector == {}) | .metadata.namespace] | sort == ["factory-review", "factory-review-control"]' default-deny
+has '[.[] | select(.kind == "CiliumNetworkPolicy" and .metadata.namespace == "factory-review") | .spec.egress[]
+      | keys] | all(. == ["toEndpoints", "toPorts"])' review-egress-endpoints-only
+has '[.[] | select(.kind == "CiliumNetworkPolicy" and .metadata.namespace == "factory-review") | .spec.egress[]
+      | .toEndpoints[].matchLabels["k8s:io.kubernetes.pod.namespace"]] | sort == ["agentgateway", "kube-system"]' review-egress-targets
+has '[.[] | select(.kind == "CiliumNetworkPolicy") | .spec.ingress[] | .fromEndpoints[].matchLabels] | all(. == {"factory.review/no-ingress": "true"})' no-ingress
+# DNS limité aux noms utiles : jamais « * ».
+has '[.[] | select(.kind == "CiliumNetworkPolicy") | .spec.egress[] | .toPorts[]? | .rules.dns[]? | .matchPattern] | all(. == null)' dns-no-pattern
+has '[.[] | select(.kind == "CiliumNetworkPolicy" and .metadata.namespace == "factory-review") | .spec.egress[] | .toPorts[]? | .rules.dns[]? | .matchName] == ["agentgateway.agentgateway.svc.cluster.local"]' review-dns
+has '[.[] | select(.kind == "CiliumNetworkPolicy" and .metadata.namespace == "factory-review-control") | .spec.egress[] | .toPorts[]? | .rules.dns[]? | .matchName] | sort == ["api.github.com", "codeload.github.com", "github.com"]' runner-dns
+
+echo "OPTIO_REVIEW_MANIFESTS=PASS cases=$cases"
