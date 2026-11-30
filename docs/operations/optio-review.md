@@ -21,6 +21,16 @@ déclenche pas (constaté le 26/11 : PR mergées sans revue), alors que le merge
 
 Une PR mise en brouillon attend une personne. Une PR corrigée après un refus n'est pas relue automatiquement.
 
+## Ce que la CI joue
+
+Le check requis `v1-contract` lance `npm run check`. Depuis PLT-624, ce script joue aussi la liste CI
+`scripts/check-bash-tests-ci.list` : les onze tests `tests/harness/optio-*-test.sh`. Une CI verte prouve
+donc le contrat de ces tests, et pas seulement les sous-checks npm.
+
+Le contrôle `scripts/check-bash-tests-ci-contract.sh` refuse une entrée de cette liste absente de
+`scripts/check-bash-tests.list` (la porte locale, `just check`) ou inexistante : la CI ne peut pas jouer un
+test que la porte locale ignore, ni un fichier absent du dépôt.
+
 ## Check `pr-scope-check`
 
 `.github/workflows/pr-scope-check.yaml` (`pull_request_target` : code et script de la base, jamais de la PR) appelle
