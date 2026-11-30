@@ -13,6 +13,9 @@ tests/harness/optio-pr-gate-test.sh
 tests/harness/optio-pr-scope-check-test.sh
 tests/harness/optio-select-actions-test.sh
 tests/harness/optio-triage-test.sh
+# PLT-658 : le jeton de tache (.optio-run-token) doit rester hors du depot et
+# la consigne de tache doit en interdire l'usage : la CI joue ce contrat.
+tests/harness/optio-run-token-ignore-test.sh
 # Rejeu du cache de rendu sur incident reseau temporaire (chart Helm telecharge en 500
 # depuis GitHub) : sans ce contrat, une CI peut devenir rouge sur un incident externe
 # sans cause dans le diff.
