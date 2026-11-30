@@ -194,6 +194,77 @@ class TriageTest(unittest.TestCase):
         self.run_pass(again)
         self.assertEqual(0, self.summary["model_calls"])
 
+    def test_empty_queue_judges_a_put_aside_ticket_again(self):
+        # PLT-533: an old marker without tag was never judged again; with an empty queue it is, after 24 h.
+        marker = {"body": f"optio-triage [{triage.content_hash(issue('PLT-1'))}] écarté : ancien format",
+                  "createdAt": OLD}
+        world = World([issue("PLT-1", comments={"nodes": [marker]})])
+        self.run_pass(world, [{"id": "PLT-1", "verdict": "later", "reason": "x"}])
+        self.assertEqual(1, self.summary["model_calls"])
+        self.assertIn("file vide : 1 ticket(s) écarté(s) rejugé(s)", self.output)
+        # A ticket in the queue: nothing is judged again.
+        queued = issue("PLT-5", labels=["wip:optio"], description="x\nDépôt: kube-ops")
+        self.run_pass(World([issue("PLT-1", comments={"nodes": [marker]}), queued]))
+        self.assertEqual(0, self.summary["model_calls"])
+        # A marker of less than 24 h: nothing either.
+        fresh = dict(marker, createdAt="2026-11-27T01:00:00.000Z")
+        self.run_pass(World([issue("PLT-1", comments={"nodes": [fresh]})]))
+        self.assertEqual(0, self.summary["model_calls"])
+
+    STOP = {"body": "optio-dispatch, blocage PLT-1 t1 : tâche Optio en échec, 2 reprises déjà faites. "
+                    "Le dispatch ne fera plus rien seul : geste humain attendu.", "createdAt": OLD}
+
+    def test_supervisor_judges_a_blocked_ticket_once(self):
+        world = World([issue("PLT-1", labels=["wip:optio"], comments={"nodes": [self.STOP]})])
+        verdict = {"id": "PLT-1", "verdict": "block", "category": "decision", "reason": "r", "action": "Choisir."}
+        self.run_pass(world, [verdict])
+        self.assertEqual(1, self.summary["model_calls"])
+        self.assertIn("superviseur de la factory", (self.dir / "argv").read_text())
+        self.assertIn('"blocage": "optio-dispatch, blocage PLT-1', (self.dir / "stdin").read_text())
+        self.assertEqual([("id-PLT-1", "l-Needs-operator"), ("id-PLT-1", "l-Attend:décision")], self.labelled(world))
+        body = world.writes[-1][1]["input"]["body"]
+        again = World([issue("PLT-1", labels=["wip:optio"], comments={"nodes": [
+            self.STOP, {"body": body, "createdAt": "2026-11-27T11:00:00.000Z"}]})])
+        self.run_pass(again)
+        self.assertEqual((0, []), (self.summary["model_calls"], again.writes))
+
+    def test_supervisor_cannot_take_a_blocked_ticket(self):
+        world = World([issue("PLT-1", labels=["wip:optio"], comments={"nodes": [self.STOP]})])
+        self.run_pass(world, [{"id": "PLT-1", "verdict": "take", "repo": "kube-ops"}])
+        self.assertEqual(["commentCreate"], self.names(world))
+        self.assertEqual(1, self.summary["rejected"])
+
+    def test_model_calls_are_bounded_per_pass(self):
+        run = triage.Triage(triage.parse_args([]), self.env, World([]).http, NOW)
+        run.counts["model_calls"] = triage.MAX_MODEL_CALLS
+        with self.assertRaises(triage.TriageError):
+            run.ask_model("consigne", [], {}, 0)
+        self.assertEqual(4, triage.MAX_SUPERVISE)
+
+    def test_recurring_causes_go_to_one_ticket_created_then_updated(self):
+        def failed(n, day):
+            return {"id": f"t{n}", "title": f"[PLT-{n}] x", "state": "failed", "agentType": "pi",
+                    "errorMessage": "provider rejected (429) Agent stderr: token=SECRET-log",
+                    "completedAt": f"2026-11-{day}T10:00:00.000Z"}
+        tasks = [failed(1, 25), failed(2, 26), failed(3, 27), failed(4, 10)]
+        world = World([], tasks=tasks)
+        self.run_pass(world)
+        self.assertEqual(["issueCreate"], self.names(world))
+        created = world.writes[0][1]["input"]
+        self.assertEqual(triage.RECURRING_TITLE, created["title"])
+        self.assertIn("| quota du modèle (429) | 3 | 2026-11-27 10:00 UTC |", created["description"])
+        self.assertEqual(["l-Needs-operator"], created["labelIds"])
+        self.assertNotIn("SECRET", created["description"])
+        ticket = issue("PLT-50", title=triage.RECURRING_TITLE, description=created["description"],
+                       labels=["Needs-operator"])
+        same = World([ticket], tasks=tasks)
+        self.run_pass(same)
+        self.assertEqual([], same.writes)
+        more = World([ticket], tasks=tasks + [failed(5, 27)])
+        self.run_pass(more)
+        self.assertEqual(["issueUpdate"], self.names(more))
+        self.assertIn("| 4 |", more.writes[0][1]["input"]["description"])
+
     def test_full_queue_costs_no_model_call(self):
         queued = [issue(f"PLT-{n}", labels=["wip:optio"], description="x\nDépôt: kube-ops") for n in range(10, 12)]
         world = World(queued + [issue("PLT-1")])
