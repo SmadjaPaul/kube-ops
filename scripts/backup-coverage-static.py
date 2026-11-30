@@ -48,7 +48,10 @@ APP_SOURCE_EXPR = 'select(.kind == "Application") | .spec.source.path // ""'
 
 def yaml_module():
     """PyYAML is imported lazily: the root discovery must work without it."""
-    import yaml
+    try:
+        import yaml
+    except ImportError:
+        raise SystemExit('PyYAML is required to read the rendered manifests')
     return yaml
 
 
