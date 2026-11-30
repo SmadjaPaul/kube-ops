@@ -301,6 +301,7 @@ setup_case() {
   cp "$fixture_dir/optio-events-empty.json" "$dir/optio-events.json"
   printf '{"total_count":0,"check_runs":[]}\n' >"$dir/github-check-runs.json"
   printf '{"statuses":[]}\n' >"$dir/github-status.json"
+  printf '[]\n' >"$dir/github-reviews.json"
   : >"$dir/calls.log"
   : >"$dir/argv.log"
   : >"$dir/headers.log"
@@ -312,6 +313,7 @@ setup_case() {
   # Les routes sont ordonnées : /retry et /cancel avant /api/tasks.
   {
     printf '%s\n' 'POST https://api.linear.app/graphql linear.json'
+    printf '%s\n' 'GET /reviews?per_page= github-reviews.json'
     printf '%s\n' 'GET https://api.github.com/repos/smadjapaul/kube-ops/pulls github-pulls.json'
     printf '%s\n' 'GET /check-runs?per_page= github-check-runs.json'
     printf '%s\n' 'GET /status?per_page= github-status.json'
@@ -1945,6 +1947,31 @@ expect_counter "$dir" reviews 0 draft-reviewed
 expect_counter "$dir" notices 0 draft-reviewed
 cases=$((cases + 1))
 
+# D-2026-11-30-05 : les consignes qui peuvent merger réservent le merge à Paul ; la
+# consigne de code ouvre la PR sur un chemin réservé et la laisse en brouillon.
+for case_ in '/puis :/,/ouvre pas de PR\./|ouvre la PR. Son merge est réservé à Paul' \
+  '/puis :/,/ouvre pas de PR\./|la PR reste en brouillon à la fin, sans gh pr ready' \
+  '/^ *Consigne REVUE :/,/^ *>>>/|changes an agent guard rail' \
+  '/^ *Consigne REVUE :/,/^ *>>>/|carries a MANDAT' \
+  '/^ *Consigne REVUE :/,/^ *>>>/|its merge is reserved for Paul, whatever the checks say: never merge it' \
+  '/^ *Consigne CORRECTION :/,/^ *>>>/|never run gh pr ready or gh pr merge' \
+  '/^Consigne AUTRE-DEPOT :/,/^>>>/|un garde-fou d'"'"'agent ou un MANDAT' \
+  '/^Consigne REPRISE :/,/^>>>/|un garde-fou d'"'"'agent ou un MANDAT'; do
+  text="$(sed -n "${case_%%|*}p" "$intake" | tr '\n' ' ' | tr -s ' ')"
+  grep -Fq "${case_#*|}" <<<"$text" || fail "reason=missing_owner_merge_consigne passage=${case_%%|*}"
+done
+cases=$((cases + 1))
+
+# Aucune phrase de la consigne de code ne demande « gh pr ready » sans l'exception réservée.
+ready_sentences="$(awk '/puis :$/ && !seen { on = 1; seen = 1 } on { print } on && /ouvre pas de PR\./ { exit }' "$intake" |
+  tr '\n' ' ' | tr -s ' ' |
+  sed 's/\. /.\n/g' | grep -F 'gh pr ready' | grep -vF 'sans gh pr ready' || true)"
+[[ -n "$ready_sentences" ]] || fail "reason=ready_sentence_not_found"
+if grep -vF 'sauf chemin réservé' <<<"$ready_sentences" >&2; then
+  fail "reason=ready_without_reserved_exception"
+fi
+cases=$((cases + 1))
+
 # Chaque consigne de code porte le budget, la PR brouillon et la limite de sous-agents.
 for passage in '/puis :/,/ouvre pas de PR\./' '/^Consigne AUTRE-DEPOT :/,/^>>>/' '/^Consigne SANS-MERGE :/,/^>>>/'; do
   text="$(sed -n "${passage}p" "$intake" | tr '\n' ' ' | tr -s ' ')"
@@ -2306,6 +2333,20 @@ for variant in "refused 0 $scope_red" 'other 1 run(2; "v1-contract"; "failure")'
   done
 done
 
+# Brouillon refusé par le seul périmètre, tâche finie : un seul avis sur le ticket.
+dir="$(setup_case scope-draft-one-notice linear-empty.json optio-tasks-empty.json github-pulls-new-head.json)"
+jq 'map(.draft = true)' "$dir/github-pulls.json" >"$dir/pulls.tmp"
+mv "$dir/pulls.tmp" "$dir/github-pulls.json"
+write_tasks "$dir" "[task(\"s1\"; \"[PLT-552] travail\"; \"pr_opened\") | with_pr(42) | .prChecksStatus = \"failing\"]"
+followup "$dir" started none "" 42
+check_runs "$dir" "[$scope_red]"
+run_dispatch "$dir" --apply
+expect_rc "$dir" 0 scope-draft-one-notice
+expect_counter "$dir" notices 1 scope-draft-one-notice
+expect_posts "$dir" "/api/tasks" 0 scope-draft-one-notice
+grep -hq 'PR laissée en brouillon' "$dir"/body.* || fail "reason=missing_single_draft_notice"
+cases=$((cases + 1))
+
 # PLT-542 : une PR mise en brouillon par la revue de sa tête actuelle reçoit une correction.
 # refused_case <nom> <checks> <corrections> <brouillon> [tâches en plus] [tête relue]
 refused_case() {
@@ -2340,6 +2381,41 @@ refused_case refused-ceiling "$green" 0 true "$(fix_at 1 01:00)$(fix_at 2 01:30)
 refused_case refused-scope "[$scope_red]" 0 true
 # Brouillon sans revue de la tête actuelle : travail inachevé, pas un refus.
 refused_case refused-stale-head "$green" 0 true "" cccc3333
+
+# PR retirée par Paul (brouillon qu'il a revu) : aucune correction, même avec la revue finie,
+# un autre check en échec ou le check de périmètre pas encore rejoué.
+# owner_case <nom> <revues JSON ou « 403 »> <checks> <corrections>
+owner_case() {
+  local name=$1
+  dir="$(setup_case "$name" linear-empty.json optio-tasks-empty.json github-pulls-new-head.json)"
+  jq 'map(.draft = true)' "$dir/github-pulls.json" >"$dir/pulls.tmp"
+  mv "$dir/pulls.tmp" "$dir/github-pulls.json"
+  if [ "$2" = 403 ]; then
+    printf '403\n' >"$dir/github-reviews.json.status"
+  else
+    printf '%s\n' "$2" >"$dir/github-reviews.json"
+  fi
+  write_tasks "$dir" "[task(\"s1\"; \"[PLT-552] travail\"; \"pr_opened\") | with_pr(42)
+    | .prChecksStatus = \"passing\",
+    task(\"sr\"; \"[REVUE PR-42 bbbb2222]\"; \"needs_attention\")
+      + {createdAt: \"2026-11-30T03:20:00.000Z\"}]"
+  followup "$dir" started none "" 42
+  check_runs "$dir" "$3"
+  run_dispatch "$dir" --apply
+  expect_rc "$dir" 0 "$name"
+  expect_counter "$dir" fixes "$4" "$name"
+  expect_counter "$dir" reviews 0 "$name"
+  cases=$((cases + 1))
+}
+paul() { printf '[{"user":{"login":"SmadjaPaul"},"state":"%s"}]' "$1"; }
+other_red='[run(1; "pr-scope-check"; "success"), run(2; "v1-contract"; "failure")]'
+owner_case owner-changes-green "$(paul CHANGES_REQUESTED)" "$green" 0
+owner_case owner-changes-other-red "$(paul CHANGES_REQUESTED)" "$other_red" 0
+owner_case owner-approved-draft "$(paul APPROVED)" "$other_red" 0
+owner_case owner-dismissed "$(paul DISMISSED)" "$green" 0
+owner_case owner-unreadable 403 "$green" 0
+owner_case owner-comment-only "$(paul COMMENTED)" "$green" 1
+owner_case other-reviewer '[{"user":{"login":"someone"},"state":"CHANGES_REQUESTED"}]' "$green" 1
 
 # Le filtre Linear croise équipe et numéro (« and ») : plus de 50 tickets dans
 # l'équipe, deux équipes, un ticket demandé non rendu.

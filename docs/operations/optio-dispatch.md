@@ -41,8 +41,8 @@ kube-ops, agent-harness, website, homelab-infra, Atlas, ha-config, terraform-pro
 terraform-provider-aiostreams. Deux dépôts différents dans un ticket l'écartent. La tâche n'est créée que si le
 dépôt figure dans `GET /api/repos` (`{"repos":[{"repoUrl":…}]}`), sous le même propriétaire que `--repo-url` ;
 si cette liste est illisible, aucun ticket n'est pris et l'erreur est comptée. Une seule exclusion par le
-texte (décision de Paul du 30/11) : le ticket cite Proxmox ou Talos et aussi un apply, OpenTofu ou Terraform. Les
-chemins réservés restent contrôlés à la revue et par `pr-scope-check`.
+texte (décision de Paul du 30/11) : le ticket cite Proxmox ou Talos et aussi un apply, OpenTofu ou Terraform. Un
+chemin réservé n'écarte pas le ticket : le merge de sa PR est réservé à Paul, contrôlé par `pr-scope-check`.
 
 ### Rejet visible dans Linear (PLT-542)
 
@@ -335,9 +335,12 @@ checks et les statuts de la tête sur GitHub, sans jeton.
 | il est redevenu vert (description corrigée), l'ancien échec reste | la PR est traitée comme verte : revue |
 | un autre check ou statut est en échec, ou le check est absent | règles habituelles |
 | lecture impossible (quota anonyme : 60 appels par heure) | rien pour cette PR à ce passage, avertissement |
+| brouillon que `SmadjaPaul` a revu (approbation, demande de changement, revue écartée) | ni correction, ni revue, ni reprise ; un appel de plus par brouillon lu |
 
 Les reprises `[REPRISE …]` ne concernent que les autres dépôts, qui n'ont pas ce check. Après la correction de la
 description, la revue part au passage suivant. Une PR refusée et laissée en brouillon n'est pas relue.
+PR sur un chemin réservé : le merge est réservé à Paul ([optio-review.md](optio-review.md)). Après son approbation et
+« Ready for review », une revue peut partir ; sa consigne lui interdit de merger ou de remettre la PR en brouillon.
 
 ## Vérification RUNTIME (PLT-580)
 

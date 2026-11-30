@@ -26,7 +26,8 @@
 #
 # PLT-580 : une PR de kube-ops refusée par le seul check « pr-scope-check » (taille,
 # chemin réservé, ligne « Reste : ») ne reçoit ni correction, ni revue, ni reprise : aucun
-# agent ne peut la rendre mergeable. Son ticket est prévenu une fois.
+# agent ne peut la rendre mergeable. Son ticket est prévenu une fois. Chemin réservé :
+# le merge est réservé à Paul (D-2026-11-30-05).
 #
 # Sans --apply, le script n'écrit rien (ni Optio, ni Linear) : il affiche
 # seulement les actions prévues, en JSON. Avec --apply, il les exécute.
@@ -103,6 +104,7 @@ readonly MAX_PAGES=5
 # terminée depuis moins de 24 h, 3 au plus au total ; 10 candidats lus, 5 verdicts par passage.
 readonly VERIFY_SUFFIX=' vérification RUNTIME'
 readonly SCOPE_CHECK='pr-scope-check'
+readonly OWNER_LOGIN='SmadjaPaul'
 readonly VERIFY_REMAINDER='Reste : preuve RUNTIME'
 readonly VERIFY_RECENT=86400
 readonly MAX_VERIFY_TASKS=3
@@ -700,17 +702,36 @@ scope_verdict() {
     else "cleared" end' "$HTTP_BODY" 2>/dev/null)" || scope_result=unknown
 }
 
+# D-2026-11-30-05 : un brouillon que Paul a revu (approbation, demande de changement ou revue
+# écartée) est à lui. Verdict « owner » : ni correction, ni revue, ni reprise. Illisible : unknown.
+owner_review() {
+  local number=$1 found
+  write_github_headers
+  if ! http_request GET "$GITHUB_REPO_API/pulls/$number/reviews?per_page=$PER_PAGE" \
+    "$work_dir/github-headers" ||
+    ! found="$(jq -r --arg owner "$OWNER_LOGIN" --argjson page "$PER_PAGE" '
+      if type != "array" or length >= $page then error("partial") else
+        any(.[]; .user.login == $owner
+                 and (.state | IN("APPROVED", "CHANGES_REQUESTED", "DISMISSED"))) end' \
+      "$HTTP_BODY" 2>/dev/null)"; then
+    scope_result=unknown
+  elif [ "$found" = true ]; then
+    scope_result=owner
+  fi
+}
+
 # Seules les PR ouvertes du dépôt principal qui recevraient une correction (checks, conflit
 # ou refus de revue), ou dont une revue ou correction a échoué, sont lues : les lectures anonymes de GitHub sont comptées.
 check_scope_refusals() {
   echo '{}' >"$work_dir/scope.json"
-  local number sha
+  local number sha draft
   jq -n --slurpfile tasks "$work_dir/tasks.json" --slurpfile pulls "$work_dir/pulls.json" \
     --arg repo "$repo_url" "$JQ_COMMON"'review_refused($tasks[0]; $pulls[0])' \
     >"$work_dir/refused.json"
-  while read -r number sha; do
+  while read -r number sha draft; do
     [ -n "$sha" ] || continue
     scope_verdict "$sha"
+    if [ "$draft" = true ] && [ "$scope_result" != unknown ]; then owner_review "$number"; fi
     [ "$scope_result" != unknown ] ||
       warn "the checks of pull request #$number could not be read: nothing is created for it"
     jq --arg n "$number" --arg v "$scope_result" '.[$n] = $v' "$work_dir/scope.json" \
@@ -726,7 +747,7 @@ check_scope_refusals() {
         | match("^\\[(?:REVUE|CORRIGE) PR-([0-9]+)") | .captures[0].string))]
     | unique[] as $n
     | $pulls[0][] | select((.number | tostring) == $n)
-    | $n + " " + (.head.sha // "")')
+    | $n + " " + (.head.sha // "") + " " + (.draft == true | tostring)')
 }
 
 # Les reprises d'une revue ou d'une correction d'une PR refusée sont retirées, et le
@@ -737,17 +758,20 @@ drop_scope_refusals() {
     ($scope[0]) as $S
     | def held: ([(.name // "") | match("^\\[(?:REVUE|CORRIGE) PR-([0-9]+)")] | .[0]) as $m
         | $m != null and ($S[$m.captures[0].string] as $v
-                          | $v == "refused" or $v == "pending" or $v == "unknown");
+                          | $v == "refused" or $v == "pending" or $v == "unknown" or $v == "owner");
     $retries[0]
     | .eligible |= map(select(held | not))
+    # Un brouillon déjà signalé ne reçoit pas un second avis pour la même PR.
+    | [.blocked[].key] as $have
     | .blocked += ([$tasks[0][]
         | select(is_main)
         | (ident) as $id
         | select($id != null)
         | ((.prNumber // ((.prUrl // "") | split("/") | last)) | tostring) as $n
         | select($S[$n] == "refused")
+        | select(($have | index($id + " brouillon #" + $n)) == null)
         | {identifier: $id, key: ($id + " pr-scope-check #" + $n), prUrl: (.prUrl // ""),
-           reason: "check pr-scope-check refusé : aucune correction ni revue. Lire le journal du check : ajouter la ligne « Reste : » à la description, ou reprendre la PR sur une branche claude/"}]
+           reason: "check pr-scope-check refusé : aucune correction ni revue. Lire le journal du check : chemin réservé, merge réservé à Paul (approuver la tête, puis « Ready for review ») ; sinon ajouter la ligne « Reste : » à la description, ou reprendre la PR sur une branche claude/"}]
       | unique_by(.key))' >"$work_dir/retries.tmp"
   mv "$work_dir/retries.tmp" "$work_dir/retries.json"
 }
@@ -1160,7 +1184,7 @@ add_draft_blocks() {
         | select(any($pulls[0][]; (.number | tostring) == $n and .draft == true))
         | select(any($T[]; (.title // "") | test("^\\[REVUE PR-" + $n + "[ \\]]")) | not)
         | {identifier: $id, key: ($id + " brouillon #" + $n), prUrl: (.prUrl // ""),
-           reason: "PR laissée en brouillon par la tâche : travail inachevé, voir « Reste à faire » dans la PR"}]
+           reason: "PR laissée en brouillon par la tâche : travail inachevé (voir « Reste à faire ») ou merge réservé à Paul (voir la ligne « Merge réservé à Paul » de la PR et le journal du check pr-scope-check)"}]
       | unique_by(.key))' >"$work_dir/retries.tmp"
   mv "$work_dir/retries.tmp" "$work_dir/retries.json"
 }
@@ -1294,7 +1318,7 @@ run_decision() {
             | (if ($u == "" or $u == ($repo | norm)) and $p != null
                then .headSha8 = (($p.head.sha // "") | .[0:8]) | .draft = ($p.draft == true)
                  | ($scope[0][$n] // "") as $v
-                 | .scopeHold = ($v == "refused" or $v == "pending" or $v == "unknown")
+                 | .scopeHold = ($v == "refused" or $v == "pending" or $v == "unknown" or $v == "owner")
                  | (if $v == "cleared" then .prChecksStatus = "passing" else . end)
                  # Un refus de revue se corrige comme un check en échec.
                  | (if ($refused[0] | index($n)) != null then .prChecksStatus = "failing" else . end)
