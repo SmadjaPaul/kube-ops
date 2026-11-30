@@ -111,8 +111,8 @@ data:
                     rolling: 24h
                   onBudgetExceeded: Block
             # PLT-339 (D-2026-11-25-05, MANDAT 30): Optio agent pods, workspace "passerelle". Generated
-            # key, see optio-key.yaml. text/strong = MiniMax (mechanical tickets, builder fallback);
-            # code/frontier = Claude API (PR review, model:frontier tickets).
+            # key, see optio-key.yaml. text/strong = MiniMax (default, PR review included);
+            # code/frontier = Claude API (tickets labelled agent:opus, scripts/optio/dispatch.sh).
             - key: "$OPTIO_AGENTGATEWAY_KEY"
               metadata:
                 name: optio
@@ -128,28 +128,21 @@ data:
                   window:
                     rolling: 24h
                   onBudgetExceeded: Block
-                # PLT-515, PLT-607: caps the paid Claude API (PAYG ceiling 10 EUR/month TTC). The
+                # PLT-515, PLT-607: paces the paid Claude API (PAYG ceiling 10 EUR/month TTC). The
                 # gateway prices code/frontier only, from the built-in model catalog of v1.6.0 (no
-                # cost for the MiniMax custom provider, so it is not charged here). Windows are fixed
-                # and aligned to the Unix epoch (24h = UTC day, 7d = Thursday 00:00 UTC); v1.6.0 has
-                # no calendar month. A 31-day month touches at most 4 full weeks plus 2 partial weeks
-                # capped by the daily budget: 4 x 1.10 + 2.20 = 6.60 USD, before the overshoot of the
-                # requests in flight when a budget trips (charged after the response). Once a budget
-                # is exceeded, the whole key is blocked until its window resets, text/strong included.
-                # The hard calendar-month ceiling is the Anthropic Console spend limit (PLT-509).
+                # cost for the MiniMax custom provider, so it is not charged here). This key is shared
+                # with text/strong: a USD budget that trips blocks the whole factory key, so only a
+                # 24h window is allowed here (fixed, UTC day; at most until 00:00 UTC). Nominal worst
+                # month: 32 UTC days touched by a 31-day Paris month x 0.25 = 8.00 USD. NOT a hard
+                # ceiling: usage is charged after the response, so the requests in flight when the
+                # budget trips are not bounded. The hard calendar-month ceiling is the Anthropic
+                # Console spend limit (PLT-509). Contract: tests/harness/agentgateway-budgets-test.sh.
                 - name: optio-daily-usd
                   limit:
                     unit: USD
-                    amount: 0.8
+                    amount: 0.25
                   window:
                     rolling: 24h
-                  onBudgetExceeded: Block
-                - name: optio-weekly-usd
-                  limit:
-                    unit: USD
-                    amount: 1.1
-                  window:
-                    rolling: 7d
                   onBudgetExceeded: Block
             # PLT-542: Optio repository tasks that run the Pi harness (optio-pi-key.yaml). One alias,
             # text/strong (MiniMax): no paid Claude API, so no USD budget.

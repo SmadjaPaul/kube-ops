@@ -46,6 +46,7 @@ tests/harness/longhorn-tier-restore-runbook-test.sh
 tests/harness/fleet-mysql-backup-precheck-test.sh
 tests/harness/backup-audit-contract-test.sh
 tests/harness/agentgateway-cost-catalog-test.sh
+tests/harness/agentgateway-budgets-test.sh
 tests/harness/invoice-backup-test.sh
 tests/harness/restic-backup-contract-test.sh
 tests/harness/cnpg-cluster-allowlist-test.sh

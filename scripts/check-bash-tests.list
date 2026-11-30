@@ -80,6 +80,7 @@ tests/harness/optio-run-token-ignore-test.sh
 tests/harness/optio-setup-test.sh
 tests/harness/plan-replay-retry-test.sh
 tests/harness/agentgateway-cost-catalog-test.sh
+tests/harness/agentgateway-budgets-test.sh
 tests/harness/run-checks-parallel-test.sh
 tests/harness/check-bash-tests-ci-contract-test.sh
 tests/harness/github-queued-runs-check-test.sh
