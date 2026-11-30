@@ -20,6 +20,10 @@ last="${!#}"
 d="$FAKE/dev$(printf '%s' "$last" | tr '/' '_')"
 get() { cat "$1" 2>/dev/null || true; }
 case "$cmd" in
+  nsenter)
+    [[ "$1 $2 $3 $4 $5 $6 $7 $8" == "-t 1 -m -u -i -n -p --" ]] || { echo "nsenter inattendu : $*" >&2; exit 98; }
+    shift 8
+    exec "$@" ;;
   findmnt)
     if [[ "$*" == *--mountpoint* ]]; then
       [[ -f $FAKE/findmnt_rc ]] && { echo "findmnt: boom" >&2; exit "$(get "$FAKE/findmnt_rc")"; }
@@ -59,7 +63,7 @@ case "$cmd" in
 esac
 FAKE
 chmod +x "$work/bin/fake"
-for c in findmnt lsblk blkid wipefs blockdev dd mkfs.xfs chattr lsattr mount; do ln -s fake "$work/bin/$c"; done
+for c in nsenter findmnt lsblk blkid wipefs blockdev dd mkfs.xfs chattr lsattr mount; do ln -s fake "$work/bin/$c"; done
 
 # Cas de base : disque systeme sda (50 Go, partitionne) et un disque vierge sdb de 150 Gio.
 new_case() {
@@ -76,7 +80,7 @@ signature() { # <disque> <contenu blkid>
   echo 0 >"$FAKE/dev_dev_$1.blkid_rc"
 }
 run() { # <mode>
-  FAKE="$FAKE" HOST_EXEC="" MOUNT_POINT="$mp" PATH="$work/bin:$PATH" sh "$script" "$1" >"$FAKE/log" 2>&1
+  FAKE="$FAKE" MOUNT_POINT="$mp" PATH="$work/bin:$PATH" sh "$script" "$1" >"$FAKE/log" 2>&1
   rc=$?
 }
 ok() { echo "ok   $name : $1"; }

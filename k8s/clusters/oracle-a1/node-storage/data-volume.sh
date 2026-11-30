@@ -14,7 +14,6 @@
 # jamais de demontage.
 set -u
 
-HOST_EXEC="${HOST_EXEC-nsenter -t 1 -m -u -i -n -p --}"
 MOUNT_POINT="${MOUNT_POINT:-/var/mnt/data}"
 BASE_DIR="$MOUNT_POINT/openebs"
 EXPECTED_BYTES="${EXPECTED_BYTES:-161061273600}" # 150 * 2^30
@@ -23,11 +22,8 @@ INTERVAL="${INTERVAL:-30}"
 
 log() { echo "data-volume: $*" >&2; }
 
-host() {
-  # Decoupage volontaire : HOST_EXEC porte la commande nsenter et ses options.
-  # shellcheck disable=SC2086
-  $HOST_EXEC "$@"
-}
+# Toute commande qui touche l'hote passe par ses propres outils, dans les espaces de noms du PID 1.
+host() { nsenter -t 1 -m -u -i -n -p -- "$@"; }
 
 # 0 = monte (ligne "source fstype options" sur stdout) ; 1 = pas monte ; 2 = sonde en erreur.
 mount_line() {

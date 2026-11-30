@@ -7,6 +7,8 @@ metadata:
   name: volume-sentinel
   annotations:
     argocd.argoproj.io/sync-wave: "2"
+    # Contrat des objets avec etat (plan statique) : jamais supprime par prune ni avec l'Application.
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
 spec:
   storageClassName: local-xfs-noquota
   accessModes: [ReadWriteOnce]
