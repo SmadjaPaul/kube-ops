@@ -35,7 +35,7 @@ const DEFAULT_POLICY = {
 
 function usage(message) {
   process.stderr.write(`review-isolation-proof: ${message}\n`);
-  process.stdout.write(`${JSON.stringify({ status: "NOT_PROVEN", reasons: [{ code: "invalid_input", detail: message }] })}\n`);
+  process.stdout.write(JSON.stringify({ status: "NOT_PROVEN", reasons: [{ code: "invalid_input", detail: message }] }) + "\n");
   process.exit(2);
 }
 
@@ -169,6 +169,6 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     keys: readJson(opt.keys, "keys"), repo: opt.repo, now: Number(opt.now),
     policy: opt.policy ? readJson(opt.policy, "policy") : DEFAULT_POLICY,
   });
-  process.stdout.write(`${JSON.stringify(result)}\n`);
+  process.stdout.write(JSON.stringify(result) + "\n");
   process.exit(result.status === "PROVEN" ? 0 : 1);
 }
