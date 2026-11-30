@@ -13,9 +13,17 @@
 # que relire des champs. Sans modèle, pas de résumé inventé : ce qui n'est pas
 # dans l'API n'est pas dans le rapport.
 #
+# PLT-637 : le rapport sait aussi ce que la factory a dépensé par ticket.
+# L'option --by-ticket ajoute deux tableaux : par ticket (exécutions,
+# tentatives en échec comprises, requêtes au modèle, jetons, coût) et par type
+# d'agent (la comparaison Pi contre Claude Code). L'option --requests lit le
+# journal de chaque tâche de la période : l'agent y écrit le nombre de
+# requêtes au modèle, sous la forme "num_turns".
+#
 # Usage :
 #   bash scripts/optio/factory-report.sh [--hours N] [--input FILE]
-#                                         [--api-url URL]
+#                                         [--api-url URL] [--by-ticket]
+#                                         [--requests]
 #
 # Entrées :
 #   --hours N       période couverte par le rapport, en heures (24 par
@@ -29,6 +37,9 @@
 #                   tableau de tâches, ou un objet {"tasks": [...]}.
 #   --api-url URL   base de l'API Optio
 #                   (défaut : http://optio-api.optio.svc.cluster.local:4000).
+#   --by-ticket    ajoute les tableaux par ticket et par type d'agent ;
+#   --requests     lit le journal de chaque tâche de la période pour compter
+#                   les requêtes au modèle (impose --by-ticket).
 #
 # Environnement (identique à dispatch.sh) :
 #   OPTIO_API_TOKEN      jeton de l'API Optio (en-tête Authorization: Bearer) ;
@@ -36,7 +47,9 @@
 #   OPTIO_WORKSPACE_ID   espace de travail (en-tête x-workspace-id, facultatif).
 #
 # Sortie : le rapport Markdown sur stdout. Une seule requête, en lecture :
-# GET /api/tasks?limit=200. Aucune écriture, aucune valeur de jeton affichée.
+# GET /api/tasks?limit=200. Avec --requests, une lecture de plus par tâche de
+# la période : GET /api/tasks/<id>/logs. Aucune écriture, aucune valeur de
+# jeton affichée.
 #
 # Codes de retour : 0 succès, 1 erreur de lecture ou de données, 2 usage ou
 # configuration.
@@ -51,6 +64,8 @@ readonly TITLE_MAX=60
 hours=$DEFAULT_HOURS
 input_file=""
 api_url_override=""
+by_ticket=false
+requests=false
 
 optio_token=""
 workspace_id=""
@@ -60,10 +75,14 @@ work_dir=""
 usage() {
   cat <<'USAGE'
 usage: optio/factory-report.sh [--hours N] [--input FILE] [--api-url URL]
+                               [--by-ticket] [--requests]
 
   --hours N       période du rapport, en heures (24 par défaut)
   --input FILE    liste de tâches JSON locale, au lieu de l'API
   --api-url URL   base de l'API Optio
+  --by-ticket     ajoute les tableaux par ticket et par type d'agent
+  --requests      lit les journaux pour compter les requêtes au modèle
+                  (impose --by-ticket)
 USAGE
 }
 
@@ -96,6 +115,17 @@ parse_args() {
         [ "$#" -ge 2 ] || die_usage "--api-url needs an url"
         api_url_override=$2
         shift 2
+        ;;
+      --by-ticket)
+        by_ticket=true
+        shift
+        ;;
+      --requests)
+        requests=true
+        # Les requêtes ne sont lues que pour les tableaux par ticket : sans
+        # eux, la lecture des journaux serait inutile.
+        by_ticket=true
+        shift
         ;;
       -h | --help)
         usage
@@ -135,21 +165,13 @@ write_headers() {
   done
 }
 
-# Une seule requête, en lecture : la liste des tâches.
-fetch_tasks() {
-  write_headers "$work_dir/optio-headers" \
-    "Authorization: Bearer $optio_token" \
-    "Content-Type: application/json"
-  if [ -n "$workspace_id" ]; then
-    printf 'x-workspace-id: %s\n' "$workspace_id" >>"$work_dir/optio-headers"
-  fi
-  local out="$work_dir/http-body" err="$work_dir/http-error"
-  : >"$out"
+# Une lecture, en GET : le code HTTP et le JSON sont contrôlés.
+http_get() {
+  local url=$1 out=$2 err="$work_dir/http-error" code
   : >"$err"
-  local code
   if ! code="$(curl -sS -o "$out" -w '%{http_code}' \
     -H "@$work_dir/optio-headers" \
-    "$api_url/api/tasks?limit=$TASK_LIMIT" 2>"$err")"; then
+    "$url" 2>"$err")"; then
     warn "the Optio API is unreachable: $(tr '\n' ' ' <"$err" | cut -c1-200)"
     return 1
   fi
@@ -161,8 +183,64 @@ fetch_tasks() {
     warn "the Optio API did not answer JSON"
     return 1
   fi
-  cp "$out" "$work_dir/tasks.json"
   return 0
+}
+
+# Une seule requête, en lecture : la liste des tâches.
+fetch_tasks() {
+  write_headers "$work_dir/optio-headers" \
+    "Authorization: Bearer $optio_token" \
+    "Content-Type: application/json"
+  if [ -n "$workspace_id" ]; then
+    printf 'x-workspace-id: %s\n' "$workspace_id" >>"$work_dir/optio-headers"
+  fi
+  http_get "$api_url/api/tasks?limit=$TASK_LIMIT" "$work_dir/tasks.json" || return 1
+  return 0
+}
+
+# Les identifiants des tâches de la période : les journaux ne se lisent que
+# pour elles.
+task_ids_in_period() {
+  local file=$1
+  jq -r --argjson hours "$hours" '
+    (if type == "array" then .
+     elif (type == "object" and (.tasks? | type) == "array") then .tasks
+     else [] end) as $raw
+    | (now - ($hours * 3600)) as $since
+    | [$raw[]
+       | ((.updatedAt? // "") | tostring) as $updated
+       | ((.createdAt? // "") | tostring) as $created
+       | (if $updated != "" then $updated else $created end) as $activity
+       | ($activity | sub("\\.[0-9]+"; "") | sub("\\+00:00$"; "Z")
+          | (try fromdateiso8601 catch null)) as $epoch
+       | select(($epoch == null) or ($epoch >= $since))
+       | (.id? // empty) | tostring]
+    | join("\n")' "$file"
+}
+
+# Les requêtes au modèle : l'agent écrit le nombre de tours dans son journal.
+# Un journal sans cette trace, une lecture en échec ou un agent qui ne l'écrit
+# pas (Pi) laissent la requête inconnue. La sortie est la table
+# {"identifiant de tâche": requêtes}.
+fetch_requests() {
+  local ids=$1 id turns unread=0
+  : >"$work_dir/requests.ndjson"
+  while IFS= read -r id; do
+    [ -n "$id" ] || continue
+    turns=null
+    if http_get "$api_url/api/tasks/$id/logs?search=num_turns&limit=5" "$work_dir/log.json" 2>"$work_dir/log-error"; then
+      turns="$(jq -r '[.logs[]? | (.content // "" | tostring)
+                     | scan("\"num_turns\"[[:space:]]*:[[:space:]]*([0-9]+)")
+                     | .[0] | tonumber] | (max // "null")' \
+        "$work_dir/log.json" 2>/dev/null || echo null)"
+    else
+      unread=$((unread + 1))
+    fi
+    jq -cn --arg id "$id" --argjson turns "${turns:-null}" \
+      '{($id): $turns}' >>"$work_dir/requests.ndjson"
+  done <<<"$ids"
+  [ "$unread" -eq 0 ] || warn "$unread journaux illisibles : requêtes inconnues"
+  jq -s 'add // {}' "$work_dir/requests.ndjson"
 }
 
 # Une liste de tâches est un tableau, ou un objet qui porte un tableau
@@ -212,6 +290,14 @@ def as_int:
   if type == "number" then .
   elif type == "string" and test("^-?[0-9]+$") then tonumber
   else null end;
+
+# Une valeur affichée : une valeur absente vaut « inconnu », jamais zéro.
+def fmt:
+  if . == null then "inconnu" else tostring end;
+
+def fmt_cost:
+  if . == null then "inconnu"
+  else "$" + (((. * 10000 | round) / 10000) | tostring) end;
 
 # Un horodatage ISO 8601 en secondes depuis l'époque. Les millisecondes et
 # l'offset UTC explicite sont retirés ; une date illisible donne null.
@@ -266,6 +352,8 @@ def norm_task:
   | (($t.resultSummary? // "") | norm_text | one_line) as $summary
   | (($t | ticket_of) | one_line) as $ticket
   | (($t | pr_of) | one_line) as $pr
+  | (($t.agentType? // "") | norm_text | one_line) as $agent
+  | (($t.prState? // "") | norm_text | one_line | lc) as $prstate
   | (($t.title? // "") | norm_text | one_line) as $title
   | {
       title: (if $title == "" then "inconnu" else ($title | md_cell) end),
@@ -278,7 +366,14 @@ def norm_task:
       tokens: (tokens_of($in; $out)),
       cost: (if $cost == "" then "inconnu" else ("$" + $cost) end),
       activity: (if $activity == "" then "inconnu" else $activity end),
-      epoch: ($activity | iso_epoch)
+      epoch: ($activity | iso_epoch),
+      id: ($t.id? // ""),
+      agent: (if $agent == "" then "inconnu" else $agent end),
+      prState: (if $prstate == "" then "inconnu" else $prstate end),
+      failed: ($state == "failed"),
+      tokensNum: (if $in == null or $out == null then null else ($in + $out) end),
+      costNum: (if $cost == "" then null else (try ($cost | tonumber) catch null) end),
+      requests: ($requests[($t.id? // "")] // null)
     };
 
 def task_list:
@@ -297,6 +392,61 @@ def task_list:
    | sort_by([-(.count), .state])) as $states
 | ([$kept[] | select(.tokens == "inconnu")] | length) as $without_tokens
 | ([$ordered[] | select(.state == "needs_attention")]) as $attention
+# PLT-637 : ce que la factory a dépensé par ticket et par type d'agent. Les
+# exécutions en échec sont comprises dans les totaux ; une valeur absente vaut
+# « inconnu », jamais zéro.
+| ([$ordered[]
+   | {ticket: .ticket, agent: .agent, pr: .pr, prState: .prState, failed: .failed,
+      tokens: .tokensNum, cost: .costNum, requests: .requests}]
+   | group_by([.ticket, .agent])
+   | map({ticket: .[0].ticket, agent: .[0].agent,
+          pr: (([.[] | select(.pr != "inconnu") | .pr] | unique | join(", "))
+               | if . == "" then "inconnu" else . end),
+          prState: (if any(.[]; .prState == "merged") then "merged"
+                    else (([.[] | select(.prState != "inconnu") | .prState] | unique | join(", "))
+                          | if . == "" then "inconnu" else . end) end),
+          runs: length,
+          failed: ([.[] | select(.failed)] | length),
+          tokens: ([.[] | .tokens | select(. != null)] | add),
+          requests: ([.[] | .requests | select(. != null)] | add),
+          cost: ([.[] | .cost | select(. != null)] | add)})) as $ticket_groups
+| ($ticket_groups | group_by(.agent)
+   | map({agent: .[0].agent, tickets: ([.[] | .ticket] | unique | length),
+          runs: ([.[] | .runs] | add), failed: ([.[] | .failed] | add),
+          tokens: ([.[] | .tokens | select(. != null)] | add),
+          requests: ([.[] | .requests | select(. != null)] | add),
+          cost: ([.[] | .cost | select(. != null)] | add)})) as $agent_groups
+| (if $by_ticket == false then []
+   else
+     (["", "## Par ticket", "",
+       "- Tickets : " + ($ticket_groups | map(.ticket) | unique | length | tostring)
+       + " (mergés : " + ($ticket_groups | map(select(.prState == "merged")) | map(.ticket)
+                          | unique | length | tostring) + ") — exécutions : "
+       + ($ticket_groups | map(.runs) | add | tostring), ""]
+      + (if ($ticket_groups | length) == 0
+         then ["Aucun ticket sur la période."]
+         else ["| Ticket | PR | Agent | Exécutions | Échecs | Requêtes | Tokens | Coût |",
+               "|---|---|---|---|---|---|---|---|"]
+              + ($ticket_groups
+                 | map("| " + .ticket + " | " + .pr + " (" + .prState + ") | " + .agent
+                       + " | " + (.runs | tostring) + " | " + (.failed | tostring)
+                       + " | " + (.requests | fmt) + " | " + (.tokens | fmt)
+                       + " | " + (.cost | fmt_cost) + " |"))
+         end)
+      + ["", "## Par type d'agent", ""]
+      + (if ($agent_groups | length) == 0
+         then ["Aucun agent sur la période."]
+         else ["| Agent | Tickets | Exécutions | Échecs | Requêtes | Tokens | Coût |",
+               "|---|---|---|---|---|---|---|"]
+              + ($agent_groups
+                 | map("| " + .agent + " | " + (.tickets | tostring) + " | " + (.runs | tostring)
+                       + " | " + (.failed | tostring) + " | " + (.requests | fmt)
+                       + " | " + (.tokens | fmt) + " | " + (.cost | fmt_cost) + " |"))
+         end)
+      + (if ($agent_groups | map(select(.agent == "pi")) | length) > 0
+         then ["", "Note : l'API n'expose pas les compteurs de cache d'une tâche Pi ; ses jetons peuvent être sous-évalués."]
+         else [] end))
+   end) as $ticket_lines
 | ([
     "# Rapport Optio — " + ($hours | tostring) + " h",
     "",
@@ -331,16 +481,18 @@ def task_list:
               | map("| " + .titleShort + " | " + .state + " | " + .ticket + " | "
                     + .pr + " | " + .reason + " | " + .summary + " | " + .tokens
                     + " | " + .cost + " | " + .activity + " |"))
-      end)) as $lines
+      end) + $ticket_lines) as $lines
 | $lines | join("\n")
 JQ
 
 render_report() {
-  local file=$1 source=$2
+  local file=$1 source=$2 requests_json=$3
   if ! jq -r \
     --argjson hours "$hours" \
     --argjson title_max "$TITLE_MAX" \
     --argjson summary_max "$SUMMARY_MAX" \
+    --argjson by_ticket "$by_ticket" \
+    --argjson requests "$requests_json" \
     --arg source "$source" \
     "$jq_program" "$file"; then
     warn "the report could not be rendered"
@@ -354,7 +506,7 @@ render_report() {
 main() {
   parse_args "$@"
 
-  local source tasks_file
+  local source tasks_file requests_json='{}'
   if [ -n "$input_file" ]; then
     [ -r "$input_file" ] || die_usage "cannot read --input file: $input_file"
     tasks_file=$input_file
@@ -373,7 +525,14 @@ main() {
   if ! check_task_list "$tasks_file"; then
     return 1
   fi
-  render_report "$tasks_file" "$source"
+
+  # Les journaux ne se lisent que dans le mode API : une liste locale n'a pas
+  # de journal, ses requêtes restent inconnues.
+  if [ "$requests" = true ] && [ -z "$input_file" ]; then
+    requests_json="$(fetch_requests "$(task_ids_in_period "$tasks_file")")" || return 1
+  fi
+
+  render_report "$tasks_file" "$source" "$requests_json"
 }
 
 main "$@"

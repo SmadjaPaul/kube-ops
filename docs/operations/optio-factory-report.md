@@ -26,7 +26,9 @@ script n'écrit aucun fichier.
 | `OPTIO_WORKSPACE_ID` | variable du travail | en-tête `x-workspace-id` (facultatif) |
 
 Options : `--hours N` (période couverte, 24 par défaut), `--input FILE` (liste de tâches JSON locale, deux
-formes acceptées : un tableau de tâches ou un objet `{"tasks": [...]}`), `--api-url URL`.
+formes acceptées : un tableau de tâches ou un objet `{"tasks": [...]}`), `--api-url URL`, `--by-ticket`
+(ajoute les tableaux par ticket et par type d'agent), `--requests` (lit le journal de chaque tâche de la
+période pour compter les requêtes au modèle, impose `--by-ticket`).
 
 Le jeton ne passe jamais en argument : il est écrit dans un fichier d'en-têtes en mode 600, lu par curl avec
 `-H @fichier`. Le test vérifie qu'aucune valeur de secret n'apparaît ni dans la sortie ni dans la ligne de
@@ -62,6 +64,44 @@ des tâches `needs_attention` avec leur motif. Ensuite, une ligne par tâche : l
 motif (`errorMessage`), le résumé du résultat (`resultSummary`, tronqué à 120 caractères), les tokens et le
 coût estimé quand ils existent.
 
+## Par ticket (PLT-637)
+
+`--by-ticket` ajoute ce que la factory a dépensé par ticket et par type d'agent : les exécutions, les
+tentatives en échec comprises, les requêtes au modèle, les tokens et le coût. `--requests` remplit la
+colonne des requêtes : l'agent écrit son nombre de tours (`num_turns`) dans le journal de la tâche, lu par
+`GET /api/tasks/<id>/logs?search=num_turns` (une lecture en GET par tâche de la période).
+
+```bash
+bash scripts/optio/factory-report.sh --hours 168 --by-ticket --requests
+```
+
+```markdown
+## Par ticket
+
+- Tickets : 2 (mergés : 1) — exécutions : 4
+
+| Ticket | PR | Agent | Exécutions | Échecs | Requêtes | Tokens | Coût |
+|---|---|---|---|---|---|---|---|
+| PLT-637 | #2220 (merged) | claude-code | 2 | 1 | 12 | 1350 | $0.471 |
+| PLT-637 | #2220 (merged) | pi | 1 | 0 | inconnu | 600 | $0.0731 |
+
+## Par type d'agent
+
+| Agent | Tickets | Exécutions | Échecs | Requêtes | Tokens | Coût |
+|---|---|---|---|---|---|---|
+| claude-code | 2 | 3 | 1 | 12 | 1350 | $0.471 |
+| pi | 1 | 1 | 0 | inconnu | 600 | $0.0731 |
+```
+
+- **Les requêtes inconnues restent inconnues.** Un journal qui ne porte pas la trace, une lecture en échec
+  ou un agent qui ne l'écrit pas (Pi) laissent la requête « inconnue ». Comme pour les tokens, un total
+  n'additionne que les valeurs connues : le nombre de tâches sans compte est dans le résumé.
+- **Le cache est compris** dans les tokens d'une tâche Claude Code : l'agent y additionne l'entrée, la
+  création et la lecture du cache. L'API n'expose pas les compteurs de cache d'une tâche Pi : ses jetons
+  peuvent être sous-évalués, et le rapport le dit.
+- **Les totaux par ticket et par agent** portent les mêmes règles que les lignes par tâche : une valeur
+  absente vaut « inconnu », jamais zéro.
+
 ## Règles de lecture
 
 - **Un champ absent vaut « inconnu », jamais zéro.** C'est la règle qui distingue une tâche sans compte de
@@ -82,7 +122,8 @@ coût estimé quand ils existent.
 `curl` pour le seul cas qui parle à l'API). Les cas couvrent : l'usage, une liste vide, une liste complète
 (compteurs, liste `needs_attention`, ligne par tâche, échappement Markdown, résumé tronqué), les champs
 absents, la forme `{"tasks": [...]}`, le filtrage par période, l'appel API (une seule requête GET, aucun
-jeton dans la sortie ni dans la ligne de commande), l'erreur d'API et la compatibilité jq 1.6.
+jeton dans la sortie ni dans la ligne de commande), les tableaux par ticket et par type d'agent, la lecture
+des journaux pour les requêtes au modèle, l'erreur d'API et la compatibilité jq 1.6.
 
 ## Limites acceptées
 
