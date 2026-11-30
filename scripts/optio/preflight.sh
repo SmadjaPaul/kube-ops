@@ -12,7 +12,9 @@
 # version reellement presente et l'affiche. Il rend 1 si un outil requis manque :
 # `jq`, `yq`, `kustomize`, `shellcheck`, `just` et le module Python `yaml`. Un outil
 # que le pod ne peut pas telecharger (hote non autorise par la CiliumNetworkPolicy
-# des pods d'agents) est signale sans faire echouer le controle.
+# des pods d'agents) est signale sans faire echouer le controle. Depuis PLT-655,
+# helm, kubectl et node ne sont plus dans ce cas : leurs hotes officiels sont
+# joignables et `.optio/setup.sh` les installe.
 #
 # Sortie (stdout), une ligne par outil :
 #   PREFLIGHT=OK       tool=<nom> version=<trouvee> expected=<voulue> path=<chemin>
@@ -42,12 +44,19 @@ readonly REQUIRED_TOOLS=(jq yq kustomize shellcheck just yaml)
 
 # Hotes deja autorises au pod d'agent (CiliumNetworkPolicy optio-agents,
 # k8s/applications/platform/optio/networkpolicy.yaml).
+# PLT-655 : get.helm.sh, dl.k8s.io et nodejs.org sont les hotes officiels de helm,
+# kubectl et node ; la regle reseau des pods d'agents ouvre le 443 public (PLT-541),
+# ils sont donc joignables et ces outils ne sont plus signales ABSENT. La meme liste
+# est reprise dans `.optio/setup.sh` : les deux scripts doivent dire la meme chose.
 readonly ALLOWED_HOSTS=(
   github.com
   objects.githubusercontent.com
   pypi.org
   files.pythonhosted.org
   registry.npmjs.org
+  get.helm.sh
+  dl.k8s.io
+  nodejs.org
 )
 
 # Outil de mise.toml | binaire cherche dans le PATH.
