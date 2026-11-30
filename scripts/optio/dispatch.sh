@@ -133,6 +133,7 @@ repo_url=$DEFAULT_REPO_URL
 pi_release=""
 pi_admissions='{}'
 pi_credential_id=""
+frontier_credential_id=""
 pi_proofs='{}'
 retries_unreadable=false
 
@@ -1531,11 +1532,18 @@ run_decision() {
     errors=$((errors + 1))
     return 1
   fi
+  # PLT-607 : sans credential optio-frontier, agent:opus est écarté dès la sélection.
+  local hold=()
+  if [ -z "$frontier_credential_id" ]; then
+    hold=(--hold-label agent:opus
+          --hold-reason "agent:opus en attente : OPTIO_FRONTIER_CREDENTIAL_ID absent")
+  fi
   if ! bash "$select_actions" \
     --linear "$work_dir/linear.json" \
     --work "$work_dir/work-open.json" \
     --slots "$((slots - review_retries - resume_places))" \
     --repos "$configured_repos" \
+    ${hold[@]+"${hold[@]}"} \
     --main-repo "$repo_url" >"$work_dir/decision.json" 2>"$work_dir/decision-error"; then
     warn "the selection failed: $(tr '\n' ' ' <"$work_dir/decision-error" | cut -c1-200)"
     errors=$((errors + 1))
@@ -2118,7 +2126,20 @@ def sha8($s):
 | ($resumes[0].eligible[0:$resume_places]) as $cand_resumes
 | ($free - $review_retries - ($cand_resumes | length) - ($cand_reviews | length) - ($cand_fixes | length)
    | if . < 0 then 0 else . end) as $after_reviews
-| ([$R.eligible[] | select(.kind == "ticket")] | .[0:$after_reviews]) as $ticket_retries
+# PLT-607 : une tâche code/frontier sans le credential `optio-frontier` courant
+# échouerait (la clé `optio` n'admet plus code/frontier). Elle est écartée AVANT
+# l'attribution des places : ni reprise d'une ancienne tâche opus, ni création
+# d'un ticket agent:opus sans OPTIO_FRONTIER_CREDENTIAL_ID.
+| (if $frontier == "" then "" else "secret:" + $frontier end) as $frontier_cred
+| ([$R.eligible[] | select(.kind == "ticket") | . as $e
+    | select(any($T[]; ((.id | tostring) == ($e.id | tostring))
+        and ((.metadata.agentOptions.claudeModel // "") == "code/frontier")
+        and ($frontier_cred == "" or (.metadata.agentOptions.credential // "") != $frontier_cred)))
+    | {id: .name, reason: "reprise agent:opus écartée : credential optio-frontier absent"}]) as $skip_opus_retries
+| ([$skip_opus_retries[] | .id]) as $skip_opus_retry_names
+| ([$R.eligible[] | select(.kind == "ticket")
+    | select(.name as $n | ($skip_opus_retry_names | index($n)) == null)]
+   | .[0:$after_reviews]) as $ticket_retries
 | ($after_reviews - ($ticket_retries | length)) as $task_places
 | (([$R.eligible[] | select(.kind != "ticket")] | .[0:$review_retries]) + $ticket_retries) as $retryable
 # PLT-580 : les vérifications RUNTIME passent avant les tickets sur les places restantes ; un ticket
@@ -2167,7 +2188,8 @@ def sha8($s):
     verifications: $verifs,
     verdicts: $verdicts[0],
     tasks: ([$cand_tasks[] | . as $c | select(.name as $n | ($names | index($n)) == null)
-             | select(.identifier as $i | ($verif_ids | index($i)) == null)]
+             | select(.identifier as $i | ($verif_ids | index($i)) == null)
+             | select(.model != "code/frontier" or $frontier != "")]
             | .[0:$task_places]),
     reviews: [$cand_reviews[] | . as $c | select(.name as $n | ($names | index($n)) == null)],
     fixes: [$cand_fixes[] | . as $c | select(.name as $n | ($names | index($n)) == null)],
@@ -2180,6 +2202,12 @@ def sha8($s):
                     | map(select(.id as $i | all($closures[0][]; .taskId != $i)))),
     skipped: ((($d.skipped // []) | map({id: (.id // ""), reason: (.reason // "")}))
               + $skip_existing + $skip_closed_pr + $R.skipped + $resumes[0].skipped
+              + $skip_opus_retries
+              + (if $frontier == "" then
+                   [$cand_tasks[] | select(.model == "code/frontier")
+                    | select(.name as $n | ($names | index($n)) == null)
+                    | {id: .identifier, reason: "agent:opus en attente : OPTIO_FRONTIER_CREDENTIAL_ID absent"}]
+                 else [] end)
               + ($resumes[0].ready | map({id: (.repo + "#" + (.prNumber | tostring)),
                                           reason: "PR prête : le merge attend un humain"})))
   }
@@ -2198,6 +2226,7 @@ JQ
     --argjson free "$free_places" \
     --argjson review_retries "$review_retries" \
     --arg repo "$repo_url" \
+    --arg frontier "$frontier_credential_id" \
     "$jq_program" >"$work_dir/plan.json" || {
     warn "the plan could not be built"
     errors=$((errors + 1))
@@ -2373,13 +2402,16 @@ create_task() {
   local name=$1 prompt=$2 model=$3 repo=$4 agent_type=$5
   jq -n --arg title "$name" --arg prompt "$prompt" --arg repo "$repo" \
     --arg model "$model" --arg agent "$agent_type" --arg credential "$pi_credential_id" \
+    --arg frontier "$frontier_credential_id" \
     '{title: $title, prompt: $prompt, repoUrl: $repo, owner: "me", agentType: $agent,
       autoMerge: false, autoResume: false}
      + (if $agent == "pi" then {maxRetries: 0,
           metadata: {agentOptions: {piModel: $model, credential: ("secret:" + $credential)}}}
-        else {metadata: {agentOptions: {claudeModel: $model,
+        else {metadata: {agentOptions: ({claudeModel: $model,
                                  claudeContextWindow: "200k",
-                                 claudeEffort: "medium"}}} end)' \
+                                 claudeEffort: "medium"}
+            + (if $model == "code/frontier" and $frontier != ""
+               then {credential: ("secret:" + $frontier)} else {} end))}} end)' \
     >"$work_dir/create.json"
   if ! http_request POST "$api_url/api/tasks" "$work_dir/optio-headers" "$work_dir/create.json"; then
     api_error "Optio" "$HTTP_ERROR"
@@ -2546,6 +2578,12 @@ apply_creations() {
       add_skip "$name" "travail existant : $name"
       continue
     fi
+    if [ "$agent_type" = claude-code ] && [ "$model" = code/frontier ] \
+      && [ -z "$frontier_credential_id" ]; then
+      remove_from_plan "$section" "$name"
+      add_skip "$name" "agent:opus en attente : OPTIO_FRONTIER_CREDENTIAL_ID absent"
+      continue
+    fi
     if ! create_task "$name" "$prompt" "$model" "$repo" "$agent_type"; then
       remove_from_plan "$section" "$name"
       add_skip "$name" "création refusée par Optio : $HTTP_ERROR"
@@ -2663,10 +2701,22 @@ emit_output() {
       notices: $notices, verified: $verified}'
 }
 
+# PLT-607 : une tâche code/frontier (label agent:opus) s'authentifie avec la clé
+# `optio-frontier` de la passerelle, choisie par son credential Optio (UUID de la
+# ligne privée ANTHROPIC_API_KEY écrite par optio-secret-sync, pas sa valeur).
+# Sans UUID valide, les tickets agent:opus attendent : la clé `optio` n'admet
+# plus code/frontier.
+load_frontier_credential() {
+  local uuid='^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$'
+  frontier_credential_id="${OPTIO_FRONTIER_CREDENTIAL_ID:-}"
+  [[ "$frontier_credential_id" =~ $uuid ]] || frontier_credential_id=""
+}
+
 main() {
   parse_args "$@"
   load_no_merge_repos
   load_pi_release
+  load_frontier_credential
   check_environment
   work_dir="$(mktemp -d)"
   trap 'rm -rf "$work_dir"' EXIT
