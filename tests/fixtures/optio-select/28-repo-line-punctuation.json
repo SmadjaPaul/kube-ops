@@ -1,0 +1,104 @@
+{
+  "_comment": "PLT-533 : une ponctuation finale sur la ligne Dépôt est ignorée ; un nom inconnu reste refusé.",
+  "slots": 10,
+  "linear": {
+    "data": {
+      "issues": {
+        "nodes": [
+          {
+            "identifier": "PLT-705",
+            "title": "Graphique PLT-705",
+            "description": "Corriger le graphique.\n\nDépôt: kube-ops.\n",
+            "priority": 2,
+            "createdAt": "2026-01-21T00:00:00.000Z",
+            "url": "https://linear.app/boule/issue/PLT-705",
+            "labels": {
+              "nodes": [
+                {
+                  "name": "wip:optio"
+                }
+              ]
+            },
+            "assignee": null,
+            "relations": {
+              "nodes": []
+            }
+          },
+          {
+            "identifier": "PLT-706",
+            "title": "Graphique PLT-706",
+            "description": "Corriger le graphique.\n\nDépôt : Atlas ;\n",
+            "priority": 2,
+            "createdAt": "2026-01-22T00:00:00.000Z",
+            "url": "https://linear.app/boule/issue/PLT-706",
+            "labels": {
+              "nodes": [
+                {
+                  "name": "wip:optio"
+                }
+              ]
+            },
+            "assignee": null,
+            "relations": {
+              "nodes": []
+            }
+          },
+          {
+            "identifier": "PLT-707",
+            "title": "Graphique PLT-707",
+            "description": "Corriger le graphique.\n\nDépôt: kube-ops-legacy.\n",
+            "priority": 2,
+            "createdAt": "2026-01-23T00:00:00.000Z",
+            "url": "https://linear.app/boule/issue/PLT-707",
+            "labels": {
+              "nodes": [
+                {
+                  "name": "wip:optio"
+                }
+              ]
+            },
+            "assignee": null,
+            "relations": {
+              "nodes": []
+            }
+          }
+        ]
+      }
+    }
+  },
+  "work": [],
+  "expected": {
+    "create_tasks": [
+      {
+        "identifier": "PLT-705",
+        "name": "[PLT-705] Graphique PLT-705",
+        "title": "Graphique PLT-705",
+        "repo": "kube-ops",
+        "url": "https://linear.app/boule/issue/PLT-705",
+        "priority": 2,
+        "createdAt": "2026-01-21T00:00:00.000Z",
+        "description": "Corriger le graphique.\n\nDépôt: kube-ops.\n"
+      },
+      {
+        "identifier": "PLT-706",
+        "name": "[PLT-706] Graphique PLT-706",
+        "title": "Graphique PLT-706",
+        "repo": "Atlas",
+        "url": "https://linear.app/boule/issue/PLT-706",
+        "priority": 2,
+        "createdAt": "2026-01-22T00:00:00.000Z",
+        "description": "Corriger le graphique.\n\nDépôt : Atlas ;\n"
+      }
+    ],
+    "create_reviews": [],
+    "create_fixes": [],
+    "skipped": [
+      {
+        "id": "PLT-707",
+        "reason": "description sans ligne Dépôt reconnue",
+        "rule": "dépôt absent",
+        "motif": ""
+      }
+    ]
+  }
+}

@@ -63,7 +63,8 @@ BLOCK_LABELS = {
     "imprecis": ["Intake"],
     "dependance": [],
 }
-REPO_LINE = re.compile(r"^[ \t]*d[ée]p[ôo]t[ \t]*:[ \t]*([A-Za-z0-9._-]+)[ \t]*$", re.I | re.M)
+# A final punctuation mark (« Dépôt: kube-ops. ») is not part of the name (PLT-533), as in select-actions.sh.
+REPO_LINE = re.compile(r"^[ \t]*d[ée]p[ôo]t[ \t]*:[ \t]*([A-Za-z0-9._-]*[A-Za-z0-9_-])[ \t]*[.,;:!]*[ \t]*$", re.I | re.M)
 PR_URL = re.compile(r"^https://github\.com/([^/]+)/([^/]+)/pull/(\d+)$", re.I)
 TICKET_ID = re.compile(r"(?<![A-Za-z0-9])((?:PLT|PRD)-\d+)(?![0-9])", re.I)
 TAGGED_ID = re.compile(r"[\(\[]((?:PLT|PRD)-\d+)[\)\]]", re.I)
