@@ -36,10 +36,14 @@ dépôt et à `contents: read`. Il vérifie `head` et dépose dans une ConfigMap
 
 `scripts/optio/review-bundle-render.sh` en fait une ConfigMap `immutable: true` de `factory-review` : clés
 autorisées seulement (fichiers ordinaires, ni lien ni sous-dossier), texte UTF-8, 1 000 000 octets au plus
-(au-delà, pas de revue). Son empreinte est le sha256 du JSON canonique de `.data` ; le nom vaut
+(au-delà, pas de revue). Le dossier source ne peut pas être un lien symbolique ; le contenu passe par des
+fichiers, jamais par la ligne de commande. L'empreinte est le sha256 des lignes `<clé>\0<sha256 du contenu>`,
+clés triées, jointes par un saut de ligne : elle se recalcule sans dépendre d'un encodeur JSON. Le nom vaut
 `review-bundle-<16 premiers caractères>`. Le Job reçoit l'empreinte (`--bundle-sha256`, annotation et
 `FACTORY_BUNDLE_SHA256`) et monte ce nom : un contenu différent porte un autre nom, et une ConfigMap immuable
-ne change pas.
+ne change pas. Avant usage, le runner relit la ConfigMap créée et vérifie `immutable: true` et l'empreinte
+recalculée ; l'entrée `review-job.mjs` recalcule l'empreinte des fichiers de `/work` et s'arrête si elle
+diffère de `FACTORY_BUNDLE_SHA256` (lots 2b et 3).
 
 `review-job-render.sh` rend, sans appel réseau, le Job qui monte ce paquet, toujours dans `factory-review`
 (namespace figé). Le runner vérifie la signature
@@ -67,8 +71,22 @@ Tests : `tests/harness/optio-review-job-test.sh` (Job et paquet) et `tests/harne
   `create`/`get` sur `configmaps`, lecture des `pods` et `get` sur `pods/log` ; ni Secrets, ni suppression, ni
   modification ;
 - CiliumNetworkPolicy `endpointSelector: {}` dans chaque namespace, aucune entrée. Les pods de revue ne
-  sortent que vers le DNS et Agentgateway. Le runner sort vers le DNS, l'API Kubernetes, et `github.com`,
-  `api.github.com`, `codeload.github.com` en 443.
+  sortent que vers le DNS (nom d'Agentgateway seulement) et Agentgateway. Le runner sort vers le DNS (trois
+  noms GitHub seulement), l'API Kubernetes, et `github.com`, `api.github.com`, `codeload.github.com` en 443 ;
+- les deux namespaces sont exclus de la politique clusterwide `clusterwide-dns-kubeapi`
+  (`k8s/infrastructure/network/policies/clusterwide/allow-cluster-essentials.yaml`, chemin réservé), qui
+  donnerait sinon 10.0.0.0/8, l'API Kubernetes et le DNS « * » par addition. `allow-gateway-http` reste
+  additif (entrée host et ingress en 80/443) : les pods de revue n'écoutent sur aucun port.
+
+## Préalables à l'activation (lot 5)
+
+- Admission : le Role du runner peut créer n'importe quel Job dans `factory-review`. Pod Security
+  `restricted` borne les privilèges, mais pas l'image, le ServiceAccount ni les volumes. Avant activation,
+  une ValidatingAdmissionPolicy (ou une règle Kyverno en Deny) limite les Jobs de ce namespace à l'image
+  `pi.image`, au ServiceAccount `review-job`, sans jeton, aux volumes ConfigMap `review-bundle-*` et
+  `emptyDir`, et à la seule variable lue du Secret `factory-review-llm`.
+- Projet Argo : le projet des applications accepte des destinations « * ». L'Application qui portera ce
+  dossier doit vivre dans un projet limité aux namespaces `factory-review` et `factory-review-control`.
 
 ## Gestes du propriétaire
 

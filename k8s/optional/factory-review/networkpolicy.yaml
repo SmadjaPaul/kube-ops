@@ -2,6 +2,9 @@
 # direction dès qu'une règle sélectionne le pod pour elle). Aucune entrée n'est permise.
 # Pods de revue : DNS et Agentgateway seulement, aucun accès à GitHub ni à l'API Kubernetes.
 # Runner : DNS, API Kubernetes et GitHub (récupérer le dépôt, publier la revue).
+# Le DNS est limité aux noms utiles. Les deux namespaces sont exclus de la politique clusterwide
+# clusterwide-dns-kubeapi (10.0.0.0/8, API Kubernetes, DNS « * »). Reste additif : allow-gateway-http
+# permet l'entrée host/ingress en 80/443 vers tout pod ; les pods de revue n'écoutent sur aucun port.
 # Agentgateway doit aussi accepter l'entrée depuis factory-review : PR du lot 4.
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
@@ -18,6 +21,9 @@ spec:
         - matchLabels: {k8s:io.kubernetes.pod.namespace: kube-system, k8s:k8s-app: kube-dns}
       toPorts:
         - ports: [{port: "53", protocol: UDP}, {port: "53", protocol: TCP}]
+          rules:
+            dns:
+              - matchName: agentgateway.agentgateway.svc.cluster.local
     - toEndpoints:
         - matchLabels: {k8s:io.kubernetes.pod.namespace: agentgateway, app: agentgateway}
       toPorts:
@@ -40,7 +46,9 @@ spec:
         - ports: [{port: "53", protocol: UDP}, {port: "53", protocol: TCP}]
           rules:
             dns:
-              - matchPattern: "*"
+              - matchName: github.com
+              - matchName: api.github.com
+              - matchName: codeload.github.com
     - toEntities: [kube-apiserver]
       toPorts:
         - ports: [{port: "6443", protocol: TCP}, {port: "443", protocol: TCP}]

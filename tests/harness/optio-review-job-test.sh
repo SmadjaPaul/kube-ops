@@ -96,7 +96,10 @@ jq -e '.kind == "ConfigMap" and .immutable == true and .metadata.namespace == "f
   and (.data | keys) == ["pr.diff", "task.md", "trusted-AGENTS.md"]' "$tmp/cm.json" >/dev/null ||
   fail "case=bundle-shape out=$(cat "$tmp/cm.json")"
 sha=$(jq -r '.metadata.annotations["factory.review/bundle-sha256"]' "$tmp/cm.json")
-recomputed=$(jq -cS '.data' "$tmp/cm.json" | tr -d '\n' | node -e 'let s="";process.stdin.on("data",c=>s+=c).on("end",()=>console.log(require("crypto").createHash("sha256").update(s).digest("hex")))')
+recomputed=$(jq '.data' "$tmp/cm.json" | node -e '
+  let s = ""; process.stdin.on("data", (c) => (s += c)).on("end", () => {
+    const c = require("crypto"), d = JSON.parse(s), h = (v) => c.createHash("sha256").update(v, "utf8").digest("hex");
+    console.log(h(Object.keys(d).sort().map((k) => k + "\0" + h(d[k])).join("\n"))); });')
 [ "$sha" = "$recomputed" ] || fail "case=bundle-sha sha=$sha recomputed=$recomputed"
 printf 'autre\n' >>"$tmp/b/pr.diff"; bash "$bundle" --dir "$tmp/b" >"$tmp/cm2.json"
 [ "$(jq -r .metadata.name "$tmp/cm2.json")" != "$(jq -r .metadata.name "$tmp/cm.json")" ] || fail "case=bundle-content-changes-name"
@@ -108,6 +111,15 @@ printf 'x' >"$tmp/b/AGENTS.md"; bundle_refused bundle-extra-file; rm "$tmp/b/AGE
 mkdir "$tmp/b/.pi"; bundle_refused bundle-subdir; rmdir "$tmp/b/.pi"
 ln -s /etc/hosts "$tmp/b/trusted-CLAUDE.md"; bundle_refused bundle-symlink; rm "$tmp/b/trusted-CLAUDE.md"
 printf '\xff\xfe' >"$tmp/b/trusted-CLAUDE.md"; bundle_refused bundle-not-utf8; rm "$tmp/b/trusted-CLAUDE.md"
+# Paquet de 900 000 octets : au-delà de la limite d'un argument sous Linux, accepté (fichiers, pas argv).
+head -c 900000 /dev/zero | tr '\0' 'a' >"$tmp/b/pr.diff"
+bash "$bundle" --dir "$tmp/b" >"$tmp/big.json" || fail "case=bundle-large"
+[ "$(jq -r '.data["pr.diff"] | length' "$tmp/big.json")" -eq 900000 ] || fail "case=bundle-large-content"
+cases=$((cases + 1))
+# Dossier en lien symbolique : la liste autorisée ne serait pas appliquée, refus.
+ln -s "$tmp/b" "$tmp/b-link"
+if bash "$bundle" --dir "$tmp/b-link" >/dev/null 2>&1; then fail "case=bundle-dir-symlink"; fi
+cases=$((cases + 1))
 head -c 1000001 /dev/zero | tr '\0' 'a' >"$tmp/b/pr.diff"; bundle_refused bundle-too-big
 printf 'd\n' >"$tmp/b/pr.diff"; rm "$tmp/b/task.md"; bundle_refused bundle-missing-task
 cases=$((cases + 3))
