@@ -149,3 +149,6 @@ tests/harness/matrix-usage-report-test.sh
 # PLT-730 : le plan de retrait de Matrix refuse un retrait hors périmètre et un
 # export incomplet ; la CI le joue.
 tests/harness/matrix-retirement-plan-test.sh
+# PLT-661 : la retention des volumes d'agents (Retain) et la citation du code
+# amont (tag v0.26.4) qui tranche la question.
+tests/harness/optio-volume-retention-contract-test.sh
