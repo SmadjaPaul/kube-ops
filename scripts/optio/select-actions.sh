@@ -21,7 +21,8 @@
 #                  prChecksStatus, conflicts ; headSha8 (tête actuelle de la PR),
 #                  draft (PR en brouillon : jamais relue), retryPending
 #                  (reprise attendue) et scopeHold (PR refusée par le seul check
-#                  pr-scope-check : ni correction ni revue), facultatifs.
+#                  pr-scope-check : ni correction ni revue), facultatifs ;
+#                  errorMessage et agentType (PLT-533 : reprise bornée), facultatifs.
 #   --slots N      places d'agent (défaut 8).
 #   --repos a,b    dépôts configurés dans Optio (défaut : tous les dépôts admis).
 #   --main-repo URL  seul dépôt dont les PR donnent des revues et corrections
@@ -40,15 +41,19 @@
 #   - un ticket écarté porte sa raison dans skipped (première règle satisfaite,
 #     dans l'ordre de la consigne) ;
 #   - la ligne « Dépôt: <nom> » est cherchée ligne par ligne, avec un nom de la
-#     liste ALLOWED_REPOS : une mention dans une autre phrase ne vaut pas la
+#     liste ALLOWED_REPOS (une ponctuation finale est ignorée) : une mention dans une autre phrase ne vaut pas la
 #     ligne, et deux dépôts différents écartent le ticket ;
-#   - la zone « ha-config » ne s'applique pas à un ticket du dépôt ha-config ;
 #   - un ticket éligible mais sans place libre n'est ni créé ni écarté : il sera
 #     repris au passage suivant ;
 #   - les places libres se partagent : d'abord les revues et corrections
 #     (étape 7), puis les tâches (étape 5) sur les places restantes ;
 #   - une PR en conflit passe en correction même si ses checks passent : une
-#     PR en conflit ne peut pas être mergée.
+#     PR en conflit ne peut pas être mergée ;
+#   - PLT-533, reprise bornée : un ticket dont toutes les tâches « [ID]… » sont
+#     finies sans PR (needs_attention, ou failed d'un agent Pi, que le dispatch ne
+#     reprend pas lui-même), sans reprise en attente, reçoit une nouvelle tâche
+#     « [ID] titre (tentative N) ». Deux tentatives au plus hors échecs de quota
+#     (usage limit, 429), six au total ; au-delà le ticket est écarté.
 #
 # États de travail terminaux : completed (terminé), cancelled (annulé, graphie de
 # l'API Optio ; « canceled » toléré), failed (échoué). Ne prennent pas non plus de
@@ -59,29 +64,20 @@
 # Codes de retour : 0 succès, 2 usage ou entrée invalide.
 set -euo pipefail
 
-# Zones interdites de l'étape 2 de docs/operations/optio-intake.md, reprises
-# telles quelles. Chaque entrée est "<terme de la consigne>|<motif de recherche>" :
-# le motif est une expression régulière insensible à la casse, cherchée dans le
-# titre et la description du ticket.
+# Seule exclusion par le texte (décision de Paul du 30/11) : un ticket qui demande un apply
+# OpenTofu ou Terraform sur le serveur (Proxmox ou Talos). Entrée "<terme>|<motif>" : le
+# motif, tout ce qui suit le premier « | », est une expression régulière insensible à la
+# casse, cherchée dans le titre et la description. Les deux mots doivent être présents.
 readonly FORBIDDEN_ZONES=(
-  'Talos|talos'
-  'Proxmox|proxmox'
-  'UniFi|unifi'
-  'ha-config|ha-config'
-  'factory-platform|factory-platform'
-  'une décision|décision'
-  'une charte|charte'
-  'policies/|policies/'
-  'AGENTS.md|agents\.md'
-  'CLAUDE.md|claude\.md'
-  'CODEOWNERS|codeowners'
-  'un ruleset|ruleset'
-  '.github/workflows|\.github/workflows'
-  'des secrets|secret'
-  'une suppression de données|suppression de données'
+  'apply Proxmox ou Talos|^(?=[\s\S]*(proxmox|talos))(?=[\s\S]*(\bapply\b|terraform|opentofu|\btofu\b))'
 )
 
 # Dépôts qu'un ticket peut désigner par sa ligne « Dépôt: <nom> ».
+# PLT-533 : tentatives d'un ticket dont les tâches finissent sans PR.
+readonly MAX_TICKET_ATTEMPTS=2
+readonly MAX_TICKET_TASKS=6
+readonly QUOTA_PATTERN='usage limit|(^|[^0-9A-Za-z])429([^0-9A-Za-z]|$)'
+
 readonly ALLOWED_REPOS=(
   kube-ops
   agent-harness
@@ -158,7 +154,7 @@ esac
 jq . "$linear_file" >/dev/null 2>&1 || die "invalid JSON in --linear file: $linear_file"
 jq . "$work_file" >/dev/null 2>&1 || die "invalid JSON in --work file: $work_file"
 
-forbidden_json="$(printf '%s\n' "${FORBIDDEN_ZONES[@]}" | jq -Rn '[inputs | split("|") | {term: .[0], pattern: .[1]}]')"
+forbidden_json="$(printf '%s\n' "${FORBIDDEN_ZONES[@]}" | jq -Rn '[inputs | split("|") | {term: .[0], pattern: (.[1:] | join("|"))}]')"
 
 allowed_json="$(printf '%s\n' "${ALLOWED_REPOS[@]}" | jq -Rn '[inputs]')"
 if [ "$repos_given" = false ]; then
@@ -220,7 +216,8 @@ def norm_url:
 
 def repo_names:
   [split("\n")[]
-   | [match("^\\s*dépôt\\s*:\\s*([A-Za-z0-9._-]+)\\s*$"; "i")]
+   # Une ponctuation finale (« Dépôt: kube-ops. ») ne fait pas partie du nom (PLT-533).
+   | [match("^\\s*dépôt\\s*:\\s*([A-Za-z0-9._-]*[A-Za-z0-9_-])[ \\t]*[.,;:!]*\\s*$"; "i")]
    | .[0] // empty
    | (.captures[0].string | lc) as $n
    | $allowed[]
@@ -322,8 +319,19 @@ def norm_work:
     checks: ((.prChecksStatus // "") | lc),
     conflicts: ((.conflicts // false) | truthy),
     draft: ((.draft // false) | truthy),
-    scopeHold: ((.scopeHold // false) | truthy)
+    scopeHold: ((.scopeHold // false) | truthy),
+    errorMessage: ((.errorMessage // "") | tostring),
+    agentType: ((.agentType // "") | tostring | lc)
   };
+
+# PLT-533 : tâche de ticket finie sans PR, que le dispatch ne reprend pas lui-même.
+# Une tâche Claude en échec garde la reprise du dispatch (retryPending, puis le plafond).
+def dead_ticket_task:
+  (.prNumber == null) and (.prUrl == "") and (.retryPending | not)
+  and (.state == "needs_attention" or (.state == "failed" and .agentType == "pi"));
+
+def quota_failure:
+  (.errorMessage | test($quota_pattern; "i"));
 
 # --- entrées ---------------------------------------------------------------
 
@@ -350,7 +358,11 @@ def norm_work:
    | . as $i
    | ($i.title + "\n" + $i.description) as $text
    | ([$forbidden[] | select((.pattern) as $p | ($text | test($p; "i"))) | .term]) as $zones
-   | ([$works[] | select((.name | startswith("[" + $i.identifier + "]"))) | .name]) as $dupes
+   | ([$works[] | select((.name | startswith("[" + $i.identifier + "]")))]) as $own
+   | ($own | map(select(.name | startswith("[" + $i.identifier + "] vérification RUNTIME")) | not)) as $code
+   | ((($own | length) > 0) and ($code | all) and ($own | all(dead_ticket_task))) as $reprise
+   | ([$own[] | select(quota_failure | not)] | length) as $attempts
+   | ([$own[] | .name]) as $dupes
    | ([$i.blockers[] | select((.state | finished_state) | not) | .identifier] | sort) as $open
    | ($i.labels | map(lc)) as $labels_lc
    | ($i.labels | map(select((lc | startswith("attend:"))))) as $attend
@@ -358,7 +370,7 @@ def norm_work:
    | ($labels_lc | index("différé")) as $deferred
    | ($i.description | repo_names) as $repos
    | ($repos[0] // "") as $repo
-   | ([$zones[] | select((. == "ha-config" and $repo == "ha-config") | not)]) as $blocking
+   | $zones as $blocking
    | (if $i.assigned then {reason: "assigné"}
       elif ($open | length) > 0 then
         {reason: ("bloqué par un ticket non terminé : " + ($open | join(", ")))}
@@ -376,10 +388,14 @@ def norm_work:
       elif ($blocking | length) > 0 then
         {reason: ("zone interdite citée : " + $blocking[0]),
          rule: "zone interdite", motif: $blocking[0]}
+      elif $reprise and ($attempts >= $max_attempts or ($own | length) >= $max_tasks) then
+        {reason: ("tentatives épuisées : " + ($own | length | tostring) + " tâches finies sans PR")}
+      elif $reprise then null
       elif ($dupes | length) > 0 then {reason: ("travail existant : " + $dupes[0])}
       else null end) as $skip
    | . + {repo: $repo, skip_reason: ($skip.reason // null), skip_rule: ($skip.rule // null),
-          skip_motif: ($skip.motif // null)}
+          skip_motif: ($skip.motif // null),
+          attempt: (if $reprise then ($own | length) + 1 else 1 end)}
   ] as $decided
 
 # --- étape 4 : places --------------------------------------------------------
@@ -440,7 +456,8 @@ def norm_work:
 | {
     create_tasks: ([$tasks[]
                     | {identifier: .identifier,
-                       name: ("[" + .identifier + "] " + .title),
+                       name: ("[" + .identifier + "] " + .title
+                              + (if .attempt > 1 then " (tentative " + (.attempt | tostring) + ")" else "" end)),
                        title: .title,
                        repo: .repo,
                        url: .url,
@@ -469,6 +486,9 @@ decision="$(jq -c -n \
   --argjson allowed "$allowed_json" \
   --argjson configured "$configured_json" \
   --arg main_repo "$main_repo" \
+  --arg quota_pattern "$QUOTA_PATTERN" \
+  --argjson max_attempts "$MAX_TICKET_ATTEMPTS" \
+  --argjson max_tasks "$MAX_TICKET_TASKS" \
   "$jq_program")"
 [ -n "$decision" ] || die "internal error: empty decision"
 printf '%s\n' "$decision"

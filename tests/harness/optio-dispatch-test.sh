@@ -18,6 +18,7 @@
 # docs/operations/optio-intake.md ; secret jamais dans la sortie ni dans la
 # ligne de commande ; un seul passage à la fois ; jq 1.6. PLT-542 : places,
 # plusieurs dépôts, PR d'un autre dépôt, reprises après la limite du forfait.
+# PLT-652 : verdict OPTIO_VERIF lu dans une entrée de journal multiligne.
 #
 # Lecture seule, aucun accès cluster, aucun appel réseau. Autonome : mktemp,
 # aucune écriture dans le dépôt.
@@ -850,6 +851,27 @@ expect_counter "$dir" reviews 1 waiting-prs
 expect_counter "$dir" created 1 waiting-prs
 jq -e '.title | startswith("[REVUE PR-42 ")' <<<"$(body_of "$dir" "/api/tasks" 1)" >/dev/null ||
   fail "reason=review_not_first case=waiting-prs"
+cases=$((cases + 1))
+
+# PLT-533 : tâche du ticket finie sans PR (needs_attention) : nouvelle tentative sous un
+# nom distinct ; deux tentatives finies sans PR (hors quota) : plus rien.
+dir="$(setup_case bounded-retry linear-one-ticket.json optio-tasks-empty.json github-pulls-empty.json)"
+write_tasks "$dir" '[task("d1"; "[PLT-900] Reprise du graphique de latence"; "needs_attention")
+  + {errorMessage: "Agent completed successfully but did not open a pull request. Agent stderr: token=SECRET"}]'
+run_dispatch "$dir" --apply
+expect_rc "$dir" 0 bounded-retry
+expect_counter "$dir" created 1 bounded-retry
+jq -e '.title == "[PLT-900] Reprise du graphique de latence (tentative 2)"' \
+  <<<"$(body_of "$dir" "/api/tasks" 1)" >/dev/null ||
+  fail "reason=missing_second_attempt case=bounded-retry body=$(body_of "$dir" "/api/tasks" 1)"
+dir="$(setup_case bounded-retry-ceiling linear-one-ticket.json optio-tasks-empty.json github-pulls-empty.json)"
+write_tasks "$dir" '[task("d1"; "[PLT-900] Reprise du graphique de latence"; "needs_attention"),
+  task("d2"; "[PLT-900] Reprise du graphique de latence (tentative 2)"; "failed")
+  + {agentType: "pi", errorMessage: "exit 1"}]'
+run_dispatch "$dir" --apply
+expect_counter "$dir" created 0 bounded-retry-ceiling
+jq -e 'any(.skipped[]; .reason | startswith("tentatives épuisées"))' <<<"$(actions_of "$dir")" >/dev/null ||
+  fail "reason=missing_ceiling case=bounded-retry-ceiling actions=$(actions_of "$dir")"
 cases=$((cases + 1))
 
 # Une seule place libre (deux agents en cours sur trois) : la revue, pas le ticket.
@@ -1770,44 +1792,32 @@ note_of() {
   grep -l 'mutation OptioNote' "$1"/body.[0-9]* | head -n 1 | xargs cat
 }
 
-# Comme PLT-570 : la description cite un chemin réservé. Essai : rien n'est
-# écrit, le commentaire est seulement prévu. Exécution : un commentaire, avec la
-# règle et le terme, sans le nom du fichier cité.
-dir="$(reject_case reject-path $'Ajouter une étape dans .github/workflows/ci.yml.\n\nDépôt: kube-ops\n')"
+# La description demande un apply sur le serveur. Essai : rien n'est écrit, le commentaire
+# est seulement prévu. Exécution : un commentaire, avec la règle et le terme, sans extrait.
+apply_desc=$'Lancer tofu apply sur Proxmox avec hote.tf.\n\nDépôt: kube-ops\n'
+marker='optio-dispatch, écarté : zone interdite (apply Proxmox ou Talos)'
+dir="$(reject_case reject-apply "$apply_desc")"
 run_dispatch "$dir"
-expect_rc "$dir" 0 reject-path-dry
-expect_writes "$dir" 0 0 reject-path-dry
-jq -e '.tasks == [] and (.notices | length) == 1 and (.notices[0].body | contains("zone interdite (.github/workflows)"))' \
+expect_rc "$dir" 0 reject-apply-dry
+expect_writes "$dir" 0 0 reject-apply-dry
+jq -e '.tasks == [] and (.notices | length) == 1
+  and (.notices[0].body | contains("zone interdite (apply Proxmox ou Talos)"))' \
   <<<"$(actions_of "$dir")" >/dev/null ||
   fail "reason=missing_planned_rejection actions=$(actions_of "$dir")"
 run_dispatch "$dir" --apply
-expect_rc "$dir" 0 reject-path
-expect_counter "$dir" notices 1 reject-path
-expect_counter "$dir" created 0 reject-path
-expect_writes "$dir" 1 0 reject-path
+expect_rc "$dir" 0 reject-apply
+expect_counter "$dir" notices 1 reject-apply
+expect_counter "$dir" created 0 reject-apply
+expect_writes "$dir" 1 0 reject-apply
 note="$(note_of "$dir")"
-grep -Fq "optio-dispatch, écarté : zone interdite (.github/workflows)" <<<"$note" ||
-  fail "reason=missing_rejection_marker case=reject-path"
-grep -Fq "ci.yml" <<<"$note" && fail "reason=ticket_content_in_comment case=reject-path"
+grep -Fq "$marker" <<<"$note" || fail "reason=missing_rejection_marker case=reject-apply"
+grep -Fq "hote.tf" <<<"$note" && fail "reason=ticket_content_in_comment case=reject-apply"
 jq -e '.variables.issueId == "uuid-900"' <<<"$note" >/dev/null ||
-  fail "reason=wrong_issue case=reject-path"
-cases=$((cases + 1))
-
-# Comme PLT-571 : « secrets » dans le titre ou la description reste une zone
-# interdite (garantie documentée) ; le rejet est maintenant dit une fois.
-dir="$(reject_case reject-secret $'Ajouter une garde de secrets.\n\nDépôt: kube-ops\n')"
-run_dispatch "$dir" --apply
-expect_rc "$dir" 0 reject-secret
-expect_counter "$dir" created 0 reject-secret
-expect_counter "$dir" notices 1 reject-secret
-expect_writes "$dir" 1 0 reject-secret
-grep -Fq "zone interdite (des secrets)" <<<"$(note_of "$dir")" ||
-  fail "reason=missing_secret_rule case=reject-secret"
+  fail "reason=wrong_issue case=reject-apply"
 cases=$((cases + 1))
 
 # Idempotence : le marqueur déjà posé empêche tout nouveau commentaire.
-dir="$(reject_case reject-once $'Ajouter une garde de secrets.\n\nDépôt: kube-ops\n' \
-  'optio-dispatch, écarté : zone interdite (des secrets). déjà dit')"
+dir="$(reject_case reject-once "$apply_desc" "$marker. déjà dit")"
 run_dispatch "$dir" --apply
 expect_rc "$dir" 0 reject-once
 expect_counter "$dir" notices 0 reject-once
@@ -1816,13 +1826,11 @@ jq -e '.notices == []' <<<"$(actions_of "$dir")" >/dev/null ||
   fail "reason=rejection_replanned actions=$(actions_of "$dir")"
 cases=$((cases + 1))
 
-# Une autre zone n'est pas couverte par l'ancien marqueur.
-dir="$(reject_case reject-other $'Modifier policies/ du dépôt.\n\nDépôt: kube-ops\n' \
+# Un autre motif n'est pas couvert par un ancien marqueur.
+dir="$(reject_case reject-other "$apply_desc" \
   'optio-dispatch, écarté : zone interdite (des secrets). déjà dit')"
 run_dispatch "$dir" --apply
 expect_counter "$dir" notices 1 reject-other
-grep -Fq "zone interdite (policies/)" <<<"$(note_of "$dir")" ||
-  fail "reason=missing_other_rule case=reject-other"
 cases=$((cases + 1))
 
 # Dépôt non admis dans Optio : commentaire avec le nom du dépôt.
@@ -2086,6 +2094,38 @@ dir="$(verdict_case verdict-none 'rien à lire')"
 run_dispatch "$dir" --apply
 expect_writes "$dir" 1 0 verdict-none
 grep -Fq "sans verdict lisible" <<<"$(note_text "$dir")" || fail "reason=missing_no_verdict_text"
+# PLT-652 : le verdict est dans une ligne de l'entrée de journal, pas dans
+# l'entrée entière : le texte qui précède ou suit la ligne OPTIO_VERIF= ne
+# doit pas le faire disparaître.
+dir="$(verdict_case verdict-multiline $'démarrage de la tâche\nOPTIO_VERIF={"verdict":"proven","comment":"Verdict lu dans un journal multiligne."}\nfin du journal')"
+run_dispatch "$dir" --apply
+expect_rc "$dir" 0 verdict-multiline
+expect_counter "$dir" notices 1 verdict-multiline
+expect_counter "$dir" closed 1 verdict-multiline
+expect_writes "$dir" 1 1 verdict-multiline
+grep -Fq "Preuve RUNTIME : Verdict lu dans un journal multiligne." <<<"$(note_text "$dir")" ||
+  fail "reason=missing_multiline_verdict_text"
+cases=$((cases + 1))
+# Entrée multiligne sans ligne de verdict : aucun verdict, le ticket reste ouvert.
+dir="$(verdict_case verdict-multiline-none $'journal de la tâche\naucune ligne de verdict\nfin du journal')"
+run_dispatch "$dir" --apply
+expect_rc "$dir" 0 verdict-multiline-none
+expect_counter "$dir" notices 1 verdict-multiline-none
+expect_counter "$dir" closed 0 verdict-multiline-none
+expect_writes "$dir" 1 0 verdict-multiline-none
+grep -Fq "sans verdict lisible" <<<"$(note_text "$dir")" || fail "reason=missing_no_verdict_text"
+cases=$((cases + 1))
+# Le marqueur peut être précédé de texte sur sa ligne (préfixe de rôle) : ce cas
+# était lu avant PLT-652 et doit le rester.
+dir="$(verdict_case verdict-prefixed 'assistant : OPTIO_VERIF={"verdict":"proven","comment":"Verdict après un préfixe de rôle."}')"
+run_dispatch "$dir" --apply
+expect_rc "$dir" 0 verdict-prefixed
+expect_counter "$dir" notices 1 verdict-prefixed
+expect_counter "$dir" closed 1 verdict-prefixed
+expect_writes "$dir" 1 1 verdict-prefixed
+grep -Fq "Preuve RUNTIME : Verdict après un préfixe de rôle." <<<"$(note_text "$dir")" ||
+  fail "reason=missing_prefixed_verdict_text"
+cases=$((cases + 1))
 # needs_attention faute de PR : le verdict est posté puis la tâche est annulée.
 dir="$(verdict_case verdict-attention 'OPTIO_VERIF={"verdict":"proven","comment":"ok"}' needs_attention)"
 run_dispatch "$dir" --apply

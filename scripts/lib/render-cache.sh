@@ -25,6 +25,13 @@
 # Racine du depot : RENDER_CACHE_REPO (defaut : git toplevel du repertoire courant).
 # Dossier du cache : RENDER_CACHE_DIR (defaut ${XDG_CACHE_HOME:-~/.cache}/kube-ops/render).
 # Entrees non relues depuis plus de RENDER_CACHE_TTL_DAYS (defaut 3) jours supprimees.
+#
+# Rejeu : un rendu qui echoue sur un incident reseau temporaire (chart Helm telecharge en
+# 500 depuis GitHub, timeout) est rejoue : le chart est retelecharge a chaque tentative,
+# un rendu rejoue n'a donc rien a nettoyer. RENDER_RETRY_ATTEMPTS = nombre total de
+# tentatives (defaut 3), RENDER_RETRY_DELAY_SECONDS = pause entre deux tentatives
+# (defaut 3). Une erreur de configuration (chart absent, kustomization invalide) n'est pas
+# rejouee : le message d'origine est rendu tel quel.
 
 _rc_dir() { printf '%s\n' "${RENDER_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/kube-ops/render}"; }
 
@@ -76,8 +83,16 @@ _rc_lock() { # <fichier verrou> ; attente max ~15 min, verrou orphelin repris
   printf '%s' "$$" >"$lock/pid"
 }
 
+# Incident reseau temporaire pendant le rendu (chart Helm telecharge en 500 depuis
+# GitHub, timeout) : le rendu est rejoue. Les erreurs de configuration ne le sont pas.
+_rc_transient_render_error() { # <fichier stderr> : vrai si l'echec est un incident reseau
+  local err=$1
+  [[ -s $err ]] || return 1
+  grep -qiE '429 Too Many Requests|500 Internal Server Error|502 Bad Gateway|503 Service Unavailable|504 Gateway Timeout|TLS handshake timeout|i/o timeout|connection reset by peer|connection refused|unexpected EOF|no such host' "$err"
+}
+
 render_root() { # <racine> -> chemin du YAML rendu sur stdout ; code != 0 si le rendu echoue
-  local root dir key out tmp lock group
+  local root dir key out tmp lock group attempt max_attempts delay
   root="$(_rc_norm "${1:?racine manquante}")"
   [[ -f "$root/kustomization.yaml" || -f "$root/kustomization.yml" ]] || {
     echo "render-cache: pas de kustomization dans $root" >&2
@@ -99,12 +114,21 @@ render_root() { # <racine> -> chemin du YAML rendu sur stdout ; code != 0 si le 
   trap "rm -rf '$lock'" RETURN
   if [[ -n $key && -e $out ]]; then printf '%s\n' "$out"; return 0; fi # rendu par un concurrent
   tmp="$(mktemp "$dir/.tmp.XXXXXX")"
-  if ! kustomize build --enable-helm "$root" >"$tmp" 2>"$tmp.err"; then
+  attempt=1
+  max_attempts="${RENDER_RETRY_ATTEMPTS:-3}"
+  delay="${RENDER_RETRY_DELAY_SECONDS:-3}"
+  while ! kustomize build --enable-helm "$root" >"$tmp" 2>"$tmp.err"; do
+    if ((attempt < max_attempts)) && _rc_transient_render_error "$tmp.err"; then
+      echo "render-cache: incident reseau temporaire sur $root, nouvelle tentative ($attempt/$max_attempts)" >&2
+      attempt=$((attempt + 1))
+      sleep "$delay"
+      continue
+    fi
     echo "render-cache: kustomize build --enable-helm $root a echoue :" >&2
     cat "$tmp.err" >&2
     rm -f "$tmp" "$tmp.err"
     return 1
-  fi
+  done
   [[ -s $tmp.err ]] && cat "$tmp.err" >&2
   rm -f "$tmp.err"
   mv -f "$tmp" "$out"

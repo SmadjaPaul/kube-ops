@@ -478,7 +478,10 @@ fetch_optio_tasks() {
         prUrl: (.prUrl // ""),
         prNumber: (.prNumber // null),
         prChecksStatus: (.prChecksStatus // ""),
-        conflicts: (.conflicts // false)
+        conflicts: (.conflicts // false),
+        agentType: (.agentType // ""),
+        # PLT-533 : seule la cause est lue (échec de quota ou non), jamais la fin de stderr.
+        errorMessage: ((.errorMessage // "") | tostring | split("Agent stderr")[0] | .[0:300])
       }]' "$work_dir/tasks.json" >"$work_dir/work.json"
   return 0
 }
@@ -1566,6 +1569,10 @@ build_verify_candidates() {
 }
 
 # Verdict d'une tâche de vérification : la dernière ligne OPTIO_VERIF={...} valide de ses journaux.
+# La ligne de verdict est cherchée ligne par ligne : une entrée de journal qui
+# contient d'autres lignes avant ou après ne doit pas perdre son verdict
+# (PLT-652). Le marqueur est lu comme avant (il peut être précédé de texte sur
+# sa ligne) : seule l'entrée entière n'est plus analysée d'un bloc.
 read_verdict() {
   local id=$1
   echo 'null' >"$work_dir/verdict.json"
@@ -1573,7 +1580,9 @@ read_verdict() {
     api_error "Optio" "verification logs: $HTTP_ERROR"
     return 1
   fi
-  jq -c '[(.logs // [])[] | (.content // "") | select(contains("OPTIO_VERIF="))
+  jq -c '[(.logs // [])[] | (.content // "")
+          | split("\n")[]
+          | select(contains("OPTIO_VERIF="))
           | (sub("^.*OPTIO_VERIF="; "") | fromjson?)
           | select(type == "object" and ((.verdict // "") | IN("proven", "not_proven", "needs_operator")))
           | {verdict, comment: ((.comment // "") | tostring | gsub("[\r\n]+"; " ") | .[0:1500])}]
@@ -1848,7 +1857,7 @@ def sha8($s):
     | {identifier: $s.id, issueId: $i.id, key: $s.rule,
        body: ($marker + ". Le dispatch Optio n'a pas pris ce ticket : "
               + (if $s.rule == "zone interdite"
-                 then "le terme est cherché dans le titre et la description, même en simple mention. Si le ticket ne touche pas cette zone, reformule la mention ; sinon il reste hors Optio."
+                 then "le ticket cite Proxmox ou Talos avec un apply, OpenTofu ou Terraform. Si aucun apply sur ce serveur n est demandé, reformule la mention ; sinon il reste hors Optio."
                  else "la ligne « Dépôt: <nom> » doit désigner un seul dépôt admis et configuré dans Optio."
                  end)
               + " Ce commentaire n'est posté qu'une fois.")}]) as $rejections

@@ -38,6 +38,12 @@ supprime rien, ne merge rien et n'écrit rien dans Optio (requêtes `GET` seulem
 2. **Orphelins** — ticket In Progress sans PR ni tâche active, avec un verrou `wip:*` et aucune activité depuis
    3 h (Atlas `policies/coordination.md`), ou sans assigné ni verrou depuis 24 h : retour en Todo, assigné et
    verrou `wip:claude-*` retirés. Un ticket assigné sans verrou n'est pas touché.
+   **Tâches finies sans PR** (PLT-533) — ticket `wip:optio` dont toutes les tâches `[ID]…` sont finies sans PR
+   (`needs_attention`, ou `failed` d'un agent Pi) : commentaire `reprise <tâche>` daté avec la catégorie de la
+   cause (quota, budget de requêtes, panne de pod, agent arrêté sans PR, délai, autre), ticket remis en Todo et
+   verrous `wip:claude-*` retirés, sans attendre 3 h ; le dispatch crée la tentative suivante. Après 2 tentatives
+   hors quota (6 tâches au total) : commentaire `tentatives épuisées <tâche>` avec le geste attendu et label
+   `Needs-operator`. Un ticket assigné ou déjà bloqué n'est pas touché ; chaque commentaire n'est posté qu'une fois.
 3. **Candidats** — Backlog ou Todo, sans assigné, sans `wip:*`, sans `Needs-operator`, `Différé`, `Attend:*` ni
    `Research`, sans bloqueur ouvert, sans sous-ticket ouvert, sans tâche Optio à son nom, et pas déjà jugé.
    Ordre : priorité Linear, palier, nombre de tickets débloqués, ancienneté (Atlas `priorities.yaml`).
@@ -108,8 +114,8 @@ Désactiver le travail (`enabled` à faux) ou sa planification dans Optio. Le di
 ## Limites
 
 - Le script merge-able par la factory agit avec la clé Linear et le jeton Optio de ce pod.
-- Le dispatch écarte tout ticket qui cite une zone interdite, même en passant (« aucun secret »). Le triage ne
-  reformule jamais un ticket pour contourner ce filtre.
+- Le dispatch écarte un ticket qui cite Proxmox ou Talos avec un apply, OpenTofu ou Terraform, même en passant. Le
+  triage ne reformule jamais un ticket pour contourner ce filtre.
 - Dépôt privé sans métadonnée « closes » : le ticket mergé reste ouvert avec un commentaire. Avec elle, le texte de
   la PR n'est pas lu : une ligne `Part of` d'une PR privée n'est pas vue.
 
@@ -133,10 +139,11 @@ la description (« cree ») ou un commentaire (date en tête). Cite cette date d
 récent qui contredit la prémisse, ou une preuve absente ou douteuse : later. Jamais de sous-ticket pour une simple
 vérification.
 
-La factory merge seule quand la CI est verte. Ne prends jamais un ticket dont le périmètre contient une nouvelle
-exposition publique (route externe, tunnel, DNS public), une destruction ou une migration de données ou
-d'infrastructure, un secret à créer ou à écrire, ou un workflow GitHub : même si une partie est du code, rends
-split (parties sûres seulement) ou block.
+La factory traite tous les sujets. Une seule exclusion : un ticket dont le résultat exige un apply OpenTofu ou
+Terraform sur le serveur (Proxmox ou Talos) ; découpe la part sans apply, sinon block paul. Un mot sensible dans un
+ticket (secret, décision, UniFi, AGENTS.md) n'est pas un blocage. Si une partie exige un geste que le pod ne peut pas
+faire, prends ou découpe la part faisable : ne bloque pas tout le ticket. Les consignes de revue et de merge gardent
+pour Paul les changements irréversibles, les secrets et les nouvelles expositions publiques : l'agent prépare la PR.
 
 - take : le résultat s'obtient par un changement de code, de configuration versionnée, de test ou de documentation
   dans UN dépôt de la liste « depots », et tient en une PR. Donne « repo » seulement s'il est évident (ligne Dépôt,
@@ -148,13 +155,13 @@ split (parties sûres seulement) ou block.
   chacun avec title, repo et description (contexte, périmètre, critère de fin vérifiable). Reprends seulement ce que
   le ticket demande ; n'ajoute aucune exigence. S'il a un parent ou une zone_refusee, ne découpe pas.
 - block : un blocage réel. category : decision (Paul doit choisir), secret (secret ou jeton), achat-compte,
-  geste-physique, tiers, paul (action irréversible, Talos, Proxmox, UniFi, workflow GitHub, mandat, accès que la
+  geste-physique, tiers, paul (apply sur Proxmox ou Talos, geste irréversible sans part préparable, accès que la
   factory n'a pas, console web), dependance (donne blocked_by, un identifiant de « tickets_ouverts »), imprecis
   (résultat ou critère de fin introuvable). Donne « reason » (une phrase) et « action » (le geste exact attendu).
 - later : rien à faire maintenant sans que Paul doive agir (attente d'une date, d'une mesure, déjà fait en partie).
 
-Si « zone_refusee » est rempli, take et split sont impossibles : block si le travail touche réellement cette zone,
-sinon later avec la raison « écarté par le filtre de mots du dispatch ». Ne devine pas un dépôt : en cas de doute
+Si « zone_refusee » est rempli, take et split sont impossibles : block paul si le travail exige réellement un apply
+sur Proxmox ou Talos, sinon later avec la raison « écarté par le filtre de mots du dispatch ». Ne devine pas un dépôt : en cas de doute
 sur le dépôt ou le périmètre, block imprecis. N'écris aucun secret ni donnée personnelle.
 
 Réponds uniquement par un tableau JSON, sans texte autour :

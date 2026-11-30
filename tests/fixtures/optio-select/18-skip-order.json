@@ -7,7 +7,7 @@
           {
             "identifier": "PLT-701",
             "title": "Reprendre la configuration Talos du cluster",
-            "description": "Reprendre la configuration Talos du cluster.\n\nDépôt: kube-ops\n",
+            "description": "Apply Talos.\n\nReprendre la configuration Talos du cluster.\n\nDépôt: kube-ops\n",
             "priority": 2,
             "createdAt": "2026-01-20T00:00:00.000Z",
             "url": "https://linear.app/boule/issue/PLT-701/reprendre-la-configuration-talos-du-cluster",
@@ -36,7 +36,7 @@
     "create_reviews": [],
     "create_fixes": [],
     "skipped": [
-      { "id": "PLT-701", "reason": "zone interdite citée : Talos", "rule": "zone interdite", "motif": "Talos" }
+      { "id": "PLT-701", "reason": "zone interdite citée : apply Proxmox ou Talos", "rule": "zone interdite", "motif": "apply Proxmox ou Talos" }
     ]
   }
 }

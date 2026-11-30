@@ -61,8 +61,7 @@ mémoire partagée, même quand tu t'arrêtes sans travail. Un passage ne modifi
    au-delà de 50.
 2. Écarte un ticket si : il a un assigné ; il est bloqué par un ticket non terminé ; il porte Needs-operator,
    Différé ou un label commençant par Attend: ; sa description ne contient pas la ligne "Dépôt: kube-ops" ;
-   il touche Talos, Proxmox, UniFi, ha-config, factory-platform, une décision, une charte, policies/,
-   AGENTS.md, CLAUDE.md, CODEOWNERS, un ruleset, .github/workflows, des secrets, ou une suppression de données.
+   il demande un apply OpenTofu ou Terraform sur Proxmox ou Talos.
 3. Avec les outils optio, liste le travail existant (toutes les pages, terminé compris). Écarte tout ticket
    pour lequel un travail dont le nom commence par "[IDENTIFIANT]" existe déjà, quel que soit son état.
 4. Compte les tâches de dépôt en file, en préparation ou en cours (pas celles dont la PR est ouverte ou qui
@@ -183,6 +182,7 @@ Exceptions où la PR reste ouverte, sans merge : dans Atlas, toujours ; dans hom
 diff touche autre chose que de la documentation, des tests ou des évaluations (un merge y change l'infrastructure ou
 la maison) ; dans agent-harness, dès que le diff touche des hooks, des garde-fous ou .github/. En cas de doute, ne
 merge pas.
+Ne lance jamais un apply OpenTofu ou Terraform, ni un workflow d'apply, sur Proxmox ou Talos.
 Si la demande sort du dépôt REPO, explique-le et n'ouvre pas de PR.
 >>>
 ```

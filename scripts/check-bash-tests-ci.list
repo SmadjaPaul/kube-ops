@@ -13,6 +13,10 @@ tests/harness/optio-pr-gate-test.sh
 tests/harness/optio-pr-scope-check-test.sh
 tests/harness/optio-select-actions-test.sh
 tests/harness/optio-triage-test.sh
+# Rejeu du cache de rendu sur incident reseau temporaire (chart Helm telecharge en 500
+# depuis GitHub) : sans ce contrat, une CI peut devenir rouge sur un incident externe
+# sans cause dans le diff.
+tests/harness/render-cache-retry-test.sh
 # Tests de verification apres merge et de livraison (PLT-631) : la CI joue desormais ces
 # contrats comme la porte locale, une CI verte les prouve.
 tests/harness/affected-tests-test.sh

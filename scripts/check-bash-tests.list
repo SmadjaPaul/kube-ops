@@ -100,3 +100,4 @@ tests/harness/polyfin-private-pilot-admission-test.sh
 tests/harness/v1-contract-scope-test.sh
 tests/harness/harness-test-registration-test.sh
 tests/harness/prometheus-rule-contract-test.sh
+tests/harness/render-cache-retry-test.sh

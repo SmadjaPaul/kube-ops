@@ -153,7 +153,7 @@ class TriageTest(unittest.TestCase):
         self.assertEqual([], world.writes)
 
     def test_verdicts_outside_the_rules_are_rejected(self):
-        world = World([issue("PLT-1", description="Changer Talos."), issue("PLT-2"),
+        world = World([issue("PLT-1", description="Apply Talos."), issue("PLT-2"),
                        issue("PLT-3", description="x\nDépôt: website")])
         self.run_pass(world, [
             {"id": "PLT-1", "verdict": "take", "repo": "kube-ops"},
@@ -183,6 +183,14 @@ class TriageTest(unittest.TestCase):
         edited = World([issue("PLT-1", description="Nouveau.", comments={"nodes": [{"body": body, "createdAt": OLD}]})])
         self.run_pass(edited)
         self.assertEqual(1, self.summary["model_calls"])
+
+    def test_repo_line_with_a_final_punctuation_mark_is_read(self):
+        # PLT-533: « Dépôt: kube-ops. » names kube-ops; the line is not added a second time.
+        world = World([issue("PLT-1", description="Corriger le test.\n\nDépôt: kube-ops.")])
+        self.run_pass(world, [{"id": "PLT-1", "verdict": "take", "repo": "kube-ops"}])
+        self.assertEqual(["issueAddLabel", "commentCreate"], self.names(world))
+        self.assertEqual(["Atlas"], triage.REPO_LINE.findall("Dépôt : Atlas ;"))
+        self.assertEqual([], triage.REPO_LINE.findall("Dépôt: kube-ops (copie)"))
 
     def test_take_is_not_replayed_after_the_label_is_removed(self):
         world = World([issue("PLT-1")])
@@ -303,7 +311,7 @@ class TriageTest(unittest.TestCase):
 
     def test_split_cannot_smuggle_a_forbidden_zone(self):
         world = World([issue("PLT-1")])
-        parts = [{"title": "Lot", "repo": "kube-ops", "description": "Lire le secret."}] * 2
+        parts = [{"title": "Lot", "repo": "kube-ops", "description": "Apply Talos."}] * 2
         self.run_pass(world, [{"id": "PLT-1", "verdict": "split", "subtickets": parts}])
         self.assertEqual(["commentCreate"], self.names(world))
 
@@ -460,6 +468,60 @@ class TriageTest(unittest.TestCase):
         self.run_pass(world)
         self.assertEqual(["commentCreate", "issueUpdate", "issueRemoveLabel"], self.names(world))
         self.assertEqual({"stateId": "PLT-todo", "assigneeId": None}, world.writes[1][1]["input"])
+
+    @staticmethod
+    def dead(identifier, number, state="needs_attention", agent="pi", error="did not open a pull request"):
+        return {"id": f"t{number}", "title": f"[{identifier}] x" + (f" (tentative {number})" if number > 1 else ""),
+                "state": state, "agentType": agent, "prUrl": None, "prNumber": None,
+                "errorMessage": error + " Agent stderr: token=SECRET-log",
+                "completedAt": f"2026-11-27T0{number}:00:00.000Z"}
+
+    def test_task_ended_without_pr_releases_the_ticket_once_with_its_cause(self):
+        # PLT-533: dated comment (cause category, no log), Todo, claims other than wip:optio removed.
+        ticket = issue("PLT-1", state="started", labels=["wip:optio", "wip:claude-abc"])
+        world = World([ticket], tasks=[self.dead("PLT-1", 1)])
+        self.run_pass(world)
+        self.assertEqual(["commentCreate", "issueUpdate", "issueRemoveLabel"], self.names(world))
+        body = world.writes[0][1]["input"]["body"]
+        self.assertIn("reprise t1", body)
+        self.assertIn("2026-11-27 01:00 UTC", body)
+        self.assertIn("Cause : agent arrêté sans PR", body)
+        self.assertIn("tentative 2", body)
+        self.assertNotIn("SECRET", body)
+        self.assertNotIn("stderr", body)
+        self.assertEqual({"stateId": "PLT-todo", "assigneeId": None}, world.writes[1][1]["input"])
+        self.assertEqual("l-wip:claude-abc", world.writes[2][1]["label"])
+        again = World([issue("PLT-1", labels=["wip:optio"], comments={"nodes": [{"body": body, "createdAt": OLD}]})],
+                      tasks=[self.dead("PLT-1", 1)])
+        self.run_pass(again)
+        self.assertEqual([], again.writes)
+
+    def test_quota_failures_do_not_count_as_attempts(self):
+        world = World([issue("PLT-1", labels=["wip:optio"])],
+                      tasks=[self.dead("PLT-1", 1, "failed", error="provider rejected (429)"), self.dead("PLT-1", 2)])
+        self.run_pass(world)
+        self.assertEqual(["commentCreate"], self.names(world))
+        self.assertIn("tentative 3", world.writes[0][1]["input"]["body"])
+
+    def test_two_attempts_without_pr_wait_for_paul_with_the_expected_action(self):
+        tasks = [self.dead("PLT-1", 1), self.dead("PLT-1", 2, "failed", error="error_max_turns")]
+        world = World([issue("PLT-1", state="started", labels=["wip:optio"])], tasks=tasks)
+        self.run_pass(world)
+        self.assertEqual(["commentCreate", "issueAddLabel", "issueUpdate"], self.names(world))
+        body = world.writes[0][1]["input"]["body"]
+        self.assertIn("tentatives épuisées t2", body)
+        self.assertIn("Geste attendu :", body)
+        self.assertNotIn("SECRET", body)
+        self.assertEqual([("id-PLT-1", "l-Needs-operator")], self.labelled(world))
+        again = World([issue("PLT-1", labels=["wip:optio"], comments={"nodes": [{"body": body, "createdAt": OLD}]})],
+                      tasks=tasks)
+        self.run_pass(again)
+        self.assertEqual([], again.writes)
+
+    def test_claude_failure_keeps_the_dispatch_retry_and_no_new_attempt_note(self):
+        world = World([issue("PLT-1", labels=["wip:optio"])], tasks=[self.dead("PLT-1", 1, "failed", agent="claude-code")])
+        self.run_pass(world)
+        self.assertEqual([], world.writes)
 
     def test_missing_environment_and_api_error(self):
         del self.env["OPTIO_GATEWAY_KEY"]

@@ -67,7 +67,8 @@ BLOCK_LABELS = {
     "imprecis": ["Intake"],
     "dependance": [],
 }
-REPO_LINE = re.compile(r"^[ \t]*d[ée]p[ôo]t[ \t]*:[ \t]*([A-Za-z0-9._-]+)[ \t]*$", re.I | re.M)
+# A final punctuation mark (« Dépôt: kube-ops. ») is not part of the name (PLT-533), as in select-actions.sh.
+REPO_LINE = re.compile(r"^[ \t]*d[ée]p[ôo]t[ \t]*:[ \t]*([A-Za-z0-9._-]*[A-Za-z0-9_-])[ \t]*[.,;:!]*[ \t]*$", re.I | re.M)
 PR_URL = re.compile(r"^https://github\.com/([^/]+)/([^/]+)/pull/(\d+)$", re.I)
 TICKET_ID = re.compile(r"(?<![A-Za-z0-9])((?:PLT|PRD)-\d+)(?![0-9])", re.I)
 TAGGED_ID = re.compile(r"[\(\[]((?:PLT|PRD)-\d+)[\)\]]", re.I)
@@ -373,7 +374,10 @@ class Triage:
             json.dump({"data": {"issues": {"nodes": simulated}}}, handle)
         with open(work_file, "w", encoding="utf-8") as handle:
             json.dump([{"name": t.get("title") or "", "state": t.get("state") or "",
-                        "repoUrl": t.get("repoUrl") or ""} for t in self.tasks], handle)
+                        "repoUrl": t.get("repoUrl") or "", "prUrl": t.get("prUrl") or "",
+                        "prNumber": t.get("prNumber"), "agentType": t.get("agentType") or "",
+                        "errorMessage": str(t.get("errorMessage") or "").split("Agent stderr")[0][:300]}
+                       for t in self.tasks], handle)
         result = subprocess.run(
             ["bash", self.selector, "--linear", linear_file, "--work", work_file, "--slots", "0",
              "--repos", ",".join(self.repos)],
@@ -649,6 +653,9 @@ class Triage:
             return self.leave_remainder(issue, attachment, sha, started) or wrote
         if wrote:
             return True
+        retried = self.bounded_retry(issue, started)
+        if retried is not None:
+            return retried
         if not started or any(is_blocking_label(name) for name in names):
             return False
         claims = [label for label in nodes(issue.get("labels")) if label["name"].startswith("wip:")]
@@ -678,6 +685,60 @@ class Triage:
         self.touched.add(identifier)
         self.log(identifier, "orphelin remis en Todo")
         return True
+
+    def bounded_retry(self, issue, started):
+        """PLT-533: every task of the ticket ended without a pull request. The ticket is released with a dated
+        comment (cause category only) and the dispatch makes a new attempt « (tentative N) »; after 2 attempts
+        outside quota failures (6 tasks in all) it waits for Paul: Needs-operator and the expected action.
+        None when the rule does not apply; each comment is posted once (key = task id)."""
+        identifier, names = issue["identifier"], label_names(issue)
+        own = self.ticket_tasks(identifier)
+        if not own or "wip:optio" not in names or not all(dead_task(t) for t in own):
+            return None
+        if any((t.get("title") or "").startswith(f"[{identifier}]{VERIFY_SUFFIX}") for t in own):
+            return None
+        if issue.get("assignee") or any(is_blocking_label(name) for name in names):
+            return False
+        own = sorted(own, key=lambda t: t.get("completedAt") or t.get("updatedAt") or "")
+        last = own[-1]
+        attempts = sum(1 for t in own if not QUOTA_ERROR.search(str(t.get("errorMessage") or "").split("Agent stderr")[0]))
+        ended = parse_time(last.get("completedAt") or last.get("updatedAt"))
+        when = ended.strftime("%Y-%m-%d %H:%M UTC") if ended else "date inconnue"
+        task_id = clean(last.get("id"), 40)
+        causes = ", ".join(sorted({failure_cause(t) for t in own}))
+        todo = self.state_id(issue, "unstarted", "Todo")
+        wrote = False
+        if attempts >= MAX_TICKET_ATTEMPTS or len(own) >= MAX_TICKET_TASKS:
+            key = f"tentatives épuisées {task_id}"
+            if self.seen(issue, key):
+                return False
+            self.comment(issue, f"{key} : {len(own)} tâches finies sans PR ({attempts} hors quota), la dernière "
+                         f"le {when}. Causes : {causes}. Geste attendu : lire la dernière session Optio, puis "
+                         "préciser le critère de fin ou découper le ticket, et retirer Needs-operator ; le "
+                         "dispatch ne crée plus de tentative pour ce ticket.", "block")
+            self.add_label(issue, "Needs-operator")
+            self.counts["blocked"] += 1
+            self.log(identifier, f"tentatives épuisées ({len(own)} tâches sans PR) : attend Paul")
+            wrote = True
+        else:
+            key = f"reprise {task_id}"
+            if not self.seen(issue, key):
+                self.comment(issue, f"{key} : tâche « {clean(last.get('title'), 120)} » finie sans PR le {when}. "
+                             f"Cause : {failure_cause(last)}. Ticket libéré : tentative {len(own) + 1} au "
+                             f"prochain passage du dispatch ({MAX_TICKET_ATTEMPTS} tentatives au plus hors quota).")
+                self.counts["noted"] += 1
+                wrote = True
+        if started and todo:
+            self.update(issue, {"stateId": todo, "assigneeId": None})
+            for label in nodes(issue.get("labels")):
+                if label["name"].startswith("wip:") and label["name"] != "wip:optio":
+                    self.remove_label(issue, label["id"])
+            self.counts["released"] += 1
+            self.log(identifier, "tâche finie sans PR : ticket remis en Todo")
+            wrote = True
+        if wrote:
+            self.touched.add(identifier)
+        return wrote
 
     def leave_remainder(self, issue, attachment, sha, started):
         """A merged pull request that does not close the ticket leaves a remainder: the ticket goes back
@@ -760,7 +821,7 @@ class Triage:
                 copy["description"] = (issue.get("description") or "") + "\n\nDépôt: kube-ops"
             probes.append(copy)
         return {k: v for k, v in self.select(probes).items()
-                if v.startswith("zone interdite") and not v.endswith(": ha-config")}
+                if v.startswith("zone interdite")}
 
     def ask_model(self, instructions, batch, zones, room, extra=None):
         if self.counts["model_calls"] >= MAX_MODEL_CALLS:
