@@ -74,4 +74,5 @@ tests/harness/ma-speaker-flow-proof-test.sh
 tests/harness/optio-pi-breaker-test.sh
 tests/harness/optio-pi-merge-test.sh
 tests/harness/optio-role-contract-test.sh
+tests/harness/optio-review-isolation-test.sh
 tests/harness/optio-review-job-test.sh
