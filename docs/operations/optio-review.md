@@ -24,12 +24,17 @@ Une PR mise en brouillon attend une personne. Une PR corrigée après un refus n
 ## Ce que la CI joue
 
 Le check requis `v1-contract` lance `npm run check`. Depuis PLT-624, ce script joue aussi la liste CI
-`scripts/check-bash-tests-ci.list` : les onze tests `tests/harness/optio-*-test.sh`. Une CI verte prouve
-donc le contrat de ces tests, et pas seulement les sous-checks npm.
+`scripts/check-bash-tests-ci.list` : les onze tests `tests/harness/optio-*-test.sh`, et depuis PLT-631 les
+neuf tests de vérification après merge et de livraison (`post-merge-decision`, `post-merge-verify`,
+`post-merge-revert`, `verify-revision`, `verify-delivery`, `app-test-contract`, `affected-tests`,
+`velero-node-boot-wait`, `velero-skipped-volumes-alert`). Une CI verte prouve donc le contrat de ces
+tests, et pas seulement les sous-checks npm.
 
 Le contrôle `scripts/check-bash-tests-ci-contract.sh` refuse une entrée de cette liste absente de
 `scripts/check-bash-tests.list` (la porte locale, `just check`) ou inexistante : la CI ne peut pas jouer un
-test que la porte locale ignore, ni un fichier absent du dépôt.
+test que la porte locale ignore, ni un fichier absent du dépôt. Le test
+`tests/harness/check-bash-tests-ci-contract-test.sh` refuse de même qu'un des deux groupes ci-dessus
+disparaisse de la liste CI.
 
 ## Check `pr-scope-check`
 

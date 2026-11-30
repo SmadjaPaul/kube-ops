@@ -6,6 +6,8 @@
 #
 # Ce test couvre le contrat de cette liste :
 #   - la liste CI existe et declare les onze tests `tests/harness/optio-*-test.sh` ;
+#   - la liste CI declare aussi les neuf tests de verification apres merge et de livraison
+#     (PLT-631) : sans eux, la CI ne joue pas ces contrats et une porte verte ne les prouve pas ;
 #   - chaque entree de la liste CI existe dans le depot ;
 #   - chaque entree de la liste CI est aussi declaree dans `scripts/check-bash-tests.list`
 #     (une liste CI ne peut pas jouer un test que la porte locale ignore) ;
@@ -52,6 +54,24 @@ optio_tests=(
   tests/harness/optio-triage-test.sh
 )
 for entry in "${optio_tests[@]}"; do
+  grep -qxF "$entry" "$ci_list" || fail "reason=not_in_ci_list entry=$entry"
+done
+
+# --- la liste CI declare les tests de verification apres merge et de livraison -----------
+# PLT-631 : ces contrats n'etaient joues que par la porte locale (`just check`) : la CI
+# pouvait etre verte sans jamais avoir joue la verification apres merge ni la livraison.
+delivery_tests=(
+  tests/harness/affected-tests-test.sh
+  tests/harness/app-test-contract-test.sh
+  tests/harness/post-merge-decision-test.sh
+  tests/harness/post-merge-revert-test.sh
+  tests/harness/post-merge-verify-test.sh
+  tests/harness/velero-node-boot-wait-test.sh
+  tests/harness/velero-skipped-volumes-alert-test.sh
+  tests/harness/verify-delivery-test.sh
+  tests/harness/verify-revision-test.sh
+)
+for entry in "${delivery_tests[@]}"; do
   grep -qxF "$entry" "$ci_list" || fail "reason=not_in_ci_list entry=$entry"
 done
 
@@ -116,4 +136,4 @@ if command -v shellcheck >/dev/null; then
   shellcheck -s bash "$test_file" "$contract" || fail "reason=shellcheck_failed"
 fi
 
-echo "CHECK_BASH_TESTS_CI=PASS cases=8"
+echo "CHECK_BASH_TESTS_CI=PASS cases=9"
