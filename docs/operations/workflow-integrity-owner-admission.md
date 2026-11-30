@@ -83,8 +83,24 @@ change GitHub protection settings and it is not a durable bypass design.
   change changes the fingerprint and invalidates the record. The trusted base
   must be an ancestor of the PR head; stale branches fail closed.
 - After the owner's registry PR merges, trigger a **new**
-  `pull_request_target` event for each affected PR (for example close/reopen).
-  Rerunning an old job may reuse its old base SHA and cannot prove admission.
+  `pull_request_target` event for each affected PR **without closing it**.
+  The gate listens to the `pull_request_target` types `opened`,
+  `synchronize` and `ready_for_review`; the only other declared type fires on
+  the close-then-open sequence forbidden below. It does **not** listen to
+  `edited`, so editing the PR description (the replay used for
+  `pr-scope-check`, see [optio-review.md](optio-review.md)) does not restart
+  this gate. Replay with `synchronize`: rebase the PR on the current `main`
+  and push it, so the trusted base is an ancestor of the head again and the
+  gate reads the registry now on the base branch; the diff, and therefore the
+  admission fingerprint, is unchanged when the protected files' blobs are
+  unchanged (see above), while a legacy `headSha` entry does not survive that
+  rewrite. When the branch already contains the current `main`, replay
+  without a commit: mark the draft PR as ready for review
+  (`gh pr ready <number>`), which fires `ready_for_review`.
+  **Never close the PR to force a new event**: `branch-cleanup.yml` may delete
+  the branch of a closed PR that was never merged, and Renovate treats a
+  closed PR as rejected. Rerunning an old job may reuse its old base SHA and
+  cannot prove admission.
 - Remove admission records via a separate owner-only registry PR after
   the protected PRs merge. All other CI checks, branch protections,
   requirements, Atlantis and recovery gates remain in effect.
