@@ -173,6 +173,13 @@
       "enabled": false
     },
     {
+      "description": "Job media-layout-v1 : template de Job immuable, l image reste celle du Job vivant (busybox:1.36.1 sans digest) ; toute montee rendrait le manifest different du Job execute et Argo echouerait en ComparisonError (PLT-653)",
+      "matchFileNames": [
+        "k8s/applications/media/media-shared/media-layout-job.yaml"
+      ],
+      "enabled": false
+    },
+    {
       "description": "Abandonnes : plus de mises a jour pour Atlantis, Codex, Hetzner",
       "matchPackageNames": [
         "/atlantis/",
