@@ -86,9 +86,13 @@ PI_QUOTA_CAUSE = re.compile(r"rate_limited: gateway 429", re.I)
 NO_PR_CAUSE = "agent arrêté sans PR"
 QUOTA_CAUSE = "quota du modèle (429)"
 # The cause is a category, never a log excerpt: the task logs are untrusted and may hold a value.
+# PLT-667: the Pi runner names the ceiling it stopped at (agent-harness#135) : the turn ceiling
+# (error_max_turns) and the tool call ceiling (max_tool_calls) are two budgets of the same kind :
+# both count as an attempt outside the quota failures (see attempts below).
 CAUSES = (
     (QUOTA_CAUSE, QUOTA_ERROR),
     ("budget de requêtes épuisé (error_max_turns)", re.compile(r"error_max_turns")),
+    ("plafond d'appels d'outils (max_tool_calls)", re.compile(r"max_tool_calls")),
     ("panne de pod", re.compile(r"Timed out waiting for pod|Pod needs recovery|Pod is recovering", re.I)),
     (NO_PR_CAUSE, re.compile(r"did not open a pull request", re.I)),
     ("délai dépassé", re.compile(r"timed? ?out|timeout", re.I)),

@@ -1400,6 +1400,28 @@ body_of "$dir" "/api/tasks" | jq -e '.title == "[PLT-900] Reprise du graphique d
   >/dev/null || fail "reason=unexpected_task_name case=quota-pi-attempts body=$(body_of "$dir" "/api/tasks")"
 cases=$((cases + 1))
 
+# PLT-680 : message réel d'Optio (plusieurs milliers de caractères) : la cause fermée est
+# lue à la fin d'une pile stderr de 8 Ko, et un « 429 » ou « usage limit » présent
+# seulement dans cette pile ne bloque pas la file.
+dir="$(quota_case quota-pi-long 300)"
+jq '.[0].agentType = "pi" | .[0].errorMessage = ("Pi run aborted\n\nAgent stderr (last 8 KB):\n"
+      + ("{\"event\":\"otel_flush_warning\",\"message\":\"abandon\"}\n" * 150)
+      + "{\"event\":\"pi_runner_error\",\"message\":\"rate_limited: gateway 429 (usage limit)\"}")' \
+  "$dir/optio-tasks.json" >"$dir/tasks.tmp"
+mv "$dir/tasks.tmp" "$dir/optio-tasks.json"
+[[ "$(jq '.[0].errorMessage | length' "$dir/optio-tasks.json")" -gt 5000 ]] || fail "reason=short_fixture case=quota-pi-long"
+check_quota quota-pi-long 0 0
+quota_skip "quota du modèle vide"
+cases=$((cases + 1))
+
+dir="$(quota_case quota-pi-long-noise 300)"
+jq '.[0].agentType = "pi" | .[0].errorMessage = ("Pi run aborted\n\nAgent stderr (last 8 KB):\n"
+      + ("usage limit rejected (429) gateway 429\n" * 200))' "$dir/optio-tasks.json" >"$dir/tasks.tmp"
+mv "$dir/tasks.tmp" "$dir/optio-tasks.json"
+check_quota quota-pi-long-noise 1 0
+no_quota_skip
+cases=$((cases + 1))
+
 # --- 19. PLT-560 : reprises de PR, clôtures, pannes de pod, appels GitHub -----
 
 # add_route <dossier> <fragment> <fichier> : la route passe devant les autres.
