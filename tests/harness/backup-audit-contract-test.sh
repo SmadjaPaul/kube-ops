@@ -395,7 +395,13 @@ cat >"$live_dir/kubectl-ro.sh" <<'SH'
 echo "$*" >>"${LIVE_RO_LOG:?}"
 [[ "$1" == get && "${*: -2}" == "-o json" ]] || { echo "unexpected: $*" >&2; exit 1; }
 case "$2" in
-  namespaces) printf '%s\n' '{"items":[{"metadata":{"name":"velero"}},{"metadata":{"name":"optio"}}]}'; exit 0 ;;
+  namespaces)
+    if [[ -n "${LIVE_TERMINATING:-}" ]]; then
+      printf '%s\n' '{"items":[{"metadata":{"name":"velero"}},{"metadata":{"name":"gone-ns"},"status":{"phase":"Terminating"}}]}'
+    else
+      printf '%s\n' '{"items":[{"metadata":{"name":"velero"}},{"metadata":{"name":"optio"}}]}'
+    fi
+    exit 0 ;;
   pvc) f=pvc ;; pv) f=pv ;; pods) f=pods ;;
   schedules.velero.io) f=schedules ;; backups.velero.io) f=backups ;;
   restores.velero.io) f=restores ;; podvolumebackups.velero.io) f=pvbs ;;
@@ -423,5 +429,11 @@ if grep -F 'forbidden' "$output" >/dev/null; then exit 1; fi
 PATH="$live_dir/bin:$PATH" KUBECTL_RO_SCRIPT="$live_dir/kubectl-ro.sh" LIVE_RO_LOG="$live_dir/ro.log" \
   LIVE_FIXTURES="$fixture_dir" LIVE_RO_FAIL=pvc bash "$repo_root/scripts/backup-audit.sh" >"$output" 2>&1 || true
 grep -F 'BACKUP_AUDIT_STATUS=PARTIAL' "$output" >/dev/null
+# PLT-693 : un namespace en suppression ignoré par kro-each-ns.sh rend la collecte PARTIAL, nommée.
+PATH="$live_dir/bin:$PATH" KUBECTL_RO_SCRIPT="$live_dir/kubectl-ro.sh" LIVE_RO_LOG="$live_dir/ro.log" \
+  LIVE_FIXTURES="$fixture_dir" LIVE_TERMINATING=1 BACKUP_AUDIT_REPORT_FILE="$live_dir/term-report.json" \
+  bash "$repo_root/scripts/backup-audit.sh" >"$output" 2>&1 || true
+grep -F 'BACKUP_AUDIT_STATUS=PARTIAL' "$output" >/dev/null
+grep -F 'gone-ns' "$output" "$live_dir/term-report.json" >/dev/null 2>&1
 
 echo "backup-audit contract: PASS"

@@ -302,6 +302,7 @@ setup_case() {
   printf '{"total_count":0,"check_runs":[]}\n' >"$dir/github-check-runs.json"
   printf '{"statuses":[]}\n' >"$dir/github-status.json"
   printf '[]\n' >"$dir/github-reviews.json"
+  printf '[]\n' >"$dir/github-comments.json"
   : >"$dir/calls.log"
   : >"$dir/argv.log"
   : >"$dir/headers.log"
@@ -314,6 +315,7 @@ setup_case() {
   {
     printf '%s\n' 'POST https://api.linear.app/graphql linear.json'
     printf '%s\n' 'GET /reviews?per_page= github-reviews.json'
+    printf '%s\n' 'GET /comments?per_page= github-comments.json'
     printf '%s\n' 'GET https://api.github.com/repos/smadjapaul/kube-ops/pulls github-pulls.json'
     printf '%s\n' 'GET /check-runs?per_page= github-check-runs.json'
     printf '%s\n' 'GET /status?per_page= github-status.json'
@@ -1349,6 +1351,109 @@ cp "$fixture_dir/github-pulls-old-head.json" "$dir/github-pulls.json"
 check_quota quota-gateway 0 0
 expect_counter "$dir" reviews 0 quota-gateway
 cases=$((cases + 1))
+
+# PLT-680 : la cause du runner Pi (« rate_limited: gateway 429 ») vaut comme le quota
+# Claude Code : même délai, même plafond. Le runner l'écrit après « Agent stderr » :
+# la cause est lue dans le message entier, la fin de stderr n'est jamais lue.
+pi_quota() { # <dossier> : le premier travail est l'échec de quota du runner Pi
+  jq '.[0].errorMessage = "Exit code: 1\n\nAgent stderr (last 8 KB):\nPi run aborted: rate_limited: gateway 429"
+      | .[0].agentType = "pi"' "$1/optio-tasks.json" >"$1/tasks.tmp"
+  mv "$1/tasks.tmp" "$1/optio-tasks.json"
+}
+
+# Échec récent : la file est bloquée, comme pour le quota Claude Code.
+dir="$(quota_case quota-pi-cause 300)"
+pi_quota "$dir"
+check_quota quota-pi-cause 0 0
+quota_skip "quota du modèle vide"
+cases=$((cases + 1))
+
+# Le délai passé : un seul lancement à la fois, comme pour le quota Claude Code.
+dir="$(quota_case quota-pi-probe 2400 "$older")"
+pi_quota "$dir"
+check_quota quota-pi-probe 0 1
+quota_skip "un seul lancement"
+cases=$((cases + 1))
+
+# Un échec de quota du runner Pi plus ancien que la fenêtre du forfait est oublié :
+# la file repart. La tâche Pi n'est jamais reprise par le dispatch.
+dir="$(quota_case quota-pi-forgotten 22000)"
+pi_quota "$dir"
+check_quota quota-pi-forgotten 1 0
+no_quota_skip
+cases=$((cases + 1))
+
+# Deux échecs de quota du runner Pi ne fatiguent pas le ticket : il est repris (tentative 3),
+# pas déclaré épuisé. Le plafond est celui du quota Claude Code.
+dir="$(setup_case quota-pi-attempts linear-one-ticket.json optio-tasks-empty.json github-pulls-empty.json)"
+write_tasks "$dir" 'def ago($s): now - $s | floor | todate;
+  [task("p1"; "[PLT-900] Reprise du graphique de latence"; "failed")
+   + {agentType: "pi", completedAt: ago(7200),
+      errorMessage: "Exit code: 1\n\nAgent stderr (last 8 KB):\nPi run aborted: rate_limited: gateway 429"},
+   task("p2"; "[PLT-900] Reprise du graphique de latence (tentative 2)"; "failed")
+   + {agentType: "pi", completedAt: ago(3600),
+      errorMessage: "Exit code: 1\n\nAgent stderr (last 8 KB):\nPi run aborted: rate_limited: gateway 429"}]'
+run_dispatch "$dir" --apply
+expect_rc "$dir" 0 quota-pi-attempts
+expect_counter "$dir" created 1 quota-pi-attempts
+expect_counter "$dir" retried 0 quota-pi-attempts
+quota_skip "un seul lancement"
+body_of "$dir" "/api/tasks" | jq -e '.title == "[PLT-900] Reprise du graphique de latence (tentative 3)"' \
+  >/dev/null || fail "reason=unexpected_task_name case=quota-pi-attempts body=$(body_of "$dir" "/api/tasks")"
+cases=$((cases + 1))
+
+# PLT-680 : message réel d'Optio (plusieurs milliers de caractères) : la cause fermée est
+# lue à la fin d'une pile stderr de 8 Ko, et un « 429 » ou « usage limit » présent
+# seulement dans cette pile ne bloque pas la file.
+dir="$(quota_case quota-pi-long 300)"
+jq '.[0].agentType = "pi" | .[0].errorMessage = ("Pi run aborted\n\nAgent stderr (last 8 KB):\n"
+      + ("{\"event\":\"otel_flush_warning\",\"message\":\"abandon\"}\n" * 150)
+      + "{\"event\":\"pi_runner_error\",\"message\":\"rate_limited: gateway 429 (usage limit)\"}")' \
+  "$dir/optio-tasks.json" >"$dir/tasks.tmp"
+mv "$dir/tasks.tmp" "$dir/optio-tasks.json"
+[[ "$(jq '.[0].errorMessage | length' "$dir/optio-tasks.json")" -gt 5000 ]] || fail "reason=short_fixture case=quota-pi-long"
+check_quota quota-pi-long 0 0
+quota_skip "quota du modèle vide"
+cases=$((cases + 1))
+
+dir="$(quota_case quota-pi-long-noise 300)"
+jq '.[0].agentType = "pi" | .[0].errorMessage = ("Pi run aborted\n\nAgent stderr (last 8 KB):\n"
+      + ("usage limit rejected (429) gateway 429\n" * 200))' "$dir/optio-tasks.json" >"$dir/tasks.tmp"
+mv "$dir/tasks.tmp" "$dir/optio-tasks.json"
+check_quota quota-pi-long-noise 1 0
+no_quota_skip
+cases=$((cases + 1))
+
+# PLT-680 : la cause Pi n'est lue qu'en tête du message ou sur la dernière ligne de stderr.
+# Un grep ou un test qui l'affiche avant un autre échec ne bloque pas la file.
+noise="scripts/optio/dispatch.sh:readonly PI_QUOTA_CAUSE='rate_limited: gateway 429'
+rate_limited: gateway 429 (usage limit)
+{\"event\":\"pi_runner_error\",\"message\":\"rate_limited: gateway 429 (usage limit)\"}"
+for last in 'error: test failed' '{"event":"pi_runner_error","message":"Pi run did not complete"}'; do
+  dir="$(quota_case "quota-pi-echo-$cases" 300)"
+  jq --arg m "Pi run aborted
+
+Agent stderr (last 8 KB):
+$noise
+$last" '.[0].agentType = "pi" | .[0].errorMessage = $m' "$dir/optio-tasks.json" >"$dir/tasks.tmp"
+  mv "$dir/tasks.tmp" "$dir/optio-tasks.json"
+  check_quota "quota-pi-echo $last" 1 0
+  no_quota_skip
+  cases=$((cases + 1))
+done
+# Formes réelles : errorMessage égal à la cause (Optio la garde) ou dernière ligne structurée.
+for message in 'rate_limited: gateway 429 (usage limit)' 'Pi run aborted
+
+Agent stderr (last 8 KB):
+{"event":"pi_runner_error","message":"rate_limited: gateway 429 (usage limit)"}
+'; do
+  dir="$(quota_case "quota-pi-real-$cases" 300)"
+  jq --arg m "$message" '.[0].agentType = "pi" | .[0].errorMessage = $m' "$dir/optio-tasks.json" >"$dir/tasks.tmp"
+  mv "$dir/tasks.tmp" "$dir/optio-tasks.json"
+  check_quota quota-pi-real 0 0
+  quota_skip "quota du modèle vide"
+  cases=$((cases + 1))
+done
 
 # --- 19. PLT-560 : reprises de PR, clôtures, pannes de pod, appels GitHub -----
 
@@ -2627,6 +2732,14 @@ quota_fix=', task("c1"; "[CORRIGE PR-42 1]"; "failed")
      createdAt: "2026-11-30T04:00:00.000Z"}'
 done_review=', task("sr"; "[REVUE PR-42 bbbb2222]"; "needs_attention") + {createdAt: "2026-11-30T03:20:00.000Z"}'
 
+# panel <dossier> <numéro> <dépôt> <programme jq> : le panneau des PR d'Optio.
+panel() {
+  jq -n --arg url "https://github.com/smadjapaul/$3/pull/$2" \
+    '{items: [{facts: ({url: $url, lastPushAt: "2026-11-30T05:00:00Z", reviews: [], comments: []} | '"$4"')}]}' \
+    >"$1/inbox.json"
+  add_route "$1" /api/pr-inbox inbox.json
+}
+asked() { printf '.reviews = [{author: "%s", state: "changes_requested", submittedAt: "2026-11-30T%s:00Z"}]' "$1" "$2"; }
 # blocking_case <nom> <brouillon> <failing|passing> <live|-> <checks> <tâches en plus>
 blocking_case() {
   dir="$(new_pr42 "$1")"
@@ -2634,6 +2747,7 @@ blocking_case() {
   [ "$4" = - ] || live "$dir" "$4"
   check_runs "$dir" "$5"
   followup "$dir" started none "" 42
+  eval "${7:-}"
   run_dispatch "$dir" --apply
   expect_rc "$dir" 0 "$1"
   cases=$((cases + 1))
@@ -2755,14 +2869,15 @@ expect_counter "$dir" fixes 0 again-stuck
 expect_counter "$dir" notices 1 again-stuck
 
 # Demande de changement sur une PR prête dite verte : correction, aucune revue ni reprise de revue.
-blocking_case changes-passing false passing "$changes" "$green_runs" ""
+trusted_panel='panel "$dir" 42 kube-ops "$(asked SmadjaPaul 06:00)"'
+blocking_case changes-passing false passing "$changes" "$green_runs" "" "$trusted_panel"
 expect_counter "$dir" fixes 1 changes-passing
 expect_counter "$dir" reviews 0 changes-passing
 quota_review=', task("sr"; "[REVUE PR-42 bbbb2222]"; "failed")
   + {errorMessage: "API Error: 429 usage limit exceeded", completedAt: "2026-01-01T00:00:00.000Z"}'
-blocking_case changes-review-retry false passing "$changes" "$green_runs" "$quota_review"
+blocking_case changes-review-retry false passing "$changes" "$green_runs" "$quota_review" "$trusted_panel"
 expect_posts "$dir" "/retry" 0 changes-review-retry
-blocking_case changes-ceiling false passing "$changes" "$green_runs" "$three_fixes"
+blocking_case changes-ceiling false passing "$changes" "$green_runs" "$three_fixes" "$trusted_panel"
 expect_counter "$dir" reviews 0 changes-ceiling
 expect_counter "$dir" fixes 0 changes-ceiling
 expect_counter "$dir" notices 1 changes-ceiling
@@ -2770,7 +2885,8 @@ expect_counter "$dir" notices 1 changes-ceiling
 # Verdict écrit en commentaire après la revue de la tête : factory ou Paul seulement.
 for variant in 'homelab-optio-factory[bot]|**[CHANGES REQUESTED]** **[MERGE RÉSERVÉ À PAUL]**|1|0' \
   'SmadjaPaul|**[CHANGES REQUESTED]**|1|0' 'intrus|**[CHANGES REQUESTED]**|0|1' \
-  'homelab-optio-factory[bot]|**[MERGE RÉSERVÉ À PAUL]**|0|1'; do
+  'homelab-optio-factory[bot]|**[MERGE RÉSERVÉ À PAUL]**|1|0' \
+  'homelab-optio-factory[bot]|**[MERGE RÉSERVÉ À PAUL]** sans défaut bloquant|0|1'; do
   IFS='|' read -r author mark want notes <<<"$variant"
   dir="$(new_pr42 "verdict-$cases")"
   pr42 "$dir" false "| .prChecksStatus = \"passing\" $done_review"
@@ -2846,6 +2962,239 @@ for variant in '**[CHANGES REQUESTED]** 1' '**[APPROVED]** 0'; do
   expect_counter "$dir" resumed "$want" "public-verdict $mark"
   cases=$((cases + 1))
 done
+
+# --- 19 sexies. PLT-603 : auteurs, demandes dépassées et lectures bornées -------
+
+fix_after=', task("c1"; "[CORRIGE PR-42 1]"; "completed") + {createdAt: "2026-11-30T04:30:00.000Z"}'
+
+# nom | auteur | heure de la demande | tâches | corrections | avis | texte de l'avis
+for variant in "foreign|intrus|06:00||0|1|d un tiers" \
+  "trusted|homelab-optio-factory[bot]|06:00||1|0|" \
+  "bare-login|homelab-optio-factory|06:00||0|1|d un tiers" \
+  "unfixed|SmadjaPaul|04:00||1|0|" \
+  "stale|SmadjaPaul|04:00|$fix_after|0|1|antérieure à la tête corrigée" \
+  "not-pushed|SmadjaPaul|06:00|$fix_after|1|0|"; do
+  IFS='|' read -r name author at extra want notes text <<<"$(tr '\n' ' ' <<<"$variant")"
+  dir="$(new_pr42 "request-$name")"
+  pr42 "$dir" false "| .prChecksStatus = \"passing\" $extra"
+  panel "$dir" 42 kube-ops "$(asked "$author" "$at")"
+  live "$dir" "$changes"
+  check_runs "$dir" "$green_runs"
+  followup "$dir" started none "" 42
+  run_dispatch "$dir" --apply
+  expect_rc "$dir" 0 "request-$name"
+  expect_counter "$dir" fixes "$want" "request-$name"
+  expect_counter "$dir" reviews 0 "request-$name"
+  expect_counter "$dir" notices "$notes" "request-$name"
+  [ -z "${text% }" ] || grep -hq "${text% }" "$dir"/body.* || fail "reason=missing_notice case=request-$name"
+  cases=$((cases + 1))
+done
+
+# Ancien avis réservé avec défaut, refus dépassé, verdict illisible, panneau sans avis.
+reviewed_case() {
+  dir="$(new_pr42 "$1")"
+  pr42 "$dir" false "| .prChecksStatus = \"passing\" $done_review"
+  check_runs "$dir" "$green_runs"
+  live "$dir" .
+  followup "$dir" started none "" 42
+}
+old='[{"user":{"login":"SmadjaPaul"},"body":"**[MERGE RÉSERVÉ À PAUL]**\nDéfaut : x","created_at":"2026-11-30T06:00:00Z"}]'
+reviewed_case old-reserved
+printf '%s\n' "$old" >"$dir/github-comments.json"
+run_dispatch "$dir" --apply
+expect_counter "$dir" fixes 1 old-reserved
+cases=$((cases + 1))
+# M2 : l'avis réservé nu, que la consigne de main fait poster sans défaut, ne refuse rien.
+for variant in "clean-bare|J ai vérifié le diff et les tests." "clean-none|Aucun défaut bloquant." \
+  "clean-list|Défauts : aucun." "clean-english|No blocking defect found."; do
+  reviewed_case "${variant%%|*}"
+  jq -n --arg text "${variant#*|}" '[{user: {login: "SmadjaPaul"},
+    body: ("**[MERGE RÉSERVÉ À PAUL]**\n" + $text), created_at: "2026-11-30T06:00:00Z"}]' >"$dir/github-comments.json"
+  add_route "$dir" '/comments?per_page=' github-comments.json
+  run_dispatch "$dir" --apply
+  expect_counter "$dir" fixes 0 "${variant%%|*}"
+  cases=$((cases + 1))
+done
+# Aucun défaut sur un point, un défaut sur un autre : le refus tient.
+reviewed_case mixed-defect
+jq -n '[{user: {login: "SmadjaPaul"}, created_at: "2026-11-30T06:00:00Z",
+  body: "**[MERGE RÉSERVÉ À PAUL]**\nAucun défaut de style.\n- Défaut : le test ne tourne pas."}]' >"$dir/github-comments.json"
+add_route "$dir" '/comments?per_page=' github-comments.json
+run_dispatch "$dir" --apply
+expect_counter "$dir" fixes 1 mixed-defect
+cases=$((cases + 1))
+
+reviewed_case comments-unreadable
+printf '403\n' >"$dir/github-comments.json.status"
+run_dispatch "$dir" --apply
+expect_rc "$dir" 0 comments-unreadable
+expect_posts "$dir" "/api/tasks" 0 comments-unreadable
+expect_counter "$dir" notices 0 comments-unreadable
+cases=$((cases + 1))
+reviewed_case no-trusted-comment
+panel "$dir" 42 kube-ops '.comments = [{author: "intrus", at: "2026-11-30T06:00:00Z"}]'
+run_dispatch "$dir" --apply
+grep -q '/issues/42/comments' "$dir/calls.log" && fail "reason=useless_comment_read"
+expect_counter "$dir" notices 1 no-trusted-comment
+cases=$((cases + 1))
+
+# Huit PR prêtes revues : deux lectures au plus par passage sur le dépôt principal.
+dir="$(new_pr42 comment-budget)"
+jq '[range(41; 49) as $n | .[0] | .number = $n]' "$dir/github-pulls.json" >"$dir/pulls.tmp"
+mv "$dir/pulls.tmp" "$dir/github-pulls.json"
+write_tasks "$dir" '[range(41; 49) as $n
+  | (task("s\($n)"; "[PLT-\($n)] travail"; "pr_opened") | with_pr($n)),
+    task("r\($n)"; "[REVUE PR-\($n) bbbb2222]"; "needs_attention")]'
+run_dispatch "$dir" --apply
+expect_rc "$dir" 0 comment-budget
+[[ "$(grep -c '/comments?per_page=' "$dir/calls.log")" == 2 ]] || fail "reason=comment_budget"
+expect_posts "$dir" "/api/tasks" 0 comment-budget
+cases=$((cases + 1))
+
+# Dépôt public, PR verte réservée : refus antérieur à la tête signalé sans reprise ; illisible :
+# ni reprise ni avis ; demande d un tiers : avis, aucune reprise.
+provider_case() {
+  dir="$(new_case "$1")"
+  write_tasks "$dir" "[task(\"p\"; \"[PLT-552] travail\"; \"pr_opened\") + {repoUrl: \"$provider\", prNumber: 98,
+    prUrl: \"$provider/pull/98\", createdAt: \"2026-01-01T01:00:00.000Z\"}]"
+  jq --arg repo "$provider" '.pullRequests += [{number: 98, title: "t (PLT-552)", draft: false,
+    url: ($repo + "/pull/98"), headSha: "cccc3333dddd", createdAt: "2026-01-01T01:10:00Z",
+    body: "Merge réservé à Paul : MANDAT", repo: {repoUrl: $repo}}]' "$dir/optio-prs.json" >"$dir/prs.tmp"
+  mv "$dir/prs.tmp" "$dir/optio-prs.json"
+  jq -n "{prState: \"open\", checksStatus: \"passing\", mergeable: true, headSha: \"cccc3333dddd\"} | $2" >"$dir/tf.json"
+  add_route "$dir" "terraform-provider-polyfin%2Fpull%2F98" tf.json
+  followup "$dir" started none "" 98
+}
+provider_case provider-stale .
+panel "$dir" 98 terraform-provider-polyfin '.comments = [{author: "SmadjaPaul", at: "2026-11-30T04:00:00Z"}]'
+printf '[{"user":{"login":"SmadjaPaul"},"body":"**[CHANGES REQUESTED]** x","created_at":"2026-11-30T04:00:00Z"}]\n' \
+  >"$dir/github-comments.json"
+run_dispatch "$dir" --apply
+expect_counter "$dir" resumed 0 provider-stale
+expect_counter "$dir" notices 1 provider-stale
+grep -hq 'précède la tête actuelle' "$dir"/body.* || fail "reason=missing_stale_warning"
+cases=$((cases + 1))
+provider_case provider-unreadable .
+printf '403\n' >"$dir/github-comments.json.status"
+run_dispatch "$dir" --apply
+expect_counter "$dir" resumed 0 provider-unreadable
+expect_counter "$dir" notices 0 provider-unreadable
+cases=$((cases + 1))
+provider_case provider-foreign "$changes"
+panel "$dir" 98 terraform-provider-polyfin "$(asked intrus 06:00)"
+run_dispatch "$dir" --apply
+expect_counter "$dir" resumed 0 provider-foreign
+expect_counter "$dir" notices 1 provider-foreign
+grep -hq 'Un tiers demande un changement' "$dir"/body.* || fail "reason=missing_foreign_warning"
+cases=$((cases + 1))
+
+# L1 : le panneau Optio rend l'App sans « [bot] » ni type. Ce nom nu ne dicte rien, mais il
+# fait lire les commentaires : GitHub y donne le nom exact, avec « [bot] ».
+reviewed_case bare-reader
+panel "$dir" 42 kube-ops '.comments = [{author: "homelab-optio-factory", at: "2026-11-30T06:00:00Z"}]'
+verdict "$dir" 'homelab-optio-factory[bot]' '**[CHANGES REQUESTED]**'
+run_dispatch "$dir" --apply
+expect_counter "$dir" fixes 1 bare-reader
+cases=$((cases + 1))
+
+# --- 19 septies. PLT-603 : ni famine ni correction perdue ----------------------
+
+# Trois PR de fournisseur réservées et un refus en commentaire sur kube-ops : la correction part.
+reviewed_case starved
+verdict "$dir" SmadjaPaul '**[CHANGES REQUESTED]**'
+write_tasks "$dir" "[task(\"s1\"; \"[PLT-552] travail\"; \"pr_opened\") | with_pr(42) $done_review]
+  + [range(96; 99) as \$n | task(\"p\\(\$n)\"; \"[PLT-\\(\$n)] travail\"; \"pr_opened\")
+     + {repoUrl: \"$provider\", prNumber: \$n, prUrl: \"$provider/pull/\\(\$n)\",
+        createdAt: \"2026-01-01T01:00:00.000Z\"}]"
+for n in 96 97 98; do
+  jq --arg repo "$provider" --argjson n "$n" '.pullRequests += [{number: $n, title: "t", draft: false,
+    url: ($repo + "/pull/\($n)"), headSha: "cccc3333dddd", createdAt: "2026-01-01T01:10:00Z",
+    body: "Merge réservé à Paul : MANDAT", repo: {repoUrl: $repo}}]' "$dir/optio-prs.json" >"$dir/prs.tmp"
+  mv "$dir/prs.tmp" "$dir/optio-prs.json"
+  jq -n '{prState: "open", checksStatus: "passing", mergeable: true, headSha: "cccc3333dddd"}' \
+    >"$dir/tf$n.json"
+  add_route "$dir" "terraform-provider-polyfin%2Fpull%2F$n" "tf$n.json"
+done
+run_dispatch "$dir" --apply
+expect_rc "$dir" 0 starved
+expect_counter "$dir" fixes 1 starved
+[[ "$(grep -c 'terraform-provider-polyfin/issues/.*/comments' "$dir/calls.log")" == 1 ]] ||
+  fail "reason=provider_budget case=starved"
+cases=$((cases + 1))
+
+# Demande écartée (tiers, dépassée, auteurs illisibles) : check rouge et conflit restent corrigés ;
+# PR verte : aucune revue.
+red_runs='[run(1; "pr-scope-check"; "success"), run(2; "v1-contract"; "failure")]'
+for who in 'intrus|04:00|' "SmadjaPaul|04:00|$fix_after" '-|-|'; do
+  IFS='|' read -r author at extra <<<"$(tr '\n' ' ' <<<"$who")"
+  for state in 'failing|red|1' 'conflict|green|1' 'passing|green|0'; do
+    IFS='|' read -r checks runs want <<<"$state"
+    dir="$(new_pr42 "aside-$cases")"
+    filter="| .prChecksStatus = \"$checks\""
+    [ "$checks" != conflict ] || filter='| .prChecksStatus = "passing" | .conflicts = true'
+    pr42 "$dir" false "$filter ${extra% }"
+    [ "$author" = - ] || panel "$dir" 42 kube-ops "$(asked "$author" "$at")"
+    live "$dir" "$changes"
+    [ "$checks" != conflict ] || live "$dir" "$changes | .mergeable = false"
+    [ "$runs" != red ] || live "$dir" "$changes | .checksStatus = \"failing\""
+    if [ "$runs" = red ]; then check_runs "$dir" "$red_runs"; else check_runs "$dir" "$green_runs"; fi
+    followup "$dir" started none "" 42
+    run_dispatch "$dir" --apply
+    expect_rc "$dir" 0 "aside $author $checks"
+    expect_counter "$dir" fixes "$want" "aside $author $checks"
+    expect_counter "$dir" reviews 0 "aside $author $checks"
+    cases=$((cases + 1))
+  done
+done
+
+# Auteurs illisibles sur un autre dépôt public, PR verte : la demande ne dicte aucune reprise.
+provider_case provider-unknown "$changes"
+run_dispatch "$dir" --apply
+expect_rc "$dir" 0 provider-unknown
+expect_counter "$dir" resumed 0 provider-unknown
+cases=$((cases + 1))
+# Même demande, check rouge : la correction n'est pas perdue.
+provider_case provider-unknown-red "$changes | .checksStatus = \"failing\""
+run_dispatch "$dir" --apply
+expect_counter "$dir" resumed 1 provider-unknown-red
+cases=$((cases + 1))
+# Une demande d'un tiers ne masque pas le refus en commentaire de Paul sur une tête revue.
+reviewed_case foreign-and-refusal
+panel "$dir" 42 kube-ops "$(asked intrus 06:00)"' | .comments = [{author: "SmadjaPaul", at: "2026-11-30T06:00:00Z"}]'
+live "$dir" "$changes"
+verdict "$dir" SmadjaPaul '**[CHANGES REQUESTED]**'
+run_dispatch "$dir" --apply
+expect_counter "$dir" fixes 1 foreign-and-refusal
+expect_counter "$dir" reviews 0 foreign-and-refusal
+cases=$((cases + 1))
+
+# Panneau mal formé : le passage continue.
+reviewed_case broken-panel
+printf '{"items":[null,"x",{"facts":"y"},{"facts":{"url":1,"reviews":["z",{"author":2}],"comments":3}}]}\n' \
+  >"$dir/inbox.json"
+add_route "$dir" /api/pr-inbox inbox.json
+run_dispatch "$dir" --apply
+expect_rc "$dir" 0 broken-panel
+cases=$((cases + 1))
+
+# kube-ops : refus antérieur à la tête, revue de la tête finie sans avis plus récent : corrigé.
+reviewed_case old-refusal
+panel "$dir" 42 kube-ops '.comments = [{author: "SmadjaPaul", at: "2026-11-30T04:00:00Z"}]'
+printf '[{"user":{"login":"SmadjaPaul"},"body":"**[CHANGES REQUESTED]** x","created_at":"2026-11-30T04:00:00Z"}]\n' \
+  >"$dir/github-comments.json"
+run_dispatch "$dir" --apply
+expect_counter "$dir" fixes 1 old-refusal
+cases=$((cases + 1))
+
+# Un premier avis « merge attendu » ne masque pas l'avertissement suivant.
+provider_case warning-after-ready .
+followup "$dir" started none "optio-dispatch, PR prête, merge attendu : terraform-provider-polyfin#98 : déjà dit" 98
+panel "$dir" 98 terraform-provider-polyfin '.comments = [{author: "SmadjaPaul", at: "2026-11-30T04:00:00Z"}]'
+printf '[{"user":{"login":"SmadjaPaul"},"body":"**[CHANGES REQUESTED]** x","created_at":"2026-11-30T04:00:00Z"}]\n' \
+  >"$dir/github-comments.json"
+run_dispatch "$dir" --apply
+expect_counter "$dir" notices 1 warning-after-ready
+cases=$((cases + 1))
 
 # --- 20. le script n'écrit pas dans le dépôt ----------------------------------
 

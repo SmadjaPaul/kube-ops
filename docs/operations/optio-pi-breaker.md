@@ -65,7 +65,7 @@ Le test fige la politique livrée en entier : changer un seuil ou une sorte exig
 | Sorte | Source |
 |---|---|
 | `security_violation` | refus de la garde Pi (journal d'audit, PLT-678), `"security": true` de `pi-merge.sh`, secret détecté par `security-scan`, poussée refusée sur `main` |
-| `quota_unrecognized` | tâche Pi en échec 429 que la garde quota n'a pas reconnue (PLT-680) |
+| `quota_unrecognized` | tâche Pi en échec 429 que la garde quota n'a pas reconnue : la cause `rate_limited: gateway 429` est reconnue (PLT-680), un 429 sans cette cause reste inconnu |
 | `quality_regression` | rapport de la factory après 10 tâches (jetons ou critères de qualité, PLT-639) |
 | `no_pr` | tâche Pi terminée sans PR, hors quota |
 | `functional_failure` | `error_max_turns`, corrections épuisées |

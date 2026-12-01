@@ -142,13 +142,18 @@ if [ -z "$name" ]; then
 fi
 
 # Preuve complémentaire (non décisive) : le PVC de fleet-mysql-fast est-il dans ce Backup ?
+# Velero porte le nom du PVC en ANNOTATION velero.io/pvc-name et le namespace
+# dans spec.pod.namespace (relevé du 2026-12-01, PLT-600) ; les labels
+# historiques restent acceptés en repli.
 pvc_backup="unknown"
 if kro get podvolumebackups.velero.io -n "$VELERO_NS" -l "velero.io/backup-name=$name" -o json \
   >"$work/podvolumebackups.json" 2>"$work/podvolumebackups.err"; then
   pvc_backup="$(jq -r --arg pvc "$FLEET_PVC" --arg ns "$FLEET_NS" '
     [ .items[]?
-      | select((.metadata.labels["velero.io/pvc-name"] // "") == $pvc)
-      | select((.metadata.labels["velero.io/pvc-namespace"] // "") == $ns) ] as $m
+      | select((.metadata.annotations["velero.io/pvc-name"]
+                // .metadata.labels["velero.io/pvc-name"] // "") == $pvc)
+      | select((.spec.pod.namespace
+                // .metadata.labels["velero.io/pvc-namespace"] // "") == $ns) ] as $m
     | if ($m | length) == 0 then "absent"
       elif any($m[]; ((.status.phase // "") == "Completed")) then "Completed"
       else "incomplete" end' "$work/podvolumebackups.json")"
