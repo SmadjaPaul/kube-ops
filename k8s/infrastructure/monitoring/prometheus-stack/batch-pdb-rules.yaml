@@ -1,0 +1,75 @@
+# PLT-664 : les regles du chart kube-prometheus-stack qui mesuraient un etat
+# permanent sans action possible, remplacees par des regles qui couvrent la
+# fenetre utile.
+#
+# Le classement `topk(6, sum by (alertname) (count_over_time(ALERTS{alertstate="firing"}[24h])))`
+# (30/11/2026, RUNTIME, Prometheus local) plaçait KubeJobFailed (30 099),
+# InfoInhibitor (14 473), ArgoCDOrphanedResourcesPresent (11 485),
+# KubeJobNotCompleted (2 878) et KubePdbNotEnoughHealthyPods (2 798) au-dessus
+# de Watchdog (2 880).
+#
+# - KubeJobFailed : le chart alerte sur tout Job en echec conserve ; le Job
+#   d'hier garde l'alarme allumee des jours (5 series sur music-assistant le
+#   30/11). Ici la regle ne couvre que l'echec et les six heures qui suivent
+#   (21600 s) : le temps d'investiquer, pas le temps de l'oubli.
+# - KubeJobNotCompleted : le seuil du chart (12 h) est conserve, mais au-dela de
+#   24 h (86400 s) le Job est un zombie a nettoyer (geste operateur), pas une
+#   alerte qui doit rester allumee.
+# - KubePdbNotEnoughHealthyPods : une PDB d'un seul pod (coredns, webhooks
+#   external-secrets) ne peut pas etre violee : minAvailable: 1 sur une seule
+#   replica rend l'alerte sans action. Les PDB de plus d'un pod restent
+#   couvertes (expected_pods > 1).
+#
+# Les regles du chart correspondantes sont desactivees dans values.yaml
+# (defaultRules.disabled). L'inhibition reelle reste celle d'Alertmanager
+# (inhibit_rules, inchangee).
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: batch-pdb-alerts
+  namespace: monitoring
+  labels:
+    release: kube-prometheus-stack
+    app.kubernetes.io/name: kube-prometheus-stack
+    app.kubernetes.io/part-of: monitoring
+spec:
+  groups:
+    - name: kube-ops.batch-and-pdb
+      rules:
+        - alert: KubeJobFailed
+          expr: |-
+            kube_job_failed{job="kube-state-metrics"} > 0
+            and on (namespace, job_name, cluster)
+            (time() - max by (namespace, job_name, cluster) (kube_job_status_start_time{job="kube-state-metrics"}) < 21600)
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#kubejobfailed
+            summary: "Job en echec"
+            description: "Job {{ $labels.namespace }}/{{ $labels.job_name }} a echec depuis moins de 6 h : lire ses journaux avant que la retention ne le supprime."
+        - alert: KubeJobNotCompleted
+          expr: |-
+            time() - max by (namespace, job_name, cluster) (kube_job_status_start_time{job="kube-state-metrics"}
+              and kube_job_status_active{job="kube-state-metrics"} > 0) > 43200
+            and on (namespace, job_name, cluster)
+            (time() - max by (namespace, job_name, cluster) (kube_job_status_start_time{job="kube-state-metrics"}) < 86400)
+          labels:
+            severity: warning
+          annotations:
+            runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#kubejobnotcompleted
+            summary: "Job bloque"
+            description: "Job {{ $labels.namespace }}/{{ $labels.job_name }} est actif depuis plus de 12 h : il doit aboutir avant 24 h, sinon c'est un objet a supprimer (geste operateur)."
+        - alert: KubePdbNotEnoughHealthyPods
+          expr: |-
+            (kube_poddisruptionbudget_status_desired_healthy{job="kube-state-metrics"}
+            - kube_poddisruptionbudget_status_current_healthy{job="kube-state-metrics"}) > 0
+            and
+            kube_poddisruptionbudget_status_expected_pods{job="kube-state-metrics"} > 1
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#kubepdbnotenoughhealthypods
+            summary: "PDB : moins de pods healthy que le minimum"
+            description: "PodDisruptionBudget {{ $labels.namespace }}/{{ $labels.poddisruptionbudget }} : {{ $value | printf \"%.0f\" }} pod(s) healthy en moins que le minimum exige."

@@ -21,14 +21,15 @@ Tests : `tests/harness/optio-pi-merge-test.sh` (hors réseau, joué par `v1-cont
 | `pr-scope-check.sh` au vert, liste complète (`changed_files`) | `out_of_scope` ; chemin réservé : `owner_reserved` |
 | Dépôt dans `scope_repos` (la liste de chemins réservés est celle de kube-ops) | `scope_unknown` |
 | Aucun « mandat » (sans casse) dans le titre, la description ou un nom de fichier | `owner_reserved` |
-| Aucun fichier réservé au merge de Paul en plus de `pr-scope-check.sh` : `AGENTS.md` et `CLAUDE.md` à toute profondeur, `.pi/`, `.claude/`, `.agents/`, `scripts/kubectl-*`, `scripts/lib/`, `scripts/agent-*`, `scripts/check-*` (listes et contrôles de la CI), `scripts/run-checks*`, `package.json`, `package-lock.json`, `justfile` ; ancien chemin d'un renommage compris | `owner_reserved` |
+| Première version : **documentation seule**. Chaque chemin (ancien chemin d'un renommage et fichiers supprimés compris, sans casse) est `docs/**.md` hors `docs/operations/optio-*` et `docs/decisions*` (jamais `website/` : MDX et Markdown du site sont compilés en JavaScript au build) ; jamais un segment caché, une consigne d'agent ou « mandat ». Tout `k8s/**` revient à Paul : un nom de fichier ne dit pas ce qu'un manifeste contient (ClusterRoleBinding, `argocd-app.yaml` d'un autre projet, route, suppression de volume). L'élargissement à `k8s/**` demandera un contrôle du rendu (objets et champs), pas une liste de noms | `owner_reserved` |
+| Chaque fichier présent à la tête est un fichier ordinaire non exécutable (`100644`) dans l'arbre Git de la tête (`--tree`, non tronqué) : lien symbolique, sous-module ou exécutable refusés | `file_mode` |
 | Chaque fichier a un patch lisible (sinon binaire ou trop gros) | `patch_missing` |
-| `envelope_sha256` et `envelope_nonce` du verdict = ceux enregistrés par le dispatcher (`--envelope-sha256`, `--envelope-nonce`) | `verdict_wrong_envelope` |
+| `envelope_sha256` et `envelope_nonce` du verdict = ceux enregistrés par le dispatcher (`--envelope-sha256`, `--envelope-nonce`) | `verdict_envelope_mismatch` |
 | Dernière revue décisive d'un relecteur autorisé : `APPROVED` sur la tête exacte | `no_review`, `stale_review`, `review_not_approved` |
 | Une seule ligne `FACTORY_REVIEW_VERDICT=` dans cette revue, au schéma `factory.review-verdict/v1` | `verdict_*` |
 | Aucune demande de changement en cours de `SmadjaPaul` ni d'un autre relecteur autorisé | `owner_changes_requested`, `reviewer_changes_requested` |
 | Aucun refus sur la tête (demande de changement, ou verdict autre que `approve`), même suivi d'une approbation | `head_changes_requested` |
-| `task_id` du verdict = tâche de revue enregistrée par le dispatcher (`--review-task-id`) | `verdict_wrong_task` |
+| `task_id` du verdict = tâche de revue enregistrée par le dispatcher (`--review-task-id`) | `verdict_task_mismatch` |
 | `base_sha` du verdict = merge-base de la PR (`--base-sha`) ; `null` refusé | `verdict_base_mismatch` |
 
 Un chemin réservé n'est jamais mergé par le script, même approuvé par Paul. Un commentaire libre, une revue
@@ -48,19 +49,21 @@ d'entrée doit contenir exactement un document JSON.
 ## Contrat partagé avec agent-harness
 
 `tests/fixtures/optio-roles-v1.json` est la copie à l'identique de `factory/contracts/optio-roles-v1.json`
-(agent-harness#139, contrat `factory.optio-roles/v1` : une clé publique, une horloge fixe, 5 enveloppes
-valides, 12 invalides avec leur raison, 3 verdicts, aucune clé privée). `tests/harness/optio-role-contract-test.sh`
+(agent-harness, tête `2e67523f`) : clé publique, horloge fixe, 5 enveloppes valides, 12 invalides avec leur
+raison, 3 verdicts normalisés, 11 verdicts refusés avec leur code. `tests/harness/optio-role-contract-test.sh`
 vérifie, hors réseau :
 
 - le hachage du fichier (une mise à jour du contrat exige de recopier le fichier et le hachage) ;
 - `scripts/optio/role-envelope.mjs verify` : 5 acceptées avec la même charge utile et la même empreinte,
-  12 refusées avec la raison exacte du contrat ;
-- `role-envelope.mjs sign` (le signataire du dispatcher, clé jetable) : son enveloppe passe la même
-  vérification, et échoue sous une autre clé ou pour une autre tâche ;
-- `pi-merge.sh` : le verdict publié dans la revue est reconstruit champ pour champ (`verdict` de la sortie),
-  seule l'approbation est mergeable.
+  12 refusées avec la raison exacte ; `sign` (signataire du dispatcher, clé jetable) passe la même vérification ;
+- `pi-merge.sh` : les 3 verdicts relus champ pour champ, seule l'approbation mergeable ; **chacun des verdicts
+  refusés** refusé avec le code exact du contrat.
 
-Le contrat peut encore bouger tant que agent-harness#137 n'est pas relue : recopier alors le fichier.
+Les champs du verdict sont jugés par `scripts/optio/review-verdict-check.mjs`, copie de `checkVerdictRecord`
+d'agent-harness (mêmes codes : `verdict_malformed`, `verdict_task_mismatch`, `verdict_envelope_mismatch`,
+`verdict_head_mismatch`, `verdict_base_mismatch`, `verdict_findings_mismatch`, `verdict_escalation_mismatch`,
+`verdict_inconsistent`, `verdict_not_approve`). Le verdict doit être exactement celui que le harnais produit
+(clés exactes, `findings_sha256` recalculé, nombre de constats bloquants, cohérence de l'escalade).
 
 ## Chaîne de preuve
 
@@ -163,7 +166,7 @@ Conditions pour lever `"apply": false` (PR sur chemin réservé, merge de Paul) 
 2. Merge : dans `dispatch.sh`, après la revue publiée, lire `pulls/N`, `pulls/N/files`, `pulls/N/reviews`,
    `commits/<tête>/check-runs` et `rules/branches/main`, avec toutes les pages. Puis appeler `pi-merge.sh`
    avec `--head-sha` (tête de l'enveloppe), `--review-task-id` (tâche enregistrée), `--base-sha`
-   (`compare/<base>...<tête>`, `merge_base_commit.sha`), `--envelope-sha256` et `--envelope-nonce` (registre
+   (`compare/<base>...<tête>`, `merge_base_commit.sha`), `--tree` (`git/trees/<tête>?recursive=1`), `--envelope-sha256` et `--envelope-nonce` (registre
    nonce → tâche du dispatcher), en essai. La sortie porte `apply_allowed` : faux tant que la politique
    porte `"apply": false`. Ajouter `--apply` seulement après la levée de
    `"apply": false`, et pour un dépôt non suspendu par le coupe-circuit. Reporter `"security": true` au

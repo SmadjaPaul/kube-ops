@@ -2,7 +2,9 @@
 
 Chaque alerte d'une règle locale porte un `runbook_url` : ici, sur son ancre, quand le runbook est dans ce document ; dans un autre document d'exploitation quand il est ailleurs (NVMe, UPS, Django, homelab-infra). Format par alerte : **Signal** (ce que l'alerte mesure), **Première vérification** (commande en lecture seule via `scripts/kubectl-ro.sh`), **Action** (ce qui corrige la cause). Une alerte sans action possible doit être retirée ou passée en `info`.
 
-Routage : `critical` va sur ntfy (téléphone). `warning` et `info` vont sur le receiver `null` : elles sont visibles dans Prometheus et Alertmanager, pas notifiées. `InfoInhibitor` ne notifie jamais.
+Routage : `critical` va sur ntfy (téléphone). `warning` et `info` vont sur le receiver `null` : elles sont visibles dans Prometheus et Alertmanager, pas notifiées. `InfoInhibitor` ne notifie jamais : sa règle du chart est désactivée (PLT-664), elle n'a aucune action ; l'inhibition réelle est celle d'Alertmanager (`inhibit_rules`), inchangée.
+
+PLT-664 (top 5 du bruit d'alertes, 30/11/2026) : `ArgoCDOrphanedResourcesPresent` et `InfoInhibitor` sont retirées (état permanent sans action possible). `KubeJobFailed`, `KubeJobNotCompleted` et `KubePdbNotEnoughHealthyPods` sont portées par `k8s/infrastructure/monitoring/prometheus-stack/batch-pdb-rules.yaml` : même métrique, fenêtre utile au lieu d'un état permanent.
 
 ### ArgoCDApplicationDegraded
 - **Signal** : une Application Argo CD est `Degraded` depuis 5 min.
@@ -19,15 +21,25 @@ Routage : `critical` va sur ntfy (téléphone). `warning` et `info` vont sur le 
 - **Première vérification** : `get application <app> -n argocd -o yaml` (champ `status.operationState.message`).
 - **Action** : corriger l'erreur de manifeste ou de hook. Pour un sync bloqué, voir `scripts/argo-terminate-stuck-sync.sh`.
 
-### ArgoCDOrphanedResourcesPresent
-- **Signal** : des ressources existent dans un namespace géré par une Application sans les avoir dans Git.
-- **Première vérification** : la liste des orphelins dans l'UI Argo ou `status.resources` de l'Application.
-- **Action** : supprimer les orphelins après contrôle, ou les intégrer à Git. Voir `docs/operations/argo-orphan-cleanup.md`.
-
 ### ArgoCDOrphanedResourcesGrowing
 - **Signal** : le nombre d'orphelins augmente.
-- **Première vérification** : identique à ArgoCDOrphanedResourcesPresent.
-- **Action** : traiter la cause de la croissance (souvent un chart qui change de nom de ressource) avant de nettoyer.
+- **Première vérification** : la liste des orphelins dans l'UI Argo ou `status.resources` de l'Application (`scripts/argo-orphan-inventory.sh`).
+- **Action** : traiter la cause de la croissance (souvent un chart qui change de nom de ressource) avant de nettoyer. Voir `docs/operations/argo-orphan-cleanup.md`.
+
+### KubeJobFailed
+- **Signal** : un Job est en échec depuis moins de 6 h. La fenêtre est bornée (PLT-664) : un échec d'hier n'est plus signalé, le Job reste dans l'historique.
+- **Première vérification** : `bash scripts/kubectl-ro.sh get jobs -A` puis `logs` du Job concerné.
+- **Action** : corriger la cause dans le dépôt (image, commande, droits, base). Chaque CronJob ne garde qu'un échec (`failedJobsHistoryLimit: 1`) et son Job finit supprimé après 24 h (`ttlSecondsAfterFinished`), sauf les CronJob qui conservent leurs journaux (drill Velero, fumées Home Assistant).
+
+### KubeJobNotCompleted
+- **Signal** : un Job est actif depuis plus de 12 h, et moins de 24 h. Au-delà, c'est un objet à nettoyer, pas une alerte à garder allumée (PLT-664).
+- **Première vérification** : `bash scripts/kubectl-ro.sh get jobs -A` puis `describe` du Job (`activeDeadlineSeconds`, conditions) et `logs` de son pod.
+- **Action** : tous les CronJob du dépôt ont une `activeDeadlineSeconds` : un Job bloqué doit être tué par le contrôleur. Si le Job n'appartient à aucun CronJob du dépôt (créé par une application), le supprimer après lecture de ses journaux.
+
+### KubePdbNotEnoughHealthyPods
+- **Signal** : une PodDisruptionBudget a moins de pods healthy que son minimum, sur un workload de plus d'un pod. Une PDB d'un seul pod est exclue (PLT-664) : elle ne peut pas être violée, l'alerte n'y a pas d'action.
+- **Première vérification** : `bash scripts/kubectl-ro.sh get pdb -A` puis `get pods -n <namespace>` et `describe` du pod qui n'est pas ready.
+- **Action** : corriger le workload (readiness probe, ressources, dépendance). La disponibilité d'un workload à un seul pod est portée par les alertes de déploiement et de pod.
 
 ### AIOStreamsRouteProbeFailed
 - **Signal** : la sonde blackbox de la route AIOStreams échoue depuis 10 min.
@@ -163,6 +175,15 @@ Routage : `critical` va sur ntfy (téléphone). `warning` et `info` vont sur le 
 - **Signal** : un backup planifié a sauté au moins un volume parce que le pod était `Pending` ou `Unknown`. La phase du backup reste `Completed`.
 - **Première vérification** : Loki `{namespace="velero", container="velero"} |= "Skip pod volume" |= "<velero_schedule>"` (pod, namespace, phase), puis `get pods -n <ns>` et `get podvolumebackups -n velero -l velero.io/backup-name=<backup>`.
 - **Action** : remettre le pod Running, puis lancer un backup depuis le Schedule ou attendre le passage suivant. Vérifier un `PodVolumeBackup` `Completed` par volume attendu. L'alerte s'éteint 25 h après le dernier volume sauté, ou au redémarrage d'Alloy : son extinction ne prouve pas un backup complet. Détail et limites : [velero-node-boot-catch-up.md](../runbooks/velero-node-boot-catch-up.md).
+
+### VeleroBackupWithoutPodVolumes
+- **Signal** : un backup réussi d'un Schedule qui attend des volumes (tous les Schedule de `velero` sauf `velero-daily-databases`, qui ne sauvegarde que des ressources Kubernetes) est `Completed` sans aucun `PodVolumeBackup` terminé. Les volumes attendus ne sont pas sauvegardés : le pod était absent au moment du backup, ou son volume n'a pas été demandé.
+- **Première vérification** : `get backups -n velero` (dernier backup `Completed` du Schedule), puis `get podvolumebackups -n velero -l velero.io/backup-name=<backup>` (aucun objet) et `get pods -n <ns>` (pod absent, ou `Pending`/`Unknown`).
+- **Action** : remettre le pod Running, puis relancer un backup du Schedule (`velero backup create --from-schedule <schedule>`) et vérifier qu'un `PodVolumeBackup` `Completed` est créé par volume attendu. Un backup `Completed` sans `PodVolumeBackup` n'est pas une sauvegarde des volumes.
+- **Limites** :
+  - Le compteur des `PodVolumeBackup` vient du node-agent : sans PodMonitor `node-agent`, aucune série n'est scrapée et l'alerte sonne sur chaque backup réussi. Vérifier le scrape avant de traiter l'alerte.
+  - Un `PodVolumeBackup` récent se détecte par le nombre de séries PVB (une par `PodVolumeBackup`) comparé à celui d'il y a 2 h : un backup manuel des 2 h précédentes fait taire l'alerte, et un backup manuel au nom arbitraire (hors convention `<schedule>-<horodatage>`) produit des `PodVolumeBackup` non attribuables à un Schedule : l'alerte peut sonner à tort dans les 2 h qui suivent ce backup.
+  - Détail et limites : [velero-node-boot-catch-up.md](../runbooks/velero-node-boot-catch-up.md).
 
 ### VeleroBackupPartialFailure
 - **Signal** : une sauvegarde planifiée Velero est partielle (dernière heure). Warning : pas de notification immédiate (digest Grafana Cloud).
