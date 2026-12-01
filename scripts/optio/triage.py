@@ -78,10 +78,16 @@ CITING_ID = re.compile(r"(?:fixes|closes|resolves|part of|refs?|contributes to)[
 MAX_TICKET_ATTEMPTS = 2
 MAX_TICKET_TASKS = 6
 QUOTA_ERROR = re.compile(r"usage limit|(?:^|[^0-9A-Za-z])429(?:[^0-9A-Za-z]|$)", re.I)
+# PLT-680 : the Pi runner cuts a session on the closed cause « rate_limited: gateway 429 ».
+# It is a quota failure like the Claude Code one : same delay, same ceiling. The runner
+# writes it after « Agent stderr » : the cause is read in the whole message, the end of
+# stderr is never read.
+PI_QUOTA_CAUSE = re.compile(r"rate_limited: gateway 429", re.I)
 NO_PR_CAUSE = "agent arrêté sans PR"
+QUOTA_CAUSE = "quota du modèle (429)"
 # The cause is a category, never a log excerpt: the task logs are untrusted and may hold a value.
 CAUSES = (
-    ("quota du modèle (429)", QUOTA_ERROR),
+    (QUOTA_CAUSE, QUOTA_ERROR),
     ("budget de requêtes épuisé (error_max_turns)", re.compile(r"error_max_turns")),
     ("panne de pod", re.compile(r"Timed out waiting for pod|Pod needs recovery|Pod is recovering", re.I)),
     (NO_PR_CAUSE, re.compile(r"did not open a pull request", re.I)),
@@ -220,7 +226,23 @@ def order_key(issue):
             -unblocks(issue), issue.get("createdAt") or "", issue["identifier"])
 
 
+def quota_failure(task):
+    """True when the task failed on a model quota : the Claude Code text, or the Pi cause (PLT-680)."""
+    message = str(task.get("errorMessage") or "")
+    return bool(QUOTA_ERROR.search(message.split("Agent stderr")[0]) or PI_QUOTA_CAUSE.search(message))
+
+
+def trusted_cause(task):
+    """The cause read by the selector : the head of the message, plus the closed Pi cause when
+    the runner wrote it after « Agent stderr » (PLT-680). The end of stderr is never read."""
+    message = str(task.get("errorMessage") or "")
+    head = message.split("Agent stderr")[0][:300]
+    return head + (" " + PI_QUOTA_CAUSE.pattern if PI_QUOTA_CAUSE.search(message) else "")
+
+
 def failure_cause(task):
+    if quota_failure(task):
+        return QUOTA_CAUSE
     message = str(task.get("errorMessage") or "").split("Agent stderr")[0]
     return next((name for name, pattern in CAUSES if pattern.search(message)), "autre : lire la session Optio")
 
@@ -414,7 +436,7 @@ class Triage:
             json.dump([{"name": t.get("title") or "", "state": t.get("state") or "",
                         "repoUrl": t.get("repoUrl") or "", "prUrl": t.get("prUrl") or "",
                         "prNumber": t.get("prNumber"), "agentType": t.get("agentType") or "",
-                        "errorMessage": str(t.get("errorMessage") or "").split("Agent stderr")[0][:300]}
+                        "errorMessage": trusted_cause(t)}
                        for t in self.tasks], handle)
         result = subprocess.run(
             ["bash", self.selector, "--linear", linear_file, "--work", work_file, "--slots", "0",
@@ -740,7 +762,7 @@ class Triage:
             return False
         own = sorted(own, key=lambda t: t.get("completedAt") or t.get("updatedAt") or "")
         last = own[-1]
-        attempts = sum(1 for t in own if not QUOTA_ERROR.search(str(t.get("errorMessage") or "").split("Agent stderr")[0]))
+        attempts = sum(1 for t in own if not quota_failure(t))
         ended = parse_time(last.get("completedAt") or last.get("updatedAt"))
         when = ended.strftime("%Y-%m-%d %H:%M UTC") if ended else "date inconnue"
         task_id = clean(last.get("id"), 40)

@@ -82,7 +82,9 @@ readonly FORBIDDEN_ZONES='[{"term": "apply Proxmox ou Talos",
 # PLT-533 : tentatives d'un ticket dont les tâches finissent sans PR.
 readonly MAX_TICKET_ATTEMPTS=2
 readonly MAX_TICKET_TASKS=6
-readonly QUOTA_PATTERN='usage limit|(^|[^0-9A-Za-z])429([^0-9A-Za-z]|$)'
+# PLT-680 : la cause du runner Pi (« rate_limited: gateway 429 ») vaut comme un échec de
+# quota : elle ne compte pas parmi les tentatives hors quota.
+readonly QUOTA_PATTERN='usage limit|(^|[^0-9A-Za-z])429([^0-9A-Za-z]|$)|rate_limited: gateway 429'
 
 readonly ALLOWED_REPOS=(
   kube-ops
