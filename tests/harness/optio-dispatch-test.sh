@@ -2629,6 +2629,14 @@ quota_fix=', task("c1"; "[CORRIGE PR-42 1]"; "failed")
      createdAt: "2026-11-30T04:00:00.000Z"}'
 done_review=', task("sr"; "[REVUE PR-42 bbbb2222]"; "needs_attention") + {createdAt: "2026-11-30T03:20:00.000Z"}'
 
+# panel <dossier> <numéro> <dépôt> <programme jq> : le panneau des PR d'Optio.
+panel() {
+  jq -n --arg url "https://github.com/smadjapaul/$3/pull/$2" \
+    '{items: [{facts: ({url: $url, lastPushAt: "2026-11-30T05:00:00Z", reviews: [], comments: []} | '"$4"')}]}' \
+    >"$1/inbox.json"
+  add_route "$1" /api/pr-inbox inbox.json
+}
+asked() { printf '.reviews = [{author: "%s", state: "changes_requested", submittedAt: "2026-11-30T%s:00Z"}]' "$1" "$2"; }
 # blocking_case <nom> <brouillon> <failing|passing> <live|-> <checks> <tâches en plus>
 blocking_case() {
   dir="$(new_pr42 "$1")"
@@ -2636,6 +2644,7 @@ blocking_case() {
   [ "$4" = - ] || live "$dir" "$4"
   check_runs "$dir" "$5"
   followup "$dir" started none "" 42
+  eval "${7:-}"
   run_dispatch "$dir" --apply
   expect_rc "$dir" 0 "$1"
   cases=$((cases + 1))
@@ -2757,14 +2766,15 @@ expect_counter "$dir" fixes 0 again-stuck
 expect_counter "$dir" notices 1 again-stuck
 
 # Demande de changement sur une PR prête dite verte : correction, aucune revue ni reprise de revue.
-blocking_case changes-passing false passing "$changes" "$green_runs" ""
+trusted_panel='panel "$dir" 42 kube-ops "$(asked SmadjaPaul 06:00)"'
+blocking_case changes-passing false passing "$changes" "$green_runs" "" "$trusted_panel"
 expect_counter "$dir" fixes 1 changes-passing
 expect_counter "$dir" reviews 0 changes-passing
 quota_review=', task("sr"; "[REVUE PR-42 bbbb2222]"; "failed")
   + {errorMessage: "API Error: 429 usage limit exceeded", completedAt: "2026-01-01T00:00:00.000Z"}'
-blocking_case changes-review-retry false passing "$changes" "$green_runs" "$quota_review"
+blocking_case changes-review-retry false passing "$changes" "$green_runs" "$quota_review" "$trusted_panel"
 expect_posts "$dir" "/retry" 0 changes-review-retry
-blocking_case changes-ceiling false passing "$changes" "$green_runs" "$three_fixes"
+blocking_case changes-ceiling false passing "$changes" "$green_runs" "$three_fixes" "$trusted_panel"
 expect_counter "$dir" reviews 0 changes-ceiling
 expect_counter "$dir" fixes 0 changes-ceiling
 expect_counter "$dir" notices 1 changes-ceiling
@@ -2852,14 +2862,6 @@ done
 
 # --- 19 sexies. PLT-603 : auteurs, demandes dépassées et lectures bornées -------
 
-# panel <dossier> <numéro> <dépôt> <programme jq> : le panneau des PR d'Optio.
-panel() {
-  jq -n --arg url "https://github.com/smadjapaul/$3/pull/$2" \
-    '{items: [{facts: ({url: $url, lastPushAt: "2026-11-30T05:00:00Z", reviews: [], comments: []} | '"$4"')}]}' \
-    >"$1/inbox.json"
-  add_route "$1" /api/pr-inbox inbox.json
-}
-asked() { printf '.reviews = [{author: "%s", state: "changes_requested", submittedAt: "2026-11-30T%s:00Z"}]' "$1" "$2"; }
 fix_after=', task("c1"; "[CORRIGE PR-42 1]"; "completed") + {createdAt: "2026-11-30T04:30:00.000Z"}'
 
 # nom | auteur | heure de la demande | tâches | corrections | avis | texte de l'avis
@@ -2912,7 +2914,7 @@ grep -q '/issues/42/comments' "$dir/calls.log" && fail "reason=useless_comment_r
 expect_counter "$dir" notices 1 no-trusted-comment
 cases=$((cases + 1))
 
-# Huit PR prêtes revues : trois lectures au plus par passage.
+# Huit PR prêtes revues : deux lectures au plus par passage sur le dépôt principal.
 dir="$(new_pr42 comment-budget)"
 jq '[range(41; 49) as $n | .[0] | .number = $n]' "$dir/github-pulls.json" >"$dir/pulls.tmp"
 mv "$dir/pulls.tmp" "$dir/github-pulls.json"
@@ -2921,7 +2923,7 @@ write_tasks "$dir" '[range(41; 49) as $n
     task("r\($n)"; "[REVUE PR-\($n) bbbb2222]"; "needs_attention")]'
 run_dispatch "$dir" --apply
 expect_rc "$dir" 0 comment-budget
-[[ "$(grep -c '/comments?per_page=' "$dir/calls.log")" == 3 ]] || fail "reason=comment_budget"
+[[ "$(grep -c '/comments?per_page=' "$dir/calls.log")" == 2 ]] || fail "reason=comment_budget"
 expect_posts "$dir" "/api/tasks" 0 comment-budget
 cases=$((cases + 1))
 
@@ -2960,6 +2962,84 @@ run_dispatch "$dir" --apply
 expect_counter "$dir" resumed 0 provider-foreign
 expect_counter "$dir" notices 1 provider-foreign
 grep -hq 'Un tiers demande un changement' "$dir"/body.* || fail "reason=missing_foreign_warning"
+cases=$((cases + 1))
+
+# --- 19 septies. PLT-603 : ni famine ni correction perdue ----------------------
+
+# Trois PR de fournisseur réservées et un refus en commentaire sur kube-ops : la correction part.
+reviewed_case starved
+verdict "$dir" SmadjaPaul '**[CHANGES REQUESTED]**'
+write_tasks "$dir" "[task(\"s1\"; \"[PLT-552] travail\"; \"pr_opened\") | with_pr(42) $done_review]
+  + [range(96; 99) as \$n | task(\"p\\(\$n)\"; \"[PLT-\\(\$n)] travail\"; \"pr_opened\")
+     + {repoUrl: \"$provider\", prNumber: \$n, prUrl: \"$provider/pull/\\(\$n)\",
+        createdAt: \"2026-01-01T01:00:00.000Z\"}]"
+for n in 96 97 98; do
+  jq --arg repo "$provider" --argjson n "$n" '.pullRequests += [{number: $n, title: "t", draft: false,
+    url: ($repo + "/pull/\($n)"), headSha: "cccc3333dddd", createdAt: "2026-01-01T01:10:00Z",
+    body: "Merge réservé à Paul : MANDAT", repo: {repoUrl: $repo}}]' "$dir/optio-prs.json" >"$dir/prs.tmp"
+  mv "$dir/prs.tmp" "$dir/optio-prs.json"
+  jq -n '{prState: "open", checksStatus: "passing", mergeable: true, headSha: "cccc3333dddd"}' \
+    >"$dir/tf$n.json"
+  add_route "$dir" "terraform-provider-polyfin%2Fpull%2F$n" "tf$n.json"
+done
+run_dispatch "$dir" --apply
+expect_rc "$dir" 0 starved
+expect_counter "$dir" fixes 1 starved
+[[ "$(grep -c 'terraform-provider-polyfin/issues/.*/comments' "$dir/calls.log")" == 1 ]] ||
+  fail "reason=provider_budget case=starved"
+cases=$((cases + 1))
+
+# Demande écartée (tiers, dépassée, auteurs illisibles) : check rouge et conflit restent corrigés ;
+# PR verte : aucune revue.
+red_runs='[run(1; "pr-scope-check"; "success"), run(2; "v1-contract"; "failure")]'
+for who in 'intrus|04:00|' "SmadjaPaul|04:00|$fix_after" '-|-|'; do
+  IFS='|' read -r author at extra <<<"$(tr '\n' ' ' <<<"$who")"
+  for state in 'failing|red|1' 'conflict|green|1' 'passing|green|0'; do
+    IFS='|' read -r checks runs want <<<"$state"
+    dir="$(new_pr42 "aside-$cases")"
+    filter="| .prChecksStatus = \"$checks\""
+    [ "$checks" != conflict ] || filter='| .prChecksStatus = "passing" | .conflicts = true'
+    pr42 "$dir" false "$filter ${extra% }"
+    [ "$author" = - ] || panel "$dir" 42 kube-ops "$(asked "$author" "$at")"
+    live "$dir" "$changes"
+    [ "$checks" != conflict ] || live "$dir" "$changes | .mergeable = false"
+    [ "$runs" != red ] || live "$dir" "$changes | .checksStatus = \"failing\""
+    if [ "$runs" = red ]; then check_runs "$dir" "$red_runs"; else check_runs "$dir" "$green_runs"; fi
+    followup "$dir" started none "" 42
+    run_dispatch "$dir" --apply
+    expect_rc "$dir" 0 "aside $author $checks"
+    expect_counter "$dir" fixes "$want" "aside $author $checks"
+    expect_counter "$dir" reviews 0 "aside $author $checks"
+    cases=$((cases + 1))
+  done
+done
+
+# Panneau mal formé : le passage continue.
+reviewed_case broken-panel
+printf '{"items":[null,"x",{"facts":"y"},{"facts":{"url":1,"reviews":["z",{"author":2}],"comments":3}}]}\n' \
+  >"$dir/inbox.json"
+add_route "$dir" /api/pr-inbox inbox.json
+run_dispatch "$dir" --apply
+expect_rc "$dir" 0 broken-panel
+cases=$((cases + 1))
+
+# kube-ops : refus antérieur à la tête, revue de la tête finie sans avis plus récent : corrigé.
+reviewed_case old-refusal
+panel "$dir" 42 kube-ops '.comments = [{author: "SmadjaPaul", at: "2026-11-30T04:00:00Z"}]'
+printf '[{"user":{"login":"SmadjaPaul"},"body":"**[CHANGES REQUESTED]** x","created_at":"2026-11-30T04:00:00Z"}]\n' \
+  >"$dir/github-comments.json"
+run_dispatch "$dir" --apply
+expect_counter "$dir" fixes 1 old-refusal
+cases=$((cases + 1))
+
+# Un premier avis « merge attendu » ne masque pas l'avertissement suivant.
+provider_case warning-after-ready .
+followup "$dir" started none "optio-dispatch, PR prête, merge attendu : terraform-provider-polyfin#98 : déjà dit" 98
+panel "$dir" 98 terraform-provider-polyfin '.comments = [{author: "SmadjaPaul", at: "2026-11-30T04:00:00Z"}]'
+printf '[{"user":{"login":"SmadjaPaul"},"body":"**[CHANGES REQUESTED]** x","created_at":"2026-11-30T04:00:00Z"}]\n' \
+  >"$dir/github-comments.json"
+run_dispatch "$dir" --apply
+expect_counter "$dir" notices 1 warning-after-ready
 cases=$((cases + 1))
 
 # --- 20. le script n'écrit pas dans le dépôt ----------------------------------
