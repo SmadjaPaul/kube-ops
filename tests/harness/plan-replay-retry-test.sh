@@ -2,8 +2,10 @@
 # Le rejeu du plan (tests/plan/replay.sh) ne doit pas confondre un echec de rendu
 # transitoire (rc 2 : « rendu impossible », chart Helm injoignable) et un verdict du plan.
 # Le rejeu relance le calcul quand le rendu echoue, et echoue toujours quand le rendu
-# reste impossible. Ce test rejoue le script avec un faux plan_diff.py : aucun reseau,
-# aucun kustomize, aucune ecriture dans le depot.
+# reste impossible. Un asset de release GitHub non servi (« 618 jwt:expired ») a un
+# budget propre, plus long que l'incident reseau generique : le CDN GitHub peut
+# degrader plusieurs minutes d'affilee. Ce test rejoue le script avec un faux
+# plan_diff.py : aucun reseau, aucun kustomize, aucune ecriture dans le depot.
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -17,9 +19,12 @@ cp "$repo_root/tests/plan/replay.sh" "$tmp/repo/tests/plan/replay.sh"
 # Faux plan_diff.py : le verdict est commande par FAKE_PLAN_MODE.
 #   transient           : premier calcul en rc 2 (rendu impossible), suivants au verdict attendu.
 #   persistent          : toujours rc 2 (rendu impossible qui dure).
-#   network             : rc 2 sur incident reseau temporaire (asset GitHub « 618 jwt:expired »)
+#   network             : rc 2 sur incident reseau temporaire generique (chart en 5xx)
 #                         pendant les FAKE_PLAN_NETWORK_FAILURES premiers calculs, puis verdict.
-#   network-persistent  : toujours rc 2 sur incident reseau temporaire.
+#   network-persistent  : toujours rc 2 sur incident reseau temporaire generique.
+#   asset               : rc 2 sur un asset de release GitHub non servi (« 618 jwt:expired »)
+#                         pendant les FAKE_PLAN_NETWORK_FAILURES premiers calculs, puis verdict.
+#   asset-persistent    : toujours rc 2 sur un asset de release GitHub non servi.
 cat >"$tmp/repo/scripts/plan/plan_diff.py" <<'PY'
 import os
 import sys
@@ -36,15 +41,23 @@ with open(counter, "w", encoding="utf-8") as fh:
 short = next((c for c in EXPECTED if head.startswith(c)), head)
 mode = os.environ.get("FAKE_PLAN_MODE", "transient")
 network_failures = int(os.environ.get("FAKE_PLAN_NETWORK_FAILURES", "0"))
+# Incident reseau generique : le depot du chart repond en 5xx.
 network_error = (
-    "Error: failed to fetch https://github.com/cloudnative-pg/charts/releases/download/"
-    "cloudnative-pg-v0.28.2/cloudnative-pg-0.28.2.tgz : 618 jwt:expired\n"
+    "Error: failed to fetch https://cloudnative-pg.github.io/charts/index.yaml :"
+    " 503 Service Unavailable\n"
+)
+# Asset de release GitHub non servi : le CDN GitHub renvoie « 618 jwt:expired ».
+asset_error = (
+    "Error: failed to fetch https://github.com/kubernetes-sigs/external-dns/releases/download/"
+    "external-dns-helm-chart-1.22.0/external-dns-1.22.0.tgz : 618 jwt:expired\n"
 )
 if mode == "persistent" or (mode == "transient" and count == 1):
     sys.stderr.write("helm: chart injoignable\n")
     sys.exit(2)
-if mode == "network-persistent" or (mode == "network" and count <= network_failures):
-    sys.stderr.write(network_error)
+if mode in ("network-persistent", "asset-persistent") or (
+    mode in ("network", "asset") and count <= network_failures
+):
+    sys.stderr.write(asset_error if mode.startswith("asset") else network_error)
     sys.exit(2)
 with open(md, "w", encoding="utf-8") as fh:
     if short == "b9a307f7":
@@ -61,6 +74,7 @@ run_replay() {
   set +e
   FAKE_PLAN_MODE="$mode" FAKE_PLAN_NETWORK_FAILURES="$failures" PLAN_PYTHON=python3 REPLAY_OUT="$out" \
     REPLAY_ATTEMPTS=3 REPLAY_RETRY_SLEEP=0 REPLAY_TRANSIENT_ATTEMPTS=6 REPLAY_TRANSIENT_SLEEP=0 \
+    REPLAY_ASSET_SLEEP=0 \
     bash "$tmp/repo/tests/plan/replay.sh" >"$out/log" 2>&1
   replay_rc=$?
   set -e
@@ -114,4 +128,28 @@ run_replay network-persistent
 # Les tentatives sont bornees : six calculs, pas une boucle infinie.
 [[ "$(cat "$replay_out/b9a307f7.md.count")" == "6" ]] || { cat "$replay_log" >&2; exit 1; }
 
-echo "plan replay retry: PASS (echec de rendu transitoire rejoue, incident reseau patient, rendu impossible durable toujours en echec)"
+# Un asset de release GitHub non servi (« 618 jwt:expired ») survit au budget court de
+# l'incident reseau generique : le CDN GitHub peut degrader plusieurs minutes d'affilee
+# (le 2026-11-30, le rejeu b9a307f7 a echoue apres six tentatives pendant que le CDN
+# repondait encore « 618 jwt:expired »). Le budget de l'asset est donc plus long.
+run_replay asset 8
+[[ "$replay_rc" -eq 0 ]] || {
+  cat "$replay_log" >&2
+  echo "expected the replay to survive a GitHub release asset incident longer than the generic budget" >&2
+  exit 1
+}
+grep -q 'REPLAY b9a307f7 .*: PASS' "$replay_log" || { cat "$replay_log" >&2; exit 1; }
+# Huit echecs de rendu sur l'asset, puis un calcul qui aboutit.
+[[ "$(cat "$replay_out/b9a307f7.md.count")" == "9" ]] || { cat "$replay_log" >&2; exit 1; }
+
+# Un incident du CDN qui dure reste borne et fait echouer le rejeu (fail-closed).
+run_replay asset-persistent
+[[ "$replay_rc" -eq 1 ]] || {
+  cat "$replay_log" >&2
+  echo "expected the replay to fail when the release asset incident lasts" >&2
+  exit 1
+}
+# Les tentatives sont bornees : le budget de l'asset (douze calculs), pas une boucle infinie.
+[[ "$(cat "$replay_out/b9a307f7.md.count")" == "12" ]] || { cat "$replay_log" >&2; exit 1; }
+
+echo "plan replay retry: PASS (echec de rendu transitoire rejoue, incident reseau patient, asset de release GitHub patient, rendu impossible durable toujours en echec)"
