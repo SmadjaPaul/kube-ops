@@ -116,3 +116,5 @@ tests/harness/optio-pi-merge-test.sh
 tests/harness/optio-role-contract-test.sh
 tests/harness/optio-review-isolation-test.sh
 tests/harness/optio-review-job-test.sh
+tests/harness/optio-review-manifests-test.sh
+tests/harness/optio-review-runner-test.sh
