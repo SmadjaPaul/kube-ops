@@ -51,7 +51,7 @@ export OPTIO_WORKSPACE_ID=c96f5285-7175-4f7b-87c5-18a9ddbce898
 bash "$d/c.sh" --hours 168 --requests --dump "$d/tasks.json" > "$d/cost.md"
 bash "$d/w.sh" --weekly --input "$d/tasks.json" > "$d/weekly.md"
 (umask 077; printf 'Authorization: %s\nContent-Type: application/json\n' "$LINEAR_INTAKE_KEY" > "$d/h")
-post() { jq -n --rawfile b "$2" --arg i "$1" --arg t "$3" '{query:"mutation($i:String!,$b:String!){commentCreate(input:{issueId:$i,body:$b}){success}}",variables:{i:$i,b:($t+"\n\n"+$b)}}' > "$d/q.json"; curl -fsS -m 30 -H @"$d/h" --data @"$d/q.json" https://api.linear.app/graphql | jq -c '.data.commentCreate.success'; }
+post() { jq -n --rawfile b "$2" --arg i "$1" --arg t "$3" '{query:"mutation($i:String!,$b:String!){commentCreate(input:{issueId:$i,body:$b}){success}}",variables:{i:$i,b:($t+"\n\n"+$b)}}' > "$d/q.json"; curl -fsS -m 30 -H @"$d/h" --data @"$d/q.json" https://api.linear.app/graphql | jq -e '.data.commentCreate.success == true'; }
 post 7bd4d0e3-2853-4613-9f86-d3bc8da231a1 "$d/cost.md" "optio-cost-report (hebdomadaire, automatique)"
 post 66c269c0-dc70-4e4c-8c5d-76952da1f6c2 "$d/weekly.md" "optio-weekly (bilan hebdomadaire, automatique)"
 ```
