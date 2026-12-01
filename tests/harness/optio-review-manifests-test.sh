@@ -236,4 +236,12 @@ has '[.[] | select(.kind == "CiliumNetworkPolicy") | .spec.egress[] | .toPorts[]
 has '[.[] | select(.kind == "CiliumNetworkPolicy" and .metadata.namespace == "factory-review") | .spec.egress[] | .toPorts[]? | .rules.dns[]? | .matchName] == ["agentgateway.agentgateway.svc.cluster.local"]' review-dns
 has '[.[] | select(.kind == "CiliumNetworkPolicy" and .metadata.namespace == "factory-review-control") | .spec.egress[] | .toPorts[]? | .rules.dns[]? | .matchName] | sort == ["api.github.com", "codeload.github.com", "github.com"]' runner-dns
 
+# PLT-683 : le projet Argo `infrastructure` autorise `factory-review-control` mais pas ses types. Seuls le Role et le
+# RoleBinding `agent-operator-cronjob-run` (Job manuel du relecteur) peuvent y être déployés depuis k8s/infrastructure.
+infra_hits=$( (cd "$repo_root" && find k8s/infrastructure -name '*.yaml' -print0 |
+  xargs -0 yq -N 'select(.metadata.namespace == "factory-review-control") | .kind + "/" + .metadata.name' 2>/dev/null) | sort | tr '\n' ' ' || true)
+[ "$infra_hits" = "Role/agent-operator-cronjob-run RoleBinding/agent-operator-cronjob-run " ] ||
+  fail "case=infra-factory-review-control hits=$infra_hits"
+cases=$((cases + 1))
+
 echo "OPTIO_REVIEW_MANIFESTS=PASS cases=$cases"
