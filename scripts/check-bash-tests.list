@@ -59,6 +59,9 @@ tests/harness/post-merge-decision-test.sh
 tests/harness/post-merge-verify-test.sh
 tests/harness/post-merge-revert-test.sh
 tests/agent-guard/kubectl-ro-in-cluster-test.sh
+# PLT-693 : la cle OPTIO_CREDENTIAL_SECRET ne doit pas sortir du chemin de lecture des
+# agents (namespace optio) : le test refuse les sorties qui peuvent porter une valeur.
+tests/agent-guard/optio-credential-secret-test.sh
 tests/harness/argo-project-namespaces-contract-test.sh
 tests/harness/argo-app-descriptors-contract-test.sh
 tests/harness/oke-bootstrap-test.sh
