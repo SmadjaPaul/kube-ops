@@ -918,7 +918,7 @@ jq -e '.title == "[PLT-900] Reprise du graphique de latence (tentative 2)"' \
 dir="$(setup_case bounded-retry-ceiling linear-one-ticket.json optio-tasks-empty.json github-pulls-empty.json)"
 write_tasks "$dir" '[task("d1"; "[PLT-900] Reprise du graphique de latence"; "needs_attention"),
   task("d2"; "[PLT-900] Reprise du graphique de latence (tentative 2)"; "failed")
-  + {agentType: "pi", errorMessage: "exit 1"}]'
+  + {agentType: "pi", errorMessage: "exit 1", retryCount: 2}]'
 run_dispatch "$dir" --apply
 expect_counter "$dir" created 0 bounded-retry-ceiling
 jq -e 'any(.skipped[]; .reason | startswith("tentatives épuisées"))' <<<"$(actions_of "$dir")" >/dev/null ||
@@ -1039,6 +1039,16 @@ jq -e '
   fail "reason=invalid_pi_api_payload"
 cases=$((cases + 1))
 
+# PLT-681 : une tâche Pi en échec d'un dépôt admis en Pi est reprise (une tâche Claude Code ne l'est pas).
+reset_creations "$dir"
+write_tasks "$dir" '[task("pi1"; "[PLT-900] reproduction"; "failed") + {agentType: "pi", repoUrl: $harness}]'
+OPTIO_PI_CREDENTIAL_ID=00000000-0000-4000-8000-000000000002 \
+  run_dispatch "$dir" --apply --pi-release "$dir/release.json"
+expect_rc "$dir" 0 pi-admitted-retry
+expect_counter "$dir" retried 1 pi-admitted-retry
+expect_posts "$dir" "/retry" 1 pi-admitted-retry
+cases=$((cases + 1))
+
 # Plusieurs dépôts admis : chacun exige sa propre preuve ; un dépôt sans preuve retombe seul sur Claude.
 # Fixe `dir` et `RC` dans le shell courant (pas de substitution de commande).
 pi_multi_case() {
@@ -1110,14 +1120,23 @@ jq -e '.agentType == "claude-code" and (.prompt | contains("tu ne merges pas")) 
   fail "reason=invalid_atlas_claude_payload"
 cases=$((cases + 1))
 
-dir="$(setup_case pi-no-retry linear-one-ticket.json optio-tasks-empty.json github-pulls-empty.json)"
+# PLT-681 : une tâche Pi en échec suit les plafonds de reprise de Claude Code.
+dir="$(setup_case pi-retry linear-one-ticket.json optio-tasks-empty.json github-pulls-empty.json)"
 write_tasks "$dir" '[task("pi1"; "[PLT-900] reproduction"; "failed") | .agentType = "pi"]'
 run_dispatch "$dir" --apply
-expect_rc "$dir" 0 pi-no-retry
-expect_counter "$dir" retried 0 pi-no-retry
-expect_posts "$dir" "/retry" 0 pi-no-retry
-jq -e 'any(.skipped[]; .reason | contains("reprise Pi non qualifiée"))' \
-  <<<"$(actions_of "$dir")" >/dev/null || fail "reason=pi_retry_skip_missing"
+expect_rc "$dir" 0 pi-retry
+expect_counter "$dir" retried 1 pi-retry
+expect_posts "$dir" "/retry" 1 pi-retry
+cases=$((cases + 1))
+
+dir="$(setup_case pi-retry-ceiling linear-one-ticket.json optio-tasks-empty.json github-pulls-empty.json)"
+write_tasks "$dir" '[task("pi1"; "[PLT-900] reproduction"; "failed") | .agentType = "pi" | .retryCount = 5]'
+run_dispatch "$dir" --apply
+expect_rc "$dir" 0 pi-retry-ceiling
+expect_counter "$dir" retried 0 pi-retry-ceiling
+expect_posts "$dir" "/retry" 0 pi-retry-ceiling
+jq -e 'any(.skipped[]; .reason | contains("plafond"))' <<<"$(actions_of "$dir")" >/dev/null ||
+  fail "reason=pi_retry_ceiling_missing actions=$(actions_of "$dir")"
 cases=$((cases + 1))
 
 # Le ticket kube-ops garde sa consigne, sans merge.
@@ -1378,15 +1397,15 @@ quota_skip "un seul lancement"
 cases=$((cases + 1))
 
 # Un échec de quota du runner Pi plus ancien que la fenêtre du forfait est oublié :
-# la file repart. La tâche Pi n'est jamais reprise par le dispatch.
+# la file repart, et la tâche Pi est reprise comme une tâche Claude Code (PLT-681).
 dir="$(quota_case quota-pi-forgotten 22000)"
 pi_quota "$dir"
-check_quota quota-pi-forgotten 1 0
+check_quota quota-pi-forgotten 1 1
 no_quota_skip
 cases=$((cases + 1))
 
-# Deux échecs de quota du runner Pi ne fatiguent pas le ticket : il est repris (tentative 3),
-# pas déclaré épuisé. Le plafond est celui du quota Claude Code.
+# Deux échecs de quota du runner Pi ne fatiguent pas le ticket : la dernière tâche est reprise
+# (PLT-681), sous le plafond du quota Claude Code.
 dir="$(setup_case quota-pi-attempts linear-one-ticket.json optio-tasks-empty.json github-pulls-empty.json)"
 write_tasks "$dir" 'def ago($s): now - $s | floor | todate;
   [task("p1"; "[PLT-900] Reprise du graphique de latence"; "failed")
@@ -1397,11 +1416,8 @@ write_tasks "$dir" 'def ago($s): now - $s | floor | todate;
       errorMessage: "Exit code: 1\n\nAgent stderr (last 8 KB):\nPi run aborted: rate_limited: gateway 429"}]'
 run_dispatch "$dir" --apply
 expect_rc "$dir" 0 quota-pi-attempts
-expect_counter "$dir" created 1 quota-pi-attempts
-expect_counter "$dir" retried 0 quota-pi-attempts
-quota_skip "un seul lancement"
-body_of "$dir" "/api/tasks" | jq -e '.title == "[PLT-900] Reprise du graphique de latence (tentative 3)"' \
-  >/dev/null || fail "reason=unexpected_task_name case=quota-pi-attempts body=$(body_of "$dir" "/api/tasks")"
+expect_counter "$dir" created 0 quota-pi-attempts
+expect_counter "$dir" retried 1 quota-pi-attempts
 cases=$((cases + 1))
 
 # PLT-680 : message réel d'Optio (plusieurs milliers de caractères) : la cause fermée est
@@ -2870,6 +2886,23 @@ blocking_case blocked-draft true passing . "$green_runs" "$done_review"
 expect_counter "$dir" fixes 1 blocked-draft
 grep -Fq "Green checks never clear a blocking review" <<<"$(body_of "$dir" "/api/tasks")" ||
   fail "reason=missing_blocking_consigne case=blocked-draft"
+# PLT-682 : la correction d'un dépôt admis en Pi part en Pi ; sans admission, elle reste sur Claude Code.
+dir="$(new_pr42 pi-fix)"
+pr42 "$dir" true "| .prChecksStatus = \"passing\" $done_review"
+live "$dir" .
+check_runs "$dir" "$green_runs"
+followup "$dir" started none "" 42
+pi_release_fixture agent-harness | jq '.repos += [{name: "kube-ops", factory_profile: "harness", factory_merge: "policy", entrypoint: "AGENTS.md"}]
+  | .pi.admit = ["kube-ops"]' >"$dir/release.json"
+run_dispatch "$dir" --pi-release "$dir/release.json"
+expect_rc "$dir" 0 pi-fix
+jq -e '.fixes | length == 1 and (.[0].agentType == "pi") and (.[0].pi.profile == "harness")' \
+  <<<"$(actions_of "$dir")" >/dev/null ||
+  fail "reason=pi_fix_not_pi actions=$(actions_of "$dir")"
+run_dispatch "$dir"
+jq -e '.fixes | length == 1 and (.[0] | has("agentType") | not)' <<<"$(actions_of "$dir")" >/dev/null ||
+  fail "reason=claude_fix_has_agent_type actions=$(actions_of "$dir")"
+cases=$((cases + 1))
 # Même brouillon, correction arrêtée par le quota : elle est reprise, sauf si Paul l'a revu.
 blocking_case blocked-draft-retry true passing . "$green_runs" "$done_review $quota_fix"
 expect_posts "$dir" "/retry" 1 blocked-draft-retry

@@ -1609,9 +1609,9 @@ plan_retries() {
     [ -n "$entry" ] || continue
     id="$(jq -r '.id' <<<"$entry")"
     count=-1
-    # La reprise Pi native existe mais le retry reste désactivé avant preuve runtime.
+    # PLT-681 : une tâche Pi suit les mêmes plafonds qu'une tâche Claude Code.
     # Un ticket qui ne peut plus être travaillé : son historique n'est pas lu.
-    if [ "$(jq -r '.agentType' <<<"$entry")" != pi ] && [ "$(jq -r '.ticket // ""' <<<"$entry")" = "" ]; then
+    if [ "$(jq -r '.ticket // ""' <<<"$entry")" = "" ]; then
       if ! http_request GET "$api_url/api/tasks/$id/events" "$work_dir/optio-headers"; then
         api_error "Optio" "$HTTP_ERROR"
       elif ! jq -e '(.events? | type) == "array"' "$HTTP_BODY" >/dev/null 2>&1; then
@@ -1641,7 +1641,6 @@ plan_retries() {
             (if .ticket != null then .ticket + " : pas de reprise"
              elif .noretry then $noretry_reason
              elif .turns then $turns_reason
-             elif .agentType == "pi" then "reprise Pi non qualifiée : session à examiner"
              elif .events < 0 then "historique des reprises illisible"
              elif .count >= .ceiling then
                "reprise au plafond : " + (.count | tostring) + " reprises déjà faites"
@@ -1652,7 +1651,7 @@ plan_retries() {
              else null end)})
     | {eligible: map(select(.skip == null)),
        skipped: map(select(.skip != null) | {id: .name, reason: .skip}),
-       pending: map(select(.ticket == null and (.turns | not) and (.noretry | not) and .agentType != "pi" and (.events < 0 or .count < .ceiling))
+       pending: map(select(.ticket == null and (.turns | not) and (.noretry | not) and (.events < 0 or .count < .ceiling))
                     | .name),
        blocked: map(select(.kind == "ticket" and .ticket == null and (.noretry or .turns or (.events >= 0 and .count >= .ceiling)))
                     | ([.name | match("^\\[([A-Za-z][A-Za-z0-9]*-[0-9]+)\\]")] | .[0].captures[0].string) as $i
@@ -2667,6 +2666,7 @@ build_prompts() {
     --arg resumenomerge "$resume_nomerge_consigne" \
     --arg verif "$verify_consigne" \
     --argjson pi_admissions "$pi_admissions" \
+    --arg main_repo "$(basename "${repo_url%.git}" | tr '[:upper:]' '[:lower:]')" \
     --argjson low "$LOW_RISK_JSON" \
     --arg lowc "$lowrisk_consigne" \
     --argjson no_merge "$no_merge_json" '
@@ -2708,6 +2708,8 @@ build_prompts() {
     | .reviews |= map(. as $r
       | .prompt = (($rev | gsub("\\bN\\b"; ($r.prNumber | tostring))) + "\n\n" + $suffix))
     | .fixes |= map(. as $f
+      | ($pi_admissions[$main_repo] // null) as $pi
+      | . + (if $pi == null then {} else {agentType: "pi", pi: $pi} end)
       | .prompt = (($corr | gsub("\\bN\\b"; ($f.prNumber | tostring))) + "\n\n" + $suffix))
   ' "$work_dir/plan.json" >"$work_dir/plan.tmp"
   mv "$work_dir/plan.tmp" "$work_dir/plan.json"
@@ -2796,14 +2798,10 @@ retry_blocked_reason() {
     printf '%s' "la tâche n'existe plus"
     return 0
   fi
-  if [ "$(jq -r '.agentType // ""' <<<"$task")" = pi ]; then
-    printf '%s' "reprise Pi non qualifiée : session à examiner"
-    return 0
-  fi
   # PLT-639 : /retry rejoue la consigne enregistrée, qui peut ordonner un merge.
   if [ "$kind" = ticket ] && jq -e --argjson admit "$pi_admit_json" '
       ((.repoUrl // "") | ascii_downcase | sub("/+$"; "") | sub("\\.git$"; "") | split("/") | last) as $r
-      | ($admit | index($r)) != null' <<<"$task" >/dev/null; then
+      | .agentType != "pi" and ($admit | index($r)) != null' <<<"$task" >/dev/null; then
     printf '%s' "$NO_RETRY_REASON"
     return 0
   fi

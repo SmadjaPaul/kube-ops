@@ -171,10 +171,10 @@ L'export Atlas peut ajouter des exceptions de merge humain, y compris pour les t
    release externe, sous `pi.evidence.<dépôt>`. Comparer le
    plan du dispatch sans `--apply` avec l'état réel avant la première écriture.
 
-Les nouvelles revues, corrections CI et reprises de PR restent sur Claude. Les reprises d'une tâche Claude
-consomment le même ID d'Optio. Les tâches Pi en échec restent visibles pour traitement explicite : le bridge accepte désormais `--session-id`
-et conserve la session Pi dans le répertoire Git administratif du worktree, mais le retry planifié reste désactivé
-jusqu'à une preuve de reprise sur Optio réel. Vider `pi.admit` ou retirer `--pi-release` remet les nouvelles
+Les nouvelles revues et reprises de PR restent sur Claude. Les corrections CI d'un dépôt admis en Pi partent en Pi
+(PLT-682). Les tâches Pi en échec sont reprises sous les mêmes plafonds que les tâches Claude Code (PLT-681) : le
+bridge accepte `--session-id` et conserve la session Pi dans le répertoire Git administratif du worktree. Les reprises d'une tâche Claude
+consomment le même ID d'Optio. Vider `pi.admit` ou retirer `--pi-release` remet les nouvelles
 tâches sur Claude sans conversion des tâches existantes. Pour rendre au dépôt canari l'image amont, une
 fois ses tâches Pi terminées : revert de la politique `pi-image.yaml`, puis suppression du pod inactif par
 Optio. Aucun preset ou réglage du travail planifié n'est changé par ce raccord.
