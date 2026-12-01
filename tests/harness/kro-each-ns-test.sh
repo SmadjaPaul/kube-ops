@@ -14,7 +14,7 @@ echo "$*" >>"$FAKE_LOG"
 case "$*" in
   "get namespaces -o json")
     [ -z "${FAKE_NS_FAIL:-}" ] || { echo "forbidden" >&2; exit 1; }
-    default='{"items":[{"metadata":{"name":"zeta"}},{"metadata":{"name":"optio"}},{"metadata":{"name":"alpha"}}]}'
+    default='{"items":[{"metadata":{"name":"zeta"}},{"metadata":{"name":"optio"}},{"metadata":{"name":"kube-public"}},{"metadata":{"name":"kube-node-lease"}},{"metadata":{"name":"alpha"}}]}'
     [ -z "${FAKE_NS_EMPTY_OUT:-}" ] || { echo '{}'; exit 0; }
     printf '%s\n' "${FAKE_NAMESPACES:-$default}" ;;
   "get pods -n "*" -o json"|"get pods --field-selector status.phase=Running -n "*" -o json")
@@ -36,6 +36,7 @@ run() { # run [VAR=valeur...] ARGS... (variables d'abord, puis arguments du scri
 out=$(run pods) && ok "lecture réussie" || ko "lecture en échec"
 [ "$(jq -c '[.kind, [.items[].metadata.namespace]]' <<<"$out")" = '["List",["alpha","zeta"]]' ] && ok "items fusionnés, triés par namespace" || ko "fusion : $out"
 grep -q -- '-n optio' "$tmp/log" && ko "optio lu" || ok "optio jamais lu"
+grep -qE -- '-n kube-(public|node-lease) ' "$tmp/log" && ko "kube-public ou kube-node-lease lu (aucun view)" || ok "kube-public et kube-node-lease jamais lus"
 grep -q -- ' -A' "$tmp/log" && ko "lecture cluster-wide" || ok "aucune lecture -A"
 
 : >"$tmp/log"
