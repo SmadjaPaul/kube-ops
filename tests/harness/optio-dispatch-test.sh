@@ -3645,6 +3645,231 @@ expect_rc "$dir" 0 d4b-draft
 expect_counter "$dir" resumed 0 d4b-draft
 cases=$((cases + 1))
 
+# --- 19 ter. coupe-circuit Pi, décision de merge en essai, vérification sur Pi ----------
+# PLT-691 : le dispatcher recalcule la suspension à chaque passage depuis les tâches Pi d'Optio
+# (pi-breaker.sh, état vide, levées lues dans un fichier GitOps) ; PLT-676 : appel de pi-merge.sh
+# sans --apply ; PLT-684 : la vérification RUNTIME d'une PR d'un dépôt admis tourne sur Pi.
+
+# breaker_dir <dossier> <levées JSON> : une copie du coupe-circuit avec ces levées.
+breaker_dir() {
+  mkdir -p "$1/breaker"
+  cp "$repo_root/scripts/optio/pi-breaker.sh" "$repo_root/scripts/optio/pi-breaker-policy.json" "$1/breaker/"
+  printf '%s\n' "$2" >"$1/breaker/pi-breaker-lifts.json"
+}
+
+# breaker_case <nom> <tâches> : le ticket PLT-900 d'agent-harness, admis sur Pi, et ces tâches.
+breaker_case() {
+  local d
+  d="$(setup_case "$1" linear-one-ticket.json optio-tasks-empty.json github-pulls-empty.json)"
+  set_repo "$d" agent-harness
+  pi_harness_release "$d"
+  harness_tasks "$d" "$2"
+  breaker_dir "$d" '{"schema":1,"lifts":[]}'
+  printf '%s' "$d"
+}
+
+pif='agentType: "pi", errorMessage: "error_max_turns"'
+f1='h("f1"; "[PLT-777] a"; "failed") + {'"$pif"', completedAt: "2026-01-01T02:00:00.000Z"}'
+f2='h("f2"; "[PLT-778] b"; "failed") + {'"$pif"', completedAt: "2026-01-01T04:00:00.000Z"}'
+s1='(h("s1"; "[PLT-779] c"; "completed") | own(5)) + {agentType: "pi", completedAt: "2026-01-01T03:00:00.000Z"}'
+
+expect_suspended() { # <dossier> <nom> <règle|none>
+  if [ "$3" = none ]; then
+    jq -e '.pi_breaker == {}' <<<"$(actions_of "$1")" >/dev/null ||
+      fail "reason=unexpected_suspension case=$2 actions=$(actions_of "$1")"
+    jq -e '.tasks[0].agentType == "pi"' <<<"$(actions_of "$1")" >/dev/null ||
+      fail "reason=pi_lost_without_rule case=$2 actions=$(actions_of "$1")"
+  else
+    jq -e --arg r "$3" '.pi_breaker["agent-harness"].rule == $r' <<<"$(actions_of "$1")" >/dev/null ||
+      fail "reason=missing_suspension case=$2 rule=$3 actions=$(actions_of "$1")"
+    jq -e '(.tasks[0].agentType // "claude-code") != "pi" and (.tasks[0].pi == null)' <<<"$(actions_of "$1")" >/dev/null ||
+      fail "reason=suspended_repo_still_on_pi case=$2 actions=$(actions_of "$1")"
+  fi
+}
+
+dir="$(breaker_case breaker-consecutive "[$f1, $f2]")"
+run_dispatch "$dir" --pi-release "$dir/release.json" --pi-breaker-dir "$dir/breaker"
+expect_rc "$dir" 0 breaker-consecutive
+expect_suspended "$dir" breaker-consecutive consecutive
+cases=$((cases + 1))
+
+# Un seul échec : aucune suspension. Un succès entre deux échecs coupe la série.
+dir="$(breaker_case breaker-single "[$f1]")"
+run_dispatch "$dir" --pi-release "$dir/release.json" --pi-breaker-dir "$dir/breaker"
+expect_rc "$dir" 0 breaker-single
+expect_suspended "$dir" breaker-single none
+dir="$(breaker_case breaker-success-between "[$f1, $s1, $f2]")"
+run_dispatch "$dir" --pi-release "$dir/release.json" --pi-breaker-dir "$dir/breaker"
+expect_rc "$dir" 0 breaker-success-between
+expect_suspended "$dir" breaker-success-between none
+cases=$((cases + 1))
+
+# Un 429 non reconnu suspend aussitôt ; la cause reconnue du runner Pi est neutre.
+dir="$(breaker_case breaker-immediate '[h("f1"; "[PLT-777] a"; "failed") + {agentType: "pi", errorMessage: "HTTP 429 too many requests", completedAt: "2026-01-01T02:00:00.000Z"}]')"
+run_dispatch "$dir" --pi-release "$dir/release.json" --pi-breaker-dir "$dir/breaker"
+expect_rc "$dir" 0 breaker-immediate
+expect_suspended "$dir" breaker-immediate immediate
+dir="$(breaker_case breaker-neutral '[range(1; 5) as $i | h("q\($i)"; "[PLT-77\($i)] a"; "failed")
+  + {agentType: "pi", completedAt: "2026-01-01T0\($i):00:00.000Z",
+     errorMessage: "Exit code: 1\n\nAgent stderr (last 8 KB):\nPi run aborted: rate_limited: gateway 429"}]')"
+run_dispatch "$dir" --pi-release "$dir/release.json" --pi-breaker-dir "$dir/breaker"
+expect_rc "$dir" 0 breaker-neutral
+jq -e '.pi_breaker == {}' <<<"$(actions_of "$dir")" >/dev/null || fail "reason=quota_counted_as_failure"
+cases=$((cases + 1))
+
+# Reprise : seule une levée d'un login autorisé, passée, postérieure aux échecs, lève la suspension.
+lift() { printf '{"schema":1,"lifts":[{"repo":"agent-harness","at":"%s","by":"%s"}]}' "$1" "$2"; }
+dir="$(breaker_case breaker-lift "[$f1, $f2]")"
+breaker_dir "$dir" "$(lift 2026-06-01T00:00:00Z SmadjaPaul)"
+run_dispatch "$dir" --pi-release "$dir/release.json" --pi-breaker-dir "$dir/breaker"
+expect_rc "$dir" 0 breaker-lift
+expect_suspended "$dir" breaker-lift none
+for bad in "2026-06-01T00:00:00Z someone-else" "2999-01-01T00:00:00Z SmadjaPaul" "2026-01-01T01:00:00Z SmadjaPaul"; do
+  dir="$(breaker_case breaker-lift-refused "[$f1, $f2]")"
+  # shellcheck disable=SC2086
+  breaker_dir "$dir" "$(lift $bad)"
+  run_dispatch "$dir" --pi-release "$dir/release.json" --pi-breaker-dir "$dir/breaker"
+  expect_rc "$dir" 0 breaker-lift-refused
+  expect_suspended "$dir" "breaker-lift-refused($bad)" consecutive
+done
+cases=$((cases + 1))
+
+# Échec fermé : politique cassée ou levées absentes, Pi est désactivé pour le passage et l'erreur comptée.
+dir="$(breaker_case breaker-bad-policy "[$f1]")"
+printf '{}\n' >"$dir/breaker/pi-breaker-policy.json"
+run_dispatch "$dir" --pi-release "$dir/release.json" --pi-breaker-dir "$dir/breaker"
+expect_rc "$dir" 1 breaker-bad-policy
+jq -e '(.tasks[0].agentType // "claude-code") != "pi"' <<<"$(actions_of "$dir")" >/dev/null ||
+  fail "reason=pi_kept_with_broken_policy"
+dir="$(breaker_case breaker-no-lifts "[$f1]")"
+rm "$dir/breaker/pi-breaker-lifts.json"
+run_dispatch "$dir" --pi-release "$dir/release.json" --pi-breaker-dir "$dir/breaker"
+expect_rc "$dir" 1 breaker-no-lifts
+jq -e '(.tasks[0].agentType // "claude-code") != "pi"' <<<"$(actions_of "$dir")" >/dev/null ||
+  fail "reason=pi_kept_without_lifts"
+cases=$((cases + 1))
+
+# Le fichier de levées livré est vide et la politique livrée accepte la source des succès d'Optio.
+jq -e '.schema == 1 and .lifts == []' "$repo_root/scripts/optio/pi-breaker-lifts.json" >/dev/null ||
+  fail "reason=shipped_lifts_not_empty"
+cases=$((cases + 1))
+
+# --- décision de merge Pi : essai seul, registre, jeton de lecture --------------------
+
+SECRET_TOKEN='SECRET-READ-TOKEN-abc123'
+HEAD40=$(printf 'a%.0s' {1..40})
+OTHER40=$(printf 'b%.0s' {1..40})
+registry() { # <dossier> <tête> <expire>
+  jq -n --arg head "$2" --arg exp "$3" --arg base "$(printf 'c%.0s' {1..40})" \
+    --arg sha "$(printf 'd%.0s' {1..64})" --arg nonce "$(printf 'e%.0s' {1..32})" \
+    '[{repo: "agent-harness", pr: 5, head: $head, base_sha: $base, review_task_id: "r1",
+       envelope_sha256: $sha, envelope_nonce: $nonce, expires_at: $exp}]' >"$1/registry.json"
+}
+merge_run() { # <dossier> : essai avec le jeton factice
+  TRIAGE_GITHUB_READ_TOKEN="$SECRET_TOKEN" run_dispatch "$1" --pi-release "$1/release.json" \
+    --pi-breaker-dir "$1/breaker" --pi-merge-registry "$1/registry.json"
+}
+no_secret_leak() {
+  if grep -Fq "SECRET-" "$1/out" "$1/err" "$1/argv.log" "$1/calls.log"; then
+    fail "reason=secret_leaked case=$2"
+  fi
+}
+
+# Sans jeton : aucune décision, et le journal le dit.
+dir="$(breaker_case merge-no-token "[]")"
+registry "$dir" "$HEAD40" 2999-01-01T00:00:00Z
+run_dispatch "$dir" --pi-release "$dir/release.json" --pi-breaker-dir "$dir/breaker" --pi-merge-registry "$dir/registry.json"
+expect_rc "$dir" 0 merge-no-token
+jq -e '.pi_merge == []' <<<"$(actions_of "$dir")" >/dev/null || fail "reason=merge_without_token"
+grep -Fq "no valid GitHub read token" "$dir/err" || fail "reason=missing_token_notice"
+
+# Entrée expirée : ignorée. Dépôt suspendu : refusé sans lecture GitHub.
+dir="$(breaker_case merge-expired "[]")"
+registry "$dir" "$HEAD40" 2000-01-01T00:00:00Z
+merge_run "$dir"
+expect_rc "$dir" 0 merge-expired
+jq -e '.pi_merge == []' <<<"$(actions_of "$dir")" >/dev/null || fail "reason=expired_entry_used"
+no_secret_leak "$dir" merge-expired
+dir="$(breaker_case merge-suspended "[$f1, $f2]")"
+registry "$dir" "$HEAD40" 2999-01-01T00:00:00Z
+merge_run "$dir"
+expect_rc "$dir" 0 merge-suspended
+jq -e '.pi_merge | length == 1 and .[0].decision == "refuse" and .[0].reasons[0].code == "breaker_suspended"' \
+  <<<"$(actions_of "$dir")" >/dev/null || fail "reason=suspended_repo_judged actions=$(actions_of "$dir")"
+no_secret_leak "$dir" merge-suspended
+
+# Tête différente de celle du registre : entrée ignorée ; registre illisible : erreur comptée.
+dir="$(breaker_case merge-head-moved "[]")"
+registry "$dir" "$HEAD40" 2999-01-01T00:00:00Z
+jq -n --arg h "$OTHER40" '{state: "open", number: 5, head: {sha: $h}, base: {ref: "main"}}' >"$dir/pull5.json"
+add_route "$dir" "/repos/smadjapaul/agent-harness/pulls/5" pull5.json
+merge_run "$dir"
+expect_rc "$dir" 0 merge-head-moved
+jq -e '.pi_merge == []' <<<"$(actions_of "$dir")" >/dev/null || fail "reason=moved_head_used"
+no_secret_leak "$dir" merge-head-moved
+dir="$(breaker_case merge-bad-registry "[]")"
+printf '[{"repo":"agent-harness"}]\n' >"$dir/registry.json"
+merge_run "$dir"
+expect_rc "$dir" 1 merge-bad-registry
+jq -e '.pi_merge == []' <<<"$(actions_of "$dir")" >/dev/null || fail "reason=bad_registry_used"
+
+# Chemin complet : pi-merge.sh est appelé sans --apply et refuse (aucun relecteur déclaré).
+dir="$(breaker_case merge-refused "[]")"
+registry "$dir" "$HEAD40" 2999-01-01T00:00:00Z
+jq -n --arg h "$HEAD40" '{state: "open", number: 5, draft: false, merged: false, mergeable: true,
+  mergeable_state: "clean", changed_files: 0, head: {sha: $h, ref: "optio/x", repo: {full_name: "SmadjaPaul/agent-harness"}},
+  base: {ref: "main"}, user: {login: "homelab-optio-factory[bot]"}}' >"$dir/pull5.json"
+add_route "$dir" "/repos/smadjapaul/agent-harness/pulls/5" pull5.json
+printf '[]\n' >"$dir/m-files.json"
+printf '[]\n' >"$dir/m-rules.json"
+printf '{"total_count":0,"check_runs":[]}\n' >"$dir/m-checks.json"
+jq -n --arg h "$HEAD40" '{sha: $h, truncated: false, tree: []}' >"$dir/m-tree.json"
+add_route "$dir" "/repos/smadjapaul/agent-harness/pulls/5/files" m-files.json
+add_route "$dir" "/repos/smadjapaul/agent-harness/pulls/5/reviews" github-reviews.json
+add_route "$dir" "/commits/$HEAD40/check-runs" m-checks.json
+add_route "$dir" "/rules/branches/main" m-rules.json
+add_route "$dir" "/git/trees/$HEAD40" m-tree.json
+merge_run "$dir"
+expect_rc "$dir" 0 merge-refused
+jq -e '.pi_merge | length == 1 and .[0].decision == "refuse"' <<<"$(actions_of "$dir")" >/dev/null ||
+  fail "reason=merge_not_refused actions=$(actions_of "$dir") err=$(cat "$dir/err")"
+grep -q -- '--apply' "$dir/argv.log" && fail "reason=apply_flag_sent"
+expect_posts "$dir" "/merge" 0 merge-refused
+no_secret_leak "$dir" merge-refused
+cases=$((cases + 1))
+
+# --- vérification RUNTIME sur Pi (PLT-684) ---------------------------------------------
+
+PR12="https://github.com/SmadjaPaul/agent-harness/pull/12"
+dir="$(breaker_case verify-pi "[]")"
+verify_issue "$dir" '["exec:local"]' "optio-triage [abc] (J3|2|started|) merge à vérifier $PR12 : PR mergée (tête 1234abcd). Reste : preuve RUNTIME du critère de fin."
+printf '{"prState":"merged","checksStatus":"passing","mergeable":true,"headSha":"1234abcd5678"}\n' >"$dir/status-12.json"
+add_route "$dir" "agent-harness%2Fpull%2F12" "status-12.json"
+run_dispatch "$dir" --pi-release "$dir/release.json" --pi-breaker-dir "$dir/breaker"
+expect_rc "$dir" 0 verify-pi
+jq -e --arg repo "$HARNESS" '.verifications | length == 1 and .[0].agentType == "pi"
+  and .[0].role == "post-merge-verifier" and .[0].repoUrl == $repo and (.[0].pi.profile == "harness")
+  and (.[0].prompt | startswith("Rôle Pi : post-merge-verifier"))' <<<"$(actions_of "$dir")" >/dev/null ||
+  fail "reason=verification_not_on_pi actions=$(actions_of "$dir")"
+# Dépôt suspendu par le coupe-circuit : la vérification reste sur Claude Code.
+dir="$(breaker_case verify-pi-suspended "[$f1, $f2]")"
+verify_issue "$dir" '["exec:local"]' "optio-triage [abc] (J3|2|started|) merge à vérifier $PR12 : PR mergée (tête 1234abcd). Reste : preuve RUNTIME du critère de fin."
+printf '{"prState":"merged","checksStatus":"passing","mergeable":true,"headSha":"1234abcd5678"}\n' >"$dir/status-12.json"
+add_route "$dir" "agent-harness%2Fpull%2F12" "status-12.json"
+run_dispatch "$dir" --pi-release "$dir/release.json" --pi-breaker-dir "$dir/breaker"
+expect_rc "$dir" 0 verify-pi-suspended
+jq -e '.verifications | length == 1 and (.[0].agentType // "claude-code") == "claude-code" and (.[0].role == null)' \
+  <<<"$(actions_of "$dir")" >/dev/null || fail "reason=suspended_verification_on_pi actions=$(actions_of "$dir")"
+# PR d'un dépôt non admis (kube-ops) : inchangé.
+dir="$(breaker_case verify-claude "[]")"
+verify_issue "$dir" '["exec:local"]' "$RESTE"
+merged_pr "$dir" merged
+run_dispatch "$dir" --pi-release "$dir/release.json" --pi-breaker-dir "$dir/breaker"
+expect_rc "$dir" 0 verify-claude
+jq -e '.verifications | length == 1 and (.[0].agentType // "claude-code") == "claude-code" and (.[0].role == null)' \
+  <<<"$(actions_of "$dir")" >/dev/null || fail "reason=claude_verification_changed actions=$(actions_of "$dir")"
+cases=$((cases + 1))
+
 # --- 20. le script n'écrit pas dans le dépôt ----------------------------------
 
 snapshot_after="$(repo_snapshot)"
