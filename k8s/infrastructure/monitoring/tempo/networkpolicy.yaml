@@ -59,3 +59,30 @@ spec:
         - ports:
             - port: "12345"
               protocol: TCP
+---
+# PLT-665: the Optio API sends its OTLP traces to Alloy
+# (http://alloy.monitoring.svc.cluster.local:4318, values.yaml of the optio app). Every
+# policy selecting the Alloy pods denies the ingress it does not allow, and the namespace
+# optio was not among the admitted sources: the traces were dropped (Hubble, 30/11).
+# Only the API pods are admitted (label app=optio-api); the agent pods of the namespace
+# (label managed-by=optio) stay out. The other OTLP sources are untouched: removing the
+# factory entries belongs to PLT-478.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: optio-alloy-otlp-ingress
+  namespace: monitoring
+spec:
+  description: "Allow the OTLP traces of the Optio API to Alloy."
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: alloy
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: optio
+            app: optio-api
+      toPorts:
+        - ports:
+            - port: "4318"
+              protocol: TCP
