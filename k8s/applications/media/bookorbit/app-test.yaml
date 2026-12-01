@@ -4,8 +4,10 @@
 # Le scrape depuis monitoring est autorise par la CiliumNetworkPolicy bookorbit-postgresql (port 9187).
 exceptions:
   observability: "base CNPG surveillee par le PodMonitor central monitoring/cnpg-instances ; l'app n'expose pas de metrics"
-# PRD-122 : route sur la gateway external derriere Cloudflare Access. La sonde runtime vise un chemin
-# liseuse que Access laisse passer (homelab-infra MANDAT 28) : BookOrbit doit le refuser sans identifiants
-# (401). Elle ne prouve pas Access ; la preuve Access est un prealable au merge.
+# PRD-122 : route sur la gateway external, exposee par le tunnel Cloudflare. D-2026-11-30-03 :
+# l'exposition n'exige pas Cloudflare Access ; l'authentification BookOrbit reste le seul controle.
+# Access (homelab-infra MANDAT 28) reste permis et facultatif. La sonde runtime vise le chemin
+# liseuse OPDS : BookOrbit doit le refuser sans identifiants (401) ; elle ne prouve que le
+# controle BookOrbit.
 auth: oidc
 auth_probe: /api/v1/opds

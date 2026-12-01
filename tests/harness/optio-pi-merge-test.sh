@@ -45,8 +45,10 @@ verdict() { # verdict [champ=valeur JSON]...
   v=$(jq -cn --arg h "$H" '{schema: "factory.review-verdict/v1", task_id: "3f1c0c1e-0000-4000-8000-000000000001",
     repo: "smadjapaul/kube-ops", pr: 7, head_sha: $h, base_sha: "3333333333333333333333333333333333333333",
     envelope_sha256: ("a" * 64), envelope_nonce: ("b" * 32), role: "pr-reviewer", model: "text/strong",
-    harness: "pi", verdict: "approve", blocking: 0, escalate: false, escalation_reason: null,
-    findings: [], findings_sha256: ("c" * 64), summary: "ok", reviewed_at: "2026-11-30T20:00:00Z"}')
+    harness: "pi", bundle_ref: "ghcr.io/smadjapaul/factory-bundles@sha256:\("c" * 64)", bound_plan_sha: ("d" * 64),
+    verdict: "approve", blocking: 0, escalate: false, escalation_reason: null, findings: [],
+    findings_sha256: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+    summary: "ok", reviewed_at: "2026-11-30T20:00:00Z"}')
   for kv in "$@"; do v=$(jq -c --argjson x "{${kv}}" '. + $x' <<<"$v"); done
   printf 'FACTORY_REVIEW_VERDICT=%s' "$v"
 }
@@ -61,7 +63,7 @@ run() { # run <cas> <rc attendu> <motif attendu> [arguments en plus]
   "$script" --repo "${REPO:-SmadjaPaul/kube-ops}" --release "$release" --policy "${POLICY:-$policy}" \
     --pull "$tmp/pull.json" --files "$tmp/files.json" --reviews "$tmp/reviews.json" \
     --checks "$tmp/checks.json" --rules "$tmp/rules.json" --review-task-id "${RTASK:-$TASK}" --base-sha "${RBASE:-$B}" \
-    --envelope-sha256 "${RESHA:-$(printf 'a%.0s' $(seq 1 64))}" --envelope-nonce "${RENONCE:-$(printf 'b%.0s' $(seq 1 32))}" "$@" >"$tmp/out" 2>"$tmp/err" || rc=$?
+    --envelope-sha256 "${RESHA:-$(printf 'a%.0s' $(seq 1 64))}" --envelope-nonce "${RENONCE:-$(printf 'b%.0s' $(seq 1 32))}" --tree "$tmp/tree.json" "$@" >"$tmp/out" 2>"$tmp/err" || rc=$?
   [ "$rc" -eq "$want" ] || fail "case=$name rc=$rc want=$want out=$(cat "$tmp/out") err=$(tr '\n' ' ' <"$tmp/err")"
   grep -qF -- "$pattern" "$tmp/out" || fail "case=$name missing=$pattern out=$(cat "$tmp/out")"
   cases=$((cases + 1))
@@ -72,6 +74,7 @@ reset() {
     base: {ref: "main", repo: {full_name: "SmadjaPaul/kube-ops"}},
     head: {ref: "optio/task-1", sha: $h, repo: {full_name: "SmadjaPaul/kube-ops"}}}' >"$tmp/pull.json"
   echo '[{"filename":"docs/x.md","additions":3,"deletions":1,"patch":"@@ -1 +1 @@"}]' >"$tmp/files.json"
+  tree_for
   jq -n --arg h "$H" '{total_count: 3, check_runs: [
     {id: 1, name: "v1-contract", head_sha: $h, status: "completed", conclusion: "success", app: {id: 15368}},
     {id: 2, name: "pr-scope-check", head_sha: $h, status: "completed", conclusion: "success", app: {id: 15368}},
@@ -80,10 +83,16 @@ reset() {
   echo "[$(review "$rev" APPROVED "$H" "Revue PASS
 $(verdict)")]" >"$tmp/reviews.json"
 }
+# Arbre Git de la tête (git/trees/<tête>?recursive=1) : chaque fichier de la PR, mode TREE_MODE (100644).
+tree_for() {
+  jq --arg h "$H" --arg mode "${TREE_MODE:-100644}" --arg type "${TREE_TYPE:-blob}" \
+    '{sha: $h, truncated: false, tree: [.[] | {path: .filename, mode: $mode, type: $type}]}' "$tmp/files.json" >"$tmp/tree.json"
+}
 files_are() { # files_are <JSON> : met aussi changed_files à jour ; patch factice si absent (sauf NOPATCH=1)
   if [ "${NOPATCH:-0}" = 1 ]; then printf '%s\n' "$1" >"$tmp/files.json"
   else jq 'map(. + {patch: (.patch // "@@ -0,0 +1 @@")})' <<<"$1" >"$tmp/files.json"; fi
   jq --argjson n "$(jq length <<<"$1")" '.changed_files = $n' "$tmp/pull.json" >"$tmp/p" && mv "$tmp/p" "$tmp/pull.json"
+  tree_for
 }
 pull_set() { jq "$1" "$tmp/pull.json" >"$tmp/p" && mv "$tmp/p" "$tmp/pull.json"; }
 checks_set() { jq "$1" "$tmp/checks.json" >"$tmp/c" && mv "$tmp/c" "$tmp/checks.json"; }
@@ -126,9 +135,9 @@ reset; reviews_are "$(review "$rev" APPROVED "$OLD" "$(verdict)")"; PATH="$tmp/b
 reset; reviews_are "$(review "$rev" APPROVED "$OLD" "$(verdict)")"; run stale-review 1 'stale_review'
 reset; run head-moved 1 'head_moved' --head-sha "$OLD"
 reset; reviews_are "$(review "$rev" APPROVED "$H" "$(verdict "\"head_sha\":\"$OLD\"")")"
-run verdict-head 1 'verdict_mismatch'
-reset; reviews_are "$(review "$rev" APPROVED "$H" "$(verdict '"pr":8')")"; run verdict-pr 1 'verdict_mismatch'
-reset; reviews_are "$(review "$rev" APPROVED "$H" "$(verdict '"repo":"SmadjaPaul/other"')")"; run verdict-repo 1 'verdict_mismatch'
+run verdict-head 1 'verdict_head_mismatch'
+reset; reviews_are "$(review "$rev" APPROVED "$H" "$(verdict '"pr":8')")"; run verdict-pr 1 'verdict_envelope_mismatch'
+reset; reviews_are "$(review "$rev" APPROVED "$H" "$(verdict '"repo":"SmadjaPaul/other"')")"; run verdict-repo 1 'verdict_envelope_mismatch'
 
 # Indépendance : commentaire libre, revue COMMENTED, worker auto-approuvé.
 reset; reviews_are "$(review "$rev" COMMENTED "$H" "$(verdict)")"; run commented 1 'no_review'
@@ -151,17 +160,17 @@ reset; POLICY="$tmp/bad-policy.json" run overlapping-identities 2 'invalid_input
 # Contenu du verdict.
 reset; reviews_are "$(review "$rev" APPROVED "$H" "$(verdict '"verdict":"request_changes"')")"; run verdict-fail 1 'verdict_not_approve'
 reset; reviews_are "$(review "$rev" APPROVED "$H" "$(verdict '"blocking":1')")"
-run verdict-blocking 1 'verdict_blocking'
-reset; reviews_are "$(review "$rev" APPROVED "$H" "$(verdict '"schema":"factory.pr-verdict/v1"')")"; run verdict-schema 1 'verdict_invalid'
+run verdict-blocking 1 'verdict_findings_mismatch'
+reset; reviews_are "$(review "$rev" APPROVED "$H" "$(verdict '"schema":"factory.pr-verdict/v1"')")"; run verdict-schema 1 'verdict_malformed'
 reset; reviews_are "$(review "$rev" APPROVED "$H" "$(verdict '"verdict":"abstain"')")"; run verdict-abstain 1 'verdict_not_approve'
-reset; reviews_are "$(review "$rev" APPROVED "$H" "$(verdict '"escalate":true')")"; run verdict-escalate 1 'verdict_escalated'
-reset; reviews_are "$(review "$rev" APPROVED "$H" "$(verdict '"role":"repair"')")"; run verdict-role 1 'verdict_invalid'
-reset; reviews_are "$(review "$rev" APPROVED "$H" "$(verdict '"envelope_sha256":null')")"; run verdict-no-envelope 1 'verdict_wrong_envelope'
-reset; reviews_are "$(review "$rev" APPROVED "$H" "$(verdict '"blocking":"0"')")"; run verdict-blocking-text 1 'verdict_blocking'
+reset; reviews_are "$(review "$rev" APPROVED "$H" "$(verdict '"escalate":true')")"; run verdict-escalate 1 'verdict_escalation_mismatch'
+reset; reviews_are "$(review "$rev" APPROVED "$H" "$(verdict '"role":"repair"')")"; run verdict-role 1 'verdict_malformed'
+reset; reviews_are "$(review "$rev" APPROVED "$H" "$(verdict '"envelope_sha256":null')")"; run verdict-no-envelope 1 'verdict_envelope_mismatch'
+reset; reviews_are "$(review "$rev" APPROVED "$H" "$(verdict '"blocking":"0"')")"; run verdict-blocking-text 1 'verdict_findings_mismatch'
 reset; reviews_are "$(review "$rev" APPROVED "$H" 'LGTM')"; run verdict-absent 1 'verdict_missing'
 reset; reviews_are "$(review "$rev" APPROVED "$H" "$(verdict)
 $(verdict)")"; run verdict-twice 1 'verdict_missing'
-reset; reviews_are "$(review "$rev" APPROVED "$H" 'FACTORY_REVIEW_VERDICT={pas du json')"; run verdict-json 1 'verdict_invalid'
+reset; reviews_are "$(review "$rev" APPROVED "$H" 'FACTORY_REVIEW_VERDICT={pas du json')"; run verdict-json 1 'verdict_malformed'
 
 # Checks.
 reset; checks_set '.check_runs |= map(select(.name != "v1-contract")) | .total_count = (.check_runs | length)'
@@ -221,7 +230,7 @@ run multi-doc 2 'invalid_input'
 reset; : >"$tmp/checks.json"; run empty-checks 2 'invalid_input'
 
 # Relecture d'agent-harness#137 : tâche enregistrée, base, tout refus sur la tête bloque.
-reset; RTASK=other-task run wrong-task 1 'verdict_wrong_task'
+reset; RTASK=other-task run wrong-task 1 'verdict_task_mismatch'
 reset; RBASE=4444444444444444444444444444444444444444 run base-moved 1 'verdict_base_mismatch'
 reset; reviews_are "$(review "$rev" APPROVED "$H" "$(verdict '"base_sha":null')")"; run base-null 1 'verdict_base_mismatch'
 reset; reviews_are "$(review "$rev" CHANGES_REQUESTED "$H" "$(verdict '"verdict":"request_changes","blocking":1')" 1)" \
@@ -245,12 +254,61 @@ for p in k8s/applications/x/AGENTS.md k8s/x/CLAUDE.md scripts/kubectl-ro.sh scri
   docs/MANDAT-50.md docs/operations/mandats.md; do
   reset; files_are "[{\"filename\":\"$p\",\"additions\":1,\"deletions\":0}]"; run "reserved-$p" 1 'owner_reserved'
 done
+# Relecture 2 de #2237 (poc2/m2.sh) : réserve par catégories, sans casse.
+for p in AGENTS.md agents.md k8s/x/AGENTS.md x/.claude/s.md .agents/skills/a.md x/.agents/skills/a.md \
+  website/.agents/s.sh AGENTS.override.md CLAUDE.local.md .codex/config.toml scripts/select-v1-contract-roots.sh \
+  scripts/gitleaks-scan.sh .gitleaks.toml scripts/policy-check.sh scripts/app-test-changed.sh \
+  scripts/ci-install-tools.sh scripts/affected-tests.sh mise.toml .pre-commit-config.yaml scripts/oke-admin.sh \
+  scripts/doppler-safe.sh scripts/bootstrap-cluster.sh scripts/post-merge-revert.sh scripts/verify-main-protection.py \
+  tests/harness/arc-gitops-contract-test.sh tests/policies/x.yaml renovate.json docs/MaNdAt.md \
+  k8s/x/Agents.MD website/package.json k8s/x/go.sum; do
+  reset; files_are "[{\"filename\":\"$p\",\"additions\":1,\"deletions\":0}]"; run "reserved2-$p" 1 'owner_reserved'
+done
+# Première version : documentation seule ; tout k8s/** revient à Paul, quel que soit le nom du fichier.
+reset; files_are '[{"filename":"docs/operations/factory-platform-pg2-restore.md","additions":1,"deletions":0}]'; run ordinary-doc 0 '"decision":"merge"'
+for p in k8s/applications/media/jellyfin/deployment.yaml k8s/applications/media/jellyfin/argocd-app.yaml \
+  k8s/applications/media/jellyfin/cluster-admin.yaml k8s/applications/media/jellyfin/httproute.yaml \
+  k8s/applications/media/jellyfin/cronjob.yaml k8s/applications/media/jellyfin/cnpg-cluster.yaml docs/x.yaml docs/x.json; do
+  reset; files_are "[{\"filename\":\"$p\",\"additions\":1,\"deletions\":0}]"; run "doc-only-$p" 1 'owner_reserved'
+done
+# Suppressions : un document réservé supprimé reste refusé ; un manifeste supprimé aussi.
+for p in docs/operations/optio-review.md docs/decisions.md k8s/applications/media/jellyfin/pvc.yaml; do
+  reset; files_are "[{\"filename\":\"$p\",\"status\":\"removed\",\"additions\":0,\"deletions\":5}]"
+  jq '.tree = []' "$tmp/tree.json" >"$tmp/t" && mv "$tmp/t" "$tmp/tree.json"
+  run "removed-$p" 1 'owner_reserved'
+done
+reset; files_are '[{"filename":"docs/old.md","status":"removed","additions":0,"deletions":5}]'
+jq '.tree = []' "$tmp/tree.json" >"$tmp/t" && mv "$tmp/t" "$tmp/tree.json"; run removed-doc 0 '"decision":"merge"'
+# Relecture 3 de #2251 : liste autorisée fermée ; tout chemin trouvé mergeable par la relecture est refusé.
+for p in k8s/applications/platform/optio/kustomization.yaml k8s/applications/platform/optio/values.yaml \
+  k8s/applications/platform/agentgateway/resources.yaml k8s/optional/github-actions-arc-kube-ops/egress-networkpolicy.yaml \
+  k8s/optional/factory-review/networkpolicy.yaml k8s/applications/ai/agent-operator-access/scope.tsv \
+  k8s/applications/media/x/RBAC.yaml images/arc-ci-runner/Dockerfile vendor/sub website/scripts/build.sh \
+  docs/documentation-integrity.json pnpm-lock.yaml pyproject.toml k8s/applications/media/x/mise.toml \
+  k8s/applications/media/x/kustomization.yaml k8s/applications/media/x/networkpolicy.yaml \
+  k8s/applications/media/arc-x/deployment.yaml docs/operations/optio-x.md k8s/applications/media/x/secret.yaml; do
+  reset; files_are "[{\"filename\":\"$p\",\"additions\":1,\"deletions\":0}]"; run "allowlist-$p" 1 'owner_reserved'
+done
+# Le site n'est jamais mergé seul : MDX et Markdown y sont compilés en JavaScript au build.
+for p in website/docs/guide.mdx website/docs/guide.md website/docs/x/y.md; do
+  reset; files_are "[{\"filename\":\"$p\",\"additions\":1,\"deletions\":0}]"; run "website-$p" 1 'owner_reserved'
+done
+reset; files_are '[{"filename":"website/docs/x.js","additions":1,"deletions":0}]'; run website-js 1 'owner_reserved'
+# Mode de fichier : lien symbolique, sous-module, exécutable refusés même dans la liste autorisée.
+for m in 120000:blob 160000:commit 100755:blob; do
+  reset; TREE_MODE=${m%%:*} TREE_TYPE=${m#*:} files_are '[{"filename":"docs/x.md","additions":1,"deletions":0}]'
+  run "mode-$m" 1 'file_mode'
+done
+reset; jq '.sha = "0000000000000000000000000000000000000000"' "$tmp/tree.json" >"$tmp/t" && mv "$tmp/t" "$tmp/tree.json"
+run tree-other-head 2 'invalid_input'
+reset; jq '.truncated = true' "$tmp/tree.json" >"$tmp/t" && mv "$tmp/t" "$tmp/tree.json"; run tree-truncated 2 'invalid_input'
+reset; jq '.tree = []' "$tmp/tree.json" >"$tmp/t" && mv "$tmp/t" "$tmp/tree.json"; run tree-missing-file 1 'file_mode'
 reset; files_are '[{"filename":"docs/y.md","previous_filename":".pi/x.json","additions":0,"deletions":0}]'
 run reserved-renamed-from 1 'owner_reserved'
 for t in "Mandat 50" "mandat 50" "MANDAT_50"; do reset; pull_set ".title = \"$t\""; run "mandat-$t" 1 'owner_reserved'; done
 reset; NOPATCH=1 files_are '[{"filename":"docs/x.bin","additions":0,"deletions":0}]'; run patch-missing 1 'patch_missing'
-reset; RENONCE=$(printf 'd%.0s' $(seq 1 32)) run other-nonce 1 'verdict_wrong_envelope'
-reset; RESHA=$(printf 'e%.0s' $(seq 1 64)) run other-envelope 1 'verdict_wrong_envelope'
+reset; RENONCE=$(printf 'd%.0s' $(seq 1 32)) run other-nonce 1 'verdict_envelope_mismatch'
+reset; RESHA=$(printf 'e%.0s' $(seq 1 64)) run other-envelope 1 'verdict_envelope_mismatch'
 reset; run no-envelope-arg 2 'invalid_input' --envelope-nonce ''
 jq '.reviewers = ["homelab-optio-reviewer[bot]"]' "$repo_root/scripts/optio/pi-merge-policy.json" >"$tmp/armed.json"
 reset; POLICY="$tmp/armed.json" run shipped-dry-run 0 '"apply_allowed":false'

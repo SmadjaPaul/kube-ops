@@ -20,3 +20,12 @@ spec:
     - port: stats
       scheme: http
       interval: 60s
+      # PLT-663: allow-list. The dashboard of the gateway queries the request
+      # counter and the sums of the token histogram; the buckets and the
+      # observation counter of that histogram (one series per bucket and per
+      # combination of the eleven labels of the gateway) have no reader and
+      # are the fat part of this job.
+      metricRelabelings:
+        - action: keep
+          sourceLabels: [__name__]
+          regex: "^(agentgateway_requests_total|agentgateway_gen_ai_client_token_usage_sum)$"
