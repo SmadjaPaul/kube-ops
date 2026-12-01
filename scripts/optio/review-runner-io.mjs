@@ -160,7 +160,11 @@ export function buildDeps(env = process.env) {
     github: {
       async candidates() {
         const out = [];
-        for (const repo of reviewable) for (const pr of await openPrs(repo)) out.push(await loadPr(repo, pr.number));
+        for (const repo of reviewable) {
+          for (const pr of await openPrs(repo)) {
+            try { out.push(await loadPr(repo, pr.number)); } catch { /* PR illisible : ignorée ce passage (échec fermé) */ }
+          }
+        }
         return out;
       },
       async published() {
