@@ -26,8 +26,10 @@ supprime rien, ne merge rien et n'écrit rien dans Optio (requêtes `GET` seulem
    - PR ouverte liée : le ticket passe à In Review, avec un commentaire `PR ouverte <lien>` une seule fois par PR
      (un humain qui le remet à In Progress n'est pas écrasé).
    - Ticket In Progress (ou `wip:optio`) sans tâche active et sans PR ouverte : le triage n'écrit que si la
-     factory l'a livré (la dernière PR mergée est celle d'une tâche Optio du ticket : nom ou `prUrl`), sans assigné
-     ni label de blocage. Il passe à Done avec la preuve si la PR le dit : ligne `Fixes` sans `Part of`, lue sur
+     factory l'a livré, sans assigné ni label de blocage. « Livré » : la dernière PR mergée est le `prUrl` d'une
+     tâche liée, ou une tâche `[ID]` sans PR enregistrée (`needs_attention` ou annulée) et GitHub lie la PR à
+     elle : branche `optio/task-<id>` du même dépôt, auteur `homelab-optio-factory[bot]`. PR illisible (404,
+     panne) ou autre branche ou auteur dans ce second cas : journal seul, aucune écriture. Il passe à Done avec la preuve si la PR le dit : ligne `Fixes` sans `Part of`, lue sur
      GitHub, avec le commit mergé de la tête rapportée par Optio ; le lien Linear « closes » seul ne prouve rien.
      Tête absente, PR non confirmée mergée, commit absent ou autre tête : ticket inchangé, `preuve illisible`
      dit une fois, PR non relue ensuite (supprimer le commentaire pour relire). Panne GitHub : journal seul.
@@ -160,8 +162,8 @@ Désactiver le travail (`enabled` à faux) ou sa planification dans Optio. Le di
 - Le dispatch écarte un ticket qui cite Proxmox ou Talos avec un apply, OpenTofu ou Terraform, même en passant. Le
   triage ne reformule jamais un ticket pour contourner ce filtre.
 - Dépôt privé (lecture anonyme en 404, et l'API Optio 0.26.4 ne rend pas le corps d'une PR mergée) : le triage ne
-  ferme pas le ticket sur un lien « closes ». Le dispatch (`fixes_proven` de `dispatch.sh`, tâches sans PR
-  détectée) accepte encore ce lien seul, et l'intégration GitHub de Linear ferme sur `Fixes`.
+  ferme pas le ticket sur un lien « closes ». Le dispatch ne clôt aucun ticket sur un merge (PLT-533) ;
+  l'intégration GitHub de Linear ferme sur `Fixes`.
 - Aucun statut « Verifying » dans Linear : un ticket mergé sans preuve RUNTIME revient une fois en Todo, car la
   requête de vérification du dispatch ne lit que Backlog et Todo.
 

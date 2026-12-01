@@ -24,7 +24,8 @@
 #                  (reprise attendue) et scopeHold (PR refusée par le seul check
 #                  pr-scope-check : ni correction ni revue), facultatifs ;
 #                  errorMessage, agentType et hadPr (PR un jour enregistrée, même
-#                  retirée de la sélection ; PLT-533 : reprise bornée), facultatifs.
+#                  retirée de la sélection ; PLT-533 : reprise bornée), facultatifs ;
+#                  lastActivityAt et runTarget (tâche figée, PLT-651), facultatifs.
 #   --slots N      places d'agent (défaut 8).
 #   --hold-label L PLT-607 : un ticket qui porte ce label est écarté avec la raison
 #                  --hold-reason AVANT l'attribution des places (il ne prend la place
@@ -67,6 +68,11 @@
 # Tout autre état (pending, queued, provisioning, running, état inconnu) occupe
 # une place.
 #
+# PLT-651 : une tâche « running » du cluster sans activité (lastActivityAt) depuis
+# STALE_IDLE_HOURS est figée. Au plus MAX_STALE_RELEASED tâches figées rendent leur place
+# (même règle dans scripts/optio/dispatch.sh). pending, queued, provisioning, état inconnu,
+# date absente, illisible ou future : la tâche garde sa place.
+#
 # Codes de retour : 0 succès, 2 usage ou entrée invalide.
 set -euo pipefail
 
@@ -96,6 +102,10 @@ readonly ALLOWED_REPOS=(
   terraform-provider-polyfin
   terraform-provider-aiostreams
 )
+
+# PLT-651 : seuil d'inactivité et nombre maximal de places rendues par des tâches figées.
+readonly STALE_IDLE_HOURS=3
+readonly MAX_STALE_RELEASED=2
 
 usage() {
   echo "usage: optio/select-actions.sh --linear FILE --work FILE [--slots N] [--repos a,b] [--main-repo URL]" >&2
@@ -231,6 +241,14 @@ def agent_state:
   (active_state
    and . != "pr_opened" and . != "needs_attention" and . != "waiting_on_deps");
 
+# PLT-651 : figée = « running » du cluster sans activité mesurée depuis le seuil.
+def epoch: (try (sub("\\.[0-9]+"; "") | fromdateiso8601) catch null);
+
+def stale:
+  (.lastActivityAt | epoch) as $s
+  | (.state == "running" and .runTarget != "local"
+     and $s != null and (now - $s) > $idle_seconds);
+
 def norm_url:
   (lc | sub("^https?://"; "") | sub("/+$"; "") | sub("\\.git$"; "") | sub("/+$"; ""));
 
@@ -342,8 +360,11 @@ def norm_work:
     scopeHold: ((.scopeHold // false) | truthy),
     errorMessage: ((.errorMessage // "") | tostring),
     hadPr: ((.hadPr // false) | truthy),
-    agentType: ((.agentType // "") | tostring | lc)
-  };
+    agentType: ((.agentType // "") | tostring | lc),
+    lastActivityAt: ((.lastActivityAt // "") | tostring),
+    runTarget: ((.runTarget // "") | tostring | lc)
+  }
+  | . + {stale: (stale)};
 
 # PLT-533 : tâche de ticket finie sans PR, que le dispatch ne reprend pas lui-même.
 # Une tâche Claude en échec garde la reprise du dispatch (retryPending, puis le plafond).
@@ -431,7 +452,9 @@ def quota_failure:
 
 # --- étape 4 : places --------------------------------------------------------
 
-| ([$works[] | select((.state | agent_state))] | length) as $busy_count
+# PLT-651 : les tâches figées rendent au plus $max_released places.
+| ([$works[] | select((.state | agent_state))]
+   | length - ([([.[] | select(.stale)] | length), $max_released] | min)) as $busy_count
 | ($slots - $busy_count) as $free_raw
 | (if $free_raw < 0 then 0 else $free_raw end) as $free_slots
 
@@ -455,6 +478,11 @@ def quota_failure:
        | length) as $reviews
     | ([$main_works[] | select((.name | startswith("[CORRIGE PR-" + $n + " ")))]) as $corrections
     | ($corrections | length) as $corr_count
+    # D2 : aucune revue tant qu une correction ou une revue de la PR est active.
+    | ([$main_works[]
+        | select((.name | startswith("[REVUE PR-" + $n + " ")) or .name == ("[REVUE PR-" + $n + "]")
+                 or (.name | startswith("[CORRIGE PR-" + $n + " ")))
+        | select((.state | agent_state) or .retryPending)] | length) as $role_active
     | ([$corrections[] | select((.state | active_state) or .retryPending)] | length) as $corr_active
     | (if $w.scopeHold then empty
        elif ($w.conflicts or $w.checks == "failing") then
@@ -464,7 +492,7 @@ def quota_failure:
              attempt: ($corr_count + 1)}
           else empty end)
        elif $w.checks == "passing" and ($w.draft | not) then
-         (if $reviews == 0 then
+         (if $reviews == 0 and $role_active == 0 then
             {kind: "review", prNumber: $w.prNumber, prUrl: $w.prUrl,
              name: ("[REVUE PR-" + $n + "]")}
           else empty end)
@@ -513,6 +541,8 @@ decision="$(jq -c -n \
   --slurpfile linear "$linear_file" \
   --slurpfile work "$work_file" \
   --argjson slots "$slots" \
+  --argjson idle_seconds "$((STALE_IDLE_HOURS * 3600))" \
+  --argjson max_released "$MAX_STALE_RELEASED" \
   --argjson forbidden "$forbidden_json" \
   --argjson allowed "$allowed_json" \
   --argjson configured "$configured_json" \

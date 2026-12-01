@@ -170,6 +170,81 @@ default_places() {
 default_places 7 1
 default_places 8 0
 
+# PLT-651 : seule une tâche « running » sans activité depuis 3 h rend sa place, jamais son
+# âge ; au plus 2 places rendues, quel que soit le nombre de tâches figées.
+stale_places() { # <nom> <programme jq des travaux> <places> <tickets attendus>
+  local case_dir="$tmp/stale-$1"
+  mkdir -p "$case_dir"
+  jq -n '{data: {issues: {nodes: [{
+    identifier: "PLT-900", title: "Reprise du graphique de latence",
+    description: "Reprise du graphique de latence.\n\nDépôt: kube-ops\n",
+    priority: 1, createdAt: "2026-01-01T00:00:00.000Z",
+    url: "https://linear.app/boule/issue/PLT-900",
+    labels: {nodes: [{name: "wip:optio"}]},
+    assignee: null, relations: {nodes: []}
+  }]}}}' >"$case_dir/linear.json"
+  jq -n 'def ago($s): now - $s | floor | todate;
+    def w($state; $extra): {name: "[PLT-800] travail", state: $state, startedAt: ago(172800)} + $extra;
+    {works: ('"$2"')}' >"$case_dir/work.json"
+  local rc=0
+  bash "$script" --linear "$case_dir/linear.json" --work "$case_dir/work.json" \
+    --slots "$3" >"$case_dir/out.json" 2>"$case_dir/err" || rc=$?
+  ((rc == 0)) || fail "reason=script_failed case=stale-$1 rc=$rc detail=$(tr '\n' ' ' <"$case_dir/err")"
+  jq -e --argjson n "$4" '(.create_tasks | length) == $n' "$case_dir/out.json" >/dev/null ||
+    fail "reason=unexpected_stale_places case=$1 expected_tasks=$4 out=$(cat "$case_dir/out.json")"
+}
+
+stale_places idle '[w("running"; {lastActivityAt: ago(14400)})]' 1 1
+stale_places alive '[w("running"; {lastActivityAt: ago(600)})]' 1 0
+stale_places none '[w("running"; {})]' 1 0
+stale_places queued '[w("queued"; {lastActivityAt: ago(90000)})]' 1 0
+stale_places pending '[w("pending"; {lastActivityAt: ago(90000)})]' 1 0
+stale_places local '[w("running"; {lastActivityAt: ago(90000), runTarget: "local"})]' 1 0
+stale_places cap-two '[range(2) | w("running"; {lastActivityAt: ago(14400)})]' 1 1
+stale_places cap-three '[range(3) | w("running"; {lastActivityAt: ago(14400)})]' 1 0
+stale_places cap-many '[range(40) | w("running"; {lastActivityAt: ago(14400)})]' 3 0
+
+# Dix passages de suite : chaque tâche créée se fige avant le passage suivant. Le total des
+# tâches actives s'arrête à places + 2, il ne croît pas de 3 par cohorte.
+passes="$tmp/stale-passes"
+mkdir -p "$passes"
+echo '{"works":[]}' >"$passes/work.json"
+for pass in $(seq 1 10); do
+  jq -n --argjson p "$pass" '{data: {issues: {nodes: [range(5) | "PLT-\($p * 10 + .)" as $id
+    | {identifier: $id, title: "Travail", description: "Dépôt: kube-ops\n", priority: 1,
+       createdAt: "2026-01-01T00:00:00.000Z", url: ("https://linear.app/boule/issue/" + $id),
+       labels: {nodes: [{name: "wip:optio"}]}, assignee: null, relations: {nodes: []}}]}}}' >"$passes/linear.json"
+  bash "$script" --linear "$passes/linear.json" --work "$passes/work.json" --slots 3 >"$passes/out.json" ||
+    fail "reason=script_failed case=stale-passes pass=$pass"
+  jq --slurpfile out "$passes/out.json" '.works += [$out[0].create_tasks[]
+    | {name: .name, state: "running", lastActivityAt: (now - 14400 | floor | todate)}]' \
+    "$passes/work.json" >"$passes/work.tmp"
+  mv "$passes/work.tmp" "$passes/work.json"
+done
+jq -e '.works | length == 5' "$passes/work.json" >/dev/null ||
+  fail "reason=unbounded_active_tasks total=$(jq '.works | length' "$passes/work.json")"
+
+# D2 : aucune revue tant qu'une correction ou une revue de la PR est active.
+role_case() { # <nom> <tâche active ou finie> <état> <revues attendues>
+  local case_dir="$tmp/role-$1"
+  mkdir -p "$case_dir"
+  printf '{"data":{"issues":{"nodes":[]}}}\n' >"$case_dir/linear.json"
+  jq -n --arg name "$2" --arg state "$3" '{works: [
+    {name: "[PLT-1] travail", state: "pr_opened", repoUrl: "", prNumber: 42,
+     prUrl: "https://github.com/SmadjaPaul/kube-ops/pull/42", prChecksStatus: "passing", headSha8: "bbbb2222"},
+    {name: $name, state: $state, repoUrl: ""}]}' >"$case_dir/work.json"
+  bash "$script" --linear "$case_dir/linear.json" --work "$case_dir/work.json" >"$case_dir/out.json" ||
+    fail "reason=script_failed case=role-$1"
+  jq -e --argjson n "$4" '(.create_reviews | length) == $n' "$case_dir/out.json" >/dev/null ||
+    fail "reason=unexpected_reviews case=role-$1 out=$(cat "$case_dir/out.json")"
+}
+role_case fix-running "[CORRIGE PR-42 1]" running 0
+role_case review-old-head "[REVUE PR-42 aaaa1111]" running 0
+role_case review-queued "[REVUE PR-42 aaaa1111]" queued 0
+role_case fix-done "[CORRIGE PR-42 1]" completed 1
+role_case fix-waiting "[CORRIGE PR-42 1]" needs_attention 1
+role_case other-pr "[CORRIGE PR-421 1]" running 1
+
 # PLT-680 : deux échecs dont la pile stderr affiche la cause Pi restent des tentatives hors quota.
 pi_echo() { # <dernière ligne de stderr> <tickets attendus>
   local case_dir="$tmp/pi-echo-$2"

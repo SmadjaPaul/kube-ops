@@ -188,6 +188,7 @@ done <"$dir/routes.tsv"
 case "$body_content" in
   *OptioFollowUp*) response="linear-followup.json" ;;
   *OptioVerify*) response="linear-verify.json" ;;
+  *OptioStale*) response="linear-stale.json" ;;
   *OptioRetry*)
     response="linear-retry.json"
     # Sans fixture, chaque ticket demandé est encore à travailler.
@@ -311,6 +312,7 @@ setup_case() {
   printf '{"pullRequests":[]}\n' >"$dir/optio-prs.json"
   printf '{"data":{"issues":{"nodes":[]}}}\n' >"$dir/linear-followup.json"
   printf '{"data":{"issues":{"nodes":[]}}}\n' >"$dir/linear-verify.json"
+  printf '{"data":{"issues":{"nodes":[]}}}\n' >"$dir/linear-stale.json"
   # Les routes sont ordonnées : /retry et /cancel avant /api/tasks.
   {
     printf '%s\n' 'POST https://api.linear.app/graphql linear.json'
@@ -1735,7 +1737,7 @@ expect_rc "$dir" 1 resume-no-consigne
 expect_posts "$dir" "/api/tasks" 0 resume-no-consigne
 cases=$((cases + 1))
 
-# PR mergée, aucune PR détectée : preuve, Done, puis annulation.
+# PR mergée, aucune PR détectée : preuve puis annulation ; le triage seul clôt (PLT-533).
 merged_task='[h("m1"; "[PLT-552] travail"; "needs_attention") | nopr]'
 merged_case() {
   local d
@@ -1749,21 +1751,53 @@ dir="$(merged_case closure started closes)"
 run_dispatch "$dir"
 expect_writes "$dir" 0 0 closure-dry
 expect_posts "$dir" "/cancel" 0 closure-dry
-jq -e '.closures[0].done == true' <<<"$(actions_of "$dir")" >/dev/null ||
+jq -e '(.closures | length) == 1 and (.closures[0] | has("done") | not)' <<<"$(actions_of "$dir")" >/dev/null ||
   fail "reason=missing_planned_closure actions=$(actions_of "$dir") err=$(tr '\n' ' ' <"$dir/err")"
 run_dispatch "$dir" --apply
 expect_rc "$dir" 0 closure
 expect_counter "$dir" closed 1 closure
-expect_writes "$dir" 1 1 closure
+# Le lien « closes » de Linear ne suffit pas : aucune clôture par le dispatch.
+expect_writes "$dir" 1 0 closure
 expect_posts "$dir" "/cancel" 1 closure
-grep -l 'mutation OptioDone' "$dir"/body.[0-9]* | xargs grep -Fq '"stateId": "st-done"' ||
-  fail "reason=unexpected_done_state case=closure"
+grep -l 'mutation OptioNote' "$dir"/body.[0-9]* | xargs grep -Fq 'le triage relit la PR' ||
+  fail "reason=missing_triage_handoff case=closure"
 grep -l 'mutation OptioNote' "$dir"/body.[0-9]* | xargs grep -Fq 'agent-harness/pull/99 est mergée' ||
   fail "reason=missing_proof case=closure"
 # Les écritures Linear précèdent l'annulation.
 [[ "$(grep -nE '/m1/cancel' "$dir/calls.log" | cut -d: -f1)" -gt \
   "$(grep -n 'api.linear.app' "$dir/calls.log" | tail -n 1 | cut -d: -f1)" ]] ||
   fail "reason=cancel_before_linear case=closure"
+cases=$((cases + 1))
+
+# Même ticket, passage suivant du triage : GitHub lie la PR à la tâche annulée, le ticket est clos (PLT-533).
+PYTHONDONTWRITEBYTECODE=1 python3 - "$repo_root/tests/harness/optio-triage-test.py" "$dir/linear-followup.json" \
+  "$(grep -l 'mutation OptioNote' "$dir"/body.[0-9]*)" <<'PY' || fail "reason=triage_after_dispatch case=closure"
+import importlib.util, json, sys, unittest
+
+spec = importlib.util.spec_from_file_location("triage_test", sys.argv[1])
+t = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(t)
+
+
+class AfterDispatch(t.TriageTest):
+    def runTest(self):
+        found = json.load(open(sys.argv[2]))["data"]["issues"]["nodes"][0]
+        note = json.load(open(sys.argv[3]))["variables"]
+        self.assertEqual("uuid-552", note["issueId"])
+        ticket = t.issue("PLT-552", state="started", labels=["wip:optio"], attachments=found["attachments"],
+                         comments={"nodes": [{"body": note["body"], "createdAt": t.OLD}]})
+        head = {"sha": "cccc3333dddd", "ref": "optio/task-m1", "repo": {"full_name": "SmadjaPaul/agent-harness"}}
+        world = t.World([ticket], prs={"99": "merged"}, head=head["sha"],
+                        tasks=[{"id": "m1", "title": "[PLT-552] travail", "state": "cancelled"}],
+                        github={"99": {"body": "Fixes PLT-552", "head": head,
+                                       "user": {"login": "homelab-optio-factory[bot]"}}})
+        self.assertEqual(0, self.run_pass(world))
+        self.assertEqual(["commentCreate", "issueUpdate"], self.names(world))
+        self.assertEqual("PLT-done", world.writes[-1][1]["input"]["stateId"])
+
+
+sys.exit(not unittest.TextTestRunner().run(AfterDispatch()).wasSuccessful())
+PY
 cases=$((cases + 1))
 
 dir="$(merged_case closure-part-of started contributes)"
@@ -1774,19 +1808,15 @@ expect_posts "$dir" "/cancel" 1 closure-part-of
 followup_body="$(grep -l 'query OptioFollowUp' "$dir"/body.[0-9]* | head -n 1)"
 jq -e '.variables.filter == {"or": [{"and": [{team: {key: {eq: "PLT"}}}, {number: {in: [552]}}]}]}' \
   "$followup_body" >/dev/null || fail "reason=followup_filter_not_and body=$(cat "$followup_body")"
-# Sans lien connu, dépôt privé : preuve seule ; ligne Fixes lisible : Done.
-dir="$(merged_case closure-private started none)"
+# Une ligne « Fixes » lisible ne change rien : le dispatch ne relit pas la PR et ne clôt pas.
+dir="$(merged_case closure-body-fixes started none)"
+jq -n '{body: "Fixes PLT-552"}' >"$dir/github-pr.json"
+add_route "$dir" "api.github.com/repos/SmadjaPaul/agent-harness/pulls/99" github-pr.json
 run_dispatch "$dir" --apply
-expect_rc "$dir" 0 closure-private
-expect_writes "$dir" 1 0 closure-private
-for variant in "fixes Fixes 1" "partof Part%20of 0"; do
-  read -r label line want <<<"$variant"
-  dir="$(merged_case "closure-body-$label" started none)"
-  jq -n --arg b "${line//%20/ } PLT-552" '{body: $b}' >"$dir/github-pr.json"
-  add_route "$dir" "api.github.com/repos/SmadjaPaul/agent-harness/pulls/99" github-pr.json
-  run_dispatch "$dir" --apply
-  expect_writes "$dir" 1 "$want" "closure-body-$label"
-done
+expect_rc "$dir" 0 closure-body-fixes
+expect_writes "$dir" 1 0 closure-body-fixes
+grep -q "repos/SmadjaPaul/agent-harness/pulls/99" "$dir/calls.log" &&
+  fail "reason=unexpected_pr_read case=closure-body-fixes"
 dir="$(merged_case closure-finished completed closes)"
 run_dispatch "$dir" --apply
 expect_writes "$dir" 0 0 closure-finished
@@ -3276,6 +3306,310 @@ printf '[{"user":{"login":"SmadjaPaul"},"body":"**[CHANGES REQUESTED]** x","crea
   >"$dir/github-comments.json"
 run_dispatch "$dir" --apply
 expect_counter "$dir" notices 1 warning-after-ready
+cases=$((cases + 1))
+
+# --- 23. PLT-651 : une tâche figée libère sa place et laisse un avis -----------
+
+# Deux tickets : PLT-900 a une tâche, PLT-901 est un candidat à une place.
+stale_case() {
+  local d
+  d="$(setup_case "$1" linear-empty.json optio-tasks-empty.json github-pulls-empty.json)"
+  jq -n '{data: {issues: {nodes: [
+    {id: "uuid-900", identifier: "PLT-900", title: "Reprise du graphique de latence",
+     description: "Reprise du graphique de latence.\n\nDépôt: kube-ops\n",
+     priority: 1, createdAt: "2026-01-01T00:00:00.000Z",
+     url: "https://linear.app/boule/issue/PLT-900",
+     labels: {nodes: [{name: "wip:optio"}]}, assignee: null, relations: {nodes: []}},
+    {id: "uuid-901", identifier: "PLT-901", title: "Reprise du graphique de latence",
+     description: "Reprise du graphique de latence.\n\nDépôt: kube-ops\n",
+     priority: 1, createdAt: "2026-01-01T00:00:00.000Z",
+     url: "https://linear.app/boule/issue/PLT-901",
+     labels: {nodes: [{name: "wip:optio"}]}, assignee: null, relations: {nodes: []}}
+  ]}}}' >"$d/linear.json"
+  printf '{"data":{"commentCreate":{"success":true}}}\n' >"$d/linear-write.json"
+  printf '%s' "$d"
+}
+
+# Le ticket de la tâche figée, avec ses commentaires.
+stale_ticket() {
+  local dir=$1 comment=${2:-}
+  jq -n --arg comment "$comment" '{data: {issues: {nodes: [
+    {id: "uuid-900", identifier: "PLT-900", state: {type: "started"},
+     comments: {nodes: (if $comment == "" then [] else [{body: $comment}] end)}}]}}}' \
+    >"$dir/linear-stale.json"
+}
+
+# Une tâche de PLT-900, sans activité depuis <durée> secondes (démarrée 2 jours avant).
+stale_task() {
+  write_tasks "$1" "def ago(\$s): now - \$s | floor | todate;
+    [task(\"s1\"; \"[PLT-900] travail\"; \"${3:-running}\")
+     + {startedAt: ago(172800), lastActivityAt: ago($2)}]"
+}
+
+# La tâche figée ne prend plus de place : PLT-901 reçoit une tâche, et PLT-900
+# reçoit un avis unique. Sans --apply, l'avis est seulement prévu.
+dir="$(stale_case stale-dry)"
+stale_task "$dir" 14400
+stale_ticket "$dir"
+run_dispatch "$dir" --slots 1
+expect_rc "$dir" 0 stale-dry
+jq -e '(.tasks | length) == 1 and .tasks[0].identifier == "PLT-901"' <<<"$(actions_of "$dir")" >/dev/null ||
+  fail "reason=missing_freed_place actions=$(actions_of "$dir")"
+jq -e '.notices | length == 1' <<<"$(actions_of "$dir")" >/dev/null ||
+  fail "reason=missing_planned_notice actions=$(actions_of "$dir")"
+expect_writes "$dir" 0 0 stale-dry
+cases=$((cases + 1))
+
+dir="$(stale_case stale-apply)"
+stale_task "$dir" 14400
+stale_ticket "$dir"
+run_dispatch "$dir" --apply --slots 1
+expect_rc "$dir" 0 stale-apply
+expect_counter "$dir" created 1 stale-apply
+expect_counter "$dir" notices 1 stale-apply
+# La tâche figée n'est ni annulée ni relancée : le geste reste humain.
+expect_counter "$dir" cancelled 0 stale-apply
+expect_counter "$dir" retried 0 stale-apply
+expect_posts "$dir" "/cancel" 0 stale-apply
+expect_posts "$dir" "/retry" 0 stale-apply
+body="$(body_of "$dir" "/api/tasks")"
+jq -e '.title == "[PLT-901] Reprise du graphique de latence"' <<<"$body" >/dev/null ||
+  fail "reason=unexpected_created_title case=stale-apply body=$body"
+note="$(note_of "$dir")"
+grep -Fq "optio-dispatch, tâche figée" <<<"$note" || fail "reason=missing_stale_marker case=stale-apply"
+grep -Fq "PLT-900" <<<"$note" || fail "reason=missing_stale_ticket case=stale-apply"
+grep -Fq "s1" <<<"$note" || fail "reason=missing_stale_task case=stale-apply"
+grep -Fq "running" <<<"$note" || fail "reason=missing_stale_state case=stale-apply"
+grep -Fq "4 h" <<<"$note" || fail "reason=missing_stale_age case=stale-apply"
+cases=$((cases + 1))
+
+# Une tâche jeune garde sa place : aucun autre ticket n'est pris, aucun avis.
+dir="$(stale_case stale-young)"
+stale_task "$dir" 600
+stale_ticket "$dir"
+run_dispatch "$dir" --apply --slots 1
+expect_rc "$dir" 0 stale-young
+expect_counter "$dir" created 0 stale-young
+expect_counter "$dir" notices 0 stale-young
+expect_posts "$dir" "/api/tasks" 0 stale-young
+expect_writes "$dir" 0 0 stale-young
+cases=$((cases + 1))
+
+# L'avis déjà posé sur le ticket fait taire le passage ; la place reste libérée.
+dir="$(stale_case stale-noticed)"
+stale_task "$dir" 14400
+stale_ticket "$dir" 'optio-dispatch, tâche figée : PLT-900, tâche s1 (running). déjà dit'
+run_dispatch "$dir" --apply --slots 1
+expect_rc "$dir" 0 stale-noticed
+expect_counter "$dir" notices 0 stale-noticed
+expect_counter "$dir" created 1 stale-noticed
+expect_writes "$dir" 0 0 stale-noticed
+jq -e '.notices == []' <<<"$(actions_of "$dir")" >/dev/null ||
+  fail "reason=stale_replanned actions=$(actions_of "$dir")"
+cases=$((cases + 1))
+
+# Deux tâches figées du même ticket : un seul avis, qui cite les deux.
+dir="$(stale_case stale-twice)"
+write_tasks "$dir" 'def ago($s): now - $s | floor | todate;
+  [task("s1"; "[PLT-900] travail"; "running") + {lastActivityAt: ago(14400)},
+   task("s2"; "[PLT-900] autre travail"; "running") + {lastActivityAt: ago(18000)}]'
+stale_ticket "$dir"
+run_dispatch "$dir" --apply --slots 1
+expect_rc "$dir" 0 stale-twice
+expect_counter "$dir" notices 1 stale-twice
+note="$(note_of "$dir")"
+grep -Fq "s1" <<<"$note" || fail "reason=missing_first_stale_task case=stale-twice"
+grep -Fq "s2" <<<"$note" || fail "reason=missing_second_stale_task case=stale-twice"
+cases=$((cases + 1))
+
+# Une tâche sans date lisible garde sa place : rien n'est daté, rien n'est dit.
+# Un avis sur la première tâche ne fait pas taire la seconde.
+dir="$(stale_case stale-second)"
+write_tasks "$dir" 'def ago($s): now - $s | floor | todate;
+  [task("s1"; "[PLT-900] travail"; "running") + {lastActivityAt: ago(14400)},
+   task("s2"; "[PLT-900] autre travail"; "running") + {lastActivityAt: ago(18000)}]'
+stale_ticket "$dir" 'optio-dispatch, tâche figée : PLT-900, tâche s1 (running) déjà dit'
+run_dispatch "$dir" --apply --slots 1
+expect_counter "$dir" notices 1 stale-second
+note="$(note_of "$dir")"
+grep -Fq "tâche s2 (" <<<"$note" || fail "reason=missing_second_notice case=stale-second"
+grep -Fq "tâche s1 (" <<<"$note" && fail "reason=repeated_notice case=stale-second"
+cases=$((cases + 1))
+
+# Jamais figée : tâche ancienne mais vivante, en file, en préparation, locale, sans activité
+# lisible, ou activité datée du futur. La place reste prise, sans avis.
+for variant in 'alive|running|{lastActivityAt: ago(60)}' 'pending|pending|{lastActivityAt: ago(90000)}' \
+  'queued|queued|{lastActivityAt: ago(90000)}' 'provisioning|provisioning|{lastActivityAt: ago(90000)}' \
+  'local|running|{lastActivityAt: ago(90000), runTarget: "local"}' 'no-activity|running|{}' \
+  'unreadable|running|{lastActivityAt: "hier"}' 'future|running|{lastActivityAt: ago(-90000)}'; do
+  IFS='|' read -r name state extra <<<"$variant"
+  dir="$(stale_case "stale-never-$name")"
+  write_tasks "$dir" "def ago(\$s): now - \$s | floor | todate;
+    [task(\"s1\"; \"[PLT-900] travail\"; \"$state\") + {startedAt: ago(172800)} + $extra]"
+  stale_ticket "$dir"
+  run_dispatch "$dir" --apply --slots 1
+  expect_rc "$dir" 0 "stale-never-$name"
+  expect_counter "$dir" created 0 "stale-never-$name"
+  expect_counter "$dir" notices 0 "stale-never-$name"
+  cases=$((cases + 1))
+done
+
+# Plafond : quel que soit le nombre de tâches figées, aucune création au-delà de places + 2.
+# 1 place : 2 figées laissent une création, 3 figées (places + 2 actives) n en laissent aucune.
+for variant in 2:1 3:0 10:0; do
+  count="${variant%:*}" want="${variant#*:}"
+  dir="$(stale_case "stale-cap-$count")"
+  write_tasks "$dir" "def ago(\$s): now - \$s | floor | todate;
+    [range($count) | task(\"s\\(.)\"; \"[PLT-900] travail \\(.)\"; \"running\") + {lastActivityAt: ago(14400)}]"
+  stale_ticket "$dir"
+  run_dispatch "$dir" --apply --slots 1
+  expect_rc "$dir" 0 "stale-cap-$count"
+  expect_counter "$dir" created "$want" "stale-cap-$count"
+  cases=$((cases + 1))
+done
+
+dir="$(stale_case stale-undated)"
+write_tasks "$dir" '[task("s1"; "[PLT-900] travail"; "running")]'
+stale_ticket "$dir"
+run_dispatch "$dir" --apply --slots 1
+expect_rc "$dir" 0 stale-undated
+expect_counter "$dir" created 0 stale-undated
+expect_counter "$dir" notices 0 stale-undated
+cases=$((cases + 1))
+
+# --- 24. défauts du 01/12 (D1 à D5) -------------------------------------------
+
+# D1 : GitHub dit mergeable=false. Un check annulé puis vert (« cleared ») ou une PR verte déjà
+# revue ne doit pas masquer le conflit : la correction part, aucune revue.
+cleared_runs='[run(1; "pr-scope-check"; "failure"), run(2; "pr-scope-check"; "success"), run(3; "v1-contract"; "success")]'
+for variant in "cleared|failing|$cleared_runs" "reviewed|passing|$green_runs"; do
+  IFS='|' read -r name checks runs <<<"$variant"
+  dir="$(new_pr42 "conflict-$name")"
+  pr42 "$dir" false "| .prChecksStatus = \"$checks\" $done_review"
+  live "$dir" '.mergeable = false'
+  check_runs "$dir" "$runs"
+  followup "$dir" started none "" 42
+  run_dispatch "$dir" --apply
+  expect_rc "$dir" 0 "conflict-$name"
+  expect_counter "$dir" fixes 1 "conflict-$name"
+  expect_counter "$dir" reviews 0 "conflict-$name"
+  expect_counter "$dir" notices 0 "conflict-$name"
+  cases=$((cases + 1))
+done
+# mergeable inconnu (GitHub calcule encore) : pas de conflit inventé.
+dir="$(new_pr42 conflict-unknown)"
+pr42 "$dir" false '| .prChecksStatus = "passing"'
+live "$dir" '.mergeable = null'
+check_runs "$dir" "$green_runs"
+followup "$dir" started none "" 42
+run_dispatch "$dir" --apply
+expect_counter "$dir" fixes 0 conflict-unknown
+cases=$((cases + 1))
+
+# D2 : une revue reprise n'est pas relancée tant qu'une correction de la PR est active.
+dir="$(new_pr42 retry-review-busy)"
+pr42 "$dir" false "| .prChecksStatus = \"passing\" $quota_review, task(\"c1\"; \"[CORRIGE PR-42 1]\"; \"running\")"
+check_runs "$dir" "$green_runs"
+followup "$dir" started none "" 42
+run_dispatch "$dir" --apply
+expect_posts "$dir" "/retry" 0 retry-review-busy
+expect_counter "$dir" reviews 0 retry-review-busy
+cases=$((cases + 1))
+
+# D5 : seul un check non requis (stateful-plan, indicatif) est rouge : aucune correction.
+advisory_runs='[run(1; "pr-scope-check"; "success"), run(2; "stateful-plan"; "failure"), run(3; "v1-contract"; "success")]'
+for variant in "advisory|0|$advisory_runs" \
+  "required|1|[run(1; \"pr-scope-check\"; \"success\"), run(2; \"stateful-plan\"; \"failure\"), run(3; \"v1-contract\"; \"failure\")]" \
+  "security|1|[run(1; \"pr-scope-check\"; \"success\"), run(2; \"gitleaks\"; \"failure\")]"; do
+  IFS='|' read -r name want runs <<<"$variant"
+  dir="$(new_pr42 "d5-$name")"
+  pr42 "$dir" false '| .prChecksStatus = "failing"'
+  live "$dir" '.checksStatus = "failing"'
+  check_runs "$dir" "$runs"
+  followup "$dir" started none "" 42
+  run_dispatch "$dir" --apply
+  expect_rc "$dir" 0 "d5-$name"
+  expect_counter "$dir" fixes "$want" "d5-$name"
+  cases=$((cases + 1))
+done
+
+# D3 : pas de vérification quand le critère exige le Mac ou une fenêtre non échue.
+criterion() { # <dossier> <texte ajouté au ticket> <date du commentaire du triage>
+  jq --arg add "$2" --arg at "$3" '.data.issues.nodes[0].description += "\n" + $add
+    | .data.issues.nodes[0].comments.nodes |= map(.createdAt = $at)' "$1/linear-verify.json" >"$1/verify.tmp"
+  mv "$1/verify.tmp" "$1/linear-verify.json"
+}
+recent="$(jq -rn 'now - 3600 | floor | todate')"
+for variant in "mac|0|RUNTIME, qui exige le Mac (kubectl-ro.sh).|2026-11-29T15:00:00.000Z" \
+  "from-mac|0|Mesure RUNTIME depuis le Mac.|2026-11-29T15:00:00.000Z" \
+  "window-open|0|Mesure 24 h après la synchronisation Argo.|$recent" \
+  "days-open|0|Relire 3 jours après le merge.|$recent" \
+  "upper|0|Exige le MAC d administration.|2026-11-29T15:00:00.000Z" \
+  "sentence|0|Depuis le Mac, relever la valeur.|$recent" \
+  "window-due|1|Mesure 24 h après la synchronisation Argo.|2026-11-29T15:00:00.000Z" \
+  "no-constraint|1|Adresse MAC vue dans le journal.|$recent"; do
+  IFS='|' read -r name want text at <<<"$variant"
+  dir="$(new_case "d3-$name")"
+  verify_issue "$dir" '["exec:local"]' "$RESTE"
+  criterion "$dir" "$text" "$at"
+  merged_pr "$dir" merged
+  run_dispatch "$dir" --apply
+  expect_rc "$dir" 0 "d3-$name"
+  expect_counter "$dir" verified "$want" "d3-$name"
+  # Un ticket écarté reçoit un avis, un ticket pris n en reçoit pas.
+  expect_counter "$dir" notices "$((1 - want))" "d3-$name"
+  cases=$((cases + 1))
+done
+# L avis n est posté qu une fois.
+dir="$(new_case d3-once)"
+verify_issue "$dir" '["exec:local"]' "$RESTE" "optio-dispatch, preuve RUNTIME : pas de tâche (exige le Mac). déjà dit"
+criterion "$dir" "Mesure depuis le Mac." 2026-11-29T15:00:00.000Z
+merged_pr "$dir" merged
+run_dispatch "$dir" --apply
+expect_counter "$dir" verified 0 d3-once
+expect_counter "$dir" notices 0 d3-once
+cases=$((cases + 1))
+
+# D4a : tâche « needs_attention » d'un autre dépôt dont la PR est mergée ou fermée : annulée.
+# PR ouverte ou état illisible : conservée.
+for variant in merged:1 closed:1 open:0 unreadable:0; do
+  state="${variant%:*}" want="${variant#*:}"
+  dir="$(new_case "d4a-$state")"
+  harness_tasks "$dir" '[h("h98"; "[PLT-552] travail"; "needs_attention") | own(98)]'
+  [ "$state" = unreadable ] || status_of "$dir" 98 "$state" passing
+  followup "$dir" started none
+  run_dispatch "$dir" --apply
+  expect_posts "$dir" "/cancel" "$want" "d4a-$state"
+  cases=$((cases + 1))
+done
+
+# D4b : une reprise a fini sur cette tête, puis la base a avancé : le conflit est repris,
+# après le délai et dans la limite de 3 reprises. PR verte : toujours pas.
+for variant in conflict-old:false:old:1 clean-old:true:old:0 conflict-recent:false:recent:0; do
+  IFS=: read -r name mergeable when want <<<"$variant"
+  dir="$(new_case "d4b-$name")"
+  if [ "$when" = recent ]; then stamp="$(date -u +%Y-%m-%dT%H:%M:%S.000Z)"; else stamp=2026-01-01T03:00:00.000Z; fi
+  harness_tasks "$dir" '[(h("h98"; "[PLT-552] travail"; "pr_opened") | own(98)),
+    (h("r1"; "[REPRISE agent-harness#98 cccc3333 1]"; "completed") + {completedAt: "'"$stamp"'"})]'
+  open_pr "$dir" 98 "feat: travail (PLT-552)" false
+  status_of "$dir" 98 open passing "$mergeable"
+  followup "$dir" started none
+  run_dispatch "$dir" --apply
+  expect_rc "$dir" 0 "d4b-$name"
+  expect_counter "$dir" resumed "$want" "d4b-$name"
+  cases=$((cases + 1))
+done
+
+# D4b : un brouillon en conflit n est jamais repris par cette règle (il peut être au propriétaire).
+dir="$(new_case d4b-draft)"
+harness_tasks "$dir" '[(h("h98"; "[PLT-552] travail"; "pr_opened") | own(98)),
+  (h("r1"; "[REPRISE agent-harness#98 cccc3333 1]"; "completed") + {completedAt: "2026-01-01T03:00:00.000Z"})]'
+open_pr "$dir" 98 "feat: travail (PLT-552)" true
+status_of "$dir" 98 open passing false
+followup "$dir" started none
+run_dispatch "$dir" --apply
+expect_rc "$dir" 0 d4b-draft
+expect_counter "$dir" resumed 0 d4b-draft
 cases=$((cases + 1))
 
 # --- 20. le script n'écrit pas dans le dépôt ----------------------------------

@@ -197,6 +197,34 @@ inconnu. `pr_opened`, `needs_attention`, `waiting_on_deps` et les états termin�
 places libres sont servies dans cet ordre : reprises de revue et de correction, reprises de PR d'autres dépôts,
 nouvelles revues, nouvelles corrections, reprises de ticket, nouveaux tickets.
 
+## Tâche figée (PLT-651)
+
+Une tâche est **figée** quand elle est `running`, sur le cluster, et que son `lastActivityAt` (Optio 0.26.4 : dernier
+événement lu de l'agent, posé aussi à l'entrée en `running`) date de plus de 3 h (`STALE_IDLE_HOURS`). L'âge de la
+tâche ne compte pas. Une tâche `pending`, `queued`, `provisioning` ou d'état inconnu n'est jamais figée ; une date
+absente, illisible ou future non plus.
+
+Au plus **2** tâches figées (`MAX_STALE_RELEASED`) sortent du décompte des places. Le total des tâches actives que le
+dispatch peut créer reste donc borné à places + 2 (5 avec 3 places), quel que soit le nombre de tâches figées. La
+tâche figée n'est ni annulée ni relancée. La garde quota compte encore les tâches figées. Les deux scripts appliquent
+la même règle (`scripts/optio/select-actions.sh` et `scripts/optio/dispatch.sh`).
+
+Le ticket reçoit un avis par tâche figée : marque `optio-dispatch, tâche figée`, ticket, tâche, durée sans activité,
+état. Un avis déjà posé pour la tâche la fait taire. Sans `--apply`, l'avis est seulement prévu (`notices`).
+
+Limite : un outil long qui n'écrit aucun événement pendant 3 h rend la tâche figée à tort ; la borne limite l'effet à
+2 tâches de plus. L'arrêt d'une tâche reste un geste humain.
+
+## Rôles inutiles et conflits (défauts du 01/12)
+
+| Défaut | Règle |
+|---|---|
+| D1 conflit masqué | une PR de ce dépôt que l'API Optio dit `mergeable=false` est en conflit, même avec un verdict de checks « cleared » : correction (3 au plus, puis un avis), aucune revue. `mergeable` inconnu : rien |
+| D2 revues en double | aucune revue créée ni reprise tant qu'une revue ou une correction de la PR est active |
+| D3 vérification impossible | pas de tâche de vérification quand le ticket « exige / depuis / sur le Mac » (casse ignorée), ni avant la fin d'un délai « N h après » ou « N jours après », compté depuis le commentaire du triage. Le ticket reste en Todo et reçoit un avis « pas de tâche (raison) », une fois par raison. La lecture est textuelle : une autre formulation n'est pas reconnue |
+| D4 tâches périmées | hors dépôt principal, une tâche `needs_attention` dont la PR est mergée ou fermée est annulée (10 lectures au plus par passage). Une reprise finie sur la tête ne bloque plus un conflit apparu ensuite : nouvelle reprise après 1 h, 3 au plus, jamais sur un brouillon |
+| D5 check indicatif | un échec de `stateful-plan` seul (non requis, `continue-on-error`) ne lance aucune correction (`ADVISORY_CHECKS`). Les autres checks, requis ou non, sont corrigés. La consigne de merge ne change pas : un check rouge interdit toujours le merge |
+
 ## Garde quota (PLT-603)
 
 Quota vide, un lancement ne produit que des 429 : 430 réponses 429 relevées le 29/11, et une relance de PLT-483 sur
@@ -233,7 +261,8 @@ lus ni retenus. La garde ne couvre ni les tâches créées à la main ni le tria
    Un passage déjà en cours fait sortir le nouveau avec le code 3, sans rien créer.
 2. **Une seule requête Linear** — GraphQL, filtrée côté serveur : label `wip:optio`, états `backlog` et
    `unstarted`, 50 au plus, sans pagination. Les clôtures et les blocages (ci-dessous) ajoutent une seule requête
-   groupée.
+   groupée. Les tâches figées (PLT-651) ajoutent une requête groupée de plus, pour les tickets concernés et
+   leurs commentaires.
 3. **La décision** — `scripts/optio/select-actions.sh` (PLT-522), la version testable des étapes 2 à 7 de la
    consigne. Le fichier local est utilisé quand il existe ; sinon il est téléchargé depuis `main`, le travail
    de commande n'ayant pas de dépôt cloné.
@@ -335,10 +364,12 @@ attachée au ticket Linear après la création de la tâche et portant son ident
 Optio) et qu'aucune autre n'est ouverte. Optio 0.26.4 n'a aucune transition `needs_attention` -> `completed`
 (seulement `running`, `queued`, `cancelled`) : la tâche est **annulée** (`POST /api/tasks/:id/cancel`).
 
-Avant l'annulation, le ticket reçoit un commentaire avec l'URL et la tête mergée. Il passe à Done seulement si la PR
-le corrige : lien Linear `closes` (métadonnée `linkKind`), ou, sans cette métadonnée et pour un dépôt public, ligne
-`Fixes IDENTIFIANT` sans `Part of`. Sinon il reste ouvert, avec le commentaire. Si une écriture Linear échoue, la
-tâche n'est pas annulée. Ce sont les seules écritures Linear du script, avec les commentaires de blocage.
+Avant l'annulation, le ticket reçoit un commentaire avec l'URL et la tête mergée. Le dispatch ne change pas l'état
+du ticket (PLT-533) : le lien Linear `closes` ne prouve rien seul. La clôture sur merge a une seule autorité, le
+triage, qui relit la PR sur GitHub ([optio-triage.md](optio-triage.md)). Il n'écrit que si GitHub lie la PR à la
+tâche (branche `optio/task-<id>` du même dépôt, auteur `homelab-optio-factory[bot]`) ; sinon, ou si la PR est
+illisible, le ticket reste ouvert avec `wip:optio` et la clôture est un geste humain. Si l'écriture Linear échoue,
+la tâche n'est pas annulée.
 
 ## Ticket en cours dès la tâche (PLT-584)
 
@@ -456,7 +487,7 @@ En mode `--apply`, la première ligne décrit les actions **effectuées** ; en m
 
 | Destination | Appels | Authentification |
 |---|---|---|
-| Linear (`POST /graphql`) | 1 par passage ; 1 de plus s'il y a une clôture ou un blocage ; 1 par écriture | clé Linear, en-tête |
+| Linear (`POST /graphql`) | 1 par passage ; 1 de plus s'il y a une clôture, un blocage ou une tâche figée ; 1 par écriture | clé Linear, en-tête |
 | API Optio (`GET /api/tasks?limit=1000`) | 1 au début, puis 1 avant chaque création, reprise ou clôture | jeton, en-tête |
 | API Optio (`GET /api/repos`) | 1 par passage | jeton, en-tête |
 | API Optio (`GET /api/pull-requests`) | 1 par passage, 1 de plus avant les écritures | jeton, en-tête |
@@ -465,7 +496,6 @@ En mode `--apply`, la première ligne décrit les actions **effectuées** ; en m
 | API Optio (`POST /api/tasks`, `/retry`, `/cancel`) | 1 par action | jeton, en-tête |
 | `raw.githubusercontent.com` (consignes, sélecteur) | 0 à 2 par passage | aucune, hors quota API |
 | API GitHub (`GET /repos/.../pulls`) | repli seulement | aucune, lecture publique |
-| API GitHub (`GET /repos/.../pulls/N`) | clôture sans `linkKind` seulement | aucune, lecture publique |
 
 L'API GitHub non authentifiée est limitée à 60 requêtes par heure et par adresse IP, partagées avec le reste du
 réseau : deux passages sur 59 ont échoué en HTTP 403 le 26/11. Un passage normal n'y fait plus aucun appel. Le
@@ -480,11 +510,14 @@ doublon, PR fermée ou mergée (aucune revue, aucune correction, annulation des 
 tête de PR (nouvelle revue), tâche échouée (une reprise, puis le plafond), état de la tâche changé entre deux
 lectures, erreur d'API (code de retour non nul, erreur comptée dans le compte rendu), consignes recopiées,
 secret jamais dans la sortie ni dans la ligne de commande, un seul passage à la fois, la compatibilité
-jq 1.6 et, pour PLT-560, les reprises de PR (plafond, tête, CI en attente), les clôtures (Done, « Part of »,
-écriture Linear refusée), les pannes de pod et le repli GitHub. Pour PLT-573 : la consigne d'un dépôt sans merge
+jq 1.6 et, pour PLT-560, les reprises de PR (plafond, tête, CI en attente), les clôtures (preuve postée, aucun
+changement d'état du ticket, écriture Linear refusée), les pannes de pod et le repli GitHub. Pour PLT-573 : la consigne d'un dépôt sans merge
 (« tu ne merges pas », jamais `gh pr merge`), l'absence de reprise sur une PR verte, le commentaire unique
 « PR prête, merge attendu » (et son absence au passage suivant), la reprise sur CI en échec ou conflit, et le
-refus de créer une tâche ou une reprise quand la consigne manque dans les instructions.
+refus de créer une tâche ou une reprise quand la consigne manque dans les instructions. Pour PLT-651 : une tâche
+`running` sans activité rend sa place et son ticket reçoit un avis par tâche ; une tâche active ancienne mais vivante,
+`pending`, `queued`, `provisioning`, locale ou sans date lisible garde sa place ; dix passages avec des tâches figées
+ne dépassent pas places + 2 ; le dispatch n'annule ni ne relance la tâche.
 
 ## Limites acceptées
 
