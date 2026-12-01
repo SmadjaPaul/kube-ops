@@ -76,8 +76,17 @@ kubeProxy:
 defaultRules:
   # PLT-470: KubeQuotaFullyUsed is replaced by quota-rules.yaml (same expression,
   # arc-runners* excluded: a runner quota at 100% is the concurrency bound working).
+  # PLT-664: KubeJobFailed, KubeJobNotCompleted and KubePdbNotEnoughHealthyPods
+  # are replaced by batch-pdb-rules.yaml (same metrics, window of use instead of
+  # a permanent state). InfoInhibitor is a meta alert (severity none, receiver
+  # nul) without action: the inhibition itself is Alertmanager's (inhibit_rules,
+  # unchanged).
   disabled:
     KubeQuotaFullyUsed: true
+    KubeJobFailed: true
+    KubeJobNotCompleted: true
+    KubePdbNotEnoughHealthyPods: true
+    InfoInhibitor: true
   rules:
     # Revue alertes 2026-11-23: info-only, 22 firing samples in 7 days, limits are
     # deliberately tight on the single node. Throttling stays visible in dashboards.

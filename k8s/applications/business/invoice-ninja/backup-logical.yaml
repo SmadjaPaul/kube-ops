@@ -7,10 +7,14 @@ spec:
   schedule: "15 4 * * *"
   concurrencyPolicy: Forbid
   successfulJobsHistoryLimit: 1
-  failedJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 1
   jobTemplate:
     spec:
       backoffLimit: 2
+      # PLT-664: sans deadline, un dump bloque pouvait rester actif plus de 12 h
+      # (alerte KubeJobNotCompleted). Le TTL de 24 h est un contrat
+      # (tests/harness/argo-orphan-contract-test.sh) : il ne bouge pas.
+      activeDeadlineSeconds: 3600
       ttlSecondsAfterFinished: 86400
       template:
         metadata:

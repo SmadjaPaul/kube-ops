@@ -57,12 +57,12 @@ spec:
   startingDeadlineSeconds: 86400
   concurrencyPolicy: Forbid
   successfulJobsHistoryLimit: 1
-  failedJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 1
   jobTemplate:
     spec:
       backoffLimit: 1
       activeDeadlineSeconds: 300
-      ttlSecondsAfterFinished: 1209600
+      ttlSecondsAfterFinished: 86400
       template:
         metadata:
           labels:
