@@ -93,6 +93,7 @@ jq -n --arg name "$name" --arg ns "$NAMESPACE" --arg image "$image" --arg repo "
        metadata: {labels: {"app.kubernetes.io/name": "factory-review-job", "app.kubernetes.io/part-of": "factory-review",
                            "factory.review/pr": $pr, "factory.review/head": $head}},
        spec: {restartPolicy: "Never", serviceAccountName: "review-job", automountServiceAccountToken: false,
+         imagePullSecrets: [{name: "factory-review-ghcr-pull"}],
          enableServiceLinks: false, hostNetwork: false, hostPID: false, hostIPC: false,
          # ndots:1 : le nom de la passerelle est résolu tel quel, sans essais par domaines de recherche que
          # la règle DNS exacte de la CiliumNetworkPolicy refuserait.

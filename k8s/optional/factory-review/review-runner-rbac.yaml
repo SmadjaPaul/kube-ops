@@ -1,7 +1,7 @@
 # PLT-676 : droits du runner, dans factory-review seulement. Il crée les ConfigMaps de paquet
 # (immuables) et les Jobs de revue, lit les pods et leurs journaux. Aucun droit sur les Secrets,
 # aucune suppression ni modification (ttlSecondsAfterFinished nettoie les Jobs). factory-review ne
-# contient qu'un Secret, la clé Agentgateway des revues : un Job créé ici ne peut monter rien d'autre.
+# contient deux Secrets : la clé Agentgateway des revues (seule lisible par un Job) et l'identifiant de tirage de l'image (kubelet seulement) : un Job créé ici ne peut monter rien d'autre.
 # Dans factory-review-control, seul droit de l'API : le registre des revues approuvées (ConfigMap factory-review-registry),
 # écrit par ce seul compte ; ses clés se lisent par volumes. Le dispatcher et agent-operator le lisent en lecture seule.
 apiVersion: rbac.authorization.k8s.io/v1

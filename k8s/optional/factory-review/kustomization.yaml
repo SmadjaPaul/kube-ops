@@ -11,3 +11,4 @@ resources:
   - networkpolicy.yaml
   - review-runner-cronjob.yaml
   - externalsecret.yaml
+  - externalsecret-ghcr-pull.yaml

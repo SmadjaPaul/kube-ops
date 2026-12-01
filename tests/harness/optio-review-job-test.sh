@@ -52,6 +52,7 @@ first=$(jq -r .metadata.name "$tmp/job.json")
 render same-name-other-nonce 0 --envelope "$(envelope '"nonce":"fedcba9876543210fedcba9876543210"')"
 [ "$(jq -r .metadata.name "$tmp/job.json")" = "$first" ] || fail "case=name-depends-on-nonce"
 render again 0 --envelope "$(envelope)"
+has "$pod.imagePullSecrets == [{\"name\": \"factory-review-ghcr-pull\"}]" image-pull-secret
 # Aucun jeton Kubernetes, aucun volume partagé ni secret ni hôte, restrictions de k8s/CLAUDE.md.
 has "$pod.automountServiceAccountToken == false and $pod.serviceAccountName == \"review-job\" and $pod.enableServiceLinks == false" sa
 has "$pod.hostNetwork == false and $pod.hostPID == false and $pod.hostIPC == false" host
@@ -186,6 +187,9 @@ admit admission-image fail "$C.image = \"docker.io/library/alpine:3\""
 admit admission-sidecar fail "$P.containers += [$P.containers[0] + {name: \"x\"}]"
 admit admission-init fail "$P.initContainers = [$C]"
 admit admission-command fail "$C.command = [\"sh\"]"
+admit admission-pull-secret-absent fail "del($P.imagePullSecrets)"
+admit admission-pull-secret-other fail "$P.imagePullSecrets = [{name: \"optio-ghcr-pull\"}]"
+admit admission-pull-secret-extra fail "$P.imagePullSecrets += [{name: \"factory-review-llm\"}]"
 admit admission-no-command fail "del($C.command)"
 admit admission-args fail "$C.args = [\"x\"]"
 admit admission-lifecycle fail "$C.lifecycle = {postStart: {exec: {command: [\"sh\"]}}}"

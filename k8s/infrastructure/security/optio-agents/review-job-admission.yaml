@@ -55,6 +55,10 @@ spec:
         has(variables.pod.automountServiceAccountToken) && variables.pod.automountServiceAccountToken == false
       message: "Un Job de revue utilise le ServiceAccount review-job, sans jeton monté."
     - expression: >-
+        has(variables.pod.imagePullSecrets) && size(variables.pod.imagePullSecrets) == 1 &&
+        variables.pod.imagePullSecrets[0].name == 'factory-review-ghcr-pull'
+      message: "Un Job de revue tire l'image avec le seul secret factory-review-ghcr-pull (kubelet, jamais monté)."
+    - expression: >-
         !has(variables.pod.nodeName) && !has(variables.pod.tolerations)
       message: "Un Job de revue ne choisit ni nodeName ni tolerations."
     - expression: >-
