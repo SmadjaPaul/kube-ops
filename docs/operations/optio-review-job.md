@@ -4,7 +4,7 @@ Option retenue pour isoler les revues Pi (étude : `docs/operations/optio-pi-iso
 revue tourne dans un Job neuf du namespace `factory-review`. Le pod a un seul conteneur, sans jeton
 Kubernetes ni GitHub et sans volume partagé ; il lit un paquet en lecture seule, lié au SHA. Le tout reste
 désactivé : Argo synchronise les manifestes (lot 5a), le CronJob est suspendu, aucun secret n'est créé à la
-main et `run` n'est pas câblé.
+main et `run` refuse sans Secret monté.
 
 ## Deux namespaces
 
@@ -24,8 +24,8 @@ main et `run` n'est pas câblé.
 | 3 | agent-harness : entrée `review-job.mjs` du rôle `pr-reviewer` dans l'image Pi existante (lit `/work`, écrit une ligne `FACTORY_REVIEW_VERDICT`) | agent-harness, lot PLT-672 |
 | 4 | clé Agentgateway des revues (générée dans le cluster, comme `optio-pi-key.yaml`) et entrée d'Agentgateway depuis `factory-review` | PR agentgateway, merge de Paul |
 | 5a | projet Argo `factory-review`, ApplicationSet, admission des Jobs ; CronJob suspendu (PLT-683) | merge de Paul |
-| 5 (reste) | enchaînement réel de `run` (jetons, API, signature) et épingle `RUNNER_COMMIT` | à faire, PR agent |
-| 5b | Secrets montés, relecteur dans `reviewers`, `suspend: false` | PR, gestes et merge de Paul |
+| 5b | enchaînement réel de `run` : `runCycle` (testé avec entrées-sorties factices) et `review-runner-io.mjs` (GitHub, Kubernetes, git, signature) ; refuse sans Secret monté | cette PR |
+| 5c | épingle `RUNNER_COMMIT` sur un commit contenant 5b, Secrets montés (`factory-review-github-app`, clé de rôle), relecteur dans `reviewers`, `suspend: false` | PR, gestes et merge de Paul |
 
 ## Job d'une revue (lot 1)
 

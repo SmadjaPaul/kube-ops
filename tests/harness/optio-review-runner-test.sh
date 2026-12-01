@@ -49,9 +49,13 @@ for check in '.[0].spec.suspend == true' '.[0].metadata.namespace == "factory-re
   jq -e "$check" "$tmp/cj.json" >/dev/null || fail "case=cronjob check=$check"
   cases=$((cases + 1))
 done
-# `run` n'est pas câblé : échec fermé, code 3.
-rc=0; node "$runner" run >/dev/null 2>&1 || rc=$?
-[ "$rc" -eq 3 ] || fail "case=run-not-wired rc=$rc"; cases=$((cases + 1))
+# `run` sans Secret monté : échec fermé, code 3, raison nommée (aucune valeur).
+rc=0; FACTORY_REVIEW_SECRET_ROOT="$tmp/no-secrets" node "$runner" run >"$tmp/out" 2>"$tmp/err" || rc=$?
+[ "$rc" -eq 3 ] || fail "case=run-no-secret rc=$rc"
+grep -q 'MISSING_SECRET' "$tmp/err" || fail "case=run-no-secret-reason"; cases=$((cases + 1))
+# `run` enchaîné avec des entrées-sorties factices : publication seulement après preuve, refus sinon.
+cycle=$(node "$repo_root/tests/harness/review-runner-cycle.mjs" "$repo_root") || fail "case=cycle $cycle"
+case "$cycle" in REVIEW_RUNNER_CYCLE=PASS*) cases=$((cases + 7)) ;; *) fail "case=cycle out=$cycle" ;; esac
 
 # 1. plan.
 H=1111111111111111111111111111111111111111

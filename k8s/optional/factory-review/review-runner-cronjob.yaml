@@ -3,7 +3,7 @@
 # plus, pour le seul Role review-runner de factory-review. ndots:1 : noms résolus tels quels, comme
 # l'exigent les règles DNS exactes de la CiliumNetworkPolicy. Les scripts viennent d'un commit épinglé
 # du dépôt public (RUNNER_COMMIT), jamais d'une branche. Aucun Secret monté : la clé de l'App relecteur et la clé
-# Ed25519 seront montées par la PR d'activation (lot 5) ; d'ici là, `run` refuse (code 3).
+# Ed25519 seront montées par la PR d'activation (lot 5c) ; d'ici là, `run` (câblé au lot 5b) refuse (code 3).
 # Image : pi.image de scripts/optio/pi-release.json (aucun nouveau runtime), vérifiée par le test.
 apiVersion: batch/v1
 kind: CronJob
@@ -60,7 +60,7 @@ spec:
             - name: fetch-scripts
               image: ghcr.io/smadjapaul/factory-optio-pi@sha256:1364fd0b334d414849e9bd8114300d8a846af18d98eca9c0dc1d66f7e3668ff0
               # Commit épinglé, jamais une branche : un merge sur main ne s'exécute pas avec les clés du runner
-              # avant qu'une PR ne déplace cette épingle. Le lot 5 la place sur un commit qui contient le runner.
+              # avant qu'une PR ne déplace cette épingle. Le lot 5c la place sur un commit qui contient le runner câblé (5b).
               command:
                 - sh
                 - -c
