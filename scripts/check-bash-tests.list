@@ -22,6 +22,9 @@ tests/harness/invoice-backup-test.sh
 tests/harness/invoice-mysql-drill-version-contract-test.sh
 tests/harness/restic-backup-contract-test.sh
 tests/harness/polyfin-backup-coverage-contract-test.sh
+# PRD-141 : le Backup ponctuel de pré-bump 0.89.2 ne doit plus etre rendu par la
+# Kustomization de Polyfin ; le point de retour est le magasin d'objets R2.
+tests/harness/polyfin-pre-bump-backup-retirement-contract-test.sh
 tests/harness/aiostreams-staged-contract-test.sh
 tests/harness/fleet-public-route-contract-test.sh
 tests/harness/fleet-mysql-backup-precheck-test.sh
