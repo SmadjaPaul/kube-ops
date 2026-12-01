@@ -24,9 +24,10 @@ k() { kro "$@"; }
 # `get --raw=/version` is outside the kubectl-ro.sh raw allowlist: use the `version` verb.
 k version -o json | jq '.serverVersion' >"$WORK/version.json"
 k get applications.argoproj.io -n argocd -o json >"$WORK/apps.json"
-k get deploy,sts,ds,cronjob -A -o json >"$WORK/workloads.json"
-k get pods -A -o json >"$WORK/pods.json"
-k get pvc -A -o json >"$WORK/pvc.json"
+# PLT-693 : ressources de `view` lues namespace par namespace, optio exclu (kro-each-ns.sh).
+kro_each_ns deploy,sts,ds,cronjob >"$WORK/workloads.json"
+kro_each_ns pods >"$WORK/pods.json"
+kro_each_ns pvc >"$WORK/pvc.json"
 k get clusters.postgresql.cnpg.io -A -o json >"$WORK/cnpg.json"
 k get httproute -A -o json >"$WORK/routes.json"
 k get externalsecret -A -o json >"$WORK/es.json" 2>/dev/null || echo '{"items":[]}' >"$WORK/es.json"

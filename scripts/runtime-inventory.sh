@@ -11,8 +11,8 @@ kro_session_begin "$tmp" # one preflight for all reads
 kro get applications.argoproj.io -n argocd -o json >"$tmp/apps.json"
 kro get gateways.gateway.networking.k8s.io -A -o json >"$tmp/gateways.json"
 kro get httproutes.gateway.networking.k8s.io -A -o json >"$tmp/routes.json"
-kro get pods -A -o json >"$tmp/pods.json"
-kro get pvc -A -o json >"$tmp/pvcs.json"
+kro_each_ns pods >"$tmp/pods.json" # PLT-693 : sans view cluster-wide, optio exclu
+kro_each_ns pvc >"$tmp/pvcs.json"
 kro get externalsecrets.external-secrets.io -A -o json >"$tmp/eso.json" 2>/dev/null || printf '{"items":[]}' >"$tmp/eso.json"
 kro get clusters.postgresql.cnpg.io -A -o json >"$tmp/cnpg.json" 2>/dev/null || printf '{"items":[]}' >"$tmp/cnpg.json"
 
