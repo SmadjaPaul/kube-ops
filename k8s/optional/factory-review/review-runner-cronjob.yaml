@@ -79,7 +79,7 @@ spec:
                   test "$(git rev-parse HEAD)" = "$RUNNER_COMMIT"
               env:
                 - {name: HOME, value: /tmp}
-                - {name: RUNNER_COMMIT, value: "5b5de2f507dea929c1a6713c9f8281dc433c26b5"}
+                - {name: RUNNER_COMMIT, value: "113fe7052fbaabfc4ef4ed3f590663a5abad7c2f"}
               securityContext: &csc
                 allowPrivilegeEscalation: false
                 readOnlyRootFilesystem: true
