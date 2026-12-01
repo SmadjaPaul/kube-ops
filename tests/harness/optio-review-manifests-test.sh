@@ -238,10 +238,12 @@ has '[.[] | select(.kind == "CiliumNetworkPolicy" and .metadata.namespace == "fa
 
 # PLT-683 : le projet Argo `infrastructure` autorise `factory-review-control` mais pas ses types. Seuls le Role et le
 # RoleBinding `agent-operator-cronjob-run` (Job manuel du relecteur) peuvent y être déployés depuis k8s/infrastructure.
-infra_hits=$( (cd "$repo_root" && find k8s/infrastructure -name '*.yaml' -print0 |
-  xargs -0 yq -N 'select(.metadata.namespace == "factory-review-control") | .kind + "/" + .metadata.name' 2>/dev/null) | sort | tr '\n' ' ' || true)
-[ "$infra_hits" = "Role/agent-operator-cronjob-run RoleBinding/agent-operator-cronjob-run " ] ||
-  fail "case=infra-factory-review-control hits=$infra_hits"
+infra_files=$( (cd "$repo_root" && grep -rl 'factory-review-control' k8s/infrastructure || true) | LC_ALL=C sort | tr '\n' ' ')
+[ "$infra_files" = "k8s/infrastructure/security/agent-operator/cronjob-run-infra.yaml k8s/infrastructure/security/agent-operator/validatingadmissionpolicy.yaml " ] ||
+  fail "case=infra-factory-review-control files=$infra_files"
+# Dans cronjob-run-infra.yaml, seuls des Role et RoleBinding (le VAP est un objet de cluster nommé par admitted-refs).
+infra_kinds=$(grep -h '^kind:' "$repo_root/k8s/infrastructure/security/agent-operator/cronjob-run-infra.yaml" | LC_ALL=C sort -u | tr '\n' ' ')
+[ "$infra_kinds" = "kind: Role kind: RoleBinding " ] || fail "case=infra-run-infra-kinds kinds=$infra_kinds"
 cases=$((cases + 1))
 
 echo "OPTIO_REVIEW_MANIFESTS=PASS cases=$cases"
