@@ -79,10 +79,12 @@ MAX_TICKET_ATTEMPTS = 2
 MAX_TICKET_TASKS = 6
 QUOTA_ERROR = re.compile(r"usage limit|(?:^|[^0-9A-Za-z])429(?:[^0-9A-Za-z]|$)", re.I)
 # PLT-680 : the Pi runner cuts a session on the closed cause « rate_limited: gateway 429 ».
-# It is a quota failure like the Claude Code one : same delay, same ceiling. The runner
-# writes it after « Agent stderr » : the cause is read in the whole message, the end of
-# stderr is never read.
-PI_QUOTA_CAUSE = re.compile(r"rate_limited: gateway 429", re.I)
+# It is a quota failure like the Claude Code one : same delay, same ceiling. It is read only
+# at the head of the message (Optio keeps the runner cause) or on the last non-empty line,
+# written by the runner. The rest of stderr is untrusted : a grep may print the same text.
+PI_QUOTA_CAUSE = re.compile(r"rate_limited: gateway 429")
+PI_QUOTA_HEAD = re.compile(r"\s*rate_limited: gateway 429")
+PI_QUOTA_LINE = re.compile(r"\s*(?:Pi run aborted: )?rate_limited: gateway 429\b")
 NO_PR_CAUSE = "agent arrêté sans PR"
 QUOTA_CAUSE = "quota du modèle (429)"
 # The cause is a category, never a log excerpt: the task logs are untrusted and may hold a value.
@@ -230,10 +232,27 @@ def order_key(issue):
             -unblocks(issue), issue.get("createdAt") or "", issue["identifier"])
 
 
+def pi_quota(message):
+    """True when the runner itself reports the Pi quota cause (PLT-680)."""
+    if PI_QUOTA_HEAD.match(message.split("Agent stderr")[0]):
+        return True
+    lines = [line for line in message.split("\n") if line.strip()]
+    if not lines:
+        return False
+    if PI_QUOTA_LINE.match(lines[-1]):
+        return True
+    try:
+        event = json.loads(lines[-1])
+    except ValueError:
+        return False
+    return (isinstance(event, dict) and event.get("event") == "pi_runner_error"
+            and PI_QUOTA_LINE.match(str(event.get("message") or "")) is not None)
+
+
 def quota_failure(task):
     """True when the task failed on a model quota : the Claude Code text, or the Pi cause (PLT-680)."""
     message = str(task.get("errorMessage") or "")
-    return bool(QUOTA_ERROR.search(message.split("Agent stderr")[0]) or PI_QUOTA_CAUSE.search(message))
+    return bool(QUOTA_ERROR.search(message.split("Agent stderr")[0])) or pi_quota(message)
 
 
 def trusted_cause(task):
@@ -241,7 +260,10 @@ def trusted_cause(task):
     the runner wrote it after « Agent stderr » (PLT-680). The end of stderr is never read."""
     message = str(task.get("errorMessage") or "")
     head = message.split("Agent stderr")[0][:300]
-    return head + (" " + PI_QUOTA_CAUSE.pattern if PI_QUOTA_CAUSE.search(message) else "")
+    if not pi_quota(message):
+        return head
+    separator = " " if not head or head.endswith("\n") else "\n "
+    return head + separator + PI_QUOTA_CAUSE.pattern
 
 
 def failure_cause(task):

@@ -1422,6 +1422,37 @@ check_quota quota-pi-long-noise 1 0
 no_quota_skip
 cases=$((cases + 1))
 
+# PLT-680 : la cause Pi n'est lue qu'en tête du message ou sur la dernière ligne de stderr.
+# Un grep ou un test qui l'affiche avant un autre échec ne bloque pas la file.
+noise="scripts/optio/dispatch.sh:readonly PI_QUOTA_CAUSE='rate_limited: gateway 429'
+rate_limited: gateway 429 (usage limit)
+{\"event\":\"pi_runner_error\",\"message\":\"rate_limited: gateway 429 (usage limit)\"}"
+for last in 'error: test failed' '{"event":"pi_runner_error","message":"Pi run did not complete"}'; do
+  dir="$(quota_case "quota-pi-echo-$cases" 300)"
+  jq --arg m "Pi run aborted
+
+Agent stderr (last 8 KB):
+$noise
+$last" '.[0].agentType = "pi" | .[0].errorMessage = $m' "$dir/optio-tasks.json" >"$dir/tasks.tmp"
+  mv "$dir/tasks.tmp" "$dir/optio-tasks.json"
+  check_quota "quota-pi-echo $last" 1 0
+  no_quota_skip
+  cases=$((cases + 1))
+done
+# Formes réelles : errorMessage égal à la cause (Optio la garde) ou dernière ligne structurée.
+for message in 'rate_limited: gateway 429 (usage limit)' 'Pi run aborted
+
+Agent stderr (last 8 KB):
+{"event":"pi_runner_error","message":"rate_limited: gateway 429 (usage limit)"}
+'; do
+  dir="$(quota_case "quota-pi-real-$cases" 300)"
+  jq --arg m "$message" '.[0].agentType = "pi" | .[0].errorMessage = $m' "$dir/optio-tasks.json" >"$dir/tasks.tmp"
+  mv "$dir/tasks.tmp" "$dir/optio-tasks.json"
+  check_quota quota-pi-real 0 0
+  quota_skip "quota du modèle vide"
+  cases=$((cases + 1))
+done
+
 # --- 19. PLT-560 : reprises de PR, clôtures, pannes de pod, appels GitHub -----
 
 # add_route <dossier> <fragment> <fichier> : la route passe devant les autres.

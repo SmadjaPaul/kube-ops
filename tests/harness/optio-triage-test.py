@@ -780,6 +780,19 @@ class TriageTest(unittest.TestCase):
         self.assertFalse(triage.quota_failure({"errorMessage": noise}))
         self.assertNotIn("SECRET", triage.trusted_cause({"errorMessage": noise}))
 
+    def test_pi_quota_cause_echoed_in_stderr_is_not_a_quota_failure(self):
+        # PLT-680: only the head of the message or the last stderr line carries the runner cause.
+        echo = ("Pi run aborted\n\nAgent stderr (last 8 KB):\n"
+                "scripts/optio/dispatch.sh:readonly PI_QUOTA_CAUSE='rate_limited: gateway 429'\n"
+                "rate_limited: gateway 429 (usage limit)\n")
+        for last in ("error: test failed", '{"event":"pi_runner_error","message":"Pi run did not complete"}', "[1]", "{"):
+            task = {"errorMessage": echo + last}
+            self.assertFalse(triage.quota_failure(task), last)
+            self.assertNotIn("rate_limited", triage.trusted_cause(task))
+        for real in ("rate_limited: gateway 429 (usage limit)",
+                     echo + '{"event":"pi_runner_error","message":"rate_limited: gateway 429 (usage limit)"}\n'):
+            self.assertTrue(triage.quota_failure({"errorMessage": real}), real)
+
     def test_claude_failure_keeps_the_dispatch_retry_and_no_new_attempt_note(self):
         world = World([issue("PLT-1", labels=["wip:optio"])], tasks=[self.dead("PLT-1", 1, "failed", agent="claude-code")])
         self.run_pass(world)

@@ -178,9 +178,9 @@ un quota vide. Le dispatch déduit l'état du quota de `GET /api/tasks`, sans ap
 réseau de plus.
 
 **Signal** : une tâche `failed` dont `errorMessage` contient `usage limit` ou `rejected (429)` avant `Agent stderr`,
-ou la cause du runner Pi `rate_limited: gateway 429` (PLT-680), lue dans le message entier : le runner l'écrit
-après `Agent stderr`, la fin de stderr n'est jamais lue. La date est `completedAt` (repli `updatedAt`). La plus
-récente compte.
+ou la cause du runner Pi `rate_limited: gateway 429` (PLT-680), en tête du message ou au début de sa dernière ligne non
+vide (événement `pi_runner_error` du runner). La même chaîne ailleurs dans stderr ne compte pas. La date est
+`completedAt` (repli `updatedAt`). La plus récente compte.
 
 | Âge du dernier échec | Effet |
 |---|---|
