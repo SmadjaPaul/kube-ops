@@ -15,6 +15,7 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { signEnvelope } from "./role-envelope.mjs";
+import { mergeRegistry, reviewScope } from "./review-runner-lib.mjs";
 
 export class MissingSecret extends Error {}
 
@@ -22,6 +23,8 @@ const ROOT = "/var/run/secrets/factory-review";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const GITHUB = "https://api.github.com";
 const NS = "factory-review";
+const CONTROL_NS = "factory-review-control";
+const REGISTRY = "factory-review-registry";
 const WAIT_MS = 600 * 1000;
 const POLL_MS = 10 * 1000;
 const GITHUB_TIMEOUT_MS = 30 * 1000;
@@ -98,7 +101,24 @@ function kubeClient(k8sDir) {
     req.end(body ? JSON.stringify(body) : undefined);
   });
   const json = async (...args) => JSON.parse(await call(...args));
+  const cmUrl = `/api/v1/namespaces/${CONTROL_NS}/configmaps`;
   return {
+    // Registre : lecture, puis création ou remplacement avec resourceVersion (409 = quelqu'un a écrit entre-temps : on relit).
+    async updateRegistry(change) {
+      for (let attempt = 0; attempt < 4; attempt++) {
+        let current = null;
+        try { current = await json("GET", `${cmUrl}/${REGISTRY}`); } catch (error) { if (!/-> 404$/.test(error.message)) throw error; }
+        const entries = current?.data?.["registry.json"] ? JSON.parse(current.data["registry.json"]) : [];
+        const body = { apiVersion: "v1", kind: "ConfigMap",
+          metadata: { name: REGISTRY, namespace: CONTROL_NS, labels: { "app.kubernetes.io/part-of": "factory-review" },
+            ...(current ? { resourceVersion: current.metadata.resourceVersion } : {}) },
+          data: { "registry.json": JSON.stringify(change(entries)) } };
+        try {
+          return await (current ? json("PUT", `${cmUrl}/${REGISTRY}`, body) : json("POST", cmUrl, body));
+        } catch (error) { if (!/-> 409$/.test(error.message)) throw error; }
+      }
+      throw new Error("registry: conflits répétés");
+    },
     listJobs: () => json("GET", `/apis/batch/v1/namespaces/${NS}/jobs`),
     createConfigMap: (cm) => json("POST", `/api/v1/namespaces/${NS}/configmaps`, cm),
     getConfigMap: (name) => json("GET", `/api/v1/namespaces/${NS}/configmaps/${encodeURIComponent(name)}`),
@@ -161,7 +181,7 @@ export function buildDeps(env = process.env) {
       base_ref: pr.base.ref, draft: pr.draft, head_sha: pr.head.sha, merge_base: compare.merge_base_commit?.sha, checks_green: green };
   }
   const openPrs = async (repo) => (await ghPages(`/repos/${repo}/pulls?state=open`, await readToken(repo)))
-    .filter((pr) => pr.head.ref.startsWith(policy.branch_prefix));
+    .filter((pr) => reviewScope(policy).prefixes.some((prefix) => pr.head.ref.startsWith(prefix)));
 
   const reviewers = new Set((policy.reviewers || []).map((login) => String(login).toLowerCase()));
 
@@ -173,6 +193,7 @@ export function buildDeps(env = process.env) {
   return {
     now, release, policy, keys, max: 1,
     kube,
+    registry: { record: (entry) => kube.updateRegistry((entries) => mergeRegistry(entries, entry, now())) },
     github: {
       async candidates() {
         const out = [];

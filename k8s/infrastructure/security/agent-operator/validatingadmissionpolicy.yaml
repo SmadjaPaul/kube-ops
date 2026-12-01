@@ -303,6 +303,23 @@ spec:
         variables.cronLabels.all(k, k in variables.jobLabels && variables.jobLabels[k] == variables.cronLabels[k]))
       reason: Forbidden
       message: "agent-operator : Job manuel dont les labels de pod diffèrent du CronJob"
+    # Bornes du Job manuel : un seul pod, une seule exécution, mêmes limites de temps et de reprise que le CronJob de Git.
+    - expression: >-
+        !variables.isRun ||
+        ((!has(object.spec.parallelism) || object.spec.parallelism == 1) &&
+        (!has(object.spec.completions) || object.spec.completions == 1))
+      reason: Forbidden
+      message: "agent-operator : Job manuel avec parallelism ou completions différents de 1"
+    - expression: >-
+        !variables.isRun ||
+        ((has(object.spec.backoffLimit) ? object.spec.backoffLimit : 6) ==
+        (has(params.spec.jobTemplate.spec.backoffLimit) ? params.spec.jobTemplate.spec.backoffLimit : 6) &&
+        (has(object.spec.activeDeadlineSeconds) ? object.spec.activeDeadlineSeconds : -1) ==
+        (has(params.spec.jobTemplate.spec.activeDeadlineSeconds) ? params.spec.jobTemplate.spec.activeDeadlineSeconds : -1) &&
+        (has(object.spec.ttlSecondsAfterFinished) ? object.spec.ttlSecondsAfterFinished : -1) ==
+        (has(params.spec.jobTemplate.spec.ttlSecondsAfterFinished) ? params.spec.jobTemplate.spec.ttlSecondsAfterFinished : -1))
+      reason: Forbidden
+      message: "agent-operator : Job manuel dont backoffLimit, activeDeadlineSeconds ou ttlSecondsAfterFinished diffèrent du CronJob"
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding

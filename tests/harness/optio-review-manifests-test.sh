@@ -114,6 +114,11 @@ admitted_refs() {
   for v in factory-review factory-review factory-review factory-review-control factory-review factory-review-control; do
     echo "$proj: $v"
   done
+  # PLT-683 : Job manuel du CronJob review-runner (identité agent-operator), voir cronjob-run.tsv.
+  local ao='./k8s/infrastructure/security/agent-operator'
+  for v in factory-review-control factory-review-control; do echo "$ao/cronjob-run-infra.yaml: $v"; done
+  for v in factory-review-control factory-review-control; do echo "$ao/validatingadmissionpolicy.yaml: $v"; done
+  echo "$ao/validatingadmissionpolicy.yaml: ['factory-review-control/review-runner', 'home-assistant/ha-agent-mcp-smoke', 'home-assistant/ha-agent-music-smoke', 'home-assistant/ha-mcp-token-rotate', 'music-assistant/ma-reconcile-apply', 'music-assistant/ma-reconcile-plan', 'music-assistant/ma-sync', 'velero/ha-restore-drill']"
   for v in factory-review-job-guard factory-review-job-guard factory-review-job-guard factory-review; do echo "$vap: $v"; done
   yq -r 'select(.kind == "ValidatingAdmissionPolicy") | .spec.validations[] | (.expression, .message)
     | select(. != null) | select(contains("factory-review")) | sub("\n"; " ")' "$repo_root/${vap#./}" |
@@ -210,11 +215,13 @@ has '[.[] | select(.kind == "Namespace") | .metadata.name] | sort == ["factory-r
 # Comptes de service : aucun jeton monté par défaut.
 has '[.[] | select(.kind == "ServiceAccount") | .automountServiceAccountToken] | all(. == false)' sa-no-token
 # Runner : droits bornés dans factory-review, aucun sur les Secrets, aucune suppression ni modification.
-has '[.[] | select(.kind == "Role")] | length == 1 and .[0].metadata.namespace == "factory-review"' one-role
+has '[.[] | select(.kind == "Role")] | length == 2 and ([.[].metadata.namespace] | sort == ["factory-review", "factory-review-control"])' two-roles
 has '[.[] | select(.kind == "Role") | .rules[] | .resources[]] | index("secrets") == null' no-secrets
-has '[.[] | select(.kind == "Role") | .rules[] | .verbs[]] | all(IN("create", "get", "list", "watch"))' verbs
+has '[.[] | select(.kind == "Role" and .metadata.namespace == "factory-review") | .rules[] | .verbs[]] | all(IN("create", "get", "list", "watch"))' verbs
+# Registre : seul droit du runner dans factory-review-control, limité à une ConfigMap nommée (create sans nom, update nommé).
+has '[.[] | select(.kind == "Role" and .metadata.namespace == "factory-review-control") | .rules] == [[{"apiGroups": [""], "resources": ["configmaps"], "verbs": ["create"]}, {"apiGroups": [""], "resources": ["configmaps"], "resourceNames": ["factory-review-registry"], "verbs": ["get", "update"]}]]' registry-role
 has '[.[] | select(.kind == "Role") | .rules[] | select(.resources | index("pods/log")) | .verbs] == [["get"]]' pods-log
-has '[.[] | select(.kind == "RoleBinding") | .subjects] == [[{"kind": "ServiceAccount", "name": "review-runner", "namespace": "factory-review-control"}]]' binding
+has '[.[] | select(.kind == "RoleBinding") | .subjects] == [[{"kind": "ServiceAccount", "name": "review-runner", "namespace": "factory-review-control"}], [{"kind": "ServiceAccount", "name": "review-runner", "namespace": "factory-review-control"}]]' binding
 # Réseau : refus par défaut dans les deux namespaces ; pods de revue vers DNS et Agentgateway seulement.
 has '[.[] | select(.kind == "CiliumNetworkPolicy") | select(.spec.endpointSelector == {}) | .metadata.namespace] | sort == ["factory-review", "factory-review-control"]' default-deny
 has '[.[] | select(.kind == "CiliumNetworkPolicy" and .metadata.namespace == "factory-review") | .spec.egress[]

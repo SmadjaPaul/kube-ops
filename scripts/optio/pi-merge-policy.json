@@ -6,6 +6,10 @@
   "merge_method": "squash",
   "workers": ["homelab-optio-factory[bot]"],
   "reviewers": ["homelab-optio-reviewer[bot]"],
+  "review_scope": {
+    "authors": ["SmadjaPaul"],
+    "branch_prefixes": ["claude/"]
+  },
   "scope_repos": ["kube-ops", "agent-harness"],
   "required_checks": {
     "agent-harness": [

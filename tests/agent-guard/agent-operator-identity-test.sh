@@ -157,10 +157,14 @@ check "policy cronjob-run : Fail, paramètre CronJob, CREATE de jobs, identité 
   "[\"Fail\",\"batch/v1\",\"CronJob\",[\"CREATE\"],[\"jobs\"],\"request.userInfo.username == 'system:serviceaccount:agent-operator:agent-operator'\"]"
 for frag in 'object.spec.template.spec == params.spec.jobTemplate.spec.template.spec' 'object.spec.manualSelector' \
   'variables.jobAnnotations == variables.cronAnnotations' 'variables.cronLabels.all(k, k in variables.jobLabels' \
-  "matches('^' + params.metadata.name + '-manual-[0-9]{14}\$')"; do
+  "matches('^' + params.metadata.name + '-manual-[0-9]{14}\$')" \
+  'object.spec.parallelism == 1' 'object.spec.completions == 1' \
+  'object.spec.backoffLimit' 'params.spec.jobTemplate.spec.backoffLimit' \
+  'object.spec.activeDeadlineSeconds' 'params.spec.jobTemplate.spec.activeDeadlineSeconds' \
+  'object.spec.ttlSecondsAfterFinished' 'params.spec.jobTemplate.spec.ttlSecondsAfterFinished'; do
   yq -N "$CP | .spec" "$VAP" | grep -qF "$frag" || ko "policy cronjob-run sans contrôle '$frag'"
 done
-ok "policy cronjob-run : pod spec, labels, annotations et manualSelector contrôlés"
+ok "policy cronjob-run : pod spec, labels, annotations, manualSelector, parallelism, completions, reprise et délais contrôlés"
 check "garde : manualRun limité à la création d'un Job nommé <cronjob>-manual-<14 chiffres>" \
   grep -qF "request.operation == 'CREATE' && variables.target == 'batch/jobs' &&" "$VAP"
 check "garde : manualRun utilisé seulement par la règle de namespace et l'exemption de création" \

@@ -1,0 +1,41 @@
+// PLT-683 : fonctions pures partagées par review-runner.mjs et review-runner-io.mjs (module sans top-level await,
+// pour éviter un import circulaire).
+import crypto from "node:crypto";
+const sha256 = (value) => crypto.createHash("sha256").update(value, "utf8").digest("hex");
+
+// Nom du Job de revue : identique à review-job-render.sh. Verrou de déduplication : un seul Job par
+// (dépôt, PR, tête), le serveur répond 409 à toute seconde création, d'où qu'elle vienne (CronJob ou Job manuel).
+export function reviewJobName(repo, number, head) {
+  return `review-${number}-${String(head).slice(0, 12)}-${sha256(String(repo).toLowerCase()).slice(0, 8)}`;
+}
+
+// Auteurs et préfixes de branche admis à la revue : les workers de la Factory (branche branch_prefix), plus la
+// liste explicite `review_scope` de la politique (qualification du relecteur sur des PR existantes). La liste
+// n'élargit que la revue : pi-merge.sh continue d'exiger un worker pour tout merge.
+export function reviewScope(policy) {
+  const extra = policy.review_scope || {};
+  const authors = [...policy.workers, ...(extra.authors || [])].map((login) => String(login).toLowerCase());
+  const prefixes = [policy.branch_prefix, ...(extra.branch_prefixes || [])].filter((p) => typeof p === "string" && p);
+  return { authors: new Set(authors), prefixes };
+}
+
+// 5. Registre des revues approuvées, écrit par le runner seul après publication (ConfigMap
+//    factory-review-registry de factory-review-control). Lu par le dispatcher (dispatch.sh --pi-merge-registry).
+//    Format : tableau JSON, un objet par revue, champs tous obligatoires :
+//    {repo (nom court), pr, head, base_sha, review_task_id, envelope_sha256, envelope_nonce, expires_at (ISO, Z)}.
+export const REGISTRY_TTL_S = 6 * 3600;
+export function registryEntry({ repo, number, head, mergeBase, jobName, envelope, now }) {
+  const body = String(envelope).match(/^FACTORY_ROLE_ENVELOPE=v1\.([A-Za-z0-9_-]+)\./)?.[1];
+  if (!body) throw new Error("envelope malformed");
+  const nonce = JSON.parse(Buffer.from(body, "base64url").toString("utf8")).nonce;
+  return { repo: String(repo).split("/").pop().toLowerCase(), pr: number, head, base_sha: mergeBase, review_task_id: jobName,
+    envelope_sha256: sha256(envelope), envelope_nonce: nonce,
+    expires_at: new Date((now + REGISTRY_TTL_S) * 1000).toISOString().replace(/\.\d{3}Z$/, "Z") };
+}
+// Fusion : retire les entrées expirées et l'ancienne entrée de la même (repo, PR, tête), ajoute la nouvelle.
+export function mergeRegistry(entries, entry, now) {
+  const live = (Array.isArray(entries) ? entries : []).filter((e) => Date.parse(e.expires_at) > now * 1000 &&
+    !(e.repo === entry.repo && e.pr === entry.pr && e.head === entry.head));
+  return [...live, entry];
+}
+
