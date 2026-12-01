@@ -50,13 +50,13 @@ data:
     llm:
       gateways: default
       policies:
-        # PLT-607: an Optio task labelled agent:opus picks the `optio-frontier` key as its Claude Code
-        # credential (Optio sets ANTHROPIC_API_KEY, sent as `x-api-key`) while the private connection
-        # still sends the `optio` key as bearer. The `x-api-key` header wins when present; every other
-        # consumer keeps the bearer. An expression location removes nothing from the request, so the
-        # transformation drops both client credentials before the provider credential is attached
-        # (proven locally on the production image, 2026-11-30: provider auth intact, no client key
-        # upstream). Rollback: remove `location` and `transformations` together.
+        # PLT-607: a task that picks the `optio-frontier` key sends it as `x-api-key` (pod secret
+        # ANTHROPIC_CUSTOM_HEADERS) while the private connection still sends the `optio` key as
+        # bearer. The `x-api-key` header wins when present; every other consumer keeps the bearer.
+        # An expression location removes nothing from the request, so the transformation drops both
+        # client credentials before the provider credential is attached (proven locally on the
+        # production image, 2026-11-30: provider auth intact, no client key upstream). Rollback:
+        # remove `location` and `transformations` together.
         transformations:
           request:
             remove: [authorization, x-api-key]
