@@ -24,7 +24,7 @@ fi
 jq -e '. == {schema: 1,
   immediate: ["security_violation", "quota_unrecognized", "quality_regression"],
   functional: ["no_pr", "functional_failure"], neutral: ["quota", "infra", "cancelled"],
-  success: ["success"], success_sources: ["pi-merge", "owner-merge"],
+  success: ["success"], success_sources: ["pi-merge", "owner-merge", "optio-merged"],
   consecutive_failures: 2, window: {size: 10, max_failures: 5}, lift_by: ["SmadjaPaul"]}' \
   "$policy" >/dev/null || fail "reason=shipped_policy"
 

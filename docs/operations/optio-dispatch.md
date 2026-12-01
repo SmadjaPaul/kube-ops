@@ -540,3 +540,15 @@ d'orchestration sont indépendants : le premier peut rester en place.
 
 Preuve STATIC : script et tests relus, `shellcheck` propre, test `bash tests/harness/optio-dispatch-test.sh`
 vert. Aucun appel réseau, aucun accès cluster, aucun travail Optio créé par cette preuve.
+
+## Coupe-circuit, décision de merge et vérification sur Pi (PLT-691, PLT-676, PLT-684)
+
+- `--pi-breaker-dir DIR` : dossier de `pi-breaker.sh`, de sa politique et de `pi-breaker-lifts.json` (défaut :
+  dossier du script, sinon `main`). Les dépôts suspendus quittent l'admission Pi du passage ; le champ
+  `pi_breaker` du compte rendu les liste. Détail : [optio-pi-breaker.md](optio-pi-breaker.md).
+- `--pi-merge-registry FILE` : registre des revues, décisions `pi-merge.sh` en essai dans `pi_merge`.
+  Détail : [optio-pi-merge.md](optio-pi-merge.md).
+- Une vérification RUNTIME dont la PR est celle d'un dépôt admis sur Pi (et non suspendu) devient une tâche Pi
+  dans ce dépôt, `role: post-merge-verifier`, première ligne du prompt `Rôle Pi : post-merge-verifier (lecture
+  seule)`. Seulement si `pi.roles` de la release contient `post-merge-verifier` (absent aujourd'hui : la vérification
+  reste sur Claude Code) et si la PR est du même propriétaire que le dépôt principal. RUNTIME non prouvé.
