@@ -48,6 +48,14 @@
 # monitoring/loki:3100). The API-side RBAC decides whether the identity may do it.
 # Query strings must be percent-encoded (PromQL/LogQL).
 #
+# PLT-693 : the pods and statefulsets of the namespace optio carry the key
+# OPTIO_CREDENTIAL_SECRET as a literal value (Optio 0.26.4): reading it gives the
+# secret that opens Optio's internal credential endpoint, hence a GitHub token in
+# write for the repo. So, in that namespace (or with --all-namespaces), the workload
+# reads that can return a value are refused, and `-o json` is returned without any
+# environment value (filter scripts/lib/optio-env-strip.jq : names and valueFrom
+# references stay readable). The table and `-o name` carry no value.
+#
 # Hubble flows (PRD-88, homelab only): `hubble status` or `hubble observe` with the
 # filters of HUBBLE_VALUE_FLAGS / HUBBLE_BOOL_FLAGS only (--last <= 1000, no
 # --follow, --all, --server, TLS, --port-forward or config flag). The wrapper opens
@@ -265,6 +273,67 @@ if [ "$verb" = get ] && [ "$secret_ref" = 1 ] && [ "$output_flag" = 1 ]; then
   refuse "contenu d'un Secret (get secret avec -o/--output) ; utiliser 'get secret' sans -o ou 'describe secret' (tailles seulement)"
 fi
 
+# --- PLT-693 : le namespace optio porte la clé OPTIO_CREDENTIAL_SECRET en valeur
+# littérale dans la spécification de ses pods (Optio 0.26.4, POD_ENV_KEYS) : la lire
+# donne le secret qui ouvre le point d'entrée interne d'Optio, donc un jeton GitHub
+# en écriture sur le dépôt. Ce chemin est le chemin de lecture des agents : aucune
+# valeur d'environnement du namespace optio n'en sort (noms et références valueFrom
+# lisibles, JSON nettoyé par le filtre jq). Le droit RBAC cluster-wide du rôle `view`
+# reste le premier niveau (résiduel dans docs/operations/optio-credential-secret.md).
+OPTIO_SECRET_NAMESPACE=optio
+OPTIO_ENV_STRIP_FILTER="$HERE/lib/optio-env-strip.jq"
+optio_res=""; optio_ns=""; optio_out=""; optio_all=0; optio_next=""
+for arg in ${filter_args[@]+"${filter_args[@]}"}; do
+  case "$optio_next" in
+    ns) optio_ns=$arg; optio_next=""; continue ;;
+    out) optio_out=$arg; optio_next=""; continue ;;
+  esac
+  case "$arg" in
+    -n|--namespace) optio_next=ns ;;
+    -n=*|--namespace=*) optio_ns=${arg#*=} ;;
+    -n?*) optio_ns=${arg#-n} ;;
+    -A|--all-namespaces) optio_all=1 ;;
+    -o|--output) optio_next=out ;;
+    -o=*|--output=*) optio_out=${arg#*=} ;;
+    -o?*) optio_out=${arg#-o} ;;
+    -*) ;;
+    *) [ -n "$optio_res" ] || optio_res=$arg ;;
+  esac
+done
+optio_scope=0
+[ "$optio_ns" = "$OPTIO_SECRET_NAMESPACE" ] && optio_scope=1
+[ "$optio_all" = 1 ] && optio_scope=1
+optio_spec=0
+for candidate in ${optio_res//,/ }; do
+  case "${candidate%%/*}" in
+    pod|pods|po|statefulset|statefulsets|sts) optio_spec=1 ;;
+  esac
+done
+optio_sanitize=0
+if [ "$optio_scope" = 1 ] && [ "$optio_spec" = 1 ]; then
+  optio_out=$(printf '%s' "$optio_out" | tr '[:upper:]' '[:lower:]')
+  case "$verb" in
+    get)
+      case "$optio_out" in
+        ""|name|wide) : ;;
+        json) optio_sanitize=1 ;;
+        *) refuse "lecture des workloads du namespace $OPTIO_SECRET_NAMESPACE : sortie '$optio_out' refusée (leur spécification porte une clé en clair) ; utilisez -o json (valeurs d'environnement retirées), -o name ou le tableau" ;;
+      esac
+      ;;
+    describe)
+      refuse "describe des workloads du namespace $OPTIO_SECRET_NAMESPACE : refusé (leur spécification porte une clé en clair) ; utilisez 'get ... -o json' (valeurs d'environnement retirées)"
+      ;;
+  esac
+fi
+# Mode plan : la commande acceptée est affichée, sans accès cluster (tests).
+if [ "${KUBECTL_RO_PLAN:-0}" = 1 ]; then
+  printf 'KUBECTL_RO_PLAN=kubectl --request-timeout=30s'
+  printf ' %q' "$@"
+  [ "$optio_sanitize" = 1 ] && printf ' | jq -f %q' "$OPTIO_ENV_STRIP_FILTER"
+  printf '\n'
+  exit 0
+fi
+
 # kuberc preferences (~/.kube/kuberc) could add -o yaml or aliases behind the guard
 export KUBERC=off
 # shellcheck source=/dev/null
@@ -447,6 +516,18 @@ if [ "$hubble_mode" = 1 ]; then
   fi
   env -i PATH="$PATH" HOME="$hubble_home" hubble --server "127.0.0.1:$port" "${hubble_args[@]}"
   exit $?
+fi
+
+if [ "$optio_sanitize" = 1 ]; then
+  command -v jq >/dev/null 2>&1 ||
+    refuse "jq absent : la sortie du namespace $OPTIO_SECRET_NAMESPACE ne peut pas être nettoyée (fermeture au refus, pas de fuite)"
+  kubectl --request-timeout=30s "$@" | jq -f "$OPTIO_ENV_STRIP_FILTER"
+  optio_status=("${PIPESTATUS[@]}")
+  [ "${optio_status[1]:-1}" = 0 ] || {
+    echo "kubectl-ro: nettoyage de la sortie impossible (jq a échoué) : rien n'est retourné" >&2
+    exit 2
+  }
+  exit "${optio_status[0]:-1}"
 fi
 
 kubectl --request-timeout=30s "$@"
