@@ -115,7 +115,7 @@ spec:
           annotations:
             runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#kyvernopolicyrejectionsrising
             summary: "Kyverno refuse plus de 10 requêtes en 30 min"
-            action: "identifier la politique : kubectl-ro get events -A --field-selector reason=PolicyViolation ; corriger le manifeste, ne pas désactiver la politique (PLT-467 traité ailleurs)"
+            action: "identifier la politique : bash scripts/kro-each-ns.sh events --field-selector reason=PolicyViolation (namespace par namespace, optio exclu : PLT-693) ; corriger le manifeste, ne pas désactiver la politique (PLT-467 traité ailleurs)"
         - alert: KyvernoBackgroundControllerDown
           expr: sum by (component) (label_replace(kube_pod_status_ready{namespace="kyverno",condition="true",pod=~"kyverno-(background|reports|cleanup)-controller-.*"}, "component", "$1", "pod", "kyverno-(background|reports|cleanup)-controller-.*")) == 0
           for: 15m

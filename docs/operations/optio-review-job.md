@@ -108,11 +108,13 @@ Décisions de `scripts/optio/review-runner.mjs`, toutes sans réseau et testées
 
 ## Préalables à l'activation (lot 5)
 
-- Release de l'image Pi avec la clé publique du runner : `scripts/build-images.sh` (agent-harness) compile
-  aujourd'hui sans `--role-keys` ni `--role`, et `review-job.mjs` s'arrête alors (`role_envelope_unverifiable`,
-  code 78). La release doit porter `pi.role_keys` = `[{"id": "review-runner-1", "spki": "<clé publique>"}]` et
-  `pi.roles` avec `pr-reviewer` (PR agent-harness), puis `pi.image` de `pi-release.json` doit pointer sur cette
-  image (PR kube-ops).
+- Release de l'image Pi avec la clé publique du runner : sans elle, `review-job.mjs` s'arrête
+  (`role_envelope_unverifiable`, code 78). La clé va dans `pi.review_keys` =
+  `[{"id": "review-runner-1", "spki": "<clé publique>"}]`, champ lu par `review-job.mjs` seul
+  (`review_keys` de `factory/role-release.json`, agent-harness#152), puis `pi.image` de `pi-release.json` pointe
+  sur cette image (PR kube-ops). Jamais dans `pi.role_keys` : le lanceur Optio exigerait alors une enveloppe
+  signée sur toute tâche Pi, que `dispatch.sh` ne produit pas, et la clé du runner pourrait signer des tâches
+  Optio.
 
 - Admission : le Role du runner peut créer n'importe quel Job dans `factory-review`. Pod Security
   `restricted` borne les privilèges, mais pas l'image, le ServiceAccount ni les volumes. Avant activation,
@@ -153,9 +155,9 @@ d'activation : les Secrets se créent donc entre deux merges.
    shred -u role-key.pem
    ```
 
-   La clé publique part dans la release de l'image Pi (`compile-optio-manifest.mjs --role-keys`, côté
-   agent-harness, identifiant `review-runner-1`) par une PR agent ; la clé privée n'existe que dans ce
-   Secret.
+   La clé publique part dans la release de l'image Pi (`review_keys` de `factory/role-release.json`,
+   `compile-optio-manifest.mjs --review-keys`, côté agent-harness, identifiant `review-runner-1`) par une PR
+   agent ; la clé privée n'existe que dans ce Secret.
 4. **Clé Agentgateway des revues :** aucun geste manuel. Elle est générée dans le cluster par le lot 4
    (générateur `llm-factory-review`, comme `optio-pi-key.yaml`) ; geste : merger cette PR.
 5. **Vérifier**, en lecture seule : les deux Secrets existent dans `factory-review-control` et aucun dans

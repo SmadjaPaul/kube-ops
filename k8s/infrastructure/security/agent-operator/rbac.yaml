@@ -1,5 +1,7 @@
 # PLT-237 — RBAC de l'identité agent-operator.
-# Lecture cluster-wide SANS Secret (rôle intégré `view` + liste explicite).
+# Lecture SANS Secret : liste explicite cluster-wide (agent-operator-cluster-read) et
+# rôle intégré `view` namespace par namespace, optio exclu (PLT-693 :
+# view-per-namespace.yaml, RoleBindings générés par Kyverno).
 # Écriture : ClusterRole agent-operator-workload, liée seulement par RoleBinding
 # dans les namespaces de scope.tsv
 # (k8s/applications/platform/agent-operator-access). Jamais de droit sur
@@ -62,23 +64,6 @@ rules:
       - monitoring.coreos.com
     resources: ["*"]
     verbs: [get, list, watch]
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRoleBinding
-metadata:
-  name: agent-operator-view
-  labels:
-    app.kubernetes.io/name: agent-operator
-    app.kubernetes.io/part-of: security
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: ClusterRole
-  # rôle intégré : lecture des objets namespacés, sans Secret ni RBAC
-  name: view
-subjects:
-  - kind: ServiceAccount
-    name: agent-operator
-    namespace: agent-operator
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding

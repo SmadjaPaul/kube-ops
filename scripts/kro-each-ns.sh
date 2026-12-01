@@ -6,7 +6,8 @@
 # d'un RoleBinding `view` par namespace, optio exclu (kube-ops#2278) : la lecture `-A` des
 # ressources que seul `view` accorde (pods, pvc, workloads, events core...) est alors refusée.
 # Ce script donne le même résultat sans droit cluster-wide : il liste les namespaces
-# (agent-operator-cluster-read), lit chacun sauf optio et fusionne les `items` en une List.
+# (agent-operator-cluster-read), lit chacun sauf optio, kube-public et kube-node-lease, et
+# fusionne les `items` en une List.
 # Il n'élargit aucun droit et passe uniquement par scripts/kubectl-ro.sh.
 #
 # Usage : bash scripts/kro-each-ns.sh <ressource>[,<ressource>...] [options get...]
@@ -25,7 +26,9 @@ set -uo pipefail
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 RO=${KUBECTL_RO_SCRIPT:-$HERE/kubectl-ro.sh}
-EXCLUDED_NAMESPACES=' optio '
+# optio : clé en clair (PLT-693). kube-public et kube-node-lease : aucun RoleBinding view
+# pour l'agent (hors destinations du projet Argo infrastructure, aucune charge à y lire).
+EXCLUDED_NAMESPACES=' optio kube-public kube-node-lease '
 PARALLEL=${KRO_EACH_NS_PARALLEL:-8}
 [[ "$PARALLEL" =~ ^[1-9][0-9]?$ ]] || { echo "kro-each-ns: KRO_EACH_NS_PARALLEL invalide (1-99)" >&2; exit 64; }
 [ "$#" -ge 1 ] || { echo "usage : kro-each-ns.sh <ressource>[,...] [options get...]" >&2; exit 64; }
