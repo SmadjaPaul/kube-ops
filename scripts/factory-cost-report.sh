@@ -16,13 +16,16 @@
 #
 # Usage :
 #   bash scripts/factory-cost-report.sh [--hours N] [--input FILE]
-#                                       [--api-url URL] [--requests]
+#                                       [--api-url URL] [--requests] [--dump FILE]
 # --hours N     période en heures (168 par défaut, une semaine ; 24 pour un jour) ;
 # --input FILE  liste de tâches JSON locale (tableau ou {"tasks": [...]}) ;
 # --requests    lit le journal de chaque tâche de la période pour compter les
 #               requêtes au modèle (« num_turns ») ; sans lui : inconnu.
-# Environnement : OPTIO_API_TOKEN, OPTIO_API_URL, OPTIO_WORKSPACE_ID (comme
-# factory-report.sh ; le jeton ne passe jamais en argument).
+# --dump FILE   écrit la liste de tâches lue (une seule collecte) : factory-report.sh
+#               --weekly --input FILE rend ensuite le bilan PLT-642 sans relire l'API ;
+# Environnement : OPTIO_REPORT_TOKEN (jeton dédié au reporting, prioritaire) ou
+# OPTIO_API_TOKEN, OPTIO_API_URL, OPTIO_WORKSPACE_ID (comme factory-report.sh ;
+# le jeton ne passe jamais en argument).
 # Codes de retour : 0 succès, 1 erreur de lecture ou de données, 2 usage.
 set -euo pipefail
 
@@ -33,12 +36,13 @@ hours=168
 input_file=""
 api_url_override=""
 requests=false
+dump_file=""
 work_dir=""
 
 warn() { echo "factory-cost-report: $*" >&2; }
 die_usage() {
   warn "$*"
-  echo "usage: factory-cost-report.sh [--hours N] [--input FILE] [--api-url URL] [--requests]" >&2
+  echo "usage: factory-cost-report.sh [--hours N] [--input FILE] [--api-url URL] [--requests] [--dump FILE]" >&2
   exit 2
 }
 
@@ -48,7 +52,8 @@ while [ "$#" -gt 0 ]; do
     --input) [ "$#" -ge 2 ] || die_usage "--input needs a file"; input_file=$2; shift 2 ;;
     --api-url) [ "$#" -ge 2 ] || die_usage "--api-url needs an url"; api_url_override=$2; shift 2 ;;
     --requests) requests=true; shift ;;
-    -h | --help) echo "usage: factory-cost-report.sh [--hours N] [--input FILE] [--api-url URL] [--requests]"; exit 0 ;;
+    --dump) [ "$#" -ge 2 ] || die_usage "--dump needs a file"; dump_file=$2; shift 2 ;;
+    -h | --help) echo "usage: factory-cost-report.sh [--hours N] [--input FILE] [--api-url URL] [--requests] [--dump FILE]"; exit 0 ;;
     *) die_usage "unknown argument: $1" ;;
   esac
 done
@@ -191,8 +196,8 @@ main() {
     tasks_file=$input_file
     source="fichier local"
   else
-    token="${OPTIO_API_TOKEN:-}"
-    [ -n "$token" ] || die_usage "OPTIO_API_TOKEN is required"
+    token="${OPTIO_REPORT_TOKEN:-${OPTIO_API_TOKEN:-}}"
+    [ -n "$token" ] || die_usage "OPTIO_REPORT_TOKEN or OPTIO_API_TOKEN is required"
     ws="${OPTIO_WORKSPACE_ID:-}"
     api_url="${api_url_override:-${OPTIO_API_URL:-$DEFAULT_API_URL}}"
     work_dir="$(mktemp -d)"
@@ -205,6 +210,7 @@ main() {
     } >>"$work_dir/headers"
     http_get "$api_url/api/tasks?limit=$TASK_LIMIT" "$work_dir/tasks.json" || return 1
     tasks_file="$work_dir/tasks.json"
+    if [ -n "$dump_file" ]; then (umask 077 && cp "$tasks_file" "$dump_file"); fi
     source="API Optio — GET /api/tasks?limit=$TASK_LIMIT (lecture seule)"
     if [ "$requests" = true ]; then
       requests_json="$(fetch_requests "$(jq -r --argjson h "$hours" '

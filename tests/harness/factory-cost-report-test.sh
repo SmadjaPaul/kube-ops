@@ -24,7 +24,12 @@ has "Dépense réelle (facture du fournisseur) : inconnue"
 # Une liste vide ne casse pas le rapport.
 echo '[]' >"$tmp_empty"
 bash "$script" --input "$tmp_empty" >/dev/null || fail "reason=empty"
+# --dump : un faux curl sert la fixture ; le jeton de reporting est lu avant celui du dispatch.
+fb="$(mktemp -d)"; printf '#!/usr/bin/env bash\nout=""; while [ "$#" -gt 0 ]; do [ "$1" = -o ] && out=$2; shift; done; cp "%s" "$out"; printf 200\n' "$fixture" >"$fb/curl"; chmod +x "$fb/curl"
+OPTIO_REPORT_TOKEN=x PATH="$fb:$PATH" bash "$script" --hours 1000000 --dump "$fb/d.json" >/dev/null || fail "reason=dump_run"
+cmp -s "$fb/d.json" "$fixture" || fail "reason=dump_content"
+rm -rf "$fb"
 # Usage : option inconnue = code 2 ; jeton absent hors --input = code 2.
 rc=0; bash "$script" --nope >/dev/null 2>&1 || rc=$?; [[ "$rc" == 2 ]] || fail "reason=usage rc=$rc"
-rc=0; env -u OPTIO_API_TOKEN bash "$script" >/dev/null 2>&1 || rc=$?; [[ "$rc" == 2 ]] || fail "reason=token rc=$rc"
-echo "FACTORY_COST_REPORT=PASS cases=10"
+rc=0; env -u OPTIO_API_TOKEN -u OPTIO_REPORT_TOKEN bash "$script" >/dev/null 2>&1 || rc=$?; [[ "$rc" == 2 ]] || fail "reason=token rc=$rc"
+echo "FACTORY_COST_REPORT=PASS cases=12"
