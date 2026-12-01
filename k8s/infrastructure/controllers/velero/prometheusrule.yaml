@@ -102,3 +102,43 @@ spec:
           for: 0m
           labels:
             severity: warning
+        - alert: VeleroBackupWithoutPodVolumes
+          annotations:
+            runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#velerobackupwithoutpodvolumes
+            summary: "Velero : le backup de {{ $labels.schedule }} n'a produit aucun PodVolumeBackup"
+            description: >-
+              Le backup du Schedule {{ $labels.schedule }} est Completed mais aucun
+              PodVolumeBackup Completed n'a été observé : les volumes attendus n'ont
+              pas été sauvegardés (pod absent au moment du backup, volume non demandé).
+          # PLT-666 : un backup réussi d'un Schedule qui attend des volumes, sans
+          # aucun PodVolumeBackup terminé. Deux compteurs Velero 1.18.2 :
+          #   - velero_backup_success_total{schedule} : serveur Velero, incrémenté
+          #     quand un Backup passe Completed (backup_controller.go) ;
+          #   - podVolume_pod_volume_operation_latency_seconds_count{backupName} :
+          #     node-agent, incrémenté quand un PodVolumeBackup passe Completed
+          #     (pod_volume_backup_controller.go, OnDataPathCompleted). backupName
+          #     vaut "velero/<schedule>-<horodatage>", d'où l'extraction du
+          #     Schedule par label_replace.
+          # velero-daily-databases n'attend aucun volume : exclu. Les autres
+          # Schedule de Git sont couverts par le test de contrat.
+          expr: |-
+            (
+              sum by (schedule) (
+                increase(velero_backup_success_total{schedule=~"velero-daily-.+", schedule!="velero-daily-databases"}[1h])
+              ) > 0
+            )
+            unless on (schedule)
+            (
+              count by (schedule) (
+                label_replace(
+                  increase(podVolume_pod_volume_operation_latency_seconds_count[2h]),
+                  "schedule", "$1", "backupName", "velero/(.+)-[0-9]{14}"
+                ) > 0
+              )
+            )
+          # 15 min : le compteur du node-agent et celui du serveur ne sont pas
+          # scrapes au meme instant ; sans ce delai, l'alerte peut sonner entre
+          # les deux scrapes.
+          for: 15m
+          labels:
+            severity: warning

@@ -155,3 +155,18 @@ metrics:
     # Prometheus only selects monitors labelled release=kube-prometheus-stack.
     additionalLabels:
       release: kube-prometheus-stack
+  # PLT-666 : le ServiceMonitor du chart ne scrape que le serveur (Service
+  # `velero`). Les compteurs de PodVolumeBackup vivent dans le node-agent
+  # (namespace de metriques `podVolume`) : sans ce PodMonitor, l'alerte
+  # VeleroBackupWithoutPodVolumes n'a aucune serie et ne peut pas sonner.
+  nodeAgentPodMonitor:
+    enabled: true
+    namespace: velero
+    additionalLabels:
+      release: kube-prometheus-stack
+    # Une seule famille est lue : le compteur de PodVolumeBackup termines.
+    # Les autres (buckets, somme, gauge, compteurs par noeud) sont coupees :
+    # une serie par PodVolumeBackup suffit, pas une par histogramme.
+    metricRelabelings:
+      - action: keep
+        regex: podVolume_pod_volume_operation_latency_seconds_count

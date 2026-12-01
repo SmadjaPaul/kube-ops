@@ -164,6 +164,15 @@ Routage : `critical` va sur ntfy (téléphone). `warning` et `info` vont sur le 
 - **Première vérification** : Loki `{namespace="velero", container="velero"} |= "Skip pod volume" |= "<velero_schedule>"` (pod, namespace, phase), puis `get pods -n <ns>` et `get podvolumebackups -n velero -l velero.io/backup-name=<backup>`.
 - **Action** : remettre le pod Running, puis lancer un backup depuis le Schedule ou attendre le passage suivant. Vérifier un `PodVolumeBackup` `Completed` par volume attendu. L'alerte s'éteint 25 h après le dernier volume sauté, ou au redémarrage d'Alloy : son extinction ne prouve pas un backup complet. Détail et limites : [velero-node-boot-catch-up.md](../runbooks/velero-node-boot-catch-up.md).
 
+### VeleroBackupWithoutPodVolumes
+- **Signal** : un backup réussi d'un Schedule qui attend des volumes (tous les Schedule de `velero` sauf `velero-daily-databases`, qui ne sauvegarde que des ressources Kubernetes) est `Completed` sans aucun `PodVolumeBackup` terminé. Les volumes attendus ne sont pas sauvegardés : le pod était absent au moment du backup, ou son volume n'a pas été demandé.
+- **Première vérification** : `get backups -n velero` (dernier backup `Completed` du Schedule), puis `get podvolumebackups -n velero -l velero.io/backup-name=<backup>` (aucun objet) et `get pods -n <ns>` (pod absent, ou `Pending`/`Unknown`).
+- **Action** : remettre le pod Running, puis relancer un backup du Schedule (`velero backup create --from-schedule <schedule>`) et vérifier qu'un `PodVolumeBackup` `Completed` est créé par volume attendu. Un backup `Completed` sans `PodVolumeBackup` n'est pas une sauvegarde des volumes.
+- **Limites** :
+  - Le compteur des `PodVolumeBackup` vient du node-agent : sans PodMonitor `node-agent`, l'alerte sonne sur chaque backup réussi. Vérifier le scrape avant de traiter l'alerte.
+  - Un backup manuel au nom arbitraire (hors convention `<schedule>-<horodatage>`) produit des `PodVolumeBackup` non attribuables à un Schedule : l'alerte peut sonner à tort dans l'heure qui suit ce backup.
+  - Détail et limites : [velero-node-boot-catch-up.md](../runbooks/velero-node-boot-catch-up.md).
+
 ### VeleroBackupPartialFailure
 - **Signal** : une sauvegarde planifiée Velero est partielle (dernière heure). Warning : pas de notification immédiate (digest Grafana Cloud).
 - **Première vérification** : `describe backup <nom>` (erreurs et avertissements par ressource).
