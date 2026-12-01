@@ -172,6 +172,11 @@ admit() { # admit <cas> <pass|fail> <filtre jq appliqué au rendu>
 P='.spec.template.spec'
 C='.spec.template.spec.containers[0]'
 admit admission-render pass '.'
+render admission-frontier 0 --envelope "$(envelope '"model":"code/frontier"')"
+cp "$tmp/job.json" "$tmp/frontier.json"
+cp "$tmp/base.json" "$tmp/nominal.json"; cp "$tmp/frontier.json" "$tmp/base.json"
+admit admission-render-frontier pass '.'
+cp "$tmp/nominal.json" "$tmp/base.json"
 admit admission-image fail "$C.image = \"docker.io/library/alpine:3\""
 admit admission-sidecar fail "$P.containers += [$P.containers[0] + {name: \"x\"}]"
 admit admission-init fail "$P.initContainers = [$C]"
@@ -192,5 +197,39 @@ admit admission-env-other-secret fail "$C.env += [{name: \"X\", valueFrom: {secr
 admit admission-env-other-key fail "$C.env += [{name: \"X\", valueFrom: {secretKeyRef: {name: \"factory-review-llm\", key: \"other\"}}}]"
 admit admission-env-configmap fail "$C.env += [{name: \"X\", valueFrom: {configMapKeyRef: {name: \"x\", key: \"y\"}}}]"
 admit admission-env-field fail "$C.env += [{name: \"X\", valueFrom: {fieldRef: {fieldPath: \"metadata.name\"}}}]"
+# Code libre avec la clé LLM : variable ajoutée, remplacée ou revalorisée.
+E="$C.env"
+set_env() { printf '(%s[] | select(.name == "%s") | .value) = "%s"' "$E" "$1" "$2"; }
+admit admission-env-node-options fail "$E += [{name: \"NODE_OPTIONS\", value: \"--import=data:text/javascript,0\"}]"
+admit admission-env-renamed fail "($E[] | select(.name == \"HOME\")) = {name: \"NODE_OPTIONS\", value: \"--import=data:text/javascript,0\"}"
+admit admission-env-duplicate fail "$E += [{name: \"HOME\", value: \"/tmp\"}]"
+admit admission-env-missing fail "del($E[] | select(.name == \"FACTORY_SHELL_POLICY\"))"
+admit admission-env-absent fail "del($E)"
+for name in FACTORY_AGENT_NAME FACTORY_TASK_ID FACTORY_MODEL_CAPABILITY FACTORY_SHELL_POLICY FACTORY_PROMPT_FILE \
+  FACTORY_REVIEW_DIFF FACTORY_TRUSTED_DIR AGENT_WORK_DIR FACTORY_BUNDLE_SHA256 FACTORY_REVIEW_MERGE_BASE \
+  AGENT_OUT_DIR AGENTGATEWAY_URL HOME AGENTGATEWAY_API_KEY; do
+  admit "admission-env-value-$name" fail "$(set_env "$name" x)"
+done
+admit admission-env-key-literal fail "($E[] | select(.name == \"AGENTGATEWAY_API_KEY\")) = {name: \"AGENTGATEWAY_API_KEY\", value: \"x\"}"
+admit admission-env-secret-other-name fail "($E[] | select(.name == \"HOME\")) = {name: \"HOME\", valueFrom: {secretKeyRef: {name: \"factory-review-llm\", key: \"FACTORY_REVIEW_AGENTGATEWAY_KEY\"}}}"
+# Code libre par un montage : le paquet (ou tout volume) sur le code de l'image.
+M="$C.volumeMounts"
+admit admission-mount-over-code fail "$M += [{name: \"work\", mountPath: \"/opt/harness/pi\"}]"
+admit admission-mount-moved fail "$M[0].mountPath = \"/opt/harness/pi\""
+admit admission-mount-tmp-moved fail "$M[1].mountPath = \"/opt/harness/pi\""
+admit admission-mount-writable fail "$M[0].readOnly = false"
+admit admission-mount-subpath fail "$M[0].subPath = \"task.md\""
+admit admission-mount-subpath-expr fail "$M[1].subPathExpr = \"x\""
+admit admission-mount-propagation fail "$M[1].mountPropagation = \"HostToContainer\""
+admit admission-mount-swapped fail "$M[0].name = \"tmp\" | $M[1].name = \"work\""
+admit admission-volume-extra fail "$P.volumes += [{name: \"x\", configMap: {name: \"review-bundle-0000000000000000\"}}]"
+admit admission-volume-items fail "$P.volumes[0].configMap.items = [{key: \"task.md\", path: \"review-job.mjs\"}]"
+admit admission-volume-work-emptydir fail "$P.volumes[0] = {name: \"work\", emptyDir: {}}"
+admit admission-volume-tmp-configmap fail "$P.volumes[1] = {name: \"tmp\", configMap: {name: \"review-bundle-0000000000000000\"}}"
+admit admission-volume-absent fail "del($P.volumes)"
+admit admission-working-dir fail "$C.workingDir = \"/tmp\""
+admit admission-volume-devices fail "$C.volumeDevices = [{name: \"tmp\", devicePath: \"/dev/x\"}]"
+admit admission-node-name fail "$P.nodeName = \"x\""
+admit admission-tolerations fail "$P.tolerations = [{operator: \"Exists\"}]"
 
 echo "OPTIO_REVIEW_JOB=PASS cases=$cases"

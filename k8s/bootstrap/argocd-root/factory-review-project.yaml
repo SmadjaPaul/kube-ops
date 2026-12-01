@@ -23,9 +23,14 @@ spec:
       server: https://kubernetes.default.svc
     - namespace: factory-review-control
       server: https://kubernetes.default.svc
+  # Seuls les deux namespaces des revues, par leur nom.
   clusterResourceWhitelist:
     - group: ''
       kind: Namespace
+      name: factory-review
+    - group: ''
+      kind: Namespace
+      name: factory-review-control
   namespaceResourceWhitelist:
     - group: ''
       kind: ServiceAccount

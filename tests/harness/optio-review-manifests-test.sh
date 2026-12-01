@@ -90,7 +90,9 @@ admitted_refs() {
   for v in factory-review factory-review k8s/optional/factory-review factory-review factory-review factory-review; do
     echo "$set: $v"
   done
-  for v in factory-review factory-review factory-review factory-review-control; do echo "$proj: $v"; done
+  for v in factory-review factory-review factory-review factory-review-control factory-review factory-review-control; do
+    echo "$proj: $v"
+  done
   for v in factory-review-job-guard factory-review-job-guard factory-review-job-guard factory-review; do echo "$vap: $v"; done
   yq -r 'select(.kind == "ValidatingAdmissionPolicy") | .spec.validations[] | (.expression, .message)
     | select(. != null) | select(contains("factory-review")) | sub("\n"; " ")' "$repo_root/${vap#./}" |
@@ -108,8 +110,9 @@ yq -o=json "$appset" >"$tmp/appset.json"
 jq -e '.spec.sourceRepos == ["https://github.com/SmadjaPaul/kube-ops.git"]
   and .spec.destinations == [{"namespace": "factory-review", "server": "https://kubernetes.default.svc"},
                              {"namespace": "factory-review-control", "server": "https://kubernetes.default.svc"}]
-  and .spec.clusterResourceWhitelist == [{"group": "", "kind": "Namespace"}]
-  and ([.spec.namespaceResourceWhitelist[] | .group, .kind] | all(. != "*" and . != "Secret"))
+  and .spec.clusterResourceWhitelist == [{"group": "", "kind": "Namespace", "name": "factory-review"},
+                                         {"group": "", "kind": "Namespace", "name": "factory-review-control"}]
+  and ([.spec.namespaceResourceWhitelist[] | .group, .kind] | all(. != "*" and . != "Secret" and . != "Job" and . != "Pod"))
   and (.spec | has("sourceNamespaces") | not)' "$tmp/project.json" >/dev/null || fail "case=project-bounds"
 jq -e --slurpfile all "$tmp/all.json" '([.spec.clusterResourceWhitelist[], .spec.namespaceResourceWhitelist[] | .kind]) as $ok
   | [$all[0][].kind] | all(IN($ok[]))' "$tmp/project.json" >/dev/null || fail "case=project-covers-kinds"

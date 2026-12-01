@@ -2,8 +2,11 @@
 # quel Job dans factory-review ; Pod Security « restricted » ne borne ni l'image, ni le compte de
 # service, ni les volumes. Seul passe un Job de la forme de scripts/optio/review-job-render.sh : un
 # conteneur à l'image pi.image de pi-release.json et à la commande du rôle, ServiceAccount review-job
-# sans jeton, volumes ConfigMap review-bundle-* et emptyDir, et un seul Secret lu : la clé
-# Agentgateway des revues, par une variable.
+# sans jeton, ni nodeName ni tolerations, volumes « work » (ConfigMap review-bundle-*) et « tmp »
+# (emptyDir) montés sur /work et /tmp seulement, liste fermée des variables d'environnement (une valeur
+# comme NODE_OPTIONS ou un montage sur le code de l'image exécuterait du code libre avec la clé), et un
+# seul Secret lu : la clé Agentgateway des revues, par une variable.
+# Une variable ou un volume ajouté au rendu doit l'être ici.
 # Un changement de pi.image met à jour l'image ici (vérifié par tests/harness/optio-review-job-test.sh).
 # Retour arrière : retirer ce fichier et sa ligne dans kustomization.yaml, CronJob suspendu.
 apiVersion: admissionregistration.k8s.io/v1
@@ -21,6 +24,19 @@ spec:
   variables:
     - name: pod
       expression: object.spec.template.spec
+    # Noms des variables du rendu, dans son ordre ; puis les valeurs que le rendu fige.
+    - name: envNames
+      expression: >-
+        ['FACTORY_AGENT_NAME', 'FACTORY_TASK_ID', 'FACTORY_MODEL_CAPABILITY', 'FACTORY_SHELL_POLICY',
+        'FACTORY_PROMPT_FILE', 'FACTORY_REVIEW_DIFF', 'FACTORY_TRUSTED_DIR', 'AGENT_WORK_DIR',
+        'FACTORY_BUNDLE_SHA256', 'FACTORY_REVIEW_MERGE_BASE', 'AGENT_OUT_DIR', 'AGENTGATEWAY_URL', 'HOME',
+        'AGENTGATEWAY_API_KEY']
+    - name: fixedEnv
+      expression: >-
+        {'FACTORY_AGENT_NAME': 'pr-reviewer', 'FACTORY_SHELL_POLICY': 'forbidden',
+        'FACTORY_PROMPT_FILE': '/work/task.md', 'FACTORY_REVIEW_DIFF': '/work/pr.diff',
+        'FACTORY_TRUSTED_DIR': '/work', 'AGENT_WORK_DIR': '/work', 'AGENT_OUT_DIR': '/tmp/agent-out',
+        'AGENTGATEWAY_URL': 'http://agentgateway.agentgateway.svc.cluster.local:4000', 'HOME': '/tmp'}
   validations:
     - expression: >-
         !has(variables.pod.initContainers) && size(variables.pod.containers) == 1
@@ -39,9 +55,32 @@ spec:
         has(variables.pod.automountServiceAccountToken) && variables.pod.automountServiceAccountToken == false
       message: "Un Job de revue utilise le ServiceAccount review-job, sans jeton monté."
     - expression: >-
-        !has(variables.pod.volumes) || variables.pod.volumes.all(v, has(v.emptyDir) ||
-        (has(v.configMap) && has(v.configMap.name) && v.configMap.name.matches('^review-bundle-[0-9a-f]{16}$')))
-      message: "Volumes admis : ConfigMap review-bundle-* et emptyDir."
+        !has(variables.pod.nodeName) && !has(variables.pod.tolerations)
+      message: "Un Job de revue ne choisit ni nodeName ni tolerations."
+    - expression: >-
+        has(variables.pod.volumes) && variables.pod.volumes.map(v, v.name) == ['work', 'tmp'] &&
+        variables.pod.volumes.all(v, v.name == 'work' ?
+        (has(v.configMap) && has(v.configMap.name) && v.configMap.name.matches('^review-bundle-[0-9a-f]{16}$') &&
+        !has(v.configMap.items)) : has(v.emptyDir))
+      message: "Volumes admis : « work » (ConfigMap review-bundle-*, sans items) et « tmp » (emptyDir)."
+    - expression: >-
+        variables.pod.containers.all(c, has(c.workingDir) && c.workingDir == '/work' && !has(c.volumeDevices) &&
+        has(c.volumeMounts) && c.volumeMounts.map(m, m.name) == ['work', 'tmp'] &&
+        c.volumeMounts.all(m, !has(m.subPath) && !has(m.subPathExpr) && !has(m.mountPropagation) &&
+        (m.name == 'work' ? (m.mountPath == '/work' && has(m.readOnly) && m.readOnly) : m.mountPath == '/tmp')))
+      message: "Montages admis : « work » sur /work en lecture seule et « tmp » sur /tmp, répertoire /work."
+    - expression: >-
+        variables.pod.containers.all(c, has(c.env) && c.env.map(e, e.name) == variables.envNames)
+      message: "Variables refusées : la liste est exactement celle de review-job-render.sh."
+    - expression: >-
+        variables.pod.containers.all(c, !has(c.env) || c.env.all(e, e.name == 'AGENTGATEWAY_API_KEY' ?
+        (has(e.valueFrom) && !has(e.value)) : (!has(e.valueFrom) && has(e.value) &&
+        (e.name in variables.fixedEnv ? e.value == variables.fixedEnv[e.name] :
+        e.name == 'FACTORY_TASK_ID' ? e.value == object.metadata.name :
+        e.name == 'FACTORY_MODEL_CAPABILITY' ? e.value in ['text/strong', 'code/frontier'] :
+        e.name == 'FACTORY_BUNDLE_SHA256' ? e.value.matches('^[0-9a-f]{64}$') :
+        e.name == 'FACTORY_REVIEW_MERGE_BASE' && e.value.matches('^[0-9a-f]{40}$')))))
+      message: "Valeur de variable refusée : valeurs figées ou formats du rendu seulement."
     - expression: >-
         variables.pod.containers.all(c, !has(c.envFrom) && (!has(c.env) || c.env.all(e, !has(e.valueFrom) ||
         (has(e.valueFrom.secretKeyRef) && e.valueFrom.secretKeyRef.name == 'factory-review-llm' &&
