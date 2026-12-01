@@ -124,4 +124,8 @@ else
   fail=1
 fi
 
+# L'etape suivante du job (« Plan base to head ») lance le plan sans budget de rejeu : un
+# incident transitoire du CDN GitHub y suffit a rendre le job rouge.
+[ -n "${GITHUB_ENV:-}" ] && [ -n "${PLAN_PYTHON:-}" ] &&
+  printf 'PLAN_PYTHON_REAL=%s\nPLAN_PYTHON=%s\n' "$PLAN_PYTHON" "$ROOT/tests/plan/plan-retry.sh" >>"$GITHUB_ENV"
 exit "$fail"

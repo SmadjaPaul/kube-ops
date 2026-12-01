@@ -152,4 +152,19 @@ run_replay asset-persistent
 # Les tentatives sont bornees : le budget de l'asset (douze calculs), pas une boucle infinie.
 [[ "$(cat "$replay_out/b9a307f7.md.count")" == "12" ]] || { cat "$replay_log" >&2; exit 1; }
 
+# Le wrapper du plan (tests/plan/plan-retry.sh) rejoue le calcul quand le rendu est
+# impossible sur un incident transitoire : sans lui l'etape « Plan base to head » rend rouge.
+wrapper_rc=0
+FAKE_PLAN_MODE=asset FAKE_PLAN_NETWORK_FAILURES=2 PLAN_PYTHON_REAL=python3 PLAN_RETRY_SLEEP=0 \
+  bash "$repo_root/tests/plan/plan-retry.sh" "$tmp/repo/scripts/plan/plan_diff.py" pr --md "$tmp/plan.md" \
+  --head-ref 35326c66 >"$tmp/wrapper.log" 2>&1 || wrapper_rc=$?
+[[ "$wrapper_rc" -eq 0 && "$(cat "$tmp/plan.md.count")" == "3" ]] || { cat "$tmp/wrapper.log" >&2; echo "expected the plan wrapper to survive a transient CDN incident and replay it twice" >&2; exit 1; }
+# Un incident durable : le wrapper rend son rc 2 (rendu impossible), sans boucle infinie.
+FAKE_PLAN_MODE=asset-persistent PLAN_PYTHON_REAL=python3 PLAN_RETRY_SLEEP=0 bash "$repo_root/tests/plan/plan-retry.sh" "$tmp/repo/scripts/plan/plan_diff.py" pr --md "$tmp/plan2.md" --head-ref 35326c66 >"$tmp/wrapper2.log" 2>&1 || wrapper_rc=$?
+[[ "$wrapper_rc" -eq 2 && "$(cat "$tmp/plan2.md.count")" == "6" ]] || { cat "$tmp/wrapper2.log" >&2; echo "expected the plan wrapper to stop on a durable render failure" >&2; exit 1; }
+: >"$tmp/github-env"
+GITHUB_ENV="$tmp/github-env" run_replay transient
+grep -q '^PLAN_PYTHON=.*plan-retry\.sh$' "$tmp/github-env" || { echo "expected the replay to install the plan wrapper for the next step" >&2; exit 1; }
+echo "plan wrapper retry: PASS (incident transitoire rejoue, wrapper installe pour l'etape suivante)"
+
 echo "plan replay retry: PASS (echec de rendu transitoire rejoue, incident reseau patient, asset de release GitHub patient, rendu impossible durable toujours en echec)"
