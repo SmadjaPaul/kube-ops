@@ -169,9 +169,9 @@ cjr_ns=$(cut -d/ -f1 <<<"$pairs" | sort -u)
 for ns in $cjr_ns; do grep -qxF "$ns" <<<"$scope" && ko "namespace run-cronjob aussi dans scope.tsv : $ns"; done
 ok "namespaces run-cronjob hors scope.tsv"
 for p in $pairs; do
-  f=$(grep -rlE "^  name: ${p#*/}\$" k8s/applications k8s/infrastructure | xargs grep -l '^kind: CronJob' 2>/dev/null | head -1 || true)
+  f=$(grep -rlE "^  name: ${p#*/}\$" k8s/applications k8s/infrastructure k8s/optional/factory-review | xargs grep -l '^kind: CronJob' 2>/dev/null | head -1 || true)
   [ -n "$f" ] && yq -N "select(.kind == \"CronJob\" and .metadata.name == \"${p#*/}\") | .metadata.namespace // \"\"" "$f" | grep -qxE "(${p%/*})?" ||
-    ko "CronJob $p absent de Git (k8s/applications, k8s/infrastructure)"
+    ko "CronJob $p absent de Git (k8s/applications, k8s/infrastructure, k8s/optional/factory-review)"
 done
 ok "chaque CronJob de cronjob-run.tsv est déclaré dans Git"
 check "Roles cronjob-run : un par namespace de cronjob-run.tsv" \
