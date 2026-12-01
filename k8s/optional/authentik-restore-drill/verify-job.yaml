@@ -1,0 +1,62 @@
+# Vérification de la base restaurée : connexion, schéma Authentik présent, nombre de
+# lignes des tables clés et dernière migration. N'affiche que des compteurs et des noms
+# de migration, jamais une donnée d'utilisateur. Ligne finale AUTHENTIK_RESTORE=PASS|FAIL.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: authentik-restore-verify
+  namespace: authentik-restore-drill
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 3600
+  template:
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 26
+        runAsGroup: 26
+        fsGroup: 26
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: verify
+          image: ghcr.io/cloudnative-pg/postgresql:17.7
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 20m, memory: 64Mi}
+            limits: {cpu: 200m, memory: 128Mi}
+          env:
+            - {name: PGHOST, value: authentik-restore-rw}
+            - {name: PGDATABASE, value: app}
+            - {name: PGSSLMODE, value: require}
+            - {name: PGCONNECT_TIMEOUT, value: "5"}
+            - name: PGUSER
+              valueFrom: {secretKeyRef: {name: authentik-restore-app, key: username}}
+            - name: PGPASSWORD
+              valueFrom: {secretKeyRef: {name: authentik-restore-app, key: password}}
+          command: [bash, -ec]
+          args:
+            - |
+              deadline=$(( $(date +%s) + 3300 ))
+              until psql -v ON_ERROR_STOP=1 -tAc 'SELECT 1' >/dev/null 2>&1; do
+                [ "$(date +%s)" -lt "$deadline" ] || { echo 'AUTHENTIK_RESTORE=FAIL reason=connect'; exit 1; }
+                sleep 10
+              done
+              q() { psql -v ON_ERROR_STOP=1 -tAc "$1"; }
+              for t in authentik_core_user authentik_core_application authentik_flows_flow django_migrations; do
+                [ "$(q "SELECT to_regclass('public.$t') IS NOT NULL")" = t ] ||
+                  { echo "AUTHENTIK_RESTORE=FAIL reason=missing_table table=$t"; exit 1; }
+              done
+              users=$(q 'SELECT count(*) FROM authentik_core_user')
+              apps=$(q 'SELECT count(*) FROM authentik_core_application')
+              flows=$(q 'SELECT count(*) FROM authentik_flows_flow')
+              last=$(q "SELECT name FROM django_migrations WHERE app = 'authentik_core' ORDER BY id DESC LIMIT 1")
+              echo "AUTHENTIK_RESTORE_COUNTS users=$users applications=$apps flows=$flows authentik_core_migration=$last"
+              [ "$users" -gt 0 ] && [ "$flows" -gt 0 ] ||
+                { echo 'AUTHENTIK_RESTORE=FAIL reason=empty_tables'; exit 1; }
+              echo 'AUTHENTIK_RESTORE=PASS connectivity_schema_counts'

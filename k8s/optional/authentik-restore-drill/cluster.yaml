@@ -1,0 +1,36 @@
+# Restauration isolée de auth/authentik-postgresql-restored depuis R2 (dernier
+# point disponible : base backup + WAL). Pas d'archiveur WAL (spec.plugins absent) :
+# le drill n'écrit rien dans R2. Même version majeure que la production (17).
+# Jamais la base vivante : aucune référence au namespace auth.
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: authentik-restore
+  namespace: authentik-restore-drill
+  labels:
+    backup.smadja.dev/restore-drill: "true"
+spec:
+  instances: 1
+  imageName: ghcr.io/cloudnative-pg/postgresql:17.7
+  bootstrap:
+    recovery:
+      source: authentik-live
+      database: app
+      owner: app
+      # Pas de secret : CNPG génère authentik-restore-app pour le drill.
+  externalClusters:
+    - name: authentik-live
+      plugin:
+        name: barman-cloud.cloudnative-pg.io
+        parameters:
+          barmanObjectName: authentik-r2-ro
+          serverName: authentik-postgresql-restored
+  storage: {size: 40Gi, storageClass: longhorn-fast}
+  walStorage: {size: 10Gi, storageClass: longhorn-fast}
+  resources:
+    requests: {cpu: 100m, memory: 512Mi}
+    limits: {cpu: "1", memory: 1Gi}
+  monitoring:
+    enablePodMonitor: false
+  affinity:
+    enablePodAntiAffinity: false
