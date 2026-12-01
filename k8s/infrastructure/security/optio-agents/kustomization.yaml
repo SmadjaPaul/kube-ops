@@ -6,3 +6,4 @@ resources:
   - priorityclass.yaml
   - job-pod-nonroot.yaml
   - pi-image.yaml
+  - review-job-admission.yaml

@@ -1,0 +1,55 @@
+# PLT-683 (PLT-676, lot 5a) : synchronise k8s/optional/factory-review dans son projet dédié. Le CronJob
+# du runner reste suspendu (docs/operations/optio-review-job.md). Retour arrière : retirer le chemin,
+# puis supprimer les namespaces (geste de Paul ; ils portent Prune=false,Delete=false).
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  namespace: argocd
+  name: factory-review
+  labels:
+    app.kubernetes.io/part-of: factory-review
+    app.kubernetes.io/managed-by: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: '-10'
+    # PLT-586 : le root ne supprime jamais cet ApplicationSet par prune.
+    argocd.argoproj.io/sync-options: Prune=false
+spec:
+  generators:
+    - git:
+        repoURL: https://github.com/SmadjaPaul/kube-ops.git
+        revision: main
+        directories:
+          - path: k8s/optional/factory-review
+  syncPolicy:
+    preserveResourcesOnDeletion: true
+  template:
+    metadata:
+      name: 'infra-{{ path.basename }}'
+      namespace: argocd
+      labels:
+        app.kubernetes.io/part-of: factory-review
+    spec:
+      project: factory-review
+      source:
+        repoURL: https://github.com/SmadjaPaul/kube-ops.git
+        targetRevision: main
+        path: '{{ path }}'
+        kustomize: {}
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: factory-review
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        retry:
+          limit: 5
+          backoff:
+            duration: 10s
+            factor: 2
+            maxDuration: 5m
+        syncOptions:
+          - ApplyOutOfSyncOnly=true
+          - ServerSideApply=true
+          - SkipDryRunOnMissingResource=true
+          - PruneLast=true
