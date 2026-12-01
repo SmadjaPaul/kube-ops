@@ -166,17 +166,20 @@ def norm:
       | ([$rows[] | select(.agent == $a)]) as $s
       | ([$s[] | select(.merged | not)]) as $n
       | ([$s[] | .cost | select(. != null)] | sum) as $c
+      | ([$s[] | select(.cost == null)] | length) as $uc
       | ([$n[] | .cost | select(. != null)] | sum) as $cn
-      | "| " + $a + " | " + ($c | usd) + " | " + ($cn | usd) + " | "
-        + (if $c == null or $cn == null then "inconnu" else pct($cn; $c) end)
+      | ([$n[] | select(.cost == null)] | length) as $ucn
+      | "| " + $a + " | " + part($c; $uc; usd) + " | " + part($cn; $ucn; usd) + " | "
+        + (if $c == null or $cn == null or $uc > 0 then "inconnu" else pct($cn; $c) end)
         + " | " + ($n | length | tostring) + " |"])
   + ["", "## Où va la dépense sans PR mergée", "",
      "| Classe | Tâches | Coût imputé | Part du coût imputé total |", "|---|---|---|---|"]
   + ([$rows[] | select(.merged | not)] | group_by(.klass)
-     | map({k: .[0].klass, n: length, c: ([.[] | .cost | select(. != null)] | sum)})
+     | map({k: .[0].klass, n: length, c: ([.[] | .cost | select(. != null)] | sum),
+            u: ([.[] | select(.cost == null)] | length)})
      | sort_by(-(.c // 0))
-     | map("| " + .k + " | " + (.n | tostring) + " | " + (.c | usd) + " | "
-           + (if .c == null or $all.cost == null then "inconnu" else pct(.c; $all.cost) end) + " |"))
+     | map("| " + .k + " | " + (.n | tostring) + " | " + part(.c; .u; usd) + " | "
+           + (if .c == null or .u > 0 or $all.cost == null or $all.noCost > 0 then "inconnu" else pct(.c; $all.cost) end) + " |"))
   + [""]
 | join("\n")
 JQ
