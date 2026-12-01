@@ -47,8 +47,7 @@ import os
 import re
 import sys
 
-EXPECTED_TIERS = ["P1", "P2", "P3"]
-ALLOWED_EVIDENCE = {"STATIC", "CI"}
+EXPECTED_TIERS = {"p1": 15, "p2": 60, "p3": 600}
 # Programmes qui sortent du STATIC : acces cluster, reseau, secret ou installation.
 FORBIDDEN_PROGRAMS = {
     "kubectl", "helm", "doppler", "curl", "wget", "ssh", "scp", "gh",
@@ -153,40 +152,28 @@ def validate(path, repo):
         return
     if document.get("version") != 1:
         error("unsupported_version", version=document.get("version"))
+    if set(document) - {"version", "base", "always_all", "tiers"}:
+        error("unknown_document_keys")
     tiers = document.get("tiers")
-    if not isinstance(tiers, list):
+    if not isinstance(tiers, dict):
         error("missing_tiers", path=path)
         return
-    identifiers = [tier.get("id") for tier in tiers if isinstance(tier, dict)]
-    if identifiers != EXPECTED_TIERS:
-        error("unexpected_tiers", expected=EXPECTED_TIERS, found=identifiers)
+    if set(tiers) != set(EXPECTED_TIERS):
+        error("unexpected_tiers", expected=list(EXPECTED_TIERS), found=list(tiers))
 
-    previous_budget = 0
-    for tier in tiers:
+    for tier_id, tier in tiers.items():
         if not isinstance(tier, dict):
-            error("tier_not_a_mapping")
+            error("tier_not_a_mapping", tier=tier_id)
             continue
-        tier_id = tier.get("id")
-        for field in ("name", "description"):
-            value = tier.get(field)
-            if not isinstance(value, str) or not value.strip():
-                error("missing_tier_field", tier=tier_id, field=field)
-        if tier.get("evidence") not in ALLOWED_EVIDENCE:
-            error("invalid_evidence", tier=tier_id, evidence=tier.get("evidence"))
-        requires = tier.get("requires")
-        if not isinstance(requires, list) or not requires or not all(
-            isinstance(item, str) and item.strip() for item in requires
-        ):
-            error("invalid_requires", tier=tier_id)
-        budget = tier.get("budget_seconds")
+        if set(tier) - {"budget", "checks"}:
+            error("unknown_tier_keys", tier=tier_id)
+        budget = tier.get("budget")
         if not positive_int(budget):
             error("invalid_tier_budget", tier=tier_id, budget=budget)
             budget = 0
-        if budget <= previous_budget:
-            error("budget_not_increasing", tier=tier_id, budget=budget, previous=previous_budget)
-        previous_budget = budget
-
-        steps = tier.get("steps")
+        if budget > EXPECTED_TIERS.get(tier_id, 0):
+            error("tier_budget_exceeds_contract", tier=tier_id, budget=budget)
+        steps = tier.get("checks")
         if not isinstance(steps, list) or not steps:
             error("missing_steps", tier=tier_id)
             continue
@@ -196,26 +183,32 @@ def validate(path, repo):
             if not isinstance(step, dict):
                 error("step_not_a_mapping", tier=tier_id)
                 continue
-            step_id = step.get("id")
-            if not isinstance(step_id, str) or not step_id.strip():
+            if set(step) - {"name", "run", "requires", "budget", "timeout"}:
+                error("unknown_check_keys", tier=tier_id)
+            step_id = step.get("name")
+            if not isinstance(step_id, str) or not re.fullmatch(r"[A-Za-z0-9._:-]+", step_id):
                 error("missing_step_id", tier=tier_id)
             elif step_id in seen:
                 error("duplicate_step_id", tier=tier_id, step=step_id)
             else:
                 seen.add(step_id)
-            name = step.get("name")
-            if not isinstance(name, str) or not name.strip():
-                error("missing_step_name", tier=tier_id, step=step_id)
+            requires = step.get("requires")
+            if not isinstance(requires, list) or not requires or not all(
+                isinstance(item, str) and item.strip() for item in requires
+            ):
+                error("invalid_requires", tier=tier_id, step=step_id)
             command = step.get("run")
             if not isinstance(command, str) or not command.strip():
                 error("missing_step_command", tier=tier_id, step=step_id)
             else:
                 check_command(command, tier_id, step_id, repo)
-            step_budget = step.get("budget_seconds")
+            step_budget = step.get("budget")
             if not positive_int(step_budget):
                 error("invalid_step_budget", tier=tier_id, step=step_id, budget=step_budget)
             else:
                 total += step_budget
+            if "timeout" in step and not positive_int(step["timeout"]):
+                error("invalid_step_timeout", tier=tier_id, step=step_id)
         if total > budget:
             error("step_budget_overflows_tier", tier=tier_id, steps=total, budget=budget)
 
@@ -236,7 +229,7 @@ def main():
             print(f"reason={reason} {rendered}".rstrip(), file=sys.stderr)
         return 1
     document = json.load(open(path, encoding="utf-8"))
-    steps = sum(len(tier["steps"]) for tier in document["tiers"])
+    steps = sum(len(tier["checks"]) for tier in document["tiers"].values())
     print(f"VERIFY_TIERS=PASS tiers={len(document['tiers'])} steps={steps}")
     return 0
 
@@ -267,12 +260,14 @@ def dump(name, mutate):
         json.dump(broken, handle, indent=2)
 
 
-dump("overflow", lambda broken: broken["tiers"][0].update(budget_seconds=1))
-dump("missing_path", lambda broken: broken["tiers"][0]["steps"][0].update(run="bash scripts/does-not-exist.sh"))
-dump("cluster_access", lambda broken: broken["tiers"][0]["steps"][0].update(run="kubectl get pods"))
-dump("missing_tier", lambda broken: broken.update(tiers=broken["tiers"][:2]))
-dump("chained_script", lambda broken: broken["tiers"][0]["steps"][0].update(run="bash -n scripts/check-harness-negations.sh && bash scripts/app-test.sh"))
-dump("multi_file_syntax", lambda broken: broken["tiers"][0]["steps"][0].update(run="bash -n scripts/check-agent-harness-contract.sh scripts/check-v1-active-contract.sh"))
+dump("overflow", lambda broken: broken["tiers"]["p1"].update(budget=1))
+dump("missing_path", lambda broken: broken["tiers"]["p1"]["checks"][0].update(run="bash scripts/does-not-exist.sh"))
+dump("cluster_access", lambda broken: broken["tiers"]["p1"]["checks"][0].update(run="kubectl get pods"))
+dump("missing_tier", lambda broken: broken["tiers"].pop("p3"))
+dump("chained_script", lambda broken: broken["tiers"]["p1"]["checks"][0].update(run="bash -n scripts/check-harness-negations.sh && bash scripts/app-test.sh"))
+dump("legacy_shape", lambda broken: broken.update(tiers=list(broken["tiers"].values())))
+dump("unknown_check_key", lambda broken: broken["tiers"]["p1"]["checks"][0].update(budget_seconds=5))
+dump("multi_file_syntax", lambda broken: broken["tiers"]["p1"]["checks"][0].update(run="bash -n scripts/check-agent-harness-contract.sh scripts/check-v1-active-contract.sh"))
 PY
 
 expect_failure() { # <nom> <raison attendue>
@@ -290,5 +285,7 @@ expect_failure cluster_access forbidden_program
 expect_failure missing_tier unexpected_tiers
 expect_failure chained_script script_not_allowed
 expect_failure multi_file_syntax multiple_files_syntax_check
+expect_failure legacy_shape missing_tiers
+expect_failure unknown_check_key unknown_check_keys
 
 echo "VERIFY_TIERS_CONTRACT_TEST=PASS"
