@@ -10,8 +10,11 @@
 # le calcul est relance avant de conclure. Les verdicts attendus (0 PASS, 3 BLOCK) restent
 # verifies tels quels : seul un rendu impossible est reessaye, jamais un verdict.
 #
-# Deux budgets : un incident reseau temporaire (asset GitHub « 618 jwt:expired », 5xx,
-# timeout) est rejoue plus longtemps qu'une erreur de configuration, qui ne partira pas.
+# Trois budgets : un incident reseau temporaire (5xx, timeout) est rejoue plus longtemps
+# qu'une erreur de configuration, qui ne partira pas ; un asset de release GitHub non
+# servi (« 618 jwt:expired ») a un budget encore plus long, comme dans
+# scripts/lib/render-cache.sh (PLT-607) : le CDN GitHub peut degrader plusieurs minutes
+# d'affilee.
 set -uo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
@@ -37,6 +40,13 @@ REPLAY_TRANSIENT_ATTEMPTS=${REPLAY_TRANSIENT_ATTEMPTS:-6}
 case "$REPLAY_TRANSIENT_ATTEMPTS" in (''|*[!0-9]*) REPLAY_TRANSIENT_ATTEMPTS=6 ;; esac
 [ "$REPLAY_TRANSIENT_ATTEMPTS" -ge 1 ] || REPLAY_TRANSIENT_ATTEMPTS=1
 REPLAY_TRANSIENT_SLEEP=${REPLAY_TRANSIENT_SLEEP:-30}
+# Et pour un asset de release GitHub non servi (« 618 jwt:expired ») : le budget le plus
+# long. Le 2026-11-30, le CDN GitHub a degrade plusieurs minutes d'affilee pendant le
+# rejeu de b9a307f7 : les six tentatives du budget transitoire n'y suffisaient pas.
+REPLAY_ASSET_ATTEMPTS=${REPLAY_ASSET_ATTEMPTS:-12}
+case "$REPLAY_ASSET_ATTEMPTS" in (''|*[!0-9]*) REPLAY_ASSET_ATTEMPTS=12 ;; esac
+[ "$REPLAY_ASSET_ATTEMPTS" -ge 1 ] || REPLAY_ASSET_ATTEMPTS=1
+REPLAY_ASSET_SLEEP=${REPLAY_ASSET_SLEEP:-30}
 
 # Incident reseau temporaire sur le telechargement d'un chart : l'asset GitHub renvoie
 # « 618 jwt:expired », ou une erreur 5xx / timeout. Mots-cles repris de
@@ -47,9 +57,19 @@ _transient_render_failure() { # <sortie du plan> : vrai si l'echec est un incide
   grep -qiE '618 jwt:expired|429 Too Many Requests|500 Internal Server Error|502 Bad Gateway|503 Service Unavailable|504 Gateway Timeout|TLS handshake timeout|i/o timeout|connection reset by peer|connection refused|unexpected EOF|no such host' "$out"
 }
 
+# Asset de release GitHub non servi (PLT-607) : « 618 jwt:expired », ou une URL de
+# release que kustomize ne sait pas telecharger. Meme contrat que
+# scripts/lib/render-cache.sh : cette forme est reconnue avant l'incident reseau
+# generique, car son budget de rejeu est plus long.
+_release_asset_render_failure() { # <sortie du plan> : vrai si l'asset de release est en cause
+  local out=$1
+  [ -s "$out" ] || return 1
+  grep -qE "618 jwt:expired|accumulating resources from 'https://github\.com/[^']+/releases/download/[^']+': URL is a git repository" "$out"
+}
+
 replay() {
   local commit=$1 want=$2 label=$3
-  local rc attempt=1 transient=0 budget pause
+  local rc attempt=1 budget pause
   while :; do
     "$PY" "$ROOT/scripts/plan/plan_diff.py" pr --repo "$ROOT" --roots "$REPLAY_ROOTS" \
       --base-ref "$commit^" --head-ref "$commit" \
@@ -58,13 +78,17 @@ replay() {
     # rc 2 : rendu impossible (chart injoignable, reseau). Ce n'est pas un verdict du
     # plan, on reessaie ; un verdict (0 ou 3) sort de la boucle tel quel.
     [ "$rc" -eq 2 ] || break
-    # Un incident reseau temporaire merite d'etre vu : budget long, pause longue.
-    if _transient_render_failure "$OUT/$commit.stdout"; then transient=1; fi
-    budget=$REPLAY_ATTEMPTS
-    pause=$REPLAY_RETRY_SLEEP
-    if [ "$transient" -eq 1 ]; then
+    # Budget : l'asset de release GitHub d'abord (le plus long, le CDN peut degrader
+    # plusieurs minutes), puis l'incident reseau temporaire, puis le budget court.
+    if _release_asset_render_failure "$OUT/$commit.stdout"; then
+      budget=$REPLAY_ASSET_ATTEMPTS
+      pause=$REPLAY_ASSET_SLEEP
+    elif _transient_render_failure "$OUT/$commit.stdout"; then
       budget=$REPLAY_TRANSIENT_ATTEMPTS
       pause=$REPLAY_TRANSIENT_SLEEP
+    else
+      budget=$REPLAY_ATTEMPTS
+      pause=$REPLAY_RETRY_SLEEP
     fi
     if [ "$attempt" -ge "$budget" ]; then
       break
@@ -100,4 +124,8 @@ else
   fail=1
 fi
 
+# L'etape suivante du job (« Plan base to head ») lance le plan sans budget de rejeu : un
+# incident transitoire du CDN GitHub y suffit a rendre le job rouge.
+[ -n "${GITHUB_ENV:-}" ] && [ -n "${PLAN_PYTHON:-}" ] &&
+  printf 'PLAN_PYTHON_REAL=%s\nPLAN_PYTHON=%s\n' "$PLAN_PYTHON" "$ROOT/tests/plan/plan-retry.sh" >>"$GITHUB_ENV"
 exit "$fail"

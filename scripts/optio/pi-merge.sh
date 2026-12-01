@@ -30,7 +30,7 @@
 #
 # Usage :
 #   bash scripts/optio/pi-merge.sh --repo OWNER/NAME --release FILE --pull FILE --files FILE
-#        --reviews FILE --checks FILE --rules FILE --review-task-id ID --base-sha SHA
+#        --reviews FILE --checks FILE --rules FILE --tree FILE --review-task-id ID --base-sha SHA
 #        [--policy FILE] [--head-sha SHA] [--apply]
 #   --review-task-id  tâche de revue créée et enregistrée par le dispatcher pour cette tête
 #   --base-sha        merge-base de la PR (API compare), égal au base_sha du verdict
@@ -41,6 +41,7 @@
 #   --reviews  API REST « pulls/N/reviews » (toutes les pages)
 #   --checks   API REST « commits/<tête>/check-runs » (objet avec total_count, toutes les pages)
 #   --rules    API REST « rules/branches/<base> »
+#   --tree     API REST « git/trees/<tête>?recursive=1 » (non tronqué) : mode de chaque fichier
 #
 # Sortie : une ligne JSON {"decision":"merge"|"refuse","repo","pr","head","security",
 #   "reasons":[{"code","detail"}],"command":[...]} sur stdout.
@@ -50,12 +51,11 @@ set -euo pipefail
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # Format du verdict : agent-harness docs/optio-pi-roles.md (#137), seul schéma accepté.
-readonly VERDICT_SCHEMA='factory.review-verdict/v1'
 readonly VERDICT_MARKER='FACTORY_REVIEW_VERDICT='
 readonly RESERVED_LINE='^FAIL: (chemin|fichier) réservé '
 
 repo="" release="" policy="$script_dir/pi-merge-policy.json" pull="" files="" reviews=""
-checks="" rules="" want_head="" apply=false review_task="" base_sha="" env_sha="" env_nonce=""
+checks="" rules="" want_head="" apply=false review_task="" base_sha="" env_sha="" env_nonce="" tree=""
 
 # Entrée illisible : refus, jamais merge.
 die() {
@@ -68,14 +68,14 @@ die() {
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    --repo|--release|--policy|--pull|--files|--reviews|--checks|--rules|--head-sha|--review-task-id|--base-sha|--envelope-sha256|--envelope-nonce)
+    --repo|--release|--policy|--pull|--files|--reviews|--checks|--rules|--head-sha|--review-task-id|--base-sha|--envelope-sha256|--envelope-nonce|--tree)
       [ "$#" -ge 2 ] || die "$1 needs a value"
       case "$1" in
         --repo) repo=$2 ;; --release) release=$2 ;; --policy) policy=$2 ;;
         --pull) pull=$2 ;; --files) files=$2 ;; --reviews) reviews=$2 ;;
         --checks) checks=$2 ;; --rules) rules=$2 ;; --head-sha) want_head=$2 ;;
         --review-task-id) review_task=$2 ;; --base-sha) base_sha=$2 ;;
-        --envelope-sha256) env_sha=$2 ;; --envelope-nonce) env_nonce=$2 ;;
+        --envelope-sha256) env_sha=$2 ;; --envelope-nonce) env_nonce=$2 ;; --tree) tree=$2 ;;
       esac
       shift 2 ;;
     --apply) apply=true; shift ;;
@@ -90,10 +90,10 @@ command -v jq >/dev/null || die "jq is required"
 # Enveloppe enregistrée par le dispatcher pour cette tâche de revue (registre nonce -> tâche).
 [[ "$env_sha" =~ ^[0-9a-f]{64}$ ]] || die "--envelope-sha256 required (envelope recorded by the dispatcher)"
 [[ "$env_nonce" =~ ^[0-9a-f]{32}$ ]] || die "--envelope-nonce required (nonce recorded by the dispatcher)"
-for f in "$release" "$policy" "$pull" "$files" "$reviews" "$checks" "$rules"; do
+for f in "$release" "$policy" "$pull" "$files" "$reviews" "$checks" "$rules" "$tree"; do
   [ -n "$f" ] && [ -r "$f" ] || die "missing or unreadable input file: ${f:-<none>}"
 done
-for f in "$release" "$policy" "$pull" "$files" "$reviews" "$checks" "$rules"; do
+for f in "$release" "$policy" "$pull" "$files" "$reviews" "$checks" "$rules" "$tree"; do
   # Exactement un document : des pages concaténées ou un fichier vide sont refusés.
   jq -se 'length == 1' "$f" >/dev/null 2>&1 || die "invalid JSON (one document expected): $f"
 done
@@ -201,19 +201,43 @@ jq -r --arg head "$head" --slurpfile rules "$rules" '
 while IFS=$'\t' read -r code detail; do refuse "$code" "$detail"; done <"$work/checks.tsv"
 
 # 5. Périmètre (même conversion que pr-gate.sh : un renommage compte l'ancien chemin).
-# En plus de pr-scope-check.sh, ce script réserve à Paul ce qu'il ne doit jamais merger seul : consignes
-# d'agent à toute profondeur, réglages Pi, scripts d'accès, listes et contrôles de la CI, dépendances,
-# tout fichier dont le nom évoque un mandat, et tout fichier sans patch lisible (binaire, trop gros).
+# En plus de pr-scope-check.sh, ce script ne merge que de la DOCUMENTATION (première version, décision de
+# la relecture du 30/11) ; tout le reste, k8s/** compris, revient à Paul (owner_reserved). Autoriser un
+# manifeste par son nom ne tient pas : un fichier d'application peut porter un ClusterRoleBinding, un
+# argocd-app.yaml d'un autre projet, une route ou une suppression de volume. L'élargissement à k8s/**
+# demandera un contrôle du rendu (objets et champs), pas des noms de fichiers.
+# Liste autorisée, sans casse, ancien chemin d'un renommage et fichiers supprimés compris :
+#   - docs/**.md, hors docs/operations/optio-*, docs/decisions* ;
+#   - jamais website/ : MDX et Markdown du site sont compilés en JavaScript au build ;
+#   - jamais un segment caché, une consigne d'agent (agents*.md, claude*.md) ou « mandat ».
+allowed_path() { # allowed_path <chemin en minuscules>
+  local p=$1 base=${1##*/}
+  case "/$p" in */.*) return 1 ;; esac
+  case "$p" in *mandat*) return 1 ;; esac
+  case "$base" in agents*.md|claude*.md) return 1 ;; esac
+  case "$p" in
+    docs/operations/optio-*|docs/decisions*) return 1 ;;
+    docs/*.md) return 0 ;;
+  esac
+  return 1
+}
 jq -r '.[] | .filename, (.previous_filename // empty)' "$files" | while IFS= read -r path; do
   lower=$(printf '%s' "$path" | tr '[:upper:]' '[:lower:]')
-  case "$path" in
-    AGENTS.md|*/AGENTS.md|CLAUDE.md|*/CLAUDE.md|.pi/*|*/.pi/*|.claude/*|*/.claude/*|.agents/*|\
-    scripts/kubectl-*|scripts/lib/*|scripts/agent-*|scripts/check-*|scripts/run-checks*|\
-    package.json|package-lock.json|*/package.json|*/package-lock.json|justfile|.justfile)
-      printf 'owner_reserved\tchemin réservé au merge de Paul : %s\n' "$path" ;;
-  esac
-  case "$lower" in *mandat*) printf 'owner_reserved\tfichier de mandat : %s\n' "$path" ;; esac
+  allowed_path "$lower" || printf 'owner_reserved\thors de la liste autorisée, merge réservé à Paul : %s\n' "$path"
 done >"$work/reserved.tsv"
+# Mode de chaque fichier présent à la tête (arbre Git de la tête, non tronqué) : fichier ordinaire non
+# exécutable seulement ; un lien symbolique (120000), un sous-module (160000) ou un exécutable est refusé.
+jq -r --slurpfile t "$tree" --arg head "$head" '
+  if ($t[0].sha != $head or $t[0].truncated != false or ($t[0].tree | type) != "array")
+  then "invalid_tree"
+  else ($t[0].tree | map({key: .path, value: {mode, type}}) | from_entries) as $m
+    | .[] | select(.status != "removed")
+    | ($m[.filename] // null) as $e
+    | if $e == null then "file_mode\tfichier absent de l arbre de la tête : \(.filename)"
+      elif $e.type != "blob" or $e.mode != "100644" then "file_mode\tmode \($e.mode) \($e.type) : \(.filename)"
+      else empty end end' "$files" >"$work/modes.tsv" || die "tree: unreadable"
+grep -qx 'invalid_tree' "$work/modes.tsv" && die "tree: head mismatch, truncated or invalid (git/trees/<head>?recursive=1)"
+cat "$work/modes.tsv" >>"$work/reserved.tsv"
 jq -r '.[] | select((.patch | type) != "string") | "patch_missing\tpatch absent (binaire ou trop gros) : \(.filename)"' \
   "$files" >>"$work/reserved.tsv"
 while IFS=$'\t' read -r code detail; do refuse "$code" "$detail"; done <"$work/reserved.tsv"
@@ -242,8 +266,7 @@ fi
 
 # 6. Verdict indépendant.
 jq -r --slurpfile p "$policy" --arg head "$head" --arg repo "$repo" --argjson pr "$number" \
-  --arg schema "$VERDICT_SCHEMA" --arg marker "$VERDICT_MARKER" --arg task "$review_task" --arg base "$base_sha" \
-  --arg esha "$env_sha" --arg enonce "$env_nonce" '
+  --arg marker "$VERDICT_MARKER" '
   $p[0] as $pol
   | ([$pol.reviewers[] | ascii_downcase]) as $rev
   | ([$pol.workers[] | ascii_downcase]) as $wrk
@@ -264,25 +287,8 @@ jq -r --slurpfile p "$policy" --arg head "$head" --arg repo "$repo" --argjson pr
          elif $last.commit_id != $head then "NOREV\tstale_review\trevue sur \($last.commit_id), tête \($head)"
          else ($last | verdict_lines) as $lines
            | if ($lines | length) != 1 then "NOREV\tverdict_missing\t\($lines | length) ligne(s) \($marker) dans la revue (une exigée)"
-             else ($lines[0] | ltrimstr($marker) | fromjson? // null) as $v
-               | if ($v | type) != "object" then "NOREV\tverdict_invalid\tJSON du verdict illisible"
-                 elif $v.schema != $schema then "NOREV\tverdict_invalid\tschema \($v.schema)"
-                 elif (($v.repo // "") | ascii_downcase) != ($repo | ascii_downcase) then "NOREV\tverdict_mismatch\tdépôt \($v.repo)"
-                 elif $v.pr != $pr then "NOREV\tverdict_mismatch\tPR \($v.pr)"
-                 elif $v.head_sha != $head then "NOREV\tverdict_mismatch\ttête du verdict \($v.head_sha)"
-                 elif $v.envelope_sha256 != $esha or $v.envelope_nonce != $enonce
-                   then "NOREV\tverdict_wrong_envelope\tenveloppe du verdict différente de celle enregistrée"
-                 elif $v.task_id != $task then "NOREV\tverdict_wrong_task\ttâche \($v.task_id), attendue \($task) (enregistrée par le dispatcher)"
-                 elif $v.base_sha != $base then "NOREV\tverdict_base_mismatch\tbase du verdict \($v.base_sha), attendue \($base)"
-                 elif $v.role != "pr-reviewer" then "NOREV\tverdict_invalid\trôle \($v.role)"
-                 elif (($v.task_id // "") | type != "string" or length == 0)
-                   or ((($v.envelope_sha256 // "") | tostring | test("^[a-f0-9]{64}$")) | not)
-                   or ((($v.envelope_nonce // "") | tostring | test("^[a-f0-9]{32}$")) | not)
-                   then "NOREV\tverdict_invalid\tprovenance absente (task_id, envelope_sha256, envelope_nonce)"
-                 elif $v.verdict != "approve" then "NOREV\tverdict_not_approve\tverdict \($v.verdict)"
-                 elif $v.blocking != 0 then "NOREV\tverdict_blocking\t\($v.blocking) constat(s) bloquant(s) ou champ illisible"
-                 elif $v.escalate != false then "NOREV\tverdict_escalated\tescalade demandée : \($v.escalation_reason)"
-                 else "OK\t\($last.user.login)\t\($last.id // "")" end
+             # Champs du verdict : contrôle identique au harnais (review-verdict-check.mjs, contrat partagé).
+             else "CHECK\t\($last.user.login)\t\($lines[0] | ltrimstr($marker))"
              end
          end
      end),
@@ -307,7 +313,17 @@ jq -r --slurpfile p "$policy" --arg head "$head" --arg repo "$repo" --argjson pr
 reviewer=""
 while IFS=$'\t' read -r kind code detail; do
   case "$kind" in
-    OK) reviewer=$code ;;
+    CHECK)
+      printf '%s' "$detail" >"$work/record.json"
+      vrc=0
+      vcode=$(node "$script_dir/review-verdict-check.mjs" --record "$work/record.json" --task-id "$review_task" \
+        --repo "$repo" --pr "$number" --envelope-sha256 "$env_sha" --envelope-nonce "$env_nonce" \
+        --head "$head" --merge-base "$base_sha") || vrc=$?
+      case "$vrc:$vcode" in
+        0:ok) reviewer=$code ;;
+        1:verdict_*) refuse "$vcode" "verdict refusé par le contrat factory.review-verdict/v1" ;;
+        *) die "review-verdict-check failed (rc=$vrc)" ;;
+      esac ;;
     SECURITY) security=true; refuse "$code" "$detail" ;;
     NOREV) refuse "$code" "$detail" ;;
     *) die "internal: unexpected verdict line" ;;
