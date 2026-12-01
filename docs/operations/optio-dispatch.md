@@ -189,6 +189,16 @@ Le ticket reçoit un avis par tâche figée : marque `optio-dispatch, tâche fig
 Limite : un outil long qui n'écrit aucun événement pendant 3 h rend la tâche figée à tort ; la borne limite l'effet à
 2 tâches de plus. L'arrêt d'une tâche reste un geste humain.
 
+## Rôles inutiles et conflits (défauts du 01/12)
+
+| Défaut | Règle |
+|---|---|
+| D1 conflit masqué | une PR de ce dépôt que l'API Optio dit `mergeable=false` est en conflit, même avec un verdict de checks « cleared » : correction (3 au plus, puis un avis), aucune revue. `mergeable` inconnu : rien |
+| D2 revues en double | aucune revue créée ni reprise tant qu'une revue ou une correction de la PR est active |
+| D3 vérification impossible | pas de tâche de vérification quand le ticket « exige / depuis / sur le Mac », ni avant la fin d'un délai « N h après » ou « N jours après », compté depuis le commentaire du triage. Le ticket reste en Todo pour la voie locale. La lecture est textuelle : une autre formulation n'est pas reconnue |
+| D4 tâches périmées | hors dépôt principal, une tâche `needs_attention` dont la PR est mergée ou fermée est annulée (10 lectures au plus par passage). Une reprise finie sur la tête ne bloque plus un conflit apparu ensuite : nouvelle reprise après 1 h, 3 au plus |
+| D5 check indicatif | un échec de `stateful-plan` seul (non requis, `continue-on-error`) ne lance aucune correction (`ADVISORY_CHECKS`). Les autres checks, requis ou non, sont corrigés. La consigne de merge ne change pas : un check rouge interdit toujours le merge |
+
 ## Garde quota (PLT-603)
 
 Quota vide, un lancement ne produit que des 429 : 430 réponses 429 relevées le 29/11, et une relance de PLT-483 sur

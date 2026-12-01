@@ -224,6 +224,27 @@ done
 jq -e '.works | length == 5' "$passes/work.json" >/dev/null ||
   fail "reason=unbounded_active_tasks total=$(jq '.works | length' "$passes/work.json")"
 
+# D2 : aucune revue tant qu'une correction ou une revue de la PR est active.
+role_case() { # <nom> <tâche active ou finie> <état> <revues attendues>
+  local case_dir="$tmp/role-$1"
+  mkdir -p "$case_dir"
+  printf '{"data":{"issues":{"nodes":[]}}}\n' >"$case_dir/linear.json"
+  jq -n --arg name "$2" --arg state "$3" '{works: [
+    {name: "[PLT-1] travail", state: "pr_opened", repoUrl: "", prNumber: 42,
+     prUrl: "https://github.com/SmadjaPaul/kube-ops/pull/42", prChecksStatus: "passing", headSha8: "bbbb2222"},
+    {name: $name, state: $state, repoUrl: ""}]}' >"$case_dir/work.json"
+  bash "$script" --linear "$case_dir/linear.json" --work "$case_dir/work.json" >"$case_dir/out.json" ||
+    fail "reason=script_failed case=role-$1"
+  jq -e --argjson n "$4" '(.create_reviews | length) == $n' "$case_dir/out.json" >/dev/null ||
+    fail "reason=unexpected_reviews case=role-$1 out=$(cat "$case_dir/out.json")"
+}
+role_case fix-running "[CORRIGE PR-42 1]" running 0
+role_case review-old-head "[REVUE PR-42 aaaa1111]" running 0
+role_case review-queued "[REVUE PR-42 aaaa1111]" queued 0
+role_case fix-done "[CORRIGE PR-42 1]" completed 1
+role_case fix-waiting "[CORRIGE PR-42 1]" needs_attention 1
+role_case other-pr "[CORRIGE PR-421 1]" running 1
+
 # --repos limite les tickets aux dépôts configurés dans Optio.
 jq -n '{data: {issues: {nodes: [
   {identifier: "PLT-950", title: "Site", description: "Dépôt: website\n", priority: 1},

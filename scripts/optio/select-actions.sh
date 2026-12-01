@@ -470,6 +470,11 @@ def quota_failure:
        | length) as $reviews
     | ([$main_works[] | select((.name | startswith("[CORRIGE PR-" + $n + " ")))]) as $corrections
     | ($corrections | length) as $corr_count
+    # D2 : aucune revue tant qu une correction ou une revue de la PR est active.
+    | ([$main_works[]
+        | select((.name | startswith("[REVUE PR-" + $n + " ")) or .name == ("[REVUE PR-" + $n + "]")
+                 or (.name | startswith("[CORRIGE PR-" + $n + " ")))
+        | select((.state | agent_state) or .retryPending)] | length) as $role_active
     | ([$corrections[] | select((.state | active_state) or .retryPending)] | length) as $corr_active
     | (if $w.scopeHold then empty
        elif ($w.conflicts or $w.checks == "failing") then
@@ -479,7 +484,7 @@ def quota_failure:
              attempt: ($corr_count + 1)}
           else empty end)
        elif $w.checks == "passing" and ($w.draft | not) then
-         (if $reviews == 0 then
+         (if $reviews == 0 and $role_active == 0 then
             {kind: "review", prNumber: $w.prNumber, prUrl: $w.prUrl,
              name: ("[REVUE PR-" + $n + "]")}
           else empty end)

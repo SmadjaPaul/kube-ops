@@ -3306,6 +3306,116 @@ expect_counter "$dir" created 0 stale-undated
 expect_counter "$dir" notices 0 stale-undated
 cases=$((cases + 1))
 
+# --- 24. défauts du 01/12 (D1 à D5) -------------------------------------------
+
+# D1 : GitHub dit mergeable=false. Un check annulé puis vert (« cleared ») ou une PR verte déjà
+# revue ne doit pas masquer le conflit : la correction part, aucune revue.
+cleared_runs='[run(1; "pr-scope-check"; "failure"), run(2; "pr-scope-check"; "success"), run(3; "v1-contract"; "success")]'
+for variant in "cleared|failing|$cleared_runs" "reviewed|passing|$green_runs"; do
+  IFS='|' read -r name checks runs <<<"$variant"
+  dir="$(new_pr42 "conflict-$name")"
+  pr42 "$dir" false "| .prChecksStatus = \"$checks\" $done_review"
+  live "$dir" '.mergeable = false'
+  check_runs "$dir" "$runs"
+  followup "$dir" started none "" 42
+  run_dispatch "$dir" --apply
+  expect_rc "$dir" 0 "conflict-$name"
+  expect_counter "$dir" fixes 1 "conflict-$name"
+  expect_counter "$dir" reviews 0 "conflict-$name"
+  expect_counter "$dir" notices 0 "conflict-$name"
+  cases=$((cases + 1))
+done
+# mergeable inconnu (GitHub calcule encore) : pas de conflit inventé.
+dir="$(new_pr42 conflict-unknown)"
+pr42 "$dir" false '| .prChecksStatus = "passing"'
+live "$dir" '.mergeable = null'
+check_runs "$dir" "$green_runs"
+followup "$dir" started none "" 42
+run_dispatch "$dir" --apply
+expect_counter "$dir" fixes 0 conflict-unknown
+cases=$((cases + 1))
+
+# D2 : une revue reprise n'est pas relancée tant qu'une correction de la PR est active.
+dir="$(new_pr42 retry-review-busy)"
+pr42 "$dir" false "| .prChecksStatus = \"passing\" $quota_review, task(\"c1\"; \"[CORRIGE PR-42 1]\"; \"running\")"
+check_runs "$dir" "$green_runs"
+followup "$dir" started none "" 42
+run_dispatch "$dir" --apply
+expect_posts "$dir" "/retry" 0 retry-review-busy
+expect_counter "$dir" reviews 0 retry-review-busy
+cases=$((cases + 1))
+
+# D5 : seul un check non requis (stateful-plan, indicatif) est rouge : aucune correction.
+advisory_runs='[run(1; "pr-scope-check"; "success"), run(2; "stateful-plan"; "failure"), run(3; "v1-contract"; "success")]'
+for variant in "advisory|0|$advisory_runs" \
+  "required|1|[run(1; \"pr-scope-check\"; \"success\"), run(2; \"stateful-plan\"; \"failure\"), run(3; \"v1-contract\"; \"failure\")]" \
+  "security|1|[run(1; \"pr-scope-check\"; \"success\"), run(2; \"gitleaks\"; \"failure\")]"; do
+  IFS='|' read -r name want runs <<<"$variant"
+  dir="$(new_pr42 "d5-$name")"
+  pr42 "$dir" false '| .prChecksStatus = "failing"'
+  live "$dir" '.checksStatus = "failing"'
+  check_runs "$dir" "$runs"
+  followup "$dir" started none "" 42
+  run_dispatch "$dir" --apply
+  expect_rc "$dir" 0 "d5-$name"
+  expect_counter "$dir" fixes "$want" "d5-$name"
+  cases=$((cases + 1))
+done
+
+# D3 : pas de vérification quand le critère exige le Mac ou une fenêtre non échue.
+criterion() { # <dossier> <texte ajouté au ticket> <date du commentaire du triage>
+  jq --arg add "$2" --arg at "$3" '.data.issues.nodes[0].description += "\n" + $add
+    | .data.issues.nodes[0].comments.nodes |= map(.createdAt = $at)' "$1/linear-verify.json" >"$1/verify.tmp"
+  mv "$1/verify.tmp" "$1/linear-verify.json"
+}
+recent="$(jq -rn 'now - 3600 | floor | todate')"
+for variant in "mac|0|RUNTIME, qui exige le Mac (kubectl-ro.sh).|2026-11-29T15:00:00.000Z" \
+  "from-mac|0|Mesure RUNTIME depuis le Mac.|2026-11-29T15:00:00.000Z" \
+  "window-open|0|Mesure 24 h après la synchronisation Argo.|$recent" \
+  "days-open|0|Relire 3 jours après le merge.|$recent" \
+  "window-due|1|Mesure 24 h après la synchronisation Argo.|2026-11-29T15:00:00.000Z" \
+  "no-constraint|1|Adresse MAC vue dans le journal.|$recent"; do
+  IFS='|' read -r name want text at <<<"$variant"
+  dir="$(new_case "d3-$name")"
+  verify_issue "$dir" '["exec:local"]' "$RESTE"
+  criterion "$dir" "$text" "$at"
+  merged_pr "$dir" merged
+  run_dispatch "$dir" --apply
+  expect_rc "$dir" 0 "d3-$name"
+  expect_counter "$dir" verified "$want" "d3-$name"
+  cases=$((cases + 1))
+done
+
+# D4a : tâche « needs_attention » d'un autre dépôt dont la PR est mergée ou fermée : annulée.
+# PR ouverte ou état illisible : conservée.
+for variant in merged:1 closed:1 open:0 unreadable:0; do
+  state="${variant%:*}" want="${variant#*:}"
+  dir="$(new_case "d4a-$state")"
+  harness_tasks "$dir" '[h("h98"; "[PLT-552] travail"; "needs_attention") | own(98)]'
+  [ "$state" = unreadable ] || status_of "$dir" 98 "$state" passing
+  followup "$dir" started none
+  run_dispatch "$dir" --apply
+  expect_posts "$dir" "/cancel" "$want" "d4a-$state"
+  cases=$((cases + 1))
+done
+
+# D4b : une reprise a fini sur cette tête, puis la base a avancé : le conflit est repris,
+# après le délai et dans la limite de 3 reprises. PR verte : toujours pas.
+for variant in conflict-old:false:old:1 clean-old:true:old:0 conflict-recent:false:recent:0; do
+  IFS=: read -r name mergeable when want <<<"$variant"
+  dir="$(new_case "d4b-$name")"
+  if [ "$when" = recent ]; then stamp="$(date -u +%Y-%m-%dT%H:%M:%S.000Z)"; else stamp=2026-01-01T03:00:00.000Z; fi
+  harness_tasks "$dir" '[(h("h98"; "[PLT-552] travail"; "pr_opened") | own(98)),
+    (h("r1"; "[REPRISE agent-harness#98 cccc3333 1]"; "completed") + {completedAt: "'"$stamp"'"})]'
+  open_pr "$dir" 98 "feat: travail (PLT-552)" false
+  status_of "$dir" 98 open passing "$mergeable"
+  followup "$dir" started none
+  run_dispatch "$dir" --apply
+  expect_rc "$dir" 0 "d4b-$name"
+  expect_counter "$dir" resumed "$want" "d4b-$name"
+  cases=$((cases + 1))
+done
+
 # --- 20. le script n'écrit pas dans le dépôt ----------------------------------
 
 snapshot_after="$(repo_snapshot)"
