@@ -47,9 +47,11 @@ A dedicated admission PR, image digest and runtime tests are mandatory.
   `homelab-backup-cnpg`), like Immich and Vikunja (PLT-219/PLT-73). Nothing
   goes to Hetzner. No secret value belongs in this repo.
 - **Exposure (PRD-122):** the HTTPRoute serves `book.smadja.dev` on
-  `Gateway/internal` and `Gateway/external`. The external path is allowed only
-  behind Cloudflare Access (homelab-infra MANDAT 28). Rollback: remove
-  `external` first. The former `bookorbit` host name is not served.
+  `Gateway/internal` and `Gateway/external`. Per D-2026-11-30-03 the tunnel
+  exposure does not require Cloudflare Access: the BookOrbit authentication is
+  the only control. Access (homelab-infra MANDAT 28) stays permitted and
+  optional. Rollback: remove `external` first. The former `bookorbit` host name
+  is not served.
 - **Path gate:** upstream v3.6 creates `APP_DATA_PATH` and its Book Dock
   directory at startup. The configured `/data/book-dock` path is therefore
   a runtime check, not a reason to mutate the shared media-layout job.
