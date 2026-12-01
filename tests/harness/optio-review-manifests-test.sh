@@ -149,7 +149,7 @@ for ns in factory-review factory-review-control; do
     "$cw" >/dev/null 2>&1 || fail "case=clusterwide-exclusion ns=$ns"
   cases=$((cases + 1))
 done
-has '[.[].kind] | unique == ["CiliumNetworkPolicy", "ExternalSecret", "Namespace", "Role", "RoleBinding", "ServiceAccount"]' kinds
+has '[.[].kind] | unique == ["CiliumNetworkPolicy", "CronJob", "ExternalSecret", "Namespace", "Role", "RoleBinding", "ServiceAccount"]' kinds
 # Lot 4 : une seule source de Secret, la clé Agentgateway des revues, générée dans le cluster.
 has '[.[] | select(.kind == "ExternalSecret")] | length == 1 and .[0].metadata.namespace == "factory-review"
   and .[0].spec.secretStoreRef == {"kind": "ClusterSecretStore", "name": "k8s-agentgateway"}

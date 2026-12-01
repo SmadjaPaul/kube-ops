@@ -8,4 +8,5 @@ resources:
   - serviceaccounts.yaml
   - review-runner-rbac.yaml
   - networkpolicy.yaml
+  - review-runner-cronjob.yaml
   - externalsecret.yaml
