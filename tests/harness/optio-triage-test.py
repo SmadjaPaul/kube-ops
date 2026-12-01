@@ -691,6 +691,26 @@ class TriageTest(unittest.TestCase):
         self.assertEqual(["commentCreate"], self.names(world))
         self.assertIn("tentative 3", world.writes[0][1]["input"]["body"])
 
+    # PLT-680 : le runner Pi coupe une session sur la cause « rate_limited: gateway 429 ».
+    # Elle est écrite après « Agent stderr » : la cause est lue dans le message entier.
+    PI_CAUSE = "Exit code: 1\n\nAgent stderr (last 8 KB):\nPi run aborted: rate_limited: gateway 429"
+
+    def test_pi_rate_limit_is_classified_as_quota(self):
+        ticket = issue("PLT-1", state="started", labels=["wip:optio", "wip:claude-abc"])
+        world = World([ticket], tasks=[self.dead("PLT-1", 1, "failed", error=self.PI_CAUSE)])
+        self.run_pass(world)
+        body = world.writes[0][1]["input"]["body"]
+        self.assertIn("Cause : quota du modèle (429)", body)
+        self.assertNotIn("autre", body)
+        self.assertNotIn("SECRET", body)
+
+    def test_pi_quota_failure_does_not_count_as_an_attempt(self):
+        world = World([issue("PLT-1", labels=["wip:optio"])],
+                      tasks=[self.dead("PLT-1", 1, "failed", error=self.PI_CAUSE), self.dead("PLT-1", 2)])
+        self.run_pass(world)
+        self.assertEqual(["commentCreate"], self.names(world))
+        self.assertIn("tentative 3", world.writes[0][1]["input"]["body"])
+
     def test_two_attempts_without_pr_wait_for_paul_with_the_expected_action(self):
         tasks = [self.dead("PLT-1", 1), self.dead("PLT-1", 2, "failed", error="error_max_turns")]
         world = World([issue("PLT-1", state="started", labels=["wip:optio"])], tasks=tasks)
