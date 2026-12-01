@@ -173,16 +173,21 @@ nouvelles revues, nouvelles corrections, reprises de ticket, nouveaux tickets.
 
 ## Tâche figée (PLT-651)
 
-Une tâche active depuis plus de 3 h (`STALE_TASK_HOURS`) est **figée** : elle ne prend plus de place. La place
-libérée sert à un autre ticket ; la tâche figée n'est ni annulée ni relancée (aucune action irréversible
-ajoutée). Son âge est mesuré depuis `startedAt`, à défaut de `createdAt` ; une date illisible ou située dans le
-futur n'est pas retenue : la tâche garde sa place. Les deux scripts appliquent la même règle
-(`scripts/optio/select-actions.sh` et `scripts/optio/dispatch.sh`) : ils comptent les mêmes places.
+Une tâche est **figée** quand elle est `running`, sur le cluster, et que son `lastActivityAt` (Optio 0.26.4 : dernier
+événement lu de l'agent, posé aussi à l'entrée en `running`) date de plus de 3 h (`STALE_IDLE_HOURS`). L'âge de la
+tâche ne compte pas. Une tâche `pending`, `queued`, `provisioning` ou d'état inconnu n'est jamais figée ; une date
+absente, illisible ou future non plus.
 
-Le ticket reçoit **un** avis, une seule fois : le commentaire porte la marque `optio-dispatch, tâche figée`,
-l'identifiant du ticket, celui de la tâche, son âge et son état. Le passage suivant relit les commentaires du
-ticket et se tait : l'avis n'est pas répété. Sans `--apply`, l'avis est seulement prévu (`notices` de la sortie
-JSON). Le geste reste humain.
+Au plus **2** tâches figées (`MAX_STALE_RELEASED`) sortent du décompte des places. Le total des tâches actives que le
+dispatch peut créer reste donc borné à places + 2 (5 avec 3 places), quel que soit le nombre de tâches figées. La
+tâche figée n'est ni annulée ni relancée. La garde quota compte encore les tâches figées. Les deux scripts appliquent
+la même règle (`scripts/optio/select-actions.sh` et `scripts/optio/dispatch.sh`).
+
+Le ticket reçoit un avis par tâche figée : marque `optio-dispatch, tâche figée`, ticket, tâche, durée sans activité,
+état. Un avis déjà posé pour la tâche la fait taire. Sans `--apply`, l'avis est seulement prévu (`notices`).
+
+Limite : un outil long qui n'écrit aucun événement pendant 3 h rend la tâche figée à tort ; la borne limite l'effet à
+2 tâches de plus. L'arrêt d'une tâche reste un geste humain.
 
 ## Garde quota (PLT-603)
 
@@ -298,6 +303,15 @@ enregistré, une PR dont le titre porte `(IDENTIFIANT)` ou `[IDENTIFIANT]`, cré
   `GET /api/pr-inbox`). Refus écrit en commentaire : lu sur les dépôts publics (`terraform-provider-*`, anonyme) pour
   une PR verte réservée ; l'API Optio ne rend pas le texte des commentaires, donc sur un dépôt privé il n'est pas
   détecté, et l'avis « merge attendu » le dit.
+* Demande de changement (PLT-603) : sur un dépôt public, seuls la factory et Paul comptent (auteurs lus par
+  `GET /api/pr-inbox`) ; un tiers ne donne ni correction ni revue, seulement un avis. Auteurs illisibles : ni revue
+  ni correction pour la demande. Une demande antérieure à la tête, déjà suivie d'une correction ou d'une reprise,
+  n'en lance pas d'autre : le relecteur doit revoir. Dans ces trois cas, un check rouge ou un conflit reste corrigé.
+* Commentaires (PLT-603) : par passage, 2 lectures anonymes au plus pour kube-ops et 1 pour les autres dépôts
+  publics, chaque PR en tête à son tour (kube-ops : puis les avis de moins de 30 min) ; aucune lecture quand le
+  panneau Optio ne montre aucun avis de la factory ou de Paul. Un avis pas lu ne vaut jamais « aucun refus ». Un
+  refus antérieur à la tête : corrigé sur kube-ops si une revue de la tête a fini sans avis plus récent ; ailleurs,
+  signalé sans reprise.
 * Plafond : 3 reprises par PR et une seule par tête (une reprise en échec est retentée après 60 min). Au plafond, ou
   quand une reprise a laissé la PR ouverte sur la même tête, le ticket reçoit un commentaire, une seule fois.
 * Une reprise terminée sans PR est annulée : elle ne reste pas dans « Needs you ».
@@ -459,9 +473,9 @@ jq 1.6 et, pour PLT-560, les reprises de PR (plafond, tête, CI en attente), les
 (« tu ne merges pas », jamais `gh pr merge`), l'absence de reprise sur une PR verte, le commentaire unique
 « PR prête, merge attendu » (et son absence au passage suivant), la reprise sur CI en échec ou conflit, et le
 refus de créer une tâche ou une reprise quand la consigne manque dans les instructions. Pour PLT-651 : une tâche
-figée (active depuis plus de 3 h) libère sa place et son ticket reçoit l'avis unique (marque, identifiant de
-tâche, âge, état) ; une tâche jeune garde sa place ; une date illisible garde la place ; un avis déjà posé fait
-taire le passage suivant ; le dispatcher n'annule ni ne relance la tâche figée.
+`running` sans activité rend sa place et son ticket reçoit un avis par tâche ; une tâche active ancienne mais vivante,
+`pending`, `queued`, `provisioning`, locale ou sans date lisible garde sa place ; dix passages avec des tâches figées
+ne dépassent pas places + 2 ; le dispatch n'annule ni ne relance la tâche.
 
 ## Limites acceptées
 

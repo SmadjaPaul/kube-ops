@@ -303,6 +303,7 @@ setup_case() {
   printf '{"total_count":0,"check_runs":[]}\n' >"$dir/github-check-runs.json"
   printf '{"statuses":[]}\n' >"$dir/github-status.json"
   printf '[]\n' >"$dir/github-reviews.json"
+  printf '[]\n' >"$dir/github-comments.json"
   : >"$dir/calls.log"
   : >"$dir/argv.log"
   : >"$dir/headers.log"
@@ -316,6 +317,7 @@ setup_case() {
   {
     printf '%s\n' 'POST https://api.linear.app/graphql linear.json'
     printf '%s\n' 'GET /reviews?per_page= github-reviews.json'
+    printf '%s\n' 'GET /comments?per_page= github-comments.json'
     printf '%s\n' 'GET https://api.github.com/repos/smadjapaul/kube-ops/pulls github-pulls.json'
     printf '%s\n' 'GET /check-runs?per_page= github-check-runs.json'
     printf '%s\n' 'GET /status?per_page= github-status.json'
@@ -2701,6 +2703,14 @@ quota_fix=', task("c1"; "[CORRIGE PR-42 1]"; "failed")
      createdAt: "2026-11-30T04:00:00.000Z"}'
 done_review=', task("sr"; "[REVUE PR-42 bbbb2222]"; "needs_attention") + {createdAt: "2026-11-30T03:20:00.000Z"}'
 
+# panel <dossier> <numéro> <dépôt> <programme jq> : le panneau des PR d'Optio.
+panel() {
+  jq -n --arg url "https://github.com/smadjapaul/$3/pull/$2" \
+    '{items: [{facts: ({url: $url, lastPushAt: "2026-11-30T05:00:00Z", reviews: [], comments: []} | '"$4"')}]}' \
+    >"$1/inbox.json"
+  add_route "$1" /api/pr-inbox inbox.json
+}
+asked() { printf '.reviews = [{author: "%s", state: "changes_requested", submittedAt: "2026-11-30T%s:00Z"}]' "$1" "$2"; }
 # blocking_case <nom> <brouillon> <failing|passing> <live|-> <checks> <tâches en plus>
 blocking_case() {
   dir="$(new_pr42 "$1")"
@@ -2708,6 +2718,7 @@ blocking_case() {
   [ "$4" = - ] || live "$dir" "$4"
   check_runs "$dir" "$5"
   followup "$dir" started none "" 42
+  eval "${7:-}"
   run_dispatch "$dir" --apply
   expect_rc "$dir" 0 "$1"
   cases=$((cases + 1))
@@ -2829,14 +2840,15 @@ expect_counter "$dir" fixes 0 again-stuck
 expect_counter "$dir" notices 1 again-stuck
 
 # Demande de changement sur une PR prête dite verte : correction, aucune revue ni reprise de revue.
-blocking_case changes-passing false passing "$changes" "$green_runs" ""
+trusted_panel='panel "$dir" 42 kube-ops "$(asked SmadjaPaul 06:00)"'
+blocking_case changes-passing false passing "$changes" "$green_runs" "" "$trusted_panel"
 expect_counter "$dir" fixes 1 changes-passing
 expect_counter "$dir" reviews 0 changes-passing
 quota_review=', task("sr"; "[REVUE PR-42 bbbb2222]"; "failed")
   + {errorMessage: "API Error: 429 usage limit exceeded", completedAt: "2026-01-01T00:00:00.000Z"}'
-blocking_case changes-review-retry false passing "$changes" "$green_runs" "$quota_review"
+blocking_case changes-review-retry false passing "$changes" "$green_runs" "$quota_review" "$trusted_panel"
 expect_posts "$dir" "/retry" 0 changes-review-retry
-blocking_case changes-ceiling false passing "$changes" "$green_runs" "$three_fixes"
+blocking_case changes-ceiling false passing "$changes" "$green_runs" "$three_fixes" "$trusted_panel"
 expect_counter "$dir" reviews 0 changes-ceiling
 expect_counter "$dir" fixes 0 changes-ceiling
 expect_counter "$dir" notices 1 changes-ceiling
@@ -2844,7 +2856,8 @@ expect_counter "$dir" notices 1 changes-ceiling
 # Verdict écrit en commentaire après la revue de la tête : factory ou Paul seulement.
 for variant in 'homelab-optio-factory[bot]|**[CHANGES REQUESTED]** **[MERGE RÉSERVÉ À PAUL]**|1|0' \
   'SmadjaPaul|**[CHANGES REQUESTED]**|1|0' 'intrus|**[CHANGES REQUESTED]**|0|1' \
-  'homelab-optio-factory[bot]|**[MERGE RÉSERVÉ À PAUL]**|0|1'; do
+  'homelab-optio-factory[bot]|**[MERGE RÉSERVÉ À PAUL]**|1|0' \
+  'homelab-optio-factory[bot]|**[MERGE RÉSERVÉ À PAUL]** sans défaut bloquant|0|1'; do
   IFS='|' read -r author mark want notes <<<"$variant"
   dir="$(new_pr42 "verdict-$cases")"
   pr42 "$dir" false "| .prChecksStatus = \"passing\" $done_review"
@@ -2921,6 +2934,188 @@ for variant in '**[CHANGES REQUESTED]** 1' '**[APPROVED]** 0'; do
   cases=$((cases + 1))
 done
 
+# --- 19 sexies. PLT-603 : auteurs, demandes dépassées et lectures bornées -------
+
+fix_after=', task("c1"; "[CORRIGE PR-42 1]"; "completed") + {createdAt: "2026-11-30T04:30:00.000Z"}'
+
+# nom | auteur | heure de la demande | tâches | corrections | avis | texte de l'avis
+for variant in "foreign|intrus|06:00||0|1|d un tiers" \
+  "trusted|homelab-optio-factory|06:00||1|0|" \
+  "unfixed|SmadjaPaul|04:00||1|0|" \
+  "stale|SmadjaPaul|04:00|$fix_after|0|1|antérieure à la tête corrigée" \
+  "not-pushed|SmadjaPaul|06:00|$fix_after|1|0|"; do
+  IFS='|' read -r name author at extra want notes text <<<"$(tr '\n' ' ' <<<"$variant")"
+  dir="$(new_pr42 "request-$name")"
+  pr42 "$dir" false "| .prChecksStatus = \"passing\" $extra"
+  panel "$dir" 42 kube-ops "$(asked "$author" "$at")"
+  live "$dir" "$changes"
+  check_runs "$dir" "$green_runs"
+  followup "$dir" started none "" 42
+  run_dispatch "$dir" --apply
+  expect_rc "$dir" 0 "request-$name"
+  expect_counter "$dir" fixes "$want" "request-$name"
+  expect_counter "$dir" reviews 0 "request-$name"
+  expect_counter "$dir" notices "$notes" "request-$name"
+  [ -z "${text% }" ] || grep -hq "${text% }" "$dir"/body.* || fail "reason=missing_notice case=request-$name"
+  cases=$((cases + 1))
+done
+
+# Ancien avis réservé avec défaut, refus dépassé, verdict illisible, panneau sans avis.
+reviewed_case() {
+  dir="$(new_pr42 "$1")"
+  pr42 "$dir" false "| .prChecksStatus = \"passing\" $done_review"
+  check_runs "$dir" "$green_runs"
+  live "$dir" .
+  followup "$dir" started none "" 42
+}
+old='[{"user":{"login":"SmadjaPaul"},"body":"**[MERGE RÉSERVÉ À PAUL]**\nDéfaut : x","created_at":"2026-11-30T06:00:00Z"}]'
+reviewed_case old-reserved
+printf '%s\n' "$old" >"$dir/github-comments.json"
+run_dispatch "$dir" --apply
+expect_counter "$dir" fixes 1 old-reserved
+cases=$((cases + 1))
+reviewed_case comments-unreadable
+printf '403\n' >"$dir/github-comments.json.status"
+run_dispatch "$dir" --apply
+expect_rc "$dir" 0 comments-unreadable
+expect_posts "$dir" "/api/tasks" 0 comments-unreadable
+expect_counter "$dir" notices 0 comments-unreadable
+cases=$((cases + 1))
+reviewed_case no-trusted-comment
+panel "$dir" 42 kube-ops '.comments = [{author: "intrus", at: "2026-11-30T06:00:00Z"}]'
+run_dispatch "$dir" --apply
+grep -q '/issues/42/comments' "$dir/calls.log" && fail "reason=useless_comment_read"
+expect_counter "$dir" notices 1 no-trusted-comment
+cases=$((cases + 1))
+
+# Huit PR prêtes revues : deux lectures au plus par passage sur le dépôt principal.
+dir="$(new_pr42 comment-budget)"
+jq '[range(41; 49) as $n | .[0] | .number = $n]' "$dir/github-pulls.json" >"$dir/pulls.tmp"
+mv "$dir/pulls.tmp" "$dir/github-pulls.json"
+write_tasks "$dir" '[range(41; 49) as $n
+  | (task("s\($n)"; "[PLT-\($n)] travail"; "pr_opened") | with_pr($n)),
+    task("r\($n)"; "[REVUE PR-\($n) bbbb2222]"; "needs_attention")]'
+run_dispatch "$dir" --apply
+expect_rc "$dir" 0 comment-budget
+[[ "$(grep -c '/comments?per_page=' "$dir/calls.log")" == 2 ]] || fail "reason=comment_budget"
+expect_posts "$dir" "/api/tasks" 0 comment-budget
+cases=$((cases + 1))
+
+# Dépôt public, PR verte réservée : refus antérieur à la tête signalé sans reprise ; illisible :
+# ni reprise ni avis ; demande d un tiers : avis, aucune reprise.
+provider_case() {
+  dir="$(new_case "$1")"
+  write_tasks "$dir" "[task(\"p\"; \"[PLT-552] travail\"; \"pr_opened\") + {repoUrl: \"$provider\", prNumber: 98,
+    prUrl: \"$provider/pull/98\", createdAt: \"2026-01-01T01:00:00.000Z\"}]"
+  jq --arg repo "$provider" '.pullRequests += [{number: 98, title: "t (PLT-552)", draft: false,
+    url: ($repo + "/pull/98"), headSha: "cccc3333dddd", createdAt: "2026-01-01T01:10:00Z",
+    body: "Merge réservé à Paul : MANDAT", repo: {repoUrl: $repo}}]' "$dir/optio-prs.json" >"$dir/prs.tmp"
+  mv "$dir/prs.tmp" "$dir/optio-prs.json"
+  jq -n "{prState: \"open\", checksStatus: \"passing\", mergeable: true, headSha: \"cccc3333dddd\"} | $2" >"$dir/tf.json"
+  add_route "$dir" "terraform-provider-polyfin%2Fpull%2F98" tf.json
+  followup "$dir" started none "" 98
+}
+provider_case provider-stale .
+panel "$dir" 98 terraform-provider-polyfin '.comments = [{author: "SmadjaPaul", at: "2026-11-30T04:00:00Z"}]'
+printf '[{"user":{"login":"SmadjaPaul"},"body":"**[CHANGES REQUESTED]** x","created_at":"2026-11-30T04:00:00Z"}]\n' \
+  >"$dir/github-comments.json"
+run_dispatch "$dir" --apply
+expect_counter "$dir" resumed 0 provider-stale
+expect_counter "$dir" notices 1 provider-stale
+grep -hq 'précède la tête actuelle' "$dir"/body.* || fail "reason=missing_stale_warning"
+cases=$((cases + 1))
+provider_case provider-unreadable .
+printf '403\n' >"$dir/github-comments.json.status"
+run_dispatch "$dir" --apply
+expect_counter "$dir" resumed 0 provider-unreadable
+expect_counter "$dir" notices 0 provider-unreadable
+cases=$((cases + 1))
+provider_case provider-foreign "$changes"
+panel "$dir" 98 terraform-provider-polyfin "$(asked intrus 06:00)"
+run_dispatch "$dir" --apply
+expect_counter "$dir" resumed 0 provider-foreign
+expect_counter "$dir" notices 1 provider-foreign
+grep -hq 'Un tiers demande un changement' "$dir"/body.* || fail "reason=missing_foreign_warning"
+cases=$((cases + 1))
+
+# --- 19 septies. PLT-603 : ni famine ni correction perdue ----------------------
+
+# Trois PR de fournisseur réservées et un refus en commentaire sur kube-ops : la correction part.
+reviewed_case starved
+verdict "$dir" SmadjaPaul '**[CHANGES REQUESTED]**'
+write_tasks "$dir" "[task(\"s1\"; \"[PLT-552] travail\"; \"pr_opened\") | with_pr(42) $done_review]
+  + [range(96; 99) as \$n | task(\"p\\(\$n)\"; \"[PLT-\\(\$n)] travail\"; \"pr_opened\")
+     + {repoUrl: \"$provider\", prNumber: \$n, prUrl: \"$provider/pull/\\(\$n)\",
+        createdAt: \"2026-01-01T01:00:00.000Z\"}]"
+for n in 96 97 98; do
+  jq --arg repo "$provider" --argjson n "$n" '.pullRequests += [{number: $n, title: "t", draft: false,
+    url: ($repo + "/pull/\($n)"), headSha: "cccc3333dddd", createdAt: "2026-01-01T01:10:00Z",
+    body: "Merge réservé à Paul : MANDAT", repo: {repoUrl: $repo}}]' "$dir/optio-prs.json" >"$dir/prs.tmp"
+  mv "$dir/prs.tmp" "$dir/optio-prs.json"
+  jq -n '{prState: "open", checksStatus: "passing", mergeable: true, headSha: "cccc3333dddd"}' \
+    >"$dir/tf$n.json"
+  add_route "$dir" "terraform-provider-polyfin%2Fpull%2F$n" "tf$n.json"
+done
+run_dispatch "$dir" --apply
+expect_rc "$dir" 0 starved
+expect_counter "$dir" fixes 1 starved
+[[ "$(grep -c 'terraform-provider-polyfin/issues/.*/comments' "$dir/calls.log")" == 1 ]] ||
+  fail "reason=provider_budget case=starved"
+cases=$((cases + 1))
+
+# Demande écartée (tiers, dépassée, auteurs illisibles) : check rouge et conflit restent corrigés ;
+# PR verte : aucune revue.
+red_runs='[run(1; "pr-scope-check"; "success"), run(2; "v1-contract"; "failure")]'
+for who in 'intrus|04:00|' "SmadjaPaul|04:00|$fix_after" '-|-|'; do
+  IFS='|' read -r author at extra <<<"$(tr '\n' ' ' <<<"$who")"
+  for state in 'failing|red|1' 'conflict|green|1' 'passing|green|0'; do
+    IFS='|' read -r checks runs want <<<"$state"
+    dir="$(new_pr42 "aside-$cases")"
+    filter="| .prChecksStatus = \"$checks\""
+    [ "$checks" != conflict ] || filter='| .prChecksStatus = "passing" | .conflicts = true'
+    pr42 "$dir" false "$filter ${extra% }"
+    [ "$author" = - ] || panel "$dir" 42 kube-ops "$(asked "$author" "$at")"
+    live "$dir" "$changes"
+    [ "$checks" != conflict ] || live "$dir" "$changes | .mergeable = false"
+    [ "$runs" != red ] || live "$dir" "$changes | .checksStatus = \"failing\""
+    if [ "$runs" = red ]; then check_runs "$dir" "$red_runs"; else check_runs "$dir" "$green_runs"; fi
+    followup "$dir" started none "" 42
+    run_dispatch "$dir" --apply
+    expect_rc "$dir" 0 "aside $author $checks"
+    expect_counter "$dir" fixes "$want" "aside $author $checks"
+    expect_counter "$dir" reviews 0 "aside $author $checks"
+    cases=$((cases + 1))
+  done
+done
+
+# Panneau mal formé : le passage continue.
+reviewed_case broken-panel
+printf '{"items":[null,"x",{"facts":"y"},{"facts":{"url":1,"reviews":["z",{"author":2}],"comments":3}}]}\n' \
+  >"$dir/inbox.json"
+add_route "$dir" /api/pr-inbox inbox.json
+run_dispatch "$dir" --apply
+expect_rc "$dir" 0 broken-panel
+cases=$((cases + 1))
+
+# kube-ops : refus antérieur à la tête, revue de la tête finie sans avis plus récent : corrigé.
+reviewed_case old-refusal
+panel "$dir" 42 kube-ops '.comments = [{author: "SmadjaPaul", at: "2026-11-30T04:00:00Z"}]'
+printf '[{"user":{"login":"SmadjaPaul"},"body":"**[CHANGES REQUESTED]** x","created_at":"2026-11-30T04:00:00Z"}]\n' \
+  >"$dir/github-comments.json"
+run_dispatch "$dir" --apply
+expect_counter "$dir" fixes 1 old-refusal
+cases=$((cases + 1))
+
+# Un premier avis « merge attendu » ne masque pas l'avertissement suivant.
+provider_case warning-after-ready .
+followup "$dir" started none "optio-dispatch, PR prête, merge attendu : terraform-provider-polyfin#98 : déjà dit" 98
+panel "$dir" 98 terraform-provider-polyfin '.comments = [{author: "SmadjaPaul", at: "2026-11-30T04:00:00Z"}]'
+printf '[{"user":{"login":"SmadjaPaul"},"body":"**[CHANGES REQUESTED]** x","created_at":"2026-11-30T04:00:00Z"}]\n' \
+  >"$dir/github-comments.json"
+run_dispatch "$dir" --apply
+expect_counter "$dir" notices 1 warning-after-ready
+cases=$((cases + 1))
+
 # --- 23. PLT-651 : une tâche figée libère sa place et laisse un avis -----------
 
 # Deux tickets : PLT-900 a une tâche, PLT-901 est un candidat à une place.
@@ -2952,10 +3147,11 @@ stale_ticket() {
     >"$dir/linear-stale.json"
 }
 
-# Une tâche de PLT-900, active depuis <âge> secondes.
+# Une tâche de PLT-900, sans activité depuis <durée> secondes (démarrée 2 jours avant).
 stale_task() {
   write_tasks "$1" "def ago(\$s): now - \$s | floor | todate;
-    [task(\"s1\"; \"[PLT-900] travail\"; \"running\") + {startedAt: ago($2)}]"
+    [task(\"s1\"; \"[PLT-900] travail\"; \"${3:-running}\")
+     + {startedAt: ago(172800), lastActivityAt: ago($2)}]"
 }
 
 # La tâche figée ne prend plus de place : PLT-901 reçoit une tâche, et PLT-900
@@ -3023,8 +3219,8 @@ cases=$((cases + 1))
 # Deux tâches figées du même ticket : un seul avis, qui cite les deux.
 dir="$(stale_case stale-twice)"
 write_tasks "$dir" 'def ago($s): now - $s | floor | todate;
-  [task("s1"; "[PLT-900] travail"; "running") + {startedAt: ago(14400)},
-   task("s2"; "[PLT-900] autre travail"; "running") + {startedAt: ago(18000)}]'
+  [task("s1"; "[PLT-900] travail"; "running") + {lastActivityAt: ago(14400)},
+   task("s2"; "[PLT-900] autre travail"; "running") + {lastActivityAt: ago(18000)}]'
 stale_ticket "$dir"
 run_dispatch "$dir" --apply --slots 1
 expect_rc "$dir" 0 stale-twice
@@ -3035,6 +3231,51 @@ grep -Fq "s2" <<<"$note" || fail "reason=missing_second_stale_task case=stale-tw
 cases=$((cases + 1))
 
 # Une tâche sans date lisible garde sa place : rien n'est daté, rien n'est dit.
+# Un avis sur la première tâche ne fait pas taire la seconde.
+dir="$(stale_case stale-second)"
+write_tasks "$dir" 'def ago($s): now - $s | floor | todate;
+  [task("s1"; "[PLT-900] travail"; "running") + {lastActivityAt: ago(14400)},
+   task("s2"; "[PLT-900] autre travail"; "running") + {lastActivityAt: ago(18000)}]'
+stale_ticket "$dir" 'optio-dispatch, tâche figée : PLT-900, tâche s1 (running) déjà dit'
+run_dispatch "$dir" --apply --slots 1
+expect_counter "$dir" notices 1 stale-second
+note="$(note_of "$dir")"
+grep -Fq "tâche s2 (" <<<"$note" || fail "reason=missing_second_notice case=stale-second"
+grep -Fq "tâche s1 (" <<<"$note" && fail "reason=repeated_notice case=stale-second"
+cases=$((cases + 1))
+
+# Jamais figée : tâche ancienne mais vivante, en file, en préparation, locale, sans activité
+# lisible, ou activité datée du futur. La place reste prise, sans avis.
+for variant in 'alive|running|{lastActivityAt: ago(60)}' 'pending|pending|{lastActivityAt: ago(90000)}' \
+  'queued|queued|{lastActivityAt: ago(90000)}' 'provisioning|provisioning|{lastActivityAt: ago(90000)}' \
+  'local|running|{lastActivityAt: ago(90000), runTarget: "local"}' 'no-activity|running|{}' \
+  'unreadable|running|{lastActivityAt: "hier"}' 'future|running|{lastActivityAt: ago(-90000)}'; do
+  IFS='|' read -r name state extra <<<"$variant"
+  dir="$(stale_case "stale-never-$name")"
+  write_tasks "$dir" "def ago(\$s): now - \$s | floor | todate;
+    [task(\"s1\"; \"[PLT-900] travail\"; \"$state\") + {startedAt: ago(172800)} + $extra]"
+  stale_ticket "$dir"
+  run_dispatch "$dir" --apply --slots 1
+  expect_rc "$dir" 0 "stale-never-$name"
+  expect_counter "$dir" created 0 "stale-never-$name"
+  expect_counter "$dir" notices 0 "stale-never-$name"
+  cases=$((cases + 1))
+done
+
+# Plafond : quel que soit le nombre de tâches figées, aucune création au-delà de places + 2.
+# 1 place : 2 figées laissent une création, 3 figées (places + 2 actives) n en laissent aucune.
+for variant in 2:1 3:0 10:0; do
+  count="${variant%:*}" want="${variant#*:}"
+  dir="$(stale_case "stale-cap-$count")"
+  write_tasks "$dir" "def ago(\$s): now - \$s | floor | todate;
+    [range($count) | task(\"s\\(.)\"; \"[PLT-900] travail \\(.)\"; \"running\") + {lastActivityAt: ago(14400)}]"
+  stale_ticket "$dir"
+  run_dispatch "$dir" --apply --slots 1
+  expect_rc "$dir" 0 "stale-cap-$count"
+  expect_counter "$dir" created "$want" "stale-cap-$count"
+  cases=$((cases + 1))
+done
+
 dir="$(stale_case stale-undated)"
 write_tasks "$dir" '[task("s1"; "[PLT-900] travail"; "running")]'
 stale_ticket "$dir"
