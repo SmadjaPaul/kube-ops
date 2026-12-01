@@ -31,7 +31,7 @@ spec:
           [
             JSONPatch{op: "test", path: "/spec/containers/0/name", value: "main"},
             JSONPatch{op: "replace", path: "/spec/containers/0/image",
-              value: "ghcr.io/smadjapaul/factory-optio-pi@sha256:1364fd0b334d414849e9bd8114300d8a846af18d98eca9c0dc1d66f7e3668ff0"},
+              value: "ghcr.io/smadjapaul/factory-optio-pi@sha256:f501e187f33d0b1ff849616bc2e2b10465c9818f797ce7fca2cd20d658dc39c2"},
             JSONPatch{op: "add", path: "/spec/imagePullSecrets",
               value: [{"name": "optio-ghcr-pull"}]}
           ]
@@ -51,7 +51,9 @@ spec:
         optio.type: repo-pod
       matchExpressions:
         # Optio label: the lower-case repository URL, other characters replaced by `_`.
-        # One entry per repository admitted by the image (agent-harness factory/scripts/build-images.sh).
+        # One entry per repository that receives the Pi image. The image accepts more repositories (agent-harness
+        # factory/scripts/build-images.sh, `admit`) than this list: accepting is not admitting. Dispatch
+        # admission is `pi.admit` in scripts/optio/pi-release.json, proven per repository for this digest.
         - key: optio.repo-url
           operator: In
           values:
