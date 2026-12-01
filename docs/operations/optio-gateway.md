@@ -54,6 +54,11 @@ Ne jamais écrire, afficher ni committer une valeur de secret (clé, jeton, en-t
 - Passerelle : l'en-tête `x-api-key` l'emporte sur le jeton bearer
   (`apiKey.location.expression`). La transformation `request.remove` retire les deux identifiants du client
   avant que l'identifiant du fournisseur soit posé.
+- Portée : les deux réglages valent pour **tous** les consommateurs de la passerelle. Les clients en bearer
+  seul (LibreChat, Pi : preuve du 30/11) ne changent pas. Un client qui envoie un bearer valide **et** un
+  `x-api-key` vide ou étranger doit recevoir 401 (attendu par la lecture de l'expression, non essayé). Au 01/12,
+  aucun client lu dans kube-ops et agent-harness n'envoie `x-api-key` à la passerelle. Après le déploiement,
+  contrôler les 401 par consommateur.
 - Preuve locale du 30/11 : image de prod (digest de `resources.yaml`, version 1.7.0), faux fournisseur
   local, clés factices.
   - Bearer `optio` + `x-api-key` `optio-frontier` sur `code/frontier` : 200.
