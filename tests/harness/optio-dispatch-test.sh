@@ -1580,11 +1580,12 @@ cases=$((cases + 1))
 # tous les fichiers sont dans la liste d'autorisation, avec une trace ; sinon « Merge réservé ».
 pi_harness_release() {
   jq -n --arg image "ghcr.io/test/worker@sha256:$(printf '%064d' 1)" \
-    --arg bundle "ghcr.io/test/bundle@sha256:$(printf '%064d' 2)" --arg admit "${2:-agent-harness}" '
+    --arg bundle "ghcr.io/test/bundle@sha256:$(printf '%064d' 2)" --arg admit "${2:-agent-harness}" \
+    --argjson roles "${3:-[]}" '
     {owner: "SmadjaPaul", repos: [
       {name: "agent-harness", factory_profile: "harness", factory_merge: "policy", entrypoint: "README.md"},
       {name: "kube-ops", factory_profile: "harness", factory_merge: "policy", entrypoint: "AGENTS.md"}
-    ], pi: {image: $image, bundles: {harness: $bundle}, admit: [$admit]}}' >"$1/release.json"
+    ], pi: {image: $image, bundles: {harness: $bundle}, admit: [$admit], roles: $roles}}' >"$1/release.json"
 }
 low_risk_prompt='(.prompt | contains("tu ne merges pas")) and (.prompt | contains("Exception faible risque"))
   and (.prompt | contains("docs/factory-usage-report.md")) and (.prompt | contains("docs/factory-dora.md") | not) and (.prompt | contains("docs/**") | not)
@@ -3699,10 +3700,22 @@ run_dispatch "$dir" --pi-release "$dir/release.json" --pi-breaker-dir "$dir/brea
 expect_rc "$dir" 0 breaker-single
 expect_suspended "$dir" breaker-single none
 dir="$(breaker_case breaker-success-between "[$f1, $s1, $f2]")"
+status_of "$dir" 5 merged passing
 run_dispatch "$dir" --pi-release "$dir/release.json" --pi-breaker-dir "$dir/breaker"
 expect_rc "$dir" 0 breaker-success-between
 expect_suspended "$dir" breaker-success-between none
 cases=$((cases + 1))
+
+# Un succès dont la PR n'est pas mergée ne coupe pas la série ; une tâche en attente est un échec.
+dir="$(breaker_case breaker-success-unmerged "[$f1, $s1, $f2]")"
+status_of "$dir" 5 open passing
+run_dispatch "$dir" --pi-release "$dir/release.json" --pi-breaker-dir "$dir/breaker"
+expect_rc "$dir" 0 breaker-success-unmerged
+expect_suspended "$dir" breaker-success-unmerged consecutive
+dir="$(breaker_case breaker-attention '[h("n1"; "[PLT-777] a"; "needs_attention") + {agentType: "pi", completedAt: "2026-01-01T02:00:00.000Z"}, '"$f2"']')"
+run_dispatch "$dir" --pi-release "$dir/release.json" --pi-breaker-dir "$dir/breaker"
+expect_rc "$dir" 0 breaker-attention
+expect_suspended "$dir" breaker-attention consecutive
 
 # Un 429 non reconnu suspend aussitôt ; la cause reconnue du runner Pi est neutre.
 dir="$(breaker_case breaker-immediate '[h("f1"; "[PLT-777] a"; "failed") + {agentType: "pi", errorMessage: "HTTP 429 too many requests", completedAt: "2026-01-01T02:00:00.000Z"}]')"
@@ -3783,6 +3796,14 @@ expect_rc "$dir" 0 merge-no-token
 jq -e '.pi_merge == []' <<<"$(actions_of "$dir")" >/dev/null || fail "reason=merge_without_token"
 grep -Fq "no valid GitHub read token" "$dir/err" || fail "reason=missing_token_notice"
 
+# Coupe-circuit en échec : aucune décision de merge, même avec un registre valide.
+dir="$(breaker_case merge-breaker-down "[]")"
+registry "$dir" "$HEAD40" 2999-01-01T00:00:00Z
+printf '{}\n' >"$dir/breaker/pi-breaker-policy.json"
+merge_run "$dir"
+expect_rc "$dir" 1 merge-breaker-down
+jq -e '.pi_merge == []' <<<"$(actions_of "$dir")" >/dev/null || fail "reason=merge_with_breaker_down"
+
 # Entrée expirée : ignorée. Dépôt suspendu : refusé sans lecture GitHub.
 dir="$(breaker_case merge-expired "[]")"
 registry "$dir" "$HEAD40" 2000-01-01T00:00:00Z
@@ -3842,6 +3863,7 @@ cases=$((cases + 1))
 
 PR12="https://github.com/SmadjaPaul/agent-harness/pull/12"
 dir="$(breaker_case verify-pi "[]")"
+pi_harness_release "$dir" agent-harness '["post-merge-verifier"]'
 verify_issue "$dir" '["exec:local"]' "optio-triage [abc] (J3|2|started|) merge à vérifier $PR12 : PR mergée (tête 1234abcd). Reste : preuve RUNTIME du critère de fin."
 printf '{"prState":"merged","checksStatus":"passing","mergeable":true,"headSha":"1234abcd5678"}\n' >"$dir/status-12.json"
 add_route "$dir" "agent-harness%2Fpull%2F12" "status-12.json"
@@ -3851,8 +3873,18 @@ jq -e --arg repo "$HARNESS" '.verifications | length == 1 and .[0].agentType == 
   and .[0].role == "post-merge-verifier" and .[0].repoUrl == $repo and (.[0].pi.profile == "harness")
   and (.[0].prompt | startswith("Rôle Pi : post-merge-verifier"))' <<<"$(actions_of "$dir")" >/dev/null ||
   fail "reason=verification_not_on_pi actions=$(actions_of "$dir")"
+# Rôle non admis par la release : la vérification reste sur Claude Code.
+dir="$(breaker_case verify-pi-norole "[]")"
+verify_issue "$dir" '["exec:local"]' "optio-triage [abc] (J3|2|started|) merge à vérifier $PR12 : PR mergée (tête 1234abcd). Reste : preuve RUNTIME du critère de fin."
+printf '{"prState":"merged","checksStatus":"passing","mergeable":true,"headSha":"1234abcd5678"}\n' >"$dir/status-12.json"
+add_route "$dir" "agent-harness%2Fpull%2F12" "status-12.json"
+run_dispatch "$dir" --pi-release "$dir/release.json" --pi-breaker-dir "$dir/breaker"
+expect_rc "$dir" 0 verify-pi-norole
+jq -e '.verifications | length == 1 and (.[0].agentType // "claude-code") == "claude-code" and (.[0].role == null)' \
+  <<<"$(actions_of "$dir")" >/dev/null || fail "reason=verification_on_pi_without_role actions=$(actions_of "$dir")"
 # Dépôt suspendu par le coupe-circuit : la vérification reste sur Claude Code.
 dir="$(breaker_case verify-pi-suspended "[$f1, $f2]")"
+pi_harness_release "$dir" agent-harness '["post-merge-verifier"]'
 verify_issue "$dir" '["exec:local"]' "optio-triage [abc] (J3|2|started|) merge à vérifier $PR12 : PR mergée (tête 1234abcd). Reste : preuve RUNTIME du critère de fin."
 printf '{"prState":"merged","checksStatus":"passing","mergeable":true,"headSha":"1234abcd5678"}\n' >"$dir/status-12.json"
 add_route "$dir" "agent-harness%2Fpull%2F12" "status-12.json"

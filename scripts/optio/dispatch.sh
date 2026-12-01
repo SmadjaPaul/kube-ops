@@ -192,6 +192,8 @@ pi_proofs='{}'
 pi_breaker_dir=""
 pi_breaker_path=""
 pi_breaker_suspended='{}'
+pi_breaker_ok=false
+pi_roles='[]'
 pi_merge_registry=""
 pi_merge_decisions='[]'
 retries_unreadable=false
@@ -380,6 +382,8 @@ load_pi_release() {
         # son admission est retirée pour ce passage ; sa PR verte n est pas reprise.
         prOnly: ([.repos[] | select(.factory_merge == "pr-only") | .name | ascii_downcase] + $admit),
         admit: $admit,
+        roles: ((.pi.roles // []) | if type == "array" then map(select(type == "string"))
+                elif type == "object" then keys else [] end),
         # Une preuve par dépôt admis : `pi.evidence.<dépôt>` = {optio, image, task}. La forme
         # historique `pi.evidence` = {optio, image, task} ne vaut que pour un seul dépôt admis.
         proofs: ((.pi.evidence // {}) as $ev
@@ -398,6 +402,7 @@ load_pi_release() {
   fi
   pi_admissions="$(jq -c '.admissions' <<<"$release")"
   pi_admit_json="$(jq -c '.admit' <<<"$release")"
+  pi_roles="$(jq -c '.roles' <<<"$release")"
   no_merge_json="$(jq -c --argjson base "$no_merge_json" '($base + .prOnly) | unique' <<<"$release")"
   if [ "$apply_mode" = true ] && [ "$pi_admissions" != '{}' ]; then
     pi_proofs="$(jq -c '.proofs' <<<"$release")"
@@ -2687,6 +2692,7 @@ build_prompts() {
     --argjson pi_admissions "$pi_admissions" \
     --arg main_repo "$(basename "${repo_url%.git}" | tr '[:upper:]' '[:lower:]')" \
     --arg repo_base "${repo_url%/*}" \
+    --argjson pi_roles "$pi_roles" \
     --argjson low "$LOW_RISK_JSON" \
     --arg lowc "$lowrisk_consigne" \
     --argjson no_merge "$no_merge_json" '
@@ -2710,7 +2716,9 @@ build_prompts() {
       # PLT-684 : la verification d une PR de depot admis sur Pi tourne sur Pi, dans ce depot, avec le
       # role post-merge-verifier (lecture seule ; sans acces suffisant, le verdict est NOT_PROVEN).
       | (($v.prUrl | sub("^https://github\\.com/[^/]+/"; "") | split("/")[0]) // "") as $pr_repo
-      | ($pi_admissions[$pr_repo | ascii_downcase] // null) as $pi
+      | (($v.prUrl | ascii_downcase | startswith(($repo_base | ascii_downcase) + "/"))) as $own
+      | (if $own and ($pi_roles | index("post-merge-verifier")) != null
+         then ($pi_admissions[$pr_repo | ascii_downcase] // null) else null end) as $pi
       | (if $pi == null or $pr_repo == "" then {}
          else {repo: ($pr_repo | ascii_downcase), repoUrl: ($repo_base + "/" + $pr_repo), main: false,
                agentType: "pi", pi: $pi, role: "post-merge-verifier"} end) as $on_pi
@@ -3210,22 +3218,21 @@ resolve_pi_breaker() {
 
 # Événements du coupe-circuit : les tâches Pi des dépôts admis, lues dans /api/tasks. Un échec
 # fonctionnel, un 429 non reconnu, une panne d'infrastructure ou un quota reconnu ; un succès est
-# une tâche terminée avec sa PR (état d'Optio, non déclaré par le worker). Les tâches de
-# vérification RUNTIME n'ouvrent pas de PR : elles ne comptent pas.
+# une tâche terminée dont la PR est lue « mergée » (pr_confirm_merged, état d'Optio, non déclaré par le
+# worker). Une tâche en attente (needs_attention) compte comme un échec fonctionnel.
 pi_breaker_events() {
-  jq -c --argjson admit "$pi_admit_json" --arg nopr "$NO_PR_PATTERN" --arg suffix "$VERIFY_SUFFIX" \
+  jq -c --argjson admit "$pi_admit_json" --arg nopr "$NO_PR_PATTERN" \
     "$JQ_PI_QUOTA"'
     def ts: ((. // "") | tostring | sub("\\.[0-9]+Z$"; "Z")) as $t
       | if ($t | test("\\A[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\\z")) then $t else null end;
     [.[] | select((.agentType // "") == "pi")
-     | select(((.title // "") | contains($suffix)) | not)
      | ((.repoUrl // "") | sub("/+$"; "") | sub("\\.git$"; "") | split("/") | last // "" | ascii_downcase) as $repo
      | select($admit | index($repo) != null)
      | ((.state // "") | ascii_downcase) as $st
      | ((.errorMessage // "") | tostring) as $m
      | (($m | split("Agent stderr")[0]) // "") as $head
      | ((.completedAt // .updatedAt // .startedAt) | ts) as $t
-     | (if $st == "failed" then
+     | (if $st == "failed" or $st == "needs_attention" then
           (if ($m | pi_quota) then "quota"
            elif ($head | test("\\b429\\b")) then "quota_unrecognized"
            elif ($head | test("Timed out waiting for pod|Pod needs recovery|Pod is recovering")) then "infra"
@@ -3235,8 +3242,27 @@ pi_breaker_events() {
         else null end) as $kind
      | select($kind != null and $t != null and ((.id // "") | tostring | length) > 0)
      | {repo: $repo, task_id: (.id | tostring), finished_at: $t, kind: $kind,
-        source: (if $kind == "success" then "optio-merged" else "optio-state" end), detail: $st}]' \
+        source: (if $kind == "success" then "optio-merged" else "optio-state" end), detail: $st}
+       + (if $kind == "success" then {pr_url: (.prUrl | tostring)} else {} end)]' \
     "$work_dir/tasks.json"
+}
+
+# Ne garde un succès que si la PR est mergée selon Optio (20 lectures au plus par passage) ;
+# un succès non confirmé n'existe pas : il ne coupe aucune série d'échecs.
+pr_confirm_merged() {
+  local in=$1 out=$2 entry reads=0
+  : >"$work_dir/breaker-confirmed.ndjson"
+  while IFS= read -r entry; do
+    [ -n "$entry" ] || continue
+    if [ "$(jq -r '.kind' <<<"$entry")" = success ]; then
+      reads=$((reads + 1))
+      [ "$reads" -le 20 ] || continue
+      pr_status "$(jq -r '.pr_url' <<<"$entry")" || continue
+      [ "$(jq -r '.prState' "$work_dir/pr-status.json")" = merged ] || continue
+    fi
+    jq -c 'del(.pr_url)' <<<"$entry" >>"$work_dir/breaker-confirmed.ndjson"
+  done < <(jq -c '.[]' "$in")
+  jq -s '.' "$work_dir/breaker-confirmed.ndjson" >"$out"
 }
 
 # Retire de l'admission Pi les dépôts que pi-breaker.sh suspend ; ne jamais en ajouter. Toute
@@ -3250,7 +3276,8 @@ apply_pi_breaker() {
     return 0
   fi
   now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-  if ! pi_breaker_events >"$work_dir/breaker-events.json" 2>/dev/null; then
+  if ! pi_breaker_events >"$work_dir/breaker-raw.json" 2>/dev/null \
+    || ! pr_confirm_merged "$work_dir/breaker-raw.json" "$work_dir/breaker-events.json"; then
     disable_pi "the Pi circuit breaker events could not be built"
     return 0
   fi
@@ -3267,14 +3294,16 @@ apply_pi_breaker() {
     disable_pi "the Pi circuit breaker filter failed"
     return 0
   fi
-  for name in $(jq -r --argjson allowed "$allowed" 'keys[] | select(. as $k | $allowed | index($k) == null)' <<<"$pi_admissions"); do
+  while IFS= read -r name; do
+    [ -n "$name" ] || continue
     reason="$(jq -r --arg n "$name" '.suspended[$n] | "\(.rule): \(.reason)"' "$work_dir/breaker-next.json")"
     warn "Pi circuit breaker: $name is suspended ($reason), its new tasks stay on Claude Code"
     pi_breaker_suspended="$(jq -c --arg n "$name" --slurpfile s "$work_dir/breaker-next.json" \
       '. + {($n): ($s[0].suspended[$n] | {since, rule, reason, tasks})}' <<<"$pi_breaker_suspended")"
     pi_admissions="$(jq -c --arg n "$name" 'del(.[$n])' <<<"$pi_admissions")"
     pi_proofs="$(jq -c --arg n "$name" 'del(.[$n])' <<<"$pi_proofs")"
-  done
+  done < <(jq -r --argjson allowed "$allowed" 'keys[] | select(. as $k | $allowed | index($k) == null)' <<<"$pi_admissions")
+  pi_breaker_ok=true
   return 0
 }
 
@@ -3324,6 +3353,16 @@ plan_pi_merges() {
   pi_merge_decisions='[]'
   [ -n "$pi_merge_registry" ] || return 0
   [ "$pi_admit_json" != '[]' ] || return 0
+  # Échec fermé : sans coupe-circuit évalué à ce passage, aucune décision.
+  if [ "$pi_breaker_ok" != true ]; then
+    warn "the Pi circuit breaker was not evaluated: no Pi merge decision for this pass"
+    return 0
+  fi
+  # pi-merge.sh et ses fichiers voisins : le dossier du script, sans repli réseau.
+  if [ ! -f "$script_dir/pi-merge.sh" ] || [ ! -f "$script_dir/pi-merge-policy.json" ]; then
+    warn "pi-merge.sh is not next to dispatch.sh: no Pi merge decision for this pass"
+    return 0
+  fi
   if ! jq -e 'type == "array" and all(.[]; (.repo | type == "string") and (.pr | type == "number")
       and (.head | type == "string") and (.review_task_id | type == "string")
       and (.base_sha | type == "string") and (.envelope_sha256 | type == "string")
@@ -3349,7 +3388,11 @@ plan_pi_merges() {
     jq -e --arg r "$repo" 'index($r) != null' <<<"$pi_admit_json" >/dev/null || continue
     # Une entrée expirée est ignorée (horloge du dispatcher).
     [ "$(jq -r '.expires_at' <<<"$entry")" \> "$(date -u +%Y-%m-%dT%H:%M:%SZ)" ] || continue
-    # Un dépôt suspendu par le coupe-circuit n'est pas jugé : jamais de merge d'un dépôt en difficulté.
+    # Seul un dépôt encore admis pour ce passage est jugé ; un dépôt suspendu est refusé, tout autre est ignoré.
+    if ! jq -e --arg r "$repo" 'has($r)' <<<"$pi_admissions" >/dev/null \
+      && ! jq -e --arg r "$repo" 'has($r)' <<<"$pi_breaker_suspended" >/dev/null; then
+      continue
+    fi
     if jq -e --arg r "$repo" 'has($r)' <<<"$pi_breaker_suspended" >/dev/null; then
       pi_merge_decisions="$(jq -c --arg r "$repo" --argjson p "$pr" \
         '. + [{repo: $r, pr: $p, decision: "refuse", reasons: [{code: "breaker_suspended"}]}]' <<<"$pi_merge_decisions")"
@@ -3376,7 +3419,8 @@ plan_pi_merges() {
     # rules/branches : 403 d'un dépôt privé sans protection serveur, lu comme « aucune règle » ; toute autre erreur arrête.
     if http_request GET "$api/rules/branches/$base" "$work_dir/github-read-headers"; then
       cp "$HTTP_BODY" "$dir/rules.json"
-    elif [ "$HTTP_CODE" = 403 ]; then
+    elif [ "$HTTP_CODE" = 403 ] && jq -e '(.message // "") | test("Upgrade to GitHub Pro|make this repository public")' \
+      "$HTTP_BODY" >/dev/null 2>&1; then
       echo '[]' >"$dir/rules.json"
     else
       api_error "GitHub" "rules $repo: $HTTP_ERROR"

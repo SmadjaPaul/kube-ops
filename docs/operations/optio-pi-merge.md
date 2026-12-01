@@ -13,11 +13,12 @@ Tests : `tests/harness/optio-pi-merge-test.sh` (hors réseau, joué par `v1-cont
 `plan_pi_merges` n'agit que pour une entrée du registre `--pi-merge-registry FILE` (un document JSON, tableau
 d'entrées) : `{repo, pr, head, base_sha, review_task_id, envelope_sha256, envelope_nonce, expires_at}`, tous
 les champs obligatoires, produit par le runner du relecteur. Fichier invalide : aucune décision, erreur comptée.
-Sont ignorées : entrée expirée, dépôt hors `pi.admit`, `head` différent de `pulls/N.head.sha`. Un dépôt suspendu
+Sans coupe-circuit évalué à ce passage, ou sans `pi-merge.sh` à côté de `dispatch.sh` (aucun repli réseau),
+aucune décision. Sont ignorées : entrée expirée, dépôt hors `pi.admit`, `head` différent de `pulls/N.head.sha`. Un dépôt suspendu
 par le coupe-circuit reçoit `refuse` (`breaker_suspended`) sans lecture GitHub. Les lectures (pulls, fichiers,
 revues, check-runs, règles, arbre non tronqué) utilisent `TRIAGE_GITHUB_READ_TOKEN` (alias
 `GITHUB_READ_TOKEN`, format validé, en-tête dans un fichier, jamais en argument ; sans jeton valide l'appel est
-sauté et le journal l'indique). `rules/branches` : 403 donne `[]`, toute autre erreur arrête l'entrée.
+sauté et le journal l'indique). `rules/branches` : un 403 dont le message dit « Upgrade to GitHub Pro » donne `[]`, toute autre erreur arrête l'entrée.
 L'appel n'ajoute jamais `--apply` ; les décisions sortent dans le champ `pi_merge` du compte rendu.
 
 ## Conditions vérifiées

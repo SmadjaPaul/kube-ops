@@ -76,9 +76,11 @@ que le script sait recalculer (`evaluate` part d'un état vide : la suspension v
 
 1. À chaque passage, après la lecture de `/api/tasks`, `apply_pi_breaker` construit les événements des tâches
    Pi des dépôts de `pi.admit` : `failed` donne `quota` (cause `rate_limited: gateway 429`), `quota_unrecognized`
-   (autre 429), `infra` (pod), `no_pr`, sinon `functional_failure` ; `completed` avec PR donne `success` de
-   source `optio-merged` (état d'Optio, non déclaré par le worker) ; les tâches de vérification RUNTIME sont
-   ignorées.
+   (autre 429), `infra` (pod), `no_pr`, sinon `functional_failure` ; `needs_attention` compte comme
+   `functional_failure` ; `completed` avec PR donne `success` de source `optio-merged` seulement si Optio lit la PR
+   « mergée » (`/api/pull-requests/status`, 20 lectures au plus par passage ; sinon aucun succès) ; un
+   échec dont la date manque est ignoré. La cause `rate_limited: gateway 429` est lue dans le stderr du worker,
+   non fiable : un worker peut classer son échec en `quota` neutre (limite connue, partagée avec la garde de quota).
 2. `pi-breaker.sh evaluate` (état vide, politique et levées du dépôt) puis `filter` : les dépôts suspendus
    quittent `pi_admissions` pour ce passage ; leurs nouvelles tâches restent sur Claude Code. L'admission de
    `pi-release.json` n'est jamais modifiée, et la réservation de merge (`pi_admit_json`) reste appliquée.
