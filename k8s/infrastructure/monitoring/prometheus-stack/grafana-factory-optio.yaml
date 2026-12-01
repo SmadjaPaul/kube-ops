@@ -40,18 +40,6 @@ data:
       "editable": false,
       "links": [
         {
-          "title": "Factory Operations",
-          "type": "link",
-          "url": "/d/factory-operations",
-          "targetBlank": false
-        },
-        {
-          "title": "Factory Performance",
-          "type": "link",
-          "url": "/d/factory-performance",
-          "targetBlank": false
-        },
-        {
           "title": "Platform Overview",
           "type": "link",
           "url": "/d/homeops-operations",

@@ -21,23 +21,6 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
   name: agent-operator-workload
-  namespace: factory-platform
-  labels:
-    app.kubernetes.io/name: agent-operator
-    app.kubernetes.io/part-of: security
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: ClusterRole
-  name: agent-operator-workload
-subjects:
-  - kind: ServiceAccount
-    name: agent-operator
-    namespace: agent-operator
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: agent-operator-workload
   namespace: gpt-researcher
   labels:
     app.kubernetes.io/name: agent-operator
@@ -56,40 +39,6 @@ kind: RoleBinding
 metadata:
   name: agent-operator-workload
   namespace: it-tools
-  labels:
-    app.kubernetes.io/name: agent-operator
-    app.kubernetes.io/part-of: security
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: ClusterRole
-  name: agent-operator-workload
-subjects:
-  - kind: ServiceAccount
-    name: agent-operator
-    namespace: agent-operator
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: agent-operator-workload
-  namespace: mastra-factory
-  labels:
-    app.kubernetes.io/name: agent-operator
-    app.kubernetes.io/part-of: security
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: ClusterRole
-  name: agent-operator-workload
-subjects:
-  - kind: ServiceAccount
-    name: agent-operator
-    namespace: agent-operator
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: agent-operator-workload
-  namespace: mastra-sandbox
   labels:
     app.kubernetes.io/name: agent-operator
     app.kubernetes.io/part-of: security

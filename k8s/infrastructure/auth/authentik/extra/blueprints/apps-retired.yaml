@@ -43,6 +43,12 @@ entries:
     identifiers: {name: "k8s.smadja.dev/catalog/dawarich"}
   - model: authentik_core.application
     state: absent
+    identifiers: {slug: factory}
+  - model: authentik_providers_oauth2.oauth2provider
+    state: absent
+    identifiers: {name: "k8s.smadja.dev/platform/mastra-factory"}
+  - model: authentik_core.application
+    state: absent
     identifiers: {slug: jellyfin}
   - model: authentik_providers_oauth2.oauth2provider
     state: absent

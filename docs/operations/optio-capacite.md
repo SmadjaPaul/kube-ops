@@ -32,6 +32,14 @@ n'en déclare pas retombe sur le LimitRange (250m / 512Mi de requête, 2 CPU / 4
 du dépôt `kube-ops` (mémoire 2 à 8 Gi, CPU 0.5 à 4) sont plus larges : 10 agents à 8 Gi = 80 Gi, tout le
 quota mémoire du namespace → le pod est refusé. À un agent par pod : 0.75 CPU et 2.3 Gi de requête.
 
+## Ce que consomme le setup du pod
+
+`.optio/setup.sh` écrit les outils de contrôle dans `$HOME/.local/bin` et le python épinglé dans
+`$HOME/.local/python`, donc dans le PVC home de 10 Gi du pod : environ 600 Mio au total, dont 55 Mio pour
+`helm` et 58 Mio pour `kubectl` (PLT-655). Le budget de démarrage est de 240 s ; passé ce délai, les outils
+restants sont signalés ABSENT et le pod démarre quand même. Cette empreinte reste marginale devant les 10 Gi
+du PVC home : elle ne change pas le nombre de pods d'agents que le quota autorise.
+
 ## Lever une limite
 
 1. `k8s/applications/platform/optio/quota.yaml` **avant** `OPTIO_MAX_CONCURRENT` : sinon l'API server

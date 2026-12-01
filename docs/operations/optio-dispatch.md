@@ -40,8 +40,9 @@ Un ticket est éligible avec une ligne exacte `Dépôt: <nom>` ; noms admis (lis
 kube-ops, agent-harness, website, homelab-infra, Atlas, ha-config, terraform-provider-polyfin,
 terraform-provider-aiostreams. Deux dépôts différents dans un ticket l'écartent. La tâche n'est créée que si le
 dépôt figure dans `GET /api/repos` (`{"repos":[{"repoUrl":…}]}`), sous le même propriétaire que `--repo-url` ;
-si cette liste est illisible, aucun ticket n'est pris et l'erreur est comptée. Les zones interdites restent les
-mêmes ; seule la zone `ha-config` ne s'applique pas à un ticket du dépôt ha-config.
+si cette liste est illisible, aucun ticket n'est pris et l'erreur est comptée. Une seule exclusion par le
+texte (décision de Paul du 30/11) : le ticket cite Proxmox ou Talos et aussi un apply, OpenTofu ou Terraform. Un
+chemin réservé n'écarte pas le ticket : le merge de sa PR est réservé à Paul, contrôlé par `pr-scope-check`.
 
 ### Rejet visible dans Linear (PLT-542)
 
@@ -249,6 +250,13 @@ tâches créées à la main ni le triage. Retour arrière : revert du commit.
    son ticket reçoit un commentaire, une seule fois. Le nombre de reprises est le plus grand de `retryCount` et du nombre d'événements `user_retry`
    (`GET /api/tasks/:id/events`) : Optio v0.26.4 n'incrémente pas `retryCount` pour une tâche de dépôt. Sans
    historique lisible, aucune reprise. L'état de la tâche et des PR est relu avant la reprise.
+   **Reprise bornée (PLT-533)** — une tâche de ticket finie sans PR que cette règle ne reprend pas
+   (`needs_attention`, ou `failed` d'un agent Pi) n'enterre plus le ticket : quand toutes ses tâches `[ID]…` sont
+   dans ce cas, sans reprise en attente ni tâche de vérification, le sélecteur crée `[ID] <titre> (tentative N)`.
+   Deux tentatives au plus hors échecs de quota (`usage limit`, `429`), six tâches au total ; au-delà :
+   `tentatives épuisées`, aucune création. Le triage horaire libère le ticket (Todo, commentaire daté avec la
+   catégorie de la cause, jamais un extrait de journal) et, au plafond, pose `Needs-operator` avec le geste attendu
+   ([optio-triage.md](optio-triage.md)).
 7. **Les consignes** — recopiées mot pour mot depuis `docs/operations/optio-intake.md` : la consigne de code
    (avec `(IDENTIFIANT)` remplacé par l'identifiant du ticket), la consigne REVUE, la consigne CORRECTION, la
    consigne AUTRE-DEPOT, la consigne REPRISE, la consigne SANS-MERGE, la consigne REPRISE-SANS-MERGE et la
@@ -257,6 +265,10 @@ tâches créées à la main ni le triage. Retour arrière : revert du commit.
    sinon téléchargé depuis `main` par `raw.githubusercontent.com` (hors quota de l'API GitHub) ; il n'est
    téléchargé que s'il y a au moins une création à faire.
 8. **Le modèle** — `text/strong`, ou `code/frontier` si le ticket porte le label `agent:opus`.
+   PLT-607 : une tâche `code/frontier` porte `credential: secret:<OPTIO_FRONTIER_CREDENTIAL_ID>`, la clé
+   `optio-frontier` de la passerelle (UUID de la ligne privée `ANTHROPIC_API_KEY` journalisé par
+   `optio-secret-sync`, pas sa valeur). Sans UUID valide, le ticket attend (`skipped`, aucune création) :
+   la clé `optio` n'admet plus `code/frontier` (docs/operations/optio-gateway.md).
 9. **Le compte rendu** — la dernière ligne est un JSON : `{"tickets_read":n,"created":n,"reviews":n,
    "fixes":n,"retried":n,"cancelled":n,"skipped":n,"errors":n,"resumed":n,"closed":n,"notices":n}`. Une erreur d'API donne un code de retour non
    nul et n'est jamais passée en silence : le compte rendu des actions est alors affiché avec `errors` à 1.
@@ -273,7 +285,15 @@ enregistré, une PR dont le titre porte `(IDENTIFIANT)` ou `[IDENTIFIANT]`, cré
 * Sinon le script crée `[REPRISE <dépôt>#N <sha8> k]` avec la consigne REPRISE : corriger sur la branche, ou
   merger quand tout est vert, avec les mêmes exceptions que la consigne AUTRE-DEPOT. Un dépôt sans merge
   (`website`) n'est pas repris pour être mergé : une PR verte et sans conflit n'y donne aucune reprise, elle
-  donne un commentaire sur le ticket (« PR prête, merge attendu »).
+  donne un commentaire sur le ticket (« PR prête, merge attendu »). De même (PLT-603) pour une PR verte d'un
+  autre dépôt dont la description porte une ligne « Merge réservé à Paul : … » : les consignes AUTRE-DEPOT et
+  REPRISE la demandent pour toute exception de merge. Le diff d'un dépôt privé n'est pas lu : sans cette ligne,
+  la reprise part comme avant. Un échec de CI, un conflit ou une demande de changement (`reviewStatus` de l'API Optio)
+  est toujours repris, dépôts sans merge compris, dans la limite des 3 reprises.
+* Brouillon d'un autre dépôt : repris seulement sur une demande de changement d'un autre que Paul (auteurs lus par
+  `GET /api/pr-inbox`). Refus écrit en commentaire : lu sur les dépôts publics (`terraform-provider-*`, anonyme) pour
+  une PR verte réservée ; l'API Optio ne rend pas le texte des commentaires, donc sur un dépôt privé il n'est pas
+  détecté, et l'avis « merge attendu » le dit.
 * Plafond : 3 reprises par PR et une seule par tête (une reprise en échec est retentée après 60 min). Au plafond, ou
   quand une reprise a laissé la PR ouverte sur la même tête, le ticket reçoit un commentaire, une seule fois.
 * Une reprise terminée sans PR est annulée : elle ne reste pas dans « Needs you ».
@@ -310,6 +330,8 @@ deux relances.
 * **Pas de relance à neuf** : une tâche de ticket en échec `error_max_turns` n'est pas reprise ; le ticket reçoit un
   commentaire, une fois. Une reprise de PR (`[REPRISE …]`) arrêtée de même n'est pas recréée sur la même tête. Les
   corrections (3 au plus) et les vérifications (3 au plus) gardent leur règle.
+* **Revue** (PLT-603) : la consigne REVUE vise 30 requêtes, lit la PR par `gh pr view/diff/checks`, sans clone,
+  test ni skill de tâche ; ce qu'elle ne peut pas juger est un défaut. C'est une consigne, pas un plafond.
 * **Brouillon** : une PR en brouillon n'est jamais relue. Quand plus aucun travail du ticket n'est actif, le ticket
   reçoit un commentaire, une fois (kube-ops : pas de revue `[REVUE PR-N …]` existante ; autres dépôts : la PR n'est
   pas reprise). La suite est un geste humain.
@@ -326,6 +348,10 @@ Optio v0.26.4 expose un plafond **par dépôt**, pas par tâche : `maxTurnsCodin
 une requête : les sous-agents ajoutent des requêtes. Valeur proposée pour l'essai : `maxTurnsCoding` 150 sur chaque
 dépôt (réglages du dépôt dans Optio). Ce commit ne change pas ce réglage. Retour : revenir à la valeur précédente.
 
+`maxTurnsReview` ne vise que les tâches de type `review` d'Optio. Une tâche créée par `POST /api/tasks` garde le type
+`coding` : les `[REVUE PR-N …]` du dispatch suivent `maxTurnsCoding` (lu dans le code v0.26.4 ; réglage courant non
+lu).
+
 ## Refus du check `pr-scope-check` (PLT-580)
 
 Aucun agent ne rend mergeable une PR refusée par ce seul check (taille, chemin réservé, ligne « Reste : »). Pour les
@@ -339,9 +365,22 @@ checks et les statuts de la tête sur GitHub, sans jeton.
 | il est redevenu vert (description corrigée), l'ancien échec reste | la PR est traitée comme verte : revue |
 | un autre check ou statut est en échec, ou le check est absent | règles habituelles |
 | lecture impossible (quota anonyme : 60 appels par heure) | rien pour cette PR à ce passage, avertissement |
+| brouillon que `SmadjaPaul` a revu (approbation, demande de changement, revue écartée) | ni correction, ni revue, ni reprise ; les revues ne sont lues (un appel) que si le verdict autoriserait une correction ou une revue |
+| PR prête (hors brouillon) que l'API Optio dit ouverte, sans conflit, sans demande de changement et verte sur la même tête | aucune correction, même si la tâche dit « failing » (état ancien) ; la revue part si elle manque ; aucun appel GitHub anonyme |
+| PR prête, sans conflit ni demande de changement, que l'API Optio dit « failing » alors que GitHub ne montre rien de rouge ni en cours (check annulé puis rejoué) | traitée comme verte : aucune correction |
+| brouillon passé par une revue, correction arrêtée par le quota ou une panne de pod | la correction est reprise, même avec des checks verts |
+| PR prête, revue finie sur la tête actuelle, PR toujours ouverte, aucune reprise ni travail attendu | un commentaire sur le ticket, une fois par tête |
+| brouillon refusé, même tête, correction finie sans résultat | nouvelle correction, 3 au plus ; ensuite un commentaire |
+| PR prête avec demande de changement (API Optio), ou dernier verdict « [CHANGES REQUESTED] » de la factory ou de Paul après la revue de la tête | correction (3 au plus), aucune revue créée ni reprise ; au plafond, un commentaire |
+| brouillon passé par une revue, tête changée, rien de prévu ; correction en attente d'une intervention | un commentaire |
+
+Une réponse 200 vide de GitHub compte comme une lecture impossible. Une PR refusée par le seul périmètre donne son
+commentaire sans lecture des revues, donc aussi quand `SmadjaPaul` l'a déjà revue.
 
 Les reprises `[REPRISE …]` ne concernent que les autres dépôts, qui n'ont pas ce check. Après la correction de la
 description, la revue part au passage suivant. Une PR refusée et laissée en brouillon n'est pas relue.
+PR sur un chemin réservé : le merge est réservé à Paul ([optio-review.md](optio-review.md)). Après son approbation et
+« Ready for review », une revue peut partir ; sa consigne lui interdit de merger ou de remettre la PR en brouillon.
 
 ## Vérification RUNTIME (PLT-580)
 

@@ -21,8 +21,10 @@ déclenche pas (constaté le 26/11 : PR mergées sans revue), alors que le merge
 
 Une PR refusée reçoit une tâche de correction (3 au plus par PR, échecs de checks compris). La correction pousse
 puis repasse la PR en prête : la nouvelle tête est relue. Condition lue par `dispatch.sh` : PR en brouillon, revue
-`[REVUE PR-N <tête>]` terminée sur la tête actuelle, aucune correction créée depuis. Une PR attend une personne si la
-correction la laisse en brouillon ou si les 3 corrections sont consommées.
+`[REVUE PR-N <tête>]` terminée sur la tête actuelle, aucune correction en cours. Tant que la tête ne change pas, une
+correction finie sans résultat en appelle une autre (PLT-603). Une demande de changement sur une PR prête suit la même
+règle et interdit toute revue. Une PR attend une personne, avec un commentaire sur le ticket, si la correction la
+laisse en brouillon sur une nouvelle tête ou si les 3 corrections sont consommées.
 
 ## Ce que la CI joue
 
@@ -35,13 +37,16 @@ sauvegarde, de stockage et de mise à l'échelle (`keda-backup-window`,
 `mealie-stirling-pdf-keda-scale-to-zero`, `opencode-keda-scale-to-zero`,
 `immich-ml-keda-scale-to-zero`, `longhorn-servicemonitor`, `longhorn-tier-restore-runbook`,
 `fleet-mysql-backup-precheck`, `backup-audit`, `agentgateway-cost-catalog`, `invoice-backup`,
-`restic-backup-contract`, `cnpg-cluster-allowlist`, `db-storage-tier-guard`). Une CI verte prouve donc
-le contrat de ces tests, et pas seulement les sous-checks npm.
+`restic-backup-contract`, `cnpg-cluster-allowlist`, `db-storage-tier-guard`) et, depuis PLT-633, les
+sept tests des gardes d'accès des agents (`kubectl-rw-exec`, `investigation-read-path`,
+`kubectl-ro-session`, `kubectl-ro-in-cluster`, `agent-memory-entry`, `agent-e2e-run`,
+`polyfin-backup-coverage-contract`). Une CI verte prouve donc le contrat de ces tests, et pas
+seulement les sous-checks npm.
 
 Le contrôle `scripts/check-bash-tests-ci-contract.sh` refuse une entrée de cette liste absente de
 `scripts/check-bash-tests.list` (la porte locale, `just check`) ou inexistante : la CI ne peut pas jouer un
 test que la porte locale ignore, ni un fichier absent du dépôt. Le test
-`tests/harness/check-bash-tests-ci-contract-test.sh` refuse de même qu'un des trois groupes ci-dessus
+`tests/harness/check-bash-tests-ci-contract-test.sh` refuse de même qu'un des quatre groupes ci-dessus
 disparaisse de la liste CI.
 
 ## Check `pr-scope-check`
@@ -52,11 +57,47 @@ disparaisse de la liste CI.
 | PR | Contrôle |
 |---|---|
 | toutes | une description « Part of PLT-n » exige une ligne « Reste : … » |
-| factory (auteur `homelab-optio-factory[bot]` ou branche `optio/…`) | aussi le périmètre de `pr-scope-check.sh` |
+| factory (auteur `homelab-optio-factory[bot]` ou branche `optio/…`) | aussi le périmètre de `pr-scope-check.sh` ; chemin réservé : merge réservé à Paul |
 | autres (Renovate, Paul, agents locaux) | périmètre non appliqué |
 
-PR de la factory refusée pour son périmètre : aucun label ni contournement. Paul, ou un agent local, relit le diff,
-le reprend sur une branche `claude/…` et ouvre une nouvelle PR ; les chemins CODEOWNERS restent à Paul.
+PR de la factory refusée pour sa taille ou son nombre de fichiers : aucun label ni contournement. Paul, ou un agent
+local, relit le diff, le reprend sur une branche `claude/…` et ouvre une nouvelle PR.
+
+### Chemin réservé : merge réservé à Paul (D-2026-11-30-05, MANDAT 42 point 1)
+
+La tâche ouvre la PR, écrit « Merge réservé à Paul : … » dans la description et la laisse en brouillon. Les
+garde-fous de la factory (`scripts/optio/`, `docs/operations/optio-*`, leurs tests et fixtures), `.claude/`, `.optio/`
+et la politique réseau des pods d'agent (`k8s/applications/platform/optio/networkpolicy.yaml`) sont des chemins
+réservés. Un autre garde-fou d'agent ou un `MANDAT` hors de ces chemins n'est retenu que par les consignes (brouillon,
+revue qui ne merge pas) : le check ne le détecte pas.
+Un brouillon n'est jamais relu et une PR refusée par ce seul check ne reçoit ni revue ni correction. Gestes de Paul :
+
+1. relire le diff, puis **Approve** sur la tête actuelle ;
+2. **Ready for review** : le check est rejoué et passe au vert (PR déjà prête : « Re-run jobs » sur le check) ;
+3. merger, sans `--admin`.
+
+Le check lit la dernière revue de `SmadjaPaul` (approbation, retrait ou demande de changement ; un commentaire ne
+compte pas). Elle doit porter sur la tête actuelle : un nouveau commit remet le check au rouge. Auto-merge activé :
+refus. La tête lue par l'API doit être celle de l'événement. Revues illisibles : aucune approbation.
+
+Un brouillon sur un chemin réservé est refusé, même approuvé. Le check est rejoué sur `converted_to_draft` et
+`auto_merge_enabled` / `auto_merge_disabled`. Il **ne l'est pas** sur « Request changes » ni sur une revue écartée :
+`pull_request_review` exécuterait le workflow de la branche.
+
+**Retirer un accord : « Request changes », puis « Convert to draft », dans cet ordre.** « Convert to draft » seul
+rejoue le check au rouge, mais GitHub garde l'approbation : un « Ready for review » le repasserait au vert. Après
+« Request changes », il reste rouge. Le dispatch ne crée ni correction ni revue pour un brouillon que `SmadjaPaul`
+a revu.
+
+L'approbation ne lève ni la limite de taille, ni la ligne « Reste : ». Les workflows suivent la même règle
+(D-2026-11-30-06, MANDAT 43) : Paul donne la permission `workflows` à l'App dans GitHub ; sans elle, le push sous
+`.github/workflows/` est refusé.
+
+Limites : entre le passage au vert et le merge, le check n'empêche pas un autre compte qui écrit dans le dépôt de
+merger la tête approuvée ; seules les consignes REVUE et CORRECTION l'interdisent. Tout processus qui utilise le
+compte de Paul peut approuver. Avec la permission `workflows`, un workflow ajouté sur une branche du dépôt peut
+publier un check nommé `pr-scope-check` avec la même App GitHub Actions (`15368`) avant toute relecture : le check
+requis n'est alors plus une barrière technique (non essayé).
 
 ### État : check requis
 

@@ -215,21 +215,32 @@ jq -e '(.create_tasks | map(.identifier)) == ["PLT-951"]
   fail "reason=unexpected_configured_repos out=$(cat "$tmp/repos-out.json")"
 
 # PLT-542 : un rejet par zone porte sa règle et son terme (jamais un extrait du
-# ticket) ; un rejet sans règle publiable (assigné) n'en porte pas. Les zones
-# restent interdites, même citées en passant.
+# ticket) ; un rejet sans règle publiable (assigné) n'en porte pas. Seul un apply sur
+# Proxmox ou Talos écarte un ticket (décision de Paul, 30/11) : les autres mots passent.
 jq -n '{data: {issues: {nodes: [
-  {identifier: "PLT-970", title: "CI", description: "Modifier .github/workflows/ci.yml\nDépôt: kube-ops\n", priority: 1},
-  {identifier: "PLT-971", title: "Garde de secrets", description: "Dépôt: kube-ops\n", priority: 1},
+  {identifier: "PLT-970", title: "Nœuds", description: "Lancer tofu apply sur la racine Proxmox\nDépôt: homelab-infra\n", priority: 1},
+  {identifier: "PLT-971", title: "Apply Talos", description: "Dépôt: homelab-infra\n", priority: 1},
+  {identifier: "PLT-973", title: "Garde de secrets", description: "Décision, AGENTS.md, UniFi, .github/workflows, doc Talos\nDépôt: kube-ops\n", priority: 1},
   {identifier: "PLT-972", title: "Pris", description: "Dépôt: kube-ops\n", priority: 1, assignee: {name: "Paul"}}
 ]}}}' >"$tmp/zone-linear.json"
 bash "$script" --linear "$tmp/zone-linear.json" --work "$tmp/repos-work.json" >"$tmp/zone-out.json"
-jq -e '.create_tasks == []
+jq -e '[.create_tasks[].identifier] == ["PLT-973"]
   and .skipped == [
-    {id: "PLT-970", reason: "zone interdite citée : .github/workflows", rule: "zone interdite", motif: ".github/workflows"},
-    {id: "PLT-971", reason: "zone interdite citée : des secrets", rule: "zone interdite", motif: "des secrets"},
+    {id: "PLT-970", reason: "zone interdite citée : apply Proxmox ou Talos", rule: "zone interdite", motif: "apply Proxmox ou Talos"},
+    {id: "PLT-971", reason: "zone interdite citée : apply Proxmox ou Talos", rule: "zone interdite", motif: "apply Proxmox ou Talos"},
     {id: "PLT-972", reason: "assigné"}]' \
   "$tmp/zone-out.json" >/dev/null ||
   fail "reason=unexpected_zone_rejections out=$(cat "$tmp/zone-out.json")"
+
+# Un long ticket qui ne correspond qu'à un motif ne fait pas échouer le passage.
+jq -n '{data: {issues: {nodes: [
+  {identifier: "PLT-980", title: "Long", description: (("Texte de ticket sans rapport. " * 4000) + "\nDépôt: kube-ops\n"), priority: 1},
+  {identifier: "PLT-981", title: "Long Talos", description: (("Talos et rien. " * 4000) + "\nDépôt: kube-ops\n"), priority: 2}
+]}}}' >"$tmp/long-linear.json"
+bash "$script" --linear "$tmp/long-linear.json" --work "$tmp/repos-work.json" >"$tmp/long-out.json" ||
+  fail "reason=long_ticket_breaks_selection"
+jq -e '[.create_tasks[].identifier] == ["PLT-980", "PLT-981"]' "$tmp/long-out.json" >/dev/null ||
+  fail "reason=long_ticket_rejected out=$(jq -c .skipped "$tmp/long-out.json")"
 
 # Usage : sortie 2 sur une entrée absente, illisible ou invalide.
 printf '%s\n' '{"works":[]}' >"$tmp/empty-work.json"

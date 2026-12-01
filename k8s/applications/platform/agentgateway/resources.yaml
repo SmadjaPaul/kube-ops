@@ -150,7 +150,7 @@ data:
                 - name: optio-pi-daily-tokens
                   limit:
                     unit: Tokens
-                    amount: 5000000
+                    amount: 60000000
                   window:
                     rolling: 24h
                   onBudgetExceeded: Block
@@ -219,7 +219,7 @@ spec:
       # Bump when the config or envFrom secret contract changes so the
       # process starts with the current runtime configuration.
       annotations:
-        checksum/agentgateway-runtime: plt-499-no-pr-triage-v1
+        checksum/agentgateway-runtime: plt-641-optio-pi-budget-v1
     spec:
       automountServiceAccountToken: false
       securityContext:

@@ -44,10 +44,6 @@ check-affected:
     bash tests/harness/longhorn-servicemonitor-contract-test.sh
     bash tests/harness/longhorn-tier-restore-runbook-test.sh
     bash tests/harness/d-recovery-contract-test.sh
-    bash tests/harness/mastra-factory-readiness-test.sh
-    bash tests/harness/mastra-factory-checkpoint-s3-contract-test.sh
-    bash tests/harness/mastra-sandbox-tmp-contract-test.sh
-    bash tests/harness/mastra-factory-promotion-test.sh
     npm run check:agent-harness
     bash scripts/affected-tests.sh
 

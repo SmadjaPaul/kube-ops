@@ -98,9 +98,6 @@ jobs:
           GITHUB_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || '' }}
         run: bash scripts/app-test-changed.sh
 
-      - name: Validate Factory supervised promotion contract
-        run: bash tests/harness/mastra-factory-supervised-promotion-test.sh
-
       - name: Validate dormant Polyfin private pilot
         run: |
           kustomize build k8s/applications/media/polyfin > /tmp/polyfin-rendered.yaml

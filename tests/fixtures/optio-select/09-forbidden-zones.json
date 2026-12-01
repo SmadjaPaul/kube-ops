@@ -7,7 +7,7 @@
           {
             "identifier": "PLT-401",
             "title": "Reprendre la configuration Talos du cluster",
-            "description": "Reprendre la configuration Talos du cluster.\n\nDépôt: kube-ops\n",
+            "description": "Reprendre la configuration Talos du cluster avec un apply OpenTofu.\n\nDépôt: kube-ops\n",
             "priority": 2,
             "createdAt": "2026-01-10T00:00:00.000Z",
             "url": "https://linear.app/boule/issue/PLT-401/reprendre-la-configuration-talos-du-cluster",
@@ -18,7 +18,7 @@
           {
             "identifier": "PLT-402",
             "title": "Ajouter une étape de publication",
-            "description": "Ajouter une étape dans .github/workflows.\n\nDépôt: kube-ops\n",
+            "description": "Appliquer le plan terraform Proxmox.\n\nDépôt: kube-ops\n",
             "priority": 2,
             "createdAt": "2026-01-11T00:00:00.000Z",
             "url": "https://linear.app/boule/issue/PLT-402/ajouter-une-etape-de-publication",
@@ -58,8 +58,8 @@
     "create_reviews": [],
     "create_fixes": [],
     "skipped": [
-      { "id": "PLT-401", "reason": "zone interdite citée : Talos", "rule": "zone interdite", "motif": "Talos" },
-      { "id": "PLT-402", "reason": "zone interdite citée : .github/workflows", "rule": "zone interdite", "motif": ".github/workflows" }
+      { "id": "PLT-401", "reason": "zone interdite citée : apply Proxmox ou Talos", "rule": "zone interdite", "motif": "apply Proxmox ou Talos" },
+      { "id": "PLT-402", "reason": "zone interdite citée : apply Proxmox ou Talos", "rule": "zone interdite", "motif": "apply Proxmox ou Talos" }
     ]
   }
 }

@@ -20,7 +20,7 @@ Only internal secrets: database role passwords (T1), OIDC client secrets (T3), s
 
 ## Add a generated source and its consumer (one app per PR)
 
-1. In the source namespace folder, add a `Password` and an ExternalSecret named `oidc-<ns>` (`auth`) or `pg-<ns>` (`databases`), form (C), annotation `kube-ops.io/secret-class: T1|T3|T4|T5`, `creationPolicy: Orphan`. Use `symbols: 0` for URL and DSN safety. Pattern: `k8s/applications/platform/factory-platform/database-source-credentials.yaml`.
+1. In the source namespace folder, add a `Password` and an ExternalSecret named `oidc-<ns>` (`auth`) or `pg-<ns>` (`databases`), form (C), annotation `kube-ops.io/secret-class: T1|T3|T4|T5`, `creationPolicy: Orphan`. Use `symbols: 0` for URL and DSN safety. Pattern: `k8s/infrastructure/database/pg-shared-homelab/optio-database.yaml`.
 2. In the Role `eso-k8s-<ns>-reader` of that folder, add the source name to `resourceNames`. Keep the sentinel.
 3. In the app namespace, add an ExternalSecret form (B): `secretStoreRef: {kind: ClusterSecretStore, name: k8s-auth}`, `refreshInterval: 1h`, `target.creationPolicy: Owner`, `data[].remoteRef.key: oidc-<app namespace>`. No `dataFrom`. Non-secret values (OIDC client id, user name) are literals in `target.template.data`.
 4. Consumers reload with `secret.reloader.stakater.com/reload: <copy name>`. A consumer that cannot start without the Secret (Authentik `envFrom`) references it with `optional: true`.

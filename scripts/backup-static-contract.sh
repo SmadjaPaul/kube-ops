@@ -25,7 +25,6 @@ roots=(
   k8s/infrastructure/controllers
   # PLT-623: the whole platform domain, not one sub-folder: a domain rendered
   # partially hides the PVCs of its other applications from the gap computation.
-  # PLT-369: factory-platform-pg2 is checked here (its WAL plugin was retired by PLT-94 lot 7).
   k8s/applications/platform
 )
 # Rendu partage et parallele (scripts/lib/render-cache.sh)

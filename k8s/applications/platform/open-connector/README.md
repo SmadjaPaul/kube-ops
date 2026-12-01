@@ -8,7 +8,7 @@ Use the upstream OpenConnector image and an encrypted store. For the first
 acceptance run, use a single, explicitly restricted persistent runtime token
 and only the read-only Paperless actions as the first live smoke. Home Assistant
 is present in the action allowlist but its network destination remains denied. Do not use its admin token
-or unrestricted bootstrap runtime token in Mastra. The Personal Agent's MCP
+or unrestricted bootstrap runtime token in any consumer. The Personal Agent's MCP
 integration is developer-only until Authentik identity checks are implemented.
 
 Provision Doppler keys and Cilium policy before any promotion. No external

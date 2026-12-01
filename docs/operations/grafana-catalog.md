@@ -67,7 +67,10 @@ chart catalogue the operational interface.
 
 This change disables only dashboard ConfigMaps from the two charts. Prometheus,
 Loki, Tempo and Alloy metrics, ServiceMonitors, recording rules and alerts stay
-enabled. Thirteen versioned ConfigMaps become the GitOps catalogue:
+enabled. Thirteen versioned ConfigMaps became the GitOps catalogue. PLT-478
+removed the four dashboards that read only the retired Factory exporter (Factory
+Operations, Factory Performance, dbt V2 Operations, Data Quality), so the
+catalogue now holds nine:
 
 | Folder | Dashboard | UID | Decision |
 | --- | --- | --- | --- |
@@ -77,15 +80,11 @@ enabled. Thirteen versioned ConfigMaps become the GitOps catalogue:
 | 20 — Kubernetes | Cluster & Workloads | `cluster-workloads` | merge Kubernetes resource and workload views |
 | 20 — Kubernetes | Networking | `networking` | merge Cilium, DNS and route-probe views |
 | 30 — Observability | Telemetry Pipeline | `homeops-logs-efficiency` | merge Prometheus/Loki/Tempo/Alloy operations |
-| 40 — Software Factory | Factory Operations | `factory-operations` | new observed factory-platform operations view |
-| 40 — Software Factory | Factory Performance | `factory-performance` | new view using existing CI/merge/collection metrics |
 | 40 — Software Factory | Factory Optio | `factory-optio` | later addition (PLT-528): read-only view of the Optio API metrics (queue, tasks, duration, tokens, estimated cost) |
 | 40 — Software Factory | Agentgateway | `agentgateway` | later addition (PLT-536): read-only view of the model consumption through the gateway (tokens per API key and per day, tokens per model, estimated cost, rate of 429) |
-| 50 — Data Platform | dbt V2 Operations | `factory-data-platform-v2` | preserve existing UID and split quality concerns |
-| 50 — Data Platform | Data Quality | `data-quality` | new dbt test/freshness/publication-gate view |
 | 90 — Advanced Diagnostics | Prometheus & Scrape Diagnostics | `9fa0d141-d019-4ad7-8bc5-42196ee308bd` | preserve useful Prometheus Overview URL |
 
-The first twelve are the operational target. The thirteenth is intentionally an
+The first eight are the operational target. The ninth is intentionally an
 advanced diagnostic view, not another landing page.
 
 ## Keep / merge / advanced / disable matrix
@@ -95,7 +94,6 @@ advanced diagnostic view, not another landing page.
 | Existing HomeOps Operations | KEEP/MERGE | becomes Platform Overview; UID and links remain stable |
 | Existing Boot, CPU & Guest I/O | KEEP/MERGE | becomes Host & Hardware; physical exporter target is live |
 | Existing Logs & Collection Cost | KEEP/MERGE | becomes Telemetry Pipeline and gains Prometheus/Tempo signals |
-| Existing Data Platform V2 | KEEP/SPLIT | becomes dbt V2 Operations; Data Quality gets its own focused view; Fusion references remain because V2 is active |
 | kube-prometheus-stack Prometheus Overview | ADVANCED | retained as a curated Prometheus & Scrape Diagnostics URL |
 | kube-prometheus-stack Kubernetes Networking/Compute/PV/Node views | MERGE | their useful signals are represented in Networking, Cluster & Workloads, Storage & Backups and Host & Hardware |
 | kube-prometheus-stack AIX and MacOS | DISABLE | operating systems are not present in this Linux homelab |
@@ -118,14 +116,8 @@ series. Those remain explicit coverage gaps rather than fabricated zeros.
 Adding fan, SMART, ZFS or backup-object-store metrics belongs in the owning
 `homelab-infra` exporter or backup work, with its own security and cost review.
 
-Likewise, the live factory exporter provides the metrics used by Factory
-Operations, Factory Performance, dbt V2 Operations and Data Quality. It does
-not currently expose token/cost-per-run or agentgateway/sandbox-specific
-series, so those panels were not invented.
-
-Factory Optio is the exception: it reads the `optio_*` metrics of the Optio
-API itself (ServiceMonitor `optio-api`, namespace `optio`), not the factory
-exporter. Its token and cost panels query `optio_task_tokens` and
+Factory Optio reads the `optio_*` metrics of the Optio
+API itself (ServiceMonitor `optio-api`, namespace `optio`). Its token and cost panels query `optio_task_tokens` and
 `optio_task_cost_usd`, both exposed by the API and scraped since PLT-525. They
 stay empty only while the agent results carry neither tokens nor cost, a limit
 of the MiniMax models that the first panel of the dashboard recalls: the
@@ -134,7 +126,7 @@ comment of the ticket in Linear for the billed cost. The runtime check after
 the merge is therefore: the dashboard appears in Grafana and its panels 1 to
 3 carry data.
 
-Agentgateway (PLT-536) is the second exception: it reads the `agentgateway_*`
+Agentgateway (PLT-536) reads the `agentgateway_*`
 metrics of the gateway itself (namespace `agentgateway`), served on `/metrics`
 (port 15020, `STATS_ADDR` default of the deployed v1.6.0) and scraped since
 PLT-536 by the PodMonitor `agentgateway`. The gateway emits no per-key label of
@@ -158,9 +150,7 @@ present only on ServiceMonitor metadata, so the probe metric did not carry
 `v1_user_ready`; the catalogue change adds the supported
 `additionalMetricsRelabels` entry to the eight user-ready targets and preserves
 the existing alert intent. OOMKilled remains a legitimate empty result while
-no container has recorded that termination reason. Factory/dbt queries retain
-their natural No Data behavior for intermittent executions; they do not turn
-absence into a false zero.
+no container has recorded that termination reason.
 
 ### Exact upstream dashboard retirement inventory
 
@@ -183,8 +173,7 @@ from Grafana provisioning:
 
 The four former local ConfigMap names are also replaced by curated resources,
 but their operational UIDs remain stable: `homeops-operations`,
-`homeops-edge-boot-io`, `homeops-logs-efficiency` and
-`factory-data-platform-v2`. This is a dashboard-resource replacement, not a
+`homeops-edge-boot-io` and `homeops-logs-efficiency`. This is a dashboard-resource replacement, not a
 metric, alert or data-retention deletion.
 
 ## Rollback

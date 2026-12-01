@@ -62,7 +62,7 @@ defaultSettings:
   # retired, see docs/contracts/atlantis-retirement-v1.md.) A detached volume
   # cannot be written, and existing backups are not pruned while no new backup
   # is taken. Residual risk: a volume written and detached again between two
-  # 03:17 runs (executor scaled 0/0, future mastra-sandbox workspaces) is not
+  # 03:17 runs (executor scaled 0/0) is not
   # backed up until it is attached at run time. Revert to true to restore the
   # nightly attach/backup/detach cycle.
   allowRecurringJobWhileVolumeDetached: false

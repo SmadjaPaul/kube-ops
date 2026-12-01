@@ -1,5 +1,9 @@
 # Restauration du dump logique de factory-platform-pg2 (PLT-369)
 
+> **Source retirée (PLT-478).** La base, le CronJob de dump et l'application `factory-platform` ne
+> sont plus dans Git. Ce runbook reste pour lire les sauvegardes conservées hors du cluster. Plus
+> aucun snapshot n'est créé : le drill exige `MAX_AGE_HOURS` supérieur à l'âge du dernier snapshot.
+
 Statut : restauration complète prouvée le 25/11/2026 dans une base jetable (section « Dernier
 drill »). La procédure ci-dessous restaure dans une base temporaire, jamais dans
 `factory-platform-pg2` (la restauration en place est une décision de Paul, destructive, hors de ce

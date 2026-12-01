@@ -29,7 +29,6 @@ resources:
   - daily-vikunja.yaml
   - daily-open-connector.yaml
   - daily-agentgateway.yaml
-  - daily-factory-platform.yaml
   - daily-matrix.yaml
   - daily-aiostreams.yaml
   - daily-librechat.yaml

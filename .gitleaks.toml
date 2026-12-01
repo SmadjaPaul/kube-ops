@@ -43,7 +43,6 @@ description = "Champ de contrat sharedCredentialReuse : une décision, pas un id
 targetRules = ["generic-api-key"]
 condition = "AND"
 paths = [
-  '''^tests/harness/mastra-factory-checkpoint-s3-contract-test\.sh$''',
   '''^tests/fixtures/recovery/factory-checkpoint-s3-qualification\.yaml$''',
 ]
 regexTarget = "line"

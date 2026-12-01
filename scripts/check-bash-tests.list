@@ -11,13 +11,15 @@ tests/harness/argo-orphan-contract-test.sh
 tests/harness/trilium-probe-test.sh
 tests/harness/keda-scale-to-zero-contract-test.sh
 tests/harness/ma-jellyfin-patch-test.sh
+# PRD-125 : preuve des flux Music Assistant -> enceintes Chromecast / Android TV
+# (ports de controle Cast) et contrat de la politique qui les admet.
+tests/harness/ma-speaker-flow-proof-test.sh
 tests/harness/hass-openid-patch-test.sh
-tests/harness/mastra-factory-readiness-test.sh
-tests/harness/mastra-factory-checkpoint-s3-contract-test.sh
-tests/harness/mastra-sandbox-tmp-contract-test.sh
-tests/harness/mastra-factory-promotion-test.sh
 tests/harness/arc-gitops-contract-test.sh
 tests/harness/invoice-backup-test.sh
+# PLT-692 : le drill de restauration MySQL d'invoice-ninja doit importer le dump
+# dans la version du serveur de production ; le contrat refuse tout ecart.
+tests/harness/invoice-mysql-drill-version-contract-test.sh
 tests/harness/restic-backup-contract-test.sh
 tests/harness/polyfin-backup-coverage-contract-test.sh
 tests/harness/aiostreams-staged-contract-test.sh
@@ -80,6 +82,8 @@ tests/harness/optio-pr-gate-test.sh
 tests/harness/optio-dispatch-test.sh
 tests/harness/optio-triage-test.sh
 tests/harness/optio-factory-report-test.sh
+tests/harness/optio-run-token-ignore-test.sh
+tests/harness/optio-setup-test.sh
 tests/harness/plan-replay-retry-test.sh
 tests/harness/agentgateway-cost-catalog-test.sh
 tests/harness/run-checks-parallel-test.sh
@@ -88,6 +92,7 @@ tests/harness/github-queued-runs-check-test.sh
 tests/harness/mealie-stirling-pdf-keda-scale-to-zero-contract-test.sh
 tests/harness/opencode-keda-scale-to-zero-contract-test.sh
 tests/harness/immich-ml-keda-scale-to-zero-contract-test.sh
+tests/harness/gpt-researcher-keda-scale-to-zero-contract-test.sh
 tests/harness/keda-backup-window-contract-test.sh
 tests/harness/optio-pi-prerequisites-test.sh
 tests/harness/optio-pi-image-test.sh
@@ -100,3 +105,16 @@ tests/harness/polyfin-private-pilot-admission-test.sh
 tests/harness/v1-contract-scope-test.sh
 tests/harness/harness-test-registration-test.sh
 tests/harness/prometheus-rule-contract-test.sh
+tests/harness/render-cache-retry-test.sh
+# PLT-657 : contrat du fichier verify.yaml (paliers P1 a P3) : le runner
+# d'agent-harness lit ce fichier, la porte locale doit le garder coherent.
+tests/harness/verify-tiers-contract-test.sh
+# PLT-478 : garde de la StorageClass longhorn-workspace (ancien test mastra-sandbox).
+tests/harness/longhorn-workspace-storageclass-contract-test.sh
+tests/harness/optio-pi-breaker-test.sh
+tests/harness/optio-pi-merge-test.sh
+tests/harness/optio-role-contract-test.sh
+tests/harness/optio-review-isolation-test.sh
+tests/harness/optio-review-job-test.sh
+tests/harness/optio-review-manifests-test.sh
+tests/harness/optio-review-runner-test.sh

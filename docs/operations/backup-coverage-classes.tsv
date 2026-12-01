@@ -7,11 +7,6 @@
 agentgateway	agentgateway-state	USEFUL	SQLite gateway state, rebuildable from Git with effort
 auth	authentik-postgresql-restored-1	IRREPLACEABLE	Authentik identity database
 auth	authentik-postgresql-restored-1-wal	IRREPLACEABLE	Authentik identity database WAL
-factory-platform	factory-cubestore-data	REBUILDABLE	Cube Store pre-aggregations
-factory-platform	factory-platform-pg2-1	IRREPLACEABLE	Factory raw_events ledger and control schema, not reconstructible; daily restic logical dump to R2, restore drill PASS 2026-11-25 (PLT-369)
-factory-platform	factory-platform-pg2-1-wal	USEFUL	Factory data platform database WAL (active)
-factory-platform	factory-platform-postgresql-1	RETIRED	Fenced forensic copy, replaced by factory-platform-pg2 (PLT-252)
-factory-platform	factory-platform-postgresql-1-wal	RETIRED	Fenced forensic copy, replaced by factory-platform-pg2 (PLT-252)
 gpt-researcher	gpt-researcher-logs	REBUILDABLE	Logs
 gpt-researcher	gpt-researcher-my-docs	USEFUL	User research documents
 gpt-researcher	gpt-researcher-outputs	USEFUL	Generated reports
@@ -32,8 +27,6 @@ karakeep	data-web-0	IRREPLACEABLE	Bookmarks and archived pages
 karakeep	meilisearch-data-meilisearch-0	REBUILDABLE	Search index
 librechat	librechat-librechat-images	USEFUL	User uploaded files
 librechat	librechat-mongodb	USEFUL	Conversations and agent settings
-mastra-factory	mastra-factory-postgresql-1	USEFUL	Factory runs and agent memory
-mastra-factory	mastra-factory-postgresql-1-wal	USEFUL	Factory runs and agent memory WAL
 matrix	matrix-mas-postgresql-fast-1	IRREPLACEABLE	Matrix identity (MAS) database
 matrix	matrix-mas-postgresql-fast-1-wal	IRREPLACEABLE	Matrix identity (MAS) database WAL
 matrix	matrix-synapse-media-fast	IRREPLACEABLE	Matrix uploaded media

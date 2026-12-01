@@ -25,17 +25,12 @@ metadata:
   name: factory-alloy-otlp-ingress
   namespace: monitoring
 spec:
-  description: "Allow OTLP only from private Factory workloads and monitoring probes."
+  description: "Allow OTLP only from Agentgateway."
   endpointSelector:
     matchLabels:
       app.kubernetes.io/name: alloy
   ingress:
     - fromEndpoints:
-        - matchLabels:
-            k8s:io.kubernetes.pod.namespace: factory-platform
-        - matchLabels:
-            k8s:io.kubernetes.pod.namespace: mastra-factory
-            app.kubernetes.io/name: mastra-factory
         - matchLabels:
             k8s:io.kubernetes.pod.namespace: agentgateway
       toPorts:

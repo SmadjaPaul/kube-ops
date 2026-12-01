@@ -2,11 +2,16 @@ name: PR scope check
 
 # PLT-580 : porte de merge, check « pr-scope-check » (scripts/optio/pr-gate.sh).
 # Toute PR : « Part of » exige une ligne « Reste : ». PR de la factory : chemins réservés et taille du diff.
+# Chemin réservé : vert seulement quand SmadjaPaul approuve la tête actuelle. Une revue ne
+# déclenche rien (pull_request_review exécuterait le workflow de la branche) : « Ready for review »,
+# une description modifiée ou « Re-run jobs » rejoue le check.
 on:
   pull_request_target:
     branches: [main]
     # edited : une description corrigée rejoue le check sans nouveau commit.
-    types: [opened, synchronize, reopened, ready_for_review, edited]
+    # converted_to_draft : un brouillon sur un chemin réservé est refusé, approbation comprise.
+    # Retirer un accord : « Request changes », puis « Convert to draft ». auto_merge_* : rejugé.
+    types: [opened, synchronize, reopened, ready_for_review, edited, converted_to_draft, auto_merge_enabled, auto_merge_disabled]
   # Requis pour la merge queue : même job, même nom de check (rien à juger, la PR l'a déjà été).
   merge_group:
 
@@ -35,10 +40,21 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          EVENT_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         shell: bash
         run: |
           set -euo pipefail
-          gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}" >"$RUNNER_TEMP/pull.json"
           gh api --paginate "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/files?per_page=100" |
             jq -s 'add' >"$RUNNER_TEMP/files.json"
-          bash scripts/optio/pr-gate.sh --pull "$RUNNER_TEMP/pull.json" --files "$RUNNER_TEMP/files.json"
+          # Revues illisibles : aucune approbation. Seul un chemin réservé de la factory en dépend.
+          reviews=()
+          if gh api --paginate "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/reviews?per_page=100" |
+            jq -s 'add' >"$RUNNER_TEMP/reviews.json"; then
+            reviews=(--reviews "$RUNNER_TEMP/reviews.json")
+          else
+            echo "::warning title=pr-scope-check::Revues illisibles : aucune approbation prise en compte."
+          fi
+          # La PR est lue en dernier : une tête inchangée ici couvre les lectures précédentes.
+          gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}" >"$RUNNER_TEMP/pull.json"
+          bash scripts/optio/pr-gate.sh --pull "$RUNNER_TEMP/pull.json" --files "$RUNNER_TEMP/files.json" \
+            --head-sha "$EVENT_HEAD_SHA" ${reviews[@]+"${reviews[@]}"}

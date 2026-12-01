@@ -16,7 +16,11 @@ mkdir -p "$WORK/scripts/lib"
 cp "$ROOT/scripts/kubectl-ro.sh" "$WORK/scripts/"
 cp "$ROOT/scripts/lib/in-cluster-kubeconfig.sh" "$WORK/scripts/lib/"
 cat >"$WORK/scripts/lib/kube-preflight.sh" <<'SH'
-_kube_access_sha256_stream() { shasum -a 256 | cut -d' ' -f1; }
+# Meme choix d'outil que la vraie preflight (scripts/lib/kube-preflight.sh) : sha256sum
+# quand il existe, shasum sinon (macOS). Le runner CI n'a pas forcement perl.
+_kube_access_sha256_stream() {
+  if command -v sha256sum >/dev/null 2>&1; then sha256sum | awk '{print $1}'; else shasum -a 256 | awk '{print $1}'; fi
+}
 kube_access_cleanup() { :; }
 require_kube_access() { echo "PREFLIGHT_CALLED" >>"$WORK_LOG"; return 2; }
 SH
@@ -41,6 +45,12 @@ SH
 chmod +x "$WORK/bin/kubectl" "$WORK/bin/curl"
 export WORK_LAST_KCFG="$WORK/last-kcfg" WORK_LOG="$WORK/log" WORK_CURL_STDIN="$WORK/curl-stdin"; : >"$WORK_LOG"
 run() { env PATH="$WORK/bin:$PATH" KUBECONFIG=/ambient/kubeconfig KUBECTL_RO_IN_CLUSTER=1 KUBECTL_RO_SA_DIR="$WORK/sa" "$@" ; }
+# post-merge-notify.sh enregistre l'URL ntfy comme secret masque de GitHub Actions
+# (::add-mask::) quand GITHUB_ACTIONS est pose : cette directive est le seul canal ou
+# l'URL peut apparaitre, le runner ne la sort jamais dans le log. Le test fixe
+# GITHUB_ACTIONS pour que ses assertions ne dependent pas de l'environnement du runner,
+# et couvre le chemin masque a part.
+notify() { env GITHUB_ACTIONS= PATH="$WORK/bin:$PATH" KUBECONFIG=/ambient/kubeconfig KUBECTL_RO_IN_CLUSTER=1 KUBECTL_RO_SA_DIR="$WORK/sa" "$@" ; }
 
 out=$(run bash "$WORK/scripts/kubectl-ro.sh" get pods -n media 2>&1); rc=$?
 [[ $rc -eq 0 && $out == *"get pods -n media"* ]] && ok "in-cluster get passes" || ko "in-cluster get (rc=$rc): $out"
@@ -69,16 +79,22 @@ out=$(run bash "$WORK/scripts/kubectl-ro.sh" --cluster oracle-a1 get pods 2>&1);
 [[ $rc -ne 0 && $out == *"ne lit que homelab"* ]] && ok "homelab pod refuses oracle-a1" || ko "homelab pod read oracle-a1 (rc=$rc)"
 out=$(run env KUBECTL_RO_IN_CLUSTER_CLUSTER=mars bash "$WORK/scripts/kubectl-ro.sh" get pods 2>&1); rc=$?
 [[ $rc -ne 0 && $out == *"inconnu"* ]] && ok "unknown pod cluster refused" || ko "unknown pod cluster (rc=$rc)"
-out=$(run env PM_NTFY_SECRET_NS=arc-runners-oke PM_NTFY_SECRET_NAME=ntfy-publish-url bash "$ROOT/scripts/post-merge-notify.sh" "t" high "m" 2>&1); rc=$?
+out=$(notify env PM_NTFY_SECRET_NS=arc-runners-oke PM_NTFY_SECRET_NAME=ntfy-publish-url bash "$ROOT/scripts/post-merge-notify.sh" "t" high "m" 2>&1); rc=$?
 [[ $rc -eq 0 && $out == *"NOTIFY=SENT"* ]] && ok "OKE notify reads its own Secret" || ko "OKE notify (rc=$rc): $out"
 
 # ntfy: URL read from the Secret, passed by curl config on stdin, never printed or in arguments.
 : >"$WORK_LOG"
-out=$(run bash "$ROOT/scripts/post-merge-notify.sh" "t" high "m" 2>&1); rc=$?
+out=$(notify bash "$ROOT/scripts/post-merge-notify.sh" "t" high "m" 2>&1); rc=$?
 [[ $rc -eq 0 && $out == *"NOTIFY=SENT"* ]] && ok "notify sent" || ko "notify (rc=$rc): $out"
 [[ $out != *secret-topic-123* ]] && ok "URL not printed" || ko "URL printed"
 grep -q 'secret-topic-123' "$WORK_LOG" && ko "URL in arguments/log" || ok "URL not in arguments"
 grep -q 'secret-topic-123' "$WORK_CURL_STDIN" && ok "URL given on stdin" || ko "URL missing from curl stdin"
+# GitHub Actions : le runner masque l'URL par une directive ::add-mask::, seul canal ou
+# l'URL peut apparaitre ; elle ne sort jamais dans le log.
+out=$(notify env GITHUB_ACTIONS=1 bash "$ROOT/scripts/post-merge-notify.sh" "t" high "m" 2>&1); rc=$?
+[[ $rc -eq 0 && $out == *"NOTIFY=SENT"* && $out == *"::add-mask::https://ntfy.example/secret-topic-123"* ]] && ok "GitHub Actions: URL masked by the runner" || ko "GitHub Actions mask (rc=$rc): $out"
+masked=$(sed 's/^::add-mask::.*$//' <<<"$out")
+[[ $masked != *secret-topic-123* ]] && ok "GitHub Actions: URL only in the mask directive" || ko "GitHub Actions: URL outside the mask directive: $masked"
 # whoami unavailable: identity from the ServiceAccount token `sub` claim; another `sub` is still refused.
 jwt() { printf '{"alg":"RS256"}' | base64 | tr -d '=\n' ; printf '.'; printf '{"sub":"%s"}' "$1" | base64 | tr -d '=\n' | tr '/+' '_-'; printf '.sig'; }
 jwt system:serviceaccount:arc-runners-kube-ops:kube-ops-post-merge >"$WORK/sa/token"
@@ -89,9 +105,9 @@ out=$(FAKE_WHOAMI_FAIL=1 run bash "$WORK/scripts/kubectl-ro.sh" get pods 2>&1); 
 [[ $rc -ne 0 && $out == *"selfsubjectreviews forbidden"* ]] && ok "fallback: other sub refused, whoami error shown" || ko "fallback other sub (rc=$rc): $out"
 echo faketoken >"$WORK/sa/token"
 # ntfy: query string (Alertmanager template) stripped; refusal reports HTTP code and ntfy error, never the URL.
-out=$(FAKE_NTFY_QUERY='?template=alertmanager' run bash "$ROOT/scripts/post-merge-notify.sh" "t" high "m" 2>&1); rc=$?
+out=$(FAKE_NTFY_QUERY='?template=alertmanager' notify bash "$ROOT/scripts/post-merge-notify.sh" "t" high "m" 2>&1); rc=$?
 [[ $rc -eq 0 ]] && ! grep -q template "$WORK_CURL_STDIN" && ok "ntfy query stripped" || ko "ntfy query (rc=$rc)"
-out=$(FAKE_NTFY_CODE=400 run bash "$ROOT/scripts/post-merge-notify.sh" "t" high "m" 2>&1); rc=$?
+out=$(FAKE_NTFY_CODE=400 notify bash "$ROOT/scripts/post-merge-notify.sh" "t" high "m" 2>&1); rc=$?
 [[ $rc -eq 2 && $out == *"http=400 error=invalid request"* && $out != *secret-topic* ]] && ok "ntfy refusal explained" || ko "ntfy refusal (rc=$rc): $out"
 echo "kubectl-ro in-cluster test: $([[ $FAIL -eq 0 ]] && echo PASS || echo "FAIL ($FAIL)")"
 exit "$FAIL"

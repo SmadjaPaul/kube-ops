@@ -13,6 +13,16 @@ tests/harness/optio-pr-gate-test.sh
 tests/harness/optio-pr-scope-check-test.sh
 tests/harness/optio-select-actions-test.sh
 tests/harness/optio-triage-test.sh
+# PLT-658 : le jeton de tache (.optio-run-token) doit rester hors du depot et
+# la consigne de tache doit en interdire l'usage : la CI joue ce contrat.
+tests/harness/optio-run-token-ignore-test.sh
+# PLT-655 : le setup du pod d'agent installe helm, kubectl et node depuis leurs hotes
+# officiels ; la CI joue ce contrat, une CI verte le prouve.
+tests/harness/optio-setup-test.sh
+# Rejeu du cache de rendu sur incident reseau temporaire (chart Helm telecharge en 500
+# depuis GitHub) : sans ce contrat, une CI peut devenir rouge sur un incident externe
+# sans cause dans le diff.
+tests/harness/render-cache-retry-test.sh
 # Tests de verification apres merge et de livraison (PLT-631) : la CI joue desormais ces
 # contrats comme la porte locale, une CI verte les prouve.
 tests/harness/affected-tests-test.sh
@@ -30,12 +40,41 @@ tests/harness/keda-backup-window-contract-test.sh
 tests/harness/mealie-stirling-pdf-keda-scale-to-zero-contract-test.sh
 tests/harness/opencode-keda-scale-to-zero-contract-test.sh
 tests/harness/immich-ml-keda-scale-to-zero-contract-test.sh
+tests/harness/gpt-researcher-keda-scale-to-zero-contract-test.sh
 tests/harness/longhorn-servicemonitor-contract-test.sh
 tests/harness/longhorn-tier-restore-runbook-test.sh
 tests/harness/fleet-mysql-backup-precheck-test.sh
 tests/harness/backup-audit-contract-test.sh
 tests/harness/agentgateway-cost-catalog-test.sh
 tests/harness/invoice-backup-test.sh
+# PLT-692 : le drill de restauration MySQL d'invoice-ninja doit importer le dump
+# dans la version du serveur de production ; le contrat refuse tout ecart.
+tests/harness/invoice-mysql-drill-version-contract-test.sh
 tests/harness/restic-backup-contract-test.sh
 tests/harness/cnpg-cluster-allowlist-test.sh
 tests/harness/db-storage-tier-guard-test.sh
+# Gardes d'acces des agents (PLT-633) : la CI joue desormais ces gardes comme la porte
+# locale, une CI verte les prouve.
+tests/agent-guard/kubectl-rw-exec-test.sh
+tests/agent-guard/investigation-read-path-test.sh
+tests/agent-guard/kubectl-ro-session-test.sh
+tests/agent-guard/kubectl-ro-in-cluster-test.sh
+tests/agent-guard/agent-memory-entry-test.sh
+tests/harness/agent-e2e-run-test.sh
+tests/harness/polyfin-backup-coverage-contract-test.sh
+# Le test qui refuse qu'un groupe disparaisse de la liste CI doit lui aussi etre joue par la
+# CI : sans lui, la liste CI peut perdre ses gardes sans que la CI vire au rouge.
+tests/harness/check-bash-tests-ci-contract-test.sh
+# PLT-657 : le contrat de verify.yaml (paliers de verification) est joue par la CI :
+# un fichier incoherent ne peut pas attendre la prochaine PR pour etre refuse.
+tests/harness/verify-tiers-contract-test.sh
+# PRD-125 : la preuve des flux Music Assistant -> enceintes Chromecast / Android TV
+# et le contrat de la politique qui les admet sont joues par la CI.
+tests/harness/ma-speaker-flow-proof-test.sh
+tests/harness/optio-pi-breaker-test.sh
+tests/harness/optio-pi-merge-test.sh
+tests/harness/optio-role-contract-test.sh
+tests/harness/optio-review-isolation-test.sh
+tests/harness/optio-review-job-test.sh
+tests/harness/optio-review-manifests-test.sh
+tests/harness/optio-review-runner-test.sh

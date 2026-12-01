@@ -58,8 +58,7 @@ spec:
   variables:
     - name: admitted
       expression: >-
-        ['agentgateway', 'factory-platform', 'gpt-researcher',
-        'it-tools', 'mastra-factory', 'mastra-sandbox', 'media', 'mqtt', 'ntfy',
+        ['agentgateway', 'gpt-researcher', 'it-tools', 'media', 'mqtt', 'ntfy',
         'open-connector', 'opencode', 'pinepods', 'searxng', 'stirling-pdf']
     - name: target
       expression: >-
