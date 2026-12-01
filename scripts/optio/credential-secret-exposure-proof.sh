@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 # PLT-693 : preuve RUNTIME de l'exposition de la clé OPTIO_CREDENTIAL_SECRET.
 #
-# Optio 0.26.4 écrit `OPTIO_CREDENTIAL_SECRET` en valeur littérale dans la
-# spécification des pods du namespace `optio` : la lire donne le secret qui ouvre le
-# point d'entrée interne d'Optio, donc un jeton GitHub en écriture sur le dépôt du
-# pod. Ce script juge l'exposition sans jamais lire ni afficher de valeur, et ne
+# Optio 0.26.4 écrit `OPTIO_CREDENTIAL_SECRET` (clé propre à une portée espace de
+# travail/propriétaire/dépôt) en valeur littérale dans la spécification des pods du
+# namespace `optio`, de leurs statefulsets et controllerrevisions : la lire ouvre le
+# point d'entrée interne d'Optio, donc un jeton GitHub en écriture sur ce dépôt. Ce script juge l'exposition sans jamais lire ni afficher de valeur, et ne
 # lance jamais `get pods -o yaml|json` sur `optio` : le droit se juge avec
 # `kubectl auth can-i`, la lecture utile passe par le chemin unique des agents
 # (scripts/kubectl-ro.sh), qui rend un JSON nettoyé (scripts/lib/optio-env-strip.jq).
 #
-# Contrôles : access, identity, rbac-pods-optio, rbac-pods-all, wrapper-refuses-*,
+# Contrôles : access, identity, rbac-<pods|statefulsets|controllerrevisions>-optio, rbac-pods-all, wrapper-refuses-*,
 # sanitized-json-no-value, sanitized-json-key-seen.
 # Usage : bash scripts/optio/credential-secret-exposure-proof.sh [--cluster homelab|oracle-a1]
 # Sortie : CHECK <id> PASS|FAIL|BLOCKED puis EXPOSURE=CLOSED|PARTIAL|OPEN|UNKNOWN.
@@ -65,12 +65,16 @@ if [ "$who" != "$user" ]; then
 fi
 pass identity "$who"
 
-rbac_optio=$(kubectl --request-timeout=15s auth can-i get pods -n optio 2>/dev/null | kube_can_i_answer)
-case "$rbac_optio" in
-  no) pass rbac-pods-optio "l'identité ne lit pas les pods de optio" ;;
-  yes) fail rbac-pods-optio "l'identité lit encore la spécification brute" ;;
-  *) blocked rbac-pods-optio "réponse illisible" ;;
-esac
+# Tout objet qui porte le gabarit des pods : pods, statefulsets, controllerrevisions.
+rbac_optio=no
+for res in pods statefulsets.apps controllerrevisions.apps; do
+  ans=$(kubectl --request-timeout=15s auth can-i get "$res" -n optio 2>/dev/null | kube_can_i_answer)
+  case "$ans" in
+    no) pass "rbac-$res-optio" "l'identité ne lit pas $res dans optio" ;;
+    yes) fail "rbac-$res-optio" "l'identité lit encore la spécification brute"; rbac_optio=yes ;;
+    *) blocked "rbac-$res-optio" "réponse illisible"; [ "$rbac_optio" = yes ] || rbac_optio=unknown ;;
+  esac
+done
 rbac_all=$(kubectl --request-timeout=15s auth can-i list pods --all-namespaces 2>/dev/null | kube_can_i_answer)
 case "$rbac_all" in
   no) pass rbac-pods-all ;;
@@ -91,6 +95,11 @@ refuse_check() { # refuse_check <id> <args...>
 refuse_check wrapper-refuses-yaml get pods -n optio -o yaml
 refuse_check wrapper-refuses-jsonpath get pods -n optio -o jsonpath='{.items[*].spec.containers[*].env[*].value}'
 refuse_check wrapper-refuses-describe describe pods -n optio
+refuse_check wrapper-refuses-sts-yaml get statefulsets.apps -n optio -o yaml
+refuse_check wrapper-refuses-revisions-yaml get controllerrevisions -n optio -o yaml
+refuse_check wrapper-refuses-all-ns-yaml get pods --all_namespaces -o yaml
+refuse_check wrapper-refuses-template get pods -n optio --template '{{.}}'
+refuse_check wrapper-refuses-implicit-ns get pods -o yaml
 
 rc=0
 bash "$ROOT/scripts/kubectl-ro.sh" --cluster "$cluster" get pods -n optio -o json >"$work/pods.json" 2>"$work/err" || rc=$?
@@ -98,7 +107,7 @@ if [ "$rc" != 0 ]; then
   blocked sanitized-json-no-value "lecture JSON impossible (rc=$rc)"
   blocked sanitized-json-key-seen "lecture JSON impossible (rc=$rc)"
 else
-  values=$(jq '[.items[]? | select(.metadata.namespace == "optio") | .spec.containers[]?.env[]? | select(has("value"))] | length' "$work/pods.json" 2>/dev/null)
+  values=$(jq '[.. | objects | select(has("env")) | .env | arrays | .[] | objects | select(has("value"))] | length' "$work/pods.json" 2>/dev/null)
   named=$(jq '[.items[]? | select(.metadata.namespace == "optio") | .spec.containers[]?.env[]? | select(.name == "OPTIO_CREDENTIAL_SECRET")] | length' "$work/pods.json" 2>/dev/null)
   case "$values" in
     0) pass sanitized-json-no-value "aucune valeur d'environnement dans le namespace optio" ;;

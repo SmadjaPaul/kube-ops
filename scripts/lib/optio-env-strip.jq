@@ -1,16 +1,29 @@
-# PLT-693 : le namespace optio porte, dans la spécification de ses pods, la clé
-# OPTIO_CREDENTIAL_SECRET en valeur littérale (Optio 0.26.4, POD_ENV_KEYS) : la lire
-# donne le secret qui ouvre le point d'entrée interne d'Optio, donc un jeton GitHub
-# en écriture sur le dépôt du pod.
+# PLT-693 : Optio 0.26.4 écrit OPTIO_CREDENTIAL_SECRET en valeur littérale dans la
+# spécification de ses pods (namespace optio) ; le gabarit se retrouve dans les
+# statefulsets, les controllerrevisions (.data) et les listes. La clé, propre à une
+# portée (espace de travail, propriétaire, dépôt), rend un jeton GitHub en écriture.
 #
-# Ce filtre retire toute valeur d'environnement des objets du namespace optio : les
-# noms de variables et les références (valueFrom) restent lisibles, aucune valeur ne
-# sort. Les autres namespaces ne sont pas touchés.
-def strip_env_values:
-  walk(if type == "object" and (.env? | type) == "array" then .env |= map(del(.value)) else . end);
+# scripts/kubectl-ro.sh applique ce filtre à toute sortie -o json dont la portée peut
+# inclure le namespace optio. Il agit sur TOUT objet, quel que soit son namespace ou
+# son type, à toute profondeur :
+#   - toute clé `env` : tableau -> seuls `name` et `valueFrom` restent ; objet -> valeurs
+#     remplacées ; scalaire -> remplacé ;
+#   - l'annotation kubectl.kubernetes.io/last-applied-configuration (JSON en chaîne,
+#     opaque pour le filtre) est remplacée.
+# Les noms de variables et les références (valueFrom) restent lisibles.
+def redacted: "<retiré par kubectl-ro (PLT-693)>";
+def scrub_env:
+  if type == "array" then
+    map(if type == "object" then with_entries(select(.key == "name" or .key == "valueFrom")) else empty end)
+  elif type == "object" then with_entries(.value = redacted)
+  elif . == null then null
+  else redacted end;
 
-if (.kind? == "List") or ((.items? | type) == "array") then
-  .items |= map(if .metadata.namespace? == "optio" then strip_env_values else . end)
-else
-  if .metadata.namespace? == "optio" then strip_env_values else . end
-end
+walk(
+  if type == "object" then
+    (if has("env") then .env |= scrub_env else . end)
+    | (if (.annotations? | type) == "object" and (.annotations | has("kubectl.kubernetes.io/last-applied-configuration"))
+       then .annotations["kubectl.kubernetes.io/last-applied-configuration"] = redacted
+       else . end)
+  else . end
+)

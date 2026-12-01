@@ -3,68 +3,75 @@
 ## Conclusion
 
 Optio 0.26.4 écrit `OPTIO_CREDENTIAL_SECRET` **en valeur littérale** dans la spécification des pods
-qu'il crée dans le namespace `optio` (cluster `homelab`) : cette clé ouvre le point d'entrée interne
-`/api/internal/git-credentials` de l'API, donc un jeton d'installation GitHub **en écriture** sur le
-dépôt du pod. Toute identité qui lit ces pods lit la clé. Constat STATIC : `POD_ENV_KEYS` et
-`env.value` (`apps/api/src/services/repo-pool-service.ts` et `k8s-workload-service.ts`) ; clé =
-`sha256("{OPTIO_ENCRYPTION_KEY}:credential-secret")` (`credential-secret-service.ts`). Aucune valeur
-n'a été lue.
+d'agents qu'il crée dans le namespace `optio` (cluster `homelab`). Le même gabarit est porté par les
+StatefulSets `optio-repo-*` et par leurs ControllerRevisions. Toute identité qui lit ces objets lit la
+clé. Aucune valeur n'a été lue pour établir ce constat (projections de noms et de booléens seulement).
 
-kube-ops ferme l'exposition par le chemin de lecture des agents (`scripts/kubectl-ro.sh`) : dans le
-namespace `optio` (ou avec `--all-namespaces`), les sorties qui peuvent porter une valeur sont
-refusées (`-o yaml`, `-o jsonpath`, `-o custom-columns`, `-o go-template`, `describe`) et `-o json`
-est nettoyé par `scripts/lib/optio-env-strip.jq` (noms de variables et références `valueFrom`
-lisibles, valeurs retirées). Test statique : `tests/agent-guard/optio-credential-secret-test.sh` ;
-preuve runtime : `scripts/optio/credential-secret-exposure-proof.sh` (verdict `EXPOSURE=`).
+**Nature de la clé : une clé par portée, pas une clé globale.** Dans les pods,
+`OPTIO_CREDENTIAL_SECRET = gitCredentialKey(scope)` = HMAC-SHA256(`OPTIO_ENCRYPTION_KEY`,
+`"git-credentials:v1:" + scope`), où la portée est `{workspaceId, ownerUserId, repo}`
+(`apps/api/src/services/git-access-env.ts`, v0.26.4). Une clé lue permet d'appeler
+`/api/internal/git-credentials` pour **sa** portée et d'obtenir un jeton d'installation GitHub App
+limité au dépôt de cette portée, re-mintable tant que `OPTIO_ENCRYPTION_KEY` ne change pas et que le
+propriétaire reste membre de l'espace de travail. Une requête non portée est refusée sauf si
+`OPTIO_ALLOW_LEGACY_GIT_CREDENTIALS=1` (absent de `optio-api`, constat RUNTIME du 2026-12-01).
 
-**Résiduel, décision de Paul** : le droit RBAC brut. L'identité de lecture des agents
-`system:serviceaccount:agent-operator:agent-operator` est liée au rôle intégré `view` cluster-wide
-(`ClusterRoleBinding agent-operator-view`) : `kubectl auth can-i get pods -n optio` répond encore
-`yes`. Le filtre du chemin de lecture est une seconde barrière, pas la première. Aucun correctif
-amont n'existe (v0.26.9, dernière version, écrit toujours la valeur en clair).
+## Chemin de lecture des agents (`scripts/kubectl-ro.sh`)
 
-Consigne immédiate : ne jamais lancer `get pods -o yaml|json` sur le namespace `optio`, lire des
-champs nommés seulement, ne jamais afficher la valeur.
+Liste d'autorisation **fail-closed** pour `get`, `describe` et `events`, dès que la portée peut
+inclure `optio` : `-n optio` sous toute forme (`-noptio`, `-n=optio`, `--namespace[=]optio`, plusieurs
+`-n`), `-A` / `--all-namespaces[=…]` (y compris `--all_namespaces`), ou namespace implicite (contexte
+du kubeconfig, `POD_NAMESPACE` en mode in-cluster) sauf ressources de portée cluster connues
+(`nodes`, `namespaces`, `crd`…). Quelle que soit la ressource (pods, StatefulSets,
+ControllerRevisions, `all`, noms qualifiés, casse quelconque) :
 
-## Qui lit ces spécifications
+- admis : tableau, `-o wide`, `-o name` ; `-o json` seulement à travers
+  `scripts/lib/optio-env-strip.jq`, qui retire toute valeur littérale de toute clé `env` à toute
+  profondeur (listes, gabarits, `.data` des ControllerRevisions) et l'annotation
+  `last-applied-configuration` ; noms de variables et références `valueFrom` restent lisibles ;
+- refusé (code 64) : `describe`, `--template`, `-o yaml|jsonpath|go-template|custom-columns|…`,
+  `--sort-by` autre qu'un chemin simple, toute option inconnue (pour que l'analyse de la portée soit
+  celle de kubectl), `--`. `--raw` reste borné au proxy Prometheus/Loki.
+
+Hors de cette portée (namespace explicite autre que `optio`), rien ne change.
+Test : `tests/agent-guard/optio-credential-secret-test.sh` (un cas par contournement relevé en revue).
+
+## Qui lit ces spécifications (RBAC, premier niveau)
 
 | Identité | Droit | Effet |
 |---|---|---|
-| `system:serviceaccount:agent-operator:agent-operator` (lecture des agents, `scripts/kubectl-ro.sh`) | `view` cluster-wide (`agent-operator-view`, `k8s/infrastructure/security/agent-operator/rbac.yaml`) | lit la spécification brute : la clé |
-| `system:serviceaccount:argocd:agent-operator` (`oracle-a1`) | idem (`k8s/clusters/oracle-a1/agent-operator/rbac.yaml`) | même droit |
-| Argo CD | administrateur | lit tout, y compris les pods créés à l'exécution (hors Git) |
-| ServiceAccount de l'API Optio | propriétaire des pods qu'elle crée | connaît déjà la clé |
+| `system:serviceaccount:agent-operator:agent-operator` (agents, `kubectl-ro.sh`) | `view` cluster-wide (`agent-operator-view`) | lit la spécification brute : les clés de toutes les portées |
+| Opérateur (`KUBECTL_RO_IDENTITY=operator`) | administrateur | tout |
+| Runners CI `arc-runners-kube-ops/kube-ops-post-merge`, `arc-runners-agent-harness/incident-sentinel` | get/list pods (et sts, jobs pour le second) | lisent la spécification brute |
+| Contrôleurs (Argo CD, Kyverno, Velero, Trivy, Reloader, KEDA…) | lecture large | par conception |
+| Pods d'agents Optio (SA `optio-agent`, sans jeton monté) | aucun | détiennent déjà la clé de leur propre portée |
 
-Vérification, sans lire de valeur (identité de l'agent) : `kubectl auth can-i get pods -n optio`,
+Vérification sans lire de valeur, avec l'identité agent : `kubectl auth can-i get pods -n optio`,
 `kubectl auth can-i list pods --all-namespaces`.
 
 ## Ce qui reste ouvert
 
-- **Droit `view` cluster-wide** (Paul, chemin réservé `k8s/infrastructure/security/`) : remplacer
-  `agent-operator-view` par un `RoleBinding` `view` **par namespace**, `optio` exclu ; RBAC n'a pas
-  de règle de refus, donc ~75 RoleBinding (hors budget de ce ticket), à rejouer à chaque nouveau
-  namespace, sinon le namespace devient invisible pour les agents (`get pods -A` sert à
-  `scripts/runtime-inventory.sh` et `scripts/cluster-reality.sh`).
-- **Correctif amont** (Optio) : la clé doit venir d'un `valueFrom.secretKeyRef` et non d'une valeur
-  littérale ; v0.26.9 (dernière version) écrit toujours la valeur en clair.
-- **Rotation de la clé** (Paul) : ci-dessous.
+- **RBAC `view` cluster-wide de agent-operator** (Paul, chemin réservé
+  `k8s/infrastructure/security/`) : tant qu'il existe, le filtre du wrapper est la seule barrière
+  pour un agent qui passe par lui ; un appel `kubectl` direct avec ce jeton lit tout. RBAC n'a pas de
+  règle de refus : exclure `optio` implique des RoleBindings par namespace et la perte de `-A` sur
+  les ressources namespacées (voir la PR RBAC liée à PLT-693).
+- **Correctif amont** (Optio) : `valueFrom.secretKeyRef` par pod au lieu d'une valeur littérale.
+- **Rotation** : ci-dessous.
 
 ## Rotation de la clé
 
-`OPTIO_CREDENTIAL_SECRET` est dérivée de `OPTIO_ENCRYPTION_KEY`, la racine de chiffrement de l'API
-(Secret `optio-app`, `k8s/applications/platform/optio/externalsecrets.yaml`, clé Doppler
-`APP_OPTIO_ENCRYPTION_KEY`). **Rotation recommandée : `OPTIO_ENCRYPTION_KEY`** — la valeur dérivée
-change, l'ancienne est refusée (fermeture au refus). Geste amont : `kubectl exec -n optio
-deploy/optio-api -- tsx scripts/rotate-encryption-key.ts --dry-run` puis sans `--dry-run` (runbook
-amont `docs/cryptography.md`) : sans ce re-scellage, les données chiffrées de la base deviennent
-illisibles. Les pods d'agents déjà créés portent l'ancienne valeur : ils doivent être recréés pour
-porter la nouvelle (entre les deux, leurs opérations Git échouent). **La rotation de la seule clé
-privée de l'App GitHub ne suffit pas** : la clé lue reste valide et peut faire servir un nouveau
-jeton. Geste opérateur (Doppler + `kubectl exec`), hors Git.
+La clé d'une portée est dérivée de `OPTIO_ENCRYPTION_KEY` (Secret `optio-app`, clé Doppler
+`APP_OPTIO_ENCRYPTION_KEY`) : **seule la rotation de `OPTIO_ENCRYPTION_KEY`** invalide les clés déjà
+lues, pour toutes les portées. La rotation de la clé privée de l'App GitHub ne suffit pas (une clé
+lue fait servir un nouveau jeton). Re-scellage amont obligatoire (`scripts/rotate-encryption-key.ts`,
+`--dry-run` d'abord, runbook amont `docs/cryptography.md`), puis recréation des pods d'agents.
+À faire **après** la fermeture du chemin de lecture (sinon les nouvelles clés sont lisibles de la même
+façon). Geste opérateur (Doppler + `kubectl exec`), hors Git.
 
 ## Preuve
 
-STATIC : `tests/agent-guard/optio-credential-secret-test.sh` (échoue sans le garde-fou), dans ce PR.
-RUNTIME : `bash scripts/optio/credential-secret-exposure-proof.sh --cluster homelab`, avec l'identité
-`agent-operator` (pas l'opérateur) : jeton court (24 h), renouvelé par une tâche launchd sur le Mac
-de Paul (`docs/operations/agent-operator-token-renewal.md`).
+STATIC : `tests/agent-guard/optio-credential-secret-test.sh`.
+RUNTIME : `bash scripts/optio/credential-secret-exposure-proof.sh --cluster homelab`, identité
+`agent-operator` : `EXPOSURE=PARTIAL` tant que `view` cluster-wide existe, `EXPOSURE=CLOSED` après la
+restriction RBAC.
