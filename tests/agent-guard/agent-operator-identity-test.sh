@@ -101,7 +101,7 @@ pf_files=$(grep -rlE '^[^#]*pods/(portforward|exec|attach)' "$RBAC" k8s/applicat
   ko "pods/portforward|exec|attach hors rbac.yaml : $pf_files"
 check "rbac.yaml : aucun exec/attach" bash -c "! grep -qE '^[^#]*pods/(exec|attach)' '$RBAC'"
 crb=$(yq -N 'select(.kind == "ClusterRoleBinding") | .roleRef.name' "$RBAC" | sort | tr '\n' ' ')
-[ "$crb" = "agent-operator-cluster-read view " ] && ok "ClusterRoleBindings = view + cluster-read" || ko "ClusterRoleBindings inattendus : $crb"
+[ "$crb" = "agent-operator-cluster-read " ] && ok "ClusterRoleBinding = cluster-read seul (view par namespace, optio exclu : PLT-693)" || ko "ClusterRoleBindings inattendus : $crb"
 check "ServiceAccount sans montage de jeton" \
   test "$(yq -N 'select(.kind == "ServiceAccount") | .automountServiceAccountToken' "$DIR/identity.yaml")" = false
 check "namespace agent-operator protégé" \

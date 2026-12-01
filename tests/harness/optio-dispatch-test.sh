@@ -1558,6 +1558,88 @@ expect_counter "$dir" resumed 0 resume-active
 expect_posts "$dir" "/api/tasks" 1 resume-active
 cases=$((cases + 1))
 
+# PLT-639 (D-2026-12-01-01) : dans un dépôt admis sur Pi, aucune tâche LLM ne reçoit la consigne
+# REPRISE qui merge, même si l'admission est retirée pour ce passage (preuve absente). La reprise
+# reçoit la consigne sans merge et la clause faible risque : merge seulement d'une PR verte dont
+# tous les fichiers sont dans la liste d'autorisation, avec une trace ; sinon « Merge réservé ».
+pi_harness_release() {
+  jq -n --arg image "ghcr.io/test/worker@sha256:$(printf '%064d' 1)" \
+    --arg bundle "ghcr.io/test/bundle@sha256:$(printf '%064d' 2)" --arg admit "${2:-agent-harness}" '
+    {owner: "SmadjaPaul", repos: [
+      {name: "agent-harness", factory_profile: "harness", factory_merge: "policy", entrypoint: "README.md"},
+      {name: "kube-ops", factory_profile: "harness", factory_merge: "policy", entrypoint: "AGENTS.md"}
+    ], pi: {image: $image, bundles: {harness: $bundle}, admit: [$admit]}}' >"$1/release.json"
+}
+low_risk_prompt='(.prompt | contains("tu ne merges pas")) and (.prompt | contains("Exception faible risque"))
+  and (.prompt | contains("docs/factory-usage-report.md")) and (.prompt | contains("docs/factory-dora.md") | not) and (.prompt | contains("docs/**") | not)
+  and (.prompt | contains("README.md compris")) and (.prompt | contains("CHEMINS-") | not)
+  and (.prompt | contains("gh api --paginate repos/SmadjaPaul/agent-harness/pulls/98/files"))
+  and (.prompt | contains(".previous_filename")) and (.prompt | contains("ni added ni modified"))
+  and (.prompt | contains("si sa description porte"))
+  and (.prompt | contains("aucun check publié"))
+  and (.prompt | contains("gh pr merge 98 --squash --match-head-commit"))
+  and (.prompt | contains("Merge réservé à Paul : changement sensible"))
+  and (.prompt | contains("gh pr merge 98 --squash --match-head-commit (tête relue)") | not)'
+dir="$(new_case resume-pi-green)"
+harness_tasks "$dir" "$pr98"
+open_pr "$dir" 98 "feat: travail (PLT-552)" false
+status_of "$dir" 98 open passing
+pi_harness_release "$dir"
+run_dispatch "$dir" --pi-release "$dir/release.json"
+expect_rc "$dir" 0 resume-pi-green
+jq -e ".resumes[0].name == \"[REPRISE agent-harness#98 cccc3333 1]\" and (.resumes[0] | $low_risk_prompt)" \
+  <<<"$(actions_of "$dir")" >/dev/null ||
+  fail "reason=pi_green_not_low_risk actions=$(actions_of "$dir")"
+# Même PR, réservée par sa description : aucune reprise.
+jq '.pullRequests[0].body = "Merge réservé à Paul : changement sensible"' "$dir/optio-prs.json" >"$dir/optio-prs.tmp"
+mv "$dir/optio-prs.tmp" "$dir/optio-prs.json"
+run_dispatch "$dir" --pi-release "$dir/release.json"
+jq -e '.resumes == []' <<<"$(actions_of "$dir")" >/dev/null ||
+  fail "reason=pi_reserved_resumed actions=$(actions_of "$dir")"
+cases=$((cases + 1))
+dir="$(new_case resume-pi-red)"
+harness_tasks "$dir" "$pr98"
+open_pr "$dir" 98 "feat: travail (PLT-552)" false
+status_of "$dir" 98 open failing
+pi_harness_release "$dir"
+run_dispatch "$dir" --pi-release "$dir/release.json"
+expect_rc "$dir" 0 resume-pi-red
+jq -e ".resumes[0].name == \"[REPRISE agent-harness#98 cccc3333 1]\" and (.resumes[0] | $low_risk_prompt)" \
+  <<<"$(actions_of "$dir")" >/dev/null ||
+  fail "reason=pi_resume_may_merge actions=$(actions_of "$dir")"
+cases=$((cases + 1))
+# /retry rejoue la consigne enregistrée : une tâche de ticket Claude Code d'un dépôt admis sur Pi
+# n'est jamais relancée, en essai comme en écriture (admission retirée faute de preuve), et
+# son ticket est prévenu.
+dir="$(setup_case pi-claude-no-retry linear-one-ticket.json optio-tasks-empty.json github-pulls-empty.json)"
+write_tasks "$dir" '[task("c1"; "[PLT-900] reproduction"; "failed")
+  + {repoUrl: "https://github.com/SmadjaPaul/agent-harness", agentType: "claude-code"}]'
+pi_harness_release "$dir"
+run_dispatch "$dir" --pi-release "$dir/release.json"
+jq -e '(.retries == []) and any(.skipped[]; .reason | contains("relance refusée"))' \
+  <<<"$(actions_of "$dir")" >/dev/null || fail "reason=pi_claude_retried actions=$(actions_of "$dir")"
+run_dispatch "$dir" --apply --pi-release "$dir/release.json"
+expect_counter "$dir" retried 0 pi-claude-no-retry
+expect_posts "$dir" "/retry" 0 pi-claude-no-retry
+cases=$((cases + 1))
+# Dépôt principal sans merge LLM : ni revue ni relance de revue (la consigne REVUE merge).
+dir="$(setup_case no-merge-main-review linear-empty.json optio-tasks-review-cap.json github-pulls-new-head.json)"
+pi_harness_release "$dir" kube-ops
+run_dispatch "$dir" --pi-release "$dir/release.json"
+jq -e '(.reviews == []) and any(.skipped[]; .reason | contains("dépôt principal sans merge LLM"))' \
+  <<<"$(actions_of "$dir")" >/dev/null || fail "reason=no_merge_main_reviewed actions=$(actions_of "$dir")"
+cases=$((cases + 1))
+dir="$(setup_case no-merge-main-review-retry linear-empty.json optio-tasks-empty.json github-pulls-new-head.json)"
+write_tasks "$dir" '[task("w42"; "[PLT-842] travail"; "pr_opened") | with_pr(42),
+  task("rv"; "[REVUE PR-42 bbbb2222]"; "failed")
+  + {errorMessage: "API Error: 429 usage limit exceeded", completedAt: "2026-01-01T00:00:00.000Z"}]'
+jq -n '{events: []}' >"$dir/optio-events.json"
+pi_harness_release "$dir" kube-ops
+run_dispatch "$dir" --pi-release "$dir/release.json"
+jq -e '[.retries[] | select(.kind == "review")] == []' <<<"$(actions_of "$dir")" >/dev/null ||
+  fail "reason=no_merge_main_review_retried actions=$(actions_of "$dir")"
+cases=$((cases + 1))
+
 # Checks en échec ou conflit : reprise. Checks en attente ou brouillon : rien.
 for variant in "failing true 1" "pending false 1" "pending true 0"; do
   read -r checks mergeable want <<<"$variant"
@@ -1875,7 +1957,7 @@ grep -l 'mutation OptioNote' "$dir"/body.[0-9]* | xargs grep -Fq "PR prête, mer
 grep -l 'mutation OptioNote' "$dir"/body.[0-9]* | xargs grep -Fq "website/pull/98" ||
   fail "reason=missing_ready_link case=website-green"
 # Le passage en essai dit pourquoi la PR n'est pas reprise.
-jq -e 'any(.skipped[]; .reason | test("merge attend un humain"))' <<<"$(actions_of "$dir")" >/dev/null ||
+jq -e 'any(.skipped[]; .reason | test("merge attend Paul ou le script de merge"))' <<<"$(actions_of "$dir")" >/dev/null ||
   fail "reason=missing_ready_skip case=website-green actions=$(actions_of "$dir")"
 cases=$((cases + 1))
 

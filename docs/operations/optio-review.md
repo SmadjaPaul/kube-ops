@@ -57,11 +57,17 @@ disparaisse de la liste CI.
 | PR | Contrôle |
 |---|---|
 | toutes | une description « Part of PLT-n » exige une ligne « Reste : … » |
-| factory (auteur `homelab-optio-factory[bot]` ou branche `optio/…`) | aussi le périmètre de `pr-scope-check.sh` ; chemin réservé : merge réservé à Paul |
-| autres (Renovate, Paul, agents locaux) | périmètre non appliqué |
+| tout auteur sauf `SmadjaPaul` et `renovate[bot]` (factory, autre app, autre compte), et toute branche `optio/…` | aussi le périmètre de `pr-scope-check.sh` ; chemin réservé : merge réservé à Paul |
+| auteur `SmadjaPaul` (Paul et agents locaux, même compte) | périmètre jugé, écarts en avertissement (`::warning`) sans refus : l'auteur ne peut pas approuver sa PR |
+| `renovate[bot]` | périmètre non appliqué |
+
+L'auteur (login GitHub) décide, jamais le nom de branche : il est choisi par l'auteur. Une PR `SmadjaPaul` hors
+périmètre reste verte faute d'identité distincte pour les agents locaux : aucun agent ne la merge (merge réservé à
+Paul), et l'avertissement le rappelle dans le journal du check.
 
 PR de la factory refusée pour sa taille ou son nombre de fichiers : aucun label ni contournement. Paul, ou un agent
-local, relit le diff, le reprend sur une branche `claude/…` et ouvre une nouvelle PR.
+local, relit le diff, le reprend sur une branche `claude/…` et ouvre une nouvelle PR. Une reprise qui garde un chemin
+réservé reste un merge réservé à Paul, quel que soit le découpage.
 
 ### Chemin réservé : merge réservé à Paul (D-2026-11-30-05, MANDAT 42 point 1)
 

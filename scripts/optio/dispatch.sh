@@ -32,6 +32,7 @@
 # PLT-603 : aucune tâche sans issue. Une PR de kube-ops que l'API Optio dit verte, sans
 # conflit ni demande de changement, n'est pas corrigée sur un « failing » ancien. Une PR d'un
 # autre dépôt, verte, dont la description porte « Merge réservé à Paul » n'est pas reprise.
+# Exception PLT-639 : un dépôt de LOW_RISK_JSON reprend sa PR verte, une fois par tête.
 # Une revue finie sans merge sur la tête actuelle donne un avis, une fois.
 # Une revue bloquante (brouillon refusé, demande de changement, verdict de la factory ou de
 # Paul) est corrigée, 3 fois au plus ; sinon le ticket est prévenu.
@@ -120,8 +121,22 @@ def pi_quota:
 readonly QUOTA_COOLDOWN=1800
 readonly QUOTA_PROBE_PROOF=900
 readonly QUOTA_MEMORY=21600
-# Dépôts PR-only. L'agent y ouvre la PR et le merge reste humain.
+# Dépôts PR-only. L'agent y ouvre la PR et le merge reste humain. Les dépôts admis sur Pi
+# (pi-release.json) s'y ajoutent : leur merge est réservé au script (PLT-639).
 readonly NO_MERGE_REPOS=(website atlas)
+# PLT-639 (D-2026-12-01-01) : classe « faible risque » d'un dépôt sans merge LLM, par liste
+# d'autorisation de chemins, en échec fermé (tout autre fichier est sensible). Seule une PR verte
+# entièrement faible risque est mergée sans revue, par la tâche ou sa reprise, avec une trace.
+# RISQUE TEMPORAIREMENT ACCEPTÉ (PLT-694) : le jeton de la tâche peut merger toute PR du dépôt ;
+# la classe n'est appliquée que par la consigne, côté client. Ce n'est pas une sécurité validée.
+# Atlas n'y figure pas : sans CI hébergée, aucune PR n'y est « verte ».
+# Liste exacte de comptes rendus et de notices d outils, sans motif : README.md (consigne d entrée du dépôt),
+# les politiques de docs/ et tout nouveau fichier restent sensibles.
+readonly LOW_RISK_JSON='{"agent-harness": {"allow": [
+  "docs/eval-rejeu-2026-11-24.md",
+  "docs/factory-usage-report.md", "docs/proof-parallel-2026-11-22.md",
+  "docs/replay-candidates.md", "docs/replay-scope.md"]}}'
+readonly NO_RETRY_REASON='relance refusée : la consigne enregistrée d une tâche Claude Code d un dépôt admis sur Pi peut ordonner un merge (PLT-639) ; reprendre le ticket par une tâche neuve'
 readonly NO_CHECKS_DELAY=900
 readonly NO_PR_PATTERN='did not open a pull request'
 # Trois places : les fenêtres de quota du 29/11 se sont épuisées vers 1500 requêtes, et
@@ -166,6 +181,8 @@ api_url_override=""
 repo_url=$DEFAULT_REPO_URL
 pi_release=""
 pi_admissions='{}'
+# Dépôts de pi.admit tels que lus dans la release, même retirés pour ce passage (PLT-639).
+pi_admit_json='[]'
 pi_credential_id=""
 frontier_credential_id=""
 pi_proofs='{}'
@@ -213,6 +230,9 @@ resume_consigne=""
 nomerge_consigne=""
 resume_nomerge_consigne=""
 verify_consigne=""
+# PLT-639 : clause faible risque, ajoutée à la consigne sans merge d un dépôt de LOW_RISK_JSON.
+# Absente : aucune clause, donc aucun merge LLM dans ces dépôts.
+lowrisk_consigne=""
 no_merge_json=""
 
 usage() {
@@ -236,6 +256,12 @@ die_usage() {
 # PR et la rend verte, le merge reste humain.
 is_no_merge_repo() {
   jq -e --arg repo "${1:-}" 'index($repo | ascii_downcase) != null' <<<"$no_merge_json" >/dev/null
+}
+
+# Dépôt sans merge LLM dont la classe faible risque permet le merge (PLT-639).
+is_low_risk_repo() {
+  is_no_merge_repo "${1:-}" &&
+    jq -e --arg repo "${1:-}" 'has($repo | ascii_downcase)' <<<"$LOW_RISK_JSON" >/dev/null
 }
 
 # La même liste, en minuscules, pour jq.
@@ -330,7 +356,11 @@ load_pi_release() {
           profile: .factory_profile, entrypoint: .entrypoint,
           bundle: $release.pi.bundles[.factory_profile], image: $release.pi.image
         }}) | from_entries),
-        prOnly: [.repos[] | select(.factory_merge == "pr-only") | .name | ascii_downcase],
+        # PLT-639 : un dépôt admis sur Pi ne merge que par script (D-2026-11-30-09). Aucune
+        # tâche LLM, ticket ou reprise, ne reçoit la consigne de merge pour lui, même quand
+        # son admission est retirée pour ce passage ; sa PR verte n est pas reprise.
+        prOnly: ([.repos[] | select(.factory_merge == "pr-only") | .name | ascii_downcase] + $admit),
+        admit: $admit,
         # Une preuve par dépôt admis : `pi.evidence.<dépôt>` = {optio, image, task}. La forme
         # historique `pi.evidence` = {optio, image, task} ne vaut que pour un seul dépôt admis.
         proofs: ((.pi.evidence // {}) as $ev
@@ -348,6 +378,7 @@ load_pi_release() {
     die_usage "invalid Pi release: expected Atlas repository mapping and pinned image and bundles"
   fi
   pi_admissions="$(jq -c '.admissions' <<<"$release")"
+  pi_admit_json="$(jq -c '.admit' <<<"$release")"
   no_merge_json="$(jq -c --argjson base "$no_merge_json" '($base + .prOnly) | unique' <<<"$release")"
   if [ "$apply_mode" = true ] && [ "$pi_admissions" != '{}' ]; then
     pi_proofs="$(jq -c '.proofs' <<<"$release")"
@@ -1340,7 +1371,11 @@ plan_resumes() {
                 stale) verdict=stale-request ;;
                 unknown) reason="auteurs de la demande de changement illisibles" ;;
               esac
-            elif is_no_merge_repo "$repo" || [ "$(jq -r '.reserved' <<<"$entry")" = true ]; then
+            # PLT-639 : une PR verte d'un dépôt à classe faible risque est reprise une fois par
+            # tête ; la reprise merge seulement si toute la PR est faible risque, sinon elle
+            # écrit « Merge réservé à Paul » et la PR n'est plus reprise.
+            elif [ "$(jq -r '.reserved' <<<"$entry")" = true ] ||
+              { is_no_merge_repo "$repo" && ! is_low_risk_repo "$repo"; }; then
               verdict=unreadable
               if is_public_repo "$repo"; then
                 comment_verdict "$repo" "$number" "$url"
@@ -1408,6 +1443,7 @@ def open_pr($n): ([$pulls[0][] | select((.number | tostring) == $n)] | .[0]) // 
 def candidate($kind; $pr; $sha):
   {id: (.id | tostring), name: (.title // ""), kind: $kind, prNumber: $pr, sha8: $sha,
    agentType: (.agentType // ""),
+   repo: ((.repoUrl // "") | norm | split("/") | last),
    limit: limit_hit, infra: ((limit_hit | not) and infra_hit), turns: turns_hit,
    failedAt: (.completedAt // .updatedAt // ""),
    retryCount: ((.retryCount // 0)
@@ -1591,14 +1627,19 @@ plan_retries() {
   # pending : sous le plafond (une correction en attente bloque la suivante).
   jq -s -c --argjson max "$MAX_RETRIES" --argjson limit_max "$MAX_LIMIT_RETRIES" \
     --argjson delay "$LIMIT_RETRY_DELAY" --argjson infra_max "$MAX_INFRA_RETRIES" \
-    --argjson infra_delay "$INFRA_RETRY_DELAY" --arg turns_reason "$TURNS_REASON" '
+    --argjson infra_delay "$INFRA_RETRY_DELAY" --arg turns_reason "$TURNS_REASON" \
+    --argjson pi_admit "$pi_admit_json" --arg noretry_reason "$NO_RETRY_REASON" '
     def age: (try (now - (sub("\\.[0-9]+"; "") | fromdateiso8601)) catch null);
-    map(. + {count: ([.retryCount, .events] | max)}
+    map(((.repo // "") | ascii_downcase) as $r
+        | . + {noretry: (.kind == "ticket" and .agentType != "pi"
+                         and ($pi_admit | index($r)) != null)}
+        | . + {count: ([.retryCount, .events] | max)}
         | . + {ceiling: (if .limit then $limit_max elif .infra then $infra_max else $max end),
                wait: (if .limit then $delay elif .infra then $infra_delay else 0 end)}
         | (.failedAt | age) as $age
         | . + {skip:
             (if .ticket != null then .ticket + " : pas de reprise"
+             elif .noretry then $noretry_reason
              elif .turns then $turns_reason
              elif .agentType == "pi" then "reprise Pi non qualifiée : session à examiner"
              elif .events < 0 then "historique des reprises illisible"
@@ -1611,12 +1652,12 @@ plan_retries() {
              else null end)})
     | {eligible: map(select(.skip == null)),
        skipped: map(select(.skip != null) | {id: .name, reason: .skip}),
-       pending: map(select(.ticket == null and (.turns | not) and .agentType != "pi" and (.events < 0 or .count < .ceiling))
+       pending: map(select(.ticket == null and (.turns | not) and (.noretry | not) and .agentType != "pi" and (.events < 0 or .count < .ceiling))
                     | .name),
-       blocked: map(select(.kind == "ticket" and .ticket == null and (.turns or (.events >= 0 and .count >= .ceiling)))
+       blocked: map(select(.kind == "ticket" and .ticket == null and (.noretry or .turns or (.events >= 0 and .count >= .ceiling)))
                     | ([.name | match("^\\[([A-Za-z][A-Za-z0-9]*-[0-9]+)\\]")] | .[0].captures[0].string) as $i
                     | {identifier: $i, key: ($i + " " + .id), prUrl: "",
-                       reason: (if .turns then $turns_reason
+                       reason: (if .noretry then $noretry_reason elif .turns then $turns_reason
                                 else "tâche Optio en échec, " + (.count | tostring) + " reprises déjà faites"
                                 end)})}
   ' "$work_dir/retries.ndjson" >"$work_dir/retries.json"
@@ -1955,10 +1996,10 @@ plan_followups() {
                + (if $r.ci == "green" then "Les checks de la CI sont verts."
                   else "Aucun check de CI publié : rien à corriger dans la PR." end)
                + (if $r.comments == "foreign" or $r.comments == "stale-request"
-                  then " Le merge attend un humain."
+                  then " Le merge attend Paul."
                   elif $r.reserved
-                  then " Le merge attend un humain : la description de la PR porte « Merge réservé à Paul »."
-                  else " Le merge attend un humain : le dépôt refuse le merge par un agent." end)
+                  then " Le merge attend Paul : la description de la PR porte « Merge réservé à Paul »."
+                  else " Le merge attend Paul ou le script de merge : la consigne de ce dépôt ne donne pas le merge aux tâches LLM (aucune interdiction côté serveur, PLT-694)." end)
                + ({unreadable: " Commentaires de la PR non lus : un refus peut y être écrit, lis-les avant de merger.",
                    stale: " Un refus en commentaire précède la tête actuelle : vérifie-le avant de merger.",
                    foreign: " Un tiers demande un changement : aucune reprise, à toi de juger.",
@@ -2362,6 +2403,7 @@ extract_consignes() {
     /^[[:space:]]*Consigne AUTRE-DEPOT[[:space:]]*:[[:space:]]*$/ { mode = "OTHER"; next }
     /^[[:space:]]*Consigne SANS-MERGE[[:space:]]*:[[:space:]]*$/ { mode = "SANSMERGE"; next }
     /^[[:space:]]*Consigne VERIFICATION[[:space:]]*:[[:space:]]*$/ { mode = "VERIF"; next }
+    /^[[:space:]]*Consigne FAIBLE-RISQUE[[:space:]]*:[[:space:]]*$/ { mode = "LOWRISK"; next }
     /^[[:space:]]*Consigne REPRISE-SANS-MERGE[[:space:]]*:[[:space:]]*$/ { mode = "RESUMENOMERGE"; next }
     /^[[:space:]]*Consigne REPRISE[[:space:]]*:[[:space:]]*$/ { mode = "RESUME"; next }
     mode != "" && /^[[:space:]]*<<<[[:space:]]*$/ { section = mode; text = ""; mode = ""; next }
@@ -2410,6 +2452,7 @@ AWK
   nomerge_consigne=""
   resume_nomerge_consigne=""
   verify_consigne=""
+  lowrisk_consigne=""
   local current="" line
   while IFS= read -r line; do
     case "$line" in
@@ -2422,6 +2465,7 @@ AWK
       "@@SANSMERGE@@") current="nomerge"; continue ;;
       "@@RESUMENOMERGE@@") current="resumenomerge"; continue ;;
       "@@VERIF@@") current="verif"; continue ;;
+      "@@LOWRISK@@") current="lowrisk"; continue ;;
     esac
     case "$current" in
       code) code_instruction="${code_instruction:+$code_instruction }$line" ;;
@@ -2432,6 +2476,7 @@ AWK
       resume) resume_consigne="${resume_consigne:+$resume_consigne }$line" ;;
       nomerge) nomerge_consigne="${nomerge_consigne:+$nomerge_consigne }$line" ;;
       verif) verify_consigne="${verify_consigne:+$verify_consigne }$line" ;;
+      lowrisk) lowrisk_consigne="${lowrisk_consigne:+$lowrisk_consigne }$line" ;;
       resumenomerge) resume_nomerge_consigne="${resume_nomerge_consigne:+$resume_nomerge_consigne }$line" ;;
     esac
   done <"$work_dir/consignes.txt"
@@ -2608,7 +2653,7 @@ def sha8($s):
                     | {id: .identifier, reason: "agent:opus en attente : OPTIO_FRONTIER_CREDENTIAL_ID absent"}]
                  else [] end)
               + ($resumes[0].ready | map({id: (.repo + "#" + (.prNumber | tostring)),
-                                          reason: "PR prête : le merge attend un humain"})))
+                                          reason: "PR prête : le merge attend Paul ou le script de merge"})))
   }
 JQ
   jq -n --slurpfile decision "$work_dir/decision.json" \
@@ -2651,13 +2696,25 @@ build_prompts() {
     --arg resumenomerge "$resume_nomerge_consigne" \
     --arg verif "$verify_consigne" \
     --argjson pi_admissions "$pi_admissions" \
+    --argjson low "$LOW_RISK_JSON" \
+    --arg lowc "$lowrisk_consigne" \
     --argjson no_merge "$no_merge_json" '
+    # PLT-639 : clause faible risque, ajoutée après la consigne sans merge de son dépôt.
+    def low_clause($repo; $pr):
+      ($repo | ascii_downcase) as $r
+      | if $lowc == "" or $low[$r] == null or ($no_merge | index($r)) == null then ""
+        else "\n\n" + ($lowc | gsub("\\bN\\b(?![^ ,.;:)])"; $pr)
+                     | split("CHEMINS-AUTORISES") | join($low[$r].allow | join(", "))
+                     | split("pulls/N/") | join("pulls/" + $pr + "/")
+                     | split("REPO") | join($repo))
+        end;
     .resumes |= map(. as $s
       | (if (($no_merge | index((($s.repo // "") | ascii_downcase))) != null)
          then $resumenomerge else $resume end) as $consigne
       | .prompt = ($consigne | gsub("\\bN\\b(?![^ ,.;:)])"; ($s.prNumber | tostring))
                    | split("IDENTIFIANT") | join($s.identifier)
-                   | split("REPO") | join($s.repo)))
+                   | split("REPO") | join($s.repo))
+                  + low_clause($s.repo // ""; ($s.prNumber | tostring)))
     | .verifications |= map(. as $v
       | .prompt = ($v.identifier + "\n" + ($v.url // "") + "\n\n<ticket>\n"
                    + ($v.description // "") + "\n</ticket>\n\nPR mergée : " + $v.prUrl + "\n\n"
@@ -2675,7 +2732,8 @@ build_prompts() {
                       then ($consigne | split("(IDENTIFIANT)") | join("(" + $t.identifier + ")"))
                       else ($consigne | split("IDENTIFIANT") | join($t.identifier)
                             | split("REPO") | join($t.repo))
-                      end)))
+                      end)
+                   + (if $pr_only then low_clause($t.repo; "<numéro de ta PR>") else "" end)))
     | .reviews |= map(. as $r
       | .prompt = (($rev | gsub("\\bN\\b"; ($r.prNumber | tostring))) + "\n\n" + $suffix))
     | .fixes |= map(. as $f
@@ -2698,6 +2756,21 @@ plan_count_all() {
 remove_from_plan() {
   local section=$1 name=$2
   jq --arg s "$section" --arg n "$name" '.[$s] |= map(select(.name != $n))' \
+    "$work_dir/plan.json" >"$work_dir/plan.tmp"
+  mv "$work_dir/plan.tmp" "$work_dir/plan.json"
+}
+
+# PLT-639 : la consigne REVUE merge. Un dépôt principal sans merge LLM ne reçoit ni revue ni
+# relance de revue.
+drop_no_merge_reviews() {
+  local main="${repo_url%/}"
+  main="${main%.git}"
+  main="${main##*/}"
+  is_no_merge_repo "$main" || return 0
+  jq --arg reason "dépôt principal sans merge LLM : aucune revue qui mergerait (PLT-639)" '
+    .skipped += ([.reviews[]?, (.retries[]? | select(.kind == "review"))]
+                 | map({id: .name, reason: $reason}))
+    | .reviews = [] | .retries = [(.retries // [])[] | select(.kind != "review")]' \
     "$work_dir/plan.json" >"$work_dir/plan.tmp"
   mv "$work_dir/plan.tmp" "$work_dir/plan.json"
 }
@@ -2754,6 +2827,13 @@ retry_blocked_reason() {
   fi
   if [ "$(jq -r '.agentType // ""' <<<"$task")" = pi ]; then
     printf '%s' "reprise Pi non qualifiée : session à examiner"
+    return 0
+  fi
+  # PLT-639 : /retry rejoue la consigne enregistrée, qui peut ordonner un merge.
+  if [ "$kind" = ticket ] && jq -e --argjson admit "$pi_admit_json" '
+      ((.repoUrl // "") | ascii_downcase | sub("/+$"; "") | sub("\\.git$"; "") | split("/") | last) as $r
+      | ($admit | index($r)) != null' <<<"$task" >/dev/null; then
+    printf '%s' "$NO_RETRY_REASON"
     return 0
   fi
   state="$(jq -r '(.state // "") | ascii_downcase' <<<"$task")"
@@ -3163,6 +3243,7 @@ main() {
     emit_output
     return 1
   fi
+  drop_no_merge_reviews
   if [ -n "$quota_reason" ]; then
     add_skip "quota" "$quota_reason"
   fi

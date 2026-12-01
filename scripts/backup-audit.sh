@@ -85,6 +85,11 @@ else
       reason="$(tr '\n' ' ' <"$scratch/${names[$i]}.stderr" | sed 's/[[:space:]]\+/ /g')"
       printf '%s\t%s\n' "${names[$i]}" "${reason:-request failed or timed out}" >>"$scratch/collection-errors.tsv"
     fi
+    # PLT-693 : namespace en suppression ignoré par kro-each-ns.sh : collecte incomplète, visible.
+    if grep -q 'namespace en suppression' "$scratch/${names[$i]}.stderr" 2>/dev/null; then
+      collection_status="PARTIAL"
+      printf '%s\t%s\n' "${names[$i]}" "$(grep 'namespace en suppression' "$scratch/${names[$i]}.stderr" | tr '\n' ' ')" >>"$scratch/collection-errors.tsv"
+    fi
     [[ -s "$tmp/${names[$i]}.json" ]] || {
       collection_status="PARTIAL"
       printf '%s\n' '{"items":[]}' >"$tmp/${names[$i]}.json"
