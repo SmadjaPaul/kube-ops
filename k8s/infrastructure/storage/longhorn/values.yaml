@@ -110,19 +110,19 @@ metrics:
     # Revue 2026-11-23: Longhorn's internal REST client latency (~1.7k
     # series) has no rule, alert or dashboard. Volume, replica, node and
     # backup state metrics stay scraped.
+    #
+    # PLT-663: allow-list. The repository reads five Longhorn families: the
+    # backup state (recording rule longhorn:backup_not_completed:state,
+    # exported to Grafana Cloud), the volume robustness (Grafana Cloud export,
+    # observe.sh, cluster-investigation), the volume read and write
+    # throughputs (golden-signals-rules.yaml, baseline of 2026-11-12) and the
+    # workqueue depth (runbook of the zombie replicas). Everything else the
+    # manager exposes (per-volume, per-replica, per-engine and per-backend
+    # states, the settings, the tasks, the recurring jobs, the REST client, the
+    # workqueue histograms) has no reader and is cut at the source: the job
+    # held about 11k series at the baseline of 2026-11-12 and keeps about
+    # 1.6k. The allow-list also covers the drops of the lots 2a and 2b.
     metricRelabelings:
-      - action: drop
+      - action: keep
         sourceLabels: [__name__]
-        regex: "longhorn_rest_client_.*"
-      # PLT-470: per-backup size series (~1.1k, churn with each backup) have
-      # no reader, nor the per-state volume/replica/engine gauges (~1.6k live, 4x
-      # that in the head: one series per state flip). longhorn_backup_state
-      # (LonghornBackupFailed) and longhorn_volume_robustness stay.
-      - action: drop
-        sourceLabels: [__name__]
-        regex: "longhorn_backup_(actual_size|uploaded_data_size)_bytes|longhorn_(volume|replica|engine)_state"
-      # PLT-470 lot 2b: workqueue latency histograms (~880 series), no reader.
-      # longhorn_workqueue_depth stays.
-      - action: drop
-        sourceLabels: [__name__]
-        regex: "longhorn_workqueue_(queue|work)_duration_seconds_bucket"
+        regex: "^(longhorn_backup_state|longhorn_workqueue_depth|longhorn_volume_(read|write)_throughput|longhorn_volume_robustness)$"
