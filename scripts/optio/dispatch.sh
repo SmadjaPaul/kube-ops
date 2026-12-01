@@ -1928,25 +1928,6 @@ build_closure_candidates() {
           createdAt: (.createdAt // "")}]' >"$work_dir/closure-candidates.json"
 }
 
-# La preuve qu'un ticket peut passer à Done : le lien « closes » de Linear, ou,
-# s'il est absent et le dépôt public, la ligne « Fixes » de la PR.
-fixes_proven() {
-  local url=$1 id=$2 kind=$3 api
-  case "$kind" in
-    closes) return 0 ;;
-    contributes | links) return 1 ;;
-  esac
-  api="$(sed -E 's#^https://github\.com/([^/]+)/([^/]+)/pull/([0-9]+)$#https://api.github.com/repos/\1/\2/pulls/\3#' <<<"$url")"
-  [ "$api" != "$url" ] || return 1
-  write_github_headers
-  # Un dépôt privé répond 404 : la preuve manque, ce n'est pas une erreur.
-  http_request GET "$api" "$work_dir/github-headers" || return 1
-  jq -e --arg id "$id" '(.body // "") as $b
-    | ($b | test("(fixes|closes|resolves)[ \t]+\\[?" + $id + "(?![0-9])"; "i"))
-      and (($b | test("part of[ \t]+\\[?" + $id + "(?![0-9])"; "i")) | not)' \
-    "$HTTP_BODY" >/dev/null 2>&1
-}
-
 plan_followups() {
   echo '[]' >"$work_dir/closures.json"
   echo '[]' >"$work_dir/notices.json"
@@ -2008,7 +1989,7 @@ plan_followups() {
     >"$work_dir/notices.json"
 
   : >"$work_dir/closures.ndjson"
-  local entry urls url merged open sha kind id
+  local entry urls url merged open sha id
   while IFS= read -r entry; do
     [ -n "$entry" ] || continue
     id="$(jq -r '.identifier | ascii_upcase' <<<"$entry")"
@@ -2020,12 +2001,11 @@ plan_followups() {
        | ((.createdAt // "") | epoch) as $c
        | ($e.createdAt | epoch) as $from
        | select($c != null and $from != null and $c >= $from - 120)]
-      | sort_by(.createdAt) | reverse | .[0:3][]
-      | .url + " " + ((.metadata.linkKind? // "unknown") | tostring)' \
+      | sort_by(.createdAt) | reverse | .[0:3][] | .url' \
       --arg repo "$repo_url" "$work_dir/followup.json")"
     merged=""
     open=false
-    while read -r url kind; do
+    while read -r url; do
       [ -n "$url" ] || continue
       if ! pr_status "$url"; then
         open=true
@@ -2034,7 +2014,7 @@ plan_followups() {
       case "$(jq -r '.prState' "$work_dir/pr-status.json")" in
         merged)
           if [ -z "$merged" ]; then
-            merged="$url $kind"
+            merged="$url"
             sha="$(jq -r '(.headSha // "") | .[0:8]' "$work_dir/pr-status.json")"
           fi
           ;;
@@ -2045,29 +2025,20 @@ plan_followups() {
     if [ -z "$merged" ] || [ "$open" = true ]; then
       continue
     fi
-    url="${merged% *}"
-    kind="${merged##* }"
-    local proven=false
-    if fixes_proven "$url" "$id" "$kind"; then proven=true; fi
+    url="$merged"
     jq -c -n --argjson e "$entry" --slurpfile issues "$work_dir/followup.json" \
-      --arg id "$id" --arg url "$url" --arg sha "$sha" --arg kind "$kind" \
-      --argjson proven "$proven" '
+      --arg id "$id" --arg url "$url" --arg sha "$sha" '
       ($issues[0][] | select(.identifier == $id)) as $i
       | ($i.state.type == "completed" or $i.state.type == "canceled") as $finished
-      | ([$i.team.states.nodes[]? | select(.type == "completed")]
-         | (map(select(.name == "Done")) + .) | .[0].id // null) as $state
       | ($url | split("/") | .[-3] + "#" + .[-1]) as $short
       | ("optio-dispatch, preuve de merge " + $short) as $marker
-      | ($proven and ($finished | not) and $state != null) as $done
-      | $e + {issueId: $i.id, prUrl: $url, sha8: $sha, linkKind: $kind, done: $done,
-              stateId: $state,
+      | $e + {issueId: $i.id, prUrl: $url, sha8: $sha,
               comment: (if $finished or any($i.comments.nodes[]?; (.body // "") | contains($marker))
                         then null
                         else $marker + " : " + $url + " est mergée (tête " + $sha
                              + ", état lu par l API Optio). La tâche Optio " + $e.taskId
                              + " sans PR détectée est annulée. "
-                             + (if $done then "Ticket passé à Done (la PR le corrige)."
-                                else "Ticket laissé ouvert : aucune ligne Fixes prouvée, contrôle à faire." end)
+                             + "L état du ticket ne change pas ici : le triage relit la PR et décide de la clôture."
                         end)}' >>"$work_dir/closures.ndjson"
   done < <(jq -c '.[]' "$work_dir/closure-candidates.json")
   jq -s '.' "$work_dir/closures.ndjson" >"$work_dir/closures.json"
@@ -2949,12 +2920,6 @@ apply_closure() {
     "$work_dir/tasks-now.json" >/dev/null || return 1
   if [ "$(jq -r '.comment // ""' <<<"$entry")" != "" ]; then
     linear_comment "$(jq -r '.issueId' <<<"$entry")" "$(jq -r '.comment' <<<"$entry")" || return 1
-  fi
-  if [ "$(jq -r '.done' <<<"$entry")" = true ]; then
-    jq -n --argjson e "$entry" '{
-      query: "mutation OptioDone($id: String!, $stateId: String!) { issueUpdate(id: $id, input: {stateId: $stateId}) { success } }",
-      variables: {id: $e.issueId, stateId: $e.stateId}}' >"$work_dir/linear-write.json"
-    linear_send "$work_dir/linear-write.json" || return 1
   fi
   post_action cancel "$id"
 }

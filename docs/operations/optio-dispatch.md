@@ -364,10 +364,10 @@ attachée au ticket Linear après la création de la tâche et portant son ident
 Optio) et qu'aucune autre n'est ouverte. Optio 0.26.4 n'a aucune transition `needs_attention` -> `completed`
 (seulement `running`, `queued`, `cancelled`) : la tâche est **annulée** (`POST /api/tasks/:id/cancel`).
 
-Avant l'annulation, le ticket reçoit un commentaire avec l'URL et la tête mergée. Il passe à Done seulement si la PR
-le corrige : lien Linear `closes` (métadonnée `linkKind`), ou, sans cette métadonnée et pour un dépôt public, ligne
-`Fixes IDENTIFIANT` sans `Part of`. Sinon il reste ouvert, avec le commentaire. Si une écriture Linear échoue, la
-tâche n'est pas annulée. Ce sont les seules écritures Linear du script, avec les commentaires de blocage.
+Avant l'annulation, le ticket reçoit un commentaire avec l'URL et la tête mergée. Le dispatch ne change pas l'état
+du ticket (PLT-533) : le lien Linear `closes` ne prouve rien seul. La clôture sur merge a une seule autorité, le
+triage, qui relit la PR sur GitHub ([optio-triage.md](optio-triage.md)). Si l'écriture Linear échoue, la tâche
+n'est pas annulée.
 
 ## Ticket en cours dès la tâche (PLT-584)
 
@@ -494,7 +494,6 @@ En mode `--apply`, la première ligne décrit les actions **effectuées** ; en m
 | API Optio (`POST /api/tasks`, `/retry`, `/cancel`) | 1 par action | jeton, en-tête |
 | `raw.githubusercontent.com` (consignes, sélecteur) | 0 à 2 par passage | aucune, hors quota API |
 | API GitHub (`GET /repos/.../pulls`) | repli seulement | aucune, lecture publique |
-| API GitHub (`GET /repos/.../pulls/N`) | clôture sans `linkKind` seulement | aucune, lecture publique |
 
 L'API GitHub non authentifiée est limitée à 60 requêtes par heure et par adresse IP, partagées avec le reste du
 réseau : deux passages sur 59 ont échoué en HTTP 403 le 26/11. Un passage normal n'y fait plus aucun appel. Le
@@ -509,8 +508,8 @@ doublon, PR fermée ou mergée (aucune revue, aucune correction, annulation des 
 tête de PR (nouvelle revue), tâche échouée (une reprise, puis le plafond), état de la tâche changé entre deux
 lectures, erreur d'API (code de retour non nul, erreur comptée dans le compte rendu), consignes recopiées,
 secret jamais dans la sortie ni dans la ligne de commande, un seul passage à la fois, la compatibilité
-jq 1.6 et, pour PLT-560, les reprises de PR (plafond, tête, CI en attente), les clôtures (Done, « Part of »,
-écriture Linear refusée), les pannes de pod et le repli GitHub. Pour PLT-573 : la consigne d'un dépôt sans merge
+jq 1.6 et, pour PLT-560, les reprises de PR (plafond, tête, CI en attente), les clôtures (preuve postée, aucun
+changement d'état du ticket, écriture Linear refusée), les pannes de pod et le repli GitHub. Pour PLT-573 : la consigne d'un dépôt sans merge
 (« tu ne merges pas », jamais `gh pr merge`), l'absence de reprise sur une PR verte, le commentaire unique
 « PR prête, merge attendu » (et son absence au passage suivant), la reprise sur CI en échec ou conflit, et le
 refus de créer une tâche ou une reprise quand la consigne manque dans les instructions. Pour PLT-651 : une tâche

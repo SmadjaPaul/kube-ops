@@ -1737,7 +1737,7 @@ expect_rc "$dir" 1 resume-no-consigne
 expect_posts "$dir" "/api/tasks" 0 resume-no-consigne
 cases=$((cases + 1))
 
-# PR mergée, aucune PR détectée : preuve, Done, puis annulation.
+# PR mergée, aucune PR détectée : preuve puis annulation ; le triage seul clôt (PLT-533).
 merged_task='[h("m1"; "[PLT-552] travail"; "needs_attention") | nopr]'
 merged_case() {
   local d
@@ -1751,15 +1751,16 @@ dir="$(merged_case closure started closes)"
 run_dispatch "$dir"
 expect_writes "$dir" 0 0 closure-dry
 expect_posts "$dir" "/cancel" 0 closure-dry
-jq -e '.closures[0].done == true' <<<"$(actions_of "$dir")" >/dev/null ||
+jq -e '(.closures | length) == 1 and (.closures[0] | has("done") | not)' <<<"$(actions_of "$dir")" >/dev/null ||
   fail "reason=missing_planned_closure actions=$(actions_of "$dir") err=$(tr '\n' ' ' <"$dir/err")"
 run_dispatch "$dir" --apply
 expect_rc "$dir" 0 closure
 expect_counter "$dir" closed 1 closure
-expect_writes "$dir" 1 1 closure
+# Le lien « closes » de Linear ne suffit pas : aucune clôture par le dispatch.
+expect_writes "$dir" 1 0 closure
 expect_posts "$dir" "/cancel" 1 closure
-grep -l 'mutation OptioDone' "$dir"/body.[0-9]* | xargs grep -Fq '"stateId": "st-done"' ||
-  fail "reason=unexpected_done_state case=closure"
+grep -l 'mutation OptioNote' "$dir"/body.[0-9]* | xargs grep -Fq 'le triage relit la PR' ||
+  fail "reason=missing_triage_handoff case=closure"
 grep -l 'mutation OptioNote' "$dir"/body.[0-9]* | xargs grep -Fq 'agent-harness/pull/99 est mergée' ||
   fail "reason=missing_proof case=closure"
 # Les écritures Linear précèdent l'annulation.
@@ -1776,19 +1777,15 @@ expect_posts "$dir" "/cancel" 1 closure-part-of
 followup_body="$(grep -l 'query OptioFollowUp' "$dir"/body.[0-9]* | head -n 1)"
 jq -e '.variables.filter == {"or": [{"and": [{team: {key: {eq: "PLT"}}}, {number: {in: [552]}}]}]}' \
   "$followup_body" >/dev/null || fail "reason=followup_filter_not_and body=$(cat "$followup_body")"
-# Sans lien connu, dépôt privé : preuve seule ; ligne Fixes lisible : Done.
-dir="$(merged_case closure-private started none)"
+# Une ligne « Fixes » lisible ne change rien : le dispatch ne relit pas la PR et ne clôt pas.
+dir="$(merged_case closure-body-fixes started none)"
+jq -n '{body: "Fixes PLT-552"}' >"$dir/github-pr.json"
+add_route "$dir" "api.github.com/repos/SmadjaPaul/agent-harness/pulls/99" github-pr.json
 run_dispatch "$dir" --apply
-expect_rc "$dir" 0 closure-private
-expect_writes "$dir" 1 0 closure-private
-for variant in "fixes Fixes 1" "partof Part%20of 0"; do
-  read -r label line want <<<"$variant"
-  dir="$(merged_case "closure-body-$label" started none)"
-  jq -n --arg b "${line//%20/ } PLT-552" '{body: $b}' >"$dir/github-pr.json"
-  add_route "$dir" "api.github.com/repos/SmadjaPaul/agent-harness/pulls/99" github-pr.json
-  run_dispatch "$dir" --apply
-  expect_writes "$dir" 1 "$want" "closure-body-$label"
-done
+expect_rc "$dir" 0 closure-body-fixes
+expect_writes "$dir" 1 0 closure-body-fixes
+grep -q "repos/SmadjaPaul/agent-harness/pulls/99" "$dir/calls.log" &&
+  fail "reason=unexpected_pr_read case=closure-body-fixes"
 dir="$(merged_case closure-finished completed closes)"
 run_dispatch "$dir" --apply
 expect_writes "$dir" 0 0 closure-finished

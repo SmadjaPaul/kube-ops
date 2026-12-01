@@ -160,8 +160,8 @@ Désactiver le travail (`enabled` à faux) ou sa planification dans Optio. Le di
 - Le dispatch écarte un ticket qui cite Proxmox ou Talos avec un apply, OpenTofu ou Terraform, même en passant. Le
   triage ne reformule jamais un ticket pour contourner ce filtre.
 - Dépôt privé (lecture anonyme en 404, et l'API Optio 0.26.4 ne rend pas le corps d'une PR mergée) : le triage ne
-  ferme pas le ticket sur un lien « closes ». Le dispatch (`fixes_proven` de `dispatch.sh`, tâches sans PR
-  détectée) accepte encore ce lien seul, et l'intégration GitHub de Linear ferme sur `Fixes`.
+  ferme pas le ticket sur un lien « closes ». Le dispatch ne clôt aucun ticket sur un merge (PLT-533) ;
+  l'intégration GitHub de Linear ferme sur `Fixes`.
 - Aucun statut « Verifying » dans Linear : un ticket mergé sans preuve RUNTIME revient une fois en Todo, car la
   requête de vérification du dispatch ne lit que Backlog et Todo.
 
