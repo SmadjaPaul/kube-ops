@@ -27,11 +27,14 @@ supprime rien, ne merge rien et n'écrit rien dans Optio (requêtes `GET` seulem
      (un humain qui le remet à In Progress n'est pas écrasé).
    - Ticket In Progress (ou `wip:optio`) sans tâche active et sans PR ouverte : le triage n'écrit que si la
      factory l'a livré (la dernière PR mergée est celle d'une tâche Optio du ticket : nom ou `prUrl`), sans assigné
-     ni label de blocage. Il passe à Done avec la preuve si la PR le dit : ligne `Fixes` sans `Part of` pour un
-     dépôt public, lien Linear « closes » pour un dépôt privé.
+     ni label de blocage. Il passe à Done avec la preuve si la PR le dit : ligne `Fixes` sans `Part of`, lue sur
+     GitHub, avec le commit mergé de la tête rapportée par Optio ; le lien Linear « closes » seul ne prouve rien.
+     Corps illisible, PR non confirmée mergée ou autre tête : ticket inchangé (un 404, dépôt privé, est dit une
+     fois : `preuve illisible`).
    - Sinon (`Part of`, pas de ligne `Fixes` prouvée) : un commentaire `Reste : preuve RUNTIME du critère de fin`
      une seule fois, ticket remis en Todo, `wip:optio` retiré, label `exec:local` ajouté s'il n'a aucun label
      `exec:*`. Le dispatch ne le reprend pas (le nom de tâche existe) : le triage et la voie locale le jugent.
+     Ce retour a lieu une fois par PR : un ticket repris ensuite (sans `wip:optio`) n'est pas remis en Todo.
      Le dispatch crée alors une tâche `[ID] vérification RUNTIME` (PLT-580, [optio-dispatch.md](optio-dispatch.md)) : tant
      qu'elle est active ou terminée depuis moins de 24 h, le triage ne remet pas le ticket en Todo une seconde fois.
    Les autres tickets avec PR mergée sont listés dans le journal, sans écriture.
@@ -136,8 +139,11 @@ Désactiver le travail (`enabled` à faux) ou sa planification dans Optio. Le di
 - Le script merge-able par la factory agit avec la clé Linear et le jeton Optio de ce pod.
 - Le dispatch écarte un ticket qui cite Proxmox ou Talos avec un apply, OpenTofu ou Terraform, même en passant. Le
   triage ne reformule jamais un ticket pour contourner ce filtre.
-- Dépôt privé sans métadonnée « closes » : le ticket mergé reste ouvert avec un commentaire. Avec elle, le texte de
-  la PR n'est pas lu : une ligne `Part of` d'une PR privée n'est pas vue.
+- Dépôt privé (lecture anonyme en 404) : le triage ne ferme pas le ticket sur un lien « closes ». Le dispatch
+  (`fixes_proven` de `dispatch.sh`, tâches sans PR détectée) accepte encore ce lien seul, et l'intégration GitHub
+  de Linear ferme sur `Fixes`.
+- Aucun statut « Verifying » dans Linear : un ticket mergé sans preuve RUNTIME revient une fois en Todo, car la
+  requête de vérification du dispatch ne lit que Backlog et Todo.
 
 ## Consigne du modèle
 

@@ -86,8 +86,12 @@ class World:
             number = url.rsplit("%2F", 1)[-1]
             return 200, json.dumps({"prState": self.prs.get(number, "open"), "headSha": "abcdef1234567890"})
         if url.startswith("https://api.github.com/"):
-            body_text = self.github.get(url.rsplit("/", 1)[-1])
-            return (200, json.dumps({"body": body_text})) if body_text is not None else (404, "{}")
+            reply = self.github.get(url.rsplit("/", 1)[-1])
+            if reply is None or isinstance(reply, int):
+                return 404 if reply is None else reply, "{}"
+            fields = reply if isinstance(reply, dict) else {"body": reply}
+            return 200, json.dumps({"merged": True, "merge_commit_sha": "fedcba9876543210",
+                                    "head": {"sha": "abcdef1234567890"}, **fields})
         raise AssertionError("unexpected url " + url)
 
 
@@ -547,9 +551,20 @@ class TriageTest(unittest.TestCase):
         self.run_pass(world)
         self.assertEqual(["commentCreate", "issueUpdate"], self.names(world))
         ticket["comments"] = {"nodes": [{"body": world.writes[0][1]["input"]["body"], "createdAt": OLD}]}
+        # PLT-533: the ticket was returned once; started again, it is not put back to Todo every pass.
         again = World([ticket], tasks=[task("PLT-1")], prs={"1": "merged"})
         self.run_pass(again)
-        self.assertEqual(["issueUpdate"], self.names(again))
+        self.assertEqual([], again.writes)
+
+    def test_interrupted_return_to_todo_is_completed_without_a_second_comment(self):
+        link = {"nodes": [pr("PLT-1", kind="contributes")]}
+        ticket = issue("PLT-1", state="started", labels=["wip:optio"], attachments=link)
+        world = World([ticket], tasks=[task("PLT-1")], prs={"1": "merged"})
+        self.run_pass(world)
+        ticket["comments"] = {"nodes": [{"body": world.writes[0][1]["input"]["body"], "createdAt": OLD}]}
+        again = World([ticket], tasks=[task("PLT-1")], prs={"1": "merged"})
+        self.run_pass(again)
+        self.assertEqual(["issueUpdate", "issueRemoveLabel", "issueAddLabel"], self.names(again))
 
     def test_part_of_wins_over_the_closes_link(self):
         world = World([issue("PLT-1", state="started", attachments={"nodes": [pr("PLT-1")]})],
@@ -564,6 +579,31 @@ class TriageTest(unittest.TestCase):
                           tasks=[task("PLT-1")], prs={"1": "merged"}, github={"1": body} if body else {})
             self.run_pass(world)
             self.assertEqual(expected, self.summary["closed"], body)
+
+    def merged_closes(self, github, comments=()):
+        ticket = issue("PLT-1", state="started", labels=["wip:optio"], attachments={"nodes": [pr("PLT-1")]},
+                       comments={"nodes": list(comments)})
+        world = World([ticket], tasks=[task("PLT-1")], prs={"1": "merged"}, github=github)
+        self.run_pass(world)
+        return world
+
+    def test_unreadable_pull_request_never_closes_nor_moves_the_ticket(self):
+        # PLT-533: the Linear « closes » link alone is not a proof (outage, rate limit, private repository).
+        for reply in (0, 403, 429, 503):
+            self.assertEqual([], self.merged_closes({"1": reply}).writes, reply)
+        first = self.merged_closes({})  # 404, private repository: said once, the ticket stays as it is
+        self.assertEqual(["commentCreate"], self.names(first))
+        body = first.writes[0][1]["input"]["body"]
+        self.assertIn("preuve illisible", body)
+        self.assertEqual([], self.merged_closes({}, [{"body": body, "createdAt": OLD}]).writes)
+
+    def test_proof_is_bound_to_the_merged_commit(self):
+        for fields in ({"merged": False}, {"merge_commit_sha": None}, {"head": {"sha": "0" * 40}}, {"head": None}):
+            world = self.merged_closes({"1": {"body": "Fixes PLT-1", **fields}})
+            self.assertEqual([], world.writes, fields)
+        world = self.merged_closes({"1": "Fixes PLT-1"})
+        self.assertEqual({"stateId": "PLT-done"}, world.writes[1][1]["input"])
+        self.assertIn("commit mergé fedcba9876543210", world.writes[0][1]["input"]["body"])
 
     def test_merged_ticket_not_delivered_by_the_factory_is_never_written(self):
         attachments = {"nodes": [pr("PLT-1")]}
