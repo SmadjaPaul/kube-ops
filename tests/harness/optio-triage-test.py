@@ -801,6 +801,36 @@ class TriageTest(unittest.TestCase):
         self.assertEqual({"stateId": "PLT-done"}, world.writes[1][1]["input"])
         self.assertIn("commit mergé fedcba9876543210", world.writes[0][1]["input"]["body"])
 
+    def undetected(self, ref="optio/task-t1", full_name="SmadjaPaul/website", login=triage.FACTORY_LOGIN,
+                   recorded=None, labels=("wip:optio",), **extra):
+        """A merged pull request that Optio did not record on the task, cancelled by the dispatch."""
+        url = pr("PLT-1")["url"]
+        world = World([issue("PLT-1", state="started", labels=list(labels), attachments={"nodes": [pr("PLT-1")]},
+                             **extra)],
+                      tasks=[{"id": "t1", "title": "[PLT-1] x", "state": "cancelled", "prUrl": "", "prNumber": 0,
+                              **(recorded or {})}],
+                      prs={"1": "merged"},
+                      github={"1": {"body": "Fixes PLT-1", "user": {"login": login}, "head": {
+                          "sha": "abcdef1234567890", "ref": ref, "repo": {"full_name": full_name}}}})
+        self.assertEqual(0, self.run_pass(world))
+        self.assertLessEqual(world.calls.count(("GET", url.replace("github.com/SmadjaPaul/website/pull/",
+                             "api.github.com/repos/SmadjaPaul/website/pulls/"))), 1)
+        return world
+
+    def test_merged_pull_request_not_recorded_on_its_task_closes_the_ticket(self):
+        world = self.undetected()
+        self.assertEqual((["commentCreate", "issueUpdate"], 1), (self.names(world), self.summary["closed"]))
+        self.assertEqual("PLT-done", world.writes[-1][1]["input"]["stateId"])
+
+    def test_unrelated_pull_request_beside_a_task_without_one_is_never_written(self):
+        for change in ({"ref": "claude/plt-1-fix", "login": "SmadjaPaul"}, {"ref": "claude/plt-1-fix"},
+                       {"ref": "optio/task-other"}, {"login": "SmadjaPaul"}, {"full_name": "someone/website"},
+                       {"recorded": {"prNumber": 7}}, {"recorded": {"state": "failed"}},
+                       {"recorded": {"title": "[PLT-2] x"}}, {"assignee": {"id": "x"}},
+                       {"labels": ("wip:optio", "Needs-operator")}):
+            with self.subTest(change=change):
+                self.assertEqual([], self.undetected(**change).writes)
+
     def test_merged_ticket_not_delivered_by_the_factory_is_never_written(self):
         attachments = {"nodes": [pr("PLT-1")]}
         for extra, tasks in (({}, []), ({"assignee": {"id": "x"}}, [task("PLT-1")]),

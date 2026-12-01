@@ -366,8 +366,10 @@ Optio) et qu'aucune autre n'est ouverte. Optio 0.26.4 n'a aucune transition `nee
 
 Avant l'annulation, le ticket reçoit un commentaire avec l'URL et la tête mergée. Le dispatch ne change pas l'état
 du ticket (PLT-533) : le lien Linear `closes` ne prouve rien seul. La clôture sur merge a une seule autorité, le
-triage, qui relit la PR sur GitHub ([optio-triage.md](optio-triage.md)). Si l'écriture Linear échoue, la tâche
-n'est pas annulée.
+triage, qui relit la PR sur GitHub ([optio-triage.md](optio-triage.md)). Il n'écrit que si GitHub lie la PR à la
+tâche (branche `optio/task-<id>` du même dépôt, auteur `homelab-optio-factory[bot]`) ; sinon, ou si la PR est
+illisible, le ticket reste ouvert avec `wip:optio` et la clôture est un geste humain. Si l'écriture Linear échoue,
+la tâche n'est pas annulée.
 
 ## Ticket en cours dès la tâche (PLT-584)
 

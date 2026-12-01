@@ -1769,6 +1769,37 @@ grep -l 'mutation OptioNote' "$dir"/body.[0-9]* | xargs grep -Fq 'agent-harness/
   fail "reason=cancel_before_linear case=closure"
 cases=$((cases + 1))
 
+# Même ticket, passage suivant du triage : GitHub lie la PR à la tâche annulée, le ticket est clos (PLT-533).
+PYTHONDONTWRITEBYTECODE=1 python3 - "$repo_root/tests/harness/optio-triage-test.py" "$dir/linear-followup.json" \
+  "$(grep -l 'mutation OptioNote' "$dir"/body.[0-9]*)" <<'PY' || fail "reason=triage_after_dispatch case=closure"
+import importlib.util, json, sys, unittest
+
+spec = importlib.util.spec_from_file_location("triage_test", sys.argv[1])
+t = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(t)
+
+
+class AfterDispatch(t.TriageTest):
+    def runTest(self):
+        found = json.load(open(sys.argv[2]))["data"]["issues"]["nodes"][0]
+        note = json.load(open(sys.argv[3]))["variables"]
+        self.assertEqual("uuid-552", note["issueId"])
+        ticket = t.issue("PLT-552", state="started", labels=["wip:optio"], attachments=found["attachments"],
+                         comments={"nodes": [{"body": note["body"], "createdAt": t.OLD}]})
+        head = {"sha": "cccc3333dddd", "ref": "optio/task-m1", "repo": {"full_name": "SmadjaPaul/agent-harness"}}
+        world = t.World([ticket], prs={"99": "merged"}, head=head["sha"],
+                        tasks=[{"id": "m1", "title": "[PLT-552] travail", "state": "cancelled"}],
+                        github={"99": {"body": "Fixes PLT-552", "head": head,
+                                       "user": {"login": "homelab-optio-factory[bot]"}}})
+        self.assertEqual(0, self.run_pass(world))
+        self.assertEqual(["commentCreate", "issueUpdate"], self.names(world))
+        self.assertEqual("PLT-done", world.writes[-1][1]["input"]["stateId"])
+
+
+sys.exit(not unittest.TextTestRunner().run(AfterDispatch()).wasSuccessful())
+PY
+cases=$((cases + 1))
+
 dir="$(merged_case closure-part-of started contributes)"
 run_dispatch "$dir" --apply
 expect_writes "$dir" 1 0 closure-part-of

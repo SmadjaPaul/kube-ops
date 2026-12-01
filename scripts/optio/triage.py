@@ -57,6 +57,10 @@ ORPHAN_UNCLAIMED = dt.timedelta(hours=24)
 VERIFY_SUFFIX = " vérification RUNTIME"  # dispatch.sh names its verification task "[ID] vérification RUNTIME" (PLT-580)
 VERIFY_RECENT = dt.timedelta(hours=24)
 MARKER = "optio-triage"
+# A task with no recorded pull request is tied to one by the worker branch and login (pi-merge-policy.json).
+TASK_BRANCH = "optio/task-"
+FACTORY_LOGIN = "homelab-optio-factory[bot]"
+NO_PR_STATES = ("needs_attention", "cancelled", "canceled")
 OPEN_TYPES = ("backlog", "unstarted", "started")
 IDLE_TASKS = ("completed", "cancelled", "canceled", "failed", "pr_opened", "needs_attention")
 BLOCK_LABELS = {
@@ -551,6 +555,24 @@ class Triage:
         found += [t for t in self.tasks if (t.get("prUrl") or "").lower() in urls and t not in found]
         return found
 
+    def opened_by_task(self, identifier, url):
+        """PLT-560: Optio recorded no pull request on a task of the ticket (the dispatch then cancels it). GitHub
+        must tie the pull request to that task: branch optio/task-<id> of the same repository, factory login.
+        Unreadable or different: not delivered."""
+        branches = {TASK_BRANCH + str(t["id"]).lower() for t in self.ticket_tasks(identifier)
+                    if t.get("id") and not t.get("prUrl") and not t.get("prNumber")
+                    and (t.get("state") or "").lower() in NO_PR_STATES}
+        if not branches:
+            return False
+        status, data = self.pr_read(url)
+        if status != 200:
+            return False
+        head = data.get("head") or {}
+        owner, repo, _ = PR_URL.match(url).groups()
+        return (str(head.get("ref") or "").lower() in branches
+                and str((head.get("repo") or {}).get("full_name") or "").lower() == f"{owner}/{repo}".lower()
+                and (data.get("user") or {}).get("login") == FACTORY_LOGIN)
+
     def refuse_token(self, why):
         if not self.token_refused:
             self.token_refused = True
@@ -785,10 +807,13 @@ class Triage:
             attachment, head = merged[-1]  # the latest pull request decides
             sha = head[:8]
             proof = f"{attachment['url']} mergée (tête {sha}, état lu par l'API Optio)"
-            # Only a ticket the factory delivered is written: its task opened that pull request, nobody
-            # is assigned and no blocking label is set. Anything else is reported in the journal only.
-            delivered = any((t.get("prUrl") or "").lower() == attachment["url"].lower() for t in tasks)
-            if not delivered or issue.get("assignee") or any(is_blocking_label(name) for name in names):
+            # Only a ticket the factory delivered is written: nobody is assigned, no blocking label is set, and
+            # its task opened that pull request (recorded by Optio, or proven on GitHub). Else: journal only.
+            held = issue.get("assignee") or any(is_blocking_label(name) for name in names)
+            delivered = not held and (
+                any((t.get("prUrl") or "").lower() == attachment["url"].lower() for t in tasks)
+                or self.opened_by_task(identifier, attachment["url"]))
+            if not delivered:
                 self.log(identifier, f"PR mergée, ticket non soldé par la factory (à contrôler) : {proof}")
                 return wrote
             done = self.state_id(issue, "completed", "Done")
