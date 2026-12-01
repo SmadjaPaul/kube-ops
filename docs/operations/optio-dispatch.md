@@ -283,7 +283,8 @@ enregistré, une PR dont le titre porte `(IDENTIFIANT)` ou `[IDENTIFIANT]`, cré
 * Demande de changement (PLT-603) : sur un dépôt public, seuls la factory et Paul comptent (auteurs lus par
   `GET /api/pr-inbox`) ; un tiers ne donne ni correction ni revue, seulement un avis. Auteurs illisibles : ni revue
   ni correction pour la demande. Une demande antérieure à la tête, déjà suivie d'une correction ou d'une reprise,
-  n'en lance pas d'autre : le relecteur doit revoir. Dans ces trois cas, un check rouge ou un conflit reste corrigé.
+  n'en lance pas d'autre : le relecteur doit revoir. Dans ces trois cas, un check rouge ou un conflit reste corrigé. Sur kube-ops, une demande écartée (tiers,
+  auteurs illisibles) ne masque pas un refus en commentaire de la factory ou de Paul sur une tête déjà revue.
 * Commentaires (PLT-603) : par passage, 2 lectures anonymes au plus pour kube-ops et 1 pour les autres dépôts
   publics, chaque PR en tête à son tour (kube-ops : puis les avis de moins de 30 min) ; aucune lecture quand le
   panneau Optio ne montre aucun avis de la factory ou de Paul. Un avis pas lu ne vaut jamais « aucun refus ». Un
