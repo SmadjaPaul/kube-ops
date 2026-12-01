@@ -179,8 +179,10 @@ Quota vide, un lancement ne produit que des 429 : 430 réponses 429 relevées le
 un quota vide. Le dispatch déduit l'état du quota de `GET /api/tasks`, sans appel au modèle, sans clé et sans appel
 réseau de plus.
 
-**Signal** : une tâche `failed` dont `errorMessage`, avant `Agent stderr`, contient `usage limit` ou `rejected (429)`.
-La date est `completedAt` (repli `updatedAt`). La plus récente compte.
+**Signal** : une tâche `failed` dont `errorMessage` contient `usage limit` ou `rejected (429)` avant `Agent stderr`,
+ou la cause du runner Pi `rate_limited: gateway 429` (PLT-680), en tête du message ou au début de sa dernière ligne non
+vide (événement `pi_runner_error` du runner). La même chaîne ailleurs dans stderr ne compte pas. La date est
+`completedAt` (repli `updatedAt`). La plus récente compte.
 
 | Âge du dernier échec | Effet |
 |---|---|
@@ -197,9 +199,9 @@ illisible ou située plus de 5 min dans le futur est ignorée ; si le calcul éc
 
 Limites : les messages ne donnent pas l'heure de retour du quota, le délai est donc fixe. Une tâche reprise perd son
 `errorMessage` : si elle portait le seul échec connu, la garde s'ouvre au passage suivant. Optio v0.26.4 passe en
-`pr_opened`, sans message, une tâche en échec qui a une PR : ce 429 n'est pas vu. Les échecs Pi (`Pi run aborted`) et
-les travaux hors `/api/tasks` (Job planifié, agent persistant) ne sont ni lus ni retenus. La garde ne couvre ni les
-tâches créées à la main ni le triage. Retour arrière : revert du commit.
+`pr_opened`, sans message, une tâche en échec qui a une PR : ce 429 n'est pas vu. Les échecs Pi sans la cause
+`rate_limited: gateway 429` (PLT-680) et les travaux hors `/api/tasks` (Job planifié, agent persistant) ne sont ni
+lus ni retenus. La garde ne couvre ni les tâches créées à la main ni le triage. Retour arrière : revert du commit.
 
 ## Ce que fait un passage
 
@@ -230,7 +232,8 @@ tâches créées à la main ni le triage. Retour arrière : revert du commit.
    `attend:*`, sans bloqueur ouvert ; tâche de code avec `wip:optio` et état à faire ou « In Progress » ;
    vérification RUNTIME à faire, sans label `wip:`. Sinon, ou si le ticket est illisible : aucune reprise, aucun
    commentaire. Une revue ou une
-   correction de kube-ops est reprise seulement si `errorMessage` contient `usage limit` ou `429`, si la PR est
+   correction de kube-ops est reprise seulement si `errorMessage` contient `usage limit`, `429` ou la cause du
+   runner Pi `rate_limited: gateway 429` (PLT-680), si la PR est
    ouverte (même tête pour une revue ; pour une correction, la plus récente d'une PR encore en échec ou en
    conflit). La même règle vaut pour une panne de pod (`Timed out waiting for pod`, `Pod needs recovery`,
    `Pod is recovering`). Plafond : 2 reprises ; 6 après un échec sur la limite du forfait, avec au moins 60 min
@@ -241,7 +244,8 @@ tâches créées à la main ni le triage. Retour arrière : revert du commit.
    **Reprise bornée (PLT-533)** — une tâche de ticket finie sans PR que cette règle ne reprend pas
    (`needs_attention`, ou `failed` d'un agent Pi) n'enterre plus le ticket : quand toutes ses tâches `[ID]…` sont
    dans ce cas, sans reprise en attente ni tâche de vérification, le sélecteur crée `[ID] <titre> (tentative N)`.
-   Deux tentatives au plus hors échecs de quota (`usage limit`, `429`), six tâches au total ; au-delà :
+   Deux tentatives au plus hors échecs de quota (`usage limit`, `429`, cause Pi `rate_limited: gateway 429`
+   — PLT-680), six tâches au total ; au-delà :
    `tentatives épuisées`, aucune création. Le triage horaire libère le ticket (Todo, commentaire daté avec la
    catégorie de la cause, jamais un extrait de journal) et, au plafond, pose `Needs-operator` avec le geste attendu
    ([optio-triage.md](optio-triage.md)).

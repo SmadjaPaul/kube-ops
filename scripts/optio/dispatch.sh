@@ -94,6 +94,24 @@ readonly MAX_RESUMES=3
 # sans échouer. Un échec plus vieux que QUOTA_MEMORY (au-delà de la fenêtre de 5 h) est
 # oublié : la file ne reste jamais bloquée.
 readonly QUOTA_ERROR_PATTERN='usage limit|rejected \(429\)'
+# PLT-680 : le runner Pi coupe une session sur la cause « rate_limited: gateway 429 ».
+# Elle vaut comme le quota Claude Code, même délai et même plafond. Elle n'est lue qu'à
+# deux endroits : en tête du message (Optio garde la cause du runner), ou sur la dernière
+# ligne non vide, celle du runner (événement structuré pi_runner_error). Le reste de
+# stderr est non fiable : un grep ou un test peut y afficher la même chaîne.
+readonly PI_QUOTA_CAUSE='rate_limited: gateway 429'
+# shellcheck disable=SC2016 # programme jq
+readonly JQ_PI_QUOTA='
+def pi_quota:
+  def line: "^\\s*(Pi run aborted: )?rate_limited: gateway 429\\b";
+  (. // "" | tostring) as $m
+  | (($m | split("Agent stderr")[0] // "") | test("^\\s*rate_limited: gateway 429"))
+    or (([$m | split("\n")[] | select(test("\\S"))] | last // "") as $last
+        | ($last | test(line))
+          or ($last | (try fromjson catch null)
+              | type == "object" and .event == "pi_runner_error"
+                and ((.message // "") | tostring | test(line))));
+'
 readonly QUOTA_COOLDOWN=1800
 readonly QUOTA_PROBE_PROOF=900
 readonly QUOTA_MEMORY=21600
@@ -492,7 +510,7 @@ fetch_optio_tasks() {
   fi
   jq 'if type == "array" then . elif (.tasks? | type) == "array" then .tasks else [] end' \
     "$HTTP_BODY" >"$work_dir/tasks.json"
-  jq '[.[] | {
+  jq --arg pi_cause "$PI_QUOTA_CAUSE" "$JQ_PI_QUOTA"'[.[] | {
         name: (.title // ""),
         state: (.state // ""),
         repoUrl: (.repoUrl // ""),
@@ -502,7 +520,12 @@ fetch_optio_tasks() {
         conflicts: (.conflicts // false),
         agentType: (.agentType // ""),
         # PLT-533 : seule la cause est lue (échec de quota ou non), jamais la fin de stderr.
-        errorMessage: ((.errorMessage // "") | tostring | split("Agent stderr")[0] | .[0:300])
+        # PLT-680 : la cause du runner Pi est reportée sur la dernière ligne quand elle est ancrée.
+        errorMessage: (((.errorMessage // "") | tostring) as $m
+                       | (($m | split("Agent stderr")[0] // "")[0:300]) as $head
+                       | $head + (if ($m | pi_quota) then
+                           (if $head == "" or ($head | endswith("\n")) then " " else "\n " end) + $pi_cause
+                         else "" end))
       }]' "$work_dir/tasks.json" >"$work_dir/work.json"
   return 0
 }
@@ -1327,7 +1350,9 @@ def st: ((.state // "") | ascii_downcase);
 def has_pr:
   (((.prUrl // "") | tostring) != "")
   or (((.prNumber // null) | tostring) as $n | $n != "null" and $n != "" and $n != "0");
-def limit_hit: ((.errorMessage // "") | tostring | test($limit_pattern; "i"));
+# PLT-680 : hors de ses deux endroits ancrés, la cause Pi ne dit rien d une limite.
+def limit_hit: (.errorMessage // "" | tostring) as $m
+  | ($m | pi_quota) or ($m | gsub("rate_limited: gateway 429"; "") | test($limit_pattern; "i"));
 def infra_hit: ((.errorMessage // "") | tostring | test($infra_pattern; "i"));
 def turns_hit: ((.errorMessage // "") | tostring | test($turns_pattern));
 def parts($re): ([(.title // "") | match($re)] | .[0] // null)
@@ -1394,7 +1419,7 @@ JQ
     --arg limit_pattern "$LIMIT_ERROR_PATTERN" \
     --arg infra_pattern "$INFRA_ERROR_PATTERN" \
     --arg turns_pattern "$TURNS_ERROR_PATTERN" \
-    "$jq_program" >"$work_dir/candidates.json"
+    "$JQ_PI_QUOTA$jq_program" >"$work_dir/candidates.json"
 }
 
 # Une tâche de ticket n'est reprise que si son ticket peut encore être travaillé : un
@@ -1595,14 +1620,18 @@ apply_quota_guard() {
   local guard cap
   if ! guard="$(jq -c --arg pattern "$QUOTA_ERROR_PATTERN" \
     --argjson cooldown "$QUOTA_COOLDOWN" --argjson proof "$QUOTA_PROBE_PROOF" \
-    --argjson memory "$QUOTA_MEMORY" '
+    --argjson memory "$QUOTA_MEMORY" "$JQ_PI_QUOTA"'
     def epoch: (try (sub("\\.[0-9]+"; "") | fromdateiso8601) catch null);
     def st: ((.state // "") | ascii_downcase);
     def busy: st as $s | ["completed", "cancelled", "canceled", "failed", "pr_opened",
       "needs_attention", "waiting_on_deps"] | index($s) == null;
     ([.[]
       | select(st == "failed")
-      | select((.errorMessage // "") | tostring | split("Agent stderr")[0] | test($pattern; "i"))
+      # La cause Pi n est reconnue qu ancrée (pi_quota). Les textes de Claude Code sont
+      # lus seulement avant "Agent stderr".
+      | select(((.errorMessage // "") | tostring) as $m
+               | (($m | split("Agent stderr")[0] // "") | test($pattern; "i"))
+                 or ($m | pi_quota))
       | (.completedAt // .updatedAt // "") | epoch
       | select(. != null and . <= now + 300 and now - . < $memory)] | max) as $last
     | if $last == null then {cap: null}

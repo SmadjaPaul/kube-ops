@@ -691,6 +691,26 @@ class TriageTest(unittest.TestCase):
         self.assertEqual(["commentCreate"], self.names(world))
         self.assertIn("tentative 3", world.writes[0][1]["input"]["body"])
 
+    # PLT-680 : le runner Pi coupe une session sur la cause « rate_limited: gateway 429 ».
+    # Elle est écrite après « Agent stderr » : la cause est lue dans le message entier.
+    PI_CAUSE = "Exit code: 1\n\nAgent stderr (last 8 KB):\nPi run aborted: rate_limited: gateway 429"
+
+    def test_pi_rate_limit_is_classified_as_quota(self):
+        ticket = issue("PLT-1", state="started", labels=["wip:optio", "wip:claude-abc"])
+        world = World([ticket], tasks=[self.dead("PLT-1", 1, "failed", error=self.PI_CAUSE)])
+        self.run_pass(world)
+        body = world.writes[0][1]["input"]["body"]
+        self.assertIn("Cause : quota du modèle (429)", body)
+        self.assertNotIn("autre", body)
+        self.assertNotIn("SECRET", body)
+
+    def test_pi_quota_failure_does_not_count_as_an_attempt(self):
+        world = World([issue("PLT-1", labels=["wip:optio"])],
+                      tasks=[self.dead("PLT-1", 1, "failed", error=self.PI_CAUSE), self.dead("PLT-1", 2)])
+        self.run_pass(world)
+        self.assertEqual(["commentCreate"], self.names(world))
+        self.assertIn("tentative 3", world.writes[0][1]["input"]["body"])
+
     def test_two_attempts_without_pr_wait_for_paul_with_the_expected_action(self):
         tasks = [self.dead("PLT-1", 1), self.dead("PLT-1", 2, "failed", error="error_max_turns")]
         world = World([issue("PLT-1", state="started", labels=["wip:optio"])], tasks=tasks)
@@ -749,6 +769,29 @@ class TriageTest(unittest.TestCase):
         description = world.writes[0][1]["input"]["description"]
         self.assertIn("| plafond d'appels d'outils (max_tool_calls) | 3 | 2026-11-27 10:00 UTC |", description)
         self.assertNotIn("SECRET", description)
+
+    def test_pi_causes_are_read_in_a_message_of_several_thousand_characters(self):
+        # PLT-680: a real Optio message carries 8 KB of stderr ; the closed cause sits at its end.
+        noise = "Pi run aborted\n\nAgent stderr (last 8 KB):\n" + "token=SECRET-log usage limit\n" * 300
+        quota = {"errorMessage": noise + "rate_limited: gateway 429 (usage limit)"}
+        self.assertGreater(len(quota["errorMessage"]), 5000)
+        self.assertEqual(triage.QUOTA_CAUSE, triage.failure_cause(quota))
+        self.assertEqual("Pi run aborted\n\n rate_limited: gateway 429", triage.trusted_cause(quota))
+        self.assertFalse(triage.quota_failure({"errorMessage": noise}))
+        self.assertNotIn("SECRET", triage.trusted_cause({"errorMessage": noise}))
+
+    def test_pi_quota_cause_echoed_in_stderr_is_not_a_quota_failure(self):
+        # PLT-680: only the head of the message or the last stderr line carries the runner cause.
+        echo = ("Pi run aborted\n\nAgent stderr (last 8 KB):\n"
+                "scripts/optio/dispatch.sh:readonly PI_QUOTA_CAUSE='rate_limited: gateway 429'\n"
+                "rate_limited: gateway 429 (usage limit)\n")
+        for last in ("error: test failed", '{"event":"pi_runner_error","message":"Pi run did not complete"}', "[1]", "{"):
+            task = {"errorMessage": echo + last}
+            self.assertFalse(triage.quota_failure(task), last)
+            self.assertNotIn("rate_limited", triage.trusted_cause(task))
+        for real in ("rate_limited: gateway 429 (usage limit)",
+                     echo + '{"event":"pi_runner_error","message":"rate_limited: gateway 429 (usage limit)"}\n'):
+            self.assertTrue(triage.quota_failure({"errorMessage": real}), real)
 
     def test_claude_failure_keeps_the_dispatch_retry_and_no_new_attempt_note(self):
         world = World([issue("PLT-1", labels=["wip:optio"])], tasks=[self.dead("PLT-1", 1, "failed", agent="claude-code")])

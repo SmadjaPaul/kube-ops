@@ -50,6 +50,8 @@ supprime rien, ne merge rien et n'écrit rien dans Optio (requêtes `GET` seulem
    de requêtes épuisé », le second « plafond d'appels d'outils » ; un plafond est un budget épuisé et non un
    quota : la tâche compte comme une tentative. Une tâche arrêtée sans plafond nommé reste « autre : lire la
    session Optio ».
+   Un échec `rate_limited: gateway 429` (PLT-680, runner Pi) est un échec de quota : la catégorie de la cause est
+   « quota du modèle (429) » et il ne compte pas parmi les tentatives hors quota.
 3. **Candidats** — Backlog ou Todo, sans assigné, sans `wip:*`, sans `Needs-operator`, `Différé`, `Attend:*` ni
    `Research`, sans bloqueur ouvert, sans sous-ticket ouvert, sans tâche Optio à son nom, et pas déjà jugé.
    Ordre : priorité Linear, palier, nombre de tickets débloqués, ancienneté (Atlas `priorities.yaml`).

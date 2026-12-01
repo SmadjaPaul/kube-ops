@@ -1352,6 +1352,109 @@ check_quota quota-gateway 0 0
 expect_counter "$dir" reviews 0 quota-gateway
 cases=$((cases + 1))
 
+# PLT-680 : la cause du runner Pi (« rate_limited: gateway 429 ») vaut comme le quota
+# Claude Code : même délai, même plafond. Le runner l'écrit après « Agent stderr » :
+# la cause est lue dans le message entier, la fin de stderr n'est jamais lue.
+pi_quota() { # <dossier> : le premier travail est l'échec de quota du runner Pi
+  jq '.[0].errorMessage = "Exit code: 1\n\nAgent stderr (last 8 KB):\nPi run aborted: rate_limited: gateway 429"
+      | .[0].agentType = "pi"' "$1/optio-tasks.json" >"$1/tasks.tmp"
+  mv "$1/tasks.tmp" "$1/optio-tasks.json"
+}
+
+# Échec récent : la file est bloquée, comme pour le quota Claude Code.
+dir="$(quota_case quota-pi-cause 300)"
+pi_quota "$dir"
+check_quota quota-pi-cause 0 0
+quota_skip "quota du modèle vide"
+cases=$((cases + 1))
+
+# Le délai passé : un seul lancement à la fois, comme pour le quota Claude Code.
+dir="$(quota_case quota-pi-probe 2400 "$older")"
+pi_quota "$dir"
+check_quota quota-pi-probe 0 1
+quota_skip "un seul lancement"
+cases=$((cases + 1))
+
+# Un échec de quota du runner Pi plus ancien que la fenêtre du forfait est oublié :
+# la file repart. La tâche Pi n'est jamais reprise par le dispatch.
+dir="$(quota_case quota-pi-forgotten 22000)"
+pi_quota "$dir"
+check_quota quota-pi-forgotten 1 0
+no_quota_skip
+cases=$((cases + 1))
+
+# Deux échecs de quota du runner Pi ne fatiguent pas le ticket : il est repris (tentative 3),
+# pas déclaré épuisé. Le plafond est celui du quota Claude Code.
+dir="$(setup_case quota-pi-attempts linear-one-ticket.json optio-tasks-empty.json github-pulls-empty.json)"
+write_tasks "$dir" 'def ago($s): now - $s | floor | todate;
+  [task("p1"; "[PLT-900] Reprise du graphique de latence"; "failed")
+   + {agentType: "pi", completedAt: ago(7200),
+      errorMessage: "Exit code: 1\n\nAgent stderr (last 8 KB):\nPi run aborted: rate_limited: gateway 429"},
+   task("p2"; "[PLT-900] Reprise du graphique de latence (tentative 2)"; "failed")
+   + {agentType: "pi", completedAt: ago(3600),
+      errorMessage: "Exit code: 1\n\nAgent stderr (last 8 KB):\nPi run aborted: rate_limited: gateway 429"}]'
+run_dispatch "$dir" --apply
+expect_rc "$dir" 0 quota-pi-attempts
+expect_counter "$dir" created 1 quota-pi-attempts
+expect_counter "$dir" retried 0 quota-pi-attempts
+quota_skip "un seul lancement"
+body_of "$dir" "/api/tasks" | jq -e '.title == "[PLT-900] Reprise du graphique de latence (tentative 3)"' \
+  >/dev/null || fail "reason=unexpected_task_name case=quota-pi-attempts body=$(body_of "$dir" "/api/tasks")"
+cases=$((cases + 1))
+
+# PLT-680 : message réel d'Optio (plusieurs milliers de caractères) : la cause fermée est
+# lue à la fin d'une pile stderr de 8 Ko, et un « 429 » ou « usage limit » présent
+# seulement dans cette pile ne bloque pas la file.
+dir="$(quota_case quota-pi-long 300)"
+jq '.[0].agentType = "pi" | .[0].errorMessage = ("Pi run aborted\n\nAgent stderr (last 8 KB):\n"
+      + ("{\"event\":\"otel_flush_warning\",\"message\":\"abandon\"}\n" * 150)
+      + "{\"event\":\"pi_runner_error\",\"message\":\"rate_limited: gateway 429 (usage limit)\"}")' \
+  "$dir/optio-tasks.json" >"$dir/tasks.tmp"
+mv "$dir/tasks.tmp" "$dir/optio-tasks.json"
+[[ "$(jq '.[0].errorMessage | length' "$dir/optio-tasks.json")" -gt 5000 ]] || fail "reason=short_fixture case=quota-pi-long"
+check_quota quota-pi-long 0 0
+quota_skip "quota du modèle vide"
+cases=$((cases + 1))
+
+dir="$(quota_case quota-pi-long-noise 300)"
+jq '.[0].agentType = "pi" | .[0].errorMessage = ("Pi run aborted\n\nAgent stderr (last 8 KB):\n"
+      + ("usage limit rejected (429) gateway 429\n" * 200))' "$dir/optio-tasks.json" >"$dir/tasks.tmp"
+mv "$dir/tasks.tmp" "$dir/optio-tasks.json"
+check_quota quota-pi-long-noise 1 0
+no_quota_skip
+cases=$((cases + 1))
+
+# PLT-680 : la cause Pi n'est lue qu'en tête du message ou sur la dernière ligne de stderr.
+# Un grep ou un test qui l'affiche avant un autre échec ne bloque pas la file.
+noise="scripts/optio/dispatch.sh:readonly PI_QUOTA_CAUSE='rate_limited: gateway 429'
+rate_limited: gateway 429 (usage limit)
+{\"event\":\"pi_runner_error\",\"message\":\"rate_limited: gateway 429 (usage limit)\"}"
+for last in 'error: test failed' '{"event":"pi_runner_error","message":"Pi run did not complete"}'; do
+  dir="$(quota_case "quota-pi-echo-$cases" 300)"
+  jq --arg m "Pi run aborted
+
+Agent stderr (last 8 KB):
+$noise
+$last" '.[0].agentType = "pi" | .[0].errorMessage = $m' "$dir/optio-tasks.json" >"$dir/tasks.tmp"
+  mv "$dir/tasks.tmp" "$dir/optio-tasks.json"
+  check_quota "quota-pi-echo $last" 1 0
+  no_quota_skip
+  cases=$((cases + 1))
+done
+# Formes réelles : errorMessage égal à la cause (Optio la garde) ou dernière ligne structurée.
+for message in 'rate_limited: gateway 429 (usage limit)' 'Pi run aborted
+
+Agent stderr (last 8 KB):
+{"event":"pi_runner_error","message":"rate_limited: gateway 429 (usage limit)"}
+'; do
+  dir="$(quota_case "quota-pi-real-$cases" 300)"
+  jq --arg m "$message" '.[0].agentType = "pi" | .[0].errorMessage = $m' "$dir/optio-tasks.json" >"$dir/tasks.tmp"
+  mv "$dir/tasks.tmp" "$dir/optio-tasks.json"
+  check_quota quota-pi-real 0 0
+  quota_skip "quota du modèle vide"
+  cases=$((cases + 1))
+done
+
 # --- 19. PLT-560 : reprises de PR, clôtures, pannes de pod, appels GitHub -----
 
 # add_route <dossier> <fragment> <fichier> : la route passe devant les autres.
