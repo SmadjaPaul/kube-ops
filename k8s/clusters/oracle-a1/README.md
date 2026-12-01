@@ -12,7 +12,7 @@ one arm64 A1 node (2 OCPU, 12 GB), CNI `OCI_VCN_IP_NATIVE`, pods `10.248.0.0/16`
 | --- | --- |
 | `bootstrap/` | Operator bootstrap, never synced: Argo CD (chart 10.3.3, v3.5.1, ApplicationSet controller on, no dex, no notifications), project `bootstrap`, Application `root`. |
 | `argocd-root/` | What `root` reconciles: projects `infrastructure` and `apps`, ApplicationSet `infrastructure` (explicit folder list, Applications `infra-<folder>`), ApplicationSet `apps` (reads `k8s/applications/*/*/argocd-app.oracle-a1.yaml`, Applications `app-<name>`). |
-| `guardrails/` | Baseline: ValidatingAdmissionPolicy denying `Service type: LoadBalancer` (PLT-260, Always Free), and `baseline-pod-hardening` (PLT-405, from #1620): no privileged container, hostNetwork, hostPID, hostIPC or hostPath, including ephemeral containers. Exempt namespaces (binding `NotIn`): `kube-system` (Cilium, CSI, kube-proxy) and `netbird` (hostPath `/var/lib/netbird-router`). Another exemption is a reviewed PR on this binding. |
+| `guardrails/` | Baseline: ValidatingAdmissionPolicy denying `Service type: LoadBalancer` (PLT-260, Always Free), and `baseline-pod-hardening` (PLT-405, from #1620): no privileged container, hostNetwork, hostPID, hostIPC or hostPath, including ephemeral containers. Exempt namespaces (binding `NotIn`): `kube-system` (Cilium, CSI, kube-proxy), `netbird` (hostPath `/var/lib/netbird-router`) and `node-storage` (PLT-670: privileged mount DaemonSet and provisioner helper pods). Another exemption is a reviewed PR on this binding. |
 | `agent-operator/` | Read-only agent identity (ServiceAccount, RBAC without Secret data). |
 | `agent-token-renewer/` | Automatic renewal of the 24 h `agent-operator` token (PLT-481, D-2026-11-23-04). CronJob `agent-operator-token-renewer` every 6 h in namespace `agent-token-renewer` (egress-isolated: DNS, Kubernetes API, `api.doppler.com:443`). Its ServiceAccount may only `create` `serviceaccounts/token` for `argocd/agent-operator`. It builds the kubeconfig (server `OKE_API_SERVER` from Doppler `identity/agt`, pod CA), replays the 16 `can-i` checks of `agent-operator-oke-token.sh` with the new token (any failure writes nothing), then writes `KUBERNETES_AGENT_OPERATOR_KUBECONFIG_ORACLE_A1` and `_SHA256` to `identity/agt` through the Doppler API (ESO's Doppler provider has no PushSecret). The write token comes from `cluster/prd` `AGENT_ACCESS_DOPPLER_WRITE_TOKEN` via `doppler-cluster`. `kube-preflight.sh` reads `identity/agt` first and falls back to `infrastructure/prd` (`--provision`, break-glass). Alert (13 h without success): homelab-infra `terraform/grafana-cloud`. Paul's one-time step: below. |
 | `external-secrets/` | External Secrets Operator (base `k8s/infrastructure/controllers/external-secrets`) with only the ClusterSecretStore `doppler-cluster`. The overlay removes what OKE cannot run: PrometheusRule and ServiceMonitors (no Prometheus Operator CRD), stores `k8s-auth` and `k8s-databases`. The base is untouched (homelab render identical). |
@@ -23,6 +23,7 @@ one arm64 A1 node (2 OCPU, 12 GB), CNI `OCI_VCN_IP_NATIVE`, pods `10.248.0.0/16`
 | `arc-controller/`, `arc-runner/` | Post-merge independent of the homelab (PLT-407). Controller `gha-runner-scale-set-controller` 0.15.0 in `arc-systems`; scale set `kube-ops-oke-arc` (0..1 ephemeral arm64 runner, namespace `arc-runners-oke`, label egress-isolated, closed egress list in `egress-policy.yaml`). The runner's identity is ServiceAccount `kube-ops-post-merge-oke` (read-only RBAC, one named Secret `ntfy-publish-url`); the GitHub App credentials and the ntfy URL come from `doppler-cluster`. Job `verify-oke` of `.github/workflows/post-merge-verify.yaml` runs `scripts/post-merge-verify.sh --only-cluster oracle-a1` there (`KUBECTL_RO_IN_CLUSTER_CLUSTER=oracle-a1`): Argo revision, `app-test --phase runtime`, ntfy on NOTIFY, never a revert. The homelab runner verifies homelab apps only. |
 | `cert-manager/`, `cnpg-operator/`, `cnpg-barman-plugin/` | Shared PostgreSQL stack (PLT-408): CloudNativePG operator (chart 0.28.2), barman-cloud plugin v0.11.0 (WAL archive and base backups to R2), cert-manager v1.21.3 only for the plugin's self-signed gRPC TLS (no ACME issuer). Versions track the homelab base; all images publish `linux/arm64`. |
 | `cnpg-cluster/` | `Cluster pg-shared` (namespace `databases`, 1 instance, PostgreSQL 17.7 pinned by multi-arch index digest, PVC `oci-bv` 50Gi = OCI minimum; boot 50 GB + this volume stay within the 200 GB Free Tier). WAL archive and daily base backup (`ScheduledBackup pg-shared-daily`, 03:50 UTC) to R2 `homelab-backup-cnpg/oracle-a1/pg-shared-v2/` (writer identity via `doppler-cluster`). `serverName pg-shared-v2` because the archive of the cluster destroyed on 21/11 still occupies `oracle-a1/pg-shared/`. The off-Oracle restore is PROVEN (PLT-408 drill, 22/11); the drill imports are removed. |
+| `node-storage/` | Common data volume (PLT-670, section below): DaemonSet `data-volume`, OpenEBS Dynamic LocalPV Provisioner 4.6.0, StorageClasses `local-xfs` and `local-xfs-noquota`, sentinel PVC. |
 | other folders | Legacy overlays (Flannel era: `hindsight`, `media`, `cloudflared`). Reconciled by nothing; stale. Revive one only by adding it to the `infrastructure` ApplicationSet list (and its namespaces to the `apps` project negations) after review, never silently. |
 
 ## Bootstrap (once, by Paul or an agent holding an admin kubeconfig)
@@ -105,6 +106,40 @@ without `--provision`. Immediate run: `kubectl -n agent-token-renewer create job
 (admin session). Rollback: remove the folder from the ApplicationSet; the last token stays valid 24 h.
 Emergency revocation: revoke `oke-token-renewer` in Doppler; recreate `agent-operator` if a token leaked.
 
+## Data volume and local storage (PLT-670)
+
+Plan: homelab-infra `docs/architecture/oke-data-volume-upgrade-plan.md`. Prerequisite, from the Terraform root
+`oracle-a1`: one paravirtualized block volume of exactly 150 GiB (161061273600 bytes) attached to the node. No stable
+device path is assumed. Merge `node-storage/` only after the attachment is `ATTACHED`.
+
+`node-storage/data-volume.sh` runs on the host tools through `nsenter` into PID 1 (no package installed):
+
+- it makes the empty mountpoint `/var/mnt/data` immutable (`chattr +i`) before any mount, so a missing volume gives an
+  error instead of writes on the boot disk;
+- it picks the only whole disk of that exact size that is not the system disk, has no partition and is mounted nowhere;
+  zero or several candidates: it waits and writes on no disk;
+- it formats XFS (label `okedata`, never `mkfs -f`) only when `blkid` finds nothing without any message AND
+  `wipefs -n` succeeds with no output AND the disk is readable. A disk holding raw data that neither tool recognizes
+  would look blank: attach only a new volume or the `okedata` volume;
+- it mounts with `pquota` and creates `/var/mnt/data/openebs`; after a reboot it mounts again. It never unmounts;
+- the pod is Ready only when the mount is XFS `okedata` of that size with project quota.
+
+The provisioner creates nothing without the volume: its helper pods mount `/var/mnt/data/openebs`, which exists only
+on the volume, and the immutable mountpoint refuses its creation on the boot disk. At first sync, Argo CD also applies
+the provisioner (wave 1) only once the DaemonSet is healthy. Residual window: on a **new** node, before the first run
+of the DaemonSet, the mountpoint is not yet immutable; a pending PVC could then create the directory on the boot disk.
+The DaemonSet then stops on a non-empty mountpoint: an administrator checks and removes it.
+
+Storage rules: use `local-xfs` (hard size limit, no expansion, `Retain`). `local-xfs-noquota` is for the sentinel
+only. Keep the sum of PVC requests at 120 GB or less (not enforced). No off-Oracle backup exists for a local PVC that
+is not PostgreSQL; the "no application data" rule below still applies. A PV deleted by an administrator keeps its
+directory and XFS project quota on the volume.
+
+Checks: `kubectl-ro.sh --cluster oracle-a1 -n node-storage get ds,deploy,pvc` and
+`... logs ds/data-volume`; a state that needs a person is logged as `STOP`. Rollback: revert the PR (resources are
+preserved on deletion of the Application: delete them with an admin kubeconfig); the host mount stays until the next
+reboot and the volume keeps its data.
+
 ## Cilium: rollback
 
 The ApplicationSet keeps resources on deletion (`preserveResourcesOnDeletion`), and the chart leaves
@@ -137,7 +172,7 @@ admission refusal cannot be shown by an agent.
 - Static proof (CI, `oke-baseline` workflow): `tests/oke-baseline/vap-pod-hardening-test.py` evaluates the committed CEL
   expressions of `guardrails/pod-hardening.yaml` on privileged, hostNetwork, hostPID, hostIPC, hostPath, ephemeral-container
   and Deployment objects (denied) and on healthy ones (admitted), and checks the binding (Deny, exemptions exactly
-  `kube-system` and `netbird`).
+  `kube-system`, `netbird` and `node-storage`).
 - Real proof, a gesture for Paul with a write identity (server-side dry-run, nothing is created):
 
   ```sh

@@ -1,0 +1,50 @@
+# local-xfs : un repertoire par PVC sous /var/mnt/data/openebs, taille imposee par un quota de projet
+# XFS (0 % de marge : un PVC ne s'agrandit pas). Les PV sont lies au label de site, pas au nom du
+# noeud (docs/tutorials/hostpath/nodeaffinitylabels.md, v4.6.0). Retain : supprimer un PVC ne
+# supprime pas les donnees. Somme des PVC : 120 Go au plus (README du cluster), non imposee ici.
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: local-xfs
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+    openebs.io/cas-type: local
+    cas.openebs.io/config: |
+      - name: StorageType
+        value: "hostpath"
+      - name: BasePath
+        value: "/var/mnt/data/openebs"
+      - name: NodeAffinityLabels
+        list:
+          - "homelab.smadja.dev/site"
+      - name: XFSQuota
+        enabled: "true"
+        data:
+          softLimitGrace: "0%"
+          hardLimitGrace: "0%"
+provisioner: openebs.io/local
+reclaimPolicy: Retain
+volumeBindingMode: WaitForFirstConsumer
+allowVolumeExpansion: false
+---
+# Reservee au temoin (sentinel.yaml) : sans quota, ses statistiques kubelet sont celles du systeme de
+# fichiers entier (alerte disque plein). Aucune autre charge.
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: local-xfs-noquota
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+    openebs.io/cas-type: local
+    cas.openebs.io/config: |
+      - name: StorageType
+        value: "hostpath"
+      - name: BasePath
+        value: "/var/mnt/data/openebs"
+      - name: NodeAffinityLabels
+        list:
+          - "homelab.smadja.dev/site"
+provisioner: openebs.io/local
+reclaimPolicy: Retain
+volumeBindingMode: WaitForFirstConsumer
+allowVolumeExpansion: false

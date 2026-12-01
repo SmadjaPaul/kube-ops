@@ -1,0 +1,30 @@
+# Default-deny du namespace (ingress et egress). Le DaemonSet, les pods auxiliaires et la sonde
+# n'ont besoin d'aucun reseau.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: default-deny
+spec:
+  endpointSelector: {}
+  ingress:
+    - {}
+  egress:
+    - {}
+---
+# Provisionneur : API Kubernetes seulement (adresse IP in-cluster, pas de DNS ; analytics coupees),
+# et les sondes du kubelet sur 8081.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: localpv-provisioner
+spec:
+  endpointSelector:
+    matchLabels:
+      name: openebs-localpv-provisioner
+  ingress:
+    - fromEntities: [host]
+      toPorts:
+        - ports:
+            - {port: "8081", protocol: TCP}
+  egress:
+    - toEntities: [kube-apiserver]

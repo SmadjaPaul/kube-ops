@@ -1,0 +1,77 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+# PLT-670 : volume de donnees commun d'oracle-a1 (montage sur l'hote) et provisionneur local a quota
+# XFS. Ordre dans l'Application (sync waves) : namespace (-1), montage (0), provisionneur et
+# StorageClass (1, seulement quand le DaemonSet est sain, donc le volume monte), temoin (2).
+namespace: node-storage
+resources:
+  - namespace.yaml
+  - limit-range.yaml
+  - network-policy.yaml
+  - daemonset.yaml
+  - rbac.yaml
+  - storage-classes.yaml
+  - sentinel.yaml
+
+configMapGenerator:
+  - name: data-volume-script
+    files:
+      - data-volume.sh
+
+helmCharts:
+  - name: localpv-provisioner
+    repo: https://openebs.github.io/dynamic-localpv-provisioner
+    version: 4.6.0
+    releaseName: localpv
+    namespace: node-storage
+    valuesFile: localpv-values.yaml
+
+patches:
+  - target: {group: apps, version: v1, kind: Deployment, name: localpv-provisioner}
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: localpv-provisioner
+        annotations:
+          argocd.argoproj.io/sync-wave: "1"
+      spec:
+        template:
+          spec:
+            hostNetwork: false
+            hostPID: false
+            hostIPC: false
+            securityContext:
+              runAsNonRoot: true
+              runAsUser: 65532
+              runAsGroup: 65532
+              seccompProfile: {type: RuntimeDefault}
+            containers:
+              - name: localpv-provisioner
+                securityContext:
+                  allowPrivilegeEscalation: false
+                  readOnlyRootFilesystem: true
+                  capabilities:
+                    drop: [ALL]
+  # Le chart accorde `*` sur pods, namespaces, endpoints et openebs.io, plus l'ecriture des CRD.
+  # En mode pods auxiliaires, sans analytics ni election, ces droits suffisent (pods : rbac.yaml).
+  - target: {group: rbac.authorization.k8s.io, version: v1, kind: ClusterRole, name: localpv-provisioner}
+    patch: |-
+      - op: replace
+        path: /rules
+        value:
+          - apiGroups: [""]
+            resources: ["nodes"]
+            verbs: ["get", "list", "watch"]
+          - apiGroups: [""]
+            resources: ["persistentvolumes"]
+            verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+          - apiGroups: [""]
+            resources: ["persistentvolumeclaims"]
+            verbs: ["get", "list", "watch", "update", "patch"]
+          - apiGroups: ["storage.k8s.io"]
+            resources: ["storageclasses"]
+            verbs: ["get", "list", "watch"]
+          - apiGroups: [""]
+            resources: ["events"]
+            verbs: ["get", "list", "watch", "create", "update", "patch"]

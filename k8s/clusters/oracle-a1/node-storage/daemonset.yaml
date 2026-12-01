@@ -1,0 +1,50 @@
+# Monte le volume de donnees sur l'hote (data-volume.sh). Pret seulement quand /var/mnt/data est le
+# volume XFS `okedata` monte avec pquota. Vague 0 : le provisionneur (vague 1) attend sa sante.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: data-volume
+  labels:
+    app.kubernetes.io/name: data-volume
+    app.kubernetes.io/part-of: node-storage
+spec:
+  selector:
+    matchLabels: {app.kubernetes.io/name: data-volume}
+  updateStrategy:
+    type: RollingUpdate
+    rollingUpdate: {maxUnavailable: 1}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: data-volume}
+    spec:
+      priorityClassName: system-node-critical
+      automountServiceAccountToken: false
+      hostNetwork: false
+      # nsenter dans le PID 1 de l'hote : seule raison de hostPID.
+      hostPID: true
+      hostIPC: false
+      containers:
+        - name: data-volume
+          # Index multi-arch (linux/arm64 inclus), epingle par digest.
+          image: docker.io/library/busybox:1.38@sha256:a46257e06c82ad85242d0d38077d0a52d9896389ca60a1a59d3463db586e5fa4
+          command: ["/bin/sh", "/scripts/data-volume.sh", "run"]
+          readinessProbe:
+            exec:
+              command: ["/bin/sh", "/scripts/data-volume.sh", "check"]
+            periodSeconds: 15
+            timeoutSeconds: 10
+            failureThreshold: 2
+          securityContext:
+            privileged: true
+            runAsUser: 0
+            runAsGroup: 0
+            readOnlyRootFilesystem: true
+          resources:
+            requests: {cpu: 5m, memory: 16Mi}
+            limits: {cpu: 500m, memory: 256Mi}
+          volumeMounts:
+            - {name: scripts, mountPath: /scripts, readOnly: true}
+      volumes:
+        - name: scripts
+          configMap:
+            name: data-volume-script
