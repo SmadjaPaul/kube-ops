@@ -13,7 +13,8 @@ failure causes go to ONE Linear ticket. At most MAX_MODEL_CALLS model calls per 
 Without --apply nothing is written. Exit codes: 0 success, 1 error, 2 configuration.
 
 Environment: LINEAR_INTAKE_KEY, OPTIO_API_TOKEN (read only: GET requests), OPTIO_GATEWAY_URL,
-OPTIO_GATEWAY_KEY, OPTIO_API_URL and OPTIO_WORKSPACE_ID (optional).
+OPTIO_GATEWAY_KEY, OPTIO_API_URL and OPTIO_WORKSPACE_ID (optional), TRIAGE_GITHUB_READ_TOKEN
+(optional, GitHub token limited to reading pull requests: private repositories).
 """
 import argparse
 import datetime as dt
@@ -99,7 +100,7 @@ CAUSES = (
     (NO_PR_CAUSE, re.compile(r"did not open a pull request", re.I)),
     ("délai dépassé", re.compile(r"timed? ?out|timeout", re.I)),
 )
-MAX_BODY_READS = 20  # anonymous GitHub reads per pass (60 per hour for the whole egress address)
+MAX_BODY_READS = 20  # GitHub reads per pass (anonymous: 60 per hour for the whole egress address)
 # PLT-533: hourly supervisor, same pod and credentials. The model stays without tools and picks verdicts from
 # a closed list that this script checks and applies.
 MAX_MODEL_CALLS = 2  # per pass: one triage batch, one supervisor batch
@@ -379,6 +380,7 @@ class Triage:
             "closed", "released", "noted", "rejected", "errors", "started", "review", "model_calls",
             "input_tokens", "output_tokens")}
         self.touched = set()
+        self.token_refused = False
         self.bodies, self.body_reads = {}, 0
 
     def log(self, identifier, text):
@@ -553,9 +555,19 @@ class Triage:
                 return 0, {}
             self.body_reads += 1
             owner, repo, number = PR_URL.match(url).groups()
-            status, text = self.http(
-                "GET", f"https://api.github.com/repos/{owner}/{repo}/pulls/{number}",
-                {"User-Agent": "kube-ops-optio-triage", "Accept": "application/vnd.github+json"}, None)
+            api = f"https://api.github.com/repos/{owner}/{repo}/pulls/{number}"
+            headers = {"User-Agent": "kube-ops-optio-triage", "Accept": "application/vnd.github+json"}
+            token = self.env.get("TRIAGE_GITHUB_READ_TOKEN", "").strip()
+            if token:  # sent to api.github.com only, never to the model child, never printed
+                status, text = self.http("GET", api, {**headers, "Authorization": "Bearer " + token}, None)
+                if status == 401:  # expired or revoked: say it, public repositories stay readable
+                    if not self.token_refused:
+                        self.token_refused = True
+                        self.counts["errors"] += 1
+                        self.journal.append("jeton GitHub de lecture refusé (401) : à remplacer")
+                    status, text = self.http("GET", api, headers, None)
+            else:
+                status, text = self.http("GET", api, headers, None)
             try:
                 data = json.loads(text) if status == 200 else {}
             except ValueError:
@@ -577,7 +589,9 @@ class Triage:
         if identifier in title_ids:
             return "match", [identifier]
         cited = title_ids | {i.upper() for i in TICKET_ID.findall(str(meta.get("branch") or ""))}
-        if not cited and not self.seen(issue, f"preuve illisible {attachment['url']}"):  # no read once said
+        if not cited:
+            if self.seen(issue, f"preuve illisible {attachment['url']}"):
+                return "match", []  # said on this ticket: it was linked then, and it is not read again
             cited = {i.upper() for i in CITING_ID.findall(str(self.pr_read(attachment["url"])[1].get("body") or ""))}
         if identifier in cited:
             return "match", sorted(cited)
@@ -618,6 +632,9 @@ class Triage:
         private = f"preuve illisible {url} : HTTP 404, dépôt privé ou PR absente, aucun corps par l'API Optio"
         if self.seen(issue, f"preuve illisible {url}"):  # said once: never read again, the budget stays free
             return ("private", private) if self.seen(issue, f"merge à vérifier {url}") else ("said", "")
+        # The remainder is noted and the claim is gone: no new read, the budget serves the other tickets.
+        if self.seen(issue, f"merge à vérifier {url}") and "wip:optio" not in label_names(issue):
+            return "partial", ""
         if not head:
             return "blocked", "tête non rapportée par Optio"
         status, data = self.pr_read(url)
@@ -894,7 +911,7 @@ class Triage:
             if "wip:optio" in label_names(issue) and self.seen(issue, key, "Reste : preuve RUNTIME"):
                 self.release_to_verification(issue)
                 return True
-            if unread and not self.seen(issue, key):
+            if unread and not self.seen(issue, key, "Reste : preuve RUNTIME"):
                 self.comment(issue, f"{key} : PR mergée (tête {sha}). Reste : preuve RUNTIME du critère de fin "
                              f"({unread}). Ticket laissé ouvert pour la vérification.")
                 self.release_to_verification(issue)
@@ -910,13 +927,14 @@ class Triage:
             return False
         # PLT-533: returned once per pull request. A ticket started again after that return (the claim is gone)
         # is being verified or finished: it is not put back to Todo at every pass.
-        if self.seen(issue, key) and "wip:optio" not in label_names(issue):
+        noted = self.seen(issue, key, "Reste : preuve RUNTIME")
+        if noted and "wip:optio" not in label_names(issue):
             self.log(identifier, f"reste déjà noté, ticket repris : non remis en Todo, {attachment['url']}")
             return False
         runtime = "RUNTIME" in (issue.get("description") or "")
         why = ((unread or "la PR est « Part of » ou sans ligne « Fixes » prouvée")
                + (", et le critère de fin exige une preuve RUNTIME" if runtime else ""))
-        if not self.seen(issue, key):
+        if not noted:
             self.comment(issue, f"{key} : PR mergée (tête {sha}). Reste : preuve RUNTIME du critère de fin "
                          f"({why}). Ticket remis en Todo pour jugement.")
         fields = {"stateId": todo}

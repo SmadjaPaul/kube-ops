@@ -53,9 +53,15 @@ class World:
         self.head = head
         self.closed = list(closed)  # closed tickets returned by the OptioRecurring query
         self.writes, self.calls = [], []
+        self.github_auth, self.auth_leaks = [], []
 
     def http(self, method, url, headers, body=None):
         self.calls.append((method, url))
+        auth = headers.get("Authorization", "")
+        if url.startswith("https://api.github.com/"):
+            self.github_auth.append(auth)
+        elif "SECRET-github" in auth:
+            self.auth_leaks.append(url)
         if url == triage.LINEAR_URL:
             request = json.loads(body)
             query = request["query"]
@@ -87,6 +93,8 @@ class World:
             number = url.rsplit("%2F", 1)[-1]
             return 200, json.dumps({"prState": self.prs.get(number, "open"), "headSha": self.head})
         if url.startswith("https://api.github.com/"):
+            if auth and self.github.get("token") == 401:
+                return 401, "{}"
             reply = self.github.get(url.rsplit("/", 1)[-1])
             if reply is None or isinstance(reply, int):
                 return 404 if reply is None else reply, "{}"
@@ -641,6 +649,64 @@ class TriageTest(unittest.TestCase):
         world = World([ticket], tasks=[task("PLT-1")], prs={"1": "merged"})
         self.run_pass(world)
         self.assertEqual(["issueRemoveLabel", "issueAddLabel"], self.names(world))
+
+    def test_blocked_pull_request_linked_by_its_body_keeps_its_link(self):
+        link = pr("PLT-5", kind=None)
+        link["title"] = "fix : sans identifiant"
+        said = {"body": f"optio-triage [x] preuve illisible {link['url']} : tête différente", "createdAt": OLD}
+        ticket = issue("PLT-5", state="started", labels=["wip:optio"], attachments={"nodes": [link]},
+                       comments={"nodes": [said]})
+        world = World([ticket], tasks=[task("PLT-9", number=1)], prs={"1": "merged"}, github={"1": "Fixes PLT-5"})
+        self.run_pass(world)
+        self.assertEqual(([], 0), (world.writes, self.github_reads(world)))
+
+    def test_left_open_comment_does_not_hide_the_runtime_remainder(self):
+        said = {"body": "optio-triage [x] merge à vérifier https://github.com/SmadjaPaul/website/pull/1 : "
+                        "PR mergée sans ligne « Fixes » prouvée. Ticket laissé ouvert", "createdAt": OLD}
+        ticket = issue("PLT-1", state="started", labels=["wip:optio"],
+                       attachments={"nodes": [pr("PLT-1", kind="contributes")]}, comments={"nodes": [said]})
+        world = World([ticket], tasks=[task("PLT-1")], prs={"1": "merged"})
+        self.run_pass(world)
+        self.assertEqual("commentCreate", self.names(world)[0])
+        self.assertIn("Reste : preuve RUNTIME", world.writes[0][1]["input"]["body"])
+
+    def test_noted_remainders_do_not_starve_the_read_budget(self):
+        tickets = []
+        for n in range(1, 21):
+            link = pr(f"PLT-{n}", number=n)
+            said = {"body": f"optio-triage [x] merge à vérifier {link['url']} : Reste : preuve RUNTIME",
+                    "createdAt": OLD}
+            tickets.append(issue(f"PLT-{n}", state="started", attachments={"nodes": [link]},
+                                 comments={"nodes": [said]}))
+        tickets.append(issue("PLT-99", state="started", priority=4, attachments={"nodes": [pr("PLT-99", number=99)]}))
+        world = World(tickets, tasks=[task(t["identifier"], number=int(t["identifier"][4:])) for t in tickets],
+                      prs={str(n): "merged" for n in (*range(1, 21), 99)}, github={"99": "Fixes PLT-99"})
+        self.run_pass(world)
+        self.assertEqual((1, 1, []), (self.summary["closed"], self.github_reads(world),
+                                      [w for w in world.writes if w[1].get("id", "").startswith("id-PLT-1")]))
+
+    def test_read_token_goes_to_github_only(self):
+        self.env["TRIAGE_GITHUB_READ_TOKEN"] = "SECRET-github"
+        world = self.merged_closes({"1": "Fixes PLT-1"})
+        self.assertEqual((["Bearer SECRET-github"], [], 1),
+                         (world.github_auth, world.auth_leaks, self.summary["closed"]))
+
+    def test_model_child_never_gets_the_read_token(self):
+        self.env["TRIAGE_GITHUB_READ_TOKEN"] = "SECRET-github"
+        self.run_pass(World([issue("PLT-1")]), [{"id": "PLT-1", "verdict": "later", "reason": "x"}])
+        self.assertNotIn("SECRET-github", (self.dir / "env").read_text())
+
+    def test_without_token_the_read_is_anonymous(self):
+        self.assertEqual([""], self.merged_closes({"1": "Fixes PLT-1"}).github_auth)
+
+    def test_refused_token_is_reported_and_public_reads_continue(self):
+        self.env["TRIAGE_GITHUB_READ_TOKEN"] = "SECRET-github"
+        ticket = issue("PLT-1", state="started", labels=["wip:optio"], attachments={"nodes": [pr("PLT-1")]})
+        world = World([ticket], tasks=[task("PLT-1")], prs={"1": "merged"},
+                      github={"1": "Fixes PLT-1", "token": 401})
+        self.assertEqual(1, self.run_pass(world))
+        self.assertEqual((1, 1), (self.summary["closed"], self.summary["errors"]))
+        self.assertIn("401", self.output)
 
     def test_comment_key_of_a_pull_request_does_not_match_a_longer_number(self):
         said = {"body": "optio-triage [x] preuve illisible https://github.com/SmadjaPaul/website/pull/12 : x",
