@@ -14,12 +14,12 @@ spec:
   timeZone: Europe/Paris
   concurrencyPolicy: Forbid
   successfulJobsHistoryLimit: 1
-  failedJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 1
   jobTemplate:
     spec:
       backoffLimit: 0
       activeDeadlineSeconds: 300
-      ttlSecondsAfterFinished: 1209600
+      ttlSecondsAfterFinished: 86400
       template:
         metadata:
           labels:
@@ -102,12 +102,12 @@ spec:
   timeZone: Europe/Paris
   concurrencyPolicy: Forbid
   successfulJobsHistoryLimit: 1
-  failedJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 1
   jobTemplate:
     spec:
       backoffLimit: 0
       activeDeadlineSeconds: 300
-      ttlSecondsAfterFinished: 1209600
+      ttlSecondsAfterFinished: 86400
       template:
         metadata:
           labels:
@@ -192,12 +192,12 @@ spec:
   timeZone: Europe/Paris
   concurrencyPolicy: Forbid
   successfulJobsHistoryLimit: 1
-  failedJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 1
   jobTemplate:
     spec:
       backoffLimit: 0
       activeDeadlineSeconds: 600
-      ttlSecondsAfterFinished: 1209600
+      ttlSecondsAfterFinished: 86400
       template:
         metadata:
           labels:

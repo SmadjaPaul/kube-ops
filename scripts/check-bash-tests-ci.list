@@ -80,6 +80,10 @@ tests/harness/optio-review-isolation-test.sh
 tests/harness/optio-review-job-test.sh
 tests/harness/optio-review-manifests-test.sh
 tests/harness/optio-review-runner-test.sh
+# PLT-664 : le contrat du bruit d'alertes (regles du chart remplacees par des
+# regles du depot, retenues des CronJob) est joue par la CI : une CI verte le
+# prouve.
+tests/harness/plt-664-alert-noise-contract-test.sh
 # PLT-665 : le contrat de l'entree OTLP d'Alloy (source {namespace optio, app optio-api})
 # est joue par la CI : la correction du flux refuse par Cilium y est prouvee.
 tests/harness/alloy-otlp-ingress-contract-test.sh

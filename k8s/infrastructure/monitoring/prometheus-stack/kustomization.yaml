@@ -22,6 +22,9 @@ resources:
   - control-plane-rules.yaml
   - golden-signals-rules.yaml
   - quota-rules.yaml
+  # PLT-664 : KubeJobFailed, KubeJobNotCompleted et KubePdbNotEnoughHealthyPods
+  # remplacent les regles du chart (fenetre utile au lieu d'un etat permanent).
+  - batch-pdb-rules.yaml
   - optio-rules.yaml
   # PRD-137 : echeance du jeton Home Assistant de l'utilisateur `reconciler`.
   - home-assistant-token-rules.yaml
