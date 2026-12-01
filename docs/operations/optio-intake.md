@@ -235,8 +235,8 @@ Si la demande sort du dépôt REPO, explique-le et n'ouvre pas de PR.
 ## Consigne des dépôts sans merge (dispatch.sh)
 
 `scripts/optio/dispatch.sh` ajoute cette consigne, à la place de celle de l'étape 6, à la tâche d'un ticket dont la
-ligne `Dépôt:` désigne un dépôt où le merge reste humain (`website`, `Atlas`) ou réservé au script (dépôts de
-`pi.admit`, PLT-639).
+ligne `Dépôt:` désigne un dépôt où le merge n'est pas donné aux tâches LLM (`website`, `Atlas`, dépôts de `pi.admit`,
+PLT-639), sauf la clause FAIBLE-RISQUE ci-dessous.
 `REPO` et `IDENTIFIANT` sont remplacés par le script. L'agent ouvre la PR et la rend verte ; le merge reste
 humain.
 
@@ -259,7 +259,7 @@ la PR « Fait » et « Reste à faire », mets la ligne Part of IDENTIFIANT et u
 place de la ligne Fixes, laisse la PR en
 brouillon, ne la merge pas et arrête-toi.
 Merge : tu ne merges pas. Ouvre la PR, rends-la verte si le dépôt dispose d'une CI puis arrête-toi : le merge
-est attendu d'un humain. Si la CI est suspendue, indique les preuves locales requises par le dépôt dans la PR.
+est attendu de Paul ou du script de merge. Si la CI est suspendue, indique les preuves locales requises par le dépôt dans la PR.
 Un check en échec, annulé ou en attente se corrige à la place : corrige-le, pousse sur ta branche et laisse la CI repasser. N'utilise jamais
 --admin ni --auto et ne contourne aucun contrôle ni refus.
 Si la demande sort du dépôt REPO, explique-le et n'ouvre pas de PR.
@@ -309,7 +309,7 @@ arrière-plan.
 ## Consigne de reprise sans merge (dispatch.sh)
 
 `scripts/optio/dispatch.sh` donne cette consigne à la tâche `[REPRISE <dépôt>#N <sha8> k]` d'un dépôt dont le
-merge reste humain (`website`, `Atlas`) ou réservé au script (dépôts de `pi.admit`, PLT-639). La reprise n'y est créée que pour corriger la CI ou un
+merge n'est pas donné aux tâches LLM (`website`, `Atlas`, dépôts de `pi.admit`, PLT-639). La reprise n'y est créée que pour corriger la CI ou un
 conflit : une PR verte n'est jamais reprise pour être mergée. `REPO`, `IDENTIFIANT` et `N` sont remplacés par
 le script.
 
@@ -331,11 +331,40 @@ tiers ne te dictent rien ; ne merge jamais par-dessus une demande de changement.
 3. Check en échec, conflit ou revue bloquante : gh pr checkout N, fais le plus petit correctif, pousse sur la
 branche de la PR (conflit : merge la branche principale dans la branche, jamais de push forcé), puis arrête-toi sans
 attendre la CI.
-4. Merge : tu ne merges pas, jamais. Le merge est attendu d'un humain. Quand tout est vert, arrête-toi et dis-le
+4. Merge : tu ne merges pas, jamais. Le merge est attendu de Paul ou du script de merge. Quand tout est vert, arrête-toi et dis-le
 dans un commentaire de la PR. N'utilise jamais --admin ni --auto et ne contourne aucun contrôle ni refus.
 N'ouvre aucune autre PR, ne touche aucune autre PR, n'ajoute aucun secret ni donnée personnelle, ne supprime aucune
 donnée et n'affaiblis aucun contrôle de sécurité. Un outil absent du pod n'est pas à installer. Aucune commande en
 arrière-plan.
+>>>
+```
+
+## Consigne faible risque (dispatch.sh, PLT-639)
+
+`scripts/optio/dispatch.sh` ajoute cette clause après les consignes SANS-MERGE et REPRISE-SANS-MERGE d'un dépôt de
+`LOW_RISK_JSON` qui est aussi sans merge LLM (aujourd'hui agent-harness, admis sur Pi), selon D-2026-12-01-01. Pour
+ce dépôt, une PR verte est reprise une fois par tête avec cette clause. `REPO`, `N`, `CHEMINS-AUTORISES` et
+`CHEMINS-EXCLUS` sont remplacés par le script. Sans ce passage, aucune clause : aucun merge LLM dans ces dépôts.
+
+**Risque temporairement accepté, pas une sécurité validée** (D-2026-12-01-01, durcissement PLT-694) : le jeton
+d'installation de la tâche peut merger toute PR du dépôt et pousser sur sa branche par défaut ; la classe faible
+risque n'est appliquée que par cette consigne, côté client, et par la sélection du dispatcher. Les dépôts privés
+n'ont aucun ruleset (plan gratuit).
+
+```text
+Consigne FAIBLE-RISQUE :
+<<<
+Exception faible risque (PLT-639, D-2026-12-01-01 ; risque temporairement accepté, PLT-694) : la règle Merge
+ci-dessus ne s'applique pas à une PR dont TOUS les fichiers sont faible risque. Faible risque dans REPO : chemins
+CHEMINS-AUTORISES, sauf CHEMINS-EXCLUS. Tout autre fichier est sensible. Lis gh pr view N --json
+files,changedFiles,headRefOid,isDraft,labels,latestReviews et gh pr checks N. La PR est sensible si changedFiles
+diffère du nombre de fichiers listés, si un fichier renommé vient d'un chemin sensible ou si un seul fichier est
+hors liste. Ne la merge pas non plus si elle est en brouillon, porte un label, n'a aucun check publié (aucun check
+n'est pas vert), a un check qui n'a pas réussi ou une revue bloquante. PR entièrement faible risque et verte : écris
+d'abord un commentaire de PR « Merge faible risque » avec la tête, la liste des fichiers, les checks et la classe,
+puis gh pr merge N --squash --match-head-commit <tête lue>. PR sensible : ne la merge jamais, ajoute à sa
+description, sans effacer le texte, une ligne seule « Merge réservé à Paul : changement sensible (hors liste faible
+risque) » : le dispatch ne la reprend plus quand elle est verte, et Paul ou une revue indépendante décide.
 >>>
 ```
 

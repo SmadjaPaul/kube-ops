@@ -66,12 +66,31 @@ règle n'est portée que par la consigne : le script ne contrôle ni le diff ni 
 ## Dépôts sans merge (PLT-573)
 
 Le merge de `website` et d'`Atlas` reste humain. La liste `NO_MERGE_REPOS` du script protège ces deux dépôts,
-même sans fichier de release. Les dépôts de `pi.admit` dans `pi-release.json` suivent la même règle (PLT-639,
-D-2026-11-30-09) : leur merge est réservé au script, après revue indépendante, et aucune tâche LLM, ticket ou
-reprise, ne reçoit de consigne de merge, même quand l'admission Pi est retirée pour un passage. Cette règle est
-une consigne et un choix du dispatcher, pas une interdiction côté serveur : le jeton d'installation de l'App
-factory du pod peut toujours merger tant qu'aucun ruleset ne l'empêche. L'agent ouvre la PR et fournit les
-preuves requises par le dépôt.
+même sans fichier de release. L'agent ouvre la PR et fournit les preuves requises par le dépôt.
+
+**Dépôts admis sur Pi et classe faible risque (PLT-639, D-2026-12-01-01).** Les dépôts de `pi.admit` dans
+`pi-release.json` rejoignent cette liste dès la lecture de la release, même quand leur admission est retirée pour
+un passage (preuve absente) : aucune tâche LLM ne reçoit la consigne AUTRE-DEPOT ou REPRISE qui merge. Pour un dépôt
+de `LOW_RISK_JSON` (aujourd'hui agent-harness : `README.md`, `docs/**`, sauf `docs/optio-pi-roles.md` et
+`docs/policy.md`), la consigne FAIBLE-RISQUE ([optio-intake.md](optio-intake.md)) s'ajoute : une PR verte dont tous
+les fichiers sont dans la liste est mergée par la tâche ou sa reprise, avec un commentaire de trace ; toute autre PR
+est sensible et reçoit « Merge réservé à Paul ». Une PR verte de ce dépôt est donc reprise une fois par tête.
+Atlas n'y figure pas : sans CI hébergée, aucune PR n'y est verte pour un merge de la factory.
+
+* Une tâche de ticket Claude Code d'un dépôt de `pi.admit` n'est jamais relancée par `/retry` : Optio rejouerait la
+  consigne enregistrée, qui peut ordonner un merge. Le ticket est prévenu ; le triage le remet en Todo et une tâche
+  neuve reçoit la consigne actuelle.
+* Un dépôt principal (`--repo-url`) sans merge LLM ne reçoit ni revue ni relance de revue : la consigne REVUE merge.
+* Dépendance : la règle n'existe que si le passage lit la release. Le travail planifié « Orchestrateur sans LLM »
+  (Optio, ae417dc8) télécharge `pi-release.json` depuis `main` et s'arrête si le téléchargement échoue
+  (`curl -f … || exit 1`), puis lance `dispatch.sh --apply --pi-release`. Sans `--pi-release`, ou avec `pi.admit`
+  vide, agent-harness retombe sur les consignes AUTRE-DEPOT et REPRISE (merge par la tâche, sauf exceptions).
+  « Admission retirée » désigne seulement le retrait pour un passage par `dispatch.sh` (preuve, credential).
+
+**Risque temporairement accepté, pas une sécurité validée** (D-2026-12-01-01, durcissement PLT-694). Le jeton
+d'installation de l'App factory donné à chaque tâche (Optio 0.26.4 : limité au dépôt, toutes les permissions de
+l'installation) peut merger toute PR et pousser sur la branche par défaut. Les dépôts privés n'ont ni ruleset ni
+protection (plan gratuit). Les règles ci-dessus sont une consigne et une sélection du dispatcher, côté client.
 
 * la tâche de ticket reçoit la consigne SANS-MERGE ([optio-intake.md](optio-intake.md)) au lieu de la consigne
   AUTRE-DEPOT ;
