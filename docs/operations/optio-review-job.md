@@ -3,8 +3,8 @@
 Option retenue pour isoler les revues Pi (étude : `docs/operations/optio-pi-isolation.md`, PR #2246). Chaque
 revue tourne dans un Job neuf du namespace `factory-review`. Le pod a un seul conteneur, sans jeton
 Kubernetes ni GitHub et sans volume partagé ; il lit un paquet en lecture seule, lié au SHA. Le tout reste
-désactivé : Argo synchronise les manifestes (lot 5a), le CronJob est suspendu, aucun secret n'est créé à la
-main et `run` refuse sans Secret monté.
+désactivé : Argo synchronise les manifestes (lot 5a), le CronJob est suspendu (activation au lot 5d), les
+Secrets de l'App et de la clé de rôle sont créés par Paul, jamais par Argo ni par un agent.
 
 ## Deux namespaces
 
@@ -24,8 +24,9 @@ main et `run` refuse sans Secret monté.
 | 3 | agent-harness : entrée `review-job.mjs` du rôle `pr-reviewer` dans l'image Pi existante (lit `/work`, écrit une ligne `FACTORY_REVIEW_VERDICT`) | agent-harness, lot PLT-672 |
 | 4 | clé Agentgateway des revues (générée dans le cluster, comme `optio-pi-key.yaml`) et entrée d'Agentgateway depuis `factory-review` | PR agentgateway, merge de Paul |
 | 5a | projet Argo `factory-review`, ApplicationSet, admission des Jobs ; CronJob suspendu (PLT-683) | merge de Paul |
-| 5b | enchaînement réel de `run` : `runCycle` (testé avec entrées-sorties factices) et `review-runner-io.mjs` (GitHub, Kubernetes, git, signature) ; refuse sans Secret monté | cette PR |
-| 5c | épingle `RUNNER_COMMIT` sur un commit contenant 5b, Secrets montés (`factory-review-github-app`, clé de rôle), relecteur dans `reviewers`, `suspend: false` | PR, gestes et merge de Paul |
+| 5b | enchaînement réel de `run` : `runCycle` (testé avec entrées-sorties factices) et `review-runner-io.mjs` (GitHub, Kubernetes, git, signature) ; refuse sans Secret monté | #2298 |
+| 5c | `RUNNER_COMMIT` épinglé sur le merge de #2298 (5b), Secrets montés en lecture seule (`factory-review-github-app`, `factory-review-role-key`), relecteur `homelab-optio-reviewer[bot]` dans `reviewers` ; CronJob toujours `suspend: true`, `apply: false` ; `review-runner-io.mjs` : délai réseau, pagination, auteur de la revue | cette PR, merge de Paul |
+| 5d | `suspend: false` après confirmation de Paul que les Secrets existent et un canari de revue relu ; levée de `apply` ensuite | PR séparée, merge de Paul |
 
 ## Job d'une revue (lot 1)
 
@@ -170,9 +171,12 @@ d'activation : les Secrets se créent donc entre deux merges.
    `factory-review-llm` est créé dans le namespace lors de l'activation 5a. Geste : merger cette PR.
 5. **Vérifier**, en lecture seule : les deux Secrets existent dans `factory-review-control` et aucun dans
    `factory-review` hors `factory-review-llm` (`kubectl -n factory-review get secrets` : un seul).
-6. **Merger** la PR d'activation 5b : relecteur ajouté à `reviewers` dans `pi-merge-policy.json`, Secrets
-   montés dans le CronJob, `suspend: false`. `"apply": false` reste en place dans `pi-merge-policy.json`
-   jusqu'à la preuve RUNTIME d'une revue canari ; sa levée est un dernier merge de Paul.
+6. **Merger** la PR 5c : relecteur ajouté à `reviewers` dans `pi-merge-policy.json`, Secrets montés dans le
+   CronJob (clés attendues : `app-id`, `private-key.pem` ; `kid`, `private-key.pem`), `RUNNER_COMMIT` épinglé.
+   Le CronJob reste suspendu. Les Secrets sont créés avant ce merge (sinon le pod ne démarre pas, sans effet).
+7. **Activer** (lot 5d, PR séparée) : `suspend: false` après confirmation de Paul que les Secrets existent et
+   qu'un canari de revue a été relu. `"apply": false` reste en place dans `pi-merge-policy.json` jusqu'à la
+   preuve RUNTIME de ce canari ; sa levée est un dernier merge de Paul.
 
 ## Retour arrière
 
