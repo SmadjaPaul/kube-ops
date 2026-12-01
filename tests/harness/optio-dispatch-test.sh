@@ -3373,6 +3373,8 @@ for variant in "mac|0|RUNTIME, qui exige le Mac (kubectl-ro.sh).|2026-11-29T15:0
   "from-mac|0|Mesure RUNTIME depuis le Mac.|2026-11-29T15:00:00.000Z" \
   "window-open|0|Mesure 24 h après la synchronisation Argo.|$recent" \
   "days-open|0|Relire 3 jours après le merge.|$recent" \
+  "upper|0|Exige le MAC d administration.|2026-11-29T15:00:00.000Z" \
+  "sentence|0|Depuis le Mac, relever la valeur.|$recent" \
   "window-due|1|Mesure 24 h après la synchronisation Argo.|2026-11-29T15:00:00.000Z" \
   "no-constraint|1|Adresse MAC vue dans le journal.|$recent"; do
   IFS='|' read -r name want text at <<<"$variant"
@@ -3383,8 +3385,19 @@ for variant in "mac|0|RUNTIME, qui exige le Mac (kubectl-ro.sh).|2026-11-29T15:0
   run_dispatch "$dir" --apply
   expect_rc "$dir" 0 "d3-$name"
   expect_counter "$dir" verified "$want" "d3-$name"
+  # Un ticket écarté reçoit un avis, un ticket pris n en reçoit pas.
+  expect_counter "$dir" notices "$((1 - want))" "d3-$name"
   cases=$((cases + 1))
 done
+# L avis n est posté qu une fois.
+dir="$(new_case d3-once)"
+verify_issue "$dir" '["exec:local"]' "$RESTE" "optio-dispatch, preuve RUNTIME : pas de tâche (exige le Mac). déjà dit"
+criterion "$dir" "Mesure depuis le Mac." 2026-11-29T15:00:00.000Z
+merged_pr "$dir" merged
+run_dispatch "$dir" --apply
+expect_counter "$dir" verified 0 d3-once
+expect_counter "$dir" notices 0 d3-once
+cases=$((cases + 1))
 
 # D4a : tâche « needs_attention » d'un autre dépôt dont la PR est mergée ou fermée : annulée.
 # PR ouverte ou état illisible : conservée.
@@ -3415,6 +3428,18 @@ for variant in conflict-old:false:old:1 clean-old:true:old:0 conflict-recent:fal
   expect_counter "$dir" resumed "$want" "d4b-$name"
   cases=$((cases + 1))
 done
+
+# D4b : un brouillon en conflit n est jamais repris par cette règle (il peut être au propriétaire).
+dir="$(new_case d4b-draft)"
+harness_tasks "$dir" '[(h("h98"; "[PLT-552] travail"; "pr_opened") | own(98)),
+  (h("r1"; "[REPRISE agent-harness#98 cccc3333 1]"; "completed") + {completedAt: "2026-01-01T03:00:00.000Z"})]'
+open_pr "$dir" 98 "feat: travail (PLT-552)" true
+status_of "$dir" 98 open passing false
+followup "$dir" started none
+run_dispatch "$dir" --apply
+expect_rc "$dir" 0 d4b-draft
+expect_counter "$dir" resumed 0 d4b-draft
+cases=$((cases + 1))
 
 # --- 20. le script n'écrit pas dans le dépôt ----------------------------------
 

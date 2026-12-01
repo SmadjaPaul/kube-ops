@@ -1219,7 +1219,8 @@ build_resume_candidates() {
           elif any($same[]; st != "failed") then
             {skip: "PR laissée ouverte après une reprise sur cette tête", blocked: true,
              # D4 : la base peut avancer après la reprise ; un conflit est alors repris.
-             conflictRetry: (($done | length) < $max and all($same[];
+             # Jamais un brouillon : il peut être au propriétaire (D-2026-11-30-05).
+             conflictRetry: (($c.draft != true) and ($done | length) < $max and all($same[];
                ((.completedAt // .updatedAt // "") | epoch) as $f | $f != null and (now - $f) >= $delay))}
           elif ($done | length) >= $max then
             {skip: ("reprises de PR au plafond : " + ($max | tostring)), blocked: true}
@@ -2095,6 +2096,7 @@ linear_verify_query='query OptioVerify {
 
 fetch_verify_issues() {
   echo '[]' >"$work_dir/verify-issues.json"
+  echo '[]' >"$work_dir/verify-notices.json"
   jq -n --arg q "$linear_verify_query" '{query: $q}' >"$work_dir/verify-request.json"
   linear_send "$work_dir/verify-request.json" || return 1
   jq '.data.issues.nodes // []' "$HTTP_BODY" >"$work_dir/verify-issues.json"
@@ -2129,19 +2131,31 @@ build_verify_candidates() {
        # D3 : un critère qui exige le Mac n est pas mesurable depuis le pod ; une fenêtre
        # (« N h après », « N jours après ») se compte depuis le commentaire du triage.
        | ($i.description // "") as $criterion
-       | select($criterion | test("(exige|depuis|sur) (le|un) Mac([^A-Za-z]|$)") | not)
        | ([$criterion | match("([0-9]+) ?(h|heures?|jours?) apr(e|è)s"; "g")
            | (.captures[0].string | tonumber)
              * (if (.captures[1].string | startswith("j")) then 86400 else 3600 end)]
           | max // 0) as $wait
        | ([($i.comments.nodes // [])[] | select((.body // "") | contains($reste))
            | (.createdAt // "") | epoch | select(. != null)] | max) as $since
-       | select($wait == 0 or ($since != null and now - $since >= $wait))
-       | {identifier: $i.identifier, issueId: $i.id, title: ($i.title // ""),
+       | (if ($criterion | test("(exige|depuis|sur) (le|un) Mac([^A-Za-z]|$)"; "i")) then "exige le Mac"
+          elif $wait == 0 or ($since != null and now - $since >= $wait) then null
+          else "délai non échu" end) as $held
+       | {held: $held, noted: any(($i.comments.nodes // [])[]; (.body // "")
+            | contains("optio-dispatch, preuve RUNTIME : pas de tâche (" + ($held // "") + ")")),
+          identifier: $i.identifier, issueId: $i.id, title: ($i.title // ""),
           description: ($i.description // ""), url: ($i.url // ""), prUrl: $pr,
           name: (if ($mine | length) == 0 then $name else $name + " " + (($mine | length) + 1 | tostring) end),
           repo: "kube-ops", repoUrl: $repo, main: true, model: "text/strong"}]
-    | .[0:$cap]' >"$work_dir/verify-candidates.json"
+    | . as $all
+    | {candidates: ([$all[] | select(.held == null) | del(.held, .noted)] | .[0:$cap]),
+       notices: [$all[] | select(.held != null and (.noted | not))
+         | {identifier, issueId, key: .identifier,
+            body: ("optio-dispatch, preuve RUNTIME : pas de tâche (" + .held + "). "
+              + (if .held == "exige le Mac" then "Mesure à faire sur la voie locale, le ticket reste en Todo."
+                 else "La tâche sera créée à la fin du délai cité par le ticket." end))}]}' \
+    >"$work_dir/verify-selection.json" || return 1
+  jq '.candidates' "$work_dir/verify-selection.json" >"$work_dir/verify-candidates.json"
+  jq '.notices' "$work_dir/verify-selection.json" >"$work_dir/verify-notices.json"
 }
 
 # Verdict d'une tâche de vérification : la dernière ligne OPTIO_VERIF={...} valide de ses journaux.
@@ -2556,7 +2570,7 @@ def sha8($s):
     resumes: [$cand_resumes[] | . as $c | select(.name as $n | ($names | index($n)) == null)
               | {name, identifier, repo, repoUrl, prNumber, prUrl, sha8}],
     closures: $closures[0],
-    notices: ($notices[0] + $rejections + ($stale_notices[0] // [])),
+    notices: ($notices[0] + $rejections + ($stale_notices[0] // []) + $verify_notices[0]),
     retries: [$retryable[] | {id, name, kind, prNumber, sha8, retryCount: .count, ceiling}],
     cancellations: (($stale + ([$cancels[] | select(.id as $i | all($stale[]; .id != $i))]))
                     | map(select(.id as $i | all($closures[0][]; .taskId != $i)))),
@@ -2582,6 +2596,7 @@ JQ
     --slurpfile notices "$work_dir/notices.json" \
     --slurpfile stale_notices "$work_dir/stale-notices.json" \
     --slurpfile verifications "$work_dir/verifications.json" \
+    --slurpfile verify_notices "$work_dir/verify-notices.json" \
     --slurpfile verdicts "$work_dir/verdicts.json" \
     --slurpfile closed_foreign "$work_dir/closed-foreign.json" \
     --argjson resume_places "$resume_places" \
