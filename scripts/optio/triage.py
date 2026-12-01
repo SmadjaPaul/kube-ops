@@ -577,7 +577,7 @@ class Triage:
         if identifier in title_ids:
             return "match", [identifier]
         cited = title_ids | {i.upper() for i in TICKET_ID.findall(str(meta.get("branch") or ""))}
-        if not cited:
+        if not cited and not self.seen(issue, f"preuve illisible {attachment['url']}"):  # no read once said
             cited = {i.upper() for i in CITING_ID.findall(str(self.pr_read(attachment["url"])[1].get("body") or ""))}
         if identifier in cited:
             return "match", sorted(cited)
@@ -604,19 +604,32 @@ class Triage:
         except (TriageError, ValueError):
             return {"prState": "unknown"}
 
-    def closing_proof(self, attachment, identifier, head):
-        """("fixes", merge commit) | ("partial", "") | ("unreadable", HTTP status), for a merged pull request.
+    def closing_proof(self, issue, attachment, head):
+        """(verdict, detail) for a merged pull request: "fixes" (merge commit) closes; "partial" and "private"
+        (404, reason) leave a remainder; "blocked" (reason) is said once; "said" and "transient" write nothing.
 
         PLT-533, fail closed: only a body read on GitHub, on the merge of the head that Optio reports, proves a
-        closure. The Linear « closes » link alone proves nothing (outage, rate limit, private repository)."""
+        closure. The Linear « closes » link alone proves nothing. The Optio API gives no body of a merged pull
+        request (0.26.4, /api/pull-requests lists open ones, /status gives state and head only)."""
+        identifier, url = issue["identifier"], attachment["url"]
         kind = (attachment.get("metadata") or {}).get("linkKind")
         if kind and kind != "closes":
             return "partial", ""
-        status, data = self.pr_read(attachment["url"])
+        private = f"preuve illisible {url} : HTTP 404, dépôt privé ou PR absente, aucun corps par l'API Optio"
+        if self.seen(issue, f"preuve illisible {url}"):  # said once: never read again, the budget stays free
+            return ("private", private) if self.seen(issue, f"merge à vérifier {url}") else ("said", "")
+        if not head:
+            return "blocked", "tête non rapportée par Optio"
+        status, data = self.pr_read(url)
+        if status == 404:
+            return "private", private
+        if status != 200:
+            return "transient", f"HTTP {status}"
         commit = data.get("merge_commit_sha")
-        if (status != 200 or data.get("merged") is not True or not commit
-                or not head or (data.get("head") or {}).get("sha") != head):
-            return "unreadable", status
+        if data.get("merged") is not True or not commit:
+            return "blocked", "GitHub ne confirme pas le merge ou ne donne pas le commit mergé"
+        if (data.get("head") or {}).get("sha") != head:
+            return "blocked", "tête GitHub différente de la tête lue par Optio"
         body = str(data.get("body") or "")
         # "Part of" wins over "closes": the end criterion is still to be checked (PLT-536).
         if re.search(rf"part of[ \t]+\[?{identifier}(?!\d)", body, re.I):
@@ -626,8 +639,10 @@ class Triage:
             return "fixes", clean(commit, 40)
         return "partial", ""
 
-    def seen(self, issue, key):
-        return any(key in c["body"] for c in triage_comments(issue))
+    def seen(self, issue, key, also=""):
+        """A comment of the triage holds the key (…/pull/1 is not …/pull/12) and the text « also »."""
+        return any(re.search(re.escape(key) + r"(?!\d)", c["body"]) and also in c["body"]
+                   for c in triage_comments(issue))
 
     def start(self, issue):
         """A ticket whose task is running leaves the backlog: the board shows the real state (PLT-578)."""
@@ -738,7 +753,7 @@ class Triage:
                 self.log(identifier, f"PR mergée, ticket non soldé par la factory (à contrôler) : {proof}")
                 return wrote
             done = self.state_id(issue, "completed", "Done")
-            verdict, detail = self.closing_proof(attachment, identifier, head)
+            verdict, detail = self.closing_proof(issue, attachment, head)
             if verdict == "fixes" and done:
                 self.comment(issue, f"terminé : {proof}, commit mergé {detail} ; la PR corrige le ticket. "
                              "Ticket passé à Done.")
@@ -747,12 +762,13 @@ class Triage:
                 self.touched.add(identifier)
                 self.log(identifier, f"Done, {proof}")
                 return True
-            if verdict == "unreadable":
-                return self.unreadable_proof(issue, attachment, detail) or wrote
+            if verdict in ("blocked", "said", "transient"):
+                return self.unreadable_proof(issue, attachment, verdict, detail) or wrote
             if self.verifying(tasks, identifier):
                 self.log(identifier, "PR mergée, tâche de vérification RUNTIME en cours ou récente : non remis en Todo")
                 return wrote
-            return self.leave_remainder(issue, attachment, sha, started) or wrote
+            why = detail if verdict == "private" else ""
+            return self.leave_remainder(issue, attachment, sha, started, why) or wrote
         if wrote:
             return True
         retried = self.bounded_retry(issue, started)
@@ -845,20 +861,27 @@ class Triage:
             self.touched.add(identifier)
         return wrote
 
-    def unreadable_proof(self, issue, attachment, status):
-        """PLT-533: no state change without a proof. A 404 (private repository) lasts: it is said once on the
-        ticket. Any other failure is read again at the next pass."""
-        identifier, key = issue["identifier"], f"preuve illisible {attachment['url']}"
-        self.log(identifier, f"PR mergée, preuve illisible sur GitHub (HTTP {status}) : ticket inchangé, "
-                 f"{attachment['url']}")
-        if status != 404 or self.seen(issue, key):
+    def unreadable_proof(self, issue, attachment, verdict, detail):
+        """PLT-533: no state change without a proof. A lasting block is said once on the ticket; a transient
+        GitHub failure is only logged and read again at the next pass."""
+        identifier, url = issue["identifier"], attachment["url"]
+        self.log(identifier, f"PR mergée, preuve illisible ({detail or 'déjà signalée'}) : ticket inchangé, {url}")
+        if verdict != "blocked":
             return False
-        self.comment(issue, f"{key} : PR mergée, corps non lu sur GitHub (HTTP 404, dépôt privé ou PR absente). "
-                     "Ticket inchangé : la clôture reste à contrôler.")
+        self.comment(issue, f"preuve illisible {url} : {detail}. Ticket inchangé, PR non relue : contrôler "
+                     "la clôture à la main.")
         self.counts["noted"] += 1
         return True
 
-    def leave_remainder(self, issue, attachment, sha, started):
+    def release_to_verification(self, issue):
+        """The dispatch verifies only a ticket without wip:*; exec:local when no lane is set (PLT-578)."""
+        for label in nodes(issue.get("labels")):
+            if label["name"] == "wip:optio":
+                self.remove_label(issue, label["id"])
+        if not any(n.startswith("exec:") for n in label_names(issue)):
+            self.add_label(issue, "exec:local")
+
+    def leave_remainder(self, issue, attachment, sha, started, unread=""):
         """A merged pull request that does not close the ticket leaves a remainder: the ticket goes back
         to Todo with a comment, without wip:optio, and the Exec label when none is set (PLT-578).
         The dispatch does not pick it again (the task name exists); the triage and the local lane judge it.
@@ -867,6 +890,16 @@ class Triage:
         key = f"merge à vérifier {attachment['url']}"
         todo = self.state_id(issue, "unstarted", "Todo")
         if not started or not todo:
+            # A return interrupted after the state change (claim still there) is finished here.
+            if "wip:optio" in label_names(issue) and self.seen(issue, key, "Reste : preuve RUNTIME"):
+                self.release_to_verification(issue)
+                return True
+            if unread and not self.seen(issue, key):
+                self.comment(issue, f"{key} : PR mergée (tête {sha}). Reste : preuve RUNTIME du critère de fin "
+                             f"({unread}). Ticket laissé ouvert pour la vérification.")
+                self.release_to_verification(issue)
+                self.counts["noted"] += 1
+                return True
             if not self.seen(issue, key):
                 self.comment(issue, f"{key} : PR mergée (tête {sha}) sans ligne « Fixes » prouvée. "
                              "Ticket laissé ouvert : le critère de fin reste à contrôler.")
@@ -881,19 +914,14 @@ class Triage:
             self.log(identifier, f"reste déjà noté, ticket repris : non remis en Todo, {attachment['url']}")
             return False
         runtime = "RUNTIME" in (issue.get("description") or "")
-        why = ("la PR est « Part of » ou sans ligne « Fixes » prouvée"
+        why = ((unread or "la PR est « Part of » ou sans ligne « Fixes » prouvée")
                + (", et le critère de fin exige une preuve RUNTIME" if runtime else ""))
         if not self.seen(issue, key):
             self.comment(issue, f"{key} : PR mergée (tête {sha}). Reste : preuve RUNTIME du critère de fin "
                          f"({why}). Ticket remis en Todo pour jugement.")
         fields = {"stateId": todo}
         self.update(issue, fields)
-        names = label_names(issue)
-        for label in nodes(issue.get("labels")):
-            if label["name"] == "wip:optio":
-                self.remove_label(issue, label["id"])
-        if not any(n.startswith("exec:") for n in names):
-            self.add_label(issue, "exec:local")
+        self.release_to_verification(issue)
         self.counts["noted"] += 1
         self.counts["released"] += 1
         self.touched.add(identifier)

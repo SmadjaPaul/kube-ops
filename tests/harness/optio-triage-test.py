@@ -48,8 +48,9 @@ def task(identifier, number=1, repo="website"):
 
 
 class World:
-    def __init__(self, issues, tasks=(), prs=None, github=None, closed=()):
+    def __init__(self, issues, tasks=(), prs=None, github=None, closed=(), head="abcdef1234567890"):
         self.issues, self.tasks, self.prs, self.github = issues, list(tasks), prs or {}, github or {}
+        self.head = head
         self.closed = list(closed)  # closed tickets returned by the OptioRecurring query
         self.writes, self.calls = [], []
 
@@ -84,7 +85,7 @@ class World:
         if "/api/pull-requests/status" in url:
             assert method == "GET"
             number = url.rsplit("%2F", 1)[-1]
-            return 200, json.dumps({"prState": self.prs.get(number, "open"), "headSha": "abcdef1234567890"})
+            return 200, json.dumps({"prState": self.prs.get(number, "open"), "headSha": self.head})
         if url.startswith("https://api.github.com/"):
             reply = self.github.get(url.rsplit("/", 1)[-1])
             if reply is None or isinstance(reply, int):
@@ -580,27 +581,74 @@ class TriageTest(unittest.TestCase):
             self.run_pass(world)
             self.assertEqual(expected, self.summary["closed"], body)
 
-    def merged_closes(self, github, comments=()):
-        ticket = issue("PLT-1", state="started", labels=["wip:optio"], attachments={"nodes": [pr("PLT-1")]},
+    @staticmethod
+    def github_reads(world):
+        return sum(url.startswith("https://api.github.com/") for _, url in world.calls)
+
+    def merged_closes(self, github, comments=(), labels=("wip:optio",), head="abcdef1234567890"):
+        ticket = issue("PLT-1", state="started", labels=labels, attachments={"nodes": [pr("PLT-1")]},
                        comments={"nodes": list(comments)})
-        world = World([ticket], tasks=[task("PLT-1")], prs={"1": "merged"}, github=github)
+        world = World([ticket], tasks=[task("PLT-1")], prs={"1": "merged"}, github=github, head=head)
         self.run_pass(world)
         return world
 
     def test_unreadable_pull_request_never_closes_nor_moves_the_ticket(self):
-        # PLT-533: the Linear « closes » link alone is not a proof (outage, rate limit, private repository).
+        # PLT-533: the Linear « closes » link alone is not a proof (outage, rate limit).
         for reply in (0, 403, 429, 503):
             self.assertEqual([], self.merged_closes({"1": reply}).writes, reply)
-        first = self.merged_closes({})  # 404, private repository: said once, the ticket stays as it is
-        self.assertEqual(["commentCreate"], self.names(first))
-        body = first.writes[0][1]["input"]["body"]
-        self.assertIn("preuve illisible", body)
-        self.assertEqual([], self.merged_closes({}, [{"body": body, "createdAt": OLD}]).writes)
+
+    def test_private_repository_opens_the_runtime_verification_without_closing(self):
+        world = self.merged_closes({})  # 404: the Optio API gives no body, the verification task judges
+        self.assertEqual(["commentCreate", "issueUpdate", "issueRemoveLabel", "issueAddLabel"], self.names(world))
+        self.assertEqual({"stateId": "PLT-todo"}, world.writes[1][1]["input"])
+        body = world.writes[0][1]["input"]["body"]
+        for text in ("merge à vérifier https://github.com/SmadjaPaul/website/pull/1 ", "Reste : preuve RUNTIME",
+                     "preuve illisible", "HTTP 404"):
+            self.assertIn(text, body)
+        again = self.merged_closes({}, [{"body": body, "createdAt": OLD}], labels=[])
+        self.assertEqual(([], 0), (again.writes, self.github_reads(again)))
+
+    def test_said_unreadable_pull_requests_do_not_starve_the_read_budget(self):
+        tickets = []
+        for n in range(1, 21):
+            link = pr(f"PLT-{n}", number=n)
+            said = {"body": f"optio-triage [x] preuve illisible {link['url']} : HTTP 404", "createdAt": OLD}
+            tickets.append(issue(f"PLT-{n}", state="started", attachments={"nodes": [link]},
+                                 comments={"nodes": [said]}))
+        tickets.append(issue("PLT-99", state="started", priority=4, attachments={"nodes": [pr("PLT-99", number=99)]}))
+        world = World(tickets, tasks=[task(t["identifier"], number=int(t["identifier"][4:])) for t in tickets],
+                      prs={str(n): "merged" for n in (*range(1, 21), 99)}, github={"99": "Fixes PLT-99"})
+        self.run_pass(world)
+        self.assertEqual((1, 1), (self.summary["closed"], self.github_reads(world)))
+
+    def test_other_blocked_proofs_are_said_once(self):
+        for fields in ({"merged": False}, {"merge_commit_sha": None}, {"head": {"sha": "0" * 40}}, {"head": None},
+                       None):
+            github = {"1": {"body": "Fixes PLT-1", **(fields or {})}}
+            head = "abcdef1234567890" if fields is not None else ""  # None: Optio reports no head
+            world = self.merged_closes(github, head=head)
+            self.assertEqual(["commentCreate"], self.names(world), fields)
+            body = world.writes[0][1]["input"]["body"]
+            self.assertIn("preuve illisible", body)
+            again = self.merged_closes(github, [{"body": body, "createdAt": OLD}], head=head)
+            self.assertEqual(([], 0), (again.writes, self.github_reads(again)), fields)
+
+    def test_failed_claim_removal_is_completed_at_the_next_pass(self):
+        link = {"nodes": [pr("PLT-1", kind="contributes")]}
+        said = {"body": "optio-triage [x] merge à vérifier https://github.com/SmadjaPaul/website/pull/1 : "
+                        "Reste : preuve RUNTIME", "createdAt": OLD}
+        ticket = issue("PLT-1", labels=["wip:optio"], attachments=link, comments={"nodes": [said]})
+        world = World([ticket], tasks=[task("PLT-1")], prs={"1": "merged"})
+        self.run_pass(world)
+        self.assertEqual(["issueRemoveLabel", "issueAddLabel"], self.names(world))
+
+    def test_comment_key_of_a_pull_request_does_not_match_a_longer_number(self):
+        said = {"body": "optio-triage [x] preuve illisible https://github.com/SmadjaPaul/website/pull/12 : x",
+                "createdAt": OLD}
+        self.assertEqual(1, self.merged_closes({"1": "Fixes PLT-1"}, [said]).writes.count(
+            ("issueUpdate", {"id": "id-PLT-1", "input": {"stateId": "PLT-done"}})))
 
     def test_proof_is_bound_to_the_merged_commit(self):
-        for fields in ({"merged": False}, {"merge_commit_sha": None}, {"head": {"sha": "0" * 40}}, {"head": None}):
-            world = self.merged_closes({"1": {"body": "Fixes PLT-1", **fields}})
-            self.assertEqual([], world.writes, fields)
         world = self.merged_closes({"1": "Fixes PLT-1"})
         self.assertEqual({"stateId": "PLT-done"}, world.writes[1][1]["input"])
         self.assertIn("commit mergé fedcba9876543210", world.writes[0][1]["input"]["body"])

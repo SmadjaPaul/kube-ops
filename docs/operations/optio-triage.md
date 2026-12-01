@@ -29,8 +29,9 @@ supprime rien, ne merge rien et n'écrit rien dans Optio (requêtes `GET` seulem
      factory l'a livré (la dernière PR mergée est celle d'une tâche Optio du ticket : nom ou `prUrl`), sans assigné
      ni label de blocage. Il passe à Done avec la preuve si la PR le dit : ligne `Fixes` sans `Part of`, lue sur
      GitHub, avec le commit mergé de la tête rapportée par Optio ; le lien Linear « closes » seul ne prouve rien.
-     Corps illisible, PR non confirmée mergée ou autre tête : ticket inchangé (un 404, dépôt privé, est dit une
-     fois : `preuve illisible`).
+     Tête absente, PR non confirmée mergée, commit absent ou autre tête : ticket inchangé, `preuve illisible`
+     dit une fois, PR non relue ensuite (supprimer le commentaire pour relire). Panne GitHub : journal seul.
+     404 (dépôt privé) : jamais Done sur ce lien ; retour à la vérification RUNTIME ci-dessous, avec ce motif.
    - Sinon (`Part of`, pas de ligne `Fixes` prouvée) : un commentaire `Reste : preuve RUNTIME du critère de fin`
      une seule fois, ticket remis en Todo, `wip:optio` retiré, label `exec:local` ajouté s'il n'a aucun label
      `exec:*`. Le dispatch ne le reprend pas (le nom de tâche existe) : le triage et la voie locale le jugent.
@@ -139,9 +140,9 @@ Désactiver le travail (`enabled` à faux) ou sa planification dans Optio. Le di
 - Le script merge-able par la factory agit avec la clé Linear et le jeton Optio de ce pod.
 - Le dispatch écarte un ticket qui cite Proxmox ou Talos avec un apply, OpenTofu ou Terraform, même en passant. Le
   triage ne reformule jamais un ticket pour contourner ce filtre.
-- Dépôt privé (lecture anonyme en 404) : le triage ne ferme pas le ticket sur un lien « closes ». Le dispatch
-  (`fixes_proven` de `dispatch.sh`, tâches sans PR détectée) accepte encore ce lien seul, et l'intégration GitHub
-  de Linear ferme sur `Fixes`.
+- Dépôt privé (lecture anonyme en 404, et l'API Optio 0.26.4 ne rend pas le corps d'une PR mergée) : le triage ne
+  ferme pas le ticket sur un lien « closes ». Le dispatch (`fixes_proven` de `dispatch.sh`, tâches sans PR
+  détectée) accepte encore ce lien seul, et l'intégration GitHub de Linear ferme sur `Fixes`.
 - Aucun statut « Verifying » dans Linear : un ticket mergé sans preuve RUNTIME revient une fois en Todo, car la
   requête de vérification du dispatch ne lit que Backlog et Todo.
 
