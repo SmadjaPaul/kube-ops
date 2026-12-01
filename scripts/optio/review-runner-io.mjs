@@ -15,7 +15,7 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { signEnvelope } from "./role-envelope.mjs";
-import { mergeRegistry, reviewScope } from "./review-runner-lib.mjs";
+import { mergeRegistry, reviewScope, reviewableRepos } from "./review-runner-lib.mjs";
 
 export class MissingSecret extends Error {}
 
@@ -168,7 +168,7 @@ export function buildDeps(env = process.env) {
     return made.token;
   };
   const readToken = (repo) => token(repo, { pull_requests: "read", contents: "read", metadata: "read", checks: "read" });
-  const reviewable = release.repos.filter((entry) => entry.factory_merge === "policy").map((entry) => `${release.owner}/${entry.name}`);
+  const reviewable = reviewableRepos(release, policy);
 
   async function loadPr(repo, number) {
     const t = await readToken(repo);

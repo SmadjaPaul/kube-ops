@@ -179,4 +179,11 @@ assert.equal(planReviews({ ...planBase, candidates: [human], policy: { ...policy
 const e1 = { ...entry, expires_at: "2026-12-01T06:20:00Z" };
 const merged = mergeRegistry([{ ...entry, pr: 9, expires_at: "2026-12-01T00:00:00Z" }, { ...entry, pr: 2 }, { ...e1, review_task_id: "ancien" }], e1, NOW);
 assert.deepEqual(merged.map((e) => e.pr + ":" + e.review_task_id), ["2:" + entry.review_task_id, "1:" + entry.review_task_id]);
-console.log("REVIEW_RUNNER_CYCLE=PASS cases=22");
+// Dépôts relus : policy ET scope_repos (App installée) ; sans scope_repos, aucun dépôt (échec fermé).
+const { reviewableRepos } = await import("../../scripts/optio/review-runner-lib.mjs");
+assert.deepEqual(reviewableRepos(release, policy).sort(), ["SmadjaPaul/agent-harness", "SmadjaPaul/kube-ops"]);
+assert.deepEqual(reviewableRepos(release, { ...policy, scope_repos: undefined }), []);
+assert.deepEqual(reviewableRepos(release, { ...policy, scope_repos: [] }), []);
+assert.deepEqual(reviewableRepos(release, { ...policy, scope_repos: ["website", "inconnu"] }), []);
+assert.deepEqual(reviewableRepos(release, { ...policy, scope_repos: ["Kube-Ops"] }), ["SmadjaPaul/kube-ops"]);
+console.log("REVIEW_RUNNER_CYCLE=PASS cases=26");
