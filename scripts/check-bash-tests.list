@@ -118,3 +118,7 @@ tests/harness/optio-review-isolation-test.sh
 tests/harness/optio-review-job-test.sh
 tests/harness/optio-review-manifests-test.sh
 tests/harness/optio-review-runner-test.sh
+# PLT-664 : le top 5 du bruit d'alertes (KubeJobFailed, InfoInhibitor,
+# ArgoCDOrphanedResourcesPresent, KubeJobNotCompleted, KubePdbNotEnoughHealthyPods)
+# : regles du chart remplacees par des regles du depot, retenues des CronJob.
+tests/harness/plt-664-alert-noise-contract-test.sh
