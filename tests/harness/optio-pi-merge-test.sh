@@ -16,8 +16,8 @@ grep -qx 'tests/harness/optio-pi-merge-test.sh' "$repo_root/scripts/check-bash-t
   fail "reason=not_listed_ci"
 # Aucun contournement : ni --admin, ni bypass, hors commentaires.
 if grep -vE '^[[:space:]]*#' "$script" | grep -qiE -- '--admin|bypass'; then fail "reason=bypass_in_script"; fi
-# Politique livrée : aucun relecteur autorisé tant que la seconde identité n'existe pas.
-jq -e '.reviewers == [] and .workers == ["homelab-optio-factory[bot]"] and .scope_repos == ["kube-ops", "agent-harness"]
+# Politique livrée : seul relecteur autorisé = l'App relecteur (lot 5c) ; le merge reste désactivé (apply:false).
+jq -e '.reviewers == ["homelab-optio-reviewer[bot]"] and .workers == ["homelab-optio-factory[bot]"] and .scope_repos == ["kube-ops", "agent-harness"]
   and ([.required_checks["agent-harness"][].context] == ["validate", "policy-check", "gitleaks", "semgrep", "osv-scanner", "harness-score"])
   and .apply == false' \
   "$repo_root/scripts/optio/pi-merge-policy.json" >/dev/null || fail "reason=shipped_policy"
@@ -155,7 +155,8 @@ run review-dismissed 1 'review_not_approved'
 reset; reviews_are "$(review "$rev" APPROVED "$H" "$(verdict)")" "$(review SmadjaPaul CHANGES_REQUESTED "$OLD" non 2)"
 run owner-veto 1 'owner_changes_requested'
 reset
-POLICY="$repo_root/scripts/optio/pi-merge-policy.json" run shipped-policy 1 'no_independent_reviewer'
+# Politique livrée : relecteur déclaré (lot 5c) mais apply:false, donc aucune fusion possible.
+POLICY="$repo_root/scripts/optio/pi-merge-policy.json" run shipped-policy 0 '"apply_allowed":false'
 jq --arg bot "$bot" '.reviewers = [$bot]' "$policy" >"$tmp/bad-policy.json"
 reset; POLICY="$tmp/bad-policy.json" run overlapping-identities 2 'invalid_input'
 

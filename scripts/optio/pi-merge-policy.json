@@ -5,7 +5,7 @@
   "branch_prefix": "optio/",
   "merge_method": "squash",
   "workers": ["homelab-optio-factory[bot]"],
-  "reviewers": [],
+  "reviewers": ["homelab-optio-reviewer[bot]"],
   "scope_repos": ["kube-ops", "agent-harness"],
   "required_checks": {
     "agent-harness": [

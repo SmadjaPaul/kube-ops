@@ -2,8 +2,9 @@
 # tourne). Jeton Kubernetes projeté explicitement (aucun montage automatique), une heure au
 # plus, pour le seul Role review-runner de factory-review. ndots:1 : noms résolus tels quels, comme
 # l'exigent les règles DNS exactes de la CiliumNetworkPolicy. Les scripts viennent d'un commit épinglé
-# du dépôt public (RUNNER_COMMIT), jamais d'une branche. Aucun Secret monté : la clé de l'App relecteur et la clé
-# Ed25519 seront montées par la PR d'activation (lot 5c) ; d'ici là, `run` (câblé au lot 5b) refuse (code 3).
+# du dépôt public (RUNNER_COMMIT), jamais d'une branche. Lot 5c : RUNNER_COMMIT = merge de #2298 (lot 5b) et
+# Secrets montés (clé de l'App relecteur, clé Ed25519), créés par Paul. Toujours suspendu : `suspend: false` est
+# une PR d'activation séparée, après confirmation des Secrets et un canari de revue relu. Sans Secret, le pod ne démarre pas.
 # Image : pi.image de scripts/optio/pi-release.json (aucun nouveau runtime), vérifiée par le test.
 apiVersion: batch/v1
 kind: CronJob
@@ -52,6 +53,12 @@ spec:
                   - configMap:
                       name: kube-root-ca.crt
                       items: [{key: ca.crt, path: ca.crt}]
+            # Secrets créés par Paul (owner-reviewer-app.sh), jamais par Argo ni par un agent. 0440 + fsGroup :
+            # lisibles par le seul compte du runner. Montés dans le conteneur runner uniquement.
+            - name: github-app
+              secret: {secretName: factory-review-github-app, defaultMode: 288}
+            - name: role-key
+              secret: {secretName: factory-review-role-key, defaultMode: 288}
             - name: work
               emptyDir: {sizeLimit: 1Gi}
             - name: tmp
@@ -60,7 +67,7 @@ spec:
             - name: fetch-scripts
               image: ghcr.io/smadjapaul/factory-optio-pi@sha256:1364fd0b334d414849e9bd8114300d8a846af18d98eca9c0dc1d66f7e3668ff0
               # Commit épinglé, jamais une branche : un merge sur main ne s'exécute pas avec les clés du runner
-              # avant qu'une PR ne déplace cette épingle. Le lot 5c la place sur un commit qui contient le runner câblé (5b).
+              # avant qu'une PR ne déplace cette épingle. Le lot 5c l'a placée sur le commit de merge du runner câblé (5b).
               command:
                 - sh
                 - -c
@@ -71,7 +78,7 @@ spec:
                   test "$(git rev-parse HEAD)" = "$RUNNER_COMMIT"
               env:
                 - {name: HOME, value: /tmp}
-                - {name: RUNNER_COMMIT, value: "7d9b62401628d0a3aae17fcdb19ea311d0be968b"}
+                - {name: RUNNER_COMMIT, value: "13ea22798219f469a556e810ef2562e388473de1"}
               securityContext: &csc
                 allowPrivilegeEscalation: false
                 readOnlyRootFilesystem: true
@@ -95,5 +102,7 @@ spec:
                 limits: {cpu: "1", memory: 512Mi}
               volumeMounts:
                 - {name: kube-api, mountPath: /var/run/secrets/factory-review/kubernetes, readOnly: true}
+                - {name: github-app, mountPath: /var/run/secrets/factory-review/github-app, readOnly: true}
+                - {name: role-key, mountPath: /var/run/secrets/factory-review/role-key, readOnly: true}
                 - {name: work, mountPath: /work, readOnly: true}
                 - {name: tmp, mountPath: /tmp}
