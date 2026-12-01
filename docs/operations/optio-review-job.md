@@ -126,7 +126,7 @@ Décisions de `scripts/optio/review-runner.mjs`, toutes sans réseau et testées
 
 ## Gestes du propriétaire pour activer (dans l'ordre)
 
-Aucune PR ne crée de Secret ni n'active rien. Les namespaces n'existent qu'après le premier merge
+Les lots 1 à 4 n'activent ni namespace de revue ni Job. Le lot 4 génère la clé côté Agentgateway ; le Secret de revue dans `factory-review` reste dormant. Les namespaces de revue n'existent qu'après le premier merge
 d'activation : les Secrets se créent donc entre deux merges.
 
 1. **Merger** les PR de l'option B (lots 1 à 4) et la PR d'activation 5a : chemin
@@ -159,7 +159,10 @@ d'activation : les Secrets se créent donc entre deux merges.
    `compile-optio-manifest.mjs --review-keys`, côté agent-harness, identifiant `review-runner-1`) par une PR
    agent ; la clé privée n'existe que dans ce Secret.
 4. **Clé Agentgateway des revues :** aucun geste manuel. Elle est générée dans le cluster par le lot 4
-   (générateur `llm-factory-review`, comme `optio-pi-key.yaml`) ; geste : merger cette PR.
+   (générateur `llm-factory-review`, comme `optio-pi-key.yaml`). Clé `review-pi` : `text/strong` seul,
+   budget 10 000 000 jetons/24 h, `Block`, aucun modèle payant ; accès entrant depuis `factory-review`
+   seulement. Vagues Argo : générateur -6, ExternalSecret -5, Deployment 0. Le Secret de revue
+   `factory-review-llm` est créé dans le namespace lors de l'activation 5a. Geste : merger cette PR.
 5. **Vérifier**, en lecture seule : les deux Secrets existent dans `factory-review-control` et aucun dans
    `factory-review` hors `factory-review-llm` (`kubectl -n factory-review get secrets` : un seul).
 6. **Merger** la PR d'activation 5b : relecteur ajouté à `reviewers` dans `pi-merge-policy.json`, Secrets

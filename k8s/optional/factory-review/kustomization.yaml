@@ -1,10 +1,12 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
-# PLT-676 (option B) : revues Pi hors d'Optio. Dormant : hors de tout ApplicationSet, aucun Secret
-# créé ici. Activation par une PR de Paul (docs/operations/optio-review-job.md, lot 5).
+# PLT-676 (option B) : revues Pi hors d'Optio. Dormant : hors de tout ApplicationSet. Seul Secret : la
+# clé Agentgateway des revues, copiée par un ExternalSecret (lot 4), jamais écrite à la main.
+# Activation par une PR de Paul (docs/operations/optio-review-job.md, lot 5).
 resources:
   - namespaces.yaml
   - serviceaccounts.yaml
   - review-runner-rbac.yaml
   - networkpolicy.yaml
   - review-runner-cronjob.yaml
+  - externalsecret.yaml
