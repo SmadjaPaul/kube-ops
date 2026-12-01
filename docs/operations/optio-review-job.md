@@ -3,7 +3,8 @@
 Option retenue pour isoler les revues Pi (étude : `docs/operations/optio-pi-isolation.md`, PR #2246). Chaque
 revue tourne dans un Job neuf du namespace `factory-review`. Le pod a un seul conteneur, sans jeton
 Kubernetes ni GitHub et sans volume partagé ; il lit un paquet en lecture seule, lié au SHA. Le tout reste
-désactivé : aucun appelant, aucun manifeste synchronisé par Argo, aucun secret créé.
+désactivé : Argo synchronise les manifestes (lot 5a), le CronJob est suspendu, aucun secret n'est créé à la
+main et `run` n'est pas câblé.
 
 ## Deux namespaces
 
@@ -22,7 +23,9 @@ désactivé : aucun appelant, aucun manifeste synchronisé par Argo, aucun secre
 | 2b | CronJob `review-runner` suspendu (jeton projeté explicite, `ndots: 1`), décisions du runner testées (`scripts/optio/review-runner.mjs` : choix des PR, relecture du paquet, preuve du Job, publication) ; `run` refuse tant que l'enchaînement n'est pas câblé | cette PR |
 | 3 | agent-harness : entrée `review-job.mjs` du rôle `pr-reviewer` dans l'image Pi existante (lit `/work`, écrit une ligne `FACTORY_REVIEW_VERDICT`) | agent-harness, lot PLT-672 |
 | 4 | clé Agentgateway des revues (générée dans le cluster, comme `optio-pi-key.yaml`) et entrée d'Agentgateway depuis `factory-review` | PR agentgateway, merge de Paul |
-| 5 | enchaînement réel de `run` (jetons, API), Secrets montés, admission, projet Argo ; puis activation | PR, gestes et merge de Paul |
+| 5a | projet Argo `factory-review`, ApplicationSet, admission des Jobs ; CronJob suspendu (PLT-683) | merge de Paul |
+| 5 (reste) | enchaînement réel de `run` (jetons, API, signature) et épingle `RUNNER_COMMIT` | à faire, PR agent |
+| 5b | Secrets montés, relecteur dans `reviewers`, `suspend: false` | PR, gestes et merge de Paul |
 
 ## Job d'une revue (lot 1)
 
@@ -62,11 +65,13 @@ cette base.
   Seule valeur lue d'un Secret : la clé Agentgateway des revues (`factory-review-llm`).
 
 Tests : `tests/harness/optio-review-job-test.sh` (Job et paquet) et `tests/harness/optio-review-manifests-test.sh`
-(manifestes dormants), hors réseau.
+(manifestes, projet et références), hors réseau.
 
-## Manifestes dormants (lot 2)
+## Manifestes (lots 2 et 5a)
 
-`k8s/optional/factory-review/` n'est visé par aucun ApplicationSet (le test le vérifie) :
+`k8s/optional/factory-review/` est synchronisé par le seul ApplicationSet `factory-review`
+(`k8s/bootstrap/argocd-root/`), dans l'AppProject du même nom : deux destinations, types en liste fermée,
+aucun Secret. Le test refuse toute autre référence au dossier et aux namespaces.
 
 - deux namespaces, Pod Security `restricted` (enforce, audit, warn) ;
 - ServiceAccounts `review-job` et `review-runner`, `automountServiceAccountToken: false` ; le CronJob du
@@ -116,13 +121,13 @@ Décisions de `scripts/optio/review-runner.mjs`, toutes sans réseau et testées
   signée sur toute tâche Pi, que `dispatch.sh` ne produit pas, et la clé du runner pourrait signer des tâches
   Optio.
 
-- Admission : le Role du runner peut créer n'importe quel Job dans `factory-review`. Pod Security
-  `restricted` borne les privilèges, mais pas l'image, le ServiceAccount ni les volumes. Avant activation,
-  une ValidatingAdmissionPolicy (ou une règle Kyverno en Deny) limite les Jobs de ce namespace à l'image
-  `pi.image`, au ServiceAccount `review-job`, sans jeton, aux volumes ConfigMap `review-bundle-*` et
-  `emptyDir`, et à la seule variable lue du Secret `factory-review-llm`.
-- Projet Argo : le projet des applications accepte des destinations « * ». L'Application qui portera ce
-  dossier doit vivre dans un projet limité aux namespaces `factory-review` et `factory-review-control`.
+- Admission (livrée au lot 5a) : le Role du runner peut créer n'importe quel Job dans `factory-review`. La
+  ValidatingAdmissionPolicy `factory-review-job-guard` (Deny, `failurePolicy: Fail`, projet `infrastructure`)
+  n'admet qu'un conteneur à l'image `pi.image` et à la commande `review-job.mjs` (sans `args`, `lifecycle` ni
+  sonde), le ServiceAccount `review-job` sans jeton, les volumes ConfigMap `review-bundle-*` et `emptyDir`,
+  et la seule variable lue du Secret `factory-review-llm`. Un changement de `pi.image` la met à jour.
+- Projet Argo (livré au lot 5a) : l'Application vit dans le projet `factory-review`, limité aux namespaces
+  `factory-review` et `factory-review-control`.
 
 ## Gestes du propriétaire pour activer (dans l'ordre)
 

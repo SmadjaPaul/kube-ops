@@ -143,4 +143,54 @@ jq -e '.metadata.annotations["factory.review/bundle-sha256"] == "d35043d24e315b1
   fail "case=shared-vector out=$(jq -c '.metadata.annotations' "$tmp/v.json")"
 cases=$((cases + 1))
 
+# Admission des Jobs (lot 5a) : le rendu passe, toute dérive est refusée. Évaluation CEL hors cluster
+# par kyverno (même politique que celle appliquée au cluster ; le binding est contrôlé à part).
+for tool in kyverno yq; do
+  command -v "$tool" >/dev/null || { echo "OPTIO_REVIEW_JOB=BLOCKED reason=${tool}_required"; exit 2; }
+done
+vap="$repo_root/k8s/infrastructure/security/optio-agents/review-job-admission.yaml"
+yq 'select(.kind == "ValidatingAdmissionPolicy")' "$vap" >"$tmp/vap.yaml"
+yq -o=json 'select(.kind == "ValidatingAdmissionPolicyBinding")' "$vap" | jq -e '.spec == {policyName: "factory-review-job-guard",
+  validationActions: ["Deny"], matchResources: {namespaceSelector: {matchLabels: {"kubernetes.io/metadata.name": "factory-review"}}}}' \
+  >/dev/null || fail "case=admission-binding"
+yq -e '.spec.failurePolicy == "Fail"' "$tmp/vap.yaml" >/dev/null || fail "case=admission-fail-closed"
+grep -qF "'$image'" "$tmp/vap.yaml" || fail "case=admission-image-not-pi-release"
+cases=$((cases + 3))
+render admission-base 0 --envelope "$(envelope)"
+cp "$tmp/job.json" "$tmp/base.json"
+admit() { # admit <cas> <pass|fail> <filtre jq appliqué au rendu>
+  jq "$3" "$tmp/base.json" >"$tmp/admit.json" || fail "case=$1 jq"
+  kyverno apply "$tmp/vap.yaml" --resource "$tmp/admit.json" --remove-color >"$tmp/admit.log" 2>&1 || true
+  local summary
+  summary=$(grep -E '^pass: [0-9]+' "$tmp/admit.log" || true)
+  case "$2" in
+    pass) [[ $summary =~ ^pass:\ [1-9][0-9]*,\ fail:\ 0,\ warn:\ 0,\ error:\ 0, ]] ;;
+    fail) [[ $summary =~ fail:\ [1-9][0-9]*,\ warn:\ 0,\ error:\ 0, ]] ;;
+  esac || fail "case=$1 want=$2 got=$(tr '\n' ' ' <"$tmp/admit.log")"
+  cases=$((cases + 1))
+}
+P='.spec.template.spec'
+C='.spec.template.spec.containers[0]'
+admit admission-render pass '.'
+admit admission-image fail "$C.image = \"docker.io/library/alpine:3\""
+admit admission-sidecar fail "$P.containers += [$P.containers[0] + {name: \"x\"}]"
+admit admission-init fail "$P.initContainers = [$C]"
+admit admission-command fail "$C.command = [\"sh\"]"
+admit admission-no-command fail "del($C.command)"
+admit admission-args fail "$C.args = [\"x\"]"
+admit admission-lifecycle fail "$C.lifecycle = {postStart: {exec: {command: [\"sh\"]}}}"
+admit admission-probe fail "$C.livenessProbe = {exec: {command: [\"sh\"]}}"
+admit admission-sa fail "$P.serviceAccountName = \"default\""
+admit admission-no-sa fail "del($P.serviceAccountName)"
+admit admission-token fail "$P.automountServiceAccountToken = true"
+admit admission-token-absent fail "del($P.automountServiceAccountToken)"
+admit admission-volume-secret fail "$P.volumes += [{name: \"s\", secret: {secretName: \"factory-review-llm\"}}]"
+admit admission-volume-projected fail "$P.volumes += [{name: \"p\", projected: {sources: [{serviceAccountToken: {path: \"t\"}}]}}]"
+admit admission-volume-configmap fail "$P.volumes[0].configMap.name = \"kube-root-ca.crt\""
+admit admission-env-from fail "$C.envFrom = [{secretRef: {name: \"factory-review-llm\"}}]"
+admit admission-env-other-secret fail "$C.env += [{name: \"X\", valueFrom: {secretKeyRef: {name: \"other\", key: \"FACTORY_REVIEW_AGENTGATEWAY_KEY\"}}}]"
+admit admission-env-other-key fail "$C.env += [{name: \"X\", valueFrom: {secretKeyRef: {name: \"factory-review-llm\", key: \"other\"}}}]"
+admit admission-env-configmap fail "$C.env += [{name: \"X\", valueFrom: {configMapKeyRef: {name: \"x\", key: \"y\"}}}]"
+admit admission-env-field fail "$C.env += [{name: \"X\", valueFrom: {fieldRef: {fieldPath: \"metadata.name\"}}}]"
+
 echo "OPTIO_REVIEW_JOB=PASS cases=$cases"

@@ -10,6 +10,9 @@ resources:
   - applications-project.yaml
   - apps-project.yaml
   - apps-applicationset.yaml
+  # PLT-683 : revues Pi (PLT-676, lot 5a), projet limité à deux namespaces ; runner suspendu.
+  - factory-review-project.yaml
+  - factory-review-applicationset.yaml
   - previews-project.yaml
   - previews-applicationset.yaml
   - previews-guardrails-applicationset.yaml

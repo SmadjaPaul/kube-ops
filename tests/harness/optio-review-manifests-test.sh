@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# PLT-676 : manifestes dormants de l'option B (k8s/optional/factory-review), hors réseau.
+# PLT-676 : manifestes de l'option B (k8s/optional/factory-review), projet Argo et références, hors réseau.
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -79,8 +79,53 @@ dormant_scan() { # dormant_scan <racine> : écrit les références trouvées
     case "$dir/" in "$real"/*) [ -n "$real" ] && printf '%s: lien vers un parent %s\n' "$link" "$real" ;; esac
   done
 }
+# Lot 5a (PLT-683) : le dossier est synchronisé. Les seules références admises hors du dossier sont celles
+# ci-dessous, comparées ligne à ligne (en trop ou en moins : refus) : projet et ApplicationSet dédiés,
+# et admission des Jobs.
+admitted_refs() {
+  local root='./k8s/bootstrap/argocd-root' sec='./k8s/infrastructure/security/optio-agents'
+  local set="$root/factory-review-applicationset.yaml" proj="$root/factory-review-project.yaml"
+  local vap="$sec/review-job-admission.yaml" v
+  for v in factory-review-project.yaml factory-review-applicationset.yaml; do echo "$root/kustomization.yaml: $v"; done
+  for v in factory-review factory-review k8s/optional/factory-review factory-review factory-review factory-review; do
+    echo "$set: $v"
+  done
+  for v in factory-review factory-review factory-review factory-review-control; do echo "$proj: $v"; done
+  for v in factory-review-job-guard factory-review-job-guard factory-review-job-guard factory-review; do echo "$vap: $v"; done
+  yq -r 'select(.kind == "ValidatingAdmissionPolicy") | .spec.validations[] | (.expression, .message)
+    | select(. != null) | select(contains("factory-review")) | sub("\n"; " ")' "$repo_root/${vap#./}" |
+    sed "s|^|$vap: |"
+}
 refs=$(dormant_scan "$repo_root")
-[ -z "$refs" ] || fail "case=dormant refs=$(printf '%s' "$refs" | tr '\n' ' ')"
+diff <(printf '%s\n' "$refs" | LC_ALL=C sort) <(admitted_refs | LC_ALL=C sort) >"$tmp/refs.diff" ||
+  fail "case=admitted-refs diff=$(tr '\n' ' ' <"$tmp/refs.diff")"
+cases=$((cases + 1))
+# Projet limité aux deux namespaces, types en liste fermée, jamais de Secret ni de joker.
+proj="$repo_root/k8s/bootstrap/argocd-root/factory-review-project.yaml"
+appset="$repo_root/k8s/bootstrap/argocd-root/factory-review-applicationset.yaml"
+yq -o=json "$proj" >"$tmp/project.json"
+yq -o=json "$appset" >"$tmp/appset.json"
+jq -e '.spec.sourceRepos == ["https://github.com/SmadjaPaul/kube-ops.git"]
+  and .spec.destinations == [{"namespace": "factory-review", "server": "https://kubernetes.default.svc"},
+                             {"namespace": "factory-review-control", "server": "https://kubernetes.default.svc"}]
+  and .spec.clusterResourceWhitelist == [{"group": "", "kind": "Namespace"}]
+  and ([.spec.namespaceResourceWhitelist[] | .group, .kind] | all(. != "*" and . != "Secret"))
+  and (.spec | has("sourceNamespaces") | not)' "$tmp/project.json" >/dev/null || fail "case=project-bounds"
+jq -e --slurpfile all "$tmp/all.json" '([.spec.clusterResourceWhitelist[], .spec.namespaceResourceWhitelist[] | .kind]) as $ok
+  | [$all[0][].kind] | all(IN($ok[]))' "$tmp/project.json" >/dev/null || fail "case=project-covers-kinds"
+jq -e '.spec.template.spec.project == "factory-review"
+  and [.spec.generators[].git.directories[].path] == ["k8s/optional/factory-review"]
+  and .spec.syncPolicy.preserveResourcesOnDeletion == true' "$tmp/appset.json" >/dev/null || fail "case=appset-bounds"
+cases=$((cases + 3))
+# Lot 5a : le CronJob du runner reste suspendu.
+has '[.[] | select(.kind == "CronJob") | .spec.suspend] == [true]' cronjob-suspended
+# ExternalSecret de revue : jamais de spec.dataFrom (une seule clé nommée, pas d'extraction en bloc).
+# Sans ExternalSecret rendu (avant #2260), la garde est vide ; l'auto-test prouve qu'elle détecte.
+no_data_from='[.[] | select(.kind == "ExternalSecret") | .spec | has("dataFrom")] | any | not'
+has "$no_data_from" external-secret-no-data-from
+if jq -e "$no_data_from" <<<'[{"kind": "ExternalSecret", "spec": {"dataFrom": [{"extract": {"key": "x"}}]}}]' >/dev/null; then
+  fail "case=external-secret-no-data-from-self-test"
+fi
 cases=$((cases + 1))
 # Auto-tests : référence directe, dans docs/, par échappement YAML, par glob.
 mkdir -p "$tmp/fake/k8s/applications/x" "$tmp/fake/docs/zz"

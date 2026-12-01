@@ -1,5 +1,5 @@
-# PLT-676 (option B, lot 2b) : runner des revues Pi. Suspendu et dormant (dossier hors de tout
-# ApplicationSet). Jeton Kubernetes projeté explicitement (aucun montage automatique), une heure au
+# PLT-676 (option B, lot 2b) : runner des revues Pi. Suspendu (synchronisé depuis le lot 5a, rien ne
+# tourne). Jeton Kubernetes projeté explicitement (aucun montage automatique), une heure au
 # plus, pour le seul Role review-runner de factory-review. ndots:1 : noms résolus tels quels, comme
 # l'exigent les règles DNS exactes de la CiliumNetworkPolicy. Les scripts viennent d'un commit épinglé
 # du dépôt public (RUNNER_COMMIT), jamais d'une branche. Aucun Secret monté : la clé de l'App relecteur et la clé
