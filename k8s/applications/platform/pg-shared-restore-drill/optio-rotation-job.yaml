@@ -28,7 +28,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: rotate
-          image: ghcr.io/jonwiggins/optio-api:0.26.4@sha256:31de15bb8cd9d672cec1cac21717b0ef488f3d1c255a0a91b1fd99c695eedc68
+          image: ghcr.io/jonwiggins/optio-api:0.26.9@sha256:5848e948271669166f2640b9205feb3eebaf258504bd97ca9800e902cc2b5058
           workingDir: /app/apps/api
           command: [node, -e]
           args:
