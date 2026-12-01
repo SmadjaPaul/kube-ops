@@ -18,6 +18,9 @@ kro_session_begin() {
   (umask 077 && mkdir -p "$parent/kro-session") && chmod 700 "$parent/kro-session" || return 0
   export KUBECTL_RO_SESSION_DIR="$parent/kro-session"
 }
+# kro_each_ns RESOURCE [ARGS...] = `kro get RESOURCE -A ARGS... -o json`, namespace par namespace,
+# optio exclu (PLT-693, scripts/kro-each-ns.sh) : pour les ressources que seul `view` accorde.
+kro_each_ns() { bash "$KUBE_READ_DIR/kro-each-ns.sh" "$@"; }
 kro() {
   if [[ -n "${KUBECTL_RO_CLUSTER:-}" ]]; then
     bash "${KUBECTL_RO_SCRIPT:-$KUBE_READ_DIR/kubectl-ro.sh}" --cluster "$KUBECTL_RO_CLUSTER" "$@"

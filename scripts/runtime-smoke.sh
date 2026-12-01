@@ -12,7 +12,7 @@ source "$(dirname "$0")/lib/kube-read.sh"
 # a missing CR or missing owner relationship is indeterminate and must not
 # suppress a real smoke failure.
 openclaw_instances='{"items":[]}'
-if ! openclaw_instances="$(kro get openclawinstances.openclaw.rocks -A -o json 2>/dev/null)" ||
+if ! openclaw_instances="$(kro_each_ns openclawinstances.openclaw.rocks 2>/dev/null)" ||
   ! jq -e '.items | type == "array"' >/dev/null <<<"$openclaw_instances"; then
   openclaw_instances='{"items":[]}'
 fi
@@ -73,7 +73,7 @@ emit_row() {
 
 routes="$(kro get httproutes.gateway.networking.k8s.io -A -o json)"
 keda_interceptor_routes='{"items":[]}'
-if ! keda_interceptor_routes="$(kro get interceptorroutes -A -o json 2>/dev/null)" ||
+if ! keda_interceptor_routes="$(kro_each_ns interceptorroutes 2>/dev/null)" ||
   ! jq -e '.items | type == "array"' >/dev/null <<<"$keda_interceptor_routes"; then
   keda_interceptor_routes='{"items":[]}'
 fi

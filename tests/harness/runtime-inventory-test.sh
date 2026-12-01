@@ -58,8 +58,10 @@ case "$*" in
     echo '{"items":[{"status":{"conditions":[{"type":"Programmed","status":"True"}]}}]}' ;;
   "get httproutes.gateway.networking.k8s.io -A -o json")
     echo '{"items":[{"status":{"parents":[{"conditions":[{"type":"Accepted","status":"False"}]}]}}]}' ;;
-  "get pods -A -o json") cat "$INVENTORY_PODS" ;;
-  "get pvc -A -o json") echo '{"items":[{"status":{"phase":"Bound"}},{"status":{"phase":"Pending"}}]}' ;;
+  # PLT-693 : pods et pvc namespace par namespace (kro-each-ns.sh), optio jamais lu.
+  "get namespaces -o json") echo '{"items":[{"metadata":{"name":"media"}},{"metadata":{"name":"optio"}}]}' ;;
+  "get pods -n media -o json") cat "$INVENTORY_PODS" ;;
+  "get pvc -n media -o json") echo '{"items":[{"status":{"phase":"Bound"}},{"status":{"phase":"Pending"}}]}' ;;
   "get externalsecrets.external-secrets.io -A -o json") echo '{"items":[]}' ;;
   "get clusters.postgresql.cnpg.io -A -o json") exit 1 ;;
   *) echo "unexpected kubectl-ro call: $*" >&2; exit 1 ;;
