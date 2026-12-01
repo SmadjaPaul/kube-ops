@@ -91,3 +91,4 @@ tests/harness/plt-664-alert-noise-contract-test.sh
 # est joue par la CI : la correction du flux refuse par Cilium y est prouvee.
 tests/harness/alloy-otlp-ingress-contract-test.sh
 tests/harness/kro-each-ns-test.sh
+tests/harness/factory-cost-report-test.sh
