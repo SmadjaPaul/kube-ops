@@ -6,7 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
-import { runCycle } from "../../scripts/optio/review-runner.mjs";
+import { runCycle, planReviews, reviewJobName, mergeRegistry } from "../../scripts/optio/review-runner.mjs";
 import { signEnvelope } from "../../scripts/optio/role-envelope.mjs";
 
 const root = path.resolve(process.argv[2]);
@@ -63,16 +63,17 @@ function verdict(jobName, envelope) {
   return "début\nFACTORY_REVIEW_VERDICT=" + JSON.stringify(record) + "\nfin\n";
 }
 
-function world({ tamperStore = false, noFinish = false, tamperPod = false, log } = {}) {
-  const calls = { configMaps: 0, jobs: 0, published: [] };
+function world({ tamperStore = false, noFinish = false, tamperPod = false, log, registryFails = false, candidates = [candidate], jobs = [] } = {}) {
+  const calls = { configMaps: 0, jobs: 0, published: [], registry: [] };
   let stored;
   let prepared;
   return { calls, deps: {
     now: () => NOW, release, policy, keys, max: 1,
-    github: { candidates: async () => [candidate], published: async () => [], loadPr: async () => ({ ...candidate, repo: "SmadjaPaul/kube-ops", head_sha: H, merge_base: M }),
+    registry: { record: async (entry) => { if (registryFails) throw new Error("kube registre refuse"); calls.registry.push(entry); } },
+    github: { candidates: async () => candidates, published: async () => [], loadPr: async () => ({ ...candidate, repo: "SmadjaPaul/kube-ops", head_sha: H, merge_base: M }),
       publish: async (repo, number, review) => { calls.published.push({ repo, number, review }); } },
     kube: {
-      listJobs: async () => ({ items: [] }),
+      listJobs: async () => ({ items: jobs }),
       createConfigMap: async (cm) => { calls.configMaps += 1; stored = structuredClone(cm); },
       getConfigMap: async () => { const cm = structuredClone(stored); if (tamperStore) cm.data["pr.diff"] = "autre"; return cm; },
       createJob: async (job) => { calls.jobs += 1; return { metadata: { uid: "u-1", name: job.metadata.name } }; },
@@ -125,4 +126,57 @@ w.deps.github.candidates = async () => [];
 out = await runCycle(w.deps);
 assert.deepEqual(out.reviews, []);
 assert.equal(w.calls.configMaps, 0);
-console.log("REVIEW_RUNNER_CYCLE=PASS cases=7");
+
+// Registre : une entrée au format lu par dispatch.sh, écrite après la publication seulement.
+w = world();
+await runCycle(w.deps);
+assert.equal(w.calls.registry.length, 1);
+const entry = w.calls.registry[0];
+assert.deepEqual(Object.keys(entry).sort(), ["base_sha", "envelope_nonce", "envelope_sha256", "expires_at", "head", "pr", "repo", "review_task_id"]);
+assert.equal(entry.repo, "kube-ops"); assert.equal(entry.pr, 1); assert.equal(entry.head, H); assert.equal(entry.base_sha, M);
+assert.equal(entry.review_task_id, reviewJobName("SmadjaPaul/kube-ops", 1, H));
+assert.match(entry.envelope_sha256, /^[0-9a-f]{64}$/); assert.equal(entry.envelope_nonce, "0123456789abcdef0123456789abcdef");
+assert.equal(entry.expires_at, "2026-12-01T06:20:00Z");
+// Registre en échec : la revue reste publiée, le passage est compté en erreur (code 4).
+w = world({ registryFails: true });
+out = await runCycle(w.deps);
+assert.equal(out.reviews[0].outcome, "error"); assert.match(out.reviews[0].reason, /^registry:/); assert.equal(w.calls.published.length, 1);
+// Pas d'entrée sans publication.
+w = world({ noFinish: true });
+await runCycle(w.deps);
+assert.equal(w.calls.registry.length, 0);
+
+// Déduplication : (a) un Job du même nom existe déjà (même sans étiquettes) : aucune création ni revue.
+w = world({ jobs: [{ metadata: { name: reviewJobName("SmadjaPaul/kube-ops", 1, H), labels: {} } }] });
+out = await runCycle(w.deps);
+assert.deepEqual(out.reviews, []); assert.equal(out.skipped[0].reason, "already_started");
+assert.equal(w.calls.jobs + w.calls.configMaps + w.calls.published.length, 0);
+// (b) deux candidats identiques dans un passage : une seule revue.
+w = world({ candidates: [candidate, { ...candidate }] });
+out = await runCycle(w.deps);
+assert.equal(out.reviews.length, 1); assert.equal(out.skipped[0].reason, "duplicate_candidate"); assert.equal(w.calls.jobs, 1);
+// (c) lancement concurrent : le serveur répond 409 sur le nom déterministe, rien n'est publié ni enregistré.
+w = world();
+w.deps.kube.createJob = async () => { throw new Error("kube POST /apis/batch/v1/namespaces/factory-review/jobs -> 409"); };
+out = await runCycle(w.deps);
+assert.equal(out.reviews[0].outcome, "error"); assert.equal(w.calls.published.length + w.calls.registry.length, 0);
+// (d) nom : même (dépôt, PR, tête) = même nom ; autre tête, PR ou dépôt = autre nom.
+const n0 = reviewJobName("SmadjaPaul/kube-ops", 1, H);
+assert.equal(n0, reviewJobName("smadjapaul/KUBE-OPS", 1, H));
+assert.notEqual(n0, reviewJobName("SmadjaPaul/kube-ops", 2, H));
+assert.notEqual(n0, reviewJobName("SmadjaPaul/kube-ops", 1, "2".repeat(40)));
+assert.notEqual(n0, reviewJobName("SmadjaPaul/agent-harness", 1, H));
+// Revue déjà publiée pour cette tête : écartée même sans Job.
+const planBase = { candidates: [candidate], jobs: { items: [] }, published: [], policy, release };
+assert.equal(planReviews({ ...planBase, published: ["smadjapaul/kube-ops#1@" + H] }).skipped[0].reason, "already_reviewed");
+// Périmètre de revue configuré : auteur et branche de review_scope admis, autres refusés ; workers inchangés.
+const human = { ...candidate, author: "SmadjaPaul", head_ref: "claude/plt-683-canari" };
+assert.equal(planReviews({ ...planBase, candidates: [human] }).reviews.length, 1);
+assert.equal(planReviews({ ...planBase, candidates: [{ ...human, head_ref: "feature/x" }] }).skipped[0].reason, "not_factory_branch");
+assert.equal(planReviews({ ...planBase, candidates: [{ ...human, author: "inconnu" }] }).skipped[0].reason, "not_factory_author");
+assert.equal(planReviews({ ...planBase, candidates: [human], policy: { ...policy, review_scope: undefined } }).skipped[0].reason, "not_factory_author");
+// Fusion du registre : expirées retirées, même (dépôt, PR, tête) remplacée, autres gardées.
+const e1 = { ...entry, expires_at: "2026-12-01T06:20:00Z" };
+const merged = mergeRegistry([{ ...entry, pr: 9, expires_at: "2026-12-01T00:00:00Z" }, { ...entry, pr: 2 }, { ...e1, review_task_id: "ancien" }], e1, NOW);
+assert.deepEqual(merged.map((e) => e.pr + ":" + e.review_task_id), ["2:" + entry.review_task_id, "1:" + entry.review_task_id]);
+console.log("REVIEW_RUNNER_CYCLE=PASS cases=22");

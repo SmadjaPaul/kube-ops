@@ -157,10 +157,14 @@ check "policy cronjob-run : Fail, paramètre CronJob, CREATE de jobs, identité 
   "[\"Fail\",\"batch/v1\",\"CronJob\",[\"CREATE\"],[\"jobs\"],\"request.userInfo.username == 'system:serviceaccount:agent-operator:agent-operator'\"]"
 for frag in 'object.spec.template.spec == params.spec.jobTemplate.spec.template.spec' 'object.spec.manualSelector' \
   'variables.jobAnnotations == variables.cronAnnotations' 'variables.cronLabels.all(k, k in variables.jobLabels' \
-  "matches('^' + params.metadata.name + '-manual-[0-9]{14}\$')"; do
+  "matches('^' + params.metadata.name + '-manual-[0-9]{14}\$')" \
+  'object.spec.parallelism == 1' 'object.spec.completions == 1' \
+  'object.spec.backoffLimit' 'params.spec.jobTemplate.spec.backoffLimit' \
+  'object.spec.activeDeadlineSeconds' 'params.spec.jobTemplate.spec.activeDeadlineSeconds' \
+  'object.spec.ttlSecondsAfterFinished' 'params.spec.jobTemplate.spec.ttlSecondsAfterFinished'; do
   yq -N "$CP | .spec" "$VAP" | grep -qF "$frag" || ko "policy cronjob-run sans contrôle '$frag'"
 done
-ok "policy cronjob-run : pod spec, labels, annotations et manualSelector contrôlés"
+ok "policy cronjob-run : pod spec, labels, annotations, manualSelector, parallelism, completions, reprise et délais contrôlés"
 check "garde : manualRun limité à la création d'un Job nommé <cronjob>-manual-<14 chiffres>" \
   grep -qF "request.operation == 'CREATE' && variables.target == 'batch/jobs' &&" "$VAP"
 check "garde : manualRun utilisé seulement par la règle de namespace et l'exemption de création" \
@@ -169,9 +173,9 @@ cjr_ns=$(cut -d/ -f1 <<<"$pairs" | sort -u)
 for ns in $cjr_ns; do grep -qxF "$ns" <<<"$scope" && ko "namespace run-cronjob aussi dans scope.tsv : $ns"; done
 ok "namespaces run-cronjob hors scope.tsv"
 for p in $pairs; do
-  f=$(grep -rlE "^  name: ${p#*/}\$" k8s/applications k8s/infrastructure | xargs grep -l '^kind: CronJob' 2>/dev/null | head -1 || true)
+  f=$(grep -rlE "^  name: ${p#*/}\$" k8s/applications k8s/infrastructure k8s/optional/factory-review | xargs grep -l '^kind: CronJob' 2>/dev/null | head -1 || true)
   [ -n "$f" ] && yq -N "select(.kind == \"CronJob\" and .metadata.name == \"${p#*/}\") | .metadata.namespace // \"\"" "$f" | grep -qxE "(${p%/*})?" ||
-    ko "CronJob $p absent de Git (k8s/applications, k8s/infrastructure)"
+    ko "CronJob $p absent de Git (k8s/applications, k8s/infrastructure, k8s/optional/factory-review)"
 done
 ok "chaque CronJob de cronjob-run.tsv est déclaré dans Git"
 check "Roles cronjob-run : un par namespace de cronjob-run.tsv" \

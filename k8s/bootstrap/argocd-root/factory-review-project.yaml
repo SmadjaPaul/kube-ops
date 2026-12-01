@@ -1,5 +1,5 @@
 # PLT-683 (PLT-676, lot 5a) : projet des revues Pi, limité à leurs deux namespaces. Le projet
-# `infrastructure` ne les reçoit pas. Liste fermée de types : aucun Secret, Job, Pod ni objet de
+# `infrastructure` ne reçoit que `factory-review-control`, pour le Role de Job manuel d'agent-operator (create jobs seul). Liste fermée de types : aucun Secret, Job, Pod ni objet de
 # cluster hors Namespace. L'admission des Jobs vit dans le projet `infrastructure`
 # (k8s/infrastructure/security/optio-agents/review-job-admission.yaml) : ce projet ne peut pas la modifier.
 apiVersion: argoproj.io/v1alpha1

@@ -46,7 +46,12 @@ has "($pod.containers | length == 1) and $main.image == \"$image\"" image
 has "($pod.initContainers // []) | length == 0" no-init
 # Un pod neuf par revue, jamais relancé, borné dans le temps.
 has '.kind == "Job" and .spec.backoffLimit == 0 and .spec.activeDeadlineSeconds == 1200 and .spec.ttlSecondsAfterFinished == 86400' job
-has ".metadata.name == \"review-7-${H:0:12}-${N:0:8}\" and .metadata.namespace == \"factory-review\"" name
+has ".metadata.name == \"review-7-${H:0:12}-$(printf %s smadjapaul/kube-ops | shasum -a 256 | cut -c1-8)\" and .metadata.namespace == \"factory-review\"" name
+# Verrou de déduplication : le nom ne dépend ni du nonce ni de l'enveloppe, seulement de (dépôt, PR, tête).
+first=$(jq -r .metadata.name "$tmp/job.json")
+render same-name-other-nonce 0 --envelope "$(envelope '"nonce":"fedcba9876543210fedcba9876543210"')"
+[ "$(jq -r .metadata.name "$tmp/job.json")" = "$first" ] || fail "case=name-depends-on-nonce"
+render again 0 --envelope "$(envelope)"
 # Aucun jeton Kubernetes, aucun volume partagé ni secret ni hôte, restrictions de k8s/CLAUDE.md.
 has "$pod.automountServiceAccountToken == false and $pod.serviceAccountName == \"review-job\" and $pod.enableServiceLinks == false" sa
 has "$pod.hostNetwork == false and $pod.hostPID == false and $pod.hostIPC == false" host

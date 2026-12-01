@@ -20,6 +20,8 @@ import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import { verifyEnvelope } from "./role-envelope.mjs";
 import { checkVerdictRecord } from "./review-verdict-check.mjs";
+import { reviewJobName, reviewScope, registryEntry, mergeRegistry, REGISTRY_TTL_S } from "./review-runner-lib.mjs";
+export { reviewJobName, reviewScope, registryEntry, mergeRegistry, REGISTRY_TTL_S };
 
 export const MARKER = "FACTORY_REVIEW_VERDICT=";
 const SHA40 = /^[0-9a-f]{40}$/;
@@ -38,7 +40,9 @@ export function planReviews({ candidates, jobs, published, policy, release, max 
   }
   // Têtes déjà relues : Jobs encore présents, et revues déjà publiées (les Jobs disparaissent après 24 h).
   const done = new Set(published.map((entry) => String(entry).toLowerCase()));
-  const workers = new Set(policy.workers.map((login) => login.toLowerCase()));
+  const scope = reviewScope(policy);
+  const workers = scope.authors;
+  const names = new Set((jobs.items || []).map((job) => job.metadata?.name));
   const repos = new Map(release.repos.map((repo) => [repo.name.toLowerCase(), repo]));
   const owner = release.owner.toLowerCase();
   const started = new Set((jobs.items || []).map((job) => {
@@ -47,20 +51,26 @@ export function planReviews({ candidates, jobs, published, policy, release, max 
   }));
   const chosen = [];
   const skipped = [];
+  const seen = new Set();
   for (const pr of candidates) {
+    const key = String(pr.repo).toLowerCase() + "#" + pr.number + "@" + pr.head_sha;
+    const duplicate = seen.has(key);
+    seen.add(key);
     const [prOwner, name] = String(pr.repo || "").toLowerCase().split("/");
     const why =
       prOwner !== owner || !repos.has(name) ? "unknown_repo"
         : repos.get(name).factory_merge !== "policy" ? "pr_only"
           : !workers.has(String(pr.author || "").toLowerCase()) ? "not_factory_author"
-            : !String(pr.head_ref || "").startsWith(policy.branch_prefix) ? "not_factory_branch"
+            : !scope.prefixes.some((prefix) => String(pr.head_ref || "").startsWith(prefix)) ? "not_factory_branch"
               : String(pr.head_repo || "").toLowerCase() !== String(pr.repo).toLowerCase() ? "fork"
+                : duplicate ? "duplicate_candidate"
                 : pr.state !== "open" ? "not_open"
                   : pr.base_ref !== policy.base ? "wrong_base"
                 : pr.draft !== false ? "draft"
                   : !SHA40.test(String(pr.head_sha || "")) || !SHA40.test(String(pr.merge_base || "")) ? "invalid_sha"
                     : pr.checks_green !== true ? "checks_not_green"
-                      : started.has(pr.number + "@" + pr.head_sha) ? "already_started"
+                      : started.has(pr.number + "@" + pr.head_sha) ||
+                        names.has(reviewJobName(pr.repo, pr.number, pr.head_sha)) ? "already_started"
                         : done.has(String(pr.repo).toLowerCase() + "#" + pr.number + "@" + pr.head_sha) ? "already_reviewed"
                         : null;
     if (why) skipped.push({ repo: pr.repo, number: pr.number, reason: why });
@@ -197,7 +207,7 @@ export function publishDecision({ log, taskMd, keys, now, jobName, expectedUid, 
   return { publish: true, event, commit_id: pr.head_sha, body: "Revue Pi (Job " + jobName + ")\n\n" + lines[0] };
 }
 
-// 5. Un passage. Par PR choisie : paquet, ConfigMap relue, Job créé (UID retenu), attente, preuve, décision,
+// 6. Un passage. Par PR choisie : paquet, ConfigMap relue, Job créé (UID retenu), attente, preuve, décision,
 //    publication. Une erreur sur une PR n'arrête pas les autres ; rien n'est publié sans preuve PROVEN.
 //    `d` : { now(), release, policy, keys, max, github:{candidates(), published(), loadPr(repo,n), publish(repo,n,review)},
 //    kube:{listJobs(), createConfigMap(cm), getConfigMap(name), createJob(job), waitFinished(name)},
@@ -228,6 +238,16 @@ export async function runCycle(d) {
         jobName: expected.metadata.name, expectedUid: uid, mergeBase: choice.merge_base, proof, pr, policyBase: d.policy.base });
       if (!decision.publish) { done("not_published", decision.reason || proof.reasons.join(",") || "no_decision"); continue; }
       await d.github.publish(choice.repo, choice.number, decision);
+      if (decision.event === "APPROVE" && d.registry) {
+        // Après publication seulement. Un échec ici n'annule pas la revue publiée : il est compté en erreur (code 4).
+        try {
+          await d.registry.record(registryEntry({ repo: choice.repo, number: choice.number, head: choice.head,
+            mergeBase: choice.merge_base, jobName: expected.metadata.name, envelope, now: d.now() }));
+        } catch (error) {
+          done("error", "registry: " + String(error.message).slice(0, 160));
+          continue;
+        }
+      }
       done("published:" + decision.event);
     } catch (error) {
       done("error", String(error.message).slice(0, 200));

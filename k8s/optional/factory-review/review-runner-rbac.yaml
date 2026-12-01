@@ -2,7 +2,8 @@
 # (immuables) et les Jobs de revue, lit les pods et leurs journaux. Aucun droit sur les Secrets,
 # aucune suppression ni modification (ttlSecondsAfterFinished nettoie les Jobs). factory-review ne
 # contient qu'un Secret, la clé Agentgateway des revues : un Job créé ici ne peut monter rien d'autre.
-# Aucun droit dans factory-review-control : le runner y lit ses clés par volumes, pas par l'API.
+# Dans factory-review-control, seul droit de l'API : le registre des revues approuvées (ConfigMap factory-review-registry),
+# écrit par ce seul compte ; ses clés se lisent par volumes. Le dispatcher et agent-operator le lisent en lecture seule.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
@@ -31,6 +32,35 @@ roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
   name: review-runner
+subjects:
+  - kind: ServiceAccount
+    name: review-runner
+    namespace: factory-review-control
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: review-runner-registry
+  namespace: factory-review-control
+rules:
+  # create ne se restreint pas par nom ; le runner ne crée que factory-review-registry (contrôlé par le code et son test).
+  - apiGroups: [""]
+    resources: [configmaps]
+    verbs: [create]
+  - apiGroups: [""]
+    resources: [configmaps]
+    resourceNames: [factory-review-registry]
+    verbs: [get, update]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: review-runner-registry
+  namespace: factory-review-control
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: review-runner-registry
 subjects:
   - kind: ServiceAccount
     name: review-runner

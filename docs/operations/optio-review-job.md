@@ -112,6 +112,22 @@ Décisions de `scripts/optio/review-runner.mjs`, toutes sans réseau et testées
 `pi-merge.sh` refait le même contrôle de contrat avant tout merge. `role-envelope.mjs` et
 `review-verdict-check.mjs` sont des copies identiques des fichiers de `main` et de #2251.
 
+## Politique de lancement, qualification et registre (PLT-683)
+
+Un lancement du relecteur (Job manuel `bash scripts/kubectl-rw.sh run-cronjob factory-review-control cronjob/review-runner`, ou passage du CronJob une fois actif) n'est jamais soumis à l'accord de Paul : il est autorisé par cette politique déterministe, vérifiée par du code et des tests.
+
+| Condition | Contrôle |
+|---|---|
+| Périmètre | Dépôts de `pi-release.json` avec `factory_merge: policy`, où l'App relecteur est installée. PR ouverte, prête, base `main`, branche du dépôt lui-même, checks verts. Auteur et branche : les workers et `optio/` de `pi-merge-policy.json`, plus la liste explicite `review_scope` (auteurs, préfixes de branche). `review_scope` n'élargit que la revue ; `pi-merge.sh` exige toujours un worker pour fusionner. |
+| Identité | Job manuel : `agent-operator` seul, via `run-cronjob` (`cronjob-run.tsv`). La VAP `agent-operator-cronjob-run` impose le pod template du CronJob de Git, `parallelism` et `completions` à 1, `backoffLimit`, `activeDeadlineSeconds` et `ttlSecondsAfterFinished` égaux à ceux du CronJob. |
+| Déduplication | Nom du Job déterministe `review-<PR>-<tête12>-<empreinte du dépôt>` : tout second lancement (CronJob ou manuel, même simultané) reçoit 409 du serveur. `planReviews` écarte une PR dont un Job du même nom ou de mêmes étiquettes existe, ou dont la revue est déjà publiée pour cette tête ; `concurrencyPolicy: Forbid` couvre le CronJob ; un doublon de candidat dans un passage est écarté. |
+| Preuve | Aucune revue publiée sans `PROVEN` (Job et pod du Job créé par ce runner, spécification identique au rendu) et sans enveloppe signée relue. |
+| Trace | La sortie du Job (JSON : revues, outcomes, ignorées) est citée dans le ticket Linear. |
+
+**Qualification du relecteur** (cette étape) : le relecteur est qualifié sur une PR existante admise par `review_scope`, même non créée par la Factory. Elle prouve l'App, les Secrets, la clé de l'enveloppe, le Job isolé, la preuve et la publication. Le **cycle complet Factory** (worker Optio ouvre la PR, relecteur, `pi-merge.sh`, merge) relève de PLT-641 et du dispatcher ; `review_scope` se réduit alors aux workers.
+
+**Registre** : après publication d'une revue `APPROVE`, le runner (ServiceAccount `review-runner`, seul droit d'écriture, hors de portée du worker et d'`agent-operator`) ajoute une entrée à la ConfigMap `factory-review-registry` de `factory-review-control`, clé `registry.json` : tableau d'objets `{repo, pr, head, base_sha, review_task_id, envelope_sha256, envelope_nonce, expires_at}`, tous champs obligatoires, `repo` en nom court, `expires_at` en UTC `...Z` (6 h). Les entrées expirées sont retirées à chaque écriture. Le dispatcher lit via `kubectl-ro` (`dispatch.sh --pi-merge-registry FILE`). Si l'écriture échoue après publication, le passage sort en code 4 et la revue reste publiée sans entrée ; la PR est ensuite écartée (`already_reviewed`), l'entrée n'est pas réécrite et la tête n'est pas fusionnable par le dispatcher (échec fermé) jusqu'à un nouveau push. Le côté lecteur (`dispatch.sh --pi-merge-registry`) est livré par le couloir 5 (PLT-641), hors de cette PR.
+
 ## Préalables à l'activation (lot 5)
 
 - Release de l'image Pi avec la clé publique du runner : sans elle, `review-job.mjs` s'arrête
@@ -174,8 +190,8 @@ d'activation : les Secrets se créent donc entre deux merges.
 6. **Merger** la PR 5c : relecteur ajouté à `reviewers` dans `pi-merge-policy.json`, Secrets montés dans le
    CronJob (clés attendues : `app-id`, `private-key.pem` ; `kid`, `private-key.pem`), `RUNNER_COMMIT` épinglé.
    Le CronJob reste suspendu. Les Secrets sont créés avant ce merge (sinon le pod ne démarre pas, sans effet).
-7. **Activer** (lot 5d, PR séparée) : `suspend: false` après confirmation de Paul que les Secrets existent et
-   qu'un canari de revue a été relu. `"apply": false` reste en place dans `pi-merge-policy.json` jusqu'à la
+7. **Activer** (lot 5d, PR séparée) : `suspend: false` quand les Secrets existent (vérifié à l'étape 5) et
+   qu'un canari de revue a été relu (qualification ci-dessus). `"apply": false` reste en place dans `pi-merge-policy.json` jusqu'à la
    preuve RUNTIME de ce canari ; sa levée est un dernier merge de Paul.
 
 ## Retour arrière
