@@ -1,0 +1,53 @@
+# PLT-607: Agentgateway key of the `optio-frontier` consumer (Optio tasks labelled agent:opus, the only
+# paid pay-as-you-go model `code/frontier`), generated inside the cluster like optio-key.yaml
+# (D-2026-11-20-04, class T4: disposable, not backed up). Never in Doppler, never in Git.
+# Source named `llm-optio--frontier` (store k8s-agentgateway, prefix `llm-` + consumer namespace optio,
+# suffix --frontier, eso-k8s-store-guard).
+#   - the gateway reads it through `envFrom` (resources.yaml) and checks it in config.yaml
+#     (strict, allowedModels code/frontier and text/strong, budgets 0.80 USD / 24 h, 1.10 USD / 7 d and
+#     50 000 000 tokens / 24 h, Block): a budget that trips blocks the agent:opus tasks only, never the
+#     keys `optio`, `optio-pi`;
+#   - the copy in namespace optio is the ExternalSecret `optio-llm-frontier`
+#     (k8s/applications/platform/optio/externalsecrets.yaml), written into Optio by optio-secret-sync.
+# Revert: remove this file, its line in kustomization.yaml, the key block in config.yaml, the envFrom
+# entry and the Role line, and give `code/frontier` back to the key `optio` (Secret is orphaned,
+# delete by hand).
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata:
+  name: llm-optio--frontier
+  namespace: agentgateway
+  annotations:
+    # Before the ExternalSecret (wave -5) that resolves it, so that Argo never waits on an
+    # ExternalSecret whose generator does not exist yet.
+    argocd.argoproj.io/sync-wave: "-6"
+spec:
+  length: 48
+  digits: 10
+  symbols: 0
+  allowRepeat: true
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: llm-optio--frontier
+  namespace: agentgateway
+  annotations:
+    kube-ops.io/secret-class: T4
+    kube-ops.io/not-data-key: "bearer token of an internal LLM consumer, encrypts no persisted data"
+    argocd.argoproj.io/sync-wave: "-5"
+spec:
+  refreshPolicy: CreatedOnce
+  target:
+    name: llm-optio--frontier
+    creationPolicy: Orphan
+    template:
+      engineVersion: v2
+      data:
+        OPTIO_FRONTIER_AGENTGATEWAY_KEY: "{{ .password }}"
+  dataFrom:
+    - sourceRef:
+        generatorRef:
+          apiVersion: generators.external-secrets.io/v1alpha1
+          kind: Password
+          name: llm-optio--frontier

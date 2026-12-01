@@ -29,12 +29,16 @@ Exploitation générale : `docs/operations/optio.md`.
 
 | Alias | Fournisseur | Usage |
 |---|---|---|
-| `text/strong` | MiniMax (format Anthropic Messages) | tickets mécaniques, repli du builder |
-| `code/frontier` | API Claude (Anthropic) | revue de PR, tickets `model:frontier` |
+| `text/strong` | MiniMax (format Anthropic Messages) | défaut : tickets, revue de PR, repli du builder |
+| `code/frontier` | API Claude (Anthropic) | tickets `agent:opus` (`scripts/optio/dispatch.sh`) |
 
 L'alias est choisi **par exécution** ; chaque exécution tourne avec une fenêtre de contexte de **200k tokens**.
-La clé `optio` de l'Agentgateway n'accepte que ces deux alias (budgets 1 000 000 000 tokens et 2 USD / 24 h, `Block` ; le budget en dollars ne compte que `code/frontier`,
-mais son dépassement bloque la clé entière).
+La clé `optio` de l'Agentgateway n'accepte que `text/strong` (budget 1 000 000 000 tokens / 24 h, `Block`). PLT-607 : `code/frontier` passe par la clé dédiée
+`optio-frontier` (0,80 USD / 24 h, 1,10 USD / 7 j et 50 000 000 tokens / 24 h, `Block`) ; un dépassement ne bloque que les
+tâches authentifiées avec cette clé. La clé est copiée dans le namespace optio (`optio-llm-frontier`), puis écrite par
+`optio-secret-sync` dans la ligne privée `ANTHROPIC_CUSTOM_HEADERS`. Optio ne l'injecte dans aucun travail qui ne la nomme pas
+dans `podSecrets`. Le dispatcher ne la choisit pas encore : les tickets `agent:opus` attendent. Détail :
+[optio-gateway.md](../../../../docs/operations/optio-gateway.md).
 
 ## À re-vérifier à chaque montée de version
 

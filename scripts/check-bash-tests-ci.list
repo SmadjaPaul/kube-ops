@@ -48,6 +48,7 @@ tests/harness/longhorn-tier-restore-runbook-test.sh
 tests/harness/fleet-mysql-backup-precheck-test.sh
 tests/harness/backup-audit-contract-test.sh
 tests/harness/agentgateway-cost-catalog-test.sh
+tests/harness/agentgateway-budgets-test.sh
 tests/harness/invoice-backup-test.sh
 # PLT-692 : le drill de restauration MySQL d'invoice-ninja doit importer le dump
 # dans la version du serveur de production ; le contrat refuse tout ecart.

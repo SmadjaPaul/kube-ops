@@ -39,6 +39,57 @@ Ne jamais écrire, afficher ni committer une valeur de secret (clé, jeton, en-t
 - Retour arrière : revert du commit, puis suppression de la ligne privée `OPENAI_API_KEY` dans Optio
   (le revert seul la laisse en place).
 
+## Tâches `agent:opus` : clé `optio-frontier` (PLT-607)
+
+- La clé virtuelle `optio-frontier` (`k8s/applications/platform/agentgateway/optio-frontier-key.yaml`) est
+  générée dans le cluster. C'est la seule clé qui atteint l'API Claude payante (`code/frontier`). Elle
+  admet aussi `text/strong`. Budgets : 0,80 USD / 24 h, 1,10 USD / 7 j et 50 000 000 tokens / 24 h, `Block`. Un dépassement ne
+  bloque que les tâches qui s'authentifient avec cette clé. La clé `optio` n'admet plus que `text/strong`.
+- `optio-secret-sync` l'écrit dans la ligne privée `ANTHROPIC_CUSTOM_HEADERS`, valeur
+  `x-api-key: <clé>`. La clé n'est écrite sous aucun nom de clé fournisseur.
+- Isolation (source Optio v0.26.4). Optio injecte seul `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` et
+  `GEMINI_API_KEY` dans une tâche Pi sans credential (`pi-provider-secrets.ts`), et les clés d'OpenCode
+  (`opencode.ts`) : la clé frontier n'est sous aucun de ces noms. Les pods de dépôt reçoivent les secrets
+  `global` et de dépôt, jamais une ligne `user` (`secret-service.ts`, `resolveSecretsForSetup`). Une ligne
+  `ANTHROPIC_CUSTOM_HEADERS` n'arrive que dans un travail de cet utilisateur qui la nomme dans `podSecrets`
+  (`resolvePodSecrets`). Contrat : `tests/harness/optio-pi-prerequisites-test.sh`, valable pour 0.26.4.
+- Restent possibles, par choix explicite : un travail de cet utilisateur qui nomme la ligne dans `podSecrets`
+  (UI, API, définition planifiée), ou une connexion dont un modèle la référence. Un autre processus du même
+  pod de dépôt peut lire l'environnement d'un voisin (non essayé).
+- Claude Code envoie la ligne comme en-tête : essai local du 01/12, Claude Code 2.1.330, faux serveur, clés
+  factices. Bearer + ligne : `Authorization` bearer et `x-api-key` de la ligne. `ANTHROPIC_API_KEY` + ligne :
+  le `x-api-key` de la ligne remplace la clé. La version de Claude Code du pod Optio n'est pas essayée.
+- **Le chemin opus est fermé tant que `dispatch.sh` n'envoie pas `podSecrets`.** Changement attendu : pour les
+  seules tâches `code/frontier`, `podSecrets: ["ANTHROPIC_CUSTOM_HEADERS"]` à la place de
+  `agentOptions.credential`. Ne pas poser `OPTIO_FRONTIER_CREDENTIAL_ID` avant : les tickets attendent.
+- Passerelle : l'en-tête `x-api-key` l'emporte sur le jeton bearer
+  (`apiKey.location.expression`). La transformation `request.remove` retire les deux identifiants du client
+  avant que l'identifiant du fournisseur soit posé.
+- Unités : le plafond validé est 10 EUR TTC par mois, soit 8,49 USD hors taxes dans le contrat (TVA 20 %,
+  frais de change 3 %, 1 EUR = 1,05 USD). La borne nominale d'un mois de 31 jours à Paris est 6,60 USD. La
+  limite de la Console Anthropic à 8 USD vaut environ 9,4 EUR TTC avec ces mêmes hypothèses.
+- Portée : les deux réglages valent pour **tous** les consommateurs de la passerelle. Les clients en bearer
+  seul (LibreChat, Pi : preuve du 30/11) ne changent pas. Un client qui envoie un bearer valide **et** un
+  `x-api-key` vide ou étranger doit recevoir 401 (attendu par la lecture de l'expression, non essayé). Au 01/12,
+  aucun client lu dans kube-ops et agent-harness n'envoie `x-api-key` à la passerelle. Après le déploiement,
+  contrôler les 401 par consommateur.
+- Preuve locale du 30/11 : image de prod (digest de `resources.yaml`, version 1.7.0), faux fournisseur
+  local, clés factices.
+  - Bearer `optio` + `x-api-key` `optio-frontier` sur `code/frontier` : 200.
+  - `optio` seul sur `code/frontier` : 403.
+  - Troisième requête frontier, après 1,20 USD débités : 429.
+  - `optio` sur `text/strong` pendant ce blocage : 200.
+  - En amont : seule la clé du fournisseur arrive (MiniMax en bearer, Anthropic en `x-api-key`), aucune
+    clé client.
+  - Sans la transformation, la clé `x-api-key` du client partait chez MiniMax.
+
+  Reste à prouver en production : un ticket opus canari, puis `api_key=optio-frontier` dans les journaux
+  de la passerelle.
+- Retour arrière :
+  1. Retirer `OPTIO_FRONTIER_CREDENTIAL_ID` : les tickets opus attendent.
+  2. Revert du commit.
+  3. Supprimer la ligne privée `ANTHROPIC_CUSTOM_HEADERS` (le revert seul la laisse en place).
+
 ## Vérification
 
 1. Dernier Job : `bash scripts/kubectl-ro.sh logs -n optio job/<job>` doit montrer trois lignes
@@ -49,8 +100,10 @@ Ne jamais écrire, afficher ni committer une valeur de secret (clé, jeton, en-t
 
 | Réponse de la passerelle | Cause | Action |
 |---|---|---|
-| `no API Key found` | Seul un en-tête `x-api-key` a été envoyé. | Vérifier que la connexion privée exporte la clé et que le pod l'envoie en jeton bearer. |
-| `invalid credentials` | Un jeton bearer qui n'est pas la clé de la passerelle a été envoyé. | Vérifier que la ligne `OPTIO_GATEWAY_KEY` est à jour (prochain passage du CronJob) et que le pod n'envoie pas un autre identifiant. |
+| `no API Key found` | Ni `x-api-key` ni jeton bearer. | Vérifier que la connexion privée exporte la clé et que le pod l'envoie. |
+| `invalid credentials` | La clé lue n'est pas une clé de la passerelle. `x-api-key` l'emporte sur le bearer (PLT-607) : une ancienne valeur dans `ANTHROPIC_CUSTOM_HEADERS` masque la clé bearer. | Vérifier les lignes `OPTIO_GATEWAY_KEY` et `ANTHROPIC_CUSTOM_HEADERS` (prochain passage du CronJob) et que le pod n'envoie pas un autre identifiant. |
+| 403 sur `code/frontier` | Tâche opus authentifiée avec la clé `optio` : la tâche ne nomme pas la ligne, ou Claude Code n'a envoyé que le bearer. | Vérifier `podSecrets` de la tâche (`ANTHROPIC_CUSTOM_HEADERS`). |
+| 429 sur une tâche opus | Budget `optio-frontier-*` atteint. Seules les tâches opus attendent la fin de la fenêtre (00:00 UTC, ou jeudi 00:00 UTC pour le budget hebdomadaire). | Aucune action ; ne pas déplacer le frontier sur la clé `optio`. |
 
 ## Retour arrière
 
