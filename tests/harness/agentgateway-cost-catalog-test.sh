@@ -59,6 +59,7 @@ jq -rn \
   def check($cond; $msg): if $cond then $msg else empty end;
   def term:
     {
+      expr: .,
       sel: (try (. | capture("gen_ai_request_model=~\"(?<sel>[^\"]+)\"").sel) catch null),
       tok: (try (. | capture("gen_ai_token_type=\"(?<tok>[^\"]+)\"").tok) catch null),
       rate: (try (. | capture("\\*\\s*(?<rate>[0-9.]+)\\s*/\\s*1000000").rate | tonumber) catch null)
@@ -142,7 +143,13 @@ jq -rn \
       | (["input", "output", "cache_read"][]) as $k
       | (($lc.usd_per_million_tokens[$k] // "") | tostring) as $r
       | check(($doc | contains("\($r) USD/M")) | not;
-              "the dashboard does not show the long context rate \($r) USD/M of \($e.model)") ]
+              "the dashboard does not show the long context rate \($r) USD/M of \($e.model)") ] +
+  # 8. Le compteur `input` de la passerelle inclut les jetons lus en cache : chaque terme
+  # dentree les retire (meme modele, meme fenetre), sinon ils sont factures deux fois.
+  [ ($cost_terms + $total_terms)[] | select(.tok == "input") | . as $t
+      | ("gen_ai_token_type=\"input_cache_read\",gen_ai_request_model=~\"\($t.sel)\"}[$__range_s]") as $cached
+      | check(($t.expr | test("\\)\\s*-\\s*\\(?\\s*sum") and contains($cached)) | not;
+              "the input cost of \($t.sel) does not subtract the cache read tokens (counted twice)") ]
   | sort | unique | .[]
 ' >"$work/errors.txt"
 
