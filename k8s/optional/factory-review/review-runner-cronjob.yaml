@@ -58,7 +58,7 @@ spec:
               emptyDir: {sizeLimit: 256Mi}
           initContainers:
             - name: fetch-scripts
-              image: ghcr.io/smadjapaul/factory-optio-pi@sha256:6b0feb756f3984bc4bca5c61843d86177e625deca1eab9d6c5552b7b435778c9
+              image: ghcr.io/smadjapaul/factory-optio-pi@sha256:f9355cf164da4f0cb6b96767828fc0966adba3ee015d0c195b5069b117a712f6
               # Commit épinglé, jamais une branche : un merge sur main ne s'exécute pas avec les clés du runner
               # avant qu'une PR ne déplace cette épingle. Le lot 5 la place sur un commit qui contient le runner.
               command:
@@ -86,7 +86,7 @@ spec:
                 - {name: tmp, mountPath: /tmp}
           containers:
             - name: runner
-              image: ghcr.io/smadjapaul/factory-optio-pi@sha256:6b0feb756f3984bc4bca5c61843d86177e625deca1eab9d6c5552b7b435778c9
+              image: ghcr.io/smadjapaul/factory-optio-pi@sha256:f9355cf164da4f0cb6b96767828fc0966adba3ee015d0c195b5069b117a712f6
               command: [node, /work/kube-ops/scripts/optio/review-runner.mjs, run]
               env: [{name: HOME, value: /tmp}]
               securityContext: *csc
