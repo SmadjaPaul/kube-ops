@@ -1039,6 +1039,16 @@ jq -e '
   fail "reason=invalid_pi_api_payload"
 cases=$((cases + 1))
 
+# PLT-681 : une tâche Pi en échec d'un dépôt admis en Pi est reprise (une tâche Claude Code ne l'est pas).
+reset_creations "$dir"
+write_tasks "$dir" '[task("pi1"; "[PLT-900] reproduction"; "failed") + {agentType: "pi", repoUrl: $harness}]'
+OPTIO_PI_CREDENTIAL_ID=00000000-0000-4000-8000-000000000002 \
+  run_dispatch "$dir" --apply --pi-release "$dir/release.json"
+expect_rc "$dir" 0 pi-admitted-retry
+expect_counter "$dir" retried 1 pi-admitted-retry
+expect_posts "$dir" "/retry" 1 pi-admitted-retry
+cases=$((cases + 1))
+
 # Plusieurs dépôts admis : chacun exige sa propre preuve ; un dépôt sans preuve retombe seul sur Claude.
 # Fixe `dir` et `RC` dans le shell courant (pas de substitution de commande).
 pi_multi_case() {

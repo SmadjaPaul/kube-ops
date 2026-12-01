@@ -2801,7 +2801,7 @@ retry_blocked_reason() {
   # PLT-639 : /retry rejoue la consigne enregistrée, qui peut ordonner un merge.
   if [ "$kind" = ticket ] && jq -e --argjson admit "$pi_admit_json" '
       ((.repoUrl // "") | ascii_downcase | sub("/+$"; "") | sub("\\.git$"; "") | split("/") | last) as $r
-      | ($admit | index($r)) != null' <<<"$task" >/dev/null; then
+      | .agentType != "pi" and ($admit | index($r)) != null' <<<"$task" >/dev/null; then
     printf '%s' "$NO_RETRY_REASON"
     return 0
   fi
