@@ -3762,9 +3762,9 @@ jq -e '(.tasks[0].agentType // "claude-code") != "pi"' <<<"$(actions_of "$dir")"
   fail "reason=pi_kept_without_lifts"
 cases=$((cases + 1))
 
-# Le fichier de levées livré est vide et la politique livrée accepte la source des succès d'Optio.
-jq -e '.schema == 1 and .lifts == []' "$repo_root/scripts/optio/pi-breaker-lifts.json" >/dev/null ||
-  fail "reason=shipped_lifts_not_empty"
+# Le fichier de levées livré est valide : seul Paul y écrit, par une PR qu'il merge.
+jq -e '.schema == 1 and (.lifts | type == "array") and all(.lifts[]; .by == "SmadjaPaul")' \
+  "$repo_root/scripts/optio/pi-breaker-lifts.json" >/dev/null || fail "reason=shipped_lifts_invalid"
 cases=$((cases + 1))
 
 # --- décision de merge Pi : essai seul, registre, jeton de lecture --------------------
