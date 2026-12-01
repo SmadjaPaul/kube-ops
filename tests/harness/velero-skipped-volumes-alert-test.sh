@@ -14,8 +14,9 @@ rule='select(.metadata.name == "velero-backup-volume-alerts")'
 unlabelled=$(yq -N -r 'select(.kind == "PrometheusRule" and .metadata.labels.release != "kube-prometheus-stack") | .metadata.name' "$rules")
 [ -z "$unlabelled" ] ||
   fail "label release absent, Prometheus ne chargerait pas : $(echo "$unlabelled" | tr '\n' ' ')"
-yq -r "$rule | .spec.groups[].rules[].expr" "$rules" |
-  grep -qF 'loki_process_custom_velero_skipped_pod_volumes_total{velero_schedule!=""}' ||
+# Capture first: with pipefail, "grep -q" closing the pipe early made yq fail (SIGPIPE).
+exprs=$(yq -r "$rule | .spec.groups[].rules[].expr" "$rules")
+grep -qF 'loki_process_custom_velero_skipped_pod_volumes_total{velero_schedule!=""}' <<<"$exprs" ||
   fail "expression sans le compteur Alloy"
 grep -qxF '### VeleroBackupSkippedVolumes' "$ROOT/docs/operations/alert-runbooks.md" ||
   fail "entrée de runbook absente"

@@ -25,7 +25,7 @@ readme="$app/README.md"
 retired_file="backup-pre-bump-0892.yaml"
 retired_object="polyfin-pre-bump-20261130-0-89-2"
 store="polyfin-r2-store"
-stamp="2026-11-30"
+stamp="2026-11-29T23:44:39Z"
 
 fail() {
   echo "POLYFIN_PRE_BUMP_RETIREMENT=FAIL $1" >&2

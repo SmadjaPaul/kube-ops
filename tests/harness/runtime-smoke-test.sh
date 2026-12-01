@@ -486,10 +486,18 @@ set -euo pipefail
 
 args="$*"
 case "$args" in
-  *'get openclawinstances.openclaw.rocks -A -o json'*)
+  # PLT-693 : CRD lues namespace par namespace (kro-each-ns.sh) ; optio jamais lu.
+  *'get namespaces -o json'*)
+    printf '%s\n' '{"items":[{"metadata":{"name":"smoke"}},{"metadata":{"name":"optio"}}]}'
+    ;;
+  *' -n optio '*)
+    echo "optio read: $args" >&2
+    exit 97
+    ;;
+  *'get openclawinstances.openclaw.rocks -n smoke -o json'*)
     cat "$SMOKE_FIXTURE_DIR/openclawinstances.json"
     ;;
-  *'get interceptorroutes -A -o json'*)
+  *'get interceptorroutes -n smoke -o json'*)
     cat "$SMOKE_FIXTURE_DIR/interceptorroutes.json"
     ;;
   *'get httproutes.gateway.networking.k8s.io -A -o json'*)

@@ -132,3 +132,4 @@ tests/harness/plt-664-alert-noise-contract-test.sh
 # PLT-665 : l'OTLP de l'API Optio vers Alloy (4318) doit etre admis par une politique
 # Cilium qui selectionne les pods Alloy ; le contrat refuse toute autre source sur 4318.
 tests/harness/alloy-otlp-ingress-contract-test.sh
+tests/harness/kro-each-ns-test.sh
