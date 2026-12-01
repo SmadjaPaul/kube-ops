@@ -89,8 +89,8 @@ readonly FORBIDDEN_ZONES='[{"term": "apply Proxmox ou Talos",
 readonly MAX_TICKET_ATTEMPTS=2
 readonly MAX_TICKET_TASKS=6
 # PLT-680 : la cause du runner Pi (« rate_limited: gateway 429 ») vaut comme un échec de
-# quota : elle ne compte pas parmi les tentatives hors quota.
-readonly QUOTA_PATTERN='usage limit|(^|[^0-9A-Za-z])429([^0-9A-Za-z]|$)|rate_limited: gateway 429'
+# quota, seulement en tête du message ou sur la dernière ligne du runner (quota_failure).
+readonly QUOTA_PATTERN='usage limit|(^|[^0-9A-Za-z])429([^0-9A-Za-z]|$)'
 
 readonly ALLOWED_REPOS=(
   kube-ops
@@ -373,7 +373,15 @@ def dead_ticket_task:
   and (.state == "needs_attention" or (.state == "failed" and .agentType == "pi"));
 
 def quota_failure:
-  (.errorMessage | test($quota_pattern; "i"));
+  def line: "^\\s*(Pi run aborted: )?rate_limited: gateway 429\\b";
+  .errorMessage as $m
+  | (($m | split("Agent stderr")[0] // "")
+     | test($quota_pattern; "i") or test("^\\s*rate_limited: gateway 429"))
+    or (([$m | split("\n")[] | select(test("\\S"))] | last // "") as $last
+        | ($last | test(line))
+          or ($last | (try fromjson catch null)
+              | type == "object" and .event == "pi_runner_error"
+                and ((.message // "") | tostring | test(line))));
 
 # --- entrées ---------------------------------------------------------------
 

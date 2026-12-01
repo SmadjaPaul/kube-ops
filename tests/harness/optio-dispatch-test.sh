@@ -1426,6 +1426,37 @@ check_quota quota-pi-long-noise 1 0
 no_quota_skip
 cases=$((cases + 1))
 
+# PLT-680 : la cause Pi n'est lue qu'en tête du message ou sur la dernière ligne de stderr.
+# Un grep ou un test qui l'affiche avant un autre échec ne bloque pas la file.
+noise="scripts/optio/dispatch.sh:readonly PI_QUOTA_CAUSE='rate_limited: gateway 429'
+rate_limited: gateway 429 (usage limit)
+{\"event\":\"pi_runner_error\",\"message\":\"rate_limited: gateway 429 (usage limit)\"}"
+for last in 'error: test failed' '{"event":"pi_runner_error","message":"Pi run did not complete"}'; do
+  dir="$(quota_case "quota-pi-echo-$cases" 300)"
+  jq --arg m "Pi run aborted
+
+Agent stderr (last 8 KB):
+$noise
+$last" '.[0].agentType = "pi" | .[0].errorMessage = $m' "$dir/optio-tasks.json" >"$dir/tasks.tmp"
+  mv "$dir/tasks.tmp" "$dir/optio-tasks.json"
+  check_quota "quota-pi-echo $last" 1 0
+  no_quota_skip
+  cases=$((cases + 1))
+done
+# Formes réelles : errorMessage égal à la cause (Optio la garde) ou dernière ligne structurée.
+for message in 'rate_limited: gateway 429 (usage limit)' 'Pi run aborted
+
+Agent stderr (last 8 KB):
+{"event":"pi_runner_error","message":"rate_limited: gateway 429 (usage limit)"}
+'; do
+  dir="$(quota_case "quota-pi-real-$cases" 300)"
+  jq --arg m "$message" '.[0].agentType = "pi" | .[0].errorMessage = $m' "$dir/optio-tasks.json" >"$dir/tasks.tmp"
+  mv "$dir/tasks.tmp" "$dir/optio-tasks.json"
+  check_quota quota-pi-real 0 0
+  quota_skip "quota du modèle vide"
+  cases=$((cases + 1))
+done
+
 # --- 19. PLT-560 : reprises de PR, clôtures, pannes de pod, appels GitHub -----
 
 # add_route <dossier> <fragment> <fichier> : la route passe devant les autres.
@@ -2940,7 +2971,8 @@ fix_after=', task("c1"; "[CORRIGE PR-42 1]"; "completed") + {createdAt: "2026-11
 
 # nom | auteur | heure de la demande | tâches | corrections | avis | texte de l'avis
 for variant in "foreign|intrus|06:00||0|1|d un tiers" \
-  "trusted|homelab-optio-factory|06:00||1|0|" \
+  "trusted|homelab-optio-factory[bot]|06:00||1|0|" \
+  "bare-login|homelab-optio-factory|06:00||0|1|d un tiers" \
   "unfixed|SmadjaPaul|04:00||1|0|" \
   "stale|SmadjaPaul|04:00|$fix_after|0|1|antérieure à la tête corrigée" \
   "not-pushed|SmadjaPaul|06:00|$fix_after|1|0|"; do
@@ -2974,6 +3006,26 @@ printf '%s\n' "$old" >"$dir/github-comments.json"
 run_dispatch "$dir" --apply
 expect_counter "$dir" fixes 1 old-reserved
 cases=$((cases + 1))
+# M2 : l'avis réservé nu, que la consigne de main fait poster sans défaut, ne refuse rien.
+for variant in "clean-bare|J ai vérifié le diff et les tests." "clean-none|Aucun défaut bloquant." \
+  "clean-list|Défauts : aucun." "clean-english|No blocking defect found."; do
+  reviewed_case "${variant%%|*}"
+  jq -n --arg text "${variant#*|}" '[{user: {login: "SmadjaPaul"},
+    body: ("**[MERGE RÉSERVÉ À PAUL]**\n" + $text), created_at: "2026-11-30T06:00:00Z"}]' >"$dir/github-comments.json"
+  add_route "$dir" '/comments?per_page=' github-comments.json
+  run_dispatch "$dir" --apply
+  expect_counter "$dir" fixes 0 "${variant%%|*}"
+  cases=$((cases + 1))
+done
+# Aucun défaut sur un point, un défaut sur un autre : le refus tient.
+reviewed_case mixed-defect
+jq -n '[{user: {login: "SmadjaPaul"}, created_at: "2026-11-30T06:00:00Z",
+  body: "**[MERGE RÉSERVÉ À PAUL]**\nAucun défaut de style.\n- Défaut : le test ne tourne pas."}]' >"$dir/github-comments.json"
+add_route "$dir" '/comments?per_page=' github-comments.json
+run_dispatch "$dir" --apply
+expect_counter "$dir" fixes 1 mixed-defect
+cases=$((cases + 1))
+
 reviewed_case comments-unreadable
 printf '403\n' >"$dir/github-comments.json.status"
 run_dispatch "$dir" --apply
@@ -3036,6 +3088,15 @@ run_dispatch "$dir" --apply
 expect_counter "$dir" resumed 0 provider-foreign
 expect_counter "$dir" notices 1 provider-foreign
 grep -hq 'Un tiers demande un changement' "$dir"/body.* || fail "reason=missing_foreign_warning"
+cases=$((cases + 1))
+
+# L1 : le panneau Optio rend l'App sans « [bot] » ni type. Ce nom nu ne dicte rien, mais il
+# fait lire les commentaires : GitHub y donne le nom exact, avec « [bot] ».
+reviewed_case bare-reader
+panel "$dir" 42 kube-ops '.comments = [{author: "homelab-optio-factory", at: "2026-11-30T06:00:00Z"}]'
+verdict "$dir" 'homelab-optio-factory[bot]' '**[CHANGES REQUESTED]**'
+run_dispatch "$dir" --apply
+expect_counter "$dir" fixes 1 bare-reader
 cases=$((cases + 1))
 
 # --- 19 septies. PLT-603 : ni famine ni correction perdue ----------------------

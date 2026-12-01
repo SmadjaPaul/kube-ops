@@ -81,7 +81,7 @@ readonly MAX_RETRIES=2
 # reprises et a un plafond plus haut : 6 reprises espacées d'une heure.
 readonly MAX_LIMIT_RETRIES=6
 readonly LIMIT_RETRY_DELAY=3600
-readonly LIMIT_ERROR_PATTERN='usage limit|(^|[^0-9A-Za-z])429([^0-9A-Za-z]|$)|rate_limited: gateway 429'
+readonly LIMIT_ERROR_PATTERN='usage limit|(^|[^0-9A-Za-z])429([^0-9A-Za-z]|$)'
 # PLT-603 : le budget de requêtes de la tâche est épuisé. Une reprise repartirait à
 # neuf et dépenserait le même budget : aucune reprise, un humain découpe le ticket.
 readonly TURNS_ERROR_PATTERN='error_max_turns'
@@ -100,10 +100,23 @@ readonly MAX_RESUMES=3
 # oublié : la file ne reste jamais bloquée.
 readonly QUOTA_ERROR_PATTERN='usage limit|rejected \(429\)'
 # PLT-680 : le runner Pi coupe une session sur la cause « rate_limited: gateway 429 ».
-# C'est une cause fermée, émise par le runner : elle vaut comme le quota Claude Code,
-# même délai et même plafond. Le runner l'écrit après « Agent stderr » : elle est lue dans
-# le message entier, la fin de stderr n'est jamais lue.
+# Elle vaut comme le quota Claude Code, même délai et même plafond. Elle n'est lue qu'à
+# deux endroits : en tête du message (Optio garde la cause du runner), ou sur la dernière
+# ligne non vide, celle du runner (événement structuré pi_runner_error). Le reste de
+# stderr est non fiable : un grep ou un test peut y afficher la même chaîne.
 readonly PI_QUOTA_CAUSE='rate_limited: gateway 429'
+# shellcheck disable=SC2016 # programme jq
+readonly JQ_PI_QUOTA='
+def pi_quota:
+  def line: "^\\s*(Pi run aborted: )?rate_limited: gateway 429\\b";
+  (. // "" | tostring) as $m
+  | (($m | split("Agent stderr")[0] // "") | test("^\\s*rate_limited: gateway 429"))
+    or (([$m | split("\n")[] | select(test("\\S"))] | last // "") as $last
+        | ($last | test(line))
+          or ($last | (try fromjson catch null)
+              | type == "object" and .event == "pi_runner_error"
+                and ((.message // "") | tostring | test(line))));
+'
 readonly QUOTA_COOLDOWN=1800
 readonly QUOTA_PROBE_PROOF=900
 readonly QUOTA_MEMORY=21600
@@ -509,7 +522,7 @@ fetch_optio_tasks() {
   fi
   jq 'if type == "array" then . elif (.tasks? | type) == "array" then .tasks else [] end' \
     "$HTTP_BODY" >"$work_dir/tasks.json"
-  jq --arg pi_cause "$PI_QUOTA_CAUSE" '[.[] | {
+  jq --arg pi_cause "$PI_QUOTA_CAUSE" "$JQ_PI_QUOTA"'[.[] | {
         name: (.title // ""),
         state: (.state // ""),
         repoUrl: (.repoUrl // ""),
@@ -519,10 +532,12 @@ fetch_optio_tasks() {
         conflicts: (.conflicts // false),
         agentType: (.agentType // ""),
         # PLT-533 : seule la cause est lue (échec de quota ou non), jamais la fin de stderr.
-        # PLT-680 : la cause fermée du runner Pi est ajoutée quand elle est présente.
+        # PLT-680 : la cause du runner Pi est reportée sur la dernière ligne quand elle est ancrée.
         errorMessage: (((.errorMessage // "") | tostring) as $m
-                       | (($m | split("Agent stderr")[0])[0:300])
-                         + (if ($m | test($pi_cause; "i")) then " " + $pi_cause else "" end)),
+                       | (($m | split("Agent stderr")[0] // "")[0:300]) as $head
+                       | $head + (if ($m | pi_quota) then
+                           (if $head == "" or ($head | endswith("\n")) then " " else "\n " end) + $pi_cause
+                         else "" end)),
         startedAt: (.startedAt // ""),
         lastActivityAt: (.lastActivityAt // ""),
         runTarget: (.runTarget // "")
@@ -804,7 +819,11 @@ readonly JQ_INBOX='
 def lc: ascii_downcase;
 def facts($url): [.[] | select((.url // "" | lc) == ($url | lc))] | .[0];
 def trusted: ((.author // "") | lc) as $a
-  | $a == ($owner | lc) or $a == ($bot | lc) or $a == ($bot | lc | sub("\\[bot\\]$"; ""));
+  | $a == ($owner | lc) or $a == ($bot | lc);
+# Le panneau Optio rend l App sans « [bot] » et sans type : ce nom nu n a aucune autorité. Il
+# fait seulement lire les commentaires, où GitHub donne le nom exact.
+def worth_reading: trusted
+  or ((.author // "") | lc) == ($bot | lc | sub("\\[bot\\]$"; ""));
 '
 
 is_public_repo() {
@@ -854,7 +873,7 @@ comment_verdict() {
   local repo=$1 number=$2 url=$3 since
   load_inbox
   if jq -e --arg url "$url" --arg owner "$OWNER_LOGIN" --arg bot "$FACTORY_LOGIN" "$JQ_INBOX"'
-      facts($url) as $f | $f != null and (($f.comments // []) | length < 20 and all(.[]; trusted | not))' \
+      facts($url) as $f | $f != null and (($f.comments // []) | length < 20 and all(.[]; worth_reading | not))' \
     "$work_dir/inbox.json" >/dev/null; then
     verdict_result=clear
     return 0
@@ -880,7 +899,11 @@ comment_verdict() {
           refusal: (if ($b | startswith("**[CHANGES REQUESTED]**")) then true
                     elif ($b | startswith("**[APPROVED]**")) then false
                     elif ($b | startswith("**[MERGE RÉSERVÉ À PAUL]**"))
-                    then ($b | split("\n")[0] | contains("sans défaut bloquant") | not)
+                    # Un avis nu ne refuse que s il cite un défaut hors des formules « aucun défaut ».
+                    then (($b | split("\n")[0] | contains("sans défaut bloquant") | not)
+                          and ($b | gsub("(aucune?|sans|pas de|no|zero|0)( [^ .,;:\n]+){0,2} (défauts?|defects?)"; ""; "i")
+                               | gsub("(défauts?|defects?)( [^ .,;:\n]+){0,2} ?: ?(aucune?|néant|none|0)"; ""; "i")
+                               | test("défaut|defect"; "i")))
                     else null end)}
        | select(.refusal != null)]
       | last as $v | ($since | epoch) as $push
@@ -953,7 +976,7 @@ check_blocking_reviews() {
        | [$T[] | select(is_main and (.title // "") == $name)] as $reviews
        | ($inbox[0] | facts(($repo | sub("\\.git$"; "")) + "/pull/" + $n)) as $f
        | {n: $n, reviewed: (($reviews | length) > 0 and all($reviews[]; idle)),
-          recent: any($f.comments[]?; trusted and (((.at // "") | epoch) as $at
+          recent: any($f.comments[]?; worth_reading and (((.at // "") | epoch) as $at
                       | $at != null and now - $at < 1800))}] as $all
     | ($all | length) as $len
     | $all | to_entries
@@ -1374,7 +1397,9 @@ def st: ((.state // "") | ascii_downcase);
 def has_pr:
   (((.prUrl // "") | tostring) != "")
   or (((.prNumber // null) | tostring) as $n | $n != "null" and $n != "" and $n != "0");
-def limit_hit: ((.errorMessage // "") | tostring | test($limit_pattern; "i"));
+# PLT-680 : hors de ses deux endroits ancrés, la cause Pi ne dit rien d une limite.
+def limit_hit: (.errorMessage // "" | tostring) as $m
+  | ($m | pi_quota) or ($m | gsub("rate_limited: gateway 429"; "") | test($limit_pattern; "i"));
 def infra_hit: ((.errorMessage // "") | tostring | test($infra_pattern; "i"));
 def turns_hit: ((.errorMessage // "") | tostring | test($turns_pattern));
 def parts($re): ([(.title // "") | match($re)] | .[0] // null)
@@ -1441,7 +1466,7 @@ JQ
     --arg limit_pattern "$LIMIT_ERROR_PATTERN" \
     --arg infra_pattern "$INFRA_ERROR_PATTERN" \
     --arg turns_pattern "$TURNS_ERROR_PATTERN" \
-    "$jq_program" >"$work_dir/candidates.json"
+    "$JQ_PI_QUOTA$jq_program" >"$work_dir/candidates.json"
 }
 
 # Une tâche de ticket n'est reprise que si son ticket peut encore être travaillé : un
@@ -1655,20 +1680,20 @@ count_places() {
 # illisible ou future n'est pas retenue, une erreur de lecture n'arrête rien.
 apply_quota_guard() {
   local guard cap
-  if ! guard="$(jq -c --arg pattern "$QUOTA_ERROR_PATTERN" --arg pi_cause "$PI_QUOTA_CAUSE" \
+  if ! guard="$(jq -c --arg pattern "$QUOTA_ERROR_PATTERN" \
     --argjson cooldown "$QUOTA_COOLDOWN" --argjson proof "$QUOTA_PROBE_PROOF" \
-    --argjson memory "$QUOTA_MEMORY" '
+    --argjson memory "$QUOTA_MEMORY" "$JQ_PI_QUOTA"'
     def epoch: (try (sub("\\.[0-9]+"; "") | fromdateiso8601) catch null);
     def st: ((.state // "") | ascii_downcase);
     def busy: st as $s | ["completed", "cancelled", "canceled", "failed", "pr_opened",
       "needs_attention", "waiting_on_deps"] | index($s) == null;
     ([.[]
       | select(st == "failed")
-      # La cause Pi est fermée : elle est lue dans le message entier, le runner la
-      # place après "Agent stderr". Les textes de Claude Code sont lus seulement avant.
+      # La cause Pi n est reconnue qu ancrée (pi_quota). Les textes de Claude Code sont
+      # lus seulement avant "Agent stderr".
       | select(((.errorMessage // "") | tostring) as $m
-               | (($m | split("Agent stderr")[0] | test($pattern; "i"))
-                  or ($m | test($pi_cause; "i"))))
+               | (($m | split("Agent stderr")[0] // "") | test($pattern; "i"))
+                 or ($m | pi_quota))
       | (.completedAt // .updatedAt // "") | epoch
       | select(. != null and . <= now + 300 and now - . < $memory)] | max) as $last
     | if $last == null then {cap: null}
