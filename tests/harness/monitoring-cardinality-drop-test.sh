@@ -28,8 +28,9 @@
 # (action `keep`) au lieu d'une liste de `drop` : la famille qui n'est pas dans
 # l'allow-list n'est plus ingeree. Le contrat couvre alors les deux formes :
 #   - passerelle Agentgateway : le tableau de bord lit les sommes de
-#     l'histogramme de jetons et le compteur de requetes, ni ses buckets ni son
-#     compteur d'observations ;
+#     l'histogramme de jetons et le compteur de requetes, la mesure de bascule
+#     Pi (agent-harness docs/optio-pi-bascule.md) lit son compteur
+#     d'observations ; seuls les buckets n'ont plus de lecteur ;
 #   - Longhorn : seules les familles lues (etat de sauvegarde, robustesse et
 #     debit des volumes, profondeur de workqueue) survivent a l'allow-list.
 #
@@ -128,13 +129,15 @@ LOT2B_OPTIO = (
 
 # cAdvisor : plus dans le perimetre (le chart coupe deja ces familles).
 # Passerelle Agentgateway : le tableau de bord lit les sommes de
-# l'histogramme de jetons et le compteur de requetes, jamais les buckets ni le
-# compteur d'observations de l'histogramme.
+# l'histogramme de jetons et le compteur de requetes. La mesure de bascule Pi
+# (agent-harness docs/optio-pi-bascule.md, lecteur hors de ce depot) lit le
+# compteur d'observations : requetes et entree moyenne par requete (sum/count).
+# Les buckets, qui portent le poids de l'histogramme, restent coupes.
 GATEWAY_CUT = (
     "agentgateway_gen_ai_client_token_usage_bucket",
-    "agentgateway_gen_ai_client_token_usage_count",
 )
 GATEWAY_KEPT = (
+    "agentgateway_gen_ai_client_token_usage_count",
     "agentgateway_gen_ai_client_token_usage_sum",
     "agentgateway_requests_total",
 )
