@@ -43,7 +43,7 @@ spec:
       message: "Un Job de revue a un seul conteneur, sans initContainers."
     - expression: >-
         variables.pod.containers.all(c, c.image ==
-        'ghcr.io/smadjapaul/factory-optio-pi@sha256:f501e187f33d0b1ff849616bc2e2b10465c9818f797ce7fca2cd20d658dc39c2')
+        'ghcr.io/smadjapaul/factory-optio-pi@sha256:1364fd0b334d414849e9bd8114300d8a846af18d98eca9c0dc1d66f7e3668ff0')
       message: "Image refusée : seule pi.image de pi-release.json est admise."
     - expression: >-
         variables.pod.containers.all(c, has(c.command) &&

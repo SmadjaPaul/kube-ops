@@ -30,6 +30,15 @@ jq -e '
 image="$(jq -r '.pi.image' "$release")"
 grep -qF "value: \"$image\"" "$policy" || fail "image différente de la politique pi-image.yaml"
 
+# Retour arrière atomique : toute image factory-optio-pi épinglée dans la politique, le CronJob et l'admission
+# des Jobs de revue est celle de la release, sinon un revert partiel laisserait des digests mélangés.
+for f in "$ROOT/k8s/infrastructure/security/optio-agents/pi-image.yaml" \
+  "$ROOT/k8s/infrastructure/security/optio-agents/review-job-admission.yaml" \
+  "$ROOT/k8s/optional/factory-review/review-runner-cronjob.yaml"; do
+  other="$(grep -oE 'factory-optio-pi@sha256:[a-f0-9]{64}' "$f" | sort -u | grep -vxF "factory-optio-pi@${image#*@}" || true)"
+  [ -z "$other" ] || fail "digest d'image différent de la release dans ${f#"$ROOT"/} : $other"
+done
+
 if grep -qiE '"[^"]*(token|secret|password|api_?key|credential)[^"]*"[[:space:]]*:' "$release"; then
   fail "clé de type secret dans la release"
 fi
