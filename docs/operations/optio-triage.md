@@ -136,12 +136,14 @@ Sans lui, la lecture est anonyme : un dépôt privé répond 404 et ne se ferme 
 le triage lit le corps des PR privées. Le script ne l'envoie qu'à `api.github.com` ; le modèle ne le reçoit pas.
 
 1. Jeton GitHub à granularité fine : dépôts de la factory, permission « Pull requests : read » seule, avec expiration.
-2. Doppler `cluster/prd` : `APP_OPTIO_GITHUB_READ_TOKEN`.
+2. Doppler `cluster/prd` : `APP_OPTIO_GITHUB_READ_TOKEN`. À faire **avant** le merge qui ajoute
+   l'ExternalSecret : sans la clé, `ExternalSecretSyncFailingLong` (critical) se déclenche après 1 h.
 3. `optio-secret-sync` écrit le secret privé `TRIAGE_GITHUB_READ_TOKEN`
    (journal : `SYNC_STATUS=PASS TRIAGE_GITHUB_READ_TOKEN`).
 4. Après ce `PASS` seulement : ajouter le nom aux secrets de pod du travail de triage.
 
-Un jeton expiré ou révoqué donne une erreur au passage (401) ; les dépôts publics restent lus sans jeton.
+Un jeton refusé (401) ou mal formé donne une erreur au passage ; les dépôts publics restent lus sans jeton,
+et un 404 anonyme n'est alors pas retenu : la PR sera relue avec un jeton valide.
 Retirer : enlever le nom des secrets de pod, supprimer le secret privé et la clé Doppler, révoquer le jeton.
 
 ## Arrêter

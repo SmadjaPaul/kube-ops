@@ -156,7 +156,10 @@ class TriageError(Exception):
 
 def http(method, url, headers, body=None):
     """Returns (status, text). Headers carry the credentials: never printed, never in argv."""
-    request = urllib.request.Request(url, data=body, headers=headers, method=method)
+    plain = {name: value for name, value in headers.items() if name != "Authorization"}
+    request = urllib.request.Request(url, data=body, headers=plain, method=method)
+    if "Authorization" in headers:  # never copied onto a redirect
+        request.add_unredirected_header("Authorization", headers["Authorization"])
     try:
         with urllib.request.urlopen(request, timeout=60) as response:
             return response.status, response.read().decode("utf-8", "replace")
@@ -548,6 +551,19 @@ class Triage:
         found += [t for t in self.tasks if (t.get("prUrl") or "").lower() in urls and t not in found]
         return found
 
+    def refuse_token(self, why):
+        if not self.token_refused:
+            self.token_refused = True
+            self.counts["errors"] += 1
+            self.journal.append(f"jeton GitHub de lecture {why} : à remplacer")
+
+    def read_token(self):
+        """The optional read token, or "". A malformed value is never sent: its error would print it."""
+        token = self.env.get("TRIAGE_GITHUB_READ_TOKEN", "").strip()
+        if token and not re.fullmatch(r"[A-Za-z0-9_\-]+", token):
+            self.refuse_token("mal formé")
+        return "" if self.token_refused else token
+
     def pr_read(self, url):
         """(status, pull request) on GitHub, read once per pass; (0, {}) over the budget or unreadable."""
         if url not in self.bodies:
@@ -557,17 +573,15 @@ class Triage:
             owner, repo, number = PR_URL.match(url).groups()
             api = f"https://api.github.com/repos/{owner}/{repo}/pulls/{number}"
             headers = {"User-Agent": "kube-ops-optio-triage", "Accept": "application/vnd.github+json"}
-            token = self.env.get("TRIAGE_GITHUB_READ_TOKEN", "").strip()
-            if token:  # sent to api.github.com only, never to the model child, never printed
-                status, text = self.http("GET", api, {**headers, "Authorization": "Bearer " + token}, None)
-                if status == 401:  # expired or revoked: say it, public repositories stay readable
-                    if not self.token_refused:
-                        self.token_refused = True
-                        self.counts["errors"] += 1
-                        self.journal.append("jeton GitHub de lecture refusé (401) : à remplacer")
-                    status, text = self.http("GET", api, headers, None)
-            else:
+            token = self.read_token()
+            status, text = (self.http("GET", api, {**headers, "Authorization": "Bearer " + token}, None)
+                            if token else (401, ""))
+            if token and status == 401:
+                self.refuse_token("refusé (401)")
+            if status == 401:  # no usable token: public repositories stay readable
                 status, text = self.http("GET", api, headers, None)
+                if self.token_refused and status == 404:  # may be private: read again with a valid token
+                    status = 401
             try:
                 data = json.loads(text) if status == 200 else {}
             except ValueError:
@@ -590,8 +604,11 @@ class Triage:
             return "match", [identifier]
         cited = title_ids | {i.upper() for i in TICKET_ID.findall(str(meta.get("branch") or ""))}
         if not cited:
-            if self.seen(issue, f"preuve illisible {attachment['url']}"):
-                return "match", []  # said on this ticket: it was linked then, and it is not read again
+            url = attachment["url"]
+            if self.seen(issue, f"preuve illisible {url}") or self.seen(issue, f"merge à vérifier {url}"):
+                return "match", []  # said on this ticket: it was linked then, no new read to link it
+            if self.seen(issue, f"PR contradictoire {url}"):
+                return "conflict", []
             cited = {i.upper() for i in CITING_ID.findall(str(self.pr_read(attachment["url"])[1].get("body") or ""))}
         if identifier in cited:
             return "match", sorted(cited)

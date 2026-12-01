@@ -708,6 +708,72 @@ class TriageTest(unittest.TestCase):
         self.assertEqual((1, 1), (self.summary["closed"], self.summary["errors"]))
         self.assertIn("401", self.output)
 
+    @staticmethod
+    def body_linked(number, comment, labels=()):
+        link = pr(f"PLT-{number}", number=number, kind=None)
+        link["title"] = "fix : sans identifiant"
+        said = {"body": f"optio-triage [x] {comment.format(url=link['url'])}", "createdAt": OLD}
+        return issue(f"PLT-{number}", state="started", labels=labels, attachments={"nodes": [link]},
+                     comments={"nodes": [said]})
+
+    def test_noted_remainder_linked_by_its_body_is_never_released_as_an_orphan(self):
+        for labels in ((), ("wip:optio",)):
+            ticket = self.body_linked(5, "merge à vérifier {url} : Reste : preuve RUNTIME", labels)
+            world = World([ticket], tasks=[task("PLT-9", number=5)], prs={"5": "merged"}, github={"5": 403})
+            self.run_pass(world)
+            self.assertNotIn("orphelin", json.dumps(world.writes, ensure_ascii=False), labels)
+
+    def test_noted_links_by_the_body_cost_no_read(self):
+        for comment in ("merge à vérifier {url} : Reste : preuve RUNTIME", "PR contradictoire {url} : x"):
+            tickets = [self.body_linked(n, comment) for n in range(1, 22)]
+            world = World(tickets, tasks=[task(t["identifier"], number=int(t["identifier"][4:])) for t in tickets],
+                          prs={str(n): "merged" for n in range(1, 22)})
+            self.run_pass(world)
+            self.assertEqual(0, self.github_reads(world), comment)
+            if comment.startswith("merge"):  # a contradicted link keeps the older orphan rule
+                self.assertEqual([], world.writes)
+
+    def test_unstarted_left_open_ticket_gets_the_runtime_remainder(self):
+        said = {"body": "optio-triage [x] merge à vérifier https://github.com/SmadjaPaul/website/pull/1 : "
+                        "Ticket laissé ouvert", "createdAt": OLD}
+        ticket = issue("PLT-1", labels=["wip:optio"], attachments={"nodes": [pr("PLT-1")]},
+                       comments={"nodes": [said]})
+        world = World([ticket], tasks=[task("PLT-1")], prs={"1": "merged"})
+        self.run_pass(world)
+        self.assertEqual("commentCreate", self.names(world)[0])
+        self.assertIn("Reste : preuve RUNTIME", world.writes[0][1]["input"]["body"])
+
+    def test_refused_token_never_marks_a_private_pull_request_unreadable(self):
+        self.env["TRIAGE_GITHUB_READ_TOKEN"] = "SECRET-github"
+        tickets = [issue(f"PLT-{n}", state="started", labels=["wip:optio"],
+                         attachments={"nodes": [pr(f"PLT-{n}", number=n)]}) for n in (1, 2)]
+        world = World(tickets, tasks=[task("PLT-1", number=1), task("PLT-2", number=2)],
+                      prs={"1": "merged", "2": "merged"}, github={"token": 401})
+        self.run_pass(world)
+        self.assertEqual(([], 1), (world.writes, self.summary["errors"]))
+        self.assertEqual(["Bearer SECRET-github", "", ""], world.github_auth)
+
+    def test_malformed_token_is_never_sent_nor_printed(self):
+        self.env["TRIAGE_GITHUB_READ_TOKEN"] = "SECRET-one\nSECRET-two"
+        world = self.merged_closes({"1": "Fixes PLT-1"})  # run_pass refuses any SECRET in the output
+        self.assertEqual(([""], 1, 1),
+                         (world.github_auth, self.summary["closed"], self.summary["errors"]))
+
+    def test_authorization_is_not_copied_onto_a_redirect(self):
+        sent = []
+
+        def opener(request, timeout):
+            sent.append(request)
+            raise OSError("stop")
+
+        original, triage.urllib.request.urlopen = triage.urllib.request.urlopen, opener
+        try:
+            triage.http("GET", "https://api.github.com/x", {"Authorization": "Bearer x", "Accept": "a"})
+        finally:
+            triage.urllib.request.urlopen = original
+        self.assertEqual("Bearer x", sent[0].unredirected_hdrs.get("Authorization"))
+        self.assertNotIn("Authorization", sent[0].headers)
+
     def test_comment_key_of_a_pull_request_does_not_match_a_longer_number(self):
         said = {"body": "optio-triage [x] preuve illisible https://github.com/SmadjaPaul/website/pull/12 : x",
                 "createdAt": OLD}
