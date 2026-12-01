@@ -3088,6 +3088,27 @@ for who in 'intrus|04:00|' "SmadjaPaul|04:00|$fix_after" '-|-|'; do
   done
 done
 
+# Auteurs illisibles sur un autre dépôt public, PR verte : la demande ne dicte aucune reprise.
+provider_case provider-unknown "$changes"
+run_dispatch "$dir" --apply
+expect_rc "$dir" 0 provider-unknown
+expect_counter "$dir" resumed 0 provider-unknown
+cases=$((cases + 1))
+# Même demande, check rouge : la correction n'est pas perdue.
+provider_case provider-unknown-red "$changes | .checksStatus = \"failing\""
+run_dispatch "$dir" --apply
+expect_counter "$dir" resumed 1 provider-unknown-red
+cases=$((cases + 1))
+# Une demande d'un tiers ne masque pas le refus en commentaire de Paul sur une tête revue.
+reviewed_case foreign-and-refusal
+panel "$dir" 42 kube-ops "$(asked intrus 06:00)"' | .comments = [{author: "SmadjaPaul", at: "2026-11-30T06:00:00Z"}]'
+live "$dir" "$changes"
+verdict "$dir" SmadjaPaul '**[CHANGES REQUESTED]**'
+run_dispatch "$dir" --apply
+expect_counter "$dir" fixes 1 foreign-and-refusal
+expect_counter "$dir" reviews 0 foreign-and-refusal
+cases=$((cases + 1))
+
 # Panneau mal formé : le passage continue.
 reviewed_case broken-panel
 printf '{"items":[null,"x",{"facts":"y"},{"facts":{"url":1,"reviews":["z",{"author":2}],"comments":3}}]}\n' \

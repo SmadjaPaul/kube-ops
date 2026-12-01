@@ -895,7 +895,7 @@ block_review() {
 # correction (le sélecteur la borne à 3), et aucune revue qui mergerait par-dessus. Lecture des
 # commentaires à tour de rôle : chaque PR passe première une fois par cycle, puis les avis récents.
 check_blocking_reviews() {
-  local number reviewed url
+  local number reviewed url request
   echo '{}' >"$work_dir/noreview.json"
   echo '[]' >"$work_dir/unread.json"
   load_inbox
@@ -903,12 +903,18 @@ check_blocking_reviews() {
     [ -n "$number" ] || continue
     url="${repo_url%.git}/pull/$number"
     if live_changes_requested "$url"; then
-      case "$(change_request "$url" "${repo_url##*/}" "[CORRIGE PR-$number ")" in
+      request="$(change_request "$url" "${repo_url##*/}" "[CORRIGE PR-$number ")"
+      case "$request" in
         foreign) block_review "$number" "demande de changement d un tiers : aucune revue ni correction pour elle, un relecteur humain décide" ;;
         stale) block_review "$number" "demande de changement antérieure à la tête corrigée : au relecteur de revoir, aucune revue d ici là" ;;
         unknown) block_review "$number" ;;
         *) refuse_pr "$number" ;;
       esac
+      # Une demande écartée ne masque pas un refus en commentaire de la factory ou de Paul.
+      if [ "$reviewed" = true ] && { [ "$request" = foreign ] || [ "$request" = unknown ]; }; then
+        comment_verdict "${repo_url##*/}" "$number" "$url"
+        [ "$verdict_result" != blocked ] || refuse_pr "$number"
+      fi
     elif [ "$reviewed" = true ]; then
       comment_verdict "${repo_url##*/}" "$number" "$url"
       case "$verdict_result" in
@@ -1275,6 +1281,7 @@ plan_resumes() {
               case "$(change_request "$url" "$repo" "$prefix")" in
                 foreign) verdict=foreign ;;
                 stale) verdict=stale-request ;;
+                unknown) reason="auteurs de la demande de changement illisibles" ;;
               esac
             elif is_no_merge_repo "$repo" || [ "$(jq -r '.reserved' <<<"$entry")" = true ]; then
               verdict=unreadable
