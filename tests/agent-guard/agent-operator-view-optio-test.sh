@@ -42,14 +42,21 @@ grep -q 'kind: RoleBinding' <<<"$out" && grep -q 'namespace: media' <<<"$out" &&
   grep -qE '^\s+namespace: agent-operator$' <<<"$out" && ok "media : RoleBinding view généré pour agent-operator" || ko "media : génération inattendue : $out"
 out=$(gen optio)
 grep -q 'kind: RoleBinding' <<<"$out" && ko "optio : un RoleBinding est généré" || ok "optio : aucun RoleBinding"
-for ns in kube-system kube-public kube-node-lease kyverno; do
+for ns in kube-public kube-node-lease; do
+  out=$(gen "$ns")
+  grep -q 'kind: RoleBinding' <<<"$out" && ko "$ns : généré par Kyverno" || ok "$ns : hors génération Kyverno"
+  [ -z "$(yq -N "select(.kind == \"RoleBinding\" and .metadata.namespace == \"$ns\") | .metadata.name" "$POL" "$DIR/view-kyverno-excluded.yaml" | grep -v '^$')" ] &&
+    ok "$ns : aucun RoleBinding (hors destinations du projet Argo infrastructure)" || ko "$ns : RoleBinding présent"
+  grep -q "EXCLUDED_NAMESPACES=.* $ns " scripts/kro-each-ns.sh && ok "$ns : exclu de kro-each-ns.sh" || ko "$ns : lu par kro-each-ns.sh sans view"
+done
+for ns in kube-system kyverno; do
   out=$(gen "$ns")
   grep -q 'kind: RoleBinding' <<<"$out" && ko "$ns : généré par Kyverno (doublon du statique)" || ok "$ns : hors génération Kyverno"
   [ "$(yq -N "select(.kind == \"RoleBinding\" and .metadata.namespace == \"$ns\") | [.roleRef.name, .subjects[0].name, .subjects[0].namespace] | join(\"/\")" "$DIR/view-kyverno-excluded.yaml" | grep -v '^$')" = "view/agent-operator/agent-operator" ] &&
     ok "$ns : RoleBinding view statique" || ko "$ns : RoleBinding view statique absent"
 done
 [ -z "$(yq -N 'select(.kind == "RoleBinding" and .metadata.namespace == "optio") | .metadata.name' "$POL" "$DIR/view-kyverno-excluded.yaml" | grep -v '^$')" ] && ok "aucun RoleBinding statique dans optio" || ko "RoleBinding statique dans optio"
-grep -qF 'can yes list pods -n "$ns"' scripts/agent-operator-token.sh && ok "token --verify : couverture view de chaque namespace actif" || ko "token --verify sans preuve de couverture"
+grep -qF 'can yes list pods -n "$ns"' scripts/agent-operator-token.sh && grep -qF 'optio|kube-public|kube-node-lease) can no list pods -n "$ns"' scripts/agent-operator-token.sh && ok "token --verify : couverture view de chaque namespace actif" || ko "token --verify sans preuve de couverture"
 out=$(gen agent-operator)
 grep -q 'namespace: agent-operator' <<<"$out" && ok "autres namespaces couverts (agent-operator)" || ko "agent-operator : rien de généré"
 

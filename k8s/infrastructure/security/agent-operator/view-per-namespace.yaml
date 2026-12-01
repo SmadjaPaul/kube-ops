@@ -35,8 +35,10 @@ spec:
         operations: ["CREATE", "UPDATE"]
         resources: ["namespaces"]
   # optio exclu ; les namespaces que Kyverno n'évalue pas (namespaceSelector des webhooks
-  # et resourceFilters du chart : kube-system, kube-public, kube-node-lease, kyverno) ont un
-  # RoleBinding statique ci-dessous, pour que la couverture ne dépende pas de ces filtres.
+  # et resourceFilters du chart : kube-system, kube-public, kube-node-lease, kyverno) sont
+  # exclus explicitement : kube-system et kyverno ont un RoleBinding statique
+  # (view-kyverno-excluded.yaml) ; kube-public et kube-node-lease n'en ont aucun et sont
+  # exclus de scripts/kro-each-ns.sh.
   matchConditions:
     - name: not-optio-nor-kyverno-excluded
       expression: "!(object.metadata.name in ['optio', 'kube-system', 'kube-public', 'kube-node-lease', 'kyverno'])"

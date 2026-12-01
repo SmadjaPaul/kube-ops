@@ -84,10 +84,13 @@ verify_agent() {
   can no get pods -n optio
   can no get statefulsets.apps -n optio
   can no get controllerrevisions.apps -n optio
-  # Couverture : chaque namespace sauf optio (et ceux en suppression) a view, sinon
-  # scripts/kro-each-ns.sh échoue en nommant le namespace.
+  # Couverture : chaque namespace actif lu par scripts/kro-each-ns.sh a view (sinon il
+  # échoue en nommant le namespace) ; optio, kube-public et kube-node-lease n'en ont pas.
   for ns in $(kubectl --request-timeout=15s get namespaces -o jsonpath='{range .items[?(@.status.phase=="Active")]}{.metadata.name}{" "}{end}' 2>/dev/null); do
-    [ "$ns" = optio ] || can yes list pods -n "$ns"
+    case "$ns" in
+      optio|kube-public|kube-node-lease) can no list pods -n "$ns" ;;
+      *) can yes list pods -n "$ns" ;;
+    esac
   done
   for ns in $admitted; do
     can yes patch deployments -n "$ns"

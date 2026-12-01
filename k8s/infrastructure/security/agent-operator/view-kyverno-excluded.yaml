@@ -3,45 +3,14 @@
 # [*/*,kube-system,*], [*/*,kube-public,*], [*/*,kube-node-lease,*], [*/*,kyverno,*]).
 # La GeneratingPolicy de view-per-namespace.yaml les exclut explicitement : un seul
 # RoleBinding par namespace, quelle que soit l'interprétation des filtres de Kyverno.
+# kube-public et kube-node-lease : aucun RoleBinding (le projet Argo infrastructure ne
+# les admet pas en destination ; aucune charge à y lire). scripts/kro-each-ns.sh les
+# exclut, comme optio : l'agent n'y lit rien.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
   name: agent-operator-view-static
   namespace: kube-system
-  labels:
-    app.kubernetes.io/name: agent-operator
-    app.kubernetes.io/part-of: security
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: ClusterRole
-  name: view
-subjects:
-  - kind: ServiceAccount
-    name: agent-operator
-    namespace: agent-operator
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: agent-operator-view-static
-  namespace: kube-public
-  labels:
-    app.kubernetes.io/name: agent-operator
-    app.kubernetes.io/part-of: security
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: ClusterRole
-  name: view
-subjects:
-  - kind: ServiceAccount
-    name: agent-operator
-    namespace: agent-operator
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: agent-operator-view-static
-  namespace: kube-node-lease
   labels:
     app.kubernetes.io/name: agent-operator
     app.kubernetes.io/part-of: security
