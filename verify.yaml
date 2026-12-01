@@ -17,9 +17,7 @@ tiers:
   - id: P1
     tier: 1
     name: "Syntaxe et garde-fous du depot"
-    description: >-
-      Verifie la forme des scripts d'entree et les garde-fous du harness, sans
-      rendu, sans cluster et sans reseau.
+    description: "Verifie la forme des scripts d'entree et les garde-fous du harness, sans rendu, sans cluster et sans reseau."
     evidence: STATIC
     requires:
       - bash
@@ -40,9 +38,7 @@ tiers:
   - id: P2
     tier: 2
     name: "Contrats statiques du depot"
-    description: >-
-      Joue les contrats statiques qui ne demandent ni cluster ni reseau : harnais,
-      scripts de decouverte Argo, documentation.
+    description: "Joue les contrats statiques qui ne demandent ni cluster ni reseau : harnais, scripts de decouverte Argo, documentation."
     evidence: STATIC
     requires:
       - bash
@@ -77,9 +73,7 @@ tiers:
   - id: P3
     tier: 3
     name: "Porte statique complete"
-    description: >-
-      La porte locale canonique : rendu Kustomize/Helm de toutes les racines
-      actives, politique Kyverno, tests du harnais et documentation.
+    description: "La porte locale canonique : rendu Kustomize/Helm de toutes les racines actives, politique Kyverno, tests du harnais et documentation."
     evidence: CI
     requires:
       - bash
