@@ -395,6 +395,7 @@ cat >"$live_dir/kubectl-ro.sh" <<'SH'
 echo "$*" >>"${LIVE_RO_LOG:?}"
 [[ "$1" == get && "${*: -2}" == "-o json" ]] || { echo "unexpected: $*" >&2; exit 1; }
 case "$2" in
+  namespaces) printf '%s\n' '{"items":[{"metadata":{"name":"velero"}},{"metadata":{"name":"optio"}}]}'; exit 0 ;;
   pvc) f=pvc ;; pv) f=pv ;; pods) f=pods ;;
   schedules.velero.io) f=schedules ;; backups.velero.io) f=backups ;;
   restores.velero.io) f=restores ;; podvolumebackups.velero.io) f=pvbs ;;
@@ -412,7 +413,10 @@ chmod +x "$live_dir/bin/kubectl" "$live_dir/kubectl-ro.sh"
 : >"$live_dir/ro.log"
 PATH="$live_dir/bin:$PATH" KUBECTL_RO_SCRIPT="$live_dir/kubectl-ro.sh" LIVE_RO_LOG="$live_dir/ro.log" \
   LIVE_FIXTURES="$fixture_dir" bash "$repo_root/scripts/backup-audit.sh" >"$output" 2>&1 || true
-[[ "$(wc -l <"$live_dir/ro.log")" -eq 14 ]]
+# PLT-693 : 12 lectures -A + pvc et pods namespace par namespace (liste + un namespace chacun), optio jamais lu.
+[[ "$(wc -l <"$live_dir/ro.log")" -eq 16 ]]
+if grep -E -- '(-A|-n optio)( |$)' "$live_dir/ro.log" | grep -E '^get (pvc|pods) ' >/dev/null; then exit 1; fi
+grep -Fx 'get pods -n velero -o json' "$live_dir/ro.log" >/dev/null
 grep -F 'BACKUP_AUDIT_STATUS=COMPLETE' "$output" >/dev/null
 grep -F 'CNPG_BACKUP_CONFIGURATION=PASS (1/1)' "$output" >/dev/null
 if grep -F 'forbidden' "$output" >/dev/null; then exit 1; fi

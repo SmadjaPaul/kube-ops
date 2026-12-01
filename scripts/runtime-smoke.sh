@@ -7,15 +7,9 @@ mode="$(resolve_output_mode "${OUTPUT:-}")"
 # shellcheck source=lib/kube-read.sh
 source "$(dirname "$0")/lib/kube-read.sh"
 
-# OpenClaw's controller owns the generated HTTPRoute and publishes the
-# disablement state on the owning OpenClawInstance.  Keep this lookup generic:
-# a missing CR or missing owner relationship is indeterminate and must not
-# suppress a real smoke failure.
+# openclaw_instances : lu après kro_session_begin (une préflight pour toutes les lectures,
+# PLT-693 : kro_each_ns lit un namespace à la fois).
 openclaw_instances='{"items":[]}'
-if ! openclaw_instances="$(kro get openclawinstances.openclaw.rocks -A -o json 2>/dev/null)" ||
-  ! jq -e '.items | type == "array"' >/dev/null <<<"$openclaw_instances"; then
-  openclaw_instances='{"items":[]}'
-fi
 
 # Verify an explicitly annotated StatefulSet is fully reconciled to zero.
 # Missing API/RBAC access, stale generations, or active replicas fail closed.
@@ -63,6 +57,14 @@ else
   trap 'rm -rf "$session_parent"' EXIT
 fi
 kro_session_begin "$session_parent" # one preflight for all reads
+# OpenClaw's controller owns the generated HTTPRoute and publishes the
+# disablement state on the owning OpenClawInstance.  Keep this lookup generic:
+# a missing CR or missing owner relationship is indeterminate and must not
+# suppress a real smoke failure.
+if ! openclaw_instances="$(kro_each_ns openclawinstances.openclaw.rocks 2>/dev/null)" ||
+  ! jq -e '.items | type == "array"' >/dev/null <<<"$openclaw_instances"; then
+  openclaw_instances='{"items":[]}'
+fi
 mkdir -p "$artifact_dir"
 ARTIFACT_DIR="$artifact_dir"
 report="$ARTIFACT_DIR/results.jsonl"
@@ -73,7 +75,7 @@ emit_row() {
 
 routes="$(kro get httproutes.gateway.networking.k8s.io -A -o json)"
 keda_interceptor_routes='{"items":[]}'
-if ! keda_interceptor_routes="$(kro get interceptorroutes -A -o json 2>/dev/null)" ||
+if ! keda_interceptor_routes="$(kro_each_ns interceptorroutes 2>/dev/null)" ||
   ! jq -e '.items | type == "array"' >/dev/null <<<"$keda_interceptor_routes"; then
   keda_interceptor_routes='{"items":[]}'
 fi
