@@ -142,12 +142,13 @@ data:
                   onBudgetExceeded: Block
             # PLT-607: Optio tasks labelled agent:opus (scripts/optio/dispatch.sh), the only paid
             # pay-as-you-go model. Generated key, see optio-frontier-key.yaml. text/strong is allowed
-            # too, for the secondary calls of the same opus task. A budget that trips blocks the opus
-            # tasks only, never the keys `optio` and `optio-pi`. Windows are fixed and aligned to the
+            # too, for the secondary calls of the same opus task. A budget that trips blocks the users
+            # of this key only, never the keys `optio` and `optio-pi`. Windows are fixed and aligned to the
             # Unix epoch (24h = UTC day, 7d = Thursday 00:00 UTC); no calendar month. Nominal worst
-            # 31-day month: 4 full weeks + 2 partial weeks capped by the daily budget = 4 x 1.10 +
-            # 0.80 + 1.10 = 6.30 USD. NOT a hard ceiling (charged after the response, requests in
-            # flight pass); the hard ceiling is the Anthropic Console spend limit (PLT-509), 8 USD.
+            # 31-day Paris month: it can touch 6 weekly windows, 4 full ones and 2 partial ones that each
+            # span 2 UTC days = 6 x 1.10 = 6.60 USD (contract ceiling: 10 EUR incl. VAT = 8.49 USD excl.
+            # VAT). NOT a hard ceiling (charged after the response, requests in flight pass); the hard
+            # ceiling is the Anthropic Console spend limit (PLT-509), 8 USD (about 9.4 EUR incl. VAT).
             # Contract: tests/harness/agentgateway-budgets-test.sh.
             - key: "$OPTIO_FRONTIER_AGENTGATEWAY_KEY"
               metadata:

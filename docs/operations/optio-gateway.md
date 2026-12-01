@@ -44,13 +44,31 @@ Ne jamais écrire, afficher ni committer une valeur de secret (clé, jeton, en-t
 - La clé virtuelle `optio-frontier` (`k8s/applications/platform/agentgateway/optio-frontier-key.yaml`) est
   générée dans le cluster. C'est la seule clé qui atteint l'API Claude payante (`code/frontier`). Elle
   admet aussi `text/strong`. Budgets : 0,80 USD / 24 h, 1,10 USD / 7 j et 50 000 000 tokens / 24 h, `Block`. Un dépassement ne
-  bloque que les tâches opus. La clé `optio` n'admet plus que `text/strong`.
+  bloque que les tâches qui s'authentifient avec cette clé. La clé `optio` n'admet plus que `text/strong`.
 - `optio-secret-sync` l'écrit dans la ligne privée `ANTHROPIC_API_KEY` et journalise
   `credential=secret:<uuid>`. Cet UUID devient `OPTIO_FRONTIER_CREDENTIAL_ID` dans la commande du
   travail planifié. Le dispatcher l'envoie dans `agentOptions.credential` des seules tâches `code/frontier`.
   Sans cet UUID, les tickets `agent:opus` attendent : ils ne sont pas créés.
-- Tant que `CLAUDE_AUTH_MODE` = `gateway`, Optio 0.26.4 n'injecte cette ligne dans aucune autre tâche
-  (`pooled-agent-env.ts` : `ANTHROPIC_API_KEY` seulement en mode `api-key`).
+- Portée de la ligne (source Optio v0.26.4). `CLAUDE_AUTH_MODE` = `gateway` la tient hors des tâches
+  **claude-code uniquement** (`pooled-agent-env.ts` : `ANTHROPIC_API_KEY` seulement en mode `api-key`). Une
+  tâche **Pi sans credential** de cet utilisateur (UI, MCP `optio_create_work`, travail planifié) reçoit toute
+  clé fournisseur trouvée (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`), donc la clé
+  `optio-frontier`, quel que soit `CLAUDE_AUTH_MODE` (`pi-provider-secrets.ts`, `pooled-agent-env.ts`,
+  `task-worker.ts`). OpenCode demande aussi `ANTHROPIC_API_KEY` (`opencode.ts`). Les tâches de `dispatch.sh`
+  qui portent un `credential` ne reçoivent que lui. Un `podSecrets` qui nomme la ligne la reçoit aussi (lecture
+  de `task-worker.ts`).
+- Pas de parade côté nom ou portée : le sélecteur de claude-code n'accepte que `CLAUDE_CODE_OAUTH_TOKEN`,
+  `ANTHROPIC_API_KEY` et `CLAUDE_VERTEX_PROJECT_ID`, et toute ligne qu'il accepte sous le nom
+  `ANTHROPIC_API_KEY` (portée `user` du propriétaire, ou `global`) est aussi trouvée par la recherche de Pi
+  (`agent-credential-service.ts`, `secret-service.ts`). `CLAUDE_CODE_OAUTH_TOKEN` échappe à Pi, mais son envoi
+  à la passerelle avec la clé bearer de la connexion privée n'est pas prouvé : non retenu.
+- Exposition : bornée par les budgets de la clé (0,80 USD / 24 h, 1,10 USD / 7 j). Que Pi envoie cette clé à
+  la passerelle ou à `api.anthropic.com` n'est pas prouvé.
+- Consigne tant qu'aucun garde-fou n'existe : toute tâche Pi envoie le `credential` `optio-pi` ; aucune tâche
+  OpenCode pour cet utilisateur.
+- Unités : le plafond validé est 10 EUR TTC par mois, soit 8,49 USD hors taxes dans le contrat (TVA 20 %,
+  frais de change 3 %, 1 EUR = 1,05 USD). La borne nominale d'un mois de 31 jours à Paris est 6,60 USD. La
+  limite de la Console Anthropic à 8 USD vaut environ 9,4 EUR TTC avec ces mêmes hypothèses.
 - Passerelle : l'en-tête `x-api-key` l'emporte sur le jeton bearer
   (`apiKey.location.expression`). La transformation `request.remove` retire les deux identifiants du client
   avant que l'identifiant du fournisseur soit posé.
