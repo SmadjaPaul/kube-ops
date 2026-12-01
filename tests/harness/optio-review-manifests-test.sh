@@ -115,6 +115,7 @@ admitted_refs() {
     echo "$proj: $v"
   done
   # PLT-683 : Job manuel du CronJob review-runner (identité agent-operator), voir cronjob-run.tsv.
+  echo "$root/infrastructure-project.yaml: factory-review-control"
   local ao='./k8s/infrastructure/security/agent-operator'
   for v in factory-review-control factory-review-control; do echo "$ao/cronjob-run-infra.yaml: $v"; done
   for v in factory-review-control factory-review-control; do echo "$ao/validatingadmissionpolicy.yaml: $v"; done
