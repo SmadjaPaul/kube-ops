@@ -224,6 +224,27 @@ done
 jq -e '.works | length == 5' "$passes/work.json" >/dev/null ||
   fail "reason=unbounded_active_tasks total=$(jq '.works | length' "$passes/work.json")"
 
+# PLT-680 : deux échecs dont la pile stderr affiche la cause Pi restent des tentatives hors quota.
+pi_echo() { # <dernière ligne de stderr> <tickets attendus>
+  local case_dir="$tmp/pi-echo-$2"
+  mkdir -p "$case_dir"
+  jq -n '{data: {issues: {nodes: [{identifier: "PLT-900", title: "Travail", description: "Dépôt: kube-ops\n",
+    priority: 1, createdAt: "2026-01-01T00:00:00.000Z", url: "https://linear.app/boule/issue/PLT-900",
+    labels: {nodes: [{name: "wip:optio"}]}, assignee: null, relations: {nodes: []}}]}}}' >"$case_dir/linear.json"
+  jq -n --arg m "Pi run aborted
+
+Agent stderr (last 8 KB):
+rate_limited: gateway 429 (usage limit)
+$1" '{works: [range(2) | {name: "[PLT-900] Travail", state: "failed", agentType: "pi", errorMessage: $m}]}' \
+    >"$case_dir/work.json"
+  bash "$script" --linear "$case_dir/linear.json" --work "$case_dir/work.json" >"$case_dir/out.json" ||
+    fail "reason=script_failed case=pi-echo-$2"
+  jq -e --argjson n "$2" '(.create_tasks | length) == $n' "$case_dir/out.json" >/dev/null ||
+    fail "reason=unexpected_pi_quota case=pi-echo-$2 out=$(cat "$case_dir/out.json")"
+}
+pi_echo 'error: test failed' 0
+pi_echo '{"event":"pi_runner_error","message":"rate_limited: gateway 429 (usage limit)"}' 1
+
 # --repos limite les tickets aux dépôts configurés dans Optio.
 jq -n '{data: {issues: {nodes: [
   {identifier: "PLT-950", title: "Site", description: "Dépôt: website\n", priority: 1},
