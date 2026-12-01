@@ -771,7 +771,11 @@ readonly JQ_INBOX='
 def lc: ascii_downcase;
 def facts($url): [.[] | select((.url // "" | lc) == ($url | lc))] | .[0];
 def trusted: ((.author // "") | lc) as $a
-  | $a == ($owner | lc) or $a == ($bot | lc) or $a == ($bot | lc | sub("\\[bot\\]$"; ""));
+  | $a == ($owner | lc) or $a == ($bot | lc);
+# Le panneau Optio rend l App sans « [bot] » et sans type : ce nom nu n a aucune autorité. Il
+# fait seulement lire les commentaires, où GitHub donne le nom exact.
+def worth_reading: trusted
+  or ((.author // "") | lc) == ($bot | lc | sub("\\[bot\\]$"; ""));
 '
 
 is_public_repo() {
@@ -821,7 +825,7 @@ comment_verdict() {
   local repo=$1 number=$2 url=$3 since
   load_inbox
   if jq -e --arg url "$url" --arg owner "$OWNER_LOGIN" --arg bot "$FACTORY_LOGIN" "$JQ_INBOX"'
-      facts($url) as $f | $f != null and (($f.comments // []) | length < 20 and all(.[]; trusted | not))' \
+      facts($url) as $f | $f != null and (($f.comments // []) | length < 20 and all(.[]; worth_reading | not))' \
     "$work_dir/inbox.json" >/dev/null; then
     verdict_result=clear
     return 0
@@ -847,7 +851,11 @@ comment_verdict() {
           refusal: (if ($b | startswith("**[CHANGES REQUESTED]**")) then true
                     elif ($b | startswith("**[APPROVED]**")) then false
                     elif ($b | startswith("**[MERGE RÉSERVÉ À PAUL]**"))
-                    then ($b | split("\n")[0] | contains("sans défaut bloquant") | not)
+                    # Un avis nu ne refuse que s il cite un défaut hors des formules « aucun défaut ».
+                    then (($b | split("\n")[0] | contains("sans défaut bloquant") | not)
+                          and ($b | gsub("(aucune?|sans|pas de|no|zero|0)( [^ .,;:\n]+){0,2} (défauts?|defects?)"; ""; "i")
+                               | gsub("(défauts?|defects?)( [^ .,;:\n]+){0,2} ?: ?(aucune?|néant|none|0)"; ""; "i")
+                               | test("défaut|defect"; "i")))
                     else null end)}
        | select(.refusal != null)]
       | last as $v | ($since | epoch) as $push
@@ -917,7 +925,7 @@ check_blocking_reviews() {
        | [$T[] | select(is_main and (.title // "") == $name)] as $reviews
        | ($inbox[0] | facts(($repo | sub("\\.git$"; "")) + "/pull/" + $n)) as $f
        | {n: $n, reviewed: (($reviews | length) > 0 and all($reviews[]; idle)),
-          recent: any($f.comments[]?; trusted and (((.at // "") | epoch) as $at
+          recent: any($f.comments[]?; worth_reading and (((.at // "") | epoch) as $at
                       | $at != null and now - $at < 1800))}] as $all
     | ($all | length) as $len
     | $all | to_entries
