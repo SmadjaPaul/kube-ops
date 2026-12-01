@@ -605,11 +605,13 @@ class Triage:
         cited = title_ids | {i.upper() for i in TICKET_ID.findall(str(meta.get("branch") or ""))}
         if not cited:
             url = attachment["url"]
-            if self.seen(issue, f"preuve illisible {url}") or self.seen(issue, f"merge à vérifier {url}"):
+            said = ("preuve illisible", "merge à vérifier", "PR ouverte")
+            if any(self.seen(issue, f"{key} {url}") for key in said):
                 return "match", []  # said on this ticket: it was linked then, no new read to link it
-            if self.seen(issue, f"PR contradictoire {url}"):
-                return "conflict", []
-            cited = {i.upper() for i in CITING_ID.findall(str(self.pr_read(attachment["url"])[1].get("body") or ""))}
+            status, data = self.pr_read(url)
+            if status != 200 and meta.get("linkKind") not in ("closes", "contributes"):
+                return "unknown", []  # not read is not "not linked"
+            cited = {i.upper() for i in CITING_ID.findall(str(data.get("body") or ""))}
         if identifier in cited:
             return "match", sorted(cited)
         if cited:
@@ -619,6 +621,7 @@ class Triage:
     def ticket_prs(self, issue):
         """The linked pull requests that belong to the ticket, and those that contradict it."""
         matched, conflicts = [], []
+        self.unknown_links = []  # of this ticket: no absence may be concluded while one remains
         for attachment in nodes(issue.get("attachments")):
             if not PR_URL.match(attachment.get("url") or ""):
                 continue
@@ -627,6 +630,8 @@ class Triage:
                 matched.append(attachment)
             elif verdict == "conflict":
                 conflicts.append((attachment, cited))
+            elif verdict == "unknown":
+                self.unknown_links.append(attachment["url"])
         return matched, conflicts
 
     def pr_status(self, url):
@@ -805,6 +810,9 @@ class Triage:
             return self.leave_remainder(issue, attachment, sha, started, why) or wrote
         if wrote:
             return True
+        if self.unknown_links:
+            self.log(identifier, f"PR liée illisible, ticket inchangé : {self.unknown_links[0]}")
+            return False
         retried = self.bounded_retry(issue, started)
         if retried is not None:
             return retried

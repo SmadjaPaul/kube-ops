@@ -724,14 +724,12 @@ class TriageTest(unittest.TestCase):
             self.assertNotIn("orphelin", json.dumps(world.writes, ensure_ascii=False), labels)
 
     def test_noted_links_by_the_body_cost_no_read(self):
-        for comment in ("merge à vérifier {url} : Reste : preuve RUNTIME", "PR contradictoire {url} : x"):
+        for comment in ("merge à vérifier {url} : Reste : preuve RUNTIME", "PR ouverte {url}"):
             tickets = [self.body_linked(n, comment) for n in range(1, 22)]
             world = World(tickets, tasks=[task(t["identifier"], number=int(t["identifier"][4:])) for t in tickets],
-                          prs={str(n): "merged" for n in range(1, 22)})
+                          prs={str(n): "open" if comment.startswith("PR") else "merged" for n in range(1, 22)})
             self.run_pass(world)
-            self.assertEqual(0, self.github_reads(world), comment)
-            if comment.startswith("merge"):  # a contradicted link keeps the older orphan rule
-                self.assertEqual([], world.writes)
+            self.assertEqual(([], 0), (world.writes, self.github_reads(world)), comment)
 
     def test_unstarted_left_open_ticket_gets_the_runtime_remainder(self):
         said = {"body": "optio-triage [x] merge à vérifier https://github.com/SmadjaPaul/website/pull/1 : "
@@ -773,6 +771,24 @@ class TriageTest(unittest.TestCase):
             triage.urllib.request.urlopen = original
         self.assertEqual("Bearer x", sent[0].unredirected_hdrs.get("Authorization"))
         self.assertNotIn("Authorization", sent[0].headers)
+
+    def test_unread_link_never_releases_the_ticket_as_an_orphan(self):
+        link = pr("PLT-5", number=5, kind=None)
+        link["title"] = "fix : sans identifiant"
+        for reply, token, state in ((0, "", "merged"), (403, "", "open"), (429, "", "merged"), (503, "", "merged"),
+                                    (None, "", "merged"), (None, "SECRET-github", "merged")):
+            self.env["TRIAGE_GITHUB_READ_TOKEN"] = token
+            ticket = issue("PLT-5", state="started", labels=["wip:optio"], attachments={"nodes": [link]})
+            github = {"token": 401} if token else {} if reply is None else {"5": reply}
+            world = World([ticket], tasks=[task("PLT-9", number=5)], prs={"5": state}, github=github)
+            self.run_pass(world)
+            self.assertEqual([], world.writes, (reply, token))
+
+    def test_corrected_body_of_a_contradicted_link_is_read_again(self):
+        ticket = self.body_linked(5, "PR contradictoire {url} : x")
+        world = World([ticket], tasks=[task("PLT-5", number=5)], prs={"5": "merged"}, github={"5": "Fixes PLT-5"})
+        self.run_pass(world)
+        self.assertEqual(1, self.summary["closed"])
 
     def test_comment_key_of_a_pull_request_does_not_match_a_longer_number(self):
         said = {"body": "optio-triage [x] preuve illisible https://github.com/SmadjaPaul/website/pull/12 : x",

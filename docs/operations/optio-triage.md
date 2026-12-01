@@ -146,6 +146,9 @@ Un jeton refusé (401) ou mal formé donne une erreur au passage ; les dépôts 
 et un 404 anonyme n'est alors pas retenu : la PR sera relue avec un jeton valide.
 Retirer : enlever le nom des secrets de pod, supprimer le secret privé et la clé Doppler, révoquer le jeton.
 
+Une PR liée par son seul corps et illisible à ce passage laisse le ticket inchangé : aucune règle
+« orphelin » ne s'applique.
+
 ## Arrêter
 
 Désactiver le travail (`enabled` à faux) ou sa planification dans Optio. Le dispatch continue seul. Retirer
