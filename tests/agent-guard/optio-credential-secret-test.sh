@@ -210,38 +210,57 @@ e2e get pods -n optio -o yaml >/dev/null 2>&1 || rc=$?
 [ "$rc" = 64 ] && ! grep -q 'get pods' "$tmp/log" && ok "bout en bout : -o yaml refusé avant kubectl" || ko "bout en bout : -o yaml (rc=$rc)"
 
 # 5b. Verdict de la preuve (faux kubectl, faux wrapper) : un « no » de can-i (code 1) ne
-#     l'arrête pas malgré le `set -e` hérité du préflight ; RBAC fermé, le refus Forbidden
-#     est vérifié comme tel ; une lecture acceptée malgré « no » n'est pas CLOSED.
+#     l'arrête pas malgré le `set -e` hérité du préflight ; CLOSED exige que TOUS les contrôles
+#     passent (FAIL -> PARTIAL, BLOCKED -> UNKNOWN) ; RBAC fermé, le refus Forbidden est vérifié.
 mkdir -p "$tmp/p/scripts/optio" "$tmp/p/scripts/lib" "$tmp/pbin"
 cp "$PROOF" "$tmp/p/scripts/optio/"
 cp scripts/lib/kube-can-i.sh "$tmp/p/scripts/lib/"
 printf 'set -euo pipefail\nkube_access_cleanup() { :; }\nrequire_kube_access() { return 0; }\n' >"$tmp/p/scripts/lib/kube-preflight.sh"
+# PROOF_CANI : no | yes | yes:<motif> (yes seulement si les arguments contiennent le motif).
 cat >"$tmp/pbin/kubectl" <<'SH'
 #!/usr/bin/env bash
 case "$*" in
   *"auth whoami"*) printf 'system:serviceaccount:agent-operator:agent-operator' ;;
-  *"auth can-i"*) [ "$PROOF_CANI" = yes ] && { echo yes; exit 0; }; echo no; exit 1 ;;
+  *"auth can-i"*)
+    case "$PROOF_CANI" in
+      yes) echo yes; exit 0 ;;
+      yes:*) [[ "$*" == *"${PROOF_CANI#yes:}"* ]] && { echo yes; exit 0; } ;;
+    esac
+    echo no; exit 1 ;;
 esac
 SH
+# PROOF_READ : forbidden | ok | down ; PROOF_WRAP=leak : le wrapper accepte -o yaml.
 cat >"$tmp/p/scripts/kubectl-ro.sh" <<'SH'
 #!/usr/bin/env bash
 case "$*" in
-  *"-o json"*) case "$PROOF_READ" in
+  *"-o json") case "$PROOF_READ" in
       forbidden) echo 'Error from server (Forbidden): pods is forbidden: User "fake" cannot list resource "pods"' >&2; exit 1 ;;
       ok) echo '{"items":[{"metadata":{"namespace":"optio"},"spec":{"containers":[{"env":[{"name":"OPTIO_CREDENTIAL_SECRET"}]}]}}]}' ;;
+      down) echo 'Unable to connect to the server' >&2; exit 1 ;;
     esac ;;
+  *"-o yaml"*) [ "${PROOF_WRAP:-}" = leak ] && exit 0; exit 64 ;;
   *) exit 64 ;;
 esac
 SH
 chmod +x "$tmp/pbin/kubectl"
-proof() { env PATH="$tmp/pbin:$PATH" PROOF_CANI="$1" PROOF_READ="$2" bash "$tmp/p/scripts/optio/$(basename "$PROOF")" 2>&1; }
-rc=0; out=$(proof no forbidden) || rc=$?
-[ "$rc" = 0 ] && grep -qx 'EXPOSURE=CLOSED' <<<"$out" && ok "preuve : RBAC fermé -> EXPOSURE=CLOSED rc=0" || ko "preuve : RBAC fermé (rc=$rc) $(tail -1 <<<"$out")"
-grep -q '^CHECK sanitized-json-rbac-refused PASS' <<<"$out" && ! grep -q ' BLOCKED' <<<"$out" && ok "preuve : refus RBAC vérifié, aucun BLOCKED" || ko "preuve : refus RBAC ambigu"
-rc=0; out=$(proof no ok) || rc=$?
-[ "$rc" = 2 ] && grep -q '^CHECK sanitized-json-rbac-refused FAIL' <<<"$out" && ! grep -qx 'EXPOSURE=CLOSED' <<<"$out" && ok "preuve : lecture malgré can-i no -> pas CLOSED" || ko "preuve : incohérence non signalée (rc=$rc)"
-rc=0; out=$(proof yes ok) || rc=$?
-[ "$rc" = 1 ] && grep -qx 'EXPOSURE=PARTIAL' <<<"$out" && grep -q '^CHECK sanitized-json-key-seen PASS' <<<"$out" && ok "preuve : RBAC ouvert -> EXPOSURE=PARTIAL" || ko "preuve : RBAC ouvert (rc=$rc)"
+proof() { env PATH="$tmp/pbin:$PATH" PROOF_CANI="$1" PROOF_READ="$2" PROOF_WRAP="${3:-}" bash "$tmp/p/scripts/optio/$(basename "$PROOF")" 2>&1; }
+verdict() { # verdict <cani> <read> <wrap> <rc attendu> <EXPOSURE attendue> <motif attendu> <libellé>
+  local rc=0 out
+  out=$(proof "$1" "$2" "$3") || rc=$?
+  if [ "$rc" = "$4" ] && grep -qx "EXPOSURE=$5" <<<"$out" && grep -q -- "$6" <<<"$out"; then ok "preuve : $7"
+  else ko "preuve : $7 (rc=$rc, $(grep -E '^(EXPOSURE|RESIDUAL)=' <<<"$out" | tr '\n' ' '))"; fi
+}
+verdict no forbidden "" 0 CLOSED '^CHECK sanitized-json-rbac-refused PASS' "RBAC fermé -> CLOSED"
+out=$(proof no forbidden) || true
+grep -qE ' (FAIL|BLOCKED)' <<<"$out" && ko "preuve : CLOSED avec un contrôle en défaut" || ok "preuve : CLOSED sans FAIL ni BLOCKED"
+grep -q '^CHECK rbac-get-secrets-optio PASS' <<<"$out" && grep -q '^CHECK rbac-exec-optio PASS' <<<"$out" && grep -q '^CHECK rbac-watch-statefulsets.apps-optio PASS' <<<"$out" && ok "preuve : secrets, exec, watch contrôlés" || ko "preuve : contrôles secrets/exec/watch absents"
+verdict no ok "" 1 PARTIAL '^CHECK sanitized-json-rbac-refused FAIL' "lecture malgré can-i no -> PARTIAL"
+verdict yes ok "" 1 PARTIAL '^CHECK sanitized-json-key-seen PASS' "RBAC ouvert -> PARTIAL"
+verdict yes:secrets forbidden "" 1 PARTIAL 'RESIDUAL=.*rbac-get-secrets-optio' "secrets lisibles seuls -> PARTIAL"
+verdict yes:pods/exec forbidden "" 1 PARTIAL 'RESIDUAL=.*rbac-exec-optio' "exec seul -> PARTIAL"
+verdict yes:all-namespaces forbidden "" 1 PARTIAL 'RESIDUAL=.*rbac-pods-all' "pods de tous les namespaces -> PARTIAL"
+verdict no forbidden leak 1 PARTIAL 'RESIDUAL=.*wrapper-refuses-yaml' "wrapper qui laisse passer -o yaml -> PARTIAL"
+verdict no down "" 2 UNKNOWN 'RESIDUAL=sanitized-json-rbac-refused' "lecture en panne -> UNKNOWN"
 
 # 6. La décision est consignée : qui lit, ce qui reste ouvert, la rotation, la portée.
 check "runbook de l'exposition" test -f "$DOC"

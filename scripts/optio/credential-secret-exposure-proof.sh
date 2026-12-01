@@ -9,7 +9,8 @@
 # `kubectl auth can-i`, la lecture utile passe par le chemin unique des agents
 # (scripts/kubectl-ro.sh), qui rend un JSON nettoyé (scripts/lib/optio-env-strip.jq).
 #
-# Contrôles : access, identity, rbac-<pods|statefulsets|controllerrevisions>-optio, rbac-pods-all, wrapper-refuses-*,
+# Contrôles : access, identity, rbac-<get|list|watch>-<pods|statefulsets|controllerrevisions>-optio,
+# rbac-<get|list>-secrets-optio, rbac-exec-optio, rbac-pods-all, wrapper-refuses-*,
 # sanitized-json-rbac-refused (RBAC fermé) ou sanitized-json-no-value et sanitized-json-key-seen.
 # Usage : bash scripts/optio/credential-secret-exposure-proof.sh [--cluster homelab|oracle-a1]
 # Sortie : CHECK <id> PASS|FAIL|BLOCKED puis EXPOSURE=CLOSED|PARTIAL|OPEN|UNKNOWN.
@@ -34,9 +35,12 @@ case "$cluster" in
   *) echo "credential-secret-exposure-proof: cluster '$cluster' inconnu (homelab|oracle-a1)" >&2; exit 2 ;;
 esac
 
+# Verdict : CLOSED seulement si aucun contrôle n'est FAIL ni BLOCKED ; un FAIL donne PARTIAL,
+# sinon un BLOCKED donne UNKNOWN. Les identifiants en défaut sont listés dans RESIDUAL.
+failed=() unsure=()
 pass() { echo "CHECK $1 PASS ${2:-}"; }
-fail() { echo "CHECK $1 FAIL ${2:-}"; }
-blocked() { echo "CHECK $1 BLOCKED ${2:-}"; }
+fail() { echo "CHECK $1 FAIL ${2:-}"; failed+=("$1"); }
+blocked() { echo "CHECK $1 BLOCKED ${2:-}"; unsure+=("$1"); }
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/optio-credential-proof.XXXXXX")
 # shellcheck source=../lib/kube-preflight.sh
@@ -69,15 +73,24 @@ fi
 pass identity "$who"
 
 # Tout objet qui porte le gabarit des pods : pods, statefulsets, controllerrevisions.
-rbac_optio=no
-for res in pods statefulsets.apps controllerrevisions.apps; do
-  ans=$(kubectl --request-timeout=15s auth can-i get "$res" -n optio 2>/dev/null | kube_can_i_answer)
+# Tout objet qui porte le gabarit des pods (pods, statefulsets, controllerrevisions) en get,
+# list et watch ; les Secrets d'optio (optio-app porte la clé de chiffrement) ; exec dans un pod.
+can_i() { # can_i <id> <verbe> <ressource> : PASS si « no »
+  local ans
+  ans=$(kubectl --request-timeout=15s auth can-i "$2" "$3" -n optio 2>/dev/null | kube_can_i_answer)
   case "$ans" in
-    no) pass "rbac-$res-optio" "l'identité ne lit pas $res dans optio" ;;
-    yes) fail "rbac-$res-optio" "l'identité lit encore la spécification brute"; rbac_optio=yes ;;
-    *) blocked "rbac-$res-optio" "réponse illisible"; [ "$rbac_optio" = yes ] || rbac_optio=unknown ;;
+    no) pass "$1" "l'identité ne peut pas $2 $3 dans optio" ;;
+    yes) fail "$1" "l'identité peut $2 $3 dans optio" ;;
+    *) blocked "$1" "réponse illisible" ;;
   esac
+  printf '%s' "$ans" >"$work/can-i-$1"
+}
+for res in pods statefulsets.apps controllerrevisions.apps; do
+  for verb in get list watch; do can_i "rbac-$verb-$res-optio" "$verb" "$res"; done
 done
+for verb in get list; do can_i "rbac-$verb-secrets-optio" "$verb" secrets; done
+can_i rbac-exec-optio create pods/exec
+list_pods=$(cat "$work/can-i-rbac-list-pods-optio")
 rbac_all=$(kubectl --request-timeout=15s auth can-i list pods --all-namespaces 2>/dev/null | kube_can_i_answer)
 case "$rbac_all" in
   no) pass rbac-pods-all ;;
@@ -108,13 +121,11 @@ refuse_check wrapper-refuses-implicit-ns get pods -o yaml
 # comme tel ; une lecture qui passe malgré un `can-i` négatif est une incohérence.
 rc=0
 bash "$ROOT/scripts/kubectl-ro.sh" --cluster "$cluster" get pods -n optio -o json >"$work/pods.json" 2>"$work/err" || rc=$?
-incoherent=no
-if [ "$rbac_optio" = no ]; then
+if [ "$list_pods" = no ]; then
   if [ "$rc" != 0 ] && grep -qi 'forbidden' "$work/err"; then
     pass sanitized-json-rbac-refused "lecture des pods d'optio refusée par RBAC (Forbidden), aucune spécification lue"
   elif [ "$rc" = 0 ]; then
     fail sanitized-json-rbac-refused "lecture acceptée alors que can-i répond no"
-    incoherent=yes
   else
     blocked sanitized-json-rbac-refused "lecture impossible sans refus RBAC (rc=$rc)"
   fi
@@ -136,9 +147,9 @@ else
   esac
 fi
 
-[ "$incoherent" = no ] || { echo "EXPOSURE=UNKNOWN"; echo "RESIDUAL=rbac_answer_contradicts_read"; exit 2; }
-case "$rbac_optio" in
-  yes) echo "EXPOSURE=PARTIAL"; echo "RESIDUAL=rbac_agent_reads_pods_of_optio"; exit 1 ;;
-  no) echo "EXPOSURE=CLOSED"; echo "RESIDUAL=none"; exit 0 ;;
-  *) echo "EXPOSURE=UNKNOWN"; echo "RESIDUAL=rbac_answer_unreadable"; exit 2 ;;
-esac
+if [ "${#failed[@]}" -gt 0 ]; then
+  echo "EXPOSURE=PARTIAL"; echo "RESIDUAL=${failed[*]}"; exit 1
+elif [ "${#unsure[@]}" -gt 0 ]; then
+  echo "EXPOSURE=UNKNOWN"; echo "RESIDUAL=${unsure[*]}"; exit 2
+fi
+echo "EXPOSURE=CLOSED"; echo "RESIDUAL=none"; exit 0
