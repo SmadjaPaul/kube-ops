@@ -7,7 +7,7 @@ Guides d'exploitation d'Optio dans `docs/operations/`, un par sujet :
 - [optio-capacite.md](optio-capacite.md) — plafonds d'agents simultanés, quotas du namespace, ordre pour lever une limite.
 - [optio-dispatch.md](optio-dispatch.md) — l'orchestrateur sans LLM : `scripts/optio/dispatch.sh`, mode essai par défaut, règles de création.
 - [optio-entretien.md](optio-entretien.md) — le CronJob `optio-secret-sync` : secrets privés et nettoyage des pods inactifs.
-- [optio-factory-report.md](optio-factory-report.md) — le rapport Markdown sans modèle de ce que chaque tâche a fait, de ce qu'elle demande et du coût par ticket.
+- [optio-factory-report.md](optio-factory-report.md) — le rapport Markdown sans modèle de ce que chaque tâche a fait, de ce qu'elle demande, du coût par ticket et du bilan hebdomadaire des blocages.
 - [optio-gateway.md](optio-gateway.md) — travail privé par Agentgateway, vérification des journaux, retour arrière.
 - [optio-pi-breaker.md](optio-pi-breaker.md) — coupe-circuit de l'admission Pi : règles, levée par Paul seul, échec fermé.
 - [optio-review-job.md](optio-review-job.md) — Job Kubernetes de revue Pi hors d'Optio : lots, rendu du Job, gestes du propriétaire.

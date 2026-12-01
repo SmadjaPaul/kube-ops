@@ -20,10 +20,20 @@
 # journal de chaque tâche de la période : l'agent y écrit le nombre de
 # requêtes au modèle, sous la forme "num_turns".
 #
+# PLT-642 : le bilan hebdomadaire. L'option --weekly rend, sur sept jours par
+# défaut, ce qui a bloqué la factory : les échecs par cause (quota, budget de
+# requêtes, pod en panne, outil absent, agent arrêté sans PR, délai dépassé,
+# accès refusé, PR bloquée), les tickets clos sur preuve (une PR mergée) et les
+# tickets revenus (une tâche réussie puis une tâche en échec, ou une reprise
+# « tentative N »). Une cause récurrente donne un seul ticket à ouvrir. Le
+# bilan est déterministe comme le rapport : aucun modèle, chaque cause est
+# reconnue par un motif fixe, dans un ordre fixe ; ce qui n'est pas dans l'API
+# n'est pas dans le bilan.
+#
 # Usage :
 #   bash scripts/optio/factory-report.sh [--hours N] [--input FILE]
 #                                         [--api-url URL] [--by-ticket]
-#                                         [--requests]
+#                                         [--requests] [--weekly]
 #
 # Entrées :
 #   --hours N       période couverte par le rapport, en heures (24 par
@@ -39,7 +49,10 @@
 #                   (défaut : http://optio-api.optio.svc.cluster.local:4000).
 #   --by-ticket    ajoute les tableaux par ticket et par type d'agent ;
 #   --requests     lit le journal de chaque tâche de la période pour compter
-#                   les requêtes au modèle (impose --by-ticket).
+#                   les requêtes au modèle (impose --by-ticket) ;
+#   --weekly       rend le bilan hebdomadaire des blocages (168 h par
+#                   défaut) au lieu du rapport par tâche ; incompatible avec
+#                   --by-ticket et --requests.
 #
 # Environnement (identique à dispatch.sh) :
 #   OPTIO_API_TOKEN      jeton de l'API Optio (en-tête Authorization: Bearer) ;
@@ -57,15 +70,21 @@ set -euo pipefail
 
 readonly DEFAULT_API_URL="http://optio-api.optio.svc.cluster.local:4000"
 readonly DEFAULT_HOURS=24
+readonly WEEKLY_HOURS=168
 readonly TASK_LIMIT=200
+# PLT-642 : le seuil de récurrence est celui d'optio-triage (RECURRING_MIN) :
+# une cause vue ce nombre de fois sur sept jours va dans un ticket unique.
+readonly RECURRING_MIN=3
 readonly SUMMARY_MAX=120
 readonly TITLE_MAX=60
 
 hours=$DEFAULT_HOURS
+hours_given=false
 input_file=""
 api_url_override=""
 by_ticket=false
 requests=false
+weekly=false
 
 optio_token=""
 workspace_id=""
@@ -75,14 +94,16 @@ work_dir=""
 usage() {
   cat <<'USAGE'
 usage: optio/factory-report.sh [--hours N] [--input FILE] [--api-url URL]
-                               [--by-ticket] [--requests]
+                               [--by-ticket] [--requests] [--weekly]
 
-  --hours N       période du rapport, en heures (24 par défaut)
+  --hours N       période du rapport, en heures (24 par défaut, 168 avec
+                  --weekly)
   --input FILE    liste de tâches JSON locale, au lieu de l'API
   --api-url URL   base de l'API Optio
   --by-ticket     ajoute les tableaux par ticket et par type d'agent
   --requests      lit les journaux pour compter les requêtes au modèle
                   (impose --by-ticket)
+  --weekly        rend le bilan hebdomadaire des blocages
 USAGE
 }
 
@@ -104,6 +125,7 @@ parse_args() {
       --hours)
         [ "$#" -ge 2 ] || die_usage "--hours needs a number"
         hours=$2
+        hours_given=true
         shift 2
         ;;
       --input)
@@ -127,6 +149,10 @@ parse_args() {
         by_ticket=true
         shift
         ;;
+      --weekly)
+        weekly=true
+        shift
+        ;;
       -h | --help)
         usage
         exit 0
@@ -139,6 +165,16 @@ parse_args() {
   case "$hours" in
     '' | *[!0-9]*) die_usage "--hours must be a non-negative integer" ;;
   esac
+  # Le bilan hebdomadaire porte sur une semaine ; le rapport par tâche sur
+  # une journée. La période demandée reste prioritaire.
+  if [ "$weekly" = true ] && [ "$hours_given" = false ]; then
+    hours=$WEEKLY_HOURS
+  fi
+  # Le bilan hebdomadaire a ses propres tableaux : les options du rapport par
+  # ticket n'y ont pas de place.
+  if [ "$weekly" = true ] && [ "$by_ticket" = true ]; then
+    die_usage "--weekly cannot be combined with --by-ticket or --requests"
+  fi
 }
 
 # Le jeton n'est demandé que pour l'appel API : une liste locale se lit sans
@@ -312,6 +348,44 @@ def iso_epoch:
 def first_match($re; $s):
   ([try ($s | match($re) | .captures[0].string) catch empty] | .[0]) // "";
 
+# PLT-642 : la tentative d'une tâche : le « (tentative N) » que le dispatcher
+# met dans le nom d'une tâche reprise. Une tâche sans reprise vaut 1.
+def attempt_of($title):
+  ([try ($title | match("\\(tentative ([0-9]+)\\)") | .captures[0].string) catch empty] | .[0]) as $n
+  | (if $n == null or $n == "" then 1 else ($n | tonumber) end);
+
+# PLT-642 : les causes et leurs motifs, dans l'ordre d'affichage. Le premier
+# motif qui correspond gagne ; un motif qui ne correspond pas laisse la tâche
+# « non classée » plutôt qu'une cause inventée. Les motifs reprennent ceux
+# d'optio-triage (scripts/optio/triage.py) et y ajoutent des causes qu'il ne
+# suit pas : le bilan ne parle pas à la place du ticket des causes récurrentes.
+def causes:
+  [["quota", "usage limit|(^|[^0-9a-z])429([^0-9a-z]|$)|rate limit|too many requests|\\bquota\\b"],
+   ["budget de requêtes", "error_max_turns|\\bbudget\\b|request limit|request budget|turn limit"],
+   ["pod en panne", "Timed out waiting for pod|Pod needs recovery|Pod is recovering|\\bpod\\b|container|crash|\\boom\\b|out of memory|evict|imagepullback|terminated"],
+   ["outil absent", "command not found|not installed|no such file|executable not found|unknown command"],
+   ["agent arrêté sans PR", "did not open a pull request"],
+   ["délai dépassé", "timed? ?out|timeout"],
+   ["accès refusé", "permission denied|access denied|\\bforbidden\\b|\\bunauthorized\\b|\\b401\\b|\\b403\\b|token expired|refused"],
+   ["PR bloquée", "\\bpr\\b|pull request|merge conflict|\\bconflict\\b|checks? failing|ci_failing|ci failing|blocked|scope hold"]];
+
+def cause_of($reason; $checks; $conflict):
+  ([causes[] | select(.[1] as $p | ($reason | test($p; "i"))) | .[0]] | .[0])
+  // (if ($checks == "failing" or $checks == "conflicts" or $conflict)
+      then "PR bloquée" else "non classée" end);
+
+# L'ordre d'affichage des causes : celui de la table, « non classée » en
+# dernier.
+def cause_rank($cause):
+  ([causes[][0]] | index($cause)) as $i
+  | (if $i == null then 99 else $i end);
+
+# PLT-642 : un échec de la factory. Une revue, une correction ou une
+# vérification n'ouvre pas de PR (scripts/optio/triage.py:no_pr_expected) :
+# réussie, elle n'est ni un blocage ni un motif de ticket revenu.
+def is_failure:
+  (((.state == "failed") or (.state == "needs_attention")) and (.noPr | not));
+
 # Le ticket : l'identifiant du fournisseur quand l'API le donne, sinon
 # l'identifiant du titre (« [PLT-540] … »).
 def ticket_of:
@@ -348,12 +422,19 @@ def norm_task:
   | (($t.inputTokens? // null) | as_int) as $in
   | (($t.outputTokens? // null) | as_int) as $out
   | (($t.costUsd? // "") | norm_text | one_line) as $cost
-  | (($t.errorMessage? // "") | norm_text | one_line) as $reason
+  # PLT-642 : le motif est une catégorie, jamais la fin de stderr : la queue
+  # « Agent stderr » est retirée et le motif est tronqué (comme dispatch.sh).
+  # split d'une chaîne vide rend un tableau vide : la première part vaut null,
+  # jamais une erreur.
+  | (((($t.errorMessage? // "") | norm_text | split("Agent stderr")[0]) // "")
+     | one_line | .[0:300]) as $reason
   | (($t.resultSummary? // "") | norm_text | one_line) as $summary
   | (($t | ticket_of) | one_line) as $ticket
   | (($t | pr_of) | one_line) as $pr
   | (($t.agentType? // "") | norm_text | one_line) as $agent
   | (($t.prState? // "") | norm_text | one_line | lc) as $prstate
+  | (($t.prChecksStatus? // "") | norm_text | one_line | lc) as $checks
+  | (($t.conflicts? // false) | norm_text | one_line | lc) as $conflict
   | (($t.title? // "") | norm_text | one_line) as $title
   | {
       title: (if $title == "" then "inconnu" else ($title | md_cell) end),
@@ -370,7 +451,16 @@ def norm_task:
       id: ($t.id? // ""),
       agent: (if $agent == "" then "inconnu" else $agent end),
       prState: (if $prstate == "" then "inconnu" else $prstate end),
+      checks: (if $checks == "" then "inconnu" else $checks end),
+      conflict: (if $conflict == "true" then true else false end),
+      attempt: (attempt_of($title)),
       failed: ($state == "failed"),
+      # PLT-642 : une revue, une correction ou une vérification réussie
+      # n'ouvre pas de PR (scripts/optio/triage.py:no_pr_expected).
+      # PLT-642 : le motif décide : seul « did not open a pull request » exclut.
+      noPr: (($state == "needs_attention")
+             and ($title | test("^\\[(REVUE|CORRIGE) PR-| vérification RUNTIME"))
+             and ((cause_of($reason; $checks; ($conflict == "true"))) == "agent arrêté sans PR")),
       tokensNum: (if $in == null or $out == null then null else ($in + $out) end),
       costNum: (if $cost == "" then null else (try ($cost | tonumber) catch null) end),
       requests: ($requests[($t.id? // "")] // null)
@@ -481,7 +571,97 @@ def task_list:
               | map("| " + .titleShort + " | " + .state + " | " + .ticket + " | "
                     + .pr + " | " + .reason + " | " + .summary + " | " + .tokens
                     + " | " + .cost + " | " + .activity + " |"))
-      end) + $ticket_lines) as $lines
+      end) + $ticket_lines) as $task_lines
+# PLT-642 : le bilan hebdomadaire. Un blocage est une tâche en échec, une
+# tâche qui attend, une PR dont les checks échouent ou une PR en conflit. Une
+# revue, une correction ou une vérification réussie n'en est pas un.
+| ([$ordered[]
+   | select((.noPr | not)
+            and ((.state == "failed") or (.state == "needs_attention")
+                 or (.checks == "failing") or (.checks == "conflicts") or .conflict))
+   | . + {cause: (cause_of(.reason; .checks; .conflict))}]) as $blocked
+| ($blocked | group_by(.cause)
+   | map({cause: .[0].cause, tasks: length, tickets: ([.[] | .ticket] | unique | sort),
+          recurring: (length >= $recurring_min)})
+   | sort_by(cause_rank(.cause))) as $causes
+# Les tickets, groupés : une PR mergée est la preuve qu'un ticket est clos,
+# une tâche réussie puis une tâche en échec (ou une reprise) dit qu'un ticket
+# est revenu.
+| ([$ordered[] | select(.ticket != "inconnu")]
+   | group_by(.ticket)
+   | map(sort_by([-(.epoch // 0), .title]) as $ts
+        | ([$ts[1:][] | select((.state == "completed") or (.prState == "merged"))] | length) as $before
+        | ([$ts[] | select(.attempt > 1)] | length) as $resumed
+        # PLT-642 : le motif du ticket est celui de son dernier échec, pas
+        # celui d'une reprise réussie. Une revue, une correction ou une
+        # vérification réussie n'est pas un échec.
+        | ([$ts[] | select(.noPr | not)]) as $real
+        | ($real | map(select(is_failure)) | .[0].reason) as $reason
+        | {ticket: $ts[0].ticket,
+           pr: (([$ts[] | select(.prState == "merged") | .pr] | unique) | join(", ")),
+           merged: ([$ts[] | select(.prState == "merged")] | length),
+           attempts: ($ts | length),
+           lastReason: (if $reason == null then $ts[0].reason else $reason end),
+           returned: (((($real[0] | is_failure)) and ($before > 0)) or ($resumed > 0))})) as $tickets
+| (if $weekly == true then
+     (["# Bilan hebdomadaire Optio — " + ($hours | tostring) + " h",
+       "",
+       "Période : " + ($since | todate) + " → " + ($now | todate),
+       "Source : " + $source,
+       "",
+       "## Résumé",
+       "",
+       "- Tâches : " + ($kept | length | tostring),
+       "- Blocages : " + ($blocked | length | tostring),
+       "- Tickets clos sur preuve : " + ([$tickets[] | select(.merged > 0)] | length | tostring),
+       "- Tickets sans preuve de merge : " + ([$tickets[] | select(.merged == 0)] | length | tostring),
+       "- Tickets revenus : " + ([$tickets[] | select(.returned)] | length | tostring),
+       "- Causes récurrentes : " + ([$causes[] | select(.recurring)] | length | tostring)
+         + " (un seul ticket)",
+       "",
+       "## Blocages par cause",
+       ""]
+      + (if ($causes | length) == 0
+         then ["Aucun blocage sur la période."]
+         else ["| Cause | Tâches | Tickets | Récurrente |", "|---|---|---|---|"]
+              + ($causes
+                 | map("| " + .cause + " | " + (.tasks | tostring) + " | "
+                       + (.tickets | join(", ")) + " | "
+                       + (if .recurring then "oui" else "non" end) + " |"))
+         end)
+      + ["", "Une cause récurrente donne un seul ticket : les causes vues "
+         + ($recurring_min | tostring) + " fois ou plus sur la période se suivent dans un seul "
+         + "ticket, pas un ticket par tâche. Le bilan ne parle pas à la place du ticket "
+         + "d'optio-triage : ses motifs, sa population et sa fenêtre sont plus larges.", ""]
+      + ["## Blocages", ""]
+      + (if ($blocked | length) == 0
+         then ["Aucun blocage sur la période."]
+         else ($blocked
+               | map("- " + (if .ticket == "inconnu" then .titleShort else .ticket end)
+                     + (if .pr == "inconnu" then "" else " (" + .pr + ")" end)
+                     + " — " + .cause + " — " + .reason))
+         end)
+      + ["", "## Tickets clos sur preuve", ""]
+      + (if ([$tickets[] | select(.merged > 0)] | length) == 0
+         then ["Aucun ticket clos sur preuve."]
+         else ([$tickets[] | select(.merged > 0)]
+               | map("- " + .ticket + (if .pr == "" then "" else " (" + .pr + ")" end)))
+         end)
+      + ["", "## Tickets sans preuve de merge", ""]
+      + (if ([$tickets[] | select(.merged == 0)] | length) == 0
+         then ["Aucun ticket sans preuve de merge."]
+         else ([$tickets[] | select(.merged == 0)] | map("- " + .ticket))
+         end)
+      + ["", "## Tickets revenus", ""]
+      + (if ([$tickets[] | select(.returned)] | length) == 0
+         then ["Aucun ticket revenu."]
+         else ([$tickets[] | select(.returned)]
+               | map("- " + .ticket + (if .pr == "" then "" else " (" + .pr + ")" end)
+                     + " — " + (.attempts | tostring)
+                     + (if .attempts == 1 then " tâche, " else " tâches, " end)
+                     + "motif : " + .lastReason))
+         end))
+   else $task_lines end) as $lines
 | $lines | join("\n")
 JQ
 
@@ -492,6 +672,8 @@ render_report() {
     --argjson title_max "$TITLE_MAX" \
     --argjson summary_max "$SUMMARY_MAX" \
     --argjson by_ticket "$by_ticket" \
+    --argjson weekly "$weekly" \
+    --argjson recurring_min "$RECURRING_MIN" \
     --argjson requests "$requests_json" \
     --arg source "$source" \
     "$jq_program" "$file"; then
