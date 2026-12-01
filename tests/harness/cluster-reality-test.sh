@@ -19,6 +19,7 @@ case "$1 $2" in
   "version -o") echo '{"clientVersion":{"gitVersion":"v1.36.0"},"serverVersion":{"gitVersion":"v1.36.3"}}' ;;
   "get --raw") echo '{"data":{"result":[]}}' ;;
   "get externalsecret") exit 1 ;;
+  "get namespaces") echo '{"items":[{"metadata":{"name":"media"}},{"metadata":{"name":"optio"}}]}' ;;
   *) echo '{"items":[]}' ;;
 esac
 SH

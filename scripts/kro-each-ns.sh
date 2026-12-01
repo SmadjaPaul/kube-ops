@@ -14,8 +14,10 @@
 #   bash scripts/kro-each-ns.sh deploy,sts,ds,cronjob
 #   bash scripts/kro-each-ns.sh events --field-selector reason=PolicyViolation
 # Sortie : JSON {"apiVersion":"v1","kind":"List","items":[...]} sur stdout, items triés par
-# namespace. Échec (code 1, rien sur stdout) si la liste des namespaces ou l'un des
-# namespaces est illisible : même contrat que l'appel `-A` d'origine.
+# namespace. Échec (code 1, rien sur stdout, namespace nommé sur stderr) si la liste des
+# namespaces est vide ou illisible, ou si un namespace est illisible ou rend une sortie sans
+# `.items` : même contrat que l'appel `-A` d'origine. Les namespaces en suppression
+# (status.phase Terminating) sont ignorés et nommés sur stderr.
 # Variables : KUBECTL_RO_SCRIPT (faux wrapper des tests), KUBECTL_RO_CLUSTER (--cluster),
 # KRO_EACH_NS_PARALLEL (lectures simultanées, défaut 8). Une session kubectl-ro
 # (kro_session_begin) évite une préflight par lecture.
@@ -46,7 +48,16 @@ if ! ro get namespaces -o json >"$work/namespaces.json" 2>"$work/namespaces.err"
   echo "kro-each-ns: liste des namespaces illisible : $(tr '\n' ' ' <"$work/namespaces.err" | cut -c1-300)" >&2
   exit 1
 fi
-names=$(jq -r '.items[].metadata.name' "$work/namespaces.json" | LC_ALL=C sort) || {
+# Liste vide ou mal formée : échec (un cluster a toujours des namespaces ; une sortie vide
+# avec rc=0 ne doit jamais passer pour « aucun objet »).
+jq -e '(.items | type == "array") and (.items | length > 0)' "$work/namespaces.json" >/dev/null 2>&1 || {
+  echo "kro-each-ns: liste des namespaces vide ou invalide" >&2; exit 1; }
+# Un namespace en suppression perd son RoleBinding view avant de disparaître : il est
+# ignoré, et nommé sur stderr. Ses objets sont eux-mêmes en cours de suppression.
+for ns in $(jq -r '.items[] | select(.status.phase == "Terminating") | .metadata.name' "$work/namespaces.json"); do
+  echo "kro-each-ns: $ns ignoré (namespace en suppression)" >&2
+done
+names=$(jq -r '.items[] | select(.status.phase != "Terminating") | .metadata.name' "$work/namespaces.json" | LC_ALL=C sort) || {
   echo "kro-each-ns: liste des namespaces invalide" >&2; exit 1; }
 
 read_ns() { # read_ns NS ARGS... : écrit <ns>.json, <ns>.err et <ns>.rc
@@ -74,10 +85,14 @@ for ns in ${read_list[@]+"${read_list[@]}"}; do
     echo "kro-each-ns: lecture de '$*' dans $ns impossible (rc=$rc) : $(tr '\n' ' ' <"$work/ns-$ns.err" | cut -c1-300)" >&2
     exit 1
   fi
+  jq -e '.items | type == "array"' "$work/ns-$ns.json" >/dev/null 2>&1 || {
+    echo "kro-each-ns: lecture de '$*' dans $ns : sortie vide ou sans .items (rc=0)" >&2
+    exit 1
+  }
   files+=("$work/ns-$ns.json")
 done
 
-if [ "${#files[@]}" -eq 0 ]; then
+if [ "${#files[@]}" -eq 0 ]; then # optio seul (ou tous en suppression) : rien à lire
   echo '{"apiVersion":"v1","kind":"List","items":[]}'
   exit 0
 fi
