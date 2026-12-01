@@ -308,6 +308,10 @@ enregistré, une PR dont le titre porte `(IDENTIFIANT)` ou `[IDENTIFIANT]`, cré
   ni correction pour la demande. Une demande antérieure à la tête, déjà suivie d'une correction ou d'une reprise,
   n'en lance pas d'autre : le relecteur doit revoir. Dans ces trois cas, un check rouge ou un conflit reste corrigé. Sur kube-ops, une demande écartée (tiers,
   auteurs illisibles) ne masque pas un refus en commentaire de la factory ou de Paul sur une tête déjà revue.
+* Auteurs de confiance : `SmadjaPaul` et `homelab-optio-factory[bot]`, noms exacts. Le panneau Optio rend l'App sans
+  « [bot] » ni type : ce nom nu ne dicte rien, il fait seulement lire les commentaires.
+* Un avis « [MERGE RÉSERVÉ À PAUL] » sans « sans défaut bloquant » ne refuse que s'il cite un défaut, hors des
+  formules « aucun défaut ».
 * Commentaires (PLT-603) : par passage, 2 lectures anonymes au plus pour kube-ops et 1 pour les autres dépôts
   publics, chaque PR en tête à son tour (kube-ops : puis les avis de moins de 30 min) ; aucune lecture quand le
   panneau Optio ne montre aucun avis de la factory ou de Paul. Un avis pas lu ne vaut jamais « aucun refus ». Un
