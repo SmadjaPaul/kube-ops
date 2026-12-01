@@ -25,8 +25,9 @@ sortie se colle dans le compte rendu.
 
 Pi et Claude Code sont deux lignes (`agentType`). Les tableaux donnent : jetons, requêtes et coût par PR
 mergée ; la part du coût imputé sans PR mergée ; puis la répartition de cette part par classe, dans cet
-ordre fixe : vérification annulée, vérification sans merge, conflit de PR, CI en échec, PR fermée sans
-merge, quota (429), autre sans PR mergée.
+classes exclusives (vérification annulée, vérification sans merge, conflit de PR, CI en échec, PR fermée sans
+merge, quota 429, autre), triées par coût décroissant ; une classe sans tâche n'apparaît pas. Une somme partielle
+est marquée « ≥ X (n inconnues) » et ses ratios par PR valent « inconnu » ; 0 $ avec des jetons (Pi) vaut inconnu.
 
 ## Limites
 

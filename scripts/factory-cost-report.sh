@@ -119,12 +119,14 @@ def norm:
      agent: (($x.agentType // "" | txt) as $a | if $a == "" then "inconnu" else $a end),
      inTok: ($x.inputTokens | num), outTok: ($x.outputTokens | num),
      cache: ($x.cacheReadTokens | num), cost: ($x.costUsd | num),
+     tokAny: ((($x.inputTokens | num) // 0) + (($x.outputTokens | num) // 0)),
      requests: ($requests[($x.id // "" | txt)] // null), epoch: $epoch};
 
 (if type == "array" then . elif (type == "object" and (.tasks? | type) == "array") then .tasks else [] end) as $raw
 | (now) as $now | ($now - ($hours * 3600)) as $since
 | [$raw[] | norm | select(.epoch == null or .epoch >= $since)
-   | . + {klass: klass, tok: (if .inTok == null or .outTok == null then null else .inTok + .outTok end)}] as $rows
+   | . + {cost: (if .cost == 0 and .tokAny > 0 then null else .cost end), klass: klass, tok: (if .inTok == null or .outTok == null then null else .inTok + .outTok end)}] as $rows
+| ([$rows[] | select(.epoch == null)] | length) as $undated
 | ([$rows[].agent] | unique) as $agents
 | def agg($set):
     {tasks: ($set | length), merged: ([$set[] | select(.merged)] | length),
@@ -133,8 +135,12 @@ def norm:
      req: ([$set[] | .requests | select(. != null)] | sum),
      cost: ([$set[] | .cost | select(. != null)] | sum),
      noCost: ([$set[] | select(.cost == null)] | length),
-     noTok: ([$set[] | select(.tok == null)] | length)};
-  def per($n; $m): if $m == 0 or $n == null then null else ($n / $m) end;
+     noTok: ([$set[] | select(.tok == null)] | length),
+     noReq: ([$set[] | select(.requests == null)] | length),
+     noCache: ([$set[] | select(.cache == null)] | length)};
+  def part($v; $n; f): if $v == null then "inconnu" elif $n == 0 then ($v | f) else ("≥ " + ($v | f) + " (" + ($n | tostring) + " inconnues)") end;
+  def per($n; $m; $u): if $m == 0 or $n == null or $u > 0 then null else ($n / $m) end;
+  def perf($n; $m; $u; f): if $m == 0 then "n/a" elif $n == null or $u > 0 then "inconnu" else ($n / $m | f) end;
   ([$agents[] as $a | {agent: $a} + agg([$rows[] | select(.agent == $a)])]) as $by
 | (agg($rows)) as $all
 | ["# Coût par livraison de la factory — " + ($hours | tostring) + " h", "",
@@ -145,12 +151,13 @@ def norm:
    "| Agent | Tâches | PR mergées | Jetons | Cache lu | Requêtes | Coût imputé | Jetons / PR mergée | Requêtes / PR mergée | Coût imputé total / PR mergée |",
    "|---|---|---|---|---|---|---|---|---|---|"]
   + ([$by[] | "| " + .agent + " | " + (.tasks | tostring) + " | " + (.merged | tostring)
-      + " | " + (.tok | fmt) + " | " + (.cache | fmt) + " | " + (.req | fmt)
-      + " | " + (.cost | usd) + " | " + (per(.tok; .merged) | if . == null then "inconnu" else (round | tostring) end)
-      + " | " + (per(.req; .merged) | if . == null then "inconnu" else (. * 10 | round / 10 | tostring) end)
-      + " | " + (per(.cost; .merged) | usd) + " |"])
+      + " | " + part(.tok; .noTok; tostring) + " | " + part(.cache; .noCache; tostring) + " | " + part(.req; .noReq; tostring)
+      + " | " + part(.cost; .noCost; usd)
+      + " | " + perf(.tok; .merged; .noTok; round | tostring)
+      + " | " + perf(.req; .merged; .noReq; . * 10 | round / 10 | tostring)
+      + " | " + perf(.cost; .merged; .noCost; usd) + " |"])
   + ["", "Tâches sans jetons : " + ($all.noTok | tostring) + ", sans coût : " + ($all.noCost | tostring)
-     + ". Un coût imputé à 0 pour un agent qui a des jetons (Pi) est non mesuré, pas gratuit.",
+     + ". Un coût imputé à 0 pour une tâche qui a des jetons (Pi) est compté non mesuré (inconnu). « ≥ X (n inconnues) » : somme partielle ; les ratios par PR sont alors « inconnu ». Tâches à date illisible (gardées dans la période) : " + ($undated | tostring) + ".",
      "Dépense réelle (facture du fournisseur) : inconnue, aucune source dans l'API Optio ; à lire chez le fournisseur.", "",
      "## Part de la dépense sans PR mergée", "",
      "| Agent | Coût imputé | Dont sans PR mergée | Part | Tâches sans PR mergée |",
