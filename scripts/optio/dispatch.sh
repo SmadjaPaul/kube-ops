@@ -3221,7 +3221,7 @@ resolve_pi_breaker() {
 # une tâche terminée dont la PR est lue « mergée » (pr_confirm_merged, état d'Optio, non déclaré par le
 # worker). Une tâche en attente (needs_attention) compte comme un échec fonctionnel.
 pi_breaker_events() {
-  jq -c --argjson admit "$pi_admit_json" --arg nopr "$NO_PR_PATTERN" \
+  jq -c --argjson admit "$pi_admit_json" --arg nopr "$NO_PR_PATTERN" --arg suffix "$VERIFY_SUFFIX" --arg base "${repo_url%/*}" \
     "$JQ_PI_QUOTA"'
     def ts: ((. // "") | tostring | sub("\\.[0-9]+Z$"; "Z")) as $t
       | if ($t | test("\\A[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\\z")) then $t else null end;
@@ -3229,6 +3229,9 @@ pi_breaker_events() {
      | ((.repoUrl // "") | sub("/+$"; "") | sub("\\.git$"; "") | split("/") | last // "" | ascii_downcase) as $repo
      | select($admit | index($repo) != null)
      | ((.state // "") | ascii_downcase) as $st
+     # Une verification RUNTIME sans PR peut etre annulee plus loin dans le passage :
+     # seul son echec franc compte, jamais son attente.
+     | select(((.title // "") | contains($suffix) | not) or $st == "failed")
      | ((.errorMessage // "") | tostring) as $m
      | (($m | split("Agent stderr")[0]) // "") as $head
      | ((.completedAt // .updatedAt // .startedAt) | ts) as $t
@@ -3238,7 +3241,9 @@ pi_breaker_events() {
            elif ($head | test("Timed out waiting for pod|Pod needs recovery|Pod is recovering")) then "infra"
            elif ($head | test($nopr)) then "no_pr"
            else "functional_failure" end)
-        elif $st == "completed" and ((.prUrl // "") != "") then "success"
+        elif $st == "completed"
+             and ((.prUrl // "") | tostring | ascii_downcase
+                  | startswith(($base | ascii_downcase) + "/" + $repo + "/pull/")) then "success"
         else null end) as $kind
      | select($kind != null and $t != null and ((.id // "") | tostring | length) > 0)
      | {repo: $repo, task_id: (.id | tostring), finished_at: $t, kind: $kind,
@@ -3410,6 +3415,7 @@ plan_pi_merges() {
     # L'entrée est liée à la tête courante : une autre tête, l'entrée est ignorée.
     [ "$(jq -r '.head.sha // ""' "$dir/pull.json")" = "$head" ] || continue
     base="$(jq -r '.base.ref // "main"' "$dir/pull.json")"
+    [[ "$base" =~ ^[A-Za-z0-9._/-]+$ ]] || continue
     if ! { gh_pages "$api/pulls/$pr/files" "$dir/files.json" \
       && gh_pages "$api/pulls/$pr/reviews" "$dir/reviews.json" \
       && gh_pages "$api/commits/$head/check-runs" "$dir/checks.json" check_runs; }; then

@@ -3717,6 +3717,19 @@ run_dispatch "$dir" --pi-release "$dir/release.json" --pi-breaker-dir "$dir/brea
 expect_rc "$dir" 0 breaker-attention
 expect_suspended "$dir" breaker-attention consecutive
 
+# Une PR d'un autre dépôt ne vaut pas succès ; une vérification en attente ne compte pas comme échec.
+dir="$(breaker_case breaker-success-foreign "[$f1, $s1, $f2]")"
+jq '.[1].prUrl = "https://github.com/SmadjaPaul/kube-ops/pull/5"' "$dir/optio-tasks.json" >"$dir/t.tmp" && mv "$dir/t.tmp" "$dir/optio-tasks.json"
+status_of "$dir" 5 merged passing
+run_dispatch "$dir" --pi-release "$dir/release.json" --pi-breaker-dir "$dir/breaker"
+expect_rc "$dir" 0 breaker-success-foreign
+expect_suspended "$dir" breaker-success-foreign consecutive
+dir="$(breaker_case breaker-verify-attention '[range(1; 3) as $i | h("v\($i)"; "[PLT-77\($i)] vérification RUNTIME"; "needs_attention")
+  + {agentType: "pi", completedAt: "2026-01-01T0\($i):00:00.000Z"}]')"
+run_dispatch "$dir" --pi-release "$dir/release.json" --pi-breaker-dir "$dir/breaker"
+expect_rc "$dir" 0 breaker-verify-attention
+jq -e '.pi_breaker == {}' <<<"$(actions_of "$dir")" >/dev/null || fail "reason=verification_attention_counted"
+
 # Un 429 non reconnu suspend aussitôt ; la cause reconnue du runner Pi est neutre.
 dir="$(breaker_case breaker-immediate '[h("f1"; "[PLT-777] a"; "failed") + {agentType: "pi", errorMessage: "HTTP 429 too many requests", completedAt: "2026-01-01T02:00:00.000Z"}]')"
 run_dispatch "$dir" --pi-release "$dir/release.json" --pi-breaker-dir "$dir/breaker"
@@ -3850,11 +3863,20 @@ add_route "$dir" "/repos/smadjapaul/agent-harness/pulls/5/reviews" github-review
 add_route "$dir" "/commits/$HEAD40/check-runs" m-checks.json
 add_route "$dir" "/rules/branches/main" m-rules.json
 add_route "$dir" "/git/trees/$HEAD40" m-tree.json
+optio_copy="$dir/optio-copy"
+mkdir -p "$optio_copy"
+cp "$repo_root"/scripts/optio/* "$optio_copy/"
+cp "$optio_copy/pi-merge.sh" "$optio_copy/pi-merge-real.sh"
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >>"%s/merge-args.log"\nexec bash "$(dirname "$0")/pi-merge-real.sh" "$@"\n' "$dir" >"$optio_copy/pi-merge.sh"
+real_script=$script
+script="$optio_copy/dispatch.sh"
 merge_run "$dir"
+script=$real_script
+[ -s "$dir/merge-args.log" ] || fail "reason=pi_merge_not_called"
+grep -q -- '--apply' "$dir/merge-args.log" && fail "reason=apply_flag_sent"
 expect_rc "$dir" 0 merge-refused
 jq -e '.pi_merge | length == 1 and .[0].decision == "refuse"' <<<"$(actions_of "$dir")" >/dev/null ||
   fail "reason=merge_not_refused actions=$(actions_of "$dir") err=$(cat "$dir/err")"
-grep -q -- '--apply' "$dir/argv.log" && fail "reason=apply_flag_sent"
 expect_posts "$dir" "/merge" 0 merge-refused
 no_secret_leak "$dir" merge-refused
 cases=$((cases + 1))
