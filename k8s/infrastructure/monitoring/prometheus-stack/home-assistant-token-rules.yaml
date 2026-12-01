@@ -1,0 +1,35 @@
+# PRD-137 : le jeton long-lived de l'utilisateur Home Assistant `reconciler`
+# expire le 21/02/2027 (echeance declaree dans le registre des jetons Maison,
+# fiche Atlas https://github.com/SmadjaPaul/Atlas/blob/main/docs/capabilities/livraison/home-assistant-as-code.md).
+# Aucune metrique ne publie cette echeance dans le cluster : la regle arme donc
+# une alerte a date fixe, 30 jours avant l'echeance, soit a partir du
+# 22/01/2027. Apres un renouvellement, l'echeance du registre change : la date
+# de cette regle doit suivre dans Git, sinon l'alerte reste active.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: home-assistant-token-expiry
+  namespace: monitoring
+  labels:
+    # PLT-630 : sans ce label, le ruleSelector du Prometheus ignore la regle.
+    release: kube-prometheus-stack
+spec:
+  groups:
+    - name: home-assistant-token-expiry
+      rules:
+        - alert: HaReconcilerTokenExpiring
+          # 1803168000 = 2027-02-21T00:00:00Z (echeance declaree du jeton).
+          # 30 * 86400 = 30 jours : l'alerte s'arme le 2027-01-22.
+          # vector() : l'expression est un scalaire, une alerte a besoin d'une
+          # serie ; le filtre conserve l'element tant que l'echeance est proche.
+          expr: |-
+            vector(1803168000 - time()) <= 30 * 86400
+          labels:
+            severity: warning
+          annotations:
+            runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#hareconcilertokenexpiring
+            summary: The Home Assistant token of user reconciler expires in less than 30 days.
+            description: >-
+              The long-lived Home Assistant token of user reconciler expires on 2027-02-21.
+              Renew it before that date, following the procedure of the token registry
+              (Atlas, docs/capabilities/livraison/home-assistant-as-code.md).

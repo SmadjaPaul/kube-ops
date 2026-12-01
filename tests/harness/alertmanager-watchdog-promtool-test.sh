@@ -82,3 +82,7 @@ echo "WATCHDOG_PROMTOOL=PASS"
 
 # PLT-622 : appele ici car c'est l'etape CI qui dispose de promtool.
 PROMTOOL="$promtool" bash tests/harness/velero-backup-alerts-promtool-test.sh
+
+# PRD-137 : meme raison : le test promtool de l'echeance du jeton Home
+# Assistant n'a pas d'autre etape CI ou promtool est installe.
+PROMTOOL="$promtool" bash tests/harness/ha-token-expiry-promtool-test.sh

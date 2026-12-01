@@ -1,6 +1,6 @@
 # AGENTS.md — kube-ops
 
-Git is the Kubernetes desired-state authority and Argo CD reconciles it continuously. Runtime tools provide evidence and, inside the Safety scope, execute changes; every durable runtime change is reconciled into Git.
+Git is the Kubernetes desired-state authority and Argo CD reconciles it continuously. [Atlas](https://github.com/SmadjaPaul/Atlas) is the universal agent home repository for logical routing and just-in-time mission context; kube-ops is a specialized destination. Runtime tools provide evidence and, inside the Safety scope, execute changes; every durable runtime change is reconciled into Git.
 
 ## Authority
 
@@ -13,12 +13,12 @@ Boundary: homelab-infra owns the Proxmox/Talos substrate, UniFi/LAN DNS, Cloudfl
 ## Platform state (D-2026-11-22-01)
 
 - Two clusters, one Argo CD each, same repository: `homelab` (Talos/Proxmox) and `oracle-a1` (OKE, recreated 21/11, same GitOps model, Cilium kept for NetworkPolicy and IMDS blocking). One Argo Application per app (argocd-app.yaml contract).
-- Abandoned platforms and tools (list: [homelab-infra decisions-active](https://github.com/SmadjaPaul/homelab-infra/blob/main/docs/decisions-active.md)): delete their leftovers you meet in your scope. Frozen, no new work, no deletion of data or references: Factory / Mastra (`factory-platform`, Optio, agentgateway for Optio).
+- Abandoned platforms and tools (list: [homelab-infra decisions-active](https://github.com/SmadjaPaul/homelab-infra/blob/main/docs/decisions-active.md)): delete their leftovers you meet in your scope. Mastra is abandoned; Optio and Pi are the active Factory under D-2026-11-30-09. Atlas supplies logical routing and JIT context, kube-ops owns operational dispatch, and agent-harness owns the harness. Admission and protected changes follow the active decisions.
 - The homelab has no CPU/RAM/thermal constraint. Renovate updates are applied now. Platform budget < 20 EUR/month.
 
 ## Read order
 
-This file → one skill from the table → only the application or infrastructure subtree you change. Run `just inventory` before you crawl the repository. `docs/state/cluster-reality.md` is a dated snapshot, not current truth: for runtime questions regenerate it with `bash scripts/cluster-reality.sh` or use `just investigate`. Rules for files under `k8s/` live in `k8s/CLAUDE.md`.
+After Atlas routes the mission here: this file → one skill from the table → only the application or infrastructure subtree you change. Run `just inventory` before you crawl the repository. `docs/state/cluster-reality.md` is a dated snapshot, not current truth: for runtime questions regenerate it with `bash scripts/cluster-reality.sh` or use `just investigate`. Rules for files under `k8s/` live in `k8s/CLAUDE.md`.
 
 | Task | Entry |
 |---|---|
