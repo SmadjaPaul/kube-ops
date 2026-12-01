@@ -27,11 +27,15 @@ supprime rien, ne merge rien et n'écrit rien dans Optio (requêtes `GET` seulem
      (un humain qui le remet à In Progress n'est pas écrasé).
    - Ticket In Progress (ou `wip:optio`) sans tâche active et sans PR ouverte : le triage n'écrit que si la
      factory l'a livré (la dernière PR mergée est celle d'une tâche Optio du ticket : nom ou `prUrl`), sans assigné
-     ni label de blocage. Il passe à Done avec la preuve si la PR le dit : ligne `Fixes` sans `Part of` pour un
-     dépôt public, lien Linear « closes » pour un dépôt privé.
+     ni label de blocage. Il passe à Done avec la preuve si la PR le dit : ligne `Fixes` sans `Part of`, lue sur
+     GitHub, avec le commit mergé de la tête rapportée par Optio ; le lien Linear « closes » seul ne prouve rien.
+     Tête absente, PR non confirmée mergée, commit absent ou autre tête : ticket inchangé, `preuve illisible`
+     dit une fois, PR non relue ensuite (supprimer le commentaire pour relire). Panne GitHub : journal seul.
+     404 (dépôt privé) : jamais Done sur ce lien ; retour à la vérification RUNTIME ci-dessous, avec ce motif.
    - Sinon (`Part of`, pas de ligne `Fixes` prouvée) : un commentaire `Reste : preuve RUNTIME du critère de fin`
      une seule fois, ticket remis en Todo, `wip:optio` retiré, label `exec:local` ajouté s'il n'a aucun label
      `exec:*`. Le dispatch ne le reprend pas (le nom de tâche existe) : le triage et la voie locale le jugent.
+     Ce retour a lieu une fois par PR : un ticket repris ensuite (sans `wip:optio`) n'est pas remis en Todo.
      Le dispatch crée alors une tâche `[ID] vérification RUNTIME` (PLT-580, [optio-dispatch.md](optio-dispatch.md)) : tant
      qu'elle est active ou terminée depuis moins de 24 h, le triage ne remet pas le ticket en Todo une seconde fois.
    Les autres tickets avec PR mergée sont listés dans le journal, sans écriture.
@@ -111,7 +115,7 @@ premières règles. Pour forcer un nouveau jugement : modifier la description.
 | Élément | Valeur |
 |---|---|
 | Type | travail de commande (`shell`), propriétaire « moi » |
-| Secrets de pod | `LINEAR_INTAKE_KEY`, `OPTIO_API_TOKEN`, `OPTIO_GATEWAY_URL`, `OPTIO_GATEWAY_KEY` (existants) |
+| Secrets de pod | `LINEAR_INTAKE_KEY`, `OPTIO_API_TOKEN`, `OPTIO_GATEWAY_URL`, `OPTIO_GATEWAY_KEY` (existants) ; `TRIAGE_GITHUB_READ_TOKEN` (facultatif, voir « Jeton GitHub de lecture ») |
 | Planification | `5 * * * *` (une passe sans candidat ni ticket bloqué n'appelle pas le modèle) |
 | Instances | 1 pod, 1 exécution à la fois, aucune reprise |
 
@@ -126,6 +130,25 @@ Le script lit le sélecteur et la consigne depuis `main`. Sans `--apply`, il n'�
 Les mandats 35 et 36 (homelab-infra) ne nomment que le pod de l'orchestrateur pour la clé Linear et le jeton
 Optio : ce second pod est une demande de Paul du 27/11, à consigner dans le journal des décisions.
 
+## Jeton GitHub de lecture (facultatif, PLT-533)
+
+Sans lui, la lecture est anonyme : un dépôt privé répond 404 et ne se ferme pas par le triage. Avec lui,
+le triage lit le corps des PR privées. Le script ne l'envoie qu'à `api.github.com` ; le modèle ne le reçoit pas.
+
+1. Jeton GitHub à granularité fine : dépôts de la factory, permission « Pull requests : read » seule, avec expiration.
+2. Doppler `cluster/prd` : `APP_OPTIO_GITHUB_READ_TOKEN`. À faire **avant** le merge qui ajoute
+   l'ExternalSecret : sans la clé, `ExternalSecretSyncFailingLong` (critical) se déclenche après 1 h.
+3. `optio-secret-sync` écrit le secret privé `TRIAGE_GITHUB_READ_TOKEN`
+   (journal : `SYNC_STATUS=PASS TRIAGE_GITHUB_READ_TOKEN`).
+4. Après ce `PASS` seulement : ajouter le nom aux secrets de pod du travail de triage.
+
+Un jeton refusé (401) ou mal formé donne une erreur au passage ; les dépôts publics restent lus sans jeton,
+et un 404 anonyme n'est alors pas retenu : la PR sera relue avec un jeton valide.
+Retirer : enlever le nom des secrets de pod, supprimer le secret privé et la clé Doppler, révoquer le jeton.
+
+Une PR liée par son seul corps et illisible à ce passage laisse le ticket inchangé : aucune règle
+« orphelin » ne s'applique.
+
 ## Arrêter
 
 Désactiver le travail (`enabled` à faux) ou sa planification dans Optio. Le dispatch continue seul. Retirer
@@ -136,8 +159,11 @@ Désactiver le travail (`enabled` à faux) ou sa planification dans Optio. Le di
 - Le script merge-able par la factory agit avec la clé Linear et le jeton Optio de ce pod.
 - Le dispatch écarte un ticket qui cite Proxmox ou Talos avec un apply, OpenTofu ou Terraform, même en passant. Le
   triage ne reformule jamais un ticket pour contourner ce filtre.
-- Dépôt privé sans métadonnée « closes » : le ticket mergé reste ouvert avec un commentaire. Avec elle, le texte de
-  la PR n'est pas lu : une ligne `Part of` d'une PR privée n'est pas vue.
+- Dépôt privé (lecture anonyme en 404, et l'API Optio 0.26.4 ne rend pas le corps d'une PR mergée) : le triage ne
+  ferme pas le ticket sur un lien « closes ». Le dispatch (`fixes_proven` de `dispatch.sh`, tâches sans PR
+  détectée) accepte encore ce lien seul, et l'intégration GitHub de Linear ferme sur `Fixes`.
+- Aucun statut « Verifying » dans Linear : un ticket mergé sans preuve RUNTIME revient une fois en Todo, car la
+  requête de vérification du dispatch ne lit que Backlog et Todo.
 
 ## Consigne du modèle
 
