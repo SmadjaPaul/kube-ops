@@ -40,7 +40,7 @@ for check in '.[0].spec.suspend == true' '.[0].metadata.namespace == "factory-re
   "[$pod.volumes[] | select(.secret) | .secret.defaultMode] == [288, 288]" \
   "[$pod.containers[0].volumeMounts[] | select(.mountPath | startswith(\"/var/run/secrets/factory-review/\")) | [.mountPath, .readOnly]] | sort == [[\"/var/run/secrets/factory-review/github-app\", true], [\"/var/run/secrets/factory-review/kubernetes\", true], [\"/var/run/secrets/factory-review/role-key\", true]]" \
   "[$pod.initContainers[0].volumeMounts[].mountPath] | all(startswith(\"/var/run/secrets\") | not)" \
-  "[$pod.initContainers[0].env[] | select(.name == \"RUNNER_COMMIT\") | .value] == [\"13ea22798219f469a556e810ef2562e388473de1\"]" \
+  "[$pod.initContainers[0].env[] | select(.name == \"RUNNER_COMMIT\") | .value] == [\"5b5de2f507dea929c1a6713c9f8281dc433c26b5\"]" \
   "[$pod.volumes[] | select(.projected) | .projected.sources[] | keys[0]] | all(IN(\"serviceAccountToken\", \"configMap\"))" \
   "[$pod.containers[], $pod.initContainers[] | .image] | all(. == \"$image\")" \
   "$pod.dnsConfig.options == [{\"name\": \"ndots\", \"value\": \"1\"}]" \
