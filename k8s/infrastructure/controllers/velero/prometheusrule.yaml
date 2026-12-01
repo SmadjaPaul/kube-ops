@@ -102,3 +102,43 @@ spec:
           for: 0m
           labels:
             severity: warning
+        - alert: VeleroBackupWithoutPodVolumes
+          annotations:
+            runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#velerobackupwithoutpodvolumes
+            summary: "Velero : le backup de {{ $labels.schedule }} n'a produit aucun PodVolumeBackup"
+            description: >-
+              Le backup du Schedule {{ $labels.schedule }} est Completed mais aucun
+              PodVolumeBackup Completed n'a été observé : les volumes attendus n'ont
+              pas été sauvegardés (pod absent au moment du backup, volume non demandé).
+          # PLT-666 : un backup réussi d'un Schedule qui attend des volumes, sans
+          # aucun PodVolumeBackup terminé. Deux compteurs Velero 1.18.2 :
+          #   - velero_backup_success_total{schedule} : serveur Velero, la série
+          #     existe avant le backup (N-1 puis N) ;
+          #   - podVolume_pod_volume_operation_latency_seconds_count{backupName} :
+          #     node-agent, la série est NÉE À 1 par l'observation elle-même et
+          #     n'augmente plus : increase() y vaut toujours 0. Un PVB récent se
+          #     détecte par le nombre de séries PVB (une par PodVolumeBackup)
+          #     comparé à celui d'il y a 2 h ; backupName vaut
+          #     "velero/<schedule>-<horodatage>" (label_replace).
+          expr: |-
+            (
+              sum by (schedule) (
+                increase(velero_backup_success_total{schedule=~"velero-daily-.+", schedule!="velero-daily-databases"}[1h])
+              ) > 0
+            )
+            unless on (schedule)
+            (
+              count by (schedule) (label_replace(podVolume_pod_volume_operation_latency_seconds_count, "schedule", "$1", "backupName", "velero/(.+)-[0-9]{14}"))
+              -
+              (
+                count by (schedule) (label_replace(podVolume_pod_volume_operation_latency_seconds_count offset 2h, "schedule", "$1", "backupName", "velero/(.+)-[0-9]{14}"))
+                or
+                count by (schedule) (label_replace(podVolume_pod_volume_operation_latency_seconds_count, "schedule", "$1", "backupName", "velero/(.+)-[0-9]{14}")) * 0
+              )
+            ) > 0
+          # 15 min : le compteur du node-agent et celui du serveur ne sont pas
+          # scrapes au meme instant ; sans ce delai, l'alerte peut sonner entre
+          # les deux scrapes.
+          for: 15m
+          labels:
+            severity: warning

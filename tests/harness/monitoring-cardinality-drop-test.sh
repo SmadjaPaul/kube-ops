@@ -24,6 +24,21 @@
 # Lot 2b (PLT-470) : memes deux garanties pour des familles cAdvisor, sondes
 # kubelet, apiserver (etcd client, flowcontrol), Longhorn, Loki et Optio.
 #
+# Lot 3 (PLT-663) : une source peut etre coupee par une allow-list de relabeling
+# (action `keep`) au lieu d'une liste de `drop` : la famille qui n'est pas dans
+# l'allow-list n'est plus ingeree. Le contrat couvre alors les deux formes :
+#   - passerelle Agentgateway : le tableau de bord lit les sommes de
+#     l'histogramme de jetons et le compteur de requetes, la mesure de bascule
+#     Pi (agent-harness docs/optio-pi-bascule.md) lit son compteur
+#     d'observations ; seuls les buckets n'ont plus de lecteur ;
+#   - Longhorn : seules les familles lues (etat de sauvegarde, robustesse et
+#     debit des volumes, profondeur de workqueue) survivent a l'allow-list.
+#
+# L'endpoint cAdvisor sort du perimetre : le chart kube-prometheus-stack coupe
+# deja par defaut `container_spec_*`, `container_tasks_state` et
+# `container_cpu_cfs_throttled_seconds_total` (valeurs rendues du chart), et
+# les familles qui survivent sont lues ou citees par le depot.
+#
 # Les cas negatifs (famille lue, famille non coupee, regex non ancree) doivent
 # etre refuses.
 set -euo pipefail
@@ -55,6 +70,7 @@ VALUES = f"{PROM_ROOT}/values.yaml"
 KUSTOMIZATION = f"{PROM_ROOT}/kustomization.yaml"
 THIS_TEST = "tests/harness/monitoring-cardinality-drop-test.sh"
 POLICY_DOC = "docs/operations/telemetry-policy.md"
+GATEWAY_MONITOR = "k8s/infrastructure/monitoring/scrape-targets/agentgateway-podmonitor.yaml"
 
 # --- perimetre PLT-538 lot 2a ------------------------------------------------
 
@@ -92,54 +108,108 @@ LOT2B_PROBES = (
     "prober_probe_duration_seconds_sum",
     "prober_probe_duration_seconds_count",
 )
-# fichier -> (cle des relabelings, familles coupees)
-LOT2B_FILES = {
+LOT2B_LONGHORN = (
+    "longhorn_workqueue_queue_duration_seconds_bucket",
+    "longhorn_workqueue_work_duration_seconds_bucket",
+)
+LOT2B_LOKI = (
+    "loki_request_message_bytes_bucket",
+    "loki_response_message_bytes_bucket",
+    "loki_tsdb_shipper_table_sync_latency_seconds_bucket",
+    "loki_tsdb_shipper_query_wait_time_seconds_bucket",
+)
+LOT2B_OPTIO = (
+    "http_server_request_duration_seconds_bucket",
+    "http_server_request_duration_bucket",
+    "http_client_request_duration_bucket",
+    "optio_task_cost_usd_bucket",
+    "optio_task_tokens_bucket",
+)
+# --- perimetre PLT-663 lot 3 -------------------------------------------------
+
+# cAdvisor : plus dans le perimetre (le chart coupe deja ces familles).
+# Passerelle Agentgateway : le tableau de bord lit les sommes de
+# l'histogramme de jetons et le compteur de requetes. La mesure de bascule Pi
+# (agent-harness docs/optio-pi-bascule.md, lecteur hors de ce depot) lit le
+# compteur d'observations : requetes et entree moyenne par requete (sum/count).
+# Les buckets, qui portent le poids de l'histogramme, restent coupes.
+GATEWAY_CUT = (
+    "agentgateway_gen_ai_client_token_usage_bucket",
+)
+GATEWAY_KEPT = (
+    "agentgateway_gen_ai_client_token_usage_count",
+    "agentgateway_gen_ai_client_token_usage_sum",
+    "agentgateway_requests_total",
+)
+# Longhorn : allow-list, seules les familles lues par le depot survivent.
+LONGHORN_CUT = (
+    "longhorn_backup_actual_size_bytes",
+    "longhorn_backup_uploaded_data_size_bytes",
+    "longhorn_engine_state",
+    "longhorn_replica_state",
+    "longhorn_rest_client_request_duration_seconds_bucket",
+    "longhorn_setting",
+    "longhorn_volume_actual_size_bytes",
+    "longhorn_volume_frontend",
+    "longhorn_volume_replica_count",
+    "longhorn_volume_state",
+)
+LONGHORN_KEPT = (
+    "longhorn_backup_state",
+    "longhorn_volume_read_throughput",
+    "longhorn_volume_robustness",
+    "longhorn_volume_write_throughput",
+    "longhorn_workqueue_depth",
+)
+
+# fichier -> (cle des relabelings, familles coupees, familles conservees)
+RELABEL_FILES = {
     "k8s/infrastructure/storage/longhorn/values.yaml": (
         "metrics.serviceMonitor.metricRelabelings",
-        (
-            "longhorn_workqueue_queue_duration_seconds_bucket",
-            "longhorn_workqueue_work_duration_seconds_bucket",
-        ),
+        LOT2B_LONGHORN + LONGHORN_CUT,
+        LONGHORN_KEPT,
     ),
     "k8s/infrastructure/monitoring/loki/values.yaml": (
         "monitoring.serviceMonitor.metricRelabelings",
-        (
-            "loki_request_message_bytes_bucket",
-            "loki_response_message_bytes_bucket",
-            "loki_tsdb_shipper_table_sync_latency_seconds_bucket",
-            "loki_tsdb_shipper_query_wait_time_seconds_bucket",
-        ),
+        LOT2B_LOKI,
+        ("loki_request_duration_seconds_bucket",),
     ),
     "k8s/applications/platform/optio/servicemonitor.yaml": (
         "spec.endpoints.0.metricRelabelings",
+        LOT2B_OPTIO,
         (
-            "http_server_request_duration_seconds_bucket",
-            "http_server_request_duration_bucket",
-            "http_client_request_duration_bucket",
-            "optio_task_cost_usd_bucket",
-            "optio_task_tokens_bucket",
+            "optio_task_duration_seconds_bucket",
+            "optio_task_cost_usd_sum",
+            "optio_task_tokens_sum",
         ),
+    ),
+    GATEWAY_MONITOR: (
+        "spec.podMetricsEndpoints.0.metricRelabelings",
+        GATEWAY_CUT,
+        GATEWAY_KEPT,
     ),
 }
 # Familles voisines qui ont un lecteur : aucune regle ci-dessus ne les coupe.
-LOT2B_KEPT = (
+KEPT_FAMILIES = (
     "container_fs_writes_bytes_total",
     "container_memory_working_set_bytes",
+    "container_cpu_usage_seconds_total",
+    "container_cpu_cfs_periods_total",
+    "container_cpu_cfs_throttled_periods_total",
     "prober_probe_total",
-    "longhorn_workqueue_depth",
     "loki_request_duration_seconds_bucket",
     "optio_task_duration_seconds_bucket",
     "optio_task_cost_usd_sum",
     "optio_task_tokens_sum",
     "etcd_request_errors_total",
-)
+) + GATEWAY_KEPT + LONGHORN_KEPT
 SCOPED_FAMILIES = (
     CADVISOR_FAMILIES
     + FEATURE_FAMILIES
     + LOT2B_CADVISOR
     + LOT2B_APISERVER
     + LOT2B_PROBES
-    + tuple(f for _, families in LOT2B_FILES.values() for f in families)
+    + tuple(f for _, cut, _ in RELABEL_FILES.values() for f in cut)
 )
 
 # Racines ou un lecteur (PromQL) peut vivre.
@@ -175,8 +245,8 @@ def fail(message):
 def rules_from_ops(ops, endpoint):
     """Regles `drop` ajoutees par un patch JSON sur un endpoint donne.
 
-    Lève ValueError si l'endpoint porte autre chose qu'un drop : une regle de
-    relabeling qui n'est pas un drop ne retire pas la série.
+    Leve ValueError si l'endpoint porte autre chose qu'un drop : une regle de
+    relabeling qui n'est pas un drop ne retire pas la serie.
     """
     rules = []
     for op in ops:
@@ -206,7 +276,8 @@ def patch_tested_path(path, endpoint):
     return None
 
 
-def values_drop_rules(dotted_path, source=VALUES):
+def values_relabelings(dotted_path, source=VALUES):
+    """Entrees de relabeling d'un chemin Helm (values.yaml) ou d'un manifeste."""
     node = yaml.safe_load((ROOT / source).read_text())
     for part in dotted_path.split("."):
         if isinstance(node, list) and part.isdigit() and int(part) < len(node):
@@ -215,19 +286,55 @@ def values_drop_rules(dotted_path, source=VALUES):
         if not isinstance(node, dict) or part not in node:
             raise ValueError(f"{source}: cle absente : {dotted_path}")
         node = node[part]
-    rules = []
-    for entry in node or []:
-        if entry.get("action") != "drop":
-            raise ValueError(f"{source}: relabeling non-drop dans {dotted_path} : {entry}")
+    return list(node or [])
+
+
+def split_rules(entries):
+    """(regles drop, regles keep) d'une liste de relabelings.
+
+    Leve ValueError sur une action inconnue ou une regle sans regex : une
+    relabeling qui ne porte ni `drop` ni `keep` ne retire pas la serie et ne
+    prouve rien.
+    """
+    drops = []
+    keeps = []
+    for entry in entries:
+        action = entry.get("action")
+        if action not in ("drop", "keep"):
+            raise ValueError(f"action de relabeling inconnue : {entry}")
         if not entry.get("regex"):
-            raise ValueError(f"{source}: regle drop sans regex dans {dotted_path} : {entry}")
-        rules.append(entry["regex"])
-    return rules
+            raise ValueError(f"regle {action} sans regex : {entry}")
+        if action == "drop":
+            drops.append(entry["regex"])
+        else:
+            keeps.append(entry["regex"])
+    return drops, keeps
+
+
+def values_drop_rules(dotted_path, source=VALUES):
+    drops, _ = split_rules(values_relabelings(dotted_path, source))
+    return drops
 
 
 def families_without_drop(rules, families):
     """Familles non couvertes par une regex ancree (Prometheus ancre la regex)."""
     return [f for f in families if not any(re.fullmatch(rule, f) for rule in rules)]
+
+
+def families_cut(drops, keeps, families):
+    """Familles qui ne sont plus ingerees par un jeu de regles.
+
+    Une famille est coupee si une regle `drop` la couvre ou si une allow-list
+    (`keep`) existe sans la garder : une allow-list coupe tout ce qu'elle ne
+    liste pas.
+    """
+    cut = []
+    for family in families:
+        if any(re.fullmatch(rule, family) for rule in drops):
+            cut.append(family)
+        elif keeps and not any(re.fullmatch(rule, family) for rule in keeps):
+            cut.append(family)
+    return cut
 
 
 # --- 2. le corpus de lecteurs ------------------------------------------------
@@ -262,7 +369,7 @@ def reader_corpus():
             continue
         if path in CORPUS_EXCLUDED:
             continue
-        if path == VALUES or path in LOT2B_FILES:
+        if path == VALUES or path in RELABEL_FILES:
             # Les valeurs Helm ne portent que des drop : on retire les cles de
             # relabeling avant de chercher un lecteur dans le reste du fichier.
             data = yaml.safe_load((ROOT / path).read_text())
@@ -343,18 +450,27 @@ except ValueError as exc:
     probe_rules = []
 for family in families_without_drop(probe_rules, LOT2B_PROBES):
     fail(f"famille de sonde non coupee (lot 2b) : {family}")
-all_lot2b_rules = cadvisor_rules + apiserver_rules + probe_rules
-for source, (key, families) in LOT2B_FILES.items():
+
+# Les sources relabelisees (drop ou allow-list) : les familles coupees le
+# sont vraiment, les familles lues survivent.
+all_drop_rules = list(cadvisor_rules) + list(apiserver_rules) + list(probe_rules)
+for source, (key, cut_families, kept_families) in RELABEL_FILES.items():
     try:
-        rules = values_drop_rules(key, source)
+        drops, keeps = split_rules(values_relabelings(key, source))
     except ValueError as exc:
-        fail(str(exc))
-        rules = []
-    all_lot2b_rules += rules
-    for family in families_without_drop(rules, families):
-        fail(f"{source}: famille non coupee (lot 2b) : {family}")
-for family in LOT2B_KEPT:
-    if len(families_without_drop(all_lot2b_rules, [family])) != 1:
+        fail(f"{source}: {exc}")
+        drops, keeps = [], []
+    all_drop_rules += drops
+    for family in cut_families:
+        if family not in families_cut(drops, keeps, [family]):
+            fail(f"{source}: famille non coupee : {family}")
+    for family in kept_families:
+        if family in families_cut(drops, keeps, [family]):
+            fail(f"{source}: famille avec lecteur coupee : {family}")
+
+# Aucune famille qui a un lecteur n'est coupee par une regle `drop`.
+for family in KEPT_FAMILIES:
+    if len(families_without_drop(all_drop_rules, [family])) != 1:
         fail(f"famille avec lecteur coupee : {family}")
 
 try:
@@ -396,6 +512,23 @@ except ValueError:
     pass
 else:
     fail("self-test: une regle non-drop a ete acceptee")
+
+# Une allow-list coupe tout ce qu'elle ne liste pas.
+if families_cut([], ["^longhorn_backup_state$"], ["longhorn_backup_state"]) != []:
+    fail("self-test: une allow-list a coupe une famille qu'elle garde")
+
+if families_cut([], ["^longhorn_backup_state$"], ["longhorn_volume_robustness"]) != [
+    "longhorn_volume_robustness"
+]:
+    fail("self-test: une allow-list a garde une famille qu'elle ne liste pas")
+
+if families_cut(["^longhorn_setting$"], [], ["longhorn_setting"]) != ["longhorn_setting"]:
+    fail("self-test: une regle drop a ete acceptee comme ineffective")
+
+if families_cut(["^longhorn_setting$"], ["^longhorn_setting$"], ["longhorn_setting"]) != [
+    "longhorn_setting"
+]:
+    fail("self-test: une regle drop et une allow-list qui garde la famille ont ete acceptees")
 
 if failures:
     for message in failures:

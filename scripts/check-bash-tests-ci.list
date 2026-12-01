@@ -32,6 +32,8 @@ tests/harness/post-merge-revert-test.sh
 tests/harness/post-merge-verify-test.sh
 tests/harness/velero-node-boot-wait-test.sh
 tests/harness/velero-skipped-volumes-alert-test.sh
+# PLT-666 : contrat de l'alerte VeleroBackupWithoutPodVolumes.
+tests/harness/velero-backup-without-pod-volumes-alert-test.sh
 tests/harness/verify-delivery-test.sh
 tests/harness/verify-revision-test.sh
 # Contrats de sauvegarde, de stockage et de mise a l'echelle (PLT-632) : la CI joue desormais
@@ -48,6 +50,9 @@ tests/harness/backup-audit-contract-test.sh
 tests/harness/agentgateway-cost-catalog-test.sh
 tests/harness/agentgateway-budgets-test.sh
 tests/harness/invoice-backup-test.sh
+# PLT-692 : le drill de restauration MySQL d'invoice-ninja doit importer le dump
+# dans la version du serveur de production ; le contrat refuse tout ecart.
+tests/harness/invoice-mysql-drill-version-contract-test.sh
 tests/harness/restic-backup-contract-test.sh
 tests/harness/cnpg-cluster-allowlist-test.sh
 tests/harness/db-storage-tier-guard-test.sh
@@ -66,4 +71,21 @@ tests/harness/check-bash-tests-ci-contract-test.sh
 # PLT-657 : le contrat de verify.yaml (paliers de verification) est joue par la CI :
 # un fichier incoherent ne peut pas attendre la prochaine PR pour etre refuse.
 tests/harness/verify-tiers-contract-test.sh
+# PRD-125 : la preuve des flux Music Assistant -> enceintes Chromecast / Android TV
+# et le contrat de la politique qui les admet sont joues par la CI.
+tests/harness/ma-speaker-flow-proof-test.sh
 tests/harness/optio-pi-breaker-test.sh
+tests/harness/optio-pi-merge-test.sh
+tests/harness/optio-role-contract-test.sh
+tests/harness/optio-review-isolation-test.sh
+tests/harness/optio-review-job-test.sh
+tests/harness/optio-review-manifests-test.sh
+tests/harness/optio-review-runner-test.sh
+# PLT-664 : le contrat du bruit d'alertes (regles du chart remplacees par des
+# regles du depot, retenues des CronJob) est joue par la CI : une CI verte le
+# prouve.
+tests/harness/plt-664-alert-noise-contract-test.sh
+# PLT-665 : le contrat de l'entree OTLP d'Alloy (source {namespace optio, app optio-api})
+# est joue par la CI : la correction du flux refuse par Cilium y est prouvee.
+tests/harness/alloy-otlp-ingress-contract-test.sh
+tests/harness/kro-each-ns-test.sh

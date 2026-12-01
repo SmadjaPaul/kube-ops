@@ -44,7 +44,9 @@ if grep -Eqi 'HETZNER|hetzner|your-objectstorage' "$pkg/backup.yaml" "$pkg/datab
   exit 1
 fi
 # PRD-122 : seule exposition admise = une HTTPRoute book.smadja.dev sur internal + external,
-# derriere Cloudflare Access (homelab-infra MANDAT 28). L'ancien nom n'est servi nulle part.
+# publiee par le tunnel Cloudflare (homelab-infra D-2026-11-30-03 : l'exposition n'exige pas
+# Cloudflare Access, l'authentification BookOrbit reste le seul controle ; Access, MANDAT 28,
+# reste permis et facultatif). L'ancien nom n'est servi nulle part.
 command -v yq >/dev/null || { echo "BOOKORBIT_EXPOSURE=FAIL: yq required" >&2; exit 1; }
 assert_equals() {
   if [[ $2 != "$3" ]]; then
@@ -58,6 +60,15 @@ assert_equals 'parents' "$(yq -N "$route | .spec.parentRefs[] | .namespace + \"/
 assert_equals 'hostnames' "$(yq -N "$route | .spec.hostnames[]" "$pkg/app.yaml")" 'book.smadja.dev'
 assert_contains 'smadja.cloudflareaccess.com' "$pkg/app.yaml"
 assert_contains 'Rollback: remove `external` first' "$pkg/app.yaml"
+# PRD-139 / D-2026-11-30-03 : les commentaires de l'app doivent citer la decision en vigueur
+# (tunnel sans Cloudflare Access obligatoire) et ne plus porter les formules remplacees.
+for doc in "$pkg/app.yaml" "$pkg/app-test.yaml" "$pkg/README.md"; do
+  assert_contains 'D-2026-11-30-03' "$doc"
+done
+if grep -rEqi 'only behind the cloudflare access|derriere Cloudflare Access|prealable au merge' "$pkg"; then
+  echo "BOOKORBIT_EXPOSURE=FAIL: a comment of $pkg still states the mandatory Cloudflare Access rule (D-2026-11-30-03)" >&2
+  exit 1
+fi
 for variable in APP_URL CLIENT_URL; do
   assert_equals "$variable" "$(yq -N "select(.kind == \"Deployment\") | .spec.template.spec.containers[0].env[] | select(.name == \"$variable\") | .value" "$pkg/app.yaml")" 'https://book.smadja.dev'
 done

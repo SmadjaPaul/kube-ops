@@ -11,11 +11,20 @@ tests/harness/argo-orphan-contract-test.sh
 tests/harness/trilium-probe-test.sh
 tests/harness/keda-scale-to-zero-contract-test.sh
 tests/harness/ma-jellyfin-patch-test.sh
+# PRD-125 : preuve des flux Music Assistant -> enceintes Chromecast / Android TV
+# (ports de controle Cast) et contrat de la politique qui les admet.
+tests/harness/ma-speaker-flow-proof-test.sh
 tests/harness/hass-openid-patch-test.sh
 tests/harness/arc-gitops-contract-test.sh
 tests/harness/invoice-backup-test.sh
+# PLT-692 : le drill de restauration MySQL d'invoice-ninja doit importer le dump
+# dans la version du serveur de production ; le contrat refuse tout ecart.
+tests/harness/invoice-mysql-drill-version-contract-test.sh
 tests/harness/restic-backup-contract-test.sh
 tests/harness/polyfin-backup-coverage-contract-test.sh
+# PRD-141 : le Backup ponctuel de pré-bump 0.89.2 ne doit plus etre rendu par la
+# Kustomization de Polyfin ; le point de retour est le magasin d'objets R2.
+tests/harness/polyfin-pre-bump-backup-retirement-contract-test.sh
 tests/harness/aiostreams-staged-contract-test.sh
 tests/harness/fleet-public-route-contract-test.sh
 tests/harness/fleet-mysql-backup-precheck-test.sh
@@ -68,6 +77,9 @@ tests/harness/ha-restore-drill-test.sh
 tests/harness/incident-sentinel-rbac-test.sh
 tests/harness/arc-runners-no-talos-egress-test.sh
 tests/harness/velero-skipped-volumes-alert-test.sh
+# PLT-666 : contrat de l'alerte VeleroBackupWithoutPodVolumes (backup Completed
+# sans PodVolumeBackup alors que des volumes sont attendus).
+tests/harness/velero-backup-without-pod-volumes-alert-test.sh
 tests/harness/optio-clusterwide-exclusion-test.sh
 tests/harness/optio-metrics-contract-test.sh
 tests/harness/optio-select-actions-test.sh
@@ -107,3 +119,17 @@ tests/harness/verify-tiers-contract-test.sh
 # PLT-478 : garde de la StorageClass longhorn-workspace (ancien test mastra-sandbox).
 tests/harness/longhorn-workspace-storageclass-contract-test.sh
 tests/harness/optio-pi-breaker-test.sh
+tests/harness/optio-pi-merge-test.sh
+tests/harness/optio-role-contract-test.sh
+tests/harness/optio-review-isolation-test.sh
+tests/harness/optio-review-job-test.sh
+tests/harness/optio-review-manifests-test.sh
+tests/harness/optio-review-runner-test.sh
+# PLT-664 : le top 5 du bruit d'alertes (KubeJobFailed, InfoInhibitor,
+# ArgoCDOrphanedResourcesPresent, KubeJobNotCompleted, KubePdbNotEnoughHealthyPods)
+# : regles du chart remplacees par des regles du depot, retenues des CronJob.
+tests/harness/plt-664-alert-noise-contract-test.sh
+# PLT-665 : l'OTLP de l'API Optio vers Alloy (4318) doit etre admis par une politique
+# Cilium qui selectionne les pods Alloy ; le contrat refuse toute autre source sur 4318.
+tests/harness/alloy-otlp-ingress-contract-test.sh
+tests/harness/kro-each-ns-test.sh

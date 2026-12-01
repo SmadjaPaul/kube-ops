@@ -1,7 +1,7 @@
-# PLT-490: two runners (ci + agents scale sets, one each), 250m CPU request each. This value is kept unchanged: it dates from the
-# former resource constraint (node at 67 % of allocatable CPU requests against a 70 %
-# ceiling, D-2026-11-15-05), which D-2026-11-20-03 lifts. The cap is not re-derived here;
-# revisit it before raising the runner count.
+# PLT-607: five runner pods at most (CI scale set 3, agents 1, sentinel 1), each 250m / 512Mi
+# requested, 2 CPU / 2Gi / 4Gi ephemeral limits. CPU requests, CPU limits, pod count and the
+# ephemeral limit are the exact sum; memory and ephemeral requests already cover five pods.
+# The former 750m cap dated from the resource constraint lifted by D-2026-11-20-03.
 apiVersion: v1
 kind: ResourceQuota
 metadata:
@@ -11,10 +11,10 @@ metadata:
     argocd.argoproj.io/sync-wave: "5"
 spec:
   hard:
-    pods: "3"
-    requests.cpu: 750m
+    pods: "5"
+    requests.cpu: 1250m
     requests.memory: 3Gi
-    limits.cpu: "6"
+    limits.cpu: "10"
     limits.memory: 12Gi
     requests.ephemeral-storage: 3Gi
-    limits.ephemeral-storage: 16Gi
+    limits.ephemeral-storage: 20Gi

@@ -1,0 +1,26 @@
+# PLT-676 : factory-review ne reçoit que les pods des Jobs de revue (seul Secret : la clé
+# Agentgateway des revues) ; factory-review-control porte le runner et ses clés (App relecteur,
+# clé Ed25519 des enveloppes). Pod Security « restricted » imposé sur les deux.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: factory-review
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+  labels:
+    app.kubernetes.io/part-of: factory-review
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/warn: restricted
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: factory-review-control
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+  labels:
+    app.kubernetes.io/part-of: factory-review
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/warn: restricted

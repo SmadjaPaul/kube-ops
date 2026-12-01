@@ -1,8 +1,11 @@
-# Restore drill de la base MySQL (preuve avant la montée 8.4 -> 9.7).
+# Restore drill de la base MySQL (preuve de restaurabilité en production).
 # Lit le dernier dump logique de backup-logical.yaml (même PVC, aucun secret
-# nouveau), le restaure dans une base jetable 8.4.13 (image de la prod), compte
-# les lignes, rouvre la même datadir en 9.7.4 (montée en place), recompte, puis
-# interroge la prod en lecture avec le compte du CronJob de sauvegarde.
+# nouveau), le restaure dans une instance MySQL VIDE de la même version que le
+# serveur de production (mysql.yaml), compte les lignes, rouvre la même datadir
+# pour prouver que le serveur de production la lit, puis interroge la prod en
+# lecture avec le compte du CronJob de sauvegarde.
+# Un écart de version entre le drill et le serveur ne prouverait rien : le
+# contrat tests/harness/invoice-mysql-drill-version-contract-test.sh le refuse.
 # Seules les lignes `RESTORE_DRILL=` et `drill:` sont écrites : aucun contenu
 # de table, aucun secret.
 apiVersion: v1
@@ -45,39 +48,38 @@ data:
       done
     }
     total() { awk -F'\t' '{s+=$2} END {print s+0}' "$1"; }
-  restore-84.sh: |
+  restore.sh: |
     set -eu
     umask 077
     . /scripts/lib.sh
     [ -s "$DUMP" ] || fail dump_absent_ou_vide
     say "dump_octets=$(wc -c < "$DUMP")"
     mkdir -p $W/data $W/tmp
+    # Instance vide : la datadir est initialisée par le mysqld de la production
+    # (même image, même digest que mysql.yaml).
     mysqld --no-defaults --initialize-insecure --datadir=$W/data --tmpdir=$W/tmp \
-      --log-error=$W/init-84.err >/dev/null 2>&1 || { tail -n 20 $W/init-84.err; fail initialisation_84; }
-    start_mysqld $W/run-84.err || { tail -n 20 $W/run-84.err; fail demarrage_84; }
-    say "version_84=$(mysql --no-defaults -uroot --socket=$SOCK -N -B -e 'SELECT VERSION()')"
+      --log-error=$W/init.err >/dev/null 2>&1 || { tail -n 20 $W/init.err; fail initialisation; }
+    start_mysqld $W/run.err || { tail -n 20 $W/run.err; fail demarrage; }
+    say "version_restore=$(mysql --no-defaults -uroot --socket=$SOCK -N -B -e 'SELECT VERSION()')"
     mysql --no-defaults -uroot --socket=$SOCK -e 'CREATE DATABASE ninja'
     mysql --no-defaults -uroot --socket=$SOCK ninja < "$DUMP" 2>$W/restore.err \
       || { tail -n 5 $W/restore.err | cut -c1-200; fail restauration_dump; }
-    count_rows $W/rows-84.tsv
-    [ -s $W/rows-84.tsv ] || fail aucune_table_restauree
-    say "tables=$(wc -l < $W/rows-84.tsv | tr -d ' ') rows_84=$(total $W/rows-84.tsv)"
+    count_rows $W/rows-restore.tsv
+    [ -s $W/rows-restore.tsv ] || fail aucune_table_restauree
+    say "tables=$(wc -l < $W/rows-restore.tsv | tr -d ' ') rows_restore=$(total $W/rows-restore.tsv)"
     stop_mysqld
-  upgrade-97.sh: |
+  reopen.sh: |
     set -eu
     umask 077
     . /scripts/lib.sh
-    start_mysqld $W/run-97.err || { tail -n 20 $W/run-97.err; fail demarrage_97; }
-    i=0
-    until grep -Eq 'Server upgrade from .* to .* completed' $W/run-97.err; do
-      i=$((i + 1)); [ "$i" -le 60 ] || fail montee_97_non_terminee
-      sleep 2
-    done
-    say "upgrade completed version_97=$(mysql --no-defaults -uroot --socket=$SOCK -N -B -e 'SELECT VERSION()')"
-    count_rows $W/rows-97.tsv
-    say "tables=$(wc -l < $W/rows-97.tsv | tr -d ' ') rows_97=$(total $W/rows-97.tsv)"
+    # Rouvre la datadir restaurée avec le serveur de production : une datadir
+    # que ce serveur lit prouve que la restauration aboutit chez lui.
+    start_mysqld $W/run-reopen.err || { tail -n 20 $W/run-reopen.err; fail reouverture; }
+    say "version_reopen=$(mysql --no-defaults -uroot --socket=$SOCK -N -B -e 'SELECT VERSION()')"
+    count_rows $W/rows-reopen.tsv
+    say "tables=$(wc -l < $W/rows-reopen.tsv | tr -d ' ') rows_reopen=$(total $W/rows-reopen.tsv)"
     stop_mysqld
-    [ "$(cat $W/rows-84.tsv)" = "$(cat $W/rows-97.tsv)" ] || fail comptes_differents_84_97
+    [ "$(cat $W/rows-restore.tsv)" = "$(cat $W/rows-reopen.tsv)" ] || fail comptes_differents_restore_reopen
   report.sh: |
     set -eu
     . /scripts/lib.sh
@@ -86,7 +88,7 @@ data:
     na=$(mysql --no-defaults -h invoice-ninja-mysql -P 3306 -u ninja --protocol=tcp \
       --connect-timeout=10 -N -B -e "SELECT COUNT(*) FROM mysql.user WHERE plugin='mysql_native_password'" 2>/dev/null) \
       || na=inconnu_droit_refuse
-    echo "RESTORE_DRILL=PASS tables=$(wc -l < $W/rows-97.tsv | tr -d ' ') rows_84=$(total $W/rows-84.tsv) rows_97=$(total $W/rows-97.tsv) native_password_accounts=$na"
+    echo "RESTORE_DRILL=PASS tables=$(wc -l < $W/rows-reopen.tsv | tr -d ' ') rows_restore=$(total $W/rows-restore.tsv) rows_reopen=$(total $W/rows-reopen.tsv) native_password_accounts=$na"
 ---
 apiVersion: batch/v1
 kind: CronJob
@@ -97,12 +99,12 @@ spec:
   schedule: "40 4 * * 0"
   concurrencyPolicy: Forbid
   successfulJobsHistoryLimit: 3
-  failedJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 1
   jobTemplate:
     spec:
       backoffLimit: 0
       activeDeadlineSeconds: 1800
-      ttlSecondsAfterFinished: 604800
+      ttlSecondsAfterFinished: 86400
       template:
         metadata:
           labels:
@@ -126,9 +128,9 @@ spec:
                   labelSelector:
                     matchLabels: { app.kubernetes.io/name: invoice-ninja }
           initContainers:
-            - name: restore-84
-              image: mysql:8.4.13@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902
-              command: [/bin/sh, /scripts/restore-84.sh]
+            - name: restore
+              image: mysql:9.7.4@sha256:1f2ca53a9e94ff9f1f313099fa7dc7fb2f72e180ca5b2ef83574031e451bbbf1
+              command: [/bin/sh, /scripts/restore.sh]
               securityContext: &sc
                 runAsNonRoot: true
                 runAsUser: 33
@@ -145,15 +147,15 @@ spec:
                 - { name: work, mountPath: /work }
                 - { name: scripts, mountPath: /scripts, readOnly: true }
                 - { name: tmp, mountPath: /tmp }
-            - name: upgrade-97
+            - name: reopen
               image: mysql:9.7.4@sha256:1f2ca53a9e94ff9f1f313099fa7dc7fb2f72e180ca5b2ef83574031e451bbbf1
-              command: [/bin/sh, /scripts/upgrade-97.sh]
+              command: [/bin/sh, /scripts/reopen.sh]
               securityContext: *sc
               resources: *res
               volumeMounts: *vm
           containers:
             - name: report
-              image: mysql:8.4.13@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902
+              image: mysql:9.7.4@sha256:1f2ca53a9e94ff9f1f313099fa7dc7fb2f72e180ca5b2ef83574031e451bbbf1
               command: [/bin/sh, /scripts/report.sh]
               env:
                 - name: MYSQL_PWD

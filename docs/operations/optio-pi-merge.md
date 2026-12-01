@@ -1,0 +1,175 @@
+# Optio : merge déterministe d'une PR de la factory (PLT-676)
+
+`scripts/optio/pi-merge.sh` décide du merge d'une PR de la factory sans modèle. Il ne lit que des fichiers
+fournis par l'appelant et refuse au moindre doute. Sans `--apply`, il n'écrit rien. Deux verrous le gardent
+inerte : `scripts/optio/pi-merge-policy.json` ne déclare aucun relecteur (`no_independent_reviewer`) et porte
+`"apply": false` (`apply_disabled`, tant que l'isolation des revues n'est pas prouvée). Aucun appelant
+n'existe encore : `dispatch.sh` ne l'appelle pas.
+
+Tests : `tests/harness/optio-pi-merge-test.sh` (hors réseau, joué par `v1-contract`).
+
+## Conditions vérifiées
+
+| Condition | Refus |
+|---|---|
+| Dépôt connu de `pi-release.json`, propriétaire attendu, `factory_merge: policy` | `pr_only`, `unknown_repo` |
+| PR ouverte, prête, non mergée, base `main`, branche `optio/…` du dépôt, auteur parmi `workers` | `draft`, `fork`, `not_factory_author`… |
+| Tête de l'API égale à `--head-sha` | `head_moved` |
+| `mergeable == true` et `mergeable_state == "clean"` ; `unknown` refusé | `not_mergeable`, `not_clean` |
+| Chaque check requis par `rules/branches/main` au succès sur la tête, émis par l'App attendue | `check_missing`, `check_not_green` |
+| Aucun check de la tête en cours ou en échec ; liste complète (`total_count`) | `check_pending`, `check_failed` |
+| `pr-scope-check.sh` au vert, liste complète (`changed_files`) | `out_of_scope` ; chemin réservé : `owner_reserved` |
+| Dépôt dans `scope_repos` (la liste de chemins réservés est celle de kube-ops) | `scope_unknown` |
+| Aucun « mandat » (sans casse) dans le titre, la description ou un nom de fichier | `owner_reserved` |
+| Première version : **documentation seule**. Chaque chemin (ancien chemin d'un renommage et fichiers supprimés compris, sans casse) est `docs/**.md` hors `docs/operations/optio-*` et `docs/decisions*` (jamais `website/` : MDX et Markdown du site sont compilés en JavaScript au build) ; jamais un segment caché, une consigne d'agent ou « mandat ». Tout `k8s/**` revient à Paul : un nom de fichier ne dit pas ce qu'un manifeste contient (ClusterRoleBinding, `argocd-app.yaml` d'un autre projet, route, suppression de volume). L'élargissement à `k8s/**` demandera un contrôle du rendu (objets et champs), pas une liste de noms | `owner_reserved` |
+| Chaque fichier présent à la tête est un fichier ordinaire non exécutable (`100644`) dans l'arbre Git de la tête (`--tree`, non tronqué) : lien symbolique, sous-module ou exécutable refusés | `file_mode` |
+| Chaque fichier a un patch lisible (sinon binaire ou trop gros) | `patch_missing` |
+| `envelope_sha256` et `envelope_nonce` du verdict = ceux enregistrés par le dispatcher (`--envelope-sha256`, `--envelope-nonce`) | `verdict_envelope_mismatch` |
+| Dernière revue décisive d'un relecteur autorisé : `APPROVED` sur la tête exacte | `no_review`, `stale_review`, `review_not_approved` |
+| Une seule ligne `FACTORY_REVIEW_VERDICT=` dans cette revue, au schéma `factory.review-verdict/v1` | `verdict_*` |
+| Aucune demande de changement en cours de `SmadjaPaul` ni d'un autre relecteur autorisé | `owner_changes_requested`, `reviewer_changes_requested` |
+| Aucun refus sur la tête (demande de changement, ou verdict autre que `approve`), même suivi d'une approbation | `head_changes_requested` |
+| `task_id` du verdict = tâche de revue enregistrée par le dispatcher (`--review-task-id`) | `verdict_task_mismatch` |
+| `base_sha` du verdict = merge-base de la PR (`--base-sha`) ; `null` refusé | `verdict_base_mismatch` |
+
+Un chemin réservé n'est jamais mergé par le script, même approuvé par Paul. Un commentaire libre, une revue
+`COMMENTED` ou un commentaire de PR ne comptent jamais. Un verdict publié par une identité de worker est ignoré
+et marqué `"security": true` : le coupe-circuit Pi le compte comme violation de sécurité.
+
+Le merge (`--apply`) appelle `PUT repos/<dépôt>/pulls/<n>/merge` avec `sha=<tête jugée>`. GitHub refuse si la
+tête a bougé entre la décision et le merge (code 4). Le script n'utilise ni `--admin` ni contournement : les
+règles de `main` s'appliquent au merge.
+
+Ce que le script ne vérifie pas : la qualité du verdict (le relecteur peut se tromper) ; qu'un autre compte
+écrive dans le dépôt entre la décision et le merge (le `sha` borne seulement la tête) ; un garde-fou d'agent
+hors des chemins réservés listés (d'où `scope_repos` limité à kube-ops) ; la complétude des revues (l'appelant
+lit toutes les pages ; fichiers et checks sont contrôlés par `changed_files` et `total_count`). Chaque fichier
+d'entrée doit contenir exactement un document JSON.
+
+## Contrat partagé avec agent-harness
+
+`tests/fixtures/optio-roles-v1.json` est la copie à l'identique de `factory/contracts/optio-roles-v1.json`
+(agent-harness, tête `2e67523f`) : clé publique, horloge fixe, 5 enveloppes valides, 12 invalides avec leur
+raison, 3 verdicts normalisés, 11 verdicts refusés avec leur code. `tests/harness/optio-role-contract-test.sh`
+vérifie, hors réseau :
+
+- le hachage du fichier (une mise à jour du contrat exige de recopier le fichier et le hachage) ;
+- `scripts/optio/role-envelope.mjs verify` : 5 acceptées avec la même charge utile et la même empreinte,
+  12 refusées avec la raison exacte ; `sign` (signataire du dispatcher, clé jetable) passe la même vérification ;
+- `pi-merge.sh` : les 3 verdicts relus champ pour champ, seule l'approbation mergeable ; **chacun des verdicts
+  refusés** refusé avec le code exact du contrat.
+
+Les champs du verdict sont jugés par `scripts/optio/review-verdict-check.mjs`, copie de `checkVerdictRecord`
+d'agent-harness (mêmes codes : `verdict_malformed`, `verdict_task_mismatch`, `verdict_envelope_mismatch`,
+`verdict_head_mismatch`, `verdict_base_mismatch`, `verdict_findings_mismatch`, `verdict_escalation_mismatch`,
+`verdict_inconsistent`, `verdict_not_approve`). Le verdict doit être exactement celui que le harnais produit
+(clés exactes, `findings_sha256` recalculé, nombre de constats bloquants, cohérence de l'escalade).
+
+## Chaîne de preuve
+
+Le verdict a un seul format : `factory.review-verdict/v1`, défini par agent-harness
+(`docs/optio-pi-roles.md`, PR agent-harness#137, encore en relecture : à réaligner si le contrat change).
+Trois étapes :
+
+1. **Harnais** (agent-harness, PLT-672) : la tâche de revue Pi, lancée avec une enveloppe de rôle
+   `pr-reviewer` signée par le dispatcher, écrit une ligne `FACTORY_REVIEW_VERDICT={…}` dans ses journaux
+   Optio. Émission pas encore livrée.
+2. **Publicateur** (lot suivant, kube-ops, sans modèle) : côté dispatcher, il lit la tâche et ses journaux
+   avec l'API Optio et vérifie :
+   - la signature Ed25519 de l'enveloppe (première ligne du prompt), `role` `pr-reviewer`, `repo` et `pr` de
+     la PR, `head` égal à la tête actuelle, `exp` non dépassé ;
+   - une seule ligne de verdict : `task_id`, `repo`, `pr`, `head_sha`, `envelope_sha256`, `envelope_nonce`
+     concordants ; une ligne `FACTORY_PI_EVIDENCE` `completed` avec le même `role` et `envelope_sha256` ;
+   - que la tâche n'est ni l'autrice de la PR (`optio/task-<id>`) ni un `repair` de la PR ;
+   - que la tâche est celle que le dispatcher a créée et enregistrée pour cette tête, avec ce `nonce`.
+     L'enveloppe seule est rejouable : elle n'est liée ni à la tâche, ni au prompt, ni à la base ;
+   - que la tâche a réussi (état Optio terminé sans échec). Une évidence `completed` peut précéder une
+     sortie 70 (`read_only_violation`) : l'évidence seule ne suffit pas ;
+   - que `base_sha` vaut la merge-base actuelle de la PR.
+
+   Il publie alors, avec l'App relecteur, une revue `APPROVE` (verdict `approve`, 0 bloquant, sans
+   escalade) ou `REQUEST_CHANGES` sur `commit_id` = tête, dont le corps reprend la ligne
+   `FACTORY_REVIEW_VERDICT=` telle quelle.
+3. **Merge** (`pi-merge.sh`) : il ne lit que cette revue GitHub. Il exige l'identité du relecteur autorisé,
+   `APPROVED` sur la tête exacte, et un verdict v1 concordant : `approve`, `blocking` = 0, `escalate` faux,
+   `role` `pr-reviewer`, même dépôt, PR et tête, `task_id` égal à la tâche enregistrée, `base_sha` égal à
+   la merge-base, `envelope_sha256` et `envelope_nonce` présents. Tout refus publié sur la tête bloque,
+   même suivi d'une approbation.
+   Il fait confiance à l'identité de l'auteur de la revue, pas au texte : la signature est contrôlée par le
+   publicateur.
+
+### La seconde App est indispensable dans ce montage
+
+Worker et publicateur ne peuvent pas partager `homelab-optio-factory[bot]` :
+
+- le worker pourrait publier lui-même une revue au bon format ;
+- GitHub refuse qu'une identité approuve une PR dont elle est l'autrice. La factory ne peut donc pas poser
+  `APPROVE` sur ses propres PR.
+
+Variante sans seconde App : `pi-merge.sh` lit lui-même l'API Optio et contrôle l'enveloppe, comme le
+propose agent-harness#137. Elle laisse la protection de branche aveugle à la revue, et elle ne règle pas
+l'isolation (ci-dessous). Le montage par revue GitHub est retenu : la preuve devient visible et vérifiable
+par GitHub, et la clé de l'App relecteur reste dans le pod du dispatcher.
+
+Geste de Paul :
+
+1. Créer une seconde App GitHub, par exemple `homelab-optio-reviewer`, sans webhook. Permissions :
+   Pull requests en lecture et écriture, Metadata en lecture.
+2. L'installer sur les dépôts `factory_merge: policy` de `pi-release.json`.
+3. Placer sa clé privée dans un Secret Kubernetes du namespace du dispatcher, monté par lui seul, jamais
+   dans un pod Optio.
+4. Merger la PR qui ajoute `homelab-optio-reviewer[bot]` à `reviewers` (chemin réservé).
+
+### Clé de l'enveloppe de rôle (geste de Paul, après la PR de câblage)
+
+```bash
+openssl genpkey -algorithm ed25519 -out role-key.pem
+openssl pkey -in role-key.pem -pubout -outform DER | base64   # clé publique, pour agent-harness
+kubectl -n <namespace du dispatcher> create secret generic optio-role-key --from-file=role-key.pem
+shred -u role-key.pem
+```
+
+La clé publique part dans la release de l'image (`compile-optio-manifest.mjs --role-keys`, côté
+agent-harness). La clé privée n'existe que dans ce Secret : ni Git, ni pod Optio, ni Doppler.
+
+## Isolation : la preuve est falsifiable aujourd'hui (NOT_PROVEN)
+
+Optio exécute les tâches d'un dépôt dans un pod partagé, sous le même utilisateur (réserve
+d'agent-harness#137). Une tâche d'écriture qui tourne dans le même pod qu'une revue peut, sans y être
+autorisée par son rôle :
+
+| Moyen | Effet | Fermé par la signature ? |
+|---|---|---|
+| lire `.optio/task.md` de la revue | obtient l'enveloppe, son `nonce` et `envelope_sha256` : rien n'y est secret | non |
+| écrire dans la sortie du processus de revue (`/proc/<pid>/fd/1`, même UID) ou le tuer | injecte une ligne `FACTORY_REVIEW_VERDICT` concordante dans les journaux de la tâche de revue | non |
+| modifier l'arbre de travail, le bundle ou le lanceur s'ils sont accessibles en écriture à cet UID | change ce que la revue lit ou exécute | non |
+| lire le jeton Optio de la tâche de revue | agit dans Optio au nom de la revue | non |
+| lire la clé privée de l'enveloppe | impossible : elle reste dans le Secret du dispatcher | oui |
+
+La signature prouve donc que le dispatcher a créé une tâche `pr-reviewer` sur cette tête. Elle ne prouve pas
+que la ligne de verdict de ses journaux vient de cette tâche. Les deux premiers moyens ne sont pas essayés
+ici (NOT_TESTED), mais rien ne les empêche avec le même UID dans le même pod.
+
+Conditions pour lever `"apply": false` (PR sur chemin réservé, merge de Paul) :
+
+- chaque tâche de revue a son propre pod, sans autre tâche (réglage Optio ou dépôt Optio dédié aux revues),
+  prouvé au RUNTIME ;
+- ou un environnement de revue sans tâche d'écriture concurrente : pas de worker ni de repair actif dans le
+  pod pendant la revue, ce que le publicateur vérifie dans l'API Optio avant de publier.
+
+## Câblage (PR suivantes, chemins réservés)
+
+1. Publicateur : script neuf `scripts/optio/pi-review-publish.sh`, appelé par `dispatch.sh` quand une tâche
+   de revue Pi est terminée. Il fait les contrôles de l'étape 2, puis publie la revue avec le jeton de l'App
+   relecteur. Il n'est pas écrit ici : il dépend de la signature des enveloppes dans `dispatch.sh` (PR #2235
+   en cours, autre agent).
+2. Merge : dans `dispatch.sh`, après la revue publiée, lire `pulls/N`, `pulls/N/files`, `pulls/N/reviews`,
+   `commits/<tête>/check-runs` et `rules/branches/main`, avec toutes les pages. Puis appeler `pi-merge.sh`
+   avec `--head-sha` (tête de l'enveloppe), `--review-task-id` (tâche enregistrée), `--base-sha`
+   (`compare/<base>...<tête>`, `merge_base_commit.sha`), `--tree` (`git/trees/<tête>?recursive=1`), `--envelope-sha256` et `--envelope-nonce` (registre
+   nonce → tâche du dispatcher), en essai. La sortie porte `apply_allowed` : faux tant que la politique
+   porte `"apply": false`. Ajouter `--apply` seulement après la levée de
+   `"apply": false`, et pour un dépôt non suspendu par le coupe-circuit. Reporter `"security": true` au
+   coupe-circuit.
+3. Le merge exige un jeton qui peut merger (Contents en écriture), absent du dispatcher aujourd'hui : jeton
+   d'installation de l'App factory, lu par le dispatcher seul.

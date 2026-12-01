@@ -20,23 +20,29 @@ done
 if grep -vE '^[[:space:]]*#' "$script" | grep -qE '>[[:space:]]*"?\$(policy|admit)|pi-release\.json'; then
   fail "reason=writes_policy"
 fi
-# Politique livrée : seuils du ticket, levée par Paul seul.
-jq -e '.consecutive_failures == 2 and .lift_by == ["SmadjaPaul"]
-       and (.immediate | index("security_violation") != null)
-       and (.neutral | index("quota") != null)' "$policy" >/dev/null || fail "reason=shipped_policy"
+# Politique livrée figée en entier : un changement de seuil ou de sorte doit modifier ce test aussi.
+jq -e '. == {schema: 1,
+  immediate: ["security_violation", "quota_unrecognized", "quality_regression"],
+  functional: ["no_pr", "functional_failure"], neutral: ["quota", "infra", "cancelled"],
+  success: ["success"], success_sources: ["pi-merge", "owner-merge"],
+  consecutive_failures: 2, window: {size: 10, max_failures: 5}, lift_by: ["SmadjaPaul"]}' \
+  "$policy" >/dev/null || fail "reason=shipped_policy"
 
 NOW=2026-11-30T20:00:00Z
-ev() { # ev <dépôt> <tâche> <heure HH> <sorte>
-  jq -cn --arg r "$1" --arg t "$2" --arg h "$3" --arg k "$4" \
-    '{repo: $r, task_id: $t, finished_at: "2026-11-30T\($h):00:00Z", kind: $k, source: "optio"}'
+ev() { # ev <dépôt> <tâche> <heure HH> <sorte> [source] ; un succès vient par défaut de pi-merge
+  local src=${5:-}
+  [ -n "$src" ] || { [ "$4" = success ] && src=pi-merge || src=optio; }
+  jq -cn --arg r "$1" --arg t "$2" --arg h "$3" --arg k "$4" --arg s "$src" \
+    '{repo: $r, task_id: $t, finished_at: "2026-11-30T\($h):00:00Z", kind: $k, source: $s}'
 }
 events() { printf '[%s]\n' "$(IFS=,; echo "$*")" >"$tmp/events.json"; }
 lifts() { printf '{"schema":1,"lifts":[%s]}\n' "$(IFS=,; echo "$*")" >"$tmp/lifts.json"; }
 lift() { jq -cn --arg r "$1" --arg h "$2" --arg b "${3:-SmadjaPaul}" '{repo: $r, at: "2026-11-30T\($h):00:00Z", by: $b}'; }
-evaluate() { # evaluate <cas> <rc attendu> [arguments en plus]
+echo '{"schema":1,"suspended":{}}' >"$tmp/empty-state.json"
+evaluate() { # evaluate <cas> <rc attendu> [arguments en plus] ; état vide par défaut
   local name=$1 want=$2 rc=0
   shift 2
-  bash "$script" evaluate --events "$tmp/events.json" --now "$NOW" "$@" >"$tmp/out" 2>"$tmp/err" || rc=$?
+  bash "$script" evaluate --events "$tmp/events.json" --now "$NOW" --state "$tmp/empty-state.json" "$@" >"$tmp/out" 2>"$tmp/err" || rc=$?
   [ "$rc" -eq "$want" ] || fail "case=$name rc=$rc want=$want err=$(tr '\n' ' ' <"$tmp/err")"
   cases=$((cases + 1))
 }
@@ -130,6 +136,70 @@ echo '[{"repo":"kube-ops","task_id":"a","finished_at":"2026-11-30T10:00:00Z","ki
 evaluate kind-array 2
 : >"$tmp/events.json"; evaluate empty-events 2
 
+# Relecture de #2238 : levée puis violation constatée après, double comptage, faux succès, état absent.
+lifts "$(lift kube-ops 12)"
+events "$(ev kube-ops t1 10 security_violation)" \
+  "$(jq -cn '{repo: "kube-ops", task_id: "t1", finished_at: "2026-11-30T10:00:00Z",
+    observed_at: "2026-11-30T13:00:00Z", kind: "security_violation", source: "pi-guard"}')"
+evaluate observed-after-lift 0 --lifts "$tmp/lifts.json"
+rule_is kube-ops immediate || fail "case=observed-after-lift out=$(cat "$tmp/out")"
+events "$(ev kube-ops t1 10 security_violation)"; evaluate before-lift-only 0 --lifts "$tmp/lifts.json"
+suspended kube-ops && fail "case=before-lift-only"
+events "$(ev kube-ops t1 10 no_pr)" "$(ev kube-ops t1 10 functional_failure)"; evaluate same-task-functional 0
+suspended kube-ops && fail "case=same-task-functional out=$(cat "$tmp/out")"
+events "$(ev kube-ops a 10 no_pr)" "$(ev kube-ops s 11 success optio)" "$(ev kube-ops b 12 no_pr)"
+evaluate untrusted-success 0
+rule_is kube-ops consecutive || fail "case=untrusted-success out=$(cat "$tmp/out")"
+events "$(ev kube-ops a 10 no_pr)" "$(ev kube-ops s 11 success owner-merge)" "$(ev kube-ops b 12 no_pr)"
+evaluate trusted-success 0
+suspended kube-ops && fail "case=trusted-success"
+rc=0; bash "$script" evaluate --events "$tmp/events.json" --now "$NOW" >/dev/null 2>&1 || rc=$?
+[ "$rc" -eq 2 ] || fail "case=evaluate-no-state rc=$rc"; cases=$((cases + 1))
+echo '[{"repo":"kube-ops","task_id":"a","finished_at":"2026-11-30T10:00:00Z","observed_at":"hier","kind":"success","source":"pi-merge"}]' \
+  >"$tmp/events.json"
+evaluate bad-observed 2
+
+# Relecture de #2244 : une sorte tardive ne redate pas la tâche ; source textuelle ; constat avant la fin.
+events "$(ev kube-ops a 10 no_pr)" "$(ev kube-ops b 11 no_pr)" "$(ev kube-ops s 12 success)" \
+  "$(ev kube-ops a 13 functional_failure)"
+evaluate late-failure-new-run 0
+rule_is kube-ops consecutive || fail "case=late-failure-new-run out=$(cat "$tmp/out")"
+echo '[{"repo":"kube-ops","task_id":"a","finished_at":"2026-11-30T10:00:00Z","kind":"success","source":["pi-merge"]}]' \
+  >"$tmp/events.json"
+evaluate source-array 2
+echo '[{"repo":"kube-ops","task_id":"a","finished_at":"2026-11-30T10:00:00Z","kind":"no_pr"}]' >"$tmp/events.json"
+evaluate source-missing 2
+echo '[{"repo":"kube-ops","task_id":"a","finished_at":"2026-11-30T10:00:00Z","observed_at":"2026-11-30T09:00:00Z","kind":"no_pr","source":"optio"}]' \
+  >"$tmp/events.json"
+evaluate observed-before-finish 2
+
+# Relecture 2 de #2244 : une reprise sous le même task_id (autre finished_at) est une nouvelle exécution.
+events "$(ev kube-ops t1 10 no_pr)" "$(ev kube-ops t1 11 no_pr)"; evaluate rerun-same-task 0
+rule_is kube-ops consecutive || fail "case=rerun-same-task out=$(cat "$tmp/out")"
+events "$(ev kube-ops t1 10 no_pr)" "$(ev kube-ops t1 10 no_pr)"; evaluate same-run-twice 0
+suspended kube-ops && fail "case=same-run-twice"
+
+# Relecture 3 : ancres jq (un saut de ligne final n'est pas accepté), caractères de contrôle refusés,
+# succès de la même exécution qu'un échec écarté.
+jq -n '[{repo: "kube-ops\n", task_id: "a", finished_at: "2026-11-30T10:00:00Z", kind: "security_violation", source: "x"}]' \
+  >"$tmp/events.json"
+evaluate repo-trailing-newline 2
+jq -n '[{repo: "kube-ops", task_id: "a", finished_at: "2026-11-30T10:00:00Z\n", kind: "no_pr", source: "x"}]' >"$tmp/events.json"
+evaluate time-trailing-newline 2
+jq -n '[{repo: "kube-ops", task_id: "a\u0001", finished_at: "2026-11-30T10:00:00Z", kind: "no_pr", source: "x"}]' >"$tmp/events.json"
+evaluate task-control-char 2
+jq -n '{schema: 1, suspended: {"kube-ops\n": {since: "2026-11-30T10:00:00Z", rule: "immediate"}}}' >"$tmp/state.json"
+echo '["kube-ops"]' >"$tmp/admit.json"
+rc=0; out=$(bash "$script" filter --admit "$tmp/admit.json" --state "$tmp/state.json" 2>/dev/null) || rc=$?
+if [ "$rc" -ne 2 ] || [ "$out" != '[]' ]; then fail "case=state-trailing-newline rc=$rc out=$out"; fi
+cases=$((cases + 1))
+events "$(ev kube-ops a 10 no_pr)" "$(ev kube-ops a 10 success)" "$(ev kube-ops b 11 no_pr)"
+evaluate success-same-run-as-failure 0
+rule_is kube-ops consecutive || fail "case=success-same-run-as-failure out=$(cat "$tmp/out")"
+events "$(ev kube-ops a 10 no_pr)" "$(ev kube-ops s 10 success)" "$(ev kube-ops b 11 no_pr)"
+evaluate success-other-task 0
+suspended kube-ops && fail "case=success-other-task"
+
 # Échec fermé : entrée illisible ou inconnue, code 2 et aucun état.
 events "$(ev kube-ops a 10 weird_kind)"; evaluate unknown-kind 2
 [ -s "$tmp/out" ] && fail "case=unknown-kind reason=state_written"
@@ -142,7 +212,7 @@ printf '{' >"$tmp/lifts.json"; evaluate bad-lifts 2 --lifts "$tmp/lifts.json"
 evaluate missing-state-file 2 --state "$tmp/absent.json"
 jq '.functional += ["success"]' "$policy" >"$tmp/policy.json"; evaluate overlapping-policy 2 --policy "$tmp/policy.json"
 jq '.consecutive_failures = 0' "$policy" >"$tmp/policy.json"; evaluate zero-threshold 2 --policy "$tmp/policy.json"
-rc=0; bash "$script" evaluate --events "$tmp/events.json" --now 'demain' >/dev/null 2>&1 || rc=$?
+rc=0; bash "$script" evaluate --events "$tmp/events.json" --now 'demain' --state "$tmp/empty-state.json" >/dev/null 2>&1 || rc=$?
 [ "$rc" -eq 2 ] || fail "case=bad-now rc=$rc"; cases=$((cases + 1))
 
 # filter : n'ôte que des dépôts, n'en ajoute jamais ; état illisible : aucun dépôt.
@@ -151,8 +221,9 @@ echo '{"schema":1,"suspended":{"kube-ops":{"since":"2026-11-30T10:00:00Z","rule"
   >"$tmp/state.json"
 out=$(bash "$script" filter --admit "$tmp/admit.json" --state "$tmp/state.json")
 [ "$out" = '["ha-config"]' ] || fail "case=filter out=$out"; cases=$((cases + 1))
-out=$(bash "$script" filter --admit "$tmp/admit.json")
-[ "$out" = '["kube-ops","ha-config"]' ] || fail "case=filter-no-state out=$out"; cases=$((cases + 1))
+# Sans état : aucun dépôt admis (un état perdu ne vaut jamais « aucune suspension »).
+rc=0; out=$(bash "$script" filter --admit "$tmp/admit.json" 2>/dev/null) || rc=$?
+[ "$rc" -eq 2 ] && [ "$out" = '[]' ] || fail "case=filter-no-state rc=$rc out=$out"; cases=$((cases + 1))
 printf '{"schema":1,"suspended":{}}\n{"schema":1,"suspended":{"kube-ops":{"since":"2026-11-30T10:00:00Z"}}}\n' \
   >"$tmp/state.json"
 rc=0; out=$(bash "$script" filter --admit "$tmp/admit.json" --state "$tmp/state.json" 2>/dev/null) || rc=$?

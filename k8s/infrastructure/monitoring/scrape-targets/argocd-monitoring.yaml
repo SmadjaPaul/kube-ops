@@ -57,16 +57,12 @@ spec:
           # max is the de-duplicated Argo signal; the object-level inventory
           # remains the authority for UID/GVK classification.
           expr: max by (project) (argocd_app_orphaned_resources_count)
-        - alert: ArgoCDOrphanedResourcesPresent
-          expr: kube_ops:argocd_orphaned_resources_unique > 0
-          for: 15m
-          labels:
-            severity: warning
-            root_cause_layer: argocd_ownership
-          annotations:
-            runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#argocdorphanedresourcespresent
-            summary: "Argo CD reports orphaned resources"
-            description: "Project {{ $labels.project }} reports {{ $value | printf \"%.0f\" }} de-duplicated orphaned resources. Classify ownership before deleting anything."
+        # PLT-664 : l'alerte ArgoCDOrphanedResourcesPresent est retiree. Les
+        # orphelins conserves (objets operateur, drills, ressources retenues
+        # par les AppProject) sont un etat de reference sans action possible :
+        # elle tientait l'alarme allumee en permanence (4 series, 11 485
+        # echantillons en 24 h le 30/11). La regle de croissance reste : un
+        # orphelin nouveau est, lui, actionnable.
         - alert: ArgoCDOrphanedResourcesGrowing
           expr: delta(kube_ops:argocd_orphaned_resources_unique[30m]) > 0
           for: 15m
