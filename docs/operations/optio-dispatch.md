@@ -66,7 +66,12 @@ règle n'est portée que par la consigne : le script ne contrôle ni le diff ni 
 ## Dépôts sans merge (PLT-573)
 
 Le merge de `website` et d'`Atlas` reste humain. La liste `NO_MERGE_REPOS` du script protège ces deux dépôts,
-même sans fichier de release. L'agent ouvre la PR et fournit les preuves requises par le dépôt.
+même sans fichier de release. Les dépôts de `pi.admit` dans `pi-release.json` suivent la même règle (PLT-639,
+D-2026-11-30-09) : leur merge est réservé au script, après revue indépendante, et aucune tâche LLM, ticket ou
+reprise, ne reçoit de consigne de merge, même quand l'admission Pi est retirée pour un passage. Cette règle est
+une consigne et un choix du dispatcher, pas une interdiction côté serveur : le jeton d'installation de l'App
+factory du pod peut toujours merger tant qu'aucun ruleset ne l'empêche. L'agent ouvre la PR et fournit les
+preuves requises par le dépôt.
 
 * la tâche de ticket reçoit la consigne SANS-MERGE ([optio-intake.md](optio-intake.md)) au lieu de la consigne
   AUTRE-DEPOT ;

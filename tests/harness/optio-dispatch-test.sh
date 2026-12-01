@@ -1556,6 +1556,39 @@ expect_counter "$dir" resumed 0 resume-active
 expect_posts "$dir" "/api/tasks" 1 resume-active
 cases=$((cases + 1))
 
+# PLT-639 : un dépôt admis sur Pi ne merge que par script (D-2026-11-30-09). Sa PR verte
+# n'est pas reprise, et la reprise d'une PR rouge reçoit la consigne sans merge, même si
+# l'admission Pi est retirée pour ce passage (preuve absente).
+pi_harness_release() {
+  jq -n --arg image "ghcr.io/test/worker@sha256:$(printf '%064d' 1)" \
+    --arg bundle "ghcr.io/test/bundle@sha256:$(printf '%064d' 2)" '
+    {owner: "SmadjaPaul", repos: [
+      {name: "agent-harness", factory_profile: "harness", factory_merge: "policy", entrypoint: "README.md"}
+    ], pi: {image: $image, bundles: {harness: $bundle}, admit: ["agent-harness"]}}' >"$1/release.json"
+}
+dir="$(new_case resume-pi-green)"
+harness_tasks "$dir" "$pr98"
+open_pr "$dir" 98 "feat: travail (PLT-552)" false
+status_of "$dir" 98 open passing
+pi_harness_release "$dir"
+run_dispatch "$dir" --pi-release "$dir/release.json"
+expect_rc "$dir" 0 resume-pi-green
+jq -e '.resumes == []' <<<"$(actions_of "$dir")" >/dev/null ||
+  fail "reason=pi_green_resumed actions=$(actions_of "$dir")"
+cases=$((cases + 1))
+dir="$(new_case resume-pi-red)"
+harness_tasks "$dir" "$pr98"
+open_pr "$dir" 98 "feat: travail (PLT-552)" false
+status_of "$dir" 98 open failing
+pi_harness_release "$dir"
+run_dispatch "$dir" --pi-release "$dir/release.json"
+expect_rc "$dir" 0 resume-pi-red
+jq -e '.resumes[0].name == "[REPRISE agent-harness#98 cccc3333 1]"
+  and (.resumes[0].prompt | contains("tu ne merges pas"))
+  and (.resumes[0].prompt | contains("gh pr merge") | not)' <<<"$(actions_of "$dir")" >/dev/null ||
+  fail "reason=pi_resume_may_merge actions=$(actions_of "$dir")"
+cases=$((cases + 1))
+
 # Checks en échec ou conflit : reprise. Checks en attente ou brouillon : rien.
 for variant in "failing true 1" "pending false 1" "pending true 0"; do
   read -r checks mergeable want <<<"$variant"

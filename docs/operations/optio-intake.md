@@ -235,7 +235,8 @@ Si la demande sort du dépôt REPO, explique-le et n'ouvre pas de PR.
 ## Consigne des dépôts sans merge (dispatch.sh)
 
 `scripts/optio/dispatch.sh` ajoute cette consigne, à la place de celle de l'étape 6, à la tâche d'un ticket dont la
-ligne `Dépôt:` désigne un dépôt où le merge reste humain (`website` ou `Atlas`).
+ligne `Dépôt:` désigne un dépôt où le merge reste humain (`website`, `Atlas`) ou réservé au script (dépôts de
+`pi.admit`, PLT-639).
 `REPO` et `IDENTIFIANT` sont remplacés par le script. L'agent ouvre la PR et la rend verte ; le merge reste
 humain.
 
@@ -308,7 +309,7 @@ arrière-plan.
 ## Consigne de reprise sans merge (dispatch.sh)
 
 `scripts/optio/dispatch.sh` donne cette consigne à la tâche `[REPRISE <dépôt>#N <sha8> k]` d'un dépôt dont le
-merge reste humain (`website` ou `Atlas`). La reprise n'y est créée que pour corriger la CI ou un
+merge reste humain (`website`, `Atlas`) ou réservé au script (dépôts de `pi.admit`, PLT-639). La reprise n'y est créée que pour corriger la CI ou un
 conflit : une PR verte n'est jamais reprise pour être mergée. `REPO`, `IDENTIFIANT` et `N` sont remplacés par
 le script.
 

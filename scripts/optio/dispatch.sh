@@ -115,7 +115,8 @@ def pi_quota:
 readonly QUOTA_COOLDOWN=1800
 readonly QUOTA_PROBE_PROOF=900
 readonly QUOTA_MEMORY=21600
-# Dépôts PR-only. L'agent y ouvre la PR et le merge reste humain.
+# Dépôts PR-only. L'agent y ouvre la PR et le merge reste humain. Les dépôts admis sur Pi
+# (pi-release.json) s'y ajoutent : leur merge est réservé au script (PLT-639).
 readonly NO_MERGE_REPOS=(website atlas)
 readonly NO_CHECKS_DELAY=900
 readonly NO_PR_PATTERN='did not open a pull request'
@@ -318,7 +319,10 @@ load_pi_release() {
           profile: .factory_profile, entrypoint: .entrypoint,
           bundle: $release.pi.bundles[.factory_profile], image: $release.pi.image
         }}) | from_entries),
-        prOnly: [.repos[] | select(.factory_merge == "pr-only") | .name | ascii_downcase],
+        # PLT-639 : un dépôt admis sur Pi ne merge que par script (D-2026-11-30-09). Aucune
+        # tâche LLM, ticket ou reprise, ne reçoit la consigne de merge pour lui, même quand
+        # son admission est retirée pour ce passage ; sa PR verte n est pas reprise.
+        prOnly: ([.repos[] | select(.factory_merge == "pr-only") | .name | ascii_downcase] + $admit),
         # Une preuve par dépôt admis : `pi.evidence.<dépôt>` = {optio, image, task}. La forme
         # historique `pi.evidence` = {optio, image, task} ne vaut que pour un seul dépôt admis.
         proofs: ((.pi.evidence // {}) as $ev
