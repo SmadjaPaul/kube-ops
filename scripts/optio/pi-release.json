@@ -51,19 +51,11 @@
     }
   ],
   "pi": {
-    "image": "ghcr.io/smadjapaul/factory-optio-pi@sha256:6b0feb756f3984bc4bca5c61843d86177e625deca1eab9d6c5552b7b435778c9",
+    "image": "ghcr.io/smadjapaul/factory-optio-pi@sha256:f9355cf164da4f0cb6b96767828fc0966adba3ee015d0c195b5069b117a712f6",
     "bundles": {
-      "harness": "ghcr.io/smadjapaul/factory-bundles@sha256:0924fb98196d8036db6b15d5ed14f6e63b8968ae40cbaf1fac4d231bdc6db3d8"
+      "harness": "ghcr.io/smadjapaul/factory-bundles@sha256:b02c926bbc1177a736cbd21ae8ccc5523ffac10e0639efa8a436b4080e607f8a"
     },
-    "admit": [
-      "agent-harness"
-    ],
-    "evidence": {
-      "agent-harness": {
-        "optio": "0.26.4",
-        "image": "ghcr.io/smadjapaul/factory-optio-pi@sha256:6b0feb756f3984bc4bca5c61843d86177e625deca1eab9d6c5552b7b435778c9",
-        "task": "7085bc4d-2c7a-4a0a-b7ae-939974436ba6"
-      }
-    }
+    "admit": [],
+    "evidence": {}
   }
 }
