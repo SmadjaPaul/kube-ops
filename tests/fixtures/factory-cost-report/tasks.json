@@ -1,0 +1,7 @@
+[
+ {"id":"a","title":"[PLT-1] livraison","state":"completed","agentType":"claude-code","prState":"merged","inputTokens":null,"outputTokens":null,"costUsd":"4.00","createdAt":"2026-12-01T00:00:00Z","updatedAt":"2026-12-01T01:00:00Z"},
+ {"id":"b","title":"[PLT-2] livraison","state":"needs_attention","agentType":"claude-code","prState":"open","prChecksStatus":"conflicts","errorMessage":"merge conflict","costUsd":"3.00","createdAt":"2026-12-01T00:00:00Z","updatedAt":"2026-12-01T01:00:00Z"},
+ {"id":"c","title":"[PLT-3] vérification RUNTIME","state":"cancelled","agentType":"claude-code","costUsd":"1.00","createdAt":"2026-12-01T00:00:00Z","updatedAt":"2026-12-01T01:00:00Z"},
+ {"id":"d","title":"[PLT-4] livraison","state":"completed","agentType":"pi","prState":"merged","inputTokens":100,"outputTokens":50,"cacheReadTokens":1000,"costUsd":"0","createdAt":"2026-12-01T00:00:00Z","updatedAt":"2026-12-01T01:00:00Z"},
+ {"id":"e","title":"[PLT-5] livraison","state":"failed","agentType":"pi","inputTokens":10,"outputTokens":5,"errorMessage":"Pi run aborted","costUsd":"0","createdAt":"2026-12-01T00:00:00Z","updatedAt":"2026-12-01T01:00:00Z"}
+]

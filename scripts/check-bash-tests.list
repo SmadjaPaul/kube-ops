@@ -136,3 +136,4 @@ tests/harness/plt-664-alert-noise-contract-test.sh
 # Cilium qui selectionne les pods Alloy ; le contrat refuse toute autre source sur 4318.
 tests/harness/alloy-otlp-ingress-contract-test.sh
 tests/harness/kro-each-ns-test.sh
+tests/harness/factory-cost-report-test.sh
