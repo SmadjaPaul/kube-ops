@@ -10,6 +10,7 @@
 # Usage :
 #   bash scripts/optio/select-actions.sh --linear FILE --work FILE [--slots N]
 #                                 [--repos a,b] [--main-repo URL]
+#                                 [--hold-label LABEL --hold-reason TEXT]
 #
 # Entrées :
 #   --linear FILE  réponse GraphQL Linear, data.issues.nodes : identifier,
@@ -25,6 +26,10 @@
 #                  errorMessage, agentType et hadPr (PR un jour enregistrée, même
 #                  retirée de la sélection ; PLT-533 : reprise bornée), facultatifs.
 #   --slots N      places d'agent (défaut 8).
+#   --hold-label L PLT-607 : un ticket qui porte ce label est écarté avec la raison
+#                  --hold-reason AVANT l'attribution des places (il ne prend la place
+#                  d'aucun autre ticket). Le dispatcher l'emploie pour agent:opus tant
+#                  que le credential optio-frontier manque.
 #   --repos a,b    dépôts configurés dans Optio (défaut : tous les dépôts admis).
 #   --main-repo URL  seul dépôt dont les PR donnent des revues et corrections
 #                  (défaut : github.com/smadjapaul/kube-ops). Un travail
@@ -105,6 +110,8 @@ slots=8
 repos_csv=""
 repos_given=false
 main_repo="github.com/smadjapaul/kube-ops"
+hold_label=""
+hold_reason=""
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -127,6 +134,16 @@ while [ "$#" -gt 0 ]; do
       [ "$#" -ge 2 ] || die "--repos needs a list"
       repos_csv=$2
       repos_given=true
+      shift 2
+      ;;
+    --hold-label)
+      [ "$#" -ge 2 ] || die "--hold-label needs a label"
+      hold_label=$2
+      shift 2
+      ;;
+    --hold-reason)
+      [ "$#" -ge 2 ] || die "--hold-reason needs a text"
+      hold_reason=$2
       shift 2
       ;;
     --main-repo)
@@ -390,6 +407,8 @@ def quota_failure:
       elif ($blocking | length) > 0 then
         {reason: ("zone interdite citée : " + $blocking[0]),
          rule: "zone interdite", motif: $blocking[0]}
+      elif $hold_label != "" and ($labels_lc | index($hold_label | lc)) != null then
+        {reason: (if $hold_reason != "" then $hold_reason else "label en attente : " + $hold_label end)}
       elif $reprise and ($attempts >= $max_attempts or ($own | length) >= $max_tasks) then
         {reason: ("tentatives épuisées : " + ($own | length | tostring) + " tâches finies sans PR")}
       elif $reprise then null
@@ -491,6 +510,8 @@ decision="$(jq -c -n \
   --arg quota_pattern "$QUOTA_PATTERN" \
   --argjson max_attempts "$MAX_TICKET_ATTEMPTS" \
   --argjson max_tasks "$MAX_TICKET_TASKS" \
+  --arg hold_label "$hold_label" \
+  --arg hold_reason "$hold_reason" \
   "$jq_program")"
 [ -n "$decision" ] || die "internal error: empty decision"
 printf '%s\n' "$decision"
