@@ -8,16 +8,13 @@
 # Completed et aucun volume n'est sauvegarde (cas reel du 25/11).
 #
 # Controles (statiques, hors ligne : python3 ; aucun reseau, aucune ecriture
-# dans le depot, aucun port fixe) :
-#   1. la regle existe, porte le label `release: kube-prometheus-stack` (sans
-#      lui Prometheus ne la charge pas), un `runbook_url` dont l'ancre existe
-#      dans docs/operations/alert-runbooks.md, et un `severity` ;
-#   2. son expression lit le compteur de backups reussis du serveur Velero et le
-#      compteur de PodVolumeBackup termines du node-agent ;
-#   3. le matcher de Schedule couvre tous les Schedule de Git, et le seul
-#      Schedule qui n'attend aucun volume (velero-daily-databases) est exclu ;
-#   4. le PodMonitor du node-agent est active et garde la metrique lue par la
-#      regle : une regle qui lit une metrique coupee ne peut jamais sonner.
+# dans le depot, aucun port fixe) : la regle existe, porte le label
+# `release: kube-prometheus-stack` (sans lui Prometheus ne la charge pas) et un
+# `runbook_url` dont l'ancre existe dans docs/operations/alert-runbooks.md ;
+# son expression lit les deux compteurs Velero ; le matcher de Schedule couvre
+# tous les Schedule de Git (seul le Schedule sans volume est exclu) ; le
+# PodMonitor du node-agent est active et garde la metrique lue (une regle qui
+# lit une metrique coupee ne peut jamais sonner).
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -140,6 +137,10 @@ def check(rule_doc, values, sched, anchor_set):
         problems.append("alerte %s : l'expression ne lit pas %s" % (ALERT, SERVER_METRIC))
     if PVB_METRIC not in expr:
         problems.append("alerte %s : l'expression ne lit pas %s" % (ALERT, PVB_METRIC))
+    # Le compteur de PVB est ne a 1 par l'observation elle-meme : increase() y
+    # vaut toujours 0. Un PVB recent se detecte par le nombre de series.
+    if re.search(r"increase\(\s*%s" % re.escape(PVB_METRIC), expr):
+        problems.append("alerte %s : increase() sur %s vaut toujours 0" % (ALERT, PVB_METRIC))
     # 3. le matcher de Schedule couvre tous les Schedule de Git.
     positive = re.search(r'schedule=~"([^"]+)"', expr)
     negative = re.findall(r'schedule!="([^"]+)"', expr)
@@ -167,13 +168,7 @@ def check(rule_doc, values, sched, anchor_set):
 
 
 rule_docs = [d for d in documents(RULE_FILE) if d.get("kind") == "PrometheusRule"]
-rule_doc = None
-for candidate in rule_docs:
-    if alert_rule(candidate):
-        rule_doc = candidate
-        break
-if rule_doc is None:
-    rule_doc = rule_docs[0] if rule_docs else {}
+rule_doc = next((d for d in rule_docs if alert_rule(d)), rule_docs[0] if rule_docs else {})
 
 values = yaml.safe_load(VALUES_FILE.read_text()) or {}
 sched = schedules()
@@ -189,15 +184,12 @@ if problems:
 without_alert = copy.deepcopy(rule_doc)
 for group in without_alert["spec"]["groups"]:
     group["rules"] = [r for r in group["rules"] if r.get("alert") != ALERT]
-if not check(without_alert, values, sched, anchor_set):
-    print("VELERO_BACKUP_WITHOUT_POD_VOLUMES=FAIL self-test : une regle absente a ete acceptee", file=sys.stderr)
-    sys.exit(1)
-
 without_monitor = copy.deepcopy(values)
 without_monitor["metrics"]["nodeAgentPodMonitor"]["enabled"] = False
-if not check(rule_doc, without_monitor, sched, anchor_set):
-    print("VELERO_BACKUP_WITHOUT_POD_VOLUMES=FAIL self-test : un node-agent non scrape a ete accepte", file=sys.stderr)
-    sys.exit(1)
+for doc, vals, why in ((without_alert, values, "une regle absente"), (rule_doc, without_monitor, "un node-agent non scrape")):
+    if not check(doc, vals, sched, anchor_set):
+        print("VELERO_BACKUP_WITHOUT_POD_VOLUMES=FAIL self-test : %s a ete accepte" % why, file=sys.stderr)
+        sys.exit(1)
 
 print("VELERO_BACKUP_WITHOUT_POD_VOLUMES=PASS schedules=%d" % len(sched))
 PY

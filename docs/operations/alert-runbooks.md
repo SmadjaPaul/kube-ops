@@ -169,8 +169,8 @@ Routage : `critical` va sur ntfy (téléphone). `warning` et `info` vont sur le 
 - **Première vérification** : `get backups -n velero` (dernier backup `Completed` du Schedule), puis `get podvolumebackups -n velero -l velero.io/backup-name=<backup>` (aucun objet) et `get pods -n <ns>` (pod absent, ou `Pending`/`Unknown`).
 - **Action** : remettre le pod Running, puis relancer un backup du Schedule (`velero backup create --from-schedule <schedule>`) et vérifier qu'un `PodVolumeBackup` `Completed` est créé par volume attendu. Un backup `Completed` sans `PodVolumeBackup` n'est pas une sauvegarde des volumes.
 - **Limites** :
-  - Le compteur des `PodVolumeBackup` vient du node-agent : sans PodMonitor `node-agent`, l'alerte sonne sur chaque backup réussi. Vérifier le scrape avant de traiter l'alerte.
-  - Un backup manuel au nom arbitraire (hors convention `<schedule>-<horodatage>`) produit des `PodVolumeBackup` non attribuables à un Schedule : l'alerte peut sonner à tort dans l'heure qui suit ce backup.
+  - Le compteur des `PodVolumeBackup` vient du node-agent : sans PodMonitor `node-agent`, aucune série n'est scrapée et l'alerte sonne sur chaque backup réussi. Vérifier le scrape avant de traiter l'alerte.
+  - Un `PodVolumeBackup` récent se détecte par le nombre de séries PVB (une par `PodVolumeBackup`) comparé à celui d'il y a 2 h : un backup manuel des 2 h précédentes fait taire l'alerte, et un backup manuel au nom arbitraire (hors convention `<schedule>-<horodatage>`) produit des `PodVolumeBackup` non attribuables à un Schedule : l'alerte peut sonner à tort dans les 2 h qui suivent ce backup.
   - Détail et limites : [velero-node-boot-catch-up.md](../runbooks/velero-node-boot-catch-up.md).
 
 ### VeleroBackupPartialFailure

@@ -4,6 +4,11 @@
 # ses PodVolumeBackup termines, un Schedule sans volume ou un backup hors de
 # la fenetre ne doivent pas tirer.
 #
+# Forme reelle des series (Velero 1.18.2) : le compteur du serveur existe
+# avant le backup (N-1 puis N) ; celui du node-agent est NE A 1 par
+# l'observation elle-meme et n'augmente plus : increase() y vaut toujours 0.
+# La fixture expose cette forme ('_xN 1xM'), pas un compteur preexistant a 0.
+#
 # Outils : yq, promtool (PROMTOOL=<chemin> pour surcharger).
 # Sans promtool : BLOCKED (code 2), jamais un succes silencieux.
 set -euo pipefail
@@ -23,8 +28,8 @@ trap 'rm -rf "$work"' EXIT
 yq 'select(.metadata.name == "velero-backup-volume-alerts") | .spec | del(.groups[].rules[].annotations)' \
   "$repo_root/k8s/infrastructure/controllers/velero/prometheusrule.yaml" >"$work/velero.rules.yaml"
 
-# Le compteur du serveur monte a 5 min, le compteur du node-agent a 5 min :
-# l'alerte a `for: 15m`, elle tire a partir de 20 min.
+# Le compteur du serveur monte a 5 min, celui du node-agent aussi : l'alerte a
+# `for: 15m`, elle tire a partir de 20 min apres le backup.
 cat >"$work/velero.test.yaml" <<'YAML'
 rule_files:
   - velero.rules.yaml
@@ -35,7 +40,7 @@ tests:
     interval: 5m
     input_series:
       - series: 'velero_backup_success_total{namespace="velero",schedule="velero-daily-home-assistant",pod="velero-0"}'
-        values: '0 1x30'
+        values: '1 2x30'
     alert_rule_test:
       - eval_time: 10m
         alertname: VeleroBackupWithoutPodVolumes
@@ -44,18 +49,33 @@ tests:
         alertname: VeleroBackupWithoutPodVolumes
         exp_alerts:
           - exp_labels: {schedule: velero-daily-home-assistant, severity: warning}
-  # Meme backup, avec un PodVolumeBackup termine : aucune alerte.
+  # Meme backup, avec un PodVolumeBackup termine (serie nee a 1 par
+  # l'observation, forme reelle du node-agent) : aucune alerte.
   - name: backup-avec-podvolumebackup
     interval: 5m
     input_series:
       - series: 'velero_backup_success_total{namespace="velero",schedule="velero-daily-home-assistant",pod="velero-0"}'
-        values: '0 1x30'
-      - series: 'podVolume_pod_volume_operation_latency_seconds_count{namespace="velero",node="talos-1",pod="node-agent-abc",backupName="velero/velero-daily-home-assistant-20251201020000",pod_volume_backup="velero-daily-home-assistant-20251201020000-abcde",operation="velero-daily-home-assistant-20251201020000-abcde-r2-home-assistant-kopia-backup"}'
-        values: '0 1x30'
+        values: '1x26 2x20'
+      - series: 'podVolume_pod_volume_operation_latency_seconds_count{namespace="velero",node="talos-1",pod="node-agent-abc",backupName="velero/velero-daily-home-assistant-20251201020000",pod_volume_backup="pvb-1",operation="op-1"}'
+        values: '_x26 1x14'
     alert_rule_test:
-      - eval_time: 30m
+      - eval_time: 3h
         alertname: VeleroBackupWithoutPodVolumes
         exp_alerts: []
+  # PodVolumeBackup termine avant la fenetre : le backup suivant, lui sans
+  # PodVolumeBackup, doit quand meme tirer.
+  - name: pvb-avant-fenetre
+    interval: 5m
+    input_series:
+      - series: 'velero_backup_success_total{namespace="velero",schedule="velero-daily-romm",pod="velero-0"}'
+        values: '1x26 2x20'
+      - series: 'podVolume_pod_volume_operation_latency_seconds_count{namespace="velero",node="talos-1",pod="node-agent-abc",backupName="velero/velero-daily-romm-20251201000000",pod_volume_backup="pvb-2",operation="op-2"}'
+        values: '1x40'
+    alert_rule_test:
+      - eval_time: 3h
+        alertname: VeleroBackupWithoutPodVolumes
+        exp_alerts:
+          - exp_labels: {schedule: velero-daily-romm, severity: warning}
   # Schedule sans volume : exclu, meme sans PodVolumeBackup.
   - name: schedule-sans-volume
     interval: 5m

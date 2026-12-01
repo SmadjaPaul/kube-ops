@@ -33,18 +33,11 @@ Deux alertes couvrent les volumes disparus. Elles ne se remplacent pas.
 
 **Volumes sautés (PLT-506).** Alloy compte les avertissements `Skip pod volume … phase=Pending|Unknown` du serveur Velero par Schedule (`loki_process_custom_velero_skipped_pod_volumes_total`). L'alerte `VeleroBackupSkippedVolumes` ([prometheusrule.yaml](../../k8s/infrastructure/controllers/velero/prometheusrule.yaml)) se déclenche à la première valeur. Les pods `Succeeded` ou `Failed` (Jobs finis) sont exclus. Un Schedule sans volume (`velero-daily-databases`) n'émet rien.
 
-**Aucun volume sauvegardé (PLT-666).** L'alerte `VeleroBackupWithoutPodVolumes` compare le compteur de backups réussis du serveur Velero (`velero_backup_success_total{schedule}`) au compteur de `PodVolumeBackup` terminés du node-agent (`podVolume_pod_volume_operation_latency_seconds_count{backupName}`) : un backup `Completed` d'un Schedule qui attend des volumes, sans aucun `PodVolumeBackup` terminé, sonne. Le `backupName` du node-agent vaut `velero/<schedule>-<horodatage>` : c'est ce qui rattache un `PodVolumeBackup` à son Schedule. Le node-agent est scrapé par le PodMonitor `node-agent` ([values.yaml](../../k8s/infrastructure/controllers/velero/values.yaml)) ; sans lui, l'alerte sonne sur chaque backup réussi.
+**Aucun volume sauvegardé (PLT-666).** L'alerte `VeleroBackupWithoutPodVolumes` compare le compteur de backups réussis du serveur Velero (`velero_backup_success_total{schedule}`) au nombre de séries de `PodVolumeBackup` du node-agent (`podVolume_pod_volume_operation_latency_seconds_count{backupName}`, une série par `PodVolumeBackup`, née à 1) : un backup `Completed` d'un Schedule qui attend des volumes, sans aucun `PodVolumeBackup` terminé dans les 2 h, sonne. Le `backupName` du node-agent vaut `velero/<schedule>-<horodatage>` : c'est ce qui rattache un `PodVolumeBackup` à son Schedule. Le node-agent est scrapé par le PodMonitor `node-agent` ([values.yaml](../../k8s/infrastructure/controllers/velero/values.yaml)) ; sans lui, aucune série n'est scrapée et l'alerte sonne sur chaque backup réussi.
 
-Cette seconde alerte couvre ce que la première ignore :
+Cette seconde alerte couvre ce que la première ignore — un pod absent au moment du backup (réplicas à 0, objet supprimé), un volume non demandé (annotation `backup.velero.io/backup-volumes` retirée), une ligne de log perdue (Alloy arrêté puis recréé avant lecture) : le backup est `Completed` sans `PodVolumeBackup` et sans avertissement Velero.
 
-- un pod absent au moment du backup (réplicas à 0, objet supprimé) : Velero n'émet pas d'avertissement, mais aucun `PodVolumeBackup` n'est créé ;
-- un volume non demandé (annotation `backup.velero.io/backup-volumes` retirée, volume exclu) : le backup est `Completed` sans `PodVolumeBackup` ;
-- une ligne de log perdue (Alloy arrêté puis recréé avant lecture) : les compteurs Velero ne dépendent pas des journaux.
-
-Elle ne couvre pas :
-
-- un backup manuel au nom arbitraire : ses `PodVolumeBackup` ne sont pas rattachables à un Schedule, l'alerte peut sonner à tort dans l'heure qui suit ;
-- un Schedule qui n'attend aucun volume (`velero-daily-databases`) : il est exclu de l'alerte.
+Elle ne couvre pas un backup manuel au nom arbitraire (ses `PodVolumeBackup` ne sont pas rattachables à un Schedule : l'alerte peut sonner à tort dans les 2 h qui suivent) ni un Schedule qui n'attend aucun volume (`velero-daily-databases`, exclu).
 
 Le compteur Alloy est retiré 25 h après le dernier volume sauté, ou au redémarrage d'Alloy.
 
