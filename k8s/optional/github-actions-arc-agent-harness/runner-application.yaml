@@ -20,8 +20,12 @@ spec:
         githubConfigSecret: arc-github-app
         # Ephemeral runner pods, none idle. PLT-607: three concurrent CI jobs (a single runner
         # queued every pull request job); each pod has its own scratch volumes, nothing shared.
+        # TEMPORARY (PLT-637, 2026-12-01): five, because 8 runs of 5 jobs each queued behind three
+        # runners (node homeops-01: 58 % CPU, 68 % memory, runners use ~0.5 CPU / 0.4 GiB each).
+        # Return to 3 (and the quota in runner-quota.yaml to 5 pods) when the CI queue stays under
+        # 5 minutes for a week at maxRunners 3, or when the batch of PRs is merged; review by 2026-12-15.
         minRunners: 0
-        maxRunners: 3
+        maxRunners: 5
         controllerServiceAccount:
           namespace: arc-systems
           name: arc-gha-rs-controller
