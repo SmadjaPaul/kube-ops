@@ -19,6 +19,7 @@ case "$1 $2" in
   "version -o") echo '{"clientVersion":{"gitVersion":"v1.36.0"},"serverVersion":{"gitVersion":"v1.36.3"}}' ;;
   "get --raw") echo '{"data":{"result":[]}}' ;;
   "get externalsecret") exit 1 ;;
+  "get namespaces") echo '{"items":[{"metadata":{"name":"media"}},{"metadata":{"name":"optio"}}]}' ;;
   *) echo '{"items":[]}' ;;
 esac
 SH
@@ -34,5 +35,9 @@ if grep -q DIRECT_KUBECTL "$tmp/ro.log"; then exit 1; fi
 awk '$1 != "get" && $1 != "version" {bad=1} END {exit bad}' "$tmp/ro.log"
 if grep -Eiq '(^|[ ,/])secrets?([ ,/.]|$)' "$tmp/ro.log"; then exit 1; fi
 [[ "$(grep -c '^get --raw ' "$tmp/ro.log")" -eq 5 ]]
+# PLT-693 : ressources de `view` seul lues namespace par namespace (kro-each-ns.sh) ; jamais optio.
+grep -qx 'get namespaces -o json' "$tmp/ro.log"
+if grep -E '^get (pods|pvc|deploy,sts,ds,cronjob) .*-A' "$tmp/ro.log" >/dev/null; then exit 1; fi
+if grep -q -- '-n optio' "$tmp/ro.log"; then exit 1; fi
 
 echo "CLUSTER_REALITY_KRO_TEST=PASS"

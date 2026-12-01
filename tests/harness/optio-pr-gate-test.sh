@@ -64,7 +64,20 @@ check factory-big 1 'diff trop gros' "$bot" optio/task-1 '' "$big"
 check factory-branch-only 1 'chemin réservé' someone optio/task-1 '' "$reserved"
 check factory-author-only 1 'chemin réservé' "$bot" claude/x '' "$reserved"
 check renovate 0 'non applicable' 'renovate[bot]' renovate/x-1.x 'release notes' "$reserved"
-check human-big 0 'non applicable' SmadjaPaul claude/x 'Fixes PLT-1' "$big"
+# PLT-580 : l'auteur décide, jamais le nom de branche (choisi par l'auteur).
+warned='::warning title=pr-scope-check::hors périmètre (merge réservé à Paul'
+check owner-big 0 "$warned" SmadjaPaul claude/x 'Fixes PLT-1' "$big"
+check owner-reserved 0 "$warned" SmadjaPaul claude/x '' "$reserved"
+check owner-renamed 0 "$warned" SmadjaPaul claude/x '' "$renamed"
+check owner-small 0 'avertissement seul) : OK' SmadjaPaul claude/x '' "$small"
+check owner-empty-files 0 'aucun fichier' SmadjaPaul claude/x '' '[]'
+check owner-optio-branch 1 'chemin réservé' SmadjaPaul optio/task-1 '' "$reserved"
+check other-author-claude 1 'chemin réservé' someone claude/x '' "$reserved"
+check other-author-any-branch 1 'diff trop gros' someone feature/x '' "$big"
+check other-app-reserved 1 'chemin réservé' 'github-actions[bot]' claude/x '' "$reserved"
+check renovate-lookalike 1 'chemin réservé' 'renovate-bot' renovate/x-1.x '' "$reserved"
+check other-author-approved 0 'tête approuvée par SmadjaPaul' someone claude/x '' "$reserved" \
+  '[{"user":{"login":"SmadjaPaul"},"state":"APPROVED","commit_id":"head-2","submitted_at":"2026-11-30T10:00:00Z"}]'
 # D-2026-11-30-05 : chemin réservé, merge réservé à Paul.
 # review <login> <état> <commit> [rang]
 review() {
@@ -131,7 +144,8 @@ job job-approved 0 'tête approuvée' "$bot" optio/task-1 "$reserved" head-2 "$o
 job job-moved-head 1 'la tête a changé' "$bot" optio/task-1 "$small" head-1 '[]'
 job job-moved-head-human 1 'la tête a changé' SmadjaPaul claude/x "$small" head-1 '[]'
 job job-empty-head 2 '--head-sha is empty' SmadjaPaul claude/x "$small" '' '[]'
-job job-reviews-down-human 0 'non applicable' SmadjaPaul claude/x "$reserved" head-2
+job job-reviews-down-human 0 "$warned" SmadjaPaul claude/x "$reserved" head-2
+job job-reviews-down-other 1 "$held" someone claude/x "$reserved" head-2
 job job-reviews-down-factory-ok 0 'périmètre factory : OK' "$bot" optio/task-1 "$small" head-2
 job job-reviews-down-reserved 1 "$held" "$bot" optio/task-1 "$reserved" head-2
 

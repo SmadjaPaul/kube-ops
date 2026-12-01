@@ -282,6 +282,20 @@ enregistré, une PR dont le titre porte `(IDENTIFIANT)` ou `[IDENTIFIANT]`, cré
   `GET /api/pr-inbox`). Refus écrit en commentaire : lu sur les dépôts publics (`terraform-provider-*`, anonyme) pour
   une PR verte réservée ; l'API Optio ne rend pas le texte des commentaires, donc sur un dépôt privé il n'est pas
   détecté, et l'avis « merge attendu » le dit.
+* Demande de changement (PLT-603) : sur un dépôt public, seuls la factory et Paul comptent (auteurs lus par
+  `GET /api/pr-inbox`) ; un tiers ne donne ni correction ni revue, seulement un avis. Auteurs illisibles : ni revue
+  ni correction pour la demande. Une demande antérieure à la tête, déjà suivie d'une correction ou d'une reprise,
+  n'en lance pas d'autre : le relecteur doit revoir. Dans ces trois cas, un check rouge ou un conflit reste corrigé. Sur kube-ops, une demande écartée (tiers,
+  auteurs illisibles) ne masque pas un refus en commentaire de la factory ou de Paul sur une tête déjà revue.
+* Auteurs de confiance : `SmadjaPaul` et `homelab-optio-factory[bot]`, noms exacts. Le panneau Optio rend l'App sans
+  « [bot] » ni type : ce nom nu ne dicte rien, il fait seulement lire les commentaires.
+* Un avis « [MERGE RÉSERVÉ À PAUL] » sans « sans défaut bloquant » ne refuse que s'il cite un défaut, hors des
+  formules « aucun défaut ».
+* Commentaires (PLT-603) : par passage, 2 lectures anonymes au plus pour kube-ops et 1 pour les autres dépôts
+  publics, chaque PR en tête à son tour (kube-ops : puis les avis de moins de 30 min) ; aucune lecture quand le
+  panneau Optio ne montre aucun avis de la factory ou de Paul. Un avis pas lu ne vaut jamais « aucun refus ». Un
+  refus antérieur à la tête : corrigé sur kube-ops si une revue de la tête a fini sans avis plus récent ; ailleurs,
+  signalé sans reprise.
 * Plafond : 3 reprises par PR et une seule par tête (une reprise en échec est retentée après 60 min). Au plafond, ou
   quand une reprise a laissé la PR ouverte sur la même tête, le ticket reçoit un commentaire, une seule fois.
 * Une reprise terminée sans PR est annulée : elle ne reste pas dans « Needs you ».

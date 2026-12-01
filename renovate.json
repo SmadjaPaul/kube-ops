@@ -335,6 +335,16 @@
       "separateMajorMinor": true
     },
     {
+      "description": "Velero plugin AWS : borne a la ligne 1.14.x, compatible avec Velero 1.18 (chart velero 12.x) ; 1.15.x exige Velero 1.19. Monter cette borne dans la PR qui monte le chart. Source : https://github.com/velero-io/velero-plugin-for-aws#compatibility",
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "velero/velero-plugin-for-aws"
+      ],
+      "allowedVersions": "/^v1\\.14\\./"
+    },
+    {
       "description": "Composant critique kube-prometheus-stack : PR individuelle, 7 jours, revue",
       "groupName": null,
       "matchPackageNames": [

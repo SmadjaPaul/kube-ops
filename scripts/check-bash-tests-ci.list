@@ -62,6 +62,9 @@ tests/agent-guard/investigation-read-path-test.sh
 tests/agent-guard/kubectl-ro-session-test.sh
 tests/agent-guard/kubectl-ro-in-cluster-test.sh
 tests/agent-guard/agent-memory-entry-test.sh
+# PLT-693 : le chemin de lecture des agents ne rend aucune valeur d'environnement du
+# namespace optio : la CI joue ce garde-fou comme la porte locale.
+tests/agent-guard/optio-credential-secret-test.sh
 tests/harness/agent-e2e-run-test.sh
 tests/harness/polyfin-backup-coverage-contract-test.sh
 # Le test qui refuse qu'un groupe disparaisse de la liste CI doit lui aussi etre joue par la
@@ -87,3 +90,4 @@ tests/harness/plt-664-alert-noise-contract-test.sh
 # PLT-665 : le contrat de l'entree OTLP d'Alloy (source {namespace optio, app optio-api})
 # est joue par la CI : la correction du flux refuse par Cilium y est prouvee.
 tests/harness/alloy-otlp-ingress-contract-test.sh
+tests/harness/kro-each-ns-test.sh

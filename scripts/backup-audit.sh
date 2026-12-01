@@ -37,9 +37,9 @@ else
   input_dir="$tmp"
   kro_session_begin "$scratch" # one preflight for the 14 parallel reads
   resources=(
-    'pvc|pvc -A'
+    'pvc|@each pvc'
     'pv|pv'
-    'pods|pods -A'
+    'pods|@each pods'
     'schedules|schedules.velero.io -A'
     'backups|backups.velero.io -A'
     'restores|restores.velero.io -A'
@@ -60,13 +60,21 @@ else
   # the 30 s request: the bound covers that start-up on top of the request budget.
   preflight_slack="${BACKUP_AUDIT_PREFLIGHT_SECONDS:-20}"
   call_timeout=$((effective_timeout + preflight_slack))
+  fanout_timeout="${BACKUP_AUDIT_FANOUT_TIMEOUT_SECONDS:-$((call_timeout * 4))}"
   pids=()
   names=()
   for spec in "${resources[@]}"; do
     IFS='|' read -r name args <<<"$spec"
     read -r -a argv <<<"$args"
-    timeout "${call_timeout}s" bash "${KUBECTL_RO_SCRIPT:-$KUBE_READ_DIR/kubectl-ro.sh}" get "${argv[@]}" -o json \
-      >"$tmp/$name.json" 2>"$scratch/$name.stderr" &
+    if [[ "${argv[0]}" == @each ]]; then
+      # PLT-693 : ressource de `view` seul, lue namespace par namespace (optio exclu) ;
+      # une lecture par namespace, d'où un budget propre.
+      timeout "${fanout_timeout}s" bash "$KUBE_READ_DIR/kro-each-ns.sh" "${argv[@]:1}" \
+        >"$tmp/$name.json" 2>"$scratch/$name.stderr" &
+    else
+      timeout "${call_timeout}s" bash "${KUBECTL_RO_SCRIPT:-$KUBE_READ_DIR/kubectl-ro.sh}" get "${argv[@]}" -o json \
+        >"$tmp/$name.json" 2>"$scratch/$name.stderr" &
+    fi
     pids+=("$!")
     names+=("$name")
   done
@@ -76,6 +84,11 @@ else
       collection_status="PARTIAL"
       reason="$(tr '\n' ' ' <"$scratch/${names[$i]}.stderr" | sed 's/[[:space:]]\+/ /g')"
       printf '%s\t%s\n' "${names[$i]}" "${reason:-request failed or timed out}" >>"$scratch/collection-errors.tsv"
+    fi
+    # PLT-693 : namespace en suppression ignoré par kro-each-ns.sh : collecte incomplète, visible.
+    if grep -q 'namespace en suppression' "$scratch/${names[$i]}.stderr" 2>/dev/null; then
+      collection_status="PARTIAL"
+      printf '%s\t%s\n' "${names[$i]}" "$(grep 'namespace en suppression' "$scratch/${names[$i]}.stderr" | tr '\n' ' ')" >>"$scratch/collection-errors.tsv"
     fi
     [[ -s "$tmp/${names[$i]}.json" ]] || {
       collection_status="PARTIAL"

@@ -709,6 +709,47 @@ class TriageTest(unittest.TestCase):
         self.assertIn("aucun verdict du superviseur", again.writes[0][1]["input"]["body"])
         self.assertIn("Needs-operator retiré", self.output)
 
+    def test_pi_ceiling_failures_are_classified_by_their_ceiling(self):
+        # PLT-667: the Pi runner names the ceiling it stopped at (agent-harness#135) :
+        # the turn ceiling is already known, the tool call ceiling was falling into « autre ».
+        turn = "max_turns: Pi turn limit reached (12) (error_max_turns)"
+        tool = "max_tool_calls: Pi tool call limit reached (12)"
+        self.assertEqual("budget de requêtes épuisé (error_max_turns)", triage.failure_cause({"errorMessage": turn}))
+        self.assertEqual("plafond d'appels d'outils (max_tool_calls)", triage.failure_cause({"errorMessage": tool}))
+        # A run stopped without a known ceiling stays unclassified : the session Optio is read.
+        self.assertEqual("autre : lire la session Optio", triage.failure_cause({"errorMessage": "Pi run aborted"}))
+
+    def test_max_tool_calls_failure_is_an_attempt_outside_quota(self):
+        # PLT-667: the tool call ceiling counts as an attempt, like the turn ceiling (it is not a quota failure).
+        error = "max_tool_calls: Pi tool call limit reached (12)"
+        tasks = [self.dead("PLT-1", 1, "failed", error=error), self.dead("PLT-1", 2, "failed", error=error)]
+        world = World([issue("PLT-1", state="started", labels=["wip:optio"])], tasks=tasks)
+        self.run_pass(world)
+        body = world.writes[0][1]["input"]["body"]
+        self.assertIn("tentatives épuisées t2", body)
+        self.assertIn("(2 hors quota)", body)
+        self.assertIn("plafond d'appels d'outils (max_tool_calls)", body)
+        self.assertNotIn("SECRET", body)
+
+    def test_pi_run_aborted_stays_in_the_other_cause(self):
+        world = World([issue("PLT-1", labels=["wip:optio"])],
+                      tasks=[self.dead("PLT-1", 1, "failed", error="Pi run aborted")])
+        self.run_pass(world)
+        body = world.writes[0][1]["input"]["body"]
+        self.assertIn("Cause : autre : lire la session Optio", body)
+
+    def test_recurring_ticket_lists_the_pi_tool_call_ceiling(self):
+        # PLT-667: a task stopped at the tool call ceiling is counted under its own category (PLT-659).
+        tasks = [{"id": f"t{n}", "title": f"[PLT-{n}] x", "state": "failed", "agentType": "pi",
+                  "errorMessage": "max_tool_calls: Pi tool call limit reached (12) Agent stderr: token=SECRET-log",
+                  "completedAt": f"2026-11-2{n}T10:00:00.000Z"} for n in (5, 6, 7)]
+        world = World([], tasks=tasks)
+        self.run_pass(world)
+        self.assertEqual(["issueCreate"], self.names(world))
+        description = world.writes[0][1]["input"]["description"]
+        self.assertIn("| plafond d'appels d'outils (max_tool_calls) | 3 | 2026-11-27 10:00 UTC |", description)
+        self.assertNotIn("SECRET", description)
+
     def test_claude_failure_keeps_the_dispatch_retry_and_no_new_attempt_note(self):
         world = World([issue("PLT-1", labels=["wip:optio"])], tasks=[self.dead("PLT-1", 1, "failed", agent="claude-code")])
         self.run_pass(world)

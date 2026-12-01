@@ -41,6 +41,7 @@ tests/harness/authentik-human-users-contract-test.sh
 tests/harness/authentik-friends-contract-test.sh
 tests/harness/d-recovery-contract-test.sh
 tests/agent-guard/agent-operator-identity-test.sh
+tests/agent-guard/agent-operator-view-optio-test.sh
 tests/agent-guard/kubectl-rw-exec-test.sh
 tests/agent-guard/secret-helpers-test.sh
 tests/agent-guard/investigation-read-path-test.sh
@@ -59,6 +60,9 @@ tests/harness/post-merge-decision-test.sh
 tests/harness/post-merge-verify-test.sh
 tests/harness/post-merge-revert-test.sh
 tests/agent-guard/kubectl-ro-in-cluster-test.sh
+# PLT-693 : la cle OPTIO_CREDENTIAL_SECRET ne doit pas sortir du chemin de lecture des
+# agents (namespace optio) : le test refuse les sorties qui peuvent porter une valeur.
+tests/agent-guard/optio-credential-secret-test.sh
 tests/harness/argo-project-namespaces-contract-test.sh
 tests/harness/argo-app-descriptors-contract-test.sh
 tests/harness/oke-bootstrap-test.sh
@@ -131,3 +135,4 @@ tests/harness/plt-664-alert-noise-contract-test.sh
 # PLT-665 : l'OTLP de l'API Optio vers Alloy (4318) doit etre admis par une politique
 # Cilium qui selectionne les pods Alloy ; le contrat refuse toute autre source sur 4318.
 tests/harness/alloy-otlp-ingress-contract-test.sh
+tests/harness/kro-each-ns-test.sh

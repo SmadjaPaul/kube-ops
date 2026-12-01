@@ -99,3 +99,16 @@ test('Job media-layout-v1 : image figee sur celle du Job vivant, sans digest', a
   const images = [...manifest.matchAll(/^\s*image:\s*(\S+)$/gm)].map((m) => m[1]);
   assert.deepEqual(images, ['busybox:1.36.1'], 'image differente du Job vivant : Argo renverrait ComparisonError');
 });
+
+test('Velero : plugin AWS borne a la ligne compatible avec le chart', async () => {
+  const r = rule('Velero plugin AWS');
+  assert.ok(r);
+  assert.deepEqual(r.matchPackageNames, ['velero/velero-plugin-for-aws']);
+  assert.ok(allowed(r, 'v1.14.5'));
+  assert.ok(!allowed(r, 'v1.15.0'));
+  const read = (p) => readFile(new URL(`../k8s/infrastructure/controllers/velero/${p}`, import.meta.url), 'utf8');
+  const plugin = (await read('values.yaml')).match(/velero\/velero-plugin-for-aws:(v[\d.]+)/)?.[1];
+  assert.ok(allowed(r, plugin), `plugin ${plugin} hors borne Renovate`);
+  // Un chart d une autre majeure change la version de Velero : revoir la borne et le plugin ensemble.
+  assert.match(await read('kustomization.yaml'), /name: velero\n(?:.*\n){1}\s*version: 12\./);
+});
