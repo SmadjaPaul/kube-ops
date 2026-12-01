@@ -31,7 +31,7 @@ spec:
           [
             JSONPatch{op: "test", path: "/spec/containers/0/name", value: "main"},
             JSONPatch{op: "replace", path: "/spec/containers/0/image",
-              value: "ghcr.io/smadjapaul/factory-optio-pi@sha256:f9355cf164da4f0cb6b96767828fc0966adba3ee015d0c195b5069b117a712f6"},
+              value: "ghcr.io/smadjapaul/factory-optio-pi@sha256:1364fd0b334d414849e9bd8114300d8a846af18d98eca9c0dc1d66f7e3668ff0"},
             JSONPatch{op: "add", path: "/spec/imagePullSecrets",
               value: [{"name": "optio-ghcr-pull"}]}
           ]
