@@ -82,6 +82,23 @@ apiserver). Le contrat `npm run check:monitoring-cardinality` verifie que ces
 familles restent coupees et qu'aucun lecteur ne les cite dans le depot. Le gain
 en series reste NOT_PROVEN tant qu'il n'est pas mesure apres deploiement.
 
+Lot 3 (PLT-663, 2026-11-30), familles sans lecteur : Longhorn (job d'environ
+11k series au baseline du 2026-11-12) et passerelle Agentgateway (buckets et
+compteur d'observations de l'histogramme de jetons). Deux allow-list
+(`metricRelabelings`, action `keep`) remplacent les listes de `drop` : Longhorn
+ne garde que l'etat de sauvegarde, la robustesse du volume, ses debits et la
+profondeur de workqueue ; la passerelle ne garde que le compteur de requetes et
+les sommes de l'histogramme de jetons. Recherche de lecteurs dans tout le
+depot (regles, alertes, tableaux de bord, autoscalers, scripts et
+documentation) : aucun lecteur de ces familles ; le contrat
+`npm run check:monitoring-cardinality` verifie les deux formes (drop et
+allow-list). L'endpoint cAdvisor n'apporte rien de plus : le chart
+kube-prometheus-stack coupe deja par defaut `container_spec_*`,
+`container_tasks_state` et `container_cpu_cfs_throttled_seconds_total`, et les
+familles qui survivent sont lues ou citees par le depot. Gain en series :
+NOT_PROVEN tant qu'il n'est pas mesure apres deploiement (24 h apres la
+synchronisation Argo).
+
 A new ServiceMonitor names its consumer (alert, dashboard or recording rule) in
 the PR; otherwise `metricRelabelings` keeps only what is read.
 
