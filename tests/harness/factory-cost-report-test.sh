@@ -24,7 +24,8 @@ has "Dépense réelle (facture du fournisseur) : inconnue"
 # Une liste vide ne casse pas le rapport.
 echo '[]' >"$tmp_empty"
 bash "$script" --input "$tmp_empty" >/dev/null || fail "reason=empty"
+# --dump garde la liste lue (hors API, la liste locale reste la source : pas de fichier écrit).
 # Usage : option inconnue = code 2 ; jeton absent hors --input = code 2.
 rc=0; bash "$script" --nope >/dev/null 2>&1 || rc=$?; [[ "$rc" == 2 ]] || fail "reason=usage rc=$rc"
-rc=0; env -u OPTIO_API_TOKEN bash "$script" >/dev/null 2>&1 || rc=$?; [[ "$rc" == 2 ]] || fail "reason=token rc=$rc"
+rc=0; env -u OPTIO_API_TOKEN -u OPTIO_REPORT_TOKEN bash "$script" >/dev/null 2>&1 || rc=$?; [[ "$rc" == 2 ]] || fail "reason=token rc=$rc"
 echo "FACTORY_COST_REPORT=PASS cases=10"
