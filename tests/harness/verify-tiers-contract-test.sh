@@ -1,11 +1,17 @@
 #!/usr/bin/env bash
 # PLT-657 : contrat du fichier verify.yaml (paliers de verification de kube-ops).
+# PLT-662 : le runner `verify` d'agent-harness ne lit qu'un sous-ensemble YAML
+# (ni scalaire en bloc, ni ancre, ni alias, ni tag) : ce contrat refuse ces
+# formes, que le test de PLT-657 laissait passer.
 #
 # Le runner d'agent-harness (`verify --tier N`) lit `verify.yaml` a la racine du
 # depot. Ce test prouve, sans cluster et sans reseau, que :
 #   - le fichier existe et se parse ;
-#   - les paliers P1 a P3 sont declares, avec un budget de duree et des etapes ;
-#   - les budgets des etapes tiennent dans le budget du palier (paliers croissants) ;
+#   - le fichier reste dans le sous-ensemble YAML du runner (un `run: >-`
+#     leve `ConfigError` chez le runner avant la premiere commande du palier) ;
+#   - le fichier suit le schema canonique (agent-harness docs/verification.md) :
+#     map `tiers.p1..p3`, `checks`, `budget`, aucune cle inconnue ;
+#   - les budgets des checks tiennent dans le budget du palier (paliers croissants) ;
 #   - chaque commande de palier existe deja dans le depot, jamais inventee ;
 #   - un palier statique ne lance ni acces cluster ni appel reseau ;
 #   - une commande est analysee invocation par invocation : un separateur en ouvre
@@ -14,6 +20,13 @@
 #
 # La liste blanche des scripts d'un palier statique est explicite : l'ajouter exige
 # une revue. Outils : `yq` (scripts/ci-install-tools.sh) et `python3` (stdlib seul).
+#
+# Compatibilite avec le VRAI runner : agent-harness est prive et la CI de ce depot
+# n'a aucun acces a ce depot ; son code n'est donc pas recopie ici. Avec
+# `AGENT_HARNESS_DIR=<clone d'agent-harness>`, ce test charge `verify.py` au SHA
+# epingle (`runner_sha`), lui fait lire `verify.yaml` et les fixtures du
+# sous-ensemble, et compare sa lecture a celle de `yq`. Sans cette variable :
+# `VERIFY_RUNNER_COMPAT=NOT_TESTED` (jamais un PASS).
 #
 # Usage : bash tests/harness/verify-tiers-contract-test.sh
 # Codes de retour : 0 PASS, 1 FAIL, 2 BLOCKED (outil absent).
@@ -36,6 +49,156 @@ command -v yq >/dev/null 2>&1 || {
 verify_file="$repo_root/verify.yaml"
 [ -f "$verify_file" ] || fail "reason=missing_verify_file path=verify.yaml"
 yq -o=json '.' "$verify_file" >"$work/verify.json" || fail "reason=unreadable_verify_yaml path=verify.yaml"
+
+# --- sous-ensemble YAML : ce que le runner `verify` d'agent-harness refuse ---
+# Le runner (`plugins/harness-core/scripts/verify.py`) charge `verify.yaml` avec
+# un parseur restrictif : ni ancre, ni alias, ni tag, ni scalaire en bloc (`>`,
+# `>-`, `|`, `|-`). Un `description: >-` leve `ConfigError` avant la premiere
+# commande du palier (PLT-662). Le controle lit le fichier brut : une fois
+# resolu, un bloc litteral n'est plus qu'une chaine, la forme a disparu.
+cat >"$work/yaml_subset.py" <<'PY'
+"""Refuse le sous-ensemble YAML que le runner `verify` d'agent-harness refuse (PLT-662).
+
+Le runner d'agent-harness (`plugins/harness-core/scripts/verify.py`) charge
+`verify.yaml` avec un parseur volontairement restrictif : ni ancre, ni alias, ni
+tag, ni scalaire en bloc (`>`, `>-`, `|`, `|-`). Un `description: >-` leve
+`ConfigError` avant la premiere commande du palier.
+
+Le controle lit le fichier brut : une fois resolu, un bloc litteral n'est plus
+qu'une chaine, la forme d'origine a disparu.
+
+Usage : python3 -I yaml_subset.py <fichier.yaml>
+Codes de retour : 0 sous-ensemble accepte, 1 violation, 2 usage ou fichier illisible.
+"""
+
+import os
+import re
+import sys
+
+# Scalaire en bloc : `>`, `>-`, `>+`, `>2`, `|`, `|-`, `|+`, `|2`.
+BLOCK_SCALAR_RE = re.compile(r"^[|>][0-9]*[-+]?$")
+# Propriete YAML en tete de noeud : ancre `&nom`, alias `*nom`, tag `!tag`.
+PROPERTY_RE = re.compile(r"^([&*!])\S*")
+PROPERTY_KIND = {"&": "anchor", "*": "alias", "!": "tag"}
+
+
+def strip_comment(text):
+    """Retire le commentaire de fin de ligne (un `#` hors guillemets)."""
+    quote = None
+    index = 0
+    while index < len(text):
+        char = text[index]
+        if quote:
+            if char == quote:
+                if index + 1 < len(text) and text[index + 1] == quote:
+                    index += 2
+                    continue
+                quote = None
+            index += 1
+            continue
+        if char in "\"'":
+            quote = char
+            index += 1
+            continue
+        if char == "#" and (index == 0 or text[index - 1] in " \t"):
+            return text[:index]
+        index += 1
+    return text
+
+
+def find_separator(text):
+    """Indice du `:` qui separe la cle de sa valeur, -1 si la ligne n'en a pas."""
+    quote = None
+    index = 0
+    while index < len(text):
+        char = text[index]
+        if quote:
+            if char == quote:
+                if index + 1 < len(text) and text[index + 1] == quote:
+                    index += 2
+                    continue
+                quote = None
+            index += 1
+            continue
+        if char in "\"'":
+            quote = char
+            index += 1
+            continue
+        if char == ":" and (index + 1 == len(text) or text[index + 1] in " \t"):
+            return index
+        index += 1
+    return -1
+
+
+def check_value(value, number, violations):
+    """Signale les proprietes YAML et les scalaires en bloc d'une valeur."""
+    value = strip_comment(value).strip()
+    if not value:
+        return
+    while True:
+        match = PROPERTY_RE.match(value)
+        if not match:
+            break
+        violations.append((PROPERTY_KIND[match.group(1)], number, value))
+        value = value[match.end():].strip()
+    if BLOCK_SCALAR_RE.match(value):
+        violations.append(("block_scalar", number, value))
+
+
+def scan(text):
+    """Renvoie les violations du sous-ensemble, dans l'ordre du fichier."""
+    violations = []
+    block_indent = None
+    for number, raw in enumerate(text.splitlines(), start=1):
+        line = raw.rstrip()
+        if not line.strip():
+            continue
+        indent = len(line) - len(line.lstrip(" "))
+        if block_indent is not None:
+            # Contenu d'un scalaire en bloc : ce texte n'est plus du YAML structurel.
+            if indent > block_indent:
+                continue
+            block_indent = None
+        stripped = line.strip()
+        if stripped.startswith("#"):
+            continue
+        # Item de sequence : `- valeur` ou `- cle: valeur`.
+        content = stripped[2:].strip() if stripped.startswith("- ") else stripped
+        separator = find_separator(content)
+        value = content[separator + 1:] if separator >= 0 else content
+        before = len(violations)
+        check_value(value, number, violations)
+        if len(violations) > before and violations[-1][0] == "block_scalar":
+            block_indent = indent
+    return violations
+
+
+def main():
+    if len(sys.argv) != 2:
+        print("usage: yaml_subset.py <fichier.yaml>", file=sys.stderr)
+        return 2
+    path = sys.argv[1]
+    try:
+        with open(path, encoding="utf-8") as handle:
+            text = handle.read()
+    except OSError as error:
+        print(f"reason=unreadable_file path={os.path.basename(path)}", file=sys.stderr)
+        return 2
+    violations = scan(text)
+    if violations:
+        for kind, number, value in violations:
+            print(f"reason={kind} line={number} value={value}", file=sys.stderr)
+        return 1
+    print(f"VERIFY_YAML_SUBSET=PASS file={os.path.basename(path)}")
+    return 0
+
+
+sys.exit(main())
+PY
+
+out="$(python3 -I "$work/yaml_subset.py" "$verify_file" 2>&1)" ||
+  fail "reason=unsupported_yaml_subset detail=$(tr '\n' ' ' <<<"$out")"
+echo "$out"
 
 # Validateur partage : le meme programme est rejoue sur des fixtures negatives
 # pour prouver qu'il refuse un verify.yaml incoherent.
@@ -161,7 +324,8 @@ def validate(path, repo):
     if set(tiers) != set(EXPECTED_TIERS):
         error("unexpected_tiers", expected=list(EXPECTED_TIERS), found=list(tiers))
 
-    for tier_id, tier in tiers.items():
+    previous_budget = 0
+    for tier_id, tier in sorted(tiers.items()):
         if not isinstance(tier, dict):
             error("tier_not_a_mapping", tier=tier_id)
             continue
@@ -173,6 +337,9 @@ def validate(path, repo):
             budget = 0
         if budget > EXPECTED_TIERS.get(tier_id, 0):
             error("tier_budget_exceeds_contract", tier=tier_id, budget=budget)
+        if budget <= previous_budget:
+            error("budget_not_increasing", tier=tier_id, budget=budget, previous=previous_budget)
+        previous_budget = budget
         steps = tier.get("checks")
         if not isinstance(steps, list) or not steps:
             error("missing_steps", tier=tier_id)
@@ -265,6 +432,8 @@ dump("missing_path", lambda broken: broken["tiers"]["p1"]["checks"][0].update(ru
 dump("cluster_access", lambda broken: broken["tiers"]["p1"]["checks"][0].update(run="kubectl get pods"))
 dump("missing_tier", lambda broken: broken["tiers"].pop("p3"))
 dump("chained_script", lambda broken: broken["tiers"]["p1"]["checks"][0].update(run="bash -n scripts/check-harness-negations.sh && bash scripts/app-test.sh"))
+dump("not_increasing", lambda broken: broken["tiers"]["p2"].update(budget=15))
+dump("over_contract", lambda broken: broken["tiers"]["p1"].update(budget=16))
 dump("legacy_shape", lambda broken: broken.update(tiers=list(broken["tiers"].values())))
 dump("unknown_check_key", lambda broken: broken["tiers"]["p1"]["checks"][0].update(budget_seconds=5))
 dump("multi_file_syntax", lambda broken: broken["tiers"]["p1"]["checks"][0].update(run="bash -n scripts/check-agent-harness-contract.sh scripts/check-v1-active-contract.sh"))
@@ -287,5 +456,106 @@ expect_failure chained_script script_not_allowed
 expect_failure multi_file_syntax multiple_files_syntax_check
 expect_failure legacy_shape missing_tiers
 expect_failure unknown_check_key unknown_check_keys
+expect_failure not_increasing budget_not_increasing
+expect_failure over_contract tier_budget_exceeds_contract
+
+# --- fixtures negatives du sous-ensemble YAML ----------------------------------
+# Elles sont derivees du verify.yaml reel : une fixture qui ne diverge plus du
+# contrat reels ne prouverait rien. Chacune rejoue une forme que le runner
+# d'agent-harness refuse (PLT-662).
+python3 -I - "$verify_file" "$work" <<'PY'
+import re
+import sys
+
+text = open(sys.argv[1], encoding="utf-8").read()
+output = sys.argv[2]
+RUN_RE = re.compile(r'^(?P<indent>[ \t]*)run:[ \t]*"(?P<value>.*)"[ \t]*$', re.MULTILINE)
+match = RUN_RE.search(text)
+if match is None:
+    sys.exit("aucune commande entre guillemets dans verify.yaml")
+indent, value = match.group("indent"), match.group("value")
+
+
+def replace_run(content, replacement):
+    found = RUN_RE.search(content)
+    return content[:found.start()] + replacement + content[found.end():]
+
+
+def write(name, content):
+    with open(f"{output}/{name}.yaml", "w", encoding="utf-8") as handle:
+        handle.write(content)
+
+
+# 1. Scalaire en bloc : le `>-` que le runner refuse.
+write("block_scalar", replace_run(text, f"{indent}run: >-\n{indent}  {value}"))
+# 2. Ancre : `&nom` devant la valeur.
+write("anchor", replace_run(text, f'{indent}run: &commande "{value}"'))
+# 3. Tag : `!!str` devant la valeur.
+write("tag", replace_run(text, f'{indent}run: !!str "{value}"'))
+# 4. Alias : `*nom` qui reprend une ancre declaree dans le meme fichier.
+anchored = text.replace("base: origin/main\n", "base: &base origin/main\n", 1)
+if anchored == text:
+    sys.exit("ligne `base: origin/main` absente de verify.yaml")
+write("alias", replace_run(anchored, f"{indent}run: *base"))
+PY
+
+expect_subset_failure() { # <nom> <raison attendue>
+  local name="$1" reason="$2" output
+  if output="$(python3 -I "$work/yaml_subset.py" "$work/$name.yaml" 2>&1)"; then
+    fail "reason=fixture_accepted name=$name expected=$reason"
+  fi
+  grep -q "reason=$reason" <<<"$output" ||
+    fail "reason=fixture_wrong_reason name=$name expected=$reason output=$(tr '\n' ' ' <<<"$output")"
+}
+
+expect_subset_failure block_scalar block_scalar
+expect_subset_failure anchor anchor
+expect_subset_failure alias alias
+expect_subset_failure tag tag
+
+# --- compatibilite avec le runner canonique d'agent-harness (SHA epingle) ------
+runner_sha=d9e37abf63b55362b5f23b9a3f83c96128454d2e
+if [ -z "${AGENT_HARNESS_DIR:-}" ]; then
+  echo 'VERIFY_RUNNER_COMPAT=NOT_TESTED reason=AGENT_HARNESS_DIR_unset (depot prive)'
+else
+  git -C "$AGENT_HARNESS_DIR" show "$runner_sha:plugins/harness-core/scripts/verify.py" >"$work/verify_runner.py" || {
+    echo "VERIFY_RUNNER_COMPAT=BLOCKED reason=runner_sha_unavailable sha=$runner_sha" >&2
+    exit 2
+  }
+  out="$(python3 -I - "$work" "$verify_file" 2>&1 <<'PY'
+import importlib.util
+import json
+import sys
+
+work, verify_file = sys.argv[1], sys.argv[2]
+spec = importlib.util.spec_from_file_location("verify_runner", f"{work}/verify_runner.py")
+runner = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(runner)
+
+
+def read(path):
+    with open(path, encoding="utf-8") as handle:
+        return handle.read()
+
+
+# Une seule lecture fait foi : celle de yq (controles ci-dessus) doit etre celle du runner.
+parsed = runner.parse_yaml(read(verify_file))
+if parsed != json.loads(read(f"{work}/verify.json")):
+    sys.exit("reason=parser_divergence")
+config = runner.load_config(read(verify_file))
+for name in ("block_scalar", "anchor", "alias", "tag"):
+    try:
+        runner.load_config(read(f"{work}/{name}.yaml"))
+    except runner.ConfigError as error:
+        if "hors du sous-ensemble" not in str(error):
+            sys.exit(f"reason=fixture_wrong_reason name={name} error={error}")
+    else:
+        sys.exit(f"reason=fixture_accepted_by_runner name={name}")
+checks = sum(len(tier["checks"]) for tier in config["tiers"].values())
+print(f"tiers={len(config['tiers'])} checks={checks} fixtures_refused=4")
+PY
+  )" || fail "reason=runner_incompatible detail=$(tr '\n' ' ' <<<"$out")"
+  echo "VERIFY_RUNNER_COMPAT=PASS sha=$runner_sha $out"
+fi
 
 echo "VERIFY_TIERS_CONTRACT_TEST=PASS"
