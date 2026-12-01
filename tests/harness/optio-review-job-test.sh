@@ -52,6 +52,7 @@ first=$(jq -r .metadata.name "$tmp/job.json")
 render same-name-other-nonce 0 --envelope "$(envelope '"nonce":"fedcba9876543210fedcba9876543210"')"
 [ "$(jq -r .metadata.name "$tmp/job.json")" = "$first" ] || fail "case=name-depends-on-nonce"
 render again 0 --envelope "$(envelope)"
+has "$pod.imagePullSecrets == [{\"name\": \"factory-review-ghcr-pull\"}]" image-pull-secret
 # Aucun jeton Kubernetes, aucun volume partagé ni secret ni hôte, restrictions de k8s/CLAUDE.md.
 has "$pod.automountServiceAccountToken == false and $pod.serviceAccountName == \"review-job\" and $pod.enableServiceLinks == false" sa
 has "$pod.hostNetwork == false and $pod.hostPID == false and $pod.hostIPC == false" host

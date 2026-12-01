@@ -30,6 +30,7 @@ spec:
         spec:
           restartPolicy: Never
           serviceAccountName: review-runner
+          imagePullSecrets: [{name: factory-review-ghcr-pull}]
           automountServiceAccountToken: false
           enableServiceLinks: false
           hostNetwork: false

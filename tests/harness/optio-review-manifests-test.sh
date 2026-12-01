@@ -206,11 +206,18 @@ for ns in factory-review factory-review-control; do
 done
 has '[.[].kind] | unique == ["CiliumNetworkPolicy", "CronJob", "ExternalSecret", "Namespace", "Role", "RoleBinding", "ServiceAccount"]' kinds
 # Lot 4 : une seule source de Secret, la clé Agentgateway des revues, générée dans le cluster.
-has '[.[] | select(.kind == "ExternalSecret")] | length == 1 and .[0].metadata.namespace == "factory-review"
+has '[.[] | select(.kind == "ExternalSecret" and .spec.target.name == "factory-review-llm")] | length == 1 and .[0].metadata.namespace == "factory-review"
   and .[0].spec.secretStoreRef == {"kind": "ClusterSecretStore", "name": "k8s-agentgateway"}
-  and .[0].spec.target.name == "factory-review-llm"
   and .[0].spec.data == [{"secretKey": "FACTORY_REVIEW_AGENTGATEWAY_KEY",
        "remoteRef": {"key": "llm-factory-review", "property": "FACTORY_REVIEW_AGENTGATEWAY_KEY"}}]' review-llm-secret
+# Identifiant de tirage de l'image privée : un ExternalSecret par namespace, même clé Doppler, type dockerconfigjson,
+# lu par le kubelet seulement (jamais par un Role : aucun Role du dossier ne nomme secrets).
+has '[.[] | select(.kind == "ExternalSecret" and .spec.target.name == "factory-review-ghcr-pull")] | length == 2
+  and ([.[].metadata.namespace] | sort == ["factory-review", "factory-review-control"])
+  and all(.spec.secretStoreRef == {"kind": "ClusterSecretStore", "name": "doppler-cluster"}
+    and .spec.data == [{"secretKey": "token", "remoteRef": {"key": "APP_FACTORY_ARC_GHCR_READ_TOKEN"}}]
+    and .spec.target.template.type == "kubernetes.io/dockerconfigjson")' ghcr-pull-secrets
+has '[.[] | select(.kind == "CronJob") | .spec.jobTemplate.spec.template.spec.imagePullSecrets] == [[{"name": "factory-review-ghcr-pull"}]]' runner-pull-secret
 # Pod Security « restricted » sur les deux namespaces.
 has '[.[] | select(.kind == "Namespace") | .metadata.labels["pod-security.kubernetes.io/enforce"]] == ["restricted", "restricted"]' psa
 has '[.[] | select(.kind == "Namespace") | .metadata.name] | sort == ["factory-review", "factory-review-control"]' namespaces
