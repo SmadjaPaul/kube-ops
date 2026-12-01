@@ -10,7 +10,7 @@
 # (scripts/kubectl-ro.sh), qui rend un JSON nettoyé (scripts/lib/optio-env-strip.jq).
 #
 # Contrôles : access, identity, rbac-<pods|statefulsets|controllerrevisions>-optio, rbac-pods-all, wrapper-refuses-*,
-# sanitized-json-no-value, sanitized-json-key-seen.
+# sanitized-json-rbac-refused (RBAC fermé) ou sanitized-json-no-value et sanitized-json-key-seen.
 # Usage : bash scripts/optio/credential-secret-exposure-proof.sh [--cluster homelab|oracle-a1]
 # Sortie : CHECK <id> PASS|FAIL|BLOCKED puis EXPOSURE=CLOSED|PARTIAL|OPEN|UNKNOWN.
 set -uo pipefail
@@ -43,6 +43,9 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/optio-credential-proof.XXXXXX")
 source "$ROOT/scripts/lib/kube-preflight.sh"
 # shellcheck source=../lib/kube-can-i.sh
 source "$ROOT/scripts/lib/kube-can-i.sh"
+# kube-preflight.sh active `set -e` : un « no » de `kubectl auth can-i` (code 1) arrêterait
+# la preuve sans verdict. Chaque contrôle lit lui-même son code de retour.
+set +e
 trap 'kube_access_cleanup; rm -rf "$work"' EXIT
 
 for tool in kubectl jq; do
@@ -101,9 +104,21 @@ refuse_check wrapper-refuses-all-ns-yaml get pods --all_namespaces -o yaml
 refuse_check wrapper-refuses-template get pods -n optio --template '{{.}}'
 refuse_check wrapper-refuses-implicit-ns get pods -o yaml
 
+# Lecture nettoyée. RBAC fermé : le refus `Forbidden` est le résultat attendu et vérifié
+# comme tel ; une lecture qui passe malgré un `can-i` négatif est une incohérence.
 rc=0
 bash "$ROOT/scripts/kubectl-ro.sh" --cluster "$cluster" get pods -n optio -o json >"$work/pods.json" 2>"$work/err" || rc=$?
-if [ "$rc" != 0 ]; then
+incoherent=no
+if [ "$rbac_optio" = no ]; then
+  if [ "$rc" != 0 ] && grep -qi 'forbidden' "$work/err"; then
+    pass sanitized-json-rbac-refused "lecture des pods d'optio refusée par RBAC (Forbidden), aucune spécification lue"
+  elif [ "$rc" = 0 ]; then
+    fail sanitized-json-rbac-refused "lecture acceptée alors que can-i répond no"
+    incoherent=yes
+  else
+    blocked sanitized-json-rbac-refused "lecture impossible sans refus RBAC (rc=$rc)"
+  fi
+elif [ "$rc" != 0 ]; then
   blocked sanitized-json-no-value "lecture JSON impossible (rc=$rc)"
   blocked sanitized-json-key-seen "lecture JSON impossible (rc=$rc)"
 else
@@ -121,6 +136,7 @@ else
   esac
 fi
 
+[ "$incoherent" = no ] || { echo "EXPOSURE=UNKNOWN"; echo "RESIDUAL=rbac_answer_contradicts_read"; exit 2; }
 case "$rbac_optio" in
   yes) echo "EXPOSURE=PARTIAL"; echo "RESIDUAL=rbac_agent_reads_pods_of_optio"; exit 1 ;;
   no) echo "EXPOSURE=CLOSED"; echo "RESIDUAL=none"; exit 0 ;;

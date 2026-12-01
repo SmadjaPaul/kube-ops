@@ -209,6 +209,40 @@ rc=0
 e2e get pods -n optio -o yaml >/dev/null 2>&1 || rc=$?
 [ "$rc" = 64 ] && ! grep -q 'get pods' "$tmp/log" && ok "bout en bout : -o yaml refusé avant kubectl" || ko "bout en bout : -o yaml (rc=$rc)"
 
+# 5b. Verdict de la preuve (faux kubectl, faux wrapper) : un « no » de can-i (code 1) ne
+#     l'arrête pas malgré le `set -e` hérité du préflight ; RBAC fermé, le refus Forbidden
+#     est vérifié comme tel ; une lecture acceptée malgré « no » n'est pas CLOSED.
+mkdir -p "$tmp/p/scripts/optio" "$tmp/p/scripts/lib" "$tmp/pbin"
+cp "$PROOF" "$tmp/p/scripts/optio/"
+cp scripts/lib/kube-can-i.sh "$tmp/p/scripts/lib/"
+printf 'set -euo pipefail\nkube_access_cleanup() { :; }\nrequire_kube_access() { return 0; }\n' >"$tmp/p/scripts/lib/kube-preflight.sh"
+cat >"$tmp/pbin/kubectl" <<'SH'
+#!/usr/bin/env bash
+case "$*" in
+  *"auth whoami"*) printf 'system:serviceaccount:agent-operator:agent-operator' ;;
+  *"auth can-i"*) [ "$PROOF_CANI" = yes ] && { echo yes; exit 0; }; echo no; exit 1 ;;
+esac
+SH
+cat >"$tmp/p/scripts/kubectl-ro.sh" <<'SH'
+#!/usr/bin/env bash
+case "$*" in
+  *"-o json"*) case "$PROOF_READ" in
+      forbidden) echo 'Error from server (Forbidden): pods is forbidden: User "fake" cannot list resource "pods"' >&2; exit 1 ;;
+      ok) echo '{"items":[{"metadata":{"namespace":"optio"},"spec":{"containers":[{"env":[{"name":"OPTIO_CREDENTIAL_SECRET"}]}]}}]}' ;;
+    esac ;;
+  *) exit 64 ;;
+esac
+SH
+chmod +x "$tmp/pbin/kubectl"
+proof() { env PATH="$tmp/pbin:$PATH" PROOF_CANI="$1" PROOF_READ="$2" bash "$tmp/p/scripts/optio/$(basename "$PROOF")" 2>&1; }
+rc=0; out=$(proof no forbidden) || rc=$?
+[ "$rc" = 0 ] && grep -qx 'EXPOSURE=CLOSED' <<<"$out" && ok "preuve : RBAC fermé -> EXPOSURE=CLOSED rc=0" || ko "preuve : RBAC fermé (rc=$rc) $(tail -1 <<<"$out")"
+grep -q '^CHECK sanitized-json-rbac-refused PASS' <<<"$out" && ! grep -q ' BLOCKED' <<<"$out" && ok "preuve : refus RBAC vérifié, aucun BLOCKED" || ko "preuve : refus RBAC ambigu"
+rc=0; out=$(proof no ok) || rc=$?
+[ "$rc" = 2 ] && grep -q '^CHECK sanitized-json-rbac-refused FAIL' <<<"$out" && ! grep -qx 'EXPOSURE=CLOSED' <<<"$out" && ok "preuve : lecture malgré can-i no -> pas CLOSED" || ko "preuve : incohérence non signalée (rc=$rc)"
+rc=0; out=$(proof yes ok) || rc=$?
+[ "$rc" = 1 ] && grep -qx 'EXPOSURE=PARTIAL' <<<"$out" && grep -q '^CHECK sanitized-json-key-seen PASS' <<<"$out" && ok "preuve : RBAC ouvert -> EXPOSURE=PARTIAL" || ko "preuve : RBAC ouvert (rc=$rc)"
+
 # 6. La décision est consignée : qui lit, ce qui reste ouvert, la rotation, la portée.
 check "runbook de l'exposition" test -f "$DOC"
 for frag in "OPTIO_CREDENTIAL_SECRET" "agent-operator" "OPTIO_ENCRYPTION_KEY" "rotation" "can-i" "portée"; do
