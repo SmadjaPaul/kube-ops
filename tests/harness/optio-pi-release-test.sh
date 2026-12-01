@@ -4,6 +4,7 @@
 # auprès d'Optio avant toute écriture ; ce test garde la forme et l'absence de secret au merge.
 #   * image et bundles épinglés par digest, image identique à celle de la politique pi-image.yaml ;
 #   * chaque dépôt admis existe dans l'export Atlas et a sa propre preuve (même image, UUID) ;
+#     `pi.admit` peut être vide : état d'attente d'un canari et retour arrière documenté ;
 #   * aucune clé ni valeur qui ressemble à un secret.
 set -euo pipefail
 
@@ -19,7 +20,7 @@ jq -e '
   | (.owner == "SmadjaPaul")
   and (.pi.image | pin)
   and (.pi.bundles | type == "object" and length > 0 and all(.[]; pin))
-  and (.pi.admit | type == "array" and length > 0)
+  and (.pi.admit | type == "array")
   and all(.pi.admit[]; . as $n
     | ([$r.repos[] | select(.name == $n)] | length == 1)
     and ($r.pi.bundles[[$r.repos[] | select(.name == $n)][0].factory_profile] | pin)
