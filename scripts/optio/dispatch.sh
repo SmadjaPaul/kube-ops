@@ -125,10 +125,10 @@ readonly NO_MERGE_REPOS=(website atlas)
 # RISQUE TEMPORAIREMENT ACCEPTÉ (PLT-694) : le jeton de la tâche peut merger toute PR du dépôt ;
 # la classe n'est appliquée que par la consigne, côté client. Ce n'est pas une sécurité validée.
 # Atlas n'y figure pas : sans CI hébergée, aucune PR n'y est « verte ».
-# Liste exacte de comptes rendus et de mesures, sans motif : README.md (consigne d entrée du dépôt),
+# Liste exacte de comptes rendus et de notices d outils, sans motif : README.md (consigne d entrée du dépôt),
 # les politiques de docs/ et tout nouveau fichier restent sensibles.
 readonly LOW_RISK_JSON='{"agent-harness": {"allow": [
-  "docs/eval-rejeu-2026-11-24.md", "docs/factory-collector.md", "docs/factory-dora.md",
+  "docs/eval-rejeu-2026-11-24.md",
   "docs/factory-usage-report.md", "docs/proof-parallel-2026-11-22.md",
   "docs/replay-candidates.md", "docs/replay-scope.md"]}}'
 readonly NO_RETRY_REASON='relance refusée : la consigne enregistrée d une tâche Claude Code d un dépôt admis sur Pi peut ordonner un merge (PLT-639) ; reprendre le ticket par une tâche neuve'

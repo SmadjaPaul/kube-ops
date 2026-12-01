@@ -343,7 +343,7 @@ arrière-plan.
 
 `scripts/optio/dispatch.sh` ajoute cette clause après les consignes SANS-MERGE et REPRISE-SANS-MERGE d'un dépôt de
 `LOW_RISK_JSON` qui est aussi sans merge LLM (aujourd'hui agent-harness, admis sur Pi), selon D-2026-12-01-01. Pour
-ce dépôt, une PR verte est reprise une fois par tête avec cette clause. `REPO`, `N`, `CHEMINS-AUTORISES` sont remplacés par le script. Sans ce passage, aucune clause : aucun merge LLM dans ces dépôts.
+ce dépôt, une PR verte est reprise une fois par tête avec cette clause. `REPO`, `N` et `CHEMINS-AUTORISES` sont remplacés par le script. Sans ce passage, aucune clause : aucun merge LLM dans ces dépôts.
 
 **Risque temporairement accepté, pas une sécurité validée** (D-2026-12-01-01, durcissement PLT-694) : le jeton
 d'installation de la tâche peut merger toute PR du dépôt et pousser sur sa branche par défaut ; la classe faible

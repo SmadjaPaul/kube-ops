@@ -1569,7 +1569,7 @@ pi_harness_release() {
     ], pi: {image: $image, bundles: {harness: $bundle}, admit: [$admit]}}' >"$1/release.json"
 }
 low_risk_prompt='(.prompt | contains("tu ne merges pas")) and (.prompt | contains("Exception faible risque"))
-  and (.prompt | contains("docs/factory-dora.md")) and (.prompt | contains("docs/**") | not)
+  and (.prompt | contains("docs/factory-usage-report.md")) and (.prompt | contains("docs/factory-dora.md") | not) and (.prompt | contains("docs/**") | not)
   and (.prompt | contains("README.md compris")) and (.prompt | contains("CHEMINS-") | not)
   and (.prompt | contains("gh api --paginate repos/SmadjaPaul/agent-harness/pulls/98/files"))
   and (.prompt | contains(".previous_filename")) and (.prompt | contains("ni added ni modified"))

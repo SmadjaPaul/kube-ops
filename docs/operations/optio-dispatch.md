@@ -71,7 +71,7 @@ même sans fichier de release. L'agent ouvre la PR et fournit les preuves requis
 **Dépôts admis sur Pi et classe faible risque (PLT-639, D-2026-12-01-01).** Les dépôts de `pi.admit` dans
 `pi-release.json` rejoignent cette liste dès la lecture de la release, même quand leur admission est retirée pour
 un passage (preuve absente) : aucune tâche LLM ne reçoit la consigne AUTRE-DEPOT ou REPRISE qui merge. Pour un dépôt
-de `LOW_RISK_JSON` (aujourd'hui agent-harness : sept comptes rendus et mesures de `docs/`, cités un par un ;
+de `LOW_RISK_JSON` (aujourd'hui agent-harness : cinq comptes rendus et notices d'outils de `docs/`, cités un par un ;
 `README.md`, les politiques et tout nouveau fichier sont sensibles), la consigne FAIBLE-RISQUE ([optio-intake.md](optio-intake.md)) s'ajoute : une PR verte dont tous
 les fichiers sont dans la liste est mergée par la tâche ou sa reprise, avec un commentaire de trace ; toute autre PR
 est sensible et reçoit « Merge réservé à Paul ». Une PR verte de ce dépôt est donc reprise une fois par tête.
