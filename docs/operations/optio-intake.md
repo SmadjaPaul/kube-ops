@@ -310,7 +310,7 @@ arrière-plan.
 
 `scripts/optio/dispatch.sh` donne cette consigne à la tâche `[REPRISE <dépôt>#N <sha8> k]` d'un dépôt dont le
 merge n'est pas donné aux tâches LLM (`website`, `Atlas`, dépôts de `pi.admit`, PLT-639). La reprise n'y est créée que pour corriger la CI ou un
-conflit : une PR verte n'est jamais reprise pour être mergée. `REPO`, `IDENTIFIANT` et `N` sont remplacés par
+conflit : une PR verte n'est pas reprise pour être mergée, sauf par la clause FAIBLE-RISQUE ci-dessous. `REPO`, `IDENTIFIANT` et `N` sont remplacés par
 le script.
 
 ```text
@@ -343,8 +343,7 @@ arrière-plan.
 
 `scripts/optio/dispatch.sh` ajoute cette clause après les consignes SANS-MERGE et REPRISE-SANS-MERGE d'un dépôt de
 `LOW_RISK_JSON` qui est aussi sans merge LLM (aujourd'hui agent-harness, admis sur Pi), selon D-2026-12-01-01. Pour
-ce dépôt, une PR verte est reprise une fois par tête avec cette clause. `REPO`, `N`, `CHEMINS-AUTORISES` et
-`CHEMINS-EXCLUS` sont remplacés par le script. Sans ce passage, aucune clause : aucun merge LLM dans ces dépôts.
+ce dépôt, une PR verte est reprise une fois par tête avec cette clause. `REPO`, `N`, `CHEMINS-AUTORISES` sont remplacés par le script. Sans ce passage, aucune clause : aucun merge LLM dans ces dépôts.
 
 **Risque temporairement accepté, pas une sécurité validée** (D-2026-12-01-01, durcissement PLT-694) : le jeton
 d'installation de la tâche peut merger toute PR du dépôt et pousser sur sa branche par défaut ; la classe faible
@@ -355,16 +354,18 @@ n'ont aucun ruleset (plan gratuit).
 Consigne FAIBLE-RISQUE :
 <<<
 Exception faible risque (PLT-639, D-2026-12-01-01 ; risque temporairement accepté, PLT-694) : la règle Merge
-ci-dessus ne s'applique pas à une PR dont TOUS les fichiers sont faible risque. Faible risque dans REPO : chemins
-CHEMINS-AUTORISES, sauf CHEMINS-EXCLUS. Tout autre fichier est sensible. Lis gh pr view N --json
-files,changedFiles,headRefOid,isDraft,labels,latestReviews et gh pr checks N. La PR est sensible si changedFiles
-diffère du nombre de fichiers listés, si un fichier renommé vient d'un chemin sensible ou si un seul fichier est
-hors liste. Ne la merge pas non plus si elle est en brouillon, porte un label, n'a aucun check publié (aucun check
-n'est pas vert), a un check qui n'a pas réussi ou une revue bloquante. PR entièrement faible risque et verte : écris
-d'abord un commentaire de PR « Merge faible risque » avec la tête, la liste des fichiers, les checks et la classe,
-puis gh pr merge N --squash --match-head-commit <tête lue>. PR sensible : ne la merge jamais, ajoute à sa
-description, sans effacer le texte, une ligne seule « Merge réservé à Paul : changement sensible (hors liste faible
-risque) » : le dispatch ne la reprend plus quand elle est verte, et Paul ou une revue indépendante décide.
+ci-dessus ne s'applique pas à une PR dont TOUS les fichiers sont faible risque. Faible risque dans REPO, exactement
+ces fichiers : CHEMINS-AUTORISES. Tout autre fichier est sensible, README.md compris. Lis gh pr view N --json
+changedFiles,headRefOid,isDraft,labels,latestReviews,body puis gh pr checks N et
+gh api --paginate repos/SmadjaPaul/REPO/pulls/N/files --jq '.[] | [.status, .filename, .previous_filename] | @tsv'.
+La PR est sensible si changedFiles diffère du nombre de lignes lues, si un fichier est hors liste ou si un statut
+n'est ni added ni modified (renommage, suppression, copie). Ne la merge pas non plus si sa description porte « Merge
+réservé à Paul », si elle est en brouillon, porte un label, n'a aucun check publié (aucun check n'est pas vert), a un
+check qui n'a pas réussi ou une revue bloquante. PR entièrement faible risque et verte : écris d'abord un commentaire
+de PR « Merge faible risque » avec la tête, la liste des fichiers, les checks et la classe, puis
+gh pr merge N --squash --match-head-commit <tête lue>. PR sensible : ne la merge jamais, ajoute à sa description,
+sans effacer le texte, une ligne seule « Merge réservé à Paul : changement sensible (hors liste faible risque) » : le
+dispatch ne la reprend plus quand elle est verte, et Paul ou une revue indépendante décide.
 >>>
 ```
 

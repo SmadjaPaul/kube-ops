@@ -32,6 +32,7 @@
 # PLT-603 : aucune tâche sans issue. Une PR de kube-ops que l'API Optio dit verte, sans
 # conflit ni demande de changement, n'est pas corrigée sur un « failing » ancien. Une PR d'un
 # autre dépôt, verte, dont la description porte « Merge réservé à Paul » n'est pas reprise.
+# Exception PLT-639 : un dépôt de LOW_RISK_JSON reprend sa PR verte, une fois par tête.
 # Une revue finie sans merge sur la tête actuelle donne un avis, une fois.
 # Une revue bloquante (brouillon refusé, demande de changement, verdict de la factory ou de
 # Paul) est corrigée, 3 fois au plus ; sinon le ticket est prévenu.
@@ -124,8 +125,12 @@ readonly NO_MERGE_REPOS=(website atlas)
 # RISQUE TEMPORAIREMENT ACCEPTÉ (PLT-694) : le jeton de la tâche peut merger toute PR du dépôt ;
 # la classe n'est appliquée que par la consigne, côté client. Ce n'est pas une sécurité validée.
 # Atlas n'y figure pas : sans CI hébergée, aucune PR n'y est « verte ».
-readonly LOW_RISK_JSON='{"agent-harness": {"allow": ["README.md", "docs/**"],
-  "deny": ["docs/optio-pi-roles.md", "docs/policy.md"]}}'
+# Liste exacte de comptes rendus et de mesures, sans motif : README.md (consigne d entrée du dépôt),
+# les politiques de docs/ et tout nouveau fichier restent sensibles.
+readonly LOW_RISK_JSON='{"agent-harness": {"allow": [
+  "docs/eval-rejeu-2026-11-24.md", "docs/factory-collector.md", "docs/factory-dora.md",
+  "docs/factory-usage-report.md", "docs/proof-parallel-2026-11-22.md",
+  "docs/replay-candidates.md", "docs/replay-scope.md"]}}'
 readonly NO_RETRY_REASON='relance refusée : la consigne enregistrée d une tâche Claude Code d un dépôt admis sur Pi peut ordonner un merge (PLT-639) ; reprendre le ticket par une tâche neuve'
 readonly NO_CHECKS_DELAY=900
 readonly NO_PR_PATTERN='did not open a pull request'
@@ -2520,7 +2525,7 @@ build_prompts() {
       | if $lowc == "" or $low[$r] == null or ($no_merge | index($r)) == null then ""
         else "\n\n" + ($lowc | gsub("\\bN\\b(?![^ ,.;:)])"; $pr)
                      | split("CHEMINS-AUTORISES") | join($low[$r].allow | join(", "))
-                     | split("CHEMINS-EXCLUS") | join($low[$r].deny | join(", "))
+                     | split("pulls/N/") | join("pulls/" + $pr + "/")
                      | split("REPO") | join($repo))
         end;
     .resumes |= map(. as $s

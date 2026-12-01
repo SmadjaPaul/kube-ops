@@ -1569,7 +1569,11 @@ pi_harness_release() {
     ], pi: {image: $image, bundles: {harness: $bundle}, admit: [$admit]}}' >"$1/release.json"
 }
 low_risk_prompt='(.prompt | contains("tu ne merges pas")) and (.prompt | contains("Exception faible risque"))
-  and (.prompt | contains("docs/**")) and (.prompt | contains("sauf docs/optio-pi-roles.md, docs/policy.md"))
+  and (.prompt | contains("docs/factory-dora.md")) and (.prompt | contains("docs/**") | not)
+  and (.prompt | contains("README.md compris")) and (.prompt | contains("CHEMINS-") | not)
+  and (.prompt | contains("gh api --paginate repos/SmadjaPaul/agent-harness/pulls/98/files"))
+  and (.prompt | contains(".previous_filename")) and (.prompt | contains("ni added ni modified"))
+  and (.prompt | contains("si sa description porte"))
   and (.prompt | contains("aucun check publié"))
   and (.prompt | contains("gh pr merge 98 --squash --match-head-commit"))
   and (.prompt | contains("Merge réservé à Paul : changement sensible"))
