@@ -118,3 +118,6 @@ tests/harness/optio-review-isolation-test.sh
 tests/harness/optio-review-job-test.sh
 tests/harness/optio-review-manifests-test.sh
 tests/harness/optio-review-runner-test.sh
+# PLT-665 : l'OTLP de l'API Optio vers Alloy (4318) doit etre admis par une politique
+# Cilium qui selectionne les pods Alloy ; le contrat refuse toute autre source sur 4318.
+tests/harness/alloy-otlp-ingress-contract-test.sh
