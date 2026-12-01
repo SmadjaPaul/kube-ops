@@ -97,7 +97,7 @@ and rebind `.github/polyfin/private-pilot-admission.json` before any merge.
   expected to fail until the provider follows.
 - 0.88.0 turns the Live TV pause buffer on (disk use on `polyfin-data`).
 - Rollback: reverting the pin does not undo the migrations. Restore the
-  pre-bump backup of 2026-11-30 (taken before 0.89.2) from the R2 object store
+  pre-bump backup completed at 2026-11-29T23:44:39Z (before 0.89.2) from the R2 object store
   `polyfin-r2-store` into a NEW Cluster (see below).
 
 ## Historical upstream vulnerability baseline — 2026-10-27
@@ -445,8 +445,8 @@ included), in this order:
 Rollback: revert the bump PR (restores the previous `tag@sha256:digest`
 pin; Argo redeploys it). If the new version migrated the schema and the old image
 refuses it, restore the pre-bump backup into a NEW Cluster from the R2 object
-store `polyfin-r2-store` (`s3://homelab-backup-cnpg/polyfin`, base backup of
-2026-11-30, taken before 0.89.2): `bootstrap.recovery` with
+store `polyfin-r2-store` (`s3://homelab-backup-cnpg/polyfin`, base backup
+completed at 2026-11-29T23:44:39Z, before 0.89.2): `bootstrap.recovery` with
 `externalClusters[].plugin` (`barmanObjectName: polyfin-r2-store`, `serverName:
 polyfin-db`), never over `polyfin-db` in place, and never delete the PVC or the
 Cluster (`Prune=false`).
@@ -456,8 +456,9 @@ The one-off pre-bump `Backup` object is not part of this Kustomization
 the operation: the archive stays in the object store, and its lifecycle is fixed
 by `retentionPolicy: "14d"` on the `ObjectStore` `polyfin-r2-store` (plugin
 barman-cloud: <https://cloudnative-pg.io/plugin-barman-cloud/docs/retention/>).
-The rollback point is therefore the store and the 2026-11-30 timestamp, not a
-Kubernetes object.
+The rollback point is therefore the store and the 2026-11-29T23:44:39Z
+timestamp (2026-11-30 00:44 Europe/Paris), not a Kubernetes object. A recovery
+target later than the 0.89.2 rollout would include the migrated schema.
 
 ## Acceptance matrix / rollback
 
