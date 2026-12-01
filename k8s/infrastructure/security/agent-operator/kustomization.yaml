@@ -6,5 +6,6 @@ kind: Kustomization
 resources:
   - identity.yaml
   - rbac.yaml
+  - view-per-namespace.yaml
   - validatingadmissionpolicy.yaml
   - cronjob-run-infra.yaml

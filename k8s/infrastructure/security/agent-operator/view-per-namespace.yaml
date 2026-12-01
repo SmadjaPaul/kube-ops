@@ -1,0 +1,82 @@
+# PLT-693 — lecture `view` de agent-operator namespace par namespace, SAUF optio.
+#
+# Optio 0.26.4 écrit OPTIO_CREDENTIAL_SECRET (clé propre à une portée espace de
+# travail/propriétaire/dépôt, qui rend un jeton GitHub en écriture) en valeur littérale
+# dans la spécification de ses pods, statefulsets et controllerrevisions (namespace
+# optio). RBAC n'a pas de règle de refus : le ClusterRoleBinding `agent-operator-view`
+# (rôle intégré `view` cluster-wide) est remplacé par un RoleBinding `view` généré par
+# Kyverno dans chaque namespace, optio exclu, y compris les namespaces créés plus tard.
+#
+# Conséquence : plus de lecture cluster-wide (`-A`) des ressources namespacées couvertes
+# par `view` seulement (pods, pvc, deployments, statefulsets, services, configmaps,
+# events du groupe core...). Les groupes de agent-operator-cluster-read (argoproj.io,
+# gateway, velero, cnpg, external-secrets, events.k8s.io...) restent lisibles en `-A`.
+#
+# Retour arrière : git revert de la PR (le ClusterRoleBinding agent-operator-view revient ;
+# synchronize actif et orphanDownstreamOnPolicyDelete absent : les RoleBindings générés
+# sont supprimés avec la policy).
+apiVersion: policies.kyverno.io/v1
+kind: GeneratingPolicy
+metadata:
+  name: agent-operator-view-per-namespace
+  labels:
+    app.kubernetes.io/name: agent-operator
+    app.kubernetes.io/part-of: security
+spec:
+  evaluation:
+    generateExisting:
+      enabled: true
+    synchronize:
+      enabled: true
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["namespaces"]
+  matchConditions:
+    - name: not-optio
+      expression: "object.metadata.name != 'optio'"
+  variables:
+    - name: binding
+      expression: >-
+        [
+          {
+            "apiVersion": dyn("rbac.authorization.k8s.io/v1"),
+            "kind": dyn("RoleBinding"),
+            "metadata": dyn({
+              "name": "agent-operator-view",
+              "labels": {
+                "app.kubernetes.io/name": "agent-operator",
+                "app.kubernetes.io/part-of": "security"
+              }
+            }),
+            "roleRef": dyn({
+              "apiGroup": "rbac.authorization.k8s.io",
+              "kind": "ClusterRole",
+              "name": "view"
+            }),
+            "subjects": dyn([
+              {"kind": "ServiceAccount", "name": "agent-operator", "namespace": "agent-operator"}
+            ])
+          }
+        ]
+  generate:
+    - expression: generator.Apply(object.metadata.name, variables.binding)
+---
+# Le contrôleur d'arrière-plan de Kyverno 1.20 (chart 3.10.0) crée et supprime déjà des
+# rolebindings (k-kyverno:background-controller:core) et détient `view` cluster-wide
+# (k-kyverno:background-controller:view), condition pour lier `view` sans escalade.
+# Il lui manque la lecture des rolebindings, nécessaire à la synchronisation.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: kyverno:background-controller:agent-operator-view
+  labels:
+    app.kubernetes.io/name: agent-operator
+    app.kubernetes.io/part-of: security
+    rbac.kyverno.io/aggregate-to-background-controller: "true"
+rules:
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [rolebindings]
+    verbs: [get, list, watch]
