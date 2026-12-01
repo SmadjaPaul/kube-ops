@@ -34,9 +34,12 @@ spec:
         apiVersions: ["v1"]
         operations: ["CREATE", "UPDATE"]
         resources: ["namespaces"]
+  # optio exclu ; les namespaces que Kyverno n'évalue pas (namespaceSelector des webhooks
+  # et resourceFilters du chart : kube-system, kube-public, kube-node-lease, kyverno) ont un
+  # RoleBinding statique ci-dessous, pour que la couverture ne dépende pas de ces filtres.
   matchConditions:
-    - name: not-optio
-      expression: "object.metadata.name != 'optio'"
+    - name: not-optio-nor-kyverno-excluded
+      expression: "!(object.metadata.name in ['optio', 'kube-system', 'kube-public', 'kube-node-lease', 'kyverno'])"
   variables:
     - name: binding
       expression: >-

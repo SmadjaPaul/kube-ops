@@ -7,5 +7,6 @@ resources:
   - identity.yaml
   - rbac.yaml
   - view-per-namespace.yaml
+  - view-kyverno-excluded.yaml
   - validatingadmissionpolicy.yaml
   - cronjob-run-infra.yaml

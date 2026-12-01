@@ -21,6 +21,7 @@ ko() { echo "FAIL $*" >&2; fails=$((fails + 1)); }
 crb=$(yq -N 'select(.kind == "ClusterRoleBinding" and .roleRef.name == "view") | .metadata.name' "$DIR/rbac.yaml")
 [ -z "$crb" ] && ok "aucun ClusterRoleBinding view dans rbac.yaml" || ko "ClusterRoleBinding view encore présent : $crb"
 grep -qx '  - view-per-namespace.yaml' "$DIR/kustomization.yaml" && ok "kustomization importe view-per-namespace.yaml" || ko "view-per-namespace.yaml non importé"
+grep -qx '  - view-kyverno-excluded.yaml' "$DIR/kustomization.yaml" && ok "kustomization importe view-kyverno-excluded.yaml" || ko "view-kyverno-excluded.yaml non importé"
 
 # 2. Le contrôleur d'arrière-plan peut lire ce qu'il synchronise (agrégation Kyverno).
 [ "$(yq -N 'select(.kind == "ClusterRole") | .metadata.labels["rbac.kyverno.io/aggregate-to-background-controller"]' "$POL")" = true ] &&
@@ -41,6 +42,14 @@ grep -q 'kind: RoleBinding' <<<"$out" && grep -q 'namespace: media' <<<"$out" &&
   grep -qE '^\s+namespace: agent-operator$' <<<"$out" && ok "media : RoleBinding view généré pour agent-operator" || ko "media : génération inattendue : $out"
 out=$(gen optio)
 grep -q 'kind: RoleBinding' <<<"$out" && ko "optio : un RoleBinding est généré" || ok "optio : aucun RoleBinding"
+for ns in kube-system kube-public kube-node-lease kyverno; do
+  out=$(gen "$ns")
+  grep -q 'kind: RoleBinding' <<<"$out" && ko "$ns : généré par Kyverno (doublon du statique)" || ok "$ns : hors génération Kyverno"
+  [ "$(yq -N "select(.kind == \"RoleBinding\" and .metadata.namespace == \"$ns\") | [.roleRef.name, .subjects[0].name, .subjects[0].namespace] | join(\"/\")" "$DIR/view-kyverno-excluded.yaml" | grep -v '^$')" = "view/agent-operator/agent-operator" ] &&
+    ok "$ns : RoleBinding view statique" || ko "$ns : RoleBinding view statique absent"
+done
+[ -z "$(yq -N 'select(.kind == "RoleBinding" and .metadata.namespace == "optio") | .metadata.name' "$POL" "$DIR/view-kyverno-excluded.yaml" | grep -v '^$')" ] && ok "aucun RoleBinding statique dans optio" || ko "RoleBinding statique dans optio"
+grep -qF 'can yes list pods -n "$ns"' scripts/agent-operator-token.sh && ok "token --verify : couverture view de chaque namespace actif" || ko "token --verify sans preuve de couverture"
 out=$(gen agent-operator)
 grep -q 'namespace: agent-operator' <<<"$out" && ok "autres namespaces couverts (agent-operator)" || ko "agent-operator : rien de généré"
 
