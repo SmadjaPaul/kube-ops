@@ -60,7 +60,7 @@ rc=0; FACTORY_REVIEW_SECRET_ROOT="$tmp/no-secrets" node "$runner" run >"$tmp/out
 grep -q 'MISSING_SECRET' "$tmp/err" || fail "case=run-no-secret-reason"; cases=$((cases + 1))
 # `run` enchaîné avec des entrées-sorties factices : publication seulement après preuve, refus sinon.
 cycle=$(node "$repo_root/tests/harness/review-runner-cycle.mjs" "$repo_root") || fail "case=cycle $cycle"
-case "$cycle" in REVIEW_RUNNER_CYCLE=PASS*) cases=$((cases + 25)) ;; *) fail "case=cycle out=$cycle" ;; esac
+case "$cycle" in REVIEW_RUNNER_CYCLE=PASS*) cases=$((cases + 26)) ;; *) fail "case=cycle out=$cycle" ;; esac
 
 # 1. plan.
 H=1111111111111111111111111111111111111111
