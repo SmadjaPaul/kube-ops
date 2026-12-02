@@ -1,9 +1,14 @@
 #!/usr/bin/env bash
-# PRD-146 : contrat statique de la qualification de La Suite (k8s/optional/lasuite) :
-#   1. la cartographie (docs/operations/lasuite-secrets.md) porte exactement les 18 cles
+# PRD-146 / PRD-154 : contrat statique de la qualification de La Suite (k8s/optional/lasuite) :
+#   1. la cartographie (docs/operations/lasuite-secrets.md) porte exactement les 10 cles
 #      Doppler que les ExternalSecrets lisent dans doppler-cluster ;
-#   2. le controle de presence repond present/absent par nom, sans demander de valeur ;
-#   3. les manifests CNPG (WAL + sauvegarde R2) et Valkey (limites CPU/RAM/stockage) sont
+#   2. aucune cle interne (cle de session Django, compte administrateur Office, URL Valkey,
+#      URI PostgreSQL Yhub) n'est lue dans doppler-cluster : elle nait dans le cluster
+#      (D-2026-11-20-04) ; une fixture negative doit etre refusee ;
+#   3. le controle de presence repond present/absent par nom, sans demander de valeur ;
+#   4. chaque cle interne vient de la source attendue (generateur ESO, Secret CNPG genere
+#      ou valeur en clair) et les charts lisent toujours les memes cles ;
+#   5. les manifests CNPG (WAL + sauvegarde R2) et Valkey (limites CPU/RAM/stockage) sont
 #      declares et se rendent.
 set -euo pipefail
 
@@ -11,7 +16,7 @@ repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 map_doc="$repo_root/docs/operations/lasuite-secrets.md"
 check_script="$repo_root/scripts/doppler-presence-check.sh"
 app_dir="$repo_root/k8s/optional/lasuite"
-expected_keys=18
+expected_keys=10
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
@@ -21,7 +26,7 @@ yval() { yq eval-all -r "$1" "$2" | grep -v '^---$'; }
 
 for tool in yq kustomize python3; do command -v "$tool" >/dev/null || fail "reason=tool_missing tool=$tool"; done
 
-# 1. Cartographie : 18 noms, egaux aux cles declarees dans Git.
+# 1. Cartographie : 10 noms, egaux aux cles declarees dans Git.
 # shellcheck disable=SC2016 # le motif contient des backticks literaux
 grep -oE '^\| `[A-Z0-9_]+`' "$map_doc" | sed 's/^| `//; s/`$//' | LC_ALL=C sort -u >"$tmp/map"
 yq eval-all -r 'select(.kind == "ExternalSecret") | .spec.data[]?.remoteRef.key' \
@@ -30,7 +35,34 @@ yq eval-all -r 'select(.kind == "ExternalSecret") | .spec.data[]?.remoteRef.key'
   fail "reason=map_count count=$(grep -c . "$tmp/map") expected=$expected_keys"
 diff -u "$tmp/git" "$tmp/map" >"$tmp/diff" || { head -20 "$tmp/diff" >&2; fail "reason=map_drift"; }
 
-# 2. Controle de presence : par nom, jamais par valeur.
+# 2. Cles internes : jamais lues dans doppler-cluster (D-2026-11-20-04).
+internal_keys="$tmp/internal-keys"
+cat >"$internal_keys" <<'KEYS'
+APP_LASUITE_DOCS_DJANGO_SECRET_KEY
+APP_LASUITE_DOCS_REDIS_URL
+APP_LASUITE_DRIVE_DJANGO_SECRET_KEY
+APP_LASUITE_DRIVE_REDIS_URL
+APP_LASUITE_OFFICE_ADMIN_PASSWORD
+APP_LASUITE_OFFICE_ADMIN_USERNAME
+APP_LASUITE_YHUB_POSTGRES_URI
+APP_LASUITE_YHUB_REDIS_URL
+KEYS
+
+internal_keys_in_doppler() { # <repertoire de l'app> -> cles internes lues dans doppler-cluster
+  yq eval-all -r 'select(.kind == "ExternalSecret" and .spec.secretStoreRef.name == "doppler-cluster") | .spec.data[]?.remoteRef.key' \
+    "$1/secrets.yaml" "$1/office-secret.yaml" 2>/dev/null | grep -Fx -f "$internal_keys" || true
+}
+leaks="$(internal_keys_in_doppler "$app_dir")"
+[ -z "$leaks" ] || fail "reason=internal_key_in_doppler keys=$(tr '\n' ',' <<<"$leaks")"
+
+# Fixture negative : une cle interne lue dans doppler-cluster doit etre refusee.
+neg="$tmp/neg"
+mkdir -p "$neg"
+cp "$app_dir"/*.yaml "$neg/"
+yq -i '(select(.kind == "ExternalSecret" and .metadata.name == "lasuite-docs-runtime") | .spec.data[0].remoteRef.key) = "APP_LASUITE_DOCS_DJANGO_SECRET_KEY"' "$neg/secrets.yaml"
+[ -n "$(internal_keys_in_doppler "$neg")" ] || fail "reason=fixture_internal_key_not_detected"
+
+# 3. Controle de presence : par nom, jamais par valeur.
 fake="$tmp/doppler"
 cat >"$fake" <<'FAKE'
 #!/usr/bin/env bash
@@ -56,11 +88,11 @@ rc="$(run_check "$tmp/all.json" "$tmp/out_all")"
 grep -qx "PRESENCE=PASS present=$expected_keys absent=0 total=$expected_keys" "$tmp/out_all" ||
   fail "reason=summary_present"
 
-grep -v '^APP_LASUITE_OFFICE_ADMIN_USERNAME$' "$tmp/map" >"$tmp/without_one"
+grep -v '^APP_LASUITE_DRIVE_OIDC_CLIENT_SECRET$' "$tmp/map" >"$tmp/without_one"
 names_json "$tmp/without_one" >"$tmp/partial.json"
 rc="$(run_check "$tmp/partial.json" "$tmp/out_partial")"
 [ "$rc" -eq 1 ] || fail "reason=check_rc_absent rc=$rc"
-grep -qx 'ABSENT APP_LASUITE_OFFICE_ADMIN_USERNAME' "$tmp/out_partial" || fail "reason=absent_line"
+grep -qx 'ABSENT APP_LASUITE_DRIVE_OIDC_CLIENT_SECRET' "$tmp/out_partial" || fail "reason=absent_line"
 
 # Le controle n'a jamais demande une valeur : chaque appel du faux Doppler porte
 # --only-names, sinon le faux aurait refuse (code 3) et le test serait rouge.
@@ -68,7 +100,70 @@ if grep -v -- '--only-names' "$tmp/log" | grep -q .; then
   fail "reason=value_requested"
 fi
 
-# 3. Manifests CNPG et Valkey, asserts sur le rendu complet.
+# 4. Sources des cles internes : generateur ESO, Secret CNPG genere, valeur en clair.
+es_spec() { # <nom ExternalSecret> <expression yq> [fichier]
+  yq eval-all -r "select(.kind == \"ExternalSecret\" and .metadata.name == \"$1\") | $2" \
+    "${3:-$app_dir/secrets.yaml}" | grep -v '^---$' || true
+}
+gen_keys() { # <nom du generateur Password> -> cles produites par le generateur
+  yq eval-all -r "select(.kind == \"Password\" and .metadata.name == \"$1\") | .spec.secretKeys[]" \
+    "$app_dir/secrets.yaml" "$app_dir/office-secret.yaml" | grep -v '^---$' || true
+}
+chart_refs() { # <nom de Secret> -> cles lues par les charts dans ce Secret
+  yq eval-all -r "select(.kind == \"Application\") | .. | select(has(\"secretKeyRef\")) | select(.secretKeyRef.name == \"$1\") | .secretKeyRef.key" \
+    "$app_dir/apps.yaml" "$app_dir/office-app.yaml" | grep -v '^---$' || true
+}
+produced_keys() { # <nom ExternalSecret> <fichier> -> cles ecrites dans le Secret cible
+  local es="$1" file="$2" gen
+  {
+    es_spec "$es" '.spec.data[]?.secretKey' "$file"
+    while read -r gen; do gen_keys "$gen"; done <<<"$(es_spec "$es" '.spec.dataFrom[]?.sourceRef.generatorRef.name' "$file")"
+    es_spec "$es" '(.spec.target.template.data // {}) | keys | .[]' "$file"
+  } | grep -v '^null$' | LC_ALL=C sort -u
+}
+
+# La cle de session Django : generee dans le cluster, une seule fois (CreatedOnce).
+for app in docs drive; do
+  es="lasuite-${app}-runtime"
+  gen="lasuite-${app}-django-secret-key"
+  [ "$(es_spec "$es" '.spec.refreshPolicy')" = "CreatedOnce" ] || fail "reason=refresh_policy es=$es"
+  [ "$(es_spec "$es" '.spec.target.creationPolicy')" = "Orphan" ] || fail "reason=creation_policy es=$es"
+  [ "$(es_spec "$es" '.spec.dataFrom[]?.sourceRef.generatorRef.name')" = "$gen" ] || fail "reason=generator_ref es=$es"
+  grep -qx "DJANGO_SECRET_KEY" <<<"$(gen_keys "$gen")" || fail "reason=generator_keys generator=$gen"
+done
+
+# Le compte administrateur Office : genere dans le cluster, sans store externe.
+[ "$(es_spec lasuite-office-admin '.spec.refreshPolicy' "$app_dir/office-secret.yaml")" = "CreatedOnce" ] ||
+  fail "reason=refresh_policy es=lasuite-office-admin"
+[ "$(es_spec lasuite-office-admin '.spec.target.creationPolicy' "$app_dir/office-secret.yaml")" = "Orphan" ] ||
+  fail "reason=creation_policy es=lasuite-office-admin"
+[ -z "$(es_spec lasuite-office-admin '(.spec.secretStoreRef.name // "")' "$app_dir/office-secret.yaml")" ] ||
+  fail "reason=office_admin_store es=lasuite-office-admin"
+grep -qx "username" <<<"$(gen_keys lasuite-office-admin)" || fail "reason=generator_keys generator=lasuite-office-admin"
+grep -qx "password" <<<"$(gen_keys lasuite-office-admin)" || fail "reason=generator_keys generator=lasuite-office-admin"
+
+# Les charts lisent les memes cles : chaque secretKeyRef pointe vers une cle produite.
+for pair in "lasuite-docs-runtime secrets.yaml" "lasuite-drive-runtime secrets.yaml" \
+  "lasuite-office-admin office-secret.yaml" "lasuite-office-proof office-secret.yaml"; do
+  set -- $pair
+  produced="$(produced_keys "$1" "$app_dir/$2")"
+  while read -r ref; do
+    [ -n "$ref" ] || continue
+    grep -qx "$ref" <<<"$produced" || fail "reason=chart_key_missing secret=$1 key=$ref"
+  done <<<"$(chart_refs "$1")"
+done
+
+# L'URI PostgreSQL de Yhub vient du Secret CNPG genere (<cluster>-app), plus de Doppler.
+grep -qx "uri" <<<"$(chart_refs lasuite-yhub-db-app)" || fail "reason=yhub_pg_source"
+[ -z "$(chart_refs lasuite-yhub-runtime)" ] || fail "reason=yhub_runtime_secret_still_used"
+
+# L'URL Valkey est une valeur publique : Service interne, sans mot de passe.
+valkey_urls="$(grep -hoE 'redis://[^" ]+' "$app_dir"/*.yaml | LC_ALL=C sort -u)"
+[ "$(grep -c . <<<"$valkey_urls")" -ge 4 ] || fail "reason=valkey_url_count"
+grep -qvE '^redis://lasuite-valkey\.lasuite\.svc\.cluster\.local:6379/[0-9]+$' <<<"$valkey_urls" &&
+  fail "reason=valkey_url_not_internal"
+
+# 5. Manifests CNPG et Valkey, asserts sur le rendu complet.
 rendered="$tmp/rendered.yaml"
 kustomize build "$app_dir" >"$rendered"
 eq() { # <expr yq> <valeur attendue> <raison>
@@ -81,6 +176,8 @@ for cluster in lasuite-docs-db lasuite-yhub-db lasuite-drive-db; do
   eq "select(.kind == \"Cluster\" and .metadata.name == \"$cluster\") | .spec.plugins[]?.parameters.barmanObjectName" lasuite-cnpg-r2 no_objectstore_ref
   eq "select(.kind == \"ScheduledBackup\" and .spec.cluster.name == \"$cluster\") | .spec.method" plugin scheduled_backup_method
 done
+# CNPG ne genere <cluster>-app que si le cluster declare son role proprietaire.
+eq 'select(.kind == "Cluster" and .metadata.name == "lasuite-yhub-db") | .spec.bootstrap.initdb.owner' yhub yhub_db_owner
 eq 'select(.kind == "ObjectStore") | .metadata.name' lasuite-cnpg-r2 no_objectstore
 eq 'select(.kind == "ObjectStore") | .spec.configuration.destinationPath' s3://homelab-backup-cnpg/homelab/lasuite objectstore_destination
 eq 'select(.kind == "ObjectStore") | .spec.instanceSidecarConfiguration.env[] | select(.name == "AWS_REQUEST_CHECKSUM_CALCULATION") | .value' when_required no_r2_checksum_env
