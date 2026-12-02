@@ -294,6 +294,7 @@ SCOPED_FAMILIES = (
     + LOT2B_CADVISOR
     + LOT2B_APISERVER
     + LOT2B_PROBES
+    + HUBBLE_CUT
     + tuple(f for _, cut, _ in RELABEL_FILES.values() for f in cut)
 )
 
