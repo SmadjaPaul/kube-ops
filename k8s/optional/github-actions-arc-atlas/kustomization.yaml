@@ -1,0 +1,13 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+# PLT-701: dedicated ARC scale set for SmadjaPaul/Atlas (private), workflow knowledge-publish
+# (daily publication of the Knowledge Plane read by RHDH). Same pattern as the website scale set.
+# Synced from main by the infrastructure ApplicationSet
+# (k8s/bootstrap/argocd-root/infrastructure-applicationset.yaml). The shared controller in
+# arc-systems (github-actions-arc) watches every namespace.
+resources:
+  - namespace.yaml
+  - github-app-secret.yaml
+  - runner-quota.yaml
+  - egress-networkpolicy.yaml
+  - runner-application.yaml
