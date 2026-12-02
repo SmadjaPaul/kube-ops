@@ -69,7 +69,7 @@ spec:
     metadata:
       labels: {app.kubernetes.io/name: rhdh-poc-prober}
       annotations:
-        rhdh-poc/probe-revision: "2"
+        rhdh-poc/probe-revision: "3"
     spec:
       hostNetwork: false
       hostPID: false

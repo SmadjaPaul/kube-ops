@@ -103,6 +103,11 @@ deploymentAnnotations:
   # false) : un Secret optionnel apparu après le démarrage n'est lu qu'au déploiement suivant.
   secret.reloader.stakater.com/reload: "rhdh-poc-mcp-token,rhdh-poc-postgres,rhdh-poc-session,rhdh-poc-oidc,rhdh-poc-github"
 
+# Redémarrage déclaratif. Le module OIDC garde en mémoire l'échec de sa découverte Authentik
+# (503 pendant un redémarrage d'Authentik) : /api/auth/oidc/start renvoie 500 jusqu'au prochain pod.
+podAnnotations:
+  rhdh-poc/restart-revision: "1"
+
 # Démarrage avec installation des plugins : jusqu'à 10 minutes avant d'être tué.
 startupProbe:
   httpGet:
