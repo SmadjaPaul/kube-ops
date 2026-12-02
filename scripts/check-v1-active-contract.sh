@@ -37,8 +37,15 @@ for appset in k8s/bootstrap/argocd-root/infrastructure-applicationset.yaml; do
   }
 done
 
-# Security patch baseline for Cilium 1.20.x; revise with a qualified, controlled CNI upgrade.
-grep -q 'version: 1.20.4' k8s/infrastructure/network/cilium/kustomization.yaml
+# Security patch baseline for Cilium 1.20.x (PLT-200): the deployed chart must stay
+# on 1.20.x and never fall below the baseline. Renovate keeps the baseline in step
+# with the chart bump (same package, same PR); a downgrade still fails.
+cilium_baseline=1.20.5 # renovate: datasource=helm depName=cilium registryUrl=https://helm.cilium.io
+cilium_version="$(sed -n 's/^    version: \(1\.20\.[0-9][0-9]*\)$/\1/p' k8s/infrastructure/network/cilium/kustomization.yaml)"
+[[ -n "$cilium_version" ]] && [[ "$(printf '%s\n%s\n' "$cilium_baseline" "$cilium_version" | sort -V | head -n1)" == "$cilium_baseline" ]] || {
+  echo "ERROR: Cilium chart must be 1.20.x and >= ${cilium_baseline} (found: ${cilium_version:-none})" >&2
+  exit 1
+}
 grep -q 'v1.6.1' k8s/infrastructure/network/gateway-api/kustomization.yaml
 grep -q 'version: 0.5.12' k8s/infrastructure/storage/proxmox-csi/kustomization.yaml
 grep -q 'volumeBindingMode: WaitForFirstConsumer' k8s/infrastructure/storage/proxmox-csi/values.yaml

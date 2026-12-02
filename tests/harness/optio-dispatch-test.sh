@@ -664,6 +664,29 @@ grep -Fq "Never run the full test suite and never start a background command" <<
 grep -Fq "PR #N" <<<"$body" && fail "reason=unreplaced_placeholder case=new-head"
 cases=$((cases + 1))
 
+# --- 7 bis. PLT-659 : PR mergée entre la lecture et la création : aucune tâche ----
+
+# [CORRIGE PR-2324 1] était créée à 13:00 alors que la PR venait d'être mergée : l'état en
+# direct de la PR est relu juste avant chaque création de revue, correction ou reprise.
+dir="$(setup_case merged-before-create linear-empty.json optio-tasks-review-old-head.json github-pulls-new-head.json)"
+printf '{"prState":"merged","checksStatus":"passing","reviewStatus":"none","mergeable":null,"headSha":"bbbb2222"}\n' \
+  >"$dir/optio-pr-status.json"
+{ printf '%s\n' 'GET /api/pull-requests/status optio-pr-status.json'; cat "$dir/routes.tsv"; } >"$dir/routes.tmp"
+mv "$dir/routes.tmp" "$dir/routes.tsv"
+run_dispatch "$dir" --apply
+expect_rc "$dir" 0 merged-before-create
+expect_counter "$dir" reviews 0 merged-before-create
+expect_counter "$dir" errors 0 merged-before-create
+expect_posts "$dir" "/api/tasks" 0 merged-before-create
+jq -e '.skipped | any(.reason | test("relue juste avant la création"))' <<<"$(actions_of "$dir")" >/dev/null ||
+  fail "reason=missing_live_recheck_skip case=merged-before-create actions=$(actions_of "$dir")"
+# Ouverte en direct : la revue est créée.
+sed -i.bak 's/"prState":"merged"/"prState":"open"/' "$dir/optio-pr-status.json"
+rm -f "$dir/state-tasks.json" "$dir/tasks.reads"
+run_dispatch "$dir" --apply
+expect_counter "$dir" reviews 1 open-before-create
+cases=$((cases + 1))
+
 # --- 8. même tête : pas de nouvelle revue -------------------------------------
 
 dir="$(setup_case same-head linear-empty.json optio-tasks-review-old-head.json github-pulls-old-head.json)"
