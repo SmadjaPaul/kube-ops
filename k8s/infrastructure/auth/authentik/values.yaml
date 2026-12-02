@@ -79,6 +79,10 @@ global:
     - secretRef:
         name: authentik-blueprint-optio
         optional: true
+    # PLT-697: Backstage/RHDH evaluation OIDC client, optional until its Doppler key exists.
+    - secretRef:
+        name: authentik-blueprint-backstage
+        optional: true
     # LibreChat's provider blueprint is admitted only by the single Draft
     # activation PR. Keep this optional until its Doppler credential exists.
     - secretRef:
