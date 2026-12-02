@@ -38,7 +38,8 @@ readonly DEFAULT_MAX_FILES=15
 readonly RESERVED_PATHS=(
   # Workflows GitHub (D-2026-11-30-06) et configuration de Renovate (merge sans revue).
   '.github/'
-  'renovate.json'
+  'renovate.json*'
+  '.renovaterc*'
   # Racine Argo CD et AppProjects, sur chaque cluster ; contrôleur Argo CD et sa route.
   'k8s/bootstrap/'
   'k8s/clusters/*/bootstrap/'
@@ -70,6 +71,8 @@ readonly RESERVED_PATHS=(
   'scripts/optio/pi-breaker-policy.json'
   'scripts/optio/pi-breaker-lifts.json'
   'scripts/optio/review-runner*'
+  'scripts/optio/review-job-render.sh'
+  'scripts/optio/review-bundle-render.sh'
   'scripts/optio/review-verdict-check.mjs'
   'scripts/optio/role-envelope.mjs'
   'docs/operations/optio-review.md'
@@ -80,8 +83,11 @@ readonly RESERVED_PATHS=(
   'k8s/infrastructure/security/optio-agents/'
   'k8s/infrastructure/security/agent-operator/'
   'k8s/clusters/*/agent-operator/'
+  'k8s/clusters/*/agent-token-renewer/'
   'k8s/clusters/*/guardrails/'
   'k8s/applications/platform/optio/networkpolicy.yaml'
+  'k8s/applications/platform/optio/argocd-app.yaml'
+  'k8s/applications/platform/optio/values.yaml'
 )
 
 # Même consigne REVUE, dernière entrée : « any rbac, role, rolebinding or secret store file ».

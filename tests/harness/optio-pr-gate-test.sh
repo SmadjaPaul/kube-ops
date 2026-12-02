@@ -73,12 +73,20 @@ check factory-big 1 'diff trop gros' "$bot" optio/task-1 '' "$big"
 check factory-branch-only 1 'chemin réservé' someone optio/task-1 '' "$reserved"
 check factory-author-only 1 'chemin réservé' "$bot" claude/x '' "$reserved"
 # PLT-609 : exemption Renovate seulement si tous les commits sont de renovate[bot].
-reno='{"author":{"login":"renovate[bot]"}}'
+# Commit Renovate authentique : signé, vérifié par GitHub, committer renovate[bot].
+reno='{"author":{"login":"renovate[bot]"},"committer":{"login":"renovate[bot]"},"commit":{"verification":{"verified":true}}}'
+# Commit falsifié : git commit --author="renovate[bot] <…>", non signé (GitHub l'attribue quand même à renovate[bot]).
+forged='{"author":{"login":"renovate[bot]"},"committer":{"login":"renovate[bot]"},"commit":{"verification":{"verified":false}}}'
+pushed='{"author":{"login":"renovate[bot]"},"committer":{"login":"homelab-optio-factory[bot]"},"commit":{"verification":{"verified":true}}}'
 COMMITS="[$reno,$reno]" check renovate 0 'non applicable' 'renovate[bot]' renovate/x-1.x 'release notes' "$reserved"
 check renovate-no-commits 1 'chemin réservé' 'renovate[bot]' renovate/x-1.x '' "$reserved"
 COMMITS='[]' check renovate-empty-commits 1 'chemin réservé' 'renovate[bot]' renovate/x-1.x '' "$reserved"
 COMMITS="[$reno,{\"author\":{\"login\":\"SmadjaPaul\"}}]" \
   check renovate-foreign-commit 1 'chemin réservé' 'renovate[bot]' renovate/x-1.x '' "$reserved"
+COMMITS="[$reno,$forged]" check renovate-forged-unsigned 1 'chemin réservé' 'renovate[bot]' renovate/x-1.x '' "$reserved"
+COMMITS="[$reno,$pushed]" check renovate-other-committer 1 'chemin réservé' 'renovate[bot]' renovate/x-1.x '' "$reserved"
+COMMITS='[{"author":{"login":"renovate[bot]"},"committer":{"login":"renovate[bot]"}}]' \
+  check renovate-no-verification 1 'chemin réservé' 'renovate[bot]' renovate/x-1.x '' "$reserved"
 COMMITS="[$reno,{\"author\":null}]" check renovate-unknown-author 1 'chemin réservé' 'renovate[bot]' renovate/x-1.x '' "$reserved"
 COMMITS="[$reno,{\"author\":{\"login\":\"homelab-optio-factory[bot]\"}}]" \
   check renovate-foreign-small 0 'périmètre factory : OK' 'renovate[bot]' renovate/x-1.x '' "$small"
@@ -180,14 +188,31 @@ job job-reviews-down-reserved 1 "$held" "$bot" optio/task-1 "$reserved" head-2
 for guard in scripts/optio/pr-gate.sh scripts/optio/pr-scope-check.sh scripts/optio/pi-merge-policy.json \
   .claude/settings.json .optio/setup.sh renovate.json k8s/applications/platform/optio/networkpolicy.yaml \
   k8s/infrastructure/security/optio-agents/pi-image.yaml k8s/bootstrap/argocd-root/x.yaml \
-  k8s/infrastructure/auth/x.yaml k8s/a/rbac.yaml k8s/clusters/oracle-a1/guardrails/x.yaml; do
+  k8s/infrastructure/auth/x.yaml k8s/a/rbac.yaml k8s/clusters/oracle-a1/guardrails/x.yaml \
+  k8s/clusters/oracle-a1/agent-token-renewer/x.yaml k8s/applications/platform/optio/argocd-app.yaml \
+  k8s/applications/platform/optio/values.yaml scripts/optio/review-job-render.sh \
+  scripts/optio/review-bundle-render.sh renovate.json5 .renovaterc.json; do
   fcheck "guard-${guard##*/}" 1 "$held" "[{\"filename\":\"$guard\",\"additions\":1,\"deletions\":0}]" '[]'
 done
 # PLT-609 : chemins ordinaires, réservés avant le 02/12, libres sans approbation.
 for open_path in scripts/optio/dispatch.sh docs/operations/optio-intake.md tests/harness/optio-pr-gate-test.sh \
   AGENTS.md k8s/infrastructure/security/kyverno/x.yaml k8s/clusters/oracle-a1/media/x.yaml; do
-  fcheck "open-${open_path##*/}" 0 'périmètre factory : OK' "[{\"filename\":\"$open_path\",\"additions\":1,\"deletions\":0}]" '[]'
+  fcheck "open-${open_path##*/}" 0 'périmètre factory : OK' "[{\"filename\":\"$open_path\",\"additions\":1,\"deletions\":0,\"patch\":\"@@ -1 +1 @@\\n-a: 1\\n+a: 2\"}]" '[]'
 done
+
+# PLT-609 : RBAC par contenu, quel que soit le nom du fichier ; patch absent : réservé.
+rbac_patch() { printf '[{"filename":"%s","additions":3,"deletions":0,"patch":"@@ -0,0 +1,3 @@\\n+apiVersion: rbac.authorization.k8s.io/v1\\n+kind: %s\\n+metadata: {}"}]' "$1" "$2"; }
+for kind in Role ClusterRole RoleBinding ClusterRoleBinding; do
+  fcheck "rbac-content-$kind" 1 'rbac par contenu' "$(rbac_patch k8s/applications/x/app.yaml "$kind")" '[]'
+done
+fcheck rbac-content-json 1 'rbac par contenu' "$(rbac_patch k8s/applications/x/app.json ClusterRole)" '[]'
+fcheck rbac-content-approved 0 'tête approuvée' "$(rbac_patch k8s/applications/x/app.yaml ClusterRoleBinding)" "$ok"
+fcheck rbac-content-other-kind 0 'périmètre factory : OK' "$(rbac_patch k8s/applications/x/app.yaml ServiceAccount)" '[]'
+fcheck rbac-content-rolename 0 'périmètre factory : OK' "$(rbac_patch k8s/applications/x/app.yaml RoleSomething)" '[]'
+fcheck rbac-no-patch 1 'patch absent' '[{"filename":"k8s/applications/x/app.yaml","additions":1,"deletions":0}]' '[]'
+fcheck rbac-no-patch-markdown 0 'périmètre factory : OK' '[{"filename":"docs/x.md","additions":1,"deletions":0}]' '[]'
+check rbac-content-owner 0 'rbac par contenu' SmadjaPaul claude/x '' "$(rbac_patch k8s/applications/x/app.yaml Role)"
+COMMITS="[$reno]" check rbac-content-renovate 0 'non applicable' 'renovate[bot]' renovate/x '' "$(rbac_patch k8s/a/app.yaml Role)"
 
 no_rest='sans ligne « Reste :'
 check part-of-no-rest 1 "$no_rest" SmadjaPaul claude/x 'Part of PLT-1' "$small"

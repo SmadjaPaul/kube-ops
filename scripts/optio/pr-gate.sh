@@ -116,17 +116,38 @@ judge_scope() {
   local rc=0
   bash "$(dirname "${BASH_SOURCE[0]}")/pr-scope-check.sh" --files "$work/files.json" >"$work/scope" || rc=$?
   case "$rc" in
-    0 | 1) return "$rc" ;;
+    0 | 1) ;;
     *) die "pr-scope-check failed (rc=$rc)" ;;
   esac
+  # PLT-609 : RBAC par contenu. Un manifeste (.yaml, .yml, .json) dont le patch contient un objet
+  # Role, ClusterRole, RoleBinding ou ClusterRoleBinding est réservé, quel que soit son nom.
+  # Patch absent (diff trop gros, renommage seul) : contenu inconnu, le fichier est réservé.
+  local rbac
+  rbac=$(jq -r '
+    .[] | select(.filename | test("\\.(ya?ml|json)$"))
+    | if (.patch | type) != "string" then "FAIL: fichier réservé (rbac par contenu, patch absent) : \(.filename)"
+      elif (.patch | test("kind\"?[[:space:]]*:[[:space:]]*\"?(Cluster)?Role(Binding)?\\b")) then
+        "FAIL: fichier réservé (rbac par contenu) : \(.filename)"
+      else empty end' "$files_file") || die "files: unreadable list"
+  if [ -n "$rbac" ]; then
+    # Le verdict OK de pr-scope-check est remplacé par les refus.
+    grep -v '^OK$' "$work/scope" >"$work/scope.tmp" || true
+    printf '%s\n' "$rbac" >>"$work/scope.tmp"
+    mv "$work/scope.tmp" "$work/scope"
+    rc=1
+  fi
+  return "$rc"
 }
 
-# PLT-609 : exemption Renovate seulement si chaque commit de la PR a pour auteur renovate[bot].
-# Un commit ajouté par un autre compte sur la branche Renovate fait juger la PR comme une PR factory.
+# PLT-609 : exemption Renovate seulement si chaque commit de la PR est signé et vérifié par GitHub
+# ET a pour committer renovate[bot]. L'auteur se falsifie (git commit --author=…), pas la signature.
+# Un seul commit qui ne remplit pas les deux conditions fait juger la PR comme une PR factory.
 renovate_only() {
   [ -n "$commits_file" ] || return 1
-  jq -e --arg r "$RENOVATE_AUTHOR" \
-    'type == "array" and length > 0 and all(.[]; (.author.login? // "") == $r)' "$commits_file" >/dev/null 2>&1
+  jq -e --arg r "$RENOVATE_AUTHOR" '
+    type == "array" and length > 0
+    and all(.[]; (.commit.verification.verified? == true) and ((.committer.login? // "") == $r))' \
+    "$commits_file" >/dev/null 2>&1
 }
 
 # PLT-609 : l'API « pulls/N/files » plafonne la liste ; une liste incomplète ne peut pas être jugée.

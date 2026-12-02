@@ -102,6 +102,9 @@ for guard in scripts/optio/pr-gate.sh scripts/optio/pr-scope-check.sh scripts/op
   scripts/optio/pi-breaker-policy.json scripts/optio/pi-breaker-lifts.json scripts/optio/review-verdict-check.mjs \
   scripts/optio/role-envelope.mjs scripts/optio/review-runner.mjs scripts/optio/review-runner-lib.mjs \
   docs/operations/optio-review.md .claude/settings.json .claude/settings.local.json .optio/setup.sh renovate.json \
+  renovate.json5 .renovaterc .renovaterc.json k8s/clusters/oracle-a1/agent-token-renewer/x.yaml \
+  k8s/applications/platform/optio/argocd-app.yaml k8s/applications/platform/optio/values.yaml \
+  scripts/optio/review-job-render.sh scripts/optio/review-bundle-render.sh \
   k8s/applications/platform/optio/networkpolicy.yaml k8s/applications/platform/optio/kustomization.yaml \
   k8s/infrastructure/security/optio-agents/pi-image.yaml k8s/infrastructure/security/agent-operator/scope.tsv \
   k8s/bootstrap/argocd-root/x.yaml k8s/infrastructure/auth/authentik/values.yaml \
@@ -119,7 +122,7 @@ for guard in scripts/optio/pr-gate.sh scripts/optio/pr-scope-check.sh scripts/op
 done
 
 # 1 ter. Verrou étroit (PLT-609) : chemins réservés avant le 02/12, désormais libres.
-for open_path in scripts/optio/dispatch.sh scripts/optio/triage.py scripts/optio/review-job-render.sh \
+for open_path in scripts/optio/dispatch.sh scripts/optio/triage.py scripts/optio/select-actions.sh \
   docs/operations/optio-intake.md docs/operations/optio-dispatch.md tests/harness/optio-pr-gate-test.sh \
   tests/fixtures/optio-select/x.json .claude/skills/x/SKILL.md .justfile scripts/plan/x.sh AGENTS.md CLAUDE.md \
   CODEOWNERS policy/baseline.tsv policies/x.yaml golden-paths/x.md docs/decisions.md \
