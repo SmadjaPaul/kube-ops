@@ -40,30 +40,40 @@ spec:
             - { name: OAUTH2_USER_CREATION, value: "1" }
             - { name: OAUTH2_GROUP_CLAIM, value: "groups" }
             - { name: OAUTH2_ADMIN_GROUP, value: "authentik-admins" }
-            # DISABLE_LOCAL_AUTH n'est pas pose : l'auth local reste la voie de secours tant que
-            # le premier login OIDC administrateur n'est pas prouve.
+            # DISABLE_LOCAL_AUTH n'est pas pose : Miniflux continue d'accepter l'authentification
+            # locale, mais aucun compte local n'existe (CREATE_ADMIN=0). Tant que PRD-151 n'a pas
+            # cree le client OIDC, aucune connexion n'est donc possible : l'OIDC est la seule voie
+            # d'entree, et l'auth locale n'est un secours que si un compte local est cree a la main.
             - name: DATABASE_URL
               valueFrom: { secretKeyRef: { name: miniflux-db, key: DATABASE_URL } }
             # Client OIDC optionnel : tant que PRD-151 n'a pas cree les cles Doppler, le Secret
             # miniflux-oidc n'existe pas. Sans `optional: true` le conteneur resterait en
             # CreateContainerConfigError ; Miniflux demarre malgre tout (il journalise l'echec
-            # d'initialisation OIDC et garde l'auth locale), le bouton OIDC reste absent.
+            # d'initialisation OIDC et laisse le formulaire de login local actif, mais sans
+            # compte local utilisable), le bouton OIDC reste absent.
             - name: OAUTH2_CLIENT_ID
               valueFrom: { secretKeyRef: { name: miniflux-oidc, key: OAUTH2_CLIENT_ID, optional: true } }
             - name: OAUTH2_CLIENT_SECRET
               valueFrom: { secretKeyRef: { name: miniflux-oidc, key: OAUTH2_CLIENT_SECRET, optional: true } }
           ports:
             - { name: http, containerPort: 8080 }
-          # La racine / sert la page de login (200) : sonde commune aux trois probes.
+          # Sondes natives de Miniflux 2.3.5 (internal/http/server/routes.go et
+          # internal/http/server/healthcheck.go, tag 2.3.5) :
+          #   - /healthz repond 200 sans toucher PostgreSQL (liveness, startup) ;
+          #   - /readyz repond 503 des que store.Ping() echoue (readiness).
+          # Sonder la racine / ne prouverait rien : elle sert la page de login et ne touche
+          # jamais la base, donc la readiness resterait verte avec une base injoignable. La
+          # liveness ne doit pas dependre de la base : un restart loop sur incident de base
+          # ne la repare pas.
           startupProbe:
-            httpGet: { path: /, port: http }
+            httpGet: { path: /healthz, port: http }
             periodSeconds: 5
             failureThreshold: 60
           readinessProbe:
-            httpGet: { path: /, port: http }
+            httpGet: { path: /readyz, port: http }
             periodSeconds: 10
           livenessProbe:
-            httpGet: { path: /, port: http }
+            httpGet: { path: /healthz, port: http }
             periodSeconds: 20
             failureThreshold: 3
           securityContext:

@@ -9,6 +9,9 @@ tests/harness/runtime-smoke-test.sh
 tests/harness/argo-terminate-stuck-sync-test.sh
 tests/harness/argo-orphan-contract-test.sh
 tests/harness/trilium-probe-test.sh
+# PRD-152 : les sondes de Miniflux visent ses points natifs (/readyz, /healthz), pas la
+# racine / qui ne touche jamais PostgreSQL.
+tests/harness/miniflux-probe-test.sh
 tests/harness/keda-scale-to-zero-contract-test.sh
 tests/harness/ma-jellyfin-patch-test.sh
 # PRD-125 : preuve des flux Music Assistant -> enceintes Chromecast / Android TV
