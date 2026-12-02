@@ -1,0 +1,9 @@
+# PLT-697: POC RHDH communautaire, jetable (retrait par une PR dédiée). Aucune route publique.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: rhdh-poc
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/warn: restricted

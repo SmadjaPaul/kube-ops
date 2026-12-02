@@ -1,0 +1,110 @@
+# PLT-697: sonde du POC (lecture seule). Elle lit le jeton MCP en tant que pod, ne l'affiche jamais,
+# exécute la suite de preuves toutes les 10 minutes et une charge légère toutes les 15 secondes
+# (catalogue, recherche, page TechDocs, MCP) pour la mesure mémoire. Preuves : kubectl-ro logs.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: rhdh-poc-prober
+  namespace: rhdh-poc
+data:
+  probe.sh: |
+    #!/bin/sh
+    B=http://rhdh-poc-developer-hub:7007
+    M=$B/api/mcp-actions/v1
+    A="Authorization: Bearer $MCP_TOKEN"
+    J="Content-Type: application/json"
+    S="Accept: application/json, text/event-stream"
+    code() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
+    body() { curl -s --max-time 60 "$@" | head -c "${LIMIT:-1500}"; echo; }
+    rpc() { printf '{"jsonrpc":"2.0","id":%s,"method":"%s","params":%s}' "$1" "$2" "$3"; }
+    call() { body -X POST -H "$A" -H "$J" -H "$S" "$M" -d "$(rpc 3 tools/call "{\"name\":\"$1\",\"arguments\":$2}")"; }
+    suite() {
+      echo "=== SUITE $(date -u +%FT%TZ)"
+      echo "T01 mcp sans jeton: $(code -X POST -H "$J" -H "$S" "$M" -d "$(rpc 1 tools/list '{}')")"
+      echo "T02 mcp jeton faux: $(code -X POST -H 'Authorization: Bearer faux' -H "$J" -H "$S" "$M" -d "$(rpc 1 tools/list '{}')")"
+      echo "T03 initialize:"; body -X POST -H "$A" -H "$J" -H "$S" "$M" -d "$(rpc 1 initialize '{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"rhdh-poc-prober","version":"1"}}')"
+      L=$(curl -s -X POST -H "$A" -H "$J" -H "$S" "$M" -d "$(rpc 2 tools/list '{}')")
+      echo "T04 tools/list noms: $(echo "$L" | grep -o '"name":"[^"]*"' | sort -u | tr '\n' ' ')"
+      Q=$(echo "$L" | grep -o '"name":"[^"]*query-catalog-entities"' | head -1 | cut -d'"' -f4)
+      R=$(echo "$L" | grep -o '"name":"[^"]*retrieve-techdocs-content"' | head -1 | cut -d'"' -f4)
+      V=$(echo "$L" | grep -o '"name":"[^"]*validate-entity"' | head -1 | cut -d'"' -f4)
+      echo "T05 call $Q (kind Component):"; LIMIT=2500 call "$Q" '{"kind":"Component"}'
+      echo "T06 call $R (fixture):"; LIMIT=2500 call "$R" '{"entityRef":"component:default/rhdh-poc-fixture"}'
+      echo "T07 call $V (AiResource):"; call "$V" '{"entity":"apiVersion: backstage.io/v1alpha1\nkind: AiResource\nmetadata:\n  name: t\nspec:\n  type: skill\n  lifecycle: production\n  owner: user:default/paul\n"}'
+      echo "T08 facettes kind:"; body -H "$A" "$B/api/catalog/entity-facets?facet=kind"
+      echo "T09 facettes spec.type:"; body -H "$A" "$B/api/catalog/entity-facets?facet=spec.type"
+      echo "T10 techdocs metadata:"; body -H "$A" "$B/api/techdocs/metadata/techdocs/default/component/rhdh-poc-fixture"
+      echo "T11 techdocs page: $(code -H "$A" "$B/api/techdocs/static/docs/default/component/rhdh-poc-fixture/index.html")"
+      echo "T12 recherche mot témoin:"; body -H "$A" "$B/api/search/query?term=quetzalcoatl-plt697"
+      echo "T13 scaffolder avec jeton agent: $(code -H "$A" "$B/api/scaffolder/v2/actions")"
+      echo "T14 catalogue sans jeton: $(code "$B/api/catalog/entities?limit=1")"
+      echo "T15 oidc start: $(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' "$B/api/auth/oidc/start?env=production&scope=openid" | sed 's/[?&]state=[^&]*//; s/[?&]nonce=[^&]*//')"
+      echo "T17 erreurs de refresh:"; LIMIT=1500 body -H "$A" "$B/api/catalog/entities?filter=kind=location&fields=metadata.name,status"
+      echo "=== FIN SUITE"
+    }
+    until [ "$(code $B/.backstage/health/v1/readiness)" = 200 ]; do sleep 10; done
+    n=0
+    while true; do
+      if [ $((n % 40)) -eq 0 ]; then suite; fi
+      code -H "$A" "$B/api/catalog/entities?limit=50" >/dev/null
+      code -H "$A" "$B/api/search/query?term=fixture" >/dev/null
+      code -H "$A" "$B/api/techdocs/static/docs/default/component/rhdh-poc-fixture/index.html" >/dev/null
+      code -X POST -H "$A" -H "$J" -H "$S" "$M" -d "$(rpc 9 tools/list '{}')" >/dev/null
+      n=$((n + 1)); sleep 15
+    done
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rhdh-poc-prober
+  namespace: rhdh-poc
+  labels: {app.kubernetes.io/name: rhdh-poc-prober}
+  annotations:
+    secret.reloader.stakater.com/reload: "rhdh-poc-mcp-token"
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: rhdh-poc-prober}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: rhdh-poc-prober}
+      annotations:
+        rhdh-poc/probe-revision: "1"
+    spec:
+      hostNetwork: false
+      hostPID: false
+      hostIPC: false
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 100
+        runAsGroup: 101
+        fsGroup: 101
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: prober
+          image: quay.io/curl/curl:8.17.0@sha256:f6710cb71617689b9e3522bde531a1a59f3d39e848be4cb450c9f87c5d15c3a5
+          command: ["sh", "/probe/probe.sh"]
+          envFrom:
+            - secretRef: {name: rhdh-poc-mcp-token}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          # Prête quand RHDH répond ; vivante tant que son script est lisible.
+          readinessProbe:
+            exec: {command: ["curl", "-sf", "-o", "/dev/null", "http://rhdh-poc-developer-hub:7007/.backstage/health/v1/liveness"]}
+            periodSeconds: 30
+            timeoutSeconds: 5
+          livenessProbe:
+            exec: {command: ["test", "-r", "/probe/probe.sh"]}
+            periodSeconds: 60
+          resources:
+            requests: {cpu: 10m, memory: 16Mi}
+            limits: {cpu: 200m, memory: 64Mi}
+          volumeMounts:
+            - {name: probe, mountPath: /probe, readOnly: true}
+      volumes:
+        - name: probe
+          configMap: {name: rhdh-poc-prober}
