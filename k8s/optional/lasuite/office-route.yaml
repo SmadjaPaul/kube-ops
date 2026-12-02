@@ -1,3 +1,17 @@
+# PRD-148 : route Collabora filtree. La route generale (catch-all "/") est
+# interdite : elle exposait la console d'administration, le websocket
+# d'administration et les metriques (docs/operations/personal-app-sso-review-2026-11.md).
+# Les chemins d'administration et de metriques cites par l'amont sont renvoyes
+# au service "trou noir" (aucun endpoint) : la Gateway repond 503, Collabora
+# n'est jamais sollicite. Seuls les chemins WOPI sont routes.
+apiVersion: v1
+kind: Service
+metadata:
+  name: lasuite-deny
+  namespace: lasuite
+spec:
+  ports: [{name: http, port: 80}]
+---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
@@ -7,5 +21,15 @@ spec:
   parentRefs: [{name: internal, namespace: gateway}]
   hostnames: [office.smadja.dev]
   rules:
-    - matches: [{path: {type: PathPrefix, value: /}}]
+    # 1. Chemins d'administration et de metriques (liste amont Collabora).
+    - matches:
+        - path: {type: Exact, value: /cool/getMetrics}
+        - path: {type: PathPrefix, value: /cool/adminws/}
+        - path: {type: PathPrefix, value: /browser/dist/admin/}
+      backendRefs: [{name: lasuite-deny, port: 80}]
+    # 2. Chemins WOPI : decouverte, edition, ressources et websocket de session.
+    - matches:
+        - path: {type: PathPrefix, value: /hosting/}
+        - path: {type: PathPrefix, value: /browser/}
+        - path: {type: PathPrefix, value: /cool/}
       backendRefs: [{name: personal-office, port: 9980}]
