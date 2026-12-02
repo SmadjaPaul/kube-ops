@@ -173,8 +173,8 @@ spec:
             OIDC_OP_AUTHORIZATION_ENDPOINT: https://auth.smadja.dev/application/o/authorize/
             OIDC_OP_TOKEN_ENDPOINT: https://auth.smadja.dev/application/o/token/
             OIDC_OP_USER_ENDPOINT: https://auth.smadja.dev/application/o/userinfo/
-            OIDC_OP_JWKS_ENDPOINT: https://auth.smadja.dev/application/o/lasuite-docs/jwks/
-            OIDC_OP_LOGOUT_ENDPOINT: https://auth.smadja.dev/application/o/lasuite-docs/end-session/
+            OIDC_OP_JWKS_ENDPOINT: https://auth.smadja.dev/application/o/lasuite-drive/jwks/
+            OIDC_OP_LOGOUT_ENDPOINT: https://auth.smadja.dev/application/o/lasuite-drive/end-session/
             OIDC_RP_CLIENT_ID:
               secretKeyRef:
                 name: lasuite-drive-runtime

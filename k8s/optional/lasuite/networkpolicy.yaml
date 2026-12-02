@@ -8,9 +8,12 @@ apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata: {name: lasuite-default-deny, namespace: lasuite}
 spec:
+  # Refus par defaut du namespace, dans les deux directions (les politiques par workload ajoutent leurs flux).
   endpointSelector: {}
-  ingress:
-    - {}
+  enableDefaultDeny: {ingress: true, egress: true}
+  egress:
+    - toEndpoints: [{matchLabels: {k8s:io.kubernetes.pod.namespace: kube-system, k8s:k8s-app: kube-dns}}]
+      toPorts: [{ports: [{port: "53", protocol: UDP}, {port: "53", protocol: TCP}]}]
 ---
 # Docs (impress) : backend 8000, frontend 8080, yhub 3002 (collaboration).
 apiVersion: cilium.io/v2
@@ -142,6 +145,12 @@ spec:
     - fromEndpoints:
         - matchLabels: {k8s:io.kubernetes.pod.namespace: monitoring}
       toPorts: [{ports: [{port: "9187", protocol: TCP}]}]
+  egress:
+    # Operateur CNPG (statut des instances) et replication entre instances.
+    - toEntities: [kube-apiserver]
+      toPorts: [{ports: [{port: "6443", protocol: TCP}]}]
+    - toEndpoints: [{matchLabels: {k8s:io.kubernetes.pod.namespace: lasuite, cnpg.io/cluster: lasuite-docs-db}}, {matchLabels: {k8s:io.kubernetes.pod.namespace: lasuite, cnpg.io/cluster: lasuite-yhub-db}}]
+      toPorts: [{ports: [{port: "5432", protocol: TCP}]}]
 ---
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
@@ -159,3 +168,8 @@ spec:
     - fromEndpoints:
         - matchLabels: {k8s:io.kubernetes.pod.namespace: monitoring}
       toPorts: [{ports: [{port: "9187", protocol: TCP}]}]
+  egress:
+    - toEntities: [kube-apiserver]
+      toPorts: [{ports: [{port: "6443", protocol: TCP}]}]
+    - toEndpoints: [{matchLabels: {k8s:io.kubernetes.pod.namespace: lasuite, cnpg.io/cluster: lasuite-drive-db}}]
+      toPorts: [{ports: [{port: "5432", protocol: TCP}]}]

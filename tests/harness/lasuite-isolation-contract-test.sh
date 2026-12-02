@@ -41,6 +41,8 @@ for app in docs drive; do
   [ "$(grep -c 'client_secret:' "$bp")" = 1 ] || fail "$app : un seul client_secret"
   grep -Fq 'matching_mode: strict' "$bp" || fail "$app : redirect URI strict"
   if grep -Eq 'url: .*\*' "$bp"; then fail "$app : redirect URI joker"; fi
+  # Cote La Suite, les endpoints OIDC pointent la meme application Authentik (JWKS, fin de session).
+  [ "$(grep -c "application/o/lasuite-$app/" "$apps")" = 2 ] || fail "$app : endpoints OIDC de l'application Authentik lasuite-$app"
 done
 
 # --------------------------------------------------------------- refus inter-user
@@ -84,6 +86,12 @@ netpol="$root/networkpolicy.yaml"
 if grep -Fq 'kind: NetworkPolicy' "$netpol"; then fail "jamais de NetworkPolicy standard"; fi
 grep -Fq 'kind: CiliumNetworkPolicy' "$netpol" || fail "CiliumNetworkPolicy v2"
 grep -Fq 'name: lasuite-default-deny' "$netpol" || fail "default deny du namespace absent"
+# Une regle vide est un allow-all Cilium ("- {}") : elle annule le refus par defaut.
+[ "$(yq -r ea '[.spec.ingress[]?, .spec.egress[]?] | map(select(length == 0)) | length' "$netpol" | awk '{s+=$1} END {print s+0}')" = 0 ] || fail "regle de politique vide (- {}) : allow-all Cilium"
+# Chaque politique declare ses deux directions ; le default deny refuse l'entree.
+sansEgress=$(yq -r ea 'select(.kind == "CiliumNetworkPolicy") | select(((.spec.egress // []) | length) == 0) | .metadata.name' "$netpol" | grep -v -e '^null$' -e '^---$' || true)
+[ -z "$sansEgress" ] || fail "politique sans section egress : $sansEgress"
+[ "$(val 'select(.metadata.name == "lasuite-default-deny") | .spec.enableDefaultDeny.ingress' "$netpol")" = "true" ] || fail "default deny du namespace : refus d'entree absent"
 if grep -Eq 'toEntities: *\[world\]|toCIDR: ' "$netpol"; then fail "egress vers le monde interdit"; fi
 # Les seuls reseaux autorises en sortie : la VIP de la Gateway interne et le
 # port Redis, dont l'adresse (REDIS_URL) n'est pas dans Git.
