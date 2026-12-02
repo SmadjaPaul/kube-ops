@@ -1,0 +1,180 @@
+import { test, expect, BrowserContext } from '@playwright/test';
+import { createHash } from 'node:crypto';
+import {
+  URLs,
+  attachClassification,
+  maybeAuthenticateAtAuthentik,
+  qaCredentials,
+  secondaryCredentials,
+} from './support';
+
+/**
+ * PRD-149: WOPI integration scenarios for the dormant La Suite base. Drive is the
+ * WOPI host (CheckFileInfo, GetFile, PutFile), Collabora the WOPI client (the
+ * editor). The scenarios only run against an explicitly configured disposable
+ * target: without DRIVE_URL and OFFICE_URL they are skipped, never production.
+ */
+
+const drive = URLs.drive;
+const office = URLs.office;
+
+type Credentials = { username: string; password: string };
+
+async function login(context: BrowserContext, credentials: Credentials) {
+  const page = await context.newPage();
+  await page.goto(drive, { waitUntil: 'domcontentloaded' });
+  const signIn = /sign in|log in|login|sso|oidc|authentik/i;
+  const entry = page
+    .getByRole('button', { name: signIn })
+    .or(page.getByRole('link', { name: signIn }))
+    .first();
+  if (await entry.isVisible().catch(() => false)) await entry.click();
+  await page.waitForLoadState('domcontentloaded');
+  await maybeAuthenticateAtAuthentik(page, credentials);
+  await page.waitForURL((url) => url.hostname === new URL(drive).hostname, { timeout: 30_000 });
+}
+
+async function uploadProbe(context: BrowserContext) {
+  const content = Buffer.from('PRD-149 WOPI probe\n');
+  const created = await context.request.post(`${drive}/api/v1.0/items/`, {
+    data: { type: 'file', title: 'wopi-prd149.txt', size: content.length },
+  });
+  expect(created.status(), 'WOPI_ITEM_CREATED').toBe(201);
+  const item = await created.json();
+  expect(item.id, 'WOPI_ITEM_ID').toBeTruthy();
+  expect(typeof item.policy, 'WOPI_UPLOAD_POLICY').toBe('string');
+  const put = await context.request.put(item.policy, { data: content });
+  expect(put.ok(), 'WOPI_UPLOAD_PUT').toBeTruthy();
+  const ended = await context.request.post(`${drive}/api/v1.0/items/${item.id}/upload-ended/`);
+  expect(ended.status(), 'WOPI_UPLOAD_ENDED').toBe(200);
+  return { id: item.id as string, content };
+}
+
+async function wopiToken(context: BrowserContext, itemId: string) {
+  const res = await context.request.get(`${drive}/api/v1.0/items/${itemId}/wopi/`);
+  expect(res.status(), 'WOPI_SESSION_HTTP').toBe(200);
+  const body = await res.json();
+  expect(body.access_token, 'WOPI_ACCESS_TOKEN').toBeTruthy();
+  return body.access_token as string;
+}
+
+test.describe('La Suite WOPI Collabora', () => {
+  test.skip(!drive || !office, 'Disposable target not configured (DRIVE_URL, OFFICE_URL)');
+
+  // La classification d'echec reprend l'identifiant du scenario (premier mot du titre).
+  test.afterEach(async ({}, testInfo) => {
+    if (testInfo.status !== testInfo.expectedStatus) {
+      await attachClassification(testInfo, `${testInfo.title.split(' ')[0]}_FAILED`);
+    }
+  });
+
+  test('WOPI_ADMIN_ENDPOINTS the admin console and the metrics are denied', async ({ context }) => {
+    // The WOPI discovery is public: Drive (the WOPI host) reads it to learn where
+    // the editor is launched.
+    const discovery = await context.request.get(`${office}/hosting/discovery`);
+    expect(discovery.status(), 'WOPI_DISCOVERY_HTTP').toBe(200);
+    expect(await discovery.text(), 'WOPI_DISCOVERY_EDIT_ACTION').toContain('name="edit"');
+
+    // The admin console and the metrics must not answer without credentials.
+    for (const path of ['/cool/adminws', '/cool/getMetrics']) {
+      const res = await context.request.get(`${office}${path}`);
+      expect(res.ok(), `WOPI_ADMIN_DENIED ${path}`).toBeFalsy();
+    }
+
+    // PRD-148: the office route sends the admin paths to a sink service, so
+    // valid Collabora admin credentials must not open them through the Gateway.
+    const username = process.env.WOPI_ADMIN_USERNAME ?? '';
+    const password = process.env.WOPI_ADMIN_PASSWORD ?? '';
+    test.skip(!username || !password, 'Collabora admin credentials not provided');
+    const basic = Buffer.from(`${username}:${password}`).toString('base64');
+    const admin = await context.request.get(`${office}/cool/adminws`, {
+      headers: { Authorization: `Basic ${basic}` },
+    });
+    expect(admin.ok(), 'WOPI_ADMIN_DENIED_WITH_CREDENTIALS').toBeFalsy();
+  });
+
+  test('WOPI_UPLOAD a document is uploaded and acknowledged', async ({ context }) => {
+    await login(context, qaCredentials());
+    const probe = await uploadProbe(context);
+
+    const item = await context.request.get(`${drive}/api/v1.0/items/${probe.id}/`);
+    expect(item.status(), 'WOPI_UPLOAD_ITEM_READ').toBe(200);
+    const body = await item.json();
+    expect(body.upload_state, 'WOPI_UPLOAD_STATE').not.toBe('pending');
+    expect(body.size, 'WOPI_UPLOAD_SIZE').toBe(probe.content.length);
+  });
+
+  test('WOPI_EDIT the document round-trips through the WOPI host API', async ({ context }) => {
+    await login(context, qaCredentials());
+    const probe = await uploadProbe(context);
+    const headers = { Authorization: `Bearer ${await wopiToken(context, probe.id)}` };
+
+    const info = await context.request.get(`${drive}/api/v1.0/wopi/files/${probe.id}/`, { headers });
+    expect(info.status(), 'WOPI_CHECK_FILE_INFO').toBe(200);
+    expect((await info.json()).Size, 'WOPI_FILE_SIZE').toBe(probe.content.length);
+
+    const got = await context.request.get(`${drive}/api/v1.0/wopi/files/${probe.id}/contents`, { headers });
+    expect(got.status(), 'WOPI_GET_FILE').toBe(200);
+    expect(await got.text(), 'WOPI_GET_FILE_CONTENT').toBe(probe.content.toString());
+
+    // Edit: PutFile over the WOPI host API, then read the new content back.
+    const edited = Buffer.from('PRD-149 WOPI edit probe\n');
+    const put = await context.request.post(`${drive}/api/v1.0/wopi/files/${probe.id}/contents`, {
+      headers: { ...headers, 'X-WOPI-Override': 'PUT' },
+      data: edited,
+    });
+    expect(put.status(), 'WOPI_PUT_FILE').toBeLessThan(300);
+
+    const after = await context.request.get(`${drive}/api/v1.0/wopi/files/${probe.id}/contents`, { headers });
+    expect(await after.text(), 'WOPI_EDIT_CONTENT').toBe(edited.toString());
+  });
+
+  test('WOPI_SHARE a second user reads the shared document', async ({ browser, context }) => {
+    const guest = await browser.newContext();
+    try {
+      await login(context, qaCredentials());
+      await login(guest, secondaryCredentials());
+      const probe = await uploadProbe(context);
+
+      const me = await guest.request.get(`${drive}/api/v1.0/users/me/`);
+      expect(me.status(), 'WOPI_SHARE_GUEST_IDENTITY').toBe(200);
+      const guestId = (await me.json()).id;
+      expect(guestId, 'WOPI_SHARE_GUEST_ID').toBeTruthy();
+
+      // Before the share the guest does not see the document.
+      const before = await guest.request.get(`${drive}/api/v1.0/items/${probe.id}/`);
+      expect([403, 404], 'WOPI_SHARE_DENIED_BEFORE').toContain(before.status());
+
+      const share = await context.request.post(`${drive}/api/v1.0/items/${probe.id}/accesses/`, {
+        data: { user_id: guestId, role: 'editor' },
+      });
+      expect([200, 201], 'WOPI_SHARE_GRANTED').toContain(share.status());
+
+      // After the share the guest reads it and opens its own WOPI session.
+      const after = await guest.request.get(`${drive}/api/v1.0/items/${probe.id}/`);
+      expect(after.status(), 'WOPI_SHARE_READ').toBe(200);
+      const session = await guest.request.get(`${drive}/api/v1.0/items/${probe.id}/wopi/`);
+      expect(session.status(), 'WOPI_SHARE_WOPI_SESSION').toBe(200);
+    } finally {
+      await guest.close();
+    }
+  });
+
+  test('WOPI_RESTORE the restored document is readable through the WOPI path', async ({ context }) => {
+    const restoredId = process.env.WOPI_TEST_RESTORE_ITEM_ID ?? '';
+    const restoredSha = process.env.WOPI_TEST_RESTORE_SHA256 ?? '';
+    test.skip(
+      !restoredId || !restoredSha,
+      'Restored document not provided (WOPI_TEST_RESTORE_ITEM_ID, WOPI_TEST_RESTORE_SHA256)',
+    );
+
+    await login(context, qaCredentials());
+    const headers = { Authorization: `Bearer ${await wopiToken(context, restoredId)}` };
+    const got = await context.request.get(`${drive}/api/v1.0/wopi/files/${restoredId}/contents`, {
+      headers,
+    });
+    expect(got.status(), 'WOPI_RESTORE_GET_FILE').toBe(200);
+    const digest = createHash('sha256').update(await got.body()).digest('hex');
+    expect(digest, 'WOPI_RESTORE_SHA256').toBe(restoredSha);
+  });
+});

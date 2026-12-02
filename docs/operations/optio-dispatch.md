@@ -232,8 +232,8 @@ un quota vide. Le dispatch déduit l'état du quota de `GET /api/tasks`, sans ap
 réseau de plus.
 
 **Signal** : une tâche `failed` dont `errorMessage` contient `usage limit` ou `rejected (429)` avant `Agent stderr`,
-ou la cause du runner Pi `rate_limited: gateway 429` (PLT-680), en tête du message ou au début de sa dernière ligne non
-vide (événement `pi_runner_error` du runner). La même chaîne ailleurs dans stderr ne compte pas. La date est
+ou la cause du runner Pi `rate_limited: gateway 429` (PLT-680) ou `quota_exhausted:` (PLT-671, agent-harness#170),
+en tête du message ou au début de sa dernière ligne non vide (événement `pi_runner_error` du runner). La même chaîne ailleurs dans stderr ne compte pas. La date est
 `completedAt` (repli `updatedAt`). La plus récente compte.
 
 | Âge du dernier échec | Effet |
@@ -243,8 +243,18 @@ vide (événement `pi_runner_error` du runner). La même chaîne ailleurs dans s
 | 30 min à 6 h, et un agent lancé après l'échec a abouti ou tourne depuis 15 min | normal |
 | plus de 6 h, aucun échec, ou état illisible | normal |
 
+**Par réserve (PLT-659)** : la garde est calculée et appliquée séparément pour chaque réserve de quota.
+`abonnement` : tâches Claude Code Sonnet ou Opus (labels `agent:claude`, `agent:opus`, owner `workspace`).
+`passerelle` : tout le reste, MiniMax `text/strong` de Claude Code et Pi, qui passent par la même passerelle et le
+même fournisseur. Un échec de quota ne retient que les lancements de sa réserve (essai compris) : un abonnement vide
+ne bloque plus les tickets MiniMax (constaté après kube-ops#2342), et inversement. Les tickets d'un abonnement fermé
+ne sont pas donnés au sélecteur (ils ne prennent pas les places des autres) ; les autres lancements d'une réserve
+au plafond sont écartés après le plan, dans l'ordre d'écriture. Aucun lancement ne change de réserve : jamais vers
+MiniMax, jamais vers une clé payante.
+
 Annulations, clôtures, verdicts et commentaires Linear continuent. L'action écartée apparaît dans `skipped` avec
-`id` `quota` ; la raison est aussi écrite sur stderr. Le code de retour ne change pas.
+`id` `quota` (raison préfixée par la réserve) et, pour chaque lancement retiré, son nom et la raison
+« quota <réserve> : … » ; la raison est aussi écrite sur stderr. Le code de retour ne change pas.
 
 **La file ne reste pas bloquée** : un échec est oublié après 6 h (la fenêtre du forfait est de 5 h) ; une date
 illisible ou située plus de 5 min dans le futur est ignorée ; si le calcul échoue, la garde est sautée.
@@ -280,6 +290,10 @@ lus ni retenus. La garde ne couvre ni les tâches créées à la main ni le tria
    par Optio est comptée et n'arrête pas les suivantes. Si le nom
    `[IDENTIFIANT]`, `[REVUE PR-N <sha8>]` ou `[CORRIGE PR-N k]` existe déjà, le script s'abstient et
    l'écarte avec la raison.
+   Une revue, une correction ou une reprise relit aussi l'état en direct de sa PR
+   (`GET /api/pull-requests/status`) juste avant sa création : PR fermée ou mergée entre la lecture du passage
+   et la création, aucune tâche (PLT-659, `[CORRIGE PR-2324 1]` créée une minute après le merge). Une lecture
+   impossible ne retient rien.
 6. **Les reprises** — une tâche de ticket échouée sans PR est reprise, quel que soit son dépôt. Le ticket doit
    encore être à travailler (requête Linear `OptioRetry`) : non assigné, sans `Needs-operator`, `Différé` ni
    `attend:*`, sans bloqueur ouvert ; tâche de code avec `wip:optio` et état à faire ou « In Progress » ;
@@ -309,11 +323,17 @@ lus ni retenus. La garde ne couvre ni les tâches créées à la main ni le tria
    au lieu d'AUTRE-DEPOT (ou REPRISE). Le fichier est lu quand `--instructions` le donne,
    sinon téléchargé depuis `main` par `raw.githubusercontent.com` (hors quota de l'API GitHub) ; il n'est
    téléchargé que s'il y a au moins une création à faire.
-8. **Le modèle** — `text/strong`, ou `code/frontier` si le ticket porte le label `agent:opus`.
-   PLT-607 : une tâche `code/frontier` porte `credential: secret:<OPTIO_FRONTIER_CREDENTIAL_ID>`, la clé
-   `optio-frontier` de la passerelle (UUID de la ligne privée `ANTHROPIC_API_KEY` journalisé par
-   `optio-secret-sync`, pas sa valeur). Sans UUID valide, le ticket attend (`skipped`, aucune création) :
-   la clé `optio` n'admet plus `code/frontier` (docs/operations/optio-gateway.md).
+8. **Le modèle et le propriétaire** — par défaut `text/strong` (MiniMax par la passerelle), tâche de Paul
+   (`owner: me`). PLT-607 : le label `agent:claude` donne Sonnet, le label `agent:opus` donne Opus, sur
+   l'**abonnement Claude** : tâche de l'organisation (`owner: workspace`), `claudeModel` `sonnet` ou `opus`,
+   fenêtre `200k`, sans credential. Une tâche de l'organisation ne reçoit ni la connexion privée de la
+   passerelle ni les secrets de Paul ; Optio y injecte `CLAUDE_CODE_OAUTH_TOKEN` (`CLAUDE_AUTH_MODE` global
+   `oauth-token`, prouvé au RUNTIME le 02/12 : jeton présent, `ANTHROPIC_API_KEY` absent du processus
+   Claude Code). Ces labels gardent Claude Code même sur un dépôt admis sur Pi. Les tâches Pi restent
+   `owner: me` (credential Pi privé, sinon `invalid_gateway_binding`). Quota d'abonnement épuisé : Claude
+   Code échoue sur `usage limit` / 429, la garde quota retient alors toute création, puis la reprise suit le
+   délai du forfait ; aucun repli vers une clé payante. Une ancienne tâche `code/frontier` (clé payante
+   `optio-frontier`) n'est jamais reprise ; `OPTIO_FRONTIER_CREDENTIAL_ID` n'est plus lu.
 9. **Le compte rendu** — la dernière ligne est un JSON : `{"tickets_read":n,"created":n,"reviews":n,
    "fixes":n,"retried":n,"cancelled":n,"skipped":n,"errors":n,"resumed":n,"closed":n,"notices":n}`. Une erreur d'API donne un code de retour non
    nul et n'est jamais passée en silence : le compte rendu des actions est alors affiché avec `errors` à 1.
@@ -333,8 +353,13 @@ enregistré, une PR dont le titre porte `(IDENTIFIANT)` ou `[IDENTIFIANT]`, cré
   donne un commentaire sur le ticket (« PR prête, merge attendu »). De même (PLT-603) pour une PR verte d'un
   autre dépôt dont la description porte une ligne « Merge réservé à Paul : … » : les consignes AUTRE-DEPOT et
   REPRISE la demandent pour toute exception de merge. Le diff d'un dépôt privé n'est pas lu : sans cette ligne,
-  la reprise part comme avant. Un échec de CI, un conflit ou une demande de changement (`reviewStatus` de l'API Optio)
-  est toujours repris, dépôts sans merge compris, dans la limite des 3 reprises.
+  la reprise part comme avant. Un conflit ou une demande de changement (`reviewStatus` de l'API Optio) est toujours
+  repris, dépôts sans merge compris, dans la limite des 3 reprises. Un échec de CI aussi, sauf sur une PR réservée
+  (PLT-659) : ses check-runs sont lus sur GitHub (`TRIAGE_GITHUB_READ_TOKEN` s'il est valide, sinon sans jeton pour un
+  dépôt public). Seule une porte d'approbation de Paul en échec (`policy-check` sans label `humain-approuve`,
+  `pr-scope-check`) : aucune reprise, avis « merge attendu » qui le dit. Un autre check rouge : reprise. Checks
+  illisibles (dépôt privé sans jeton, le cas du Job actuel) : aucune reprise, l'avis le dit. Avant, agent-harness#154,
+  #116, homelab-infra#868, #858 recevaient 3 reprises chacune pendant qu'elles attendaient Paul.
 * Brouillon d'un autre dépôt : repris seulement sur une demande de changement d'un autre que Paul (auteurs lus par
   `GET /api/pr-inbox`). Refus écrit en commentaire : lu sur les dépôts publics (`terraform-provider-*`, anonyme) pour
   une PR verte réservée ; l'API Optio ne rend pas le texte des commentaires, donc sur un dépôt privé il n'est pas
@@ -370,6 +395,28 @@ triage, qui relit la PR sur GitHub ([optio-triage.md](optio-triage.md)). Il n'é
 tâche (branche `optio/task-<id>` du même dépôt, auteur `homelab-optio-factory[bot]`) ; sinon, ou si la PR est
 illisible, le ticket reste ouvert avec `wip:optio` et la clôture est un geste humain. Si l'écriture Linear échoue,
 la tâche n'est pas annulée.
+
+## Revues, corrections et reprises « sans PR » puis annulées (PLT-659)
+
+Constat (72 h au 02/12) : environ 50 tâches réussies (`[REPRISE ...]`, `[CORRIGE PR-N k]`, `[REVUE PR-N sha]`)
+finissent en `needs_attention` avec « Agent completed successfully but did not open a pull request », puis
+passent à `cancelled` (exemple : `[REVUE PR-2325 9ba9f01b]` a mergé kube-ops#2325 à 11:23:46, `needs_attention`
+à 11:24:48, annulée par le passage de 11:30).
+
+Cause exacte (Optio 0.26.9, `apps/api/src/workers/task-worker.ts`, `shouldEscalateNoPr`) : toute tâche de dépôt
+de type `coding` qui finit en succès sans PR nouvellement détectée passe `running -> needs_attention`
+(déclencheur `completed_without_pr`). Seules les tâches `taskType: "review"` (sous-tâches internes d'Optio) y
+échappent. `then: exits` ne change rien : c'est `autoResume: false`, déjà posé par le dispatch. Optio n'a aucune
+transition `needs_attention -> completed` : la seule sortie est l'annulation. Le dispatch annule donc ces
+tâches sans objet au passage suivant (étape 4 ci-dessus, `requires_state: needs_attention`) ; elles ne prennent
+aucune place (`needs_attention` n'est pas compté). Le délai de 20 min à 2 h 30 mesuré est la durée de la tâche
+elle-même, pas un retard du dispatch (`createdAt` -> annulation).
+
+Aucun contournement par la forme de la tâche n'est sûr : sans `repoUrl`, l'agent n'a plus le jeton GitHub du
+dépôt ; `taskType: "review"` change l'isolation et rattache le résultat à une tâche parente. L'état `cancelled`
+de ces tâches n'est donc pas un échec : le bilan doit les lire comme des rôles finis (le `resultSummary` reste
+lisible). Correctif durable : en amont, dans Optio (`shouldEscalateNoPr` sans escalade pour une tâche qui n'attend
+pas de PR).
 
 ## Ticket en cours dès la tâche (PLT-584)
 
@@ -505,7 +552,7 @@ script n'écrit pas sur GitHub.
 
 `tests/harness/optio-dispatch-test.sh` (hors réseau : un faux `curl` sert des fixtures locales, dans
 `tests/fixtures/optio-dispatch/`). Les cas couvrent : file vide, un ticket (une création en `--apply`, aucune
-sans), label `agent:opus` (modèle `code/frontier`), ticket assigné (aucun travail), second passage sans
+sans), labels `agent:opus` et `agent:claude` (abonnement Claude, `owner: workspace`), ticket assigné (aucun travail), second passage sans
 doublon, PR fermée ou mergée (aucune revue, aucune correction, annulation des travaux encore actifs), nouvelle
 tête de PR (nouvelle revue), tâche échouée (une reprise, puis le plafond), état de la tâche changé entre deux
 lectures, erreur d'API (code de retour non nul, erreur comptée dans le compte rendu), consignes recopiées,

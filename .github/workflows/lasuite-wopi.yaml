@@ -1,0 +1,81 @@
+name: La Suite WOPI scenarios
+
+# PRD-149 : execution des scenarios d'integration WOPI Collabora. Cible jetable
+# uniquement (preview, Gateway interne), jamais l'hote de production : les URL
+# viennent des entrees du dispatch manuel (drive_url, office_url) ou des variables
+# du depot, sans valeur par defaut. Sans cible, le job est ignore : il ne pretend
+# jamais un PASS. Le contrat statique du cablage WOPI est joue par la CI v1-contract.
+
+on:
+  pull_request:
+    paths:
+      - 'tests/e2e/specs/lasuite-wopi.spec.ts'
+      - 'tests/e2e/specs/support.ts'
+      - 'k8s/optional/lasuite/**'
+      - '.github/workflows/lasuite-wopi.yaml'
+  workflow_dispatch:
+    inputs:
+      drive_url:
+        required: true
+        type: string
+      office_url:
+        required: true
+        type: string
+      restore_item_id:
+        required: false
+        default: ''
+        type: string
+      restore_sha256:
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  scenarios:
+    name: lasuite-wopi-scenarios
+    runs-on: kube-ops-pr-ci-arc
+    if: ${{ (inputs.drive_url != '') || (vars.LASUITE_WOPI_DRIVE_URL != '') }}
+    env:
+      DRIVE_URL: ${{ inputs.drive_url || vars.LASUITE_WOPI_DRIVE_URL }}
+      OFFICE_URL: ${{ inputs.office_url || vars.LASUITE_WOPI_OFFICE_URL }}
+      WOPI_TEST_RESTORE_ITEM_ID: ${{ inputs.restore_item_id }}
+      WOPI_TEST_RESTORE_SHA256: ${{ inputs.restore_sha256 }}
+      E2E_USERNAME: ${{ vars.LASUITE_WOPI_E2E_USERNAME || 'e2e-user' }}
+      E2E_USER_B_USERNAME: ${{ vars.LASUITE_WOPI_E2E_USER_B_USERNAME || 'e2e-user-secondary' }}
+      E2E_PASSWORD: ${{ secrets.E2E_PASSWORD }}
+      E2E_USER_B_PASSWORD: ${{ secrets.E2E_USER_B_PASSWORD }}
+      WOPI_ADMIN_USERNAME: ${{ secrets.WOPI_ADMIN_USERNAME }}
+      WOPI_ADMIN_PASSWORD: ${{ secrets.WOPI_ADMIN_PASSWORD }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '26.13.1'
+      - name: Install the pinned Playwright package and Chromium
+        working-directory: tests/e2e
+        run: |
+          npm install --ignore-scripts --no-audit --no-fund
+          npx playwright install chromium
+      - name: Check the disposable target and the credentials
+        run: |
+          for name in DRIVE_URL OFFICE_URL E2E_PASSWORD E2E_USER_B_PASSWORD; do
+            [ -n "${!name}" ] || { echo "::error::variable absente : $name"; exit 2; }
+          done
+      - name: Run the WOPI scenarios
+        working-directory: tests/e2e
+        run: npx playwright test lasuite-wopi.spec.ts
+      - name: Publish the JUnit report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lasuite-wopi-junit
+          path: tests/e2e/test-results/junit.xml

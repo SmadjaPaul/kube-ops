@@ -58,6 +58,7 @@ tests/harness/agent-e2e-run-test.sh
 tests/agent-guard/kubectl-ro-session-test.sh
 tests/agent-guard/agent-memory-entry-test.sh
 tests/harness/dns-exact-resolver-contract-test.sh
+tests/harness/dns-exact-resolver-routes-test.sh
 tests/harness/app-test-contract-test.sh
 tests/harness/eso-generated-secrets-contract-test.sh
 tests/harness/verify-revision-test.sh
@@ -83,6 +84,8 @@ tests/harness/ma-reconcile-test.sh
 tests/harness/ha-agent-mcp-smoke-test.sh
 tests/harness/ha-agent-mcp-smoke-render-test.sh
 tests/harness/ha-restore-drill-test.sh
+# Drill Velero isole (refus d'ecraser la source) et contrat du drill Authentik.
+tests/harness/velero-restore-drill-test.sh
 tests/harness/incident-sentinel-rbac-test.sh
 tests/harness/arc-runners-no-talos-egress-test.sh
 tests/harness/velero-skipped-volumes-alert-test.sh
@@ -144,3 +147,7 @@ tests/harness/kro-each-ns-test.sh
 tests/harness/factory-cost-report-test.sh
 # PRD-148 : cloisonnement multi-utilisateur de l'espace La Suite (OIDC, refus inter-user, routes privees, endpoints admin, NetworkPolicies, limites).
 tests/harness/lasuite-isolation-contract-test.sh
+
+# PRD-149 : contrat du cablage WOPI Collabora de la base dormante La Suite ;
+# la porte locale le joue comme la CI.
+tests/harness/lasuite-wopi-contract-test.sh
