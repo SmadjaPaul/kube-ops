@@ -188,3 +188,14 @@ entries:
       path: users/internal
       is_active: true
       groups: [!KeyOf family]
+  - model: authentik_core.user
+    state: created
+    identifiers: {username: jocelyne.lechaplais}
+    attrs:
+      username: jocelyne.lechaplais
+      name: Jocelyne Lechaplais
+      email: jocelyne@smadja.dev
+      type: internal
+      path: users/internal
+      is_active: true
+      groups: [!KeyOf family]

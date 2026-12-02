@@ -13,7 +13,7 @@ Les comptes humains déclarés dans Git sont dans `k8s/infrastructure/auth/authe
 
 | Compte | Groupe |
 |---|---|
-| `corinne.smadja`, `philippe.smadja`, `theo.smadja`, `manon.smadja` | `family` |
+| `corinne.smadja`, `philippe.smadja`, `theo.smadja`, `manon.smadja`, `jocelyne.lechaplais` | `family` |
 
 ## Lien de définition du mot de passe
 
