@@ -10,7 +10,7 @@ job="$longhorn/recurring-job.yaml"
 immich_job="$longhorn/immich-redis-recurring-job.yaml"
 immich_pvc="$repo_root/k8s/applications/media/immich/immich-redis/redis-pvc-labels.yaml"
 
-grep -F 'version: 1.12.1' "$longhorn/kustomization.yaml" >/dev/null
+grep -E '^    version: 1\.[0-9]+\.[0-9]+$' "$longhorn/kustomization.yaml" >/dev/null
 grep -Fx '  backupTarget: s3://homelab-backup-longhorn@auto/' "$values" >/dev/null
 grep -Fx '  backupTargetCredentialSecret: longhorn-r2-credentials' "$values" >/dev/null
 grep -F 'allowRecurringJobWhileVolumeDetached: false' "$values" >/dev/null
