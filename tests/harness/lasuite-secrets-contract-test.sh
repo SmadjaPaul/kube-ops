@@ -92,7 +92,7 @@ while IFS='|' read -r path expected; do
 done <<'FIELDS'
 .spec.template.spec.containers[0].resources.requests.cpu|50m
 .spec.template.spec.containers[0].resources.requests.memory|128Mi
-.spec.template.spec.containers[0].resources.limits.cpu|500m
+.spec.template.spec.containers[0].resources.limits.cpu|1
 .spec.template.spec.containers[0].resources.limits.memory|512Mi
 .spec.template.spec.volumes[0].emptyDir.sizeLimit|256Mi
 .spec.template.spec.containers[0].image|valkey/valkey:9.2.0-alpine@sha256:c8e2d17498838af5d91e12eb7c11220b3434a7b7131a333e3af52ad5e0b80882
@@ -102,6 +102,10 @@ done <<'FIELDS'
 .spec.template.spec.securityContext.runAsNonRoot|true
 FIELDS
 eq 'select(.kind == "Service" and .metadata.name == "lasuite-valkey") | .spec.ports[0].port' 6379 valkey_service_port
+# Le scan semgrep de la CI refuse une limite CPU fractionnaire dans un fichier nouveau.
+if yval '.. | select(has("limits")) | .limits.cpu' "$rendered" | grep -qE '^[0-9]{1,3}m$'; then
+  fail "reason=fractional_cpu_limit"
+fi
 grep -qx '  - valkey.yaml' "$app_dir/kustomization.yaml" || fail "reason=valkey_not_rendered"
 grep -qx '  - backup.yaml' "$app_dir/kustomization.yaml" || fail "reason=backup_not_rendered"
 

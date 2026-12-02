@@ -2,7 +2,7 @@
 
 La Suite (`k8s/optional/lasuite`, namespace `lasuite`) est un candidat dormant : aucun
 ApplicationSet ne l'importe, donc aucun changement runtime. Ce document cartographie ses
-secrets (noms seulement) et nomme le contrôle de présence associé.
+secrets (noms seulement) et nomme le contrôle de présence.
 
 ## Cartographie des 18 clés Doppler
 
@@ -45,7 +45,7 @@ bash scripts/doppler-presence-check.sh          # infrastructure/prd
 
 Codes de retour : 0 toutes les clés présentes, 1 au moins une absente, 2 cartographie
 illisible ou Doppler injoignable. Aucun relevé n'est versionné : le pod d'agent n'a pas
-d'accès Doppler.
+d'accès Doppler à ce jour.
 
 ## Qualification CNPG et Valkey
 
@@ -55,12 +55,12 @@ Trois clusters CNPG (`databases.yaml`) archivent leurs WAL vers l'ObjectStore
 l'archive barman, avec les identifiants en lecture seule (`R2_CNPG_RESTORE_RO_ACCESS_KEY_ID`,
 `R2_CNPG_RESTORE_RO_SECRET_ACCESS_KEY`), dans un cluster jetable, comme
 `docs/operations/pg-shared-app-restore-drill.md`. Le cache Valkey (`valkey.yaml`) est sans
-persistance : `requests` 50m/128Mi, `limits` 500m/512Mi, `emptyDir` borné à 256 Mio.
+persistance : `requests` 50m/128Mi, `limits` 1 CPU/512Mi, `emptyDir` borné à 256 Mio
+(limites CPU en cœur entier : semgrep refuse en CI une limite fractionnaire).
 
 ## Reste
 
-- Relevé Doppler (présence des 18 clés) : preuve runtime,
-  `bash scripts/doppler-presence-check.sh`.
+- Relevé Doppler (présence des 18 clés) : preuve runtime, `bash scripts/doppler-presence-check.sh`.
 - Restauration CNPG prouvée : preuve runtime, `barman-cloud` vers un cluster jetable.
 - Broker Celery persistant et défaut-deny Cilium du namespace `lasuite` (aucune
   `CiliumNetworkPolicy` aujourd'hui, ni Valkey ni CNPG) : hors PRD-146.
