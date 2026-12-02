@@ -81,6 +81,8 @@ test.describe('La Suite WOPI Collabora', () => {
       expect(res.ok(), `WOPI_ADMIN_DENIED ${path}`).toBeFalsy();
     }
 
+    // PRD-148: the office route sends the admin paths to a sink service, so
+    // valid Collabora admin credentials must not open them through the Gateway.
     const username = process.env.WOPI_ADMIN_USERNAME ?? '';
     const password = process.env.WOPI_ADMIN_PASSWORD ?? '';
     test.skip(!username || !password, 'Collabora admin credentials not provided');
@@ -88,7 +90,7 @@ test.describe('La Suite WOPI Collabora', () => {
     const admin = await context.request.get(`${office}/cool/adminws`, {
       headers: { Authorization: `Basic ${basic}` },
     });
-    expect(admin.status(), 'WOPI_ADMIN_AUTHENTICATED').not.toBe(404);
+    expect(admin.ok(), 'WOPI_ADMIN_DENIED_WITH_CREDENTIALS').toBeFalsy();
   });
 
   test('WOPI_UPLOAD a document is uploaded and acknowledged', async ({ context }) => {

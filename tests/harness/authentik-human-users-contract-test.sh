@@ -45,14 +45,26 @@ group_ids = {e["id"]: e["attrs"]["name"] for e in g_entries
              if e.get("model") == "authentik_core.group"}
 superuser_ids = {e["id"] for e in g_entries if e.get("model") == "authentik_core.group"
                  and e["attrs"].get("is_superuser")}
-users = [e for e in g_entries if e.get("model") == "authentik_core.user"]
+all_users = [e for e in g_entries if e.get("model") == "authentik_core.user"]
+# A rename removes the old login with `state: absent` (identifiers only); it must
+# not also be declared, and it carries no attribute.
+retired = [e for e in all_users if e.get("state") == "absent"]
+users = [e for e in all_users if e.get("state") != "absent"]
 assert users, "no human account declared in groups.yaml"
+declared = {e["attrs"]["username"] for e in users}
+for r in retired:
+    assert set(r) <= {"model", "state", "identifiers"}, f"{r['identifiers']}: an absent account carries no attrs"
+    assert r["identifiers"]["username"] not in declared, f"{r['identifiers']}: declared and retired"
 for u in users:
     a = u["attrs"]
     name = a["username"]
     assert u.get("state") == "created", f"{name}: state must be created (never update an account)"
     assert a.get("type") == "internal", f"{name}: type must be internal"
-    assert a["email"].endswith("@smadja.dev"), f"{name}: e-mail must be the smadja.dev mailbox"
+    # E-mail is optional: absent (set at runtime in authentik, never in Git) or
+    # the person's smadja.dev mailbox. A personal address never goes in Git.
+    email = a.get("email")
+    assert email is None or (isinstance(email, str) and email.endswith("@smadja.dev")), \
+        f"{name}: e-mail must be absent or the smadja.dev mailbox (personal addresses stay out of Git)"
     assert "password" not in a and "password_hash" not in a, name
     refs = a.get("groups") or []
     assert refs, f"{name}: access must come from a group"

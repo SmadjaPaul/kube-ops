@@ -1,0 +1,175 @@
+# PRD-148 : cloisonnement de l'espace lasuite (Docs, Drive, Office).
+# CiliumNetworkPolicy v2 uniquement : jamais de NetworkPolicy standard.
+# 1. default deny ingress sur tous les pods du namespace ;
+# 2. chaque workload a ses seules portes (Gateway interne) et sa liste d'egress.
+#    Aucun flux "monde", aucune sortie vers un autre namespace non declare.
+# Le candidat reste hors des Argo ApplicationSet : rien n'est deploye ici.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: lasuite-default-deny, namespace: lasuite}
+spec:
+  # Refus par defaut du namespace, dans les deux directions (les politiques par workload ajoutent leurs flux).
+  endpointSelector: {}
+  enableDefaultDeny: {ingress: true, egress: true}
+  egress:
+    - toEndpoints: [{matchLabels: {k8s:io.kubernetes.pod.namespace: kube-system, k8s:k8s-app: kube-dns}}]
+      toPorts: [{ports: [{port: "53", protocol: UDP}, {port: "53", protocol: TCP}]}]
+---
+# Docs (impress) : backend 8000, frontend 8080, yhub 3002 (collaboration).
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: lasuite-docs, namespace: lasuite}
+spec:
+  endpointSelector:
+    matchLabels: {app.kubernetes.io/name: impress, app.kubernetes.io/instance: personal-docs}
+  ingress:
+    # Clients du LAN (identite d'entree conservee) et proxy de la Gateway interne.
+    - fromEntities: [ingress]
+      toPorts: [{ports: [{port: "8000", protocol: TCP}, {port: "8080", protocol: TCP}, {port: "3002", protocol: TCP}]}]
+    - fromEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: gateway}
+      toPorts: [{ports: [{port: "8000", protocol: TCP}, {port: "8080", protocol: TCP}, {port: "3002", protocol: TCP}]}]
+    # yhub -> backend : yhub demande les droits d'acces, il ne les decide jamais.
+    - fromEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: lasuite, app.kubernetes.io/instance: personal-docs}
+      toPorts: [{ports: [{port: "8000", protocol: TCP}]}]
+  egress:
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: kube-system, k8s:k8s-app: kube-dns}
+      toPorts: [{ports: [{port: "53", protocol: UDP}, {port: "53", protocol: TCP}]}]
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: lasuite, cnpg.io/cluster: lasuite-docs-db}
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: lasuite, cnpg.io/cluster: lasuite-yhub-db}
+      toPorts: [{ports: [{port: "5432", protocol: TCP}]}]
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: auth, app.kubernetes.io/name: authentik}
+      toPorts: [{ports: [{port: "9000", protocol: TCP}]}]
+    # OIDC : jeton, userinfo et JWKS par le nom public de l'issuer.
+    - toFQDNs:
+        - matchName: auth.smadja.dev
+      toPorts: [{ports: [{port: "443", protocol: TCP}]}]
+    # Medias S3 (endpoint du chart, a remplacer par le bucket R2 a l'admission).
+    - toFQDNs:
+        - matchName: fsn1.your-objectstorage.com
+      toPorts: [{ports: [{port: "443", protocol: TCP}]}]
+    # Gateway interne (VIP) : frontend -> API, Drive -> Collabora.
+    - toCIDRSet:
+        - cidr: 10.0.20.192/32
+      toPorts: [{ports: [{port: "443", protocol: TCP}]}]
+    # Redis (REDIS_URL, Doppler) : adresse hors Git, port borne au LAN.
+    - toCIDRSet:
+        - cidr: 10.0.0.0/8
+      toPorts: [{ports: [{port: "6379", protocol: TCP}]}]
+---
+# Drive : backend 8000, frontend 8080. Meme isolement, ses propres bases et
+# son propre client OIDC (lasuite-drive).
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: lasuite-drive, namespace: lasuite}
+spec:
+  endpointSelector:
+    matchLabels: {app.kubernetes.io/name: drive, app.kubernetes.io/instance: personal-drive}
+  ingress:
+    - fromEntities: [ingress]
+      toPorts: [{ports: [{port: "8000", protocol: TCP}, {port: "8080", protocol: TCP}]}]
+    - fromEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: gateway}
+      toPorts: [{ports: [{port: "8000", protocol: TCP}, {port: "8080", protocol: TCP}]}]
+    - fromEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: lasuite, app.kubernetes.io/instance: personal-drive}
+      toPorts: [{ports: [{port: "8000", protocol: TCP}]}]
+  egress:
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: kube-system, k8s:k8s-app: kube-dns}
+      toPorts: [{ports: [{port: "53", protocol: UDP}, {port: "53", protocol: TCP}]}]
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: lasuite, cnpg.io/cluster: lasuite-drive-db}
+      toPorts: [{ports: [{port: "5432", protocol: TCP}]}]
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: auth, app.kubernetes.io/name: authentik}
+      toPorts: [{ports: [{port: "9000", protocol: TCP}]}]
+    - toFQDNs:
+        - matchName: auth.smadja.dev
+      toPorts: [{ports: [{port: "443", protocol: TCP}]}]
+    - toFQDNs:
+        - matchName: fsn1.your-objectstorage.com
+      toPorts: [{ports: [{port: "443", protocol: TCP}]}]
+    - toCIDRSet:
+        - cidr: 10.0.20.192/32
+      toPorts: [{ports: [{port: "443", protocol: TCP}]}]
+    - toCIDRSet:
+        - cidr: 10.0.0.0/8
+      toPorts: [{ports: [{port: "6379", protocol: TCP}]}]
+---
+# Collabora (office) : 9980 (editeur). Collabora ne parle qu'a Drive, par la
+# Gateway interne (WOPI). Les chemins d'administration sont refuses par la
+# route, ils ne sont donc pas joignables.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: lasuite-office, namespace: lasuite}
+spec:
+  endpointSelector:
+    matchLabels: {app.kubernetes.io/instance: personal-office}
+  ingress:
+    - fromEntities: [ingress]
+      toPorts: [{ports: [{port: "9980", protocol: TCP}]}]
+    - fromEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: gateway}
+      toPorts: [{ports: [{port: "9980", protocol: TCP}]}]
+  egress:
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: kube-system, k8s:k8s-app: kube-dns}
+      toPorts: [{ports: [{port: "53", protocol: UDP}, {port: "53", protocol: TCP}]}]
+    - toCIDRSet:
+        - cidr: 10.0.20.192/32
+      toPorts: [{ports: [{port: "443", protocol: TCP}]}]
+---
+# Bases CNPG : chaque application ne parle qu'a la sienne. L'operateur CNPG
+# (statut des instances) et Prometheus (exporter) restent autorises.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: lasuite-docs-databases, namespace: lasuite}
+spec:
+  endpointSelector:
+    matchExpressions:
+      - key: cnpg.io/cluster
+        operator: In
+        values: [lasuite-docs-db, lasuite-yhub-db]
+  ingress:
+    - fromEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: lasuite, app.kubernetes.io/name: impress}
+      toPorts: [{ports: [{port: "5432", protocol: TCP}]}]
+    - fromEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: cnpg-system}
+      toPorts: [{ports: [{port: "5432", protocol: TCP}, {port: "8000", protocol: TCP}]}]
+    - fromEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: monitoring}
+      toPorts: [{ports: [{port: "9187", protocol: TCP}]}]
+  egress:
+    # Operateur CNPG (statut des instances) et replication entre instances.
+    - toEntities: [kube-apiserver]
+      toPorts: [{ports: [{port: "6443", protocol: TCP}]}]
+    - toEndpoints: [{matchLabels: {k8s:io.kubernetes.pod.namespace: lasuite, cnpg.io/cluster: lasuite-docs-db}}, {matchLabels: {k8s:io.kubernetes.pod.namespace: lasuite, cnpg.io/cluster: lasuite-yhub-db}}]
+      toPorts: [{ports: [{port: "5432", protocol: TCP}]}]
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: lasuite-drive-database, namespace: lasuite}
+spec:
+  endpointSelector:
+    matchLabels: {cnpg.io/cluster: lasuite-drive-db}
+  ingress:
+    - fromEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: lasuite, app.kubernetes.io/name: drive}
+      toPorts: [{ports: [{port: "5432", protocol: TCP}]}]
+    - fromEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: cnpg-system}
+      toPorts: [{ports: [{port: "5432", protocol: TCP}, {port: "8000", protocol: TCP}]}]
+    - fromEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: monitoring}
+      toPorts: [{ports: [{port: "9187", protocol: TCP}]}]
+  egress:
+    - toEntities: [kube-apiserver]
+      toPorts: [{ports: [{port: "6443", protocol: TCP}]}]
+    - toEndpoints: [{matchLabels: {k8s:io.kubernetes.pod.namespace: lasuite, cnpg.io/cluster: lasuite-drive-db}}]
+      toPorts: [{ports: [{port: "5432", protocol: TCP}]}]

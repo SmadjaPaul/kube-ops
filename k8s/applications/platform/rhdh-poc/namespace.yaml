@@ -1,4 +1,4 @@
-# PLT-697: POC RHDH communautaire, jetable (retrait par une PR dédiée). Aucune route publique.
+# PLT-701: portail de connaissance RHDH (D-2026-12-02-01), nom du POC PLT-697 gardé. Aucune route publique.
 apiVersion: v1
 kind: Namespace
 metadata:

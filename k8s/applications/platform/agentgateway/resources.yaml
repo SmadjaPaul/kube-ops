@@ -117,7 +117,9 @@ data:
               metadata:
                 name: optio
                 owner: optio
+              # PLT-699: text/fast (MiniMax-M3.1-Flash, same subscription) for the weekly SkillOpt-Sleep pass.
               allowedModels:
+                - text/fast
                 - text/strong
                 - code/frontier
               budgets:

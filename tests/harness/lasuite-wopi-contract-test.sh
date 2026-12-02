@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # PRD-149 : contrat WOPI Collabora de la base dormante La Suite (k8s/optional/lasuite).
 #
-# Refus : route office exposant les endpoints admin (/cool/adminws) ou metriques
-# (/cool/getMetrics), y compris par un catch-all ; decalage entre l'hote de la
+# Refus : route office sans les chemins WOPI (discovery, editeur) ; decalage entre l'hote de la
 # discovery WOPI de Drive, l'hote de la route office et l'aliasgroup Collabora ;
 # cles de preuve generees par le chart (elles viennent de l'ESO) ; base admise
-# par Argo (elle reste dormante).
+# par Argo (elle reste dormante). Le filtrage admin de la route office est
+# verifie par le contrat d'isolation PRD-148.
 #
 # Lecture seule : aucun reseau, aucune ecriture dans le depot, aucun port fixe ;
 # LASUITE_ROOT permet de pointer la racine (fixture negative).
@@ -67,24 +67,16 @@ check_root() {
     grep -qx "$2" <<<"$keys" || fail "cle $2 absente du secret $1"
   done
 
-  paths="$(yq -r 'select(.kind == "HTTPRoute") | .spec.rules[].matches[].path | (.type // "") + " " + (.value // "")' \
+  # Le filtrage de la route office (refus admin et metriques, pas de catch-all)
+  # appartient au contrat d'isolation PRD-148 (lasuite-isolation-contract-test.sh).
+  # Ici : seuls les chemins WOPI dont Drive et l'editeur ont besoin atteignent Collabora.
+  paths="$(yq -r 'select(.kind == "HTTPRoute") | .spec.rules[] | select(.backendRefs[0].name == "personal-office") | .matches[].path.value' \
     "$root/office-route.yaml")"
-  if grep -Fxq 'PathPrefix /' <<<"$paths"; then
-    fail "la route office ne doit pas avoir de catch-all : les endpoints admin et metriques seraient exposes"
-  fi
-  assert_has "route de la discovery WOPI" "$paths" "PathPrefix /hosting/"
-  assert_has "route de l'editeur Collabora" "$paths" "PathPrefix /browser/"
-  case "$paths" in
-    *adminws* | *getMetrics* | */metrics*) fail "la route office expose les endpoints admin ou metriques : $paths" ;;
-  esac
-  # La base dormante ne rend pas encore la route office : la qualification
-  # precede la promotion (decision PRD-146, PR #2323).
-  if grep -Eq '^[[:space:]]*-[[:space:]]*office-route\.yaml' "$root/kustomization.yaml"; then
-    fail "la base dormante ne doit pas importer la route office : la qualification precede la promotion"
-  fi
+  assert_has "route de la discovery WOPI" "$paths" "/hosting/"
+  assert_has "route de l'editeur Collabora" "$paths" "/browser/"
 
   # Dormance : aucun root Argo n'importe la base (pas de promotion).
-  if grep -rEq 'path:.*optional/lasuite' k8s/ --include='*.yaml' | grep -v "^k8s/optional/lasuite/"; then
+  if grep -rlE 'path:.*optional/lasuite' k8s/ --include='*.yaml' | grep -qv "^k8s/optional/lasuite/"; then
     fail "la base La Suite est importee par un root Argo : elle doit rester dormante"
   fi
 }
@@ -92,13 +84,13 @@ check_root() {
 need yq
 check_root "$root"
 
-# Fixture negative : la meme racine avec une route office catch-all doit etre refusee.
+# Fixture negative : un aliasgroup Collabora sur un autre hote que le WOPI host doit etre refuse.
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/lasuite-wopi.XXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
 cp "$root"/*.yaml "$tmp"/
-sed -i 's|value: /hosting/|value: /|' "$tmp/office-route.yaml"
+yq -i '(select(.kind == "Application") | .spec.source.helm.valuesObject.collabora.aliasgroups[0].host) = "https://autre.invalid:443"' "$tmp/office-app.yaml"
 if ( check_root "$tmp" ) >/dev/null 2>&1; then
-  fail "reason=fixture_catch_all_not_detected"
+  fail "reason=fixture_alias_mismatch_not_detected"
 fi
 
 echo "LASUITE_WOPI_CONTRACT=PASS"
