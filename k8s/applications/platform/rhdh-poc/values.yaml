@@ -67,6 +67,9 @@ dynamicPlugins:
     # Télémétrie Segment vers Red Hat : coupée.
     - package: oci://quay.io/rhdh/backstage-community-plugin-analytics-provider-segment@sha256:07d8b37458a85f91cce67801aa9754861a2e05c2fd90a1101123fd4e4a11808d
       enabled: false
+    # Catalogue des extensions RHDH (100 entités Package/Plugin) : coupé, Atlas reste la seule source.
+    - package: oci://quay.io/rhdh/red-hat-developer-hub-backstage-plugin-catalog-backend-module-extensions@sha256:99f76404ad1fe72fc9c34edc453d1b2ee60eda576b8ffab489c206d165c5fecb
+      enabled: false
     # OIDC Authentik (plugin fourni par l'index RHDH).
     - package: oci://quay.io/rhdh/backstage-plugin-auth-backend-module-oidc-provider@sha256:9d0bb5e1d9f530fbd3d04643cc81a698c3490e7ec182aef63e4f2f4a7df32ece
       enabled: true
@@ -199,6 +202,9 @@ appConfig:
             - plugin: catalog
             - plugin: techdocs
             - plugin: search
+            # Les extras MCP de RHDH sont des plugins distincts : sans eux, leurs outils sont absents.
+            - plugin: software-catalog-mcp-extras
+            - plugin: techdocs-mcp-extras
     actions:
       pluginSources: [catalog, techdocs, search, software-catalog-mcp-extras, techdocs-mcp-extras]
       filter:
