@@ -14,7 +14,8 @@
 #        d'approuver sa PR, le refus serait sans issue. Le périmètre est jugé et chaque écart
 #        sort en avertissement (::warning), sans refus. Fermer ce cas demande une identité
 #        distincte pour les agents locaux (choix du propriétaire).
-#      - renovate[bot] : contrôle 1 seulement.
+#      - renovate[bot] : contrôle 1 seulement, et seulement si TOUS les commits de la PR sont de
+#        renovate[bot] (--commits, API « pulls/N/commits ») ; sinon traité comme une PR factory (PLT-609).
 #
 # Usage : bash scripts/optio/pr-gate.sh --pull <fichier> --files <fichier> [--reviews <fichier>]
 #                                       [--head-sha <sha>]
@@ -22,6 +23,8 @@
 #   --files    tableau de l'API REST « pulls/N/files »
 #   --reviews  tableau de l'API REST « pulls/N/reviews » ; absent : aucune approbation
 #   --head-sha tête portée par l'événement ; différente de celle lue par l'API : refus
+#   --commits  tableau de l'API REST « pulls/N/commits » ; absent ou illisible : aucune exemption Renovate
+#   Liste de fichiers incomplète (pull.changed_files différent du nombre lu, limite de l'API) : refus.
 #
 # Codes de retour : 0 admise, 1 refusée (une ligne « FAIL: … » par raison), 2 usage ou entrée invalide.
 set -euo pipefail
@@ -41,6 +44,7 @@ die() {
 pull_file=""
 files_file=""
 reviews_file=""
+commits_file=""
 event_head=""
 check_head=false
 while [ "$#" -gt 0 ]; do
@@ -48,6 +52,7 @@ while [ "$#" -gt 0 ]; do
     --pull) [ "$#" -ge 2 ] || die "--pull needs a file"; pull_file=$2; shift 2 ;;
     --files) [ "$#" -ge 2 ] || die "--files needs a file"; files_file=$2; shift 2 ;;
     --reviews) [ "$#" -ge 2 ] || die "--reviews needs a file"; reviews_file=$2; shift 2 ;;
+    --commits) [ "$#" -ge 2 ] || die "--commits needs a file"; commits_file=$2; shift 2 ;;
     --head-sha) [ "$#" -ge 2 ] || die "--head-sha needs a value"; event_head=$2; check_head=true; shift 2 ;;
     *) die "unknown argument $1" ;;
   esac
@@ -116,11 +121,29 @@ judge_scope() {
   esac
 }
 
+# PLT-609 : exemption Renovate seulement si chaque commit de la PR a pour auteur renovate[bot].
+# Un commit ajouté par un autre compte sur la branche Renovate fait juger la PR comme une PR factory.
+renovate_only() {
+  [ -n "$commits_file" ] || return 1
+  jq -e --arg r "$RENOVATE_AUTHOR" \
+    'type == "array" and length > 0 and all(.[]; (.author.login? // "") == $r)' "$commits_file" >/dev/null 2>&1
+}
+
+# PLT-609 : l'API « pulls/N/files » plafonne la liste ; une liste incomplète ne peut pas être jugée.
+if jq -e '(.changed_files? | type) == "number"' "$pull_file" >/dev/null; then
+  expected=$(jq -r '.changed_files' "$pull_file")
+  listed=$(jq -r 'if type == "array" then length else -1 end' "$files_file" 2>/dev/null || echo -1)
+  if [ "$expected" != "$listed" ]; then
+    echo "FAIL: liste de fichiers incomplète ($listed lus, $expected dans la PR) : merge réservé à Paul"
+    status=1
+  fi
+fi
+
 if [[ "$branch" == "$FACTORY_BRANCH_PREFIX"* ]]; then
   scope_mode=enforced
 elif [ "$author" = "$OWNER_LOGIN" ]; then
   scope_mode=advisory
-elif [ "$author" = "$RENOVATE_AUTHOR" ]; then
+elif [ "$author" = "$RENOVATE_AUTHOR" ] && renovate_only; then
   scope_mode=none
 else
   scope_mode=enforced

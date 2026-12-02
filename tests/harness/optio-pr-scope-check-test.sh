@@ -7,7 +7,7 @@
 # un dossier temporaire, puis vérifie le code de retour et les raisons affichées.
 #
 # Cas couverts : PR documentaire acceptée ; un fichier sous chacun de deux préfixes
-# réservés ; store de secrets ; diff trop gros ; trop de fichiers ; limites
+# réservés ; rbac et store de secrets ; diff trop gros ; trop de fichiers ; limites
 # atteintes exactement ; seuils personnalisés ; usage invalide ; sortie stable ; liste
 # des chemins réservés alignée sur la consigne REVUE de docs/operations/optio-intake.md.
 #
@@ -100,10 +100,18 @@ cases=$((cases + 1))
 for guard in scripts/optio/pr-gate.sh scripts/optio/pr-scope-check.sh scripts/optio/pi-merge.sh \
   scripts/optio/pi-merge-policy.json scripts/optio/pi-release.json scripts/optio/pi-breaker.sh \
   scripts/optio/pi-breaker-policy.json scripts/optio/pi-breaker-lifts.json scripts/optio/review-verdict-check.mjs \
-  scripts/optio/role-envelope.mjs .claude/settings.json .claude/settings.local.json \
-  k8s/applications/platform/optio/networkpolicy.yaml k8s/infrastructure/security/optio-agents/pi-image.yaml \
-  k8s/infrastructure/security/agent-operator/scope.tsv k8s/bootstrap/argocd-root/x.yaml \
-  k8s/infrastructure/auth/authentik/values.yaml k8s/infrastructure/controllers/external-secrets/x.yaml; do
+  scripts/optio/role-envelope.mjs scripts/optio/review-runner.mjs scripts/optio/review-runner-lib.mjs \
+  docs/operations/optio-review.md .claude/settings.json .claude/settings.local.json .optio/setup.sh renovate.json \
+  k8s/applications/platform/optio/networkpolicy.yaml k8s/applications/platform/optio/kustomization.yaml \
+  k8s/infrastructure/security/optio-agents/pi-image.yaml k8s/infrastructure/security/agent-operator/scope.tsv \
+  k8s/bootstrap/argocd-root/x.yaml k8s/infrastructure/auth/authentik/values.yaml \
+  k8s/infrastructure/controllers/external-secrets/x.yaml k8s/infrastructure/controllers/argocd/values.yaml \
+  k8s/infrastructure/controllers/argocd/http-route.yaml k8s/clusters/oracle-a1/bootstrap/x.yaml \
+  k8s/clusters/oracle-a1/argocd-root/x.yaml k8s/clusters/oracle-a1/agent-operator/x.yaml \
+  k8s/clusters/oracle-a1/external-secrets/x.yaml k8s/clusters/oracle-a1/guardrails/x.yaml \
+  k8s/infrastructure/security/policies/eso-k8s-store-guard.yaml policy/static/repo-contract.yaml \
+  k8s/infrastructure/kustomization.yaml k8s/infrastructure/controllers/kustomization.yaml \
+  k8s/infrastructure/security/kustomization.yaml k8s/infrastructure/security/policies/kustomization.yaml; do
   run_case "guard-${guard##*/}" "[{\"path\":\"$guard\",\"additions\":1,\"deletions\":0}]"
   expect_rc 1 "guard-${guard##*/}"
   expect_out "chemin réservé" "guard-${guard##*/}"
@@ -111,13 +119,14 @@ for guard in scripts/optio/pr-gate.sh scripts/optio/pr-scope-check.sh scripts/op
 done
 
 # 1 ter. Verrou étroit (PLT-609) : chemins réservés avant le 02/12, désormais libres.
-for open_path in scripts/optio/dispatch.sh scripts/optio/triage.py docs/operations/optio-intake.md \
-  tests/harness/optio-pr-gate-test.sh tests/fixtures/optio-select/x.json .optio/setup.sh .claude/skills/x/SKILL.md \
-  .justfile scripts/plan/x.sh AGENTS.md CLAUDE.md CODEOWNERS policy/baseline.tsv policies/x.yaml \
-  golden-paths/x.md docs/decisions.md k8s/clusters/oracle-a1/x.yaml k8s/charts/platform-app/values.yaml \
-  k8s/infrastructure/security/kyverno/x.yaml k8s/infrastructure/network/x.yaml \
-  k8s/infrastructure/controllers/argocd/x.yaml k8s/applications/platform/example/rbac.yaml \
-  k8s/applications/platform/example/rolebindings.yaml k8s/applications/ai/opencode/policy-exception.yaml; do
+for open_path in scripts/optio/dispatch.sh scripts/optio/triage.py scripts/optio/review-job-render.sh \
+  docs/operations/optio-intake.md docs/operations/optio-dispatch.md tests/harness/optio-pr-gate-test.sh \
+  tests/fixtures/optio-select/x.json .claude/skills/x/SKILL.md .justfile scripts/plan/x.sh AGENTS.md CLAUDE.md \
+  CODEOWNERS policy/baseline.tsv policies/x.yaml golden-paths/x.md docs/decisions.md \
+  k8s/clusters/oracle-a1/media/x.yaml k8s/clusters/oracle-a1/README.md k8s/charts/platform-app/values.yaml \
+  k8s/infrastructure/security/kyverno/x.yaml k8s/infrastructure/security/policies/platform-baseline.yaml \
+  k8s/infrastructure/network/x.yaml k8s/infrastructure/controllers/keda/kustomization.yaml \
+  k8s/applications/ai/opencode/policy-exception.yaml; do
   run_case "open-${open_path//\//-}" "[{\"path\":\"$open_path\",\"additions\":1,\"deletions\":0}]"
   expect_rc 0 "open-${open_path//\//-}"
   expect_out "OK" "open-${open_path//\//-}"
@@ -142,6 +151,15 @@ expect_rc 1 reserved-auth
 expect_out "k8s/infrastructure/auth/" reserved-auth
 expect_out "k8s/infrastructure/auth/authentik/values.yaml" reserved-auth
 cases=$((cases + 1))
+
+# 4 bis. RBAC hors préfixe réservé : refus par le motif de nom (Role, ClusterRole, bindings).
+for rbac in k8s/applications/platform/example/rbac.yaml k8s/applications/platform/example/rolebindings.yaml \
+  k8s/applications/x/clusterrole.yaml k8s/applications/x/clusterrolebinding.yml; do
+  run_case "rbac-${rbac##*/}" "[{\"path\":\"$rbac\",\"additions\":1,\"deletions\":0}]"
+  expect_rc 1 "rbac-${rbac##*/}"
+  expect_out "fichier réservé" "rbac-${rbac##*/}"
+  cases=$((cases + 1))
+done
 
 # 4. Store de secrets hors préfixe réservé : refus par le motif de nom.
 run_case secretstore-anywhere '[
@@ -202,7 +220,7 @@ cases=$((cases + 3))
 
 # 10. Un nom de fichier qui contient un mot réservé sans être un manifest Kubernetes
 #     n'est pas refusé : la catégorie porte sur les objets, pas sur la prose.
-run_case not-a-manifest '[{"path":"docs/operations/secretstore-drill.md","additions":1,"deletions":0}]'
+run_case not-a-manifest '[{"path":"docs/operations/secrets-drill-d1-pg-shared-role.md","additions":1,"deletions":0}]'
 expect_rc 0 not-a-manifest
 expect_out "OK" not-a-manifest
 cases=$((cases + 1))
@@ -285,9 +303,11 @@ if ! diff -u <(printf '%s\n' "$correction_paths" | sort) <(printf '%s\n' "$scrip
   cat "$tmp/reserved.diff" >&2
   fail "reason=correction_list_out_of_sync file=docs/operations/optio-intake.md"
 fi
-grep -Fq -- 'secret store' <<<"$tail_part" ||
-  fail "reason=consigne_category_missing keyword=secret store"
-for pattern in secretstore secret-store; do
+for keyword in rbac role rolebinding 'secret store'; do
+  grep -Fq -- "$keyword" <<<"$tail_part" ||
+    fail "reason=consigne_category_missing keyword=$keyword"
+done
+for pattern in rbac role secretstore secret-store; do
   grep -Fq -- "'$pattern'" "$script" ||
     fail "reason=reserved_file_pattern_missing pattern=$pattern"
 done
