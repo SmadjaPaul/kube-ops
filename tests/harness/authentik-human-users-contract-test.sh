@@ -45,8 +45,16 @@ group_ids = {e["id"]: e["attrs"]["name"] for e in g_entries
              if e.get("model") == "authentik_core.group"}
 superuser_ids = {e["id"] for e in g_entries if e.get("model") == "authentik_core.group"
                  and e["attrs"].get("is_superuser")}
-users = [e for e in g_entries if e.get("model") == "authentik_core.user"]
+all_users = [e for e in g_entries if e.get("model") == "authentik_core.user"]
+# A rename removes the old login with `state: absent` (identifiers only); it must
+# not also be declared, and it carries no attribute.
+retired = [e for e in all_users if e.get("state") == "absent"]
+users = [e for e in all_users if e.get("state") != "absent"]
 assert users, "no human account declared in groups.yaml"
+declared = {e["attrs"]["username"] for e in users}
+for r in retired:
+    assert set(r) <= {"model", "state", "identifiers"}, f"{r['identifiers']}: an absent account carries no attrs"
+    assert r["identifiers"]["username"] not in declared, f"{r['identifiers']}: declared and retired"
 for u in users:
     a = u["attrs"]
     name = a["username"]
