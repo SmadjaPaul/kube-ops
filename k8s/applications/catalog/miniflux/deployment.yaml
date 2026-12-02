@@ -44,10 +44,14 @@ spec:
             # le premier login OIDC administrateur n'est pas prouve.
             - name: DATABASE_URL
               valueFrom: { secretKeyRef: { name: miniflux-db, key: DATABASE_URL } }
+            # Client OIDC optionnel : tant que PRD-151 n'a pas cree les cles Doppler, le Secret
+            # miniflux-oidc n'existe pas. Sans `optional: true` le conteneur resterait en
+            # CreateContainerConfigError ; Miniflux demarre malgre tout (il journalise l'echec
+            # d'initialisation OIDC et garde l'auth locale), le bouton OIDC reste absent.
             - name: OAUTH2_CLIENT_ID
-              valueFrom: { secretKeyRef: { name: miniflux-oidc, key: OAUTH2_CLIENT_ID } }
+              valueFrom: { secretKeyRef: { name: miniflux-oidc, key: OAUTH2_CLIENT_ID, optional: true } }
             - name: OAUTH2_CLIENT_SECRET
-              valueFrom: { secretKeyRef: { name: miniflux-oidc, key: OAUTH2_CLIENT_SECRET } }
+              valueFrom: { secretKeyRef: { name: miniflux-oidc, key: OAUTH2_CLIENT_SECRET, optional: true } }
           ports:
             - { name: http, containerPort: 8080 }
           # La racine / sert la page de login (200) : sonde commune aux trois probes.
