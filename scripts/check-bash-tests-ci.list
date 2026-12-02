@@ -55,6 +55,8 @@ tests/harness/invoice-mysql-drill-version-contract-test.sh
 tests/harness/restic-backup-contract-test.sh
 tests/harness/cnpg-cluster-allowlist-test.sh
 tests/harness/db-storage-tier-guard-test.sh
+# PRD-146 : cartographie des cles Doppler de La Suite, controle de presence, qualification CNPG/Valkey.
+tests/harness/lasuite-secrets-contract-test.sh
 # Gardes d'acces des agents (PLT-633) : la CI joue desormais ces gardes comme la porte
 # locale, une CI verte les prouve.
 tests/agent-guard/kubectl-rw-exec-test.sh

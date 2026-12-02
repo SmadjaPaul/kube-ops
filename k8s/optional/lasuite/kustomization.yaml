@@ -4,6 +4,8 @@ kind: Kustomization
 resources:
   - namespace.yaml
   - databases.yaml
+  - backup.yaml
+  - valkey.yaml
   - secrets.yaml
   - apps.yaml
   - office-app.yaml
