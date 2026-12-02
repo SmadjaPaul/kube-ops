@@ -7,5 +7,10 @@ spec:
   parentRefs: [{name: internal, namespace: gateway}]
   hostnames: [office.smadja.dev]
   rules:
-    - matches: [{path: {type: PathPrefix, value: /}}]
+    # PRD-149 : surface WOPI et editeur seulement. /hosting/ sert la discovery
+    # et les capabilities WOPI lus par Drive (WOPI host), /browser/ l'editeur
+    # Collabora (WOPI client). Un catch-all exposerait la console admin et les metriques.
+    - matches: [{path: {type: PathPrefix, value: /hosting/}}]
+      backendRefs: [{name: personal-office, port: 9980}]
+    - matches: [{path: {type: PathPrefix, value: /browser/}}]
       backendRefs: [{name: personal-office, port: 9980}]
