@@ -243,8 +243,18 @@ en tête du message ou au début de sa dernière ligne non vide (événement `pi
 | 30 min à 6 h, et un agent lancé après l'échec a abouti ou tourne depuis 15 min | normal |
 | plus de 6 h, aucun échec, ou état illisible | normal |
 
+**Par réserve (PLT-659)** : la garde est calculée et appliquée séparément pour chaque réserve de quota.
+`abonnement` : tâches Claude Code Sonnet ou Opus (labels `agent:claude`, `agent:opus`, owner `workspace`).
+`passerelle` : tout le reste, MiniMax `text/strong` de Claude Code et Pi, qui passent par la même passerelle et le
+même fournisseur. Un échec de quota ne retient que les lancements de sa réserve (essai compris) : un abonnement vide
+ne bloque plus les tickets MiniMax (constaté après kube-ops#2342), et inversement. Les tickets d'un abonnement fermé
+ne sont pas donnés au sélecteur (ils ne prennent pas les places des autres) ; les autres lancements d'une réserve
+au plafond sont écartés après le plan, dans l'ordre d'écriture. Aucun lancement ne change de réserve : jamais vers
+MiniMax, jamais vers une clé payante.
+
 Annulations, clôtures, verdicts et commentaires Linear continuent. L'action écartée apparaît dans `skipped` avec
-`id` `quota` ; la raison est aussi écrite sur stderr. Le code de retour ne change pas.
+`id` `quota` (raison préfixée par la réserve) et, pour chaque lancement retiré, son nom et la raison
+« quota <réserve> : … » ; la raison est aussi écrite sur stderr. Le code de retour ne change pas.
 
 **La file ne reste pas bloquée** : un échec est oublié après 6 h (la fenêtre du forfait est de 5 h) ; une date
 illisible ou située plus de 5 min dans le futur est ignorée ; si le calcul échoue, la garde est sautée.
@@ -280,6 +290,10 @@ lus ni retenus. La garde ne couvre ni les tâches créées à la main ni le tria
    par Optio est comptée et n'arrête pas les suivantes. Si le nom
    `[IDENTIFIANT]`, `[REVUE PR-N <sha8>]` ou `[CORRIGE PR-N k]` existe déjà, le script s'abstient et
    l'écarte avec la raison.
+   Une revue, une correction ou une reprise relit aussi l'état en direct de sa PR
+   (`GET /api/pull-requests/status`) juste avant sa création : PR fermée ou mergée entre la lecture du passage
+   et la création, aucune tâche (PLT-659, `[CORRIGE PR-2324 1]` créée une minute après le merge). Une lecture
+   impossible ne retient rien.
 6. **Les reprises** — une tâche de ticket échouée sans PR est reprise, quel que soit son dépôt. Le ticket doit
    encore être à travailler (requête Linear `OptioRetry`) : non assigné, sans `Needs-operator`, `Différé` ni
    `attend:*`, sans bloqueur ouvert ; tâche de code avec `wip:optio` et état à faire ou « In Progress » ;
@@ -339,8 +353,13 @@ enregistré, une PR dont le titre porte `(IDENTIFIANT)` ou `[IDENTIFIANT]`, cré
   donne un commentaire sur le ticket (« PR prête, merge attendu »). De même (PLT-603) pour une PR verte d'un
   autre dépôt dont la description porte une ligne « Merge réservé à Paul : … » : les consignes AUTRE-DEPOT et
   REPRISE la demandent pour toute exception de merge. Le diff d'un dépôt privé n'est pas lu : sans cette ligne,
-  la reprise part comme avant. Un échec de CI, un conflit ou une demande de changement (`reviewStatus` de l'API Optio)
-  est toujours repris, dépôts sans merge compris, dans la limite des 3 reprises.
+  la reprise part comme avant. Un conflit ou une demande de changement (`reviewStatus` de l'API Optio) est toujours
+  repris, dépôts sans merge compris, dans la limite des 3 reprises. Un échec de CI aussi, sauf sur une PR réservée
+  (PLT-659) : ses check-runs sont lus sur GitHub (`TRIAGE_GITHUB_READ_TOKEN` s'il est valide, sinon sans jeton pour un
+  dépôt public). Seule une porte d'approbation de Paul en échec (`policy-check` sans label `humain-approuve`,
+  `pr-scope-check`) : aucune reprise, avis « merge attendu » qui le dit. Un autre check rouge : reprise. Checks
+  illisibles (dépôt privé sans jeton, le cas du Job actuel) : aucune reprise, l'avis le dit. Avant, agent-harness#154,
+  #116, homelab-infra#868, #858 recevaient 3 reprises chacune pendant qu'elles attendaient Paul.
 * Brouillon d'un autre dépôt : repris seulement sur une demande de changement d'un autre que Paul (auteurs lus par
   `GET /api/pr-inbox`). Refus écrit en commentaire : lu sur les dépôts publics (`terraform-provider-*`, anonyme) pour
   une PR verte réservée ; l'API Optio ne rend pas le texte des commentaires, donc sur un dépôt privé il n'est pas

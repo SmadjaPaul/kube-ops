@@ -664,6 +664,29 @@ grep -Fq "Never run the full test suite and never start a background command" <<
 grep -Fq "PR #N" <<<"$body" && fail "reason=unreplaced_placeholder case=new-head"
 cases=$((cases + 1))
 
+# --- 7 bis. PLT-659 : PR mergée entre la lecture et la création : aucune tâche ----
+
+# [CORRIGE PR-2324 1] était créée à 13:00 alors que la PR venait d'être mergée : l'état en
+# direct de la PR est relu juste avant chaque création de revue, correction ou reprise.
+dir="$(setup_case merged-before-create linear-empty.json optio-tasks-review-old-head.json github-pulls-new-head.json)"
+printf '{"prState":"merged","checksStatus":"passing","reviewStatus":"none","mergeable":null,"headSha":"bbbb2222"}\n' \
+  >"$dir/optio-pr-status.json"
+{ printf '%s\n' 'GET /api/pull-requests/status optio-pr-status.json'; cat "$dir/routes.tsv"; } >"$dir/routes.tmp"
+mv "$dir/routes.tmp" "$dir/routes.tsv"
+run_dispatch "$dir" --apply
+expect_rc "$dir" 0 merged-before-create
+expect_counter "$dir" reviews 0 merged-before-create
+expect_counter "$dir" errors 0 merged-before-create
+expect_posts "$dir" "/api/tasks" 0 merged-before-create
+jq -e '.skipped | any(.reason | test("relue juste avant la création"))' <<<"$(actions_of "$dir")" >/dev/null ||
+  fail "reason=missing_live_recheck_skip case=merged-before-create actions=$(actions_of "$dir")"
+# Ouverte en direct : la revue est créée.
+sed -i.bak 's/"prState":"merged"/"prState":"open"/' "$dir/optio-pr-status.json"
+rm -f "$dir/state-tasks.json" "$dir/tasks.reads"
+run_dispatch "$dir" --apply
+expect_counter "$dir" reviews 1 open-before-create
+cases=$((cases + 1))
+
 # --- 8. même tête : pas de nouvelle revue -------------------------------------
 
 dir="$(setup_case same-head linear-empty.json optio-tasks-review-old-head.json github-pulls-old-head.json)"
@@ -1497,6 +1520,41 @@ mv "$dir/tasks.tmp" "$dir/optio-tasks.json"
 # Échec ordinaire : la file repart et la tâche est reprise comme tout échec fonctionnel.
 check_quota quota-pi-exhausted-echo 1 1
 no_quota_skip
+cases=$((cases + 1))
+
+# PLT-659 : garde quota par réserve. Un quota d'abonnement Claude vide (tâche Sonnet ou Opus en
+# échec 429) ne retient plus les tickets MiniMax de la passerelle, et inversement. Aucun ticket
+# ne change de réserve : le ticket agent:opus attend son quota, il ne part pas sur MiniMax.
+pool_case() { # <nom> <modèle de la tâche en échec>
+  local d
+  d="$(setup_case "$1" linear-opus-and-text.json optio-tasks-empty.json github-pulls-empty.json)"
+  write_tasks "$d" "def ago(\$s): now - \$s | floor | todate;
+    [task(\"q1\"; \"[PLT-801] travail\"; \"failed\") + {errorMessage: \"$QUOTA_ERROR\", completedAt: ago(300),
+      metadata: {agentOptions: {claudeModel: \"$2\"}}}]"
+  printf '%s' "$d"
+}
+for setup in "opus|PLT-901|text/strong|abonnement" "text/strong|PLT-900|opus|passerelle"; do
+  IFS='|' read -r failed want model pool <<<"$setup"
+  dir="$(pool_case "quota-pool-$pool" "$failed")"
+  run_dispatch "$dir" --apply
+  expect_rc "$dir" 0 "quota-pool-$pool"
+  expect_counter "$dir" created 1 "quota-pool-$pool"
+  expect_posts "$dir" "/api/tasks" 1 "quota-pool-$pool"
+  body="$(body_of "$dir" "/api/tasks")"
+  jq -e --arg id "$want" --arg model "$model" '(.title | startswith("[" + $id + "]"))
+    and .metadata.agentOptions.claudeModel == $model' <<<"$body" >/dev/null ||
+    fail "reason=wrong_pool_created case=quota-pool-$pool body=$body"
+  quota_skip "$pool : quota du modèle vide"
+  cases=$((cases + 1))
+done
+# Les deux réserves vides : rien n'est lancé.
+dir="$(pool_case quota-pool-both opus)"
+jq '. + [.[0] | .id = "q2" | .metadata.agentOptions.claudeModel = "text/strong"]' "$dir/optio-tasks.json" >"$dir/tasks.tmp"
+mv "$dir/tasks.tmp" "$dir/optio-tasks.json"
+run_dispatch "$dir" --apply
+expect_rc "$dir" 0 quota-pool-both
+expect_counter "$dir" created 0 quota-pool-both
+expect_posts "$dir" "/api/tasks" 0 quota-pool-both
 cases=$((cases + 1))
 
 # --- 19. PLT-560 : reprises de PR, clôtures, pannes de pod, appels GitHub -----
@@ -2854,12 +2912,14 @@ for file in github-reviews.json github-check-runs.json github-status.json; do
 done
 
 # Merge réservé à Paul (ligne de la description) : une PR verte n'est pas reprise, son ticket est
-# prévenu ; un check rouge ou un conflit est repris. Texte long, vide ou absent : reprise.
+# prévenu ; un conflit est repris. Texte long, vide ou absent : reprise. PLT-659 : un check rouge
+# d'une PR réservée dont les noms sont illisibles (dépôt privé, aucun jeton) n'est plus repris ;
+# le ticket est prévenu (avant : reprise, jusqu'à 3 par PR sur une PR qui attendait Paul).
 long='("Texte sans la ligne attendue. Merge réservé à Paul : cité en cours de ligne. " * 4000) + ("\nligne" * 4000)'
 for variant in 'passing true "Fait.\n**Merge réservé à Paul** : racine OpenTofu\nSuite"|0 1' \
   'passing true "Merge réservé à Paul : .justfile\r\n"|0 1' \
   "passing true $long + \"\\nMerge réservé à Paul : MANDAT\"|0 1" \
-  'failing true "Merge réservé à Paul : .justfile"|1 0' \
+  'failing true "Merge réservé à Paul : .justfile"|0 1' \
   'passing false "Merge réservé à Paul : .justfile"|1 0' \
   "passing true $long|1 0" 'passing true ""|1 0' 'passing true null|1 0'; do
   read -r checks mergeable body <<<"${variant%|*}"
@@ -2875,6 +2935,36 @@ for variant in 'passing true "Fait.\n**Merge réservé à Paul** : racine OpenTo
   expect_rc "$dir" 0 "resume-reserved $cases"
   expect_counter "$dir" resumed "$want" "resume-reserved $cases"
   expect_counter "$dir" notices "$notes" "resume-reserved $cases"
+  cases=$((cases + 1))
+done
+
+# PLT-659 : PR réservée, check rouge, checks lus avec le jeton de lecture. Seule une porte
+# d'approbation de Paul (policy-check : label humain-approuve absent) en échec : aucune reprise,
+# le ticket est prévenu. Un autre check rouge (semgrep) : la reprise corrige la PR.
+for variant in '[run(1; "policy-check"; "failure"), run(2; "tests"; "success")]|0|1|owner' \
+  '[run(1; "policy-check"; "failure"), run(2; "semgrep"; "failure")]|1|0|real' \
+  '[run(1; "pr-scope-check"; "failure"), run(2; "policy-check"; "failure")]|0|1|both-gates'; do
+  IFS='|' read -r runs want notes label <<<"$variant"
+  dir="$(new_case "resume-gate-$label")"
+  harness_tasks "$dir" "$pr98"
+  open_pr "$dir" 98 "feat: travail (PLT-552)" false
+  jq '.pullRequests[0].body = "Merge réservé à Paul : hooks"' "$dir/optio-prs.json" >"$dir/optio-prs.tmp"
+  mv "$dir/optio-prs.tmp" "$dir/optio-prs.json"
+  printf '{"prState":"open","checksStatus":"failing","mergeable":true,"headSha":"%s"}\n' \
+    "$(printf 'c%.0s' {1..40})" >"$dir/status-98.json"
+  add_route "$dir" "agent-harness%2Fpull%2F98" "status-98.json"
+  check_runs "$dir" "$runs"
+  followup "$dir" started closes "" 98
+  TRIAGE_GITHUB_READ_TOKEN='read-token-659' run_dispatch "$dir" --apply
+  expect_rc "$dir" 0 "resume-gate-$label"
+  expect_counter "$dir" resumed "$want" "resume-gate-$label"
+  expect_counter "$dir" notices "$notes" "resume-gate-$label"
+  grep -q "agent-harness/commits/$(printf 'c%.0s' {1..40})/check-runs" "$dir/calls.log" ||
+    fail "reason=gate_checks_not_read case=resume-gate-$label"
+  if [ "$notes" = 1 ]; then
+    grep -l 'mutation OptioNote' "$dir"/body.[0-9]* | xargs grep -Fq "approbation de Paul" ||
+      fail "reason=missing_owner_gate_notice case=resume-gate-$label"
+  fi
   cases=$((cases + 1))
 done
 

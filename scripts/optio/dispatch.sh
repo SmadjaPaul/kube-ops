@@ -122,6 +122,15 @@ def pi_quota:
               | type == "object" and .event == "pi_runner_error"
                 and ((.message // "") | tostring | test(line))));
 '
+# PLT-659 : réserve de quota d'une tâche Optio. Abonnement Claude : Claude Code avec Sonnet ou Opus
+# (labels agent:claude, agent:opus, PLT-607). Passerelle : tout le reste (MiniMax text/strong, Pi).
+# shellcheck disable=SC2016 # programme jq
+readonly JQ_QUOTA_POOL='
+def task_pool:
+  if (.agentType // "") == "pi" then "passerelle"
+  elif ((.metadata.agentOptions.claudeModel // "") | IN("sonnet", "opus")) then "abonnement"
+  else "passerelle" end;
+'
 readonly QUOTA_COOLDOWN=1800
 readonly QUOTA_PROBE_PROOF=900
 readonly QUOTA_MEMORY=21600
@@ -163,6 +172,9 @@ readonly MAX_MAIN_READS=2
 readonly MAX_OTHER_READS=1
 # D5 : checks indicatifs, jamais corrigés seuls (stateful-plan : continue-on-error, non requis).
 readonly ADVISORY_CHECKS='["stateful-plan"]'
+# PLT-659 : checks qui restent rouges tant que Paul n'a pas approuvé (label humain-approuve de
+# policy-check, chemin réservé de pr-scope-check). Seuls, ils ne justifient aucune reprise.
+readonly OWNER_GATE_CHECKS='["policy-check", "pr-scope-check"]'
 readonly VERIFY_REMAINDER='Reste : preuve RUNTIME'
 readonly VERIFY_RECENT=86400
 readonly MAX_VERIFY_TASKS=3
@@ -203,6 +215,7 @@ retries_unreadable=false
 main_reads=0
 other_reads=0
 verdict_result=""
+gate_result=""
 
 linear_key=""
 optio_token=""
@@ -231,6 +244,7 @@ HTTP_ERROR=""
 configured_repos=""
 free_places=0
 quota_reason=""
+quota_caps='{}'
 review_retries=0
 applied=0
 
@@ -1341,6 +1355,45 @@ draft_changes_requested() {
   [ "$(change_request "$url" "$repo" "$3")" = trusted ]
 }
 
+# PLT-659 : verdict des checks rouges d'une tête de PR d'un autre dépôt, dans gate_result :
+#   real        un check rouge n'est pas une porte d'approbation de Paul, ou aucun check-run rouge
+#               (statut de commit) : échec imputable à la PR ;
+#   owner-gate  seuls des checks de OWNER_GATE_CHECKS sont rouges (label humain-approuve absent,
+#               chemin réservé) : la PR attend Paul ;
+#   unread      lecture impossible (dépôt privé sans jeton de lecture, réponse partielle).
+# Lu sur GitHub : avec TRIAGE_GITHUB_READ_TOKEN s'il est valide, sinon sans jeton pour un dépôt public.
+owner_gate_verdict() {
+  local repo=$1 sha=$2 headers
+  gate_result=unread
+  [[ "$sha" =~ ^[0-9a-f]{7,40}$ ]] || return 0
+  if read_github_token; then
+    headers="$work_dir/github-read-headers"
+  elif is_public_repo "$repo"; then
+    write_github_headers
+    headers="$work_dir/github-headers"
+  else
+    return 0
+  fi
+  http_request GET "https://api.github.com/repos/smadjapaul/$repo/commits/$sha/check-runs?per_page=$PER_PAGE" \
+    "$headers" || return 0
+  gate_result="$(jq -r --argjson gates "$OWNER_GATE_CHECKS" --argjson advisory "$ADVISORY_CHECKS" '
+    def red: .conclusion as $c
+      | ["failure", "timed_out", "cancelled", "action_required", "startup_failure", "stale"] | index($c) != null;
+    if (.check_runs | type) != "array" or .total_count > (.check_runs | length) then "unread"
+    else .check_runs as $all
+      | [$all[] | . as $r | select(red)
+         # Un passage annulé puis rejoué sous le même nom ne compte pas.
+         | select((.conclusion == "cancelled" and any($all[]; .name == $r.name and .id > $r.id)) | not)
+         | select(($advisory | index($r.name)) == null)
+         | .name] as $red
+      # Optio dit « failing » sans check-run rouge (statut de commit) : échec non attribué à Paul.
+      | if ($red | length) == 0 then "real"
+        elif all($red[]; . as $n | $gates | index($n) != null) then "owner-gate"
+        else "real" end
+    end' "$HTTP_BODY" 2>/dev/null)" || gate_result=unread
+  [ -n "$gate_result" ] || gate_result=unread
+}
+
 plan_resumes() {
   if ! build_resume_candidates; then
     warn "the pull requests to resume could not be listed"
@@ -1381,6 +1434,19 @@ plan_resumes() {
               "waiting"
             elif .checksStatus == "passing" then "green"
             else "no-ci" end' "$work_dir/pr-status.json")"
+        # PLT-659 : une PR réservée à Paul dont un check est rouge n'est reprise que si un check
+        # autre qu'une porte d'approbation de Paul échoue. Checks illisibles : aucune reprise.
+        if [ "$state" = failing ] && [ "$(jq -r '.reserved' <<<"$entry")" = true ]; then
+          owner_gate_verdict "$repo" "$(jq -r '.headSha // ""' "$work_dir/pr-status.json")"
+          case "$gate_result" in
+            real) ;;
+            *)
+              jq -c --arg ci "$gate_result" '. + {ci: $ci, comments: ""}' <<<"$entry" \
+                >>"$work_dir/resume-ready.ndjson"
+              continue
+              ;;
+          esac
+        fi
         case "$state" in
           closed) reason="PR fermée ou mergée";;
           conflict | failing) reason="";;
@@ -1745,50 +1811,107 @@ count_places() {
 
 # Le message d'Optio porte ensuite la fin de stderr, qui n'est pas lue. Une date
 # illisible ou future n'est pas retenue, une erreur de lecture n'arrête rien.
+# PLT-659 : la garde est tenue par réserve de quota (JQ_QUOTA_POOL) : l'abonnement Claude
+# (agent:claude, agent:opus) et la passerelle (MiniMax text/strong de Claude Code, et Pi, qui
+# passe par la même passerelle et le même fournisseur). Un quota vide ne retient que les
+# lancements de sa réserve ; aucune tâche ne change de réserve (ni vers le payant, ni vers
+# MiniMax). quota_caps garde les plafonds, appliqués au plan par apply_quota_caps.
 apply_quota_guard() {
-  local guard cap
+  local guard
   if ! guard="$(jq -c --arg pattern "$QUOTA_ERROR_PATTERN" \
     --argjson cooldown "$QUOTA_COOLDOWN" --argjson proof "$QUOTA_PROBE_PROOF" \
-    --argjson memory "$QUOTA_MEMORY" "$JQ_PI_QUOTA"'
+    --argjson memory "$QUOTA_MEMORY" "$JQ_PI_QUOTA$JQ_QUOTA_POOL"'
     def epoch: (try (sub("\\.[0-9]+"; "") | fromdateiso8601) catch null);
     def st: ((.state // "") | ascii_downcase);
     def busy: st as $s | ["completed", "cancelled", "canceled", "failed", "pr_opened",
       "needs_attention", "waiting_on_deps"] | index($s) == null;
-    ([.[]
-      | select(st == "failed")
-      # La cause Pi n est reconnue qu ancrée (pi_quota). Les textes de Claude Code sont
-      # lus seulement avant "Agent stderr".
-      | select(((.errorMessage // "") | tostring) as $m
-               | (($m | split("Agent stderr")[0] // "") | test($pattern; "i"))
-                 or ($m | pi_quota))
-      | (.completedAt // .updatedAt // "") | epoch
-      | select(. != null and . <= now + 300 and now - . < $memory)] | max) as $last
-    | if $last == null then {cap: null}
-      else (now - $last) as $age
-      | [.[] | . + {since: ((.startedAt // "") | epoch)}] as $T
-      | if $age < $cooldown then
-          {cap: 0, reason: ("quota du modèle vide : dernier échec il y a " + ($age / 60 | floor | tostring)
-                            + " min, aucun lancement avant " + ($cooldown / 60 | tostring) + " min")}
-        elif any($T[]; .since != null and .since > $last
-                 and ((st as $s | ["completed", "pr_opened", "needs_attention"] | index($s) != null)
-                      or (st == "running" and now - .since >= $proof))) then {cap: null}
-        elif any($T[]; busy and (.since == null or .since > $last)) then
-          {cap: 0, reason: "quota du modèle à confirmer : un essai est en cours"}
-        else {cap: 1, reason: "quota du modèle à confirmer : un seul lancement, à l essai"}
-        end
-      end' "$work_dir/tasks.json")"; then
+    def guard:
+      ([.[]
+        | select(st == "failed")
+        # La cause Pi n est reconnue qu ancrée (pi_quota). Les textes de Claude Code sont
+        # lus seulement avant "Agent stderr".
+        | select(((.errorMessage // "") | tostring) as $m
+                 | (($m | split("Agent stderr")[0] // "") | test($pattern; "i"))
+                   or ($m | pi_quota))
+        | (.completedAt // .updatedAt // "") | epoch
+        | select(. != null and . <= now + 300 and now - . < $memory)] | max) as $last
+      | if $last == null then null
+        else (now - $last) as $age
+        | [.[] | . + {since: ((.startedAt // "") | epoch)}] as $T
+        | if $age < $cooldown then
+            {cap: 0, reason: ("quota du modèle vide : dernier échec il y a " + ($age / 60 | floor | tostring)
+                              + " min, aucun lancement avant " + ($cooldown / 60 | tostring) + " min")}
+          elif any($T[]; .since != null and .since > $last
+                   and ((st as $s | ["completed", "pr_opened", "needs_attention"] | index($s) != null)
+                        or (st == "running" and now - .since >= $proof))) then null
+          elif any($T[]; busy and (.since == null or .since > $last)) then
+            {cap: 0, reason: "quota du modèle à confirmer : un essai est en cours"}
+          else {cap: 1, reason: "quota du modèle à confirmer : un seul lancement, à l essai"}
+          end
+        end;
+    . as $all
+    | [$pools[] as $p | ([$all[] | select(task_pool == $p)] | guard) as $g
+       | select($g != null) | {key: $p, value: $g}] | from_entries' \
+    --argjson pools '["abonnement", "passerelle"]' "$work_dir/tasks.json")"; then
     warn "the model quota state could not be read: the quota guard is skipped"
     return 0
   fi
-  cap="$(jq -r '.cap // ""' <<<"$guard")"
-  [ -n "$cap" ] || return 0
-  quota_reason="$(jq -r '.reason' <<<"$guard")"
+  quota_caps="$guard"
+  [ "$quota_caps" != '{}' ] || return 0
+  quota_reason="$(jq -r 'to_entries | map(.key + " : " + .value.reason) | join(" ; ")' <<<"$quota_caps")"
   warn "$quota_reason"
-  # slots et places libres baissent ensemble : le sélecteur reçoit le même plafond.
-  if [ "$free_places" -gt "$cap" ]; then
-    slots=$((slots - free_places + cap))
-    free_places=$cap
+}
+
+# PLT-659 : plafond de chaque réserve vide, appliqué aux lancements du plan dans l'ordre où ils
+# sont écrits (reprises de revue et de correction, revues, corrections, reprises de PR,
+# vérifications, reprises de ticket, tickets). Au-delà du plafond, le lancement est écarté avec
+# sa raison ; il n'est jamais déplacé vers une autre réserve.
+apply_quota_caps() {
+  [ "$quota_caps" != '{}' ] || return 0
+  jq --argjson caps "$quota_caps" --slurpfile tasks "$work_dir/tasks.json" "$JQ_QUOTA_POOL"'
+    def entry_pool: if (.agentType // "") == "pi" then "passerelle"
+      elif ((.model // "") | IN("sonnet", "opus")) then "abonnement" else "passerelle" end;
+    def retry_pool: (.id | tostring) as $i
+      | (([$tasks[0][] | select((.id | tostring) == $i)] | .[0]) // {}) | task_pool;
+    . as $plan
+    | [(.retries // [] | to_entries[] | select(.value.kind != "ticket")
+        | {s: "retries", i: .key, p: (.value | retry_pool), n: .value.name}),
+       (("reviews", "fixes", "resumes", "verifications") as $s
+        | ($plan[$s] // []) | to_entries[] | {s: $s, i: .key, p: (.value | entry_pool), n: .value.name}),
+       (.retries // [] | to_entries[] | select(.value.kind == "ticket")
+        | {s: "retries", i: .key, p: (.value | retry_pool), n: .value.name}),
+       (.tasks // [] | to_entries[] | {s: "tasks", i: .key, p: (.value | entry_pool), n: .value.name})]
+    | (reduce .[] as $e ({used: {}, drop: []};
+        if $caps[$e.p] == null then .
+        elif (.used[$e.p] // 0) < $caps[$e.p].cap then .used[$e.p] = ((.used[$e.p] // 0) + 1)
+        else .drop += [$e] end)) as $r
+    | $plan
+    | reduce $r.drop[] as $d (.; .[$d.s][$d.i] = null)
+    | .tasks |= map(select(. != null)) | .reviews |= map(select(. != null))
+    | .fixes |= map(select(. != null)) | .resumes |= map(select(. != null))
+    | .verifications |= map(select(. != null)) | .retries |= map(select(. != null))
+    | .skipped += [$r.drop[] | {id: .n, reason: ("quota " + .p + " : " + $caps[.p].reason)}]' \
+    "$work_dir/plan.json" >"$work_dir/plan.tmp" || {
+    warn "the quota caps could not be applied: nothing is launched in this pass"
+    errors=$((errors + 1))
+    jq '.tasks = [] | .reviews = [] | .fixes = [] | .resumes = [] | .verifications = [] | .retries = []' \
+      "$work_dir/plan.json" >"$work_dir/plan.tmp"
+  }
+  mv "$work_dir/plan.tmp" "$work_dir/plan.json"
+}
+
+# Le sélecteur ne reçoit pas les tickets d'une réserve d'abonnement fermée (cap 0) : ils ne
+# prennent pas les places des autres tickets. Leur écart est dit par la ligne « quota ».
+selector_linear() {
+  if jq -e --argjson caps "$quota_caps" '($caps.abonnement.cap // 1) == 0' -n >/dev/null; then
+    jq '.data.issues.nodes |= map(select(([(.labels.nodes // [])[] | (.name // "") | ascii_downcase]
+         | (index("agent:claude") != null or index("agent:opus") != null)) | not))' \
+      "$work_dir/linear.json" >"$work_dir/linear-select.json" && {
+      printf '%s' "$work_dir/linear-select.json"
+      return 0
+    }
   fi
+  printf '%s' "$work_dir/linear.json"
 }
 
 # --- décision ----------------------------------------------------------------
@@ -1880,7 +2003,7 @@ run_decision() {
     return 1
   fi
   if ! bash "$select_actions" \
-    --linear "$work_dir/linear.json" \
+    --linear "$(selector_linear)" \
     --work "$work_dir/work-open.json" \
     --slots "$((slots - review_retries - resume_places))" \
     --repos "$configured_repos" \
@@ -1971,7 +2094,7 @@ plan_followups() {
   jq '.data.issues.nodes // []' "$HTTP_BODY" >"$work_dir/followup.json"
 
   jq --slurpfile resumes "$work_dir/resumes.json" --slurpfile retries "$work_dir/retries.json" -n \
-    --slurpfile issues "$work_dir/followup.json" '
+    --argjson gates "$OWNER_GATE_CHECKS" --slurpfile issues "$work_dir/followup.json" '
     ([$resumes[0].blocked[], $retries[0].blocked[]
      | . as $b
      | ($issues[0][] | select(.identifier == ($b.identifier | ascii_upcase))) as $i
@@ -1994,6 +2117,10 @@ plan_followups() {
      | {identifier: $i.identifier, issueId: $i.id, key: ($r.repo + "#" + ($r.prNumber | tostring)),
         body: ($marker + " : " + $r.prUrl + ". "
                + (if $r.ci == "green" then "Les checks de la CI sont verts."
+                  elif $r.ci == "owner-gate"
+                  then "Seuls des checks d approbation de Paul (" + ($gates | join(", ")) + ") sont rouges : aucune reprise."
+                  elif $r.ci == "unread"
+                  then "Un check est rouge, mais ses noms sont illisibles par le dispatch (dépôt privé sans jeton de lecture) : aucune reprise d une PR réservée, à toi de juger."
                   else "Aucun check de CI publié : rien à corriger dans la PR." end)
                + (if $r.comments == "foreign" or $r.comments == "stale-request"
                   then " Le merge attend Paul."
@@ -3035,6 +3162,21 @@ apply_verdicts() {
   done <"$work_dir/apply-verdicts.ndjson"
 }
 
+# PLT-659 : la liste des PR ouvertes est lue en début de passage, et celle d'Optio peut avoir
+# du retard ; une PR peut être mergée entre-temps ([CORRIGE PR-2324 1] créée à 13:00, PR
+# mergée à 12:59). Une revue, une correction ou une reprise relit donc l'état en direct de sa
+# PR (API Optio, lu sur GitHub) juste avant sa création. Vrai seulement si la PR est dite
+# fermée ou mergée ; une lecture impossible ne retient rien (les règles habituelles valent).
+pr_gone_now() {
+  local section=$1 entry=$2 url
+  case "$section" in reviews | fixes | resumes) ;; *) return 1 ;; esac
+  url="$(jq -r '.prUrl // ""' <<<"$entry")"
+  [ -n "$url" ] || return 1
+  live_status "$url" || return 1
+  jq -es 'length == 1 and (.[0].prState | type == "string") and .[0].prState != "open"' \
+    "$HTTP_BODY" >/dev/null 2>&1
+}
+
 # Une création ou une reprise refusée par l'API est comptée et n'arrête pas les
 # suivantes ; une lecture impossible arrête le passage.
 apply_creations() {
@@ -3053,6 +3195,11 @@ apply_creations() {
     if jq -e --arg n "$name" 'index($n) != null' <<<"$task_names" >/dev/null; then
       remove_from_plan "$section" "$name"
       add_skip "$name" "travail existant : $name"
+      continue
+    fi
+    if pr_gone_now "$section" "$entry"; then
+      remove_from_plan "$section" "$name"
+      add_skip "$name" "PR fermée ou mergée (relue juste avant la création)"
       continue
     fi
     if ! create_task "$name" "$prompt" "$model" "$repo" "$agent_type"; then
@@ -3540,6 +3687,7 @@ main() {
     fi
     build_prompts
   fi
+  apply_quota_caps
   if [ "$apply_mode" = true ]; then
     if ! apply_plan; then
       emit_output

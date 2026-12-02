@@ -61,7 +61,8 @@ check_root() {
   for pair in "lasuite-office-admin username" "lasuite-office-admin password" \
     "lasuite-office-proof proof_key" "lasuite-office-proof proof_key.pub"; do
     set -- $pair
-    keys="$(yq -r "select(.kind == \"ExternalSecret\" and .metadata.name == \"$1\") | .spec.data[].secretKey" \
+    # Les cles viennent soit de spec.data (Doppler), soit de target.template.data (generateur ESO).
+    keys="$(yq -r "select(.kind == \"ExternalSecret\" and .metadata.name == \"$1\") | ((.spec.data // []) | map(.secretKey)) as \$d | ((.spec.target.template.data // {}) | keys) as \$t | (\$d + \$t) | .[]" \
       "$root/office-secret.yaml")"
     [ -n "$keys" ] || fail "ExternalSecret $1 absent"
     grep -qx "$2" <<<"$keys" || fail "cle $2 absente du secret $1"
