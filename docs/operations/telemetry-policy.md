@@ -103,14 +103,14 @@ A new ServiceMonitor names its consumer (alert, dashboard or recording rule) in
 the PR; otherwise `metricRelabelings` keeps only what is read.
 
 Lot 4 (PLT-702, 2026-12-02), metriques Hubble (36 % du head series : 36 390
-series au job hubble-metrics, 23 823 pour les flux traits). Trois formes de
+series au job hubble-metrics, 23 823 pour les flux traits). Deux formes de
 coupe, dans les valeurs Cilium/Hubble du depot :
   - a la source : le groupe port-distribution n'est plus active (une serie par
     port de destination, ~5 400 series, aucun lecteur) ;
   - par relabeling du ServiceMonitor hubble (`drop`) : les deux familles DNS
-    sans lecteur (requetes et types de reponse) ;
-  - par etiquettes (`labeldrop`) : subtype des flux, types de question et
-    nombre d'IP retournees des reponses DNS, que personne ne lit.
+    sans lecteur (requetes et types de reponse).
+Aucun `labeldrop` : au scrape, il fusionnerait des compteurs distincts en une
+meme serie, et Prometheus rejetterait les echantillons en double.
 Les familles lues survivent, etiquettes comprises : `hubble_drop_total`
 (source_namespace, source_workload, reason, protocol, destination),
 `hubble_dns_responses_total` (source_namespace, source_workload, rcode),
@@ -118,7 +118,7 @@ Les familles lues survivent, etiquettes comprises : `hubble_drop_total`
 type) et `hubble_lost_events_total` (source). Les tableaux de bord embarques
 du chart Cilium, qui lisaient les familles coupees, sont desactives : le
 catalogue Grafana du depot reste la seule source de tableaux de bord. Le
-contrat `npm run check:monitoring-cardinality` verifie les trois formes, les
+contrat `npm run check:monitoring-cardinality` verifie les deux formes, les
 etiquettes lues et l'absence de lecteur. Gain en series : NOT_PROVEN tant
 qu'il n'est pas mesure apres deploiement (24 h apres la synchronisation Argo).
 

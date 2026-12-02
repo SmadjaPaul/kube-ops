@@ -129,17 +129,14 @@ hubble:
       # ce que rien ne lit et de ce qui n'est pas lu par les lecteurs.
       #   - drop : les deux familles DNS sans lecteur (les réponses DNS, lues
       #     par scripts/egress-why.sh, restent) ;
-      #   - labeldrop : les étiquettes à forte cardinalité des familles qui
-      #     restent (subtype des flux, types de question et nombre d'IP
-      #     retournées des réponses DNS). Les étiquettes lues par le dépôt
-      #     (source_namespace, source_workload, verdict, type, reason, rcode,
-      #     protocol, destination, source) sont conservées.
+      #   - aucun labeldrop : retirer au scrape une étiquette qui distingue
+      #     deux compteurs donne deux échantillons pour la même série.
+      #     Prometheus ne les additionne pas, il en rejette un : la valeur
+      #     serait fausse.
       metricRelabelings:
         - action: drop
           sourceLabels: [__name__]
           regex: "^hubble_(dns_queries_total|dns_response_types_total)$"
-        - action: labeldrop
-          regex: "^(subtype|qtypes|ips_returned)$"
     dashboards:
       # PLT-702 : les tableaux de bord embarqués du chart Cilium lisent les
       # familles coupées (port-distribution, requêtes et types de réponse

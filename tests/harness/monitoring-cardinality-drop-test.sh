@@ -35,13 +35,14 @@
 #     debit des volumes, profondeur de workqueue) survivent a l'allow-list.
 #
 # Lot 4 (PLT-702) : les metriques Hubble (Cilium 1.20), 36 % du head series.
-# Le contrat couvre les trois formes de coupe :
+# Le contrat couvre deux formes de coupe et un interdit :
 #   - a la source : un groupe de metriques de l'agent n'est plus active
 #     (port-distribution), la famille n'est donc plus produite ;
 #   - par relabeling : une regle `drop` du ServiceMonitor hubble retire une
 #     famille entiere (les deux familles DNS sans lecteur) ;
-#   - par etiquettes : une regle `labeldrop` retire une etiquette a forte
-#     cardinalite sans retirer la famille (subtype, qtypes, ips_returned).
+#   - interdit : aucune regle `labeldrop` sur le ServiceMonitor hubble. Deux
+#     compteurs qui ne different que par l'etiquette retiree deviennent la meme
+#     serie, et Prometheus rejette l'un des deux au lieu de les additionner.
 # Les familles et etiquettes lues par les lecteurs du depot (scripts,
 # skills, runbooks, documentation) sont verifiees comme survivantes, et les
 # tableaux de bord embarques du chart Cilium (qui lisent les familles coupees)
@@ -207,23 +208,6 @@ HUBBLE_KEPT = (
     "hubble_flows_processed_total",
     "hubble_lost_events_total",
 )
-# Etiquettes retirees (action `labeldrop`) : forte cardinalite, aucun lecteur.
-HUBBLE_LABEL_CUT = {
-    "hubble_flows_processed_total": ("subtype",),
-    "hubble_dns_responses_total": ("qtypes", "ips_returned"),
-}
-# Etiquettes lues par les lecteurs du depot : elles doivent survivre.
-HUBBLE_READ_LABELS = (
-    "destination",
-    "protocol",
-    "rcode",
-    "reason",
-    "source",
-    "source_namespace",
-    "source_workload",
-    "type",
-    "verdict",
-)
 # Options d'export exigees par les lecteurs (labelsContext, destinationContext).
 HUBBLE_REQUIRED_OPTIONS = {
     "hubble_drop_total": {
@@ -265,9 +249,8 @@ RELABEL_FILES = {
         GATEWAY_KEPT,
     ),
     # Hubble : les deux familles DNS sans lecteur sont retirees par une regle
-    # `drop` ; port-distribution est coupe a la source (groupe desactive) et
-    # les etiquettes a forte cardinalite par une regle `labeldrop` (verifie
-    # dans le bloc Hubble plus bas).
+    # `drop` ; port-distribution est coupe a la source (groupe desactive,
+    # verifie dans le bloc Hubble plus bas).
     CILIUM_VALUES: (
         "hubble.metrics.serviceMonitor.metricRelabelings",
         ("hubble_dns_queries_total", "hubble_dns_response_types_total"),
@@ -431,7 +414,7 @@ def families_cut(drops, keeps, families):
     Une famille est coupee si une regle `drop` la couvre ou si une allow-list
     (`keep`) existe sans la garder : une allow-list coupe tout ce qu'elle ne
     liste pas. Une regle `labeldrop` ne coupe pas la famille : elle retire une
-    etiquette, les series qui ne différaient que par elle sont fusionnees.
+    etiquette, et les series qui ne differaient que par elle entrent en collision.
     """
     cut = []
     for family in families:
@@ -440,27 +423,6 @@ def families_cut(drops, keeps, families):
         elif keeps and not any(re.fullmatch(rule, family) for rule in keeps):
             cut.append(family)
     return cut
-
-
-def dropped_labels(rules, candidates):
-    """Etiquettes retirees par des regles `labeldrop` (la regex nomme l'etiquette)."""
-    return {label for label in candidates if any(re.fullmatch(rule, label) for rule in rules)}
-
-
-def label_used(line, label):
-    """Une etiquette est lue par un selecteur, une agregation ou un gabarit.
-
-    Un lecteur PromQL n'utilise une etiquette que dans un selecteur
-    `{etiquette="valeur"}`, une agregation `by (etiquette)` /
-    `without (etiquette)` ou un gabarit de legende `{{etiquette}}`. Une
-    mention en prose (documentation, commentaire) n'est pas une lecture.
-    """
-    patterns = (
-        re.compile(r"\{[^{}]*\b" + re.escape(label) + r"\b[^{}]*\}"),
-        re.compile(r"\b(?:by|without)\s*\([^)]*\b" + re.escape(label) + r"\b[^)]*\)"),
-        re.compile(r"\{\{\s*" + re.escape(label) + r"\s*\}\}"),
-    )
-    return any(pattern.search(line) for pattern in patterns)
 
 
 def hubble_groups(entries):
@@ -685,25 +647,10 @@ for family in HUBBLE_KEPT:
                 f"{','.join(missing)} ({family} perd une etiquette lue)"
             )
 
-# 3. Les etiquettes retirees (labeldrop) sont exactement celles annoncees, et
-#    aucune etiquette lue par les lecteurs n'est retiree.
-retired = dropped_labels(
-    hubble_labeldrops,
-    sorted({label for labels in HUBBLE_LABEL_CUT.values() for label in labels}),
-)
-declared = {label for labels in HUBBLE_LABEL_CUT.values() for label in labels}
-if retired != declared:
-    fail(f"{CILIUM_VALUES}: etiquettes retirees {sorted(retired)} au lieu de {sorted(declared)}")
-for label in sorted(dropped_labels(hubble_labeldrops, HUBBLE_READ_LABELS)):
-    fail(f"{CILIUM_VALUES}: etiquette lue par le depot retiree : {label}")
-
-# 4. Aucun lecteur du depot ne lit une etiquette retiree sur une famille lue.
-for family, labels in HUBBLE_LABEL_CUT.items():
-    for label in labels:
-        for path, text in sorted(corpus.items()):
-            for line in text.splitlines():
-                if family in line and label_used(line, label):
-                    fail(f"etiquette {label} encore lue pour {family} ({path})")
+# 3. Aucune regle `labeldrop` : elle fusionnerait des compteurs distincts en une
+#    serie, et Prometheus rejetterait les echantillons en double.
+if hubble_labeldrops:
+    fail(f"{CILIUM_VALUES}: labeldrop interdit sur hubble : {hubble_labeldrops}")
 
 # --- cas negatifs : les garde-fous doivent refuser un cas casse ---------------
 
@@ -765,25 +712,10 @@ except ValueError:
 else:
     fail("self-test: une action inconnue a ete acceptee")
 
-if dropped_labels(["^subtype$"], ["subtype", "verdict"]) != {"subtype"}:
-    fail("self-test: une etiquette lue a ete comptee comme retiree")
-
 if hubble_groups(
     ["drop:destinationContext=dns;labelsContext=source_namespace,source_workload"]
 ).get("drop", {}).get("labelsContext") != "source_namespace,source_workload":
     fail("self-test: les options d'un groupe Hubble n'ont pas ete lues")
-
-if not label_used('sum by (subtype) (hubble_flows_processed_total)', "subtype"):
-    fail("self-test: une agregation lisant une etiquette a ete refusee")
-
-if not label_used('hubble_flows_processed_total{subtype="HTTP"}', "subtype"):
-    fail("self-test: un selecteur lisant une etiquette a ete refuse")
-
-if not label_used('legendFormat: "{{subtype}}"', "subtype"):
-    fail("self-test: un gabarit lisant une etiquette a ete refuse")
-
-if label_used("les etiquettes `subtype` sont retirees (PLT-702)", "subtype"):
-    fail("self-test: une mention en prose a ete acceptee comme lecture")
 
 if failures:
     for message in failures:
