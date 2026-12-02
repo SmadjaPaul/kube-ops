@@ -3035,6 +3035,21 @@ apply_verdicts() {
   done <"$work_dir/apply-verdicts.ndjson"
 }
 
+# PLT-659 : la liste des PR ouvertes est lue en début de passage, et celle d'Optio peut avoir
+# du retard ; une PR peut être mergée entre-temps ([CORRIGE PR-2324 1] créée à 13:00, PR
+# mergée à 12:59). Une revue, une correction ou une reprise relit donc l'état en direct de sa
+# PR (API Optio, lu sur GitHub) juste avant sa création. Vrai seulement si la PR est dite
+# fermée ou mergée ; une lecture impossible ne retient rien (les règles habituelles valent).
+pr_gone_now() {
+  local section=$1 entry=$2 url
+  case "$section" in reviews | fixes | resumes) ;; *) return 1 ;; esac
+  url="$(jq -r '.prUrl // ""' <<<"$entry")"
+  [ -n "$url" ] || return 1
+  live_status "$url" || return 1
+  jq -es 'length == 1 and (.[0].prState | type == "string") and .[0].prState != "open"' \
+    "$HTTP_BODY" >/dev/null 2>&1
+}
+
 # Une création ou une reprise refusée par l'API est comptée et n'arrête pas les
 # suivantes ; une lecture impossible arrête le passage.
 apply_creations() {
@@ -3053,6 +3068,11 @@ apply_creations() {
     if jq -e --arg n "$name" 'index($n) != null' <<<"$task_names" >/dev/null; then
       remove_from_plan "$section" "$name"
       add_skip "$name" "travail existant : $name"
+      continue
+    fi
+    if pr_gone_now "$section" "$entry"; then
+      remove_from_plan "$section" "$name"
+      add_skip "$name" "PR fermée ou mergée (relue juste avant la création)"
       continue
     fi
     if ! create_task "$name" "$prompt" "$model" "$repo" "$agent_type"; then

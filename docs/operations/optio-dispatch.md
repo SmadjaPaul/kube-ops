@@ -280,6 +280,10 @@ lus ni retenus. La garde ne couvre ni les tâches créées à la main ni le tria
    par Optio est comptée et n'arrête pas les suivantes. Si le nom
    `[IDENTIFIANT]`, `[REVUE PR-N <sha8>]` ou `[CORRIGE PR-N k]` existe déjà, le script s'abstient et
    l'écarte avec la raison.
+   Une revue, une correction ou une reprise relit aussi l'état en direct de sa PR
+   (`GET /api/pull-requests/status`) juste avant sa création : PR fermée ou mergée entre la lecture du passage
+   et la création, aucune tâche (PLT-659, `[CORRIGE PR-2324 1]` créée une minute après le merge). Une lecture
+   impossible ne retient rien.
 6. **Les reprises** — une tâche de ticket échouée sans PR est reprise, quel que soit son dépôt. Le ticket doit
    encore être à travailler (requête Linear `OptioRetry`) : non assigné, sans `Needs-operator`, `Différé` ni
    `attend:*`, sans bloqueur ouvert ; tâche de code avec `wip:optio` et état à faire ou « In Progress » ;
