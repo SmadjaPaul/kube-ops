@@ -122,6 +122,15 @@ def pi_quota:
               | type == "object" and .event == "pi_runner_error"
                 and ((.message // "") | tostring | test(line))));
 '
+# PLT-659 : réserve de quota d'une tâche Optio. Abonnement Claude : Claude Code avec Sonnet ou Opus
+# (labels agent:claude, agent:opus, PLT-607). Passerelle : tout le reste (MiniMax text/strong, Pi).
+# shellcheck disable=SC2016 # programme jq
+readonly JQ_QUOTA_POOL='
+def task_pool:
+  if (.agentType // "") == "pi" then "passerelle"
+  elif ((.metadata.agentOptions.claudeModel // "") | IN("sonnet", "opus")) then "abonnement"
+  else "passerelle" end;
+'
 readonly QUOTA_COOLDOWN=1800
 readonly QUOTA_PROBE_PROOF=900
 readonly QUOTA_MEMORY=21600
@@ -235,6 +244,7 @@ HTTP_ERROR=""
 configured_repos=""
 free_places=0
 quota_reason=""
+quota_caps='{}'
 review_retries=0
 applied=0
 
@@ -1801,50 +1811,107 @@ count_places() {
 
 # Le message d'Optio porte ensuite la fin de stderr, qui n'est pas lue. Une date
 # illisible ou future n'est pas retenue, une erreur de lecture n'arrête rien.
+# PLT-659 : la garde est tenue par réserve de quota (JQ_QUOTA_POOL) : l'abonnement Claude
+# (agent:claude, agent:opus) et la passerelle (MiniMax text/strong de Claude Code, et Pi, qui
+# passe par la même passerelle et le même fournisseur). Un quota vide ne retient que les
+# lancements de sa réserve ; aucune tâche ne change de réserve (ni vers le payant, ni vers
+# MiniMax). quota_caps garde les plafonds, appliqués au plan par apply_quota_caps.
 apply_quota_guard() {
-  local guard cap
+  local guard
   if ! guard="$(jq -c --arg pattern "$QUOTA_ERROR_PATTERN" \
     --argjson cooldown "$QUOTA_COOLDOWN" --argjson proof "$QUOTA_PROBE_PROOF" \
-    --argjson memory "$QUOTA_MEMORY" "$JQ_PI_QUOTA"'
+    --argjson memory "$QUOTA_MEMORY" "$JQ_PI_QUOTA$JQ_QUOTA_POOL"'
     def epoch: (try (sub("\\.[0-9]+"; "") | fromdateiso8601) catch null);
     def st: ((.state // "") | ascii_downcase);
     def busy: st as $s | ["completed", "cancelled", "canceled", "failed", "pr_opened",
       "needs_attention", "waiting_on_deps"] | index($s) == null;
-    ([.[]
-      | select(st == "failed")
-      # La cause Pi n est reconnue qu ancrée (pi_quota). Les textes de Claude Code sont
-      # lus seulement avant "Agent stderr".
-      | select(((.errorMessage // "") | tostring) as $m
-               | (($m | split("Agent stderr")[0] // "") | test($pattern; "i"))
-                 or ($m | pi_quota))
-      | (.completedAt // .updatedAt // "") | epoch
-      | select(. != null and . <= now + 300 and now - . < $memory)] | max) as $last
-    | if $last == null then {cap: null}
-      else (now - $last) as $age
-      | [.[] | . + {since: ((.startedAt // "") | epoch)}] as $T
-      | if $age < $cooldown then
-          {cap: 0, reason: ("quota du modèle vide : dernier échec il y a " + ($age / 60 | floor | tostring)
-                            + " min, aucun lancement avant " + ($cooldown / 60 | tostring) + " min")}
-        elif any($T[]; .since != null and .since > $last
-                 and ((st as $s | ["completed", "pr_opened", "needs_attention"] | index($s) != null)
-                      or (st == "running" and now - .since >= $proof))) then {cap: null}
-        elif any($T[]; busy and (.since == null or .since > $last)) then
-          {cap: 0, reason: "quota du modèle à confirmer : un essai est en cours"}
-        else {cap: 1, reason: "quota du modèle à confirmer : un seul lancement, à l essai"}
-        end
-      end' "$work_dir/tasks.json")"; then
+    def guard:
+      ([.[]
+        | select(st == "failed")
+        # La cause Pi n est reconnue qu ancrée (pi_quota). Les textes de Claude Code sont
+        # lus seulement avant "Agent stderr".
+        | select(((.errorMessage // "") | tostring) as $m
+                 | (($m | split("Agent stderr")[0] // "") | test($pattern; "i"))
+                   or ($m | pi_quota))
+        | (.completedAt // .updatedAt // "") | epoch
+        | select(. != null and . <= now + 300 and now - . < $memory)] | max) as $last
+      | if $last == null then null
+        else (now - $last) as $age
+        | [.[] | . + {since: ((.startedAt // "") | epoch)}] as $T
+        | if $age < $cooldown then
+            {cap: 0, reason: ("quota du modèle vide : dernier échec il y a " + ($age / 60 | floor | tostring)
+                              + " min, aucun lancement avant " + ($cooldown / 60 | tostring) + " min")}
+          elif any($T[]; .since != null and .since > $last
+                   and ((st as $s | ["completed", "pr_opened", "needs_attention"] | index($s) != null)
+                        or (st == "running" and now - .since >= $proof))) then null
+          elif any($T[]; busy and (.since == null or .since > $last)) then
+            {cap: 0, reason: "quota du modèle à confirmer : un essai est en cours"}
+          else {cap: 1, reason: "quota du modèle à confirmer : un seul lancement, à l essai"}
+          end
+        end;
+    . as $all
+    | [$pools[] as $p | ([$all[] | select(task_pool == $p)] | guard) as $g
+       | select($g != null) | {key: $p, value: $g}] | from_entries' \
+    --argjson pools '["abonnement", "passerelle"]' "$work_dir/tasks.json")"; then
     warn "the model quota state could not be read: the quota guard is skipped"
     return 0
   fi
-  cap="$(jq -r '.cap // ""' <<<"$guard")"
-  [ -n "$cap" ] || return 0
-  quota_reason="$(jq -r '.reason' <<<"$guard")"
+  quota_caps="$guard"
+  [ "$quota_caps" != '{}' ] || return 0
+  quota_reason="$(jq -r 'to_entries | map(.key + " : " + .value.reason) | join(" ; ")' <<<"$quota_caps")"
   warn "$quota_reason"
-  # slots et places libres baissent ensemble : le sélecteur reçoit le même plafond.
-  if [ "$free_places" -gt "$cap" ]; then
-    slots=$((slots - free_places + cap))
-    free_places=$cap
+}
+
+# PLT-659 : plafond de chaque réserve vide, appliqué aux lancements du plan dans l'ordre où ils
+# sont écrits (reprises de revue et de correction, revues, corrections, reprises de PR,
+# vérifications, reprises de ticket, tickets). Au-delà du plafond, le lancement est écarté avec
+# sa raison ; il n'est jamais déplacé vers une autre réserve.
+apply_quota_caps() {
+  [ "$quota_caps" != '{}' ] || return 0
+  jq --argjson caps "$quota_caps" --slurpfile tasks "$work_dir/tasks.json" "$JQ_QUOTA_POOL"'
+    def entry_pool: if (.agentType // "") == "pi" then "passerelle"
+      elif ((.model // "") | IN("sonnet", "opus")) then "abonnement" else "passerelle" end;
+    def retry_pool: (.id | tostring) as $i
+      | (([$tasks[0][] | select((.id | tostring) == $i)] | .[0]) // {}) | task_pool;
+    . as $plan
+    | [(.retries // [] | to_entries[] | select(.value.kind != "ticket")
+        | {s: "retries", i: .key, p: (.value | retry_pool), n: .value.name}),
+       (("reviews", "fixes", "resumes", "verifications") as $s
+        | ($plan[$s] // []) | to_entries[] | {s: $s, i: .key, p: (.value | entry_pool), n: .value.name}),
+       (.retries // [] | to_entries[] | select(.value.kind == "ticket")
+        | {s: "retries", i: .key, p: (.value | retry_pool), n: .value.name}),
+       (.tasks // [] | to_entries[] | {s: "tasks", i: .key, p: (.value | entry_pool), n: .value.name})]
+    | (reduce .[] as $e ({used: {}, drop: []};
+        if $caps[$e.p] == null then .
+        elif (.used[$e.p] // 0) < $caps[$e.p].cap then .used[$e.p] = ((.used[$e.p] // 0) + 1)
+        else .drop += [$e] end)) as $r
+    | $plan
+    | reduce $r.drop[] as $d (.; .[$d.s][$d.i] = null)
+    | .tasks |= map(select(. != null)) | .reviews |= map(select(. != null))
+    | .fixes |= map(select(. != null)) | .resumes |= map(select(. != null))
+    | .verifications |= map(select(. != null)) | .retries |= map(select(. != null))
+    | .skipped += [$r.drop[] | {id: .n, reason: ("quota " + .p + " : " + $caps[.p].reason)}]' \
+    "$work_dir/plan.json" >"$work_dir/plan.tmp" || {
+    warn "the quota caps could not be applied: nothing is launched in this pass"
+    errors=$((errors + 1))
+    jq '.tasks = [] | .reviews = [] | .fixes = [] | .resumes = [] | .verifications = [] | .retries = []' \
+      "$work_dir/plan.json" >"$work_dir/plan.tmp"
+  }
+  mv "$work_dir/plan.tmp" "$work_dir/plan.json"
+}
+
+# Le sélecteur ne reçoit pas les tickets d'une réserve d'abonnement fermée (cap 0) : ils ne
+# prennent pas les places des autres tickets. Leur écart est dit par la ligne « quota ».
+selector_linear() {
+  if jq -e --argjson caps "$quota_caps" '($caps.abonnement.cap // 1) == 0' -n >/dev/null; then
+    jq '.data.issues.nodes |= map(select(([(.labels.nodes // [])[] | (.name // "") | ascii_downcase]
+         | (index("agent:claude") != null or index("agent:opus") != null)) | not))' \
+      "$work_dir/linear.json" >"$work_dir/linear-select.json" && {
+      printf '%s' "$work_dir/linear-select.json"
+      return 0
+    }
   fi
+  printf '%s' "$work_dir/linear.json"
 }
 
 # --- décision ----------------------------------------------------------------
@@ -1936,7 +2003,7 @@ run_decision() {
     return 1
   fi
   if ! bash "$select_actions" \
-    --linear "$work_dir/linear.json" \
+    --linear "$(selector_linear)" \
     --work "$work_dir/work-open.json" \
     --slots "$((slots - review_retries - resume_places))" \
     --repos "$configured_repos" \
@@ -3620,6 +3687,7 @@ main() {
     fi
     build_prompts
   fi
+  apply_quota_caps
   if [ "$apply_mode" = true ]; then
     if ! apply_plan; then
       emit_output
