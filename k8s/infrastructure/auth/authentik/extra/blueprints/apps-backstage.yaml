@@ -3,7 +3,7 @@
 # Backstage community on Paul's Mac (localhost) and the RHDH POC in the homelab namespace rhdh-poc.
 # The secret comes from the optional Secret authentik-blueprint-backstage
 # (backstage-oidc-externalsecret.yaml): until Paul creates the Doppler key, only this blueprint fails.
-# The RHDH redirect is added by the RHDH POC PR once its internal host is known (exact URIs only).
+# RHDH (internal route rhdh-poc.smadja.dev, PLT-697) and local Backstage POC; exact URIs only.
 version: 1
 metadata:
   name: Apps - Backstage
@@ -22,6 +22,7 @@ entries:
       client_secret: !Env BACKSTAGE_OIDC_CLIENT_SECRET
       redirect_uris:
         - {url: http://localhost:7007/api/auth/oidc/handler/frame, matching_mode: strict}
+        - {url: https://rhdh-poc.smadja.dev/api/auth/oidc/handler/frame, matching_mode: strict}
       sub_mode: hashed_user_id
       property_mappings:
         - !Find [authentik_providers_oauth2.scopemapping, [scope_name, "openid"]]
