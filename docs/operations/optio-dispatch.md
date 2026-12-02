@@ -377,6 +377,28 @@ tâche (branche `optio/task-<id>` du même dépôt, auteur `homelab-optio-factor
 illisible, le ticket reste ouvert avec `wip:optio` et la clôture est un geste humain. Si l'écriture Linear échoue,
 la tâche n'est pas annulée.
 
+## Revues, corrections et reprises « sans PR » puis annulées (PLT-659)
+
+Constat (72 h au 02/12) : environ 50 tâches réussies (`[REPRISE ...]`, `[CORRIGE PR-N k]`, `[REVUE PR-N sha]`)
+finissent en `needs_attention` avec « Agent completed successfully but did not open a pull request », puis
+passent à `cancelled` (exemple : `[REVUE PR-2325 9ba9f01b]` a mergé kube-ops#2325 à 11:23:46, `needs_attention`
+à 11:24:48, annulée par le passage de 11:30).
+
+Cause exacte (Optio 0.26.9, `apps/api/src/workers/task-worker.ts`, `shouldEscalateNoPr`) : toute tâche de dépôt
+de type `coding` qui finit en succès sans PR nouvellement détectée passe `running -> needs_attention`
+(déclencheur `completed_without_pr`). Seules les tâches `taskType: "review"` (sous-tâches internes d'Optio) y
+échappent. `then: exits` ne change rien : c'est `autoResume: false`, déjà posé par le dispatch. Optio n'a aucune
+transition `needs_attention -> completed` : la seule sortie est l'annulation. Le dispatch annule donc ces
+tâches sans objet au passage suivant (étape 4 ci-dessus, `requires_state: needs_attention`) ; elles ne prennent
+aucune place (`needs_attention` n'est pas compté). Le délai de 20 min à 2 h 30 mesuré est la durée de la tâche
+elle-même, pas un retard du dispatch (`createdAt` -> annulation).
+
+Aucun contournement par la forme de la tâche n'est sûr : sans `repoUrl`, l'agent n'a plus le jeton GitHub du
+dépôt ; `taskType: "review"` change l'isolation et rattache le résultat à une tâche parente. L'état `cancelled`
+de ces tâches n'est donc pas un échec : le bilan doit les lire comme des rôles finis (le `resultSummary` reste
+lisible). Correctif durable : en amont, dans Optio (`shouldEscalateNoPr` sans escalade pour une tâche qui n'attend
+pas de PR).
+
 ## Ticket en cours dès la tâche (PLT-584)
 
 Après la création d'une tâche de ticket, le script fait passer le ticket à l'état « In Progress » (état de type
