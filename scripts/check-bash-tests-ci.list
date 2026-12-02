@@ -100,3 +100,8 @@ tests/harness/factory-cost-report-test.sh
 # PRD-149 : contrat du cablage WOPI Collabora de la base dormante La Suite ; la
 # CI le joue comme la porte locale, une CI verte le prouve.
 tests/harness/lasuite-wopi-contract-test.sh
+
+# PRD-153 : le contrat qBittorrent-mam (sonde de vivacite tolérante et marge
+# memoire) n'etait joue que par la porte locale ; la CI le joue desormais, un
+# retour en arriere de ces valeurs fait vire la CI au rouge.
+tests/harness/qbittorrent-mam-contract-test.sh
