@@ -1,6 +1,9 @@
-# PLT-697: POC RHDH communautaire (chart redhat-developer-hub 3.4.21, RHDH 2.1.0, Backstage 1.54.9).
-# Seuls les écarts au chart sont écrits ici. Aucun secret : jetons et mots de passe sont générés dans
-# le cluster (fixture.yaml) ; le secret OIDC vient de l'ExternalSecret optionnel du client partagé.
+# Portail de connaissance RHDH communautaire (D-2026-12-02-01, PLT-701 ; chart redhat-developer-hub 3.4.21,
+# RHDH 2.1.0, Backstage 1.54.9). Seuls les écarts au chart sont écrits ici. Aucun secret : jetons et mots de passe
+# sont générés dans le cluster ; le secret OIDC vient de l'ExternalSecret du client partagé « backstage ».
+# Renovate suit le chart, l'image et l'index des plugins (groupe RHDH). Les plugins dynamiques sont épinglés par
+# digest sans tag versionné : les digests quay.io/rhdh sont ceux de dynamic-plugins.default.yaml de l'index, à
+# recopier à chaque montée de l'index ; ceux de ghcr.io suivent la version de Backstage de l'image.
 global:
   host: rhdh-poc.smadja.dev
 host: rhdh-poc.smadja.dev
@@ -137,43 +140,38 @@ extraEnvFrom:
       optional: true
 
 extraVolumes:
-  - name: fixture-catalog
-    configMap:
-      name: rhdh-poc-fixture
-      items:
-        - key: catalog.yaml
-          path: catalog.yaml
-  - name: fixture-docs-src
-    configMap:
-      name: rhdh-poc-fixture
-      items:
-        - key: mkdocs.yml
-          path: mkdocs.yml
-        - key: index.md
-          path: docs/index.md
   - name: techdocs-site
     emptyDir:
       sizeLimit: 256Mi
-  - name: techdocs-tmp
+  - name: techdocs-sync-tmp
     emptyDir:
-      sizeLimit: 256Mi
+      sizeLimit: 64Mi
 extraVolumeMounts:
-  - name: fixture-catalog
-    mountPath: /opt/app-root/src/fixture
-    readOnly: true
   - name: techdocs-site
     mountPath: /opt/app-root/src/techdocs
     readOnly: true
 
-# TechDocs générées hors du serveur (builder external) : un init container MkDocs + techdocs-core
-# construit la doc de la fixture, RHDH ne fait que la servir.
+# TechDocs d'Atlas générées hors de RHDH (workflow knowledge-publish d'Atlas, branche techdocs, racine
+# component/atlas). git-sync, sidecar natif, la tire toutes les 10 minutes avec le jeton en lecture d'Atlas et la
+# présente sous le lien `default` : chemin du publisher local default/component/atlas. RHDH ne fait que servir.
+# Branche absente ou jeton refusé : git-sync réessaie sans fin (MAX_FAILURES -1), RHDH sert le reste.
 extraInitContainers:
-  - name: techdocs-generate
-    image: docker.io/spotify/techdocs:v1.2.8@sha256:c725b12c549c247db708e03de5dce5d81a80a4c486a8bf8ec828403dde7332bc
-    command: ["mkdocs", "build", "--config-file", "/src/mkdocs.yml", "--site-dir", "/site/default/component/rhdh-poc-fixture"]
+  - name: techdocs-sync
+    image: registry.k8s.io/git-sync/git-sync:v4.8.1@sha256:6eabb33faf08810811756f364a8e2ec9a3a2622363352e469f7bef78cc2294f5
+    restartPolicy: Always
     env:
-      - name: HOME
-        value: /tmp
+      - {name: GITSYNC_REPO, value: https://github.com/SmadjaPaul/Atlas}
+      - {name: GITSYNC_REF, value: techdocs}
+      - {name: GITSYNC_ROOT, value: /techdocs}
+      - {name: GITSYNC_LINK, value: default}
+      - {name: GITSYNC_DEPTH, value: "1"}
+      - {name: GITSYNC_PERIOD, value: 10m}
+      - {name: GITSYNC_MAX_FAILURES, value: "-1"}
+      - {name: GITSYNC_USERNAME, value: x-access-token}
+      - name: GITSYNC_PASSWORD
+        valueFrom:
+          secretKeyRef: {name: rhdh-poc-github, key: GITHUB_TOKEN, optional: true}
+      - {name: HOME, value: /tmp}
     securityContext:
       readOnlyRootFilesystem: true
       allowPrivilegeEscalation: false
@@ -182,23 +180,20 @@ extraInitContainers:
         drop: ["ALL"]
     resources:
       requests:
-        cpu: 100m
-        memory: 128Mi
+        cpu: 10m
+        memory: 32Mi
       limits:
-        cpu: "1"
-        memory: 512Mi
+        cpu: 500m
+        memory: 256Mi
     volumeMounts:
-      - name: fixture-docs-src
-        mountPath: /src
-        readOnly: true
       - name: techdocs-site
-        mountPath: /site
-      - name: techdocs-tmp
+        mountPath: /techdocs
+      - name: techdocs-sync-tmp
         mountPath: /tmp
 
 appConfig:
   app:
-    title: RHDH POC PLT-697
+    title: Atlas — portail de connaissance
   backend:
     auth:
       externalAccess:
@@ -251,13 +246,10 @@ appConfig:
     rules:
       - allow: [Component, System, API, Resource, Location, Domain, Group, User, Template, AiResource]
     locations:
-      # Source unique : Atlas (catalogue généré, PLT-696). Dépôt privé : lu avec le jeton de
-      # integrations.github (Secret rhdh-poc-github).
+      # Source unique : Atlas (catalogue généré : dépôts, capacités, puis décisions et ressources IA de
+      # knowledge/generated, PLT-701). Dépôt privé : lu avec le jeton de integrations.github (Secret rhdh-poc-github).
       - type: url
         target: https://github.com/SmadjaPaul/Atlas/blob/main/catalog-info.yaml
-      # Fixture du POC (3 entités) : vérifie le mécanisme sans jeton GitHub. Retirée avec le POC.
-      - type: file
-        target: /opt/app-root/src/fixture/catalog.yaml
   techdocs:
     builder: external
     generator:
@@ -308,7 +300,7 @@ postgresql:
         mountPath: /var/run/postgresql
       - name: pg-home
         mountPath: /var/lib/pgsql
-    # Base jetable : emptyDir, aucune sauvegarde (le catalogue se reconstruit depuis ses sources).
+    # emptyDir, aucune sauvegarde : catalogue, recherche et TechDocs se reconstruisent depuis Git (PLT-701).
     persistence:
       enabled: false
     podSecurityContext:

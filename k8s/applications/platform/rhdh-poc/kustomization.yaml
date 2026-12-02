@@ -1,17 +1,20 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 
-# PLT-697: POC court et isolé de Red Hat Developer Hub (RHDH) communautaire. Chart officiel
-# redhat-developer/rhdh-chart, image quay.io/rhdh-community/rhdh 2.1.0, plugins dynamiques par
-# configuration seule. Base PostgreSQL du chart en emptyDir (jetable). Retrait : supprimer ce dossier.
+# Portail de connaissance RHDH communautaire, déploiement définitif (D-2026-12-02-01, PLT-701 ; POC PLT-697).
+# Vue en lecture seule d'Atlas : catalogue, TechDocs, recherche, graphe, MCP. Ni Scaffolder ni provisionnement.
+# Le nom rhdh-poc est gardé : le changer imposerait une nouvelle redirect URI dans le blueprint OIDC (chemin réservé
+# k8s/infrastructure/auth/) et une migration de namespace, sans gain fonctionnel. Chart officiel
+# redhat-developer/rhdh-chart, image quay.io/rhdh-community/rhdh 2.1.0, plugins dynamiques par configuration seule.
+# Base PostgreSQL du chart en emptyDir : tout son contenu se reconstruit depuis Git (Atlas, branche techdocs), donc
+# aucune sauvegarde ; une base pg-shared sauvegarderait un cache. Contrôle post-déploiement : smoke.yaml (PostSync).
 namespace: rhdh-poc
 
 resources:
   - namespace.yaml
   - networkpolicy.yaml
   - http-route.yaml
-  - fixture.yaml
-  - prober.yaml
+  - smoke.yaml
   - oidc-externalsecret.yaml
   - github-externalsecret.yaml
   - rhdh-poc-mcp-token-generated-secret.yaml
