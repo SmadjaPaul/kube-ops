@@ -69,12 +69,12 @@ e2e_src="oidc-arc-runners-kube-ops-pr--e2e"
 grep -Fq "name: $e2e_src" "$authentik/secrets.yml" || fail "source e2e absente de la carte des secrets"
 grep -Fq "name: $e2e_src" "$authentik/../values.yaml" || fail "Secret e2e non injecte dans Authentik"
 for k in E2E_USER_PASSWORD E2E_SECOND_USER_PASSWORD; do grep -Fq "$k" "$authentik/secrets.yml" || fail "cle $k absente de la source e2e"; done
-! grep -Eq 'APP_E2E_(USER|SECOND_USER)_PASSWORD' "$authentik/secrets.yml" || fail "mots de passe e2e encore lus dans doppler-cluster"
+if grep -Eq 'APP_E2E_(USER|SECOND_USER)_PASSWORD' "$authentik/secrets.yml"; then fail "mots de passe e2e encore lus dans doppler-cluster"; fi
 arc="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/k8s/optional/github-actions-arc-kube-ops-pr"
 grep -Fq "name: lasuite-arc-e2e" "$arc/e2e-secret.yaml" || fail "copie e2e absente du namespace des runners"
 grep -Fq "secretName: lasuite-arc-e2e" "$arc/runner-application.yaml" || fail "le runner ARC ne monte pas la copie e2e"
 wf="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/.github/workflows/lasuite-wopi.yaml"
-! grep -Eq 'secrets\.(E2E_PASSWORD|E2E_USER_B_PASSWORD)' "$wf" || fail "le workflow lit encore les mots de passe e2e dans les secrets GitHub"
+if grep -Eq 'secrets\.(E2E_PASSWORD|E2E_USER_B_PASSWORD)' "$wf"; then fail "le workflow lit encore les mots de passe e2e dans les secrets GitHub"; fi
 grep -Fq '/e2e-credentials/E2E_USER_PASSWORD' "$wf" || fail "le workflow ne lit pas le mot de passe e2e depuis le volume"
 
 # --------------------------------------------------------------- refus inter-user
