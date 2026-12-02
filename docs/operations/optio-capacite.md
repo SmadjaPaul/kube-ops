@@ -1,7 +1,7 @@
 # Optio : limites de capacité (PLT-519)
 
 Ce document fait foi pour le nombre d'agents Optio simultanés sur `homelab` (namespace `optio`, chart
-`oci://ghcr.io/jonwiggins/optio` 0.26.4). Exploitation : `docs/operations/optio.md`, tickets : `docs/operations/optio-intake.md`.
+`oci://ghcr.io/jonwiggins/optio` 0.26.9). Exploitation : `docs/operations/optio.md`, tickets : `docs/operations/optio-intake.md`.
 
 ## Trois plafonds
 
@@ -55,3 +55,9 @@ Les volumes d'agents sont supprimés avec leur StatefulSet (PLT-516,
 
 `k8s/infrastructure/monitoring/prometheus-stack/optio-rules.yaml` : `OptioAgentVolumesNearlyFull` (75 % des PVC),
 `OptioAgentSlotsStuck` (plus de place depuis 3 h). Preuve STATIC : valeurs lues dans Git, cluster non vérifié.
+
+Le bilan hebdomadaire (`bash scripts/optio/factory-report.sh --weekly`, voir
+`docs/operations/optio-factory-report.md`) classe les blocages de la factory par cause : un quota atteint
+y apparaît en cause `quota`, un budget de requêtes épuisé en cause `budget de requêtes`, avec le nombre de
+tâches et de tickets touchés. Une cause récurrente donne un seul ticket à ouvrir, que la fiche de capacité
+suit d'une semaine à l'autre.

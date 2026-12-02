@@ -73,7 +73,11 @@ nonce=$(jq -r '.nonce' <<<"$payload")
 image=$(jq -er '.pi.image | strings | select(test("^[a-z0-9][a-z0-9.:/_-]+@sha256:[a-f0-9]{64}$"))' "$release") ||
   die "release: pinned pi.image required"
 
-name="review-${pr}-${head:0:12}-${nonce:0:8}"
+# Nom déterministe (verrou de déduplication) : un seul Job possible par (dépôt, PR, tête). Un second lancement,
+# manuel ou du CronJob, reçoit 409 AlreadyExists du serveur, même en concurrence. Le nonce n'y entre plus.
+if command -v sha256sum >/dev/null 2>&1; then repo_hash=$(printf '%s' "$repo" | sha256sum | cut -c1-8)
+else repo_hash=$(printf '%s' "$repo" | shasum -a 256 | cut -c1-8); fi
+name="review-${pr}-${head:0:12}-${repo_hash}"
 jq -n --arg name "$name" --arg ns "$NAMESPACE" --arg image "$image" --arg repo "$repo" --arg bsha "$bundle_sha" \
   --arg pr "$pr" --arg head "$head" --arg base "$base" --arg model "$model" --arg nonce "$nonce" \
   --arg bundle "$bundle" --arg gw "$GATEWAY_URL" --arg llm "$LLM_SECRET" --arg llmkey "$LLM_KEY" \
@@ -89,6 +93,7 @@ jq -n --arg name "$name" --arg ns "$NAMESPACE" --arg image "$image" --arg repo "
        metadata: {labels: {"app.kubernetes.io/name": "factory-review-job", "app.kubernetes.io/part-of": "factory-review",
                            "factory.review/pr": $pr, "factory.review/head": $head}},
        spec: {restartPolicy: "Never", serviceAccountName: "review-job", automountServiceAccountToken: false,
+         imagePullSecrets: [{name: "factory-review-ghcr-pull"}],
          enableServiceLinks: false, hostNetwork: false, hostPID: false, hostIPC: false,
          # ndots:1 : le nom de la passerelle est résolu tel quel, sans essais par domaines de recherche que
          # la règle DNS exacte de la CiliumNetworkPolicy refuserait.

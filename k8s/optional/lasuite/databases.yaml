@@ -11,6 +11,9 @@ spec:
     initdb:
       database: docs
       owner: docs
+  # PRD-146 : archivage WAL vers l'ObjectStore R2 lasuite-cnpg-r2 (backup.yaml).
+  plugins:
+    - {name: barman-cloud.cloudnative-pg.io, isWALArchiver: true, parameters: {barmanObjectName: lasuite-cnpg-r2}}
   storage:
     storageClass: longhorn-fast
     size: 5Gi
@@ -19,6 +22,7 @@ spec:
       cpu: 100m
       memory: 256Mi
     limits:
+      cpu: "1"
       memory: 1Gi
 ---
 apiVersion: postgresql.cnpg.io/v1
@@ -34,6 +38,9 @@ spec:
     initdb:
       database: yhub
       owner: yhub
+  # PRD-146 : archivage WAL vers l'ObjectStore R2 lasuite-cnpg-r2 (backup.yaml).
+  plugins:
+    - {name: barman-cloud.cloudnative-pg.io, isWALArchiver: true, parameters: {barmanObjectName: lasuite-cnpg-r2}}
   storage:
     storageClass: longhorn-fast
     size: 5Gi
@@ -42,6 +49,7 @@ spec:
       cpu: 100m
       memory: 256Mi
     limits:
+      cpu: "1"
       memory: 1Gi
 ---
 apiVersion: postgresql.cnpg.io/v1
@@ -57,6 +65,9 @@ spec:
     initdb:
       database: drive
       owner: drive
+  # PRD-146 : archivage WAL vers l'ObjectStore R2 lasuite-cnpg-r2 (backup.yaml).
+  plugins:
+    - {name: barman-cloud.cloudnative-pg.io, isWALArchiver: true, parameters: {barmanObjectName: lasuite-cnpg-r2}}
   storage:
     storageClass: longhorn-fast
     size: 5Gi
@@ -65,4 +76,5 @@ spec:
       cpu: 100m
       memory: 256Mi
     limits:
+      cpu: "1"
       memory: 1Gi

@@ -17,7 +17,8 @@ spec:
         image: {repository: lasuite/impress-backend, tag: v6.0.4}
         backend:
           replicas: 1
-          celery: {replicas: 1}
+          resources: {requests: {cpu: 100m, memory: 512Mi}, limits: {cpu: "1", memory: 1Gi}}
+          celery: {replicas: 1, resources: {requests: {cpu: 100m, memory: 512Mi}, limits: {cpu: "1", memory: 1Gi}}}
           envVars:
             DJANGO_CONFIGURATION: Production
             DJANGO_SETTINGS_MODULE: impress.settings
@@ -42,6 +43,8 @@ spec:
                 key: OIDC_RP_CLIENT_SECRET
             OIDC_RP_SCOPES: "openid email profile"
             OIDC_RP_SIGN_ALGO: RS256
+            # Un compte local par personne authentifiee (sub hashe par Authentik).
+            OIDC_CREATE_USER: "true"
             LOGIN_REDIRECT_URL: https://docs.smadja.dev
             LOGOUT_REDIRECT_URL: https://docs.smadja.dev
             DB_HOST: lasuite-docs-db-rw.lasuite.svc.cluster.local
@@ -72,14 +75,21 @@ spec:
                 key: AWS_S3_SECRET_ACCESS_KEY
             YHUB_API_BASE_URL: http://personal-docs-yhub:443
             STORAGES_STATICFILES_BACKEND: servestatic.storage.CompressedManifestStaticFilesStorage
+            # Refus inter-user : l'API externe ne lit ni ne partage les documents
+            # d'un tiers, elle ne rend que l'identite de l'appelant.
+            EXTERNAL_API: '{"documents":{"enabled":true,"actions":["list","retrieve","children"]},"document_access":{"enabled":false,"actions":[]},"document_invitation":{"enabled":false,"actions":[]},"users":{"enabled":true,"actions":["get_me"]}}'
+            INVITATION_VALIDITY_DURATION: "3600"
         frontend:
           replicas: 1
           image: {repository: lasuite/impress-frontend, tag: v6.0.4}
+          resources: {requests: {cpu: 50m, memory: 128Mi}, limits: {cpu: "1", memory: 512Mi}}
           envVars:
             NEXT_PUBLIC_API_ORIGIN: https://docs.smadja.dev
         yhub:
           replicas: 1
-          worker: {enabled: true, replicas: 1}
+          resources: {requests: {cpu: 100m, memory: 256Mi}, limits: {cpu: "1", memory: 512Mi}}
+          worker: {enabled: true, replicas: 1, resources: {requests: {cpu: 50m, memory: 256Mi}, limits: {cpu: "1", memory: 512Mi}}}
+          initDb: {resources: {requests: {cpu: 50m, memory: 128Mi}, limits: {cpu: "1", memory: 256Mi}}}
           image: {repository: lasuite/impress-yhub, tag: v6.0.4}
           envVars:
             POSTGRES:
@@ -93,8 +103,8 @@ spec:
             COLLABORATION_BACKEND_BASE_URL: http://personal-docs-backend:80
             COLLABORATION_SERVER_ORIGIN: https://docs.smadja.dev
         yProvider: {replicas: 0}
-        jwtKeys: {enabled: true}
-        docSpec: {enabled: true, replicas: 1, image: {repository: ghcr.io/docspec/api, tag: "1.21.4"}}
+        jwtKeys: {enabled: true, job: {resources: {requests: {cpu: 50m, memory: 64Mi}, limits: {cpu: "1", memory: 256Mi}}}}
+        docSpec: {enabled: true, replicas: 1, image: {repository: ghcr.io/docspec/api, tag: "1.21.4"}, resources: {requests: {cpu: 50m, memory: 128Mi}, limits: {cpu: "1", memory: 512Mi}}}
         ingress: {enabled: false}
         ingressCollaborationWS: {enabled: false}
         ingressCollaborationApi: {enabled: false}
@@ -125,7 +135,32 @@ spec:
         image: {repository: lasuite/drive-backend, tag: v0.25.3}
         backend:
           replicas: 1
-          celeryBeat: {replicas: 1}
+          resources: {requests: {cpu: 100m, memory: 512Mi}, limits: {cpu: "1", memory: 1Gi}}
+          celeryBeat: {replicas: 1, resources: {requests: {cpu: 50m, memory: 256Mi}, limits: {cpu: "1", memory: 512Mi}}
+          }
+          # Helm remplace une liste entiere : l'entree du chart est reprise
+          # entiere, avec ses arguments et ses sondes.
+          celeryWorkers:
+            - name: default
+              replicas: 1
+              command: []
+              args: ["celery", "-A", "drive.celery_app", "worker", "-l", "INFO", "-n", "drive@%h"]
+              resources: {requests: {cpu: 50m, memory: 256Mi}, limits: {cpu: "1", memory: 512Mi}}
+              probes:
+                liveness:
+                  exec:
+                    command: ["/bin/sh", "-c", "celery -A drive.celery_app inspect ping -d drive@$HOSTNAME"]
+                  initialDelaySeconds: 30
+                  periodSeconds: 60
+                  timeoutSeconds: 15
+                  failureThreshold: 3
+                readiness:
+                  exec:
+                    command: ["/bin/sh", "-c", "celery -A drive.celery_app inspect ping -d drive@$HOSTNAME"]
+                  initialDelaySeconds: 20
+                  periodSeconds: 30
+                  timeoutSeconds: 15
+                  failureThreshold: 3
           envVars:
             DJANGO_CONFIGURATION: Production
             DJANGO_SETTINGS_MODULE: drive.settings
@@ -150,6 +185,8 @@ spec:
                 key: OIDC_RP_CLIENT_SECRET
             OIDC_RP_SCOPES: "openid email profile"
             OIDC_RP_SIGN_ALGO: RS256
+            # Un compte local par personne authentifiee (sub hashe par Authentik).
+            OIDC_CREATE_USER: "true"
             LOGIN_REDIRECT_URL: https://drive.smadja.dev
             LOGOUT_REDIRECT_URL: https://drive.smadja.dev
             DB_HOST: lasuite-drive-db-rw.lasuite.svc.cluster.local
@@ -183,8 +220,14 @@ spec:
             WOPI_COLLABORA_DISCOVERY_URL: https://office.smadja.dev/hosting/discovery
             WOPI_COLLABORA_OPTIONS: '{"SupportsRename": false}'
             WOPI_SRC_BASE_URL: https://drive.smadja.dev
+            # Refus inter-user : l'API externe ne lit ni ne partage les items
+            # d'un tiers, elle ne rend que l'identite de l'appelant.
             EXTERNAL_API: '{"items":{"enabled":true,"actions":["list","retrieve","children","upload_ended"]},"item_access":{"enabled":false,"actions":[]},"item_invitation":{"enabled":false,"actions":[]},"users":{"enabled":true,"actions":["get_me"]}}'
-        frontend: {replicas: 1, image: {repository: lasuite/drive-frontend, tag: v0.25.3}}
+            INVITATION_VALIDITY_DURATION: "3600"
+        frontend:
+          replicas: 1
+          image: {repository: lasuite/drive-frontend, tag: v0.25.3}
+          resources: {requests: {cpu: 50m, memory: 128Mi}, limits: {cpu: "1", memory: 512Mi}}
         ingress: {enabled: false}
         ingressAdmin: {enabled: false}
         ingressMedia: {enabled: false}

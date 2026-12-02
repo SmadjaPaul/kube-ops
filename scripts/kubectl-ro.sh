@@ -48,6 +48,14 @@
 # monitoring/loki:3100). The API-side RBAC decides whether the identity may do it.
 # Query strings must be percent-encoded (PromQL/LogQL).
 #
+# PLT-693 : the pods and statefulsets of the namespace optio carry the key
+# OPTIO_CREDENTIAL_SECRET as a literal value (Optio 0.26.4): reading it gives the
+# secret that opens Optio's internal credential endpoint, hence a GitHub token in
+# write for the repo. So, in that namespace (or with --all-namespaces), the workload
+# reads that can return a value are refused, and `-o json` is returned without any
+# environment value (filter scripts/lib/optio-env-strip.jq : names and valueFrom
+# references stay readable). The table and `-o name` carry no value.
+#
 # Hubble flows (PRD-88, homelab only): `hubble status` or `hubble observe` with the
 # filters of HUBBLE_VALUE_FLAGS / HUBBLE_BOOL_FLAGS only (--last <= 1000, no
 # --follow, --all, --server, TLS, --port-forward or config flag). The wrapper opens
@@ -265,6 +273,129 @@ if [ "$verb" = get ] && [ "$secret_ref" = 1 ] && [ "$output_flag" = 1 ]; then
   refuse "contenu d'un Secret (get secret avec -o/--output) ; utiliser 'get secret' sans -o ou 'describe secret' (tailles seulement)"
 fi
 
+# --- PLT-693 : Optio 0.26.4 écrit OPTIO_CREDENTIAL_SECRET en valeur littérale dans la
+# spécification de ses pods (namespace optio), donc aussi dans les statefulsets, les
+# controllerrevisions et tout objet qui porte leur gabarit. Cette clé, propre à une portée
+# (espace de travail, propriétaire, dépôt), ouvre le point d'entrée interne d'Optio et
+# rend un jeton GitHub en écriture sur ce dépôt.
+#
+# Liste d'autorisation FAIL-CLOSED pour get, describe et events : dès que la portée peut
+# inclure le namespace optio (-n/--namespace optio sous toute forme, -A/--all-namespaces
+# sous toute forme, ou namespace implicite hors ressources de portée cluster connues),
+# quelle que soit la ressource :
+#   - sorties admises : tableau, -o wide, -o name ; -o json seulement à travers le filtre
+#     scripts/lib/optio-env-strip.jq (aucune valeur d'environnement littérale) ;
+#   - refusés : describe, --template, toute autre sortie (yaml, jsonpath, go-template,
+#     custom-columns, *-file...), --sort-by autre qu'un chemin simple ;
+#   - toute option inconnue de get/describe/events est refusée, dans la portée ou non :
+#     l'analyse de la portée doit être celle de kubectl (une option inconnue pourrait
+#     consommer l'argument suivant). --raw est borné plus haut au proxy Prometheus/Loki.
+# Le droit RBAC de l'identité reste le premier niveau (docs/operations/optio-credential-secret.md).
+OPTIO_SECRET_NAMESPACE=optio
+OPTIO_ENV_STRIP_FILTER="$HERE/lib/optio-env-strip.jq"
+# Options kubectl get/describe/events et globales admises (forme longue, '_' normalisé en '-').
+OPTIO_VALUE_FLAGS=' namespace output selector field-selector label-columns sort-by template chunk-size request-timeout subresource for types '
+OPTIO_BOOL_FLAGS=' all-namespaces allow-missing-template-keys ignore-not-found no-headers server-print show-kind show-labels show-managed-fields show-events match-server-version warnings-as-errors disable-compression '
+# Ressources de portée cluster (noms du groupe de base ou intégrés, sans alias ambigu) :
+# sans namespace explicite, elles seules échappent à la règle.
+OPTIO_CLUSTER_SCOPED=' nodes node no namespaces namespace ns persistentvolumes persistentvolume pv storageclasses storageclass customresourcedefinitions customresourcedefinition crd crds clusterroles clusterrole clusterrolebindings clusterrolebinding priorityclasses priorityclass ingressclasses ingressclass csidrivers csidriver csinodes csinode volumeattachments volumeattachment apiservices apiservice validatingwebhookconfigurations validatingwebhookconfiguration mutatingwebhookconfigurations mutatingwebhookconfiguration runtimeclasses runtimeclass '
+optio_sanitize=0
+if [ "$raw_mode" = 0 ] && { [ "$verb" = get ] || [ "$verb" = describe ] || [ "$verb" = events ]; }; then
+  o_ns_set=0; o_ns_last=""; o_ns_risky=0; o_all=0; o_template=0; o_outs=(); o_sorts=(); o_pos=()
+  o_value() { # o_value NAME VALUE
+    case "$1" in
+      namespace)
+        o_ns_set=1; o_ns_last=$2
+        [ "$2" = "" ] || [[ "$2" =~ ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$ ]] || o_ns_risky=1
+        [ "$2" != "$OPTIO_SECRET_NAMESPACE" ] || o_ns_risky=1 ;;
+      output) o_outs+=("$2") ;;
+      template) o_template=1 ;;
+      sort-by) o_sorts+=("$2") ;;
+    esac
+  }
+  o_args=(${filter_args[@]+"${filter_args[@]}"})
+  i=0
+  while [ "$i" -lt "${#o_args[@]}" ]; do
+    a=${o_args[$i]}
+    i=$((i + 1))
+    case "$a" in
+      --) refuse "'--' non admis avec $verb (portée du namespace $OPTIO_SECRET_NAMESPACE non vérifiable)" ;;
+      --*)
+        name=${a#--}; has_eq=0; val=""
+        case "$name" in *=*) val=${name#*=}; name=${name%%=*}; has_eq=1 ;; esac
+        name=$(printf '%s' "$name" | tr '[:upper:]' '[:lower:]'); name=${name//_/-}
+        if [[ "$OPTIO_VALUE_FLAGS" == *" $name "* ]]; then
+          if [ "$has_eq" = 0 ]; then
+            [ "$i" -lt "${#o_args[@]}" ] || refuse "option '--$name' sans valeur"
+            val=${o_args[$i]}; i=$((i + 1))
+          fi
+          o_value "$name" "$val"
+        elif [[ "$OPTIO_BOOL_FLAGS" == *" $name "* ]]; then
+          [ "$name" != all-namespaces ] || o_all=1
+        else
+          refuse "option '$a' inconnue pour '$verb' (liste d'autorisation, PLT-693)"
+        fi ;;
+      -?*)
+        c=${a:1:1}; rest=${a:2}
+        case "$c" in
+          A) [ -z "$rest" ] || refuse "option '$a' non admise"; o_all=1 ;;
+          n|o|l|L)
+            if [ -z "$rest" ]; then
+              [ "$i" -lt "${#o_args[@]}" ] || refuse "option '-$c' sans valeur"
+              val=${o_args[$i]}; i=$((i + 1))
+            else
+              val=${rest#=}
+            fi
+            case "$c" in n) o_value namespace "$val" ;; o) o_value output "$val" ;; esac ;;
+          *) refuse "option '$a' inconnue pour '$verb' (liste d'autorisation, PLT-693)" ;;
+        esac ;;
+      -) refuse "argument '-' non admis" ;;
+      *) o_pos+=("$a") ;;
+    esac
+  done
+  # Ressources nommées : toutes de portée cluster connue ?
+  o_cluster_only=0
+  if [ "$verb" != events ] && [ "${#o_pos[@]}" -gt 0 ]; then
+    o_types=()
+    case "${o_pos[0]}" in
+      */*) for p in "${o_pos[@]}"; do o_types+=("${p%%/*}"); done ;;
+      *) IFS=, read -r -a o_types <<<"${o_pos[0]}" ;;
+    esac
+    o_cluster_only=1
+    for t in ${o_types[@]+"${o_types[@]}"}; do
+      t=$(printf '%s' "${t%%/*}" | tr '[:upper:]' '[:lower:]')
+      [[ -n "$t" && "$OPTIO_CLUSTER_SCOPED" == *" $t "* ]] || o_cluster_only=0
+    done
+  fi
+  optio_scope=0
+  [ "$o_all" = 0 ] || optio_scope=1
+  [ "$o_ns_risky" = 0 ] || optio_scope=1
+  if { [ "$o_ns_set" = 0 ] || [ -z "$o_ns_last" ]; } && [ "$o_cluster_only" = 0 ]; then optio_scope=1; fi
+  if [ "$optio_scope" = 1 ]; then
+    why="la portée peut inclure le namespace $OPTIO_SECRET_NAMESPACE (-n $OPTIO_SECRET_NAMESPACE, -A ou namespace implicite), dont les objets portent une clé en clair"
+    [ "$verb" != describe ] || refuse "describe : $why ; utilisez 'get ... -o json' (valeurs d'environnement retirées) ou un namespace explicite"
+    [ "$o_template" = 0 ] || refuse "--template : $why"
+    for s in ${o_sorts[@]+"${o_sorts[@]}"}; do
+      [[ "$s" =~ ^\{?\.[A-Za-z0-9_.]+\}?$ ]] || refuse "--sort-by '$s' : $why (chemin simple seulement)"
+    done
+    for out in ${o_outs[@]+"${o_outs[@]}"}; do
+      case "$(printf '%s' "$out" | tr '[:upper:]' '[:lower:]')" in
+        ""|name|wide) : ;;
+        json) optio_sanitize=1 ;;
+        *) refuse "sortie '$out' : $why ; admis : tableau, -o wide, -o name, -o json (valeurs d'environnement retirées)" ;;
+      esac
+    done
+  fi
+fi
+# Mode plan : la commande acceptée est affichée, sans accès cluster (tests).
+if [ "${KUBECTL_RO_PLAN:-0}" = 1 ]; then
+  printf 'KUBECTL_RO_PLAN=kubectl --request-timeout=30s'
+  printf ' %q' "$@"
+  [ "$optio_sanitize" = 1 ] && printf ' | jq -f %q' "$OPTIO_ENV_STRIP_FILTER"
+  printf '\n'
+  exit 0
+fi
+
 # kuberc preferences (~/.kube/kuberc) could add -o yaml or aliases behind the guard
 export KUBERC=off
 # shellcheck source=/dev/null
@@ -447,6 +578,18 @@ if [ "$hubble_mode" = 1 ]; then
   fi
   env -i PATH="$PATH" HOME="$hubble_home" hubble --server "127.0.0.1:$port" "${hubble_args[@]}"
   exit $?
+fi
+
+if [ "$optio_sanitize" = 1 ]; then
+  command -v jq >/dev/null 2>&1 ||
+    refuse "jq absent : la sortie du namespace $OPTIO_SECRET_NAMESPACE ne peut pas être nettoyée (fermeture au refus, pas de fuite)"
+  kubectl --request-timeout=30s "$@" | jq -f "$OPTIO_ENV_STRIP_FILTER"
+  optio_status=("${PIPESTATUS[@]}")
+  [ "${optio_status[1]:-1}" = 0 ] || {
+    echo "kubectl-ro: nettoyage de la sortie impossible (jq a échoué) : rien n'est retourné" >&2
+    exit 2
+  }
+  exit "${optio_status[0]:-1}"
 fi
 
 kubectl --request-timeout=30s "$@"

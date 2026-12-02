@@ -48,13 +48,20 @@ def task(identifier, number=1, repo="website"):
 
 
 class World:
-    def __init__(self, issues, tasks=(), prs=None, github=None, closed=()):
+    def __init__(self, issues, tasks=(), prs=None, github=None, closed=(), head="abcdef1234567890"):
         self.issues, self.tasks, self.prs, self.github = issues, list(tasks), prs or {}, github or {}
+        self.head = head
         self.closed = list(closed)  # closed tickets returned by the OptioRecurring query
         self.writes, self.calls = [], []
+        self.github_auth, self.auth_leaks = [], []
 
     def http(self, method, url, headers, body=None):
         self.calls.append((method, url))
+        auth = headers.get("Authorization", "")
+        if url.startswith("https://api.github.com/"):
+            self.github_auth.append(auth)
+        elif "SECRET-github" in auth:
+            self.auth_leaks.append(url)
         if url == triage.LINEAR_URL:
             request = json.loads(body)
             query = request["query"]
@@ -84,10 +91,16 @@ class World:
         if "/api/pull-requests/status" in url:
             assert method == "GET"
             number = url.rsplit("%2F", 1)[-1]
-            return 200, json.dumps({"prState": self.prs.get(number, "open"), "headSha": "abcdef1234567890"})
+            return 200, json.dumps({"prState": self.prs.get(number, "open"), "headSha": self.head})
         if url.startswith("https://api.github.com/"):
-            body_text = self.github.get(url.rsplit("/", 1)[-1])
-            return (200, json.dumps({"body": body_text})) if body_text is not None else (404, "{}")
+            if auth and self.github.get("token") == 401:
+                return 401, "{}"
+            reply = self.github.get(url.rsplit("/", 1)[-1])
+            if reply is None or isinstance(reply, int):
+                return 404 if reply is None else reply, "{}"
+            fields = reply if isinstance(reply, dict) else {"body": reply}
+            return 200, json.dumps({"merged": True, "merge_commit_sha": "fedcba9876543210",
+                                    "head": {"sha": "abcdef1234567890"}, **fields})
         raise AssertionError("unexpected url " + url)
 
 
@@ -547,9 +560,20 @@ class TriageTest(unittest.TestCase):
         self.run_pass(world)
         self.assertEqual(["commentCreate", "issueUpdate"], self.names(world))
         ticket["comments"] = {"nodes": [{"body": world.writes[0][1]["input"]["body"], "createdAt": OLD}]}
+        # PLT-533: the ticket was returned once; started again, it is not put back to Todo every pass.
         again = World([ticket], tasks=[task("PLT-1")], prs={"1": "merged"})
         self.run_pass(again)
-        self.assertEqual(["issueUpdate"], self.names(again))
+        self.assertEqual([], again.writes)
+
+    def test_interrupted_return_to_todo_is_completed_without_a_second_comment(self):
+        link = {"nodes": [pr("PLT-1", kind="contributes")]}
+        ticket = issue("PLT-1", state="started", labels=["wip:optio"], attachments=link)
+        world = World([ticket], tasks=[task("PLT-1")], prs={"1": "merged"})
+        self.run_pass(world)
+        ticket["comments"] = {"nodes": [{"body": world.writes[0][1]["input"]["body"], "createdAt": OLD}]}
+        again = World([ticket], tasks=[task("PLT-1")], prs={"1": "merged"})
+        self.run_pass(again)
+        self.assertEqual(["issueUpdate", "issueRemoveLabel", "issueAddLabel"], self.names(again))
 
     def test_part_of_wins_over_the_closes_link(self):
         world = World([issue("PLT-1", state="started", attachments={"nodes": [pr("PLT-1")]})],
@@ -564,6 +588,248 @@ class TriageTest(unittest.TestCase):
                           tasks=[task("PLT-1")], prs={"1": "merged"}, github={"1": body} if body else {})
             self.run_pass(world)
             self.assertEqual(expected, self.summary["closed"], body)
+
+    @staticmethod
+    def github_reads(world):
+        return sum(url.startswith("https://api.github.com/") for _, url in world.calls)
+
+    def merged_closes(self, github, comments=(), labels=("wip:optio",), head="abcdef1234567890"):
+        ticket = issue("PLT-1", state="started", labels=labels, attachments={"nodes": [pr("PLT-1")]},
+                       comments={"nodes": list(comments)})
+        world = World([ticket], tasks=[task("PLT-1")], prs={"1": "merged"}, github=github, head=head)
+        self.run_pass(world)
+        return world
+
+    def test_unreadable_pull_request_never_closes_nor_moves_the_ticket(self):
+        # PLT-533: the Linear « closes » link alone is not a proof (outage, rate limit).
+        for reply in (0, 403, 429, 503):
+            self.assertEqual([], self.merged_closes({"1": reply}).writes, reply)
+
+    def test_private_repository_opens_the_runtime_verification_without_closing(self):
+        world = self.merged_closes({})  # 404: the Optio API gives no body, the verification task judges
+        self.assertEqual(["commentCreate", "issueUpdate", "issueRemoveLabel", "issueAddLabel"], self.names(world))
+        self.assertEqual({"stateId": "PLT-todo"}, world.writes[1][1]["input"])
+        body = world.writes[0][1]["input"]["body"]
+        for text in ("merge à vérifier https://github.com/SmadjaPaul/website/pull/1 ", "Reste : preuve RUNTIME",
+                     "preuve illisible", "HTTP 404"):
+            self.assertIn(text, body)
+        again = self.merged_closes({}, [{"body": body, "createdAt": OLD}], labels=[])
+        self.assertEqual(([], 0), (again.writes, self.github_reads(again)))
+
+    def test_said_unreadable_pull_requests_do_not_starve_the_read_budget(self):
+        tickets = []
+        for n in range(1, 21):
+            link = pr(f"PLT-{n}", number=n)
+            said = {"body": f"optio-triage [x] preuve illisible {link['url']} : HTTP 404", "createdAt": OLD}
+            tickets.append(issue(f"PLT-{n}", state="started", attachments={"nodes": [link]},
+                                 comments={"nodes": [said]}))
+        tickets.append(issue("PLT-99", state="started", priority=4, attachments={"nodes": [pr("PLT-99", number=99)]}))
+        world = World(tickets, tasks=[task(t["identifier"], number=int(t["identifier"][4:])) for t in tickets],
+                      prs={str(n): "merged" for n in (*range(1, 21), 99)}, github={"99": "Fixes PLT-99"})
+        self.run_pass(world)
+        self.assertEqual((1, 1), (self.summary["closed"], self.github_reads(world)))
+
+    def test_other_blocked_proofs_are_said_once(self):
+        for fields in ({"merged": False}, {"merge_commit_sha": None}, {"head": {"sha": "0" * 40}}, {"head": None},
+                       None):
+            github = {"1": {"body": "Fixes PLT-1", **(fields or {})}}
+            head = "abcdef1234567890" if fields is not None else ""  # None: Optio reports no head
+            world = self.merged_closes(github, head=head)
+            self.assertEqual(["commentCreate"], self.names(world), fields)
+            body = world.writes[0][1]["input"]["body"]
+            self.assertIn("preuve illisible", body)
+            again = self.merged_closes(github, [{"body": body, "createdAt": OLD}], head=head)
+            self.assertEqual(([], 0), (again.writes, self.github_reads(again)), fields)
+
+    def test_failed_claim_removal_is_completed_at_the_next_pass(self):
+        link = {"nodes": [pr("PLT-1", kind="contributes")]}
+        said = {"body": "optio-triage [x] merge à vérifier https://github.com/SmadjaPaul/website/pull/1 : "
+                        "Reste : preuve RUNTIME", "createdAt": OLD}
+        ticket = issue("PLT-1", labels=["wip:optio"], attachments=link, comments={"nodes": [said]})
+        world = World([ticket], tasks=[task("PLT-1")], prs={"1": "merged"})
+        self.run_pass(world)
+        self.assertEqual(["issueRemoveLabel", "issueAddLabel"], self.names(world))
+
+    def test_blocked_pull_request_linked_by_its_body_keeps_its_link(self):
+        link = pr("PLT-5", kind=None)
+        link["title"] = "fix : sans identifiant"
+        said = {"body": f"optio-triage [x] preuve illisible {link['url']} : tête différente", "createdAt": OLD}
+        ticket = issue("PLT-5", state="started", labels=["wip:optio"], attachments={"nodes": [link]},
+                       comments={"nodes": [said]})
+        world = World([ticket], tasks=[task("PLT-9", number=1)], prs={"1": "merged"}, github={"1": "Fixes PLT-5"})
+        self.run_pass(world)
+        self.assertEqual(([], 0), (world.writes, self.github_reads(world)))
+
+    def test_left_open_comment_does_not_hide_the_runtime_remainder(self):
+        said = {"body": "optio-triage [x] merge à vérifier https://github.com/SmadjaPaul/website/pull/1 : "
+                        "PR mergée sans ligne « Fixes » prouvée. Ticket laissé ouvert", "createdAt": OLD}
+        ticket = issue("PLT-1", state="started", labels=["wip:optio"],
+                       attachments={"nodes": [pr("PLT-1", kind="contributes")]}, comments={"nodes": [said]})
+        world = World([ticket], tasks=[task("PLT-1")], prs={"1": "merged"})
+        self.run_pass(world)
+        self.assertEqual("commentCreate", self.names(world)[0])
+        self.assertIn("Reste : preuve RUNTIME", world.writes[0][1]["input"]["body"])
+
+    def test_noted_remainders_do_not_starve_the_read_budget(self):
+        tickets = []
+        for n in range(1, 21):
+            link = pr(f"PLT-{n}", number=n)
+            said = {"body": f"optio-triage [x] merge à vérifier {link['url']} : Reste : preuve RUNTIME",
+                    "createdAt": OLD}
+            tickets.append(issue(f"PLT-{n}", state="started", attachments={"nodes": [link]},
+                                 comments={"nodes": [said]}))
+        tickets.append(issue("PLT-99", state="started", priority=4, attachments={"nodes": [pr("PLT-99", number=99)]}))
+        world = World(tickets, tasks=[task(t["identifier"], number=int(t["identifier"][4:])) for t in tickets],
+                      prs={str(n): "merged" for n in (*range(1, 21), 99)}, github={"99": "Fixes PLT-99"})
+        self.run_pass(world)
+        self.assertEqual((1, 1, []), (self.summary["closed"], self.github_reads(world),
+                                      [w for w in world.writes if w[1].get("id", "").startswith("id-PLT-1")]))
+
+    def test_read_token_goes_to_github_only(self):
+        self.env["TRIAGE_GITHUB_READ_TOKEN"] = "SECRET-github"
+        world = self.merged_closes({"1": "Fixes PLT-1"})
+        self.assertEqual((["Bearer SECRET-github"], [], 1),
+                         (world.github_auth, world.auth_leaks, self.summary["closed"]))
+
+    def test_model_child_never_gets_the_read_token(self):
+        self.env["TRIAGE_GITHUB_READ_TOKEN"] = "SECRET-github"
+        self.run_pass(World([issue("PLT-1")]), [{"id": "PLT-1", "verdict": "later", "reason": "x"}])
+        self.assertNotIn("SECRET-github", (self.dir / "env").read_text())
+
+    def test_without_token_the_read_is_anonymous(self):
+        self.assertEqual([""], self.merged_closes({"1": "Fixes PLT-1"}).github_auth)
+
+    def test_refused_token_is_reported_and_public_reads_continue(self):
+        self.env["TRIAGE_GITHUB_READ_TOKEN"] = "SECRET-github"
+        ticket = issue("PLT-1", state="started", labels=["wip:optio"], attachments={"nodes": [pr("PLT-1")]})
+        world = World([ticket], tasks=[task("PLT-1")], prs={"1": "merged"},
+                      github={"1": "Fixes PLT-1", "token": 401})
+        self.assertEqual(1, self.run_pass(world))
+        self.assertEqual((1, 1), (self.summary["closed"], self.summary["errors"]))
+        self.assertIn("401", self.output)
+
+    @staticmethod
+    def body_linked(number, comment, labels=()):
+        link = pr(f"PLT-{number}", number=number, kind=None)
+        link["title"] = "fix : sans identifiant"
+        said = {"body": f"optio-triage [x] {comment.format(url=link['url'])}", "createdAt": OLD}
+        return issue(f"PLT-{number}", state="started", labels=labels, attachments={"nodes": [link]},
+                     comments={"nodes": [said]})
+
+    def test_noted_remainder_linked_by_its_body_is_never_released_as_an_orphan(self):
+        for labels in ((), ("wip:optio",)):
+            ticket = self.body_linked(5, "merge à vérifier {url} : Reste : preuve RUNTIME", labels)
+            world = World([ticket], tasks=[task("PLT-9", number=5)], prs={"5": "merged"}, github={"5": 403})
+            self.run_pass(world)
+            self.assertNotIn("orphelin", json.dumps(world.writes, ensure_ascii=False), labels)
+
+    def test_noted_links_by_the_body_cost_no_read(self):
+        for comment in ("merge à vérifier {url} : Reste : preuve RUNTIME", "PR ouverte {url}"):
+            tickets = [self.body_linked(n, comment) for n in range(1, 22)]
+            world = World(tickets, tasks=[task(t["identifier"], number=int(t["identifier"][4:])) for t in tickets],
+                          prs={str(n): "open" if comment.startswith("PR") else "merged" for n in range(1, 22)})
+            self.run_pass(world)
+            self.assertEqual(([], 0), (world.writes, self.github_reads(world)), comment)
+
+    def test_unstarted_left_open_ticket_gets_the_runtime_remainder(self):
+        said = {"body": "optio-triage [x] merge à vérifier https://github.com/SmadjaPaul/website/pull/1 : "
+                        "Ticket laissé ouvert", "createdAt": OLD}
+        ticket = issue("PLT-1", labels=["wip:optio"], attachments={"nodes": [pr("PLT-1")]},
+                       comments={"nodes": [said]})
+        world = World([ticket], tasks=[task("PLT-1")], prs={"1": "merged"})
+        self.run_pass(world)
+        self.assertEqual("commentCreate", self.names(world)[0])
+        self.assertIn("Reste : preuve RUNTIME", world.writes[0][1]["input"]["body"])
+
+    def test_refused_token_never_marks_a_private_pull_request_unreadable(self):
+        self.env["TRIAGE_GITHUB_READ_TOKEN"] = "SECRET-github"
+        tickets = [issue(f"PLT-{n}", state="started", labels=["wip:optio"],
+                         attachments={"nodes": [pr(f"PLT-{n}", number=n)]}) for n in (1, 2)]
+        world = World(tickets, tasks=[task("PLT-1", number=1), task("PLT-2", number=2)],
+                      prs={"1": "merged", "2": "merged"}, github={"token": 401})
+        self.run_pass(world)
+        self.assertEqual(([], 1), (world.writes, self.summary["errors"]))
+        self.assertEqual(["Bearer SECRET-github", "", ""], world.github_auth)
+
+    def test_malformed_token_is_never_sent_nor_printed(self):
+        self.env["TRIAGE_GITHUB_READ_TOKEN"] = "SECRET-one\nSECRET-two"
+        world = self.merged_closes({"1": "Fixes PLT-1"})  # run_pass refuses any SECRET in the output
+        self.assertEqual(([""], 1, 1),
+                         (world.github_auth, self.summary["closed"], self.summary["errors"]))
+
+    def test_authorization_is_not_copied_onto_a_redirect(self):
+        sent = []
+
+        def opener(request, timeout):
+            sent.append(request)
+            raise OSError("stop")
+
+        original, triage.urllib.request.urlopen = triage.urllib.request.urlopen, opener
+        try:
+            triage.http("GET", "https://api.github.com/x", {"Authorization": "Bearer x", "Accept": "a"})
+        finally:
+            triage.urllib.request.urlopen = original
+        self.assertEqual("Bearer x", sent[0].unredirected_hdrs.get("Authorization"))
+        self.assertNotIn("Authorization", sent[0].headers)
+
+    def test_unread_link_never_releases_the_ticket_as_an_orphan(self):
+        link = pr("PLT-5", number=5, kind=None)
+        link["title"] = "fix : sans identifiant"
+        for reply, token, state in ((0, "", "merged"), (403, "", "open"), (429, "", "merged"), (503, "", "merged"),
+                                    (None, "", "merged"), (None, "SECRET-github", "merged")):
+            self.env["TRIAGE_GITHUB_READ_TOKEN"] = token
+            ticket = issue("PLT-5", state="started", labels=["wip:optio"], attachments={"nodes": [link]})
+            github = {"token": 401} if token else {} if reply is None else {"5": reply}
+            world = World([ticket], tasks=[task("PLT-9", number=5)], prs={"5": state}, github=github)
+            self.run_pass(world)
+            self.assertEqual([], world.writes, (reply, token))
+
+    def test_corrected_body_of_a_contradicted_link_is_read_again(self):
+        ticket = self.body_linked(5, "PR contradictoire {url} : x")
+        world = World([ticket], tasks=[task("PLT-5", number=5)], prs={"5": "merged"}, github={"5": "Fixes PLT-5"})
+        self.run_pass(world)
+        self.assertEqual(1, self.summary["closed"])
+
+    def test_comment_key_of_a_pull_request_does_not_match_a_longer_number(self):
+        said = {"body": "optio-triage [x] preuve illisible https://github.com/SmadjaPaul/website/pull/12 : x",
+                "createdAt": OLD}
+        self.assertEqual(1, self.merged_closes({"1": "Fixes PLT-1"}, [said]).writes.count(
+            ("issueUpdate", {"id": "id-PLT-1", "input": {"stateId": "PLT-done"}})))
+
+    def test_proof_is_bound_to_the_merged_commit(self):
+        world = self.merged_closes({"1": "Fixes PLT-1"})
+        self.assertEqual({"stateId": "PLT-done"}, world.writes[1][1]["input"])
+        self.assertIn("commit mergé fedcba9876543210", world.writes[0][1]["input"]["body"])
+
+    def undetected(self, ref="optio/task-t1", full_name="SmadjaPaul/website", login=triage.FACTORY_LOGIN,
+                   recorded=None, labels=("wip:optio",), **extra):
+        """A merged pull request that Optio did not record on the task, cancelled by the dispatch."""
+        url = pr("PLT-1")["url"]
+        world = World([issue("PLT-1", state="started", labels=list(labels), attachments={"nodes": [pr("PLT-1")]},
+                             **extra)],
+                      tasks=[{"id": "t1", "title": "[PLT-1] x", "state": "cancelled", "prUrl": "", "prNumber": 0,
+                              **(recorded or {})}],
+                      prs={"1": "merged"},
+                      github={"1": {"body": "Fixes PLT-1", "user": {"login": login}, "head": {
+                          "sha": "abcdef1234567890", "ref": ref, "repo": {"full_name": full_name}}}})
+        self.assertEqual(0, self.run_pass(world))
+        self.assertLessEqual(world.calls.count(("GET", url.replace("github.com/SmadjaPaul/website/pull/",
+                             "api.github.com/repos/SmadjaPaul/website/pulls/"))), 1)
+        return world
+
+    def test_merged_pull_request_not_recorded_on_its_task_closes_the_ticket(self):
+        world = self.undetected()
+        self.assertEqual((["commentCreate", "issueUpdate"], 1), (self.names(world), self.summary["closed"]))
+        self.assertEqual("PLT-done", world.writes[-1][1]["input"]["stateId"])
+
+    def test_unrelated_pull_request_beside_a_task_without_one_is_never_written(self):
+        for change in ({"ref": "claude/plt-1-fix", "login": "SmadjaPaul"}, {"ref": "claude/plt-1-fix"},
+                       {"ref": "optio/task-other"}, {"login": "SmadjaPaul"}, {"full_name": "someone/website"},
+                       {"recorded": {"prNumber": 7}}, {"recorded": {"state": "failed"}},
+                       {"recorded": {"title": "[PLT-2] x"}}, {"assignee": {"id": "x"}},
+                       {"labels": ("wip:optio", "Needs-operator")}):
+            with self.subTest(change=change):
+                self.assertEqual([], self.undetected(**change).writes)
 
     def test_merged_ticket_not_delivered_by_the_factory_is_never_written(self):
         attachments = {"nodes": [pr("PLT-1")]}
@@ -691,6 +957,26 @@ class TriageTest(unittest.TestCase):
         self.assertEqual(["commentCreate"], self.names(world))
         self.assertIn("tentative 3", world.writes[0][1]["input"]["body"])
 
+    # PLT-680 : le runner Pi coupe une session sur la cause « rate_limited: gateway 429 ».
+    # Elle est écrite après « Agent stderr » : la cause est lue dans le message entier.
+    PI_CAUSE = "Exit code: 1\n\nAgent stderr (last 8 KB):\nPi run aborted: rate_limited: gateway 429"
+
+    def test_pi_rate_limit_is_classified_as_quota(self):
+        ticket = issue("PLT-1", state="started", labels=["wip:optio", "wip:claude-abc"])
+        world = World([ticket], tasks=[self.dead("PLT-1", 1, "failed", error=self.PI_CAUSE)])
+        self.run_pass(world)
+        body = world.writes[0][1]["input"]["body"]
+        self.assertIn("Cause : quota du modèle (429)", body)
+        self.assertNotIn("autre", body)
+        self.assertNotIn("SECRET", body)
+
+    def test_pi_quota_failure_does_not_count_as_an_attempt(self):
+        world = World([issue("PLT-1", labels=["wip:optio"])],
+                      tasks=[self.dead("PLT-1", 1, "failed", error=self.PI_CAUSE), self.dead("PLT-1", 2)])
+        self.run_pass(world)
+        self.assertEqual(["commentCreate"], self.names(world))
+        self.assertIn("tentative 3", world.writes[0][1]["input"]["body"])
+
     def test_two_attempts_without_pr_wait_for_paul_with_the_expected_action(self):
         tasks = [self.dead("PLT-1", 1), self.dead("PLT-1", 2, "failed", error="error_max_turns")]
         world = World([issue("PLT-1", state="started", labels=["wip:optio"])], tasks=tasks)
@@ -708,6 +994,70 @@ class TriageTest(unittest.TestCase):
         self.assertEqual(["commentCreate"], self.names(again))
         self.assertIn("aucun verdict du superviseur", again.writes[0][1]["input"]["body"])
         self.assertIn("Needs-operator retiré", self.output)
+
+    def test_pi_ceiling_failures_are_classified_by_their_ceiling(self):
+        # PLT-667: the Pi runner names the ceiling it stopped at (agent-harness#135) :
+        # the turn ceiling is already known, the tool call ceiling was falling into « autre ».
+        turn = "max_turns: Pi turn limit reached (12) (error_max_turns)"
+        tool = "max_tool_calls: Pi tool call limit reached (12)"
+        self.assertEqual("budget de requêtes épuisé (error_max_turns)", triage.failure_cause({"errorMessage": turn}))
+        self.assertEqual("plafond d'appels d'outils (max_tool_calls)", triage.failure_cause({"errorMessage": tool}))
+        # A run stopped without a known ceiling stays unclassified : the session Optio is read.
+        self.assertEqual("autre : lire la session Optio", triage.failure_cause({"errorMessage": "Pi run aborted"}))
+
+    def test_max_tool_calls_failure_is_an_attempt_outside_quota(self):
+        # PLT-667: the tool call ceiling counts as an attempt, like the turn ceiling (it is not a quota failure).
+        error = "max_tool_calls: Pi tool call limit reached (12)"
+        tasks = [self.dead("PLT-1", 1, "failed", error=error), self.dead("PLT-1", 2, "failed", error=error)]
+        world = World([issue("PLT-1", state="started", labels=["wip:optio"])], tasks=tasks)
+        self.run_pass(world)
+        body = world.writes[0][1]["input"]["body"]
+        self.assertIn("tentatives épuisées t2", body)
+        self.assertIn("(2 hors quota)", body)
+        self.assertIn("plafond d'appels d'outils (max_tool_calls)", body)
+        self.assertNotIn("SECRET", body)
+
+    def test_pi_run_aborted_stays_in_the_other_cause(self):
+        world = World([issue("PLT-1", labels=["wip:optio"])],
+                      tasks=[self.dead("PLT-1", 1, "failed", error="Pi run aborted")])
+        self.run_pass(world)
+        body = world.writes[0][1]["input"]["body"]
+        self.assertIn("Cause : autre : lire la session Optio", body)
+
+    def test_recurring_ticket_lists_the_pi_tool_call_ceiling(self):
+        # PLT-667: a task stopped at the tool call ceiling is counted under its own category (PLT-659).
+        tasks = [{"id": f"t{n}", "title": f"[PLT-{n}] x", "state": "failed", "agentType": "pi",
+                  "errorMessage": "max_tool_calls: Pi tool call limit reached (12) Agent stderr: token=SECRET-log",
+                  "completedAt": f"2026-11-2{n}T10:00:00.000Z"} for n in (5, 6, 7)]
+        world = World([], tasks=tasks)
+        self.run_pass(world)
+        self.assertEqual(["issueCreate"], self.names(world))
+        description = world.writes[0][1]["input"]["description"]
+        self.assertIn("| plafond d'appels d'outils (max_tool_calls) | 3 | 2026-11-27 10:00 UTC |", description)
+        self.assertNotIn("SECRET", description)
+
+    def test_pi_causes_are_read_in_a_message_of_several_thousand_characters(self):
+        # PLT-680: a real Optio message carries 8 KB of stderr ; the closed cause sits at its end.
+        noise = "Pi run aborted\n\nAgent stderr (last 8 KB):\n" + "token=SECRET-log usage limit\n" * 300
+        quota = {"errorMessage": noise + "rate_limited: gateway 429 (usage limit)"}
+        self.assertGreater(len(quota["errorMessage"]), 5000)
+        self.assertEqual(triage.QUOTA_CAUSE, triage.failure_cause(quota))
+        self.assertEqual("Pi run aborted\n\n rate_limited: gateway 429", triage.trusted_cause(quota))
+        self.assertFalse(triage.quota_failure({"errorMessage": noise}))
+        self.assertNotIn("SECRET", triage.trusted_cause({"errorMessage": noise}))
+
+    def test_pi_quota_cause_echoed_in_stderr_is_not_a_quota_failure(self):
+        # PLT-680: only the head of the message or the last stderr line carries the runner cause.
+        echo = ("Pi run aborted\n\nAgent stderr (last 8 KB):\n"
+                "scripts/optio/dispatch.sh:readonly PI_QUOTA_CAUSE='rate_limited: gateway 429'\n"
+                "rate_limited: gateway 429 (usage limit)\n")
+        for last in ("error: test failed", '{"event":"pi_runner_error","message":"Pi run did not complete"}', "[1]", "{"):
+            task = {"errorMessage": echo + last}
+            self.assertFalse(triage.quota_failure(task), last)
+            self.assertNotIn("rate_limited", triage.trusted_cause(task))
+        for real in ("rate_limited: gateway 429 (usage limit)",
+                     echo + '{"event":"pi_runner_error","message":"rate_limited: gateway 429 (usage limit)"}\n'):
+            self.assertTrue(triage.quota_failure({"errorMessage": real}), real)
 
     def test_claude_failure_keeps_the_dispatch_retry_and_no_new_attempt_note(self):
         world = World([issue("PLT-1", labels=["wip:optio"])], tasks=[self.dead("PLT-1", 1, "failed", agent="claude-code")])

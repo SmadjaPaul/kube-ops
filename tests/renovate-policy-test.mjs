@@ -38,9 +38,38 @@ test('composants critiques en PR individuelles, apres les groupes', () => {
   }
 });
 
-test('factory Optio gelee', () => {
-  const freeze = cfg.packageRules.find((r) => r.matchFileNames?.includes('k8s/**/optio/**'));
-  assert.equal(freeze.enabled, false);
+// PLT-127 : la Factory n est plus gelee (Optio moteur depuis D-2026-11-25-05) ; ses dependances
+// upstream arrivent en un lot hebdomadaire sans automerge, jamais par digest de latest.
+test('Factory : Optio et Agentgateway en lot hebdomadaire, sans automerge', () => {
+  assert.ok(!cfg.packageRules.some((r) => r.matchFileNames?.includes('k8s/**/optio/**')), 'ancien gel Optio');
+  const r = cfg.packageRules.find((x) => x.groupName === 'Factory Optio et Agentgateway');
+  assert.ok(r);
+  assert.equal(r.automerge, false);
+  assert.deepEqual(r.schedule, ['before 6am on monday']);
+  const re = r.matchPackageNames.filter((p) => p.startsWith('/')).map((p) => new RegExp(p.slice(1, -1)));
+  for (const n of ['ghcr.io/jonwiggins/optio-api', 'ghcr.io/jonwiggins/optio-web', 'ghcr.io/jonwiggins/optio-agent-base', 'ghcr.io/jonwiggins/optio']) {
+    assert.ok(re.some((x) => x.test(n)), n);
+  }
+  assert.ok(r.matchPackageNames.includes('cr.agentgateway.dev/agentgateway'));
+  // apres les autres groupes (il les surcharge), avant les regles majeures et critiques
+  const i = cfg.packageRules.indexOf(r);
+  assert.ok(i > cfg.packageRules.findIndex((x) => x.groupName === 'Images conteneurs'));
+  assert.ok(i < cfg.packageRules.findIndex((x) => x.description?.startsWith('Majeures : PR individuelles')));
+});
+
+test('Factory : optio-agent-base sans digest, images internes hors Renovate', () => {
+  const base = cfg.packageRules.find((r) => r.matchPackageNames?.includes('ghcr.io/jonwiggins/optio-agent-base'));
+  assert.ok(base.matchPackageNames.includes('ghcr.io/jonwiggins/optio'), 'chart OCI sans digest');
+  assert.equal(base.pinDigests, false);
+  const pi = cfg.packageRules.find((r) => r.matchPackageNames?.includes('ghcr.io/smadjapaul/factory-optio-pi'));
+  assert.equal(pi.enabled, false);
+});
+
+test('Agentgateway epingle par tag et digest (un digest seul suit latest)', async () => {
+  const m = await readFile(new URL('../k8s/applications/platform/agentgateway/resources.yaml', import.meta.url), 'utf8');
+  const images = [...m.matchAll(/image:\s*(cr\.agentgateway\.dev\/agentgateway\S*)/g)].map((x) => x[1]);
+  assert.ok(images.length > 0);
+  for (const i of images) assert.match(i, /^cr\.agentgateway\.dev\/agentgateway:v\d+\.\d+\.\d+@sha256:[a-f0-9]{64}$/);
 });
 
 test('Meilisearch reste bloque sur sa mineure (migration manuelle de la base)', () => {
@@ -98,4 +127,17 @@ test('Job media-layout-v1 : image figee sur celle du Job vivant, sans digest', a
   const manifest = await readFile(new URL(`../${MEDIA_LAYOUT_JOB}`, import.meta.url), 'utf8');
   const images = [...manifest.matchAll(/^\s*image:\s*(\S+)$/gm)].map((m) => m[1]);
   assert.deepEqual(images, ['busybox:1.36.1'], 'image differente du Job vivant : Argo renverrait ComparisonError');
+});
+
+test('Velero : plugin AWS borne a la ligne compatible avec le chart', async () => {
+  const r = rule('Velero plugin AWS');
+  assert.ok(r);
+  assert.deepEqual(r.matchPackageNames, ['velero/velero-plugin-for-aws']);
+  assert.ok(allowed(r, 'v1.14.5'));
+  assert.ok(!allowed(r, 'v1.15.0'));
+  const read = (p) => readFile(new URL(`../k8s/infrastructure/controllers/velero/${p}`, import.meta.url), 'utf8');
+  const plugin = (await read('values.yaml')).match(/velero\/velero-plugin-for-aws:(v[\d.]+)/)?.[1];
+  assert.ok(allowed(r, plugin), `plugin ${plugin} hors borne Renovate`);
+  // Un chart d une autre majeure change la version de Velero : revoir la borne et le plugin ensemble.
+  assert.match(await read('kustomization.yaml'), /name: velero\n(?:.*\n){1}\s*version: 12\./);
 });

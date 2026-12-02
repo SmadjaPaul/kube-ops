@@ -4,13 +4,14 @@ La vue « Needs you » d'Optio affiche un titre et un motif générique : Paul n
 font. `scripts/optio/factory-report.sh` rend ce qui manque, en Markdown, sans modèle et sans écriture : il
 relit la liste des tâches de l'API Optio (`GET /api/tasks?limit=200`) et assemble un rapport
 déterministe. Aucune planification n'est faite ici : le script ne crée, ne modifie et n'annule aucune
-tâche.
+tâche. `--weekly` rend le bilan hebdomadaire des blocages (PLT-642), pas le rapport par tâche.
 
 ## Usage
 
 ```bash
 bash scripts/optio/factory-report.sh                     # 24 h, l'API Optio
 bash scripts/optio/factory-report.sh --hours 168         # sept jours
+bash scripts/optio/factory-report.sh --weekly            # bilan hebdomadaire (PLT-642)
 bash scripts/optio/factory-report.sh --input tasks.json  # relecture locale, hors réseau
 ```
 
@@ -28,7 +29,8 @@ script n'écrit aucun fichier.
 Options : `--hours N` (période couverte, 24 par défaut), `--input FILE` (liste de tâches JSON locale, deux
 formes acceptées : un tableau de tâches ou un objet `{"tasks": [...]}`), `--api-url URL`, `--by-ticket`
 (ajoute les tableaux par ticket et par type d'agent), `--requests` (lit le journal de chaque tâche de la
-période pour compter les requêtes au modèle, impose `--by-ticket`).
+période pour compter les requêtes au modèle, impose `--by-ticket`), `--weekly` (rend le bilan
+hebdomadaire des blocages, 168 h par défaut ; incompatible avec `--by-ticket` et `--requests`).
 
 Le jeton ne passe jamais en argument : il est écrit dans un fichier d'en-têtes en mode 600, lu par curl avec
 `-H @fichier`. Le test vérifie qu'aucune valeur de secret n'apparaît ni dans la sortie ni dans la ligne de
@@ -102,6 +104,63 @@ bash scripts/optio/factory-report.sh --hours 168 --by-ticket --requests
 - **Les totaux par ticket et par agent** portent les mêmes règles que les lignes par tâche : une valeur
   absente vaut « inconnu », jamais zéro.
 
+## Bilan hebdomadaire (PLT-642)
+
+Les erreurs des pods d'agent n'étaient ni classées ni suivies dans le temps : le rapport par tâche dit ce
+qu'a fait chaque tâche, pas ce qui a bloqué la factory sur la semaine. `--weekly` rend ce bilan, sur sept
+jours par défaut, déterministe comme le rapport : aucun modèle, chaque cause est reconnue par un motif
+fixe, dans un ordre fixe.
+
+```bash
+bash scripts/optio/factory-report.sh --weekly
+```
+
+Le bilan donne les compteurs (tâches, blocages, tickets clos sur preuve, tickets sans preuve de merge,
+tickets revenus, causes récurrentes), le tableau des blocages par cause, puis la liste des blocages et
+des trois listes de tickets.
+
+### Les causes
+
+| Cause | Motifs lus dans le motif de la tâche |
+|---|---|
+| `quota` | `usage limit`, `429`, `rate limit`, `too many requests`, `quota` |
+| `budget de requêtes` | `error_max_turns`, `budget`, `request limit`, `request budget`, `turn limit` |
+| `pod en panne` | `Timed out waiting for pod`, `Pod needs recovery`, `Pod is recovering`, `pod`, `container`, `crash`, `oom`, `out of memory`, `evict`, `imagepullback`, `terminated` |
+| `outil absent` | `command not found`, `not installed`, `no such file`, `executable not found`, `unknown command` |
+| `agent arrêté sans PR` | `did not open a pull request` |
+| `délai dépassé` | `timed out`, `timeout` |
+| `accès refusé` | `permission denied`, `access denied`, `forbidden`, `unauthorized`, `401`, `403`, `token expired`, `refused` |
+| `PR bloquée` | `pr`, `pull request`, `merge conflict`, `conflict`, `checks failing`, `ci_failing`, `blocked`, `scope hold` |
+| `non classée` | aucun motif : la tâche est comptée et montrée, jamais rangée dans une cause inventée |
+
+Les motifs sont lus dans l'`errorMessage` de la tâche, sans distinction de casse. L'ordre est fixe : le
+premier motif qui correspond gagne. Les motifs reprennent ceux d'`optio-triage`
+(`scripts/optio/triage.py`) et y ajoutent des causes qu'il ne suit pas. Le bilan ne parle pas à la place
+du ticket des causes récurrentes : il a ses propres motifs, sa population (toute tâche bloquée, pas
+seulement les tâches mortes ou en échec) et sa fenêtre (`updatedAt`/`createdAt`, pas
+`completedAt`/`updatedAt`). L'ordre a des conséquences, et elles sont voulues :
+
+- un délai d'attente de pod qui finit par « connection refused » est une **panne de pod**, pas un accès
+  refusé ;
+- `did not open a pull request` est un **agent arrêté sans PR**, pas une PR bloquée ;
+- une tâche dont les checks échouent (`prChecksStatus: failing`) ou dont la PR est en conflit
+  (`prChecksStatus: conflicts`, `conflicts`) est une **PR bloquée**, même quand son motif est inconnu.
+
+### Clos sur preuve, revenus, un seul ticket
+
+- **Un ticket est clos sur preuve** quand une de ses tâches porte une PR mergée : le merge est la preuve.
+  Le bilan liste aussi les tickets sans preuve de merge.
+- **Un ticket est revenu** quand une tâche réussie (terminée, ou PR mergée) est suivie d'une tâche en
+  échec, ou quand une de ses tâches porte une reprise (`(tentative N)`). Les compteurs se recouvrent.
+- **Une revue, une correction ou une vérification réussie n'est pas un blocage** : elle n'ouvre pas de PR
+  (`scripts/optio/triage.py`, `no_pr_expected`). Seule une tâche dont le motif est « did not open a pull
+  request » est exclue : une revue qui échoue pour un autre motif (quota, pod en panne) reste un blocage.
+  Le bilan exclut les unes des blocages et des tickets revenus.
+- **Une cause récurrente donne un seul ticket** : une cause vue 3 fois ou plus sur la période (le seuil
+  d'`optio-triage`) porte la mention « récurrente » et se suit dans un seul ticket, pas un ticket par
+  tâche. Le bilan ne dit pas lequel : son classement et sa population sont plus larges que ceux
+  d'`optio-triage`.
+
 ## Règles de lecture
 
 - **Un champ absent vaut « inconnu », jamais zéro.** C'est la règle qui distingue une tâche sans compte de
@@ -113,6 +172,9 @@ bash scripts/optio/factory-report.sh --hours 168 --by-ticket --requests
 - **La période** est filtrée sur la dernière activité connue de la tâche (`updatedAt`, sinon `createdAt`).
   Une tâche sans horodatage lisible est conservée : son activité est inconnue, pas absente.
 - **Les lignes sont triées** par dernière activité décroissante.
+- **Le motif s'arrête avant la sortie brute de l'agent** : la queue « Agent stderr » de l'`errorMessage` est
+  retirée et le motif est tronqué à 300 caractères, comme `dispatch.sh`. Le motif publié est une catégorie,
+  pas une trace : le bilan hebdomadaire s'y fie pour classer la cause.
 - **Aucun résumé n'est inventé.** Le rapport ne lit que des champs de l'API : pas de modèle, donc pas
   d'interprétation.
 
@@ -123,7 +185,10 @@ bash scripts/optio/factory-report.sh --hours 168 --by-ticket --requests
 (compteurs, liste `needs_attention`, ligne par tâche, échappement Markdown, résumé tronqué), les champs
 absents, la forme `{"tasks": [...]}`, le filtrage par période, l'appel API (une seule requête GET, aucun
 jeton dans la sortie ni dans la ligne de commande), les tableaux par ticket et par type d'agent, la lecture
-des journaux pour les requêtes au modèle, l'erreur d'API et la compatibilité jq 1.6.
+des journaux pour les requêtes au modèle, le bilan hebdomadaire (PLT-642 : échecs par cause, une PR en
+conflit comptée comme blocage, un motif censuré avant la sortie brute de l'agent, tickets clos sur preuve,
+tickets revenus, une cause récurrente donne un seul ticket, une revue réussie n'est pas un blocage),
+l'erreur d'API et la compatibilité jq 1.6.
 
 ## Limites acceptées
 
@@ -142,4 +207,6 @@ et le test disparaissent avec lui.
 
 Preuve STATIC : script et tests relus, `shellcheck` propre, test
 `bash tests/harness/optio-factory-report-test.sh` vert (jq 1.6 et jq 1.8). L'exécution réelle contre
-l'API Optio du cluster est **NOT_TESTED** : elle demande le jeton privé et le réseau du cluster.
+l'API Optio du cluster est **NOT_TESTED** : elle demande le jeton privé et le réseau du cluster. Le bilan
+hebdomadaire se publie sur l'API Optio du cluster : deux publications d'affilée prouvent le critère de fin
+(PLT-642).

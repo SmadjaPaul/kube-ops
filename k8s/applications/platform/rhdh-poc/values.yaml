@@ -1,0 +1,332 @@
+# Portail de connaissance RHDH communautaire (D-2026-12-02-01, PLT-701 ; chart redhat-developer-hub 3.4.21,
+# RHDH 2.1.0, Backstage 1.54.9). Seuls les écarts au chart sont écrits ici. Aucun secret : jetons et mots de passe
+# sont générés dans le cluster ; le secret OIDC vient de l'ExternalSecret du client partagé « backstage ».
+# Renovate suit le chart, l'image et l'index des plugins (groupe RHDH). Les plugins dynamiques sont épinglés par
+# digest sans tag versionné : les digests quay.io/rhdh sont ceux de dynamic-plugins.default.yaml de l'index, à
+# recopier à chaque montée de l'index ; ceux de ghcr.io suivent la version de Backstage de l'image.
+global:
+  host: rhdh-poc.smadja.dev
+host: rhdh-poc.smadja.dev
+
+image:
+  registry: quay.io
+  repository: rhdh-community/rhdh
+  tag: "2.1.0"
+  digest: sha256:f11bc482c4d9271fc076c57c97ee224b1082e25df9fbb02e2a862da0cdf1b7a7
+
+catalogIndex:
+  image:
+    registry: quay.io
+    repository: rhdh/plugin-catalog-index
+    tag: "2.1"
+    digest: sha256:370f3c4e8ca8c2c175a5001b738dd7a7a039cc076d4edd99115e6efe13571de3
+
+# Plus de secret « legacy » rendu par le chart : seul l'accès externe statique du jeton MCP existe.
+auth:
+  backend:
+    enabled: false
+
+openshift:
+  route:
+    enabled: false
+
+intelligentAssistant:
+  enabled: false
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1001
+  runAsGroup: 1001
+  fsGroup: 1001
+  fsGroupChangePolicy: OnRootMismatch
+  seccompProfile:
+    type: RuntimeDefault
+
+resources:
+  requests:
+    cpu: 250m
+    memory: 768Mi
+  limits:
+    cpu: "2"
+    memory: 2Gi
+    ephemeral-storage: 2Gi
+
+dynamicPlugins:
+  volume:
+    type: emptyDir
+    emptyDir:
+      sizeLimit: 2Gi
+  initContainer:
+    resources:
+      requests:
+        cpu: 250m
+        memory: 256Mi
+      limits:
+        cpu: "1"
+        memory: 1Gi
+        ephemeral-storage: 2Gi
+  # Plugins activés ou coupés par configuration seule (aucun build, aucune image à nous).
+  plugins:
+    # Télémétrie Segment vers Red Hat : coupée.
+    - package: oci://quay.io/rhdh/backstage-community-plugin-analytics-provider-segment@sha256:07d8b37458a85f91cce67801aa9754861a2e05c2fd90a1101123fd4e4a11808d
+      enabled: false
+    # Catalogue des extensions RHDH (100 entités Package/Plugin) : coupé, Atlas reste la seule source.
+    - package: oci://quay.io/rhdh/red-hat-developer-hub-backstage-plugin-catalog-backend-module-extensions@sha256:99f76404ad1fe72fc9c34edc453d1b2ee60eda576b8ffab489c206d165c5fecb
+      enabled: false
+    # OIDC Authentik (plugin fourni par l'index RHDH).
+    - package: oci://quay.io/rhdh/backstage-plugin-auth-backend-module-oidc-provider@sha256:9d0bb5e1d9f530fbd3d04643cc81a698c3490e7ec182aef63e4f2f4a7df32ece
+      enabled: true
+    # Kubernetes, en lecture, sans cluster déclaré (comme le POC Backstage).
+    - package: oci://quay.io/rhdh/backstage-plugin-kubernetes@sha256:286f0ceeb42fb687b33ca7a26833a0b31c6e7bfb0ad27f7b5f8d364fc773513a
+      enabled: true
+    - package: oci://quay.io/rhdh/backstage-plugin-kubernetes-backend@sha256:4ded99eb5fc5f70c469cf9dd5a4e633fc7b02d59b64b64937dec470d890c1572
+      enabled: true
+      pluginConfig:
+        kubernetes:
+          serviceLocatorMethod:
+            type: multiTenant
+          clusterLocatorMethods:
+            - type: config
+              clusters: []
+    # Argo CD (overlays communautaires, ghcr.io public), sans instance déclarée.
+    - package: oci://ghcr.io/redhat-developer/rhdh-plugin-export-overlays/backstage-community-plugin-argocd-backend@sha256:45892e106c48e3089147b15fd1b3e7c4e2b1b2a53f6c7d4aa9585dafde3a6bd5
+      enabled: true
+    - package: oci://ghcr.io/redhat-developer/rhdh-plugin-export-overlays/backstage-community-plugin-argocd@sha256:e390cd6573e0a9161c36a730ad5ad430c0016626b1b3fb78a561b52a3f54cc7d
+      enabled: true
+    # MCP : actions amont et extras RHDH catalogue et TechDocs (ghcr.io public).
+    - package: oci://ghcr.io/redhat-developer/rhdh-plugin-export-overlays/backstage-plugin-mcp-actions-backend@sha256:d934202551e6a19dec9f4dd0484940bc525805ccbcc0b2a5ddf9a73e1ab1f01b
+      enabled: true
+    - package: oci://ghcr.io/redhat-developer/rhdh-plugin-export-overlays/red-hat-developer-hub-backstage-plugin-software-catalog-mcp-extras@sha256:b44c3163f1e523cebfefce2c7e967f744f66d6441eb38a1d5151528a35199c55
+      enabled: true
+    - package: oci://ghcr.io/redhat-developer/rhdh-plugin-export-overlays/red-hat-developer-hub-backstage-plugin-techdocs-mcp-extras@sha256:86766e51baf311cba516cbe422ff917dbc2dddebcc1c261625e7d0705369b0e2
+      enabled: true
+
+deploymentAnnotations:
+  # Reloader redémarre le pod quand un de ces Secrets change. Il ignore une création (reloadOnCreate:
+  # false) : un Secret optionnel apparu après le démarrage n'est lu qu'au déploiement suivant.
+  secret.reloader.stakater.com/reload: "rhdh-poc-mcp-token,rhdh-poc-postgres,rhdh-poc-session,rhdh-poc-oidc,rhdh-poc-github"
+
+# Redémarrage déclaratif. Le module OIDC garde en mémoire l'échec de sa découverte Authentik
+# (503 pendant un redémarrage d'Authentik) : /api/auth/oidc/start renvoie 500 jusqu'au prochain pod.
+podAnnotations:
+  rhdh-poc/restart-revision: "1"
+
+# Démarrage avec installation des plugins : jusqu'à 10 minutes avant d'être tué.
+startupProbe:
+  httpGet:
+    path: /.backstage/health/v1/liveness
+    port: backend
+    scheme: HTTP
+  initialDelaySeconds: 30
+  timeoutSeconds: 4
+  periodSeconds: 20
+  successThreshold: 1
+  failureThreshold: 30
+
+metrics:
+  serviceMonitor:
+    enabled: true
+
+extraEnvFrom:
+  - secretRef:
+      name: rhdh-poc-mcp-token
+  - secretRef:
+      name: rhdh-poc-session
+  - secretRef:
+      name: rhdh-poc-oidc
+      optional: true
+  - secretRef:
+      name: rhdh-poc-github
+      optional: true
+
+extraVolumes:
+  - name: techdocs-site
+    emptyDir:
+      sizeLimit: 256Mi
+  - name: techdocs-sync-tmp
+    emptyDir:
+      sizeLimit: 64Mi
+extraVolumeMounts:
+  - name: techdocs-site
+    mountPath: /opt/app-root/src/techdocs
+    readOnly: true
+
+# TechDocs d'Atlas générées hors de RHDH (workflow knowledge-publish d'Atlas, branche techdocs, racine
+# component/atlas). git-sync, sidecar natif, la tire toutes les 10 minutes avec le jeton en lecture d'Atlas et la
+# présente sous le lien `default` : chemin du publisher local default/component/atlas. RHDH ne fait que servir.
+# Branche absente ou jeton refusé : git-sync réessaie sans fin (MAX_FAILURES -1), RHDH sert le reste.
+extraInitContainers:
+  - name: techdocs-sync
+    image: registry.k8s.io/git-sync/git-sync:v4.8.1@sha256:6eabb33faf08810811756f364a8e2ec9a3a2622363352e469f7bef78cc2294f5
+    restartPolicy: Always
+    env:
+      - {name: GITSYNC_REPO, value: https://github.com/SmadjaPaul/Atlas}
+      - {name: GITSYNC_REF, value: techdocs}
+      - {name: GITSYNC_ROOT, value: /techdocs}
+      - {name: GITSYNC_LINK, value: default}
+      - {name: GITSYNC_DEPTH, value: "1"}
+      - {name: GITSYNC_PERIOD, value: 10m}
+      - {name: GITSYNC_MAX_FAILURES, value: "-1"}
+      # Racine de l'emptyDir à root (fsGroup) : sans exception, git refuse le dépôt (« dubious ownership »).
+      - {name: GITSYNC_GIT_CONFIG, value: "safe.directory:*"}
+      - {name: GITSYNC_USERNAME, value: x-access-token}
+      - name: GITSYNC_PASSWORD
+        valueFrom:
+          secretKeyRef: {name: rhdh-poc-github, key: GITHUB_TOKEN, optional: true}
+      - {name: HOME, value: /tmp}
+    securityContext:
+      readOnlyRootFilesystem: true
+      allowPrivilegeEscalation: false
+      runAsNonRoot: true
+      capabilities:
+        drop: ["ALL"]
+    resources:
+      requests:
+        cpu: 10m
+        memory: 32Mi
+      limits:
+        cpu: "1"
+        memory: 256Mi
+    volumeMounts:
+      - name: techdocs-site
+        mountPath: /techdocs
+      - name: techdocs-sync-tmp
+        mountPath: /tmp
+
+appConfig:
+  app:
+    title: Atlas — portail de connaissance
+  backend:
+    auth:
+      externalAccess:
+        # Jeton d'agent headless, généré dans le cluster, limité aux plugins de lecture.
+        - type: static
+          options:
+            token: ${MCP_TOKEN}
+            subject: agent-headless
+          accessRestrictions:
+            - plugin: mcp-actions
+            - plugin: catalog
+            - plugin: techdocs
+            - plugin: search
+            # Les extras MCP de RHDH sont des plugins distincts : sans eux, leurs outils sont absents.
+            - plugin: software-catalog-mcp-extras
+            - plugin: techdocs-mcp-extras
+    actions:
+      pluginSources: [catalog, techdocs, search, software-catalog-mcp-extras, techdocs-mcp-extras]
+      filter:
+        include:
+          - attributes: { readOnly: true }
+  mcpActions:
+    name: atlas-knowledge
+    description: Catalogue et documentation de la plateforme (lecture seule)
+  auth:
+    environment: production
+    session:
+      secret: ${AUTH_SESSION_SECRET}
+    providers:
+      oidc:
+        production:
+          clientId: backstage
+          # Valeur de repli non secrète tant que la clé Doppler n'existe pas : sans elle, le plugin auth
+          # fait échouer tout le backend au démarrage (constaté). Le flux s'arrête alors au jeton.
+          clientSecret: ${BACKSTAGE_OIDC_CLIENT_SECRET:-cle-doppler-absente}
+          metadataUrl: https://auth.smadja.dev/application/o/backstage/.well-known/openid-configuration
+          prompt: auto
+          signIn:
+            resolvers:
+              - resolver: emailLocalPartMatchingUserEntityName
+                dangerouslyAllowSignInWithoutUserInCatalog: true
+  signInPage: oidc
+  integrations:
+    github:
+      - host: github.com
+        # Jeton en lecture seule de Secret rhdh-poc-github (optionnel). Variable absente : clé omise,
+        # accès anonyme, seule la Location Atlas (dépôt privé) échoue.
+        token: ${GITHUB_TOKEN}
+  catalog:
+    rules:
+      - allow: [Component, System, API, Resource, Location, Domain, Group, User, Template, AiResource]
+    locations:
+      # Source unique : Atlas (catalogue généré : dépôts, capacités, puis décisions et ressources IA de
+      # knowledge/generated, PLT-701). Dépôt privé : lu avec le jeton de integrations.github (Secret rhdh-poc-github).
+      - type: url
+        target: https://github.com/SmadjaPaul/Atlas/blob/main/catalog-info.yaml
+  techdocs:
+    builder: external
+    generator:
+      runIn: local
+    publisher:
+      type: local
+      local:
+        publishDirectory: /opt/app-root/src/techdocs
+  argocd:
+    appLocatorMethods:
+      - type: config
+        instances: []
+  kubernetes:
+    serviceLocatorMethod:
+      type: multiTenant
+    clusterLocatorMethods:
+      - type: config
+        clusters: []
+
+postgresql:
+  enabled: true
+  image:
+    registry: quay.io
+    repository: fedora/postgresql-18
+    tag: "20261125"
+    digest: sha256:9d974f3a1dcffabc84fc842a930c61426e9da0b00649a63e9281867d2557bb98
+  serviceBindings:
+    enabled: false
+  auth:
+    existingSecret: rhdh-poc-postgres
+  primary:
+    extraEnvVars:
+      - name: POSTGRESQL_ADMIN_PASSWORD
+        valueFrom:
+          secretKeyRef:
+            name: rhdh-poc-postgres
+            key: postgres-password
+    # Image Fedora/sclorg : HOME /var/lib/pgsql reçoit passwd (nss_wrapper) ; racine en lecture seule.
+    extraVolumes:
+      - name: pg-run
+        emptyDir:
+          sizeLimit: 16Mi
+      - name: pg-home
+        emptyDir:
+          sizeLimit: 16Mi
+    extraVolumeMounts:
+      - name: pg-run
+        mountPath: /var/run/postgresql
+      - name: pg-home
+        mountPath: /var/lib/pgsql
+    # emptyDir, aucune sauvegarde : catalogue, recherche et TechDocs se reconstruisent depuis Git (PLT-701).
+    persistence:
+      enabled: false
+    podSecurityContext:
+      enabled: true
+      fsGroup: 26
+      fsGroupChangePolicy: OnRootMismatch
+      seccompProfile:
+        type: RuntimeDefault
+    containerSecurityContext:
+      enabled: true
+      runAsUser: 26
+      runAsGroup: 26
+      runAsNonRoot: true
+      readOnlyRootFilesystem: true
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop: ["ALL"]
+      seccompProfile:
+        type: RuntimeDefault
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        cpu: "1"
+        memory: 1Gi
+        ephemeral-storage: 1Gi

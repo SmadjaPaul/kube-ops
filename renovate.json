@@ -163,13 +163,6 @@
       "pinDigests": true
     },
     {
-      "description": "Gel factory Optio : aucune mise a jour (decision 22/11)",
-      "matchFileNames": [
-        "k8s/**/optio/**"
-      ],
-      "enabled": false
-    },
-    {
       "description": "Job media-layout-v1 : template de Job immuable, l image reste celle du Job vivant (busybox:1.36.1 sans digest) ; toute montee rendrait le manifest different du Job execute et Argo echouerait en ComparisonError (PLT-653)",
       "matchFileNames": [
         "k8s/applications/media/media-shared/media-layout-job.yaml"
@@ -258,6 +251,49 @@
       ]
     },
     {
+      "description": "Factory (PLT-127, mandat du 02/12) : Optio (chart oci://ghcr.io/jonwiggins/optio, images optio-api, optio-web, optio-agent-base, ou qu elles soient) et Agentgateway, un lot hebdomadaire, sans automerge ; la majeure reste separee (regle Majeures). Remplace le gel du 22/11 (Optio est le moteur de la Factory depuis D-2026-11-25-05).",
+      "matchPackageNames": [
+        "/^ghcr\\.io\\/jonwiggins\\/optio/",
+        "cr.agentgateway.dev/agentgateway"
+      ],
+      "groupName": "Factory Optio et Agentgateway",
+      "schedule": [
+        "before 6am on monday"
+      ],
+      "automerge": false
+    },
+    {
+      "description": "RHDH, portail de connaissance (PLT-701, D-2026-12-02-01) : chart redhat-developer-hub, image rhdh-community/rhdh et index des plugins dynamiques (plugin-catalog-index) dans un lot hebdomadaire, sans automerge, avec la Factory : ils montent ensemble. Les plugins dynamiques sont épinglés par digest sans tag versionné : les digests quay.io/rhdh sont recopiés de dynamic-plugins.default.yaml de l index dans la même PR (k8s/applications/platform/rhdh-poc/values.yaml).",
+      "matchPackageNames": [
+        "redhat-developer-hub",
+        "quay.io/rhdh-community/rhdh",
+        "quay.io/rhdh/plugin-catalog-index",
+        "/rhdh-community\\/rhdh$/",
+        "/rhdh\\/plugin-catalog-index$/"
+      ],
+      "groupName": "RHDH portail de connaissance",
+      "schedule": [
+        "before 6am on monday"
+      ],
+      "automerge": false
+    },
+    {
+      "description": "Optio sans digest : optio-agent-base garde un tag seul (Optio construit les images de preset en {prefix}{preset}:{tag}, un digest casserait les pods d agents, k8s/applications/platform/optio/values.yaml) et le chart OCI de kustomize helmCharts n accepte pas de digest dans version. Le tag suit la version du chart dans le meme lot.",
+      "matchPackageNames": [
+        "ghcr.io/jonwiggins/optio-agent-base",
+        "ghcr.io/jonwiggins/optio"
+      ],
+      "pinDigests": false
+    },
+    {
+      "description": "Images Factory internes (factory-optio-pi, factory-bundles) : pas de Renovate. Elles sont publiees par agent-harness (Images Factory) puis promues par digest dans scripts/optio/pi-release.json avec une preuve d admission par depot ; un digest seul sans tag ne doit jamais suivre latest.",
+      "matchPackageNames": [
+        "ghcr.io/smadjapaul/factory-optio-pi",
+        "ghcr.io/smadjapaul/factory-bundles"
+      ],
+      "enabled": false
+    },
+    {
       "description": "Majeures : PR individuelles, jamais groupees",
       "matchUpdateTypes": [
         "major"
@@ -333,6 +369,16 @@
       "minimumReleaseAge": "7 days",
       "automerge": false,
       "separateMajorMinor": true
+    },
+    {
+      "description": "Velero plugin AWS : borne a la ligne 1.14.x, compatible avec Velero 1.18 (chart velero 12.x) ; 1.15.x exige Velero 1.19. Monter cette borne dans la PR qui monte le chart. Source : https://github.com/velero-io/velero-plugin-for-aws#compatibility",
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "velero/velero-plugin-for-aws"
+      ],
+      "allowedVersions": "/^v1\\.14\\./"
     },
     {
       "description": "Composant critique kube-prometheus-stack : PR individuelle, 7 jours, revue",

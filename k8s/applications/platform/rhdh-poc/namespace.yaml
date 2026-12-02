@@ -1,0 +1,9 @@
+# PLT-701: portail de connaissance RHDH (D-2026-12-02-01), nom du POC PLT-697 gardé. Aucune route publique.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: rhdh-poc
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/warn: restricted

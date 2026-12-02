@@ -36,6 +36,8 @@ All scale sets except the Factory ones run `ghcr.io/smadjapaul/arc-ci-runner` (`
 
 ## agent-harness scale set
 
+`atlas-ci-arc` (`k8s/optional/github-actions-arc-atlas`, Application `apps-arc-atlas-ci`, PLT-701) serves the private repository `SmadjaPaul/Atlas` only, min=0/max=1, ephemeral, in its own namespace `arc-runners-atlas` (PSA restricted, ResourceQuota 1 pod, default-deny egress limited to DNS, GitHub and PyPI). Its only job is the daily `knowledge-publish` workflow (decisions, AI resources and TechDocs read by RHDH); GitHub-hosted runners stay blocked by the account billing failure. Same pattern as the website scale set. Prerequisite owner action: add `Atlas` to the ARC App installation (GitHub, Settings, Applications, ARC App, Configure, Repository access).
+
 `agent-harness-ci-arc` (`k8s/optional/github-actions-arc-agent-harness`, Application `apps-arc-agent-harness-ci`) serves the private repository `SmadjaPaul/agent-harness` only, min=0/max=3 (PLT-607), ephemeral, in its own namespace `arc-runners-agent-harness` (PSA restricted, ResourceQuota 5 pods shared with the agents and sentinel scale sets (max 1 each), default-deny egress defined by the CiliumNetworkPolicies of that directory). Workflows use `runs-on: agent-harness-ci-arc`; GitHub-hosted runners are blocked by the account billing failure. Same pattern as the website scale set. Prerequisite owner action: add `agent-harness` to the ARC App installation (GitHub, Settings, Applications, ARC App, Configure, Repository access).
 
 ## GHCR private-image pull gate (PLT-56)

@@ -7,18 +7,21 @@
 //   3. proof    : prouver le pod du Job (créé par ce Job, spécification identique au rendu, réussi) ;
 //   4. publish  : décider la revue GitHub à publier à partir du journal du pod.
 // Chaque étape est une fonction pure sur des lectures fournies ; ce module ne fait aucun appel
-// réseau. L'enchaînement réel (jetons, API GitHub et Kubernetes) arrive avec l'activation (lot 5) :
-// `run` refuse en attendant (code 3), le CronJob suspendu échouerait donc fermé.
+// réseau. `run` (lot 5b) les enchaîne par `runCycle`, dont toutes les entrées-sorties sont injectées
+// (tests sans réseau) ; les vraies (GitHub, Kubernetes, git, signature) vivent dans review-runner-io.mjs.
+// Sans les Secrets montés par la PR d'activation, `run` refuse (code 3) : le CronJob échoue fermé.
 //
 // Usage : node review-runner.mjs <plan|bundle|proof|publish> --input FICHIER
 //   L'entrée JSON porte les champs de la fonction (voir chaque export). Sortie JSON sur stdout.
 // Codes : 0 décision positive (à relire, paquet valide, PROVEN, revue à publier), 1 refus motivé,
-//         2 usage ou entrée illisible, 3 run non câblé.
+//         2 usage ou entrée illisible, 3 run : Secret absent (échec fermé), 4 run : une revue en erreur.
 import crypto from "node:crypto";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import { verifyEnvelope } from "./role-envelope.mjs";
 import { checkVerdictRecord } from "./review-verdict-check.mjs";
+import { reviewJobName, reviewScope, registryEntry, mergeRegistry, REGISTRY_TTL_S } from "./review-runner-lib.mjs";
+export { reviewJobName, reviewScope, registryEntry, mergeRegistry, REGISTRY_TTL_S };
 
 export const MARKER = "FACTORY_REVIEW_VERDICT=";
 const SHA40 = /^[0-9a-f]{40}$/;
@@ -37,7 +40,9 @@ export function planReviews({ candidates, jobs, published, policy, release, max 
   }
   // Têtes déjà relues : Jobs encore présents, et revues déjà publiées (les Jobs disparaissent après 24 h).
   const done = new Set(published.map((entry) => String(entry).toLowerCase()));
-  const workers = new Set(policy.workers.map((login) => login.toLowerCase()));
+  const scope = reviewScope(policy);
+  const workers = scope.authors;
+  const names = new Set((jobs.items || []).map((job) => job.metadata?.name));
   const repos = new Map(release.repos.map((repo) => [repo.name.toLowerCase(), repo]));
   const owner = release.owner.toLowerCase();
   const started = new Set((jobs.items || []).map((job) => {
@@ -46,20 +51,26 @@ export function planReviews({ candidates, jobs, published, policy, release, max 
   }));
   const chosen = [];
   const skipped = [];
+  const seen = new Set();
   for (const pr of candidates) {
+    const key = String(pr.repo).toLowerCase() + "#" + pr.number + "@" + pr.head_sha;
+    const duplicate = seen.has(key);
+    seen.add(key);
     const [prOwner, name] = String(pr.repo || "").toLowerCase().split("/");
     const why =
       prOwner !== owner || !repos.has(name) ? "unknown_repo"
         : repos.get(name).factory_merge !== "policy" ? "pr_only"
           : !workers.has(String(pr.author || "").toLowerCase()) ? "not_factory_author"
-            : !String(pr.head_ref || "").startsWith(policy.branch_prefix) ? "not_factory_branch"
+            : !scope.prefixes.some((prefix) => String(pr.head_ref || "").startsWith(prefix)) ? "not_factory_branch"
               : String(pr.head_repo || "").toLowerCase() !== String(pr.repo).toLowerCase() ? "fork"
+                : duplicate ? "duplicate_candidate"
                 : pr.state !== "open" ? "not_open"
                   : pr.base_ref !== policy.base ? "wrong_base"
                 : pr.draft !== false ? "draft"
                   : !SHA40.test(String(pr.head_sha || "")) || !SHA40.test(String(pr.merge_base || "")) ? "invalid_sha"
                     : pr.checks_green !== true ? "checks_not_green"
-                      : started.has(pr.number + "@" + pr.head_sha) ? "already_started"
+                      : started.has(pr.number + "@" + pr.head_sha) ||
+                        names.has(reviewJobName(pr.repo, pr.number, pr.head_sha)) ? "already_started"
                         : done.has(String(pr.repo).toLowerCase() + "#" + pr.number + "@" + pr.head_sha) ? "already_reviewed"
                         : null;
     if (why) skipped.push({ repo: pr.repo, number: pr.number, reason: why });
@@ -196,6 +207,55 @@ export function publishDecision({ log, taskMd, keys, now, jobName, expectedUid, 
   return { publish: true, event, commit_id: pr.head_sha, body: "Revue Pi (Job " + jobName + ")\n\n" + lines[0] };
 }
 
+// 6. Un passage. Par PR choisie : paquet, ConfigMap relue, Job créé (UID retenu), attente, preuve, décision,
+//    publication. Une erreur sur une PR n'arrête pas les autres ; rien n'est publié sans preuve PROVEN.
+//    `d` : { now(), release, policy, keys, max, github:{candidates(), published(), loadPr(repo,n), publish(repo,n,review)},
+//    kube:{listJobs(), createConfigMap(cm), getConfigMap(name), createJob(job), waitFinished(name)},
+//    prepare(choice) -> {configMap, sha, envelope}, renderJob(choice, envelope, sha) -> Job }.
+export async function runCycle(d) {
+  const [candidates, published, jobs] = await Promise.all([d.github.candidates(), d.github.published(), d.kube.listJobs()]);
+  const plan = planReviews({ candidates, jobs, published, policy: d.policy, release: d.release, max: d.max });
+  const results = [];
+  for (const choice of plan.reviews) {
+    const id = choice.repo + "#" + choice.number + "@" + choice.head;
+    const done = (outcome, reason) => results.push({ review: id, outcome, ...(reason ? { reason } : {}) });
+    try {
+      const { configMap, sha, envelope } = await d.prepare(choice);
+      await d.kube.createConfigMap(configMap);
+      const stored = await d.kube.getConfigMap(configMap.metadata.name);
+      const bundle = checkBundle({ configMap: stored, expectedSha: sha });
+      if (!bundle.valid) { done("refused", bundle.reasons.join(",")); continue; }
+      const expected = await d.renderJob(choice, envelope, sha);
+      const created = await d.kube.createJob(expected);
+      const uid = created?.metadata?.uid;
+      if (typeof uid !== "string" || !uid) { done("refused", "job_uid_missing"); continue; }
+      const finished = await d.kube.waitFinished(expected.metadata.name);
+      if (!finished) { done("pending", "job_not_finished"); continue; }
+      const proof = proveJob({ job: finished.job, pod: finished.pod, expected, expectedUid: uid,
+        configMap: await d.kube.getConfigMap(configMap.metadata.name) });
+      const pr = await d.github.loadPr(choice.repo, choice.number);
+      const decision = publishDecision({ log: finished.log, taskMd: stored.data["task.md"], keys: d.keys, now: d.now(),
+        jobName: expected.metadata.name, expectedUid: uid, mergeBase: choice.merge_base, proof, pr, policyBase: d.policy.base });
+      if (!decision.publish) { done("not_published", decision.reason || proof.reasons.join(",") || "no_decision"); continue; }
+      await d.github.publish(choice.repo, choice.number, decision);
+      if (decision.event === "APPROVE" && d.registry) {
+        // Après publication seulement. Un échec ici n'annule pas la revue publiée : il est compté en erreur (code 4).
+        try {
+          await d.registry.record(registryEntry({ repo: choice.repo, number: choice.number, head: choice.head,
+            mergeBase: choice.merge_base, jobName: expected.metadata.name, envelope, now: d.now() }));
+        } catch (error) {
+          done("error", "registry: " + String(error.message).slice(0, 160));
+          continue;
+        }
+      }
+      done("published:" + decision.event);
+    } catch (error) {
+      done("error", String(error.message).slice(0, 200));
+    }
+  }
+  return { reviews: results, skipped: plan.skipped };
+}
+
 function isMain() {
   try {
     return fs.realpathSync(process.argv[1] || "") === fs.realpathSync(fileURLToPath(import.meta.url));
@@ -210,7 +270,19 @@ if (isMain()) {
     process.stderr.write("review-runner: " + message + "\n");
     process.exit(code);
   };
-  if (mode === "run") fail(3, "NOT_WIRED: l'enchaînement réel arrive avec l'activation (lot 5)");
+  if (mode === "run") {
+    // Import tardif : les modes purs n'ont besoin ni de réseau ni de Secret.
+    const { buildDeps, MissingSecret } = await import("./review-runner-io.mjs");
+    let deps;
+    try {
+      deps = buildDeps(process.env);
+    } catch (error) {
+      fail(error instanceof MissingSecret ? 3 : 2, (error instanceof MissingSecret ? "MISSING_SECRET: " : "run: ") + error.message);
+    }
+    const out = await runCycle(deps);
+    process.stdout.write(JSON.stringify(out) + "\n");
+    process.exit(out.reviews.some((entry) => entry.outcome === "error") ? 4 : 0);
+  }
   if (!["plan", "bundle", "proof", "publish"].includes(mode) || flag !== "--input" || !file || rest.length) {
     fail(2, "usage: review-runner.mjs <plan|bundle|proof|publish> --input FILE");
   }

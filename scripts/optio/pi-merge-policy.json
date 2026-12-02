@@ -5,7 +5,21 @@
   "branch_prefix": "optio/",
   "merge_method": "squash",
   "workers": ["homelab-optio-factory[bot]"],
-  "reviewers": [],
-  "scope_repos": ["kube-ops"],
+  "reviewers": ["homelab-optio-reviewer[bot]"],
+  "review_scope": {
+    "authors": ["SmadjaPaul"],
+    "branch_prefixes": ["claude/"]
+  },
+  "scope_repos": ["kube-ops", "agent-harness"],
+  "required_checks": {
+    "agent-harness": [
+      {"context": "validate", "integration_id": 15368},
+      {"context": "policy-check", "integration_id": 15368},
+      {"context": "gitleaks", "integration_id": 15368},
+      {"context": "semgrep", "integration_id": 15368},
+      {"context": "osv-scanner", "integration_id": 15368},
+      {"context": "harness-score", "integration_id": 15368}
+    ]
+  },
   "apply": false
 }
