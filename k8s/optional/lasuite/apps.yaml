@@ -35,11 +35,11 @@ spec:
             OIDC_OP_LOGOUT_ENDPOINT: https://auth.smadja.dev/application/o/lasuite-docs/end-session/
             OIDC_RP_CLIENT_ID:
               secretKeyRef:
-                name: lasuite-docs-runtime
+                name: lasuite-docs-oidc
                 key: OIDC_RP_CLIENT_ID
             OIDC_RP_CLIENT_SECRET:
               secretKeyRef:
-                name: lasuite-docs-runtime
+                name: lasuite-docs-oidc
                 key: OIDC_RP_CLIENT_SECRET
             OIDC_RP_SCOPES: "openid email profile"
             OIDC_RP_SIGN_ALGO: RS256
@@ -177,11 +177,11 @@ spec:
             OIDC_OP_LOGOUT_ENDPOINT: https://auth.smadja.dev/application/o/lasuite-drive/end-session/
             OIDC_RP_CLIENT_ID:
               secretKeyRef:
-                name: lasuite-drive-runtime
+                name: lasuite-drive-oidc
                 key: OIDC_RP_CLIENT_ID
             OIDC_RP_CLIENT_SECRET:
               secretKeyRef:
-                name: lasuite-drive-runtime
+                name: lasuite-drive-oidc
                 key: OIDC_RP_CLIENT_SECRET
             OIDC_RP_SCOPES: "openid email profile"
             OIDC_RP_SIGN_ALGO: RS256

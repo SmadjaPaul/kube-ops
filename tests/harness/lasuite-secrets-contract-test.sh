@@ -1,13 +1,16 @@
 #!/usr/bin/env bash
-# PRD-146 / PRD-154 : contrat statique de la qualification de La Suite (k8s/optional/lasuite) :
-#   1. la cartographie (docs/operations/lasuite-secrets.md) porte exactement les 10 cles
-#      Doppler que les ExternalSecrets lisent dans doppler-cluster ;
+# PRD-146 / PRD-154 / PRD-155 : contrat statique de la qualification de La Suite
+# (k8s/optional/lasuite) :
+#   1. la cartographie (docs/operations/lasuite-secrets.md) porte exactement les 4 cles
+#      Doppler que les ExternalSecrets lisent dans doppler-cluster (les cles S3 emises
+#      par OpenTofu) ;
 #   2. aucune cle interne (cle de session Django, compte administrateur Office, URL Valkey,
-#      URI PostgreSQL Yhub) n'est lue dans doppler-cluster : elle nait dans le cluster
-#      (D-2026-11-20-04) ; une fixture negative doit etre refusee ;
+#      URI PostgreSQL Yhub, secrets clients OIDC, cles de preuve WOPI) n'est lue dans
+#      doppler-cluster : elle nait dans le cluster (D-2026-11-20-04) ; une fixture
+#      negative doit etre refusee ;
 #   3. le controle de presence repond present/absent par nom, sans demander de valeur ;
-#   4. chaque cle interne vient de la source attendue (generateur ESO, Secret CNPG genere
-#      ou valeur en clair) et les charts lisent toujours les memes cles ;
+#   4. chaque cle interne vient de la source attendue (generateur ESO, copie k8s-auth,
+#      Secret CNPG genere ou valeur en clair) et les charts lisent toujours les memes cles ;
 #   5. les manifests CNPG (WAL + sauvegarde R2) et Valkey (limites CPU/RAM/stockage) sont
 #      declares et se rendent.
 set -euo pipefail
@@ -16,7 +19,7 @@ repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 map_doc="$repo_root/docs/operations/lasuite-secrets.md"
 check_script="$repo_root/scripts/doppler-presence-check.sh"
 app_dir="$repo_root/k8s/optional/lasuite"
-expected_keys=10
+expected_keys=4
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
@@ -26,7 +29,7 @@ yval() { yq eval-all -r "$1" "$2" | grep -v '^---$'; }
 
 for tool in yq kustomize python3; do command -v "$tool" >/dev/null || fail "reason=tool_missing tool=$tool"; done
 
-# 1. Cartographie : 10 noms, egaux aux cles declarees dans Git.
+# 1. Cartographie : 4 noms (cles S3), egaux aux cles declarees dans Git.
 # shellcheck disable=SC2016 # le motif contient des backticks literaux
 grep -oE '^\| `[A-Z0-9_]+`' "$map_doc" | sed 's/^| `//; s/`$//' | LC_ALL=C sort -u >"$tmp/map"
 yq eval-all -r 'select(.kind == "ExternalSecret") | .spec.data[]?.remoteRef.key' \
@@ -39,11 +42,17 @@ diff -u "$tmp/git" "$tmp/map" >"$tmp/diff" || { head -20 "$tmp/diff" >&2; fail "
 internal_keys="$tmp/internal-keys"
 cat >"$internal_keys" <<'KEYS'
 APP_LASUITE_DOCS_DJANGO_SECRET_KEY
+APP_LASUITE_DOCS_OIDC_CLIENT_ID
+APP_LASUITE_DOCS_OIDC_CLIENT_SECRET
 APP_LASUITE_DOCS_REDIS_URL
 APP_LASUITE_DRIVE_DJANGO_SECRET_KEY
+APP_LASUITE_DRIVE_OIDC_CLIENT_ID
+APP_LASUITE_DRIVE_OIDC_CLIENT_SECRET
 APP_LASUITE_DRIVE_REDIS_URL
 APP_LASUITE_OFFICE_ADMIN_PASSWORD
 APP_LASUITE_OFFICE_ADMIN_USERNAME
+APP_LASUITE_OFFICE_WOPI_PROOF_PRIVATE_PEM
+APP_LASUITE_OFFICE_WOPI_PROOF_PUBLIC_PEM
 APP_LASUITE_YHUB_POSTGRES_URI
 APP_LASUITE_YHUB_REDIS_URL
 KEYS
@@ -90,11 +99,11 @@ rc="$(run_check "$tmp/all.json" "$tmp/out_all")"
 grep -qx "PRESENCE=PASS present=$expected_keys absent=0 total=$expected_keys" "$tmp/out_all" ||
   fail "reason=summary_present"
 
-grep -v '^APP_LASUITE_DRIVE_OIDC_CLIENT_SECRET$' "$tmp/map" >"$tmp/without_one"
+grep -v '^APP_LASUITE_DRIVE_S3_SECRET_ACCESS_KEY$' "$tmp/map" >"$tmp/without_one"
 names_json "$tmp/without_one" >"$tmp/partial.json"
 rc="$(run_check "$tmp/partial.json" "$tmp/out_partial")"
 [ "$rc" -eq 1 ] || fail "reason=check_rc_absent rc=$rc"
-grep -qx 'ABSENT APP_LASUITE_DRIVE_OIDC_CLIENT_SECRET' "$tmp/out_partial" || fail "reason=absent_line"
+grep -qx 'ABSENT APP_LASUITE_DRIVE_S3_SECRET_ACCESS_KEY' "$tmp/out_partial" || fail "reason=absent_line"
 
 # Le controle n'a jamais demande une valeur : chaque appel du faux Doppler porte
 # --only-names, sinon le faux aurait refuse (code 3) et le test serait rouge.
@@ -134,6 +143,20 @@ for app in docs drive; do
   grep -qx "DJANGO_SECRET_KEY" <<<"$(gen_keys "$gen")" || fail "reason=generator_keys generator=$gen"
 done
 
+# Les secrets clients OIDC (PRD-155) : copies via le store k8s-auth (source T3 dans
+# `auth`), jamais depuis Doppler. L'identifiant du client est un litteral Git (T10).
+oidc_store_ok() { # <repertoire de l'app>
+  for app in docs drive; do
+    [ "$(es_spec "lasuite-$app-oidc" '.spec.secretStoreRef.name' "$1/secrets.yaml")" = "k8s-auth" ] || return 1
+    [ "$(es_spec "lasuite-$app-oidc" '.spec.data[]?.remoteRef.key' "$1/secrets.yaml")" = "oidc-lasuite--$app" ] || return 1
+  done
+}
+oidc_store_ok "$app_dir" || fail "reason=oidc_source_not_in_cluster"
+# Fixture negative : une copie OIDC lue dans doppler-cluster doit etre refusee.
+neg2="$tmp/neg2"; mkdir -p "$neg2"; cp "$app_dir"/*.yaml "$neg2/"
+yq -i '(select(.kind == "ExternalSecret" and .metadata.name == "lasuite-docs-oidc") | .spec.secretStoreRef.name) = "doppler-cluster"' "$neg2/secrets.yaml"
+oidc_store_ok "$neg2" && fail "reason=fixture_oidc_doppler_not_detected"
+
 # Le compte administrateur Office : genere dans le cluster, sans store externe.
 [ "$(es_spec lasuite-office-admin '.spec.refreshPolicy' "$app_dir/office-secret.yaml")" = "CreatedOnce" ] ||
   fail "reason=refresh_policy es=lasuite-office-admin"
@@ -146,7 +169,8 @@ grep -qx "password" <<<"$(gen_keys lasuite-office-admin)" || fail "reason=genera
 
 # Les charts lisent les memes cles : chaque secretKeyRef pointe vers une cle produite.
 for pair in "lasuite-docs-runtime secrets.yaml" "lasuite-drive-runtime secrets.yaml" \
-  "lasuite-office-admin office-secret.yaml" "lasuite-office-proof office-secret.yaml"; do
+  "lasuite-docs-oidc secrets.yaml" "lasuite-drive-oidc secrets.yaml" \
+  "lasuite-office-admin office-secret.yaml"; do
   set -- $pair
   produced="$(produced_keys "$1" "$app_dir/$2")"
   while read -r ref; do
