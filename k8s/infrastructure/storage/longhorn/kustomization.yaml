@@ -25,3 +25,26 @@ helmCharts:
     version: 1.13.0
     includeCRDs: true
     valuesFile: values.yaml
+
+patches:
+  # Chart 1.13 exposes no securityContext for the global manager. Its code
+  # (longhorn-manager app/global.go) only talks to the Kubernetes API with in-cluster
+  # credentials: no host path, no privileged mode, no capability. Hardened to the
+  # platform baseline. Rollback: remove this patch (the baseline.tsv ratchet then
+  # reports the 5 violations again).
+  - target:
+      kind: Deployment
+      name: longhorn-global-manager
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/securityContext
+        value:
+          runAsNonRoot: true
+          runAsUser: 65534
+          runAsGroup: 65534
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: ["ALL"]
+          seccompProfile:
+            type: RuntimeDefault
