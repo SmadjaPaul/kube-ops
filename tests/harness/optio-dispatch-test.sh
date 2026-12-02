@@ -460,58 +460,47 @@ jq -e '.tasks[0].identifier == "PLT-900"' <<<"$(actions_of "$dir")" >/dev/null |
   fail "reason=unexpected_planned_task case=one-ticket actions=$(actions_of "$dir")"
 cases=$((cases + 1))
 
-# --- 2 bis. label agent:opus : le modèle code/frontier ------------------------
+# --- 2 bis. labels agent:opus / agent:claude : abonnement Claude ----------------
 
-# PLT-607 : la tâche choisit la clé `optio-frontier` par son credential Optio.
-dir="$(setup_case opus linear-one-ticket-opus.json optio-tasks-empty.json github-pulls-empty.json)"
-OPTIO_FRONTIER_CREDENTIAL_ID=00000000-0000-4000-8000-000000000007 run_dispatch "$dir" --apply
-expect_rc "$dir" 0 opus
-expect_counter "$dir" created 1 opus
-body="$(body_of "$dir" "/api/tasks")"
-jq -e '.metadata.agentOptions.claudeModel == "code/frontier"
-  and .metadata.agentOptions.credential == "secret:00000000-0000-4000-8000-000000000007"' <<<"$body" >/dev/null ||
-  fail "reason=unexpected_model case=opus body=$body"
-cases=$((cases + 1))
-
-# PLT-607 : sans UUID valide, le ticket agent:opus attend (aucune création).
-for bad in "" not-a-uuid; do
-  dir="$(setup_case opus-no-credential linear-one-ticket-opus.json optio-tasks-empty.json github-pulls-empty.json)"
-  OPTIO_FRONTIER_CREDENTIAL_ID="$bad" run_dispatch "$dir" --apply
-  expect_rc "$dir" 0 opus-no-credential
-  expect_counter "$dir" created 0 opus-no-credential
-  expect_posts "$dir" "/api/tasks" 0 opus-no-credential
-  jq -e '.skipped | any(.reason | test("OPTIO_FRONTIER_CREDENTIAL_ID"))' <<<"$(actions_of "$dir")" >/dev/null ||
-    fail "reason=missing_frontier_skip case=opus-no-credential actions=$(actions_of "$dir")"
+# PLT-607 : agent:opus et agent:claude créent une tâche de l'organisation (owner workspace,
+# jeton d'abonnement injecté par Optio), sans credential ni connexion privée ; Opus seulement
+# avec agent:opus. Une variable OPTIO_FRONTIER_CREDENTIAL_ID restée dans l'environnement
+# n'a plus d'effet : aucune clé payante n'est choisie.
+for setup in "agent:opus|opus" "agent:claude|sonnet"; do
+  IFS='|' read -r label want <<<"$setup"
+  dir="$(setup_case "sub-$want" linear-one-ticket-opus.json optio-tasks-empty.json github-pulls-empty.json)"
+  jq --arg l "$label" '.data.issues.nodes[0].labels.nodes |= map(if .name == "agent:opus" then .name = $l else . end)' \
+    "$dir/linear.json" >"$dir/linear.tmp" && mv "$dir/linear.tmp" "$dir/linear.json"
+  OPTIO_FRONTIER_CREDENTIAL_ID=00000000-0000-4000-8000-000000000007 run_dispatch "$dir" --apply
+  expect_rc "$dir" 0 "sub-$want"
+  expect_counter "$dir" created 1 "sub-$want"
+  body="$(body_of "$dir" "/api/tasks")"
+  jq -e --arg want "$want" '.owner == "workspace" and .agentType == "claude-code"
+    and .metadata.agentOptions == {claudeModel: $want, claudeContextWindow: "200k", claudeEffort: "medium"}
+    and (has("settings") | not)' <<<"$body" >/dev/null ||
+    fail "reason=unexpected_subscription_payload case=sub-$want body=$body"
   cases=$((cases + 1))
 done
 
-# PLT-607 : sans UUID, le ticket agent:opus est écarté AVANT l'attribution des places :
-# il ne prend pas la seule place au ticket texte de priorité plus basse.
+# PLT-607 : le ticket agent:opus n'est plus retenu faute de credential : il prend sa place.
 dir="$(setup_case opus-and-text linear-opus-and-text.json optio-tasks-empty.json github-pulls-empty.json)"
 OPTIO_FRONTIER_CREDENTIAL_ID="" run_dispatch "$dir" --apply --slots 1
 expect_rc "$dir" 0 opus-and-text
 expect_counter "$dir" created 1 opus-and-text
 body="$(body_of "$dir" "/api/tasks")"
-jq -e '(.title | startswith("[PLT-901]")) and .metadata.agentOptions.claudeModel == "text/strong"' <<<"$body" >/dev/null ||
-  fail "reason=opus_took_the_place case=opus-and-text body=$body"
-jq -e '.skipped | any(.id == "PLT-900" and (.reason | test("OPTIO_FRONTIER_CREDENTIAL_ID")))' <<<"$(actions_of "$dir")" >/dev/null ||
-  fail "reason=missing_frontier_skip case=opus-and-text actions=$(actions_of "$dir")"
+jq -e '(.title | startswith("[PLT-900]")) and .metadata.agentOptions.claudeModel == "opus"' <<<"$body" >/dev/null ||
+  fail "reason=opus_lost_the_place case=opus-and-text body=$body"
 cases=$((cases + 1))
 
-# PLT-607 : une ancienne tâche opus sans le credential courant n'est pas reprise.
-for setup in "optio-tasks-failed-opus.json|00000000-0000-4000-8000-000000000007|0" \
-             "optio-tasks-failed-opus.json||0" \
-             "optio-tasks-failed-opus-credential.json|00000000-0000-4000-8000-000000000007|1"; do
-  IFS='|' read -r fixture uuid want <<<"$setup"
+# PLT-607 : une ancienne tâche code/frontier (clé payante) n'est jamais reprise, credential ou non.
+for fixture in optio-tasks-failed-opus.json optio-tasks-failed-opus-credential.json; do
   dir="$(setup_case opus-retry linear-empty.json "$fixture" github-pulls-empty.json)"
-  OPTIO_FRONTIER_CREDENTIAL_ID="$uuid" run_dispatch "$dir" --apply
+  OPTIO_FRONTIER_CREDENTIAL_ID=00000000-0000-4000-8000-000000000007 run_dispatch "$dir" --apply
   expect_rc "$dir" 0 opus-retry
-  expect_counter "$dir" retried "$want" opus-retry
-  expect_posts "$dir" "/retry" "$want" opus-retry
-  if [ "$want" = 0 ]; then
-    jq -e '.skipped | any(.reason | test("optio-frontier"))' <<<"$(actions_of "$dir")" >/dev/null ||
-      fail "reason=missing_opus_retry_skip case=opus-retry fixture=$fixture actions=$(actions_of "$dir")"
-  fi
+  expect_counter "$dir" retried 0 opus-retry
+  expect_posts "$dir" "/retry" 0 opus-retry
+  jq -e '.skipped | any(.reason | test("code/frontier"))' <<<"$(actions_of "$dir")" >/dev/null ||
+    fail "reason=missing_frontier_retry_skip case=opus-retry fixture=$fixture actions=$(actions_of "$dir")"
   cases=$((cases + 1))
 done
 
@@ -977,6 +966,17 @@ jq -e '.tasks[0] | .agentType == "pi" and .pi.profile == "atlas" and
   .pi.entrypoint == "AGENTS.md" and
   (.pi.bundle | startswith("ghcr.io/test/bundle@sha256:")) and (.prompt | contains("tu ne merges pas"))' \
   <<<"$(actions_of "$dir")" >/dev/null || fail "reason=invalid_pi_plan"
+# PLT-607 : un ticket agent:claude d'un dépôt admis sur Pi reste sur Claude Code (abonnement).
+dir="$(setup_case pi-plan-claude linear-one-ticket-opus.json optio-tasks-empty.json github-pulls-empty.json)"
+jq '.data.issues.nodes[0].labels.nodes |= map(if .name == "agent:opus" then .name = "agent:claude" else . end)' \
+  "$dir/linear.json" >"$dir/linear.tmp" && mv "$dir/linear.tmp" "$dir/linear.json"
+set_repo "$dir" Atlas
+pi_release_fixture Atlas >"$dir/release.json"
+run_dispatch "$dir" --pi-release "$dir/release.json"
+expect_rc "$dir" 0 pi-plan-claude
+jq -e '.tasks[0] | .model == "sonnet" and (has("agentType") | not) and (.prompt | contains("tu ne merges pas"))' \
+  <<<"$(actions_of "$dir")" >/dev/null || fail "reason=claude_label_sent_to_pi actions=$(actions_of "$dir")"
+cases=$((cases + 1))
 # Sans preuve, le passage continue sur Claude Code et signale l'erreur.
 expect_claude_fallback() {
   local dir=$1 name=$2
@@ -1472,6 +1472,32 @@ Agent stderr (last 8 KB):
   quota_skip "quota du modèle vide"
   cases=$((cases + 1))
 done
+
+# PLT-671 (agent-harness#170) : le code de cause Pi « quota_exhausted » vaut comme le quota,
+# aux mêmes endroits ancrés (tête du message, dernière ligne de stderr) ; ailleurs, rien.
+for message in 'quota_exhausted: gateway token allowance or provider quota exhausted' 'Pi run aborted: quota_exhausted: gateway token allowance or provider quota exhausted' 'Pi run aborted
+
+Agent stderr (last 8 KB):
+{"event":"pi_runner_error","message":"quota_exhausted: gateway token allowance or provider quota exhausted"}
+'; do
+  dir="$(quota_case "quota-pi-exhausted-$cases" 300)"
+  jq --arg m "$message" '.[0].agentType = "pi" | .[0].errorMessage = $m' "$dir/optio-tasks.json" >"$dir/tasks.tmp"
+  mv "$dir/tasks.tmp" "$dir/optio-tasks.json"
+  check_quota quota-pi-exhausted 0 0
+  quota_skip "quota du modèle vide"
+  cases=$((cases + 1))
+done
+dir="$(quota_case "quota-pi-exhausted-echo" 300)"
+jq --arg m 'Pi run aborted
+
+Agent stderr (last 8 KB):
+quota_exhausted: gateway token allowance or provider quota exhausted
+error: test failed' '.[0].agentType = "pi" | .[0].errorMessage = $m' "$dir/optio-tasks.json" >"$dir/tasks.tmp"
+mv "$dir/tasks.tmp" "$dir/optio-tasks.json"
+# Échec ordinaire : la file repart et la tâche est reprise comme tout échec fonctionnel.
+check_quota quota-pi-exhausted-echo 1 1
+no_quota_skip
+cases=$((cases + 1))
 
 # --- 19. PLT-560 : reprises de PR, clôtures, pannes de pod, appels GitHub -----
 
