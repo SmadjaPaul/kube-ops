@@ -63,6 +63,15 @@ spec:
         createrole: false
         passwordSecret:
           name: pg-optio
+      # PRD-150: Miniflux (namespace miniflux), miniflux-database.yaml.
+      - name: miniflux
+        ensure: present
+        login: true
+        superuser: false
+        createdb: false
+        createrole: false
+        passwordSecret:
+          name: pg-miniflux
   storage:
     storageClass: longhorn-fast
     size: 20Gi
