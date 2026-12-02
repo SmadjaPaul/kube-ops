@@ -1,4 +1,6 @@
 {
   "schema": 1,
-  "lifts": []
+  "lifts": [
+    {"repo": "agent-harness", "at": "2026-12-01T23:17:26Z", "by": "SmadjaPaul"}
+  ]
 }
