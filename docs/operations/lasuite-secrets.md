@@ -31,7 +31,7 @@ des clés de plateforme, hors de cette liste.
 | `APP_LASUITE_YHUB_POSTGRES_URI` | `lasuite-yhub-runtime` | URI PostgreSQL de Yhub |
 | `APP_LASUITE_YHUB_REDIS_URL` | `lasuite-yhub-runtime` | URL Valkey de Yhub (collaboration) |
 
-Les valeurs OIDC viennent aussi d'Authentik (`authentik-*.staged.yaml`).
+Les valeurs OIDC viennent aussi d'Authentik (blueprints `apps-lasuite-docs.yaml` et `apps-lasuite-drive.yaml`, importés dans le ConfigMap `authentik-blueprints`).
 
 ## Contrôle de présence
 

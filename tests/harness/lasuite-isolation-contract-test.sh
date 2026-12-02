@@ -14,6 +14,7 @@ set -f
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/k8s/optional/lasuite"
 apps="$root/apps.yaml"
+authentik="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/k8s/infrastructure/auth/authentik/extra"
 fail() {
   echo "LASUITE_ISOLATION=FAIL: $*" >&2
   exit 1
@@ -29,7 +30,7 @@ val() {
 # Une personne = une identite stable (sub hashe) et un acces par groupe.
 # Un secret par client, jamais en clair dans Git.
 for app in docs drive; do
-  bp="$root/authentik-$app.staged.yaml"
+  bp="$authentik/blueprints/apps-lasuite-$app.yaml"
   [ -f "$bp" ] || fail "blueprint $app absent"
   grep -Fq 'sub_mode: hashed_user_id' "$bp" || fail "$app : sub_mode hashed_user_id (identite stable par personne)"
   grep -Fq 'client_type: confidential' "$bp" || fail "$app : client confidentiel"
@@ -42,7 +43,22 @@ for app in docs drive; do
   grep -Fq 'matching_mode: strict' "$bp" || fail "$app : redirect URI strict"
   if grep -Eq 'url: .*\*' "$bp"; then fail "$app : redirect URI joker"; fi
   # Cote La Suite, les endpoints OIDC pointent la meme application Authentik (JWKS, fin de session).
+  # PRD-52 : le blueprint est reellement importe (liste du ConfigMap, Secret optionnel injecte).
+  grep -Eq "^[[:space:]]*-[[:space:]]*\./blueprints/apps-lasuite-$app\.yaml" "$authentik/kustomization.yml" || fail "$app : blueprint absent du ConfigMap authentik-blueprints"
+  grep -Fq "name: authentik-blueprint-lasuite-$app" "$authentik/lasuite-oidc-externalsecret.yaml" || fail "$app : ExternalSecret du client OIDC absent"
+  grep -Fq "name: authentik-blueprint-lasuite-$app" "$authentik/../values.yaml" || fail "$app : Secret du client non injecte dans Authentik"
+  grep -Fq "application	lasuite-$app" "$authentik/authentik-objects.inventory.tsv" || fail "$app : application absente de l'inventaire Authentik"
   [ "$(grep -c "application/o/lasuite-$app/" "$apps")" = 2 ] || fail "$app : endpoints OIDC de l'application Authentik lasuite-$app"
+done
+
+# PRD-52 : comptes de test e2e dans family, actifs, sans mot de passe dans Git (valeur lue de l'environnement).
+e2e="$authentik/blueprints/qa-e2e-user.yaml"
+for u in e2e-user e2e-user-secondary; do
+  blk=$(awk -v u="$u" '$0 ~ "id: "u"$" {f=1; next} f && /^  - id:/ {exit} f' "$e2e")
+  [ -n "$blk" ] || fail "compte $u absent de qa-e2e-user.yaml"
+  printf '%s\n' "$blk" | grep -Fq 'is_active: true' || fail "$u : compte actif requis"
+  printf '%s\n' "$blk" | grep -Fq 'name, "family"' || fail "$u : groupe family requis"
+  printf '%s\n' "$blk" | grep -Eq 'password: !Env ' || fail "$u : mot de passe depuis l'environnement uniquement"
 done
 
 # --------------------------------------------------------------- refus inter-user
