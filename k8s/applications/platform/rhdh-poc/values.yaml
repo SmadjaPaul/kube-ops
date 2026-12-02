@@ -167,6 +167,8 @@ extraInitContainers:
       - {name: GITSYNC_DEPTH, value: "1"}
       - {name: GITSYNC_PERIOD, value: 10m}
       - {name: GITSYNC_MAX_FAILURES, value: "-1"}
+      # Racine de l'emptyDir à root (fsGroup) : sans exception, git refuse le dépôt (« dubious ownership »).
+      - {name: GITSYNC_GIT_CONFIG, value: "safe.directory:*"}
       - {name: GITSYNC_USERNAME, value: x-access-token}
       - name: GITSYNC_PASSWORD
         valueFrom:
