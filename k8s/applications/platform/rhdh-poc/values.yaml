@@ -271,13 +271,19 @@ postgresql:
           secretKeyRef:
             name: rhdh-poc-postgres
             key: postgres-password
+    # Image Fedora/sclorg : HOME /var/lib/pgsql reçoit passwd (nss_wrapper) ; racine en lecture seule.
     extraVolumes:
       - name: pg-run
+        emptyDir:
+          sizeLimit: 16Mi
+      - name: pg-home
         emptyDir:
           sizeLimit: 16Mi
     extraVolumeMounts:
       - name: pg-run
         mountPath: /var/run/postgresql
+      - name: pg-home
+        mountPath: /var/lib/pgsql
     # Base jetable : emptyDir, aucune sauvegarde (le catalogue se reconstruit depuis ses sources).
     persistence:
       enabled: false
