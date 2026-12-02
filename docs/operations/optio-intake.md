@@ -405,11 +405,13 @@ personnelle, ne supprime aucune donnée. Aucune commande en arrière-plan.
 2. Fais chaque mesure avec les accès en lecture du pod : Grafana, Prometheus, Loki, état Argo, kubectl get, describe
 et logs, journaux. Note pour chaque mesure la valeur lue, la requête ou la commande, et l'heure.
 3. Un critère est prouvé seulement si tu as lu la valeur attendue dans l'état réel. Un accès manquant, une série vide
-ou une valeur hors critère n'est pas une preuve : dis-le.
-4. Termine par UNE ligne seule, sans autre texte sur cette ligne : OPTIO_VERIF={"verdict":"<proven, not_proven ou
-needs_operator>","comment":"<texte>"}. proven : chaque critère est prouvé. not_proven : il reste une mesure à faire ou
-une valeur hors critère. needs_operator : seul un geste humain peut avancer (accès absent du pod, décision, geste
-physique). Le texte tient en 1000 caractères au plus, en français, avec les valeurs lues, les requêtes et le critère
+ou une valeur hors critère n'est pas une preuve : dis-le. Mesure au niveau que le ticket demande : pour « Niveau:
+STATIC » ou « CI », lis la PR mergée (diff, tests, checks, ligne « Reste : ») ; aucune mesure dans le cluster.
+4. Termine par UNE ligne seule, sans autre texte sur cette ligne : OPTIO_VERIF={"verdict":"<proven, not_proven,
+no_access ou needs_operator>","comment":"<texte>"}. proven : chaque critère est prouvé. not_proven : il reste une
+mesure à faire ou une valeur hors critère. no_access : ton pod ne peut pas lire la preuve (dépôt en 404, cluster,
+Grafana) ; ce n'est ni une preuve absente ni un geste de Paul. needs_operator : seul un geste humain peut avancer
+(décision, geste physique). Le texte tient en 1000 caractères au plus, en français, avec les valeurs lues, les requêtes et le critère
 non prouvé. N'y mets aucun secret.
 >>>
 ```
