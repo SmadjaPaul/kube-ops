@@ -20,6 +20,16 @@ data:
             # media/polyfin-data (le PVC du drill ne doit pas revendiquer le
             # PV de production).
             - restore-polyfin
+            # Drills Velero isoles (scripts/velero-restore-drill.sh) : la
+            # condition porte sur le namespace d'origine des objets ; son
+            # preflight refuse une source absente de cette liste.
+            - karakeep
+            - mealie
+            - trilium
+            - vikunja
+            - sure
+            - matrix
+            - fleet
         # JSON Merge Patch deletion is idempotent: unlike a JSON Patch remove,
         # it also succeeds when Velero has already omitted volumeName.
         mergePatches:
@@ -39,6 +49,13 @@ data:
             - longhorn-tier-dr-source
             - home-assistant
             - restore-polyfin
+            - karakeep
+            - mealie
+            - trilium
+            - vikunja
+            - sure
+            - matrix
+            - fleet
         mergePatches:
           - patchData: |
               {
