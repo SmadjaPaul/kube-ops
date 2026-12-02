@@ -92,7 +92,7 @@ render() {
 }
 
 # --- 1. ApplicationSets -----------------------------------------------------------------------
-appsets=("$root_dir/infrastructure-applicationset.yaml")
+appsets=("$root_dir/infrastructure-applicationset.yaml" "$root_dir/factory-review-applicationset.yaml")
 for appset in "${appsets[@]}"; do
   [[ -f $appset ]] || continue
   base="$(basename "$appset" .yaml)"

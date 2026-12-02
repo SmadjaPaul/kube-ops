@@ -117,7 +117,9 @@ data:
               metadata:
                 name: optio
                 owner: optio
+              # PLT-699: text/fast (MiniMax-M3.1-Flash, same subscription) for the weekly SkillOpt-Sleep pass.
               allowedModels:
+                - text/fast
                 - text/strong
                 - code/frontier
               budgets:
@@ -135,6 +137,23 @@ data:
                   limit:
                     unit: USD
                     amount: 2
+                  window:
+                    rolling: 24h
+                  onBudgetExceeded: Block
+            # PLT-676 (option B, lot 4): Pi review Jobs, outside Optio (review-llm-key.yaml). One alias,
+            # text/strong (MiniMax subscription): no paid model, so no USD budget. The token budget
+            # bounds the share of the subscription the reviews may take (about 50 reviews of 200k).
+            - key: "$FACTORY_REVIEW_AGENTGATEWAY_KEY"
+              metadata:
+                name: review-pi
+                owner: factory
+              allowedModels:
+                - text/strong
+              budgets:
+                - name: review-pi-daily-tokens
+                  limit:
+                    unit: Tokens
+                    amount: 10000000
                   window:
                     rolling: 24h
                   onBudgetExceeded: Block
@@ -219,7 +238,7 @@ spec:
       # Bump when the config or envFrom secret contract changes so the
       # process starts with the current runtime configuration.
       annotations:
-        checksum/agentgateway-runtime: plt-641-optio-pi-budget-v1
+        checksum/agentgateway-runtime: plt-676-review-pi-key-v1
     spec:
       automountServiceAccountToken: false
       securityContext:
@@ -230,7 +249,9 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: agentgateway
-          image: cr.agentgateway.dev/agentgateway@sha256:60216aafb03d37f94e952ff3d51d2f630a65b10ecaebdc0a864882f92610c45b
+          # PLT-127 : tag et digest. Le digest seul faisait suivre `latest` à Renovate (#701) ; v1.7.0 est
+          # ce digest (registre cr.agentgateway.dev lu le 02/12), même image, aucun changement de version.
+          image: cr.agentgateway.dev/agentgateway:v1.7.0@sha256:60216aafb03d37f94e952ff3d51d2f630a65b10ecaebdc0a864882f92610c45b
           livenessProbe:
             tcpSocket: { port: llm }
             periodSeconds: 20
@@ -245,6 +266,8 @@ spec:
             - secretRef: {name: llm-optio}
             # PLT-542: generated key of the optio-pi consumer (optio-pi-key.yaml).
             - secretRef: {name: llm-optio--pi}
+            # PLT-676: generated key of the Pi review Jobs (review-llm-key.yaml).
+            - secretRef: {name: llm-factory-review}
             # PLT-339: Claude API key of the code/frontier upstream (secrets.yaml, created by Paul).
             # optional: a missing Doppler key must never stop the gateway for its other consumers.
             - secretRef: {name: agentgateway-anthropic, optional: true}
@@ -330,6 +353,13 @@ spec:
         - matchLabels:
             k8s:io.kubernetes.pod.namespace: optio
             managed-by: optio
+      toPorts:
+        - ports: [{port: "4000", protocol: TCP}]
+    # PLT-676 (option B, lot 4): Pi review Jobs. The namespace exists only once lot 5 activates
+    # k8s/optional/; until then this rule matches nothing. The key is checked by the gateway.
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: factory-review
       toPorts:
         - ports: [{port: "4000", protocol: TCP}]
     # PLT-536: Prometheus scrape of the metrics endpoint of the gateway (:15020).

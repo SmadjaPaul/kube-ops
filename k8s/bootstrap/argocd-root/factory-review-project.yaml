@@ -1,0 +1,47 @@
+# PLT-683 (PLT-676, lot 5a) : projet des revues Pi, limité à leurs deux namespaces. Le projet
+# `infrastructure` ne reçoit que `factory-review-control`, pour le Role de Job manuel d'agent-operator (create jobs seul). Liste fermée de types : aucun Secret, Job, Pod ni objet de
+# cluster hors Namespace. L'admission des Jobs vit dans le projet `infrastructure`
+# (k8s/infrastructure/security/optio-agents/review-job-admission.yaml) : ce projet ne peut pas la modifier.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: factory-review
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: factory-review
+    app.kubernetes.io/managed-by: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: '-11'
+    # PLT-586 : le root ne supprime jamais cet AppProject par prune.
+    argocd.argoproj.io/sync-options: Prune=false
+spec:
+  description: Revues Pi hors d'Optio (PLT-676), limitées à leurs deux namespaces
+  sourceRepos:
+    - https://github.com/SmadjaPaul/kube-ops.git
+  destinations:
+    - namespace: factory-review
+      server: https://kubernetes.default.svc
+    - namespace: factory-review-control
+      server: https://kubernetes.default.svc
+  # Seuls les deux namespaces des revues, par leur nom.
+  clusterResourceWhitelist:
+    - group: ''
+      kind: Namespace
+      name: factory-review
+    - group: ''
+      kind: Namespace
+      name: factory-review-control
+  namespaceResourceWhitelist:
+    - group: ''
+      kind: ServiceAccount
+    - group: rbac.authorization.k8s.io
+      kind: Role
+    - group: rbac.authorization.k8s.io
+      kind: RoleBinding
+    - group: cilium.io
+      kind: CiliumNetworkPolicy
+    - group: batch
+      kind: CronJob
+    # Lot 4 (#2260) : copie de la clé Agentgateway des revues.
+    - group: external-secrets.io
+      kind: ExternalSecret

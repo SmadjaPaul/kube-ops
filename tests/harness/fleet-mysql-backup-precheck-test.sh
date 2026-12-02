@@ -92,11 +92,24 @@ backups() { # $1 = ok | failed | yesterday | none
     | {apiVersion:"velero.io/v1",kind:"BackupList",items:.}' >"$fix/backups.json"
 }
 
-pvb() { # $1 = nom du Backup couvert
-  jq -n --arg b "$1" --arg pvc "$FLEET_PVC" --arg ns "$FLEET_NS" '{
-    apiVersion:"velero.io/v1beta1",kind:"PodVolumeBackupList",
-    items:[{metadata:{name:"pvb-1",namespace:"velero",labels:{"velero.io/backup-name":$b,
-      "velero.io/pvc-name":$pvc,"velero.io/pvc-namespace":$ns}},status:{phase:"Completed"}}]}' \
+pvb() { # $1 = nom du Backup couvert, $2 = with-pvc (défaut) | without-pvc
+  # Forme réelle de Velero 1.x (relevée le 2026-12-01 sur
+  # velero-daily-fleet-20261201023528, PLT-600) : le nom du PVC est une
+  # ANNOTATION velero.io/pvc-name, le namespace est spec.pod.namespace ; les
+  # labels ne portent que backup-name, backup-uid et pvc-uid. Les volumes
+  # emptyDir (tmp, run) n'ont ni annotation ni pvc-uid.
+  jq -n --arg b "$1" --arg mode "${2:-with-pvc}" --arg pvc "$FLEET_PVC" --arg ns "$FLEET_NS" '
+    def item($name; $vol; $ann; $extra):
+      {metadata:{name:$name,namespace:"velero",
+        labels:({"velero.io/backup-name":$b,"velero.io/backup-uid":"u-1"} + $extra),
+        annotations:$ann},
+       spec:{pod:{kind:"Pod",name:"fleet-mysql-fast-0",namespace:$ns},volume:$vol},
+       status:{phase:"Completed"}};
+    {apiVersion:"velero.io/v1",kind:"PodVolumeBackupList",
+     items:[item("pvb-tmp";"tmp";{};{}),
+            (if $mode == "with-pvc" then
+               item("pvb-data";"data";{"velero.io/pvc-name":$pvc};{"velero.io/pvc-uid":"p-1"})
+             else empty end)]}' \
     >"$fix/podvolumebackups.json"
 }
 
@@ -120,6 +133,12 @@ run_case completed 0 "FLEET_MYSQL_BACKUP=$today_backup"
 run_case completed 0 "FLEET_MYSQL_BACKUP_PHASE=Completed"
 run_case completed 0 "FLEET_MYSQL_BACKUP_DATE=$today"
 run_case completed 0 "FLEET_MYSQL_BACKUP_SCHEDULE=velero-daily-fleet"
+# PLT-600 : le PVC est reconnu par l'annotation velero.io/pvc-name.
+run_case completed 0 "FLEET_MYSQL_PVC_BACKUP=Completed"
+
+# 1b. Backup du jour Completed sans PodVolumeBackup du PVC -> PASS, PVC absent
+pvb "$today_backup" without-pvc
+run_case pvc-absent 0 "FLEET_MYSQL_PVC_BACKUP=absent"
 
 # 2. Aucun Backup du jour -> absence signalée
 backups yesterday

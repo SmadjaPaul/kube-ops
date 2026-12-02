@@ -1,0 +1,15 @@
+# Drill rejouable de restauration de la base Authentik (auth/authentik-postgresql-restored)
+# depuis R2, dans un namespace isolé. Lecture seule sur l'archive : pas d'archiveur WAL,
+# identité R2 en lecture seule, aucune exposition. Mode d'emploi :
+# docs/operations/authentik-db-restore-drill.md. Contrat :
+# scripts/restore-drill-readonly-contract.sh k8s/optional/authentik-restore-drill
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: authentik-restore-drill
+resources:
+  - namespace.yaml
+  - externalsecrets.yaml
+  - objectstore.yaml
+  - cluster.yaml
+  - networkpolicy.yaml
+  - verify-job.yaml

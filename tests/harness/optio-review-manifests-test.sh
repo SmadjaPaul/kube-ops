@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# PLT-676 : manifestes dormants de l'option B (k8s/optional/factory-review), hors réseau.
+# PLT-676 : manifestes de l'option B (k8s/optional/factory-review), projet Argo et références, hors réseau.
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 dir="$repo_root/k8s/optional/factory-review"
-for tool in kustomize yq jq; do
+for tool in kustomize yq jq node; do
   command -v "$tool" >/dev/null || { echo "OPTIO_REVIEW_MANIFESTS=BLOCKED reason=${tool}_required"; exit 2; }
 done
 tmp="$(mktemp -d)"
@@ -22,7 +22,7 @@ has() { jq -e "$1" "$tmp/all.json" >/dev/null || fail "case=$2"; cases=$((cases 
 #   - fichiers YAML, JSON et tout fichier nommé « kustomization* » (sans tenir compte de la casse ni de
 #     l'extension) : chaque chaîne est décodée (yq, jq), docs/ compris ;
 #   - une chaîne qui contient « factory-review » est refusée, sauf les deux valeurs d'exclusion de la
-#     politique clusterwide ;
+#     politique clusterwide et les valeurs exactes de la clé de revue dans les champs Agentgateway admis (lot 4) ;
 #   - dans une Application ou un ApplicationSet (seuls à accepter des globs), un motif est développé
 #     (accolades comprises) et refusé s'il couvre k8s/optional/factory-review ;
 #   - un fichier illisible est jugé sur son texte brut ;
@@ -47,6 +47,26 @@ dormant_scan() { # dormant_scan <racine> : écrit les références trouvées
   node -e '
     const cw = "./k8s/infrastructure/network/policies/clusterwide/allow-cluster-essentials.yaml";
     const target = "k8s/optional/factory-review";
+    // Lot 4: exact values in exact fields only; all occurrences must be accounted for.
+    const gw = "./k8s/applications/platform/agentgateway/";
+    const allowed = new Map([
+      [gw + "review-llm-key.yaml:llm-factory-review", `(select(.kind == "Password") | .metadata.name), (select(.kind == "ExternalSecret") | .metadata.name, .spec.target.name, .spec.dataFrom[].sourceRef.generatorRef.name)`],
+      [gw + "eso-k8s-reader-rbac.yaml:llm-factory-review", `select(.kind == "Role") | .rules[].resourceNames[]`],
+      [gw + "resources.yaml:llm-factory-review", `select(.kind == "Deployment") | .spec.template.spec.containers[].envFrom[].secretRef.name`],
+      [gw + "resources.yaml:factory-review", `select(.kind == "CiliumNetworkPolicy") | .spec.ingress[].fromEndpoints[].matchLabels["k8s:io.kubernetes.pod.namespace"]`],
+    ]);
+    const gatewayFieldOnly = (file, value) => {
+      const field = allowed.get(file + ":" + value);
+      if (!field) return false;
+      const count = (expr) => {
+        const r = require("child_process").spawnSync("yq", ["eval-all", "-N", expr, require("path").resolve(process.argv[1], file)], {encoding: "utf8", env: {...process.env, S: value}});
+        if (r.status !== 0 || !/^\d+(?:\s+\d+)*\s*$/.test(r.stdout)) return -1;
+        return r.stdout.trim().split(/\s+/).reduce((n, s) => n + Number(s), 0);
+      };
+      const all = count("[.. | select(tag == \"!!str\" and . == strenv(S))] | length");
+      const ok = count("[(" + field + ") | select(. == strenv(S))] | length");
+      return all > 0 && all === ok;
+    };
     // Développement des accolades {a,b} (imbriquées), puis motif glob -> regex (* et ** traversent « / »).
     const expand = (p) => {
       const m = /\{([^{}]*)\}/.exec(p);
@@ -61,6 +81,7 @@ dormant_scan() { # dormant_scan <racine> : écrit les références trouvées
       try { ({ k, v } = JSON.parse(rest)); } catch { out.push(file + " (illisible)"); continue; }
       if (v.includes("factory-review")) {
         if (file === cw && (v === "factory-review" || v === "factory-review-control")) continue;
+        if (gatewayFieldOnly(file, v)) continue;
         out.push(file + ": " + v); continue;
       }
       // Un chemin ne contient ni espace, ni guillemet, ni deux-points (sinon : JSON ou texte, pas un motif).
@@ -70,7 +91,7 @@ dormant_scan() { # dormant_scan <racine> : écrit les références trouvées
         if (hit) out.push(file + ": glob " + v);
       }
     }
-    if (out.length) console.log(out.join("\n"));'
+    if (out.length) console.log(out.join("\n"));' "$root"
   # Liens symboliques vers le dossier (ou vers un parent qui le contient).
   (cd "$root" && find . -path ./.git -prune -o -type l -print) | while IFS= read -r link; do
     real=$(cd "$root" && node -e 'try { console.log(require("fs").realpathSync(process.argv[1])) } catch { console.log("") }' "$link")
@@ -79,8 +100,63 @@ dormant_scan() { # dormant_scan <racine> : écrit les références trouvées
     case "$dir/" in "$real"/*) [ -n "$real" ] && printf '%s: lien vers un parent %s\n' "$link" "$real" ;; esac
   done
 }
+# Lot 5a (PLT-683) : le dossier est synchronisé. Les seules références admises hors du dossier sont celles
+# ci-dessous, comparées ligne à ligne (en trop ou en moins : refus) : projet et ApplicationSet dédiés,
+# et admission des Jobs.
+admitted_refs() {
+  local root='./k8s/bootstrap/argocd-root' sec='./k8s/infrastructure/security/optio-agents'
+  local set="$root/factory-review-applicationset.yaml" proj="$root/factory-review-project.yaml"
+  local vap="$sec/review-job-admission.yaml" v
+  for v in factory-review-project.yaml factory-review-applicationset.yaml; do echo "$root/kustomization.yaml: $v"; done
+  for v in factory-review factory-review k8s/optional/factory-review factory-review factory-review factory-review; do
+    echo "$set: $v"
+  done
+  for v in factory-review factory-review factory-review factory-review-control factory-review factory-review-control; do
+    echo "$proj: $v"
+  done
+  # PLT-683 : Job manuel du CronJob review-runner (identité agent-operator), voir cronjob-run.tsv.
+  echo "$root/infrastructure-project.yaml: factory-review-control"
+  echo "$root/apps-project.yaml: !factory-review-control"
+  local ao='./k8s/infrastructure/security/agent-operator'
+  for v in factory-review-control factory-review-control; do echo "$ao/cronjob-run-infra.yaml: $v"; done
+  for v in factory-review-control factory-review-control; do echo "$ao/validatingadmissionpolicy.yaml: $v"; done
+  echo "$ao/validatingadmissionpolicy.yaml: ['factory-review-control/review-runner', 'home-assistant/ha-agent-mcp-smoke', 'home-assistant/ha-agent-music-smoke', 'home-assistant/ha-mcp-token-rotate', 'music-assistant/ma-reconcile-apply', 'music-assistant/ma-reconcile-plan', 'music-assistant/ma-sync', 'velero/ha-restore-drill']"
+  for v in factory-review-job-guard factory-review-job-guard factory-review-job-guard factory-review; do echo "$vap: $v"; done
+  yq -r 'select(.kind == "ValidatingAdmissionPolicy") | .spec.validations[] | (.expression, .message)
+    | select(. != null) | select(contains("factory-review")) | sub("\n"; " ")' "$repo_root/${vap#./}" |
+    sed "s|^|$vap: |"
+}
 refs=$(dormant_scan "$repo_root")
-[ -z "$refs" ] || fail "case=dormant refs=$(printf '%s' "$refs" | tr '\n' ' ')"
+diff <(printf '%s\n' "$refs" | LC_ALL=C sort) <(admitted_refs | LC_ALL=C sort) >"$tmp/refs.diff" ||
+  fail "case=admitted-refs diff=$(tr '\n' ' ' <"$tmp/refs.diff")"
+cases=$((cases + 1))
+# Projet limité aux deux namespaces, types en liste fermée, jamais de Secret ni de joker.
+proj="$repo_root/k8s/bootstrap/argocd-root/factory-review-project.yaml"
+appset="$repo_root/k8s/bootstrap/argocd-root/factory-review-applicationset.yaml"
+yq -o=json "$proj" >"$tmp/project.json"
+yq -o=json "$appset" >"$tmp/appset.json"
+jq -e '.spec.sourceRepos == ["https://github.com/SmadjaPaul/kube-ops.git"]
+  and .spec.destinations == [{"namespace": "factory-review", "server": "https://kubernetes.default.svc"},
+                             {"namespace": "factory-review-control", "server": "https://kubernetes.default.svc"}]
+  and .spec.clusterResourceWhitelist == [{"group": "", "kind": "Namespace", "name": "factory-review"},
+                                         {"group": "", "kind": "Namespace", "name": "factory-review-control"}]
+  and ([.spec.namespaceResourceWhitelist[] | .group, .kind] | all(. != "*" and . != "Secret" and . != "Job" and . != "Pod"))
+  and (.spec | has("sourceNamespaces") | not)' "$tmp/project.json" >/dev/null || fail "case=project-bounds"
+jq -e --slurpfile all "$tmp/all.json" '([.spec.clusterResourceWhitelist[], .spec.namespaceResourceWhitelist[] | .kind]) as $ok
+  | [$all[0][].kind] | all(IN($ok[]))' "$tmp/project.json" >/dev/null || fail "case=project-covers-kinds"
+jq -e '.spec.template.spec.project == "factory-review"
+  and [.spec.generators[].git.directories[].path] == ["k8s/optional/factory-review"]
+  and .spec.syncPolicy.preserveResourcesOnDeletion == true' "$tmp/appset.json" >/dev/null || fail "case=appset-bounds"
+cases=$((cases + 3))
+# Lot 5a : le CronJob du runner reste suspendu.
+has '[.[] | select(.kind == "CronJob") | .spec.suspend] == [true]' cronjob-suspended
+# ExternalSecret de revue : jamais de spec.dataFrom (une seule clé nommée, pas d'extraction en bloc).
+# Sans ExternalSecret rendu (avant #2260), la garde est vide ; l'auto-test prouve qu'elle détecte.
+no_data_from='[.[] | select(.kind == "ExternalSecret") | .spec | has("dataFrom")] | any | not'
+has "$no_data_from" external-secret-no-data-from
+if jq -e "$no_data_from" <<<'[{"kind": "ExternalSecret", "spec": {"dataFrom": [{"extract": {"key": "x"}}]}}]' >/dev/null; then
+  fail "case=external-secret-no-data-from-self-test"
+fi
 cases=$((cases + 1))
 # Auto-tests : référence directe, dans docs/, par échappement YAML, par glob.
 mkdir -p "$tmp/fake/k8s/applications/x" "$tmp/fake/docs/zz"
@@ -109,6 +185,17 @@ ln -s ../k8s/optional/factory-review "$tmp/fake/docs/link"
 rm "$tmp/fake/docs/link"
 [ -z "$(dormant_scan "$tmp/fake")" ] || fail "case=dormant-self-test-clean out=$(dormant_scan "$tmp/fake")"
 cases=$((cases + 4))
+# Auto-test du lot 4 : dans resources.yaml de la passerelle, la chaîne exacte hors des champs admis est
+# refusée (un ApplicationSet glissé là), au champ admis elle passe.
+mkdir -p "$tmp/fake/k8s/applications/platform/agentgateway"
+gw="$tmp/fake/k8s/applications/platform/agentgateway/resources.yaml"
+printf '%s\n' '{kind: CiliumNetworkPolicy, spec: {ingress: [{fromEndpoints: [{matchLabels: {"k8s:io.kubernetes.pod.namespace": factory-review}}]}]}}' >"$gw"
+[ -z "$(dormant_scan "$tmp/fake")" ] || fail "case=dormant-self-test-gateway-allowed"
+cases=$((cases + 1))
+printf '%s\n' '---' '{kind: ApplicationSet, spec: {generators: [{list: {elements: [{name: factory-review}]}}]}}' >>"$gw"
+[ -n "$(dormant_scan "$tmp/fake")" ] || fail "case=dormant-self-test-gateway-appset"
+cases=$((cases + 1))
+rm "$gw"
 # Politique clusterwide : les deux namespaces exclus de clusterwide-dns-kubeapi (10.0.0.0/8, API, DNS « * »).
 cw="$repo_root/k8s/infrastructure/network/policies/clusterwide/allow-cluster-essentials.yaml"
 for ns in factory-review factory-review-control; do
@@ -117,18 +204,33 @@ for ns in factory-review factory-review-control; do
     "$cw" >/dev/null 2>&1 || fail "case=clusterwide-exclusion ns=$ns"
   cases=$((cases + 1))
 done
-has '[.[].kind] | unique == ["CiliumNetworkPolicy", "CronJob", "Namespace", "Role", "RoleBinding", "ServiceAccount"]' kinds
+has '[.[].kind] | unique == ["CiliumNetworkPolicy", "CronJob", "ExternalSecret", "Namespace", "Role", "RoleBinding", "ServiceAccount"]' kinds
+# Lot 4 : une seule source de Secret, la clé Agentgateway des revues, générée dans le cluster.
+has '[.[] | select(.kind == "ExternalSecret" and .spec.target.name == "factory-review-llm")] | length == 1 and .[0].metadata.namespace == "factory-review"
+  and .[0].spec.secretStoreRef == {"kind": "ClusterSecretStore", "name": "k8s-agentgateway"}
+  and .[0].spec.data == [{"secretKey": "FACTORY_REVIEW_AGENTGATEWAY_KEY",
+       "remoteRef": {"key": "llm-factory-review", "property": "FACTORY_REVIEW_AGENTGATEWAY_KEY"}}]' review-llm-secret
+# Identifiant de tirage de l'image privée : un ExternalSecret par namespace, même clé Doppler, type dockerconfigjson,
+# lu par le kubelet seulement (jamais par un Role : aucun Role du dossier ne nomme secrets).
+has '[.[] | select(.kind == "ExternalSecret" and .spec.target.name == "factory-review-ghcr-pull")] | length == 2
+  and ([.[].metadata.namespace] | sort == ["factory-review", "factory-review-control"])
+  and all(.spec.secretStoreRef == {"kind": "ClusterSecretStore", "name": "doppler-cluster"}
+    and .spec.data == [{"secretKey": "token", "remoteRef": {"key": "APP_FACTORY_ARC_GHCR_READ_TOKEN"}}]
+    and .spec.target.template.type == "kubernetes.io/dockerconfigjson")' ghcr-pull-secrets
+has '[.[] | select(.kind == "CronJob") | .spec.jobTemplate.spec.template.spec.imagePullSecrets] == [[{"name": "factory-review-ghcr-pull"}]]' runner-pull-secret
 # Pod Security « restricted » sur les deux namespaces.
 has '[.[] | select(.kind == "Namespace") | .metadata.labels["pod-security.kubernetes.io/enforce"]] == ["restricted", "restricted"]' psa
 has '[.[] | select(.kind == "Namespace") | .metadata.name] | sort == ["factory-review", "factory-review-control"]' namespaces
 # Comptes de service : aucun jeton monté par défaut.
 has '[.[] | select(.kind == "ServiceAccount") | .automountServiceAccountToken] | all(. == false)' sa-no-token
 # Runner : droits bornés dans factory-review, aucun sur les Secrets, aucune suppression ni modification.
-has '[.[] | select(.kind == "Role")] | length == 1 and .[0].metadata.namespace == "factory-review"' one-role
+has '[.[] | select(.kind == "Role")] | length == 2 and ([.[].metadata.namespace] | sort == ["factory-review", "factory-review-control"])' two-roles
 has '[.[] | select(.kind == "Role") | .rules[] | .resources[]] | index("secrets") == null' no-secrets
-has '[.[] | select(.kind == "Role") | .rules[] | .verbs[]] | all(IN("create", "get", "list", "watch"))' verbs
+has '[.[] | select(.kind == "Role" and .metadata.namespace == "factory-review") | .rules[] | .verbs[]] | all(IN("create", "get", "list", "watch"))' verbs
+# Registre : seul droit du runner dans factory-review-control, limité à une ConfigMap nommée (create sans nom, update nommé).
+has '[.[] | select(.kind == "Role" and .metadata.namespace == "factory-review-control") | .rules] == [[{"apiGroups": [""], "resources": ["configmaps"], "verbs": ["create"]}, {"apiGroups": [""], "resources": ["configmaps"], "resourceNames": ["factory-review-registry"], "verbs": ["get", "update"]}]]' registry-role
 has '[.[] | select(.kind == "Role") | .rules[] | select(.resources | index("pods/log")) | .verbs] == [["get"]]' pods-log
-has '[.[] | select(.kind == "RoleBinding") | .subjects] == [[{"kind": "ServiceAccount", "name": "review-runner", "namespace": "factory-review-control"}]]' binding
+has '[.[] | select(.kind == "RoleBinding") | .subjects] == [[{"kind": "ServiceAccount", "name": "review-runner", "namespace": "factory-review-control"}], [{"kind": "ServiceAccount", "name": "review-runner", "namespace": "factory-review-control"}]]' binding
 # Réseau : refus par défaut dans les deux namespaces ; pods de revue vers DNS et Agentgateway seulement.
 has '[.[] | select(.kind == "CiliumNetworkPolicy") | select(.spec.endpointSelector == {}) | .metadata.namespace] | sort == ["factory-review", "factory-review-control"]' default-deny
 has '[.[] | select(.kind == "CiliumNetworkPolicy" and .metadata.namespace == "factory-review") | .spec.egress[]

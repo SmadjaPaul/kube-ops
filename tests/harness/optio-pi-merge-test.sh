@@ -16,8 +16,10 @@ grep -qx 'tests/harness/optio-pi-merge-test.sh' "$repo_root/scripts/check-bash-t
   fail "reason=not_listed_ci"
 # Aucun contournement : ni --admin, ni bypass, hors commentaires.
 if grep -vE '^[[:space:]]*#' "$script" | grep -qiE -- '--admin|bypass'; then fail "reason=bypass_in_script"; fi
-# Politique livrée : aucun relecteur autorisé tant que la seconde identité n'existe pas.
-jq -e '.reviewers == [] and .workers == ["homelab-optio-factory[bot]"] and .scope_repos == ["kube-ops"] and .apply == false' \
+# Politique livrée : seul relecteur autorisé = l'App relecteur (lot 5c) ; le merge reste désactivé (apply:false).
+jq -e '.reviewers == ["homelab-optio-reviewer[bot]"] and .workers == ["homelab-optio-factory[bot]"] and .scope_repos == ["kube-ops", "agent-harness"]
+  and ([.required_checks["agent-harness"][].context] == ["validate", "policy-check", "gitleaks", "semgrep", "osv-scanner", "harness-score"])
+  and .apply == false' \
   "$repo_root/scripts/optio/pi-merge-policy.json" >/dev/null || fail "reason=shipped_policy"
 
 H=1111111111111111111111111111111111111111
@@ -153,7 +155,8 @@ run review-dismissed 1 'review_not_approved'
 reset; reviews_are "$(review "$rev" APPROVED "$H" "$(verdict)")" "$(review SmadjaPaul CHANGES_REQUESTED "$OLD" non 2)"
 run owner-veto 1 'owner_changes_requested'
 reset
-POLICY="$repo_root/scripts/optio/pi-merge-policy.json" run shipped-policy 1 'no_independent_reviewer'
+# Politique livrée : relecteur déclaré (lot 5c) mais apply:false, donc aucune fusion possible.
+POLICY="$repo_root/scripts/optio/pi-merge-policy.json" run shipped-policy 0 '"apply_allowed":false'
 jq --arg bot "$bot" '.reviewers = [$bot]' "$policy" >"$tmp/bad-policy.json"
 reset; POLICY="$tmp/bad-policy.json" run overlapping-identities 2 'invalid_input'
 
@@ -187,6 +190,29 @@ reset; checks_set "(.check_runs[] | select(.name == \"v1-contract\") | .head_sha
 run check-old-head 1 'check_missing'
 reset; checks_set '.total_count = 150'; run checks-paginated 2 'invalid_input'
 reset; echo '[{"type":"pull_request"}]' >"$tmp/rules.json"; run no-required 1 'no_required_checks'
+jq -n '[{type: "required_status_checks", parameters: {required_status_checks: [
+  {context: "v1-contract", integration_id: 15368}, {context: "pr-scope-check", integration_id: 15368}]}}]' \
+  >"$tmp/rules.json"
+
+# Dépôt sans protection serveur : les règles sont vides, la politique déclare les checks requis.
+jq '.scope_repos += ["agent-harness"] | .required_checks = {"agent-harness": [
+  {context: "v1-contract", integration_id: 15368}, {context: "pr-scope-check", integration_id: 15368}]}' \
+  "$policy" >"$tmp/declared.json"
+private() { # PR docs d agent-harness, règles vides
+  reset; echo '[]' >"$tmp/rules.json"
+  pull_set '.base.repo.full_name = "SmadjaPaul/agent-harness" | .head.repo.full_name = "SmadjaPaul/agent-harness"'
+  reviews_are "$(review "$rev" APPROVED "$H" "$(verdict '"repo":"smadjapaul/agent-harness"')")"
+}
+private; REPO=SmadjaPaul/agent-harness POLICY="$tmp/declared.json" run declared-checks 0 '"decision":"merge"'
+private; checks_set '.check_runs |= map(select(.name != "v1-contract")) | .total_count = (.check_runs | length)'
+REPO=SmadjaPaul/agent-harness POLICY="$tmp/declared.json" run declared-missing 1 'check_missing'
+private; checks_set '(.check_runs[] | select(.name == "pr-scope-check") | .app.id) = 999'
+REPO=SmadjaPaul/agent-harness POLICY="$tmp/declared.json" run declared-wrong-app 1 'check_missing'
+private; echo '[]' >"$tmp/reviews.json"; REPO=SmadjaPaul/agent-harness POLICY="$tmp/declared.json" run declared-no-review 1 'no_review'
+jq 'del(.required_checks)' "$tmp/declared.json" >"$tmp/undeclared.json"
+private; REPO=SmadjaPaul/agent-harness POLICY="$tmp/undeclared.json" run undeclared 1 'no_required_checks'
+jq '.required_checks = {"agent-harness": [{context: "validate"}]}' "$tmp/declared.json" >"$tmp/unpinned.json"
+private; REPO=SmadjaPaul/agent-harness POLICY="$tmp/unpinned.json" run unpinned-app 2 'invalid_input'
 jq -n '[{type: "required_status_checks", parameters: {required_status_checks: [
   {context: "v1-contract", integration_id: 15368}, {context: "pr-scope-check", integration_id: 15368}]}}]' \
   >"$tmp/rules.json"

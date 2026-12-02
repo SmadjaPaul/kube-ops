@@ -14,6 +14,8 @@ resources:
   - bookorbit-oidc-externalsecret.yaml
   # PLT-509: Optio OIDC client (optional Secret until Paul creates the Doppler keys).
   - optio-oidc-externalsecret.yaml
+  # PLT-697: Backstage/RHDH evaluation OIDC client (optional Secret until Paul creates the Doppler key).
+  - backstage-oidc-externalsecret.yaml
   # LibreChat activation PR: this reference is intentionally present only on
   # the Draft activation branch until APP_LIBRECHAT_OIDC_CLIENT_SECRET exists.
   - librechat-oidc-externalsecret.dormant.yaml
@@ -65,5 +67,6 @@ configMapGenerator:
       - ./blueprints/apps-bookorbit.yaml
       - ./blueprints/apps-sparkyfitness.yaml
       - ./blueprints/apps-optio.yaml
+      - ./blueprints/apps-backstage.yaml
       - ./blueprints/apps-librechat.dormant.yaml
       - ./blueprints/apps-retired.yaml

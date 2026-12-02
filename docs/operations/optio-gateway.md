@@ -16,7 +16,8 @@ Ne jamais écrire, afficher ni committer une valeur de secret (clé, jeton, en-t
 - Une connexion Optio privée exporte l'URL et la clé dans le pod d'agent.
 - Travail dont le propriétaire est l'organisation : connexion de l'instance, inchangée.
 - Alias de modèle de la passerelle (`k8s/applications/platform/agentgateway/resources.yaml`) :
-  `text/strong` et `code/frontier`, choisis à chaque exécution, avec la fenêtre de contexte 200k.
+  `text/strong` et `code/frontier`, choisis à chaque exécution, avec la fenêtre de contexte 200k ;
+  `text/fast` (MiniMax-M3.1-Flash) pour la boucle hebdomadaire SkillOpt-Sleep (PLT-699).
 
 **Comportement non documenté par Optio amont : à revérifier à chaque mise à jour d'Optio.**
 

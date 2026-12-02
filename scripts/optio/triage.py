@@ -13,7 +13,8 @@ failure causes go to ONE Linear ticket. At most MAX_MODEL_CALLS model calls per 
 Without --apply nothing is written. Exit codes: 0 success, 1 error, 2 configuration.
 
 Environment: LINEAR_INTAKE_KEY, OPTIO_API_TOKEN (read only: GET requests), OPTIO_GATEWAY_URL,
-OPTIO_GATEWAY_KEY, OPTIO_API_URL and OPTIO_WORKSPACE_ID (optional).
+OPTIO_GATEWAY_KEY, OPTIO_API_URL and OPTIO_WORKSPACE_ID (optional), TRIAGE_GITHUB_READ_TOKEN
+(optional, GitHub token limited to reading pull requests: private repositories).
 """
 import argparse
 import datetime as dt
@@ -56,6 +57,10 @@ ORPHAN_UNCLAIMED = dt.timedelta(hours=24)
 VERIFY_SUFFIX = " vérification RUNTIME"  # dispatch.sh names its verification task "[ID] vérification RUNTIME" (PLT-580)
 VERIFY_RECENT = dt.timedelta(hours=24)
 MARKER = "optio-triage"
+# A task with no recorded pull request is tied to one by the worker branch and login (pi-merge-policy.json).
+TASK_BRANCH = "optio/task-"
+FACTORY_LOGIN = "homelab-optio-factory[bot]"
+NO_PR_STATES = ("needs_attention", "cancelled", "canceled")
 OPEN_TYPES = ("backlog", "unstarted", "started")
 IDLE_TASKS = ("completed", "cancelled", "canceled", "failed", "pr_opened", "needs_attention")
 BLOCK_LABELS = {
@@ -78,16 +83,28 @@ CITING_ID = re.compile(r"(?:fixes|closes|resolves|part of|refs?|contributes to)[
 MAX_TICKET_ATTEMPTS = 2
 MAX_TICKET_TASKS = 6
 QUOTA_ERROR = re.compile(r"usage limit|(?:^|[^0-9A-Za-z])429(?:[^0-9A-Za-z]|$)", re.I)
+# PLT-680 : the Pi runner cuts a session on the closed cause « rate_limited: gateway 429 ».
+# It is a quota failure like the Claude Code one : same delay, same ceiling. It is read only
+# at the head of the message (Optio keeps the runner cause) or on the last non-empty line,
+# written by the runner. The rest of stderr is untrusted : a grep may print the same text.
+PI_QUOTA_CAUSE = re.compile(r"rate_limited: gateway 429")
+PI_QUOTA_HEAD = re.compile(r"\s*rate_limited: gateway 429")
+PI_QUOTA_LINE = re.compile(r"\s*(?:Pi run aborted: )?rate_limited: gateway 429\b")
 NO_PR_CAUSE = "agent arrêté sans PR"
+QUOTA_CAUSE = "quota du modèle (429)"
 # The cause is a category, never a log excerpt: the task logs are untrusted and may hold a value.
+# PLT-667: the Pi runner names the ceiling it stopped at (agent-harness#135) : the turn ceiling
+# (error_max_turns) and the tool call ceiling (max_tool_calls) are two budgets of the same kind :
+# both count as an attempt outside the quota failures (see attempts below).
 CAUSES = (
-    ("quota du modèle (429)", QUOTA_ERROR),
+    (QUOTA_CAUSE, QUOTA_ERROR),
     ("budget de requêtes épuisé (error_max_turns)", re.compile(r"error_max_turns")),
+    ("plafond d'appels d'outils (max_tool_calls)", re.compile(r"max_tool_calls")),
     ("panne de pod", re.compile(r"Timed out waiting for pod|Pod needs recovery|Pod is recovering", re.I)),
     (NO_PR_CAUSE, re.compile(r"did not open a pull request", re.I)),
     ("délai dépassé", re.compile(r"timed? ?out|timeout", re.I)),
 )
-MAX_BODY_READS = 20  # anonymous GitHub reads per pass (60 per hour for the whole egress address)
+MAX_BODY_READS = 20  # GitHub reads per pass (anonymous: 60 per hour for the whole egress address)
 # PLT-533: hourly supervisor, same pod and credentials. The model stays without tools and picks verdicts from
 # a closed list that this script checks and applies.
 MAX_MODEL_CALLS = 2  # per pass: one triage batch, one supervisor batch
@@ -143,7 +160,10 @@ class TriageError(Exception):
 
 def http(method, url, headers, body=None):
     """Returns (status, text). Headers carry the credentials: never printed, never in argv."""
-    request = urllib.request.Request(url, data=body, headers=headers, method=method)
+    plain = {name: value for name, value in headers.items() if name != "Authorization"}
+    request = urllib.request.Request(url, data=body, headers=plain, method=method)
+    if "Authorization" in headers:  # never copied onto a redirect
+        request.add_unredirected_header("Authorization", headers["Authorization"])
     try:
         with urllib.request.urlopen(request, timeout=60) as response:
             return response.status, response.read().decode("utf-8", "replace")
@@ -220,7 +240,43 @@ def order_key(issue):
             -unblocks(issue), issue.get("createdAt") or "", issue["identifier"])
 
 
+def pi_quota(message):
+    """True when the runner itself reports the Pi quota cause (PLT-680)."""
+    if PI_QUOTA_HEAD.match(message.split("Agent stderr")[0]):
+        return True
+    lines = [line for line in message.split("\n") if line.strip()]
+    if not lines:
+        return False
+    if PI_QUOTA_LINE.match(lines[-1]):
+        return True
+    try:
+        event = json.loads(lines[-1])
+    except ValueError:
+        return False
+    return (isinstance(event, dict) and event.get("event") == "pi_runner_error"
+            and PI_QUOTA_LINE.match(str(event.get("message") or "")) is not None)
+
+
+def quota_failure(task):
+    """True when the task failed on a model quota : the Claude Code text, or the Pi cause (PLT-680)."""
+    message = str(task.get("errorMessage") or "")
+    return bool(QUOTA_ERROR.search(message.split("Agent stderr")[0])) or pi_quota(message)
+
+
+def trusted_cause(task):
+    """The cause read by the selector : the head of the message, plus the closed Pi cause when
+    the runner wrote it after « Agent stderr » (PLT-680). The end of stderr is never read."""
+    message = str(task.get("errorMessage") or "")
+    head = message.split("Agent stderr")[0][:300]
+    if not pi_quota(message):
+        return head
+    separator = " " if not head or head.endswith("\n") else "\n "
+    return head + separator + PI_QUOTA_CAUSE.pattern
+
+
 def failure_cause(task):
+    if quota_failure(task):
+        return QUOTA_CAUSE
     message = str(task.get("errorMessage") or "").split("Agent stderr")[0]
     return next((name for name, pattern in CAUSES if pattern.search(message)), "autre : lire la session Optio")
 
@@ -331,6 +387,7 @@ class Triage:
             "closed", "released", "noted", "rejected", "errors", "started", "review", "model_calls",
             "input_tokens", "output_tokens")}
         self.touched = set()
+        self.token_refused = False
         self.bodies, self.body_reads = {}, 0
 
     def log(self, identifier, text):
@@ -414,7 +471,7 @@ class Triage:
             json.dump([{"name": t.get("title") or "", "state": t.get("state") or "",
                         "repoUrl": t.get("repoUrl") or "", "prUrl": t.get("prUrl") or "",
                         "prNumber": t.get("prNumber"), "agentType": t.get("agentType") or "",
-                        "errorMessage": str(t.get("errorMessage") or "").split("Agent stderr")[0][:300]}
+                        "errorMessage": trusted_cause(t)}
                        for t in self.tasks], handle)
         result = subprocess.run(
             ["bash", self.selector, "--linear", linear_file, "--work", work_file, "--slots", "0",
@@ -498,21 +555,62 @@ class Triage:
         found += [t for t in self.tasks if (t.get("prUrl") or "").lower() in urls and t not in found]
         return found
 
-    def pr_body(self, url):
-        """(status, body) of the pull request on GitHub, read once per pass; (0, "") over the budget."""
+    def opened_by_task(self, identifier, url):
+        """PLT-560: Optio recorded no pull request on a task of the ticket (the dispatch then cancels it). GitHub
+        must tie the pull request to that task: branch optio/task-<id> of the same repository, factory login.
+        Unreadable or different: not delivered."""
+        branches = {TASK_BRANCH + str(t["id"]).lower() for t in self.ticket_tasks(identifier)
+                    if t.get("id") and not t.get("prUrl") and not t.get("prNumber")
+                    and (t.get("state") or "").lower() in NO_PR_STATES}
+        if not branches:
+            return False
+        status, data = self.pr_read(url)
+        if status != 200:
+            return False
+        head = data.get("head") or {}
+        owner, repo, _ = PR_URL.match(url).groups()
+        return (str(head.get("ref") or "").lower() in branches
+                and str((head.get("repo") or {}).get("full_name") or "").lower() == f"{owner}/{repo}".lower()
+                and (data.get("user") or {}).get("login") == FACTORY_LOGIN)
+
+    def refuse_token(self, why):
+        if not self.token_refused:
+            self.token_refused = True
+            self.counts["errors"] += 1
+            self.journal.append(f"jeton GitHub de lecture {why} : à remplacer")
+
+    def read_token(self):
+        """The optional read token, or "". A malformed value is never sent: its error would print it."""
+        token = self.env.get("TRIAGE_GITHUB_READ_TOKEN", "").strip()
+        if token and not re.fullmatch(r"[A-Za-z0-9_\-]+", token):
+            self.refuse_token("mal formé")
+        return "" if self.token_refused else token
+
+    def pr_read(self, url):
+        """(status, pull request) on GitHub, read once per pass; (0, {}) over the budget or unreadable."""
         if url not in self.bodies:
             if self.body_reads >= MAX_BODY_READS:
-                return 0, ""
+                return 0, {}
             self.body_reads += 1
             owner, repo, number = PR_URL.match(url).groups()
-            status, text = self.http(
-                "GET", f"https://api.github.com/repos/{owner}/{repo}/pulls/{number}",
-                {"User-Agent": "kube-ops-optio-triage", "Accept": "application/vnd.github+json"}, None)
+            api = f"https://api.github.com/repos/{owner}/{repo}/pulls/{number}"
+            headers = {"User-Agent": "kube-ops-optio-triage", "Accept": "application/vnd.github+json"}
+            token = self.read_token()
+            status, text = (self.http("GET", api, {**headers, "Authorization": "Bearer " + token}, None)
+                            if token else (401, ""))
+            if token and status == 401:
+                self.refuse_token("refusé (401)")
+            if status == 401:  # no usable token: public repositories stay readable
+                status, text = self.http("GET", api, headers, None)
+                if self.token_refused and status == 404:  # may be private: read again with a valid token
+                    status = 401
             try:
-                body = (json.loads(text).get("body") or "") if status == 200 else ""
-            except (ValueError, AttributeError):
-                status, body = 0, ""
-            self.bodies[url] = (status, body)
+                data = json.loads(text) if status == 200 else {}
+            except ValueError:
+                status, data = 0, {}
+            if not isinstance(data, dict):
+                status, data = 0, {}
+            self.bodies[url] = (status, data)
         return self.bodies[url]
 
     def pr_link(self, issue, attachment):
@@ -528,7 +626,14 @@ class Triage:
             return "match", [identifier]
         cited = title_ids | {i.upper() for i in TICKET_ID.findall(str(meta.get("branch") or ""))}
         if not cited:
-            cited = {i.upper() for i in CITING_ID.findall(self.pr_body(attachment["url"])[1])}
+            url = attachment["url"]
+            said = ("preuve illisible", "merge à vérifier", "PR ouverte")
+            if any(self.seen(issue, f"{key} {url}") for key in said):
+                return "match", []  # said on this ticket: it was linked then, no new read to link it
+            status, data = self.pr_read(url)
+            if status != 200 and meta.get("linkKind") not in ("closes", "contributes"):
+                return "unknown", []  # not read is not "not linked"
+            cited = {i.upper() for i in CITING_ID.findall(str(data.get("body") or ""))}
         if identifier in cited:
             return "match", sorted(cited)
         if cited:
@@ -538,6 +643,7 @@ class Triage:
     def ticket_prs(self, issue):
         """The linked pull requests that belong to the ticket, and those that contradict it."""
         matched, conflicts = [], []
+        self.unknown_links = []  # of this ticket: no absence may be concluded while one remains
         for attachment in nodes(issue.get("attachments")):
             if not PR_URL.match(attachment.get("url") or ""):
                 continue
@@ -546,6 +652,8 @@ class Triage:
                 matched.append(attachment)
             elif verdict == "conflict":
                 conflicts.append((attachment, cited))
+            elif verdict == "unknown":
+                self.unknown_links.append(attachment["url"])
         return matched, conflicts
 
     def pr_status(self, url):
@@ -554,21 +662,48 @@ class Triage:
         except (TriageError, ValueError):
             return {"prState": "unknown"}
 
-    def fixes_proven(self, attachment, identifier):
+    def closing_proof(self, issue, attachment, head):
+        """(verdict, detail) for a merged pull request: "fixes" (merge commit) closes; "partial" and "private"
+        (404, reason) leave a remainder; "blocked" (reason) is said once; "said" and "transient" write nothing.
+
+        PLT-533, fail closed: only a body read on GitHub, on the merge of the head that Optio reports, proves a
+        closure. The Linear « closes » link alone proves nothing. The Optio API gives no body of a merged pull
+        request (0.26.4, /api/pull-requests lists open ones, /status gives state and head only)."""
+        identifier, url = issue["identifier"], attachment["url"]
         kind = (attachment.get("metadata") or {}).get("linkKind")
         if kind and kind != "closes":
-            return False
-        status, body = self.pr_body(attachment["url"])
-        if status != 200:  # private repository: only the Linear link proves it
-            return kind == "closes"
+            return "partial", ""
+        private = f"preuve illisible {url} : HTTP 404, dépôt privé ou PR absente, aucun corps par l'API Optio"
+        if self.seen(issue, f"preuve illisible {url}"):  # said once: never read again, the budget stays free
+            return ("private", private) if self.seen(issue, f"merge à vérifier {url}") else ("said", "")
+        # The remainder is noted and the claim is gone: no new read, the budget serves the other tickets.
+        if self.seen(issue, f"merge à vérifier {url}") and "wip:optio" not in label_names(issue):
+            return "partial", ""
+        if not head:
+            return "blocked", "tête non rapportée par Optio"
+        status, data = self.pr_read(url)
+        if status == 404:
+            return "private", private
+        if status != 200:
+            return "transient", f"HTTP {status}"
+        commit = data.get("merge_commit_sha")
+        if data.get("merged") is not True or not commit:
+            return "blocked", "GitHub ne confirme pas le merge ou ne donne pas le commit mergé"
+        if (data.get("head") or {}).get("sha") != head:
+            return "blocked", "tête GitHub différente de la tête lue par Optio"
+        body = str(data.get("body") or "")
         # "Part of" wins over "closes": the end criterion is still to be checked (PLT-536).
         if re.search(rf"part of[ \t]+\[?{identifier}(?!\d)", body, re.I):
-            return False
+            return "partial", ""
         # A readable body must say it: the Linear link alone is not enough (PLT-528, PLT-535).
-        return bool(re.search(rf"(fixes|closes|resolves)[ \t]+\[?{identifier}(?!\d)", body, re.I))
+        if re.search(rf"(fixes|closes|resolves)[ \t]+\[?{identifier}(?!\d)", body, re.I):
+            return "fixes", clean(commit, 40)
+        return "partial", ""
 
-    def seen(self, issue, key):
-        return any(key in c["body"] for c in triage_comments(issue))
+    def seen(self, issue, key, also=""):
+        """A comment of the triage holds the key (…/pull/1 is not …/pull/12) and the text « also »."""
+        return any(re.search(re.escape(key) + r"(?!\d)", c["body"]) and also in c["body"]
+                   for c in triage_comments(issue))
 
     def start(self, issue):
         """A ticket whose task is running leaves the backlog: the board shows the real state (PLT-578)."""
@@ -646,7 +781,7 @@ class Triage:
         for attachment in sorted(matched, key=lambda a: a.get("createdAt") or ""):
             status = self.pr_status(attachment["url"])
             if status.get("prState") == "merged":
-                merged.append((attachment, (status.get("headSha") or "")[:8]))
+                merged.append((attachment, str(status.get("headSha") or "")))
             elif status.get("prState") != "closed":
                 opened.append(attachment["url"])
                 if status.get("prState") == "open":
@@ -669,28 +804,40 @@ class Triage:
                 self.counts["noted"] += 1
                 wrote = True
         if merged:
-            attachment, sha = merged[-1]  # the latest pull request decides
+            attachment, head = merged[-1]  # the latest pull request decides
+            sha = head[:8]
             proof = f"{attachment['url']} mergée (tête {sha}, état lu par l'API Optio)"
-            # Only a ticket the factory delivered is written: its task opened that pull request, nobody
-            # is assigned and no blocking label is set. Anything else is reported in the journal only.
-            delivered = any((t.get("prUrl") or "").lower() == attachment["url"].lower() for t in tasks)
-            if not delivered or issue.get("assignee") or any(is_blocking_label(name) for name in names):
+            # Only a ticket the factory delivered is written: nobody is assigned, no blocking label is set, and
+            # its task opened that pull request (recorded by Optio, or proven on GitHub). Else: journal only.
+            held = issue.get("assignee") or any(is_blocking_label(name) for name in names)
+            delivered = not held and (
+                any((t.get("prUrl") or "").lower() == attachment["url"].lower() for t in tasks)
+                or self.opened_by_task(identifier, attachment["url"]))
+            if not delivered:
                 self.log(identifier, f"PR mergée, ticket non soldé par la factory (à contrôler) : {proof}")
                 return wrote
             done = self.state_id(issue, "completed", "Done")
-            if self.fixes_proven(attachment, identifier) and done:
-                self.comment(issue, f"terminé : {proof} ; la PR corrige le ticket. Ticket passé à Done.")
+            verdict, detail = self.closing_proof(issue, attachment, head)
+            if verdict == "fixes" and done:
+                self.comment(issue, f"terminé : {proof}, commit mergé {detail} ; la PR corrige le ticket. "
+                             "Ticket passé à Done.")
                 self.update(issue, {"stateId": done})
                 self.counts["closed"] += 1
                 self.touched.add(identifier)
                 self.log(identifier, f"Done, {proof}")
                 return True
+            if verdict in ("blocked", "said", "transient"):
+                return self.unreadable_proof(issue, attachment, verdict, detail) or wrote
             if self.verifying(tasks, identifier):
                 self.log(identifier, "PR mergée, tâche de vérification RUNTIME en cours ou récente : non remis en Todo")
                 return wrote
-            return self.leave_remainder(issue, attachment, sha, started) or wrote
+            why = detail if verdict == "private" else ""
+            return self.leave_remainder(issue, attachment, sha, started, why) or wrote
         if wrote:
             return True
+        if self.unknown_links:
+            self.log(identifier, f"PR liée illisible, ticket inchangé : {self.unknown_links[0]}")
+            return False
         retried = self.bounded_retry(issue, started)
         if retried is not None:
             return retried
@@ -740,7 +887,7 @@ class Triage:
             return False
         own = sorted(own, key=lambda t: t.get("completedAt") or t.get("updatedAt") or "")
         last = own[-1]
-        attempts = sum(1 for t in own if not QUOTA_ERROR.search(str(t.get("errorMessage") or "").split("Agent stderr")[0]))
+        attempts = sum(1 for t in own if not quota_failure(t))
         ended = parse_time(last.get("completedAt") or last.get("updatedAt"))
         when = ended.strftime("%Y-%m-%d %H:%M UTC") if ended else "date inconnue"
         task_id = clean(last.get("id"), 40)
@@ -781,7 +928,27 @@ class Triage:
             self.touched.add(identifier)
         return wrote
 
-    def leave_remainder(self, issue, attachment, sha, started):
+    def unreadable_proof(self, issue, attachment, verdict, detail):
+        """PLT-533: no state change without a proof. A lasting block is said once on the ticket; a transient
+        GitHub failure is only logged and read again at the next pass."""
+        identifier, url = issue["identifier"], attachment["url"]
+        self.log(identifier, f"PR mergée, preuve illisible ({detail or 'déjà signalée'}) : ticket inchangé, {url}")
+        if verdict != "blocked":
+            return False
+        self.comment(issue, f"preuve illisible {url} : {detail}. Ticket inchangé, PR non relue : contrôler "
+                     "la clôture à la main.")
+        self.counts["noted"] += 1
+        return True
+
+    def release_to_verification(self, issue):
+        """The dispatch verifies only a ticket without wip:*; exec:local when no lane is set (PLT-578)."""
+        for label in nodes(issue.get("labels")):
+            if label["name"] == "wip:optio":
+                self.remove_label(issue, label["id"])
+        if not any(n.startswith("exec:") for n in label_names(issue)):
+            self.add_label(issue, "exec:local")
+
+    def leave_remainder(self, issue, attachment, sha, started, unread=""):
         """A merged pull request that does not close the ticket leaves a remainder: the ticket goes back
         to Todo with a comment, without wip:optio, and the Exec label when none is set (PLT-578).
         The dispatch does not pick it again (the task name exists); the triage and the local lane judge it.
@@ -790,6 +957,16 @@ class Triage:
         key = f"merge à vérifier {attachment['url']}"
         todo = self.state_id(issue, "unstarted", "Todo")
         if not started or not todo:
+            # A return interrupted after the state change (claim still there) is finished here.
+            if "wip:optio" in label_names(issue) and self.seen(issue, key, "Reste : preuve RUNTIME"):
+                self.release_to_verification(issue)
+                return True
+            if unread and not self.seen(issue, key, "Reste : preuve RUNTIME"):
+                self.comment(issue, f"{key} : PR mergée (tête {sha}). Reste : preuve RUNTIME du critère de fin "
+                             f"({unread}). Ticket laissé ouvert pour la vérification.")
+                self.release_to_verification(issue)
+                self.counts["noted"] += 1
+                return True
             if not self.seen(issue, key):
                 self.comment(issue, f"{key} : PR mergée (tête {sha}) sans ligne « Fixes » prouvée. "
                              "Ticket laissé ouvert : le critère de fin reste à contrôler.")
@@ -798,20 +975,21 @@ class Triage:
                 return True
             self.log(identifier, "PR mergée, critère de fin non prouvé (déjà commenté)")
             return False
+        # PLT-533: returned once per pull request. A ticket started again after that return (the claim is gone)
+        # is being verified or finished: it is not put back to Todo at every pass.
+        noted = self.seen(issue, key, "Reste : preuve RUNTIME")
+        if noted and "wip:optio" not in label_names(issue):
+            self.log(identifier, f"reste déjà noté, ticket repris : non remis en Todo, {attachment['url']}")
+            return False
         runtime = "RUNTIME" in (issue.get("description") or "")
-        why = ("la PR est « Part of » ou sans ligne « Fixes » prouvée"
+        why = ((unread or "la PR est « Part of » ou sans ligne « Fixes » prouvée")
                + (", et le critère de fin exige une preuve RUNTIME" if runtime else ""))
-        if not self.seen(issue, key):
+        if not noted:
             self.comment(issue, f"{key} : PR mergée (tête {sha}). Reste : preuve RUNTIME du critère de fin "
                          f"({why}). Ticket remis en Todo pour jugement.")
         fields = {"stateId": todo}
         self.update(issue, fields)
-        names = label_names(issue)
-        for label in nodes(issue.get("labels")):
-            if label["name"] == "wip:optio":
-                self.remove_label(issue, label["id"])
-        if not any(n.startswith("exec:") for n in names):
-            self.add_label(issue, "exec:local")
+        self.release_to_verification(issue)
         self.counts["noted"] += 1
         self.counts["released"] += 1
         self.touched.add(identifier)

@@ -1,6 +1,6 @@
 # Sauvegarde `pg-shared` d'OKE vers R2 et restauration hors Oracle (PLT-190, mission M8)
 
-Statut : **`NOT_TESTED` (bloqué, relevé du 2026-11-17).** Aucune preuve live. Deux blocages mesurés, détaillés dans « Prérequis » : l'accès en lecture à OKE est coupé depuis le poste (`api_unreachable`), et la destination `pg-shared-oke-drill` manque à l'AppProject `applications` sur `main`. Ce document ne prouve rien tant que la section « Preuves » ne contient pas de mesure.
+Statut : **`PASS` au niveau RUNTIME sur données d'essai (base `backup_drill`), relevé du 2026-12-01.** Le 2026-11-22, la restauration homelab `pg-shared-oke-drill/pg-shared-offsite` (bootstrap `recovery`, préfixe R2 `oracle-a1/pg-shared-v2/`) a rejoué base backup et WAL jusqu'après seed B ; le Job `pg-shared-drill-verify` a trouvé l'empreinte identique à celle d'OKE (`Complete=True`, `succeeded=1`, fin 2026-11-22T20:50:29Z ; Job `pg-shared-drill-fingerprint` `Complete=True`, fin 20:39:02Z). Non prouvé : restauration des bases applicatives réelles (`app`, `polyfin`), RPO et RTO mesurés. Le relevé bloqué du 2026-11-17 reste ci-dessous pour l'historique.
 
 Contrainte (plan OKE, D-2026-11-11-17) : aucune application avec données n'est activée sur OKE sans restauration prouvée hors Oracle. La cible hors Oracle est **Cloudflare R2** (le texte de PLT-190 qui cite Hetzner est périmé ; aucun nouveau store Hetzner, voir `k8s/CLAUDE.md`).
 
@@ -95,6 +95,17 @@ Relevé du 2026-11-17 (poste de travail, homelab et dépôt uniquement) :
 | RUNTIME | empreintes OKE et restaurée | `NOT_RUN` |
 | RUNTIME | RPO mesuré, RTO mesuré | `NOT_MEASURED` |
 | VERDICT | drill `pg-shared` | `NOT_TESTED` : ni PROVEN, ni FAILED. Rien n'a été restauré. |
+
+Relevé du 2026-12-01 (lecture seule, `kubectl-ro.sh get jobs,clusters.postgresql.cnpg.io -n pg-shared-oke-drill`) :
+
+| Niveau | Élément | Statut |
+| --- | --- | --- |
+| RUNTIME | `Cluster pg-shared-offsite` (homelab), bootstrap `recovery` depuis `oracle-a1/pg-shared-v2/` | `PASS` (`Cluster in healthy state`) |
+| RUNTIME | Job `pg-shared-drill-fingerprint` (empreinte de la base restaurée) | `PASS` (`Complete=True`, 2026-11-22T20:39:02Z, 3 essais en échec avant) |
+| RUNTIME | Job `pg-shared-drill-verify` (diff avec `oke-fingerprint.expected`, relevée sur OKE après seed B) | `PASS` (`Complete=True`, 2026-11-22T20:50:29Z) |
+| RUNTIME | bases applicatives réelles restaurées et lues | `NOT_PROVEN` |
+| RUNTIME | RPO mesuré, RTO mesuré | `NOT_MEASURED` |
+| VERDICT | drill `pg-shared` sur données d'essai | `PASS` (RUNTIME). Le Cluster du drill tourne encore sur le homelab : à retirer après décision. |
 
 Geste attendu de Paul, dans l'ordre :
 1. Relancer l'accès OKE (`RUN_HOMELAB_INFRA_JUST_KUBE_ACCESS_SYNC`, puis `AGENT_TOKEN_DURATION=24h bash scripts/agent-operator-oke-token.sh --provision` si le jeton a expiré), puis confirmer `kubectl-ro.sh --cluster oracle-a1 version`.

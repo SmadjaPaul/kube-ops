@@ -3,7 +3,8 @@
 Option retenue pour isoler les revues Pi (étude : `docs/operations/optio-pi-isolation.md`, PR #2246). Chaque
 revue tourne dans un Job neuf du namespace `factory-review`. Le pod a un seul conteneur, sans jeton
 Kubernetes ni GitHub et sans volume partagé ; il lit un paquet en lecture seule, lié au SHA. Le tout reste
-désactivé : aucun appelant, aucun manifeste synchronisé par Argo, aucun secret créé.
+désactivé : Argo synchronise les manifestes (lot 5a), le CronJob est suspendu (activation au lot 5d), les
+Secrets de l'App et de la clé de rôle sont créés par Paul, jamais par Argo ni par un agent.
 
 ## Deux namespaces
 
@@ -22,7 +23,10 @@ désactivé : aucun appelant, aucun manifeste synchronisé par Argo, aucun secre
 | 2b | CronJob `review-runner` suspendu (jeton projeté explicite, `ndots: 1`), décisions du runner testées (`scripts/optio/review-runner.mjs` : choix des PR, relecture du paquet, preuve du Job, publication) ; `run` refuse tant que l'enchaînement n'est pas câblé | cette PR |
 | 3 | agent-harness : entrée `review-job.mjs` du rôle `pr-reviewer` dans l'image Pi existante (lit `/work`, écrit une ligne `FACTORY_REVIEW_VERDICT`) | agent-harness, lot PLT-672 |
 | 4 | clé Agentgateway des revues (générée dans le cluster, comme `optio-pi-key.yaml`) et entrée d'Agentgateway depuis `factory-review` | PR agentgateway, merge de Paul |
-| 5 | enchaînement réel de `run` (jetons, API), Secrets montés, admission, projet Argo ; puis activation | PR, gestes et merge de Paul |
+| 5a | projet Argo `factory-review`, ApplicationSet, admission des Jobs ; CronJob suspendu (PLT-683) | merge de Paul |
+| 5b | enchaînement réel de `run` : `runCycle` (testé avec entrées-sorties factices) et `review-runner-io.mjs` (GitHub, Kubernetes, git, signature) ; refuse sans Secret monté | #2298 |
+| 5c | `RUNNER_COMMIT` épinglé sur le merge de #2298 (5b), Secrets montés en lecture seule (`factory-review-github-app`, `factory-review-role-key`), relecteur `homelab-optio-reviewer[bot]` dans `reviewers` ; CronJob toujours `suspend: true`, `apply: false` ; `review-runner-io.mjs` : délai réseau, pagination, auteur de la revue | cette PR, merge de Paul |
+| 5d | `suspend: false` après confirmation de Paul que les Secrets existent et un canari de revue relu ; levée de `apply` ensuite | PR séparée, merge de Paul |
 
 ## Job d'une revue (lot 1)
 
@@ -62,11 +66,13 @@ cette base.
   Seule valeur lue d'un Secret : la clé Agentgateway des revues (`factory-review-llm`).
 
 Tests : `tests/harness/optio-review-job-test.sh` (Job et paquet) et `tests/harness/optio-review-manifests-test.sh`
-(manifestes dormants), hors réseau.
+(manifestes, projet et références), hors réseau.
 
-## Manifestes dormants (lot 2)
+## Manifestes (lots 2 et 5a)
 
-`k8s/optional/factory-review/` n'est visé par aucun ApplicationSet (le test le vérifie) :
+`k8s/optional/factory-review/` est synchronisé par le seul ApplicationSet `factory-review`
+(`k8s/bootstrap/argocd-root/`), dans l'AppProject du même nom : deux destinations, types en liste fermée,
+aucun Secret. Le test refuse toute autre référence au dossier et aux namespaces.
 
 - deux namespaces, Pod Security `restricted` (enforce, audit, warn) ;
 - ServiceAccounts `review-job` et `review-runner`, `automountServiceAccountToken: false` ; le CronJob du
@@ -106,25 +112,43 @@ Décisions de `scripts/optio/review-runner.mjs`, toutes sans réseau et testées
 `pi-merge.sh` refait le même contrôle de contrat avant tout merge. `role-envelope.mjs` et
 `review-verdict-check.mjs` sont des copies identiques des fichiers de `main` et de #2251.
 
+## Politique de lancement, qualification et registre (PLT-683)
+
+Un lancement du relecteur (Job manuel `bash scripts/kubectl-rw.sh run-cronjob factory-review-control cronjob/review-runner`, ou passage du CronJob une fois actif) n'est jamais soumis à l'accord de Paul : il est autorisé par cette politique déterministe, vérifiée par du code et des tests.
+
+| Condition | Contrôle |
+|---|---|
+| Périmètre | Dépôts de `pi-release.json` avec `factory_merge: policy`, où l'App relecteur est installée. PR ouverte, prête, base `main`, branche du dépôt lui-même, checks verts. Auteur et branche : les workers et `optio/` de `pi-merge-policy.json`, plus la liste explicite `review_scope` (auteurs, préfixes de branche). `review_scope` n'élargit que la revue ; `pi-merge.sh` exige toujours un worker pour fusionner. |
+| Identité | Job manuel : `agent-operator` seul, via `run-cronjob` (`cronjob-run.tsv`). La VAP `agent-operator-cronjob-run` impose le pod template du CronJob de Git, `parallelism` et `completions` à 1, `backoffLimit`, `activeDeadlineSeconds` et `ttlSecondsAfterFinished` égaux à ceux du CronJob. |
+| Déduplication | Nom du Job déterministe `review-<PR>-<tête12>-<empreinte du dépôt>` : tout second lancement (CronJob ou manuel, même simultané) reçoit 409 du serveur. `planReviews` écarte une PR dont un Job du même nom ou de mêmes étiquettes existe, ou dont la revue est déjà publiée pour cette tête ; `concurrencyPolicy: Forbid` couvre le CronJob ; un doublon de candidat dans un passage est écarté. |
+| Preuve | Aucune revue publiée sans `PROVEN` (Job et pod du Job créé par ce runner, spécification identique au rendu) et sans enveloppe signée relue. |
+| Trace | La sortie du Job (JSON : revues, outcomes, ignorées) est citée dans le ticket Linear. |
+
+**Qualification du relecteur** (cette étape) : le relecteur est qualifié sur une PR existante admise par `review_scope`, même non créée par la Factory. Elle prouve l'App, les Secrets, la clé de l'enveloppe, le Job isolé, la preuve et la publication. Le **cycle complet Factory** (worker Optio ouvre la PR, relecteur, `pi-merge.sh`, merge) relève de PLT-641 et du dispatcher ; `review_scope` se réduit alors aux workers.
+
+**Registre** : après publication d'une revue `APPROVE`, le runner (ServiceAccount `review-runner`, seul droit d'écriture, hors de portée du worker et d'`agent-operator`) ajoute une entrée à la ConfigMap `factory-review-registry` de `factory-review-control`, clé `registry.json` : tableau d'objets `{repo, pr, head, base_sha, review_task_id, envelope_sha256, envelope_nonce, expires_at}`, tous champs obligatoires, `repo` en nom court, `expires_at` en UTC `...Z` (6 h). Les entrées expirées sont retirées à chaque écriture. Le dispatcher lit via `kubectl-ro` (`dispatch.sh --pi-merge-registry FILE`). Si l'écriture échoue après publication, le passage sort en code 4 et la revue reste publiée sans entrée ; la PR est ensuite écartée (`already_reviewed`), l'entrée n'est pas réécrite et la tête n'est pas fusionnable par le dispatcher (échec fermé) jusqu'à un nouveau push. Le côté lecteur (`dispatch.sh --pi-merge-registry`) est livré par le couloir 5 (PLT-641), hors de cette PR.
+
 ## Préalables à l'activation (lot 5)
 
-- Release de l'image Pi avec la clé publique du runner : `scripts/build-images.sh` (agent-harness) compile
-  aujourd'hui sans `--role-keys` ni `--role`, et `review-job.mjs` s'arrête alors (`role_envelope_unverifiable`,
-  code 78). La release doit porter `pi.role_keys` = `[{"id": "review-runner-1", "spki": "<clé publique>"}]` et
-  `pi.roles` avec `pr-reviewer` (PR agent-harness), puis `pi.image` de `pi-release.json` doit pointer sur cette
-  image (PR kube-ops).
+- Release de l'image Pi avec la clé publique du runner : sans elle, `review-job.mjs` s'arrête
+  (`role_envelope_unverifiable`, code 78). La clé va dans `pi.review_keys` =
+  `[{"id": "review-runner-1", "spki": "<clé publique>"}]`, champ lu par `review-job.mjs` seul
+  (`review_keys` de `factory/role-release.json`, agent-harness#152), puis `pi.image` de `pi-release.json` pointe
+  sur cette image (PR kube-ops). Jamais dans `pi.role_keys` : le lanceur Optio exigerait alors une enveloppe
+  signée sur toute tâche Pi, que `dispatch.sh` ne produit pas, et la clé du runner pourrait signer des tâches
+  Optio.
 
-- Admission : le Role du runner peut créer n'importe quel Job dans `factory-review`. Pod Security
-  `restricted` borne les privilèges, mais pas l'image, le ServiceAccount ni les volumes. Avant activation,
-  une ValidatingAdmissionPolicy (ou une règle Kyverno en Deny) limite les Jobs de ce namespace à l'image
-  `pi.image`, au ServiceAccount `review-job`, sans jeton, aux volumes ConfigMap `review-bundle-*` et
-  `emptyDir`, et à la seule variable lue du Secret `factory-review-llm`.
-- Projet Argo : le projet des applications accepte des destinations « * ». L'Application qui portera ce
-  dossier doit vivre dans un projet limité aux namespaces `factory-review` et `factory-review-control`.
+- Admission (livrée au lot 5a) : le Role du runner peut créer n'importe quel Job dans `factory-review`. La
+  ValidatingAdmissionPolicy `factory-review-job-guard` (Deny, `failurePolicy: Fail`, projet `infrastructure`)
+  n'admet qu'un conteneur à l'image `pi.image` et à la commande `review-job.mjs` (sans `args`, `lifecycle` ni
+  sonde), le ServiceAccount `review-job` sans jeton, les volumes ConfigMap `review-bundle-*` et `emptyDir`,
+  et la seule variable lue du Secret `factory-review-llm`. Un changement de `pi.image` la met à jour.
+- Projet Argo (livré au lot 5a) : l'Application vit dans le projet `factory-review`, limité aux namespaces
+  `factory-review` et `factory-review-control`.
 
 ## Gestes du propriétaire pour activer (dans l'ordre)
 
-Aucune PR ne crée de Secret ni n'active rien. Les namespaces n'existent qu'après le premier merge
+Les lots 1 à 4 n'activent ni namespace de revue ni Job. Le lot 4 génère la clé côté Agentgateway ; le Secret de revue dans `factory-review` reste dormant. Les namespaces de revue n'existent qu'après le premier merge
 d'activation : les Secrets se créent donc entre deux merges.
 
 1. **Merger** les PR de l'option B (lots 1 à 4) et la PR d'activation 5a : chemin
@@ -153,16 +177,22 @@ d'activation : les Secrets se créent donc entre deux merges.
    shred -u role-key.pem
    ```
 
-   La clé publique part dans la release de l'image Pi (`compile-optio-manifest.mjs --role-keys`, côté
-   agent-harness, identifiant `review-runner-1`) par une PR agent ; la clé privée n'existe que dans ce
-   Secret.
+   La clé publique part dans la release de l'image Pi (`review_keys` de `factory/role-release.json`,
+   `compile-optio-manifest.mjs --review-keys`, côté agent-harness, identifiant `review-runner-1`) par une PR
+   agent ; la clé privée n'existe que dans ce Secret.
 4. **Clé Agentgateway des revues :** aucun geste manuel. Elle est générée dans le cluster par le lot 4
-   (générateur `llm-factory-review`, comme `optio-pi-key.yaml`) ; geste : merger cette PR.
+   (générateur `llm-factory-review`, comme `optio-pi-key.yaml`). Clé `review-pi` : `text/strong` seul,
+   budget 10 000 000 jetons/24 h, `Block`, aucun modèle payant ; accès entrant depuis `factory-review`
+   seulement. Vagues Argo : générateur -6, ExternalSecret -5, Deployment 0. Le Secret de revue
+   `factory-review-llm` est créé dans le namespace lors de l'activation 5a. Geste : merger cette PR.
 5. **Vérifier**, en lecture seule : les deux Secrets existent dans `factory-review-control` et aucun dans
    `factory-review` hors `factory-review-llm` (`kubectl -n factory-review get secrets` : un seul).
-6. **Merger** la PR d'activation 5b : relecteur ajouté à `reviewers` dans `pi-merge-policy.json`, Secrets
-   montés dans le CronJob, `suspend: false`. `"apply": false` reste en place dans `pi-merge-policy.json`
-   jusqu'à la preuve RUNTIME d'une revue canari ; sa levée est un dernier merge de Paul.
+6. **Merger** la PR 5c : relecteur ajouté à `reviewers` dans `pi-merge-policy.json`, Secrets montés dans le
+   CronJob (clés attendues : `app-id`, `private-key.pem` ; `kid`, `private-key.pem`), `RUNNER_COMMIT` épinglé.
+   Le CronJob reste suspendu. Les Secrets sont créés avant ce merge (sinon le pod ne démarre pas, sans effet).
+7. **Activer** (lot 5d, PR séparée) : `suspend: false` quand les Secrets existent (vérifié à l'étape 5) et
+   qu'un canari de revue a été relu (qualification ci-dessus). `"apply": false` reste en place dans `pi-merge-policy.json` jusqu'à la
+   preuve RUNTIME de ce canari ; sa levée est un dernier merge de Paul.
 
 ## Retour arrière
 

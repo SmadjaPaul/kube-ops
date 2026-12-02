@@ -46,6 +46,8 @@ tests/harness/gpt-researcher-keda-scale-to-zero-contract-test.sh
 tests/harness/longhorn-servicemonitor-contract-test.sh
 tests/harness/longhorn-tier-restore-runbook-test.sh
 tests/harness/fleet-mysql-backup-precheck-test.sh
+# Drill Velero isole (refus d'ecraser la source) et contrat du drill Authentik.
+tests/harness/velero-restore-drill-test.sh
 tests/harness/backup-audit-contract-test.sh
 tests/harness/agentgateway-cost-catalog-test.sh
 tests/harness/invoice-backup-test.sh
@@ -55,6 +57,8 @@ tests/harness/invoice-mysql-drill-version-contract-test.sh
 tests/harness/restic-backup-contract-test.sh
 tests/harness/cnpg-cluster-allowlist-test.sh
 tests/harness/db-storage-tier-guard-test.sh
+# PRD-146 : cartographie des cles Doppler de La Suite, controle de presence, qualification CNPG/Valkey.
+tests/harness/lasuite-secrets-contract-test.sh
 # Gardes d'acces des agents (PLT-633) : la CI joue desormais ces gardes comme la porte
 # locale, une CI verte les prouve.
 tests/agent-guard/kubectl-rw-exec-test.sh
@@ -62,6 +66,9 @@ tests/agent-guard/investigation-read-path-test.sh
 tests/agent-guard/kubectl-ro-session-test.sh
 tests/agent-guard/kubectl-ro-in-cluster-test.sh
 tests/agent-guard/agent-memory-entry-test.sh
+# PLT-693 : le chemin de lecture des agents ne rend aucune valeur d'environnement du
+# namespace optio : la CI joue ce garde-fou comme la porte locale.
+tests/agent-guard/optio-credential-secret-test.sh
 tests/harness/agent-e2e-run-test.sh
 tests/harness/polyfin-backup-coverage-contract-test.sh
 # Le test qui refuse qu'un groupe disparaisse de la liste CI doit lui aussi etre joue par la
@@ -88,3 +95,8 @@ tests/harness/plt-664-alert-noise-contract-test.sh
 # est joue par la CI : la correction du flux refuse par Cilium y est prouvee.
 tests/harness/alloy-otlp-ingress-contract-test.sh
 tests/harness/kro-each-ns-test.sh
+tests/harness/factory-cost-report-test.sh
+
+# PRD-149 : contrat du cablage WOPI Collabora de la base dormante La Suite ; la
+# CI le joue comme la porte locale, une CI verte le prouve.
+tests/harness/lasuite-wopi-contract-test.sh

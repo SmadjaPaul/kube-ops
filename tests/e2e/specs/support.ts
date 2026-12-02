@@ -5,12 +5,23 @@ export const URLs = {
   argocd: process.env.ARGOCD_URL ?? 'https://argocd.smadja.dev',
   openwebui: process.env.OPENWEBUI_URL ?? 'https://chat.smadja.dev',
   homeAssistant: process.env.HOME_ASSISTANT_URL ?? 'https://hassio.smadja.dev',
+  // PRD-149: the La Suite targets are disposable ones, set explicitly by the
+  // runner. Empty by default so no scenario can reach the production host.
+  drive: process.env.DRIVE_URL ?? '',
+  office: process.env.OFFICE_URL ?? '',
 };
 
 export function qaCredentials() {
   const username = process.env.E2E_USERNAME ?? 'e2e-user';
   const password = process.env.E2E_PASSWORD;
   if (!password) throw new Error('E2E_PASSWORD is required');
+  return { username, password };
+}
+
+export function secondaryCredentials() {
+  const username = process.env.E2E_USER_B_USERNAME ?? 'e2e-user-secondary';
+  const password = process.env.E2E_USER_B_PASSWORD;
+  if (!password) throw new Error('E2E_USER_B_PASSWORD is required');
   return { username, password };
 }
 
@@ -21,8 +32,8 @@ export async function attachClassification(testInfo: TestInfo, value: string) {
   });
 }
 
-export async function authenticateAtAuthentik(page: Page) {
-  const { username, password } = qaCredentials();
+export async function authenticateAtAuthentik(page: Page, credentials = qaCredentials()) {
+  const { username, password } = credentials;
 
   const identity = page.locator(
     'input[name="uid"], input[name="username"], input[type="email"], input[type="text"]',
@@ -51,9 +62,9 @@ export async function authenticateAtAuthentik(page: Page) {
   await expect(passwordStage, 'PASSWORD_STAGE_NOT_ADVANCED').toHaveCount(0);
 }
 
-export async function maybeAuthenticateAtAuthentik(page: Page) {
+export async function maybeAuthenticateAtAuthentik(page: Page, credentials = qaCredentials()) {
   if (new URL(page.url()).hostname === new URL(URLs.authentik).hostname) {
-    await authenticateAtAuthentik(page);
+    await authenticateAtAuthentik(page, credentials);
   }
 }
 

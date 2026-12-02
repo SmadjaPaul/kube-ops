@@ -1,0 +1,85 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# Portail de connaissance RHDH communautaire, déploiement définitif (D-2026-12-02-01, PLT-701 ; POC PLT-697).
+# Vue en lecture seule d'Atlas : catalogue, TechDocs, recherche, graphe, MCP. Ni Scaffolder ni provisionnement.
+# Le nom rhdh-poc est gardé : le changer imposerait une nouvelle redirect URI dans le blueprint OIDC (chemin réservé
+# k8s/infrastructure/auth/) et une migration de namespace, sans gain fonctionnel. Chart officiel
+# redhat-developer/rhdh-chart, image quay.io/rhdh-community/rhdh 2.1.0, plugins dynamiques par configuration seule.
+# Base PostgreSQL du chart en emptyDir : tout son contenu se reconstruit depuis Git (Atlas, branche techdocs), donc
+# aucune sauvegarde ; une base pg-shared sauvegarderait un cache. Contrôle post-déploiement : smoke.yaml (PostSync).
+namespace: rhdh-poc
+
+resources:
+  - namespace.yaml
+  - networkpolicy.yaml
+  - http-route.yaml
+  - smoke.yaml
+  - oidc-externalsecret.yaml
+  - github-externalsecret.yaml
+  - rhdh-poc-mcp-token-generated-secret.yaml
+  - rhdh-poc-postgres-generated-secret.yaml
+  - rhdh-poc-session-generated-secret.yaml
+
+helmCharts:
+  - name: redhat-developer-hub
+    repo: https://redhat-developer.github.io/rhdh-chart
+    version: 3.4.21
+    releaseName: rhdh-poc
+    namespace: rhdh-poc
+    includeCRDs: false
+    valuesFile: values.yaml
+
+# Le chart rend des NetworkPolicy standard, un Pod de test Helm et des emptyDir sans taille :
+# remplacés par networkpolicy.yaml (Cilium) et bornés ici (règles k8s/CLAUDE.md).
+patches:
+  - target: {kind: NetworkPolicy}
+    patch: |-
+      $patch: delete
+      apiVersion: networking.k8s.io/v1
+      kind: NetworkPolicy
+      metadata: {name: any}
+  - target: {kind: Pod, name: rhdh-poc-developer-hub-test-connection}
+    patch: |-
+      $patch: delete
+      apiVersion: v1
+      kind: Pod
+      metadata: {name: rhdh-poc-developer-hub-test-connection}
+  - target: {kind: Deployment, name: rhdh-poc-developer-hub}
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: {name: rhdh-poc-developer-hub}
+      spec:
+        template:
+          spec:
+            hostNetwork: false
+            hostPID: false
+            hostIPC: false
+            volumes:
+              - {name: npmcacache, emptyDir: {sizeLimit: 1Gi}}
+              - {name: extensions-catalog, emptyDir: {sizeLimit: 256Mi}}
+              - {name: temp, emptyDir: {sizeLimit: 2Gi}}
+  - target: {kind: StatefulSet, name: rhdh-poc-postgresql}
+    patch: |-
+      apiVersion: apps/v1
+      kind: StatefulSet
+      metadata: {name: rhdh-poc-postgresql}
+      spec:
+        template:
+          spec:
+            hostNetwork: false
+            hostPID: false
+            hostIPC: false
+            volumes:
+              - {name: empty-dir, emptyDir: {sizeLimit: 256Mi}}
+              - {name: dshm, emptyDir: {medium: Memory, sizeLimit: 256Mi}}
+              - {name: data, emptyDir: {sizeLimit: 2Gi}}
+  # Nom neuf du StatefulSet : le premier restait bloqué sur son pod en échec (rollout OrderedReady).
+  # Les Services gardent leur nom (sélection par labels).
+  - target: {kind: StatefulSet, name: rhdh-poc-postgresql}
+    options: {allowNameChange: true}
+    patch: |-
+      - op: replace
+        path: /metadata/name
+        value: rhdh-poc-postgresql-v2

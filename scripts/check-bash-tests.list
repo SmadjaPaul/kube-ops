@@ -41,17 +41,21 @@ tests/harness/authentik-human-users-contract-test.sh
 tests/harness/authentik-friends-contract-test.sh
 tests/harness/d-recovery-contract-test.sh
 tests/agent-guard/agent-operator-identity-test.sh
+tests/agent-guard/agent-operator-view-optio-test.sh
 tests/agent-guard/kubectl-rw-exec-test.sh
 tests/agent-guard/secret-helpers-test.sh
 tests/agent-guard/investigation-read-path-test.sh
 tests/harness/cnpg-cluster-allowlist-test.sh
 tests/harness/db-storage-tier-guard-test.sh
+# PRD-146 : cartographie des cles Doppler de La Suite, controle de presence, qualification CNPG/Valkey.
+tests/harness/lasuite-secrets-contract-test.sh
 tests/harness/velero-node-boot-wait-test.sh
 tests/harness/verify-delivery-test.sh
 tests/harness/agent-e2e-run-test.sh
 tests/agent-guard/kubectl-ro-session-test.sh
 tests/agent-guard/agent-memory-entry-test.sh
 tests/harness/dns-exact-resolver-contract-test.sh
+tests/harness/dns-exact-resolver-routes-test.sh
 tests/harness/app-test-contract-test.sh
 tests/harness/eso-generated-secrets-contract-test.sh
 tests/harness/verify-revision-test.sh
@@ -59,6 +63,9 @@ tests/harness/post-merge-decision-test.sh
 tests/harness/post-merge-verify-test.sh
 tests/harness/post-merge-revert-test.sh
 tests/agent-guard/kubectl-ro-in-cluster-test.sh
+# PLT-693 : la cle OPTIO_CREDENTIAL_SECRET ne doit pas sortir du chemin de lecture des
+# agents (namespace optio) : le test refuse les sorties qui peuvent porter une valeur.
+tests/agent-guard/optio-credential-secret-test.sh
 tests/harness/argo-project-namespaces-contract-test.sh
 tests/harness/argo-app-descriptors-contract-test.sh
 tests/harness/oke-bootstrap-test.sh
@@ -74,6 +81,8 @@ tests/harness/ma-reconcile-test.sh
 tests/harness/ha-agent-mcp-smoke-test.sh
 tests/harness/ha-agent-mcp-smoke-render-test.sh
 tests/harness/ha-restore-drill-test.sh
+# Drill Velero isole (refus d'ecraser la source) et contrat du drill Authentik.
+tests/harness/velero-restore-drill-test.sh
 tests/harness/incident-sentinel-rbac-test.sh
 tests/harness/arc-runners-no-talos-egress-test.sh
 tests/harness/velero-skipped-volumes-alert-test.sh
@@ -132,3 +141,10 @@ tests/harness/plt-664-alert-noise-contract-test.sh
 # Cilium qui selectionne les pods Alloy ; le contrat refuse toute autre source sur 4318.
 tests/harness/alloy-otlp-ingress-contract-test.sh
 tests/harness/kro-each-ns-test.sh
+tests/harness/factory-cost-report-test.sh
+# PRD-148 : cloisonnement multi-utilisateur de l'espace La Suite (OIDC, refus inter-user, routes privees, endpoints admin, NetworkPolicies, limites).
+tests/harness/lasuite-isolation-contract-test.sh
+
+# PRD-149 : contrat du cablage WOPI Collabora de la base dormante La Suite ;
+# la porte locale le joue comme la CI.
+tests/harness/lasuite-wopi-contract-test.sh

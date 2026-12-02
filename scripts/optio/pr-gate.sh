@@ -3,12 +3,18 @@
 #
 # Deux contrôles, sans appel réseau (le workflow fournit les deux fichiers) :
 #   1. toute PR : une description « Part of PLT-n » exige une ligne « Reste : … » ;
-#   2. PR de la factory seulement (auteur homelab-optio-factory[bot] ou branche optio/…) :
-#      périmètre de pr-scope-check.sh (chemins réservés, 400 lignes, 15 fichiers).
-#      Un chemin réservé est un merge réservé à Paul (D-2026-11-30-05) : refusé tant que
-#      la dernière revue de SmadjaPaul n'approuve pas la tête actuelle, PR prête, auto-merge coupé.
-#      Cette approbation ne lève ni la taille du diff, ni le nombre de fichiers.
-# Les autres PR (Renovate, Paul, agents locaux) ne passent que le contrôle 1.
+#   2. périmètre de pr-scope-check.sh (chemins réservés, 400 lignes, 15 fichiers), choisi par
+#      l'AUTEUR (login GitHub, non choisi par l'auteur), jamais par le nom de branche (PLT-580) :
+#      - toute PR dont l'auteur n'est ni SmadjaPaul ni renovate[bot] (factory, autre app,
+#        autre compte), et toute branche optio/… : périmètre appliqué. Un chemin réservé est un
+#        merge réservé à Paul (D-2026-11-30-05) : refusé tant que la dernière revue de SmadjaPaul
+#        n'approuve pas la tête actuelle, PR prête, auto-merge coupé. Cette approbation ne lève
+#        ni la taille du diff, ni le nombre de fichiers.
+#      - auteur SmadjaPaul (Paul et les agents locaux, même compte) : GitHub interdit à l'auteur
+#        d'approuver sa PR, le refus serait sans issue. Le périmètre est jugé et chaque écart
+#        sort en avertissement (::warning), sans refus. Fermer ce cas demande une identité
+#        distincte pour les agents locaux (choix du propriétaire).
+#      - renovate[bot] : contrôle 1 seulement.
 #
 # Usage : bash scripts/optio/pr-gate.sh --pull <fichier> --files <fichier> [--reviews <fichier>]
 #                                       [--head-sha <sha>]
@@ -20,9 +26,10 @@
 # Codes de retour : 0 admise, 1 refusée (une ligne « FAIL: … » par raison), 2 usage ou entrée invalide.
 set -euo pipefail
 
-readonly FACTORY_AUTHOR='homelab-optio-factory[bot]'
 readonly FACTORY_BRANCH_PREFIX='optio/'
 readonly OWNER_LOGIN='SmadjaPaul'
+# Seule app exemptée du périmètre : ses PR ne font que monter des versions.
+readonly RENOVATE_AUTHOR='renovate[bot]'
 # Les deux lignes de refus de pr-scope-check.sh qui désignent un chemin réservé.
 readonly RESERVED_LINE='^FAIL: (chemin|fichier) réservé '
 
@@ -92,7 +99,8 @@ if grep -qiE 'part of[[:space:]:*_]+\[?(PLT|PRD)-[0-9]+' "$work/body" &&
   status=1
 fi
 
-if [ "$author" = "$FACTORY_AUTHOR" ] || [[ "$branch" == "$FACTORY_BRANCH_PREFIX"* ]]; then
+# Périmètre de pr-scope-check.sh dans "$work/scope" ; code de retour 0 dans le périmètre, 1 hors.
+judge_scope() {
   # Un renommage compte aussi l'ancien chemin : sortir un fichier d'un chemin réservé reste réservé.
   jq -e 'if type == "array" and length > 0 then
       [ .[]
@@ -100,8 +108,38 @@ if [ "$author" = "$FACTORY_AUTHOR" ] || [[ "$branch" == "$FACTORY_BRANCH_PREFIX"
           (select(.previous_filename != null) | {path: .previous_filename, additions: 0, deletions: 0}) ]
     else error("files: non-empty array expected") end' "$files_file" >"$work/files.json" ||
     die "files: unreadable list"
-  rc=0
+  local rc=0
   bash "$(dirname "${BASH_SOURCE[0]}")/pr-scope-check.sh" --files "$work/files.json" >"$work/scope" || rc=$?
+  case "$rc" in
+    0 | 1) return "$rc" ;;
+    *) die "pr-scope-check failed (rc=$rc)" ;;
+  esac
+}
+
+if [[ "$branch" == "$FACTORY_BRANCH_PREFIX"* ]]; then
+  scope_mode=enforced
+elif [ "$author" = "$OWNER_LOGIN" ]; then
+  scope_mode=advisory
+elif [ "$author" = "$RENOVATE_AUTHOR" ]; then
+  scope_mode=none
+else
+  scope_mode=enforced
+fi
+
+if [ "$scope_mode" = advisory ]; then
+  # Un avertissement ne refuse jamais : une liste vide (PR sans fichier) n'est pas une erreur ici.
+  if jq -e 'type == "array" and length == 0' "$files_file" >/dev/null 2>&1; then
+    echo "périmètre (auteur $OWNER_LOGIN, avertissement seul) : aucun fichier"
+  elif judge_scope; then
+    echo "périmètre (auteur $OWNER_LOGIN, avertissement seul) : OK"
+  else
+    # Même compte pour Paul et les agents locaux : aucune approbation possible, donc aucun refus.
+    sed -E 's/^FAIL: /::warning title=pr-scope-check::hors périmètre (merge réservé à Paul, aucun agent ne merge) : /' "$work/scope"
+    echo "périmètre (auteur $OWNER_LOGIN) : hors périmètre, avertissement seul ; merge réservé à Paul"
+  fi
+elif [ "$scope_mode" = enforced ]; then
+  rc=0
+  judge_scope || rc=$?
   case "$rc" in
     0) echo "périmètre factory : OK" ;;
     1)
@@ -127,10 +165,9 @@ if [ "$author" = "$FACTORY_AUTHOR" ] || [[ "$branch" == "$FACTORY_BRANCH_PREFIX"
         if grep -vE "$RESERVED_LINE" "$work/scope"; then status=1; fi
       fi
       ;;
-    *) die "pr-scope-check failed (rc=$rc)" ;;
   esac
 else
-  echo "périmètre : PR hors factory, non applicable"
+  echo "périmètre : PR $RENOVATE_AUTHOR, non applicable"
 fi
 
 [ "$status" -eq 0 ] && echo "OK"

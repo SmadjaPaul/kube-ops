@@ -19,3 +19,5 @@ resources:
   - sparkyfitness
   - pg-shared-restore-drill
   - pg-shared-oke-drill
+  # PLT-697: POC RHDH communautaire, jetable (retrait par PR dédiée).
+  - rhdh-poc

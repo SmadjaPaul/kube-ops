@@ -27,7 +27,7 @@ decide() {
   cases=$((cases + 1))
 }
 
-# CronJob : suspendu, jeton projeté explicite et court, aucun Secret, image Pi de la release, ndots:1.
+# CronJob : suspendu, jeton projeté explicite et court, deux Secrets en lecture seule (conteneur runner seul), image Pi de la release, ndots:1.
 kustomize build "$repo_root/k8s/optional/factory-review" | yq -o=json eval-all '[.]' - |
   jq '[.[] | select(.kind == "CronJob")]' >"$tmp/cj.json"
 pod='.[0].spec.jobTemplate.spec.template.spec'
@@ -35,7 +35,12 @@ image=$(jq -r '.pi.image' "$release")
 for check in '.[0].spec.suspend == true' '.[0].metadata.namespace == "factory-review-control"' \
   "$pod.serviceAccountName == \"review-runner\" and $pod.automountServiceAccountToken == false" \
   "[$pod.volumes[] | select(.projected) | .projected.sources[] | select(.serviceAccountToken) | .serviceAccountToken.expirationSeconds] == [3600]" \
-  "[$pod.volumes[] | keys[] | select(. != \"name\")] | all(IN(\"projected\", \"emptyDir\"))" \
+  "[$pod.volumes[] | keys[] | select(. != \"name\")] | all(IN(\"projected\", \"emptyDir\", \"secret\"))" \
+  "[$pod.volumes[] | select(.secret) | .secret.secretName] | sort == [\"factory-review-github-app\", \"factory-review-role-key\"]" \
+  "[$pod.volumes[] | select(.secret) | .secret.defaultMode] == [288, 288]" \
+  "[$pod.containers[0].volumeMounts[] | select(.mountPath | startswith(\"/var/run/secrets/factory-review/\")) | [.mountPath, .readOnly]] | sort == [[\"/var/run/secrets/factory-review/github-app\", true], [\"/var/run/secrets/factory-review/kubernetes\", true], [\"/var/run/secrets/factory-review/role-key\", true]]" \
+  "[$pod.initContainers[0].volumeMounts[].mountPath] | all(startswith(\"/var/run/secrets\") | not)" \
+  "[$pod.initContainers[0].env[] | select(.name == \"RUNNER_COMMIT\") | .value] == [\"113fe7052fbaabfc4ef4ed3f590663a5abad7c2f\"]" \
   "[$pod.volumes[] | select(.projected) | .projected.sources[] | keys[0]] | all(IN(\"serviceAccountToken\", \"configMap\"))" \
   "[$pod.containers[], $pod.initContainers[] | .image] | all(. == \"$image\")" \
   "$pod.dnsConfig.options == [{\"name\": \"ndots\", \"value\": \"1\"}]" \
@@ -49,9 +54,13 @@ for check in '.[0].spec.suspend == true' '.[0].metadata.namespace == "factory-re
   jq -e "$check" "$tmp/cj.json" >/dev/null || fail "case=cronjob check=$check"
   cases=$((cases + 1))
 done
-# `run` n'est pas câblé : échec fermé, code 3.
-rc=0; node "$runner" run >/dev/null 2>&1 || rc=$?
-[ "$rc" -eq 3 ] || fail "case=run-not-wired rc=$rc"; cases=$((cases + 1))
+# `run` sans Secret monté : échec fermé, code 3, raison nommée (aucune valeur).
+rc=0; FACTORY_REVIEW_SECRET_ROOT="$tmp/no-secrets" node "$runner" run >"$tmp/out" 2>"$tmp/err" || rc=$?
+[ "$rc" -eq 3 ] || fail "case=run-no-secret rc=$rc"
+grep -q 'MISSING_SECRET' "$tmp/err" || fail "case=run-no-secret-reason"; cases=$((cases + 1))
+# `run` enchaîné avec des entrées-sorties factices : publication seulement après preuve, refus sinon.
+cycle=$(node "$repo_root/tests/harness/review-runner-cycle.mjs" "$repo_root") || fail "case=cycle $cycle"
+case "$cycle" in REVIEW_RUNNER_CYCLE=PASS*) cases=$((cases + 26)) ;; *) fail "case=cycle out=$cycle" ;; esac
 
 # 1. plan.
 H=1111111111111111111111111111111111111111

@@ -19,8 +19,10 @@
 # requête GET /api/tasks?limit=200, aucun jeton dans la sortie ni dans la ligne
 # de commande, en-têtes présents) ; par ticket (PLT-637 : tableaux par ticket
 # et par type d'agent, tentatives en échec comprises) ; requêtes au modèle
-# (journal de chaque tâche) ; erreur d'API ; jq 1.6 ; le dépôt n'est pas
-# modifié par le test.
+# (journal de chaque tâche) ; bilan hebdomadaire (PLT-642 : échecs par cause,
+# tickets clos sur preuve, tickets revenus, une cause récurrente donne un seul
+# ticket, une revue réussie n'est pas un blocage) ; erreur d'API ; jq 1.6 ;
+# le dépôt n'est pas modifié par le test.
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -520,7 +522,106 @@ expect_rc 0 requests-local
 expect_contains "| PLT-637 | #2220 (merged) | claude-code | 2 | 1 | inconnu | 1350 | \$0.471 |" requests-local
 cases=$((cases + 1))
 
-# --- 15. le script n'écrit pas dans le dépôt ----------------------------------
+# --- 15. bilan hebdomadaire (PLT-642) -----------------------------------------
+
+run_report --weekly --input "$fixture_dir/tasks-weekly.json" --hours 1000000
+expect_rc 0 weekly
+expect_contains "# Bilan hebdomadaire Optio — 1000000 h" weekly
+expect_contains "- Tâches : 13" weekly
+expect_contains "- Blocages : 12" weekly
+expect_contains "- Tickets clos sur preuve : 1" weekly
+expect_contains "- Tickets sans preuve de merge : 9" weekly
+expect_contains "- Tickets revenus : 2" weekly
+# Les causes, dans un ordre fixe : le premier motif qui correspond gagne.
+expect_contains "| quota | 2 | PLT-641 | non |" weekly
+expect_contains "| budget de requêtes | 1 | PLT-646 | non |" weekly
+# Un délai d'attente du pod reste une panne de pod, même quand le motif dit
+# « connection refused ».
+expect_contains "| pod en panne | 3 | PLT-640, PLT-644 | oui |" weekly
+expect_contains "| outil absent | 1 | PLT-643 | non |" weekly
+expect_contains "| agent arrêté sans PR | 1 | PLT-648 | non |" weekly
+expect_contains "| accès refusé | 1 | PLT-645 | non |" weekly
+# Une PR dont les checks échouent et une PR en conflit sont des PR bloquées.
+expect_contains "| PR bloquée | 2 | PLT-642, PLT-649 | non |" weekly
+expect_contains "| non classée | 1 | PLT-647 | non |" weekly
+# Une cause récurrente donne un seul ticket.
+expect_contains "Une cause récurrente donne un seul ticket" weekly
+expect_contains "- Causes récurrentes : 1 (un seul ticket)" weekly
+# Un ticket clos sur preuve : la PR mergée fait preuve.
+expect_contains "- PLT-640 (#2230)" weekly
+# Un ticket revenu : une réussite puis un échec, ou une reprise.
+expect_contains "## Tickets revenus" weekly
+expect_contains "- PLT-640 (#2230) — 2 tâches, motif : agent_crashed" weekly
+expect_contains "- PLT-641 — 2 tâches, motif : 429 Too Many Requests" weekly
+# Le motif publié s'arrête avant la sortie brute de l'agent.
+expect_contains "- PLT-647 — non classée — échec inattendu du runner" weekly
+expect_missing "Agent stderr" weekly
+expect_missing "sortie brute de l'agent" weekly
+cases=$((cases + 1))
+
+# La période par défaut du bilan hebdomadaire est une semaine.
+run_report --weekly --input "$fixture_dir/tasks-weekly.json"
+expect_rc 0 weekly-default
+expect_contains "# Bilan hebdomadaire Optio — 168 h" weekly-default
+# Le bilan hebdomadaire ne se mélange pas au rapport par tâche.
+expect_missing "## Tâches" weekly-default
+expect_missing "## Needs attention" weekly-default
+cases=$((cases + 1))
+
+# Les options du rapport par ticket ne font pas partie du bilan hebdomadaire.
+run_report --weekly --by-ticket --input "$fixture_dir/tasks-weekly.json"
+expect_rc 2 weekly-with-by-ticket
+cases=$((cases + 1))
+
+# Une revue, une correction ou une vérification réussie n'ouvre pas de PR :
+# elle n'est ni un blocage ni un motif de ticket revenu
+# (scripts/optio/triage.py:no_pr_expected).
+# Une revue qui échoue pour un autre motif reste un blocage : le motif décide.
+cat >"$tmp/revue.json" <<'JSON'
+[{"id": "r-0", "title": "[PLT-900] Une tâche réussie", "state": "completed",
+  "ticketExternalId": "PLT-900", "updatedAt": "2026-11-28T10:00:00.000Z"},
+ {"id": "r-4", "title": "[REVUE PR-2224 1]", "state": "needs_attention", "ticketExternalId": "PLT-903", "errorMessage": "429 Too Many Requests", "updatedAt": "2026-11-29T13:00:00.000Z"},
+ {"id": "r-1", "title": "[REVUE PR-2223 4a7a5a56]", "state": "needs_attention",
+  "ticketExternalId": "PLT-900", "errorMessage": "needs_attention, did not open a pull request",
+  "updatedAt": "2026-11-29T10:00:00.000Z"},
+ {"id": "r-2", "title": "[CORRIGE PR-2223 1]", "state": "needs_attention",
+  "ticketExternalId": "PLT-901", "errorMessage": "needs_attention, did not open a pull request",
+  "updatedAt": "2026-11-29T11:00:00.000Z"},
+ {"id": "r-3", "title": "[PLT-902] vérification RUNTIME", "state": "needs_attention",
+  "ticketExternalId": "PLT-902", "errorMessage": "needs_attention, did not open a pull request",
+  "updatedAt": "2026-11-29T12:00:00.000Z"}]
+JSON
+
+run_report --weekly --input "$tmp/revue.json" --hours 1000000
+expect_rc 0 weekly-revue
+expect_contains "- Tâches : 5" weekly-revue
+expect_contains "- Blocages : 1" weekly-revue
+expect_contains "| quota | 1 | PLT-903 | non |" weekly-revue
+expect_contains "- Tickets revenus : 0" weekly-revue
+expect_missing "agent arrêté sans PR" weekly-revue
+cases=$((cases + 1))
+
+# Un bilan vide : aucune section ne ment sur une absence.
+run_report --weekly --input "$fixture_dir/tasks-empty.json"
+expect_rc 0 weekly-empty
+expect_contains "- Tâches : 0" weekly-empty
+expect_contains "Aucun blocage sur la période." weekly-empty
+expect_contains "Aucun ticket clos sur preuve." weekly-empty
+expect_contains "Aucun ticket revenu." weekly-empty
+cases=$((cases + 1))
+
+# Le même bilan avec jq 1.6.
+RC=0
+PATH="$jq16_bin:$PATH" bash "$script" --weekly --input "$fixture_dir/tasks-weekly.json" \
+  --hours 1000000 >"$tmp/out" 2>"$tmp/err" || RC=$?
+[[ "$RC" == "0" ]] || fail "reason=unexpected_rc case=jq16-weekly got=$RC err=$(tr '\n' ' ' <"$tmp/err")"
+expect_contains "| quota | 2 | PLT-641 | non |" jq16-weekly
+expect_contains "- Tâches : 13" jq16-weekly
+# La reprise « (tentative N) » est lue de la même façon par jq 1.6.
+expect_contains "- Tickets revenus : 2" jq16-weekly
+cases=$((cases + 1))
+
+# --- 16. le script n'écrit pas dans le dépôt ----------------------------------
 
 snapshot_after="$(repo_snapshot)"
 if [[ "$snapshot_after" != "$snapshot_before" ]]; then

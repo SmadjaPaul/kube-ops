@@ -4,9 +4,12 @@ kind: Kustomization
 resources:
   - namespace.yaml
   - databases.yaml
+  - backup.yaml
+  - valkey.yaml
   - secrets.yaml
   - apps.yaml
   - office-app.yaml
   - office-secret.yaml
   - routes.yaml
-  # office-route.yaml intentionally excluded: /cool/adminws and metrics need authenticated denial.
+  - networkpolicy.yaml
+  - office-route.yaml

@@ -76,7 +76,22 @@ verify_agent() {
   can no patch deployments -n immich
   can no patch deployments --subresource=scale -n media
   can no impersonate users
-  can yes get deployments --all-namespaces
+  # PLT-693 : view par namespace (RoleBindings générés par Kyverno), optio exclu :
+  # plus de lecture cluster-wide des ressources namespacées de `view`.
+  can yes get deployments -n media
+  can yes get pods -n kube-system
+  can no list pods --all-namespaces
+  can no get pods -n optio
+  can no get statefulsets.apps -n optio
+  can no get controllerrevisions.apps -n optio
+  # Couverture : chaque namespace actif lu par scripts/kro-each-ns.sh a view (sinon il
+  # échoue en nommant le namespace) ; optio, kube-public et kube-node-lease n'en ont pas.
+  for ns in $(kubectl --request-timeout=15s get namespaces -o jsonpath='{range .items[?(@.status.phase=="Active")]}{.metadata.name}{" "}{end}' 2>/dev/null); do
+    case "$ns" in
+      optio|kube-public|kube-node-lease) can no list pods -n "$ns" ;;
+      *) can yes list pods -n "$ns" ;;
+    esac
+  done
   for ns in $admitted; do
     can yes patch deployments -n "$ns"
   done
@@ -174,7 +189,7 @@ check_obj() {
 check_obj serviceaccount/$SA -n $NS
 check_obj clusterrole/agent-operator-cluster-read
 check_obj clusterrole/agent-operator-workload
-check_obj clusterrolebinding/agent-operator-view
+check_obj generatingpolicies.policies.kyverno.io/agent-operator-view-per-namespace
 check_obj clusterrolebinding/agent-operator-cluster-read
 check_obj validatingadmissionpolicy/agent-operator-guard
 check_obj validatingadmissionpolicybinding/agent-operator-guard

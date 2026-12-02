@@ -10,8 +10,8 @@
 #   2. PR : ouverte, prête, non mergée, base attendue, branche optio/… du dépôt lui-même,
 #      auteur parmi les identités de worker, tête égale à --head-sha si donné ;
 #   3. conflits : mergeable == true et mergeable_state == "clean" (« unknown » : refus) ;
-#   4. checks : chaque check requis par les règles de la base, au succès sur la tête, émis par
-#      l'App attendue ; aucun check de la tête en cours ou en échec ; liste complète ;
+#   4. checks : chaque check requis (règles de la base et required_checks de la politique), au succès
+#      sur la tête, émis par l'App attendue ; aucun check de la tête en cours ou en échec ; liste complète ;
 #   5. périmètre : pr-scope-check.sh au vert ; chemin réservé = merge réservé à Paul, jamais
 #      fait par ce script, même approuvé ;
 #   6. verdict indépendant : la dernière revue décisive d'un relecteur autorisé est APPROVED
@@ -107,6 +107,8 @@ jq -e '
   and (.merge_method | IN("merge", "squash", "rebase"))
   and (.workers | logins and length > 0) and (.reviewers | logins) and (.scope_repos | logins)
   and (.apply | type == "boolean")
+  and ((.required_checks // {}) | type == "object" and all(.[]; type == "array" and length > 0
+       and all(.[]; (.context | type == "string" and length > 0) and (.integration_id | type == "number"))))
   and ([.reviewers[] | ascii_downcase] - [.workers[] | ascii_downcase] | length) == (.reviewers | length)
 ' "$policy" >/dev/null || die "invalid merge policy (reviewers must be disjoint from workers): $policy"
 
@@ -181,11 +183,14 @@ jq -r --slurpfile p "$policy" --arg repo "$repo" --arg want "$want_head" '
 ' "$pull" >"$work/pull.tsv" || die "pull: unreadable"
 while IFS=$'\t' read -r code detail; do refuse "$code" "$detail"; done <"$work/pull.tsv"
 
-# 4. Checks requis et checks de la tête.
-jq -r --arg head "$head" --slurpfile rules "$rules" '
-  [$rules[0][] | select(.type == "required_status_checks") | .parameters.required_status_checks[]?] as $req
+# 4. Checks requis et checks de la tête. Requis = règles de la base, plus les checks déclarés dans la
+# politique pour ce dépôt : un dépôt privé sans protection serveur (API des règles en 403, l'appelant
+# passe « [] ») n'a que cette liste (risque accepté, D-2026-12-01-01). Aucun des deux : refus.
+jq -r --arg head "$head" --arg name "$repo_name" --slurpfile rules "$rules" --slurpfile pol "$policy" '
+  ([$rules[0][] | select(.type == "required_status_checks") | .parameters.required_status_checks[]?]
+   + (($pol[0].required_checks // {})[$name | ascii_downcase] // [])) as $req
   | [.check_runs[] | select(.head_sha == $head)] as $runs
-  | (if ($req | length) == 0 then "no_required_checks\taucun check requis lu dans les règles : refus" else empty end),
+  | (if ($req | length) == 0 then "no_required_checks\taucun check requis dans les règles ni dans la politique : refus" else empty end),
     ($req[] as $q
      | [$runs[] | select(.name == $q.context
                          and ($q.integration_id == null or .app.id == $q.integration_id))]

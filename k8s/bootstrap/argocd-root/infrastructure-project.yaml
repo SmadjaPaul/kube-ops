@@ -59,6 +59,9 @@ spec:
       server: https://kubernetes.default.svc
     - namespace: home-assistant
       server: https://kubernetes.default.svc
+    # PLT-683: Role/RoleBinding agent-operator-cronjob-run du Job manuel du relecteur Pi (agent-operator, cronjob-run.tsv).
+    - namespace: factory-review-control
+      server: https://kubernetes.default.svc
     # PRD-76: permanent HA restore-drill island (k8s/infrastructure/controllers/velero-ha-restore-drill).
     - namespace: home-assistant-restore-test
       server: https://kubernetes.default.svc
@@ -102,6 +105,8 @@ spec:
     - namespace: arc-runners
       server: https://kubernetes.default.svc
     - namespace: arc-runners-website
+      server: https://kubernetes.default.svc
+    - namespace: arc-runners-atlas
       server: https://kubernetes.default.svc
     - namespace: arc-runners-agent-harness
       server: https://kubernetes.default.svc

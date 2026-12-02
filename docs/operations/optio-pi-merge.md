@@ -3,10 +3,23 @@
 `scripts/optio/pi-merge.sh` décide du merge d'une PR de la factory sans modèle. Il ne lit que des fichiers
 fournis par l'appelant et refuse au moindre doute. Sans `--apply`, il n'écrit rien. Deux verrous le gardent
 inerte : `scripts/optio/pi-merge-policy.json` ne déclare aucun relecteur (`no_independent_reviewer`) et porte
-`"apply": false` (`apply_disabled`, tant que l'isolation des revues n'est pas prouvée). Aucun appelant
-n'existe encore : `dispatch.sh` ne l'appelle pas.
+`"apply": false` (`apply_disabled`, tant que l'isolation des revues n'est pas prouvée). `dispatch.sh` l'appelle
+en essai seulement (voir « Appelant »).
 
 Tests : `tests/harness/optio-pi-merge-test.sh` (hors réseau, joué par `v1-contract`).
+
+## Appelant : `dispatch.sh`, essai seul (PLT-676)
+
+`plan_pi_merges` n'agit que pour une entrée du registre `--pi-merge-registry FILE` (un document JSON, tableau
+d'entrées) : `{repo, pr, head, base_sha, review_task_id, envelope_sha256, envelope_nonce, expires_at}`, tous
+les champs obligatoires, produit par le runner du relecteur. Fichier invalide : aucune décision, erreur comptée.
+Sans coupe-circuit évalué à ce passage, ou sans `pi-merge.sh` à côté de `dispatch.sh` (aucun repli réseau),
+aucune décision. Sont ignorées : entrée expirée, dépôt hors `pi.admit`, `head` différent de `pulls/N.head.sha`. Un dépôt suspendu
+par le coupe-circuit reçoit `refuse` (`breaker_suspended`) sans lecture GitHub. Les lectures (pulls, fichiers,
+revues, check-runs, règles, arbre non tronqué) utilisent `TRIAGE_GITHUB_READ_TOKEN` (alias
+`GITHUB_READ_TOKEN`, format validé, en-tête dans un fichier, jamais en argument ; sans jeton valide l'appel est
+sauté et le journal l'indique). `rules/branches` : un 403 dont le message dit « Upgrade to GitHub Pro » donne `[]`, toute autre erreur arrête l'entrée.
+L'appel n'ajoute jamais `--apply` ; les décisions sortent dans le champ `pi_merge` du compte rendu.
 
 ## Conditions vérifiées
 
@@ -16,10 +29,10 @@ Tests : `tests/harness/optio-pi-merge-test.sh` (hors réseau, joué par `v1-cont
 | PR ouverte, prête, non mergée, base `main`, branche `optio/…` du dépôt, auteur parmi `workers` | `draft`, `fork`, `not_factory_author`… |
 | Tête de l'API égale à `--head-sha` | `head_moved` |
 | `mergeable == true` et `mergeable_state == "clean"` ; `unknown` refusé | `not_mergeable`, `not_clean` |
-| Chaque check requis par `rules/branches/main` au succès sur la tête, émis par l'App attendue | `check_missing`, `check_not_green` |
+| Chaque check requis (`rules/branches/main` et `required_checks` de la politique) au succès sur la tête, émis par l'App attendue | `check_missing`, `check_not_green` |
 | Aucun check de la tête en cours ou en échec ; liste complète (`total_count`) | `check_pending`, `check_failed` |
 | `pr-scope-check.sh` au vert, liste complète (`changed_files`) | `out_of_scope` ; chemin réservé : `owner_reserved` |
-| Dépôt dans `scope_repos` (la liste de chemins réservés est celle de kube-ops) | `scope_unknown` |
+| Dépôt dans `scope_repos` (la liste de chemins réservés est celle de kube-ops ; agent-harness reste borné par la liste « documentation seule ») | `scope_unknown` |
 | Aucun « mandat » (sans casse) dans le titre, la description ou un nom de fichier | `owner_reserved` |
 | Première version : **documentation seule**. Chaque chemin (ancien chemin d'un renommage et fichiers supprimés compris, sans casse) est `docs/**.md` hors `docs/operations/optio-*` et `docs/decisions*` (jamais `website/` : MDX et Markdown du site sont compilés en JavaScript au build) ; jamais un segment caché, une consigne d'agent ou « mandat ». Tout `k8s/**` revient à Paul : un nom de fichier ne dit pas ce qu'un manifeste contient (ClusterRoleBinding, `argocd-app.yaml` d'un autre projet, route, suppression de volume). L'élargissement à `k8s/**` demandera un contrôle du rendu (objets et champs), pas une liste de noms | `owner_reserved` |
 | Chaque fichier présent à la tête est un fichier ordinaire non exécutable (`100644`) dans l'arbre Git de la tête (`--tree`, non tronqué) : lien symbolique, sous-module ou exécutable refusés | `file_mode` |
@@ -42,9 +55,17 @@ règles de `main` s'appliquent au merge.
 
 Ce que le script ne vérifie pas : la qualité du verdict (le relecteur peut se tromper) ; qu'un autre compte
 écrive dans le dépôt entre la décision et le merge (le `sha` borne seulement la tête) ; un garde-fou d'agent
-hors des chemins réservés listés (d'où `scope_repos` limité à kube-ops) ; la complétude des revues (l'appelant
+hors des chemins réservés listés (d'où `scope_repos` limité à kube-ops et agent-harness) ; la complétude des revues (l'appelant
 lit toutes les pages ; fichiers et checks sont contrôlés par `changed_files` et `total_count`). Chaque fichier
 d'entrée doit contenir exactement un document JSON.
+
+## Dépôt privé sans protection serveur
+
+`rules/branches/main` rend 403 sur un dépôt privé sans GitHub Pro (agent-harness, lu le 01/12). L'appelant
+passe alors `[]`, et seulement pour ce 403 précis ; toute autre erreur de lecture arrête le passage. Les checks
+requis viennent de `required_checks` de la politique, chacun lié à son App (`integration_id`). Un dépôt sans
+règle ni liste déclarée est refusé (`no_required_checks`). Le jeton d'un worker peut toujours merger sans ce
+script : risque accepté, non validé (D-2026-12-01-01, PLT-694).
 
 ## Contrat partagé avec agent-harness
 

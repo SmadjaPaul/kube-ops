@@ -1,0 +1,51 @@
+# PLT-676 (option B, lot 4): Agentgateway key of the Pi review Jobs (namespace of the review pods,
+# docs/operations/optio-review-job.md), generated inside the cluster like optio-pi-key.yaml
+# (D-2026-11-20-04, class T4: disposable, not backed up). Never in Doppler, never in Git; nobody
+# handles the value.
+# Source named after the consumer namespace (store k8s-agentgateway, prefix `llm-`, eso-k8s-store-guard).
+#   - the gateway reads it through `envFrom` (resources.yaml) and checks it in config.yaml
+#     (strict, metadata name `review-pi`, allowedModels text/strong only, budget 10 000 000 tokens / 24 h,
+#     Block): no paid model, so no USD budget and no share of the 10 EUR PAYG ceiling;
+#   - the copy in the review namespace is the ExternalSecret of k8s/optional/ (dormant until lot 5): the
+#     key exists here before any consumer does, and nothing reads it while the namespace is absent.
+# Argo waves: the generator (-6) before the ExternalSecret (-5) that resolves it, both before the
+# Deployment (0) whose envFrom needs the Secret.
+# Revert: remove this file, its line in kustomization.yaml, the key block in config.yaml, the envFrom
+# entry, the Role line and the ingress rule (Secret is orphaned, delete by hand).
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata:
+  name: llm-factory-review
+  namespace: agentgateway
+  annotations:
+    argocd.argoproj.io/sync-wave: "-6"
+spec:
+  length: 48
+  digits: 10
+  symbols: 0
+  allowRepeat: true
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: llm-factory-review
+  namespace: agentgateway
+  annotations:
+    kube-ops.io/secret-class: T4
+    kube-ops.io/not-data-key: "bearer token of an internal LLM consumer, encrypts no persisted data"
+    argocd.argoproj.io/sync-wave: "-5"
+spec:
+  refreshPolicy: CreatedOnce
+  target:
+    name: llm-factory-review
+    creationPolicy: Orphan
+    template:
+      engineVersion: v2
+      data:
+        FACTORY_REVIEW_AGENTGATEWAY_KEY: "{{ .password }}"
+  dataFrom:
+    - sourceRef:
+        generatorRef:
+          apiVersion: generators.external-secrets.io/v1alpha1
+          kind: Password
+          name: llm-factory-review
