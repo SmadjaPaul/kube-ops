@@ -1,0 +1,111 @@
+# PLT-701: contrôle post-déploiement du portail (ancien prober du POC PLT-697). Job PostSync : Argo le lance après
+# chaque sync, une fois RHDH Healthy ; un FAIL fait échouer l'opération de sync (visible dans Argo et dans
+# post-merge-verify). Lecture seule : le Job lit le jeton MCP en tant que pod et ne l'affiche jamais.
+# Preuves : kubectl-ro logs -n rhdh-poc job/rhdh-poc-smoke (lignes PASS/FAIL puis SMOKE=PASS|FAIL).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: rhdh-poc-smoke
+  namespace: rhdh-poc
+data:
+  smoke.sh: |
+    #!/bin/sh
+    B=http://rhdh-poc-developer-hub:7007
+    M=$B/api/mcp-actions/v1
+    A="Authorization: Bearer $MCP_TOKEN"
+    J="Content-Type: application/json"
+    S="Accept: application/json, text/event-stream"
+    fail=0
+    ok() { echo "PASS $1"; }
+    ko() { echo "FAIL $1"; fail=1; }
+    code() { curl -s -o /dev/null --max-time 30 -w '%{http_code}' "$@"; }
+    rpc() { printf '{"jsonrpc":"2.0","id":%s,"method":"%s","params":%s}' "$1" "$2" "$3"; }
+    mcp() { curl -s --max-time 60 -X POST -H "$A" -H "$J" -H "$S" "$M" -d "$1"; }
+    count() { echo "$FACETS" | grep -o "\"value\":\"$1\",\"count\":[0-9]*" | grep -o '[0-9]*$' | head -1; }
+    # RHDH prêt, puis ingestion complète d'Atlas (premier démarrage : plusieurs minutes), au plus 15 minutes.
+    i=0
+    until [ "$(code $B/.backstage/health/v1/readiness)" = 200 ] || [ $i -ge 90 ]; do i=$((i + 1)); sleep 10; done
+    i=0
+    while :; do
+      FACETS=$(curl -s --max-time 30 -H "$A" "$B/api/catalog/entity-facets?facet=spec.type")
+      [ -n "$(count decision)" ] && [ -n "$(count mcp-server)" ] && [ -n "$(count capability)" ] && break
+      [ $i -ge 90 ] && break
+      i=$((i + 1)); sleep 10
+    done
+    echo "facettes spec.type : $(echo "$FACETS" | head -c 600)"
+    for t in capability decision skill ai-agent mcp-server; do
+      n=$(count $t); [ "${n:-0}" -gt 0 ] && ok "S01 catalogue $t=$n" || ko "S01 catalogue $t absent"
+    done
+    n=$(curl -s --max-time 30 -H "$A" "$B/api/catalog/entities/by-name/component/default/atlas" | grep -c '"name":"atlas"')
+    [ "$n" -gt 0 ] && ok "S02 Component atlas" || ko "S02 Component atlas absent"
+    c=$(code -H "$A" "$B/api/techdocs/static/docs/default/component/atlas/index.html")
+    [ "$c" = 200 ] && ok "S03 TechDocs atlas index.html 200" || ko "S03 TechDocs atlas index.html $c"
+    c=$(code -X POST -H "$J" -H "$S" "$M" -d "$(rpc 1 tools/list '{}')")
+    [ "$c" = 401 ] && ok "S04 MCP sans jeton 401" || ko "S04 MCP sans jeton $c"
+    L=$(mcp "$(rpc 2 tools/list '{}')")
+    Q=$(echo "$L" | grep -o '"name":"[^"]*query-catalog-entities"' | head -1 | cut -d'"' -f4)
+    R=$(echo "$L" | grep -o '"name":"[^"]*retrieve-techdocs-content"' | head -1 | cut -d'"' -f4)
+    [ -n "$Q" ] && [ -n "$R" ] && ok "S05 MCP tools/list ($Q, $R)" || ko "S05 MCP outils absents"
+    out=$(mcp "$(rpc 3 tools/call "{\"name\":\"$Q\",\"arguments\":{\"kind\":\"Resource\",\"type\":\"decision\"}}")")
+    echo "$out" | grep -q 'd-20' && ok "S06 MCP $Q décisions" || ko "S06 MCP $Q sans décision : $(echo "$out" | head -c 300)"
+    out=$(mcp "$(rpc 4 tools/call "{\"name\":\"$R\",\"arguments\":{\"entityRef\":\"component:default/atlas\"}}")")
+    echo "$out" | grep -qi 'atlas' && ok "S07 MCP $R atlas" || ko "S07 MCP $R : $(echo "$out" | head -c 300)"
+    c=$(code -H "$A" "$B/api/scaffolder/v2/actions")
+    [ "$c" = 401 ] || [ "$c" = 403 ] || [ "$c" = 404 ] && ok "S08 scaffolder refusé au jeton agent ($c)" || ko "S08 scaffolder $c"
+    c=$(code "$B/api/catalog/entities?limit=1")
+    [ "$c" = 401 ] && ok "S09 catalogue sans jeton 401" || ko "S09 catalogue sans jeton $c"
+    r=$(curl -s -o /dev/null --max-time 30 -w '%{http_code} %{redirect_url}' "$B/api/auth/oidc/start?env=production&scope=openid")
+    case "$r" in
+      "302 https://auth.smadja.dev/application/o/authorize/?"*client_id=backstage*) ok "S10 OIDC 302 vers Authentik client_id=backstage" ;;
+      *) ko "S10 OIDC : $(echo "$r" | sed 's/[?&]state=[^&]*//; s/[?&]nonce=[^&]*//' | head -c 200)" ;;
+    esac
+    echo "Locations (erreurs de refresh) : $(curl -s --max-time 30 -H "$A" "$B/api/catalog/entities?filter=kind=location&fields=metadata.name,status" | head -c 800)"
+    [ $fail = 0 ] && echo SMOKE=PASS || echo SMOKE=FAIL
+    exit $fail
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: rhdh-poc-smoke
+  namespace: rhdh-poc
+  labels: {app.kubernetes.io/name: rhdh-poc-smoke}
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 2400
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: rhdh-poc-smoke}
+    spec:
+      restartPolicy: Never
+      hostNetwork: false
+      hostPID: false
+      hostIPC: false
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 100
+        runAsGroup: 101
+        fsGroup: 101
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: smoke
+          image: quay.io/curl/curl:8.17.0@sha256:f6710cb71617689b9e3522bde531a1a59f3d39e848be4cb450c9f87c5d15c3a5
+          command: ["sh", "/smoke/smoke.sh"]
+          envFrom:
+            - secretRef: {name: rhdh-poc-mcp-token}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          resources:
+            requests: {cpu: 10m, memory: 16Mi}
+            limits: {cpu: "1", memory: 64Mi}
+          volumeMounts:
+            - {name: smoke, mountPath: /smoke, readOnly: true}
+      volumes:
+        - name: smoke
+          configMap: {name: rhdh-poc-smoke}

@@ -1,4 +1,4 @@
-# PLT-697: entrées fermées par défaut ; sorties libres (OCI quay.io/ghcr.io, GitHub, Authentik).
+# PLT-697, PLT-701: entrées fermées par défaut ; sorties libres (OCI quay.io/ghcr.io, GitHub, Authentik).
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata: {name: rhdh-poc-backend, namespace: rhdh-poc}
@@ -10,7 +10,7 @@ spec:
       toPorts:
         - ports: [{protocol: TCP, port: "7007"}]
     - fromEndpoints:
-        - matchLabels: {app.kubernetes.io/name: rhdh-poc-prober}
+        - matchLabels: {app.kubernetes.io/name: rhdh-poc-smoke}
       toPorts:
         - ports: [{protocol: TCP, port: "7007"}]
     - fromEndpoints:
@@ -31,9 +31,9 @@ spec:
 ---
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
-metadata: {name: rhdh-poc-prober, namespace: rhdh-poc}
+metadata: {name: rhdh-poc-smoke, namespace: rhdh-poc}
 spec:
-  endpointSelector: {matchLabels: {app.kubernetes.io/name: rhdh-poc-prober}}
+  endpointSelector: {matchLabels: {app.kubernetes.io/name: rhdh-poc-smoke}}
   ingress:
     - fromEndpoints:
-        - matchLabels: {app.kubernetes.io/name: rhdh-poc-prober}
+        - matchLabels: {app.kubernetes.io/name: rhdh-poc-smoke}
