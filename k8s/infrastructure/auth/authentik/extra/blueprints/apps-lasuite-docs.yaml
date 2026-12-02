@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://goauthentik.io/blueprints/schema.json
-# STAGED / NOT IMPORTED into active Authentik. Callback follows La Suite
-# django-lasuite oidc_login URLs. Verify real redirect in browser before import.
+# PRD-52 : importe dans Authentik. Callback django-lasuite (oidc_login). Le secret vient du Secret
+# optionnel authentik-blueprint-lasuite-docs (cle Doppler APP_LASUITE_DOCS_OIDC_CLIENT_SECRET).
 version: 1
 metadata:
   name: Apps - La Suite Docs
