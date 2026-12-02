@@ -99,7 +99,9 @@ dynamicPlugins:
       enabled: true
 
 deploymentAnnotations:
-  secret.reloader.stakater.com/reload: "rhdh-poc-mcp-token,rhdh-poc-postgres,rhdh-poc-session,rhdh-poc-oidc"
+  # Reloader redémarre le pod quand un de ces Secrets change. Il ignore une création (reloadOnCreate:
+  # false) : un Secret optionnel apparu après le démarrage n'est lu qu'au déploiement suivant.
+  secret.reloader.stakater.com/reload: "rhdh-poc-mcp-token,rhdh-poc-postgres,rhdh-poc-session,rhdh-poc-oidc,rhdh-poc-github"
 
 # Démarrage avec installation des plugins : jusqu'à 10 minutes avant d'être tué.
 startupProbe:
@@ -124,6 +126,9 @@ extraEnvFrom:
       name: rhdh-poc-session
   - secretRef:
       name: rhdh-poc-oidc
+      optional: true
+  - secretRef:
+      name: rhdh-poc-github
       optional: true
 
 extraVolumes:
@@ -231,12 +236,18 @@ appConfig:
               - resolver: emailLocalPartMatchingUserEntityName
                 dangerouslyAllowSignInWithoutUserInCatalog: true
   signInPage: oidc
+  integrations:
+    github:
+      - host: github.com
+        # Jeton en lecture seule de Secret rhdh-poc-github (optionnel). Variable absente : clé omise,
+        # accès anonyme, seule la Location Atlas (dépôt privé) échoue.
+        token: ${GITHUB_TOKEN}
   catalog:
     rules:
       - allow: [Component, System, API, Resource, Location, Domain, Group, User, Template, AiResource]
     locations:
-      # Source unique : Atlas (catalogue généré, PLT-696). Lecture d'un dépôt privé : exige un jeton
-      # GitHub en lecture (même prérequis pour Backstage communautaire en cluster), non fourni ici.
+      # Source unique : Atlas (catalogue généré, PLT-696). Dépôt privé : lu avec le jeton de
+      # integrations.github (Secret rhdh-poc-github).
       - type: url
         target: https://github.com/SmadjaPaul/Atlas/blob/main/catalog-info.yaml
       # Fixture du POC (3 entités) : vérifie le mécanisme sans jeton GitHub. Retirée avec le POC.
