@@ -1,0 +1,66 @@
+# PRD-152 : CiliumNetworkPolicy du namespace miniflux (default deny ingress et egress).
+# Ingress : la Gateway interne (Cilium Gateway API, identite ingress) et le noeud (sondes kubelet).
+# Egress : DNS, PostgreSQL (base miniflux de pg-shared-homelab, PRD-150), Authentik (VIP de la
+# Gateway interne + serveur Authentik) et HTTPS public pour la lecture des flux ; les plages
+# privees, de liaison locale et CGNAT restent refusees (SSRF vers le LAN ou le cluster).
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: { name: miniflux-app, namespace: miniflux }
+spec:
+  endpointSelector:
+    matchLabels: { app.kubernetes.io/name: miniflux }
+  ingress:
+    - fromEntities: [host, remote-node, ingress]
+      toPorts:
+        - ports:
+            - { protocol: TCP, port: "8080" }
+  egress:
+    # DNS du cluster.
+    - toEndpoints:
+        - matchLabels: { k8s:io.kubernetes.pod.namespace: kube-system, k8s:k8s-app: kube-dns }
+      toPorts:
+        - ports:
+            - { protocol: UDP, port: "53" }
+            - { protocol: TCP, port: "53" }
+          rules:
+            dns:
+              - matchPattern: "*"
+    # PostgreSQL : base miniflux du cluster partage (PRD-150).
+    - toEndpoints:
+        - matchLabels: { k8s:io.kubernetes.pod.namespace: databases, cnpg.io/cluster: pg-shared-homelab }
+      toPorts:
+        - ports:
+            - { protocol: TCP, port: "5432" }
+    # OIDC : auth.smadja.dev resout sur le VIP de la Gateway interne (10.0.20.192) et le routage
+    # interne aboutit au serveur Authentik (pattern librechat/bookorbit).
+    - toCIDRSet:
+        - cidr: 10.0.20.192/32
+      toPorts:
+        - ports:
+            - { protocol: TCP, port: "443" }
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: auth
+            app.kubernetes.io/name: authentik
+      toPorts:
+        - ports:
+            - { protocol: TCP, port: "9000" }
+    - toFQDNs:
+        - matchName: auth.smadja.dev
+      toPorts:
+        - ports:
+            - { protocol: TCP, port: "443" }
+    # Lecture des flux : HTTPS public seulement. Les plages privees, de liaison locale, CGNAT et
+    # multicast restent refusees : un flux ne peut pas viser le LAN, le cluster ou un link-local.
+    - toCIDRSet:
+        - cidr: 0.0.0.0/0
+          except:
+            - 10.0.0.0/8
+            - 100.64.0.0/10
+            - 169.254.0.0/16
+            - 172.16.0.0/12
+            - 192.168.0.0/16
+            - 224.0.0.0/4
+      toPorts:
+        - ports:
+            - { protocol: TCP, port: "443" }
