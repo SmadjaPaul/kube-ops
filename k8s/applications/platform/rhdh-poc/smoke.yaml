@@ -49,7 +49,9 @@ data:
     out=$(mcp "$(rpc 3 tools/call "{\"name\":\"$Q\",\"arguments\":{\"kind\":\"Resource\",\"type\":\"decision\"}}")")
     echo "$out" | grep -q 'd-20' && ok "S06 MCP $Q décisions" || ko "S06 MCP $Q sans décision : $(echo "$out" | head -c 300)"
     out=$(mcp "$(rpc 4 tools/call "{\"name\":\"$R\",\"arguments\":{\"entityRef\":\"component:default/atlas\"}}")")
-    echo "$out" | grep -qi 'atlas' && ok "S07 MCP $R atlas" || ko "S07 MCP $R : $(echo "$out" | head -c 300)"
+    # Le message d'erreur cite aussi « atlas » : refus explicite de not found et de isError.
+    if echo "$out" | grep -qi 'not found\|"isError":true'; then ko "S07 MCP $R : $(echo "$out" | head -c 300)"
+    elif echo "$out" | grep -qi 'atlas'; then ok "S07 MCP $R atlas"; else ko "S07 MCP $R : $(echo "$out" | head -c 300)"; fi
     c=$(code -H "$A" "$B/api/scaffolder/v2/actions")
     [ "$c" = 401 ] || [ "$c" = 403 ] || [ "$c" = 404 ] && ok "S08 scaffolder refusé au jeton agent ($c)" || ko "S08 scaffolder $c"
     c=$(code "$B/api/catalog/entities?limit=1")
