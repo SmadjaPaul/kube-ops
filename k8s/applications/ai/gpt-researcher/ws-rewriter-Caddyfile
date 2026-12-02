@@ -12,9 +12,9 @@
   handle /api/ws* {
     uri strip_prefix /api
     reverse_proxy gpt-researcher-backend:8000 {
-      # PLT-654 : le backend dort a zero ; le relais attend son reveil au lieu de
+      # PLT-704 : le backend met 5 a 6 min a etre pret (mesure) ; 420s = marge. Il dort a zero ; le relais attend son reveil au lieu de
       # repondre 502 (le proxy KEDA ne fait qu'annoncer la requete au scaler).
-      lb_try_duration 120s
+      lb_try_duration 420s
       lb_try_interval 1s
       transport http {
         compression off
@@ -28,7 +28,7 @@
   handle /api/outputs* {
     uri strip_prefix /api
     reverse_proxy gpt-researcher-backend:8000 {
-      lb_try_duration 120s
+      lb_try_duration 420s
       lb_try_interval 1s
       header_up X-Forwarded-For {http.request.remote.host}
       header_up X-Forwarded-Proto https
@@ -38,7 +38,7 @@
 
   # Forward all other requests unchanged (e.g. /api/reports has /api in backend route)
   reverse_proxy gpt-researcher-backend:8000 {
-    lb_try_duration 120s
+    lb_try_duration 420s
     lb_try_interval 1s
     header_up X-Forwarded-For {http.request.remote.host}
     header_up X-Forwarded-Proto https
