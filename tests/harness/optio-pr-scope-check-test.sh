@@ -7,7 +7,7 @@
 # un dossier temporaire, puis vérifie le code de retour et les raisons affichées.
 #
 # Cas couverts : PR documentaire acceptée ; un fichier sous chacun de deux préfixes
-# réservés ; fichier de type rbac ; diff trop gros ; trop de fichiers ; limites
+# réservés ; store de secrets ; diff trop gros ; trop de fichiers ; limites
 # atteintes exactement ; seuils personnalisés ; usage invalide ; sortie stable ; liste
 # des chemins réservés alignée sur la consigne REVUE de docs/operations/optio-intake.md.
 #
@@ -96,13 +96,31 @@ expect_out "OK" doc-pr
 expect_no_out "FAIL" doc-pr
 cases=$((cases + 1))
 
-# 1 bis. Les garde-fous de la factory sont réservés (MANDAT 42, point 3).
-for guard in scripts/optio/pr-gate.sh scripts/optio/dispatch.sh docs/operations/optio-intake.md \
-  tests/harness/optio-pr-gate-test.sh tests/fixtures/optio-select/x.json .claude/settings.json .optio/setup.sh \
-  k8s/applications/platform/optio/networkpolicy.yaml; do
+# 1 bis. Les garde-fous d'agents restent réservés (MANDAT 42, point 3 ; verrou étroit PLT-609).
+for guard in scripts/optio/pr-gate.sh scripts/optio/pr-scope-check.sh scripts/optio/pi-merge.sh \
+  scripts/optio/pi-merge-policy.json scripts/optio/pi-release.json scripts/optio/pi-breaker.sh \
+  scripts/optio/pi-breaker-policy.json scripts/optio/pi-breaker-lifts.json scripts/optio/review-verdict-check.mjs \
+  scripts/optio/role-envelope.mjs .claude/settings.json .claude/settings.local.json \
+  k8s/applications/platform/optio/networkpolicy.yaml k8s/infrastructure/security/optio-agents/pi-image.yaml \
+  k8s/infrastructure/security/agent-operator/scope.tsv k8s/bootstrap/argocd-root/x.yaml \
+  k8s/infrastructure/auth/authentik/values.yaml k8s/infrastructure/controllers/external-secrets/x.yaml; do
   run_case "guard-${guard##*/}" "[{\"path\":\"$guard\",\"additions\":1,\"deletions\":0}]"
   expect_rc 1 "guard-${guard##*/}"
   expect_out "chemin réservé" "guard-${guard##*/}"
+  cases=$((cases + 1))
+done
+
+# 1 ter. Verrou étroit (PLT-609) : chemins réservés avant le 02/12, désormais libres.
+for open_path in scripts/optio/dispatch.sh scripts/optio/triage.py docs/operations/optio-intake.md \
+  tests/harness/optio-pr-gate-test.sh tests/fixtures/optio-select/x.json .optio/setup.sh .claude/skills/x/SKILL.md \
+  .justfile scripts/plan/x.sh AGENTS.md CLAUDE.md CODEOWNERS policy/baseline.tsv policies/x.yaml \
+  golden-paths/x.md docs/decisions.md k8s/clusters/oracle-a1/x.yaml k8s/charts/platform-app/values.yaml \
+  k8s/infrastructure/security/kyverno/x.yaml k8s/infrastructure/network/x.yaml \
+  k8s/infrastructure/controllers/argocd/x.yaml k8s/applications/platform/example/rbac.yaml \
+  k8s/applications/platform/example/rolebindings.yaml k8s/applications/ai/opencode/policy-exception.yaml; do
+  run_case "open-${open_path//\//-}" "[{\"path\":\"$open_path\",\"additions\":1,\"deletions\":0}]"
+  expect_rc 0 "open-${open_path//\//-}"
+  expect_out "OK" "open-${open_path//\//-}"
   cases=$((cases + 1))
 done
 
@@ -116,22 +134,22 @@ expect_out ".github/" reserved-github
 expect_out ".github/workflows/v1-contract.yaml" reserved-github
 cases=$((cases + 1))
 
-# 3. Un fichier sous un autre préfixe réservé (k8s/infrastructure/security/) : refus.
-run_case reserved-security '[
-  {"path":"k8s/infrastructure/security/agent-operator/scope.tsv","additions":2,"deletions":1}
+# 3. Un fichier sous un autre préfixe réservé (k8s/infrastructure/auth/) : refus.
+run_case reserved-auth '[
+  {"path":"k8s/infrastructure/auth/authentik/values.yaml","additions":2,"deletions":1}
 ]'
-expect_rc 1 reserved-security
-expect_out "k8s/infrastructure/security/" reserved-security
-expect_out "k8s/infrastructure/security/agent-operator/scope.tsv" reserved-security
+expect_rc 1 reserved-auth
+expect_out "k8s/infrastructure/auth/" reserved-auth
+expect_out "k8s/infrastructure/auth/authentik/values.yaml" reserved-auth
 cases=$((cases + 1))
 
-# 4. Fichier de type rbac hors préfixe réservé : refus par le motif de nom.
-run_case rbac-file '[
-  {"path":"k8s/applications/platform/example/rbac.yaml","additions":6,"deletions":0}
+# 4. Store de secrets hors préfixe réservé : refus par le motif de nom.
+run_case secretstore-anywhere '[
+  {"path":"k8s/applications/platform/example/cluster-secret-store.yaml","additions":6,"deletions":0}
 ]'
-expect_rc 1 rbac-file
-expect_out "rbac" rbac-file
-expect_out "k8s/applications/platform/example/rbac.yaml" rbac-file
+expect_rc 1 secretstore-anywhere
+expect_out "secret-store" secretstore-anywhere
+expect_out "k8s/applications/platform/example/cluster-secret-store.yaml" secretstore-anywhere
 cases=$((cases + 1))
 
 # 5. Diff trop gros : 450 lignes pour un maximum de 400.
@@ -170,27 +188,21 @@ expect_out "trop de fichiers" custom-limits
 cases=$((cases + 1))
 
 # 9. Les autres entrées de la liste réservée : nom de fichier exact, motif et
-#    catégories rbac, role, rolebinding, store de secrets, exception de politique.
-run_case reserved-exact '[{"path":".justfile","additions":1,"deletions":0}]'
+#    catégorie store de secrets.
+run_case reserved-exact '[{"path":"scripts/optio/pi-release.json","additions":1,"deletions":0}]'
 expect_rc 1 reserved-exact
-expect_out ".justfile" reserved-exact
-run_case reserved-glob '[{"path":"docs/decisions.md","additions":1,"deletions":0}]'
+expect_out "scripts/optio/pi-release.json" reserved-exact
+run_case reserved-glob '[{"path":".claude/settings.local.json","additions":1,"deletions":0}]'
 expect_rc 1 reserved-glob
-expect_out "docs/decisions*" reserved-glob
-run_case role-file '[{"path":"k8s/applications/platform/example/rolebindings.yaml","additions":1,"deletions":0}]'
-expect_rc 1 role-file
-expect_out "role" role-file
+expect_out ".claude/settings*" reserved-glob
 run_case secretstore-file '[{"path":"k8s/applications/platform/example/secretstore.yaml","additions":1,"deletions":0}]'
 expect_rc 1 secretstore-file
 expect_out "secretstore" secretstore-file
-run_case policy-exception-file '[{"path":"k8s/applications/ai/opencode/policy-exception.yaml","additions":1,"deletions":0}]'
-expect_rc 1 policy-exception-file
-expect_out "policy-exception" policy-exception-file
-cases=$((cases + 5))
+cases=$((cases + 3))
 
 # 10. Un nom de fichier qui contient un mot réservé sans être un manifest Kubernetes
 #     n'est pas refusé : la catégorie porte sur les objets, pas sur la prose.
-run_case not-a-manifest '[{"path":"docs/operations/secrets-drill-d1-pg-shared-role.md","additions":1,"deletions":0}]'
+run_case not-a-manifest '[{"path":"docs/operations/secretstore-drill.md","additions":1,"deletions":0}]'
 expect_rc 0 not-a-manifest
 expect_out "OK" not-a-manifest
 cases=$((cases + 1))
@@ -227,7 +239,7 @@ expect_usage empty-path --files "$tmp/empty-path.json"
 cases=$((cases + 7))
 
 # 13. Sortie stable : deux exécutions donnent le même octet.
-run_case stable '[{"path":"k8s/infrastructure/security/x.yaml","additions":3,"deletions":0}]'
+run_case stable '[{"path":"k8s/infrastructure/auth/x.yaml","additions":3,"deletions":0}]'
 first_rc=$RC
 bash "$script" --files "$tmp/stable/files.json" >"$tmp/stable/out2" 2>/dev/null || true
 cmp -s "$tmp/stable/out" "$tmp/stable/out2" || fail "reason=unstable_output case=stable"
@@ -240,7 +252,7 @@ cases=$((cases + 1))
 reserved_block="$(awk '
   index($0, "(.github/") && !started { started = 1 }
   started { print }
-  started && index($0, "exception file)") { exit }
+  started && index($0, "secret store file)") { exit }
 ' "$intake")"
 [[ -n "$reserved_block" ]] ||
   fail "reason=consigne_list_not_found file=docs/operations/optio-intake.md"
@@ -264,7 +276,7 @@ correction_list="$(awk '
   /^ *Consigne CORRECTION :/ { section = 1 }
   section && index($0, "(.github/") { started = 1 }
   started { print }
-  started && index($0, "exception file)") { exit }
+  started && index($0, "secret store file)") { exit }
 ' "$intake" | tr '\n' ' ' | tr -s ' ')"
 correction_paths="$(printf '%s' "${correction_list%%any *}" | tr ',' '\n' |
   sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | sed '1s/^(//' | grep -v '^$' || true)"
@@ -273,11 +285,9 @@ if ! diff -u <(printf '%s\n' "$correction_paths" | sort) <(printf '%s\n' "$scrip
   cat "$tmp/reserved.diff" >&2
   fail "reason=correction_list_out_of_sync file=docs/operations/optio-intake.md"
 fi
-for keyword in rbac role rolebinding 'secret store' 'policy exception'; do
-  grep -Fq -- "$keyword" <<<"$tail_part" ||
-    fail "reason=consigne_category_missing keyword=$keyword"
-done
-for pattern in rbac role secretstore secret-store policy-exception; do
+grep -Fq -- 'secret store' <<<"$tail_part" ||
+  fail "reason=consigne_category_missing keyword=secret store"
+for pattern in secretstore secret-store; do
   grep -Fq -- "'$pattern'" "$script" ||
     fail "reason=reserved_file_pattern_missing pattern=$pattern"
 done

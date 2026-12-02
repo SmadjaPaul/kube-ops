@@ -71,11 +71,17 @@ réservé reste un merge réservé à Paul, quel que soit le découpage.
 
 ### Chemin réservé : merge réservé à Paul (D-2026-11-30-05, MANDAT 42 point 1)
 
-La tâche ouvre la PR, écrit « Merge réservé à Paul : … » dans la description et la laisse en brouillon. Les
-garde-fous de la factory (`scripts/optio/`, `docs/operations/optio-*`, leurs tests et fixtures), `.claude/`, `.optio/`
-et la politique réseau des pods d'agent (`k8s/applications/platform/optio/networkpolicy.yaml`) sont des chemins
-réservés. Un autre garde-fou d'agent ou un `MANDAT` hors de ces chemins n'est retenu que par les consignes (brouillon,
-revue qui ne merge pas) : le check ne le détecte pas.
+La tâche ouvre la PR, écrit « Merge réservé à Paul : … » dans la description et la laisse en brouillon.
+Verrou étroit (PLT-609, décision de Paul du 02/12/2026) : seuls restent réservés `.github/`, `k8s/bootstrap/`,
+`k8s/infrastructure/auth/`, les secrets (`k8s/infrastructure/controllers/external-secrets/` et tout manifeste de store
+de secrets) et les garde-fous d'agents : porte de merge et liste réservée (`pr-gate.sh`, `pr-scope-check.sh`),
+politiques de merge, d'admission et de disjoncteur (`pi-merge*`, `pi-release.json`, `pi-breaker*`), verdict de revue et
+enveloppe de rôle, `.claude/settings*`, `k8s/infrastructure/security/optio-agents/`,
+`k8s/infrastructure/security/agent-operator/` et la politique réseau des pods d'agent. La liste exacte est
+`RESERVED_PATHS` de `scripts/optio/pr-scope-check.sh`. Les autres chemins (dont le reste de `scripts/optio/`,
+`docs/operations/optio-*`, `.optio/`, `AGENTS.md`, RBAC, Kyverno, réseau) suivent la revue ordinaire, qui bloque
+toujours un affaiblissement d'un contrôle de sécurité ou d'une politique réseau. Un `MANDAT` reste réservé à Paul par
+les consignes : le check ne le détecte pas.
 Un brouillon n'est jamais relu et une PR refusée par ce seul check ne reçoit ni revue ni correction. Gestes de Paul :
 
 1. relire le diff, puis **Approve** sur la tête actuelle ;

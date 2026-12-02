@@ -91,7 +91,7 @@ fcheck() { check "$1" "$2" "$3" "$bot" optio/task-1 "${6:-}" "$4" "$5" "${7:-}";
 fcheck reserved-no-review 1 "$held" "$reserved" '[]'
 fcheck reserved-approved 0 'tête approuvée par SmadjaPaul' "$reserved" "$ok"
 fcheck reserved-renamed-approved 0 'tête approuvée par SmadjaPaul' "$renamed" "$ok"
-fcheck reserved-file-approved 0 'réservé approuvé' '[{"filename":"k8s/a/rbac.yaml","additions":1,"deletions":0}]' "$ok"
+fcheck reserved-file-approved 0 'réservé approuvé' '[{"filename":"k8s/a/secretstore.yaml","additions":1,"deletions":0}]' "$ok"
 fcheck reserved-old-head 1 "$held" "$reserved" "[$(review $owner APPROVED head-1)]"
 fcheck reserved-bot-approval 1 "$held" "$reserved" "[$(review "$bot" APPROVED head-2)]"
 fcheck reserved-other-approval 1 "$held" "$reserved" "[$(review someone APPROVED head-2)]"
@@ -149,10 +149,17 @@ job job-reviews-down-other 1 "$held" someone claude/x "$reserved" head-2
 job job-reviews-down-factory-ok 0 'périmètre factory : OK' "$bot" optio/task-1 "$small" head-2
 job job-reviews-down-reserved 1 "$held" "$bot" optio/task-1 "$reserved" head-2
 
-for guard in scripts/optio/pr-gate.sh scripts/optio/dispatch.sh docs/operations/optio-intake.md \
-  tests/harness/optio-pr-gate-test.sh tests/fixtures/optio-select/x.json .claude/settings.json .optio/setup.sh \
-  k8s/applications/platform/optio/networkpolicy.yaml; do
+# PLT-609 (verrou étroit) : garde-fous d'agents toujours réservés sans approbation.
+for guard in scripts/optio/pr-gate.sh scripts/optio/pr-scope-check.sh scripts/optio/pi-merge-policy.json \
+  .claude/settings.json k8s/applications/platform/optio/networkpolicy.yaml \
+  k8s/infrastructure/security/optio-agents/pi-image.yaml k8s/bootstrap/argocd-root/x.yaml \
+  k8s/infrastructure/auth/x.yaml; do
   fcheck "guard-${guard##*/}" 1 "$held" "[{\"filename\":\"$guard\",\"additions\":1,\"deletions\":0}]" '[]'
+done
+# PLT-609 : chemins ordinaires, réservés avant le 02/12, libres sans approbation.
+for open_path in scripts/optio/dispatch.sh docs/operations/optio-intake.md tests/harness/optio-pr-gate-test.sh \
+  .optio/setup.sh AGENTS.md k8s/infrastructure/security/kyverno/x.yaml k8s/a/rbac.yaml; do
+  fcheck "open-${open_path##*/}" 0 'périmètre factory : OK' "[{\"filename\":\"$open_path\",\"additions\":1,\"deletions\":0}]" '[]'
 done
 
 no_rest='sans ligne « Reste :'
