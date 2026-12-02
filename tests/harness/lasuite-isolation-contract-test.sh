@@ -1,0 +1,128 @@
+#!/usr/bin/env bash
+# PRD-148 : cloisonnement multi-utilisateur de l'espace La Suite (Docs, Drive,
+# Office). Les manifests doivent couvrir, sans deploiement de production :
+#   - OIDC Authentik multi-utilisateur (une identite stable par personne) ;
+#   - refus inter-user (acces et invitations des API externes) ;
+#   - routes privees (Gateway interne seule) ;
+#   - protection des endpoints admin (console admin, adminws, metriques) ;
+#   - NetworkPolicies Cilium (default deny puis flux declares) ;
+#   - limites CPU/RAM/stockage.
+# Niveau de preuve : STATIC. Aucun cluster n'est appele.
+set -euo pipefail
+# Les chemins de valeurs contiennent [ ] : pas de globbing.
+set -f
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/k8s/optional/lasuite"
+apps="$root/apps.yaml"
+fail() {
+  echo "LASUITE_ISOLATION=FAIL: $*" >&2
+  exit 1
+}
+command -v yq >/dev/null || fail "yq (v4) requis"
+# Valeur YAML presente : la sortie de yq ne contient ni "null" ni le
+# separateur de document.
+val() {
+  yq -r "$1" "$2" | grep -v -e '^null$' -e '^---$' | head -1 || true
+}
+
+# ---------------------------------------------------------------- OIDC Authentik
+# Une personne = une identite stable (sub hashe) et un acces par groupe.
+# Un secret par client, jamais en clair dans Git.
+for app in docs drive; do
+  bp="$root/authentik-$app.staged.yaml"
+  [ -f "$bp" ] || fail "blueprint $app absent"
+  grep -Fq 'sub_mode: hashed_user_id' "$bp" || fail "$app : sub_mode hashed_user_id (identite stable par personne)"
+  grep -Fq 'client_type: confidential' "$bp" || fail "$app : client confidentiel"
+  grep -Fq 'grant_types: [authorization_code]' "$bp" || fail "$app : authorization_code"
+  grep -Fq 'policy_engine_mode: any' "$bp" || fail "$app : politique d'acces par groupe"
+  grep -Fq 'group: !Find [authentik_core.group, [name, "family"]]' "$bp" || fail "$app : acces limite a family"
+  grep -Fq 'group: !Find [authentik_core.group, [name, "authentik-admins"]]' "$bp" || fail "$app : acces authentik-admins"
+  grep -Fq 'client_secret: !Env ' "$bp" || fail "$app : secret du client depuis l'environnement"
+  [ "$(grep -c 'client_secret:' "$bp")" = 1 ] || fail "$app : un seul client_secret"
+  grep -Fq 'matching_mode: strict' "$bp" || fail "$app : redirect URI strict"
+  if grep -Eq 'url: .*\*' "$bp"; then fail "$app : redirect URI joker"; fi
+done
+
+# --------------------------------------------------------------- refus inter-user
+[ "$(grep -c 'OIDC_CREATE_USER: "true"' "$apps")" = 2 ] || fail "OIDC_CREATE_USER : un compte local par personne, sur chaque application"
+grep -Fq '"document_access":{"enabled":false' "$apps" || fail "Docs : acces d'un tiers aux documents refuse"
+grep -Fq '"document_invitation":{"enabled":false' "$apps" || fail "Docs : invitation d'un tiers refusee"
+grep -Fq '"item_access":{"enabled":false' "$apps" || fail "Drive : acces d'un tiers aux items refuse"
+grep -Fq '"item_invitation":{"enabled":false' "$apps" || fail "Drive : invitation d'un tiers refusee"
+grep -Fq '"users":{"enabled":true,"actions":["get_me"]' "$apps" || fail "API users : get_me seul"
+grep -Fq 'INVITATION_VALIDITY_DURATION: "3600"' "$apps" || fail "invitation valable une heure"
+
+# ------------------------------------------------------- routes privees, admin
+for f in "$root/routes.yaml" "$root/office-route.yaml"; do
+  parents=$(yq -r '.spec.parentRefs[] | (.namespace // "") + "/" + .name' "$f" | grep -v -e '^---$' -e '^null$' | sort -u | tr '\n' ' ')
+  [ "$parents" = "gateway/internal " ] || fail "$f : Gateway interne seule (vu : $parents)"
+done
+office="$root/office-route.yaml"
+grep -Fq 'lasuite-deny' "$office" || fail "route office : chemins admin vers le service de refus"
+grep -Fq '/cool/adminws/' "$office" || fail "route office : websocket d'administration refuse"
+grep -Fq '/cool/getMetrics' "$office" || fail "route office : metriques refusees"
+grep -Fq '/browser/dist/admin/' "$office" || fail "route office : console d'administration refusee"
+if grep -Eq 'value: /$' "$office"; then fail "route office : pas de catch-all"; fi
+grep -Fq 'value: /hosting/' "$office" || fail "route office : decouverte WOPI routee"
+grep -Fq 'value: /browser/' "$office" || fail "route office : edition routee"
+# Le service de refus n'a aucun endpoint : la Gateway repond 503, Collabora
+# n'est jamais sollicite sur les chemins d'administration.
+deny=$(val 'select(.kind == "Service" and .metadata.name == "lasuite-deny") | .spec.selector' "$office")
+[ -z "$deny" ] || fail "route office : le service de refus a des endpoints"
+# Seuls les chemins WOPI atteignent Collabora, les chemins d'administration sont
+# refuses par une regle placee avant eux.
+allowed=$(yq -r ea '[.spec.rules[] | select(.backendRefs[0].name == "personal-office") | .matches[].path.value] | .[]' "$office" | grep -v -e '^null$' -e '^---$' | sort -u | tr '\n' ' ')
+[ "$allowed" = "/browser/ /cool/ /hosting/ " ] || fail "route office : chemins servis par Collabora : $allowed"
+refused=$(yq -r ea '[.spec.rules[] | select(.backendRefs[0].name == "lasuite-deny") | .matches[].path.value] | .[]' "$office" | grep -v -e '^null$' -e '^---$' | sort -u | tr '\n' ' ')
+[ "$refused" = "/browser/dist/admin/ /cool/adminws/ /cool/getMetrics " ] || fail "route office : chemins refuses : $refused"
+first=$(yq -r ea '[.spec.rules[] | .backendRefs[0].name] | .[0]' "$office" | grep -v -e '^null$' -e '^---$' | head -1)
+[ "$first" = "lasuite-deny" ] || fail "route office : la regle de refus doit passer avant les chemins WOPI"
+
+# ------------------------------------------------------------------ NetworkPolicy
+netpol="$root/networkpolicy.yaml"
+[ -f "$netpol" ] || fail "networkpolicy.yaml absent"
+if grep -Fq 'kind: NetworkPolicy' "$netpol"; then fail "jamais de NetworkPolicy standard"; fi
+grep -Fq 'kind: CiliumNetworkPolicy' "$netpol" || fail "CiliumNetworkPolicy v2"
+grep -Fq 'name: lasuite-default-deny' "$netpol" || fail "default deny du namespace absent"
+if grep -Eq 'toEntities: *\[world\]|toCIDR: ' "$netpol"; then fail "egress vers le monde interdit"; fi
+# Les seuls reseaux autorises en sortie : la VIP de la Gateway interne et le
+# port Redis, dont l'adresse (REDIS_URL) n'est pas dans Git.
+cidrs=$(yq -r ea '[.spec.egress[]? | select(.toCIDRSet) | .toCIDRSet[].cidr] | .[]' "$netpol" | grep -v -e '^null$' -e '^---$' | sort -u | tr '\n' ' ')
+[ "$cidrs" = "10.0.0.0/8 10.0.20.192/32 " ] || fail "CIDRSet hors allowlist : $cidrs"
+redis=$(yq -r ea '[.spec.egress[]? | select(.toCIDRSet) | select(.toCIDRSet[0].cidr == "10.0.0.0/8") | .toPorts[].ports[].port] | .[]' "$netpol" | grep -v -e '^null$' -e '^---$' | sort -u | tr '\n' ' ')
+[ "$redis" = "6379 " ] || fail "le LAN ne porte que Redis : $redis"
+# Chaque base n'accepte que son application.
+grep -Fq 'cnpg.io/cluster: lasuite-docs-db' "$netpol" || fail "base Docs absente de la politique"
+grep -Fq 'cnpg.io/cluster: lasuite-drive-db' "$netpol" || fail "base Drive absente de la politique"
+
+# ------------------------------------------------------- limites CPU/RAM/stockage
+declare -A paths=(
+  [personal-docs]='backend backend["celery"] frontend yhub yhub["worker"] yhub["initDb"] docSpec jwtKeys["job"]'
+  [personal-drive]='backend backend["celeryBeat"] backend["celeryWorkers"][0] frontend'
+)
+for app in "${!paths[@]}"; do
+  for p in ${paths[$app]}; do
+    for rq in requests.cpu requests.memory limits.cpu limits.memory; do
+      v=$(val "select(.metadata.name == \"$app\") | .spec.source.helm.valuesObject.$p.resources.$rq" "$apps")
+      [ -n "$v" ] || fail "$app : $p.resources.$rq manquant"
+    done
+  done
+done
+for rq in requests.cpu requests.memory limits.cpu limits.memory; do
+  v=$(val ".spec.source.helm.valuesObject.resources.$rq" "$root/office-app.yaml")
+  [ -n "$v" ] || fail "office : resources.$rq manquant"
+done
+for db in lasuite-docs-db lasuite-yhub-db lasuite-drive-db; do
+  size=$(val "select(.kind == \"Cluster\" and .metadata.name == \"$db\") | .spec.storage.size" "$root/databases.yaml")
+  [ -n "$size" ] || fail "$db : taille de stockage absente"
+  [ "$size" = "5Gi" ] || fail "$db : stockage $size (attendu 5Gi)"
+  sc=$(val "select(.kind == \"Cluster\" and .metadata.name == \"$db\") | .spec.storage.storageClass" "$root/databases.yaml")
+  [ "$sc" = "longhorn-fast" ] || fail "$db : classe de stockage $sc"
+done
+
+# Les manifests rendus par la racine (le candidat reste hors des Argo roots).
+for f in networkpolicy.yaml office-route.yaml; do
+  grep -Fq -- "- $f" "$root/kustomization.yaml" || fail "$f non rendu par la kustomization"
+done
+
+echo "LASUITE_ISOLATION=PASS STATIC (manifests + tests, aucun deploiement)"

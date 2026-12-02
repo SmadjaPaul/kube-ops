@@ -137,3 +137,5 @@ tests/harness/plt-664-alert-noise-contract-test.sh
 tests/harness/alloy-otlp-ingress-contract-test.sh
 tests/harness/kro-each-ns-test.sh
 tests/harness/factory-cost-report-test.sh
+# PRD-148 : cloisonnement multi-utilisateur de l'espace La Suite (OIDC, refus inter-user, routes privees, endpoints admin, NetworkPolicies, limites).
+tests/harness/lasuite-isolation-contract-test.sh
