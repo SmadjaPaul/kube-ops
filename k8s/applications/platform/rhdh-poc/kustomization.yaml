@@ -71,3 +71,11 @@ patches:
               - {name: empty-dir, emptyDir: {sizeLimit: 256Mi}}
               - {name: dshm, emptyDir: {medium: Memory, sizeLimit: 256Mi}}
               - {name: data, emptyDir: {sizeLimit: 2Gi}}
+  # Nom neuf du StatefulSet : le premier restait bloqué sur son pod en échec (rollout OrderedReady).
+  # Les Services gardent leur nom (sélection par labels).
+  - target: {kind: StatefulSet, name: rhdh-poc-postgresql}
+    options: {allowNameChange: true}
+    patch: |-
+      - op: replace
+        path: /metadata/name
+        value: rhdh-poc-postgresql-v2
