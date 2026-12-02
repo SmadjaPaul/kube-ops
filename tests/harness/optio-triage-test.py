@@ -50,7 +50,7 @@ def task(identifier, number=1, repo="website"):
 class World:
     def __init__(self, issues, tasks=(), prs=None, github=None, closed=(), head="abcdef1234567890"):
         self.issues, self.tasks, self.prs, self.github = issues, list(tasks), prs or {}, github or {}
-        self.head, self.checks = head, "passing"
+        self.head = head
         self.closed = list(closed)  # closed tickets returned by the OptioRecurring query
         self.writes, self.calls = [], []
         self.github_auth, self.auth_leaks = [], []
@@ -91,8 +91,7 @@ class World:
         if "/api/pull-requests/status" in url:
             assert method == "GET"
             number = url.rsplit("%2F", 1)[-1]
-            return 200, json.dumps({"prState": self.prs.get(number, "open"), "headSha": self.head,
-                                    "checksStatus": self.checks})
+            return 200, json.dumps({"prState": self.prs.get(number, "open"), "headSha": self.head})
         if url.startswith("https://api.github.com/"):
             if auth and self.github.get("token") == 401:
                 return 401, "{}"
@@ -913,22 +912,43 @@ class TriageTest(unittest.TestCase):
         self.assertNotIn("PR contradictoire", json.dumps(again.writes))
         self.assertEqual(0, self.summary["closed"])
 
+    def claimed(self, reply, owner="PLT-542", labels=(), comments=(), others=(), created=OLD):
+        """A merged pull request whose title names PLT-542, linked to PLT-576."""
+        link = {**pr("PLT-576"), "title": "fix : liste vide (PLT-542)", "createdAt": created}
+        ticket = issue("PLT-576", state="started", labels=list(labels), description="long " * 60000,
+                       attachments={"nodes": [link, *others]}, comments={"nodes": list(comments)})
+        world = World([ticket], tasks=[task(owner, number=1), *[task("PLT-576", number=2) for _ in others]],
+                      prs={"1": "merged", "2": "merged"}, github={} if reply is None else {"1": reply, "2": "Fixes PLT-576"})
+        self.run_pass(world)
+        return world
+
     def test_pull_request_of_several_tickets_is_read_before_it_is_called_contradictory(self):
-        # PLT-659: the title names PLT-542, the body also says « Fixes » or « Part of » PLT-576.
-        for reply, closed, text in (("Fixes PLT-542\nFixes PLT-576", 1, "terminé"),
-                                    ("Part of PLT-542\nPart of PLT-576\nReste : x", 0, "merge à vérifier"),
-                                    ("Fixes PLT-542\nRefs PLT-576", 0, "PR contradictoire"),
-                                    (None, 0, "PR contradictoire"), (503, 0, None)):
-            link = pr("PLT-576", kind="closes")
-            link["title"] = "fix : liste vide (PLT-542)"
-            ticket = issue("PLT-576", state="started", attachments={"nodes": [link]}, description="long " * 60000)
-            world = World([ticket], tasks=[task("PLT-542", number=1)], prs={"1": "merged"},
-                          github={} if reply is None else {"1": reply})
-            self.run_pass(world)
-            self.assertEqual(closed, self.summary["closed"], reply)
-            self.assertEqual(text is not None, bool(world.writes), reply)
-            if text:
-                self.assertIn(text, world.writes[0][1]["input"]["body"])
+        for reply, owner, closed, text in (
+                ("Part of PLT-542\nPart of PLT-576\nReste : x", "PLT-542", 0, "merge à vérifier"),
+                ("Fixes PLT-542\nFixes PLT-576", "PLT-576", 1, "terminé"),
+                ("Fixes PLT-542\nFixes PLT-576", "PLT-542", 0, "PR contradictoire"),  # never closed by another task
+                ("Fixes PLT-542\nRefs PLT-576", "PLT-576", 0, "PR contradictoire"),
+                (None, "PLT-576", 0, "PR contradictoire")):
+            world = self.claimed(reply, owner)
+            self.assertEqual(closed, self.summary["closed"], (reply, owner))
+            self.assertIn(text, world.writes[0][1]["input"]["body"])
+
+    def test_claim_not_read_at_this_pass_leaves_the_ticket_unchanged(self):
+        # Not even released as an orphan: the link is unknown, not absent.
+        for labels in ((), ("wip:claude-abc",)):
+            self.assertEqual([], self.claimed(503, labels=labels).writes)
+
+    def test_noted_claim_costs_no_read_and_never_closes(self):
+        said = {"body": "optio-triage [x] merge à vérifier https://github.com/SmadjaPaul/website/pull/1 : "
+                        "Reste : preuve RUNTIME", "createdAt": OLD}
+        world = self.claimed("Fixes PLT-576", comments=[said])
+        self.assertEqual(([], 0), (world.writes, self.github_reads(world)))
+
+    def test_latest_pull_request_decides_whatever_its_link(self):
+        other = pr("PLT-576", number=2)  # « Fixes », created at OLD
+        for created, closed in (("2026-11-25T08:00:00.000Z", 1), ("2026-11-27T08:00:00.000Z", 0)):
+            self.claimed("Part of PLT-576", others=[other], created=created)
+            self.assertEqual(closed, self.summary["closed"], created)
 
     def test_pull_request_of_a_finished_subticket_does_not_contradict_its_parent(self):
         link = pr("PLT-706")
@@ -939,52 +959,42 @@ class TriageTest(unittest.TestCase):
             self.run_pass(world)
             self.assertEqual(writes, json.dumps(world.writes).count("PR contradictoire"), child)
 
-    def level_case(self, description, body="Implements the task.", checks="passing", **extra):
-        ticket = issue("PLT-1", state="started", labels=["wip:optio"], description="long " * 60000 + "\n" + description,
-                       attachments={"nodes": [pr("PLT-1", kind="contributes")]}, **extra)
-        world = World([ticket], tasks=[task("PLT-1")], prs={"1": "merged"}, github={"1": body} if body else {})
-        world.checks = checks
-        self.run_pass(world)
-        return world
-
-    def test_static_or_ci_level_closes_on_a_merged_green_pull_request(self):
-        for description in ("Niveau: STATIC\nExécutant: factory", "**Niveau :** CI"):
-            world = self.level_case(description)
-            self.assertEqual((1, ["commentCreate", "issueUpdate"]), (self.summary["closed"], self.names(world)))
-            self.assertIn("commit mergé fedcba9876543210, checks verts", world.writes[0][1]["input"]["body"])
-
-    def test_level_never_closes_without_every_proof(self):
-        static = "Niveau: STATIC"
-        for case in (dict(description="Niveau: RUNTIME"), dict(description="Niveau: CI puis RUNTIME"),
-                     dict(description="Niveau: CI\nNiveau: STATIC"), dict(description=static + "\nPreuve RUNTIME."),
-                     dict(description="sans niveau"), dict(description=static, checks="failing"),
-                     dict(description=static, checks="pending"), dict(description=static, checks="none"),
-                     dict(description=static, checks=None), dict(description=static, body="Part of PLT-1"),
-                     dict(description=static, body="Reste : lot 2"), dict(description=static, body="Fixes PLT-2"),
-                     dict(description=static, body=None),
-                     dict(description=static, body={"body": "x", "head": {"sha": "0" * 40}}),
-                     dict(description=static, body={"body": "x", "merge_commit_sha": None}),
-                     dict(description=static, assignee={"id": "x"})):
-            self.level_case(**case)
-            self.assertEqual(0, self.summary["closed"], case)
+    def test_merged_green_static_ticket_is_never_closed_without_its_verification(self):
+        for body in ("Implements the task.", "Part of **PLT-1**", "## Reste :\nlot 2"):
+            ticket = issue("PLT-1", state="started", labels=["wip:optio"], description="Niveau: STATIC",
+                           attachments={"nodes": [pr("PLT-1", kind="contributes")]})
+            world = World([ticket], tasks=[task("PLT-1")], prs={"1": "merged"}, github={"1": body})
+            self.run_pass(world)
+            self.assertEqual(0, self.summary["closed"], body)
+            self.assertIn("Reste : preuve RUNTIME", world.writes[0][1]["input"]["body"])
 
     def test_remainder_quotes_the_expected_proof_of_the_pull_request(self):
         url = "https://github.com/SmadjaPaul/website/pull/9"
-        world = self.level_case("Critère.", body=f"Part of PLT-1\n**Reste** : curl x = 200 @paul, PR contradictoire {url}")
-        body = world.writes[0][1]["input"]["body"]
-        for text in ("Reste : preuve RUNTIME", "dite par la PR : « curl x = 200 (a)paul", "pour cette vérification"):
-            self.assertIn(text, body)
-        self.assertNotIn(url, body)  # a quoted text never forms a key of seen()
-        self.assertEqual({"stateId": "PLT-todo"}, world.writes[1][1]["input"])
+        for start in ("**Reste** :", "## Reste\u00a0:"):
+            ticket = issue("PLT-1", state="started", labels=["wip:optio"], description="long " * 60000,
+                           attachments={"nodes": [pr("PLT-1", kind="contributes")]})
+            world = World([ticket], tasks=[task("PLT-1")], prs={"1": "merged"}, github={
+                "1": f"Part of PLT-1\n{start} curl x = 200 @paul, PR contradictoire {url}"})
+            self.run_pass(world)
+            body = world.writes[0][1]["input"]["body"]
+            for text in ("Reste : preuve RUNTIME", "dite par la PR : « curl x = 200 (a)paul", "pour cette vérification"):
+                self.assertIn(text, body)
+            self.assertNotIn(url, body)  # a quoted text never forms a key of seen()
+            self.assertEqual({"stateId": "PLT-todo"}, world.writes[1][1]["input"])
 
     def test_ticket_reserved_to_a_local_agent_never_reaches_the_model(self):
         # PLT-705: split in four sub-tickets although its executor was a local agent.
         parts = [{"title": "Lot", "repo": "kube-ops", "description": "a"}] * 2
         for extra in (dict(description="long " * 60000 + "\nExécutant: agent local (accès au Mac requis)"),
-                      dict(description="**Exécutant :** agent local"), dict(labels=["exec:local"])):
+                      dict(description="**Exécutant\u00a0:** agent local"), dict(labels=["exec:local"])):
             world = World([issue("PLT-705", state="backlog", **extra)])
             self.run_pass(world, [{"id": "PLT-705", "verdict": "split", "subtickets": parts}])
             self.assertEqual((0, []), (self.summary["model_calls"], world.writes), extra.get("labels"))
+        # The supervisor does not send it either, even with wip:optio.
+        for line, calls in (("Exécutant: agent local", 0), ("Exécutant: factory", 1)):
+            stopped = World([issue("PLT-1", labels=["wip:optio"], description=line, comments={"nodes": [self.STOP]})])
+            self.run_pass(stopped, [{"id": "PLT-1", "verdict": "later", "reason": "x"}])
+            self.assertEqual(calls, self.summary["model_calls"], line)
         world = World([issue("PLT-1", description="Exécutant: factory")])
         self.run_pass(world, [{"id": "PLT-1", "verdict": "later", "reason": "x"}])
         self.assertEqual(1, self.summary["model_calls"])
@@ -1011,6 +1021,17 @@ class TriageTest(unittest.TestCase):
                 again = World([parent])
                 self.run_pass(again)
                 self.assertEqual([], again.writes)
+
+    def test_parent_notice_comes_before_the_orphan_rule_and_is_bounded(self):
+        done = {"nodes": [{"identifier": "PLT-900", "state": {"type": "completed"}}]}
+        world = World([issue("PLT-1", state="started", children=done)])  # started 28 h ago, nobody assigned
+        self.run_pass(world)
+        self.assertEqual(["commentCreate", "commentCreate", "issueUpdate"], self.names(world))
+        self.assertIn("sous-tickets finis", world.writes[0][1]["input"]["body"])
+        self.assertIn("orphelin", world.writes[1][1]["input"]["body"])
+        many = World([issue(f"PLT-{n}", state="started", children=done, assignee={"id": "x"}) for n in range(1, 8)])
+        self.run_pass(many)
+        self.assertEqual(["commentCreate"] * 5, self.names(many))
 
     def test_orphan_is_released_only_when_stale_and_claimed_or_unassigned(self):
         stale = issue("PLT-1", state="started", labels=["wip:claude-abc"], assignee={"id": "x"})

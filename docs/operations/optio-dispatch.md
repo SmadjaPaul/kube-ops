@@ -516,8 +516,8 @@ prouvée, avec le commentaire « Reste : preuve RUNTIME ». Le dispatch ne le pr
   fois par tâche). `proven` passe aussi le ticket à Done ; `needs_operator` pose `Needs-operator` ; `not_proven` ou
   l'absence de ligne laissent le ticket ouvert. La tâche restée en `needs_attention` est ensuite annulée.
 * Vérificateur sans accès (PLT-659) : le verdict `no_access` poste `Vérificateur sans accès …`, sans `Needs-operator`
-  ni Done ; aucune autre tâche de vérification n'est créée pour ce ticket (voie locale). Supprimer ce commentaire
-  relance la vérification.
+  ni Done. Une seconde tentative a lieu après 24 h ; deux verdicts de ce type postérieurs au dernier commentaire
+  « Reste : preuve RUNTIME » laissent le ticket à la voie locale. Une panne passagère est `not_proven`.
 * Dépôt (PLT-659) : quand la seule ligne `Niveau:` du ticket dit `STATIC` ou `CI` (texte sans RUNTIME) et que la PR est
   dans un autre dépôt configuré du même propriétaire, la tâche tourne dans ce dépôt. Sinon elle tourne dans kube-ops.
 * Pas de boucle : le triage ne remet pas en Todo un ticket dont une tâche de vérification est active ou terminée

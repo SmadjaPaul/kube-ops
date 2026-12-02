@@ -2341,9 +2341,6 @@ build_verify_candidates() {
        | select(any($mine[]; (idle | not)
                     or (((.completedAt // .updatedAt // "") | epoch) as $e
                         | $e == null or (now - $e) < $recent)) | not)
-       # PLT-659 : le vérificateur a déjà dit qu il n a pas l accès ; une autre tâche ne lirait pas mieux.
-       | select(any(($i.comments.nodes // [])[]; (.body // "")
-                    | test("^optio-dispatch, preuve RUNTIME [^ ]+ : Vérificateur sans accès")) | not)
        | select(any($T[]; ((.title // "") | startswith("[" + $i.identifier + "]"))
                     and (((.title // "") | startswith($name)) | not) and (idle | not)) | not)
        | ([($i.comments.nodes // [])[] | (.body // "") | select(contains($reste))
@@ -2359,12 +2356,17 @@ build_verify_candidates() {
           | max // 0) as $wait
        | ([($i.comments.nodes // [])[] | select((.body // "") | contains($reste))
            | (.createdAt // "") | epoch | select(. != null)] | max) as $since
+       # PLT-659 : deux verdicts sans accès depuis le dernier reste noté par le triage : voie locale. Un
+       # seul laisse une tentative (après 24 h) ; un nouveau reste rouvre la voie.
+       | select(([($i.comments.nodes // [])[]
+                  | select((.body // "") | test("^optio-dispatch, preuve RUNTIME [^ ]+ : Vérificateur sans accès"))
+                  | (.createdAt // "") | epoch | select(. == null or $since == null or . >= $since)] | length) < 2)
        | (if ($criterion | test("(exige|depuis|sur) (le|un) Mac([^A-Za-z]|$)"; "i")) then "exige le Mac"
           elif $wait == 0 or ($since != null and now - $since >= $wait) then null
           else "délai non échu" end) as $held
        # PLT-659 : un critère de niveau STATIC ou CI (seul sur sa ligne) se lit dans la PR ; la tâche tourne
        # dans le dépôt de la PR, car un pod de kube-ops ne lit pas un autre dépôt privé (PLT-669).
-       | ([$criterion | split("\n")[] | match("^[ \t>*-]*niveau[ \t*]*:(.*)$"; "i") | .captures[0].string
+       | ([$criterion | gsub("[\u00a0\u202f]"; " ") | split("\n")[] | match("^[ \t>*-]*niveau[ \t*]*:(.*)$"; "i") | .captures[0].string
            | gsub("[ \t\r.*`]"; "") | ascii_upcase] | unique) as $levels
        | (($levels | length) == 1 and ($levels[0] | IN("STATIC", "CI"))
           and ($criterion | test("RUNTIME"; "i") | not)) as $static
@@ -2462,7 +2464,7 @@ plan_verdicts() {
                      elif $v.verdict == "needs_operator" then "Preuve RUNTIME non faite, geste humain requis : " + $v.comment
                        + (if $flag then " Label Needs-operator posé." else "" end)
                      elif $v.verdict == "no_access" then "Vérificateur sans accès, preuve ni faite ni réfutée : " + $v.comment
-                       + " Aucun label posé ni nouvelle tâche : mesure à faire sur la voie locale."
+                       + " Aucun label posé. Au second verdict de ce type, plus de tâche : mesure à faire sur la voie locale."
                      else "Preuve RUNTIME non faite : " + $v.comment end))}' \
         >>"$work_dir/verdicts.ndjson"
     elif [ "$(jq -r '.state' <<<"$entry")" = needs_attention ]; then

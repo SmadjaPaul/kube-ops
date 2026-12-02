@@ -2551,12 +2551,20 @@ expect_writes "$dir" 1 0 verdict-no-access
 [[ "$(count_bodies "$dir" 'mutation OptioFlag')" == 0 ]] || fail "reason=needs_operator_without_access"
 grep -Fq "Vérificateur sans accès, preuve ni faite ni réfutée : homelab-infra en 404" <<<"$(note_text "$dir")" ||
   fail "reason=missing_no_access_text"
-dir="$(new_case verify-after-no-access)"
-verify_issue "$dir" '[]' "$RESTE" "optio-dispatch, preuve RUNTIME verif-12 : Vérificateur sans accès, preuve ni faite ni réfutée : x"
-merged_pr "$dir" merged
-vtasks "$dir" "[v(\"verif-12345678\"; \"cancelled\"; \"$old\")]"
-run_dispatch "$dir" --apply
-expect_counter "$dir" verified 0 verify-after-no-access
+# Un seul verdict sans accès laisse une tentative ; deux depuis le dernier reste arrêtent ; un nouveau reste rouvre.
+for variant in '1|16|1' '2|16|0' '2|10|1'; do
+  IFS='|' read -r count hour want <<<"$variant"
+  dir="$(new_case "verify-no-access-$count-$hour")"
+  said="optio-dispatch, preuve RUNTIME verif-12 : Vérificateur sans accès, preuve ni faite ni réfutée : x"
+  if [ "$count" = 2 ]; then verify_issue "$dir" '[]' "$RESTE" "$said" "$said"; else verify_issue "$dir" '[]' "$RESTE" "$said"; fi
+  jq --arg at "2026-11-29T$hour:00:00.000Z" '.data.issues.nodes[0].comments.nodes[1:][].createdAt = $at' \
+    "$dir/linear-verify.json" >"$dir/verify.tmp"
+  mv "$dir/verify.tmp" "$dir/linear-verify.json"
+  merged_pr "$dir" merged
+  vtasks "$dir" "[v(\"verif-12345678\"; \"cancelled\"; \"$old\")]"
+  run_dispatch "$dir" --apply
+  expect_counter "$dir" verified "$want" "verify-no-access-$count-$hour"
+done
 cases=$((cases + 1))
 
 # PLT-659 : critère STATIC ou CI, PR d'un autre dépôt configuré : la tâche tourne dans ce dépôt, même pour un
@@ -2578,6 +2586,7 @@ foreign_verify() { # <nom> <texte du ticket> <propriétaire/dépôt de la PR> <d
 }
 foreign_verify verify-static-foreign $'## Fin\nNiveau: STATIC\nExécutant: factory' SmadjaPaul/agent-harness agent-harness
 foreign_verify verify-ci-foreign '**Niveau :** CI' SmadjaPaul/agent-harness agent-harness
+foreign_verify verify-nbsp-foreign $'Niveau\xc2\xa0: STATIC' SmadjaPaul/agent-harness agent-harness
 foreign_verify verify-runtime-foreign 'Niveau: RUNTIME' SmadjaPaul/agent-harness kube-ops
 foreign_verify verify-mixed-foreign $'Niveau: CI\nNiveau: STATIC' SmadjaPaul/agent-harness kube-ops
 foreign_verify verify-static-unconfigured 'Niveau: STATIC' SmadjaPaul/homelab-infra kube-ops

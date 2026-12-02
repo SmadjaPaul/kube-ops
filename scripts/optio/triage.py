@@ -104,11 +104,9 @@ CAUSES = (
     (NO_PR_CAUSE, re.compile(r"did not open a pull request", re.I)),
     ("délai dépassé", re.compile(r"timed? ?out|timeout", re.I)),
 )
-# PLT-659: « Exécutant: agent local » keeps a ticket out of the factory; « Niveau: STATIC » (or CI) alone on its
-# line means that the merged pull request and its green CI are the end proof; « Reste : » is written by the author.
-LOCAL_EXECUTOR = re.compile(r"^[ \t>*-]*ex[ée]cutant[ \t*]*:[ \t*]*agent local\b", re.I | re.M)
-LEVEL_LINE = re.compile(r"^[ \t>*-]*niveau[ \t*]*:(.*)$", re.I | re.M)
-REST_LINE = re.compile(r"^[ \t>*-]*reste[ \t*]*:[ \t*]*(\S.*)$", re.I | re.M)
+# PLT-659: « Exécutant: agent local » keeps a ticket out of the model; « Reste : » is written by the PR author.
+LOCAL_EXECUTOR = re.compile(r"^[ \t>*-]*ex[ée]cutant[\s*]*:[\s*]*agent local\b", re.I | re.M)
+REST_LINE = re.compile(r"^[ \t>*#-]*reste[ \t\xa0\u202f*]*:[ \t\xa0\u202f*]*(\S.*)$", re.I | re.M)
 MAX_PARENT_NOTICES = 5  # per pass
 MAX_BODY_READS = 20  # GitHub reads per pass (anonymous: 60 per hour for the whole egress address)
 # PLT-533: hourly supervisor, same pod and credentials. The model stays without tools and picks verdicts from
@@ -214,15 +212,10 @@ def is_blocking_label(name):
 
 
 def local_executor(issue):
-    """The ticket declares a local agent as its executor (PLT-705): the factory never takes nor splits it."""
+    """The ticket declares a local agent as its executor (PLT-705): the triage and the supervisor never send it to
+    the model, so they neither take nor split it. A wip:optio label set by someone else still hands it to the
+    dispatch, which does not read this line."""
     return LOCAL_EXECUTOR.search(issue.get("description") or "") is not None
-
-
-def merge_level(issue):
-    """"STATIC" or "CI" when every « Niveau: » line says only that and RUNTIME is nowhere; else "" (careful path)."""
-    description = issue.get("description") or ""
-    levels = {m.strip(" \t\r.*`").upper() for m in LEVEL_LINE.findall(description)}
-    return levels.pop() if len(levels) == 1 and levels <= {"STATIC", "CI"} and "RUNTIME" not in description.upper() else ""
 
 
 def open_blockers(issue):
@@ -721,33 +714,22 @@ class Triage:
         return "partial", ""
 
     def claimed_by_body(self, issue, url):
-        """PLT-659: the title or branch cites another ticket, but the body says « Fixes » or « Part of » this one
-        too: several tickets, no contradiction. True, False, or None (not read at this pass: nothing is said)."""
-        if self.seen(issue, f"merge à vérifier {url}"):
-            return True
+        """PLT-659: the title or branch cites another ticket, but the body says « Part of » this one too: several
+        tickets, no contradiction. « Fixes » counts only when a task named after this ticket opened the pull request:
+        the task of a ticket never closes another one. True, False, or None (not read at this pass: nothing is said)."""
+        if self.seen(issue, f"merge à vérifier {url}") and "wip:optio" not in label_names(issue):
+            return True  # as in closing_proof: noted, not read again
         if self.seen(issue, f"PR contradictoire {url}"):
             return False  # said once, not read again
         status, data = self.pr_read(url)
         if status not in (200, 404):
             return None
-        return re.search(rf"(?:fixes|closes|resolves|part of)[ \t]+\[?{issue['identifier']}(?!\d)",
-                         str(data.get("body") or ""), re.I) is not None
-
-    def level_commit(self, issue, url, head, checks):
-        """PLT-659: merge commit when the ticket asks for STATIC or CI only and Optio reports green checks on the
-        merged head. Fail closed: body read on GitHub, same head, no « Reste : » line, no « Part of » this ticket,
-        no « Fixes » of another one. Else "" and the usual path applies."""
-        if not merge_level(issue) or checks != "passing" or not head or self.seen(issue, f"merge à vérifier {url}"):
-            return ""
-        status, data = self.pr_read(url)
-        body, identifier = str(data.get("body") or ""), issue["identifier"]
-        if (status != 200 or data.get("merged") is not True or (data.get("head") or {}).get("sha") != head
-                or REST_LINE.search(body)
-                or re.search(rf"part of[ \t:]+\[?{identifier}(?!\d)", body, re.I)
-                or {i.upper() for i in re.findall(r"(?:fixes|closes|resolves)[ \t:]+\[?((?:PLT|PRD)-\d+)", body, re.I)}
-                - {identifier}):
-            return ""
-        return clean(data.get("merge_commit_sha"), 40)
+        identifier, body = issue["identifier"], str(data.get("body") or "")
+        if re.search(rf"part of[ \t]+\[?{identifier}(?!\d)", body, re.I):
+            return True
+        own = any((t.get("title") or "").upper().startswith(f"[{identifier}]")
+                  and (t.get("prUrl") or "").lower() == url.lower() for t in self.tasks)
+        return own and re.search(rf"(?:fixes|closes|resolves)[ \t]+\[?{identifier}(?!\d)", body, re.I) is not None
 
     def rest_line(self, url):
         """The « Reste : » line of a pull request, bounded. Its GitHub links lose their scheme: a quoted text never
@@ -837,7 +819,7 @@ class Triage:
         for attachment in sorted(matched, key=lambda a: a.get("createdAt") or ""):
             status = self.pr_status(attachment["url"])
             if status.get("prState") == "merged":
-                merged.append((attachment, str(status.get("headSha") or ""), status.get("checksStatus")))
+                merged.append((attachment, str(status.get("headSha") or "")))
             elif status.get("prState") != "closed":
                 opened.append(attachment["url"])
                 if status.get("prState") == "open":
@@ -855,7 +837,7 @@ class Triage:
                 continue
             claimed = self.claimed_by_body(issue, attachment["url"])
             if claimed:
-                merged.append((attachment, str(status.get("headSha") or ""), status.get("checksStatus")))
+                merged.append((attachment, str(status.get("headSha") or "")))
                 continue
             if claimed is None:
                 self.unknown_links.append(attachment["url"])
@@ -869,7 +851,7 @@ class Triage:
                 wrote = True
         if merged:
             # The latest pull request decides.
-            attachment, head, checks = max(merged, key=lambda m: m[0].get("createdAt") or "")
+            attachment, head = max(merged, key=lambda m: m[0].get("createdAt") or "")
             sha = head[:8]
             proof = f"{attachment['url']} mergée (tête {sha}, état lu par l'API Optio)"
             # Only a ticket the factory delivered is written: nobody is assigned, no blocking label is set, and
@@ -890,15 +872,6 @@ class Triage:
                 self.counts["closed"] += 1
                 self.touched.add(identifier)
                 self.log(identifier, f"Done, {proof}")
-                return True
-            commit = self.level_commit(issue, attachment["url"], head, checks) if verdict == "partial" else ""
-            if commit and done and not self.unknown_links:
-                self.comment(issue, f"terminé : {proof}, commit mergé {commit}, checks verts ; le ticket demande le "
-                             f"niveau {merge_level(issue)}. Ticket passé à Done.")
-                self.update(issue, {"stateId": done})
-                self.counts["closed"] += 1
-                self.touched.add(identifier)
-                self.log(identifier, f"Done, niveau {merge_level(issue)}, {proof}")
                 return True
             if verdict in ("blocked", "said", "transient"):
                 return self.unreadable_proof(issue, attachment, verdict, detail) or wrote
@@ -1061,11 +1034,10 @@ class Triage:
         if not noted:
             # PLT-659: the author already wrote the expected proof; the marker stays the one dispatch.sh reads.
             rest = self.rest_line(attachment["url"])
-            level = f" Niveau demandé par le ticket : {merge_level(issue)}." if merge_level(issue) else ""
             self.comment(issue, f"{key} : PR mergée (tête {sha}). Reste : preuve RUNTIME du critère de fin "
-                         f"({why}).{level} " + (f"Preuve attendue, dite par la PR : « {rest} ». Ticket remis en Todo "
-                                                "pour cette vérification." if rest else
-                                                "Ticket remis en Todo pour jugement."))
+                         f"({why}). " + (f"Preuve attendue, dite par la PR : « {rest} ». Ticket remis en Todo "
+                                         "pour cette vérification." if rest else
+                                         "Ticket remis en Todo pour jugement."))
         fields = {"stateId": todo}
         self.update(issue, fields)
         self.release_to_verification(issue)
@@ -1086,7 +1058,7 @@ class Triage:
                 continue
             if issue.get("assignee") or open_blockers(issue):
                 continue
-            if "exec:local" in names or local_executor(issue):  # PLT-659: reserved to a local agent (PLT-705)
+            if "exec:local" in names or local_executor(issue):  # PLT-659: local lane (PLT-705)
                 continue
             if any(n.startswith("wip:") or is_blocking_label(n) or n == "Research" for n in names):
                 continue
@@ -1479,7 +1451,7 @@ class Triage:
 
     def finished_parents(self):
         """PLT-659: one notice on a parent in progress, or split by the triage, whose sub-tickets are all finished.
-        Never a closure: the native Linear setting « Parent auto-close » is the only automatic one."""
+        Before reconcile(), which puts an old parent back to Todo as an orphan. Never a closure: the native Linear setting « Parent auto-close » is the only automatic one."""
         sent = 0
         for issue in sorted(self.issues, key=order_key):
             kinds = [c["state"]["type"] for c in nodes(issue.get("children"))]
@@ -1487,10 +1459,10 @@ class Triage:
             if (not kinds or len(kinds) >= 20 or "completed" not in kinds or sent >= MAX_PARENT_NOTICES  # 20: one page
                     or any(kind not in ("completed", "canceled", "duplicate") for kind in kinds)
                     or not (split or issue["state"]["type"] == "started")
-                    or issue["identifier"] in self.touched or self.seen(issue, "sous-tickets finis")):
+                    or self.seen(issue, "sous-tickets finis")):
                 continue
             try:
-                self.comment(issue, f"sous-tickets finis : {len(kinds)} sur {len(kinds)}. Ticket inchangé : contrôler "
+                self.comment(issue, f"sous-tickets finis : {len(kinds)} sur {len(kinds)}. Aucune clôture : contrôler "
                              "son critère de fin, puis le clore ou écrire ce qui reste.", "split" if split else "")
                 sent += 1
                 self.counts["noted"] += 1
@@ -1511,8 +1483,8 @@ class Triage:
         with open(instructions_file, encoding="utf-8") as handle:
             supervisor = re.search(r"Consigne SUPERVISEUR :\s*\n<<<\n(.*?)\n>>>", handle.read(), re.S)
         self.fetch()
-        self.reconcile()
         self.finished_parents()
+        self.reconcile()
         stock = self.counts["stock_before"] = self.stock()
         room = max(0, self.args.stock - stock)
         pool, rejudge = self.candidates(), False

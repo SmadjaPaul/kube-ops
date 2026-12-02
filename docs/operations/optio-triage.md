@@ -22,8 +22,9 @@ supprime rien, ne merge rien et n'écrit rien dans Optio (requêtes `GET` seulem
    tâche : l'identifiant du ticket dans le titre du lien (`[ID]`), dans la branche, dans le corps de la PR
    (`Fixes`, `Closes`, `Part of`) puis le type du lien Linear. Une PR qui cite d'autres tickets et pas celui-ci
    est contradictoire : aucune écriture de fermeture, un commentaire `PR contradictoire` une seule fois.
-   PLT-659 : avant ce commentaire, le corps de la PR mergée est lu ; `Fixes` ou `Part of` ce ticket la rattache (une
-   PR peut servir plusieurs tickets). Corps illisible pour un temps : rien. La PR d'un sous-ticket n'est pas
+   PLT-659 : avant ce commentaire, le corps de la PR mergée est lu ; `Part of` ce ticket la rattache (une PR peut
+   servir plusieurs tickets), `Fixes` seulement si une tâche `[ID]` de ce ticket l'a ouverte : la tâche d'un ticket n'en
+   clôt pas un autre. Corps illisible pour un temps : rien. La PR d'un sous-ticket n'est pas
    contradictoire pour son parent.
    - Tâche active et ticket en Backlog ou Todo : le ticket passe à In Progress (sauf label de blocage).
    - PR ouverte liée : le ticket passe à In Review, avec un commentaire `PR ouverte <lien>` une seule fois par PR
@@ -37,10 +38,9 @@ supprime rien, ne merge rien et n'écrit rien dans Optio (requêtes `GET` seulem
      Tête absente, PR non confirmée mergée, commit absent ou autre tête : ticket inchangé, `preuve illisible`
      dit une fois, PR non relue ensuite (supprimer le commentaire pour relire). Panne GitHub : journal seul.
      404 (dépôt privé) : jamais Done sur ce lien ; retour à la vérification RUNTIME ci-dessous, avec ce motif.
-   - Niveau STATIC ou CI (PLT-659) : la seule ligne `Niveau:` du ticket dit `STATIC` ou `CI` et le texte ne cite pas
-     RUNTIME. La PR mergée, lue sur GitHub avec la tête rapportée par Optio, et des checks « passing » selon Optio
-     suffisent : Done. Jamais si la PR porte `Part of` ce ticket, une ligne `Reste :` ou `Fixes` un autre ticket, si son
-     corps est illisible (dépôt privé) ou si les checks sont absents, rouges ou en attente.
+   - Niveau STATIC ou CI (PLT-659) : aucune clôture directe sur PR mergée et checks verts. Le texte libre (« Part of »
+     en gras, titre « Reste ») et un ticket rouvert par Paul la rendraient fausse ; la vérification ci-dessous, dans le
+     dépôt de la PR, juge le critère.
    - Sinon (`Part of`, pas de ligne `Fixes` prouvée) : un commentaire `Reste : preuve RUNTIME du critère de fin`
      une seule fois (il cite la ligne `Reste :` de la PR quand elle est lisible), ticket remis en Todo, `wip:optio` retiré, label `exec:local` ajouté s'il n'a aucun label
      `exec:*`. Le dispatch ne le reprend pas (le nom de tâche existe) : le triage et la voie locale le jugent.
@@ -66,7 +66,7 @@ supprime rien, ne merge rien et n'écrit rien dans Optio (requêtes `GET` seulem
    Un échec `rate_limited: gateway 429` (PLT-680, runner Pi) est un échec de quota : la catégorie de la cause est
    « quota du modèle (429) » et il ne compte pas parmi les tentatives hors quota.
    **Parents** (PLT-659) — parent In Progress, ou découpé par le triage, dont tous les sous-tickets sont finis (un Done
-   au moins, 19 au plus) : un avis `sous-tickets finis`, une fois, 5 par passage. Jamais de clôture. Le réglage natif
+   au moins, 19 au plus) : un avis `sous-tickets finis`, une fois, 5 par passage, avant le rangement des orphelins. Jamais de clôture. Le réglage natif
    de Linear (équipe > Workflow > « Parent auto-close ») clôt le parent quand tous ses sous-tickets sont Done.
 3. **Candidats** — Backlog ou Todo, sans assigné, sans `exec:local` ni ligne `Exécutant: agent local` (PLT-659), sans `wip:*`, sans `Needs-operator`, `Différé`, `Attend:*` ni
    `Research`, sans bloqueur ouvert, sans sous-ticket ouvert, sans tâche Optio à son nom, et pas déjà jugé.

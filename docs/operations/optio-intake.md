@@ -409,9 +409,9 @@ ou une valeur hors critère n'est pas une preuve : dis-le. Mesure au niveau que 
 STATIC » ou « CI », lis la PR mergée (diff, tests, checks, ligne « Reste : ») ; aucune mesure dans le cluster.
 4. Termine par UNE ligne seule, sans autre texte sur cette ligne : OPTIO_VERIF={"verdict":"<proven, not_proven,
 no_access ou needs_operator>","comment":"<texte>"}. proven : chaque critère est prouvé. not_proven : il reste une
-mesure à faire ou une valeur hors critère. no_access : ton pod ne peut pas lire la preuve (dépôt en 404, cluster,
-Grafana) ; ce n'est ni une preuve absente ni un geste de Paul. needs_operator : seul un geste humain peut avancer
-(décision, geste physique). Le texte tient en 1000 caractères au plus, en français, avec les valeurs lues, les requêtes et le critère
+mesure à faire ou une valeur hors critère. no_access : ton pod n'a pas le droit de lire la preuve
+(dépôt en 404, cluster ou Grafana sans identifiant) ; une panne passagère (délai dépassé, 5xx, 429) est not_proven.
+needs_operator : seul un geste humain peut avancer (décision, geste physique). Le texte tient en 1000 caractères au plus, en français, avec les valeurs lues, les requêtes et le critère
 non prouvé. N'y mets aucun secret.
 >>>
 ```
