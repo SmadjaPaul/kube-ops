@@ -211,6 +211,24 @@ fcheck rbac-content-other-kind 0 'périmètre factory : OK' "$(rbac_patch k8s/ap
 fcheck rbac-content-rolename 0 'périmètre factory : OK' "$(rbac_patch k8s/applications/x/app.yaml RoleSomething)" '[]'
 fcheck rbac-no-patch 1 'patch absent' '[{"filename":"k8s/applications/x/app.yaml","additions":1,"deletions":0}]' '[]'
 fcheck rbac-no-patch-markdown 0 'périmètre factory : OK' '[{"filename":"docs/x.md","additions":1,"deletions":0}]' '[]'
+# Dernière passe PLT-609 : guillemets, !!str, casse de l'extension, kustomizations.
+patch1() { jq -nc --arg f "$1" --arg p "$2" '[{filename: $f, additions: 1, deletions: 0, patch: $p}]'; }
+fcheck rbac-double-quotes 1 'rbac par contenu' "$(patch1 k8s/x/app.yaml $'@@ -0,0 +1 @@\n+kind: "ClusterRole"')" '[]'
+fcheck rbac-single-quotes 1 'rbac par contenu' "$(patch1 k8s/x/app.yaml $'@@ -0,0 +1 @@\n+kind: \'RoleBinding\'')" '[]'
+fcheck rbac-str-tag 1 'rbac par contenu' "$(patch1 k8s/x/app.yaml $'@@ -0,0 +1 @@\n+kind: !!str ClusterRoleBinding')" '[]'
+fcheck rbac-json-quoted 1 'rbac par contenu' "$(patch1 k8s/x/app.json $'@@ -0,0 +1 @@\n+{"kind":"Role","apiVersion":"v1"}')" '[]'
+fcheck rbac-upper-ext 1 'rbac par contenu' "$(patch1 k8s/x/APP.YAML $'@@ -0,0 +1 @@\n+kind: Role')" '[]'
+fcheck rbac-mixed-ext 1 'patch absent' '[{"filename":"k8s/x/app.Yml","additions":1,"deletions":0}]' '[]'
+fcheck kustomize-remote-url 1 'ressource distante' \
+  "$(patch1 k8s/x/kustomization.yaml $'@@ -1 +1,2 @@\n resources:\n+  - https://example.com/rbac.yaml')" '[]'
+fcheck kustomize-remote-ref 1 'ressource distante' \
+  "$(patch1 k8s/x/kustomization.yaml $'@@ -1 +1,2 @@\n resources:\n+  - github.com/o/r//base?ref=v1')" '[]'
+fcheck kustomize-foreign-file 1 'non YAML' \
+  "$(patch1 k8s/x/Kustomization.yml $'@@ -1 +1,2 @@\n resources:\n+  - "gen.sh"')" '[]'
+fcheck kustomize-local-yaml 0 'périmètre factory : OK' \
+  "$(patch1 k8s/x/kustomization.yaml $'@@ -1 +1,3 @@\n resources:\n+  - deployment.yaml\n+  - ../base')" '[]'
+fcheck kustomize-removed-remote 0 'périmètre factory : OK' \
+  "$(patch1 k8s/x/kustomization.yaml $'@@ -1,2 +1 @@\n resources:\n-  - https://example.com/x.yaml')" '[]'
 check rbac-content-owner 0 'rbac par contenu' SmadjaPaul claude/x '' "$(rbac_patch k8s/applications/x/app.yaml Role)"
 COMMITS="[$reno]" check rbac-content-renovate 0 'non applicable' 'renovate[bot]' renovate/x '' "$(rbac_patch k8s/a/app.yaml Role)"
 

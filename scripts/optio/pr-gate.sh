@@ -119,15 +119,28 @@ judge_scope() {
     0 | 1) ;;
     *) die "pr-scope-check failed (rc=$rc)" ;;
   esac
-  # PLT-609 : RBAC par contenu. Un manifeste (.yaml, .yml, .json) dont le patch contient un objet
-  # Role, ClusterRole, RoleBinding ou ClusterRoleBinding est réservé, quel que soit son nom.
+  # PLT-609 : RBAC par contenu (heuristique). Un manifeste (.yaml, .yml, .json, casse ignorée) dont
+  # le patch contient un objet Role, ClusterRole, RoleBinding ou ClusterRoleBinding est réservé,
+  # quel que soit son nom ; guillemets simples ou doubles et étiquette !!str acceptés.
   # Patch absent (diff trop gros, renommage seul) : contenu inconnu, le fichier est réservé.
+  # Une kustomization qui ajoute une ressource distante (:// ou ?ref=) ou un fichier ni YAML ni
+  # JSON est réservée : ce contenu échappe au contrôle ci-dessus.
   local rbac
   rbac=$(jq -r '
-    .[] | select(.filename | test("\\.(ya?ml|json)$"))
+    def q: "[\"\u0027]?";
+    def rbac_re: "kind" + q + "[[:space:]]*:[[:space:]]*(!!str[[:space:]]+)?" + q + "(Cluster)?Role(Binding)?" + q
+      + "([[:space:]]|,|}|$)";
+    def added: split("\n") | map(select(startswith("+") and (startswith("+++") | not)) | .[1:]);
+    def item: capture("^[[:space:]]*-[[:space:]]*" + q + "(?<v>[^\"\u0027[:space:]#]+)").v? // empty;
+    def remote_or_foreign:
+      [ added[] | select(test("://|\\?ref=")
+                         or ((item // "") | (test("\\.[A-Za-z0-9]+$") and (test("\\.(ya?ml|json)$"; "i") | not)))) ]
+      | length > 0;
+    .[] | select(.filename | test("\\.(ya?ml|json)$"; "i"))
     | if (.patch | type) != "string" then "FAIL: fichier réservé (rbac par contenu, patch absent) : \(.filename)"
-      elif (.patch | test("kind\"?[[:space:]]*:[[:space:]]*\"?(Cluster)?Role(Binding)?\\b")) then
-        "FAIL: fichier réservé (rbac par contenu) : \(.filename)"
+      elif (.patch | test(rbac_re)) then "FAIL: fichier réservé (rbac par contenu) : \(.filename)"
+      elif ((.filename | test("(^|/)kustomization\\.ya?ml$"; "i")) and (.patch | remote_or_foreign)) then
+        "FAIL: fichier réservé (kustomization : ressource distante ou non YAML) : \(.filename)"
       else empty end' "$files_file") || die "files: unreadable list"
   if [ -n "$rbac" ]; then
     # Le verdict OK de pr-scope-check est remplacé par les refus.
