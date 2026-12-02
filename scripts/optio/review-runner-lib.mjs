@@ -39,3 +39,13 @@ export function mergeRegistry(entries, entry, now) {
   return [...live, entry];
 }
 
+
+// Dépôts relus par le runner : factory_merge "policy" ET dans scope_repos de la politique (dépôts où l'App relecteur est
+// installée). Un dépôt sans installation (404) ne doit pas faire échouer tout le passage.
+export function reviewableRepos(release, policy) {
+  // Échec fermé : sans scope_repos (absent, mal typé), aucun dépôt n'est relu.
+  const scope = new Set((Array.isArray(policy.scope_repos) ? policy.scope_repos : []).map((name) => String(name).toLowerCase()));
+  return release.repos
+    .filter((entry) => entry.factory_merge === "policy" && scope.has(entry.name.toLowerCase()))
+    .map((entry) => `${release.owner}/${entry.name}`);
+}

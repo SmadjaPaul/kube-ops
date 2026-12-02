@@ -40,7 +40,7 @@ for check in '.[0].spec.suspend == true' '.[0].metadata.namespace == "factory-re
   "[$pod.volumes[] | select(.secret) | .secret.defaultMode] == [288, 288]" \
   "[$pod.containers[0].volumeMounts[] | select(.mountPath | startswith(\"/var/run/secrets/factory-review/\")) | [.mountPath, .readOnly]] | sort == [[\"/var/run/secrets/factory-review/github-app\", true], [\"/var/run/secrets/factory-review/kubernetes\", true], [\"/var/run/secrets/factory-review/role-key\", true]]" \
   "[$pod.initContainers[0].volumeMounts[].mountPath] | all(startswith(\"/var/run/secrets\") | not)" \
-  "[$pod.initContainers[0].env[] | select(.name == \"RUNNER_COMMIT\") | .value] == [\"5b5de2f507dea929c1a6713c9f8281dc433c26b5\"]" \
+  "[$pod.initContainers[0].env[] | select(.name == \"RUNNER_COMMIT\") | .value] == [\"113fe7052fbaabfc4ef4ed3f590663a5abad7c2f\"]" \
   "[$pod.volumes[] | select(.projected) | .projected.sources[] | keys[0]] | all(IN(\"serviceAccountToken\", \"configMap\"))" \
   "[$pod.containers[], $pod.initContainers[] | .image] | all(. == \"$image\")" \
   "$pod.dnsConfig.options == [{\"name\": \"ndots\", \"value\": \"1\"}]" \
@@ -60,7 +60,7 @@ rc=0; FACTORY_REVIEW_SECRET_ROOT="$tmp/no-secrets" node "$runner" run >"$tmp/out
 grep -q 'MISSING_SECRET' "$tmp/err" || fail "case=run-no-secret-reason"; cases=$((cases + 1))
 # `run` enchaîné avec des entrées-sorties factices : publication seulement après preuve, refus sinon.
 cycle=$(node "$repo_root/tests/harness/review-runner-cycle.mjs" "$repo_root") || fail "case=cycle $cycle"
-case "$cycle" in REVIEW_RUNNER_CYCLE=PASS*) cases=$((cases + 22)) ;; *) fail "case=cycle out=$cycle" ;; esac
+case "$cycle" in REVIEW_RUNNER_CYCLE=PASS*) cases=$((cases + 26)) ;; *) fail "case=cycle out=$cycle" ;; esac
 
 # 1. plan.
 H=1111111111111111111111111111111111111111
