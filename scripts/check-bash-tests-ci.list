@@ -46,6 +46,8 @@ tests/harness/gpt-researcher-keda-scale-to-zero-contract-test.sh
 tests/harness/longhorn-servicemonitor-contract-test.sh
 tests/harness/longhorn-tier-restore-runbook-test.sh
 tests/harness/fleet-mysql-backup-precheck-test.sh
+# Drill Velero isole (refus d'ecraser la source) et contrat du drill Authentik.
+tests/harness/velero-restore-drill-test.sh
 tests/harness/backup-audit-contract-test.sh
 tests/harness/agentgateway-cost-catalog-test.sh
 tests/harness/invoice-backup-test.sh
@@ -94,3 +96,7 @@ tests/harness/plt-664-alert-noise-contract-test.sh
 tests/harness/alloy-otlp-ingress-contract-test.sh
 tests/harness/kro-each-ns-test.sh
 tests/harness/factory-cost-report-test.sh
+
+# PRD-149 : contrat du cablage WOPI Collabora de la base dormante La Suite ; la
+# CI le joue comme la porte locale, une CI verte le prouve.
+tests/harness/lasuite-wopi-contract-test.sh
