@@ -102,7 +102,7 @@ spec:
             periodSeconds: 60
           resources:
             requests: {cpu: 10m, memory: 16Mi}
-            limits: {cpu: 200m, memory: 64Mi}
+            limits: {cpu: "1", memory: 64Mi}
           volumeMounts:
             - {name: probe, mountPath: /probe, readOnly: true}
       volumes:

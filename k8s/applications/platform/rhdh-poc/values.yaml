@@ -172,7 +172,7 @@ extraInitContainers:
         cpu: 100m
         memory: 128Mi
       limits:
-        cpu: 500m
+        cpu: "1"
         memory: 512Mi
     volumeMounts:
       - name: fixture-docs-src
