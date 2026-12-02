@@ -139,8 +139,9 @@ entries:
   #   created at runtime (invitation) are not listed here and are not touched.
   # - No `password` attribute: authentik sets an unusable password. The person
   #   sets their own through an admin link (flows-password-setup.yaml).
-  # - E-mail = the person's smadja.dev mailbox. Personal recovery addresses
-  #   never go in Git.
+  # - E-mail: the person's smadja.dev mailbox, or absent. Without a mailbox,
+  #   Paul sets the personal address in authentik (runtime only) before
+  #   "Send recovery link". Personal addresses never go in Git.
   # - Access comes from groups only (`family` here), never from a per-user
   #   binding.
   # ---------------------------------------------------------------------------
@@ -184,6 +185,16 @@ entries:
       username: manon.smadja
       name: Manon Smadja
       email: manon@smadja.dev
+      type: internal
+      path: users/internal
+      is_active: true
+      groups: [!KeyOf family]
+  - model: authentik_core.user
+    state: created
+    identifiers: {username: jocelyne.lechaplais}
+    attrs:
+      username: jocelyne.lechaplais
+      name: Jocelyne Lechaplais
       type: internal
       path: users/internal
       is_active: true
