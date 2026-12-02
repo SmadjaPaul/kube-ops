@@ -26,8 +26,6 @@ Les clients OIDC (identifiants) sont des littéraux Git ; leurs secrets naissent
 
 Hors de `k8s/optional/lasuite`, Authentik (namespace `auth`) lit encore dans Doppler :
 
-- `APP_LASUITE_DOCS_OIDC_CLIENT_SECRET` et `APP_LASUITE_DRIVE_OIDC_CLIENT_SECRET`, jusqu'au temps 2
-  ci-dessous ;
 - `APP_E2E_USER_PASSWORD` et `APP_E2E_SECOND_USER_PASSWORD` (comptes `e2e-user` et
   `e2e-user-secondary`), inchangées : hors du périmètre de PRD-155.
 
@@ -133,7 +131,7 @@ CNPG génère le Secret `<cluster>-app` (clé `uri`) utilisé par les applicatio
 ## Reste
 
 - Relevé Doppler (présence des 4 clés S3) : preuve runtime, `bash scripts/doppler-presence-check.sh`.
-- Temps 2 de la bascule Authentik (section ci-dessus).
+- Preuve runtime de la bascule Authentik (temps 2, point 3 ci-dessus).
 - Retrait des clés Doppler sans lecteur (OIDC x4, preuve WOPI x2), après la preuve du temps 2 :
   `terraform/doppler/generated-app-secrets.tf` de homelab-infra génère encore les secrets clients
   OIDC (et des clés internes de PRD-154), une PR y est nécessaire. `APP_E2E_*` y reste.

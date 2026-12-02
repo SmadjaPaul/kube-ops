@@ -1,9 +1,12 @@
 # yaml-language-server: $schema=https://goauthentik.io/blueprints/schema.json
 # PRD-52 : importe dans Authentik. Callback django-lasuite (oidc_login). Le secret vient du Secret
-# optionnel authentik-blueprint-lasuite-docs (cle Doppler APP_LASUITE_DOCS_OIDC_CLIENT_SECRET).
+# optionnel oidc-lasuite--docs (genere dans le cluster, PRD-155).
 version: 1
 metadata:
   name: Apps - La Suite Docs
+  # !Env n'entre pas dans le hash du blueprint : changer ce label quand la source du secret change.
+  labels:
+    smad.dev/reconcile: "2026-12-02"
 entries:
   - id: lasuite_docs_provider
     model: authentik_providers_oauth2.oauth2provider

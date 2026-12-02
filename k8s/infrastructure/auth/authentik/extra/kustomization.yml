@@ -16,7 +16,7 @@ resources:
   - optio-oidc-externalsecret.yaml
   # PLT-697: Backstage/RHDH evaluation OIDC client (optional Secret until Paul creates the Doppler key).
   - backstage-oidc-externalsecret.yaml
-  # PRD-52 : clients OIDC La Suite Docs et Drive (Secrets optionnels tant que les cles Doppler manquent).
+  # PRD-52 : clients OIDC La Suite Docs et Drive (secrets generes dans le cluster, PRD-155).
   - lasuite-oidc-externalsecret.yaml
   # LibreChat activation PR: this reference is intentionally present only on
   # the Draft activation branch until APP_LIBRECHAT_OIDC_CLIENT_SECRET exists.
