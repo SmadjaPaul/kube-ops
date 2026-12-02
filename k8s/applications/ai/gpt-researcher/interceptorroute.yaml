@@ -34,8 +34,8 @@ spec:
   timeouts:
     # PLT-654 : le backend demarre a froid ; le relais Caddy attend son reveil
     # (lb_try_duration dans le ConfigMap ws-rewriter-config).
-    readiness: 120s
-    responseHeader: 120s
+    readiness: 420s
+    responseHeader: 420s
 ---
 apiVersion: keda.sh/v1alpha1
 kind: ScaledObject
@@ -89,8 +89,8 @@ spec:
     maxPendingRequests: 100
   timeouts:
     # PLT-654 : Next.js compile au premier lancement.
-    readiness: 120s
-    responseHeader: 120s
+    readiness: 420s
+    responseHeader: 420s
 ---
 apiVersion: keda.sh/v1alpha1
 kind: ScaledObject

@@ -28,21 +28,15 @@ required_patterns=(
   'name: arc-runners'
   'name: arc-github-app'
   'name: infra-arc-controller'
-  'name: apps-arc-factory-ci'
-  'name: apps-arc-factory-ci-light'
-  'name: arc-runners-factory-light-download-egress'
   'name: apps-arc-homelab-infra-ci'
   'name: arc-runner-bounds'
   'name: arc-systems-github-egress'
   'name: arc-runners-github-egress'
-  'name: arc-runners-node-npm-egress'
   'targetRevision: 0.15.0'
   'name: arc-gha-rs-controller'
   'minRunners: 0'
-  'maxRunners: 3'
   'maxRunners: 2'
   'pod-security.kubernetes.io/enforce: restricted'
-  'image: postgres:18-alpine@sha256:77f585114c32fbca283dc835b0596f4e52b51b4c6662d7810b2f4084f60a1873'
 )
 
 for pattern in "${required_patterns[@]}"; do
@@ -69,8 +63,6 @@ scratch_contract() {
 # Every scale set uses scratch volumes (PLT-417). Lot 1 moved the ones that do not run
 # this repository's CI; lot 2 the rest, once a real run had passed on lot 1.
 scratch_scale_sets=(
-  github-actions-arc/runner-application.yaml
-  github-actions-arc/runner-light-application.yaml
   github-actions-arc-website/runner-application.yaml
   github-actions-arc-ha-config/runner-application.yaml
   github-actions-arc-agent-harness/runner-application.yaml
@@ -98,86 +90,6 @@ assert_yq() {
     exit 1
   }
 }
-
-runner_values='select(.kind == "Application" and .metadata.name == "apps-arc-factory-ci") | .spec.source.helm.valuesObject.template.spec'
-assert_yq "$runner_values | .automountServiceAccountToken" 'false'
-assert_yq "$runner_values | .securityContext.runAsNonRoot" 'true'
-assert_yq "$runner_values | .securityContext.runAsUser" '1001'
-assert_yq "$runner_values | .securityContext.runAsGroup" '1001'
-assert_yq "$runner_values | .securityContext.fsGroup" '1001'
-assert_yq "$runner_values | .securityContext.fsGroupChangePolicy" 'OnRootMismatch'
-assert_yq "$runner_values | .containers[] | select(.name == \"runner\") | .image" \
-  'ghcr.io/smadjapaul/factory-ci-arc@sha256:17ea282d02b71da140ee6b6aa25793fb7c8d02fd44429769861ac8752b27a27f'
-assert_yq "$runner_values | .containers[] | select(.name == \"runner\") | .securityContext.allowPrivilegeEscalation" 'false'
-assert_yq "$runner_values | .containers[] | select(.name == \"runner\") | (.securityContext.capabilities.drop | join(\",\"))" 'ALL'
-assert_yq "$runner_values | .containers[] | select(.name == \"runner\") | .securityContext.seccompProfile.type" 'RuntimeDefault'
-assert_yq "$runner_values | .containers[] | select(.name == \"postgres\") | .image" \
-  'postgres:18-alpine@sha256:77f585114c32fbca283dc835b0596f4e52b51b4c6662d7810b2f4084f60a1873'
-assert_yq "$runner_values | .containers[] | select(.name == \"postgres\") | (.args | join(\",\"))" \
-  '-c,listen_addresses=localhost'
-assert_yq "$runner_values | .containers[] | select(.name == \"postgres\") | .securityContext.runAsNonRoot" 'true'
-assert_yq "$runner_values | .containers[] | select(.name == \"postgres\") | .securityContext.runAsUser" '70'
-assert_yq "$runner_values | .containers[] | select(.name == \"postgres\") | .securityContext.runAsGroup" '70'
-assert_yq "$runner_values | .containers[] | select(.name == \"postgres\") | .securityContext.allowPrivilegeEscalation" 'false'
-assert_yq "$runner_values | .containers[] | select(.name == \"postgres\") | (.securityContext.capabilities.drop | join(\",\"))" 'ALL'
-assert_yq "$runner_values | .containers[] | select(.name == \"postgres\") | .securityContext.seccompProfile.type" 'RuntimeDefault'
-assert_yq "$runner_values | .containers[] | select(.name == \"postgres\") | (.args | join(\",\"))" '-c,listen_addresses=localhost'
-assert_yq "$runner_values | .containers[] | select(.name == \"postgres\") | (.startupProbe.exec.command | join(\",\"))" 'pg_isready,-U,factory,-d,factory'
-assert_yq "$runner_values | .containers[] | select(.name == \"postgres\") | (.readinessProbe.exec.command | join(\",\"))" 'pg_isready,-U,factory,-d,factory'
-assert_yq "$runner_values | .containers[] | select(.name == \"postgres\") | .ports[0].containerPort" '5432'
-assert_yq "$runner_values | .containers[] | select(.name == \"postgres\") | .resources.requests.cpu" '100m'
-assert_yq "$runner_values | .containers[] | select(.name == \"postgres\") | .resources.requests.memory" '256Mi'
-assert_yq "$runner_values | .containers[] | select(.name == \"postgres\") | .resources.requests.\"ephemeral-storage\"" '512Mi'
-assert_yq "$runner_values | .containers[] | select(.name == \"postgres\") | .resources.limits.cpu" '1'
-assert_yq "$runner_values | .containers[] | select(.name == \"postgres\") | .resources.limits.memory" '1Gi'
-assert_yq "$runner_values | .containers[] | select(.name == \"postgres\") | .resources.limits.\"ephemeral-storage\"" '2Gi'
-assert_yq "$runner_values | (.containers | length)" '2'
-# PLT-417: the only volumes are the per-pod scratch volumes (see scratch_contract below).
-assert_yq "$runner_values | [.volumes[].name] | join(\",\")" 'work,tmp'
-
-light_runner_values='select(.kind == "Application" and .metadata.name == "apps-arc-factory-ci-light") | .spec.source.helm.valuesObject'
-assert_yq "$light_runner_values | .githubConfigUrl" 'https://github.com/SmadjaPaul/factory-platform'
-assert_yq "$light_runner_values | .githubConfigSecret" 'arc-github-app'
-assert_yq "$light_runner_values | .minRunners" '0'
-assert_yq "$light_runner_values | .maxRunners" '2'
-assert_yq "$light_runner_values | .template.spec.automountServiceAccountToken" 'false'
-assert_yq "$light_runner_values | .template.spec.securityContext.runAsNonRoot" 'true'
-assert_yq "$light_runner_values | .template.spec.securityContext.runAsUser" '1001'
-assert_yq "$light_runner_values | .template.spec.securityContext.fsGroup" '1001'
-assert_yq "$light_runner_values | .template.spec.securityContext.runAsGroup" '1001'
-assert_yq "$light_runner_values | .template.spec | has(\"serviceAccountName\")" 'false'
-assert_yq "$light_runner_values | .template.spec | (has(\"hostNetwork\") or has(\"hostPID\") or has(\"hostIPC\"))" 'false'
-assert_yq "$light_runner_values | .template.spec.containers[0] | (has(\"env\") or has(\"envFrom\"))" 'false'
-assert_yq "$light_runner_values | .template.spec.containers[0].resources | [.requests.cpu, .requests.memory, .requests.\"ephemeral-storage\", .limits.cpu, .limits.memory, .limits.\"ephemeral-storage\"] | join(\",\")" \
-  '250m,512Mi,512Mi,2,2Gi,4Gi'
-assert_yq "$light_runner_values | (.template.spec.imagePullSecrets | map(.name) | join(\",\"))" 'arc-factory-ghcr-pull'
-# No PostgreSQL (or any other) sidecar and only the scratch volumes (PLT-417) on the light scale set.
-assert_yq "$light_runner_values | .template.spec.containers | length" '1'
-assert_yq "$light_runner_values | [.template.spec.volumes[].name] | join(\",\")" 'work,tmp'
-assert_yq "$light_runner_values | .template.spec.containers[0].name" 'runner'
-# The light runner must stay on the exact Factory runner image.
-assert_yq "$light_runner_values | .template.spec.containers[0].image" \
-  "$(yq eval-all "$runner_values | .containers[] | select(.name == \"runner\") | .image" "$rendered")"
-assert_yq "$light_runner_values | .template.spec.containers[0].securityContext.allowPrivilegeEscalation" 'false'
-assert_yq "$light_runner_values | (.template.spec.containers[0].securityContext.capabilities.drop | join(\",\"))" 'ALL'
-assert_yq "$light_runner_values | .template.spec.containers[0].securityContext.seccompProfile.type" 'RuntimeDefault'
-light_download_policy='select(.kind == "CiliumNetworkPolicy" and .metadata.name == "arc-runners-factory-light-download-egress")'
-assert_yq "$light_download_policy | .metadata.namespace" 'arc-runners'
-assert_yq "$light_download_policy | .spec.endpointSelector.matchLabels.\"k8s:actions.github.com/scale-set-name\"" 'factory-ci-arc-light'
-assert_yq "$light_download_policy | [.spec.egress[]?.toFQDNs[]?.matchName] | unique | sort | join(\",\")" \
-  'api.nuget.org,files.pythonhosted.org,nodejs.org,pypi.org,raw.githubusercontent.com,registry.npmjs.org,release-assets.githubusercontent.com'
-assert_yq "$light_download_policy | .spec | has(\"enableDefaultDeny\")" 'false'
-assert_yq "$light_download_policy | .spec.egress | length" '2'
-assert_yq "$light_download_policy | [.spec.egress[]?.toFQDNs[]?.matchPattern] | length" '0'
-assert_yq "$light_download_policy | [.spec.egress[]?.toCIDR[]?, .spec.egress[]?.toCIDRSet[]?, .spec.egress[]?.toEntities[]?, .spec.egress[]?.toServices[]?] | length" '0'
-assert_yq "$light_download_policy | .spec.egress[0].toEndpoints | length" '1'
-assert_yq "$light_download_policy | .spec.egress[0].toEndpoints[0].matchLabels.\"k8s:io.kubernetes.pod.namespace\"" 'kube-system'
-assert_yq "$light_download_policy | .spec.egress[0].toEndpoints[0].matchLabels.\"k8s:k8s-app\"" 'kube-dns'
-assert_yq "$light_download_policy | [.spec.egress[0].toPorts[0].ports[] | (.port + \"/\" + .protocol)] | sort | join(\",\")" \
-  '53/TCP,53/UDP'
-assert_yq "$light_download_policy | [.spec.egress[1].toPorts[]?.ports[]? | (.port + \"/\" + .protocol)] | join(\",\")" \
-  '443/TCP'
-assert_yq "$light_download_policy | [.spec.egress[1] | keys | .[]] | sort | join(\",\")" 'toFQDNs,toPorts'
 
 homelab_runner_values='select(.kind == "Application" and .metadata.name == "apps-arc-homelab-infra-ci") | .spec.source.helm.valuesObject'
 assert_yq "$homelab_runner_values | .githubConfigUrl" 'https://github.com/SmadjaPaul/homelab-infra'
@@ -238,70 +150,6 @@ assert_yq_file() {
 
 assert_yq_file '.spec.ingress[] | select(.fromEndpoints[0].matchLabels."k8s:actions.github.com/scale-set-name" == "homelab-iac-pilot-arc") | [.fromEndpoints[0].matchLabels."k8s:io.kubernetes.pod.namespace", .toPorts[]?.ports[]? | (.port + "/" + .protocol)] | join(",")' \
   "$aiostreams_network_policy" 'arc-runners,3000/TCP'
-
-runner_download_policy='select(.kind == "CiliumNetworkPolicy" and .metadata.name == "arc-runners-node-npm-egress")'
-assert_yq "$runner_download_policy | .metadata.namespace" 'arc-runners'
-assert_yq "$runner_download_policy | .spec.endpointSelector.matchLabels.\"k8s:actions.github.com/scale-set-name\"" 'factory-ci-arc'
-assert_yq "$runner_download_policy | [.spec.egress[]?.toFQDNs[]?.matchName] | unique | sort | join(\",\")" \
-  'api.nuget.org,dl.google.com,extensions.duckdb.org,files.pythonhosted.org,nodejs.org,public.cdn.getdbt.com,pypi.org,raw.githubusercontent.com,registry.npmjs.org,release-assets.githubusercontent.com'
-assert_yq "$runner_download_policy | [.spec.egress[] | select(.toFQDNs[0].matchName == \"extensions.duckdb.org\") | .toPorts[]?.ports[]?.port] | sort | join(\",\")" \
-  '80'
-assert_yq "$runner_download_policy | [.spec.egress[] | select(.toFQDNs[0].matchName == \"extensions.duckdb.org\") | .toPorts[]?.ports[]? | (.port + \"/\" + .protocol)] | join(\",\")" \
-  '80/TCP'
-
-factory_sts_policy='select(.kind == "CiliumNetworkPolicy" and .metadata.name == "arc-runners-factory-sts-egress")'
-assert_yq "$factory_sts_policy | .metadata.namespace" 'arc-runners'
-assert_yq "$factory_sts_policy | .spec.endpointSelector.matchLabels.\"k8s:actions.github.com/scale-set-name\"" 'factory-ci-arc'
-assert_yq "$factory_sts_policy | [.spec.egress[]?.toFQDNs[]?.matchName] | unique | sort | join(\",\")" \
-  'sts.googleapis.com'
-assert_yq "$factory_sts_policy | [.spec.egress[]?.toFQDNs[]?.matchPattern] | length" '0'
-assert_yq "$factory_sts_policy | [.spec.egress[]?.toCIDR[]?, .spec.egress[]?.toCIDRSet[]?, .spec.egress[]?.toEntities[]?] | length" '0'
-assert_yq "$factory_sts_policy | [.spec.egress[]?.toEndpoints[]?.matchLabels.\"k8s:io.kubernetes.pod.namespace\"] | unique | join(\",\")" \
-  'kube-system'
-assert_yq "$factory_sts_policy | [.spec.egress[]?.toPorts[]?.rules.dns[]?.matchName] | unique | join(\",\")" \
-  'sts.googleapis.com'
-assert_yq "$factory_sts_policy | [.spec.egress[] | select(.toFQDNs[0].matchName == \"sts.googleapis.com\") | .toPorts[]?.ports[]? | (.port + \"/\" + .protocol)] | join(\",\")" \
-  '443/TCP'
-
-factory_gcp_credentials_policy='select(.kind == "CiliumNetworkPolicy" and .metadata.name == "arc-runners-factory-gcp-credentials-egress")'
-assert_yq "$factory_gcp_credentials_policy | .metadata.namespace" 'arc-runners'
-assert_yq "$factory_gcp_credentials_policy | .spec.endpointSelector.matchLabels.\"k8s:actions.github.com/scale-set-name\"" 'factory-ci-arc'
-assert_yq "$factory_gcp_credentials_policy | [.spec.egress[]?.toFQDNs[]?.matchName] | unique | sort | join(\",\")" \
-  'iamcredentials.googleapis.com'
-assert_yq "$factory_gcp_credentials_policy | [.spec.egress[]?.toFQDNs[]?.matchPattern] | length" '0'
-assert_yq "$factory_gcp_credentials_policy | [.spec.egress[]?.toCIDR[]?, .spec.egress[]?.toCIDRSet[]?, .spec.egress[]?.toEntities[]?] | length" '0'
-assert_yq "$factory_gcp_credentials_policy | [.spec.egress[]?.toEndpoints[]?.matchLabels.\"k8s:io.kubernetes.pod.namespace\"] | unique | join(\",\")" \
-  'kube-system'
-assert_yq "$factory_gcp_credentials_policy | [.spec.egress[]?.toPorts[]?.rules.dns[]?.matchName] | unique | join(\",\")" \
-  'iamcredentials.googleapis.com'
-assert_yq "$factory_gcp_credentials_policy | [.spec.egress[] | select(.toFQDNs[0].matchName == \"iamcredentials.googleapis.com\") | .toPorts[]?.ports[]? | (.port + \"/\" + .protocol)] | join(\",\")" \
-  '443/TCP'
-
-factory_gcs_policy='select(.kind == "CiliumNetworkPolicy" and .metadata.name == "arc-runners-factory-gcs-egress")'
-assert_yq "$factory_gcs_policy | .metadata.namespace" 'arc-runners'
-assert_yq "$factory_gcs_policy | .spec.endpointSelector.matchLabels.\"k8s:actions.github.com/scale-set-name\"" 'factory-ci-arc'
-assert_yq "$factory_gcs_policy | .spec | has(\"enableDefaultDeny\")" 'false'
-assert_yq "$factory_gcs_policy | .spec.egress | length" '2'
-assert_yq "$factory_gcs_policy | [.spec.egress[] | select(has(\"toEndpoints\"))] | length" '1'
-assert_yq "$factory_gcs_policy | [.spec.egress[] | select(has(\"toFQDNs\"))] | length" '1'
-assert_yq "$factory_gcs_policy | [.spec.egress[]?.toFQDNs[]?.matchName] | unique | sort | join(\",\")" \
-  'storage.googleapis.com'
-assert_yq "$factory_gcs_policy | [.spec.egress[]?.toFQDNs[]?.matchPattern] | length" '0'
-assert_yq "$factory_gcs_policy | [.spec.egress[]?.toCIDR[]?, .spec.egress[]?.toCIDRSet[]?, .spec.egress[]?.toEntities[]?] | length" '0'
-assert_yq "$factory_gcs_policy | [.spec.egress[]?.toEndpoints[]?.matchLabels.\"k8s:io.kubernetes.pod.namespace\"] | unique | join(\",\")" \
-  'kube-system'
-assert_yq "$factory_gcs_policy | .spec.egress[0].toEndpoints | length" '1'
-assert_yq "$factory_gcs_policy | .spec.egress[0].toEndpoints[0].matchLabels.\"k8s:k8s-app\"" 'kube-dns'
-assert_yq "$factory_gcs_policy | .spec.egress[0].toPorts | length" '1'
-assert_yq "$factory_gcs_policy | [.spec.egress[0].toPorts[0].ports[] | (.port + \"/\" + .protocol)] | sort | join(\",\")" \
-  '53/TCP,53/UDP'
-assert_yq "$factory_gcs_policy | [.spec.egress[]?.toPorts[]?.rules.dns[]?.matchName] | unique | join(\",\")" \
-  'storage.googleapis.com'
-assert_yq "$factory_gcs_policy | .spec.egress[0].toPorts[0].rules.dns | length" '1'
-assert_yq "$factory_gcs_policy | .spec.egress[1].toFQDNs | length" '1'
-assert_yq "$factory_gcs_policy | .spec.egress[1].toPorts | length" '1'
-assert_yq "$factory_gcs_policy | [.spec.egress[] | select(.toFQDNs[0].matchName == \"storage.googleapis.com\") | .toPorts[]?.ports[]? | (.port + \"/\" + .protocol)] | join(\",\")" \
-  '443/TCP'
 
 # PRD-28: dedicated website scale set, own namespace, quota and default-deny egress.
 assert_yq_website() {
@@ -441,7 +289,7 @@ grep -F -- 'path: k8s/optional/github-actions-arc-agent-harness' \
   exit 1
 }
 
-[[ "$(grep -Ec '^[[:space:]]+automated:' "$rendered")" == "5" ]] || {
+[[ "$(grep -Ec '^[[:space:]]+automated:' "$rendered")" == "3" ]] || {
   printf 'ARC_GITOPS_CONTRACT=FAIL child-applications-not-automated\n' >&2
   exit 1
 }

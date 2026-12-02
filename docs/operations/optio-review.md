@@ -59,7 +59,7 @@ disparaisse de la liste CI.
 | toutes | une description « Part of PLT-n » exige une ligne « Reste : … » |
 | tout auteur sauf `SmadjaPaul` et `renovate[bot]` (factory, autre app, autre compte), et toute branche `optio/…` | aussi le périmètre de `pr-scope-check.sh` ; chemin réservé : merge réservé à Paul |
 | auteur `SmadjaPaul` (Paul et agents locaux, même compte) | périmètre jugé, écarts en avertissement (`::warning`) sans refus : l'auteur ne peut pas approuver sa PR |
-| `renovate[bot]` | périmètre non appliqué |
+| `renovate[bot]`, chaque commit vérifié avec `renovate[bot]` pour committer | périmètre non appliqué ; sinon, comme une PR factory |
 
 L'auteur (login GitHub) décide, jamais le nom de branche : il est choisi par l'auteur. Une PR `SmadjaPaul` hors
 périmètre reste verte faute d'identité distincte pour les agents locaux : aucun agent ne la merge (merge réservé à
@@ -71,11 +71,20 @@ réservé reste un merge réservé à Paul, quel que soit le découpage.
 
 ### Chemin réservé : merge réservé à Paul (D-2026-11-30-05, MANDAT 42 point 1)
 
-La tâche ouvre la PR, écrit « Merge réservé à Paul : … » dans la description et la laisse en brouillon. Les
-garde-fous de la factory (`scripts/optio/`, `docs/operations/optio-*`, leurs tests et fixtures), `.claude/`, `.optio/`
-et la politique réseau des pods d'agent (`k8s/applications/platform/optio/networkpolicy.yaml`) sont des chemins
-réservés. Un autre garde-fou d'agent ou un `MANDAT` hors de ces chemins n'est retenu que par les consignes (brouillon,
-revue qui ne merge pas) : le check ne le détecte pas.
+La tâche ouvre la PR, écrit « Merge réservé à Paul : … » dans la description et la laisse en brouillon.
+Verrou étroit (PLT-609, décision de Paul du 02/12/2026, revue contradictoire comprise) : restent réservés les
+workflows et `renovate.json`, la racine Argo CD (`k8s/bootstrap/`, `k8s/clusters/*/bootstrap/`, `*/argocd-root/`) et
+son contrôleur (`controllers/argocd/`, route comprise), l'authentification, les secrets (`external-secrets/`,
+`eso-k8s-store-guard.yaml`, manifestes de store de secrets), les fichiers RBAC (motifs de nom `rbac`, `role`, et par contenu : tout manifeste dont le patch contient
+`kind: (Cluster)Role(Binding)`, ou sans patch), les
+kustomizations parentes de ces dossiers, `policy/static/repo-contract.yaml` et les garde-fous d'agents : porte de merge
+et liste réservée, politiques de merge, d'admission et de disjoncteur, revue (`review-runner*`, `review-job-render.sh`, `review-bundle-render.sh`, verdict, cette page),
+enveloppe de rôle, `.claude/settings*`, `.optio/`, `argocd-app.yaml` et `values.yaml` d'Optio, isolation des pods d'agent, `agent-operator`, `agent-token-renewer` et `guardrails` par
+cluster, `renovate.json*`. La liste exacte est `RESERVED_PATHS` de `scripts/optio/pr-scope-check.sh`. Les autres chemins suivent la revue
+ordinaire, qui bloque toujours un affaiblissement d'un contrôle de sécurité ou d'une politique réseau. Renovate n'est
+exempté que si chaque commit est signé, vérifié par GitHub et a `renovate[bot]` pour committer. Une liste de fichiers plus courte que
+`changed_files` (plafond de l'API) refuse la PR. Un `MANDAT` reste réservé à Paul par les consignes : le check ne le
+détecte pas.
 Un brouillon n'est jamais relu et une PR refusée par ce seul check ne reçoit ni revue ni correction. Gestes de Paul :
 
 1. relire le diff, puis **Approve** sur la tête actuelle ;
