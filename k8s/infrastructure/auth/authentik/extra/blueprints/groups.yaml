@@ -189,11 +189,17 @@ entries:
       path: users/internal
       is_active: true
       groups: [!KeyOf family]
+  # Rename (PRD-124): `state: created` never updates an account, so a new login
+  # is declared and the old, never-used one is removed (no password was ever
+  # set, no data). Remove the `absent` entry once applied.
+  - model: authentik_core.user
+    state: absent
+    identifiers: {username: jocelyne.lechaplais}
   - model: authentik_core.user
     state: created
-    identifiers: {username: jocelyne.lechaplais}
+    identifiers: {username: jocelyne}
     attrs:
-      username: jocelyne.lechaplais
+      username: jocelyne
       name: Jocelyne Lechaplais
       type: internal
       path: users/internal

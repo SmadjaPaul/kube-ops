@@ -263,6 +263,21 @@
       "automerge": false
     },
     {
+      "description": "RHDH, portail de connaissance (PLT-701, D-2026-12-02-01) : chart redhat-developer-hub, image rhdh-community/rhdh et index des plugins dynamiques (plugin-catalog-index) dans un lot hebdomadaire, sans automerge, avec la Factory : ils montent ensemble. Les plugins dynamiques sont épinglés par digest sans tag versionné : les digests quay.io/rhdh sont recopiés de dynamic-plugins.default.yaml de l index dans la même PR (k8s/applications/platform/rhdh-poc/values.yaml).",
+      "matchPackageNames": [
+        "redhat-developer-hub",
+        "quay.io/rhdh-community/rhdh",
+        "quay.io/rhdh/plugin-catalog-index",
+        "/rhdh-community\\/rhdh$/",
+        "/rhdh\\/plugin-catalog-index$/"
+      ],
+      "groupName": "RHDH portail de connaissance",
+      "schedule": [
+        "before 6am on monday"
+      ],
+      "automerge": false
+    },
+    {
       "description": "Optio sans digest : optio-agent-base garde un tag seul (Optio construit les images de preset en {prefix}{preset}:{tag}, un digest casserait les pods d agents, k8s/applications/platform/optio/values.yaml) et le chart OCI de kustomize helmCharts n accepte pas de digest dans version. Le tag suit la version du chart dans le meme lot.",
       "matchPackageNames": [
         "ghcr.io/jonwiggins/optio-agent-base",
