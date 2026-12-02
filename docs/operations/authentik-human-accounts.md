@@ -6,14 +6,15 @@ Les comptes humains déclarés dans Git sont dans `k8s/infrastructure/auth/authe
 
 - `state: created` : le blueprint crée un compte absent et ne modifie jamais un compte existant (nom, e-mail, groupes, mot de passe, MFA). Les comptes créés au runtime (invitation) ne sont pas dans Git et ne sont pas touchés.
 - Aucun mot de passe : Authentik pose un mot de passe inutilisable. Personne ne peut se connecter avant le lien.
-- E-mail = la boîte `prénom@smadja.dev`. Les adresses de récupération personnelles ne vont jamais dans Git, une PR ou Linear : elles restent dans Doppler pour Migadu (`FAMILY_MAILBOX_RECOVERY_EMAILS`, homelab-infra `terraform/migadu-lechaplais`).
+- E-mail : la boîte `prénom@smadja.dev` si la personne en a une, sinon **aucun e-mail dans Git**. Une boîte Migadu n'est pas obligatoire. Sans boîte, Paul saisit l'adresse personnelle dans Authentik (runtime seulement) avant d'envoyer le lien. Les adresses personnelles ne vont jamais dans Git, une PR ou Linear ; celles des boîtes Migadu restent dans Doppler (`FAMILY_MAILBOX_RECOVERY_EMAILS`, homelab-infra `terraform/migadu-lechaplais`).
 - L'accès passe par les groupes seulement (`family` aujourd'hui), jamais par une liaison par utilisateur. Aucun groupe superuser, aucun rôle depuis Git.
 
 ## Comptes déclarés
 
 | Compte | Groupe |
 |---|---|
-| `corinne.smadja`, `philippe.smadja`, `theo.smadja`, `manon.smadja`, `jocelyne.lechaplais` | `family` |
+| `corinne.smadja`, `philippe.smadja`, `theo.smadja`, `manon.smadja` (boîte smadja.dev) | `family` |
+| `jocelyne.lechaplais` (sans boîte, e-mail saisi dans Authentik) | `family` |
 
 ## Lien de définition du mot de passe
 
@@ -24,10 +25,10 @@ Les comptes humains déclarés dans Git sont dans `k8s/infrastructure/auth/authe
 
 ## Ordre pour un nouveau compte
 
-1. Boîte `prénom@smadja.dev` créée (homelab-infra, Migadu) et MX en place.
+1. Avec boîte seulement : boîte `prénom@smadja.dev` créée (homelab-infra, Migadu) et MX en place.
 2. Merge de la PR qui ajoute le compte : il existe, sans mot de passe.
-3. Paul : Directory > Users > compte > « Send recovery link », étape `password-setup-email`. Durée : 1 jour (laisser la valeur par défaut ou la saisir). Le lien arrive dans `prénom@smadja.dev`.
-4. Avant le MX seulement : « Create recovery link », puis Paul envoie lui-même le lien. Aucun agent ne voit le lien.
+3. Sans boîte seulement : Paul, Directory > Users > compte > Edit, saisit l'adresse personnelle. Elle n'existe que dans la base Authentik.
+4. Paul : Directory > Users > compte > « Send recovery link », étape `password-setup-email`. Durée : 1 jour (laisser la valeur par défaut ou la saisir). Authentik envoie le lien par SMTP à l'e-mail du compte. Aucun agent ne voit le lien.
 
 ## Vérification
 

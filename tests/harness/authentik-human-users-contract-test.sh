@@ -52,7 +52,11 @@ for u in users:
     name = a["username"]
     assert u.get("state") == "created", f"{name}: state must be created (never update an account)"
     assert a.get("type") == "internal", f"{name}: type must be internal"
-    assert a["email"].endswith("@smadja.dev"), f"{name}: e-mail must be the smadja.dev mailbox"
+    # E-mail is optional: absent (set at runtime in authentik, never in Git) or
+    # the person's smadja.dev mailbox. A personal address never goes in Git.
+    email = a.get("email")
+    assert email is None or (isinstance(email, str) and email.endswith("@smadja.dev")), \
+        f"{name}: e-mail must be absent or the smadja.dev mailbox (personal addresses stay out of Git)"
     assert "password" not in a and "password_hash" not in a, name
     refs = a.get("groups") or []
     assert refs, f"{name}: access must come from a group"
