@@ -243,8 +243,18 @@ en tête du message ou au début de sa dernière ligne non vide (événement `pi
 | 30 min à 6 h, et un agent lancé après l'échec a abouti ou tourne depuis 15 min | normal |
 | plus de 6 h, aucun échec, ou état illisible | normal |
 
+**Par réserve (PLT-659)** : la garde est calculée et appliquée séparément pour chaque réserve de quota.
+`abonnement` : tâches Claude Code Sonnet ou Opus (labels `agent:claude`, `agent:opus`, owner `workspace`).
+`passerelle` : tout le reste, MiniMax `text/strong` de Claude Code et Pi, qui passent par la même passerelle et le
+même fournisseur. Un échec de quota ne retient que les lancements de sa réserve (essai compris) : un abonnement vide
+ne bloque plus les tickets MiniMax (constaté après kube-ops#2342), et inversement. Les tickets d'un abonnement fermé
+ne sont pas donnés au sélecteur (ils ne prennent pas les places des autres) ; les autres lancements d'une réserve
+au plafond sont écartés après le plan, dans l'ordre d'écriture. Aucun lancement ne change de réserve : jamais vers
+MiniMax, jamais vers une clé payante.
+
 Annulations, clôtures, verdicts et commentaires Linear continuent. L'action écartée apparaît dans `skipped` avec
-`id` `quota` ; la raison est aussi écrite sur stderr. Le code de retour ne change pas.
+`id` `quota` (raison préfixée par la réserve) et, pour chaque lancement retiré, son nom et la raison
+« quota <réserve> : … » ; la raison est aussi écrite sur stderr. Le code de retour ne change pas.
 
 **La file ne reste pas bloquée** : un échec est oublié après 6 h (la fenêtre du forfait est de 5 h) ; une date
 illisible ou située plus de 5 min dans le futur est ignorée ; si le calcul échoue, la garde est sautée.

@@ -1499,6 +1499,41 @@ check_quota quota-pi-exhausted-echo 1 1
 no_quota_skip
 cases=$((cases + 1))
 
+# PLT-659 : garde quota par réserve. Un quota d'abonnement Claude vide (tâche Sonnet ou Opus en
+# échec 429) ne retient plus les tickets MiniMax de la passerelle, et inversement. Aucun ticket
+# ne change de réserve : le ticket agent:opus attend son quota, il ne part pas sur MiniMax.
+pool_case() { # <nom> <modèle de la tâche en échec>
+  local d
+  d="$(setup_case "$1" linear-opus-and-text.json optio-tasks-empty.json github-pulls-empty.json)"
+  write_tasks "$d" "def ago(\$s): now - \$s | floor | todate;
+    [task(\"q1\"; \"[PLT-801] travail\"; \"failed\") + {errorMessage: \"$QUOTA_ERROR\", completedAt: ago(300),
+      metadata: {agentOptions: {claudeModel: \"$2\"}}}]"
+  printf '%s' "$d"
+}
+for setup in "opus|PLT-901|text/strong|abonnement" "text/strong|PLT-900|opus|passerelle"; do
+  IFS='|' read -r failed want model pool <<<"$setup"
+  dir="$(pool_case "quota-pool-$pool" "$failed")"
+  run_dispatch "$dir" --apply
+  expect_rc "$dir" 0 "quota-pool-$pool"
+  expect_counter "$dir" created 1 "quota-pool-$pool"
+  expect_posts "$dir" "/api/tasks" 1 "quota-pool-$pool"
+  body="$(body_of "$dir" "/api/tasks")"
+  jq -e --arg id "$want" --arg model "$model" '(.title | startswith("[" + $id + "]"))
+    and .metadata.agentOptions.claudeModel == $model' <<<"$body" >/dev/null ||
+    fail "reason=wrong_pool_created case=quota-pool-$pool body=$body"
+  quota_skip "$pool : quota du modèle vide"
+  cases=$((cases + 1))
+done
+# Les deux réserves vides : rien n'est lancé.
+dir="$(pool_case quota-pool-both opus)"
+jq '. + [.[0] | .id = "q2" | .metadata.agentOptions.claudeModel = "text/strong"]' "$dir/optio-tasks.json" >"$dir/tasks.tmp"
+mv "$dir/tasks.tmp" "$dir/optio-tasks.json"
+run_dispatch "$dir" --apply
+expect_rc "$dir" 0 quota-pool-both
+expect_counter "$dir" created 0 quota-pool-both
+expect_posts "$dir" "/api/tasks" 0 quota-pool-both
+cases=$((cases + 1))
+
 # --- 19. PLT-560 : reprises de PR, clôtures, pannes de pod, appels GitHub -----
 
 # add_route <dossier> <fragment> <fichier> : la route passe devant les autres.
