@@ -8,8 +8,6 @@ kind: Kustomization
 resources:
   - namespace.yaml
   - github-app-secret.yaml
-  # PRD-155 : copie des mots de passe e2e (source T3 du namespace `auth`), montee par le runner.
-  - e2e-secret.yaml
   - runner-quota.yaml
   - egress-networkpolicy.yaml
   - runner-application.yaml

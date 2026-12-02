@@ -45,9 +45,10 @@ for app in docs drive; do
   # Cote La Suite, les endpoints OIDC pointent la meme application Authentik (JWKS, fin de session).
   # PRD-52 : le blueprint est reellement importe (liste du ConfigMap, Secret optionnel injecte).
   grep -Eq "^[[:space:]]*-[[:space:]]*\./blueprints/apps-lasuite-$app\.yaml" "$authentik/kustomization.yml" || fail "$app : blueprint absent du ConfigMap authentik-blueprints"
-  # PRD-155 : le secret client nait dans le cluster (source T3), plus de Doppler.
+  grep -Fq "name: authentik-blueprint-lasuite-$app" "$authentik/lasuite-oidc-externalsecret.yaml" || fail "$app : ExternalSecret du client OIDC absent"
+  grep -Fq "name: authentik-blueprint-lasuite-$app" "$authentik/../values.yaml" || fail "$app : Secret du client non injecte dans Authentik"
+  # PRD-155, temps 1 : la source generee existe ; Authentik bascule au temps 2.
   grep -Fq "name: oidc-lasuite--$app" "$authentik/lasuite-oidc-externalsecret.yaml" || fail "$app : source du secret client OIDC absente"
-  grep -Fq "name: oidc-lasuite--$app" "$authentik/../values.yaml" || fail "$app : Secret du client non injecte dans Authentik"
   src_props="$(yq -r ea "select(.kind == \"ExternalSecret\" and .metadata.name == \"oidc-lasuite--$app\") | [.spec.refreshPolicy, .spec.target.creationPolicy] | @csv" "$authentik/lasuite-oidc-externalsecret.yaml" | grep -v -e '^---$' -e '^null$' | head -1)"
   [ "$src_props" = "CreatedOnce,Orphan" ] || fail "$app : source OIDC (CreatedOnce,Orphan attendue) : $src_props"
   grep -Fq "application	lasuite-$app" "$authentik/authentik-objects.inventory.tsv" || fail "$app : application absente de l'inventaire Authentik"
@@ -64,18 +65,36 @@ for u in e2e-user e2e-user-secondary; do
   printf '%s\n' "$blk" | grep -Eq 'password: !Env ' || fail "$u : mot de passe depuis l'environnement uniquement"
 done
 
-# PRD-155 : mots de passe e2e nes dans le cluster (source T3), copie montee par le runner ARC.
-e2e_src="oidc-arc-runners-kube-ops-pr--e2e"
-grep -Fq "name: $e2e_src" "$authentik/secrets.yml" || fail "source e2e absente de la carte des secrets"
-grep -Fq "name: $e2e_src" "$authentik/../values.yaml" || fail "Secret e2e non injecte dans Authentik"
-for k in E2E_USER_PASSWORD E2E_SECOND_USER_PASSWORD; do grep -Fq "$k" "$authentik/secrets.yml" || fail "cle $k absente de la source e2e"; done
-! grep -Eq 'APP_E2E_(USER|SECOND_USER)_PASSWORD' "$authentik/secrets.yml" || fail "mots de passe e2e encore lus dans doppler-cluster"
-arc="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/k8s/optional/github-actions-arc-kube-ops-pr"
-grep -Fq "name: lasuite-arc-e2e" "$arc/e2e-secret.yaml" || fail "copie e2e absente du namespace des runners"
-grep -Fq "secretName: lasuite-arc-e2e" "$arc/runner-application.yaml" || fail "le runner ARC ne monte pas la copie e2e"
-wf="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/.github/workflows/lasuite-wopi.yaml"
-! grep -Eq 'secrets\.(E2E_PASSWORD|E2E_USER_B_PASSWORD)' "$wf" || fail "le workflow lit encore les mots de passe e2e dans les secrets GitHub"
-grep -Fq '/e2e-credentials/E2E_USER_PASSWORD' "$wf" || fail "le workflow ne lit pas le mot de passe e2e depuis le volume"
+# PRD-155 : depot public, un job de PR lit tout ce que son runner monte. Aucun nom e2e dans un scale
+# set ARC, aucun Secret dans le pod du scale set de PR, aucun mot de passe dans le workflow qui y tourne.
+repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+no_e2e_in_pr_runner() { # <repertoire du depot>
+  local dir pr="$1/k8s/optional/github-actions-arc-kube-ops-pr/runner-application.yaml"
+  [ -f "$pr" ] || return 1
+  if grep -qE 'secretKeyRef|secretRef|secretName:|secret:' "$pr"; then return 1; fi
+  while IFS= read -r dir; do
+    if grep -rqiE 'e2e-credentials|E2E_[A-Z_]*PASSWORD|e2e-secret|(name|key|secretName): *[a-z-]*e2e' "$dir"; then return 1; fi
+  done < <(find "$1/k8s/optional" -maxdepth 1 -type d -name 'github-actions-arc*')
+  if grep -qE '\$\{\{[^}]*secrets|e2e-credentials' "$1/.github/workflows/lasuite-wopi.yaml"; then return 1; fi
+}
+no_e2e_in_pr_runner "$repo" || fail "mot de passe e2e lisible depuis un runner de PR"
+# Fixtures negatives : volume de Secret, ExternalSecret e2e, secret GitHub dans le workflow.
+neg="$(mktemp -d "${TMPDIR:-/tmp}/lasuite-isolation.XXXXXX")"
+trap 'rm -rf "$neg"' EXIT
+for c in volume externalsecret workflow; do
+  mkdir -p "$neg/$c/k8s/optional" "$neg/$c/.github/workflows"
+  cp -R "$repo/k8s/optional/github-actions-arc-kube-ops-pr" "$neg/$c/k8s/optional/"
+  cp "$repo/.github/workflows/lasuite-wopi.yaml" "$neg/$c/.github/workflows/"
+done
+pr=k8s/optional/github-actions-arc-kube-ops-pr
+no_e2e_in_pr_runner "$neg/volume" || fail "fixture de reference refusee"
+echo '              - {name: creds, secret: {secretName: autre}}' >>"$neg/volume/$pr/runner-application.yaml"
+echo 'metadata: {name: lasuite-arc-e2e, namespace: arc-runners-kube-ops-pr}' >"$neg/externalsecret/$pr/copie.yaml"
+# shellcheck disable=SC2016 # expression GitHub litterale
+echo '      E2E_PASSWORD: ${{ secrets.E2E_PASSWORD }}' >>"$neg/workflow/.github/workflows/lasuite-wopi.yaml"
+for c in volume externalsecret workflow; do
+  if no_e2e_in_pr_runner "$neg/$c"; then fail "fixture $c non detectee"; fi
+done
 
 # --------------------------------------------------------------- refus inter-user
 [ "$(grep -c 'OIDC_CREATE_USER: "true"' "$apps")" = 2 ] || fail "OIDC_CREATE_USER : un compte local par personne, sur chaque application"

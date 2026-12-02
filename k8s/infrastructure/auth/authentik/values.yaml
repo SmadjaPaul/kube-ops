@@ -83,17 +83,12 @@ global:
     - secretRef:
         name: authentik-blueprint-backstage
         optional: true
-    # PRD-155 : clients OIDC La Suite Docs et Drive, secrets generes dans le cluster
-    # (source T3 `oidc-lasuite--docs` / `oidc-lasuite--drive`).
+    # PRD-52 : clients OIDC La Suite Docs et Drive, optionnels tant que les cles Doppler n'existent pas.
     - secretRef:
-        name: oidc-lasuite--docs
+        name: authentik-blueprint-lasuite-docs
         optional: true
     - secretRef:
-        name: oidc-lasuite--drive
-        optional: true
-    # PRD-155 : mots de passe des comptes de test e2e, generes dans le cluster.
-    - secretRef:
-        name: oidc-arc-runners-kube-ops-pr--e2e
+        name: authentik-blueprint-lasuite-drive
         optional: true
     # LibreChat's provider blueprint is admitted only by the single Draft
     # activation PR. Keep this optional until its Doppler credential exists.
@@ -254,7 +249,7 @@ server:
 worker:
   enabled: true
   deploymentAnnotations:
-    secret.reloader.stakater.com/reload: "authentik-blueprint-core-secrets,authentik-blueprint-oidc-existing,authentik-blueprint-mealie,authentik-blueprint-vikunja,authentik-blueprint-paperless,authentik-blueprint-ntfy,authentik-blueprint-romm,authentik-blueprint-sure,authentik-blueprint-matrix-mas-oidc,authentik-blueprint-aiostreams-oidc,oidc-rustical-pilot,authentik-blueprint-polyfin,authentik-blueprint-bookorbit,authentik-blueprint-sparkyfitness,authentik-blueprint-optio,authentik-blueprint-backstage,oidc-lasuite--docs,oidc-lasuite--drive,oidc-arc-runners-kube-ops-pr--e2e,authentik-blueprint-librechat"
+    secret.reloader.stakater.com/reload: "authentik-blueprint-core-secrets,authentik-blueprint-oidc-existing,authentik-blueprint-mealie,authentik-blueprint-vikunja,authentik-blueprint-paperless,authentik-blueprint-ntfy,authentik-blueprint-romm,authentik-blueprint-sure,authentik-blueprint-matrix-mas-oidc,authentik-blueprint-aiostreams-oidc,oidc-rustical-pilot,authentik-blueprint-polyfin,authentik-blueprint-bookorbit,authentik-blueprint-sparkyfitness,authentik-blueprint-optio,authentik-blueprint-backstage,authentik-blueprint-lasuite-docs,authentik-blueprint-lasuite-drive,authentik-blueprint-librechat"
     configmap.reloader.stakater.com/auto: "true"
   # Force one desired-state rollout so the already-merged blueprint reload
   # wiring is applied to the existing worker pod. Subsequent ConfigMap changes

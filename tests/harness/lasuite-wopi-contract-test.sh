@@ -81,6 +81,15 @@ check_root() {
   if yq -r 'select(.kind == "ExternalSecret") | .spec.data[]?.remoteRef.key' "$root/office-secret.yaml" | grep -q 'WOPI_PROOF'; then
     fail "les cles de preuve sont encore lues dans doppler-cluster"
   fi
+  # Interblocage : le Job passe avant l'Application personal-office (vague 0), son identite et
+  # sa politique reseau avant lui ; un hook PostSync attendrait l'editeur qui attend le Secret.
+  assert "hook du Job de preuve" "$(yq -r 'select(.kind == "Job") | .metadata.annotations["argocd.argoproj.io/hook"]' "$root/office-secret.yaml")" "Sync"
+  assert "vague du Job de preuve" "$(yq -r 'select(.kind == "Job") | .metadata.annotations["argocd.argoproj.io/sync-wave"]' "$root/office-secret.yaml")" "-1"
+  for kind in ServiceAccount Role RoleBinding CiliumNetworkPolicy; do
+    assert "vague de $kind" "$(yq -r "select(.kind == \"$kind\") | .metadata.annotations[\"argocd.argoproj.io/sync-wave\"]" "$root/office-secret.yaml")" "-2"
+  done
+  assert "vague du Namespace" "$(yq -r '.metadata.annotations["argocd.argoproj.io/sync-wave"]' "$root/namespace.yaml")" "-3"
+  assert "vague de personal-office" "$(yq -r '.metadata.annotations["argocd.argoproj.io/sync-wave"] // "0"' "$root/office-app.yaml")" "0"
   # Le Job doit pouvoir parler a l'API Kubernetes : le namespace est en default deny.
   grep -Fq "serviceAccountName: lasuite-office-proof-key" "$root/office-secret.yaml" || fail "ServiceAccount du Job de preuve absent"
 
