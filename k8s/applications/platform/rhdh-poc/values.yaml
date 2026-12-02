@@ -215,7 +215,9 @@ appConfig:
       oidc:
         production:
           clientId: backstage
-          clientSecret: ${BACKSTAGE_OIDC_CLIENT_SECRET}
+          # Valeur de repli non secrète tant que la clé Doppler n'existe pas : sans elle, le plugin auth
+          # fait échouer tout le backend au démarrage (constaté). Le flux s'arrête alors au jeton.
+          clientSecret: ${BACKSTAGE_OIDC_CLIENT_SECRET:-cle-doppler-absente}
           metadataUrl: https://auth.smadja.dev/application/o/backstage/.well-known/openid-configuration
           prompt: auto
           signIn:
