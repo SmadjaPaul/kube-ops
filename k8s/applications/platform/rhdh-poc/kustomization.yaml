@@ -13,6 +13,7 @@ resources:
   - fixture.yaml
   - prober.yaml
   - oidc-externalsecret.yaml
+  - github-externalsecret.yaml
   - rhdh-poc-mcp-token-generated-secret.yaml
   - rhdh-poc-postgres-generated-secret.yaml
   - rhdh-poc-session-generated-secret.yaml
