@@ -15,6 +15,10 @@ spec:
     - https://github.com/SmadjaPaul/kube-ops.git
     - https://github.com/CodeWithCJ/SparkyFitness.git
     - ghcr.io/actions/actions-runner-controller-charts
+    # PRD-52 : charts amont de La Suite (Applications filles de k8s/optional/lasuite-e2e).
+    - https://github.com/suitenumerique/docs.git
+    - https://github.com/suitenumerique/drive.git
+    - https://collaboraonline.github.io/online/
   destinations:
     # Applications use an empty destination namespace because their rendered
     # manifests carry explicit namespaces; this is not a wildcard namespace.

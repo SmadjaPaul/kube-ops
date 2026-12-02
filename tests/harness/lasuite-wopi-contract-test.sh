@@ -101,8 +101,9 @@ check_root() {
   assert_has "route de la discovery WOPI" "$paths" "/hosting/"
   assert_has "route de l'editeur Collabora" "$paths" "/browser/"
 
-  # Dormance : aucun root Argo n'importe la base (pas de promotion).
-  if grep -rlE 'path:.*optional/lasuite' k8s/ --include='*.yaml' | grep -qv "^k8s/optional/lasuite/"; then
+  # Dormance : aucun root Argo n'importe la base (pas de promotion). Seul le calque
+  # jetable k8s/optional/lasuite-e2e (PRD-52, contrat lasuite-e2e-contract-test.sh) la reprend.
+  if grep -rlE 'path:.*optional/lasuite([/[:space:]"]|$)' k8s/ --include='*.yaml' | grep -qv "^k8s/optional/lasuite/"; then
     fail "la base La Suite est importee par un root Argo : elle doit rester dormante"
   fi
 }
