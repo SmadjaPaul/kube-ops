@@ -82,14 +82,14 @@ spec:
         frontend:
           replicas: 1
           image: {repository: lasuite/impress-frontend, tag: v6.0.4}
-          resources: {requests: {cpu: 50m, memory: 128Mi}, limits: {cpu: 500m, memory: 512Mi}}
+          resources: {requests: {cpu: 50m, memory: 128Mi}, limits: {cpu: "1", memory: 512Mi}}
           envVars:
             NEXT_PUBLIC_API_ORIGIN: https://docs.smadja.dev
         yhub:
           replicas: 1
           resources: {requests: {cpu: 100m, memory: 256Mi}, limits: {cpu: "1", memory: 512Mi}}
-          worker: {enabled: true, replicas: 1, resources: {requests: {cpu: 50m, memory: 256Mi}, limits: {cpu: 500m, memory: 512Mi}}}
-          initDb: {resources: {requests: {cpu: 50m, memory: 128Mi}, limits: {cpu: 500m, memory: 256Mi}}}
+          worker: {enabled: true, replicas: 1, resources: {requests: {cpu: 50m, memory: 256Mi}, limits: {cpu: "1", memory: 512Mi}}}
+          initDb: {resources: {requests: {cpu: 50m, memory: 128Mi}, limits: {cpu: "1", memory: 256Mi}}}
           image: {repository: lasuite/impress-yhub, tag: v6.0.4}
           envVars:
             POSTGRES:
@@ -103,8 +103,8 @@ spec:
             COLLABORATION_BACKEND_BASE_URL: http://personal-docs-backend:80
             COLLABORATION_SERVER_ORIGIN: https://docs.smadja.dev
         yProvider: {replicas: 0}
-        jwtKeys: {enabled: true, job: {resources: {requests: {cpu: 50m, memory: 64Mi}, limits: {cpu: 500m, memory: 256Mi}}}}
-        docSpec: {enabled: true, replicas: 1, image: {repository: ghcr.io/docspec/api, tag: "1.21.4"}, resources: {requests: {cpu: 50m, memory: 128Mi}, limits: {cpu: 500m, memory: 512Mi}}}
+        jwtKeys: {enabled: true, job: {resources: {requests: {cpu: 50m, memory: 64Mi}, limits: {cpu: "1", memory: 256Mi}}}}
+        docSpec: {enabled: true, replicas: 1, image: {repository: ghcr.io/docspec/api, tag: "1.21.4"}, resources: {requests: {cpu: 50m, memory: 128Mi}, limits: {cpu: "1", memory: 512Mi}}}
         ingress: {enabled: false}
         ingressCollaborationWS: {enabled: false}
         ingressCollaborationApi: {enabled: false}
@@ -136,7 +136,7 @@ spec:
         backend:
           replicas: 1
           resources: {requests: {cpu: 100m, memory: 512Mi}, limits: {cpu: "1", memory: 1Gi}}
-          celeryBeat: {replicas: 1, resources: {requests: {cpu: 50m, memory: 256Mi}, limits: {cpu: 500m, memory: 512Mi}}
+          celeryBeat: {replicas: 1, resources: {requests: {cpu: 50m, memory: 256Mi}, limits: {cpu: "1", memory: 512Mi}}
           }
           # Helm remplace une liste entiere : l'entree du chart est reprise
           # entiere, avec ses arguments et ses sondes.
@@ -145,7 +145,7 @@ spec:
               replicas: 1
               command: []
               args: ["celery", "-A", "drive.celery_app", "worker", "-l", "INFO", "-n", "drive@%h"]
-              resources: {requests: {cpu: 50m, memory: 256Mi}, limits: {cpu: 500m, memory: 512Mi}}
+              resources: {requests: {cpu: 50m, memory: 256Mi}, limits: {cpu: "1", memory: 512Mi}}
               probes:
                 liveness:
                   exec:
@@ -227,7 +227,7 @@ spec:
         frontend:
           replicas: 1
           image: {repository: lasuite/drive-frontend, tag: v0.25.3}
-          resources: {requests: {cpu: 50m, memory: 128Mi}, limits: {cpu: 500m, memory: 512Mi}}
+          resources: {requests: {cpu: 50m, memory: 128Mi}, limits: {cpu: "1", memory: 512Mi}}
         ingress: {enabled: false}
         ingressAdmin: {enabled: false}
         ingressMedia: {enabled: false}
