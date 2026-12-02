@@ -117,14 +117,34 @@ hubble:
       - drop:destinationContext=dns;labelsContext=source_namespace,source_workload
       - tcp
       - flow:labelsContext=source_namespace,source_workload
-      - port-distribution
+      # PLT-702 : le groupe port-distribution est retiré. Sa famille compte une
+      # série par port de destination (les ports éphémères suffisent à en
+      # créer ~5 400) et aucun lecteur du dépôt ne la lit.
     serviceMonitor:
       enabled: true
       interval: 30s
       labels:
         release: kube-prometheus-stack
+      # PLT-702 (lot de coupe 3, 36 % du head series) : coupe à la source de
+      # ce que rien ne lit et de ce qui n'est pas lu par les lecteurs.
+      #   - drop : les deux familles DNS sans lecteur (les réponses DNS, lues
+      #     par scripts/egress-why.sh, restent) ;
+      #   - aucun labeldrop : retirer au scrape une étiquette qui distingue
+      #     deux compteurs donne deux échantillons pour la même série.
+      #     Prometheus ne les additionne pas, il en rejette un : la valeur
+      #     serait fausse.
+      metricRelabelings:
+        - action: drop
+          sourceLabels: [__name__]
+          regex: "^hubble_(dns_queries_total|dns_response_types_total)$"
     dashboards:
-      enabled: true
+      # PLT-702 : les tableaux de bord embarqués du chart Cilium lisent les
+      # familles coupées (port-distribution, requêtes et types de réponse
+      # DNS) et ne sont jamais importés (le chart ne pose pas le label
+      # grafana_dashboard et le sidecar Grafana ne surveille que le
+      # namespace monitoring). Le catalogue du dépôt reste la seule source de
+      # tableaux de bord (grafana.defaultDashboardsEnabled: false).
+      enabled: false
   relay:
     enabled: true
     rollOutPods: true
