@@ -1346,7 +1346,8 @@ draft_changes_requested() {
 }
 
 # PLT-659 : verdict des checks rouges d'une tête de PR d'un autre dépôt, dans gate_result :
-#   real        un check rouge n'est pas une porte d'approbation de Paul : échec imputable à la PR ;
+#   real        un check rouge n'est pas une porte d'approbation de Paul, ou aucun check-run rouge
+#               (statut de commit) : échec imputable à la PR ;
 #   owner-gate  seuls des checks de OWNER_GATE_CHECKS sont rouges (label humain-approuve absent,
 #               chemin réservé) : la PR attend Paul ;
 #   unread      lecture impossible (dépôt privé sans jeton de lecture, réponse partielle).
@@ -1354,7 +1355,7 @@ draft_changes_requested() {
 owner_gate_verdict() {
   local repo=$1 sha=$2 headers
   gate_result=unread
-  [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || return 0
+  [[ "$sha" =~ ^[0-9a-f]{7,40}$ ]] || return 0
   if read_github_token; then
     headers="$work_dir/github-read-headers"
   elif is_public_repo "$repo"; then
@@ -1375,7 +1376,8 @@ owner_gate_verdict() {
          | select((.conclusion == "cancelled" and any($all[]; .name == $r.name and .id > $r.id)) | not)
          | select(($advisory | index($r.name)) == null)
          | .name] as $red
-      | if ($red | length) == 0 then "unread"
+      # Optio dit « failing » sans check-run rouge (statut de commit) : échec non attribué à Paul.
+      | if ($red | length) == 0 then "real"
         elif all($red[]; . as $n | $gates | index($n) != null) then "owner-gate"
         else "real" end
     end' "$HTTP_BODY" 2>/dev/null)" || gate_result=unread
