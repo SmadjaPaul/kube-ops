@@ -38,7 +38,9 @@ Grafana Cloud reçoit les logs cilium-agent mais aucune métrique `hubble_*`/`ci
 
 ## 4. Attribution par workload (appliquée, PLT-411)
 
-`k8s/infrastructure/network/cilium/values.yaml` active `dns`, `drop` et `flow` avec `labelsContext=source_namespace,source_workload` (drop ajoute `destinationContext=dns`, jamais `ip` : cardinalité non bornée). Les séries `hubble_drop_total`, `hubble_dns_*` et `hubble_flows_processed_total` portent donc `source_namespace` et `source_workload` ; `egress-why.sh` ajoute trois lignes "of <ns> by workload" (drops par raison et destination FQDN, erreurs DNS, flux DROPPED/ERROR). Elles restent vides tant que les agents n'ont pas redémarré après le sync Argo.
+`k8s/infrastructure/network/cilium/values.yaml` active `dns`, `drop` et `flow` avec `labelsContext=source_namespace,source_workload` (drop ajoute `destinationContext=dns`, jamais `ip` : cardinalité non bornée). Les séries `hubble_drop_total`, `hubble_dns_responses_total` et `hubble_flows_processed_total` portent donc `source_namespace` et `source_workload` ; `egress-why.sh` ajoute trois lignes "of <ns> by workload" (drops par raison et destination FQDN, erreurs DNS, flux DROPPED/ERROR). Elles restent vides tant que les agents n'ont pas redémarré après le sync Argo.
+
+PLT-702 a réduit la cardinalité de ces métriques : le groupe `port-distribution` n'est plus actif et le ServiceMonitor hubble retire les requêtes DNS, les types de réponse DNS et les étiquettes `subtype`, `qtypes`, `ips_returned` (aucun lecteur dans le dépôt). Les trois requêtes ci-dessus et celles de `egress-why.sh` sont inchangées ; `hubble_dns_responses_total` garde son étiquette `rcode`, `hubble_flows_processed_total` garde `verdict` et `type`, `hubble_drop_total` garde `reason`, `protocol` et `destination`.
 
 ```promql
 sum by (source_workload, reason, destination) (increase(hubble_drop_total{source_namespace="media"}[1h]))
