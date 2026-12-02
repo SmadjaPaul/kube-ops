@@ -232,8 +232,8 @@ un quota vide. Le dispatch déduit l'état du quota de `GET /api/tasks`, sans ap
 réseau de plus.
 
 **Signal** : une tâche `failed` dont `errorMessage` contient `usage limit` ou `rejected (429)` avant `Agent stderr`,
-ou la cause du runner Pi `rate_limited: gateway 429` (PLT-680), en tête du message ou au début de sa dernière ligne non
-vide (événement `pi_runner_error` du runner). La même chaîne ailleurs dans stderr ne compte pas. La date est
+ou la cause du runner Pi `rate_limited: gateway 429` (PLT-680) ou `quota_exhausted:` (PLT-671, agent-harness#170),
+en tête du message ou au début de sa dernière ligne non vide (événement `pi_runner_error` du runner). La même chaîne ailleurs dans stderr ne compte pas. La date est
 `completedAt` (repli `updatedAt`). La plus récente compte.
 
 | Âge du dernier échec | Effet |
@@ -309,11 +309,17 @@ lus ni retenus. La garde ne couvre ni les tâches créées à la main ni le tria
    au lieu d'AUTRE-DEPOT (ou REPRISE). Le fichier est lu quand `--instructions` le donne,
    sinon téléchargé depuis `main` par `raw.githubusercontent.com` (hors quota de l'API GitHub) ; il n'est
    téléchargé que s'il y a au moins une création à faire.
-8. **Le modèle** — `text/strong`, ou `code/frontier` si le ticket porte le label `agent:opus`.
-   PLT-607 : une tâche `code/frontier` porte `credential: secret:<OPTIO_FRONTIER_CREDENTIAL_ID>`, la clé
-   `optio-frontier` de la passerelle (UUID de la ligne privée `ANTHROPIC_API_KEY` journalisé par
-   `optio-secret-sync`, pas sa valeur). Sans UUID valide, le ticket attend (`skipped`, aucune création) :
-   la clé `optio` n'admet plus `code/frontier` (docs/operations/optio-gateway.md).
+8. **Le modèle et le propriétaire** — par défaut `text/strong` (MiniMax par la passerelle), tâche de Paul
+   (`owner: me`). PLT-607 : le label `agent:claude` donne Sonnet, le label `agent:opus` donne Opus, sur
+   l'**abonnement Claude** : tâche de l'organisation (`owner: workspace`), `claudeModel` `sonnet` ou `opus`,
+   fenêtre `200k`, sans credential. Une tâche de l'organisation ne reçoit ni la connexion privée de la
+   passerelle ni les secrets de Paul ; Optio y injecte `CLAUDE_CODE_OAUTH_TOKEN` (`CLAUDE_AUTH_MODE` global
+   `oauth-token`, prouvé au RUNTIME le 02/12 : jeton présent, `ANTHROPIC_API_KEY` absent du processus
+   Claude Code). Ces labels gardent Claude Code même sur un dépôt admis sur Pi. Les tâches Pi restent
+   `owner: me` (credential Pi privé, sinon `invalid_gateway_binding`). Quota d'abonnement épuisé : Claude
+   Code échoue sur `usage limit` / 429, la garde quota retient alors toute création, puis la reprise suit le
+   délai du forfait ; aucun repli vers une clé payante. Une ancienne tâche `code/frontier` (clé payante
+   `optio-frontier`) n'est jamais reprise ; `OPTIO_FRONTIER_CREDENTIAL_ID` n'est plus lu.
 9. **Le compte rendu** — la dernière ligne est un JSON : `{"tickets_read":n,"created":n,"reviews":n,
    "fixes":n,"retried":n,"cancelled":n,"skipped":n,"errors":n,"resumed":n,"closed":n,"notices":n}`. Une erreur d'API donne un code de retour non
    nul et n'est jamais passée en silence : le compte rendu des actions est alors affiché avec `errors` à 1.
@@ -505,7 +511,7 @@ script n'écrit pas sur GitHub.
 
 `tests/harness/optio-dispatch-test.sh` (hors réseau : un faux `curl` sert des fixtures locales, dans
 `tests/fixtures/optio-dispatch/`). Les cas couvrent : file vide, un ticket (une création en `--apply`, aucune
-sans), label `agent:opus` (modèle `code/frontier`), ticket assigné (aucun travail), second passage sans
+sans), labels `agent:opus` et `agent:claude` (abonnement Claude, `owner: workspace`), ticket assigné (aucun travail), second passage sans
 doublon, PR fermée ou mergée (aucune revue, aucune correction, annulation des travaux encore actifs), nouvelle
 tête de PR (nouvelle revue), tâche échouée (une reprise, puis le plafond), état de la tâche changé entre deux
 lectures, erreur d'API (code de retour non nul, erreur comptée dans le compte rendu), consignes recopiées,

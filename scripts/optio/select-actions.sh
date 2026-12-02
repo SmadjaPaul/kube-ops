@@ -29,8 +29,8 @@
 #   --slots N      places d'agent (défaut 8).
 #   --hold-label L PLT-607 : un ticket qui porte ce label est écarté avec la raison
 #                  --hold-reason AVANT l'attribution des places (il ne prend la place
-#                  d'aucun autre ticket). Le dispatcher l'emploie pour agent:opus tant
-#                  que le credential optio-frontier manque.
+#                  d'aucun autre ticket). Le dispatcher ne l'emploie plus (PLT-607 :
+#                  agent:opus tourne sur l'abonnement Claude).
 #   --repos a,b    dépôts configurés dans Optio (défaut : tous les dépôts admis).
 #   --main-repo URL  seul dépôt dont les PR donnent des revues et corrections
 #                  (défaut : github.com/smadjapaul/kube-ops). Un travail
