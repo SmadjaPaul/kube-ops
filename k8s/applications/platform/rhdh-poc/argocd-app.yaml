@@ -1,0 +1,4 @@
+name: rhdh-poc
+namespace: rhdh-poc
+postMerge: revert
+preview: false
