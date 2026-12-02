@@ -15,6 +15,10 @@ rules:
     resourceNames:
       - eso-k8s-sentinel-none   # never remove: an empty list would grant all Secrets
       - oidc-rustical-pilot
+      # PRD-155 : sources T3 des clients OIDC La Suite et des mots de passe e2e.
+      - oidc-lasuite--docs
+      - oidc-lasuite--drive
+      - oidc-arc-runners-kube-ops-pr--e2e
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding

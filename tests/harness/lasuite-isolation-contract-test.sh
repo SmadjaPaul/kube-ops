@@ -45,8 +45,11 @@ for app in docs drive; do
   # Cote La Suite, les endpoints OIDC pointent la meme application Authentik (JWKS, fin de session).
   # PRD-52 : le blueprint est reellement importe (liste du ConfigMap, Secret optionnel injecte).
   grep -Eq "^[[:space:]]*-[[:space:]]*\./blueprints/apps-lasuite-$app\.yaml" "$authentik/kustomization.yml" || fail "$app : blueprint absent du ConfigMap authentik-blueprints"
-  grep -Fq "name: authentik-blueprint-lasuite-$app" "$authentik/lasuite-oidc-externalsecret.yaml" || fail "$app : ExternalSecret du client OIDC absent"
-  grep -Fq "name: authentik-blueprint-lasuite-$app" "$authentik/../values.yaml" || fail "$app : Secret du client non injecte dans Authentik"
+  # PRD-155 : le secret client nait dans le cluster (source T3), plus de Doppler.
+  grep -Fq "name: oidc-lasuite--$app" "$authentik/lasuite-oidc-externalsecret.yaml" || fail "$app : source du secret client OIDC absente"
+  grep -Fq "name: oidc-lasuite--$app" "$authentik/../values.yaml" || fail "$app : Secret du client non injecte dans Authentik"
+  src_props="$(yq -r ea "select(.kind == \"ExternalSecret\" and .metadata.name == \"oidc-lasuite--$app\") | [.spec.refreshPolicy, .spec.target.creationPolicy] | @csv" "$authentik/lasuite-oidc-externalsecret.yaml" | grep -v -e '^---$' -e '^null$' | head -1)"
+  [ "$src_props" = "CreatedOnce,Orphan" ] || fail "$app : source OIDC (CreatedOnce,Orphan attendue) : $src_props"
   grep -Fq "application	lasuite-$app" "$authentik/authentik-objects.inventory.tsv" || fail "$app : application absente de l'inventaire Authentik"
   [ "$(grep -c "application/o/lasuite-$app/" "$apps")" = 2 ] || fail "$app : endpoints OIDC de l'application Authentik lasuite-$app"
 done
@@ -60,6 +63,19 @@ for u in e2e-user e2e-user-secondary; do
   printf '%s\n' "$blk" | grep -Fq 'name, "family"' || fail "$u : groupe family requis"
   printf '%s\n' "$blk" | grep -Eq 'password: !Env ' || fail "$u : mot de passe depuis l'environnement uniquement"
 done
+
+# PRD-155 : mots de passe e2e nes dans le cluster (source T3), copie montee par le runner ARC.
+e2e_src="oidc-arc-runners-kube-ops-pr--e2e"
+grep -Fq "name: $e2e_src" "$authentik/secrets.yml" || fail "source e2e absente de la carte des secrets"
+grep -Fq "name: $e2e_src" "$authentik/../values.yaml" || fail "Secret e2e non injecte dans Authentik"
+for k in E2E_USER_PASSWORD E2E_SECOND_USER_PASSWORD; do grep -Fq "$k" "$authentik/secrets.yml" || fail "cle $k absente de la source e2e"; done
+! grep -Eq 'APP_E2E_(USER|SECOND_USER)_PASSWORD' "$authentik/secrets.yml" || fail "mots de passe e2e encore lus dans doppler-cluster"
+arc="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/k8s/optional/github-actions-arc-kube-ops-pr"
+grep -Fq "name: lasuite-arc-e2e" "$arc/e2e-secret.yaml" || fail "copie e2e absente du namespace des runners"
+grep -Fq "secretName: lasuite-arc-e2e" "$arc/runner-application.yaml" || fail "le runner ARC ne monte pas la copie e2e"
+wf="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/.github/workflows/lasuite-wopi.yaml"
+! grep -Eq 'secrets\.(E2E_PASSWORD|E2E_USER_B_PASSWORD)' "$wf" || fail "le workflow lit encore les mots de passe e2e dans les secrets GitHub"
+grep -Fq '/e2e-credentials/E2E_USER_PASSWORD' "$wf" || fail "le workflow ne lit pas le mot de passe e2e depuis le volume"
 
 # --------------------------------------------------------------- refus inter-user
 [ "$(grep -c 'OIDC_CREATE_USER: "true"' "$apps")" = 2 ] || fail "OIDC_CREATE_USER : un compte local par personne, sur chaque application"

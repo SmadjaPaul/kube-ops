@@ -58,8 +58,7 @@ check_root() {
   image_tag="$(office_var 'image.tag')"
   case "$image_tag" in '' | null | latest | main) fail "image Collabora non epinglee : $image_tag" ;; esac
 
-  for pair in "lasuite-office-admin username" "lasuite-office-admin password" \
-    "lasuite-office-proof proof_key" "lasuite-office-proof proof_key.pub"; do
+  for pair in "lasuite-office-admin username" "lasuite-office-admin password"; do
     set -- $pair
     # Les cles viennent soit de spec.data (Doppler), soit de target.template.data (generateur ESO).
     keys="$(yq -r "select(.kind == \"ExternalSecret\" and .metadata.name == \"$1\") | ((.spec.data // []) | map(.secretKey)) as \$d | ((.spec.target.template.data // {}) | keys) as \$t | (\$d + \$t) | .[]" \
@@ -67,6 +66,23 @@ check_root() {
     [ -n "$keys" ] || fail "ExternalSecret $1 absent"
     grep -qx "$2" <<<"$keys" || fail "cle $2 absente du secret $1"
   done
+
+  # PRD-155 : la preuve WOPI nait dans le cluster (Job idempotent). Ni ESO ni le chart
+  # ne savent produire une cle PEM RSA : le chart utilise `lookup`, vide sous Argo CD.
+  proof_job="$(yq -r 'select(.kind == "Job") | .metadata.name' "$root/office-secret.yaml" | grep -v -e '^---$' -e '^null$' | head -1)"
+  [ -n "$proof_job" ] || fail "Job de generation des cles de preuve absent"
+  proof_key="$(yq -r 'select(.kind == "Job") | .spec.template.spec.initContainers[0].args[0]' "$root/office-secret.yaml")"
+  assert_has "generation de la cle privee" "$proof_key" "openssl genrsa"
+  assert_has "generation de la cle publique" "$proof_key" "proof_key.pub"
+  proof_write="$(yq -r 'select(.kind == "Job") | .spec.template.spec.containers[0].args[0]' "$root/office-secret.yaml")"
+  assert_has "Secret de preuve" "$proof_write" "lasuite-office-proof"
+  assert_has "cle privee du Secret" "$proof_write" "--from-file=proof_key="
+  assert_has "cle publique du Secret" "$proof_write" "--from-file=proof_key.pub="
+  if yq -r 'select(.kind == "ExternalSecret") | .spec.data[]?.remoteRef.key' "$root/office-secret.yaml" | grep -q 'WOPI_PROOF'; then
+    fail "les cles de preuve sont encore lues dans doppler-cluster"
+  fi
+  # Le Job doit pouvoir parler a l'API Kubernetes : le namespace est en default deny.
+  grep -Fq "serviceAccountName: lasuite-office-proof-key" "$root/office-secret.yaml" || fail "ServiceAccount du Job de preuve absent"
 
   # Le filtrage de la route office (refus admin et metriques, pas de catch-all)
   # appartient au contrat d'isolation PRD-148 (lasuite-isolation-contract-test.sh).

@@ -55,6 +55,13 @@ spec:
                       storageClassName: longhorn-bulk-scratch
                       resources:
                         requests: {storage: 5Gi}
+              # PRD-155 : mots de passe e2e copies depuis le cluster (source T3 dans
+              # `auth`). Le runner les lit en fichier : pas de secret GitHub, pas de
+              # jeton Kubernetes (PLT-442). Attention : tout job de ce scale set lit
+              # ce volume, y compris un job de PR.
+              - name: e2e-credentials
+                secret:
+                  secretName: lasuite-arc-e2e
             containers:
               - name: runner
                 image: ghcr.io/smadjapaul/arc-ci-runner:tools1-576e0cb@sha256:087f055d11e3c2a0afd3606fa9b3a45b54a80401c201cd8df0cb261023557709
@@ -62,6 +69,7 @@ spec:
                 volumeMounts:
                   - {name: work, mountPath: /home/runner/_work}
                   - {name: tmp, mountPath: /tmp}
+                  - {name: e2e-credentials, mountPath: /e2e-credentials, readOnly: true}
                 resources:
                   requests: {cpu: 250m, memory: 1Gi, ephemeral-storage: 512Mi}
                   limits: {cpu: "2", memory: 4Gi, ephemeral-storage: 6Gi}

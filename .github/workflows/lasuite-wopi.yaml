@@ -49,8 +49,8 @@ jobs:
       WOPI_TEST_RESTORE_SHA256: ${{ inputs.restore_sha256 }}
       E2E_USERNAME: ${{ vars.LASUITE_WOPI_E2E_USERNAME || 'e2e-user' }}
       E2E_USER_B_USERNAME: ${{ vars.LASUITE_WOPI_E2E_USER_B_USERNAME || 'e2e-user-secondary' }}
-      E2E_PASSWORD: ${{ secrets.E2E_PASSWORD }}
-      E2E_USER_B_PASSWORD: ${{ secrets.E2E_USER_B_PASSWORD }}
+      # PRD-155 : les mots de passe e2e ne sont plus des secrets GitHub, ils sont lus dans
+      # le Secret monte par le runner ARC ; les identifiants admin Collabora restent GitHub.
       WOPI_ADMIN_USERNAME: ${{ secrets.WOPI_ADMIN_USERNAME }}
       WOPI_ADMIN_PASSWORD: ${{ secrets.WOPI_ADMIN_PASSWORD }}
     steps:
@@ -65,6 +65,14 @@ jobs:
         run: |
           npm install --ignore-scripts --no-audit --no-fund
           npx playwright install chromium
+      - name: Read the e2e passwords from the cluster Secret
+        run: |
+          set -eu
+          first="$(cat /e2e-credentials/E2E_USER_PASSWORD)"
+          second="$(cat /e2e-credentials/E2E_SECOND_USER_PASSWORD)"
+          [ -n "$first" ] && [ -n "$second" ] || { echo "::error::mot de passe e2e vide"; exit 2; }
+          printf '::add-mask::%s\n::add-mask::%s\n' "$first" "$second"
+          printf 'E2E_PASSWORD=%s\nE2E_USER_B_PASSWORD=%s\n' "$first" "$second" >> "$GITHUB_ENV"
       - name: Check the disposable target and the credentials
         run: |
           for name in DRIVE_URL OFFICE_URL E2E_PASSWORD E2E_USER_B_PASSWORD; do

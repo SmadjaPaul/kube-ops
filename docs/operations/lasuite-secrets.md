@@ -1,15 +1,14 @@
-# La Suite : cartographie des secrets (PRD-146, PRD-154)
+# La Suite : cartographie des secrets (PRD-146, PRD-154, PRD-155)
 
 La Suite (`k8s/optional/lasuite`, namespace `lasuite`) est un candidat dormant : aucun
 ApplicationSet ne l'importe, donc aucun changement runtime. Ce document cartographie ses
 secrets (noms seulement) et nomme le contrôle de présence.
 
 Depuis PRD-154 (D-2026-11-20-04), un secret produit et consommé dans le même cluster n'est
-plus dans Doppler : il est généré dans le cluster (External Secrets Operator). Doppler ne
-garde que ce qui sort du cluster : OIDC (Authentik), S3 (stockage média), preuve WOPI
-(clés RSA de l'éditeur).
+plus dans Doppler : il est généré dans le cluster (External Secrets Operator). Depuis
+PRD-155, Doppler ne garde plus que les clés S3 (stockage média).
 
-## Cartographie des 10 clés Doppler
+## Cartographie des 4 clés Doppler
 
 Seules clés que les ExternalSecrets lisent dans le ClusterSecretStore `doppler-cluster`
 (`secrets.yaml`, `office-secret.yaml`) ; les identifiants de la chaîne de sauvegarde sont
@@ -17,18 +16,12 @@ des clés de plateforme, hors de cette liste.
 
 | Clé | Consommateur | Rôle |
 |---|---|---|
-| `APP_LASUITE_DOCS_OIDC_CLIENT_ID` | `lasuite-docs-runtime` | Client OIDC de Docs (Authentik) |
-| `APP_LASUITE_DOCS_OIDC_CLIENT_SECRET` | `lasuite-docs-runtime` | Secret OIDC de Docs (Authentik) |
 | `APP_LASUITE_DOCS_S3_ACCESS_KEY_ID` | `lasuite-docs-runtime` | Identifiant S3 du stockage média |
 | `APP_LASUITE_DOCS_S3_SECRET_ACCESS_KEY` | `lasuite-docs-runtime` | Secret S3 du stockage média |
-| `APP_LASUITE_DRIVE_OIDC_CLIENT_ID` | `lasuite-drive-runtime` | Client OIDC de Drive (Authentik) |
-| `APP_LASUITE_DRIVE_OIDC_CLIENT_SECRET` | `lasuite-drive-runtime` | Secret OIDC de Drive (Authentik) |
 | `APP_LASUITE_DRIVE_S3_ACCESS_KEY_ID` | `lasuite-drive-runtime` | Identifiant S3 du stockage média |
 | `APP_LASUITE_DRIVE_S3_SECRET_ACCESS_KEY` | `lasuite-drive-runtime` | Secret S3 du stockage média |
-| `APP_LASUITE_OFFICE_WOPI_PROOF_PRIVATE_PEM` | `lasuite-office-proof` | Clé privée de la preuve WOPI |
-| `APP_LASUITE_OFFICE_WOPI_PROOF_PUBLIC_PEM` | `lasuite-office-proof` | Clé publique de la preuve WOPI |
 
-Les valeurs OIDC viennent aussi d'Authentik (blueprints `apps-lasuite-docs.yaml` et `apps-lasuite-drive.yaml`, importés dans le ConfigMap `authentik-blueprints`).
+Les clients OIDC (identifiants) sont des littéraux Git ; leurs secrets naissent dans le cluster (`oidc-lasuite--docs`, `oidc-lasuite--drive`).
 
 ## Secrets internes (générés dans le cluster)
 
@@ -37,6 +30,9 @@ Les valeurs OIDC viennent aussi d'Authentik (blueprints `apps-lasuite-docs.yaml`
 | `lasuite-docs-runtime` | `DJANGO_SECRET_KEY` | générateur ESO `lasuite-docs-django-secret-key` (T4) |
 | `lasuite-drive-runtime` | `DJANGO_SECRET_KEY` | générateur ESO `lasuite-drive-django-secret-key` (T4) |
 | `lasuite-office-admin` | `username`, `password` | générateur ESO `lasuite-office-admin` (T5) |
+| `lasuite-docs-oidc`, `lasuite-drive-oidc` | `OIDC_RP_CLIENT_ID`, `OIDC_RP_CLIENT_SECRET` | copie `k8s-auth` des sources T3 `oidc-lasuite--*` |
+| `lasuite-arc-e2e` | `E2E_USER_PASSWORD`, `E2E_SECOND_USER_PASSWORD` | copie `k8s-auth` de `oidc-arc-runners-kube-ops-pr--e2e` (T3) |
+| `lasuite-office-proof` | `proof_key`, `proof_key.pub` | Job `lasuite-office-proof-key` (openssl, idempotent) |
 | `lasuite-docs-runtime` | `REDIS_URL`, `DJANGO_CELERY_BROKER_URL` | valeur en clair, Service `lasuite-valkey` (sans mot de passe) |
 | `lasuite-drive-runtime` | `REDIS_URL`, `DJANGO_CELERY_BROKER_URL` | valeur en clair, Service `lasuite-valkey` (sans mot de passe) |
 | `apps.yaml` (Yhub) | `REDIS` | valeur en clair, Service `lasuite-valkey` (sans mot de passe) |
@@ -46,6 +42,17 @@ Les noms des Secrets cibles et les clés lues par les charts ne changent pas : `
 lit toujours `lasuite-docs-runtime`, `lasuite-drive-runtime` et `lasuite-office-admin`.
 Seule l'URI PostgreSQL de Yhub change de source (Secret CNPG `<cluster>-app` au lieu de
 Doppler), conformément à `k8s/CLAUDE.md`.
+
+## Secrets générés dans le cluster (PRD-155)
+
+Les sources vivent dans le namespace `auth` (`k8s/infrastructure/auth/authentik/extra/`) :
+`oidc-lasuite--docs`, `oidc-lasuite--drive`, `oidc-arc-runners-kube-ops-pr--e2e` sont des
+générateurs ESO `Password` en `CreatedOnce` + `Orphan`, lus en `get` par le seul Role
+`eso-k8s-auth-reader` (`resourceNames`). Les copies lisent le store `k8s-auth`.
+La preuve WOPI naît du Job `lasuite-office-proof-key` (PostSync, idempotent) : ni ESO ni le
+chart ne produisent de clé PEM RSA. Les blueprints sont appliqués sans geste : `values.yaml`
+injecte les sources en `envFrom`, Stakater Reloader relance le worker (délai = durée du
+rollout) et le blueprint `!Env` est relu au démarrage.
 
 ## Contrôle de présence
 
@@ -89,7 +96,8 @@ CNPG génère le Secret `<cluster>-app` (clé `uri`) utilisé par les applicatio
 
 ## Reste
 
-- Relevé Doppler (présence des 10 clés) : preuve runtime, `bash scripts/doppler-presence-check.sh`.
+- Relevé Doppler (présence des 4 clés S3) : preuve runtime, `bash scripts/doppler-presence-check.sh`.
+- Suppression des 6 clés Doppler retirées (OIDC x4, preuve WOPI x2) et des secrets GitHub `E2E_PASSWORD` / `E2E_USER_B_PASSWORD` : geste opérateur.
 - Restauration CNPG prouvée : preuve runtime, `barman-cloud` vers un cluster jetable.
 - Broker Celery persistant et défaut-deny Cilium du namespace `lasuite` (aucune
   `CiliumNetworkPolicy` aujourd'hui, ni Valkey ni CNPG) : hors PRD-146.
