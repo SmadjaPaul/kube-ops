@@ -2854,12 +2854,14 @@ for file in github-reviews.json github-check-runs.json github-status.json; do
 done
 
 # Merge réservé à Paul (ligne de la description) : une PR verte n'est pas reprise, son ticket est
-# prévenu ; un check rouge ou un conflit est repris. Texte long, vide ou absent : reprise.
+# prévenu ; un conflit est repris. Texte long, vide ou absent : reprise. PLT-659 : un check rouge
+# d'une PR réservée dont les noms sont illisibles (dépôt privé, aucun jeton) n'est plus repris ;
+# le ticket est prévenu (avant : reprise, jusqu'à 3 par PR sur une PR qui attendait Paul).
 long='("Texte sans la ligne attendue. Merge réservé à Paul : cité en cours de ligne. " * 4000) + ("\nligne" * 4000)'
 for variant in 'passing true "Fait.\n**Merge réservé à Paul** : racine OpenTofu\nSuite"|0 1' \
   'passing true "Merge réservé à Paul : .justfile\r\n"|0 1' \
   "passing true $long + \"\\nMerge réservé à Paul : MANDAT\"|0 1" \
-  'failing true "Merge réservé à Paul : .justfile"|1 0' \
+  'failing true "Merge réservé à Paul : .justfile"|0 1' \
   'passing false "Merge réservé à Paul : .justfile"|1 0' \
   "passing true $long|1 0" 'passing true ""|1 0' 'passing true null|1 0'; do
   read -r checks mergeable body <<<"${variant%|*}"
@@ -2875,6 +2877,36 @@ for variant in 'passing true "Fait.\n**Merge réservé à Paul** : racine OpenTo
   expect_rc "$dir" 0 "resume-reserved $cases"
   expect_counter "$dir" resumed "$want" "resume-reserved $cases"
   expect_counter "$dir" notices "$notes" "resume-reserved $cases"
+  cases=$((cases + 1))
+done
+
+# PLT-659 : PR réservée, check rouge, checks lus avec le jeton de lecture. Seule une porte
+# d'approbation de Paul (policy-check : label humain-approuve absent) en échec : aucune reprise,
+# le ticket est prévenu. Un autre check rouge (semgrep) : la reprise corrige la PR.
+for variant in '[run(1; "policy-check"; "failure"), run(2; "tests"; "success")]|0|1|owner' \
+  '[run(1; "policy-check"; "failure"), run(2; "semgrep"; "failure")]|1|0|real' \
+  '[run(1; "pr-scope-check"; "failure"), run(2; "policy-check"; "failure")]|0|1|both-gates'; do
+  IFS='|' read -r runs want notes label <<<"$variant"
+  dir="$(new_case "resume-gate-$label")"
+  harness_tasks "$dir" "$pr98"
+  open_pr "$dir" 98 "feat: travail (PLT-552)" false
+  jq '.pullRequests[0].body = "Merge réservé à Paul : hooks"' "$dir/optio-prs.json" >"$dir/optio-prs.tmp"
+  mv "$dir/optio-prs.tmp" "$dir/optio-prs.json"
+  printf '{"prState":"open","checksStatus":"failing","mergeable":true,"headSha":"%s"}\n' \
+    "$(printf 'c%.0s' {1..40})" >"$dir/status-98.json"
+  add_route "$dir" "agent-harness%2Fpull%2F98" "status-98.json"
+  check_runs "$dir" "$runs"
+  followup "$dir" started closes "" 98
+  TRIAGE_GITHUB_READ_TOKEN='read-token-659' run_dispatch "$dir" --apply
+  expect_rc "$dir" 0 "resume-gate-$label"
+  expect_counter "$dir" resumed "$want" "resume-gate-$label"
+  expect_counter "$dir" notices "$notes" "resume-gate-$label"
+  grep -q "agent-harness/commits/$(printf 'c%.0s' {1..40})/check-runs" "$dir/calls.log" ||
+    fail "reason=gate_checks_not_read case=resume-gate-$label"
+  if [ "$notes" = 1 ]; then
+    grep -l 'mutation OptioNote' "$dir"/body.[0-9]* | xargs grep -Fq "approbation de Paul" ||
+      fail "reason=missing_owner_gate_notice case=resume-gate-$label"
+  fi
   cases=$((cases + 1))
 done
 

@@ -339,8 +339,13 @@ enregistré, une PR dont le titre porte `(IDENTIFIANT)` ou `[IDENTIFIANT]`, cré
   donne un commentaire sur le ticket (« PR prête, merge attendu »). De même (PLT-603) pour une PR verte d'un
   autre dépôt dont la description porte une ligne « Merge réservé à Paul : … » : les consignes AUTRE-DEPOT et
   REPRISE la demandent pour toute exception de merge. Le diff d'un dépôt privé n'est pas lu : sans cette ligne,
-  la reprise part comme avant. Un échec de CI, un conflit ou une demande de changement (`reviewStatus` de l'API Optio)
-  est toujours repris, dépôts sans merge compris, dans la limite des 3 reprises.
+  la reprise part comme avant. Un conflit ou une demande de changement (`reviewStatus` de l'API Optio) est toujours
+  repris, dépôts sans merge compris, dans la limite des 3 reprises. Un échec de CI aussi, sauf sur une PR réservée
+  (PLT-659) : ses check-runs sont lus sur GitHub (`TRIAGE_GITHUB_READ_TOKEN` s'il est valide, sinon sans jeton pour un
+  dépôt public). Seule une porte d'approbation de Paul en échec (`policy-check` sans label `humain-approuve`,
+  `pr-scope-check`) : aucune reprise, avis « merge attendu » qui le dit. Un autre check rouge : reprise. Checks
+  illisibles (dépôt privé sans jeton, le cas du Job actuel) : aucune reprise, l'avis le dit. Avant, agent-harness#154,
+  #116, homelab-infra#868, #858 recevaient 3 reprises chacune pendant qu'elles attendaient Paul.
 * Brouillon d'un autre dépôt : repris seulement sur une demande de changement d'un autre que Paul (auteurs lus par
   `GET /api/pr-inbox`). Refus écrit en commentaire : lu sur les dépôts publics (`terraform-provider-*`, anonyme) pour
   une PR verte réservée ; l'API Optio ne rend pas le texte des commentaires, donc sur un dépôt privé il n'est pas

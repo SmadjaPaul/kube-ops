@@ -163,6 +163,9 @@ readonly MAX_MAIN_READS=2
 readonly MAX_OTHER_READS=1
 # D5 : checks indicatifs, jamais corrigés seuls (stateful-plan : continue-on-error, non requis).
 readonly ADVISORY_CHECKS='["stateful-plan"]'
+# PLT-659 : checks qui restent rouges tant que Paul n'a pas approuvé (label humain-approuve de
+# policy-check, chemin réservé de pr-scope-check). Seuls, ils ne justifient aucune reprise.
+readonly OWNER_GATE_CHECKS='["policy-check", "pr-scope-check"]'
 readonly VERIFY_REMAINDER='Reste : preuve RUNTIME'
 readonly VERIFY_RECENT=86400
 readonly MAX_VERIFY_TASKS=3
@@ -203,6 +206,7 @@ retries_unreadable=false
 main_reads=0
 other_reads=0
 verdict_result=""
+gate_result=""
 
 linear_key=""
 optio_token=""
@@ -1341,6 +1345,43 @@ draft_changes_requested() {
   [ "$(change_request "$url" "$repo" "$3")" = trusted ]
 }
 
+# PLT-659 : verdict des checks rouges d'une tête de PR d'un autre dépôt, dans gate_result :
+#   real        un check rouge n'est pas une porte d'approbation de Paul : échec imputable à la PR ;
+#   owner-gate  seuls des checks de OWNER_GATE_CHECKS sont rouges (label humain-approuve absent,
+#               chemin réservé) : la PR attend Paul ;
+#   unread      lecture impossible (dépôt privé sans jeton de lecture, réponse partielle).
+# Lu sur GitHub : avec TRIAGE_GITHUB_READ_TOKEN s'il est valide, sinon sans jeton pour un dépôt public.
+owner_gate_verdict() {
+  local repo=$1 sha=$2 headers
+  gate_result=unread
+  [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || return 0
+  if read_github_token; then
+    headers="$work_dir/github-read-headers"
+  elif is_public_repo "$repo"; then
+    write_github_headers
+    headers="$work_dir/github-headers"
+  else
+    return 0
+  fi
+  http_request GET "https://api.github.com/repos/smadjapaul/$repo/commits/$sha/check-runs?per_page=$PER_PAGE" \
+    "$headers" || return 0
+  gate_result="$(jq -r --argjson gates "$OWNER_GATE_CHECKS" --argjson advisory "$ADVISORY_CHECKS" '
+    def red: .conclusion as $c
+      | ["failure", "timed_out", "cancelled", "action_required", "startup_failure", "stale"] | index($c) != null;
+    if (.check_runs | type) != "array" or .total_count > (.check_runs | length) then "unread"
+    else .check_runs as $all
+      | [$all[] | . as $r | select(red)
+         # Un passage annulé puis rejoué sous le même nom ne compte pas.
+         | select((.conclusion == "cancelled" and any($all[]; .name == $r.name and .id > $r.id)) | not)
+         | select(($advisory | index($r.name)) == null)
+         | .name] as $red
+      | if ($red | length) == 0 then "unread"
+        elif all($red[]; . as $n | $gates | index($n) != null) then "owner-gate"
+        else "real" end
+    end' "$HTTP_BODY" 2>/dev/null)" || gate_result=unread
+  [ -n "$gate_result" ] || gate_result=unread
+}
+
 plan_resumes() {
   if ! build_resume_candidates; then
     warn "the pull requests to resume could not be listed"
@@ -1381,6 +1422,19 @@ plan_resumes() {
               "waiting"
             elif .checksStatus == "passing" then "green"
             else "no-ci" end' "$work_dir/pr-status.json")"
+        # PLT-659 : une PR réservée à Paul dont un check est rouge n'est reprise que si un check
+        # autre qu'une porte d'approbation de Paul échoue. Checks illisibles : aucune reprise.
+        if [ "$state" = failing ] && [ "$(jq -r '.reserved' <<<"$entry")" = true ]; then
+          owner_gate_verdict "$repo" "$(jq -r '.headSha // ""' "$work_dir/pr-status.json")"
+          case "$gate_result" in
+            real) ;;
+            *)
+              jq -c --arg ci "$gate_result" '. + {ci: $ci, comments: ""}' <<<"$entry" \
+                >>"$work_dir/resume-ready.ndjson"
+              continue
+              ;;
+          esac
+        fi
         case "$state" in
           closed) reason="PR fermée ou mergée";;
           conflict | failing) reason="";;
@@ -1971,7 +2025,7 @@ plan_followups() {
   jq '.data.issues.nodes // []' "$HTTP_BODY" >"$work_dir/followup.json"
 
   jq --slurpfile resumes "$work_dir/resumes.json" --slurpfile retries "$work_dir/retries.json" -n \
-    --slurpfile issues "$work_dir/followup.json" '
+    --argjson gates "$OWNER_GATE_CHECKS" --slurpfile issues "$work_dir/followup.json" '
     ([$resumes[0].blocked[], $retries[0].blocked[]
      | . as $b
      | ($issues[0][] | select(.identifier == ($b.identifier | ascii_upcase))) as $i
@@ -1994,6 +2048,10 @@ plan_followups() {
      | {identifier: $i.identifier, issueId: $i.id, key: ($r.repo + "#" + ($r.prNumber | tostring)),
         body: ($marker + " : " + $r.prUrl + ". "
                + (if $r.ci == "green" then "Les checks de la CI sont verts."
+                  elif $r.ci == "owner-gate"
+                  then "Seuls des checks d approbation de Paul (" + ($gates | join(", ")) + ") sont rouges : aucune reprise."
+                  elif $r.ci == "unread"
+                  then "Un check est rouge, mais ses noms sont illisibles par le dispatch (dépôt privé sans jeton de lecture) : aucune reprise d une PR réservée, à toi de juger."
                   else "Aucun check de CI publié : rien à corriger dans la PR." end)
                + (if $r.comments == "foreign" or $r.comments == "stale-request"
                   then " Le merge attend Paul."
