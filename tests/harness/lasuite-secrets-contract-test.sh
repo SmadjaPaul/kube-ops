@@ -49,8 +49,10 @@ APP_LASUITE_YHUB_REDIS_URL
 KEYS
 
 internal_keys_in_doppler() { # <repertoire de l'app> -> cles internes lues dans doppler-cluster
-  yq eval-all -r 'select(.kind == "ExternalSecret" and .spec.secretStoreRef.name == "doppler-cluster") | .spec.data[]?.remoteRef.key' \
-    "$1/secrets.yaml" "$1/office-secret.yaml" 2>/dev/null | grep -Fx -f "$internal_keys" || true
+  local read
+  read="$(yq eval-all -r 'select(.kind == "ExternalSecret" and .spec.secretStoreRef.name == "doppler-cluster") | .spec.data[]?.remoteRef.key' \
+    "$1/secrets.yaml" "$1/office-secret.yaml")" || return 1
+  grep -Fx -f "$internal_keys" <<<"$read" || true
 }
 leaks="$(internal_keys_in_doppler "$app_dir")"
 [ -z "$leaks" ] || fail "reason=internal_key_in_doppler keys=$(tr '\n' ',' <<<"$leaks")"
