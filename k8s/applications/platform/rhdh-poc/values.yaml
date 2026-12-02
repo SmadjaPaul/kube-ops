@@ -66,15 +66,15 @@ dynamicPlugins:
   plugins:
     # Télémétrie Segment vers Red Hat : coupée.
     - package: oci://quay.io/rhdh/backstage-community-plugin-analytics-provider-segment@sha256:07d8b37458a85f91cce67801aa9754861a2e05c2fd90a1101123fd4e4a11808d
-      disabled: true
+      enabled: false
     # OIDC Authentik (plugin fourni par l'index RHDH).
     - package: oci://quay.io/rhdh/backstage-plugin-auth-backend-module-oidc-provider@sha256:9d0bb5e1d9f530fbd3d04643cc81a698c3490e7ec182aef63e4f2f4a7df32ece
-      disabled: false
+      enabled: true
     # Kubernetes, en lecture, sans cluster déclaré (comme le POC Backstage).
     - package: oci://quay.io/rhdh/backstage-plugin-kubernetes@sha256:286f0ceeb42fb687b33ca7a26833a0b31c6e7bfb0ad27f7b5f8d364fc773513a
-      disabled: false
+      enabled: true
     - package: oci://quay.io/rhdh/backstage-plugin-kubernetes-backend@sha256:4ded99eb5fc5f70c469cf9dd5a4e633fc7b02d59b64b64937dec470d890c1572
-      disabled: false
+      enabled: true
       pluginConfig:
         kubernetes:
           serviceLocatorMethod:
@@ -84,16 +84,16 @@ dynamicPlugins:
               clusters: []
     # Argo CD (overlays communautaires, ghcr.io public), sans instance déclarée.
     - package: oci://ghcr.io/redhat-developer/rhdh-plugin-export-overlays/backstage-community-plugin-argocd-backend@sha256:45892e106c48e3089147b15fd1b3e7c4e2b1b2a53f6c7d4aa9585dafde3a6bd5
-      disabled: false
+      enabled: true
     - package: oci://ghcr.io/redhat-developer/rhdh-plugin-export-overlays/backstage-community-plugin-argocd@sha256:e390cd6573e0a9161c36a730ad5ad430c0016626b1b3fb78a561b52a3f54cc7d
-      disabled: false
+      enabled: true
     # MCP : actions amont et extras RHDH catalogue et TechDocs (ghcr.io public).
     - package: oci://ghcr.io/redhat-developer/rhdh-plugin-export-overlays/backstage-plugin-mcp-actions-backend@sha256:d934202551e6a19dec9f4dd0484940bc525805ccbcc0b2a5ddf9a73e1ab1f01b
-      disabled: false
+      enabled: true
     - package: oci://ghcr.io/redhat-developer/rhdh-plugin-export-overlays/red-hat-developer-hub-backstage-plugin-software-catalog-mcp-extras@sha256:b44c3163f1e523cebfefce2c7e967f744f66d6441eb38a1d5151528a35199c55
-      disabled: false
+      enabled: true
     - package: oci://ghcr.io/redhat-developer/rhdh-plugin-export-overlays/red-hat-developer-hub-backstage-plugin-techdocs-mcp-extras@sha256:86766e51baf311cba516cbe422ff917dbc2dddebcc1c261625e7d0705369b0e2
-      disabled: false
+      enabled: true
 
 deploymentAnnotations:
   secret.reloader.stakater.com/reload: "rhdh-poc-mcp-token,rhdh-poc-postgres,rhdh-poc-session,rhdh-poc-oidc"
