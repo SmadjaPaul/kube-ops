@@ -34,6 +34,19 @@
 #   - Longhorn : seules les familles lues (etat de sauvegarde, robustesse et
 #     debit des volumes, profondeur de workqueue) survivent a l'allow-list.
 #
+# Lot 4 (PLT-702) : les metriques Hubble (Cilium 1.20), 36 % du head series.
+# Le contrat couvre les trois formes de coupe :
+#   - a la source : un groupe de metriques de l'agent n'est plus active
+#     (port-distribution), la famille n'est donc plus produite ;
+#   - par relabeling : une regle `drop` du ServiceMonitor hubble retire une
+#     famille entiere (les deux familles DNS sans lecteur) ;
+#   - par etiquettes : une regle `labeldrop` retire une etiquette a forte
+#     cardinalite sans retirer la famille (subtype, qtypes, ips_returned).
+# Les familles et etiquettes lues par les lecteurs du depot (scripts,
+# skills, runbooks, documentation) sont verifiees comme survivantes, et les
+# tableaux de bord embarques du chart Cilium (qui lisent les familles coupees)
+# sont desactives.
+#
 # L'endpoint cAdvisor sort du perimetre : le chart kube-prometheus-stack coupe
 # deja par defaut `container_spec_*`, `container_tasks_state` et
 # `container_cpu_cfs_throttled_seconds_total` (valeurs rendues du chart), et
@@ -161,6 +174,69 @@ LONGHORN_KEPT = (
     "longhorn_volume_write_throughput",
     "longhorn_workqueue_depth",
 )
+# --- perimetre PLT-702 lot 4 : Hubble ---------------------------------------
+
+CILIUM_VALUES = "k8s/infrastructure/network/cilium/values.yaml"
+
+# Groupes de metriques Hubble (Cilium 1.20) et familles qu'ils produisent.
+HUBBLE_GROUP_FAMILIES = {
+    "dns": (
+        "hubble_dns_queries_total",
+        "hubble_dns_responses_total",
+        "hubble_dns_response_types_total",
+    ),
+    "drop": ("hubble_drop_total",),
+    "flow": ("hubble_flows_processed_total",),
+    "port-distribution": ("hubble_port_distribution_total",),
+    "tcp": ("hubble_tcp_flags_total",),
+}
+# Familles coupees : aucun lecteur dans le depot (regles, alertes, tableaux de
+# bord, autoscalers, scripts, skills et documentation). port-distribution
+# disparait a la source (groupe desactive), les deux familles DNS par une
+# regle `drop` du ServiceMonitor hubble.
+HUBBLE_CUT = (
+    "hubble_dns_queries_total",
+    "hubble_dns_response_types_total",
+    "hubble_port_distribution_total",
+)
+# Familles conservees : lues par scripts/egress-why.sh, le skill cilium-hubble
+# et les runbooks (docs/runbooks/egress-why.md, music-assistant-polyfin.md).
+HUBBLE_KEPT = (
+    "hubble_drop_total",
+    "hubble_dns_responses_total",
+    "hubble_flows_processed_total",
+    "hubble_lost_events_total",
+)
+# Etiquettes retirees (action `labeldrop`) : forte cardinalite, aucun lecteur.
+HUBBLE_LABEL_CUT = {
+    "hubble_flows_processed_total": ("subtype",),
+    "hubble_dns_responses_total": ("qtypes", "ips_returned"),
+}
+# Etiquettes lues par les lecteurs du depot : elles doivent survivre.
+HUBBLE_READ_LABELS = (
+    "destination",
+    "protocol",
+    "rcode",
+    "reason",
+    "source",
+    "source_namespace",
+    "source_workload",
+    "type",
+    "verdict",
+)
+# Options d'export exigees par les lecteurs (labelsContext, destinationContext).
+HUBBLE_REQUIRED_OPTIONS = {
+    "hubble_drop_total": {
+        "labelsContext": ("source_namespace", "source_workload"),
+        "destinationContext": ("dns",),
+    },
+    "hubble_dns_responses_total": {
+        "labelsContext": ("source_namespace", "source_workload"),
+    },
+    "hubble_flows_processed_total": {
+        "labelsContext": ("source_namespace", "source_workload"),
+    },
+}
 
 # fichier -> (cle des relabelings, familles coupees, familles conservees)
 RELABEL_FILES = {
@@ -188,6 +264,15 @@ RELABEL_FILES = {
         GATEWAY_CUT,
         GATEWAY_KEPT,
     ),
+    # Hubble : les deux familles DNS sans lecteur sont retirees par une regle
+    # `drop` ; port-distribution est coupe a la source (groupe desactive) et
+    # les etiquettes a forte cardinalite par une regle `labeldrop` (verifie
+    # dans le bloc Hubble plus bas).
+    CILIUM_VALUES: (
+        "hubble.metrics.serviceMonitor.metricRelabelings",
+        ("hubble_dns_queries_total", "hubble_dns_response_types_total"),
+        HUBBLE_KEPT,
+    ),
 }
 # Familles voisines qui ont un lecteur : aucune regle ci-dessus ne les coupe.
 KEPT_FAMILIES = (
@@ -202,7 +287,7 @@ KEPT_FAMILIES = (
     "optio_task_cost_usd_sum",
     "optio_task_tokens_sum",
     "etcd_request_errors_total",
-) + GATEWAY_KEPT + LONGHORN_KEPT
+) + GATEWAY_KEPT + LONGHORN_KEPT + HUBBLE_KEPT
 SCOPED_FAMILIES = (
     CADVISOR_FAMILIES
     + FEATURE_FAMILIES
@@ -213,7 +298,17 @@ SCOPED_FAMILIES = (
 )
 
 # Racines ou un lecteur (PromQL) peut vivre.
-CORPUS_ROOTS = ("k8s", "scripts", "docs", "website", "tests", "integrations", "policy", ".github")
+CORPUS_ROOTS = (
+    "k8s",
+    "scripts",
+    "docs",
+    "website",
+    "tests",
+    "integrations",
+    "policy",
+    ".github",
+    ".agents",
+)
 # Fichiers exclus du corpus de lecteurs : ils portent les regles de drop
 # (verifiees par la couverture), ou ils nomment les familles sans les lire.
 CORPUS_EXCLUDED = {
@@ -276,8 +371,8 @@ def patch_tested_path(path, endpoint):
     return None
 
 
-def values_relabelings(dotted_path, source=VALUES):
-    """Entrees de relabeling d'un chemin Helm (values.yaml) ou d'un manifeste."""
+def values_node(dotted_path, source=VALUES):
+    """Noeud d'un chemin Helm (values.yaml) ou d'un manifeste."""
     node = yaml.safe_load((ROOT / source).read_text())
     for part in dotted_path.split("."):
         if isinstance(node, list) and part.isdigit() and int(part) < len(node):
@@ -286,33 +381,41 @@ def values_relabelings(dotted_path, source=VALUES):
         if not isinstance(node, dict) or part not in node:
             raise ValueError(f"{source}: cle absente : {dotted_path}")
         node = node[part]
-    return list(node or [])
+    return node
+
+
+def values_relabelings(dotted_path, source=VALUES):
+    """Entrees de relabeling d'un chemin Helm (values.yaml) ou d'un manifeste."""
+    return list(values_node(dotted_path, source) or [])
 
 
 def split_rules(entries):
-    """(regles drop, regles keep) d'une liste de relabelings.
+    """(regles drop, regles keep, regles labeldrop) d'une liste de relabelings.
 
     Leve ValueError sur une action inconnue ou une regle sans regex : une
-    relabeling qui ne porte ni `drop` ni `keep` ne retire pas la serie et ne
-    prouve rien.
+    relabeling qui ne porte ni `drop` ni `keep` ni `labeldrop` ne retire pas
+    la serie et ne prouve rien.
     """
     drops = []
     keeps = []
+    labeldrops = []
     for entry in entries:
         action = entry.get("action")
-        if action not in ("drop", "keep"):
+        if action not in ("drop", "keep", "labeldrop"):
             raise ValueError(f"action de relabeling inconnue : {entry}")
         if not entry.get("regex"):
             raise ValueError(f"regle {action} sans regex : {entry}")
         if action == "drop":
             drops.append(entry["regex"])
-        else:
+        elif action == "keep":
             keeps.append(entry["regex"])
-    return drops, keeps
+        else:
+            labeldrops.append(entry["regex"])
+    return drops, keeps, labeldrops
 
 
 def values_drop_rules(dotted_path, source=VALUES):
-    drops, _ = split_rules(values_relabelings(dotted_path, source))
+    drops, _, _ = split_rules(values_relabelings(dotted_path, source))
     return drops
 
 
@@ -326,7 +429,8 @@ def families_cut(drops, keeps, families):
 
     Une famille est coupee si une regle `drop` la couvre ou si une allow-list
     (`keep`) existe sans la garder : une allow-list coupe tout ce qu'elle ne
-    liste pas.
+    liste pas. Une regle `labeldrop` ne coupe pas la famille : elle retire une
+    etiquette, les series qui ne différaient que par elle sont fusionnees.
     """
     cut = []
     for family in families:
@@ -335,6 +439,46 @@ def families_cut(drops, keeps, families):
         elif keeps and not any(re.fullmatch(rule, family) for rule in keeps):
             cut.append(family)
     return cut
+
+
+def dropped_labels(rules, candidates):
+    """Etiquettes retirees par des regles `labeldrop` (la regex nomme l'etiquette)."""
+    return {label for label in candidates if any(re.fullmatch(rule, label) for rule in rules)}
+
+
+def label_used(line, label):
+    """Une etiquette est lue par un selecteur, une agregation ou un gabarit.
+
+    Un lecteur PromQL n'utilise une etiquette que dans un selecteur
+    `{etiquette="valeur"}`, une agregation `by (etiquette)` /
+    `without (etiquette)` ou un gabarit de legende `{{etiquette}}`. Une
+    mention en prose (documentation, commentaire) n'est pas une lecture.
+    """
+    patterns = (
+        re.compile(r"\{[^{}]*\b" + re.escape(label) + r"\b[^{}]*\}"),
+        re.compile(r"\b(?:by|without)\s*\([^)]*\b" + re.escape(label) + r"\b[^)]*\)"),
+        re.compile(r"\{\{\s*" + re.escape(label) + r"\s*\}\}"),
+    )
+    return any(pattern.search(line) for pattern in patterns)
+
+
+def hubble_groups(entries):
+    """Groupes de metriques Hubble actifs et leurs options.
+
+    Une entree de `hubble.metrics.enabled` vaut "groupe" ou
+    "groupe:option=valeur;option=valeur".
+    """
+    groups = {}
+    for entry in entries or []:
+        name, _, options = str(entry).partition(":")
+        opts = {}
+        for option in options.split(";"):
+            if not option:
+                continue
+            key, _, value = option.partition("=")
+            opts[key.strip()] = value
+        groups[name.strip()] = opts
+    return groups
 
 
 # --- 2. le corpus de lecteurs ------------------------------------------------
@@ -456,7 +600,7 @@ for family in families_without_drop(probe_rules, LOT2B_PROBES):
 all_drop_rules = list(cadvisor_rules) + list(apiserver_rules) + list(probe_rules)
 for source, (key, cut_families, kept_families) in RELABEL_FILES.items():
     try:
-        drops, keeps = split_rules(values_relabelings(key, source))
+        drops, keeps, _ = split_rules(values_relabelings(key, source))
     except ValueError as exc:
         fail(f"{source}: {exc}")
         drops, keeps = [], []
@@ -480,6 +624,85 @@ except ValueError as exc:
     corpus = {}
 for family, paths in sorted(families_with_reader(corpus, SCOPED_FAMILIES).items()):
     fail(f"famille avec lecteur : {family} ({', '.join(paths)})")
+
+# --- lot 4 : Hubble (PLT-702) ------------------------------------------------
+
+# Les tableaux de bord embarques du chart Cilium lisent les familles coupees
+# (hubble_port_distribution_total, hubble_dns_queries_total,
+# hubble_dns_response_types_total). Ils sont desactives : le catalogue
+# Grafana du depot reste la seule source de tableaux de bord
+# (grafana.defaultDashboardsEnabled: false, sidecar sur le namespace
+# monitoring), et le chart ne pose pas le label grafana_dashboard.
+try:
+    hubble_dashboards = values_node("hubble.metrics.dashboards.enabled", CILIUM_VALUES)
+except ValueError as exc:
+    fail(f"{CILIUM_VALUES}: {exc}")
+    hubble_dashboards = None
+if hubble_dashboards is not False:
+    fail(f"{CILIUM_VALUES}: les tableaux de bord Hubble du chart Cilium restent actifs")
+
+try:
+    hubble_enabled = values_node("hubble.metrics.enabled", CILIUM_VALUES)
+except ValueError as exc:
+    fail(f"{CILIUM_VALUES}: {exc}")
+    hubble_enabled = []
+groups = hubble_groups(hubble_enabled)
+
+try:
+    hubble_drops, hubble_keeps, hubble_labeldrops = split_rules(
+        values_relabelings("hubble.metrics.serviceMonitor.metricRelabelings", CILIUM_VALUES)
+    )
+except ValueError as exc:
+    fail(f"{CILIUM_VALUES}: {exc}")
+    hubble_drops, hubble_keeps, hubble_labeldrops = [], [], []
+
+# 1. Une famille coupee n'est plus produite : son groupe est desactive (coupe a
+#    la source) ou une regle `drop` du ServiceMonitor la retire.
+produced = {family for group in groups for family in HUBBLE_GROUP_FAMILIES.get(group, ())}
+for family in HUBBLE_CUT:
+    if family in produced and family not in families_cut(hubble_drops, hubble_keeps, [family]):
+        fail(f"famille Hubble non coupee : {family}")
+
+# 2. Une famille lue reste produite et garde les etiquettes lues par les
+#    lecteurs du depot (labelsContext, destinationContext).
+for family in HUBBLE_KEPT:
+    if family in families_cut(hubble_drops, hubble_keeps, [family]):
+        fail(f"famille Hubble avec lecteur coupee : {family}")
+    group = next((g for g, fams in HUBBLE_GROUP_FAMILIES.items() if family in fams), None)
+    if group is None:
+        # hubble_lost_events_total vient de l'observateur Hubble, pas d'un groupe.
+        continue
+    if group not in groups:
+        fail(f"famille Hubble avec lecteur non produite (groupe desactive) : {family}")
+        continue
+    for option, tokens in HUBBLE_REQUIRED_OPTIONS.get(family, {}).items():
+        given = [token for token in groups[group].get(option, "").split(",") if token]
+        missing = [token for token in tokens if token not in given]
+        if missing:
+            fail(
+                f"{CILIUM_VALUES}: groupe {group} sans {option}="
+                f"{','.join(missing)} ({family} perd une etiquette lue)"
+            )
+
+# 3. Les etiquettes retirees (labeldrop) sont exactement celles annoncees, et
+#    aucune etiquette lue par les lecteurs n'est retiree.
+retired = dropped_labels(
+    hubble_labeldrops,
+    sorted({label for labels in HUBBLE_LABEL_CUT.values() for label in labels}),
+)
+declared = {label for labels in HUBBLE_LABEL_CUT.values() for label in labels}
+if retired != declared:
+    fail(f"{CILIUM_VALUES}: etiquettes retirees {sorted(retired)} au lieu de {sorted(declared)}")
+for label in sorted(dropped_labels(hubble_labeldrops, HUBBLE_READ_LABELS)):
+    fail(f"{CILIUM_VALUES}: etiquette lue par le depot retiree : {label}")
+
+# 4. Aucun lecteur du depot ne lit une etiquette retiree sur une famille lue.
+for family, labels in HUBBLE_LABEL_CUT.items():
+    for label in labels:
+        for path, text in sorted(corpus.items()):
+            for line in text.splitlines():
+                if family in line and label_used(line, label):
+                    fail(f"etiquette {label} encore lue pour {family} ({path})")
 
 # --- cas negatifs : les garde-fous doivent refuser un cas casse ---------------
 
@@ -529,6 +752,37 @@ if families_cut(["^longhorn_setting$"], ["^longhorn_setting$"], ["longhorn_setti
     "longhorn_setting"
 ]:
     fail("self-test: une regle drop et une allow-list qui garde la famille ont ete acceptees")
+
+# Une regle `labeldrop` retire une etiquette, pas la famille.
+if split_rules([{"action": "labeldrop", "regex": "^subtype$"}])[2] != ["^subtype$"]:
+    fail("self-test: une action labeldrop a ete refusee")
+
+try:
+    split_rules([{"action": "labelkeep", "regex": ".*"}])
+except ValueError:
+    pass
+else:
+    fail("self-test: une action inconnue a ete acceptee")
+
+if dropped_labels(["^subtype$"], ["subtype", "verdict"]) != {"subtype"}:
+    fail("self-test: une etiquette lue a ete comptee comme retiree")
+
+if hubble_groups(
+    ["drop:destinationContext=dns;labelsContext=source_namespace,source_workload"]
+).get("drop", {}).get("labelsContext") != "source_namespace,source_workload":
+    fail("self-test: les options d'un groupe Hubble n'ont pas ete lues")
+
+if not label_used('sum by (subtype) (hubble_flows_processed_total)', "subtype"):
+    fail("self-test: une agregation lisant une etiquette a ete refusee")
+
+if not label_used('hubble_flows_processed_total{subtype="HTTP"}', "subtype"):
+    fail("self-test: un selecteur lisant une etiquette a ete refuse")
+
+if not label_used('legendFormat: "{{subtype}}"', "subtype"):
+    fail("self-test: un gabarit lisant une etiquette a ete refuse")
+
+if label_used("les etiquettes `subtype` sont retirees (PLT-702)", "subtype"):
+    fail("self-test: une mention en prose a ete acceptee comme lecture")
 
 if failures:
     for message in failures:
