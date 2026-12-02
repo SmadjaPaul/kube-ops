@@ -57,6 +57,8 @@ tests/harness/invoice-mysql-drill-version-contract-test.sh
 tests/harness/restic-backup-contract-test.sh
 tests/harness/cnpg-cluster-allowlist-test.sh
 tests/harness/db-storage-tier-guard-test.sh
+# PRD-150 : chaine de nomination du mot de passe de role sur pg-shared-homelab (base applicative).
+tests/harness/pg-shared-homelab-app-database-contract-test.sh
 # PRD-146 : cartographie des cles Doppler de La Suite, controle de presence, qualification CNPG/Valkey.
 tests/harness/lasuite-secrets-contract-test.sh
 # Gardes d'acces des agents (PLT-633) : la CI joue desormais ces gardes comme la porte
@@ -102,3 +104,8 @@ tests/harness/factory-cost-report-test.sh
 tests/harness/lasuite-wopi-contract-test.sh
 # PRD-148 / PRD-155 : cloisonnement de La Suite, aucun mot de passe e2e dans un runner de PR.
 tests/harness/lasuite-isolation-contract-test.sh
+
+# PRD-153 : le contrat qBittorrent-mam (sonde de vivacite tolérante et marge
+# memoire) n'etait joue que par la porte locale ; la CI le joue desormais, un
+# retour en arriere de ces valeurs fait vire la CI au rouge.
+tests/harness/qbittorrent-mam-contract-test.sh

@@ -109,7 +109,7 @@ spec:
               memory: 512Mi
             limits:
               cpu: "2"
-              memory: 2Gi
+              memory: 4Gi
           startupProbe:
             tcpSocket:
               port: webui
@@ -126,8 +126,8 @@ spec:
             tcpSocket:
               port: webui
             periodSeconds: 30
-            timeoutSeconds: 5
-            failureThreshold: 3
+            timeoutSeconds: 10
+            failureThreshold: 10
           volumeMounts:
             - name: config
               mountPath: /config
