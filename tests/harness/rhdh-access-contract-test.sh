@@ -39,12 +39,13 @@ fi
 grep -Fq 'fromEntities: [host, remote-node, ingress]' k8s/applications/platform/rhdh-poc/networkpolicy.yaml
 
 python3 -I - "$work/appconfig.json" "$repo_root" <<'PY'
-import copy, json, sys
+import copy, csv, json, sys
 from pathlib import Path
 
 app_path, root = Path(sys.argv[1]), Path(sys.argv[2])
 app = json.loads(app_path.read_text())
 fx = json.loads((root / "tests/fixtures/rhdh-access/qualification.json").read_text())
+policy_rows = list(csv.reader((root / "tests/fixtures/rhdh-access/policy.csv").open(newline="")))
 errors = []
 
 # Permission requise par surface et operation (RHDH 2.1, con-mcp-server-security-model.adoc :
@@ -77,7 +78,43 @@ def build(app_config, roles):
         "action_plugin_sources": actions.get("pluginSources") or [],
         "catalog_allow": sorted(set(allow)),
         "role_permissions": roles,
+        "group_roles": policy_bindings,
+        "sign_in_without_catalog": (((app_config.get("auth") or {}).get("providers") or {}).get("oidc") or {}).get("production", {}).get("signIn", {}).get("resolvers", [{}])[0].get("dangerouslyAllowSignInWithoutUserInCatalog", False),
     }
+
+
+def load_policy(rows):
+    permissions, bindings = {}, {}
+    for row in rows:
+        if not row or row[0].strip().startswith("#"):
+            continue
+        if row[0].strip() == "p" and len(row) == 5:
+            kind, role, resource, action, effect = [field.strip() for field in row]
+            if action == "use" and effect == "allow":
+                permissions.setdefault(role, []).append(resource)
+            else:
+                errors.append(f"regle permission non supportee: {row}")
+            continue
+        if row[0].strip() == "g" and len(row) == 3:
+            _, subject, role = [field.strip() for field in row]
+            if subject in bindings:
+                errors.append(f"sujet lie a plusieurs roles: {subject}")
+            bindings[subject] = role
+            continue
+        else:
+            errors.append(f"ligne declarative invalide: {row}")
+            continue
+    return permissions, bindings
+
+
+policy_roles, policy_bindings = load_policy(policy_rows)
+for case in fx["cases"]:
+    ident = case.get("identity", {})
+    if ident.get("kind") == "human":
+        if "roles" in ident:
+            errors.append(f"{case['id']}: l'identite synthétique ne doit pas inférer un groupe depuis un role")
+        if not isinstance(ident.get("groups"), list):
+            errors.append(f"{case['id']}: groups doit être une entrée synthétique explicite")
 
 
 def decide(cfg, case):
@@ -107,8 +144,11 @@ def decide(cfg, case):
         permission = REQUIRED_PERMISSION.get((req.get("surface"), plugin, operation))
         if permission:
             granted = set()
-            for role in ident.get("roles") or []:
-                granted.update(cfg["role_permissions"].get(role, []))
+            subjects = ident.get("groups") or ([fx["bindings"]["worker"]] if kind == "technical" else [])
+            for subject in subjects:
+                role = cfg["group_roles"].get(subject)
+                if role:
+                    granted.update(cfg["role_permissions"].get(role, []))
             if permission not in granted:
                 return "deny", "permission_denied_by_policy"
     return "allow", "granted"
@@ -129,7 +169,16 @@ def mutate(cfg, path, value):
     return cfg
 
 
-configs = {"current": build(app, fx["roles"]), "target": build({**app, "permission": fx["permissionTarget"]}, fx["roles"])}
+configs = {"current": build(app, policy_roles), "target": build({**app, "permission": fx["permissionTarget"]}, policy_roles)}
+if {role: subject for subject, role in policy_bindings.items()} != fx["bindings"]:
+    errors.append(f"liens groupe/sujet→role non coherents: {policy_bindings}")
+if sorted(policy_roles) != sorted(fx["roles"]):
+    errors.append(f"roles CSV non coherents: {sorted(policy_roles)}")
+for role, permissions in fx["roles"].items():
+    if sorted(policy_roles.get(role, [])) != sorted(permissions):
+        errors.append(f"permissions declaratives incoherentes pour {role}")
+if configs["target"]["sign_in_without_catalog"] is not True:
+    errors.append("le modele de connexion actuel a change sans requalification")
 by_id = {case["id"]: case for case in fx["cases"]}
 
 for case in fx["cases"]:
@@ -153,6 +202,13 @@ if sorted(current["action_plugin_sources"]) != sorted(["catalog", "search", "sof
     errors.append(f"sources d'actions changees: {current['action_plugin_sources']}")
 if current["permission_enabled"]:
     errors.append("le cadre de permissions est configure dans Git : la qualification doit etre revue")
+
+# Synthetic scenario only: the model receives no group claim for this fixture case.
+# Neither the OIDC resolver nor the RHDH server is called by this test.
+unbound = by_id["target-unbound-ui-visible-model-deny"]
+decision, reason = decide(configs["target"], unbound)
+if not configs["target"]["sign_in_without_catalog"] or (decision, reason) != ("deny", "permission_denied_by_policy"):
+    errors.append(f"le modele ne doit pas accorder l'operation sans groupe synthetique: {decision}/{reason}")
 if [i.get("attributes", {}).get("readOnly") for i in current["action_filter_include"]] != [True]:
     errors.append(f"filtre d'actions change: {current['action_filter_include']}")
 
@@ -164,6 +220,7 @@ else:
     text = doc_path.read_text()
     wanted = sorted(fx["roles"]) + [c["id"] for c in fx["cases"]] + sorted(fx["hypotheses"])
     wanted += ["PLT-723", "NOT_TESTED", fx["versions"]["rhdh"], fx["versions"]["chart"], fx["versions"]["backstage"]]
+    wanted += ["policy.csv", "aucune requête HTTP", "ni RHDH ni Authentik", "dangerouslyAllowSignInWithoutUserInCatalog", "rollback"]
     for token in wanted:
         if token not in text:
             errors.append(f"jeton absent de la fiche: {token}")
