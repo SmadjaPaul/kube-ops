@@ -1,0 +1,19 @@
+{
+  "linear": {
+    "issues": {
+      "nodes": [
+        { "identifier": "PLT-910", "title": "Ticket dans la fenêtre", "description": "Dépôt: kube-ops\n", "state": { "type": "backlog" }, "labels": { "nodes": [{ "name": "wip:optio" }] } },
+        { "identifier": "PLT-911", "title": "Ticket suivant la fenêtre", "description": "Dépôt: kube-ops\n", "state": { "type": "unstarted" }, "labels": { "nodes": [{ "name": "wip:optio" }] } }
+      ],
+      "pageInfo": { "hasNextPage": true, "endCursor": "cur2" }
+    }
+  },
+  "limit": 2,
+  "selection": { "create_tasks": [], "create_reviews": [], "create_fixes": [], "skipped": [] },
+  "expected": {
+    "intake.avec_wip_optio": 2, "exclusions.admissibles": 2,
+    "couverture.complete": false, "couverture.motif": "page suivante non lue",
+    "couverture.limite_intake": 2, "couverture.vue_tronquee": true,
+    "alertes": ["couverture_incomplete", "vue_intake_tronquee"]
+  }
+}

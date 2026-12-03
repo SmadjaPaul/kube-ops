@@ -1,0 +1,24 @@
+{
+  "linear": {
+    "issues": {
+      "nodes": [
+        { "identifier": "PLT-900", "title": "Ticket répété", "description": "Dépôt: kube-ops\n", "state": { "type": "backlog" }, "labels": { "nodes": [{ "name": "wip:optio" }] } },
+        { "identifier": "PLT-900", "title": "Ticket répété", "description": "Dépôt: kube-ops\n", "state": { "type": "backlog" }, "labels": { "nodes": [{ "name": "wip:optio" }] } },
+        { "identifier": "PLT-901", "title": "Ticket en attente hors règle", "description": "Dépôt: kube-ops\n", "state": { "type": "backlog" }, "labels": { "nodes": [{ "name": "wip:optio" }] } }
+      ]
+    }
+  },
+  "selection": {
+    "create_tasks": [], "create_reviews": [], "create_fixes": [],
+    "skipped": [{ "id": "PLT-901", "reason": "relance demandée hors règle" }, { "id": "PLT-999", "reason": "assigné" }]
+  },
+  "expected": {
+    "lecture.tickets": 3, "lecture.uniques": 2, "lecture.doublons": 1,
+    "intake.avec_wip_optio": 2,
+    "exclusions.refuses": 0, "exclusions.inconnus": 1, "exclusions.admissibles": 1,
+    "exclusions.motifs_inconnus": [{ "id": "PLT-901", "raison": "relance demandée hors règle" }],
+    "exclusions.hors_export": [{ "id": "PLT-999", "motif": "assigné" }],
+    "couverture.complete": null,
+    "alertes": ["couverture_non_mesuree", "doublons", "motifs_inconnus", "selection_hors_export"]
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "linear": { "issues": { "nodes": [], "pageInfo": { "hasNextPage": false } } },
+  "selection": { "create_tasks": [], "create_reviews": [], "create_fixes": [], "skipped": [] },
+  "expected": {
+    "lecture.tickets": 0, "lecture.uniques": 0,
+    "intake.dans_perimetre": 0, "intake.avec_wip_optio": 0,
+    "exclusions.admissibles": 0,
+    "couverture.complete": true,
+    "alertes": ["file_vide"]
+  }
+}
