@@ -72,10 +72,12 @@ if [[ -n "$remote_sha" ]]; then
     summary "La branche $branch est apparue pendant la lecture. Aucun push; patch conservé en artifact."
     exit 0
   fi
-  if ! git diff --quiet "$remote_ref" -- "${files[@]}"; then
+  remote_paths="$(git diff --name-only origin/main..."$remote_ref" | LC_ALL=C sort)"
+  expected_paths="$(printf '%s\n' "${files[@]}" | LC_ALL=C sort)"
+  if ! git diff --quiet "$remote_ref" -- "${files[@]}" || [[ "$remote_paths" != "$expected_paths" ]]; then
     set_output status branch-collision
     set_output pr_url ''
-    summary "La branche $branch contient un travail différent. Aucun push ni écrasement; patch conservé en artifact."
+    summary "La branche $branch contient un travail différent ou des fichiers supplémentaires. Aucun push ni écrasement; patch conservé en artifact."
     exit 0
   fi
 else
