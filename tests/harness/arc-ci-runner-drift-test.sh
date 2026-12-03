@@ -107,6 +107,12 @@ version = "0.8.6"
 EOF
 
 script="$root/images/arc-ci-runner/drift.py"
+source "$root/images/arc-ci-runner/gh-api.sh"
+test "$(arc_ci_runner_gh_error_status 'gh: Not Found (HTTP 404)')" = 404
+test "$(arc_ci_runner_gh_error_status 'gh: Forbidden (HTTP 403)')" = 403
+test "$(arc_ci_runner_gh_error_status 'network request failed')" = 000
+echo 'GITHUB_CONTENT_READ_ERRORS=PASS missing=404 incomplete=non-404-or-unknown'
+
 actual="$(python3 -I "$script" --image-toml "$tmp/image/mise.toml" --repo-dir "$tmp/repo" --repo-dir "$tmp/homelab" --repo-dir "$tmp/harness")"
 python3 -I - "$actual" <<'PY'
 import json, sys
@@ -157,6 +163,9 @@ from pathlib import Path
 
 root = Path(sys.argv[1])
 workflow = (root / ".github/workflows/arc-ci-runner-drift.yaml").read_text()
+assert 'repos/SmadjaPaul/$repo/contents' in workflow
+assert 'status" != 404' in workflow
+assert 'all=0' in workflow and 'suppression des versions desactivee' in workflow
 dockerfile = (root / "images/arc-ci-runner/Dockerfile").read_text()
 e2e_workflow = (root / ".github/workflows/e2e-static.yaml").read_text()
 assert "GH_TOKEN: ${{ github.token }}" in workflow
