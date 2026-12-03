@@ -30,6 +30,9 @@ grep -Fq 'name: authentik-blueprint-oidc-existing' "$values"
 grep -Fq 'authentik-blueprint-oidc-existing' "$values"
 grep -Fq 'name: authentik-blueprint-miniflux' "$values"
 grep -A2 -F 'name: authentik-blueprint-miniflux' "$values" | grep -Fq 'optional: true'
+grep -F 'secret.reloader.stakater.com/reload:' "$values" | grep -Eq '(^|,)authentik-blueprint-miniflux(,|")'
+grep -Fq '**Internal / Interne**' "$repo/docs/operations/miniflux-oidc-prd-151.md"
+grep -Fq 'ne figure pas dans la liste des chemins locaux' "$repo/docs/operations/miniflux-oidc-prd-151.md"
 shared="$(sed -n '/name: authentik-blueprint-oidc-existing/,/^---/p' "$external")"
 if grep -Eq 'MINIFLUX|APP_MINIFLUX' <<<"$shared"; then
   echo 'Miniflux keys must not be part of the shared OIDC ExternalSecret' >&2
