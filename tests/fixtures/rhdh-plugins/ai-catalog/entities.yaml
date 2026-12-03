@@ -1,0 +1,32 @@
+# Fixtures AI Catalog (PLT-725). Entites au schema du SDK @red-hat-developer-hub/
+# backstage-plugin-ai-catalog (2.0) : kinds AiResource et AiModelServerAPI, annotations
+# rhdh.io/ai-asset-category|version|source, categorie du vocabulaire du SDK. Aucun identifiant
+# reel (example.com seulement), aucune dependance a la livraison Atlas.
+apiVersion: backstage.io/v1alpha1
+kind: Group
+metadata:
+  name: team-ai-platform
+  namespace: default
+  title: Groupe fictif proprietaire des ressources IA de la fixture
+  annotations: {backstage.io/managed-by-location: 'url:https://example.com/team-ai-platform'}
+  links: [{url: 'https://example.com/team-ai-platform', title: 'Fiche du groupe'}]
+---
+apiVersion: backstage.io/v1alpha1
+kind: AiResource
+metadata:
+  name: code-review-skill
+  namespace: default
+  title: Competence de relecture de code (fixture)
+  annotations: {backstage.io/managed-by-location: 'url:https://example.com/ai/code-review-skill', rhdh.io/ai-asset-category: skill, rhdh.io/ai-asset-version: 1.0.0, rhdh.io/ai-asset-source: 'https://example.com/ai/code-review-skill'}
+  links: [{url: 'https://example.com/ai/code-review-skill', title: 'Source de la competence'}]
+spec: {owner: 'group:default/team-ai-platform', description: 'Exemple de competence IA declaree dans le catalogue.', lifecycle: production}
+---
+apiVersion: backstage.io/v1alpha1
+kind: AiModelServerAPI
+metadata:
+  name: granite-model-server
+  namespace: default
+  title: Serveur de modeles de la fixture
+  annotations: {backstage.io/managed-by-location: 'url:https://example.com/ai/granite-model-server', rhdh.io/ai-asset-category: model-server, rhdh.io/ai-asset-version: 0.2.0, rhdh.io/ai-asset-source: 'https://example.com/ai/granite-model-server'}
+  links: [{url: 'https://example.com/ai/granite-model-server', title: 'Source du serveur'}]
+spec: {owner: 'group:default/team-ai-platform', description: 'Exemple d API de serveur de modeles declaree dans le catalogue.', lifecycle: production}

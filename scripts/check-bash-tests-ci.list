@@ -122,3 +122,6 @@ tests/harness/qm-deployment-contract-test.sh
 # PLT-723 : le contrat de qualification des identites et du RBAC RHDH 2.1 est joue
 # par la CI : une matrice de roles qui derive du depot fait vire la CI au rouge.
 tests/harness/rhdh-access-contract-test.sh
+# PLT-725 : la CI joue le contrat des overlays RHDH inertes : digest epingle, index 2.1
+# comme seule reference, indicateurs pilotes sans score invente.
+tests/harness/rhdh-plugin-overlay-contract-test.sh
