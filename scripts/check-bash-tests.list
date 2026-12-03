@@ -155,3 +155,15 @@ tests/harness/lasuite-isolation-contract-test.sh
 # PRD-149 : contrat du cablage WOPI Collabora de la base dormante La Suite ;
 # la porte locale le joue comme la CI.
 tests/harness/lasuite-wopi-contract-test.sh
+
+# PLT-714 : contrat de qualification QM (revision et images epinglees, backends sandbox
+# supportes en amont, piste cluster bloquee) et garde-fous du ticket sur tout futur
+# manifeste QM du depot.
+tests/harness/qm-deployment-contract-test.sh
+
+# PLT-723 : qualification STATIC/CI des identites techniques et du RBAC du portail
+# RHDH 2.1 (matrice de roles, fixtures positives/negatives, mutations porteuses).
+tests/harness/rhdh-access-contract-test.sh
+# PLT-725 : les overlays RHDH (AI Catalog, Scorecards, vues operationnelles) restent
+# inertes : aucun plugin actif, aucun digest invente, aucune preuve de score manufacturee.
+tests/harness/rhdh-plugin-overlay-contract-test.sh

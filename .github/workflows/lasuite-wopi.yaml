@@ -49,10 +49,9 @@ jobs:
       WOPI_TEST_RESTORE_SHA256: ${{ inputs.restore_sha256 }}
       E2E_USERNAME: ${{ vars.LASUITE_WOPI_E2E_USERNAME || 'e2e-user' }}
       E2E_USER_B_USERNAME: ${{ vars.LASUITE_WOPI_E2E_USER_B_USERNAME || 'e2e-user-secondary' }}
-      E2E_PASSWORD: ${{ secrets.E2E_PASSWORD }}
-      E2E_USER_B_PASSWORD: ${{ secrets.E2E_USER_B_PASSWORD }}
-      WOPI_ADMIN_USERNAME: ${{ secrets.WOPI_ADMIN_USERNAME }}
-      WOPI_ADMIN_PASSWORD: ${{ secrets.WOPI_ADMIN_PASSWORD }}
+      # PRD-155 : aucun mot de passe sur un runner de PR (depot public). Sans E2E_PASSWORD,
+      # le controle ci-dessous echoue : jamais de faux PASS. Les scenarios se jouent depuis
+      # un poste de confiance (docs/operations/lasuite-secrets.md).
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

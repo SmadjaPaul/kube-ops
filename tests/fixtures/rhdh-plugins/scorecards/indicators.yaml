@@ -1,0 +1,25 @@
+# Trois indicateurs pilotes Scorecards (PLT-725). Une preuve absente reste "unknown" (source,
+# date et niveau de preuve vides) plutot que d'inventer un resultat. Niveaux : STATIC < CI <
+# RECONCILED < RUNTIME < USER (docs/operations/acceptance-levels.md). Date = dernier commit.
+indicators:
+  - id: gitops-declared
+    metric: filecheck.gitops
+    status: declared
+    source: k8s/applications/platform/rhdh-poc/argocd-app.yaml
+    date: '2026-12-02'
+    proofLevel: STATIC
+    note: "Descripteur Argo CD present dans Git : le deploiement est declare, sa reconciliation n'est pas provee."
+  - id: backup-declared
+    metric: filecheck.backup
+    status: absent
+    source: k8s/applications/platform/rhdh-poc/kustomization.yaml
+    date: '2026-12-02'
+    proofLevel: STATIC
+    note: "La base du portail est un emptyDir reconstruit depuis Git : aucune sauvegarde declaree."
+  - id: last-known-restore
+    metric: null
+    status: unknown
+    source: ''
+    date: ''
+    proofLevel: ''
+    note: "Aucune restauration prouvee pour ce portail : ni source, ni date, ni resultat."
