@@ -109,3 +109,8 @@ tests/harness/lasuite-isolation-contract-test.sh
 # memoire) n'etait joue que par la porte locale ; la CI le joue desormais, un
 # retour en arriere de ces valeurs fait vire la CI au rouge.
 tests/harness/qbittorrent-mam-contract-test.sh
+
+# PRD-152 : le contrat des sondes de Miniflux (/readyz pour la readiness, /healthz pour
+# la liveness et le startup) est joue par la CI : un retour en arriere vers la racine /
+# fait vire la CI au rouge.
+tests/harness/miniflux-probe-test.sh

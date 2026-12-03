@@ -1,0 +1,7 @@
+# PRD-152 : Miniflux a un OIDC natif (Authentik) ; la racine / sert la page de login (200).
+# La sonde runtime vise l'API protegee, qui repond 401 sans cookie.
+auth: oidc
+auth_probe: /v1/entries
+admin: true
+exceptions:
+  observability: "Miniflux n'expose pas de /metrics ; couverture generique kube-prometheus-stack (KubePodCrashLooping, KubePodNotReady)"

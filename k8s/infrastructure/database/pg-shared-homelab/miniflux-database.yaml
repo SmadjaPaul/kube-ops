@@ -1,7 +1,7 @@
 # PRD-150: base `miniflux` de Miniflux (namespace miniflux), from app-database.example.tmpl.
 # Role password generated in the cluster (class T1, CreatedOnce, Orphan), never in Doppler and never
 # in Git. The copy in the application namespace (`miniflux-db`, store k8s-databases, step 2c of the
-# template) and the CiliumNetworkPolicy of step 4 belong to ticket 2/3 (the application itself).
+# template) belongs to ticket 2/3 (the application itself).
 apiVersion: generators.external-secrets.io/v1alpha1
 kind: Password
 metadata: {name: pg-miniflux, namespace: databases}
@@ -97,3 +97,19 @@ spec:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
             capabilities: {drop: [ALL]}
+---
+# Step 4 of app-database.example.tmpl. Without it the isolation Job above cannot reach PostgreSQL.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: pg-shared-homelab-miniflux, namespace: databases}
+spec:
+  endpointSelector: {matchLabels: {cnpg.io/cluster: pg-shared-homelab}}
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: miniflux
+        - matchLabels:
+            app.kubernetes.io/name: pg-shared-homelab-miniflux-isolation
+      toPorts:
+        - ports:
+            - {protocol: TCP, port: "5432"}
