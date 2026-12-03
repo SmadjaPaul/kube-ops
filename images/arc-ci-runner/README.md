@@ -14,7 +14,7 @@ porte `linux-x64` et `linux-arm64` pour chaque outil binaire. Le fichier
 
 | Source | Contenu |
 |---|---|
-| `mise.toml` + `mise.lock` | shellcheck, shfmt, jq, yq, gh, gitleaks, tofu, terraform, tflint, terraform-docs, pre-commit, yamllint, zizmor, helm, kustomize, kubeconform, kyverno, pnpm, just, uv, actionlint, conftest, ruby, Node 22/24/26. Installés en `--locked` dans `/usr/local/share/mise/installs`. |
+| `mise.toml` + `mise.lock` | shellcheck, shfmt, jq, yq, gh, gitleaks, tofu, terraform, tflint, terraform-docs, pre-commit, prek, yamllint, zizmor, helm, kustomize, kubeconform, kyverno, pnpm, just, uv, actionlint, conftest, ruby, Node 22/24/26. Installés en `--locked` dans `/usr/local/share/mise/installs`. |
 | `package.json` + `package-lock.json` | CLI `claude` (agent-harness : `claude plugin validate`). |
 | `Dockerfile` | apt (libatomic1, xz-utils, python3, pip, venv), mise, liens dans `/usr/local/bin`, Node dans `/opt/hostedtoolcache` (actions/setup-node ne télécharge rien), Chromium de Playwright (website), `drift.py` dans `/usr/local/share/arc-ci-runner/`. |
 | `platforms` | Plateformes construites par `image-build.yaml` (une par ligne). |

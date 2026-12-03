@@ -65,6 +65,7 @@ cat >"$tmp/image/mise.toml" <<'EOF'
 python = "3.12"
 ripgrep = "14"
 node = ["22.23.5", "26.13.1"]
+prek = "0.5.12"
 EOF
 cat >"$tmp/image/mise.lock" <<'EOF'
 [[tools.python]]
@@ -75,6 +76,8 @@ version = "14.1.1"
 version = "26.13.1"
 [[tools.node]]
 version = "22.23.5"
+[[tools.prek]]
+version = "0.5.12"
 EOF
 
 script="$root/images/arc-ci-runner/drift.py"
@@ -83,7 +86,7 @@ python3 -I - "$actual" <<'PY'
 import json, sys
 
 items = {(item["tool"], item["version"]) for item in json.loads(sys.argv[1])}
-assert items == {("python", "3.15.2"), ("ripgrep", "16.0.0")}, items
+assert items == {("python", "3.15.2"), ("ripgrep", "16.0.0"), ("prek", "0.5.11")}, items
 PY
 
 python3 -I "$script" --apply --prune --image-toml "$tmp/image/mise.toml" --repo-dir "$tmp/repo" --repo-dir "$tmp/homelab" --repo-dir "$tmp/harness" >/dev/null
@@ -94,9 +97,27 @@ tools = tomllib.load(open(sys.argv[1], "rb"))["tools"]
 assert tools["python"] == ["3.12", "3.15.2"], tools["python"]
 assert tools["ripgrep"] == ["14", "16.0.0"], tools["ripgrep"]
 assert tools["node"] == ["22.23.5", "26.13.1"], tools["node"]
-assert "prek" not in tools and "uv" not in tools, tools
+assert tools["prek"] == ["0.5.12", "0.5.11"], tools["prek"]
+assert "uv" not in tools, tools
 PY
 
-grep -Fq 'GH_TOKEN: ${{ github.token }}' "$root/.github/workflows/arc-ci-runner-drift.yaml"
+python3 -I - "$root" <<'PY'
+import sys, tomllib
+from pathlib import Path
+
+root = Path(sys.argv[1])
+workflow = (root / ".github/workflows/arc-ci-runner-drift.yaml").read_text()
+dockerfile = (root / "images/arc-ci-runner/Dockerfile").read_text()
+assert "GH_TOKEN: ${{ github.token }}" in workflow
+assert "prek --version | grep -q" in dockerfile
+
+declared = tomllib.loads((root / "images/arc-ci-runner/mise.toml").read_text())["tools"]["prek"]
+locked = tomllib.loads((root / "images/arc-ci-runner/mise.lock").read_text())["tools"]["prek"][0]
+assert declared == "0.5.12" and locked["version"] == declared, (declared, locked)
+for platform in ("linux-x64", "linux-arm64"):
+    section = locked[f"platforms.{platform}"]
+    assert section["checksum"].startswith("sha256:")
+    assert "prek-" in section["url"] and "linux" in section["url"]
+PY
 
 echo 'ARC_CI_RUNNER_DRIFT=PASS'

@@ -72,7 +72,7 @@ RUN set -eux; \
     export MISE_DATA_DIR=/usr/local/share/mise MISE_TRUSTED_CONFIG_PATHS=/opt/ci-build; \
     mise install --locked; \
     for t in shellcheck shfmt jq yq gh gitleaks tofu terraform tflint terraform-docs \
-             pre-commit yamllint zizmor helm kustomize kubeconform kyverno pnpm just uv \
+             pre-commit prek yamllint zizmor helm kustomize kubeconform kyverno pnpm just uv \
              actionlint conftest markdownlint-cli2 rg; do \
         ln -sf "$(mise which "$t")" "/usr/local/bin/$t"; \
     done; \
@@ -122,5 +122,5 @@ RUN set -eux; \
     tofu version | head -1; \
     zizmor --version; helm version --short; kustomize version; kubeconform -v; kyverno version; \
     gh --version | head -1; yq --version; jq --version; gitleaks version; tflint --version; \
-    pre-commit --version; claude --version; \
+    pre-commit --version; prek --version | grep -q '^prek 0.5.12$'; claude --version; \
     test -x "$(find "$PLAYWRIGHT_BROWSERS_PATH" -name chrome -type f | head -1)"
