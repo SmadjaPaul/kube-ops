@@ -6,10 +6,10 @@
       et ecrit « outil telecharge, absent de l'image » dans $GITHUB_STEP_SUMMARY.
       Ne fait jamais echouer le job (fail-open).
   drift.py --image-toml images/arc-ci-runner/mise.toml --repo-dir DIR [--repo-dir ...] --json
-      Liste les (outil, version) demandes par les depots et absentes de mise.toml.
+      Liste les (outil, version) demandes par les depots et absentes du lock de l'image.
 
-Sources : .node-version, .nvmrc, .terraform-version, .tool-versions, mise.toml
-([tools]), package.json engines.node. Seules les versions exactes comptent.
+Sources : .node-version, .nvmrc, .terraform-version, .tool-versions, mise.lock
+(fallback mise.toml), package.json engines.node. Seules les versions exactes comptent.
 """
 import json, os, re, sys, tomllib
 
@@ -24,13 +24,13 @@ RANGES = set()  # (outil, prefixe) pour les versions non exactes (ex. node 22)
 
 def wanted(d):
     out = set()
-    def add(t, v):
+    def add(t, v, include=True):
         t = ALIASES.get(t, t)
         r = re.fullmatch(r'v?(\d+(?:\.\d+)?)(?:\.[x*])?', str(v).strip())
         if r:
             RANGES.add((t, r.group(1) + '.'))
         v = norm(v)
-        if v:
+        if v and include:
             out.add((t, v))
     for f, t in ((".node-version", "node"), (".nvmrc", "node"), (".terraform-version", "terraform")):
         p = os.path.join(d, f)
@@ -43,13 +43,26 @@ def wanted(d):
             parts = line.split("#")[0].split()
             for v in parts[1:2]:
                 add(parts[0], v)
+    lock = os.path.join(d, "mise.lock")
+    has_lock = os.path.isfile(lock)
+    # Keep selectors from mise.toml for pruning: the lock resolves a minor
+    # selector (3.12 -> 3.12.13), but the selector still means that compatible
+    # locked patch versions remain needed by that repository.
     for f in ("mise.toml", ".mise.toml"):
         p = os.path.join(d, f)
         if os.path.isfile(p):
             tools = tomllib.load(open(p, "rb")).get("tools", {})
             for t, v in tools.items():
                 for x in (v if isinstance(v, list) else [v]):
-                    add(t.split(":")[-1], x["version"] if isinstance(x, dict) and "version" in x else x)
+                    add(t.split(":")[-1], x["version"] if isinstance(x, dict) and "version" in x else x, include=not has_lock)
+    if has_lock:
+        # mise.lock is the resolved contract. mise.toml may intentionally use
+        # selectors such as python = "3.12", which cannot be compared exactly.
+        tools = tomllib.load(open(lock, "rb")).get("tools", {})
+        for t, entries in tools.items():
+            for entry in (entries if isinstance(entries, list) else [entries]):
+                if isinstance(entry, dict) and "version" in entry:
+                    add(t.split(":")[-1], entry["version"])
     p = os.path.join(d, "package.json")
     if os.path.isfile(p):
         eng = json.load(open(p)).get("engines", {}).get("node")
@@ -58,11 +71,15 @@ def wanted(d):
     return out
 
 def image_set_from_toml(path):
-    tools = tomllib.load(open(path, "rb")).get("tools", {})
+    # Compare against the exact versions the image build installs, not broad
+    # selectors in mise.toml.
+    lock = os.path.join(os.path.dirname(path), "mise.lock")
+    source = lock if os.path.isfile(lock) else path
+    tools = tomllib.load(open(source, "rb")).get("tools", {})
     s = set()
     for t, v in tools.items():
         for x in (v if isinstance(v, list) else [v]):
-            n = norm(x)
+            n = norm(x.get("version") if isinstance(x, dict) else x)
             if n:
                 s.add((ALIASES.get(t.split(":")[-1], t.split(":")[-1]), n))
     return s
@@ -102,7 +119,7 @@ def apply(toml_path, miss, prune_unused=None):
                 continue
             tool = m.group(1).strip('"').split(":")[-1]
             cur = re.findall(r'"([^"]+)"', m.group(2))
-            keep = [c for c in cur if (tool, c) in prune_unused or any(tool == t and c.startswith(p) for t, p in RANGES)] or cur[-1:]
+            keep = [c for c in cur if (tool, c) in prune_unused or any(tool == t and (c == p[:-1] or c.startswith(p)) for t, p in RANGES)] or cur[-1:]
             lines[i] = f'{m.group(1)} = [' + ", ".join(f'"{c}"' for c in keep) + "]" + (m.group(3) or "")
     open(toml_path, "w").write("\n".join(lines))
 
@@ -112,8 +129,7 @@ def main(a):
         dirs = [a[i + 1] for i, x in enumerate(a) if x == "--repo-dir"]
         want = set().union(*[wanted(d) for d in dirs])
         img = image_set_from_toml(toml)
-        known = {t for t, _ in img}  # outils hors image (ex. talosctl) ignores
-        miss = sorted((t, v) for t, v in want - img if t in known)
+        miss = sorted(want - img)
         apply(toml, miss, want if "--prune" in a else None)
         print(json.dumps([{"tool": t, "version": v} for t, v in miss]))
         return 0
@@ -122,8 +138,7 @@ def main(a):
         man = a[a.index("--manifest") + 1] if "--manifest" in a else "/etc/arc-ci-runner/tools.json"
         try:
             img = image_set_from_manifest(man)
-            known = {t for t, _ in img}
-            miss = sorted((t, v) for t, v in wanted(d) - img if t in known)
+            miss = sorted(wanted(d) - img)
         except Exception as e:  # fail-open
             print(f"drift: ignore ({e})")
             return 0
@@ -138,8 +153,7 @@ def main(a):
     toml = a[a.index("--image-toml") + 1]
     dirs = [a[i + 1] for i, x in enumerate(a) if x == "--repo-dir"]
     img = image_set_from_toml(toml)
-    known = {t for t, _ in img}
-    miss = sorted((t, v) for t, v in set().union(*[wanted(d) for d in dirs]) - img if t in known)
+    miss = sorted(set().union(*[wanted(d) for d in dirs]) - img)
     print(json.dumps([{"tool": t, "version": v} for t, v in miss]))
     return 0
 

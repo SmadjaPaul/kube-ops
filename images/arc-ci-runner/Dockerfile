@@ -45,6 +45,7 @@ ENV AGENT_TOOLSDIRECTORY=/opt/hostedtoolcache \
 
 COPY mise.toml mise.lock package.json package-lock.json /opt/ci-build/
 COPY drift.py /usr/local/share/arc-ci-runner/drift.py
+COPY verify-install.py /usr/local/share/arc-ci-runner/verify-install.py
 
 RUN set -eux; \
     # Arch cible : nom de l'asset mise et dossier du cache d'outils (x64 / arm64).
@@ -72,8 +73,8 @@ RUN set -eux; \
     export MISE_DATA_DIR=/usr/local/share/mise MISE_TRUSTED_CONFIG_PATHS=/opt/ci-build; \
     mise install --locked; \
     for t in shellcheck shfmt jq yq gh gitleaks tofu terraform tflint terraform-docs \
-             pre-commit yamllint zizmor helm kustomize kubeconform kyverno pnpm just uv \
-             actionlint conftest markdownlint-cli2 rg; do \
+             pre-commit prek yamllint zizmor helm kustomize kubeconform kyverno pnpm just uv \
+             actionlint conftest markdownlint-cli2 rg kubectl vale; do \
         ln -sf "$(mise which "$t")" "/usr/local/bin/$t"; \
     done; \
     # Node : un dossier par version dans le cache d'outils de GitHub Actions,
@@ -101,6 +102,9 @@ RUN set -eux; \
     # Manifeste des versions embarquees (lu par le workflow de derive et les CI).
     mkdir -p /etc/arc-ci-runner; \
     mise ls --installed --json > /etc/arc-ci-runner/tools.json; \
+    MISE_OFFLINE=1 MISE_LOCKED=1 MISE_AUTO_INSTALL=false MISE_EXEC_AUTO_INSTALL=false MISE_DATA_DIR=/usr/local/share/mise \
+        MISE_TRUSTED_CONFIG_PATHS=/opt/ci-build \
+        python3 /usr/local/share/arc-ci-runner/verify-install.py /opt/ci-build/mise.lock; \
     chown -R 1001:1001 "$AGENT_TOOLSDIRECTORY" "$PLAYWRIGHT_BROWSERS_PATH"; \
     rm -rf /var/lib/apt/lists/* /root/.npm /root/.cache /tmp/*
 
@@ -122,5 +126,6 @@ RUN set -eux; \
     tofu version | head -1; \
     zizmor --version; helm version --short; kustomize version; kubeconform -v; kyverno version; \
     gh --version | head -1; yq --version; jq --version; gitleaks version; tflint --version; \
-    pre-commit --version; claude --version; \
+    pre-commit --version; expected_prek="$(mise exec -- prek --version)"; \
+    test "$(prek --version)" = "$expected_prek"; claude --version; \
     test -x "$(find "$PLAYWRIGHT_BROWSERS_PATH" -name chrome -type f | head -1)"

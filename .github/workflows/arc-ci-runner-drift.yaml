@@ -18,6 +18,8 @@ on:
     paths:
       - images/arc-ci-runner/**
       - .github/workflows/arc-ci-runner-drift.yaml
+      - mise.toml
+      - mise.lock
   workflow_dispatch:
 
 permissions:
@@ -58,7 +60,7 @@ jobs:
               continue
             fi
             ok=0
-            for f in .node-version .nvmrc .terraform-version .tool-versions mise.toml package.json; do
+            for f in .node-version .nvmrc .terraform-version .tool-versions mise.toml mise.lock package.json; do
               if gh api "repos/SmadjaPaul/$repo/contents/$f" -H 'Accept: application/vnd.github.raw' > "$d/$f" 2>/dev/null; then
                 ok=1
               else
@@ -102,7 +104,10 @@ jobs:
         if: steps.apply.outputs.changed == 'true'
         env:
           MISSING: ${{ steps.apply.outputs.missing }}
-          GITHUB_TOKEN: ${{ github.token }}
+          # ARC_DRIFT_TOKEN may be read-only for cross-repo inventories;
+          # gh prefers GH_TOKEN over GITHUB_TOKEN, so override it here with
+          # this workflow's pull-requests:write token for PR creation/editing.
+          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail

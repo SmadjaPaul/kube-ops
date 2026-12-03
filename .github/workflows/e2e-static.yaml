@@ -24,7 +24,7 @@ concurrency:
 
 jobs:
   validate-e2e:
-    # Scale set without Kubernetes token (PLT-442); rollback: ubuntu-latest.
+    # Scale set without Kubernetes token (PLT-442); rollback: restore setup-node@v7.1.0 and plain npm commands on ARC.
     runs-on: kube-ops-pr-ci-arc
     defaults:
       run:
@@ -33,10 +33,20 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: '26.13.1'
-      - name: Install pinned Playwright package
-        run: npm install --ignore-scripts --no-audit --no-fund
-      - name: Discover browser tests
-        run: npm run list
+      - name: Discover browser tests with locked Node
+        env:
+          MISE_OFFLINE: "1"
+          MISE_LOCKED: "1"
+          MISE_AUTO_INSTALL: "false"
+          MISE_EXEC_AUTO_INSTALL: "false"
+          MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          expected_node="$(cat ../../.nvmrc)"
+          expected_node="${expected_node#v}"
+          selected_node="$(mise exec -- node --version)"
+          lock_sha256="$(sha256sum ../../mise.lock | cut -d' ' -f1)"
+          echo "TOOLCHAIN_RUNTIME node=$selected_node expected=v$expected_node source=mise.lock tested_sha=$GITHUB_SHA head_sha=$PR_HEAD_SHA lock_sha256=$lock_sha256 runner=$RUNNER_NAME os=$RUNNER_OS arch=$RUNNER_ARCH"
+          test "$selected_node" = "v$expected_node"
+          mise exec -- npm install --ignore-scripts --no-audit --no-fund
+          mise exec -- npm run list
