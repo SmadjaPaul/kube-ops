@@ -166,7 +166,7 @@ tests/harness/qm-deployment-contract-test.sh
 # PLT-723 : qualification STATIC/CI des identites techniques et du RBAC du portail
 # RHDH 2.1 (matrice de roles, fixtures positives/negatives, mutations porteuses).
 tests/harness/rhdh-access-contract-test.sh
-# PLT-725 : les overlays RHDH (AI Catalog, Scorecards, vues operationnelles) restent
-# inertes : aucun plugin actif, aucun digest invente, aucune preuve de score manufacturee.
+# PLT-725 : Scorecards toolchain actif, overlays AI Catalog et vues opérationnelles inertes ;
+# digests contrôlés et aucune preuve runtime ou valeur de score inventée.
 tests/harness/rhdh-plugin-overlay-contract-test.sh
 tests/harness/rhdh-observability-contract-test.sh
