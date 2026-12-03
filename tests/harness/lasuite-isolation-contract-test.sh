@@ -45,9 +45,11 @@ for app in docs drive; do
   # Cote La Suite, les endpoints OIDC pointent la meme application Authentik (JWKS, fin de session).
   # PRD-52 : le blueprint est reellement importe (liste du ConfigMap, Secret optionnel injecte).
   grep -Eq "^[[:space:]]*-[[:space:]]*\./blueprints/apps-lasuite-$app\.yaml" "$authentik/kustomization.yml" || fail "$app : blueprint absent du ConfigMap authentik-blueprints"
-  grep -Fq "name: authentik-blueprint-lasuite-$app" "$authentik/lasuite-oidc-externalsecret.yaml" || fail "$app : ExternalSecret du client OIDC absent"
-  grep -Fq "name: authentik-blueprint-lasuite-$app" "$authentik/../values.yaml" || fail "$app : Secret du client non injecte dans Authentik"
-  # PRD-155, temps 1 : la source generee existe ; Authentik bascule au temps 2.
+  # PRD-155 : Authentik lit la source generee, plus aucun secret client dans Doppler ; le label du
+  # blueprint force sa relecture quand la source change.
+  grep -Fq "name: oidc-lasuite--$app" "$authentik/../values.yaml" || fail "$app : Secret du client non injecte dans Authentik"
+  if grep -rq "authentik-blueprint-lasuite-$app\|APP_LASUITE_.*_OIDC_CLIENT_SECRET" "$authentik" "$authentik/../values.yaml"; then fail "$app : secret client encore lu dans Doppler"; fi
+  grep -Fq 'smad.dev/reconcile:' "$bp" || fail "$app : label de relecture du blueprint absent"
   grep -Fq "name: oidc-lasuite--$app" "$authentik/lasuite-oidc-externalsecret.yaml" || fail "$app : source du secret client OIDC absente"
   src_props="$(yq -r ea "select(.kind == \"ExternalSecret\" and .metadata.name == \"oidc-lasuite--$app\") | [.spec.refreshPolicy, .spec.target.creationPolicy] | @csv" "$authentik/lasuite-oidc-externalsecret.yaml" | grep -v -e '^---$' -e '^null$' | head -1)"
   [ "$src_props" = "CreatedOnce,Orphan" ] || fail "$app : source OIDC (CreatedOnce,Orphan attendue) : $src_props"
