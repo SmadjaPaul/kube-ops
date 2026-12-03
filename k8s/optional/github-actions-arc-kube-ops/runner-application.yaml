@@ -59,7 +59,7 @@ spec:
             containers:
               - name: runner
                 # Common tooled runner (images/arc-ci-runner); rollback: official runner digest in github-actions-arc/README.md.
-                image: ghcr.io/smadjapaul/arc-ci-runner:tools1-0bb2ca9@sha256:cf7da9aae28c276e4e28d4822595f4935f4df9134381dc916b683db1721ed958
+                image: ghcr.io/smadjapaul/arc-ci-runner:tools1-0fc0dbb@sha256:80b3a24140cd6fea9b20d2bf35719422b6c71bf44433b75123d961524cb35bd3
                 command: ["/home/runner/run.sh"]
                 volumeMounts:
                   - {name: work, mountPath: /home/runner/_work}
