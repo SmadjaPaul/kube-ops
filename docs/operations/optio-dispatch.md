@@ -121,7 +121,9 @@ arrête le passage avant tout appel réseau : ses exceptions de merge humain son
 `OPTIO_PI_CREDENTIAL_ID` absent désactive Pi pour tout le passage ; l'identifiant doit être un UUID. Le dispatcher
 ne demande plus de tâche canari artificielle à chaque changement d'image (décision PLT-671 du 02/12). La sélection
 Pi reste limitée à `pi.admit`, filtrée par le coupe-circuit PLT-691, et le pod ne démarre qu'avec les digests déclarés
-dans la release. Cela autorise une première tâche réelle, sans prétendre prouver à l'avance le runtime de son image.
+dans la release. Une preuve runtime préalable n'est pas exigée : l'absence de `pi.evidence` ne limite pas les tâches
+réelles suivantes. `pi.evidence` est un registre d'observation postérieure ; une preuve absente, périmée ou
+indisponible est signalée sans désactiver l'admission ni faire échouer le dispatch.
 Le digest effectivement chargé reste à vérifier par un observateur autorisé via
 `status.containerStatuses[].imageID` ; l'API de tâche Optio ne l'atteste pas. Le dispatcher envoie
 `agentType: "pi"`, `metadata.agentOptions.piModel` et
@@ -130,15 +132,16 @@ Le digest effectivement chargé reste à vérifier par un observateur autorisé 
 Agentgateway `text/strong` et `code/frontier` que les tâches existantes.
 L'export Atlas peut ajouter des exceptions de merge humain, y compris pour les tâches qui restent sur Claude.
 
-**Admission et preuve runtime**
+**Admission et observation runtime**
 
 1. Publier et vérifier les digests d'image et de bundle. Pour l'admission d'un dépôt, préparer une PR réservée
-   qui met à jour ensemble `pi-release.json` et `pi-image.yaml`. Il n'y a pas de canari artificiel par image ;
-   la décision de Paul s'appuie sur les canaris Pi déjà livrés, le coupe-circuit PLT-691 et une première tâche
-   tâche de développement réelle à suivre après le merge. Cette admission autorisée n'est pas une preuve de réussite
-   opérationnelle. Après observation, enregistrer dans `pi.evidence` l'ID Optio de cette tâche réussie ; les passages
-   suivants vérifient son dépôt, sa PR et sa ligne `FACTORY_PI_EVIDENCE` contre les digests épinglés. L'image reste
-   épinglée au digest. Le binaire `pi` doit accepter la commande native
+   qui met à jour ensemble `pi-release.json` et `pi-image.yaml`. Il n'y a pas de canari artificiel par image ni de
+   preuve préalable obligatoire. La réussite de tâches réelles est observée après leur exécution ; elle ne constitue
+   pas une condition administrative pour les tâches suivantes. Le registre optionnel `pi.evidence` conserve des
+   références de tâche, d'image et de version Optio pour vérification best-effort du dépôt, de la PR et de la ligne
+   `FACTORY_PI_EVIDENCE`. Une erreur de lecture ou un écart de preuve produit un avertissement, sans changer
+   `pi.admit`, les quotas ou le coupe-circuit. L'image reste épinglée au digest. Le binaire `pi` doit accepter la
+   commande native
    d'Optio et produire ses événements JSONL `message_end` et `agent_settled`. L'adaptateur v0.26.9 passe
    `OPTIO_TASK_ID`, `OPTIO_REPO_URL` et `OPTIO_PROMPT`. Il exécute `pi --print --mode json` avec
    `--no-extensions` et le seul MCP intégré. Le binaire dérivé relie ce contrat au bundle et au profil
@@ -164,9 +167,10 @@ L'export Atlas peut ajouter des exceptions de merge humain, y compris pour les t
    aucun secret de pod (`podSecrets` absent). Vérifier le modèle servi (métrique de la passerelle,
    `api_key="optio-pi"`) et l'absence de clé fournisseur brute ou d'identité de production dans la tâche.
    [Sélection du credential](https://github.com/jonwiggins/optio/blob/v0.26.9/apps/api/src/services/pi-provider-secrets.ts)
-4. Après le merge de l'admission, suivre la première tâche réelle : UUID Optio, modèle/route Agentgateway,
-   dépôt, PR, digest d'image chargé, événements de fin et résultat des checks. Ne pas déclarer la nouvelle image
-   runtime-proven avant ces observations. Le retour arrière consiste à retirer le dépôt de `pi.admit` par PR
+4. Après le merge de l'admission, observer les tâches réelles : UUID Optio, version du worker, modèle/route
+   Agentgateway, dépôt, PR, digest d'image chargé, événements de fin et résultat des checks. Enregistrer les tâches
+   observées dans `pi.evidence` pour l'audit ; ne pas en faire un prérequis d'admission. Le retour arrière consiste à
+   retirer le dépôt de `pi.admit` par PR
    réservée ; le coupe-circuit continue à suspendre automatiquement une admission en cas d'échec qualifié.
 
 Les nouvelles revues et reprises de PR restent sur Claude. Les corrections CI d'un dépôt admis en Pi partent en Pi

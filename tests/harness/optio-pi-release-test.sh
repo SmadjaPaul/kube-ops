@@ -3,7 +3,8 @@
 # d'admission est le geste réservé de Paul ; pas de canari artificiel par image (PLT-671).
 #   * image et bundles épinglés par digest, image identique à celle de la politique pi-image.yaml ;
 #   * chaque dépôt admis existe dans l'export Atlas et son profil dispose d'un bundle verrouillé ;
-#   * aucune preuve de canari n'est exigée par dépôt ;
+#   * l'observation runtime est optionnelle et ne conditionne jamais l'admission ;
+#   * `pi.evidence` peut enregistrer une tâche réelle observée après son exécution ;
 #   * aucune clé ni valeur qui ressemble à un secret.
 set -euo pipefail
 
@@ -19,11 +20,18 @@ jq -e '
   and (.pi.image | pin)
   and (.pi.bundles | type == "object" and length > 0 and all(.[]; pin))
   and (.pi.admit | type == "array")
+  and ((.pi.evidence // {}) | type == "object")
   and all(.pi.admit[]; . as $n
     | ([$r.repos[] | select(.name == $n)] | length == 1)
     and ($r.pi.bundles[[$r.repos[] | select(.name == $n)][0].factory_profile] | pin))
-  and ((.pi | has("evidence")) | not)
-' "$release" >/dev/null || fail "forme, épinglages ou canari artificiel requis"
+' "$release" >/dev/null || fail "forme de release, admission ou épinglages invalides"
+
+jq -en --arg image "$(jq -r '.pi.image' "$release")" '
+  {pi: {evidence: {"agent-harness": {
+    optio: "0.26.9", image: $image, task: "00000000-0000-4000-8000-000000000001"}}}}
+  | (.pi.evidence | type == "object" and .["agent-harness"].optio == "0.26.9"
+     and .["agent-harness"].image == $image and (.["agent-harness"].task | type == "string"))
+' >/dev/null || fail "registre optionnel de preuve runtime"
 
 image="$(jq -r '.pi.image' "$release")"
 grep -qF "value: \"$image\"" "$policy" || fail "image différente de la politique pi-image.yaml"

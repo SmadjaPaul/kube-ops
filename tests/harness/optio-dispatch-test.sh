@@ -1069,10 +1069,18 @@ expect_rc "$dir" 0 pi-initial-admission
 expect_counter "$dir" created 1 pi-initial-admission
 jq -e '.agentType == "pi" and .owner == "me" and .maxRetries == 0 and .autoMerge == false and .autoResume == false' \
   <<<"$(body_of "$dir" "/api/tasks")" >/dev/null || fail "reason=admission_still_requires_canary"
+# L'absence de pi.evidence ne limite pas le nombre de tâches réelles suivantes.
+reset_creations "$dir"
+OPTIO_PI_CREDENTIAL_ID=00000000-0000-4000-8000-000000000002 \
+  run_dispatch "$dir" --apply --pi-release "$dir/release.json"
+expect_rc "$dir" 0 pi-admission-without-observed-evidence
+jq -e '.agentType == "pi" and .maxRetries == 0 and .autoMerge == false and .autoResume == false' \
+  <<<"$(body_of "$dir" "/api/tasks")" >/dev/null || fail "reason=missing_evidence_gated_later_task"
+cases=$((cases + 1))
 # Une preuve inscrite après le suivi réel est relue à chaque passage ultérieur.
 printf 'GET /api/tasks/00000000-0000-4000-8000-000000000001/logs?search=FACTORY_PI_EVIDENCE&limit=100 evidence.json\n' >>"$dir/routes.tsv"
 printf 'GET /api/tasks/00000000-0000-4000-8000-000000000001 proof.json\n' >>"$dir/routes.tsv"
-jq '.pi.evidence = {optio: "0.26.4", image: .pi.image,
+jq '.pi.evidence = {optio: "0.26.9", image: .pi.image,
   task: "00000000-0000-4000-8000-000000000001"}' "$dir/release.json" >"$dir/release.tmp"
 mv "$dir/release.tmp" "$dir/release.json"
 jq -n --arg repo "$HARNESS" '{task: {id: "00000000-0000-4000-8000-000000000001",
@@ -1090,6 +1098,18 @@ grep -Fq '/api/tasks/00000000-0000-4000-8000-000000000001' "$dir/calls.log" ||
   fail "reason=real_task_record_not_checked"
 grep -Fq '/logs?search=FACTORY_PI_EVIDENCE&limit=100' "$dir/calls.log" ||
   fail "reason=real_task_evidence_not_checked"
+cases=$((cases + 1))
+# Une version de preuve historique ne bloque pas la tâche : elle est signalée comme stale.
+jq '.pi.evidence.optio = "0.26.4"' "$dir/release.json" >"$dir/release.tmp"
+mv "$dir/release.tmp" "$dir/release.json"
+reset_creations "$dir"
+OPTIO_PI_CREDENTIAL_ID=00000000-0000-4000-8000-000000000002 \
+  run_dispatch "$dir" --apply --pi-release "$dir/release.json"
+expect_rc "$dir" 0 pi-stale-evidence-observability
+jq -e '.agentType == "pi"' <<<"$(body_of "$dir" "/api/tasks")" >/dev/null ||
+  fail "reason=stale_observability_gated_pi"
+grep -Fq 'Pi runtime evidence is malformed or stale for agent-harness; admission unchanged' "$dir/err" ||
+  fail "reason=stale_evidence_not_reported"
 cases=$((cases + 1))
 
 # Admission vide : aucune tâche Pi, aucun échec de dispatch.
