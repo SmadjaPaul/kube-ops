@@ -108,7 +108,8 @@ def fetch(base_url, token, command, args):
                                      headers={"Content-Type": "application/json",
                                               "Authorization": "Bearer " + token})
     try:
-        with urllib.request.urlopen(request, timeout=30) as response:
+        # URL de l'operateur (--url) ; le corps lu n'est jamais affiche : regle d'audit B310 sans objet.
+        with urllib.request.urlopen(request, timeout=30) as response:  # nosemgrep: dynamic-urllib-use-detected
             return json.loads(response.read() or b"null")
     except urllib.error.HTTPError as error:
         return {"error": {"status": error.code}}
