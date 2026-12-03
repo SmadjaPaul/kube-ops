@@ -69,8 +69,8 @@ Le merge de `website` et d'`Atlas` reste humain. La liste `NO_MERGE_REPOS` du sc
 même sans fichier de release. L'agent ouvre la PR et fournit les preuves requises par le dépôt.
 
 **Dépôts admis sur Pi et classe faible risque (PLT-639, D-2026-12-01-01).** Les dépôts de `pi.admit` dans
-`pi-release.json` rejoignent cette liste dès la lecture de la release, même quand leur admission est retirée pour
-un passage (preuve absente) : aucune tâche LLM ne reçoit la consigne AUTRE-DEPOT ou REPRISE qui merge. Pour un dépôt
+`pi-release.json` rejoignent cette liste dès la lecture de la release : aucune tâche LLM ne reçoit la consigne
+AUTRE-DEPOT ou REPRISE qui merge. Pour un dépôt
 de `LOW_RISK_JSON` (aujourd'hui agent-harness : cinq comptes rendus et notices d'outils de `docs/`, cités un par un ;
 `README.md`, les politiques et tout nouveau fichier sont sensibles), la consigne FAIBLE-RISQUE ([optio-intake.md](optio-intake.md)) s'ajoute : une PR verte dont tous
 les fichiers sont dans la liste est mergée par la tâche ou sa reprise, avec un commentaire de trace ; toute autre PR
@@ -135,7 +135,10 @@ L'export Atlas peut ajouter des exceptions de merge humain, y compris pour les t
 1. Publier et vérifier les digests d'image et de bundle. Pour l'admission d'un dépôt, préparer une PR réservée
    qui met à jour ensemble `pi-release.json` et `pi-image.yaml`. Il n'y a pas de canari artificiel par image ;
    la décision de Paul s'appuie sur les canaris Pi déjà livrés, le coupe-circuit PLT-691 et une première tâche
-   réelle à suivre après le merge. L'image reste épinglée au digest. Le binaire `pi` doit accepter la commande native
+   tâche de développement réelle à suivre après le merge. Cette admission autorisée n'est pas une preuve de réussite
+   opérationnelle. Après observation, enregistrer dans `pi.evidence` l'ID Optio de cette tâche réussie ; les passages
+   suivants vérifient son dépôt, sa PR et sa ligne `FACTORY_PI_EVIDENCE` contre les digests épinglés. L'image reste
+   épinglée au digest. Le binaire `pi` doit accepter la commande native
    d'Optio et produire ses événements JSONL `message_end` et `agent_settled`. L'adaptateur v0.26.9 passe
    `OPTIO_TASK_ID`, `OPTIO_REPO_URL` et `OPTIO_PROMPT`. Il exécute `pi --print --mode json` avec
    `--no-extensions` et le seul MCP intégré. Le binaire dérivé relie ce contrat au bundle et au profil

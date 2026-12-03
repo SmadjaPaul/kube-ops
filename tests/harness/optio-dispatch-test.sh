@@ -249,7 +249,7 @@ fi
 # création doit voir la tâche déjà créée.
 if [ "$method" = "GET" ] && [ -f "$dir/state-tasks.json" ]; then
   case "$url" in
-    *"/api/tasks?"*) serve="$dir/state-tasks.json";;
+    */api/tasks\?limit=*) serve="$dir/state-tasks.json";;
   esac
 fi
 
@@ -1059,16 +1059,37 @@ expect_counter "$dir" retried 1 pi-admitted-retry
 expect_posts "$dir" "/retry" 1 pi-admitted-retry
 cases=$((cases + 1))
 
-# PLT-671 : une release sans preuve de canari admet explicitement un dépôt ; le breaker reste la protection.
-dir="$(setup_case pi-no-canary linear-one-ticket.json optio-tasks-empty.json github-pulls-empty.json)"
+# PLT-671 : admission initiale bornée sans canari ; la première preuve vient d'une tâche réelle.
+dir="$(setup_case pi-initial-admission linear-one-ticket.json optio-tasks-empty.json github-pulls-empty.json)"
 set_repo "$dir" agent-harness
 pi_release_fixture agent-harness | jq '.pi.admit = ["agent-harness"]' >"$dir/release.json"
 OPTIO_PI_CREDENTIAL_ID=00000000-0000-4000-8000-000000000002 \
   run_dispatch "$dir" --apply --pi-release "$dir/release.json"
-expect_rc "$dir" 0 pi-no-canary
-expect_counter "$dir" created 1 pi-no-canary
+expect_rc "$dir" 0 pi-initial-admission
+expect_counter "$dir" created 1 pi-initial-admission
 jq -e '.agentType == "pi" and .owner == "me" and .maxRetries == 0 and .autoMerge == false and .autoResume == false' \
   <<<"$(body_of "$dir" "/api/tasks")" >/dev/null || fail "reason=admission_still_requires_canary"
+# Une preuve inscrite après le suivi réel est relue à chaque passage ultérieur.
+printf 'GET /api/tasks/00000000-0000-4000-8000-000000000001/logs?search=FACTORY_PI_EVIDENCE&limit=100 evidence.json\n' >>"$dir/routes.tsv"
+printf 'GET /api/tasks/00000000-0000-4000-8000-000000000001 proof.json\n' >>"$dir/routes.tsv"
+jq '.pi.evidence = {optio: "0.26.4", image: .pi.image,
+  task: "00000000-0000-4000-8000-000000000001"}' "$dir/release.json" >"$dir/release.tmp"
+mv "$dir/release.tmp" "$dir/release.json"
+jq -n --arg repo "$HARNESS" '{task: {id: "00000000-0000-4000-8000-000000000001",
+  type: "repo-task", repoUrl: $repo, agentType: "pi", state: "completed",
+  prUrl: ($repo | sub("\\.git$"; "") | . + "/pull/107")}}' >"$dir/proof.json"
+jq -n --arg bundle "$(jq -r '.pi.bundles.harness' "$dir/release.json")" '
+  {logs: [{content: ("FACTORY_PI_EVIDENCE=" + ({type: "factory_run", status: "completed",
+    run_id: "00000000-0000-4000-8000-000000000001", profile: "harness", bundle_ref: $bundle} | tojson))}]}' \
+  >"$dir/evidence.json"
+reset_creations "$dir"
+OPTIO_PI_CREDENTIAL_ID=00000000-0000-4000-8000-000000000002 \
+  run_dispatch "$dir" --apply --pi-release "$dir/release.json"
+expect_rc "$dir" 0 pi-runtime-evidence
+grep -Fq '/api/tasks/00000000-0000-4000-8000-000000000001' "$dir/calls.log" ||
+  fail "reason=real_task_record_not_checked"
+grep -Fq '/logs?search=FACTORY_PI_EVIDENCE&limit=100' "$dir/calls.log" ||
+  fail "reason=real_task_evidence_not_checked"
 cases=$((cases + 1))
 
 # Admission vide : aucune tâche Pi, aucun échec de dispatch.
