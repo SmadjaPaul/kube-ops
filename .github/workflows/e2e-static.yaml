@@ -33,10 +33,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: '26.13.1'
-      - name: Install pinned Playwright package
-        run: npm install --ignore-scripts --no-audit --no-fund
-      - name: Discover browser tests
-        run: npm run list
+      - name: Discover browser tests with locked Node
+        env:
+          MISE_OFFLINE: "1"
+          MISE_LOCKED: "1"
+          MISE_AUTO_INSTALL: "false"
+          MISE_EXEC_AUTO_INSTALL: "false"
+          MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
+        run: |
+          expected_node="$(cat ../../.nvmrc)"
+          expected_node="${expected_node#v}"
+          selected_node="$(mise exec -- node --version)"
+          test "$selected_node" = "v$expected_node"
+          mise exec -- npm install --ignore-scripts --no-audit --no-fund
+          mise exec -- npm run list

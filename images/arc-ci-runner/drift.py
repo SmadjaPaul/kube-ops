@@ -129,8 +129,7 @@ def main(a):
         dirs = [a[i + 1] for i, x in enumerate(a) if x == "--repo-dir"]
         want = set().union(*[wanted(d) for d in dirs])
         img = image_set_from_toml(toml)
-        known = {t for t, _ in img}  # outils hors image (ex. talosctl) ignores
-        miss = sorted((t, v) for t, v in want - img if t in known)
+        miss = sorted(want - img)
         apply(toml, miss, want if "--prune" in a else None)
         print(json.dumps([{"tool": t, "version": v} for t, v in miss]))
         return 0
@@ -139,8 +138,7 @@ def main(a):
         man = a[a.index("--manifest") + 1] if "--manifest" in a else "/etc/arc-ci-runner/tools.json"
         try:
             img = image_set_from_manifest(man)
-            known = {t for t, _ in img}
-            miss = sorted((t, v) for t, v in wanted(d) - img if t in known)
+            miss = sorted(wanted(d) - img)
         except Exception as e:  # fail-open
             print(f"drift: ignore ({e})")
             return 0
@@ -155,8 +153,7 @@ def main(a):
     toml = a[a.index("--image-toml") + 1]
     dirs = [a[i + 1] for i, x in enumerate(a) if x == "--repo-dir"]
     img = image_set_from_toml(toml)
-    known = {t for t, _ in img}
-    miss = sorted((t, v) for t, v in set().union(*[wanted(d) for d in dirs]) - img if t in known)
+    miss = sorted(set().union(*[wanted(d) for d in dirs]) - img)
     print(json.dumps([{"tool": t, "version": v} for t, v in miss]))
     return 0
 

@@ -45,6 +45,7 @@ ENV AGENT_TOOLSDIRECTORY=/opt/hostedtoolcache \
 
 COPY mise.toml mise.lock package.json package-lock.json /opt/ci-build/
 COPY drift.py /usr/local/share/arc-ci-runner/drift.py
+COPY verify-install.py /usr/local/share/arc-ci-runner/verify-install.py
 
 RUN set -eux; \
     # Arch cible : nom de l'asset mise et dossier du cache d'outils (x64 / arm64).
@@ -73,7 +74,7 @@ RUN set -eux; \
     mise install --locked; \
     for t in shellcheck shfmt jq yq gh gitleaks tofu terraform tflint terraform-docs \
              pre-commit prek yamllint zizmor helm kustomize kubeconform kyverno pnpm just uv \
-             actionlint conftest markdownlint-cli2 rg; do \
+             actionlint conftest markdownlint-cli2 rg kubectl vale; do \
         ln -sf "$(mise which "$t")" "/usr/local/bin/$t"; \
     done; \
     # Node : un dossier par version dans le cache d'outils de GitHub Actions,
@@ -101,6 +102,9 @@ RUN set -eux; \
     # Manifeste des versions embarquees (lu par le workflow de derive et les CI).
     mkdir -p /etc/arc-ci-runner; \
     mise ls --installed --json > /etc/arc-ci-runner/tools.json; \
+    MISE_OFFLINE=1 MISE_LOCKED=1 MISE_AUTO_INSTALL=false MISE_EXEC_AUTO_INSTALL=false MISE_DATA_DIR=/usr/local/share/mise \
+        MISE_TRUSTED_CONFIG_PATHS=/opt/ci-build \
+        python3 /usr/local/share/arc-ci-runner/verify-install.py /opt/ci-build/mise.lock; \
     chown -R 1001:1001 "$AGENT_TOOLSDIRECTORY" "$PLAYWRIGHT_BROWSERS_PATH"; \
     rm -rf /var/lib/apt/lists/* /root/.npm /root/.cache /tmp/*
 
