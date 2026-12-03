@@ -3,6 +3,8 @@
 version: 1
 metadata:
   name: Apps - La Suite E2E
+  labels:
+    blueprints.goauthentik.io/instantiate: "false"
 entries:
   - id: lasuite_docs_e2e_provider
     model: authentik_providers_oauth2.oauth2provider

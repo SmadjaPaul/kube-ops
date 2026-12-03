@@ -34,7 +34,7 @@ kind: ObjectStore
 metadata: {name: lasuite-cnpg-r2, namespace: lasuite}
 spec:
   configuration:
-    destinationPath: s3://homelab-backup-cnpg/lasuite-e2e
+    destinationPath: s3://lasuite-e2e-cnpg-backup/lasuite-e2e
     s3Credentials:
       accessKeyId: {name: e2e-lasuite-cnpg-r2-credentials, key: AWS_ACCESS_KEY_ID}
       secretAccessKey: {name: e2e-lasuite-cnpg-r2-credentials, key: AWS_SECRET_ACCESS_KEY}
