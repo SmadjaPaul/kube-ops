@@ -16,20 +16,24 @@ gates RUNTIME `DEP_READY`, `WOPI_AUTH_PASS`, `CNPG_RESTORE_PASS` et `USER_SHARE_
 
 Le merge de l'Application déploie tout de suite. Merger seulement quand :
 
-1. PRD-154 et PRD-155 sont mergés. Les secrets internes (clés Django, compte Office,
-   secrets OIDC) sont générés ou copiés dans le cluster par ESO ; Redis et l'URI Yhub
-   viennent des Services/CNPG. Ils ne sont pas des prérequis Doppler.
+1. PRD-154 et PRD-155 (#2360, #2361) sont mergés. Les deux sources OIDC ESO étaient
+   `SecretSynced` lors du contrôle runtime du 03/12. Les clés Django, identifiants OIDC,
+   clés WOPI, comptes e2e, Redis et URI CNPG sont gérés dans le cluster ; ils ne sont pas
+   des prérequis Doppler.
 2. Les quatre identifiants S3 R2 externes sont présents dans `cluster/prd` :
    `bash scripts/doppler-presence-check.sh --project cluster --config prd` doit répondre
    `present=4 absent=0`. Ce contrôle ne lit que les noms. Ne pas utiliser le projet
    `infrastructure/prd` pour qualifier ces références.
-3. Après la création des secrets ESO, Paul applique dans Authentik > Personnalisation >
-   Plans les blueprints « Apps - La Suite Docs », « Apps - La Suite Drive » et
-   « QA - E2E User v2 », puis vérifie les deux fournisseurs et que `e2e-user` et
-   `e2e-user-secondary` sont actifs dans `family`.
-4. Avant les scénarios, Paul injecte `E2E_PASSWORD` et `E2E_USER_B_PASSWORD` dans un
-   runner de confiance ou les configure pour le workflow `lasuite-wopi`. Ne pas donner
-   ces valeurs aux runners de PR publics ; ne jamais les afficher dans les logs.
+3. Après la réconciliation de #2361, vérifier dans Authentik les fournisseurs Docs/Drive,
+   les comptes e2e actifs dans `family` et la date d'application des blueprints. Si la
+   découverte Authentik ne les applique pas d'elle-même, Paul les applique dans
+   Personnalisation > Plans : « Apps - La Suite Docs », « Apps - La Suite Drive » et
+   « QA - E2E User v2 ».
+4. Les mots de passe e2e sont des secrets Doppler de cluster. Ne pas les ajouter aux
+   secrets GitHub ni les exposer aux runners de PR. Après le merge réservé de cette
+   Application, lancer les scénarios depuis un poste de confiance avec l'injection
+   filtrée de `scripts/doppler-safe.sh` (commande ci-dessous) ; aucune valeur n'est
+   affichée.
 
 ## Séquence après merge
 
@@ -41,10 +45,15 @@ Le merge de l'Application déploie tout de suite. Merger seulement quand :
 | 4. `USER_SHARE_PASS` | même run | `WOPI_SHARE` PASS (l'utilisateur B lit le document partagé) et refus inter-user du contrat PRD-148 sans exception |
 | 5. `CNPG_RESTORE_PASS` | après une `ScheduledBackup` terminée, ajouter par PR un `Cluster` de restauration (`bootstrap.recovery` depuis `lasuite-cnpg-r2`, identifiants lecture seule) dans ce calque, modèle `k8s/applications/platform/pg-shared-restore-drill` ; relever l'id et le SHA-256 du document de sonde ; relancer le workflow avec `restore_item_id` et `restore_sha256` contre l'instance restaurée | Cluster restauré `healthy`, `WOPI_RESTORE` PASS, RTO noté |
 
-Variables et secrets du dépôt pour le workflow : `LASUITE_WOPI_DRIVE_URL`,
-`LASUITE_WOPI_OFFICE_URL` (variables) ; `E2E_PASSWORD`, `E2E_USER_B_PASSWORD` (secrets) ;
-`WOPI_ADMIN_USERNAME`, `WOPI_ADMIN_PASSWORD` facultatifs (sans eux, seul le sous-test avec
-identifiants est ignoré).
+Commande post-merge sur un poste de confiance, depuis la racine du dépôt. Elle n'injecte
+que les deux mots de passe e2e nécessaires, masque les sorties et cible les URL privées :
+
+```bash
+bash scripts/doppler-safe.sh run --only APP_E2E_USER_PASSWORD,APP_E2E_SECOND_USER_PASSWORD \
+  --project cluster --config prd -- env \
+  DRIVE_URL=https://drive.smadja.dev OFFICE_URL=https://office.smadja.dev \
+  bash -c 'export E2E_PASSWORD="$APP_E2E_USER_PASSWORD" E2E_USER_B_PASSWORD="$APP_E2E_SECOND_USER_PASSWORD"; unset APP_E2E_USER_PASSWORD APP_E2E_SECOND_USER_PASSWORD; cd tests/e2e; mise exec -- npx playwright test lasuite-wopi.spec.ts'
+```
 
 ## Retour arrière et nettoyage
 
