@@ -18,31 +18,13 @@
   },
   "targets": ["docker", "fly", "aws", "render"],
   "sandboxBackends": {
-    "local": "Docker containers on the deployment host",
-    "sprites": "Fly Sprites",
-    "aws": "Lambda MicroVM sandboxes",
-    "smolmachines": "smolmachines.com",
-    "e2b": "E2B sandboxes",
-    "modal": "Modal",
-    "agent37": "Agent37",
-    "superserve": "Superserve sandboxes",
-    "do-managed-agents": "DigitalOcean Managed Agents",
-    "porter": "Porter",
-    "render": "Render Sandboxes"
+    "local": "Docker containers on the deployment host", "sprites": "Fly Sprites",
+    "aws": "Lambda MicroVM sandboxes", "smolmachines": "smolmachines.com",
+    "e2b": "E2B sandboxes", "modal": "Modal", "agent37": "Agent37",
+    "superserve": "Superserve sandboxes", "do-managed-agents": "DigitalOcean Managed Agents",
+    "porter": "Porter", "render": "Render Sandboxes"
   },
   "selfHostedSandboxBackends": ["local"],
-  "hostedSandboxBackends": [
-    "sprites",
-    "aws",
-    "smolmachines",
-    "e2b",
-    "modal",
-    "agent37",
-    "superserve",
-    "do-managed-agents",
-    "porter",
-    "render"
-  ],
   "externalDatabase": {
     "directUrlEnv": "DATABASE_URL",
     "poolUrlEnv": "DATABASE_POOL_URL",
@@ -51,10 +33,8 @@
   "oidcContractWithoutBuiltinBroker": {
     "requiredSecrets": ["OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET"],
     "requiredOneOf": ["OIDC_ALLOWED_EMAILS", "OIDC_ALLOWED_EMAIL_DOMAIN", "PORTAL_EXPECTED_TEAM_ID"],
-    "coreEnv": [
-      "OIDC_ISSUER", "OIDC_AUTH_ENDPOINT", "OIDC_TOKEN_ENDPOINT", "OIDC_USERINFO_ENDPOINT",
-      "OIDC_JWKS_URI", "OIDC_SCOPES", "OIDC_PRINCIPAL_CLAIM"
-    ]
+    "coreEnv": ["OIDC_ISSUER", "OIDC_AUTH_ENDPOINT", "OIDC_TOKEN_ENDPOINT", "OIDC_USERINFO_ENDPOINT",
+      "OIDC_JWKS_URI", "OIDC_SCOPES", "OIDC_PRINCIPAL_CLAIM"]
   },
   "computedSecretSet": [
     "ADMIN_GRANTS", "ANTHROPIC_API_KEY", "AUTH_ALLOWED_EMAILS", "AUTH_CLIENT_SECRET",
@@ -69,7 +49,7 @@
     "inClusterStatus": "BLOCKED",
     "inClusterBlocker": "no-self-hosted-sandbox-backend",
     "recommendedTarget": "isolated-vm",
-    "recommendedStatus": "QUALIFIED",
+    "recommendedStatus": "PASS",
     "runtimeStatus": "NOT_TESTED"
   }
 }
