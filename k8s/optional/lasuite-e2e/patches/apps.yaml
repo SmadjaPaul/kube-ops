@@ -1,0 +1,87 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata: {name: personal-docs, namespace: argocd}
+spec:
+  destination: {namespace: e2e-lasuite}
+  source:
+    helm:
+      releaseName: e2e-personal-docs
+      valuesObject:
+        backend:
+          envVars:
+            DJANGO_ALLOWED_HOSTS: docs-e2e.smadja.dev
+            DJANGO_CSRF_TRUSTED_ORIGINS: https://docs-e2e.smadja.dev
+            DJANGO_SECRET_KEY: {secretKeyRef: {name: e2e-lasuite-docs-runtime, key: DJANGO_SECRET_KEY}}
+            OIDC_OP_JWKS_ENDPOINT: https://auth.smadja.dev/application/o/lasuite-docs-e2e/jwks/
+            OIDC_OP_LOGOUT_ENDPOINT: https://auth.smadja.dev/application/o/lasuite-docs-e2e/end-session/
+            OIDC_RP_CLIENT_ID: {secretKeyRef: {name: e2e-lasuite-docs-oidc, key: OIDC_RP_CLIENT_ID}}
+            OIDC_RP_CLIENT_SECRET: {secretKeyRef: {name: e2e-lasuite-docs-oidc, key: OIDC_RP_CLIENT_SECRET}}
+            OIDC_RP_SCOPES: "openid email profile groups"
+            LOGIN_REDIRECT_URL: https://docs-e2e.smadja.dev
+            LOGOUT_REDIRECT_URL: https://docs-e2e.smadja.dev
+            DB_HOST: e2e-lasuite-docs-db-rw.e2e-lasuite.svc.cluster.local
+            DB_PASSWORD: {secretKeyRef: {name: e2e-lasuite-docs-db-app, key: password}}
+            REDIS_URL: {secretKeyRef: {name: e2e-lasuite-docs-runtime, key: REDIS_URL}}
+            DJANGO_CELERY_BROKER_URL: {secretKeyRef: {name: e2e-lasuite-docs-runtime, key: DJANGO_CELERY_BROKER_URL}}
+            AWS_STORAGE_BUCKET_NAME: lasuite-e2e-docs-media
+            AWS_S3_ACCESS_KEY_ID: {secretKeyRef: {name: e2e-lasuite-docs-runtime, key: AWS_S3_ACCESS_KEY_ID}}
+            AWS_S3_SECRET_ACCESS_KEY: {secretKeyRef: {name: e2e-lasuite-docs-runtime, key: AWS_S3_SECRET_ACCESS_KEY}}
+        frontend:
+          envVars: {NEXT_PUBLIC_API_ORIGIN: https://docs-e2e.smadja.dev}
+        yhub:
+          envVars:
+            POSTGRES: {secretKeyRef: {name: e2e-lasuite-yhub-db-app, key: uri}}
+            REDIS: redis://e2e-lasuite-valkey.e2e-lasuite.svc.cluster.local:6379/4
+            COLLABORATION_BACKEND_BASE_URL: http://e2e-personal-docs-backend:80
+            COLLABORATION_SERVER_ORIGIN: https://docs-e2e.smadja.dev
+        envVars:
+          YHUB_API_BASE_URL: http://e2e-personal-docs-yhub:443
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata: {name: personal-drive, namespace: argocd}
+spec:
+  destination: {namespace: e2e-lasuite}
+  source:
+    helm:
+      releaseName: e2e-personal-drive
+      valuesObject:
+        backend:
+          envVars:
+            DJANGO_ALLOWED_HOSTS: drive-e2e.smadja.dev
+            DJANGO_CSRF_TRUSTED_ORIGINS: https://drive-e2e.smadja.dev
+            DJANGO_SECRET_KEY: {secretKeyRef: {name: e2e-lasuite-drive-runtime, key: DJANGO_SECRET_KEY}}
+            OIDC_OP_JWKS_ENDPOINT: https://auth.smadja.dev/application/o/lasuite-drive-e2e/jwks/
+            OIDC_OP_LOGOUT_ENDPOINT: https://auth.smadja.dev/application/o/lasuite-drive-e2e/end-session/
+            OIDC_RP_CLIENT_ID: {secretKeyRef: {name: e2e-lasuite-drive-oidc, key: OIDC_RP_CLIENT_ID}}
+            OIDC_RP_CLIENT_SECRET: {secretKeyRef: {name: e2e-lasuite-drive-oidc, key: OIDC_RP_CLIENT_SECRET}}
+            OIDC_RP_SCOPES: "openid email profile groups"
+            LOGIN_REDIRECT_URL: https://drive-e2e.smadja.dev
+            LOGOUT_REDIRECT_URL: https://drive-e2e.smadja.dev
+            DB_HOST: e2e-lasuite-drive-db-rw.e2e-lasuite.svc.cluster.local
+            DB_PASSWORD: {secretKeyRef: {name: e2e-lasuite-drive-db-app, key: password}}
+            REDIS_URL: {secretKeyRef: {name: e2e-lasuite-drive-runtime, key: REDIS_URL}}
+            DJANGO_CELERY_BROKER_URL: {secretKeyRef: {name: e2e-lasuite-drive-runtime, key: DJANGO_CELERY_BROKER_URL}}
+            AWS_STORAGE_BUCKET_NAME: lasuite-e2e-drive-media
+            AWS_S3_ACCESS_KEY_ID: {secretKeyRef: {name: e2e-lasuite-drive-runtime, key: AWS_S3_ACCESS_KEY_ID}}
+            AWS_S3_SECRET_ACCESS_KEY: {secretKeyRef: {name: e2e-lasuite-drive-runtime, key: AWS_S3_SECRET_ACCESS_KEY}}
+            MEDIA_BASE_URL: https://drive-e2e.smadja.dev
+            WOPI_COLLABORA_DISCOVERY_URL: https://office-e2e.smadja.dev/hosting/discovery
+            WOPI_SRC_BASE_URL: https://drive-e2e.smadja.dev
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata: {name: personal-office, namespace: argocd}
+spec:
+  destination: {namespace: e2e-lasuite}
+  source:
+    helm:
+      releaseName: e2e-personal-office
+      valuesObject:
+        fullnameOverride: e2e-personal-office
+        collabora:
+          server_name: office-e2e.smadja.dev:443
+          aliasgroups:
+            - host: "https://drive-e2e.smadja.dev:443"
+          existingSecret: {secretName: e2e-lasuite-office-admin}
+          proofKeysSecretRef: e2e-lasuite-office-proof

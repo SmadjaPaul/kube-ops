@@ -176,5 +176,6 @@ tests/harness/rhdh-observability-contract-test.sh
 # instantané JSON local ; la porte locale le joue comme la CI.
 tests/harness/matrix-usage-report-test.sh
 
-# PRD-52 : environnement jetable La Suite (Application lasuite-e2e, calque k8s/optional/lasuite-e2e).
+# PRD-52 : le rendu Kustomize E2E reste isolé des namespaces, routes, clusters et buckets de production.
+tests/harness/lasuite-e2e-contract-test.sh
 tests/harness/lasuite-e2e-contract-test.sh

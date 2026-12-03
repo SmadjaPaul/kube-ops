@@ -1,12 +1,13 @@
-# PRD-52 : borne du stockage de l'environnement jetable. 3 Cluster CNPG de 5Gi
-# (databases.yaml) + 1 Cluster de restauration pour CNPG_RESTORE_PASS + marge.
-# CPU/RAM : limites par conteneur deja exigees par tests/harness/lasuite-isolation-contract-test.sh.
 apiVersion: v1
 kind: ResourceQuota
 metadata:
-  name: lasuite-e2e-storage
+  name: lasuite-e2e-budget
   namespace: lasuite
 spec:
   hard:
+    requests.cpu: "2"
+    requests.memory: 6Gi
+    limits.cpu: "12"
+    limits.memory: 16Gi
     requests.storage: 30Gi
-    persistentvolumeclaims: "6"
+    persistentvolumeclaims: "8"

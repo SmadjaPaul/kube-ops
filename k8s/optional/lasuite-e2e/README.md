@@ -1,70 +1,44 @@
-# La Suite : environnement jetable (PRD-52)
+# La Suite E2E isolée — PRD-52
 
-Calque de `k8s/optional/lasuite` synchronisé par l'Application `lasuite-e2e`
-(`k8s/bootstrap/argocd-root/lasuite-e2e-application.yaml`). Rôle : rendre exécutables les
-gates RUNTIME `DEP_READY`, `WOPI_AUTH_PASS`, `CNPG_RESTORE_PASS` et `USER_SHARE_PASS`.
+Cette application réutilise les manifests déclaratifs existants sous `k8s/optional/lasuite` via la Kustomization explicite `k8s/optional/kustomization.yaml`. Elle ne copie pas leurs charts. Le rendu crée seulement des ressources préfixées `e2e-` dans `e2e-lasuite`, des Applications enfants `e2e-personal-*`, trois clusters CNPG distincts, un Valkey séparé et des clients OIDC E2E.
 
-- Namespace `lasuite`, routes `docs`/`drive`/`office.smadja.dev` sur `Gateway/internal`
-  uniquement (aucune route publique). Mêmes manifests que la future production : les URL
-  OIDC, `DB_HOST` et les NetworkPolicies ne sont pas réécrits.
-- Donnée jetable : comptes de test e2e et documents de sonde seulement, aucune donnée
-  personnelle. Elle est supprimée par le nettoyage ci-dessous avant toute promotion.
-- Synchro automatique sans prune (parent et Applications filles). Stockage borné par
-  `quota.yaml` (30Gi, 6 PVC) ; CPU/RAM bornés par conteneur (contrat PRD-148).
+Le parent Argo `lasuite-e2e` peut apparaître après merge, mais il n'a pas de synchronisation automatique. Les Applications enfants gardent également la synchronisation manuelle. Aucun workload ne doit être déployé avant que Paul ait validé les prérequis et activé explicitement la synchronisation.
 
-## Prérequis du merge
+## Périmètres isolés
 
-Le merge de l'Application déploie tout de suite. Merger seulement quand :
+- **Namespace et Argo** : `e2e-lasuite` porte le label `kube-ops.dev/environment=e2e`. Les destinations autorisées sont ajoutées au projet `applications`. Les trois noms d'Application et releases Helm commencent par `e2e-`.
+- **Réseau et URL** : les seuls hostnames sont `docs-e2e.smadja.dev`, `drive-e2e.smadja.dev` et `office-e2e.smadja.dev`, sur la Gateway `internal`. DNS privé doit les résoudre vers la VIP Gateway `10.0.20.192`. La politique Cilium refuse l'ingress et l'egress par défaut, n'autorise que Gateway, DNS, Authentik, la VIP privée, les services du namespace E2E et R2.
+- **Base** : `e2e-lasuite-docs-db`, `e2e-lasuite-yhub-db` et `e2e-lasuite-drive-db` sont des clusters CNPG séparés, chacun avec son propre volume. Aucun endpoint ni Secret CNPG de production n'est référencé.
+- **OIDC** : providers `lasuite-docs-e2e` et `lasuite-drive-e2e`, callback stricts dédiés aux hostnames E2E, scopes `openid profile email groups`, et secrets T3 ESO séparés. Les applications sont limitées aux groupes `family` et `authentik-admins`. Les comptes de test existants restent des identités de test distinctes des comptes personnels.
+- **R2** : deux buckets de média dédiés (`lasuite-e2e-docs-media`, `lasuite-e2e-drive-media`) et le préfixe strict `s3://homelab-backup-cnpg/lasuite-e2e` pour les sauvegardes. Le déploiement exige des clés limitées à ces buckets/préfixes ; les clés de production `R2_LASUITE_*` et `R2_CNPG_WRITER_*` ne sont pas utilisées. `R2_S3_ENDPOINT` ne contient que l'endpoint, pas de credential.
+- **Capacité** : ResourceQuota `requests.cpu=2`, `requests.memory=6Gi`, `limits.cpu=12`, `limits.memory=16Gi`, `requests.storage=30Gi`, huit PVC au plus. Les limites par conteneur des charts demeurent actives.
 
-1. PRD-154 et PRD-155 (#2360, #2361) sont mergés. Les deux sources OIDC ESO étaient
-   `SecretSynced` lors du contrôle runtime du 03/12. Les clés Django, identifiants OIDC,
-   clés WOPI, comptes e2e, Redis et URI CNPG sont gérés dans le cluster ; ils ne sont pas
-   des prérequis Doppler.
-2. Les quatre identifiants S3 R2 externes sont présents dans `cluster/prd` :
-   `bash scripts/doppler-presence-check.sh --project cluster --config prd` doit répondre
-   `present=4 absent=0`. Ce contrôle ne lit que les noms. Ne pas utiliser le projet
-   `infrastructure/prd` pour qualifier ces références.
-3. Après la réconciliation de #2361, vérifier dans Authentik les fournisseurs Docs/Drive,
-   les comptes e2e actifs dans `family` et la date d'application des blueprints. Si la
-   découverte Authentik ne les applique pas d'elle-même, Paul les applique dans
-   Personnalisation > Plans : « Apps - La Suite Docs », « Apps - La Suite Drive » et
-   « QA - E2E User v2 ».
-4. Les mots de passe e2e sont des secrets Doppler de cluster. Ne pas les ajouter aux
-   secrets GitHub ni les exposer aux runners de PR. Après le merge réservé de cette
-   Application, lancer les scénarios depuis un poste de confiance avec l'injection
-   filtrée de `scripts/doppler-safe.sh` (commande ci-dessous) ; aucune valeur n'est
-   affichée.
+## Prérequis avant toute synchronisation manuelle
 
-## Séquence après merge
+1. Paul vérifie et réserve les noms DNS privés `docs-e2e.smadja.dev`, `drive-e2e.smadja.dev` et `office-e2e.smadja.dev`, tous vers `10.0.20.192`, puis confirme les routes `Gateway/internal` sans listener public.
+2. Créer/configurer dans R2 les deux buckets média E2E et les credentials CNPG limités au seul préfixe `lasuite-e2e`. Ajouter dans `cluster/prd` les clés suivantes, sans réutiliser un credential plus large :
+   - `R2_LASUITE_E2E_DOCS_ACCESS_KEY_ID`
+   - `R2_LASUITE_E2E_DOCS_SECRET_ACCESS_KEY`
+   - `R2_LASUITE_E2E_DRIVE_ACCESS_KEY_ID`
+   - `R2_LASUITE_E2E_DRIVE_SECRET_ACCESS_KEY`
+   - `R2_LASUITE_E2E_CNPG_ACCESS_KEY_ID`
+   - `R2_LASUITE_E2E_CNPG_SECRET_ACCESS_KEY`
+   `R2_S3_ENDPOINT` est la seule référence partagée. Les identifiants doivent être limités côté R2 avant que les ESO puissent les lire.
+3. Vérifier les seuls noms Doppler avec `bash scripts/doppler-safe.sh has KEY -p cluster -c prd`. Ne pas afficher ni lire une valeur. Une clé manquante ou un scope non vérifié bloque l'activation.
+4. Après le merge propriétaire, vérifier uniquement les états des ExternalSecrets/Secrets et des blueprints Authentik. Paul applique les plans `Apps - La Suite E2E` dans Authentik ; le sync Argo ne les applique pas.
+5. Paul vérifie les quotas de capacité et le stockage disponible, puis lance manuellement le parent Argo et les trois Applications enfants, une à une. Cette PR n'inclut ni commande d'apply ni activation automatique.
 
-| Étape | Commande | Critère |
-|---|---|---|
-| 1. Réconcilié | `bash scripts/kubectl-ro.sh get applications.argoproj.io lasuite-e2e personal-docs personal-drive personal-office -n argocd` | 4 Applications `Synced` et `Healthy` |
-| 2. `DEP_READY` | `just investigate lasuite` puis `bash scripts/kubectl-ro.sh get cluster.postgresql.cnpg.io,externalsecret,deploy,pod -n lasuite` | 3 `Cluster` « healthy », 6 ExternalSecret `SecretSynced`, pods `Ready`, 0 redémarrage en 15 min, `HTTPRoute` acceptées par `internal` |
-| 3. `WOPI_AUTH_PASS` | workflow `lasuite-wopi` (kube-ops#2338), `workflow_dispatch` avec `drive_url=https://drive.smadja.dev`, `office_url=https://office.smadja.dev` | `WOPI_ADMIN_ENDPOINTS`, `WOPI_UPLOAD`, `WOPI_EDIT` PASS dans le rapport JUnit |
-| 4. `USER_SHARE_PASS` | même run | `WOPI_SHARE` PASS (l'utilisateur B lit le document partagé) et refus inter-user du contrat PRD-148 sans exception |
-| 5. `CNPG_RESTORE_PASS` | après une `ScheduledBackup` terminée, ajouter par PR un `Cluster` de restauration (`bootstrap.recovery` depuis `lasuite-cnpg-r2`, identifiants lecture seule) dans ce calque, modèle `k8s/applications/platform/pg-shared-restore-drill` ; relever l'id et le SHA-256 du document de sonde ; relancer le workflow avec `restore_item_id` et `restore_sha256` contre l'instance restaurée | Cluster restauré `healthy`, `WOPI_RESTORE` PASS, RTO noté |
+## Qualification après activation
 
-Commande post-merge sur un poste de confiance, depuis la racine du dépôt. Elle n'injecte
-que les deux mots de passe e2e nécessaires, masque les sorties et cible les URL privées :
+1. Confirmer les trois Applications `Synced`/`Healthy`, les trois clusters CNPG `healthy`, les ExternalSecrets `SecretSynced`, les Pods `Ready`, les HTTPRoutes acceptées et le DNS privé avant tout parcours utilisateur.
+2. Qualifier WOPI avec les seules URL E2E et vérifier les refus des endpoints d'administration Collabora.
+3. Lancer une vraie sauvegarde des trois bases vers le préfixe E2E, vérifier son objet par son nom/metadata, puis restaurer vers un cluster E2E neuf et distinct. Ne jamais prendre une sauvegarde de production comme source du test.
+4. Utiliser les comptes de test distincts pour le login OIDC, le partage utilisateur-à-utilisateur et les refus inter-utilisateurs. Une ressource GitOps ou un Pod Ready ne prouve pas ces parcours.
 
-```bash
-bash scripts/doppler-safe.sh run --only APP_E2E_USER_PASSWORD,APP_E2E_SECOND_USER_PASSWORD \
-  --project cluster --config prd -- env \
-  DRIVE_URL=https://drive.smadja.dev OFFICE_URL=https://office.smadja.dev \
-  bash -c 'export E2E_PASSWORD="$APP_E2E_USER_PASSWORD" E2E_USER_B_PASSWORD="$APP_E2E_SECOND_USER_PASSWORD"; unset APP_E2E_USER_PASSWORD APP_E2E_SECOND_USER_PASSWORD; cd tests/e2e; mise exec -- npx playwright test lasuite-wopi.spec.ts'
-```
+## Nettoyage borné
 
-## Retour arrière et nettoyage
+Le nettoyage est une opération propriétaire après revue des ressources. D'abord retirer `lasuite-e2e-application.yaml` et son entrée de la Kustomization racine par PR, pour que l'Application parente ne soit pas recréée. Vérifier ensuite que le namespace porte `kube-ops.dev/environment=e2e` et que les destinations des trois Applications sont toutes `e2e-lasuite`. Supprimer uniquement les Applications `e2e-personal-docs`, `e2e-personal-drive`, `e2e-personal-office` et le namespace `e2e-lasuite`. Ne jamais supprimer `lasuite`, une base ou une Application sans le préfixe `e2e-`.
 
-1. PR qui retire `lasuite-e2e-application.yaml` et sa ligne de
-   `k8s/bootstrap/argocd-root/kustomization.yaml` (chemin réservé : merge par Paul).
-   L'Application disparaît sans cascade : rien n'est encore supprimé.
-2. Geste explicite (identité opérateur, hors scope `agent-operator`) :
-   `kubectl -n argocd delete application personal-docs personal-drive personal-office`
-   puis `kubectl delete namespace lasuite` (supprime les PVC CNPG jetables).
-3. Vider le préfixe `homelab/lasuite` du bucket `homelab-backup-cnpg` et les objets de sonde
-   des buckets média, avant toute promotion en production.
+Authentik conserve ses blueprints appliqués séparément de GitOps. Paul retire dans **Applications / Providers** uniquement `La Suite Docs E2E`, `La Suite Drive E2E` et leurs providers `lasuite-docs-e2e` / `lasuite-drive-e2e`, puis supprime les seuls Secrets source `oidc-e2e-lasuite--docs` et `oidc-e2e-lasuite--drive` et leurs générateurs ESO. Le retrait d'un fichier blueprint dans Git ne supprime pas automatiquement l'objet Authentik.
 
-Promotion en production : hors de ce calque, par une décision et une PR dédiées, après
-nettoyage.
+Les objets externes se traitent séparément avec leurs credentials dédiés : vider seulement `lasuite-e2e-docs-media`, `lasuite-e2e-drive-media` et `s3://homelab-backup-cnpg/lasuite-e2e`. Les clés R2 E2E sont révoquées après vérification de leur périmètre. Laisser les données de production intactes. Si les scopes R2 n'ont pas été vérifiés ou qu'une cible n'est pas exactement l'une de ces trois, arrêter sans suppression.

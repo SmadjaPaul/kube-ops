@@ -1,8 +1,6 @@
-# PRD-52 : environnement jetable de La Suite (k8s/optional/lasuite-e2e), routes internes seulement.
-# Merger seulement quand les secrets attendus existent (PRD-154, cles S3 R2 de PRD-147) :
-# sequence et criteres des gates dans k8s/optional/lasuite-e2e/README.md.
-# Pas de Prune=false ni de finalizer : retirer ce fichier supprime l'Application sans
-# cascade ; les ressources et la donnee jetable se suppriment par le geste du README.
+# PRD-52 : l'Application est créée par GitOps, mais reste en sync manuel après merge.
+# Elle cible exclusivement le namespace e2e-lasuite. L'activation attend la validation
+# propriétaire du périmètre et des prérequis listés dans le README.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
@@ -16,15 +14,12 @@ spec:
   source:
     repoURL: https://github.com/SmadjaPaul/kube-ops.git
     targetRevision: main
-    path: k8s/optional/lasuite-e2e
+    path: k8s/optional
     kustomize: {}
   destination:
     server: https://kubernetes.default.svc
-    namespace: lasuite
+    namespace: e2e-lasuite
   syncPolicy:
-    automated:
-      prune: false
-      selfHeal: true
     retry:
       limit: 5
       backoff:

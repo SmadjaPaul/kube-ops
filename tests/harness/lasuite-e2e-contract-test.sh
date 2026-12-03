@@ -1,63 +1,61 @@
 #!/usr/bin/env bash
-# PRD-52 : contrat de l'environnement jetable La Suite (k8s/optional/lasuite-e2e).
-#   - Application racine lasuite-e2e : projet applications, namespace lasuite, synchro
-#     automatique sans prune, sans finalizer (retrait sans cascade) ;
-#   - AppProject applications : depots amont des Applications filles admis ;
-#   - calque : base lasuite inchangee (synchro manuelle), filles en synchro auto sans prune,
-#     routes sur Gateway/internal seulement, quota de stockage present.
-# Niveau de preuve : STATIC. Aucun cluster n'est appele.
 set -euo pipefail
+repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+kustomize build "$repo/k8s/optional" >"$tmp/rendered.yaml"
+rendered="$tmp/rendered.yaml"
 
-repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-app="$repo/k8s/bootstrap/argocd-root/lasuite-e2e-application.yaml"
-project="$repo/k8s/bootstrap/argocd-root/applications-project.yaml"
-overlay="$repo/k8s/optional/lasuite-e2e"
-fail() {
-  echo "LASUITE_E2E=FAIL: $*" >&2
-  exit 1
-}
-command -v yq >/dev/null || fail "yq (v4) requis"
-command -v kustomize >/dev/null || fail "kustomize requis"
-
-# ------------------------------------------------------------ Application racine
-[ -f "$app" ] || fail "Application absente : $app"
-grep -Eq '^  - lasuite-e2e-application\.yaml$' "$repo/k8s/bootstrap/argocd-root/kustomization.yaml" \
-  || fail "lasuite-e2e-application.yaml absent de la kustomization du root"
-[ "$(yq -r '.spec.project' "$app")" = applications ] || fail "projet attendu : applications"
-[ "$(yq -r '.spec.source.path' "$app")" = k8s/optional/lasuite-e2e ] || fail "source attendue : k8s/optional/lasuite-e2e"
-[ "$(yq -r '.spec.source.repoURL' "$app")" = https://github.com/SmadjaPaul/kube-ops.git ] || fail "depot canonique attendu"
-[ "$(yq -r '.spec.destination.namespace' "$app")" = lasuite ] || fail "namespace attendu : lasuite"
-[ "$(yq -r '.spec.syncPolicy.automated.prune' "$app")" = false ] || fail "racine : prune doit valoir false"
-[ "$(yq -r '.metadata.finalizers // [] | length' "$app")" = 0 ] || fail "racine : aucun finalizer (retrait sans cascade)"
-
-# ------------------------------------------------------------ AppProject
-for repo_url in https://github.com/suitenumerique/docs.git https://github.com/suitenumerique/drive.git \
-  https://collaboraonline.github.io/online/; do
-  yq -e ".spec.sourceRepos[] | select(. == \"$repo_url\")" "$project" >/dev/null \
-    || fail "depot non admis par le projet applications : $repo_url"
+for required in \
+  'name: e2e-lasuite' \
+  'namespace: e2e-lasuite' \
+  'name: e2e-personal-docs' \
+  'name: e2e-personal-drive' \
+  'name: e2e-personal-office' \
+  'name: e2e-lasuite-docs-db' \
+  'name: e2e-lasuite-drive-db' \
+  'name: e2e-lasuite-yhub-db' \
+  'docs-e2e.smadja.dev' \
+  'drive-e2e.smadja.dev' \
+  'office-e2e.smadja.dev' \
+  'destinationPath: s3://homelab-backup-cnpg/lasuite-e2e' \
+  'R2_LASUITE_E2E_DOCS_ACCESS_KEY_ID' \
+  'R2_LASUITE_E2E_DRIVE_ACCESS_KEY_ID' \
+  'R2_LASUITE_E2E_CNPG_ACCESS_KEY_ID' \
+  'requests.cpu: "2"' \
+  'requests.memory: 6Gi' \
+  'limits.memory: 16Gi'; do
+  grep -Fq "$required" "$rendered" || { echo "missing E2E contract: $required" >&2; exit 1; }
 done
 
-# ------------------------------------------------------------ Base dormante inchangee
-base="$(kustomize build "$repo/k8s/optional/lasuite")"
-q() { yq -r "$1" <<<"$2" | grep -v -e '^---$' -e '^$' -e '^null$' || true; }
-[ "$(q 'select(.kind == "Application") | select(.spec.syncPolicy.automated != null) | .metadata.name' "$base")" = "" ] \
-  || fail "la base k8s/optional/lasuite doit rester en synchro manuelle"
+if rg -n \
+  'namespace: lasuite$|(^|[[:space:]])docs\.smadja\.dev([:/[:space:]]|$)|(^|[[:space:]])drive\.smadja\.dev([:/[:space:]]|$)|(^|[[:space:]])office\.smadja\.dev([:/[:space:]]|$)|name: personal-(docs|drive|office)(-|$)|name: lasuite-(docs|drive|yhub)-db|AWS_STORAGE_BUCKET_NAME: lasuite-(docs|drive)-media|s3://homelab-backup-cnpg/homelab/lasuite($|[^-])|(^|[[:space:]])automated:' "$rendered"; then
+  echo 'production identity, URL, storage scope, or automatic sync leaked into E2E render' >&2
+  exit 1
+fi
 
-# ------------------------------------------------------------ Calque
-render="$(kustomize build "$overlay")"
-apps="$(q 'select(.kind == "Application") | .metadata.name' "$render" | sort | paste -sd, -)"
-[ "$apps" = personal-docs,personal-drive,personal-office ] || fail "Applications filles inattendues : $apps"
-bad="$(q 'select(.kind == "Application") | select(.spec.syncPolicy.automated.prune != false) | .metadata.name' "$render")"
-[ -z "$bad" ] || fail "fille sans automated.prune=false : $bad"
-bad="$(q 'select(.kind == "Application") | select(.spec.project != "applications" or .spec.destination.namespace != "lasuite") | .metadata.name' "$render")"
-[ -z "$bad" ] || fail "fille hors projet applications ou hors namespace lasuite : $bad"
-bad="$(q 'select(.kind == "HTTPRoute") | .spec.parentRefs[] | select(.name != "internal" or .namespace != "gateway") | .name' "$render")"
-[ -z "$bad" ] || fail "route hors Gateway/internal : $bad"
-other_ns="$(q 'select(.kind != "Namespace" and .kind != "Application") | .metadata.namespace' "$render" | sort -u | paste -sd, -)"
-[ "$other_ns" = lasuite ] || fail "objets hors namespace lasuite : $other_ns"
-yq -e 'select(.kind == "ResourceQuota" and .metadata.name == "lasuite-e2e-storage") | .spec.hard["requests.storage"]' <<<"$render" >/dev/null \
-  || fail "quota de stockage lasuite-e2e-storage absent"
-[ "$(q 'select(.kind == "Namespace") | .metadata.labels["kube-ops.dev/environment"]' "$render")" = e2e ] \
-  || fail "namespace non marque kube-ops.dev/environment=e2e"
+if rg -n 'R2_LASUITE_(DOCS|DRIVE)_(ACCESS_KEY|SECRET_ACCESS_KEY)|R2_CNPG_WRITER_' "$rendered"; then
+  echo 'production R2 credentials leaked into E2E render' >&2
+  exit 1
+fi
+if rg -n 'fromEntities:' "$rendered"; then
+  echo 'direct ingress entity is not allowed in the private E2E policy' >&2
+  exit 1
+fi
 
-echo "LASUITE_E2E=PASS"
+grep -Fq 'path: k8s/optional' "$repo/k8s/bootstrap/argocd-root/lasuite-e2e-application.yaml"
+if rg -n '^[[:space:]]+automated:' "$repo/k8s/bootstrap/argocd-root/lasuite-e2e-application.yaml"; then
+  echo 'lasuite-e2e Argo Application must remain manual-sync' >&2
+  exit 1
+fi
+blueprint="$repo/k8s/infrastructure/auth/authentik/extra/blueprints/apps-lasuite-e2e.yaml"
+grep -Fq 'https://docs-e2e.smadja.dev/api/v1.0/callback/' "$blueprint"
+grep -Fq 'https://drive-e2e.smadja.dev/api/v1.0/callback/' "$blueprint"
+grep -Fq 'client_id: lasuite-docs-e2e' "$blueprint"
+grep -Fq 'client_id: lasuite-drive-e2e' "$blueprint"
+grep -Fq '[scope_name, "groups"]' "$blueprint"
+grep -Fq '[name, "family"]' "$blueprint"
+grep -Fq '[name, "authentik-admins"]' "$blueprint"
+grep -Fq 'oidc-e2e-lasuite--docs' "$repo/k8s/infrastructure/auth/authentik/extra/eso-k8s-reader-rbac.yaml"
+grep -Fq 'oidc-e2e-lasuite--drive' "$repo/k8s/infrastructure/auth/authentik/extra/eso-k8s-reader-rbac.yaml"
+echo 'LASUITE_E2E_ISOLATION=PASS'

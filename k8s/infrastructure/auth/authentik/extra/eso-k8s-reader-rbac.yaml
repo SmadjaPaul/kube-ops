@@ -18,6 +18,9 @@ rules:
       # PRD-155 : sources T3 des clients OIDC La Suite.
       - oidc-lasuite--docs
       - oidc-lasuite--drive
+      # PRD-52 : source T3 distinctes du namespace e2e-lasuite.
+      - oidc-e2e-lasuite--docs
+      - oidc-e2e-lasuite--drive
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding

@@ -1,0 +1,135 @@
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata: {name: lasuite-docs-db, namespace: lasuite}
+spec:
+  plugins:
+    - {name: barman-cloud.cloudnative-pg.io, isWALArchiver: true, parameters: {barmanObjectName: e2e-lasuite-cnpg-r2}}
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata: {name: lasuite-yhub-db, namespace: lasuite}
+spec:
+  plugins:
+    - {name: barman-cloud.cloudnative-pg.io, isWALArchiver: true, parameters: {barmanObjectName: e2e-lasuite-cnpg-r2}}
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata: {name: lasuite-drive-db, namespace: lasuite}
+spec:
+  plugins:
+    - {name: barman-cloud.cloudnative-pg.io, isWALArchiver: true, parameters: {barmanObjectName: e2e-lasuite-cnpg-r2}}
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata: {name: lasuite-cnpg-r2-credentials, namespace: lasuite}
+spec:
+  target: {name: e2e-lasuite-cnpg-r2-credentials}
+  data:
+    - {secretKey: AWS_ACCESS_KEY_ID, remoteRef: {key: R2_LASUITE_E2E_CNPG_ACCESS_KEY_ID}}
+    - {secretKey: AWS_SECRET_ACCESS_KEY, remoteRef: {key: R2_LASUITE_E2E_CNPG_SECRET_ACCESS_KEY}}
+    - {secretKey: AWS_ENDPOINT_URL_S3, remoteRef: {key: R2_S3_ENDPOINT}}
+---
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata: {name: lasuite-cnpg-r2, namespace: lasuite}
+spec:
+  configuration:
+    destinationPath: s3://homelab-backup-cnpg/lasuite-e2e
+    s3Credentials:
+      accessKeyId: {name: e2e-lasuite-cnpg-r2-credentials, key: AWS_ACCESS_KEY_ID}
+      secretAccessKey: {name: e2e-lasuite-cnpg-r2-credentials, key: AWS_SECRET_ACCESS_KEY}
+  instanceSidecarConfiguration:
+    env:
+      - name: AWS_ENDPOINT_URL_S3
+        valueFrom: {secretKeyRef: {name: e2e-lasuite-cnpg-r2-credentials, key: AWS_ENDPOINT_URL_S3}}
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata: {name: lasuite-docs-db-daily, namespace: lasuite}
+spec:
+  cluster: {name: e2e-lasuite-docs-db}
+  pluginConfiguration: {name: barman-cloud.cloudnative-pg.io, parameters: {barmanObjectName: e2e-lasuite-cnpg-r2}}
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata: {name: lasuite-yhub-db-daily, namespace: lasuite}
+spec:
+  cluster: {name: e2e-lasuite-yhub-db}
+  pluginConfiguration: {name: barman-cloud.cloudnative-pg.io, parameters: {barmanObjectName: e2e-lasuite-cnpg-r2}}
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata: {name: lasuite-drive-db-daily, namespace: lasuite}
+spec:
+  cluster: {name: e2e-lasuite-drive-db}
+  pluginConfiguration: {name: barman-cloud.cloudnative-pg.io, parameters: {barmanObjectName: e2e-lasuite-cnpg-r2}}
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata: {name: lasuite-docs-runtime, namespace: lasuite}
+spec:
+  target:
+    name: e2e-lasuite-docs-runtime
+    template:
+      data:
+        REDIS_URL: redis://e2e-lasuite-valkey.e2e-lasuite.svc.cluster.local:6379/0
+        DJANGO_CELERY_BROKER_URL: redis://e2e-lasuite-valkey.e2e-lasuite.svc.cluster.local:6379/1
+  data:
+    - {secretKey: AWS_S3_ACCESS_KEY_ID, remoteRef: {key: R2_LASUITE_E2E_DOCS_ACCESS_KEY_ID}}
+    - {secretKey: AWS_S3_SECRET_ACCESS_KEY, remoteRef: {key: R2_LASUITE_E2E_DOCS_SECRET_ACCESS_KEY}}
+    - {secretKey: AWS_S3_ENDPOINT_URL, remoteRef: {key: R2_S3_ENDPOINT}}
+  dataFrom:
+    - sourceRef:
+        generatorRef:
+          name: e2e-lasuite-docs-django-secret-key
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata: {name: lasuite-drive-runtime, namespace: lasuite}
+spec:
+  target:
+    name: e2e-lasuite-drive-runtime
+    template:
+      data:
+        REDIS_URL: redis://e2e-lasuite-valkey.e2e-lasuite.svc.cluster.local:6379/2
+        DJANGO_CELERY_BROKER_URL: redis://e2e-lasuite-valkey.e2e-lasuite.svc.cluster.local:6379/3
+  data:
+    - {secretKey: AWS_S3_ACCESS_KEY_ID, remoteRef: {key: R2_LASUITE_E2E_DRIVE_ACCESS_KEY_ID}}
+    - {secretKey: AWS_S3_SECRET_ACCESS_KEY, remoteRef: {key: R2_LASUITE_E2E_DRIVE_SECRET_ACCESS_KEY}}
+    - {secretKey: AWS_S3_ENDPOINT_URL, remoteRef: {key: R2_S3_ENDPOINT}}
+  dataFrom:
+    - sourceRef:
+        generatorRef:
+          name: e2e-lasuite-drive-django-secret-key
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata: {name: lasuite-docs-oidc, namespace: lasuite}
+spec:
+  target:
+    name: e2e-lasuite-docs-oidc
+    template:
+      data: {OIDC_RP_CLIENT_ID: lasuite-docs-e2e, OIDC_RP_CLIENT_SECRET: "{{ .client_secret }}"}
+  data:
+    - {secretKey: client_secret, remoteRef: {key: oidc-e2e-lasuite--docs, property: LASUITE_DOCS_E2E_OIDC_CLIENT_SECRET}}
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata: {name: lasuite-drive-oidc, namespace: lasuite}
+spec:
+  target:
+    name: e2e-lasuite-drive-oidc
+    template:
+      data: {OIDC_RP_CLIENT_ID: lasuite-drive-e2e, OIDC_RP_CLIENT_SECRET: "{{ .client_secret }}"}
+  data:
+    - {secretKey: client_secret, remoteRef: {key: oidc-e2e-lasuite--drive, property: LASUITE_DRIVE_E2E_OIDC_CLIENT_SECRET}}
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata: {name: lasuite-office-admin, namespace: lasuite}
+spec:
+  target: {name: e2e-lasuite-office-admin}
+  dataFrom:
+    - sourceRef:
+        generatorRef:
+          name: e2e-lasuite-office-admin
