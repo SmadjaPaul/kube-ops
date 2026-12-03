@@ -142,6 +142,11 @@ for directory, _, files in os.walk(os.path.join(root, "k8s")):
                     for field in ("privileged", "hostNetwork", "hostPID", "hostIPC"):
                         if node.get(field) in TRUE_VALUES:
                             errors.append(f"reason=forbidden_pod_field path={rel} field={field}")
+                    host_path = node.get("hostPath")
+                    if host_path is not None:
+                        host_path_value = str(host_path.get("path", "")) if isinstance(host_path, dict) else str(host_path)
+                        reason = "host_runtime_socket" if re.search(r"(docker|containerd|crio|podman)\.sock", host_path_value) else "forbidden_host_path"
+                        errors.append(f"reason={reason} path={rel} hostPath={host_path_value}")
                     image = node.get("image")
                     if isinstance(image, str) and image.rsplit(":", 1)[-1] in ("latest", "main"):
                         errors.append(f"reason=floating_image path={rel} image={image}")
