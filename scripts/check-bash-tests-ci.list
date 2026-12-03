@@ -114,3 +114,7 @@ tests/harness/qbittorrent-mam-contract-test.sh
 # la liveness et le startup) est joue par la CI : un retour en arriere vers la racine /
 # fait vire la CI au rouge.
 tests/harness/miniflux-probe-test.sh
+
+# PLT-714 : contrat de qualification QM ; la CI le joue desormais pour qu'une revision
+# de la version amont ou une annonce de deploiement non execute fasse vire la CI au rouge.
+tests/harness/qm-deployment-contract-test.sh
