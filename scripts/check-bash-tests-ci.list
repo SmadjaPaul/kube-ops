@@ -128,3 +128,6 @@ tests/harness/rhdh-access-contract-test.sh
 # PLT-725 : la CI joue le contrat des overlays RHDH inertes : digest epingle, index 2.1
 # comme seule reference, indicateurs pilotes sans score invente.
 tests/harness/rhdh-plugin-overlay-contract-test.sh
+# PLT-701 : la CI vérifie que le ServiceMonitor RHDH est sélectionné par Prometheus
+# et expose le port/chemin de métriques attendu.
+tests/harness/rhdh-observability-contract-test.sh
