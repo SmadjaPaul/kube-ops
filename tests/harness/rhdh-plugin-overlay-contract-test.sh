@@ -132,6 +132,19 @@ check('intelligent-assistant' not in serialized, 'ops-views: Intelligent Assista
 check('orchestrator' not in serialized, 'ops-views: Orchestrator reference')
 live = load(LIVE)[0] or {}
 check(live.get('intelligentAssistant', {}).get('enabled') is False, 'live: Intelligent Assistant actif')
+live_plugins = {p['package']: p for p in live.get('dynamicPlugins', {}).get('plugins', [])}
+scorecard_pkgs = {
+    'quay.io/rhdh/red-hat-developer-hub-backstage-plugin-scorecard': 'sha256:51c58070557a1391ab7471a142eedbbad0db485030b296c21221c9985ee1ef99',
+    'quay.io/rhdh/red-hat-developer-hub-backstage-plugin-scorecard-backend': 'sha256:2803980ce5d2f5aeeeff9af2f829f3ba521cb242d428e713a2448854d6a435d0',
+    'quay.io/rhdh/red-hat-developer-hub-backstage-plugin-scorecard-backend-module-filecheck': 'sha256:094503b0a8000d645caa131e69e135c80394e627e3e12818afce6601ccf62539',
+}
+for repo, digest in scorecard_pkgs.items():
+    package = f'oci://{repo}@{digest}'
+    check(live_plugins.get(package, {}).get('enabled') is True, f'live: Scorecards package missing/disabled: {repo}')
+    check(pinned.get(repo, {}).get('digest') == digest, f'live: Scorecards package not pinned to index digest: {repo}')
+scorecard_cfg = live.get('appConfig', {}).get('scorecard', {}).get('metricProviders', {}).get('filecheck', {}).get('fileExistence', {}).get('options', {}).get('files', {})
+check(scorecard_cfg == {'mise-lock': 'mise.lock'}, f'live: attendu le seul check de lock sans version dupliquée, trouvé {scorecard_cfg}')
+check(live_plugins.get('oci://quay.io/rhdh/red-hat-developer-hub-backstage-plugin-scorecard-backend@sha256:2803980ce5d2f5aeeeff9af2f829f3ba521cb242d428e713a2448854d6a435d0', {}).get('pluginConfig', {}).get('scorecard', {}).get('dataRetentionDays') == 365, 'live: rétention Scorecards inattendue')
 
 # 6. Budget historique : portail + base, somme des requetes memoire sous 2 Gio.
 def memory(value):

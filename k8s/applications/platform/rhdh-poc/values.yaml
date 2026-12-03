@@ -100,6 +100,17 @@ dynamicPlugins:
       enabled: true
     - package: oci://ghcr.io/redhat-developer/rhdh-plugin-export-overlays/red-hat-developer-hub-backstage-plugin-techdocs-mcp-extras@sha256:86766e51baf311cba516cbe422ff917dbc2dddebcc1c261625e7d0705369b0e2
       enabled: true
+    # Scorecards (Tech Preview, RHDH 2.1) : présence du contrat lock ; les Components sans
+    # toolchain déclarée sont exclus par l'annotation générée par Atlas et restent unknown.
+    - package: oci://quay.io/rhdh/red-hat-developer-hub-backstage-plugin-scorecard@sha256:51c58070557a1391ab7471a142eedbbad0db485030b296c21221c9985ee1ef99
+      enabled: true
+    - package: oci://quay.io/rhdh/red-hat-developer-hub-backstage-plugin-scorecard-backend@sha256:2803980ce5d2f5aeeeff9af2f829f3ba521cb242d428e713a2448854d6a435d0
+      enabled: true
+      pluginConfig:
+        scorecard:
+          dataRetentionDays: 365
+    - package: oci://quay.io/rhdh/red-hat-developer-hub-backstage-plugin-scorecard-backend-module-filecheck@sha256:094503b0a8000d645caa131e69e135c80394e627e3e12818afce6601ccf62539
+      enabled: true
 
 deploymentAnnotations:
   # Reloader redémarre le pod quand un de ces Secrets change. Il ignore une création (reloadOnCreate:
@@ -270,6 +281,13 @@ appConfig:
     clusterLocatorMethods:
       - type: config
         clusters: []
+  scorecard:
+    metricProviders:
+      filecheck:
+        fileExistence:
+          options:
+            files:
+              mise-lock: mise.lock
 
 postgresql:
   enabled: true

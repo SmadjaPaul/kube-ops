@@ -1,9 +1,10 @@
-# Overlays RHDH inertes (PLT-725)
+# Overlays RHDH et premier Scorecard (PLT-725)
 
-Conclusion : overlays prets, hors ligne et **non references** (ni Argo, ni ApplicationSet, ni
-kustomization active). Aucun cluster, aucun deploiement, aucun appel de modele, aucun secret,
-`values.yaml` inchange. Preuve **STATIC** ; ce qui exige le cluster est **NOT_TESTED**. Fixtures :
-`tests/fixtures/rhdh-plugins/`, contrat `tests/harness/rhdh-plugin-overlay-contract-test.sh`.
+Le scorecard de toolchain est activé dans `values.yaml`; AI Catalog, Topology et les overlays
+opérationnels de test restent inertes. Aucun accès cluster, permission, secret ni budget mémoire
+n'est ajouté. Preuve de configuration **STATIC** et contrat offline **CI** ; fonctionnement dans le
+portail **NOT_PROVEN** jusqu'au test runtime. Les fixtures inertes restent dans
+`tests/fixtures/rhdh-plugins/`; contrat `tests/harness/rhdh-plugin-overlay-contract-test.sh`.
 
 Cibles : `rhdh-community/rhdh:2.1.0`, chart `redhat-developer-hub` 3.4.21, index epingle
 `quay.io/rhdh/plugin-catalog-index:2.1` (`sha256:370f3c4e...`, publie le 2026-11-04, Backstage
@@ -19,9 +20,9 @@ code des plugins, `rhdh-plugin-export-overlays` ; blog vikaspogu : concepts seul
 | `@backstage/plugin-kubernetes` | upstream | Production | 0.12.22 | `sha256:286f0cee` | frontend, deja actif |
 | `@backstage/plugin-kubernetes-backend` | upstream | Production | 0.21.10 | `sha256:4ded99eb` | backend, deja actif |
 | `@backstage-community/plugin-topology` | communaute | Production | 3.0.7 | `sha256:e40ff8f8` | frontend, candidat |
-| `...-backstage-plugin-scorecard` | Red Hat | Red Hat Tech Preview | 4.5.2 | `sha256:51c58070` | frontend, candidat |
-| `...-backstage-plugin-scorecard-backend` | Red Hat | Red Hat Tech Preview | 4.5.2 | `sha256:2803980c` | backend, candidat |
-| `...-scorecard-backend-module-filecheck` | Red Hat | Red Hat Tech Preview | 1.1.7 | `sha256:094503b0` | module, candidat |
+| `...-backstage-plugin-scorecard` | Red Hat | Red Hat Tech Preview | 4.5.2 | `sha256:51c58070` | frontend, actif |
+| `...-backstage-plugin-scorecard-backend` | Red Hat | Red Hat Tech Preview | 4.5.2 | `sha256:2803980c` | backend, actif |
+| `...-scorecard-backend-module-filecheck` | Red Hat | Red Hat Tech Preview | 1.1.7 | `sha256:094503b0` | module, actif |
 | `...-backstage-plugin-ai-catalog` | Red Hat | absent de l'index 2.1 | — | — | aucune image OCI pour 2.1 |
 
 Licences : plugins upstream Backstage et Topology sous Apache-2.0 ; plugins Red Hat sous les
@@ -40,27 +41,24 @@ Le SDK n'expose aucune cle de app-config : il se configure via son fournisseur d
 l'absence de dependance a la livraison Atlas (entites Backstage ordinaires, `example.com`
 seulement). rhdh-poc autorise deja `AiResource` ; `AiModelServerAPI` s'ajouterait a l'activation.
 
-## Scorecards : trois indicateurs pilotes, sans score invente
+## Scorecards : contrat de toolchain déclaré
 
-Red Hat Tech Preview. Configuration : `scorecard.dataRetentionDays`,
-`scorecard.metricProviders.<datasource>.<provider>...`, `scorecard.aggregationKPIs`, seuils par
-cle (`success`, `warning`, `error`) avec couleur et icone. Le module `filecheck` produit une
-metrique booleenne `filecheck.<id>` : chemin relatif au depot de l'entite, entite `Component`
-avec `backstage.io/source-location` ; seuils par defaut `exist` (vert) et `missing` (rouge).
+Red Hat Tech Preview. Le premier scorecard actif vérifie uniquement la présence de `mise.lock`
+pour les dépôts qui déclarent `toolchain: mise` dans Atlas. Il mesure le contrat STATIC, pas les
+versions installées, la CI ou les workers. Le module `filecheck` produit `filecheck.mise-lock` à
+partir du chemin relatif et de `backstage.io/source-location` ; le fichier manquant est une erreur.
+Atlas génère `scorecard.io/disabled-metrics: filecheck.mise-lock` sur les autres Components : la
+métrique ne s'applique pas et reste unknown, sans erreur rouge inventée.
 
-| Indicateur | Metrique | Statut | Source | Date | Preuve |
-|---|---|---|---|---|---|
-| `gitops-declared` | `filecheck.gitops` | `declared` | `k8s/applications/platform/rhdh-poc/argocd-app.yaml` | 2026-12-02 | STATIC |
-| `backup-declared` | `filecheck.backup` | `absent` | `k8s/applications/platform/rhdh-poc/kustomization.yaml` | 2026-12-02 | STATIC |
-| `last-known-restore` | — | `unknown` | — | — | — |
+| Indicateur | Métrique | Portée | Preuve |
+|---|---|---|---|
+| Contrat lock déclaré | `filecheck.mise-lock` | Components dont Atlas déclare `toolchain: mise` | STATIC (présence de fichier uniquement) |
+| Contrat toolchain absent | métrique désactivée sur l'entité | Components sans déclaration | unknown / non applicable |
 
-`gitops-declared` : descripteur Argo CD dans Git, deploiement **declare**, reconciliation non
-prouvee. `backup-declared` : base du portail en `emptyDir` reconstruit depuis Git, aucune
-sauvegarde declaree ; le chemin de la metrique est l'emplacement attendu, absent du depot,
-donc `missing`, jamais un vert invente. `last-known-restore` : aucune restauration prouvee,
-indicateur `unknown` (source, date et niveau de preuve vides). Dependance : `filecheck` ne voit
-que des entites `Component` issues d'une ingestion catalogue (`source-location`), absente de
-cette PR : resultat runtime **NOT_TESTED**.
+Le catalogue Atlas et ses annotations doivent être ingérés pour que le filtrage par entité soit
+effectif. La configuration et le rendu offline sont testables dans cette PR ; résultat Scorecards
+runtime **NOT_PROVEN** jusqu'à vérification dans le portail. Les indicateurs backup et GitOps
+restent inactifs tant que les droits runtime associés ne sont pas validés.
 
 ## Vues operationnelles : lecture seule
 
@@ -85,9 +83,9 @@ Association des entites (hors de cette PR) : `backstage.io/kubernetes-id`,
 1. Vues operationnelles : activer Topology, declarer le `ClusterRole` lecture seule, poser les
    annotations sur une entite pilote. Preuve : RUNTIME (pods et EndpointSlice du portail via
    `scripts/kubectl-ro.sh`, logs du backend sans erreur de plugin).
-2. Scorecards : frontend, backend et module `filecheck`, avec l'ingestion catalogue
-   (`source-location`). Preuve : RUNTIME (metriques `filecheck.*` presentes, etats attendus,
-   aucun vert invente) ; `just app-test rhdh-poc` reste la porte applicative.
+2. Scorecards : frontend, backend et module `filecheck` sont activés avec le seul contrôle `mise.lock`.
+   Preuve : vérifier que les Components toolchain ont la métrique, que les autres restent unknown,
+   et qu'aucune donnée runtime n'est extrapolée ; `just app-test rhdh-poc` reste la porte applicative.
 3. AI Catalog : uniquement quand une image compatible 2.1 existe ; fusionner entites et regles.
 
 Rollback : chaque lot se revert seul (`git revert` du commit d'activation, Argo reconcile) ; les
