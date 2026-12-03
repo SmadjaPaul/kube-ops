@@ -2964,7 +2964,11 @@ plan_count_all() {
 
 remove_from_plan() {
   local section=$1 name=$2
-  jq --arg s "$section" --arg n "$name" '.[$s] |= map(select(.name != $n))' \
+  # A task title is not bounded to Linux's per-argument limit (128 KiB). Keep
+  # it in a temporary file instead of passing it to jq as --arg.
+  printf '%s' "$name" >"$work_dir/remove-plan-name"
+  jq --arg s "$section" --rawfile n "$work_dir/remove-plan-name" \
+    '.[$s] |= map(select(.name != $n))' \
     "$work_dir/plan.json" >"$work_dir/plan.tmp"
   mv "$work_dir/plan.tmp" "$work_dir/plan.json"
 }
@@ -2985,7 +2989,11 @@ drop_no_merge_reviews() {
 }
 
 add_skip() {
-  jq --arg id "$1" --arg reason "$2" \
+  # Keep potentially long ticket/work names out of argv (Linux caps one arg
+  # at 128 KiB). jq reads them through temporary files instead.
+  printf '%s' "$1" >"$work_dir/add-skip-id"
+  printf '%s' "$2" >"$work_dir/add-skip-reason"
+  jq --rawfile id "$work_dir/add-skip-id" --rawfile reason "$work_dir/add-skip-reason" \
     '.skipped += [{id: $id, reason: $reason}]' \
     "$work_dir/plan.json" >"$work_dir/plan.tmp"
   mv "$work_dir/plan.tmp" "$work_dir/plan.json"
