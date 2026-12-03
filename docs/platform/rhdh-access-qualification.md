@@ -90,7 +90,7 @@ g, group:default/rhdh-reviewers, reviewer
 g, group:default/rhdh-sre, sre
 g, group:default/rhdh-qm, qm
 # Le sujet statique n'est pas une entite de catalogue : liaison a confirmer a l'activation.
-g, service:default/agent-headless, worker
+g, service:agent-headless, worker
 ```
 
 ## 7. Contrat de tests (fixtures)
