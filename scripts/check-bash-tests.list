@@ -159,3 +159,7 @@ tests/harness/lasuite-wopi-contract-test.sh
 # supportes en amont, piste cluster bloquee) et garde-fous du ticket sur tout futur
 # manifeste QM du depot.
 tests/harness/qm-deployment-contract-test.sh
+
+# PLT-723 : qualification STATIC/CI des identites techniques et du RBAC du portail
+# RHDH 2.1 (matrice de roles, fixtures positives/negatives, mutations porteuses).
+tests/harness/rhdh-access-contract-test.sh

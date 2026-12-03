@@ -118,3 +118,7 @@ tests/harness/miniflux-probe-test.sh
 # PLT-714 : contrat de qualification QM ; la CI le joue desormais pour qu'une revision
 # de la version amont ou une annonce de deploiement non execute fasse vire la CI au rouge.
 tests/harness/qm-deployment-contract-test.sh
+
+# PLT-723 : le contrat de qualification des identites et du RBAC RHDH 2.1 est joue
+# par la CI : une matrice de roles qui derive du depot fait vire la CI au rouge.
+tests/harness/rhdh-access-contract-test.sh
