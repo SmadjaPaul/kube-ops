@@ -55,34 +55,9 @@ jobs:
           for repo in kube-ops homelab-infra website agent-harness ha-config; do
             d="$RUNNER_TEMP/repos/$repo"; mkdir -p "$d"
             # Depot illisible (prive sans jeton) : on ne retirera aucune version.
-            if ! gh api "repos/SmadjaPaul/$repo" --silent 2>/dev/null; then
+            if ! arc_ci_runner_read_repository "$repo" "$d"; then
               all=0
-              echo "::warning::$repo : depot illisible (secret ARC_DRIFT_TOKEN absent ou sans acces a ce depot)"
               continue
-            fi
-            # Metadata access alone does not prove that the token can read
-            # contents. A hidden private repo can also return 404 for files.
-            if ! gh api "repos/SmadjaPaul/$repo/contents" --silent >/dev/null 2>&1; then
-              all=0
-              echo "::warning::$repo : contenu illisible, suppression des versions desactivee"
-              continue
-            fi
-            ok=0
-            for f in .node-version .nvmrc .terraform-version .tool-versions mise.toml mise.lock package.json; do
-              if error="$(gh api "repos/SmadjaPaul/$repo/contents/$f" -H 'Accept: application/vnd.github.raw' 2>&1 > "$d/$f")"; then
-                ok=1
-              else
-                rm -f "$d/$f"
-                status="$(arc_ci_runner_gh_error_status "$error")"
-                if [ "$status" != 404 ]; then
-                  all=0
-                  echo "::warning::$repo/$f : lecture incomplete (HTTP $status), suppression des versions desactivee"
-                fi
-              fi
-            done
-            # Depot lisible mais sans fichier de version a la racine : rien a comparer.
-            if [ "$ok" = 0 ]; then
-              echo "::notice::$repo : aucun fichier de version a la racine"
             fi
             dirs+=(--repo-dir "$d")
           done

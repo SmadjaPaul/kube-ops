@@ -109,9 +109,57 @@ EOF
 script="$root/images/arc-ci-runner/drift.py"
 source "$root/images/arc-ci-runner/gh-api.sh"
 test "$(arc_ci_runner_gh_error_status 'gh: Not Found (HTTP 404)')" = 404
-test "$(arc_ci_runner_gh_error_status 'gh: Forbidden (HTTP 403)')" = 403
-test "$(arc_ci_runner_gh_error_status 'network request failed')" = 000
-echo 'GITHUB_CONTENT_READ_ERRORS=PASS missing=404 incomplete=non-404-or-unknown'
+
+# Exercise the exact inventory reader with a fake gh client. A 404 for an
+# individual absent version file is safe; authorization, rate-limit, server,
+# and network errors must fail closed. Every file read must use the pinned SHA.
+mkdir -p "$tmp/fake-bin" "$tmp/fake-repo"
+cat >"$tmp/fake-bin/gh" <<'FAKE_GH'
+#!/usr/bin/env bash
+set -euo pipefail
+args="$*"
+printf '%s\n' "$args" >> "$GH_FAKE_LOG"
+if [[ "$args" == *"--jq .default_branch"* ]]; then
+  echo main
+elif [[ "$args" == *"/commits/main"* ]]; then
+  echo 0123456789abcdef0123456789abcdef01234567
+elif [[ "$args" == *"contents?ref=0123456789abcdef0123456789abcdef01234567"* ]]; then
+  exit 0
+elif [[ "$args" == *"contents/.node-version?ref=0123456789abcdef0123456789abcdef01234567"* ]]; then
+  case "${GH_FAKE_MODE:-404}" in
+    404) echo 'gh: Not Found (HTTP 404)' >&2; exit 1 ;;
+    403) echo 'gh: Forbidden (HTTP 403)' >&2; exit 1 ;;
+    429) echo 'gh: API rate limit exceeded (HTTP 429)' >&2; exit 1 ;;
+    500) echo 'gh: Internal Server Error (HTTP 500)' >&2; exit 1 ;;
+    network) echo 'network request failed' >&2; exit 1 ;;
+  esac
+elif [[ "$args" == *"contents/"* ]]; then
+  echo 'gh: Not Found (HTTP 404)' >&2
+  exit 1
+else
+  echo "unexpected fake gh call: $args" >&2
+  exit 2
+fi
+FAKE_GH
+chmod +x "$tmp/fake-bin/gh"
+export PATH="$tmp/fake-bin:$PATH"
+export GH_FAKE_LOG="$tmp/fake-gh.log"
+if ! arc_ci_runner_read_repository kube-ops "$tmp/fake-repo"; then
+  echo 'legitimate per-file 404 marked inventory incomplete' >&2
+  exit 1
+fi
+if grep -v 'ref=0123456789abcdef0123456789abcdef01234567' "$tmp/fake-gh.log" | grep 'contents/' >/dev/null; then
+  echo 'version files were read from different/unpinned revisions' >&2
+  exit 1
+fi
+for mode in 403 429 500 network; do
+  rm -f "$tmp/fake-repo"/*
+  if GH_FAKE_MODE="$mode" arc_ci_runner_read_repository kube-ops "$tmp/fake-repo" >/dev/null; then
+    echo "incomplete GitHub read $mode allowed inventory/pruning" >&2
+    exit 1
+  fi
+done
+echo 'GITHUB_CONTENT_READ_ERRORS=PASS fake_gh=404,403,429,500,network snapshot=pinned-sha'
 
 actual="$(python3 -I "$script" --image-toml "$tmp/image/mise.toml" --repo-dir "$tmp/repo" --repo-dir "$tmp/homelab" --repo-dir "$tmp/harness")"
 python3 -I - "$actual" <<'PY'
@@ -163,9 +211,11 @@ from pathlib import Path
 
 root = Path(sys.argv[1])
 workflow = (root / ".github/workflows/arc-ci-runner-drift.yaml").read_text()
-assert 'repos/SmadjaPaul/$repo/contents' in workflow
-assert 'status" != 404' in workflow
-assert 'all=0' in workflow and 'suppression des versions desactivee' in workflow
+assert 'arc_ci_runner_read_repository "$repo" "$d"' in workflow
+assert 'all=0' in workflow and 'continue' in workflow
+reader = (root / "images/arc-ci-runner/gh-api.sh").read_text()
+assert 'contents/$file?ref=$commit' in reader
+assert 'status" != 404' in reader
 dockerfile = (root / "images/arc-ci-runner/Dockerfile").read_text()
 e2e_workflow = (root / ".github/workflows/e2e-static.yaml").read_text()
 assert "GH_TOKEN: ${{ github.token }}" in workflow
