@@ -17,10 +17,10 @@ des clés de plateforme, hors de cette liste.
 
 | Clé | Consommateur | Rôle |
 |---|---|---|
-| `APP_LASUITE_DOCS_S3_ACCESS_KEY_ID` | `lasuite-docs-runtime` | Identifiant S3 du stockage média |
-| `APP_LASUITE_DOCS_S3_SECRET_ACCESS_KEY` | `lasuite-docs-runtime` | Secret S3 du stockage média |
-| `APP_LASUITE_DRIVE_S3_ACCESS_KEY_ID` | `lasuite-drive-runtime` | Identifiant S3 du stockage média |
-| `APP_LASUITE_DRIVE_S3_SECRET_ACCESS_KEY` | `lasuite-drive-runtime` | Secret S3 du stockage média |
+| `R2_LASUITE_DOCS_ACCESS_KEY_ID` | `lasuite-docs-runtime` | Identifiant S3 du stockage média |
+| `R2_LASUITE_DOCS_SECRET_ACCESS_KEY` | `lasuite-docs-runtime` | Secret S3 du stockage média |
+| `R2_LASUITE_DRIVE_ACCESS_KEY_ID` | `lasuite-drive-runtime` | Identifiant S3 du stockage média |
+| `R2_LASUITE_DRIVE_SECRET_ACCESS_KEY` | `lasuite-drive-runtime` | Secret S3 du stockage média |
 
 Les clients OIDC (identifiants) sont des littéraux Git ; leurs secrets naissent dans le cluster (`oidc-lasuite--docs`, `oidc-lasuite--drive`).
 
