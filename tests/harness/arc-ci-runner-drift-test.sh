@@ -13,6 +13,7 @@ ripgrep = "16.0.0"
 node = "26.13.1"
 prek = "0.5.12"
 uv = "0.13.5"
+ruff = "0.8.6"
 EOF
 cat >"$tmp/repo/mise.lock" <<'EOF'
 [[tools.python]]
@@ -25,6 +26,8 @@ version = "26.13.1"
 version = "0.5.12"
 [[tools.uv]]
 version = "0.13.5"
+[[tools.ruff]]
+version = "0.8.6"
 EOF
 cat >"$tmp/homelab/mise.toml" <<'EOF'
 [tools]
@@ -32,6 +35,8 @@ python = "3.12"
 ripgrep = "14"
 node = "26.13.1"
 uv = "0.13"
+gh = "2.106.0"
+talosctl = "1.14.6"
 EOF
 cat >"$tmp/homelab/mise.lock" <<'EOF'
 [[tools.python]]
@@ -42,6 +47,10 @@ version = "14.1.1"
 version = "26.13.1"
 [[tools.uv]]
 version = "0.13.5"
+[[tools.gh]]
+version = "2.106.0"
+[[tools.talosctl]]
+version = "1.14.6"
 EOF
 cat >"$tmp/harness/mise.toml" <<'EOF'
 [tools]
@@ -49,6 +58,7 @@ node = "22.23.5"
 python = "3.12.13"
 prek = "0.5.11"
 uv = "0.13.5"
+ruff = "0.8.6"
 EOF
 cat >"$tmp/harness/mise.lock" <<'EOF'
 [[tools.node]]
@@ -59,14 +69,19 @@ version = "3.12.13"
 version = "0.5.11"
 [[tools.uv]]
 version = "0.13.5"
+[[tools.ruff]]
+version = "0.8.6"
 EOF
 cat >"$tmp/image/mise.toml" <<'EOF'
 [tools]
 python = "3.12"
 ripgrep = "14"
 node = ["22.23.5", "26.13.1"]
-prek = "0.5.12"
+gh = "2.106.0"
+talosctl = "1.14.6"
+prek = ["0.5.12", "0.5.11"]
 uv = "0.13.5"
+ruff = "0.8.6"
 EOF
 cat >"$tmp/image/mise.lock" <<'EOF'
 [[tools.python]]
@@ -77,10 +92,18 @@ version = "14.1.1"
 version = "26.13.1"
 [[tools.node]]
 version = "22.23.5"
+[[tools.gh]]
+version = "2.106.0"
+[[tools.talosctl]]
+version = "1.14.6"
 [[tools.prek]]
 version = "0.5.12"
+[[tools.prek]]
+version = "0.5.11"
 [[tools.uv]]
 version = "0.13.5"
+[[tools.ruff]]
+version = "0.8.6"
 EOF
 
 script="$root/images/arc-ci-runner/drift.py"
@@ -89,7 +112,7 @@ python3 -I - "$actual" <<'PY'
 import json, sys
 
 items = {(item["tool"], item["version"]) for item in json.loads(sys.argv[1])}
-assert items == {("python", "3.15.2"), ("ripgrep", "16.0.0"), ("prek", "0.5.11")}, items
+assert items == {("python", "3.15.2"), ("ripgrep", "16.0.0")}, items
 PY
 
 python3 -I "$script" --apply --prune --image-toml "$tmp/image/mise.toml" --repo-dir "$tmp/repo" --repo-dir "$tmp/homelab" --repo-dir "$tmp/harness" >/dev/null
@@ -102,28 +125,31 @@ assert tools["ripgrep"] == ["14", "16.0.0"], tools["ripgrep"]
 assert tools["node"] == ["22.23.5", "26.13.1"], tools["node"]
 assert tools["prek"] == ["0.5.12", "0.5.11"], tools["prek"]
 assert tools["uv"] == "0.13.5", tools["uv"]
+assert tools["ruff"] == "0.8.6", tools["ruff"]
+assert tools["gh"] == "2.106.0", tools["gh"]
+assert tools["talosctl"] == "1.14.6", tools["talosctl"]
 PY
 
 # A tool unknown to the image is reported and cannot be silently ignored.
 cat >"$tmp/unrecognized/mise.toml" <<'EOF'
 [tools]
-talosctl = "1.11.0"
+not-a-real-tool = "1.11.0"
 EOF
 cat >"$tmp/unrecognized/mise.lock" <<'EOF'
-[[tools.talosctl]]
+[[tools.not-a-real-tool]]
 version = "1.11.0"
 EOF
 unknown="$(python3 -I "$script" --image-toml "$tmp/image/mise.toml" --repo-dir "$tmp/unrecognized")"
 python3 -I - "$unknown" <<'PY'
 import json, sys
 
-assert json.loads(sys.argv[1]) == [{"tool": "talosctl", "version": "1.11.0"}]
+assert json.loads(sys.argv[1]) == [{"tool": "not-a-real-tool", "version": "1.11.0"}]
 PY
 if python3 -I "$script" --apply --image-toml "$tmp/image/mise.toml" --repo-dir "$tmp/unrecognized" >"$tmp/unknown.out" 2>&1; then
   echo "drift applied an unsupported image tool instead of failing" >&2
   exit 1
 fi
-grep -q 'outil talosctl absent' "$tmp/unknown.out"
+grep -q 'outil not-a-real-tool absent' "$tmp/unknown.out"
 
 python3 -I - "$root" <<'PY'
 import sys, tomllib
@@ -134,7 +160,10 @@ workflow = (root / ".github/workflows/arc-ci-runner-drift.yaml").read_text()
 dockerfile = (root / "images/arc-ci-runner/Dockerfile").read_text()
 e2e_workflow = (root / ".github/workflows/e2e-static.yaml").read_text()
 assert "GH_TOKEN: ${{ github.token }}" in workflow
-assert 'expected_prek="$(mise exec -- prek --version)"' in dockerfile
+assert "kubectl talosctl vale ruff; do" in dockerfile
+assert 'expected_ruff="$(MISE_OFFLINE=1 MISE_AUTO_INSTALL=false MISE_EXEC_AUTO_INSTALL=false mise exec -- ruff --version)"' in dockerfile
+assert 'test "$(ruff --version)" = "$expected_ruff"' in dockerfile
+assert 'expected_prek="$(MISE_OFFLINE=1 MISE_AUTO_INSTALL=false MISE_EXEC_AUTO_INSTALL=false mise exec -- prek --version)"' in dockerfile
 assert 'test "$(prek --version)" = "$expected_prek"' in dockerfile
 assert "restore setup-node@v7.1.0 and plain npm commands on ARC" in e2e_workflow
 

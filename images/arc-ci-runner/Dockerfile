@@ -74,7 +74,7 @@ RUN set -eux; \
     mise install --locked; \
     for t in shellcheck shfmt jq yq gh gitleaks tofu terraform tflint terraform-docs \
              pre-commit prek yamllint zizmor helm kustomize kubeconform kyverno pnpm just uv \
-             actionlint conftest markdownlint-cli2 rg kubectl vale; do \
+             actionlint conftest markdownlint-cli2 rg kubectl talosctl vale ruff; do \
         ln -sf "$(mise which "$t")" "/usr/local/bin/$t"; \
     done; \
     # Node : un dossier par version dans le cache d'outils de GitHub Actions,
@@ -125,7 +125,14 @@ RUN set -eux; \
     pnpm --version | grep -qx "$(sed -n 's/^"npm:pnpm" = "\(.*\)"/\1/p' /opt/ci-build/mise.toml)"; \
     tofu version | head -1; \
     zizmor --version; helm version --short; kustomize version; kubeconform -v; kyverno version; \
-    gh --version | head -1; yq --version; jq --version; gitleaks version; tflint --version; \
-    pre-commit --version; expected_prek="$(mise exec -- prek --version)"; \
-    test "$(prek --version)" = "$expected_prek"; claude --version; \
+    expected_gh="$(MISE_OFFLINE=1 MISE_AUTO_INSTALL=false MISE_EXEC_AUTO_INSTALL=false mise exec -- gh --version | head -1)"; \
+    test "$(gh --version | head -1)" = "$expected_gh"; \
+    expected_talosctl="$(MISE_OFFLINE=1 MISE_AUTO_INSTALL=false MISE_EXEC_AUTO_INSTALL=false mise exec -- talosctl version --client)"; \
+    test "$(talosctl version --client)" = "$expected_talosctl"; \
+    yq --version; jq --version; gitleaks version; tflint --version; \
+    pre-commit --version; expected_prek="$(MISE_OFFLINE=1 MISE_AUTO_INSTALL=false MISE_EXEC_AUTO_INSTALL=false mise exec -- prek --version)"; \
+    test "$(prek --version)" = "$expected_prek"; \
+    expected_ruff="$(MISE_OFFLINE=1 MISE_AUTO_INSTALL=false MISE_EXEC_AUTO_INSTALL=false mise exec -- ruff --version)"; \
+    test "$(ruff --version)" = "$expected_ruff"; \
+    claude --version; \
     test -x "$(find "$PLAYWRIGHT_BROWSERS_PATH" -name chrome -type f | head -1)"

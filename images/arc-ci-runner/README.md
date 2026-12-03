@@ -14,7 +14,7 @@ porte `linux-x64` et `linux-arm64` pour chaque outil binaire. Le fichier
 
 | Source | Contenu |
 |---|---|
-| `mise.toml` + `mise.lock` | Versions ARC communes et projections dépôt : Python 3.12/3.15, Node 22/24/26, ripgrep 14/16, kubectl, Vale, shellcheck, shfmt, jq, yq, gh, gitleaks, tofu, terraform, tflint, terraform-docs, pre-commit, prek, yamllint, zizmor, helm, kustomize, kubeconform, kyverno, pnpm, just, uv, actionlint, conftest, ruby. Installés en `--locked` dans `/usr/local/share/mise/installs`. |
+| `mise.toml` + `mise.lock` | Versions ARC communes et projections dépôt : Python 3.12/3.15, Node 22/24/26, ripgrep 14/16, Ruff, Talosctl, kubectl, Vale, shellcheck, shfmt, jq, yq, gh, gitleaks, tofu, terraform, tflint, terraform-docs, pre-commit, prek, yamllint, zizmor, helm, kustomize, kubeconform, kyverno, pnpm, just, uv, actionlint, conftest, ruby. Installés en `--locked` dans `/usr/local/share/mise/installs`. |
 | `package.json` + `package-lock.json` | CLI `claude` (agent-harness : `claude plugin validate`). |
 | `Dockerfile` | apt (libatomic1, xz-utils, Python de bootstrap), mise, liens dans `/usr/local/bin`, Node dans `/opt/hostedtoolcache`, Chromium de Playwright (website), `drift.py` et `verify-install.py` dans `/usr/local/share/arc-ci-runner/`. Les jobs qui exécutent du code du dépôt utilisent `mise exec` avec l'auto-install désactivé ; le build échoue si une entrée du lock n'a pas son répertoire versionné et son exécutable. |
 | `platforms` | Plateformes construites par `image-build.yaml` (une par ligne). |
