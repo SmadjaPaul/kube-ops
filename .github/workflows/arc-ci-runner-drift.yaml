@@ -113,7 +113,10 @@ jobs:
         run: images/arc-ci-runner/publish-drift-pr.sh prepare
       - name: Check dedicated publisher configuration
         id: publisher-config
-        if: steps.apply.outputs.changed == 'true'
+        # A manual dispatch may target an untrusted branch. Keep artifact-only
+        # available there, but do not expose publisher configuration outside
+        # the protected repository's default branch.
+        if: steps.apply.outputs.changed == 'true' && github.ref == 'refs/heads/main' && github.repository == 'SmadjaPaul/kube-ops'
         env:
           APP_ID: ${{ vars.ARC_DRIFT_PUBLISHER_APP_ID }}
           APP_PRIVATE_KEY: ${{ secrets.ARC_DRIFT_PUBLISHER_PRIVATE_KEY }}
@@ -126,7 +129,7 @@ jobs:
           fi
       - name: Create narrowly scoped publisher token
         id: publisher
-        if: steps.apply.outputs.changed == 'true' && steps.publisher-config.outputs.configured == 'true'
+        if: steps.apply.outputs.changed == 'true' && steps.publisher-config.outputs.configured == 'true' && github.ref == 'refs/heads/main' && github.repository == 'SmadjaPaul/kube-ops'
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           app-id: ${{ vars.ARC_DRIFT_PUBLISHER_APP_ID }}

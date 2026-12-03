@@ -114,5 +114,12 @@ text = Path(sys.argv[1]).read_text()
 assert text.index("Prepare drift patch before publisher authentication") < text.index("Check dedicated publisher configuration") < text.index("Create narrowly scoped publisher token")
 assert "if: always() && steps.apply.outputs.changed == 'true'" in text
 assert "publish-drift-pr.sh prepare" in text and "publish-drift-pr.sh publish" in text
+trusted = "github.ref == 'refs/heads/main' && github.repository == 'SmadjaPaul/kube-ops'"
+assert text.count(trusted) == 2, "publisher configuration and token must be restricted to trusted main"
+def trusted_context(ref, repository):
+    return ref == "refs/heads/main" and repository == "SmadjaPaul/kube-ops"
+assert trusted_context("refs/heads/main", "SmadjaPaul/kube-ops")
+assert not trusted_context("refs/heads/codex/untrusted-dispatch", "SmadjaPaul/kube-ops")
+assert not trusted_context("refs/heads/main", "attacker/fork")
 PY
-printf 'ARC_DRIFT_PUBLISHER=PASS prepare_before_auth=PASS artifact_after_token_failure=PASS strict_push_race=PASS dedupe=PASS force_push=absent\n'
+printf 'ARC_DRIFT_PUBLISHER=PASS prepare_before_auth=PASS artifact_after_token_failure=PASS strict_push_race=PASS dedupe=PASS trusted_manual_context=PASS force_push=absent\n'
