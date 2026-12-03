@@ -2293,24 +2293,48 @@ plan_canceled_tickets() {
      | {id: (.id | tostring), name: .title, identifier: (ident | ascii_upcase),
         prNumber: (.prNumber // null), createdAt: (.createdAt // "")}]' \
     "$work_dir/tasks.json" >"$work_dir/active-ticket-tasks.json" || { errors=$((errors + 1)); return 0; }
-  jq --arg q "$linear_canceled_query" --arg repo "$repo_url" "$JQ_COMMON"'
-    ([.[].identifier] | unique | .[0:30]) as $ids
-    | if ($ids | length) == 0 then empty else
-        {query: $q, variables: {filter: ($ids | issue_filter)}}
-      end' "$work_dir/active-ticket-tasks.json" >"$work_dir/canceled-request.json"
-  [ -s "$work_dir/canceled-request.json" ] || return 0
-  # Une lecture impossible n'arrête pas le passage : l'erreur est comptée.
-  linear_send "$work_dir/canceled-request.json" || return 0
-  jq --slurpfile answer "$HTTP_BODY" --arg repo "$repo_url" "$JQ_COMMON"'
+  # Bounded batches cover every active ticket; any unreadable batch leaves all tasks untouched.
+  local offset=0 count
+  count="$(jq '[.[].identifier] | unique | length' "$work_dir/active-ticket-tasks.json")"
+  [ "$count" -gt 0 ] || return 0
+  : >"$work_dir/canceled-answers.ndjson"
+  while [ "$offset" -lt "$count" ]; do
+    jq --arg q "$linear_canceled_query" --argjson offset "$offset" "$JQ_COMMON"'
+      ([.[].identifier] | unique | .[$offset:($offset + 30)]) as $ids
+      | {query: $q, variables: {filter: ($ids | issue_filter)}}' \
+      "$work_dir/active-ticket-tasks.json" >"$work_dir/canceled-request.json" || { errors=$((errors + 1)); return 0; }
+    linear_send "$work_dir/canceled-request.json" || return 0
+    jq -c '.data.issues.nodes // []' "$HTTP_BODY" >>"$work_dir/canceled-answers.ndjson" || { errors=$((errors + 1)); return 0; }
+    offset=$((offset + 30))
+  done
+  jq -s 'add // []' "$work_dir/canceled-answers.ndjson" >"$work_dir/canceled-answers.json" || { errors=$((errors + 1)); return 0; }
+  jq --slurpfile answer "$work_dir/canceled-answers.json" --arg repo "$repo_url" "$JQ_COMMON"'
     [.[] | . as $t
-     | ([($answer[0].data.issues.nodes // [])[] | select(.identifier == $t.identifier)] | .[0]) as $i
+     | ([$answer[0][] | select(.identifier == $t.identifier)] | .[0]) as $i
      | select($i != null and (($i.state.type // "") | IN("canceled", "duplicate")))
      | (($i.canceledAt // "") | epoch) as $end
      | ($t.createdAt | epoch) as $start
      | select($end != null and $start != null and $start < $end)
-     | {id, name, prNumber, reason: ("ticket " + $t.identifier + " annulé")}]' \
-    "$work_dir/active-ticket-tasks.json" >"$work_dir/canceled-tickets.tmp" || { errors=$((errors + 1)); return 0; }
+     | {id, name, prNumber, identifier, createdAt, reason: ("ticket " + $t.identifier + " annulé")}]' \
+    <"$work_dir/active-ticket-tasks.json" >"$work_dir/canceled-tickets.tmp" || { errors=$((errors + 1)); return 0; }
   mv "$work_dir/canceled-tickets.tmp" "$work_dir/canceled-tickets.json"
+}
+
+# Une annulation décidée sur le snapshot n'est valide que si le ticket est toujours annulé.
+# Échec réseau / réponse invalide : pas d'annulation ; linear_send compte déjà l'erreur.
+canceled_ticket_still_valid() {
+  local entry=$1 identifier created
+  identifier="$(jq -r '.identifier' <<<"$entry")"
+  created="$(jq -r '.createdAt' <<<"$entry")"
+  jq -n --arg q "$linear_canceled_query" --arg id "$identifier" "$JQ_COMMON"'
+    {query: $q, variables: {filter: ([$id] | issue_filter)}}' >"$work_dir/canceled-recheck.json" || return 1
+  linear_send "$work_dir/canceled-recheck.json" || return 1
+  jq -e --arg id "$identifier" --arg created "$created" "$JQ_COMMON"'
+    ($created | epoch) as $start
+    | any((.data.issues.nodes // [])[];
+        .identifier == $id and ((.state.type // "") | IN("canceled", "duplicate"))
+        and ((.canceledAt // "") | epoch) as $end
+        | $start != null and $end != null and $start < $end)' "$HTTP_BODY" >/dev/null
 }
 
 fetch_verify_issues() {
@@ -3335,6 +3359,12 @@ apply_plan() {
         add_skip "$name" "la tâche n'attend plus d'intervention"
         continue
       fi
+    fi
+    if [ "$(jq -r '.identifier // ""' <<<"$entry")" != "" ] && ! canceled_ticket_still_valid "$entry"; then
+      name="$(jq -r '.name' <<<"$entry")"
+      remove_from_plan cancellations "$name"
+      add_skip "$name" "ticket rouvert ou illisible avant annulation"
+      continue
     fi
     if ! post_action cancel "$id"; then continue; fi
     cancelled=$((cancelled + 1))

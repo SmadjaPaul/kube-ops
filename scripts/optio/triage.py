@@ -722,7 +722,7 @@ class Triage:
         if self.seen(issue, f"PR contradictoire {url}"):
             return False  # said once, not read again
         status, data = self.pr_read(url)
-        if status not in (200, 404):
+        if status != 200:
             return None
         identifier, body = issue["identifier"], str(data.get("body") or "")
         if re.search(rf"part of[ \t]+\[?{identifier}(?!\d)", body, re.I):

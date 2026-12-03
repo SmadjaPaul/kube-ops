@@ -189,7 +189,13 @@ case "$body_content" in
   *OptioFollowUp*) response="linear-followup.json" ;;
   *OptioVerify*) response="linear-verify.json" ;;
   *OptioStale*) response="linear-stale.json" ;;
-  *OptioCanceled*) response="linear-canceled.json" ;;
+  *OptioCanceled*)
+    response="linear-canceled.json"
+    reads="$(cat "$dir/canceled.reads" 2>/dev/null || echo 0)"
+    reads=$((reads + 1))
+    printf '%s' "$reads" >"$dir/canceled.reads"
+    next_response="linear-canceled-latest.json" ;;
+
   *OptioRetry*)
     response="linear-retry.json"
     # Sans fixture, chaque ticket demandé est encore à travailler.
@@ -2618,6 +2624,25 @@ canceled_case canceled-no-date canceled null running 0
 canceled_case canceled-pr-opened canceled "$at" pr_opened 0
 canceled_case canceled-local canceled "$at" running 0 '+ {runTarget: "local"}'
 canceled_case canceled-before-task canceled '"2026-12-02T14:00:00.000Z"' running 0
+cases=$((cases + 1))
+
+# Le ticket peut être rouvert entre la planification et l'annulation.
+dir="$(new_case canceled-reopened)"
+write_tasks "$dir" '[task("t706"; "[PLT-706] travail"; "running") + {createdAt: "2026-12-02T14:30:32Z"}]'
+printf '%s\n' '{"data":{"issues":{"nodes":[{"identifier":"PLT-706","canceledAt":"2026-12-02T15:29:44Z","state":{"type":"canceled"}}]}}}' >"$dir/linear-canceled.json"
+printf '%s\n' '{"data":{"issues":{"nodes":[{"identifier":"PLT-706","canceledAt":null,"state":{"type":"started"}}]}}}' >"$dir/linear-canceled-latest.json"
+run_dispatch "$dir" --apply
+expect_rc "$dir" 0 canceled-reopened
+expect_posts "$dir" "/api/tasks/t706/cancel" 0 canceled-reopened
+cases=$((cases + 1))
+
+# Un second état Linear illisible ne permet pas l'annulation.
+dir="$(new_case canceled-recheck-error)"
+write_tasks "$dir" '[task("t706"; "[PLT-706] travail"; "running") + {createdAt: "2026-12-02T14:30:32Z"}]'
+printf '%s\n' '{"data":{"issues":{"nodes":[{"identifier":"PLT-706","canceledAt":"2026-12-02T15:29:44Z","state":{"type":"canceled"}}]}}}' >"$dir/linear-canceled.json"
+printf '%s\n' '{"errors":[{"message":"unavailable"}]}' >"$dir/linear-canceled-latest.json"
+run_dispatch "$dir" --apply
+expect_posts "$dir" "/api/tasks/t706/cancel" 0 canceled-recheck-error
 cases=$((cases + 1))
 
 # --- reprise d'une tâche de ticket : le ticket doit rester à travailler ---------

@@ -927,11 +927,13 @@ class TriageTest(unittest.TestCase):
                 ("Part of PLT-542\nPart of PLT-576\nReste : x", "PLT-542", 0, "merge à vérifier"),
                 ("Fixes PLT-542\nFixes PLT-576", "PLT-576", 1, "terminé"),
                 ("Fixes PLT-542\nFixes PLT-576", "PLT-542", 0, "PR contradictoire"),  # never closed by another task
-                ("Fixes PLT-542\nRefs PLT-576", "PLT-576", 0, "PR contradictoire"),
-                (None, "PLT-576", 0, "PR contradictoire")):
+                ("Fixes PLT-542\nRefs PLT-576", "PLT-576", 0, "PR contradictoire")):
             world = self.claimed(reply, owner)
             self.assertEqual(closed, self.summary["closed"], (reply, owner))
             self.assertIn(text, world.writes[0][1]["input"]["body"])
+
+    def test_private_404_does_not_assert_contradiction(self):
+        self.assertEqual([], self.claimed(None).writes)
 
     def test_claim_not_read_at_this_pass_leaves_the_ticket_unchanged(self):
         # Not even released as an orphan: the link is unknown, not absent.

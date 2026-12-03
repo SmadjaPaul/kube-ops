@@ -98,6 +98,7 @@ tests/harness/optio-select-actions-test.sh
 tests/harness/optio-pr-scope-check-test.sh
 tests/harness/optio-pr-gate-test.sh
 tests/harness/optio-dispatch-test.sh
+tests/harness/optio-canceled-pagination-test.sh
 tests/harness/optio-triage-test.sh
 tests/harness/optio-factory-report-test.sh
 tests/harness/optio-run-token-ignore-test.sh
