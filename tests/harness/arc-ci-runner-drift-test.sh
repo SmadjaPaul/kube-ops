@@ -172,6 +172,8 @@ declared_versions = declared if isinstance(declared, list) else [declared]
 locked_entries = tomllib.loads((root / "images/arc-ci-runner/mise.lock").read_text())["tools"]["prek"]
 locked_by_version = {entry["version"]: entry for entry in locked_entries}
 assert set(declared_versions) == set(locked_by_version), (declared_versions, list(locked_by_version))
+gh_entries = tomllib.loads((root / "images/arc-ci-runner/mise.lock").read_text())["tools"]["gh"]
+assert [entry["version"] for entry in gh_entries] == ["2.106.0"], gh_entries
 for version in declared_versions:
     for platform in ("linux-x64", "linux-arm64"):
         section = locked_by_version[version][f"platforms.{platform}"]
