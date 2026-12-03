@@ -170,3 +170,8 @@ tests/harness/rhdh-access-contract-test.sh
 # digests contrôlés et aucune preuve runtime ou valeur de score inventée.
 tests/harness/rhdh-plugin-overlay-contract-test.sh
 tests/harness/rhdh-observability-contract-test.sh
+
+# PLT-717 : rapport d'usage agrégé de Matrix sur 30 jours (fenêtre, comptages
+# agrégés, données manquantes, distinction humain/agent) à partir d'un
+# instantané JSON local ; la porte locale le joue comme la CI.
+tests/harness/matrix-usage-report-test.sh
