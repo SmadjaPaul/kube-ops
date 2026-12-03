@@ -2616,6 +2616,9 @@ canceled_case() { # <nom> <type d'état> <canceledAt JSON> <état de la tâche> 
   cp "$dir/linear-canceled.json" "$dir/linear-canceled-latest.json"
   run_dispatch "$dir" --apply
   expect_rc "$dir" 0 "$1"
+  planned="$(jq -r --arg id t706 'any(.cancellations[]?; .id == $id)' <<<"$(actions_of "$dir")")"
+  [ "$planned" = "$([ "$5" -eq 1 ] && echo true || echo false)" ] ||
+    fail "reason=unexpected_cancel_plan case=$1 expected=$5 planned=$planned summary=$(summary_of "$dir")"
   expect_posts "$dir" "/api/tasks/t706/cancel" "$5" "$1"
   expect_posts "$dir" "/cancel" "$5" "$1"
 }

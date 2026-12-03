@@ -450,10 +450,8 @@ class Triage:
         self.labels = meta["issueLabels"]["nodes"]
         tasks = self.optio("/api/tasks?limit=1000")
         self.tasks = tasks if isinstance(tasks, list) else tasks["tasks"]
-        urls = []
-        for repo in self.optio("/api/repos")["repos"]:
-            url = (repo.get("repoUrl") or "").lower().rstrip("/")
-            urls.append(url[:-4] if url.endswith(".git") else url)
+        urls = [(repo.get("repoUrl") or "").lower().rstrip("/").removesuffix(".git")
+                for repo in self.optio("/api/repos")["repos"]]
         names = {url.rsplit("/", 1)[-1] for url in urls if f"/{OWNER}/" in url}
         self.repos = [name for name in ALLOWED_REPOS if name.lower() in names]
 
@@ -1155,16 +1153,10 @@ class Triage:
         if not isinstance(verdicts, list):
             raise TriageError("claude: the reply is not a JSON list")
         # The reply is untrusted: a field of an unexpected type is dropped, never used as a key.
-        safe_verdicts = []
-        for verdict in verdicts:
-            if not isinstance(verdict, dict):
-                continue
-            safe = {k: (v if not isinstance(v, (dict, list)) or k == "subtickets" else None)
-                    for k, v in verdict.items()}
-            safe.update({k: (verdict.get(k) if isinstance(verdict.get(k), str) else None)
-                         for k in ("id", "verdict", "category", "repo", "blocked_by", "reason", "action")})
-            safe_verdicts.append(safe)
-        return safe_verdicts
+        return [{k: (v if not isinstance(v, (dict, list)) or k == "subtickets" else None) for k, v in verdict.items()}
+                | {k: (verdict.get(k) if isinstance(verdict.get(k), str) else None)
+                   for k in ("id", "verdict", "category", "repo", "blocked_by", "reason", "action")}
+                for verdict in verdicts if isinstance(verdict, dict)]
 
     # --- verdicts -----------------------------------------------------------------
 

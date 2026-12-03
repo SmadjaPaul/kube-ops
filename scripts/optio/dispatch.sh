@@ -2332,9 +2332,11 @@ canceled_ticket_still_valid() {
   jq -e --arg id "$identifier" --arg created "$created" "$JQ_COMMON"'
     ($created | epoch) as $start
     | any((.data.issues.nodes // [])[];
-        .identifier == $id and ((.state.type // "") | IN("canceled", "duplicate"))
-        and ((.canceledAt // "") | epoch) as $end
-        | $start != null and $end != null and $start < $end)' "$HTTP_BODY" >/dev/null
+        . as $ticket
+        | (($ticket.canceledAt // "") | epoch) as $end
+        | $ticket.identifier == $id
+          and (($ticket.state.type // "") | IN("canceled", "duplicate"))
+          and $start != null and $end != null and $start < $end)' "$HTTP_BODY" >/dev/null
 }
 
 fetch_verify_issues() {
