@@ -1,0 +1,55 @@
+{
+  "_comment": "PLT-714 : faits amont figes pour la qualification QM. Source unique : tag git v0.1.20 du depot https://github.com/yc-software/qm et le manifeste de release publie dans le paquet npm @yc-software/qm@0.1.20. Toute evolution de la version exige la revision de ce fichier et de docs/contracts/qm-deployment-v1.md.",
+  "upstream": "https://github.com/yc-software/qm",
+  "gitTag": "v0.1.20",
+  "gitCommit": "ff2f9054af2c72d5f391960db9346dc6bf683f63",
+  "npmPackage": "@yc-software/qm@0.1.20",
+  "helmChart": {
+    "path": "deploy/helm",
+    "version": "0.4.0"
+  },
+  "releaseManifest": {
+    "sandboxBase": "ghcr.io/yc-software/qm/sandbox-base:ff2f9054af2c72d5f391960db9346dc6bf683f63@sha256:7c5d764fbfb36b702184c79103de3e0e45f0c15005ea29b2ba2c60fd2fedb80b",
+    "services/core": "ghcr.io/yc-software/qm/core@sha256:a64d18cc72fa8d0f7af295e5e502a62e5ed5a406f2deee59351b4a51f76ac75b",
+    "services/egress-proxy": "ghcr.io/yc-software/qm/egress-proxy@sha256:75dd5cd275129ea49685060e4c528fd0eea2a1af5d27532b9ee13b88136823a1"
+  },
+  "imagePlatform": {
+    "core": "linux/amd64"
+  },
+  "targets": ["docker", "fly", "aws", "render"],
+  "sandboxBackends": {
+    "local": "Docker containers on the deployment host", "sprites": "Fly Sprites",
+    "aws": "Lambda MicroVM sandboxes", "smolmachines": "smolmachines.com",
+    "e2b": "E2B sandboxes", "modal": "Modal", "agent37": "Agent37",
+    "superserve": "Superserve sandboxes", "do-managed-agents": "DigitalOcean Managed Agents",
+    "porter": "Porter", "render": "Render Sandboxes"
+  },
+  "selfHostedSandboxBackends": ["local"],
+  "externalDatabase": {
+    "directUrlEnv": "DATABASE_URL",
+    "poolUrlEnv": "DATABASE_POOL_URL",
+    "poolRequiresDirectUrl": true
+  },
+  "oidcContractWithoutBuiltinBroker": {
+    "requiredSecrets": ["OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET"],
+    "requiredOneOf": ["OIDC_ALLOWED_EMAILS", "OIDC_ALLOWED_EMAIL_DOMAIN", "PORTAL_EXPECTED_TEAM_ID"],
+    "coreEnv": ["OIDC_ISSUER", "OIDC_AUTH_ENDPOINT", "OIDC_TOKEN_ENDPOINT", "OIDC_USERINFO_ENDPOINT",
+      "OIDC_JWKS_URI", "OIDC_SCOPES", "OIDC_PRINCIPAL_CLAIM"]
+  },
+  "computedSecretSet": [
+    "ADMIN_GRANTS", "ANTHROPIC_API_KEY", "AUTH_ALLOWED_EMAILS", "AUTH_CLIENT_SECRET",
+    "AUTH_EMAIL_FROM", "AUTH_PASSWORD_USERS", "AUTH_SIGNING_JWK", "AUTH_TOKEN_SECRET",
+    "CAPABILITY_SECRET", "CONNECTOR_SECRET_KEY", "CORE_SIGNING_SECRET", "DATABASE_CA_CERT",
+    "DATABASE_POOL_CA_CERT", "DATABASE_POOL_URL", "OPENAI_API_KEY", "OPENROUTER_API_KEY",
+    "PORTAL_IDENTITY_SECRET", "PORTAL_SESSION_SECRET", "PUBLIC_API_URL", "RESEND_API_KEY",
+    "SKILL_SIGNING_SECRET", "SMTP_HOST", "SMTP_PASSWORD", "SMTP_USERNAME"
+  ],
+  "decision": {
+    "inClusterTarget": "homelab",
+    "inClusterStatus": "BLOCKED",
+    "inClusterBlocker": "no-self-hosted-sandbox-backend",
+    "recommendedTarget": "isolated-vm",
+    "recommendedStatus": "PASS",
+    "runtimeStatus": "NOT_TESTED"
+  }
+}
