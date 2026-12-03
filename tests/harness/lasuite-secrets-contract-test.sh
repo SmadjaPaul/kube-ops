@@ -38,6 +38,16 @@ yq eval-all -r 'select(.kind == "ExternalSecret") | .spec.data[]?.remoteRef.key'
   fail "reason=map_count count=$(grep -c . "$tmp/map") expected=$expected_keys"
 diff -u "$tmp/git" "$tmp/map" >"$tmp/diff" || { head -20 "$tmp/diff" >&2; fail "reason=map_drift"; }
 
+# Les noms correspondent aux sorties Doppler du root grafana-cloud (PRD-147) ;
+# verifier chaque paire cote application, pas seulement la coherence de la documentation.
+for app in docs drive; do
+  upper_app="$(printf '%s' "$app" | tr '[:lower:]' '[:upper:]')"
+  for key in ACCESS_KEY_ID SECRET_ACCESS_KEY; do
+    actual="$(yval "select(.kind == \"ExternalSecret\" and .metadata.name == \"lasuite-$app-runtime\") | .spec.data[] | select(.secretKey == \"AWS_S3_$key\") | .remoteRef.key" "$app_dir/secrets.yaml")"
+    [ "$actual" = "R2_LASUITE_${upper_app}_${key}" ] || fail "reason=s3_reference app=$app key=$key actual=$actual"
+  done
+done
+
 # 2. Cles internes : jamais lues dans doppler-cluster (D-2026-11-20-04).
 internal_keys="$tmp/internal-keys"
 cat >"$internal_keys" <<'KEYS'
@@ -99,11 +109,11 @@ rc="$(run_check "$tmp/all.json" "$tmp/out_all")"
 grep -qx "PRESENCE=PASS present=$expected_keys absent=0 total=$expected_keys" "$tmp/out_all" ||
   fail "reason=summary_present"
 
-grep -v '^APP_LASUITE_DRIVE_S3_SECRET_ACCESS_KEY$' "$tmp/map" >"$tmp/without_one"
+grep -v '^R2_LASUITE_DRIVE_SECRET_ACCESS_KEY$' "$tmp/map" >"$tmp/without_one"
 names_json "$tmp/without_one" >"$tmp/partial.json"
 rc="$(run_check "$tmp/partial.json" "$tmp/out_partial")"
 [ "$rc" -eq 1 ] || fail "reason=check_rc_absent rc=$rc"
-grep -qx 'ABSENT APP_LASUITE_DRIVE_S3_SECRET_ACCESS_KEY' "$tmp/out_partial" || fail "reason=absent_line"
+grep -qx 'ABSENT R2_LASUITE_DRIVE_SECRET_ACCESS_KEY' "$tmp/out_partial" || fail "reason=absent_line"
 
 # Le controle n'a jamais demande une valeur : chaque appel du faux Doppler porte
 # --only-names, sinon le faux aurait refuse (code 3) et le test serait rouge.
