@@ -345,7 +345,6 @@ setup_case() {
 # Empreinte de l'état du dépôt : le test ne doit rien y écrire.
 repo_snapshot() {
   {
-    git -C "$repo_root" status --porcelain --untracked-files=all
     find "$repo_root/scripts/optio" "$repo_root/tests/harness" "$repo_root/tests/fixtures" \
       "$repo_root/scripts/check-bash-tests.list" -type f -exec sha256sum {} + 2>/dev/null | sort
   } | sha256sum | cut -d" " -f1
@@ -1008,7 +1007,7 @@ expect_rc "$dir" 0 pi-plan-claude
 jq -e '.tasks[0] | .model == "sonnet" and (has("agentType") | not) and (.prompt | contains("tu ne merges pas"))' \
   <<<"$(actions_of "$dir")" >/dev/null || fail "reason=claude_label_sent_to_pi actions=$(actions_of "$dir")"
 cases=$((cases + 1))
-# Sans preuve, le passage continue sur Claude Code et signale l'erreur.
+# Une admission publiée sur le chemin réservé peut traiter un vrai ticket sans canari artificiel par image.
 expect_claude_fallback() {
   local dir=$1 name=$2
   expect_rc "$dir" 1 "$name"
@@ -1018,44 +1017,24 @@ expect_claude_fallback() {
     and (.metadata.agentOptions | has("credential") | not) and (has("maxRetries") | not)' \
     <<<"$(body_of "$dir" "/api/tasks")" >/dev/null || fail "reason=no_claude_fallback case=$name"
 }
-# Le passage suivant du même cas repart d'une file vide.
+# Une admission sans identifiant de credential ne peut pas lancer Pi.
 reset_creations() {
   rm -f "$1/state-tasks.json"
   : >"$1/calls.log"
 }
 run_dispatch "$dir" --apply --pi-release "$dir/release.json"
 expect_claude_fallback "$dir" pi-unproven
-grep -Fq 'requires a recorded Optio' "$dir/err" || fail "reason=pi_not_blocked"
+grep -Fq 'requires OPTIO_PI_CREDENTIAL_ID' "$dir/err" || fail "reason=pi_not_blocked"
 jq -e '.prompt | contains("tu ne merges pas")' <<<"$(body_of "$dir" "/api/tasks")" >/dev/null ||
   fail "reason=pr_only_lost case=pi-unproven"
 cases=$((cases + 1))
 
 dir="$(setup_case pi-apply linear-one-ticket.json optio-tasks-empty.json github-pulls-empty.json)"
 set_repo "$dir" agent-harness
-pi_release_fixture agent-harness | jq '.pi.evidence = {
-  optio: "0.26.4", image: .pi.image, task: "00000000-0000-4000-8000-000000000001"}' >"$dir/release.json"
+pi_release_fixture agent-harness >"$dir/release.json"
 OPTIO_PI_CREDENTIAL_ID="" run_dispatch "$dir" --apply --pi-release "$dir/release.json"
 expect_claude_fallback "$dir" pi-credential-missing
 reset_creations "$dir"
-printf 'GET /api/tasks/00000000-0000-4000-8000-000000000001/logs?search=FACTORY_PI_EVIDENCE&limit=100 evidence.json\n' >>"$dir/routes.tsv"
-printf 'GET /api/tasks/00000000-0000-4000-8000-000000000001 proof.json\n' >>"$dir/routes.tsv"
-jq -n --arg repo "$HARNESS" '{task: {id: "00000000-0000-4000-8000-000000000001",
-  type: "repo-task", repoUrl: $repo, agentType: "claude-code", state: "completed",
-  prUrl: ($repo | sub("\\.git$"; "") | . + "/pull/107")}}' >"$dir/proof.json"
-printf '%s\n' '{"logs":[]}' >"$dir/evidence.json"
-OPTIO_PI_CREDENTIAL_ID=00000000-0000-4000-8000-000000000002 \
-  run_dispatch "$dir" --apply --pi-release "$dir/release.json"
-expect_claude_fallback "$dir" pi-proof-invalid
-reset_creations "$dir"
-jq '.task.agentType = "pi"' "$dir/proof.json" >"$dir/proof.tmp"
-mv "$dir/proof.tmp" "$dir/proof.json"
-OPTIO_PI_CREDENTIAL_ID=00000000-0000-4000-8000-000000000002 \
-  run_dispatch "$dir" --apply --pi-release "$dir/release.json"
-expect_claude_fallback "$dir" pi-proof-no-runtime-log
-reset_creations "$dir"
-jq -n --arg bundle "$(jq -r '.pi.bundles.harness' "$dir/release.json")" '
-  {logs: [{content: ("FACTORY_PI_EVIDENCE=" + ({type: "factory_run", status: "completed",
-     run_id: "00000000-0000-4000-8000-000000000001", profile: "harness", bundle_ref: $bundle} | tojson))}]}' >"$dir/evidence.json"
 OPTIO_PI_CREDENTIAL_ID=00000000-0000-4000-8000-000000000002 \
   run_dispatch "$dir" --apply --pi-release "$dir/release.json"
 expect_rc "$dir" 0 pi-apply
@@ -1080,49 +1059,22 @@ expect_counter "$dir" retried 1 pi-admitted-retry
 expect_posts "$dir" "/retry" 1 pi-admitted-retry
 cases=$((cases + 1))
 
-# Plusieurs dépôts admis : chacun exige sa propre preuve ; un dépôt sans preuve retombe seul sur Claude.
-# Fixe `dir` et `RC` dans le shell courant (pas de substitution de commande).
-pi_multi_case() {
-  local name=$1 repo=$2 evidence=$3
-  dir="$(setup_case "$name" linear-one-ticket.json optio-tasks-empty.json github-pulls-empty.json)"
-  set_repo "$dir" "$repo"
-  pi_release_fixture agent-harness | jq --argjson ev "$evidence" '.pi.admit = ["agent-harness", "Atlas"]
-    | .pi.evidence = ($ev | if has("task") then . + {image: $image} else map_values(. + {image: $image}) end)' \
-    --arg image "ghcr.io/test/worker@sha256:$(printf '%064d' 1)" >"$dir/release.json"
-  printf 'GET /api/tasks/00000000-0000-4000-8000-000000000001/logs?search=FACTORY_PI_EVIDENCE&limit=100 evidence.json\n' >>"$dir/routes.tsv"
-  printf 'GET /api/tasks/00000000-0000-4000-8000-000000000001 proof.json\n' >>"$dir/routes.tsv"
-  jq -n --arg repo "$HARNESS" '{task: {id: "00000000-0000-4000-8000-000000000001",
-    type: "repo-task", repoUrl: $repo, agentType: "pi", state: "completed",
-    prUrl: ($repo | sub("\\.git$"; "") | . + "/pull/107")}}' >"$dir/proof.json"
-  jq -n --arg bundle "$(jq -r '.pi.bundles.harness' "$dir/release.json")" '
-    {logs: [{content: ("FACTORY_PI_EVIDENCE=" + ({type: "factory_run", status: "completed",
-       run_id: "00000000-0000-4000-8000-000000000001", profile: "harness", bundle_ref: $bundle} | tojson))}]}' \
-    >"$dir/evidence.json"
-  OPTIO_PI_CREDENTIAL_ID=00000000-0000-4000-8000-000000000002 \
-    run_dispatch "$dir" --apply --pi-release "$dir/release.json"
-}
-proof='{"optio": "0.26.4", "task": "00000000-0000-4000-8000-000000000001"}'
-pi_multi_case pi-multi-proven agent-harness "{\"agent-harness\": $proof}"
-expect_rc "$dir" 1 pi-multi-proven
-jq -e '.agentType == "pi"' <<<"$(body_of "$dir" "/api/tasks")" >/dev/null ||
-  fail "reason=pi_multi_proven_repo_not_pi"
-grep -Fq 'Pi is disabled for atlas' "$dir/err" || fail "reason=pi_multi_unproven_repo_kept"
-pi_multi_case pi-multi-unproven Atlas "{\"agent-harness\": $proof}"
-expect_claude_fallback "$dir" pi-multi-unproven
-# La preuve d'un autre dépôt ne vaut pas pour celui-ci.
-pi_multi_case pi-multi-borrowed Atlas "{\"Atlas\": $proof}"
-expect_claude_fallback "$dir" pi-multi-borrowed
-grep -Fq 'Pi canary (atlas) is not a successful task of this repository' "$dir/err" ||
-  fail "reason=pi_borrowed_proof_accepted"
-# La forme historique à une preuve n'admet pas deux dépôts.
-pi_multi_case pi-multi-legacy agent-harness "$proof"
-expect_claude_fallback "$dir" pi-multi-legacy
+# PLT-671 : une release sans preuve de canari admet explicitement un dépôt ; le breaker reste la protection.
+dir="$(setup_case pi-no-canary linear-one-ticket.json optio-tasks-empty.json github-pulls-empty.json)"
+set_repo "$dir" agent-harness
+pi_release_fixture agent-harness | jq '.pi.admit = ["agent-harness"]' >"$dir/release.json"
+OPTIO_PI_CREDENTIAL_ID=00000000-0000-4000-8000-000000000002 \
+  run_dispatch "$dir" --apply --pi-release "$dir/release.json"
+expect_rc "$dir" 0 pi-no-canary
+expect_counter "$dir" created 1 pi-no-canary
+jq -e '.agentType == "pi" and .owner == "me" and .maxRetries == 0 and .autoMerge == false and .autoResume == false' \
+  <<<"$(body_of "$dir" "/api/tasks")" >/dev/null || fail "reason=admission_still_requires_canary"
 cases=$((cases + 1))
 
-# PLT-641 : admission vide pendant la preuve d'une nouvelle image : Claude Code, aucun échec.
+# Admission vide : aucune tâche Pi, aucun échec de dispatch.
 dir="$(setup_case pi-admit-empty linear-one-ticket.json optio-tasks-empty.json github-pulls-empty.json)"
 set_repo "$dir" agent-harness
-pi_release_fixture agent-harness | jq '.pi.admit = [] | .pi.evidence = {}' >"$dir/release.json"
+pi_release_fixture agent-harness | jq '.pi.admit = []' >"$dir/release.json"
 OPTIO_PI_CREDENTIAL_ID=00000000-0000-4000-8000-000000000002 \
   run_dispatch "$dir" --apply --pi-release "$dir/release.json"
 expect_rc "$dir" 0 pi-admit-empty

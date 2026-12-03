@@ -115,49 +115,44 @@ Le planificateur accepte un fichier local `--pi-release`. Il part de l'export
 | `pi.image` | Référence OCI de l'image de pod Optio dérivée, épinglée par `@sha256:<digest>` |
 | `pi.bundles` | Objet qui associe chaque profil admis à la référence OCI épinglée de son bundle |
 | `pi.admit` | Noms des dépôts autorisés à démarrer de nouvelles tâches d'implémentation en Pi. Comparaison insensible à la casse |
-| `pi.evidence` | Pour `--apply`, une preuve par dépôt admis : `pi.evidence.<dépôt>` = `{optio: "0.26.4", image, task}`, `image` identique à `pi.image`, `task` l'UUID de la tâche canari de ce dépôt. La forme historique `pi.evidence` = `{optio, image, task}` ne vaut que si un seul dépôt est admis |
 
 L'essai à blanc détaille `agentType: "pi"`, profil, image et bundle des tâches admises. Une release invalide
 arrête le passage avant tout appel réseau : ses exceptions de merge humain sont illisibles. En mode écriture, un
-`OPTIO_PI_CREDENTIAL_ID` absent désactive Pi pour tout le passage. Un dépôt admis dont la preuve est absente,
-illisible ou non conforme est retiré seul : ses nouvelles tâches restent sur Claude Code, les dépôts prouvés gardent
-Pi, les autres actions continuent, `errors` augmente et le code de sortie vaut 1. Avant toute
-écriture, le dispatcher relit chaque UUID auprès d'Optio : la tâche du même espace doit utiliser Pi,
-viser exactement le dépôt dont elle est la preuve, être dans l'état `pr_opened` ou `completed` et avoir une PR
-détectée. Le dispatcher relit également le journal `FACTORY_PI_EVIDENCE` via l'API Optio et exige le même
-identifiant de tâche, le profil et le digest de bundle de ce dépôt. La preuve d'un dépôt ne vaut jamais pour un autre,
-même de profil identique. Le digest de l'image réellement
-chargée reste une preuve externe à relever depuis `status.containerStatuses[].imageID` du pod ; l'API de tâche
-Optio ne fournit pas cette attestation. Le dispatcher envoie
+`OPTIO_PI_CREDENTIAL_ID` absent désactive Pi pour tout le passage ; l'identifiant doit être un UUID. Le dispatcher
+ne demande plus de tâche canari artificielle à chaque changement d'image (décision PLT-671 du 02/12). La sélection
+Pi reste limitée à `pi.admit`, filtrée par le coupe-circuit PLT-691, et le pod ne démarre qu'avec les digests déclarés
+dans la release. Cela autorise une première tâche réelle, sans prétendre prouver à l'avance le runtime de son image.
+Le digest effectivement chargé reste à vérifier par un observateur autorisé via
+`status.containerStatuses[].imageID` ; l'API de tâche Optio ne l'atteste pas. Le dispatcher envoie
 `agentType: "pi"`, `metadata.agentOptions.piModel` et
 `metadata.agentOptions.credential: "secret:<id>"` à l'API Optio. `autoMerge` et `autoResume` restent à
 `false`, et `maxRetries` vaut `0`. La session Pi ouvre une PR sans la fusionner. Pi reçoit les mêmes alias
 Agentgateway `text/strong` et `code/frontier` que les tâches existantes.
 L'export Atlas peut ajouter des exceptions de merge humain, y compris pour les tâches qui restent sur Claude.
 
-**Avant d'activer une admission**
+**Admission et preuve runtime**
 
-1. Publier l'image et le bundle. Donner au binaire le manifeste candidat minimal avec le dépôt canari
-   dans `pi.admit` et les références des bundles. Ce manifeste distinct ne contient pas le digest de sa
-   propre image. Le job planifié reste sans `--pi-release` pendant le canari manuel.
-   Le binaire `pi` de l'image doit accepter la commande native
-   d'Optio et produire ses événements JSONL `message_end` et `agent_settled`. L'adaptateur v0.26.4 passe
+1. Publier et vérifier les digests d'image et de bundle. Pour l'admission d'un dépôt, préparer une PR réservée
+   qui met à jour ensemble `pi-release.json` et `pi-image.yaml`. Il n'y a pas de canari artificiel par image ;
+   la décision de Paul s'appuie sur les canaris Pi déjà livrés, le coupe-circuit PLT-691 et une première tâche
+   réelle à suivre après le merge. L'image reste épinglée au digest. Le binaire `pi` doit accepter la commande native
+   d'Optio et produire ses événements JSONL `message_end` et `agent_settled`. L'adaptateur v0.26.9 passe
    `OPTIO_TASK_ID`, `OPTIO_REPO_URL` et `OPTIO_PROMPT`. Il exécute `pi --print --mode json` avec
    `--no-extensions` et le seul MCP intégré. Le binaire dérivé relie ce contrat au bundle et au profil
    résolu depuis le dépôt. Le dispatcher ne transmet ni l'image ni d'environnement personnalisé par tâche.
-   [Commande native Optio](https://github.com/jonwiggins/optio/blob/v0.26.4/apps/api/src/utils/pi-command.ts)
-   · [Adaptateur Pi](https://github.com/jonwiggins/optio/blob/v0.26.4/packages/agent-adapters/src/pi.ts)
-2. Donner l'image Pi aux pods du seul dépôt canari `terraform-provider-aiostreams` par la politique
+   [Commande native Optio](https://github.com/jonwiggins/optio/blob/v0.26.9/apps/api/src/utils/pi-command.ts)
+   · [Adaptateur Pi](https://github.com/jonwiggins/optio/blob/v0.26.9/packages/agent-adapters/src/pi.ts)
+2. Donner l'image Pi aux seuls dépôts explicitement sélectionnés par la politique
    `k8s/infrastructure/security/optio-agents/pi-image.yaml` (MutatingAdmissionPolicy). Elle remplace, à la
    création du pod, l'image du conteneur `main` par le digest publié et ajoute le secret de tirage
    `optio-ghcr-pull`. Aucun preset, aucune valeur `agent.image` et aucun autre pod ne changent. Le preset
-   d'Optio ne convient pas : le worker v0.26.4 passe le preset seul, et le préfixe et le tag sont communs à
+   d'Optio ne convient pas : le worker v0.26.9 passe le preset seul, et le préfixe et le tag sont communs à
    tous les presets. L'image doit dériver d'une image d'agent qui contient un compilateur C
    (`optio-agent-node`) : `go test -race` en a besoin, `optio-agent-base` n'en a pas. Go vient du dépôt
    (`.optio/setup.sh`) ou de l'image. Un pod déjà actif garde son image : attendre sa suppression par Optio
-   (inactivité), puis relever `status.containerStatuses[].imageID` du pod neuf.
-   [Worker Optio](https://github.com/jonwiggins/optio/blob/v0.26.4/apps/api/src/workers/task-worker.ts)
-   · [Pool de pods](https://github.com/jonwiggins/optio/blob/v0.26.4/apps/api/src/services/repo-pool-service.ts)
+   (inactivité), puis relever `status.containerStatuses[].imageID` du pod neuf avec une identité de lecture autorisée.
+   [Worker Optio](https://github.com/jonwiggins/optio/blob/v0.26.9/apps/api/src/workers/task-worker.ts)
+   · [Pool de pods](https://github.com/jonwiggins/optio/blob/v0.26.9/apps/api/src/services/repo-pool-service.ts)
 3. La clé virtuelle `optio-pi` et la ligne privée `OPENAI_API_KEY` sont posées par GitOps
    ([optio-gateway.md](optio-gateway.md)). Lire `credential=secret:<uuid>` dans le journal du dernier Job
    `optio-secret-sync`. Donner au dispatcher seulement cet UUID par `OPTIO_PI_CREDENTIAL_ID`. Le binaire
@@ -165,11 +160,11 @@ L'export Atlas peut ajouter des exceptions de merge humain, y compris pour les t
    évite le repli d'Optio vers toutes les clés de fournisseurs disponibles. La tâche ne doit sélectionner
    aucun secret de pod (`podSecrets` absent). Vérifier le modèle servi (métrique de la passerelle,
    `api_key="optio-pi"`) et l'absence de clé fournisseur brute ou d'identité de production dans la tâche.
-   [Sélection du credential](https://github.com/jonwiggins/optio/blob/v0.26.4/apps/api/src/services/pi-provider-secrets.ts)
-4. Créer manuellement une tâche Pi canari bornée sur un pod neuf. Vérifier la sélection du profil, le bundle,
-   le résultat natif visible dans Optio et l'appel Agentgateway. Reporter le UUID et le digest observé dans la
-   release externe, sous `pi.evidence.<dépôt>`. Comparer le
-   plan du dispatch sans `--apply` avec l'état réel avant la première écriture.
+   [Sélection du credential](https://github.com/jonwiggins/optio/blob/v0.26.9/apps/api/src/services/pi-provider-secrets.ts)
+4. Après le merge de l'admission, suivre la première tâche réelle : UUID Optio, modèle/route Agentgateway,
+   dépôt, PR, digest d'image chargé, événements de fin et résultat des checks. Ne pas déclarer la nouvelle image
+   runtime-proven avant ces observations. Le retour arrière consiste à retirer le dépôt de `pi.admit` par PR
+   réservée ; le coupe-circuit continue à suspendre automatiquement une admission en cas d'échec qualifié.
 
 Les nouvelles revues et reprises de PR restent sur Claude. Les corrections CI d'un dépôt admis en Pi partent en Pi
 (PLT-682). Les tâches Pi en échec sont reprises sous les mêmes plafonds que les tâches Claude Code (PLT-681) : le
@@ -181,13 +176,12 @@ Optio. Aucun preset ou réglage du travail planifié n'est changé par ce raccor
 
 **Release versionnée.** La release du travail planifié est
 [`scripts/optio/pi-release.json`](../../scripts/optio/pi-release.json) : export Atlas, image et bundles par digest,
-dépôts admis et une preuve par dépôt (UUID de tâche, aucun secret). Le travail planifié la télécharge depuis `main`
-comme `dispatch.sh`, et reçoit `OPTIO_PI_CREDENTIAL_ID` (UUID du credential, pas sa valeur) dans sa commande.
-`tests/harness/optio-pi-release-test.sh` vérifie la forme, les épinglages, l'égalité avec l'image de `pi-image.yaml`
-et une preuve par dépôt admis. Ajouter un dépôt : canari Pi sur un pod neuf, puis son nom dans `pi.admit` et sa preuve
-dans `pi.evidence`, dans la même PR. Nouvelle image : tant que son canari manque, laisser `pi.admit` et `pi.evidence` vides ; les dépôts retirés
-démarrent leurs nouvelles tâches sur Claude Code, sans erreur du passage, avec la consigne de merge de leur
-`factory_merge`. Retour arrière : vider `pi.admit` dans ce fichier (effet au passage suivant) ;
+les dépôts admis, et aucun secret. Le travail planifié la télécharge depuis `main` comme `dispatch.sh`, et reçoit
+`OPTIO_PI_CREDENTIAL_ID` (UUID du credential, pas sa valeur) dans sa commande. `tests/harness/optio-pi-release-test.sh`
+vérifie la forme, les épinglages, l'égalité avec l'image de `pi-image.yaml` et le bundle du profil admis.
+Ajouter un dépôt ou changer une image : PR réservée avec les références épinglées ; pas de canari artificiel.
+Une admission absente du manifeste reste sur Claude Code. Retour arrière : vider `pi.admit` dans ce fichier
+(effet au passage suivant) ;
 retour complet : retirer `--pi-release` de la commande du travail planifié.
 
 ## Places
