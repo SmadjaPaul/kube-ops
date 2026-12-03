@@ -108,11 +108,13 @@ def load_policy(rows):
 
 
 policy_roles, policy_bindings = load_policy(policy_rows)
-role_subjects = {role: subject for subject, role in policy_bindings.items()}
 for case in fx["cases"]:
-    ident = case["identity"]
-    if ident.get("kind") == "human" and ident.get("roles"):
-        ident["groups"] = [role_subjects[role] for role in ident["roles"] if role in role_subjects]
+    ident = case.get("identity", {})
+    if ident.get("kind") == "human":
+        if "roles" in ident:
+            errors.append(f"{case['id']}: l'identite synthétique ne doit pas inférer un groupe depuis un role")
+        if not isinstance(ident.get("groups"), list):
+            errors.append(f"{case['id']}: groups doit être une entrée synthétique explicite")
 
 
 def decide(cfg, case):
@@ -201,12 +203,12 @@ if sorted(current["action_plugin_sources"]) != sorted(["catalog", "search", "sof
 if current["permission_enabled"]:
     errors.append("le cadre de permissions est configure dans Git : la qualification doit etre revue")
 
-# Le resolver peut permettre le login sans entite User; il ne cree ni appartenance de groupe,
-# ni role. Le filtre serveur refuse donc tout API d'ecriture sans groupe lie.
-unbound = {"config": "target", "identity": {"kind": "human", "subject": "user:default/sans-groupe", "scopes": ["openid", "profile", "email"]}, "request": {"surface": "api", "plugin": "catalog", "operation": "write", "entity_kind": "Component"}, "expect": {"decision": "deny", "reason": "permission_denied_by_policy"}}
+# Synthetic scenario only: the model receives no group claim for this fixture case.
+# Neither the OIDC resolver nor the RHDH server is called by this test.
+unbound = by_id["target-unbound-ui-visible-model-deny"]
 decision, reason = decide(configs["target"], unbound)
 if not configs["target"]["sign_in_without_catalog"] or (decision, reason) != ("deny", "permission_denied_by_policy"):
-    errors.append(f"dangerouslyAllowSignInWithoutUserInCatalog ne doit pas accorder l'API: {decision}/{reason}")
+    errors.append(f"le modele ne doit pas accorder l'operation sans groupe synthetique: {decision}/{reason}")
 if [i.get("attributes", {}).get("readOnly") for i in current["action_filter_include"]] != [True]:
     errors.append(f"filtre d'actions change: {current['action_filter_include']}")
 
@@ -218,7 +220,7 @@ else:
     text = doc_path.read_text()
     wanted = sorted(fx["roles"]) + [c["id"] for c in fx["cases"]] + sorted(fx["hypotheses"])
     wanted += ["PLT-723", "NOT_TESTED", fx["versions"]["rhdh"], fx["versions"]["chart"], fx["versions"]["backstage"]]
-    wanted += ["policy.csv", "API serveur", "dangerouslyAllowSignInWithoutUserInCatalog", "rollback"]
+    wanted += ["policy.csv", "aucune requête HTTP", "ni RHDH ni Authentik", "dangerouslyAllowSignInWithoutUserInCatalog", "rollback"]
     for token in wanted:
         if token not in text:
             errors.append(f"jeton absent de la fiche: {token}")

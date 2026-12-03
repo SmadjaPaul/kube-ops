@@ -1,7 +1,7 @@
 {
   "ticket": "PLT-723",
   "subject": "Qualification STATIC/CI de la separation des acces RHDH 2.1 : identite technique, RBAC, MCP.",
-  "versions": { "chart": "redhat-developer-hub 3.4.21", "rhdh": "2.1.0", "backstage": "1.54.9" },
+  "versions": {"chart": "redhat-developer-hub 3.4.21", "rhdh": "2.1.0", "backstage": "1.54.9"},
   "sources": {
     "mcp": "RHDH 2.1, con-mcp-server-security-model.adoc : un jeton statique devient un sujet de service, chaque outil est verifie par le PermissionEvaluator (DENY => Unauthorized).",
     "rbac": "RHDH 2.1, con-rbac-policy-files.adoc : rbac-policy.csv (Casbin p/g) et rbac-conditional-policies.yaml, provisionnes dans un ConfigMap et references par permission.rbac.policies-csv-file et permission.rbac.conditionalPoliciesFile.",
@@ -38,32 +38,98 @@
     "H3": "La lecture anonyme du catalogue est possible : le modele la suppose autorisee, la mesure runtime reste a faire."
   },
   "cases": [
-    { "id": "current-worker-mcp-read", "config": "current", "identity": { "kind": "technical", "subject": "agent-headless", "roles": ["worker"] }, "request": { "surface": "tool", "plugin": "software-catalog-mcp-extras", "operation": "read", "tool": "fetch-catalog-entities" }, "expect": { "decision": "allow", "reason": "granted" } },
-    { "id": "current-worker-catalog-write", "config": "current", "hypothesis": "H1", "identity": { "kind": "technical", "subject": "agent-headless", "roles": ["worker"] }, "request": { "surface": "api", "plugin": "catalog", "operation": "write", "entity_kind": "Component" }, "expect": { "decision": "allow", "reason": "granted" } },
-    { "id": "current-worker-mcp-register", "config": "current", "hypothesis": "H1", "identity": { "kind": "technical", "subject": "agent-headless", "roles": ["worker"] }, "request": { "surface": "tool", "plugin": "software-catalog-mcp-extras", "operation": "write", "tool": "catalog-register-tool" }, "expect": { "decision": "allow", "reason": "granted" } },
-    { "id": "current-worker-action-write", "config": "current", "identity": { "kind": "technical", "subject": "agent-headless", "roles": ["worker"] }, "request": { "surface": "action", "plugin": "mcp-actions", "operation": "write" }, "expect": { "decision": "deny", "reason": "action_not_exposed_by_filter" } },
-    { "id": "current-worker-plugin-outside", "config": "current", "identity": { "kind": "technical", "subject": "agent-headless", "roles": ["worker"] }, "request": { "surface": "api", "plugin": "scaffolder", "operation": "execute" }, "expect": { "decision": "deny", "reason": "plugin_not_in_access_restrictions" } },
-    { "id": "current-human-catalog-write", "config": "current", "hypothesis": "H2", "identity": { "kind": "human", "subject": "user:default/humain", "roles": [], "scopes": ["openid", "profile", "email"] }, "request": { "surface": "api", "plugin": "catalog", "operation": "write", "entity_kind": "Component" }, "expect": { "decision": "allow", "reason": "granted" } },
-    { "id": "current-anonymous-write", "config": "current", "identity": { "kind": "anonymous" }, "request": { "surface": "api", "plugin": "catalog", "operation": "write", "entity_kind": "Component" }, "expect": { "decision": "deny", "reason": "unauthenticated_operation" } },
-    { "id": "current-anonymous-read", "config": "current", "hypothesis": "H3", "identity": { "kind": "anonymous" }, "request": { "surface": "api", "plugin": "catalog", "operation": "read" }, "expect": { "decision": "allow", "reason": "granted" } },
-    { "id": "current-revoked-token-read", "config": "current", "identity": { "kind": "technical", "subject": "agent-headless", "roles": ["worker"], "credential_state": "revoked" }, "request": { "surface": "tool", "plugin": "software-catalog-mcp-extras", "operation": "read" }, "expect": { "decision": "deny", "reason": "credential_revoked" } },
-    { "id": "target-admin-catalog-write", "config": "target", "identity": { "kind": "human", "subject": "user:default/admin", "roles": ["human-admin"], "scopes": ["openid", "profile", "email"] }, "request": { "surface": "api", "plugin": "catalog", "operation": "write", "entity_kind": "Component" }, "expect": { "decision": "allow", "reason": "granted" } },
-    { "id": "target-reviewer-catalog-write", "config": "target", "identity": { "kind": "human", "subject": "user:default/relecteur", "roles": ["reviewer"], "scopes": ["openid", "profile", "email"] }, "request": { "surface": "api", "plugin": "catalog", "operation": "write", "entity_kind": "Component" }, "expect": { "decision": "deny", "reason": "permission_denied_by_policy" } },
-    { "id": "target-reviewer-entity-delete", "config": "target", "identity": { "kind": "human", "subject": "user:default/relecteur", "roles": ["reviewer"], "scopes": ["openid", "profile", "email"] }, "request": { "surface": "api", "plugin": "catalog", "operation": "delete", "entity_kind": "Component" }, "expect": { "decision": "deny", "reason": "permission_denied_by_policy" } },
-    { "id": "target-worker-mcp-read", "config": "target", "identity": { "kind": "technical", "subject": "agent-headless", "roles": ["worker"] }, "request": { "surface": "tool", "plugin": "software-catalog-mcp-extras", "operation": "read", "tool": "fetch-catalog-entities" }, "expect": { "decision": "allow", "reason": "granted" } },
-    { "id": "target-worker-mcp-register", "config": "target", "identity": { "kind": "technical", "subject": "agent-headless", "roles": ["worker"] }, "request": { "surface": "tool", "plugin": "software-catalog-mcp-extras", "operation": "write", "tool": "catalog-register-tool" }, "expect": { "decision": "deny", "reason": "permission_denied_by_policy" } },
-    { "id": "target-authorized-read", "config": "target", "identity": { "kind": "human", "subject": "user:default/autorise", "roles": ["human-authorized"], "scopes": ["openid", "profile", "email"] }, "request": { "surface": "api", "plugin": "catalog", "operation": "read" }, "expect": { "decision": "allow", "reason": "granted" } },
-    { "id": "target-anonymous-read", "config": "target", "identity": { "kind": "anonymous" }, "request": { "surface": "api", "plugin": "catalog", "operation": "read" }, "expect": { "decision": "deny", "reason": "permission_denied_by_policy" } },
-    { "id": "target-scope-missing-read", "config": "target", "identity": { "kind": "human", "subject": "user:default/sans-scope", "roles": ["human-authorized"], "scopes": ["profile"] }, "request": { "surface": "api", "plugin": "catalog", "operation": "read" }, "expect": { "decision": "deny", "reason": "scope_openid_missing" } },
-    { "id": "target-qm-write", "config": "target", "identity": { "kind": "human", "subject": "user:default/qualite", "roles": ["qm"], "scopes": ["openid", "profile", "email"] }, "request": { "surface": "api", "plugin": "catalog", "operation": "write", "entity_kind": "Component" }, "expect": { "decision": "deny", "reason": "permission_denied_by_policy" } },
-    { "id": "target-unbound-ui-visible-api-denied", "config": "target", "identity": { "kind": "human", "subject": "user:default/sans-groupe", "scopes": ["openid", "profile", "email"], "ui_visible": true }, "request": { "surface": "api", "plugin": "catalog", "operation": "write", "entity_kind": "Component" }, "expect": { "decision": "deny", "reason": "permission_denied_by_policy" } }
+    {"id": "current-worker-mcp-read","config": "current","identity": {"kind": "technical","subject": "agent-headless"},"request": {"surface": "tool","plugin": "software-catalog-mcp-extras","operation": "read","tool": "fetch-catalog-entities"},"expect": {"decision": "allow","reason": "granted"}},
+    {"id": "current-worker-catalog-write","config": "current","hypothesis": "H1","identity": {"kind": "technical","subject": "agent-headless"},"request": {"surface": "api","plugin": "catalog","operation": "write","entity_kind": "Component"},"expect": {"decision": "allow","reason": "granted"}},
+    {"id": "current-worker-mcp-register","config": "current","hypothesis": "H1","identity": {"kind": "technical","subject": "agent-headless"},"request": {"surface": "tool","plugin": "software-catalog-mcp-extras","operation": "write","tool": "catalog-register-tool"},"expect": {"decision": "allow","reason": "granted"}},
+    {"id": "current-worker-action-write","config": "current","identity": {"kind": "technical","subject": "agent-headless"},"request": {"surface": "action","plugin": "mcp-actions","operation": "write"},"expect": {"decision": "deny","reason": "action_not_exposed_by_filter"}},
+    {"id": "current-worker-plugin-outside","config": "current","identity": {"kind": "technical","subject": "agent-headless"},"request": {"surface": "api","plugin": "scaffolder","operation": "execute"},"expect": {"decision": "deny","reason": "plugin_not_in_access_restrictions"}},
+    {"id": "current-human-catalog-write","config": "current","hypothesis": "H2","identity": {"kind": "human","subject": "user:default/humain","scopes": ["openid","profile","email"],"groups": []},"request": {"surface": "api","plugin": "catalog","operation": "write","entity_kind": "Component"},"expect": {"decision": "allow","reason": "granted"}},
+    {"id": "current-anonymous-write","config": "current","identity": {"kind": "anonymous"},"request": {"surface": "api","plugin": "catalog","operation": "write","entity_kind": "Component"},"expect": {"decision": "deny","reason": "unauthenticated_operation"}},
+    {"id": "current-anonymous-read","config": "current","hypothesis": "H3","identity": {"kind": "anonymous"},"request": {"surface": "api","plugin": "catalog","operation": "read"},"expect": {"decision": "allow","reason": "granted"}},
+    {"id": "current-revoked-token-read","config": "current","identity": {"kind": "technical","subject": "agent-headless","credential_state": "revoked"},"request": {"surface": "tool","plugin": "software-catalog-mcp-extras","operation": "read"},"expect": {"decision": "deny","reason": "credential_revoked"}},
+    {"id": "target-admin-catalog-write","config": "target","identity": {"kind": "human","subject": "user:default/admin","scopes": ["openid","profile","email"],"groups": ["group:default/rhdh-admin"]},"request": {"surface": "api","plugin": "catalog","operation": "write","entity_kind": "Component"},"expect": {"decision": "allow","reason": "granted"}},
+    {"id": "target-reviewer-catalog-write","config": "target","identity": {"kind": "human","subject": "user:default/relecteur","scopes": ["openid","profile","email"],"groups": ["group:default/rhdh-reviewers"]},"request": {"surface": "api","plugin": "catalog","operation": "write","entity_kind": "Component"},"expect": {"decision": "deny","reason": "permission_denied_by_policy"}},
+    {"id": "target-reviewer-entity-delete","config": "target","identity": {"kind": "human","subject": "user:default/relecteur","scopes": ["openid","profile","email"],"groups": ["group:default/rhdh-reviewers"]},"request": {"surface": "api","plugin": "catalog","operation": "delete","entity_kind": "Component"},"expect": {"decision": "deny","reason": "permission_denied_by_policy"}},
+    {"id": "target-worker-mcp-read","config": "target","identity": {"kind": "technical","subject": "agent-headless"},"request": {"surface": "tool","plugin": "software-catalog-mcp-extras","operation": "read","tool": "fetch-catalog-entities"},"expect": {"decision": "allow","reason": "granted"}},
+    {"id": "target-worker-mcp-register","config": "target","identity": {"kind": "technical","subject": "agent-headless"},"request": {"surface": "tool","plugin": "software-catalog-mcp-extras","operation": "write","tool": "catalog-register-tool"},"expect": {"decision": "deny","reason": "permission_denied_by_policy"}},
+    {"id": "target-authorized-read","config": "target","identity": {"kind": "human","subject": "user:default/autorise","scopes": ["openid","profile","email"],"groups": ["group:default/rhdh-users"]},"request": {"surface": "api","plugin": "catalog","operation": "read"},"expect": {"decision": "allow","reason": "granted"}},
+    {"id": "target-anonymous-read","config": "target","identity": {"kind": "anonymous"},"request": {"surface": "api","plugin": "catalog","operation": "read"},"expect": {"decision": "deny","reason": "permission_denied_by_policy"}},
+    {"id": "target-scope-missing-read","config": "target","identity": {"kind": "human","subject": "user:default/sans-scope","scopes": ["profile"],"groups": ["group:default/rhdh-users"]},"request": {"surface": "api","plugin": "catalog","operation": "read"},"expect": {"decision": "deny","reason": "scope_openid_missing"}},
+    {"id": "target-qm-write","config": "target","identity": {"kind": "human","subject": "user:default/qualite","scopes": ["openid","profile","email"],"groups": ["group:default/rhdh-qm"]},"request": {"surface": "api","plugin": "catalog","operation": "write","entity_kind": "Component"},"expect": {"decision": "deny","reason": "permission_denied_by_policy"}},
+    {"id": "target-unbound-ui-visible-model-deny","config": "target","identity": {"kind": "human","subject": "user:default/sans-groupe","scopes": ["openid","profile","email"],"ui_visible": true,"groups": []},"request": {"surface": "api","plugin": "catalog","operation": "write","entity_kind": "Component"},"expect": {"decision": "deny","reason": "permission_denied_by_policy"}}
   ],
   "mutations": [
-    { "id": "M1-filter-write-exposed", "config": "current", "path": "action_filter_include", "value": [{ "attributes": { "readOnly": false } }], "case": "current-worker-action-write", "expect": "allow" },
-    { "id": "M2-filter-absent", "config": "current", "path": "action_filter_include", "value": [], "case": "current-worker-action-write", "expect": "allow" },
-    { "id": "M3-plugin-allowed", "config": "current", "path": "external_access.agent-headless", "value": ["catalog", "mcp-actions", "scaffolder", "search", "software-catalog-mcp-extras", "techdocs", "techdocs-mcp-extras"], "case": "current-worker-plugin-outside", "expect": "allow" },
-    { "id": "M4-framework-off", "config": "target", "path": "permission_enabled", "value": false, "case": "target-reviewer-entity-delete", "expect": "allow" },
-    { "id": "M5-framework-off-worker", "config": "target", "path": "permission_enabled", "value": false, "case": "target-worker-mcp-register", "expect": "allow" },
-    { "id": "M6-catalog-kind-removed", "config": "current", "path": "catalog_allow", "value": ["System", "API", "Resource", "Location", "Domain", "Group", "User", "Template", "AiResource"], "case": "current-worker-catalog-write", "expect": "deny" }
+    {
+      "id": "M1-filter-write-exposed",
+      "config": "current",
+      "path": "action_filter_include",
+      "value": [
+        {
+          "attributes": {
+            "readOnly": false
+          }
+        }
+      ],
+      "case": "current-worker-action-write",
+      "expect": "allow"
+    },
+    {
+      "id": "M2-filter-absent",
+      "config": "current",
+      "path": "action_filter_include",
+      "value": [],
+      "case": "current-worker-action-write",
+      "expect": "allow"
+    },
+    {
+      "id": "M3-plugin-allowed",
+      "config": "current",
+      "path": "external_access.agent-headless",
+      "value": [
+        "catalog",
+        "mcp-actions",
+        "scaffolder",
+        "search",
+        "software-catalog-mcp-extras",
+        "techdocs",
+        "techdocs-mcp-extras"
+      ],
+      "case": "current-worker-plugin-outside",
+      "expect": "allow"
+    },
+    {
+      "id": "M4-framework-off",
+      "config": "target",
+      "path": "permission_enabled",
+      "value": false,
+      "case": "target-reviewer-entity-delete",
+      "expect": "allow"
+    },
+    {
+      "id": "M5-framework-off-worker",
+      "config": "target",
+      "path": "permission_enabled",
+      "value": false,
+      "case": "target-worker-mcp-register",
+      "expect": "allow"
+    },
+    {
+      "id": "M6-catalog-kind-removed",
+      "config": "current",
+      "path": "catalog_allow",
+      "value": [
+        "System",
+        "API",
+        "Resource",
+        "Location",
+        "Domain",
+        "Group",
+        "User",
+        "Template",
+        "AiResource"
+      ],
+      "case": "current-worker-catalog-write",
+      "expect": "deny"
+    }
   ]
 }

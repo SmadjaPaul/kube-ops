@@ -93,12 +93,15 @@ g, group:default/rhdh-qm, qm
 g, service:agent-headless, worker
 ```
 
-## 7. Contrat de tests (fixtures)
+## 7. Contrat de tests (fixtures synthétiques, modèle local)
 
 Fixtures : `tests/fixtures/rhdh-access/qualification.json`. Contrat : `tests/harness/rhdh-access-contract-test.sh`.
-Le modele applique les regles documentees ci-dessus ; il n'est pas une preuve de runtime.
+Le script calcule des décisions avec un modèle Python à partir de `appConfig`, du CSV et de la fixture. Il
+n'émet aucune requête HTTP, ne démarre pas RHDH et ne contacte ni RHDH ni Authentik. Les résultats valident
+uniquement la cohérence interne de ce modèle et des exemples déclaratifs; ils ne prouvent ni le comportement
+du backend RHDH, ni la résolution des groupes OIDC/Authentik, ni l'autorisation runtime.
 
-| Cas | Config | Identite | Surface / operation | Attendu |
+| Cas du modèle | Config | Identité synthétique | Surface / opération simulée | Décision calculée |
 |---|---|---|---|---|
 | `current-worker-mcp-read` | actuel | technique `agent-headless` | outil `fetch-catalog-entities` | allow |
 | `current-worker-catalog-write` | actuel | technique `agent-headless` | API catalogue, ecriture `Component` | allow (H1) |
@@ -141,14 +144,20 @@ Criteres d'activation (lot distinct, apres decision operateur) : noms de groupes
 application, ConfigMap, valeur active ou controleur ne le consomme. Il rend explicites les relations
 `group:default/rhdh-* → role` et le role `human-admin`; les noms de groupes restent des valeurs provisoires
 du contrat PLT-723, a confirmer par PLT-720 avant toute activation. Le test lit ce CSV et verifie que les
-permissions backend des roles correspondent a la matrice ci-dessus.
+permissions declaratives des roles correspondent a la matrice ci-dessus.
 
-La presence visuelle d'une page ou d'un bouton dans l'interface ne constitue pas une permission. Le test
-porte sur la decision d'autorisation du backend/API, y compris les appels directs hors UI. Le test vérifie l'API serveur. Le filtre UI,
-`accessRestrictions` des plugins et le filtrage des actions ne remplacent pas cette decision serveur.
-Le cas d'un humain sans groupe illustre que `dangerouslyAllowSignInWithoutUserInCatalog: true` peut autoriser
-la connexion OIDC sans entite catalogue, mais ne lui attribue aucun groupe ni role et ne lui ouvre pas l'API.
-Le cas `target-unbound-ui-visible-api-denied` vérifie explicitement qu'une page visible n'autorise pas l'appel serveur.
+Les valeurs `identity.groups` des cas sont des entrees synthetiques explicites du modele. Elles ne sont pas
+reconstruites depuis les roles par le test et ne prouvent pas que le resolver Authentik/RHDH emet ces groupes,
+ni qu'ils correspondent aux membres reels. Le mapping effectif Authentik → entite utilisateur → groupes reste
+NOT_TESTED.
+
+La presence visuelle d'une page ou d'un bouton dans l'interface ne constitue pas une permission. Le modele
+calcule une decision pour une operation representee comme API, y compris le cas hors UI, mais il n'appelle
+pas l'API backend et ne verifie pas le comportement serveur. Le filtre UI, `accessRestrictions` des plugins
+et le filtrage des actions ne remplacent pas une decision serveur. Le cas d'un humain sans groupe modelise
+que `dangerouslyAllowSignInWithoutUserInCatalog: true` peut permettre une connexion OIDC sans entite catalogue;
+il n'en prouve ni la resolution, ni l'attribution de groupe ou de role, ni l'acces API. Le cas
+`target-unbound-ui-visible-model-deny` verifie uniquement la decision du modele Python.
 
 `rollback` de cette fixture : revert de la PR de test/documentation. Comme aucun artefact n'est branche
 sur la configuration active, le revert ne requiert ni mutation Authentik, ni changement de RBAC live, ni
