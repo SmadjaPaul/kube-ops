@@ -142,3 +142,7 @@ tests/harness/rhdh-observability-contract-test.sh
 # PLT-717 : le rapport d'usage de Matrix est déterministe et ne rend que des
 # compteurs ; la CI le joue pour le prouver.
 tests/harness/matrix-usage-report-test.sh
+
+# PLT-730 : le plan de retrait de Matrix refuse un retrait hors périmètre et un
+# export incomplet ; la CI le joue.
+tests/harness/matrix-retirement-plan-test.sh

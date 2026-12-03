@@ -1,0 +1,41 @@
+{
+  "schemaVersion": "kube-ops/matrix-retirement-plan/v1",
+  "application": "matrix",
+  "ticket": "PLT-730",
+  "authority": {
+    "decision_owner": "paul",
+    "usage_evidence": "PLT-269 (30 jours d'usage) via scripts/matrix-usage-report.sh (PLT-717)",
+    "this_lot": "lot STATIC documentaire : aucun export, aucun retrait, aucune suppression, aucun changement de sauvegarde, aucun changement de politique reseau"
+  },
+  "gates": [
+    {"id": "usage-decision", "evidence": "rapport d'usage 30 jours + decision ecrite du proprietaire (hors de ce lot)"},
+    {"id": "restorable-backup", "evidence": "drill de restauration date : deux bases CNPG et le media"},
+    {"id": "portable-export-complete", "evidence": "artefacts d'export listes ci-dessous, tous complets et verifies"}
+  ],
+  "export_artifacts": ["synapse-db-dump", "mas-db-dump", "media-archive", "identity-metadata", "key-material-reference", "restore-drill-evidence"],
+  "steps": [
+    {"id": "ingress-routes", "order": 1, "action": "git", "kind": "HTTPRoute", "names": ["matrix-synapse", "matrix-element-web", "matrix-mas", "matrix-well-known"], "namespace": "matrix", "source": ["k8s/applications/platform/matrix/httproutes.yaml"], "class": "A", "effect": "prune-unprotected", "depends_on": ["usage-decision", "restorable-backup", "portable-export-complete"]},
+    {"id": "chart-ess", "order": 2, "action": "git", "kind": "HelmChart", "names": ["matrix-stack"], "namespace": "matrix", "source": ["k8s/applications/platform/matrix/kustomization.yaml", "k8s/applications/platform/matrix/values.yaml"], "class": "A", "effect": "prune-unprotected", "depends_on": ["ingress-routes"]},
+    {"id": "workload-policies", "order": 3, "action": "git", "kind": "CiliumNetworkPolicy", "names": ["matrix-workloads", "matrix-mas-authentik-egress", "matrix-synapse-federation-egress"], "namespace": "matrix", "source": ["k8s/applications/platform/matrix/networkpolicy.yaml"], "class": "A", "effect": "prune-unprotected", "depends_on": ["chart-ess"]},
+    {"id": "clusterwide-egress", "order": 4, "action": "git", "kind": "CiliumClusterwideNetworkPolicy", "names": ["clusterwide-matrix-mas-oidc-egress"], "namespace": "", "source": ["k8s/infrastructure/network/policies/clusterwide/allow-matrix-mas-oidc-egress.yaml"], "class": "A", "effect": "prune-unprotected", "depends_on": ["chart-ess"]},
+    {"id": "authentik-objects", "order": 5, "action": "git", "kind": "BlueprintEntry", "names": ["matrix_mas_oidc_provider", "matrix_mas_oidc_application", "matrix_mas_family_binding", "matrix_mas_admin_binding"], "namespace": "auth", "source": ["k8s/infrastructure/auth/authentik/extra/blueprints/apps-matrix-mas.yaml"], "class": "A", "effect": "blueprint-absent", "depends_on": ["chart-ess"]},
+    {"id": "authentik-oidc-secret", "order": 6, "action": "git", "kind": "ExternalSecret", "names": ["authentik-blueprint-matrix-mas-oidc"], "namespace": "auth", "source": ["k8s/infrastructure/auth/authentik/extra/matrix-mas-oidc-externalsecret.yaml"], "class": "A", "effect": "prune-unprotected", "depends_on": ["authentik-objects"]},
+    {"id": "app-secret-mas-oidc", "order": 7, "action": "git", "kind": "ExternalSecret", "names": ["matrix-mas-oidc"], "namespace": "matrix", "source": ["k8s/applications/platform/matrix/externalsecret.yaml"], "class": "A", "effect": "prune-unprotected", "depends_on": ["chart-ess"]},
+    {"id": "cnpg-r2-credentials", "order": 8, "action": "git", "kind": "ExternalSecret", "names": ["matrix-synapse-cnpg-r2-credentials", "matrix-mas-clean-cnpg-r2-credentials"], "namespace": "matrix", "source": ["k8s/applications/platform/matrix/database-synapse-r2.yaml", "k8s/applications/platform/matrix/database-mas-r2.yaml"], "class": "A", "effect": "prune-unprotected", "depends_on": ["chart-ess"]},
+    {"id": "cnpg-r2-stores", "order": 9, "action": "git", "kind": "ObjectStore", "names": ["matrix-synapse-r2-store", "matrix-mas-clean-r2-store"], "namespace": "matrix", "source": ["k8s/applications/platform/matrix/database-synapse-r2.yaml", "k8s/applications/platform/matrix/database-mas-r2.yaml"], "class": "A", "effect": "prune-unprotected", "depends_on": ["cnpg-r2-credentials"]},
+    {"id": "cnpg-scheduled-backups", "order": 10, "action": "git", "kind": "ScheduledBackup", "names": ["matrix-synapse-postgresql-fast-weekly", "matrix-mas-postgresql-fast-weekly"], "namespace": "matrix", "source": ["k8s/applications/platform/matrix/database-scheduled-backups.yaml"], "class": "A", "effect": "prune-unprotected", "depends_on": ["chart-ess"]},
+    {"id": "cnpg-initial-backups", "order": 11, "action": "git", "kind": "Backup", "names": ["matrix-synapse-postgresql-fast-r2-initial-20261116", "matrix-mas-postgresql-fast-r2-initial-20261116"], "namespace": "matrix", "source": ["k8s/applications/platform/matrix/database-r2-initial-backup.yaml"], "class": "A", "effect": "prune-unprotected", "depends_on": ["chart-ess"]},
+    {"id": "app-folder", "order": 12, "action": "git", "kind": "Application", "names": ["app-matrix"], "namespace": "argocd", "source": ["k8s/applications/platform/matrix/argocd-app.yaml", "k8s/applications/platform/kustomization.yaml", "scripts/affected-tests.conf"], "class": "A", "effect": "removed-application", "depends_on": ["ingress-routes", "chart-ess", "workload-policies", "app-secret-mas-oidc", "cnpg-r2-credentials", "cnpg-r2-stores", "cnpg-scheduled-backups", "cnpg-initial-backups"]},
+    {"id": "cnpg-clusters", "order": 13, "action": "operator", "kind": "Cluster", "names": ["matrix-synapse-postgresql-fast", "matrix-mas-postgresql-fast"], "namespace": "matrix", "source": ["k8s/applications/platform/matrix/database-synapse.yaml", "k8s/applications/platform/matrix/database-mas.yaml"], "class": "C", "effect": "kept-prune-false-delete-false", "depends_on": ["app-folder", "cnpg-r2-stores", "cnpg-scheduled-backups", "cnpg-initial-backups", "restorable-backup"]},
+    {"id": "media-pvc", "order": 14, "action": "operator", "kind": "PersistentVolumeClaim", "names": ["matrix-synapse-media-fast"], "namespace": "matrix", "source": ["k8s/applications/platform/matrix/media-pvc.yaml"], "class": "B", "effect": "kept-prune-false-delete-false", "depends_on": ["app-folder", "restorable-backup", "portable-export-complete"]},
+    {"id": "namespace", "order": 15, "action": "operator", "kind": "Namespace", "names": ["matrix"], "namespace": "", "source": ["k8s/applications/platform/matrix/namespace.yaml"], "class": "C", "effect": "kept-prune-false-delete-false", "depends_on": ["cnpg-clusters", "media-pvc"]},
+    {"id": "velero-schedule", "order": 16, "action": "git", "kind": "Schedule", "names": ["velero-daily-matrix"], "namespace": "velero", "source": ["k8s/infrastructure/controllers/velero/schedules/daily-matrix.yaml"], "class": "A", "effect": "prune-unprotected", "depends_on": ["media-pvc", "cnpg-clusters"]}
+  ],
+  "out_of_scope": [
+    "tout Cluster CNPG partage (pg-shared, pg-shared-homelab) et tout cluster d'une autre application",
+    "Secret matrix/matrix-generated : materiel de cles de signature et de chiffrement, exporte par reference et jamais supprime par ce plan",
+    "les buckets R2 et leurs prefixes (homelab-backup-cnpg, homelab-backup-velero, homelab-backup-longhorn)",
+    "les enregistrements DNS, le tunnel Cloudflare et les cles Doppler : ils appartiennent a homelab-infra",
+    "toute ressource Matrix qui n'est pas declaree dans les etapes ci-dessus"
+  ]
+}

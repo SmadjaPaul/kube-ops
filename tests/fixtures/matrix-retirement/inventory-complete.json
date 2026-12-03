@@ -1,0 +1,33 @@
+{
+  "schemaVersion": "kube-ops/matrix-retirement-inventory/v1",
+  "application": "matrix",
+  "source": "synthetique : aucune lecture cluster, aucun contenu de message, aucun identifiant de compte",
+  "removals": [
+    {"kind":"HTTPRoute","names":["matrix-synapse","matrix-element-web","matrix-mas","matrix-well-known"],"namespace":"matrix"},
+    {"kind":"HelmChart","names":["matrix-stack"],"namespace":"matrix"},
+    {"kind":"CiliumNetworkPolicy","names":["matrix-workloads","matrix-mas-authentik-egress","matrix-synapse-federation-egress"],"namespace":"matrix"},
+    {"kind":"CiliumClusterwideNetworkPolicy","names":["clusterwide-matrix-mas-oidc-egress"],"namespace":""},
+    {"kind":"BlueprintEntry","names":["matrix_mas_oidc_provider","matrix_mas_oidc_application","matrix_mas_family_binding","matrix_mas_admin_binding"],"namespace":"auth"},
+    {"kind":"ExternalSecret","names":["authentik-blueprint-matrix-mas-oidc"],"namespace":"auth"},
+    {"kind":"ExternalSecret","names":["matrix-mas-oidc"],"namespace":"matrix"},
+    {"kind":"ExternalSecret","names":["matrix-synapse-cnpg-r2-credentials","matrix-mas-clean-cnpg-r2-credentials"],"namespace":"matrix"},
+    {"kind":"ObjectStore","names":["matrix-synapse-r2-store","matrix-mas-clean-r2-store"],"namespace":"matrix"},
+    {"kind":"ScheduledBackup","names":["matrix-synapse-postgresql-fast-weekly","matrix-mas-postgresql-fast-weekly"],"namespace":"matrix"},
+    {"kind":"Backup","names":["matrix-synapse-postgresql-fast-r2-initial-20261116","matrix-mas-postgresql-fast-r2-initial-20261116"],"namespace":"matrix"},
+    {"kind":"Application","names":["app-matrix"],"namespace":"argocd"},
+    {"kind":"Cluster","names":["matrix-synapse-postgresql-fast","matrix-mas-postgresql-fast"],"namespace":"matrix"},
+    {"kind":"PersistentVolumeClaim","names":["matrix-synapse-media-fast"],"namespace":"matrix"},
+    {"kind":"Namespace","names":["matrix"],"namespace":""},
+    {"kind":"Schedule","names":["velero-daily-matrix"],"namespace":"velero"}
+  ],
+  "export": {
+    "artifacts": [
+      {"id":"synapse-db-dump","complete":true,"sha256":"f00000000000000000000000000000000000000000000000000000000000000","bytes":4096},
+      {"id":"mas-db-dump","complete":true,"sha256":"f01000000000000000000000000000000000000000000000000000000000000","bytes":8192},
+      {"id":"media-archive","complete":true,"sha256":"f02000000000000000000000000000000000000000000000000000000000000","bytes":12288},
+      {"id":"identity-metadata","complete":true,"sha256":"f03000000000000000000000000000000000000000000000000000000000000","bytes":16384},
+      {"id":"key-material-reference","complete":true,"sha256":"f04000000000000000000000000000000000000000000000000000000000000","bytes":20480},
+      {"id":"restore-drill-evidence","complete":true,"sha256":"f05000000000000000000000000000000000000000000000000000000000000","bytes":24576}
+    ]
+  }
+}
