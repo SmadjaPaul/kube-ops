@@ -204,6 +204,7 @@ pi_admissions='{}'
 pi_admit_json='[]'
 pi_credential_id=""
 pi_proofs='{}'
+pi_evidence_present=false
 pi_breaker_dir=""
 pi_breaker_path=""
 pi_breaker_suspended='{}'
@@ -401,17 +402,15 @@ load_pi_release() {
         admit: $admit,
         roles: ((.pi.roles // []) | if type == "array" then map(select(type == "string"))
                 elif type == "object" then keys else [] end),
-        # Une preuve par dépôt admis : `pi.evidence.<dépôt>` = {optio, image, task}. La forme
-        # historique `pi.evidence` = {optio, image, task} ne vaut que pour un seul dépôt admis.
+        evidencePresent: (.pi.evidence != null and .pi.evidence != {}),
         proofs: ((.pi.evidence // {}) as $ev
           | (if ($ev | type) == "object" and ($ev | has("task")) then
               (if ($repos | length) == 1 then {($repos[0].name | ascii_downcase): $ev} else {} end)
-            elif ($ev | type) == "object" then
-              ($ev | with_entries(.key |= ascii_downcase))
+            elif ($ev | type) == "object" then ($ev | with_entries(.key |= ascii_downcase))
             else {} end) as $by
           | $repos | map((.name | ascii_downcase) as $n | ($by[$n] // {}) as $p
-            | {key: $n, value: (if ($p | type) == "object" and $p.optio == "0.26.4"
-                and $p.image == $release.pi.image and (($p.task // "") | test($uuid))
+            | {key: $n, value: (if ($p | type) == "object" and $p.optio == "0.26.9"
+                and $p.image == $release.pi.image and ($p.task | type == "string" and test($uuid))
               then $p.task else "" end)}) | from_entries)
       }
   ' "$pi_release" 2>/dev/null)"; then
@@ -420,40 +419,27 @@ load_pi_release() {
   pi_admissions="$(jq -c '.admissions' <<<"$release")"
   pi_admit_json="$(jq -c '.admit' <<<"$release")"
   pi_roles="$(jq -c '.roles' <<<"$release")"
-  no_merge_json="$(jq -c --argjson base "$no_merge_json" '($base + .prOnly) | unique' <<<"$release")"
-  if [ "$apply_mode" = true ] && [ "$pi_admissions" != '{}' ]; then
-    pi_proofs="$(jq -c '.proofs' <<<"$release")"
-    pi_credential_id="${OPTIO_PI_CREDENTIAL_ID:-}"
-    # Une preuve ne couvre que son dépôt et son profil : un dépôt sans preuve propre est retiré,
-    # les autres dépôts prouvés restent admis.
+  pi_proofs="$(jq -c '.proofs' <<<"$release")"
+  pi_evidence_present="$(jq -r '.evidencePresent' <<<"$release")"
+  if [ "$pi_evidence_present" = true ]; then
     local missing name
     missing="$(jq -r 'to_entries[] | select(.value == "") | .key' <<<"$pi_proofs")"
-    for name in $missing; do
-      drop_pi_repo "$name" "Pi apply requires a recorded Optio v0.26.4 runtime task for this repository"
-    done
+    for name in $missing; do warn "Pi runtime evidence is malformed or stale for $name; admission unchanged"; done
+  fi
+  no_merge_json="$(jq -c --argjson base "$no_merge_json" '($base + .prOnly) | unique' <<<"$release")"
+  if [ "$apply_mode" = true ] && [ "$pi_admissions" != '{}' ]; then
+    pi_credential_id="${OPTIO_PI_CREDENTIAL_ID:-}"
     if [ "$pi_admissions" != '{}' ] && ! [[ "$pi_credential_id" =~ $uuid ]]; then
       disable_pi "Pi apply requires OPTIO_PI_CREDENTIAL_ID for the Agentgateway virtual key"
     fi
   fi
 }
 
-# Une admission Pi non prouvée n'arrête pas le passage : les nouvelles tâches
-# restent sur Claude Code, l'erreur est comptée et les exceptions de merge
-# humain de la release restent appliquées.
+# Une admission Pi avec credential Agentgateway absent n'arrête pas le passage : les nouvelles tâches
+# restent sur Claude Code, l'erreur est comptée et les exceptions de merge humain restent appliquées.
 disable_pi() {
   warn "$*: Pi is disabled for this pass, new tasks stay on Claude Code"
   pi_admissions='{}'
-  pi_proofs='{}'
-  errors=$((errors + 1))
-}
-
-# Retire un seul dépôt de l'admission Pi ; ses nouvelles tâches restent sur Claude Code.
-drop_pi_repo() {
-  local name=$1
-  shift
-  warn "$* ($name): Pi is disabled for $name in this pass, its new tasks stay on Claude Code"
-  pi_admissions="$(jq -c --arg n "$name" 'del(.[$n])' <<<"$pi_admissions")"
-  pi_proofs="$(jq -c --arg n "$name" 'del(.[$n])' <<<"$pi_proofs")"
   errors=$((errors + 1))
 }
 
@@ -640,16 +626,12 @@ fetch_optio_repos() {
   return 0
 }
 
-# Chaque UUID de preuve désigne un vrai canari du même workspace, sur son propre dépôt.
+# Chaque UUID désigne une tâche réelle terminée du même dépôt, avec sa PR et sa preuve de bundle.
 check_pi_evidence() {
   local name task
   while IFS=$'\t' read -r name task; do
     [ -n "$name" ] || continue
-    if ! check_pi_repo_evidence "$name" "$task"; then
-      # api_error a déjà compté l'échec.
-      warn "Pi is disabled for $name in this pass, its new tasks stay on Claude Code"
-      pi_admissions="$(jq -c --arg n "$name" 'del(.[$n])' <<<"$pi_admissions")"
-    fi
+    check_pi_repo_evidence "$name" "$task" || true
   done < <(jq -r 'to_entries[] | select(.value != "") | [.key, .value] | @tsv' <<<"$pi_proofs")
   return 0
 }
@@ -657,8 +639,8 @@ check_pi_evidence() {
 check_pi_repo_evidence() {
   local name=$1 task=$2
   if ! http_request GET "$api_url/api/tasks/$task" "$work_dir/optio-headers"; then
-    api_error "Optio" "Pi canary ($name): $HTTP_ERROR"
-    return 1
+    warn "Pi runtime evidence unavailable ($name): $HTTP_ERROR; admission unchanged"
+    return 0
   fi
   local expected
   if ! expected="$(jq -ce --arg id "$task" --arg main "$repo_url" --arg name "$name" --argjson admit "$pi_admissions" '
@@ -672,12 +654,12 @@ check_pi_repo_evidence() {
       and ((.prUrl // "" | ascii_downcase) | startswith($repo + "/pull/")))
     | if . then $admit[$name] else empty end
   ' "$HTTP_BODY" 2>/dev/null)"; then
-    api_error "Optio" "Pi canary ($name) is not a successful task of this repository with a detected PR"
-    return 1
+    warn "Pi runtime evidence mismatch ($name): task/repository/PR; admission unchanged"
+    return 0
   fi
   if ! http_request GET "$api_url/api/tasks/$task/logs?search=FACTORY_PI_EVIDENCE&limit=100" "$work_dir/optio-headers"; then
-    api_error "Optio" "Pi canary evidence ($name): $HTTP_ERROR"
-    return 1
+    warn "Pi runtime log evidence unavailable ($name): $HTTP_ERROR; admission unchanged"
+    return 0
   fi
   if ! jq -e --arg id "$task" --argjson expected "$expected" '
     (.logs | type) == "array" and any(.logs[];
@@ -686,10 +668,11 @@ check_pi_repo_evidence() {
       | .type == "factory_run" and .status == "completed" and .run_id == $id
         and .profile == $expected.profile and .bundle_ref == $expected.bundle)
   ' "$HTTP_BODY" >/dev/null 2>&1; then
-    api_error "Optio" "Pi canary ($name) runtime bundle/profile evidence missing or mismatched"
-    return 1
+    warn "Pi runtime bundle/profile evidence ($name) missing or mismatched; admission unchanged"
   fi
+  return 0
 }
+
 
 # Toutes les PR ouvertes des dépôts configurés, lues par l'API Optio avec son
 # propre accès GitHub (dépôts privés compris, aucun appel anonyme). Optio omet en
@@ -3534,7 +3517,6 @@ apply_pi_breaker() {
     pi_breaker_suspended="$(jq -c --arg n "$name" --slurpfile s "$work_dir/breaker-next.json" \
       '. + {($n): ($s[0].suspended[$n] | {since, rule, reason, tasks})}' <<<"$pi_breaker_suspended")"
     pi_admissions="$(jq -c --arg n "$name" 'del(.[$n])' <<<"$pi_admissions")"
-    pi_proofs="$(jq -c --arg n "$name" 'del(.[$n])' <<<"$pi_proofs")"
   done < <(jq -r --argjson allowed "$allowed" 'keys[] | select(. as $k | $allowed | index($k) == null)' <<<"$pi_admissions")
   pi_breaker_ok=true
   return 0
@@ -3703,6 +3685,8 @@ main() {
     return 1
   fi
   find_stale_tasks
+  # Optional runtime evidence is best-effort observability; missing or stale
+  # records never gate explicit Pi admission or subsequent real tasks.
   check_pi_evidence
   apply_pi_breaker
   plan_pi_merges

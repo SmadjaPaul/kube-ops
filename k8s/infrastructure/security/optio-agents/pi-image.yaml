@@ -1,4 +1,4 @@
-# PLT-542: the Pi image, for the agent pods of the admitted repositories only. Optio 0.26.4 has no image
+# PLT-542: the Pi image, for the agent pods of the admitted repositories only. Optio 0.26.9 has no image
 # per repository (the task worker passes the preset alone, and every preset shares one prefix and one
 # tag), and it cannot set imagePullSecrets on the pods it creates. This policy changes, at pod
 # creation, the image of the main container and adds the pull secret `optio-ghcr-pull`. The other
@@ -31,7 +31,7 @@ spec:
           [
             JSONPatch{op: "test", path: "/spec/containers/0/name", value: "main"},
             JSONPatch{op: "replace", path: "/spec/containers/0/image",
-              value: "ghcr.io/smadjapaul/factory-optio-pi@sha256:f501e187f33d0b1ff849616bc2e2b10465c9818f797ce7fca2cd20d658dc39c2"},
+              value: "ghcr.io/smadjapaul/factory-optio-pi@sha256:df007d111d2aafa2a1d6c87c71df9dd6dad3dfa5c2291faa9d6d7c05ba03e657"},
             JSONPatch{op: "add", path: "/spec/imagePullSecrets",
               value: [{"name": "optio-ghcr-pull"}]}
           ]
