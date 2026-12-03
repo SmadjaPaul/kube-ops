@@ -234,7 +234,12 @@ assert '--changed-tools' in workflow and 'mise lock --platform linux-x64,linux-a
 assert 'version: 2026.12.2' in workflow
 dockerfile = (root / "images/arc-ci-runner/Dockerfile").read_text()
 e2e_workflow = (root / ".github/workflows/e2e-static.yaml").read_text()
-assert "GH_TOKEN: ${{ github.token }}" in workflow
+assert "contents: read" in workflow
+assert "\n  pull-requests: write" not in workflow
+assert "permission-pull-requests: write" in workflow
+assert "git push --force" not in workflow
+assert "persist-credentials: false" in workflow
+assert "publish-drift-pr.sh" in workflow
 assert "kubectl talosctl vale ruff; do" in dockerfile
 assert 'expected_ruff="$(MISE_OFFLINE=1 MISE_AUTO_INSTALL=false MISE_EXEC_AUTO_INSTALL=false mise exec -- ruff --version)"' in dockerfile
 assert 'test "$(ruff --version)" = "$expected_ruff"' in dockerfile
