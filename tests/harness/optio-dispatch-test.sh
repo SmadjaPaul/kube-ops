@@ -2610,6 +2610,10 @@ canceled_case() { # <nom> <type d'état> <canceledAt JSON> <état de la tâche> 
   jq -n --arg type "$2" --argjson at "$3" '{data: {issues: {nodes: [
     {identifier: "PLT-706", canceledAt: $at, state: {type: $type}},
     {identifier: "PLT-9", canceledAt: null, state: {type: "started"}}]}}}' >"$dir/linear-canceled.json"
+  # The apply path rereads Linear immediately before cancelling. Keep the
+  # ticket state unchanged here; dedicated cases below override this fixture
+  # to cover reopen and read-error races.
+  cp "$dir/linear-canceled.json" "$dir/linear-canceled-latest.json"
   run_dispatch "$dir" --apply
   expect_rc "$dir" 0 "$1"
   expect_posts "$dir" "/api/tasks/t706/cancel" "$5" "$1"
