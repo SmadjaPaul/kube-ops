@@ -384,6 +384,7 @@ load_pi_release() {
        and (.pi.image | pin)
        and (.pi.bundles | type) == "object"
        and (.pi.admit | type) == "array"
+       and ((.pi.evidence // {}) | type) == "object"
        and all(.pi.admit[]; repo_name)
        and ([.pi.admit[] | ascii_downcase] | length == (unique | length)))
     | [.pi.admit[] | ascii_downcase] as $admit
