@@ -169,3 +169,4 @@ tests/harness/rhdh-access-contract-test.sh
 # PLT-725 : les overlays RHDH (AI Catalog, Scorecards, vues operationnelles) restent
 # inertes : aucun plugin actif, aucun digest invente, aucune preuve de score manufacturee.
 tests/harness/rhdh-plugin-overlay-contract-test.sh
+tests/harness/rhdh-observability-contract-test.sh
