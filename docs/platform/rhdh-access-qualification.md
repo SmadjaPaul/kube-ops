@@ -134,3 +134,23 @@ Hypotheses a mesurer au runtime : **H1** le jeton technique ecrit dans le catalo
 **NOT_TESTED** (aucun acces cluster dans ce lot) : resolution d'identite effective, autorisations reelles par role, acceptation du jeton par le serveur MCP, portee de la lecture anonyme, revocation effective d'une session ou d'un jeton, persistance des politiques RBAC en base. Les hypotheses H1, H2 et H3 sont des predictions du modele, pas des faits.
 
 Criteres d'activation (lot distinct, apres decision operateur) : noms de groupes Authentik fournis par PLT-720 ; schema des politiques conditionnelles valide sur la 2.1.0 ; forme exacte du sujet de service pour le role `worker` ; mesures runtime des hypotheses H1, H2 et H3 ; preuve qu'un humain signe conserve son acces en cible et apres retour arriere.
+
+## 10. Fixture declarative de politique (STATIC uniquement)
+
+`tests/fixtures/rhdh-access/policy.csv` est un exemple Casbin hors de tout chemin de deploiement : aucune
+application, ConfigMap, valeur active ou controleur ne le consomme. Il rend explicites les relations
+`group:default/rhdh-* → role` et le role `human-admin`; les noms de groupes restent des valeurs provisoires
+du contrat PLT-723, a confirmer par PLT-720 avant toute activation. Le test lit ce CSV et verifie que les
+permissions backend des roles correspondent a la matrice ci-dessus.
+
+La presence visuelle d'une page ou d'un bouton dans l'interface ne constitue pas une permission. Le test
+porte sur la decision d'autorisation du backend/API, y compris les appels directs hors UI. Le test vérifie l'API serveur. Le filtre UI,
+`accessRestrictions` des plugins et le filtrage des actions ne remplacent pas cette decision serveur.
+Le cas d'un humain sans groupe illustre que `dangerouslyAllowSignInWithoutUserInCatalog: true` peut autoriser
+la connexion OIDC sans entite catalogue, mais ne lui attribue aucun groupe ni role et ne lui ouvre pas l'API.
+Le cas `target-unbound-ui-visible-api-denied` vérifie explicitement qu'une page visible n'autorise pas l'appel serveur.
+
+`rollback` de cette fixture : revert de la PR de test/documentation. Comme aucun artefact n'est branche
+sur la configuration active, le revert ne requiert ni mutation Authentik, ni changement de RBAC live, ni
+migration de base. Une future activation devra avoir son propre diff, sa sauvegarde du fichier de politique
+precedent et un retour arriere teste avant toute modification active.

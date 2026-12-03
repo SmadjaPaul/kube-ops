@@ -1,0 +1,20 @@
+# Inert RHDH 2.1 Casbin policy fixture. It is not referenced by any active chart or ConfigMap.
+# p, role, permission resource, RHDH 2.1 action, effect
+p, human-admin, catalog.entity.read, use, allow
+p, human-admin, catalog.entity.create, use, allow
+p, human-admin, catalog.entity.delete, use, allow
+p, human-admin, scaffolder.action.execute, use, allow
+p, human-admin, policy.entity.read, use, allow
+p, human-admin, policy.entity.update, use, allow
+p, human-authorized, catalog.entity.read, use, allow
+p, worker, catalog.entity.read, use, allow
+p, reviewer, catalog.entity.read, use, allow
+p, sre, catalog.entity.read, use, allow
+p, qm, catalog.entity.read, use, allow
+# g, Authentik-backed Backstage group or technical service subject, role
+g, group:default/rhdh-admin, human-admin
+g, group:default/rhdh-users, human-authorized
+g, service:agent-headless, worker
+g, group:default/rhdh-reviewers, reviewer
+g, group:default/rhdh-sre, sre
+g, group:default/rhdh-qm, qm
