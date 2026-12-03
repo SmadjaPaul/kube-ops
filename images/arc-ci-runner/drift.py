@@ -94,6 +94,12 @@ def image_set_from_manifest(path):
                 s.add((ALIASES.get(t.split(":")[-1], t.split(":")[-1]), n))
     return s
 
+def changed_tools(before_toml, after_toml):
+    """List tool keys whose declarations changed, so lock refreshes stay scoped."""
+    before = tomllib.load(open(before_toml, "rb")).get("tools", {})
+    after = tomllib.load(open(after_toml, "rb")).get("tools", {})
+    return sorted(tool for tool in before.keys() | after.keys() if before.get(tool) != after.get(tool))
+
 def apply(toml_path, miss, prune_unused=None):
     """Ajoute les versions manquantes a mise.toml (liste si l'outil a deja une version).
     prune_unused : ensemble (outil, version) encore demandes ; si fourni, retire des
@@ -124,6 +130,11 @@ def apply(toml_path, miss, prune_unused=None):
     open(toml_path, "w").write("\n".join(lines))
 
 def main(a):
+    if "--changed-tools" in a:
+        before = a[a.index("--before-toml") + 1]
+        after = a[a.index("--image-toml") + 1]
+        print("\n".join(changed_tools(before, after)))
+        return 0
     if "--apply" in a:
         toml = a[a.index("--image-toml") + 1]
         dirs = [a[i + 1] for i, x in enumerate(a) if x == "--repo-dir"]

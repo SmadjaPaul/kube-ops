@@ -110,6 +110,20 @@ script="$root/images/arc-ci-runner/drift.py"
 source "$root/images/arc-ci-runner/gh-api.sh"
 test "$(arc_ci_runner_gh_error_status 'gh: Not Found (HTTP 404)')" = 404
 
+cat >"$tmp/image-before.toml" <<'EOF'
+[tools]
+kubectl = ["1.37.2", "1.37.3"]
+ripgrep = ["14.1.1", "16.0.0"]
+EOF
+cat >"$tmp/image-after.toml" <<'EOF'
+[tools]
+kubectl = "1.37.3"
+ripgrep = ["14.1.1", "16.0.0"]
+EOF
+changed_tools="$(python3 -I "$script" --changed-tools --before-toml "$tmp/image-before.toml" --image-toml "$tmp/image-after.toml")"
+test "$changed_tools" = kubectl
+echo 'LOCK_REFRESH_SCOPE=PASS changed_tools=kubectl unchanged_tools=ripgrep'
+
 # Exercise the exact inventory reader with a fake gh client. A 404 for an
 # individual absent version file is safe; authorization, rate-limit, server,
 # and network errors must fail closed. Every file read must use the pinned SHA.
@@ -216,6 +230,8 @@ assert 'all=0' in workflow and 'continue' in workflow
 reader = (root / "images/arc-ci-runner/gh-api.sh").read_text()
 assert 'contents/$file?ref=$commit' in reader
 assert 'status" != 404' in reader
+assert '--changed-tools' in workflow and 'mise lock --platform linux-x64,linux-arm64 "${lock_tools[@]}"' in workflow
+assert 'version: 2026.12.2' in workflow
 dockerfile = (root / "images/arc-ci-runner/Dockerfile").read_text()
 e2e_workflow = (root / ".github/workflows/e2e-static.yaml").read_text()
 assert "GH_TOKEN: ${{ github.token }}" in workflow
