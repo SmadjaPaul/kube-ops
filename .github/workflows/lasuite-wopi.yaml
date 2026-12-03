@@ -68,6 +68,7 @@ jobs:
           expected_node="$(cat ../../.nvmrc)"
           expected_node="${expected_node#v}"
           selected_node="$(mise exec -- node --version)"
+          echo "TOOLCHAIN_RUNTIME node=$selected_node expected=v$expected_node source=mise.lock sha=$GITHUB_SHA"
           test "$selected_node" = "v$expected_node"
           mise exec -- npm install --ignore-scripts --no-audit --no-fund
           mise exec -- npx playwright install chromium
