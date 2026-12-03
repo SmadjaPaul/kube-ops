@@ -23,8 +23,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
 
 concurrency:
   group: arc-ci-runner-drift
@@ -42,7 +41,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          persist-credentials: true
+          persist-credentials: false
       - name: Read version files of every repository
         id: read
         shell: bash
@@ -88,14 +87,10 @@ jobs:
           version: 2026.12.2
           install: false
           cache: false
-      - name: Regenerate mise.lock and open the pull request
+      - name: Regenerate mise.lock
         if: steps.apply.outputs.changed == 'true'
         env:
           MISSING: ${{ steps.apply.outputs.missing }}
-          # ARC_DRIFT_TOKEN may be read-only for cross-repo inventories;
-          # gh prefers GH_TOKEN over GITHUB_TOKEN, so override it here with
-          # this workflow's pull-requests:write token for PR creation/editing.
-          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
@@ -110,16 +105,53 @@ jobs:
           mise trust .
           mise lock --platform linux-x64,linux-arm64 "${lock_tools[@]}"
           cd ../..
-          branch=claude/arc-ci-runner-drift
-          git config user.name 'arc-ci-runner-drift'
-          git config user.email 'arc-ci-runner-drift@users.noreply.github.com'
-          git checkout -B "$branch"
-          git add images/arc-ci-runner/mise.toml images/arc-ci-runner/mise.lock
-          git commit -m "ci(arc): l'image runner suit les versions d'outils des dépôts"
-          git push --force origin "$branch"
-          body="Dérive détectée entre les fichiers de version des dépôts et l'image arc-ci-runner : ${MISSING}. Ajoute les versions manquantes (les versions encore utilisées sont conservées). Après merge, le workflow de publication reconstruit l'image ; épingler ensuite le nouveau digest dans les runner-application.yaml."
-          if gh pr view "$branch" --json state --jq '.state' 2>/dev/null | grep -q OPEN; then
-            gh pr edit "$branch" --body "$body"
+          printf 'Dérive : %s\n' "$MISSING" >> "$GITHUB_STEP_SUMMARY"
+      - name: Prepare drift patch before publisher authentication
+        id: prepare
+        if: steps.apply.outputs.changed == 'true'
+        shell: bash
+        run: images/arc-ci-runner/publish-drift-pr.sh prepare
+      - name: Check dedicated publisher configuration
+        id: publisher-config
+        # A manual dispatch may target an untrusted branch. Keep artifact-only
+        # available there, but do not expose publisher configuration outside
+        # the protected repository's default branch.
+        if: steps.apply.outputs.changed == 'true' && github.ref == 'refs/heads/main' && github.repository == 'SmadjaPaul/kube-ops'
+        env:
+          APP_ID: ${{ vars.ARC_DRIFT_PUBLISHER_APP_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.ARC_DRIFT_PUBLISHER_PRIVATE_KEY }}
+        shell: bash
+        run: |
+          if [[ -n "$APP_ID" && -n "$APP_PRIVATE_KEY" ]]; then
+            echo 'configured=true' >> "$GITHUB_OUTPUT"
           else
-            gh pr create --head "$branch" --title "ci(arc): l'image runner suit les versions d'outils des dépôts" --body "$body"
+            echo 'configured=false' >> "$GITHUB_OUTPUT"
           fi
+      - name: Create narrowly scoped publisher token
+        id: publisher
+        if: steps.apply.outputs.changed == 'true' && steps.publisher-config.outputs.configured == 'true' && github.ref == 'refs/heads/main' && github.repository == 'SmadjaPaul/kube-ops'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ vars.ARC_DRIFT_PUBLISHER_APP_ID }}
+          private-key: ${{ secrets.ARC_DRIFT_PUBLISHER_PRIVATE_KEY }}
+          owner: SmadjaPaul
+          repositories: kube-ops
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Publish drift PR or preserve patch artifact
+        id: publish
+        if: steps.apply.outputs.changed == 'true'
+        env:
+          PUBLISH_TOKEN: ${{ steps.publisher.outputs.token }}
+          MISSING: ${{ steps.apply.outputs.missing }}
+          GITHUB_REPOSITORY: SmadjaPaul/kube-ops
+        shell: bash
+        run: images/arc-ci-runner/publish-drift-pr.sh publish
+      - name: Preserve drift patch
+        if: always() && steps.apply.outputs.changed == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: arc-ci-runner-drift-patch-${{ github.run_id }}
+          path: ${{ runner.temp }}/arc-ci-runner-drift.patch
+          if-no-files-found: warn
+          retention-days: 14

@@ -95,6 +95,7 @@ tests/harness/velero-restore-drill-test.sh
 tests/harness/incident-sentinel-rbac-test.sh
 tests/harness/arc-runners-no-talos-egress-test.sh
 tests/harness/arc-ci-runner-drift-test.sh
+tests/harness/arc-ci-runner-drift-publisher-test.sh
 tests/harness/velero-skipped-volumes-alert-test.sh
 # PLT-666 : contrat de l'alerte VeleroBackupWithoutPodVolumes (backup Completed
 # sans PodVolumeBackup alors que des volumes sont attendus).
