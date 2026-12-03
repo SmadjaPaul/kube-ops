@@ -126,5 +126,6 @@ RUN set -eux; \
     tofu version | head -1; \
     zizmor --version; helm version --short; kustomize version; kubeconform -v; kyverno version; \
     gh --version | head -1; yq --version; jq --version; gitleaks version; tflint --version; \
-    pre-commit --version; prek --version | grep -q '^prek 0.5.12$'; claude --version; \
+    pre-commit --version; expected_prek="$(mise exec -- prek --version)"; \
+    test "$(prek --version)" = "$expected_prek"; claude --version; \
     test -x "$(find "$PLAYWRIGHT_BROWSERS_PATH" -name chrome -type f | head -1)"

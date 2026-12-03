@@ -132,16 +132,22 @@ from pathlib import Path
 root = Path(sys.argv[1])
 workflow = (root / ".github/workflows/arc-ci-runner-drift.yaml").read_text()
 dockerfile = (root / "images/arc-ci-runner/Dockerfile").read_text()
+e2e_workflow = (root / ".github/workflows/e2e-static.yaml").read_text()
 assert "GH_TOKEN: ${{ github.token }}" in workflow
-assert "prek --version | grep -q" in dockerfile
+assert 'expected_prek="$(mise exec -- prek --version)"' in dockerfile
+assert 'test "$(prek --version)" = "$expected_prek"' in dockerfile
+assert "restore setup-node@v7.1.0 and plain npm commands on ARC" in e2e_workflow
 
 declared = tomllib.loads((root / "images/arc-ci-runner/mise.toml").read_text())["tools"]["prek"]
-locked = tomllib.loads((root / "images/arc-ci-runner/mise.lock").read_text())["tools"]["prek"][0]
-assert declared == "0.5.12" and locked["version"] == declared, (declared, locked)
-for platform in ("linux-x64", "linux-arm64"):
-    section = locked[f"platforms.{platform}"]
-    assert section["checksum"].startswith("sha256:")
-    assert "prek-" in section["url"] and "linux" in section["url"]
+declared_versions = declared if isinstance(declared, list) else [declared]
+locked_entries = tomllib.loads((root / "images/arc-ci-runner/mise.lock").read_text())["tools"]["prek"]
+locked_by_version = {entry["version"]: entry for entry in locked_entries}
+assert set(declared_versions) == set(locked_by_version), (declared_versions, list(locked_by_version))
+for version in declared_versions:
+    for platform in ("linux-x64", "linux-arm64"):
+        section = locked_by_version[version][f"platforms.{platform}"]
+        assert section["checksum"].startswith("sha256:")
+        assert "prek-" in section["url"] and "linux" in section["url"]
 PY
 
 # The two ARC jobs that run repository Node tests must use the lock at runtime,
