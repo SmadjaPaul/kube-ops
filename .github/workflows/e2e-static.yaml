@@ -40,11 +40,13 @@ jobs:
           MISE_AUTO_INSTALL: "false"
           MISE_EXEC_AUTO_INSTALL: "false"
           MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           expected_node="$(cat ../../.nvmrc)"
           expected_node="${expected_node#v}"
           selected_node="$(mise exec -- node --version)"
-          echo "TOOLCHAIN_RUNTIME node=$selected_node expected=v$expected_node source=mise.lock sha=$GITHUB_SHA"
+          lock_sha256="$(sha256sum ../../mise.lock | cut -d' ' -f1)"
+          echo "TOOLCHAIN_RUNTIME node=$selected_node expected=v$expected_node source=mise.lock tested_sha=$GITHUB_SHA head_sha=$PR_HEAD_SHA lock_sha256=$lock_sha256 runner=$RUNNER_NAME os=$RUNNER_OS arch=$RUNNER_ARCH"
           test "$selected_node" = "v$expected_node"
           mise exec -- npm install --ignore-scripts --no-audit --no-fund
           mise exec -- npm run list
