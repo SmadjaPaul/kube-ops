@@ -1,0 +1,27 @@
+# PRD-52 : client secrets distincts pour les deux Applications E2E La Suite.
+# ESO génère des valeurs T3 dans auth ; aucun secret n'est créé ou copié par cette PR.
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata: {name: oidc-e2e-lasuite--docs, namespace: auth}
+spec: {length: 48, digits: 10, symbols: 0, allowRepeat: true}
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata: {name: oidc-e2e-lasuite--docs, namespace: auth, annotations: {kube-ops.io/secret-class: T3}}
+spec:
+  refreshPolicy: CreatedOnce
+  target: {name: oidc-e2e-lasuite--docs, creationPolicy: Orphan, template: {engineVersion: v2, data: {LASUITE_DOCS_E2E_OIDC_CLIENT_SECRET: "{{ .password }}"}}}
+  dataFrom: [{sourceRef: {generatorRef: {apiVersion: generators.external-secrets.io/v1alpha1, kind: Password, name: oidc-e2e-lasuite--docs}}}]
+---
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata: {name: oidc-e2e-lasuite--drive, namespace: auth}
+spec: {length: 48, digits: 10, symbols: 0, allowRepeat: true}
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata: {name: oidc-e2e-lasuite--drive, namespace: auth, annotations: {kube-ops.io/secret-class: T3}}
+spec:
+  refreshPolicy: CreatedOnce
+  target: {name: oidc-e2e-lasuite--drive, creationPolicy: Orphan, template: {engineVersion: v2, data: {LASUITE_DRIVE_E2E_OIDC_CLIENT_SECRET: "{{ .password }}"}}}
+  dataFrom: [{sourceRef: {generatorRef: {apiVersion: generators.external-secrets.io/v1alpha1, kind: Password, name: oidc-e2e-lasuite--drive}}}]

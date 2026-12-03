@@ -1,0 +1,52 @@
+# Egress and ingress stay inside the isolated namespace plus explicit shared services.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: lasuite-e2e-boundary
+  namespace: lasuite
+spec:
+  endpointSelector: {}
+  enableDefaultDeny: {ingress: true, egress: true}
+  ingress:
+    - fromEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: gateway}
+      toPorts:
+        - ports:
+            - {port: "8000", protocol: TCP}
+            - {port: "8080", protocol: TCP}
+            - {port: "3002", protocol: TCP}
+            - {port: "9980", protocol: TCP}
+    - fromEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: e2e-lasuite}
+    - fromEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: cnpg-system}
+      toPorts:
+        - ports:
+            - {port: "5432", protocol: TCP}
+            - {port: "8000", protocol: TCP}
+    - fromEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: monitoring}
+      toPorts:
+        - ports: [{port: "9187", protocol: TCP}]
+  egress:
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: kube-system, k8s:k8s-app: kube-dns}
+      toPorts:
+        - ports: [{port: "53", protocol: UDP}, {port: "53", protocol: TCP}]
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: e2e-lasuite}
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: auth, app.kubernetes.io/name: authentik}
+      toPorts:
+        - ports: [{port: "9000", protocol: TCP}]
+    - toCIDRSet:
+        - cidr: 10.0.20.192/32
+      toPorts:
+        - ports: [{port: "443", protocol: TCP}]
+    - toFQDNs:
+        - matchPattern: "*.r2.cloudflarestorage.com"
+      toPorts:
+        - ports: [{port: "443", protocol: TCP}]
+    - toEntities: [kube-apiserver]
+      toPorts:
+        - ports: [{port: "6443", protocol: TCP}]

@@ -1,0 +1,95 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+# Explicit isolated La Suite E2E render. Paths remain within this Kustomize root,
+# and only existing base files needed by this environment are selected.
+namePrefix: e2e-
+resources:
+  - lasuite/namespace.yaml
+  - lasuite/databases.yaml
+  - lasuite/backup.yaml
+  - lasuite/valkey.yaml
+  - lasuite/secrets.yaml
+  - lasuite/apps.yaml
+  - lasuite/office-app.yaml
+  - lasuite/office-secret.yaml
+  - lasuite/routes.yaml
+  - lasuite/office-route.yaml
+  - lasuite-e2e/networkpolicy.yaml
+  - lasuite-e2e/quota.yaml
+patches:
+  - target: {namespace: lasuite}
+    patch: |-
+      - op: replace
+        path: /metadata/namespace
+        value: e2e-lasuite
+  - target: {kind: Namespace, name: lasuite}
+    patch: |-
+      - op: add
+        path: /metadata/labels/kube-ops.dev~1environment
+        value: e2e
+      - op: replace
+        path: /metadata/name
+        value: e2e-lasuite
+  - path: lasuite-e2e/patches/apps.yaml
+  - target: {group: argoproj.io, kind: Application, name: personal-docs}
+    patch: |-
+      - op: replace
+        path: /spec/source/helm/valuesObject/backend/envVars/AWS_S3_ENDPOINT_URL
+        value: {secretKeyRef: {name: e2e-lasuite-docs-runtime, key: AWS_S3_ENDPOINT_URL}}
+  - target: {group: argoproj.io, kind: Application, name: personal-drive}
+    patch: |-
+      - op: replace
+        path: /spec/source/helm/valuesObject/backend/envVars/AWS_S3_ENDPOINT_URL
+        value: {secretKeyRef: {name: e2e-lasuite-drive-runtime, key: AWS_S3_ENDPOINT_URL}}
+  - target: {group: gateway.networking.k8s.io, kind: HTTPRoute, name: lasuite-docs}
+    patch: |-
+      - op: replace
+        path: /spec/hostnames/0
+        value: docs-e2e.smadja.dev
+      - op: replace
+        path: /spec/rules/0/backendRefs/0/name
+        value: e2e-personal-docs-yhub
+      - op: replace
+        path: /spec/rules/1/backendRefs/0/name
+        value: e2e-personal-docs-yhub
+      - op: replace
+        path: /spec/rules/2/backendRefs/0/name
+        value: e2e-personal-docs-backend
+      - op: replace
+        path: /spec/rules/3/backendRefs/0/name
+        value: e2e-personal-docs-frontend
+  - target: {group: gateway.networking.k8s.io, kind: HTTPRoute, name: lasuite-drive}
+    patch: |-
+      - op: replace
+        path: /spec/hostnames/0
+        value: drive-e2e.smadja.dev
+      - op: replace
+        path: /spec/rules/0/backendRefs/0/name
+        value: e2e-personal-drive-backend
+      - op: replace
+        path: /spec/rules/1/backendRefs/0/name
+        value: e2e-personal-drive-frontend
+  - target: {group: gateway.networking.k8s.io, kind: HTTPRoute, name: lasuite-office}
+    patch: |-
+      - op: replace
+        path: /spec/hostnames/0
+        value: office-e2e.smadja.dev
+      - op: replace
+        path: /spec/rules/0/backendRefs/0/name
+        value: e2e-lasuite-deny
+      - op: replace
+        path: /spec/rules/1/backendRefs/0/name
+        value: e2e-personal-office
+  - target: {kind: Role, name: lasuite-office-proof-key}
+    patch: |-
+      - op: replace
+        path: /rules/0/resourceNames/0
+        value: e2e-lasuite-office-proof
+  - target: {kind: Job, name: lasuite-office-proof-key}
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/args/0
+        value: |-
+          kubectl get secret e2e-lasuite-office-proof >/dev/null 2>&1 || kubectl create secret generic e2e-lasuite-office-proof \
+            --from-file=proof_key=/work/proof_key --from-file=proof_key.pub=/work/proof_key.pub
+  - path: lasuite-e2e/patches/storage.yaml

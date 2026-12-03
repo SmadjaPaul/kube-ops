@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: lasuite-e2e-budget
+  namespace: lasuite
+spec:
+  hard:
+    requests.cpu: 2500m
+    requests.memory: 8Gi
+    limits.cpu: "24"
+    limits.memory: 22Gi
+    requests.storage: 30Gi
+    persistentvolumeclaims: "8"

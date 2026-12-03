@@ -1,0 +1,33 @@
+# PRD-52 : l'Application est créée par GitOps, mais reste en sync manuel après merge.
+# Elle cible exclusivement le namespace e2e-lasuite. L'activation attend la validation
+# propriétaire du périmètre et des prérequis listés dans le README.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: lasuite-e2e
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: lasuite
+    kube-ops.dev/environment: e2e
+spec:
+  project: applications
+  source:
+    repoURL: https://github.com/SmadjaPaul/kube-ops.git
+    targetRevision: main
+    path: k8s/optional
+    kustomize: {}
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: e2e-lasuite
+  syncPolicy:
+    retry:
+      limit: 5
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 5m
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+      - ApplyOutOfSyncOnly=true
+      - SkipDryRunOnMissingResource=true
