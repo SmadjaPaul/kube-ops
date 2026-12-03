@@ -22,10 +22,14 @@ def main(lock_path: str) -> int:
                 text=True,
             )
             install = Path(result.stdout.strip()) if result.returncode == 0 else None
-            bin_dir = install / "bin" if install else None
+            # mise backends do not all place the installed binary in ``bin``:
+            # aqua and several GitHub-release plugins install it at the root
+            # of the version directory. Walk the versioned install directory
+            # so the image check verifies the actual installed payload for
+            # both layouts.
             executables = (
-                [p for p in bin_dir.iterdir() if p.is_file() and os.access(p, os.X_OK)]
-                if bin_dir and bin_dir.is_dir()
+                [p for p in install.rglob("*") if p.is_file() and os.access(p, os.X_OK)]
+                if install and install.is_dir()
                 else []
             )
             if not install or not install.is_dir() or install.name != version or not executables:
