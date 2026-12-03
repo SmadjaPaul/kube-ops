@@ -16,12 +16,20 @@ gates RUNTIME `DEP_READY`, `WOPI_AUTH_PASS`, `CNPG_RESTORE_PASS` et `USER_SHARE_
 
 Le merge de l'Application déploie tout de suite. Merger seulement quand :
 
-1. PRD-154 est mergé (secrets internes générés par ESO, 10 clés Doppler restantes).
-2. `bash scripts/doppler-presence-check.sh` répond `present=10 absent=0` (OIDC 4, S3 4
-   après l'apply R2 de PRD-147, preuve WOPI 2).
-3. Les fournisseurs OIDC `lasuite-docs` et `lasuite-drive` existent dans Authentik
-   (blueprints `authentik-*.staged.yaml` importés) et les comptes `e2e-user` et
-   `e2e-user-secondary` sont dans le groupe `family`.
+1. PRD-154 et PRD-155 sont mergés. Les secrets internes (clés Django, compte Office,
+   secrets OIDC) sont générés ou copiés dans le cluster par ESO ; Redis et l'URI Yhub
+   viennent des Services/CNPG. Ils ne sont pas des prérequis Doppler.
+2. Les quatre identifiants S3 R2 externes sont présents dans `cluster/prd` :
+   `bash scripts/doppler-presence-check.sh --project cluster --config prd` doit répondre
+   `present=4 absent=0`. Ce contrôle ne lit que les noms. Ne pas utiliser le projet
+   `infrastructure/prd` pour qualifier ces références.
+3. Après la création des secrets ESO, Paul applique dans Authentik > Personnalisation >
+   Plans les blueprints « Apps - La Suite Docs », « Apps - La Suite Drive » et
+   « QA - E2E User v2 », puis vérifie les deux fournisseurs et que `e2e-user` et
+   `e2e-user-secondary` sont actifs dans `family`.
+4. Avant les scénarios, Paul injecte `E2E_PASSWORD` et `E2E_USER_B_PASSWORD` dans un
+   runner de confiance ou les configure pour le workflow `lasuite-wopi`. Ne pas donner
+   ces valeurs aux runners de PR publics ; ne jamais les afficher dans les logs.
 
 ## Séquence après merge
 
