@@ -70,3 +70,7 @@ archivée ; verrou incohérent ; périmètre réparti en sous-tickets). Les cons
 ni label, ni clôture, ni appel de modèle. Preuve STATIC : sortie JSON déterministe du script sur une
 fixture synthétique (`tests/harness/optio-ticket-quality-audit-test.sh`) ; le contrat d'entrée réutilisable
 est décrit dans l'en-tête du script.
+
+Un lot dont la forme ne permet pas de lire les tickets est refusé (code 2) : un rapport sans constat ne
+vaut pas « lot relu ». Le constat « dépendance archivée » n'atteint que les exports qui portent le champ
+d'archivage du bloqueur (`archivedAt` ou `archived`) : c'est l'appelant qui l'ajoute à l'export.
