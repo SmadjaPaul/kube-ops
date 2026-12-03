@@ -74,5 +74,3 @@ configMapGenerator:
       - ./blueprints/apps-lasuite-drive.yaml
       - ./blueprints/apps-librechat.dormant.yaml
       - ./blueprints/apps-retired.yaml
-      # PRD-151 : blueprint Miniflux réservé, credentials facultatifs jusqu'au geste propriétaire.
-      - ./blueprints/apps-miniflux.yaml

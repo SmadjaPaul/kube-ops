@@ -22,7 +22,10 @@ if rg -n 'remoteRef:.*optional:' "$external"; then
   echo 'ESO remoteRef does not support optional; isolate the optional Secret instead' >&2
   exit 1
 fi
-grep -Fq './blueprints/apps-miniflux.yaml' "$extra"
+if grep -Fq './blueprints/apps-miniflux.yaml' "$extra"; then
+  echo 'Miniflux blueprint must stay out of Authentik active ConfigMap until owner activation' >&2
+  exit 1
+fi
 grep -Fq 'name: authentik-blueprint-oidc-existing' "$values"
 grep -Fq 'authentik-blueprint-oidc-existing' "$values"
 grep -Fq 'name: authentik-blueprint-miniflux' "$values"
