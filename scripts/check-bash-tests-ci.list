@@ -114,3 +114,7 @@ tests/harness/qbittorrent-mam-contract-test.sh
 # la liveness et le startup) est joue par la CI : un retour en arriere vers la racine /
 # fait vire la CI au rouge.
 tests/harness/miniflux-probe-test.sh
+
+# PLT-723 : le contrat de qualification des identites et du RBAC RHDH 2.1 est joue
+# par la CI : une matrice de roles qui derive du depot fait vire la CI au rouge.
+tests/harness/rhdh-access-contract-test.sh

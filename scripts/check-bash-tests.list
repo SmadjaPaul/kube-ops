@@ -154,3 +154,7 @@ tests/harness/lasuite-isolation-contract-test.sh
 # PRD-149 : contrat du cablage WOPI Collabora de la base dormante La Suite ;
 # la porte locale le joue comme la CI.
 tests/harness/lasuite-wopi-contract-test.sh
+
+# PLT-723 : qualification STATIC/CI des identites techniques et du RBAC du portail
+# RHDH 2.1 (matrice de roles, fixtures positives/negatives, mutations porteuses).
+tests/harness/rhdh-access-contract-test.sh
