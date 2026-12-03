@@ -104,6 +104,10 @@ CAUSES = (
     (NO_PR_CAUSE, re.compile(r"did not open a pull request", re.I)),
     ("délai dépassé", re.compile(r"timed? ?out|timeout", re.I)),
 )
+# PLT-659: « Exécutant: agent local » keeps a ticket out of the model; « Reste : » is written by the PR author.
+LOCAL_EXECUTOR = re.compile(r"^[ \t>*-]*ex[ée]cutant[\s*]*:[\s*]*agent local\b", re.I | re.M)
+REST_LINE = re.compile(r"^[ \t>*#-]*reste[ \t\xa0\u202f*]*:[ \t\xa0\u202f*]*(\S.*)$", re.I | re.M)
+MAX_PARENT_NOTICES = 5  # per pass
 MAX_BODY_READS = 20  # GitHub reads per pass (anonymous: 60 per hour for the whole egress address)
 # PLT-533: hourly supervisor, same pod and credentials. The model stays without tools and picks verdicts from
 # a closed list that this script checks and applies.
@@ -129,7 +133,7 @@ ISSUES_QUERY = """query OptioTriage($after: String) {
       labels(first: 20) { nodes { id name } }
       assignee { id }
       parent { identifier }
-      children(first: 20) { nodes { state { type } } }
+      children(first: 20) { nodes { identifier state { type } } }
       relations(first: 10) { nodes { type relatedIssue { id identifier state { type } } } }
       inverseRelations(first: 10) { nodes { type issue { identifier state { type } } } }
       attachments(first: 25) { nodes { url title createdAt updatedAt metadata } }
@@ -205,6 +209,13 @@ def label_names(issue):
 def is_blocking_label(name):
     lowered = name.lower()
     return lowered in ("needs-operator", "différé") or lowered.startswith("attend:")
+
+
+def local_executor(issue):
+    """The ticket declares a local agent as its executor (PLT-705): the triage and the supervisor never send it to
+    the model, so they neither take nor split it. A wip:optio label set by someone else still hands it to the
+    dispatch, which does not read this line."""
+    return LOCAL_EXECUTOR.search(issue.get("description") or "") is not None
 
 
 def open_blockers(issue):
@@ -636,6 +647,8 @@ class Triage:
             cited = {i.upper() for i in CITING_ID.findall(str(data.get("body") or ""))}
         if identifier in cited:
             return "match", sorted(cited)
+        if cited and cited <= {str(c.get("identifier") or "").upper() for c in nodes(issue.get("children"))}:
+            return "none", []  # PLT-659: the pull request of a sub-ticket says nothing against its parent
         if cited:
             return "conflict", sorted(cited)
         return ("match" if meta.get("linkKind") in ("closes", "contributes") else "none"), []
@@ -699,6 +712,31 @@ class Triage:
         if re.search(rf"(fixes|closes|resolves)[ \t]+\[?{identifier}(?!\d)", body, re.I):
             return "fixes", clean(commit, 40)
         return "partial", ""
+
+    def claimed_by_body(self, issue, url):
+        """PLT-659: the title or branch cites another ticket, but the body says « Part of » this one too: several
+        tickets, no contradiction. « Fixes » counts only when a task named after this ticket opened the pull request:
+        the task of a ticket never closes another one. True, False, or None (not read at this pass: nothing is said)."""
+        if self.seen(issue, f"merge à vérifier {url}") and "wip:optio" not in label_names(issue):
+            return True  # as in closing_proof: noted, not read again
+        if self.seen(issue, f"PR contradictoire {url}"):
+            return False  # said once, not read again
+        status, data = self.pr_read(url)
+        if status != 200:
+            return None
+        identifier, body = issue["identifier"], str(data.get("body") or "")
+        if re.search(rf"part of[ \t]+\[?{identifier}(?!\d)", body, re.I):
+            return True
+        own = any((t.get("title") or "").upper().startswith(f"[{identifier}]")
+                  and (t.get("prUrl") or "").lower() == url.lower() for t in self.tasks)
+        return own and re.search(rf"(?:fixes|closes|resolves)[ \t]+\[?{identifier}(?!\d)", body, re.I) is not None
+
+    def rest_line(self, url):
+        """The « Reste : » line of a pull request, bounded. Its GitHub links lose their scheme: a quoted text never
+        forms one of the keys that seen() and dispatch.sh look for."""
+        status, data = self.pr_read(url)
+        found = REST_LINE.search(str(data.get("body") or "")) if status == 200 else None
+        return re.sub(r"https://github\.com/", "github.com/", clean(found.group(1), 400), flags=re.I) if found else ""
 
     def seen(self, issue, key, also=""):
         """A comment of the triage holds the key (…/pull/1 is not …/pull/12) and the text « also »."""
@@ -794,7 +832,15 @@ class Triage:
             return False
         wrote = False
         for attachment, cited in conflicts:
-            if self.pr_status(attachment["url"]).get("prState") != "merged":
+            status = self.pr_status(attachment["url"])
+            if status.get("prState") != "merged":
+                continue
+            claimed = self.claimed_by_body(issue, attachment["url"])
+            if claimed:
+                merged.append((attachment, str(status.get("headSha") or "")))
+                continue
+            if claimed is None:
+                self.unknown_links.append(attachment["url"])
                 continue
             key = f"PR contradictoire {attachment['url']}"
             self.log(identifier, f"PR mergée aux indices contradictoires ({', '.join(cited)}) : aucune fermeture")
@@ -804,7 +850,8 @@ class Triage:
                 self.counts["noted"] += 1
                 wrote = True
         if merged:
-            attachment, head = merged[-1]  # the latest pull request decides
+            # The latest pull request decides.
+            attachment, head = max(merged, key=lambda m: m[0].get("createdAt") or "")
             sha = head[:8]
             proof = f"{attachment['url']} mergée (tête {sha}, état lu par l'API Optio)"
             # Only a ticket the factory delivered is written: nobody is assigned, no blocking label is set, and
@@ -985,8 +1032,12 @@ class Triage:
         why = ((unread or "la PR est « Part of » ou sans ligne « Fixes » prouvée")
                + (", et le critère de fin exige une preuve RUNTIME" if runtime else ""))
         if not noted:
+            # PLT-659: the author already wrote the expected proof; the marker stays the one dispatch.sh reads.
+            rest = self.rest_line(attachment["url"])
             self.comment(issue, f"{key} : PR mergée (tête {sha}). Reste : preuve RUNTIME du critère de fin "
-                         f"({why}). Ticket remis en Todo pour jugement.")
+                         f"({why}). " + (f"Preuve attendue, dite par la PR : « {rest} ». Ticket remis en Todo "
+                                         "pour cette vérification." if rest else
+                                         "Ticket remis en Todo pour jugement."))
         fields = {"stateId": todo}
         self.update(issue, fields)
         self.release_to_verification(issue)
@@ -1006,6 +1057,8 @@ class Triage:
             if issue["identifier"] in self.touched or issue["state"]["type"] not in ("backlog", "unstarted"):
                 continue
             if issue.get("assignee") or open_blockers(issue):
+                continue
+            if "exec:local" in names or local_executor(issue):  # PLT-659: local lane (PLT-705)
                 continue
             if any(n.startswith("wip:") or is_blocking_label(n) or n == "Research" for n in names):
                 continue
@@ -1249,7 +1302,7 @@ class Triage:
         """Tickets stopped by the factory and not yet looked at: no triage marker after the blocking comment."""
         pool = []
         for issue in self.issues:
-            if issue["identifier"] in self.touched or issue.get("assignee"):
+            if issue["identifier"] in self.touched or issue.get("assignee") or local_executor(issue):
                 continue
             stop = blocking_comment(issue)
             if not stop:
@@ -1396,6 +1449,28 @@ class Triage:
                               "{ issueCreate(input: $input) { success issue { id identifier } } }", {"input": fields})
         self.log(created["issue"]["identifier"], f"causes récurrentes consignées : {', '.join(rows)}")
 
+    def finished_parents(self):
+        """PLT-659: one notice on a parent in progress, or split by the triage, whose sub-tickets are all finished.
+        Before reconcile(), which puts an old parent back to Todo as an orphan. Never a closure: the native Linear setting « Parent auto-close » is the only automatic one."""
+        sent = 0
+        for issue in sorted(self.issues, key=order_key):
+            kinds = [c["state"]["type"] for c in nodes(issue.get("children"))]
+            split = any(verdict_of(m) == "split" for m in triage_comments(issue))
+            if (not kinds or len(kinds) >= 20 or "completed" not in kinds or sent >= MAX_PARENT_NOTICES  # 20: one page
+                    or any(kind not in ("completed", "canceled", "duplicate") for kind in kinds)
+                    or not (split or issue["state"]["type"] == "started")
+                    or self.seen(issue, "sous-tickets finis")):
+                continue
+            try:
+                self.comment(issue, f"sous-tickets finis : {len(kinds)} sur {len(kinds)}. Aucune clôture : contrôler "
+                             "son critère de fin, puis le clore ou écrire ce qui reste.", "split" if split else "")
+                sent += 1
+                self.counts["noted"] += 1
+                self.log(issue["identifier"], "sous-tickets finis : avis posté")
+            except TriageError as error:
+                self.counts["errors"] += 1
+                self.log(issue["identifier"], f"erreur : {error}")
+
     # --- pass -----------------------------------------------------------------------
 
     def run(self):
@@ -1408,6 +1483,7 @@ class Triage:
         with open(instructions_file, encoding="utf-8") as handle:
             supervisor = re.search(r"Consigne SUPERVISEUR :\s*\n<<<\n(.*?)\n>>>", handle.read(), re.S)
         self.fetch()
+        self.finished_parents()
         self.reconcile()
         stock = self.counts["stock_before"] = self.stock()
         room = max(0, self.args.stock - stock)

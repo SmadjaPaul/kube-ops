@@ -189,6 +189,13 @@ case "$body_content" in
   *OptioFollowUp*) response="linear-followup.json" ;;
   *OptioVerify*) response="linear-verify.json" ;;
   *OptioStale*) response="linear-stale.json" ;;
+  *OptioCanceled*)
+    response="linear-canceled.json"
+    reads="$(cat "$dir/canceled.reads" 2>/dev/null || echo 0)"
+    reads=$((reads + 1))
+    printf '%s' "$reads" >"$dir/canceled.reads"
+    next_response="linear-canceled-latest.json" ;;
+
   *OptioRetry*)
     response="linear-retry.json"
     # Sans fixture, chaque ticket demandé est encore à travailler.
@@ -313,6 +320,7 @@ setup_case() {
   printf '{"data":{"issues":{"nodes":[]}}}\n' >"$dir/linear-followup.json"
   printf '{"data":{"issues":{"nodes":[]}}}\n' >"$dir/linear-verify.json"
   printf '{"data":{"issues":{"nodes":[]}}}\n' >"$dir/linear-stale.json"
+  printf '{"data":{"issues":{"nodes":[]}}}\n' >"$dir/linear-canceled.json"
   # Les routes sont ordonnées : /retry et /cancel avant /api/tasks.
   {
     printf '%s\n' 'POST https://api.linear.app/graphql linear.json'
@@ -2539,6 +2547,109 @@ dir="$(verdict_case verdict-attention 'OPTIO_VERIF={"verdict":"proven","comment"
 run_dispatch "$dir" --apply
 expect_writes "$dir" 1 1 verdict-attention
 expect_posts "$dir" "/cancel" 1 verdict-attention
+cases=$((cases + 1))
+
+# PLT-659 : un vérificateur sans accès ne pose ni Needs-operator ni Done, et n'est pas relancé.
+dir="$(verdict_case verdict-no-access 'OPTIO_VERIF={"verdict":"no_access","comment":"homelab-infra en 404 depuis le pod."}')"
+run_dispatch "$dir" --apply
+expect_rc "$dir" 0 verdict-no-access
+expect_writes "$dir" 1 0 verdict-no-access
+[[ "$(count_bodies "$dir" 'mutation OptioFlag')" == 0 ]] || fail "reason=needs_operator_without_access"
+grep -Fq "Vérificateur sans accès, preuve ni faite ni réfutée : homelab-infra en 404" <<<"$(note_text "$dir")" ||
+  fail "reason=missing_no_access_text"
+# Un seul verdict sans accès laisse une tentative ; deux depuis le dernier reste arrêtent ; un nouveau reste rouvre.
+for variant in '1|16|1' '2|16|0' '2|10|1'; do
+  IFS='|' read -r count hour want <<<"$variant"
+  dir="$(new_case "verify-no-access-$count-$hour")"
+  said="optio-dispatch, preuve RUNTIME verif-12 : Vérificateur sans accès, preuve ni faite ni réfutée : x"
+  if [ "$count" = 2 ]; then verify_issue "$dir" '[]' "$RESTE" "$said" "$said"; else verify_issue "$dir" '[]' "$RESTE" "$said"; fi
+  jq --arg at "2026-11-29T$hour:00:00.000Z" '.data.issues.nodes[0].comments.nodes[1:][].createdAt = $at' \
+    "$dir/linear-verify.json" >"$dir/verify.tmp"
+  mv "$dir/verify.tmp" "$dir/linear-verify.json"
+  merged_pr "$dir" merged
+  vtasks "$dir" "[v(\"verif-12345678\"; \"cancelled\"; \"$old\")]"
+  run_dispatch "$dir" --apply
+  expect_counter "$dir" verified "$want" "verify-no-access-$count-$hour"
+done
+cases=$((cases + 1))
+
+# PLT-659 : critère STATIC ou CI, PR d'un autre dépôt configuré : la tâche tourne dans ce dépôt, même pour un
+# ticket de 300 Ko. Niveau RUNTIME, double niveau, dépôt non configuré ou autre propriétaire : kube-ops.
+foreign_verify() { # <nom> <texte du ticket> <propriétaire/dépôt de la PR> <dépôt attendu>
+  local dir
+  dir="$(new_case "$1")"
+  verify_issue "$dir" '["exec:local"]' "${RESTE//SmadjaPaul\/kube-ops/$3}"
+  jq --arg add "$2" '.data.issues.nodes[0].description = ("Texte long. " * 25000) + "\n" + $add' \
+    "$dir/linear-verify.json" >"$dir/verify.tmp"
+  mv "$dir/verify.tmp" "$dir/linear-verify.json"
+  printf '{"prState":"merged","checksStatus":"passing","headSha":"1234abcd5678"}\n' >"$dir/status-2100.json"
+  add_route "$dir" "%2Fpull%2F2100" "status-2100.json"
+  run_dispatch "$dir"
+  expect_rc "$dir" 0 "$1"
+  jq -es --arg want "https://github.com/smadjapaul/$4" '.[0].verifications
+    | length == 1 and (.[0].repoUrl | ascii_downcase) == $want' "$dir/out" >/dev/null ||
+    fail "reason=wrong_verification_repo case=$1 got=$(jq -s -c '[.[0].verifications[]? | .repoUrl]' "$dir/out")"
+}
+foreign_verify verify-static-foreign $'## Fin\nNiveau: STATIC\nExécutant: factory' SmadjaPaul/agent-harness agent-harness
+foreign_verify verify-ci-foreign '**Niveau :** CI' SmadjaPaul/agent-harness agent-harness
+foreign_verify verify-nbsp-foreign $'Niveau\xc2\xa0: STATIC' SmadjaPaul/agent-harness agent-harness
+foreign_verify verify-runtime-foreign 'Niveau: RUNTIME' SmadjaPaul/agent-harness kube-ops
+foreign_verify verify-mixed-foreign $'Niveau: CI\nNiveau: STATIC' SmadjaPaul/agent-harness kube-ops
+foreign_verify verify-static-unconfigured 'Niveau: STATIC' SmadjaPaul/homelab-infra kube-ops
+foreign_verify verify-static-owner 'Niveau: STATIC' evil/agent-harness kube-ops
+cases=$((cases + 1))
+
+# PLT-659 (PLT-706) : un ticket annulé ou doublon arrête sa tâche active, sans PR enregistrée. Ticket Done ou
+# ouvert, tâche créée après l'annulation, tâche en attente ou locale : rien.
+canceled_case() { # <nom> <type d'état> <canceledAt JSON> <état de la tâche> <annulations attendues> [modif jq de la tâche]
+  local dir
+  dir="$(new_case "$1")"
+  write_tasks "$dir" '[task("t706"; "[PLT-706] " + ("titre long " * 25000); "'"$4"'")
+    + {createdAt: "2026-12-02T14:30:32.290Z"} '"${6:-}"', task("t9"; "[PLT-9] autre"; "running")
+    + {createdAt: "2026-12-02T14:30:32.290Z"}]'
+  jq -n --arg type "$2" --argjson at "$3" '{data: {issues: {nodes: [
+    {identifier: "PLT-706", canceledAt: $at, state: {type: $type}},
+    {identifier: "PLT-9", canceledAt: null, state: {type: "started"}}]}}}' >"$dir/linear-canceled.json"
+  # The apply path rereads Linear immediately before cancelling. Keep the
+  # ticket state unchanged here; dedicated cases below override this fixture
+  # to cover reopen and read-error races.
+  cp "$dir/linear-canceled.json" "$dir/linear-canceled-latest.json"
+  run_dispatch "$dir" --apply
+  expect_rc "$dir" 0 "$1"
+  planned="$(jq -r --arg id t706 'any(.cancellations[]?; .id == $id)' <<<"$(actions_of "$dir")")"
+  [ "$planned" = "$([ "$5" -eq 1 ] && echo true || echo false)" ] ||
+    fail "reason=unexpected_cancel_plan case=$1 expected=$5 planned=$planned summary=$(summary_of "$dir")"
+  expect_posts "$dir" "/api/tasks/t706/cancel" "$5" "$1"
+  expect_posts "$dir" "/cancel" "$5" "$1"
+}
+at='"2026-12-02T15:29:44.566Z"'
+canceled_case canceled-running canceled "$at" running 1
+canceled_case canceled-duplicate duplicate "$at" queued 1
+canceled_case canceled-done completed null running 0
+canceled_case canceled-open started null running 0
+canceled_case canceled-no-date canceled null running 0
+canceled_case canceled-pr-opened canceled "$at" pr_opened 0
+canceled_case canceled-local canceled "$at" running 0 '+ {runTarget: "local"}'
+canceled_case canceled-before-task canceled '"2026-12-02T14:00:00.000Z"' running 0
+cases=$((cases + 1))
+
+# Le ticket peut être rouvert entre la planification et l'annulation.
+dir="$(new_case canceled-reopened)"
+write_tasks "$dir" '[task("t706"; "[PLT-706] travail"; "running") + {createdAt: "2026-12-02T14:30:32Z"}]'
+printf '%s\n' '{"data":{"issues":{"nodes":[{"identifier":"PLT-706","canceledAt":"2026-12-02T15:29:44Z","state":{"type":"canceled"}}]}}}' >"$dir/linear-canceled.json"
+printf '%s\n' '{"data":{"issues":{"nodes":[{"identifier":"PLT-706","canceledAt":null,"state":{"type":"started"}}]}}}' >"$dir/linear-canceled-latest.json"
+run_dispatch "$dir" --apply
+expect_rc "$dir" 0 canceled-reopened
+expect_posts "$dir" "/api/tasks/t706/cancel" 0 canceled-reopened
+cases=$((cases + 1))
+
+# Un second état Linear illisible ne permet pas l'annulation.
+dir="$(new_case canceled-recheck-error)"
+write_tasks "$dir" '[task("t706"; "[PLT-706] travail"; "running") + {createdAt: "2026-12-02T14:30:32Z"}]'
+printf '%s\n' '{"data":{"issues":{"nodes":[{"identifier":"PLT-706","canceledAt":"2026-12-02T15:29:44Z","state":{"type":"canceled"}}]}}}' >"$dir/linear-canceled.json"
+printf '%s\n' '{"errors":[{"message":"unavailable"}]}' >"$dir/linear-canceled-latest.json"
+run_dispatch "$dir" --apply
+expect_posts "$dir" "/api/tasks/t706/cancel" 0 canceled-recheck-error
 cases=$((cases + 1))
 
 # --- reprise d'une tâche de ticket : le ticket doit rester à travailler ---------

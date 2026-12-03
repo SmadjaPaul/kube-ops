@@ -490,6 +490,13 @@ description, la revue part au passage suivant. Une PR refusée et laissée en br
 PR sur un chemin réservé : le merge est réservé à Paul ([optio-review.md](optio-review.md)). Après son approbation et
 « Ready for review », une revue peut partir ; sa consigne lui interdit de merger ou de remettre la PR en brouillon.
 
+## Ticket annulé (PLT-659)
+
+Les tâches `[PLT-n] …` actives du cluster (ni finies, ni `pr_opened`, ni `needs_attention`) sont confrontées à Linear
+par la requête `OptioCanceled` (30 tickets au plus). Un ticket `canceled` ou `duplicate`, annulé après la création de
+la tâche, la fait annuler (`cancellations`). Ticket Done, rouvert, sans date d'annulation ou illisible : rien.
+Avant, seule une PR fermée arrêtait une tâche : PLT-706 n'avait aucune PR enregistrée dans Optio.
+
 ## Vérification RUNTIME (PLT-580)
 
 Le triage remet en Todo, sans `wip:optio`, un ticket dont la PR mergée est « Part of » ou sans ligne `Fixes`
@@ -508,6 +515,11 @@ prouvée, avec le commentaire « Reste : preuve RUNTIME ». Le dispatch ne le pr
   faute de PR) et écrit dans Linear un commentaire `optio-dispatch, preuve RUNTIME <id8> : Preuve RUNTIME : …` (une
   fois par tâche). `proven` passe aussi le ticket à Done ; `needs_operator` pose `Needs-operator` ; `not_proven` ou
   l'absence de ligne laissent le ticket ouvert. La tâche restée en `needs_attention` est ensuite annulée.
+* Vérificateur sans accès (PLT-659) : le verdict `no_access` poste `Vérificateur sans accès …`, sans `Needs-operator`
+  ni Done. Une seconde tentative a lieu après 24 h ; deux verdicts de ce type postérieurs au dernier commentaire
+  « Reste : preuve RUNTIME » laissent le ticket à la voie locale. Une panne passagère est `not_proven`.
+* Dépôt (PLT-659) : quand la seule ligne `Niveau:` du ticket dit `STATIC` ou `CI` (texte sans RUNTIME) et que la PR est
+  dans un autre dépôt configuré du même propriétaire, la tâche tourne dans ce dépôt. Sinon elle tourne dans kube-ops.
 * Pas de boucle : le triage ne remet pas en Todo un ticket dont une tâche de vérification est active ou terminée
   depuis moins de 24 h. Une requête `OptioVerify` en erreur est comptée dans `errors`, le reste du passage continue.
 

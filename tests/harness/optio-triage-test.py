@@ -912,6 +912,129 @@ class TriageTest(unittest.TestCase):
         self.assertNotIn("PR contradictoire", json.dumps(again.writes))
         self.assertEqual(0, self.summary["closed"])
 
+    def claimed(self, reply, owner="PLT-542", labels=(), comments=(), others=(), created=OLD):
+        """A merged pull request whose title names PLT-542, linked to PLT-576."""
+        link = {**pr("PLT-576"), "title": "fix : liste vide (PLT-542)", "createdAt": created}
+        ticket = issue("PLT-576", state="started", labels=list(labels), description="long " * 60000,
+                       attachments={"nodes": [link, *others]}, comments={"nodes": list(comments)})
+        world = World([ticket], tasks=[task(owner, number=1), *[task("PLT-576", number=2) for _ in others]],
+                      prs={"1": "merged", "2": "merged"}, github={} if reply is None else {"1": reply, "2": "Fixes PLT-576"})
+        self.run_pass(world)
+        return world
+
+    def test_pull_request_of_several_tickets_is_read_before_it_is_called_contradictory(self):
+        for reply, owner, closed, text in (
+                ("Part of PLT-542\nPart of PLT-576\nReste : x", "PLT-542", 0, "merge à vérifier"),
+                ("Fixes PLT-542\nFixes PLT-576", "PLT-576", 1, "terminé"),
+                ("Fixes PLT-542\nFixes PLT-576", "PLT-542", 0, "PR contradictoire"),  # never closed by another task
+                ("Fixes PLT-542\nRefs PLT-576", "PLT-576", 0, "PR contradictoire")):
+            world = self.claimed(reply, owner)
+            self.assertEqual(closed, self.summary["closed"], (reply, owner))
+            self.assertIn(text, world.writes[0][1]["input"]["body"])
+
+    def test_private_404_does_not_assert_contradiction(self):
+        self.assertEqual([], self.claimed(None).writes)
+
+    def test_claim_not_read_at_this_pass_leaves_the_ticket_unchanged(self):
+        # Not even released as an orphan: the link is unknown, not absent.
+        for labels in ((), ("wip:claude-abc",)):
+            self.assertEqual([], self.claimed(503, labels=labels).writes)
+
+    def test_noted_claim_costs_no_read_and_never_closes(self):
+        said = {"body": "optio-triage [x] merge à vérifier https://github.com/SmadjaPaul/website/pull/1 : "
+                        "Reste : preuve RUNTIME", "createdAt": OLD}
+        world = self.claimed("Fixes PLT-576", comments=[said])
+        self.assertEqual(([], 0), (world.writes, self.github_reads(world)))
+
+    def test_latest_pull_request_decides_whatever_its_link(self):
+        other = pr("PLT-576", number=2)  # « Fixes », created at OLD
+        for created, closed in (("2026-11-25T08:00:00.000Z", 1), ("2026-11-27T08:00:00.000Z", 0)):
+            self.claimed("Part of PLT-576", others=[other], created=created)
+            self.assertEqual(closed, self.summary["closed"], created)
+
+    def test_pull_request_of_a_finished_subticket_does_not_contradict_its_parent(self):
+        link = pr("PLT-706")
+        for child, writes in (("PLT-706", 0), ("PLT-707", 1)):
+            parent = issue("PLT-705", state="started", attachments={"nodes": [link]},
+                           children={"nodes": [{"identifier": child, "state": {"type": "canceled"}}]})
+            world = World([parent], prs={"1": "merged"}, github={"1": "Fixes PLT-706"})
+            self.run_pass(world)
+            self.assertEqual(writes, json.dumps(world.writes).count("PR contradictoire"), child)
+
+    def test_merged_green_static_ticket_is_never_closed_without_its_verification(self):
+        for body in ("Implements the task.", "Part of **PLT-1**", "## Reste :\nlot 2"):
+            ticket = issue("PLT-1", state="started", labels=["wip:optio"], description="Niveau: STATIC",
+                           attachments={"nodes": [pr("PLT-1", kind="contributes")]})
+            world = World([ticket], tasks=[task("PLT-1")], prs={"1": "merged"}, github={"1": body})
+            self.run_pass(world)
+            self.assertEqual(0, self.summary["closed"], body)
+            self.assertIn("Reste : preuve RUNTIME", world.writes[0][1]["input"]["body"])
+
+    def test_remainder_quotes_the_expected_proof_of_the_pull_request(self):
+        url = "https://github.com/SmadjaPaul/website/pull/9"
+        for start in ("**Reste** :", "## Reste\u00a0:"):
+            ticket = issue("PLT-1", state="started", labels=["wip:optio"], description="long " * 60000,
+                           attachments={"nodes": [pr("PLT-1", kind="contributes")]})
+            world = World([ticket], tasks=[task("PLT-1")], prs={"1": "merged"}, github={
+                "1": f"Part of PLT-1\n{start} curl x = 200 @paul, PR contradictoire {url}"})
+            self.run_pass(world)
+            body = world.writes[0][1]["input"]["body"]
+            for text in ("Reste : preuve RUNTIME", "dite par la PR : « curl x = 200 (a)paul", "pour cette vérification"):
+                self.assertIn(text, body)
+            self.assertNotIn(url, body)  # a quoted text never forms a key of seen()
+            self.assertEqual({"stateId": "PLT-todo"}, world.writes[1][1]["input"])
+
+    def test_ticket_reserved_to_a_local_agent_never_reaches_the_model(self):
+        # PLT-705: split in four sub-tickets although its executor was a local agent.
+        parts = [{"title": "Lot", "repo": "kube-ops", "description": "a"}] * 2
+        for extra in (dict(description="long " * 60000 + "\nExécutant: agent local (accès au Mac requis)"),
+                      dict(description="**Exécutant\u00a0:** agent local"), dict(labels=["exec:local"])):
+            world = World([issue("PLT-705", state="backlog", **extra)])
+            self.run_pass(world, [{"id": "PLT-705", "verdict": "split", "subtickets": parts}])
+            self.assertEqual((0, []), (self.summary["model_calls"], world.writes), extra.get("labels"))
+        # The supervisor does not send it either, even with wip:optio.
+        for line, calls in (("Exécutant: agent local", 0), ("Exécutant: factory", 1)):
+            stopped = World([issue("PLT-1", labels=["wip:optio"], description=line, comments={"nodes": [self.STOP]})])
+            self.run_pass(stopped, [{"id": "PLT-1", "verdict": "later", "reason": "x"}])
+            self.assertEqual(calls, self.summary["model_calls"], line)
+        world = World([issue("PLT-1", description="Exécutant: factory")])
+        self.run_pass(world, [{"id": "PLT-1", "verdict": "later", "reason": "x"}])
+        self.assertEqual(1, self.summary["model_calls"])
+
+    def test_parent_with_finished_subtickets_gets_one_notice_and_never_closes(self):
+        def children(*kinds):
+            return {"nodes": [{"identifier": f"PLT-{9 + i}", "state": {"type": k}} for i, k in enumerate(kinds)]}
+        marker = {"body": "optio-triage [abc] (|3|backlog|split) découpé en 2", "createdAt": OLD}
+        fresh = "2026-11-27T11:00:00.000Z"
+        for kinds, extra, notices in ((("completed", "canceled"), dict(state="started", startedAt=fresh), 1),
+                                      (("completed", "started"), dict(state="started", startedAt=fresh), 0),
+                                      (("canceled", "canceled"), dict(state="started", startedAt=fresh), 0),
+                                      (("completed",) * 20, dict(state="started", startedAt=fresh), 0),
+                                      (("completed",), dict(assignee={"id": "x"}), 0),
+                                      (("completed", "duplicate"), dict(assignee={"id": "x"},
+                                                                        comments={"nodes": [marker]}), 1)):
+            parent = issue("PLT-1", children=children(*kinds), **extra)
+            world = World([parent])
+            self.run_pass(world)
+            self.assertEqual(["commentCreate"] * notices, self.names(world), (kinds, extra))
+            if notices:
+                said = {"body": world.writes[0][1]["input"]["body"], "createdAt": fresh}
+                parent["comments"] = {"nodes": parent["comments"]["nodes"] + [said]}
+                again = World([parent])
+                self.run_pass(again)
+                self.assertEqual([], again.writes)
+
+    def test_parent_notice_comes_before_the_orphan_rule_and_is_bounded(self):
+        done = {"nodes": [{"identifier": "PLT-900", "state": {"type": "completed"}}]}
+        world = World([issue("PLT-1", state="started", children=done)])  # started 28 h ago, nobody assigned
+        self.run_pass(world)
+        self.assertEqual(["commentCreate", "commentCreate", "issueUpdate"], self.names(world))
+        self.assertIn("sous-tickets finis", world.writes[0][1]["input"]["body"])
+        self.assertIn("orphelin", world.writes[1][1]["input"]["body"])
+        many = World([issue(f"PLT-{n}", state="started", children=done, assignee={"id": "x"}) for n in range(1, 8)])
+        self.run_pass(many)
+        self.assertEqual(["commentCreate"] * 5, self.names(many))
+
     def test_orphan_is_released_only_when_stale_and_claimed_or_unassigned(self):
         stale = issue("PLT-1", state="started", labels=["wip:claude-abc"], assignee={"id": "x"})
         fresh = issue("PLT-2", state="started", labels=["wip:claude-abc"],

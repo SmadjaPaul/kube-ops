@@ -2277,6 +2277,68 @@ linear_verify_query='query OptioVerify {
   }
 }'
 
+# PLT-659 : un ticket annulé (ou doublon) arrête ses tâches encore actives. Sans cette lecture, seules
+# les tâches dont la PR est fermée étaient annulées ; PLT-706, sans PR enregistrée, a tourné 30 min de plus.
+# shellcheck disable=SC2016
+linear_canceled_query='query OptioCanceled($filter: IssueFilter) {
+  issues(filter: $filter, first: 30) { nodes { identifier canceledAt state { type } } }
+}'
+
+# Tâches « [PLT-n] … » du cluster ni finies ni en attente (PR ouverte, intervention), créées avant
+# l'annulation du ticket. Ticket Done, rouvert, sans date ou illisible : la tâche reste.
+plan_canceled_tickets() {
+  echo '[]' >"$work_dir/canceled-tickets.json"
+  jq --arg repo "$repo_url" "$JQ_COMMON"'
+    [.[] | select((idle | not) and (.runTarget // "") != "local" and ident != null)
+     | {id: (.id | tostring), name: .title, identifier: (ident | ascii_upcase),
+        prNumber: (.prNumber // null), createdAt: (.createdAt // "")}]' \
+    "$work_dir/tasks.json" >"$work_dir/active-ticket-tasks.json" || { errors=$((errors + 1)); return 0; }
+  # Bounded batches cover every active ticket; any unreadable batch leaves all tasks untouched.
+  local offset=0 count
+  count="$(jq '[.[].identifier] | unique | length' "$work_dir/active-ticket-tasks.json")"
+  [ "$count" -gt 0 ] || return 0
+  : >"$work_dir/canceled-answers.ndjson"
+  while [ "$offset" -lt "$count" ]; do
+    jq --arg q "$linear_canceled_query" --argjson offset "$offset" "$JQ_COMMON"'
+      ([.[].identifier] | unique | .[$offset:($offset + 30)]) as $ids
+      | {query: $q, variables: {filter: ($ids | issue_filter)}}' \
+      "$work_dir/active-ticket-tasks.json" >"$work_dir/canceled-request.json" || { errors=$((errors + 1)); return 0; }
+    linear_send "$work_dir/canceled-request.json" || return 0
+    jq -c '.data.issues.nodes // []' "$HTTP_BODY" >>"$work_dir/canceled-answers.ndjson" || { errors=$((errors + 1)); return 0; }
+    offset=$((offset + 30))
+  done
+  jq -s 'add // []' "$work_dir/canceled-answers.ndjson" >"$work_dir/canceled-answers.json" || { errors=$((errors + 1)); return 0; }
+  jq --slurpfile answer "$work_dir/canceled-answers.json" --arg repo "$repo_url" "$JQ_COMMON"'
+    [.[] | . as $t
+     | ([$answer[0][] | select(.identifier == $t.identifier)] | .[0]) as $i
+     | select($i != null and (($i.state.type // "") | IN("canceled", "duplicate")))
+     | (($i.canceledAt // "") | epoch) as $end
+     | ($t.createdAt | epoch) as $start
+     | select($end != null and $start != null and $start < $end)
+     | {id, name, prNumber, identifier, createdAt, reason: ("ticket " + $t.identifier + " annulé")}]' \
+    <"$work_dir/active-ticket-tasks.json" >"$work_dir/canceled-tickets.tmp" || { errors=$((errors + 1)); return 0; }
+  mv "$work_dir/canceled-tickets.tmp" "$work_dir/canceled-tickets.json"
+}
+
+# Une annulation décidée sur le snapshot n'est valide que si le ticket est toujours annulé.
+# Échec réseau / réponse invalide : pas d'annulation ; linear_send compte déjà l'erreur.
+canceled_ticket_still_valid() {
+  local entry=$1 identifier created
+  identifier="$(jq -r '.identifier' <<<"$entry")"
+  created="$(jq -r '.createdAt' <<<"$entry")"
+  jq -n --arg q "$linear_canceled_query" --arg id "$identifier" "$JQ_COMMON"'
+    {query: $q, variables: {filter: ([$id] | issue_filter)}}' >"$work_dir/canceled-recheck.json" || return 1
+  linear_send "$work_dir/canceled-recheck.json" || return 1
+  jq -e --arg id "$identifier" --arg created "$created" "$JQ_COMMON"'
+    ($created | epoch) as $start
+    | any((.data.issues.nodes // [])[];
+        . as $ticket
+        | (($ticket.canceledAt // "") | epoch) as $end
+        | $ticket.identifier == $id
+          and (($ticket.state.type // "") | IN("canceled", "duplicate"))
+          and $start != null and $end != null and $start < $end)' "$HTTP_BODY" >/dev/null
+}
+
 fetch_verify_issues() {
   echo '[]' >"$work_dir/verify-issues.json"
   echo '[]' >"$work_dir/verify-notices.json"
@@ -2291,7 +2353,7 @@ build_verify_candidates() {
   jq -c -n --slurpfile issues "$work_dir/verify-issues.json" --slurpfile tasks "$work_dir/tasks.json" \
     --arg repo "$repo_url" --arg suffix "$VERIFY_SUFFIX" --arg reste "$VERIFY_REMAINDER" \
     --argjson recent "$VERIFY_RECENT" --argjson max "$MAX_VERIFY_TASKS" \
-    --argjson cap "$MAX_VERIFY_CANDIDATES" "$JQ_COMMON"'
+    --argjson cap "$MAX_VERIFY_CANDIDATES" --arg repos "$configured_repos" "$JQ_COMMON"'
     ($tasks[0]) as $T
     | [$issues[0][]
        | . as $i
@@ -2320,15 +2382,33 @@ build_verify_candidates() {
           | max // 0) as $wait
        | ([($i.comments.nodes // [])[] | select((.body // "") | contains($reste))
            | (.createdAt // "") | epoch | select(. != null)] | max) as $since
+       # PLT-659 : deux verdicts sans accès depuis le dernier reste noté par le triage : voie locale. Un
+       # seul laisse une tentative (après 24 h) ; un nouveau reste rouvre la voie.
+       | select(([($i.comments.nodes // [])[]
+                  | select((.body // "") | test("^optio-dispatch, preuve RUNTIME [^ ]+ : Vérificateur sans accès"))
+                  | (.createdAt // "") | epoch | select(. == null or $since == null or . >= $since)] | length) < 2)
        | (if ($criterion | test("(exige|depuis|sur) (le|un) Mac([^A-Za-z]|$)"; "i")) then "exige le Mac"
           elif $wait == 0 or ($since != null and now - $since >= $wait) then null
           else "délai non échu" end) as $held
+       # PLT-659 : un critère de niveau STATIC ou CI (seul sur sa ligne) se lit dans la PR ; la tâche tourne
+       # dans le dépôt de la PR, car un pod de kube-ops ne lit pas un autre dépôt privé (PLT-669).
+       | ([$criterion | gsub("[\u00a0\u202f]"; " ") | split("\n")[] | match("^[ \t>*-]*niveau[ \t*]*:(.*)$"; "i") | .captures[0].string
+           | gsub("[ \t\r.*`]"; "") | ascii_upcase] | unique) as $levels
+       | (($levels | length) == 1 and ($levels[0] | IN("STATIC", "CI"))
+          and ($criterion | test("RUNTIME"; "i") | not)) as $static
+       | ($pr | sub("/pull/[0-9]+$"; "")) as $pr_url
+       | ($pr_url | split("/") | last | ascii_downcase) as $pr_name
+       | ($static and (($pr_url | norm | sub("/[^/]+$"; "")) == ($repo | norm | sub("/[^/]+$"; "")))
+          and ($pr_url | norm) != ($repo | norm)
+          and (($repos | ascii_downcase | split(",") | index($pr_name)) != null)) as $foreign
        | {held: $held, noted: any(($i.comments.nodes // [])[]; (.body // "")
             | contains("optio-dispatch, preuve RUNTIME : pas de tâche (" + ($held // "") + ")")),
           identifier: $i.identifier, issueId: $i.id, title: ($i.title // ""),
           description: ($i.description // ""), url: ($i.url // ""), prUrl: $pr,
           name: (if ($mine | length) == 0 then $name else $name + " " + (($mine | length) + 1 | tostring) end),
-          repo: "kube-ops", repoUrl: $repo, main: true, model: "text/strong"}]
+          repo: (if $foreign then $pr_name else "kube-ops" end),
+          repoUrl: (if $foreign then ($pr_url | norm) else $repo end),
+          main: ($foreign | not), model: "text/strong"}]
     | . as $all
     | {candidates: ([$all[] | select(.held == null) | del(.held, .noted)] | .[0:$cap]),
        notices: [$all[] | select(.held != null and (.noted | not))
@@ -2357,7 +2437,7 @@ read_verdict() {
           | split("\n")[]
           | select(contains("OPTIO_VERIF="))
           | (sub("^.*OPTIO_VERIF="; "") | fromjson?)
-          | select(type == "object" and ((.verdict // "") | IN("proven", "not_proven", "needs_operator")))
+          | select(type == "object" and ((.verdict // "") | IN("proven", "not_proven", "no_access", "needs_operator")))
           | {verdict, comment: ((.comment // "") | tostring | gsub("[\r\n]+"; " ") | .[0:1500])}]
          | last' "$HTTP_BODY" >"$work_dir/verdict.json" 2>/dev/null || echo 'null' >"$work_dir/verdict.json"
 }
@@ -2409,6 +2489,8 @@ plan_verdicts() {
                        + (if $done then " Ticket passé à Done." else " Ticket laissé ouvert : état Done introuvable." end)
                      elif $v.verdict == "needs_operator" then "Preuve RUNTIME non faite, geste humain requis : " + $v.comment
                        + (if $flag then " Label Needs-operator posé." else "" end)
+                     elif $v.verdict == "no_access" then "Vérificateur sans accès, preuve ni faite ni réfutée : " + $v.comment
+                       + " Aucun label posé. Au second verdict de ce type, plus de tâche : mesure à faire sur la voie locale."
                      else "Preuve RUNTIME non faite : " + $v.comment end))}' \
         >>"$work_dir/verdicts.ndjson"
     elif [ "$(jq -r '.state' <<<"$entry")" = needs_attention ]; then
@@ -2715,7 +2797,7 @@ def sha8($s):
     | (open_pr($P; $n)) as $p
     | select($p == null)
     | {id: (.id | tostring), name: ($w.title // ""), prNumber: $n,
-       reason: "PR fermée ou mergée"}]) as $cancels
+       reason: "PR fermée ou mergée"}] + $canceled_tickets[0]) as $cancels
 # Optio ne sort jamais seul une tâche de « needs_attention ». Trois cas sont
 # sans objet : une revue, correction ou reprise de PR terminée (elle n'ouvre
 # jamais de PR) et une tâche de ce dépôt dont la PR est fermée ou mergée. Les
@@ -2780,6 +2862,7 @@ JQ
     --slurpfile verify_notices "$work_dir/verify-notices.json" \
     --slurpfile verdicts "$work_dir/verdicts.json" \
     --slurpfile closed_foreign "$work_dir/closed-foreign.json" \
+    --slurpfile canceled_tickets "$work_dir/canceled-tickets.json" \
     --argjson resume_places "$resume_places" \
     --argjson free "$free_places" \
     --argjson review_retries "$review_retries" \
@@ -2883,7 +2966,11 @@ plan_count_all() {
 
 remove_from_plan() {
   local section=$1 name=$2
-  jq --arg s "$section" --arg n "$name" '.[$s] |= map(select(.name != $n))' \
+  # A task title is not bounded to Linux's per-argument limit (128 KiB). Keep
+  # it in a temporary file instead of passing it to jq as --arg.
+  printf '%s' "$name" >"$work_dir/remove-plan-name"
+  jq --arg s "$section" --rawfile n "$work_dir/remove-plan-name" \
+    '.[$s] |= map(select(.name != $n))' \
     "$work_dir/plan.json" >"$work_dir/plan.tmp"
   mv "$work_dir/plan.tmp" "$work_dir/plan.json"
 }
@@ -2904,7 +2991,11 @@ drop_no_merge_reviews() {
 }
 
 add_skip() {
-  jq --arg id "$1" --arg reason "$2" \
+  # Keep potentially long ticket/work names out of argv (Linux caps one arg
+  # at 128 KiB). jq reads them through temporary files instead.
+  printf '%s' "$1" >"$work_dir/add-skip-id"
+  printf '%s' "$2" >"$work_dir/add-skip-reason"
+  jq --rawfile id "$work_dir/add-skip-id" --rawfile reason "$work_dir/add-skip-reason" \
     '.skipped += [{id: $id, reason: $reason}]' \
     "$work_dir/plan.json" >"$work_dir/plan.tmp"
   mv "$work_dir/plan.tmp" "$work_dir/plan.json"
@@ -3279,6 +3370,12 @@ apply_plan() {
         continue
       fi
     fi
+    if [ "$(jq -r '.identifier // ""' <<<"$entry")" != "" ] && ! canceled_ticket_still_valid "$entry"; then
+      name="$(jq -r '.name' <<<"$entry")"
+      remove_from_plan cancellations "$name"
+      add_skip "$name" "ticket rouvert ou illisible avant annulation"
+      continue
+    fi
     if ! post_action cancel "$id"; then continue; fi
     cancelled=$((cancelled + 1))
   done <"$work_dir/apply-cancellations.ndjson"
@@ -3633,6 +3730,7 @@ main() {
   plan_followups
   plan_stale_notices
   plan_verifications
+  plan_canceled_tickets
   collect_closed_foreign
   if ! build_plan; then
     emit_output
