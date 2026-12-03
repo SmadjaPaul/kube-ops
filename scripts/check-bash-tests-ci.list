@@ -12,6 +12,7 @@ tests/harness/optio-pi-release-test.sh
 tests/harness/optio-pr-gate-test.sh
 tests/harness/optio-pr-scope-check-test.sh
 tests/harness/optio-select-actions-test.sh
+tests/harness/optio-ticket-quality-audit-test.sh
 tests/harness/optio-triage-test.sh
 # PLT-658 : le jeton de tache (.optio-run-token) doit rester hors du depot et
 # la consigne de tache doit en interdire l'usage : la CI joue ce contrat.
