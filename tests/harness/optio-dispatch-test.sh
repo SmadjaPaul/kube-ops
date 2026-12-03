@@ -1112,6 +1112,24 @@ grep -Fq 'Pi runtime evidence is malformed or stale for agent-harness; admission
   fail "reason=stale_evidence_not_reported"
 cases=$((cases + 1))
 
+# Une observation malformée n'entre jamais dans le contrat d'admission.
+for malformed_evidence in '42' '["invalid"]' 'true' '{"agent-harness":{"optio":"0.26.9","task":42}}'; do
+  pi_release_fixture agent-harness | jq --argjson malformed "$malformed_evidence" '
+    .pi.evidence = $malformed
+    | if (.pi.evidence | type) == "object" then .pi.evidence["agent-harness"].image = .pi.image else . end
+  ' >"$dir/release.json"
+  reset_creations "$dir"
+  OPTIO_PI_CREDENTIAL_ID=00000000-0000-4000-8000-000000000002 \
+    run_dispatch "$dir" --apply --pi-release "$dir/release.json"
+  expect_rc "$dir" 0 pi-malformed-evidence-observability
+  expect_counter "$dir" created 1 pi-malformed-evidence-observability
+  jq -e '.agentType == "pi" and .autoMerge == false' <<<"$(body_of "$dir" "/api/tasks")" >/dev/null ||
+    fail "reason=malformed_observability_gated_pi"
+  grep -Fq 'Pi runtime evidence is malformed or stale for agent-harness; admission unchanged' "$dir/err" ||
+    fail "reason=malformed_evidence_not_reported"
+  cases=$((cases + 1))
+done
+
 # Admission vide : aucune tâche Pi, aucun échec de dispatch.
 dir="$(setup_case pi-admit-empty linear-one-ticket.json optio-tasks-empty.json github-pulls-empty.json)"
 set_repo "$dir" agent-harness

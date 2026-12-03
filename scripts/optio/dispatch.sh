@@ -384,7 +384,6 @@ load_pi_release() {
        and (.pi.image | pin)
        and (.pi.bundles | type) == "object"
        and (.pi.admit | type) == "array"
-       and ((.pi.evidence // {}) | type) == "object"
        and all(.pi.admit[]; repo_name)
        and ([.pi.admit[] | ascii_downcase] | length == (unique | length)))
     | [.pi.admit[] | ascii_downcase] as $admit
@@ -403,7 +402,7 @@ load_pi_release() {
         admit: $admit,
         roles: ((.pi.roles // []) | if type == "array" then map(select(type == "string"))
                 elif type == "object" then keys else [] end),
-        evidencePresent: ((.pi.evidence // {}) | length > 0),
+        evidencePresent: (.pi.evidence != null and .pi.evidence != {}),
         proofs: ((.pi.evidence // {}) as $ev
           | (if ($ev | type) == "object" and ($ev | has("task")) then
               (if ($repos | length) == 1 then {($repos[0].name | ascii_downcase): $ev} else {} end)
@@ -411,7 +410,7 @@ load_pi_release() {
             else {} end) as $by
           | $repos | map((.name | ascii_downcase) as $n | ($by[$n] // {}) as $p
             | {key: $n, value: (if ($p | type) == "object" and $p.optio == "0.26.9"
-                and $p.image == $release.pi.image and (($p.task // "") | test($uuid))
+                and $p.image == $release.pi.image and ($p.task | type == "string" and test($uuid))
               then $p.task else "" end)}) | from_entries)
       }
   ' "$pi_release" 2>/dev/null)"; then
