@@ -18,7 +18,7 @@ bash scripts/doppler-safe.sh has APP_MINIFLUX_OIDC_CLIENT_SECRET -p cluster -c p
 
 Si une clé manque, créer le client secret dans le gestionnaire de secrets propriétaire, puis écrire les deux valeurs par le canal sûr Doppler. L'identifiant doit être `miniflux`; ne jamais passer une valeur dans un argument, une PR, un commentaire ou une sortie de terminal. Ne pas appliquer de blueprint avant que les deux ExternalSecrets soient `SecretSynced`.
 
-Ouvrir [Authentik](https://auth.smadja.dev/if/admin/), aller à **Personnalisation → Plans**, appliquer **Apps - Miniflux**, puis vérifier dans Applications / Providers le client, le callback strict `https://rss.smadja.dev/oauth2/oidc/callback` et les liaisons de groupes `family` et `authentik-admins`.
+Ouvrir [Authentik](https://auth.smadja.dev/if/admin/), aller à **Personnalisation → Plans**, créer manuellement une instance depuis **Apps - Miniflux**, puis appliquer cette instance. Le blueprint porte `instantiate: false` pour que sa découverte ne crée pas automatiquement le client. Vérifier ensuite dans Applications / Providers le client, le callback strict `https://rss.smadja.dev/oauth2/oidc/callback` et les liaisons de groupes `family` et `authentik-admins`.
 
 ## Vérification après activation
 

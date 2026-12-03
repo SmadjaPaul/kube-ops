@@ -80,6 +80,15 @@ jobs:
       - name: Validate Renovate configuration syntax
         run: python3 -m json.tool renovate.json > /dev/null
 
+      # These offline contract checks parse YAML with PyYAML. Keep the
+      # dependency explicit in CI instead of silently passing on developer envs.
+      - name: Install pinned PyYAML for contract checks
+        run: |
+          python3 -m venv /tmp/kube-ops-contract-venv
+          /tmp/kube-ops-contract-venv/bin/python -m pip install --disable-pip-version-check PyYAML==6.0.3
+          echo "/tmp/kube-ops-contract-venv/bin" >> "$GITHUB_PATH"
+          /tmp/kube-ops-contract-venv/bin/python -c 'import yaml; print("PyYAML=" + yaml.__version__)'
+
       - name: Select V1 render scope
         id: scope
         env:
