@@ -43,6 +43,9 @@ global:
     - secretRef:
         name: authentik-blueprint-oidc-existing
     - secretRef:
+        name: authentik-blueprint-miniflux
+        optional: true
+    - secretRef:
         name: authentik-blueprint-mealie
     - secretRef:
         name: authentik-blueprint-vikunja
@@ -249,7 +252,7 @@ server:
 worker:
   enabled: true
   deploymentAnnotations:
-    secret.reloader.stakater.com/reload: "authentik-blueprint-core-secrets,authentik-blueprint-oidc-existing,authentik-blueprint-mealie,authentik-blueprint-vikunja,authentik-blueprint-paperless,authentik-blueprint-ntfy,authentik-blueprint-romm,authentik-blueprint-sure,authentik-blueprint-matrix-mas-oidc,authentik-blueprint-aiostreams-oidc,oidc-rustical-pilot,authentik-blueprint-polyfin,authentik-blueprint-bookorbit,authentik-blueprint-sparkyfitness,authentik-blueprint-optio,authentik-blueprint-backstage,oidc-lasuite--docs,oidc-lasuite--drive,authentik-blueprint-librechat"
+    secret.reloader.stakater.com/reload: "authentik-blueprint-core-secrets,authentik-blueprint-oidc-existing,authentik-blueprint-miniflux,authentik-blueprint-mealie,authentik-blueprint-vikunja,authentik-blueprint-paperless,authentik-blueprint-ntfy,authentik-blueprint-romm,authentik-blueprint-sure,authentik-blueprint-matrix-mas-oidc,authentik-blueprint-aiostreams-oidc,oidc-rustical-pilot,authentik-blueprint-polyfin,authentik-blueprint-bookorbit,authentik-blueprint-sparkyfitness,authentik-blueprint-optio,authentik-blueprint-backstage,oidc-lasuite--docs,oidc-lasuite--drive,authentik-blueprint-librechat"
     configmap.reloader.stakater.com/auto: "true"
   # Force one desired-state rollout so the already-merged blueprint reload
   # wiring is applied to the existing worker pod. Subsequent ConfigMap changes

@@ -117,6 +117,8 @@ tests/harness/qbittorrent-mam-contract-test.sh
 # la liveness et le startup) est joue par la CI : un retour en arriere vers la racine /
 # fait vire la CI au rouge.
 tests/harness/miniflux-probe-test.sh
+# PRD-151 : contrat du blueprint OIDC Miniflux, Secret ESO isolé et non-régression des clients existants.
+tests/harness/miniflux-authentik-blueprint-contract-test.sh
 
 # PLT-714 : contrat de qualification QM ; la CI le joue desormais pour qu'une revision
 # de la version amont ou une annonce de deploiement non execute fasse vire la CI au rouge.
