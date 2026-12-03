@@ -61,3 +61,12 @@ Le bilan hebdomadaire (`bash scripts/optio/factory-report.sh --weekly`, voir
 y apparaît en cause `quota`, un budget de requêtes épuisé en cause `budget de requêtes`, avec le nombre de
 tâches et de tickets touchés. Une cause récurrente donne un seul ticket à ouvrir, que la fiche de capacité
 suit d'une semaine à l'autre.
+
+## Audit statique des tickets candidats (PLT-722)
+
+`scripts/optio/ticket-quality-audit.py` relit un export de tickets et signale les défauts de préparation
+(dépôt absent, ambigu ou non admis ; preuve de fin non définie ; dépendance sans état connu, y compris
+archivée ; verrou incohérent ; périmètre réparti en sous-tickets). Les constats sont des recommandations :
+ni label, ni clôture, ni appel de modèle. Preuve STATIC : sortie JSON déterministe du script sur une
+fixture synthétique (`tests/harness/optio-ticket-quality-audit-test.sh`) ; le contrat d'entrée réutilisable
+est décrit dans l'en-tête du script.
