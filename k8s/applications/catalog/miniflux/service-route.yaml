@@ -1,0 +1,21 @@
+apiVersion: v1
+kind: Service
+metadata: { name: miniflux, namespace: miniflux }
+spec:
+  selector: { app.kubernetes.io/name: miniflux }
+  ports:
+    - { name: http, port: 80, targetPort: http }
+---
+# PRD-152 : application privee, route sur la Gateway interne (LAN) UNIQUEMENT.
+# Aucune parentRef external : rss.smadja.dev ne doit jamais etre expose publiquement.
+# Le certificat *.smadja.dev de la Gateway interne couvre le hostname.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: { name: miniflux, namespace: miniflux }
+spec:
+  parentRefs:
+    - { name: internal, namespace: gateway }
+  hostnames: [rss.smadja.dev]
+  rules:
+    - backendRefs:
+        - { name: miniflux, port: 80 }
