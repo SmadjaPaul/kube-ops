@@ -64,3 +64,7 @@ de l'index>` dans son `runner-application.yaml` (ou `values.yaml` sur OKE).
   python3 drift.py --local .
   ```
 - Les dépôts privés exigent le secret `ARC_DRIFT_TOKEN` (lecture de contenu) ; sans lui seuls les dépôts publics sont lus et rien n'est retiré. Les PR ouvertes avec `GITHUB_TOKEN` ne lancent pas la CI : fermer/rouvrir ou utiliser ce jeton.
+
+### Publication de la dérive (PLT-727, D3)
+
+Le calcul de drift ne reçoit aucune clé de publication. Il conserve le patch et la liste des chemins dans un artifact de l'exécution. Le job `publish` tourne seulement sur `SmadjaPaul/kube-ops`, branche `main`, dans l'environnement GitHub `arc-drift-publisher`. Il vérifie la tête et restaure le patch borné avant la génération du jeton. Si main avance, garder l'artefact sans publication. Créer l'environnement avec restriction de déploiement à main uniquement, sans secret de publication au niveau dépôt. GitHub App dédiée installée uniquement sur kube-ops, Metadata read, Contents write, Pull requests write ; variable `ARC_DRIFT_PUBLISHER_APP_ID` et secret `ARC_DRIFT_PUBLISHER_PRIVATE_KEY` de cet environnement. Protéger main côté serveur contre le push et le merge du publisher (les permissions App seules ne le garantissent pas). Sans App, le mode artifact-only reste utilisable. Ne pas configurer le secret tant que la protection serveur n'est pas prouvée. Aucun auto-merge ni approbation.
