@@ -183,3 +183,8 @@ tests/harness/matrix-usage-report-test.sh
 # PRD-52 : le rendu Kustomize E2E reste isolé des namespaces, routes, clusters et buckets de production.
 tests/harness/lasuite-e2e-contract-test.sh
 tests/harness/lasuite-e2e-contract-test.sh
+
+# PLT-737 : le plan de retrait réversible d'Invoice Ninja couvre chaque dépendant
+# GitOps hors arbre de l'application, l'empreinte de ressources annoncée et le
+# rollback de chaque phase ; la porte locale le joue comme la CI.
+tests/harness/invoice-ninja-retirement-plan-test.sh
