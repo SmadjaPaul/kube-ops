@@ -2,11 +2,11 @@
 # PLT-737 : contrat du plan de retrait réversible d'Invoice Ninja.
 #
 # Le plan documente l'inventaire (GitOps, MCP, integrations, acces, sauvegardes,
-# conservation) et le retrait par phases avec rollback. Ce contrat garde le plan
-# aligne sur le depot : chaque dependant GitOps hors arbre de l'application doit
-# etre couvert par une phase, l'empreinte annoncee doit correspondre aux
-# manifestes reellement rendus, et le plan ne doit porter ni donnee personnelle
-# ni valeur de secret. Statique : aucun reseau, aucun cluster, aucune ecriture
+# conservation) et le retrait par phases avec rollback. Ce contrat garde le
+# plan aligne sur le depot : chaque dependant hors arbre porte une phase,
+# l'empreinte annoncee vaut celle des manifestes listes par le kustomization,
+# chaque phase a son rollback, et le plan ne porte ni donnee personnelle ni
+# valeur de secret. Statique : aucun reseau, aucun cluster, aucune ecriture
 # dans le depot.
 set -euo pipefail
 
@@ -17,26 +17,42 @@ app="k8s/applications/business/invoice-ninja"
 
 fail() { echo "INVOICE_NINJA_PLAN=FAIL $*" >&2; exit 1; }
 
+# section <numero> : le corps de la section "## <numero>. ..." du plan.
+section() {
+  awk -v marker="## $1." '
+    index($0, marker) == 1 { keep = 1; next }
+    /^## / { keep = 0 }
+    keep
+  ' "$plan"
+}
+
 [[ -s "$plan" ]] || fail "reason=missing_plan path=$plan"
 
 # --- 1. le plan couvre chaque dependant GitOps hors arbre de l'application ----
-mapfile -t dependents < <(grep -rl "invoice-ninja" k8s/ | grep -v "^$app/" | sort)
-((${#dependents[@]} > 0)) || fail "reason=no_dependents_found"
+# Racines couvertes : etat desired, contrat de rendu du depot, ratchet Kyverno,
+# image dormante et documentation utilisateur. L'inscription du plan dans la
+# liste des tests n'est pas un dependant.
+mapfile -t dependents < <(
+  grep -rl -e "invoice-ninja" -e "facture.smadja.dev" \
+    k8s/ scripts/ policy/ images/ website/docs/ 2>/dev/null |
+    grep -v "^$app/" |
+    grep -v "^scripts/check-bash-tests" |
+    sort
+)
+((${#dependents[@]} >= 20)) || fail "reason=dependents_scan_too_small count=${#dependents[@]}"
+inventory="$(section 2)"
+[[ -n "$inventory" ]] || fail "reason=no_dependents_section"
 for dep in "${dependents[@]}"; do
-  grep -Fq -- "$dep" "$plan" || fail "reason=uncovered_dependent path=$dep"
-  row="$(grep -F -- "$dep" "$plan" | head -1)"
-  grep -Eq '\bP[0-9]\b' <<<"$row" || fail "reason=dependent_without_phase path=$dep"
+  row="$(grep -F -- "| \`$dep\`" <<<"$inventory" | head -1)"
+  [[ -n "$row" ]] || fail "reason=uncovered_dependent path=$dep"
+  grep -Eq '\bP[0-6]\b' <<<"$row" || fail "reason=dependent_without_phase path=$dep"
 done
 
-# --- 2. l'empreinte annoncee vaut l'empreinte des manifestes rendus ---------
+# --- 2. l'empreinte annoncee vaut l'empreinte des manifestes listes ---------
 footprint="$(python3 - "$app" <<'PY'
-import os
-import sys
-
-import yaml
+import os, sys, yaml
 
 APP = sys.argv[1]
-
 
 def cpu(value):
     if value is None:
@@ -44,8 +60,7 @@ def cpu(value):
     text = str(value)
     return int(text[:-1]) if text.endswith("m") else int(float(text) * 1000)
 
-
-def mem_mib(value):
+def mem(value):
     if value is None:
         return 0
     text = str(value)
@@ -57,15 +72,9 @@ def mem_mib(value):
         return int(text[:-2]) // 1024
     return int(text) // (1024 * 1024)
 
-
-def size_gib(value):
+def gib(value):
     text = str(value)
-    if text.endswith("Gi"):
-        return int(text[:-2])
-    if text.endswith("Ti"):
-        return int(text[:-2]) * 1024
-    raise SystemExit(f"unsupported storage size: {text}")
-
+    return int(text[:-2]) if text.endswith("Gi") else int(text[:-2]) * 1024
 
 kustomization = yaml.safe_load(open(os.path.join(APP, "kustomization.yaml")))
 cpu_requests = cpu_limits = mem_requests = mem_limits = 0
@@ -82,13 +91,13 @@ for name in kustomization.get("resources", []):
                 limits = resources.get("limits", {})
                 cpu_requests += cpu(requests.get("cpu"))
                 cpu_limits += cpu(limits.get("cpu"))
-                mem_requests += mem_mib(requests.get("memory"))
-                mem_limits += mem_mib(limits.get("memory"))
+                mem_requests += mem(requests.get("memory"))
+                mem_limits += mem(limits.get("memory"))
         if kind == "PersistentVolumeClaim":
-            volumes.append(size_gib(document["spec"]["resources"]["requests"]["storage"]))
+            volumes.append(gib(document["spec"]["resources"]["requests"]["storage"]))
         if kind == "StatefulSet":
             for template in document["spec"].get("volumeClaimTemplates", []):
-                volumes.append(size_gib(template["spec"]["resources"]["requests"]["storage"]))
+                volumes.append(gib(template["spec"]["resources"]["requests"]["storage"]))
 
 print(
     "INVOICE_NINJA_FOOTPRINT"
@@ -100,31 +109,42 @@ PY
 )"
 grep -Fq -- "$footprint" "$plan" || fail "reason=footprint_mismatch expected=$footprint"
 
-# --- 3. chaque phase a un rollback explicite -------------------------------
-rollback_section="$(awk '/^## /{keep=($0 ~ /[Rr]ollback/)} keep' "$plan")"
+# --- 3. chaque phase a une ligne de tableau et un rollback explicite ---------
+phases="$(section 6)"
+[[ -n "$phases" ]] || fail "reason=no_phases_section"
+for phase in P0 P1 P2 P3 P4 P5 P6; do
+  grep -Eq "^\| $phase \|" <<<"$phases" || fail "reason=missing_phase_row phase=$phase"
+done
+rollback_section="$(section 7)"
 [[ -n "$rollback_section" ]] || fail "reason=no_rollback_section"
 for phase in P0 P1 P2 P3 P4 P5 P6; do
-  grep -Eq "\b$phase\b" <<<"$rollback_section" || fail "reason=phase_without_rollback phase=$phase"
+  grep -Eq "^- $phase —" <<<"$rollback_section" || fail "reason=phase_without_rollback phase=$phase"
 done
 
-# --- 4. les ressources mesurees restent NOT_PROVEN sans acces cluster ------
-resources_section="$(awk '/^## /{keep=($0 ~ /Ressources lib/)} keep' "$plan")"
+# --- 4. le gel des ecritures ne passe pas par un scale-down -----------------
+# Le drill PLT-692 exige un pod app.kubernetes.io/name=invoice-ninja sur le
+# noeud (podAffinity obligatoire) et le dump 04:15 exige MySQL vivant.
+p3_row="$(grep -E '^\| P3 ' <<<"$phases" | head -1)"
+if grep -Fq "replicas: 0" <<<"$p3_row"; then
+  fail "reason=p3_scales_down_the_application"
+fi
+
+# --- 5. les ressources mesurees restent NOT_PROVEN sans acces cluster ------
+resources_section="$(section 8)"
 [[ -n "$resources_section" ]] || fail "reason=no_resources_section"
 grep -Fq "NOT_PROVEN" <<<"$resources_section" || fail "reason=resources_runtime_not_qualified"
+grep -Fq "preserveResourcesOnDeletion" <<<"$resources_section" ||
+  fail "reason=resources_release_without_preservation_fact"
 
-# --- 5. le plan cite les preuves exigees ------------------------------------
-grep -Fq "NOT_PROVEN" "$plan" || fail "reason=no_not_proven_statement"
-grep -Fq "PLT-692" "$plan" || fail "reason=no_plt692_reference"
-grep -Fq "invoice-ninja-mysql-restore-drill" "$plan" || fail "reason=no_drill_reference"
-grep -Fq "invoice-ninja-mcp" "$plan" || fail "reason=no_mcp_reference"
-grep -Fq "apps-retired.yaml" "$plan" || fail "reason=no_apps_retired_reference"
-grep -Fq "authentik-objects.inventory.tsv" "$plan" || fail "reason=no_inventory_reference"
-grep -Fq "sha256" "$plan" || fail "reason=no_export_checksum"
+# --- 6. le plan cite les preuves exigees ------------------------------------
+for needle in NOT_PROVEN PLT-692 invoice-ninja-mysql-restore-drill invoice-ninja-mcp \
+  apps-retired.yaml authentik-objects.inventory.tsv cluster/prd sha256 scripts/kubectl-ro.sh; do
+  grep -Fq "$needle" "$plan" || fail "reason=missing_evidence_reference needle=$needle"
+done
 grep -Eqi "conservation" "$plan" || fail "reason=no_retention_constraint"
-grep -Fq "scripts/kubectl-ro.sh" "$plan" || fail "reason=no_read_path"
 grep -Eqi "lecture seule" "$plan" || fail "reason=not_read_only"
 
-# --- 6. aucune lecture interdite, aucune donnee personnelle, aucun secret ----
+# --- 7. aucune lecture interdite, aucune donnee personnelle, aucun secret ----
 if grep -Eq 'kubectl (get|describe) secret|--insecure-skip-tls-verify|kubectl -v=[0-9]' "$plan"; then
   fail "reason=forbidden_read_path"
 fi
@@ -135,8 +155,8 @@ if grep -Eq '[A-Za-z0-9+=]{40,}' "$plan"; then
   fail "reason=long_blob_in_plan"
 fi
 
-# --- 7. le MCP reste dormant tant qu'aucun consommateur n'est qualifie ------
-if grep -q "mcp.yaml" "$app/kustomization.yaml"; then
+# --- 8. le MCP reste dormant tant qu'aucun consommateur n'est qualifie ------
+if grep -Eq '^[[:space:]]*-[[:space:]]+mcp[^[:space:]]*\.ya?ml' "$app/kustomization.yaml"; then
   fail "reason=mcp_rendered_without_reviewed_consumer"
 fi
 
