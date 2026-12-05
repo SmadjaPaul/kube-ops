@@ -143,6 +143,5 @@ tests/harness/rhdh-observability-contract-test.sh
 # compteurs ; la CI le joue pour le prouver.
 tests/harness/matrix-usage-report-test.sh
 
-# PLT-737 : le plan de retrait réversible d'Invoice Ninja reste aligné sur le
-# dépôt (dépendants GitOps, empreinte, rollback) ; la CI le joue pour le prouver.
+# PLT-737 : le plan de retrait reste aligné sur le dépôt (dépendants, empreinte, rollback).
 tests/harness/invoice-ninja-retirement-plan-test.sh

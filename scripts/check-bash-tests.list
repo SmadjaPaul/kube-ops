@@ -188,7 +188,5 @@ tests/harness/matrix-usage-report-test.sh
 tests/harness/lasuite-e2e-contract-test.sh
 tests/harness/lasuite-e2e-contract-test.sh
 
-# PLT-737 : le plan de retrait réversible d'Invoice Ninja couvre chaque dépendant
-# GitOps hors arbre de l'application, l'empreinte de ressources annoncée et le
-# rollback de chaque phase ; la porte locale le joue comme la CI.
+# PLT-737 : le plan de retrait couvre chaque dépendant, l'empreinte et le rollback des phases.
 tests/harness/invoice-ninja-retirement-plan-test.sh

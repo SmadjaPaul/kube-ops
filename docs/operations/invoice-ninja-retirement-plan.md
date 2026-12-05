@@ -1,220 +1,196 @@
 # Invoice Ninja — inventaire d'usage et plan de retrait réversible (PLT-737)
 
-Invoice Ninja n'est plus un prérequis du formulaire Studio ni de la cible
-freelance : c'est un **candidat au retrait**, pas une décision de suppression.
-Ce lot est un inventaire en lecture seule et un plan réversible : aucune
-suppression, aucun `scale-down`, aucun secret lu, aucune modification de l'état
-desired. Preuve : `STATIC` (Git). Statuts : `PASS`, `FAIL`, `BLOCKED`,
-`NOT_TESTED`, `NOT_PROVEN`.
+Invoice Ninja n'est plus un prérequis du formulaire Studio ni de la cible freelance : c'est un **candidat au retrait**, pas une décision de suppression. Ce lot est un inventaire en lecture seule et
+un plan réversible : aucune suppression, aucun `scale-down`, aucun secret lu, aucune modification de l'état desired. Preuve : `STATIC` (Git). Statuts : `PASS`, `FAIL`, `BLOCKED`, `NOT_TESTED`,
+`NOT_PROVEN`.
 
-Le contrat `tests/harness/invoice-ninja-retirement-plan-test.sh` garde ce plan
-aligné sur le dépôt : chaque dépendant hors arbre listé au §2 porte une phase,
-et l'empreinte annoncée au §8 vaut celle des manifestes listés par le
-`kustomization.yaml` de l'application.
+Le contrat `tests/harness/invoice-ninja-retirement-plan-test.sh` garde ce plan aligné sur le dépôt : dépendants à phase unique (§2), empreinte (§9), export final post-gel (§6), gates de révocation
+(§5), aucune donnée personnelle.
 
 ## 1. Inventaire GitOps
 
-Application Argo `app-invoice-ninja` (ApplicationSet `apps`, projet `apps`,
-namespace `invoice-ninja`), chemin `k8s/applications/business/invoice-ninja`.
+Application Argo `app-invoice-ninja` (ApplicationSet `apps`, projet `apps`, namespace `invoice-ninja`), chemin `k8s/applications/business/invoice-ninja`.
 
 | Objet | Fichier | Point d'attention |
 |---|---|---|
 | Namespace `invoice-ninja` | `namespace.yaml` | `Prune=false,Delete=false` : le retrait Git ne supprime ni le namespace ni les PVC |
-| Deployment `invoice-ninja` (php-fpm + nginx) | `deployment.yaml` | images épinglées par digest, `Recreate`, label `app.kubernetes.io/name=invoice-ninja` (podAffinity du drill) |
+| Deployment `invoice-ninja` (php-fpm + nginx) et CiliumNetworkPolicy | `deployment.yaml`, `networkpolicy.yaml` | images épinglées par digest, `Recreate`, ingress fermée par défaut, label `app.kubernetes.io/name=invoice-ninja` (podAffinity du drill) |
 | StatefulSet `invoice-ninja-mysql` | `mysql.yaml` | MySQL épinglé ; PVC `data` (10 Gi) en `volumeClaimTemplate`, invisible dans Git, classe `longhorn-bulk` (`Retain`) |
 | Deployment `invoice-ninja-redis` | `redis.yaml` | cache, session, file d'attente : données dérivées, non autoritaires |
 | Service `invoice-ninja` + HTTPRoute `facture.smadja.dev` | `service-route.yaml` | Gateways `external` et `internal` ; le DNS public en dérive |
-| CiliumNetworkPolicy (app, mysql, redis) | `networkpolicy.yaml` | ingress fermée par défaut |
-| ConfigMap `invoice-ninja-env` / `invoice-ninja-nginx` | `config.yaml` | `MAIL_MAILER=log` (SMTP différé) ; compte applicatif initial déclaré ici |
-| ExternalSecret `invoice-ninja-runtime`, `invoice-ninja-mysql` | `externalsecret.yaml` | clés Doppler du domaine runtime `cluster/prd` ; aucune valeur dans Git |
+| ConfigMaps `invoice-ninja-env` / `invoice-ninja-nginx` et ExternalSecrets runtime et MySQL | `config.yaml`, `externalsecret.yaml` | `MAIL_MAILER=log` (SMTP différé) ; compte applicatif initial déclaré ici ; clés Doppler du domaine runtime `cluster/prd`, aucune valeur dans Git |
 | CronJob `invoice-ninja-mysql-logical-backup` (04:15 UTC) | `backup-logical.yaml` | `mysqldump --single-transaction --set-gtid-purged=OFF` vers `logical-backups/mysql-latest.sql` sur le PVC `storage` |
 | ConfigMap + CronJob `invoice-ninja-mysql-restore-drill` (dimanche 04:40 UTC) | `restore-drill.yaml` | drill PLT-692 : restaure le dump dans une instance MySQL vide, compare les comptes, rouvre la datadir |
-| Schedule Velero `velero-daily-invoice-ninja` (04:35 UTC) | `k8s/infrastructure/controllers/velero/schedules/daily-invoice-ninja.yaml` | R2, `defaultVolumesToFsBackup: true`, `ttl: 336h` |
-| ResourceModifier Velero `restore-pvc-isolation` | `k8s/infrastructure/controllers/velero/restore-pvc-isolation.yaml` | isole la restauration du PVC source ; modifieur partagé |
+| Schedule Velero `velero-daily-invoice-ninja` (04:35 UTC) et ResourceModifier `restore-pvc-isolation` | `k8s/infrastructure/controllers/velero/schedules/daily-invoice-ninja.yaml`, `k8s/infrastructure/controllers/velero/restore-pvc-isolation.yaml` | R2, `defaultVolumesToFsBackup: true`, `ttl: 336h` ; le modifieur isole la restauration du PVC source, il est partagé |
 | Blueprint Authentik (provider, application, policy bindings) | `k8s/infrastructure/auth/authentik/extra/blueprints/apps-invoice-ninja.yaml` | `policy_engine_mode: any` : un binding résiduel continuerait d'accorder l'accès |
 | MCP `invoice-ninja-mcp` (dormant) | `mcp.yaml`, `mcp-config.yaml`, `mcp-externalsecret.yaml`, `mcp-networkpolicy.yaml` | hors `kustomization.yaml` : jamais rendu, jamais déployé |
 
 ## 2. Dépendants hors arbre de l'application
 
-Chaque fichier hors arbre qui mentionne `invoice-ninja` ou son hôte
-`facture.smadja.dev` — dans `k8s/`, `scripts/`, `policy/`, `images/`,
-`website/docs/` — est un dépendant du retrait, listé avec la phase qui le
-traite. Un fichier partagé n'est modifié que par sa ligne `invoice-ninja` ;
-« réservé » = chemin protégé, merge réservé à Paul.
+Chaque fichier hors arbre qui mentionne `invoice-ninja` ou son hôte `facture.smadja.dev` — dans `k8s/`, `scripts/`, `policy/`, `images/`, `website/docs/` — est un dépendant du retrait, listé avec la
+phase unique qui le traite. Un fichier partagé n'est modifié que par sa ligne `invoice-ninja` ; « réservé » = chemin protégé, merge réservé à Paul.
 
 | Chemin | Rôle au retrait | Phase |
 |---|---|---|
-| `k8s/applications/business/kustomization.yaml` | retire l'application du domaine `business` | P4 |
-| `k8s/bootstrap/argocd-root/applications-project.yaml` | retire la destination de namespace du projet Argo `applications` | P4 (réservé) |
-| `k8s/infrastructure/auth/authentik/extra/blueprints/apps-invoice-ninja.yaml` | provider OIDC, application et policy bindings | P4 (réservé) |
-| `k8s/infrastructure/auth/authentik/extra/blueprints/apps-retired.yaml` | déclare l'application et le provider en `state: absent` | P4 (réservé) |
-| `k8s/infrastructure/auth/authentik/extra/authentik-objects.inventory.tsv` | les deux lignes restent (contrat de retrait) | P4 (réservé) |
-| `k8s/infrastructure/auth/authentik/extra/kustomization.yml` | retire le blueprint applicatif de la ConfigMap | P4 (réservé) |
-| `k8s/infrastructure/auth/authentik/extra/secrets.yml` | retire le câblage du secret client OIDC | P4 (réservé) |
-| `k8s/infrastructure/auth/authentik/values.yaml` | retire le nom du Secret de blueprint applicatif | P4 (réservé) |
-| `k8s/infrastructure/controllers/velero/restore-pvc-isolation.yaml` | retire les seules lignes `invoice-ninja` (modifieur partagé) | P5 |
-| `k8s/infrastructure/controllers/velero/schedules/daily-invoice-ninja.yaml` | sauvegarde Velero quotidienne : conservée jusqu'à la fin de la conservation | P5 |
-| `k8s/infrastructure/controllers/velero/schedules/kustomization.yaml` | retire la ligne du schedule (le reste du fichier reste) | P5 |
-| `k8s/infrastructure/monitoring/alloy/values.yaml` | retire l'exclusion de namespace (le reste du fichier reste) | P4 |
-| `k8s/infrastructure/network/externaldns-private/README.md` | mention de la route publique dans une documentation | P6 |
-| `k8s/infrastructure/security/agent-operator/scope.tsv` | retire la ligne du namespace (le reste du fichier reste) | P4 (réservé) |
-| `policy/baseline.tsv` | ratchet Kyverno : 8 lignes `invoice-ninja` à purger (`just policy-baseline-update`) | P4 |
-| `scripts/affected-tests.conf` | retire la ligne de l'application | P4 |
+| `k8s/applications/business/kustomization.yaml` | retire l'application du domaine `business` | P5 |
+| `k8s/bootstrap/argocd-root/applications-project.yaml` | retire la destination de namespace du projet Argo `applications` | P5 (réservé) |
+| `k8s/infrastructure/auth/authentik/extra/blueprints/apps-invoice-ninja.yaml` | provider OIDC, application et policy bindings | P5 (réservé) |
+| `k8s/infrastructure/auth/authentik/extra/blueprints/apps-retired.yaml` | déclare l'application et le provider en `state: absent` | P5 (réservé) |
+| `k8s/infrastructure/auth/authentik/extra/authentik-objects.inventory.tsv` | les deux lignes restent (contrat de retrait) | P5 (réservé) |
+| `k8s/infrastructure/auth/authentik/extra/kustomization.yml` | retire le blueprint applicatif de la ConfigMap | P5 (réservé) |
+| `k8s/infrastructure/auth/authentik/extra/secrets.yml` | retire le câblage du secret client OIDC | P5 (réservé) |
+| `k8s/infrastructure/auth/authentik/values.yaml` | retire le nom du Secret de blueprint applicatif | P5 (réservé) |
+| `k8s/infrastructure/controllers/velero/restore-pvc-isolation.yaml` | retire les seules lignes `invoice-ninja` (modifieur partagé) | P6 |
+| `k8s/infrastructure/controllers/velero/schedules/daily-invoice-ninja.yaml` | sauvegarde Velero quotidienne : conservée jusqu'à la fin de la conservation | P6 |
+| `k8s/infrastructure/controllers/velero/schedules/kustomization.yaml` | retire la ligne du schedule (le reste du fichier reste) | P6 |
+| `k8s/infrastructure/monitoring/alloy/values.yaml` | retire l'exclusion de namespace (le reste du fichier reste) | P6 |
+| `k8s/infrastructure/network/externaldns-private/README.md` | mention de la route publique dans une documentation | P3 |
+| `k8s/infrastructure/security/agent-operator/scope.tsv` | retire la ligne du namespace (le reste du fichier reste) | P5 (réservé) |
+| `policy/baseline.tsv` | ratchet Kyverno : 8 lignes `invoice-ninja` à purger (`just policy-baseline-update`) | P5 |
+| `scripts/affected-tests.conf` | retire la ligne de l'application | P5 |
 | `scripts/check-v1-active-contract.sh` | contrat actif qui exige la route et ses deux Gateways | P3 |
-| `scripts/lib/cluster_reality_render.py` | retire l'entrée du namespace quand il disparaît | P5 |
-| `scripts/plan/roots.txt` | retire la racine de rendu | P4 |
-| `images/invoice-ninja-mcp/Dockerfile` | contexte de build du MCP dormant, jamais construit par Argo | P4 |
-| `images/invoice-ninja-mcp/README.md` | idem | P4 |
-| `website/docs/disaster/cnpg-velero-synthetic-restore.md` | renomme la référence à la procédure de restauration | P4 |
-| `website/docs/infrastructure/controllers/velero-storage-class-mapping.md` | idem | P4 |
+| `scripts/lib/cluster_reality_render.py` | retire l'entrée du namespace quand il disparaît | P6 |
+| `scripts/plan/roots.txt` | retire la racine de rendu | P5 |
+| `images/invoice-ninja-mcp/Dockerfile` et `images/invoice-ninja-mcp/README.md` | contexte de build du MCP dormant, jamais construit par Argo | P5 |
+| `website/docs/disaster/cnpg-velero-synthetic-restore.md` et `website/docs/infrastructure/controllers/velero-storage-class-mapping.md` | renomme la référence à la procédure de restauration | P5 |
+
+L'exclusion de namespace d'Alloy a une phase unique, P6 : tant que la chaîne de conservation tourne, les logs d'un namespace en conservation ne sont pas collectés ; elle disparaît avec le namespace,
+pas avec l'arbre applicatif.
 
 ## 3. MCP, intégrations et accès autorisé
 
 | Sujet | Constat | Suite |
 |---|---|---|
-| MCP `invoice-ninja-mcp` | dormant : hors `kustomization.yaml`, sans HTTPRoute, sans consommateur ; le serveur amont refuse de démarrer sans `MCP_TOKEN_*` ; capacités de création, d'envoi et d'annulation de factures désactivées | rien à migrer ; contexte de build (`images/invoice-ninja-mcp/`) et clés Doppler sortis à P4/P5, hors Git |
-| D1 / Stripe | les commandes e-shop et les accords de licence sont la source de vérité ; la projection des commandes payées vers Invoice Ninja est asynchrone et **hors de ce dépôt** | implémentation à identifier et à geler avant P3, sinon la chaîne écrit dans une cible morte ; `NOT_PROVEN` |
-| SuperPDP | transport de la PA et de l'e-facturation, externe à Invoice Ninja | hors périmètre |
-| Migadu | SMTP différé (`MAIL_MAILER=log`) | aucune dépendance active |
-| PostHog | analyse et marketing | hors périmètre |
+| MCP `invoice-ninja-mcp` | dormant : hors `kustomization.yaml`, sans HTTPRoute, sans consommateur ; le serveur amont refuse de démarrer sans `MCP_TOKEN_*` ; capacités de création, d'envoi et d'annulation de factures désactivées | rien à migrer ; contexte de build (`images/invoice-ninja-mcp/`) et clés Doppler sortis à P5, hors Git |
+| Projection e-shop | `k8s/applications/business/README.md` (checkout Cloudflare/Stripe/D1/R2) : les commandes payées sont projetées vers Invoice Ninja de façon asynchrone et rejouable ; `k8s/applications/business/invoice-ninja/README.md` : le webhook Stripe écrit dans D1 avant toute projection et le checkout ne dépend pas de ce namespace ; le code de projection n'est pas dans ce dépôt | hypothèse `NOT_PROVEN` : le producteur (Stripe → D1 → projection) est hors de ce dépôt ; il est à identifier et à geler avant P2, sinon la chaîne écrit dans une cible morte |
+| SuperPDP, Migadu, PostHog | transport de la PA et de l'e-facturation externe ; SMTP différé (`MAIL_MAILER=log`) ; analyse et marketing | hors périmètre, aucune dépendance active |
 | Formulaire Studio, cible freelance | ne sont plus des prérequis | aucun consommateur à déplacer dans ce dépôt |
-| Accès autorisé | provider OAuth2 et application Authentik dédiés, policy bindings `lechaplais` (ordre 10) et `authentik-admins` (100), `policy_engine_mode: any` : un binding résiduel continuerait d'accorder l'accès | retrait par `apps-retired.yaml` (`state: absent`), lignes d'inventaire conservées — contrat `npm run check:authentik-retirements` ; retirer le blueprint ne suffit pas, un objet Authentik survit à la suppression du fichier |
-| Identité agent | `agent-operator` n'a aucune écriture sur ce namespace | aucune voie d'écriture à un agent pendant le retrait |
+| Accès autorisé | provider OAuth2 et application Authentik dédiés, policy bindings `lechaplais` (ordre 10) et `authentik-admins` (100), `policy_engine_mode: any` : un binding résiduel continuerait d'accorder l'accès | retrait par `apps-retired.yaml` (`state: absent`) à P5, lignes d'inventaire conservées — contrat `npm run check:authentik-retirements` ; retirer le blueprint ne suffit pas, un objet Authentik survit à la suppression du fichier |
 
-## 4. Données, sauvegardes et conservation
+## 4. Données, volumétrie et conservation
 
-**Données présentes.** La base MySQL `ninja` porte clients, devis, factures,
-projets et feuilles de temps ; les fichiers exportés (PDF, pièces jointes,
-logo) vivent dans les PVC `public` et `storage` ; Redis ne porte que du
-dérivé. Le registre du dépôt classe déjà ce namespace `IRR / GARDER / factures
-(D-05)` (`scripts/lib/cluster_reality_render.py`) : données irremplaçables, à
-garder. La **volumétrie** (clients, devis, factures, projets) est `NOT_PROVEN` :
-elle exige une lecture du cluster, absente de ce lot (§8). La lecture à
-produire est un `COUNT(*)` par table via `scripts/kubectl-ro.sh`, en lecture
-seule, et ne conserve que des compteurs agrégés, jamais de nom, d'adresse ou de
-contenu de pièce.
+**Données présentes.** La base MySQL `ninja` porte clients, devis, factures, projets et feuilles de temps ; les fichiers exportés (PDF, pièces jointes, logo) vivent dans les PVC `public` et
+`storage` ; Redis ne porte que du dérivé. Le registre classe déjà ce namespace `IRR / GARDER / factures (D-05)` : données irremplaçables, à garder.
 
-**Sauvegardes.** Velero quotidien (04:35 UTC) vers R2, volumes inclus,
-rétention `336h` (14 jours) ; recurring job Longhorn
-(`persistent-offsite-backup: enabled`) sur **deux** des trois PVC déclarés en
-Git — `invoice-ninja-public` et `invoice-ninja-storage` ; ni le PVC
-`invoice-ninja-redis` ni le PVC `data` du StatefulSet MySQL ne portent ces
-labels et ne sont couverts que par Velero ; dump logique quotidien dans le
-PVC `storage`, inclus dans le backup Velero de 04:35 ; drill PLT-692
-hebdomadaire (dimanche 04:40) qui restaure le dump dans une instance MySQL
-**de la même version** que la production — le contrat
-`tests/harness/invoice-mysql-drill-version-contract-test.sh` refuse tout
-écart — puis compare les comptes de tables et de lignes à la réouverture de la
-datadir. Conséquence : 14 jours de rétention Velero ne couvrent pas une
-obligation de conservation pluriannuelle ; l'export du §5 doit vivre hors du
-cluster.
+**Volumétrie : deux méthodes séparées, aucune voie contournée.** Elle est `NOT_PROVEN` : elle exige une lecture du cluster, absente de ce lot (§9).
 
-**Conservation légale.** Les documents de facturation et les pièces commerciales
-sont soumis à une obligation de conservation (10 ans pour les documents de
-facturation, durée à faire confirmer par le comptable du Studio). Le dépôt ne
-tranche pas et ne peut pas le prouver : la durée applicable et le sort des
-exports relèvent d'une décision écrite de Paul. Tant qu'elle manque, P3 n'est
-pas ouvert. Le ticket PLT-692 n'est pas annulé avant que les données et la
-restaurabilité soient qualifiées.
+- *Méthode applicative autorisée* — le compte MySQL `ninja`, celui du CronJob de sauvegarde, n'a de droits que sur le schéma `ninja` : il y compte les lignes (`SELECT COUNT(*)` par table). Paul
+  l'exécute en local et ne conserve que des compteurs agrégés, jamais de nom, d'adresse, de contenu de pièce ni de valeur de secret. Ce compte ne lit pas `mysql.user` : le drill le note
+  `inconnu_droit_refuse`, ce n'est pas un défaut.
+- *Accès opérateur requis* — ce que le compte applicatif ne peut pas lire (`mysql.user`, les autres schémas, la datadir `data`) exige un accès SQL de niveau opérateur, avec l'identité opérateur, hors
+  du chemin de l'agent.
 
-## 5. Export vérifiable (P1)
+`scripts/kubectl-ro.sh` n'est pas une voie SQL : l'identité `agent-operator` n'a ni exécution dans un pod, ni port-forward sur ce namespace, ni Secret ; elle ne peut produire aucun `COUNT(*)`. Aucun
+contournement de RBAC n'est proposé : ni exécution depuis le chemin agent, ni création d'un rôle, ni lecture d'un Secret pour récupérer un mot de passe.
 
-1. Rejouer le dump du CronJob à l'identique (mêmes options : `--single-transaction --quick --skip-lock-tables --no-tablespaces --set-gtid-purged=OFF --routines --events --triggers`), sans élargir les droits du compte de sauvegarde.
-2. Calculer le `sha256` du dump et du contenu des PVC `public` et `storage` ; le checksum va dans le rapport de preuve, le contenu n'en sort jamais.
-3. Copier l'artefact hors du cluster (bucket R2) : le PVC `storage` ne doit jamais rester l'unique copie.
-4. Vérifier l'import dans une instance MySQL de la version épinglée de production : base `ninja` créée, import à code de retour zéro, application capable de lire la base restaurée, comptes de tables et de lignes concordants avec le drill (preuve attendue : `RESTORE_DRILL=PASS`).
-5. Recopier le `sha256` depuis le bucket et le comparer à celui du dump.
+**Sauvegardes.** Velero quotidien (04:35 UTC) vers R2, volumes inclus, rétention `336h` (14 jours) ; le recurring job Longhorn ne porte que sur **deux** des trois PVC déclarés en Git
+(`invoice-ninja-public` et `invoice-ninja-storage`) : ni `invoice-ninja-redis` ni le PVC `data` du StatefulSet MySQL ne sont couverts que par Velero. Le dump logique quotidien (04:15) vit dans le
+PVC `storage`, inclus dans le backup Velero ; le drill PLT-692 hebdomadaire (dimanche 04:40) restaure le dump dans une instance MySQL **de la même version** que la production — le contrat
+`tests/harness/invoice-mysql-drill-version-contract-test.sh` refuse tout écart — puis compare les comptes de tables et de lignes à la réouverture de la datadir. 14 jours de rétention Velero ne
+couvrent pas une obligation de conservation pluriannuelle : l'export du §6 doit vivre hors du cluster.
 
-Critères d'acceptation de P1 : dump non vide, `sha256` enregistré, import à code
-zéro, comptes concordants, copie hors cluster vérifiée par son `sha256`. Un
-export qui ne passe pas ces cinq points ne débloque pas P3.
+**Conservation légale.** Les documents de facturation et les pièces commerciales sont soumis à une obligation de conservation (10 ans pour les documents de facturation, durée à faire confirmer par
+le comptable du Studio). Le dépôt ne tranche pas : la durée applicable et le sort des exports relèvent d'une décision écrite de Paul. Tant qu'elle manque, P3 n'est pas ouvert : le gel arrête la
+facturation, il ne se décide pas sans la durée applicable. PLT-692 n'est pas annulé avant que les données et la restaurabilité soient qualifiées.
 
-## 6. Retrait par phases
+## 5. Identités : chaîne de conservation et gates de révocation
 
-| Phase | Objet | Changement | Preuve exigée | Statut |
+Les identités ne sont pas toutes révocables au même moment : la chaîne de conservation en a besoin jusqu'au bout. Les noms sont cités, jamais les valeurs.
+
+| Identité Doppler | Utilisateur | Révocable à | Gate de révocation | Effet d'une révocation prématurée |
 |---|---|---|---|---|
-| P0 | Inventaire et plan | ce PR : document et contrat CI | CI verte, contrat du plan vert | `PASS` |
-| P1 | Export vérifiable | aucun changement Git ; export hors cluster et rejeu du drill | `sha256`, import à code zéro, `RESTORE_DRILL=PASS` | `NOT_PROVEN` |
-| P2 | Qualification | aucun changement Git | compteurs agrégés, décision écrite de conservation, projection e-shop identifiée et gelée | `NOT_PROVEN` |
-| P3 | Gel des écritures | retrait de la HTTPRoute `facture.smadja.dev` (Git) et gel de la projection e-shop (hors dépôt) ; Deployment, MySQL, Redis, dump et drill restent actifs | Argo Synced, aucune route sur les Gateways `external` et `internal`, backup et drill toujours verts | `NOT_PROVEN` |
-| P4 | Retrait GitOps réversible | l'arbre applicatif sort de Git, la chaîne de conservation (MySQL, dump 04:15, drill 04:40) passe dans un arbre de rétention dédié ; les dépendants du §2 sont traités par leur ligne | Argo Synced, inventaire d'orphelins (`scripts/argo-orphan-inventory.sh`), backup et drill toujours verts | `NOT_PROVEN` |
-| P5 | Fin de conservation et suppression des données | l'arbre de rétention sort de Git ; suppression explicite du namespace, des PVC et des PV ; décision écrite de Paul | export vérifié, copie R2, drill `PASS`, PV `Retain` traités explicitement | `NOT_PROVEN` |
-| P6 | Clôture | mise à jour de la documentation, des inventaires datés (`docs/state/cluster-reality.md`, `docs/operations/backup-coverage-*.tsv`) et du ticket PLT-692 | `just post-merge-verify`, inventaires régénérés | `NOT_PROVEN` |
+| `APP_INVOICE_NINJA_APP_KEY` | chiffrement applicatif : les colonnes chiffrées d'Invoice Ninja | P6 | export final copié hors cluster **et** clé mise sous séquestre avec l'export | les valeurs chiffrées des clients et des factures deviennent illisibles : l'export n'est plus restaurable |
+| `APP_INVOICE_NINJA_DB_PASSWORD` | compte `ninja` : dump 04:15 et drill 04:40 | P6 | arrêt de la chaîne de conservation | les Job de dump et de drill échouent |
+| `APP_INVOICE_NINJA_DB_ROOT_PASSWORD` | serveur MySQL de production | P6 | arrêt de la chaîne de conservation | une reconstruction de la datadir depuis l'export ne peut plus créer le compte root |
+| `APP_INVOICE_NINJA_INITIAL_ADMIN_PASSWORD` | premier démarrage de l'application (`IN_PASSWORD`) | P5 | retrait de l'ExternalSecret applicatif | aucun effet sur les données : le mot de passe n'est pas re-encrypté |
+| `APP_INVOICE_NINJA_OIDC_CLIENT_SECRET` | client OIDC de l'application | P5 | retrait du blueprint Authentik et de l'ExternalSecret | plus de connexion OIDC ; les données restent lisibles |
+| `APP_INVOICE_NINJA_API_TOKEN` | API Invoice Ninja ; hors de l'ExternalSecret runtime, dormant avec le MCP | P5 | plus aucun consommateur | aucun effet sur le cluster |
+| `APP_INVOICE_NINJA_MCP_OPENCLAW_TOKEN`, `APP_INVOICE_NINJA_MCP_PAPERCLIP_TOKEN` | serveur MCP dormant ; consommateurs OpenClaw et Paperclip retirés | P0 | aucun consommateur actif (déjà le cas) | aucun effet : le MCP n'est jamais rendu |
+| `APP_INVOICE_NINJA_MAIL_PASSWORD` | SMTP différé, absent de l'ExternalSecret runtime | P0 | sans objet : la clé n'est pas dans l'ExternalSecret runtime | aucun effet |
 
-Contraintes de séquence :
+## 6. Export final après gel (P4)
 
-- Le gel ne passe pas par `replicas: 0` : le drill PLT-692 exige un pod `app.kubernetes.io/name=invoice-ninja` sur le nœud (`podAffinity` obligatoire) et le dump 04:15 exige MySQL vivant. P3 retire l'accès, pas le service.
-- P3 et P4 laissent les sauvegardes actives (dump, schedule Velero, drill) : la conservation prime sur le retrait.
-- P4 ne supprime ni le namespace ni les PVC (`Prune=false,Delete=false`, `preserveResourcesOnDeletion: true`) : l'empreinte de stockage reste jusqu'à P5.
-- P3 et P4 touchent des chemins réservés (`k8s/infrastructure/auth/`, `k8s/bootstrap/`, `k8s/infrastructure/security/agent-operator/`) : ces PR-là restent en draft, merge réservé à Paul.
-- P0 à P4 sont réversibles, P5 ne l'est pas pour les données.
+L'export de P4 est **postérieur au gel de P3** : un dump pris avant le gel est un instantané périmé, la voie publique étant encore ouverte. P4 est le premier export qui fait foi ; l'export antérieur
+ne vaut que préparation.
 
-## 7. Rollback par phase
+1. **Base** — rejouer le dump du CronJob à l'identique (mêmes options : `--single-transaction --quick --skip-lock-tables --no-tablespaces --set-gtid-purged=OFF --routines --events --triggers`), sans
+   élargir les droits du compte de sauvegarde.
+2. **Fichiers des PVC** — `invoice-ninja-public` (PDF et pièces jointes), `invoice-ninja-storage` (stockage applicatif et `logical-backups/mysql-latest.sql`), `data` du StatefulSet MySQL
+   (`volumeClaimTemplate`, hors Git) ; le PVC `invoice-ninja-redis` est du dérivé : il n'est pas exporté. Chaque fichier est copié avec son `sha256`.
+3. **Métadonnées de restauration** — sans elles l'export n'est pas restaurable : version MySQL épinglée de `mysql.yaml`, ligne de commande du dump et du drill, liste des PVC et classe `longhorn-bulk`,
+   procédure `RESTORE.md` (déplacée dans `docs/operations/` avant P5), comptes de tables et de lignes attendus, identifiants requis **par leur nom seulement**, procédure de réimport dans une instance
+   vide de même version.
+4. **Copie hors cluster** — l'artefact vit dans un bucket R2 ; le PVC `invoice-ninja-storage` ne doit jamais rester l'unique copie ; le `sha256` est relu depuis le bucket et comparé à celui du dump.
+5. **Preuve de restauration** — import dans une instance MySQL de la version épinglée : base `ninja` créée, import à code de retour zéro, comptes de tables et de lignes concordants avec le drill
+   (`RESTORE_DRILL=PASS`), application capable de lire la base restaurée.
+
+Critères d'acceptation de P4 : dump non vide, fichiers des trois PVC présents et hashés, métadonnées de restauration livrées, copie hors cluster vérifiée par son `sha256`, import à code zéro et
+comptes concordants. Un export qui n'existe pas ne débloque pas P5.
+
+## 7. Retrait par phases
+
+| Phase | Objet | Changement | Preuve exigée | Libéré | Statut |
+|---|---|---|---|---|---|
+| P0 | Inventaire et plan | ce PR : document et contrat CI | CI verte, contrat du plan vert | rien | `PASS` |
+| P1 | Qualification | aucun changement Git | volumétrie agrégée par la méthode applicative (§4), décision écrite de conservation, projection e-shop identifiée | rien | `NOT_PROVEN` |
+| P2 | Gel des écritures internes | hors dépôt et Git : projection e-shop gelée ; les autres voies d'écriture (API interne, jobs d'écriture) sont inventoriées et fermées | plus aucun écrivain identifié actif | rien | `NOT_PROVEN` |
+| P3 | Gel public | retrait de la HTTPRoute `facture.smadja.dev` et de son contrat `scripts/check-v1-active-contract.sh` ; le DNS public suit la route ; Deployment, MySQL, Redis, dump et drill restent actifs | Argo Synced, aucune route sur les Gateways `external` et `internal`, backup et drill toujours verts | route et DNS | `NOT_PROVEN` |
+| P4 | Export final | aucun changement Git ; export post-gel (§6) | `sha256`, fichiers des PVC, métadonnées de restauration, import à code zéro, `RESTORE_DRILL=PASS` | rien | `NOT_PROVEN` |
+| P5 | Retrait GitOps réversible | l'arbre applicatif sort de Git ; la chaîne de conservation (MySQL, dump 04:15, drill 04:40) passe dans un arbre de rétention dédié ; les dépendants du §2 sont traités par leur ligne | Argo Synced, inventaire d'orphelins (`scripts/argo-orphan-inventory.sh`), backup et drill toujours verts | rien au runtime | `NOT_PROVEN` |
+| P6 | Fin de conservation et clôture | arrêt de la chaîne de rétention, révocation des identités (§5), suppression explicite du namespace, des PVC et des PV ; mise à jour des inventaires datés (`docs/state/cluster-reality.md`, `docs/operations/backup-coverage-*.tsv`) et du ticket PLT-692 | export vérifié, copie R2, drill `PASS`, PV `Retain` traités explicitement | CPU, mémoire, namespace, PVC, PV, schedule Velero, drill, exclusion Alloy | `NOT_PROVEN` |
+
+Contraintes de séquence : l'ordre est gel (P2, P3) **puis** export final (P4) **puis** retrait (P5) — un export antérieur au gel ne prouve pas l'état final. Le gel ne passe pas par `replicas: 0` :
+le drill PLT-692 exige un pod `app.kubernetes.io/name=invoice-ninja` sur le nœud (`podAffinity` obligatoire) et le dump 04:15 exige MySQL vivant ; P3 retire l'accès, pas le service. P4 et P5
+laissent les sauvegardes actives (dump, schedule Velero, drill) : la conservation prime sur le retrait. P5 ne supprime ni le namespace ni les PVC (`Prune=false,Delete=false`,
+`preserveResourcesOnDeletion: true`) : l'empreinte de stockage reste jusqu'à P6. P3 et P5 touchent des chemins réservés (`k8s/infrastructure/auth/`, `k8s/bootstrap/`,
+`k8s/infrastructure/security/agent-operator/`) : ces PR-là restent en draft, merge réservé à Paul. P0 à P5 sont réversibles, P6 ne l'est pas pour les données.
+
+## 8. Rollback par phase
 
 - P0 — aucun cluster touché : revert du commit de documentation.
-- P1 — aucune mutation : abandon de l'export, l'artefact hors cluster restant ou étant effacé par décision.
-- P2 — aucune mutation : sans objet, la décision écrite est révocable.
-- P3 — revert du commit qui retire la HTTPRoute : Argo recrée la route et le DNS, l'export P1 reste valable.
-- P4 — revert du commit de retrait : l'Application `app-invoice-ninja` et ses objets reviennent, l'arbre de rétention est rebranché ; le namespace et les PVC n'ont jamais été supprimés (`Prune=false,Delete=false`), `scripts/argo-orphan-inventory.sh` liste ce qui reste.
-- P5 — restauration depuis l'export du §5 dans un namespace isolé ; la procédure `k8s/applications/business/invoice-ninja/RESTORE.md` est déplacée dans `docs/operations/` avant P4 (ce chemin n'existe plus après P4). Au-delà de la rétention Velero et Longhorn, l'export est la seule copie : sa perte est irréversible.
-- P6 — sans objet, clôture documentaire.
+- P1 — aucune mutation : sans objet, la décision écrite est révocable.
+- P2 — reprise du producteur e-shop : hors dépôt, condition d'ouverture de P3.
+- P3 — revert du commit qui retire la HTTPRoute : Argo recrée la route et le DNS ; l'export P4 devient caduc et doit être refait.
+- P4 — aucune mutation : abandon de l'export, l'artefact restant ou effacé par décision.
+- P5 — revert du commit de retrait : l'Application `app-invoice-ninja` et ses objets reviennent, l'arbre de rétention est rebranché ; le namespace et les PVC n'ont jamais été supprimés,
+  `scripts/argo-orphan-inventory.sh` liste ce qui reste.
+- P6 — restauration depuis l'export du §6 dans un namespace isolé ; la procédure `RESTORE.md` a été déplacée dans `docs/operations/` avant P5. Au-delà de la rétention Velero et Longhorn, l'export est
+  la seule copie : sa perte est irréversible.
 
-## 8. Ressources libérées
+## 9. Ressources libérées
 
-Empreinte déclarée, calculée sur les manifestes listés par le `kustomization.yaml` de l'application (requêtes et limites des conteneurs des workloads permanents ; les CronJob de dump et de drill sont éphémères et hors total) :
+Empreinte déclarée, calculée sur les manifestes listés par le `kustomization.yaml` de l'application (requêtes et limites des conteneurs des workloads permanents ; les CronJob de dump et de drill
+sont éphémères et hors total) :
 
 ```
 INVOICE_NINJA_FOOTPRINT cpu_requests=100m memory_requests=1120Mi cpu_limits=2600m memory_limits=2944Mi pvc_count=4 pvc_total=17Gi
 ```
 
-**Libéré à P4 : rien au runtime.** `preserveResourcesOnDeletion: true` sur
-l'ApplicationSet et `Prune=false,Delete=false` sur le namespace et les PVC : les
-Pods, la route et les volumes restent après le retrait Git. Seuls les objets
-Authentik disparaissent réellement, par `state: absent` au §2.
+**Rien n'est libéré au runtime à P5** : `preserveResourcesOnDeletion: true` sur l'ApplicationSet et `Prune=false,Delete=false` sur le namespace et les PVC laissent les Pods, les volumes et les
+sauvegardes en place après le retrait Git ; seuls les objets Authentik disparaissent, par `state: absent` au §2. La libération réelle vient en P6 ; l'exclusion de namespace pour les logs
+(`k8s/infrastructure/monitoring/alloy/values.yaml`) tient jusqu'à la fin de la conservation, pour ne pas collecter les logs d'un namespace en conservation. Les PV ne suivent pas : `longhorn-bulk`
+est en `reclaimPolicy: Retain` et le PVC `data` du StatefulSet MySQL survit à la suppression du StatefulSet ; leur suppression est une action distincte, à mesurer.
 
-**Libéré à P5** : CPU et mémoire (100 m / 1120 Mi en requêtes, 2600 m / 2944 Mi
-en limites), la route et le DNS `facture.smadja.dev`, l'exclusion de namespace
-pour les logs, le schedule Velero et le drill — après suppression explicite du
-namespace et des PVC. Les PV ne suivent pas : `longhorn-bulk` est en
-`reclaimPolicy: Retain` et le PVC `data` du StatefulSet MySQL survit à la
-suppression du StatefulSet (aucune `persistentVolumeClaimRetentionPolicy`) ;
-leur suppression est une action distincte, à mesurer.
+**Mesuré au runtime : `NOT_PROVEN`** — la valeur réelle (CPU et mémoire employés, taille des PV, occupation R2, durée effective des sauvegardes) exige un accès cluster, que le pod d'agent n'a pas :
+`scripts/kubectl-ro.sh` répond `KUBE_ACCESS=BLOCKED`, motif `canonical_operator_distribution_unavailable`. Mesure à produire par Paul en local : `just status-app invoice-ninja`, `just
+runtime-inventory`, `bash scripts/argo-orphan-inventory.sh`. L'empreinte déclarée est marginale pour le cluster : la justification du retrait est l'absence de rôle, pas le gain de capacité.
 
-**Mesuré au runtime : `NOT_PROVEN`** — la valeur réelle (CPU et mémoire
-employés, taille des PV, occupation R2, durée effective des sauvegardes)
-exige un accès cluster, que le pod d'agent n'a pas : `scripts/kubectl-ro.sh`
-répond `KUBE_ACCESS=BLOCKED`, motif
-`canonical_operator_distribution_unavailable`. Mesure à produire par Paul en
-local : `just status-app invoice-ninja`, `just runtime-inventory`,
-`bash scripts/argo-orphan-inventory.sh`. L'empreinte déclarée est marginale
-pour le cluster : la justification du retrait est l'absence de rôle, pas le
-gain de capacité.
-
-## 9. Preuves, statuts et reste à faire
+## 10. Preuves, statuts et reste à faire
 
 | Contrôle | Statut | Preuve |
 |---|---|---|
-| Inventaire GitOps et dépendants | `PASS` | §1 et §2, dépendants couverts par le contrat CI |
-| Empreinte de ressources déclarée | `PASS` | ligne `INVOICE_NINJA_FOOTPRINT` de ce document |
+| Inventaire GitOps, dépendants et empreinte | `PASS` | §1, §2 et §9, dépendants couverts par le contrat CI |
 | Contrat CI du plan | `PASS` | `tests/harness/invoice-ninja-retirement-plan-test.sh` |
-| Ressources mesurées au runtime | `NOT_PROVEN` | §8, pas d'accès cluster |
-| Volumétrie clients, devis, factures, projets | `NOT_PROVEN` | §4 |
-| Dernier drill PLT-692 sur données réelles | `NOT_PROVEN` | §4 |
+| Ressources mesurées au runtime | `NOT_PROVEN` | §9, pas d'accès cluster |
+| Volumétrie clients, devis, factures, projets | `NOT_PROVEN` | §4, aucune exécution dans le pod |
+| Dernier drill PLT-692 sur données réelles | `NOT_PROVEN` | §4 ; drill livré en Git (#2258), exécution du 06/12 à vérifier en local |
 | Durée de conservation applicable | `NOT_PROVEN` | §4, décision externe |
 | Projection e-shop (hors dépôt) | `NOT_PROVEN` | §3 |
+| Export final post-gel, identités révoquées | `NOT_PROVEN` | §6 et §5, rien n'a été produit ni révoqué |
 
-Reste à faire, dans l'ordre : (1) produire la volumétrie agrégée en lecture
-seule ; (2) confirmer le dernier `RESTORE_DRILL=PASS` du drill PLT-692 sur les
-données de production ; (3) obtenir la décision écrite de conservation —
-durée applicable et sort des exports ; (4) identifier et geler la projection
-e-shop, hors de ce dépôt ; (5) révoquer les clés Doppler de l'application à
-P4/P5, hors Git : `APP_INVOICE_NINJA_APP_KEY`, `APP_INVOICE_NINJA_DB_PASSWORD`,
-`APP_INVOICE_NINJA_DB_ROOT_PASSWORD`, `APP_INVOICE_NINJA_INITIAL_ADMIN_PASSWORD`,
-`APP_INVOICE_NINJA_MAIL_PASSWORD`, `APP_INVOICE_NINJA_OIDC_CLIENT_SECRET`,
-`APP_INVOICE_NINJA_API_TOKEN`, `APP_INVOICE_NINJA_MCP_OPENCLAW_TOKEN`,
-`APP_INVOICE_NINJA_MCP_PAPERCLIP_TOKEN` ;
-(6) mesurer les ressources au runtime ; (7) valider la forme de l'arbre de
-rétention qui garde le dump et le drill réconciliés après P4, drill compris
-(podAffinity) ; (8) ouvrir les PR de P3 et P4 en tenant compte des chemins
-réservés, dont le merge est réservé à Paul ; (9) ne pas annuler PLT-692 avant
-la qualification des données et de la restaurabilité.
+Reste à faire, dans l'ordre : (1) produire la volumétrie agrégée par la méthode applicative (§4) ; (2) confirmer le dernier `RESTORE_DRILL=PASS` du drill PLT-692 sur les données de production ; (3)
+obtenir la décision écrite de conservation — durée applicable et sort des exports ; (4) identifier et geler la projection e-shop, hors de ce dépôt ; (5) produire l'export final post-gel (§6) ; (6)
+révoquer les identités selon les gates du §5 ; (7) mesurer les ressources au runtime ; (8) valider la forme de l'arbre de rétention qui garde le dump et le drill réconciliés après P5, drill compris
+(`podAffinity`) ; (9) ouvrir les PR de P3 et P5 en tenant compte des chemins réservés, dont le merge est réservé à Paul ; (10) ne pas annuler PLT-692 avant la qualification des données et de la
+restaurabilité.
+
