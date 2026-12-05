@@ -48,7 +48,7 @@ grep -q '^status=prepared$' "$GITHUB_OUTPUT"
 # The protected publisher starts from a clean checkout and replays the patch.
 git -C "$tmp/work" restore --source HEAD --staged --worktree images/arc-ci-runner/mise.toml
 (cd "$tmp/work" && env -u PUBLISH_TOKEN bash "$root/images/arc-ci-runner/publish-drift-pr.sh" restore)
-grep -q '^status=restored
+grep -q '^status=restored$' "$GITHUB_OUTPUT"
 test -s "$RUNNER_TEMP/arc-ci-runner-drift.patch"
 : > "$GITHUB_OUTPUT"
 (cd "$tmp/work" && env -u PUBLISH_TOKEN GITHUB_REPOSITORY=SmadjaPaul/kube-ops bash "$root/images/arc-ci-runner/publish-drift-pr.sh" publish)
@@ -133,7 +133,6 @@ assert not trusted_context("refs/heads/codex/untrusted-dispatch", "SmadjaPaul/ku
 assert not trusted_context("refs/heads/main", "attacker/fork")
 PY
 printf 'ARC_DRIFT_PUBLISHER=PASS prepare_before_auth=PASS artifact_after_token_failure=PASS strict_push_race=PASS dedupe=PASS trusted_manual_context=PASS force_push=absent\n'
- "$GITHUB_OUTPUT"
 grep -q 'python = "3.12.2"' "$tmp/work/images/arc-ci-runner/mise.toml"
 # Reject unexpected paths even if the declared path list looks legitimate.
 cp "$RUNNER_TEMP/arc-ci-runner-drift.patch" "$tmp/good.patch"
@@ -145,7 +144,7 @@ git -C "$tmp/work" rm -f extra.txt >/dev/null
 if (cd "$tmp/work" && env -u PUBLISH_TOKEN bash "$root/images/arc-ci-runner/publish-drift-pr.sh" restore); then
   echo "unexpected path accepted" >&2; exit 1
 fi
-git -C "$tmp/work" restore --source HEAD --staged --worktree images/arc-ci-runner/mise.toml
+git -C "$tmp/work" switch --discard-changes main >/dev/null
 git -C "$tmp/work" rm -f extra.txt >/dev/null 2>&1 || true
 cp "$tmp/good.patch" "$RUNNER_TEMP/arc-ci-runner-drift.patch"
 (cd "$tmp/work" && env -u PUBLISH_TOKEN bash "$root/images/arc-ci-runner/publish-drift-pr.sh" restore)
@@ -155,16 +154,17 @@ test -s "$RUNNER_TEMP/arc-ci-runner-drift.patch"
 (cd "$tmp/work" && env -u PUBLISH_TOKEN GITHUB_REPOSITORY=SmadjaPaul/kube-ops bash "$root/images/arc-ci-runner/publish-drift-pr.sh" publish)
 grep -q '^status=artifact-only$' "$GITHUB_OUTPUT"
 
-# With the dedicated token, publish a content-addressed branch and one PR.
+# With a token, the collided branch remains fail-closed; do not overwrite it.
 : > "$GITHUB_OUTPUT"
 (cd "$tmp/work" && PUBLISH_TOKEN=fake GITHUB_REPOSITORY=SmadjaPaul/kube-ops bash "$root/images/arc-ci-runner/publish-drift-pr.sh" publish)
-grep -q '^status=created$' "$GITHUB_OUTPUT"
-test -f "$GH_PR_STATE"
+grep -q '^status=branch-collision$' "$GITHUB_OUTPUT"
+test ! -e "$GH_PR_STATE"
 branch="$(git --git-dir="$tmp/remote.git" for-each-ref --format='%(refname:short)' refs/heads/codex/arc-ci-runner-drift-*)"
 test -n "$branch"
 
 # Repeated identical drift from a fresh main checkout reuses the open PR.
-git -C "$tmp/work" switch main >/dev/null
+git -C "$tmp/work" switch --discard-changes main >/dev/null
+touch "$GH_PR_STATE"
 printf 'python = "3.12.2"\n' > "$tmp/work/images/arc-ci-runner/mise.toml"
 : > "$GITHUB_OUTPUT"
 (cd "$tmp/work" && GITHUB_REPOSITORY=SmadjaPaul/kube-ops bash "$root/images/arc-ci-runner/publish-drift-pr.sh" prepare)
@@ -219,7 +219,8 @@ assert text.index("Prepare drift patch before publisher authentication") < text.
 assert "if: always() && steps.apply.outputs.changed == 'true'" in text
 assert "publish-drift-pr.sh prepare" in text and "publish-drift-pr.sh publish" in text
 trusted = "github.ref == 'refs/heads/main' && github.repository == 'SmadjaPaul/kube-ops'"
-assert text.count(trusted) == 2, "publisher configuration and token must be restricted to trusted main"
+publisher = text.split("\n  publish:\n", 1)[1]
+assert text.count(trusted) == 1 and trusted in publisher, "publisher job must be restricted to trusted main"
 def trusted_context(ref, repository):
     return ref == "refs/heads/main" and repository == "SmadjaPaul/kube-ops"
 assert trusted_context("refs/heads/main", "SmadjaPaul/kube-ops")
