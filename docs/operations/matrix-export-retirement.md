@@ -1,20 +1,17 @@
 # Matrix — export portable et retrait à blanc (PLT-730)
 
 Lot STATIC de PLT-269 (« 2 membres et 1 agent actifs pendant 30 jours ») : le
-parent garde la décision, ce lot écrit la procédure qui la rend exécutable et
-sans surprise. Preuve : `STATIC` (Git), aucune preuve runtime n'est revendiquée.
+parent garde la décision, ce lot écrit la procédure. Preuve : `STATIC` (Git).
 
 ## Ce que ce lot ne fait pas
 
-- Ce lot n'exécute aucun export, aucun retrait, aucune suppression, aucun
-  changement de sauvegarde, aucun changement de politique réseau.
+- Ce lot n'exécute aucun export, retrait, suppression, changement de
+  sauvegarde ou de politique réseau.
 - Aucun message, aucun identifiant de compte, aucune donnée personnelle n'est
-  lu : le contrôle de complétude ne compare que des compteurs et des sommes.
-- Aucune conclusion sur l'usage de Matrix : la preuve d'entrée reste le
-  rapport `scripts/matrix-usage-report.sh` (PLT-717), la décision de garder ou
-  de retirer reste celle du propriétaire.
-- Aucune automatisation destructive n'est ajoutée : la procédure est un
-  runbook, le plan est un manifeste, la répétition à blanc est un test.
+  lu : seul le contrôle de complétude (compteurs, sommes) est effectué.
+- Aucune conclusion sur l'usage de Matrix : la preuve d'entrée reste
+  `scripts/matrix-usage-report.sh` (PLT-717), la décision reste celle du
+  propriétaire ; aucune automatisation destructive n'est ajoutée.
 
 ## Trois notions à ne pas confondre
 
@@ -24,123 +21,114 @@ sans surprise. Preuve : `STATIC` (Git), aucune preuve runtime n'est revendiquée
 | Export portable | Copies neuves hors cluster : dumps logiques `synapse` et `mas`, archive du media store, inventaire d'identité, référence du matériel de clés, preuve de drill | Que les données survivent à la suppression de la plateforme | Que la restauration est opérationnelle, ni que l'export est complet |
 | Contrôle de complétude | Comparaison, par artefact, des compteurs de la source (salons, comptes, objets média) avec ceux de l'export, plus somme de contrôle et taille de chaque artefact | Que l'export couvre tout ce qui est déclaré | Que le contenu est correct, ni que la décision de retirer est prise |
 
-Pourquoi les trois : les mécanismes de sauvegarde sont bornés dans le temps —
-`retentionPolicy: 14d` sur les deux ObjectStore CNPG, `ttl: 336h` sur le
-Schedule Velero, une recurring job Longhorn offsite pour le média. Au-delà de
-quatorze jours il n'y a plus de point de restauration : une sauvegarde
-restaurable n'est pas une conservation. L'export portable est la seule chose
-qui sort de cette fenêtre ; le contrôle de complétude prouve que l'export et
-la sauvegarde couvrent tout le périmètre déclaré.
+Sauvegardes bornées : `retentionPolicy: 14d` sur les deux ObjectStore CNPG,
+`ttl: 336h` sur le Schedule Velero. Au-delà, restaurable n'est pas conservé.
 
-## Périmètre réellement déclaré
+## Cinq temps, quatre portes
 
-Le plan fait foi : `docs/operations/matrix-retirement-manifest.json` (16 étapes,
-29 ressources). Chaque étape y porte sa source Git, sa classe de réversibilité
-(`A`/`B`/`C`), son effet au retrait Git et ses dépendances.
+Cinq phases. Une porte n'est jamais exigée avant l'opération qui la satisfait :
+`prepare` les produit, les phases suivantes les exigent. `usage-decision` dit
+*si* on retire, `destructive-authorization` *quelles* suppressions.
 
-| Ordre | Étapes | Action | Classe | Effet au retrait Git |
-| --- | --- | --- | --- | --- |
-| 1-11 | ingress (4 HTTPRoute), chart ESS, 3 CiliumNetworkPolicy, egress clusterwide, objets Authentik, ExternalSecret, credentials R2, ObjectStore, ScheduledBackup, Backup initiaux | git | A | prune par Argo |
-| 12 | dossier applicatif (`app-matrix`) | git | A | Application retirée, sans cascade |
-| 13-15 | 2 Cluster CNPG, PVC média, Namespace `matrix` | opérateur | C (B pour le PVC) | conservé (`Prune=false`, `Delete=false`) |
-| 16 | Schedule `velero-daily-matrix` | git | A | prune par Argo |
+| Phase | Ce qu'elle fait | Portes exigées avant | Portes produites |
+| --- | --- | --- | --- |
+| 1 `prepare` | drill de restauration, export portable, contrôle de complétude | *(aucune)* | `restorable-backup`, `portable-export-complete` |
+| 2 `decide` | le propriétaire tranche : on garde ou on retire | `restorable-backup`, `portable-export-complete` | `usage-decision` |
+| 3 `authorize` | le propriétaire autorise nommément les suppressions | `usage-decision` | `destructive-authorization` |
+| 4 `withdraw` | retrait : Git pour la classe A, opérateur pour B et C | `usage-decision`, `destructive-authorization`, `restorable-backup`, `portable-export-complete` | — |
+| 5 `decommission` | retrait des mécanismes de sauvegarde, R2 et credentials | `restorable-backup`, `portable-export-complete`, `destructive-authorization` | — |
 
-Hors périmètre, explicitement : les clusters CNPG partagés, le Secret
-`matrix/matrix-generated` (matériel de clés : exporté par référence, jamais
-supprimé par ce plan — voir `docs/operations/matrix-key-recovery.md`), les
-buckets R2 et leurs préfixes, les enregistrements DNS, le tunnel Cloudflare et
-les clés Doppler (homelab-infra).
-
-## Portes à lever avant toute étape
-
-| Porte | Preuve exigée | État au 2026-12-03 |
+| Porte | Preuve exigée | État au 2026-12-05 |
 | --- | --- | --- |
-| `usage-decision` | Rapport 30 jours + décision écrite du propriétaire | `NOT_PROVEN` — PLT-269 ouvert |
-| `restorable-backup` | Drill de restauration daté sur les deux bases CNPG et sur le média | `NOT_PROVEN` — aucun drill joué sur le chemin R2 courant (`docs/operations/isolated-restore-drills.md`, 2026-12-01) ; le drill MAS PLT-202 (2026-11) portait sur la copie offsite antérieure |
+| `restorable-backup` | Drill de restauration daté sur les deux bases CNPG et le média | `NOT_PROVEN` — aucun drill sur le chemin R2 courant (`docs/operations/isolated-restore-drills.md`, 2026-12-01) |
 | `portable-export-complete` | Les six artefacts d'export, complets et vérifiés | `NOT_PROVEN` — aucun export produit |
+| `usage-decision` | Verdict d'usage 30 jours + décision écrite du propriétaire | `NOT_PROVEN` — PLT-269 ouvert |
+| `destructive-authorization` | Autorisation destructive spécifique, distincte de la décision de retrait, qui nomme les classes B et C | `NOT_PROVEN` — aucune autorisation demandée |
 
 Tant qu'une porte est fermée, le plan reste un plan : il ne vaut pas
-autorisation.
+autorisation. La seule `usage-decision` ne permet aucune suppression.
 
-## Ordre, dépendances et points de contrôle
+## Ce que ce plan ne supprime jamais
 
-1. **Portes** : les trois portes ci-dessus, plus l'inventaire de l'opérateur
-   (`bash scripts/argo-orphan-inventory.sh --output FICHIER`, lecture seule).
-2. **Export portable** : dumps logiques `synapse` et `mas`, archive du media
-   store, inventaire d'identité (compteurs), référence du matériel de clés
-   (`matrix-generated`, exporté par l'opérateur dans un coffre, jamais dans Git
-   ni dans la sortie de l'agent), preuve de drill. L'export contient des
-   données personnelles : chiffré hors cluster, jamais commité.
-3. **Contrôle de complétude** : pour chaque artefact, compteurs de la source
-   contre compteurs de l'export, somme de contrôle, taille ; l'échec d'un seul
-   artefact bloque le plan.
-4. **Étapes 1 à 11 (Git, une PR dans `k8s/applications/platform/matrix` et les
-   racines infrastructure)** : l'Application `app-matrix` existe encore, donc
-   Argo prune les ressources non protégées ; les ressources `Prune=false`
-   restent. Contrôle : `Prune=false` et `Delete=false` relus dans les
-   manifests avant merge.
-5. **Étape 12 (Git)** : suppression du dossier
-   `k8s/applications/platform/matrix`, de sa ligne dans
-   `k8s/applications/platform/kustomization.yaml` et dans
-   `scripts/affected-tests.conf` ; l'Application est retirée sans cascade
-   (`preserveResourcesOnDeletion`), l'état protégé reste hors Argo. Ce retrait
-   précède les suppressions explicites, sinon Argo recrée les objets.
-6. **Étapes 13 à 15 (opérateur, identité d'écriture)** : suppression explicite
-   des deux Cluster CNPG, du PVC média, puis du Namespace. Elles exigent la
-   porte `restorable-backup` et l'export complet. Le PV du média est `Retain`
-   (classe B) : les données restent relisibles après suppression du PVC.
-7. **Étape 16 (Git, racine infrastructure)** : retrait du Schedule
-   `velero-daily-matrix` — dernière étape, elle éteint la sauvegarde
-   automatique de Matrix.
+- **Le Namespace `matrix`.** Le retirer de Git avec le reste du dossier
+  applicatif le laisse en place (`Prune=false`) mais orphelin : le plan ne le
+  vise pas. `Prune=false` empêche le prune d'Argo, `Delete=false` la
+  suppression de l'Application ; **ni l'un ni l'autre ne protège** d'une
+  suppression explicite du Namespace, qui emporte en cascade tout ce qu'il
+  contient — dont le Secret `matrix/matrix-generated` (clés de signature et de
+  chiffrement, non rejouables) et le ConfigMap `matrix/matrix-markers`.
+  Supprimer ce Namespace est une **décision séparée**, hors de ce plan.
+- **Les objets hors périmètre** : `matrix-generated`, `matrix-markers`, clusters
+  CNPG partagés, buckets R2, DNS, tunnel Cloudflare, clés Doppler.
+- **Les mécanismes de sauvegarde, R2 et credentials** pendant `prepare`,
+  `decide`, `authorize` et `withdraw` : ObjectStore CNPG, credentials R2,
+  `ScheduledBackup`, backups initiaux, Schedule Velero. Ils sont le chemin de
+  rollback : les éteindre avant la preuve des données et du rollback
+  supprimerait le retour arrière ; ils ne sont retirés qu'en `decommission`.
 
-## Les trois refus
+## Ordre, dépendances et vérifications
 
-1. **Refus hors périmètre** : toute ressource candidate au retrait qui n'est
-   pas dans le manifeste est refusée, sans plan. C'est la protection contre
-   une suppression en cascade vers un cluster partagé ou une autre application.
-2. **Refus export incomplet** : un artefact d'export absent ou incomplet
-   refuse le plan. Aucun retrait ne commence sur un export partiel.
-3. **Refus de décision** : sans la porte `usage-decision`, le plan reste
-   `DRY_RUN` et n'autorise rien. La décision de retirer appartient au
-   propriétaire.
+L'ordre est celui des phases ; les dépendances étape par étape sont dans le
+manifeste `docs/operations/matrix-retirement-manifest.json` (15 étapes,
+28 ressources ; phase, source Git, classe A/B/C, effet, dépendances).
 
-Ces trois refus sont vérifiés par `tests/harness/matrix-retirement-plan-test.sh`
-sur l'inventaire synthétique `tests/fixtures/matrix-retirement/`.
+- `prepare` : les six artefacts ci-dessus, puis drill de restauration isolé et
+  daté. Le matériel de clés est exporté par référence, jamais dans Git ni dans
+  la sortie de l'agent. L'export contient des données personnelles : chiffré
+  hors cluster, jamais commité. Un artefact en échec bloque le plan.
+- Avant merge : `Prune=false` et `Delete=false` relus dans les manifests, et
+  inventaire de l'opérateur (`bash scripts/argo-orphan-inventory.sh --output
+  FICHIER`, lecture seule) couvrant le périmètre déclaré, sinon refus.
+- `decommission` : qu'une fois le retrait stabilisé et les données vérifiées.
+
+## Les six refus
+
+1. **Refus hors périmètre** : ressource candidate hors manifeste, refusée sans
+   plan (protection contre une cascade vers un cluster partagé).
+2. **Refus cascade namespace** : suppression du Namespace `matrix` refusée,
+   avec la liste des objets qu'elle emporterait ; le plan n'a pas d'inventaire
+   exhaustif du Namespace.
+3. **Refus objet protégé** : suppression directe d'un objet hors périmètre
+   (`matrix/matrix-generated`, `matrix/matrix-markers`) refusée.
+4. **Refus inventaire incomplet** : inventaire qui ne couvre pas exactement le
+   périmètre déclaré, refusé : le plan ne retire que ce qu'il a inventorié.
+5. **Refus export incomplet** : artefact absent ou incomplet, le plan est
+   refusé ; aucun retrait sur un export partiel.
+6. **Refus de décision** : sans `usage-decision` et `destructive-authorization`,
+   le plan reste `DRY_RUN` et n'autorise rien.
+
+Les six refus sont vérifiés par `tests/harness/matrix-retirement-plan-test.sh`
+sur l'inventaire synthétique `tests/fixtures/matrix-retirement/`, y compris les
+deux fixtures dérivées (cascade, inventaire incomplet).
 
 ## Retour arrière
 
-- Étapes 1 à 11 et 16 : rollback Git (revert du commit) ; Argo recrée les
-  objets non protégés. Le retrait des objets Authentik se fait par
-  `state: absent` dans `apps-retired.yaml` (`npm run check:authentik-retirements`).
-- Étape 12 : rollback Git ; l'Application est recréée, les objets protégés
-  n'ont pas été supprimés, ils sont donc encore là.
-- Étapes 13 à 15 : rollback = restauration, pas un revert Git. Les deux bases
-  se restaurent depuis R2 (Barman/WAL) et le média depuis Velero ou Longhorn,
-  dans un namespace isolé (`docs/operations/matrix-mas-postgresql-recovery.md`,
-  `scripts/velero-restore-drill.sh`). Un rollback Git restaure des manifestes,
+- Étapes Git de `withdraw` : revert du commit ; Argo recrée les objets non
+  protégés. Objets Authentik : `state: absent` dans `apps-retired.yaml`.
+- `decommission` : rollback Git tant que les objets portent `Prune=false` ; une
+  suppression explicite se répare en rejouant le provisionnement R2, pas en
+  restaurant une valeur secrète.
+- Étapes opérateur de `withdraw` : rollback = restauration, pas un revert Git :
+  bases depuis R2 (Barman/WAL), média depuis Velero ou Longhorn, en namespace
+  isolé (`docs/operations/matrix-mas-postgresql-recovery.md`,
+  `scripts/velero-restore-drill.sh`). Un revert Git restaure des manifests,
   pas des données.
-- L'export portable est le filet de sécurité : même après suppression des
-  volumes, les données restent relisibles hors plateforme.
+- L'export portable reste le filet : les données restent relisibles hors
+  plateforme après suppression des volumes.
 
-## Limites
+## Limites et suite (PLT-269)
 
-1. Ce document est `STATIC` : il ne prouve ni l'état du cluster, ni
-   l'exécutabilité de l'export, ni la restaurabilité des données.
-2. Le plan est écrit pour l'inventaire déclaré en Git au 2026-12-03 : toute
-   évolution de `k8s/applications/platform/matrix` fait échouer ce document.
-3. Le retrait des objets Authentik touche `k8s/infrastructure/auth/`, chemin
-   réservé : son merge est réservé à Paul.
-4. Les fenêtres de rétention (14 jours) signifient qu'un retrait différé de
-   plus de quatorze jours après le dernier backup doit refaire l'export.
-
-## Suite (lot parent PLT-269)
-
-Collecter les rapports hebdomadaires (PLT-717) et trancher le critère d'usage à
-30 jours. Si le propriétaire décide de retirer : lever les portes dans l'ordre
-(drill, puis export), puis rejouer le retrait à blanc sur l'inventaire live.
-
-## Références
-
-- `docs/operations/matrix-retirement-manifest.json` — plan de référence
-- `docs/operations/matrix-usage-report.md` — preuve d'usage (PLT-717)
-- `docs/operations/stateful-reversibility.md` — classes A/B/C, sémantique Argo
+1. `STATIC` : ni état du cluster, ni exportabilité, ni restaurabilité prouvés.
+2. Le plan vaut pour l'inventaire Git du 2026-12-05 : toute évolution de
+   `k8s/applications/platform/matrix` le casse.
+3. Le retrait des objets Authentik touche `k8s/infrastructure/auth/` : chemin
+   réservé, merge réservé à Paul.
+4. Rétention 14 jours : un retrait différé de plus de quatorze jours après le
+   dernier backup doit refaire l'export.
+5. Le plan ne prouve pas que le Namespace `matrix` ne contient pas d'autres
+   objets : il refuse de le supprimer plutôt que de le supposer.
+6. Suite : collecter les rapports hebdomadaires
+   (`docs/operations/matrix-usage-report.md`, PLT-717) et trancher le critère
+   d'usage à 30 jours ; si le propriétaire décide de retirer : préparer,
+   exporter, rejouer le plan à blanc sur l'inventaire live, puis autoriser.
+   Classes A/B/C : `docs/operations/stateful-reversibility.md`.

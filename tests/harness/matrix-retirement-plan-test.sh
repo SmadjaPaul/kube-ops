@@ -1,13 +1,11 @@
 #!/usr/bin/env bash
 # PLT-730 : répétition à blanc de la procédure d'export et de retrait de Matrix.
 #
-# Le lot PLT-730 est documentaire : le plan de retrait est un manifeste
-# (docs/operations/matrix-retirement-manifest.json), la procédure est
-# docs/operations/matrix-export-retirement.md. Ce test relit le plan à blanc sur
-# un inventaire synthétique : le périmètre couvre les ressources déclarées en
-# Git, l'ordre et les dépendances sont cohérents, le plan refuse un retrait
-# hors périmètre et un export incomplet. Aucun cluster, aucun réseau, aucun
-# secret, aucune donnée personnelle : rien n'est exécuté.
+# Lot documentaire : le plan est un manifeste (docs/operations/matrix-retirement-manifest.json),
+# la procédure est docs/operations/matrix-export-retirement.md. Ce test relit le plan à blanc
+# sur un inventaire synthétique : phases et portes ne s'exigent pas en cercle, le plan refuse
+# la cascade du Namespace, un objet hors périmètre, un inventaire incomplet et un export
+# incomplet, et n'autorise jamais l'exécution. Aucun cluster, aucun réseau, aucun secret.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -20,87 +18,109 @@ command -v jq >/dev/null || { echo "MATRIX_RETIREMENT=BLOCKED reason=jq_required
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 fail() { echo "MATRIX_RETIREMENT=FAIL $*" >&2; exit 1; }
+has() { grep -Fq "$1" "$2" || fail "reason=$3 needle=$1"; }
+lacks() { ! grep -Eqi "$1" "$2" || fail "reason=$3"; }
 for file in "$manifest" "$procedure" "$fixture"; do
   [[ -f "$file" ]] || fail "reason=missing_file path=${file#"$root"/}"
 done
 
 # --- le moteur du plan à blanc -------------------------------------------------
 # Lecture seule : un inventaire candidat et le manifeste. Le plan refuse hors
-# périmètre et export incomplet ; il n'autorise jamais l'exécution.
+# périmètre, cascade de namespace, objet protégé, inventaire incomplet et
+# export incomplet ; il n'autorise jamais l'exécution.
 cat >"$tmp/plan.jq" <<'JQ'
 def key: "\(.kind)/\(.namespace)/\(.name)";
 def flat: [.[] | .kind as $k | .namespace as $ns | .names[] | {kind:$k, namespace:$ns, name:.}];
+def count($e): [.[] | select(.effect == $e) | .names | length] | add // 0;
 $inv[0] as $inv | $man[0] as $m
 | ($m.steps | flat) as $scope | ($scope | map(key)) as $keys
-| ($inv.removals | flat) as $removals
+| ($inv.removals | flat) as $removals | ($removals | map(key)) as $rkeys
+| ($m.protected_namespaces) as $pns | ($m.protected_objects) as $po
+| ([$removals[] as $r | select($r.kind == "Namespace") | select([$pns[] | select(.name == $r.name)] | length > 0) | $r]) as $ns
+| ([$removals[] as $r | select([$po[] | select(.kind == $r.kind and .namespace == $r.namespace and .name == $r.name)] | length > 0) | $r]) as $pohit
 | ([$removals[] | select(. as $r | ($keys | index($r | key)) == null)]) as $oos
+| ([$scope[] | select(. as $s | ($rkeys | index($s | key)) == null)]) as $unc
 | ($m.export_artifacts) as $req | ($inv.export.artifacts // []) as $arts
-| ([$req[] | select(. as $id | ($arts | map(select(.id == $id and .complete == true)) | length) == 0)]) as $missing
-| if ($oos | length) > 0 then
-    {status: "REFUSED", reason: "out_of_scope", resources: ($oos | map(key))}
-  elif ($missing | length) > 0 then
-    {status: "REFUSED", reason: "export_incomplete", artifacts: $missing}
-  else
-    {status: "DRY_RUN", execution: "forbidden", resources: ($removals | length),
-     pruned: ([$m.steps[] | select(.effect == "prune-unprotected") | .names | length] | add // 0), kept: ([$m.steps[] | select(.effect == "kept-prune-false-delete-false") | .names | length] | add // 0), released: ([$m.steps[] | select(.effect == "blueprint-absent" or .effect == "removed-application") | .names | length] | add // 0),
-     steps: ($m.steps | sort_by(.order) | map({order, id, action, class, effect}))}
+| ([$req[] | select(. as $id | ($arts | map(select(.id == $id and .complete == true)) | length) == 0)]) as $miss
+| ([$po[] | select(. as $p | ($ns | map(.name) | index($p.namespace)) != null)]) as $casc
+| if ($ns | length) > 0 then {status: "REFUSED", reason: "namespace_cascade", resources: ($ns | map(key)), cascade: ($casc | map(key))}
+  elif ($pohit | length) > 0 then {status: "REFUSED", reason: "protected_object", resources: ($pohit | map(key))}
+  elif ($oos | length) > 0 then {status: "REFUSED", reason: "out_of_scope", resources: ($oos | map(key))}
+  elif ($unc | length) > 0 then {status: "REFUSED", reason: "inventory_incomplete", resources: ($unc | map(key))}
+  elif ($miss | length) > 0 then {status: "REFUSED", reason: "export_incomplete", artifacts: $miss}
+  else {status: "DRY_RUN", execution: "forbidden", resources: ($removals | length),
+     pruned: ($m.steps | count("prune-unprotected")), released: (($m.steps | count("blueprint-absent")) + ($m.steps | count("removed-application"))),
+     deleted: ($m.steps | count("explicit-deletion")), kept: ($m.steps | count("kept-until-proven")),
+     phases: ($m.phases | sort_by(.order) | map({order, id, gates_before, gates_produced})),
+     steps: ($m.steps | sort_by(.order) | map({order, id, phase, action, class, effect}))}
   end
 | if .status == "REFUSED" then
     "MATRIX_RETIREMENT_PLAN=REFUSED reason=\(.reason)",
     ((.resources // [])[] | "MATRIX_RETIREMENT_REFUSED resource=\(.)"),
+    ((.cascade // [])[] | "MATRIX_RETIREMENT_CASCADE victim=\(.)"),
     ((.artifacts // [])[] | "MATRIX_RETIREMENT_REFUSED artifact=\(.)")
   else
-    "MATRIX_RETIREMENT_PLAN=\(.status) execution=\(.execution) resources=\(.resources) pruned=\(.pruned) kept=\(.kept) released=\(.released)",
-    (.steps[] | "STEP \(.order) \(.id) action=\(.action) class=\(.class) effect=\(.effect)")
+    "MATRIX_RETIREMENT_PLAN=\(.status) execution=\(.execution) resources=\(.resources) pruned=\(.pruned) released=\(.released) deleted=\(.deleted) kept=\(.kept)",
+    (.phases[] | "PHASE \(.order) \(.id) gates_before=\(.gates_before | join("|")) gates_produced=\(.gates_produced | join("|"))"),
+    (.steps[] | "STEP \(.order) \(.id) phase=\(.phase) action=\(.action) class=\(.class) effect=\(.effect)")
   end
 JQ
 
-plan() { # <inventaire> : rend le plan à blanc, n'exécute rien
-  jq -nr --slurpfile inv "$1" --slurpfile man "$manifest" -f "$tmp/plan.jq"
-}
+plan() { jq -nr --slurpfile inv "$1" --slurpfile man "$manifest" -f "$tmp/plan.jq"; }
 
-# --- contrat du manifeste ------------------------------------------------------
-schema="$(jq -r '.schemaVersion' "$manifest")"
-[[ "$schema" == "kube-ops/matrix-retirement-plan/v1" ]] || fail "reason=bad_schema schema=$schema"
-gates="$(jq -r '[.gates[].id] | sort | join(",")' "$manifest")"
-[[ "$gates" == "portable-export-complete,restorable-backup,usage-decision" ]] ||
-  fail "reason=bad_gates gates=$gates"
-[[ "$(jq -r '.steps | length' "$manifest")" -ge 1 ]] || fail "reason=no_steps"
+# --- contrat du manifeste : schéma, portes, phases, dépendances ----------------
+[[ "$(jq -r '.schemaVersion' "$manifest")" == "kube-ops/matrix-retirement-plan/v1" ]] || fail "reason=bad_schema"
+[[ "$(jq -r '[.gates[].id] | sort | join(",")' "$manifest")" == "destructive-authorization,portable-export-complete,restorable-backup,usage-decision" ]] || fail "reason=bad_gates"
+[[ "$(jq -r '.phases | length' "$manifest")" -eq 5 && "$(jq -r '.steps | length' "$manifest")" -ge 1 ]] || fail "reason=bad_shape"
 
-# Ordres uniques et dépendances connues, toutes antérieures à l'étape.
+# Un plan cohérent : ordres uniques, phases et dépendances connues et
+# antérieures, et aucune porte exigée avant la phase qui la produit.
 problems="$(jq -r '
-  . as $m | ($m.steps | map({key: .id, value: .order}) | from_entries) as $o
-  | ($m.gates | map(.id)) as $g
+  . as $m
+  | ($m.steps | map({key: .id, value: .order}) | from_entries) as $o
+  | ($m.phases | map({key: .id, value: .order}) | from_entries) as $po
+  | ($m.phases | map(.id)) as $ph
+  | ($m.gates | map({key: .id, value: .produced_by}) | from_entries) as $prod
   | (if ($m.steps | map(.order) | length) == ($m.steps | map(.order) | unique | length) then [] else [{problem: "duplicate_order"}] end)
-  + [ $m.steps[] as $s | $s.depends_on[] as $d
-      | select($o[$d] == null and ($g | index($d)) == null)
-      | {problem: "unknown_dependency", step: $s.id, dependency: $d} ]
-  + [ $m.steps[] as $s | $s.depends_on[] as $d
-      | select($o[$d] != null and $o[$d] >= $s.order)
-      | {problem: "dependency_not_earlier", step: $s.id, dependency: $d} ]
-  | .[] | "\(.problem) \(.step // "-") \(.dependency // "-")"
+  + [ $m.steps[] as $s | select(($ph | index($s.phase)) == null) | {problem: "unknown_phase", step: $s.id} ]
+  + [ $m.steps[] as $s | $s.depends_on[] as $d | select($o[$d] == null or $o[$d] >= $s.order) | {problem: (if $o[$d] == null then "unknown_dependency" else "dependency_not_earlier" end), step: $s.id, dependency: $d} ]
+  + [ $m.phases[] as $p | $p.gates_before[] as $g | select($prod[$g] == null or $po[$prod[$g]] >= $p.order) | {problem: (if $prod[$g] == null then "unknown_gate" else "circular_gate" end), phase: $p.id, gate: $g} ]
+  + [ $m.phases[] as $p | select([$p.gates_before[] | select(. as $g | ($p.gates_produced | index($g)) != null)] | length > 0) | {problem: "self_produced_gate", phase: $p.id} ]
+  | .[] | "\(.problem) \(.step // .phase // "-") \(.dependency // .gate // "-")"
 ' "$manifest")"
 [[ -z "$problems" ]] || fail "reason=inconsistent_plan problems=$problems"
 
-# Le périmètre couvre chaque fichier déclaré par l'app et par l'infrastructure.
+# --- séparation des portes : l'export ne dépend pas de la décision -------------
+gates_report="$(jq -r '
+  . as $m
+  | ($m.phases | map({key: .id, value: .order}) | from_entries) as $po
+  | ($m.phases | sort_by(.order)) as $ps
+  | {prepare_gates: ($m.phases[] | select(.id=="prepare") | .gates_before | length),
+     artifacts_ok: (($m.export_artifacts | sort) == ([$m.preparation[].produces[]] | sort)),
+     ungated_steps: ([ $m.steps[] as $s | ($po[$s.phase]) as $o
+         | ([$ps[] | select(.order <= $o) | .gates_before[]] | unique) as $g
+         | select(($g | index("usage-decision")) == null or ($g | index("destructive-authorization")) == null)
+         | $s.id ] | join(","))}
+' "$manifest")"
+[[ "$(jq -r '.prepare_gates' <<<"$gates_report")" == "0" ]] || fail "reason=prepare_phase_gated"
+[[ "$(jq -r '.artifacts_ok' <<<"$gates_report")" == "true" ]] || fail "reason=artifacts_not_produced_by_preparation"
+[[ -z "$(jq -r '.ungated_steps' <<<"$gates_report")" ]] || fail "reason=missing_gate"
+
+# --- le Namespace matrix n'est jamais supprimé, ses objets sont protégés --------
+[[ "$(jq -r '[.steps[] | select(.kind == "Namespace")] | length' "$manifest")" == "0" ]] || fail "reason=namespace_deletion_in_plan"
+[[ "$(jq -r '.protected_namespaces | map(.name) | join(",")' "$manifest")" == "matrix" ]] || fail "reason=namespace_not_protected"
+[[ "$(jq -r '.protected_objects | map(select(.kind=="Secret" and .namespace=="matrix" and .name=="matrix-generated")) | length' "$manifest")" == "1" ]] || fail "reason=generated_secret_not_protected"
+
+# --- le périmètre couvre chaque fichier déclaré par l'app et par l'infrastructure
 mapfile -t app_files < <(grep -E '^[[:space:]]+- .*\.yaml$' "$root/k8s/applications/platform/matrix/kustomization.yaml" | sed -E 's/^[[:space:]]+- //')
-scope_files=()
-for file in "${app_files[@]}"; do scope_files+=("k8s/applications/platform/matrix/$file"); done
-scope_files+=(
-  k8s/applications/platform/matrix/values.yaml k8s/applications/platform/matrix/argocd-app.yaml
-  k8s/applications/platform/kustomization.yaml scripts/affected-tests.conf
-  k8s/infrastructure/auth/authentik/extra/blueprints/apps-matrix-mas.yaml
-  k8s/infrastructure/auth/authentik/extra/matrix-mas-oidc-externalsecret.yaml
-  k8s/infrastructure/controllers/velero/schedules/daily-matrix.yaml
-  k8s/infrastructure/network/policies/clusterwide/allow-matrix-mas-oidc-egress.yaml)
+scope_files=(); for file in "${app_files[@]}"; do scope_files+=("k8s/applications/platform/matrix/$file"); done
+scope_files+=(k8s/applications/platform/kustomization.yaml scripts/affected-tests.conf k8s/infrastructure/auth/authentik/extra/blueprints/apps-matrix-mas.yaml k8s/infrastructure/auth/authentik/extra/matrix-mas-oidc-externalsecret.yaml k8s/infrastructure/controllers/velero/schedules/daily-matrix.yaml k8s/infrastructure/network/policies/clusterwide/allow-matrix-mas-oidc-egress.yaml)
 for path in "${scope_files[@]}"; do
-  jq -e --arg p "$path" '[.steps[].source[]] | index($p) != null' "$manifest" >/dev/null ||
-    fail "reason=declared_file_not_in_scope path=$path"
+  jq -e --arg p "$path" '[.steps[].source[]] | index($p) != null' "$manifest" >/dev/null || fail "reason=declared_file_not_in_scope path=$path"
 done
-while IFS= read -r path; do
-  git -C "$root" ls-files --error-unmatch "$path" >/dev/null 2>&1 ||
-    fail "reason=source_not_tracked path=$path"
-done < <(jq -r '.steps[].source[]' "$manifest" | sort -u)
+for path in $(jq -r '.steps[].source[], .preparation[].runbook' "$manifest" | sort -u); do
+  git -C "$root" ls-files --error-unmatch "$path" >/dev/null 2>&1 || fail "reason=source_not_tracked path=$path"
+done
 
 # L'inventaire synthétique couvre exactement le périmètre déclaré.
 diff <(jq -r '.removals[] | .kind as $k | .namespace as $ns | .names[] | "\($k)/\($ns)/\(.)"' "$fixture" | sort) \
@@ -109,58 +129,47 @@ diff <(jq -r '.removals[] | .kind as $k | .namespace as $ns | .names[] | "\($k)/
 
 # --- le plan à blanc, export complet ------------------------------------------
 plan "$fixture" >"$tmp/out"
-grep -Fq "MATRIX_RETIREMENT_PLAN=DRY_RUN execution=forbidden" "$tmp/out" || fail "reason=no_dry_run"
-if grep -Fq "MATRIX_RETIREMENT_PLAN=REFUSED" "$tmp/out"; then fail "reason=unexpected_refusal"; fi
-if grep -Eqi 'autoris|authorized' "$tmp/out"; then fail "reason=plan_authorizes_execution"; fi
-read -r resources pruned kept released <<<"$(sed -n '1s/.* resources=\([0-9]*\) pruned=\([0-9]*\) kept=\([0-9]*\) released=\([0-9]*\).*/\1 \2 \3 \4/p' "$tmp/out")"
-[[ "$((pruned + kept + released))" == "$resources" ]] ||
-  fail "reason=unclassified_resources pruned=$pruned kept=$kept released=$released resources=$resources"
-[[ "$kept" -ge 1 ]] || fail "reason=no_protected_state_in_plan"
-orders="$(grep -o '^STEP [0-9]*' "$tmp/out" | awk '{print $2}' | paste -sd, -)"
-expected="$(jq -r '[.steps[].order] | sort | map(tostring) | join(",")' "$manifest")"
-[[ "$orders" == "$expected" ]] || fail "reason=plan_order_mismatch orders=$orders expected=$expected"
+has "MATRIX_RETIREMENT_PLAN=DRY_RUN execution=forbidden" "$tmp/out" no_dry_run
+lacks "MATRIX_RETIREMENT_PLAN=REFUSED" "$tmp/out" unexpected_refusal
+lacks 'autoris|authorized' "$tmp/out" plan_authorizes_execution
+read -r resources pruned released deleted kept <<<"$(sed -n '1s/.* resources=\([0-9]*\) pruned=\([0-9]*\) released=\([0-9]*\) deleted=\([0-9]*\) kept=\([0-9]*\).*/\1 \2 \3 \4 \5/p' "$tmp/out")"
+[[ "$((pruned + released + deleted + kept))" == "$resources" ]] || fail "reason=unclassified_resources pruned=$pruned released=$released deleted=$deleted kept=$kept resources=$resources"
+[[ "$kept" -ge 1 ]] || fail "reason=no_kept_backup_mechanism"
+[[ "$deleted" -ge 1 ]] || fail "reason=no_authorized_deletion"
+rendered="$(grep -E '^(STEP|PHASE) ' "$tmp/out" | awk '{print $1, $2, $3}' | paste -sd'|' -)"
+expected="$(jq -r '((.phases | sort_by(.order) | map("PHASE \(.order) \(.id)")) + (.steps | sort_by(.order) | map("STEP \(.order) \(.id)"))) | join("|")' "$manifest")"
+[[ "$rendered" == "$expected" ]] || fail "reason=plan_order_mismatch rendered=$rendered expected=$expected"
 
-# --- refus 1 : retrait hors périmètre ------------------------------------------
-jq '.removals += [{"kind":"Cluster","names":["pg-shared-homelab"],"namespace":"homelab"}]' \
-  "$fixture" >"$tmp/out-of-scope.json"
-plan "$tmp/out-of-scope.json" >"$tmp/out"
-grep -Fq "MATRIX_RETIREMENT_PLAN=REFUSED reason=out_of_scope" "$tmp/out" ||
-  fail "reason=out_of_scope_not_refused"
-grep -Fq "MATRIX_RETIREMENT_REFUSED resource=Cluster/homelab/pg-shared-homelab" "$tmp/out" ||
-  fail "reason=out_of_scope_resource_not_named"
-if grep -Fq "MATRIX_RETIREMENT_PLAN=DRY_RUN" "$tmp/out"; then fail "reason=plan_after_refusal"; fi
+# --- les six refus (fixtures dérivées de l'inventaire, aucune mutation) --------
+refusal() { # <nom> <filtre jq> <raison attendue> <ligne attendue> [ligne attendue 2]
+  jq "$2" "$fixture" >"$tmp/case.json"
+  plan "$tmp/case.json" >"$tmp/out"
+  has "MATRIX_RETIREMENT_PLAN=REFUSED reason=$3" "$tmp/out" "$1_not_refused"
+  has "$4" "$tmp/out" "$1_not_named"; [[ $# -lt 5 ]] || has "$5" "$tmp/out" "$1_not_named"
+  lacks "MATRIX_RETIREMENT_PLAN=DRY_RUN" "$tmp/out" "$1_after_refusal"
+}
+refusal out_of_scope '.removals += [{"kind":"Cluster","names":["pg-shared-homelab"],"namespace":"homelab"}]' out_of_scope "MATRIX_RETIREMENT_REFUSED resource=Cluster/homelab/pg-shared-homelab"
+refusal namespace_cascade '.removals += [{"kind":"Namespace","names":["matrix"],"namespace":""}]' namespace_cascade "MATRIX_RETIREMENT_CASCADE victim=Secret/matrix/matrix-generated" "MATRIX_RETIREMENT_CASCADE victim=ConfigMap/matrix/matrix-markers"
+refusal protected_object '.removals += [{"kind":"Secret","names":["matrix-generated"],"namespace":"matrix"}]' protected_object "MATRIX_RETIREMENT_REFUSED resource=Secret/matrix/matrix-generated"
+refusal inventory_incomplete '.removals = (.removals | map(select(.kind != "Application")))' inventory_incomplete "MATRIX_RETIREMENT_REFUSED resource=Application/argocd/app-matrix"
+refusal export_incomplete 'del(.export.artifacts[2])' export_incomplete "MATRIX_RETIREMENT_REFUSED artifact=media-archive"
+refusal export_partial '.export.artifacts[2].complete=false' export_incomplete "MATRIX_RETIREMENT_REFUSED artifact=media-archive"
 
-# --- refus 2 : export incomplet -------------------------------------------------
-jq 'del(.export.artifacts[2])' "$fixture" >"$tmp/export-missing.json"
-plan "$tmp/export-missing.json" >"$tmp/out"
-grep -Fq "MATRIX_RETIREMENT_PLAN=REFUSED reason=export_incomplete" "$tmp/out" ||
-  fail "reason=missing_export_artifact_not_refused"
-grep -Fq "MATRIX_RETIREMENT_REFUSED artifact=media-archive" "$tmp/out" ||
-  fail "reason=missing_artifact_not_named"
-jq '.export.artifacts[2].complete=false' "$fixture" >"$tmp/export-partial.json"
-plan "$tmp/export-partial.json" >"$tmp/out"
-grep -Fq "MATRIX_RETIREMENT_PLAN=REFUSED reason=export_incomplete" "$tmp/out" ||
-  fail "reason=partial_export_not_refused"
-
-# --- la procedure declare les trois notions, les refus et le retour arriere -----
-for needle in "Sauvegarde restaurable" "Export portable" "Contrôle de complétude" \
-  "Refus hors périmètre" "Refus export incomplet" "Retour arrière" \
-  "n'exécute aucun export" "PLT-269" "PLT-717" "matrix-usage-report.sh" \
-  "matrix-retirement-manifest.json"; do
-  grep -Fq "$needle" "$procedure" || fail "reason=missing_procedure_content needle=$needle"
+# --- la procédure déclare les trois notions, les refus, les portes, le retour ----
+for needle in "Sauvegarde restaurable" "Export portable" "Contrôle de complétude" "Retour arrière" "Refus hors périmètre" \
+  "Refus cascade namespace" "Refus objet protégé" "Refus inventaire incomplet" "Refus export incomplet" \
+  "n'exécute aucun export" "PLT-269" "PLT-717" "matrix-usage-report.sh" "matrix-retirement-manifest.json" \
+  "usage-decision" "destructive-authorization" "ni l'un ni l'autre" "prepare" "decide" "authorize" "withdraw" "decommission"; do
+  has "$needle" "$procedure" missing_procedure_content
 done
-[[ "$(grep -c 'NOT_PROVEN' "$procedure")" -ge 3 ]] || fail "reason=gate_state_not_declared"
-if grep -Eqi 'export effectué|suppression effectuée|retrait effectué|restauration réussie' "$procedure"; then
-  fail "reason=procedure_claims_execution"
-fi
+[[ "$(grep -c 'NOT_PROVEN' "$procedure")" -ge 4 ]] || fail "reason=gate_state_not_declared"
+lacks 'export effectué|suppression effectuée|retrait effectué|restauration réussie' "$procedure" procedure_claims_execution
+lacks 'puis du Namespace|et du Namespace|supprimer le Namespace' "$procedure" procedure_plans_namespace_deletion
 
 # --- garde-fous ------------------------------------------------------------------
-grep -qx 'tests/harness/matrix-retirement-plan-test.sh' "$bash_list" ||
-  fail "reason=not_listed file=scripts/check-bash-tests.list"
+grep -qx 'tests/harness/matrix-retirement-plan-test.sh' "$bash_list" || fail "reason=not_listed file=scripts/check-bash-tests.list"
 for inert in "$manifest" "$fixture"; do
-  if grep -qE '\b(curl|wget|kubectl|ssh|rsync|rclone|mc)\b' "$inert"; then
-    fail "reason=network_or_cluster_call_detected file=${inert#"$root"/}"
-  fi
+  if grep -qE '\b(curl|wget|kubectl|ssh|rsync|rclone|mc)\b' "$inert"; then fail "reason=network_or_cluster_call_detected file=${inert#"$root"/}"; fi
 done
 
-echo "MATRIX_RETIREMENT=PASS cases=29"
+echo "MATRIX_RETIREMENT=PASS cases=45"
