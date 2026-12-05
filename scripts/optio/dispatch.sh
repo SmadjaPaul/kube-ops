@@ -79,10 +79,12 @@ readonly INSTRUCTIONS_PATH="docs/operations/optio-intake.md"
 readonly SELECT_ACTIONS_PATH="scripts/optio/select-actions.sh"
 readonly MAX_RETRIES=2
 # Un échec dû à la limite du forfait (fenêtre de 5 heures) attend entre deux
-# reprises et a un plafond plus haut : 6 reprises espacées d'une heure.
+# reprises et a un plafond plus haut : six reprises ; les limites hebdomadaires
+# attendent l'heure de reset publiée, avec un repli prudent si elle est illisible.
 readonly MAX_LIMIT_RETRIES=6
 readonly LIMIT_RETRY_DELAY=3600
-readonly LIMIT_ERROR_PATTERN='usage limit|(^|[^0-9A-Za-z])429([^0-9A-Za-z]|$)'
+readonly WEEKLY_LIMIT_UNKNOWN_DELAY=604800
+readonly LIMIT_ERROR_PATTERN='usage limit|weekly limit|(^|[^0-9A-Za-z])429([^0-9A-Za-z]|$)'
 # PLT-603 : le budget de requêtes de la tâche est épuisé. Une reprise repartirait à
 # neuf et dépenserait le même budget : aucune reprise, un humain découpe le ticket.
 readonly TURNS_ERROR_PATTERN='error_max_turns'
@@ -99,7 +101,7 @@ readonly MAX_RESUMES=3
 # fois, jusqu'à ce qu'un agent lancé après l'échec aboutisse ou tourne QUOTA_PROBE_PROOF
 # sans échouer. Un échec plus vieux que QUOTA_MEMORY (au-delà de la fenêtre de 5 h) est
 # oublié : la file ne reste jamais bloquée.
-readonly QUOTA_ERROR_PATTERN='usage limit|rejected \(429\)'
+readonly QUOTA_ERROR_PATTERN='usage limit|weekly limit|rejected \(429\)'
 # PLT-680 : le runner Pi coupe une session sur la cause « rate_limited: gateway 429 ».
 # Elle vaut comme le quota Claude Code, même délai et même plafond. Elle n'est lue qu'à
 # deux endroits : en tête du message (Optio garde la cause du runner), ou sur la dernière
@@ -111,6 +113,16 @@ readonly PI_QUOTA_CAUSE='rate_limited: gateway 429'
 # puis reprise après le délai, jamais de relance à neuf. « rate_limited » reste inchangé.
 # shellcheck disable=SC2016 # programme jq
 readonly JQ_PI_QUOTA='
+def weekly_reset_epoch($message; $failed_at):
+  (try ($message | capture("resets (?<reset>[A-Za-z]{3} [0-9]{1,2}, [0-9]{1,2}(?:am|pm) \\(UTC\\))").reset
+         | strptime("%b %d, %I%p (UTC)")) catch null) as $reset
+  | (try ($failed_at | sub("\\.[0-9]+"; "") | fromdateiso8601) catch null) as $failed
+  | if $reset == null or $failed == null then null else
+      ($failed | gmtime | .[0]) as $year
+      | [($year - 1), $year, ($year + 1)] as $years
+      | [$years[] as $candidate_year | ($reset | .[0] = $candidate_year | mktime)] as $candidates
+      | ([$candidates[] | select(. > $failed and . <= $failed + 604800)] | min)
+    end;
 def pi_quota:
   def cause: "(rate_limited: gateway 429\\b|quota_exhausted:)";
   def line: "^\\s*(Pi run aborted: )?" + cause;
@@ -1517,11 +1529,20 @@ def parts($re): ([(.title // "") | match($re)] | .[0] // null)
   | if . == null then null else [.captures[] | .string] end;
 def open_pr($n): ([$pulls[0][] | select((.number | tostring) == $n)] | .[0]) // null;
 def candidate($kind; $pr; $sha):
-  {id: (.id | tostring), name: (.title // ""), kind: $kind, prNumber: $pr, sha8: $sha,
+  (.completedAt // .updatedAt // "") as $failed
+  | (.errorMessage // "" | tostring) as $message
+  | (if ($message | test("weekly limit"; "i")) then weekly_reset_epoch($message; $failed) else null end) as $reset
+  | {id: (.id | tostring), name: (.title // ""), kind: $kind, prNumber: $pr, sha8: $sha,
    agentType: (.agentType // ""),
    repo: ((.repoUrl // "") | norm | split("/") | last),
    limit: limit_hit, infra: ((limit_hit | not) and infra_hit), turns: turns_hit,
-   failedAt: (.completedAt // .updatedAt // ""),
+   limitRetryDelay: (if ($message | test("weekly limit"; "i"))
+                     then (if $reset == null then $weekly_unknown_delay
+                           else [($reset - (try ($failed | sub("\\.[0-9]+"; "") | fromdateiso8601) catch 0)), 0] | max end)
+                     else null end),
+   weeklyResetKnown: ($reset != null),
+   weeklyResetAt: $reset,
+   failedAt: $failed,
    retryCount: ((.retryCount // 0)
                 | if type == "number" then . else (try tonumber catch 0) end)};
 
@@ -1576,6 +1597,7 @@ JQ
     --slurpfile resumes "$work_dir/resumes.json" \
     --arg repo "$repo_url" \
     --arg limit_pattern "$LIMIT_ERROR_PATTERN" \
+    --argjson weekly_unknown_delay "$WEEKLY_LIMIT_UNKNOWN_DELAY" \
     --arg infra_pattern "$INFRA_ERROR_PATTERN" \
     --arg turns_pattern "$TURNS_ERROR_PATTERN" \
     "$JQ_PI_QUOTA$jq_program" >"$work_dir/candidates.json"
@@ -1711,7 +1733,7 @@ plan_retries() {
                          and ($pi_admit | index($r)) != null)}
         | . + {count: ([.retryCount, .events] | max)}
         | . + {ceiling: (if .limit then $limit_max elif .infra then $infra_max else $max end),
-               wait: (if .limit then $delay elif .infra then $infra_delay else 0 end)}
+               wait: (if .limit then (.limitRetryDelay // $delay) elif .infra then $infra_delay else 0 end)}
         | (.failedAt | age) as $age
         | . + {skip:
             (if .ticket != null then .ticket + " : pas de reprise"
@@ -1723,7 +1745,11 @@ plan_retries() {
              elif .wait > 0 and $age != null and $age < .wait then
                "reprise en attente : "
                + (if .limit then "limite du forfait" else "panne de pod" end)
-               + ", échec de moins de " + ((.wait / 60) | floor | tostring) + " min"
+               + (if .weeklyResetKnown then
+                    ", avant le reset réel dans " + ((.wait / 3600) | ceil | tostring) + " h"
+                  elif .limitRetryDelay != null then
+                    ", date de reset illisible : attente conservatrice de 7 jours"
+                  else ", échec de moins de " + ((.wait / 60) | floor | tostring) + " min" end)
              else null end)})
     | {eligible: map(select(.skip == null)),
        skipped: map(select(.skip != null) | {id: .name, reason: .skip}),
@@ -1803,7 +1829,8 @@ apply_quota_guard() {
   local guard
   if ! guard="$(jq -c --arg pattern "$QUOTA_ERROR_PATTERN" \
     --argjson cooldown "$QUOTA_COOLDOWN" --argjson proof "$QUOTA_PROBE_PROOF" \
-    --argjson memory "$QUOTA_MEMORY" "$JQ_PI_QUOTA$JQ_QUOTA_POOL"'
+    --argjson memory "$QUOTA_MEMORY" --argjson weekly_unknown_delay "$WEEKLY_LIMIT_UNKNOWN_DELAY" \
+    "$JQ_PI_QUOTA$JQ_QUOTA_POOL"'
     def epoch: (try (sub("\\.[0-9]+"; "") | fromdateiso8601) catch null);
     def st: ((.state // "") | ascii_downcase);
     def busy: st as $s | ["completed", "cancelled", "canceled", "failed", "pr_opened",
@@ -1811,23 +1838,42 @@ apply_quota_guard() {
     def guard:
       ([.[]
         | select(st == "failed")
+        | . as $task
+        | (($task.errorMessage // "") | tostring) as $message
         # La cause Pi n est reconnue qu ancrée (pi_quota). Les textes de Claude Code sont
         # lus seulement avant "Agent stderr".
-        | select(((.errorMessage // "") | tostring) as $m
-                 | (($m | split("Agent stderr")[0] // "") | test($pattern; "i"))
-                   or ($m | pi_quota))
-        | (.completedAt // .updatedAt // "") | epoch
-        | select(. != null and . <= now + 300 and now - . < $memory)] | max) as $last
-      | if $last == null then null
-        else (now - $last) as $age
+        | select((($message | split("Agent stderr")[0] // "") | test($pattern; "i"))
+                 or ($message | pi_quota))
+        | ($task.completedAt // $task.updatedAt // "") as $failed_text
+        | ($failed_text | epoch) as $failed_at
+        | select($failed_at != null and $failed_at <= now + 300)
+        | ($message | test("weekly limit"; "i")) as $weekly
+        | (if $weekly then weekly_reset_epoch($message; $failed_text) else null end) as $reset_at
+        | select(if $weekly
+                 then (if $reset_at == null then now - $failed_at < $weekly_unknown_delay
+                       else now < $reset_at + $memory end)
+                 else now - $failed_at < $memory end)
+        | {failedAt: $failed_at, weekly: $weekly, resetAt: $reset_at}]) as $failures
+      | ([$failures[] | select(.weekly and
+            (if .resetAt == null then now - .failedAt < $weekly_unknown_delay else now < .resetAt end))]
+         | max_by(.failedAt)) as $weekly_hold
+      | ($failures | max_by(.failedAt)) as $last
+      | if $weekly_hold != null then
+          if $weekly_hold.resetAt == null then
+            {cap: 0, reason: "quota hebdomadaire : date de reset illisible, attente conservatrice de 7 jours"}
+          else {cap: 0, reason: ("quota hebdomadaire : reset à "
+                                 + ($weekly_hold.resetAt | gmtime | strftime("%Y-%m-%d %H:%M UTC")))}
+          end
+        elif $last == null then null
+        else (now - $last.failedAt) as $age
         | [.[] | . + {since: ((.startedAt // "") | epoch)}] as $T
         | if $age < $cooldown then
             {cap: 0, reason: ("quota du modèle vide : dernier échec il y a " + ($age / 60 | floor | tostring)
                               + " min, aucun lancement avant " + ($cooldown / 60 | tostring) + " min")}
-          elif any($T[]; .since != null and .since > $last
+          elif any($T[]; .since != null and .since > $last.failedAt
                    and ((st as $s | ["completed", "pr_opened", "needs_attention"] | index($s) != null)
                         or (st == "running" and now - .since >= $proof))) then null
-          elif any($T[]; busy and (.since == null or .since > $last)) then
+          elif any($T[]; busy and (.since == null or .since > $last.failedAt)) then
             {cap: 0, reason: "quota du modèle à confirmer : un essai est en cours"}
           else {cap: 1, reason: "quota du modèle à confirmer : un seul lancement, à l essai"}
           end
