@@ -243,4 +243,14 @@ has '[.[] | select(.kind == "CiliumNetworkPolicy") | .spec.egress[] | .toPorts[]
 has '[.[] | select(.kind == "CiliumNetworkPolicy" and .metadata.namespace == "factory-review") | .spec.egress[] | .toPorts[]? | .rules.dns[]? | .matchName] == ["agentgateway.agentgateway.svc.cluster.local"]' review-dns
 has '[.[] | select(.kind == "CiliumNetworkPolicy" and .metadata.namespace == "factory-review-control") | .spec.egress[] | .toPorts[]? | .rules.dns[]? | .matchName] | sort == ["api.github.com", "codeload.github.com", "github.com"]' runner-dns
 
+# PLT-683 : le projet Argo `infrastructure` autorise `factory-review-control` mais pas ses types. Seuls le Role et le
+# RoleBinding `agent-operator-cronjob-run` (Job manuel du relecteur) peuvent y être déployés depuis k8s/infrastructure.
+infra_files=$( (cd "$repo_root" && grep -rl 'factory-review-control' k8s/infrastructure || true) | LC_ALL=C sort | tr '\n' ' ')
+[ "$infra_files" = "k8s/infrastructure/network/policies/clusterwide/allow-cluster-essentials.yaml k8s/infrastructure/security/agent-operator/cronjob-run-infra.yaml k8s/infrastructure/security/agent-operator/cronjob-run.tsv k8s/infrastructure/security/agent-operator/validatingadmissionpolicy.yaml " ] ||
+  fail "case=infra-factory-review-control files=$infra_files"
+# Dans cronjob-run-infra.yaml, seuls des Role et RoleBinding (le VAP est un objet de cluster nommé par admitted-refs).
+infra_kinds=$(grep -h '^kind:' "$repo_root/k8s/infrastructure/security/agent-operator/cronjob-run-infra.yaml" | LC_ALL=C sort -u | tr '\n' ' ')
+[ "$infra_kinds" = "kind: Role kind: RoleBinding " ] || fail "case=infra-run-infra-kinds kinds=$infra_kinds"
+cases=$((cases + 1))
+
 echo "OPTIO_REVIEW_MANIFESTS=PASS cases=$cases"
