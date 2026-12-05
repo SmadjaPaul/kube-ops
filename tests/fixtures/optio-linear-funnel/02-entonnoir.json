@@ -16,7 +16,7 @@
   },
   "selection": {
     "create_tasks": [{ "identifier": "PLT-704", "name": "[PLT-704] Ticket admissible", "repo": "kube-ops" }],
-    "create_reviews": [], "create_fixes": [],
+    "create_reviews": [{ "identifier": "PLT-704", "prNumber": 77 }], "create_fixes": [{ "id": "PLT-704", "prNumber": 77 }],
     "skipped": [{ "id": "PLT-700", "reason": "assigné" }, { "id": "PLT-701", "reason": "bloqué par un ticket non terminé : PLT-800" }, { "id": "PLT-703", "reason": "description sans ligne Dépôt reconnue", "rule": "dépôt absent", "motif": "" }]
   },
   "expected": {
@@ -26,10 +26,11 @@
     "intake.bloques": 1, "intake.par_bloqueur": { "PLT-800": 1 },
     "intake.par_depot": { "agent-harness": 1, "kube-ops": 2, "website": 1 }, "intake.sans_depot": 1,
     "intake.par_label": { "wip:optio": 4 },
-    "exclusions.refuses": 3, "exclusions.inconnus": 0, "exclusions.admissibles": 1,
+    "exclusions.refuses": 3, "exclusions.inconnus": 0, "exclusions.admissibles": null,
+    "exclusions.chevauchements_actions": ["PLT-704"],
     "exclusions.motifs": [{ "motif": "assigné", "regle": null, "count": 1, "tickets": ["PLT-700"] }, { "motif": "bloqué par un ticket non terminé", "regle": null, "count": 1, "tickets": ["PLT-701"] }, { "motif": "dépôt absent", "regle": "dépôt absent", "count": 1, "tickets": ["PLT-703"] }],
     "selection.retenus": 1,
     "couverture.complete": true,
-    "alertes": []
+    "alertes": ["dispositions_contradictoires", "actions_chevauchees"]
   }
 }

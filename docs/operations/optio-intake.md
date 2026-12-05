@@ -437,8 +437,3 @@ Passage à vide : 2 appels d'outil au plus — la requête Linear filtrée, puis
 privée — puis « aucun travail », sans écriture de fichier. Avant l'étape 0, un passage à vide parcourait tous les
 tickets Linear page par page et relisait le travail existant : environ 0,9 M tokens d'entrée et 25 requêtes
 toutes les 10 min, pour une file vide (mesure unique, PLT-521).
-
-## Rapport de l'entonnoir (PLT-718)
-
-`bash scripts/optio/linear-funnel-report.sh` est local et en lecture seule; le total exige une pagination complète
-et une sélection cohérente.

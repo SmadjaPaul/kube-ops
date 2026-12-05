@@ -74,5 +74,3 @@ est décrit dans l'en-tête du script.
 Un lot dont la forme ne permet pas de lire les tickets est refusé (code 2) : un rapport sans constat ne
 vaut pas « lot relu ». Le constat « dépendance archivée » n'atteint que les exports qui portent le champ
 d'archivage du bloqueur (`archivedAt` ou `archived`) : c'est l'appelant qui l'ajoute à l'export.
-
-Le rapport PLT-718 (`bash scripts/optio/linear-funnel-report.sh`) distingue l'intake Linear du travail API Optio.
