@@ -114,6 +114,9 @@ tests/harness/optio-run-token-ignore-test.sh
 tests/harness/optio-setup-test.sh
 tests/harness/plan-replay-retry-test.sh
 tests/harness/agentgateway-cost-catalog-test.sh
+# PLT-739 : la route MiniMax-M4 de la passerelle (alias, protocoles, credential de
+# l abonnement existant, aucun defaut deplace) et son tarif publie.
+tests/harness/agentgateway-m4-route-test.sh
 tests/harness/run-checks-parallel-test.sh
 tests/harness/check-bash-tests-ci-contract-test.sh
 tests/harness/github-queued-runs-check-test.sh

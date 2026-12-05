@@ -29,12 +29,19 @@ Exploitation générale : `docs/operations/optio.md`.
 
 | Alias | Fournisseur | Usage |
 |---|---|---|
-| `text/strong` | MiniMax (format Anthropic Messages) | tickets mécaniques, repli du builder |
+| `text/strong` | MiniMax-M3 (format Anthropic Messages) | tickets mécaniques, repli du builder |
+| `text/strongest` | MiniMax-M4 (même abonnement MiniMax) | route qualifiée (PLT-739) : admise, jamais choisie par défaut |
+| `text/fast` | MiniMax-M3.1-Flash (même abonnement MiniMax) | boucle hebdomadaire SkillOpt-Sleep (PLT-699) |
 | `code/frontier` | API Claude (Anthropic) | revue de PR, tickets `model:frontier` |
 
 L'alias est choisi **par exécution** ; chaque exécution tourne avec une fenêtre de contexte de **200k tokens**.
-La clé `optio` de l'Agentgateway n'accepte que ces deux alias (budgets 1 000 000 000 tokens et 2 USD / 24 h, `Block` ; le budget en dollars ne compte que `code/frontier`,
+La clé `optio` de l'Agentgateway n'accepte que ces quatre alias (budgets 1 000 000 000 tokens et 2 USD / 24 h, `Block` ; le budget en dollars ne compte que `code/frontier`,
 mais son dépassement bloque la clé entière).
+
+`text/strongest` (MiniMax-M4) est une route **ajoutée, pas activée** (PLT-739) : même abonnement MiniMax, aucune
+nouvelle clé, aucun achat, aucun PAYG, et aucun changement de modèle par défaut (le dispatch d'Optio et de Pi
+continuent de choisir `text/strong`). Son passage en production demande une preuve réelle des droits de
+l'abonnement, puis une décision de routage.
 
 ## À re-vérifier à chaque montée de version
 
