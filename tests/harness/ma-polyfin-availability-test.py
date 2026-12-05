@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """PRD-158 : diagnostic de disponibilite Polyfin/Jellyfin sur fixtures synthetiques.
-Hors ligne : fixtures MA fabriques et faux serveur MA local (port ephemere) ; aucun cluster, aucun jeton reel, aucune URL de flux affichee.
+Hors ligne : fixtures MA fabriques et faux serveur MA local ; aucun cluster, aucun jeton reel.
 """
 
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
-import tempfile
 import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -19,51 +19,53 @@ spec = importlib.util.spec_from_file_location("ma_polyfin_availability", SCRIPT)
 ma = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ma)
 
-STREAM_KEY = "CLE-SECRETE-DE-TEST-9f3a"
+SECRET = "CLE-SECRETE-DE-TEST-9f3a"
 BEARER = "JETON-CANARI-ESSAI"
 INSTANCE = "jellyfin--0f3a"
+OTHER = "jellyfin--autre"
 URI = "jellyfin://track/1b2c"
+OUTPUT_RE = re.compile(r"\AMA_POLYFIN_AVAILABILITY=[A-Z_]+ reason=[a-z_]+ instance=[A-Za-z0-9._-]+\Z")
 
 
-def provider(**overrides):
-    entry = {"domain": "jellyfin", "instance_id": INSTANCE, "enabled": True}
-    entry.update(overrides)
-    return entry
+def provider(instance=INSTANCE, **overrides):
+    """Fournisseur MA : `status` absent ne vaut pas `loaded`."""
+    entry = {"domain": "jellyfin", "instance_id": instance, "enabled": True, "status": "loaded", **overrides}
+    return {key: value for key, value in entry.items() if value is not None}
 
 
-def mapping(**overrides):
-    entry = {"item_id": "1b2c", "provider_domain": "jellyfin", "provider_instance": INSTANCE,
-             "available": True,
-             "url": f"http://polyfin.media.svc.cluster.local/Audio/1b2c/stream?apiKey={STREAM_KEY}"}
-    entry.update(overrides)
-    return entry
+def mapping(instance=INSTANCE, **overrides):
+    """Mapping de titre : il porte l'URL de flux (apiKey) qui ne doit jamais ressortir."""
+    entry = {"item_id": "1b2c", "provider_domain": "jellyfin", "available": True,
+             "provider_instance": instance,
+             "url": f"http://polyfin.media.svc.cluster.local/Audio/1b2c/stream?apiKey={SECRET}", **overrides}
+    return {key: value for key, value in entry.items() if value is not None}
 
 
-def item(*mappings):
-    return {"provider_mappings": list(mappings)}
-
-
-# (nom, document, verdict, raison)
+# (nom, document, instance attendue, verdict, categorie)
 CASES = [
-    ("disponible", {"providers": [provider()], "item": item(mapping())}, "AVAILABLE", "available_true"),
-    ("indisponible", {"providers": [provider()], "item": item(mapping(available=False))}, "UNAVAILABLE", "available_false"),
-    ("mapping absent", {"providers": [provider()], "item": item(mapping(provider_domain="spotify"))}, "ABSENT", "aucun_mapping_attendu"),
-    ("autre instance", {"providers": [provider()], "item": item(mapping(provider_instance="jellyfin--autre"))}, "ABSENT", "mapping_autre_instance"),
-    ("mapping ambigu", {"providers": [provider()], "item": item(mapping(), mapping(item_id="3d4e"))}, "AMBIGUOUS", "plusieurs_mappings"),
-    ("champ available absent", {"providers": [provider()], "item": item({k: v for k, v in mapping().items() if k != "available"})}, "AMBIGUOUS", "available_absent"),
-    ("provider_mappings absent", {"providers": [provider()], "item": {}}, "AMBIGUOUS", "provider_mappings_absents"),
-    ("provider absent", {"providers": [], "item": item(mapping())}, "PROVIDER_NOT_LOADED", "fournisseur_absent"),
-    ("provider en erreur", {"providers": [provider(last_error="auth_required")], "item": item()}, "PROVIDER_NOT_LOADED", "fournisseur_en_erreur"),
-    ("acces refuse", {"error": {"status": 401}}, "ACCESS_DENIED", "http_401"),
-    ("document invalide", [], "ERROR", "document_invalide"),
+    ("disponible", {"providers": [provider()], "item": {"provider_mappings": [mapping()]}}, INSTANCE, "AVAILABLE", "available_true"),
+    ("indisponible", {"providers": [provider()], "item": {"provider_mappings": [mapping(available=False)]}}, INSTANCE, "UNAVAILABLE", "available_false"),
+    ("mapping absent", {"providers": [provider()], "item": {"provider_mappings": [mapping(provider_domain="spotify")]}}, INSTANCE, "ABSENT", "aucun_mapping_attendu"),
+    ("mapping autre instance", {"providers": [provider()], "item": {"provider_mappings": [mapping(instance=OTHER)]}}, INSTANCE, "ABSENT", "aucun_mapping_attendu"),
+    ("mapping sans instance", {"providers": [provider()], "item": {"provider_mappings": [mapping(None)]}}, INSTANCE, "AMBIGUOUS", "instance_absente_du_mapping"),
+    ("mapping ambigu", {"providers": [provider()], "item": {"provider_mappings": [mapping(), mapping(item_id="3d4e")]}}, INSTANCE, "AMBIGUOUS", "plusieurs_mappings"),
+    ("available absent", {"providers": [provider()], "item": {"provider_mappings": [mapping(available=None)]}}, INSTANCE, "AMBIGUOUS", "available_absent"),
+    ("provider absent", {"providers": [], "item": {"provider_mappings": [mapping()]}}, INSTANCE, "PROVIDER_NOT_LOADED", "instance_absente"),
+    ("status absent", {"providers": [provider(status=None)], "item": {}}, INSTANCE, "PROVIDER_NOT_LOADED", "statut_non_prouve"),
+    ("deux jellyfin", {"providers": [provider(), provider(instance=OTHER)], "item": {"provider_mappings": [mapping()]}}, INSTANCE, "AVAILABLE", "available_true"),
+    ("deux jellyfin, mapping de l'autre", {"providers": [provider(), provider(instance=OTHER)], "item": {"provider_mappings": [mapping(instance=OTHER)]}}, INSTANCE, "ABSENT", "aucun_mapping_attendu"),
+    ("instance attendue absente", {"providers": [provider(instance=OTHER)], "item": {"provider_mappings": [mapping()]}}, INSTANCE, "PROVIDER_NOT_LOADED", "instance_absente"),
+    ("instance ambigue", {"providers": [provider(), provider()], "item": {"provider_mappings": [mapping()]}}, INSTANCE, "AMBIGUOUS", "instance_ambigue"),
+    ("acces refuse", {"error": {"status": 401}}, INSTANCE, "ACCESS_DENIED", "acces_refuse"),
 ]
 
 
 class FakeMA:
-    """Faux Music Assistant : journalise les commandes lues, repond 200 ou 401."""
+    """Faux Music Assistant : journalise les commandes lues, repond 200, 401 ou 302."""
 
-    def __init__(self, status=200, payload=None):
-        self.status, self.payload, self.calls, self.auth = status, payload, [], []
+    def __init__(self, status=200, payload=None, location=None):
+        self.status, self.payload, self.location = status, payload, location
+        self.calls, self.auth = [], []
         fake = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -76,9 +78,9 @@ class FakeMA:
                 fake.auth.append(self.headers.get("Authorization"))
                 payload = [provider()] if body.get("command") == "config/providers" else fake.payload
                 self.send_response(fake.status)
+                self.send_header("Location", fake.location or "/")
                 self.end_headers()
-                raw = b'{"error":"unauthorized"}' if fake.status != 200 else json.dumps(payload).encode()
-                self.wfile.write(raw)
+                self.wfile.write(json.dumps(payload).encode())
 
         self.httpd = HTTPServer(("127.0.0.1", 0), Handler)
         self.url = f"http://127.0.0.1:{self.httpd.server_port}"
@@ -88,77 +90,86 @@ class FakeMA:
         self.httpd.shutdown()
 
 
-class ClassifyTest(unittest.TestCase):
-    def test_cases(self):
-        for name, doc, verdict, reason in CASES:
-            with self.subTest(case=name):
-                got = ma.classify(doc)
-                self.assertEqual((got[0], got[1]), (verdict, reason))
+class DiagnosticTest(unittest.TestCase):
+    def run_cli(self, args, env=None, stdin=None):
+        environ = {"PATH": os.environ.get("PATH", ""), **(env or {})}
+        return subprocess.run([sys.executable, "-I", SCRIPT] + args, env=environ, input=stdin,
+                              capture_output=True, text=True, timeout=30)
 
-    def test_expected_mapping_is_named(self):
-        _verdict, _reason, expected, ref = ma.classify({"providers": [provider()], "item": item(mapping())})
-        self.assertEqual(expected, f"jellyfin/{INSTANCE}")
-        self.assertEqual(ref, f"jellyfin/{INSTANCE}/1b2c")
+    def run_input(self, doc, instance=INSTANCE):
+        """Document hors ligne passe sur stdin : aucune ecriture dans le depot."""
+        return self.run_cli(["--input", "/dev/stdin", "--instance", instance],
+                            stdin=doc if isinstance(doc, str) else json.dumps(doc))
 
-    def test_api_key_never_surfaced(self):
-        verdict, reason, expected, ref = ma.classify({"providers": [provider()], "item": item(mapping())})
-        joined = f"{verdict} {reason} {expected} {ref}"
-        self.assertNotIn(STREAM_KEY, joined)
-        self.assertNotIn("stream?", joined)
-
-
-class CliTest(unittest.TestCase):
-    def run_cli(self, args, env=None):
-        environ = {"PATH": os.environ.get("PATH", "")}
-        environ.update(env or {})
-        return subprocess.run([sys.executable, "-I", SCRIPT] + args, env=environ, capture_output=True, text=True, timeout=30)
-
-    def run_input(self, doc):
-        """Ecrit le document hors ligne dans un bac a sable, rend la sortie du script."""
-        with tempfile.TemporaryDirectory() as tmp:
-            path = os.path.join(tmp, "case.json")
-            with open(path, "w", encoding="utf-8") as handle:
-                handle.write(doc if isinstance(doc, str) else json.dumps(doc))
-            return self.run_cli(["--input", path])
-
-    def run_live(self, fake, token=BEARER):
+    def run_live(self, fake, token=BEARER, uri=URI):
         try:
-            return self.run_cli(["--url", fake.url, "--uri", URI, "--token-env", "MA_TOKEN"],
-                                env={"MA_TOKEN": token} if token else {})
+            return self.run_cli(["--url", fake.url, "--uri", uri, "--instance", INSTANCE,
+                                 "--token-env", "MA_TOKEN"], env={"MA_TOKEN": token} if token else {})
         finally:
             fake.close()
 
-    def test_offline_input(self):
-        proc = self.run_input({"providers": [provider()], "item": item(mapping())})
+    def assertNoSecret(self, proc):
+        """La sortie ne porte ni la cle de test, ni l'apiKey, ni l'identifiant du titre."""
+        for needle in (SECRET, "apiKey", "1b2c"):
+            self.assertNotIn(needle, proc.stdout + proc.stderr)
+
+    def test_fixtures(self):
+        """Chaque fixture synthetique donne le verdict et la categorie attendus."""
+        for name, doc, instance, verdict, reason in CASES:
+            with self.subTest(case=name):
+                self.assertEqual(ma.classify(doc, instance), (verdict, reason))
+
+    def test_offline(self):
+        """Verdict, sortie bornee, secret : rien de lu dans l'API ne doit ressortir."""
+        proc = self.run_input({"providers": [provider()], "item": {"provider_mappings": [mapping()]}})
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
-        self.assertIn("MA_POLYFIN_AVAILABILITY=AVAILABLE", proc.stdout)
-        self.assertIn(f"mapping=jellyfin/{INSTANCE}/1b2c", proc.stdout)
-        self.assertNotIn(STREAM_KEY, proc.stdout + proc.stderr)
-        self.assertNotIn("stream?", proc.stdout + proc.stderr)
-
-    def test_offline_input_unreadable(self):
-        proc = self.run_input("{pas du json")
+        self.assertIn("MA_POLYFIN_AVAILABILITY=AVAILABLE reason=available_true", proc.stdout)
+        self.assertRegex(proc.stdout.strip(), OUTPUT_RE)
+        proc = self.run_input({"providers": [provider(instance=f"jellyfin--{SECRET}")],
+                               "item": {"provider_mappings": [mapping(item_id=f"1b2c?apiKey={SECRET}")]}})
+        self.assertNoSecret(proc)
+        self.assertRegex(proc.stdout.strip(), OUTPUT_RE)
+        proc = self.run_cli(["--input", "/dev/null"])  # l'instance est obligatoire
         self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
-        self.assertIn("MA_POLYFIN_AVAILABILITY=ERROR", proc.stdout)
+        proc = self.run_input({"providers": [provider()], "item": {"provider_mappings": [mapping()]}},
+                              instance=f"jellyfin--0f3a?apiKey={SECRET}")  # et bornee
+        self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+        self.assertNoSecret(proc)
 
-    def test_live_reads_two_commands_only(self):
-        fake = FakeMA(payload=item(mapping()))
+    def test_live_ok(self):
+        """Deux commandes lues, Bearer en entete, uri porteuse d'apiKey jamais reemise."""
+        fake = FakeMA(payload={"provider_mappings": [mapping()]})
         proc = self.run_live(fake)
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         self.assertIn("MA_POLYFIN_AVAILABILITY=AVAILABLE", proc.stdout)
         self.assertEqual(fake.calls, ["config/providers", "music/item_by_uri"])
         self.assertEqual(fake.auth, [f"Bearer {BEARER}", f"Bearer {BEARER}"])
-        self.assertNotIn(BEARER, proc.stdout + proc.stderr)
-        self.assertNotIn(STREAM_KEY, proc.stdout + proc.stderr)
+        self.assertNoSecret(proc)
+        proc = self.run_live(FakeMA(payload={"provider_mappings": [mapping()]}), uri=f"{URI}?apiKey={SECRET}")
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertNoSecret(proc)
 
-    def test_live_access_denied(self):
-        proc = self.run_live(FakeMA(status=401))
+    def test_live_refus(self):
+        """401/403 arrete l'appel, une redirection ne transmet pas le Bearer, l'URL est bornee."""
+        fake = FakeMA(status=401)
+        proc = self.run_live(fake)
         self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
-        self.assertIn("MA_POLYFIN_AVAILABILITY=ACCESS_DENIED", proc.stdout)
-        self.assertNotIn(BEARER, proc.stdout + proc.stderr)
-
-    def test_live_without_token(self):
-        proc = self.run_live(FakeMA(payload=item(mapping())), token="")
+        self.assertIn("MA_POLYFIN_AVAILABILITY=ACCESS_DENIED reason=acces_refuse", proc.stdout)
+        self.assertEqual(fake.calls, ["config/providers"])
+        autre = FakeMA(payload={"provider_mappings": [mapping()]})
+        proc = self.run_live(FakeMA(status=302, location=autre.url + "/api"))
+        self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+        self.assertIn("reason=redirection_interdite", proc.stdout)
+        self.assertEqual(autre.calls, [])
+        self.assertEqual(autre.auth, [])
+        autre.close()
+        proc = self.run_cli(["--url", "https://music.exemple.invalide", "--uri", URI, "--instance", INSTANCE])
+        self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+        self.assertIn("reason=destination_non_autorisee", proc.stdout)
+        proc = self.run_cli(["--url", "http://music.smadja.dev", "--uri", URI, "--instance", INSTANCE])
+        self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+        self.assertIn("reason=transport_refuse", proc.stdout)
+        proc = self.run_live(FakeMA(payload={"provider_mappings": [mapping()]}), token="")
         self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
         self.assertIn("reason=jeton_absent", proc.stdout)
 

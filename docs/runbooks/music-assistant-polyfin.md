@@ -35,37 +35,34 @@ Lecture seule d'abord. Ne jamais afficher un jeton ni `apiKey`.
 
 ## Preuve de disponibilité d'un titre (PRD-158)
 
-La preuve porte sur le mapping attendu : domaine MA `jellyfin`, instance du fournisseur Polyfin
-(`provider_mappings[].provider_instance`) et son champ `available`. MA 2.10.8 n'expose pas les
-valeurs stockées d'un fournisseur : le lien instance ↔ Polyfin est une attente Git (`reconcile/desired.json`), pas une preuve runtime.
+La preuve porte sur le mapping attendu : domaine MA `jellyfin`, instance Polyfin qualifiée par
+l'opérateur (`--instance`, identifiant borné non secret) et champ `available`. MA 2.10.8 n'expose pas
+les valeurs stockées : le lien instance ↔ Polyfin est une attente Git (`reconcile/desired.json`).
 
-`scripts/ma-polyfin-availability.py` interroge l'API de Music Assistant en lecture seule
-(`config/providers`, `music/item_by_uri`) : il ne lit aucune piste, ne lance aucune lecture, n'affiche ni jeton ni URL de flux.
+`scripts/ma-polyfin-availability.py` interroge l'API Music Assistant en lecture seule
+(`config/providers`, `music/item_by_uri`) : aucune piste lue, aucune lecture, ni jeton ni URL de flux
+affichés. Sortie : `MA_POLYFIN_AVAILABILITY=<verdict> reason=<catégorie> instance=<id>` : catégories
+constantes (liste exacte dans le script), jamais de valeur lue dans l'API (ni URI, ni `item_id`, ni code HTTP).
 
 ```bash
-# Jeton saisi masqué, jamais affiché ; l'API MA est sur la route interne (LAN).
-read -rs MA_TOKEN && export MA_TOKEN
-python3 -I scripts/ma-polyfin-availability.py --url https://music.smadja.dev --uri jellyfin://track/<id> --token-env MA_TOKEN
-unset MA_TOKEN
-# Hors ligne, sur un document JSON {"providers": [...], "item": {...}} (fixtures, CI) :
-python3 -I scripts/ma-polyfin-availability.py --input fixture.json
+read -rs MA_TOKEN && export MA_TOKEN && python3 -I scripts/ma-polyfin-availability.py --url https://music.smadja.dev --uri jellyfin://track/<id> --instance <instance-polyfin> --token-env MA_TOKEN; unset MA_TOKEN
 ```
 
 | Verdict | Signification |
 |---|---|
-| `AVAILABLE` | mapping attendu et `available=true` : la piste est censée être lisible |
-| `UNAVAILABLE` | mapping attendu et `available=false` : cause (a), Polyfin `CanDownload=false` |
-| `ABSENT` | aucun mapping pour le domaine attendu (autre fournisseur, autre instance) |
-| `AMBIGUOUS` | plusieurs mappings ou champ `available` absent : décision non rendable |
-| `PROVIDER_NOT_LOADED` | fournisseur `jellyfin` absent, désactivé ou en erreur (`last_error`) |
+| `AVAILABLE` | instance attendue, `available=true` : la piste est censée être lisible |
+| `UNAVAILABLE` | instance attendue, `available=false` : cause (a), Polyfin `CanDownload=false` |
+| `ABSENT` | aucun mapping pour l'instance attendue |
+| `AMBIGUOUS` | instance ou mapping non identifié, `available` absent : décision non rendable |
+| `PROVIDER_NOT_LOADED` | instance attendue absente ou statut non prouvé |
 | `ACCESS_DENIED` | MA a refusé l'appel (401/403) : jeton absent, expiré ou sans scope |
-| `ERROR` | appel ou document illisible |
+| `ERROR` | appel, URL ou document illisible |
 
-Codes de retour : 0 `AVAILABLE`, 1 `UNAVAILABLE`/`ABSENT`/`AMBIGUOUS`, 2 sinon.
-
-L'identité `agent-operator` ne peut pas lire le jeton MA (`Secret ma-reconcile-token`) : pour un agent
-la preuve live est `BLOCKED`. Le jeton n'est ni écrit ni affiché ; la saisie reste un geste de Paul.
-Contrôle hors ligne joué par la CI : `tests/harness/ma-polyfin-availability-test.sh`.
+Codes de retour : 0 `AVAILABLE`, 1 `UNAVAILABLE`/`ABSENT`/`AMBIGUOUS`, 2 sinon. Appel live : HTTPS
+et hôte autorisé (`music.smadja.dev`), `Bearer` jamais transmis à une redirection vers un autre hôte,
+arrêt au premier 401/403. Le patch runtime (`parsers.py`) n'est ni retiré ni modifié ; la preuve live
+reste `BLOCKED` pour l'identité `agent-operator` (`Secret ma-reconcile-token`). Contrôle hors ligne
+joué par la CI : `tests/harness/ma-polyfin-availability-test.sh`.
 
 ## Preuve des flux vers les enceintes (PRD-125)
 

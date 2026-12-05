@@ -91,6 +91,8 @@ tests/harness/ma-speaker-flow-proof-test.sh
 tests/harness/ma-spotify-covers-policy-contract-test.sh
 # PRD-158 : le diagnostic de disponibilite Polyfin/Jellyfin (mapping attendu, champ
 # `available`) est joue par la CI : fixtures synthetiques, aucun cluster.
+# PRD-158 : diagnostic de disponibilite Polyfin/Jellyfin (instance qualifiee, champ `available`).
+
 tests/harness/ma-polyfin-availability-test.sh
 tests/harness/optio-pi-breaker-test.sh
 tests/harness/optio-pi-merge-test.sh
