@@ -19,7 +19,7 @@ parent garde la décision, ce lot écrit la procédure. Preuve : `STATIC` (Git).
 | --- | --- | --- | --- |
 | Sauvegarde restaurable | Schedule Velero `velero-daily-matrix` (namespace `velero`, `includedNamespaces: [matrix]`, `defaultVolumesToFsBackup: true`, `storageLocation: r2`), CNPG/Barman vers R2 (`matrix-synapse-r2-store`, `matrix-mas-clean-r2-store`, WAL continu + `ScheduledBackup` hebdomadaire), recurring job Longhorn offsite pour le média | Qu'un point de restauration existe sur CETTE plateforme | Que la restauration est possible, ni au-delà de la fenêtre de rétention |
 | Export portable | Copies neuves hors cluster : dumps logiques `synapse` et `mas`, archive du media store, inventaire d'identité, référence du matériel de clés, preuve de drill | Que les données survivent à la suppression de la plateforme | Que la restauration est opérationnelle, ni que l'export est complet |
-| Contrôle de complétude | Comparaison, par artefact, des compteurs de la source (salons, comptes, objets média) avec ceux de l'export, plus somme de contrôle et taille de chaque artefact | Que l'export couvre tout ce qui est déclaré | Que le contenu est correct, ni que la décision de retirer est prise |
+| Contrôle de complétude | Comparaison, par artefact, des compteurs de la source (salons, comptes, objets média) avec ceux de l'export, plus SHA-256 (64 caractères hexadécimaux) et taille strictement positive (`.bytes > 0`) de chaque artefact | Que l'export couvre tout ce qui est déclaré | Que le contenu est correct, ni que la décision de retirer est prise |
 
 Sauvegardes bornées : `retentionPolicy: 14d` sur les deux ObjectStore CNPG,
 `ttl: 336h` sur le Schedule Velero. Au-delà, restaurable n'est pas conservé.
@@ -92,14 +92,16 @@ manifeste `docs/operations/matrix-retirement-manifest.json` (15 étapes,
    (`matrix/matrix-generated`, `matrix/matrix-markers`) refusée.
 4. **Refus inventaire incomplet** : inventaire qui ne couvre pas exactement le
    périmètre déclaré, refusé : le plan ne retire que ce qu'il a inventorié.
-5. **Refus export incomplet** : artefact absent ou incomplet, le plan est
-   refusé ; aucun retrait sur un export partiel.
+5. **Refus export incomplet** : artefact absent, incomplet, ou dont le SHA-256
+   (64 caractères hexadécimaux minuscules) ou la taille (`.bytes > 0`) est
+   invalide : le plan est refusé ; aucun retrait sur un export partiel.
 6. **Refus de décision** : sans `usage-decision` et `destructive-authorization`,
    le plan reste `DRY_RUN` et n'autorise rien.
 
 Les six refus sont vérifiés par `tests/harness/matrix-retirement-plan-test.sh`
 sur l'inventaire synthétique `tests/fixtures/matrix-retirement/`, y compris les
-deux fixtures dérivées (cascade, inventaire incomplet).
+deux fixtures dérivées (cascade, inventaire incomplet) et les six fixtures
+d'export non vérifié (SHA-256 ou taille), qui nomment le champ fautif.
 
 ## Retour arrière
 

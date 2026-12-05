@@ -11,7 +11,7 @@
     {"id": "decommission", "order": 5, "intent": "retrait des mecanismes de sauvegarde, R2 et credentials, apres preuve des donnees et du rollback", "gates_before": ["restorable-backup", "portable-export-complete", "destructive-authorization"], "gates_produced": []}
   ],
   "gates": [
-    {"id": "restorable-backup", "produced_by": "prepare", "evidence": "drill de restauration date sur les deux bases CNPG et sur le media"}, {"id": "portable-export-complete", "produced_by": "prepare", "evidence": "les six artefacts d'export sont complets et verifies (compteurs, somme de controle, taille)"},
+    {"id": "restorable-backup", "produced_by": "prepare", "evidence": "drill de restauration date sur les deux bases CNPG et sur le media"}, {"id": "portable-export-complete", "produced_by": "prepare", "evidence": "les six artefacts d'export sont complets et verifies (compteurs, SHA-256 sur 64 caracteres hexadecimaux, taille strictement positive)"},
     {"id": "usage-decision", "produced_by": "decide", "evidence": "verdict d'usage 30 jours (PLT-269) et decision ecrite du proprietaire"}, {"id": "destructive-authorization", "produced_by": "authorize", "evidence": "autorisation destructive specifique du proprietaire, distincte de la decision de retrait, qui nomme les ressources de classe B et C"}
   ],
   "preparation": [

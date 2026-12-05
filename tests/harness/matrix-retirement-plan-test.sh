@@ -5,7 +5,8 @@
 # la procédure est docs/operations/matrix-export-retirement.md. Ce test relit le plan à blanc
 # sur un inventaire synthétique : phases et portes ne s'exigent pas en cercle, le plan refuse
 # la cascade du Namespace, un objet hors périmètre, un inventaire incomplet et un export
-# incomplet, et n'autorise jamais l'exécution. Aucun cluster, aucun réseau, aucun secret.
+# incomplet ou non vérifié (somme de contrôle, taille), et n'autorise jamais l'exécution.
+# Aucun cluster, aucun réseau, aucun secret.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -24,14 +25,15 @@ for file in "$manifest" "$procedure" "$fixture"; do
   [[ -f "$file" ]] || fail "reason=missing_file path=${file#"$root"/}"
 done
 
-# --- le moteur du plan à blanc -------------------------------------------------
-# Lecture seule : un inventaire candidat et le manifeste. Le plan refuse hors
-# périmètre, cascade de namespace, objet protégé, inventaire incomplet et
-# export incomplet ; il n'autorise jamais l'exécution.
+# --- le moteur du plan à blanc : lecture seule (inventaire candidat, manifeste), -
+# refus hors périmètre, cascade, objet protégé, inventaire incomplet, export non vérifié.
 cat >"$tmp/plan.jq" <<'JQ'
 def key: "\(.kind)/\(.namespace)/\(.name)";
 def flat: [.[] | .kind as $k | .namespace as $ns | .names[] | {kind:$k, namespace:$ns, name:.}];
 def count($e): [.[] | select(.effect == $e) | .names | length] | add // 0;
+def artifact_defect: if . == null then "missing" elif (.complete // false) != true then "complete"
+  elif (.sha256 | type) != "string" then "sha256" elif ((.sha256 | test("^[0-9a-f]{64}$")) | not) then "sha256"
+  elif (.bytes | type) != "number" then "bytes" elif .bytes <= 0 then "bytes" else null end;
 $inv[0] as $inv | $man[0] as $m
 | ($m.steps | flat) as $scope | ($scope | map(key)) as $keys
 | ($inv.removals | flat) as $removals | ($removals | map(key)) as $rkeys
@@ -41,13 +43,13 @@ $inv[0] as $inv | $man[0] as $m
 | ([$removals[] | select(. as $r | ($keys | index($r | key)) == null)]) as $oos
 | ([$scope[] | select(. as $s | ($rkeys | index($s | key)) == null)]) as $unc
 | ($m.export_artifacts) as $req | ($inv.export.artifacts // []) as $arts
-| ([$req[] | select(. as $id | ($arts | map(select(.id == $id and .complete == true)) | length) == 0)]) as $miss
+| ([$req[] | . as $id | ($arts | map(select(.id == $id)) | .[0]) as $a | {id: $id, defect: ($a | artifact_defect)} | select(.defect != null)]) as $bad
 | ([$po[] | select(. as $p | ($ns | map(.name) | index($p.namespace)) != null)]) as $casc
 | if ($ns | length) > 0 then {status: "REFUSED", reason: "namespace_cascade", resources: ($ns | map(key)), cascade: ($casc | map(key))}
   elif ($pohit | length) > 0 then {status: "REFUSED", reason: "protected_object", resources: ($pohit | map(key))}
   elif ($oos | length) > 0 then {status: "REFUSED", reason: "out_of_scope", resources: ($oos | map(key))}
   elif ($unc | length) > 0 then {status: "REFUSED", reason: "inventory_incomplete", resources: ($unc | map(key))}
-  elif ($miss | length) > 0 then {status: "REFUSED", reason: "export_incomplete", artifacts: $miss}
+  elif ($bad | length) > 0 then {status: "REFUSED", reason: "export_incomplete", artifacts: $bad}
   else {status: "DRY_RUN", execution: "forbidden", resources: ($removals | length),
      pruned: ($m.steps | count("prune-unprotected")), released: (($m.steps | count("blueprint-absent")) + ($m.steps | count("removed-application"))),
      deleted: ($m.steps | count("explicit-deletion")), kept: ($m.steps | count("kept-until-proven")),
@@ -58,7 +60,7 @@ $inv[0] as $inv | $man[0] as $m
     "MATRIX_RETIREMENT_PLAN=REFUSED reason=\(.reason)",
     ((.resources // [])[] | "MATRIX_RETIREMENT_REFUSED resource=\(.)"),
     ((.cascade // [])[] | "MATRIX_RETIREMENT_CASCADE victim=\(.)"),
-    ((.artifacts // [])[] | "MATRIX_RETIREMENT_REFUSED artifact=\(.)")
+    ((.artifacts // [])[] | "MATRIX_RETIREMENT_REFUSED artifact=\(.id) defect=\(.defect)")
   else
     "MATRIX_RETIREMENT_PLAN=\(.status) execution=\(.execution) resources=\(.resources) pruned=\(.pruned) released=\(.released) deleted=\(.deleted) kept=\(.kept)",
     (.phases[] | "PHASE \(.order) \(.id) gates_before=\(.gates_before | join("|")) gates_produced=\(.gates_produced | join("|"))"),
@@ -131,6 +133,8 @@ diff <(jq -r '.removals[] | .kind as $k | .namespace as $ns | .names[] | "\($k)/
 plan "$fixture" >"$tmp/out"
 has "MATRIX_RETIREMENT_PLAN=DRY_RUN execution=forbidden" "$tmp/out" no_dry_run
 lacks "MATRIX_RETIREMENT_PLAN=REFUSED" "$tmp/out" unexpected_refusal
+# La fixture positive est complète : SHA-256 valide et taille non nulle par artefact.
+[[ "$(jq -r '[.export.artifacts[] | select((.complete == true) and ((.sha256 | test("^[0-9a-f]{64}$")) and (.bytes > 0)))] | length' "$fixture")" == "$(jq -r '.export_artifacts | length' "$manifest")" ]] || fail "reason=positive_fixture_incomplete"
 lacks 'autoris|authorized' "$tmp/out" plan_authorizes_execution
 read -r resources pruned released deleted kept <<<"$(sed -n '1s/.* resources=\([0-9]*\) pruned=\([0-9]*\) released=\([0-9]*\) deleted=\([0-9]*\) kept=\([0-9]*\).*/\1 \2 \3 \4 \5/p' "$tmp/out")"
 [[ "$((pruned + released + deleted + kept))" == "$resources" ]] || fail "reason=unclassified_resources pruned=$pruned released=$released deleted=$deleted kept=$kept resources=$resources"
@@ -140,7 +144,7 @@ rendered="$(grep -E '^(STEP|PHASE) ' "$tmp/out" | awk '{print $1, $2, $3}' | pas
 expected="$(jq -r '((.phases | sort_by(.order) | map("PHASE \(.order) \(.id)")) + (.steps | sort_by(.order) | map("STEP \(.order) \(.id)"))) | join("|")' "$manifest")"
 [[ "$rendered" == "$expected" ]] || fail "reason=plan_order_mismatch rendered=$rendered expected=$expected"
 
-# --- les six refus (fixtures dérivées de l'inventaire, aucune mutation) --------
+# --- les six refus (fixtures dérivées, export non vérifié inclus, aucune mutation)
 refusal() { # <nom> <filtre jq> <raison attendue> <ligne attendue> [ligne attendue 2]
   jq "$2" "$fixture" >"$tmp/case.json"
   plan "$tmp/case.json" >"$tmp/out"
@@ -152,8 +156,14 @@ refusal out_of_scope '.removals += [{"kind":"Cluster","names":["pg-shared-homela
 refusal namespace_cascade '.removals += [{"kind":"Namespace","names":["matrix"],"namespace":""}]' namespace_cascade "MATRIX_RETIREMENT_CASCADE victim=Secret/matrix/matrix-generated" "MATRIX_RETIREMENT_CASCADE victim=ConfigMap/matrix/matrix-markers"
 refusal protected_object '.removals += [{"kind":"Secret","names":["matrix-generated"],"namespace":"matrix"}]' protected_object "MATRIX_RETIREMENT_REFUSED resource=Secret/matrix/matrix-generated"
 refusal inventory_incomplete '.removals = (.removals | map(select(.kind != "Application")))' inventory_incomplete "MATRIX_RETIREMENT_REFUSED resource=Application/argocd/app-matrix"
-refusal export_incomplete 'del(.export.artifacts[2])' export_incomplete "MATRIX_RETIREMENT_REFUSED artifact=media-archive"
-refusal export_partial '.export.artifacts[2].complete=false' export_incomplete "MATRIX_RETIREMENT_REFUSED artifact=media-archive"
+refusal export_incomplete 'del(.export.artifacts[2])' export_incomplete "MATRIX_RETIREMENT_REFUSED artifact=media-archive defect=missing"
+refusal export_partial '.export.artifacts[2].complete=false' export_incomplete "MATRIX_RETIREMENT_REFUSED artifact=media-archive defect=complete"
+refusal export_sha_missing 'del(.export.artifacts[2].sha256)' export_incomplete "MATRIX_RETIREMENT_REFUSED artifact=media-archive defect=sha256"
+refusal export_sha_short '.export.artifacts[2].sha256="abc123"' export_incomplete "MATRIX_RETIREMENT_REFUSED artifact=media-archive defect=sha256"
+refusal export_sha_nonhex '.export.artifacts[2].sha256 |= sub("^f";"g")' export_incomplete "MATRIX_RETIREMENT_REFUSED artifact=media-archive defect=sha256"
+refusal export_bytes_missing 'del(.export.artifacts[2].bytes)' export_incomplete "MATRIX_RETIREMENT_REFUSED artifact=media-archive defect=bytes"
+refusal export_bytes_zero '.export.artifacts[2].bytes=0' export_incomplete "MATRIX_RETIREMENT_REFUSED artifact=media-archive defect=bytes"
+refusal export_bytes_negative '.export.artifacts[2].bytes=-1' export_incomplete "MATRIX_RETIREMENT_REFUSED artifact=media-archive defect=bytes"
 
 # --- la procédure déclare les trois notions, les refus, les portes, le retour ----
 for needle in "Sauvegarde restaurable" "Export portable" "Contrôle de complétude" "Retour arrière" "Refus hors périmètre" \
@@ -172,4 +182,4 @@ for inert in "$manifest" "$fixture"; do
   if grep -qE '\b(curl|wget|kubectl|ssh|rsync|rclone|mc)\b' "$inert"; then fail "reason=network_or_cluster_call_detected file=${inert#"$root"/}"; fi
 done
 
-echo "MATRIX_RETIREMENT=PASS cases=45"
+echo "MATRIX_RETIREMENT=PASS cases=52"
