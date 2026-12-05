@@ -12,8 +12,9 @@
   "selection": { "create_tasks": [], "create_reviews": [], "create_fixes": [], "skipped": [] },
   "expected": {
     "intake.avec_wip_optio": 2, "exclusions.admissibles": null,
+    "exclusions.non_disposes": ["PLT-910", "PLT-911"],
     "couverture.complete": false, "couverture.motif": "page suivante non lue",
     "couverture.limite_intake": 2, "couverture.vue_tronquee": true,
-    "alertes": ["couverture_incomplete", "vue_intake_tronquee"]
+    "alertes": ["couverture_incomplete", "vue_intake_tronquee", "selection_incomplete"]
   }
 }

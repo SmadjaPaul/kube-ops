@@ -144,9 +144,10 @@ def count_by: group_by(.) | map({key: (.[0] | tostring), value: length}) | from_
 | (if ($S0 | type) == "object" then ($S0.create_fixes // []) else [] end) as $fixes
 | ($skipped | map({id: ((.id // "") | tostring), raison: ((.reason // "") | tostring),
                     regle: (if ((.rule // "") | length) == 0 then null else .rule end), motif: motif_of})) as $sk
+| ([$tasks[], $reviews[], $fixes[]] | map(.identifier // .id // empty | tostring) | map(select(length > 0)) | unique) as $action_ids
 | ($tasks | map(.identifier // .id // "" | tostring) | unique) as $task_ids
 | ($sk | group_by(.id) | map(select((map(.raison) | unique | length) > 1) | .[0].id)) as $bad_skips
-| (($bad_skips + ($task_ids - ($task_ids - ($sk | map(.id) | unique)))) | unique) as $conflicts
+| (($bad_skips + ($action_ids - ($action_ids - ($sk | map(.id) | unique)))) | unique) as $conflicts
 | ($sk | unique_by(.id) | map(select(.id as $id | ($conflicts | index($id)) == null))) as $sk_unique
 | ($sk_unique | map(select(.motif != null))) as $refused
 | ($sk_unique | map(select(.motif == null))) as $unknown
@@ -155,10 +156,12 @@ def count_by: group_by(.) | map({key: (.[0] | tostring), value: length}) | from_
 | ($refused | map(select((.id as $x | $uset[$x]) != null))) as $refused_in
 | ($unknown | map(select((.id as $x | $uset[$x]) != null))) as $unknown_in
 | ($task_ids | map(select(($uset[.] // null) == null))) as $tasks_out
+| ($action_ids | map(select(($uset[.] // null) == null))) as $actions_out
+| (($universe | map(.identifier) | unique) - ($action_ids + ($sk_unique | map(.id)) | unique)) as $unaccounted
 | ($sk | map(select((.id as $x | $iset[$x]) == null)) | map({id: .id, motif: .motif}) | sort_by(.id)) as $hors_export
 | ($refused_in | group_by(.motif) | map({motif: .[0].motif, regle: .[0].regle, count: length, tickets: (map(.id) | sort)}) | sort_by([(-.count), .motif])) as $by_motif
 | ($unknown_in | map({id: .id, raison: .raison}) | sort_by(.id)) as $unknown_list
-| (if $has_selection and $has_next == false and ($tasks_out | length) == 0 and ($conflicts | length) == 0 then (($universe | length) - ($refused_in | length) - ($unknown_in | length)) else null end) as $admissibles
+| (if $has_selection and $has_next == false and ($actions_out | length) == 0 and ($conflicts | length) == 0 and ($unaccounted | length) == 0 then (($universe | length) - ($refused_in | length) - ($unknown_in | length)) else null end) as $admissibles
 
 # Couverture, alertes, rapport.
 | (if $has_next == true then {complete: false, motif: "page suivante non lue"}
@@ -171,6 +174,7 @@ def count_by: group_by(.) | map({key: (.[0] | tostring), value: length}) | from_
    + (if $has_next == null then ["couverture_non_mesuree"] else [] end) + (if $coverage.vue_tronquee then ["vue_intake_tronquee"] else [] end)
    + (if ($dups | length) > 0 then ["doublons"] else [] end) + (if ($unknown_in | length) > 0 then ["motifs_inconnus"] else [] end)
    + (if ($hors_export | length) > 0 then ["selection_hors_export"] else [] end) + (if ($tasks_out | length) > 0 then ["taches_hors_univers"] else [] end)
+   + (if ($actions_out | length) > 0 then ["actions_hors_univers"] else [] end) + (if ($unaccounted | length) > 0 then ["selection_incomplete"] else [] end)
    + (if ($conflicts | length) > 0 then ["dispositions_contradictoires"] else [] end)
    + (if $unknown_state > 0 then ["etat_inconnu"] else [] end) + (if $has_selection then [] else ["selection_absente"] end)) as $alerts
 | {
@@ -180,8 +184,9 @@ def count_by: group_by(.) | map({key: (.[0] | tostring), value: length}) | from_
              assignes: $assigned, non_assignes: $unassigned, bloques: ($blocked | length), par_bloqueur: $by_blocker,
              par_depot: $by_repo, sans_depot: $no_repo, par_label: $by_label},
     exclusions: {fourni: $has_selection, refuses: ($refused_in | length), inconnus: ($unknown_in | length), motifs: $by_motif,
-                 motifs_inconnus: $unknown_list, hors_export: $hors_export, taches_hors_univers: $tasks_out, dispositions_contradictoires: $conflicts, admissibles: $admissibles},
-    selection: {retenus: ($tasks | length), revues: ($reviews | length), corrections: ($fixes | length)},
+                 motifs_inconnus: $unknown_list, hors_export: $hors_export, taches_hors_univers: $tasks_out, actions_hors_univers: $actions_out,
+                 dispositions_contradictoires: $conflicts, non_disposes: $unaccounted, admissibles: $admissibles},
+    selection: {retenus: ($tasks | length), revues: ($reviews | length), corrections: ($fixes | length), ids: $action_ids},
     couverture: $coverage, alertes: $alerts
   }
 JQ

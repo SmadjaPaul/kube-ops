@@ -1,12 +1,5 @@
 #!/usr/bin/env bash
-# PLT-718 : le rapport de l'entonnoir Linear rend, sans modèle, ce que devient
-# chaque ticket lu : son état, ses labels, son assignation, ses dépendances, son
-# dépôt et le motif de son exclusion. Ce test le joue sur des fixtures et
-# compare chaque fait attendu au rapport rendu. Chaque fixture de
-# tests/fixtures/optio-linear-funnel/ est un fichier unique : { "linear": {...},
-# "selection": {...}, "limit": N, "expected": {...} } où `expected` associe un
-# chemin pointé du rapport à la valeur attendue (objets comparés sans ordre).
-# Lecture seule, aucun cluster, aucun appel réseau. Autonome : mktemp.
+# PLT-718 : compare les rapports aux fixtures locales; aucun cluster ni réseau.
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"

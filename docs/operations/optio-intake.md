@@ -440,6 +440,5 @@ toutes les 10 min, pour une file vide (mesure unique, PLT-521).
 
 ## Rapport de l'entonnoir (PLT-718)
 
-`bash scripts/optio/linear-funnel-report.sh --linear export.json --selection selection.json --format markdown`
-relit l'export et la sélection localement, sans écriture Linear ni appel réseau; motifs inconnus et pagination
-incomplète restent explicites. Le rapport ne remplace pas la consigne du travail.
+`bash scripts/optio/linear-funnel-report.sh` est local et en lecture seule; le total exige une pagination complète
+et une sélection cohérente.
