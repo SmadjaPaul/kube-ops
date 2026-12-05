@@ -148,7 +148,7 @@ def count_by: group_by(.) | map({key: (.[0] | tostring), value: length}) | from_
    + [$reviews[] | {kind: "review", id: (.identifier // .id // "" | tostring)}]
    + [$fixes[] | {kind: "fix", id: (.identifier // .id // "" | tostring)}]) | map(select(.id != ""))) as $action_refs
 | ($action_refs | map(.id) | unique) as $action_ids
-| ($action_refs | group_by(.id) | map(select((map(.kind) | unique | length) > 1) | .[0].id)) as $overlaps
+| ($action_refs | group_by(.id) | map(select(length > 1) | .[0].id)) as $overlaps
 | ($tasks | map(.identifier // .id // "" | tostring) | unique) as $task_ids
 | ($sk | group_by(.id) | map(select((map(.raison) | unique | length) > 1) | .[0].id)) as $bad_skips
 | (($bad_skips + $overlaps + ($action_ids - ($action_ids - ($sk | map(.id) | unique)))) | unique) as $conflicts
