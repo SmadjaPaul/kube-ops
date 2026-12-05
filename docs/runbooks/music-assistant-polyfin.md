@@ -44,7 +44,6 @@ read -rs MA_TOKEN && export MA_TOKEN && python3 -I scripts/ma-polyfin-availabili
 - `AVAILABLE` : instance attendue, `available=true` ; `UNAVAILABLE` : `available=false` (cause a, `CanDownload=false`).
 - `ABSENT` : aucun mapping attendu ; `AMBIGUOUS` : instance/mapping non identifié ou `available` absent.
 - `PROVIDER_NOT_LOADED` : instance absente/statut non prouvé ; `ACCESS_DENIED` : 401/403 ; `ERROR` : appel ou document illisible.
-
 Codes : 0 `AVAILABLE`, 1 `UNAVAILABLE`/`ABSENT`/`AMBIGUOUS`, 2 sinon. Live : HTTPS vers l'hôte canonique, port 443, sans userinfo, source Git canonique, arrêt sur 401/403 et aucune redirection vers un autre hôte. Patch intact ; live `BLOCKED` pour `agent-operator` (Secret `ma-reconcile-token`). CI : `tests/harness/ma-polyfin-availability-test.sh`.
 
 ## Preuve des flux vers les enceintes (PRD-125)
