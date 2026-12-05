@@ -23,6 +23,7 @@ TOKEN_ENV = "APP_MA_RECONCILE_TOKEN"
 INSTANCE_RE = re.compile(r"\A[A-Za-z0-9][A-Za-z0-9._-]{0,63}\Z")  # identifiant borne, non secret
 ALLOWED_HOST = "music.smadja.dev"  # route Music Assistant (Gateway interne, TLS)
 LOOPBACK = ("127.0.0.1", "::1", "localhost")  # mode hors ligne : faux serveur local
+DEFAULT_DESIRED = os.path.join(os.path.dirname(__file__), "..", "k8s", "applications", "automation", "music-assistant", "reconcile", "desired.json")
 EXIT = {"AVAILABLE": 0, "UNAVAILABLE": 1, "ABSENT": 1, "AMBIGUOUS": 1, "PROVIDER_NOT_LOADED": 2, "ACCESS_DENIED": 2, "ERROR": 2}
 
 
@@ -89,6 +90,19 @@ def classify(doc, instance):
     return ("AVAILABLE", "available_true") if value else ("UNAVAILABLE", "available_false")
 
 
+def instance_problem(path, instance):
+    try:
+        with open(path, encoding="utf-8") as handle:
+            providers = json.load(handle).get("providers")
+        matches = [p for p in providers if isinstance(p, dict) and p.get("domain") == DOMAIN]
+        value = matches[0].get("expected_instance_id") if len(matches) == 1 else None
+    except (OSError, ValueError, TypeError, AttributeError):
+        value = None
+    if not isinstance(value, str) or not INSTANCE_RE.fullmatch(value):
+        return "instance_attendue_absente"
+    return None if value == instance else "instance_non_attendue"
+
+
 def fetch(base_url, token, command, args):
     """-> (document JSON, categorie d'erreur). Le corps lu n'est jamais journalise."""
     payload = json.dumps({"command": command, "args": args}).encode()
@@ -113,6 +127,9 @@ def fetch(base_url, token, command, args):
 def read(args):
     """-> (verdict, categorie) : mode hors ligne (--input) ou lecture de l'API (--url)."""
     if args.input:
+        problem = instance_problem(args.desired, args.instance)
+        if problem:
+            return "AMBIGUOUS", problem
         try:
             with open(args.input, encoding="utf-8") as handle:
                 return classify(json.load(handle), args.instance)
@@ -125,6 +142,9 @@ def read(args):
         return "ERROR", "url_invalide"
     if not (parts.scheme == "https" and host == ALLOWED_HOST) and not (parts.scheme == "http" and host in LOOPBACK):
         return "ERROR", "transport_refuse" if parts.scheme != "https" else "destination_non_autorisee"
+    problem = instance_problem(args.desired, args.instance)
+    if problem:
+        return "AMBIGUOUS", problem
     token = os.environ.get(args.token_env, "")
     if not token:
         return "ERROR", "jeton_absent"
@@ -142,6 +162,7 @@ def main(argv=None):
     parser.add_argument("--input", help="document JSON hors ligne (providers + item)")
     parser.add_argument("--url", help="URL de l'API Music Assistant (https, hote autorise)")
     parser.add_argument("--uri", help="URI du titre (jellyfin://track/<id>)")
+    parser.add_argument("--desired", default=DEFAULT_DESIRED, help="source Git de l'instance Polyfin attendue")
     parser.add_argument("--instance", required=True, help="instance MA attendue (non secret)")
     parser.add_argument("--token-env", default=TOKEN_ENV, help="variable d'environnement du jeton")
     args = parser.parse_args(argv)

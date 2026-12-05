@@ -35,17 +35,13 @@ Lecture seule d'abord. Ne jamais afficher un jeton ni `apiKey`.
 
 ## Preuve de disponibilité d'un titre (PRD-158)
 
-La preuve porte sur le mapping attendu : domaine MA `jellyfin`, instance Polyfin qualifiée par
-l'opérateur (`--instance`, identifiant borné non secret) et champ `available`. MA 2.10.8 n'expose pas
-les valeurs stockées : le lien instance ↔ Polyfin est une attente Git (`reconcile/desired.json`).
+Le mapping attendu doit avoir `available` et l'identifiant exact `providers[].expected_instance_id`
+de `reconcile/desired.json`. Ce champ vaut `null` : le verdict est refusé jusqu'à qualification.
 
-`scripts/ma-polyfin-availability.py` interroge l'API Music Assistant en lecture seule
-(`config/providers`, `music/item_by_uri`) : aucune piste lue, aucune lecture, ni jeton ni URL de flux
-affichés. Sortie : `MA_POLYFIN_AVAILABILITY=<verdict> reason=<catégorie> instance=<id>` : catégories
-constantes (liste exacte dans le script), jamais de valeur lue dans l'API (ni URI, ni `item_id`, ni code HTTP).
+Lecture de `config/providers` et `music/item_by_uri` sans audio ; sortie bornée, sans URI, `item_id`, URL de flux ni code HTTP.
 
 ```bash
-read -rs MA_TOKEN && export MA_TOKEN && python3 -I scripts/ma-polyfin-availability.py --url https://music.smadja.dev --uri jellyfin://track/<id> --instance <instance-polyfin> --token-env MA_TOKEN; unset MA_TOKEN
+read -rs MA_TOKEN && export MA_TOKEN && python3 -I scripts/ma-polyfin-availability.py --url https://music.smadja.dev --uri jellyfin://track/<id> --instance <id-exact-de-desired.json> --token-env MA_TOKEN; unset MA_TOKEN
 ```
 
 | Verdict | Signification |
@@ -58,11 +54,9 @@ read -rs MA_TOKEN && export MA_TOKEN && python3 -I scripts/ma-polyfin-availabili
 | `ACCESS_DENIED` | MA a refusé l'appel (401/403) : jeton absent, expiré ou sans scope |
 | `ERROR` | appel, URL ou document illisible |
 
-Codes de retour : 0 `AVAILABLE`, 1 `UNAVAILABLE`/`ABSENT`/`AMBIGUOUS`, 2 sinon. Appel live : HTTPS
-et hôte autorisé (`music.smadja.dev`), `Bearer` jamais transmis à une redirection vers un autre hôte,
-arrêt au premier 401/403. Le patch runtime (`parsers.py`) n'est ni retiré ni modifié ; la preuve live
-reste `BLOCKED` pour l'identité `agent-operator` (`Secret ma-reconcile-token`). Contrôle hors ligne
-joué par la CI : `tests/harness/ma-polyfin-availability-test.sh`.
+Codes : 0 `AVAILABLE`, 1 `UNAVAILABLE`/`ABSENT`/`AMBIGUOUS`, 2 sinon. Live : HTTPS/hôte autorisé,
+arrêt sur 401/403 et aucun `Bearer` vers un autre hôte ; patch runtime intact, preuve `BLOCKED` pour
+`agent-operator` (`Secret ma-reconcile-token`). CI : `tests/harness/ma-polyfin-availability-test.sh`.
 
 ## Preuve des flux vers les enceintes (PRD-125)
 
