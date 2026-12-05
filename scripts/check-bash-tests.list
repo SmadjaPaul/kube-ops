@@ -187,3 +187,6 @@ tests/harness/matrix-usage-report-test.sh
 # PRD-52 : le rendu Kustomize E2E reste isolé des namespaces, routes, clusters et buckets de production.
 tests/harness/lasuite-e2e-contract-test.sh
 tests/harness/lasuite-e2e-contract-test.sh
+
+# PLT-737 : le plan de retrait couvre chaque dépendant, l'empreinte et le rollback des phases.
+tests/harness/invoice-ninja-retirement-plan-test.sh
