@@ -187,3 +187,7 @@ tests/harness/matrix-usage-report-test.sh
 # PRD-52 : le rendu Kustomize E2E reste isolé des namespaces, routes, clusters et buckets de production.
 tests/harness/lasuite-e2e-contract-test.sh
 tests/harness/lasuite-e2e-contract-test.sh
+
+# PLT-730 : plan de retrait à blanc de Matrix (périmètre, ordre, refus hors
+# périmètre et export incomplet) relu sur fixtures synthétiques.
+tests/harness/matrix-retirement-plan-test.sh
