@@ -82,7 +82,7 @@ readonly MAX_RETRIES=2
 # reprises et a un plafond plus haut : 6 reprises espacées d'une heure.
 readonly MAX_LIMIT_RETRIES=6
 readonly LIMIT_RETRY_DELAY=3600
-readonly LIMIT_ERROR_PATTERN='usage limit|(^|[^0-9A-Za-z])429([^0-9A-Za-z]|$)'
+readonly LIMIT_ERROR_PATTERN='usage limit|weekly limit|(^|[^0-9A-Za-z])429([^0-9A-Za-z]|$)'
 # PLT-603 : le budget de requêtes de la tâche est épuisé. Une reprise repartirait à
 # neuf et dépenserait le même budget : aucune reprise, un humain découpe le ticket.
 readonly TURNS_ERROR_PATTERN='error_max_turns'
@@ -99,7 +99,7 @@ readonly MAX_RESUMES=3
 # fois, jusqu'à ce qu'un agent lancé après l'échec aboutisse ou tourne QUOTA_PROBE_PROOF
 # sans échouer. Un échec plus vieux que QUOTA_MEMORY (au-delà de la fenêtre de 5 h) est
 # oublié : la file ne reste jamais bloquée.
-readonly QUOTA_ERROR_PATTERN='usage limit|rejected \(429\)'
+readonly QUOTA_ERROR_PATTERN='usage limit|weekly limit|rejected \(429\)'
 # PLT-680 : le runner Pi coupe une session sur la cause « rate_limited: gateway 429 ».
 # Elle vaut comme le quota Claude Code, même délai et même plafond. Elle n'est lue qu'à
 # deux endroits : en tête du message (Optio garde la cause du runner), ou sur la dernière

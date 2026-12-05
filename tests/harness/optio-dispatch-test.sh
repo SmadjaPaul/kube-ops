@@ -1265,6 +1265,15 @@ jq -e '.skipped[0].reason | test("reprise en attente")' <<<"$(actions_of "$dir")
   fail "reason=unexpected_skip_reason case=review-limit-wait actions=$(actions_of "$dir")"
 cases=$((cases + 1))
 
+# Le refus hebdomadaire Claude suit la même fenêtre différée que les autres limites de forfait.
+dir="$(setup_case review-weekly-limit-wait linear-empty.json optio-tasks-empty.json github-pulls-new-head.json)"
+write_tasks "$dir" "$failed_review | .[1].errorMessage = \"You've hit your weekly limit · resets Dec 6, 5am (UTC)\" | .[1].completedAt = (now | floor | todate)"
+run_dispatch "$dir" --apply
+expect_counter "$dir" retried 0 review-weekly-limit-wait
+jq -e '.skipped[0].reason | test("reprise en attente.*limite du forfait")' <<<"$(actions_of "$dir")" >/dev/null ||
+  fail "reason=unexpected_skip_reason case=review-weekly-limit-wait actions=$(actions_of "$dir")"
+cases=$((cases + 1))
+
 # Un autre échec de revue, ou une ancienne tête : pas de reprise.
 dir="$(setup_case review-other-error linear-empty.json optio-tasks-empty.json github-pulls-new-head.json)"
 write_tasks "$dir" "$failed_review | .[1].errorMessage = \"Exit code: 1\""
@@ -1357,6 +1366,14 @@ no_quota_skip() {
 older='task("q0"; "[PLT-800] travail"; "failed") + {errorMessage: "'"$QUOTA_ERROR"'", completedAt: ago(7200)}'
 dir="$(quota_case quota-empty 300 "$older")"
 check_quota quota-empty 0 0
+quota_skip "quota du modèle vide"
+cases=$((cases + 1))
+
+# Le message exact observé est reconnu par la garde globale de quota.
+dir="$(quota_case quota-weekly 300 "$older")"
+jq '.[0].errorMessage = "You\u0027ve hit your weekly limit · resets Dec 6, 5am (UTC)"' "$dir/optio-tasks.json" >"$dir/tasks.tmp"
+mv "$dir/tasks.tmp" "$dir/optio-tasks.json"
+check_quota quota-weekly 0 0
 quota_skip "quota du modèle vide"
 cases=$((cases + 1))
 

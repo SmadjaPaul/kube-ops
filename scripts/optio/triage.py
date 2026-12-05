@@ -82,7 +82,7 @@ CITING_ID = re.compile(r"(?:fixes|closes|resolves|part of|refs?|contributes to)[
 # PLT-533: bounded retry of a ticket whose tasks end without a pull request. Same limits as select-actions.sh.
 MAX_TICKET_ATTEMPTS = 2
 MAX_TICKET_TASKS = 6
-QUOTA_ERROR = re.compile(r"usage limit|(?:^|[^0-9A-Za-z])429(?:[^0-9A-Za-z]|$)", re.I)
+QUOTA_ERROR = re.compile(r"usage limit|weekly limit|(?:^|[^0-9A-Za-z])429(?:[^0-9A-Za-z]|$)", re.I)
 # PLT-680 : the Pi runner cuts a session on the closed cause « rate_limited: gateway 429 ».
 # It is a quota failure like the Claude Code one : same delay, same ceiling. It is read only
 # at the head of the message (Optio keeps the runner cause) or on the last non-empty line,

@@ -90,7 +90,7 @@ readonly MAX_TICKET_ATTEMPTS=2
 readonly MAX_TICKET_TASKS=6
 # PLT-680 : la cause du runner Pi (« rate_limited: gateway 429 ») vaut comme un échec de
 # quota, seulement en tête du message ou sur la dernière ligne du runner (quota_failure).
-readonly QUOTA_PATTERN='usage limit|(^|[^0-9A-Za-z])429([^0-9A-Za-z]|$)'
+readonly QUOTA_PATTERN='usage limit|weekly limit|(^|[^0-9A-Za-z])429([^0-9A-Za-z]|$)'
 
 readonly ALLOWED_REPOS=(
   kube-ops
