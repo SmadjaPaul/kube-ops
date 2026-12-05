@@ -116,7 +116,7 @@ def count_by: group_by(.) | map({key: (.[0] | tostring), value: length}) | from_
 
 # Entrées, dédoublonnage, populations.
 ($L[0] // {}) as $L0
-| (if ($L0 | type) == "object" then (if ($L0.data | type) == "object" then ($L0.data.issues // null) elif ($L0.issues | type) == "object" then $L0.issues elif ($L0.issues | type) == "array" then {nodes: $L0.issues} else null end) else null end) as $raw
+| (if ($L0 | type) == "array" then {nodes: $L0} elif ($L0 | type) == "object" then (if ($L0.data | type) == "object" then ($L0.data.issues // null) elif ($L0.issues | type) == "object" then $L0.issues elif ($L0.issues | type) == "array" then {nodes: $L0.issues} else null end) else null end) as $raw
 | (if ($raw | type) == "object" then (if ($raw.nodes | type) == "array" then $raw.nodes else [] end) elif ($raw | type) == "array" then $raw else [] end) as $nodes
 | (if ($raw | type) == "object" and ($raw.pageInfo | type) == "object" then $raw.pageInfo else null end) as $page
 | [$nodes[] | norm_ticket] as $tickets
@@ -128,17 +128,18 @@ def count_by: group_by(.) | map({key: (.[0] | tostring), value: length}) | from_
 | ($unique | map(select((.state | finished_state) | not))) as $open
 | ($open | map(select(.state == "backlog" or .state == "unstarted"))) as $scope
 | ($scope | map(select((.labels | index($label)) != null))) as $universe
-| ($open | map(.labels[]) | count_by) as $by_label
-| ($open | map(select(.assigned)) | length) as $assigned
-| ($open | map(select(.assigned | not)) | length) as $unassigned
-| ($open | map(select(([.blockers[] | select((.state | finished_state) | not)] | length) > 0))) as $blocked
+| ($scope | map(.labels[]) | count_by) as $by_label
+| ($scope | map(select(.assigned)) | length) as $assigned
+| ($scope | map(select(.assigned | not)) | length) as $unassigned
+| ($scope | map(select(([.blockers[] | select((.state | finished_state) | not)] | length) > 0))) as $blocked
 | ($blocked | map((.blockers[] | select((.state | finished_state) | not) | .identifier)) | count_by) as $by_blocker
-| ($open | map(select(.repo != "") | .repo) | count_by) as $by_repo
-| ($open | map(select(.repo == "")) | length) as $no_repo
+| ($scope | map(select(.repo != "") | .repo) | count_by) as $by_repo
+| ($scope | map(select(.repo == "")) | length) as $no_repo
 | ($open | map(select(.state == "")) | length) as $unknown_state
 
 # Sélection : motifs connus, motifs inconnus, tickets hors export.
-| (if ($S[0] | type) == "object" then $S[0] else null end) as $S0
+| ($S[0] // null) as $selection
+| (if ($selection | type) == "object" and all(["create_tasks", "create_reviews", "create_fixes", "skipped"][]; . as $k | ($selection[$k] | type) == "array") then $selection else null end) as $S0
 | (if ($S0 | type) == "object" then true else false end) as $has_selection
 | (if ($S0 | type) == "object" then ($S0.skipped // []) else [] end) as $skipped
 | (if ($S0 | type) == "object" then ($S0.create_tasks // []) else [] end) as $tasks
@@ -146,16 +147,18 @@ def count_by: group_by(.) | map({key: (.[0] | tostring), value: length}) | from_
 | (if ($S0 | type) == "object" then ($S0.create_fixes // []) else [] end) as $fixes
 | ($skipped | map({id: ((.id // "") | tostring), raison: ((.reason // "") | tostring),
                     regle: (if ((.rule // "") | length) == 0 then null else .rule end), motif: motif_of})) as $sk
-| ($sk | map(select(.motif != null))) as $refused
-| ($sk | map(select(.motif == null))) as $unknown
+| ($sk | unique_by(.id)) as $sk_unique
+| ($sk_unique | map(select(.motif != null))) as $refused
+| ($sk_unique | map(select(.motif == null))) as $unknown
 | ($unique | map(.identifier) | map({(.): 1}) | add // {}) as $iset
 | ($universe | map(.identifier) | map({(.): 1}) | add // {}) as $uset
 | ($refused | map(select((.id as $x | $uset[$x]) != null))) as $refused_in
 | ($unknown | map(select((.id as $x | $uset[$x]) != null))) as $unknown_in
+| ($tasks | map(.identifier // .id // "" | tostring) | unique | map(select(($uset[.] // null) == null))) as $tasks_out
 | ($sk | map(select((.id as $x | $iset[$x]) == null)) | map({id: .id, motif: .motif}) | sort_by(.id)) as $hors_export
 | ($refused_in | group_by(.motif) | map({motif: .[0].motif, regle: .[0].regle, count: length, tickets: (map(.id) | sort)}) | sort_by([(-.count), .motif])) as $by_motif
 | ($unknown_in | map({id: .id, raison: .raison}) | sort_by(.id)) as $unknown_list
-| (if $has_selection then (($universe | length) - ($refused_in | length) - ($unknown_in | length)) else null end) as $admissibles
+| (if $has_selection and ($tasks_out | length) == 0 then (($universe | length) - ($refused_in | length) - ($unknown_in | length)) else null end) as $admissibles
 
 # Couverture, alertes, rapport.
 | (if ($page | type) == "object" and ($page.hasNextPage | type) == "boolean" then $page.hasNextPage else null end) as $has_next
@@ -168,8 +171,8 @@ def count_by: group_by(.) | map({key: (.[0] | tostring), value: length}) | from_
    + (if (($universe | length) > 0 and $admissibles == 0) then ["aucun_admissible"] else [] end) + (if $has_next == true then ["couverture_incomplete"] else [] end)
    + (if $has_next == null then ["couverture_non_mesuree"] else [] end) + (if $coverage.vue_tronquee then ["vue_intake_tronquee"] else [] end)
    + (if ($dups | length) > 0 then ["doublons"] else [] end) + (if ($unknown_in | length) > 0 then ["motifs_inconnus"] else [] end)
-   + (if ($hors_export | length) > 0 then ["selection_hors_export"] else [] end) + (if $unknown_state > 0 then ["etat_inconnu"] else [] end)
-   + (if $has_selection then [] else ["selection_absente"] end)) as $alerts
+   + (if ($hors_export | length) > 0 then ["selection_hors_export"] else [] end) + (if ($tasks_out | length) > 0 then ["taches_hors_univers"] else [] end)
+   + (if $unknown_state > 0 then ["etat_inconnu"] else [] end) + (if $has_selection then [] else ["selection_absente"] end)) as $alerts
 | {
     lecture: {tickets: ($tickets | length), uniques: ($unique | length), doublons: ($dups | length), sans_identifiant: $anon},
     par_etat: ($unique | map(.state) | count_by),
@@ -177,7 +180,7 @@ def count_by: group_by(.) | map({key: (.[0] | tostring), value: length}) | from_
              assignes: $assigned, non_assignes: $unassigned, bloques: ($blocked | length), par_bloqueur: $by_blocker,
              par_depot: $by_repo, sans_depot: $no_repo, par_label: $by_label},
     exclusions: {fourni: $has_selection, refuses: ($refused_in | length), inconnus: ($unknown_in | length), motifs: $by_motif,
-                 motifs_inconnus: $unknown_list, hors_export: $hors_export, admissibles: $admissibles},
+                 motifs_inconnus: $unknown_list, hors_export: $hors_export, taches_hors_univers: $tasks_out, admissibles: $admissibles},
     selection: {retenus: ($tasks | length), revues: ($reviews | length), corrections: ($fixes | length)},
     couverture: $coverage, alertes: $alerts
   }

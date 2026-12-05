@@ -64,7 +64,7 @@ done
 
 # Une page complète contenant exactement la limite n'est pas tronquée.
 jq -n '{data:{issues:{nodes:[range(0;50) | {identifier:("PLT-" + tostring),description:"Dépôt: kube-ops",state:"backlog",labels:["wip:optio"]}],pageInfo:{hasNextPage:false}}}}' >"$tmp/linear.json"
-jq -n '{create_tasks:[{identifier:"PLT-0"}],skipped:[range(1;50) | {id:("PLT-" + tostring),reason:"travail existant"}]}' >"$tmp/selection.json"
+jq -n '{create_tasks:[{identifier:"PLT-0"}],create_reviews:[],create_fixes:[],skipped:[range(1;50) | {id:("PLT-" + tostring),reason:"travail existant"}]}' >"$tmp/selection.json"
 bash "$script" --linear "$tmp/linear.json" --selection "$tmp/selection.json" --limit 50 >"$tmp/out.json" 2>/dev/null || fail "reason=exact_limit_case_failed"
 [[ "$(jq -r '.couverture.vue_tronquee' "$tmp/out.json")" == false ]] || fail "reason=complete_exact_limit_marked_truncated"
 [[ "$(jq -r '.exclusions.admissibles' "$tmp/out.json")" == 1 ]] || fail "reason=exact_limit_selection_incomplete"

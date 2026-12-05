@@ -1,0 +1,5 @@
+{
+  "linear": [{"identifier":"PLT-950","description":"Dépôt: kube-ops\n","state":"backlog","labels":["wip:optio"]}],
+  "selection": {"create_tasks":[{"identifier":"PLT-999"}],"create_reviews":[],"create_fixes":[],"skipped":[]},
+  "expected": {"lecture.tickets":1,"intake.dans_perimetre":1,"intake.avec_wip_optio":1,"exclusions.fourni":true,"exclusions.admissibles":null,"exclusions.taches_hors_univers":["PLT-999"],"alertes":["couverture_non_mesuree","taches_hors_univers"]}
+}

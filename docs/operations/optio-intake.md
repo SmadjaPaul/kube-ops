@@ -441,8 +441,5 @@ toutes les 10 min, pour une file vide (mesure unique, PLT-521).
 ## Rapport de l'entonnoir (PLT-718)
 
 `bash scripts/optio/linear-funnel-report.sh --linear export.json --selection selection.json --format markdown`
-relit un export Linear et la sortie de `scripts/optio/select-actions.sh` et rend un rapport sans modèle :
-tickets lus par état, label, assignation, dépendance et dépôt, motif de chaque exclusion, doublons, file
-vide et couverture de pagination. Un motif d'exclusion que le rapport ne reconnaît pas est compté à part
-(`motifs_inconnus`), jamais rangé dans un motif connu. Lecture seule : aucun appel réseau, aucune écriture
-Linear, aucun secret. Le rapport dit ce que l'entonnoir a vu, il ne remplace pas la consigne du travail.
+relit l'export et la sélection localement, sans écriture Linear ni appel réseau; motifs inconnus et pagination
+incomplète restent explicites. Le rapport ne remplace pas la consigne du travail.

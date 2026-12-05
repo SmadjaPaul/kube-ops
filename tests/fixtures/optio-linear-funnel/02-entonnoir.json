@@ -22,9 +22,9 @@
   "expected": {
     "lecture.tickets": 6, "lecture.uniques": 6,
     "par_etat": { "backlog": 3, "started": 1, "unstarted": 2 },
-    "intake.dans_perimetre": 5, "intake.avec_wip_optio": 4, "intake.assignes": 1, "intake.non_assignes": 5,
+    "intake.dans_perimetre": 5, "intake.avec_wip_optio": 4, "intake.assignes": 1, "intake.non_assignes": 4,
     "intake.bloques": 1, "intake.par_bloqueur": { "PLT-800": 1 },
-    "intake.par_depot": { "agent-harness": 1, "kube-ops": 3, "website": 1 }, "intake.sans_depot": 1,
+    "intake.par_depot": { "agent-harness": 1, "kube-ops": 2, "website": 1 }, "intake.sans_depot": 1,
     "intake.par_label": { "wip:optio": 4 },
     "exclusions.refuses": 3, "exclusions.inconnus": 0, "exclusions.admissibles": 1,
     "exclusions.motifs": [{ "motif": "assigné", "regle": null, "count": 1, "tickets": ["PLT-700"] }, { "motif": "bloqué par un ticket non terminé", "regle": null, "count": 1, "tickets": ["PLT-701"] }, { "motif": "dépôt absent", "regle": "dépôt absent", "count": 1, "tickets": ["PLT-703"] }],

@@ -75,7 +75,5 @@ Un lot dont la forme ne permet pas de lire les tickets est refusé (code 2) : un
 vaut pas « lot relu ». Le constat « dépendance archivée » n'atteint que les exports qui portent le champ
 d'archivage du bloqueur (`archivedAt` ou `archived`) : c'est l'appelant qui l'ajoute à l'export.
 
-Le rapport de l'entonnoir Linear (`bash scripts/optio/linear-funnel-report.sh`, PLT-718) couvre ce que le
-bilan hebdomadaire ne couvre pas : la population Linear en entrée (par état, label, assignation, dépendance
-et dépôt) et le motif de chaque exclusion. Le bilan compte les tâches de l'API Optio ; le rapport d'entonnoir
-compte les tickets Linear et leurs motifs d'exclusion.
+Le rapport PLT-718 (`bash scripts/optio/linear-funnel-report.sh`) décrit la population Linear, les motifs
+d'exclusion et la couverture de pagination, en distinguant les tickets Linear des tâches API Optio.
