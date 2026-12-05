@@ -5,9 +5,11 @@
 # conservation) et le retrait par phases avec rollback. Ce contrat garde le plan
 # aligné sur le dépôt : chaque dépendant hors arbre porte une phase unique
 # (route et DNS à P3, exclusion Alloy à P6), l'empreinte annoncée vaut celle
-# des manifestes listés, l'export final suit le gel des écritures, chaque
-# identité a un gate de révocation, et le plan ne porte ni donnée personnelle ni
-# valeur de secret. Statique : aucun réseau, aucun cluster, aucune écriture.
+# des manifestes listés, l'export final suit le gel des écritures et fixe
+# l'empreinte et la taille de chaque artefact, chaque voie d'écriture est
+# rouverte par son rollback, chaque identité a un gate de révocation, et le
+# plan ne porte ni donnée personnelle ni valeur de secret. Statique : aucun
+# réseau, aucun cluster, aucune écriture.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -191,6 +193,35 @@ grep -Fq "ExternalSecret" <<<"$p5_row" || fail "reason=p5_drops_the_retention_tr
 grep -Fq "podAffinity" <<<"$p5_row" || fail "reason=p5_drops_the_pod_the_drill_needs"
 grep -Fq "P2" <<<"$(section 4)" || fail "reason=owner_decision_does_not_gate_p2"
 grep -E '^- P2 ' <<<"$rollback" | grep -Eqi "voie" || fail "reason=p2_rollback_not_per_write_path"
+
+# La route et son DNS sont retirés à P3 : la ligne P5 ne peut pas les revendiquer.
+grep -Fq "route et DNS" <<<"$p3_row" || fail "reason=p3_does_not_own_the_route_retirement"
+if grep -Eqi 'route|DNS' <<<"$p5_row"; then fail "reason=p5_claims_a_retirement_done_at_p3"; fi
+grep -Fq "P5 n'a rien à y retirer" <<<"$(section 7)" ||
+  fail "reason=route_retirement_not_attributed_to_p3"
+
+# --- 14. chaque artefact exporté porte une empreinte et une taille ---------
+# Le plan doit exiger, pour le dump, les fichiers des deux PVC applicatifs et
+# les métadonnées de restauration, un sha256 complet et une taille non nulle.
+export_section="$(section 6)"
+[[ -n "$export_section" ]] || fail "reason=no_export_section"
+for artifact in "dump" "invoice-ninja-public" "invoice-ninja-storage" "métadonnées de restauration"; do
+  row="$(awk -v artifact="$artifact" 'index($0, "|") == 1 && index($0, artifact) { print; exit }' <<<"$export_section")"
+  [[ -n "$row" ]] || fail "reason=artifact_not_expected artifact=$artifact"
+  grep -Eqi 'sha-?256' <<<"$row" || fail "reason=artifact_without_sha256 artifact=$artifact"
+  grep -Eq '64' <<<"$row" || fail "reason=artifact_without_sha256_length artifact=$artifact"
+  grep -Eqi 'supérieure à zéro' <<<"$row" || fail "reason=artifact_without_positive_size artifact=$artifact"
+done
+
+# --- 15. le rollback de P2 rouvre chaque voie d'écriture nommée -------------
+# Les trois voies citées sont vérifiées une par une : la phase les nomme et le
+# rollback les rouvre.
+p2_row="$(grep -E '^\| P2 ' <<<"$phases" | head -1)"
+p2_rollback="$(grep -E '^- P2 ' <<<"$rollback" | head -1)"
+for path in "projection e-shop" "API interne" "jobs d'écriture"; do
+  grep -Fq -- "$path" <<<"$p2_row" || fail "reason=write_path_not_named_in_p2 path=$path"
+  grep -Fq -- "$path" <<<"$p2_rollback" || fail "reason=write_path_not_reopened_in_p2 path=$path"
+done
 
 grep -qx 'tests/harness/invoice-ninja-retirement-plan-test.sh' "$root/scripts/check-bash-tests.list" ||
   fail "reason=not_listed file=scripts/check-bash-tests.list"
