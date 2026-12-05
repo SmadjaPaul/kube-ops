@@ -29,11 +29,11 @@
     "check:bash-tests-ci-contract": "bash scripts/check-bash-tests-ci-contract.sh"
   },
   "devDependencies": {
-    "@commitlint/config-conventional": "21.2.4",
-    "@commitlint/cli": "21.2.4"
+    "@commitlint/config-conventional": "21.3.0",
+    "@commitlint/cli": "21.3.0"
   },
   "engines": {
-    "node": "v26.13.1",
+    "node": "26.14.0",
     "npm": "12.2.3"
   }
 }
