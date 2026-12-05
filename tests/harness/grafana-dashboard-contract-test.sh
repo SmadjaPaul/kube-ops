@@ -320,9 +320,11 @@ jq -e '
     test("4 USD/M \\| 20 USD/M \\| 0.20 USD/M") and
     test("0.30 USD/M \\| 1.20 USD/M \\| 0.06 USD/M") and
     test("0.15 USD/M \\| 0.60 USD/M \\| 0.015 USD/M") and
+    test("0.80 USD/M \\| 3.10 USD/M \\| 0.05 USD/M") and
     test("platform.minimax.io/docs/pricing/overview") and
     test("platform.claude.com/docs/en/about-claude/pricing") and
-    test("2026-11-27"))
+    test("2026-11-27") and
+    test("2026-12-05"))
 ' "$agentgateway_dashboard_json" >/dev/null || {
   echo "the Agentgateway dashboard must carry its uid, its title, its panels, the limits and the tariff of the estimate" >&2
   exit 1
@@ -345,7 +347,7 @@ done
 # and its contract test carry the detail.
 jq -e '
   [.panels[] | select(.title == "Estimated cost per model (estimation, not an invoice)") | .targets[].expr] as $exprs |
-  ($exprs | length == 9) and
+  ($exprs | length == 12) and
   ($exprs | any(test("\\* 4 / 1000000"))) and
   ($exprs | any(test("\\* 20 / 1000000"))) and
   ($exprs | any(test("\\* 0.20 / 1000000"))) and
@@ -354,7 +356,11 @@ jq -e '
   ($exprs | any(test("\\* 0.06 / 1000000"))) and
   ($exprs | any(test("\\* 0.15 / 1000000"))) and
   ($exprs | any(test("\\* 0.60 / 1000000"))) and
-  ($exprs | any(test("\\* 0.015 / 1000000")))
+  ($exprs | any(test("\\* 0.015 / 1000000"))) and
+  ($exprs | any(test("text/strongest\\|MiniMax-M4"))) and
+  ($exprs | any(test("\\* 0.80 / 1000000"))) and
+  ($exprs | any(test("\\* 3.10 / 1000000"))) and
+  ($exprs | any(test("\\* 0.05 / 1000000")))
 ' "$agentgateway_dashboard_json" >/dev/null || {
   echo "the estimated cost of the Agentgateway dashboard must apply the tariff written in the dashboard" >&2
   exit 1
@@ -371,7 +377,11 @@ jq -e '
   ($exprs | all(test("\\* 0.06 / 1000000"))) and
   ($exprs | all(test("\\* 0.15 / 1000000"))) and
   ($exprs | all(test("\\* 0.60 / 1000000"))) and
-  ($exprs | all(test("\\* 0.015 / 1000000")))
+  ($exprs | all(test("\\* 0.015 / 1000000"))) and
+  ($exprs | all(test("text/strongest\\|MiniMax-M4"))) and
+  ($exprs | all(test("\\* 0.80 / 1000000"))) and
+  ($exprs | all(test("\\* 3.10 / 1000000"))) and
+  ($exprs | all(test("\\* 0.05 / 1000000")))
 ' "$agentgateway_dashboard_json" >/dev/null || {
   echo "the total estimated cost of the Agentgateway dashboard must apply the tariff of every priced model" >&2
   exit 1

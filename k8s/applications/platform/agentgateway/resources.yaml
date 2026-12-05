@@ -118,9 +118,12 @@ data:
                 name: optio
                 owner: optio
               # PLT-699: text/fast (MiniMax-M3.1-Flash, same subscription) for the weekly SkillOpt-Sleep pass.
+              # PLT-739: text/strongest (MiniMax-M4, same subscription) is admissible, but no
+              # execution uses it yet: the routing decision waits for a real proof.
               allowedModels:
                 - text/fast
                 - text/strong
+                - text/strongest
                 - code/frontier
               budgets:
                 - name: optio-daily-tokens
@@ -199,6 +202,26 @@ data:
             baseUrl: https://api.minimax.io/v1
             model: MiniMax-M3
             apiKey: "$MINIMAX_API_KEY"
+        # PLT-739: MiniMax-M4 (sorti le 03/12), route explicite ajoutee a l abonnement
+        # MiniMax existant (M Plan / Token Plan) : meme credential ($MINIMAX_API_KEY),
+        # aucune nouvelle cle, aucun achat, aucune activation PAYG. Complement de
+        # text/strong (MiniMax-M3) et de text/fast (MiniMax-M3.1-Flash) : aucun defaut
+        # ne change, aucun alias existant ne bouge, et le choix du modele reste une
+        # decision de routage (le dispatch d Optio et Pi ne citent pas cet alias).
+        # Les deux formats sont servis comme text/strong : completions (OpenAI) pour Pi,
+        # messages (Anthropic) pour Claude Code, meme chemin absolu que text/strong
+        # (crates/llm/src/custom.rs de v1.6.0).
+        - name: text/strongest
+          provider:
+            custom:
+              formats:
+                - type: completions
+                - type: messages
+                  path: /anthropic/v1/messages
+          params:
+            baseUrl: https://api.minimax.io/v1
+            model: MiniMax-M4
+            apiKey: "$MINIMAX_API_KEY"
         # PLT-339: Claude API (Anthropic upstream), built-in `anthropic` provider of v1.6.0
         # (LocalBuiltinModelAIProvider::Anthropic). Key created out of Git by Paul, Console spend limit.
         - name: code/frontier
@@ -238,7 +261,7 @@ spec:
       # Bump when the config or envFrom secret contract changes so the
       # process starts with the current runtime configuration.
       annotations:
-        checksum/agentgateway-runtime: plt-676-review-pi-key-v1
+        checksum/agentgateway-runtime: plt-739-m4-route-v1
     spec:
       automountServiceAccountToken: false
       securityContext:
