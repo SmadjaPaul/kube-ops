@@ -2,8 +2,8 @@
 set -euo pipefail
 
 mode="${1:-publish}"
-if [[ "$mode" != prepare && "$mode" != publish ]]; then
-  printf 'usage: %s [prepare|publish]\n' "$0" >&2
+if [[ "$mode" != prepare && "$mode" != restore && "$mode" != publish ]]; then
+  printf 'usage: %s [prepare|restore|publish]\n' "$0" >&2
   exit 2
 fi
 
@@ -85,6 +85,25 @@ if [[ -z "$expected_paths" ]]; then
   set_output pr_url ''
   summary "La liste des chemins du patch est vide; aucune publication n'est tentee."
   exit 1
+fi
+
+# Replay the same-run patch on a clean exact base before minting credentials.
+if [[ "$mode" == restore ]]; then
+  if [[ -n "$(git -C "$root" status --porcelain --untracked-files=all)" ]]; then
+    echo "Publisher checkout is not clean" >&2
+    exit 1
+  fi
+  git -C "$root" apply --index --check "$patch_file"
+  git -C "$root" apply --index "$patch_file"
+  actual_paths="$(git -C "$root" diff --cached --name-only HEAD | LC_ALL=C sort)"
+  modified_paths="$(git -C "$root" diff --cached --name-only --diff-filter=M HEAD | LC_ALL=C sort)"
+  if [[ "$actual_paths" != "$expected_paths" || "$modified_paths" != "$expected_paths" ||
+        -n "$(git -C "$root" diff --cached --summary HEAD)" ]]; then
+    echo "Publisher patch changes unexpected paths or file types" >&2
+    exit 1
+  fi
+  set_output status restored
+  exit 0
 fi
 
 patch_hash="$(sha256sum "$patch_file" | cut -c1-16)"
