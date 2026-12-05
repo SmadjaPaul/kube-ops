@@ -58,6 +58,7 @@ class QbittorrentBootstrapTest(unittest.TestCase):
         self.assertIn(f"Session\\DefaultSavePath={BOOTSTRAP.DOWNLOADS}", config)
         self.assertIn("Session\\GlobalMaxRatio=-1", config)
         self.assertIn("Session\\GlobalMaxSeedingMinutes=-1", config)
+        self.assertIn("Session\\QueueingSystemEnabled=false", config)
         self.assertIn("AutoDeleteAddedTorrentFile=Never", config)
         self.assertIn("KeepThis=true", config)
         self.assertNotIn("offline-fixture-password-value", config)
