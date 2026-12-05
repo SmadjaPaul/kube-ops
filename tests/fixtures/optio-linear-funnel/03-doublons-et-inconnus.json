@@ -11,17 +11,17 @@
   },
   "selection": {
     "create_tasks": [], "create_reviews": [], "create_fixes": [],
-    "skipped": [{ "id": "PLT-901", "reason": "relance demandée hors règle" }, { "id": "PLT-901", "reason": "relance demandée hors règle" }, { "id": "PLT-999", "reason": "assigné" }]
+    "skipped": [{ "id": "PLT-901", "reason": "relance demandée hors règle" }, { "id": "PLT-901", "reason": "relance demandée hors règle" }, { "id": "PLT-901", "reason": "assigné" }, { "id": "PLT-999", "reason": "assigné" }]
   },
   "expected": {
     "lecture.tickets": 4, "lecture.uniques": 3, "lecture.doublons": 1,
     "intake.dans_perimetre": 2, "intake.assignes": 0, "intake.non_assignes": 2,
     "intake.par_depot": { "kube-ops": 2 }, "intake.par_label": { "wip:optio": 2 },
     "intake.avec_wip_optio": 2,
-    "exclusions.refuses": 0, "exclusions.inconnus": 1, "exclusions.admissibles": 1,
-    "exclusions.motifs_inconnus": [{ "id": "PLT-901", "raison": "relance demandée hors règle" }],
+    "exclusions.refuses": 0, "exclusions.inconnus": 0, "exclusions.admissibles": null,
+    "exclusions.motifs_inconnus": [], "exclusions.dispositions_contradictoires": ["PLT-901"],
     "exclusions.hors_export": [{ "id": "PLT-999", "motif": "assigné" }],
     "couverture.complete": null,
-    "alertes": ["couverture_non_mesuree", "doublons", "motifs_inconnus", "selection_hors_export"]
+    "alertes": ["couverture_non_mesuree", "doublons", "selection_hors_export", "dispositions_contradictoires"]
   }
 }
