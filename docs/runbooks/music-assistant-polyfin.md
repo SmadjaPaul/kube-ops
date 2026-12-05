@@ -62,6 +62,51 @@ local, sinon `kubectl-ro.sh` sort en 2 et la preuve reste BLOCKED. Une sortie Hu
 
 Garde : `tests/harness/ma-speaker-flow-proof-test.sh`.
 
+## Constats réseau hors périmètre (PRD-101)
+
+Conclusion (05/12/2026, preuve STATIC) : les deux constats restent **NOT_PROVEN**. La décision sur
+les pochettes Spotify et toute modification de la politique Cilium attendent un constat Hubble
+actualisé ; la politique de MA reste inchangée (aucune admission `scdn.co`). Aucun des deux
+constats n'affecte la lecture Sonos.
+
+| Constat (Hubble, 24/11/2026) | Cause | Classement | Preuve |
+|---|---|---|---|
+| 249 rejets `POLICY_DENIED` de MA vers `i.scdn.co` (pochettes Spotify) | non établie : l'observation du 24/11/2026 est historique, sans constat actualisé ; la liste `toFQDNs` des métadonnées ne couvre pas le CDN Spotify | **NOT_PROVEN** : décision en attente d'un constat récent ; aucune admission `scdn.co` dans la politique | STATIC (Git) |
+| SYN de MA vers `10.0.35.241:8443` sans réponse (Android TV du salon, PLT-413) | non établie : service absent sur l'appareil, pare-feu UniFi ou appairage Cast ; le port 8443 est déjà admis par la règle de contrôle Cast (PRD-125) : un SYN sans réponse n'est pas un refus Cilium | **NOT_PROVEN** : ports de contrôle Cast inchangés (8008, 8009, 8443), aucun élargissement | STATIC (Git) |
+
+Décision en attente d'un constat récent, pour le premier constat :
+
+1. Reprendre une observation Hubble des rejets de MA vers `i.scdn.co` : le constat du 24/11/2026 a
+   plus de dix jours. Sans constat actualisé, ni admission ni désactivation n'est justifiée.
+2. Ensuite, deux voies exclusives, aucune retenue ici :
+   - afficher les pochettes Spotify : une règle `toFQDNs` `matchPattern: "**.scdn.co"` en HTTPS
+     seul (`*` seul ne franchit pas un point, `**` le franchit — kube-ops#1986) ;
+   - ne pas les afficher : désactiver le fournisseur Spotify ou la métadonnée de pochette dans MA.
+
+Tant que ce choix n'est pas fait, la politique de MA ne comporte aucune admission `scdn.co` et le
+constat reste NOT_PROVEN.
+
+Second constat : la mesure Hubble du flux vers `10.0.35.241:8443` et la règle UniFi « MA vers
+Media » relèvent de homelab-infra (PRD-88, PLT-418) ; sans réponse de l'appareil, aucune ouverture
+de la politique Cilium n'est justifiée. Les ports de contrôle Cast admis vers `10.0.35.0/24`
+(8008, 8009, 8443, 1400, 1443) restent inchangés.
+
+Preuve runtime restante, dans cet ordre (niveau RUNTIME) :
+
+```bash
+# Constat actualisé des rejets de MA, avant toute décision.
+bash scripts/kubectl-ro.sh hubble observe --namespace music-assistant --verdict DROPPED --last 1000
+```
+
+ou la série `hubble_drop_total{source_namespace="music-assistant",source_workload="music-assistant"}`
+regroupée par `destination` et `reason` (PLT-411, `.agents/skills/cilium-hubble`).
+
+1. **Avant toute décision** : ce constat actualisé est la pièce manquante ; sans lui, le constat
+   reste NOT_PROVEN et la politique reste inchangée.
+2. **Après décision, merge et autorisation** : plus de ligne `i.scdn.co` en `POLICY_DENIED` sur 48 h.
+
+Garde : `tests/harness/ma-spotify-covers-policy-contract-test.sh`.
+
 ## Patch jellyfin (contournement `CanDownload`)
 
 - Fichiers : `k8s/applications/automation/music-assistant/patches/jellyfin-parsers.py` (parsers.py complet patché) et `jellyfin-parsers.diff` (une ligne : `available = True`).

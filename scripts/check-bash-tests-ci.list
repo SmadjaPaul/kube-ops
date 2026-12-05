@@ -86,6 +86,9 @@ tests/harness/verify-tiers-contract-test.sh
 # PRD-125 : la preuve des flux Music Assistant -> enceintes Chromecast / Android TV
 # et le contrat de la politique qui les admet sont joues par la CI.
 tests/harness/ma-speaker-flow-proof-test.sh
+# PRD-101 : classement des deux constats reseau hors perimetre (pochettes Spotify
+# i.scdn.co, SYN sans reponse vers 10.0.35.241:8443) et contrat de la politique.
+tests/harness/ma-spotify-covers-policy-contract-test.sh
 tests/harness/optio-pi-breaker-test.sh
 tests/harness/optio-pi-merge-test.sh
 tests/harness/optio-role-contract-test.sh
