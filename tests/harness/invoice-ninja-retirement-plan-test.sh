@@ -207,9 +207,10 @@ export_section="$(section 6)"
 [[ -n "$export_section" ]] || fail "reason=no_export_section"
 # Empreinte complète : l'algorithme, la longueur et l'alphabet hexadécimal sont
 # énoncés ensemble dans la colonne « Empreinte » de l'artefact. Un « 64 » isolé
-# (taille, version, quantité) ou une mention d'algorithme sans longueur
-# complète ne valent pas preuve de hash.
-sha256_re='sha-?256[^|]*64[[:space:]]+caract[^|]*hexad'
+# (taille, version, quantité) ou une mention d'algorithme sans longueur complète
+# ne valent pas preuve de hash ; la longueur est bornée à 64, sans chiffre avant.
+sha256_re='sha-?256[^|]*[^0-9]64[[:space:]]+caract[^|]*hexad'
+if grep -Eqi "$sha256_re" <<<"\`sha256\` sur 164 caractères hexadécimaux"; then fail "reason=sha256_length_not_bounded"; fi
 for artifact in "dump" "invoice-ninja-public" "invoice-ninja-storage" "métadonnées de restauration"; do
   row="$(awk -v artifact="$artifact" 'index($0, "|") == 1 && index($0, artifact) { print; exit }' <<<"$export_section")"
   [[ -n "$row" ]] || fail "reason=artifact_not_expected artifact=$artifact"
