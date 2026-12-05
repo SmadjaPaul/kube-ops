@@ -154,6 +154,8 @@ class DiagnosticTest(unittest.TestCase):
         autre.close()
         for url, reason, code in (("https://music.exemple.invalide", "destination_non_autorisee", 2),
                                   ("http://music.smadja.dev", "transport_refuse", 2),
+                                  ("https://music.smadja.dev:8443", "destination_non_autorisee", 2),
+                                  ("https://user@music.smadja.dev", "destination_non_autorisee", 2),
                                   ("https://music.smadja.dev", "source_canonique_requise", 1)):
             proc = self.run_cli(["--url", url, "--uri", URI, "--instance", INSTANCE])
             self.assertEqual((proc.returncode, f"reason={reason}" in proc.stdout), (code, True))

@@ -35,28 +35,17 @@ Lecture seule d'abord. Ne jamais afficher un jeton ni `apiKey`.
 
 ## Preuve de disponibilité d'un titre (PRD-158)
 
-Le mapping attendu doit avoir `available` et l'identifiant exact `providers[].expected_instance_id`
-de `reconcile/desired.json`. Ce champ vaut `null` : le verdict est refusé jusqu'à qualification.
-
-Lecture de `config/providers` et `music/item_by_uri` sans audio ; sortie bornée, sans URI, `item_id`, URL de flux ni code HTTP.
+Le mapping attendu doit avoir `available` et l'identifiant exact `providers[].expected_instance_id` de `reconcile/desired.json` ; ce champ vaut `null`, donc aucun verdict avant qualification. Lecture de `config/providers` et `music/item_by_uri` sans audio ; sortie sans URI, `item_id`, URL de flux ni code HTTP.
 
 ```bash
 read -rs MA_TOKEN && export MA_TOKEN && python3 -I scripts/ma-polyfin-availability.py --url https://music.smadja.dev --uri jellyfin://track/<id> --instance <id-exact-de-desired.json> --token-env MA_TOKEN; unset MA_TOKEN
 ```
 
-| Verdict | Signification |
-|---|---|
-| `AVAILABLE` | instance attendue, `available=true` : la piste est censée être lisible |
-| `UNAVAILABLE` | instance attendue, `available=false` : cause (a), Polyfin `CanDownload=false` |
-| `ABSENT` | aucun mapping pour l'instance attendue |
-| `AMBIGUOUS` | instance ou mapping non identifié, `available` absent : décision non rendable |
-| `PROVIDER_NOT_LOADED` | instance attendue absente ou statut non prouvé |
-| `ACCESS_DENIED` | MA a refusé l'appel (401/403) : jeton absent, expiré ou sans scope |
-| `ERROR` | appel, URL ou document illisible |
+- `AVAILABLE` : instance attendue, `available=true` ; `UNAVAILABLE` : `available=false` (cause a, `CanDownload=false`).
+- `ABSENT` : aucun mapping attendu ; `AMBIGUOUS` : instance/mapping non identifié ou `available` absent.
+- `PROVIDER_NOT_LOADED` : instance absente/statut non prouvé ; `ACCESS_DENIED` : 401/403 ; `ERROR` : appel ou document illisible.
 
-Codes : 0 `AVAILABLE`, 1 `UNAVAILABLE`/`ABSENT`/`AMBIGUOUS`, 2 sinon. Live : HTTPS/hôte autorisé, manifeste canonique obligatoire,
-arrêt sur 401/403 et aucun `Bearer` vers un autre hôte ; patch runtime intact, preuve `BLOCKED` pour
-`agent-operator` (`Secret ma-reconcile-token`). CI : `tests/harness/ma-polyfin-availability-test.sh`.
+Codes : 0 `AVAILABLE`, 1 `UNAVAILABLE`/`ABSENT`/`AMBIGUOUS`, 2 sinon. Live : HTTPS vers l'hôte canonique, port 443, sans userinfo, source Git canonique, arrêt sur 401/403 et aucune redirection vers un autre hôte. Patch intact ; live `BLOCKED` pour `agent-operator` (Secret `ma-reconcile-token`). CI : `tests/harness/ma-polyfin-availability-test.sh`.
 
 ## Preuve des flux vers les enceintes (PRD-125)
 

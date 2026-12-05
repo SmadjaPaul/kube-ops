@@ -138,9 +138,13 @@ def read(args):
     try:
         parts = urllib.parse.urlsplit(args.url)
         host = (parts.hostname or "").lower()
+        port = parts.port
     except ValueError:
         return "ERROR", "url_invalide"
-    if not (parts.scheme == "https" and host == ALLOWED_HOST) and not (parts.scheme == "http" and host in LOOPBACK):
+    remote_allowed = (parts.scheme == "https" and host == ALLOWED_HOST and port in (None, 443)
+                      and parts.username is None and parts.password is None)
+    loopback_allowed = parts.scheme == "http" and host in LOOPBACK
+    if not remote_allowed and not loopback_allowed:
         return "ERROR", "transport_refuse" if parts.scheme != "https" else "destination_non_autorisee"
     problem = "source_canonique_requise" if host == ALLOWED_HOST and os.path.realpath(args.desired) != os.path.realpath(DEFAULT_DESIRED) else instance_problem(args.desired, args.instance)
     if problem:
