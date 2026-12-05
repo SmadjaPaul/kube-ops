@@ -95,9 +95,14 @@ mémoire partagée, même quand tu t'arrêtes sans travail. Un passage ne modifi
      Ne lance jamais la suite complète (just check, npm run check:local), même pour comparer avec main :
      la CI de la PR fait foi. Un outil absent du pod n'est pas à installer : signale-le dans la PR.
      Aucune commande en arrière-plan.
+     Avant chaque git push et gh pr create, exécute ce préflight hors réseau dans le clone cible :
+     `pr_scope_preflight() { set -o pipefail; local base=origin/main mb stats; git rev-parse --verify "$base" >/dev/null 2>&1 || { echo 'PR_SCOPE=BLOCKED reason=missing_origin_main'; return 2; }; mb=$(git merge-base "$base" HEAD) || return 2; stats=$(git diff --numstat --find-renames "$mb" HEAD | awk -F '\t' '$1 == "-" || $2 == "-" { bad=1; next } { a += $1; d += $2; f++ } END { if (bad) exit 2; print a+d, f+0 }') || { echo 'PR_SCOPE=FAIL reason=unmergeable_diff action=not_run'; return 2; }; read -r lines files <<<"$stats"; if (( lines > 400 || files > 15 )); then echo "PR_SCOPE=FAIL lines=$lines files=$files action=not_run"; return 1; fi; echo "PR_SCOPE=PASS lines=$lines files=$files"; }`
+     N'invoque ces opérations que sous la forme `pr_scope_preflight && git push ...` ou
+     `pr_scope_preflight && gh pr create --draft ...`. En cas d'échec, ne lance pas l'opération : réduis la tranche.
+     400 lignes et 15 fichiers sont autorisés ; toute stat non chiffrée (fichier binaire ou diff non calculable) échoue fermé.
      Budget : 150 requêtes au modèle au plus pour toute la tâche, sous-agents compris (environ une par appel
-     d'outil). Traite d'abord la plus petite tranche utile, un commit par étape. Dès le premier commit, pousse ta
-     branche et ouvre la PR en brouillon (gh pr create --draft), puis pousse à chaque étape. Sous-agents : 2 au plus
+     d'outil). Traite d'abord la plus petite tranche utile, un commit par étape. Pousse uniquement après le préflight
+     obligatoire. Ouvre la PR en brouillon après une tranche cohérente testée. Sous-agents : 2 au plus
      sur toute la tâche, un à la fois, avec une demande courte et bornée, jamais pour un fichier que tu peux lire.
      Travail fini et vérifié : passe la PR en prête (gh pr ready) avant de t'arrêter, sauf chemin réservé, garde-fou
      d'agent ou MANDAT : laisse alors la PR en brouillon. Vers la 120e requête sans fin
@@ -226,9 +231,14 @@ La description de la PR contient la ligne "Fixes IDENTIFIANT" ; si le critère d
 déploiement, écris "Part of IDENTIFIANT" et une ligne "Reste : <preuve attendue, commande, niveau, déclencheur>".
 Lance les tests et le lint des fichiers modifiés. Un outil absent du pod
 n'est pas à installer : signale-le dans la PR. Aucune commande en arrière-plan.
+Avant chaque git push et gh pr create, exécute ce préflight hors réseau dans le clone cible :
+`pr_scope_preflight() { set -o pipefail; local base=origin/main mb stats; git rev-parse --verify "$base" >/dev/null 2>&1 || { echo 'PR_SCOPE=BLOCKED reason=missing_origin_main'; return 2; }; mb=$(git merge-base "$base" HEAD) || return 2; stats=$(git diff --numstat --find-renames "$mb" HEAD | awk -F '\t' '$1 == "-" || $2 == "-" { bad=1; next } { a += $1; d += $2; f++ } END { if (bad) exit 2; print a+d, f+0 }') || { echo 'PR_SCOPE=FAIL reason=unmergeable_diff action=not_run'; return 2; }; read -r lines files <<<"$stats"; if (( lines > 400 || files > 15 )); then echo "PR_SCOPE=FAIL lines=$lines files=$files action=not_run"; return 1; fi; echo "PR_SCOPE=PASS lines=$lines files=$files"; }`
+N'invoque ces opérations que sous la forme `pr_scope_preflight && git push ...` ou
+`pr_scope_preflight && gh pr create --draft ...`. En cas d'échec, ne lance pas l'opération : réduis la tranche.
+400 lignes et 15 fichiers sont autorisés ; toute stat non chiffrée (fichier binaire ou diff non calculable) échoue fermé.
 Budget : 150 requêtes au modèle au plus pour toute la tâche, sous-agents compris (environ une par appel d'outil).
-Traite d'abord la plus petite tranche utile, un commit par étape. Dès le premier commit, pousse ta branche et ouvre
-la PR en brouillon (gh pr create --draft), puis pousse à chaque étape. Sous-agents : 2 au plus sur toute la tâche, un
+Traite d'abord la plus petite tranche utile, un commit par étape. Pousse uniquement après le préflight obligatoire.
+Ouvre la PR en brouillon après une tranche cohérente testée. Sous-agents : 2 au plus sur toute la tâche, un
 à la fois, avec une demande courte et bornée, jamais pour un fichier que tu peux lire. Travail fini et vérifié : passe
 la PR en prête (gh pr ready) avant la suite. Vers la 120e requête sans fin proche : n'élargis plus, pousse, écris dans
 la PR « Fait » et « Reste à faire », mets la ligne Part of IDENTIFIANT et une ligne "Reste : <ce qui manque>" à la
@@ -268,9 +278,14 @@ La description de la PR contient la ligne "Fixes IDENTIFIANT" ; si le critère d
 déploiement, écris "Part of IDENTIFIANT" et une ligne "Reste : <preuve attendue, commande, niveau, déclencheur>".
 Lance les tests et le lint des fichiers modifiés. Un outil absent du pod
 n'est pas à installer : signale-le dans la PR. Aucune commande en arrière-plan.
+Avant chaque git push et gh pr create, exécute ce préflight hors réseau dans le clone cible :
+`pr_scope_preflight() { set -o pipefail; local base=origin/main mb stats; git rev-parse --verify "$base" >/dev/null 2>&1 || { echo 'PR_SCOPE=BLOCKED reason=missing_origin_main'; return 2; }; mb=$(git merge-base "$base" HEAD) || return 2; stats=$(git diff --numstat --find-renames "$mb" HEAD | awk -F '\t' '$1 == "-" || $2 == "-" { bad=1; next } { a += $1; d += $2; f++ } END { if (bad) exit 2; print a+d, f+0 }') || { echo 'PR_SCOPE=FAIL reason=unmergeable_diff action=not_run'; return 2; }; read -r lines files <<<"$stats"; if (( lines > 400 || files > 15 )); then echo "PR_SCOPE=FAIL lines=$lines files=$files action=not_run"; return 1; fi; echo "PR_SCOPE=PASS lines=$lines files=$files"; }`
+N'invoque ces opérations que sous la forme `pr_scope_preflight && git push ...` ou
+`pr_scope_preflight && gh pr create --draft ...`. En cas d'échec, ne lance pas l'opération : réduis la tranche.
+400 lignes et 15 fichiers sont autorisés ; toute stat non chiffrée (fichier binaire ou diff non calculable) échoue fermé.
 Budget : 150 requêtes au modèle au plus pour toute la tâche, sous-agents compris (environ une par appel d'outil).
-Traite d'abord la plus petite tranche utile, un commit par étape. Dès le premier commit, pousse ta branche et ouvre
-la PR en brouillon (gh pr create --draft), puis pousse à chaque étape. Sous-agents : 2 au plus sur toute la tâche, un
+Traite d'abord la plus petite tranche utile, un commit par étape. Pousse uniquement après le préflight obligatoire.
+Ouvre la PR en brouillon après une tranche cohérente testée. Sous-agents : 2 au plus sur toute la tâche, un
 à la fois, avec une demande courte et bornée, jamais pour un fichier que tu peux lire. Travail fini et vérifié : passe
 la PR en prête (gh pr ready) avant la suite. Vers la 120e requête sans fin proche : n'élargis plus, pousse, écris dans
 la PR « Fait » et « Reste à faire », mets la ligne Part of IDENTIFIANT et une ligne "Reste : <ce qui manque>" à la

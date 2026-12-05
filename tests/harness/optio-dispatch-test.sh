@@ -2360,6 +2360,12 @@ for passage in '/puis :/,/ouvre pas de PR\./' '/^Consigne AUTRE-DEPOT :/,/^>>>/'
   for wanted in "150 requêtes au modèle au plus" "gh pr create --draft" "gh pr ready" "Sous-agents : 2 au plus"; do
     grep -Fq "$wanted" <<<"$text" || fail "reason=missing_budget_consigne passage=$passage text=$wanted"
   done
+  grep -Fq 'pr_scope_preflight && git push' <<<"$text" || fail "reason=missing_preflight_push passage=$passage"
+  grep -Fq 'pr_scope_preflight && gh pr create --draft' <<<"$text" || fail "reason=missing_preflight_create passage=$passage"
+  grep -Fq '400 lignes et 15 fichiers sont autorisés' <<<"$text" || fail "reason=missing_preflight_limits passage=$passage"
+  if grep -Fq 'Dès le premier commit' <<<"$text"; then
+    fail "reason=contradictory_first_commit_instruction passage=$passage"
+  fi
 done
 cases=$((cases + 1))
 

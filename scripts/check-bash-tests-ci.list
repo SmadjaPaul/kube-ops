@@ -11,6 +11,7 @@ tests/harness/optio-pi-prerequisites-test.sh
 tests/harness/optio-pi-release-test.sh
 tests/harness/optio-pr-gate-test.sh
 tests/harness/optio-pr-scope-check-test.sh
+tests/harness/optio-pr-scope-preflight-test.sh
 tests/harness/optio-select-actions-test.sh
 tests/harness/optio-ticket-quality-audit-test.sh
 tests/harness/optio-triage-test.sh
