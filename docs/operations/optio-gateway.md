@@ -18,6 +18,11 @@ Ne jamais écrire, afficher ni committer une valeur de secret (clé, jeton, en-t
 - Alias de modèle de la passerelle (`k8s/applications/platform/agentgateway/resources.yaml`) :
   `text/strong` et `code/frontier`, choisis à chaque exécution, avec la fenêtre de contexte 200k ;
   `text/fast` (MiniMax-M3.1-Flash) pour la boucle hebdomadaire SkillOpt-Sleep (PLT-699).
+- Alias `text/strongest` (MiniMax-M4, PLT-739) : route **ajoutée, pas activée**. Même abonnement MiniMax
+  (même clé `$MINIMAX_API_KEY`, aucun achat, aucun PAYG), admise par la clé `optio` seule. Aucun défaut ne
+  change : le dispatch d'Optio et de Pi choisissent toujours `text/strong`. La mise en service demande une
+  preuve réelle des droits de l'abonnement (requête minimale via l'abonnement, sans réponse de repli masquée),
+  puis une décision de routage. Contrat statique : `tests/harness/agentgateway-m4-route-test.sh`.
 
 **Comportement non documenté par Optio amont : à revérifier à chaque mise à jour d'Optio.**
 

@@ -64,3 +64,18 @@ catalog:
       url: https://platform.minimax.io/docs/pricing/overview
       retrieved: "2026-11-27"
       tier: standard
+  # PLT-739: MiniMax-M4 (sorti le 03/12), route de l abonnement MiniMax existant. Comme
+  # M3 et M3.1-Flash, le cout marginal d un jeton y est nul pour l abonne : ces taux
+  # servent a l estimation au tarif public, pas a une facture. Prix de l API
+  # internationale (api.minimax.io), sans palier de contexte publie.
+  - model: MiniMax-M4
+    aliases:
+      - text/strongest
+    usd_per_million_tokens:
+      input: "0.80"
+      output: "3.10"
+      cache_read: "0.05"
+    source:
+      url: https://platform.minimax.io/docs/pricing/overview
+      retrieved: "2026-12-05"
+      tier: standard

@@ -35,6 +35,9 @@ jobs:
     # l'API GitHub, hors de l'egress du scale set kube-ops, qui monte en outre un jeton.
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    outputs:
+      changed: ${{ steps.apply.outputs.changed }}
+      missing: ${{ steps.apply.outputs.missing }}
     env:
       GH_TOKEN: ${{ secrets.ARC_DRIFT_TOKEN || github.token }}
       HAVE_TOKEN: ${{ secrets.ARC_DRIFT_TOKEN != '' }}
@@ -111,12 +114,57 @@ jobs:
         if: steps.apply.outputs.changed == 'true'
         shell: bash
         run: images/arc-ci-runner/publish-drift-pr.sh prepare
+      - name: Preserve drift patch
+        if: always() && steps.apply.outputs.changed == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: arc-ci-runner-drift-patch-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/arc-ci-runner-drift.patch
+            ${{ runner.temp }}/arc-ci-runner-drift.paths
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    needs: drift
+    if: needs.drift.outputs.changed == 'true' && github.ref == 'refs/heads/main' && github.repository == 'SmadjaPaul/kube-ops'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # Owner must restrict this environment to main and keep the key ONLY here.
+    environment: arc-drift-publisher
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify unchanged trusted main
+        id: baseline
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git fetch --no-tags origin refs/heads/main:refs/remotes/origin/main
+          if [[ "$(git rev-parse origin/main)" != "$GITHUB_SHA" ]]; then
+            echo 'current=false' >> "$GITHUB_OUTPUT"
+            echo 'Main a avance : conserver le patch, aucune publication.' >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'current=true' >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.baseline.outputs.current == 'true'
+        with:
+          name: arc-ci-runner-drift-patch-${{ github.run_id }}
+          path: ${{ runner.temp }}
+      - name: Restore and verify same-run patch before authentication
+        if: steps.baseline.outputs.current == 'true'
+        shell: bash
+        run: images/arc-ci-runner/publish-drift-pr.sh restore
       - name: Check dedicated publisher configuration
         id: publisher-config
         # A manual dispatch may target an untrusted branch. Keep artifact-only
         # available there, but do not expose publisher configuration outside
         # the protected repository's default branch.
-        if: steps.apply.outputs.changed == 'true' && github.ref == 'refs/heads/main' && github.repository == 'SmadjaPaul/kube-ops'
+        if: steps.baseline.outputs.current == 'true'
         env:
           APP_ID: ${{ vars.ARC_DRIFT_PUBLISHER_APP_ID }}
           APP_PRIVATE_KEY: ${{ secrets.ARC_DRIFT_PUBLISHER_PRIVATE_KEY }}
@@ -129,7 +177,7 @@ jobs:
           fi
       - name: Create narrowly scoped publisher token
         id: publisher
-        if: steps.apply.outputs.changed == 'true' && steps.publisher-config.outputs.configured == 'true' && github.ref == 'refs/heads/main' && github.repository == 'SmadjaPaul/kube-ops'
+        if: steps.baseline.outputs.current == 'true' && steps.publisher-config.outputs.configured == 'true'
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           app-id: ${{ vars.ARC_DRIFT_PUBLISHER_APP_ID }}
@@ -140,18 +188,10 @@ jobs:
           permission-pull-requests: write
       - name: Publish drift PR or preserve patch artifact
         id: publish
-        if: steps.apply.outputs.changed == 'true'
+        if: steps.baseline.outputs.current == 'true'
         env:
           PUBLISH_TOKEN: ${{ steps.publisher.outputs.token }}
-          MISSING: ${{ steps.apply.outputs.missing }}
+          MISSING: ${{ needs.drift.outputs.missing }}
           GITHUB_REPOSITORY: SmadjaPaul/kube-ops
         shell: bash
         run: images/arc-ci-runner/publish-drift-pr.sh publish
-      - name: Preserve drift patch
-        if: always() && steps.apply.outputs.changed == 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: arc-ci-runner-drift-patch-${{ github.run_id }}
-          path: ${{ runner.temp }}/arc-ci-runner-drift.patch
-          if-no-files-found: warn
-          retention-days: 14
