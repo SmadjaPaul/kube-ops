@@ -5,6 +5,8 @@
 tests/harness/optio-clusterwide-exclusion-test.sh
 tests/harness/optio-dispatch-test.sh
 tests/harness/optio-factory-report-test.sh
+# PLT-718 : le rapport de l'entonnoir Linear sur fixtures ; la CI le joue.
+tests/harness/optio-linear-funnel-report-test.sh
 tests/harness/optio-metrics-contract-test.sh
 tests/harness/optio-pi-image-test.sh
 tests/harness/optio-pi-prerequisites-test.sh
