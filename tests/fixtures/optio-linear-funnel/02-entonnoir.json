@@ -7,7 +7,7 @@
           { "identifier": "PLT-701", "title": "Ticket bloqué", "description": "Dépôt: agent-harness\n", "state": { "type": "backlog" }, "labels": { "nodes": [{ "name": "wip:optio" }] }, "inverseRelations": { "nodes": [{ "type": "blocks", "issue": { "identifier": "PLT-800", "state": { "type": "started" } } }] } },
           { "identifier": "PLT-702", "title": "Ticket sans étiquette d'intake", "description": "Dépôt: website\n", "state": { "type": "backlog" }, "labels": { "nodes": [] } },
           { "identifier": "PLT-703", "title": "Ticket sans dépôt", "description": "Aucune ligne de dépôt.\n", "state": { "type": "unstarted" }, "labels": { "nodes": [{ "name": "wip:optio" }] } },
-          { "identifier": "PLT-704", "title": "Ticket admissible", "description": "Dépôt: kube-ops\n", "state": { "type": "unstarted" }, "labels": { "nodes": [{ "name": "wip:optio" }] } },
+          { "id": "PLT-704", "title": "Ticket admissible", "description": "Dépôt: kube-ops\n", "status": { "type": "unstarted" }, "labels": { "nodes": [{ "name": "wip:optio" }] } },
           { "identifier": "PLT-800", "title": "Ticket bloquant", "description": "Dépôt: kube-ops\n", "state": { "type": "started" }, "labels": { "nodes": [] } }
         ],
         "pageInfo": { "hasNextPage": false, "endCursor": "cur1" }

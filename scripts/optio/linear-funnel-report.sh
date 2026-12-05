@@ -93,7 +93,7 @@ def repo_of:
 
 def norm_ticket:
   (.description // "" | tostring) as $d
-  | {identifier: ((.identifier // "") | tostring), description: $d, state: (.state | norm_state), labels: (.labels | norm_labels),
+  | {identifier: ((.identifier // .id // "") | tostring), description: $d, state: ((.state // .status) | norm_state), labels: (.labels | norm_labels),
      assigned: has_assignee, blockers: blockers_of, repo: ($d | repo_of)};
 
 # Les motifs d'exclusion reconnus : ceux que le script de sélection écrit. Un
@@ -162,7 +162,7 @@ def count_by: group_by(.) | map({key: (.[0] | tostring), value: length}) | from_
 | (if $has_next == true then {complete: false, motif: "page suivante non lue"}
    elif $has_next == false then {complete: true, motif: "pagination épuisée"}
    else {complete: null, motif: "couverture non mesurée (export sans pageInfo)"} end) as $cov
-| ($cov + {limite_intake: $limit, dans_la_vue: ($universe | length), vue_tronquee: (($universe | length) >= $limit)}) as $coverage
+| ($cov + {limite_intake: $limit, dans_la_vue: ($universe | length), vue_tronquee: (if $has_next == null then (($universe | length) >= $limit) else $has_next end)}) as $coverage
 | ([]
    + (if ($scope | length) == 0 then ["file_vide"] else [] end) + (if (($scope | length) > 0 and ($universe | length) == 0) then ["vue_intake_vide"] else [] end)
    + (if (($universe | length) > 0 and $admissibles == 0) then ["aucun_admissible"] else [] end) + (if $has_next == true then ["couverture_incomplete"] else [] end)
