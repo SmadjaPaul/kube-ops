@@ -205,11 +205,16 @@ grep -Fq "P5 n'a rien à y retirer" <<<"$(section 7)" ||
 # les métadonnées de restauration, un sha256 complet et une taille non nulle.
 export_section="$(section 6)"
 [[ -n "$export_section" ]] || fail "reason=no_export_section"
+# Empreinte complète : l'algorithme, la longueur et l'alphabet hexadécimal sont
+# énoncés ensemble dans la colonne « Empreinte » de l'artefact. Un « 64 » isolé
+# (taille, version, quantité) ou une mention d'algorithme sans longueur
+# complète ne valent pas preuve de hash.
+sha256_re='sha-?256[^|]*64[[:space:]]+caract[^|]*hexad'
 for artifact in "dump" "invoice-ninja-public" "invoice-ninja-storage" "métadonnées de restauration"; do
   row="$(awk -v artifact="$artifact" 'index($0, "|") == 1 && index($0, artifact) { print; exit }' <<<"$export_section")"
   [[ -n "$row" ]] || fail "reason=artifact_not_expected artifact=$artifact"
-  grep -Eqi 'sha-?256' <<<"$row" || fail "reason=artifact_without_sha256 artifact=$artifact"
-  grep -Eq '64' <<<"$row" || fail "reason=artifact_without_sha256_length artifact=$artifact"
+  fingerprint="$(awk -F'|' '{ gsub(/^[[:space:]]+|[[:space:]]+$/, "", $3); print $3 }' <<<"$row")"
+  grep -Eqi "$sha256_re" <<<"$fingerprint" || fail "reason=artifact_without_full_sha256 artifact=$artifact"
   grep -Eqi 'supérieure à zéro' <<<"$row" || fail "reason=artifact_without_positive_size artifact=$artifact"
 done
 
