@@ -54,7 +54,7 @@ read -rs MA_TOKEN && export MA_TOKEN && python3 -I scripts/ma-polyfin-availabili
 | `ACCESS_DENIED` | MA a refusé l'appel (401/403) : jeton absent, expiré ou sans scope |
 | `ERROR` | appel, URL ou document illisible |
 
-Codes : 0 `AVAILABLE`, 1 `UNAVAILABLE`/`ABSENT`/`AMBIGUOUS`, 2 sinon. Live : HTTPS/hôte autorisé,
+Codes : 0 `AVAILABLE`, 1 `UNAVAILABLE`/`ABSENT`/`AMBIGUOUS`, 2 sinon. Live : HTTPS/hôte autorisé, manifeste canonique obligatoire,
 arrêt sur 401/403 et aucun `Bearer` vers un autre hôte ; patch runtime intact, preuve `BLOCKED` pour
 `agent-operator` (`Secret ma-reconcile-token`). CI : `tests/harness/ma-polyfin-availability-test.sh`.
 

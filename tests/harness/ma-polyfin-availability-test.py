@@ -44,8 +44,7 @@ def mapping(instance=INSTANCE, **overrides):
 CASES = [
     ("disponible", {"providers": [provider()], "item": {"provider_mappings": [mapping()]}}, INSTANCE, "AVAILABLE", "available_true"),
     ("indisponible", {"providers": [provider()], "item": {"provider_mappings": [mapping(available=False)]}}, INSTANCE, "UNAVAILABLE", "available_false"),
-    ("mapping absent", {"providers": [provider()], "item": {"provider_mappings": [mapping(provider_domain="spotify")]}}, INSTANCE, "ABSENT", "aucun_mapping_attendu"),
-    ("mapping autre instance", {"providers": [provider()], "item": {"provider_mappings": [mapping(instance=OTHER)]}}, INSTANCE, "ABSENT", "aucun_mapping_attendu"),
+    ("autre provider et instance", {"providers": [provider()], "item": {"provider_mappings": [mapping(provider_domain="spotify"), mapping(instance=OTHER)]}}, INSTANCE, "ABSENT", "aucun_mapping_attendu"),
     ("mapping sans instance", {"providers": [provider()], "item": {"provider_mappings": [mapping(None)]}}, INSTANCE, "AMBIGUOUS", "instance_absente_du_mapping"),
     ("mapping ambigu", {"providers": [provider()], "item": {"provider_mappings": [mapping(), mapping(item_id="3d4e")]}}, INSTANCE, "AMBIGUOUS", "plusieurs_mappings"),
     ("available absent", {"providers": [provider()], "item": {"provider_mappings": [mapping(available=None)]}}, INSTANCE, "AMBIGUOUS", "available_absent"),
@@ -153,10 +152,11 @@ class DiagnosticTest(unittest.TestCase):
         self.assertIn("reason=redirection_interdite", proc.stdout)
         self.assertEqual((autre.calls, autre.auth), ([], []))
         autre.close()
-        for url, reason in (("https://music.exemple.invalide", "destination_non_autorisee"),
-                            ("http://music.smadja.dev", "transport_refuse")):
+        for url, reason, code in (("https://music.exemple.invalide", "destination_non_autorisee", 2),
+                                  ("http://music.smadja.dev", "transport_refuse", 2),
+                                  ("https://music.smadja.dev", "source_canonique_requise", 1)):
             proc = self.run_cli(["--url", url, "--uri", URI, "--instance", INSTANCE])
-            self.assertEqual((proc.returncode, f"reason={reason}" in proc.stdout), (2, True))
+            self.assertEqual((proc.returncode, f"reason={reason}" in proc.stdout), (code, True))
         proc = self.run_live(FakeMA(payload={"provider_mappings": [mapping()]}), token="")
         self.assertEqual((proc.returncode, "reason=jeton_absent" in proc.stdout), (2, True))
 

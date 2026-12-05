@@ -15,4 +15,4 @@ done
 # Le compteur global de pistes n'est pas une preuve de disponibilite (PRD-97).
 if grep -q 'music/tracks/count' "$runbook"; then fail "le runbook cite encore le compteur global de pistes"; fi
 
-echo "MA_POLYFIN_AVAILABILITY_TEST=PASS fixtures=14 commandes live=5 lecture audio=0"
+echo "MA_POLYFIN_AVAILABILITY_TEST=PASS fixtures=13 commandes live=5 lecture audio=0"

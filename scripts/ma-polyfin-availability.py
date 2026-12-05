@@ -142,7 +142,7 @@ def read(args):
         return "ERROR", "url_invalide"
     if not (parts.scheme == "https" and host == ALLOWED_HOST) and not (parts.scheme == "http" and host in LOOPBACK):
         return "ERROR", "transport_refuse" if parts.scheme != "https" else "destination_non_autorisee"
-    problem = instance_problem(args.desired, args.instance)
+    problem = "source_canonique_requise" if host == ALLOWED_HOST and os.path.realpath(args.desired) != os.path.realpath(DEFAULT_DESIRED) else instance_problem(args.desired, args.instance)
     if problem:
         return "AMBIGUOUS", problem
     token = os.environ.get(args.token_env, "")
