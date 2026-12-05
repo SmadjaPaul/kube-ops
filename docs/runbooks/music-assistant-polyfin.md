@@ -62,6 +62,39 @@ local, sinon `kubectl-ro.sh` sort en 2 et la preuve reste BLOCKED. Une sortie Hu
 
 Garde : `tests/harness/ma-speaker-flow-proof-test.sh`.
 
+## Constats réseau hors périmètre (PRD-101)
+
+Conclusion (05/12/2026, preuve STATIC) : le constat `i.scdn.co` est **corrigé** dans Git, le constat
+`10.0.35.241:8443` est **refusé** (aucun élargissement de la politique), sa cause reste NOT_PROVEN.
+Aucun des deux n'affecte la lecture Sonos.
+
+| Constat (Hubble, 24/11/2026) | Cause | Classement | Preuve |
+|---|---|---|---|
+| 249 rejets `POLICY_DENIED` de MA vers `i.scdn.co` (pochettes Spotify) | la liste `toFQDNs` des métadonnées ne couvrait pas le CDN Spotify (`musicbrainz.org`, `coverartarchive.org`, `fanart.tv`, `www.theaudiodb.com`) | **corrigé** : règle `matchPattern: "**.scdn.co"`, HTTPS seul, dans `networkpolicy.yaml` | STATIC (Git) |
+| SYN de MA vers `10.0.35.241:8443` sans réponse (Android TV du salon, PLT-413) | le port 8443 est déjà admis par la règle de contrôle Cast (PRD-125) : un SYN sans réponse n'est pas un refus Cilium | **refusé** : aucun élargissement ; cause **NOT_PROVEN** (service absent sur l'appareil, pare-feu UniFi, appairage Cast) | STATIC (Git) |
+
+Pourquoi `**.scdn.co` et pas `*.scdn.co` : en Cilium, `*` ne franchit pas un point (kube-ops#1986) ;
+`**` couvre `i.scdn.co` comme les autres libellés du CDN. HTTPS seul, comme les autres règles de
+pochettes.
+
+Pourquoi refuser le second constat : sans réponse de l'appareil, ouvrir davantage la politique
+n'aurait aucun effet sur le trafic ; la mesure (Hubble côté cluster, règle UniFi MA vers Media
+côté homelab-infra) doit précéder toute ouverture. Relié à PRD-88 (réseau MA vers les enceintes,
+SNAT du nœud) et PLT-418 (entités provisoires côté HA) : le contrôle Cast reste hors de ce constat.
+
+Preuve runtime restante, après merge (niveau RUNTIME, déclencheur : 48 h) :
+
+```bash
+# Rejets du namespace music-assistant : aucune destination i.scdn.co attendue.
+bash scripts/kubectl-ro.sh hubble observe --namespace music-assistant --verdict DROPPED --last 1000
+```
+
+ou la série `hubble_drop_total{source_namespace="music-assistant",source_workload="music-assistant"}`
+regroupée par `destination` et `reason` (PLT-411, `.agents/skills/cilium-hubble`) : plus de ligne
+`i.scdn.co` en `POLICY_DENIED` sur 48 h.
+
+Garde : `tests/harness/ma-spotify-covers-policy-contract-test.sh`.
+
 ## Patch jellyfin (contournement `CanDownload`)
 
 - Fichiers : `k8s/applications/automation/music-assistant/patches/jellyfin-parsers.py` (parsers.py complet patché) et `jellyfin-parsers.diff` (une ligne : `available = True`).

@@ -7,7 +7,7 @@ spec:
   endpointSelector:
     matchLabels:
       app.kubernetes.io/name: music-assistant
-  description: "MA: ingress Gateway, HA (hostNetwork = entity host); les Sonos tirent le flux via la Gateway; egress DNS, Polyfin, enceintes Media, metadonnees, CDN TorBox."
+  description: "MA: ingress Gateway, HA (hostNetwork = entity host); les Sonos tirent le flux via la Gateway; egress DNS, Polyfin, enceintes Media, metadonnees, CDN Spotify, CDN TorBox."
   ingress:
     - fromEntities:
         - ingress
@@ -75,6 +75,10 @@ spec:
     # Enceintes Sonos / Chromecast / Android TV (VLAN Media) : memes ports que la regle
     # UniFi HA -> Media. Controle Cast (8008, 8009, 8443) : PRD-125, preuve par
     # scripts/ma-speaker-flow-proof.sh (Hubble, flux FORWARDED).
+    # PRD-101 : le SYN vers 10.0.35.241:8443 sans reponse (Android TV du salon, PLT-413)
+    # n'est pas un refus Cilium : 8443 est deja admis ci-dessous. Cause NOT_PROVEN
+    # (service absent sur l'appareil, pare-feu UniFi, appairage Cast) ; aucun
+    # elargissement ici, voir docs/runbooks/music-assistant-polyfin.md.
     - toCIDR:
         - 10.0.35.0/24
       toPorts:
@@ -96,6 +100,16 @@ spec:
         - matchName: fanart.tv
         - matchName: assets.fanart.tv
         - matchName: www.theaudiodb.com
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
+    # Pochettes Spotify (PRD-101) : 249 rejets POLICY_DENIED vers i.scdn.co le 24/11/2026,
+    # la regle toFQDNs des metadonnees ne couvrait pas le CDN Spotify. `**.` franchit les
+    # points (tous les libelles du CDN) : `*` seul ne franchit pas un point (kube-ops#1986).
+    # HTTPS seul, comme les autres regles de pochettes.
+    - toFQDNs:
+        - matchPattern: "**.scdn.co"
       toPorts:
         - ports:
             - port: "443"
