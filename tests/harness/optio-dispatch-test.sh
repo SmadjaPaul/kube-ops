@@ -37,6 +37,10 @@ command -v jq >/dev/null || { echo "OPTIO_DISPATCH=BLOCKED reason=jq_required"; 
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
+weekly_reset_label="$(python3 -c 'from datetime import datetime, timedelta, timezone; d=datetime.now(timezone.utc)+timedelta(days=1); m=("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"); print(f"{m[d.month-1]} {d.day}, 5am")')"
+weekly_stale_reset_label="$(python3 -c 'from datetime import datetime, timedelta, timezone; d=datetime.now(timezone.utc)+timedelta(days=1)-timedelta(days=7); m=("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"); print(f"{m[d.month-1]} {d.day}, 5am")')"
+weekly_reset_expected="$(python3 -c 'from datetime import datetime, timedelta, timezone; d=datetime.now(timezone.utc)+timedelta(days=1); print(d.strftime("%Y-%m-%d 05:00 UTC"))')"
+weekly_reset_error="You've hit your weekly limit · resets $weekly_reset_label (UTC)"
 
 fail() {
   echo "OPTIO_DISPATCH=FAIL $*" >&2
@@ -895,7 +899,7 @@ cases=$((cases + 1))
 KUBE="https://github.com/smadjapaul/kube-ops"
 HARNESS="https://github.com/smadjapaul/agent-harness"
 write_tasks() {
-  jq -n --arg kube "$KUBE" --arg harness "$HARNESS" '
+  jq -n --arg kube "$KUBE" --arg harness "$HARNESS" --arg weekly_error "${3:-}" '
     def task($id; $title; $state): {id: $id, title: $title, state: $state, repoUrl: $kube,
       prUrl: "", prNumber: null, prChecksStatus: "", retryCount: 0};
     def with_pr($n): . + {prNumber: $n, prUrl: (.repoUrl + "/pull/" + ($n | tostring)),
@@ -1265,12 +1269,12 @@ jq -e '.skipped[0].reason | test("reprise en attente")' <<<"$(actions_of "$dir")
   fail "reason=unexpected_skip_reason case=review-limit-wait actions=$(actions_of "$dir")"
 cases=$((cases + 1))
 
-# Le refus hebdomadaire Claude suit la même fenêtre différée que les autres limites de forfait.
+# Une limite hebdomadaire attend le reset fourni par le modèle, même si le délai horaire est passé.
 dir="$(setup_case review-weekly-limit-wait linear-empty.json optio-tasks-empty.json github-pulls-new-head.json)"
-write_tasks "$dir" "$failed_review | .[1].errorMessage = \"You've hit your weekly limit · resets Dec 6, 5am (UTC)\" | .[1].completedAt = (now | floor | todate)"
+write_tasks "$dir" "$failed_review | .[1].errorMessage = \$weekly_error | .[1].completedAt = (now - 7200 | floor | todate)" "$weekly_reset_error"
 run_dispatch "$dir" --apply
 expect_counter "$dir" retried 0 review-weekly-limit-wait
-jq -e '.skipped[0].reason | test("reprise en attente.*limite du forfait")' <<<"$(actions_of "$dir")" >/dev/null ||
+jq -e '.skipped[0].reason | test("reprise en attente.*limite du forfait.*reset réel")' <<<"$(actions_of "$dir")" >/dev/null ||
   fail "reason=unexpected_skip_reason case=review-weekly-limit-wait actions=$(actions_of "$dir")"
 cases=$((cases + 1))
 
@@ -1370,11 +1374,20 @@ quota_skip "quota du modèle vide"
 cases=$((cases + 1))
 
 # Le message exact observé est reconnu par la garde globale de quota.
-dir="$(quota_case quota-weekly 300 "$older")"
-jq '.[0].errorMessage = "You\u0027ve hit your weekly limit · resets Dec 6, 5am (UTC)"' "$dir/optio-tasks.json" >"$dir/tasks.tmp"
+dir="$(quota_case quota-weekly 7200)"
+jq --arg weekly_error "$weekly_reset_error" '.[0].errorMessage = $weekly_error' "$dir/optio-tasks.json" >"$dir/tasks.tmp"
 mv "$dir/tasks.tmp" "$dir/optio-tasks.json"
 check_quota quota-weekly 0 0
-quota_skip "quota du modèle vide"
+quota_skip "quota hebdomadaire : reset à"
+cases=$((cases + 1))
+
+# Un ancien libellé de reset doit avancer au prochain cycle hebdomadaire, pas à l'année suivante.
+dir="$(quota_case quota-weekly-past-reset 7200)"
+jq --arg weekly_error "You've hit your weekly limit · resets $weekly_stale_reset_label (UTC)" \
+  '.[0].errorMessage = $weekly_error' "$dir/optio-tasks.json" >"$dir/tasks.tmp"
+mv "$dir/tasks.tmp" "$dir/optio-tasks.json"
+check_quota quota-weekly-past-reset 0 0
+quota_skip "quota hebdomadaire : reset à $weekly_reset_expected"
 cases=$((cases + 1))
 
 # Le délai passé : un seul lancement, même avec une reprise et un ticket éligibles.
