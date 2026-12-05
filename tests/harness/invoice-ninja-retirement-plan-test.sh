@@ -179,6 +179,19 @@ if grep -Eq '^[[:space:]]*-[[:space:]]+mcp[^[:space:]]*\.ya?ml' "$app/kustomizat
   fail "reason=mcp_rendered_without_reviewed_consumer"
 fi
 
+# --- 13. la conservation prime sur le retrait --------------------------------
+# P5 conserve un pod applicatif (affinité du drill) : rien n'est révoqué avant redémarrage
+# démontré et réconciliabilité prouvée ; ce lot n'autorise aucune révocation, ni copie brute live.
+if grep -E '^\| `APP_INVOICE' <<<"$identities" | grep -q '| P5 |'; then fail "reason=identity_revoked_at_p5"; fi
+for pair in "5:redémarrage" "5:réconciliable" "5:aucune révocation" "6:copie brute" "6:snapshot cohérent" "6:séquestre"; do
+  grep -Fq "${pair#*:}" <<<"$(section "${pair%%:*}")" || fail "reason=no_conservation_guarantee pair=$pair"
+done
+p5_row="$(grep -E '^\| P5 ' <<<"$phases" | head -1)"
+grep -Fq "ExternalSecret" <<<"$p5_row" || fail "reason=p5_drops_the_retention_tree_secrets"
+grep -Fq "podAffinity" <<<"$p5_row" || fail "reason=p5_drops_the_pod_the_drill_needs"
+grep -Fq "P2" <<<"$(section 4)" || fail "reason=owner_decision_does_not_gate_p2"
+grep -E '^- P2 ' <<<"$rollback" | grep -Eqi "voie" || fail "reason=p2_rollback_not_per_write_path"
+
 grep -qx 'tests/harness/invoice-ninja-retirement-plan-test.sh' "$root/scripts/check-bash-tests.list" ||
   fail "reason=not_listed file=scripts/check-bash-tests.list"
 
