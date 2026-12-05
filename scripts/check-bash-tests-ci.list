@@ -89,6 +89,11 @@ tests/harness/ma-speaker-flow-proof-test.sh
 # PRD-101 : classement des deux constats reseau hors perimetre (pochettes Spotify
 # i.scdn.co, SYN sans reponse vers 10.0.35.241:8443) et contrat de la politique.
 tests/harness/ma-spotify-covers-policy-contract-test.sh
+# PRD-158 : le diagnostic de disponibilite Polyfin/Jellyfin (mapping attendu, champ
+# `available`) est joue par la CI : fixtures synthetiques, aucun cluster.
+# PRD-158 : diagnostic de disponibilite Polyfin/Jellyfin (instance qualifiee, champ `available`).
+
+tests/harness/ma-polyfin-availability-test.sh
 tests/harness/optio-pi-breaker-test.sh
 tests/harness/optio-pi-merge-test.sh
 tests/harness/optio-role-contract-test.sh
