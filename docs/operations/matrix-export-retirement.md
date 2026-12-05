@@ -5,13 +5,12 @@ parent garde la décision, ce lot écrit la procédure. Preuve : `STATIC` (Git).
 
 ## Ce que ce lot ne fait pas
 
-- Ce lot n'exécute aucun export, retrait, suppression, changement de
-  sauvegarde ou de politique réseau.
-- Aucun message, aucun identifiant de compte, aucune donnée personnelle n'est
-  lu : seul le contrôle de complétude (compteurs, sommes) est effectué.
+- Ce lot n'exécute aucun export, retrait, suppression, changement de sauvegarde
+  ou de politique réseau ; aucune automatisation destructive n'est ajoutée.
+- Aucun message, aucun identifiant de compte, aucune donnée personnelle n'est lu :
+  seul le contrôle de complétude (compteurs, sommes) est effectué.
 - Aucune conclusion sur l'usage de Matrix : la preuve d'entrée reste
-  `scripts/matrix-usage-report.sh` (PLT-717), la décision reste celle du
-  propriétaire ; aucune automatisation destructive n'est ajoutée.
+  `scripts/matrix-usage-report.sh` (PLT-717), la décision reste au propriétaire.
 
 ## Trois notions à ne pas confondre
 
@@ -22,7 +21,8 @@ parent garde la décision, ce lot écrit la procédure. Preuve : `STATIC` (Git).
 | Contrôle de complétude | Comparaison, par artefact, des compteurs de la source (salons, comptes, objets média) avec ceux de l'export, plus SHA-256 (64 caractères hexadécimaux) et taille strictement positive (`.bytes > 0`) de chaque artefact | Que l'export couvre tout ce qui est déclaré | Que le contenu est correct, ni que la décision de retirer est prise |
 
 Sauvegardes bornées : `retentionPolicy: 14d` sur les deux ObjectStore CNPG,
-`ttl: 336h` sur le Schedule Velero. Au-delà, restaurable n'est pas conservé.
+`ttl: 336h` sur le Schedule Velero. Au-delà, restaurable n'est pas conservé : un
+retrait différé de plus de quatorze jours après le dernier backup doit refaire l'export.
 
 ## Cinq temps, quatre portes
 
@@ -36,7 +36,7 @@ Cinq phases. Une porte n'est jamais exigée avant l'opération qui la satisfait 
 | 2 `decide` | le propriétaire tranche : on garde ou on retire | `restorable-backup`, `portable-export-complete` | `usage-decision` |
 | 3 `authorize` | le propriétaire autorise nommément les suppressions | `usage-decision` | `destructive-authorization` |
 | 4 `withdraw` | retrait : Git pour la classe A, opérateur pour B et C | `usage-decision`, `destructive-authorization`, `restorable-backup`, `portable-export-complete` | — |
-| 5 `decommission` | retrait des mécanismes de sauvegarde, R2 et credentials | `restorable-backup`, `portable-export-complete`, `destructive-authorization` | — |
+| 5 `decommission` | retrait des mécanismes de sauvegarde, R2 et credentials | `usage-decision`, `restorable-backup`, `portable-export-complete`, `destructive-authorization` | — |
 
 | Porte | Preuve exigée | État au 2026-12-05 |
 | --- | --- | --- |
@@ -98,10 +98,8 @@ manifeste `docs/operations/matrix-retirement-manifest.json` (15 étapes,
 6. **Refus de décision** : sans `usage-decision` et `destructive-authorization`,
    le plan reste `DRY_RUN` et n'autorise rien.
 
-Les six refus sont vérifiés par `tests/harness/matrix-retirement-plan-test.sh`
-sur l'inventaire synthétique `tests/fixtures/matrix-retirement/`, y compris les
-deux fixtures dérivées (cascade, inventaire incomplet) et les six fixtures
-d'export non vérifié (SHA-256 ou taille), qui nomment le champ fautif.
+Les six refus sont vérifiés par `tests/harness/matrix-retirement-plan-test.sh` sur
+l'inventaire synthétique `tests/fixtures/matrix-retirement/`, fixtures dérivées incluses.
 
 ## Retour arrière
 
@@ -113,10 +111,7 @@ d'export non vérifié (SHA-256 ou taille), qui nomment le champ fautif.
 - Étapes opérateur de `withdraw` : rollback = restauration, pas un revert Git :
   bases depuis R2 (Barman/WAL), média depuis Velero ou Longhorn, en namespace
   isolé (`docs/operations/matrix-mas-postgresql-recovery.md`,
-  `scripts/velero-restore-drill.sh`). Un revert Git restaure des manifests,
-  pas des données.
-- L'export portable reste le filet : les données restent relisibles hors
-  plateforme après suppression des volumes.
+  `scripts/velero-restore-drill.sh`).
 
 ## Limites et suite (PLT-269)
 
@@ -125,12 +120,9 @@ d'export non vérifié (SHA-256 ou taille), qui nomment le champ fautif.
    `k8s/applications/platform/matrix` le casse.
 3. Le retrait des objets Authentik touche `k8s/infrastructure/auth/` : chemin
    réservé, merge réservé à Paul.
-4. Rétention 14 jours : un retrait différé de plus de quatorze jours après le
-   dernier backup doit refaire l'export.
-5. Le plan ne prouve pas que le Namespace `matrix` ne contient pas d'autres
+4. Le plan ne prouve pas que le Namespace `matrix` ne contient pas d'autres
    objets : il refuse de le supprimer plutôt que de le supposer.
-6. Suite : collecter les rapports hebdomadaires
-   (`docs/operations/matrix-usage-report.md`, PLT-717) et trancher le critère
-   d'usage à 30 jours ; si le propriétaire décide de retirer : préparer,
-   exporter, rejouer le plan à blanc sur l'inventaire live, puis autoriser.
+5. Suite : collecter les rapports hebdomadaires (`docs/operations/matrix-usage-report.md`,
+   PLT-717) et trancher le critère d'usage à 30 jours ; si le propriétaire
+   décide de retirer : préparer, exporter, rejouer le plan à blanc, puis autoriser.
    Classes A/B/C : `docs/operations/stateful-reversibility.md`.

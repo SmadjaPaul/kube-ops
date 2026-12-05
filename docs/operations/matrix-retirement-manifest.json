@@ -8,7 +8,7 @@
     {"id": "decide", "order": 2, "intent": "decision de retrait du proprietaire, sur le verdict d'usage 30 jours et sur l'export complet", "gates_before": ["restorable-backup", "portable-export-complete"], "gates_produced": ["usage-decision"]},
     {"id": "authorize", "order": 3, "intent": "autorisation destructive : decision distincte de la decision de retrait, qui nomme les ressources de classe B et C", "gates_before": ["usage-decision"], "gates_produced": ["destructive-authorization"]},
     {"id": "withdraw", "order": 4, "intent": "retrait des ressources declarees : Git pour la classe A, operateur pour les classes B et C", "gates_before": ["usage-decision", "destructive-authorization", "restorable-backup", "portable-export-complete"], "gates_produced": []},
-    {"id": "decommission", "order": 5, "intent": "retrait des mecanismes de sauvegarde, R2 et credentials, apres preuve des donnees et du rollback", "gates_before": ["restorable-backup", "portable-export-complete", "destructive-authorization"], "gates_produced": []}
+    {"id": "decommission", "order": 5, "intent": "retrait des mecanismes de sauvegarde, R2 et credentials, apres preuve des donnees et du rollback", "gates_before": ["usage-decision", "restorable-backup", "portable-export-complete", "destructive-authorization"], "gates_produced": []}
   ],
   "gates": [
     {"id": "restorable-backup", "produced_by": "prepare", "evidence": "drill de restauration date sur les deux bases CNPG et sur le media"}, {"id": "portable-export-complete", "produced_by": "prepare", "evidence": "les six artefacts d'export sont complets et verifies (compteurs, SHA-256 sur 64 caracteres hexadecimaux, taille strictement positive)"},

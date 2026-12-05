@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # PLT-730 : répétition à blanc de la procédure d'export et de retrait de Matrix.
 #
-# Lot documentaire : le plan est un manifeste (docs/operations/matrix-retirement-manifest.json),
-# la procédure est docs/operations/matrix-export-retirement.md. Ce test relit le plan à blanc
-# sur un inventaire synthétique : phases et portes ne s'exigent pas en cercle, le plan refuse
-# la cascade du Namespace, un objet hors périmètre, un inventaire incomplet et un export
-# incomplet ou non vérifié (somme de contrôle, taille), et n'autorise jamais l'exécution.
+# Le plan est un manifeste (docs/operations/matrix-retirement-manifest.json), la procédure
+# est docs/operations/matrix-export-retirement.md. Ce test relit le plan à blanc sur un
+# inventaire synthétique : phases et portes ne s'exigent pas en cercle, refus hors
+# périmètre, cascade du Namespace, objet protégé, inventaire incomplet, export incomplet
+# ou non vérifié (somme de contrôle, taille), et n'autorise jamais l'exécution.
 # Aucun cluster, aucun réseau, aucun secret.
 set -euo pipefail
 
@@ -93,11 +93,14 @@ problems="$(jq -r '
 [[ -z "$problems" ]] || fail "reason=inconsistent_plan problems=$problems"
 
 # --- séparation des portes : l'export ne dépend pas de la décision -------------
+# decommission retire la sauvegarde, R2 et les credentials : elle exige la décision
+# d'usage en propre, dans le manifeste comme dans la procédure.
 gates_report="$(jq -r '
   . as $m
   | ($m.phases | map({key: .id, value: .order}) | from_entries) as $po
   | ($m.phases | sort_by(.order)) as $ps
   | {prepare_gates: ($m.phases[] | select(.id=="prepare") | .gates_before | length),
+     decommission_gates: ($m.phases[] | select(.id=="decommission") | .gates_before),
      artifacts_ok: (($m.export_artifacts | sort) == ([$m.preparation[].produces[]] | sort)),
      ungated_steps: ([ $m.steps[] as $s | ($po[$s.phase]) as $o
          | ([$ps[] | select(.order <= $o) | .gates_before[]] | unique) as $g
@@ -105,6 +108,8 @@ gates_report="$(jq -r '
          | $s.id ] | join(","))}
 ' "$manifest")"
 [[ "$(jq -r '.prepare_gates' <<<"$gates_report")" == "0" ]] || fail "reason=prepare_phase_gated"
+[[ "$(jq -r '.decommission_gates | index("usage-decision") != null' <<<"$gates_report")" == "true" ]] || fail "reason=decommission_without_usage_decision"
+grep -qE '^\| 5 `decommission`.*`usage-decision`' "$procedure" || fail "reason=procedure_decommission_without_usage_decision"
 [[ "$(jq -r '.artifacts_ok' <<<"$gates_report")" == "true" ]] || fail "reason=artifacts_not_produced_by_preparation"
 [[ -z "$(jq -r '.ungated_steps' <<<"$gates_report")" ]] || fail "reason=missing_gate"
 
