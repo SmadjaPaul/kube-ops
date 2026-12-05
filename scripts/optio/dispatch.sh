@@ -121,13 +121,7 @@ def weekly_reset_epoch($message; $failed_at):
       ($failed | gmtime | .[0]) as $year
       | [($year - 1), $year, ($year + 1)] as $years
       | [$years[] as $candidate_year | ($reset | .[0] = $candidate_year | mktime)] as $candidates
-      | ([$candidates[] | select(. > $failed and . <= $failed + 604800)] | min) as $near
-      | if $near != null then $near else
-          ([$candidates[] | select(. <= $failed)] | max) as $anchor
-          | if $anchor == null then ([$candidates[] | select(. > $failed)] | min)
-            else ($anchor + (((($failed - $anchor) / 604800) | floor) + 1) * 604800)
-            end
-        end
+      | ([$candidates[] | select(. > $failed and . <= $failed + 604800)] | min)
     end;
 def pi_quota:
   def cause: "(rate_limited: gateway 429\\b|quota_exhausted:)";
@@ -1859,17 +1853,21 @@ apply_quota_guard() {
                  then (if $reset_at == null then now - $failed_at < $weekly_unknown_delay
                        else now < $reset_at + $memory end)
                  else now - $failed_at < $memory end)
-        | {failedAt: $failed_at, weekly: $weekly, resetAt: $reset_at}]
-        | max_by(.failedAt)) as $last
-      | if $last == null then null
+        | {failedAt: $failed_at, weekly: $weekly, resetAt: $reset_at}]) as $failures
+      | ([$failures[] | select(.weekly and
+            (if .resetAt == null then now - .failedAt < $weekly_unknown_delay else now < .resetAt end))]
+         | max_by(.failedAt)) as $weekly_hold
+      | ($failures | max_by(.failedAt)) as $last
+      | if $weekly_hold != null then
+          if $weekly_hold.resetAt == null then
+            {cap: 0, reason: "quota hebdomadaire : date de reset illisible, attente conservatrice de 7 jours"}
+          else {cap: 0, reason: ("quota hebdomadaire : reset à "
+                                 + ($weekly_hold.resetAt | gmtime | strftime("%Y-%m-%d %H:%M UTC")))}
+          end
+        elif $last == null then null
         else (now - $last.failedAt) as $age
         | [.[] | . + {since: ((.startedAt // "") | epoch)}] as $T
-        | if $last.weekly and $last.resetAt != null and now < $last.resetAt then
-            {cap: 0, reason: ("quota hebdomadaire : reset à "
-                              + ($last.resetAt | gmtime | strftime("%Y-%m-%d %H:%M UTC")))}
-          elif $last.weekly and $last.resetAt == null and $age < $weekly_unknown_delay then
-            {cap: 0, reason: "quota hebdomadaire : date de reset illisible, attente conservatrice de 7 jours"}
-          elif $age < $cooldown then
+        | if $age < $cooldown then
             {cap: 0, reason: ("quota du modèle vide : dernier échec il y a " + ($age / 60 | floor | tostring)
                               + " min, aucun lancement avant " + ($cooldown / 60 | tostring) + " min")}
           elif any($T[]; .since != null and .since > $last.failedAt

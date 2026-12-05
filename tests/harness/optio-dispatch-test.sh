@@ -39,7 +39,9 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 weekly_reset_label="$(python3 -c 'from datetime import datetime, timedelta, timezone; d=datetime.now(timezone.utc)+timedelta(days=1); m=("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"); print(f"{m[d.month-1]} {d.day}, 5am")')"
 weekly_stale_reset_label="$(python3 -c 'from datetime import datetime, timedelta, timezone; d=datetime.now(timezone.utc)+timedelta(days=1)-timedelta(days=7); m=("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"); print(f"{m[d.month-1]} {d.day}, 5am")')"
-weekly_reset_expected="$(python3 -c 'from datetime import datetime, timedelta, timezone; d=datetime.now(timezone.utc)+timedelta(days=1); print(d.strftime("%Y-%m-%d 05:00 UTC"))')"
+weekly_expired="$(python3 -c 'from datetime import datetime, timedelta, timezone; n=datetime.now(timezone.utc); r=n.replace(hour=5, minute=0, second=0, microsecond=0); r=r-timedelta(days=1) if r>=n else r; f=r-timedelta(hours=7); m=("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"); failed=f.strftime("%Y-%m-%dT%H:%M:%SZ"); print(f"{m[r.month-1]} {r.day}, 5am|{failed}")')"
+weekly_expired_label="${weekly_expired%%|*}"
+weekly_expired_failure="${weekly_expired#*|}"
 weekly_reset_error="You've hit your weekly limit · resets $weekly_reset_label (UTC)"
 
 fail() {
@@ -1381,13 +1383,32 @@ check_quota quota-weekly 0 0
 quota_skip "quota hebdomadaire : reset à"
 cases=$((cases + 1))
 
-# Un ancien libellé de reset doit avancer au prochain cycle hebdomadaire, pas à l'année suivante.
+# Un libellé de reset déjà passé et incohérent ne prouve pas une nouvelle récurrence.
 dir="$(quota_case quota-weekly-past-reset 7200)"
 jq --arg weekly_error "You've hit your weekly limit · resets $weekly_stale_reset_label (UTC)" \
   '.[0].errorMessage = $weekly_error' "$dir/optio-tasks.json" >"$dir/tasks.tmp"
 mv "$dir/tasks.tmp" "$dir/optio-tasks.json"
 check_quota quota-weekly-past-reset 0 0
-quota_skip "quota hebdomadaire : reset à $weekly_reset_expected"
+quota_skip "date de reset illisible"
+cases=$((cases + 1))
+
+# Une erreur courte plus récente ne doit pas masquer un blocage weekly encore actif dans le pool.
+recent='task("q2"; "[PLT-803] court"; "failed") + {errorMessage: "'"$QUOTA_ERROR"'", completedAt: ago(600)}'
+dir="$(quota_case quota-weekly-transient 7200 "$recent")"
+jq --arg weekly_error "$weekly_reset_error" '.[0].errorMessage = $weekly_error' "$dir/optio-tasks.json" >"$dir/tasks.tmp"
+mv "$dir/tasks.tmp" "$dir/optio-tasks.json"
+check_quota quota-weekly-transient 0 0
+quota_skip "quota hebdomadaire : reset à"
+cases=$((cases + 1))
+
+# Après le reset et la fenêtre mémoire, l'ancien blocage weekly expire et un essai est permis.
+dir="$(quota_case quota-weekly-expired 7200)"
+jq --arg weekly_error "You've hit your weekly limit · resets $weekly_expired_label (UTC)" \
+  --arg failed_at "$weekly_expired_failure" '.[0].errorMessage = $weekly_error | .[0].completedAt = $failed_at' \
+  "$dir/optio-tasks.json" >"$dir/tasks.tmp"
+mv "$dir/tasks.tmp" "$dir/optio-tasks.json"
+check_quota quota-weekly-expired 1 1
+no_quota_skip
 cases=$((cases + 1))
 
 # Le délai passé : un seul lancement, même avec une reprise et un ticket éligibles.
