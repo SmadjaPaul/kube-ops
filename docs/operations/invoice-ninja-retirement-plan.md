@@ -185,7 +185,7 @@ runtime-inventory`, `bash scripts/argo-orphan-inventory.sh`. L'empreinte déclar
 | Volumétrie clients, devis, factures, projets | `NOT_PROVEN` | §4, aucune exécution dans le pod |
 | Dernier drill PLT-692 sur données réelles | `NOT_PROVEN` | §4 ; drill livré en Git (#2258), exécution du 06/12 à vérifier en local |
 | Durée de conservation applicable | `NOT_PROVEN` | §4, décision externe |
-| Projection e-shop (hors dépôt) | `NOT_PROVEN` | §3 |
+| Projection e-shop (producteur hors dépôt) | `NOT_PROVEN` | §3, décrit par les deux README du dépôt, producteur à identifier |
 | Export final post-gel, identités révoquées | `NOT_PROVEN` | §6 et §5, rien n'a été produit ni révoqué |
 
 Reste à faire, dans l'ordre : (1) produire la volumétrie agrégée par la méthode applicative (§4) ; (2) confirmer le dernier `RESTORE_DRILL=PASS` du drill PLT-692 sur les données de production ; (3)
@@ -193,4 +193,3 @@ obtenir la décision écrite de conservation — durée applicable et sort des e
 révoquer les identités selon les gates du §5 ; (7) mesurer les ressources au runtime ; (8) valider la forme de l'arbre de rétention qui garde le dump et le drill réconciliés après P5, drill compris
 (`podAffinity`) ; (9) ouvrir les PR de P3 et P5 en tenant compte des chemins réservés, dont le merge est réservé à Paul ; (10) ne pas annuler PLT-692 avant la qualification des données et de la
 restaurabilité.
-
