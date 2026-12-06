@@ -10,14 +10,15 @@ package_manifest_impact_changed() {
   if ! result="$(node - "$path" "$before" "$after" 2>/dev/null <<'NODE'
 const { execFileSync } = require('node:child_process');
 const [path, before, after] = process.argv.slice(2);
-const keys = [
-  'dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies',
-  'overrides', 'resolutions', 'pnpm', 'packageManager', 'engines', 'os', 'cpu', 'scripts',
-];
+const editorialKeys = new Set([
+  'description', 'keywords', 'author', 'license', 'homepage', 'repository', 'bugs', 'funding',
+]);
 try {
   const oldPackage = JSON.parse(execFileSync('git', ['show', `${before}:${path}`], { encoding: 'utf8' }));
   const newPackage = JSON.parse(execFileSync('git', ['show', `${after}:${path}`], { encoding: 'utf8' }));
-  const changed = keys.some((key) => JSON.stringify(oldPackage[key] ?? null) !== JSON.stringify(newPackage[key] ?? null));
+  const keys = new Set([...Object.keys(oldPackage), ...Object.keys(newPackage)]);
+  const changed = [...keys].some((key) => !editorialKeys.has(key)
+    && JSON.stringify(oldPackage[key] ?? null) !== JSON.stringify(newPackage[key] ?? null));
   process.stdout.write(changed ? 'changed' : 'unchanged');
 } catch {
   process.exit(2);

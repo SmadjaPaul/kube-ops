@@ -107,6 +107,12 @@ PY
 
 set_package_field description '"after"'
 assert_package_scope false
+set_package_field name '"renamed-workspace-package"'
+assert_package_scope true
+set_package_field workspaces '["packages/*"]'
+assert_package_scope true
+set_package_field config '{"buildMode":"polyfin-sensitive"}'
+assert_package_scope true
 set_package_field overrides '{"fixture":"2.0.0"}'
 assert_package_scope true
 set_package_field resolutions '{"fixture":"3.0.0"}'
