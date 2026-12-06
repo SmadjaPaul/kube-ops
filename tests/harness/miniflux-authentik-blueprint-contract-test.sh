@@ -9,15 +9,25 @@ app="$repo/k8s/applications/catalog/miniflux/externalsecret.yaml"
 ci_list="$repo/scripts/check-bash-tests-ci.list"
 
 grep -Fq 'url: https://rss.smadja.dev/oauth2/oidc/callback, matching_mode: strict' "$blueprint"
-grep -Fq 'client_id: !Env MINIFLUX_OIDC_CLIENT_ID' "$blueprint"
+grep -Fq 'client_id: miniflux' "$blueprint"
 grep -Fq 'client_secret: !Env MINIFLUX_OIDC_CLIENT_SECRET' "$blueprint"
 grep -Fq '[scope_name, "groups"]' "$blueprint"
 grep -Fq '[name, "family"]' "$blueprint"
 grep -Fq '[name, "authentik-admins"]' "$blueprint"
 grep -Fq 'blueprints.goauthentik.io/instantiate: "false"' "$blueprint"
-grep -Fq 'name: authentik-blueprint-miniflux' "$external"
-grep -Fq "remoteRef: { key: 'APP_MINIFLUX_OIDC_CLIENT_ID' }" "$external"
-grep -Fq "remoteRef: { key: 'APP_MINIFLUX_OIDC_CLIENT_SECRET' }" "$external"
+# PRD-151 (D-2026-11-20-04) : plus aucune cle Doppler ; secret client genere dans le cluster.
+if grep -Eq 'APP_MINIFLUX|authentik-blueprint-miniflux' "$external" "$values" "$app"; then
+  echo 'Miniflux OIDC must not read Doppler (secret generated in the cluster)' >&2
+  exit 1
+fi
+source_es="$repo/k8s/infrastructure/auth/authentik/extra/miniflux-oidc-externalsecret.yaml"
+rbac="$repo/k8s/infrastructure/auth/authentik/extra/eso-k8s-reader-rbac.yaml"
+grep -Fq 'kind: Password' "$source_es"
+grep -Fq 'refreshPolicy: CreatedOnce' "$source_es"
+grep -Fq 'creationPolicy: Orphan' "$source_es"
+grep -Fq 'MINIFLUX_OIDC_CLIENT_SECRET: "{{ .password }}"' "$source_es"
+grep -Fq -- '- oidc-miniflux' "$rbac"
+grep -Fq './miniflux-oidc-externalsecret.yaml' "$extra" || grep -Fq 'miniflux-oidc-externalsecret.yaml' "$extra"
 if rg -n 'remoteRef:.*optional:' "$external"; then
   echo 'ESO remoteRef does not support optional; isolate the optional Secret instead' >&2
   exit 1
@@ -28,9 +38,9 @@ if grep -Fq './blueprints/apps-miniflux.yaml' "$extra"; then
 fi
 grep -Fq 'name: authentik-blueprint-oidc-existing' "$values"
 grep -Fq 'authentik-blueprint-oidc-existing' "$values"
-grep -Fq 'name: authentik-blueprint-miniflux' "$values"
-grep -A2 -F 'name: authentik-blueprint-miniflux' "$values" | grep -Fq 'optional: true'
-grep -F 'secret.reloader.stakater.com/reload:' "$values" | grep -Eq '(^|,)authentik-blueprint-miniflux(,|")'
+grep -Fq 'name: oidc-miniflux' "$values"
+grep -A2 -F 'name: oidc-miniflux' "$values" | grep -Fq 'optional: true'
+grep -F 'secret.reloader.stakater.com/reload:' "$values" | grep -Eq '(^|,)oidc-miniflux(,|")'
 grep -Fq '**Internal / Interne**' "$repo/docs/operations/miniflux-oidc-prd-151.md"
 grep -Fq 'ne figure pas dans la liste des chemins locaux' "$repo/docs/operations/miniflux-oidc-prd-151.md"
 shared="$(sed -n '/name: authentik-blueprint-oidc-existing/,/^---/p' "$external")"
@@ -48,9 +58,9 @@ for client_blueprint in apps-grafana.yaml apps-immich.yaml apps-home-assistant.y
   grep -Fq "./blueprints/$client_blueprint" "$extra"
 done
 grep -Fq 'tests/harness/miniflux-authentik-blueprint-contract-test.sh' "$ci_list"
-grep -Fq 'secretKey: OAUTH2_CLIENT_ID' "$app"
-grep -Fq 'key: APP_MINIFLUX_OIDC_CLIENT_ID' "$app"
-grep -Fq 'key: APP_MINIFLUX_OIDC_CLIENT_SECRET' "$app"
+grep -Fq 'name: k8s-auth' "$app"
+grep -Fq 'key: oidc-miniflux' "$app"
+grep -Fq 'OAUTH2_CLIENT_ID: miniflux' "$app"
 if rg -n 'client_secret: [^!]' "$blueprint"; then
   echo 'Miniflux client secret must come from the runtime environment' >&2
   exit 1

@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://goauthentik.io/blueprints/schema.json
-# PRD-151 : OIDC privé Miniflux. Les deux valeurs viennent de Doppler via
-# authentik-blueprint-miniflux ; aucune valeur n'est stockée dans Git.
+# PRD-151 : OIDC privé Miniflux. L'identifiant client est un littéral Git ; le secret client
+# naît dans le cluster (source oidc-miniflux, ESO, D-2026-11-20-04), aucune valeur dans Git.
 version: 1
 metadata:
   name: Apps - Miniflux
@@ -17,7 +17,7 @@ entries:
       signing_key: !Find [authentik_crypto.certificatekeypair, [name, "authentik Self-signed Certificate"]]
       client_type: confidential
       grant_types: [authorization_code]
-      client_id: !Env MINIFLUX_OIDC_CLIENT_ID
+      client_id: miniflux
       client_secret: !Env MINIFLUX_OIDC_CLIENT_SECRET
       redirect_uris:
         - {url: https://rss.smadja.dev/oauth2/oidc/callback, matching_mode: strict}

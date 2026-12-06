@@ -46,8 +46,8 @@ spec:
             # d'entree, et l'auth locale n'est un secours que si un compte local est cree a la main.
             - name: DATABASE_URL
               valueFrom: { secretKeyRef: { name: miniflux-db, key: DATABASE_URL } }
-            # Client OIDC optionnel : tant que PRD-151 n'a pas cree les cles Doppler, le Secret
-            # miniflux-oidc n'existe pas. Sans `optional: true` le conteneur resterait en
+            # Client OIDC optionnel : tant que la copie k8s-auth (source oidc-miniflux) n'est pas
+            # synchronisee, le Secret miniflux-oidc n'existe pas. Sans `optional: true` le conteneur resterait en
             # CreateContainerConfigError ; Miniflux demarre malgre tout (il journalise l'echec
             # d'initialisation OIDC et laisse le formulaire de login local actif, mais sans
             # compte local utilisable), le bouton OIDC reste absent.
