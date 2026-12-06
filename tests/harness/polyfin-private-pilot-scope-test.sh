@@ -52,9 +52,39 @@ done
 
 # The old contract named a removed route file. Inspect the rendered resources
 # so the private-route invariant fails closed when any HTTPRoute is included.
-grep -Fq 'id: polyfin-scope' "$repo_root/.github/workflows/v1-contract.yaml" || fail 'workflow does not select Polyfin admission scope'
-grep -Fq "if: steps.polyfin-scope.outputs.run == 'true'" "$repo_root/.github/workflows/v1-contract.yaml" || fail 'workflow does not gate Polyfin validation on selected scope'
-grep -Fq 'POLYFIN_RENDERED_MANIFEST=/tmp/polyfin-rendered.yaml' "$repo_root/.github/workflows/v1-contract.yaml" || fail 'workflow does not pass its rendered manifest'
-grep -Fq 'select(.kind == "HTTPRoute")' "$repo_root/tests/harness/polyfin-private-pilot-contract-test.sh" || fail 'contract does not inspect rendered HTTPRoutes'
+workflow="$repo_root/.github/workflows/v1-contract.yaml"
+steps_json="$(yq -o=json '.jobs.validate.steps' "$workflow")" || fail 'cannot parse v1-contract steps'
+python3 - "$steps_json" <<'PY' || fail 'workflow does not execute the conditional Polyfin contract'
+import json, sys
+
+steps = json.loads(sys.argv[1])
+selector = [step for step in steps if step.get("id") == "polyfin-scope"]
+validator = [step for step in steps if step.get("name") == "Validate dormant Polyfin private pilot"]
+assert len(selector) == 1, "missing unique selector step"
+assert "scripts/select-polyfin-contract-scope.sh" in selector[0].get("run", ""), "selector step does not run scope script"
+assert len(validator) == 1, "missing unique Polyfin validator step"
+step = validator[0]
+assert step.get("if") == "steps.polyfin-scope.outputs.run == 'true'", "validator step is not conditional on scope output"
+run = step.get("run", "")
+assert "kustomize build k8s/applications/media/polyfin" in run, "validator does not render Polyfin"
+assert "kubeconform" in run, "validator does not validate rendered resources"
+assert "POLYFIN_RENDERED_MANIFEST=/tmp/polyfin-rendered.yaml bash tests/harness/polyfin-private-pilot-contract-test.sh" in run, "validator does not run the admission test against rendered output"
+PY
+
+# Exercise the validator with a synthetic rendered HTTPRoute. This prevents a
+# scope-only PR from silently weakening the route invariant while bypassing the
+# expired application admission itself.
+tmp_rendered="$(mktemp /tmp/polyfin-scope-route.XXXXXX)"
+trap 'rm -f "$tmp_rendered"' EXIT
+cat > "$tmp_rendered" <<'YAML'
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: synthetic-public-route
+YAML
+if output="$(POLYFIN_RENDERED_MANIFEST="$tmp_rendered" bash "$repo_root/tests/harness/polyfin-private-pilot-contract-test.sh" 2>&1)"; then
+  fail 'contract accepted a rendered HTTPRoute while admission says disabled'
+fi
+grep -Fq 'admission says route disabled but rendered HTTPRoute exists: synthetic-public-route' <<< "$output" || fail 'contract did not fail specifically on a rendered HTTPRoute'
 
 echo 'POLYFIN_SCOPE_TEST=PASS positive=7 negative=5 fail_closed=2 events=4'
