@@ -32,6 +32,7 @@ expect_scope true 'images/worker/Dockerfile'
 expect_scope true 'package.json'
 expect_scope true 'pnpm-lock.yaml'
 expect_scope true 'k8s/applications/media/polyfin/deployment.yaml'$'\ndocs/change.md'
+expect_scope true $'k8s/applications/media/aiostreams/deployment.yaml\nk8s/infrastructure/cilium/policy.yaml\nimages/worker/Dockerfile'
 expect_scope true 'new-unclassified-area/admission-impact.yaml'
 
 # Unrelated media applications, the global CI workflow and its scope unit test
@@ -59,6 +60,27 @@ done
 
 # The old contract named a removed route file. Inspect the rendered resources
 # so the private-route invariant fails closed when any HTTPRoute is included.
+# A rename out of the protected Polyfin subtree must preserve the deleted
+# source path in the selector input and continue to run the application gate.
+tmp_git="$(mktemp -d /tmp/polyfin-scope-rename.XXXXXX)"
+trap 'rm -rf "$tmp_git"' EXIT
+git -C "$tmp_git" init -q
+git -C "$tmp_git" config user.name 'Polyfin scope test'
+git -C "$tmp_git" config user.email 'polyfin-scope-test@example.invalid'
+mkdir -p "$tmp_git/k8s/applications/media/polyfin"
+printf 'synthetic\n' > "$tmp_git/k8s/applications/media/polyfin/deployment.yaml"
+git -C "$tmp_git" add .
+git -C "$tmp_git" commit -qm base
+rename_base="$(git -C "$tmp_git" rev-parse HEAD)"
+mkdir -p "$tmp_git/docs"
+mv "$tmp_git/k8s/applications/media/polyfin/deployment.yaml" "$tmp_git/docs/deployment.md"
+git -C "$tmp_git" add -A
+git -C "$tmp_git" commit -qm rename-out-of-polyfin
+rename_head="$(git -C "$tmp_git" rev-parse HEAD)"
+rename_scope="$(cd "$tmp_git" && GITHUB_EVENT_NAME=pull_request GITHUB_BASE_SHA="$rename_base" GITHUB_HEAD_SHA="$rename_head" bash "$selector")"
+[[ "$rename_scope" == true ]] || fail "rename out of Polyfin was not gated: $rename_scope"
+positive=$((positive + 1))
+
 workflow="$repo_root/.github/workflows/v1-contract.yaml"
 steps_json="$(yq -o=json '.jobs.validate.steps' "$workflow")" || fail 'cannot parse v1-contract steps'
 python3 - "$steps_json" <<'PY' || fail 'workflow does not execute the conditional Polyfin contract'
@@ -68,7 +90,12 @@ steps = json.loads(sys.argv[1])
 selector = [step for step in steps if step.get("id") == "polyfin-scope"]
 validator = [step for step in steps if step.get("name") == "Validate dormant Polyfin private pilot"]
 assert len(selector) == 1, "missing unique selector step"
-assert "scripts/select-polyfin-contract-scope.sh" in selector[0].get("run", ""), "selector step does not run scope script"
+selector_run = selector[0].get("run", "")
+assert "scripts/select-polyfin-contract-scope.sh" in selector_run, "selector step does not run scope script"
+assert "set -euo pipefail" in selector_run, "scope step must fail closed on shell/selector errors"
+assert 'scope="$(bash scripts/select-polyfin-contract-scope.sh)"' in selector_run, "scope output is not captured before writing GITHUB_OUTPUT"
+assert 'echo "run=$scope" >> "$GITHUB_OUTPUT"' in selector_run, "scope output is not written after capture"
+assert 'echo "run=$(bash scripts/select-polyfin-contract-scope.sh)"' not in selector_run, "inline command substitution can mask selector failure"
 assert len(validator) == 1, "missing unique Polyfin validator step"
 step = validator[0]
 assert step.get("if") == "steps.polyfin-scope.outputs.run == 'true'", "validator step is not conditional on scope output"
@@ -78,11 +105,24 @@ assert "kubeconform" in run, "validator does not validate rendered resources"
 assert "POLYFIN_RENDERED_MANIFEST=/tmp/polyfin-rendered.yaml bash tests/harness/polyfin-private-pilot-contract-test.sh" in run, "validator does not run the admission test against rendered output"
 PY
 
+# The workflow's two-step capture must propagate a failing selector status
+# rather than writing an empty scope output that skips the validator.
+if bash -c 'set -euo pipefail; scope="$(bash -c "exit 17")"; echo "run=$scope"' >/dev/null 2>&1; then
+  fail 'a failing selector was masked by the scope capture'
+fi
+
+# Keep the app-specific expiry signal explicit; this PR must not renew it.
+expiry_workflow="$repo_root/.github/workflows/polyfin-private-pilot-expiry.yaml"
+grep -Fq "cron: '0 8 * * *'" "$expiry_workflow" || fail 'expiry schedule was removed'
+grep -Fq 'workflow_dispatch:' "$expiry_workflow" || fail 'manual expiry check was removed'
+grep -Fq "jq -er '.approval.expiresAt'" "$expiry_workflow" || fail 'expiry source was removed'
+grep -Fq 'Polyfin private pilot CVE acceptance is expired' "$expiry_workflow" || fail 'expired admission alert was removed'
+
 # Exercise the validator with a synthetic rendered HTTPRoute. This prevents a
 # scope-only PR from silently weakening the route invariant while bypassing the
 # expired application admission itself.
 tmp_rendered="$(mktemp /tmp/polyfin-scope-route.XXXXXX)"
-trap 'rm -f "$tmp_rendered"' EXIT
+trap 'rm -rf "$tmp_git"; rm -f "$tmp_rendered"' EXIT
 cat > "$tmp_rendered" <<'YAML'
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute

@@ -24,7 +24,7 @@ NODE
 if [[ -n "${POLYFIN_CHANGED_FILES+x}" ]]; then
   changed_files="$POLYFIN_CHANGED_FILES"
 elif [[ ( "${GITHUB_EVENT_NAME:-}" == pull_request || "${GITHUB_EVENT_NAME:-}" == merge_group ) && -n "${GITHUB_BASE_SHA:-}" && -n "${GITHUB_HEAD_SHA:-}" ]]; then
-  if ! changed_files="$(git diff --name-only "$GITHUB_BASE_SHA" "$GITHUB_HEAD_SHA" 2>/dev/null)"; then
+  if ! changed_files="$(git diff --no-renames --name-only "$GITHUB_BASE_SHA" "$GITHUB_HEAD_SHA" 2>/dev/null)"; then
     echo true
     exit 0
   fi

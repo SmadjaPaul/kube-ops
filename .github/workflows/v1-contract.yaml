@@ -113,7 +113,14 @@ jobs:
           GITHUB_EVENT_NAME: ${{ github.event_name }}
           GITHUB_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || '' }}
           GITHUB_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || '' }}
-        run: echo "run=$(bash scripts/select-polyfin-contract-scope.sh)" >> "$GITHUB_OUTPUT"
+        run: |
+          set -euo pipefail
+          scope="$(bash scripts/select-polyfin-contract-scope.sh)"
+          if [[ "$scope" != true && "$scope" != false ]]; then
+            echo "Invalid Polyfin scope output: $scope" >&2
+            exit 1
+          fi
+          echo "run=$scope" >> "$GITHUB_OUTPUT"
 
       - name: Validate dormant Polyfin private pilot
         if: steps.polyfin-scope.outputs.run == 'true'
