@@ -10,7 +10,8 @@ Polyfin since PLT-392, backend `polyfin:80`) attaches to the `external` and
 accounts, Quick Connect, Authentik OIDC with `create_accounts = false`).
 `media.smadja.dev` (`polyfin-media-route.yaml`) stays internal. No other host,
 route kind, Ingress or LoadBalancer/NodePort Service is admitted; the contract
-test pins the exact `name|hosts|parentRefs|backends` list.
+test pins the exact `name|hosts|namespace/parent[#sectionName]|backends` list
+and refuses any `RequestMirror` filter.
 
 Runtime probe (2026-12-06, through a Cloudflare edge, anonymous): `/web/` and
 `/admin/` return 200 (the single-page application shell, no data);
@@ -30,11 +31,19 @@ The T2 admission is machine-checked by
 `.github/polyfin/private-pilot-admission.json` (perimeter mode
 `public-tunnel-app-auth`) and `scripts/polyfin-admission-check.sh`. It is bound
 to the official upstream `ghcr.io/moodiness/polyfin:0.89.2` linux/amd64 digest
-and expires at `2026-12-13T23:59:59Z` (at most 7 days after the owner's public
-decision; the checker refuses a longer window). The private-pilot acceptance of
+and expires at `2026-12-13T23:59:59Z`. The real window is 7 days: the
+decision date is recorded as a calendar date (`decidedAt: 2026-12-06`, no time
+of day, none is invented) and the checker refuses an expiry after decision day
++ `maxDays` (<= 7) at 23:59:59Z, a decision dated after "now", and an expiry
+more than `maxDays` days after "now". `approval.expiresAt` is the single
+expiry source (`admission.expiresAt` is refused in this mode). Limit:
+`decidedBy: owner` and `decidedAt` are only strings written in the JSON; the
+checker cannot authenticate them. The real guard is Paul's review and merge of
+the change that sets them. The private-pilot acceptance of
 2026-11-30 expired on 2026-12-05 and is **not** renewed: the finding
 rationales were written for a private perimeter and were not re-triaged for
-public exposure, and the image scan was not replayed since 2026-11-30 (run
+public exposure (each rationale now says so, and the checker refuses a
+rationale or control that still claims the private perimeter), and the image scan was not replayed since 2026-11-30 (run
 `46322899587`). Merging the public perimeter is the owner's explicit acceptance
 of these residuals, including the CRITICAL libxml2 `CVE-2026-6653`, under
 public exposure. Renewal needs a new owner decision and a replayed scan. The upstream release and GHCR digest are recorded, but

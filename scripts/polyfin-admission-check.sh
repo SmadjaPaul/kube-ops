@@ -30,10 +30,11 @@ if [[ "${1:-}" == "--self-test" ]]; then
 
   # public-tunnel-app-auth: one positive, then each bound removed in turn.
   jq '.perimeter += {mode: "public-tunnel-app-auth", publicExposure: true, externalRoute: true, hostname: "tv.smadja.dev", cloudflareAccess: false,
-        publicDecision: {decidedBy: "owner", decidedAt: "2026-11-04T00:00:00Z", quote: "public via tunnel", maxDays: 7},
-        allowedRoutes: ["aiostreams-family|tv.smadja.dev|external,internal|polyfin:80", "polyfin-media|media.smadja.dev|internal|polyfin:80"]}
+        publicDecision: {decidedBy: "owner", decidedAt: "2026-11-04", quote: "public via tunnel", maxDays: 7},
+        allowedRoutes: ["aiostreams-family|tv.smadja.dev|gateway/external,gateway/internal|polyfin:80", "polyfin-media|media.smadja.dev|gateway/internal|polyfin:80"]}
       | .approval.expiresAt = "2026-11-11T23:59:59Z" | del(.admission.expiresAt)
-      | (.riskRegister[]?, .acceptedFindings[]?, .t2ResidualFindings[]?) |= (if .controls then .controls |= map(select(test("Private LAN/VPN|No public route|No world:443|Cilium egress allowlist|Internal Gateway only") | not)) else . end)' \
+      | (.riskRegister[]?, .acceptedFindings[]?, .t2ResidualFindings[]?) |= (if .controls then .controls |= map(select(test("Private LAN/VPN|No public route|No world:443|Cilium egress allowlist|Internal Gateway only") | not)) else . end)
+      | (.riskRegister[]?, .acceptedFindings[]?, .t2ResidualFindings[]?) |= (if .rationale then .rationale |= gsub("(?i)(for|only for) the private (non-root )?pilot"; "for a private perimeter, not re-triaged for public exposure") else . end)' \
     "$policy" >"$tmpdir/public.json"
   POLYFIN_ADMISSION_NOW=2026-11-05T12:00:00Z "$checker" --image "$image" --findings "$tmpdir/findings.tsv" --policy "$tmpdir/public.json" >/dev/null
   public_negatives=(
@@ -45,7 +46,13 @@ if [[ "${1:-}" == "--self-test" ]]; then
     '.perimeter.publicDecision.maxDays = 30'
     '.approval.expiresAt = "2026-11-20T23:59:59Z"'
     '.securityTier = "T3"'
-    '.perimeter.allowedRoutes += ["polyfin-media|media.smadja.dev|external,internal|polyfin:80"]'
+    '.perimeter.allowedRoutes += ["polyfin-media|media.smadja.dev|gateway/external,gateway/internal|polyfin:80"]'
+    '.perimeter.allowedRoutes += ["x|x.smadja.dev|gateway/external#https|polyfin:80"]'
+    '.perimeter.publicDecision.decidedAt = "2027-06-01" | .approval.expiresAt = "2027-06-08T23:59:59Z"'
+    '.perimeter.publicDecision.decidedAt = "2026-11-06"'
+    '.perimeter.publicDecision.decidedAt = "2026-11-04T00:00:00Z"'
+    '.admission.expiresAt = "2026-11-11T23:59:59Z"'
+    '.riskRegister[0].rationale = "Accepted only for the private pilot while no public route is admitted."'
     '.riskRegister[0].controls = ["Private LAN/VPN perimeter"]'
     '.perimeter.mode = "public-anything"'
   )
@@ -56,6 +63,12 @@ if [[ "${1:-}" == "--self-test" ]]; then
       exit 1
     fi
   done
+  # Two expiry fields that disagree are refused in every mode.
+  jq '.approval.expiresAt = "2026-12-31T23:59:59Z"' "$policy" >"$tmpdir/two-expiries.json"
+  if POLYFIN_ADMISSION_NOW=2026-11-05T12:00:00Z "$checker" --image "$image" --findings "$tmpdir/findings.tsv" --policy "$tmpdir/two-expiries.json" >/dev/null 2>&1; then
+    echo 'POLYFIN_SECURITY_TIER_TEST=FAIL disagreeing expiry fields accepted' >&2
+    exit 1
+  fi
   echo "POLYFIN_SECURITY_TIER_TEST=PASS T2 residual/critical bounded; active/expired/external/privilege/strict negatives rejected; public-tunnel positive and ${#public_negatives[@]} negatives"
   exit 0
 fi
@@ -93,6 +106,12 @@ tag="$(jq -er '.image.tag' "$policy")"
 digest="$(jq -er '.image.digest' "$policy")"
 platform="$(jq -er '.image.platform' "$policy")"
 expires="$(jq -er '.admission.expiresAt // .approval.expiresAt' "$policy")"
+# Single expiry source: when both fields exist they must be equal, so a reader
+# of approval.expiresAt (expiry workflow, contract test) sees the real date.
+jq -e '(.admission.expiresAt == null) or (.approval.expiresAt == null) or (.admission.expiresAt == .approval.expiresAt)' "$policy" >/dev/null || {
+  echo 'POLYFIN_ADMISSION=FAIL admission.expiresAt and approval.expiresAt disagree' >&2
+  exit 1
+}
 
 [[ "$platform" == "linux/amd64" ]] || { echo "POLYFIN_ADMISSION=FAIL platform=$platform" >&2; exit 1; }
 expected_image="$repository:$tag@$digest"
@@ -129,8 +148,12 @@ if [[ "$admission_mode" == "risk-accepted" ]]; then
   # Two perimeters only. Private (default): no public exposure, no external
   # route. public-tunnel-app-auth: an explicit owner decision to serve exactly
   # tv.smadja.dev through the Cloudflare Tunnel with application auth; T2 only,
-  # bounded to publicDecision.maxDays (<= 7) after the decision, and no finding
-  # may still claim a private-perimeter control.
+  # bounded to publicDecision.maxDays (<= 7), and no finding may still claim a
+  # private-perimeter control or rationale. decidedAt is a calendar date
+  # (YYYY-MM-DD, no time recorded); the window ends at most on decision day +
+  # maxDays, 23:59:59Z. decidedBy "owner" is only a string written in the JSON:
+  # the real guard is the owner's merge of the change, the date checks below
+  # only stop a forward-dated decision from stretching the window.
   perimeter_mode="$(jq -r '.perimeter.mode // "private"' "$policy")"
   case "$perimeter_mode" in
     private)
@@ -150,27 +173,37 @@ if [[ "$admission_mode" == "risk-accepted" ]]; then
         .perimeter.hostname == "tv.smadja.dev" and
         .perimeter.cloudflareAccess == false and
         .perimeter.publicDecision.decidedBy == "owner" and
+        (.perimeter.publicDecision.decidedAt | type == "string" and test("^[0-9]{4}-[0-9]{2}-[0-9]{2}$")) and
+        (.approval.expiresAt | type == "string") and (.admission.expiresAt == null) and
         (.perimeter.publicDecision.quote | type == "string" and length > 0) and
         (.perimeter.publicDecision.maxDays | type == "number" and . >= 1 and . <= 7) and
         (.perimeter.allowedRoutes | type == "array" and length >= 1) and
-        ([.perimeter.allowedRoutes[] | select(split("|")[1] != "tv.smadja.dev" and (split("|")[2] | split(",") | index("external")))] | length == 0)
+        ([.perimeter.allowedRoutes[] | select(split("|")[1] != "tv.smadja.dev" and (split("|")[2] | split(",") | map(split("/")[-1] | split("#")[0]) | index("external")))] | length == 0)
       ' "$policy" >/dev/null || {
-        echo 'POLYFIN_ADMISSION=FAIL public-tunnel-app-auth perimeter is not bounded (hostname, owner decision, maxDays <= 7, allowedRoutes)' >&2
+        echo 'POLYFIN_ADMISSION=FAIL public-tunnel-app-auth perimeter is not bounded (hostname, owner decision date, maxDays <= 7, approval.expiresAt only, allowedRoutes)' >&2
         exit 1
       }
       decided="$(jq -er '.perimeter.publicDecision.decidedAt' "$policy")"
       max_days="$(jq -er '.perimeter.publicDecision.maxDays' "$policy")"
-      decided_epoch="$(to_epoch "$decided")" || {
+      decided_epoch="$(to_epoch "${decided}T00:00:00Z")" || {
         echo "POLYFIN_ADMISSION=FAIL invalid publicDecision.decidedAt: $decided" >&2
         exit 1
       }
-      (( expiry_epoch <= decided_epoch + (max_days + 1) * 86400 )) || {
-        echo "POLYFIN_ADMISSION=FAIL public exposure expiry $expires exceeds decision $decided + ${max_days}d" >&2
+      (( decided_epoch <= now_epoch )) || {
+        echo "POLYFIN_ADMISSION=FAIL public decision $decided is in the future (now=$now_input)" >&2
         exit 1
       }
-      stale="$(jq -r '[(.riskRegister[]?, .acceptedFindings[]?, .t2ResidualFindings[]?) | select(any(.controls[]?; test("Private LAN/VPN|No public route|No world:443|Cilium egress allowlist|Internal Gateway only"))) | (.id // "unidentified")] | join(",")' "$policy")"
+      (( expiry_epoch <= decided_epoch + (max_days + 1) * 86400 )) || {
+        echo "POLYFIN_ADMISSION=FAIL public exposure expiry $expires exceeds decision day $decided + ${max_days}d" >&2
+        exit 1
+      }
+      (( expiry_epoch <= now_epoch + (max_days + 1) * 86400 )) || {
+        echo "POLYFIN_ADMISSION=FAIL public exposure expiry $expires exceeds now + ${max_days}d (now=$now_input)" >&2
+        exit 1
+      }
+      stale="$(jq -r '[(.riskRegister[]?, .acceptedFindings[]?, .t2ResidualFindings[]?) | select(any(.controls[]?; test("Private LAN/VPN|No public route|No world:443|Cilium egress allowlist|Internal Gateway only")) or ((.rationale // "") | test("(?i)(for|only for) the private (non-root )?pilot|while no public route|private LAN/VPN only"))) | (.id // "unidentified")] | join(",")' "$policy")"
       [[ -z "$stale" ]] || {
-        echo "POLYFIN_ADMISSION=FAIL findings still claim private-perimeter controls under public exposure: $stale" >&2
+        echo "POLYFIN_ADMISSION=FAIL findings still claim private-perimeter controls or rationales under public exposure: $stale" >&2
         exit 1
       }
       ;;
