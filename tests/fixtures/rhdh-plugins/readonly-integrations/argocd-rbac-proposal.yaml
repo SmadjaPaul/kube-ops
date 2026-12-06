@@ -1,5 +1,5 @@
 # Proposal only: not argocd-rbac-cm, not referenced by any kustomization, and no account binding.
-# Scope is the existing Argo CD app `apps/rhdh-poc`; do not bind until default-role semantics are reviewed.
+# Scope is the generated Argo CD app `apps/app-rhdh-poc`; do not bind until default-role semantics are reviewed.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -7,5 +7,5 @@ metadata:
   namespace: argocd
 data:
   policy.csv: |
-    p, role:rhdh-poc-readonly, applications, get, apps/rhdh-poc, allow
+    p, role:rhdh-poc-readonly, applications, get, apps/app-rhdh-poc, allow
     p, role:rhdh-poc-readonly, projects, get, apps, allow
