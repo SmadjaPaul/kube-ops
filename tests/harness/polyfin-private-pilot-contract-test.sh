@@ -90,18 +90,25 @@ if [[ -z "$rendered_manifest" ]]; then
   trap 'rm -f "$tmpfindings" "$rendered_manifest"' EXIT
   kustomize build "$root" > "$rendered_manifest"
 fi
-# Exact allowlist of rendered HTTPRoutes (name|hosts|parentRefs|backends),
+# Exact allowlist of rendered HTTPRoutes
+# (name|hosts|namespace/parent[#sectionName]|[namespace/]backend:port),
 # pinned here AND in the admission JSON; both must agree with the render.
-want_routes=$'aiostreams-family|tv.smadja.dev|external,internal|polyfin:80\npolyfin-media|media.smadja.dev|internal|polyfin:80'
+want_routes=$'aiostreams-family|tv.smadja.dev|gateway/external,gateway/internal|polyfin:80\npolyfin-media|media.smadja.dev|gateway/internal|polyfin:80'
 policy_routes="$(jq -r '.perimeter.allowedRoutes[]' .github/polyfin/private-pilot-admission.json | LC_ALL=C sort)"
 [[ "$policy_routes" == "$want_routes" ]] || {
   echo "POLYFIN_STATIC=FAIL admission allowedRoutes drifted: ${policy_routes//$'\n'/;}" >&2; exit 1
 }
 # Capture yq first so a parse error fails the gate instead of reading as "none".
-routes_raw="$(yq -r 'select(.kind == "HTTPRoute") | .metadata.name + "|" + ((.spec.hostnames // []) | join(",")) + "|" + ([(.spec.parentRefs // [])[].name] | sort | join(",")) + "|" + ([(.spec.rules // [])[].backendRefs[]? | .name + ":" + (.port | tostring)] | sort | unique | join(","))' "$rendered_manifest")"
+routes_raw="$(yq -r 'select(.kind == "HTTPRoute") | .metadata.name + "|" + ((.spec.hostnames // []) | join(",")) + "|" + ([(.spec.parentRefs // [])[] | (.namespace // "") + "/" + .name + (if .sectionName then "#" + .sectionName else "" end)] | sort | join(",")) + "|" + ([(.spec.rules // [])[].backendRefs[]? | (if .namespace then .namespace + "/" else "" end) + .name + ":" + (.port | tostring)] | sort | unique | join(","))' "$rendered_manifest")"
 routes="$(grep -v '^---$' <<< "$routes_raw" | LC_ALL=C sort || true)"
 if [[ "$routes" != "$want_routes" ]]; then
   echo "POLYFIN_STATIC=FAIL unexpected rendered HTTPRoutes (name|hosts|parents|backends): ${routes//$'\n'/;}" >&2
+  exit 1
+fi
+mirror_raw="$(yq -r 'select(.kind == "HTTPRoute") | select(([(.spec.rules // [])[] | (.filters // [])[]] + [(.spec.rules // [])[] | (.backendRefs // [])[] | (.filters // [])[]]) | map(select(.type == "RequestMirror")) | length > 0) | .metadata.name' "$rendered_manifest")"
+mirrors="$(grep -v -e '^---$' -e '^$' <<< "$mirror_raw" || true)"
+if [[ -n "$mirrors" ]]; then
+  echo "POLYFIN_STATIC=FAIL RequestMirror filter on rendered HTTPRoute: ${mirrors//$'\n'/,}" >&2
   exit 1
 fi
 other_raw="$(yq -r 'select(.kind == "GRPCRoute" or .kind == "TCPRoute" or .kind == "TLSRoute" or .kind == "UDPRoute" or .kind == "Ingress" or .kind == "Gateway" or (.kind == "Service" and ((.spec.type // "ClusterIP") != "ClusterIP" or .spec.externalIPs != null))) | .kind + "/" + .metadata.name' "$rendered_manifest")"
