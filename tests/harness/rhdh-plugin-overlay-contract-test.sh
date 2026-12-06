@@ -191,6 +191,8 @@ for forbidden in ('serviceAccountToken', 'caData', 'skipTLSVerify: true', 'passw
     check(forbidden not in ro_serialized, f'readonly-integrations: credential/config dangereuse: {forbidden}')
 live = load(LIVE)[0] or {}
 check(live.get('intelligentAssistant', {}).get('enabled') is False, 'live: Intelligent Assistant actif')
+live_action_sources = live.get('appConfig', {}).get('backend', {}).get('actions', {}).get('pluginSources', [])
+check(not any('argocd' in str(source).lower() for source in live_action_sources), f'live: actions Argo CD exposées via MCP: {live_action_sources}')
 live_plugins = {p['package']: p for p in live.get('dynamicPlugins', {}).get('plugins', [])}
 topology_package = 'oci://quay.io/rhdh/backstage-community-plugin-topology@' + pinned.get('quay.io/rhdh/backstage-community-plugin-topology', {}).get('digest', '')
 check(bool(pinned.get('quay.io/rhdh/backstage-community-plugin-topology', {}).get('digest')), 'live: Topology digest absent de l index pinne')
