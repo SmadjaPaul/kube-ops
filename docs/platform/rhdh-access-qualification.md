@@ -57,9 +57,11 @@ cluster ni instance). Une matrice qui leur accorde autre chose que la lecture se
 - Les roles geres par l'UI RBAC sont persistes dans la base du deploiement : copie d'etat hors Git, hors de la maine de l'operateur.
 - **Decision de ce lot : declaratif.** Les roles du portail sont des fichiers dans Git ; la base ne doit pas etre la source de verite. La persistance exacte en base et le schema des politiques conditionnelles seront confirmes sur la 2.1.0 au lot d'activation.
 
-## 6. Exemple de configuration inerte
+## 6. Ancien exemple du modèle synthétique PLT-723
 
-Jamais applique par ce lot : ce fragment vit dans les fixtures, hors chemins surveilles par Argo.
+Ce fragment historique n'est jamais appliqué et ne doit pas servir de configuration d'activation : il
+décrit le modèle synthétique PLT-723, pas les actions RBAC validées par l'image RHDH 2.1. Le pilote
+PLT-731 emploie les actions runtime testées (`read` et `create`) dans sa fixture séparée.
 
 ```yaml
 # app-config cible (inert)
