@@ -1,0 +1,16 @@
+{
+  "_comment": "PLT-750 : fixtures synthétiques de la reconnaissance d'un quota épuisé. Le verdict attendu est celui du module partagé scripts/optio/quota.jq : la cause du fournisseur est lue dans la tête du message (avant « Agent stderr »), la cause du runner Pi est ancrée (tête du message ou dernière ligne non vide).",
+  "cases": [
+    {"name": "claude-weekly", "verdict": true, "message": "You've hit your weekly limit · resets Jan 5, 5am (UTC)"},
+    {"name": "claude-usage-limit", "verdict": true, "message": "API Error: Request rejected (429) · The Token Plan usage limit has been reached."},
+    {"name": "claude-429", "verdict": true, "message": "API Error: 429 Too Many Requests"},
+    {"name": "pi-text-head", "verdict": true, "message": "Pi run aborted: rate_limited: gateway 429 (usage limit)"},
+    {"name": "pi-text-last-line", "verdict": true, "message": "Pi run aborted\n\nAgent stderr (last 8 KB):\nsome noise\nrate_limited: gateway 429 (usage limit)"},
+    {"name": "pi-json-last-line", "verdict": true, "message": "Pi run aborted\n\nAgent stderr (last 8 KB):\n{\"event\":\"otel_flush_warning\",\"message\":\"abandon\"}\n{\"event\":\"pi_runner_error\",\"message\":\"rate_limited: gateway 429 (usage limit)\"}"},
+    {"name": "quota-exhausted-text", "verdict": true, "message": "Pi run aborted: quota_exhausted: gateway token allowance or provider quota exhausted"},
+    {"name": "quota-exhausted-json", "verdict": true, "message": "Pi run aborted\n\nAgent stderr (last 8 KB):\n{\"event\":\"pi_runner_error\",\"message\":\"quota_exhausted: gateway token allowance or provider quota exhausted\"}"},
+    {"name": "stderr-mention", "verdict": false, "message": "Pi run aborted\n\nAgent stderr (last 8 KB):\nusage limit rejected (429) gateway 429"},
+    {"name": "stderr-echo", "verdict": false, "message": "Pi run aborted\n\nAgent stderr (last 8 KB):\nscripts/optio/dispatch.sh:readonly PI_QUOTA_CAUSE='rate_limited: gateway 429'\nerror: test failed"},
+    {"name": "plain-failure", "verdict": false, "message": "exit 1"}
+  ]
+}
