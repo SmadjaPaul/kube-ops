@@ -4,21 +4,32 @@ set -euo pipefail
 # The Polyfin risk-admission check is application-specific. Keep it mandatory
 # for Polyfin changes and scheduled/main validation without making an expired
 # application admission block unrelated platform PRs.
-dependency_manifest_changed() {
-  local path="$1" before="$2" after="$3"
+package_manifest_impact_changed() {
+  local path="$1" before="$2" after="$3" result
   [[ -n "$before" && -n "$after" ]] || return 0
-  node - "$path" "$before" "$after" <<'NODE'
+  if ! result="$(node - "$path" "$before" "$after" 2>/dev/null <<'NODE'
 const { execFileSync } = require('node:child_process');
 const [path, before, after] = process.argv.slice(2);
-const keys = ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies'];
+const keys = [
+  'dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies',
+  'overrides', 'resolutions', 'pnpm', 'packageManager', 'engines', 'os', 'cpu', 'scripts',
+];
 try {
   const oldPackage = JSON.parse(execFileSync('git', ['show', `${before}:${path}`], { encoding: 'utf8' }));
   const newPackage = JSON.parse(execFileSync('git', ['show', `${after}:${path}`], { encoding: 'utf8' }));
-  process.exit(keys.some((key) => JSON.stringify(oldPackage[key] ?? {}) !== JSON.stringify(newPackage[key] ?? {})) ? 0 : 1);
+  const changed = keys.some((key) => JSON.stringify(oldPackage[key] ?? null) !== JSON.stringify(newPackage[key] ?? null));
+  process.stdout.write(changed ? 'changed' : 'unchanged');
 } catch {
-  process.exit(0);
+  process.exit(2);
 }
 NODE
+)"; then
+    # A missing/crashed Node runtime or unreadable manifest must run the app
+    # admission check rather than silently classifying the manifest as safe.
+    return 0
+  fi
+  [[ "$result" == "unchanged" ]] || return 0
+  return 1
 }
 
 if [[ -n "${POLYFIN_CHANGED_FILES+x}" ]]; then
@@ -39,6 +50,13 @@ else
   exit 0
 fi
 
+# Explicit test inputs and real PR diffs share the same fail-closed rule. An
+# empty diff cannot establish that the change is independent of Polyfin.
+if [[ -z "$changed_files" ]]; then
+  echo true
+  exit 0
+fi
+
 while IFS= read -r path; do
   [[ -n "$path" ]] || continue
   case "$path" in
@@ -51,7 +69,7 @@ while IFS= read -r path; do
       exit 0
       ;;
     package.json|*/package.json)
-      if dependency_manifest_changed "$path" "${GITHUB_BASE_SHA:-}" "${GITHUB_HEAD_SHA:-}"; then
+      if package_manifest_impact_changed "$path" "${GITHUB_BASE_SHA:-}" "${GITHUB_HEAD_SHA:-}"; then
         echo true
         exit 0
       fi

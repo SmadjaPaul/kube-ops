@@ -48,10 +48,77 @@ expect_scope false '.github/workflows/v1-contract.yaml'
 expect_scope false $'scripts/select-polyfin-contract-scope.sh\ntests/harness/polyfin-private-pilot-scope-test.sh\ntests/harness/polyfin-private-pilot-contract-test.sh\n.github/workflows/v1-contract.yaml'
 expect_scope false 'docs/operations/polyfin.md'
 expect_scope false 'k8s/applications/maison/ha-dashboard/deployment.yaml'
+expect_scope true ''
 
 # An unreadable or empty pull-request diff fails closed to the application gate.
 [[ "$(GITHUB_EVENT_NAME=pull_request GITHUB_BASE_SHA=missing-base GITHUB_HEAD_SHA=missing-head bash "$selector")" == true ]] || fail 'unreadable diff did not fail closed'
 [[ "$(GITHUB_EVENT_NAME=pull_request GITHUB_BASE_SHA=HEAD GITHUB_HEAD_SHA=HEAD bash "$selector")" == true ]] || fail 'empty PR diff did not fail closed'
+
+tmp_node_missing="$(mktemp -d /tmp/polyfin-scope-no-node.XXXXXX)"
+tmp_node_failing="$(mktemp -d /tmp/polyfin-scope-failed-node.XXXXXX)"
+tmp_package_git="$(mktemp -d /tmp/polyfin-scope-package.XXXXXX)"
+trap 'rm -rf "$tmp_node_missing" "$tmp_node_failing" "$tmp_package_git"' EXIT
+cat > "$tmp_node_failing/node" <<'SH'
+#!/usr/bin/env sh
+exit 42
+SH
+chmod +x "$tmp_node_failing/node"
+for node_path in "$tmp_node_missing" "$tmp_node_failing"; do
+  node_failure_scope="$(PATH="$node_path" POLYFIN_CHANGED_FILES=package.json GITHUB_EVENT_NAME=pull_request GITHUB_BASE_SHA=base GITHUB_HEAD_SHA=head /bin/bash "$selector")"
+  [[ "$node_failure_scope" == true ]] || fail "Node unavailable/failed but package manifest did not fail closed: $node_failure_scope"
+  positive=$((positive + 1))
+done
+
+# Manifest comparison may skip only unrelated metadata-only edits. Package
+# resolution, toolchain, pnpm and build/lifecycle changes all gate Polyfin.
+git -C "$tmp_package_git" init -q
+git -C "$tmp_package_git" config user.name 'Polyfin scope test'
+git -C "$tmp_package_git" config user.email 'polyfin-scope-test@example.invalid'
+cat > "$tmp_package_git/package.json" <<'JSON'
+{"name":"scope-fixture","description":"before","dependencies":{"fixture":"1.0.0"},"scripts":{"build":"build:old"}}
+JSON
+git -C "$tmp_package_git" add package.json
+git -C "$tmp_package_git" commit -qm base
+package_base="$(git -C "$tmp_package_git" rev-parse HEAD)"
+
+assert_package_scope() {
+  local expected="$1" package_head actual
+  package_head="$(git -C "$tmp_package_git" rev-parse HEAD)"
+  actual="$(cd "$tmp_package_git" && unset POLYFIN_CHANGED_FILES && GITHUB_EVENT_NAME=pull_request GITHUB_BASE_SHA="$package_base" GITHUB_HEAD_SHA="$package_head" /bin/bash "$selector")"
+  [[ "$actual" == "$expected" ]] || fail "package manifest expected=$expected actual=$actual"
+  if [[ "$expected" == true ]]; then positive=$((positive + 1)); else negative=$((negative + 1)); fi
+}
+
+set_package_field() {
+  local field="$1" json_value="$2"
+  python3 - "$tmp_package_git/package.json" "$field" "$json_value" <<'PY'
+import json, sys
+
+path, field, raw_value = sys.argv[1:]
+manifest = json.load(open(path, encoding="utf-8"))
+manifest[field] = json.loads(raw_value)
+with open(path, "w", encoding="utf-8") as output:
+    json.dump(manifest, output, separators=(",", ":"))
+    output.write("\n")
+PY
+  git -C "$tmp_package_git" add package.json
+  git -C "$tmp_package_git" commit -qm "change package $field"
+}
+
+set_package_field description '"after"'
+assert_package_scope false
+set_package_field overrides '{"fixture":"2.0.0"}'
+assert_package_scope true
+set_package_field resolutions '{"fixture":"3.0.0"}'
+assert_package_scope true
+set_package_field pnpm '{"overrides":{"fixture":"4.0.0"}}'
+assert_package_scope true
+set_package_field packageManager '"pnpm@10.17.1"'
+assert_package_scope true
+set_package_field engines '{"node":">=24"}'
+assert_package_scope true
+set_package_field scripts '{"build":"build:new","postinstall":"node install.js"}'
+assert_package_scope true
 
 # Main, scheduled, manual, and local invocations retain the application gate.
 for event in push schedule workflow_dispatch ''; do
@@ -63,7 +130,7 @@ done
 # A rename out of the protected Polyfin subtree must preserve the deleted
 # source path in the selector input and continue to run the application gate.
 tmp_git="$(mktemp -d /tmp/polyfin-scope-rename.XXXXXX)"
-trap 'rm -rf "$tmp_git"' EXIT
+trap 'rm -rf "$tmp_node_missing" "$tmp_node_failing" "$tmp_package_git" "$tmp_git"' EXIT
 git -C "$tmp_git" init -q
 git -C "$tmp_git" config user.name 'Polyfin scope test'
 git -C "$tmp_git" config user.email 'polyfin-scope-test@example.invalid'
@@ -122,7 +189,7 @@ grep -Fq 'Polyfin private pilot CVE acceptance is expired' "$expiry_workflow" ||
 # scope-only PR from silently weakening the route invariant while bypassing the
 # expired application admission itself.
 tmp_rendered="$(mktemp /tmp/polyfin-scope-route.XXXXXX)"
-trap 'rm -rf "$tmp_git"; rm -f "$tmp_rendered"' EXIT
+trap 'rm -rf "$tmp_node_missing" "$tmp_node_failing" "$tmp_package_git" "$tmp_git"; rm -f "$tmp_rendered"' EXIT
 cat > "$tmp_rendered" <<'YAML'
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
@@ -134,4 +201,4 @@ if output="$(POLYFIN_RENDERED_MANIFEST="$tmp_rendered" bash "$repo_root/tests/ha
 fi
 grep -Fq 'admission says route disabled but rendered HTTPRoute exists: synthetic-public-route' <<< "$output" || fail 'contract did not fail specifically on a rendered HTTPRoute'
 
-echo "POLYFIN_SCOPE_TEST=PASS positive=$positive negative=$negative fail_closed=2 events=4"
+echo "POLYFIN_SCOPE_TEST=PASS positive=$positive negative=$negative fail_closed=5 events=4"
