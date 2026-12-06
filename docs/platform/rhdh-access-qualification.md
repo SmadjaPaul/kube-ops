@@ -206,7 +206,13 @@ un `user:`. GET catalogue : anonyme `401`, agent et principal non lié `200`. PO
 `create`/deny pour son rôle ne bloque pas le credential de service. `/api/permission/authorize` répond
 `403` pour ce credential. **Conclusion RUNTIME : FAIL** pour le cloisonnement de l'agent technique ; ne
 pas activer le RBAC avec le sujet MCP actuel. Le flux MCP n'a pas été exercé dans ce conteneur isolé.
-Le token d'un principal humain OIDC et le mapping `family` Authentik → catalogue restent `NOT_TESTED`.
+Avec un vrai token utilisateur émis par le fournisseur guest de test isolé, un utilisateur lié au rôle
+lit le catalogue (`200`), voit la création de location refusée (`403`) et obtient `DENY` sur
+`catalog.location.create`. Un utilisateur sans rôle reçoit aussi `DENY` en lecture (la liste répond
+`200` vide), `403` sur création; l'anonyme reçoit `401` en lecture et en écriture. **Conclusion
+RUNTIME : PASS** pour l'évaluation RBAC des vrais principaux `user`; ce test ne prouve pas l'OIDC
+Authentik. Le mapping `family` Authentik → catalogue, l'identité OIDC admin et les permissions MCP
+restent `NOT_TESTED`.
 
 Activation (geste propriétaire, après revue de cette PR) : vérifier que l'identité de la session OIDC est
 bien `user:default/smadjapaul` et que cette connexion reste limitée à `authentik-admins`; puis faire une PR
