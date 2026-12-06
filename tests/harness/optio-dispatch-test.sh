@@ -39,9 +39,9 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 weekly_reset_label="$(python3 -c 'from datetime import datetime, timedelta, timezone; d=datetime.now(timezone.utc)+timedelta(days=1); m=("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"); print(f"{m[d.month-1]} {d.day}, 5am")')"
 weekly_stale_reset_label="$(python3 -c 'from datetime import datetime, timedelta, timezone; d=datetime.now(timezone.utc)+timedelta(days=1)-timedelta(days=7); m=("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"); print(f"{m[d.month-1]} {d.day}, 5am")')"
-weekly_expired="$(python3 -c 'from datetime import datetime, timedelta, timezone; n=datetime.now(timezone.utc); r=n.replace(hour=5, minute=0, second=0, microsecond=0); r=r-timedelta(days=1) if r>=n else r; f=r-timedelta(hours=7); m=("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"); failed=f.strftime("%Y-%m-%dT%H:%M:%SZ"); print(f"{m[r.month-1]} {r.day}, 5am|{failed}")')"
-weekly_expired_label="${weekly_expired%%|*}"
-weekly_expired_failure="${weekly_expired#*|}"
+weekly_post_reset_probe="$(python3 -c 'from datetime import datetime, timedelta, timezone; n=datetime.now(timezone.utc); r=n.replace(minute=0, second=0, microsecond=0); f=r-timedelta(hours=7); m=("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"); hour=r.hour % 12 or 12; period="am" if r.hour < 12 else "pm"; failed=f.strftime("%Y-%m-%dT%H:%M:%SZ"); print(f"{m[r.month-1]} {r.day}, {hour}{period}|{failed}")')"
+weekly_post_reset_probe_label="${weekly_post_reset_probe%%|*}"
+weekly_post_reset_probe_failure="${weekly_post_reset_probe#*|}"
 weekly_reset_error="You've hit your weekly limit · resets $weekly_reset_label (UTC)"
 
 fail() {
@@ -1401,14 +1401,14 @@ check_quota quota-weekly-transient 0 0
 quota_skip "quota hebdomadaire : reset à"
 cases=$((cases + 1))
 
-# Après le reset et la fenêtre mémoire, la reprise de la tâche en échec est permise;
-# un nouveau ticket reste plafonné.
-dir="$(quota_case quota-weekly-expired 7200)"
-jq --arg weekly_error "You've hit your weekly limit · resets $weekly_expired_label (UTC)" \
-  --arg failed_at "$weekly_expired_failure" '.[0].errorMessage = $weekly_error | .[0].completedAt = $failed_at' \
+# Après un reset connu, la garde autorise un seul essai pendant la fenêtre mémoire;
+# la reprise de la tâche en échec consomme cet essai et un nouveau ticket reste plafonné.
+dir="$(quota_case quota-weekly-post-reset-probe 7200)"
+jq --arg weekly_error "You've hit your weekly limit · resets $weekly_post_reset_probe_label (UTC)" \
+  --arg failed_at "$weekly_post_reset_probe_failure" '.[0].errorMessage = $weekly_error | .[0].completedAt = $failed_at' \
   "$dir/optio-tasks.json" >"$dir/tasks.tmp"
 mv "$dir/tasks.tmp" "$dir/optio-tasks.json"
-check_quota quota-weekly-expired 0 1
+check_quota quota-weekly-post-reset-probe 0 1
 quota_skip "un seul lancement"
 cases=$((cases + 1))
 
