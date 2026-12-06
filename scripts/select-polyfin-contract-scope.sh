@@ -35,7 +35,7 @@ NODE
 
 if [[ -n "${POLYFIN_CHANGED_FILES+x}" ]]; then
   changed_files="$POLYFIN_CHANGED_FILES"
-elif [[ ( "${GITHUB_EVENT_NAME:-}" == pull_request || "${GITHUB_EVENT_NAME:-}" == merge_group ) && -n "${GITHUB_BASE_SHA:-}" && -n "${GITHUB_HEAD_SHA:-}" ]]; then
+elif [[ ( "${GITHUB_EVENT_NAME:-}" == pull_request || "${GITHUB_EVENT_NAME:-}" == merge_group || "${GITHUB_EVENT_NAME:-}" == push ) && -n "${GITHUB_BASE_SHA:-}" && -n "${GITHUB_HEAD_SHA:-}" ]]; then
   if ! changed_files="$(git diff --no-renames --name-only "$GITHUB_BASE_SHA" "$GITHUB_HEAD_SHA" 2>/dev/null)"; then
     echo true
     exit 0
@@ -45,8 +45,9 @@ elif [[ ( "${GITHUB_EVENT_NAME:-}" == pull_request || "${GITHUB_EVENT_NAME:-}" =
     exit 0
   fi
 else
-  # Main pushes, schedules, workflow_dispatch, and local invocations retain
-  # the complete application-specific check.
+  # Schedules, workflow_dispatch, and local invocations retain the complete
+  # application-specific check. Pushes are scoped to before..sha when both
+  # event SHAs are available; missing SHAs fail closed above.
   echo true
   exit 0
 fi
