@@ -74,8 +74,12 @@ Le contrat PLT-743 prépare une fixture **inactive** dans
 `get`, `list`). Secrets, ConfigMaps, wildcard, binding, token et instance ne sont pas inclus. Le
 périmètre devra être choisi et revu pour le namespace pilote avant toute activation.
 
-Argo CD doit utiliser un compte de lecture dédié. Le rôle intégré `role:readonly` est un point de
-départ, à réduire aux projets nécessaires si possible ; aucun jeton n'est stocké dans les valeurs.
+Argo CD doit utiliser un compte de lecture dédié et une policy custom bornée. La fixture
+`argocd-rbac-proposal.yaml` n'est pas le ConfigMap actif `argocd-rbac-cm`, ne mappe aucun compte
+et ne contient aucun jeton : elle propose uniquement `applications,get` pour `apps/rhdh-poc` et
+`projects,get` pour `apps`. Le rôle `role:readonly` intégré peut lire toutes les applications;
+ne pas l'utiliser sans vérifier son périmètre et le `policy.default`. Le choix du compte, le
+default role et un test négatif sur `sync`/`create` restent à qualifier avant toute liaison.
 Le plugin Argo CD enregistre aussi une action `create-resources` : ne pas exposer ses actions par
 `backend.actions.pluginSources`. `find-applications` et `get-application` sont les actions de
 lecture. Topology consomme les entités Kubernetes et reste éteint jusqu'à qualification.

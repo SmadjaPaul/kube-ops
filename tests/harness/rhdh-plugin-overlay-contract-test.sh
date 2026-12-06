@@ -135,6 +135,8 @@ check('orchestrator' not in serialized, 'ops-views: Orchestrator reference')
 readonly_dir = os.path.join(FIX, 'readonly-integrations')
 readonly_overlay = load(os.path.join(readonly_dir, 'values-overlay.yaml'))[0] or {}
 readonly_rbac = load(os.path.join(readonly_dir, 'kubernetes-rbac.yaml'))
+argocd_proposal = load(os.path.join(readonly_dir, 'argocd-rbac-proposal.yaml'))[0] or {}
+argocd_descriptor = load('k8s/applications/platform/rhdh-poc/argocd-app.yaml')[0] or {}
 check(not readonly_overlay.get('dynamicPlugins'), 'readonly-integrations: aucun plugin ne doit être activable par l overlay')
 ro_app = readonly_overlay.get('appConfig', {})
 check(ro_app.get('kubernetes', {}).get('clusterLocatorMethods', [{}])[0].get('clusters') == [], 'readonly-integrations: cluster Kubernetes déclaré')
@@ -171,9 +173,20 @@ for doc in readonly_rbac:
         check('configmaps' not in rule.get('resources', []), 'readonly-integrations: accès aux ConfigMaps interdit')
     check(bool(doc.get('rules')), 'readonly-integrations: règles RBAC absentes')
 check(actual_rules == expected_rules, f'readonly-integrations: règles différentes du périmètre revu: {actual_rules}')
+check(argocd_proposal.get('kind') == 'ConfigMap', 'readonly-integrations: proposition Argo CD doit rester une fixture ConfigMap inerte')
+check(argocd_proposal.get('metadata', {}).get('name') == 'rhdh-readonly-rbac-proposal', 'readonly-integrations: nom de la proposition Argo CD incorrect')
+check(argocd_proposal.get('metadata', {}).get('namespace') == 'argocd', 'readonly-integrations: namespace Argo CD incorrect')
+argocd_scope = f"{argocd_descriptor.get('project', 'apps')}/{argocd_descriptor.get('name', '')}"
+check(argocd_scope == 'apps/rhdh-poc', f'readonly-integrations: scope Argo CD ne correspond plus à l application RHDH: {argocd_scope}')
+argocd_policy = argocd_proposal.get('data', {}).get('policy.csv', '').splitlines()
+check(argocd_policy == [
+    f'p, role:rhdh-poc-readonly, applications, get, {argocd_scope}, allow',
+    'p, role:rhdh-poc-readonly, projects, get, apps, allow',
+], f'readonly-integrations: policy Argo CD inattendue: {argocd_policy}')
+check('policy.default' not in argocd_proposal.get('data', {}), 'readonly-integrations: ne pas modifier le rôle par défaut Argo CD')
 actions = ro_app.get('backend', {}).get('actions', {}).get('pluginSources', [])
 check('backstage-community-argocd' not in actions, 'readonly-integrations: actions Argo CD exposées via MCP')
-ro_serialized = yaml.safe_dump(readonly_overlay) + yaml.safe_dump(readonly_rbac)
+ro_serialized = yaml.safe_dump(readonly_overlay) + yaml.safe_dump(readonly_rbac) + yaml.safe_dump(argocd_proposal)
 for forbidden in ('serviceAccountToken', 'caData', 'skipTLSVerify: true', 'password:', 'token:'):
     check(forbidden not in ro_serialized, f'readonly-integrations: credential/config dangereuse: {forbidden}')
 live = load(LIVE)[0] or {}
