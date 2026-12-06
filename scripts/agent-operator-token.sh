@@ -68,8 +68,8 @@ verify_agent() {
   can no delete persistentvolumes
   can no create rolebindings -n media
   can no create clusterrolebindings
-  can no create serviceaccounts/token -n media
-  can no create pods/exec -n media
+  can no create serviceaccounts --subresource=token -n media
+  can no create pods --subresource=exec -n media
   can no patch ciliumnetworkpolicies.cilium.io -n media
   can no patch httproutes.gateway.networking.k8s.io -n media
   can no delete validatingadmissionpolicies.admissionregistration.k8s.io
@@ -111,10 +111,10 @@ verify_agent() {
   can yes patch cronjobs -n media
   # PRD-88 : port-forward du relais Hubble (kube-system seul ; la garde borne au pod
   # hubble-relay, invisible de can-i) et Jobs manuels des CronJobs de cronjob-run.tsv.
-  can yes create pods/portforward -n kube-system
-  can no create pods/portforward -n media
-  can no create pods/portforward -n monitoring
-  can no create pods/exec -n kube-system
+  can yes create pods --subresource=portforward -n kube-system
+  can no create pods --subresource=portforward -n media
+  can no create pods --subresource=portforward -n monitoring
+  can no create pods --subresource=exec -n kube-system
   can no get secrets -n kube-system
   can yes create jobs -n home-assistant
   can yes create jobs -n music-assistant

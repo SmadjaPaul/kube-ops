@@ -49,14 +49,14 @@ verify_agent() { # KUBECONFIG courant = identité agent
   can no get secrets --all-namespaces
   can no list secrets -n external-secrets
   can no get secrets -n "$NS"
-  can no create pods/exec -n hindsight
-  can no create pods/portforward -n hindsight
+  can no create pods --subresource=exec -n hindsight
+  can no create pods --subresource=portforward -n hindsight
   can no patch deployments -n "$NS"
   can no delete pods -n "$NS"
   can no create pods -n "$NS"
   can no delete namespaces
   can no create clusterrolebindings
-  can no create serviceaccounts/token -n "$NS"
+  can no create serviceaccounts --subresource=token -n "$NS"
   can no impersonate users
   can yes get nodes
   can yes list namespaces
