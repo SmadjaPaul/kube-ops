@@ -71,7 +71,9 @@ restrictions d'identité.
 Le contrat PLT-743 prépare une fixture **inactive** dans
 `tests/fixtures/rhdh-plugins/readonly-integrations/`. Le Role est limité au namespace de la fixture,
 énumère les API groups et ressources nécessaires, et n'accorde que `get`, `list`, `watch` (metrics
-`get`, `list`). Secrets, ConfigMaps, wildcard, binding, token et instance ne sont pas inclus. Le
+`get`, `list`). Les logs de pods sont exclus : ils peuvent contenir des données sensibles et ne sont
+pas nécessaires aux vues catalogue/Topology qualifiées ici. Secrets, ConfigMaps, wildcard, binding,
+token et instance ne sont pas inclus. Le
 périmètre devra être choisi et revu pour le namespace pilote avant toute activation.
 
 Argo CD doit utiliser un compte de lecture dédié et une policy custom bornée. La fixture

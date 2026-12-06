@@ -147,33 +147,42 @@ verbs = {'get', 'list', 'watch'}
 allowed_groups = {'', 'apps', 'batch', 'autoscaling', 'networking.k8s.io', 'metrics.k8s.io'}
 expected_rules = {
     ('', ('limitranges', 'pods', 'resourcequotas', 'services'), ('get', 'list', 'watch')),
-    ('', ('pods/log',), ('get',)),
     ('apps', ('daemonsets', 'deployments', 'replicasets', 'statefulsets'), ('get', 'list', 'watch')),
     ('batch', ('cronjobs', 'jobs'), ('get', 'list', 'watch')),
     ('autoscaling', ('horizontalpodautoscalers',), ('get', 'list', 'watch')),
     ('networking.k8s.io', ('ingresses',), ('get', 'list', 'watch')),
     ('metrics.k8s.io', ('pods',), ('get', 'list')),
 }
-actual_rules = set()
+def exact_readonly_rules(rules):
+    if len(rules) != len(expected_rules):
+        return False
+    actual = set()
+    for rule in rules:
+        groups = tuple(sorted(rule.get('apiGroups', [])))
+        if len(groups) != 1:
+            return False
+        resources = tuple(sorted(rule.get('resources', [])))
+        rule_verbs = tuple(sorted(rule.get('verbs', [])))
+        if not set(rule_verbs) <= verbs or not set(groups) <= allowed_groups:
+            return False
+        if '*' in resources or '*' in rule.get('resourceNames', []):
+            return False
+        if 'secrets' in resources or 'configmaps' in resources or 'pods/log' in resources:
+            return False
+        actual.add((groups[0], resources, rule_verbs))
+    return actual == expected_rules
+
 check(len(readonly_rbac) == 1, 'readonly-integrations: une seule ressource RBAC fixture attendue')
 for doc in readonly_rbac:
     if not doc: continue
     check(doc.get('kind') == 'Role', f"readonly-integrations: Role namespace attendu: {doc.get('kind')}")
     check(doc.get('metadata', {}).get('namespace') == 'rhdh-poc', 'readonly-integrations: namespace RBAC inattendu')
     check(doc.get('metadata', {}).get('name') == 'rhdh-kubernetes-readonly', 'readonly-integrations: nom RBAC inattendu')
-    for rule in doc.get('rules', []):
-        groups = tuple(sorted(rule.get('apiGroups', [])))
-        resources = tuple(sorted(rule.get('resources', [])))
-        rule_verbs = tuple(sorted(rule.get('verbs', [])))
-        if len(groups) == 1:
-            actual_rules.add((groups[0], resources, rule_verbs))
-        check(set(rule.get('verbs', [])) <= verbs, f"readonly-integrations: verb Kubernetes non lecture seule: {rule.get('verbs')}")
-        check(set(rule.get('apiGroups', [])) <= allowed_groups, f"readonly-integrations: apiGroup trop large: {rule.get('apiGroups')}")
-        check('*' not in rule.get('resources', []) and '*' not in rule.get('resourceNames', []), 'readonly-integrations: wildcard RBAC interdit')
-        check('secrets' not in rule.get('resources', []), 'readonly-integrations: accès aux Secrets interdit')
-        check('configmaps' not in rule.get('resources', []), 'readonly-integrations: accès aux ConfigMaps interdit')
+    rules = doc.get('rules', [])
+    check(exact_readonly_rules(rules), 'readonly-integrations: règles non exactes ou trop permissives')
     check(bool(doc.get('rules')), 'readonly-integrations: règles RBAC absentes')
-check(actual_rules == expected_rules, f'readonly-integrations: règles différentes du périmètre revu: {actual_rules}')
+    mixed_rules = rules + [{'apiGroups': ['', 'apps'], 'resources': ['pods'], 'verbs': ['get']}]
+    check(not exact_readonly_rules(mixed_rules), 'readonly-integrations: test négatif multi-apiGroup ignoré')
 check(argocd_proposal.get('kind') == 'ConfigMap', 'readonly-integrations: proposition Argo CD doit rester une fixture ConfigMap inerte')
 check(argocd_proposal.get('metadata', {}).get('name') == 'rhdh-readonly-rbac-proposal', 'readonly-integrations: nom de la proposition Argo CD incorrect')
 check(argocd_proposal.get('metadata', {}).get('namespace') == 'argocd', 'readonly-integrations: namespace Argo CD incorrect')
