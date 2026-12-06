@@ -72,6 +72,8 @@ configMapGenerator:
       - ./blueprints/apps-sparkyfitness.yaml
       - ./blueprints/apps-optio.yaml
       - ./blueprints/apps-backstage.yaml
+      # PRD-151 : OIDC prive Miniflux (secret client genere dans le cluster, lu via envFrom oidc-miniflux).
+      - ./blueprints/apps-miniflux.yaml
       - ./blueprints/apps-lasuite-docs.yaml
       - ./blueprints/apps-lasuite-drive.yaml
       - ./blueprints/apps-librechat.dormant.yaml

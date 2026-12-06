@@ -4,8 +4,6 @@
 version: 1
 metadata:
   name: Apps - Miniflux
-  labels:
-    blueprints.goauthentik.io/instantiate: "false"
 entries:
   - id: miniflux_provider
     model: authentik_providers_oauth2.oauth2provider
