@@ -35,4 +35,34 @@ printf 'export APP_OTHER_SECRET=%s\n' "$fake" >"$work/other.sh"
 git -C "$work" add -A
 if scan; then echo 'FAIL: exception appliquée hors de son fichier' >&2; exit 1; fi
 
+# PLT-420c : le binaire est résolu par `mise which` avant le cd dans le répertoire temporaire.
+# Le shim gitleaks du PATH échoue (mise non approuvé dans le tmp) ; le vrai binaire, lui, passe.
+stubs="$(mktemp -d)"
+trap 'rm -rf "$work" "$work.log" "$stubs"' EXIT
+mkdir "$stubs/shim" "$stubs/real" "$stubs/nomise"
+printf '#!/bin/sh\necho "mise: config non approuvée" >&2\nexit 99\n' >"$stubs/shim/gitleaks"
+printf '#!/bin/sh\necho REAL-GITLEAKS-RAN\nexit 0\n' >"$stubs/real/gitleaks"
+# shellcheck disable=SC2016  # le $1 est celui du stub
+printf '#!/bin/sh\n[ "$1 $2" = "which gitleaks" ] && echo "%s/real/gitleaks"\n' "$stubs" >"$stubs/shim/mise"
+chmod +x "$stubs"/shim/* "$stubs"/real/*
+git -C "$work" rm -q -f --cached leak.yaml other.sh 2>/dev/null || true
+rm -f "$work/other.sh" "$work/leak.yaml"
+git -C "$work" add -A
+
+out="$(cd "$work" && PATH="$stubs/shim:/usr/bin:/bin" bash "$root/scripts/gitleaks-scan.sh" 2>&1)" \
+  || { echo "$out" >&2; echo 'FAIL: binaire non résolu via mise which' >&2; exit 1; }
+grep -q REAL-GITLEAKS-RAN <<<"$out" || { echo 'FAIL: le vrai binaire n a pas tourné' >&2; exit 1; }
+
+# Introuvable (ni mise, ni PATH) : échec explicite, code 2, jamais un faux PASS.
+rc=0
+out="$(cd "$work" && PATH="$stubs/nomise:/usr/bin:/bin" bash "$root/scripts/gitleaks-scan.sh" 2>&1)" || rc=$?
+[ "$rc" = 2 ] || { echo "FAIL: gitleaks absent doit donner 2 (code $rc)" >&2; exit 1; }
+grep -q 'GITLEAKS=BLOCKED' <<<"$out" || { echo 'FAIL: message BLOCKED absent' >&2; exit 1; }
+
+# mise présent mais `which` échoue et gitleaks absent du PATH : échec explicite.
+printf '#!/bin/sh\nexit 1\n' >"$stubs/nomise/mise"; chmod +x "$stubs/nomise/mise"
+rc=0
+(cd "$work" && PATH="$stubs/nomise:/usr/bin:/bin" bash "$root/scripts/gitleaks-scan.sh") >/dev/null 2>&1 || rc=$?
+[ "$rc" = 2 ] || { echo "FAIL: mise which en échec doit donner 2 (code $rc)" >&2; exit 1; }
+
 echo 'PASS: gitleaks-scan'
