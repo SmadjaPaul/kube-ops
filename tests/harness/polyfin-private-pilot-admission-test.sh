@@ -29,7 +29,7 @@ fi
 # Expiry negative on the clean findings (without the synthetic CVE), so it
 # fails for the expiry itself.
 sed -i.bak '/CVE-2099-0001/d' "$tmpdir/findings.tsv"
-if output="$(POLYFIN_ADMISSION_NOW=2026-12-14T00:00:00Z "$checker" \
+if output="$(POLYFIN_ADMISSION_NOW=2026-12-21T00:00:00Z "$checker" \
   --image "$image" --findings "${tmpdir}/findings.tsv" --policy "$policy" 2>&1)"; then
   echo 'expected expired admission to fail' >&2
   exit 1

@@ -75,8 +75,17 @@ eq '.spec.template.spec.containers[0].image' "$root/deployment.yaml" 'ghcr.io/mo
 [[ "$(jq -r '.image.repository + ":" + .image.tag + "@" + .image.digest' .github/polyfin/private-pilot-admission.json)" == "ghcr.io/moodiness/polyfin:0.89.2@sha256:f90a48136d8b67f04b4187d6ff3f23d0b901ac40bc4b28240d80722356956f08" ]] || {
   echo 'POLYFIN_STATIC=FAIL admission digest mismatch' >&2; exit 1
 }
-[[ "$(jq -r '.approval.expiresAt' .github/polyfin/private-pilot-admission.json)" == '2026-12-13T23:59:59Z' ]] || {
+[[ "$(jq -r '.approval.expiresAt' .github/polyfin/private-pilot-admission.json)" == '2026-12-20T23:59:59Z' ]] || {
   echo 'POLYFIN_STATIC=FAIL admission expiry mismatch' >&2; exit 1
+}
+# Single owner renewal (PLT-742c): hard ceiling 2026-12-20T23:59:59Z, one
+# renewal used, not renewable. A second renewal must change this test too.
+jq -e '.approval.expiresAt <= "2026-12-20T23:59:59Z"
+  and .perimeter.publicDecision.renewals == 1
+  and .perimeter.publicDecision.renewal.renewable == false
+  and .perimeter.publicDecision.renewal.decidedBy == "owner"
+  and (.approval.record | contains("Renewals used: 1 of 1"))' .github/polyfin/private-pilot-admission.json >/dev/null || {
+  echo 'POLYFIN_STATIC=FAIL public exception is past its single renewal (expiry > 2026-12-20, renewals != 1 or renewable)' >&2; exit 1
 }
 [[ "$(jq '[.acceptedFindings[]] | length' .github/polyfin/private-pilot-admission.json)" == '20' ]] || {
   echo 'POLYFIN_STATIC=FAIL expected 20 tracked official-image findings' >&2; exit 1
@@ -126,4 +135,4 @@ bash scripts/polyfin-admission-check.sh \
   --image 'ghcr.io/moodiness/polyfin:0.89.2@sha256:f90a48136d8b67f04b4187d6ff3f23d0b901ac40bc4b28240d80722356956f08' \
   --findings "$tmpfindings" \
   --policy .github/polyfin/private-pilot-admission.json >/dev/null
-echo 'POLYFIN_STATIC=PASS; PUBLIC_TUNNEL_PILOT=ADMITTED_UNTIL_2026-12-13; SCAN=NOT_REPLAYED_SINCE_2026-11-30; RUNTIME=PENDING'
+echo 'POLYFIN_STATIC=PASS; PUBLIC_TUNNEL_PILOT=ADMITTED_UNTIL_2026-12-20_SINGLE_RENEWAL; SCAN=NOT_REPLAYED_SINCE_2026-11-30; RUNTIME=PENDING'
