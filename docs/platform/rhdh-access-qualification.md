@@ -168,7 +168,7 @@ precedent et un retour arriere teste avant toute modification active.
 
 ## 11. Pilote admin RHDH 2.1 (PLT-731)
 
-Etat : **STATIC PASS, GitHub CI pending**, pilote **inactif**. La configuration de préparation est dans
+Etat : **STATIC PASS; consulter la PR #2398 pour l'état CI du head courant**, pilote **inactif**. La configuration de préparation est dans
 `tests/fixtures/rhdh-access/rbac-pilot-values.yaml` et `rbac-pilot-configmap.yaml`; le Kustomize actif ne
 les référence pas. Le backend RBAC et permission sont préinstallés dans l'image RHDH 2.1 ; le frontend
 est épinglé dans le fragment au digest vérifié `oci://quay.io/rhdh/backstage-community-plugin-rbac@sha256:491b1a30c1825d76a8b23fb84ec819c699ec184c64d0d30e6bbbf710d5d469b3`.
