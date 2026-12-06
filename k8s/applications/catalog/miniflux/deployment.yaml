@@ -46,15 +46,17 @@ spec:
             # d'entree, et l'auth locale n'est un secours que si un compte local est cree a la main.
             - name: DATABASE_URL
               valueFrom: { secretKeyRef: { name: miniflux-db, key: DATABASE_URL } }
-            # Client OIDC optionnel : tant que la copie k8s-auth (source oidc-miniflux) n'est pas
-            # synchronisee, le Secret miniflux-oidc n'existe pas. Sans `optional: true` le conteneur resterait en
-            # CreateContainerConfigError ; Miniflux demarre malgre tout (il journalise l'echec
-            # d'initialisation OIDC et laisse le formulaire de login local actif, mais sans
-            # compte local utilisable), le bouton OIDC reste absent.
+            # Client OIDC obligatoire (PRD-151c) : le Secret miniflux-oidc n'est plus `optional`.
+            # Reloader ignore la creation d'un Secret (reloadOnCreate desactive volontairement,
+            # pas d'effet de masse) : avec `optional: true` un pod demarre avant la copie ESO ne
+            # verrait jamais le client OIDC. Sans `optional`, le pod reste en
+            # CreateContainerConfigError jusqu'a la creation du Secret par ESO, puis demarre seul
+            # avec les bonnes valeurs. Les mises a jour du Secret restent traitees par l'annotation
+            # Reloader existante.
             - name: OAUTH2_CLIENT_ID
-              valueFrom: { secretKeyRef: { name: miniflux-oidc, key: OAUTH2_CLIENT_ID, optional: true } }
+              valueFrom: { secretKeyRef: { name: miniflux-oidc, key: OAUTH2_CLIENT_ID } }
             - name: OAUTH2_CLIENT_SECRET
-              valueFrom: { secretKeyRef: { name: miniflux-oidc, key: OAUTH2_CLIENT_SECRET, optional: true } }
+              valueFrom: { secretKeyRef: { name: miniflux-oidc, key: OAUTH2_CLIENT_SECRET } }
           ports:
             - { name: http, containerPort: 8080 }
           # Sondes natives de Miniflux 2.3.5 (internal/http/server/routes.go et
