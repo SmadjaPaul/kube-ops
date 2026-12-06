@@ -4,11 +4,18 @@ set -euo pipefail
 repo_root="$(cd "$(dirname "$0")/../.." && pwd)"
 selector="$repo_root/scripts/select-polyfin-contract-scope.sh"
 fail() { echo "POLYFIN_SCOPE_TEST=FAIL $*" >&2; exit 1; }
+positive=0
+negative=0
 
 expect_scope() {
   local expected="$1" files="$2" actual
   actual="$(POLYFIN_CHANGED_FILES="$files" bash "$selector")"
   [[ "$actual" == "$expected" ]] || fail "expected=$expected actual=$actual files=$files"
+  if [[ "$expected" == true ]]; then
+    positive=$((positive + 1))
+  else
+    negative=$((negative + 1))
+  fi
 }
 
 expect_scope true 'k8s/applications/media/polyfin/deployment.yaml'
@@ -87,4 +94,4 @@ if output="$(POLYFIN_RENDERED_MANIFEST="$tmp_rendered" bash "$repo_root/tests/ha
 fi
 grep -Fq 'admission says route disabled but rendered HTTPRoute exists: synthetic-public-route' <<< "$output" || fail 'contract did not fail specifically on a rendered HTTPRoute'
 
-echo 'POLYFIN_SCOPE_TEST=PASS positive=7 negative=5 fail_closed=2 events=4'
+echo "POLYFIN_SCOPE_TEST=PASS positive=$positive negative=$negative fail_closed=2 events=4"
