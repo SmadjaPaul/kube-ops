@@ -203,8 +203,24 @@ metadata:
   name: synthetic-public-route
 YAML
 if output="$(POLYFIN_RENDERED_MANIFEST="$tmp_rendered" bash "$repo_root/tests/harness/polyfin-private-pilot-contract-test.sh" 2>&1)"; then
-  fail 'contract accepted a rendered HTTPRoute while admission says disabled'
+  fail 'contract accepted an unexpected rendered HTTPRoute'
 fi
-grep -Fq 'admission says route disabled but rendered HTTPRoute exists: synthetic-public-route' <<< "$output" || fail 'contract did not fail specifically on a rendered HTTPRoute'
+grep -Fq 'unexpected rendered HTTPRoutes' <<< "$output" || fail 'contract did not fail specifically on a rendered HTTPRoute'
+# Polyfin's own route must stay internal-only: an external parentRef on polyfin-media must fail.
+cat > "$tmp_rendered" <<'YAML'
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: polyfin-media
+spec:
+  hostnames: [media.smadja.dev]
+  parentRefs:
+    - name: internal
+    - name: external
+YAML
+if output="$(POLYFIN_RENDERED_MANIFEST="$tmp_rendered" bash "$repo_root/tests/harness/polyfin-private-pilot-contract-test.sh" 2>&1)"; then
+  fail 'contract accepted an external parentRef on polyfin-media'
+fi
+grep -Fq 'polyfin-media|media.smadja.dev|external,internal' <<< "$output" || fail 'external polyfin-media parentRef was not named in the failure'
 
 echo "POLYFIN_SCOPE_TEST=PASS positive=$positive negative=$negative fail_closed=5 events=4"

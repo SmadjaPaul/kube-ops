@@ -19,7 +19,7 @@ eq() {
   got="${values%%$'\n'*}"
   [[ "$got" == "$3" ]] || { echo "POLYFIN_STATIC=FAIL $2 $1 got=$got want=$3" >&2; exit 1; }
 }
-jq -e '.perimeter.hostname == null and .perimeter.routeStatus == "disabled"' \
+jq -e '.perimeter.hostname == "media.smadja.dev" and .perimeter.routeStatus == "internal-only"' \
   .github/polyfin/private-pilot-admission.json >/dev/null
 eq '.spec.template.spec.automountServiceAccountToken' "$root/deployment.yaml" false
 # The existing Cilium egress permits only 10.0.20.192:443 for AIOStreams.
@@ -70,7 +70,7 @@ eq '.spec.template.spec.containers[0].image' "$root/deployment.yaml" 'ghcr.io/mo
 [[ "$(jq -r '.image.repository + ":" + .image.tag + "@" + .image.digest' .github/polyfin/private-pilot-admission.json)" == "ghcr.io/moodiness/polyfin:0.89.2@sha256:f90a48136d8b67f04b4187d6ff3f23d0b901ac40bc4b28240d80722356956f08" ]] || {
   echo 'POLYFIN_STATIC=FAIL admission digest mismatch' >&2; exit 1
 }
-[[ "$(jq -r '.approval.expiresAt' .github/polyfin/private-pilot-admission.json)" == '2026-12-05T23:59:59Z' ]] || {
+[[ "$(jq -r '.approval.expiresAt' .github/polyfin/private-pilot-admission.json)" == '2026-12-13T23:59:59Z' ]] || {
   echo 'POLYFIN_STATIC=FAIL admission expiry mismatch' >&2; exit 1
 }
 [[ "$(jq '[.acceptedFindings[]] | length' .github/polyfin/private-pilot-admission.json)" == '20' ]] || {
@@ -85,9 +85,13 @@ if [[ -z "$rendered_manifest" ]]; then
   trap 'rm -f "$tmpfindings" "$rendered_manifest"' EXIT
   kustomize build "$root" > "$rendered_manifest"
 fi
-route_names="$(yq -r 'select(.kind == "HTTPRoute") | .metadata.name' "$rendered_manifest")"
-if [[ -n "$route_names" ]]; then
-  echo "POLYFIN_STATIC=FAIL admission says route disabled but rendered HTTPRoute exists: ${route_names//$'\n'/,}" >&2
+# Allowlist (replaces "no HTTPRoute"): the kustomization renders exactly two routes. Polyfin's own
+# route is internal-only; aiostreams-family (tv.smadja.dev, external+internal, PLT-392) belongs to
+# AIOStreams, not to Polyfin. Any other route, host or parentRef fails.
+routes="$(yq -r 'select(.kind == "HTTPRoute") | .metadata.name + "|" + (.spec.hostnames | join(",")) + "|" + ([.spec.parentRefs[].name] | sort | join(","))' "$rendered_manifest" | grep -v '^---$' | sort)"
+want_routes=$'aiostreams-family|tv.smadja.dev|external,internal\npolyfin-media|media.smadja.dev|internal'
+if [[ "$routes" != "$want_routes" ]]; then
+  echo "POLYFIN_STATIC=FAIL unexpected rendered HTTPRoutes (name|hosts|parents): ${routes//$'\n'/;}" >&2
   exit 1
 fi
 if grep -Eq '^[[:space:]]*toEntities:|^[[:space:]]*matchPattern:|^[[:space:]]*toCIDR:|0\.0\.0\.0/0|^[[:space:]]*-[[:space:]]+world' "$root/networkpolicy.yaml"; then
@@ -99,4 +103,4 @@ bash scripts/polyfin-admission-check.sh \
   --image 'ghcr.io/moodiness/polyfin:0.89.2@sha256:f90a48136d8b67f04b4187d6ff3f23d0b901ac40bc4b28240d80722356956f08' \
   --findings "$tmpfindings" \
   --policy .github/polyfin/private-pilot-admission.json >/dev/null
-echo 'POLYFIN_STATIC=PASS; PRIVATE_PILOT=ADMITTED_UNTIL_2026-12-05; RUNTIME=PENDING'
+echo 'POLYFIN_STATIC=PASS; PRIVATE_PILOT=ADMITTED_UNTIL_2026-12-13; RUNTIME=PENDING'
