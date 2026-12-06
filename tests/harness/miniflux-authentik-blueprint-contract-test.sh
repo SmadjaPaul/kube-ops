@@ -48,6 +48,14 @@ grep -Fq 'Activation par Git' "$repo/docs/operations/miniflux-oidc-prd-151.md"
 grep -Fq '/application/o/miniflux/' "$repo/docs/operations/miniflux-oidc-prd-151.md"
 grep -Fq 'OAUTH2_REDIRECT_URL, value: "https://rss.smadja.dev/oauth2/oidc/callback"' "$repo/k8s/applications/catalog/miniflux/deployment.yaml"
 grep -Fq 'application/o/miniflux/' "$repo/k8s/applications/catalog/miniflux/deployment.yaml"
+# PRD-151c : le Secret miniflux-oidc n'est pas optionnel dans le Deployment Miniflux (Reloader
+# ignore la creation d'un Secret ; le pod doit attendre le Secret, pas demarrer sans lui).
+grep -Fq 'name: miniflux-oidc, key: OAUTH2_CLIENT_ID }' "$repo/k8s/applications/catalog/miniflux/deployment.yaml"
+grep -Fq 'name: miniflux-oidc, key: OAUTH2_CLIENT_SECRET }' "$repo/k8s/applications/catalog/miniflux/deployment.yaml"
+if grep -F 'secretKeyRef: { name: miniflux-oidc' "$repo/k8s/applications/catalog/miniflux/deployment.yaml" | grep -F 'optional'; then
+  echo 'miniflux-oidc doit rester non optionnel dans le Deployment Miniflux' >&2
+  exit 1
+fi
 shared="$(sed -n '/name: authentik-blueprint-oidc-existing/,/^---/p' "$external")"
 if grep -Eq 'MINIFLUX|APP_MINIFLUX' <<<"$shared"; then
   echo 'Miniflux keys must not be part of the shared OIDC ExternalSecret' >&2
