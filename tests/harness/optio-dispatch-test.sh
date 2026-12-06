@@ -1401,14 +1401,15 @@ check_quota quota-weekly-transient 0 0
 quota_skip "quota hebdomadaire : reset à"
 cases=$((cases + 1))
 
-# Après le reset et la fenêtre mémoire, l'ancien blocage weekly expire et un essai est permis.
+# Après le reset et la fenêtre mémoire, la reprise de la tâche en échec est permise;
+# un nouveau ticket reste plafonné.
 dir="$(quota_case quota-weekly-expired 7200)"
 jq --arg weekly_error "You've hit your weekly limit · resets $weekly_expired_label (UTC)" \
   --arg failed_at "$weekly_expired_failure" '.[0].errorMessage = $weekly_error | .[0].completedAt = $failed_at' \
   "$dir/optio-tasks.json" >"$dir/tasks.tmp"
 mv "$dir/tasks.tmp" "$dir/optio-tasks.json"
-check_quota quota-weekly-expired 1 1
-no_quota_skip
+check_quota quota-weekly-expired 0 1
+quota_skip "un seul lancement"
 cases=$((cases + 1))
 
 # Le délai passé : un seul lancement, même avec une reprise et un ticket éligibles.
