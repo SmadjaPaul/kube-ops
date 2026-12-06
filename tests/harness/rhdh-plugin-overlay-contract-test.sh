@@ -182,9 +182,12 @@ def exact_readonly_rules(rules):
         actual.add((groups[0], resources, rule_verbs))
     return actual == expected_rules
 
-check(len(readonly_rbac) == 1, 'readonly-integrations: une seule ressource RBAC fixture attendue')
+check(
+    len(readonly_rbac) == 1 and isinstance(readonly_rbac[0], dict),
+    'readonly-integrations: une seule ressource RBAC fixture YAML attendue',
+)
 for doc in readonly_rbac:
-    if not doc: continue
+    if not isinstance(doc, dict): continue
     check(doc.get('kind') == 'Role', f"readonly-integrations: Role namespace attendu: {doc.get('kind')}")
     check(doc.get('metadata', {}).get('namespace') == 'rhdh-poc', 'readonly-integrations: namespace RBAC inattendu')
     check(doc.get('metadata', {}).get('name') == 'rhdh-kubernetes-readonly', 'readonly-integrations: nom RBAC inattendu')
