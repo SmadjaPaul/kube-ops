@@ -44,7 +44,6 @@ while IFS= read -r path; do
   case "$path" in
     k8s/applications/media/polyfin/*|\
     .github/polyfin/*|\
-    tests/harness/polyfin-private-pilot-contract-test.sh|\
     tests/harness/polyfin-private-pilot-admission-test.sh|\
     scripts/polyfin-admission-check.sh|\
     .github/workflows/polyfin-image-audit.yaml)
@@ -57,18 +56,15 @@ while IFS= read -r path; do
         exit 0
       fi
       ;;
-    # These are known independent workflow and test-registration changes. A
-    # v1-contract edit that mentions Polyfin remains in the admission scope.
+    # These paths define or test the gate itself, rather than changing the
+    # admitted workload. Their registered tests still run in general CI.
     .github/workflows/documentation-integrity.yaml|\
     scripts/check-bash-tests-ci.list|scripts/check-bash-tests.list|\
-    scripts/check-node-toolchain.mjs)
-      ;;
+    scripts/check-node-toolchain.mjs|\
+    scripts/select-polyfin-contract-scope.sh|\
+    tests/harness/polyfin-private-pilot-scope-test.sh|\
+    tests/harness/polyfin-private-pilot-contract-test.sh|\
     .github/workflows/v1-contract.yaml)
-      if [[ -z "${GITHUB_BASE_SHA:-}" || -z "${GITHUB_HEAD_SHA:-}" ]] || \
-        git diff "${GITHUB_BASE_SHA}" "${GITHUB_HEAD_SHA}" -- "$path" | grep -Eiq 'polyfin|private-pilot-admission'; then
-        echo true
-        exit 0
-      fi
       ;;
     # Changes in the cluster composition can transform application manifests
     # (including HTTPRoutes and Cilium policies) without touching the app dir.

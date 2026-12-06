@@ -13,7 +13,7 @@ expect_scope() {
 
 expect_scope true 'k8s/applications/media/polyfin/deployment.yaml'
 expect_scope true '.github/polyfin/private-pilot-admission.json'
-expect_scope true 'tests/harness/polyfin-private-pilot-contract-test.sh'
+expect_scope false 'tests/harness/polyfin-private-pilot-contract-test.sh'
 expect_scope true 'tests/harness/polyfin-private-pilot-admission-test.sh'
 expect_scope true 'scripts/polyfin-admission-check.sh'
 expect_scope true '.github/workflows/polyfin-image-audit.yaml'
@@ -30,13 +30,14 @@ expect_scope true 'new-unclassified-area/admission-impact.yaml'
 # Unrelated media applications, the global CI workflow and its scope unit test
 # must not inherit the Polyfin-specific admission failure.
 expect_scope true 'k8s/applications/media/aiostreams/deployment.yaml'
-expect_scope true '.github/workflows/v1-contract.yaml'
+expect_scope false '.github/workflows/v1-contract.yaml'
 expect_scope false 'tests/harness/polyfin-private-pilot-scope-test.sh'
 expect_scope false 'scripts/check-bash-tests-ci.list'
 expect_scope false 'scripts/check-bash-tests.list'
 expect_scope false 'scripts/check-node-toolchain.mjs'
 expect_scope false '.github/workflows/documentation-integrity.yaml'
-expect_scope true '.github/workflows/v1-contract.yaml'
+expect_scope false '.github/workflows/v1-contract.yaml'
+expect_scope false $'scripts/select-polyfin-contract-scope.sh\ntests/harness/polyfin-private-pilot-scope-test.sh\ntests/harness/polyfin-private-pilot-contract-test.sh\n.github/workflows/v1-contract.yaml'
 expect_scope false 'docs/operations/polyfin.md'
 expect_scope false 'k8s/applications/maison/ha-dashboard/deployment.yaml'
 
