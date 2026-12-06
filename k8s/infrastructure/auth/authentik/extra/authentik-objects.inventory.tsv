@@ -44,6 +44,7 @@ application	sonarr
 application	sparkyfitness
 application	optio
 application	backstage
+application	miniflux
 application	lasuite-docs
 application	lasuite-drive
 application	stirling-pdf
@@ -84,6 +85,7 @@ provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/personal/rusti
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/personal/sparkyfitness
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/platform/optio
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/platform/backstage
+provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/catalog/miniflux
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/personal/lasuite-docs
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/personal/lasuite-drive
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/platform/mastra-factory
