@@ -49,6 +49,17 @@ def overlay(name):
     return load(os.path.join(FIX, name, 'values-overlay.yaml'))[0] or {}
 def overlays():
     return [n for n in sorted(os.listdir(FIX)) if os.path.isfile(os.path.join(FIX, n, 'values-overlay.yaml'))]
+def has_no_targets(config, locator_key, target_key):
+    locators = config.get(locator_key, [])
+    return isinstance(locators, list) and all(
+        isinstance(locator, dict) and locator.get(target_key, []) == []
+        for locator in locators
+    )
+def enabled_topology_plugins(plugins):
+    topology_repo = 'oci://quay.io/rhdh/backstage-community-plugin-topology'
+    return [plugin for plugin in plugins
+            if str(plugin.get('package', '')).split('@', 1)[0] == topology_repo
+            and plugin.get('enabled') is True]
 
 index = load(os.path.join(FIX, 'pinned-index.yaml'))[0]
 pinned = {e['package']: e for e in index['packages']}
@@ -120,10 +131,9 @@ for ind in indicators:
 # 5. Vues operationnelles : lecture seule, aucun cluster ni instance, aucun jeton.
 ops = overlay('ops-views')
 app = ops.get('appConfig', {})
-clusters = app.get('kubernetes', {}).get('clusterLocatorMethods', [{}])[0].get('clusters', [])
-check(clusters == [], 'ops-views: cluster declare dans un overlay inerte')
-instances = app.get('argocd', {}).get('appLocatorMethods', [{}])[0].get('instances', [])
-check(instances == [], 'ops-views: instance Argo CD declaree dans un overlay inerte')
+check(has_no_targets(app.get('kubernetes', {}), 'clusterLocatorMethods', 'clusters'), 'ops-views: cluster declare dans un overlay inerte')
+check(has_no_targets(app.get('argocd', {}), 'appLocatorMethods', 'instances'), 'ops-views: instance Argo CD declaree dans un overlay inerte')
+check(not has_no_targets({'clusterLocatorMethods': [{'clusters': [{'name': 'synthetic'}]}]}, 'clusterLocatorMethods', 'clusters'), 'ops-views: le garde doit détecter une cible Kubernetes active')
 check(app.get('kubernetes', {}).get('serviceLocatorMethod', {}).get('type') == 'multiTenant', 'ops-views: serviceLocatorMethod multiTenant attendu')
 serialized = yaml.safe_dump(ops)
 for forbidden in ('serviceAccountToken', 'caData', 'skipTLSVerify: true', 'password', 'token:'):
@@ -140,8 +150,8 @@ argocd_descriptor = load('k8s/applications/platform/rhdh-poc/argocd-app.yaml')[0
 apps_applicationset = load('k8s/bootstrap/argocd-root/apps-applicationset.yaml')[0] or {}
 check(not readonly_overlay.get('dynamicPlugins'), 'readonly-integrations: aucun plugin ne doit être activable par l overlay')
 ro_app = readonly_overlay.get('appConfig', {})
-check(ro_app.get('kubernetes', {}).get('clusterLocatorMethods', [{}])[0].get('clusters') == [], 'readonly-integrations: cluster Kubernetes déclaré')
-check(ro_app.get('argocd', {}).get('appLocatorMethods', [{}])[0].get('instances') == [], 'readonly-integrations: instance Argo CD déclarée')
+check(has_no_targets(ro_app.get('kubernetes', {}), 'clusterLocatorMethods', 'clusters'), 'readonly-integrations: cluster Kubernetes déclaré')
+check(has_no_targets(ro_app.get('argocd', {}), 'appLocatorMethods', 'instances'), 'readonly-integrations: instance Argo CD déclarée')
 check('topology' not in readonly_overlay, 'readonly-integrations: aucune clé Topology hors schema du chart')
 verbs = {'get', 'list', 'watch'}
 allowed_groups = {'', 'apps', 'batch', 'autoscaling', 'networking.k8s.io', 'metrics.k8s.io'}
@@ -181,7 +191,9 @@ for doc in readonly_rbac:
     rules = doc.get('rules', [])
     check(exact_readonly_rules(rules), 'readonly-integrations: règles non exactes ou trop permissives')
     check(bool(doc.get('rules')), 'readonly-integrations: règles RBAC absentes')
-    mixed_rules = rules + [{'apiGroups': ['', 'apps'], 'resources': ['pods'], 'verbs': ['get']}]
+    mixed_rules = [dict(rule) for rule in rules]
+    mixed_rules[0] = dict(mixed_rules[0])
+    mixed_rules[0]['apiGroups'] = ['', 'apps']
     check(not exact_readonly_rules(mixed_rules), 'readonly-integrations: test négatif multi-apiGroup ignoré')
 check(argocd_proposal.get('kind') == 'ConfigMap', 'readonly-integrations: proposition Argo CD doit rester une fixture ConfigMap inerte')
 check(argocd_proposal.get('metadata', {}).get('name') == 'rhdh-readonly-rbac-proposal', 'readonly-integrations: nom de la proposition Argo CD incorrect')
@@ -204,12 +216,22 @@ for forbidden in ('serviceAccountToken', 'caData', 'skipTLSVerify: true', 'passw
     check(forbidden not in ro_serialized, f'readonly-integrations: credential/config dangereuse: {forbidden}')
 live = load(LIVE)[0] or {}
 check(live.get('intelligentAssistant', {}).get('enabled') is False, 'live: Intelligent Assistant actif')
-live_action_sources = live.get('appConfig', {}).get('backend', {}).get('actions', {}).get('pluginSources', [])
+live_app = live.get('appConfig', {})
+live_action_sources = live_app.get('backend', {}).get('actions', {}).get('pluginSources', [])
 check(not any('argocd' in str(source).lower() for source in live_action_sources), f'live: actions Argo CD exposées via MCP: {live_action_sources}')
-live_plugins = {p['package']: p for p in live.get('dynamicPlugins', {}).get('plugins', [])}
-topology_package = 'oci://quay.io/rhdh/backstage-community-plugin-topology@' + pinned.get('quay.io/rhdh/backstage-community-plugin-topology', {}).get('digest', '')
+check(has_no_targets(live_app.get('kubernetes', {}), 'clusterLocatorMethods', 'clusters'), 'live: cible Kubernetes déclarée dans appConfig')
+check(has_no_targets(live_app.get('argocd', {}), 'appLocatorMethods', 'instances'), 'live: instance Argo CD déclarée dans appConfig')
+live_plugin_entries = live.get('dynamicPlugins', {}).get('plugins', [])
+for plugin in live_plugin_entries:
+    plugin_config = plugin.get('pluginConfig', {})
+    if 'kubernetes' in plugin_config:
+        check(has_no_targets(plugin_config['kubernetes'], 'clusterLocatorMethods', 'clusters'), f"live: cible Kubernetes déclarée par {plugin.get('package')}")
+    if 'argocd' in plugin_config:
+        check(has_no_targets(plugin_config['argocd'], 'appLocatorMethods', 'instances'), f"live: instance Argo CD déclarée par {plugin.get('package')}")
+live_plugins = {p['package']: p for p in live_plugin_entries}
 check(bool(pinned.get('quay.io/rhdh/backstage-community-plugin-topology', {}).get('digest')), 'live: Topology digest absent de l index pinne')
-check(live_plugins.get(topology_package, {}).get('enabled') is not True, 'live: Topology ne doit pas être activé')
+check(not enabled_topology_plugins(live_plugin_entries), 'live: Topology ne doit pas être activé, quel que soit son digest')
+check(enabled_topology_plugins([{'package': 'oci://quay.io/rhdh/backstage-community-plugin-topology@sha256:' + '0' * 64, 'enabled': True}]), 'live: le garde Topology doit détecter un autre digest actif')
 scorecard_pkgs = {
     'quay.io/rhdh/red-hat-developer-hub-backstage-plugin-scorecard': 'sha256:51c58070557a1391ab7471a142eedbbad0db485030b296c21221c9985ee1ef99',
     'quay.io/rhdh/red-hat-developer-hub-backstage-plugin-scorecard-backend': 'sha256:2803980ce5d2f5aeeeff9af2f829f3ba521cb242d428e713a2448854d6a435d0',
