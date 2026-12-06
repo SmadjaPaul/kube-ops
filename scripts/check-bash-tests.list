@@ -1,6 +1,7 @@
 # Tests bash lances en parallele par `npm run check:local` (just check). Un chemin par ligne.
 # Chaque test doit etre independant : mktemp, pas d'ecriture dans le depot, pas de port fixe.
 tests/harness/grafana-dashboard-contract-test.sh
+tests/harness/node-toolchain-contract-test.sh
 tests/harness/grafana-tctl-contract-test.sh
 tests/harness/backup-audit-contract-test.sh
 tests/harness/kube-preflight-test.sh

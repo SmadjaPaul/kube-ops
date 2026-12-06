@@ -4,6 +4,7 @@
 # scripts/check-bash-tests.list : controle scripts/check-bash-tests-ci-contract.sh.
 tests/harness/optio-clusterwide-exclusion-test.sh
 tests/harness/optio-dispatch-test.sh
+tests/harness/node-toolchain-contract-test.sh
 tests/harness/optio-factory-report-test.sh
 # PLT-718 : le rapport de l'entonnoir Linear sur fixtures ; la CI le joue.
 tests/harness/optio-linear-funnel-report-test.sh
