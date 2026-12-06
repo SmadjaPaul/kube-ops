@@ -7,8 +7,8 @@
   "approval": {
     "type": "explicit-operator-risk-acceptance",
     "scope": "Official Polyfin 0.89.2 pilot, served publicly on tv.smadja.dev through the Cloudflare Tunnel with Polyfin application authentication only (perimeter.mode public-tunnel-app-auth); media.smadja.dev stays internal",
-    "record": "Operator accepted in chat on 2026-11-30 (Europe/Paris): « J'accepte », then « Oui, continue » after the 0.89.2 scan triage (32 CVE, 30 already tracked, 2 new HIGH, fixable ones listed), for the private LAN/VPN pilot. Recorded by an agent. Evidence: workflow run 46322899587, artifact polyfin-oci-trivy-amd64. That acceptance expired on 2026-12-05T23:59:59Z. On 2026-12-06 the owner decided in chat: « pour tv.smadja.dev ça doit être publique via tunnel » (relayed by the coordinator, recorded by an agent). The finding rationales below were written for the private perimeter and were NOT re-triaged for public exposure; the image scan was NOT replayed since 2026-11-30 (run 46322899587). This record does not renew the 2026-11-30 acceptance: the owner's merge of the change that introduces perimeter.mode public-tunnel-app-auth is the explicit acceptance of these residual findings under public exposure, bounded to 7 days.",
-    "expiresAt": "2026-12-13T23:59:59Z",
+    "record": "Operator accepted in chat on 2026-11-30 (Europe/Paris): « J'accepte », then « Oui, continue » after the 0.89.2 scan triage (32 CVE, 30 already tracked, 2 new HIGH, fixable ones listed), for the private LAN/VPN pilot. Recorded by an agent. Evidence: workflow run 46322899587, artifact polyfin-oci-trivy-amd64. That acceptance expired on 2026-12-05T23:59:59Z. On 2026-12-06 the owner decided in chat: « pour tv.smadja.dev ça doit être publique via tunnel » (relayed by the coordinator, recorded by an agent). The finding rationales below were written for the private perimeter and were NOT re-triaged for public exposure; the image scan was NOT replayed since 2026-11-30 (run 46322899587). This record does not renew the 2026-11-30 acceptance: the owner's merge of the change that introduces perimeter.mode public-tunnel-app-auth is the explicit acceptance of these residual findings under public exposure, bounded to 7 days. RENEWAL (PLT-742c): on 2026-12-06 the owner decided in chat: « Polyfin on renouvelle, je suis ta reco » (relayed by the coordinator, recorded by an agent). The recommendation was a SINGLE renewal of at most 7 days, by reviewed PR, with a public-reachability re-analysis of CVE-2026-137992 (docs/operations/polyfin-public-renewal-2026-12.md) and Cloudflare WAF/rate-limit left as an owner gesture (NOT_TESTED, not applied). Renewals used: 1 of 1. This renewal moves expiresAt from 2026-12-13T23:59:59Z to 2026-12-20T23:59:59Z (+7 days) and is NOT renewable: a second renewal is refused by scripts/polyfin-admission-check.sh (publicDecision.renewals > 1) and by the contract test (expiry beyond 2026-12-20). The image scan was still NOT replayed since 2026-11-30.",
+    "expiresAt": "2026-12-20T23:59:59Z",
     "revocation": "Revoke immediately when an upstream or Debian fix is available, the digest changes, the network perimeter changes again (any other host, route, parentRef or Service exposure), a new unapproved finding appears, or anonymous access to an authenticated Polyfin API is observed. No automatic renewal: a renewal needs a new owner decision and a replayed scan."
   },
   "provenance": {
@@ -47,7 +47,15 @@
       "decidedBy": "owner",
       "decidedAt": "2026-12-06",
       "quote": "pour tv.smadja.dev ça doit être publique via tunnel",
-      "maxDays": 7
+      "maxDays": 7,
+      "renewals": 1,
+      "renewal": {
+        "decidedBy": "owner",
+        "decidedAt": "2026-12-06",
+        "quote": "Polyfin on renouvelle, je suis ta reco",
+        "days": 7,
+        "renewable": false
+      }
     },
     "allowedRoutes": [
       "aiostreams-family|tv.smadja.dev|gateway/external,gateway/internal|polyfin:80",
@@ -89,7 +97,7 @@
   "blockedFindings": [],
   "t2ResidualFindings": [
     {"id":"CVE-2026-113351","severity":"HIGH","rationale":"Residual image finding retained in complete evidence; no reachable grave exploit path was demonstrated, and that analysis assumed a private perimeter. Not re-triaged for public exposure (tv.smadja.dev public via tunnel since 2026-12-06): reachability from the Internet is not analysed; the residual is carried only by the owner's 7-day public-tunnel acceptance."},
-    {"id":"CVE-2026-137992","severity":"HIGH","rationale":"Residual libexpat finding (libexpat1 2.9.0-1~deb13u1, Debian 13.7, no fixed version; XML duplicate attribute declarations denial of service) retained in complete evidence; no reachable grave exploit path was demonstrated, and that analysis assumed a private perimeter. Accepted on 2026-12-06 on the owner's decision, without renewal. Not re-triaged for public exposure (tv.smadja.dev public via tunnel since 2026-12-06): reachability from the Internet is not analysed; the residual is carried only by the owner's 7-day public-tunnel acceptance, which expires on 2026-12-13."},
+    {"id":"CVE-2026-137992","severity":"HIGH","rationale":"Residual libexpat finding (libexpat1 2.9.0-1~deb13u1, Debian 13.7, no fixed version; XML duplicate attribute declarations denial of service, quadratic CPU in storeAtts with an internal DTD subset) retained in complete evidence. Accepted on 2026-12-06 on the owner's decision; renewed once on 2026-12-06 (owner, single renewal, expires 2026-12-20, not renewable). Re-analysed for public exposure on 2026-12-06 (docs/operations/polyfin-public-renewal-2026-12.md): in the 0.89.2 amd64 image the Go binary /polyfin, ffmpeg, ffprobe and tesseract do not link libexpat; only the Mesa libraries (libgallium, libgbm, libEGL_mesa) do. No client-supplied XML path to those was found, but full unreachability is NOT proven (dlopen, GPU transcoding path, static analysis of the closed binary)."},
     {"id":"CVE-2026-117610","severity":"HIGH","rationale":"Residual image finding retained in complete evidence; no reachable grave exploit path was demonstrated, and that analysis assumed a private perimeter. Not re-triaged for public exposure (tv.smadja.dev public via tunnel since 2026-12-06): reachability from the Internet is not analysed; the residual is carried only by the owner's 7-day public-tunnel acceptance."},
     {"id":"CVE-2026-118370","severity":"HIGH","rationale":"Residual image finding retained in complete evidence; no reachable grave exploit path was demonstrated, and that analysis assumed a private perimeter. Not re-triaged for public exposure (tv.smadja.dev public via tunnel since 2026-12-06): reachability from the Internet is not analysed; the residual is carried only by the owner's 7-day public-tunnel acceptance."},
     {"id":"CVE-2026-119373","severity":"HIGH","rationale":"Residual SQLite library finding retained in complete evidence; no reachable grave exploit path was demonstrated, and that analysis assumed a private perimeter. Not re-triaged for public exposure (tv.smadja.dev public via tunnel since 2026-12-06): reachability from the Internet is not analysed; the residual is carried only by the owner's 7-day public-tunnel acceptance."},

@@ -63,13 +63,39 @@ if [[ "${1:-}" == "--self-test" ]]; then
       exit 1
     fi
   done
+  # Single owner renewal (PLT-742c): one positive, then each bound removed.
+  jq '.perimeter.publicDecision += {renewals: 1, renewal: {decidedBy: "owner", decidedAt: "2026-11-05", quote: "renew once", days: 7, renewable: false}}
+      | .approval.expiresAt = "2026-11-18T23:59:59Z"' "$tmpdir/public.json" >"$tmpdir/renewed.json"
+  POLYFIN_ADMISSION_NOW=2026-11-05T12:00:00Z "$checker" --image "$image" --findings "$tmpdir/findings.tsv" --policy "$tmpdir/renewed.json" >/dev/null
+  renewal_negatives=(
+    '.perimeter.publicDecision.renewals = 2'
+    '.perimeter.publicDecision.renewals = "1"'
+    'del(.perimeter.publicDecision.renewal)'
+    '.perimeter.publicDecision.renewal.renewable = true'
+    'del(.perimeter.publicDecision.renewal.renewable)'
+    '.perimeter.publicDecision.renewal.decidedBy = "agent"'
+    '.perimeter.publicDecision.renewal.days = 14 | .approval.expiresAt = "2026-11-25T23:59:59Z"'
+    '.perimeter.publicDecision.renewal.decidedAt = "2026-11-06"'
+    '.perimeter.publicDecision.renewal.decidedAt = "2026-11-03"'
+    '.approval.expiresAt = "2026-11-19T23:59:59Z"'
+    '.perimeter.publicDecision.renewals = 0'
+    'del(.perimeter.publicDecision.renewals)'
+    '.perimeter.publicDecision.renewals = 1.5'
+  )
+  for expr in "${renewal_negatives[@]}"; do
+    jq "$expr" "$tmpdir/renewed.json" >"$tmpdir/renewal-negative.json"
+    if POLYFIN_ADMISSION_NOW=2026-11-05T12:00:00Z "$checker" --image "$image" --findings "$tmpdir/findings.tsv" --policy "$tmpdir/renewal-negative.json" >/dev/null 2>&1; then
+      echo "POLYFIN_SECURITY_TIER_TEST=FAIL renewal negative accepted: $expr" >&2
+      exit 1
+    fi
+  done
   # Two expiry fields that disagree are refused in every mode.
   jq '.approval.expiresAt = "2026-12-31T23:59:59Z"' "$policy" >"$tmpdir/two-expiries.json"
   if POLYFIN_ADMISSION_NOW=2026-11-05T12:00:00Z "$checker" --image "$image" --findings "$tmpdir/findings.tsv" --policy "$tmpdir/two-expiries.json" >/dev/null 2>&1; then
     echo 'POLYFIN_SECURITY_TIER_TEST=FAIL disagreeing expiry fields accepted' >&2
     exit 1
   fi
-  echo "POLYFIN_SECURITY_TIER_TEST=PASS T2 residual/critical bounded; active/expired/external/privilege/strict negatives rejected; public-tunnel positive and ${#public_negatives[@]} negatives"
+  echo "POLYFIN_SECURITY_TIER_TEST=PASS T2 residual/critical bounded; active/expired/external/privilege/strict negatives rejected; public-tunnel positive and ${#public_negatives[@]} negatives; single renewal positive and ${#renewal_negatives[@]} negatives"
   exit 0
 fi
 
@@ -193,12 +219,53 @@ if [[ "$admission_mode" == "risk-accepted" ]]; then
         echo "POLYFIN_ADMISSION=FAIL public decision $decided is in the future (now=$now_input)" >&2
         exit 1
       }
-      (( expiry_epoch <= decided_epoch + (max_days + 1) * 86400 )) || {
-        echo "POLYFIN_ADMISSION=FAIL public exposure expiry $expires exceeds decision day $decided + ${max_days}d" >&2
+      # One owner renewal at most (PLT-742c): renewals is 0 or 1, never more.
+      # A renewal needs its own owner decision (calendar date not after now,
+      # not before the original decision) and adds at most 7 days to both
+      # bounds below; the policy must say it is not renewable again.
+      jq -e '(.perimeter.publicDecision.renewals // 0) | type == "number"' "$policy" >/dev/null || {
+        echo 'POLYFIN_ADMISSION=FAIL publicDecision.renewals must be a number' >&2
         exit 1
       }
-      (( expiry_epoch <= now_epoch + (max_days + 1) * 86400 )) || {
-        echo "POLYFIN_ADMISSION=FAIL public exposure expiry $expires exceeds now + ${max_days}d (now=$now_input)" >&2
+      renewals="$(jq -r '.perimeter.publicDecision.renewals // 0' "$policy")"
+      renew_days=0
+      case "$renewals" in
+        0) jq -e '.perimeter.publicDecision.renewal == null' "$policy" >/dev/null || {
+             echo 'POLYFIN_ADMISSION=FAIL renewal block present but renewals is 0' >&2
+             exit 1
+           } ;;
+        1)
+          jq -e '
+            (.perimeter.publicDecision.renewal | type == "object") and
+            .perimeter.publicDecision.renewal.decidedBy == "owner" and
+            (.perimeter.publicDecision.renewal.decidedAt | type == "string" and test("^[0-9]{4}-[0-9]{2}-[0-9]{2}$")) and
+            (.perimeter.publicDecision.renewal.quote | type == "string" and length > 0) and
+            (.perimeter.publicDecision.renewal.days | type == "number" and . >= 1 and . <= 7 and . == floor) and
+            .perimeter.publicDecision.renewal.renewable == false' "$policy" >/dev/null || {
+            echo 'POLYFIN_ADMISSION=FAIL renewal must be owner-decided, dated, quoted, days 1..7 and renewable=false' >&2
+            exit 1
+          }
+          renew_decided="$(jq -er '.perimeter.publicDecision.renewal.decidedAt' "$policy")"
+          renew_epoch="$(to_epoch "${renew_decided}T00:00:00Z")" || {
+            echo "POLYFIN_ADMISSION=FAIL invalid renewal.decidedAt: $renew_decided" >&2
+            exit 1
+          }
+          (( renew_epoch >= decided_epoch && renew_epoch <= now_epoch )) || {
+            echo "POLYFIN_ADMISSION=FAIL renewal decision $renew_decided is before the decision or in the future (now=$now_input)" >&2
+            exit 1
+          }
+          renew_days="$(jq -er '.perimeter.publicDecision.renewal.days' "$policy")"
+          ;;
+        *)
+          echo "POLYFIN_ADMISSION=FAIL renewals=$renewals: a single renewal is the maximum" >&2
+          exit 1 ;;
+      esac
+      (( expiry_epoch <= decided_epoch + (max_days + renew_days + 1) * 86400 )) || {
+        echo "POLYFIN_ADMISSION=FAIL public exposure expiry $expires exceeds decision day $decided + ${max_days}d + ${renew_days}d renewal" >&2
+        exit 1
+      }
+      (( expiry_epoch <= now_epoch + (max_days + renew_days + 1) * 86400 )) || {
+        echo "POLYFIN_ADMISSION=FAIL public exposure expiry $expires exceeds now + ${max_days}d + ${renew_days}d renewal (now=$now_input)" >&2
         exit 1
       }
       stale="$(jq -r '[(.riskRegister[]?, .acceptedFindings[]?, .t2ResidualFindings[]?) | select(any(.controls[]?; test("Private LAN/VPN|No public route|No world:443|Cilium egress allowlist|Internal Gateway only")) or ((.rationale // "") | test("(?i)(for|only for) the private (non-root )?pilot|while no public route|private LAN/VPN only"))) | (.id // "unidentified")] | join(",")' "$policy")"

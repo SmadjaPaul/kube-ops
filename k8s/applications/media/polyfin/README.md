@@ -31,7 +31,9 @@ The T2 admission is machine-checked by
 `.github/polyfin/private-pilot-admission.json` (perimeter mode
 `public-tunnel-app-auth`) and `scripts/polyfin-admission-check.sh`. It is bound
 to the official upstream `ghcr.io/moodiness/polyfin:0.89.2` linux/amd64 digest
-and expires at `2026-12-13T23:59:59Z`. The real window is 7 days: the
+and expires at `2026-12-20T23:59:59Z` after ONE owner renewal of 7 days
+(2026-12-06, « Polyfin on renouvelle, je suis ta reco »; not renewable, see
+`docs/operations/polyfin-public-renewal-2026-12.md`). The original window was 7 days: the
 decision date is recorded as a calendar date (`decidedAt: 2026-12-06`, no time
 of day, none is invented) and the checker refuses an expiry after decision day
 + `maxDays` (<= 7) at 23:59:59Z, a decision dated after "now", and an expiry
@@ -534,4 +536,4 @@ database before its 0.59 schema migration, qualify the Authentik OIDC sign-in (P
 (issuer/sub mapping, provisioning, log out, Quick Connect), validate Jellyfin
 web/mobile plus AIOStreams/Eclipse network dependencies, then introduce the
 route and image into the admitted root in a dedicated PR. A new image does not
-inherit the 2026-12-13 public-tunnel exception.
+inherit the 2026-12-20 public-tunnel exception.
