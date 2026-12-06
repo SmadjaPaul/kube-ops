@@ -191,20 +191,70 @@ grep -Fq 'workflow_dispatch:' "$expiry_workflow" || fail 'manual expiry check wa
 grep -Fq "jq -er '.approval.expiresAt'" "$expiry_workflow" || fail 'expiry source was removed'
 grep -Fq 'Polyfin private pilot CVE acceptance is expired' "$expiry_workflow" || fail 'expired admission alert was removed'
 
-# Exercise the validator with a synthetic rendered HTTPRoute. This prevents a
-# scope-only PR from silently weakening the route invariant while bypassing the
-# expired application admission itself.
+# Exercise the validator with synthetic renders. This prevents a scope-only PR
+# from silently weakening the route allowlist (public tv.smadja.dev through the
+# tunnel, internal media.smadja.dev, nothing else) or adding another exposure.
 tmp_rendered="$(mktemp /tmp/polyfin-scope-route.XXXXXX)"
 trap 'rm -rf "$tmp_node_missing" "$tmp_node_failing" "$tmp_package_git" "$tmp_git"; rm -f "$tmp_rendered"' EXIT
-cat > "$tmp_rendered" <<'YAML'
+routes_yaml() {
+  # $1 public-route hostnames, $2 public-route backends, $3 polyfin-media parentRefs.
+  printf '%s\n' \
+    'apiVersion: gateway.networking.k8s.io/v1' 'kind: HTTPRoute' 'metadata: {name: aiostreams-family}' 'spec:' \
+    '  parentRefs: [{name: external, namespace: gateway}, {name: internal, namespace: gateway}]' \
+    "  hostnames: [$1]" "  rules: [{backendRefs: [$2]}]" '---' \
+    'apiVersion: gateway.networking.k8s.io/v1' 'kind: HTTPRoute' 'metadata: {name: polyfin-media}' 'spec:' \
+    "  parentRefs: [$3]" '  hostnames: [media.smadja.dev]' '  rules: [{backendRefs: [{name: polyfin, port: 80}]}]'
+}
+good_routes="$(routes_yaml 'tv.smadja.dev' '{name: polyfin, port: 80}' '{name: internal, namespace: gateway}')"
+route_cases=0
+expect_route_reject() {
+  local label="$1" want="$2" body="$3" output
+  printf '%s\n' "$body" > "$tmp_rendered"
+  if output="$(POLYFIN_RENDERED_MANIFEST="$tmp_rendered" bash "$repo_root/tests/harness/polyfin-private-pilot-contract-test.sh" 2>&1)"; then
+    fail "contract accepted $label"
+  fi
+  grep -Fq "$want" <<< "$output" || fail "contract did not fail specifically on $label: $output"
+  route_cases=$((route_cases + 1))
+}
+# Positive control: the exact allowlist passes the route stage.
+printf '%s\n' "$good_routes" > "$tmp_rendered"
+POLYFIN_RENDERED_MANIFEST="$tmp_rendered" bash "$repo_root/tests/harness/polyfin-private-pilot-contract-test.sh" >/dev/null \
+  || fail 'contract rejected the exact allowed routes'
+expect_route_reject 'an unknown HTTPRoute' 'unexpected rendered HTTPRoutes' "$good_routes
+---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
-metadata:
-  name: synthetic-public-route
-YAML
-if output="$(POLYFIN_RENDERED_MANIFEST="$tmp_rendered" bash "$repo_root/tests/harness/polyfin-private-pilot-contract-test.sh" 2>&1)"; then
-  fail 'contract accepted a rendered HTTPRoute while admission says disabled'
-fi
-grep -Fq 'admission says route disabled but rendered HTTPRoute exists: synthetic-public-route' <<< "$output" || fail 'contract did not fail specifically on a rendered HTTPRoute'
+metadata: {name: synthetic-public-route}
+spec: {parentRefs: [{name: external}], hostnames: [x.smadja.dev]}"
+expect_route_reject 'an external parentRef on polyfin-media' 'polyfin-media|media.smadja.dev|external,internal|polyfin:80' "$(routes_yaml 'tv.smadja.dev' '{name: polyfin, port: 80}' '{name: internal}, {name: external}')"
+expect_route_reject 'an extra hostname on the public route' 'aiostreams-family|tv.smadja.dev,admin.smadja.dev|' "$(routes_yaml 'tv.smadja.dev, admin.smadja.dev' '{name: polyfin, port: 80}' '{name: internal, namespace: gateway}')"
+expect_route_reject 'another backend on the public route' 'aiostreams-family|tv.smadja.dev|external,internal|aiostreams:80,polyfin:80' "$(routes_yaml 'tv.smadja.dev' '{name: polyfin, port: 80}, {name: aiostreams, port: 80}' '{name: internal, namespace: gateway}')"
+expect_route_reject 'a missing public route' 'unexpected rendered HTTPRoutes' "${good_routes#*---}"
+for kind in GRPCRoute TCPRoute TLSRoute UDPRoute; do
+  expect_route_reject "a $kind" "forbidden exposure rendered: $kind/synthetic" "$good_routes
+---
+apiVersion: gateway.networking.k8s.io/v1alpha2
+kind: $kind
+metadata: {name: synthetic}"
+done
+expect_route_reject 'an Ingress' 'forbidden exposure rendered: Ingress/synthetic' "$good_routes
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata: {name: synthetic}"
+for type in LoadBalancer NodePort; do
+  expect_route_reject "a $type Service" 'forbidden exposure rendered: Service/polyfin' "$good_routes
+---
+apiVersion: v1
+kind: Service
+metadata: {name: polyfin}
+spec: {type: $type}"
+done
+expect_route_reject 'a Service with externalIPs' 'forbidden exposure rendered: Service/polyfin' "$good_routes
+---
+apiVersion: v1
+kind: Service
+metadata: {name: polyfin}
+spec: {externalIPs: [192.0.2.10]}"
 
-echo "POLYFIN_SCOPE_TEST=PASS positive=$positive negative=$negative fail_closed=5 events=4"
+echo "POLYFIN_SCOPE_TEST=PASS positive=$positive negative=$negative fail_closed=5 events=4 route_rejects=$route_cases"

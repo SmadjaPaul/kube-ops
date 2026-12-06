@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
-# Static gate for the explicitly admitted private Polyfin family pilot.
+# Static gate for the admitted Polyfin family pilot. Perimeter: public on
+# tv.smadja.dev through the Cloudflare Tunnel with application auth only
+# (owner decision 2026-12-06, perimeter.mode public-tunnel-app-auth);
+# media.smadja.dev stays internal. Every other exposure fails closed.
 set -euo pipefail
 root=k8s/applications/media/polyfin
 global=k8s/infrastructure/network/policies/applications/media/media/allow-media-access.yaml
@@ -19,8 +22,10 @@ eq() {
   got="${values%%$'\n'*}"
   [[ "$got" == "$3" ]] || { echo "POLYFIN_STATIC=FAIL $2 $1 got=$got want=$3" >&2; exit 1; }
 }
-jq -e '.perimeter.hostname == null and .perimeter.routeStatus == "disabled"' \
-  .github/polyfin/private-pilot-admission.json >/dev/null
+jq -e '.perimeter.mode == "public-tunnel-app-auth" and .perimeter.hostname == "tv.smadja.dev" and .perimeter.routeStatus == "public-tunnel" and .perimeter.cloudflareAccess == false' \
+  .github/polyfin/private-pilot-admission.json >/dev/null || {
+  echo 'POLYFIN_STATIC=FAIL admission perimeter is not the declared public-tunnel-app-auth on tv.smadja.dev' >&2; exit 1
+}
 eq '.spec.template.spec.automountServiceAccountToken' "$root/deployment.yaml" false
 # The existing Cilium egress permits only 10.0.20.192:443 for AIOStreams.
 # Bind this hostname inside Polyfin alone; do not use public Cloudflare AAAA.
@@ -70,7 +75,7 @@ eq '.spec.template.spec.containers[0].image' "$root/deployment.yaml" 'ghcr.io/mo
 [[ "$(jq -r '.image.repository + ":" + .image.tag + "@" + .image.digest' .github/polyfin/private-pilot-admission.json)" == "ghcr.io/moodiness/polyfin:0.89.2@sha256:f90a48136d8b67f04b4187d6ff3f23d0b901ac40bc4b28240d80722356956f08" ]] || {
   echo 'POLYFIN_STATIC=FAIL admission digest mismatch' >&2; exit 1
 }
-[[ "$(jq -r '.approval.expiresAt' .github/polyfin/private-pilot-admission.json)" == '2026-12-05T23:59:59Z' ]] || {
+[[ "$(jq -r '.approval.expiresAt' .github/polyfin/private-pilot-admission.json)" == '2026-12-13T23:59:59Z' ]] || {
   echo 'POLYFIN_STATIC=FAIL admission expiry mismatch' >&2; exit 1
 }
 [[ "$(jq '[.acceptedFindings[]] | length' .github/polyfin/private-pilot-admission.json)" == '20' ]] || {
@@ -85,9 +90,24 @@ if [[ -z "$rendered_manifest" ]]; then
   trap 'rm -f "$tmpfindings" "$rendered_manifest"' EXIT
   kustomize build "$root" > "$rendered_manifest"
 fi
-route_names="$(yq -r 'select(.kind == "HTTPRoute") | .metadata.name' "$rendered_manifest")"
-if [[ -n "$route_names" ]]; then
-  echo "POLYFIN_STATIC=FAIL admission says route disabled but rendered HTTPRoute exists: ${route_names//$'\n'/,}" >&2
+# Exact allowlist of rendered HTTPRoutes (name|hosts|parentRefs|backends),
+# pinned here AND in the admission JSON; both must agree with the render.
+want_routes=$'aiostreams-family|tv.smadja.dev|external,internal|polyfin:80\npolyfin-media|media.smadja.dev|internal|polyfin:80'
+policy_routes="$(jq -r '.perimeter.allowedRoutes[]' .github/polyfin/private-pilot-admission.json | LC_ALL=C sort)"
+[[ "$policy_routes" == "$want_routes" ]] || {
+  echo "POLYFIN_STATIC=FAIL admission allowedRoutes drifted: ${policy_routes//$'\n'/;}" >&2; exit 1
+}
+# Capture yq first so a parse error fails the gate instead of reading as "none".
+routes_raw="$(yq -r 'select(.kind == "HTTPRoute") | .metadata.name + "|" + ((.spec.hostnames // []) | join(",")) + "|" + ([(.spec.parentRefs // [])[].name] | sort | join(",")) + "|" + ([(.spec.rules // [])[].backendRefs[]? | .name + ":" + (.port | tostring)] | sort | unique | join(","))' "$rendered_manifest")"
+routes="$(grep -v '^---$' <<< "$routes_raw" | LC_ALL=C sort || true)"
+if [[ "$routes" != "$want_routes" ]]; then
+  echo "POLYFIN_STATIC=FAIL unexpected rendered HTTPRoutes (name|hosts|parents|backends): ${routes//$'\n'/;}" >&2
+  exit 1
+fi
+other_raw="$(yq -r 'select(.kind == "GRPCRoute" or .kind == "TCPRoute" or .kind == "TLSRoute" or .kind == "UDPRoute" or .kind == "Ingress" or .kind == "Gateway" or (.kind == "Service" and ((.spec.type // "ClusterIP") != "ClusterIP" or .spec.externalIPs != null))) | .kind + "/" + .metadata.name' "$rendered_manifest")"
+other_exposure="$(grep -v -e '^---$' -e '^$' <<< "$other_raw" || true)"
+if [[ -n "$other_exposure" ]]; then
+  echo "POLYFIN_STATIC=FAIL forbidden exposure rendered: ${other_exposure//$'\n'/,}" >&2
   exit 1
 fi
 if grep -Eq '^[[:space:]]*toEntities:|^[[:space:]]*matchPattern:|^[[:space:]]*toCIDR:|0\.0\.0\.0/0|^[[:space:]]*-[[:space:]]+world' "$root/networkpolicy.yaml"; then
@@ -99,4 +119,4 @@ bash scripts/polyfin-admission-check.sh \
   --image 'ghcr.io/moodiness/polyfin:0.89.2@sha256:f90a48136d8b67f04b4187d6ff3f23d0b901ac40bc4b28240d80722356956f08' \
   --findings "$tmpfindings" \
   --policy .github/polyfin/private-pilot-admission.json >/dev/null
-echo 'POLYFIN_STATIC=PASS; PRIVATE_PILOT=ADMITTED_UNTIL_2026-12-05; RUNTIME=PENDING'
+echo 'POLYFIN_STATIC=PASS; PUBLIC_TUNNEL_PILOT=ADMITTED_UNTIL_2026-12-13; SCAN=NOT_REPLAYED_SINCE_2026-11-30; RUNTIME=PENDING'
