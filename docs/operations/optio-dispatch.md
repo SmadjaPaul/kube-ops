@@ -232,9 +232,12 @@ Quota vide, un lancement ne produit que des 429 : 430 réponses 429 relevées le
 un quota vide. Le dispatch déduit l'état du quota de `GET /api/tasks`, sans appel au modèle, sans clé et sans appel
 réseau de plus.
 
-**Signal** : une tâche `failed` dont `errorMessage` contient `usage limit` ou `rejected (429)` avant `Agent stderr`,
-ou la cause du runner Pi `rate_limited: gateway 429` (PLT-680) ou `quota_exhausted:` (PLT-671, agent-harness#170),
-en tête du message ou au début de sa dernière ligne non vide (événement `pi_runner_error` du runner). La même chaîne ailleurs dans stderr ne compte pas. La date est
+**Signal** : une tâche `failed` dont le verdict de quota est reconnu. La reconnaissance est partagée
+(PLT-750, `scripts/optio/quota.jq`) : la cause du fournisseur (`usage limit`, `weekly limit`, `429` seul) avant
+`Agent stderr`, la cause du runner Pi `rate_limited: gateway 429` (PLT-680) ou `quota_exhausted:` (PLT-671,
+agent-harness#170) en tête du message ou au début de sa dernière ligne non vide (événement `pi_runner_error`).
+La même chaîne ailleurs dans stderr ne compte pas. Le dispatch calcule ce verdict une fois, à la lecture des
+données, et le transmet au sélecteur : la garde, la reprise et la sélection reconnaissent la même cause. La date est
 `completedAt` (repli `updatedAt`). La plus récente compte.
 
 | Âge du dernier échec | Effet |
@@ -312,8 +315,9 @@ lus ni retenus. La garde ne couvre ni les tâches créées à la main ni le tria
    **Reprise bornée (PLT-533)** — une tâche de ticket finie sans PR que cette règle ne reprend pas
    (`needs_attention`, ou `failed` d'un agent Pi) n'enterre plus le ticket : quand toutes ses tâches `[ID]…` sont
    dans ce cas, sans reprise en attente ni tâche de vérification, le sélecteur crée `[ID] <titre> (tentative N)`.
-   Deux tentatives au plus hors échecs de quota (`usage limit`, `429`, cause Pi `rate_limited: gateway 429`
-   — PLT-680), six tâches au total ; au-delà :
+   Deux tentatives au plus hors échecs de quota (verdict partagé, PLT-750 : `usage limit`, `weekly limit`, `429`
+   seul, causes Pi `rate_limited: gateway 429` — PLT-680 — et `quota_exhausted:` — PLT-671), six tâches au total ;
+   au-delà :
    `tentatives épuisées`, aucune création. Le triage horaire libère le ticket (Todo, commentaire daté avec la
    catégorie de la cause, jamais un extrait de journal) et, au plafond, pose `Needs-operator` avec le geste attendu
    ([optio-triage.md](optio-triage.md)).
