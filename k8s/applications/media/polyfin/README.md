@@ -1,12 +1,24 @@
-# Polyfin — family media pilot (private LAN/VPN)
+# Polyfin — family media pilot (public via Cloudflare Tunnel, application auth)
 
-Status: **OFFICIAL 0.85.0 PRIVATE PILOT / ROUTE DISABLED** (upgraded from
-0.61.1; runtime requalification pending). The parent media
-Kustomization keeps the workload and its data resources staged, but its Gateway
-`media.smadja.dev` route is rendered by the parent Kustomization. The
-`tv.smadja.dev` route (`tv-http-route.yaml`, object `aiostreams-family`) is
-owned by Polyfin since PLT-392; this migration does not delete Polyfin data.
-There is no external HTTPRoute or Cloudflare Tunnel.
+Status: **OFFICIAL 0.89.2 PILOT / PUBLIC ON `tv.smadja.dev` VIA TUNNEL**.
+Owner decision (chat, 2026-12-06): « pour tv.smadja.dev ça doit être publique
+via tunnel ». `tv-http-route.yaml` (object `aiostreams-family`, owned by
+Polyfin since PLT-392, backend `polyfin:80`) attaches to the `external` and
+`internal` Gateways; the Cloudflare Tunnel wildcard `*.smadja.dev` reaches the
+`external` Gateway. There is **no Cloudflare Access** in front of
+`tv.smadja.dev`: protection is Polyfin's own authentication only (native
+accounts, Quick Connect, Authentik OIDC with `create_accounts = false`).
+`media.smadja.dev` (`polyfin-media-route.yaml`) stays internal. No other host,
+route kind, Ingress or LoadBalancer/NodePort Service is admitted; the contract
+test pins the exact `name|hosts|parentRefs|backends` list.
+
+Runtime probe (2026-12-06, through a Cloudflare edge, anonymous): `/web/` and
+`/admin/` return 200 (the single-page application shell, no data);
+`/Users`, `/Items`, `/System/Info` and `/admin/api/users` return 401;
+`/System/Info/Public` (server name, version) and `/QuickConnect/Enabled`
+answer anonymously; `/Users/Public` returns an empty list. NOT_PROVEN: that
+self-service sign-up is impossible, brute-force throttling of native sign-in,
+Cloudflare WAF or rate-limit rules for this host.
 
 The existing `polyfin-data` PVC is intentionally 20Gi. Polyfin stores
 rebuildable source and artwork caches below `/data/cache`; the former 5Gi
@@ -14,11 +26,18 @@ pilot volume reached 100% during normal catalogue use and caused write
 failures. The correction expands the existing Longhorn volume in place and
 does not remove application data or cache contents.
 
-The T2 acceptance is machine-checked by
-`.github/polyfin/private-pilot-admission.json` and
-`scripts/polyfin-admission-check.sh`. It is bound to the official upstream
-`ghcr.io/moodiness/polyfin:0.89.2` linux/amd64 digest and expires at
-`2026-12-05T23:59:59Z`. The upstream release and GHCR digest are recorded, but
+The T2 admission is machine-checked by
+`.github/polyfin/private-pilot-admission.json` (perimeter mode
+`public-tunnel-app-auth`) and `scripts/polyfin-admission-check.sh`. It is bound
+to the official upstream `ghcr.io/moodiness/polyfin:0.89.2` linux/amd64 digest
+and expires at `2026-12-13T23:59:59Z` (at most 7 days after the owner's public
+decision; the checker refuses a longer window). The private-pilot acceptance of
+2026-11-30 expired on 2026-12-05 and is **not** renewed: the finding
+rationales were written for a private perimeter and were not re-triaged for
+public exposure, and the image scan was not replayed since 2026-11-30 (run
+`46322899587`). Merging the public perimeter is the owner's explicit acceptance
+of these residuals, including the CRITICAL libxml2 `CVE-2026-6653`, under
+public exposure. Renewal needs a new owner decision and a replayed scan. The upstream release and GHCR digest are recorded, but
 no upstream Cosign signature or GitHub artifact attestation was found and none
 is claimed. Trivy output remains complete and visible.
 
@@ -273,7 +292,10 @@ same issue arises repeatedly across workloads.
   key `APP_POLYFIN_SECRET_KEY`. Generate random 32 bytes and store base64,
   retain for backups; never print it.
 - `/healthz` = process live; `/readyz` = PostgreSQL ready.
-- Scoped Cilium egress only. The **global broad media policy explicitly
+- Cilium egress: identity rules in `networkpolicy.yaml`, plus a public IPv4
+  TCP/443 rule (RFC1918, CGNAT and reserved ranges excluded) added by the
+  `kustomization.yaml` overlay since PLT-394. The rendered egress is therefore
+  not an allowlist. The **global broad media policy explicitly
   excludes Polyfin** because Cilium allow rules are additive.
 
 ### Direct-stream boundary and Cloudflare
@@ -287,7 +309,7 @@ recording intentionally moves bytes through the server. Therefore:
 - The initial Cilium policy **does not permit CDN or arbitrary IPTV/media
   hosts**. This is intentional staging, not fully functional playback.
   Qualify any egress change from real Hubble observations; never grant world:443.
-- Only enable IPTV within LAN/VPN. If a public `tv.smadja.dev` endpoint is
+- Only enable IPTV within LAN/VPN. `tv.smadja.dev` is now public (2026-12-06), so IPTV stays disabled: if a public `tv.smadja.dev` endpoint is
   later created, a public user cannot merely be shown a hidden TV tab:
   Jellyfin API + playback paths need enforceable access isolation. Do not
   publish until remote IPTV *cannot* use the server as video relay.
@@ -503,4 +525,4 @@ database before its 0.59 schema migration, qualify the Authentik OIDC sign-in (P
 (issuer/sub mapping, provisioning, log out, Quick Connect), validate Jellyfin
 web/mobile plus AIOStreams/Eclipse network dependencies, then introduce the
 route and image into the admitted root in a dedicated PR. A new image does not
-inherit the 2026-12-05 private-pilot exception.
+inherit the 2026-12-13 public-tunnel exception.

@@ -27,7 +27,36 @@ if [[ "${1:-}" == "--self-test" ]]; then
   jq '.securityTier = "T1" | .admission.mode = "strict" | del(.riskRegister,.blockedFindings)' "$policy" >"$tmpdir/strict.json"
   if POLYFIN_ADMISSION_NOW=2026-11-05T12:00:00Z "$checker" --image "$image" --findings "$tmpdir/findings.tsv" --policy "$tmpdir/strict.json" >/dev/null 2>&1; then exit 1; fi
   [[ "$(wc -l <"$tmpdir/findings.tsv" | tr -d ' ')" == 3 ]]
-  echo 'POLYFIN_SECURITY_TIER_TEST=PASS T2 residual/critical bounded; active/expired/external/privilege/strict negatives rejected'
+
+  # public-tunnel-app-auth: one positive, then each bound removed in turn.
+  jq '.perimeter += {mode: "public-tunnel-app-auth", publicExposure: true, externalRoute: true, hostname: "tv.smadja.dev", cloudflareAccess: false,
+        publicDecision: {decidedBy: "owner", decidedAt: "2026-11-04T00:00:00Z", quote: "public via tunnel", maxDays: 7},
+        allowedRoutes: ["aiostreams-family|tv.smadja.dev|external,internal|polyfin:80", "polyfin-media|media.smadja.dev|internal|polyfin:80"]}
+      | .approval.expiresAt = "2026-11-11T23:59:59Z" | del(.admission.expiresAt)
+      | (.riskRegister[]?, .acceptedFindings[]?, .t2ResidualFindings[]?) |= (if .controls then .controls |= map(select(test("Private LAN/VPN|No public route|No world:443|Cilium egress allowlist|Internal Gateway only") | not)) else . end)' \
+    "$policy" >"$tmpdir/public.json"
+  POLYFIN_ADMISSION_NOW=2026-11-05T12:00:00Z "$checker" --image "$image" --findings "$tmpdir/findings.tsv" --policy "$tmpdir/public.json" >/dev/null
+  public_negatives=(
+    '.perimeter.hostname = "media.smadja.dev"'
+    '.perimeter.publicExposure = false'
+    '.perimeter.cloudflareAccess = null'
+    'del(.perimeter.publicDecision)'
+    '.perimeter.publicDecision.decidedBy = "agent"'
+    '.perimeter.publicDecision.maxDays = 30'
+    '.approval.expiresAt = "2026-11-20T23:59:59Z"'
+    '.securityTier = "T3"'
+    '.perimeter.allowedRoutes += ["polyfin-media|media.smadja.dev|external,internal|polyfin:80"]'
+    '.riskRegister[0].controls = ["Private LAN/VPN perimeter"]'
+    '.perimeter.mode = "public-anything"'
+  )
+  for expr in "${public_negatives[@]}"; do
+    jq "$expr" "$tmpdir/public.json" >"$tmpdir/public-negative.json"
+    if POLYFIN_ADMISSION_NOW=2026-11-05T12:00:00Z "$checker" --image "$image" --findings "$tmpdir/findings.tsv" --policy "$tmpdir/public-negative.json" >/dev/null 2>&1; then
+      echo "POLYFIN_SECURITY_TIER_TEST=FAIL public-tunnel negative accepted: $expr" >&2
+      exit 1
+    fi
+  done
+  echo "POLYFIN_SECURITY_TIER_TEST=PASS T2 residual/critical bounded; active/expired/external/privilege/strict negatives rejected; public-tunnel positive and ${#public_negatives[@]} negatives"
   exit 0
 fi
 
@@ -97,9 +126,61 @@ if [[ "$admission_mode" == "risk-accepted" ]]; then
     exit 1
   }
 
+  # Two perimeters only. Private (default): no public exposure, no external
+  # route. public-tunnel-app-auth: an explicit owner decision to serve exactly
+  # tv.smadja.dev through the Cloudflare Tunnel with application auth; T2 only,
+  # bounded to publicDecision.maxDays (<= 7) after the decision, and no finding
+  # may still claim a private-perimeter control.
+  perimeter_mode="$(jq -r '.perimeter.mode // "private"' "$policy")"
+  case "$perimeter_mode" in
+    private)
+      jq -e '.perimeter.publicExposure == false and .perimeter.externalRoute == false' "$policy" >/dev/null || {
+        echo 'POLYFIN_ADMISSION=FAIL private perimeter declares public exposure or an external route' >&2
+        exit 1
+      }
+      ;;
+    public-tunnel-app-auth)
+      [[ "$tier" == "T2" ]] || {
+        echo "POLYFIN_ADMISSION=FAIL public-tunnel-app-auth requires T2, got $tier" >&2
+        exit 1
+      }
+      jq -e '
+        .perimeter.publicExposure == true and
+        .perimeter.externalRoute == true and
+        .perimeter.hostname == "tv.smadja.dev" and
+        .perimeter.cloudflareAccess == false and
+        .perimeter.publicDecision.decidedBy == "owner" and
+        (.perimeter.publicDecision.quote | type == "string" and length > 0) and
+        (.perimeter.publicDecision.maxDays | type == "number" and . >= 1 and . <= 7) and
+        (.perimeter.allowedRoutes | type == "array" and length >= 1) and
+        ([.perimeter.allowedRoutes[] | select(split("|")[1] != "tv.smadja.dev" and (split("|")[2] | split(",") | index("external")))] | length == 0)
+      ' "$policy" >/dev/null || {
+        echo 'POLYFIN_ADMISSION=FAIL public-tunnel-app-auth perimeter is not bounded (hostname, owner decision, maxDays <= 7, allowedRoutes)' >&2
+        exit 1
+      }
+      decided="$(jq -er '.perimeter.publicDecision.decidedAt' "$policy")"
+      max_days="$(jq -er '.perimeter.publicDecision.maxDays' "$policy")"
+      decided_epoch="$(to_epoch "$decided")" || {
+        echo "POLYFIN_ADMISSION=FAIL invalid publicDecision.decidedAt: $decided" >&2
+        exit 1
+      }
+      (( expiry_epoch <= decided_epoch + (max_days + 1) * 86400 )) || {
+        echo "POLYFIN_ADMISSION=FAIL public exposure expiry $expires exceeds decision $decided + ${max_days}d" >&2
+        exit 1
+      }
+      stale="$(jq -r '[(.riskRegister[]?, .acceptedFindings[]?, .t2ResidualFindings[]?) | select(any(.controls[]?; test("Private LAN/VPN|No public route|No world:443|Cilium egress allowlist|Internal Gateway only"))) | (.id // "unidentified")] | join(",")' "$policy")"
+      [[ -z "$stale" ]] || {
+        echo "POLYFIN_ADMISSION=FAIL findings still claim private-perimeter controls under public exposure: $stale" >&2
+        exit 1
+      }
+      ;;
+    *)
+      echo "POLYFIN_ADMISSION=FAIL unknown perimeter.mode $perimeter_mode" >&2
+      exit 1
+      ;;
+  esac
+
   jq -e '
-    .perimeter.publicExposure == false and
-    .perimeter.externalRoute == false and
     .perimeter.networkPolicyMaintained == true and
     .perimeter.credentialsIsolated == true and
     .workload.nonRoot == true and
