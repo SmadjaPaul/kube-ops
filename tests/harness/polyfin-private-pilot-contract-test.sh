@@ -19,10 +19,6 @@ eq() {
   got="${values%%$'\n'*}"
   [[ "$got" == "$3" ]] || { echo "POLYFIN_STATIC=FAIL $2 $1 got=$got want=$3" >&2; exit 1; }
 }
-if grep -Eq '^[[:space:]]*-[[:space:]]+http-route\.yaml[[:space:]]*$' "$root/kustomization.yaml"; then
-  echo 'POLYFIN_STATIC=FAIL historical Polyfin http-route.yaml must stay out of the kustomization' >&2
-  exit 1
-fi
 jq -e '.perimeter.hostname == null and .perimeter.routeStatus == "disabled"' \
   .github/polyfin/private-pilot-admission.json >/dev/null
 eq '.spec.template.spec.automountServiceAccountToken' "$root/deployment.yaml" false
@@ -83,8 +79,15 @@ eq '.spec.template.spec.containers[0].image' "$root/deployment.yaml" 'ghcr.io/mo
 [[ "$(jq '[.acceptedFindings[] | select(.id == "CVE-2026-6653")] | length' .github/polyfin/private-pilot-admission.json)" == '1' ]] || {
   echo 'POLYFIN_STATIC=FAIL CRITICAL CVE-2026-6653 must remain separate' >&2; exit 1
 }
-if grep -Eq '^[[:space:]]*-[[:space:]]+name:[[:space:]]+external[[:space:]]*$' "$root/http-route.yaml"; then
-  echo 'POLYFIN_STATIC=FAIL Polyfin route must not attach to the external Gateway' >&2
+rendered_manifest="${POLYFIN_RENDERED_MANIFEST:-}"
+if [[ -z "$rendered_manifest" ]]; then
+  rendered_manifest="$(mktemp /tmp/polyfin-rendered.XXXXXX)"
+  trap 'rm -f "$tmpfindings" "$rendered_manifest"' EXIT
+  kustomize build "$root" > "$rendered_manifest"
+fi
+route_names="$(yq -r 'select(.kind == "HTTPRoute") | .metadata.name' "$rendered_manifest")"
+if [[ -n "$route_names" ]]; then
+  echo "POLYFIN_STATIC=FAIL admission says route disabled but rendered HTTPRoute exists: ${route_names//$'\n'/,}" >&2
   exit 1
 fi
 if grep -Eq '^[[:space:]]*toEntities:|^[[:space:]]*matchPattern:|^[[:space:]]*toCIDR:|0\.0\.0\.0/0|^[[:space:]]*-[[:space:]]+world' "$root/networkpolicy.yaml"; then
