@@ -18,6 +18,8 @@ resources:
   - backstage-oidc-externalsecret.yaml
   # PRD-52 : clients OIDC La Suite Docs et Drive (secrets generes dans le cluster, PRD-155).
   - lasuite-oidc-externalsecret.yaml
+  # PRD-151 : client OIDC Miniflux (secret genere dans le cluster).
+  - miniflux-oidc-externalsecret.yaml
   # LibreChat activation PR: this reference is intentionally present only on
   # the Draft activation branch until APP_LIBRECHAT_OIDC_CLIENT_SECRET exists.
   - librechat-oidc-externalsecret.dormant.yaml
