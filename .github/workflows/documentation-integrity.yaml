@@ -74,7 +74,7 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         if: steps.classify.outputs.documentation_relevant == 'true'
         with:
-          node-version: '26.13.1'
+          node-version-file: .nvmrc
 
       - name: Run repository documentation integrity checks
         if: steps.classify.outputs.documentation_relevant == 'true'
