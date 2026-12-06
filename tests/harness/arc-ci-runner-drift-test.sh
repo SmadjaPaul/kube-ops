@@ -286,7 +286,7 @@ repo_versions = {
 assert repo_versions <= image_versions, sorted(repo_versions - image_versions)
 print(f"IMAGE_LOCK_COVERAGE=PASS kube_ops={len(repo_versions)} image={len(image_versions)}")
 node_versions = [item["version"] for item in lock["tools"]["node"]]
-assert node_versions == ["26.13.1"], node_versions
+assert node_versions == ["26.14.0"], node_versions
 assert (root / ".nvmrc").read_text().strip() == node_versions[0]
 
 arc_node_jobs = (
