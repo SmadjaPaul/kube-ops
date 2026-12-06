@@ -130,9 +130,58 @@ for forbidden in ('serviceAccountToken', 'caData', 'skipTLSVerify: true', 'passw
     check(forbidden not in serialized, f'ops-views: credential ou contournement present: {forbidden}')
 check('intelligent-assistant' not in serialized, 'ops-views: Intelligent Assistant reference')
 check('orchestrator' not in serialized, 'ops-views: Orchestrator reference')
+
+# 5b. Futur overlay lecture seule : préparé, inerte, permissions Kubernetes explicites.
+readonly_dir = os.path.join(FIX, 'readonly-integrations')
+readonly_overlay = load(os.path.join(readonly_dir, 'values-overlay.yaml'))[0] or {}
+readonly_rbac = load(os.path.join(readonly_dir, 'kubernetes-rbac.yaml'))
+check(not readonly_overlay.get('dynamicPlugins'), 'readonly-integrations: aucun plugin ne doit être activable par l overlay')
+ro_app = readonly_overlay.get('appConfig', {})
+check(ro_app.get('kubernetes', {}).get('clusterLocatorMethods', [{}])[0].get('clusters') == [], 'readonly-integrations: cluster Kubernetes déclaré')
+check(ro_app.get('argocd', {}).get('appLocatorMethods', [{}])[0].get('instances') == [], 'readonly-integrations: instance Argo CD déclarée')
+check('topology' not in readonly_overlay, 'readonly-integrations: aucune clé Topology hors schema du chart')
+verbs = {'get', 'list', 'watch'}
+allowed_groups = {'', 'apps', 'batch', 'autoscaling', 'networking.k8s.io', 'metrics.k8s.io'}
+expected_rules = {
+    ('', ('limitranges', 'pods', 'resourcequotas', 'services'), ('get', 'list', 'watch')),
+    ('', ('pods/log',), ('get',)),
+    ('apps', ('daemonsets', 'deployments', 'replicasets', 'statefulsets'), ('get', 'list', 'watch')),
+    ('batch', ('cronjobs', 'jobs'), ('get', 'list', 'watch')),
+    ('autoscaling', ('horizontalpodautoscalers',), ('get', 'list', 'watch')),
+    ('networking.k8s.io', ('ingresses',), ('get', 'list', 'watch')),
+    ('metrics.k8s.io', ('pods',), ('get', 'list')),
+}
+actual_rules = set()
+check(len(readonly_rbac) == 1, 'readonly-integrations: une seule ressource RBAC fixture attendue')
+for doc in readonly_rbac:
+    if not doc: continue
+    check(doc.get('kind') == 'Role', f"readonly-integrations: Role namespace attendu: {doc.get('kind')}")
+    check(doc.get('metadata', {}).get('namespace') == 'rhdh-poc', 'readonly-integrations: namespace RBAC inattendu')
+    check(doc.get('metadata', {}).get('name') == 'rhdh-kubernetes-readonly', 'readonly-integrations: nom RBAC inattendu')
+    for rule in doc.get('rules', []):
+        groups = tuple(sorted(rule.get('apiGroups', [])))
+        resources = tuple(sorted(rule.get('resources', [])))
+        rule_verbs = tuple(sorted(rule.get('verbs', [])))
+        if len(groups) == 1:
+            actual_rules.add((groups[0], resources, rule_verbs))
+        check(set(rule.get('verbs', [])) <= verbs, f"readonly-integrations: verb Kubernetes non lecture seule: {rule.get('verbs')}")
+        check(set(rule.get('apiGroups', [])) <= allowed_groups, f"readonly-integrations: apiGroup trop large: {rule.get('apiGroups')}")
+        check('*' not in rule.get('resources', []) and '*' not in rule.get('resourceNames', []), 'readonly-integrations: wildcard RBAC interdit')
+        check('secrets' not in rule.get('resources', []), 'readonly-integrations: accès aux Secrets interdit')
+        check('configmaps' not in rule.get('resources', []), 'readonly-integrations: accès aux ConfigMaps interdit')
+    check(bool(doc.get('rules')), 'readonly-integrations: règles RBAC absentes')
+check(actual_rules == expected_rules, f'readonly-integrations: règles différentes du périmètre revu: {actual_rules}')
+actions = ro_app.get('backend', {}).get('actions', {}).get('pluginSources', [])
+check('backstage-community-argocd' not in actions, 'readonly-integrations: actions Argo CD exposées via MCP')
+ro_serialized = yaml.safe_dump(readonly_overlay) + yaml.safe_dump(readonly_rbac)
+for forbidden in ('serviceAccountToken', 'caData', 'skipTLSVerify: true', 'password:', 'token:'):
+    check(forbidden not in ro_serialized, f'readonly-integrations: credential/config dangereuse: {forbidden}')
 live = load(LIVE)[0] or {}
 check(live.get('intelligentAssistant', {}).get('enabled') is False, 'live: Intelligent Assistant actif')
 live_plugins = {p['package']: p for p in live.get('dynamicPlugins', {}).get('plugins', [])}
+topology_package = 'oci://quay.io/rhdh/backstage-community-plugin-topology@' + pinned.get('quay.io/rhdh/backstage-community-plugin-topology', {}).get('digest', '')
+check(bool(pinned.get('quay.io/rhdh/backstage-community-plugin-topology', {}).get('digest')), 'live: Topology digest absent de l index pinne')
+check(live_plugins.get(topology_package, {}).get('enabled') is not True, 'live: Topology ne doit pas être activé')
 scorecard_pkgs = {
     'quay.io/rhdh/red-hat-developer-hub-backstage-plugin-scorecard': 'sha256:51c58070557a1391ab7471a142eedbbad0db485030b296c21221c9985ee1ef99',
     'quay.io/rhdh/red-hat-developer-hub-backstage-plugin-scorecard-backend': 'sha256:2803980ce5d2f5aeeeff9af2f829f3ba521cb242d428e713a2448854d6a435d0',

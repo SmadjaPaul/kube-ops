@@ -60,29 +60,41 @@ effectif. La configuration et le rendu offline sont testables dans cette PR ; r�
 runtime **NOT_PROVEN** jusqu'à vérification dans le portail. Les indicateurs backup et GitOps
 restent inactifs tant que les droits runtime associés ne sont pas validés.
 
-## Vues operationnelles : lecture seule
+## Vues opérationnelles : préparation en lecture seule
 
-Kubernetes (Production) et Argo CD (overlay communautaire, deja actifs) sont en lecture seule ;
-Topology (Production) est un candidat frontend qui consomme ces donnees. Aucun cluster ni
-instance Argo CD declare (`clusters: []`, `instances: []`) : aucun identifiant reel. Droits
-minimum, en lecture seule par le compte de service du portail :
+Les plugins Kubernetes et Argo CD sont installés mais aucune cible n'est déclarée
+(`clusters: []`, `instances: []`). Topology reste désactivé. Cela ne qualifie pas encore un accès
+runtime, et le backend Kubernetes utilise les permissions du compte de service du portail pour
+tous ses utilisateurs : ne pas ajouter de credentials ou de binding avant la qualification des
+restrictions d'identité.
 
-```yaml
-rules:
-  - {apiGroups: ['*'], resources: [pods, pods/log, configmaps, services, deployments, replicasets, horizontalpodautoscalers, ingresses, statefulsets, limitranges, resourcequotas, daemonsets], verbs: [get, list, watch]}
-  - {apiGroups: [batch], resources: [jobs, cronjobs], verbs: [get, list, watch]}
-  - {apiGroups: [metrics.k8s.io], resources: [pods], verbs: [get, list]}
-```
+Le contrat PLT-743 prépare une fixture **inactive** dans
+`tests/fixtures/rhdh-plugins/readonly-integrations/`. Le Role est limité au namespace de la fixture,
+énumère les API groups et ressources nécessaires, et n'accorde que `get`, `list`, `watch` (metrics
+`get`, `list`). Secrets, ConfigMaps, wildcard, binding, token et instance ne sont pas inclus. Le
+périmètre devra être choisi et revu pour le namespace pilote avant toute activation.
 
-Association des entites (hors de cette PR) : `backstage.io/kubernetes-id`,
-`backstage.io/kubernetes-namespace`, `backstage.io/kubernetes-label-selector` ; `argocd/app-name`,
-`argocd/project-name`, `argocd/app-namespace`, `argocd/app-selector`, `argocd/instance-name`.
+Argo CD doit utiliser un compte de lecture dédié. Le rôle intégré `role:readonly` est un point de
+départ, à réduire aux projets nécessaires si possible ; aucun jeton n'est stocké dans les valeurs.
+Le plugin Argo CD enregistre aussi une action `create-resources` : ne pas exposer ses actions par
+`backend.actions.pluginSources`. `find-applications` et `get-application` sont les actions de
+lecture. Topology consomme les entités Kubernetes et reste éteint jusqu'à qualification.
+
+Après validation de l'identité et du périmètre, l'association des entités pourra employer
+`backstage.io/kubernetes-id`, `backstage.io/kubernetes-namespace`,
+`backstage.io/kubernetes-label-selector` ; `argocd/app-name`, `argocd/project-name`,
+`argocd/app-namespace`, `argocd/app-selector`, `argocd/instance-name`.
+
+Références amont : [configuration Kubernetes Backstage](https://backstage.io/docs/features/kubernetes/configuration/),
+[authentification Kubernetes Backstage](https://backstage.io/docs/features/kubernetes/authentication/),
+[RBAC Argo CD](https://argo-cd.readthedocs.io/en/stable/operator-manual/rbac/),
+[backend Argo CD communautaire](https://github.com/backstage/community-plugins/blob/main/workspaces/argocd/plugins/argocd-backend/README.md).
 
 ## Ordre d'activation, rollback, budget, stockage
 
-1. Vues operationnelles : activer Topology, declarer le `ClusterRole` lecture seule, poser les
-   annotations sur une entite pilote. Preuve : RUNTIME (pods et EndpointSlice du portail via
-   `scripts/kubectl-ro.sh`, logs du backend sans erreur de plugin).
+1. Vues opérationnelles : après la qualification de l’identité, choisir le namespace pilote,
+   appliquer un Role/RoleBinding minimal et un compte Argo CD dédié, puis seulement activer
+   Topology et les entités pilotes. Preuve RUNTIME requise ; activation **NOT_PROVEN**.
 2. Scorecards : frontend, backend et module `filecheck` sont activés avec le seul contrôle `mise.lock`.
    Preuve : vérifier que les Components toolchain ont la métrique, que les autres restent unknown,
    et qu'aucune donnée runtime n'est extrapolée ; `just app-test rhdh-poc` reste la porte applicative.
