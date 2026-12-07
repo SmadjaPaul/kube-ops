@@ -40,6 +40,48 @@ the separate Factory. No custom image is built for each member.
   Provider retention/processing and tenant budgets must be verified before
   personal Gmail or wellness data enters prompts.
 
+## Inference isolation
+
+- Every personal tenant has its own Agentgateway API key, allowed-model list,
+  budget and usage identity. Factory credentials and model defaults are not
+  reused.
+- Hermes requests the stable `personal/default` capability. Agentgateway owns
+  the provider/model choice so changing it does not require a Hermes
+  reconfiguration. The initial mapping is MiniMax-M4 and remains unusable until
+  subscription rights and the runtime protocol are proven.
+- Hermes sends `OPENAI_API_KEY` only to its configured Agentgateway origin via
+  the v0.23.6 custom OpenAI-compatible provider. Keys stay in the tenant ESO
+  Secret; no key is in `config.yaml` or Git.
+- Provider fallback is empty. A 429, budget block, or upstream quota error is
+  surfaced to the user; no implicit PAYG or Factory model is selected.
+- `personal/private` is a future explicitly local-only capability. Its route
+  must fail closed if local inference is unavailable. The current agent does
+  not classify message sensitivity or claim local-only processing.
+- Inference policy is explicit by capability: `personal/default` allows the
+  currently approved remote provider; future remote capabilities must name
+  their approved providers; a local-only capability must have no remote route
+  or fallback. Alias names and tenant identity alone do not classify data.
+- The same policy applies to every model call, including embeddings, memory
+  indexing, summaries, context compression, traces and auxiliary models. These
+  paths must be disabled or routed through an explicitly approved capability
+  until their provider, retention and logging behavior is qualified. They may
+  not silently inherit a less restrictive remote default.
+- Prompts and personal data are not added to metrics or access logs; usage is
+  attributed by key, model alias and token counts.
+
+## First tenant rollout boundary
+
+- The Hermes route is attached only to `Gateway/internal`; the initial tenant
+  is not published through the public listener.
+- The route does not itself authenticate users. Hermes' Authentik OIDC client
+  and its application group bindings must deny an unrelated identity and allow
+  only the tenant owner (plus named breakglass administrators) before the
+  tenant is declared usable.
+- Persistence, dashboard access, scheduler recovery, real M4 inference,
+  long-context compression, tool calling and quota enforcement are reported
+  separately as runtime evidence; rendered Kubernetes resources are not proof
+  that those user paths work.
+
 ## E2E acceptance
 
 1. Two users sign in from GrapheneOS/Android and iPhone browser separately.

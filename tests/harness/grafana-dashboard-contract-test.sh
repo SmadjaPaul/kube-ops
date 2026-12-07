@@ -357,7 +357,7 @@ jq -e '
   ($exprs | any(test("\\* 0.15 / 1000000"))) and
   ($exprs | any(test("\\* 0.60 / 1000000"))) and
   ($exprs | any(test("\\* 0.015 / 1000000"))) and
-  ($exprs | any(test("text/strongest\\|MiniMax-M4"))) and
+  ($exprs | any(test("personal/default\\|text/strongest\\|MiniMax-M4"))) and
   ($exprs | any(test("\\* 0.80 / 1000000"))) and
   ($exprs | any(test("\\* 3.10 / 1000000"))) and
   ($exprs | any(test("\\* 0.05 / 1000000")))
@@ -378,7 +378,7 @@ jq -e '
   ($exprs | all(test("\\* 0.15 / 1000000"))) and
   ($exprs | all(test("\\* 0.60 / 1000000"))) and
   ($exprs | all(test("\\* 0.015 / 1000000"))) and
-  ($exprs | all(test("text/strongest\\|MiniMax-M4"))) and
+  ($exprs | all(test("personal/default\\|text/strongest\\|MiniMax-M4"))) and
   ($exprs | all(test("\\* 0.80 / 1000000"))) and
   ($exprs | all(test("\\* 3.10 / 1000000"))) and
   ($exprs | all(test("\\* 0.05 / 1000000")))

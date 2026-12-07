@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Fail-closed GitOps tenant registry; no PII or credentials in the repository.
 
-Staged only: operator approval, per-tenant Authentik app binding and Doppler key
-are required before the generated ApplicationSet is admitted to Argo CD.
+Staged only: operator approval, per-tenant Authentik application binding and a
+tenant-specific Agentgateway key exposed through External Secrets are required
+before the generated ApplicationSet is admitted to Argo CD.
 """
 import argparse
 import json
@@ -17,23 +18,19 @@ ID = re.compile(r"^t-[a-z0-9]{4,18}$")
 MAX_TENANTS = 30
 
 
-def secret_key(tenant_id: str) -> str:
-    return "APP_HERMES_" + tenant_id.upper().replace("-", "_") + "_LLM_KEY"
-
-
 def load_registry():
     rows = json.loads(REGISTRY.read_text())
     if not isinstance(rows, list) or len(rows) > MAX_TENANTS:
         raise ValueError("Tenant list must contain 0 to 30 entries")
     seen = set()
     for row in rows:
-        if not isinstance(row, dict) or set(row) != {"id", "secret_key"}:
-            raise ValueError("Each tenant requires only id and secret_key; never store PII")
+        if not isinstance(row, dict) or set(row) != {"id"}:
+            raise ValueError("Each tenant requires only an opaque id; never store PII or credentials")
         tenant_id = row["id"]
         if not isinstance(tenant_id, str) or not ID.fullmatch(tenant_id):
             raise ValueError("Tenant id must match t-[a-z0-9]{4,18}")
-        if tenant_id in seen or row["secret_key"] != secret_key(tenant_id):
-            raise ValueError("Duplicate tenant or incorrect secret reference")
+        if tenant_id in seen:
+            raise ValueError("Duplicate tenant")
         seen.add(tenant_id)
     if [r["id"] for r in rows] != sorted(seen):
         raise ValueError("Registry must be deterministically sorted")
@@ -61,7 +58,7 @@ def main():
             parser.error("Tenant already registered")
         if len(rows) >= MAX_TENANTS:
             parser.error("30 tenant cap reached")
-        rows.append({"id": args.tenant_id, "secret_key": secret_key(args.tenant_id)})
+        rows.append({"id": args.tenant_id})
         rows.sort(key=lambda r: r["id"])
         REGISTRY.write_text(json.dumps(rows, indent=2) + "\n")
     output = rendered(rows)

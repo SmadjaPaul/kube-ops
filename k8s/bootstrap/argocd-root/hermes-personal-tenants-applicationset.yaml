@@ -19,7 +19,11 @@
     "generators": [
       {
         "list": {
-          "elements": []
+          "elements": [
+            {
+              "id": "t-6e91c2a8"
+            }
+          ]
         }
       }
     ],
@@ -60,10 +64,13 @@
               "config": {
                 "values": {
                   "model": {
-                    "default": "factory/fast",
+                    "default": "personal/default",
                     "provider": "custom",
-                    "base_url": "http://agentgateway.agentgateway.svc.cluster.local:4000/v1"
+                    "base_url": "http://agentgateway.agentgateway.svc.cluster.local:4000/v1",
+                    "key_env": "OPENAI_API_KEY",
+                    "api_mode": "chat_completions"
                   },
+                  "fallback_providers": [],
                   "agent": {
                     "max_turns": 45,
                     "disabled_toolsets": [
@@ -99,7 +106,7 @@
                 "refreshInterval": "1h",
                 "secretStoreRef": {
                   "kind": "ClusterSecretStore",
-                  "name": "doppler-cluster"
+                  "name": "k8s-agentgateway"
                 },
                 "target": {
                   "name": "hermes-runtime",
@@ -113,7 +120,7 @@
                   {
                     "secretKey": "OPENAI_API_KEY",
                     "remoteRef": {
-                      "key": "{{ .secret_key }}"
+                      "key": "llm-hermes-t-6e91c2a8"
                     }
                   }
                 ]
@@ -151,7 +158,11 @@
                 "size": "5Gi",
                 "storageClass": "longhorn-bulk",
                 "accessMode": "ReadWriteOnce",
-                "mountPath": "/opt/data"
+                "mountPath": "/opt/data",
+                "existingClaim": "hermes-data"
+              },
+              "podAnnotations": {
+                "backup.velero.io/backup-volumes": "data"
               },
               "serviceAccount": {
                 "create": true,
@@ -193,6 +204,29 @@
                 }
               },
               "extraObjects": [
+                {
+                  "apiVersion": "v1",
+                  "kind": "PersistentVolumeClaim",
+                  "metadata": {
+                    "name": "hermes-data",
+                    "labels": {
+                      "app.kubernetes.io/part-of": "personal-platform",
+                      "recurring-job.longhorn.io/source": "enabled",
+                      "recurring-job.longhorn.io/persistent-offsite-backup": "enabled"
+                    }
+                  },
+                  "spec": {
+                    "accessModes": [
+                      "ReadWriteOnce"
+                    ],
+                    "storageClassName": "longhorn-bulk",
+                    "resources": {
+                      "requests": {
+                        "storage": "5Gi"
+                      }
+                    }
+                  }
+                },
                 {
                   "apiVersion": "cilium.io/v2",
                   "kind": "CiliumNetworkPolicy",
@@ -255,6 +289,23 @@
                         ]
                       },
                       {
+                        "toFQDNs": [
+                          {
+                            "matchName": "auth.smadja.dev"
+                          }
+                        ],
+                        "toPorts": [
+                          {
+                            "ports": [
+                              {
+                                "port": "443",
+                                "protocol": "TCP"
+                              }
+                            ]
+                          }
+                        ]
+                      },
+                      {
                         "toEndpoints": [
                           {
                             "matchLabels": {
@@ -273,21 +324,41 @@
                             ]
                           }
                         ]
-                      },
+                      }
+                    ]
+                  }
+                },
+                {
+                  "apiVersion": "gateway.networking.k8s.io/v1",
+                  "kind": "HTTPRoute",
+                  "metadata": {
+                    "name": "hermes"
+                  },
+                  "spec": {
+                    "parentRefs": [
                       {
-                        "toFQDNs": [
+                        "name": "internal",
+                        "namespace": "gateway",
+                        "sectionName": "https-subdomains"
+                      }
+                    ],
+                    "hostnames": [
+                      "hermes-{{ .id }}.smadja.dev"
+                    ],
+                    "rules": [
+                      {
+                        "matches": [
                           {
-                            "matchName": "auth.smadja.dev"
+                            "path": {
+                              "type": "PathPrefix",
+                              "value": "/"
+                            }
                           }
                         ],
-                        "toPorts": [
+                        "backendRefs": [
                           {
-                            "ports": [
-                              {
-                                "port": "443",
-                                "protocol": "TCP"
-                              }
-                            ]
+                            "name": "hermes",
+                            "port": 9119
                           }
                         ]
                       }
@@ -305,6 +376,66 @@
                 "--port",
                 "9119",
                 "--no-open"
+              ],
+              "extraContainers": [
+                {
+                  "name": "hermes-gateway",
+                  "image": "nousresearch/hermes-agent:v0.23.6@sha256:0baca7f8fc79c3cac0b06d3537e8d2e98b5ee1283f2d7d73a763d42cabfa579b",
+                  "imagePullPolicy": "IfNotPresent",
+                  "args": [
+                    "gateway",
+                    "run"
+                  ],
+                  "env": [
+                    {
+                      "name": "HERMES_HOME",
+                      "value": "/opt/data"
+                    },
+                    {
+                      "name": "HOME",
+                      "value": "/opt/data/home"
+                    }
+                  ],
+                  "envFrom": [
+                    {
+                      "secretRef": {
+                        "name": "hermes-runtime"
+                      }
+                    }
+                  ],
+                  "resources": {
+                    "requests": {
+                      "cpu": "100m",
+                      "memory": "256Mi"
+                    },
+                    "limits": {
+                      "cpu": "1000m",
+                      "memory": "1Gi"
+                    }
+                  },
+                  "securityContext": {
+                    "allowPrivilegeEscalation": false,
+                    "readOnlyRootFilesystem": true,
+                    "capabilities": {
+                      "drop": [
+                        "ALL"
+                      ]
+                    },
+                    "seccompProfile": {
+                      "type": "RuntimeDefault"
+                    }
+                  },
+                  "volumeMounts": [
+                    {
+                      "name": "data",
+                      "mountPath": "/opt/data"
+                    },
+                    {
+                      "name": "tmp",
+                      "mountPath": "/tmp"
+                    }
+                  ]
+                }
               ],
               "probes": {
                 "startup": {
