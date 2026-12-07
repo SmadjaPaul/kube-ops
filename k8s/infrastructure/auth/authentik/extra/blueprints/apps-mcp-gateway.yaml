@@ -15,6 +15,17 @@ entries:
     attrs:
       name: hermes-personal-t-6e91c2a8-owner
       is_superuser: false
+  # The system blueprint that ships offline_access fails here (oauth-scopes.yaml already owns
+  # the default mapping names), so declare it. Without it there is no refresh token. The name
+  # is ours on purpose: it cannot collide if the system blueprint is repaired later.
+  - id: mcp_offline_access_scope
+    model: authentik_providers_oauth2.scopemapping
+    identifiers: {name: "MCP gateway: offline_access"}
+    attrs:
+      name: "MCP gateway: offline_access"
+      scope_name: offline_access
+      description: Keep the agent signed in without a new interaction
+      expression: return {}
   - id: mcp_paul_claude_code_provider
     model: authentik_providers_oauth2.oauth2provider
     identifiers: {name: k8s.smadja.dev/mcp/paul-claude-code}
@@ -34,7 +45,7 @@ entries:
       refresh_token_validity: days=30
       property_mappings:
         - !Find [authentik_providers_oauth2.scopemapping, [scope_name, "openid"]]
-        - !Find [authentik_providers_oauth2.scopemapping, [scope_name, "offline_access"]]
+        - !KeyOf mcp_offline_access_scope
   - id: mcp_paul_claude_code_application
     model: authentik_core.application
     identifiers: {slug: mcp-paul-claude-code}
@@ -63,7 +74,7 @@ entries:
       refresh_token_validity: days=30
       property_mappings:
         - !Find [authentik_providers_oauth2.scopemapping, [scope_name, "openid"]]
-        - !Find [authentik_providers_oauth2.scopemapping, [scope_name, "offline_access"]]
+        - !KeyOf mcp_offline_access_scope
   - id: mcp_paul_hermes_application
     model: authentik_core.application
     identifiers: {slug: mcp-paul-hermes}
