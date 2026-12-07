@@ -113,7 +113,10 @@
                 "data": [
                   {
                     "secretKey": "OPENAI_API_KEY",
-                    "remoteRef": {"key": "llm-hermes-t-6e91c2a8"}
+                    "remoteRef": {
+                      "key": "{{ .agentgatewaySecretName }}",
+                      "property": "{{ .agentgatewaySecretProperty }}"
+                    }
                   }
                 ]
               },

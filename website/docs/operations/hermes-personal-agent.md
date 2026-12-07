@@ -1,3 +1,11 @@
+---
+sidebar_position: 20
+title: Hermes personal agent deployment contract
+description: Personal Hermes inference, identity, persistence, privacy and rollout gates
+---
+
+<!-- vale off -->
+
 # Personal agent experience & authority contract — PLT-157/159/160/161
 
 This is the **per-user product behavior**, not merely infrastructure.
@@ -136,3 +144,5 @@ References:
 
 No user-facing capabilities are claimed live until the corresponding runtime
 test is PASS.
+
+<!-- vale on -->

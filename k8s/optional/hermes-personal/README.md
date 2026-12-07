@@ -4,6 +4,8 @@
 ApplicationSet. Opaque tenant `t-6e91c2a8` is prepared in Git; it becomes a running user agent only
 after the isolated Agentgateway key, Authentik policy and Argo reconciliation are verified.
 
+See the [canonical personal-agent contract](../../../website/docs/operations/hermes-personal-agent.md).
+
 This is an **unofficial community Helm chart** at fixed Git commit
 `e3b685d4d0288668a37216435742cd0a659ebc6c` in **direct deployment mode**.
 It is not an operator. Each generated Argo Application has one Helm release,

@@ -22,7 +22,9 @@
           "elements": [
             {
               "id": "t-6e91c2a8",
-              "dailyTokenBudget": 5000000
+              "dailyTokenBudget": 5000000,
+              "agentgatewaySecretName": "llm-hermes-t-6e91c2a8",
+              "agentgatewaySecretProperty": "HERMES_PERSONAL_T6E91C2A8_AGENTGATEWAY_KEY"
             }
           ]
         }
@@ -121,7 +123,8 @@
                   {
                     "secretKey": "OPENAI_API_KEY",
                     "remoteRef": {
-                      "key": "llm-hermes-t-6e91c2a8"
+                      "key": "{{ .agentgatewaySecretName }}",
+                      "property": "{{ .agentgatewaySecretProperty }}"
                     }
                   }
                 ]

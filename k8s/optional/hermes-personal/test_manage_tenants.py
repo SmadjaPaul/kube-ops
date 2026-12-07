@@ -64,8 +64,31 @@ class TenantContractTest(unittest.TestCase):
         self.assertNotIn("OPENAI_BASE_URL", values.get("env", {}))
         self.assertTrue(values["externalSecret"]["enabled"])
         self.assertEqual(values["externalSecret"]["secretStoreRef"]["name"], "k8s-agentgateway")
-        self.assertEqual(values["externalSecret"]["data"][0]["remoteRef"]["key"], "llm-hermes-t-6e91c2a8")
+        remote_ref = values["externalSecret"]["data"][0]["remoteRef"]
+        self.assertEqual(remote_ref["key"], "{{ .agentgatewaySecretName }}")
+        self.assertEqual(remote_ref["property"], "{{ .agentgatewaySecretProperty }}")
         self.assertEqual(config["fallback_providers"], [])
+
+    def test_application_set_uses_isolated_secret_name_and_property_per_tenant(self):
+        rows = [
+            {"id": "t-6e91c2a8", "dailyTokenBudget": 5000000},
+            {"id": "t-b1234", "dailyTokenBudget": 5000000},
+        ]
+        doc = json.loads(mod.rendered(rows))
+        elements = doc["spec"]["generators"][0]["list"]["elements"]
+        secrets = {
+            row["id"]: (row["agentgatewaySecretName"], row["agentgatewaySecretProperty"])
+            for row in elements
+        }
+        self.assertEqual(
+            secrets["t-6e91c2a8"],
+            ("llm-hermes-t-6e91c2a8", "HERMES_PERSONAL_T6E91C2A8_AGENTGATEWAY_KEY"),
+        )
+        self.assertEqual(
+            secrets["t-b1234"],
+            ("llm-hermes-t-b1234", "HERMES_PERSONAL_TB1234_AGENTGATEWAY_KEY"),
+        )
+        self.assertEqual(len(set(secrets.values())), len(rows))
 
     def test_tenant_budget_command_updates_registry_application_set_and_gateway(self):
         tenant = {"id": "t-6e91c2a8", "dailyTokenBudget": 5000000}

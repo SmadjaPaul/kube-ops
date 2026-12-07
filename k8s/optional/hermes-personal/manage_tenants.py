@@ -49,7 +49,15 @@ def load_registry():
 
 def rendered(rows):
     document = json.loads(TEMPLATE.read_text())
-    document["spec"]["generators"][0]["list"]["elements"] = rows
+    elements = []
+    for row in rows:
+        tenant_suffix = row["id"].upper().replace("-", "")
+        elements.append({
+            **row,
+            "agentgatewaySecretName": f"llm-hermes-{row['id']}",
+            "agentgatewaySecretProperty": f"HERMES_PERSONAL_{tenant_suffix}_AGENTGATEWAY_KEY",
+        })
+    document["spec"]["generators"][0]["list"]["elements"] = elements
     return json.dumps(document, ensure_ascii=False, indent=2) + "\n"
 
 
