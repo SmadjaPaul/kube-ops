@@ -119,11 +119,20 @@ Le bilan donne les compteurs (tâches, blocages, tickets clos sur preuve, ticket
 tickets revenus, causes récurrentes), le tableau des blocages par cause, puis la liste des blocages et
 des trois listes de tickets.
 
+Une tâche dont la PR est mergée n'est pas un blocage. Quand la liste atteint 200 tâches, le résumé dit
+que la période peut être incomplète.
+
+`attente humaine` : PR non mergée dont les seuls checks rouges sont `policy-check` ou `pr-scope-check`
+(même définition que `dispatch.sh`). Elle n'est jamais récurrente. L'API Optio ne donne pas le nom des
+checks : `--weekly` les lit sur GitHub, avec `TRIAGE_GITHUB_READ_TOKEN` s'il est défini, sinon sans jeton
+(dépôts publics seulement, 60 requêtes par heure). Une PR illisible reste `PR bloquée` et le résumé en
+donne le nombre.
+
 ### Les causes
 
 | Cause | Motifs lus dans le motif de la tâche |
 |---|---|
-| `quota` | `usage limit`, `429`, `rate limit`, `too many requests`, `quota` |
+| `quota` | `usage limit`, `weekly limit`, `429`, `rate limit`, `too many requests`, `quota` |
 | `budget de requêtes` | `error_max_turns`, `budget`, `request limit`, `request budget`, `turn limit` |
 | `pod en panne` | `Timed out waiting for pod`, `Pod needs recovery`, `Pod is recovering`, `pod`, `container`, `crash`, `oom`, `out of memory`, `evict`, `imagepullback`, `terminated` |
 | `outil absent` | `command not found`, `not installed`, `no such file`, `executable not found`, `unknown command` |
