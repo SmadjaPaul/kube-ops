@@ -100,11 +100,11 @@ done
 
 # --------------------------------------------------------------- refus inter-user
 [ "$(grep -c 'OIDC_CREATE_USER: "true"' "$apps")" = 2 ] || fail "OIDC_CREATE_USER : un compte local par personne, sur chaque application"
-grep -Fq '"document_access":{"enabled":false' "$apps" || fail "Docs : acces d'un tiers aux documents refuse"
-grep -Fq '"document_invitation":{"enabled":false' "$apps" || fail "Docs : invitation d'un tiers refusee"
-grep -Fq '"item_access":{"enabled":false' "$apps" || fail "Drive : acces d'un tiers aux items refuse"
-grep -Fq '"item_invitation":{"enabled":false' "$apps" || fail "Drive : invitation d'un tiers refusee"
-grep -Fq '"users":{"enabled":true,"actions":["get_me"]' "$apps" || fail "API users : get_me seul"
+grep -Fq '"document_access":{"enabled":False' "$apps" || fail "Docs : acces d'un tiers aux documents refuse"
+grep -Fq '"document_invitation":{"enabled":False' "$apps" || fail "Docs : invitation d'un tiers refusee"
+grep -Fq '"item_access":{"enabled":False' "$apps" || fail "Drive : acces d'un tiers aux items refuse"
+grep -Fq '"item_invitation":{"enabled":False' "$apps" || fail "Drive : invitation d'un tiers refusee"
+grep -Fq '"users":{"enabled":True,"actions":["get_me"]' "$apps" || fail "API users : get_me seul"
 grep -Fq 'INVITATION_VALIDITY_DURATION: "3600"' "$apps" || fail "invitation valable une heure"
 
 # ------------------------------------------------------- routes privees, admin

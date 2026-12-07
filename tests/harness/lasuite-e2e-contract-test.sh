@@ -67,6 +67,13 @@ long="$(yq ea -r 'select(.kind == "Application" and .metadata.name == "e2e-perso
 test -z "$long" || { echo "CronJob name too long: $long" >&2; exit 1; }
 test "$(yq ea -r 'select(.kind == "Application" and .metadata.name == "e2e-personal-drive") | .spec.source.helm.valuesObject.backend.cronjobs | length' "$rendered")" -eq 4
 
+# django-configurations lit un DictValue comme un litteral Python : `true` JSON bloque le demarrage.
+test "$(grep -c 'EXTERNAL_API: .*:True' "$rendered")" -eq 2
+if grep -En 'EXTERNAL_API: .*:(true|false)' "$rendered"; then
+  echo 'EXTERNAL_API is not a Python literal' >&2
+  exit 1
+fi
+
 # Medias : /media/ ne sort que par le proxy, et chaque lecture passe par media-auth du backend.
 media="$repo/k8s/optional/lasuite-e2e/media.yaml"
 test "$(grep -c 'name: e2e-lasuite-media' "$rendered")" -ge 3
