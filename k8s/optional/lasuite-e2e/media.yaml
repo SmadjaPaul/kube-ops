@@ -1,0 +1,153 @@
+# PRD-52 : lecture des medias prives, reprise de la configuration nginx amont
+# (docker/files/production/etc/nginx, Docs v6.0.4 et Drive v0.25.3). La Gateway Cilium
+# n'a pas d'auth externe : ce proxy demande l'autorisation au backend (media-auth),
+# puis lit R2 avec les seuls en-tetes signes que le backend renvoie. Le proxy ne
+# detient aucune cle S3 et le bucket reste prive.
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: lasuite-media, namespace: lasuite}
+data:
+  default.conf.template: |
+    resolver ${NGINX_LOCAL_RESOLVERS} valid=30s ipv6=off;
+    proxy_ssl_server_name on;
+    proxy_ssl_verify on;
+    proxy_ssl_verify_depth 3;
+    proxy_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;
+    server_tokens off;
+
+    server {
+      listen 8083 default_server;
+      location = /healthz { access_log off; return 200; }
+      location / { return 404; }
+    }
+
+    server {
+      listen 8083;
+      server_name docs-e2e.smadja.dev;
+
+      location /media/ {
+        auth_request /media-auth;
+        auth_request_set $authHeader $upstream_http_authorization;
+        auth_request_set $authDate $upstream_http_x_amz_date;
+        auth_request_set $authContentSha256 $upstream_http_x_amz_content_sha256;
+        proxy_set_header Authorization $authHeader;
+        proxy_set_header X-Amz-Date $authDate;
+        proxy_set_header X-Amz-Content-SHA256 $authContentSha256;
+        proxy_set_header Cookie "";
+        set $s3 ${DOCS_S3_ENDPOINT};
+        rewrite ^/media/(.*)$ /lasuite-e2e-docs-media/$1 break;
+        proxy_pass $s3;
+        add_header Content-Security-Policy "default-src 'none'" always;
+      }
+
+      location = /media-auth {
+        internal;
+        set $backend http://e2e-personal-docs-backend.e2e-lasuite.svc.cluster.local;
+        proxy_pass $backend/api/v1.0/documents/media-auth/;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Original-URL $request_uri;
+        proxy_set_header X-Original-Method $request_method;
+        proxy_pass_request_body off;
+        proxy_set_header Content-Length "";
+      }
+
+      location / { return 404; }
+    }
+
+    server {
+      listen 8083;
+      server_name drive-e2e.smadja.dev;
+
+      location /media/ {
+        auth_request /media-auth;
+        auth_request_set $authHeader $upstream_http_authorization;
+        auth_request_set $authDate $upstream_http_x_amz_date;
+        auth_request_set $authContentSha256 $upstream_http_x_amz_content_sha256;
+        proxy_set_header Authorization $authHeader;
+        proxy_set_header X-Amz-Date $authDate;
+        proxy_set_header X-Amz-Content-SHA256 $authContentSha256;
+        proxy_set_header Cookie "";
+        set $s3 ${DRIVE_S3_ENDPOINT};
+        rewrite ^/media/(.*)$ /lasuite-e2e-drive-media/$1 break;
+        proxy_pass $s3;
+        add_header Content-Security-Policy "default-src 'none'" always;
+        add_header Content-Disposition "attachment" always;
+      }
+
+      location /media/preview/ {
+        auth_request /media-auth;
+        auth_request_set $authHeader $upstream_http_authorization;
+        auth_request_set $authDate $upstream_http_x_amz_date;
+        auth_request_set $authContentSha256 $upstream_http_x_amz_content_sha256;
+        proxy_set_header Authorization $authHeader;
+        proxy_set_header X-Amz-Date $authDate;
+        proxy_set_header X-Amz-Content-SHA256 $authContentSha256;
+        proxy_set_header Cookie "";
+        set $s3 ${DRIVE_S3_ENDPOINT};
+        rewrite ^/media/preview/(.*)$ /lasuite-e2e-drive-media/$1 break;
+        proxy_pass $s3;
+        add_header Content-Security-Policy "default-src 'none'" always;
+      }
+
+      location = /media-auth {
+        internal;
+        set $backend http://e2e-personal-drive-backend.e2e-lasuite.svc.cluster.local;
+        proxy_pass $backend/api/v1.0/items/media-auth/;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Original-URL $request_uri;
+        proxy_set_header X-Original-Method $request_method;
+        proxy_pass_request_body off;
+        proxy_set_header Content-Length "";
+      }
+
+      location / { return 404; }
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: lasuite-media, namespace: lasuite}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app.kubernetes.io/name: lasuite-media}}
+  template:
+    metadata: {labels: {app.kubernetes.io/name: lasuite-media}}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+        runAsGroup: 101
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: nginx
+          image: nginxinc/nginx-unprivileged:1.31.7-alpine@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e
+          env:
+            - {name: NGINX_ENTRYPOINT_LOCAL_RESOLVERS, value: "1"}
+            - {name: NGINX_ENVSUBST_FILTER, value: "^(DOCS_|DRIVE_|NGINX_LOCAL_)"}
+            - name: DOCS_S3_ENDPOINT
+              valueFrom: {secretKeyRef: {name: e2e-lasuite-docs-runtime, key: AWS_S3_ENDPOINT_URL}}
+            - name: DRIVE_S3_ENDPOINT
+              valueFrom: {secretKeyRef: {name: e2e-lasuite-drive-runtime, key: AWS_S3_ENDPOINT_URL}}
+          ports: [{name: http, containerPort: 8083}]
+          readinessProbe: {httpGet: {path: /healthz, port: http}}
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {cpu: 200m, memory: 128Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: templates, mountPath: /etc/nginx/templates, readOnly: true}
+      volumes:
+        - name: templates
+          configMap: {name: lasuite-media}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: lasuite-media, namespace: lasuite}
+spec:
+  selector: {app.kubernetes.io/name: lasuite-media}
+  ports: [{name: http, port: 8083, targetPort: http}]

@@ -52,6 +52,17 @@ if rg -n 'fromEntities:' "$rendered"; then
   exit 1
 fi
 
+# Medias : /media/ ne sort que par le proxy, et chaque lecture passe par media-auth du backend.
+media="$repo/k8s/optional/lasuite-e2e/media.yaml"
+test "$(grep -c 'name: e2e-lasuite-media' "$rendered")" -ge 3
+test "$(grep -c 'value: /media/$' "$rendered")" -eq 2
+test "$(grep -c '^      location /media/' "$media")" -eq 3
+test "$(grep -c '^        auth_request /media-auth;' "$media")" -eq 3
+if rg -n 'AWS_(S3_)?(SECRET_)?ACCESS_KEY' "$media"; then
+  echo 'the media proxy must not hold any S3 credential' >&2
+  exit 1
+fi
+
 grep -Fq 'tests/harness/lasuite-e2e-contract-test.sh' "$repo/scripts/check-bash-tests-ci.list"
 auth_extra="$repo/k8s/infrastructure/auth/authentik/extra/kustomization.yml"
 auth_values="$repo/k8s/infrastructure/auth/authentik/values.yaml"
