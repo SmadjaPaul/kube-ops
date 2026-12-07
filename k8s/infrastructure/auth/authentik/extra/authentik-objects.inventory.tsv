@@ -14,6 +14,7 @@ application	factory
 application	fleet
 application	frigate
 application	grafana
+application	hermes-t-6e91c2a8
 application	home-assistant
 application	immich
 application	invoice-ninja
@@ -83,6 +84,7 @@ provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/media/aiostrea
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/media/bookorbit
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/media/polyfin
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/personal-ai/librechat
+provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/personal/hermes-t-6e91c2a8
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/personal/rustical
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/personal/sparkyfitness
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/platform/optio
