@@ -41,10 +41,11 @@ export function decide({ repo, pr, head, slug, pull, mergeBase, record, taskId, 
   return code === null ? { conclusion: "success", reason: "pass" } : refuse(code);
 }
 
+const LOCATION = /^(blocking|major|minor|info) [\w./@+-]+(:\d+)?$/;
 // Motif d'un refus : valeurs déjà validées par checkVerdictRecord et emplacements filtrés par l'adaptateur.
 const explain = (record, locations) => [
   `verdict=${record.verdict} blocking=${record.blocking} escalation=${record.escalation_reason ?? "none"}`,
-  ...locations.map((location) => `- \`${location.split("`").join("")}\``),
+  ...locations.filter((location) => LOCATION.test(location)).map((location) => `- \`${location}\``),
 ].join("\n");
 
 export async function publish({ appId, token, fetchImpl = fetch, locations = [], ...input }) {

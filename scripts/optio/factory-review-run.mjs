@@ -21,6 +21,8 @@ import { fileURLToPath } from "node:url";
 import { checkVerdictRecord } from "./review-verdict-check.mjs";
 
 const SHA = /^[0-9a-f]{40}$/;
+// Un nom de fichier vient de la PR : saut de ligne ou accent grave sortiraient du code Markdown du check.
+const SAFE_PATH = /^[\w./@+-]+$/;
 const PREFIX = "FACTORY_REVIEW_VERDICT=";
 const PROMPT = [
   "Review the pull request whose diff is in pr.diff. The files trusted-AGENTS.md and trusted-CLAUDE.md come from",
@@ -63,11 +65,11 @@ export function failureDetail(error, stdout, stderr) {
 }
 
 // Jetons mesurés : somme des événements `message_end` du harnais (aucun contenu n'est lu).
-function tokens(stdout) {
+export function tokens(stdout) {
   const total = { input: 0, output: 0, cacheRead: 0 };
-  for (const line of stdout.split("\n")) {
-    if (!line.startsWith('{"type":"message_end"')) continue;
-    const usage = JSON.parse(line).message?.usage ?? {};
+  // Une ligne coupée (délai, tampon plein) est ignorée par jsonLines : la cause reste connue.
+  for (const event of jsonLines(stdout).filter((line) => line.type === "message_end")) {
+    const usage = event.message?.usage ?? {};
     for (const key of Object.keys(total)) total[key] += usage[key] || 0;
   }
   return total;
@@ -143,7 +145,8 @@ async function review(opt, env, tmp) {
   // Emplacements des constats, pour que l'auteur sache où corriger : gravité, fichier du diff et ligne.
   // Un chemin écrit par le modèle qui n'est pas un fichier modifié est écarté ; les titres ne sortent pas.
   const changed = new Set(git("diff", "--name-only", "--no-renames", "-z", ...range).toString().split("\0"));
-  const locations = record.findings.filter((finding) => ["blocking", "major", "minor", "info"].includes(finding.severity) && changed.has(finding.path))
+  const locations = record.findings.filter((finding) => ["blocking", "major", "minor", "info"].includes(finding.severity) && changed.has(finding.path) &&
+    SAFE_PATH.test(finding.path))
     .map((finding) => `${finding.severity} ${finding.path}${Number.isSafeInteger(finding.line) ? `:${finding.line}` : ""}`);
   return { verdict: record.verdict, head, taskId, envelopeSha256, envelopeNonce: nonce, locations, usage: tokens(child.stdout) };
 }

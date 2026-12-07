@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
 import { gate } from "../../scripts/optio/factory-review-gate.mjs";
-import { failureDetail } from "../../scripts/optio/factory-review-run.mjs";
+import { failureDetail, tokens } from "../../scripts/optio/factory-review-run.mjs";
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "factory-review-gate-test-"));
 after(() => fs.rmSync(tmp, { recursive: true, force: true }));
@@ -79,6 +79,8 @@ test("échec du reviewer : codes de listes fermées seulement, écrits sur la ma
     assert.equal(detail.cause, cause);
     assert.ok(!JSON.stringify(detail).includes(secret));
   }
+  const cut = `${end({ stopReason: "length", usage: { output: 5 } })}\n{"type":"message_end","message":{"usa`;
+  assert.deepEqual([tokens(cut).output, failureDetail({ killed: true }, cut, "").cause], [5, "timeout"]);
   const { all, done } = await pass({ reviewed: { verdict: null, reason: "reviewer_failed", cause: "quota_exhausted" } });
   assert.equal(all.at(-1).output.title, "factory-review-attempt: reviewer_failed quota_exhausted");
   assert.equal(done[0].cause, "quota_exhausted");
