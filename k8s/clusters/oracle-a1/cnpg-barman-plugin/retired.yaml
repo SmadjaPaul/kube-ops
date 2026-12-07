@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: barman-cloud-retired
+  namespace: cnpg-system
+data:
+  reason: "PLT-760 : plugin retire, dossier a supprimer de l'ApplicationSet apres le prune."
