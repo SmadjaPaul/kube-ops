@@ -224,7 +224,7 @@ spec:
             MEDIA_BASE_URL: https://drive.smadja.dev
             WOPI_CLIENTS: "collabora"
             WOPI_COLLABORA_DISCOVERY_URL: https://office.smadja.dev/hosting/discovery
-            WOPI_COLLABORA_OPTIONS: '{"SupportsRename": false}'
+            WOPI_COLLABORA_OPTIONS: '{"SupportsRename": False}'
             WOPI_SRC_BASE_URL: https://drive.smadja.dev
             # Refus inter-user : l'API externe ne lit ni ne partage les items
             # d'un tiers, elle ne rend que l'identite de l'appelant.
