@@ -81,6 +81,11 @@ readonly RESERVED_PATHS=(
   # Manifestes de la porte : commit du code et image du pod qui porte les clés.
   'k8s/optional/factory-review/'
   'docs/operations/optio-review.md'
+  # Consignes de confiance du reviewer (lues sur la merge-base) et routage de son modèle.
+  'AGENTS.md'
+  'CLAUDE.md'
+  'k8s/applications/platform/agentgateway/resources.yaml'
+  'k8s/applications/platform/agentgateway/kustomization.yaml'
   # Garde-fous des agents : réglages, hooks et démarrage, isolation de leurs pods,
   # droits en écriture bornés de agent-operator, garde-fous par cluster.
   '.claude/settings*'
