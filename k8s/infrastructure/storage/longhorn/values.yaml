@@ -92,7 +92,7 @@ longhornManager:
       cpu: 200m
       memory: 256Mi
     limits:
-      cpu: 500m
+      cpu: "1"
       memory: 512Mi
 
 longhornDriver:
@@ -126,3 +126,16 @@ metrics:
       - action: keep
         sourceLabels: [__name__]
         regex: "^(longhorn_backup_state|longhorn_workqueue_depth|longhorn_volume_(read|write)_throughput|longhorn_volume_robustness)$"
+
+# Longhorn 1.13 global manager: leader-elected Kubernetes API client only (Pod/PV
+# informers, no host mount, no privileged mode). Resources are not set by the chart;
+# the memory is the cluster-wide Pod informer cache. Initial sizing to adjust from
+# measured use. securityContext: patch in kustomization.yaml (the chart does not expose it).
+longhornGlobalManager:
+  resources:
+    requests:
+      cpu: 25m
+      memory: 128Mi
+    limits:
+      cpu: "1"
+      memory: 512Mi
