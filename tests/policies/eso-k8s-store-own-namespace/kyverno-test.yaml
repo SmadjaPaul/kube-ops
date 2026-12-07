@@ -54,6 +54,18 @@ results:
   kind: ExternalSecret
   policy: repo-contract-eso-k8s-store-own-namespace
   resources:
+  - entry-store-ref-data
+  result: fail
+- isValidatingPolicy: true
+  kind: ExternalSecret
+  policy: repo-contract-eso-k8s-store-own-namespace
+  resources:
+  - entry-store-ref-datafrom
+  result: fail
+- isValidatingPolicy: true
+  kind: ExternalSecret
+  policy: repo-contract-eso-k8s-store-own-namespace
+  resources:
   - ha-gateway-token
   result: pass
 - isValidatingPolicy: true

@@ -54,6 +54,18 @@ results:
   kind: ExternalSecret
   policy: eso-k8s-store-guard
   resources:
+  - entry-store-ref-data
+  result: fail
+- isValidatingPolicy: true
+  kind: ExternalSecret
+  policy: eso-k8s-store-guard
+  resources:
+  - entry-store-ref-datafrom
+  result: fail
+- isValidatingPolicy: true
+  kind: ExternalSecret
+  policy: eso-k8s-store-guard
+  resources:
   - ha-gateway-token
   result: pass
 - isValidatingPolicy: true

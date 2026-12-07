@@ -122,7 +122,6 @@ metadata:
     smadja.dev/provider: kubernetes
     kube-ops.io/secret-store-scope: "namespace home-assistant, read-only, get on named Secrets only (RBAC next to the sources)"
 spec:
-  # One condition: both expressions must hold (never a preview, only the MCP gateway).
   conditions:
     - namespaceSelector:
         matchExpressions:

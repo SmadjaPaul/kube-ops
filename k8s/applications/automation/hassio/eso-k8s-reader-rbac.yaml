@@ -1,5 +1,4 @@
-# PLT-769: read access of the store k8s-home-assistant, `get` on the named Secret only.
-# The sentinel MUST stay (an empty resourceNames list would grant every Secret).
+# PLT-769: read access of the store k8s-home-assistant, `get` on the named Secret only. The sentinel MUST stay (empty = all Secrets).
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:

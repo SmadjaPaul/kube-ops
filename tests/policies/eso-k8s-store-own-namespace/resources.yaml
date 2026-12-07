@@ -132,6 +132,52 @@ spec:
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
 metadata:
+  name: entry-store-ref-data
+  namespace: app
+spec:
+  data:
+  - remoteRef:
+      key: ha-mcp-token
+    secretKey: K
+    sourceRef:
+      storeRef:
+        kind: ClusterSecretStore
+        name: k8s-home-assistant
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: doppler-cluster
+  target:
+    name: x
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: entry-store-ref-datafrom
+  namespace: app
+spec:
+  data:
+  - remoteRef:
+      key: oidc-app
+      property: P
+    secretKey: K0
+  dataFrom:
+  - extract:
+      key: oidc-autre
+    sourceRef:
+      storeRef:
+        kind: ClusterSecretStore
+        name: k8s-auth
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: doppler-cluster
+  target:
+    name: x
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
   name: ha-gateway-token
   namespace: mcp-gateway
 spec:

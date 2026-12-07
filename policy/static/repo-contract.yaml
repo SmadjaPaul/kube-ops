@@ -105,7 +105,9 @@ spec:
   matchConditions:
     - name: reads-a-k8s-store
       expression: >-
-        has(object.spec.secretStoreRef) && has(object.spec.secretStoreRef.name) && object.spec.secretStoreRef.name in ['k8s-auth', 'k8s-databases', 'k8s-agentgateway', 'k8s-home-assistant']
+        (has(object.spec.secretStoreRef) && has(object.spec.secretStoreRef.name) && object.spec.secretStoreRef.name in ['k8s-auth', 'k8s-databases', 'k8s-agentgateway', 'k8s-home-assistant'])
+        || (has(object.spec.data) && object.spec.data.exists(d, has(d.sourceRef) && has(d.sourceRef.storeRef) && d.sourceRef.storeRef.name.startsWith('k8s-')))
+        || (has(object.spec.dataFrom) && object.spec.dataFrom.exists(d, has(d.sourceRef) && has(d.sourceRef.storeRef) && d.sourceRef.storeRef.name.startsWith('k8s-')))
   variables:
     - name: prefix
       expression: >-
@@ -114,6 +116,10 @@ spec:
       expression: >-
         has(object.spec.data) ? object.spec.data : []
   validations:
+    # A store named per entry escapes the head reference: refused for k8s-*. Keep this validation first.
+    - expression: >-
+        !((has(object.spec.data) && object.spec.data.exists(d, has(d.sourceRef) && has(d.sourceRef.storeRef) && d.sourceRef.storeRef.name.startsWith('k8s-'))) || (has(object.spec.dataFrom) && object.spec.dataFrom.exists(d, has(d.sourceRef) && has(d.sourceRef.storeRef) && d.sourceRef.storeRef.name.startsWith('k8s-'))))
+      message: "Un store k8s-* se designe seulement par spec.secretStoreRef, jamais entree par entree. (eso-k8s-store-own-namespace)"
     - expression: >-
         has(object.spec.secretStoreRef.kind) && object.spec.secretStoreRef.kind == 'ClusterSecretStore'
       message: "Les stores k8s-auth et k8s-databases sont des ClusterSecretStore. (eso-k8s-store-own-namespace)"

@@ -41,7 +41,6 @@ SENTINEL = "eso-k8s-sentinel-none"
 STORES = {"k8s-auth": ("auth", "oidc-", r"^oidc-[a-z0-9-]+$"), "k8s-databases": ("databases", "pg-", r"^pg-[a-z0-9-]+$"),
           "k8s-agentgateway": ("agentgateway", "llm-", r"^llm-[a-z0-9-]+$"),
           "k8s-home-assistant": ("home-assistant", "ha-", r"^ha-mcp-token$")}
-# PLT-769: native Secrets written by a rotation job, not by a generator.
 ROTATED_SOURCES = {"home-assistant": {"ha-mcp-token"}}
 GEN_NS = {"auth", "databases", "agentgateway"}
 T6 = re.compile(r"ENCRYPT|KEY_BASE|APP_KEY|MASTER_KEY|RESTIC|REPOSITORY_PASSWORD|SECRET_KEY")
@@ -296,7 +295,6 @@ add("good-t4-with-justification", None, lambda w: w.update(sess=_t4(True)))
 add("good-owner-outside-auth-databases", None, lambda w: w["grafana"]["spec"]["target"].update(creationPolicy="Owner"))
 
 
-# PLT-769: only the rotated agent token is readable in home-assistant
 add("bad-ha-other-secret", "role-name-not-allowed", lambda w: w["role-ha"]["rules"][0]["resourceNames"].append("home-assistant-secrets"))
 # rule 1
 add("bad-generator-periodic", "generator-not-createdonce", lambda w: w["src-auth"]["spec"].update(refreshPolicy="Periodic"))
@@ -449,4 +447,15 @@ if ! python3 -I "$tmp/analyze.py" --require-stores "$tmp/real.jsonl" > "$tmp/rea
   echo "ESO_GENERATED_SECRETS_CONTRACT=FAIL" >&2
   exit 1
 fi
+# PLT-769: conditions are ORed and are the last barrier: exactly one, mcp-gateway only.
+python3 -I - "$tmp/real.jsonl" <<'PYEOF' || { echo "ESO_GENERATED_SECRETS_CONTRACT=FAIL" >&2; exit 1; }
+import json, sys
+wanted = [{"namespaceSelector": {"matchExpressions": [
+    {"key": "kubernetes.io/metadata.name", "operator": "In", "values": ["mcp-gateway"]},
+    {"key": "smadja.dev/preview", "operator": "NotIn", "values": ["true"]}]}}]
+found = [d["spec"].get("conditions") for d in map(json.loads, open(sys.argv[1], encoding="utf-8"))
+         if d["kind"] == "ClusterSecretStore" and d["metadata"]["name"] == "k8s-home-assistant"]
+if not found or any(c != wanted for c in found):
+    sys.exit("k8s-home-assistant: the store must be reserved to namespace mcp-gateway")
+PYEOF
 echo "ESO_GENERATED_SECRETS_CONTRACT=PASS (self-test ok: $npass compliant, $nfail negative fixtures; pg-shared-homelab template ok; ${#roots[@]} rendered roots)"
