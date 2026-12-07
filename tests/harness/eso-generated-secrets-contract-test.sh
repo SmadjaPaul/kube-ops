@@ -39,7 +39,10 @@ import sys
 
 SENTINEL = "eso-k8s-sentinel-none"
 STORES = {"k8s-auth": ("auth", "oidc-", r"^oidc-[a-z0-9-]+$"), "k8s-databases": ("databases", "pg-", r"^pg-[a-z0-9-]+$"),
-          "k8s-agentgateway": ("agentgateway", "llm-", r"^llm-[a-z0-9-]+$")}
+          "k8s-agentgateway": ("agentgateway", "llm-", r"^llm-[a-z0-9-]+$"),
+          "k8s-home-assistant": ("home-assistant", "ha-", r"^ha-mcp-token$")}
+# PLT-769: native Secrets written by a rotation job, not by a generator.
+ROTATED_SOURCES = {"home-assistant": {"ha-mcp-token"}}
 GEN_NS = {"auth", "databases", "agentgateway"}
 T6 = re.compile(r"ENCRYPT|KEY_BASE|APP_KEY|MASTER_KEY|RESTIC|REPOSITORY_PASSWORD|SECRET_KEY")
 READER_SA = re.compile(r"^eso-k8s-[a-z0-9-]+-reader$")
@@ -175,7 +178,7 @@ def main(argv):
             bad("store-without-role", store, "no RoleBinding/Role for ServiceAccount eso-%s-reader in %s" % (st, ns))
 
     # Rule 4: keys read through the stores
-    sources = {}
+    sources = {ns: set(names) for ns, names in ROTATED_SOURCES.items()}
     for es in ess:
         if refs_generator(es):
             sources.setdefault(es["metadata"].get("namespace", ""), set()).add(target_name(es))
@@ -253,6 +256,10 @@ def world():
         "store-llm": store("k8s-agentgateway", "agentgateway"),
         "role-llm": role("k8s-agentgateway", "agentgateway", ["llm-app"]), "rb-llm": binding("k8s-agentgateway", "agentgateway"),
         "src-llm": source("llm-app", "agentgateway", "T4", "APP_AGENTGATEWAY_KEY"), "copy-llm": copy_es("app-llm", "app", "k8s-agentgateway", "llm-app"),
+        "store-ha": store("k8s-home-assistant", "home-assistant"),
+        "role-ha": role("k8s-home-assistant", "home-assistant", ["ha-mcp-token"]),
+        "rb-ha": binding("k8s-home-assistant", "home-assistant"),
+        "copy-ha": copy_es("mcp-gateway-ha", "mcp-gateway", "k8s-home-assistant", "ha-mcp-token"),
         "role-auth": role("k8s-auth", "auth", ["oidc-app"]), "role-db": role("k8s-databases", "databases", ["pg-app"]),
         "rb-auth": binding("k8s-auth", "auth"), "rb-db": binding("k8s-databases", "databases"),
         "src-auth": source("oidc-app", "auth", "T3", "APP_OIDC_CLIENT_SECRET"),
@@ -289,6 +296,8 @@ add("good-t4-with-justification", None, lambda w: w.update(sess=_t4(True)))
 add("good-owner-outside-auth-databases", None, lambda w: w["grafana"]["spec"]["target"].update(creationPolicy="Owner"))
 
 
+# PLT-769: only the rotated agent token is readable in home-assistant
+add("bad-ha-other-secret", "role-name-not-allowed", lambda w: w["role-ha"]["rules"][0]["resourceNames"].append("home-assistant-secrets"))
 # rule 1
 add("bad-generator-periodic", "generator-not-createdonce", lambda w: w["src-auth"]["spec"].update(refreshPolicy="Periodic"))
 add("bad-generator-no-refreshpolicy", "generator-not-createdonce", lambda w: w["grafana"]["spec"].pop("refreshPolicy"))
