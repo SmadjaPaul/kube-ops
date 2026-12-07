@@ -8,6 +8,16 @@ import manage_tenants as mod
 
 
 class TenantContractTest(unittest.TestCase):
+    def test_admitted_applicationset_matches_managed_template(self):
+        expected = mod.rendered(mod.load_registry())
+        self.assertEqual(mod.GENERATED.read_text(), expected)
+        generated = json.loads(mod.GENERATED.read_text())
+        values = generated["spec"]["template"]["spec"]["source"]["helm"]["valuesObject"]
+        managed = next(obj for obj in values["extraObjects"]
+                       if obj["kind"] == "ConfigMap" and obj["metadata"]["name"] == "hermes-managed-config")
+        self.assertIn("trusted_proxies:", managed["data"]["config.yaml"])
+        self.assertEqual(values["extraEnv"], [{"name": "HERMES_MANAGED_DIR", "value": "/etc/hermes"}])
+
     def test_registry_rejects_bad_ids_and_unexpected_personal_fields(self):
         with tempfile.TemporaryDirectory() as tmp:
             p = Path(tmp) / "tenants.json"
