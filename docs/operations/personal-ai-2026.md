@@ -1,5 +1,8 @@
 # Personal AI pilot — OpenClaw, Hindsight, LibreChat (10 November 2026)
 
+Update 7 December 2026 (PLT-777): OpenClaw is abandoned. Its manifests and
+images are removed from this repository; the OpenClaw text below is history.
+
 Status: **HINDSIGHT RUNTIME QUALIFIED / OPENCLAW USER JOURNEY PENDING**. The
 Hindsight child is Argo `Synced/Healthy` at chart 1.2.1; all three Hindsight
 ExternalSecrets are `SecretSynced=True`, CNPG is running with pgvector, the
