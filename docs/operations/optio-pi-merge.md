@@ -208,6 +208,6 @@ Canal de confiance : `scripts/optio/factory-review-gate.mjs`, CronJob `factory-r
 `factory-review-control` (suspendu). Il relit les têtes sans check de l'App, puis publie. Sans verdict, il ne
 publie rien : le check absent bloque et le passage suivant réessaie, trois essais par tête au plus (marque
 `factory-review-attempt`), puis `failure` ; un nouveau commit relance. Les PR de forks ne sont pas relues. La clé de l'App et la clé Agentgateway
-restent dans ce namespace. Activation : Secret `factory-review-github-app` (`app-id`, `private-key.pem`), PR
+restent dans ce namespace. Activation : Secret `factory-review-gate-app` (`app-id`, `private-key.pem`), PR
 `suspend: false`, un check observé, puis le ruleset (homelab-infra `terraform/github`). Ne pas activer le
 ruleset avant : il bloquerait toutes les PR. Arrêt : `suspend: true`.

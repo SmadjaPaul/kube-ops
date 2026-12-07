@@ -1,5 +1,5 @@
 # PLT-768 : porte factory-review. Suspendu : l'activation (`suspend: false`) est une PR séparée, après le Secret
-# factory-review-github-app (App relectrice avec Checks en écriture). Le pod porte la clé de l'App et la clé
+# factory-review-gate-app (App relectrice avec Checks en écriture). Le pod porte la clé de l'App et la clé
 # Agentgateway des revues ; aucun jeton Kubernetes, aucune entrée. Code d'un commit épinglé, jamais d'une branche.
 apiVersion: batch/v1
 kind: CronJob
@@ -37,7 +37,7 @@ spec:
             seccompProfile: {type: RuntimeDefault}
           volumes:
             - name: github-app
-              secret: {secretName: factory-review-github-app, defaultMode: 288}
+              secret: {secretName: factory-review-gate-app, defaultMode: 288}
             - name: work
               emptyDir: {sizeLimit: 1Gi}
             - name: tmp
@@ -55,7 +55,7 @@ spec:
                   test "$(git rev-parse HEAD)" = "$GATE_COMMIT"
               env:
                 - {name: HOME, value: /tmp}
-                - {name: GATE_COMMIT, value: "A_REEPINGLER"}
+                - {name: GATE_COMMIT, value: "583dd777661891c4e136d1fae23b5df9dc5ed6bd"}
               securityContext: &csc
                 allowPrivilegeEscalation: false
                 readOnlyRootFilesystem: true
