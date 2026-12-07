@@ -197,7 +197,7 @@ Conditions pour lever `"apply": false` (PR sur chemin réservé, merge de Paul) 
 
 ## Check `factory-review` (PLT-768, désactivé)
 
-`scripts/optio/factory-review-publish.mjs` publie le check requis du banc PLT-768. Rien ne l'appelle encore.
+`scripts/optio/factory-review-publish.mjs` publie le check `factory-review` (PLT-768).
 `scripts/optio/factory-review-run.mjs` produit son verdict avec le reviewer Pi, hors PLT-683, dans l'image `factory-optio-pi@sha256:5d16145f7b17aec481535f7f934a06b230044da49250866e9094e16041e30fde` (agent-harness `8f951d5`, correctif du bloc `<think>` de MiniMax inclus). Banc réel : `tests/harness/factory-review-e2e.mjs`.
 `success` exige un verdict `factory.review-verdict/v1` `approve` valide pour la tête et la merge-base, une PR sur la
 branche par défaut et un relecteur distinct de l'auteur (jamais l'App Factory). Tout le reste donne `failure`.
@@ -205,7 +205,7 @@ Le check PR-Agent n'est pas une preuve : la 0.51.0 peut conclure `success` sans 
 Sans `FACTORY_REVIEW_PUBLISH=enabled`, le script ne fait aucun appel.
 
 Canal de confiance : `scripts/optio/factory-review-gate.mjs`, CronJob `factory-review-gate` de
-`factory-review-control` (suspendu). Il relit les têtes sans check de l'App, puis publie. Sans verdict, il ne
+`factory-review-control` (actif, toutes les 5 minutes, dépôt kube-ops seul). Il relit les têtes sans check de l'App, puis publie. Sans verdict, il ne
 publie rien : le check absent bloque et le passage suivant réessaie, trois essais par tête au plus (marque
 `factory-review-attempt`), puis `failure` ; un nouveau commit relance. Les PR de forks ne sont pas relues. La clé de l'App et la clé Agentgateway
 restent dans ce namespace. Activation : Secret `factory-review-gate-app` (`app-id`, `private-key.pem`), PR
