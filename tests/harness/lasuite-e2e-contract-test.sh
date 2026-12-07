@@ -54,6 +54,10 @@ if [ "$entities" != 'ingress 5' ] || rg -n 'toEntities:.*(world|all)|^[[:space:]
   exit 1
 fi
 
+# Un patch Kustomize remplace toute la liste dataFrom d'un CRD : chaque generatorRef reste complet.
+bad="$(yq ea -r '[.. | select(tag == "!!map" and has("generatorRef")) | .generatorRef | select((has("apiVersion") and has("kind") and has("name")) | not)] | .[].name' "$rendered")"
+test -z "$bad" || { echo "incomplete generatorRef: $bad" >&2; exit 1; }
+
 # Medias : /media/ ne sort que par le proxy, et chaque lecture passe par media-auth du backend.
 media="$repo/k8s/optional/lasuite-e2e/media.yaml"
 test "$(grep -c 'name: e2e-lasuite-media' "$rendered")" -ge 3
