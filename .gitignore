@@ -36,6 +36,8 @@ override.tf.json
 *.crt
 
 node_modules/
+# Generated test results, never committed (PLT-782).
+test-results/
 package-lock.json
 validation_errors.json
 k8s/argocd/charts/
