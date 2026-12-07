@@ -46,7 +46,7 @@ check_root() {
   assert "hote de l'aliasgroup Collabora" "$(host_of "$alias_host")" "$(host_of "$src_base")"
 
   options="$(drive_var WOPI_COLLABORA_OPTIONS)"
-  assert_has "options Collabora" "$options" '"SupportsRename": false'
+  assert_has "options Collabora" "$options" '"SupportsRename": False'
 
   assert "cles de preuve WOPI" "$(office_var 'collabora.proofKeysSecretRef')" "lasuite-office-proof"
   assert "preuve non generee par le chart" "$(office_var 'collabora.proofKeyGeneration.enabled')" "false"

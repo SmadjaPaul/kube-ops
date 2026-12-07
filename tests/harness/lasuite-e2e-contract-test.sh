@@ -69,8 +69,8 @@ test "$(yq ea -r 'select(.kind == "Application" and .metadata.name == "e2e-perso
 
 # django-configurations lit un DictValue comme un litteral Python : `true` JSON bloque le demarrage.
 test "$(grep -c 'EXTERNAL_API: .*:True' "$rendered")" -eq 2
-if grep -En 'EXTERNAL_API: .*:(true|false)' "$rendered"; then
-  echo 'EXTERNAL_API is not a Python literal' >&2
+if grep -En '(EXTERNAL_API|WOPI_COLLABORA_OPTIONS): .*: ?(true|false)' "$rendered"; then
+  echo 'a Django dict value is not a Python literal' >&2
   exit 1
 fi
 

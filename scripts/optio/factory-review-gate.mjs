@@ -3,7 +3,8 @@
 // Il lit les PR ouvertes, relit chaque tête sans check de l'App relectrice, puis publie le verdict.
 // La clé de l'App et la clé du modèle ne quittent pas ce pod ; le reviewer n'a aucun outil et son
 // processus ne reçoit pas la clé de l'App. Aucun verdict : aucun check `factory-review` (le check absent
-// bloque) et le passage suivant réessaie, trois essais par tête au plus, puis `failure`.
+// bloque) et le passage suivant réessaie, trois essais par tête et par fenêtre de 6 heures. Une panne
+// (modèle, budget, fetch) ne publie donc aucun refus définitif.
 // Les PR de forks ne sont pas relues.
 //
 // Environnement : FACTORY_REVIEW_PUBLISH=enabled, FACTORY_REVIEW_REPO, AGENTGATEWAY_URL, AGENTGATEWAY_API_KEY.
@@ -24,6 +25,7 @@ const FINAL = ["binary_change"];
 // Marque d'essai, jamais requise. Écrite avant le reviewer : un pod tué compte aussi.
 export const ATTEMPT_CHECK = "factory-review-attempt";
 const MAX_ATTEMPTS = 3;
+const ATTEMPT_WINDOW_MS = 6 * 3600_000;
 const b64u = (value) => Buffer.from(value).toString("base64url");
 
 function appJwt(appId, pem) {
@@ -57,7 +59,7 @@ export async function gate({ repo, appId, pem, env, tmp, max = 3, fetchImpl = fe
     repositories: [repo.split("/")[1]], permissions: { checks: "write", contents: "read", pull_requests: "read" },
   });
   const checkRuns = async (head, name) =>
-    (await api(`/repos/${repo}/commits/${head}/check-runs?check_name=${name}&app_id=${appId}&filter=all`, token)).check_runs;
+    (await api(`/repos/${repo}/commits/${head}/check-runs?check_name=${name}&app_id=${appId}&filter=all&per_page=100`, token)).check_runs;
   const conclude = (head, name, conclusion, reason) => api(`/repos/${repo}/check-runs`, token,
     { name, head_sha: head, status: "completed", conclusion, output: { title: `${name}: ${reason}`, summary: `head ${head}: ${reason}` } });
   const done = [];
@@ -71,9 +73,10 @@ export async function gate({ repo, appId, pem, env, tmp, max = 3, fetchImpl = fe
     // Une PR en erreur n'arrête pas le passage.
     try {
       if ((await checkRuns(head, GATE_CHECK)).some((check) => check.status === "completed")) continue;
-      if ((await checkRuns(head, ATTEMPT_CHECK)).length >= MAX_ATTEMPTS) {
-        await conclude(head, GATE_CHECK, "failure", "retries_exhausted");
-        done.push({ pr: pull.number, head, conclusion: "failure", reason: "retries_exhausted" });
+      // Une marque sans date compte : le budget du modèle reste borné.
+      const recent = (await checkRuns(head, ATTEMPT_CHECK)).filter((mark) => !(Date.parse(mark.started_at) < Date.now() - ATTEMPT_WINDOW_MS));
+      if (recent.length >= MAX_ATTEMPTS) {
+        done.push({ pr: pull.number, head, conclusion: null, reason: "retries_paused" });
         continue;
       }
       reviews += 1;
@@ -82,9 +85,9 @@ export async function gate({ repo, appId, pem, env, tmp, max = 3, fetchImpl = fe
       const out = path.join(tmp, `record-${pull.number}.json`);
       const dir = path.join(tmp, "repo.git");
       git(dir, repo, [head, pull.base.sha]);
-      const reviewed = review(["--git", dir, "--repo", repo, "--pr", String(pull.number), "--head", head, "--base", pull.base.sha,
+      const reviewed = (await review(["--git", dir, "--repo", repo, "--pr", String(pull.number), "--head", head, "--base", pull.base.sha,
         "--job", env.FACTORY_REVIEW_JOB || "/opt/harness/pi/review-job.mjs",
-        "--bundles", env.FACTORY_BUNDLES_ROOT || "/opt/factory-bundles", "--out", out], env).out;
+        "--bundles", env.FACTORY_BUNDLES_ROOT || "/opt/factory-bundles", "--out", out], env)).out;
       let result = { conclusion: null, reason: reviewed.reason };
       if (reviewed.verdict || FINAL.includes(reviewed.reason)) {
         result = await publish({ repo, pr: pull.number, head, appId, token, fetchImpl, taskId: reviewed.taskId,
@@ -92,8 +95,10 @@ export async function gate({ repo, appId, pem, env, tmp, max = 3, fetchImpl = fe
           envelopeSha256: reviewed.envelopeSha256, envelopeNonce: reviewed.envelopeNonce });
       }
       done.push({ pr: pull.number, head, ...result, seconds: Math.round((Date.now() - started) / 1000), usage: reviewed.usage });
-    } catch {
-      done.push({ pr: pull.number, head, conclusion: null, reason: "pull_failed" });
+    } catch (error) {
+      // Code court seulement : jamais le message brut d'une commande ni le corps d'une réponse.
+      const code = [error.cause?.code, error.message].find((value) => /^\w{1,60}$/.test(value ?? "")) ?? error.name;
+      done.push({ pr: pull.number, head, conclusion: null, reason: "pull_failed", error: code });
     }
   }
   return done;

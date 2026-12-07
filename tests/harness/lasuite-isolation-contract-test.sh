@@ -129,9 +129,11 @@ deny=$(val 'select(.kind == "Service" and .metadata.name == "lasuite-deny") | .s
 allowed=$(yq -r ea '[.spec.rules[] | select(.backendRefs[0].name == "personal-office") | .matches[].path.value] | .[]' "$office" | grep -v -e '^null$' -e '^---$' | sort -u | tr '\n' ' ')
 [ "$allowed" = "/browser/ /cool/ /hosting/ " ] || fail "route office : chemins servis par Collabora : $allowed"
 refused=$(yq -r ea '[.spec.rules[] | select(.backendRefs[0].name == "lasuite-deny") | .matches[].path.value] | .[]' "$office" | grep -v -e '^null$' -e '^---$' | sort -u | tr '\n' ' ')
-[ "$refused" = "/browser/dist/admin/ /cool/adminws/ /cool/getMetrics " ] || fail "route office : chemins refuses : $refused"
+[ "$refused" = "/browser/[^/]+/admin/.* /browser/dist/admin/ /cool/adminws/ /cool/getMetrics " ] || fail "route office : chemins refuses : $refused"
 first=$(yq -r ea '[.spec.rules[] | .backendRefs[0].name] | .[0]' "$office" | grep -v -e '^null$' -e '^---$' | head -1)
 [ "$first" = "lasuite-deny" ] || fail "route office : la regle de refus doit passer avant les chemins WOPI"
+# La route ne couvre pas les variantes encodees (%2F, //) : la console est desactivee a la source.
+grep -Eq '^ +extra_params: ".* --o:admin_console\.enable=false( |")' "$root/office-app.yaml" || fail "Collabora : console admin desactivee a la source"
 
 # ------------------------------------------------------------------ NetworkPolicy
 netpol="$root/networkpolicy.yaml"
