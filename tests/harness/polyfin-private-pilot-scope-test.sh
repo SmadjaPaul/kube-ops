@@ -126,8 +126,10 @@ assert_package_scope true
 set_package_field scripts '{"build":"build:new","postinstall":"node install.js"}'
 assert_package_scope true
 
-# Main, scheduled, manual, and local invocations retain the application gate.
-for event in push schedule workflow_dispatch ''; do
+# Main pushes are scoped by the event's before..sha diff. Missing/empty
+# push diffs, schedules, manual and local invocations fail closed.
+[[ "$(GITHUB_EVENT_NAME=push bash "$selector")" == true ]] || fail 'push without SHAs did not fail closed'
+for event in schedule workflow_dispatch ''; do
   [[ "$(GITHUB_EVENT_NAME="$event" bash "$selector")" == true ]] || fail "event=$event did not run app gate"
 done
 
@@ -153,6 +155,30 @@ rename_head="$(git -C "$tmp_git" rev-parse HEAD)"
 rename_scope="$(cd "$tmp_git" && GITHUB_EVENT_NAME=pull_request GITHUB_BASE_SHA="$rename_base" GITHUB_HEAD_SHA="$rename_head" bash "$selector")"
 [[ "$rename_scope" == true ]] || fail "rename out of Polyfin was not gated: $rename_scope"
 positive=$((positive + 1))
+# The same selector must scope actual main push diffs, including mixed changes,
+# and must fail closed when the push diff cannot be read or is empty.
+push_scope() {
+  local expected="$1" before="$2" after="$3" actual
+  actual="$(cd "$tmp_git" && GITHUB_EVENT_NAME=push GITHUB_BASE_SHA="$before" GITHUB_HEAD_SHA="$after" bash "$selector")"
+  [[ "$actual" == "$expected" ]] || fail "push expected=$expected actual=$actual before=$before after=$after"
+  if [[ "$expected" == true ]]; then positive=$((positive + 1)); else negative=$((negative + 1)); fi
+}
+push_base="$rename_head"
+printf 'unrelated\n' > "$tmp_git/docs/unrelated.md"
+git -C "$tmp_git" add . && git -C "$tmp_git" commit -qm unrelated-push
+push_unrelated="$(git -C "$tmp_git" rev-parse HEAD)"
+push_scope false "$push_base" "$push_unrelated"
+printf 'polyfin\n' > "$tmp_git/k8s/applications/media/polyfin/deployment.yaml"
+git -C "$tmp_git" add . && git -C "$tmp_git" commit -qm polyfin-push
+push_polyfin="$(git -C "$tmp_git" rev-parse HEAD)"
+push_scope true "$push_unrelated" "$push_polyfin"
+printf 'mixed\n' > "$tmp_git/docs/unrelated.md"
+printf 'mixed\n' > "$tmp_git/k8s/applications/media/polyfin/deployment.yaml"
+git -C "$tmp_git" add . && git -C "$tmp_git" commit -qm mixed-push
+push_mixed="$(git -C "$tmp_git" rev-parse HEAD)"
+push_scope true "$push_polyfin" "$push_mixed"
+push_scope true missing-base "$push_mixed"
+push_scope true "$push_mixed" "$push_mixed"
 
 workflow="$repo_root/.github/workflows/v1-contract.yaml"
 steps_json="$(yq -o=json '.jobs.validate.steps' "$workflow")" || fail 'cannot parse v1-contract steps'
@@ -165,6 +191,9 @@ validator = [step for step in steps if step.get("name") == "Validate dormant Pol
 assert len(selector) == 1, "missing unique selector step"
 selector_run = selector[0].get("run", "")
 assert "scripts/select-polyfin-contract-scope.sh" in selector_run, "selector step does not run scope script"
+selector_env = selector[0].get("env", {})
+assert "github.event.before" in selector_env.get("GITHUB_BASE_SHA", ""), "push base SHA is not wired"
+assert "github.sha" in selector_env.get("GITHUB_HEAD_SHA", ""), "push head SHA is not wired"
 assert "set -euo pipefail" in selector_run, "scope step must fail closed on shell/selector errors"
 assert 'scope="$(bash scripts/select-polyfin-contract-scope.sh)"' in selector_run, "scope output is not captured before writing GITHUB_OUTPUT"
 assert 'echo "run=$scope" >> "$GITHUB_OUTPUT"' in selector_run, "scope output is not written after capture"
