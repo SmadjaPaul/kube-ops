@@ -82,6 +82,7 @@ class TenantContractTest(unittest.TestCase):
         config = values["config"]["values"]
         self.assertEqual(config["model"]["provider"], "custom")
         self.assertEqual(config["model"]["default"], "personal/default")
+        self.assertEqual(config["model"]["context_length"], 1000000)
         self.assertEqual(config["model"]["base_url"], "http://agentgateway.agentgateway.svc.cluster.local:4000/v1")
         self.assertEqual(config["model"]["key_env"], "OPENAI_API_KEY")
         self.assertNotIn("OPENAI_BASE_URL", values.get("env", {}))

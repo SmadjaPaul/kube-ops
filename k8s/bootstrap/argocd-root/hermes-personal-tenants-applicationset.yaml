@@ -68,6 +68,7 @@
                 "values": {
                   "model": {
                     "default": "personal/default",
+                    "context_length": 1000000,
                     "provider": "custom",
                     "base_url": "http://agentgateway.agentgateway.svc.cluster.local:4000/v1",
                     "key_env": "OPENAI_API_KEY",
