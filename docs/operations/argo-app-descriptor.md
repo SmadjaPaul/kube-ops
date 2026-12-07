@@ -184,3 +184,22 @@ Preuve d'equivalence faite a la migration : rendu de l'ancien domaine (180 objet
 - `k8s/applications/media/kustomization.yaml` n'est plus suivi par Argo : agregat des six apps pour le controle d'equivalence. `apps-media` disparait sans cascade (`preserveResourcesOnDeletion`).
 - L'ApplicationSet `applications` a ete supprime (PLT-394) : `preserveResourcesOnDeletion: true` et aucune Application generee, donc aucune cascade (UID des Deployments, StatefulSets, PVC et Clusters CNPG inchanges, relevee avant/apres). Le controle de partie « domaine partiel » du script `check-argo-app-descriptors.sh` a disparu avec lui.
 - Le PVC orphelin `prowlarr-config` (Prowlarr retire) garde `Prune=false,Delete=false` et reste en place, sans propriétaire dans le rendu.
+
+## Bloc `placement:` (PLT-760)
+
+Obligatoire sur OKE ; valide s'il est present sur le homelab (a generaliser). Aucun effet sur le deploiement : `scripts/check-argo-app-descriptors.sh` le lit seul.
+
+```yaml
+placement:
+  target: oke                 # talos | oke (both : reserve, refuse)
+  class: public               # public | risk-isolated | always-on | ephemeral | data-heavy | local-only
+  state: none                 # none | disposable | replicated-offsite | persistent
+  exposure: public            # none | lan | public
+  survivesHomelabOff: true
+  arch: arm64                 # amd64 | arm64 | multi
+  requests: {cpu: 20m, memory: 32Mi, pods: 1}
+  dependsOn: []
+  # restoreProof: docs/...    # obligatoire avec replicated-offsite sur OKE
+```
+
+Budget des apps OKE (somme declaree) : 800m CPU, 2048 Mi, 6 pods ; le reste du noeud est a l'infrastructure et a la reserve. `replicated-offsite` ne leve pas encore le refus des objets durables du rendu (`disposableData` reste la seule exception).

@@ -23,6 +23,9 @@
 #      l'ApplicationSet previews) ;
 #   e. le projet `apps` refuse (`!ns`) chaque namespace d'infrastructure du projet infrastructure
 #      qui n'est pas un namespace d'application ; sur OKE, il refuse au moins argocd et kube-*.
+#   f. bloc `placement:` (PLT-760) : obligatoire sur OKE, valide s'il est present sur le homelab (champs et
+#      valeurs fermes ; coherence cible/classe/etat) ; sur OKE : arm64, pas de `state: persistent`,
+#      `replicated-offsite` avec `restoreProof`, pods declares >= pods rendus, somme des requests sous le budget.
 #   Le controle c s'applique aux domaines du homelab (agregats de kustomization conserves pour ce seul controle :
 #   plus aucune Application ne les rend depuis la suppression de l'ApplicationSet `applications`, PLT-394).
 #
@@ -47,7 +50,13 @@ errors=0
 fail() { echo "FAIL: $*" >&2; errors=$((errors + 1)); }
 
 dns1123='^[a-z0-9]([-a-z0-9]*[a-z0-9])?$'
-allowed_keys='name namespace project postMerge preview extraPaths'
+allowed_keys='name namespace project postMerge preview extraPaths placement'
+# PLT-760 : budget des apps d'OKE (somme des `placement.requests`). Le reste du noeud (1,83 CPU, 8,45 Gio,
+# 35 pods allouables) est a l'infrastructure et a la reserve : ne pas remplir le cluster.
+oke_budget_cpu_m=800
+oke_budget_mem_mi=2048
+oke_budget_pods=6
+oke_cpu_m=0 oke_mem_mi=0 oke_pods=0
 oke_cluster='oracle-a1'
 oke_root_dir="$repo/k8s/clusters/$oke_cluster/argocd-root"
 oke_allowed_keys="$allowed_keys cluster disposableData"
@@ -127,6 +136,59 @@ if [[ -d $oke_root_dir ]]; then
     done
   fi
 fi
+
+# --- f. bloc placement (PLT-760) ------------------------------------------------------------------
+one_of() { # <descripteur> <champ> <valeur> <valeurs admises>
+  [[ -n $3 && $3 != *' '* && " $4 " == *" $3 "* ]] || fail "$1: placement.$2 '$3' must be one of: $4"
+}
+check_placement() { # <descripteur affiche> <fichier> <cluster>
+  local d="$1" f="$2" cluster="$3" key target class state survives deps proof cpu mem pods expected=talos
+  local keys='target class state exposure survivesHomelabOff arch requests dependsOn restoreProof'
+  [[ "$(yq eval '.placement | tag' "$f")" == '!!map' ]] || { fail "$d: placement must be a mapping"; return; }
+  while IFS= read -r key; do
+    grep -qwF -- "$key" <<<"$keys" || fail "$d: unknown field 'placement.$key' (allowed: $keys)"
+  done < <(yq eval '.placement | keys | .[]' "$f")
+  target="$(yq eval '.placement.target // ""' "$f")"
+  class="$(yq eval '.placement.class // ""' "$f")"
+  state="$(yq eval '.placement.state // ""' "$f")"
+  one_of "$d" target "$target" 'talos oke both'
+  one_of "$d" class "$class" 'public risk-isolated always-on ephemeral data-heavy local-only'
+  one_of "$d" state "$state" 'none disposable replicated-offsite persistent'
+  one_of "$d" exposure "$(yq eval '.placement.exposure // ""' "$f")" 'none lan public'
+  one_of "$d" arch "$(yq eval '.placement.arch // ""' "$f")" 'amd64 arm64 multi'
+  [[ "$(yq eval '.placement.survivesHomelabOff | tag' "$f")" == '!!bool' ]] || fail "$d: placement.survivesHomelabOff must be true or false"
+  survives="$(yq eval '.placement.survivesHomelabOff' "$f")"
+  [[ "$(yq eval '.placement.dependsOn | tag' "$f")" == '!!seq' ]] || fail "$d: placement.dependsOn must be a list (may be empty)"
+  deps="$(yq eval '(.placement.dependsOn // []) | length' "$f")"
+  cpu="$(yq eval '.placement.requests.cpu // ""' "$f")"
+  mem="$(yq eval '.placement.requests.memory // ""' "$f")"
+  pods="$(yq eval '.placement.requests.pods // ""' "$f")"
+  if [[ ! $cpu =~ ^[1-9][0-9]*m$ || ! $mem =~ ^[1-9][0-9]*(Mi|Gi)$ || ! $pods =~ ^[1-9][0-9]*$ ]]; then
+    fail "$d: placement.requests must be {cpu: <n>m, memory: <n>Mi|Gi, pods: <n>}"
+    cpu=0m mem=0Mi pods=0
+  fi
+
+  [[ $cluster == homelab ]] || expected=oke
+  # `both` est reserve : une app n'a qu'un descripteur tant que l'actif-passif n'existe pas.
+  [[ $target == "$expected" ]] || fail "$d: placement.target must be '$expected' for this descriptor"
+  [[ $class != local-only || $target == talos ]] || fail "$d: class local-only cannot run on OKE"
+  [[ $class != always-on || $survives == true ]] || fail "$d: class always-on requires survivesHomelabOff: true"
+  if [[ $survives == true ]] && { [[ $target == talos ]] || ((deps > 0)); }; then
+    fail "$d: survivesHomelabOff requires a target outside the homelab and dependsOn: []"
+  fi
+
+  [[ $cluster != homelab ]] || return 0
+  [[ "$(yq eval '.placement.arch' "$f")" != amd64 ]] || fail "$d: placement.arch must include arm64 on $cluster"
+  [[ $state != persistent ]] || fail "$d: state persistent is refused on $cluster (use replicated-offsite with a proven restore off Oracle)"
+  if [[ $state == replicated-offsite ]]; then
+    proof="$(yq eval '.placement.restoreProof // ""' "$f")"
+    [[ -n $proof && $proof != /* && $proof != *..* && -f $repo/$proof ]] \
+      || fail "$d: state replicated-offsite requires placement.restoreProof: <file of this repository recording the restore off Oracle>"
+  fi
+  cpu="${cpu%m}"
+  case "$mem" in *Gi) mem=$((${mem%Gi} * 1024)) ;; *) mem="${mem%Mi}" ;; esac
+  oke_cpu_m=$((oke_cpu_m + cpu)) oke_mem_mi=$((oke_mem_mi + mem)) oke_pods=$((oke_pods + pods))
+}
 
 # --- descripteurs -------------------------------------------------------------------------------
 # lignes "<cluster><TAB><chemin>" : homelab = argocd-app.yaml, oracle-a1 = argocd-app.oracle-a1.yaml
@@ -210,6 +272,13 @@ while IFS=$'\t' read -r cluster f; do
     [[ "$(yq eval '.preview | tag' "$f")" == '!!bool' ]] || fail "$d: preview must be true or false"
   fi
 
+  # f. placement
+  if [[ "$(yq eval 'has("placement")' "$f")" == true ]]; then
+    check_placement "$d" "$f" "$cluster"
+  elif [[ $cluster != homelab ]]; then
+    fail "$d: placement is required on $cluster"
+  fi
+
   # b. extraPaths
   if [[ "$(yq eval 'has("extraPaths")' "$f")" == true ]]; then
     if [[ "$(yq eval '.extraPaths | tag' "$f")" != '!!seq' ]]; then
@@ -251,6 +320,12 @@ while IFS=$'\t' read -r cluster f; do
         elif [[ -n $durable ]]; then
           fail "$d: $rel renders durable data on $cluster ($durable): no application data on OKE until a restore off Oracle is proven (PLT-190); keep the app on the homelab, or declare disposableData: \"<why the data is disposable>\" in the descriptor"
         fi
+        # PLT-760 : l'etat declare et les pods declares ne sous-estiment pas le rendu
+        [[ -z $durable || "$(yq eval '.placement.state // ""' "$f")" != none ]] || fail "$d: placement.state is none but $rel renders durable data ($durable)"
+        rendered_pods="$(yq eval --no-doc 'select(.kind == "Deployment" or .kind == "StatefulSet" or .kind == "DaemonSet" or .kind == "CronJob" or .kind == "Job")
+          | .spec.replicas // 1' "$tmp/app.rendered" | awk '{ n += $1 } END { print n + 0 }')"
+        declared_pods="$(yq eval '.placement.requests.pods // ""' "$f")"
+        [[ ! $declared_pods =~ ^[0-9]+$ ]] || ((declared_pods >= rendered_pods)) || fail "$d: placement.requests.pods ($declared_pods) is below the $rendered_pods pod(s) rendered by $rel"
       fi
       if [[ $cluster != homelab ]]; then
         # PLT-405 : OKE n'a qu'un noeud. Un PDB qui interdit toute eviction bloque le drain (mise a jour OKE) :
@@ -329,10 +404,14 @@ while IFS= read -r domain; do
   done <"$tmp/domain.objects"
 done < <(LC_ALL=C sort -u "$tmp/domains")
 
+((oke_cpu_m <= oke_budget_cpu_m)) || fail "$oke_cluster budget exceeded: cpu ${oke_cpu_m}m > ${oke_budget_cpu_m}m"
+((oke_mem_mi <= oke_budget_mem_mi)) || fail "$oke_cluster budget exceeded: memory ${oke_mem_mi}Mi > ${oke_budget_mem_mi}Mi"
+((oke_pods <= oke_budget_pods)) || fail "$oke_cluster budget exceeded: pods $oke_pods > $oke_budget_pods"
+
 if ((errors > 0)); then
   echo "ERROR: $errors problem(s) with argocd-app.yaml descriptors (contract: docs/operations/argo-app-descriptor.md)" >&2
   exit 1
 fi
 n="$(grep -c . "$tmp/descriptors" || true)"
 n_oke="$(grep -c "^$oke_cluster	" "$tmp/descriptors" || true)"
-echo "OK: argocd-app.yaml contract ($n descriptor(s), $n_oke on $oke_cluster; AppProject apps denies infrastructure namespaces)"
+echo "OK: argocd-app.yaml contract ($n descriptor(s), $n_oke on $oke_cluster, OKE budget ${oke_cpu_m}m/${oke_mem_mi}Mi/$oke_pods pods; AppProject apps denies infrastructure namespaces)"
