@@ -80,4 +80,7 @@ if rg -n 'atlantis-servicemonitor|atlantis-observability|atlantis-pilot' \
   exit 1
 fi
 
+# PLT-264: opt-in selection must match docs/operations/backup-coverage-classes.tsv.
+python3 "$repo_root/scripts/backup-offsite-contract.py"
+
 printf '%s\n' 'LONGHORN_OFFSITE_PVC_CONTRACT=PASS'

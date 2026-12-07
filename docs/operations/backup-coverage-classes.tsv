@@ -66,3 +66,13 @@ trilium	trilium-data	IRREPLACEABLE	Personal notes
 vikunja	vikunja-files	IRREPLACEABLE	Task attachments
 vikunja	vikunja-postgresql-1	IRREPLACEABLE	Tasks database
 wellness	sparkyfitness-db-1	IRREPLACEABLE	Sport and health data
+databases	pg-shared-homelab-1	USEFUL	Shared database (Optio, Miniflux)
+databases	pg-shared-homelab-1-wal	USEFUL	Shared database WAL
+fleet	data-fleet-mysql-fast-0	USEFUL	Fleet device inventory
+hermes-t-6e91c2a8	hermes-data	IRREPLACEABLE	Personal agent memory and sessions
+media	qbittorrent-mam-config	USEFUL	Client configuration
+music-assistant	music-assistant-data	USEFUL	Music Assistant configuration
+wellness	sparkyfitness-server-backup	USEFUL	Application exports
+wellness	sparkyfitness-server-uploads	USEFUL	User uploads
+monitoring	prometheus-kube-prometheus-stack-prometheus-db-prometheus-kube-prometheus-stack-prometheus-0	REBUILDABLE	Metrics
+trivy-system	data-trivy-server-0	REBUILDABLE	Vulnerability database
