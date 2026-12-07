@@ -7,10 +7,6 @@ mode="$(resolve_output_mode "${OUTPUT:-}")"
 # shellcheck source=lib/kube-read.sh
 source "$(dirname "$0")/lib/kube-read.sh"
 
-# openclaw_instances : lu après kro_session_begin (une préflight pour toutes les lectures,
-# PLT-693 : kro_each_ns lit un namespace à la fois).
-openclaw_instances='{"items":[]}'
-
 # Verify an explicitly annotated StatefulSet is fully reconciled to zero.
 # Missing API/RBAC access, stale generations, or active replicas fail closed.
 route_disabled_by_zero_scaled_statefulset() {
@@ -22,22 +18,6 @@ route_disabled_by_zero_scaled_statefulset() {
   jq -e '.spec.replicas == 0 and (.status.replicas // 0) == 0 and
     (.status.readyReplicas // 0) == 0 and
     (.status.observedGeneration // 0) >= (.metadata.generation // 1)' <<<"$statefulset" >/dev/null
-}
-
-route_disabled_by_design() {
-  local route="$1"
-  jq -e --argjson instances "$openclaw_instances" '
-    any(
-      (.metadata.ownerReferences[]?
-        | select(.apiVersion == "openclaw.rocks/v1alpha1" and .kind == "OpenClawInstance")
-        | .uid);
-      . as $owner_uid |
-      any($instances.items[]?;
-        .metadata.uid == $owner_uid and
-        ((.spec.suspended // false) == true or .status.phase == "Suspended")
-      )
-    )
-  ' <<<"$route" >/dev/null
 }
 
 DNS_SERVER="${DNS_SERVER:-10.0.20.1}"
@@ -57,14 +37,6 @@ else
   trap 'rm -rf "$session_parent"' EXIT
 fi
 kro_session_begin "$session_parent" # one preflight for all reads
-# OpenClaw's controller owns the generated HTTPRoute and publishes the
-# disablement state on the owning OpenClawInstance.  Keep this lookup generic:
-# a missing CR or missing owner relationship is indeterminate and must not
-# suppress a real smoke failure.
-if ! openclaw_instances="$(kro_each_ns openclawinstances.openclaw.rocks 2>/dev/null)" ||
-  ! jq -e '.items | type == "array"' >/dev/null <<<"$openclaw_instances"; then
-  openclaw_instances='{"items":[]}'
-fi
 mkdir -p "$artifact_dir"
 ARTIFACT_DIR="$artifact_dir"
 report="$ARTIFACT_DIR/results.jsonl"
@@ -138,11 +110,7 @@ while IFS= read -r route; do
   endpoint_count=0
   route_is_disabled_by_design=false
   disabled_reason=""
-  if route_disabled_by_design "$route"; then
-    route_is_disabled_by_design=true
-    disabled_reason="openclaw-suspended"
-    skipped_disabled_by_design=$((skipped_disabled_by_design + 1))
-  elif route_disabled_by_zero_scaled_statefulset "$route"; then
+  if route_disabled_by_zero_scaled_statefulset "$route"; then
     route_is_disabled_by_design=true
     disabled_reason="statefulset-zero-replicas"
     skipped_disabled_by_design=$((skipped_disabled_by_design + 1))
