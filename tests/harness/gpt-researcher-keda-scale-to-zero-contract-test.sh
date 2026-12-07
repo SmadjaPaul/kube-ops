@@ -188,7 +188,7 @@ rendered_cooldown="$(yq eval-all --no-doc 'select(.kind == "ScaledObject") | .sp
 [[ "$rendered_cooldown" == "300 " ]] || fail "reason=rendered_cooldown value=$rendered_cooldown"
 rendered_cron="$(yq eval-all --no-doc 'select(.kind == "ScaledObject" and .metadata.name == "gpt-researcher") | .spec.triggers[1].metadata.start' "$tmp/render.yaml")"
 [[ "$rendered_cron" == "50 1 * * *" ]] || fail "reason=rendered_cron_start value=$rendered_cron"
-pinned="$(yq eval-all --no-doc 'select(.kind == "Deployment" and (.metadata.name == "gpt-researcher" or .metadata.name == "gptr-nextjs")) | .spec.replicas' "$tmp/render.yaml" | grep -v -e '^null$' -e '^$' | wc -l || true)"
+pinned="$(yq eval-all --no-doc 'select(.kind == "Deployment" and (.metadata.name == "gpt-researcher" or .metadata.name == "gptr-nextjs")) | .spec.replicas' "$tmp/render.yaml" | grep -v -e '^null$' -e '^$' | wc -l | tr -d ' ' || true)"
 [[ "$pinned" == "0" ]] || fail "reason=rendered_pins_replicas count=$pinned"
 
 # Le ConfigMap du relais porte une empreinte dans son nom, et le Deployment monte ce nom-la :
