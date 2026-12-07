@@ -85,7 +85,7 @@ the separate Factory. No custom image is built for each member.
 
 ## First tenant rollout boundary
 
-- The chart runs under the restricted non-root policy using the image's built-in
+- The chart configuration uses the restricted non-root policy with the image's built-in
   Hermes UID/GID 10000. Its upstream entrypoint dispatcher runs as a child of a
   signal-forwarding shell, so Kubernetes takes the non-PID-1 bootstrap path
   instead of starting s6. Kubernetes supervises the dashboard and gateway
@@ -93,13 +93,13 @@ the separate Factory. No custom image is built for each member.
   PVC uses `fsGroup: 10000` so the non-root bootstrap can initialize
   `HERMES_HOME`. The Helm chart's PVC mount root itself can remain owned by
   root even with that group; Hermes v0.23.6's gateway rejects that path as an
-  unsafe control path. An init container therefore copies the existing home
+  unsafe control path. The proposed init container copies the existing home
   into a UID-10000-owned subdirectory on the same PVC, marks the copy complete,
   and points both dashboard and scheduler at that directory. It never removes
   the original data. An incomplete or unmarked destination fails closed rather
   than replacing tenant state.
 
-- The chart keeps `bootstrap.overwrite=false`. Hermes v0.23.6's native managed
+- The proposed chart change keeps `bootstrap.overwrite=false`. Hermes v0.23.6's native managed
   scope is mounted read-only at `/etc/hermes` and set through
   `HERMES_MANAGED_DIR` in both containers. It overlays only the platform-owned
   model alias, provider, gateway URL, key environment-variable name, context,
