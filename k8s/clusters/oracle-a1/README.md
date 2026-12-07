@@ -73,7 +73,7 @@ credentials. The same root creates the setup key bound to the NetBird group `OKE
 `auto_groups`), which is how the pod joins that group; the key must be unused and unexpired when the
 pod first starts (enrolment state then lives in `/var/lib/netbird-router` on the node).
 
-Admin session (Paul, NetBird connected): there is no admin kubeconfig in Doppler. `scripts/oke-admin.sh`
+Admin session (Paul or a mandated Mac admin agent, D-2026-12-07-06; NetBird connected): there is no admin kubeconfig in Doppler. `scripts/oke-admin.sh`
 generates one on the fly from the OCI API key in Doppler (`infrastructure/prd OCI_CLI_*`) on the private
 endpoint, into a temp dir deleted on exit:
 
