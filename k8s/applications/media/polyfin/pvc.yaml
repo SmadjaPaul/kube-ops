@@ -27,6 +27,8 @@ kind: PersistentVolumeClaim
 metadata:
   name: polyfin-cache
   namespace: media
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
   labels:
     recurring-job.longhorn.io/source: enabled
     recurring-job-group.longhorn.io/no-backup: enabled
