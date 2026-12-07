@@ -12,10 +12,11 @@ trap 'rm -rf "$tmp"' EXIT
 dirs="$(yq eval '.spec.generators[].git.directories[] | .path' "$base/argocd-root/infrastructure-applicationset.yaml")"
 [[ -n $dirs ]] || { echo "FAIL: no directory in the OKE infrastructure ApplicationSet" >&2; exit 1; }
 : >"$tmp/socle.yaml"
-for d in k8s/clusters/oracle-a1/bootstrap $dirs; do
+while IFS= read -r d; do
   echo '---' >>"$tmp/socle.yaml"
   (cd "$repo" && kustomize build --enable-helm "$d") >>"$tmp/socle.yaml" 2>"$tmp/err" || { cat "$tmp/err" >&2; exit 1; }
-done
+done <<<"k8s/clusters/oracle-a1/bootstrap
+$dirs"
 yq eval-all -o=json '[.]' "$tmp/socle.yaml" | jq -f "$here/lib/rendered-resources.jq" >"$tmp/socle.json"
 
 errors=0
@@ -23,7 +24,8 @@ fail() { echo "FAIL: $*" >&2; errors=$((errors + 1)); }
 c() { yq eval ".$1" "$cap"; }
 r() { jq -r "$1" "$tmp/socle.json"; }
 [[ $(r '.missing | length') == 0 ]] || fail "socle workloads without requests: $(r '.missing | join(", ")')"
-cpu="$(r .cpu)" mem="$(r .mem)"
+cpu="$(r '.cpu')"
+mem="$(r '.mem')"
 pods="$(r '.run + .runner + .listeners + (if .cron > 0 then 1 else 0 end)')"
 [[ $cpu == "$(c socle.rendered.cpu)" ]] || fail "socle.rendered.cpu is $(c socle.rendered.cpu), the render requests $cpu"
 [[ $mem == "$(c socle.rendered.memory)" ]] || fail "socle.rendered.memory is $(c socle.rendered.memory), the render requests $mem"
@@ -34,9 +36,9 @@ pods="$(r '.run + .runner + .listeners + (if .cron > 0 then 1 else 0 end)')"
 
 printf '%-8s %12s %8s %9s %11s\n' resource allocatable socle reserve available
 for k in cpu memory pods; do
-  a="$(c allocatable.$k)"
-  s=$(($(c socle.rendered.$k) + $(c socle.okeManaged.$k)))
-  v=$(($(c "reserve.overrun.$k // 0") + $(c reserve.surge.$k)))
+  a="$(c "allocatable.$k")"
+  s=$(($(c "socle.rendered.$k") + $(c "socle.okeManaged.$k")))
+  v=$(($(c "reserve.overrun.$k // 0") + $(c "reserve.surge.$k")))
   printf '%-8s %12s %8s %9s %11s\n' "$k" "$a" "$s" "$v" "$((a - s - v))"
 done
 echo "OK: OKE capacity matches the render"
