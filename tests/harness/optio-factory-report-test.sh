@@ -24,6 +24,7 @@
 # ticket, une revue réussie n'est pas un blocage) ; erreur d'API ; jq 1.6 ;
 # le dépôt n'est pas modifié par le test.
 set -euo pipefail
+unset OPTIO_REPORT_TOKEN OPTIO_API_TOKEN OPTIO_API_URL OPTIO_WORKSPACE_ID
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 script="$repo_root/scripts/optio/factory-report.sh"
@@ -683,6 +684,33 @@ for name in OWNER_GATE_CHECKS ADVISORY_CHECKS; do
   [[ "$(grep "^readonly $name=" "$script")" == "$(grep "^readonly $name=" "$repo_root/scripts/optio/dispatch.sh")" ]] ||
     fail "reason=check_list_drift name=$name"
 done
+cases=$((cases + 1))
+
+# --- PLT-773 : observation des reprises natives (faux curl, aucun réseau) -----
+
+mkdir -p "$tmp/obs-bin"
+jq -n '(now - 3600) as $t | def at($s): ($t + $s) | todate;
+  [{id: "a", title: "[PLT-1] un", createdAt: at(0)}, {id: "b", title: "[PLT-1] un (2)", createdAt: at(60)},
+   {id: "c", title: "[CORRIGE PR-1 1]", createdAt: at(60)}]' >"$tmp/obs.json"
+jq -n '(now - 3600) as $t | def e($s; $to; $tr): {createdAt: (($t + $s) | todate), toState: $to, trigger: $tr};
+  {events: [e(0; "running"; "worktree_created"), e(600; "pr_opened"; "pr_detected"),
+            e(700; "needs_attention"; "merge_conflicts"), e(800; "queued"; "auto_resume_ci-fix")]}' >"$tmp/obs-events.json"
+cat >"$tmp/obs-bin/curl" <<SHIM
+#!/usr/bin/env bash
+while [ \$# -gt 0 ]; do [ "\$1" = -o ] && out=\$2; shift; done
+cp "$tmp/obs-events.json" "\$out"; printf 200
+SHIM
+chmod +x "$tmp/obs-bin/curl"
+out="$(PATH="$tmp/obs-bin:$PATH" OPTIO_REPORT_TOKEN=fixture bash "$script" --weekly --input "$tmp/obs.json")" ||
+  fail "case=observation reason=exit"
+for line in "- Conflits : 3, CI rouge : 3, changements demandés : 0" "- Reprises natives : 3," \
+  "- Tâches de reprise créées par le dispatch : 1" "- Tickets avec deux tâches actives en même temps : 1 (PLT-1)" \
+  "médiane : 9 min sur 2" "- Événements illisibles : 0 tâche(s)"; do
+  grep -qF -- "$line" <<<"$out" || fail "case=observation missing=$line"
+done
+cases=$((cases + 1))
+out="$(env -u OPTIO_REPORT_TOKEN -u OPTIO_API_TOKEN bash "$script" --weekly --input "$tmp/obs.json")"
+grep -qF -- "- Non lu : aucun jeton" <<<"$out" || fail "case=observation-no-token"
 cases=$((cases + 1))
 
 # --- 16. le script n'écrit pas dans le dépôt ----------------------------------
