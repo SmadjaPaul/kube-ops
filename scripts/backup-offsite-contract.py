@@ -80,7 +80,7 @@ def main():
         if not any(name == pvc and namespace in (ns, None) for ns, name in rows):
             errors.append(f'{namespace}/{pvc}: selected but has no data class')
     if sys.argv[1:2] == ['--volumes']:
-        source = sys.stdin if sys.argv[2] == '-' else open(sys.argv[2])
+        source = sys.stdin if sys.argv[2] == '-' else open(sys.argv[2], encoding='utf-8')
         live = {}
         for volume in json.load(source)['items']:
             status = volume.get('status', {}).get('kubernetesStatus', {})
