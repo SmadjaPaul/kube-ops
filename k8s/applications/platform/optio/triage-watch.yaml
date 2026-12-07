@@ -65,7 +65,7 @@ spec:
                   valueFrom: {secretKeyRef: {name: optio-db, key: DATABASE_URL}}
               resources:
                 requests: {cpu: 20m, memory: 128Mi}
-                limits: {cpu: 500m, memory: 512Mi}
+                limits: {cpu: "1", memory: 512Mi}
               securityContext:
                 allowPrivilegeEscalation: false
                 readOnlyRootFilesystem: true
