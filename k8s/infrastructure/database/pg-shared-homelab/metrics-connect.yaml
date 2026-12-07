@@ -1,0 +1,73 @@
+# PLT-758: the CNPG default monitoring queries run on the bootstrap database `app` as the role
+# cnpg_metrics_exporter. cluster.yaml revokes CONNECT on `app` from PUBLIC, so every SQL metric of
+# this cluster was absent (cnpg_pg_stat_archiver_*, replication). Grant CONNECT to that role only
+# (CNPG docs, monitoring, "Custom query privileges and safety"). Run by the owner of `app`; idempotent.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: pg-shared-homelab-metrics-connect
+  namespace: databases
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: 900
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: pg-shared-homelab-metrics-connect}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      hostNetwork: false
+      hostPID: false
+      hostIPC: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 26
+        runAsGroup: 26
+        fsGroup: 26
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: grant
+          image: ghcr.io/cloudnative-pg/postgresql:18.4-standard-trixie@sha256:ebf3919504d7523a63e8e2fee9b051211de714644b36469275558c624afd50ec
+          command: [sh, -ec]
+          args:
+            - |
+              i=0
+              until psql -v ON_ERROR_STOP=1 -tA -c "SELECT 1" >/dev/null 2>&1; do
+                i=$((i+1)); [ "$i" -ge 60 ] && { echo "database app not ready after 10 min" >&2; exit 1; }
+                sleep 10
+              done
+              psql -v ON_ERROR_STOP=1 -c "GRANT CONNECT ON DATABASE app TO cnpg_metrics_exporter"
+              ok=$(psql -v ON_ERROR_STOP=1 -tA -c "SELECT has_database_privilege('cnpg_metrics_exporter', 'app', 'CONNECT')")
+              test "$ok" = "t" || { echo "cnpg_metrics_exporter has no CONNECT on app" >&2; exit 1; }
+          env:
+            - {name: PGHOST, value: pg-shared-homelab-rw.databases.svc.cluster.local}
+            - {name: PGDATABASE, value: app}
+            - {name: PGSSLMODE, value: require}
+            - name: PGUSER
+              valueFrom: {secretKeyRef: {name: pg-shared-homelab-app, key: username}}
+            - name: PGPASSWORD
+              valueFrom: {secretKeyRef: {name: pg-shared-homelab-app, key: password}}
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {cpu: "1", memory: 128Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: pg-shared-homelab-metrics-connect, namespace: databases}
+spec:
+  endpointSelector: {matchLabels: {cnpg.io/cluster: pg-shared-homelab}}
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: pg-shared-homelab-metrics-connect
+      toPorts:
+        - ports:
+            - {protocol: TCP, port: "5432"}
