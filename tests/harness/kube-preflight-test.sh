@@ -18,6 +18,8 @@ fake_digest="$(
 
 kubectl() {
   case "${FAKE_KUBECTL_MODE:-pass}:$*" in
+    broken-shim:*) return 126 ;;
+    *:version\ --client) return 0 ;;
     pass:config\ view*) printf '%s' 'https://10.0.20.60:6443' ;;
     pass:*--raw=/version*) printf '%s' '{"gitVersion":"v1.36.3"}' ;;
     pass:*get\ namespace/default*) printf '%s\n' 'namespace/default' ;;
@@ -95,6 +97,13 @@ assert_contains "$output" 'NEXT_ACTION=USE_JUST_KUBE_ACCESS_CHECK_NOT_A_MANUAL_K
 
 run_case invalid-context invalid_operator_context
 run_case unreachable api_unreachable
+
+# Shim présent mais inexécutable (mise.toml non approuvé) : cause nommée, avant tout accès.
+run_case broken-shim kubectl_unusable
+(
+  jq() { return 126; }
+  run_case pass jq_unusable
+)
 
 pass_output="$(
   FAKE_KUBECTL_MODE=pass \
