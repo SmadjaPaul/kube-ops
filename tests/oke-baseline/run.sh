@@ -20,7 +20,7 @@ bad=0
 cfg() { yq ea -r "select(.kind == \"ConfigMap\" and .metadata.name == \"cilium-config\") | .data[\"$1\"]" "$out/cilium.yaml"; }
 expect() { local got; got="$(cfg "$1")"; if [[ "$got" == "$2" ]]; then echo "PASS: cilium-config $1=$2"; else echo "FAIL: cilium-config $1 attendu '$2' lu '$got'"; bad=1; fi; }
 expect cni-chaining-mode generic-veth
-expect cni-chaining-target oci
+expect cni-chaining-target cbr0
 expect cni-exclusive false
 expect routing-mode native
 expect enable-ipv4-masquerade false

@@ -9,7 +9,7 @@
 #    Exclusion (#1629) : un namespace qui porte le label platform.smadja.dev/egress-isolated=true ne
 #    recoit PAS cet allow-all ; son egress est regi par ses propres politiques (default-deny + allow
 #    listes). NotIn selectionne aussi les namespaces sans ce label.
-# Limites : un pod hostNetwork (csi-oci-node, vcn-native-ip-cni, kube-proxy, cilium dans kube-system)
+# Limites : un pod hostNetwork (csi-oci-node, kube-flannel, kube-proxy, cilium dans kube-system)
 # partage la pile du noeud et n'est pas couvert. Un pod demarre AVANT l'agent Cilium n'est pas un
 # endpoint Cilium tant qu'il n'a pas redemarre (doc Cilium OKE).
 apiVersion: cilium.io/v2

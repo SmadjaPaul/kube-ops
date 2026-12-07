@@ -1,10 +1,12 @@
-# Valeurs de la doc Cilium "Oracle Kubernetes Engine (OKE) VCN-Native Pod Networking" (1.20) :
-# cni.chainingTarget=oci, cni.exclusive=false, routingMode=native, pas de masquerade, kube-proxy conserve,
+# Chainage generic-veth de Cilium (1.20) sur le Flannel gere d'OKE (PLT-760, 110 pods par noeud) :
+# cni.exclusive=false, routingMode=native, pas de masquerade (Flannel route et masque), kube-proxy conserve,
 # ipam cluster-pool sur 100.64.0.0/16 (plage interne a Cilium, jamais attribuee aux pods : les IP de pods
-# viennent toujours du sous-reseau VCN via le CNI OCI).
+# viennent du pods_cidr du cluster via Flannel). Oracle ne prend pas en charge ce chainage.
 cni:
-  chainingTarget: oci
-  # Le dossier /etc/cni/net.d reste a vcn-native-ip-cni (OKE) : Cilium n'y renomme rien.
+  # Nom du reseau du conflist Flannel (/etc/cni/net.d). NOT_PROVEN avant la reconstruction : un nom faux
+  # laisse les pods naitre SANS politique ; la preuve d'isolation du runbook est obligatoire.
+  chainingTarget: cbr0
+  # Le dossier /etc/cni/net.d reste a Flannel (OKE) : Cilium n'y renomme rien.
   exclusive: false
   # Pas de nettoyage du conflist a l'arret de l'agent : pendant un redemarrage de l'agent, un nouveau pod
   # echoue a demarrer (fail-closed) au lieu de naitre sans politique (IMDS joignable). Consequence : le
