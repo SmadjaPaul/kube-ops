@@ -22,9 +22,9 @@
 #   7. --verify sur la copie relue depuis Doppler.
 # Sortie : uniquement des statuts, l'empreinte tronquée et la date d'expiration.
 #
-# Rotation : relancer --provision (Paul) avant l'expiration, au moins une fois par jour.
-# kubectl-ro.sh refuse (exit 2, plus de repli opérateur depuis PLT-420) si le jeton est expiré ; renouvellement
-# automatique : scripts/agent-operator-token-renew.sh (docs/operations/agent-operator-token-renewal.md). Révocation immédiate :
+# Émission à la demande (Paul ou agent admin du Mac, D-2026-12-07-06) : pas de renouvellement quotidien.
+# kubectl-ro.sh refuse (exit 2, plus de repli opérateur depuis PLT-420) si le jeton est expiré
+# (docs/operations/agent-operator-token-renewal.md). Révocation immédiate :
 # supprimer le ServiceAccount (rollback PLT-237) invalide tous ses jetons.
 set -uo pipefail
 
@@ -35,7 +35,7 @@ NS=agent-operator
 SA=agent-operator
 AGENT_USER=system:serviceaccount:$NS:$SA
 SECRET=KUBERNETES_AGENT_OPERATOR_KUBECONFIG
-# PLT-312 (M5): short-lived token, 24 h maximum (was 720 h). Renewed by Paul with --provision.
+# PLT-312 (M5): short-lived token, 24 h maximum (was 720 h). Issued on demand with --provision.
 DURATION=${AGENT_TOKEN_DURATION:-24h}
 
 die() { echo "agent-operator-token: $1" >&2; exit "${2:-1}"; }

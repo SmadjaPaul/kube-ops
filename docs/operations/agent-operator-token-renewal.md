@@ -14,32 +14,27 @@ recours d'urgence. Cette page couvre le homelab ; ses gestes ne changent pas.
   `KUBECTL_RO_IDENTITY=operator` reste le retour arrière explicite. OKE (`--cluster oracle-a1`) et le mode in-cluster sont inchangés.
 - Tests : `tests/agent-guard/secret-helpers-test.sh` (défaut agent, pas de repli, `auto` refusé, `operator` explicite),
   `tests/agent-guard/agent-operator-token-renew-test.sh`.
-- homelab-infra `AGENTS.md` : `just kubectl` et `just kube-access-check` sont déjà réservés à Paul (aucun changement requis).
+- homelab-infra `AGENTS.md` : `just kubectl` et `just kube-access-check` (identité opérateur) : Paul et les agents admins du Mac (D-2026-12-07-06).
 
 Retour arrière : exporter `KUBECTL_RO_IDENTITY=operator` (immédiat, par session), ou revert de la PR.
 
-## PLT-420 : renouvellement quotidien du jeton de 24 h (préparé, geste de Paul)
+## Renouvellement quotidien du homelab : abandonné (D-2026-12-07-06, PLT-756)
 
-Le jeton est émis par `scripts/agent-operator-token.sh --provision`, qui exige l'accès opérateur canonique et le Doppler de Paul
-(écriture `infrastructure/prd`) : un agent ne peut pas le lancer, et le homelab doit être joignable. Le renouvellement est donc
-une tâche launchd sur le Mac de Paul, toutes les 12 h (une exécution ratée ne coupe pas l'accès).
+Tranché le 07/12/2026 :
 
-Fichiers prêts : `scripts/agent-operator-token-renew.sh` (verrou, statuts seulement, alerte ntfy facultative via `NTFY_TOPIC_URL`),
-`scripts/launchd/dev.smadja.agent-operator-token-renew.plist`.
-
-Installation (Paul, sur le Mac, une seule fois ; non faite) :
-
-```sh
-REPO="${AGENT_REPOS_ROOT:-$HOME/Developer/agent}/kube-ops"   # clone principal : <local_root>/kube-ops (Atlas repos.yaml)
-sed "s#__REPO__#$REPO#" "$REPO/scripts/launchd/dev.smadja.agent-operator-token-renew.plist" > ~/Library/LaunchAgents/dev.smadja.agent-operator-token-renew.plist
-launchctl bootstrap "gui/$(id -u)" ~/Library/LaunchAgents/dev.smadja.agent-operator-token-renew.plist
-bash "$REPO/scripts/agent-operator-token-renew.sh"        # premier renouvellement, attendu : RENEW=PASS
-bash "$REPO/scripts/kubectl-ro.sh" auth whoami            # attendu : identity=system:serviceaccount:agent-operator:agent-operator
-```
-
-Désinstallation : `launchctl bootout "gui/$(id -u)/dev.smadja.agent-operator-token-renew"` puis supprimer le plist.
-Critère de clôture : `whoami` OK 24 h après le dernier renouvellement manuel, sans geste (journal `/tmp/agent-operator-token-renew.log`).
-Limite : le Mac doit être allumé, connecté à Doppler, et atteindre l'API du homelab (hors de chez lui, le renouvellement échoue et l'accès agent expire après 24 h).
+- **Administration locale mandatée** (agent lancé par Paul sur son Mac) : aucun renouvellement. La voie unique est le
+  kubeconfig opérateur canonique : `cd homelab-infra && just kubectl <args>` (homelab) et `bash scripts/oke-admin.sh kubectl <args>`
+  (OKE, NetBird connecté), avec la session Doppler personnelle de Paul ou une identité admin dédiée. Aucune ne dépend du jeton de 24 h.
+- **Identité limitée `agent-operator`** (homelab) : elle reste, pour les usages limités et non administratifs. Son jeton est émis
+  à la demande, par Paul ou par un agent admin mandaté qui en a besoin :
+  `AGENT_TOKEN_DURATION=24h bash scripts/agent-operator-token.sh --provision`, puis `bash scripts/kubectl-ro.sh auth whoami`.
+  Jeton expiré : `kubectl-ro.sh` échoue fermé (exit 2), sans repli.
+- **La tâche launchd de renouvellement n'est pas installée** (constat du 07/12 sur le Mac) et ne le sera pas.
+  `scripts/agent-operator-token-renew.sh`, `scripts/launchd/dev.smadja.agent-operator-token-renew.plist` et
+  `tests/agent-guard/agent-operator-token-renew-test.sh` sont du code mort : suppression en PR séparée.
+- Si une automatisation non supervisée a besoin d'une lecture permanente du homelab, elle reçoit une identité technique
+  dédiée renouvelée sans le Mac (modèle du CronJob OKE). Elle n'hérite jamais de la voie administrateur.
+- OKE : le CronJob `agent-token-renewer` (D-2026-11-23-04) ne change pas.
 
 ## PLT-421 (F2) : bloqué par un mandat
 
