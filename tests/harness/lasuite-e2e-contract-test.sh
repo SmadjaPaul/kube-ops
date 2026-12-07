@@ -76,6 +76,10 @@ if rg -n 'LASUITE_(DOCS|DRIVE)_OIDC|https://(docs|drive)\.smadja\.dev' "$bluepri
   echo 'production OIDC secret or callback leaked into E2E' >&2
   exit 1
 fi
+if rg -n 'oidc-lasuite--|(client_id|OIDC_RP_CLIENT_ID): lasuite-(docs|drive)([^-a-z0-9]|$)' "$blueprint" "$oidc" "$rendered"; then
+  echo 'production OIDC source or client_id leaked into E2E' >&2
+  exit 1
+fi
 grep -Fq 'trois buckets dédiés' "$repo/k8s/optional/lasuite-e2e/README.md"
 grep -Fq 's3://lasuite-e2e-cnpg-backup/lasuite-e2e/' "$repo/k8s/optional/lasuite-e2e/README.md"
 grep -Fq 'Supprimer uniquement les Applications `e2e-personal-docs`' "$repo/k8s/optional/lasuite-e2e/README.md"
