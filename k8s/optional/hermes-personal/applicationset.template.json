@@ -167,6 +167,22 @@
                   "type": "RuntimeDefault"
                 }
               },
+              "extraVolumes": [
+                {
+                  "name": "hermes-managed-config",
+                  "configMap": {
+                    "name": "hermes-managed-config",
+                    "defaultMode": 292
+                  }
+                }
+              ],
+              "extraVolumeMounts": [
+                {
+                  "name": "hermes-managed-config",
+                  "mountPath": "/etc/hermes",
+                  "readOnly": true
+                }
+              ],
               "securityContext": {
                 "allowPrivilegeEscalation": false,
                 "readOnlyRootFilesystem": true,
@@ -179,7 +195,26 @@
                   "type": "RuntimeDefault"
                 }
               },
+              "extraEnv": [
+                {
+                  "name": "HERMES_MANAGED_DIR",
+                  "value": "/etc/hermes"
+                }
+              ],
               "extraObjects": [
+                {
+                  "apiVersion": "v1",
+                  "kind": "ConfigMap",
+                  "metadata": {
+                    "name": "hermes-managed-config",
+                    "labels": {
+                      "app.kubernetes.io/part-of": "personal-platform"
+                    }
+                  },
+                  "data": {
+                    "config.yaml": "model:\n  default: personal/default\n  provider: custom\n  base_url: http://agentgateway.agentgateway.svc.cluster.local:4000/v1\n  key_env: OPENAI_API_KEY\n  context_length: 1000000\n  api_mode: chat_completions\nfallback_providers: []\ndashboard:\n  trusted_proxies:\n    - 10.244.0.34/32\n"
+                  }
+                },
                 {
                   "apiVersion": "v1",
                   "kind": "PersistentVolumeClaim",
@@ -436,6 +471,10 @@
                     {
                       "name": "HOME",
                       "value": "/opt/data/home"
+                    },
+                    {
+                      "name": "HERMES_MANAGED_DIR",
+                      "value": "/etc/hermes"
                     }
                   ],
                   "envFrom": [
@@ -475,6 +514,11 @@
                     {
                       "name": "tmp",
                       "mountPath": "/tmp"
+                    },
+                    {
+                      "name": "hermes-managed-config",
+                      "mountPath": "/etc/hermes",
+                      "readOnly": true
                     }
                   ],
                   "command": [

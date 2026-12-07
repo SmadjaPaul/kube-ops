@@ -99,6 +99,16 @@ the separate Factory. No custom image is built for each member.
   and its application group bindings must deny an unrelated identity and allow
   only the tenant owner (plus named breakglass administrators) before the
   tenant is declared usable.
+- Hermes v0.23.6's PKCE cookie uses the request scheme. In the current runtime,
+  `/auth/login` returned the bare `hermes_session_pkce` cookie with `SameSite=Lax`
+  and no `Secure` attribute, then the Authentik callback failed because that
+  cookie was absent. Hermes trusts forwarded headers only from loopback plus
+  `dashboard.trusted_proxies`. Hubble identified the Cilium gateway request's
+  source as the node's Cilium internal IP `10.244.0.34`; the proposed managed
+  overlay trusts only `10.244.0.34/32`. This lets the TLS proxy's scheme reach
+  Hermes while bounding trust in forwarded headers to that single node address.
+  The overlay is
+  read-only and `bootstrap.overwrite=false` remains in effect.
 - Persistence, dashboard access, scheduler recovery, real M4 inference,
   long-context compression, tool calling and quota enforcement are reported
   separately as runtime evidence; rendered Kubernetes resources are not proof

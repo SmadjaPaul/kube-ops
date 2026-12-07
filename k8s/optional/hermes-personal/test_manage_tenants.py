@@ -43,14 +43,21 @@ class TenantContractTest(unittest.TestCase):
         self.assertEqual(vals["podSecurityContext"]["runAsGroup"], 10000)
         self.assertEqual(vals["podSecurityContext"]["fsGroup"], 10000)
         self.assertTrue(vals["podSecurityContext"]["runAsNonRoot"])
+        self.assertFalse(vals["bootstrap"]["overwrite"])
+        self.assertEqual(vals["extraEnv"], [{"name": "HERMES_MANAGED_DIR", "value": "/etc/hermes"}])
+        self.assertEqual(vals["extraVolumes"][0]["name"], "hermes-managed-config")
+        self.assertEqual(vals["extraVolumeMounts"], [{
+            "name": "hermes-managed-config", "mountPath": "/etc/hermes", "readOnly": True
+        }])
         self.assertIn("entrypoint-dispatch.sh dashboard --host 0.0.0.0 --port 9119 --no-open", vals["args"][0])
         self.assertEqual(vals["service"]["ports"][0]["port"], 9119)
         self.assertEqual(vals["service"]["ports"][0]["targetPort"], 9119)
         self.assertEqual(vals["config"]["values"]["dashboard"]["public_url"],
                          "https://hermes-{{ .id }}.smadja.dev")
         self.assertNotIn("webapp", vals["config"]["values"])
-        self.assertEqual(vals["extraObjects"][1]["spec"]["ingress"][0]["toPorts"][0]["ports"][0]["port"], "9119")
-        egress = vals["extraObjects"][1]["spec"]["egress"]
+        cilium = next(obj for obj in vals["extraObjects"] if obj["kind"] == "CiliumNetworkPolicy")
+        self.assertEqual(cilium["spec"]["ingress"][0]["toPorts"][0]["ports"][0]["port"], "9119")
+        egress = cilium["spec"]["egress"]
         self.assertIn(
             {"toCIDRSet": [{"cidr": "10.0.20.192/32"}], "toPorts": [{"ports": [{"port": "443", "protocol": "TCP"}]}]},
             egress,
@@ -73,7 +80,15 @@ class TenantContractTest(unittest.TestCase):
         self.assertIn("entrypoint-dispatch.sh gateway run", gateway["args"][0])
         self.assertEqual(gateway["image"], vals["image"]["repository"] + ":" + vals["image"]["tag"])
         self.assertEqual(gateway["envFrom"][0]["secretRef"]["name"], "hermes-runtime")
-        self.assertEqual({mount["name"] for mount in gateway["volumeMounts"]}, {"data", "tmp"})
+        self.assertEqual(
+            {env["name"]: env["value"] for env in gateway["env"]},
+            {"HERMES_HOME": "/opt/data", "HOME": "/opt/data/home",
+             "HERMES_MANAGED_DIR": "/etc/hermes"},
+        )
+        self.assertEqual({mount["name"] for mount in gateway["volumeMounts"]},
+                         {"data", "tmp", "hermes-managed-config"})
+        managed_mount = next(m for m in gateway["volumeMounts"] if m["name"] == "hermes-managed-config")
+        self.assertEqual((managed_mount["mountPath"], managed_mount["readOnly"]), ("/etc/hermes", True))
         self.assertEqual(vals["persistence"]["existingClaim"], "hermes-data")
 
     def test_personal_model_uses_dedicated_gateway_alias_without_payg_fallback(self):
@@ -96,6 +111,14 @@ class TenantContractTest(unittest.TestCase):
         self.assertEqual(remote_ref["key"], "{{ .agentgatewaySecretName }}")
         self.assertEqual(remote_ref["property"], "{{ .agentgatewaySecretProperty }}")
         self.assertEqual(config["fallback_providers"], [])
+        managed = next(obj for obj in values["extraObjects"]
+                       if obj["kind"] == "ConfigMap" and obj["metadata"]["name"] == "hermes-managed-config")
+        self.assertEqual(managed["data"]["config.yaml"],
+                         "model:\n  default: personal/default\n  provider: custom\n"
+                         "  base_url: http://agentgateway.agentgateway.svc.cluster.local:4000/v1\n"
+                         "  key_env: OPENAI_API_KEY\n  context_length: 1000000\n"
+                         "  api_mode: chat_completions\nfallback_providers: []\n"
+                         "dashboard:\n  trusted_proxies:\n    - 10.244.0.34/32\n")
 
     def test_application_set_uses_isolated_secret_name_and_property_per_tenant(self):
         rows = [
