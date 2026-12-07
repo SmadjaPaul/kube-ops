@@ -8,12 +8,23 @@ spec:
   endpointSelector: {}
   enableDefaultDeny: {ingress: true, egress: true}
   ingress:
+    # Cilium Gateway API : le trafic de Gateway/internal arrive avec l'identite `ingress`
+    # (comme la base lasuite). Sans cette regle, aucune route E2E ne repond.
+    - fromEntities: [ingress]
+      toPorts:
+        - ports:
+            - {port: "8000", protocol: TCP}
+            - {port: "8080", protocol: TCP}
+            - {port: "3002", protocol: TCP}
+            - {port: "8083", protocol: TCP}
+            - {port: "9980", protocol: TCP}
     - fromEndpoints:
         - matchLabels: {k8s:io.kubernetes.pod.namespace: gateway}
       toPorts:
         - ports:
             - {port: "8000", protocol: TCP}
             - {port: "8080", protocol: TCP}
+            - {port: "8083", protocol: TCP}
             - {port: "3002", protocol: TCP}
             - {port: "9980", protocol: TCP}
     - fromEndpoints:

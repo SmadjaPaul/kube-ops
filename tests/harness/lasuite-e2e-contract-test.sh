@@ -47,8 +47,21 @@ if rg -n 'R2_LASUITE_(DOCS|DRIVE)_(ACCESS_KEY|SECRET_ACCESS_KEY)|R2_CNPG_WRITER_
   echo 'production R2 credentials leaked into E2E render' >&2
   exit 1
 fi
-if rg -n 'fromEntities:' "$rendered"; then
-  echo 'direct ingress entity is not allowed in the private E2E policy' >&2
+# La seule entite admise est `ingress` (Gateway Cilium), une fois, avec des ports declares.
+entities="$(yq ea -r '[.. | select(tag == "!!map" and has("fromEntities"))] | .[] | (.fromEntities | join(",")) + " " + ((.toPorts[0].ports | length) | tostring)' "$rendered")"
+if [ "$entities" != 'ingress 5' ] || rg -n 'toEntities:.*(world|all)|^[[:space:]]*- (world|all)$' "$rendered"; then
+  echo "unexpected entity in the private E2E policy: $entities" >&2
+  exit 1
+fi
+
+# Medias : /media/ ne sort que par le proxy, et chaque lecture passe par media-auth du backend.
+media="$repo/k8s/optional/lasuite-e2e/media.yaml"
+test "$(grep -c 'name: e2e-lasuite-media' "$rendered")" -ge 3
+test "$(grep -c 'value: /media/$' "$rendered")" -eq 2
+test "$(grep -c '^      location /media/' "$media")" -eq 3
+test "$(grep -c '^        auth_request /media-auth;' "$media")" -eq 3
+if rg -n 'AWS_(S3_)?(SECRET_)?ACCESS_KEY' "$media"; then
+  echo 'the media proxy must not hold any S3 credential' >&2
   exit 1
 fi
 
