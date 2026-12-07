@@ -104,8 +104,8 @@ the separate Factory. No custom image is built for each member.
   and no `Secure` attribute, then the Authentik callback failed because that
   cookie was absent. Hermes trusts forwarded headers only from loopback plus
   `dashboard.trusted_proxies`. Hubble identified the Cilium gateway request's
-  source as the node's Cilium internal IP `10.244.0.34`; the proposed managed
-  overlay trusts only `10.244.0.34/32`. This lets the TLS proxy's scheme reach
+  source as the cluster node. The proposed managed overlay trusts only that
+  observed proxy address, allowing the TLS proxy's scheme to reach
   Hermes while bounding trust in forwarded headers to that single node address.
   The overlay is
   read-only and `bootstrap.overwrite=false` remains in effect.
