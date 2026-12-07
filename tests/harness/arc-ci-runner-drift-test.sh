@@ -215,6 +215,10 @@ printf '"npm:pnpm" = "10.34.9"\n' >"$tmp/pnpm-scalar.toml"
 printf '{"packageManager":"pnpm@10.34.9"}\n' >"$tmp/web/package.json"
 python3 -I "$script" --apply --prune --image-toml "$tmp/web-image/mise.toml" --repo-dir "$tmp/web" >/dev/null
 grep -qx '"npm:pnpm" = "10.34.9"' "$tmp/web-image/mise.toml"
+# Sans version a retirer, aucune reecriture : sinon le workflow voit une derive.
+printf '[tools]\n"npm:pnpm" = ["10.34.9"]\n' >"$tmp/web-image/mise.toml"
+python3 -I "$script" --apply --prune --image-toml "$tmp/web-image/mise.toml" --repo-dir "$tmp/web" >/dev/null
+grep -qx '"npm:pnpm" = \["10.34.9"\]' "$tmp/web-image/mise.toml"
 
 # A tool unknown to the image is reported and cannot be silently ignored.
 cat >"$tmp/unrecognized/mise.toml" <<'EOF'

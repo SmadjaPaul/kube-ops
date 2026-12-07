@@ -131,6 +131,8 @@ def apply(toml_path, miss, prune_unused=None):
             tool = m.group(1).strip('"').split(":")[-1]
             cur = re.findall(r'"([^"]+)"', m.group(2))
             keep = [c for c in cur if (tool, c) in prune_unused or any(tool == t and (c == p[:-1] or c.startswith(p)) for t, p in RANGES)] or cur[-1:]
+            if keep == cur:
+                continue  # rien a retirer : une reecriture seule serait une derive permanente
             # Une seule version : chaine simple (le Dockerfile lit ainsi la version de pnpm).
             value = f'"{keep[0]}"' if len(keep) == 1 else "[" + ", ".join(f'"{c}"' for c in keep) + "]"
             lines[i] = f'{m.group(1)} = {value}' + (m.group(3) or "")
