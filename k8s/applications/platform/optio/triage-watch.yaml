@@ -1,0 +1,89 @@
+# PLT-759: the hourly triage is a shell work of Optio, not a Kubernetes object, so no metric shows that
+# it fails or stops. This CronJob reads its runs (read only) and succeeds only when the last finished
+# run is not `failed` and one run created in the last 150 minutes (two periods and a half) completed.
+# Alert OptioTriageUnhealthy reads the age of its last success (prometheus-stack/optio-rules.yaml).
+# Relies on the internal db module and the table `workflow_runs` of the pinned image (re-check on
+# every Optio upgrade). TRIAGE_WORK_ID is the Optio work "Triage des tickets (triage.py)".
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: optio-triage-watch
+  labels: {app.kubernetes.io/name: optio-triage-watch}
+spec:
+  schedule: "*/3 * * * *"
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 120
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 120
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels: {app: optio-triage-watch, app.kubernetes.io/name: optio-triage-watch}
+        spec:
+          restartPolicy: Never
+          # Counted outside the agent pod quota (quota.yaml): full agent slots must not stop it.
+          priorityClassName: optio-maintenance
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            seccompProfile: {type: RuntimeDefault}
+          containers:
+            - name: watch
+              image: ghcr.io/jonwiggins/optio-api:0.26.9@sha256:5848e948271669166f2640b9205feb3eebaf258504bd97ca9800e902cc2b5058
+              workingDir: /app/apps/api
+              command:
+                - tsx
+                - -e
+                - |
+                  (async () => {
+                    const { db } = await import("./src/db/client.ts");
+                    const { sql } = await import("drizzle-orm");
+                    const work = process.env.TRIAGE_WORK_ID;
+                    const [last] = await db.execute(sql`
+                      select state from workflow_runs
+                      where workflow_id = ${work} and state in ('completed', 'failed')
+                      order by created_at desc limit 1`);
+                    const fresh = await db.execute(sql`
+                      select 1 from workflow_runs
+                      where workflow_id = ${work} and state = 'completed'
+                        and created_at > now() - interval '150 minutes' limit 1`);
+                    const reason = last?.state === "failed" ? "last_run_failed" : fresh.length === 0 ? "no_recent_success" : null;
+                    console.log(reason ? `TRIAGE_WATCH=FAIL reason=${reason}` : "TRIAGE_WATCH=PASS");
+                    process.exit(reason ? 1 : 0);
+                  })().catch((e) => { console.error("TRIAGE_WATCH=BLOCKED " + (e?.name ?? "error")); process.exit(2); });
+              env:
+                - {name: HOME, value: /tmp}
+                - {name: TRIAGE_WORK_ID, value: 6a8d4770-3a85-447e-9433-ab176dc8b063}
+                - name: DATABASE_URL
+                  valueFrom: {secretKeyRef: {name: optio-db, key: DATABASE_URL}}
+              resources:
+                requests: {cpu: 20m, memory: 128Mi}
+                limits: {cpu: 500m, memory: 512Mi}
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: {drop: [ALL]}
+              volumeMounts:
+                - {name: tmp, mountPath: /tmp}
+          volumes:
+            - {name: tmp, emptyDir: {sizeLimit: 64Mi}}
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: optio-triage-watch
+spec:
+  endpointSelector:
+    matchLabels: {app: optio-triage-watch}
+  egress:
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: databases, cnpg.io/cluster: pg-shared-homelab}
+      toPorts:
+        - ports: [{port: "5432", protocol: TCP}]

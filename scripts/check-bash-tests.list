@@ -111,6 +111,7 @@ tests/harness/velero-skipped-volumes-alert-test.sh
 tests/harness/velero-backup-without-pod-volumes-alert-test.sh
 tests/harness/optio-clusterwide-exclusion-test.sh
 tests/harness/optio-metrics-contract-test.sh
+tests/harness/optio-triage-watch-test.sh
 tests/harness/optio-select-actions-test.sh
 tests/harness/optio-ticket-quality-audit-test.sh
 tests/harness/optio-pr-scope-check-test.sh

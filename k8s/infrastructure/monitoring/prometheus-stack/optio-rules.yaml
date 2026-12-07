@@ -43,3 +43,26 @@ spec:
             runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#optiomaintenancestale
             summary: Optio maintenance has not succeeded for an hour.
             description: CronJob optio-secret-sync (gateway key and cleanup) in namespace optio.
+        # PLT-759: critical so the existing ntfy route sends it in 30 s. The watch CronJob
+        # (optio/triage-watch.yaml) runs every 3 minutes and fails when the hourly triage failed or
+        # has no recent success: 7 minutes without a success of the watch is the signal.
+        - alert: OptioTriageUnhealthy
+          expr: |-
+            time() - max(kube_cronjob_status_last_successful_time{job="kube-state-metrics", namespace="optio", cronjob="optio-triage-watch"}) > 420
+          labels:
+            severity: critical
+          annotations:
+            runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#optiotriageunhealthy
+            summary: The hourly Optio triage failed or stopped running.
+            description: CronJob optio-triage-watch in namespace optio has not succeeded for 7 minutes.
+        # The watch never succeeded since it exists, or its series is gone: the rule above is empty then.
+        - alert: OptioTriageWatchAbsent
+          expr: |-
+            absent(kube_cronjob_status_last_successful_time{job="kube-state-metrics", namespace="optio", cronjob="optio-triage-watch"})
+          for: 30m
+          labels:
+            severity: critical
+          annotations:
+            runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#optiotriagewatchabsent
+            summary: The watch of the hourly Optio triage reports nothing.
+            description: No successful run of CronJob optio-triage-watch is visible for 30 minutes.
