@@ -12,8 +12,7 @@ recours d'urgence. Cette page couvre le homelab ; ses gestes ne changent pas.
 - `scripts/kubectl-ro.sh` : `KUBECTL_RO_IDENTITY` vaut `agent` par défaut. Copie agent absente, expirée ou refusée par l'API :
   exit 2, raison sur stderr, aucune commande lancée, aucun repli sur la copie opérateur. Le mode `auto` n'existe plus (refusé, exit 64).
   `KUBECTL_RO_IDENTITY=operator` reste le retour arrière explicite. OKE (`--cluster oracle-a1`) et le mode in-cluster sont inchangés.
-- Tests : `tests/agent-guard/secret-helpers-test.sh` (défaut agent, pas de repli, `auto` refusé, `operator` explicite),
-  `tests/agent-guard/agent-operator-token-renew-test.sh`.
+- Tests : `tests/agent-guard/secret-helpers-test.sh` (défaut agent, pas de repli, `auto` refusé, `operator` explicite).
 - homelab-infra `AGENTS.md` : `just kubectl` et `just kube-access-check` (identité opérateur) : Paul et les agents admins du Mac (D-2026-12-07-06).
 
 Retour arrière : exporter `KUBECTL_RO_IDENTITY=operator` (immédiat, par session), ou revert de la PR.
@@ -31,7 +30,7 @@ Tranché le 07/12/2026 :
   Jeton expiré : `kubectl-ro.sh` échoue fermé (exit 2), sans repli.
 - **La tâche launchd de renouvellement n'est pas installée** (constat du 07/12 sur le Mac) et ne le sera pas.
   `scripts/agent-operator-token-renew.sh`, `scripts/launchd/dev.smadja.agent-operator-token-renew.plist` et
-  `tests/agent-guard/agent-operator-token-renew-test.sh` sont du code mort : suppression en PR séparée.
+  `tests/agent-guard/agent-operator-token-renew-test.sh` sont du code mort, retiré par kube-ops#2441.
 - Si une automatisation non supervisée a besoin d'une lecture permanente du homelab, elle reçoit une identité technique
   dédiée renouvelée sans le Mac (modèle du CronJob OKE). Elle n'hérite jamais de la voie administrateur.
 - OKE : le CronJob `agent-token-renewer` (D-2026-11-23-04) ne change pas.
