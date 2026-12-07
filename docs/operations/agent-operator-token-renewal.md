@@ -21,9 +21,9 @@ Retour arrière : exporter `KUBECTL_RO_IDENTITY=operator` (immédiat, par sessio
 
 Tranché le 07/12/2026 :
 
-- **Administration locale mandatée** (agent lancé par Paul sur son Mac) : aucun renouvellement. La voie unique est le
-  kubeconfig opérateur canonique : `cd homelab-infra && just kubectl <args>` (homelab) et `bash scripts/oke-admin.sh kubectl <args>`
-  (OKE, NetBird connecté), avec la session Doppler personnelle de Paul ou une identité admin dédiée. Aucune ne dépend du jeton de 24 h.
+- **Administration locale mandatée** (agent lancé par Paul sur son Mac) : aucun renouvellement. Une voie par cluster :
+  `cd homelab-infra && just kubectl <args>` (homelab, kubeconfig opérateur canonique) et `bash scripts/oke-admin.sh kubectl <args>`
+  (OKE, kubeconfig temporaire généré par la CLI OCI, NetBird connecté), avec la session Doppler personnelle de Paul ou une identité admin dédiée. Aucune ne dépend du jeton de 24 h.
 - **Identité limitée `agent-operator`** (homelab) : elle reste, pour les usages limités et non administratifs. Son jeton est émis
   à la demande, par Paul ou par un agent admin mandaté qui en a besoin :
   `AGENT_TOKEN_DURATION=24h bash scripts/agent-operator-token.sh --provision`, puis `bash scripts/kubectl-ro.sh auth whoami`.
