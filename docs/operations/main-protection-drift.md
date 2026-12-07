@@ -1,19 +1,16 @@
 # Main branch protection drift check
 
-The repository owner must keep `main` protected with the three required
-checks: `v1-contract`, `docs-required`, and `workflow-integrity`.
+`main` is governed by a GitHub ruleset, not by classic branch protection.
+The read-only drift check lives in `homelab-infra`:
+`scripts/verify-main-protection.py`, run daily by the
+`verify-main-protection` workflow. It checks the effective rules of kube-ops
+`main` (pull request, required checks, no deletion, no force-push, no bypass).
 
-Run the read-only check with an authenticated GitHub CLI session:
+Run it by hand from a `homelab-infra` worktree:
 
 ```sh
-python3 scripts/verify-main-protection.py
+python3 -I scripts/verify-main-protection.py
 ```
 
-The command fails closed if the checks disappear, strict up-to-date checks are
-disabled, administrators are not enforced, force-pushes are enabled, or branch
-deletion is allowed. It never changes GitHub settings and never prints token
-or secret values.
-
-This is an operator drift check. Restoring a drifted rule remains an explicit
-repository-owner action using the complete GitHub branch-protection contract;
-the check must not be replaced by a partial PUT or an automatic bypass.
+Restoring a drifted rule remains an explicit repository-owner action. The
+check never changes GitHub settings.
