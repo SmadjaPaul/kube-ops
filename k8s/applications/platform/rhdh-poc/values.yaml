@@ -210,27 +210,20 @@ appConfig:
   backend:
     auth:
       externalAccess:
-        # Jeton d'agent headless, généré dans le cluster : plugins de lecture, permissions `read` seules (PLT-731).
-        # Refus appliqué à tout principal `service`, même avec permission.enabled à false. Il porte sur les appels
-        # directs au plugin ; un appel relayé par mcp-actions ne le transporte pas (là, filtre readOnly ci-dessous).
+        # Jeton d'agent headless, généré dans le cluster, limité aux plugins de lecture. Pas de `catalog` (PLT-731) :
+        # son API REST écrit pour tout principal `service`. Le catalogue se lit par MCP (extras). Ne pas ajouter
+        # `permission` ni `permissionAttribute` : mcp-actions ne pourrait plus déléguer au plugin ainsi restreint.
         - type: static
           options:
             token: ${MCP_TOKEN}
             subject: agent-headless
           accessRestrictions:
             - plugin: mcp-actions
-              permissionAttribute: {action: [read]}
-            - plugin: catalog
-              permissionAttribute: {action: [read]}
             - plugin: techdocs
-              permissionAttribute: {action: [read]}
             - plugin: search
-              permissionAttribute: {action: [read]}
             # Les extras MCP de RHDH sont des plugins distincts : sans eux, leurs outils sont absents.
             - plugin: software-catalog-mcp-extras
-              permissionAttribute: {action: [read]}
             - plugin: techdocs-mcp-extras
-              permissionAttribute: {action: [read]}
     actions:
       pluginSources: [catalog, techdocs, search, software-catalog-mcp-extras, techdocs-mcp-extras]
       filter:
