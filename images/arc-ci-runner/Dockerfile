@@ -122,7 +122,8 @@ RUN set -eux; \
     # Le cache d'outils est sous l'arch que setup-node calcule (process.arch).
     test -x "$AGENT_TOOLSDIRECTORY/node/22.23.5/$(node -p process.arch)/bin/node"; \
     python3 /usr/local/share/arc-ci-runner/drift.py --local /opt/ci-build; \
-    pnpm --version | grep -qx "$(sed -n 's/^"npm:pnpm" = "\(.*\)"/\1/p' /opt/ci-build/mise.toml)"; \
+    # Chaine ou liste : le lien /usr/local/bin/pnpm suit la premiere version (mise which). \
+    pnpm --version | grep -qx "$(sed -n 's/^"npm:pnpm" = \[*"\([^"]*\)".*/\1/p' /opt/ci-build/mise.toml)"; \
     tofu version | head -1; \
     zizmor --version; helm version --short; kustomize version; kubeconform -v; kyverno version; \
     expected_gh="$(MISE_OFFLINE=1 MISE_AUTO_INSTALL=false MISE_EXEC_AUTO_INSTALL=false mise exec -- gh --version | head -1)"; \

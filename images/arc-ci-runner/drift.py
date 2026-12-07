@@ -65,7 +65,7 @@ def wanted(d):
                     add(t.split(":")[-1], entry["version"])
     p = os.path.join(d, "package.json")
     if os.path.isfile(p):
-        pkg = json.load(open(p))
+        pkg = json.load(open(p, encoding="utf-8"))
         eng = pkg.get("engines", {}).get("node")
         if eng:
             add("node", eng)
