@@ -84,9 +84,15 @@ migration. Redis n'a pas de persistance : son redémarrage vide la file, le réc
 Preuve Pi : `dispatch.sh` n'accepte qu'une preuve enregistrée sous `0.26.12`. `pi-release.json` n'en porte
 aucune : l'admission de `agent-harness` ne change pas. L'image Pi dérive toujours d'`optio-agent-node:0.26.4`.
 
-Avant le merge : sauvegarde `pg-shared-homelab` du jour `completed`, aucune tâche `running`.
+Changement de comportement : à partir de 0.26.10, une tâche dont la CI est rouge peut passer en
+`needs_attention` même avec `autoResume: false` (aucune reprise lancée).
+
+Avant le merge : dump logique de la base `optio` du jour (Job `pg-shared-homelab-dump` `Complete`, ligne
+`uploaded pg-shared-homelab/optio/<horodatage>.dump` dans ses journaux), aucune tâche `running`.
 Après : `just verify-delivery homelab optio`, connexion OIDC, un passage du dispatch en succès.
 
 Retour arrière : `git revert <commit de montée>` (un seul commit). La colonne ajoutée par la migration
-reste en base ; l'API 0.26.9 ne la lit pas (NOT_TESTED). En cas d'échec, restaurer la base `optio` depuis
-la sauvegarde (`docs/operations/pg-shared-app-restore-drill.md`) : geste destructif, accord de Paul.
+reste en base ; l'API 0.26.9 ne la lit pas (NOT_TESTED). En cas d'échec, restaurer la seule base `optio`
+depuis le dump quotidien (`k8s/infrastructure/database/pg-shared-homelab/dump-cronjob.yaml`, bucket
+`homelab-backup-pgdump`, rétention 14 jours, `pg_restore`, NOT_TESTED). Les écritures postérieures au dump
+sont perdues : geste destructif, accord de Paul.
