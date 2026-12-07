@@ -107,6 +107,10 @@ grep -Fq '"item_invitation":{"enabled":False' "$apps" || fail "Drive : invitatio
 grep -Fq '"users":{"enabled":True,"actions":["get_me"]' "$apps" || fail "API users : get_me seul"
 grep -Fq 'INVITATION_VALIDITY_DURATION: "3600"' "$apps" || fail "invitation valable une heure"
 
+# yhub -> Django : meme regle sur la base (nom public admis, HTTPS).
+collab="$(val ".spec.source.helm.valuesObject.yhub.envVars.COLLABORATION_BACKEND_BASE_URL | select(. != null)" "$apps")"
+[ "$collab" = "https://$(val ".spec.source.helm.valuesObject.backend.envVars.DJANGO_ALLOWED_HOSTS | select(. != null)" "$apps")" ] || fail "yhub : URL backend refusee par Django : $collab"
+
 # ------------------------------------------------------- routes privees, admin
 for f in "$root/routes.yaml" "$root/office-route.yaml"; do
   parents=$(yq -r '.spec.parentRefs[] | (.namespace // "") + "/" + .name' "$f" | grep -v -e '^---$' -e '^null$' | sort -u | tr '\n' ' ')

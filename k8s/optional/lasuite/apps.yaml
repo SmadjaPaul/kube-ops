@@ -104,7 +104,8 @@ spec:
                 key: uri
             # PRD-154 : URL Valkey interne, valeur publique du Service (pas de secret).
             REDIS: redis://lasuite-valkey.lasuite.svc.cluster.local:6379/4
-            COLLABORATION_BACKEND_BASE_URL: http://personal-docs-backend:80
+            # Nom public (comme l amont) : Django refuse un autre Host et redirige le HTTP vers HTTPS.
+            COLLABORATION_BACKEND_BASE_URL: https://docs.smadja.dev
             COLLABORATION_SERVER_ORIGIN: https://docs.smadja.dev
         yProvider: {replicas: 0}
         jwtKeys: {enabled: true, job: {resources: {requests: {cpu: 50m, memory: 64Mi}, limits: {cpu: "1", memory: 256Mi}}}}
