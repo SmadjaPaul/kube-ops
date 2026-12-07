@@ -68,7 +68,7 @@ if [[ -n "$optout" ]]; then
   fail "the Schedule fs-backs the volumes by default: the fs-backup-opt-out annotation must be absent ($optout)"
 fi
 
-# 4. The Pod mounts the covered PVC and carries no Velero volume annotation:
+# 4. The Pod mounts the covered PVC and carries no Velero opt-in annotation:
 # the file-system backup is driven by the Schedule, the application manifest
 # stays untouched. The scratch emptyDir travels with the backup and stays
 # bounded; the ConfigMap volume is never copied by Velero.
@@ -78,12 +78,13 @@ if [[ -n "$pod_optin" ]]; then
 fi
 check "pod label" "$(yq -r '.spec.template.metadata.labels["app.kubernetes.io/name"]' "$deployment")" "polyfin"
 check "PVC volumes in the pod" \
-  "$(yq -r '[.spec.template.spec.volumes[] | select(.persistentVolumeClaim)] | length' "$deployment")" "1"
-check "PVC volume name" \
-  "$(yq -r '.spec.template.spec.volumes[] | select(.persistentVolumeClaim) | .name' "$deployment")" "data"
-check "PVC claim name" \
-  "$(yq -r '.spec.template.spec.volumes[] | select(.persistentVolumeClaim) | .persistentVolumeClaim.claimName' "$deployment")" \
-  "polyfin-data"
+  "$(yq -r '[.spec.template.spec.volumes[] | select(.persistentVolumeClaim) | .name + "=" + .persistentVolumeClaim.claimName] | join(",")' "$deployment")" \
+  "data=polyfin-data,cache=polyfin-cache"
+# PLT-264: the rebuildable cache is never backed up (Velero nor Longhorn).
+check "Velero excluded volumes" \
+  "$(yq -r '.spec.template.metadata.annotations["backup.velero.io/backup-volumes-excludes"]' "$deployment")" "cache"
+check "cache Longhorn group" \
+  "$(yq -r 'select(.metadata.name == "polyfin-cache") | .metadata.labels["recurring-job-group.longhorn.io/no-backup"]' "$pvc")" "enabled"
 check "scratch emptyDir volumes" \
   "$(yq -r '[.spec.template.spec.volumes[] | select(.emptyDir)] | length' "$deployment")" "1"
 check "scratch emptyDir size limit" \
@@ -93,9 +94,9 @@ check "configMap volumes" \
 
 # 5. The Longhorn offsite recurring job stays the safety net of the volume.
 check "longhorn source label" \
-  "$(yq -r '.metadata.labels["recurring-job.longhorn.io/source"]' "$pvc")" "enabled"
+  "$(yq -r 'select(.metadata.name == "polyfin-data") | .metadata.labels["recurring-job.longhorn.io/source"]' "$pvc")" "enabled"
 check "longhorn job label" \
-  "$(yq -r '.metadata.labels["recurring-job.longhorn.io/persistent-offsite-backup"]' "$pvc")" "enabled"
+  "$(yq -r 'select(.metadata.name == "polyfin-data") | .metadata.labels["recurring-job.longhorn.io/persistent-offsite-backup"]' "$pvc")" "enabled"
 
 # 6. The class and the coverage table agree with the ruling.
 # grep -P (PCRE) does not exist on macOS: the tab is written as is by printf and

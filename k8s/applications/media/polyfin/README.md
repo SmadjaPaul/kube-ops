@@ -427,8 +427,8 @@ The PVC `media/polyfin-data` (server configuration, rebuildable caches under
 file-system backup is driven by the Schedule
 (`defaultVolumesToFsBackup: true`): it copies the PVC volume `data` and the
 `/tmp` scratch (bounded to 1Gi); the radios ConfigMap volume is never copied.
-This Deployment carries no Velero annotation and is not modified by that
-ruling. The Longhorn offsite recurring job stays the safety net of the whole
+Since PLT-264, `/data/cache` is the separate PVC `polyfin-cache`, excluded
+from Velero and from Longhorn backups. The Longhorn offsite recurring job stays the safety net of the whole
 volume; it is not a backup in the sense of the contract. Users, watch state
 and settings in the database stay covered by CNPG/Barman (`polyfin-db`,
 below).
