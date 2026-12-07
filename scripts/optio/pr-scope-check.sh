@@ -77,6 +77,9 @@ readonly RESERVED_PATHS=(
   'scripts/optio/role-envelope.mjs'
   'scripts/optio/factory-review-publish.mjs'
   'scripts/optio/factory-review-run.mjs'
+  'scripts/optio/factory-review-gate.mjs'
+  # Manifestes de la porte : commit du code et image du pod qui porte les clés.
+  'k8s/optional/factory-review/'
   'docs/operations/optio-review.md'
   # Garde-fous des agents : réglages, hooks et démarrage, isolation de leurs pods,
   # droits en écriture bornés de agent-operator, garde-fous par cluster.

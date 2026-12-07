@@ -1,0 +1,77 @@
+// PLT-768 : canal de confiance, hors réseau (faux GitHub, reviewer simulé).
+import assert from "node:assert/strict";
+import crypto from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { after, test } from "node:test";
+import { gate } from "../../scripts/optio/factory-review-gate.mjs";
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "factory-review-gate-test-"));
+after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+const pem = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ type: "pkcs8", format: "pem" });
+const HEAD = "a".repeat(40);
+const BASE = "b".repeat(40);
+const pull = { number: 7, state: "open", draft: false, user: { login: "author[bot]" }, head: { sha: HEAD, repo: { full_name: "o/r" } },
+  base: { sha: BASE, ref: "main", repo: { default_branch: "main", full_name: "o/r" } } };
+
+async function pass({ appId = 4242, reviewed, existing = [], attempts = [], pulls = [pull], git = () => {}, max }) {
+  const writes = [];
+  let reviews = 0;
+  const reply = (body) => new Response(JSON.stringify(body));
+  const fetchImpl = async (url, options) => {
+    if (url.endsWith("/installation")) return reply({ id: 1 });
+    if (url.endsWith("/access_tokens")) return reply({ token: "test-token" });
+    if (options.method !== "GET") {
+      writes.push(JSON.parse(options.body));
+      return reply({ id: 2, app: { id: 4242, slug: "reviewer" } });
+    }
+    if (url.includes("/pulls?")) return reply(pulls);
+    if (url.includes("check_name=factory-review-attempt&")) return reply({ check_runs: attempts });
+    if (url.includes("check-runs?")) return reply({ check_runs: existing });
+    if (url.includes("/compare/")) return reply({ merge_base_commit: { sha: BASE } });
+    return reply(pull);
+  };
+  const review = () => { reviews += 1; return { out: reviewed }; };
+  const done = await gate({ repo: "o/r", appId, pem, env: {}, tmp, max, fetchImpl, git, review });
+  const verdicts = writes.filter((write) => write.name !== "factory-review-attempt");
+  return { done, writes: verdicts, marks: writes.length - verdicts.length, reviews };
+}
+
+test("App interdite (Actions, Factory) : aucun appel", async () => {
+  for (const appId of [15368, 5928991, 0]) await assert.rejects(pass({ appId }), /reviewer_app_refused/);
+});
+test("aucun verdict : aucun check factory-review, une marque d'essai", async () => {
+  const { done, writes, marks } = await pass({ reviewed: { verdict: null, reason: "reviewer_failed" } });
+  assert.deepEqual([writes.length, marks, done[0].conclusion], [0, 1, null]);
+});
+test("trois essais sans verdict : failure, plus aucune revue", async () => {
+  const { writes, marks, reviews } = await pass({ attempts: [{}, {}, {}] });
+  assert.deepEqual([writes.map((write) => write.conclusion), marks, reviews], [["failure"], 0, 0]);
+});
+test("PR de fork ou fork supprimé : ni revue ni écriture", async () => {
+  for (const repo of [{ full_name: "x/r" }, null]) {
+    const { done, writes, marks, reviews } = await pass({ pulls: [{ ...pull, head: { sha: HEAD, repo } }] });
+    assert.deepEqual([done.length, writes.length, marks, reviews], [0, 0, 0, 0]);
+  }
+});
+test("une PR en erreur n'arrête pas le passage ; max borne les revues", async () => {
+  let calls = 0;
+  const git = () => { if (++calls === 1) throw new Error("fetch"); };
+  const pulls = [pull, { ...pull, number: 8 }, { ...pull, number: 9 }];
+  const { done, reviews } = await pass({ pulls, git, max: 2, reviewed: { verdict: null, reason: "reviewer_failed" } });
+  assert.deepEqual([done.map((line) => line.reason), reviews], [["pull_failed", "reviewer_failed"], 1]);
+});
+test("binaire : failure publié sur la tête", async () => {
+  const { writes } = await pass({ reviewed: { verdict: null, reason: "binary_change" } });
+  assert.deepEqual([writes[0].head_sha, writes.at(-1).conclusion], [HEAD, "failure"]);
+});
+test("verdict invalide : jamais success", async () => {
+  fs.writeFileSync(path.join(tmp, "record-7.json"), "{}");
+  const { writes } = await pass({ reviewed: { verdict: "approve", taskId: "t", envelopeSha256: "0".repeat(64), envelopeNonce: "0".repeat(32) } });
+  assert.equal(writes.at(-1).conclusion, "failure");
+});
+test("tête déjà jugée ou brouillon : rien", async () => {
+  assert.equal((await pass({ existing: [{ status: "completed" }] })).done.length, 0);
+  assert.equal((await pass({ pulls: [{ ...pull, draft: true }] })).done.length, 0);
+});
