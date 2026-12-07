@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 // PLT-768 : produit le verdict factory.review-verdict/v1 d'un SHA exact avec le reviewer Pi
-// (agent-harness factory/harnesses/pi/review-job.mjs), sans le review-runner ni les Jobs de PLT-683.
+// (review-job.mjs d'agent-harness), sans le review-runner ni les Jobs de PLT-683.
 // Le diff et les consignes viennent de Git (tête exacte, merge-base), jamais d'un fichier fourni.
 // La clé de signature de l'enveloppe est éphémère : ce processus est le canal de confiance.
 // Il n'écrit rien sur GitHub. Il doit tourner hors de la CI de la PR (il porte la clé du modèle).
 //
 // Usage : node factory-review-run.mjs --git DIR --repo owner/nom --pr N --head SHA --base SHA
-//           --harness DIR_AGENT_HARNESS --bundles DIR_BUNDLES_COMPILES --out FICHIER
+//           --job FICHIER_REVIEW_JOB --bundles DIR_BUNDLES_COMPILES --out FICHIER
 // Environnement : AGENTGATEWAY_URL, AGENTGATEWAY_API_KEY.
 // Code 0 : un verdict lié à cette tête est écrit (approve ou non) ; la ligne JSON donne les arguments
 // du publieur. Code 1 : aucun verdict, aucun fichier (le publieur conclut alors `failure`).
@@ -30,11 +30,22 @@ const fail = (reason) => {
   throw new Error(reason);
 };
 
+// Jetons mesurés : somme des événements `message_end` du harnais (aucun contenu n'est lu).
+function tokens(stdout) {
+  const total = { input: 0, output: 0, cacheRead: 0 };
+  for (const line of stdout.split("\n")) {
+    if (!line.startsWith('{"type":"message_end"')) continue;
+    const usage = JSON.parse(line).message?.usage ?? {};
+    for (const key of Object.keys(total)) total[key] += usage[key] || 0;
+  }
+  return total;
+}
+
 function review(opt, env, tmp) {
   const { "--git": dir, "--repo": name, "--pr": rawPr, "--head": head, "--base": base } = opt;
-  const { "--harness": harness, "--bundles": bundles, "--out": out } = opt;
+  const { "--job": job, "--bundles": bundles, "--out": out } = opt;
   const pr = Number(rawPr);
-  if (!dir || !harness || !bundles || !out || !/^[\w.-]+\/[\w.-]+$/.test(name ?? "") || !Number.isSafeInteger(pr) || pr < 1 ||
+  if (!dir || !job || !bundles || !out || !/^[\w.-]+\/[\w.-]+$/.test(name ?? "") || !Number.isSafeInteger(pr) || pr < 1 ||
       !SHA.test(head ?? "") || !SHA.test(base ?? "")) fail("usage");
   fs.rmSync(out, { force: true });
   if (!env.AGENTGATEWAY_URL || !env.AGENTGATEWAY_API_KEY) fail("gateway_missing");
@@ -42,11 +53,11 @@ function review(opt, env, tmp) {
   const mergeBase = git("merge-base", base, head).toString().trim();
   const range = [mergeBase, head];
   // Un binaire n'est pas relisible : pas de verdict.
-  if (/^-\t-\t/m.test(git("diff", "--numstat", "--no-renames", ...range).toString())) fail("binary_change");
+  if (/^-\t-\t/m.test(git("diff", "--ignore-submodules=none", "--numstat", "--no-renames", ...range).toString())) fail("binary_change");
 
   const work = path.join(tmp, "work");
   fs.mkdirSync(work);
-  fs.writeFileSync(path.join(work, "pr.diff"), git("diff", "--no-ext-diff", "--no-textconv", "--no-color", "--submodule=short", ...range));
+  fs.writeFileSync(path.join(work, "pr.diff"), git("diff", "--ignore-submodules=none", "--no-ext-diff", "--no-textconv", "--no-color", "--submodule=short", ...range));
   for (const doc of ["AGENTS.md", "CLAUDE.md"]) {
     if (git("ls-tree", "--name-only", mergeBase, "--", doc).length) {
       fs.writeFileSync(path.join(work, `trusted-${doc}`), git("cat-file", "blob", `${mergeBase}:${doc}`));
@@ -71,7 +82,7 @@ function review(opt, env, tmp) {
   const taskId = crypto.randomUUID();
 
   // La sortie du harnais n'est jamais recopiée : seule la ligne du verdict est lue.
-  const child = spawnSync(process.execPath, [path.join(harness, "factory/harnesses/pi/review-job.mjs")], {
+  const child = spawnSync(process.execPath, [job], {
     encoding: "utf8", timeout: 540_000, maxBuffer: 16_000_000,
     env: { PATH: env.PATH, HOME: tmp, TMPDIR: tmp, AGENT_OUT_DIR_ROOT: tmp, FACTORY_TASK_ID: taskId, FACTORY_BUNDLE_SHA256: digest,
       FACTORY_REVIEW_MERGE_BASE: mergeBase, FACTORY_TRUSTED_DIR: work, FACTORY_PROFILE_MAP: release, FACTORY_BUNDLES_ROOT: bundles,
@@ -91,7 +102,7 @@ function review(opt, env, tmp) {
     envelope: { repo, pr, sha256: envelopeSha256, nonce, head } });
   if (code !== null && code !== "verdict_not_approve") fail(code);
   fs.writeFileSync(out, JSON.stringify(record), { mode: 0o600 });
-  return { verdict: record.verdict, head, taskId, envelopeSha256, envelopeNonce: nonce };
+  return { verdict: record.verdict, head, taskId, envelopeSha256, envelopeNonce: nonce, usage: tokens(child.stdout) };
 }
 
 export function main(argv, env) {

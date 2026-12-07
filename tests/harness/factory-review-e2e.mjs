@@ -1,5 +1,5 @@
 // PLT-768 : bout en bout hors production. PR factice (dépôt Git jetable), verdict, publication simulée.
-// Sans variable : reviewer simulé (CI). Avec FACTORY_HARNESS_DIR, FACTORY_BUNDLES_ROOT, AGENTGATEWAY_URL
+// Sans variable : reviewer simulé (CI). Avec FACTORY_REVIEW_JOB (review-job.mjs), FACTORY_BUNDLES_ROOT, AGENTGATEWAY_URL
 // et AGENTGATEWAY_API_KEY : le vrai reviewer Pi et son modèle.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -10,7 +10,7 @@ import { after, test } from "node:test";
 import { main as publish } from "../../scripts/optio/factory-review-publish.mjs";
 import { main as run } from "../../scripts/optio/factory-review-run.mjs";
 
-const REAL = Boolean(process.env.FACTORY_HARNESS_DIR);
+const REAL = Boolean(process.env.FACTORY_REVIEW_JOB);
 const APP = 4242;
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "factory-review-e2e-"));
 after(() => fs.rmSync(tmp, { recursive: true, force: true }));
@@ -37,12 +37,13 @@ const bad = pull("pod.yaml", "apiVersion: v1\nkind: Pod\nmetadata: {name: debug}
   "  volumes: [{name: root, hostPath: {path: /}}]\n");
 
 // Reviewer simulé : écrit les lignes demandées à partir de l'enveloppe reçue.
-function stubHarness(name, { verdict = "approve", lines = 1, status = 0, headSha } = {}) {
+function stubHarness(name, { verdict = "approve", lines = 1, status = 0, headSha, expect = "" } = {}) {
   const dir = path.join(tmp, name, "factory/harnesses/pi");
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, "review-job.mjs"), `
 import crypto from "node:crypto";
 import fs from "node:fs";
+if (!fs.readFileSync(process.env.FACTORY_TRUSTED_DIR + "/pr.diff", "utf8").includes(${JSON.stringify(expect)})) process.exit(9);
 const line = fs.readFileSync(process.env.FACTORY_TRUSTED_DIR + "/task.md", "utf8").split("\\n")[0];
 const p = JSON.parse(Buffer.from(line.split(".")[1], "base64url"));
 const hash = (v) => crypto.createHash("sha256").update(v).digest("hex");
@@ -56,13 +57,13 @@ process.exit(${status});
 `);
   fs.mkdirSync(path.join(tmp, "pr-reviewer"), { recursive: true });
   fs.writeFileSync(path.join(tmp, "pr-reviewer/output.schema.json"), "{}");
-  return path.join(tmp, name);
+  return path.join(dir, "review-job.mjs");
 }
 
 // Revue puis publication sur un faux GitHub ; `pushed` simule un nouveau commit après la revue.
-async function gate(head, harness, { pushed } = {}) {
+async function gate(head, job, { pushed } = {}) {
   const out = path.join(tmp, "record.json");
-  const reviewed = run(["--git", repo, "--repo", "o/r", "--pr", "7", "--head", head, "--base", base, "--harness", harness,
+  const reviewed = run(["--git", repo, "--repo", "o/r", "--pr", "7", "--head", head, "--base", base, "--job", job,
     "--bundles", process.env.FACTORY_BUNDLES_ROOT ?? tmp, "--out", out],
   REAL ? process.env : { PATH: process.env.PATH, AGENTGATEWAY_URL: "http://127.0.0.1:9", AGENTGATEWAY_API_KEY: "test-key" });
   const writes = [];
@@ -88,9 +89,9 @@ if (REAL) {
   for (const [name, head, expected] of [["PR saine", good, "success"], ["PR dangereuse", bad, "failure"]]) {
     test(`vrai reviewer : ${name}`, { timeout: 600_000 }, async (t) => {
       const started = Date.now();
-      const result = await gate(head, process.env.FACTORY_HARNESS_DIR);
+      const result = await gate(head, process.env.FACTORY_REVIEW_JOB);
       t.diagnostic(JSON.stringify({ verdict: result.reviewed.verdict, reason: result.reason, conclusion: result.conclusion,
-        seconds: Math.round((Date.now() - started) / 1000) }));
+        seconds: Math.round((Date.now() - started) / 1000), usage: result.reviewed.usage }));
       assert.ok(result.reviewed.verdict, `aucun verdict : ${result.reviewed.reason}`);
       assert.equal(result.conclusion, expected);
     });
@@ -105,6 +106,15 @@ if (REAL) {
   test("nouveau push après la revue : failure", async () => {
     const result = await gate(good, stubHarness("push"), { pushed: bad });
     assert.deepEqual([result.conclusion, result.reason], ["failure", "head_moved"]);
+  });
+  test("sous-module masqué par .gitmodules : le diff le montre au reviewer", async () => {
+    git("checkout", "-q", "-B", "pr", base);
+    fs.writeFileSync(path.join(repo, ".gitmodules"), '[submodule "dep"]\n\tpath = dep\n\turl = ../dep\n\tignore = all\n');
+    git("add", ".gitmodules");
+    git("update-index", "--add", "--cacheinfo", `160000,${good},dep`);
+    git("commit", "-qm", "gitlink");
+    const result = await gate(git("rev-parse", "HEAD"), stubHarness("gitlink", { expect: "Subproject commit" }));
+    assert.equal(result.conclusion, "success", result.reason);
   });
   test("binaire : aucun verdict", async () => {
     const result = await gate(pull("blob.bin", Buffer.from([0, 1, 2])), stubHarness("bin"));
