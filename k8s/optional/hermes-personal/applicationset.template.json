@@ -183,6 +183,54 @@
                   "readOnly": true
                 }
               ],
+              "extraInitContainers": [
+                {
+                  "name": "migrate-hermes-home",
+                  "image": "nousresearch/hermes-agent:v0.23.6@sha256:0baca7f8fc79c3cac0b06d3537e8d2e98b5ee1283f2d7d73a763d42cabfa579b",
+                  "imagePullPolicy": "IfNotPresent",
+                  "command": [
+                    "python",
+                    "-c"
+                  ],
+                  "args": [
+                    "import os, pathlib, shutil, stat\nsrc = pathlib.Path(os.environ.get('HERMES_DATA_DIR', '/opt/data'))\ndst = src / 'hermes-home'\nstage = src / '.hermes-home-migration'\nmarker = '.hermes-home-migration-complete'\ndef ignore_special(folder, names):\n    return [name for name in names if not (stat.S_ISDIR(os.lstat(os.path.join(folder, name)).st_mode) or stat.S_ISREG(os.lstat(os.path.join(folder, name)).st_mode) or stat.S_ISLNK(os.lstat(os.path.join(folder, name)).st_mode))]\nif dst.exists():\n    if (dst / marker).is_file():\n        raise SystemExit(0)\n    raise SystemExit('refusing existing Hermes home without migration marker')\nif stage.exists():\n    raise SystemExit('refusing incomplete Hermes home migration stage')\nstage.mkdir(mode=0o700)\nfor item in src.iterdir():\n    if item.name in {'hermes-home', '.hermes-home-migration'}:\n        continue\n    target = stage / item.name\n    mode = item.lstat().st_mode\n    if stat.S_ISDIR(mode) and not stat.S_ISLNK(mode):\n        shutil.copytree(item, target, symlinks=True, copy_function=shutil.copy2, ignore=ignore_special)\n    elif stat.S_ISLNK(mode):\n        target.symlink_to(os.readlink(item))\n    elif stat.S_ISREG(mode):\n        shutil.copy2(item, target, follow_symlinks=False)\n(stage / marker).write_text('v1\\n')\nos.rename(stage, dst)"
+                  ],
+                  "env": [
+                    {
+                      "name": "HERMES_DATA_DIR",
+                      "value": "/opt/data"
+                    }
+                  ],
+                  "volumeMounts": [
+                    {
+                      "name": "data",
+                      "mountPath": "/opt/data"
+                    }
+                  ],
+                  "resources": {
+                    "requests": {
+                      "cpu": "50m",
+                      "memory": "128Mi"
+                    },
+                    "limits": {
+                      "cpu": "250m",
+                      "memory": "512Mi"
+                    }
+                  },
+                  "securityContext": {
+                    "allowPrivilegeEscalation": false,
+                    "readOnlyRootFilesystem": true,
+                    "capabilities": {
+                      "drop": [
+                        "ALL"
+                      ]
+                    },
+                    "seccompProfile": {
+                      "type": "RuntimeDefault"
+                    }
+                  }
+                }
+              ],
               "securityContext": {
                 "allowPrivilegeEscalation": false,
                 "readOnlyRootFilesystem": true,
@@ -196,6 +244,14 @@
                 }
               },
               "extraEnv": [
+                {
+                  "name": "HERMES_HOME",
+                  "value": "/opt/data/hermes-home"
+                },
+                {
+                  "name": "HOME",
+                  "value": "/opt/data/hermes-home/home"
+                },
                 {
                   "name": "HERMES_MANAGED_DIR",
                   "value": "/etc/hermes"
@@ -466,11 +522,11 @@
                   "env": [
                     {
                       "name": "HERMES_HOME",
-                      "value": "/opt/data"
+                      "value": "/opt/data/hermes-home"
                     },
                     {
                       "name": "HOME",
-                      "value": "/opt/data/home"
+                      "value": "/opt/data/hermes-home/home"
                     },
                     {
                       "name": "HERMES_MANAGED_DIR",

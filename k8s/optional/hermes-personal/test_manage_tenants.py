@@ -1,4 +1,7 @@
 import json
+import os
+import socket
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -71,12 +74,25 @@ class TenantContractTest(unittest.TestCase):
         self.assertEqual(vals["podSecurityContext"]["fsGroup"], 10000)
         self.assertTrue(vals["podSecurityContext"]["runAsNonRoot"])
         self.assertFalse(vals["bootstrap"]["overwrite"])
-        self.assertEqual(vals["extraEnv"], [{"name": "HERMES_MANAGED_DIR", "value": "/etc/hermes"}])
+        self.assertEqual(
+            {env["name"]: env["value"] for env in vals["extraEnv"]},
+            {"HERMES_HOME": "/opt/data/hermes-home", "HOME": "/opt/data/hermes-home/home",
+             "HERMES_MANAGED_DIR": "/etc/hermes"},
+        )
         self.assertEqual(vals["extraVolumes"][0]["name"], "hermes-managed-config")
         self.assertEqual(vals["extraVolumeMounts"], [{
             "name": "hermes-managed-config", "mountPath": "/etc/hermes", "readOnly": True
         }])
+        migration = vals["extraInitContainers"][0]
+        self.assertEqual(migration["name"], "migrate-hermes-home")
+        self.assertEqual(migration["image"], vals["image"]["repository"] + ":" + vals["image"]["tag"])
+        self.assertEqual(migration["volumeMounts"], [{"name": "data", "mountPath": "/opt/data"}])
+        self.assertIn("refusing existing Hermes home without migration marker", migration["args"][0])
+        self.assertIn("os.rename(stage, dst)", migration["args"][0])
+        self.assertIn("shutil.copytree", migration["args"][0])
+        self.assertIn("ignore_special", migration["args"][0])
         self.assertIn("entrypoint-dispatch.sh dashboard --host 0.0.0.0 --port 9119 --no-open", vals["args"][0])
+        self.assertNotIn("export HERMES_HOME", vals["args"][0])
         self.assertEqual(vals["service"]["ports"][0]["port"], 9119)
         self.assertEqual(vals["service"]["ports"][0]["targetPort"], 9119)
         self.assertEqual(vals["config"]["values"]["dashboard"]["public_url"],
@@ -109,7 +125,7 @@ class TenantContractTest(unittest.TestCase):
         self.assertEqual(gateway["envFrom"][0]["secretRef"]["name"], "hermes-runtime")
         self.assertEqual(
             {env["name"]: env["value"] for env in gateway["env"]},
-            {"HERMES_HOME": "/opt/data", "HOME": "/opt/data/home",
+            {"HERMES_HOME": "/opt/data/hermes-home", "HOME": "/opt/data/hermes-home/home",
              "HERMES_MANAGED_DIR": "/etc/hermes"},
         )
         self.assertEqual({mount["name"] for mount in gateway["volumeMounts"]},
@@ -117,6 +133,35 @@ class TenantContractTest(unittest.TestCase):
         managed_mount = next(m for m in gateway["volumeMounts"] if m["name"] == "hermes-managed-config")
         self.assertEqual((managed_mount["mountPath"], managed_mount["readOnly"]), ("/etc/hermes", True))
         self.assertEqual(vals["persistence"]["existingClaim"], "hermes-data")
+
+    def test_home_migration_is_idempotent_and_preserves_source(self):
+        doc = json.loads(mod.TEMPLATE.read_text())
+        values = doc["spec"]["template"]["spec"]["source"]["helm"]["valuesObject"]
+        migration = values["extraInitContainers"][0]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "home").mkdir()
+            (root / "config.yaml").write_text("model: user-choice\n")
+            (root / "home" / "sessions.db").write_bytes(b"synthetic-session")
+            socket_path = root / "runtime.sock"
+            sock = socket.socket(socket.AF_UNIX)
+            try:
+                sock.bind(str(socket_path))
+                script = migration["args"][0]
+                env = {**os.environ, "HERMES_DATA_DIR": tmp}
+                first = subprocess.run(["python3", "-c", script], env=env, capture_output=True, text=True)
+                self.assertEqual(first.returncode, 0, first.stderr)
+                target = root / "hermes-home"
+                self.assertTrue((root / "config.yaml").is_file())
+                self.assertEqual((target / "config.yaml").read_text(), "model: user-choice\n")
+                self.assertEqual((target / "home" / "sessions.db").read_bytes(), b"synthetic-session")
+                self.assertFalse((target / "runtime.sock").exists())
+                self.assertTrue((target / ".hermes-home-migration-complete").is_file())
+                second = subprocess.run(["python3", "-c", script], env=env, capture_output=True, text=True)
+                self.assertEqual(second.returncode, 0, second.stderr)
+                self.assertEqual((target / "config.yaml").read_text(), "model: user-choice\n")
+            finally:
+                sock.close()
 
     def test_personal_model_uses_dedicated_gateway_alias_without_payg_fallback(self):
         doc = json.loads(mod.TEMPLATE.read_text())

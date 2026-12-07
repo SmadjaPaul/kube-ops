@@ -91,7 +91,21 @@ the separate Factory. No custom image is built for each member.
   instead of starting s6. Kubernetes supervises the dashboard and gateway
   containers; s6 service supervision is unavailable in this mode. The shared
   PVC uses `fsGroup: 10000` so the non-root bootstrap can initialize
-  `HERMES_HOME`.
+  `HERMES_HOME`. The Helm chart's PVC mount root itself can remain owned by
+  root even with that group; Hermes v0.23.6's gateway rejects that path as an
+  unsafe control path. An init container therefore copies the existing home
+  into a UID-10000-owned subdirectory on the same PVC, marks the copy complete,
+  and points both dashboard and scheduler at that directory. It never removes
+  the original data. An incomplete or unmarked destination fails closed rather
+  than replacing tenant state.
+
+- The chart keeps `bootstrap.overwrite=false`. Hermes v0.23.6's native managed
+  scope is mounted read-only at `/etc/hermes` and set through
+  `HERMES_MANAGED_DIR` in both containers. It overlays only the platform-owned
+  model alias, provider, gateway URL, key environment-variable name, context,
+  API mode and empty fallback list. User configuration remains on the PVC and
+  is merged at load time, so GitOps can converge these fields without replacing
+  preferences, memory or integrations.
 
 - The Hermes route is attached only to `Gateway/internal`; the initial tenant
   is not published through the public listener.
