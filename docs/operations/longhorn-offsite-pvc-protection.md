@@ -53,8 +53,15 @@ Longhorn recurring-job source labels; no application restart is required.
 Only volumes in the `offsite` group (or with a named job) are backed up. A new
 PVC is not backed up until it carries `recurring-job.longhorn.io/source: enabled`
 and `recurring-job-group.longhorn.io/offsite: enabled` (CNPG:
-`spec.inheritedMetadata.labels`). Existing backups of excluded volumes stay on
+`spec.inheritedMetadata.labels`). Give it `recurring-job-group.longhorn.io/default:
+enabled` too: no job selects `default` today, and the label keeps the volume
+covered if the switch is rolled back. Existing backups of excluded volumes stay on
 R2 and are no longer pruned; deleting them needs Paul's approval.
+
+Rollback: revert the switch change only (PR #2492). Then check that
+`persistent-offsite-backup-default-group` has `groups: [default]` and that the
+RecurringJob `immich-redis-offsite` exists again. Keep the PVC and CNPG labels
+(#2488, #2490, #2491): they contain `default`.
 
 Four PVCs come from external charts with no label value
 (`librechat/librechat-librechat-images`, `librechat/librechat-mongodb`,
