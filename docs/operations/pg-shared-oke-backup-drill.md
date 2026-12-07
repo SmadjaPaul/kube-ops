@@ -4,6 +4,20 @@ Statut : **`PASS` au niveau RUNTIME sur données d'essai (base `backup_drill`), 
 
 Contrainte (plan OKE, D-2026-11-11-17) : aucune application avec données n'est activée sur OKE sans restauration prouvée hors Oracle. La cible hors Oracle est **Cloudflare R2** (le texte de PLT-190 qui cite Hetzner est périmé ; aucun nouveau store Hetzner, voir `k8s/CLAUDE.md`).
 
+## Retrait (07/12/2026) et réinstallation
+
+`pg-shared`, l'opérateur CNPG, le plugin barman-cloud et cert-manager sont retirés d'OKE (PLT-760, kube-ops#2446, #2448, puis l'étape 3). La base était vide. Le volume est détruit. Le reste de ce document décrit l'état antérieur.
+
+Ce qui reste : R2 `homelab-backup-cnpg` (juridiction eu), `oracle-a1/pg-shared-v2/` et `oracle-a1/pg-shared/` ; les clés Doppler. Le bucket n'a ni expiration ni verrou (relevé du 07/12) : ne pas en ajouter sans revoir ce point.
+
+Réinstaller, dans cet ordre, une PR par étape :
+
+1. Revert de la PR de l'étape 3 : cert-manager, opérateur CNPG, plugin barman. Attendre les trois Applications `Healthy` (des retries sont normaux tant que les CRD manquent).
+2. Revert des PR #2448 puis #2446 (`Cluster`, `ObjectStore`, secrets, protections `Prune=false,Delete=false`). **Dans le même changement**, donner au `Cluster` un `serverName` neuf (`pg-shared-v3`) : barman refuse d'archiver dans un préfixe non vide.
+3. Remettre `k8s/clusters/oracle-a1/capacity.yaml` (`bash scripts/oke-capacity.sh` donne les valeurs). Il faut 6 places de pod libres.
+
+Pour restaurer au lieu de repartir à vide, ajouter au `Cluster` du point 2 un `bootstrap.recovery` avec un `externalClusters` sur `serverName: pg-shared-v2`, et garder l'archivage sur `pg-shared-v3`. Modèle : `k8s/optional/pg-shared-oke-drill/offsite-restore/cluster.yaml`, qui restaure aussi hors Oracle, sur le homelab, sans rien réinstaller sur OKE. Statut : `NOT_TESTED` après retrait.
+
 ## Ce qui est en Git
 
 | Chemin | Rôle |
