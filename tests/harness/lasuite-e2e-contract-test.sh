@@ -58,6 +58,15 @@ fi
 bad="$(yq ea -r '[.. | select(tag == "!!map" and has("generatorRef")) | .generatorRef | select((has("apiVersion") and has("kind") and has("name")) | not)] | .[].name' "$rendered")"
 test -z "$bad" || { echo "incomplete generatorRef: $bad" >&2; exit 1; }
 
+# Aucun service de production dans les valeurs E2E ; CronJob Drive : 52 caracteres au plus.
+if rg -n 'http://personal-(docs|drive|office)' "$rendered"; then
+  echo 'production service name leaked into E2E render' >&2
+  exit 1
+fi
+long="$(yq ea -r 'select(.kind == "Application" and .metadata.name == "e2e-personal-drive") | .spec.source.helm | (.releaseName + "-backend-" + .valuesObject.backend.cronjobs[].name) | select(length > 52)' "$rendered")"
+test -z "$long" || { echo "CronJob name too long: $long" >&2; exit 1; }
+test "$(yq ea -r 'select(.kind == "Application" and .metadata.name == "e2e-personal-drive") | .spec.source.helm.valuesObject.backend.cronjobs | length' "$rendered")" -eq 4
+
 # Medias : /media/ ne sort que par le proxy, et chaque lecture passe par media-auth du backend.
 media="$repo/k8s/optional/lasuite-e2e/media.yaml"
 test "$(grep -c 'name: e2e-lasuite-media' "$rendered")" -ge 3

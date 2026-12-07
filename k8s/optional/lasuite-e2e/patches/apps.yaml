@@ -14,6 +14,7 @@ spec:
           celery: {resources: {requests: {cpu: 25m}}}
           envVars:
             DJANGO_ALLOWED_HOSTS: docs-e2e.smadja.dev
+            YHUB_API_BASE_URL: http://e2e-personal-docs-yhub:443
             DJANGO_CSRF_TRUSTED_ORIGINS: https://docs-e2e.smadja.dev
             DJANGO_SECRET_KEY: {secretKeyRef: {name: e2e-lasuite-docs-runtime, key: DJANGO_SECRET_KEY}}
             OIDC_OP_JWKS_ENDPOINT: https://auth.smadja.dev/application/o/lasuite-docs-e2e/jwks/
@@ -41,8 +42,6 @@ spec:
             REDIS: redis://e2e-lasuite-valkey.e2e-lasuite.svc.cluster.local:6379/4
             COLLABORATION_BACKEND_BASE_URL: http://e2e-personal-docs-backend:80
             COLLABORATION_SERVER_ORIGIN: https://docs-e2e.smadja.dev
-        envVars:
-          YHUB_API_BASE_URL: http://e2e-personal-docs-yhub:443
 ---
 apiVersion: argoproj.io/v1alpha1
 kind: Application

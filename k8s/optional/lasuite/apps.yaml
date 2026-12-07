@@ -138,6 +138,12 @@ spec:
           resources: {requests: {cpu: 100m, memory: 512Mi}, limits: {cpu: "1", memory: 1Gi}}
           celeryBeat: {replicas: 1, resources: {requests: {cpu: 50m, memory: 256Mi}, limits: {cpu: "1", memory: 512Mi}}
           }
+          # Noms du chart raccourcis : un CronJob admet 52 caracteres, release comprise.
+          cronjobs:
+            - {name: clean-pending-items, schedule: "30 0 * * *", command: ["/bin/sh", "-c", "python manage.py clean_pending_items"]}
+            - {name: purge-deleted-items, schedule: "45 0 * * *", command: ["/bin/sh", "-c", "python manage.py purge_deleted_items"]}
+            - {name: check-malware-tasks, schedule: "*/5 * * * *", command: ["/bin/sh", "-c", "python manage.py check_analysis_pending"]}
+            - {name: retry-malware-tasks, schedule: "0 4 * * *", command: ["/bin/sh", "-c", "python manage.py reschedule_processing_analysis"]}
           # Helm remplace une liste entiere : l'entree du chart est reprise
           # entiere, avec ses arguments et ses sondes.
           celeryWorkers:
