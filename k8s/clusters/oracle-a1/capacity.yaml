@@ -8,8 +8,8 @@ allocatable:                    # kube_node_status_allocatable{cluster="oracle-a
   pods: 35
 socle:
   rendered:                     # verifie contre le rendu par scripts/oke-capacity.sh (dossiers de l'ApplicationSet + bootstrap)
-    cpu: 690
-    memory: 2750
+    cpu: 710
+    memory: 2846
     pods: 24                    # 21 permanents + 1 runner ARC + 1 listener ARC + 1 place partagee par les CronJobs
   okeManaged:                   # pods kube-system poses par OKE, hors Git
     cpu: 400                    # NON MESURE : provision de 50m par pod (usage p95 releve : 19m). A remplacer par les requests reelles.

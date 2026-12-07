@@ -321,6 +321,8 @@ while IFS=$'\t' read -r cluster f; do
         read -r rcpu rmem rpods bcpu bmem <<<"$(jq -r '[.cpu, .mem, .run + .runner + .listeners + .cron, .surgeCpu, .surgeMem] | join(" ")' "$tmp/app.res")"
         missing="$(jq -r '.missing | join(", ")' "$tmp/app.res")"
         [[ -z $missing ]] || fail "$d: $rel renders workloads without cpu and memory requests: $missing"
+        unsupported="$(jq -r '.unsupported | join(", ")' "$tmp/app.res")"
+        [[ -z $unsupported ]] || fail "$d: $rel renders kinds the capacity check cannot count: $unsupported"
         dcpu="$(yq eval '.placement.requests.cpu // ""' "$f")"
         dmem="$(yq eval '.placement.requests.memory // ""' "$f")"
         dpods="$(yq eval '.placement.requests.pods // ""' "$f")"

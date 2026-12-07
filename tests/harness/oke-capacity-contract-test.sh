@@ -13,4 +13,12 @@ for field in cpu memory pods; do
   if bash "$check" "$repo_root" "$tmp/cap.yaml" >"$tmp/out" 2>&1; then echo "FAIL: stale socle.$field accepted" >&2; exit 1; fi
   grep -qF "socle.rendered.$field is" "$tmp/out" || { cat "$tmp/out" >&2; exit 1; }
 done
+# calcul : sidecar barman compte, ObjectStore absent signale, Pod nu et ScaledJob refuses
+count() { jq -c -f "$repo_root/scripts/lib/rendered-resources.jq"; }
+cluster='{"apiVersion":"postgresql.cnpg.io/v1","kind":"Cluster","metadata":{"name":"pg","namespace":"d"},"spec":{"instances":2,"resources":{"requests":{"cpu":"100m","memory":"512Mi"}},"plugins":[{"name":"barman-cloud.cloudnative-pg.io","parameters":{"barmanObjectName":"s"}}]}}'
+store='{"kind":"ObjectStore","metadata":{"name":"s","namespace":"d"},"spec":{"instanceSidecarConfiguration":{"resources":{"requests":{"cpu":"20m","memory":"96Mi"}}}}}'
+echo "[$cluster,$store]" | count | jq -e '.cpu == 240 and .mem == 1216 and .missing == []' >/dev/null || { echo "FAIL: barman sidecar not counted" >&2; exit 1; }
+echo "[$cluster]" | count | jq -e '.missing == ["Cluster/pg"]' >/dev/null || { echo "FAIL: missing ObjectStore accepted" >&2; exit 1; }
+echo '[{"kind":"Pod","metadata":{"name":"p"}},{"kind":"ScaledJob","metadata":{"name":"j"}}]' | count \
+  | jq -e '.unsupported == ["Pod/p","ScaledJob/j"]' >/dev/null || { echo "FAIL: bare Pod or ScaledJob not refused" >&2; exit 1; }
 echo "OK: OKE capacity contract"

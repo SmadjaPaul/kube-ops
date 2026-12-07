@@ -24,6 +24,7 @@ fail() { echo "FAIL: $*" >&2; errors=$((errors + 1)); }
 c() { yq eval ".$1" "$cap"; }
 r() { jq -r "$1" "$tmp/socle.json"; }
 [[ $(r '.missing | length') == 0 ]] || fail "socle workloads without requests: $(r '.missing | join(", ")')"
+[[ $(r '.unsupported | length') == 0 ]] || fail "socle kinds the capacity check cannot count: $(r '.unsupported | join(", ")')"
 cpu="$(r '.cpu')"
 mem="$(r '.mem')"
 pods="$(r '.run + .runner + .listeners + (if .cron > 0 then 1 else 0 end)')"
