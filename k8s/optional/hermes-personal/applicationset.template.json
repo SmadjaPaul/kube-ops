@@ -98,30 +98,10 @@
                 }
               },
               "externalSecret": {
-                "enabled": true,
-                "refreshInterval": "1h",
-                "secretStoreRef": {
-                  "kind": "ClusterSecretStore",
-                  "name": "k8s-agentgateway"
-                },
-                "target": {
-                  "name": "hermes-runtime",
-                  "creationPolicy": "Owner",
-                  "deletionPolicy": "Retain",
-                  "template": {"type": "Opaque"}
-                },
-                "data": [
-                  {
-                    "secretKey": "OPENAI_API_KEY",
-                    "remoteRef": {
-                      "key": "{{ .agentgatewaySecretName }}",
-                      "property": "{{ .agentgatewaySecretProperty }}"
-                    }
-                  }
-                ]
+                "enabled": false
               },
               "secrets": {
-                "existingSecret": ""
+                "existingSecret": "hermes-runtime"
               },
               "apiServer": {
                 "enabled": false
@@ -211,9 +191,15 @@
                     }
                   },
                   "spec": {
-                    "accessModes": ["ReadWriteOnce"],
+                    "accessModes": [
+                      "ReadWriteOnce"
+                    ],
                     "storageClassName": "longhorn-bulk",
-                    "resources": {"requests": {"storage": "5Gi"}}
+                    "resources": {
+                      "requests": {
+                        "storage": "5Gi"
+                      }
+                    }
                   }
                 },
                 {
@@ -320,16 +306,70 @@
                 {
                   "apiVersion": "gateway.networking.k8s.io/v1",
                   "kind": "HTTPRoute",
-                  "metadata": {"name": "hermes"},
+                  "metadata": {
+                    "name": "hermes"
+                  },
                   "spec": {
                     "parentRefs": [
-                      {"name": "internal", "namespace": "gateway", "sectionName": "https-subdomains"}
+                      {
+                        "name": "internal",
+                        "namespace": "gateway",
+                        "sectionName": "https-subdomains"
+                      }
                     ],
-                    "hostnames": ["hermes-{{ .id }}.smadja.dev"],
+                    "hostnames": [
+                      "hermes-{{ .id }}.smadja.dev"
+                    ],
                     "rules": [
                       {
-                        "matches": [{"path": {"type": "PathPrefix", "value": "/"}}],
-                        "backendRefs": [{"name": "hermes", "port": 9119}]
+                        "matches": [
+                          {
+                            "path": {
+                              "type": "PathPrefix",
+                              "value": "/"
+                            }
+                          }
+                        ],
+                        "backendRefs": [
+                          {
+                            "name": "hermes",
+                            "port": 9119
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                },
+                {
+                  "apiVersion": "external-secrets.io/v1",
+                  "kind": "ExternalSecret",
+                  "metadata": {
+                    "name": "hermes",
+                    "labels": {
+                      "app.kubernetes.io/part-of": "personal-platform"
+                    }
+                  },
+                  "spec": {
+                    "refreshInterval": "1h",
+                    "secretStoreRef": {
+                      "kind": "ClusterSecretStore",
+                      "name": "k8s-agentgateway"
+                    },
+                    "target": {
+                      "name": "hermes-runtime",
+                      "creationPolicy": "Owner",
+                      "deletionPolicy": "Retain",
+                      "template": {
+                        "type": "Opaque"
+                      }
+                    },
+                    "data": [
+                      {
+                        "secretKey": "OPENAI_API_KEY",
+                        "remoteRef": {
+                          "key": "{{ .agentgatewaySecretName }}",
+                          "property": "{{ .agentgatewaySecretProperty }}"
+                        }
                       }
                     ]
                   }
@@ -351,27 +391,58 @@
                   "name": "hermes-gateway",
                   "image": "nousresearch/hermes-agent:v0.23.6@sha256:0baca7f8fc79c3cac0b06d3537e8d2e98b5ee1283f2d7d73a763d42cabfa579b",
                   "imagePullPolicy": "IfNotPresent",
-                  "args": ["gateway", "run"],
+                  "args": [
+                    "gateway",
+                    "run"
+                  ],
                   "env": [
-                    {"name": "HERMES_HOME", "value": "/opt/data"},
-                    {"name": "HOME", "value": "/opt/data/home"}
+                    {
+                      "name": "HERMES_HOME",
+                      "value": "/opt/data"
+                    },
+                    {
+                      "name": "HOME",
+                      "value": "/opt/data/home"
+                    }
                   ],
                   "envFrom": [
-                    {"secretRef": {"name": "hermes-runtime"}}
+                    {
+                      "secretRef": {
+                        "name": "hermes-runtime"
+                      }
+                    }
                   ],
                   "resources": {
-                    "requests": {"cpu": "100m", "memory": "256Mi"},
-                    "limits": {"cpu": "1000m", "memory": "1Gi"}
+                    "requests": {
+                      "cpu": "100m",
+                      "memory": "256Mi"
+                    },
+                    "limits": {
+                      "cpu": "1000m",
+                      "memory": "1Gi"
+                    }
                   },
                   "securityContext": {
                     "allowPrivilegeEscalation": false,
                     "readOnlyRootFilesystem": true,
-                    "capabilities": {"drop": ["ALL"]},
-                    "seccompProfile": {"type": "RuntimeDefault"}
+                    "capabilities": {
+                      "drop": [
+                        "ALL"
+                      ]
+                    },
+                    "seccompProfile": {
+                      "type": "RuntimeDefault"
+                    }
                   },
                   "volumeMounts": [
-                    {"name": "data", "mountPath": "/opt/data"},
-                    {"name": "tmp", "mountPath": "/tmp"}
+                    {
+                      "name": "data",
+                      "mountPath": "/opt/data"
+                    },
+                    {
+                      "name": "tmp",
+                      "mountPath": "/tmp"
+                    }
                   ]
                 }
               ],
@@ -403,7 +474,8 @@
                   "failureThreshold": 3
                 }
               }
-            }
+            },
+            "skipCrds": true
           }
         },
         "destination": {

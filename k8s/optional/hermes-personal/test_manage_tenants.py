@@ -30,7 +30,8 @@ class TenantContractTest(unittest.TestCase):
         self.assertEqual(doc["spec"]["template"]["spec"]["source"]["helm"]["valuesObject"]["replicaCount"], 1)
         self.assertEqual(doc["spec"]["template"]["spec"]["source"]["helm"]["valuesObject"]["strategy"]["type"], "Recreate")
         self.assertFalse(doc["spec"]["template"]["spec"]["source"]["helm"]["valuesObject"]["apiServer"]["enabled"])
-        self.assertTrue(doc["spec"]["template"]["spec"]["source"]["helm"]["valuesObject"]["externalSecret"]["enabled"])
+        self.assertTrue(doc["spec"]["template"]["spec"]["source"]["helm"]["skipCrds"])
+        self.assertFalse(doc["spec"]["template"]["spec"]["source"]["helm"]["valuesObject"]["externalSecret"]["enabled"])
 
 
     def test_official_dashboard_command_and_service_port_match(self):
@@ -62,9 +63,13 @@ class TenantContractTest(unittest.TestCase):
         self.assertEqual(config["model"]["base_url"], "http://agentgateway.agentgateway.svc.cluster.local:4000/v1")
         self.assertEqual(config["model"]["key_env"], "OPENAI_API_KEY")
         self.assertNotIn("OPENAI_BASE_URL", values.get("env", {}))
-        self.assertTrue(values["externalSecret"]["enabled"])
-        self.assertEqual(values["externalSecret"]["secretStoreRef"]["name"], "k8s-agentgateway")
-        remote_ref = values["externalSecret"]["data"][0]["remoteRef"]
+        self.assertFalse(values["externalSecret"]["enabled"])
+        self.assertEqual(values["secrets"]["existingSecret"], "hermes-runtime")
+        external_secret = values["extraObjects"][-1]
+        self.assertEqual(external_secret["apiVersion"], "external-secrets.io/v1")
+        self.assertEqual(external_secret["kind"], "ExternalSecret")
+        self.assertEqual(external_secret["spec"]["secretStoreRef"]["name"], "k8s-agentgateway")
+        remote_ref = external_secret["spec"]["data"][0]["remoteRef"]
         self.assertEqual(remote_ref["key"], "{{ .agentgatewaySecretName }}")
         self.assertEqual(remote_ref["property"], "{{ .agentgatewaySecretProperty }}")
         self.assertEqual(config["fallback_providers"], [])
