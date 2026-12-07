@@ -154,8 +154,8 @@ jq -e '.spec.template.spec.project == "factory-review"
   and [.spec.generators[].git.directories[].path] == ["k8s/optional/factory-review"]
   and .spec.syncPolicy.preserveResourcesOnDeletion == true' "$tmp/appset.json" >/dev/null || fail "case=appset-bounds"
 cases=$((cases + 3))
-# Lot 5a : le CronJob du runner reste suspendu.
-has '[.[] | select(.kind == "CronJob") | .spec.suspend] == [true, true]' cronjob-suspended
+# Lot 5a : le CronJob du runner reste suspendu. PLT-768 : seule la porte factory-review est active.
+has '[.[] | select(.kind == "CronJob") | [.metadata.name, .spec.suspend]] | sort == [["factory-review-gate", false], ["review-runner", true]]' cronjob-suspended
 # ExternalSecret de revue : jamais de spec.dataFrom (une seule clé nommée, pas d'extraction en bloc).
 # Sans ExternalSecret rendu (avant #2260), la garde est vide ; l'auto-test prouve qu'elle détecte.
 no_data_from='[.[] | select(.kind == "ExternalSecret") | .spec | has("dataFrom")] | any | not'
@@ -266,7 +266,7 @@ has 'def dest: [.spec.egress[] | del(.toPorts) + {ports: [.toPorts[].ports[] | "
     [dns, {toEndpoints: [{matchLabels: {"k8s:io.kubernetes.pod.namespace": "agentgateway", app: "agentgateway"}}], ports: ["4000/TCP"]}]]' control-destinations
 gate='.[] | select(.kind == "CronJob" and .metadata.name == "factory-review-gate") | .spec.jobTemplate.spec.template.spec'
 image='ghcr.io/smadjapaul/factory-optio-pi@sha256:5d16145f7b17aec481535f7f934a06b230044da49250866e9094e16041e30fde'
-gate_commit='583dd777661891c4e136d1fae23b5df9dc5ed6bd'
+gate_commit='46f5ac653f9e655716bdea8c366256bddc158633'
 has "[$gate | (.initContainers + .containers)[] | [.name, .image]] == [[\"fetch-scripts\", \"$image\"], [\"gate\", \"$image\"]]" gate-image
 has "[$gate | .initContainers[].env[] | select(.name == \"GATE_COMMIT\") | .value] == [\"$gate_commit\"]" gate-commit
 has "[$gate | .initContainers[].command[2] | scan(\"https://[^ ]+\")] == [\"https://github.com/SmadjaPaul/kube-ops.git\"]" gate-source

@@ -4,7 +4,7 @@ name: ARC CI runner drift
 # (.node-version, .nvmrc, mise.toml, .tool-versions, .terraform-version,
 # package.json engines). Chaque jour et a chaque changement du dossier de
 # l'image, ce workflow lit ces fichiers sur main de chaque depot, compare a
-# images/arc-ci-runner/mise.toml et ouvre une PR qui AJOUTE les versions
+# images/arc-ci-runner/mise.toml et prepare un patch qui AJOUTE les versions
 # manquantes (et retire celles que plus aucun depot n'utilise, seulement quand
 # tous les depots ont pu etre lus). Les depots prives exigent le secret
 # ARC_DRIFT_TOKEN (lecture du contenu) ; sans lui, seuls les depots publics sont
@@ -204,7 +204,7 @@ jobs:
           STATUS: ${{ steps.publish.outputs.status }}
         shell: bash
         run: |
-          echo "::error title=ARC_DRIFT_UNPUBLISHED::derive detectee sans PR (status=$STATUS) : appliquer l'artifact du patch ou configurer l'identite de publication."
+          echo "::error title=ARC_DRIFT_UNPUBLISHED::derive detectee (status=$STATUS) : un agent ouvre une PR a partir de l'artifact arc-ci-runner-drift-patch. Alerte seule, aucune App de publication."
           exit 1
 
   # La promotion d'une image (digest dans les runner-application) est manuelle :

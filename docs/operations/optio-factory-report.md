@@ -219,3 +219,15 @@ Preuve STATIC : script et tests relus, `shellcheck` propre, test
 l'API Optio du cluster est **NOT_TESTED** : elle demande le jeton privé et le réseau du cluster. Le bilan
 hebdomadaire se publie sur l'API Optio du cluster : deux publications d'affilée prouvent le critère de fin
 (PLT-642).
+
+## Observation Optio natif (PLT-773)
+
+`--weekly` ajoute une section tirée des événements de tâche (`GET /api/tasks/<id>/events`, jeton
+`OPTIO_REPORT_TOKEN` ou `OPTIO_API_TOKEN`), sur la période et sur la période précédente (référence).
+Seuil de régression du délai, fixé avant l'essai : médiane tâche vers PR supérieure à 1,5 fois la référence.
+
+Limites : liste de 200 tâches ; le délai part de la création de la tâche, pas du ticket ; les reprises par
+appel mêlent dispatch et humain ; les reprises natives restent à zéro tant que `dispatch.sh` pose
+`autoResume: false`. Lecture immédiate sans jeton, Prometheus (rétention 10 jours) :
+`sum by (trigger) (increase(optio_state_transitions_total[7d]))` (la première valeur d'une série neuve
+n'est pas comptée).

@@ -211,7 +211,7 @@ write_headers() {
 http_get() {
   local url=$1 out=$2 err="$work_dir/http-error" code
   : >"$err"
-  if ! code="$(curl -sS -o "$out" -w '%{http_code}' \
+  if ! code="$(curl -sS -m 20 -o "$out" -w '%{http_code}' \
     -H "@$work_dir/optio-headers" \
     "$url" 2>"$err")"; then
     warn "the Optio API is unreachable: $(tr '\n' ' ' <"$err" | cut -c1-200)"
@@ -764,6 +764,68 @@ render_report() {
   return 0
 }
 
+# --- PLT-773 : observation des reprises natives ------------------------------
+
+# Compteurs tirés des événements de chaque tâche (GET /api/tasks/<id>/events),
+# sur la période et sur la période précédente de même durée (référence). Sans
+# jeton, la section le dit. Une lecture en échec est comptée, jamais ignorée.
+render_observation() {
+  local file=$1 id unread=0
+  printf '\n## Observation Optio natif (PLT-773)\n\n'
+  optio_token="${OPTIO_REPORT_TOKEN:-${OPTIO_API_TOKEN:-}}"
+  if [ -z "$optio_token" ]; then
+    echo "- Non lu : aucun jeton de l'API Optio."
+    return 0
+  fi
+  workspace_id="${OPTIO_WORKSPACE_ID:-}"
+  api_url="${api_url_override:-${OPTIO_API_URL:-$DEFAULT_API_URL}}"
+  write_headers "$work_dir/optio-headers" "Authorization: Bearer $optio_token"
+  [ -z "$workspace_id" ] || printf 'x-workspace-id: %s\n' "$workspace_id" >>"$work_dir/optio-headers"
+  : >"$work_dir/events.ndjson"
+  while IFS= read -r id; do
+    [ -n "$id" ] || continue
+    if ! { http_get "$api_url/api/tasks/$id/events" "$work_dir/event.json" 2>/dev/null &&
+      jq -c --arg id "$id" '{id: $id, events: (.events // [])}' "$work_dir/event.json" >>"$work_dir/events.ndjson"; }; then
+      unread=$((unread + 1))
+    fi
+  done <<<"$(hours=$((hours * 2)) task_ids_in_period "$file")"
+  jq -r --slurpfile ev "$work_dir/events.ndjson" --argjson hours "$hours" --argjson unread "$unread" '
+    def epoch: (. // "") | sub("\\.[0-9]+"; "") | sub("\\+00:00$"; "Z") | (try fromdateiso8601 catch null);
+    def median: sort | if length == 0 then null else .[(length - 1) / 2 | floor] end;
+    (now - $hours * 3600) as $since | (now - $hours * 7200) as $before
+    | ($ev | map({key: .id, value: .events}) | from_entries) as $by
+    | [(if type == "array" then . else .tasks end)[]
+       | {title: (.title // ""), repo: ((.repoUrl // "") | split("/") | last),
+          at: (.createdAt | epoch), events: ($by[.id | tostring] // [])}
+       # Tâche d implémentation d un ticket : ni revue, ni correction, ni vérification.
+       | . + {ticket: (if (.title | test("vérification")) then null
+                       else (.title | [match("^\\[([A-Z]+-[0-9]+)\\]").captures[0].string] | first) end)}
+       # Intervalles où la tâche occupe un agent.
+       | . + {active: (reduce (.events | sort_by(.createdAt))[] as $e ({open: null, done: []};
+           if ($e.toState | IN("queued", "provisioning", "running"))
+           then .open //= ($e.createdAt | epoch)
+           elif .open != null then .done += [[.open, ($e.createdAt | epoch)]] | .open = null
+           else . end)
+           | .done + (if .open != null then [[.open, now]] else [] end))}] as $tasks
+    | [$tasks[].events[] | select((.createdAt | epoch) >= $since) | .trigger] as $t
+    | def n($re): [$t[] | select(test($re))] | length;
+      def delay($from; $to): [$tasks[] | select(.ticket != null and .at != null and .at >= $from and .at < $to)
+          | .at as $at | [.events[] | select(.trigger | IN("pr_detected", "pr_detected_api", "existing_pr_detected")) | .createdAt | epoch] | min
+          | select(. != null) | (. - $at) / 60 | floor] | {m: median, k: length};
+      ([$tasks[] | select(.ticket != null) | .ticket as $k | .active[] | select(.[1] >= $since)
+        | {k: $k, s: .[0], e: .[1]}] | group_by(.k)
+        | map(sort_by(.s) | select([range(1; length) as $i | .[$i].s < ([.[:$i][].e] | max)] | any) | .[0].k)) as $dup
+    | delay($since; now + 1) as $now | delay($before; $since) as $ref
+    | "- Conflits : \(n("^merge_conflicts$|^auto_resume_conflicts$")), CI rouge : \(n("^ci_failing$|^auto_resume_ci")), changements demandés : \(n("^review_changes_requested$|^auto_resume_review$"))",
+      "- Reprises natives : \(n("^auto_resume_")), reprises par appel (dispatch ou humain) : \(n("^(user_resume|user_retry|force_restart)$"))",
+      "- Tâches de reprise créées par le dispatch : \([$tasks[] | select(.at != null and .at >= $since and (.title | test("^\\[(CORRIGE|REPRISE) ")))] | length)",
+      "- PR mergées : \(n("^pr_merged$")), PR fermées : \(n("^pr_closed$"))",
+      "- Tickets avec deux tâches actives en même temps : \($dup | length)\(if $dup == [] then "" else " (" + ($dup | join(", ")) + ")" end)",
+      "- Délai tâche vers PR, médiane : \($now.m // "inconnu") min sur \($now.k) ; référence : \($ref.m // "inconnu") min sur \($ref.k) ; seuil : 1,5 x la référence",
+      "- Événements illisibles : \($unread) tâche(s)"
+  ' "$file"
+}
+
 # --- entrée principale -------------------------------------------------------
 
 main() {
@@ -799,7 +861,10 @@ main() {
     gates_json="$(fetch_owner_gates "$tasks_file")" || return 1
   fi
 
-  render_report "$tasks_file" "$source" "$requests_json" "$gates_json"
+  render_report "$tasks_file" "$source" "$requests_json" "$gates_json" || return 1
+  # La section d observation ne doit jamais faire perdre le bilan.
+  [ "$weekly" = false ] || render_observation "$tasks_file" ||
+    echo "- Non lu : le calcul de l'observation a échoué."
 }
 
 main "$@"
