@@ -99,6 +99,11 @@ YAML authoring for new family members.
   Agentgateway service are enabled for the initial pilot. The Hermes key has
   its own model allowlist and configurable 5,000,000-token daily cap; upstream
   subscription quota is shared and a per-key budget is not a reservation.
+- Authentik OIDC discovery resolves through the internal Gateway VIP
+  `10.0.20.192`; tenant policy therefore allows that VIP on TCP 443 and the
+  Authentik server endpoint on TCP 9000, alongside the exact discovery FQDN.
+  This supports the Gateway hairpin without granting general private-network
+  or world HTTPS egress.
 - No direct external Google, Matrix or wellness egress until PLT-160 with
   individual scoped credentials and separate audited allowances.
 - Local terminal/code execution/browser toolsets are disabled for the initial
