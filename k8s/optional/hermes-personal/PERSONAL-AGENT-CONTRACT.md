@@ -82,6 +82,36 @@ the separate Factory. No custom image is built for each member.
   separately as runtime evidence; rendered Kubernetes resources are not proof
   that those user paths work.
 
+## Codex through Agentgateway qualification
+
+- Observed versions for this mission: Agentgateway `v1.7.0`, Hermes `v0.23.6`,
+  local Codex CLI `0.171.0-alpha.13.2`.
+- The Agentgateway Codex client guide describes Codex CLI using
+  `wire_api = "responses"` and a separate gateway bearer key. That proves
+  client support for a gateway key, not ChatGPT subscription authentication;
+  its documented test client is Codex CLI `0.144.4` and the current guide
+  tracks Agentgateway `1.8`, not our deployed `1.7.0`.
+- OpenAI's gateway instructions describe a different two-credential path:
+  Codex signs in to ChatGPT, sends its user credential in `Authorization`,
+  and separately authenticates to the gateway with native gateway OAuth or a
+  scoped key in a cookie/custom header. For subscription inference, the gateway
+  must forward the user's `Authorization` and optional `ChatGPT-Account-ID`
+  unchanged to `chatgpt.com/backend-api/codex` `/models` and `/responses`.
+  This is distinct from routing an OpenAI API key through the OpenAI API.
+- The production `v1.7.0` model route documented here injects the Agentgateway
+  provider credential (MiniMax Token Plan) and has no demonstrated policy or
+  test for validating separate gateway OAuth and preserving each user's
+  ChatGPT bearer and account identity to the Codex backend. Codex via this
+  Agentgateway is therefore NOT_PROVEN; do not share OAuth tokens or claim
+  subscription support. Keep the native per-user Codex provider as the
+  temporary individual option if separately enabled.
+- No custom OAuth proxy or broker is part of this delivery.
+
+References:
+[Agentgateway Codex client](https://agentgateway.dev/docs/standalone/latest/integrations/llm/clients/codex/),
+[Codex gateway authentication and forwarding](https://learn.chatgpt.com/docs/enterprise/connect-to-a-gateway),
+[Codex gateway compatibility](https://learn.chatgpt.com/docs/enterprise/gateway-compatibility).
+
 ## E2E acceptance
 
 1. Two users sign in from GrapheneOS/Android and iPhone browser separately.
