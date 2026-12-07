@@ -33,6 +33,7 @@ LINEAR_URL = "https://api.linear.app/graphql"
 DEFAULT_API_URL = "http://optio-api.optio.svc.cluster.local:4000"
 RAW_BASE = "https://raw.githubusercontent.com/smadjapaul/kube-ops/main"
 SELECTOR_PATH = "scripts/optio/select-actions.sh"
+QUOTA_MODULE_PATH = "scripts/optio/quota.jq"  # PLT-750 : le sélecteur le lit à côté de lui
 INSTRUCTIONS_PATH = "docs/operations/optio-triage.md"
 OWNER = "smadjapaul"
 ALLOWED_REPOS = (
@@ -1475,6 +1476,8 @@ class Triage:
 
     def run(self):
         self.selector = self.download(self.args.select_actions, SELECTOR_PATH, "select-actions.sh")
+        if not self.args.select_actions:
+            self.download(None, QUOTA_MODULE_PATH, "quota.jq")  # même répertoire que le sélecteur téléchargé
         instructions_file = self.download(self.args.instructions, INSTRUCTIONS_PATH, "instructions.md")
         with open(instructions_file, encoding="utf-8") as handle:
             block = re.search(r"Consigne TRIAGE :\s*\n<<<\n(.*?)\n>>>", handle.read(), re.S)
