@@ -203,3 +203,11 @@ Conditions pour lever `"apply": false` (PR sur chemin réservé, merge de Paul) 
 branche par défaut et un relecteur distinct de l'auteur (jamais l'App Factory). Tout le reste donne `failure`.
 Le check PR-Agent n'est pas une preuve : la 0.51.0 peut conclure `success` sans verdict du modèle.
 Sans `FACTORY_REVIEW_PUBLISH=enabled`, le script ne fait aucun appel.
+
+Canal de confiance : `scripts/optio/factory-review-gate.mjs`, CronJob `factory-review-gate` de
+`factory-review-control` (suspendu). Il relit les têtes sans check de l'App, puis publie. Sans verdict, il ne
+publie rien : le check absent bloque et le passage suivant réessaie, trois essais par tête au plus (marque
+`factory-review-attempt`), puis `failure` ; un nouveau commit relance. Les PR de forks ne sont pas relues. La clé de l'App et la clé Agentgateway
+restent dans ce namespace. Activation : Secret `factory-review-github-app` (`app-id`, `private-key.pem`), PR
+`suspend: false`, un check observé, puis le ruleset (homelab-infra `terraform/github`). Ne pas activer le
+ruleset avant : il bloquerait toutes les PR. Arrêt : `suspend: true`.

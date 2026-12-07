@@ -160,6 +160,21 @@ data:
                   window:
                     rolling: 24h
                   onBudgetExceeded: Block
+            # PLT-768: the review gate pod, same bounds as review-pi.
+            - key: "$FACTORY_REVIEW_GATE_AGENTGATEWAY_KEY"
+              metadata:
+                name: review-gate
+                owner: factory
+              allowedModels:
+                - text/strong
+              budgets:
+                - name: review-gate-daily-tokens
+                  limit:
+                    unit: Tokens
+                    amount: 10000000
+                  window:
+                    rolling: 24h
+                  onBudgetExceeded: Block
             # PLT-542: Optio repository tasks that run the Pi harness (optio-pi-key.yaml). One alias,
             # text/strong (MiniMax): no paid Claude API, so no USD budget.
             - key: "$OPTIO_PI_AGENTGATEWAY_KEY"
@@ -261,7 +276,7 @@ spec:
       # Bump when the config or envFrom secret contract changes so the
       # process starts with the current runtime configuration.
       annotations:
-        checksum/agentgateway-runtime: plt-739-m4-route-v1
+        checksum/agentgateway-runtime: plt-768-review-gate-key-v1
     spec:
       automountServiceAccountToken: false
       securityContext:
@@ -291,6 +306,8 @@ spec:
             - secretRef: {name: llm-optio--pi}
             # PLT-676: generated key of the Pi review Jobs (review-llm-key.yaml).
             - secretRef: {name: llm-factory-review}
+            # PLT-768: generated key of the factory-review gate (review-llm-key.yaml).
+            - secretRef: {name: llm-factory-review-control}
             # PLT-339: Claude API key of the code/frontier upstream (secrets.yaml, created by Paul).
             # optional: a missing Doppler key must never stop the gateway for its other consumers.
             - secretRef: {name: agentgateway-anthropic, optional: true}
@@ -383,6 +400,13 @@ spec:
     - fromEndpoints:
         - matchLabels:
             k8s:io.kubernetes.pod.namespace: factory-review
+      toPorts:
+        - ports: [{port: "4000", protocol: TCP}]
+    # PLT-768: the factory-review gate pod only; the key is checked by the gateway.
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: factory-review-control
+            app.kubernetes.io/name: factory-review-gate
       toPorts:
         - ports: [{port: "4000", protocol: TCP}]
     # PLT-536: Prometheus scrape of the metrics endpoint of the gateway (:15020).
