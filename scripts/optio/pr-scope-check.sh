@@ -75,6 +75,7 @@ readonly RESERVED_PATHS=(
   'scripts/optio/review-bundle-render.sh'
   'scripts/optio/review-verdict-check.mjs'
   'scripts/optio/role-envelope.mjs'
+  'scripts/optio/factory-review-publish.mjs'
   'docs/operations/optio-review.md'
   # Garde-fous des agents : réglages, hooks et démarrage, isolation de leurs pods,
   # droits en écriture bornés de agent-operator, garde-fous par cluster.

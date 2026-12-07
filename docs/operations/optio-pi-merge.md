@@ -198,6 +198,7 @@ Conditions pour lever `"apply": false` (PR sur chemin réservé, merge de Paul) 
 ## Check `factory-review` (PLT-768, désactivé)
 
 `scripts/optio/factory-review-publish.mjs` publie le check requis du banc PLT-768. Rien ne l'appelle encore.
-GitHub accepte `neutral` : seul un « PR Agent - Review » `success` de l'App du relecteur, sur la tête exacte de la PR,
-donne `success`. Tout le reste donne `failure`. PR-Agent doit avoir `require_merge_recommendation` et
-`publish_merge_recommendation_status` actifs. Sans `FACTORY_REVIEW_PUBLISH=enabled`, le script ne fait aucun appel.
+`success` exige un verdict `factory.review-verdict/v1` `approve` valide pour la tête et la merge-base, une PR sur la
+branche par défaut et un relecteur distinct de l'auteur (jamais l'App Factory). Tout le reste donne `failure`.
+Le check PR-Agent n'est pas une preuve : la 0.51.0 peut conclure `success` sans verdict du modèle.
+Sans `FACTORY_REVIEW_PUBLISH=enabled`, le script ne fait aucun appel.
