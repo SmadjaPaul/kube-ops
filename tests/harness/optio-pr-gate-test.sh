@@ -191,12 +191,13 @@ for guard in scripts/optio/pr-gate.sh scripts/optio/pr-scope-check.sh scripts/op
   k8s/infrastructure/auth/x.yaml k8s/a/rbac.yaml k8s/clusters/oracle-a1/guardrails/x.yaml \
   k8s/clusters/oracle-a1/agent-token-renewer/x.yaml k8s/applications/platform/optio/argocd-app.yaml \
   k8s/applications/platform/optio/values.yaml scripts/optio/review-job-render.sh \
-  scripts/optio/review-bundle-render.sh renovate.json5 .renovaterc.json; do
+  scripts/optio/review-bundle-render.sh renovate.json5 .renovaterc.json AGENTS.md CLAUDE.md \
+  k8s/applications/platform/agentgateway/resources.yaml; do
   fcheck "guard-${guard##*/}" 1 "$held" "[{\"filename\":\"$guard\",\"additions\":1,\"deletions\":0}]" '[]'
 done
 # PLT-609 : chemins ordinaires, réservés avant le 02/12, libres sans approbation.
 for open_path in scripts/optio/dispatch.sh docs/operations/optio-intake.md tests/harness/optio-pr-gate-test.sh \
-  AGENTS.md k8s/infrastructure/security/kyverno/x.yaml k8s/clusters/oracle-a1/media/x.yaml; do
+  docs/AGENTS.md k8s/infrastructure/security/kyverno/x.yaml k8s/clusters/oracle-a1/media/x.yaml; do
   fcheck "open-${open_path##*/}" 0 'périmètre factory : OK' "[{\"filename\":\"$open_path\",\"additions\":1,\"deletions\":0,\"patch\":\"@@ -1 +1 @@\\n-a: 1\\n+a: 2\"}]" '[]'
 done
 
