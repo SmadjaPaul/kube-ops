@@ -40,7 +40,7 @@ spec:
           envVars:
             POSTGRES: {secretKeyRef: {name: e2e-lasuite-yhub-db-app, key: uri}}
             REDIS: redis://e2e-lasuite-valkey.e2e-lasuite.svc.cluster.local:6379/4
-            COLLABORATION_BACKEND_BASE_URL: http://e2e-personal-docs-backend:80
+            COLLABORATION_BACKEND_BASE_URL: https://docs-e2e.smadja.dev
             COLLABORATION_SERVER_ORIGIN: https://docs-e2e.smadja.dev
 ---
 apiVersion: argoproj.io/v1alpha1

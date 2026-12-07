@@ -74,6 +74,16 @@ if grep -En '(EXTERNAL_API|WOPI_COLLABORA_OPTIONS): .*: ?(true|false)' "$rendere
   exit 1
 fi
 
+# yhub interroge le backend Django : URL en HTTPS (SECURE_SSL_REDIRECT) et hote admis par ALLOWED_HOSTS.
+docs_values='select(.kind == "Application" and .metadata.name == "e2e-personal-docs") | .spec.source.helm.valuesObject'
+url="$(yq ea -r "$docs_values | .yhub.envVars.COLLABORATION_BACKEND_BASE_URL" "$rendered")"
+hosts="$(yq ea -r "$docs_values | .backend.envVars.DJANGO_ALLOWED_HOSTS" "$rendered")"
+case ",$hosts," in
+  *",${url#https://},"*) ;;
+  *) echo "yhub backend URL not served by Django: $url (allowed: $hosts)" >&2; exit 1 ;;
+esac
+case "$url" in https://*) ;; *) echo "yhub backend URL must be https: $url" >&2; exit 1 ;; esac
+
 # Medias : /media/ ne sort que par le proxy, et chaque lecture passe par media-auth du backend.
 media="$repo/k8s/optional/lasuite-e2e/media.yaml"
 test "$(grep -c 'name: e2e-lasuite-media' "$rendered")" -ge 3
