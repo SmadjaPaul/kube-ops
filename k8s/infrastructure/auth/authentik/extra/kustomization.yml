@@ -18,6 +18,8 @@ resources:
   - backstage-oidc-externalsecret.yaml
   # PRD-52 : clients OIDC La Suite Docs et Drive (secrets generes dans le cluster, PRD-155).
   - lasuite-oidc-externalsecret.yaml
+  # PRD-52 : clients OIDC de la recette La Suite E2E (secrets generes dans le cluster).
+  - lasuite-e2e-oidc.yaml
   # PRD-151 : client OIDC Miniflux (secret genere dans le cluster).
   - miniflux-oidc-externalsecret.yaml
   # LibreChat activation PR: this reference is intentionally present only on
@@ -76,5 +78,6 @@ configMapGenerator:
       - ./blueprints/apps-miniflux.yaml
       - ./blueprints/apps-lasuite-docs.yaml
       - ./blueprints/apps-lasuite-drive.yaml
+      - ./blueprints/apps-lasuite-e2e.yaml
       - ./blueprints/apps-librechat.dormant.yaml
       - ./blueprints/apps-retired.yaml

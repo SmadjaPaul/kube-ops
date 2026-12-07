@@ -56,15 +56,24 @@ grep -Fq 'tests/harness/lasuite-e2e-contract-test.sh' "$repo/scripts/check-bash-
 auth_extra="$repo/k8s/infrastructure/auth/authentik/extra/kustomization.yml"
 auth_values="$repo/k8s/infrastructure/auth/authentik/values.yaml"
 auth_rbac="$repo/k8s/infrastructure/auth/authentik/extra/eso-k8s-reader-rbac.yaml"
-test -f "$repo/k8s/infrastructure/auth/authentik/extra/blueprints/apps-lasuite-e2e.dormant.yaml"
-test -f "$repo/k8s/infrastructure/auth/authentik/extra/lasuite-e2e-oidc.yaml"
-grep -Fq 'blueprints.goauthentik.io/instantiate: "false"' "$repo/k8s/infrastructure/auth/authentik/extra/blueprints/apps-lasuite-e2e.dormant.yaml"
-if rg -n 'lasuite-e2e-oidc.yaml|apps-lasuite-e2e' "$auth_extra"; then
-  echo 'E2E OIDC secrets and blueprint must stay out of Authentik auto-sync until owner activation' >&2
+blueprint="$repo/k8s/infrastructure/auth/authentik/extra/blueprints/apps-lasuite-e2e.yaml"
+oidc="$repo/k8s/infrastructure/auth/authentik/extra/lasuite-e2e-oidc.yaml"
+# Activation autorisee (PRD-52) : blueprint instancie, sources T3 cablees pour les deux seuls
+# lecteurs (Authentik par envFrom, ESO par k8s-auth).
+if grep -Fq 'blueprints.goauthentik.io/instantiate' "$blueprint"; then
+  echo 'E2E blueprint must be instantiated' >&2
   exit 1
 fi
-if rg -n 'oidc-e2e-lasuite|LASUITE_.*E2E_OIDC' "$auth_values" "$auth_rbac"; then
-  echo 'E2E OIDC references must not change active Authentik runtime before owner activation' >&2
+grep -Eq '^  - lasuite-e2e-oidc\.yaml$' "$auth_extra"
+grep -Eq '^      - \./blueprints/apps-lasuite-e2e\.yaml$' "$auth_extra"
+for app in docs drive; do
+  grep -Eq "^        name: oidc-e2e-lasuite--$app\$" "$auth_values"
+  grep -Eq "^      - oidc-e2e-lasuite--$app\$" "$auth_rbac"
+done
+test "$(grep -c 'argocd.argoproj.io/sync-wave: "-1"' "$oidc")" -eq 4
+# Le client E2E ne recoit jamais un secret ni un callback de production.
+if rg -n 'LASUITE_(DOCS|DRIVE)_OIDC|https://(docs|drive)\.smadja\.dev' "$blueprint" "$oidc"; then
+  echo 'production OIDC secret or callback leaked into E2E' >&2
   exit 1
 fi
 grep -Fq 'trois buckets dédiés' "$repo/k8s/optional/lasuite-e2e/README.md"
@@ -76,7 +85,6 @@ if rg -n '^[[:space:]]+automated:' "$repo/k8s/bootstrap/argocd-root/lasuite-e2e-
   echo 'lasuite-e2e Argo Application must remain manual-sync' >&2
   exit 1
 fi
-blueprint="$repo/k8s/infrastructure/auth/authentik/extra/blueprints/apps-lasuite-e2e.dormant.yaml"
 grep -Fq 'https://docs-e2e.smadja.dev/api/v1.0/callback/' "$blueprint"
 grep -Fq 'https://drive-e2e.smadja.dev/api/v1.0/callback/' "$blueprint"
 grep -Fq 'client_id: lasuite-docs-e2e' "$blueprint"

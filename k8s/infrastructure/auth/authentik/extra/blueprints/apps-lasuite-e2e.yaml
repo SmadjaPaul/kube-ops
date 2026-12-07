@@ -3,8 +3,9 @@
 version: 1
 metadata:
   name: Apps - La Suite E2E
+  # !Env n'entre pas dans le hash du blueprint : changer ce label quand la source du secret change.
   labels:
-    blueprints.goauthentik.io/instantiate: "false"
+    smad.dev/reconcile: "2026-12-07"
 entries:
   - id: lasuite_docs_e2e_provider
     model: authentik_providers_oauth2.oauth2provider
