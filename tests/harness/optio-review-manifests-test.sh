@@ -51,9 +51,15 @@ dormant_scan() { # dormant_scan <racine> : écrit les références trouvées
     const gw = "./k8s/applications/platform/agentgateway/";
     const allowed = new Map([
       [gw + "review-llm-key.yaml:llm-factory-review", `(select(.kind == "Password") | .metadata.name), (select(.kind == "ExternalSecret") | .metadata.name, .spec.target.name, .spec.dataFrom[].sourceRef.generatorRef.name)`],
+      [gw + "review-llm-key.yaml:llm-factory-review-control", `(select(.kind == "Password") | .metadata.name), (select(.kind == "ExternalSecret") | .metadata.name, .spec.target.name, .spec.dataFrom[].sourceRef.generatorRef.name)`],
       [gw + "eso-k8s-reader-rbac.yaml:llm-factory-review", `select(.kind == "Role") | .rules[].resourceNames[]`],
+      [gw + "eso-k8s-reader-rbac.yaml:llm-factory-review-control", `select(.kind == "Role") | .rules[].resourceNames[]`],
       [gw + "resources.yaml:llm-factory-review", `select(.kind == "Deployment") | .spec.template.spec.containers[].envFrom[].secretRef.name`],
+      [gw + "resources.yaml:llm-factory-review-control", `select(.kind == "Deployment") | .spec.template.spec.containers[].envFrom[].secretRef.name`],
       [gw + "resources.yaml:factory-review", `select(.kind == "CiliumNetworkPolicy") | .spec.ingress[].fromEndpoints[].matchLabels["k8s:io.kubernetes.pod.namespace"]`],
+      // PLT-768 : entrée Agentgateway des seuls pods de la porte factory-review.
+      [gw + "resources.yaml:factory-review-control", `select(.kind == "CiliumNetworkPolicy") | .spec.ingress[].fromEndpoints[].matchLabels["k8s:io.kubernetes.pod.namespace"]`],
+      [gw + "resources.yaml:factory-review-gate", `select(.kind == "CiliumNetworkPolicy") | .spec.ingress[].fromEndpoints[].matchLabels["app.kubernetes.io/name"]`],
     ]);
     const gatewayFieldOnly = (file, value) => {
       const field = allowed.get(file + ":" + value);
@@ -149,7 +155,7 @@ jq -e '.spec.template.spec.project == "factory-review"
   and .spec.syncPolicy.preserveResourcesOnDeletion == true' "$tmp/appset.json" >/dev/null || fail "case=appset-bounds"
 cases=$((cases + 3))
 # Lot 5a : le CronJob du runner reste suspendu.
-has '[.[] | select(.kind == "CronJob") | .spec.suspend] == [true]' cronjob-suspended
+has '[.[] | select(.kind == "CronJob") | .spec.suspend] == [true, true]' cronjob-suspended
 # ExternalSecret de revue : jamais de spec.dataFrom (une seule clé nommée, pas d'extraction en bloc).
 # Sans ExternalSecret rendu (avant #2260), la garde est vide ; l'auto-test prouve qu'elle détecte.
 no_data_from='[.[] | select(.kind == "ExternalSecret") | .spec | has("dataFrom")] | any | not'
@@ -217,7 +223,7 @@ has '[.[] | select(.kind == "ExternalSecret" and .spec.target.name == "factory-r
   and all(.spec.secretStoreRef == {"kind": "ClusterSecretStore", "name": "doppler-cluster"}
     and .spec.data == [{"secretKey": "token", "remoteRef": {"key": "APP_FACTORY_ARC_GHCR_READ_TOKEN"}}]
     and .spec.target.template.type == "kubernetes.io/dockerconfigjson")' ghcr-pull-secrets
-has '[.[] | select(.kind == "CronJob") | .spec.jobTemplate.spec.template.spec.imagePullSecrets] == [[{"name": "factory-review-ghcr-pull"}]]' runner-pull-secret
+has '[.[] | select(.kind == "CronJob") | .spec.jobTemplate.spec.template.spec.imagePullSecrets] == [[{"name": "factory-review-ghcr-pull"}], [{"name": "factory-review-ghcr-pull"}]]' runner-pull-secret
 # Pod Security « restricted » sur les deux namespaces.
 has '[.[] | select(.kind == "Namespace") | .metadata.labels["pod-security.kubernetes.io/enforce"]] == ["restricted", "restricted"]' psa
 has '[.[] | select(.kind == "Namespace") | .metadata.name] | sort == ["factory-review", "factory-review-control"]' namespaces
@@ -241,7 +247,33 @@ has '[.[] | select(.kind == "CiliumNetworkPolicy") | .spec.ingress[] | .fromEndp
 # DNS limité aux noms utiles : jamais « * ».
 has '[.[] | select(.kind == "CiliumNetworkPolicy") | .spec.egress[] | .toPorts[]? | .rules.dns[]? | .matchPattern] | all(. == null)' dns-no-pattern
 has '[.[] | select(.kind == "CiliumNetworkPolicy" and .metadata.namespace == "factory-review") | .spec.egress[] | .toPorts[]? | .rules.dns[]? | .matchName] == ["agentgateway.agentgateway.svc.cluster.local"]' review-dns
-has '[.[] | select(.kind == "CiliumNetworkPolicy" and .metadata.namespace == "factory-review-control") | .spec.egress[] | .toPorts[]? | .rules.dns[]? | .matchName] | sort == ["api.github.com", "codeload.github.com", "github.com"]' runner-dns
+has '[.[] | select(.kind == "CiliumNetworkPolicy" and .metadata.name == "factory-review-control-baseline") | .spec.egress[] | .toPorts[]? | .rules.dns[]? | .matchName] | sort == ["api.github.com", "codeload.github.com", "github.com"]' runner-dns
+# PLT-768 : l'accès à Agentgateway depuis factory-review-control est limité aux pods de la porte.
+has '[.[] | select(.kind == "CiliumNetworkPolicy" and .metadata.name == "factory-review-gate-llm") | .spec.endpointSelector] == [{"matchLabels": {"app.kubernetes.io/name": "factory-review-gate"}}]' gate-selector
+has '[.[] | select(.kind == "CiliumNetworkPolicy" and .metadata.name == "factory-review-gate-llm") | .spec.egress[] | .toPorts[]? | .rules.dns[]? | .matchName] == ["agentgateway.agentgateway.svc.cluster.local"]' gate-dns
+# PLT-768 : le pod de la porte porte les clés. Liste des politiques réseau, destinations, image et commit figés :
+# tout changement passe par ce test.
+has '[.[] | select(.kind | test("NetworkPolicy")) | "\(.kind)/\(.metadata.namespace)/\(.metadata.name)"] | sort == [
+  "CiliumNetworkPolicy/factory-review-control/factory-review-control-baseline",
+  "CiliumNetworkPolicy/factory-review-control/factory-review-gate-llm",
+  "CiliumNetworkPolicy/factory-review/factory-review-baseline"]' netpol-list
+has 'def dest: [.spec.egress[] | del(.toPorts) + {ports: [.toPorts[].ports[] | "\(.port)/\(.protocol)"]}];
+  def dns: {toEndpoints: [{matchLabels: {"k8s:io.kubernetes.pod.namespace": "kube-system", "k8s:k8s-app": "kube-dns"}}], ports: ["53/UDP", "53/TCP"]};
+  def github: [{matchName: "github.com"}, {matchName: "api.github.com"}, {matchName: "codeload.github.com"}];
+  [.[] | select(.kind == "CiliumNetworkPolicy" and .metadata.namespace == "factory-review-control")]
+  | sort_by(.metadata.name) | map(dest) == [
+    [dns, {toEntities: ["kube-apiserver"], ports: ["6443/TCP", "443/TCP"]}, {toFQDNs: github, ports: ["443/TCP"]}],
+    [dns, {toEndpoints: [{matchLabels: {"k8s:io.kubernetes.pod.namespace": "agentgateway", app: "agentgateway"}}], ports: ["4000/TCP"]}]]' control-destinations
+gate='.[] | select(.kind == "CronJob" and .metadata.name == "factory-review-gate") | .spec.jobTemplate.spec.template.spec'
+image='ghcr.io/smadjapaul/factory-optio-pi@sha256:5d16145f7b17aec481535f7f934a06b230044da49250866e9094e16041e30fde'
+gate_commit='583dd777661891c4e136d1fae23b5df9dc5ed6bd'
+has "[$gate | (.initContainers + .containers)[] | [.name, .image]] == [[\"fetch-scripts\", \"$image\"], [\"gate\", \"$image\"]]" gate-image
+has "[$gate | .initContainers[].env[] | select(.name == \"GATE_COMMIT\") | .value] == [\"$gate_commit\"]" gate-commit
+has "[$gate | .initContainers[].command[2] | scan(\"https://[^ ]+\")] == [\"https://github.com/SmadjaPaul/kube-ops.git\"]" gate-source
+has "[$gate | .containers[].command] == [[\"node\", \"/work/kube-ops/scripts/optio/factory-review-gate.mjs\"]]" gate-command
+has "[$gate | .containers[].env[] | select(.name == \"AGENTGATEWAY_URL\") | .value] == [\"http://agentgateway.agentgateway.svc.cluster.local:4000\"]" gate-url
+has '[.[] | select(.kind == "ExternalSecret" and .spec.target.name == "factory-review-gate-llm") | [.metadata.namespace, .spec.data[].remoteRef.key]]
+  == [["factory-review-control", "llm-factory-review-control"]]' gate-llm-source
 
 # PLT-683 : le projet Argo `infrastructure` autorise `factory-review-control` mais pas ses types. Seuls le Role et le
 # RoleBinding `agent-operator-cronjob-run` (Job manuel du relecteur) peuvent y être déployés depuis k8s/infrastructure.

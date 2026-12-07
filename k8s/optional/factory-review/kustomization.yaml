@@ -10,5 +10,6 @@ resources:
   - review-runner-rbac.yaml
   - networkpolicy.yaml
   - review-runner-cronjob.yaml
+  - gate-cronjob.yaml
   - externalsecret.yaml
   - externalsecret-ghcr-pull.yaml
