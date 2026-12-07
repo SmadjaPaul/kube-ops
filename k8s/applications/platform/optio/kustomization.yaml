@@ -10,6 +10,7 @@ resources:
   - externalsecrets.yaml
   - httproute.yaml
   - secret-sync.yaml
+  - triage-watch.yaml
   - servicemonitor.yaml
 
 helmCharts:

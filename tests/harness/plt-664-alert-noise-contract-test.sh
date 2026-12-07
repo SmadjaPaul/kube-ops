@@ -110,6 +110,7 @@ cronjobs=(
   "k8s/infrastructure/previews/sweeper.yaml|preview-sweeper|86400"
   "k8s/infrastructure/controllers/velero-ha-restore-drill/cronjob.yaml|ha-restore-drill|none"
   "k8s/applications/platform/optio/secret-sync.yaml|optio-secret-sync|86400"
+  "k8s/applications/platform/optio/triage-watch.yaml|optio-triage-watch|86400"
   "k8s/applications/business/invoice-ninja/backup-logical.yaml|invoice-ninja-mysql-logical-backup|86400"
   "k8s/applications/business/invoice-ninja/restore-drill.yaml|invoice-ninja-mysql-restore-drill|86400"
 )
