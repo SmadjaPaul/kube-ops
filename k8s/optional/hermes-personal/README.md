@@ -19,6 +19,10 @@ provider reads that key through `model.key_env` for the configured
 That environment variable is only needed when pairing an implicit
 `OPENAI_API_KEY` with a custom endpoint. Hermes requests the stable capability
 `personal/default`; Agentgateway initially maps that alias to MiniMax-M4.
+Hermes pins `model.context_length` to 1,000,000 because the capability alias is
+not a provider model ID from which Hermes can infer M4's window. This matches
+MiniMax's advertised M4 context window; it is separate from the tenant's
+5,000,000-token daily gateway budget.
 Hermes has no automatic provider fallback, so an exhausted quota fails closed
 instead of switching to PAYG or sharing a Factory identity. PLT-739 already
 records a successful real `text/strongest` request on 2026-12-05 through the
