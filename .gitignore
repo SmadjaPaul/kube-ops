@@ -68,3 +68,6 @@ opencode.json
 
 # Optio task token: written by the pod in the working copy, never committed (PLT-658).
 .optio-run-token
+
+# Dated cluster snapshot (scripts/cluster-reality.sh), never committed (PLT-782).
+docs/state/cluster-reality.md
