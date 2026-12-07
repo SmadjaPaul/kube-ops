@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # PRD-152 : contrat des sondes de l'application Miniflux.
 #
-# Miniflux 2.3.5 expose des points de sonde natifs (internal/http/server/routes.go et
-# internal/http/server/healthcheck.go, tag 2.3.5) :
+# Miniflux 2.3.6 expose des points de sonde natifs (internal/http/server/routes.go et
+# internal/http/server/healthcheck.go, tag 2.3.6) :
 #   - /healthz et /liveness repondent 200 sans jamais toucher PostgreSQL ;
 #   - /readyz et /readiness repondent 503 des que store.Ping() echoue.
 # Sonder la racine / ne prouve rien : elle sert la page de login (redirection) et ne
