@@ -1,0 +1,31 @@
+# PLT-799: ingress of the Paperless web pod only (default deny ingress). Egress
+# stays as before. Restic and CNPG pods never call this pod.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: paperless-ingress
+  namespace: paperless
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: paperless
+  ingress:
+    # Gateway/internal (HTTPRoute paperless) and kubelet probes.
+    - fromEntities:
+        - host
+        - remote-node
+        - ingress
+      toPorts:
+        - ports:
+            - port: "8000"
+              protocol: TCP
+    # OpenConnector reads documents through the Service (egress policy in
+    # k8s/applications/platform/open-connector/resources.yaml).
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: open-connector
+            app.kubernetes.io/name: open-connector
+      toPorts:
+        - ports:
+            - port: "8000"
+              protocol: TCP
