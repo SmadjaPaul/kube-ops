@@ -50,6 +50,22 @@ class TenantContractTest(unittest.TestCase):
                          "https://hermes-{{ .id }}.smadja.dev")
         self.assertNotIn("webapp", vals["config"]["values"])
         self.assertEqual(vals["extraObjects"][1]["spec"]["ingress"][0]["toPorts"][0]["ports"][0]["port"], "9119")
+        egress = vals["extraObjects"][1]["spec"]["egress"]
+        self.assertIn(
+            {"toCIDRSet": [{"cidr": "10.0.20.192/32"}], "toPorts": [{"ports": [{"port": "443", "protocol": "TCP"}]}]},
+            egress,
+        )
+        self.assertIn(
+            {
+                "toEndpoints": [{"matchLabels": {
+                    "k8s:io.kubernetes.pod.namespace": "auth",
+                    "app.kubernetes.io/name": "authentik",
+                    "app.kubernetes.io/component": "server",
+                }}],
+                "toPorts": [{"ports": [{"port": "9000", "protocol": "TCP"}]}],
+            },
+            egress,
+        )
         self.assertEqual(vals["probes"]["readiness"]["httpGet"]["path"], "/api/status")
         gateway = vals["extraContainers"][0]
         self.assertEqual(gateway["name"], "hermes-gateway")
