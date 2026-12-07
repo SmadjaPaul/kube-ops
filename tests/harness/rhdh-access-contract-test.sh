@@ -17,6 +17,7 @@ repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$repo_root"
 
 values="k8s/applications/platform/rhdh-poc/values.yaml"
+smoke="k8s/applications/platform/rhdh-poc/smoke.yaml"
 fixture="tests/fixtures/rhdh-access/qualification.json"
 
 command -v yq >/dev/null 2>&1 || { echo 'RHDH_ACCESS_CONTRACT=BLOCKED missing_tool=yq' >&2; exit 2; }
@@ -37,6 +38,14 @@ if grep -Fq 'name: external' k8s/applications/platform/rhdh-poc/http-route.yaml;
   exit 1
 fi
 grep -Fq 'fromEntities: [host, remote-node, ingress]' k8s/applications/platform/rhdh-poc/networkpolicy.yaml
+
+# PLT-731 : le smoke PostSync prouve le refus d'ecriture (403), en dryRun seulement.
+grep -Fq '/api/catalog/locations?dryRun=true' "$smoke"
+grep -Fq '[ "$c" = 403 ] && ok "S11' "$smoke"
+if grep -E '/api/catalog/locations([^?]|\?[^d])' "$smoke"; then
+  echo 'RHDH_ACCESS_CONTRACT=FAIL ecriture catalogue sans dryRun dans le smoke' >&2
+  exit 1
+fi
 
 python3 -I - "$work/appconfig.json" "$repo_root" <<'PY'
 import copy, csv, json, sys
@@ -63,17 +72,21 @@ REQUIRED_PERMISSION = {
 def build(app_config, roles):
     backend = app_config.get("backend") or {}
     actions = backend.get("actions") or {}
-    external = {}
+    external, external_actions = {}, {}
     for entry in (backend.get("auth") or {}).get("externalAccess") or []:
         if entry.get("type") == "static":
             subject = (entry.get("options") or {}).get("subject", "")
             external[subject] = sorted((r or {}).get("plugin") for r in entry.get("accessRestrictions") or [])
+            external_actions[subject] = {
+                r["plugin"]: (r.get("permissionAttribute") or {}).get("action")
+                for r in entry.get("accessRestrictions") or []}
     allow = []
     for rule in (app_config.get("catalog") or {}).get("rules") or []:
         allow.extend(rule.get("allow") or [])
     return {
         "permission_enabled": bool((app_config.get("permission") or {}).get("enabled")),
         "external_access": external,
+        "external_actions": external_actions,
         "action_filter_include": (actions.get("filter") or {}).get("include") or [],
         "action_plugin_sources": actions.get("pluginSources") or [],
         "catalog_allow": sorted(set(allow)),
@@ -128,6 +141,11 @@ def decide(cfg, case):
             return "deny", "unknown_technical_identity"
         if plugin not in allowed:
             return "deny", "plugin_not_in_access_restrictions"
+        # Appels directs au plugin seulement : un outil relaye par mcp-actions ne porte pas la restriction.
+        actions = cfg["external_actions"].get(ident.get("subject", ""), {}).get(plugin)
+        if req.get("surface") == "api" and actions:
+            if {"write": "create"}.get(operation, operation) not in actions:
+                return "deny", "action_not_in_access_restrictions"
     if kind == "human" and "openid" not in (ident.get("scopes") or []):
         return "deny", "scope_openid_missing"
     if kind == "anonymous" and operation != "read":
@@ -162,6 +180,8 @@ def mutate(cfg, path, value):
         cfg["action_filter_include"] = value
     elif path == "catalog_allow":
         cfg["catalog_allow"] = value
+    elif path.startswith("external_actions."):
+        cfg["external_actions"][path.split(".", 1)[1]] = value
     elif path.startswith("external_access."):
         cfg["external_access"][path.split(".", 1)[1]] = value
     else:
@@ -198,6 +218,8 @@ current = configs["current"]
 expected_plugins = ["catalog", "mcp-actions", "search", "software-catalog-mcp-extras", "techdocs", "techdocs-mcp-extras"]
 if current["external_access"].get("agent-headless") != expected_plugins:
     errors.append(f"liste de plugins de l'identite technique changee: {current['external_access'].get('agent-headless')}")
+if current["external_actions"].get("agent-headless") != {plugin: ["read"] for plugin in expected_plugins}:
+    errors.append(f"jeton technique non limite a la lecture: {current['external_actions'].get('agent-headless')}")
 if sorted(current["action_plugin_sources"]) != sorted(["catalog", "search", "software-catalog-mcp-extras", "techdocs", "techdocs-mcp-extras"]):
     errors.append(f"sources d'actions changees: {current['action_plugin_sources']}")
 if current["permission_enabled"]:
