@@ -82,9 +82,9 @@ export async function gate({ repo, appId, pem, env, tmp, max = 3, fetchImpl = fe
       const out = path.join(tmp, `record-${pull.number}.json`);
       const dir = path.join(tmp, "repo.git");
       git(dir, repo, [head, pull.base.sha]);
-      const reviewed = review(["--git", dir, "--repo", repo, "--pr", String(pull.number), "--head", head, "--base", pull.base.sha,
+      const reviewed = (await review(["--git", dir, "--repo", repo, "--pr", String(pull.number), "--head", head, "--base", pull.base.sha,
         "--job", env.FACTORY_REVIEW_JOB || "/opt/harness/pi/review-job.mjs",
-        "--bundles", env.FACTORY_BUNDLES_ROOT || "/opt/factory-bundles", "--out", out], env).out;
+        "--bundles", env.FACTORY_BUNDLES_ROOT || "/opt/factory-bundles", "--out", out], env)).out;
       let result = { conclusion: null, reason: reviewed.reason };
       if (reviewed.verdict || FINAL.includes(reviewed.reason)) {
         result = await publish({ repo, pr: pull.number, head, appId, token, fetchImpl, taskId: reviewed.taskId,
@@ -92,8 +92,10 @@ export async function gate({ repo, appId, pem, env, tmp, max = 3, fetchImpl = fe
           envelopeSha256: reviewed.envelopeSha256, envelopeNonce: reviewed.envelopeNonce });
       }
       done.push({ pr: pull.number, head, ...result, seconds: Math.round((Date.now() - started) / 1000), usage: reviewed.usage });
-    } catch {
-      done.push({ pr: pull.number, head, conclusion: null, reason: "pull_failed" });
+    } catch (error) {
+      // Code court seulement : jamais le message brut d'une commande ni le corps d'une réponse.
+      const code = [error.cause?.code, error.message].find((value) => /^\w{1,60}$/.test(value ?? "")) ?? error.name;
+      done.push({ pr: pull.number, head, conclusion: null, reason: "pull_failed", error: code });
     }
   }
   return done;

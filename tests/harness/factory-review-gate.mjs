@@ -61,6 +61,7 @@ test("une PR en erreur n'arrête pas le passage ; max borne les revues", async (
   const pulls = [pull, { ...pull, number: 8 }, { ...pull, number: 9 }];
   const { done, reviews } = await pass({ pulls, git, max: 2, reviewed: { verdict: null, reason: "reviewer_failed" } });
   assert.deepEqual([done.map((line) => line.reason), reviews], [["pull_failed", "reviewer_failed"], 1]);
+  assert.equal(done[0].error, "fetch");
 });
 test("binaire : failure publié sur la tête", async () => {
   const { writes } = await pass({ reviewed: { verdict: null, reason: "binary_change" } });

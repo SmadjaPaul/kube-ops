@@ -11,7 +11,7 @@
 // Code 0 : un verdict lié à cette tête est écrit (approve ou non) ; la ligne JSON donne les arguments
 // du publieur. Code 1 : aucun verdict, aucun fichier (le publieur conclut alors `failure`).
 import crypto from "node:crypto";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -41,7 +41,7 @@ function tokens(stdout) {
   return total;
 }
 
-function review(opt, env, tmp) {
+async function review(opt, env, tmp) {
   const { "--git": dir, "--repo": name, "--pr": rawPr, "--head": head, "--base": base } = opt;
   const { "--job": job, "--bundles": bundles, "--out": out } = opt;
   const pr = Number(rawPr);
@@ -82,13 +82,18 @@ function review(opt, env, tmp) {
   const taskId = crypto.randomUUID();
 
   // La sortie du harnais n'est jamais recopiée : seule la ligne du verdict est lue.
-  const child = spawnSync(process.execPath, [job], {
+  // Asynchrone : un appel bloquant empêche Node de traiter le GOAWAY HTTP/2 de GitHub pendant la revue,
+  // et la requête suivante de la porte échoue (pull_failed sur kube-ops#2448).
+  const options = {
     encoding: "utf8", timeout: 540_000, maxBuffer: 16_000_000,
     env: { PATH: env.PATH, HOME: tmp, TMPDIR: tmp, AGENT_OUT_DIR_ROOT: tmp, FACTORY_TASK_ID: taskId, FACTORY_BUNDLE_SHA256: digest,
       FACTORY_REVIEW_MERGE_BASE: mergeBase, FACTORY_TRUSTED_DIR: work, FACTORY_PROFILE_MAP: release, FACTORY_BUNDLES_ROOT: bundles,
       FACTORY_BUNDLE_REF: "factory-review-run", AGENTGATEWAY_URL: env.AGENTGATEWAY_URL, AGENTGATEWAY_API_KEY: env.AGENTGATEWAY_API_KEY },
+  };
+  const child = await new Promise((resolve) => {
+    execFile(process.execPath, [job], options, (error, stdout) => resolve({ failed: Boolean(error), stdout })).stdin.end();
   });
-  if (child.status !== 0) fail("reviewer_failed");
+  if (child.failed) fail("reviewer_failed");
   const lines = child.stdout.split("\n").filter((line) => line.startsWith(PREFIX));
   if (lines.length !== 1) fail("verdict_missing");
   let record;
@@ -105,12 +110,12 @@ function review(opt, env, tmp) {
   return { verdict: record.verdict, head, taskId, envelopeSha256, envelopeNonce: nonce, usage: tokens(child.stdout) };
 }
 
-export function main(argv, env) {
+export async function main(argv, env) {
   const opt = {};
   for (let i = 0; i < argv.length; i += 2) opt[argv[i]] = argv[i + 1];
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "factory-review-run-"));
   try {
-    return { code: 0, out: review(opt, env, tmp) };
+    return { code: 0, out: await review(opt, env, tmp) };
   } catch (error) {
     const reason = /^[a-z_]+$/.test(error.message) ? error.message : "review_failed";
     return { code: 1, out: { verdict: null, reason } };
@@ -120,7 +125,7 @@ export function main(argv, env) {
 }
 
 if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const { code, out } = main(process.argv.slice(2), process.env);
+  const { code, out } = await main(process.argv.slice(2), process.env);
   process.stdout.write(JSON.stringify(out) + "\n");
   process.exitCode = code;
 }
