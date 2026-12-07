@@ -55,8 +55,9 @@
     "bundles": {
       "harness": "ghcr.io/smadjapaul/factory-bundles@sha256:3e6132127fe6f891b0c5792d97acc27453134a094c06d2ae10f74f3884dd6a54",
       "atlas": "ghcr.io/smadjapaul/factory-bundles@sha256:3e6132127fe6f891b0c5792d97acc27453134a094c06d2ae10f74f3884dd6a54",
-      "gitops": "ghcr.io/smadjapaul/factory-bundles@sha256:3e6132127fe6f891b0c5792d97acc27453134a094c06d2ae10f74f3884dd6a54"
+      "gitops": "ghcr.io/smadjapaul/factory-bundles@sha256:3e6132127fe6f891b0c5792d97acc27453134a094c06d2ae10f74f3884dd6a54",
+      "web": "ghcr.io/smadjapaul/factory-bundles@sha256:3e6132127fe6f891b0c5792d97acc27453134a094c06d2ae10f74f3884dd6a54"
     },
-    "admit": ["agent-harness"]
+    "admit": ["agent-harness", "website"]
   }
 }
