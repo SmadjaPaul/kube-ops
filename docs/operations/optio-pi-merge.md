@@ -194,3 +194,10 @@ Conditions pour lever `"apply": false` (PR sur chemin réservé, merge de Paul) 
    coupe-circuit.
 3. Le merge exige un jeton qui peut merger (Contents en écriture), absent du dispatcher aujourd'hui : jeton
    d'installation de l'App factory, lu par le dispatcher seul.
+
+## Check `factory-review` (PLT-768, désactivé)
+
+`scripts/optio/factory-review-publish.mjs` publie le check requis du banc PLT-768. Rien ne l'appelle encore.
+GitHub accepte `neutral` : seul un « PR Agent - Review » `success` de l'App du relecteur, sur la tête exacte de la PR,
+donne `success`. Tout le reste donne `failure`. PR-Agent doit avoir `require_merge_recommendation` et
+`publish_merge_recommendation_status` actifs. Sans `FACTORY_REVIEW_PUBLISH=enabled`, le script ne fait aucun appel.
