@@ -6,6 +6,11 @@ Routage : `critical` va sur ntfy (téléphone). `warning` et `info` vont sur le 
 
 PLT-664 (top 5 du bruit d'alertes, 30/11/2026) : `ArgoCDOrphanedResourcesPresent` et `InfoInhibitor` sont retirées (état permanent sans action possible). `KubeJobFailed`, `KubeJobNotCompleted` et `KubePdbNotEnoughHealthyPods` sont portées par `k8s/infrastructure/monitoring/prometheus-stack/batch-pdb-rules.yaml` : même métrique, fenêtre utile au lieu d'un état permanent.
 
+### LonghornBackupOrphans
+R2 holds backups of deleted Longhorn volumes; Longhorn retention no longer applies to them.
+List them (read only): `kubectl get backupvolumes.longhorn.io -n longhorn-system` and compare with `volumes.longhorn.io`.
+Delete only with Paul's approval, through the Longhorn `BackupVolume` objects, never as raw R2 objects.
+
 ### ArgoCDApplicationDegraded
 - **Signal** : une Application Argo CD est `Degraded` depuis 5 min.
 - **Première vérification** : `bash scripts/kubectl-ro.sh get applications -n argocd` puis `describe` de l'Application concernée.
