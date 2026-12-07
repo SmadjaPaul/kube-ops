@@ -15,6 +15,7 @@ fresh() { # depot de travail minimal : racine Argo + domaine tools
   cp -R "$repo_root/k8s/bootstrap/argocd-root" "$tmp/w/k8s/bootstrap/argocd-root"
   mkdir -p "$tmp/w/k8s/clusters/oracle-a1"
   cp -R "$repo_root/k8s/clusters/oracle-a1/argocd-root" "$tmp/w/k8s/clusters/oracle-a1/argocd-root"
+  cp "$repo_root/k8s/clusters/oracle-a1/capacity.yaml" "$tmp/w/k8s/clusters/oracle-a1/capacity.yaml"
   cp -R "$repo_root/k8s/applications/tools" "$tmp/w/k8s/applications/tools"
   # le domaine reel porte aussi l'app pilote OKE (whoami) : les cas ci-dessous partent de it-tools seul
   rm -rf "$tmp/w/k8s/applications/tools/whoami"
@@ -51,7 +52,7 @@ placement:
   exposure: public
   survivesHomelabOff: true
   arch: arm64
-  requests: {cpu: 10m, memory: 16Mi, pods: 3}
+  requests: {cpu: 25m, memory: 100Mi, pods: 1}
   dependsOn: []
 YAML
 }
@@ -230,8 +231,9 @@ metadata:
 spec:
   serviceName: s
   selector: {matchLabels: {a: b}}
-  template: {metadata: {labels: {a: b}}, spec: {containers: [{name: c, image: x}]}}
+  template: {metadata: {labels: {a: b}}, spec: {containers: [{name: c, image: x, resources: {requests: {cpu: 5m, memory: 10Mi}}}]}}
 YAML
+yq eval -i '.placement.requests = {"cpu": "30m", "memory": "110Mi", "pods": 2}' "$oke_file"
 run || { cat "$tmp/out" >&2; fail "StatefulSet without volumeClaimTemplates must pass on OKE"; }
 # homelab inchange : le champ n'existe pas la-bas et un PVC y est normal
 fresh; descriptor; pvc
@@ -275,9 +277,9 @@ for case_ in \
   '.placement.arch = "amd64"|must include arm64' \
   '.placement.class = "local-only"|cannot run on OKE' \
   '.placement.dependsOn = ["authentik"]|requires a target outside the homelab' \
-  '.placement.requests.pods = 7|budget exceeded: pods' \
-  '.placement.requests.cpu = "900m"|budget exceeded: cpu' \
-  '.placement.requests.memory = "3Gi"|budget exceeded: memory' \
+  '.placement.requests.pods = 7|placement.requests differ from the render' \
+  '.placement.requests.cpu = "900m"|placement.requests differ from the render' \
+  '.placement.requests.memory = "3Gi"|placement.requests differ from the render' \
   'del(.placement.requests)|placement.requests must be'; do
   fresh; oke_descriptor; set_p "${case_%|*}"
   expect_fail "${case_##*|}" "placement: ${case_%|*}"
@@ -296,6 +298,12 @@ spec:
   selector: {matchLabels: {a: b}}
   template: {metadata: {labels: {a: b}}, spec: {containers: [{name: c, image: x}]}}
 YAML
-expect_fail "is below the" "declared pods below rendered pods"
+expect_fail "without cpu and memory requests: Deployment/extra" "workload without requests"
+expect_fail "placement.requests differ from the render" "declared requests below the render"
+# capacite : le budget vient de capacity.yaml, aucune constante
+for k in cpu memory pods; do
+  fresh; oke_descriptor; yq eval -i ".allocatable.$k = 1" "$tmp/w/k8s/clusters/oracle-a1/capacity.yaml"
+  expect_fail "capacity exceeded: $k" "apps above the available $k"
+done
 
 echo "OK: argocd-app.yaml descriptor contract"

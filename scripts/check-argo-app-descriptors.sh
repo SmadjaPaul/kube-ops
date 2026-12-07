@@ -25,7 +25,8 @@
 #      qui n'est pas un namespace d'application ; sur OKE, il refuse au moins argocd et kube-*.
 #   f. bloc `placement:` (PLT-760) : obligatoire sur OKE, valide s'il est present sur le homelab (champs et
 #      valeurs fermes ; coherence cible/classe/etat) ; sur OKE : arm64, pas de `state: persistent`,
-#      `replicated-offsite` avec `restoreProof`, pods declares >= pods rendus, somme des requests sous le budget.
+#      `replicated-offsite` avec `restoreProof`, requests declarees = requests rendues, somme sous la capacite
+#      disponible (allocatable - socle - reserve, k8s/clusters/oracle-a1/capacity.yaml).
 #   Le controle c s'applique aux domaines du homelab (agregats de kustomization conserves pour ce seul controle :
 #   plus aucune Application ne les rend depuis la suppression de l'ApplicationSet `applications`, PLT-394).
 #
@@ -34,6 +35,7 @@
 set -euo pipefail
 
 command -v yq >/dev/null 2>&1 || { echo "ERROR: yq is required" >&2; exit 2; }
+command -v jq >/dev/null 2>&1 || { echo "ERROR: jq is required" >&2; exit 2; }
 command -v kustomize >/dev/null 2>&1 || { echo "ERROR: kustomize is required" >&2; exit 2; }
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -51,12 +53,7 @@ fail() { echo "FAIL: $*" >&2; errors=$((errors + 1)); }
 
 dns1123='^[a-z0-9]([-a-z0-9]*[a-z0-9])?$'
 allowed_keys='name namespace project postMerge preview extraPaths placement'
-# PLT-760 : budget des apps d'OKE (somme des `placement.requests`). Le reste du noeud (1,83 CPU, 8,45 Gio,
-# 35 pods allouables) est a l'infrastructure et a la reserve : ne pas remplir le cluster.
-oke_budget_cpu_m=800
-oke_budget_mem_mi=2048
-oke_budget_pods=6
-oke_cpu_m=0 oke_mem_mi=0 oke_pods=0
+oke_cpu_m=0 oke_mem_mi=0 oke_pods=0 oke_big_cpu=0 oke_big_mem=0 # requests rendues des apps OKE (PLT-760)
 oke_cluster='oracle-a1'
 oke_root_dir="$repo/k8s/clusters/$oke_cluster/argocd-root"
 oke_allowed_keys="$allowed_keys cluster disposableData"
@@ -185,9 +182,6 @@ check_placement() { # <descripteur affiche> <fichier> <cluster>
     [[ -n $proof && $proof != /* && $proof != *..* && -f $repo/$proof ]] \
       || fail "$d: state replicated-offsite requires placement.restoreProof: <file of this repository recording the restore off Oracle>"
   fi
-  cpu="${cpu%m}"
-  case "$mem" in *Gi) mem=$((${mem%Gi} * 1024)) ;; *) mem="${mem%Mi}" ;; esac
-  oke_cpu_m=$((oke_cpu_m + cpu)) oke_mem_mi=$((oke_mem_mi + mem)) oke_pods=$((oke_pods + pods))
 }
 
 # --- descripteurs -------------------------------------------------------------------------------
@@ -322,10 +316,20 @@ while IFS=$'\t' read -r cluster f; do
         fi
         # PLT-760 : l'etat declare et les pods declares ne sous-estiment pas le rendu
         [[ -z $durable || "$(yq eval '.placement.state // ""' "$f")" != none ]] || fail "$d: placement.state is none but $rel renders durable data ($durable)"
-        rendered_pods="$(yq eval --no-doc 'select(.kind == "Deployment" or .kind == "StatefulSet" or .kind == "DaemonSet" or .kind == "CronJob" or .kind == "Job")
-          | .spec.replicas // 1' "$tmp/app.rendered" | awk '{ n += $1 } END { print n + 0 }')"
-        declared_pods="$(yq eval '.placement.requests.pods // ""' "$f")"
-        [[ ! $declared_pods =~ ^[0-9]+$ ]] || ((declared_pods >= rendered_pods)) || fail "$d: placement.requests.pods ($declared_pods) is below the $rendered_pods pod(s) rendered by $rel"
+        # PLT-760 : requests declarees = requests rendues, et ce sont les rendues qui comptent dans le budget
+        yq eval-all -o=json '[.]' "$tmp/app.rendered" | jq -f "$here/lib/rendered-resources.jq" >"$tmp/app.res"
+        read -r rcpu rmem rpods bcpu bmem <<<"$(jq -r '[.cpu, .mem, .run + .runner + .listeners + .cron, .surgeCpu, .surgeMem] | join(" ")' "$tmp/app.res")"
+        missing="$(jq -r '.missing | join(", ")' "$tmp/app.res")"
+        [[ -z $missing ]] || fail "$d: $rel renders workloads without cpu and memory requests: $missing"
+        dcpu="$(yq eval '.placement.requests.cpu // ""' "$f")"
+        dmem="$(yq eval '.placement.requests.memory // ""' "$f")"
+        dpods="$(yq eval '.placement.requests.pods // ""' "$f")"
+        case "$dmem" in *Gi) dmem="$((${dmem%Gi} * 1024))Mi" ;; esac
+        [[ -z $dcpu || ($dcpu == "${rcpu}m" && $dmem == "${rmem}Mi" && $dpods == "$rpods") ]] \
+          || fail "$d: placement.requests differ from the render of $rel: declare {cpu: ${rcpu}m, memory: ${rmem}Mi, pods: $rpods}"
+        oke_cpu_m=$((oke_cpu_m + rcpu)) oke_mem_mi=$((oke_mem_mi + rmem)) oke_pods=$((oke_pods + rpods))
+        ((bcpu <= oke_big_cpu)) || oke_big_cpu=$bcpu
+        ((bmem <= oke_big_mem)) || oke_big_mem=$bmem
       fi
       if [[ $cluster != homelab ]]; then
         # PLT-405 : OKE n'a qu'un noeud. Un PDB qui interdit toute eviction bloque le drain (mise a jour OKE) :
@@ -404,9 +408,27 @@ while IFS= read -r domain; do
   done <"$tmp/domain.objects"
 done < <(LC_ALL=C sort -u "$tmp/domains")
 
-((oke_cpu_m <= oke_budget_cpu_m)) || fail "$oke_cluster budget exceeded: cpu ${oke_cpu_m}m > ${oke_budget_cpu_m}m"
-((oke_mem_mi <= oke_budget_mem_mi)) || fail "$oke_cluster budget exceeded: memory ${oke_mem_mi}Mi > ${oke_budget_mem_mi}Mi"
-((oke_pods <= oke_budget_pods)) || fail "$oke_cluster budget exceeded: pods $oke_pods > $oke_budget_pods"
+# budget des apps OKE = allocatable - socle - reserve (k8s/clusters/oracle-a1/capacity.yaml)
+budget=''
+if grep -q "^$oke_cluster	" "$tmp/descriptors"; then
+  cap="$repo/k8s/clusters/$oke_cluster/capacity.yaml"
+  if [[ ! -f $cap ]]; then
+    fail "k8s/clusters/$oke_cluster/capacity.yaml is missing"
+  else
+    c() { yq eval ".$1" "$cap"; }
+    # la reserve de mise a jour couvre aussi le plus gros Deployment des apps
+    surge_cpu="$(c reserve.surge.cpu)" surge_mem="$(c reserve.surge.memory)"
+    ((oke_big_cpu <= surge_cpu)) || surge_cpu=$oke_big_cpu
+    ((oke_big_mem <= surge_mem)) || surge_mem=$oke_big_mem
+    max_cpu=$(($(c allocatable.cpu) - $(c socle.rendered.cpu) - $(c socle.okeManaged.cpu) - $(c reserve.overrun.cpu) - surge_cpu))
+    max_mem=$(($(c allocatable.memory) - $(c socle.rendered.memory) - $(c socle.okeManaged.memory) - $(c reserve.overrun.memory) - surge_mem))
+    max_pods=$(($(c allocatable.pods) - $(c socle.rendered.pods) - $(c socle.okeManaged.pods) - $(c reserve.surge.pods)))
+    ((oke_cpu_m <= max_cpu)) || fail "$oke_cluster capacity exceeded: cpu ${oke_cpu_m}m > ${max_cpu}m"
+    ((oke_mem_mi <= max_mem)) || fail "$oke_cluster capacity exceeded: memory ${oke_mem_mi}Mi > ${max_mem}Mi"
+    ((oke_pods <= max_pods)) || fail "$oke_cluster capacity exceeded: pods $oke_pods > $max_pods"
+    budget=" of ${max_cpu}m/${max_mem}Mi/$max_pods pods available"
+  fi
+fi
 
 if ((errors > 0)); then
   echo "ERROR: $errors problem(s) with argocd-app.yaml descriptors (contract: docs/operations/argo-app-descriptor.md)" >&2
@@ -414,4 +436,4 @@ if ((errors > 0)); then
 fi
 n="$(grep -c . "$tmp/descriptors" || true)"
 n_oke="$(grep -c "^$oke_cluster	" "$tmp/descriptors" || true)"
-echo "OK: argocd-app.yaml contract ($n descriptor(s), $n_oke on $oke_cluster, OKE budget ${oke_cpu_m}m/${oke_mem_mi}Mi/$oke_pods pods; AppProject apps denies infrastructure namespaces)"
+echo "OK: argocd-app.yaml contract ($n descriptor(s), $n_oke on $oke_cluster, OKE apps ${oke_cpu_m}m/${oke_mem_mi}Mi/$oke_pods pods$budget; AppProject apps denies infrastructure namespaces)"

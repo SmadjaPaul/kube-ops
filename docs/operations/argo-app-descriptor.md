@@ -202,4 +202,17 @@ placement:
   # restoreProof: docs/...    # obligatoire avec replicated-offsite sur OKE
 ```
 
-Budget des apps OKE (somme declaree) : 800m CPU, 2048 Mi, 6 pods ; le reste du noeud est a l'infrastructure et a la reserve. `replicated-offsite` ne leve pas encore le refus des objets durables du rendu (`disposableData` reste la seule exception).
+`requests` doit etre egal aux requests du rendu (somme des pods, CronJob compris) ; chaque conteneur doit en declarer.
+
+Capacite des apps OKE : `allocatable - socle - reserve`, calculee depuis `k8s/clusters/oracle-a1/capacity.yaml`.
+`scripts/oke-capacity.sh` verifie le socle contre le rendu et affiche la table. Aucun plafond saisi a la main.
+
+- Perte du noeud : aucune reserve possible. Il n'y a qu'un noeud et le quota Always Free interdit d'en ajouter un ;
+  il faudrait garder 100 % de l'allocatable. La perte arrete tout jusqu'au remplacement : rien de durable sans
+  restauration prouvee hors Oracle.
+- Mise a jour du noeud : remplacement sans surge (meme quota), donc coupure ; pas de reserve utile.
+- Mise a jour des charges : un pod de plus (RollingUpdate), au moins le plus gros Deployment.
+- Depassement mesure : memoire utilisee au-dessus des requests du socle.
+- `socle.okeManaged.cpu` n'est pas mesure : relever les requests des pods kube-system et corriger la valeur.
+
+`replicated-offsite` ne leve pas encore le refus des objets durables du rendu (`disposableData` reste la seule exception).
