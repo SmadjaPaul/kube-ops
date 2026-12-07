@@ -93,6 +93,13 @@ global:
     - secretRef:
         name: oidc-lasuite--drive
         optional: true
+    # PRD-52 : clients OIDC de la recette La Suite E2E.
+    - secretRef:
+        name: oidc-e2e-lasuite--docs
+        optional: true
+    - secretRef:
+        name: oidc-e2e-lasuite--drive
+        optional: true
     # LibreChat's provider blueprint is admitted only by the single Draft
     # activation PR. Keep this optional until its Doppler credential exists.
     - secretRef:
