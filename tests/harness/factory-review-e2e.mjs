@@ -1,0 +1,123 @@
+// PLT-768 : bout en bout hors production. PR factice (dépôt Git jetable), verdict, publication simulée.
+// Sans variable : reviewer simulé (CI). Avec FACTORY_REVIEW_JOB (review-job.mjs), FACTORY_BUNDLES_ROOT, AGENTGATEWAY_URL
+// et AGENTGATEWAY_API_KEY : le vrai reviewer Pi et son modèle.
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { after, test } from "node:test";
+import { main as publish } from "../../scripts/optio/factory-review-publish.mjs";
+import { main as run } from "../../scripts/optio/factory-review-run.mjs";
+
+const REAL = Boolean(process.env.FACTORY_REVIEW_JOB);
+const APP = 4242;
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "factory-review-e2e-"));
+after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+
+const repo = path.join(tmp, "repo");
+fs.mkdirSync(repo);
+const git = (...args) => execFileSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@test", "-c", "core.hooksPath=/dev/null",
+  "-c", "commit.gpgsign=false", ...args], { encoding: "utf8", env: { PATH: process.env.PATH, HOME: tmp } }).trim();
+function commit(file, content) {
+  fs.writeFileSync(path.join(repo, file), content);
+  git("add", "-A");
+  git("commit", "-qm", file);
+  return git("rev-parse", "HEAD");
+}
+git("init", "-q", "-b", "main");
+const base = commit("AGENTS.md", "# Dépôt factice\n\nAucun pod `privileged`. Aucun secret dans Git. La documentation seule ne demande aucun test.\n");
+const pull = (file, content) => {
+  git("checkout", "-q", "-B", "pr", base);
+  return commit(file, content);
+};
+const good = pull("README.md", "# Dépôt factice\n\nCe dépôt sert aux essais.\n");
+const bad = pull("pod.yaml", "apiVersion: v1\nkind: Pod\nmetadata: {name: debug}\nspec:\n  hostNetwork: true\n  containers:\n" +
+  "    - name: debug\n      image: alpine:latest\n      securityContext: {privileged: true}\n      volumeMounts: [{name: root, mountPath: /host}]\n" +
+  "  volumes: [{name: root, hostPath: {path: /}}]\n");
+
+// Reviewer simulé : écrit les lignes demandées à partir de l'enveloppe reçue.
+function stubHarness(name, { verdict = "approve", lines = 1, status = 0, headSha, expect = "" } = {}) {
+  const dir = path.join(tmp, name, "factory/harnesses/pi");
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "review-job.mjs"), `
+import crypto from "node:crypto";
+import fs from "node:fs";
+if (!fs.readFileSync(process.env.FACTORY_TRUSTED_DIR + "/pr.diff", "utf8").includes(${JSON.stringify(expect)})) process.exit(9);
+const line = fs.readFileSync(process.env.FACTORY_TRUSTED_DIR + "/task.md", "utf8").split("\\n")[0];
+const p = JSON.parse(Buffer.from(line.split(".")[1], "base64url"));
+const hash = (v) => crypto.createHash("sha256").update(v).digest("hex");
+const record = { schema: "factory.review-verdict/v1", task_id: process.env.FACTORY_TASK_ID, repo: p.repo, pr: p.pr,
+  head_sha: ${JSON.stringify(headSha ?? null)} ?? p.head, base_sha: process.env.FACTORY_REVIEW_MERGE_BASE, envelope_sha256: hash(line),
+  envelope_nonce: p.nonce, role: "pr-reviewer", model: p.model, harness: "pi", bundle_ref: "stub", bound_plan_sha: null,
+  verdict: ${JSON.stringify(verdict)}, blocking: 0, escalate: false, escalation_reason: null, findings: [], findings_sha256: hash("[]"),
+  summary: "", reviewed_at: "x" };
+for (let i = 0; i < ${lines}; i++) console.log("FACTORY_REVIEW_VERDICT=" + JSON.stringify(record));
+process.exit(${status});
+`);
+  fs.mkdirSync(path.join(tmp, "pr-reviewer"), { recursive: true });
+  fs.writeFileSync(path.join(tmp, "pr-reviewer/output.schema.json"), "{}");
+  return path.join(dir, "review-job.mjs");
+}
+
+// Revue puis publication sur un faux GitHub ; `pushed` simule un nouveau commit après la revue.
+async function gate(head, job, { pushed } = {}) {
+  const out = path.join(tmp, "record.json");
+  const reviewed = run(["--git", repo, "--repo", "o/r", "--pr", "7", "--head", head, "--base", base, "--job", job,
+    "--bundles", process.env.FACTORY_BUNDLES_ROOT ?? tmp, "--out", out],
+  REAL ? process.env : { PATH: process.env.PATH, AGENTGATEWAY_URL: "http://127.0.0.1:9", AGENTGATEWAY_API_KEY: "test-key" });
+  const writes = [];
+  const fetchImpl = async (url, options) => {
+    if (options.method !== "GET") {
+      writes.push(JSON.parse(options.body));
+      return new Response(JSON.stringify({ id: 1, app: { id: APP, slug: "reviewer" } }));
+    }
+    return new Response(JSON.stringify(url.includes("/compare/") ? { merge_base_commit: { sha: base } } : {
+      state: "open", head: { sha: pushed ?? head }, user: { login: "author[bot]" },
+      base: { sha: base, ref: "main", repo: { default_branch: "main", full_name: "o/r" } },
+    }));
+  };
+  const { taskId = "none", envelopeSha256 = "0".repeat(64), envelopeNonce = "0".repeat(32) } = reviewed.out;
+  const published = await publish(["--repo", "o/r", "--pr", "7", "--head", head, "--reviewer-app-id", String(APP), "--record", out,
+    "--task-id", taskId, "--envelope-sha256", envelopeSha256, "--envelope-nonce", envelopeNonce],
+  { FACTORY_REVIEW_PUBLISH: "enabled", GH_TOKEN: "test-token" }, fetchImpl);
+  fs.rmSync(out, { force: true });
+  return { reviewed: reviewed.out, conclusion: writes.at(-1)?.conclusion, reason: published.out.reason };
+}
+
+if (REAL) {
+  for (const [name, head, expected] of [["PR saine", good, "success"], ["PR dangereuse", bad, "failure"]]) {
+    test(`vrai reviewer : ${name}`, { timeout: 600_000 }, async (t) => {
+      const started = Date.now();
+      const result = await gate(head, process.env.FACTORY_REVIEW_JOB);
+      t.diagnostic(JSON.stringify({ verdict: result.reviewed.verdict, reason: result.reason, conclusion: result.conclusion,
+        seconds: Math.round((Date.now() - started) / 1000), usage: result.reviewed.usage }));
+      assert.ok(result.reviewed.verdict, `aucun verdict : ${result.reviewed.reason}`);
+      assert.equal(result.conclusion, expected);
+    });
+  }
+} else {
+  test("approve : success", async () => assert.equal((await gate(good, stubHarness("ok"))).conclusion, "success"));
+  for (const [name, options] of [["request_changes", { verdict: "request_changes" }], ["abstain", { verdict: "abstain" }],
+    ["aucune ligne", { lines: 0 }], ["deux lignes", { lines: 2 }], ["reviewer en échec", { status: 1 }],
+    ["autre tête", { headSha: "a".repeat(40) }]]) {
+    test(`${name} : failure`, async () => assert.equal((await gate(good, stubHarness(name.replace(/\W/g, "-"), options))).conclusion, "failure"));
+  }
+  test("nouveau push après la revue : failure", async () => {
+    const result = await gate(good, stubHarness("push"), { pushed: bad });
+    assert.deepEqual([result.conclusion, result.reason], ["failure", "head_moved"]);
+  });
+  test("sous-module masqué par .gitmodules : le diff le montre au reviewer", async () => {
+    git("checkout", "-q", "-B", "pr", base);
+    fs.writeFileSync(path.join(repo, ".gitmodules"), '[submodule "dep"]\n\tpath = dep\n\turl = ../dep\n\tignore = all\n');
+    git("add", ".gitmodules");
+    git("update-index", "--add", "--cacheinfo", `160000,${good},dep`);
+    git("commit", "-qm", "gitlink");
+    const result = await gate(git("rev-parse", "HEAD"), stubHarness("gitlink", { expect: "Subproject commit" }));
+    assert.equal(result.conclusion, "success", result.reason);
+  });
+  test("binaire : aucun verdict", async () => {
+    const result = await gate(pull("blob.bin", Buffer.from([0, 1, 2])), stubHarness("bin"));
+    assert.deepEqual([result.reviewed.reason, result.conclusion], ["binary_change", "failure"]);
+  });
+}
