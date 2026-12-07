@@ -1,6 +1,6 @@
 # Optio — routage du travail vers les fournisseurs de modèles
 
-Namespace `optio`, chart `oci://ghcr.io/jonwiggins/optio` 0.26.9, Argo CD.
+Namespace `optio`, chart `oci://ghcr.io/jonwiggins/optio` 0.26.12, Argo CD.
 Ce document décrit par où passe chaque exécution d'Optio vers l'API de modèles.
 Exploitation générale : `docs/operations/optio.md`.
 

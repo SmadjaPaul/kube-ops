@@ -1,7 +1,7 @@
 # Optio : limites de capacité (PLT-519)
 
 Ce document fait foi pour le nombre d'agents Optio simultanés sur `homelab` (namespace `optio`, chart
-`oci://ghcr.io/jonwiggins/optio` 0.26.9). Exploitation : `docs/operations/optio.md`, tickets : `docs/operations/optio-intake.md`.
+`oci://ghcr.io/jonwiggins/optio` 0.26.12). Exploitation : `docs/operations/optio.md`, tickets : `docs/operations/optio-intake.md`.
 
 ## Trois plafonds
 

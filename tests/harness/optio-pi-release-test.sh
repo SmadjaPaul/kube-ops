@@ -28,8 +28,8 @@ jq -e '
 
 jq -en --arg image "$(jq -r '.pi.image' "$release")" '
   {pi: {evidence: {"agent-harness": {
-    optio: "0.26.9", image: $image, task: "00000000-0000-4000-8000-000000000001"}}}}
-  | (.pi.evidence | type == "object" and .["agent-harness"].optio == "0.26.9"
+    optio: "0.26.12", image: $image, task: "00000000-0000-4000-8000-000000000001"}}}}
+  | (.pi.evidence | type == "object" and .["agent-harness"].optio == "0.26.12"
      and .["agent-harness"].image == $image and (.["agent-harness"].task | type == "string"))
 ' >/dev/null || fail "registre optionnel de preuve runtime"
 

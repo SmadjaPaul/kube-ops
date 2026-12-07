@@ -1090,7 +1090,7 @@ cases=$((cases + 1))
 # Une preuve inscrite après le suivi réel est relue à chaque passage ultérieur.
 printf 'GET /api/tasks/00000000-0000-4000-8000-000000000001/logs?search=FACTORY_PI_EVIDENCE&limit=100 evidence.json\n' >>"$dir/routes.tsv"
 printf 'GET /api/tasks/00000000-0000-4000-8000-000000000001 proof.json\n' >>"$dir/routes.tsv"
-jq '.pi.evidence = {optio: "0.26.9", image: .pi.image,
+jq '.pi.evidence = {optio: "0.26.12", image: .pi.image,
   task: "00000000-0000-4000-8000-000000000001"}' "$dir/release.json" >"$dir/release.tmp"
 mv "$dir/release.tmp" "$dir/release.json"
 jq -n --arg repo "$HARNESS" '{task: {id: "00000000-0000-4000-8000-000000000001",
@@ -1123,7 +1123,7 @@ grep -Fq 'Pi runtime evidence is malformed or stale for agent-harness; admission
 cases=$((cases + 1))
 
 # Une observation malformée n'entre jamais dans le contrat d'admission.
-for malformed_evidence in '42' '["invalid"]' 'true' '{"agent-harness":{"optio":"0.26.9","task":42}}'; do
+for malformed_evidence in '42' '["invalid"]' 'true' '{"agent-harness":{"optio":"0.26.12","task":42}}'; do
   pi_release_fixture agent-harness | jq --argjson malformed "$malformed_evidence" '
     .pi.evidence = $malformed
     | if (.pi.evidence | type) == "object" then .pi.evidence["agent-harness"].image = .pi.image else . end
