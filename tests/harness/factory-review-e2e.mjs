@@ -63,7 +63,7 @@ process.exit(${status});
 // Revue puis publication sur un faux GitHub ; `pushed` simule un nouveau commit après la revue.
 async function gate(head, job, { pushed } = {}) {
   const out = path.join(tmp, "record.json");
-  const reviewed = run(["--git", repo, "--repo", "o/r", "--pr", "7", "--head", head, "--base", base, "--job", job,
+  const reviewed = await run(["--git", repo, "--repo", "o/r", "--pr", "7", "--head", head, "--base", base, "--job", job,
     "--bundles", process.env.FACTORY_BUNDLES_ROOT ?? tmp, "--out", out],
   REAL ? process.env : { PATH: process.env.PATH, AGENTGATEWAY_URL: "http://127.0.0.1:9", AGENTGATEWAY_API_KEY: "test-key" });
   const writes = [];
@@ -98,6 +98,14 @@ if (REAL) {
   }
 } else {
   test("approve : success", async () => assert.equal((await gate(good, stubHarness("ok"))).conclusion, "success"));
+  test("la revue ne bloque pas la boucle : les événements réseau restent traités", async () => {
+    let ticked = false;
+    setTimeout(() => { ticked = true; }, 1);
+    await run(["--git", repo, "--repo", "o/r", "--pr", "7", "--head", good, "--base", base, "--job", stubHarness("tick"),
+      "--bundles", tmp, "--out", path.join(tmp, "tick.json")],
+    { PATH: process.env.PATH, AGENTGATEWAY_URL: "http://127.0.0.1:9", AGENTGATEWAY_API_KEY: "test-key" });
+    assert.ok(ticked);
+  });
   for (const [name, options] of [["request_changes", { verdict: "request_changes" }], ["abstain", { verdict: "abstain" }],
     ["aucune ligne", { lines: 0 }], ["deux lignes", { lines: 2 }], ["reviewer en échec", { status: 1 }],
     ["autre tête", { headSha: "a".repeat(40) }]]) {
