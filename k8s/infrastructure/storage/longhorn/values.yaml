@@ -93,7 +93,8 @@ longhornManager:
       memory: 256Mi
     limits:
       cpu: 500m
-      memory: 512Mi
+      # PLT-264: OOMKilled at 512Mi during the backup pass (2026-12-07 03:56:43 UTC).
+      memory: 1Gi
 
 longhornDriver:
   priorityClass: system-cluster-critical
