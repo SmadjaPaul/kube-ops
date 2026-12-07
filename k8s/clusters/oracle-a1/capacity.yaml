@@ -1,0 +1,25 @@
+# Capacite d'OKE (PLT-760). Pas un manifeste : lu par scripts/check-argo-app-descriptors.sh et
+# scripts/oke-capacity.sh. Budget des apps = allocatable - socle - reserve (aucune limite saisie a la main).
+# CPU en millicores, memoire en Mi.
+nodes: 1                        # Terraform oracle-a1 : pool de taille 1, quota A1 = la taille du noeud
+allocatable:                    # kube_node_status_allocatable{cluster="oracle-a1"}, releve le 2026-12-07
+  cpu: 1830
+  memory: 8650
+  pods: 35
+socle:
+  rendered:                     # verifie contre le rendu par scripts/oke-capacity.sh (dossiers de l'ApplicationSet + bootstrap)
+    cpu: 710
+    memory: 2846
+    pods: 24                    # 21 permanents + 1 runner ARC + 1 listener ARC + 1 place partagee par les CronJobs
+  okeManaged:                   # pods kube-system poses par OKE, hors Git
+    cpu: 400                    # NON MESURE : provision de 50m par pod (usage p95 releve : 19m). A remplacer par les requests reelles.
+    memory: 1047                # pic 7 jours de container_memory_working_set_bytes, releve le 2026-12-07
+    pods: 8
+reserve:
+  overrun:                      # usage mesure au-dessus des requests (argocd 166, cilium 97, monitoring 18 Mi)
+    cpu: 0                      # usage CPU p95 du cluster entier : 101m, sous les requests
+    memory: 281
+  surge:                        # mise a jour : un pod de plus (RollingUpdate), au moins le plus gros Deployment du socle
+    cpu: 50
+    memory: 160
+    pods: 1

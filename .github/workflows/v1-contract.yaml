@@ -145,6 +145,7 @@ jobs:
         run: |
           bash scripts/check-argo-app-descriptors.sh
           bash tests/harness/argo-app-descriptors-contract-test.sh
+          bash tests/harness/oke-capacity-contract-test.sh
 
       - name: Validate OKE images ship linux/arm64 (contract test, then the real OKE images)
         run: |
