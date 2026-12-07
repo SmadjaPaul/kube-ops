@@ -47,8 +47,10 @@ if rg -n 'R2_LASUITE_(DOCS|DRIVE)_(ACCESS_KEY|SECRET_ACCESS_KEY)|R2_CNPG_WRITER_
   echo 'production R2 credentials leaked into E2E render' >&2
   exit 1
 fi
-if rg -n 'fromEntities:' "$rendered"; then
-  echo 'direct ingress entity is not allowed in the private E2E policy' >&2
+# La seule entite admise est `ingress` (Gateway Cilium), une fois, avec des ports declares.
+entities="$(yq ea -r '[.. | select(tag == "!!map" and has("fromEntities"))] | .[] | (.fromEntities | join(",")) + " " + ((.toPorts[0].ports | length) | tostring)' "$rendered")"
+if [ "$entities" != 'ingress 5' ] || rg -n 'toEntities:.*(world|all)|^[[:space:]]*- (world|all)$' "$rendered"; then
+  echo "unexpected entity in the private E2E policy: $entities" >&2
   exit 1
 fi
 

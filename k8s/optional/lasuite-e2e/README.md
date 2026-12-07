@@ -39,6 +39,38 @@ Les clients OIDC E2E sont actifs dans Authentik : l'Application `authentik` se s
 3. Lancer une vraie sauvegarde des trois bases vers le préfixe E2E, vérifier son objet par son nom/metadata, puis restaurer vers un cluster E2E neuf et distinct. Ne jamais prendre une sauvegarde de production comme source du test.
 4. Utiliser les comptes de test distincts pour le login OIDC, le partage utilisateur-à-utilisateur et les refus inter-utilisateurs. Une ressource GitOps ou un Pod Ready ne prouve pas ces parcours.
 
+## Parcours utilisateur (USER)
+
+Comptes : A = `e2e-user`, B = `e2e-user-secondary` (mots de passe : `docs/operations/lasuite-secrets.md`, jamais copiés ailleurs). Deux navigateurs ou profils. B se connecte une fois à chaque application avant le premier partage. Données synthétiques seulement. Noter PASS ou FAIL par ligne dans PRD-52.
+
+| N° | Geste | Résultat attendu |
+|---|---|---|
+| D1 | Docs, A : se connecter, créer le document `recette-docs`, saisir du texte, recharger | texte conservé |
+| D2 | A : insérer une image, recharger ; ouvrir aussi son URL `/media/…` | image visible |
+| D3 | B et une fenêtre anonyme : ouvrir l'URL du document puis l'URL de l'image, avant tout partage | refus |
+| D4 | A partage à B en édition ; les deux écrivent en même temps | textes synchronisés, image visible pour B |
+| D5 | A retire B ; B recharge le document et l'image | refus |
+| R1 | Drive, A : envoyer un `.txt`, une image et un `.docx`, puis les télécharger | envoi sans erreur CORS, empreintes SHA-256 identiques |
+| R2 | A : prévisualiser l'image | image visible |
+| R3 | A : modifier le `.docx` dans Collabora, fermer, rouvrir | modification conservée |
+| R4 | B et anonyme : ouvrir l'URL de téléchargement `/media/…` du `.txt` | refus |
+| R5 | A partage à B ; B télécharge ; A retire B ; B réessaie | accès puis refus |
+| O1 | `https://office-e2e.smadja.dev/cool/getMetrics` et `/browser/dist/admin/admin.html` | refus |
+
+R3, R4, R5 et O1 ont un scénario automatique (`tests/e2e/specs/lasuite-wopi.spec.ts`), à lancer depuis un poste de confiance.
+
+## Sauvegarde et restauration
+
+Les trois bases ont une `ScheduledBackup` immédiate puis quotidienne et l'archivage WAL vers `s3://lasuite-e2e-cnpg-backup/lasuite-e2e`. Les objets média (buckets R2) n'ont **pas** de sauvegarde : accepté pour cette recette jetable, à traiter avant la production.
+
+Preuve de restauration, après les parcours (une base à la fois : Drive, Docs, yhub) :
+
+1. Relever le repère : identifiant de l'élément R1 ou du document D1, et nombre de lignes (`drive_item`, `impress_document`).
+2. Créer un `Backup` à la demande (méthode `plugin`, comme les `ScheduledBackup`) et attendre `completed`.
+3. Appliquer le seul document voulu de `restore-drill.yaml` ; attendre le cluster `healthy`.
+4. Lire dans le cluster restauré le même identifiant et le même nombre ; noter la durée.
+5. Supprimer uniquement ce cluster `*-restore`.
+
 ## Nettoyage borné
 
 Le nettoyage est une opération propriétaire après revue des ressources. D'abord retirer `lasuite-e2e-application.yaml` et son entrée de la Kustomization racine par PR, pour que l'Application parente ne soit pas recréée. Vérifier ensuite que le namespace porte `kube-ops.dev/environment=e2e` et que les destinations des trois Applications sont toutes `e2e-lasuite`. Supprimer uniquement les Applications `e2e-personal-docs`, `e2e-personal-drive`, `e2e-personal-office` et le namespace `e2e-lasuite`. Ne jamais supprimer `lasuite`, une base ou une Application sans le préfixe `e2e-`.

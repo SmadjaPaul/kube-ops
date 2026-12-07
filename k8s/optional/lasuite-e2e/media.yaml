@@ -135,15 +135,21 @@ spec:
           readinessProbe: {httpGet: {path: /healthz, port: http}}
           resources:
             requests: {cpu: 10m, memory: 32Mi}
-            limits: {cpu: 200m, memory: 128Mi}
+            limits: {cpu: "1", memory: 128Mi}
           securityContext:
             allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
             capabilities: {drop: [ALL]}
           volumeMounts:
             - {name: templates, mountPath: /etc/nginx/templates, readOnly: true}
+            # Racine en lecture seule : envsubst ecrit conf.d, nginx ecrit /tmp.
+            - {name: conf, mountPath: /etc/nginx/conf.d}
+            - {name: tmp, mountPath: /tmp}
       volumes:
         - name: templates
           configMap: {name: lasuite-media}
+        - {name: conf, emptyDir: {}}
+        - {name: tmp, emptyDir: {}}
 ---
 apiVersion: v1
 kind: Service
