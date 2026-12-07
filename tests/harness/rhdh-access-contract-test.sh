@@ -17,6 +17,7 @@ repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$repo_root"
 
 values="k8s/applications/platform/rhdh-poc/values.yaml"
+smoke="k8s/applications/platform/rhdh-poc/smoke.yaml"
 fixture="tests/fixtures/rhdh-access/qualification.json"
 
 command -v yq >/dev/null 2>&1 || { echo 'RHDH_ACCESS_CONTRACT=BLOCKED missing_tool=yq' >&2; exit 2; }
@@ -38,6 +39,14 @@ if grep -Fq 'name: external' k8s/applications/platform/rhdh-poc/http-route.yaml;
 fi
 grep -Fq 'fromEntities: [host, remote-node, ingress]' k8s/applications/platform/rhdh-poc/networkpolicy.yaml
 
+# PLT-731 : le smoke PostSync prouve les refus (403) sans ecrire.
+for probe in S11 S12 S13; do grep -Fq "[ \"\$c\" = 403 ] && ok \"$probe" "$smoke"; done
+grep -Fq '/api/catalog/locations?dryRun=true' "$smoke"
+if grep -E '/api/catalog/locations([^?]|\?[^d])' "$smoke"; then
+  echo 'RHDH_ACCESS_CONTRACT=FAIL ecriture catalogue sans dryRun dans le smoke' >&2
+  exit 1
+fi
+
 python3 -I - "$work/appconfig.json" "$repo_root" <<'PY'
 import copy, csv, json, sys
 from pathlib import Path
@@ -52,7 +61,8 @@ errors = []
 # chaque outil est verifie par le PermissionEvaluator, DENY => Unauthorized).
 REQUIRED_PERMISSION = {
     ("api", "catalog", "read"): "catalog.entity.read", ("api", "catalog", "write"): "catalog.entity.create",
-    ("api", "catalog", "delete"): "catalog.entity.delete", ("api", "permission", "write"): "policy.entity.update",
+    ("api", "catalog", "delete"): "catalog.entity.delete",
+    ("api", "catalog", "update"): "catalog.entity.refresh", ("api", "permission", "write"): "policy.entity.update",
     ("tool", "software-catalog-mcp-extras", "read"): "catalog.entity.read",
     ("tool", "software-catalog-mcp-extras", "write"): "catalog.entity.create",
     ("tool", "software-catalog-mcp-extras", "delete"): "catalog.entity.delete",
@@ -195,9 +205,14 @@ for mutation in fx["mutations"]:
 
 # Etat Git decrit par la qualification : toute evolution silencieuse doit mettre a jour la fiche.
 current = configs["current"]
-expected_plugins = ["catalog", "mcp-actions", "search", "software-catalog-mcp-extras", "techdocs", "techdocs-mcp-extras"]
+expected_plugins = ["mcp-actions", "search", "software-catalog-mcp-extras", "techdocs", "techdocs-mcp-extras"]
 if current["external_access"].get("agent-headless") != expected_plugins:
     errors.append(f"liste de plugins de l'identite technique changee: {current['external_access'].get('agent-headless')}")
+# PLT-731 : une restriction de permission empeche mcp-actions de deleguer au plugin (lectures MCP cassees).
+for entry in app["backend"]["auth"]["externalAccess"]:
+    for restriction in entry.get("accessRestrictions") or []:
+        if set(restriction) != {"plugin"}:
+            errors.append(f"restriction non delegable: {restriction}")
 if sorted(current["action_plugin_sources"]) != sorted(["catalog", "search", "software-catalog-mcp-extras", "techdocs", "techdocs-mcp-extras"]):
     errors.append(f"sources d'actions changees: {current['action_plugin_sources']}")
 if current["permission_enabled"]:

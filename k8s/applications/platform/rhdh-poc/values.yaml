@@ -210,14 +210,15 @@ appConfig:
   backend:
     auth:
       externalAccess:
-        # Jeton d'agent headless, généré dans le cluster, limité aux plugins de lecture.
+        # Jeton d'agent headless, généré dans le cluster, limité aux plugins de lecture. Pas de `catalog` (PLT-731) :
+        # son API REST écrit pour tout principal `service`. Le catalogue se lit par MCP (extras). Ne pas ajouter
+        # `permission` ni `permissionAttribute` : mcp-actions ne pourrait plus déléguer au plugin ainsi restreint.
         - type: static
           options:
             token: ${MCP_TOKEN}
             subject: agent-headless
           accessRestrictions:
             - plugin: mcp-actions
-            - plugin: catalog
             - plugin: techdocs
             - plugin: search
             # Les extras MCP de RHDH sont des plugins distincts : sans eux, leurs outils sont absents.
