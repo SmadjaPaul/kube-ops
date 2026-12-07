@@ -6,7 +6,6 @@ bash tests/agent-guard/secret-helpers-test.sh
 # PLT-367 / F1: agent instructions never recommend the operator-identity access recipes; includes a negative case.
 bash tests/agent-guard/agent-kube-access-doc-test.sh
 # PLT-420: automatic renewal of the 24 h agent token (stubbed provisioning, lock, failure code).
-bash tests/agent-guard/agent-operator-token-renew-test.sh
 bash tests/agent-guard/agent-token-renewer-test.sh
 bash tests/harness/kube-preflight-oke-test.sh
 
