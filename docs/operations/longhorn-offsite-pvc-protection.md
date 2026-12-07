@@ -48,6 +48,19 @@ The protection changes do not change a PVC volume size,
 StorageClass, replica count or data path. The Immich Redis PVC only gains
 Longhorn recurring-job source labels; no application restart is required.
 
+## Explicit inclusion (PLT-264)
+
+Only volumes in the `offsite` group (or with a named job) are backed up. A new
+PVC is not backed up until it carries `recurring-job.longhorn.io/source: enabled`
+and `recurring-job-group.longhorn.io/offsite: enabled` (CNPG:
+`spec.inheritedMetadata.labels`). Existing backups of excluded volumes stay on
+R2 and are no longer pruned; deleting them needs Paul's approval.
+
+Four PVCs come from external charts with no label value
+(`librechat/librechat-librechat-images`, `librechat/librechat-mongodb`,
+`wellness/sparkyfitness-server-backup`, `wellness/sparkyfitness-server-uploads`):
+their labels are set once on the PVC. Set them again after any PVC re-creation.
+
 ## Four PVCs
 
 The official `persistent-offsite-backup` recurring job runs daily at 03:17 UTC,
