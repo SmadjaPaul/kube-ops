@@ -15,6 +15,8 @@ KEEP = {'IRREPLACEABLE', 'USEFUL'}
 GROUP = 'recurring-job-group.longhorn.io/offsite'
 JOB = 'recurring-job.longhorn.io/persistent-offsite-backup'
 SOURCE = 'recurring-job.longhorn.io/source'
+# Namespaces whose volume names are generated and never backed up.
+DYNAMIC = ('optio', 'arc-runners-', 'pr-')
 # Selection not declared as a PVC or CNPG Cluster manifest.
 OUTSIDE = {
     ('librechat', 'librechat-librechat-images'): 'external chart, label set on the PVC',
@@ -27,7 +29,7 @@ OUTSIDE = {
 
 def classes():
     rows = {}
-    for line in (ROOT / 'docs/operations/backup-coverage-classes.tsv').read_text().splitlines():
+    for line in (ROOT / 'docs/operations/backup-coverage-classes.tsv').read_text(encoding='utf-8').splitlines():
         if line and not line.startswith('#'):
             namespace, pvc, klass = line.split('\t')[:3]
             rows[(namespace, pvc)] = klass
@@ -38,14 +40,13 @@ def selected(labels):
     return labels.get(GROUP) == 'enabled' or labels.get(JOB) == 'enabled'
 
 
-def declared():
-    """{(namespace or None, pvc)} selected for backup by a manifest."""
-    found = set()
+def manifests():
+    """(namespace or None, pvc, labels) of every volume a manifest declares."""
     for path in sorted((ROOT / 'k8s').rglob('*.yaml')):
         if 'oracle-a1' in path.parts or 'charts' in path.parts:
             continue  # Longhorn runs on homelab only
-        text = path.read_text()
-        if GROUP not in text and JOB not in text:
+        text = path.read_text(encoding='utf-8')
+        if not any(word in text for word in ('PersistentVolumeClaim', 'volumeClaimTemplates', 'postgresql.cnpg.io')):
             continue
         out = subprocess.run(['yq', '-o=json', '-I=0', '.', str(path)],
                              check=True, capture_output=True, text=True).stdout
@@ -53,19 +54,56 @@ def declared():
             doc = json.loads(line)
             if not isinstance(doc, dict):
                 continue
-            meta, spec = doc.get('metadata') or {}, doc.get('spec') or {}
-            if doc.get('kind') == 'PersistentVolumeClaim':
-                labels, names = meta.get('labels') or {}, [meta['name']]
-            elif doc.get('kind') == 'Cluster' and str(doc.get('apiVersion')).startswith('postgresql.cnpg.io/'):
+            kind, meta, spec = doc.get('kind'), doc.get('metadata') or {}, doc.get('spec') or {}
+            namespace = meta.get('namespace')
+            if kind == 'PersistentVolumeClaim' and spec:
+                yield namespace, meta['name'], meta.get('labels') or {}
+            elif kind == 'Cluster' and spec.get('storage') \
+                    and str(doc.get('apiVersion')).startswith('postgresql.cnpg.io/'):
                 labels = (spec.get('inheritedMetadata') or {}).get('labels') or {}
-                names = [meta['name'] + '-1']
+                yield namespace, meta['name'] + '-1', labels
                 if spec.get('walStorage'):
-                    names.append(meta['name'] + '-1-wal')
-            else:
-                continue
-            if labels.get(SOURCE) == 'enabled' and selected(labels):
-                found.update((meta.get('namespace'), name) for name in names)
-    return found
+                    yield namespace, meta['name'] + '-1-wal', labels
+            elif kind == 'StatefulSet':
+                for template in spec.get('volumeClaimTemplates') or []:
+                    name = f"{template['metadata']['name']}-{meta['name']}-0"
+                    yield namespace, name, template['metadata'].get('labels') or {}
+
+
+def declared():
+    """{(namespace or None, pvc)} selected for backup by a manifest."""
+    return {(namespace, pvc) for namespace, pvc, labels in manifests()
+            if labels.get(SOURCE) == 'enabled' and selected(labels)}
+
+
+def classified(rows, namespace, pvc):
+    return any(name == pvc and namespace in (ns, None) for ns, name in rows)
+
+
+def check_live(rows, items, errors):
+    live = {}
+    for volume in items:
+        status = volume.get('status', {}).get('kubernetesStatus', {})
+        if status.get('pvcName') and not status.get('lastPVCRefAt'):
+            key = (status['namespace'], status['pvcName'])
+            live[key] = selected(volume['metadata'].get('labels') or {})
+    if not live:
+        errors.append('no bound volume in the input: nothing was checked')
+        return
+    for key, chosen in sorted(live.items()):
+        name, klass = '/'.join(key), rows.get(key)
+        if klass is None and not key[0].startswith(DYNAMIC):
+            errors.append(f'{name}: live volume without a data class')
+        if klass == 'PLANNED':
+            errors.append(f'{name}: now deployed, give it a real data class')
+        if klass in KEEP and not chosen:
+            errors.append(f'{name}: live volume NOT selected (would lose its backup)')
+        if chosen and klass not in KEEP:
+            errors.append(f'{name}: live volume selected without a kept class')
+    for key, klass in sorted(rows.items()):
+        if klass in KEEP and key not in live:
+            errors.append(f'{key[0]}/{key[1]}: {klass} but no live volume')
+    print(f'live selected={sum(live.values())} excluded={len(live) - sum(live.values())}')
 
 
 def main():
@@ -76,23 +114,16 @@ def main():
             errors.append(f'{namespace}/{pvc}: {klass} but not selected for Longhorn backup')
         if klass not in KEEP and in_git:
             errors.append(f'{namespace}/{pvc}: {klass} but selected for Longhorn backup')
-    for namespace, pvc in sorted(found, key=str):
-        if not any(name == pvc and namespace in (ns, None) for ns, name in rows):
-            errors.append(f'{namespace}/{pvc}: selected but has no data class')
+    for namespace, pvc in sorted({(ns, pvc) for ns, pvc, _ in manifests()}, key=str):
+        if not classified(rows, namespace, pvc):
+            errors.append(f'{namespace}/{pvc}: declared volume without a data class')
     if sys.argv[1:2] == ['--volumes']:
         source = sys.stdin if sys.argv[2] == '-' else open(sys.argv[2], encoding='utf-8')
-        live = {}
-        for volume in json.load(source)['items']:
-            status = volume.get('status', {}).get('kubernetesStatus', {})
-            if status.get('pvcName') and not status.get('lastPVCRefAt'):
-                key = (status['namespace'], status['pvcName'])
-                live[key] = selected(volume['metadata'].get('labels') or {})
-        for key, chosen in sorted(live.items()):
-            if rows.get(key) in KEEP and not chosen:
-                errors.append(f'{key[0]}/{key[1]}: live volume NOT selected (would lose its backup)')
-            if chosen and rows.get(key) not in KEEP:
-                errors.append(f'{key[0]}/{key[1]}: live volume selected without a kept class')
-        print(f'live selected={sum(live.values())} excluded={len(live) - sum(live.values())}')
+        try:
+            items = json.load(source)['items']
+        except (ValueError, KeyError, TypeError):
+            items = []
+        check_live(rows, items, errors)
     for error in errors:
         print(error, file=sys.stderr)
     print('BACKUP_OFFSITE_CONTRACT=' + ('FAIL' if errors else 'PASS'))

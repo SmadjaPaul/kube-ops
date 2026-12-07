@@ -3,7 +3,7 @@
 # Classes (homelab-infra D-2026-11-11-05): IRREPLACEABLE = protect and prove
 # restorable; USEFUL = costly to rebuild, keep one R2 copy; REBUILDABLE = no
 # backup needed; RETIRED = abandoned or retained-only application; DRILL =
-# restore proof or drill residue.
+# restore proof or drill residue; PLANNED = declared but not deployed.
 agentgateway	agentgateway-state	USEFUL	SQLite gateway state, rebuildable from Git with effort
 auth	authentik-postgresql-restored-1	IRREPLACEABLE	Authentik identity database
 auth	authentik-postgresql-restored-1-wal	IRREPLACEABLE	Authentik identity database WAL
@@ -76,3 +76,19 @@ wellness	sparkyfitness-server-backup	USEFUL	Application exports
 wellness	sparkyfitness-server-uploads	USEFUL	User uploads
 monitoring	prometheus-kube-prometheus-stack-prometheus-db-prometheus-kube-prometheus-stack-prometheus-0	REBUILDABLE	Metrics
 trivy-system	data-trivy-server-0	REBUILDABLE	Vulnerability database
+pg-shared-restore-drill	pg-shared-restore-1	DRILL	Restore proof copy
+pg-shared-oke-drill	pg-shared-offsite-1	DRILL	Restore proof copy
+authentik-restore-drill	authentik-restore-1	DRILL	Restore proof copy
+authentik-restore-drill	authentik-restore-1-wal	DRILL	Restore proof copy
+hindsight-oke-drill	hindsight-db-offsite-1	DRILL	Restore proof copy
+e2e-lasuite	e2e-lasuite-docs-db-1	DRILL	End-to-end test database
+e2e-lasuite	e2e-lasuite-docs-db-restore-1	DRILL	Restore proof copy
+e2e-lasuite	e2e-lasuite-drive-db-1	DRILL	End-to-end test database
+e2e-lasuite	e2e-lasuite-drive-db-restore-1	DRILL	Restore proof copy
+e2e-lasuite	e2e-lasuite-yhub-db-1	DRILL	End-to-end test database
+e2e-lasuite	e2e-lasuite-yhub-db-restore-1	DRILL	Restore proof copy
+lasuite	lasuite-docs-db-1	PLANNED	Not deployed: classify and select before go-live
+lasuite	lasuite-drive-db-1	PLANNED	Not deployed: classify and select before go-live
+lasuite	lasuite-yhub-db-1	PLANNED	Not deployed: classify and select before go-live
+rustical	rustical-data	PLANNED	Not deployed: classify and select before go-live
+fleet	data-fleet-mysql-0	RETIRED	Previous HDD volume, replaced by data-fleet-mysql-fast-0
