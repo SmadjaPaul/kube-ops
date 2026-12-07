@@ -41,6 +41,15 @@ patches:
       - op: replace
         path: /spec/source/helm/valuesObject/backend/envVars/AWS_S3_ENDPOINT_URL
         value: {secretKeyRef: {name: e2e-lasuite-drive-runtime, key: AWS_S3_ENDPOINT_URL}}
+      # Liste Helm : seule la valeur CPU du worker est remplacee.
+      - op: replace
+        path: /spec/source/helm/valuesObject/backend/celeryWorkers/0/resources/requests/cpu
+        value: 25m
+  - target: {kind: Deployment, name: lasuite-valkey}
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/resources/requests/cpu
+        value: 10m
   - target: {group: gateway.networking.k8s.io, kind: HTTPRoute, name: lasuite-docs}
     patch: |-
       - op: replace

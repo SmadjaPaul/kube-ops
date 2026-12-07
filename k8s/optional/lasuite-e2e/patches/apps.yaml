@@ -7,7 +7,11 @@ spec:
     helm:
       releaseName: e2e-personal-docs
       valuesObject:
+        # Requests CPU E2E abaissees (README, Capacite) ; limites et memoire inchangees.
+        docSpec: {resources: {requests: {cpu: 10m}}}
         backend:
+          resources: {requests: {cpu: 25m}}
+          celery: {resources: {requests: {cpu: 25m}}}
           envVars:
             DJANGO_ALLOWED_HOSTS: docs-e2e.smadja.dev
             DJANGO_CSRF_TRUSTED_ORIGINS: https://docs-e2e.smadja.dev
@@ -27,8 +31,11 @@ spec:
             AWS_S3_ACCESS_KEY_ID: {secretKeyRef: {name: e2e-lasuite-docs-runtime, key: AWS_S3_ACCESS_KEY_ID}}
             AWS_S3_SECRET_ACCESS_KEY: {secretKeyRef: {name: e2e-lasuite-docs-runtime, key: AWS_S3_SECRET_ACCESS_KEY}}
         frontend:
+          resources: {requests: {cpu: 10m}}
           envVars: {NEXT_PUBLIC_API_ORIGIN: https://docs-e2e.smadja.dev}
         yhub:
+          resources: {requests: {cpu: 25m}}
+          worker: {resources: {requests: {cpu: 10m}}}
           envVars:
             POSTGRES: {secretKeyRef: {name: e2e-lasuite-yhub-db-app, key: uri}}
             REDIS: redis://e2e-lasuite-valkey.e2e-lasuite.svc.cluster.local:6379/4
@@ -46,7 +53,10 @@ spec:
     helm:
       releaseName: e2e-personal-drive
       valuesObject:
+        frontend: {resources: {requests: {cpu: 10m}}}
         backend:
+          resources: {requests: {cpu: 25m}}
+          celeryBeat: {resources: {requests: {cpu: 10m}}}
           envVars:
             DJANGO_ALLOWED_HOSTS: drive-e2e.smadja.dev
             DJANGO_CSRF_TRUSTED_ORIGINS: https://drive-e2e.smadja.dev
@@ -79,6 +89,7 @@ spec:
       releaseName: e2e-personal-office
       valuesObject:
         fullnameOverride: e2e-personal-office
+        resources: {requests: {cpu: 100m}}
         collabora:
           server_name: office-e2e.smadja.dev:443
           aliasgroups:
