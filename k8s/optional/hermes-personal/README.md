@@ -18,8 +18,12 @@ That environment variable is only needed when pairing an implicit
 `OPENAI_API_KEY` with a custom endpoint. Hermes requests the stable capability
 `personal/default`; Agentgateway initially maps that alias to MiniMax-M4.
 Hermes has no automatic provider fallback, so an exhausted quota fails closed
-instead of switching to PAYG or sharing a Factory identity. M4 subscription
-rights and the first real routed call remain NOT_PROVEN until runtime checks.
+instead of switching to PAYG or sharing a Factory identity. PLT-739 already
+records a successful real `text/strongest` request on 2026-12-05 through the
+existing Token Plan key, with the shared quota window moving from 100% to 99%
+and no PAYG fallback. Exact billing attribution remains NOT_PROVEN. This is
+evidence for M4 entitlement and the existing route; the new Hermes to
+`personal/default` path still needs its own runtime request.
 
 ## Vision and onboarding
 
@@ -42,6 +46,18 @@ python3 k8s/optional/hermes-personal/manage_tenants.py enroll t-a1234
 python3 -m unittest discover -s k8s/optional/hermes-personal -p 'test_*.py'
 ```
 
+Each registry row carries a `dailyTokenBudget` (whole tokens, `1` to
+`1000000000`). Set it with:
+
+```sh
+python3 k8s/optional/hermes-personal/manage_tenants.py budget t-6e91c2a8 5000000
+```
+
+The command updates the registry, generated ApplicationSet and that tenant's
+Agentgateway `Tokens` budget together. The first tenant uses 5,000,000 tokens
+per rolling 24 hours; this is a per-key cap, not a reservation of upstream
+MiniMax capacity.
+
 It stores **opaque tenant identifiers only**, never names, e-mails, subjects,
 credentials or medical data. The generated Agentgateway key is not stored in
 Git; it is copied through the `k8s-agentgateway` ClusterSecretStore to the
@@ -61,10 +77,11 @@ YAML authoring for new family members.
    breakglass admins). A family group is not sufficient.
 3. Use a second synthetic Authentik identity, outside that group, to prove the
    OIDC application denies access before creating an internal HTTPRoute.
-4. Prove Hermes' custom OpenAI-compatible provider sends `OPENAI_API_KEY` only
-   to the configured Agentgateway origin, and uses `personal/default` with no
-   provider fallback. Prove MiniMax-M4 rights and a real request via the
-   existing MiniMax subscription; a route definition alone is not proof.
+4. Prove Hermes' custom OpenAI-compatible provider sends its tenant Agentgateway
+   key only to the configured gateway origin and uses `personal/default` with no
+   provider fallback. Reuse PLT-739's 2026-12-05 M4 request evidence; qualify
+   the distinct Hermes to `personal/default` path with a real request. Exact
+   billing attribution for the prior M4 request remains NOT_PROVEN.
 5. Confirm Cilium permits only DNS, Authentik and the existing Agentgateway
    service; verify dashboard login, callback, WebSocket and API authentication.
 6. Verify Argo reconciles the tenant Application, Authentik provider and
@@ -78,8 +95,8 @@ YAML authoring for new family members.
 
 - Cilium denies cross-tenant egress; only DNS, Authentik HTTPS and the existing
   Agentgateway service are enabled for the initial pilot. The Hermes key has
-  its own model allowlist and daily token budget; upstream subscription quota
-  is shared and a per-key budget is a cap, not a reservation.
+  its own model allowlist and configurable 5,000,000-token daily cap; upstream
+  subscription quota is shared and a per-key budget is not a reservation.
 - No direct external Google, Matrix or wellness egress until PLT-160 with
   individual scoped credentials and separate audited allowances.
 - Local terminal/code execution/browser toolsets are disabled for the initial

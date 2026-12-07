@@ -31,9 +31,12 @@ cd "$repo_root"
 
 gateway="k8s/applications/platform/agentgateway/resources.yaml"
 catalog="k8s/applications/platform/agentgateway/cost-catalog.yaml"
+tenant_registry="k8s/optional/hermes-personal/tenants.json"
 alias_name="text/strongest"
 personal_alias="personal/default"
 model_name="MiniMax-M4"
+personal_budget="$(jq -r '.[] | select(.id == "t-6e91c2a8") | .dailyTokenBudget' "$tenant_registry")"
+[[ "$personal_budget" =~ ^[0-9]+$ ]] || { echo "Hermes tenant token budget is missing or invalid" >&2; exit 1; }
 # Les clients qui consomment un alias de la passerelle : aucun ne doit citer le nouvel
 # alias tant que la decision de routage n est pas prise (PLT-739).
 consumers=(
@@ -67,6 +70,7 @@ jq -rn \
   --arg alias "$alias_name" \
   --arg personal_alias "$personal_alias" \
   --arg model "$model_name" \
+  --argjson personal_budget "$personal_budget" \
   --slurpfile models "$work/models.json" \
   --slurpfile keys "$work/keys.json" \
   --slurpfile catalog "$work/catalog.json" '
@@ -116,8 +120,8 @@ jq -rn \
           "the alias \($personal_alias) is not admitted by its dedicated Hermes key"),
     check(([ (($personal_admitted[0] // {}).allowedModels // [])[] ] | sort) != [$personal_alias];
           "the Hermes key admits models beyond personal/default"),
-    check(([ (($personal_admitted[0] // {}).budgets // [])[] | select(.name == "hermes-personal-t-6e91c2a8-daily-tokens" and .onBudgetExceeded == "Block" and .window.rolling == "24h" and .limit.unit == "Tokens" and .limit.amount == 200000) ] | length) != 1;
-          "the Hermes key does not have its daily blocking token budget"),
+    check(([ (($personal_admitted[0] // {}).budgets // [])[] | select(.name == "hermes-personal-t-6e91c2a8-daily-tokens" and .onBudgetExceeded == "Block" and .window.rolling == "24h" and .limit.unit == "Tokens" and .limit.amount == $personal_budget) ] | length) != 1;
+          "the Hermes key budget does not match dailyTokenBudget in the tenant registry"),
     check(([ $keys[] | select(.metadata.name == "optio") | .allowedModels[] | select(. == "text/fast" or . == "text/strong" or . == "code/frontier") ] | length) != 3;
           "the optio key no longer admits the aliases it admitted before (text/fast, text/strong, code/frontier)"),
     check(([ $keys[] | select(.metadata.name == "optio") | .budgets[]?.name ] | sort) != ["optio-daily-tokens", "optio-daily-usd"];

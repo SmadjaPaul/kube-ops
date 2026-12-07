@@ -93,7 +93,7 @@ data:
                 - name: hermes-personal-t-6e91c2a8-daily-tokens
                   limit:
                     unit: Tokens
-                    amount: 200000
+                    amount: 5000000
                   window:
                     rolling: 24h
                   onBudgetExceeded: Block

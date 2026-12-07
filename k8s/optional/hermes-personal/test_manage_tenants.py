@@ -14,8 +14,11 @@ class TenantContractTest(unittest.TestCase):
             with patch.object(mod, "REGISTRY", p):
                 for rows in (
                     [{"id": "alice@example.com"}],
-                    [{"id": "t-a1234", "email": "private"}],
-                    [{"id": "t-a1234", "secret_key": "credential"}],
+                    [{"id": "t-a1234", "dailyTokenBudget": 5000000, "email": "private"}],
+                    [{"id": "t-a1234", "dailyTokenBudget": 5000000, "secret_key": "credential"}],
+                    [{"id": "t-a1234", "dailyTokenBudget": True}],
+                    [{"id": "t-a1234", "dailyTokenBudget": 0}],
+                    [{"id": "t-a1234", "dailyTokenBudget": 1000000001}],
                 ):
                     p.write_text(json.dumps(rows))
                     with self.assertRaises(ValueError):
@@ -63,6 +66,27 @@ class TenantContractTest(unittest.TestCase):
         self.assertEqual(values["externalSecret"]["secretStoreRef"]["name"], "k8s-agentgateway")
         self.assertEqual(values["externalSecret"]["data"][0]["remoteRef"]["key"], "llm-hermes-t-6e91c2a8")
         self.assertEqual(config["fallback_providers"], [])
+
+    def test_tenant_budget_command_updates_registry_application_set_and_gateway(self):
+        tenant = {"id": "t-6e91c2a8", "dailyTokenBudget": 5000000}
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            registry = root / "tenants.json"
+            generated = root / "applicationset.json"
+            gateway = root / "resources.yaml"
+            registry.write_text(json.dumps([tenant]))
+            generated.write_text(mod.rendered([tenant]))
+            gateway.write_text(mod.AGENTGATEWAY_CONFIG.read_text())
+            with patch.object(mod, "REGISTRY", registry), \
+                    patch.object(mod, "GENERATED", generated), \
+                    patch.object(mod, "AGENTGATEWAY_CONFIG", gateway), \
+                    patch("sys.argv", ["manage_tenants.py", "budget", tenant["id"], "7000000"]):
+                mod.main()
+            updated = json.loads(registry.read_text())
+            self.assertEqual(updated[0]["dailyTokenBudget"], 7000000)
+            self.assertIn('"dailyTokenBudget": 7000000', generated.read_text())
+            self.assertIn("amount: 7000000", gateway.read_text())
+            self.assertNotIn("amount: 5000000", gateway.read_text())
 
 
 if __name__ == "__main__":

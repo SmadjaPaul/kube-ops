@@ -43,12 +43,18 @@ the separate Factory. No custom image is built for each member.
 ## Inference isolation
 
 - Every personal tenant has its own Agentgateway API key, allowed-model list,
-  budget and usage identity. Factory credentials and model defaults are not
-  reused.
+  configurable rolling-24h token cap and usage identity. Factory credentials
+  and model defaults are not reused. The first tenant is set to 5,000,000
+  tokens/day; `python3 k8s/optional/hermes-personal/manage_tenants.py budget
+  <tenant-id> <tokens>` updates its registry, generated ApplicationSet and
+  Agentgateway policy together.
 - Hermes requests the stable `personal/default` capability. Agentgateway owns
   the provider/model choice so changing it does not require a Hermes
-  reconfiguration. The initial mapping is MiniMax-M4 and remains unusable until
-  subscription rights and the runtime protocol are proven.
+  reconfiguration. The initial mapping is MiniMax-M4. PLT-739 records a
+  successful `text/strongest` request on 2026-12-05 using the existing Token
+  Plan key, no PAYG fallback, and a shared quota window moving from 100% to 99%;
+  exact billing attribution remains NOT_PROVEN. That evidence does not qualify
+  the new Hermes to `personal/default` path, which still needs a real request.
 - Hermes sends `OPENAI_API_KEY` only to its configured Agentgateway origin via
   the v0.23.6 custom OpenAI-compatible provider. Keys stay in the tenant ESO
   Secret; no key is in `config.yaml` or Git.

@@ -21,7 +21,8 @@
         "list": {
           "elements": [
             {
-              "id": "t-6e91c2a8"
+              "id": "t-6e91c2a8",
+              "dailyTokenBudget": 5000000
             }
           ]
         }
