@@ -39,6 +39,10 @@ class TenantContractTest(unittest.TestCase):
         doc = json.loads(mod.TEMPLATE.read_text())
         vals = doc["spec"]["template"]["spec"]["source"]["helm"]["valuesObject"]
         self.assertEqual(vals["command"], ["/bin/sh", "-c"])
+        self.assertEqual(vals["podSecurityContext"]["runAsUser"], 10000)
+        self.assertEqual(vals["podSecurityContext"]["runAsGroup"], 10000)
+        self.assertEqual(vals["podSecurityContext"]["fsGroup"], 10000)
+        self.assertTrue(vals["podSecurityContext"]["runAsNonRoot"])
         self.assertIn("entrypoint-dispatch.sh dashboard --host 0.0.0.0 --port 9119 --no-open", vals["args"][0])
         self.assertEqual(vals["service"]["ports"][0]["port"], 9119)
         self.assertEqual(vals["service"]["ports"][0]["targetPort"], 9119)
