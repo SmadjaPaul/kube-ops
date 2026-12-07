@@ -621,6 +621,70 @@ expect_contains "- Tâches : 13" jq16-weekly
 expect_contains "- Tickets revenus : 2" jq16-weekly
 cases=$((cases + 1))
 
+# PLT-642 : PR mergée exclue, « weekly limit » = quota, attente humaine
+# distincte d'une PR bloquée. Le faux curl répond pour GitHub : aucun réseau.
+gh_bin="$tmp/gh-bin"
+mkdir -p "$gh_bin"
+cat >"$gh_bin/curl" <<'FAKE'
+#!/usr/bin/env bash
+out="" url=""
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    -o) out=$2; shift 2 ;;
+    -w | -H | -m) shift 2 ;;
+    -*) shift ;;
+    *) url=$1; shift ;;
+  esac
+done
+code=200
+red() { printf '{"total_count":1,"check_runs":[{"id":1,"name":"%s","conclusion":"failure"}]}' "$1"; }
+case "$url" in
+  */pulls/1) echo '{"head":{"sha":"aaaaaaa"}}' >"$out" ;;
+  */pulls/2) echo '{"head":{"sha":"bbbbbbb"}}' >"$out" ;;
+  */commits/aaaaaaa/*) red policy-check >"$out" ;;
+  */commits/bbbbbbb/*) red v1-contract >"$out" ;;
+  *) code=404; echo '{}' >"$out" ;;
+esac
+printf '%s' "$code"
+FAKE
+chmod +x "$gh_bin/curl"
+jq -n '
+  def task($n; $state; $pr; $prstate; $msg):
+    {id: ("g-" + ($n | tostring)), title: "x", state: $state, ticketExternalId: ("PLT-" + ($n | tostring)),
+     prUrl: (if $pr == null then null else "https://github.com/SmadjaPaul/kube-ops/pull/" + ($pr | tostring) end),
+     prState: $prstate, prChecksStatus: (if $pr == null then null else "failing" end), errorMessage: $msg};
+  [task(1; "pr_opened"; 1; "open"; null),
+   task(2; "needs_attention"; 2; "open"; "ci_failing_needs_attention"),
+   task(3; "pr_opened"; 3; "open"; null),
+   task(4; "completed"; 4; "merged"; null),
+   task(5; "needs_attention"; 4; "open"; "ci_failing_needs_attention"),
+   task(6; "failed"; null; null; "You\u0027ve hit your weekly limit")]' >"$tmp/gates.json"
+RC=0
+PATH="$gh_bin:$PATH" bash "$script" --weekly --input "$tmp/gates.json" >"$tmp/out" 2>"$tmp/err" || RC=$?
+expect_rc 0 weekly-gates
+expect_contains "- Blocages : 4" weekly-gates
+expect_contains "| quota | 1 | PLT-6 | non |" weekly-gates
+expect_contains "| PR bloquée | 2 | PLT-2, PLT-3 | non |" weekly-gates
+expect_contains "| attente humaine | 1 | PLT-1 | non |" weekly-gates
+expect_contains "- Checks rouges non lus sur GitHub : 1" weekly-gates
+expect_missing "- PLT-5 (#4) — " weekly-gates
+expect_missing "Liste tronquée" weekly-gates
+cases=$((cases + 1))
+
+# La liste atteint la limite de l'API : le bilan le dit.
+jq -n '[range(200) | {id: tostring, title: "x", state: "completed"}]' >"$tmp/full.json"
+run_report --weekly --input "$tmp/full.json"
+expect_rc 0 weekly-truncated
+expect_contains "- Liste tronquée : la limite de 200 tâches est atteinte" weekly-truncated
+cases=$((cases + 1))
+
+# Les listes de checks restent celles du dispatch.
+for name in OWNER_GATE_CHECKS ADVISORY_CHECKS; do
+  [[ "$(grep "^readonly $name=" "$script")" == "$(grep "^readonly $name=" "$repo_root/scripts/optio/dispatch.sh")" ]] ||
+    fail "reason=check_list_drift name=$name"
+done
+cases=$((cases + 1))
+
 # --- 16. le script n'écrit pas dans le dépôt ----------------------------------
 
 snapshot_after="$(repo_snapshot)"
