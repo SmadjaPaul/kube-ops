@@ -45,9 +45,14 @@ test("aucun verdict : aucun check factory-review, une marque d'essai", async () 
   const { done, writes, marks } = await pass({ reviewed: { verdict: null, reason: "reviewer_failed" } });
   assert.deepEqual([writes.length, marks, done[0].conclusion], [0, 1, null]);
 });
-test("trois essais sans verdict : failure, plus aucune revue", async () => {
-  const { writes, marks, reviews } = await pass({ attempts: [{}, {}, {}] });
-  assert.deepEqual([writes.map((write) => write.conclusion), marks, reviews], [["failure"], 0, 0]);
+test("trois essais récents sans verdict : pause, aucune conclusion, aucune revue", async () => {
+  const { done, writes, marks, reviews } = await pass({ attempts: [{}, {}, {}] });
+  assert.deepEqual([done[0].reason, writes.length, marks, reviews], ["retries_paused", 0, 0, 0]);
+});
+test("essais de plus de 6 heures : la revue reprend sans nouveau commit", async () => {
+  const old = { started_at: new Date(Date.now() - 7 * 3600_000).toISOString() };
+  const { marks, reviews } = await pass({ attempts: [old, old, old], reviewed: { verdict: null, reason: "reviewer_failed" } });
+  assert.deepEqual([marks, reviews], [1, 1]);
 });
 test("PR de fork ou fork supprimé : ni revue ni écriture", async () => {
   for (const repo of [{ full_name: "x/r" }, null]) {

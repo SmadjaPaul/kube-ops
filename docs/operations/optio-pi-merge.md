@@ -206,8 +206,11 @@ Sans `FACTORY_REVIEW_PUBLISH=enabled`, le script ne fait aucun appel.
 
 Canal de confiance : `scripts/optio/factory-review-gate.mjs`, CronJob `factory-review-gate` de
 `factory-review-control` (actif, toutes les 5 minutes, dépôt kube-ops seul). Il relit les têtes sans check de l'App, puis publie. Sans verdict, il ne
-publie rien : le check absent bloque et le passage suivant réessaie, trois essais par tête au plus (marque
-`factory-review-attempt`), puis `failure` ; un nouveau commit relance. Les PR de forks ne sont pas relues. La clé de l'App et la clé Agentgateway
+publie rien : le check absent bloque et le passage suivant réessaie, trois essais par tête et par fenêtre de
+6 heures (marque `factory-review-attempt`) ; une panne de modèle ou de budget ne demande donc aucun commit.
+`failure` est définitif et demande un nouveau commit : verdict autre qu'`approve`, binaire, ou lecture GitHub
+de la PR en panne pendant la publication. CronJob en panne : aucun check, donc toutes les PR bloquées une fois
+le ruleset appliqué ; retour arrière : `suspended = ["kube-ops"]` (homelab-infra `terraform/github`), apply, corriger, retirer. Les PR de forks ne sont pas relues. La clé de l'App et la clé Agentgateway
 restent dans ce namespace. Activation : Secret `factory-review-gate-app` (`app-id`, `private-key.pem`), PR
 `suspend: false`, un check observé, puis le ruleset (homelab-infra `terraform/github`). Ne pas activer le
 ruleset avant : il bloquerait toutes les PR. Arrêt : `suspend: true`.
