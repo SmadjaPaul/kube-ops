@@ -9,7 +9,7 @@
       Liste les (outil, version) demandes par les depots et absentes du lock de l'image.
 
 Sources : .node-version, .nvmrc, .terraform-version, .tool-versions, mise.lock
-(fallback mise.toml), package.json engines.node. Seules les versions exactes comptent.
+(fallback mise.toml), package.json engines.node et packageManager (pnpm). Seules les versions exactes comptent.
 """
 import json, os, re, sys, tomllib
 
@@ -65,9 +65,14 @@ def wanted(d):
                     add(t.split(":")[-1], entry["version"])
     p = os.path.join(d, "package.json")
     if os.path.isfile(p):
-        eng = json.load(open(p)).get("engines", {}).get("node")
+        pkg = json.load(open(p, encoding="utf-8"))
+        eng = pkg.get("engines", {}).get("node")
         if eng:
             add("node", eng)
+        # packageManager est le pnpm reellement execute : jamais retire de l'image.
+        manager = re.match(r"pnpm@([^+]+)", str(pkg.get("packageManager", "")))
+        if manager:
+            add("pnpm", manager.group(1))
     return out
 
 def image_set_from_toml(path):
@@ -126,7 +131,9 @@ def apply(toml_path, miss, prune_unused=None):
             tool = m.group(1).strip('"').split(":")[-1]
             cur = re.findall(r'"([^"]+)"', m.group(2))
             keep = [c for c in cur if (tool, c) in prune_unused or any(tool == t and (c == p[:-1] or c.startswith(p)) for t, p in RANGES)] or cur[-1:]
-            lines[i] = f'{m.group(1)} = [' + ", ".join(f'"{c}"' for c in keep) + "]" + (m.group(3) or "")
+            # Une seule version : chaine simple (le Dockerfile lit ainsi la version de pnpm).
+            value = f'"{keep[0]}"' if len(keep) == 1 else "[" + ", ".join(f'"{c}"' for c in keep) + "]"
+            lines[i] = f'{m.group(1)} = {value}' + (m.group(3) or "")
     open(toml_path, "w").write("\n".join(lines))
 
 def main(a):

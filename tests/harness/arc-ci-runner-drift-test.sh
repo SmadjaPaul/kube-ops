@@ -198,6 +198,24 @@ assert tools["gh"] == "2.106.0", tools["gh"]
 assert tools["talosctl"] == "1.14.6", tools["talosctl"]
 PY
 
+# packageManager est le pnpm execute (PLT-705) : un mise.toml en avance ne le retire pas,
+# et une seule version reste une chaine, lue telle quelle par le Dockerfile.
+mkdir -p "$tmp/web" "$tmp/web-image"
+printf '{"packageManager":"pnpm@10.17.1+sha512.abc"}\n' >"$tmp/web/package.json"
+printf '[tools]\n"npm:pnpm" = "10.34.9"\n' >"$tmp/web/mise.toml"
+printf '[tools]\n"npm:pnpm" = "10.17.1"\n' >"$tmp/web-image/mise.toml"
+python3 -I "$script" --apply --prune --image-toml "$tmp/web-image/mise.toml" --repo-dir "$tmp/web" >/dev/null
+grep -qx '"npm:pnpm" = \["10.17.1", "10.34.9"\]' "$tmp/web-image/mise.toml"
+# Le controle du Dockerfile lit les deux formes et attend la premiere version (celle que mise lie).
+read_pnpm="$(grep -oE "sed -n 's/\^\"npm:pnpm\"[^']*'" "$root/images/arc-ci-runner/Dockerfile")"
+[[ -n "$read_pnpm" ]]
+[[ "$(eval "$read_pnpm \"$tmp/web-image/mise.toml\"")" == 10.17.1 ]]
+printf '"npm:pnpm" = "10.34.9"\n' >"$tmp/pnpm-scalar.toml"
+[[ "$(eval "$read_pnpm \"$tmp/pnpm-scalar.toml\"")" == 10.34.9 ]]
+printf '{"packageManager":"pnpm@10.34.9"}\n' >"$tmp/web/package.json"
+python3 -I "$script" --apply --prune --image-toml "$tmp/web-image/mise.toml" --repo-dir "$tmp/web" >/dev/null
+grep -qx '"npm:pnpm" = "10.34.9"' "$tmp/web-image/mise.toml"
+
 # A tool unknown to the image is reported and cannot be silently ignored.
 cat >"$tmp/unrecognized/mise.toml" <<'EOF'
 [tools]

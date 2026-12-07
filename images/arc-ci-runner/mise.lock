@@ -352,7 +352,7 @@ checksum = "sha256:a7fa9204c3f21869de0e3e6658ad8fbd119ade99de373d5791c3b72a7f343
 url = "https://nodejs.org/dist/v26.14.0/node-v26.14.0-linux-x64.tar.gz"
 
 [[tools."npm:pnpm"]]
-version = "10.17.1"
+version = "10.34.9"
 backend = "npm:pnpm"
 
 [[tools.opentofu]]

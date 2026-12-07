@@ -23,7 +23,8 @@ pnpm : la version fait foi dans chaque dépôt (`packageManager` de website, pui
 son propre `mise.lock`). Le dépôt ne compte pas sur corepack, que Node 25+ ne
 distribue plus. L'image porte une copie préchauffée, égale à `packageManager` de
 website, parce que la CI de website la vérifie. Renovate ne monte pas pnpm ici.
-Quand un dépôt change de version, `arc-ci-runner-drift` ajoute cette version.
+Quand un dépôt change de version, `arc-ci-runner-drift` alerte ; `packageManager` compte,
+sa version n'est jamais retirée.
 
 Mises à jour : Renovate met à jour `mise.toml`/`mise.lock` (gestionnaire mise),
 `package.json`, l'ARG `MISE_VERSION` et le digest de l'image amont. Playwright
@@ -51,7 +52,7 @@ de l'index>` dans son `runner-application.yaml` (ou `values.yaml` sur OKE).
 
 - Source de vérité : les fichiers de version des dépôts (`.node-version`, `mise.toml`, `.tool-versions`...) ; l'image en porte une copie dans `mise.toml`.
 - Le manifeste `/etc/arc-ci-runner/tools.json` (sortie de `mise ls --installed --json`) liste les versions embarquées ; le label OCI `io.github.smadjapaul.arc-ci-runner.manifest` indique son chemin.
-- Le workflow `arc-ci-runner-drift` (quotidien et au push sur ce dossier, script `drift.py`) compare ces fichiers à `mise.toml` et ouvre une PR qui ajoute la version manquante, sans retirer celles encore utilisées.
+- Le workflow `arc-ci-runner-drift` (quotidien et au push sur ce dossier, script `drift.py`) compare ces fichiers à `mise.toml` et alerte avec un patch qui ajoute la version manquante, sans retirer celles encore utilisées.
 - Les jobs hébergés `ubuntu-latest` restent hors de cette preuve ARC : ils utilisent les actions, pins de dépendances et outils système déclarés par leur workflow, ou les versions du runner GitHub. Le contrat CI distingue ces exécutions des jobs ARC.
 - La dérive locale signale dans `$GITHUB_STEP_SUMMARY` les exécutables absents ou d'une autre version. Un outil non encore déclaré par l'image est signalé comme dérive, puis le job de PR échoue en demandant son ajout explicite à `mise.toml` au lieu de l'ignorer.
 - Dans un job sur un runner ARC : `python3 /usr/local/share/arc-ci-runner/drift.py --local .` écrit la dérive dans `$GITHUB_STEP_SUMMARY` (ne casse jamais le job). Le script est dans l'image, donc épinglé par son digest : aucun téléchargement.
@@ -63,8 +64,14 @@ de l'index>` dans son `runner-application.yaml` (ou `values.yaml` sur OKE).
   echo "<sha256 de drift.py à ce commit>  drift.py" | sha256sum -c -
   python3 drift.py --local .
   ```
-- Les dépôts privés exigent le secret `ARC_DRIFT_TOKEN` (lecture de contenu) ; sans lui seuls les dépôts publics sont lus et rien n'est retiré. Les PR ouvertes avec `GITHUB_TOKEN` ne lancent pas la CI : fermer/rouvrir ou utiliser ce jeton.
+- Les dépôts privés exigent le secret `ARC_DRIFT_TOKEN` (lecture de contenu) ; sans lui seuls les dépôts publics sont lus et rien n'est retiré.
 
-### Publication de la dérive (PLT-727, D3)
+### Publication de la dérive : alerte seule (PLT-705)
 
-Le calcul de drift ne reçoit aucune clé de publication. Il conserve le patch et la liste des chemins dans un artifact de l'exécution. Le job `publish` tourne seulement sur `SmadjaPaul/kube-ops`, branche `main`, dans l'environnement GitHub `arc-drift-publisher`. Il vérifie la tête et restaure le patch borné avant la génération du jeton. Si main avance, garder l'artefact sans publication. Créer l'environnement avec restriction de déploiement à main uniquement, sans secret de publication au niveau dépôt. GitHub App dédiée installée uniquement sur kube-ops, Metadata read, Contents write, Pull requests write ; variable `ARC_DRIFT_PUBLISHER_APP_ID` et secret `ARC_DRIFT_PUBLISHER_PRIVATE_KEY` de cet environnement. Protéger main côté serveur contre le push et le merge du publisher (les permissions App seules ne le garantissent pas). Sans App, le mode artifact-only reste utilisable. Ne pas configurer le secret tant que la protection serveur n'est pas prouvée. Aucun auto-merge ni approbation.
+Décision de Paul (07/12) : aucune GitHub App de publication. Le workflow calcule le patch, le garde en artefact (14 jours) et échoue avec `ARC_DRIFT_UNPUBLISHED`. Un agent ouvre alors une PR contrôlée :
+
+1. lire la cause dans le dépôt servi (une déclaration incohérente se corrige là-bas) ;
+2. `gh run download <run> -n arc-ci-runner-drift-patch-<run>`, puis `git apply` dans un worktree ;
+3. après le merge et le build, épingler le digest de l'index dans les `runner-application.yaml` concernés (seconde PR), puis vérifier un job réel.
+
+Le job `publish` reste en mode artefact seul tant que l'environnement `arc-drift-publisher` est vide : ne pas le configurer.
