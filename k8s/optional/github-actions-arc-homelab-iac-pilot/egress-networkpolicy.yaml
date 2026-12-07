@@ -48,6 +48,8 @@ spec:
         # PLT-403 : installation de l'OCI CLI (oci-cli épinglé, paquets vérifiés par hash).
         - matchName: pypi.org
         - matchName: files.pythonhosted.org
+        # PLT-765 : copie chiffree des etats OpenTofu vers R2 (homelab-infra#924).
+        - matchName: a98efb1065ad3ae6b7259dce75f2a980.eu.r2.cloudflarestorage.com
       toPorts:
         - ports:
             - port: "443"
