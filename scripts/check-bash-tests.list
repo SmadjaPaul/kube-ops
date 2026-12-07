@@ -159,6 +159,8 @@ tests/harness/verify-tiers-contract-test.sh
 tests/harness/longhorn-workspace-storageclass-contract-test.sh
 tests/harness/optio-pi-breaker-test.sh
 tests/harness/optio-pi-merge-test.sh
+# PLT-768 : publieur strict du check factory-review.
+tests/harness/factory-review-publish-test.sh
 tests/harness/optio-role-contract-test.sh
 tests/harness/optio-review-isolation-test.sh
 tests/harness/optio-review-job-test.sh
