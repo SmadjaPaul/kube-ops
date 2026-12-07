@@ -198,6 +198,7 @@ Conditions pour lever `"apply": false` (PR sur chemin réservé, merge de Paul) 
 ## Check `factory-review` (PLT-768, désactivé)
 
 `scripts/optio/factory-review-publish.mjs` publie le check requis du banc PLT-768. Rien ne l'appelle encore.
+`scripts/optio/factory-review-run.mjs` produit son verdict avec le reviewer Pi, hors PLT-683 ; il exige agent-harness avec le correctif PLT-768 (bloc `<think>` de MiniMax). Banc réel : `tests/harness/factory-review-e2e.mjs`.
 `success` exige un verdict `factory.review-verdict/v1` `approve` valide pour la tête et la merge-base, une PR sur la
 branche par défaut et un relecteur distinct de l'auteur (jamais l'App Factory). Tout le reste donne `failure`.
 Le check PR-Agent n'est pas une preuve : la 0.51.0 peut conclure `success` sans verdict du modèle.
