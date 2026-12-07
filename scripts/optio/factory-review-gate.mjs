@@ -1,0 +1,126 @@
+#!/usr/bin/env node
+// PLT-768 : canal de confiance entre le reviewer et le publieur, dans un pod de factory-review-control.
+// Il lit les PR ouvertes, relit chaque tête sans check de l'App relectrice, puis publie le verdict.
+// La clé de l'App et la clé du modèle ne quittent pas ce pod ; le reviewer n'a aucun outil et son
+// processus ne reçoit pas la clé de l'App. Aucun verdict : aucun check `factory-review` (le check absent
+// bloque) et le passage suivant réessaie, trois essais par tête au plus, puis `failure`.
+// Les PR de forks ne sont pas relues.
+//
+// Environnement : FACTORY_REVIEW_PUBLISH=enabled, FACTORY_REVIEW_REPO, AGENTGATEWAY_URL, AGENTGATEWAY_API_KEY.
+// Secret monté : app-id et private-key.pem (FACTORY_REVIEW_APP_DIR).
+import crypto from "node:crypto";
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { main as runReview } from "./factory-review-run.mjs";
+import { GATE_CHECK, publish } from "./factory-review-publish.mjs";
+
+// GitHub Actions et homelab-optio-factory (auteur des PR) : jamais relecteur.
+const FORBIDDEN_APPS = [15368, 5928991];
+// Refus liés au contenu : un nouvel essai donnerait le même résultat, `failure` est publié.
+const FINAL = ["binary_change"];
+// Marque d'essai, jamais requise. Écrite avant le reviewer : un pod tué compte aussi.
+export const ATTEMPT_CHECK = "factory-review-attempt";
+const MAX_ATTEMPTS = 3;
+const b64u = (value) => Buffer.from(value).toString("base64url");
+
+function appJwt(appId, pem) {
+  const now = Math.floor(Date.now() / 1000);
+  const header = b64u(JSON.stringify({ alg: "RS256", typ: "JWT" }));
+  const claims = b64u(JSON.stringify({ iat: now - 60, exp: now + 540, iss: appId }));
+  const data = `${header}.${claims}`;
+  return `${data}.${b64u(crypto.sign("sha256", Buffer.from(data), pem))}`;
+}
+
+function fetchGit(dir, repo, shas) {
+  const env = { PATH: process.env.PATH, HOME: os.tmpdir(), GIT_TERMINAL_PROMPT: "0", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" };
+  if (!fs.existsSync(path.join(dir, "HEAD"))) execFileSync("git", ["init", "-q", "--bare", dir], { env });
+  // Dépôt public : aucun jeton dans Git.
+  execFileSync("git", ["-C", dir, "fetch", "-q", "--no-tags", `https://github.com/${repo}.git`, ...shas], { env, stdio: "ignore" });
+}
+
+export async function gate({ repo, appId, pem, env, tmp, max = 3, fetchImpl = fetch, review = runReview, git = fetchGit }) {
+  if (!Number.isSafeInteger(appId) || appId < 1 || FORBIDDEN_APPS.includes(appId)) throw new Error("reviewer_app_refused");
+  const api = async (url, token, body) => {
+    const response = await fetchImpl(`https://api.github.com${url}`, {
+      method: body ? "POST" : "GET", body: body && JSON.stringify(body), redirect: "error", signal: AbortSignal.timeout(30_000),
+      headers: { authorization: `Bearer ${token}`, accept: "application/vnd.github+json", "x-github-api-version": "2022-11-28" },
+    });
+    if (!response.ok) throw new Error(`http_${response.status}`);
+    return response.json();
+  };
+  const jwt = appJwt(appId, pem);
+  const installation = await api(`/repos/${repo}/installation`, jwt);
+  const { token } = await api(`/app/installations/${installation.id}/access_tokens`, jwt, {
+    repositories: [repo.split("/")[1]], permissions: { checks: "write", contents: "read", pull_requests: "read" },
+  });
+  const checkRuns = async (head, name) =>
+    (await api(`/repos/${repo}/commits/${head}/check-runs?check_name=${name}&app_id=${appId}&filter=all`, token)).check_runs;
+  const conclude = (head, name, conclusion, reason) => api(`/repos/${repo}/check-runs`, token,
+    { name, head_sha: head, status: "completed", conclusion, output: { title: `${name}: ${reason}`, summary: `head ${head}: ${reason}` } });
+  const done = [];
+  let reviews = 0;
+  for (const pull of await api(`/repos/${repo}/pulls?state=open&per_page=100`, token)) {
+    if (reviews >= max) break;
+    if (pull.draft || pull.base.ref !== pull.base.repo.default_branch) continue;
+    // Fork : n'importe qui peut en ouvrir et faire dépenser le budget du modèle.
+    if (pull.head.repo?.full_name?.toLowerCase() !== repo.toLowerCase()) continue;
+    const head = pull.head.sha;
+    // Une PR en erreur n'arrête pas le passage.
+    try {
+      if ((await checkRuns(head, GATE_CHECK)).some((check) => check.status === "completed")) continue;
+      if ((await checkRuns(head, ATTEMPT_CHECK)).length >= MAX_ATTEMPTS) {
+        await conclude(head, GATE_CHECK, "failure", "retries_exhausted");
+        done.push({ pr: pull.number, head, conclusion: "failure", reason: "retries_exhausted" });
+        continue;
+      }
+      reviews += 1;
+      await conclude(head, ATTEMPT_CHECK, "neutral", "attempt");
+      const started = Date.now();
+      const out = path.join(tmp, `record-${pull.number}.json`);
+      const dir = path.join(tmp, "repo.git");
+      git(dir, repo, [head, pull.base.sha]);
+      const reviewed = review(["--git", dir, "--repo", repo, "--pr", String(pull.number), "--head", head, "--base", pull.base.sha,
+        "--job", env.FACTORY_REVIEW_JOB || "/opt/harness/pi/review-job.mjs",
+        "--bundles", env.FACTORY_BUNDLES_ROOT || "/opt/factory-bundles", "--out", out], env).out;
+      let result = { conclusion: null, reason: reviewed.reason };
+      if (reviewed.verdict || FINAL.includes(reviewed.reason)) {
+        result = await publish({ repo, pr: pull.number, head, appId, token, fetchImpl, taskId: reviewed.taskId,
+          record: reviewed.verdict ? JSON.parse(fs.readFileSync(out, "utf8")) : null,
+          envelopeSha256: reviewed.envelopeSha256, envelopeNonce: reviewed.envelopeNonce });
+      }
+      done.push({ pr: pull.number, head, ...result, seconds: Math.round((Date.now() - started) / 1000), usage: reviewed.usage });
+    } catch {
+      done.push({ pr: pull.number, head, conclusion: null, reason: "pull_failed" });
+    }
+  }
+  return done;
+}
+
+async function main(env) {
+  if (env.FACTORY_REVIEW_PUBLISH !== "enabled") return [{ reason: "disabled" }];
+  if (!env.AGENTGATEWAY_URL || !env.AGENTGATEWAY_API_KEY || !env.FACTORY_REVIEW_REPO) throw new Error("configuration_missing");
+  const dir = env.FACTORY_REVIEW_APP_DIR || "/var/run/secrets/factory-review/github-app";
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "factory-review-gate-"));
+  try {
+    return await gate({ repo: env.FACTORY_REVIEW_REPO, appId: Number(fs.readFileSync(path.join(dir, "app-id"), "utf8").trim()),
+      pem: fs.readFileSync(path.join(dir, "private-key.pem"), "utf8"), env, tmp });
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  try {
+    for (const line of await main(process.env)) {
+      console.log(JSON.stringify(line));
+      if (line.reason === "pull_failed") process.exitCode = 1;
+    }
+  } catch (error) {
+    // Code court seulement : jamais le jeton, la clé ni le corps d'une réponse.
+    console.error(JSON.stringify({ error: /^[a-z0-9_]+$/.test(error.message) ? error.message : "gate_failed" }));
+    process.exitCode = 1;
+  }
+}
