@@ -85,6 +85,12 @@ the separate Factory. No custom image is built for each member.
 
 ## First tenant rollout boundary
 
+- The chart runs under the restricted non-root policy (UID 1000). The image's
+  upstream entrypoint dispatcher runs as a child of a signal-forwarding shell,
+  so Kubernetes takes its non-PID-1 bootstrap path instead of starting s6 as
+  UID 1000. Kubernetes supervises the dashboard and gateway containers; s6
+  service supervision is unavailable in this mode.
+
 - The Hermes route is attached only to `Gateway/internal`; the initial tenant
   is not published through the public listener.
 - The route does not itself authenticate users. Hermes' Authentik OIDC client

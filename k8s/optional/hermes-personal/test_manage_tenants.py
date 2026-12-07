@@ -38,7 +38,8 @@ class TenantContractTest(unittest.TestCase):
         """Helm chart defaults to gateway run; dashboard requires explicit command."""
         doc = json.loads(mod.TEMPLATE.read_text())
         vals = doc["spec"]["template"]["spec"]["source"]["helm"]["valuesObject"]
-        self.assertEqual(vals["args"], ["dashboard", "--host", "0.0.0.0", "--port", "9119", "--no-open"])
+        self.assertEqual(vals["command"], ["/bin/sh", "-c"])
+        self.assertIn("entrypoint-dispatch.sh dashboard --host 0.0.0.0 --port 9119 --no-open", vals["args"][0])
         self.assertEqual(vals["service"]["ports"][0]["port"], 9119)
         self.assertEqual(vals["service"]["ports"][0]["targetPort"], 9119)
         self.assertEqual(vals["config"]["values"]["dashboard"]["public_url"],
@@ -48,7 +49,8 @@ class TenantContractTest(unittest.TestCase):
         self.assertEqual(vals["probes"]["readiness"]["httpGet"]["path"], "/api/status")
         gateway = vals["extraContainers"][0]
         self.assertEqual(gateway["name"], "hermes-gateway")
-        self.assertEqual(gateway["args"], ["gateway", "run"])
+        self.assertEqual(gateway["command"], ["/bin/sh", "-c"])
+        self.assertIn("entrypoint-dispatch.sh gateway run", gateway["args"][0])
         self.assertEqual(gateway["image"], vals["image"]["repository"] + ":" + vals["image"]["tag"])
         self.assertEqual(gateway["envFrom"][0]["secretRef"]["name"], "hermes-runtime")
         self.assertEqual({mount["name"] for mount in gateway["volumeMounts"]}, {"data", "tmp"})
