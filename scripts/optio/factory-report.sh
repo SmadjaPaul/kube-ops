@@ -211,7 +211,7 @@ write_headers() {
 http_get() {
   local url=$1 out=$2 err="$work_dir/http-error" code
   : >"$err"
-  if ! code="$(curl -sS -o "$out" -w '%{http_code}' \
+  if ! code="$(curl -sS -m 20 -o "$out" -w '%{http_code}' \
     -H "@$work_dir/optio-headers" \
     "$url" 2>"$err")"; then
     warn "the Optio API is unreachable: $(tr '\n' ' ' <"$err" | cut -c1-200)"
@@ -784,9 +784,8 @@ render_observation() {
   : >"$work_dir/events.ndjson"
   while IFS= read -r id; do
     [ -n "$id" ] || continue
-    if http_get "$api_url/api/tasks/$id/events" "$work_dir/event.json" 2>/dev/null; then
-      jq -c --arg id "$id" '{id: $id, events: (.events // [])}' "$work_dir/event.json" >>"$work_dir/events.ndjson"
-    else
+    if ! { http_get "$api_url/api/tasks/$id/events" "$work_dir/event.json" 2>/dev/null &&
+      jq -c --arg id "$id" '{id: $id, events: (.events // [])}' "$work_dir/event.json" >>"$work_dir/events.ndjson"; }; then
       unread=$((unread + 1))
     fi
   done <<<"$(hours=$((hours * 2)) task_ids_in_period "$file")"
@@ -811,7 +810,7 @@ render_observation() {
     | [$tasks[].events[] | select((.createdAt | epoch) >= $since) | .trigger] as $t
     | def n($re): [$t[] | select(test($re))] | length;
       def delay($from; $to): [$tasks[] | select(.ticket != null and .at != null and .at >= $from and .at < $to)
-          | .at as $at | [.events[] | select(.trigger == "pr_detected") | .createdAt | epoch] | min
+          | .at as $at | [.events[] | select(.trigger | IN("pr_detected", "pr_detected_api", "existing_pr_detected")) | .createdAt | epoch] | min
           | select(. != null) | (. - $at) / 60 | floor] | {m: median, k: length};
       ([$tasks[] | select(.ticket != null) | .ticket as $k | .active[] | select(.[1] >= $since)
         | {k: $k, s: .[0], e: .[1]}] | group_by(.k)
@@ -863,7 +862,9 @@ main() {
   fi
 
   render_report "$tasks_file" "$source" "$requests_json" "$gates_json" || return 1
-  [ "$weekly" = false ] || render_observation "$tasks_file"
+  # La section d observation ne doit jamais faire perdre le bilan.
+  [ "$weekly" = false ] || render_observation "$tasks_file" ||
+    echo "- Non lu : le calcul de l'observation a échoué."
 }
 
 main "$@"

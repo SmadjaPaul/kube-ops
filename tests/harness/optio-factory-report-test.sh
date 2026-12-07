@@ -709,6 +709,20 @@ for line in "- Conflits : 3, CI rouge : 3, changements demandés : 0" "- Reprise
   grep -qF -- "$line" <<<"$out" || fail "case=observation missing=$line"
 done
 cases=$((cases + 1))
+for trigger in pr_detected_api existing_pr_detected; do
+  jq --arg t "$trigger" '(.events[] | select(.trigger == "pr_detected") | .trigger) = $t' "$tmp/obs-events.json" >"$tmp/obs-alt.json"
+  out="$(sed "s/obs-events/obs-alt/" "$tmp/obs-bin/curl" >"$tmp/obs-bin/curl.alt" && mkdir -p "$tmp/alt-bin" &&
+    install -m 755 "$tmp/obs-bin/curl.alt" "$tmp/alt-bin/curl" &&
+    PATH="$tmp/alt-bin:$PATH" OPTIO_REPORT_TOKEN=fixture bash "$script" --weekly --input "$tmp/obs.json")"
+  grep -qF -- "médiane : 9 min sur 2" <<<"$out" || fail "case=observation-$trigger"
+done
+cases=$((cases + 1))
+# Un calcul impossible n'enlève pas le bilan.
+echo '{"events": [1]}' >"$tmp/obs-events.json"
+out="$(PATH="$tmp/obs-bin:$PATH" OPTIO_REPORT_TOKEN=fixture bash "$script" --weekly --input "$tmp/obs.json" 2>/dev/null)" ||
+  fail "case=observation-broken reason=exit"
+grep -qF -- "- Non lu : le calcul de l'observation a échoué." <<<"$out" || fail "case=observation-broken"
+cases=$((cases + 1))
 out="$(env -u OPTIO_REPORT_TOKEN -u OPTIO_API_TOKEN bash "$script" --weekly --input "$tmp/obs.json")"
 grep -qF -- "- Non lu : aucun jeton" <<<"$out" || fail "case=observation-no-token"
 cases=$((cases + 1))
