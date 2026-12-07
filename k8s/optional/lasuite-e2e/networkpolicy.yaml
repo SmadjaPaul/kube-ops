@@ -43,8 +43,17 @@ spec:
         - cidr: 10.0.20.192/32
       toPorts:
         - ports: [{port: "443", protocol: TCP}]
+    # OIDC : jeton, userinfo et JWKS par le nom public de l'issuer (comme la production).
     - toFQDNs:
-        - matchPattern: "*.r2.cloudflarestorage.com"
+        - matchName: auth.smadja.dev
+      toPorts:
+        - ports: [{port: "443", protocol: TCP}]
+    # R2 juridiction eu : `*` ne traverse pas les points dans Cilium.
+    - toFQDNs:
+        - matchPattern: "*.eu.r2.cloudflarestorage.com"
+        - matchPattern: "lasuite-e2e-docs-media.*.eu.r2.cloudflarestorage.com"
+        - matchPattern: "lasuite-e2e-drive-media.*.eu.r2.cloudflarestorage.com"
+        - matchPattern: "lasuite-e2e-cnpg-backup.*.eu.r2.cloudflarestorage.com"
       toPorts:
         - ports: [{port: "443", protocol: TCP}]
     - toEntities: [kube-apiserver]

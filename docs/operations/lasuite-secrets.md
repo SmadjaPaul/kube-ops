@@ -7,9 +7,9 @@ secrets (noms seulement) et nomme le contrôle de présence.
 Depuis PRD-154 (D-2026-11-20-04), un secret produit et consommé dans le même cluster n'est
 plus dans Doppler : il est généré dans le cluster (External Secrets Operator). Depuis
 PRD-155, les manifests de `k8s/optional/lasuite` ne lisent plus dans Doppler que les clés S3
-(stockage média).
+et l'endpoint R2 (stockage média).
 
-## Cartographie des 4 clés Doppler
+## Cartographie des 5 clés Doppler
 
 Seules clés que les ExternalSecrets lisent dans le ClusterSecretStore `doppler-cluster`
 (`secrets.yaml`, `office-secret.yaml`) ; les identifiants de la chaîne de sauvegarde sont
@@ -21,6 +21,7 @@ des clés de plateforme, hors de cette liste.
 | `R2_LASUITE_DOCS_SECRET_ACCESS_KEY` | `lasuite-docs-runtime` | Secret S3 du stockage média |
 | `R2_LASUITE_DRIVE_ACCESS_KEY_ID` | `lasuite-drive-runtime` | Identifiant S3 du stockage média |
 | `R2_LASUITE_DRIVE_SECRET_ACCESS_KEY` | `lasuite-drive-runtime` | Secret S3 du stockage média |
+| `R2_S3_ENDPOINT` | `lasuite-docs-runtime`, `lasuite-drive-runtime` | Endpoint S3 R2 (pas un credential) |
 
 Les clients OIDC (identifiants) sont des littéraux Git ; leurs secrets naissent dans le cluster (`oidc-lasuite--docs`, `oidc-lasuite--drive`).
 

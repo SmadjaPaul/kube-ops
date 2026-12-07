@@ -63,8 +63,8 @@ spec:
               secretKeyRef:
                 name: lasuite-docs-runtime
                 key: DJANGO_CELERY_BROKER_URL
-            AWS_S3_ENDPOINT_URL: https://fsn1.your-objectstorage.com
-            AWS_STORAGE_BUCKET_NAME: lasuite-docs-media
+            AWS_S3_ENDPOINT_URL: {secretKeyRef: {name: lasuite-docs-runtime, key: AWS_S3_ENDPOINT_URL}}
+            AWS_STORAGE_BUCKET_NAME: homelab-lasuite-docs
             AWS_S3_ACCESS_KEY_ID:
               secretKeyRef:
                 name: lasuite-docs-runtime
@@ -205,8 +205,8 @@ spec:
               secretKeyRef:
                 name: lasuite-drive-runtime
                 key: DJANGO_CELERY_BROKER_URL
-            AWS_S3_ENDPOINT_URL: https://fsn1.your-objectstorage.com
-            AWS_STORAGE_BUCKET_NAME: lasuite-drive-media
+            AWS_S3_ENDPOINT_URL: {secretKeyRef: {name: lasuite-drive-runtime, key: AWS_S3_ENDPOINT_URL}}
+            AWS_STORAGE_BUCKET_NAME: homelab-lasuite-drive
             AWS_S3_ACCESS_KEY_ID:
               secretKeyRef:
                 name: lasuite-drive-runtime
