@@ -150,6 +150,26 @@ class TriageTest(unittest.TestCase):
         self.assertNotIn("SECRET", (self.dir / "argv").read_text())
         self.assertEqual(100, self.summary["input_tokens"])
 
+    def test_downloaded_selector_finds_the_shared_quota_module(self):
+        """PLT-750 : sans --select-actions, le triage télécharge le sélecteur seul ; il doit aussi avoir quota.jq."""
+        world = World([issue("PLT-1")])
+        raw = []
+
+        def http(method, url, headers, body=None):
+            if url.startswith(triage.RAW_BASE + "/"):
+                raw.append(url)
+                return 200, (ROOT / url[len(triage.RAW_BASE) + 1:]).read_text(encoding="utf-8")
+            return world.http(method, url, headers, body)
+
+        verdicts = [{"id": "PLT-1", "verdict": "take", "repo": "kube-ops"}]
+        (self.dir / "reply").write_text(json.dumps({"result": json.dumps(verdicts), "usage": {"input_tokens": 1, "output_tokens": 1}}))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            triage.main(["--instructions", str(ROOT / "docs/operations/optio-triage.md"), "--apply"], self.env, http, NOW)
+        self.assertIn(triage.RAW_BASE + "/scripts/optio/quota.jq", raw)
+        self.assertEqual(1, json.loads(out.getvalue().strip().splitlines()[-1])["taken"])
+        self.assertNotIn("quota module is missing", out.getvalue())
+
     def test_dry_run_writes_nothing(self):
         world = World([issue("PLT-1")])
         self.run_pass(world, [{"id": "PLT-1", "verdict": "take", "repo": "kube-ops"}], apply=False)
