@@ -51,7 +51,7 @@ placement:
   exposure: public
   survivesHomelabOff: true
   arch: arm64
-  requests: {cpu: 10m, memory: 16Mi, pods: 1}
+  requests: {cpu: 10m, memory: 16Mi, pods: 3}
   dependsOn: []
 YAML
 }
