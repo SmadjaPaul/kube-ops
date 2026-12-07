@@ -18,7 +18,7 @@ Boundary: homelab-infra owns the Proxmox/Talos substrate, UniFi/LAN DNS, Cloudfl
 
 ## Read order
 
-After Atlas routes the mission here: this file → one skill from the table → only the application or infrastructure subtree you change. Run `just inventory` before you crawl the repository. `docs/state/cluster-reality.md` is a dated snapshot, not current truth: for runtime questions regenerate it with `bash scripts/cluster-reality.sh` or use `just investigate`. Rules for files under `k8s/` live in `k8s/CLAUDE.md`.
+After Atlas routes the mission here: this file → one skill from the table → only the application or infrastructure subtree you change. Run `just inventory` before you crawl the repository. For runtime questions use `just investigate`; `bash scripts/cluster-reality.sh <file>` renders a dated snapshot, never commit it. Rules for files under `k8s/` live in `k8s/CLAUDE.md`.
 
 | Task | Entry |
 |---|---|

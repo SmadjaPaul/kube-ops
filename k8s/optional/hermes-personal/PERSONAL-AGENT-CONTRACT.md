@@ -7,7 +7,7 @@ This is the **per-user product behavior**, not merely infrastructure.
 A family member signs into their own Hermes Webapp, retains conversations and
 memory across restarts, and chooses which tools to connect. The same agent can
 reason, use approved skills, run permitted routines, and delegate engineering to
-the separate Mastra Factory. No custom image is built for each member.
+the separate Factory. No custom image is built for each member.
 
 ### Tasks to qualify (two consenting users, synthetic data first)
 
