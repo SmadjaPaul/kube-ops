@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
 import { gate } from "../../scripts/optio/factory-review-gate.mjs";
+import { failureDetail } from "../../scripts/optio/factory-review-run.mjs";
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "factory-review-gate-test-"));
 after(() => fs.rmSync(tmp, { recursive: true, force: true }));
@@ -15,7 +16,7 @@ const BASE = "b".repeat(40);
 const pull = { number: 7, state: "open", draft: false, user: { login: "author[bot]" }, head: { sha: HEAD, repo: { full_name: "o/r" } },
   base: { sha: BASE, ref: "main", repo: { default_branch: "main", full_name: "o/r" } } };
 
-async function pass({ appId = 4242, reviewed, existing = [], attempts = [], pulls = [pull], git = () => {}, max }) {
+async function pass({ appId = 4242, reviewed, existing = [], attempts = [], pulls = [pull], git = () => {}, max, revision }) {
   const writes = [];
   let reviews = 0;
   const reply = (body) => new Response(JSON.stringify(body));
@@ -33,9 +34,10 @@ async function pass({ appId = 4242, reviewed, existing = [], attempts = [], pull
     return reply(pull);
   };
   const review = () => { reviews += 1; return { out: reviewed }; };
-  const done = await gate({ repo: "o/r", appId, pem, env: {}, tmp, max, fetchImpl, git, review });
-  const verdicts = writes.filter((write) => write.name !== "factory-review-attempt");
-  return { done, writes: verdicts, marks: writes.length - verdicts.length, reviews };
+  const done = await gate({ repo: "o/r", appId, pem, env: { FACTORY_REVIEW_REVISION: revision }, tmp, max, fetchImpl, git, review });
+  // Les marques d'essai : leur création (name) et leur mise à jour (titre).
+  const verdicts = writes.filter((write) => write.name !== "factory-review-attempt" && !write.output?.title?.startsWith("factory-review-attempt"));
+  return { done, writes: verdicts, marks: writes.filter((write) => write.name === "factory-review-attempt").length, reviews, all: writes };
 }
 
 test("App interdite (Actions, Factory) : aucun appel", async () => {
@@ -53,6 +55,33 @@ test("essais de plus de 6 heures : la revue reprend sans nouveau commit", async 
   const old = { started_at: new Date(Date.now() - 7 * 3600_000).toISOString() };
   const { marks, reviews } = await pass({ attempts: [old, old, old], reviewed: { verdict: null, reason: "reviewer_failed" } });
   assert.deepEqual([marks, reviews], [1, 1]);
+});
+test("nouvelle révision du relecteur : les essais de l'ancienne ne comptent plus, la borne reste", async () => {
+  const mark = (external_id) => ({ external_id, started_at: new Date().toISOString() });
+  const reviewed = { verdict: null, reason: "reviewer_failed", cause: "output_truncated" };
+  assert.equal((await pass({ revision: "r2", attempts: [mark(""), mark(""), mark("")], reviewed })).reviews, 1);
+  const paused = await pass({ revision: "r2", attempts: [mark("r2"), mark("r2"), mark("r2")], reviewed });
+  assert.deepEqual([paused.reviews, paused.done[0].reason], [0, "retries_paused"]);
+});
+test("échec du reviewer : codes de listes fermées seulement, écrits sur la marque d'essai", async () => {
+  const end = (message) => JSON.stringify({ type: "message_end", message });
+  const secret = "sk-ne-doit-pas-sortir";
+  const rejected = (reason) => JSON.stringify({ type: "factory_pi_rejected", reason });
+  for (const [error, stdout, stderr, cause] of [
+    [{ code: 1 }, end({ stopReason: "error", errorMessage: `output_truncated: ${secret}` }), secret, "output_truncated"],
+    [{ code: 1 }, end({ stopReason: "length" }), "", "output_truncated"],
+    [{ code: 78 }, "", rejected("review_too_large"), "review_too_large"],
+    [{ code: 1 }, end({ errorMessage: `${secret}: x` }), rejected(secret), "unknown"],
+    [{ killed: true, signal: "SIGTERM" }, "", "", "timeout"],
+    [{ code: "ERR_CHILD_PROCESS_STDIO_MAXBUFFER" }, "", "", "buffer_exceeded"],
+  ]) {
+    const detail = failureDetail(error, stdout, stderr);
+    assert.equal(detail.cause, cause);
+    assert.ok(!JSON.stringify(detail).includes(secret));
+  }
+  const { all, done } = await pass({ reviewed: { verdict: null, reason: "reviewer_failed", cause: "quota_exhausted" } });
+  assert.equal(all.at(-1).output.title, "factory-review-attempt: reviewer_failed quota_exhausted");
+  assert.equal(done[0].cause, "quota_exhausted");
 });
 test("PR de fork ou fork supprimé : ni revue ni écriture", async () => {
   for (const repo of [{ full_name: "x/r" }, null]) {
