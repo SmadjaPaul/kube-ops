@@ -226,6 +226,8 @@ pods = alloy[alloy.index('loki.process "pods"'):]
 pods = pods[:pods.index("forward_to")]
 if not re.search(r'stage\.match \{\s*selector = `\{namespace="paperless", pod=~"paperless-mcp-\.\*"\}`\s*action\s*= "drop"\s*\}', pods):
     errors.append("les journaux de paperless-mcp doivent etre ecartes avant tout envoi")
+if 'exec node build/index.js --http --port 3000 >/dev/null 2>&1' not in open("k8s/applications/catalog/paperless/mcp.yaml").read():
+    errors.append("paperless-mcp ne doit rien ecrire dans le journal du conteneur")
 for error in errors:
     print(f"FAIL {error}", file=sys.stderr)
 print("MCP_GATEWAY_CONTRACT=" + ("FAIL" if errors else f"PASS routes={len(routes)}"))
