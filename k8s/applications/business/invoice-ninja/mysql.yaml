@@ -12,7 +12,7 @@ kind: StatefulSet
 metadata: { name: invoice-ninja-mysql, namespace: invoice-ninja }
 spec:
   serviceName: invoice-ninja-mysql
-  replicas: 1
+  replicas: 0 # PLT-737 : application retirée ; volumes, secrets et sauvegardes conservés
   selector:
     matchLabels: { app.kubernetes.io/name: invoice-ninja-mysql }
   template:

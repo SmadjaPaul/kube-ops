@@ -1,5 +1,7 @@
 # Invoice Ninja — Studio Lechaplais
 
+**Retiré le 08/12/2026 (PLT-737)** : zéro réplique, CronJobs suspendus, route supprimée. Volumes, secrets et sauvegardes conservés. Retour arrière : revert de la PR. Sauvegarde finale : Velero `invoice-ninja-final-20261208` (expire le 08/12/2027). La suppression des données attend un mandat du propriétaire.
+
 Pinned upstream: Invoice Ninja 5.13.43 Debian image (immutable OCI digest),
 MySQL 8.4, Redis and the upstream nginx-unprivileged runtime pattern.
 
