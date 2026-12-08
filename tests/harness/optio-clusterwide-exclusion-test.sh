@@ -33,4 +33,24 @@ drill_policy="$root/k8s/applications/platform/pg-shared-restore-drill/networkpol
 if ! yq -e '.spec.egress[].toPorts[]? | select(.rules.dns[]?.matchPattern == "*")' "$drill_policy" >/dev/null; then
   echo "OPTIO_CLUSTERWIDE_EXCLUSION=FAIL restore drill lacks DNS proxy for FQDN rules"; exit 1
 fi
+# PLT-806: once excluded, miniflux-app is the whole egress of Miniflux. It must stay minimal: no entity
+# (kube-apiserver, cluster, world) and no CIDR other than the internal Gateway VIP and public HTTPS
+# with every private range excepted.
+miniflux_policy="$root/k8s/applications/catalog/miniflux/networkpolicy.yaml"
+minimal() { # minimal FILE -> 0 when the egress adds back neither the API, nor the LAN
+  [ "$(yq '[.spec.egress[] | select(has("toEntities") or has("toCIDR") or has("toServices") or has("toNodes"))] | length' "$1")" = 0 ] &&
+  [ "$(yq -o=json -I=0 '[.spec.egress[].toCIDRSet[]?.cidr] | sort' "$1")" = '["0.0.0.0/0","10.0.20.192/32"]' ] &&
+  [ "$(yq '[.spec.egress[].toCIDRSet[]? | select(.cidr == "0.0.0.0/0") | .except[] | select(. == "10.0.0.0/8" or . == "172.16.0.0/12" or . == "192.168.0.0/16")] | length' "$1")" = 3 ]
+}
+for mutation in '.spec.egress += [{"toEntities": ["kube-apiserver"]}]' \
+  '.spec.egress += [{"toCIDRSet": [{"cidr": "10.0.0.0/8"}]}]' \
+  'del(.spec.egress[].toCIDRSet[]?.except)'; do
+  yq "$mutation" "$miniflux_policy" > "$tmp/miniflux.yaml"
+  if minimal "$tmp/miniflux.yaml"; then
+    echo "OPTIO_CLUSTERWIDE_EXCLUSION=FAIL self-test: a widened miniflux policy was accepted ($mutation)"; exit 1
+  fi
+done
+if ! minimal "$miniflux_policy"; then
+  echo "OPTIO_CLUSTERWIDE_EXCLUSION=FAIL miniflux egress is not minimal ($miniflux_policy)"; exit 1
+fi
 echo "OPTIO_CLUSTERWIDE_EXCLUSION=PASS"
