@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { diffRange } from "./factory-review-run.mjs";
 
 // Clés publiques admises (SPKI DER en base64). Liste vide : voie fermée.
-export const LOCAL_REVIEW_KEYS = [];
+export const LOCAL_REVIEW_KEYS = ["MCowBQYDK2VwAyEAQ0EnTMau8cIkOWCzJpf56bBf9brGIjuV+12Ng5/+VG4="]; // Mac de Paul, 08/12
 export const STATUS_CONTEXT = "local-review";
 const DESCRIPTION = /^v2\.([1-9]\d{9})\.([A-Za-z0-9_-]{86})$/;
 const MAX_TTL = 86_400;

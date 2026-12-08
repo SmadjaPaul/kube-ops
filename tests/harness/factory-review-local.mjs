@@ -89,8 +89,8 @@ const accepted = (result) => {
 };
 const refused = (result) => assert.deepEqual(result.verdicts, []);
 
-test("voie fermée par défaut : aucune clé épinglée, aucune lecture de statut, revue ordinaire", async () => {
-  assert.deepEqual(LOCAL_REVIEW_KEYS, []);
+test("liste vide : voie fermée, aucune lecture de statut, revue ordinaire ; chaque clé épinglée est une SPKI Ed25519", async () => {
+  for (const spki of LOCAL_REVIEW_KEYS) assert.equal(crypto.createPublicKey({ key: Buffer.from(spki, "base64"), format: "der", type: "spki" }).asymmetricKeyType, "ed25519");
   const result = await pass({ keys: [] });
   refused(result);
   assert.deepEqual([result.reviews, result.calls.some((url) => url.includes("/statuses?"))], [1, false]);

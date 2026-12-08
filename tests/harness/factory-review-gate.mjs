@@ -57,7 +57,7 @@ async function pass({ appId = 4242, reviewed, existing = [], attempts = [], pull
     return reply(pull);
   };
   const review = () => { reviews += 1; return { out: reviewed }; };
-  const done = await gate({ repo: "o/r", appId, pem, env: { FACTORY_REVIEW_REVISION: revision }, tmp, max, fetchImpl, git, review });
+  const done = await gate({ repo: "o/r", appId, pem, env: { FACTORY_REVIEW_REVISION: revision }, tmp, max, fetchImpl, git, review, localKeys: [] });
   // Les marques d'essai : leur création (name) et leur mise à jour (titre).
   const verdicts = writes.filter((write) => write.name !== "factory-review-attempt" && !write.output?.title?.startsWith("factory-review-attempt"));
   return { done, writes: verdicts, marks: writes.filter((write) => write.name === "factory-review-attempt").length, reviews, all: writes };

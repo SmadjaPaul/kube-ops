@@ -246,6 +246,9 @@ gh api graphql --paginate -f query='query($endCursor:String){repository(owner:"S
 3. Repasser chacune en brouillon : `gh pr ready <N> --repo SmadjaPaul/kube-ops --undo`. Avant de la remettre prête,
    pousser un nouveau commit : l'ancienne tête garde son `success`.
 
+Limites : la liste ne voit que la dernière tête des PR ouvertes, et un détenteur du jeton GitHub peut annuler le
+brouillon. En cas de vol de la clé, ne merger plus rien et examiner aussi les PR fermées et les anciennes têtes.
+
 Un refus porte ses constats dans `output.text` du check (dix au plus, 6 000 caractères) : texte de modèle **non
 vérifié**, neutralisé et caviardé (`findingsText`) ; jamais le résumé du modèle, sa réponse brute ni stderr.
 `failure` vient d'un verdict autre qu'`approve`, d'un binaire ou d'une lecture GitHub en panne pendant la publication.
