@@ -8,7 +8,7 @@ Le chemin utilise l'[intégration native de Miniflux](https://miniflux.app/docs/
 - Egress `miniflux` vers `karakeep-web:3000` : sans cette règle, la Gateway Cilium répond 403 au pod Miniflux. La CiliumNetworkPolicy reste la borne des destinations internes.
 - Namespace `miniflux` exclu de la politique commune `clusterwide-dns-kubeapi`. Les politiques Cilium s'additionnent : sans cette exclusion, le pod atteint tout `10.0.0.0/8` (LAN, Proxmox, console UniFi) et l'API Kubernetes (constaté le 08/12). `miniflux-app` est alors sa seule autorisation de sortie.
 
-Contrôle après réconciliation, depuis le pod : `nc -z -w 3 10.0.20.51 8006` et `nc -z -w 3 10.96.0.1 443` doivent échouer ; `10.0.20.192:443` et `karakeep-web.karakeep.svc:3000` doivent répondre.
+Contrôle après réconciliation des deux applications Argo (`app-miniflux` et celle des politiques réseau), avant de configurer l'intégration. Depuis le pod : `nc -z -w 3 10.0.20.51 8006` et `nc -z -w 3 10.96.0.1 443` doivent échouer ; `wget -qO- https://karakeep.smadja.dev/api/health` doit répondre (pas de 403). L'accès direct au Service `web.karakeep.svc` reste refusé par la politique d'entrée de Karakeep : le chemin passe par la Gateway.
 
 ## Ce que Git ne peut pas déclarer
 
