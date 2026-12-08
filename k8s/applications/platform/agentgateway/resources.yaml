@@ -181,8 +181,11 @@ data:
               metadata:
                 name: review-gate
                 owner: factory
+              # PLT-768: review/default (MiniMax-M4, same subscription) to qualify it as reviewer.
+              # The gate still requests text/strong; both aliases share this one budget.
               allowedModels:
                 - text/strong
+                - review/default
               budgets:
                 - name: review-gate-daily-tokens
                   limit:
@@ -265,6 +268,17 @@ data:
             baseUrl: https://api.minimax.io/v1
             model: MiniMax-M4
             apiKey: "$MINIMAX_API_KEY"
+        # PLT-768: reviewer capability, admitted by the review-gate key only. Same MiniMax-M4 route
+        # and subscription credential as above: no PAYG, no fallback. Nothing requests it by default.
+        - name: review/default
+          provider:
+            custom:
+              formats:
+                - type: completions
+          params:
+            baseUrl: https://api.minimax.io/v1
+            model: MiniMax-M4
+            apiKey: "$MINIMAX_API_KEY"
         # PLT-339: Claude API (Anthropic upstream), built-in `anthropic` provider of v1.6.0
         # (LocalBuiltinModelAIProvider::Anthropic). Key created out of Git by Paul, Console spend limit.
         - name: code/frontier
@@ -304,7 +318,7 @@ spec:
       # Bump when the config or envFrom secret contract changes so the
       # process starts with the current runtime configuration.
       annotations:
-        checksum/agentgateway-runtime: plt-775-personal-default-m4-v1-review-gate-key-v1
+        checksum/agentgateway-runtime: plt-775-personal-default-m4-v1-review-gate-key-v1-plt-768-review-default-v1
     spec:
       automountServiceAccountToken: false
       securityContext:

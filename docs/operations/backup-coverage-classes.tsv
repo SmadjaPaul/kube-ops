@@ -98,3 +98,4 @@ cnpg-restore-drill	synapse-restore-1	DRILL	Restore proof copy
 cnpg-restore-drill	synapse-restore-1-wal	DRILL	Restore proof copy
 cnpg-restore-drill	mas-restore-1	DRILL	Restore proof copy
 cnpg-restore-drill	mas-restore-1-wal	DRILL	Restore proof copy
+media	polyfin-cache	REBUILDABLE	Polyfin source and artwork caches

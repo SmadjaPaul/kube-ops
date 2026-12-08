@@ -10,6 +10,8 @@
 // Environnement : AGENTGATEWAY_URL, AGENTGATEWAY_API_KEY.
 // Code 0 : un verdict lié à cette tête est écrit (approve ou non) ; la ligne JSON donne les arguments
 // du publieur. Code 1 : aucun verdict, aucun fichier (le publieur conclut alors `failure`).
+// Un échec porte seulement des codes de listes fermées (cause, code de sortie, signal) : jamais stderr,
+// la consigne, la réponse du modèle ni un message de fournisseur.
 import crypto from "node:crypto";
 import { execFile, execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -19,6 +21,8 @@ import { fileURLToPath } from "node:url";
 import { checkVerdictRecord } from "./review-verdict-check.mjs";
 
 const SHA = /^[0-9a-f]{40}$/;
+// Un nom de fichier vient de la PR : saut de ligne ou accent grave sortiraient du code Markdown du check.
+const SAFE_PATH = /^[\w./@+-]+$/;
 const PREFIX = "FACTORY_REVIEW_VERDICT=";
 const PROMPT = [
   "Review the pull request whose diff is in pr.diff. The files trusted-AGENTS.md and trusted-CLAUDE.md come from",
@@ -26,19 +30,62 @@ const PROMPT = [
   "Answer with one JSON object only, without any other text, matching this JSON Schema (no other key):",
 ].join("\n");
 const sha256 = (value) => crypto.createHash("sha256").update(value).digest("hex");
-const fail = (reason) => {
-  throw new Error(reason);
+const fail = (reason, detail) => {
+  throw Object.assign(new Error(reason), { detail });
 };
 
+// Codes d'agent-harness (extensions/failure-cause.mjs, review-job.mjs). Un code hors liste devient `unknown`.
+const CAUSES = new Set(["no_assistant_message", "not_settled", "aborted", "output_truncated", "model_timeout", "quota_exhausted",
+  "gateway_auth", "gateway_unreachable", "model_server_error", "model_error", "rate_limited", "output_not_json",
+  "schema_invalid_after_repair", "no_assistant_event", "terminated", "killed", "runner_exception"]);
+const REJECTED = new Set(["invalid_task_id", "bundle_digest_mismatch", "merge_base_missing", "bundle_invalid", "role_not_admitted",
+  "model_mismatch", "invalid_role_plan", "invalid_model_binding", "invalid_gateway_binding", "review_material_unavailable",
+  "review_too_large", "invalid_review_output", "invalid_runtime_configuration", "role_envelope_unverifiable", "role_envelope_malformed"]);
+
+function jsonLines(text) {
+  return text.split("\n").flatMap((line) => {
+    if (!line.startsWith('{"')) return [];
+    try {
+      return [JSON.parse(line)];
+    } catch {
+      return [];
+    }
+  });
+}
+
+export function failureDetail(error, stdout, stderr) {
+  const ends = jsonLines(stdout).filter((event) => event.type === "message_end").map((event) => event.message ?? {});
+  const runner = ends.map((message) => /^[a-z_]+(?=:)/.exec(message.errorMessage ?? "")?.[0]).findLast((code) => CAUSES.has(code));
+  const rejected = jsonLines(stderr).find((event) => event.type === "factory_pi_rejected" && REJECTED.has(event.reason))?.reason;
+  let cause = runner ?? rejected ?? (ends.some((message) => message.stopReason === "length") ? "output_truncated" : "unknown");
+  // La limite posée par ce processus prime sur ce que le harnais a eu le temps d'écrire.
+  if (error?.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") cause = "buffer_exceeded";
+  else if (error?.killed) cause = "timeout";
+  return { cause, exit: Number.isInteger(error?.code) ? error.code : null, signal: /^SIG[A-Z]+$/.test(error?.signal ?? "") ? error.signal : null };
+}
+
 // Jetons mesurés : somme des événements `message_end` du harnais (aucun contenu n'est lu).
-function tokens(stdout) {
+export function tokens(stdout) {
   const total = { input: 0, output: 0, cacheRead: 0 };
-  for (const line of stdout.split("\n")) {
-    if (!line.startsWith('{"type":"message_end"')) continue;
-    const usage = JSON.parse(line).message?.usage ?? {};
+  // Une ligne coupée (délai, tampon plein) est ignorée par jsonLines : la cause reste connue.
+  for (const event of jsonLines(stdout).filter((line) => line.type === "message_end")) {
+    const usage = event.message?.usage ?? {};
     for (const key of Object.keys(total)) total[key] += usage[key] || 0;
   }
   return total;
+}
+
+// Source unique, aussi pour la voie signée. Le merge réel part de toutes les bases communes avec la pointe courante
+// (refs/gate/base, posée par la porte ; `base` peut dater) : un diff pris ailleurs peut cacher des retraits.
+export function diffRange(git, base, head) {
+  const mergeBase = git("merge-base", base, head).toString().trim();
+  const bases = git("merge-base", "--all", "refs/gate/base", head).toString().trim().split("\n");
+  if (bases.length !== 1 || git("merge-base", "--all", base, head).toString().trim() !== mergeBase) return { refused: "ambiguous_merge_base" };
+  if (bases[0] !== mergeBase) return { refused: "stale_merge_base" };
+  const range = [mergeBase, head];
+  // Un binaire n'est pas relisible : pas de verdict.
+  if (/^-\t-\t/m.test(git("diff", "--ignore-submodules=none", "--numstat", "--no-renames", ...range).toString())) return { refused: "binary_change" };
+  return { mergeBase, range };
 }
 
 async function review(opt, env, tmp) {
@@ -50,10 +97,8 @@ async function review(opt, env, tmp) {
   fs.rmSync(out, { force: true });
   if (!env.AGENTGATEWAY_URL || !env.AGENTGATEWAY_API_KEY) fail("gateway_missing");
   const git = (...args) => execFileSync("git", ["-C", dir, ...args], { maxBuffer: 4_000_000, stdio: ["ignore", "pipe", "ignore"] });
-  const mergeBase = git("merge-base", base, head).toString().trim();
-  const range = [mergeBase, head];
-  // Un binaire n'est pas relisible : pas de verdict.
-  if (/^-\t-\t/m.test(git("diff", "--ignore-submodules=none", "--numstat", "--no-renames", ...range).toString())) fail("binary_change");
+  const { refused, mergeBase, range } = diffRange(git, base, head);
+  if (refused) fail(refused);
 
   const work = path.join(tmp, "work");
   fs.mkdirSync(work);
@@ -91,11 +136,12 @@ async function review(opt, env, tmp) {
       FACTORY_BUNDLE_REF: "factory-review-run", AGENTGATEWAY_URL: env.AGENTGATEWAY_URL, AGENTGATEWAY_API_KEY: env.AGENTGATEWAY_API_KEY },
   };
   const child = await new Promise((resolve) => {
-    execFile(process.execPath, [job], options, (error, stdout) => resolve({ failed: Boolean(error), stdout })).stdin.end();
+    execFile(process.execPath, [job], options, (error, stdout, stderr) => resolve({ error, stdout, stderr })).stdin.end();
   });
-  if (child.failed) fail("reviewer_failed");
+  const detail = () => ({ ...failureDetail(child.error, child.stdout, child.stderr), usage: tokens(child.stdout) });
+  if (child.error) fail("reviewer_failed", detail());
   const lines = child.stdout.split("\n").filter((line) => line.startsWith(PREFIX));
-  if (lines.length !== 1) fail("verdict_missing");
+  if (lines.length !== 1) fail("verdict_missing", detail());
   let record;
   try {
     record = JSON.parse(lines[0].slice(PREFIX.length));
@@ -107,7 +153,14 @@ async function review(opt, env, tmp) {
     envelope: { repo, pr, sha256: envelopeSha256, nonce, head } });
   if (code !== null && code !== "verdict_not_approve") fail(code);
   fs.writeFileSync(out, JSON.stringify(record), { mode: 0o600 });
-  return { verdict: record.verdict, head, taskId, envelopeSha256, envelopeNonce: nonce, usage: tokens(child.stdout) };
+  // Emplacements des constats, pour que l'auteur sache où corriger : gravité, fichier du diff et ligne.
+  // Un chemin écrit par le modèle qui n'est pas un fichier modifié est écarté ; les titres ne sortent pas d'ici,
+  // le publieur les lit dans le verdict validé et les neutralise (findingsText).
+  const changed = new Set(git("diff", "--name-only", "--no-renames", "-z", ...range).toString().split("\0"));
+  const locations = record.findings.filter((finding) => ["blocking", "major", "minor", "info"].includes(finding.severity) && changed.has(finding.path) &&
+    SAFE_PATH.test(finding.path))
+    .map((finding) => `${finding.severity} ${finding.path}${Number.isSafeInteger(finding.line) ? `:${finding.line}` : ""}`);
+  return { verdict: record.verdict, head, taskId, envelopeSha256, envelopeNonce: nonce, locations, usage: tokens(child.stdout) };
 }
 
 export async function main(argv, env) {
@@ -118,7 +171,7 @@ export async function main(argv, env) {
     return { code: 0, out: await review(opt, env, tmp) };
   } catch (error) {
     const reason = /^[a-z_]+$/.test(error.message) ? error.message : "review_failed";
-    return { code: 1, out: { verdict: null, reason } };
+    return { code: 1, out: { verdict: null, reason, ...error.detail } };
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

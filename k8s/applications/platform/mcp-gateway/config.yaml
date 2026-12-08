@@ -1,0 +1,156 @@
+# PLT-769 / PLT-796 (D-2026-12-07-08, D-2026-12-07-09): MCP entry point of the agents.
+# Separate process from the LLM gateway (k8s/applications/platform/agentgateway): a change
+# here cannot break a model route.
+#
+# One route per agent profile. A profile = one owner + one agent:
+#   - the agent is the OAuth client (token audience = the client id);
+#   - the owner is fixed by Authentik: only the owner group may authorize that application
+#     (apps-mcp-gateway.yaml). The agent never declares its owner.
+# Authorization is deny by default: only `allow` rules, so a tool that is not listed is
+# refused on tools/call and hidden from tools/list. An empty rule list would allow all.
+# Never listed here: deletion, sharing, sending to a third party, money, locks, alarms,
+# administration, and tools that fetch an arbitrary URL (media_player__play_media).
+# The rate limit is per route and counts before authentication: accepted on an internal route.
+config:
+  logging:
+    format: json
+  metrics:
+    fields:
+      add:
+        principal: 'jwt.aud'
+frontendPolicies:
+  accessLog:
+    add:
+      agent: 'jwt.aud'
+      owner: 'jwt.sub'
+binds:
+  - port: 3000
+    listeners:
+      - name: mcp
+        routes:
+          - name: paul-claude-code
+            matches:
+              - path: {exact: /paul-claude-code/mcp}
+              - path: {exact: /.well-known/oauth-protected-resource/paul-claude-code/mcp}
+              - path: {pathPrefix: /.well-known/oauth-authorization-server/paul-claude-code/mcp}
+            policies:
+              mcpAuthentication:
+                mode: strict
+                provider: {authentik: {}}
+                issuer: https://auth.smadja.dev/application/o/mcp-paul-claude-code/
+                audiences: [mcp-paul-claude-code]
+                clientId: mcp-paul-claude-code
+                jwtValidationOptions:
+                  requiredClaims: [exp, sub, aud, iss]
+                resourceMetadata:
+                  resource: https://mcp.smadja.dev/paul-claude-code/mcp
+                  scopesSupported: [openid, offline_access]
+                  bearerMethodsSupported: [header]
+              mcpAuthorization: &paul_rules
+                rules:
+                  # Home Assistant, read.
+                  - allow: >-
+                      mcp.tool.target == "ha" && mcp.tool.name in [
+                      "homeassistant__GetLiveContext", "llm__GetDateTime", "todo__get_items",
+                      "media_player__search_media"]
+                  # Home Assistant, routine writes (reversible). Intents reach only the entities
+                  # exposed to Assist; the music scripts reach any media_player (see below).
+                  - allow: >-
+                      mcp.tool.target == "ha" && mcp.tool.name in [
+                      "intent__HassTurnOn", "intent__HassTurnOff", "light__HassLightSet",
+                      "todo__HassListAddItem", "todo__HassListCompleteItem",
+                      "media_player__HassMediaPause", "media_player__HassMediaUnpause",
+                      "media_player__HassMediaNext", "media_player__HassMediaPrevious",
+                      "media_player__HassSetVolume", "media_player__HassSetVolumeRelative",
+                      "media_player__HassMediaPlayerMute", "media_player__HassMediaPlayerUnmute",
+                      "vacuum__HassVacuumStart", "vacuum__HassVacuumReturnToBase",
+                      "vacuum__HassVacuumCleanArea",
+                      "script__maison_musique_jouer", "script__maison_musique_pause",
+                      "script__maison_musique_reprendre", "script__maison_musique_transferer",
+                      "script__maison_musique_volume"]
+              mcpGuardrails: &paul_guardrails
+                processors:
+                  # Turning a thing on or off must name an allowed domain. A name or an area alone
+                  # would also reach locks, covers, valves, scripts, scenes, automations and
+                  # switches. An evaluation error rejects the call.
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      (mcp.params.name.endsWith("intent__HassTurnOn") ||
+                      mcp.params.name.endsWith("intent__HassTurnOff")) &&
+                      !(has(mcp.params.arguments) && has(mcp.params.arguments.domain) &&
+                      size(mcp.params.arguments.domain) > 0 &&
+                      mcp.params.arguments.domain.all(d, d in ["light", "fan", "media_player"]))
+                    reject: set domain to light, fan or media_player
+                  # Free text must stay plain text: Home Assistant re-reads a rendered value as a list
+                  # or an escaped string, so a "://" test is not enough. A non-string rejects.
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      mcp.params.name.endsWith("script__maison_musique_jouer") &&
+                      !(has(mcp.params.arguments) && has(mcp.params.arguments.recherche) &&
+                      mcp.params.arguments.recherche.matches(r"^[^\[\]{}(),:/\\]{1,200}$"))
+                    reject: plain text only in the music search
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      mcp.params.name.endsWith("media_player__search_media") &&
+                      has(mcp.params.arguments) && (has(mcp.params.arguments.within_media_content_id) ||
+                      (has(mcp.params.arguments.search_query) &&
+                      !mcp.params.arguments.search_query.matches(r"^[^\[\]{}(),:/\\]{1,200}$")))
+                    reject: plain text only, and no content id, in the media search
+                  # The music scripts do not check their targets: one media player id, never "all".
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      mcp.params.name.contains("script__maison_musique_") &&
+                      !(has(mcp.params.arguments) && has(mcp.params.arguments.enceinte) &&
+                      mcp.params.arguments.enceinte.matches("^media_player[.][a-z0-9_]+$") &&
+                      (!has(mcp.params.arguments.source) || mcp.params.arguments.source == "" ||
+                      mcp.params.arguments.source.matches("^media_player[.][a-z0-9_]+$")))
+                    reject: name one media_player entity
+              localRateLimit: &limits
+                - {maxTokens: 120, tokensPerFill: 120, fillInterval: 60s, type: requests}
+              requestHeaderModifier: &headers
+                remove: [cookie]
+              timeout: &timeouts
+                requestTimeout: 60s
+            backends: &paul_backends
+              - mcp:
+                  statefulMode: stateless
+                  prefixMode: always
+                  failureMode: failOpen
+                  targets:
+                    - name: ha
+                      mcp:
+                        host: http://10.0.20.60:8123/api/mcp/assist
+                      policies:
+                        backendAuth:
+                          key:
+                            value: {file: /secrets/ha/token}
+                        http:
+                          requestTimeout: 30s
+          - name: paul-hermes
+            matches:
+              - path: {exact: /paul-hermes/mcp}
+              - path: {exact: /.well-known/oauth-protected-resource/paul-hermes/mcp}
+              - path: {pathPrefix: /.well-known/oauth-authorization-server/paul-hermes/mcp}
+            policies:
+              mcpAuthentication:
+                mode: strict
+                provider: {authentik: {}}
+                issuer: https://auth.smadja.dev/application/o/mcp-paul-hermes/
+                audiences: [mcp-paul-hermes]
+                clientId: mcp-paul-hermes
+                jwtValidationOptions:
+                  requiredClaims: [exp, sub, aud, iss]
+                resourceMetadata:
+                  resource: https://mcp.smadja.dev/paul-hermes/mcp
+                  scopesSupported: [openid, offline_access]
+                  bearerMethodsSupported: [header]
+              mcpAuthorization: *paul_rules
+              mcpGuardrails: *paul_guardrails
+              localRateLimit: *limits
+              requestHeaderModifier: *headers
+              timeout: *timeouts
+            backends: *paul_backends
