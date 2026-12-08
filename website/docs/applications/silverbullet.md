@@ -41,11 +41,14 @@ SilverBullet access doesn't need any Authentik administration role.
 `D-2026-12-08-07` requires one for each added person; `D-2026-12-08-09` (homelab-infra pull request 951) covers Maureen
 only. A member of `knowledge` reads the whole space, notes written by agents included, and a `write` member can change it.
 
-1. In Authentik, add the person to the group `silverbullet-users`.
+1. In Git, add the person's existing Authentik username to `users` of the group `silverbullet-users`, in
+   `k8s/infrastructure/auth/authentik/extra/blueprints/apps-silverbullet.yaml`, by pull request. Don't add the member in
+   the Authentik interface: the next blueprint apply removes it. `maureen` is already declared.
 2. In the SilverBullet Dashboard, **Users**: add the SSO account (same email), not an administrator.
 3. Make the account a `write` or `read` member of `knowledge`.
 
-To remove access, disable the SilverBullet account and remove the person from the group.
+To remove access, disable the SilverBullet account, then remove the username from `users` by pull request. Keep
+`users: []` when no member is left: without the attribute, the apply keeps the current members.
 
 ## Agent access
 
