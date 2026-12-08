@@ -33,6 +33,20 @@ Don't create a second space in the Dashboard: it would not have the read-only mo
 6. **Users**: add a local account `agent`, not an administrator, `write` member of `knowledge`, Runtime API off. Its
    password is used only to approve the MCP connection. Agents never receive it.
 
+## Add a person
+
+SilverBullet access doesn't need any Authentik administration role.
+
+**Prerequisite:** a decision in the homelab-infra journal that names the person, merged by the owner.
+`D-2026-12-08-07` requires one for each added person; `D-2026-12-08-09` (homelab-infra pull request 951) covers Maureen
+only. A member of `knowledge` reads the whole space, notes written by agents included, and a `write` member can change it.
+
+1. In Authentik, add the person to the group `silverbullet-users`.
+2. In the SilverBullet Dashboard, **Users**: add the SSO account (same email), not an administrator.
+3. Make the account a `write` or `read` member of `knowledge`.
+
+To remove access, disable the SilverBullet account and remove the person from the group.
+
 ## Agent access
 
 The native MCP endpoint is `/.mcp` (OAuth 2.1, consent per space). The shared agent gateway connects it. An agent can
