@@ -1,0 +1,83 @@
+# PLT-694 : mergeur déterministe, INACTIF. Trois verrous : `suspend: true`, FACTORY_MERGE=disabled et MERGE_COMMIT
+# nul. Activation par PR séparée, après les preuves de docs/operations/factory-merge.md. Le pod porte la seule clé
+# de l'App smadja-factory-merger (Secret factory-merge-app, hors Git) ; aucun modèle, aucun jeton Kubernetes.
+# Egress : politique de base du namespace (DNS et GitHub). Code d'un commit épinglé, jamais d'une branche.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: factory-merge
+  namespace: factory-review-control
+  labels: {app.kubernetes.io/name: factory-merge, app.kubernetes.io/part-of: factory-review}
+spec:
+  suspend: true
+  schedule: "*/10 * * * *"
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 300
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 300
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels: {app.kubernetes.io/name: factory-merge, app.kubernetes.io/part-of: factory-review}
+        spec:
+          restartPolicy: Never
+          imagePullSecrets: [{name: factory-review-ghcr-pull}]
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          dnsConfig:
+            options: [{name: ndots, value: "1"}]
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1001
+            runAsGroup: 1001
+            fsGroup: 1001
+            seccompProfile: {type: RuntimeDefault}
+          volumes:
+            - name: github-app
+              secret: {secretName: factory-merge-app, defaultMode: 288}
+            - name: work
+              emptyDir: {sizeLimit: 1Gi}
+            - name: tmp
+              emptyDir: {sizeLimit: 128Mi}
+          initContainers:
+            - name: fetch-scripts
+              image: &image ghcr.io/smadjapaul/factory-optio-pi@sha256:dc856cc82c08d39fd12c509b5e15e243eae72bed5b46841e7ab9dd88886d92e3
+              command:
+                - sh
+                - -c
+                - >-
+                  set -eu; git init -q /work/kube-ops; cd /work/kube-ops;
+                  git fetch -q --depth=1 https://github.com/SmadjaPaul/kube-ops.git "$MERGE_COMMIT";
+                  git -c advice.detachedHead=false checkout -q FETCH_HEAD;
+                  test "$(git rev-parse HEAD)" = "$MERGE_COMMIT"
+              env:
+                - {name: HOME, value: /tmp}
+                - {name: MERGE_COMMIT, value: "0000000000000000000000000000000000000000"}
+              securityContext: &csc
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                runAsNonRoot: true
+                capabilities: {drop: [ALL]}
+              resources: &resources
+                requests: {cpu: 50m, memory: 128Mi}
+                limits: {cpu: 500m, memory: 512Mi}
+              volumeMounts:
+                - {name: work, mountPath: /work}
+                - {name: tmp, mountPath: /tmp}
+          containers:
+            - name: merge
+              image: *image
+              command: [node, /work/kube-ops/scripts/optio/factory-merge.mjs]
+              env:
+                - {name: HOME, value: /tmp}
+                - {name: FACTORY_MERGE, value: disabled}
+              securityContext: *csc
+              resources: *resources
+              volumeMounts:
+                - {name: github-app, mountPath: /var/run/secrets/factory-merge/github-app, readOnly: true}
+                - {name: work, mountPath: /work, readOnly: true}
+                - {name: tmp, mountPath: /tmp}
