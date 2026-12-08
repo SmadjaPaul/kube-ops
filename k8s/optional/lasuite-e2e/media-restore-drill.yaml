@@ -104,6 +104,7 @@ spec:
             - {name: AWS_DEFAULT_REGION, value: auto}
             - name: R2_ENDPOINT
               valueFrom: {secretKeyRef: {name: e2e-lasuite-cnpg-r2-credentials, key: AWS_ENDPOINT_URL_S3}}
+            # $(R2_ENDPOINT) est resolu par Kubernetes (pas par un shell) : declare avant, ci-dessus.
             - {name: RESTIC_REPOSITORY, value: "s3:$(R2_ENDPOINT)/lasuite-e2e-cnpg-backup/lasuite-e2e/media-restic"}
             - name: RESTIC_PASSWORD
               valueFrom: {secretKeyRef: {name: e2e-lasuite-media-restic, key: password}}
