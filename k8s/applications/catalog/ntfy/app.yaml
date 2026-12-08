@@ -23,6 +23,8 @@ spec:
   template:
     metadata:
       labels: { app.kubernetes.io/name: ntfy }
+      annotations:
+        secret.reloader.stakater.com/reload: ntfy-runtime
     spec:
       securityContext:
         runAsNonRoot: true
@@ -54,6 +56,10 @@ spec:
                 exit 1;
               fi;
               ntfy user add --role=admin admin || ntfy user change-pass admin;
+              export NTFY_PASSWORD="$$NTFY_HERMES_PERSONAL_PUBLISHER_PASSWORD";
+              ntfy user add --role=user --ignore-exists hermes-t-6e91c2a8-publisher;
+              ntfy user change-pass hermes-t-6e91c2a8-publisher;
+              ntfy access hermes-t-6e91c2a8-publisher hermes-t-6e91c2a8 write;
               kill $$SERVER_PID 2>/dev/null || true;
               wait $$SERVER_PID 2>/dev/null || true
           envFrom:

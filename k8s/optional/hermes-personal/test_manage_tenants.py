@@ -68,10 +68,17 @@ class TenantContractTest(unittest.TestCase):
         self.assertEqual(values["securityContext"]["runAsUser"], 10000)
         self.assertTrue(values["securityContext"]["readOnlyRootFilesystem"])
         self.assertEqual({e["name"]: e["value"] for e in values["extraEnv"]}, {
-            "HOME": "/opt/data/hermes-home/home", "HERMES_MANAGED_DIR": "/etc/hermes"})
+            "HOME": "/opt/data/hermes-home/home",
+            "HERMES_MANAGED_DIR": "/etc/hermes",
+            "SEARXNG_URL": "http://keda-add-ons-http-interceptor-proxy.keda.svc.cluster.local:8080",
+            "NTFY_SERVER_URL": "https://ntfy.smadja.dev",
+            "NTFY_PUBLISH_TOPIC": "hermes-t-6e91c2a8",
+            "NTFY_HOME_CHANNEL": "hermes-t-6e91c2a8"})
         self.assertEqual(values["extraVolumeMounts"], [{
             "name": "hermes-managed-config", "mountPath": "/etc/hermes", "readOnly": True}])
         self.assertEqual(values["podAnnotations"]["backup.velero.io/backup-volumes"], "data")
+        self.assertEqual(values["podAnnotations"]["secret.reloader.stakater.com/reload"],
+                         "hermes-notifications")
         self.assertIn("checksum/hermes-managed-config", values["podAnnotations"])
         self.assertIn("checksum/hermes-home-migration", values["podAnnotations"])
         self.assertEqual([container["name"] for container in values["extraInitContainers"]],
@@ -115,6 +122,13 @@ class TenantContractTest(unittest.TestCase):
         self.assertEqual(config["dashboard"]["oauth"]["self_hosted"]["issuer"],
                          "https://auth.smadja.dev/application/o/hermes-{{ .id }}/")
         self.assertEqual(config["dashboard"]["trusted_proxies"], ["10.244.0.34/32"])
+        self.assertEqual(config["mcp_servers"]["home_assistant"], {
+            "url": "https://mcp.smadja.dev/paul-hermes/mcp",
+            "auth": "oauth", "oauth": {"client_id": "mcp-paul-hermes"},
+            "timeout": 60, "connect_timeout": 30})
+        self.assertEqual(config["web"]["backend"], "searxng")
+        self.assertFalse(config["web"]["keyless_fallback"])
+        self.assertFalse(config["web"]["keyless_rescue"])
         self.assertEqual(config["webapp"], {
             "enabled": True, "host": "0.0.0.0", "port": 9119,
             "public_url": "https://hermes-{{ .id }}.smadja.dev"})
@@ -123,21 +137,130 @@ class TenantContractTest(unittest.TestCase):
     def test_personal_model_secret_and_alias_are_tenant_scoped(self):
         document = json.loads(mod.TEMPLATE.read_text())
         values = values_from(document)
-        secret = values["externalSecret"]
-        self.assertTrue(secret["enabled"])
-        self.assertEqual(secret["target"]["name"], "hermes-runtime")
-        self.assertEqual(secret["secretStoreRef"]["name"], "k8s-agentgateway")
-        self.assertEqual(secret["data"][0]["secretKey"], "OPENAI_API_KEY")
-        self.assertEqual(secret["data"][0]["remoteRef"], {
+        self.assertFalse(values["externalSecret"]["enabled"])
+        self.assertEqual(values["extraEnvFrom"], [
+            {"secretRef": {"name": "hermes-runtime"}},
+            {"secretRef": {"name": "hermes-notifications"}}])
+        secret = resource_from(values, "ExternalSecret", "hermes")
+        self.assertEqual(secret["spec"]["target"]["name"], "hermes-runtime")
+        self.assertEqual(secret["spec"]["secretStoreRef"]["name"], "k8s-agentgateway")
+        self.assertEqual(secret["spec"]["data"][0]["secretKey"], "OPENAI_API_KEY")
+        self.assertEqual(secret["spec"]["data"][0]["remoteRef"], {
             "key": "{{ .agentgatewaySecretName }}", "property": "{{ .agentgatewaySecretProperty }}"})
-        self.assertFalse(any(o.get("kind") == "ExternalSecret" for o in values["extraResources"]))
         self.assertEqual(values["config"], {})
         self.assertNotIn("OPENAI_BASE_URL", values)
         self.assertFalse(values["bootstrap"]["enabled"])
+        self.assertEqual(values["extraEnvFrom"], [
+            {"secretRef": {"name": "hermes-runtime"}},
+            {"secretRef": {"name": "hermes-notifications"}}])
+        notifications = resource_from(values, "ExternalSecret", "hermes-notifications")
+        self.assertEqual(notifications["spec"]["target"]["name"], "hermes-notifications")
+        self.assertEqual(notifications["spec"]["data"][0]["remoteRef"]["key"],
+                         "APP_HERMES_PERSONAL_T_6E91C2A8_NTFY_PASSWORD")
+        self.assertEqual(notifications["spec"]["target"]["template"]["data"]["NTFY_TOKEN"],
+                         "hermes-t-6e91c2a8-publisher:{{ .publisher_password }}")
         cilium = resource_from(values, "CiliumNetworkPolicy", "hermes-personal")
         self.assertEqual(cilium["spec"]["ingress"][0]["toPorts"][0]["ports"][0]["port"], "9119")
+        egress = cilium["spec"]["egress"]
+        self.assertFalse(any(
+            any(endpoint.get("matchLabels", {}).get("k8s:io.kubernetes.pod.namespace") == "mcp-gateway"
+                for endpoint in rule.get("toEndpoints", []))
+            for rule in egress), "Hermes must reach MCP only through the authenticated Gateway route")
+        self.assertFalse(any(
+            dns.get("matchName") == "mcp-gateway.mcp-gateway.svc.cluster.local"
+            for rule in egress for target in rule.get("toPorts", [])
+            for dns in target.get("rules", {}).get("dns", [])),
+            "the direct MCP Service DNS path must remain unavailable")
+        for hostname in ("mcp.smadja.dev", "ntfy.smadja.dev"):
+            self.assertTrue(any(
+                {"matchName": hostname} in rule.get("toFQDNs", [])
+                and any(port.get("port") == "443" for target in rule.get("toPorts", [])
+                        for port in target.get("ports", []))
+                for rule in egress))
+        self.assertTrue(any(
+            any(endpoint.get("matchLabels", {}).get("k8s:io.kubernetes.pod.namespace") == "keda"
+                for endpoint in rule.get("toEndpoints", []))
+            and any(http.get("host") ==
+                    "^keda-add-ons-http-interceptor-proxy\\.keda\\.svc\\.cluster\\.local(?::8080)?$"
+                    for target in rule.get("toPorts", [])
+                    for http in target.get("rules", {}).get("http", []))
+            for rule in egress))
+        self.assertTrue(any(
+            any(target.get("rules", {}).get("dns") == [
+                    {"matchName": "auth.smadja.dev"},
+                    {"matchName": "agentgateway.agentgateway.svc.cluster.local"},
+                    {"matchName": "keda-add-ons-http-interceptor-proxy.keda.svc.cluster.local"},
+                    {"matchName": "mcp.smadja.dev"},
+                    {"matchName": "ntfy.smadja.dev"},
+                ]
+                for target in rule.get("toPorts", []))
+            for rule in egress))
         route = resource_from(values, "HTTPRoute", "hermes")
         self.assertEqual(route["spec"]["rules"][0]["backendRefs"][0]["port"], 9119)
+        document = json.loads(mod.TEMPLATE.read_text())
+        namespace_labels = document["spec"]["template"]["spec"]["syncPolicy"]["managedNamespaceMetadata"]["labels"]
+        self.assertEqual(namespace_labels["smadja.dev/hermes-personal"], "true")
+        root = mod.ROOT.parents[2]
+        clusterwide = yaml.safe_load((root / "k8s/infrastructure/network/policies/clusterwide/allow-cluster-essentials.yaml").read_text())
+        selectors = clusterwide["spec"]["endpointSelector"]["matchExpressions"]
+        self.assertTrue(any(
+            item.get("key") == "k8s:io.cilium.k8s.namespace.labels.smadja.dev/hermes-personal"
+            and item.get("operator") == "NotIn" and item.get("values") == ["true"]
+            for item in selectors))
+
+    def test_ntfy_publisher_is_tenant_scoped_and_write_only(self):
+        """Use Hermes's standalone sender so its read/write adapter is never enabled."""
+        root = mod.ROOT.parents[2]
+        external_secret = yaml.safe_load((root / "k8s/applications/catalog/ntfy/externalsecret.yaml").read_text())
+        self.assertEqual(external_secret["spec"]["target"]["name"], "ntfy-runtime")
+        remote_keys = {item["remoteRef"]["key"] for item in external_secret["spec"]["data"]}
+        self.assertIn("APP_NTFY_ADMIN_PASSWORD", remote_keys)
+        self.assertIn("APP_HERMES_PERSONAL_T_6E91C2A8_NTFY_PASSWORD", remote_keys)
+        app_docs = list(yaml.safe_load_all((root / "k8s/applications/catalog/ntfy/app.yaml").read_text()))
+        deployment = next(doc for doc in app_docs if doc and doc.get("kind") == "Deployment")
+        init_script = deployment["spec"]["template"]["spec"]["initContainers"][0]["args"][0]
+        self.assertIn("ntfy user add --role=user --ignore-exists hermes-t-6e91c2a8-publisher", init_script)
+        self.assertIn("ntfy access hermes-t-6e91c2a8-publisher hermes-t-6e91c2a8 write", init_script)
+        self.assertNotIn("read-write", init_script)
+        env = {item["name"]: item.get("value") for item in values_from(json.loads(mod.TEMPLATE.read_text()))["extraEnv"]}
+        self.assertNotIn("NTFY_TOPIC", env, "do not start Hermes's inbound ntfy subscriber")
+        self.assertEqual(env["NTFY_PUBLISH_TOPIC"], "hermes-t-6e91c2a8")
+        self.assertEqual(env["NTFY_HOME_CHANNEL"], "hermes-t-6e91c2a8")
+        self.assertIn("secret.reloader.stakater.com/reload", deployment["spec"]["template"]["metadata"]["annotations"])
+        self.assertEqual(next(doc for doc in app_docs if doc and doc.get("kind") == "PersistentVolumeClaim")["metadata"]["name"], "ntfy-data")
+
+    def test_mcp_oauth_callback_and_searxng_deadline_contract(self):
+        root = mod.ROOT.parents[2]
+        blueprint = (root / "k8s/infrastructure/auth/authentik/extra/blueprints/apps-mcp-gateway.yaml").read_text()
+        self.assertIn('url: "http://127.0.0.1:8457/callback", matching_mode: strict', blueprint)
+        self.assertIn('url: "https://hermes-t-6e91c2a8.smadja.dev/api/mcp/oauth/callback/home_assistant", matching_mode: strict', blueprint)
+        mcp_policy = yaml.safe_load((root / "k8s/applications/platform/mcp-gateway/network-policy.yaml").read_text())
+        mcp_ingress = mcp_policy["spec"]["ingress"]
+        self.assertTrue(any(
+            rule.get("fromEntities") == ["ingress"]
+            and any(port.get("port") == "3000" for target in rule.get("toPorts", [])
+                    for port in target.get("ports", []))
+            for rule in mcp_ingress), "MCP Service remains reachable through the ingress Gateway identity")
+        route = yaml.safe_load((root / "k8s/applications/platform/mcp-gateway/http-route.yaml").read_text())
+        self.assertIn("mcp.smadja.dev", route["spec"]["hostnames"])
+        self.assertTrue(any(
+            backend.get("name") == "mcp-gateway" and backend.get("port") == 3000
+            for rule in route["spec"]["rules"] for backend in rule.get("backendRefs", [])))
+        mcp_config = yaml.safe_load((root / "k8s/applications/platform/mcp-gateway/config.yaml").read_text())
+        hermes_route = next(
+            item for item in mcp_config["binds"][0]["listeners"][0]["routes"]
+            if item["name"] == "paul-hermes")
+        auth = hermes_route["policies"]["mcpAuthentication"]
+        self.assertEqual(auth["mode"], "strict")
+        self.assertEqual(auth["clientId"], "mcp-paul-hermes")
+        self.assertEqual(auth["audiences"], ["mcp-paul-hermes"])
+        self.assertEqual(auth["resourceMetadata"]["scopesSupported"], ["openid", "offline_access"])
+        searx_docs = list(yaml.safe_load_all((root / "k8s/applications/catalog/searxng/interceptorroute.yaml").read_text()))
+        interceptor = next(doc for doc in searx_docs if doc and doc.get("kind") == "InterceptorRoute")
+        self.assertEqual(interceptor["spec"]["timeouts"]["readiness"], "120s")
+        self.assertEqual(interceptor["spec"]["timeouts"]["responseHeader"], "60s")
+        scaler = next(doc for doc in searx_docs if doc and doc.get("kind") == "ScaledObject")
+        self.assertEqual(scaler["spec"]["minReplicaCount"], 1)
 
     def test_rendered_checksums_change_with_managed_config_and_migration(self):
         first = json.loads(mod.rendered(mod.load_registry()))

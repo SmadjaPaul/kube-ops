@@ -65,27 +65,20 @@
                 "enabled": false
               },
               "externalSecret": {
-                "enabled": true,
-                "refreshInterval": "1h",
-                "secretStoreRef": {
-                  "kind": "ClusterSecretStore",
-                  "name": "k8s-agentgateway"
-                },
-                "target": {
-                  "name": "hermes-runtime",
-                  "creationPolicy": "Owner",
-                  "deletionPolicy": "Retain"
-                },
-                "data": [
-                  {
-                    "secretKey": "OPENAI_API_KEY",
-                    "remoteRef": {
-                      "key": "{{ .agentgatewaySecretName }}",
-                      "property": "{{ .agentgatewaySecretProperty }}"
-                    }
-                  }
-                ]
+                "enabled": false
               },
+              "extraEnvFrom": [
+                {
+                  "secretRef": {
+                    "name": "hermes-runtime"
+                  }
+                },
+                {
+                  "secretRef": {
+                    "name": "hermes-notifications"
+                  }
+                }
+              ],
               "service": {
                 "enabled": true,
                 "type": "ClusterIP",
@@ -128,7 +121,8 @@
                 "subPath": "hermes-home"
               },
               "podAnnotations": {
-                "backup.velero.io/backup-volumes": "data"
+                "backup.velero.io/backup-volumes": "data",
+                "secret.reloader.stakater.com/reload": "hermes-notifications"
               },
               "serviceAccount": {
                 "create": true,
@@ -176,6 +170,22 @@
                 {
                   "name": "HERMES_MANAGED_DIR",
                   "value": "/etc/hermes"
+                },
+                {
+                  "name": "SEARXNG_URL",
+                  "value": "http://keda-add-ons-http-interceptor-proxy.keda.svc.cluster.local:8080"
+                },
+                {
+                  "name": "NTFY_SERVER_URL",
+                  "value": "https://ntfy.smadja.dev"
+                },
+                {
+                  "name": "NTFY_PUBLISH_TOPIC",
+                  "value": "hermes-t-6e91c2a8"
+                },
+                {
+                  "name": "NTFY_HOME_CHANNEL",
+                  "value": "hermes-t-6e91c2a8"
                 }
               ],
               "extraVolumes": [
@@ -254,6 +264,72 @@
               ],
               "extraResources": [
                 {
+                  "apiVersion": "external-secrets.io/v1",
+                  "kind": "ExternalSecret",
+                  "metadata": {
+                    "name": "hermes",
+                    "labels": {
+                      "app.kubernetes.io/part-of": "personal-platform"
+                    }
+                  },
+                  "spec": {
+                    "refreshInterval": "1h",
+                    "secretStoreRef": {
+                      "kind": "ClusterSecretStore",
+                      "name": "k8s-agentgateway"
+                    },
+                    "target": {
+                      "name": "hermes-runtime",
+                      "creationPolicy": "Owner",
+                      "deletionPolicy": "Retain",
+                      "template": {
+                        "type": "Opaque"
+                      }
+                    },
+                    "data": [
+                      {
+                        "secretKey": "OPENAI_API_KEY",
+                        "remoteRef": {
+                          "key": "{{ .agentgatewaySecretName }}",
+                          "property": "{{ .agentgatewaySecretProperty }}"
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "apiVersion": "external-secrets.io/v1",
+                  "kind": "ExternalSecret",
+                  "metadata": {
+                    "name": "hermes-notifications"
+                  },
+                  "spec": {
+                    "refreshInterval": "1h",
+                    "secretStoreRef": {
+                      "name": "doppler-cluster",
+                      "kind": "ClusterSecretStore"
+                    },
+                    "target": {
+                      "name": "hermes-notifications",
+                      "creationPolicy": "Owner",
+                      "template": {
+                        "engineVersion": "v2",
+                        "data": {
+                          "NTFY_TOKEN": "hermes-t-6e91c2a8-publisher:{{ .publisher_password }}"
+                        }
+                      }
+                    },
+                    "data": [
+                      {
+                        "secretKey": "publisher_password",
+                        "remoteRef": {
+                          "key": "APP_HERMES_PERSONAL_T_6E91C2A8_NTFY_PASSWORD"
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
                   "apiVersion": "v1",
                   "kind": "ConfigMap",
                   "metadata": {
@@ -276,7 +352,7 @@
                     }
                   },
                   "data": {
-                    "config.yaml": "model:\n  default: personal/default\n  context_length: 1000000\n  provider: custom\n  base_url: http://agentgateway.agentgateway.svc.cluster.local:4000/v1\n  key_env: OPENAI_API_KEY\n  api_mode: chat_completions\nfallback_providers: []\nagent:\n  max_turns: 45\n  disabled_toolsets:\n  - terminal\n  - code_execution\n  - browser\nterminal:\n  backend: local\n  home_mode: profile\nsecurity:\n  redact_secrets: true\n  tirith_enabled: true\n  tirith_fail_open: false\ndashboard:\n  oauth:\n    provider: self-hosted\n    self_hosted:\n      issuer: https://auth.smadja.dev/application/o/hermes-{{ .id }}/\n      client_id: hermes-{{ .id }}\n      scopes: openid profile email\n  public_url: https://hermes-{{ .id }}.smadja.dev\n  trusted_proxies:\n  - 10.244.0.34/32\nwebapp:\n  enabled: true\n  host: 0.0.0.0\n  port: 9119\n  public_url: https://hermes-{{ .id }}.smadja.dev\n"
+                    "config.yaml": "model:\n  default: personal/default\n  context_length: 1000000\n  provider: custom\n  base_url: http://agentgateway.agentgateway.svc.cluster.local:4000/v1\n  key_env: OPENAI_API_KEY\n  api_mode: chat_completions\nfallback_providers: []\nagent:\n  max_turns: 45\n  disabled_toolsets:\n  - terminal\n  - code_execution\n  - browser\nterminal:\n  backend: local\n  home_mode: profile\nsecurity:\n  redact_secrets: true\n  tirith_enabled: true\n  tirith_fail_open: false\ndashboard:\n  oauth:\n    provider: self-hosted\n    self_hosted:\n      issuer: https://auth.smadja.dev/application/o/hermes-{{ .id }}/\n      client_id: hermes-{{ .id }}\n      scopes: openid profile email\n  public_url: https://hermes-{{ .id }}.smadja.dev\n  trusted_proxies:\n  - 10.244.0.34/32\nwebapp:\n  enabled: true\n  host: 0.0.0.0\n  port: 9119\n  public_url: https://hermes-{{ .id }}.smadja.dev\n\nweb:\n  backend: searxng\n  keyless_fallback: false\n  keyless_rescue: false\n\nmcp_servers:\n  home_assistant:\n    url: https://mcp.smadja.dev/paul-hermes/mcp\n    auth: oauth\n    oauth:\n      client_id: mcp-paul-hermes\n    timeout: 60\n    connect_timeout: 30\n"
                   }
                 },
                 {
@@ -312,7 +388,7 @@
                     }
                   },
                   "spec": {
-                    "description": "Pilot-only: no cross-tenant egress, no direct Factory or Kubernetes API",
+                    "description": "Pilot-only: no cross-tenant egress, no direct Factory or Kubernetes API; MCP and ntfy use authenticated Gateway routes, SearXNG uses its KEDA interceptor",
                     "endpointSelector": {
                       "matchLabels": {
                         "app.kubernetes.io/name": "hermes-agent",
@@ -359,7 +435,26 @@
                                 "port": "53",
                                 "protocol": "TCP"
                               }
-                            ]
+                            ],
+                            "rules": {
+                              "dns": [
+                                {
+                                  "matchName": "auth.smadja.dev"
+                                },
+                                {
+                                  "matchName": "agentgateway.agentgateway.svc.cluster.local"
+                                },
+                                {
+                                  "matchName": "keda-add-ons-http-interceptor-proxy.keda.svc.cluster.local"
+                                },
+                                {
+                                  "matchName": "mcp.smadja.dev"
+                                },
+                                {
+                                  "matchName": "ntfy.smadja.dev"
+                                }
+                              ]
+                            }
                           }
                         ]
                       },
@@ -367,23 +462,6 @@
                         "toFQDNs": [
                           {
                             "matchName": "auth.smadja.dev"
-                          }
-                        ],
-                        "toPorts": [
-                          {
-                            "ports": [
-                              {
-                                "port": "443",
-                                "protocol": "TCP"
-                              }
-                            ]
-                          }
-                        ]
-                      },
-                      {
-                        "toCIDRSet": [
-                          {
-                            "cidr": "10.0.20.192/32"
                           }
                         ],
                         "toPorts": [
@@ -432,6 +510,68 @@
                             "ports": [
                               {
                                 "port": "4000",
+                                "protocol": "TCP"
+                              }
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "toEndpoints": [
+                          {
+                            "matchLabels": {
+                              "k8s:io.kubernetes.pod.namespace": "keda",
+                              "app.kubernetes.io/name": "http-add-on",
+                              "app.kubernetes.io/component": "interceptor"
+                            }
+                          }
+                        ],
+                        "toPorts": [
+                          {
+                            "ports": [
+                              {
+                                "port": "8080",
+                                "protocol": "TCP"
+                              }
+                            ],
+                            "rules": {
+                              "http": [
+                                {
+                                  "host": "^keda-add-ons-http-interceptor-proxy\\.keda\\.svc\\.cluster\\.local(?::8080)?$"
+                                }
+                              ]
+                            }
+                          }
+                        ]
+                      },
+                      {
+                        "toFQDNs": [
+                          {
+                            "matchName": "mcp.smadja.dev"
+                          }
+                        ],
+                        "toPorts": [
+                          {
+                            "ports": [
+                              {
+                                "port": "443",
+                                "protocol": "TCP"
+                              }
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "toFQDNs": [
+                          {
+                            "matchName": "ntfy.smadja.dev"
+                          }
+                        ],
+                        "toPorts": [
+                          {
+                            "ports": [
+                              {
+                                "port": "443",
                                 "protocol": "TCP"
                               }
                             ]
@@ -499,7 +639,8 @@
               "pod-security.kubernetes.io/enforce": "restricted",
               "pod-security.kubernetes.io/audit": "restricted",
               "pod-security.kubernetes.io/warn": "restricted",
-              "app.kubernetes.io/part-of": "personal-platform"
+              "app.kubernetes.io/part-of": "personal-platform",
+              "smadja.dev/hermes-personal": "true"
             }
           }
         }
