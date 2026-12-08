@@ -3,7 +3,6 @@ namespace: whoami
 cluster: oracle-a1
 postMerge: notify
 placement:
-  target: oke
   class: ephemeral
   state: none
   exposure: none
