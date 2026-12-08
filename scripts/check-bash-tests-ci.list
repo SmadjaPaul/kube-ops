@@ -108,6 +108,7 @@ tests/harness/optio-review-isolation-test.sh
 tests/harness/optio-review-job-test.sh
 tests/harness/optio-review-manifests-test.sh
 tests/harness/optio-review-runner-test.sh
+tests/harness/factory-merge-test.sh
 tests/harness/arc-ci-runner-drift-test.sh
 tests/harness/arc-ci-runner-drift-publisher-test.sh
 # PLT-664 : le contrat du bruit d'alertes (regles du chart remplacees par des
