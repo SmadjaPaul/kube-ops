@@ -1,0 +1,13 @@
+# PLT-758 : restauration isolée depuis R2 de BookOrbit et des bases Matrix -fast
+# (registre Atlas OP-015, OP-016). Hors Argo CD, identité R2 en lecture seule.
+# Mode d'emploi : docs/operations/isolated-restore-drills.md.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: cnpg-restore-drill
+resources:
+  - namespace.yaml
+  - externalsecret.yaml
+  - objectstores.yaml
+  - clusters.yaml
+  - networkpolicy.yaml
+  - verify-jobs.yaml
