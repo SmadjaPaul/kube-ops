@@ -73,7 +73,8 @@ def ensure_home(home):
     if info is not None and (not stat.S_ISDIR(info.st_mode) or stat.S_ISLNK(info.st_mode)):
         raise SystemExit("refusing non-directory Hermes home/home path")
     home.mkdir(mode=0o700, parents=True, exist_ok=True)
-    os.chmod(home, 0o700)
+    # Keep personal Hermes data owner-only, including an existing target dir.
+    os.chmod(home, stat.S_IRWXU)
 
 
 def migrate():
