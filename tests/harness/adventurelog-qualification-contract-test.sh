@@ -39,6 +39,7 @@ kind: Cluster
 spec:
   imageName: ghcr.io/cloudnative-pg/postgresql:18.4-standard-trixie@sha256:0000000000000000000000000000000000000000000000000000000000000000
 YAML
+cp "$cluster/cluster.yaml" "$tmp/base.yaml"
 
 make_app() { # <nom> <marqueur> [descripteur]
   local folder="$fixture/k8s/applications/catalog/$1"
@@ -62,16 +63,17 @@ grep -q "^ADVENTURELOG_ADMISSION=NO_GO" <<<"$base_out" || fail "reason=admission
 printf '  description: base avec postgis\n' >>"$cluster/cluster.yaml"
 grep -q "^GATE base_postgis NO_GO" <<<"$(run_gate "$fixture")" || fail "reason=postgis_mention_opened_gate"
 
-# La porte base s'ouvre quand le cluster declare PostGIS.
-printf '  postgresql:\n    extensions:\n      - postgis\n' >>"$cluster/cluster.yaml"
+# La porte base s'ouvre avec l'image CNPG PostGIS, ou quand le cluster declare l'extension.
+sed 's#/postgresql:18.4-#/postgis:18.4-3.6.4-#' "$tmp/base.yaml" >"$cluster/cluster.yaml"
+grep -q "^GATE base_postgis PASS" <<<"$(run_gate "$fixture")" || fail "reason=postgis_image_not_recognized"
+{ cat "$tmp/base.yaml"; printf '  postgresql:\n    extensions:\n      - name: postgis\n        image: {reference: ghcr.io/cloudnative-pg/postgis-extension:3.6.4-18-trixie}\n'; } >"$cluster/cluster.yaml"
 grep -q "^GATE base_postgis PASS" <<<"$(run_gate "$fixture")" || fail "reason=postgis_gate_not_open"
 
 # Une application declaree dans l'arbre deploye passe alors la coherence.
 make_app adventurelog "experiences"
 grep -q "^GATE deployed_tree PASS" <<<"$(run_gate "$fixture")" || fail "reason=deployed_tree_refused"
 
-rm -rf "$fixture/k8s/applications/catalog/adventurelog"
-sed -i '/postgis/d' "$cluster/cluster.yaml"
+rm -rf "$fixture/k8s/applications/catalog/adventurelog"; cp "$tmp/base.yaml" "$cluster/cluster.yaml"
 make_app adventurelog "experiences"
 grep -q "^GATE deployed_tree FAIL" <<<"$(run_gate "$fixture")" || fail "reason=deployed_tree_leak_not_detected"
 

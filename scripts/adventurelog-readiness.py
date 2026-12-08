@@ -4,7 +4,7 @@
 Porte hors ligne : ni cluster, ni secret, ni Doppler, ni ecriture dans le depot. Elle verifie
 le contrat qualifie (version, licence, image epinglee, OIDC, ACL, export/restore, Immich) puis
 les portes d'admission : la base PostgreSQL partagee doit declarer l'extension PostGIS (structure
-CNPG `spec.postgresql.extensions`) ; tant qu'elle ne la fournit pas, AdventureLog ne doit pas
+CNPG `spec.postgresql.extensions[].name` ou image `cloudnative-pg/postgis`) ; tant qu'elle ne la fournit pas, AdventureLog ne doit pas
 apparaitre dans l'arbre declare.
 
 Usage : python3 -I scripts/adventurelog-readiness.py [--root RACINE] ; sortie `FACT <id> PASS|FAIL`,
@@ -90,9 +90,10 @@ def deployed_apps(root):
 
 
 def declared_postgis(root):
-    """Vrai si le cluster partage declare PostGIS (champ structure CNPG)."""
-    extensions = yq_values(".spec.postgresql.extensions[]", os.path.join(root, SHARED_CLUSTER))
-    return any(ext.lower() == "postgis" for ext in extensions)
+    """Vrai si le cluster partage declare PostGIS (extension ou image CNPG)."""
+    cluster = os.path.join(root, SHARED_CLUSTER)
+    return "postgis" in yq_values(".spec.postgresql.extensions[].name", cluster) or any(
+        re.match(r"ghcr\.io/cloudnative-pg/postgis[:@]", image) for image in yq_values(".spec.imageName", cluster))
 
 
 def facts(contract):

@@ -1,8 +1,8 @@
 # PLT-826 — Personal Experiences : AdventureLog, Immich et l'agenda
 
-**Conclusion : AdventureLog v0.14.0 est qualifié et n'est pas déclaré.** Neuf points sur dix passent (version,
-licence, image, API, OIDC, ACL, export/restauration, Immich, coût CPU/RAM) ; le dixième échoue : AdventureLog exige
-l'extension PostgreSQL **PostGIS**, absente de la base partagée `pg-shared-homelab` et des images CNPG. L'application
+**Conclusion : AdventureLog v0.14.0 est qualifié sur documents et n'est pas déclaré.** Six points passent (version,
+licence, image, API, OIDC, ACL) ; export/restauration, Immich et coût CPU/RAM sont documentés, NOT_PROVEN ; la base
+échoue : AdventureLog exige l'extension PostgreSQL **PostGIS**, absente de la base partagée `pg-shared-homelab`. L'application
 n'est donc pas déclarée ; le parcours s'appuie sur RustiCal, Miniflux, Karakeep et Immich, sans double synchronisation.
 
 Niveau de preuve : **STATIC**. Le contrat a été revu à la source (tag `v0.14.0` et documentation amont) et l'arbre
@@ -18,9 +18,9 @@ déclaré par Git est contrôlé par `scripts/adventurelog-readiness.py` ; aucun
 | API | PASS | API REST documentée (schéma OpenAPI), clés d'API par utilisateur et à portée limitée, serveur MCP | `backend/server/API.md`, `configuration/api_keys.md`, `mcp_server.md` |
 | OIDC | PASS | django-allauth, fournisseur « OpenID Connect », callback `/accounts/oidc/<fournisseur>/`, redirect `^https://<site>/accounts/oidc/.*$` | `configuration/social_auth/authentik.md` |
 | ACL | PASS | serveur signé-seul : `DISABLE_REGISTRATION=True`, `ALLOW_PUBLIC_ACCESS=False`, `SOCIALACCOUNT_ALLOW_SIGNUP=False` ; login local conservé (`FORCE_SOCIALACCOUNT_LOGIN=False`) | `configuration/environment_variables.md` |
-| Export et restauration | PASS | serveur : `scripts/backup.sh` (base SQL, média, env) puis `scripts/restore.sh` ; par compte : export dans Réglages → Données et stockage ; réimport : `manage.py import_backup` | `configuration/backups.md` |
-| Immich | PASS | intégration documentée, par compte, clé en lecture seule (`asset.read`, `asset.view`, `album.read`, `library.read`, `user.read`), copie locale désactivée : des références, pas des copies | `configuration/immich_integration.md` |
-| Coût CPU/RAM | PASS | `GUNICORN_WORKERS=2`, `GUNICORN_THREADS=4`, memcached embarqué dans l'image, ni Redis ni Valkey ; v0.14.0 annonce une mémoire réduite | `configuration/environment_variables.md` |
+| Export et restauration | documenté, NOT_PROVEN | serveur : `scripts/backup.sh` (base SQL, média, env) puis `scripts/restore.sh` ; par compte : export dans Réglages → Données et stockage ; réimport : `manage.py import_backup` | `configuration/backups.md` |
+| Immich | documenté, NOT_PROVEN | intégration documentée, par compte, clé en lecture seule (`asset.read`, `asset.view`, `album.read`, `library.read`, `user.read`), copie locale désactivée : des références, pas des copies | `configuration/immich_integration.md` |
+| Coût CPU/RAM | documenté, NOT_PROVEN (non mesuré) | `GUNICORN_WORKERS=2`, `GUNICORN_THREADS=4`, memcached embarqué dans l'image, ni Redis ni Valkey ; v0.14.0 annonce une mémoire réduite | `configuration/environment_variables.md` |
 | Base de données | **FAIL** | `django.contrib.gis` et moteur `django.contrib.gis.db.backends.postgis` : PostGIS obligatoire | `backend/server/main/settings.py` |
 
 ## La porte bloquante : PostGIS
@@ -29,19 +29,18 @@ déclaré par Git est contrôlé par `scripts/adventurelog-readiness.py` ; aucun
   démarre pas. L'amont utilise d'ailleurs `postgis/postgis:16-3.5` comme base.
 - La base partagée `pg-shared-homelab` tourne l'image `ghcr.io/cloudnative-pg/postgresql:18.4-standard-trixie` et ne
   déclare aucune extension PostGIS (`k8s/infrastructure/database/pg-shared-homelab/cluster.yaml`).
-- Les images CNPG ne publient pas de variante PostGIS : la sonde de tags du 08/12/2026 renvoie 404 sur
-  `18.4-standard-trixie-postgis`, `17.7-standard-bookworm-postgis` et `postgis`, et la documentation CNPG ne
-  mentionne pas PostGIS.
+- CNPG publie PostGIS (tags GHCR lus le 08/12/2026) : l'image `cloudnative-pg/postgis` (variantes
+  `18.x-3.x-standard-trixie`) et l'extension `cloudnative-pg/postgis-extension` (`3.x-18-trixie`).
 
-La porte `base_postgis` lit la structure du manifeste (`spec.postgresql.extensions`, avec `yq`) : une mention
-textuelle de PostGIS ne l'ouvre pas. La porte `deployed_tree` suit le contrat des descripteurs : les deux formes
+La porte `base_postgis` lit la structure du manifeste (`spec.postgresql.extensions[].name` ou `imageName`
+`cloudnative-pg/postgis`, avec `yq`) : une mention textuelle ne l'ouvre pas. La porte `deployed_tree` suit le contrat des descripteurs : les deux formes
 (`argocd-app.yaml` et `argocd-app.<cluster>.yaml`) déclarent une application.
 
 Options, dont la décision revient à Paul :
 
-1. **Image PostgreSQL avec PostGIS pour CNPG** : à construire et publier ailleurs (ce dépôt ne construit pas
-   d'images), puis à basculer sur `pg-shared-homelab` ; l'image est partagée par toutes les bases (Miniflux, Optio,
-   …) : redémarrage de l'instance et reprise à prouver.
+1. **PostGIS officiel CNPG sur `pg-shared-homelab`** : image `ghcr.io/cloudnative-pg/postgis:18.4-3.6.4-standard-trixie`,
+   ou extension `ghcr.io/cloudnative-pg/postgis-extension` (`spec.postgresql.extensions`, prérequis NOT_TESTED) ; la base
+   est partagée (Miniflux, Optio, …) : redémarrage de l'instance et reprise à prouver.
 2. **Instance PostGIS dédiée dans le namespace de l'app** : contredit D-2026-11-13-02 (une base = une `Database`
    de `pg-shared`), perd l'archivage WAL et le drill de restauration CNPG, stockage en tier bulk
    (`tests/harness/db-storage-tier-guard-test.sh`).
@@ -85,7 +84,7 @@ python3 -I scripts/adventurelog-readiness.py
 bash tests/harness/adventurelog-qualification-contract-test.sh
 ```
 
-Statuts : qualification STATIC = PASS ; porte `base_postgis` = NO_GO ; admission = NO_GO ; parcours réel = NOT_TESTED ; restauration = NOT_PROVEN.
+Statuts : qualification STATIC = PASS ; export, Immich et coût = documentés, NOT_PROVEN ; porte `base_postgis` = NO_GO ; admission = NO_GO ; parcours réel = NOT_TESTED ; restauration = NOT_PROVEN.
 
 ## Reste
 
