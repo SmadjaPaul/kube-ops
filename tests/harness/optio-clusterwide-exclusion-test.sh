@@ -23,7 +23,7 @@ yq 'del(.spec.endpointSelector.matchExpressions[] | select(.key == "k8s:io.kuber
 # PLT-806: Miniflux integrations may target private addresses, so it must not inherit 10.0.0.0/8.
 # PLT-645: agent application namespaces must not reach the administration LAN through this baseline.
 for namespace in optio pg-shared-restore-drill cnpg-restore-drill miniflux \
-  open-connector librechat agentgateway hindsight-personal; do
+  open-connector librechat agentgateway hindsight-personal agent-observers; do
   if excluded "$tmp/neg.yaml" "$namespace"; then
     echo "OPTIO_CLUSTERWIDE_EXCLUSION=FAIL self-test: a policy without the exclusion was accepted"; exit 1
   fi
@@ -111,4 +111,27 @@ fi
 if [ "$(yq -o=json -I=0 'select(.metadata.name == "hindsight-db-apiserver") | .spec.egress[].toEntities' "$hindsight_policy")" != '["kube-apiserver"]' ]; then
   echo "OPTIO_CLUSTERWIDE_EXCLUSION=FAIL hindsight-db lacks the Kubernetes API egress ($hindsight_policy)"; exit 1
 fi
+# PLT-645: the observer MCP servers reach DNS and their one application, never a Gateway VIP, a CIDR,
+# an entity or a name. Every pod of agent-observers must keep its own egress rules.
+observer_egress() { # observer_egress FILE -> sorted "namespace/app:ports" of the CiliumNetworkPolicy egress
+  yq -o=json eval-all '[select(.kind == "CiliumNetworkPolicy") | .spec.egress[]]' "$1" | jq -r '
+    [.[] | if keys == ["toEndpoints", "toPorts"] and (.toEndpoints | length) == 1 then
+        (.toEndpoints[0].matchLabels) as $l
+        | $l["k8s:io.kubernetes.pod.namespace"] + "/" + ($l["app.kubernetes.io/name"] // $l["k8s:k8s-app"] // "*")
+          + ":" + ([.toPorts[].ports[].port] | unique | join(","))
+      else "WIDENED" end] | sort | join(" ")'
+}
+controllers="$root/k8s/infrastructure/controllers"
+argocd_policy="$controllers/argocd-mcp/ciliumnetworkpolicy.yaml"
+yq '.spec.egress += [{"toCIDRSet": [{"cidr": "10.0.20.192/32"}]}]' "$argocd_policy" > "$tmp/observer.yaml"
+[[ "$(observer_egress "$tmp/observer.yaml")" == *WIDENED* ]] || {
+  echo "OPTIO_CLUSTERWIDE_EXCLUSION=FAIL self-test: a Gateway VIP rule was accepted for argocd-mcp"; exit 1; }
+while read -r file expected; do
+  actual=$(observer_egress "$controllers/$file")
+  [ "$actual" = "$expected" ] || {
+    echo "OPTIO_CLUSTERWIDE_EXCLUSION=FAIL observer egress changed ($file): $actual"; exit 1; }
+done <<'EOF'
+argocd-mcp/ciliumnetworkpolicy.yaml argocd/argocd-server:8080 kube-system/kube-dns:53
+grafana-mcp/networkpolicy.yaml kube-system/kube-dns:53 monitoring/grafana:3000
+EOF
 echo "OPTIO_CLUSTERWIDE_EXCLUSION=PASS"
