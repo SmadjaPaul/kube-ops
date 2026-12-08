@@ -23,10 +23,10 @@ data:
         prometheus :9153
 
         # Exact names only: no wildcard, no apex, tv.smadja.dev excluded.
-        # The SAME name list must appear in the four blocks below (checked by
+        # The SAME name list must appear in the five blocks below (checked by
         # tests/harness/dns-exact-resolver-contract-test.sh).
         # A = Gateway/internal VIP 10.0.20.192; AAAA/HTTPS/SVCB = NOERROR/NODATA.
-        # Any other name falls through to the forward below.
+        # Names outside the list (and their subtrees) fall through to the forward below.
         template IN A smadja.dev {
             match "^(account[.]smadja[.]dev|aiostreams[.]smadja[.]dev|alertmanager[.]smadja[.]dev|argocd[.]smadja[.]dev|auth[.]smadja[.]dev|book[.]smadja[.]dev|calendar[.]smadja[.]dev|chat[.]smadja[.]dev|facture[.]smadja[.]dev|fitness[.]smadja[.]dev|fleet[.]smadja[.]dev|grafana[.]smadja[.]dev|hassio[.]smadja[.]dev|hubble[.]smadja[.]dev|immich[.]smadja[.]dev|ittools[.]smadja[.]dev|karakeep[.]smadja[.]dev|librechat[.]smadja[.]dev|matrix[.]smadja[.]dev|mcp[.]smadja[.]dev|mealie[.]smadja[.]dev|media[.]smadja[.]dev|music[.]smadja[.]dev|ntfy[.]smadja[.]dev|opencode[.]smadja[.]dev|optio[.]smadja[.]dev|paperless[.]smadja[.]dev|pdf[.]smadja[.]dev|pinepods[.]smadja[.]dev|prometheus[.]smadja[.]dev|research[.]smadja[.]dev|rhdh-poc[.]smadja[.]dev|romm[.]smadja[.]dev|rss[.]smadja[.]dev|search[.]smadja[.]dev|sure[.]smadja[.]dev|tasks[.]smadja[.]dev|trilium[.]smadja[.]dev)[.]$"
             answer "{{ .Name }} 300 IN A 10.0.20.192"
@@ -45,6 +45,15 @@ data:
         }
         template IN SVCB smadja.dev {
             match "^(account[.]smadja[.]dev|aiostreams[.]smadja[.]dev|alertmanager[.]smadja[.]dev|argocd[.]smadja[.]dev|auth[.]smadja[.]dev|book[.]smadja[.]dev|calendar[.]smadja[.]dev|chat[.]smadja[.]dev|facture[.]smadja[.]dev|fitness[.]smadja[.]dev|fleet[.]smadja[.]dev|grafana[.]smadja[.]dev|hassio[.]smadja[.]dev|hubble[.]smadja[.]dev|immich[.]smadja[.]dev|ittools[.]smadja[.]dev|karakeep[.]smadja[.]dev|librechat[.]smadja[.]dev|matrix[.]smadja[.]dev|mcp[.]smadja[.]dev|mealie[.]smadja[.]dev|media[.]smadja[.]dev|music[.]smadja[.]dev|ntfy[.]smadja[.]dev|opencode[.]smadja[.]dev|optio[.]smadja[.]dev|paperless[.]smadja[.]dev|pdf[.]smadja[.]dev|pinepods[.]smadja[.]dev|prometheus[.]smadja[.]dev|research[.]smadja[.]dev|rhdh-poc[.]smadja[.]dev|romm[.]smadja[.]dev|rss[.]smadja[.]dev|search[.]smadja[.]dev|sure[.]smadja[.]dev|tasks[.]smadja[.]dev|trilium[.]smadja[.]dev)[.]$"
+            rcode NOERROR
+            fallthrough
+        }
+
+        # Every other type (TXT, MX, CNAME...) of a listed name, and every name below it:
+        # NODATA, never forwarded. UniFi delegates the whole subtree of a FORWARD_DOMAIN
+        # here, so forwarding it back loops until the resolver is restarted.
+        template ANY ANY smadja.dev {
+            match "(^|[.])(account[.]smadja[.]dev|aiostreams[.]smadja[.]dev|alertmanager[.]smadja[.]dev|argocd[.]smadja[.]dev|auth[.]smadja[.]dev|book[.]smadja[.]dev|calendar[.]smadja[.]dev|chat[.]smadja[.]dev|facture[.]smadja[.]dev|fitness[.]smadja[.]dev|fleet[.]smadja[.]dev|grafana[.]smadja[.]dev|hassio[.]smadja[.]dev|hubble[.]smadja[.]dev|immich[.]smadja[.]dev|ittools[.]smadja[.]dev|karakeep[.]smadja[.]dev|librechat[.]smadja[.]dev|matrix[.]smadja[.]dev|mcp[.]smadja[.]dev|mealie[.]smadja[.]dev|media[.]smadja[.]dev|music[.]smadja[.]dev|ntfy[.]smadja[.]dev|opencode[.]smadja[.]dev|optio[.]smadja[.]dev|paperless[.]smadja[.]dev|pdf[.]smadja[.]dev|pinepods[.]smadja[.]dev|prometheus[.]smadja[.]dev|research[.]smadja[.]dev|rhdh-poc[.]smadja[.]dev|romm[.]smadja[.]dev|rss[.]smadja[.]dev|search[.]smadja[.]dev|sure[.]smadja[.]dev|tasks[.]smadja[.]dev|trilium[.]smadja[.]dev)[.]$"
             rcode NOERROR
             fallthrough
         }
