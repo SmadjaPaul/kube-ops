@@ -140,7 +140,13 @@ The upstream chart is pinned to the official Hermes `v0.23.6` image and runs
 `gateway run`. Its native gateway Webapp is enabled in the managed configuration
 on port **9119**, reusing the existing Service and container port during the
 chart migration with ServerSideApply. The Service, HTTPRoute and Cilium ingress
-rule target that port. The separate `hermes dashboard` process is not started.
+rule target that port. The chart values set `dashboard.enabled: false`; this is
+the expected effect, not proof of the running pod's state. The exact 1.31.0
+render passed a server-side dry-run against the existing Service and Deployment
+using field manager `argocd-controller`, with one `webapp` port and one HTTP
+readiness handler. This proves API validation for those objects, not a live
+rollout. After reconciliation, verify the live container ports and test the
+Webapp and Authentik callback before claiming runtime status.
 Hermes v0.23.6 documents both interfaces and does not deprecate the Dashboard.
 The Webapp is selected because it serves the Desktop workspace through the same
 gateway process that runs scheduled work, with one `HERMES_HOME` and no custom
@@ -153,10 +159,9 @@ login or a chat works.
 
 The interfaces are not endpoint-compatible. The Dashboard served its management
 UI and embedded TUI chat through routes including `/api/pty` and `/api/ws` on
-9119. This deployment leaves that Dashboard process disabled; the native Webapp
-uses the same port number as its separate gateway listener and uses gateway
-chat/session APIs with its own frontend. Both use the self-hosted
-OIDC provider configured under `dashboard.oauth.self_hosted` and the bounded
+9119. The native Webapp uses the same port number as its separate gateway
+listener and uses gateway chat/session APIs with its own frontend. Both use the
+self-hosted OIDC provider configured under `dashboard.oauth.self_hosted` and the bounded
 `dashboard.trusted_proxies` list. The Webapp requires `webapp.public_url` for
 the external HTTPS origin and callback construction; `dashboard.public_url`
 does not configure that listener. Its OAuth callback is `/auth/callback` on
