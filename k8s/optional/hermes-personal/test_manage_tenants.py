@@ -55,10 +55,7 @@ class TenantContractTest(unittest.TestCase):
         self.assertEqual(values["controller"]["type"], "deployment")
         self.assertEqual(values["command"], ["/bin/sh", "-c"])
         self.assertEqual(values["args"], [
-            "set -eu\n/opt/hermes/docker/entrypoint-dispatch.sh gateway run &\n"
-            "child=$!\n"
-            "trap 'kill -TERM \"$child\" 2>/dev/null || true' TERM INT\n"
-            "wait \"$child\""
+            "set -eu\n/opt/hermes/docker/entrypoint-dispatch.sh gateway run &\nchild=$!\ntrap 'kill -TERM \"$child\" 2>/dev/null || true' TERM INT\nwait \"$child\""
         ])
         self.assertFalse(values["bootstrap"]["enabled"])
         self.assertFalse(values["dashboard"]["enabled"])
