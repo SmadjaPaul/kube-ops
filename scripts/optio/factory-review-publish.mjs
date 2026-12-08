@@ -60,7 +60,7 @@ const MAX_TEXT = 6000;
 const SECRETS = [
   [/-----BEGIN.*/g, "[masqué]"],
   [/\b(?:gh[pousr]_|github_pat_|glpat-|sk-|xox[abprs]-|AKIA|ASIA|AIza|dp\.(?:pt|st|ct|sa)\.|lin_api_|eyJ)[\w.+/=-]{6,}/g, "[masqué]"],
-  [/((?:token|password|passwd|secret|api[_-]?key|authorization)[\w-]*["']?\s*[=:]\s*["']?(?:(?:bearer|basic)\s+)?)[^\s,;"']+/gi, "$1[masqué]"],
+  [/((?:token|password|passwd|secret|api[_-]?key|private[_-]?key|authorization)[\w-]*["']?\s*[=:]\s*["']?(?:(?:bearer|basic|token)\s+)?)[^\s,;"']+/gi, "$1[masqué]"],
   [/\b(bearer\s+)[\w.~+/=-]{12,}/gi, "$1[masqué]"],
   [/(?=[\w+=-]*\d)(?=[\w+=-]*[A-Za-z])[\w+=-]{32,}/g, "[masqué]"],
 ];
@@ -70,9 +70,9 @@ function clean(title) {
   // Plus long que ce que le harnais admet : refusé plutôt que coupé au milieu d'un secret.
   if (typeof title !== "string" || title.length > 2000) return null;
   let text = title.normalize("NFKC").replace(/\s+/g, " ").replace(/[\p{C}\p{Default_Ignorable_Code_Point}]/gu, "")
-    .replaceAll("`", "'").replace(/(?:\b[a-z][a-z0-9+.-]*:\/\/|\bwww\.|\bmailto:)\S*/gi, "[lien retiré]");
+    .replace(/`/g, "'").replace(/(?:\b[a-z][a-z0-9+.-]*:\/\/|\bwww\.|\bmailto:)\S*/gi, "[lien retiré]");
   for (const [pattern, mask] of SECRETS) text = text.replace(pattern, mask);
-  const chars = [...text.replaceAll("@", "(at)").trim()];
+  const chars = [...text.replace(/@/g, "(at)").trim()];
   return chars.length > MAX_TITLE ? `${chars.slice(0, MAX_TITLE).join("")}…` : chars.join("") || null;
 }
 

@@ -156,3 +156,11 @@ test("bornes : dix constats, titre de 300 caractères, texte de 6000, omissions 
   assert.match(long, /constat\(s\) omis/);
   assert.match(findingsText(recordWith([{ severity: "info", path: "a", title: 7 }, { severity: "x", path: "a", title: "t" }]), []), /\n2 constat\(s\) omis/);
 });
+
+test("constats : la valeur après « Authorization: token » et une private_key sont masquées", () => {
+  for (const title of [`Authorization: token ${"0123456789".repeat(2)}`, `private_key: ${"abcd1234".repeat(2)}`]) {
+    const text = findingsText(recordWith([{ severity: "info", path: "a", title }]), []);
+    assert.doesNotMatch(text, /0123456789|abcd1234/);
+    assert.match(text, /\[masqué\]/);
+  }
+});
