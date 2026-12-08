@@ -10,6 +10,7 @@ This deployment is the read-only machine interface to Argo CD for SRE agents.
 - `MCP_AUTH_TOKEN` is a distinct inbound bearer token for callers.
 - The Argo account `argocd-mcp` maps only to `role:readonly`.
 - CiliumNetworkPolicy `argocd-mcp` is a second boundary: ingress on 3000 only from the Gateway (Envoy, entities `ingress`/`host`/`remote-node`).
+- Egress is DNS and `argocd-server` only (PLT-645): `agent-observers` does not inherit `clusterwide-dns-kubeapi`, so no LAN, Kubernetes API, internal Gateway or Internet. A new pod in this namespace needs its own egress policy.
 
 ## Activation
 
