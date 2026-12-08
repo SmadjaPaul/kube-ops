@@ -1,6 +1,5 @@
 # PLT-805 : second cerveau Markdown. Un seul espace, un seul volume.
-# Les agents écrivent par le MCP natif ; rien de ce qu'ils écrivent ne s'exécute chez le lecteur :
-# nginx coupe Space Lua (default.conf) et Library/ de l'espace est un montage en lecture seule.
+# Les agents écrivent par le MCP natif. Le code des notes s'exécute dans le navigateur du lecteur.
 apiVersion: apps/v1
 kind: Deployment
 metadata: { name: silverbullet, namespace: silverbullet }
@@ -26,8 +25,7 @@ spec:
         fsGroupChangePolicy: OnRootMismatch
         seccompProfile: { type: RuntimeDefault }
       initContainers:
-        # Premier démarrage : compte admin et espace "knowledge" dans le dossier attendu par le
-        # montage en lecture seule. À chaque démarrage : Runtime API coupée, MCP actif.
+        # Premier démarrage : compte admin et espace "knowledge". À chaque démarrage : Runtime API coupée, MCP actif.
         - name: provision
           image: ghcr.io/silverbulletmd/silverbullet:3.0.1-slim@sha256:111e1501cbe7b9c362b14c9ffb3ea1e8d5c32924dc9d46a127b4d790336c3ad0
           command:
@@ -84,8 +82,6 @@ spec:
             periodSeconds: 30
           volumeMounts:
             - { name: data, mountPath: /data }
-            # Aucun script, plug ni style ne peut être déposé, par personne.
-            - { name: library, mountPath: /data/spaces/knowledge/Library, readOnly: true }
             - { name: tmp, mountPath: /tmp }
         - name: nginx
           image: nginxinc/nginx-unprivileged:1.31.7-alpine@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e
@@ -116,8 +112,6 @@ spec:
       volumes:
         - name: data
           persistentVolumeClaim: { claimName: silverbullet-data }
-        - name: library
-          emptyDir: { sizeLimit: 1Mi }
         - name: tmp
           emptyDir: { sizeLimit: 256Mi }
         - name: nginx-tmp

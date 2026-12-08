@@ -8,32 +8,21 @@ description: Single Markdown space for people and agents, first setup, backup an
 SilverBullet serves one Markdown space, `knowledge`, at `https://notes.smadja.dev`. The route is internal only (LAN and
 NetBird). People and agents read and write the same files on the `silverbullet-data` volume, without any sync step.
 
-## No code runs from notes
+## Code in notes
 
-Agents write notes, so nothing in a note can run in a reader's browser.
+Code in notes (Space Lua) is on: search, queries, templates and widgets work. It runs in the browser of the person who
+opens the note, with the rights of that account. Agents also write notes, so use a non-administrator account every day.
 
-- nginx adds `disableSpaceLua`, `disablePlugs` and `disableSpaceStyle` to `/.config`.
-- `Library/` of the space is a read-only mount. This one is required: a `-- boot: true` block there runs despite
-  `disableSpaceLua`.
-- nginx refuses HTML and JavaScript files from the space and sandboxes every `/.fs` and `/.revisions` response.
-- The server listens on the pod loopback only.
-
-Don't create a second space in the Dashboard: it would not have the read-only mount.
+- The server runs nothing: no shell, no Runtime API, no proxy. nginx refuses these paths.
+- The pod has no route to the internet. You can't install a library from a URL.
+- nginx refuses HTML and JavaScript files from the space, except `.plug.js` files in `Library/`, and sandboxes the other
+  `/.fs` and `/.revisions` responses. This doesn't limit what Space Lua does.
 
 ## Network
 
 The pod reaches DNS and the internal Gateway (OIDC) only. `egressDeny` closes the Kubernetes API and the private `10/8`
 range,
 which the cluster-wide policy would add. DNS stays open to any name.
-
-## Upgrade
-
-`tests/harness/silverbullet-contract-test.sh` fails on a new SilverBullet version. Before you change the qualified
-version in the test, prove on an isolated instance with the new version and fictitious notes:
-
-1. A page with a `${...}` expression and a `space-lua` block runs nothing in the browser.
-2. `/.config` returns the three `disable*` settings.
-3. `server.json` still has `runtimeApi` and `mcp` (the pod doesn't start otherwise).
 
 ## First setup (owner, once)
 

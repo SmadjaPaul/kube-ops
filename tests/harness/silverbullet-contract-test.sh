@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# PLT-805 : protections de SilverBullet contre le code dans les notes et la sortie réseau.
+# PLT-805 : protections de SilverBullet côté serveur et sortie réseau.
 # Lecture seule : aucun accès cluster, aucun appel réseau, aucune écriture dans le dépôt.
 set -euo pipefail
 
@@ -8,22 +8,16 @@ app="$repo/k8s/applications/catalog/silverbullet"
 fail() { echo "FAIL: $*" >&2; exit 1; }
 for tool in yq jq; do command -v "$tool" >/dev/null || fail "$tool requis"; done
 
-# Les réglages disableSpaceLua, disablePlugs, disableSpaceStyle et le format de server.json
-# n'ont été qualifiés que sur cette version. Une montée de version (Renovate compris) échoue
-# ici : requalifier (website/docs/applications/silverbullet.md, "Upgrade"), puis changer la ligne.
-qualified=3.0.1
 dep="$(yq -o=json '.spec.template.spec' "$app/deployment.yaml")"
-images="$(jq -r '[(.initContainers + .containers)[].image | select(test("silverbulletmd/silverbullet"))
-  | split("@")[0] | split(":")[1]] | unique | join(",")' <<<"$dep")"
-[ "$images" = "$qualified-slim" ] || fail "version SilverBullet non qualifiée : $images (qualifiée : $qualified-slim)"
 
-# Ligne entière, indentation retirée : une directive commentée ne compte pas.
-sed 's/^[[:space:]]*//' "$app/default.conf" |
-  grep -Fxq "sub_filter '{' '{\"disableSpaceLua\":true,\"disablePlugs\":true,\"disableSpaceStyle\":true,';" ||
-  fail "default.conf : Space Lua, plugs ou styles non coupés"
-jq -e '.containers[] | select(.name == "silverbullet") | .volumeMounts
-  | any(.mountPath == "/data/spaces/knowledge/Library" and .readOnly == true)' <<<"$dep" >/dev/null ||
-  fail "Library/ doit rester en lecture seule"
+# Le code des notes s'exécute chez le lecteur ; le serveur n'exécute rien et ne relaie rien.
+conf="$(sed 's/^[[:space:]]*//' "$app/default.conf")"
+grep -Fxq 'location ~* ^/(.*/)?\.(shell|proxy|runtime)(/|$) { return 403; }' <<<"$conf" ||
+  fail "default.conf : shell, proxy ou runtime non refusés"
+grep -Fxq 'location ~* ^/\.(fs|revisions)/.*\.(html?|shtml|xhtml|xht|js|mjs)$ { return 403; }' <<<"$conf" ||
+  fail "default.conf : documents actifs de l'espace non refusés"
+jq -e '.containers[] | select(.name == "silverbullet") | .env
+  | any(.name == "SB_SHELL_BACKEND" and .value == "off")' <<<"$dep" >/dev/null || fail "shell serveur non coupé"
 
 # Script de provisionnement réel, exécuté sur des server.json fictifs : échec fermé.
 work="$(mktemp -d)"
