@@ -70,9 +70,9 @@ Dépôt kube-ops seul ; une PR par passage ; squash avec `sha` = tête jugée et
   (règle et exception des listes de tests : « Révocation » dans `optio-pi-merge.md`) ;
 - base jamais changée (timeline) : sinon les checks exigés n'ont pas tourné contre `main` ;
 - aucune demande de changement sur une autre PR, ouverte ou fermée, portant la même tête (recherche GitHub) ;
-- mandat : `docs/**/*.md` (liste de `pi-merge.sh`), sans `docs/runbooks/`, sans les documents cités par
-  `AGENTS.md`, `CLAUDE.md` ou `.agents/`, sans ce fichier ; `pr-scope-check.sh` du commit épinglé (400 lignes,
-  15 fichiers, chemins réservés). Élargir ce mandat demande une PR relue ;
+- mandat : `docs/architecture/**/*.md` seul, hors documents cités par `AGENTS.md`, `CLAUDE.md` ou `.agents/` ;
+  `pr-scope-check.sh` du commit épinglé (400 lignes, 15 fichiers, chemins réservés). `docs/operations/` est exclu :
+  des agents admins y suivent des commandes. Élargir ce mandat demande une PR relue ;
 - `factory-review` : dernière exécution de l'App 6102460 sur la tête exacte, `success`, titre `factory-review: pass` ;
 - les quatre checks de PLT-131 et tout check requis au vert dans **chaque** suite de la tête (une relance dans sa
   suite remplace) ; aucun check en cours ou en échec. Un run rouge ou annulé d'une autre suite : nouveau commit ;
