@@ -34,6 +34,9 @@ spec:
           # the Kubernetes API, nor DNS "*". Guarded by tests/harness/optio-review-manifests-test.sh.
           - factory-review
           - factory-review-control
+          # PLT-769: the MCP gateway holds application credentials. Its own policy is the whole
+          # egress allowlist.
+          - mcp-gateway
   enableDefaultDeny:
     ingress: false
     egress: false
