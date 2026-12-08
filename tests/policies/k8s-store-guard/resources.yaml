@@ -132,6 +132,106 @@ spec:
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
 metadata:
+  name: entry-store-ref-data
+  namespace: app
+spec:
+  data:
+  - remoteRef:
+      key: ha-mcp-token
+    secretKey: K
+    sourceRef:
+      storeRef:
+        kind: ClusterSecretStore
+        name: k8s-home-assistant
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: doppler-cluster
+  target:
+    name: x
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: entry-store-ref-datafrom
+  namespace: app
+spec:
+  data:
+  - remoteRef:
+      key: oidc-app
+      property: P
+    secretKey: K0
+  dataFrom:
+  - extract:
+      key: oidc-autre
+    sourceRef:
+      storeRef:
+        kind: ClusterSecretStore
+        name: k8s-auth
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: doppler-cluster
+  target:
+    name: x
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: ha-gateway-token
+  namespace: mcp-gateway
+spec:
+  data:
+  - remoteRef:
+      key: ha-mcp-token
+      property: P
+    secretKey: K0
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: k8s-home-assistant
+  target:
+    name: x
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: ha-token-other-namespace
+  namespace: app
+spec:
+  data:
+  - remoteRef:
+      key: ha-mcp-token
+      property: P
+    secretKey: K0
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: k8s-home-assistant
+  target:
+    name: x
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: ha-other-secret
+  namespace: mcp-gateway
+spec:
+  data:
+  - remoteRef:
+      key: home-assistant-secrets
+      property: P
+    secretKey: K0
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: k8s-home-assistant
+  target:
+    name: x
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
   name: oidc-other-namespace
   namespace: app
 spec:
@@ -140,6 +240,9 @@ spec:
       key: oidc-autre
       property: P
     secretKey: K0
+  dataFrom:
+  - sourceRef:
+      storeRef: {}
   refreshInterval: 1h
   secretStoreRef:
     kind: ClusterSecretStore
