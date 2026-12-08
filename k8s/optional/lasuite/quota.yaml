@@ -8,8 +8,8 @@ metadata:
 spec:
   hard:
     requests.cpu: "2"
-    requests.memory: 8Gi
-    limits.cpu: "24"
-    limits.memory: 22Gi
+    requests.memory: 9Gi
+    limits.cpu: "32"
+    limits.memory: 26Gi
     requests.storage: 30Gi
     persistentvolumeclaims: "8"
