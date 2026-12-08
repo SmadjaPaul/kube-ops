@@ -1,25 +1,12 @@
-# Polyfin — family media pilot (public via Cloudflare Tunnel, application auth)
+# Polyfin — family media pilot (private, internal Gateway only)
 
-Status: **OFFICIAL 0.89.2 PILOT / PUBLIC ON `tv.smadja.dev` VIA TUNNEL**.
-Owner decision (chat, 2026-12-06): « pour tv.smadja.dev ça doit être publique
-via tunnel ». `tv-http-route.yaml` (object `aiostreams-family`, owned by
-Polyfin since PLT-392, backend `polyfin:80`) attaches to the `external` and
-`internal` Gateways; the Cloudflare Tunnel wildcard `*.smadja.dev` reaches the
-`external` Gateway. There is **no Cloudflare Access** in front of
-`tv.smadja.dev`: protection is Polyfin's own authentication only (native
-accounts, Quick Connect, Authentik OIDC with `create_accounts = false`).
-`media.smadja.dev` (`polyfin-media-route.yaml`) stays internal. No other host,
-route kind, Ingress or LoadBalancer/NodePort Service is admitted; the contract
-test pins the exact `name|hosts|namespace/parent[#sectionName]|backends` list
-and refuses any `RequestMirror` filter.
-
-Runtime probe (2026-12-06, through a Cloudflare edge, anonymous): `/web/` and
-`/admin/` return 200 (the single-page application shell, no data);
-`/Users`, `/Items`, `/System/Info` and `/admin/api/users` return 401;
-`/System/Info/Public` (server name, version) and `/QuickConnect/Enabled`
-answer anonymously; `/Users/Public` returns an empty list. NOT_PROVEN: that
-self-service sign-up is impossible, brute-force throttling of native sign-in,
-Cloudflare WAF or rate-limit rules for this host.
+Status: **OFFICIAL 0.89.2 PILOT / PRIVATE**. The public route of
+`tv.smadja.dev` is withdrawn (PLT-742): `tv-http-route.yaml` (object
+`aiostreams-family`) and `polyfin-media-route.yaml` attach to the `internal`
+Gateway only. Access: LAN or NetBird. No other host, route kind, Ingress or
+LoadBalancer/NodePort Service is admitted; the contract test pins the exact
+`name|hosts|namespace/parent[#sectionName]|backends` list and refuses any
+`RequestMirror` filter.
 
 The existing `polyfin-data` PVC is intentionally 20Gi. Polyfin stores
 rebuildable source and artwork caches below `/data/cache`; the former 5Gi
@@ -28,27 +15,12 @@ failures. The correction expands the existing Longhorn volume in place and
 does not remove application data or cache contents.
 
 The T2 admission is machine-checked by
-`.github/polyfin/private-pilot-admission.json` (perimeter mode
-`public-tunnel-app-auth`) and `scripts/polyfin-admission-check.sh`. It is bound
-to the official upstream `ghcr.io/moodiness/polyfin:0.89.2` linux/amd64 digest
-and expires at `2026-12-20T23:59:59Z` after ONE owner renewal of 7 days
-(2026-12-06, « Polyfin on renouvelle, je suis ta reco »; not renewable, see
-`docs/operations/polyfin-public-renewal-2026-12.md`). The original window was 7 days: the
-decision date is recorded as a calendar date (`decidedAt: 2026-12-06`, no time
-of day, none is invented) and the checker refuses an expiry after decision day
-+ `maxDays` (<= 7) at 23:59:59Z, a decision dated after "now", and an expiry
-more than `maxDays` days after "now". `approval.expiresAt` is the single
-expiry source (`admission.expiresAt` is refused in this mode). Limit:
-`decidedBy: owner` and `decidedAt` are only strings written in the JSON; the
-checker cannot authenticate them. The real guard is Paul's review and merge of
-the change that sets them. The private-pilot acceptance of
-2026-11-30 expired on 2026-12-05 and is **not** renewed: the finding
-rationales were written for a private perimeter and were not re-triaged for
-public exposure (each rationale now says so, and the checker refuses a
-rationale or control that still claims the private perimeter), and the image scan was not replayed since 2026-11-30 (run
-`46322899587`). Merging the public perimeter is the owner's explicit acceptance
-of these residuals, including the CRITICAL libxml2 `CVE-2026-6653`, under
-public exposure. Renewal needs a new owner decision and a replayed scan. The upstream release and GHCR digest are recorded, but
+`.github/polyfin/private-pilot-admission.json` (perimeter mode `private`) and
+`scripts/polyfin-admission-check.sh`. It is bound to the official upstream
+`ghcr.io/moodiness/polyfin:0.89.2` linux/amd64 digest and expires at
+`2026-12-20T23:59:59Z`; this change does not extend that date. History of the
+public exception: `docs/operations/polyfin-public-renewal-2026-12.md`. The
+upstream release and GHCR digest are recorded, but
 no upstream Cosign signature or GitHub artifact attestation was found and none
 is claimed. Trivy output remains complete and visible.
 

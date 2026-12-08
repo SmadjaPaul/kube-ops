@@ -6,7 +6,7 @@
   },
   "approval": {
     "type": "explicit-operator-risk-acceptance",
-    "scope": "Official Polyfin 0.89.2 pilot, served publicly on tv.smadja.dev through the Cloudflare Tunnel with Polyfin application authentication only (perimeter.mode public-tunnel-app-auth); media.smadja.dev stays internal",
+    "scope": "Official Polyfin 0.89.2 private LAN/VPN pilot only; tv.smadja.dev and media.smadja.dev served by the internal Gateway (public route withdrawn, PLT-742)",
     "record": "Operator accepted in chat on 2026-11-30 (Europe/Paris): « J'accepte », then « Oui, continue » after the 0.89.2 scan triage (32 CVE, 30 already tracked, 2 new HIGH, fixable ones listed), for the private LAN/VPN pilot. Recorded by an agent. Evidence: workflow run 46322899587, artifact polyfin-oci-trivy-amd64. That acceptance expired on 2026-12-05T23:59:59Z. On 2026-12-06 the owner decided in chat: « pour tv.smadja.dev ça doit être publique via tunnel » (relayed by the coordinator, recorded by an agent). The finding rationales below were written for the private perimeter and were NOT re-triaged for public exposure; the image scan was NOT replayed since 2026-11-30 (run 46322899587). This record does not renew the 2026-11-30 acceptance: the owner's merge of the change that introduces perimeter.mode public-tunnel-app-auth is the explicit acceptance of these residual findings under public exposure, bounded to 7 days. RENEWAL (PLT-742c): on 2026-12-06 the owner decided in chat: « Polyfin on renouvelle, je suis ta reco » (relayed by the coordinator, recorded by an agent). The recommendation was a SINGLE renewal of at most 7 days, by reviewed PR, with a public-reachability re-analysis of CVE-2026-137992 (docs/operations/polyfin-public-renewal-2026-12.md) and Cloudflare WAF/rate-limit left as an owner gesture (NOT_TESTED, not applied). Renewals used: 1 of 1. This renewal moves expiresAt from 2026-12-13T23:59:59Z to 2026-12-20T23:59:59Z (+7 days) and is NOT renewable: a second renewal is refused by scripts/polyfin-admission-check.sh (publicDecision.renewals > 1) and by the contract test (expiry beyond 2026-12-20). The image scan was still NOT replayed since 2026-11-30.",
     "expiresAt": "2026-12-20T23:59:59Z",
     "revocation": "Revoke immediately when an upstream or Debian fix is available, the digest changes, the network perimeter changes again (any other host, route, parentRef or Service exposure), a new unapproved finding appears, or anonymous access to an authenticated Polyfin API is observed. No automatic renewal: a renewal needs a new owner decision and a replayed scan."
@@ -30,51 +30,29 @@
     "upstreamCommit": "6924a46d9c7f2237b6bd5ef65adcb3034b5e6bc3"
   },
   "perimeter": {
-    "mode": "public-tunnel-app-auth",
-    "hostname": "tv.smadja.dev",
-    "routeStatus": "public-tunnel",
-    "gateway": "external+internal",
-    "lanVpnOnly": false,
-    "cloudflarePublicRoute": true,
-    "cloudflareAccess": false,
+    "mode": "private",
+    "hostname": null,
+    "routeStatus": "disabled",
+    "gateway": "internal",
+    "lanVpnOnly": true,
+    "cloudflarePublicRoute": false,
     "networkPolicy": "k8s/applications/media/polyfin/networkpolicy.yaml",
-    "publicExposure": true,
-    "externalRoute": true,
+    "publicExposure": false,
+    "externalRoute": false,
     "networkPolicyMaintained": true,
     "credentialsIsolated": true,
     "unauthorizedPrivileges": false,
-    "publicDecision": {
-      "decidedBy": "owner",
-      "decidedAt": "2026-12-06",
-      "quote": "pour tv.smadja.dev ça doit être publique via tunnel",
-      "maxDays": 7,
-      "renewals": 1,
-      "renewal": {
-        "decidedBy": "owner",
-        "decidedAt": "2026-12-06",
-        "quote": "Polyfin on renouvelle, je suis ta reco",
-        "days": 7,
-        "renewable": false
-      }
-    },
     "allowedRoutes": [
-      "aiostreams-family|tv.smadja.dev|gateway/external,gateway/internal|polyfin:80",
+      "aiostreams-family|tv.smadja.dev|gateway/internal|polyfin:80",
       "polyfin-media|media.smadja.dev|gateway/internal|polyfin:80"
     ],
     "controls": [
-      "Exactly two rendered HTTPRoutes (allowedRoutes: name|hosts|namespace/parent[#section]|backends), no RequestMirror filter; no other host, no GRPC/TCP/TLS/UDP route, no Ingress, no LoadBalancer/NodePort Service",
-      "Cloudflare Tunnel wildcard *.smadja.dev to the external Gateway; no Cloudflare Access in front of tv.smadja.dev",
+      "Exactly two rendered HTTPRoutes on the internal Gateway (allowedRoutes); no external parentRef, GRPC/TCP/TLS/UDP route, Ingress, LoadBalancer or NodePort Service",
       "Polyfin application authentication: native accounts, Quick Connect and Authentik OIDC with create_accounts = false; anonymous calls to /Users, /Items, /System/Info and /admin/api/users return 401 (runtime probe 2026-12-06); /System/Info/Public (server name and version) and /QuickConnect/Enabled answer anonymously, /Users/Public returns an empty list",
       "Polyfin egress: identity rules plus public IPv4 TCP/443 (RFC1918, CGNAT and reserved ranges excluded) added by the kustomization overlay; this is not an allowlist",
       "Non-root UID 65532, read-only root filesystem, no capabilities, no service-account token",
       "IPTV, Eclipse and unknown media hosts remain disabled until separately qualified",
       "The CRITICAL libxml2 finding remains separately identifiable and is not hidden"
-    ],
-    "notProven": [
-      "Reachability of the residual findings from the public Internet (not re-triaged)",
-      "Self-service sign-up is disabled (no anonymous account creation observed, not exhaustively tested)",
-      "Brute-force throttling of native password sign-in behind Cloudflare and the Gateway",
-      "Cloudflare WAF or rate-limit rules for tv.smadja.dev"
     ]
   },
   "mustBeAbsent": [

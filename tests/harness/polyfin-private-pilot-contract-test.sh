@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
-# Static gate for the admitted Polyfin family pilot. Perimeter: public on
-# tv.smadja.dev through the Cloudflare Tunnel with application auth only
-# (owner decision 2026-12-06, perimeter.mode public-tunnel-app-auth);
-# media.smadja.dev stays internal. Every other exposure fails closed.
+# Static gate for the admitted Polyfin family pilot. Perimeter: private,
+# internal Gateway only (public route withdrawn, PLT-742); any external
+# exposure fails closed.
 set -euo pipefail
 root=k8s/applications/media/polyfin
 global=k8s/infrastructure/network/policies/applications/media/media/allow-media-access.yaml
@@ -22,9 +21,9 @@ eq() {
   got="${values%%$'\n'*}"
   [[ "$got" == "$3" ]] || { echo "POLYFIN_STATIC=FAIL $2 $1 got=$got want=$3" >&2; exit 1; }
 }
-jq -e '.perimeter.mode == "public-tunnel-app-auth" and .perimeter.hostname == "tv.smadja.dev" and .perimeter.routeStatus == "public-tunnel" and .perimeter.cloudflareAccess == false' \
+jq -e '.perimeter.mode == "private" and .perimeter.publicExposure == false and .perimeter.externalRoute == false and .perimeter.cloudflarePublicRoute == false' \
   .github/polyfin/private-pilot-admission.json >/dev/null || {
-  echo 'POLYFIN_STATIC=FAIL admission perimeter is not the declared public-tunnel-app-auth on tv.smadja.dev' >&2; exit 1
+  echo 'POLYFIN_STATIC=FAIL admission perimeter is not private' >&2; exit 1
 }
 eq '.spec.template.spec.automountServiceAccountToken' "$root/deployment.yaml" false
 # The existing Cilium egress permits only 10.0.20.192:443 for AIOStreams.
@@ -78,14 +77,9 @@ eq '.spec.template.spec.containers[0].image' "$root/deployment.yaml" 'ghcr.io/mo
 [[ "$(jq -r '.approval.expiresAt' .github/polyfin/private-pilot-admission.json)" == '2026-12-20T23:59:59Z' ]] || {
   echo 'POLYFIN_STATIC=FAIL admission expiry mismatch' >&2; exit 1
 }
-# Single owner renewal (PLT-742c): hard ceiling 2026-12-20T23:59:59Z, one
-# renewal used, not renewable. A second renewal must change this test too.
-jq -e '.approval.expiresAt <= "2026-12-20T23:59:59Z"
-  and .perimeter.publicDecision.renewals == 1
-  and .perimeter.publicDecision.renewal.renewable == false
-  and .perimeter.publicDecision.renewal.decidedBy == "owner"
-  and (.approval.record | contains("Renewals used: 1 of 1"))' .github/polyfin/private-pilot-admission.json >/dev/null || {
-  echo 'POLYFIN_STATIC=FAIL public exception is past its single renewal (expiry > 2026-12-20, renewals != 1 or renewable)' >&2; exit 1
+# The public exception ended with the route: no public decision may remain.
+jq -e '.perimeter.publicDecision == null' .github/polyfin/private-pilot-admission.json >/dev/null || {
+  echo 'POLYFIN_STATIC=FAIL public decision left on a private perimeter' >&2; exit 1
 }
 [[ "$(jq '[.acceptedFindings[]] | length' .github/polyfin/private-pilot-admission.json)" == '20' ]] || {
   echo 'POLYFIN_STATIC=FAIL expected 20 tracked official-image findings' >&2; exit 1
@@ -102,7 +96,7 @@ fi
 # Exact allowlist of rendered HTTPRoutes
 # (name|hosts|namespace/parent[#sectionName]|[namespace/]backend:port),
 # pinned here AND in the admission JSON; both must agree with the render.
-want_routes=$'aiostreams-family|tv.smadja.dev|gateway/external,gateway/internal|polyfin:80\npolyfin-media|media.smadja.dev|gateway/internal|polyfin:80'
+want_routes=$'aiostreams-family|tv.smadja.dev|gateway/internal|polyfin:80\npolyfin-media|media.smadja.dev|gateway/internal|polyfin:80'
 policy_routes="$(jq -r '.perimeter.allowedRoutes[]' .github/polyfin/private-pilot-admission.json | LC_ALL=C sort)"
 [[ "$policy_routes" == "$want_routes" ]] || {
   echo "POLYFIN_STATIC=FAIL admission allowedRoutes drifted: ${policy_routes//$'\n'/;}" >&2; exit 1
@@ -135,4 +129,4 @@ bash scripts/polyfin-admission-check.sh \
   --image 'ghcr.io/moodiness/polyfin:0.89.2@sha256:f90a48136d8b67f04b4187d6ff3f23d0b901ac40bc4b28240d80722356956f08' \
   --findings "$tmpfindings" \
   --policy .github/polyfin/private-pilot-admission.json >/dev/null
-echo 'POLYFIN_STATIC=PASS; PUBLIC_TUNNEL_PILOT=ADMITTED_UNTIL_2026-12-20_SINGLE_RENEWAL; SCAN=NOT_REPLAYED_SINCE_2026-11-30; RUNTIME=PENDING'
+echo 'POLYFIN_STATIC=PASS; PRIVATE_PILOT=ADMITTED_UNTIL_2026-12-20; SCAN=NOT_REPLAYED_SINCE_2026-11-30; RUNTIME=PENDING'

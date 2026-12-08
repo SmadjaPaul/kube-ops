@@ -223,14 +223,14 @@ grep -Fq 'Polyfin pilot CVE acceptance (perimeter $mode) is expired' "$expiry_wo
 grep -Fq 'exit 1' "$expiry_workflow" || fail 'expired admission no longer fails the workflow'
 
 # Exercise the validator with synthetic renders. This prevents a scope-only PR
-# from silently weakening the route allowlist (public tv.smadja.dev through the
-# tunnel, internal media.smadja.dev, nothing else) or adding another exposure.
+# from silently weakening the route allowlist (internal tv.smadja.dev and
+# media.smadja.dev, nothing else) or adding another exposure.
 tmp_rendered="$(mktemp /tmp/polyfin-scope-route.XXXXXX)"
 trap 'rm -rf "$tmp_node_missing" "$tmp_node_failing" "$tmp_package_git" "$tmp_git"; rm -f "$tmp_rendered"' EXIT
 routes_yaml() {
   # $1 public-route hostnames, $2 public-route backends, $3 polyfin-media
   # parentRefs, $4 public-route parentRefs, $5 public-route rule filters.
-  local default_tv_parents='{name: external, namespace: gateway}, {name: internal, namespace: gateway}'
+  local default_tv_parents='{name: internal, namespace: gateway}'
   local tv_parents="${4:-$default_tv_parents}" tv_filters="${5:-}"
   printf '%s\n' \
     'apiVersion: gateway.networking.k8s.io/v1' 'kind: HTTPRoute' 'metadata: {name: aiostreams-family}' 'spec:' \
@@ -261,11 +261,12 @@ kind: HTTPRoute
 metadata: {name: synthetic-public-route}
 spec: {parentRefs: [{name: external}], hostnames: [x.smadja.dev]}"
 expect_route_reject 'an external parentRef on polyfin-media' 'polyfin-media|media.smadja.dev|/external,/internal|polyfin:80' "$(routes_yaml 'tv.smadja.dev' '{name: polyfin, port: 80}' '{name: internal}, {name: external}')"
+expect_route_reject 'an external parentRef on tv.smadja.dev' 'aiostreams-family|tv.smadja.dev|gateway/external,gateway/internal|polyfin:80' "$(routes_yaml 'tv.smadja.dev' '{name: polyfin, port: 80}' '{name: internal, namespace: gateway}' '{name: external, namespace: gateway}, {name: internal, namespace: gateway}')"
 expect_route_reject 'an extra hostname on the public route' 'aiostreams-family|tv.smadja.dev,admin.smadja.dev|' "$(routes_yaml 'tv.smadja.dev, admin.smadja.dev' '{name: polyfin, port: 80}' '{name: internal, namespace: gateway}')"
-expect_route_reject 'another backend on the public route' 'aiostreams-family|tv.smadja.dev|gateway/external,gateway/internal|aiostreams:80,polyfin:80' "$(routes_yaml 'tv.smadja.dev' '{name: polyfin, port: 80}, {name: aiostreams, port: 80}' '{name: internal, namespace: gateway}')"
+expect_route_reject 'another backend on the public route' 'aiostreams-family|tv.smadja.dev|gateway/internal|aiostreams:80,polyfin:80' "$(routes_yaml 'tv.smadja.dev' '{name: polyfin, port: 80}, {name: aiostreams, port: 80}' '{name: internal, namespace: gateway}')"
 expect_route_reject 'a parentRef in another namespace' 'aiostreams-family|tv.smadja.dev|evil/external,gateway/internal|polyfin:80' "$(routes_yaml 'tv.smadja.dev' '{name: polyfin, port: 80}' '{name: internal, namespace: gateway}' '{name: external, namespace: evil}, {name: internal, namespace: gateway}')"
 expect_route_reject 'a parentRef sectionName' 'aiostreams-family|tv.smadja.dev|gateway/external#https-other,gateway/internal|polyfin:80' "$(routes_yaml 'tv.smadja.dev' '{name: polyfin, port: 80}' '{name: internal, namespace: gateway}' '{name: external, namespace: gateway, sectionName: https-other}, {name: internal, namespace: gateway}')"
-expect_route_reject 'a cross-namespace backend' 'aiostreams-family|tv.smadja.dev|gateway/external,gateway/internal|other/polyfin:80' "$(routes_yaml 'tv.smadja.dev' '{name: polyfin, namespace: other, port: 80}' '{name: internal, namespace: gateway}')"
+expect_route_reject 'a cross-namespace backend' 'aiostreams-family|tv.smadja.dev|gateway/internal|other/polyfin:80' "$(routes_yaml 'tv.smadja.dev' '{name: polyfin, namespace: other, port: 80}' '{name: internal, namespace: gateway}')"
 expect_route_reject 'a RequestMirror rule filter' 'RequestMirror filter on rendered HTTPRoute: aiostreams-family' "$(routes_yaml 'tv.smadja.dev' '{name: polyfin, port: 80}' '{name: internal, namespace: gateway}' '' 'filters: [{type: RequestMirror, requestMirror: {backendRef: {name: sink, port: 80}}}], ')"
 expect_route_reject 'a RequestMirror backend filter' 'RequestMirror filter on rendered HTTPRoute: aiostreams-family' "$(routes_yaml 'tv.smadja.dev' '{name: polyfin, port: 80, filters: [{type: RequestMirror, requestMirror: {backendRef: {name: sink, port: 80}}}]}' '{name: internal, namespace: gateway}')"
 expect_route_reject 'a missing public route' 'unexpected rendered HTTPRoutes' "${good_routes#*---}"
