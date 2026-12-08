@@ -17,6 +17,12 @@ metadata:
   annotations:
     argocd.argoproj.io/sync-options: Prune=false
 spec:
+  # PLT-264 : sauvegarde Longhorn R2 par inclusion explicite (groupe offsite).
+  inheritedMetadata:
+    labels:
+      recurring-job.longhorn.io/source: enabled
+      recurring-job-group.longhorn.io/default: enabled
+      recurring-job-group.longhorn.io/offsite: enabled
   instances: 1
   # Without this stanza CNPG creates database `app` and login role `app`
   # (secret pg-shared-homelab-app), CONNECT open to PUBLIC. Declared here, and
