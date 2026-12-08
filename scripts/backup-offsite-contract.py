@@ -16,7 +16,7 @@ GROUP = 'recurring-job-group.longhorn.io/offsite'
 JOB = 'recurring-job.longhorn.io/persistent-offsite-backup'
 SOURCE = 'recurring-job.longhorn.io/source'
 # Namespaces whose volume names are generated and never backed up.
-DYNAMIC = ('optio', 'arc-runners-', 'pr-')
+DYNAMIC = ('optio', 'arc-runners', 'pr-')
 # Selection not declared as a PVC or CNPG Cluster manifest.
 OUTSIDE = {
     ('librechat', 'librechat-librechat-images'): 'external chart, label set on the PVC',

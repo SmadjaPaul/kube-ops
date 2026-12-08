@@ -92,3 +92,9 @@ lasuite	lasuite-drive-db-1	PLANNED	Not deployed: classify and select before go-l
 lasuite	lasuite-yhub-db-1	PLANNED	Not deployed: classify and select before go-live
 rustical	rustical-data	PLANNED	Not deployed: classify and select before go-live
 fleet	data-fleet-mysql-0	RETIRED	Previous HDD volume, replaced by data-fleet-mysql-fast-0
+plt-775-hermes-restore	hermes-restored	DRILL	Restore proof copy
+cnpg-restore-drill	bookorbit-restore-1	DRILL	Restore proof copy
+cnpg-restore-drill	synapse-restore-1	DRILL	Restore proof copy
+cnpg-restore-drill	synapse-restore-1-wal	DRILL	Restore proof copy
+cnpg-restore-drill	mas-restore-1	DRILL	Restore proof copy
+cnpg-restore-drill	mas-restore-1-wal	DRILL	Restore proof copy
