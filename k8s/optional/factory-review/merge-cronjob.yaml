@@ -1,4 +1,4 @@
-# PLT-694 : mergeur déterministe ACTIF, documentation seule (allowedPath). Élargir = PR relue, après la
+# PLT-694 : mergeur déterministe ACTIF, docs/architecture seul (allowedPath). Élargir = PR relue, après la
 # qualification du revert (docs/operations/factory-merge.md). Arrêt : `suspend: true`. Le pod porte la seule clé
 # de l'App smadja-factory-merger (Secret factory-merge-app, hors Git) ; aucun modèle, aucun jeton Kubernetes.
 # Egress : politique de base du namespace, partagée : DNS (noms GitHub), GitHub en 443 et API Kubernetes (sans jeton
@@ -57,7 +57,7 @@ spec:
                   test "$(git rev-parse HEAD)" = "$MERGE_COMMIT"
               env:
                 - {name: HOME, value: /tmp}
-                - {name: MERGE_COMMIT, value: "e54691707c9699910122f97e461f064f8dd74406"}
+                - {name: MERGE_COMMIT, value: "7b2ecfb77c8602133b54e07a4a4ae75ba79029e2"}
               securityContext: &csc
                 allowPrivilegeEscalation: false
                 readOnlyRootFilesystem: true

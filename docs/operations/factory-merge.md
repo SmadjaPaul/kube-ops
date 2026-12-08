@@ -1,6 +1,6 @@
 # Mergeur déterministe des PR factory (PLT-694)
 
-État : **`enabled`, documentation seule** (décision de Paul, 08/12/2026), code épinglé sur `e5469170` (#2547).
+État : **`enabled`, `docs/architecture/` seul** (décision de Paul, 08/12/2026), code épinglé sur `7b2ecfb7` (#2556).
 Preuves 1 à 4 : PASS ; preuve 5 (revert) : NOT_TESTED ; preuve 6 : à observer (PLT-694).
 
 `scripts/optio/factory-merge.mjs` et `factory-merge-decide.mjs`, `factory-merge-git.mjs`, CronJob `factory-merge` (`factory-review-control`), App `smadja-factory-merger`
