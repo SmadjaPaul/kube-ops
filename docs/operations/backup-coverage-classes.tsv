@@ -63,6 +63,7 @@ stirling-pdf	stirling-config	REBUILDABLE	Tool configuration
 sure	sure-postgresql-1	IRREPLACEABLE	Personal finance database
 sure	sure-storage	IRREPLACEABLE	Finance attachments
 trilium	trilium-data	IRREPLACEABLE	Personal notes
+silverbullet	silverbullet-data	IRREPLACEABLE	Personal and agent Markdown notes
 vikunja	vikunja-files	IRREPLACEABLE	Task attachments
 vikunja	vikunja-postgresql-1	IRREPLACEABLE	Tasks database
 wellness	sparkyfitness-db-1	IRREPLACEABLE	Sport and health data

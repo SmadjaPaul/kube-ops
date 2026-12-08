@@ -27,6 +27,7 @@ resources:
   - daily-sure.yaml
   - daily-stirling-pdf.yaml
   - daily-vikunja.yaml
+  - daily-silverbullet.yaml
   - daily-open-connector.yaml
   - daily-agentgateway.yaml
   - daily-matrix.yaml
