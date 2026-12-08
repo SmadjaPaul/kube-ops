@@ -13,7 +13,8 @@ For each listed name (no wildcard, no apex, `tv.smadja.dev` excluded):
 | A | `10.0.20.192` (Gateway/internal VIP), TTL 300 |
 | AAAA, HTTPS (65), SVCB (64) | NOERROR with no record (NODATA) |
 
-Any other name falls through to `forward . 10.0.20.1` (UniFi).
+Every other type of a listed name, and every name below it, answers NOERROR with
+no record. Any other name falls through to `forward . 10.0.20.1` (UniFi).
 
 Address: `10.0.20.194` port 53 (LB IP pinned by `lbipam.cilium.io/ips`; the pod
 listens on 1053 as non-root, the Service maps 53 to it). `.192` is the
@@ -32,19 +33,22 @@ policy (`homelab-infra#642`, disabled by default).
 - The resolver forwards only to UniFi (`10.0.20.1`), never to kube-dns
   (`10.96.0.10`). The pod uses `dnsPolicy: Default`.
 - kube-dns forwards to UniFi, and UniFi forwards only the listed names here.
-- The resolver answers listed names itself and never forwards them.
+- The resolver answers listed names and their subtrees itself, for every type, and
+  never forwards them. UniFi delegates the whole subtree: before the `ANY` block,
+  one `TXT` or `MX` query looped between UniFi and the resolver (08/12/2026).
 - Invariant: the UniFi FORWARD_DOMAIN list must be a subset of the names in
   this resolver. A name forwarded by UniFi but missing here would bounce between
   UniFi and the resolver.
 
 ## Lists to keep in sync
 
-The name list lives in the four `template` blocks of the Corefile (one regex,
-identical in each block). The contract test checks that. The UniFi list
+The name list lives in the five `template` blocks of the Corefile (one regex,
+identical in the four typed blocks; the `ANY` block adds the subtrees). The
+contract test checks that. The UniFi list
 (`split_dns_forward.domains` in `homelab-infra`) must be a subset of it.
 `tests/harness/dns-exact-resolver-contract-test.sh` checks the rendered manifests.
 
-The list is static (36 names), but CI now guards its lifecycle:
+The list is static (38 names), but CI now guards its lifecycle:
 `tests/harness/dns-exact-resolver-routes-test.sh` fails when a deployed
 HTTPRoute attached to `gateway/internal` (k8s/applications, k8s/infrastructure)
 is missing from the list (except `tv.smadja.dev` and the apex), or when a listed

@@ -65,7 +65,7 @@ Egress (CiliumNetworkPolicy, default deny): DNS, GitHub, Kubernetes API, `dl.k8s
 ## Gestures of Paul (all that remains)
 
 1. ARC GitHub App installation: add `SmadjaPaul/kube-ops` to the installation of the existing ARC App (GitHub, Settings, Applications), as for `website`. Without it the scale set cannot register.
-2. Revert bot, one-time: create the GitHub App `kube-ops-revert-bot`, installed on `kube-ops` only, permissions Contents read/write, Pull requests read/write, Metadata read. Then set `vars.REVERT_BOT_APP_ID` and `secrets.REVERT_BOT_PRIVATE_KEY` (the one external identity: only a GitHub App can write to `main` and start the required checks; `GITHUB_TOKEN` cannot, and `AGENT_GITHUB_TOKEN` is a personal admin token).
+2. Revert bot, one-time: create the GitHub App `kube-ops-revert-bot`, installed on `kube-ops` only, permissions Contents read/write, Pull requests read/write, Metadata read. Then set the repository variable `REVERT_BOT_APP_ID`, and the secret `REVERT_BOT_PRIVATE_KEY` in the environment `post-merge-revert` (deployment branches: `main` only; no required reviewer, the revert is automatic), never as a repository secret (PLT-694) (the one external identity: only a GitHub App can write to `main` and start the required checks; `GITHUB_TOKEN` cannot, and `AGENT_GITHUB_TOKEN` is a personal admin token).
 3. Switch: set `vars.POST_MERGE_VERIFY_ENABLED=true` once the scale set is Healthy and the App exists.
 
 Nothing else: no Doppler token, no kubeconfig, no ntfy URL in GitHub. The repository already allows squash; the required checks stay in force on the revert PR. The workflow runs on `push` to `main` only, never on PR code (the repository is public).

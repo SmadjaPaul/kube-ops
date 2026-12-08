@@ -113,6 +113,8 @@ export function evaluate(snapshot) {
   if (!/^[0-9a-f]{40}$/.test(main ?? "") || !["ahead", "diverged"].includes(compare.status)) no("compare_unexpected");
   reasons.push(...history(snapshot));
   if (!merge) no("merge_conflict");
+  // La revue a jugé la PR sans ces changements de main. Absent = illisible : refus aussi.
+  else if (merge.overlap !== false) no("base_overlap");
   const files = merge?.files ?? [];
   if (!files.length) no("files_missing");
   if (files.some((f) => !allowedPath(f.filename))) no("path_outside_mandate");
