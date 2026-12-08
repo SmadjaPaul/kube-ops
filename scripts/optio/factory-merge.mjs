@@ -8,6 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { evaluate, POLICY } from "./factory-merge-decide.mjs";
+import { mergeTree } from "./factory-merge-git.mjs";
 
 export { POLICY };
 const SHA = /^[0-9a-f]{40}$/;
@@ -41,16 +42,9 @@ async function pages(api, url, key, total = "total_count") {
 const root = `/repos/${POLICY.repo}`;
 const mainSha = async (api) => (await api(`${root}/git/ref/heads/${POLICY.base}`)).object.sha;
 
-// Résultat réel du merge : le commit de test de GitHub, ses parents et son diff face au main jugé.
-async function mergeOf(api, main, sha) {
-  if (!SHA.test(sha ?? "")) return null;
-  const { parents } = await api(`${root}/git/commits/${sha}`);
-  return { sha, parents, compare: await api(`${root}/compare/${main}...${sha}?per_page=1`) };
-}
-
-// Autres PR fermées portant la même tête (commits/{sha}/pulls ne les rend pas) : leurs refus comptent.
-async function closedElsewhere(api, number, head) {
-  const found = await api(`/search/issues?q=${encodeURIComponent(`repo:${POLICY.repo} is:pr is:closed ${head}`)}&per_page=100`);
+// Autres PR, ouvertes ou fermées, portant la même tête (commits/{sha}/pulls ne rend pas les fermées) : leurs refus comptent.
+async function elsewhere(api, number, head) {
+  const found = await api(`/search/issues?q=${encodeURIComponent(`repo:${POLICY.repo} is:pr ${head}`)}&per_page=100`);
   if (found.incomplete_results !== false || found.total_count !== found.items.length) throw new Error("list_incomplete");
   const others = [];
   for (const other of found.items.filter((item) => item.number !== number)) {
@@ -59,7 +53,7 @@ async function closedElsewhere(api, number, head) {
   return others;
 }
 
-async function snapshot(api, number) {
+async function snapshot(api, number, mergeTreeImpl) {
   const pull = await api(`${root}/pulls/${number}`);
   const head = pull.head.sha;
   const main = await mainSha(api);
@@ -71,11 +65,11 @@ async function snapshot(api, number) {
   const range = `${root}/compare/${main}...${head}`;
   const compare = await api(`${range}?per_page=1`);
   compare.commits = await pages(api, range, "commits", "total_commits");
-  const merge = await mergeOf(api, main, pull.merge_commit_sha);
   return {
-    pull, main, rules, rulesets, compare, merge,
-    others: await closedElsewhere(api, number, head),
-    tree: await api(`${root}/git/trees/${merge?.sha ?? head}?recursive=1`),
+    pull, main, rules, rulesets, compare,
+    // Dépôt public : git lit sans jeton.
+    merge: mergeTreeImpl({ remote: `https://github.com/${POLICY.repo}.git`, main, head }),
+    others: await elsewhere(api, number, head),
     reviews: await pages(api, `${root}/pulls/${number}/reviews`),
     events: await pages(api, `${root}/issues/${number}/timeline`),
     checks: await pages(api, `${root}/commits/${head}/check-runs?filter=all`, "check_runs"),
@@ -89,7 +83,7 @@ async function unchanged(api, number, judged) {
     pull.base.ref === POLICY.base && pull.base.sha === judged.pull.base.sha && (await mainSha(api)) === judged.main;
 }
 
-export async function run({ mode, appId, pem, fetchImpl = fetch }) {
+export async function run({ mode, appId, pem, fetchImpl = fetch, mergeTreeImpl = mergeTree }) {
   if (!["dry-run", "enabled"].includes(mode)) return [{ reason: "disabled" }];
   if (appId !== POLICY.mergerAppId) throw new Error("merger_app_refused");
   const now = Math.floor(Date.now() / 1000);
@@ -110,12 +104,12 @@ export async function run({ mode, appId, pem, fetchImpl = fetch }) {
   for (const { number, user, head, draft } of open) {
     if (user?.login !== POLICY.worker.login || draft || !head?.ref?.startsWith(POLICY.prefix)) continue;
     try {
-      let judged = await snapshot(api, number);
+      let judged = await snapshot(api, number, mergeTreeImpl);
       const sha = judged.pull.head.sha;
       let reasons = evaluate(judged);
       // Seconde lecture complète puis relecture de la PR juste avant d'écrire.
       if (!reasons.length && mode === "enabled") {
-        judged = await snapshot(api, number);
+        judged = await snapshot(api, number, mergeTreeImpl);
         reasons = judged.pull.head.sha === sha ? evaluate(judged) : ["head_moved"];
         if (!reasons.length && !(await unchanged(api, number, judged))) reasons = ["changed_before_merge"];
       }

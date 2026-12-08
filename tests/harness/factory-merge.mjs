@@ -7,22 +7,20 @@ import { POLICY, run } from "../../scripts/optio/factory-merge.mjs";
 const pem = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ type: "pkcs8", format: "pem" });
 const HEAD = "a".repeat(40);
 const MAIN = "c".repeat(40);
-const MERGE = "e".repeat(40); // commit de test de GitHub
 const REPO = POLICY.repo;
-const doc = { filename: "docs/operations/note.md", status: "modified", additions: 2, deletions: 1, patch: "@@" };
+const doc = { filename: "docs/operations/note.md", removed: false, mode: "100644", binary: false, additions: 2, deletions: 1 };
 
 function world() {
   const required = Object.entries(POLICY.checks).map(([context, id]) => ({ context, integration_id: id }));
   return {
     permissions: { contents: "write", pull_requests: "write", checks: "read", metadata: "read" },
-    pull: { number: 7, state: "open", merged: false, draft: false, title: "docs: note [skip ci]", body: null, changed_files: 1, merge_commit_sha: MERGE,
+    pull: { number: 7, state: "open", merged: false, draft: false, title: "docs: note [skip ci]", body: null, changed_files: 1,
       mergeable: true, mergeable_state: "blocked", user: { ...POLICY.worker }, head: { sha: HEAD, ref: "optio/task-1", repo: { full_name: REPO } },
       base: { ref: "main", sha: MAIN, repo: { full_name: REPO } } },
     main: MAIN,
     files: [doc], // pulls/7/files : suit la base courante de la PR
-    compared: [doc], // compare(main...commit de test) : contenu réellement mergé
-    commits: [{ sha: HEAD, parents: [{ sha: MAIN }] }], parents: [{ sha: MAIN }, { sha: HEAD }], closed: [],
-    tree: { truncated: false, tree: [{ path: doc.filename, type: "blob", mode: "100644" }] },
+    merge: { files: [doc] }, // git merge-tree(main, tête) : contenu réellement mergé
+    commits: [{ sha: HEAD, parents: [{ sha: MAIN }] }], closed: [], queries: [], merges: [],
     reviews: [], events: [],
     checks: required.map((c) => ({ id: 10, name: c.context, head_sha: HEAD, app: { id: c.integration_id }, check_suite: { id: c.integration_id },
       status: "completed", conclusion: "success", output: { title: `${c.context}: pass` } })),
@@ -53,13 +51,13 @@ async function pass(w, { mode = "enabled", appId = POLICY.mergerAppId, at = {} }
     if (pathname.endsWith("/pulls/6/reviews")) return reply(w.closedReviews);
     if (pathname.endsWith("/reviews")) return reply(w.reviews);
     if (pathname.endsWith("/timeline")) return reply(pathname.includes("/issues/6/") ? [] : w.events);
-    if (pathname === "/search/issues") return reply({ total_count: w.closed.length, incomplete_results: w.partial ?? false, items: w.closed });
-    if (pathname.endsWith(`/git/commits/${MERGE}`)) return reply({ parents: w.parents });
-    if (pathname.includes("/git/trees/")) return reply(w.tree);
+    if (pathname === "/search/issues") {
+      w.queries.push(searchParams.get("q"));
+      return reply({ total_count: w.closed.length, incomplete_results: w.partial ?? false, items: w.closed });
+    }
     if (pathname.endsWith("/check-runs")) return reply({ total_count: w.total ?? w.checks.length, check_runs: w.checks });
     if (pathname.includes("/rules/branches/")) return reply(w.rules);
     if (pathname.includes("/rulesets/")) return reply(w.rulesets[pathname.split("/").pop()]);
-    if (pathname.endsWith(`/compare/${MAIN}...${MERGE}`)) return reply({ status: "ahead", files: w.compared });
     if (pathname.includes("/compare/")) {
       const [size, page] = [Number(searchParams.get("per_page")), Number(searchParams.get("page") ?? 1)];
       return reply({ status: "ahead", behind_by: 0, files: w.files, total_commits: w.total_commits ?? w.commits.length,
@@ -67,7 +65,12 @@ async function pass(w, { mode = "enabled", appId = POLICY.mergerAppId, at = {} }
     }
     throw new Error(`unexpected ${pathname}`);
   };
-  const done = await run({ mode, appId, pem, fetchImpl });
+  const mergeTreeImpl = (args) => {
+    w.merges.push(args);
+    if (w.merge === "broken") throw new Error("git_failed");
+    return w.merge;
+  };
+  const done = await run({ mode, appId, pem, fetchImpl, mergeTreeImpl });
   return { done, writes, grants };
 }
 
@@ -80,18 +83,19 @@ test("positif : un seul merge, SHA attendu, message fixé, jeton borné au dép�
 });
 test("base changée pendant la lecture des fichiers : le contenu face à main est jugé", async () => {
   const w = world();
-  w.compared = [{ ...doc, filename: "k8s/applications/x/deployment.yaml" }];
-  w.tree.tree.push({ path: w.compared[0].filename, type: "blob", mode: "100644" });
+  w.merge = { files: [{ ...doc, filename: "k8s/applications/x/deployment.yaml" }] };
   const { done, writes } = await pass(w); // pulls/7/files montre encore la seule note
   assert.deepEqual([done[0].reasons, writes.length], [["path_outside_mandate"], 0]);
 });
-test("commit de merge fabriqué (2e page), commit de test périmé, base changée, refus sur une PR fermée : aucune écriture", async () => {
+test("commit de merge fabriqué (2e page), conflit, git en panne, base changée, refus sur une autre PR de la même tête : aucune écriture", async () => {
   const crafted = world();
   crafted.commits = [...Array(100).fill(crafted.commits[0]), { sha: HEAD, parents: [{ sha: MAIN }, { sha: "d".repeat(40) }] }];
   const cut = world();
   cut.total_commits = 2;
-  const stale = world();
-  stale.parents = [{ sha: "d".repeat(40) }, { sha: HEAD }];
+  const conflict = world();
+  conflict.merge = null;
+  const broken = world();
+  broken.merge = "broken";
   const retargeted = world();
   retargeted.events = [{ event: "base_ref_changed" }];
   const reopened = world();
@@ -99,11 +103,17 @@ test("commit de merge fabriqué (2e page), commit de test périmé, base changé
   reopened.closedReviews = [{ id: 1, state: "CHANGES_REQUESTED", user: { login: "x" } }];
   const partial = world();
   partial.partial = true;
-  for (const [w, code] of [[crafted, "merge_commit_in_branch"], [cut, "list_incomplete"], [stale, "merge_result_unproven"],
+  for (const [w, code] of [[crafted, "merge_commit_in_branch"], [cut, "list_incomplete"], [conflict, "merge_conflict,files_missing"], [broken, "git_failed"],
     [retargeted, "base_changed"], [reopened, "changes_requested_elsewhere"], [partial, "list_incomplete"]]) {
     const { done, writes } = await pass(w);
-    assert.deepEqual([done[0].reasons, writes.length], [[code], 0], code);
+    assert.deepEqual([done[0].reasons.join(), writes.length], [code, 0], code);
   }
+});
+test("recherche : toute PR de la tête, ouverte ou fermée ; merge calculé sur les SHA épinglés du dépôt public", async () => {
+  const w = world();
+  await pass(w);
+  assert.equal(w.queries[0], `repo:${REPO} is:pr ${HEAD}`);
+  assert.deepEqual(w.merges[0], { remote: `https://github.com/${REPO}.git`, main: MAIN, head: HEAD });
 });
 test("changement juste avant le merge : aucune écriture", async () => {
   const cases = [
