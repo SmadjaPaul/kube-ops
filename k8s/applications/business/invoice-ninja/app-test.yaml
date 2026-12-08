@@ -1,5 +1,6 @@
 auth: none
 exceptions:
+  backup: "PLT-737 : application retiree, plus aucun ecrivain ; sauvegarde finale invoice-ninja-final-20261208 conservee jusqu'au 2027-12-08, 4 PodVolumeBackups Completed verifies le 2026-12-08"
   auth: "login applicatif natif (comptes locaux), pas d'authentification en amont ; route externe pour clients et API"
   observability: "invoice-ninja sans endpoint /metrics natif ; surveillance par la couverture generique kube-prometheus-stack (KubePodCrashLooping, KubePodNotReady)"
   network: "image invoiceninja-debian (php-fpm) demarre en root avec CHOWN/SETUID et ecrit sous public/ et storage/ ; durcissement non-root/rootfs non valide sur cluster"

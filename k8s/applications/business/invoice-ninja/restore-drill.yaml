@@ -97,6 +97,7 @@ metadata:
   namespace: invoice-ninja
 spec:
   schedule: "40 4 * * 0"
+  suspend: true # PLT-737 : le dernier dump est prouvé, plus de nouveau dump à vérifier
   concurrencyPolicy: Forbid
   successfulJobsHistoryLimit: 3
   failedJobsHistoryLimit: 1
