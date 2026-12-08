@@ -138,21 +138,25 @@ Companion tickets: PLT-159 (provisioning/auth), PLT-160 (connectors), PLT-161
 
 The upstream chart is pinned to the official Hermes `v0.23.6` image and runs
 `gateway run`. Its native gateway Webapp is enabled in the managed configuration
-on port **9120**; the Service, HTTPRoute and Cilium ingress rule target that
-port. The separate `hermes dashboard` listener (port 9119) is not started.
+on port **9119**, reusing the existing Service and container port during the
+chart migration with ServerSideApply. The Service, HTTPRoute and Cilium ingress
+rule target that port. The separate `hermes dashboard` process is not started.
 Hermes v0.23.6 documents both interfaces and does not deprecate the Dashboard.
 The Webapp is selected because it serves the Desktop workspace through the same
 gateway process that runs scheduled work, with one `HERMES_HOME` and no custom
 dashboard or scheduler sidecar.
-The chart's TCP readiness probe checks port 9120 before the Service routes
-requests; this proves only that the Webapp listener accepts connections, not
-that Authentik login or a chat works.
+The readiness probe keeps the existing `/api/status` HTTP check on the named
+`webapp` port. Reusing the existing port name and probe handler prevents the
+old Deployment fields from merging into duplicate ports or probe handlers;
+this check proves only that the Webapp listener responds, not that Authentik
+login or a chat works.
 
-The interfaces are not endpoint-compatible. The Dashboard serves its management
+The interfaces are not endpoint-compatible. The Dashboard served its management
 UI and embedded TUI chat through routes including `/api/pty` and `/api/ws` on
-9119. The Webapp is the separate gateway listener on 9120; it uses the gateway
-chat/session APIs and its own frontend. Both use the self-hosted OIDC provider
-configured under `dashboard.oauth.self_hosted` and the bounded
+9119. This deployment leaves that Dashboard process disabled; the native Webapp
+uses the same port number as its separate gateway listener and uses gateway
+chat/session APIs with its own frontend. Both use the self-hosted
+OIDC provider configured under `dashboard.oauth.self_hosted` and the bounded
 `dashboard.trusted_proxies` list. The Webapp requires `webapp.public_url` for
 the external HTTPS origin and callback construction; `dashboard.public_url`
 does not configure that listener. Its OAuth callback is `/auth/callback` on
