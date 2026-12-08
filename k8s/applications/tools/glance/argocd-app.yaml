@@ -1,0 +1,5 @@
+name: glance
+namespace: glance
+postMerge: revert
+# Pas d'opt-in previews : l'app porte une CiliumNetworkPolicy, que le projet Argo
+# `previews` n'admet pas. La preuve d'execution se fait sur homelab apres merge.
