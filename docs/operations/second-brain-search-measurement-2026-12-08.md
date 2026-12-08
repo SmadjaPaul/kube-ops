@@ -30,15 +30,14 @@ Valeurs d'une exécution (Node 26.14.0, 2026-12-08) : la latence varie d'une ex�
 
 ## Seuils et garde-fous
 
-- QMD n'est activé que si gain nDCG ≥ 0,05, latence p95 ≤ 2× native, RAM pic ≤ 1,5× native (p95 ≤ 250 ms).
+- QMD n'est activé que si gain nDCG ≥ 0,05, latence p95 ≤ 2× native et ≤ 250 ms, RAM pic ≤ 1,5× native.
 - Index local par tenant, reconstructible (graine + digest) ; aucun MCP public ; aucun corpus sensible.
-- Refus fail-closed : corpus sensible → exception ; QMD non mesuré → `not_enabled`, jamais `PASS` ; pic RSS de QMD non mesuré → seuil RAM non tenu ; valeurs injectées dans la commande QMD (`{corpus}`, `{tenant}`, `{work}`, `{query}`) → quotées, un mot du corpus n'est jamais interprété par le shell.
+- Refus fail-closed : corpus sensible → exception ; QMD non mesuré → `not_enabled`, jamais `PASS` ; pic RSS de QMD non mesuré → seuil RAM non tenu ; valeurs injectées dans la commande QMD (`{corpus}`, `{tenant}`, `{work}`, `{query}`) → quotées, un mot du corpus n'est jamais interprété par le shell ; `tenant` hors motif → refus `invalid_tenant`, l'écriture reste dans `--work-dir`.
 
 ## Reproduction
 
 ```bash
-node scripts/second-brain-search-bench.mjs --corpus-size {100,1000} --work-dir /tmp/bench
-node --test tests/harness/second-brain-search-bench-test.mjs
+node scripts/second-brain-search-bench.mjs --corpus-size {100,1000} --work-dir /tmp/bench && node --test tests/harness/second-brain-search-bench-test.mjs
 ```
 
 Avec `qmd` installé, le banc mesure QMD via `--qmd-setup 'qmd init && qmd collection add {corpus} --name {tenant} && qmd update && qmd embed' --qmd-command 'qmd search {query}'`.

@@ -214,7 +214,7 @@ export function decide(engines, thresholds = THRESHOLDS) {
   if (!qmd || qmd.status !== 'PASS') return { qmd: 'not_enabled', reason: `qmd_not_measured:${(qmd && qmd.reason) || 'absent'}` };
   const gain = qmd.relevance.overall.ndcg - native.relevance.overall.ndcg;
   const checks = { ndcgGain: gain >= thresholds.ndcgGain,
-    latency: qmd.latency_ms.p95 <= native.latency_ms.p95 * thresholds.latencyRatio,
+    latency: qmd.latency_ms.p95 <= Math.min(native.latency_ms.p95 * thresholds.latencyRatio, thresholds.p95BudgetMs),
     // Un pic RSS non mesure (0) ne vaut pas seuil tenu : QMD reste ecarte.
     ram: qmd.ram_mib.measured !== false && qmd.ram_mib.peak <= native.ram_mib.peak * thresholds.rssRatio };
   return { qmd: Object.values(checks).every(Boolean) ? 'enabled' : 'not_enabled', gain, checks, thresholds };
@@ -239,6 +239,7 @@ export async function runBench(options = {}) {
   const size = Number(options.size || 100);
   const seed = Number(options.seed || 811);
   const tenant = options.tenant || 'default';
+  if (!/^[A-Za-z0-9][\w.-]{0,63}$/.test(tenant)) throw new Error('invalid_tenant');
   const workDir = resolve(options.workDir || mkdtempSync(join(tmpdir(), 'second-brain-bench-')));
   mkdirSync(workDir, { recursive: true });
   const notes = buildCorpus(size, seed);
@@ -250,7 +251,7 @@ export async function runBench(options = {}) {
   const manifestDir = join(workDir, 'index', tenant);
   mkdirSync(manifestDir, { recursive: true });
   const digest = corpusDigest(notes);
-  const manifest = { tenant, engine: 'native', notes: notes.length, digest, terms: native.index.terms, build_ms: native.index.build_ms };
+  const manifest = { tenant, engine: 'native', notes: notes.length, digest, seed, terms: native.index.terms, build_ms: native.index.build_ms };
   writeFileSync(join(manifestDir, 'manifest.json'), `${JSON.stringify(manifest)}\n`);
   return { ticket: 'PLT-811', thresholds: THRESHOLDS, engines: { native, qmd }, decision: decide({ native, qmd }),
     corpus: { size, seed, tenant, notes: notes.length, topics: TOPICS.length, queries: queries.length, digest },

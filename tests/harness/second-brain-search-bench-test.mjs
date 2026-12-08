@@ -36,6 +36,7 @@ test('the decision fails closed unless a gain is measured', () => {
   assert.equal(decide({ native: engine(1, 1, 10), qmd: engine(1.01, 1, 10) }).qmd, 'not_enabled');
   assert.equal(decide({ native: engine(1, 1, 10), qmd: engine(1.2, 100, 1000) }).qmd, 'not_enabled');
   assert.equal(decide({ native: engine(1, 1, 10), qmd: engine(1.2, 1.5, 12) }).qmd, 'enabled');
+  assert.equal(decide({ native: engine(1, 200, 10), qmd: engine(1.2, 400, 12) }).qmd, 'not_enabled');
   assert.equal(decide({ native: engine(1, 1, 10), qmd: { ...engine(1.2, 1.5, 12), ram_mib: { peak: 0, measured: false } } }).qmd, 'not_enabled');
 });
 test('the bench measures both corpus sizes and reports QMD as not measured without a command', async () => {
@@ -48,6 +49,7 @@ test('the bench measures both corpus sizes and reports QMD as not measured witho
   assert.equal(report.decision.qmd, 'not_enabled');
   assert.equal(fs.existsSync(report.manifest), true);
   assert.equal(fs.readdirSync(path.join(dir, 'corpus', 'default')).length, 100);
+  await assert.rejects(() => runBench({ size: 10, workDir: workDir(), tenant: '../escape' }), /invalid_tenant/);
   const large = await runBench({ size: 1000, workDir: workDir() });
   assert.equal(large.engines.native.relevance.lexical.ndcg, 1);
   assert.notEqual(large.corpus.digest, report.corpus.digest);
