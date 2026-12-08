@@ -1,6 +1,6 @@
 # Post-merge verification and automatic revert (PLT-390 lot 3)
 
-Decision (Paul, 20/11/2026): after a merge that touches an app, wait for the production to be reconciled at that commit, run `just app-test APP NAMESPACE --phase runtime --cluster homelab`, and, when the deployment itself is broken, open a `git revert` PR in auto-merge and notify through ntfy. Rules of revert come from PLT-141.
+Decision (Paul, 20/11/2026): after a merge that touches an app, wait for the production to be reconciled at that commit, run `just app-test APP NAMESPACE --phase runtime --cluster homelab`, and, when the deployment itself is broken, open a `git revert` PR, merge it once its checks pass, and notify through ntfy. Rules of revert come from PLT-141.
 
 Cible PLT-394 : une Application par app (`app-<name>`) declaree par `argocd-app.yaml`, voir [argo-app-descriptor.md](argo-app-descriptor.md). La chaine ci-dessous decrit l'etat actuel (une Application par domaine).
 
@@ -10,7 +10,7 @@ Cible PLT-394 : une Application par app (`app-<name>`) declaree par `argocd-app.
 2. `scripts/verify-revision.sh ARGO_APP SHA`: `status.sync.revision` contains the commit, `Synced`, `Healthy`, last operation not `Running`/`Failed`/`Error`. Evidence level RECONCILED. Timeout at most 600 s, then FAIL. The orchestrator passes `--allow-unhealthy`: it still waits for `Healthy`, but at the deadline a `Synced` Application whose last operation `Succeeded` at the commit proves the revision (`HEALTH=<status>` printed). Argo health is aggregate over the domain Application, so it does not gate the proof; a broken deploy (CrashLoop, bad image) reaches `app-test` runtime, whose FAIL leads to REVERT. A sync failure or a revision never reached stays NOT_PROVEN, hence NOTIFY.
 3. `just app-test` (lot 1): `CHECK ...` lines then `APP_TEST=PASS|FAIL|BLOCKED`. Evidence level RUNTIME.
 4. `scripts/lib/post-merge-decision.sh`: `NONE`, `NOTIFY`, `REVERT` or `ESCALATE`.
-5. `scripts/post-merge-revert.sh`: branch `claude/post-merge-revert-<sha12>`, PR labelled `post-merge-revert`, auto-merge squash, trailer `Post-merge-revert-of: <sha>`.
+5. `scripts/post-merge-revert.sh`: branch `claude/post-merge-revert-<sha12>`, PR labelled `post-merge-revert`, no auto-merge: the `merge-revert` job squashes it with `sha` = the commit the bot pushed (PLT-694), only while its base is `main`, and fails if the merge commit is not in `main`, trailer `Post-merge-revert-of: <sha>`.
 6. `scripts/post-merge-notify.sh`: ntfy; in the runner pod the URL comes from the cluster Secret `monitoring/alertmanager-ntfy-url`, elsewhere from Doppler through `doppler-safe.sh`.
 
 ## Decision table
@@ -68,7 +68,7 @@ Egress (CiliumNetworkPolicy, default deny): DNS, GitHub, Kubernetes API, `dl.k8s
 2. Revert bot, one-time: create the GitHub App `kube-ops-revert-bot`, installed on `kube-ops` only, permissions Contents read/write, Pull requests read/write, Metadata read. Then set `vars.REVERT_BOT_APP_ID` and `secrets.REVERT_BOT_PRIVATE_KEY` (the one external identity: only a GitHub App can write to `main` and start the required checks; `GITHUB_TOKEN` cannot, and `AGENT_GITHUB_TOKEN` is a personal admin token).
 3. Switch: set `vars.POST_MERGE_VERIFY_ENABLED=true` once the scale set is Healthy and the App exists.
 
-Nothing else: no Doppler token, no kubeconfig, no ntfy URL in GitHub. The repository already allows auto-merge and squash; the required checks stay in force on the revert PR. The workflow runs on `push` to `main` only, never on PR code (the repository is public).
+Nothing else: no Doppler token, no kubeconfig, no ntfy URL in GitHub. The repository already allows squash; the required checks stay in force on the revert PR. The workflow runs on `push` to `main` only, never on PR code (the repository is public).
 
 ## Evidence
 
