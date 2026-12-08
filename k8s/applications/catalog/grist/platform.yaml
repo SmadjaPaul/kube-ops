@@ -1,0 +1,47 @@
+# PLT-825 : Grist est prive : Gateway interne seulement (LAN et NetBird), aucun lien public ;
+# la CiliumNetworkPolicy coupe l'acces direct au pod.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: grist
+  annotations: {argocd.argoproj.io/sync-options: Prune=false,Delete=false}
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/warn: restricted
+---
+apiVersion: v1
+kind: Service
+metadata: {name: grist, namespace: grist}
+spec:
+  selector: {app.kubernetes.io/name: grist}
+  ports: [{name: http, port: 80, targetPort: http}]
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: {name: grist, namespace: grist}
+spec:
+  parentRefs: [{name: internal, namespace: gateway}]
+  hostnames: [grist.smadja.dev]
+  rules: [{backendRefs: [{name: grist, port: 80}]}]
+---
+# Default deny : seuls la Gateway interne et les sondes du noeud entrent ; la sortie se
+# limite a Authentik (OIDC) et au DNS du cluster.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: grist-app, namespace: grist}
+spec:
+  endpointSelector:
+    matchLabels: {app.kubernetes.io/name: grist}
+  ingress:
+    - fromEntities: [host, remote-node, ingress]
+      toPorts: [{ports: [{protocol: TCP, port: "8484"}]}]
+  egress:
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: kube-system, k8s:k8s-app: kube-dns}
+      toPorts: [{ports: [{protocol: UDP, port: "53"}, {protocol: TCP, port: "53"}]}]
+    - toCIDRSet: [{cidr: 10.0.20.192/32}]
+      toPorts: [{ports: [{protocol: TCP, port: "443"}]}]
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: auth, app.kubernetes.io/name: authentik}
+      toPorts: [{ports: [{protocol: TCP, port: "9000"}]}]

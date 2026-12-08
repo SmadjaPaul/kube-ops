@@ -1,0 +1,122 @@
+# PLT-825 : Grist Community (gristlabs/grist), autorite des saisies. Mono-replica sur un PVC
+# : les documents sont des bases SQLite (/persist/docs), la base d'instance aussi. Pas de
+# Redis (instance mono-replica, comme l'exemple officiel). Sandbox pyodide (WASM dans le
+# processus) : ni gVisor, ni namespace utilisateur - compatible avec la baseline PSA.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: grist-data
+  namespace: grist
+  annotations: {argocd.argoproj.io/sync-options: Prune=false,Delete=false}
+  labels:
+    recurring-job.longhorn.io/source: enabled
+    recurring-job-group.longhorn.io/default: enabled
+    recurring-job-group.longhorn.io/offsite: enabled
+    recurring-job.longhorn.io/persistent-offsite-backup: enabled
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: longhorn-fast
+  resources: {requests: {storage: 10Gi}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: grist
+  namespace: grist
+  annotations: {secret.reloader.stakater.com/reload: grist-oidc}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app.kubernetes.io/name: grist}}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: grist}
+    spec:
+      automountServiceAccountToken: false
+      hostNetwork: false
+      hostPID: false
+      hostIPC: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: grist
+          image: gristlabs/grist:1.7.23@sha256:5a64d8ab13357582e7846a0fb12b18b23f3273416a62b524d73f174b4353d827
+          env:
+            - {name: HOME, value: /tmp}
+            - {name: TMPDIR, value: /tmp}
+            - {name: APP_HOME_URL, value: "https://grist.smadja.dev"}
+            - {name: GRIST_HOST, value: "0.0.0.0"}
+            - {name: GRIST_SANDBOX_FLAVOR, value: pyodide}
+            # Aucun acces anonyme : un document partage exige une session authentifiee.
+            - {name: GRIST_FORCE_LOGIN, value: "true"}
+            # La recherche de version sortante est bloquee par la CiliumNetworkPolicy.
+            - {name: GRIST_ALLOW_AUTOMATIC_VERSION_CHECKING, value: "false"}
+            # OIDC natif Authentik : l'edition complete s'active avec la cle d'activation
+            # (gratuite pour un particulier), lue depuis Doppler.
+            - {name: GRIST_SERVER_EDITION, value: full}
+            - {name: GRIST_OIDC_IDP_ISSUER, value: "https://auth.smadja.dev/application/o/grist/"}
+            - {name: GRIST_OIDC_IDP_CLIENT_ID, value: grist}
+            - {name: GRIST_OIDC_IDP_SCOPES, value: "openid email profile"}
+            # Les deux secrets attendent le Secret grist-oidc : le pod ne demarre pas sans.
+            - name: GRIST_OIDC_IDP_CLIENT_SECRET
+              valueFrom: {secretKeyRef: {name: grist-oidc, key: OIDC_CLIENT_SECRET}}
+            - name: GRIST_ACTIVATION
+              valueFrom: {secretKeyRef: {name: grist-oidc, key: ACTIVATION_KEY}}
+          ports: [{name: http, containerPort: 8484}]
+          # Grist n'expose pas de point de sante sans session : sonde TCP ; la preuve
+          # applicative vient de `just app-test grist grist --phase runtime`.
+          startupProbe: {tcpSocket: {port: http}, periodSeconds: 5, failureThreshold: 60}
+          readinessProbe: {tcpSocket: {port: http}, periodSeconds: 10}
+          livenessProbe: {tcpSocket: {port: http}, periodSeconds: 20, failureThreshold: 3}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          resources: {requests: {cpu: 250m, memory: 1Gi}, limits: {cpu: "2", memory: 4Gi}}
+          volumeMounts: [{name: data, mountPath: /persist}, {name: tmp, mountPath: /tmp}]
+      volumes:
+        - {name: data, persistentVolumeClaim: {claimName: grist-data}}
+        - {name: tmp, emptyDir: {sizeLimit: 512Mi}}
+---
+# PLT-825 : structure du document Grist de capture (Templates as Code). Aucune donnee
+# personnelle ici : les lignes vivent dans Grist, jamais dans Git, Linear ou la CI. Ni score
+# global ni score de moralite ; les reflexions longues restent dans le second cerveau prive.
+# Partage par personne et par document, jamais de lien public. PRD-165 (journees, TJM) et
+# AdventureLog (experiences) restent hors du modele : Grist est une entree, pas un depot.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grist-capture-model
+  namespace: grist
+data:
+  capture-model.yaml: |
+    version: 1
+    document:
+      name: personal-capture
+      owners: [owner]
+      acl: {default: none, readers: [family], writers: [owner]}
+      tables:
+        Domaines:
+          columns: {domaine: Text, description: Text, ordre: Int}
+        Valeurs:
+          columns: {valeur: Text, domaine: "Ref:Domaines", formulation: Text}
+        Objectifs:
+          columns: {objectif: Text, domaine: "Ref:Domaines", valeurs: "Ref:Valeurs", horizon: Choice, critere: Text, statut: Choice, echeance: Date}
+        Evaluations:
+          facultatif: true
+          columns: {objectif: "Ref:Objectifs", date: Date, constat: Text, suite: Text}
+        Bilans:
+          columns: {date: Date, periode: Text, domaine: "Ref:Domaines", ce_qui_va_bien: Text, ce_qui_bloque: Text, ajustements: Text, second_brain_ref: Text}
+        Idees:
+          columns: {idee: Text, domaine: "Ref:Domaines", origine: Text, source_ref: Text, a_explorer: Choice}
+        Journal:
+          columns: {horodatage: DateTime, table_origine: Text, cle: Text, provenance: Text, empreinte: Text, note: Text}
+    deferred:
+      - "PRD-165 : journees de travail et TJM, seulement si la decision le confirme."
+      - "AdventureLog : les experiences restent dans AdventureLog, Grist n'en fait pas un second referentiel."
+      - "PLT-823 (Orilue) : contrat de source API cote Orilue, pas un second referentiel ici."

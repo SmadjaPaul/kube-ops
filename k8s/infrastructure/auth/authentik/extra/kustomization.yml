@@ -80,6 +80,9 @@ configMapGenerator:
       - ./blueprints/apps-miniflux.yaml
       # PLT-805 : OIDC interne SilverBullet (secret client genere par Authentik).
       - ./blueprints/apps-silverbullet.yaml
+      # PLT-825 : OIDC prive Grist (Personal Data Capture) ; le secret client est genere
+      # par Authentik, il n'est jamais pose en clair dans Git.
+      - ./blueprints/apps-grist.yaml
       - ./blueprints/apps-lasuite-docs.yaml
       - ./blueprints/apps-lasuite-drive.yaml
       - ./blueprints/apps-lasuite-e2e.yaml

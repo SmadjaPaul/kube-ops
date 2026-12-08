@@ -221,3 +221,8 @@ tests/harness/polyfin-private-pilot-scope-test.sh
 tests/harness/connaissances-contract-test.sh
 # PLT-805 : serveur SilverBullet sans exécution, provisionnement en échec fermé, sortie réseau.
 tests/harness/silverbullet-contract-test.sh
+# PLT-825 : contrat Personal Data Capture (Grist) : une seule app Argo sur la Gateway
+# interne, OIDC natif Authentik sans secret en Git, image epinglee, sondes et ressources,
+# PVC longhorn-fast avec sauvegarde offsite, modele de saisie structurel sans score global
+# ni score de moralite, et report explicite de PRD-165 / AdventureLog.
+tests/harness/grist-contract-test.sh
