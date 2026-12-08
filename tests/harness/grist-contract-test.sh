@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
-# PLT-825 : contrat Grist (Personal Data Capture). Exposition interne seule, OIDC natif
-# sans secret en Git, image epinglee, sondes/ressources/racine en lecture seule, PVC
-# couvert par la sauvegarde hors site, modele de capture structurel (ni score global ni
-# score de moralite). Lecture seule, aucun acces cluster, aucune ecriture dans le depot.
+# PLT-825 : contrat Grist (Personal Data Capture) : exposition interne seule, OIDC natif sans
+# secret en Git, image epinglee, sondes/ressources/racine en lecture seule, PVC couvert par la
+# sauvegarde hors site, modele de capture structurel (ni score global ni de moralite). Lecture
+# seule, aucun acces cluster, aucune ecriture dans le depot.
 set -euo pipefail
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
 app="$repo/k8s/applications/catalog/grist"
 bp="$repo/k8s/infrastructure/auth/authentik/extra/blueprints/apps-grist.yaml"
 fail() { echo "GRIST_CONTRACT=FAIL $*" >&2; exit 1; }
 
-for f in argocd-app.yaml kustomization.yaml workloads.yaml platform.yaml externalsecret.yaml app-test.yaml; do
+for f in argocd-app.yaml kustomization.yaml app.yaml app-test.yaml; do
   [[ -f "$app/$f" ]] || fail "reason=missing_file file=$f"
 done
 [[ -f "$bp" ]] || fail "reason=missing_file file=apps-grist.yaml"
@@ -49,7 +49,7 @@ def check(c, r):
     if not c: problems.append(r)
 def load(p): return [d for d in yaml.safe_load_all(p.read_text()) if d]
 def kind(ds, k): return [d for d in ds if d.get("kind") == k]
-workloads, platform = load(app / "workloads.yaml"), load(app / "platform.yaml")
+platform = workloads = load(app / "app.yaml")
 # Modele de capture : un ConfigMap reconcile par Argo (structure en code, lignes dans Grist).
 cms = kind(workloads, "ConfigMap")
 check(len(cms) == 1, "reason=one_capture_model")

@@ -1,3 +1,51 @@
+# PLT-825 : Grist est prive : Gateway interne seulement (LAN et NetBird), aucun lien public ;
+# la CiliumNetworkPolicy coupe l'acces direct au pod.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: grist
+  annotations: {argocd.argoproj.io/sync-options: Prune=false,Delete=false}
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/warn: restricted
+---
+apiVersion: v1
+kind: Service
+metadata: {name: grist, namespace: grist}
+spec:
+  selector: {app.kubernetes.io/name: grist}
+  ports: [{name: http, port: 80, targetPort: http}]
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: {name: grist, namespace: grist}
+spec:
+  parentRefs: [{name: internal, namespace: gateway}]
+  hostnames: [grist.smadja.dev]
+  rules: [{backendRefs: [{name: grist, port: 80}]}]
+---
+# Default deny : seuls la Gateway interne et les sondes du noeud entrent ; la sortie se
+# limite a Authentik (OIDC) et au DNS du cluster.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: grist-app, namespace: grist}
+spec:
+  endpointSelector:
+    matchLabels: {app.kubernetes.io/name: grist}
+  ingress:
+    - fromEntities: [host, remote-node, ingress]
+      toPorts: [{ports: [{protocol: TCP, port: "8484"}]}]
+  egress:
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: kube-system, k8s:k8s-app: kube-dns}
+      toPorts: [{ports: [{protocol: UDP, port: "53"}, {protocol: TCP, port: "53"}]}]
+    - toCIDRSet: [{cidr: 10.0.20.192/32}]
+      toPorts: [{ports: [{protocol: TCP, port: "443"}]}]
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: auth, app.kubernetes.io/name: authentik}
+      toPorts: [{ports: [{protocol: TCP, port: "9000"}]}]
+---
 # PLT-825 : Grist Community (gristlabs/grist), autorite des saisies. Mono-replica sur un PVC
 # : les documents sont des bases SQLite (/persist/docs), la base d'instance aussi. Pas de
 # Redis (instance mono-replica, comme l'exemple officiel). Sandbox pyodide (WASM dans le
@@ -120,3 +168,15 @@ data:
       - "PRD-165 : journees de travail et TJM, seulement si la decision le confirme."
       - "AdventureLog : les experiences restent dans AdventureLog, Grist n'en fait pas un second referentiel."
       - "PLT-823 (Orilue) : contrat de source API cote Orilue, pas un second referentiel ici."
+---
+# PLT-825 : les deux secrets de Grist (client OIDC, cle d'activation) sont lus dans Doppler, jamais en Git.
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata: {name: grist-oidc, namespace: grist}
+spec:
+  refreshInterval: 1h
+  secretStoreRef: {name: doppler-cluster, kind: ClusterSecretStore}
+  target: {name: grist-oidc, creationPolicy: Owner}
+  data:
+    - {secretKey: OIDC_CLIENT_SECRET, remoteRef: {key: APP_GRIST_OIDC_CLIENT_SECRET}}
+    - {secretKey: ACTIVATION_KEY, remoteRef: {key: APP_GRIST_ACTIVATION_KEY}}
