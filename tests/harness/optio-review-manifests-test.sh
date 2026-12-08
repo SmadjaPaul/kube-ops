@@ -280,6 +280,8 @@ merge='.[] | select(.kind == "CronJob" and .metadata.name == "factory-merge") | 
 has "[$merge | .containers[].env[] | select(.name == \"FACTORY_MERGE\") | .value] == [\"disabled\"]" merge-disabled
 has "[$merge | .initContainers[].env[] | select(.name == \"MERGE_COMMIT\") | .value] == [\"0000000000000000000000000000000000000000\"]" merge-commit
 has "[$merge | .containers[].command] == [[\"node\", \"/work/kube-ops/scripts/optio/factory-merge.mjs\"]]" merge-command
+# Le pod clone le dépôt sous /tmp : trop petit, une grosse PR le fait évincer à chaque passage.
+has "[$merge | .volumes[] | select(.name == \"tmp\") | .emptyDir.sizeLimit] == [\"1Gi\"]" merge-tmp
 has "[$merge | (.initContainers + .containers)[] | .image] == [\"$image\", \"$image\"]" merge-image
 has "[$merge | .automountServiceAccountToken, [.containers[].env[] | select(has(\"valueFrom\"))]] == [false, []]" merge-no-token
 has '[.[] | select(.kind == "CronJob") | select([.spec.jobTemplate.spec.template.spec.volumes[]?.secret.secretName] | index("factory-merge-app")) | .metadata.name] == ["factory-merge"]' merge-key-only
