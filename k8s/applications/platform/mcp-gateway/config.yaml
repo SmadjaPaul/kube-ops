@@ -68,6 +68,37 @@ binds:
                       "script__maison_musique_jouer", "script__maison_musique_pause",
                       "script__maison_musique_reprendre", "script__maison_musique_transferer",
                       "script__maison_musique_volume"]
+                  # SparkyFitness (PLT-798), tools that only read (daily_checkin_wizard returns
+                  # text). Never listed: photo and label analysis (AI provider), developer tools.
+                  - allow: >-
+                      mcp.tool.target == "sf" && mcp.tool.name in [
+                      "sparky_list_exercises", "sparky_get_exercise_details", "sparky_search_exercises",
+                      "sparky_get_exercise_diary", "sparky_get_daily_exercise_totals",
+                      "sparky_get_recent_exercise_entries", "sparky_get_exercise_usage",
+                      "sparky_get_exercise_progress", "sparky_get_exercise_stats", "sparky_list_foods",
+                      "sparky_get_food_details", "sparky_search_foods", "sparky_get_food_diary",
+                      "sparky_get_nutrition_summary", "sparky_get_day_status",
+                      "sparky_get_recent_food_entries", "sparky_get_food_usage",
+                      "sparky_get_caffeine_kinetics", "sparky_get_blood_alcohol", "sparky_get_barcode",
+                      "sparky_get_goal_snapshot", "sparky_get_health_summary", "sparky_analyze_trends",
+                      "sparky_get_30_day_trends", "sparky_detect_patterns",
+                      "sparky_generate_coaching_plan", "sparky_review_calorie_target",
+                      "sparky_check_engagement", "sparky_get_logging_streak",
+                      "sparky_get_contextual_nudge", "sparky_get_integrations",
+                      "sparky_get_synced_data", "sparky_get_report", "sparky_get_daily_report",
+                      "sparky_get_dashboard", "sparky_compare_metrics", "sparky_daily_checkin_wizard"]
+                  # SparkyFitness, tools that mix reads and writes: each one also needs a guard
+                  # below that restricts its action.
+                  - allow: >-
+                      mcp.tool.target == "sf" && mcp.tool.name in [
+                      "sparky_manage_exercise", "sparky_manage_food", "sparky_manage_workout_plans",
+                      "sparky_manage_run_program", "sparky_manage_checkin", "sparky_manage_symptoms",
+                      "sparky_manage_medications", "sparky_manage_custom_nutrients",
+                      "sparky_manage_water_containers", "sparky_manage_favorites",
+                      "sparky_manage_allergens", "sparky_manage_meal_plans",
+                      "sparky_manage_progress_photos", "sparky_get_sleep_science",
+                      "sparky_manage_habits", "sparky_manage_goals", "sparky_manage_profile",
+                      "sparky_food_assistant_state"]
               mcpGuardrails: &paul_guardrails
                 processors:
                   # Turning a thing on or off must name an allowed domain. A name or an area alone
@@ -109,6 +140,103 @@ binds:
                       (!has(mcp.params.arguments.source) || mcp.params.arguments.source == "" ||
                       mcp.params.arguments.source.matches("^media_player[.][a-z0-9_]+$")))
                     reject: name one media_player entity
+                  # SparkyFitness: [tool, admitted actions, refused actions]. `action` must be given
+                  # (the server otherwise guesses it, up to a delete) and no argument may be named
+                  # like an action (the server un-nests {delete_entry: {...}} over `action`).
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      mcp.params.name.contains("sparky_") && [
+                      ["sparky_manage_exercise", ["search_exercises", "list_exercise_diary",
+                      "get_workout_presets", "get_workout_preset", "get_exercise_details",
+                      "get_exercise_progress", "suggest_alternatives", "get_workout_coaching",
+                      "create_exercise", "duplicate_exercise", "log_exercise", "log_workout_preset",
+                      "log_workout", "update_exercise_entry", "create_workout_preset",
+                      "update_workout_preset", "rate_workout"],
+                      ["delete_exercise_entry", "delete_workout_preset"]],
+                      ["sparky_manage_food", ["search_food", "lookup_food_nutrition", "list_meal_types",
+                      "search_meal", "list_diary", "get_nutritional_summary", "get_water_history",
+                      "log_food", "log_external_food", "create_food", "log_meal", "update_entry",
+                      "set_food_notes", "set_food_barcode", "update_food", "update_food_variant",
+                      "copy_from_yesterday", "save_as_meal_template", "log_water"],
+                      ["delete_entry", "delete_food"]],
+                      ["sparky_manage_workout_plans", ["list_workout_plans", "get_workout_plan",
+                      "get_active_workout_plan", "propose_plan_changes", "apply_plan_changes",
+                      "create_workout_plan", "update_workout_plan"], ["delete_workout_plan"]],
+                      ["sparky_manage_run_program", ["get_run_program", "get_fitness_tests",
+                      "set_run_program_enabled", "repeat_run_program_week", "move_run_program",
+                      "set_run_program_schedule", "adjust_run_program_running"],
+                      ["start_run_program", "realign_run_program"]],
+                      ["sparky_manage_checkin", ["list_categories", "list_checkin_diary",
+                      "get_fasting_status", "get_biometrics_history", "get_custom_metrics_history",
+                      "get_oral_care_summary", "log_biometrics", "log_custom_metric", "create_category",
+                      "log_mood", "log_fasting", "log_sleep"], []],
+                      ["sparky_manage_symptoms", ["list_definitions", "list_entries", "get_ongoing",
+                      "list_options", "get_metrics", "create_definition", "update_definition",
+                      "log_entry", "start_episode", "update_severity", "end_episode",
+                      "mark_symptom_free", "create_option"], ["delete_definition"]],
+                      ["sparky_manage_medications", ["list_medications", "get_medication",
+                      "list_entries", "list_injections", "list_schedules", "log", "log_injection",
+                      "update_entry"], ["delete_entry", "delete_medication", "delete_schedule",
+                      "create_medication", "update_medication", "add_schedule"]],
+                      ["sparky_manage_custom_nutrients", ["list_custom_nutrients",
+                      "get_custom_nutrient", "create_custom_nutrient", "update_custom_nutrient"],
+                      ["delete_custom_nutrient"]],
+                      ["sparky_manage_water_containers", ["list_water_containers",
+                      "get_water_container", "create_water_container", "update_water_container",
+                      "set_primary_water_container"], ["delete_water_container"]],
+                      ["sparky_manage_favorites", ["list_favorites", "add_favorite"],
+                      ["remove_favorite"]],
+                      ["sparky_manage_allergens", ["list_allergens", "add_allergen"],
+                      ["remove_allergen"]],
+                      ["sparky_manage_meal_plans", ["list_meal_plans", "get_meal_plan",
+                      "duplicate_meal_plan"], ["delete_meal_plan"]],
+                      ["sparky_manage_progress_photos", ["list_photo_dates", "list_photos"],
+                      ["delete_photo"]],
+                      ["sparky_get_sleep_science", ["sleep_debt", "mctq_stats", "daily_need",
+                      "energy_curve", "chronotype", "data_sufficiency", "recalculate_baseline"], []],
+                      ["sparky_manage_habits", ["list_habits", "log_habit", "get_habit_history"], []],
+                      ["sparky_manage_goals", ["get_goals", "list_goal_timeline"], ["set_goals"]],
+                      ["sparky_manage_profile", ["get_profile", "get_preferences"],
+                      ["update_profile", "update_preferences"]],
+                      ["sparky_food_assistant_state", ["list_preferences", "list_tasks", "get_task"],
+                      ["remember_preference", "forget_preference", "start_task", "checkpoint_task",
+                      "cancel_task", "resume_task"]]
+                      ].exists(g, mcp.params.name.endsWith(g[0]) &&
+                      (!(has(mcp.params.arguments) && has(mcp.params.arguments.action) &&
+                      mcp.params.arguments.action in g[1]) ||
+                      mcp.params.arguments.exists(k, k in g[1] || k in g[2])))
+                    reject: name one admitted action, with flat arguments
+                  # SparkyFitness: no public sharing, no rewrite of the diary history.
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      (mcp.params.name.endsWith("sparky_manage_exercise") &&
+                      has(mcp.params.arguments) && has(mcp.params.arguments.is_public)) ||
+                      (mcp.params.name.endsWith("sparky_manage_food") &&
+                      has(mcp.params.arguments) && has(mcp.params.arguments.update_existing_entries))
+                    reject: no public sharing and no rewrite of past entries
+                  # SparkyFitness: these arguments replace what a plan or a preset holds.
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      (mcp.params.name.endsWith("sparky_manage_workout_plans") &&
+                      mcp.params.arguments.action == "update_workout_plan" &&
+                      (has(mcp.params.arguments.sessions) || has(mcp.params.arguments.assignments) ||
+                      has(mcp.params.arguments.schedule_type))) ||
+                      (mcp.params.name.endsWith("sparky_manage_exercise") &&
+                      mcp.params.arguments.action == "update_workout_preset" &&
+                      has(mcp.params.arguments.exercises))
+                    reject: no replacement of the content of a plan or a preset
+                  # SparkyFitness: an empty (or null) note erases the stored one.
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      mcp.params.name.contains("sparky_") && has(mcp.params.arguments) &&
+                      has(mcp.params.arguments.notes) && has(mcp.params.arguments.action) &&
+                      mcp.params.arguments.action in ["set_food_notes", "update_entry"] &&
+                      !mcp.params.arguments.notes.matches(r"\S")
+                    reject: an empty note would erase the stored one
               localRateLimit: &limits
                 - {maxTokens: 120, tokensPerFill: 120, fillInterval: 60s, type: requests}
               requestHeaderModifier: &headers
@@ -130,6 +258,18 @@ binds:
                             value: {file: /secrets/ha/token}
                         http:
                           requestTimeout: 30s
+                    # SparkyFitness (PLT-798), native MCP. The key is the owner's own, scope full:
+                    # only the rules and guards above separate routine writes from the rest.
+                    # The key is administrative; accepted exception, see homelab-infra docs/decisions.md D-2026-12-08-06.
+                    - name: sf
+                      mcp:
+                        host: http://sparkyfitness-server.wellness.svc.cluster.local:3010/mcp
+                      policies:
+                        backendAuth:
+                          key:
+                            value: {file: /secrets/sf/api-key}
+                        http:
+                          requestTimeout: 20s
           - name: paul-hermes
             matches:
               - path: {exact: /paul-hermes/mcp}
