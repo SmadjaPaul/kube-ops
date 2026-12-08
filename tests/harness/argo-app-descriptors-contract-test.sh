@@ -17,8 +17,10 @@ fresh() { # depot de travail minimal : racine Argo + domaine tools
   cp -R "$repo_root/k8s/clusters/oracle-a1/argocd-root" "$tmp/w/k8s/clusters/oracle-a1/argocd-root"
   cp "$repo_root/k8s/clusters/oracle-a1/capacity.yaml" "$tmp/w/k8s/clusters/oracle-a1/capacity.yaml"
   cp -R "$repo_root/k8s/applications/tools" "$tmp/w/k8s/applications/tools"
-  # le domaine reel porte aussi l'app pilote OKE (whoami) : les cas ci-dessous partent de it-tools seul
+  # le domaine reel porte aussi l'app pilote OKE (whoami) et SilverBullet : les cas ci-dessous
+  # partent de it-tools seul
   rm -rf "$tmp/w/k8s/applications/tools/whoami"
+  rm -rf "$tmp/w/k8s/applications/tools/silverbullet"
   printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\n\nresources:\n- it-tools\n' >"$tmp/w/k8s/applications/tools/kustomization.yaml"
 }
 
