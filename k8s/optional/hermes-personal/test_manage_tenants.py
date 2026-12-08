@@ -82,6 +82,9 @@ class TenantContractTest(unittest.TestCase):
             {"name": "hermes-home-migration", "mountPath": "/hermes-migration", "readOnly": True}])
         self.assertEqual(values["service"]["ports"], [{
             "name": "webapp", "port": 9120, "targetPort": 9120, "protocol": "TCP"}])
+        self.assertEqual(values["probes"]["readiness"], {
+            "tcpSocket": {"port": 9120}, "periodSeconds": 10,
+            "timeoutSeconds": 3, "failureThreshold": 3})
         managed_config = resource_from(values, "ConfigMap", "hermes-managed-config")
         self.assertEqual(values["podAnnotations"]["checksum/hermes-managed-config"],
                          "{{ .managedConfigChecksum }}")
@@ -235,6 +238,22 @@ class HomeMigrationTest(unittest.TestCase):
             self.assertIn("unmarked Hermes migration stage", result.stderr)
             self.assertEqual(sentinel.read_text(), "preserve")
 
+    def test_invalid_destination_fails_before_deleting_valid_marked_stage(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            target = root / "hermes-home"
+            target.mkdir()
+            (target / "user-data").write_text("preserve destination")
+            stage = root / ".hermes-home-migration"
+            stage.mkdir(mode=0o700)
+            (stage / ".hermes-home-migration-in-progress").write_text("v1\n")
+            staged = stage / "partial-copy"
+            staged.write_text("preserve stage")
+            result = self.run_migration(root)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual((target / "user-data").read_text(), "preserve destination")
+            self.assertEqual(staged.read_text(), "preserve stage")
+
     def test_migration_rejects_wrong_marker_and_symlinked_destination(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -283,6 +302,7 @@ class HomeMigrationTest(unittest.TestCase):
                     (root / ".hermes-home-migration" / ".hermes-home-migration-in-progress").read_text(),
                     "v1\n")
                 self.assertFalse((target / ".hermes-home-migration-complete").exists())
+                self.assertEqual(list(target.iterdir()), [])
                 self.assertEqual({name: (root / name).read_bytes() for name in source_before}, source_before)
                 self.assertEqual(self.run_migration(root).returncode, 0)
                 self.assertEqual((target / "config.yaml").read_text(), "model: retained\n")

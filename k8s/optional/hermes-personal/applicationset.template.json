@@ -95,6 +95,16 @@
                   }
                 ]
               },
+              "probes": {
+                "readiness": {
+                  "tcpSocket": {
+                    "port": 9120
+                  },
+                  "periodSeconds": 10,
+                  "timeoutSeconds": 3,
+                  "failureThreshold": 3
+                }
+              },
               "networkPolicy": {
                 "enabled": false
               },

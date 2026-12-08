@@ -144,6 +144,9 @@ Hermes v0.23.6 documents both interfaces and does not deprecate the Dashboard.
 The Webapp is selected because it serves the Desktop workspace through the same
 gateway process that runs scheduled work, with one `HERMES_HOME` and no custom
 dashboard or scheduler sidecar.
+The chart's TCP readiness probe checks port 9120 before the Service routes
+requests; this proves only that the Webapp listener accepts connections, not
+that Authentik login or a chat works.
 
 The interfaces are not endpoint-compatible. The Dashboard serves its management
 UI and embedded TUI chat through routes including `/api/pty` and `/api/ws` on

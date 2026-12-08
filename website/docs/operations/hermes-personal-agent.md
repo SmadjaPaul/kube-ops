@@ -151,8 +151,10 @@ reduces per-tenant processes and avoids a custom dashboard/scheduler sidecar.
 The chart render and `helm lint` passed; server-side dry-run with the Argo
 field-manager accepted the resources in the existing namespace. The exact
 package downloaded from the Helm repository matched its separately pulled
-release package byte-for-byte. These are STATIC/RECONCILED checks, not a
-production rollout. Runtime gates remain: fresh Authentik callback, authenticated
+release package byte-for-byte (SHA-256 `e361aca38168ae98860dcfee9b8777a9ff48d0bf7d8de5dd6e8443b27fb25bc8`).
+The chart's TCP readiness probe checks port 9120 before the Service routes
+requests; this proves listener availability only. These are STATIC/RECONCILED
+checks, not a production rollout. Runtime gates remain: fresh Authentik callback, authenticated
 Webapp chat, second exchange, PVC state after restart, memory, scheduler and
 notifications.
 
