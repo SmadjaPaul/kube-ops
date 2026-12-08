@@ -98,6 +98,51 @@ def validate_stage_subset(source, stage):
                         raise SystemExit("refusing changed file in Hermes migration stage")
 
 
+def remaining_copy_bytes(source, stage):
+    source_entries = tree_entries(source, exclude_root_names={"hermes-home", ".hermes-home-migration"})
+    stage_entries = tree_entries(stage, strict_special=True) if stage.exists() else {}
+    stage_entries.pop(stage_marker, None)
+    stage_entries.pop(marker, None)
+    total = 0
+    for relative, (kind, source_path) in source_entries.items():
+        if kind != "file":
+            continue
+        staged = stage_entries.get(relative)
+        if staged is None:
+            total += source_path.stat().st_size
+        elif staged[0] == "file":
+            total += max(0, source_path.stat().st_size - staged[1].stat().st_size)
+    return total
+
+
+def validate_stage_complete(source, stage):
+    source_entries = tree_entries(source, exclude_root_names={"hermes-home", ".hermes-home-migration"})
+    stage_entries = tree_entries(stage, strict_special=True)
+    stage_entries.pop(stage_marker, None)
+    stage_entries.pop(marker, None)
+    if "home" not in source_entries:
+        home = stage_entries.pop("home", None)
+        if home is None or home[0] != "directory" or any(name.startswith("home/") for name in stage_entries):
+            raise SystemExit("refusing incomplete generated Hermes home")
+    if set(stage_entries) != set(source_entries):
+        raise SystemExit("Hermes migration stage does not match the preserved source")
+    for relative, (kind, staged_path) in stage_entries.items():
+        source_kind, source_path = source_entries[relative]
+        if kind != source_kind:
+            raise SystemExit("Hermes migration stage does not match the preserved source")
+        if kind == "symlink" and os.readlink(staged_path) != os.readlink(source_path):
+            raise SystemExit("Hermes migration stage does not match the preserved source")
+        if kind == "file":
+            with staged_path.open("rb") as staged, source_path.open("rb") as original:
+                while True:
+                    staged_chunk = staged.read(1024 * 1024)
+                    original_chunk = original.read(1024 * 1024)
+                    if staged_chunk != original_chunk:
+                        raise SystemExit("Hermes migration stage does not match the preserved source")
+                    if not staged_chunk:
+                        break
+
+
 def ignore_special(folder, names):
     ignored = []
     for name in names:
@@ -182,29 +227,32 @@ def migrate():
                 or progress_path.read_text() != stage_marker_content):
             raise SystemExit("refusing unmarked Hermes migration stage")
         validate_stage_subset(source, stage)
-        shutil.rmtree(stage)
 
-    required_space = tree_bytes(source)
+    required_space = remaining_copy_bytes(source, stage)
     minimum_free = required_space + max(required_space // 10, 16 * 1024 * 1024)
     if shutil.disk_usage(source).free < minimum_free:
         raise SystemExit("insufficient free space for bounded Hermes home copy")
 
-    stage.mkdir(mode=0o700)
-    (stage / stage_marker).write_text(stage_marker_content)
-    for item in source.iterdir():
+    if stage_info is None:
+        stage.mkdir(mode=0o700)
+        (stage / stage_marker).write_text(stage_marker_content)
+    for item in sorted(source.iterdir(), key=lambda path: path.name):
         if item.name in {"hermes-home", ".hermes-home-migration"}:
             continue
         target = stage / item.name
         mode = item.lstat().st_mode
         if stat.S_ISDIR(mode) and not stat.S_ISLNK(mode):
-            shutil.copytree(item, target, symlinks=True, copy_function=shutil.copy2, ignore=ignore_special)
+            shutil.copytree(item, target, symlinks=True, dirs_exist_ok=True,
+                            copy_function=shutil.copy2, ignore=ignore_special)
         elif stat.S_ISLNK(mode):
-            target.symlink_to(os.readlink(item))
+            if inspect(target) is None:
+                target.symlink_to(os.readlink(item))
         elif stat.S_ISREG(mode):
             shutil.copy2(item, target, follow_symlinks=False)
 
     ensure_home(stage / "home")
     validate_sqlite(stage)
+    validate_stage_complete(source, stage)
     (stage / marker).write_text("v2\n")
     os.rename(stage, destination)
     (destination / stage_marker).unlink()

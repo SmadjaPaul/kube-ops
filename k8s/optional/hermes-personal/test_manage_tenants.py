@@ -336,6 +336,9 @@ class HomeMigrationTest(unittest.TestCase):
                 nonlocal copies
                 copies += 1
                 if copies == 2:
+                    source_path, target_path = Path(args[0]), Path(args[1])
+                    with source_path.open("rb") as source_stream, target_path.open("wb") as target_stream:
+                        target_stream.write(source_stream.read(5))
                     raise OSError("simulated interrupted copy")
                 return original_copy2(*args, **kwargs)
 
@@ -347,6 +350,9 @@ class HomeMigrationTest(unittest.TestCase):
                 self.assertEqual(
                     (root / ".hermes-home-migration" / ".hermes-home-migration-in-progress").read_text(),
                     "v1\n")
+                partial_name = sorted(source_before)[1]
+                self.assertEqual((root / ".hermes-home-migration" / partial_name).read_bytes(),
+                                 source_before[partial_name][:5])
                 self.assertFalse((target / ".hermes-home-migration-complete").exists())
                 self.assertEqual(list(target.iterdir()), [])
                 self.assertEqual({name: (root / name).read_bytes() for name in source_before}, source_before)
@@ -358,6 +364,42 @@ class HomeMigrationTest(unittest.TestCase):
                 connection.close()
                 self.assertEqual({name: (root / name).read_bytes() for name in source_before}, source_before)
                 self.assertFalse((root / ".hermes-home-migration").exists())
+
+    def test_source_change_after_interrupted_copy_never_promotes_stale_stage(self):
+        migrate = runpy.run_path(str(mod.MIGRATION_SCRIPT))["migrate"]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            target = root / "hermes-home"
+            target.mkdir()
+            source_data = root / "SOUL.md"
+            source_data.write_text("old source\n")
+            (root / "config.yaml").write_text("another source file\n")
+            copies = 0
+            original_copy2 = shutil.copy2
+
+            def interrupted_copy(*args, **kwargs):
+                nonlocal copies
+                copies += 1
+                if copies == 2:
+                    source_path, target_path = Path(args[0]), Path(args[1])
+                    with source_path.open("rb") as source_stream, target_path.open("wb") as target_stream:
+                        target_stream.write(source_stream.read(5))
+                    raise OSError("simulated interruption")
+                return original_copy2(*args, **kwargs)
+
+            with patch.dict(os.environ, {"HERMES_DATA_DIR": str(root)}):
+                with patch("shutil.copy2", side_effect=interrupted_copy):
+                    with self.assertRaisesRegex(OSError, "simulated interruption"):
+                        migrate()
+                staged_data = root / ".hermes-home-migration" / "SOUL.md"
+                self.assertEqual(staged_data.read_text(), "old source\n")
+                source_data.write_text("new source\n")
+                result = self.run_migration(root)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("changed file in Hermes migration stage", result.stderr)
+            self.assertEqual(source_data.read_text(), "new source\n")
+            self.assertEqual(staged_data.read_text(), "old source\n")
+            self.assertEqual(list(target.iterdir()), [])
 
     def test_migration_checks_sqlite_integrity(self):
         with tempfile.TemporaryDirectory() as tmp:
