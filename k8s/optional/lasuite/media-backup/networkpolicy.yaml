@@ -1,10 +1,12 @@
-# Cette politique ouvre R2 (juridiction eu) et le DNS aux pods restic et rclone. Elle ne
-# borne pas seule leur sortie : la politique clusterwide-dns-kubeapi s'applique aussi au
-# namespace lasuite et ouvre en plus le DNS ("*"), l'API Kubernetes et 10.0.0.0/8 (les
-# regles Cilium s'additionnent). Les pods n'ont aucun jeton de ServiceAccount monte.
-# restic vise R2_S3_ENDPOINT (<compte>.eu.r2.cloudflarestorage.com, un seul libelle devant
-# le suffixe) : le premier motif le couvre. Le proxy DNS qui alimente toFQDNs vient de
-# cette meme politique cluster-wide.
+# Sortie des pods restic et rclone : le point d'acces R2 du compte (443) et le DNS, rien d'autre.
+# La politique clusterwide-dns-kubeapi s'applique aussi au namespace lasuite et ouvre l'API
+# Kubernetes et 10.0.0.0/8 ; egressDeny les ferme (un refus Cilium l'emporte sur toute regle).
+# Limite : le DNS reste ouvert a tout nom ("*" de la meme politique, qui alimente aussi le
+# proxy DNS dont toFQDNs depend ; ne pas en exclure ces pods).
+# Un seul nom : rclone (fournisseur Cloudflare) et restic (point d'acces propre) passent le
+# bucket dans le chemin, jamais dans le nom. Le nom est celui de R2_S3_ENDPOINT, releve dans
+# le cache DNS Cilium des pods lasuite le 08/12. Un changement de compte casse la sauvegarde
+# (alerte restic_backup_failed une fois les CronJobs actifs).
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata: {name: lasuite-restic-backup, namespace: lasuite}
@@ -13,10 +15,11 @@ spec:
     matchLabels: {app.kubernetes.io/name: restic-backup}
   egress:
     - toFQDNs:
-        - matchPattern: "*.eu.r2.cloudflarestorage.com"
-        - matchPattern: "homelab-lasuite-docs.*.eu.r2.cloudflarestorage.com"
-        - matchPattern: "homelab-lasuite-drive.*.eu.r2.cloudflarestorage.com"
+        - matchName: a98efb1065ad3ae6b7259dce75f2a980.eu.r2.cloudflarestorage.com
       toPorts: [{ports: [{port: "443", protocol: TCP}]}]
     - toEndpoints:
         - matchLabels: {k8s:io.kubernetes.pod.namespace: kube-system, k8s:k8s-app: kube-dns}
       toPorts: [{ports: [{port: "53", protocol: UDP}, {port: "53", protocol: TCP}]}]
+  egressDeny:
+    - toEntities: [kube-apiserver]
+    - toCIDR: ["10.0.0.0/8"]

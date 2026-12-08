@@ -6,6 +6,10 @@
 # restauration a blanc compare le depot aux fichiers copies, pas aux objets des buckets.
 # Un bucket vide qui avait des fichiers a la sauvegarde precedente fait echouer le Job
 # (alerte). Un bucket qui n'a jamais eu de fichier reste un succes.
+# Limite : seule la vidange TOTALE d'un bucket est detectee. Une perte partielle, meme de
+# tous les fichiers sauf un, reste un succes : seule la retention de la maintenance (7 j,
+# 5 semaines, 12 mois) garde alors les versions anterieures. Pas de seuil de baisse : il
+# arreterait les sauvegardes apres un tri legitime.
 # Limite : 20 Gi de medias. Au-dela le pod est expulse, le Job echoue et l'alerte sonne.
 apiVersion: batch/v1
 kind: CronJob
