@@ -232,10 +232,35 @@ sans binaire, avec une base de fusion unique et à jour, dans le périmètre str
 de la tête est vert. Sinon la revue ordinaire s'applique ; une lecture en panne met le passage en erreur. Après
 l'échéance, signer à nouveau.
 
+Révocation (le check le plus récent fait foi, les anciens restent) :
+
+- À chaque passage, un `success` local est revérifié pour chaque PR ouverte et prête sur la même tête. Les forks ne
+  comptent pas (même tête et même base : même diff ; leur merge reste un geste du propriétaire).
+  Il devient `failure` `local_review_stale` si : plus d'attestation en cours de validité (échéance, clé retirée), autre
+  PR, branche de base ou base de fusion, PR « mandat », voie worker, chemin réservé, binaire, base de fusion ambiguë ou
+  périmée, scripts de la porte différents de `main` (`scope_list_stale`), contrôle de la tête terminé en échec (requis
+  ou non ; jamais un contrôle en cours ou absent). Une panne de lecture ne publie rien et met le passage en erreur ;
+  l'échéance se juge sans git, donc même si git est en panne.
+- Ensuite la PR se re-signe, ou le modèle la relit si aucun de ses verdicts ne l'a déjà jugée. Un refus antérieur du
+  modèle continue de bloquer. Une tête partagée par deux PR prêtes exige une attestation par PR.
+- Recouvrement : si `main` a modifié, depuis la base de fusion, un fichier que la PR modifie (les deux chemins d'un
+  renommage), la porte remplace le `success`, local ou du modèle, par `failure` `base_overlap`, sans revue ni
+  acceptation tant que cela dure. Mettre la branche à jour (nouvelle tête). Un `success` du modèle révoqué ne revient
+  pas sans nouvelle tête, même si le recouvrement disparaît. Exception : `scripts/check-bash-tests.list` et
+  `scripts/check-bash-tests-ci.list`, quand la PR et `main` n'y ont qu'ajouté des lignes. Une PR mergée ou fermée n'est
+  pas touchée.
+  Le mergeur factory refuse aussi `base_overlap` au moment du merge.
+
+Limites : la révocation attend le passage suivant (5 min ; jusqu'à 30 min si le passage en cours fait des revues), et
+ces règles ne valent qu'une fois le commit épinglé avancé (`GATE_COMMIT`, `MERGE_COMMIT`). CronJob arrêté : les
+`success` restent. Brouillons, PR fermées, anciennes têtes et PR au-delà des 100 premières ne sont pas revus. Entre
+fichiers distincts, un conflit de sens n'est pas détecté : seule l'exigence « branche à jour » (strict, désactivée par
+choix du propriétaire le 25/11) le couvre.
+
 Retrait de la clé :
 
 1. Merger une PR qui l'enlève de `LOCAL_REVIEW_KEYS`. La voie se ferme dès le merge (`scope_list_stale`), sans attendre
-   `GATE_COMMIT`. Les `success` déjà publiés restent, sans échéance.
+   `GATE_COMMIT`. La porte révoque les `success` locaux au passage suivant ; vérifier avec 2 et 3.
 2. Lister les PR ouvertes qui en portent un :
 
 ```sh
@@ -259,8 +284,8 @@ Elle se corrige par un commit, ou se relit sur le même SHA dans deux cas : le r
 (`FACTORY_REVIEW_REVISION`, posée par une PR mergée), ou un faux positif est établi et déclaré par une PR qui ajoute
 `{"pr": N, "head": SHA, "reason": "...", "evidence": "..."}` à `scripts/optio/review-rechecks.json`
 (chemin réservé, lu sur `main`, une revue par entrée ; une entrée ne se retire pas). Chaque verdict est un nouveau check, les anciens restent.
-Bornes : trois verdicts par SHA, trois essais par relecture, jamais de relecture d'un `success`, jamais de `success`
-sans verdict `approve`. File : trois revues par passage, la tête qui attend depuis le plus longtemps d'abord. CronJob en panne : aucun check, donc toutes les PR bloquées une fois
+Bornes : trois verdicts du modèle par SHA, trois essais par relecture, jamais de relecture d'un `success` du modèle (il
+ne se révoque que par `base_overlap`), jamais de `success` sans verdict `approve` ou attestation locale. File : trois revues par passage, la tête qui attend depuis le plus longtemps d'abord. CronJob en panne : aucun check, donc toutes les PR bloquées une fois
 le ruleset appliqué ; retour arrière : `suspended = ["kube-ops"]` (homelab-infra `terraform/github`), apply, corriger, retirer. Les PR de forks ne sont pas relues. La clé de l'App et la clé Agentgateway
 restent dans ce namespace (Secret `factory-review-gate-app` : `app-id`, `private-key.pem`).
 
