@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // PLT-768, D-2026-12-08-02 : voie de revue locale signée, côté porte. Un agent du Mac sous mandat fait relire la tête
-// exacte puis signe (dépôt, PR, tête) avec local-review-sign.mjs et une clé Ed25519 qui ne vit que sur le Mac. La porte
-// vérifie la signature et publie `success` sans appel au modèle. La preuve est la signature, jamais l'identité GitHub :
+// exacte puis signe (dépôt, PR, tête, base, base de fusion, échéance) avec local-review-sign.mjs et une clé Ed25519 qui ne
+// vit que sur le Mac. La porte vérifie la signature sur la base de fusion qu'elle recalcule, puis publie `success` sans appel au modèle. La preuve est la signature, jamais l'identité GitHub :
 // Optio peut remettre le jeton de l'utilisateur à une tâche. L'indépendance de la relecture reste déclarative.
 import crypto from "node:crypto";
 import { execFileSync } from "node:child_process";
@@ -11,20 +11,27 @@ import { fileURLToPath } from "node:url";
 import { diffRange } from "./factory-review-run.mjs";
 
 // Clés publiques admises (SPKI DER en base64). Liste vide : voie fermée.
-export const LOCAL_REVIEW_KEYS = [];
+export const LOCAL_REVIEW_KEYS = ["MCowBQYDK2VwAyEAQ0EnTMau8cIkOWCzJpf56bBf9brGIjuV+12Ng5/+VG4="]; // Mac de Paul, 08/12
 export const STATUS_CONTEXT = "local-review";
-const DESCRIPTION = /^v1\.([A-Za-z0-9_-]{86})$/;
+const DESCRIPTION = /^v2\.([1-9]\d{9})\.([A-Za-z0-9_-]{86})$/;
+const MAX_TTL = 86_400;
 const GREEN = ["success", "neutral", "skipped"];
 const scripts = path.dirname(fileURLToPath(import.meta.url));
 
-const payload = (repo, pr, head) => Buffer.from(`${STATUS_CONTEXT}/v1\n${repo}\n${pr}\n${head}\n`);
+// Échéance lue dans la description : dépassée ou à plus de 24 h, elle ne vaut rien. La signature la couvre.
+function parse(description) {
+  const [, exp, signature] = DESCRIPTION.exec(description ?? "") ?? [];
+  const left = Number(exp) - Date.now() / 1000;
+  return left > 0 && left <= MAX_TTL ? { exp, signature } : null;
+}
 
-export function verifies(description, keys, repo, pr, head) {
-  const signature = DESCRIPTION.exec(description ?? "")?.[1];
-  return Boolean(signature) && keys.some((spki) => {
+export function verifies(description, keys, { repo, pr, head, base, mergeBase }) {
+  const found = parse(description);
+  return Boolean(found) && keys.some((spki) => {
     try {
       const key = crypto.createPublicKey({ key: Buffer.from(spki, "base64"), format: "der", type: "spki" });
-      return key.asymmetricKeyType === "ed25519" && crypto.verify(null, payload(repo, pr, head), key, Buffer.from(signature, "base64url"));
+      const payload = Buffer.from(`${STATUS_CONTEXT}/v2\n${repo}\n${pr}\n${head}\n${base}\n${mergeBase}\n${found.exp}\n`);
+      return key.asymmetricKeyType === "ed25519" && crypto.verify(null, payload, key, Buffer.from(found.signature, "base64url"));
     } catch {
       return false;
     }
@@ -64,13 +71,14 @@ async function scope(get, pull, files, tmp) {
   }
 }
 
-// null : aucune attestation valide pour cette tête. "accepted", ou le code qui renvoie la PR à la revue du modèle.
+// null : aucune attestation en cours de validité sur cette tête. "accepted", ou le code qui renvoie la PR à la revue du modèle.
 // `get` lit sous /repos/<repo>/ ; une lecture en panne lève une erreur, jamais une acceptation.
 export async function localReview({ get, repo, pull, keys, tmp, ciState, requiredChecks, headRuns, gitDir }) {
   const head = pull.head.sha;
   const statuses = await pages(get, `commits/${head}/statuses`);
-  // Une signature valide suffit, quel que soit son rang : un statut parasite plus récent ne la masque pas.
-  if (!statuses.some((status) => status.context === STATUS_CONTEXT && verifies(status.description, keys, repo, pull.number, head))) return null;
+  // La signature ne se juge qu'à la fin, sur la base de fusion recalculée ici.
+  const signed = keys.length ? statuses.filter((status) => status.context === STATUS_CONTEXT && parse(status.description)) : [];
+  if (!signed.length) return null;
   const files = await pages(get, `pulls/${pull.number}/files`);
   // Lue en dernier : une tête inchangée ici couvre les lectures précédentes.
   const now = await get(`pulls/${pull.number}`);
@@ -94,5 +102,9 @@ export async function localReview({ get, repo, pull, keys, tmp, ciState, require
   if (first.some((status) => !own(status.context) && status.state !== "success")) return "checks_not_green";
   const dir = gitDir(now);
   const git = (...args) => execFileSync("git", ["-C", dir, ...args], { maxBuffer: 4_000_000, stdio: ["ignore", "pipe", "ignore"] });
-  return diffRange(git, now.base.sha, head).refused ?? "accepted";
+  const { refused: unreadable, mergeBase } = diffRange(git, now.base.sha, head);
+  if (unreadable) return unreadable;
+  // Une signature valide suffit, quel que soit son rang : un statut parasite plus récent ne la masque pas.
+  const subject = { repo, pr: pull.number, head, base: now.base.ref, mergeBase };
+  return signed.some((status) => verifies(status.description, keys, subject)) ? "accepted" : "attestation_mismatch";
 }

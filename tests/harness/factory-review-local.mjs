@@ -18,7 +18,9 @@ const pair = () => {
 };
 const mac = pair();
 // Octets signés : même format que le signataire (local-review-sign.mjs), épinglé des deux côtés.
-const attest = (key, repo, pr, head) => `v1.${crypto.sign(null, Buffer.from(`local-review/v1\n${repo}\n${pr}\n${head}\n`), key).toString("base64url")}`;
+const soon = (seconds = 3600) => Math.floor(Date.now() / 1000) + seconds;
+const attest = (key, repo, pr, head, { base = "main", mergeBase = BASE, exp = soon() } = {}) =>
+  `v2.${exp}.${crypto.sign(null, Buffer.from(`local-review/v2\n${repo}\n${pr}\n${head}\n${base}\n${mergeBase}\n${exp}\n`), key).toString("base64url")}`;
 const source = path.join(tmp, "source");
 const git = (...args) => execFileSync("git", ["-C", source, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { encoding: "utf8" }).trim();
 const commit = (from, name, content) => {
@@ -87,8 +89,8 @@ const accepted = (result) => {
 };
 const refused = (result) => assert.deepEqual(result.verdicts, []);
 
-test("voie fermée par défaut : aucune clé épinglée, aucune lecture de statut, revue ordinaire", async () => {
-  assert.deepEqual(LOCAL_REVIEW_KEYS, []);
+test("liste vide : voie fermée, aucune lecture de statut, revue ordinaire ; chaque clé épinglée est une SPKI Ed25519", async () => {
+  for (const spki of LOCAL_REVIEW_KEYS) assert.equal(crypto.createPublicKey({ key: Buffer.from(spki, "base64"), format: "der", type: "spki" }).asymmetricKeyType, "ed25519");
   const result = await pass({ keys: [] });
   refused(result);
   assert.deepEqual([result.reviews, result.calls.some((url) => url.includes("/statuses?"))], [1, false]);
@@ -96,7 +98,7 @@ test("voie fermée par défaut : aucune clé épinglée, aucune lecture de statu
 test("attestation valide : success sans modèle", async () => accepted(await pass()));
 test("signature mauvaise, ancienne, d'une autre PR ou d'un autre dépôt, description malformée : revue ordinaire", async () => {
   for (const description of [attest(pair().privateKey, "o/r", 7, HEAD), attest(mac.privateKey, "o/r", 7, BASE), attest(mac.privateKey, "o/r", 8, HEAD),
-    attest(mac.privateKey, "o/x", 7, HEAD), good.slice(3), `${good}A`, good.replace("v1.", "v2."), `v1.${"A".repeat(86)}`, "ok", "", null]) {
+    attest(mac.privateKey, "o/x", 7, HEAD), good.slice(3), `${good}A`, good.replace("v2.", "v1."), `v2.${soon()}.${"A".repeat(86)}`, "ok", "", null]) {
     const result = await pass({ statuses: [status(description)] });
     refused(result);
     assert.equal(result.reviews, 1, String(description));
@@ -104,8 +106,34 @@ test("signature mauvaise, ancienne, d'une autre PR ou d'un autre dépôt, descri
   for (const statuses of [[], [status(good, { context: "local-review-2" })]]) {
     refused(await pass({ statuses }));
   }
-  assert.equal(verifies(good, ["pas-une-clé"], "o/r", 7, HEAD), false);
+  const signed = { repo: "o/r", pr: 7, head: HEAD, base: "main", mergeBase: BASE };
+  assert.deepEqual([verifies(good, [mac.spki], signed), verifies(good, ["pas-une-clé"], signed)], [true, false]);
   assert.ok(good.length <= 140);
+});
+test("base revue liée : autre branche de base, ou base de fusion déplacée depuis la signature : jamais admis", async () => {
+  const other = await pass({ statuses: [status(attest(mac.privateKey, "o/r", 7, HEAD, { base: "autre" }))] });
+  refused(other);
+  assert.equal(other.why, "attestation_mismatch");
+  // Signée quand le parent n'était pas sur `main` ; il y arrive ensuite : le diff n'est plus celui qui a été relu.
+  const parent = commit(BASE, "p.md", "p\n");
+  const head = commit(parent, "c.md", "c\n");
+  const statuses = [status(attest(mac.privateKey, "o/r", 7, head))];
+  const listed = (sha) => ({ head: { ...pull.head, sha: head }, base: { ...pull.base, sha } });
+  assert.equal((await pass({ listed: listed(BASE), statuses })).done[0].reason, "local_review_accepted");
+  git("update-ref", "refs/heads/main", parent);
+  const moved = await pass({ listed: listed(parent), statuses });
+  git("update-ref", "refs/heads/main", BASE);
+  refused(moved);
+  assert.equal(moved.why, "attestation_mismatch");
+});
+test("échéance signée : dépassée, à plus de 24 h ou réécrite : revue ordinaire", async () => {
+  accepted(await pass({ statuses: [status(attest(mac.privateKey, "o/r", 7, HEAD, { exp: soon(86_400) }))] }));
+  for (const description of [attest(mac.privateKey, "o/r", 7, HEAD, { exp: soon(-1) }), attest(mac.privateKey, "o/r", 7, HEAD, { exp: soon(86_460) }),
+    attest(mac.privateKey, "o/r", 7, HEAD, { exp: soon(-60) }).replace(/\.\d+\./, `.${soon()}.`)]) {
+    const result = await pass({ statuses: [status(description)] });
+    refused(result);
+    assert.equal(result.reviews, 1, description);
+  }
 });
 test("plusieurs statuts : une signature valide suffit, un parasite plus récent ne la masque pas", async () => {
   accepted(await pass({ statuses: [status("junk"), status(good, { state: "pending" }), status()] }));

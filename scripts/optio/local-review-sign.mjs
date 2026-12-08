@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 // PLT-768, D-2026-12-08-02 : signataire de la voie de revue locale. La porte factory-review (local-review.mjs) vérifie
-// la signature Ed25519 de (dépôt, PR, tête) ; la clé privée ne vit que sur le Mac et n'est jamais affichée.
+// la signature Ed25519 de (dépôt, PR, tête, base,
+// base de fusion, échéance) ; la clé privée ne vit que sur le Mac et n'est jamais affichée.
 //
 //   node scripts/optio/local-review-sign.mjs keygen      (Paul, une fois : crée la clé, affiche la clé publique)
-//   node <clone sur main>/scripts/optio/local-review-sign.mjs sign <PR>   (cwd : worktree propre, sur la tête relue)
+//   node <clone sur main>/scripts/optio/local-review-sign.mjs sign <PR> --review <rapport>   (cwd : worktree propre, tête relue)
 // Clé privée : LOCAL_REVIEW_KEY, sinon ~/.config/local-review/ed25519.pem.
 // Les refus d'ici évitent une signature par erreur ; ils n'arrêtent pas une copie hostile. La porte juge à nouveau.
 import crypto from "node:crypto";
@@ -14,8 +15,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const scripts = path.dirname(fileURLToPath(import.meta.url));
-const attest = (privateKey, repo, pr, head) =>
-  `v1.${crypto.sign(null, Buffer.from(`local-review/v1\n${repo}\n${pr}\n${head}\n`), privateKey).toString("base64url")}`;
+// 24 h moins 5 min : la porte refuse au-delà de 24 h, même si son horloge retarde un peu sur celle du Mac.
+const TTL = 86_100;
+const attest = (privateKey, repo, pr, head, base, mergeBase, exp) =>
+  `v2.${exp}.${crypto.sign(null, Buffer.from(`local-review/v2\n${repo}\n${pr}\n${head}\n${base}\n${mergeBase}\n${exp}\n`), privateKey).toString("base64url")}`;
 const fail = (code) => { throw new Error(code); };
 
 // Même jugement que la porte : pr-gate.sh en mode strict (branche `optio/` factice, aucune approbation).
@@ -35,7 +38,20 @@ function reserved(pull, files) {
   }
 }
 
-export function cli([command, rawPr], env, run = execFileSync) {
+// Évite de signer par erreur une tête non relue ou refusée. Un rapport forgé passe : ce n'est pas une preuve.
+function reviewed(report, head) {
+  let text;
+  try {
+    text = fs.readFileSync(report, "utf8");
+  } catch {
+    fail("review_unreadable");
+  }
+  if (!text.includes(head)) fail("review_head_missing");
+  const verdicts = text.split("\n").filter((line) => line.startsWith("Verdict")).map((line) => line.trimEnd());
+  if (!verdicts.length || verdicts.some((line) => line !== "Verdict : PASS")) fail("review_not_passed");
+}
+
+export function cli([command, rawPr, option, report], env, run = execFileSync) {
   const file = env.LOCAL_REVIEW_KEY || path.join(env.HOME || os.homedir(), ".config/local-review/ed25519.pem");
   if (command === "keygen") {
     fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
@@ -45,7 +61,7 @@ export function cli([command, rawPr], env, run = execFileSync) {
     const spki = publicKey.export({ type: "spki", format: "der" }).toString("base64");
     return `public_key=${spki}`;
   }
-  if (command !== "sign" || !/^[1-9]\d*$/.test(rawPr ?? "")) fail("usage");
+  if (command !== "sign" || !/^[1-9]\d*$/.test(rawPr ?? "") || option !== "--review" || !report) fail("usage");
   const out = (program, args) => run(program, args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 16_000_000 }).trim();
   // La copie exécutée et ses juges sont ceux de origin/main : ni une branche de PR, ni un clone en retard.
   try {
@@ -71,6 +87,11 @@ export function cli([command, rawPr], env, run = execFileSync) {
   const words = [pull.title, pull.body, ...files.flatMap((item) => [item.filename, item.previous_filename])];
   if (words.some((word) => /mandat/i.test(word ?? ""))) fail("owner_mandate");
   if (reserved(pull, files)) fail("scope_refused");
+  reviewed(report, head);
+  // La porte recalcule cette base de fusion : si elle change après la signature, l'attestation ne vaut plus.
+  out("git", ["fetch", "-q", "origin", pull.base.ref]);
+  const mergeBase = out("git", ["merge-base", "--all", `origin/${pull.base.ref}`, head]);
+  if (!/^[0-9a-f]{40}$/.test(mergeBase)) fail("ambiguous_merge_base");
   let key;
   try {
     if (fs.statSync(file).mode & 0o077) fail("key_permissions");
@@ -80,7 +101,7 @@ export function cli([command, rawPr], env, run = execFileSync) {
   }
   if (key.asymmetricKeyType !== "ed25519") fail("key_unreadable");
   out("gh", ["api", `repos/${repo}/statuses/${head}`, "-f", "state=success", "-f", "context=local-review",
-    "-f", `description=${attest(key, repo, Number(rawPr), head)}`]);
+    "-f", `description=${attest(key, repo, Number(rawPr), head, pull.base.ref, mergeBase, Math.floor(Date.now() / 1000) + TTL)}`]);
   return `local_review_signed repo=${repo} pr=${rawPr} head=${head}`;
 }
 
