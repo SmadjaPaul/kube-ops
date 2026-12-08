@@ -1,0 +1,52 @@
+# PLT-799 : l'agent personnel lit et modifie les seuls documents de son propriétaire.
+# Les workflows Paperless (3.2.1) n'ont pas de filtre par propriétaire et rien ne retire les
+# droits quand il change. Tout changement de propriétaire passe par post_save du document
+# (édition en masse comprise). Jamais de suppression ni de partage.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: paperless-agent-share
+  namespace: paperless
+data:
+  __init__.py: ""
+  apps.py: |
+    import os
+
+    from django.apps import AppConfig
+    from django.db import transaction
+    from django.db.models.signals import post_save
+
+
+    def sync(sender, instance, raw=False, **kwargs):
+        from django.contrib.auth.models import User
+        from guardian.shortcuts import assign_perm, get_user_perms, remove_perm
+
+        if raw:
+            return
+        document = instance.root_document or instance
+        agent = User.objects.filter(username=os.environ["AGENT_SHARE_USER"]).first()
+        if agent is None or document.owner_id == agent.pk:
+            return
+        held = set(get_user_perms(agent, document))
+        mine = document.owner_id == int(os.environ["AGENT_SHARE_OWNER_ID"])
+        wanted = {"view_document", "change_document"} if mine else set()
+        if held == wanted:
+            return
+        for perm in wanted - held:
+            assign_perm(perm, agent, document)
+        for perm in held - wanted:
+            remove_perm(perm, agent, document)
+
+        def reindex():
+            from documents.search import get_backend
+
+            get_backend().add_or_update(document)
+
+        transaction.on_commit(reindex)
+
+
+    class AgentShareConfig(AppConfig):
+        name = "agent_share"
+
+        def ready(self):
+            post_save.connect(sync, sender="documents.Document", dispatch_uid="agent-share")
