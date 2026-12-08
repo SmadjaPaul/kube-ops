@@ -2,6 +2,8 @@
 # Les workflows Paperless (3.2.1) n'ont pas de filtre par propriétaire et rien ne retire les
 # droits quand il change. Tout changement de propriétaire passe par post_save du document
 # (édition en masse comprise). Jamais de suppression ni de partage.
+# Le retrait suit l'enregistrement : après une erreur, une tâche perdue ou une restauration,
+# rejouer `python3 manage.py shell -c "from agent_share.apps import reconcile; reconcile()"`.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -19,16 +21,22 @@ data:
 
     def sync(sender, instance, raw=False, **kwargs):
         from django.contrib.auth.models import User
+        from documents.models import Document
         from guardian.shortcuts import assign_perm, get_user_perms, remove_perm
 
         if raw:
             return
         document = instance.root_document or instance
         agent = User.objects.filter(username=os.environ["AGENT_SHARE_USER"]).first()
-        if agent is None or document.owner_id == agent.pk:
+        if agent is None:
+            return
+        # The instance may be stale (bulk updates load the whole batch first): read the row.
+        rows = Document.global_objects.filter(pk=document.pk)
+        owner_id = rows.values_list("owner_id", flat=True).first()
+        if owner_id == agent.pk:
             return
         held = set(get_user_perms(agent, document))
-        mine = document.owner_id == int(os.environ["AGENT_SHARE_OWNER_ID"])
+        mine = owner_id == int(os.environ["AGENT_SHARE_OWNER_ID"])
         wanted = {"view_document", "change_document"} if mine else set()
         if held == wanted:
             return
@@ -43,6 +51,21 @@ data:
             get_backend().add_or_update(document)
 
         transaction.on_commit(reindex)
+
+
+    def reconcile():
+        from django.contrib.auth.models import User
+        from documents.models import Document
+        from guardian.shortcuts import get_user_perms, remove_perm
+
+        agent = User.objects.get(username=os.environ["AGENT_SHARE_USER"])
+        for document in Document.global_objects.all():
+            if document.root_document_id is None:
+                sync(Document, document)
+            else:
+                # Access goes through the root document: a version row keeps no grant.
+                for perm in list(get_user_perms(agent, document)):
+                    remove_perm(perm, agent, document)
 
 
     class AgentShareConfig(AppConfig):
