@@ -110,6 +110,7 @@ spec:
               Le backup du Schedule {{ $labels.schedule }} est Completed mais aucun
               PodVolumeBackup Completed n'a été observé : les volumes attendus n'ont
               pas été sauvegardés (pod absent au moment du backup, volume non demandé).
+          # PLT-737 : invoice-ninja est retiré (zéro pod) ; son planning ne sauvegarde plus que les objets.
           # PLT-666 : un backup réussi d'un Schedule qui attend des volumes, sans
           # aucun PodVolumeBackup terminé. Deux compteurs Velero 1.18.2 :
           #   - velero_backup_success_total{schedule} : serveur Velero, la série
@@ -123,7 +124,7 @@ spec:
           expr: |-
             (
               sum by (schedule) (
-                increase(velero_backup_success_total{schedule=~"velero-daily-.+", schedule!="velero-daily-databases"}[1h])
+                increase(velero_backup_success_total{schedule=~"velero-daily-.+", schedule!~"velero-daily-(databases|invoice-ninja)"}[1h])
               ) > 0
             )
             unless on (schedule)
