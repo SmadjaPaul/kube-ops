@@ -1,6 +1,6 @@
 import { test, expect, BrowserContext } from '@playwright/test';
 import { createHash, createPrivateKey, KeyObject, sign } from 'node:crypto';
-import { readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import {
   URLs,
   attachClassification,
@@ -16,19 +16,19 @@ import {
  * target: without DRIVE_URL and OFFICE_URL they are skipped, never production.
  *
  * Drive only accepts host API calls signed with the Collabora proof key. The
- * unsigned refusals need no key. The signed round trip plays the editor with the
+ * unsigned refusals need no key. The signed scenarios play the editor with the
  * key of the disposable target, read from WOPI_PROOF_KEY_FILE; without that file
- * it is skipped.
+ * they fail (never skipped for a missing key).
  */
 
 const drive = URLs.drive;
 const office = URLs.office;
 const keyFile = process.env.WOPI_PROOF_KEY_FILE ?? '';
-const noKey = 'Proof key of the disposable target not provided (WOPI_PROOF_KEY_FILE)';
 
 // The proof key signs as the editor: owner-only file, disposable target only.
 function proofKey(): KeyObject {
   expect(new URL(drive).hostname, 'WOPI_PROOF_KEY_TARGET').toMatch(/^[a-z0-9-]+-e2e\./);
+  expect(existsSync(keyFile), 'WOPI_PROOF_KEY_FILE required').toBe(true);
   expect(statSync(keyFile).mode & 0o077, 'WOPI_PROOF_KEY_MODE').toBe(0);
   const key = createPrivateKey(readFileSync(keyFile));
   expect(key.asymmetricKeyType, 'WOPI_PROOF_KEY_TYPE').toBe('rsa');
@@ -72,8 +72,9 @@ async function download(context: BrowserContext, itemId: string) {
   return got.body();
 }
 
-// Proof headers of a WOPI request, built the way Drive checks them: length
-// prefixed token, upper-cased URL and .NET ticks, signed RSA-SHA256.
+// Proof headers of a WOPI request, as built by build_expected_proof in Drive
+// v0.25.3 (src/backend/wopi/utils/signature.py): length prefixed token,
+// upper-cased URL and .NET ticks (100 ns since year 1), signed RSA-SHA256.
 function proofHeaders(key: KeyObject, token: string, url: string) {
   const ticks = Buffer.alloc(8);
   ticks.writeBigUInt64BE(BigInt(Date.now()) * 10_000n + 621_355_968_000_000_000n);
@@ -193,10 +194,12 @@ test.describe('La Suite WOPI Collabora', () => {
       data: Buffer.from('PRD-149 unsigned write\n'),
     });
     expect(put.status(), 'WOPI_PUT_FILE_UNSIGNED').toBe(500);
+    expect(await download(context, probe.id), 'WOPI_UNSIGNED_CONTENT_UNCHANGED').toEqual(
+      probe.content,
+    );
   });
 
   test('WOPI_EDIT a signed editor locks, saves and reads back', async ({ context }) => {
-    test.skip(!keyFile, noKey);
     const key = proofKey();
 
     await login(context, qaCredentials());
@@ -296,7 +299,10 @@ test.describe('La Suite WOPI Collabora', () => {
   });
 
   test('WOPI_RESTORE_HOST_API a signed editor reads the restored document', async ({ context }) => {
-    test.skip(!restoredId || !restoredSha || !keyFile, noKey);
+    test.skip(
+      !restoredId || !restoredSha,
+      'Restored document not provided (WOPI_TEST_RESTORE_ITEM_ID, WOPI_TEST_RESTORE_SHA256)',
+    );
     const key = proofKey();
 
     await login(context, qaCredentials());
