@@ -14,3 +14,5 @@ resources:
   - routes.yaml
   - networkpolicy.yaml
   - office-route.yaml
+  - media.yaml
+  - media-networkpolicy.yaml

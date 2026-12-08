@@ -15,7 +15,7 @@ resources:
   - lasuite/routes.yaml
   - lasuite/office-route.yaml
   - lasuite-e2e/networkpolicy.yaml
-  - lasuite-e2e/media.yaml
+  - lasuite/media.yaml
   - lasuite-e2e/quota.yaml
 patches:
   - target: {namespace: lasuite}
@@ -59,11 +59,9 @@ patches:
       - op: replace
         path: /spec/rules/3/backendRefs/0/name
         value: e2e-personal-docs-frontend
-      - op: add
-        path: /spec/rules/-
-        value:
-          matches: [{path: {type: PathPrefix, value: /media/}}]
-          backendRefs: [{name: e2e-lasuite-media, port: 8083}]
+      - op: replace
+        path: /spec/rules/4/backendRefs/0/name
+        value: e2e-lasuite-media
   - target: {group: gateway.networking.k8s.io, kind: HTTPRoute, name: lasuite-drive}
     patch: |-
       - op: replace
@@ -75,11 +73,9 @@ patches:
       - op: replace
         path: /spec/rules/1/backendRefs/0/name
         value: e2e-personal-drive-frontend
-      - op: add
-        path: /spec/rules/-
-        value:
-          matches: [{path: {type: PathPrefix, value: /media/}}]
-          backendRefs: [{name: e2e-lasuite-media, port: 8083}]
+      - op: replace
+        path: /spec/rules/2/backendRefs/0/name
+        value: e2e-lasuite-media
   - target: {group: gateway.networking.k8s.io, kind: HTTPRoute, name: lasuite-office}
     patch: |-
       - op: replace
@@ -103,4 +99,5 @@ patches:
         value: |-
           kubectl get secret e2e-lasuite-office-proof >/dev/null 2>&1 || kubectl create secret generic e2e-lasuite-office-proof \
             --from-file=proof_key=/work/proof_key --from-file=proof_key.pub=/work/proof_key.pub
+  - path: lasuite-e2e/patches/media.yaml
   - path: lasuite-e2e/patches/storage.yaml
