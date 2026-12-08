@@ -25,7 +25,7 @@
               "dailyTokenBudget": 5000000,
               "agentgatewaySecretName": "llm-hermes-t-6e91c2a8",
               "agentgatewaySecretProperty": "HERMES_PERSONAL_T6E91C2A8_AGENTGATEWAY_KEY",
-              "managedConfigChecksum": "21029bc041026026cb8c68320167e4127d245e69172ba80d748245f62575c98b"
+              "managedConfigChecksum": "3c2692b2859ef5b309a35d4baa885ec5cdce1998b8147c6218a831c03f683a78"
             }
           ]
         }
@@ -97,16 +97,18 @@
                 "ports": [
                   {
                     "name": "webapp",
-                    "port": 9120,
-                    "targetPort": 9120,
+                    "port": 9119,
+                    "targetPort": 9119,
                     "protocol": "TCP"
                   }
                 ]
               },
               "probes": {
                 "readiness": {
-                  "tcpSocket": {
-                    "port": 9120
+                  "httpGet": {
+                    "path": "/api/status",
+                    "port": "webapp",
+                    "scheme": "HTTP"
                   },
                   "periodSeconds": 10,
                   "timeoutSeconds": 3,
@@ -281,7 +283,7 @@
                     }
                   },
                   "data": {
-                    "config.yaml": "model:\n  default: personal/default\n  context_length: 1000000\n  provider: custom\n  base_url: http://agentgateway.agentgateway.svc.cluster.local:4000/v1\n  key_env: OPENAI_API_KEY\n  api_mode: chat_completions\nfallback_providers: []\nagent:\n  max_turns: 45\n  disabled_toolsets:\n  - terminal\n  - code_execution\n  - browser\nterminal:\n  backend: local\n  home_mode: profile\nsecurity:\n  redact_secrets: true\n  tirith_enabled: true\n  tirith_fail_open: false\ndashboard:\n  oauth:\n    provider: self-hosted\n    self_hosted:\n      issuer: https://auth.smadja.dev/application/o/hermes-{{ .id }}/\n      client_id: hermes-{{ .id }}\n      scopes: openid profile email\n  public_url: https://hermes-{{ .id }}.smadja.dev\n  trusted_proxies:\n  - 10.244.0.34/32\nwebapp:\n  enabled: true\n  host: 0.0.0.0\n  port: 9120\n  public_url: https://hermes-{{ .id }}.smadja.dev\n"
+                    "config.yaml": "model:\n  default: personal/default\n  context_length: 1000000\n  provider: custom\n  base_url: http://agentgateway.agentgateway.svc.cluster.local:4000/v1\n  key_env: OPENAI_API_KEY\n  api_mode: chat_completions\nfallback_providers: []\nagent:\n  max_turns: 45\n  disabled_toolsets:\n  - terminal\n  - code_execution\n  - browser\nterminal:\n  backend: local\n  home_mode: profile\nsecurity:\n  redact_secrets: true\n  tirith_enabled: true\n  tirith_fail_open: false\ndashboard:\n  oauth:\n    provider: self-hosted\n    self_hosted:\n      issuer: https://auth.smadja.dev/application/o/hermes-{{ .id }}/\n      client_id: hermes-{{ .id }}\n      scopes: openid profile email\n  public_url: https://hermes-{{ .id }}.smadja.dev\n  trusted_proxies:\n  - 10.244.0.34/32\nwebapp:\n  enabled: true\n  host: 0.0.0.0\n  port: 9119\n  public_url: https://hermes-{{ .id }}.smadja.dev\n"
                   }
                 },
                 {
@@ -335,7 +337,7 @@
                           {
                             "ports": [
                               {
-                                "port": "9120",
+                                "port": "9119",
                                 "protocol": "TCP"
                               }
                             ]
@@ -476,7 +478,7 @@
                         "backendRefs": [
                           {
                             "name": "hermes",
-                            "port": 9120
+                            "port": 9119
                           }
                         ]
                       }

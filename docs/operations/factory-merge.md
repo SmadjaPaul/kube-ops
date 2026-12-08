@@ -1,7 +1,7 @@
 # Mergeur déterministe des PR factory (PLT-694)
 
-État : **`dry-run`** (jeton en lecture, aucun merge), code épinglé sur `f56284c41` (#2508). Preuves serveur :
-NOT_TESTED. Journal attendu avant le verrou : `merge_lock_missing` sur chaque candidate.
+État : **`enabled`, `docs/architecture/` seul** (décision de Paul, homelab-infra D-2026-12-08-04), code épinglé sur `7b2ecfb7` (#2556).
+Preuves 1 à 4 : PASS ; preuve 5 (revert) : NOT_TESTED ; preuve 6 : à observer (PLT-694).
 
 `scripts/optio/factory-merge.mjs` et `factory-merge-decide.mjs`, `factory-merge-git.mjs`, CronJob `factory-merge` (`factory-review-control`), App `smadja-factory-merger`
 (6107916), Secret `factory-merge-app`. `pi-merge.sh` reste désactivé : ne pas le réactiver.
@@ -70,9 +70,9 @@ Dépôt kube-ops seul ; une PR par passage ; squash avec `sha` = tête jugée et
   (règle et exception des listes de tests : « Révocation » dans `optio-pi-merge.md`) ;
 - base jamais changée (timeline) : sinon les checks exigés n'ont pas tourné contre `main` ;
 - aucune demande de changement sur une autre PR, ouverte ou fermée, portant la même tête (recherche GitHub) ;
-- mandat : `docs/**/*.md` (liste de `pi-merge.sh`), sans `docs/runbooks/`, sans les documents cités par
-  `AGENTS.md`, `CLAUDE.md` ou `.agents/`, sans ce fichier ; `pr-scope-check.sh` du commit épinglé (400 lignes,
-  15 fichiers, chemins réservés). Élargir ce mandat demande une PR relue ;
+- mandat : `docs/architecture/**/*.md` seul, hors documents cités par `AGENTS.md`, `CLAUDE.md` ou `.agents/` ;
+  `pr-scope-check.sh` du commit épinglé (400 lignes, 15 fichiers, chemins réservés). `docs/operations/` est exclu :
+  des agents admins y suivent des commandes. Élargir ce mandat demande une PR relue ;
 - `factory-review` : dernière exécution de l'App 6102460 sur la tête exacte, `success`, titre `factory-review: pass` ;
 - les quatre checks de PLT-131 et tout check requis au vert dans **chaque** suite de la tête (une relance dans sa
   suite remplace) ; aucun check en cours ou en échec. Un run rouge ou annulé d'une autre suite : nouveau commit ;
@@ -148,7 +148,8 @@ PR jetables, jamais mergées. Consigner le résultat dans PLT-694.
 Une PR par étape, merge par Paul (`k8s/optional/factory-review/` est réservé) :
 
 1. `MERGE_COMMIT` = commit de `main` qui porte le script, `FACTORY_MERGE: dry-run`, `suspend: false`.
-2. Après les preuves 1 à 5 : `FACTORY_MERGE: enabled`.
+2. Après les preuves 1 à 4 : `FACTORY_MERGE: enabled`, documentation seule (D-2026-12-08-04, qui permet d'activer sans la preuve 5). La preuve 5 (revert, par simulation
+   représentative ou environnement isolé, sans panne provoquée) précède tout élargissement aux manifests.
 
 Arrêt : `suspend: true`. Retour complet : désactiver aussi le ruleset `update` (le worker pourra de nouveau merger
 une PR verte et approuvée). Journal : une ligne JSON par PR (`decision`, `reasons`).

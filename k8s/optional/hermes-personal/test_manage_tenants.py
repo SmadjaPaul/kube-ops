@@ -81,9 +81,10 @@ class TenantContractTest(unittest.TestCase):
             {"name": "data", "mountPath": "/pvc"},
             {"name": "hermes-home-migration", "mountPath": "/hermes-migration", "readOnly": True}])
         self.assertEqual(values["service"]["ports"], [{
-            "name": "webapp", "port": 9120, "targetPort": 9120, "protocol": "TCP"}])
+            "name": "webapp", "port": 9119, "targetPort": 9119, "protocol": "TCP"}])
         self.assertEqual(values["probes"]["readiness"], {
-            "tcpSocket": {"port": 9120}, "periodSeconds": 10,
+            "httpGet": {"path": "/api/status", "port": "webapp", "scheme": "HTTP"},
+            "periodSeconds": 10,
             "timeoutSeconds": 3, "failureThreshold": 3})
         managed_config = resource_from(values, "ConfigMap", "hermes-managed-config")
         self.assertEqual(values["podAnnotations"]["checksum/hermes-managed-config"],
@@ -112,7 +113,7 @@ class TenantContractTest(unittest.TestCase):
                          "https://auth.smadja.dev/application/o/hermes-{{ .id }}/")
         self.assertEqual(config["dashboard"]["trusted_proxies"], ["10.244.0.34/32"])
         self.assertEqual(config["webapp"], {
-            "enabled": True, "host": "0.0.0.0", "port": 9120,
+            "enabled": True, "host": "0.0.0.0", "port": 9119,
             "public_url": "https://hermes-{{ .id }}.smadja.dev"})
         self.assertEqual(values["extraEnv"][1], {"name": "HERMES_MANAGED_DIR", "value": "/etc/hermes"})
 
@@ -131,9 +132,9 @@ class TenantContractTest(unittest.TestCase):
         self.assertNotIn("OPENAI_BASE_URL", values)
         self.assertFalse(values["bootstrap"]["enabled"])
         cilium = resource_from(values, "CiliumNetworkPolicy", "hermes-personal")
-        self.assertEqual(cilium["spec"]["ingress"][0]["toPorts"][0]["ports"][0]["port"], "9120")
+        self.assertEqual(cilium["spec"]["ingress"][0]["toPorts"][0]["ports"][0]["port"], "9119")
         route = resource_from(values, "HTTPRoute", "hermes")
-        self.assertEqual(route["spec"]["rules"][0]["backendRefs"][0]["port"], 9120)
+        self.assertEqual(route["spec"]["rules"][0]["backendRefs"][0]["port"], 9119)
 
     def test_rendered_checksums_change_with_managed_config_and_migration(self):
         first = json.loads(mod.rendered(mod.load_registry()))

@@ -8,7 +8,7 @@ const pem = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKe
 const HEAD = "a".repeat(40);
 const MAIN = "c".repeat(40);
 const REPO = POLICY.repo;
-const doc = { filename: "docs/operations/note.md", removed: false, mode: "100644", binary: false, additions: 2, deletions: 1 };
+const doc = { filename: "docs/architecture/note.md", removed: false, mode: "100644", binary: false, additions: 2, deletions: 1 };
 
 function world() {
   const required = Object.entries(POLICY.checks).map(([context, id]) => ({ context, integration_id: id }));
