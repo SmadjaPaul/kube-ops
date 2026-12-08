@@ -168,6 +168,7 @@ tests/harness/factory-merge-probe-test.sh
 tests/harness/optio-review-job-test.sh
 tests/harness/optio-review-manifests-test.sh
 tests/harness/optio-review-runner-test.sh
+tests/harness/factory-merge-test.sh
 # PLT-664 : le top 5 du bruit d'alertes (KubeJobFailed, InfoInhibitor,
 # ArgoCDOrphanedResourcesPresent, KubeJobNotCompleted, KubePdbNotEnoughHealthyPods)
 # : regles du chart remplacees par des regles du depot, retenues des CronJob.
