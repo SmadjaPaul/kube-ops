@@ -1,11 +1,20 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- PLT-813 : flux que le refus de capture doit bloquer (données fictives). -->
+<!-- PLT-813 : flux que le refus de capture doit bloquer (données fictives).
+     Un cas par motif de refus et, pour chaque plage et chaque hôte refusés par le
+     modèle, un cas : le contrat échoue si l'un manque. -->
 <opml version="1.0">
   <body>
     <outline type="rss" text="IP privée" xmlUrl="https://10.0.0.7/flux.xml"/>
+    <outline type="rss" text="IP privée 172.16/12" xmlUrl="https://172.16.0.1/flux.xml"/>
+    <outline type="rss" text="IP privée 192.168/16" xmlUrl="https://192.168.1.1/flux.xml"/>
+    <outline type="rss" text="CGNAT" xmlUrl="https://100.64.0.1/flux.xml"/>
+    <outline type="rss" text="Boucle locale" xmlUrl="https://127.0.0.1/flux.xml"/>
+    <outline type="rss" text="Lien local IMDS" xmlUrl="https://169.254.169.254/flux.xml"/>
+    <outline type="rss" text="Multicast" xmlUrl="https://224.0.0.1/flux.xml"/>
     <outline type="rss" text="Jeton dans l'URL" xmlUrl="https://news.invalid/article?token=secret-fictif"/>
     <outline type="rss" text="Identifiants dans l'URL" xmlUrl="https://user:secret@news.invalid/flux.xml"/>
     <outline type="rss" text="Hôte refusé" xmlUrl="https://localhost/flux.xml"/>
+    <outline type="rss" text="Hôte IMDS refusé" xmlUrl="https://metadata.google.internal/flux.xml"/>
     <outline type="rss" text="Schéma non autorisé" xmlUrl="http://news.invalid/flux.xml"/>
   </body>
 </opml>

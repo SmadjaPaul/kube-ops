@@ -9,9 +9,12 @@ parcours navigateur/RSS → Karakeep → Hermes (PLT-806, tranche PLT-813).
 Trois intentions — `regarder` (surveiller), `apprendre` (technique), `extraire` (note
 pour Hermes) — et cinq états (`inbox`, `a_lire`, `a_assimiler`, `assimile`, `references`) :
 dans Karakeep, une intention est une catégorie, un état est sa propre liste, les axes sont
-indépendants. Les flux de référence sont `config/connaissances/flux-reference.opml` et
+indépendants. Le contrat le vérifie : une catégorie porte l'intention de même nom, un état
+porte la liste de son identifiant, et deux états ne partagent jamais une liste. Les flux
+de référence sont `config/connaissances/flux-reference.opml` et
 `config/connaissances/flux-lists.yaml` (filtres RSS, YouTube et GitHub, déterministes :
-champ `url` et motif) ; les deux fichiers décrivent les mêmes flux, même intention.
+champ `url` et motif) ; les deux fichiers décrivent les mêmes flux, même intention, et
+chaque flux est couvert par une règle de capture de la même intention et du même type.
 
 ## Règles de capture
 
@@ -21,13 +24,17 @@ exécutions produisent un seul signet), actions limitées à `creer_signet_si_ab
 `ajouter_a_la_liste`, `mark_read: false` (le marquage lu reste un geste humain),
 `mass_import: false` (seule la sélection est enregistrée), `deletes_human_additions:
 false`, scope `signets_crees_par_la_regle`. La catégorie de destination est celle de
-l'intention de la règle, la liste celle d'un état ; le contrat refuse toute règle hors de ce cadre.
+l'intention de la règle, la liste celle d'un état ; les actions sont exactement
+`creer_signet_si_absent` et `ajouter_a_la_liste` (ni plus, ni moins) et la destination
+est Karakeep ; le contrat refuse toute règle hors de ce cadre.
 
 ## Identités et egress
 
 Une clé par service, jamais partagée, jamais en clair : le modèle ne porte que le nom
 de la clé (`APP_MINIFLUX_API_TOKEN`, `APP_KARAKEEP_API_TOKEN`, `APP_HERMES_API_TOKEN`),
-en état `a_creer` — les valeurs vivent dans Doppler (projet `apps`, config `prd`).
+en état `a_creer` — les valeurs vivent dans Doppler (projet `apps`, config `prd`). Le
+nom de la clé est celui de son service, et le contrat refuse une clé partagée ou
+nominative d'un autre service.
 
 - `miniflux` : DNS, PostgreSQL, Authentik, HTTPS public ; plages privées, CGNAT, lien
   local et multicast refusés — `applique` (`k8s/applications/catalog/miniflux/networkpolicy.yaml`).
@@ -44,7 +51,9 @@ Une URL est refusée si son schéma n'est pas `https`, si elle porte des identif
 si son hôte est dans `hosts_refused`, si un paramètre est dans `params_refused` (jeton,
 clé, signature…) ou si son adresse est dans `cidr_refused` (RFC 1918, boucle locale,
 lien local dont l'IMDS, CGNAT, multicast). La fixture
-`tests/fixtures/connaissances/flux-interdits.opml` couvre les cinq cas.
+`tests/fixtures/connaissances/flux-interdits.opml` porte un cas par motif de refus
+(schéma, identifiants, hôte, paramètre, adresse) et un cas pour chaque plage et chaque
+hôte refusés : le contrat échoue si l'un manque.
 
 ## Plan de tests save API/UI
 
@@ -53,7 +62,7 @@ distinguent par le chemin qui produit le signet, pas par le résultat attendu.
 
 | # | Scénario | Chemin | Attendu | Niveau | Statut |
 |---|---|---|---|---|---|
-| T1 | API save - une entrée sélectionnée | API | un signet, catégorie de l'intention, liste `inbox` | RUNTIME | NOT_TESTED |
+| T1 | API save - une entrée sélectionnée | API | un signet, catégorie de l'intention, liste de la règle (`inbox` pour `regarder` et `extraire`, `a_lire` pour `apprendre`) | RUNTIME | NOT_TESTED |
 | T2 | UI save - une entrée sélectionnée | UI | le même signet, la même catégorie, la même liste | RUNTIME | NOT_TESTED |
 | T3 | Rejeu de l'enregistrement (deux fois) | API | un seul signet, pas de doublon | RUNTIME | NOT_TESTED |
 | T4 | Entrée enregistrée | UI Miniflux | l'entrée reste non lue : aucun marquage lu automatique | RUNTIME | NOT_TESTED |
