@@ -102,8 +102,12 @@ export async function gate({ repo, appId, pem, env, tmp, max = 3, fetchImpl = fe
         done.push({ pr: pull.number, head, conclusion: null, reason: "retries_paused" });
         continue;
       }
-      // Attente : depuis le dernier essai sur cette tête, sinon depuis l'ouverture de la PR.
-      const since = Math.max(0, ...marks.map((mark) => Date.parse(mark.started_at) || 0)) || Date.parse(pull.created_at) || 0;
+      // Attente : depuis le dernier essai sur cette tête, sinon depuis son arrivée sur GitHub (date serveur de
+      // ses check suites, pas celle du commit). Un push sur une vieille PR ne passe donc pas devant.
+      const tried = Math.max(0, ...marks.map((mark) => Date.parse(mark.started_at) || 0));
+      const pushed = tried ? [] : (await api(`/repos/${repo}/commits/${head}/check-suites?per_page=100`, token)).check_suites ?? [];
+      const arrived = pushed.map((suite) => Date.parse(suite.created_at)).filter(Number.isFinite);
+      const since = tried || (arrived.length ? Math.min(...arrived) : Date.parse(pull.created_at) || 0);
       queue.push({ pull, head, key, since });
     } catch (error) {
       failed(pull, error);

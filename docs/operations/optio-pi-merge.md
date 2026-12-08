@@ -212,7 +212,7 @@ publie rien : le check absent bloque et le passage suivant réessaie, trois essa
 Elle se corrige par un commit, ou se relit sur le même SHA dans deux cas : le relecteur a changé
 (`FACTORY_REVIEW_REVISION`, posée par une PR mergée), ou un faux positif est établi et déclaré par une PR qui ajoute
 `{"pr": N, "head": SHA, "reason": "...", "evidence": "..."}` à `scripts/optio/review-rechecks.json`
-(chemin réservé, lu sur `main`, une revue par entrée). Chaque verdict est un nouveau check, les anciens restent.
+(chemin réservé, lu sur `main`, une revue par entrée ; une entrée ne se retire pas). Chaque verdict est un nouveau check, les anciens restent.
 Bornes : trois verdicts par SHA, trois essais par relecture, jamais de relecture d'un `success`, jamais de `success`
 sans verdict `approve`. File : trois revues par passage, la tête qui attend depuis le plus longtemps d'abord. CronJob en panne : aucun check, donc toutes les PR bloquées une fois
 le ruleset appliqué ; retour arrière : `suspended = ["kube-ops"]` (homelab-infra `terraform/github`), apply, corriger, retirer. Les PR de forks ne sont pas relues. La clé de l'App et la clé Agentgateway
