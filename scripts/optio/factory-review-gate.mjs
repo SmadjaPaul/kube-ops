@@ -18,6 +18,9 @@
 // bloque) et le passage suivant réessaie, trois essais par tête, par fenêtre de 6 heures et par révision
 // du relecteur (FACTORY_REVIEW_REVISION, changée seulement par une PR mergée). Une panne (modèle, budget,
 // fetch) ne publie donc aucun refus définitif ; sa cause codée est écrite sur la marque d'essai.
+// Une indisponibilité du fournisseur (quota, débit, erreur serveur, passerelle injoignable) ne compte pas comme
+// essai : le passage ne lance plus d'autre revue et la tête attend 30 minutes. Délai du modèle, sortie tronquée
+// ou invalide : vrais essais.
 // Les PR de forks ne sont pas relues.
 //
 // Environnement : FACTORY_REVIEW_PUBLISH=enabled, FACTORY_REVIEW_REPO, AGENTGATEWAY_URL, AGENTGATEWAY_API_KEY.
@@ -42,6 +45,10 @@ const GREEN = ["success", "neutral", "skipped"];
 export const ATTEMPT_CHECK = "factory-review-attempt";
 const MAX_ATTEMPTS = 3;
 const MAX_VERDICTS = 3;
+// Causes d'indisponibilité du fournisseur, lues sur le titre de la marque d'essai (dernier mot).
+const PROVIDER_DOWN = ["quota_exhausted", "rate_limited", "model_server_error", "gateway_unreachable"];
+const PROVIDER_WAIT_MS = 30 * 60_000;
+const providerDown = (mark) => PROVIDER_DOWN.includes(mark.output?.title?.split(" ").at(-1));
 // [{"pr": N, "head": SHA, "reason": "...", "evidence": "..."}] : chaque entrée ouvre une seule nouvelle revue.
 const RECHECKS = "scripts/optio/review-rechecks.json";
 const ATTEMPT_WINDOW_MS = 6 * 3600_000;
@@ -182,7 +189,7 @@ export async function gate({ repo, appId, pem, env, tmp, max = 3, fetchImpl = fe
       const marks = await checkRuns(head, ATTEMPT_CHECK);
       // Première revue : trois essais par fenêtre. Relecture d'un refus : trois essais en tout.
       // Une marque sans date compte : le budget du modèle reste borné.
-      const recent = marks.filter((mark) => (mark.external_id || "") === key &&
+      const recent = marks.filter((mark) => (mark.external_id || "") === key && !providerDown(mark) &&
         (verdicts.length > 0 || !(Date.parse(mark.started_at) < Date.now() - ATTEMPT_WINDOW_MS)));
       if (recent.length >= MAX_ATTEMPTS) {
         done.push({ pr: pull.number, head, conclusion: null, reason: "retries_paused" });
@@ -191,6 +198,10 @@ export async function gate({ repo, appId, pem, env, tmp, max = 3, fetchImpl = fe
       // Attente : depuis le dernier essai sur cette tête, sinon depuis son arrivée sur GitHub (date serveur de
       // ses check suites, pas celle du commit). Un push sur une vieille PR ne passe donc pas devant.
       const tried = Math.max(0, ...marks.map((mark) => Date.parse(mark.started_at) || 0));
+      if (tried > Date.now() - PROVIDER_WAIT_MS && marks.some((mark) => Date.parse(mark.started_at) === tried && providerDown(mark))) {
+        done.push({ pr: pull.number, head, conclusion: null, reason: "provider_wait" });
+        continue;
+      }
       const pushed = tried ? [] : (await api(`/repos/${repo}/commits/${head}/check-suites?per_page=100`, token)).check_suites ?? [];
       const arrived = pushed.map((suite) => Date.parse(suite.created_at)).filter(Number.isFinite);
       const since = tried || (arrived.length ? Math.min(...arrived) : Date.parse(pull.created_at) || 0);
@@ -225,6 +236,7 @@ export async function gate({ repo, appId, pem, env, tmp, max = 3, fetchImpl = fe
       if (reviewed.verdict || FINAL.includes(reviewed.reason)) {
         result = await publish({ repo, pr: pull.number, head, appId, token, fetchImpl, taskId: reviewed.taskId, externalId: key,
           record: reviewed.verdict ? JSON.parse(fs.readFileSync(out, "utf8")) : null,
+          refusal: reviewed.verdict ? undefined : reviewed.reason,
           envelopeSha256: reviewed.envelopeSha256, envelopeNonce: reviewed.envelopeNonce, locations: reviewed.locations });
       } else {
         // Même marque, mise à jour : aucun essai de plus. Une panne ici ne change rien au résultat.
@@ -232,6 +244,8 @@ export async function gate({ repo, appId, pem, env, tmp, max = 3, fetchImpl = fe
           { output: output(head, [reviewed.reason, reviewed.cause].filter(Boolean).join(" ")) }, "PATCH").catch(() => {});
       }
       done.push({ pr: pull.number, head, ...result, seconds: Math.round((Date.now() - started) / 1000), usage: reviewed.usage });
+      // Fournisseur indisponible : les revues suivantes de ce passage échoueraient aussi.
+      if (PROVIDER_DOWN.includes(result.cause)) break;
     } catch (error) {
       failed(pull, error);
     }
