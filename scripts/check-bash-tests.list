@@ -76,6 +76,9 @@ tests/harness/dns-exact-resolver-contract-test.sh
 tests/harness/dns-exact-resolver-routes-test.sh
 tests/harness/app-test-contract-test.sh
 tests/harness/eso-generated-secrets-contract-test.sh
+# PLT-827 : la specification de migration des secrets doit s'accorder avec l'arbre
+# du depot (generateurs cites, retraits annonces, entrees de baseline).
+tests/harness/secrets-migration-spec-contract-test.sh
 tests/harness/verify-revision-test.sh
 tests/harness/post-merge-decision-test.sh
 tests/harness/post-merge-verify-test.sh
