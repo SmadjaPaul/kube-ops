@@ -43,6 +43,12 @@ spec:
             - { name: OAUTH2_ADDITIONAL_SCOPES, value: "groups" }
             - { name: OAUTH2_GROUP_CLAIM, value: "groups" }
             - { name: OAUTH2_ADMIN_GROUP, value: "authentik-admins" }
+            # PLT-806 : l'integration native "Sauvegarder vers Karakeep" vise karakeep.smadja.dev,
+            # qui resout sur le VIP prive de la Gateway interne. Miniflux refuse les adresses
+            # privees sans cette option. Elle vaut pour toutes les integrations sortantes, pas
+            # pour la lecture des flux (FETCHER_ALLOW_PRIVATE_NETWORKS reste a 0) : la borne
+            # est la CiliumNetworkPolicy miniflux-app.
+            - { name: INTEGRATION_ALLOW_PRIVATE_NETWORKS, value: "1" }
             # DISABLE_LOCAL_AUTH n'est pas pose : Miniflux continue d'accepter l'authentification
             # locale, mais aucun compte local n'existe (CREATE_ADMIN=0). Tant que PRD-151 n'a pas
             # cree le client OIDC, aucune connexion n'est donc possible : l'OIDC est la seule voie

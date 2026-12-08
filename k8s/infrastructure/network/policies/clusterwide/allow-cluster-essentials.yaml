@@ -42,6 +42,10 @@ spec:
           # PLT-769: the MCP gateway holds application credentials. Its own policy is the whole
           # egress allowlist. Guarded by tests/harness/mcp-gateway-contract-test.sh.
           - mcp-gateway
+          # PLT-806: Miniflux runs with INTEGRATION_ALLOW_PRIVATE_NETWORKS=1 (native Karakeep save).
+          # Its own policy (k8s/applications/catalog/miniflux/networkpolicy.yaml) is its whole egress:
+          # no LAN, no Kubernetes API.
+          - miniflux
   enableDefaultDeny:
     ingress: false
     egress: false
