@@ -215,6 +215,14 @@ dans ses logs : `checks_failed`, `checks_pending`, `checks_missing` ou `checks_u
 Un workflow hors des règles n'est jamais attendu : pour qu'un check conditionne la revue, l'ajouter aux règles, et
 seulement s'il démarre sur toute PR. Une PR factory sur un chemin réservé n'est relue qu'après `pr-scope-check`
 vert (approbation de Paul, puis relance du check).
+Voie de revue locale (D-2026-12-08-02, `scripts/optio/local-review.mjs`) : **fermée** tant que `LOCAL_REVIEW_KEYS`
+est vide. Paul crée la clé sur le Mac (`node scripts/optio/local-review.mjs keygen`), puis une PR épingle la clé
+publique et une PR avance `GATE_COMMIT`. Après la relecture indépendante, l'agent du Mac signe depuis son worktree
+propre avec la copie de `main`, jamais celle de la PR (elle pourrait lire la clé) :
+`node ~/Developer/agent/kube-ops/scripts/optio/local-review.mjs sign <PR>` (statut `local-review`). La porte publie `success`
+`local_review_accepted` sans modèle si la signature vaut pour le dépôt, la PR et la tête ; que la PR est prête,
+d'un auteur humain, sans « mandat », dans le périmètre strict de `pr-gate.sh` ; et que tout contrôle de la tête est
+vert. Sinon la revue ordinaire s'applique. Retrait : enlever la clé publique.
 Un refus porte ses constats dans `output.text` du check (dix au plus, 6 000 caractères) : texte de modèle **non
 vérifié**, neutralisé et caviardé (`findingsText`) ; jamais le résumé du modèle, sa réponse brute ni stderr.
 `failure` vient d'un verdict autre qu'`approve`, d'un binaire ou d'une lecture GitHub en panne pendant la publication.
