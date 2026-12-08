@@ -13,6 +13,7 @@
 set -euo pipefail
 
 NS=e2e-lasuite
+DB=e2e-lasuite-drive-db
 DEPLOYS=(e2e-lasuite-valkey e2e-lasuite-media e2e-personal-office e2e-personal-drive-backend
   e2e-personal-drive-backend-celery-default e2e-personal-drive-frontend)
 E2E_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/../tests/e2e" && pwd)
@@ -25,16 +26,25 @@ BROWSERS=${PLAYWRIGHT_BROWSERS_PATH:-$HOME/Library/Caches/ms-playwright}
 tmp=$(mktemp -d)
 writer=
 started=()
+woke_db=
 cleanup() {
+  local rc=$? failed=0
+  # Un second Ctrl-C ne doit pas interrompre la remise a zero.
+  trap '' INT TERM HUP
+  set +e
   [ -z "$writer" ] || kill "$writer" 2>/dev/null || true
   for d in ${started[@]+"${started[@]}"}; do
     kubectl scale -n "$NS" "deployment/$d" --replicas=0 ||
-      echo "lasuite-wopi-e2e: a remettre a zero a la main : $d" >&2
+      { echo "lasuite-wopi-e2e: a remettre a zero a la main : $d" >&2; failed=1; }
   done
+  [ -z "$woke_db" ] || kubectl annotate -n "$NS" "cluster/$DB" --overwrite cnpg.io/hibernation=on ||
+    { echo "lasuite-wopi-e2e: a remettre en hibernation a la main : $DB" >&2; failed=1; }
   rm -rf "$tmp"
+  [ "$failed" = 0 ] || rc=1
+  exit "$rc"
 }
 trap cleanup EXIT
-trap 'exit 130' INT TERM
+trap 'exit 130' INT TERM HUP
 
 # Vide l'environnement herite, puis n'exporte que ce que Node doit voir.
 clean_env() {
@@ -54,6 +64,12 @@ for value in "$pass_a" "$pass_b" "$admin_user" "$admin_pass" "$proof"; do
   [ -n "$value" ] || { echo "lasuite-wopi-e2e: secret vide" >&2; exit 2; }
 done
 
+# La base Drive de la recette est en hibernation (PRD-52) : la reveiller, puis la rendormir.
+if [ "$(kubectl get -n "$NS" "cluster/$DB" -o 'jsonpath={.metadata.annotations.cnpg\.io/hibernation}')" = on ]; then
+  woke_db=1
+  kubectl annotate -n "$NS" "cluster/$DB" --overwrite cnpg.io/hibernation=off
+fi
+kubectl wait -n "$NS" "cluster/$DB" --for=jsonpath='{.status.readyInstances}'=1 --timeout=5m
 for d in "${DEPLOYS[@]}"; do
   if [ "$(kubectl get -n "$NS" "deployment/$d" -o 'jsonpath={.spec.replicas}')" = 0 ]; then
     started+=("$d")
@@ -80,7 +96,7 @@ redact() {
     line=${line//"$pass_a"/***}
     line=${line//"$pass_b"/***}
     line=${line//"$admin_pass"/***}
-    if [[ $line =~ (cookie|authorization|x-csrftoken|x-wopi-proof):|access_token|bearer\ |basic\  ]]; then
+    if [[ $line =~ (cookie|authorization|x-csrftoken|x-wopi-proof):|access_token|x-amz-(signature|credential|security-token)|bearer\ |basic\  ]]; then
       line='[ligne masquee]'
     fi
     printf '%s\n' "$line" | tee -a "$tmp/run.log"
