@@ -65,8 +65,15 @@ if dashboard.get("trusted_proxies") != [expected_proxy]:
 if dashboard.get("public_url") != "https://hermes-contract.invalid":
     raise SystemExit("unmanaged persisted dashboard setting was not preserved")
 
+
+async def probe_asgi_app(scope, receive, send):
+    """Minimal ASGI app used only to build the dashboard listener config."""
+    await send({"type": "http.response.start", "status": 204, "headers": []})
+    await send({"type": "http.response.body", "body": b""})
+
+
 server_config, _ = build_listener_server(
-    lambda scope, receive, send: None,
+    probe_asgi_app,
     "0.0.0.0",
     9119,
     auth_required=True,

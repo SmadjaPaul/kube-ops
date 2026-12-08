@@ -118,9 +118,9 @@ the separate Factory. No custom image is built for each member.
   and [dashboard listener](https://github.com/NousResearch/hermes-agent/blob/v0.23.6/hermes_cli/web_server_lifecycle.py).
 - The pre-fix tenant runtime returned `hermes_session_pkce` with `SameSite=Lax`
   and without `Secure`; the real Authentik callback then reported the PKCE state
-  cookie missing. Hubble observed the Cilium gateway request originating from
-  node `10.244.0.34`. PR #2486 proposes to trust that single observed address in
-  the read-only managed overlay; `bootstrap.overwrite=false` remains enabled.
+  cookie missing. Hubble observed the Cilium gateway request originating from a
+  node address. PR #2486 proposes to trust that single observed address in the
+  read-only managed overlay; `bootstrap.overwrite=false` remains enabled.
   Cookie attributes and the synthetic image contract do not prove the deployed
   callback works: a fresh-session Authentik login and chat are still required
   after the PR is merged and reconciled. The proxy address must also be checked
