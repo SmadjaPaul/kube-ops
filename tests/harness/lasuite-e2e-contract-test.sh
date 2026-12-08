@@ -95,6 +95,14 @@ if rg -n 'AWS_(S3_)?(SECRET_)?ACCESS_KEY' "$media"; then
   exit 1
 fi
 
+# Drills hors Kustomization : jamais un bucket, un secret ou un namespace de production.
+for drill in "$repo"/k8s/optional/lasuite-e2e/*restore-drill.yaml; do
+  if rg -n 'homelab-|namespace: lasuite([[:space:]}]|$)|R2_CNPG_WRITER|name: lasuite-|lasuite-(docs|drive)(-media)?:' "$drill"; then
+    echo "production scope leaked into a restore drill: ${drill##*/}" >&2
+    exit 1
+  fi
+done
+
 grep -Fq 'tests/harness/lasuite-e2e-contract-test.sh' "$repo/scripts/check-bash-tests-ci.list"
 auth_extra="$repo/k8s/infrastructure/auth/authentik/extra/kustomization.yml"
 auth_values="$repo/k8s/infrastructure/auth/authentik/values.yaml"
