@@ -1,4 +1,5 @@
-# PLT-805 : entrée par la Gateway interne et le noeud (sondes). Sortie : DNS et Authentik (OIDC).
+# PLT-805 : entrée par la Gateway interne seule (identité Cilium `ingress`) ; les sondes du kubelet
+# local restent admises par Cilium. Sortie : DNS et Authentik (OIDC).
 # Le raccord de la passerelle MCP des agents (PLT-796) ajoute sa propre règle d'entrée.
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
@@ -7,7 +8,7 @@ spec:
   endpointSelector:
     matchLabels: { app.kubernetes.io/name: silverbullet }
   ingress:
-    - fromEntities: [host, remote-node, ingress]
+    - fromEntities: [ingress]
       toPorts:
         - ports:
             - { protocol: TCP, port: "8080" }
