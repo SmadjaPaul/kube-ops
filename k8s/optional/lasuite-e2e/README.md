@@ -91,7 +91,7 @@ Décision en vigueur : D5 (D-2026-12-04-01), « La Suite E2E isolé avant produc
 
 ### Autorisation demandée à Paul
 
-« J'active La Suite en production : un agent merge homelab-infra#936 (CORS Drive) puis kube-ops#2540 (Application Argo), arrête la recette E2E sans rien supprimer, et synchronise les applications une par une. » Cet accord couvre deux limites : sauvegardes chez le même fournisseur (R2) que la source, sans Bucket Lock (La Suite peut supprimer ses propres sauvegardes, pas celles des autres) ; broker Celery sans persistance.
+« J'active La Suite en production : un agent merge homelab-infra#936 (CORS Drive), fait merger kube-ops#2540 (Application Argo), arrête la recette E2E sans rien supprimer, et synchronise les applications une par une. » Cet accord couvre deux limites : sauvegardes chez le même fournisseur (R2) que la source, sans Bucket Lock (La Suite peut supprimer ses propres sauvegardes, pas celles des autres) ; broker Celery sans persistance.
 
 Geste qui exige ses mains, avant l'étape 4 : copier sur papier `RESTIC_LASUITE_PASSWORD` depuis Doppler `cluster/prd` (aucun agent ne le lit).
 
@@ -116,7 +116,7 @@ Les Jobs d'installation et de sauvegarde s'ajoutent le temps de leur exécution.
 | 0 | Préalables, sans activation : homelab-infra#937 mergée et `grafana-cloud` appliquée (bucket `homelab-backup-lasuite`, identités, mot de passe) ; PR `/media`, sauvegardes et contrôle WOPI mergées | agent | aucun Pod | revert de PR ; les ressources R2 restent |
 | 1 | Merger homelab-infra#936 : le merge applique la CORS (D-2026-12-07-07) ; vérifier `arc-r2-merge-apply` | agent, après accord | le navigateur peut écrire dans le bucket Drive de production avec une URL signée | PR qui change la règle (une suppression est refusée par ARC) |
 | 2 | Mesurer le nœud ; arrêter la recette sans rien supprimer (CronJobs suspendus, Deployments à 0, trois clusters CNPG `cnpg.io/hibernation=on`) | agent | `*-e2e.smadja.dev` indisponibles | `hibernation=off`, puis synchro de `lasuite-e2e` |
-| 3 | Merger kube-ops#2540 | agent, après accord (chemin réservé : Paul si la porte l'exige) | aucun Pod (synchro manuelle) | PR qui retire l'Application |
+| 3 | Merger kube-ops#2540 | voie de merge kube-ops (mergeur ; chemin réservé : Paul) | aucun Pod (synchro manuelle) | PR qui retire l'Application |
 | 4 | Synchroniser `lasuite`, puis `personal-docs`, `personal-office`, `personal-drive` | agent | La Suite démarre ; `docs`, `drive`, `office.smadja.dev` doivent résoudre sur le LAN vers `10.0.20.192` | Deployments à 0, CronJobs suspendus, clusters CNPG hibernés |
 | 5 | Vérifier ExternalSecrets, CNPG sains, aucun refus Cilium ; une sauvegarde par base et un Job manuel `lasuite-media-restic-backup` | agent | écritures dans `homelab-backup-lasuite` | aucun |
 | 6 | Restaurer depuis les dépôts de production dans des cibles jetables ; parcours utilisateur (connexion, dépôt, édition Office, pièce jointe) | agent ; connexion par Paul | données de test seulement | aucun |
