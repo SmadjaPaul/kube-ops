@@ -89,7 +89,8 @@ Un brouillon n'est jamais relu et une PR refusée par ce seul check ne reçoit n
 
 1. relire le diff, puis **Approve** sur la tête actuelle ;
 2. **Ready for review** : le check est rejoué et passe au vert (PR déjà prête : « Re-run jobs » sur le check) ;
-3. merger, sans `--admin`.
+3. merger. `--admin` ne sert qu'à franchir le verrou de mise à jour de la branche, tous les checks requis verts
+   ([factory-merge.md](factory-merge.md), « Qui merge quoi »).
 
 Le check lit la dernière revue de `SmadjaPaul` (approbation, retrait ou demande de changement ; un commentaire ne
 compte pas). Elle doit porter sur la tête actuelle : un nouveau commit remet le check au rouge. Auto-merge activé :
