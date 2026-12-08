@@ -1,8 +1,7 @@
 # Mergeur déterministe des PR factory (PLT-694)
 
-État : écrit et testé hors ligne (STATIC). **Inactif.** Preuves serveur : NOT_TESTED.
-Avant d'activer, sur `main` : décision (kube-ops#2501), lecture et merge (#2508), sonde (#2504), revert sans
-auto-merge (#2510).
+État : **`dry-run`** (jeton en lecture, aucun merge), code épinglé sur `f56284c41` (#2508). Preuves serveur :
+NOT_TESTED. Journal attendu avant le verrou : `merge_lock_missing` sur chaque candidate.
 
 `scripts/optio/factory-merge.mjs` et `factory-merge-decide.mjs`, `factory-merge-git.mjs`, CronJob `factory-merge` (`factory-review-control`), App `smadja-factory-merger`
 (6107916), Secret `factory-merge-app`. `pi-merge.sh` reste désactivé : ne pas le réactiver.

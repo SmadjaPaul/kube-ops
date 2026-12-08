@@ -154,8 +154,8 @@ jq -e '.spec.template.spec.project == "factory-review"
   and [.spec.generators[].git.directories[].path] == ["k8s/optional/factory-review"]
   and .spec.syncPolicy.preserveResourcesOnDeletion == true' "$tmp/appset.json" >/dev/null || fail "case=appset-bounds"
 cases=$((cases + 3))
-# Lot 5a : le CronJob du runner reste suspendu. PLT-768 : seule la porte factory-review est active.
-has '[.[] | select(.kind == "CronJob") | [.metadata.name, .spec.suspend]] | sort == [["factory-merge", true], ["factory-review-gate", false], ["review-runner", true]]' cronjob-suspended
+# Lot 5a : le CronJob du runner reste suspendu. PLT-768 : porte active. PLT-694 : mergeur en dry-run.
+has '[.[] | select(.kind == "CronJob") | [.metadata.name, .spec.suspend]] | sort == [["factory-merge", false], ["factory-review-gate", false], ["review-runner", true]]' cronjob-suspended
 # ExternalSecret de revue : jamais de spec.dataFrom (une seule clé nommée, pas d'extraction en bloc).
 # Sans ExternalSecret rendu (avant #2260), la garde est vide ; l'auto-test prouve qu'elle détecte.
 no_data_from='[.[] | select(.kind == "ExternalSecret") | .spec | has("dataFrom")] | any | not'
@@ -277,10 +277,10 @@ has "[$gate | .containers[].env[] | select(.name == \"AGENTGATEWAY_URL\") | .val
 has '[.[] | select(.kind == "ExternalSecret" and .spec.target.name == "factory-review-gate-llm") | [.metadata.namespace, .spec.data[].remoteRef.key]]
   == [["factory-review-control", "llm-factory-review-control"]]' gate-llm-source
 
-# PLT-694 : mergeur inactif (suspendu, désactivé, commit nul) ; sa clé n'est montée que dans son pod.
+# PLT-694 : mergeur en dry-run (jeton en lecture, aucun merge), code épinglé ; sa clé n'est montée que dans son pod.
 merge='.[] | select(.kind == "CronJob" and .metadata.name == "factory-merge") | .spec.jobTemplate.spec.template.spec'
-has "[$merge | .containers[].env[] | select(.name == \"FACTORY_MERGE\") | .value] == [\"disabled\"]" merge-disabled
-has "[$merge | .initContainers[].env[] | select(.name == \"MERGE_COMMIT\") | .value] == [\"0000000000000000000000000000000000000000\"]" merge-commit
+has "[$merge | .containers[].env[] | select(.name == \"FACTORY_MERGE\") | .value] == [\"dry-run\"]" merge-dry-run
+has "[$merge | .initContainers[].env[] | select(.name == \"MERGE_COMMIT\") | .value] == [\"f56284c41fc32a2523aae10060af34ec2b360ed2\"]" merge-commit
 has "[$merge | .containers[].command] == [[\"node\", \"/work/kube-ops/scripts/optio/factory-merge.mjs\"]]" merge-command
 # Le pod clone le dépôt sous /tmp : trop petit, une grosse PR le fait évincer à chaque passage.
 has "[$merge | .volumes[] | select(.name == \"tmp\") | .emptyDir.sizeLimit] == [\"1Gi\"]" merge-tmp
