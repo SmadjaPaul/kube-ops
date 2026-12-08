@@ -216,16 +216,36 @@ Un workflow hors des règles n'est jamais attendu : pour qu'un check conditionne
 seulement s'il démarre sur toute PR. Une PR factory sur un chemin réservé n'est relue qu'après `pr-scope-check`
 vert (approbation de Paul, puis relance du check).
 Voie de revue locale (D-2026-12-08-02, `scripts/optio/local-review.mjs`) : **fermée** tant que `LOCAL_REVIEW_KEYS`
-est vide. Le signataire `local-review-sign.mjs` arrive par une PR séparée, à merger après la porte. Paul crée la clé
-(`keygen`), puis une PR épingle la clé publique et une PR avance `GATE_COMMIT`. Après la relecture indépendante, l'agent
-du Mac signe depuis son worktree propre avec la copie de `main` :
-`node ~/Developer/agent/kube-ops/scripts/optio/local-review-sign.mjs sign <PR>` (statut `local-review`). Il refuse un
-script différent de `origin/main`, une PR « mandat » et un chemin réservé. La porte publie `success`
-`local_review_accepted` sans modèle si la signature vaut pour le dépôt, la PR et la tête ; que la PR est prête, d'un
-auteur humain, sans « mandat », sans binaire, avec une base de fusion unique et à jour, dans le périmètre strict de
-`pr-gate.sh` ; et que tout contrôle de la tête est vert. Sinon la revue ordinaire s'applique ; une lecture en panne met
-le passage en erreur. Retrait : enlever la clé publique ; la voie se ferme dès le merge (`scope_list_stale`), sans
-attendre `GATE_COMMIT`. Un `success` déjà publié reste.
+est vide. Paul crée la clé (`local-review-sign.mjs keygen`), puis une PR épingle la clé publique et une PR avance
+`GATE_COMMIT`. Le relecteur est distinct de l'auteur ; son rapport contient le SHA de tête complet et une ligne
+`Verdict : PASS`. Ensuite l'agent du Mac signe depuis son worktree propre avec la copie de `main` (rapport hors du
+worktree) : `node ~/Developer/agent/kube-ops/scripts/optio/local-review-sign.mjs sign <PR> --review <rapport>`
+(statut `local-review`, `v2.<échéance>.<signature>`). Il refuse un script différent de `origin/main`, une PR « mandat »,
+un chemin réservé et un rapport sans ce SHA ou sans ce verdict. Le contrôle du rapport évite une erreur ; il n'arrête
+pas un hostile, et l'indépendance du relecteur reste déclarative. La porte publie `success` `local_review_accepted`
+sans modèle si la signature vaut pour le dépôt, la PR, la tête, la branche de base et la base de fusion qu'elle
+recalcule, avec une échéance non dépassée et à 24 h au plus ; que la PR est prête, d'un auteur humain, sans « mandat »,
+sans binaire, avec une base de fusion unique et à jour, dans le périmètre strict de `pr-gate.sh` ; et que tout contrôle
+de la tête est vert. Sinon la revue ordinaire s'applique ; une lecture en panne met le passage en erreur. Après
+l'échéance, signer à nouveau.
+
+Retrait de la clé :
+
+1. Merger une PR qui l'enlève de `LOCAL_REVIEW_KEYS`. La voie se ferme dès le merge (`scope_list_stale`), sans attendre
+   `GATE_COMMIT`. Les `success` déjà publiés restent, sans échéance.
+2. Lister les PR ouvertes qui en portent un :
+
+```sh
+gh api graphql --paginate -f query='query($endCursor:String){repository(owner:"SmadjaPaul",name:"kube-ops"){
+  pullRequests(states:OPEN,first:50,after:$endCursor){pageInfo{hasNextPage endCursor} nodes{number commits(last:1){nodes{commit{
+  checkSuites(first:20,filterBy:{checkName:"factory-review"}){nodes{checkRuns(first:20,filterBy:{checkName:"factory-review",checkType:ALL}){
+  nodes{title}}}}}}}}}}}' --jq '.data.repository.pullRequests.nodes[]
+  | select(any(.commits.nodes[].commit.checkSuites.nodes[].checkRuns.nodes[]; .title == "factory-review: local_review_accepted")) | .number'
+```
+
+3. Repasser chacune en brouillon : `gh pr ready <N> --repo SmadjaPaul/kube-ops --undo`. Avant de la remettre prête,
+   pousser un nouveau commit : l'ancienne tête garde son `success`.
+
 Un refus porte ses constats dans `output.text` du check (dix au plus, 6 000 caractères) : texte de modèle **non
 vérifié**, neutralisé et caviardé (`findingsText`) ; jamais le résumé du modèle, sa réponse brute ni stderr.
 `failure` vient d'un verdict autre qu'`approve`, d'un binaire ou d'une lecture GitHub en panne pendant la publication.
