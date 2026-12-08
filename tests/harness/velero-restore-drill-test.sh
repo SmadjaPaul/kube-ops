@@ -179,11 +179,49 @@ restore_fixture PartiallyFailed 2
 run verify-restore-partiel 1 "VELERO_DRILL_RESTORE_PHASE=PartiallyFailed" verify --restore "$RESTORE"
 run verify-nom-hors-forme 2 "" verify --restore "vikunja-restore"
 
-# ---- drill Authentik : contrat lecture seule des drills CNPG (PLT-202)
-if bash scripts/restore-drill-readonly-contract.sh k8s/optional/authentik-restore-drill >"$tmp/contract.out" 2>&1; then
-  ok "authentik-restore-drill respecte le contrat lecture seule"
+# ---- drills CNPG : contrat lecture seule (PLT-202)
+for drill in authentik-restore-drill cnpg-restore-drill; do
+  if bash scripts/restore-drill-readonly-contract.sh "k8s/optional/$drill" >"$tmp/contract.out" 2>&1; then
+    ok "$drill respecte le contrat lecture seule"
+  else
+    ko "$drill : $(tr '\n' ' ' <"$tmp/contract.out")"
+  fi
+done
+
+# ---- drill BookOrbit et Matrix : un conteneur de vérification par base, joué avec de faux clients
+kustomize build k8s/optional/cnpg-restore-drill | yq ea -o=json -I=0 '.' | jq -s . >"$tmp/drill.json"
+verify='.[] | select(.kind == "Job" and .metadata.name == "cnpg-restore-verify") | .spec.template.spec.containers'
+if jq -e "([.[] | select(.kind == \"Cluster\") | [.metadata.name + \"-rw\", .spec.imageName]] | sort) as \$want
+    | ([$verify[] | [(.env[] | select(.name == \"PGHOST\") | .value), .image]] | sort) == \$want and (\$want | length) == 3" \
+  "$tmp/drill.json" >/dev/null; then
+  ok "chaque base restaurée a son conteneur de vérification"
 else
-  ko "authentik-restore-drill : $(tr '\n' ' ' <"$tmp/contract.out")"
+  ko "un Cluster du drill n'a pas de vérification sur sa base"
+fi
+mkdir -p "$tmp/pg"
+cat >"$tmp/pg/psql" <<'FAKE'
+#!/usr/bin/env bash
+case "$*" in *information_schema*) echo "${F_TABLES:-3}" ;; *pg_index*) echo "${F_INVALID:-0}" ;; *) echo 1 ;; esac
+FAKE
+printf '#!/usr/bin/env bash\nexit "${F_DUMP:-0}"\n' >"$tmp/pg/pg_dump"
+chmod +x "$tmp/pg/psql" "$tmp/pg/pg_dump"
+for base in bookorbit synapse mas; do
+  jq -r "$verify[] | select(.name == \"$base\") | .args[0]" "$tmp/drill.json" >"$tmp/verify.sh"
+  for scenario in "F_NONE=0 0 PASS" "F_TABLES=0 1 reason=empty_schema" "F_INVALID=2 1 reason=invalid_index" "F_DUMP=1 1 reason=pg_dump"; do
+    read -r fake want text <<<"$scenario"
+    got=0
+    out="$(env PGDATABASE="$base" "$fake" PATH="$tmp/pg:$PATH" bash -ec "$(cat "$tmp/verify.sh")" 2>&1)" || got=$?
+    if [ "$got" = "$want" ] && [[ "$out" == *"$text"* ]]; then ok "$base $fake -> $text"; else ko "$base $fake : code $got, $out"; fi
+  done
+done
+if jq -e '[.[] | select(.kind == "CiliumNetworkPolicy")] as $p
+    | ([$p[] | select(any(.spec.ingress[]?.fromEndpoints[]?; .matchLabels["k8s:io.kubernetes.pod.namespace"] == "cnpg-system"))
+        | .spec.endpointSelector.matchLabels["cnpg.io/podRole"]] == ["instance"])
+      and ([$p[].spec.egress[]? | select(.toCIDR != null or .toCIDRSet != null)] == [])
+      and ([$p[].spec.egress[]?.toEntities[]?] == ["kube-apiserver"])' "$tmp/drill.json" >/dev/null; then
+  ok "politique du drill : opérateur vers les instances seules, aucune sortie CIDR"
+else
+  ko "politique réseau du drill trop large"
 fi
 
 # ---- lecture seule stricte

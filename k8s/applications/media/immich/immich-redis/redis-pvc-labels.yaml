@@ -10,7 +10,8 @@ metadata:
     app.kubernetes.io/instance: immich-redis
     app.kubernetes.io/name: redis
     recurring-job.longhorn.io/source: enabled
-    recurring-job.longhorn.io/immich-redis-offsite: enabled
+    # PLT-264 : cache reconstructible, groupe sans RecurringJob.
+    recurring-job-group.longhorn.io/no-backup: enabled
 spec:
   accessModes:
     - ReadWriteOnce

@@ -32,6 +32,8 @@ spec:
           - optio
           # The restore contains a copy of Optio data and its encryption key.
           - pg-shared-restore-drill
+          # PLT-758: restored application data. The drill policy is its whole egress.
+          - cnpg-restore-drill
           # PLT-676 (option B): Pi review Jobs and their runner carry their own default-deny policies
           # (k8s/optional/factory-review/networkpolicy.yaml); they must inherit neither 10.0.0.0/8, nor
           # the Kubernetes API, nor DNS "*". Guarded by tests/harness/optio-review-manifests-test.sh.

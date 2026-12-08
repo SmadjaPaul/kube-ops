@@ -38,6 +38,9 @@ spec:
             # Endpoint de decouverte : Miniflux ajoute /.well-known/openid-configuration.
             - { name: OAUTH2_OIDC_DISCOVERY_ENDPOINT, value: "https://auth.smadja.dev/application/o/miniflux/" }
             - { name: OAUTH2_USER_CREATION, value: "1" }
+            # Miniflux demande openid, profile et email. La claim `groups` vit dans le scope
+            # Authentik `groups` : sans lui, le role admin n'est jamais attribue.
+            - { name: OAUTH2_ADDITIONAL_SCOPES, value: "groups" }
             - { name: OAUTH2_GROUP_CLAIM, value: "groups" }
             - { name: OAUTH2_ADMIN_GROUP, value: "authentik-admins" }
             # DISABLE_LOCAL_AUTH n'est pas pose : Miniflux continue d'accepter l'authentification
