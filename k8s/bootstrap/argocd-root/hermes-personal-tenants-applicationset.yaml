@@ -130,6 +130,7 @@
               },
               "podAnnotations": {
                 "backup.velero.io/backup-volumes": "data",
+                "secret.reloader.stakater.com/reload": "hermes-notifications",
                 "checksum/hermes-managed-config": "{{ .managedConfigChecksum }}",
                 "checksum/hermes-home-migration": "45aa15f4c8ff8b5415eb964fdf3318588e3f3d4b7328ac3257ec7fa8b7758aa4"
               },

@@ -121,7 +121,8 @@
                 "subPath": "hermes-home"
               },
               "podAnnotations": {
-                "backup.velero.io/backup-volumes": "data"
+                "backup.velero.io/backup-volumes": "data",
+                "secret.reloader.stakater.com/reload": "hermes-notifications"
               },
               "serviceAccount": {
                 "create": true,

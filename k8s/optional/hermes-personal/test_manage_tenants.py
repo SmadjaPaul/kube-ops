@@ -77,6 +77,8 @@ class TenantContractTest(unittest.TestCase):
         self.assertEqual(values["extraVolumeMounts"], [{
             "name": "hermes-managed-config", "mountPath": "/etc/hermes", "readOnly": True}])
         self.assertEqual(values["podAnnotations"]["backup.velero.io/backup-volumes"], "data")
+        self.assertEqual(values["podAnnotations"]["secret.reloader.stakater.com/reload"],
+                         "hermes-notifications")
         self.assertIn("checksum/hermes-managed-config", values["podAnnotations"])
         self.assertIn("checksum/hermes-home-migration", values["podAnnotations"])
         self.assertEqual([container["name"] for container in values["extraInitContainers"]],
