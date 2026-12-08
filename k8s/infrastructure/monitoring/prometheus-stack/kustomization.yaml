@@ -21,6 +21,7 @@ resources:
   - ups-thermal-rules.yaml
   - control-plane-rules.yaml
   - golden-signals-rules.yaml
+  - longhorn-backup-rules.yaml
   - quota-rules.yaml
   # PLT-664 : KubeJobFailed, KubeJobNotCompleted et KubePdbNotEnoughHealthyPods
   # remplacent les regles du chart (fenetre utile au lieu d'un etat permanent).
