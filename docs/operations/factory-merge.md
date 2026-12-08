@@ -4,7 +4,7 @@
 Avant d'activer, sur `main` : décision (kube-ops#2501), lecture et merge (#2508), sonde (#2504), revert sans
 auto-merge (#2510).
 
-`scripts/optio/factory-merge.mjs` et `factory-merge-decide.mjs`, CronJob `factory-merge` (`factory-review-control`), App `smadja-factory-merger`
+`scripts/optio/factory-merge.mjs` et `factory-merge-decide.mjs`, `factory-merge-git.mjs`, CronJob `factory-merge` (`factory-review-control`), App `smadja-factory-merger`
 (6107916), Secret `factory-merge-app`. `pi-merge.sh` reste désactivé : ne pas le réactiver.
 
 ## Ce qu'il merge
@@ -14,10 +14,14 @@ Dépôt kube-ops seul ; une PR par passage ; squash avec `sha` = tête jugée et
 - auteur `homelab-optio-factory[bot]`, branche `optio/`, du dépôt, base `main`, prête, sans conflit, sans `MANDAT` ;
 - historique linéaire : un commit de `main..tête` à plusieurs parents = refus (un commit de merge fabriqué annule
   du contenu de `main` sans le montrer) ; « Update branch » en crée un : ouvrir une PR neuve ;
-- fichiers jugés = résultat réel du merge : `merge_commit_sha`, parents exactement `main` et la tête, comparé à
-  `main` ; jamais `pulls/N/files` (qui suit la base courante) ; 300 = refus ;
+- fichiers jugés = résultat réel du merge, calculé dans le pod : `git merge-tree --write-tree <main> <tête>` puis
+  diff avec `main` (chemins, modes, tailles ; un renommage compte comme suppression et ajout ; conflit ou binaire =
+  refus). Ni `pulls/N/files`, ni le commit de test de GitHub, périmé dès que `main` avance ;
+- ce calcul : dépôt nu neuf sous `/tmp`, sans gabarit ni hook, lecture anonyme, aucune configuration système ou
+  utilisateur (un `.gitattributes` de la PR ne peut donc nommer aucun programme). Git >= 2.38 exigé : l'image
+  (Ubuntu 24.04) porte 2.43, lu dans le Dockerfile amont, NOT_TESTED dans le pod ; plus ancien = refus ;
 - base jamais changée (timeline) : sinon les checks exigés n'ont pas tourné contre `main` ;
-- aucune demande de changement ouverte sur une PR fermée portant la même tête (recherche GitHub) ;
+- aucune demande de changement sur une autre PR, ouverte ou fermée, portant la même tête (recherche GitHub) ;
 - mandat : `docs/**/*.md` (liste de `pi-merge.sh`), sans `docs/runbooks/`, sans les documents cités par
   `AGENTS.md`, `CLAUDE.md` ou `.agents/`, sans ce fichier ; `pr-scope-check.sh` du commit épinglé (400 lignes,
   15 fichiers, chemins réservés). Élargir ce mandat demande une PR relue ;
@@ -28,10 +32,6 @@ Dépôt kube-ops seul ; une PR par passage ; squash avec `sha` = tête jugée et
 - protections vues par son propre jeton : verrou `update` présent et isolé, contournable par lui en mode
   `pull_request` ; **tout autre ruleset `current_user_can_bypass: never`** ; sinon il ne merge rien ;
 - permissions de l'App inchangées. Seconde lecture complète, puis PR (base, SHA, tête) et `main` relus avant le merge.
-
-Limite connue : GitHub ne régénère pas le commit de test à chaque avance de `main` (observé le 08/12 sur des PR
-ouvertes). Le mergeur refuse alors `merge_result_unproven` jusqu'à une régénération ou un nouveau commit sur la
-branche. Fréquence réelle : NOT_PROVEN, à mesurer en `dry-run`.
 
 ## Configuration des rulesets (remplace homelab-infra#925)
 
