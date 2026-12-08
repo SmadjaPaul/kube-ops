@@ -1,12 +1,13 @@
 // PLT-768, D-2026-12-08-02 : voie de revue locale, hors réseau. Clés jetables, créées ici et jamais écrites hors du temporaire.
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
-import { gate } from "../../scripts/optio/factory-review-gate.mjs";
-import { attest, cli, LOCAL_REVIEW_KEYS, verifies } from "../../scripts/optio/local-review.mjs";
+import { gate, passFailed } from "../../scripts/optio/factory-review-gate.mjs";
+import { LOCAL_REVIEW_KEYS, verifies } from "../../scripts/optio/local-review.mjs";
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "factory-review-local-test-"));
 after(() => fs.rmSync(tmp, { recursive: true, force: true }));
@@ -16,8 +17,26 @@ const pair = () => {
   return { privateKey, spki: publicKey.export({ type: "spki", format: "der" }).toString("base64") };
 };
 const mac = pair();
-const HEAD = "a".repeat(40);
-const BASE = "b".repeat(40);
+// Octets signés : même format que le signataire (local-review-sign.mjs), épinglé des deux côtés.
+const attest = (key, repo, pr, head) => `v1.${crypto.sign(null, Buffer.from(`local-review/v1\n${repo}\n${pr}\n${head}\n`), key).toString("base64url")}`;
+const source = path.join(tmp, "source");
+const git = (...args) => execFileSync("git", ["-C", source, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { encoding: "utf8" }).trim();
+const commit = (from, name, content) => {
+  git("checkout", "-q", "--detach", from);
+  fs.writeFileSync(path.join(source, name), content);
+  git("add", name);
+  git("commit", "-qm", name);
+  return git("rev-parse", "HEAD");
+};
+execFileSync("git", ["init", "-q", "-b", "main", source]);
+git("commit", "-qm", "base", "--allow-empty");
+const BASE = git("rev-parse", "HEAD");
+const HEAD = commit(BASE, "a.md", "x\n");
+// La pointe de `main` est celle que la porte demande par son refspec.
+const fetchFrom = (dir, _repo, refs) => {
+  if (!fs.existsSync(dir)) execFileSync("git", ["init", "-q", "--bare", dir]);
+  execFileSync("git", ["-C", dir, "fetch", "-q", "--no-tags", source, ...refs], { stdio: "ignore" });
+};
 const script = (name) => fs.readFileSync(new URL(`../../scripts/optio/${name}`, import.meta.url)).toString("base64");
 const pull = { number: 7, state: "open", draft: false, title: "fix: x", body: "", changed_files: 1, user: { login: "SmadjaPaul", type: "User" },
   head: { sha: HEAD, ref: "claude/x", repo: { full_name: "o/r" } }, base: { sha: BASE, ref: "main", repo: { default_branch: "main", full_name: "o/r" } } };
@@ -27,7 +46,7 @@ const good = attest(mac.privateKey, "o/r", 7, HEAD);
 const status = (description = good, extra = {}) => ({ context: "local-review", state: "success", description, ...extra });
 
 async function pass({ statuses = [status()], files = [file("docs/a.md")], runs = [run("v1-contract")], listed = {}, now = {}, existing = [],
-  stale = false, keys = [mac.spki] } = {}) {
+  stale, keys = [mac.spki], git: fetched = fetchFrom } = {}) {
   const writes = [];
   const calls = [];
   let reviews = 0;
@@ -45,8 +64,8 @@ async function pass({ statuses = [status()], files = [file("docs/a.md")], runs =
     if (url.includes("/statuses?")) return statuses ? reply(statuses) : new Response("{}", { status: 403 });
     if (url.endsWith("/pulls/7")) return reply({ ...pull, ...listed, ...now });
     if (url.endsWith("review-rechecks.json")) return reply({ content: Buffer.from("[]").toString("base64") });
-    const scope = /contents\/scripts\/optio\/(pr-[a-z-]+\.sh)$/.exec(url)?.[1];
-    if (scope) return reply({ content: stale ? "" : script(scope) });
+    const scope = /contents\/scripts\/optio\/([a-z-]+\.(?:sh|mjs))$/.exec(url)?.[1];
+    if (scope) return reply({ content: scope === stale ? "" : script(scope) });
     if (url.includes("/rules/branches/")) {
       return reply([{ type: "required_status_checks", parameters: { required_status_checks:
         ["v1-contract", "factory-review", "local-review"].map((context) => ({ context })) } }]);
@@ -57,7 +76,7 @@ async function pass({ statuses = [status()], files = [file("docs/a.md")], runs =
     return reply({ check_runs: existing });
   };
   const review = () => { reviews += 1; return { out: { verdict: null, reason: "reviewer_failed" } }; };
-  const done = await gate({ repo: "o/r", appId: 4242, pem, env: {}, tmp, fetchImpl, git: () => {}, review, localKeys: keys });
+  const done = await gate({ repo: "o/r", appId: 4242, pem, env: {}, tmp, fetchImpl, git: fetched, review, localKeys: keys });
   const verdicts = writes.filter((write) => write.name === "factory-review");
   return { done, reviews, verdicts, calls, writes, why: done.find((line) => line.reason === "local_review_refused")?.why };
 }
@@ -112,14 +131,15 @@ test("chemin réservé, renommage, RBAC par contenu, liste incomplète ou périm
     [{ files: [file("docs/a.md", { previous_filename: "AGENTS.md" })] }, "scope_refused"],
     [{ files: [file("k8s/a/x.yaml", { patch: "+kind: ClusterRole" })] }, "scope_refused"],
     [{ now: { changed_files: 2 } }, "scope_refused"], [{ files: [] }, "scope_unreadable"], [{ now: { changed_files: undefined } }, "scope_unreadable"],
-    [{ stale: true }, "scope_list_stale"]]) {
+    // Clé retirée sur main alors que le pod exécute encore l'ancien GATE_COMMIT.
+    [{ stale: "pr-gate.sh" }, "scope_list_stale"], [{ stale: "local-review.mjs" }, "scope_list_stale"]]) {
     const result = await pass(options);
     refused(result);
     assert.equal(result.why, why, JSON.stringify(options));
   }
   const unread = await pass({ files: null });
   refused(unread);
-  assert.deepEqual([unread.done[0].reason, unread.reviews], ["local_review_unreadable", 1]);
+  assert.deepEqual([unread.done[0].reason, unread.reviews, passFailed(unread.done)], ["local_review_unreadable", 1, true]);
   const forbidden = await pass({ statuses: null });
   refused(forbidden);
   assert.deepEqual([forbidden.done[0].error, forbidden.reviews], ["http_403", 1]);
@@ -129,13 +149,14 @@ test("check requis ou facultatif rouge ou en cours, statut non vert : jamais adm
     [{ runs: [run("v1-contract", "failure")] }, "checks_failed"], [{ runs: [run("v1-contract", null, { status: "in_progress" })] }, "checks_pending"],
     [{ runs: [] }, "checks_missing"], [{ runs: [run("v1-contract"), run("gitleaks", "failure")] }, "checks_not_green"],
     [{ runs: [run("v1-contract"), run("semgrep", null, { status: "queued" })] }, "checks_not_green"],
+    // Deux workflows au job de même nom : le succès de l'un ne masque pas l'échec de l'autre.
+    [{ runs: [run("v1-contract"), run("gitleaks", "failure"), run("gitleaks", "success", { id: 2 })] }, "checks_not_green"],
     [{ statuses: [status(), { context: "autre", state: "failure" }] }, "checks_not_green"]]) {
     const result = await pass(options);
     refused(result);
     assert.equal(result.why, why);
   }
-  accepted(await pass({ runs: [run("v1-contract"), run("factory-review", "failure"), run("factory-review-attempt", "neutral"),
-    run("gitleaks", "failure"), run("gitleaks", "success", { id: 2 })],
+  accepted(await pass({ runs: [run("v1-contract"), run("factory-review", "failure"), run("factory-review-attempt", "neutral")],
   statuses: [status(), { context: "autre", state: "success" }, { context: "autre", state: "failure" }] }));
 });
 test("refus du modèle sur la même tête : l'attestation le dépasse par un nouveau check, un succès n'est jamais relu", async () => {
@@ -150,31 +171,22 @@ test("refus du modèle sur la même tête : l'attestation le dépasse par un nou
   assert.deepEqual([bad.reviews, bad.writes.length], [0, 0]);
   assert.equal((await pass({ existing: [{ status: "completed", conclusion: "success" }] })).writes.length, 0);
 });
-test("signataire : tête propre et exacte seulement, clé jamais affichée ni écrasée", () => {
-  const env = { LOCAL_REVIEW_KEY: path.join(tmp, "keys", "ed25519.pem") };
-  const printed = cli(["keygen"], env);
-  const spki = /^public_key=([A-Za-z0-9+/=]+)$/.exec(printed)[1];
-  assert.equal(fs.statSync(env.LOCAL_REVIEW_KEY).mode & 0o777, 0o600);
-  assert.throws(() => cli(["keygen"], env), /EEXIST/);
-  const calls = [];
-  const fake = ({ dirty = "", head = HEAD, view = {} } = {}) => (program, args) => {
-    calls.push([program, ...args]);
-    if (args[0] === "status") return dirty;
-    if (args[0] === "rev-parse") return head;
-    if (args[0] === "repo") return JSON.stringify({ nameWithOwner: "o/r", defaultBranchRef: { name: "main" } });
-    if (args[0] === "pr") return JSON.stringify({ headRefOid: HEAD, state: "OPEN", isDraft: false, baseRefName: "main", ...view });
-    return "";
-  };
-  for (const [options, code] of [[{ dirty: " M a" }, /worktree_dirty/], [{ head: BASE }, /head_mismatch/], [{ view: { isDraft: true } }, /pull_not_ready/],
-    [{ view: { state: "MERGED" } }, /pull_not_ready/], [{ view: { baseRefName: "x" } }, /base_refused/]]) {
-    assert.throws(() => cli(["sign", "7"], env, fake(options)), code);
+test("binaire, plusieurs bases ou base périmée : jamais admis ; git en panne : passage en erreur, jamais accepté", async () => {
+  const left = commit(BASE, "l.md", "l\n");
+  const right = commit(BASE, "r.md", "r\n");
+  const merged = git("commit-tree", `${left}^{tree}`, "-p", left, "-p", right, "-m", "main");
+  const crafted = git("commit-tree", `${right}^{tree}`, "-p", left, "-p", right, "-m", "pr");
+  const newer = commit(BASE, "guard.sh", "exit 1\n");
+  for (const [head, tip, why] of [[commit(BASE, "blob.bin", Buffer.from([0, 1, 2])), BASE, "binary_change"],
+    [crafted, merged, "ambiguous_merge_base"], [commit(newer, "n.md", "n\n"), newer, "stale_merge_base"]]) {
+    git("update-ref", "refs/heads/main", tip);
+    const now = { head: { ...pull.head, sha: head } };
+    const result = await pass({ listed: now, statuses: [status(attest(mac.privateKey, "o/r", 7, head))] });
+    git("update-ref", "refs/heads/main", BASE);
+    refused(result);
+    assert.equal(result.why, why);
   }
-  assert.ok(!calls.some(([program, first]) => program === "gh" && first === "api"));
-  assert.equal(cli(["sign", "7"], env, fake()), `local_review_signed repo=o/r pr=7 head=${HEAD}`);
-  const post = calls.at(-1);
-  assert.equal(post[2], `repos/o/r/statuses/${HEAD}`);
-  assert.ok(verifies(post.at(-1).slice("description=".length), [spki], "o/r", 7, HEAD));
-  fs.chmodSync(env.LOCAL_REVIEW_KEY, 0o644);
-  assert.throws(() => cli(["sign", "7"], env, fake()), /key_permissions/);
-  assert.throws(() => cli(["sign", "7"], { LOCAL_REVIEW_KEY: path.join(tmp, "absent") }, fake()), /key_unreadable/);
+  const broken = await pass({ git: () => { throw new Error("fetch"); } });
+  refused(broken);
+  assert.deepEqual([broken.done[0].error, passFailed(broken.done), passFailed((await pass()).done)], ["fetch", true, false]);
 });

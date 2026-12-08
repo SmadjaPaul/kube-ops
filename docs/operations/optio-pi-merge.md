@@ -216,13 +216,16 @@ Un workflow hors des règles n'est jamais attendu : pour qu'un check conditionne
 seulement s'il démarre sur toute PR. Une PR factory sur un chemin réservé n'est relue qu'après `pr-scope-check`
 vert (approbation de Paul, puis relance du check).
 Voie de revue locale (D-2026-12-08-02, `scripts/optio/local-review.mjs`) : **fermée** tant que `LOCAL_REVIEW_KEYS`
-est vide. Paul crée la clé sur le Mac (`node scripts/optio/local-review.mjs keygen`), puis une PR épingle la clé
-publique et une PR avance `GATE_COMMIT`. Après la relecture indépendante, l'agent du Mac signe depuis son worktree
-propre avec la copie de `main`, jamais celle de la PR (elle pourrait lire la clé) :
-`node ~/Developer/agent/kube-ops/scripts/optio/local-review.mjs sign <PR>` (statut `local-review`). La porte publie `success`
-`local_review_accepted` sans modèle si la signature vaut pour le dépôt, la PR et la tête ; que la PR est prête,
-d'un auteur humain, sans « mandat », dans le périmètre strict de `pr-gate.sh` ; et que tout contrôle de la tête est
-vert. Sinon la revue ordinaire s'applique. Retrait : enlever la clé publique.
+est vide. Le signataire `local-review-sign.mjs` arrive par une PR séparée, à merger après la porte. Paul crée la clé
+(`keygen`), puis une PR épingle la clé publique et une PR avance `GATE_COMMIT`. Après la relecture indépendante, l'agent
+du Mac signe depuis son worktree propre avec la copie de `main` :
+`node ~/Developer/agent/kube-ops/scripts/optio/local-review-sign.mjs sign <PR>` (statut `local-review`). Il refuse un
+script différent de `origin/main`, une PR « mandat » et un chemin réservé. La porte publie `success`
+`local_review_accepted` sans modèle si la signature vaut pour le dépôt, la PR et la tête ; que la PR est prête, d'un
+auteur humain, sans « mandat », sans binaire, avec une base de fusion unique et à jour, dans le périmètre strict de
+`pr-gate.sh` ; et que tout contrôle de la tête est vert. Sinon la revue ordinaire s'applique ; une lecture en panne met
+le passage en erreur. Retrait : enlever la clé publique ; la voie se ferme dès le merge (`scope_list_stale`), sans
+attendre `GATE_COMMIT`. Un `success` déjà publié reste.
 Un refus porte ses constats dans `output.text` du check (dix au plus, 6 000 caractères) : texte de modèle **non
 vérifié**, neutralisé et caviardé (`findingsText`) ; jamais le résumé du modèle, sa réponse brute ni stderr.
 `failure` vient d'un verdict autre qu'`approve`, d'un binaire ou d'une lecture GitHub en panne pendant la publication.

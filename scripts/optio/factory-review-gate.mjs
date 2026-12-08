@@ -141,7 +141,12 @@ export async function gate({ repo, appId, pem, env, tmp, max = 3, fetchImpl = fe
   const attested = async (pull) => {
     const head = pull.head.sha;
     try {
-      const outcome = await localReview({ get: (url) => api(`/repos/${repo}/${url}`, token), repo, pull, keys: localKeys, tmp, ciState, headRuns });
+      const gitDir = (current) => {
+        const dir = path.join(tmp, "repo.git");
+        git(dir, repo, [head, current.base.sha, `+refs/heads/${current.base.ref}:refs/gate/base`]);
+        return dir;
+      };
+      const outcome = await localReview({ get: (url) => api(`/repos/${repo}/${url}`, token), repo, pull, keys: localKeys, tmp, ciState, headRuns, gitDir });
       if (outcome !== "accepted") {
         if (outcome) skipped(pull, "local_review_refused", { why: outcome });
         return false;
@@ -234,6 +239,9 @@ export async function gate({ repo, appId, pem, env, tmp, max = 3, fetchImpl = fe
   return done;
 }
 
+// Passage en erreur visible (code de sortie non nul), après toutes les PR.
+export const passFailed = (lines) => lines.some((line) => ["pull_failed", "checks_unreadable", "local_review_unreadable"].includes(line.reason));
+
 async function main(env) {
   if (env.FACTORY_REVIEW_PUBLISH !== "enabled") return [{ reason: "disabled" }];
   if (!env.AGENTGATEWAY_URL || !env.AGENTGATEWAY_API_KEY || !env.FACTORY_REVIEW_REPO) throw new Error("configuration_missing");
@@ -249,10 +257,9 @@ async function main(env) {
 
 if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
-    for (const line of await main(process.env)) {
-      console.log(JSON.stringify(line));
-      if (["pull_failed", "checks_unreadable"].includes(line.reason)) process.exitCode = 1;
-    }
+    const lines = await main(process.env);
+    for (const line of lines) console.log(JSON.stringify(line));
+    if (passFailed(lines)) process.exitCode = 1;
   } catch (error) {
     // Code court seulement : jamais le jeton, la clé ni le corps d'une réponse.
     console.error(JSON.stringify({ error: /^[a-z0-9_]+$/.test(error.message) ? error.message : "gate_failed" }));
