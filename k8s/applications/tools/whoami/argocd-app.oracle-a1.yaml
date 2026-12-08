@@ -3,8 +3,8 @@ namespace: whoami
 cluster: oracle-a1
 postMerge: notify
 placement:
-  class: ephemeral
-  state: none
+  class: public
+  state: persistent
   exposure: none
   survivesHomelabOff: true
   arch: arm64
