@@ -119,24 +119,31 @@ export function validateExport(cv, text) {
   return { ok: problems.length === 0, problems };
 }
 
+// L'identifiant d'offre devient un nom de fichier : rien hors de private/.
+function safeOfferId(id) {
+  if (/^[A-Za-z0-9_-]+$/.test(id ?? "")) return id;
+  throw new Error("identifiant d'offre refusé");
+}
+
 /** Exporte la version approuvée : texte ATS, rapport de contrôles, empreinte. */
 export function exportDraft(store, cv) {
+  const offerId = safeOfferId(cv.offer.id);
   const text = renderAtsText(cv);
   const checks = validateExport(cv, text);
   if (!checks.ok) return { status: "rejected", problems: checks.problems };
   const sha256 = hash(text);
   const directory = path.join(store, "exports");
   fs.mkdirSync(directory, { recursive: true });
-  const file = path.join(directory, `${cv.offer.id}.${sha256.slice(0, 8)}.txt`);
+  const file = path.join(directory, `${offerId}.${sha256.slice(0, 8)}.txt`);
   fs.writeFileSync(file, text);
   const report = { offer: cv.offer.id, revision: cv.revision, sha256, checks };
-  const reportFile = path.join(directory, `${cv.offer.id}.report.json`);
+  const reportFile = path.join(directory, `${offerId}.report.json`);
   fs.writeFileSync(reportFile, `${JSON.stringify(report, null, 2)}\n`);
   return { status: "exported", exportPath: file, sha256, checks };
 }
 
 const draftPath = (store, offerId) =>
-  path.join(store, "drafts", offerId, "draft.json");
+  path.join(store, "drafts", safeOfferId(offerId), "draft.json");
 
 /** Écrit le brouillon. Si la version précédente a été modifiée à la main, elle
  * n'est pas écrasée : la proposition part dans `candidate.json`, décision requise. */

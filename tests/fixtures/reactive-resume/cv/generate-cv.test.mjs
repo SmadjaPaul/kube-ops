@@ -9,6 +9,7 @@ import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import {
   buildTailoredCv,
+  exportDraft,
   hash,
   renderAtsText,
   saveDraft,
@@ -128,7 +129,7 @@ test("l'export porte le texte approuvé, son rapport et son empreinte", () => {
 });
 
 test("un lien non sécurisé, dupliqué ou mal ordonné bloque l'export", async () => {
-  const { exportDraft, validateExport } = await import("./generate-cv.mjs");
+  const { validateExport } = await import("./generate-cv.mjs");
   const directory = store();
   const cv = buildTailoredCv(INPUT, "J01");
   cv.links = [
@@ -144,4 +145,13 @@ test("un lien non sécurisé, dupliqué ou mal ordonné bloque l'export", async 
   assert.ok(!fs.existsSync(path.join(directory, "exports")));
   const order = validateExport(cv, "NOM\n\nPROJETS\n\nEXPERIENCE\n");
   assert.ok(order.problems.some((entry) => entry.includes("ordre de lecture")));
+});
+
+test("un identifiant d'offre hors format n'écrit rien", () => {
+  const root = store();
+  const cv = buildTailoredCv(INPUT, "J01");
+  cv.offer.id = "../../evasion";
+  assert.throws(() => saveDraft(path.join(root, "private"), cv), /refusé/);
+  assert.throws(() => exportDraft(path.join(root, "private"), cv), /refusé/);
+  assert.deepEqual(fs.readdirSync(root), []);
 });
