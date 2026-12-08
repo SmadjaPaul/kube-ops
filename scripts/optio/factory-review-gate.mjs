@@ -31,7 +31,7 @@ import { GATE_CHECK, publish } from "./factory-review-publish.mjs";
 // GitHub Actions et homelab-optio-factory (auteur des PR) : jamais relecteur.
 const FORBIDDEN_APPS = [15368, 5928991];
 // Refus liés au contenu : un nouvel essai donnerait le même résultat, `failure` est publié.
-const FINAL = ["binary_change"];
+const FINAL = ["binary_change", "ambiguous_merge_base", "stale_merge_base"];
 // GitHub compte ces conclusions comme réussies pour un check requis.
 const GREEN = ["success", "neutral", "skipped"];
 // Marque d'essai, jamais requise. Écrite avant le reviewer : un pod tué compte aussi.
@@ -179,7 +179,7 @@ export async function gate({ repo, appId, pem, env, tmp, max = 3, fetchImpl = fe
       const started = Date.now();
       const out = path.join(tmp, `record-${pull.number}.json`);
       const dir = path.join(tmp, "repo.git");
-      git(dir, repo, [head, pull.base.sha]);
+      git(dir, repo, [head, pull.base.sha, `+refs/heads/${pull.base.ref}:refs/gate/base`]);
       const reviewed = (await review(["--git", dir, "--repo", repo, "--pr", String(pull.number), "--head", head, "--base", pull.base.sha,
         "--job", env.FACTORY_REVIEW_JOB || "/opt/harness/pi/review-job.mjs",
         "--bundles", env.FACTORY_BUNDLES_ROOT || "/opt/factory-bundles", "--out", out], env)).out;
