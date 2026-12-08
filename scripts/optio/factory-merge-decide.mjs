@@ -27,12 +27,15 @@ function instructionDocs() {
 }
 const INSTRUCTIONS = instructionDocs();
 
-// Mandat : documentation seule (liste de pi-merge.sh, relecture du 30/11), hors consignes. L'élargir = PR relue.
+// Mandat : notes d'architecture seules, hors consignes. Liste d'autorisation : docs/operations/ porte des procédures
+// avec commandes que des agents admins suivent (revue de kube-ops#2555). L'élargir = PR relue.
 export function allowedPath(file) {
+  // ASCII, jugé avant toLowerCase : APFS confond « ſecrets.md » et « secrets.md ».
+  if (!/^[A-Za-z0-9._/-]+$/.test(String(file))) return false;
   const p = String(file).toLowerCase();
   if (`/${p}`.includes("/.") || p.includes("mandat") || /^(agents|claude).*\.md$/.test(path.basename(p))) return false;
-  if (INSTRUCTIONS.has(p) || p.startsWith("docs/runbooks/")) return false;
-  return p.startsWith("docs/") && p.endsWith(".md") && !p.startsWith("docs/operations/optio-") && !p.startsWith("docs/decisions");
+  if (INSTRUCTIONS.has(p)) return false;
+  return p.startsWith("docs/architecture/") && p.endsWith(".md");
 }
 
 function inScope(files) {
