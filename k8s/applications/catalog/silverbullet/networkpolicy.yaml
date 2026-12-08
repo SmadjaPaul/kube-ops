@@ -1,5 +1,8 @@
 # PLT-805 : entrée par la Gateway interne seule (identité Cilium `ingress`) ; les sondes du kubelet
 # local restent admises par Cilium. Sortie : DNS et Authentik (OIDC).
+# La politique clusterwide-dns-kubeapi s'ajoute à celle-ci (API Kubernetes et 10.0.0.0/8) : egressDeny
+# les ferme, un refus Cilium l'emporte. Exception : la Gateway interne (OIDC, auth.smadja.dev).
+# Le DNS reste ouvert à tout nom ("*" de la même politique cluster-wide).
 # Le raccord de la passerelle MCP des agents (PLT-796) ajoute sa propre règle d'entrée.
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
@@ -39,3 +42,8 @@ spec:
       toPorts:
         - ports:
             - { protocol: TCP, port: "443" }
+  egressDeny:
+    - toEntities: [kube-apiserver]
+    - toCIDRSet:
+        - cidr: 10.0.0.0/8
+          except: [10.0.20.192/32]

@@ -224,3 +224,5 @@ tests/harness/connaissances-contract-test.sh
 # ACL, export/restore, Immich) et portes d'admission (base PostGIS, arbre
 # déployé, autorités du parcours, sources hors périmètre).
 tests/harness/adventurelog-qualification-contract-test.sh
+# PLT-805 : serveur SilverBullet sans exécution, provisionnement en échec fermé, sortie réseau.
+tests/harness/silverbullet-contract-test.sh

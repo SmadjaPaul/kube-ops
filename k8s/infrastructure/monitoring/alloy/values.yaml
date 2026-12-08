@@ -101,6 +101,12 @@ alloy:
           selector = `{namespace="wellness", pod=~"sparkyfitness-(server|garmin)-.*"}`
           action   = "drop"
         }
+        // paperless-mcp 2.3.1 logs, on an HTTP error, the request URL (search terms) and the
+        // full response body (PLT-799). Its stream is not ingested either.
+        stage.match {
+          selector = `{namespace="paperless", pod=~"paperless-mcp-.*"}`
+          action   = "drop"
+        }
         // PLT-212 lot 2: drop high-volume, low-value repeated lines before
         // ingestion. Measured over 6h on 2026-11-12 (626 MB ingested in total);
         // errors, warnings, security alerts and backup/restore evidence are

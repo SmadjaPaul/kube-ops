@@ -52,6 +52,9 @@ spec:
           - librechat
           - agentgateway
           - hindsight-personal
+          # PLT-645: read-only observer MCP servers that hold Argo CD and Grafana tokens. Their own
+          # policies (k8s/infrastructure/controllers/{argocd,grafana}-mcp/) are their whole egress.
+          - agent-observers
   enableDefaultDeny:
     ingress: false
     egress: false

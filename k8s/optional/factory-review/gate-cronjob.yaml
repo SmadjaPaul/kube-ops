@@ -56,7 +56,7 @@ spec:
                   test "$(git rev-parse HEAD)" = "$GATE_COMMIT"
               env:
                 - {name: HOME, value: /tmp}
-                - {name: GATE_COMMIT, value: "b7217d31a6db1e4e78d77e4bd5b77efcd0872680"}
+                - {name: GATE_COMMIT, value: "fd479a52a9642421cf5bb9cc6e18a9808a279adb"}
               securityContext: &csc
                 allowPrivilegeEscalation: false
                 readOnlyRootFilesystem: true

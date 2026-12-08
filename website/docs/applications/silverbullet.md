@@ -8,17 +8,22 @@ description: Single Markdown space for people and agents, first setup, backup an
 SilverBullet serves one Markdown space, `knowledge`, at `https://notes.smadja.dev`. The route is internal only (LAN and
 NetBird). People and agents read and write the same files on the `silverbullet-data` volume, without any sync step.
 
-## No code runs from notes
+## Code in notes
 
-Agents write notes, so nothing in a note can run in a reader's browser.
+Code in notes (Space Lua) is on: search, queries, templates and widgets work. It runs in the browser of the person who
+opens the note, with the rights of that account. Agents also write notes, so use a non-administrator account every day.
 
-- nginx adds `disableSpaceLua`, `disablePlugs` and `disableSpaceStyle` to `/.config`.
-- `Library/` of the space is a read-only mount. This one is required: a `-- boot: true` block there runs despite
-  `disableSpaceLua`.
-- nginx refuses HTML and JavaScript files from the space and sandboxes every `/.fs` and `/.revisions` response.
-- The server listens on the pod loopback only.
+- The server runs nothing: no shell, no Runtime API, no proxy. nginx refuses these paths.
+- The pod has no route to the internet. You can't install a library from a URL.
+- nginx refuses HTML and JavaScript files from the space, except `.plug.js` files in `Library/`, and sandboxes the other
+  `/.fs` and `/.revisions` responses. This doesn't limit what Space Lua does.
 
-Don't create a second space in the Dashboard: it would not have the read-only mount.
+Don't create a second space in the Dashboard: the nginx rules apply to the space at `/` only.
+
+## Network
+
+The pod reaches DNS, Authentik and the internal Gateway only. `egressDeny` closes the Kubernetes API and the rest of
+the private `10/8` range, which the cluster-wide policy would add. DNS stays open to any name.
 
 ## First setup (owner, once)
 
@@ -41,11 +46,14 @@ SilverBullet access doesn't need any Authentik administration role.
 `D-2026-12-08-07` requires one for each added person; `D-2026-12-08-09` (homelab-infra pull request 951) covers Maureen
 only. A member of `knowledge` reads the whole space, notes written by agents included, and a `write` member can change it.
 
-1. In Authentik, add the person to the group `silverbullet-users`.
+1. In Git, add the person's existing Authentik username to `users` of the group `silverbullet-users`, in
+   `k8s/infrastructure/auth/authentik/extra/blueprints/apps-silverbullet.yaml`, by pull request. Don't add the member in
+   the Authentik interface: the next blueprint apply removes it. `maureen` is already declared.
 2. In the SilverBullet Dashboard, **Users**: add the SSO account (same email), not an administrator.
 3. Make the account a `write` or `read` member of `knowledge`.
 
-To remove access, disable the SilverBullet account and remove the person from the group.
+To remove access, disable the SilverBullet account, then remove the username from `users` by pull request. Keep
+`users: []` when no member is left: without the attribute, the apply keeps the current members.
 
 ## Agent access
 
@@ -56,7 +64,9 @@ create and modify pages. It has no delete tool, but it can empty a page.
 
 - Native history: one commit after 30 seconds without a change, 300 seconds at most. Intermediate states are lost.
 - Velero schedule `velero-daily-silverbullet`, file-system backup to R2, 14 days.
-- Restore drill: `scripts/velero-restore-drill.sh` into an isolated namespace, then compare file hashes. Not done yet.
+- Restore drill: `scripts/velero-restore-drill.sh` into an isolated namespace, then compare file hashes. Restore
+  `drill-silverbullet-20261208195951` from backup `velero-daily-silverbullet-20261208195558`: `VERIFY=PASS`, same hashes
+  for the two pages and the four account and settings files.
 
 ## Rollback
 
