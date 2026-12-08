@@ -143,7 +143,8 @@ async function review(opt, env, tmp) {
   if (code !== null && code !== "verdict_not_approve") fail(code);
   fs.writeFileSync(out, JSON.stringify(record), { mode: 0o600 });
   // Emplacements des constats, pour que l'auteur sache où corriger : gravité, fichier du diff et ligne.
-  // Un chemin écrit par le modèle qui n'est pas un fichier modifié est écarté ; les titres ne sortent pas.
+  // Un chemin écrit par le modèle qui n'est pas un fichier modifié est écarté ; les titres ne sortent pas d'ici,
+  // le publieur les lit dans le verdict validé et les neutralise (findingsText).
   const changed = new Set(git("diff", "--name-only", "--no-renames", "-z", ...range).toString().split("\0"));
   const locations = record.findings.filter((finding) => ["blocking", "major", "minor", "info"].includes(finding.severity) && changed.has(finding.path) &&
     SAFE_PATH.test(finding.path))

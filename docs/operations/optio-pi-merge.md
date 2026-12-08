@@ -215,6 +215,8 @@ dans ses logs : `checks_failed`, `checks_pending`, `checks_missing` ou `checks_u
 Un workflow hors des règles n'est jamais attendu : pour qu'un check conditionne la revue, l'ajouter aux règles, et
 seulement s'il démarre sur toute PR. Une PR factory sur un chemin réservé n'est relue qu'après `pr-scope-check`
 vert (approbation de Paul, puis relance du check).
+Un refus porte ses constats dans `output.text` du check (dix au plus, 6 000 caractères) : texte de modèle **non
+vérifié**, neutralisé et caviardé (`findingsText`) ; jamais le résumé du modèle, sa réponse brute ni stderr.
 `failure` vient d'un verdict autre qu'`approve`, d'un binaire ou d'une lecture GitHub en panne pendant la publication.
 Elle se corrige par un commit, ou se relit sur le même SHA dans deux cas : le relecteur a changé
 (`FACTORY_REVIEW_REVISION`, posée par une PR mergée), ou un faux positif est établi et déclaré par une PR qui ajoute
