@@ -1,0 +1,13 @@
+{
+  "notice": "100% fictif. Même schéma que tests/fixtures/reactive-resume/workflow/fixtures.json (PRD-176).",
+  "profile": {
+    "name": "Candidat fictif",
+    "headline": "Graphiste",
+    "links": [{ "label": "Portfolio", "url": "https://example.com/portfolio" }],
+    "experience": [{ "id": "F01", "fact": "Création de motifs pour un projet textile fictif" }, { "id": "F02", "fact": "Mise en page d'un catalogue fictif" }],
+    "skills": ["Illustrator", "InDesign", "typographie"],
+    "projects": [{ "id": "P01", "title": "Motifs textiles fictifs", "summary": "Série de motifs pour un projet textile fictif" }, { "id": "P02", "title": "Catalogue fictif", "summary": "Mise en page d'un catalogue fictif" }],
+    "education": [{ "id": "E01", "label": "Formation fictive en design graphique" }]
+  },
+  "offers": [{ "id": "J01", "title": "Graphiste textile", "company": "Studio fictif A", "requirements": ["motifs", "Illustrator", "production textile"] }, { "id": "J05", "title": "Motion Designer", "company": "Studio fictif E", "requirements": ["animation 3D", "After Effects"] }]
+}
