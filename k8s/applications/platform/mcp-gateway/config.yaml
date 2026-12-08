@@ -164,9 +164,9 @@ binds:
                       "get_active_workout_plan", "propose_plan_changes", "apply_plan_changes",
                       "create_workout_plan", "update_workout_plan"], ["delete_workout_plan"]],
                       ["sparky_manage_run_program", ["get_run_program", "get_fitness_tests",
-                      "start_run_program", "set_run_program_enabled", "repeat_run_program_week",
-                      "move_run_program", "set_run_program_schedule", "realign_run_program",
-                      "adjust_run_program_running"], []],
+                      "set_run_program_enabled", "repeat_run_program_week", "move_run_program",
+                      "set_run_program_schedule", "adjust_run_program_running"],
+                      ["start_run_program", "realign_run_program"]],
                       ["sparky_manage_checkin", ["list_categories", "list_checkin_diary",
                       "get_fasting_status", "get_biometrics_history", "get_custom_metrics_history",
                       "get_oral_care_summary", "log_biometrics", "log_custom_metric", "create_category",
@@ -216,6 +216,27 @@ binds:
                       (mcp.params.name.endsWith("sparky_manage_food") &&
                       has(mcp.params.arguments) && has(mcp.params.arguments.update_existing_entries))
                     reject: no public sharing and no rewrite of past entries
+                  # SparkyFitness: these arguments replace what a plan or a preset holds.
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      (mcp.params.name.endsWith("sparky_manage_workout_plans") &&
+                      mcp.params.arguments.action == "update_workout_plan" &&
+                      (has(mcp.params.arguments.sessions) || has(mcp.params.arguments.assignments) ||
+                      has(mcp.params.arguments.schedule_type))) ||
+                      (mcp.params.name.endsWith("sparky_manage_exercise") &&
+                      mcp.params.arguments.action == "update_workout_preset" &&
+                      has(mcp.params.arguments.exercises))
+                    reject: no replacement of the content of a plan or a preset
+                  # SparkyFitness: an empty (or null) note erases the stored one.
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      mcp.params.name.contains("sparky_") && has(mcp.params.arguments) &&
+                      has(mcp.params.arguments.notes) && has(mcp.params.arguments.action) &&
+                      mcp.params.arguments.action in ["set_food_notes", "update_entry"] &&
+                      !mcp.params.arguments.notes.matches(r"\S")
+                    reject: an empty note would erase the stored one
               localRateLimit: &limits
                 - {maxTokens: 120, tokensPerFill: 120, fillInterval: 60s, type: requests}
               requestHeaderModifier: &headers

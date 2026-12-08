@@ -39,7 +39,7 @@ SF = {
     "manage_exercise": ("search_exercises list_exercise_diary get_workout_presets get_workout_preset get_exercise_details get_exercise_progress suggest_alternatives get_workout_coaching create_exercise duplicate_exercise log_exercise log_workout_preset log_workout update_exercise_entry create_workout_preset update_workout_preset rate_workout", "delete_exercise_entry delete_workout_preset"),
     "manage_food": ("search_food lookup_food_nutrition list_meal_types search_meal list_diary get_nutritional_summary get_water_history log_food log_external_food create_food log_meal update_entry set_food_notes set_food_barcode update_food update_food_variant copy_from_yesterday save_as_meal_template log_water", "delete_entry delete_food"),
     "manage_workout_plans": ("list_workout_plans get_workout_plan get_active_workout_plan propose_plan_changes apply_plan_changes create_workout_plan update_workout_plan", "delete_workout_plan"),
-    "manage_run_program": ("get_run_program get_fitness_tests start_run_program set_run_program_enabled repeat_run_program_week move_run_program set_run_program_schedule realign_run_program adjust_run_program_running", ""),
+    "manage_run_program": ("get_run_program get_fitness_tests set_run_program_enabled repeat_run_program_week move_run_program set_run_program_schedule adjust_run_program_running", "start_run_program realign_run_program"),
     "manage_checkin": ("list_categories list_checkin_diary get_fasting_status get_biometrics_history get_custom_metrics_history get_oral_care_summary log_biometrics log_custom_metric create_category log_mood log_fasting log_sleep", ""),
     "manage_symptoms": ("list_definitions list_entries get_ongoing list_options get_metrics create_definition update_definition log_entry start_episode update_severity end_episode mark_symptom_free create_option", "delete_definition"),
     "manage_medications": ("list_medications get_medication list_entries list_injections list_schedules log log_injection update_entry", "delete_entry delete_medication delete_schedule create_medication update_medication add_schedule"),
@@ -60,6 +60,31 @@ SF_READ = ("list_exercises get_exercise_details search_exercises get_exercise_di
            "get_goal_snapshot get_health_summary analyze_trends get_30_day_trends detect_patterns generate_coaching_plan review_calorie_target check_engagement get_logging_streak get_contextual_nudge get_integrations get_synced_data get_report get_daily_report get_dashboard compare_metrics daily_checkin_wizard")
 READ["sf"] = {"sparky_" + t for t in SF_READ.split()}
 WRITE["sf"] = {"sparky_" + t for t in SF}
+
+# Calls that must stay refused. An action is refused because it is missing from the admitted list
+# of its tool; an argument is refused by the guard built from these tables.
+SF_REFUSED_ACTIONS = {
+    "manage_run_program": ["start_run_program", "realign_run_program"],
+    "manage_workout_plans": ["delete_workout_plan"],
+    "manage_exercise": ["delete_exercise_entry", "delete_workout_preset"],
+    "manage_food": ["delete_entry", "delete_food"],
+}
+SF_REPLACING = [("manage_workout_plans", "update_workout_plan", ["sessions", "assignments", "schedule_type"]),
+                ("manage_exercise", "update_workout_preset", ["exercises"])]
+SF_NO_EMPTY_NOTES = ["set_food_notes", "update_entry"]
+for tool, actions in SF_REFUSED_ACTIONS.items():
+    for action in actions:
+        if action in SF[tool][0].split() or action not in SF[tool][1].split():
+            errors.append(f"sparky_{tool}: {action} doit etre refusee")
+for tool, (ok, ko) in SF.items():
+    for action in ok.split():
+        if action.startswith(("delete_", "remove_", "forget_", "cancel_")) or action in ko.split():
+            errors.append(f"sparky_{tool}: action destructive admise ({action})")
+
+def replacing(tool, action, args):
+    has = " || ".join(f"has(mcp.params.arguments.{a})" for a in args)
+    return (f'(mcp.params.name.endsWith("sparky_{tool}") && mcp.params.arguments.action == "{action}" && '
+            + (f"({has}))" if len(args) > 1 else f"{has})"))
 
 def cel_list(words):
     return "[" + ", ".join(f'"{w}"' for w in words.split()) + "]"
@@ -92,7 +117,12 @@ GUARDRAILS = [" ".join(g.split()) for g in (
     """(mcp.params.name.endsWith("sparky_manage_exercise") &&
       has(mcp.params.arguments) && has(mcp.params.arguments.is_public)) ||
       (mcp.params.name.endsWith("sparky_manage_food") &&
-      has(mcp.params.arguments) && has(mcp.params.arguments.update_existing_entries))""")]
+      has(mcp.params.arguments) && has(mcp.params.arguments.update_existing_entries))""",
+    " || ".join(replacing(*case) for case in SF_REPLACING),
+    'mcp.params.name.contains("sparky_") && has(mcp.params.arguments) && '
+    'has(mcp.params.arguments.notes) && has(mcp.params.arguments.action) && '
+    f'mcp.params.arguments.action in {cel_list(" ".join(SF_NO_EMPTY_NOTES))} && '
+    r'''!mcp.params.arguments.notes.matches(r"\S")''')]
 GUARDRAILS = [g.replace("PLAIN", PLAIN) for g in GUARDRAILS]
 RULE = re.compile(r'^mcp\.tool\.target == "([a-z]+)" && mcp\.tool\.name in \[\s*((?:"[A-Za-z0-9_]+",?\s*)+)\]$')
 REDIRECTS = {"mcp-paul-claude-code": "http://localhost:8456/callback", "mcp-paul-hermes": "http://127.0.0.1:8457/callback"}
