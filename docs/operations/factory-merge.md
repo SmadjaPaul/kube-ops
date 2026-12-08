@@ -19,6 +19,8 @@ Dépôt kube-ops seul ; une PR par passage ; squash avec `sha` = tête jugée et
 - ce calcul : dépôt nu neuf sous `/tmp`, sans gabarit ni hook, lecture anonyme, aucune configuration système ou
   utilisateur (un `.gitattributes` de la PR ne peut donc nommer aucun programme). Git >= 2.38 exigé : l'image
   (Ubuntu 24.04) porte 2.43, lu dans le Dockerfile amont, NOT_TESTED dans le pod ; plus ancien = refus ;
+- aucun recouvrement (`base_overlap`) : `main` n'a modifié, depuis la base de fusion, aucun fichier que la PR modifie
+  (règle et exception des listes de tests : « Révocation » dans `optio-pi-merge.md`) ;
 - base jamais changée (timeline) : sinon les checks exigés n'ont pas tourné contre `main` ;
 - aucune demande de changement sur une autre PR, ouverte ou fermée, portant la même tête (recherche GitHub) ;
 - mandat : `docs/**/*.md` (liste de `pi-merge.sh`), sans `docs/runbooks/`, sans les documents cités par

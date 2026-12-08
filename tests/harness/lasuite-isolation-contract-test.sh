@@ -152,12 +152,21 @@ sansEgress=$(yq -r ea 'select(.kind == "CiliumNetworkPolicy") | select(((.spec.e
 [ -z "$sansEgress" ] || fail "politique sans section egress : $sansEgress"
 [ "$(val 'select(.metadata.name == "lasuite-default-deny") | .spec.enableDefaultDeny.ingress' "$netpol")" = "true" ] || fail "default deny du namespace : refus d'entree absent"
 if grep -Eq 'toEntities: *\[world\]|toCIDR: ' "$netpol"; then fail "egress vers le monde interdit"; fi
-# Les seuls reseaux autorises en sortie : la VIP de la Gateway interne et le
-# port Redis, dont l'adresse (REDIS_URL) n'est pas dans Git.
+# Le seul reseau autorise en sortie est la VIP de la Gateway interne : une regle
+# CIDR ne selectionne jamais un pod, Valkey et les bases passent par toEndpoints.
 cidrs=$(yq -r ea '[.spec.egress[]? | select(.toCIDRSet) | .toCIDRSet[].cidr] | .[]' "$netpol" | grep -v -e '^null$' -e '^---$' | sort -u | tr '\n' ' ')
-[ "$cidrs" = "10.0.0.0/8 10.0.20.192/32 " ] || fail "CIDRSet hors allowlist : $cidrs"
-redis=$(yq -r ea '[.spec.egress[]? | select(.toCIDRSet) | select(.toCIDRSet[0].cidr == "10.0.0.0/8") | .toPorts[].ports[].port] | .[]' "$netpol" | grep -v -e '^null$' -e '^---$' | sort -u | tr '\n' ' ')
-[ "$redis" = "6379 " ] || fail "le LAN ne porte que Redis : $redis"
+[ "$cidrs" = "10.0.20.192/32 " ] || fail "CIDRSet hors allowlist : $cidrs"
+# Politiques qui autorisent <port> en sortie vers Valkey ou le stockage R2.
+egress_to() { # <filtre yq sur une regle egress>
+  yq -r ea "select(.kind == \"CiliumNetworkPolicy\") | select([.spec.egress[]? | select($1)] | length > 0) | .metadata.name" "$netpol" |
+    grep -v -e '^null$' -e '^---$' | sort | tr '\n' ' '
+}
+valkey="$(egress_to '.toPorts[0].ports[0].port == "6379"')"
+[ "$valkey" = "lasuite-docs lasuite-drive lasuite-drive-jobs " ] || fail "sortie Valkey : $valkey"
+r2="$(egress_to '(.toFQDNs // [] | .[0].matchPattern) == "*.eu.r2.cloudflarestorage.com"')"
+[ "$r2" = "lasuite-docs lasuite-docs-databases lasuite-drive lasuite-drive-database lasuite-drive-jobs " ] || fail "sortie R2 (medias et sauvegardes) : $r2"
+# Le chart Docs pose name=docs : un selecteur `impress` ne selectionne aucun pod.
+if grep -Eq 'app\.kubernetes\.io/name: impress([,}]|$)' "$netpol"; then fail "selecteur de pods Docs inexistant (impress)"; fi
 # Chaque base n'accepte que son application.
 grep -Fq 'cnpg.io/cluster: lasuite-docs-db' "$netpol" || fail "base Docs absente de la politique"
 grep -Fq 'cnpg.io/cluster: lasuite-drive-db' "$netpol" || fail "base Drive absente de la politique"
