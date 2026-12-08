@@ -1,5 +1,7 @@
 # Hebdomadaire : retention 7 jours, 5 semaines, 12 mois ; controle de 5 % des donnees ;
-# restauration a blanc de 20 fichiers contre le manifeste SHA-256. Script propre : celui du
+# restauration a blanc de 20 fichiers contre le manifeste SHA-256. `restic dump` restaure le
+# fichier du snapshot (dechiffre, relu depuis R2) vers la sortie standard : son SHA-256 est
+# celui du fichier restaure, sans l'ecrire. Meme methode que components/restic-backup. Script propre : celui du
 # composant exige un dump PostgreSQL, que les medias n'ont pas.
 apiVersion: batch/v1
 kind: CronJob

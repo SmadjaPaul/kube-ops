@@ -201,7 +201,10 @@ done
 backup="$(kustomize build "$root/media-backup")" || fail "media-backup : rendu impossible"
 crons="$(yq ea -r 'select(.kind == "CronJob") | .metadata.name' <<<"$backup" | grep -v '^---$' | sort | tr '\n' ' ')"
 [ "$crons" = "lasuite-media-restic-backup lasuite-media-restic-maintenance " ] || fail "CronJobs de sauvegarde : $crons"
-grep -Fq 'homelab-backup-restic/lasuite-media' <<<"$backup" || fail "depot restic des medias"
+grep -Fq 'homelab-backup-lasuite/restic/media' <<<"$backup" || fail "depot restic des medias"
+if grep -qE 'R2_RESTIC_WRITER_|RESTIC_BACKUP_PASSWORD|homelab-backup-restic' <<<"$backup"; then
+  fail "identite ou mot de passe de sauvegarde partage"
+fi
 for bucket in docs:homelab-lasuite-docs drive:homelab-lasuite-drive; do
   grep -Fq "rclone copy $bucket " <<<"$backup" || fail "bucket non sauvegarde : $bucket"
 done

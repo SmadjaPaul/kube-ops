@@ -43,7 +43,7 @@ if rg -n \
   exit 1
 fi
 
-if rg -n 'R2_LASUITE_(DOCS|DRIVE)_(ACCESS_KEY|SECRET_ACCESS_KEY)|R2_CNPG_WRITER_' "$rendered"; then
+if rg -n 'R2_LASUITE_(DOCS|DRIVE)_(ACCESS_KEY|SECRET_ACCESS_KEY)|R2_CNPG_WRITER_|R2_LASUITE_BACKUP_|homelab-backup-lasuite' "$rendered"; then
   echo 'production R2 credentials leaked into E2E render' >&2
   exit 1
 fi

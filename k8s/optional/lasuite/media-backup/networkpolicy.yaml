@@ -1,4 +1,7 @@
 # Les pods restic et rclone ne joignent que R2 (juridiction eu) et le DNS.
+# restic vise R2_S3_ENDPOINT (<compte>.eu.r2.cloudflarestorage.com, un seul libelle devant
+# le suffixe) : le premier motif le couvre. Le proxy DNS qui alimente toFQDNs vient de la
+# politique clusterwide-dns-kubeapi, qui s'applique aussi au namespace lasuite.
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata: {name: lasuite-restic-backup, namespace: lasuite}

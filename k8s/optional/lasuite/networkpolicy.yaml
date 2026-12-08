@@ -160,7 +160,7 @@ spec:
     # Archivage WAL et sauvegardes (plugin barman-cloud) : Cloudflare R2, juridiction eu.
     - toFQDNs:
         - matchPattern: "*.eu.r2.cloudflarestorage.com"
-        - matchPattern: "homelab-backup-cnpg.*.eu.r2.cloudflarestorage.com"
+        - matchPattern: "homelab-backup-lasuite.*.eu.r2.cloudflarestorage.com"
       toPorts: [{ports: [{port: "443", protocol: TCP}]}]
 ---
 apiVersion: cilium.io/v2
@@ -192,7 +192,7 @@ spec:
     # Archivage WAL et sauvegardes (plugin barman-cloud) : Cloudflare R2, juridiction eu.
     - toFQDNs:
         - matchPattern: "*.eu.r2.cloudflarestorage.com"
-        - matchPattern: "homelab-backup-cnpg.*.eu.r2.cloudflarestorage.com"
+        - matchPattern: "homelab-backup-lasuite.*.eu.r2.cloudflarestorage.com"
       toPorts: [{ports: [{port: "443", protocol: TCP}]}]
 ---
 apiVersion: cilium.io/v2
