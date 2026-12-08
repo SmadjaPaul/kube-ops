@@ -69,6 +69,7 @@ entries:
       grant_types: [authorization_code, refresh_token]
       redirect_uris:
         - {url: "http://127.0.0.1:8457/callback", matching_mode: strict}
+        - {url: "https://hermes-t-6e91c2a8.smadja.dev/api/mcp/oauth/callback/home_assistant", matching_mode: strict}
       sub_mode: hashed_user_id
       access_token_validity: minutes=5
       refresh_token_validity: days=30

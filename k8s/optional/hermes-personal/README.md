@@ -26,8 +26,15 @@ Each generated Argo Application has one Helm release,
 one namespace and one single-writer Longhorn PVC. The official Hermes `v0.23.6`
 image is pinned to the Docker Hub multiarch index digest
 `sha256:0baca7f8fc79c3cac0b06d3537e8d2e98b5ee1283f2d7d73a763d42cabfa579b`.
-Hermes calls only the private Agentgateway endpoint using a tenant-specific
-gateway key injected by External Secrets. On Hermes v0.23.6, the custom
+Hermes sends inference only to the private Agentgateway endpoint using a
+tenant-specific gateway key injected by External Secrets. Its Home Assistant
+MCP client uses the canonical internal Gateway hostname and `/paul-hermes/mcp`
+route, with Hermes Webapp OAuth PKCE and the existing per-profile audience/ACL.
+The direct `mcp-gateway` Service is intentionally not an allowed path. ntfy
+publishing uses a tenant-specific, topic-only user and an ESO-mounted secret.
+Hermes leaves `NTFY_TOPIC` unset and uses its native standalone sender for
+notifications, so it does not start the ntfy inbound subscription. On Hermes
+v0.23.6, the custom
 provider reads that key through `model.key_env` for the configured
 `model.base_url`; it does not need the ambient `OPENAI_BASE_URL` mechanism.
 That environment variable is only needed when pairing an implicit
@@ -102,8 +109,11 @@ YAML authoring for new family members.
    provider fallback. Reuse PLT-739's 2026-12-05 M4 request evidence; qualify
    the distinct Hermes to `personal/default` path with a real request. Exact
    billing attribution for the prior M4 request remains NOT_PROVEN.
-5. Confirm Cilium permits only DNS, Authentik and the existing Agentgateway
-   service; verify Webapp login, callback, socket and API authentication.
+5. Confirm Cilium permits exact DNS names, Authentik, Agentgateway, the
+   canonical MCP Gateway route, KEDA SearXNG and the ntfy Gateway route; verify
+   Webapp login, OAuth callback, socket and API authentication. SearXNG is kept
+   warm because Hermes v0.23.6 uses a 15-second HTTP timeout while the KEDA
+   cold-start window is 120 seconds.
 6. Verify Argo reconciles the tenant Application, Authentik provider and
    application bindings; use a second synthetic identity to prove denial and
    the tenant owner's identity to prove login. The route is internal-only, but
@@ -113,15 +123,25 @@ YAML authoring for new family members.
 
 ## Safe pilot settings
 
-- Cilium denies cross-tenant egress; only DNS, Authentik HTTPS and the existing
-  Agentgateway service are enabled for the initial pilot. The Hermes key has
+- Cilium denies cross-tenant egress; Hermes has exact DNS allowlists and only
+  the Agentgateway, Authentik, MCP, KEDA SearXNG and ntfy Gateway routes needed
+  by the pilot. The Hermes key has
   its own model allowlist and configurable 5,000,000-token daily cap; upstream
   subscription quota is shared and a per-key budget is not a reservation.
-- Authentik OIDC discovery resolves through the internal Gateway VIP
-  `10.0.20.192`; tenant policy therefore allows that VIP on TCP 443 and the
-  Authentik server endpoint on TCP 9000, alongside the exact discovery FQDN.
-  This supports the Gateway hairpin without granting general private-network
-  or world HTTPS egress.
+- Authentik, MCP and ntfy use exact HTTPS FQDNs through the internal Gateway;
+  Cilium separately permits the existing in-cluster Authentik server endpoint
+  on TCP 9000. There is no generic Gateway VIP CIDR, direct MCP Service route,
+  general private-network egress or world HTTPS egress.
+- Hermes v0.23.6's SearXNG `httpx` request sends
+  `Host: keda-add-ons-http-interceptor-proxy.keda.svc.cluster.local:8080`.
+  The Cilium HTTP rule accepts the host with its explicit port, while KEDA
+  v0.16 routes on the hostname after stripping the port. The interceptor route
+  has a 120-second readiness window but Hermes's client timeout is 15 seconds,
+  so the ScaledObject keeps one local replica warm without relying on a cold
+  start or an external provider fallback.
+- Hermes's ntfy adapter is duplex: defining `NTFY_TOPIC` starts a read stream.
+  The personal tenant omits it and uses the native standalone sender with a
+  write-only Basic credential scoped to the tenant topic.
 - No direct external Google, Matrix or wellness egress until PLT-160 with
   individual scoped credentials and separate audited allowances.
 - Local terminal/code execution/browser toolsets are disabled for the initial

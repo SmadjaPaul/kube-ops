@@ -40,7 +40,9 @@ spec:
     apiVersion: apps/v1
     kind: Deployment
     name: searxng
-  minReplicaCount: 0
+  # Hermes v0.23.6's SearXNG client times out after 15s, below the 120s
+  # interceptor cold-start window. Keep this privacy-safe local backend warm.
+  minReplicaCount: 1
   maxReplicaCount: 1
   cooldownPeriod: 300
   triggers:
