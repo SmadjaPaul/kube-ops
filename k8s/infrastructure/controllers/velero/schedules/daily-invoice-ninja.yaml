@@ -14,6 +14,6 @@ spec:
     excludedResources:
       - events
       - storageclasses.storage.k8s.io
-    defaultVolumesToFsBackup: false # PLT-737 : application retirée, aucun pod ; objets seuls
+    defaultVolumesToFsBackup: true
     storageLocation: r2
     ttl: 336h

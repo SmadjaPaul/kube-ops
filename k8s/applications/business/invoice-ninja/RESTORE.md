@@ -5,13 +5,15 @@ isolated namespace and must not be run against `invoice-ninja` in place.
 
 ## Coverage contract
 
-- Kubernetes objects and the four application PVCs are covered by the Velero
-  schedule `velero-daily-invoice-ninja` at `04:35 UTC`.
-- MySQL is additionally dumped by
-  `invoice-ninja-mysql-logical-backup` at `04:15 UTC` into
+- PLT-737: the application is retired and the logical dump CronJob is
+  suspended. The schedule `velero-daily-invoice-ninja` stays, but with no
+  running pod its new backups hold Kubernetes objects only, no volume data.
+  Do not use them to restore data.
+- Reference backup: `invoice-ninja-final-20261208` (Kubernetes objects and the
+  four PVCs, expires 2027-12-08). It holds the last logical dump in
   `invoice-ninja-storage/logical-backups/mysql-latest.sql`.
-- The Velero run is intentionally after the logical dump so the dump is
-  included in the off-cluster backup.
+- Earlier daily backups expire 14 days after creation, the last one on
+  2026-12-22.
 
 ## Preflight before creating restore resources
 
@@ -41,12 +43,12 @@ created resources and retain them until explicitly authorized cleanup.
 
 ## Velero namespace restore
 
-Choose a fresh drill namespace and the latest `Completed` backup. Do not use a
+Choose a fresh drill namespace and a `Completed` backup. Do not use a
 backup whose phase is `InProgress`, `PartiallyFailed`, or `Failed`.
 
 ```bash
 DRILL_NS=invoice-ninja-restore-YYYYMMDD
-BACKUP_NAME=velero-daily-invoice-ninja-YYYYMMDDHHMMSS
+BACKUP_NAME=invoice-ninja-final-20261208
 RESTORE_NAME="invoice-ninja-restore-$(date -u +%Y%m%d%H%M%S)"
 
 # Gate: the backup must contain file-system volume data for all four
