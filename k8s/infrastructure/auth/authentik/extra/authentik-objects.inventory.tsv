@@ -48,6 +48,7 @@ application	sparkyfitness
 application	optio
 application	backstage
 application	miniflux
+application	silverbullet
 application	lasuite-docs
 application	lasuite-docs-e2e
 application	lasuite-drive
@@ -94,6 +95,7 @@ provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/personal/spark
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/platform/optio
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/platform/backstage
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/catalog/miniflux
+provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/catalog/silverbullet
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/e2e/lasuite-docs
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/e2e/lasuite-drive
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/personal/lasuite-docs
