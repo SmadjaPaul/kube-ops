@@ -33,7 +33,9 @@ spec:
   matchConditions:
     - name: reads-a-k8s-store
       expression: >-
-        has(object.spec.secretStoreRef) && has(object.spec.secretStoreRef.name) && object.spec.secretStoreRef.name in ['k8s-auth', 'k8s-databases', 'k8s-agentgateway']
+        (has(object.spec.secretStoreRef) && has(object.spec.secretStoreRef.name) && object.spec.secretStoreRef.name in ['k8s-auth', 'k8s-databases', 'k8s-agentgateway', 'k8s-home-assistant'])
+        || (has(object.spec.data) && object.spec.data.exists(d, has(d.sourceRef) && has(d.sourceRef.storeRef) && has(d.sourceRef.storeRef.name) && d.sourceRef.storeRef.name.startsWith('k8s-')))
+        || (has(object.spec.dataFrom) && object.spec.dataFrom.exists(d, has(d.sourceRef) && has(d.sourceRef.storeRef) && has(d.sourceRef.storeRef.name) && d.sourceRef.storeRef.name.startsWith('k8s-')))
   variables:
     - name: ns
       expression: >-
@@ -45,6 +47,10 @@ spec:
       expression: >-
         has(object.spec.data) ? object.spec.data : []
   validations:
+    # A store named per entry escapes the head reference: refused for k8s-*. Keep this validation first.
+    - expression: >-
+        !((has(object.spec.data) && object.spec.data.exists(d, has(d.sourceRef) && has(d.sourceRef.storeRef) && has(d.sourceRef.storeRef.name) && d.sourceRef.storeRef.name.startsWith('k8s-'))) || (has(object.spec.dataFrom) && object.spec.dataFrom.exists(d, has(d.sourceRef) && has(d.sourceRef.storeRef) && has(d.sourceRef.storeRef.name) && d.sourceRef.storeRef.name.startsWith('k8s-'))))
+      message: "Un store k8s-* se designe seulement par spec.secretStoreRef, jamais entree par entree. (eso-k8s-store-guard)"
     - expression: >-
         has(object.spec.secretStoreRef.kind) && object.spec.secretStoreRef.kind == 'ClusterSecretStore'
       message: "Les stores k8s-auth et k8s-databases sont des ClusterSecretStore. (eso-k8s-store-guard)"
@@ -55,5 +61,7 @@ spec:
         variables.data.all(d, !has(d.sourceRef))
       message: "data[].sourceRef est interdit sur k8s-auth et k8s-databases. (eso-k8s-store-guard)"
     - expression: >-
-        variables.data.all(d, has(d.remoteRef) && has(d.remoteRef.key) && (d.remoteRef.key == variables.prefix + variables.ns || d.remoteRef.key.startsWith(variables.prefix + variables.ns + '--')))
+        object.spec.secretStoreRef.name == 'k8s-home-assistant'
+        ? (variables.ns == 'mcp-gateway' && variables.data.all(d, has(d.remoteRef) && has(d.remoteRef.key) && d.remoteRef.key == 'ha-mcp-token'))
+        : variables.data.all(d, has(d.remoteRef) && has(d.remoteRef.key) && (d.remoteRef.key == variables.prefix + variables.ns || d.remoteRef.key.startsWith(variables.prefix + variables.ns + '--')))
       message: "remoteRef.key doit valoir <prefixe><namespace> ou <prefixe><namespace>--<usage> (oidc- pour k8s-auth, pg- pour k8s-databases, llm- pour k8s-agentgateway) : un ExternalSecret ne lit que les Secrets de son namespace. (eso-k8s-store-guard)"

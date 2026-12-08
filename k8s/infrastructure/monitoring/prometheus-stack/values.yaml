@@ -437,6 +437,11 @@ alertmanager:
           group_wait: 5m
           group_interval: 30m
           repeat_interval: 12h
+        # PLT-264: orphan backups cost money until Paul approves their deletion:
+        # one reminder every 120h (not above the Alertmanager data retention).
+        - receiver: ntfy-critical
+          matchers: ['alertname = LonghornBackupOrphans']
+          repeat_interval: 120h
     receivers:
       - name: 'null'
       - name: healthchecks-watchdog

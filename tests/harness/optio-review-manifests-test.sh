@@ -154,8 +154,8 @@ jq -e '.spec.template.spec.project == "factory-review"
   and [.spec.generators[].git.directories[].path] == ["k8s/optional/factory-review"]
   and .spec.syncPolicy.preserveResourcesOnDeletion == true' "$tmp/appset.json" >/dev/null || fail "case=appset-bounds"
 cases=$((cases + 3))
-# Lot 5a : le CronJob du runner reste suspendu. PLT-768 : seule la porte factory-review est active.
-has '[.[] | select(.kind == "CronJob") | [.metadata.name, .spec.suspend]] | sort == [["factory-review-gate", false], ["review-runner", true]]' cronjob-suspended
+# Lot 5a : le CronJob du runner reste suspendu. PLT-768 : porte active. PLT-694 : mergeur en dry-run.
+has '[.[] | select(.kind == "CronJob") | [.metadata.name, .spec.suspend]] | sort == [["factory-merge", false], ["factory-review-gate", false], ["review-runner", true]]' cronjob-suspended
 # ExternalSecret de revue : jamais de spec.dataFrom (une seule clé nommée, pas d'extraction en bloc).
 # Sans ExternalSecret rendu (avant #2260), la garde est vide ; l'auto-test prouve qu'elle détecte.
 no_data_from='[.[] | select(.kind == "ExternalSecret") | .spec | has("dataFrom")] | any | not'
@@ -223,7 +223,7 @@ has '[.[] | select(.kind == "ExternalSecret" and .spec.target.name == "factory-r
   and all(.spec.secretStoreRef == {"kind": "ClusterSecretStore", "name": "doppler-cluster"}
     and .spec.data == [{"secretKey": "token", "remoteRef": {"key": "APP_FACTORY_ARC_GHCR_READ_TOKEN"}}]
     and .spec.target.template.type == "kubernetes.io/dockerconfigjson")' ghcr-pull-secrets
-has '[.[] | select(.kind == "CronJob") | .spec.jobTemplate.spec.template.spec.imagePullSecrets] == [[{"name": "factory-review-ghcr-pull"}], [{"name": "factory-review-ghcr-pull"}]]' runner-pull-secret
+has '[.[] | select(.kind == "CronJob") | .spec.jobTemplate.spec.template.spec.imagePullSecrets] == [range(3) | [{"name": "factory-review-ghcr-pull"}]]' runner-pull-secret
 # Pod Security « restricted » sur les deux namespaces.
 has '[.[] | select(.kind == "Namespace") | .metadata.labels["pod-security.kubernetes.io/enforce"]] == ["restricted", "restricted"]' psa
 has '[.[] | select(.kind == "Namespace") | .metadata.name] | sort == ["factory-review", "factory-review-control"]' namespaces
@@ -265,15 +265,31 @@ has 'def dest: [.spec.egress[] | del(.toPorts) + {ports: [.toPorts[].ports[] | "
     [dns, {toEntities: ["kube-apiserver"], ports: ["6443/TCP", "443/TCP"]}, {toFQDNs: github, ports: ["443/TCP"]}],
     [dns, {toEndpoints: [{matchLabels: {"k8s:io.kubernetes.pod.namespace": "agentgateway", app: "agentgateway"}}], ports: ["4000/TCP"]}]]' control-destinations
 gate='.[] | select(.kind == "CronJob" and .metadata.name == "factory-review-gate") | .spec.jobTemplate.spec.template.spec'
-image='ghcr.io/smadjapaul/factory-optio-pi@sha256:5d16145f7b17aec481535f7f934a06b230044da49250866e9094e16041e30fde'
-gate_commit='46f5ac653f9e655716bdea8c366256bddc158633'
+image='ghcr.io/smadjapaul/factory-optio-pi@sha256:dc856cc82c08d39fd12c509b5e15e243eae72bed5b46841e7ab9dd88886d92e3'
+gate_commit='ba76bc603b890cf34425ab25e56bde5970426f21'
 has "[$gate | (.initContainers + .containers)[] | [.name, .image]] == [[\"fetch-scripts\", \"$image\"], [\"gate\", \"$image\"]]" gate-image
 has "[$gate | .initContainers[].env[] | select(.name == \"GATE_COMMIT\") | .value] == [\"$gate_commit\"]" gate-commit
+digest=${image##*:}
+has "[$gate | .containers[].env[] | select(.name == \"FACTORY_REVIEW_REVISION\") | .value | test(\"^${digest:0:12}([.][0-9]+)?$\")] == [true]" gate-revision
 has "[$gate | .initContainers[].command[2] | scan(\"https://[^ ]+\")] == [\"https://github.com/SmadjaPaul/kube-ops.git\"]" gate-source
 has "[$gate | .containers[].command] == [[\"node\", \"/work/kube-ops/scripts/optio/factory-review-gate.mjs\"]]" gate-command
 has "[$gate | .containers[].env[] | select(.name == \"AGENTGATEWAY_URL\") | .value] == [\"http://agentgateway.agentgateway.svc.cluster.local:4000\"]" gate-url
 has '[.[] | select(.kind == "ExternalSecret" and .spec.target.name == "factory-review-gate-llm") | [.metadata.namespace, .spec.data[].remoteRef.key]]
   == [["factory-review-control", "llm-factory-review-control"]]' gate-llm-source
+
+# PLT-694 : mergeur en dry-run (jeton en lecture, aucun merge), code épinglé ; sa clé n'est montée que dans son pod.
+merge='.[] | select(.kind == "CronJob" and .metadata.name == "factory-merge") | .spec.jobTemplate.spec.template.spec'
+has "[$merge | .containers[].env[] | select(.name == \"FACTORY_MERGE\") | .value] == [\"dry-run\"]" merge-dry-run
+has "[$merge | .initContainers[].env[] | select(.name == \"MERGE_COMMIT\") | .value] == [\"f56284c41fc32a2523aae10060af34ec2b360ed2\"]" merge-commit
+has "[$merge | .containers[].command] == [[\"node\", \"/work/kube-ops/scripts/optio/factory-merge.mjs\"]]" merge-command
+# Le pod clone le dépôt sous /tmp : trop petit, une grosse PR le fait évincer à chaque passage.
+has "[$merge | .volumes[] | select(.name == \"tmp\") | .emptyDir.sizeLimit] == [\"1Gi\"]" merge-tmp
+has "[$merge | (.initContainers + .containers)[] | .image] == [\"$image\", \"$image\"]" merge-image
+has "[$merge | .automountServiceAccountToken, [.containers[].env[] | select(has(\"valueFrom\"))]] == [false, []]" merge-no-token
+has '[.[] | select(.kind == "CronJob") | select([.spec.jobTemplate.spec.template.spec.volumes[]?.secret.secretName] | index("factory-merge-app")) | .metadata.name] == ["factory-merge"]' merge-key-only
+# L'environnement doit couvrir les deux jobs qui lisent la clé du revert bot.
+grep -qF 'les deux jobs `revert` et `merge-revert`' "$repo_root/docs/operations/factory-merge.md" || fail "case=revert-environment-jobs"
+cases=$((cases + 1))
 
 # PLT-683 : le projet Argo `infrastructure` autorise `factory-review-control` mais pas ses types. Seuls le Role et le
 # RoleBinding `agent-operator-cronjob-run` (Job manuel du relecteur) peuvent y être déployés depuis k8s/infrastructure.

@@ -45,7 +45,7 @@ spec:
               emptyDir: {sizeLimit: 1Gi}
           initContainers:
             - name: fetch-scripts
-              image: &image ghcr.io/smadjapaul/factory-optio-pi@sha256:5d16145f7b17aec481535f7f934a06b230044da49250866e9094e16041e30fde
+              image: &image ghcr.io/smadjapaul/factory-optio-pi@sha256:dc856cc82c08d39fd12c509b5e15e243eae72bed5b46841e7ab9dd88886d92e3
               command:
                 - sh
                 - -c
@@ -56,7 +56,7 @@ spec:
                   test "$(git rev-parse HEAD)" = "$GATE_COMMIT"
               env:
                 - {name: HOME, value: /tmp}
-                - {name: GATE_COMMIT, value: "46f5ac653f9e655716bdea8c366256bddc158633"}
+                - {name: GATE_COMMIT, value: "ba76bc603b890cf34425ab25e56bde5970426f21"}
               securityContext: &csc
                 allowPrivilegeEscalation: false
                 readOnlyRootFilesystem: true
@@ -76,6 +76,9 @@ spec:
                 - {name: HOME, value: /tmp}
                 - {name: FACTORY_REVIEW_PUBLISH, value: enabled}
                 - {name: FACTORY_REVIEW_REPO, value: SmadjaPaul/kube-ops}
+                # Révision du relecteur : début du digest de l'image, puis .N si la consigne ou le contexte changent
+                # (GATE_COMMIT) sans nouvelle image. Un changement relit une fois chaque refus ouvert.
+                - {name: FACTORY_REVIEW_REVISION, value: "dc856cc82c08.2"}
                 - {name: AGENTGATEWAY_URL, value: "http://agentgateway.agentgateway.svc.cluster.local:4000"}
                 - name: AGENTGATEWAY_API_KEY
                   valueFrom: {secretKeyRef: {name: factory-review-gate-llm, key: FACTORY_REVIEW_AGENTGATEWAY_KEY}}

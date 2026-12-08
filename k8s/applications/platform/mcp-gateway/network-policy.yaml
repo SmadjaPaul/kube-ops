@@ -1,0 +1,44 @@
+# Default deny both ways. Each integration adds one egress rule here and one ingress rule on
+# the application side.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: mcp-gateway
+spec:
+  endpointSelector: {matchLabels: {app: mcp-gateway}}
+  ingress:
+    - fromEntities: [ingress]
+      toPorts:
+        - ports: [{port: "3000", protocol: TCP}]
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: monitoring
+      toPorts:
+        - ports: [{port: "15020", protocol: TCP}]
+  egress:
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: kube-system, k8s:k8s-app: kube-dns}
+      toPorts:
+        - ports: [{port: "53", protocol: UDP}, {port: "53", protocol: TCP}]
+          rules:
+            dns: [{matchPattern: "*"}]
+    # Authentik discovery and JWKS through the internal Gateway (same path as Hermes, #2477).
+    - toFQDNs:
+        - matchName: auth.smadja.dev
+      toPorts:
+        - ports: [{port: "443", protocol: TCP}]
+    - toCIDRSet:
+        - cidr: 10.0.20.192/32
+      toPorts:
+        - ports: [{port: "443", protocol: TCP}]
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: auth
+            app.kubernetes.io/name: authentik
+            app.kubernetes.io/component: server
+      toPorts:
+        - ports: [{port: "9000", protocol: TCP}]
+    # Home Assistant (hostNetwork, 10.0.20.60:8123).
+    - toEntities: [host, remote-node]
+      toPorts:
+        - ports: [{port: "8123", protocol: TCP}]

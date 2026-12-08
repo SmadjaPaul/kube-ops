@@ -12,6 +12,8 @@ Authority: [AGENTS.md](../../AGENTS.md) and homelab-infra `docs/decisions.md`. P
 | CI rules | `policy/static/repo-contract.yaml` (`repo-contract-externalsecret-contract`, `repo-contract-eso-k8s-store-own-namespace`), `tests/harness/eso-generated-secrets-contract-test.sh` | Same rule in CI; generator and Role contract |
 | Metrics and alert | ESO `ServiceMonitor` (`values.yaml`), `prometheusrule.yaml` | `ExternalSecretNotReady`: `externalsecret_status_condition{condition="Ready",status="False"} == 1` for 15 minutes |
 
+`k8s-home-assistant` (PLT-769) is narrower than the table above: only the Secret `ha-mcp-token`, only the namespace `mcp-gateway`, rotated by `hassio/ha-mcp-token-rotate`. A `k8s-*` store is named in `spec.secretStoreRef` only, never per `data[]` or `dataFrom[]` entry.
+
 Three ExternalSecret forms are valid (`repo-contract-externalsecret-contract`): (A) `doppler-cluster`, (B) `k8s-auth` or `k8s-databases`, both `ClusterSecretStore` with `refreshInterval: 1h`, (C) a generated source: no `secretStoreRef`, no `data`, every `dataFrom[]` is a `sourceRef.generatorRef`, `refreshPolicy: CreatedOnce`, `target.creationPolicy: Orphan`.
 
 ## Which secret may be generated
