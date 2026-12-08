@@ -34,6 +34,36 @@ WRITE = {"ha": {"intent__HassTurnOn", "intent__HassTurnOff", "light__HassLightSe
                 "script__maison_musique_jouer", "script__maison_musique_pause",
                 "script__maison_musique_reprendre", "script__maison_musique_transferer",
                 "script__maison_musique_volume"}}
+# SparkyFitness: guarded tool -> (admitted actions, refused actions).
+SF = {
+    "manage_exercise": ("search_exercises list_exercise_diary get_workout_presets get_workout_preset get_exercise_details get_exercise_progress suggest_alternatives get_workout_coaching create_exercise duplicate_exercise log_exercise log_workout_preset log_workout update_exercise_entry create_workout_preset update_workout_preset rate_workout", "delete_exercise_entry delete_workout_preset"),
+    "manage_food": ("search_food lookup_food_nutrition list_meal_types search_meal list_diary get_nutritional_summary get_water_history log_food log_external_food create_food log_meal update_entry set_food_notes set_food_barcode update_food update_food_variant copy_from_yesterday save_as_meal_template log_water", "delete_entry delete_food"),
+    "manage_workout_plans": ("list_workout_plans get_workout_plan get_active_workout_plan propose_plan_changes apply_plan_changes create_workout_plan update_workout_plan", "delete_workout_plan"),
+    "manage_run_program": ("get_run_program get_fitness_tests start_run_program set_run_program_enabled repeat_run_program_week move_run_program set_run_program_schedule realign_run_program adjust_run_program_running", ""),
+    "manage_checkin": ("list_categories list_checkin_diary get_fasting_status get_biometrics_history get_custom_metrics_history get_oral_care_summary log_biometrics log_custom_metric create_category log_mood log_fasting log_sleep", ""),
+    "manage_symptoms": ("list_definitions list_entries get_ongoing list_options get_metrics create_definition update_definition log_entry start_episode update_severity end_episode mark_symptom_free create_option", "delete_definition"),
+    "manage_medications": ("list_medications get_medication list_entries list_injections list_schedules log log_injection update_entry", "delete_entry delete_medication delete_schedule create_medication update_medication add_schedule"),
+    "manage_custom_nutrients": ("list_custom_nutrients get_custom_nutrient create_custom_nutrient update_custom_nutrient", "delete_custom_nutrient"),
+    "manage_water_containers": ("list_water_containers get_water_container create_water_container update_water_container set_primary_water_container", "delete_water_container"),
+    "manage_favorites": ("list_favorites add_favorite", "remove_favorite"),
+    "manage_allergens": ("list_allergens add_allergen", "remove_allergen"),
+    "manage_meal_plans": ("list_meal_plans get_meal_plan duplicate_meal_plan", "delete_meal_plan"),
+    "manage_progress_photos": ("list_photo_dates list_photos", "delete_photo"),
+    "get_sleep_science": ("sleep_debt mctq_stats daily_need energy_curve chronotype data_sufficiency recalculate_baseline", ""),
+    "manage_habits": ("list_habits log_habit get_habit_history", ""),
+    "manage_goals": ("get_goals list_goal_timeline", "set_goals"),
+    "manage_profile": ("get_profile get_preferences", "update_profile update_preferences"),
+    "food_assistant_state": ("list_preferences list_tasks get_task", "remember_preference forget_preference start_task checkpoint_task cancel_task resume_task"),
+}
+SF_READ = ("list_exercises get_exercise_details search_exercises get_exercise_diary get_daily_exercise_totals get_recent_exercise_entries get_exercise_usage get_exercise_progress get_exercise_stats "
+           "list_foods get_food_details search_foods get_food_diary get_nutrition_summary get_day_status get_recent_food_entries get_food_usage get_caffeine_kinetics get_blood_alcohol get_barcode "
+           "get_goal_snapshot get_health_summary analyze_trends get_30_day_trends detect_patterns generate_coaching_plan review_calorie_target check_engagement get_logging_streak get_contextual_nudge get_integrations get_synced_data get_report get_daily_report get_dashboard compare_metrics daily_checkin_wizard")
+READ["sf"] = {"sparky_" + t for t in SF_READ.split()}
+WRITE["sf"] = {"sparky_" + t for t in SF}
+
+def cel_list(words):
+    return "[" + ", ".join(f'"{w}"' for w in words.split()) + "]"
+
 PLAIN = r'''r"^[^\[\]{}(),:/\\]{1,200}$"'''
 GUARDRAILS = [" ".join(g.split()) for g in (
     """(mcp.params.name.endsWith("intent__HassTurnOn") ||
@@ -52,7 +82,17 @@ GUARDRAILS = [" ".join(g.split()) for g in (
       !(has(mcp.params.arguments) && has(mcp.params.arguments.enceinte) &&
       mcp.params.arguments.enceinte.matches("^media_player[.][a-z0-9_]+$") &&
       (!has(mcp.params.arguments.source) || mcp.params.arguments.source == "" ||
-      mcp.params.arguments.source.matches("^media_player[.][a-z0-9_]+$")))""")]
+      mcp.params.arguments.source.matches("^media_player[.][a-z0-9_]+$")))""",
+    'mcp.params.name.contains("sparky_") && [ '
+    + ", ".join(f'["sparky_{t}", {cel_list(ok)}, {cel_list(ko)}]' for t, (ok, ko) in SF.items())
+    + """ ].exists(g, mcp.params.name.endsWith(g[0]) &&
+      (!(has(mcp.params.arguments) && has(mcp.params.arguments.action) &&
+      mcp.params.arguments.action in g[1]) ||
+      mcp.params.arguments.exists(k, k in g[1] || k in g[2])))""",
+    """(mcp.params.name.endsWith("sparky_manage_exercise") &&
+      has(mcp.params.arguments) && has(mcp.params.arguments.is_public)) ||
+      (mcp.params.name.endsWith("sparky_manage_food") &&
+      has(mcp.params.arguments) && has(mcp.params.arguments.update_existing_entries))""")]
 GUARDRAILS = [g.replace("PLAIN", PLAIN) for g in GUARDRAILS]
 RULE = re.compile(r'^mcp\.tool\.target == "([a-z]+)" && mcp\.tool\.name in \[\s*((?:"[A-Za-z0-9_]+",?\s*)+)\]$')
 REDIRECTS = {"mcp-paul-claude-code": "http://localhost:8456/callback", "mcp-paul-hermes": "http://127.0.0.1:8457/callback"}
@@ -131,6 +171,11 @@ if "mcp-gateway" not in excluded:
 role = [d for d in load("k8s/applications/automation/hassio/eso-k8s-reader-rbac.yaml") if d["kind"] == "Role"]
 if [r.get("resourceNames") for d in role for r in d["rules"]] != [["eso-k8s-sentinel-none", "ha-mcp-token"]]:
     errors.append("le lecteur Home Assistant doit nommer le seul jeton agent")
+callers = [e.get("matchLabels") for d in load("k8s/optional/sparkyfitness/networkpolicy.yaml")
+           if d["metadata"]["name"] == "sparkyfitness-server"
+           for rule in d["spec"]["ingress"] for e in rule.get("fromEndpoints", [])]
+if {"k8s:io.kubernetes.pod.namespace": "mcp-gateway", "app": "mcp-gateway"} not in callers:
+    errors.append("SparkyFitness doit admettre la seule passerelle, par namespace et app")
 for error in errors:
     print(f"FAIL {error}", file=sys.stderr)
 print("MCP_GATEWAY_CONTRACT=" + ("FAIL" if errors else f"PASS routes={len(routes)}"))

@@ -42,3 +42,10 @@ spec:
     - toEntities: [host, remote-node]
       toPorts:
         - ports: [{port: "8123", protocol: TCP}]
+    # SparkyFitness server (PLT-798).
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: wellness
+            sparkyfitness.io/server: "true"
+      toPorts:
+        - ports: [{port: "3010", protocol: TCP}]
