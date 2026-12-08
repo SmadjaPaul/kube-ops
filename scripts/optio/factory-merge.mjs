@@ -46,6 +46,8 @@ const mainSha = async (api) => (await api(`${root}/git/ref/heads/${POLICY.base}`
 async function elsewhere(api, number, head) {
   const found = await api(`/search/issues?q=${encodeURIComponent(`repo:${POLICY.repo} is:pr ${head}`)}&per_page=100`);
   if (found.incomplete_results !== false || found.total_count !== found.items.length) throw new Error("list_incomplete");
+  // Zéro résultat (index en retard) ne prouve rien : la PR jugée doit y être.
+  if (!found.items.some((item) => item.number === number)) throw new Error("pr_not_in_search");
   const others = [];
   for (const other of found.items.filter((item) => item.number !== number)) {
     others.push({ reviews: await pages(api, `${root}/pulls/${other.number}/reviews`), events: await pages(api, `${root}/issues/${other.number}/timeline`) });

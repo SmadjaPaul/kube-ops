@@ -20,7 +20,7 @@ function world() {
     main: MAIN,
     files: [doc], // pulls/7/files : suit la base courante de la PR
     merge: { files: [doc] }, // git merge-tree(main, tête) : contenu réellement mergé
-    commits: [{ sha: HEAD, parents: [{ sha: MAIN }] }], closed: [], queries: [], merges: [],
+    commits: [{ sha: HEAD, parents: [{ sha: MAIN }] }], closed: [{ number: 7 }], queries: [] /* la PR jugée est dans la recherche */, merges: [],
     reviews: [], events: [],
     checks: required.map((c) => ({ id: 10, name: c.context, head_sha: HEAD, app: { id: c.integration_id }, check_suite: { id: c.integration_id },
       status: "completed", conclusion: "success", output: { title: `${c.context}: pass` } })),
@@ -101,10 +101,12 @@ test("commit de merge fabriqué (2e page), conflit, git en panne, base changée,
   const reopened = world();
   reopened.closed = [{ number: 6 }, { number: 7 }];
   reopened.closedReviews = [{ id: 1, state: "CHANGES_REQUESTED", user: { login: "x" } }];
+  const unindexed = world();
+  unindexed.closed = [];
   const partial = world();
   partial.partial = true;
   for (const [w, code] of [[crafted, "merge_commit_in_branch"], [cut, "list_incomplete"], [conflict, "merge_conflict,files_missing"], [broken, "git_failed"],
-    [retargeted, "base_changed"], [reopened, "changes_requested_elsewhere"], [partial, "list_incomplete"]]) {
+    [retargeted, "base_changed"], [reopened, "changes_requested_elsewhere"], [partial, "list_incomplete"], [unindexed, "pr_not_in_search"]]) {
     const { done, writes } = await pass(w);
     assert.deepEqual([done[0].reasons.join(), writes.length], [code, 0], code);
   }
