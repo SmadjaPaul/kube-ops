@@ -141,6 +141,7 @@ test("faux positif déclaré : une relecture par entrée, liée à la PR et au S
     assert.equal((await pass({ existing: [refusal("")], rechecks: [wrong], reviewed: silent })).reviews, 0);
   }
   assert.equal((await pass({ existing: [refusal("")], rechecks: "illisible", reviewed: silent })).reviews, 0);
+  assert.equal((await pass({ existing: [refusal("")], revision: "r2", rechecks: "illisible", reviewed: silent })).reviews, 0);
 });
 test("budget : un succès n'est jamais relu, trois verdicts et trois essais au plus, sans approbation", async () => {
   const success = { status: "completed", conclusion: "success", external_id: "r1" };
