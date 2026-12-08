@@ -48,9 +48,10 @@ spec:
     - toFQDNs:
         - matchName: auth.smadja.dev
       toPorts: [{ports: [{port: "443", protocol: TCP}]}]
-    # Medias S3 (endpoint du chart, a remplacer par le bucket R2 a l'admission).
+    # Medias S3 : Cloudflare R2, juridiction eu.
     - toFQDNs:
-        - matchName: fsn1.your-objectstorage.com
+        - matchPattern: "*.eu.r2.cloudflarestorage.com"
+        - matchPattern: "homelab-lasuite-docs.*.eu.r2.cloudflarestorage.com"
       toPorts: [{ports: [{port: "443", protocol: TCP}]}]
     # Gateway interne (VIP) : frontend -> API, Drive -> Collabora.
     - toCIDRSet:
@@ -92,7 +93,8 @@ spec:
         - matchName: auth.smadja.dev
       toPorts: [{ports: [{port: "443", protocol: TCP}]}]
     - toFQDNs:
-        - matchName: fsn1.your-objectstorage.com
+        - matchPattern: "*.eu.r2.cloudflarestorage.com"
+        - matchPattern: "homelab-lasuite-drive.*.eu.r2.cloudflarestorage.com"
       toPorts: [{ports: [{port: "443", protocol: TCP}]}]
     - toCIDRSet:
         - cidr: 10.0.20.192/32

@@ -49,3 +49,43 @@ spec:
           apiVersion: generators.external-secrets.io/v1alpha1
           kind: Password
           name: llm-factory-review
+---
+# PLT-768 : clé distincte de la porte (namespace factory-review-control). eso-k8s-store-guard n'admet que
+# `llm-<namespace du consommateur>` : la porte ne peut pas lire la source des Jobs de revue.
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata:
+  name: llm-factory-review-control
+  namespace: agentgateway
+  annotations:
+    argocd.argoproj.io/sync-wave: "-6"
+spec:
+  length: 48
+  digits: 10
+  symbols: 0
+  allowRepeat: true
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: llm-factory-review-control
+  namespace: agentgateway
+  annotations:
+    kube-ops.io/secret-class: T4
+    kube-ops.io/not-data-key: "bearer token of an internal LLM consumer, encrypts no persisted data"
+    argocd.argoproj.io/sync-wave: "-5"
+spec:
+  refreshPolicy: CreatedOnce
+  target:
+    name: llm-factory-review-control
+    creationPolicy: Orphan
+    template:
+      engineVersion: v2
+      data:
+        FACTORY_REVIEW_GATE_AGENTGATEWAY_KEY: "{{ .password }}"
+  dataFrom:
+    - sourceRef:
+        generatorRef:
+          apiVersion: generators.external-secrets.io/v1alpha1
+          kind: Password
+          name: llm-factory-review-control

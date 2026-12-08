@@ -1,0 +1,18 @@
+# PLT-731: configuration a copier dans values.yaml uniquement apres revue et activation operateur.
+# Ce fragment reste sous tests/fixtures: il n'est pas reference par le Kustomize/Argo actif.
+dynamicPlugins:
+  plugins:
+    - package: oci://quay.io/rhdh/backstage-community-plugin-rbac@sha256:491b1a30c1825d76a8b23fb84ec819c699ec184c64d0d30e6bbbf710d5d469b3
+      enabled: false
+
+appConfig:
+  permission:
+    enabled: false
+    rbac:
+      admin:
+        users:
+          - name: user:default/smadjapaul
+      pluginsWithPermission:
+        - catalog
+        - permission
+      policies-csv-file: /opt/app-root/src/rbac-pilot/rbac-policy.csv

@@ -4,6 +4,7 @@ metadata: {name: lasuite-docs-db, namespace: lasuite}
 spec:
   plugins:
     - {name: barman-cloud.cloudnative-pg.io, isWALArchiver: true, parameters: {barmanObjectName: e2e-lasuite-cnpg-r2}}
+  resources: {requests: {cpu: 50m}}
 ---
 apiVersion: postgresql.cnpg.io/v1
 kind: Cluster
@@ -11,6 +12,7 @@ metadata: {name: lasuite-yhub-db, namespace: lasuite}
 spec:
   plugins:
     - {name: barman-cloud.cloudnative-pg.io, isWALArchiver: true, parameters: {barmanObjectName: e2e-lasuite-cnpg-r2}}
+  resources: {requests: {cpu: 50m}}
 ---
 apiVersion: postgresql.cnpg.io/v1
 kind: Cluster
@@ -18,6 +20,7 @@ metadata: {name: lasuite-drive-db, namespace: lasuite}
 spec:
   plugins:
     - {name: barman-cloud.cloudnative-pg.io, isWALArchiver: true, parameters: {barmanObjectName: e2e-lasuite-cnpg-r2}}
+  resources: {requests: {cpu: 50m}}
 ---
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
@@ -81,6 +84,8 @@ spec:
   dataFrom:
     - sourceRef:
         generatorRef:
+          apiVersion: generators.external-secrets.io/v1alpha1
+          kind: Password
           name: e2e-lasuite-docs-django-secret-key
 ---
 apiVersion: external-secrets.io/v1
@@ -100,6 +105,8 @@ spec:
   dataFrom:
     - sourceRef:
         generatorRef:
+          apiVersion: generators.external-secrets.io/v1alpha1
+          kind: Password
           name: e2e-lasuite-drive-django-secret-key
 ---
 apiVersion: external-secrets.io/v1
@@ -132,4 +139,6 @@ spec:
   dataFrom:
     - sourceRef:
         generatorRef:
+          apiVersion: generators.external-secrets.io/v1alpha1
+          kind: Password
           name: e2e-lasuite-office-admin

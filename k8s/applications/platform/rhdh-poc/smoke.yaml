@@ -1,6 +1,6 @@
 # PLT-701: contrôle post-déploiement du portail (ancien prober du POC PLT-697). Job PostSync : Argo le lance après
 # chaque sync, une fois RHDH Healthy ; un FAIL fait échouer l'opération de sync (visible dans Argo et dans
-# post-merge-verify). Lecture seule : le Job lit le jeton MCP en tant que pod et ne l'affiche jamais.
+# post-merge-verify). Aucune écriture (sondes S11 et S13 sans effet) : le Job lit le jeton MCP en tant que pod et ne l'affiche jamais.
 # Preuves : kubectl-ro logs -n rhdh-poc job/rhdh-poc-smoke (lignes PASS/FAIL puis SMOKE=PASS|FAIL).
 apiVersion: v1
 kind: ConfigMap
@@ -21,33 +21,29 @@ data:
     code() { curl -s -o /dev/null --max-time 30 -w '%{http_code}' "$@"; }
     rpc() { printf '{"jsonrpc":"2.0","id":%s,"method":"%s","params":%s}' "$1" "$2" "$3"; }
     mcp() { curl -s --max-time 60 -X POST -H "$A" -H "$J" -H "$S" "$M" -d "$1"; }
-    count() { echo "$FACETS" | grep -o "\"value\":\"$1\",\"count\":[0-9]*" | grep -o '[0-9]*$' | head -1; }
-    # RHDH prêt, puis ingestion complète d'Atlas (premier démarrage : plusieurs minutes), au plus 15 minutes.
+    q() { mcp "$(rpc 3 tools/call "{\"name\":\"$Q\",\"arguments\":$1}")" | tr -d '\\'; }
+    # RHDH prêt, puis outils MCP et ingestion complète d'Atlas (premier démarrage : plusieurs minutes), au plus 15 minutes.
     i=0
     until [ "$(code $B/.backstage/health/v1/readiness)" = 200 ] || [ $i -ge 90 ]; do i=$((i + 1)); sleep 10; done
-    i=0
-    while :; do
-      FACETS=$(curl -s --max-time 30 -H "$A" "$B/api/catalog/entity-facets?facet=spec.type")
-      [ -n "$(count decision)" ] && [ -n "$(count mcp-server)" ] && [ -n "$(count capability)" ] && break
-      [ $i -ge 90 ] && break
-      i=$((i + 1)); sleep 10
-    done
-    echo "facettes spec.type : $(echo "$FACETS" | head -c 600)"
-    for t in capability decision skill ai-agent mcp-server; do
-      n=$(count $t); [ "${n:-0}" -gt 0 ] && ok "S01 catalogue $t=$n" || ko "S01 catalogue $t absent"
-    done
-    n=$(curl -s --max-time 30 -H "$A" "$B/api/catalog/entities/by-name/component/default/atlas" | grep -c '"name":"atlas"')
-    [ "$n" -gt 0 ] && ok "S02 Component atlas" || ko "S02 Component atlas absent"
-    c=$(code -H "$A" "$B/api/techdocs/static/docs/default/component/atlas/index.html")
-    [ "$c" = 200 ] && ok "S03 TechDocs atlas index.html 200" || ko "S03 TechDocs atlas index.html $c"
     c=$(code -X POST -H "$J" -H "$S" "$M" -d "$(rpc 1 tools/list '{}')")
     [ "$c" = 401 ] && ok "S04 MCP sans jeton 401" || ko "S04 MCP sans jeton $c"
     L=$(mcp "$(rpc 2 tools/list '{}')")
-    Q=$(echo "$L" | grep -o '"name":"[^"]*query-catalog-entities"' | head -1 | cut -d'"' -f4)
+    Q=$(echo "$L" | grep -o '"name":"software-catalog-mcp-extras[^"]*query-catalog-entities"' | head -1 | cut -d'"' -f4)
     R=$(echo "$L" | grep -o '"name":"[^"]*retrieve-techdocs-content"' | head -1 | cut -d'"' -f4)
     [ -n "$Q" ] && [ -n "$R" ] && ok "S05 MCP tools/list ($Q, $R)" || ko "S05 MCP outils absents"
-    out=$(mcp "$(rpc 3 tools/call "{\"name\":\"$Q\",\"arguments\":{\"kind\":\"Resource\",\"type\":\"decision\"}}")")
-    echo "$out" | grep -q 'd-20' && ok "S06 MCP $Q décisions" || ko "S06 MCP $Q sans décision : $(echo "$out" | head -c 300)"
+    has() { echo "$ALL" | grep -q "\"type\":\"$1\""; }
+    i=0
+    while :; do
+      ALL=$(q '{}')
+      has decision && has mcp-server && has capability && break
+      [ $i -ge 90 ] && break
+      i=$((i + 1)); sleep 10
+    done
+    for t in capability decision skill ai-agent mcp-server; do
+      has $t && ok "S01 MCP catalogue $t" || ko "S01 MCP catalogue $t absent"
+    done
+    q '{"kind":"Component","name":"atlas"}' | grep -q '"name":"atlas"' && ok "S02 MCP Component atlas" || ko "S02 MCP Component atlas absent"
+    q '{"kind":"Resource","type":"decision"}' | grep -q 'd-20' && ok "S06 MCP décisions" || ko "S06 MCP sans décision"
     out=$(mcp "$(rpc 4 tools/call "{\"name\":\"$R\",\"arguments\":{\"entityRef\":\"component:default/atlas\"}}")")
     # Le message d'erreur cite aussi « atlas » : refus explicite de not found et de isError.
     if echo "$out" | grep -qi 'not found\|"isError":true'; then ko "S07 MCP $R : $(echo "$out" | head -c 300)"
@@ -61,7 +57,13 @@ data:
       "302 https://auth.smadja.dev/application/o/authorize/?"*client_id=backstage*) ok "S10 OIDC 302 vers Authentik client_id=backstage" ;;
       *) ko "S10 OIDC : $(echo "$r" | sed 's/[?&]state=[^&]*//; s/[?&]nonce=[^&]*//' | head -c 200)" ;;
     esac
-    echo "Locations (erreurs de refresh) : $(curl -s --max-time 30 -H "$A" "$B/api/catalog/entities?filter=kind=location&fields=metadata.name,status" | head -c 800)"
+    # PLT-731 : API catalogue fermée au jeton. Sondes sans écriture même si le refus manquait (dryRun, entrée vide).
+    c=$(code -X POST -H "$A" -H "$J" "$B/api/catalog/locations?dryRun=true" -d '{"type":"url","target":"https://github.com/SmadjaPaul/Atlas/blob/main/catalog-info.yaml"}')
+    [ "$c" = 403 ] && ok "S11 écriture catalogue refusée au jeton agent (403)" || ko "S11 écriture catalogue dryRun $c"
+    c=$(code -H "$A" "$B/api/catalog/entities?limit=1")
+    [ "$c" = 403 ] && ok "S12 API catalogue fermée au jeton agent (403)" || ko "S12 API catalogue $c"
+    c=$(code -X POST -H "$A" -H "$J" "$B/api/catalog/.backstage/actions/v1/actions/catalog:register-entity/invoke" -d '{}')
+    [ "$c" = 403 ] && ok "S13 action d'écriture catalogue refusée au jeton agent (403)" || ko "S13 action d'écriture catalogue $c"
     [ $fail = 0 ] && echo SMOKE=PASS || echo SMOKE=FAIL
     exit $fail
 ---

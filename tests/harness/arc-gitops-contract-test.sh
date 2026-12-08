@@ -104,7 +104,7 @@ assert_yq "$homelab_runner_values | .template.spec.securityContext.fsGroup" '100
 assert_yq "$homelab_runner_values | .template.spec.containers | length" '1'
 assert_yq "$homelab_runner_values | .template.spec.containers[0].name" 'runner'
 assert_yq "$homelab_runner_values | .template.spec.containers[0].image" \
-  'ghcr.io/smadjapaul/arc-ci-runner:tools1-0bb2ca9@sha256:cf7da9aae28c276e4e28d4822595f4935f4df9134381dc916b683db1721ed958'
+  'ghcr.io/smadjapaul/arc-ci-runner:tools1-89e97b1@sha256:2826f55c8652001a2206195d41296e5018b3882de9b90166feaa45c919dc5903'
 assert_yq "$homelab_runner_values | .template.spec.containers[0].securityContext.allowPrivilegeEscalation" 'false'
 assert_yq "$homelab_runner_values | .template.spec.containers[0].securityContext.seccompProfile.type" 'RuntimeDefault'
 
@@ -137,6 +137,11 @@ pilot_network_policy='select(.kind == "CiliumNetworkPolicy" and .metadata.name =
 assert_yq "$pilot_network_policy | [.spec.egress[]?.toEndpoints[]? | select(.matchLabels.\"k8s:app.kubernetes.io/name\" == \"aiostreams\") | .matchLabels.\"k8s:io.kubernetes.pod.namespace\"] | join(\",\")" 'media'
 assert_yq "$pilot_network_policy | [.spec.egress[] | select(.toEndpoints[0].matchLabels.\"k8s:app.kubernetes.io/name\" == \"aiostreams\") | .toPorts[]?.ports[]? | (.port + \"/\" + .protocol)] | join(\",\")" '3000/TCP'
 assert_yq "$pilot_network_policy | [.spec.egress[]?.toFQDNs[]?.matchName | select(. == \"pypi.org\" or . == \"files.pythonhosted.org\")] | join(\",\")" 'pypi.org,files.pythonhosted.org'
+# PLT-765: a single R2 host, the account endpoint already used by Velero, on 443 only.
+r2_host="$(yq eval '.. | select(has("s3Url")) | .s3Url' "$repo_root/k8s/infrastructure/controllers/velero/values.yaml" | sort -u | sed 's#^https://##')"
+[[ "$r2_host" == *.eu.r2.cloudflarestorage.com ]]
+assert_yq "$pilot_network_policy | [.spec.egress[]?.toFQDNs[]? | (.matchName, .matchPattern) | select(. != null) | select(test(\"r2\\.cloudflarestorage\"))] | join(\",\")" "$r2_host"
+assert_yq "$pilot_network_policy | [.spec.egress[] | select(.toFQDNs[]?.matchName == \"$r2_host\") | .toPorts[]?.ports[]? | (.port + \"/\" + .protocol)] | join(\",\")" '443/TCP'
 
 assert_yq_file() {
   local expression=$1 file=$2 expected=$3 actual

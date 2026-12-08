@@ -38,7 +38,7 @@ if rg -n 's3://homelab-backup-cnpg|lasuite-e2e.*(shared|production)|homelab-back
 fi
 
 if rg -n \
-  'namespace: lasuite$|(^|[[:space:]])docs\.smadja\.dev([:/[:space:]]|$)|(^|[[:space:]])drive\.smadja\.dev([:/[:space:]]|$)|(^|[[:space:]])office\.smadja\.dev([:/[:space:]]|$)|name: personal-(docs|drive|office)(-|$)|name: lasuite-(docs|drive|yhub)-db|AWS_STORAGE_BUCKET_NAME: lasuite-(docs|drive)-media|s3://homelab-backup-cnpg/homelab/lasuite($|[^-])|(^|[[:space:]])automated:' "$rendered"; then
+  'namespace: lasuite$|(^|[[:space:]])docs\.smadja\.dev([:/[:space:]]|$)|(^|[[:space:]])drive\.smadja\.dev([:/[:space:]]|$)|(^|[[:space:]])office\.smadja\.dev([:/[:space:]]|$)|name: personal-(docs|drive|office)(-|$)|name: lasuite-(docs|drive|yhub)-db|AWS_STORAGE_BUCKET_NAME: (lasuite|homelab-lasuite)-(docs|drive)(-media)?([[:space:]]|$)|s3://homelab-backup-cnpg/homelab/lasuite($|[^-])|(^|[[:space:]])automated:' "$rendered"; then
   echo 'production identity, URL, storage scope, or automatic sync leaked into E2E render' >&2
   exit 1
 fi
@@ -47,8 +47,51 @@ if rg -n 'R2_LASUITE_(DOCS|DRIVE)_(ACCESS_KEY|SECRET_ACCESS_KEY)|R2_CNPG_WRITER_
   echo 'production R2 credentials leaked into E2E render' >&2
   exit 1
 fi
-if rg -n 'fromEntities:' "$rendered"; then
-  echo 'direct ingress entity is not allowed in the private E2E policy' >&2
+# La seule entite admise est `ingress` (Gateway Cilium), une fois, avec des ports declares.
+entities="$(yq ea -r '[.. | select(tag == "!!map" and has("fromEntities"))] | .[] | (.fromEntities | join(",")) + " " + ((.toPorts[0].ports | length) | tostring)' "$rendered")"
+if [ "$entities" != 'ingress 5' ] || rg -n 'toEntities:.*(world|all)|^[[:space:]]*- (world|all)$' "$rendered"; then
+  echo "unexpected entity in the private E2E policy: $entities" >&2
+  exit 1
+fi
+
+# Un patch Kustomize remplace toute la liste dataFrom d'un CRD : chaque generatorRef reste complet.
+bad="$(yq ea -r '[.. | select(tag == "!!map" and has("generatorRef")) | .generatorRef | select((has("apiVersion") and has("kind") and has("name")) | not)] | .[].name' "$rendered")"
+test -z "$bad" || { echo "incomplete generatorRef: $bad" >&2; exit 1; }
+
+# Aucun service de production dans les valeurs E2E ; CronJob Drive : 52 caracteres au plus.
+if rg -n 'http://personal-(docs|drive|office)' "$rendered"; then
+  echo 'production service name leaked into E2E render' >&2
+  exit 1
+fi
+long="$(yq ea -r 'select(.kind == "Application" and .metadata.name == "e2e-personal-drive") | .spec.source.helm | (.releaseName + "-backend-" + .valuesObject.backend.cronjobs[].name) | select(length > 52)' "$rendered")"
+test -z "$long" || { echo "CronJob name too long: $long" >&2; exit 1; }
+test "$(yq ea -r 'select(.kind == "Application" and .metadata.name == "e2e-personal-drive") | .spec.source.helm.valuesObject.backend.cronjobs | length' "$rendered")" -eq 4
+
+# django-configurations lit un DictValue comme un litteral Python : `true` JSON bloque le demarrage.
+test "$(grep -c 'EXTERNAL_API: .*:True' "$rendered")" -eq 2
+if grep -En '(EXTERNAL_API|WOPI_COLLABORA_OPTIONS): .*: ?(true|false)' "$rendered"; then
+  echo 'a Django dict value is not a Python literal' >&2
+  exit 1
+fi
+
+# yhub interroge le backend Django : URL en HTTPS (SECURE_SSL_REDIRECT) et hote admis par ALLOWED_HOSTS.
+docs_values='select(.kind == "Application" and .metadata.name == "e2e-personal-docs") | .spec.source.helm.valuesObject'
+url="$(yq ea -r "$docs_values | .yhub.envVars.COLLABORATION_BACKEND_BASE_URL" "$rendered")"
+hosts="$(yq ea -r "$docs_values | .backend.envVars.DJANGO_ALLOWED_HOSTS" "$rendered")"
+case ",$hosts," in
+  *",${url#https://},"*) ;;
+  *) echo "yhub backend URL not served by Django: $url (allowed: $hosts)" >&2; exit 1 ;;
+esac
+case "$url" in https://*) ;; *) echo "yhub backend URL must be https: $url" >&2; exit 1 ;; esac
+
+# Medias : /media/ ne sort que par le proxy, et chaque lecture passe par media-auth du backend.
+media="$repo/k8s/optional/lasuite-e2e/media.yaml"
+test "$(grep -c 'name: e2e-lasuite-media' "$rendered")" -ge 3
+test "$(grep -c 'value: /media/$' "$rendered")" -eq 2
+test "$(grep -c '^      location /media/' "$media")" -eq 3
+test "$(grep -c '^        auth_request /media-auth;' "$media")" -eq 3
+if rg -n 'AWS_(S3_)?(SECRET_)?ACCESS_KEY' "$media"; then
+  echo 'the media proxy must not hold any S3 credential' >&2
   exit 1
 fi
 
@@ -56,15 +99,28 @@ grep -Fq 'tests/harness/lasuite-e2e-contract-test.sh' "$repo/scripts/check-bash-
 auth_extra="$repo/k8s/infrastructure/auth/authentik/extra/kustomization.yml"
 auth_values="$repo/k8s/infrastructure/auth/authentik/values.yaml"
 auth_rbac="$repo/k8s/infrastructure/auth/authentik/extra/eso-k8s-reader-rbac.yaml"
-test -f "$repo/k8s/infrastructure/auth/authentik/extra/blueprints/apps-lasuite-e2e.dormant.yaml"
-test -f "$repo/k8s/infrastructure/auth/authentik/extra/lasuite-e2e-oidc.yaml"
-grep -Fq 'blueprints.goauthentik.io/instantiate: "false"' "$repo/k8s/infrastructure/auth/authentik/extra/blueprints/apps-lasuite-e2e.dormant.yaml"
-if rg -n 'lasuite-e2e-oidc.yaml|apps-lasuite-e2e' "$auth_extra"; then
-  echo 'E2E OIDC secrets and blueprint must stay out of Authentik auto-sync until owner activation' >&2
+blueprint="$repo/k8s/infrastructure/auth/authentik/extra/blueprints/apps-lasuite-e2e.yaml"
+oidc="$repo/k8s/infrastructure/auth/authentik/extra/lasuite-e2e-oidc.yaml"
+# Activation autorisee (PRD-52) : blueprint instancie, sources T3 cablees pour les deux seuls
+# lecteurs (Authentik par envFrom, ESO par k8s-auth).
+if grep -Fq 'blueprints.goauthentik.io/instantiate' "$blueprint"; then
+  echo 'E2E blueprint must be instantiated' >&2
   exit 1
 fi
-if rg -n 'oidc-e2e-lasuite|LASUITE_.*E2E_OIDC' "$auth_values" "$auth_rbac"; then
-  echo 'E2E OIDC references must not change active Authentik runtime before owner activation' >&2
+grep -Eq '^  - lasuite-e2e-oidc\.yaml$' "$auth_extra"
+grep -Eq '^      - \./blueprints/apps-lasuite-e2e\.yaml$' "$auth_extra"
+for app in docs drive; do
+  grep -Eq "^        name: oidc-e2e-lasuite--$app\$" "$auth_values"
+  grep -Eq "^      - oidc-e2e-lasuite--$app\$" "$auth_rbac"
+done
+test "$(grep -c 'argocd.argoproj.io/sync-wave: "-1"' "$oidc")" -eq 4
+# Le client E2E ne recoit jamais un secret ni un callback de production.
+if rg -n 'LASUITE_(DOCS|DRIVE)_OIDC|https://(docs|drive)\.smadja\.dev' "$blueprint" "$oidc"; then
+  echo 'production OIDC secret or callback leaked into E2E' >&2
+  exit 1
+fi
+if rg -n 'oidc-lasuite--|(client_id|OIDC_RP_CLIENT_ID): lasuite-(docs|drive)([^-a-z0-9]|$)' "$blueprint" "$oidc" "$rendered"; then
+  echo 'production OIDC source or client_id leaked into E2E' >&2
   exit 1
 fi
 grep -Fq 'trois buckets dédiés' "$repo/k8s/optional/lasuite-e2e/README.md"
@@ -76,7 +132,6 @@ if rg -n '^[[:space:]]+automated:' "$repo/k8s/bootstrap/argocd-root/lasuite-e2e-
   echo 'lasuite-e2e Argo Application must remain manual-sync' >&2
   exit 1
 fi
-blueprint="$repo/k8s/infrastructure/auth/authentik/extra/blueprints/apps-lasuite-e2e.dormant.yaml"
 grep -Fq 'https://docs-e2e.smadja.dev/api/v1.0/callback/' "$blueprint"
 grep -Fq 'https://drive-e2e.smadja.dev/api/v1.0/callback/' "$blueprint"
 grep -Fq 'client_id: lasuite-docs-e2e' "$blueprint"

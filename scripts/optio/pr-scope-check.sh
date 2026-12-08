@@ -75,7 +75,21 @@ readonly RESERVED_PATHS=(
   'scripts/optio/review-bundle-render.sh'
   'scripts/optio/review-verdict-check.mjs'
   'scripts/optio/role-envelope.mjs'
+  'scripts/optio/factory-review-publish.mjs'
+  'scripts/optio/factory-review-run.mjs'
+  'scripts/optio/factory-review-gate.mjs'
+  'scripts/optio/factory-merge*'
+  'docs/operations/factory-merge.md'
+  'scripts/optio/review-rechecks.json'
+  'scripts/optio/local-review*'
+  # Manifestes de la porte : commit du code et image du pod qui porte les clés.
+  'k8s/optional/factory-review/'
   'docs/operations/optio-review.md'
+  # Consignes de confiance du reviewer (lues sur la merge-base) et routage de son modèle.
+  'AGENTS.md'
+  'CLAUDE.md'
+  'k8s/applications/platform/agentgateway/resources.yaml'
+  'k8s/applications/platform/agentgateway/kustomization.yaml'
   # Garde-fous des agents : réglages, hooks et démarrage, isolation de leurs pods,
   # droits en écriture bornés de agent-operator, garde-fous par cluster.
   '.claude/settings*'

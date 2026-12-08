@@ -2,3 +2,12 @@ name: whoami
 namespace: whoami
 cluster: oracle-a1
 postMerge: notify
+placement:
+  target: oke
+  class: ephemeral
+  state: none
+  exposure: none
+  survivesHomelabOff: true
+  arch: arm64
+  requests: {cpu: 10m, memory: 16Mi, pods: 1}
+  dependsOn: []

@@ -4,7 +4,10 @@
 # scripts/check-bash-tests.list : controle scripts/check-bash-tests-ci-contract.sh.
 tests/harness/optio-clusterwide-exclusion-test.sh
 tests/harness/optio-dispatch-test.sh
+tests/harness/node-toolchain-contract-test.sh
 tests/harness/optio-factory-report-test.sh
+# PLT-718 : le rapport de l'entonnoir Linear sur fixtures ; la CI le joue.
+tests/harness/optio-linear-funnel-report-test.sh
 tests/harness/optio-metrics-contract-test.sh
 tests/harness/optio-pi-image-test.sh
 tests/harness/optio-pi-prerequisites-test.sh
@@ -12,6 +15,8 @@ tests/harness/optio-pi-release-test.sh
 tests/harness/optio-pr-gate-test.sh
 tests/harness/optio-pr-scope-check-test.sh
 tests/harness/optio-pr-scope-preflight-test.sh
+# PLT-750 : le verdict de quota partagé entre la sélection et la reprise.
+tests/harness/optio-quota-verdict-test.sh
 tests/harness/optio-select-actions-test.sh
 tests/harness/optio-ticket-quality-audit-test.sh
 tests/harness/optio-triage-test.sh
@@ -86,13 +91,26 @@ tests/harness/verify-tiers-contract-test.sh
 # PRD-125 : la preuve des flux Music Assistant -> enceintes Chromecast / Android TV
 # et le contrat de la politique qui les admet sont joues par la CI.
 tests/harness/ma-speaker-flow-proof-test.sh
+# PRD-101 : classement des deux constats reseau hors perimetre (pochettes Spotify
+# i.scdn.co, SYN sans reponse vers 10.0.35.241:8443) et contrat de la politique.
+tests/harness/ma-spotify-covers-policy-contract-test.sh
+# PRD-158 : le diagnostic de disponibilite Polyfin/Jellyfin (mapping attendu, champ
+# `available`) est joue par la CI : fixtures synthetiques, aucun cluster.
+# PRD-158 : diagnostic de disponibilite Polyfin/Jellyfin (instance qualifiee, champ `available`).
+
+tests/harness/ma-polyfin-availability-test.sh
 tests/harness/optio-pi-breaker-test.sh
 tests/harness/optio-pi-merge-test.sh
+# PLT-768 : publieur strict du check factory-review.
+tests/harness/factory-review-publish-test.sh
+tests/harness/local-review-sign-test.sh
 tests/harness/optio-role-contract-test.sh
 tests/harness/optio-review-isolation-test.sh
+tests/harness/factory-merge-probe-test.sh
 tests/harness/optio-review-job-test.sh
 tests/harness/optio-review-manifests-test.sh
 tests/harness/optio-review-runner-test.sh
+tests/harness/factory-merge-test.sh
 tests/harness/arc-ci-runner-drift-test.sh
 tests/harness/arc-ci-runner-drift-publisher-test.sh
 # PLT-664 : le contrat du bruit d'alertes (regles du chart remplacees par des
@@ -132,6 +150,8 @@ tests/harness/qm-deployment-contract-test.sh
 # PLT-723 : le contrat de qualification des identites et du RBAC RHDH 2.1 est joue
 # par la CI : une matrice de roles qui derive du depot fait vire la CI au rouge.
 tests/harness/rhdh-access-contract-test.sh
+# PLT-731 : politique de pilote RBAC inerte et permissions de lecture seules.
+tests/harness/rhdh-rbac-pilot-contract-test.sh
 # PLT-725 : la CI contrôle le scorecard toolchain, les plugins épinglés par l'index 2.1
 # et l'absence de métriques runtime non prouvées.
 tests/harness/rhdh-plugin-overlay-contract-test.sh
@@ -142,6 +162,14 @@ tests/harness/rhdh-observability-contract-test.sh
 # PLT-717 : le rapport d'usage de Matrix est déterministe et ne rend que des
 # compteurs ; la CI le joue pour le prouver.
 tests/harness/matrix-usage-report-test.sh
+
+# PLT-730 : le plan de retrait de Matrix refuse un retrait hors périmètre et un
+# export incomplet ; la CI le joue.
+tests/harness/matrix-retirement-plan-test.sh
+
+# PLT-742 : l'admission Polyfin ne bloque que ses changements, tout en restant
+# exécutée sur main, sur schedule et lorsque le calcul de scope échoue.
+tests/harness/polyfin-private-pilot-scope-test.sh
 
 # PLT-737 : le plan de retrait reste aligné sur le dépôt (dépendants, empreinte, rollback).
 tests/harness/invoice-ninja-retirement-plan-test.sh

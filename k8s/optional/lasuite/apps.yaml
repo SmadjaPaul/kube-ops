@@ -18,7 +18,11 @@ spec:
         backend:
           replicas: 1
           resources: {requests: {cpu: 100m, memory: 512Mi}, limits: {cpu: "1", memory: 1Gi}}
-          celery: {replicas: 1, resources: {requests: {cpu: 100m, memory: 512Mi}, limits: {cpu: "1", memory: 1Gi}}}
+          # Sans --concurrency, Celery lance un processus par coeur du noeud et depasse la memoire (OOMKilled).
+          celery: {replicas: 1, args: ["celery", "-A", "impress.celery_app", "worker", "-l", "INFO", "-n", "impress@%h", "--concurrency=2"], resources: {requests: {cpu: 100m, memory: 512Mi}, limits: {cpu: "1", memory: 1Gi}}}
+          # Aucun compte local : les connexions passent par OIDC. Le Job du chart echoue sans e-mail et
+          # ses pods entrent dans le Service du backend (503 intermittents).
+          createsuperuser: {enabled: false}
           envVars:
             DJANGO_CONFIGURATION: Production
             DJANGO_SETTINGS_MODULE: impress.settings
@@ -63,8 +67,8 @@ spec:
               secretKeyRef:
                 name: lasuite-docs-runtime
                 key: DJANGO_CELERY_BROKER_URL
-            AWS_S3_ENDPOINT_URL: https://fsn1.your-objectstorage.com
-            AWS_STORAGE_BUCKET_NAME: lasuite-docs-media
+            AWS_S3_ENDPOINT_URL: {secretKeyRef: {name: lasuite-docs-runtime, key: AWS_S3_ENDPOINT_URL}}
+            AWS_STORAGE_BUCKET_NAME: homelab-lasuite-docs
             AWS_S3_ACCESS_KEY_ID:
               secretKeyRef:
                 name: lasuite-docs-runtime
@@ -77,7 +81,7 @@ spec:
             STORAGES_STATICFILES_BACKEND: servestatic.storage.CompressedManifestStaticFilesStorage
             # Refus inter-user : l'API externe ne lit ni ne partage les documents
             # d'un tiers, elle ne rend que l'identite de l'appelant.
-            EXTERNAL_API: '{"documents":{"enabled":true,"actions":["list","retrieve","children"]},"document_access":{"enabled":false,"actions":[]},"document_invitation":{"enabled":false,"actions":[]},"users":{"enabled":true,"actions":["get_me"]}}'
+            EXTERNAL_API: '{"documents":{"enabled":True,"actions":["list","retrieve","children"]},"document_access":{"enabled":False,"actions":[]},"document_invitation":{"enabled":False,"actions":[]},"users":{"enabled":True,"actions":["get_me"]}}'
             INVITATION_VALIDITY_DURATION: "3600"
         frontend:
           replicas: 1
@@ -100,7 +104,8 @@ spec:
                 key: uri
             # PRD-154 : URL Valkey interne, valeur publique du Service (pas de secret).
             REDIS: redis://lasuite-valkey.lasuite.svc.cluster.local:6379/4
-            COLLABORATION_BACKEND_BASE_URL: http://personal-docs-backend:80
+            # Nom public (comme l amont) : Django refuse un autre Host et redirige le HTTP vers HTTPS.
+            COLLABORATION_BACKEND_BASE_URL: https://docs.smadja.dev
             COLLABORATION_SERVER_ORIGIN: https://docs.smadja.dev
         yProvider: {replicas: 0}
         jwtKeys: {enabled: true, job: {resources: {requests: {cpu: 50m, memory: 64Mi}, limits: {cpu: "1", memory: 256Mi}}}}
@@ -138,13 +143,21 @@ spec:
           resources: {requests: {cpu: 100m, memory: 512Mi}, limits: {cpu: "1", memory: 1Gi}}
           celeryBeat: {replicas: 1, resources: {requests: {cpu: 50m, memory: 256Mi}, limits: {cpu: "1", memory: 512Mi}}
           }
+          # Noms du chart raccourcis : un CronJob admet 52 caracteres, release comprise.
+          cronjobs:
+            - {name: clean-pending-items, schedule: "30 0 * * *", command: ["/bin/sh", "-c", "python manage.py clean_pending_items"]}
+            - {name: purge-deleted-items, schedule: "45 0 * * *", command: ["/bin/sh", "-c", "python manage.py purge_deleted_items"]}
+            - {name: check-malware-tasks, schedule: "*/5 * * * *", command: ["/bin/sh", "-c", "python manage.py check_analysis_pending"]}
+            - {name: retry-malware-tasks, schedule: "0 4 * * *", command: ["/bin/sh", "-c", "python manage.py reschedule_processing_analysis"]}
+          # Aucun compte local (OIDC) ; le chart Drive ne permet pas de desactiver ce Job.
+          createsuperuser: {command: ["/bin/sh", "-c", "true"]}
           # Helm remplace une liste entiere : l'entree du chart est reprise
           # entiere, avec ses arguments et ses sondes.
           celeryWorkers:
             - name: default
               replicas: 1
               command: []
-              args: ["celery", "-A", "drive.celery_app", "worker", "-l", "INFO", "-n", "drive@%h"]
+              args: ["celery", "-A", "drive.celery_app", "worker", "-l", "INFO", "-n", "drive@%h", "--concurrency=2"]
               resources: {requests: {cpu: 50m, memory: 256Mi}, limits: {cpu: "1", memory: 512Mi}}
               probes:
                 liveness:
@@ -205,8 +218,8 @@ spec:
               secretKeyRef:
                 name: lasuite-drive-runtime
                 key: DJANGO_CELERY_BROKER_URL
-            AWS_S3_ENDPOINT_URL: https://fsn1.your-objectstorage.com
-            AWS_STORAGE_BUCKET_NAME: lasuite-drive-media
+            AWS_S3_ENDPOINT_URL: {secretKeyRef: {name: lasuite-drive-runtime, key: AWS_S3_ENDPOINT_URL}}
+            AWS_STORAGE_BUCKET_NAME: homelab-lasuite-drive
             AWS_S3_ACCESS_KEY_ID:
               secretKeyRef:
                 name: lasuite-drive-runtime
@@ -218,11 +231,11 @@ spec:
             MEDIA_BASE_URL: https://drive.smadja.dev
             WOPI_CLIENTS: "collabora"
             WOPI_COLLABORA_DISCOVERY_URL: https://office.smadja.dev/hosting/discovery
-            WOPI_COLLABORA_OPTIONS: '{"SupportsRename": false}'
+            WOPI_COLLABORA_OPTIONS: '{"SupportsRename": False}'
             WOPI_SRC_BASE_URL: https://drive.smadja.dev
             # Refus inter-user : l'API externe ne lit ni ne partage les items
             # d'un tiers, elle ne rend que l'identite de l'appelant.
-            EXTERNAL_API: '{"items":{"enabled":true,"actions":["list","retrieve","children","upload_ended"]},"item_access":{"enabled":false,"actions":[]},"item_invitation":{"enabled":false,"actions":[]},"users":{"enabled":true,"actions":["get_me"]}}'
+            EXTERNAL_API: '{"items":{"enabled":True,"actions":["list","retrieve","children","upload_ended"]},"item_access":{"enabled":False,"actions":[]},"item_invitation":{"enabled":False,"actions":[]},"users":{"enabled":True,"actions":["get_me"]}}'
             INVITATION_VALIDITY_DURATION: "3600"
         frontend:
           replicas: 1

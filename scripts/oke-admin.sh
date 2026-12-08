@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Session administrateur OKE (oracle-a1) pour Paul, sans kubeconfig stocké (PLT-480).
+# Session administrateur OKE (oracle-a1), sans kubeconfig stocké (PLT-480).
 #
 # Le kubeconfig admin n'est pas dans Doppler : il est généré à la volée par
 # `oci ce cluster create-kubeconfig` à partir de la clé API OCI de Paul
@@ -7,12 +7,13 @@
 # (10.0.x.y, joignable par NetBird). Il vit dans un dossier temporaire supprimé
 # à la sortie ; le jeton est demandé à OCI à chaque appel kubectl (exec).
 #
-# Usage (par Paul, NetBird connecté) :
+# Usage (NetBird connecté) :
 #   bash scripts/oke-admin.sh kubectl -n argocd get applications.argoproj.io
 #   bash scripts/oke-admin.sh bash scripts/agent-operator-oke-token.sh --provision
 # La sortie passe par le masque de doppler-safe.sh : pas de shell interactif.
 #
-# Réservé à Paul : les agents lisent OKE par `scripts/kubectl-ro.sh --cluster oracle-a1`.
+# Réservé à Paul et aux agents admins de son Mac sous mandat (D-2026-12-07-06). Les autres
+# agents lisent OKE par `scripts/kubectl-ro.sh --cluster oracle-a1`.
 set -euo pipefail
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)

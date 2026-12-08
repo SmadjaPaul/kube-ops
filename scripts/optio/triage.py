@@ -33,6 +33,7 @@ LINEAR_URL = "https://api.linear.app/graphql"
 DEFAULT_API_URL = "http://optio-api.optio.svc.cluster.local:4000"
 RAW_BASE = "https://raw.githubusercontent.com/smadjapaul/kube-ops/main"
 SELECTOR_PATH = "scripts/optio/select-actions.sh"
+QUOTA_MODULE_PATH = "scripts/optio/quota.jq"  # PLT-750 : le sélecteur le lit à côté de lui
 INSTRUCTIONS_PATH = "docs/operations/optio-triage.md"
 OWNER = "smadjapaul"
 ALLOWED_REPOS = (
@@ -82,7 +83,7 @@ CITING_ID = re.compile(r"(?:fixes|closes|resolves|part of|refs?|contributes to)[
 # PLT-533: bounded retry of a ticket whose tasks end without a pull request. Same limits as select-actions.sh.
 MAX_TICKET_ATTEMPTS = 2
 MAX_TICKET_TASKS = 6
-QUOTA_ERROR = re.compile(r"usage limit|(?:^|[^0-9A-Za-z])429(?:[^0-9A-Za-z]|$)", re.I)
+QUOTA_ERROR = re.compile(r"usage limit|weekly limit|(?:^|[^0-9A-Za-z])429(?:[^0-9A-Za-z]|$)", re.I)
 # PLT-680 : the Pi runner cuts a session on the closed cause « rate_limited: gateway 429 ».
 # It is a quota failure like the Claude Code one : same delay, same ceiling. It is read only
 # at the head of the message (Optio keeps the runner cause) or on the last non-empty line,
@@ -1475,6 +1476,8 @@ class Triage:
 
     def run(self):
         self.selector = self.download(self.args.select_actions, SELECTOR_PATH, "select-actions.sh")
+        if not self.args.select_actions:
+            self.download(None, QUOTA_MODULE_PATH, "quota.jq")  # même répertoire que le sélecteur téléchargé
         instructions_file = self.download(self.args.instructions, INSTRUCTIONS_PATH, "instructions.md")
         with open(instructions_file, encoding="utf-8") as handle:
             block = re.search(r"Consigne TRIAGE :\s*\n<<<\n(.*?)\n>>>", handle.read(), re.S)

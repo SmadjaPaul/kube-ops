@@ -25,9 +25,10 @@ blocked() { warn "$1"; echo "MATRIX_USAGE=BLOCKED reason=$1"; exit 2; }
 is_uint() { [[ "$1" =~ ^[0-9]+$ ]]; }
 to_epoch() { # ISO strict -> epoch ; vide si illisible
   [[ "$1" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] || { printf ''; return 0; }
-  date -u -d "$1" +%s 2>/dev/null || printf ''
+  # jq plutot que `date -d` (GNU seul) ; l'aller-retour refuse une date impossible (30 fevrier).
+  jq -rn --arg d "$1" '$d as $in | (try ($in | fromdateiso8601) catch empty) | select(todate == $in)' 2>/dev/null || printf ''
 }
-to_iso() { date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ; }
+to_iso() { jq -rn --argjson e "$1" '$e | todate'; }
 
 while [ "$#" -gt 0 ]; do
   case "$1" in

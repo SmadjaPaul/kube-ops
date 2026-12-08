@@ -4,16 +4,17 @@ Cette application réutilise les manifests déclaratifs existants sous `k8s/opti
 
 Le parent Argo `lasuite-e2e` peut apparaître après merge, mais il n'a pas de synchronisation automatique. Les Applications enfants gardent également la synchronisation manuelle. Aucun workload ne doit être déployé avant que Paul ait validé les prérequis et activé explicitement la synchronisation.
 
-Le merge de cette PR ne doit pas produire d'effet runtime Authentik. Bien que l'Application Authentik se réconcilie par GitOps indépendamment du sync manuel des Applications La Suite, le blueprint et les générateurs/ExternalSecrets OIDC E2E restent exclus de sa Kustomization active ; aucun secret, client ou provider E2E ne sera donc créé par ce merge. Leur activation exige une PR propriétaire distincte après revue des prérequis. Une fois activés, le retrait ultérieur des fichiers dans Git ne supprimera pas les objets Authentik déjà créés.
+Les clients OIDC E2E sont actifs dans Authentik : l'Application `authentik` se synchronise seule, génère les deux secrets clients (ESO) puis applique le blueprint `Apps - La Suite E2E`. Le retrait ultérieur des fichiers dans Git ne supprime pas les objets Authentik créés.
 
 ## Périmètres isolés
 
 - **Namespace et Argo** : `e2e-lasuite` porte le label `kube-ops.dev/environment=e2e`. Les destinations autorisées sont ajoutées au projet `applications`. Les trois noms d'Application et releases Helm commencent par `e2e-`.
 - **Réseau et URL** : les seuls hostnames sont `docs-e2e.smadja.dev`, `drive-e2e.smadja.dev` et `office-e2e.smadja.dev`, sur la Gateway `internal`. DNS privé doit les résoudre vers la VIP Gateway `10.0.20.192`. La politique Cilium refuse l'ingress et l'egress par défaut, n'autorise que Gateway, DNS, Authentik, la VIP privée, les services du namespace E2E et R2.
+- **Médias** : `/media/` de Docs et Drive va au proxy `e2e-lasuite-media` (`media.yaml`). Le backend autorise chaque lecture (`media-auth`) et signe la requête ; le proxy n'a aucune clé et les buckets restent privés. L'envoi direct vers Drive exige aussi la règle CORS R2 (homelab-infra, racine `cloudflare-r2`).
 - **Base** : `e2e-lasuite-docs-db`, `e2e-lasuite-yhub-db` et `e2e-lasuite-drive-db` sont des clusters CNPG séparés, chacun avec son propre volume. Aucun endpoint ni Secret CNPG de production n'est référencé.
-- **OIDC** : les providers `lasuite-docs-e2e` et `lasuite-drive-e2e` sont décrits dans un blueprint dormant, avec callbacks stricts dédiés, scopes `openid profile email groups` et les groupes `family` / `authentik-admins`. Les manifestes ESO séparés sont aussi dormants. L'activation propriétaire ultérieure doit d'abord produire les sources T3 séparées ; aucun secret ni client E2E n'est créé par cette PR. Les comptes de test existants restent des identités de test distinctes des comptes personnels.
+- **OIDC** : les providers `lasuite-docs-e2e` et `lasuite-drive-e2e` sont décrits dans le blueprint `apps-lasuite-e2e.yaml`, avec callbacks stricts dédiés, scopes `openid profile email groups` et les groupes `family` / `authentik-admins`. Les sources T3 `oidc-e2e-lasuite--docs` et `--drive` sont générées dans `auth` et copiées dans `e2e-lasuite` par le store `k8s-auth`. Les comptes de test existants restent des identités de test distinctes des comptes personnels.
 - **R2** : trois buckets dédiés (`lasuite-e2e-docs-media`, `lasuite-e2e-drive-media`, `lasuite-e2e-cnpg-backup`) et le préfixe `lasuite-e2e/` dans le bucket CNPG dédié. Les credentials doivent être limités côté Cloudflare au bucket E2E concerné ; les clés CNPG statiques ne peuvent pas être considérées isolées par la seule présence d'un préfixe dans `destinationPath`. Les clés de production `R2_LASUITE_*` et `R2_CNPG_WRITER_*` ne sont pas utilisées. `R2_S3_ENDPOINT` ne contient que l'endpoint, pas de credential.
-- **Capacité** : ResourceQuota `requests.cpu=2500m`, `requests.memory=8Gi`, `limits.cpu=24`, `limits.memory=22Gi`, `requests.storage=30Gi`, huit PVC au plus. Les charts Docs v6.0.4, Drive v0.25.3 et Collabora 1.3.7 ont été rendus depuis leurs versions déclarées : leurs Pods permanents consomment environ 1.25 CPU / 4.84Gi de requests et 16 CPU / 13Gi de limits, avant les Jobs d'initialisation. Les plafonds 8Gi/22Gi et 2500m/24 CPU couvrent l'estimation des Jobs simultanés. Le cluster réel n'était pas joignable depuis cette session ; capacité allocatable, consommation existante et stockage sont donc `NOT_TESTED` et restent préalables au sync.
+- **Capacité** : ResourceQuota `requests.cpu=2500m`, `requests.memory=8Gi`, `limits.cpu=24`, `limits.memory=22Gi`, `requests.storage=30Gi`, huit PVC au plus. Les charts Docs v6.0.4, Drive v0.25.3 et Collabora 1.3.7 ont été rendus depuis leurs versions déclarées : leurs Pods permanents consomment environ 435m CPU / 4.84Gi de requests (requests CPU abaissées dans l'overlay E2E seulement, production inchangée) et 16 CPU / 13Gi de limits, avant les Jobs d'initialisation. Les plafonds 8Gi/22Gi et 2500m/24 CPU couvrent l'estimation des Jobs simultanés. Mesure du 07/12/2026 (Prometheus, nœud unique `homeops-01`) : CPU demandée 9,63 sur 11,95 cœurs (maximum 10,1 sur 72 h), mémoire demandée environ 33 Gi sur 46 Gi, CPU utilisée environ 3,3 cœurs. La recette tient, y compris avec le pic observé à 11,2 cœurs demandés. L'usage réel de La Suite et le stockage restent `NOT_TESTED` : relever la consommation après le premier sync.
 
 ## Prérequis avant toute synchronisation manuelle
 
@@ -27,7 +28,7 @@ Le merge de cette PR ne doit pas produire d'effet runtime Authentik. Bien que l'
    - `R2_LASUITE_E2E_CNPG_SECRET_ACCESS_KEY`
    `R2_S3_ENDPOINT` est la seule référence partagée. Les identifiants doivent être limités côté R2 avant que les ESO puissent les lire.
 3. Vérifier les seuls noms Doppler avec `bash scripts/doppler-safe.sh has KEY -p cluster -c prd`. Ne pas afficher ni lire une valeur. Une clé manquante ou un scope non vérifié bloque l'activation.
-4. Le merge de cette PR ne synchronise pas les ressources Authentik E2E dormantes. Après validation des prérequis, Paul ouvre ou autorise une PR d'activation distincte pour inclure le blueprint et les générateurs/ExternalSecrets dans la Kustomization Authentik ; le sync Authentik est indépendant du sync manuel des Applications La Suite. Appliquer le plan `Apps - La Suite E2E` seulement après `SecretSynced` et revue des hostnames/groupes.
+4. Après synchronisation d'`authentik`, vérifier que les deux ExternalSecrets `oidc-e2e-lasuite--*` sont `SecretSynced` et que le plan `Apps - La Suite E2E` est en succès.
 5. Avant le sync, refaire le rendu des trois charts et comparer les requêtes/limites agrégées contre ResourceQuota, puis vérifier l'allocatable mémoire/CPU et les demandes déjà placées sur le cluster. La ResourceQuota borne le namespace ; elle ne prouve pas la capacité des nœuds.
 6. Après validation, Paul lance manuellement le parent Argo et les trois Applications enfants, une à une. Cette PR n'inclut ni commande d'apply ni activation automatique.
 
@@ -37,6 +38,38 @@ Le merge de cette PR ne doit pas produire d'effet runtime Authentik. Bien que l'
 2. Qualifier WOPI avec les seules URL E2E et vérifier les refus des endpoints d'administration Collabora.
 3. Lancer une vraie sauvegarde des trois bases vers le préfixe E2E, vérifier son objet par son nom/metadata, puis restaurer vers un cluster E2E neuf et distinct. Ne jamais prendre une sauvegarde de production comme source du test.
 4. Utiliser les comptes de test distincts pour le login OIDC, le partage utilisateur-à-utilisateur et les refus inter-utilisateurs. Une ressource GitOps ou un Pod Ready ne prouve pas ces parcours.
+
+## Parcours utilisateur (USER)
+
+Comptes : A = `e2e-user`, B = `e2e-user-secondary` (mots de passe : `docs/operations/lasuite-secrets.md`, jamais copiés ailleurs). Deux navigateurs ou profils. B se connecte une fois à chaque application avant le premier partage. Données synthétiques seulement. Noter PASS ou FAIL par ligne dans PRD-52.
+
+| N° | Geste | Résultat attendu |
+|---|---|---|
+| D1 | Docs, A : se connecter, créer le document `recette-docs`, saisir du texte, recharger | texte conservé |
+| D2 | A : insérer une image, recharger ; ouvrir aussi son URL `/media/…` | image visible |
+| D3 | B et une fenêtre anonyme : ouvrir l'URL du document puis l'URL de l'image, avant tout partage | refus |
+| D4 | A partage à B en édition ; les deux écrivent en même temps | textes synchronisés, image visible pour B |
+| D5 | A retire B ; B recharge le document et l'image | refus |
+| R1 | Drive, A : envoyer un `.txt`, une image et un `.docx`, puis les télécharger | envoi sans erreur CORS, empreintes SHA-256 identiques |
+| R2 | A : prévisualiser l'image | image visible |
+| R3 | A : modifier le `.docx` dans Collabora, fermer, rouvrir | modification conservée |
+| R4 | B et anonyme : ouvrir l'URL de téléchargement `/media/…` du `.txt` | refus |
+| R5 | A partage à B ; B télécharge ; A retire B ; B réessaie | accès puis refus |
+| O1 | `https://office-e2e.smadja.dev/cool/getMetrics` et `/browser/dist/admin/admin.html` | refus |
+
+R3, R4, R5 et O1 ont un scénario automatique (`tests/e2e/specs/lasuite-wopi.spec.ts`), à lancer depuis un poste de confiance.
+
+## Sauvegarde et restauration
+
+Les trois bases ont une `ScheduledBackup` immédiate puis quotidienne et l'archivage WAL vers `s3://lasuite-e2e-cnpg-backup/lasuite-e2e`. Les objets média (buckets R2) n'ont **pas** de sauvegarde : accepté pour cette recette jetable, à traiter avant la production.
+
+Preuve de restauration, après les parcours (une base à la fois : Drive, Docs, yhub) :
+
+1. Relever le repère : identifiant de l'élément R1 ou du document D1, et nombre de lignes (`drive_item`, `impress_document`).
+2. Créer un `Backup` à la demande (méthode `plugin`, comme les `ScheduledBackup`) et attendre `completed`.
+3. Appliquer le seul document voulu de `restore-drill.yaml` ; attendre le cluster `healthy`.
+4. Lire dans le cluster restauré le même identifiant et le même nombre ; noter la durée.
+5. Supprimer uniquement ce cluster `*-restore`.
 
 ## Nettoyage borné
 

@@ -37,6 +37,16 @@ command -v jq >/dev/null || { echo "OPTIO_DISPATCH=BLOCKED reason=jq_required"; 
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
+# Horloge fixe : le même instant de référence donne le libellé du reset et sa date
+# UTC, attendues au même moment dans les motifs.
+weekly_reset="$(python3 -c 'from datetime import datetime, timedelta, timezone; d=datetime.now(timezone.utc)+timedelta(days=1); m=("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"); print(f"{m[d.month-1]} {d.day}, 5am|{d.year:04d}-{d.month:02d}-{d.day:02d} 05:00 UTC")')"
+weekly_reset_label="${weekly_reset%%|*}"
+weekly_reset_utc="${weekly_reset#*|}"
+weekly_stale_reset_label="$(python3 -c 'from datetime import datetime, timedelta, timezone; d=datetime.now(timezone.utc)+timedelta(days=1)-timedelta(days=7); m=("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"); print(f"{m[d.month-1]} {d.day}, 5am")')"
+weekly_post_reset_probe="$(python3 -c 'from datetime import datetime, timedelta, timezone; n=datetime.now(timezone.utc); r=n.replace(minute=0, second=0, microsecond=0); f=r-timedelta(hours=7); m=("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"); hour=r.hour % 12 or 12; period="am" if r.hour < 12 else "pm"; failed=f.strftime("%Y-%m-%dT%H:%M:%SZ"); print(f"{m[r.month-1]} {r.day}, {hour}{period}|{failed}")')"
+weekly_post_reset_probe_label="${weekly_post_reset_probe%%|*}"
+weekly_post_reset_probe_failure="${weekly_post_reset_probe#*|}"
+weekly_reset_error="You've hit your weekly limit · resets $weekly_reset_label (UTC)"
 
 fail() {
   echo "OPTIO_DISPATCH=FAIL $*" >&2
@@ -895,7 +905,7 @@ cases=$((cases + 1))
 KUBE="https://github.com/smadjapaul/kube-ops"
 HARNESS="https://github.com/smadjapaul/agent-harness"
 write_tasks() {
-  jq -n --arg kube "$KUBE" --arg harness "$HARNESS" '
+  jq -n --arg kube "$KUBE" --arg harness "$HARNESS" --arg weekly_error "${3:-}" '
     def task($id; $title; $state): {id: $id, title: $title, state: $state, repoUrl: $kube,
       prUrl: "", prNumber: null, prChecksStatus: "", retryCount: 0};
     def with_pr($n): . + {prNumber: $n, prUrl: (.repoUrl + "/pull/" + ($n | tostring)),
@@ -1080,7 +1090,7 @@ cases=$((cases + 1))
 # Une preuve inscrite après le suivi réel est relue à chaque passage ultérieur.
 printf 'GET /api/tasks/00000000-0000-4000-8000-000000000001/logs?search=FACTORY_PI_EVIDENCE&limit=100 evidence.json\n' >>"$dir/routes.tsv"
 printf 'GET /api/tasks/00000000-0000-4000-8000-000000000001 proof.json\n' >>"$dir/routes.tsv"
-jq '.pi.evidence = {optio: "0.26.9", image: .pi.image,
+jq '.pi.evidence = {optio: "0.26.12", image: .pi.image,
   task: "00000000-0000-4000-8000-000000000001"}' "$dir/release.json" >"$dir/release.tmp"
 mv "$dir/release.tmp" "$dir/release.json"
 jq -n --arg repo "$HARNESS" '{task: {id: "00000000-0000-4000-8000-000000000001",
@@ -1113,7 +1123,7 @@ grep -Fq 'Pi runtime evidence is malformed or stale for agent-harness; admission
 cases=$((cases + 1))
 
 # Une observation malformée n'entre jamais dans le contrat d'admission.
-for malformed_evidence in '42' '["invalid"]' 'true' '{"agent-harness":{"optio":"0.26.9","task":42}}'; do
+for malformed_evidence in '42' '["invalid"]' 'true' '{"agent-harness":{"optio":"0.26.12","task":42}}'; do
   pi_release_fixture agent-harness | jq --argjson malformed "$malformed_evidence" '
     .pi.evidence = $malformed
     | if (.pi.evidence | type) == "object" then .pi.evidence["agent-harness"].image = .pi.image else . end
@@ -1265,6 +1275,15 @@ jq -e '.skipped[0].reason | test("reprise en attente")' <<<"$(actions_of "$dir")
   fail "reason=unexpected_skip_reason case=review-limit-wait actions=$(actions_of "$dir")"
 cases=$((cases + 1))
 
+# Une limite hebdomadaire attend le reset fourni par le modèle, même si le délai horaire est passé.
+dir="$(setup_case review-weekly-limit-wait linear-empty.json optio-tasks-empty.json github-pulls-new-head.json)"
+write_tasks "$dir" "$failed_review | .[1].errorMessage = \$weekly_error | .[1].completedAt = (now - 7200 | floor | todate)" "$weekly_reset_error"
+run_dispatch "$dir" --apply
+expect_counter "$dir" retried 0 review-weekly-limit-wait
+jq -e '.skipped[0].reason | test("reprise en attente.*limite du forfait.*reset réel")' <<<"$(actions_of "$dir")" >/dev/null ||
+  fail "reason=unexpected_skip_reason case=review-weekly-limit-wait actions=$(actions_of "$dir")"
+cases=$((cases + 1))
+
 # Un autre échec de revue, ou une ancienne tête : pas de reprise.
 dir="$(setup_case review-other-error linear-empty.json optio-tasks-empty.json github-pulls-new-head.json)"
 write_tasks "$dir" "$failed_review | .[1].errorMessage = \"Exit code: 1\""
@@ -1358,6 +1377,49 @@ older='task("q0"; "[PLT-800] travail"; "failed") + {errorMessage: "'"$QUOTA_ERRO
 dir="$(quota_case quota-empty 300 "$older")"
 check_quota quota-empty 0 0
 quota_skip "quota du modèle vide"
+cases=$((cases + 1))
+
+# Le message exact observé est reconnu par la garde globale de quota.
+dir="$(quota_case quota-weekly 7200)"
+jq --arg weekly_error "$weekly_reset_error" '.[0].errorMessage = $weekly_error' "$dir/optio-tasks.json" >"$dir/tasks.tmp"
+mv "$dir/tasks.tmp" "$dir/optio-tasks.json"
+check_quota quota-weekly 0 0
+quota_skip "quota hebdomadaire : reset à $weekly_reset_utc"
+cases=$((cases + 1))
+
+# Un libellé de reset déjà passé et incohérent ne prouve pas une nouvelle récurrence.
+# PLT-750 : la garde par réserve et la reprise ont chacune leur délai : la garde
+# retient la réserve (7 jours), la reprise attend le délai de repli sans repartir.
+dir="$(quota_case quota-weekly-past-reset 7200)"
+jq --arg weekly_error "You've hit your weekly limit · resets $weekly_stale_reset_label (UTC)" \
+  '.[0].errorMessage = $weekly_error' "$dir/optio-tasks.json" >"$dir/tasks.tmp"
+mv "$dir/tasks.tmp" "$dir/optio-tasks.json"
+check_quota quota-weekly-past-reset 0 0
+quota_skip "quota hebdomadaire : date de reset illisible, attente conservatrice de 7 jours"
+jq -e '.skipped[] | select(.id == "[PLT-801] travail") | .reason
+  | test("reprise en attente : limite du forfait, date de reset illisible : attente conservatrice de 7 jours")' \
+  <<<"$(actions_of "$dir")" >/dev/null ||
+  fail "reason=unexpected_skip_reason case=quota-weekly-past-reset actions=$(actions_of "$dir")"
+cases=$((cases + 1))
+
+# Une erreur courte plus récente ne doit pas masquer un blocage weekly encore actif dans le pool.
+recent='task("q2"; "[PLT-803] court"; "failed") + {errorMessage: "'"$QUOTA_ERROR"'", completedAt: ago(600)}'
+dir="$(quota_case quota-weekly-transient 7200 "$recent")"
+jq --arg weekly_error "$weekly_reset_error" '.[0].errorMessage = $weekly_error' "$dir/optio-tasks.json" >"$dir/tasks.tmp"
+mv "$dir/tasks.tmp" "$dir/optio-tasks.json"
+check_quota quota-weekly-transient 0 0
+quota_skip "quota hebdomadaire : reset à"
+cases=$((cases + 1))
+
+# Après un reset connu, la garde autorise un seul essai pendant la fenêtre mémoire;
+# la reprise de la tâche en échec consomme cet essai et un nouveau ticket reste plafonné.
+dir="$(quota_case quota-weekly-post-reset-probe 7200)"
+jq --arg weekly_error "You've hit your weekly limit · resets $weekly_post_reset_probe_label (UTC)" \
+  --arg failed_at "$weekly_post_reset_probe_failure" '.[0].errorMessage = $weekly_error | .[0].completedAt = $failed_at' \
+  "$dir/optio-tasks.json" >"$dir/tasks.tmp"
+mv "$dir/tasks.tmp" "$dir/optio-tasks.json"
+check_quota quota-weekly-post-reset-probe 0 1
+quota_skip "un seul lancement"
 cases=$((cases + 1))
 
 # Le délai passé : un seul lancement, même avec une reprise et un ticket éligibles.
@@ -1480,12 +1542,17 @@ dir="$(quota_case quota-pi-long-noise 300)"
 jq '.[0].agentType = "pi" | .[0].errorMessage = ("Pi run aborted\n\nAgent stderr (last 8 KB):\n"
       + ("usage limit rejected (429) gateway 429\n" * 200))' "$dir/optio-tasks.json" >"$dir/tasks.tmp"
 mv "$dir/tasks.tmp" "$dir/optio-tasks.json"
-check_quota quota-pi-long-noise 1 0
+# PLT-750 : la reprise reconnaît la même cause que la sélection et la garde par réserve.
+# Un « usage limit » qui n'existe que dans stderr n'est pas une cause : la tâche est
+# reprise comme tout échec fonctionnel (la garde ne retient pas la file).
+check_quota quota-pi-long-noise 1 1
 no_quota_skip
 cases=$((cases + 1))
 
 # PLT-680 : la cause Pi n'est lue qu'en tête du message ou sur la dernière ligne de stderr.
 # Un grep ou un test qui l'affiche avant un autre échec ne bloque pas la file.
+# PLT-750 : la reprise reconnaît la même cause que la sélection : l'écho n'est pas
+# une cause, la tâche est reprise.
 noise="scripts/optio/dispatch.sh:readonly PI_QUOTA_CAUSE='rate_limited: gateway 429'
 rate_limited: gateway 429 (usage limit)
 {\"event\":\"pi_runner_error\",\"message\":\"rate_limited: gateway 429 (usage limit)\"}"
@@ -1497,7 +1564,7 @@ Agent stderr (last 8 KB):
 $noise
 $last" '.[0].agentType = "pi" | .[0].errorMessage = $m' "$dir/optio-tasks.json" >"$dir/tasks.tmp"
   mv "$dir/tasks.tmp" "$dir/optio-tasks.json"
-  check_quota "quota-pi-echo $last" 1 0
+  check_quota "quota-pi-echo $last" 1 1
   no_quota_skip
   cases=$((cases + 1))
 done

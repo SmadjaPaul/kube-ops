@@ -79,10 +79,11 @@ readonly INSTRUCTIONS_PATH="docs/operations/optio-intake.md"
 readonly SELECT_ACTIONS_PATH="scripts/optio/select-actions.sh"
 readonly MAX_RETRIES=2
 # Un échec dû à la limite du forfait (fenêtre de 5 heures) attend entre deux
-# reprises et a un plafond plus haut : 6 reprises espacées d'une heure.
+# reprises et a un plafond plus haut : six reprises ; les limites hebdomadaires
+# attendent l'heure de reset publiée, avec un repli prudent si elle est illisible.
 readonly MAX_LIMIT_RETRIES=6
 readonly LIMIT_RETRY_DELAY=3600
-readonly LIMIT_ERROR_PATTERN='usage limit|(^|[^0-9A-Za-z])429([^0-9A-Za-z]|$)'
+readonly WEEKLY_LIMIT_UNKNOWN_DELAY=604800
 # PLT-603 : le budget de requêtes de la tâche est épuisé. Une reprise repartirait à
 # neuf et dépenserait le même budget : aucune reprise, un humain découpe le ticket.
 readonly TURNS_ERROR_PATTERN='error_max_turns'
@@ -99,28 +100,31 @@ readonly MAX_RESUMES=3
 # fois, jusqu'à ce qu'un agent lancé après l'échec aboutisse ou tourne QUOTA_PROBE_PROOF
 # sans échouer. Un échec plus vieux que QUOTA_MEMORY (au-delà de la fenêtre de 5 h) est
 # oublié : la file ne reste jamais bloquée.
-readonly QUOTA_ERROR_PATTERN='usage limit|rejected \(429\)'
 # PLT-680 : le runner Pi coupe une session sur la cause « rate_limited: gateway 429 ».
 # Elle vaut comme le quota Claude Code, même délai et même plafond. Elle n'est lue qu'à
 # deux endroits : en tête du message (Optio garde la cause du runner), ou sur la dernière
 # ligne non vide, celle du runner (événement structuré pi_runner_error). Le reste de
 # stderr est non fiable : un grep ou un test peut y afficher la même chaîne.
 readonly PI_QUOTA_CAUSE='rate_limited: gateway 429'
+# PLT-750 : la reconnaissance d'un quota épuisé est partagée (scripts/optio/quota.jq) :
+# le module est lu une fois, à la lecture des données, et le verdict (quotaFailure)
+# est transmis au sélecteur ; le sélecteur seul le recalcule avec le même module.
+readonly QUOTA_MODULE_PATH="scripts/optio/quota.jq"
 # PLT-671 (agent-harness#170) : le code de cause Pi « quota_exhausted: … » (jeton ou quota
 # du fournisseur épuisé) vaut comme le quota, aux deux mêmes endroits ancrés : attente,
 # puis reprise après le délai, jamais de relance à neuf. « rate_limited » reste inchangé.
 # shellcheck disable=SC2016 # programme jq
-readonly JQ_PI_QUOTA='
-def pi_quota:
-  def cause: "(rate_limited: gateway 429\\b|quota_exhausted:)";
-  def line: "^\\s*(Pi run aborted: )?" + cause;
-  (. // "" | tostring) as $m
-  | (($m | split("Agent stderr")[0] // "") | test("^\\s*(Pi run aborted: )?" + cause))
-    or (([$m | split("\n")[] | select(test("\\S"))] | last // "") as $last
-        | ($last | test(line))
-          or ($last | (try fromjson catch null)
-              | type == "object" and .event == "pi_runner_error"
-                and ((.message // "") | tostring | test(line))));
+readonly JQ_WEEKLY_RESET='
+def weekly_reset_epoch($message; $failed_at):
+  (try ($message | capture("resets (?<reset>[A-Za-z]{3} [0-9]{1,2}, [0-9]{1,2}(?:am|pm) \\(UTC\\))").reset
+         | strptime("%b %d, %I%p (UTC)")) catch null) as $reset
+  | (try ($failed_at | sub("\\.[0-9]+"; "") | fromdateiso8601) catch null) as $failed
+  | if $reset == null or $failed == null then null else
+      ($failed | gmtime | .[0]) as $year
+      | [($year - 1), $year, ($year + 1)] as $years
+      | [$years[] as $candidate_year | ($reset | .[0] = $candidate_year | mktime)] as $candidates
+      | ([$candidates[] | select(. > $failed and . <= $failed + 604800)] | min)
+    end;
 '
 # PLT-659 : réserve de quota d'une tâche Optio. Abonnement Claude : Claude Code avec Sonnet ou Opus
 # (labels agent:claude, agent:opus, PLT-607). Passerelle : tout le reste (MiniMax text/strong, Pi).
@@ -248,6 +252,9 @@ quota_reason=""
 quota_caps='{}'
 review_retries=0
 applied=0
+# PLT-750 : le module jq partagé (reconnaissance d'un quota épuisé) et son contenu.
+quota_module_path=""
+quota_module=""
 
 code_instruction=""
 review_consigne=""
@@ -409,7 +416,7 @@ load_pi_release() {
             elif ($ev | type) == "object" then ($ev | with_entries(.key |= ascii_downcase))
             else {} end) as $by
           | $repos | map((.name | ascii_downcase) as $n | ($by[$n] // {}) as $p
-            | {key: $n, value: (if ($p | type) == "object" and $p.optio == "0.26.9"
+            | {key: $n, value: (if ($p | type) == "object" and $p.optio == "0.26.12"
                 and $p.image == $release.pi.image and ($p.task | type == "string" and test($uuid))
               then $p.task else "" end)}) | from_entries)
       }
@@ -580,7 +587,15 @@ fetch_optio_tasks() {
   fi
   jq 'if type == "array" then . elif (.tasks? | type) == "array" then .tasks else [] end' \
     "$HTTP_BODY" >"$work_dir/tasks.json"
-  jq --arg pi_cause "$PI_QUOTA_CAUSE" "$JQ_PI_QUOTA"'[.[] | {
+  # PLT-750 : le verdict de quota est calculé une fois, à la lecture, puis transmis
+  # au sélecteur (quotaFailure) : la sélection et la reprise reconnaissent la même cause.
+  if ! jq "$quota_module"'[.[] | . + {quotaFailure: (((.errorMessage // "") | tostring) | quota_recognized)}]' \
+    "$work_dir/tasks.json" >"$work_dir/tasks.tmp"; then
+    api_error "Optio" "the quota verdict could not be computed"
+    return 1
+  fi
+  mv "$work_dir/tasks.tmp" "$work_dir/tasks.json"
+  jq --arg pi_cause "$PI_QUOTA_CAUSE" "$quota_module"'[.[] | {
         name: (.title // ""),
         state: (.state // ""),
         repoUrl: (.repoUrl // ""),
@@ -589,11 +604,13 @@ fetch_optio_tasks() {
         prChecksStatus: (.prChecksStatus // ""),
         conflicts: (.conflicts // false),
         agentType: (.agentType // ""),
+        # PLT-750 : le verdict calculé à la lecture, transmis tel quel.
+        quotaFailure: (.quotaFailure // false),
         # PLT-533 : seule la cause est lue (échec de quota ou non), jamais la fin de stderr.
         # PLT-680 : la cause du runner Pi est reportée sur la dernière ligne quand elle est ancrée.
         errorMessage: (((.errorMessage // "") | tostring) as $m
                        | (($m | split("Agent stderr")[0] // "")[0:300]) as $head
-                       | $head + (if ($m | pi_quota) then
+                       | $head + (if ($m | quota_pi_anchored) then
                            (if $head == "" or ($head | endswith("\n")) then " " else "\n " end) + $pi_cause
                          else "" end)),
         startedAt: (.startedAt // ""),
@@ -1508,20 +1525,28 @@ def st: ((.state // "") | ascii_downcase);
 def has_pr:
   (((.prUrl // "") | tostring) != "")
   or (((.prNumber // null) | tostring) as $n | $n != "null" and $n != "" and $n != "0");
-# PLT-680 : hors de ses deux endroits ancrés, la cause Pi ne dit rien d une limite.
-def limit_hit: (.errorMessage // "" | tostring) as $m
-  | ($m | pi_quota) or ($m | gsub("rate_limited: gateway 429"; "") | test($limit_pattern; "i"));
+# PLT-750 : le verdict de quota est celui calculé à la lecture (quotaFailure).
+def limit_hit: (.quotaFailure // false);
 def infra_hit: ((.errorMessage // "") | tostring | test($infra_pattern; "i"));
 def turns_hit: ((.errorMessage // "") | tostring | test($turns_pattern));
 def parts($re): ([(.title // "") | match($re)] | .[0] // null)
   | if . == null then null else [.captures[] | .string] end;
 def open_pr($n): ([$pulls[0][] | select((.number | tostring) == $n)] | .[0]) // null;
 def candidate($kind; $pr; $sha):
-  {id: (.id | tostring), name: (.title // ""), kind: $kind, prNumber: $pr, sha8: $sha,
+  (.completedAt // .updatedAt // "") as $failed
+  | (.errorMessage // "" | tostring) as $message
+  | (if ($message | test("weekly limit"; "i")) then weekly_reset_epoch($message; $failed) else null end) as $reset
+  | {id: (.id | tostring), name: (.title // ""), kind: $kind, prNumber: $pr, sha8: $sha,
    agentType: (.agentType // ""),
    repo: ((.repoUrl // "") | norm | split("/") | last),
    limit: limit_hit, infra: ((limit_hit | not) and infra_hit), turns: turns_hit,
-   failedAt: (.completedAt // .updatedAt // ""),
+   limitRetryDelay: (if ($message | test("weekly limit"; "i"))
+                     then (if $reset == null then $weekly_unknown_delay
+                           else [($reset - (try ($failed | sub("\\.[0-9]+"; "") | fromdateiso8601) catch 0)), 0] | max end)
+                     else null end),
+   weeklyResetKnown: ($reset != null),
+   weeklyResetAt: $reset,
+   failedAt: $failed,
    retryCount: ((.retryCount // 0)
                 | if type == "number" then . else (try tonumber catch 0) end)};
 
@@ -1575,10 +1600,10 @@ JQ
     --slurpfile pulls "$work_dir/pulls.json" \
     --slurpfile resumes "$work_dir/resumes.json" \
     --arg repo "$repo_url" \
-    --arg limit_pattern "$LIMIT_ERROR_PATTERN" \
+    --argjson weekly_unknown_delay "$WEEKLY_LIMIT_UNKNOWN_DELAY" \
     --arg infra_pattern "$INFRA_ERROR_PATTERN" \
     --arg turns_pattern "$TURNS_ERROR_PATTERN" \
-    "$JQ_PI_QUOTA$jq_program" >"$work_dir/candidates.json"
+    "$JQ_WEEKLY_RESET$jq_program" >"$work_dir/candidates.json"
 }
 
 # Une tâche de ticket n'est reprise que si son ticket peut encore être travaillé : un
@@ -1711,7 +1736,7 @@ plan_retries() {
                          and ($pi_admit | index($r)) != null)}
         | . + {count: ([.retryCount, .events] | max)}
         | . + {ceiling: (if .limit then $limit_max elif .infra then $infra_max else $max end),
-               wait: (if .limit then $delay elif .infra then $infra_delay else 0 end)}
+               wait: (if .limit then (.limitRetryDelay // $delay) elif .infra then $infra_delay else 0 end)}
         | (.failedAt | age) as $age
         | . + {skip:
             (if .ticket != null then .ticket + " : pas de reprise"
@@ -1723,7 +1748,11 @@ plan_retries() {
              elif .wait > 0 and $age != null and $age < .wait then
                "reprise en attente : "
                + (if .limit then "limite du forfait" else "panne de pod" end)
-               + ", échec de moins de " + ((.wait / 60) | floor | tostring) + " min"
+               + (if .weeklyResetKnown then
+                    ", avant le reset réel dans " + ((.wait / 3600) | ceil | tostring) + " h"
+                  elif .limitRetryDelay != null then
+                    ", date de reset illisible : attente conservatrice de 7 jours"
+                  else ", échec de moins de " + ((.wait / 60) | floor | tostring) + " min" end)
              else null end)})
     | {eligible: map(select(.skip == null)),
        skipped: map(select(.skip != null) | {id: .name, reason: .skip}),
@@ -1801,9 +1830,10 @@ count_places() {
 # MiniMax). quota_caps garde les plafonds, appliqués au plan par apply_quota_caps.
 apply_quota_guard() {
   local guard
-  if ! guard="$(jq -c --arg pattern "$QUOTA_ERROR_PATTERN" \
+  if ! guard="$(jq -c \
     --argjson cooldown "$QUOTA_COOLDOWN" --argjson proof "$QUOTA_PROBE_PROOF" \
-    --argjson memory "$QUOTA_MEMORY" "$JQ_PI_QUOTA$JQ_QUOTA_POOL"'
+    --argjson memory "$QUOTA_MEMORY" --argjson weekly_unknown_delay "$WEEKLY_LIMIT_UNKNOWN_DELAY" \
+    "$JQ_WEEKLY_RESET$JQ_QUOTA_POOL"'
     def epoch: (try (sub("\\.[0-9]+"; "") | fromdateiso8601) catch null);
     def st: ((.state // "") | ascii_downcase);
     def busy: st as $s | ["completed", "cancelled", "canceled", "failed", "pr_opened",
@@ -1811,23 +1841,40 @@ apply_quota_guard() {
     def guard:
       ([.[]
         | select(st == "failed")
-        # La cause Pi n est reconnue qu ancrée (pi_quota). Les textes de Claude Code sont
-        # lus seulement avant "Agent stderr".
-        | select(((.errorMessage // "") | tostring) as $m
-                 | (($m | split("Agent stderr")[0] // "") | test($pattern; "i"))
-                   or ($m | pi_quota))
-        | (.completedAt // .updatedAt // "") | epoch
-        | select(. != null and . <= now + 300 and now - . < $memory)] | max) as $last
-      | if $last == null then null
-        else (now - $last) as $age
+        | . as $task
+        | (($task.errorMessage // "") | tostring) as $message
+        # PLT-750 : le verdict de quota est celui calculé à la lecture des données.
+        | select($task.quotaFailure == true)
+        | ($task.completedAt // $task.updatedAt // "") as $failed_text
+        | ($failed_text | epoch) as $failed_at
+        | select($failed_at != null and $failed_at <= now + 300)
+        | ($message | test("weekly limit"; "i")) as $weekly
+        | (if $weekly then weekly_reset_epoch($message; $failed_text) else null end) as $reset_at
+        | select(if $weekly
+                 then (if $reset_at == null then now - $failed_at < $weekly_unknown_delay
+                       else now < $reset_at + $memory end)
+                 else now - $failed_at < $memory end)
+        | {failedAt: $failed_at, weekly: $weekly, resetAt: $reset_at}]) as $failures
+      | ([$failures[] | select(.weekly and
+            (if .resetAt == null then now - .failedAt < $weekly_unknown_delay else now < .resetAt end))]
+         | max_by(.failedAt)) as $weekly_hold
+      | ($failures | max_by(.failedAt)) as $last
+      | if $weekly_hold != null then
+          if $weekly_hold.resetAt == null then
+            {cap: 0, reason: "quota hebdomadaire : date de reset illisible, attente conservatrice de 7 jours"}
+          else {cap: 0, reason: ("quota hebdomadaire : reset à "
+                                 + ($weekly_hold.resetAt | gmtime | strftime("%Y-%m-%d %H:%M UTC")))}
+          end
+        elif $last == null then null
+        else (now - $last.failedAt) as $age
         | [.[] | . + {since: ((.startedAt // "") | epoch)}] as $T
         | if $age < $cooldown then
             {cap: 0, reason: ("quota du modèle vide : dernier échec il y a " + ($age / 60 | floor | tostring)
                               + " min, aucun lancement avant " + ($cooldown / 60 | tostring) + " min")}
-          elif any($T[]; .since != null and .since > $last
+          elif any($T[]; .since != null and .since > $last.failedAt
                    and ((st as $s | ["completed", "pr_opened", "needs_attention"] | index($s) != null)
                         or (st == "running" and now - .since >= $proof))) then null
-          elif any($T[]; busy and (.since == null or .since > $last)) then
+          elif any($T[]; busy and (.since == null or .since > $last.failedAt)) then
             {cap: 0, reason: "quota du modèle à confirmer : un essai est en cours"}
           else {cap: 1, reason: "quota du modèle à confirmer : un seul lancement, à l essai"}
           end
@@ -1899,6 +1946,24 @@ selector_linear() {
 
 # --- décision ----------------------------------------------------------------
 
+# PLT-750 : le module jq partagé est résolu une fois, avant toute lecture : le
+# fichier local s'il existe, sinon le téléchargement qui accompagne le sélecteur.
+resolve_quota_module() {
+  quota_module_path=""
+  if [ -r "$script_dir/quota.jq" ]; then
+    quota_module_path="$script_dir/quota.jq"
+  elif [ -r "$work_dir/quota.jq" ]; then
+    quota_module_path="$work_dir/quota.jq"
+  elif ! download_to "$GITHUB_RAW_BASE/$QUOTA_MODULE_PATH" "$work_dir/quota.jq"; then
+    return 1
+  else
+    quota_module_path="$work_dir/quota.jq"
+  fi
+  quota_module="$(cat "$quota_module_path")"
+  [ -n "$quota_module" ] || return 1
+  return 0
+}
+
 # Le script de sélection est celui du dépôt ; le travail de commande n'a pas de
 # dépôt cloné, il est donc téléchargé depuis la branche main quand il est
 # absent. Le chemin est rendu dans select_actions_path et la fonction est
@@ -1920,6 +1985,12 @@ resolve_select_actions() {
     return 1
   fi
   select_actions_path="$work_dir/select-actions.sh"
+  # PLT-750 : le sélecteur téléchargé emporte le module jq, lu à côté de lui.
+  if [ ! -r "$work_dir/quota.jq" ]; then
+    if ! download_to "$GITHUB_RAW_BASE/$QUOTA_MODULE_PATH" "$work_dir/quota.jq"; then
+      return 1
+    fi
+  fi
   return 0
 }
 
@@ -1985,7 +2056,7 @@ run_decision() {
     errors=$((errors + 1))
     return 1
   fi
-  if ! bash "$select_actions" \
+  if ! OPTIO_QUOTA_MODULE="$quota_module_path" bash "$select_actions" \
     --linear "$(selector_linear)" \
     --work "$work_dir/work-open.json" \
     --slots "$((slots - review_retries - resume_places))" \
@@ -3433,7 +3504,7 @@ resolve_pi_breaker() {
 # worker). Une tâche en attente (needs_attention) compte comme un échec fonctionnel.
 pi_breaker_events() {
   jq -c --argjson admit "$pi_admit_json" --arg nopr "$NO_PR_PATTERN" --arg suffix "$VERIFY_SUFFIX" --arg base "${repo_url%/*}" \
-    "$JQ_PI_QUOTA"'
+    "$quota_module"'
     def ts: ((. // "") | tostring | sub("\\.[0-9]+Z$"; "Z")) as $t
       | if ($t | test("\\A[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\\z")) then $t else null end;
     [.[] | select((.agentType // "") == "pi")
@@ -3447,7 +3518,8 @@ pi_breaker_events() {
      | (($m | split("Agent stderr")[0]) // "") as $head
      | ((.completedAt // .updatedAt // .startedAt) | ts) as $t
      | (if $st == "failed" or $st == "needs_attention" then
-          (if ($m | pi_quota) then "quota"
+          # PLT-750 : une cause Pi inconnue reste « quota_unrecognized ».
+          (if ($m | quota_pi_anchored) then "quota"
            elif ($head | test("\\b429\\b")) then "quota_unrecognized"
            elif ($head | test("Timed out waiting for pod|Pod needs recovery|Pod is recovering")) then "infra"
            elif ($head | test($nopr)) then "no_pr"
@@ -3675,6 +3747,13 @@ main() {
   work_dir="$(mktemp -d)"
   trap 'rm -rf "$work_dir"' EXIT
   acquire_lock
+
+  # PLT-750 : sans le module jq partagé, aucun verdict de quota (garde, reprise, sélecteur).
+  if ! resolve_quota_module; then
+    warn "the shared quota module could not be read: $QUOTA_MODULE_PATH"
+    emit_output
+    return 1
+  fi
 
   if ! fetch_linear; then
     emit_output

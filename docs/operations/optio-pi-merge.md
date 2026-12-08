@@ -194,3 +194,82 @@ Conditions pour lever `"apply": false` (PR sur chemin réservé, merge de Paul) 
    coupe-circuit.
 3. Le merge exige un jeton qui peut merger (Contents en écriture), absent du dispatcher aujourd'hui : jeton
    d'installation de l'App factory, lu par le dispatcher seul.
+
+## Check `factory-review` (PLT-768, actif sur kube-ops)
+
+`scripts/optio/factory-review-publish.mjs` publie le check `factory-review` (PLT-768).
+`scripts/optio/factory-review-run.mjs` produit son verdict avec le reviewer Pi, hors PLT-683, dans l'image `factory-optio-pi@sha256:dc856cc82c08d39fd12c509b5e15e243eae72bed5b46841e7ab9dd88886d92e3` (agent-harness `1b61cb5`, correctif du bloc `<think>` de MiniMax inclus). Banc réel : `tests/harness/factory-review-e2e.mjs`.
+`success` exige un verdict `factory.review-verdict/v1` `approve` valide pour la tête et la merge-base, une PR sur la
+branche par défaut et un relecteur distinct de l'auteur (jamais l'App Factory). Tout le reste donne `failure`.
+Le check PR-Agent n'est pas une preuve : la 0.51.0 peut conclure `success` sans verdict du modèle.
+Sans `FACTORY_REVIEW_PUBLISH=enabled`, le script ne fait aucun appel.
+
+Canal de confiance : `scripts/optio/factory-review-gate.mjs`, CronJob `factory-review-gate` de
+`factory-review-control` (actif, toutes les 5 minutes, dépôt kube-ops seul). Il relit les têtes sans check de l'App, puis publie. Sans verdict, il ne
+publie rien : le check absent bloque et le passage suivant réessaie, trois essais par tête et par fenêtre de
+6 heures (marque `factory-review-attempt`) ; une panne de modèle ou de budget ne demande donc aucun commit.
+Une indisponibilité du fournisseur (`quota_exhausted`, `rate_limited`, `model_server_error`, `gateway_unreachable`)
+ne compte pas dans ces essais, relecture d'un refus comprise : le passage ne lance plus d'autre revue et la tête attend
+30 minutes (`provider_wait` dans les logs). `model_timeout`, `output_truncated` et les sorties invalides restent des essais.
+Aucun jeton de modèle avant la CI : la porte lit les règles effectives de `main` (`rules/branches/main`, sans
+permission de plus) et ne relit une tête que si chaque check requis, hors `factory-review*`, y est terminé et vert
+(`success`, `neutral`, `skipped`). Sinon elle n'écrit rien sur GitHub, ne consomme ni essai ni place, et note la cause
+dans ses logs : `checks_failed`, `checks_pending`, `checks_missing` ou `checks_unreadable` (aucune revue si illisible).
+Un workflow hors des règles n'est jamais attendu : pour qu'un check conditionne la revue, l'ajouter aux règles, et
+seulement s'il démarre sur toute PR. Une PR factory sur un chemin réservé n'est relue qu'après `pr-scope-check`
+vert (approbation de Paul, puis relance du check).
+Voie de revue locale (D-2026-12-08-02, `scripts/optio/local-review.mjs`) : **fermée** tant que `LOCAL_REVIEW_KEYS`
+est vide. Paul crée la clé (`local-review-sign.mjs keygen`), puis une PR épingle la clé publique et une PR avance
+`GATE_COMMIT`. Le relecteur est distinct de l'auteur ; son rapport contient le SHA de tête complet et une ligne
+`Verdict : PASS`. Ensuite l'agent du Mac signe depuis son worktree propre avec la copie de `main` (rapport hors du
+worktree) : `node ~/Developer/agent/kube-ops/scripts/optio/local-review-sign.mjs sign <PR> --review <rapport>`
+(statut `local-review`, `v2.<échéance>.<signature>`). Il refuse un script différent de `origin/main`, une PR « mandat »,
+un chemin réservé et un rapport sans ce SHA ou sans ce verdict. Le contrôle du rapport évite une erreur ; il n'arrête
+pas un hostile, et l'indépendance du relecteur reste déclarative. La porte publie `success` `local_review_accepted`
+sans modèle si la signature vaut pour le dépôt, la PR, la tête, la branche de base et la base de fusion qu'elle
+recalcule, avec une échéance non dépassée et à 24 h au plus ; que la PR est prête, d'un auteur humain, sans « mandat »,
+sans binaire, avec une base de fusion unique et à jour, dans le périmètre strict de `pr-gate.sh` ; et que tout contrôle
+de la tête est vert. Sinon la revue ordinaire s'applique ; une lecture en panne met le passage en erreur. Après
+l'échéance, signer à nouveau.
+
+Retrait de la clé :
+
+1. Merger une PR qui l'enlève de `LOCAL_REVIEW_KEYS`. La voie se ferme dès le merge (`scope_list_stale`), sans attendre
+   `GATE_COMMIT`. Les `success` déjà publiés restent, sans échéance.
+2. Lister les PR ouvertes qui en portent un :
+
+```sh
+gh api graphql --paginate -f query='query($endCursor:String){repository(owner:"SmadjaPaul",name:"kube-ops"){
+  pullRequests(states:OPEN,first:50,after:$endCursor){pageInfo{hasNextPage endCursor} nodes{number commits(last:1){nodes{commit{
+  checkSuites(first:20,filterBy:{checkName:"factory-review"}){nodes{checkRuns(first:20,filterBy:{checkName:"factory-review",checkType:ALL}){
+  nodes{title}}}}}}}}}}}' --jq '.data.repository.pullRequests.nodes[]
+  | select(any(.commits.nodes[].commit.checkSuites.nodes[].checkRuns.nodes[]; .title == "factory-review: local_review_accepted")) | .number'
+```
+
+3. Repasser chacune en brouillon : `gh pr ready <N> --repo SmadjaPaul/kube-ops --undo`. Avant de la remettre prête,
+   pousser un nouveau commit : l'ancienne tête garde son `success`.
+
+Limites : la liste ne voit que la dernière tête des PR ouvertes, et un détenteur du jeton GitHub peut annuler le
+brouillon. En cas de vol de la clé, ne merger plus rien et examiner aussi les PR fermées et les anciennes têtes.
+
+Un refus porte ses constats dans `output.text` du check (dix au plus, 6 000 caractères) : texte de modèle **non
+vérifié**, neutralisé et caviardé (`findingsText`) ; jamais le résumé du modèle, sa réponse brute ni stderr.
+`failure` vient d'un verdict autre qu'`approve`, d'un binaire ou d'une lecture GitHub en panne pendant la publication.
+Elle se corrige par un commit, ou se relit sur le même SHA dans deux cas : le relecteur a changé
+(`FACTORY_REVIEW_REVISION`, posée par une PR mergée), ou un faux positif est établi et déclaré par une PR qui ajoute
+`{"pr": N, "head": SHA, "reason": "...", "evidence": "..."}` à `scripts/optio/review-rechecks.json`
+(chemin réservé, lu sur `main`, une revue par entrée ; une entrée ne se retire pas). Chaque verdict est un nouveau check, les anciens restent.
+Bornes : trois verdicts par SHA, trois essais par relecture, jamais de relecture d'un `success`, jamais de `success`
+sans verdict `approve`. File : trois revues par passage, la tête qui attend depuis le plus longtemps d'abord. CronJob en panne : aucun check, donc toutes les PR bloquées une fois
+le ruleset appliqué ; retour arrière : `suspended = ["kube-ops"]` (homelab-infra `terraform/github`), apply, corriger, retirer. Les PR de forks ne sont pas relues. La clé de l'App et la clé Agentgateway
+restent dans ce namespace (Secret `factory-review-gate-app` : `app-id`, `private-key.pem`).
+
+État au 07/12 : CronJob actif et ruleset 28969374 appliqué sur kube-ops (checks requis, contournement :
+rôle admin en mode `pull_request`). Réactivation depuis zéro : Secret, `suspend: false`, un check observé,
+puis le ruleset ; jamais l'inverse (il bloquerait toutes les PR). Arrêt : désactiver le ruleset, puis
+`suspend: true`.
+
+Depuis agent-harness#220, le reviewer `text/strong` appelle le modèle sans raisonnement étendu : avec
+raisonnement, des revues remplissaient la sortie sans verdict (`reviewer_failed`). Retour arrière de cette
+image : digest `sha256:5d16145f7b17aec481535f7f934a06b230044da49250866e9094e16041e30fde` (agent-harness
+`8f951d5`), dans `gate-cronjob.yaml`, ce document et `tests/harness/optio-review-manifests-test.sh`.

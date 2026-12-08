@@ -14,16 +14,16 @@ RHDH `2.1.0`, Backstage `1.54.9`). Sources officielles : RHDH 2.1 `con-mcp-serve
 
 | Identite | Source | Portee | Revocation |
 |---|---|---|---|
-| Technique `agent-headless` | jeton statique `backend.auth.externalAccess` (Secret `rhdh-poc-mcp-token`, genere dans le cluster) | plugins de `accessRestrictions` : `catalog`, `mcp-actions`, `search`, `software-catalog-mcp-extras`, `techdocs`, `techdocs-mcp-extras` | rotation du Secret (nouveau nom) : l'ancien jeton est refuse |
+| Technique `agent-headless` | jeton statique `backend.auth.externalAccess` (Secret `rhdh-poc-mcp-token`, genere dans le cluster) | plugins de `accessRestrictions` : `mcp-actions`, `search`, `software-catalog-mcp-extras`, `techdocs`, `techdocs-mcp-extras` | rotation du Secret (nouveau nom) : l'ancien jeton est refuse |
 | Humaine deleguee | session OIDC Authentik (`signInPage: oidc`), resolver `emailLocalPartMatchingUserEntityName` | aucune restriction de plugin ni de role aujourd'hui | retrait du groupe Authentik, ou rotation de `AUTH_SESSION_SECRET` (toutes les sessions) |
-| Anonyme | ni session, ni jeton | lecture presumee (H3), ecriture refusee | sans objet |
+| Anonyme | ni session, ni jeton | aucun accès au GET catalogue testé (401) | sans objet |
 
 L'identite technique n'est pas un utilisateur delegue : RHDH 2.1 resout un jeton statique en sujet de service
 (`subject: agent-headless`), sans entite `user:` ni groupes. Un agent qui partage le jeton partage l'identite de service, pas celle de son porteur.
 
 ## 2. Etat effectif lisible dans Git
 
-- `backend.auth.externalAccess[0]` : `type: static`, `subject: agent-headless`, jeton `${MCP_TOKEN}`, `accessRestrictions` sur 6 plugins.
+- `backend.auth.externalAccess[0]` : `type: static`, `subject: agent-headless`, jeton `${MCP_TOKEN}`, `accessRestrictions` sur 5 plugins, sans `catalog`.
 - `backend.actions.filter.include` : `[{attributes: {readOnly: true}}]` ; `backend.actions.pluginSources` : `catalog`, `techdocs`, `search`, `software-catalog-mcp-extras`, `techdocs-mcp-extras`.
 - `catalog.rules` : `allow` de 10 types d'entites. Regle de visibilite par type, pas par identite.
 - **Aucun bloc `permission` dans le `appConfig` de Git** : le cadre de permissions n'est pas configure. Le Deployment rendu ne definit pas `PERMISSION_ENABLED`, variable lue par l'app-config par defaut de l'image (`permission.enabled: ${PERMISSION_ENABLED}`).
@@ -36,7 +36,7 @@ L'identite technique n'est pas un utilisateur delegue : RHDH 2.1 resout un jeton
 |---|---|---|---|---|
 | `human-admin` | humain | groupe Authentik a nommer (PLT-720) | `catalog.entity.read`, `catalog.entity.create`, `catalog.entity.delete`, `scaffolder.action.execute`, `policy.entity.read`, `policy.entity.update` | aucune : le cadre n'est pas actif |
 | `human-authorized` | humain | groupe Authentik | `catalog.entity.read` | aucune : idem |
-| `worker` | technique | `service:agent-headless` (jeton statique) | `catalog.entity.read` | plugins de `accessRestrictions`, filtre lecture seule |
+| `worker` | technique | `service:agent-headless` (jeton statique) | aucun rôle RBAC applicable au principal `service` | `accessRestrictions` borne les plugins ; `catalog` en est exclu, son API REST est refusée |
 | `reviewer` | humain | groupe Authentik | `catalog.entity.read` | aucune : idem |
 | `sre` | humain | groupe Authentik | `catalog.entity.read` | aucune : aucun cluster ni instance Argo declares |
 | `qm` | humain | groupe Authentik | `catalog.entity.read` | aucune : aucun plugin metriques declare |
@@ -47,9 +47,12 @@ cluster ni instance). Une matrice qui leur accorde autre chose que la lecture se
 ## 4. Restriction par plugin n'est pas une permission effective
 
 - `accessRestrictions` limite les **plugins** atteignables par le jeton. Dans un plugin atteint, rien ne distingue l'identite technique d'un humain.
-- Le cadre de permissions de Backstage est optionnel ; sans lui, la politique par defaut est allow-all. Aucune regle par role n'existe donc dans le depot, et toute regle future doit employer l'identifiant exact de RHDH 2.1 (`use` par fonction) : un identifiant inconnu est ignore silencieusement et l'acces disparait sans erreur.
+- Le jeton n'atteint pas le plugin `catalog` : REST et `/.backstage/actions/` du catalogue repondent 403. Le catalogue se lit par `software-catalog-mcp-extras`. Les outils `catalog:*` ne sont plus servis au jeton.
+- `permissionAttribute` est ecarte : Backstage `backend-defaults` 0.17.8 refuse qu'un plugin ainsi restreint recoive une delegation de `mcp-actions` (`restricted and cannot be delegated`).
+- Dans la meme version, `backend.actions.filter` s'applique aussi a l'invocation directe. Observe le 07/12 avec le jeton et une entree vide : `catalog:register-entity`, `unregister-entity` et `refresh-catalog-entity` repondent 404.
+- Le cadre de permissions de Backstage est optionnel ; sans lui, la politique par defaut est allow-all. Les tests isolés confirment les permissions catalogue `catalog.entity.read` avec l'action `read` et `catalog.location.create` avec l'action `create` pour l'image épinglée. Les autres permissions doivent être vérifiées sur cette version avant usage.
 - Les seules barrieres effectives today sont le filtre `readOnly: true` du plugin `mcp-actions` (qui ne couvre ni l'API REST du catalogue ni les outils MCP) et `catalog.rules` (qui ne couvre pas l'identite).
-- Le MCP n'echappe pas au cadre : RHDH 2.1 verifie chaque outil avec le `PermissionEvaluator` (`catalog.entity.read`, `catalog.entity.create`, `catalog.entity.delete`, `scaffolder.action.execute`) et renvoie `Unauthorized` sur `DENY`. Cadre desactive : aucune verification de role, la liste de plugins reste la seule barriere.
+- Le MCP peut demander une décision au `PermissionEvaluator`, mais le sujet statique testé est un principal `service` que le RBAC intégré ne sait pas lier à un rôle. Le cadre actif avec cette identité ne prouve donc aucune restriction effective ; voir la qualification RUNTIME de PLT-731 ci-dessous.
 
 ## 5. Regles declaratives ou en base
 
@@ -57,9 +60,11 @@ cluster ni instance). Une matrice qui leur accorde autre chose que la lecture se
 - Les roles geres par l'UI RBAC sont persistes dans la base du deploiement : copie d'etat hors Git, hors de la maine de l'operateur.
 - **Decision de ce lot : declaratif.** Les roles du portail sont des fichiers dans Git ; la base ne doit pas etre la source de verite. La persistance exacte en base et le schema des politiques conditionnelles seront confirmes sur la 2.1.0 au lot d'activation.
 
-## 6. Exemple de configuration inerte
+## 6. Ancien exemple du modèle synthétique PLT-723
 
-Jamais applique par ce lot : ce fragment vit dans les fixtures, hors chemins surveilles par Argo.
+Ce fragment historique n'est jamais appliqué et ne doit pas servir de configuration d'activation : il
+décrit le modèle synthétique PLT-723, pas les actions RBAC validées par l'image RHDH 2.1. Le pilote
+PLT-731 emploie les actions runtime testées (`read` et `create`) dans sa fixture séparée.
 
 ```yaml
 # app-config cible (inert)
@@ -104,8 +109,11 @@ du backend RHDH, ni la résolution des groupes OIDC/Authentik, ni l'autorisation
 | Cas du modèle | Config | Identité synthétique | Surface / opération simulée | Décision calculée |
 |---|---|---|---|---|
 | `current-worker-mcp-read` | actuel | technique `agent-headless` | outil `fetch-catalog-entities` | allow |
-| `current-worker-catalog-write` | actuel | technique `agent-headless` | API catalogue, ecriture `Component` | allow (H1) |
-| `current-worker-mcp-register` | actuel | technique `agent-headless` | outil `catalog-register-tool` | allow (H1) |
+| `current-worker-catalog-write` | actuel | technique `agent-headless` | API catalogue, ecriture | deny `plugin_not_in_access_restrictions` |
+| `current-worker-catalog-update` | actuel | technique `agent-headless` | API catalogue, mise a jour | deny `plugin_not_in_access_restrictions` |
+| `current-worker-catalog-delete` | actuel | technique `agent-headless` | API catalogue, suppression | deny `plugin_not_in_access_restrictions` |
+| `current-worker-catalog-action-delete` | actuel | technique `agent-headless` | action `catalog`, suppression | deny `plugin_not_in_access_restrictions` |
+| `current-worker-mcp-register` | actuel | technique `agent-headless` | action `software-catalog-mcp-extras`, ecriture | deny `action_not_exposed_by_filter` |
 | `current-worker-action-write` | actuel | technique `agent-headless` | action `mcp-actions`, ecriture | deny `action_not_exposed_by_filter` |
 | `current-worker-plugin-outside` | actuel | technique `agent-headless` | plugin `scaffolder` | deny `plugin_not_in_access_restrictions` |
 | `current-human-catalog-write` | actuel | humain signe | API catalogue, ecriture `Component` | allow (H2) |
@@ -122,9 +130,9 @@ du backend RHDH, ni la résolution des groupes OIDC/Authentik, ni l'autorisation
 | `target-scope-missing-read` | cible | humain sans scope `openid` | API catalogue, lecture | deny `scope_openid_missing` |
 | `target-qm-write` | cible | `qm` | API catalogue, ecriture `Component` | deny `permission_denied_by_policy` |
 
-Mutations (preuve que chaque regle porte la decision) : `M1-filter-write-exposed` et `M2-filter-absent` ouvrent l'action d'ecriture ; `M3-plugin-allowed` ouvre `scaffolder` au jeton ; `M4-framework-off` et `M5-framework-off-worker` desactivent le cadre et rendent l'ecriture possible ; `M6-catalog-kind-removed` retire `Component` de `catalog.rules` et bloque l'ecriture. Le contrat echoue si une mutation n'inverse plus la decision attendue.
+Mutations (preuve que chaque regle porte la decision) : `M1-filter-write-exposed` et `M2-filter-absent` ouvrent l'action d'ecriture ; `M3-plugin-allowed` ouvre `scaffolder` au jeton ; `M4-framework-off` et `M5-framework-off-worker` desactivent le cadre et rendent l'ecriture possible ; `M6-catalog-kind-removed` retire `Component` de `catalog.rules` et bloque l'ecriture humaine ; `M7-catalog-reopened` rend `catalog` au jeton et rouvre la suppression. Le contrat echoue si une mutation n'inverse plus la decision attendue.
 
-Hypotheses a mesurer au runtime : **H1** le jeton technique ecrit dans le catalogue (aucun cadre configure, politique allow-all) ; **H2** tout humain signe dans Authentik ecrit dans le catalogue (aucun modele de roles) ; **H3** la lecture anonyme du catalogue est possible.
+Hypotheses a mesurer au runtime : **H1** (close le 07/12, PLT-731) le jeton technique ecrivait dans le catalogue par REST ; **H2** tout humain signe dans Authentik ecrit dans le catalogue (aucun modele de roles). **H3** la lecture anonyme etait une prediction du modele PLT-723, desormais contredite par le smoke RHDH observe le 06/12 (`GET /api/catalog/entities?limit=1` retourne 401). Cette preuve vaut pour cet endpoint et ce smoke uniquement.
 
 ## 8. Migration et retour arriere
 
@@ -134,7 +142,7 @@ Hypotheses a mesurer au runtime : **H1** le jeton technique ecrit dans le catalo
 
 ## 9. Ce qui n'est pas prouve et criteres d'activation
 
-**NOT_TESTED** (aucun acces cluster dans ce lot) : resolution d'identite effective, autorisations reelles par role, acceptation du jeton par le serveur MCP, portee de la lecture anonyme, revocation effective d'une session ou d'un jeton, persistance des politiques RBAC en base. Les hypotheses H1, H2 et H3 sont des predictions du modele, pas des faits.
+**NOT_TESTED** dans le lot PLT-723 : resolution d'identite effective, autorisations reelles par role, acceptation du jeton par le serveur MCP, revocation effective d'une session ou d'un jeton, persistance des politiques RBAC en base. Au moment de PLT-723, les hypotheses H1 et H2 etaient des predictions du modele, pas des faits. La prediction H3 est contredite sur le chemin teste par le smoke RUNTIME ci-dessous.
 
 Criteres d'activation (lot distinct, apres decision operateur) : noms de groupes Authentik fournis par PLT-720 ; schema des politiques conditionnelles valide sur la 2.1.0 ; forme exacte du sujet de service pour le role `worker` ; mesures runtime des hypotheses H1, H2 et H3 ; preuve qu'un humain signe conserve son acces en cible et apres retour arriere.
 
@@ -163,3 +171,68 @@ il n'en prouve ni la resolution, ni l'attribution de groupe ou de role, ni l'acc
 sur la configuration active, le revert ne requiert ni mutation Authentik, ni changement de RBAC live, ni
 migration de base. Une future activation devra avoir son propre diff, sa sauvegarde du fichier de politique
 precedent et un retour arriere teste avant toute modification active.
+
+## 11. Pilote admin RHDH 2.1 (PLT-731)
+
+Etat : **STATIC PASS; consulter la PR #2398 pour l'état CI du head courant**, pilote **inactif**. La configuration de préparation est dans
+`tests/fixtures/rhdh-access/rbac-pilot-values.yaml` et `rbac-pilot-configmap.yaml`; le Kustomize actif ne
+les référence pas. Le backend RBAC et permission sont préinstallés dans l'image RHDH 2.1 ; le frontend
+est épinglé dans le fragment au digest vérifié `oci://quay.io/rhdh/backstage-community-plugin-rbac@sha256:491b1a30c1825d76a8b23fb84ec819c699ec184c64d0d30e6bbbf710d5d469b3`.
+Le framework et le frontend restent désactivés dans le fragment. Le
+pilote admin utilise l'identité humaine canonique `user:default/smadjapaul`; l'accès à l'application
+reste borné par le groupe Authentik existant `authentik-admins`. La politique préparée donne
+`catalog.entity.read`/`read` au rôle admin, au groupe existant `family` et au groupe proposé `rhdh-sre`.
+Le principal technique `service:agent-headless` n'est pas lié à un rôle car le RBAC intégré rejette les
+liaisons `service:`. Aucun droit d'écriture ou de suppression n'est accordé aux rôles de personnes.
+
+Le choix minimal des groupes humains est donc : `authentik-admins` existant pour borner l'admission
+admin, `family` existant pour la famille et `rhdh-sre` comme unique groupe Authentik complémentaire
+proposé. `dev` et `Kubectl Users` ne sont pas réutilisés, leurs membres et périmètres n'étant pas
+qualifiés pour SRE. Les agents techniques n'ont pas besoin de groupe Authentik s'ils restent des
+principaux `service`; toutefois, RHDH RBAC 2.3.6 n'accepte pas ce type de principal et le jeton statique
+contourne le refus d'écriture testé. Il faut une voie d'identité agent compatible avec le framework
+avant de leur promettre l'accès lecture seule. Les règles `family`/`rhdh-sre` restent inertes tant que
+le provisioning ne fournit pas les entités `Group`/`User` et appartenances attendues. Kubernetes et
+Argo CD restent sans clusters/instances déclarés.
+
+Qualification runtime en lecture seule du 06/12/2026 (cluster homelab, identité `agent-operator`) :
+
+| Capacité | Etat et preuve |
+|---|---|
+| Argo CD / workloads | `app-rhdh-poc` Synced/Healthy sur `e4b9562ba023d0ac65a6e72a69fbd71be84ac815`; workloads 2/2 prêts. |
+| Catalogue / TechDocs / MCP | dernier smoke du 03/12/2026 : `SMOKE=PASS`, catalogue Atlas et facettes présents, TechDocs Atlas HTTP 200, lecture MCP des décisions et TechDocs réussie. |
+| Refus sans identité | MCP anonyme `401`; GET direct catalogue sans jeton `401`; agent Scaffolder `403`. |
+| Charge mémoire | RHDH 484 MiB + PostgreSQL 389 MiB = 873 MiB, sous 2 GiB. |
+| Plugins / vues | OIDC, Kubernetes, Argo CD, MCP et Scorecards déclarés. Le chargement individuel n'est pas prouvé par les logs consultés; Kubernetes/Argo CD ont des listes clusters/instances vides. Search et Scorecards restent non testés. |
+| Observabilité | 4 ressources orphelines signalées par Argo; le Job smoke terminé apparaît not-ready dans Grafana malgré son succès. |
+
+Test d'intégration isolé RHDH 2.1 (image épinglée, SQLite jetable, jetons de test sans secret de production,
+06/12/2026) : le backend RBAC démarre et parse le CSV, mais rejette `g, service:default/agent-headless, ...`
+(`Unsupported kind service`). L'identité statique reste un credential `service` même si `subject` est
+un `user:`. GET catalogue : anonyme `401`, agent et principal non lié `200`. POST
+`/api/catalog/locations` : anonyme `401`, agent `201`; une règle explicite `catalog.location.create`
+`create`/deny pour son rôle ne bloque pas le credential de service. `/api/permission/authorize` répond
+`403` pour ce credential. **Conclusion RUNTIME : FAIL** pour le cloisonnement de l'agent technique ; ne
+pas activer le RBAC avec le sujet MCP actuel. Le flux MCP n'a pas été exercé dans ce conteneur isolé.
+Avec un vrai token utilisateur émis par le fournisseur guest de test isolé, un utilisateur lié au rôle
+lit le catalogue (`200`), voit la création de location refusée (`403`) et obtient `DENY` sur
+`catalog.location.create`. Un utilisateur sans rôle reçoit aussi `DENY` en lecture (la liste répond
+`200` vide), `403` sur création; l'anonyme reçoit `401` en lecture et en écriture. **Conclusion
+RUNTIME : PASS** pour l'évaluation RBAC des vrais principaux `user`; ce test ne prouve pas l'OIDC
+Authentik. Le mapping `family` Authentik → catalogue, l'identité OIDC admin et les permissions MCP
+restent `NOT_TESTED`.
+
+Activation (geste propriétaire, après revue de cette PR) : vérifier que l'identité de la session OIDC est
+bien `user:default/smadjapaul` et que cette connexion reste limitée à `authentik-admins`; puis faire une PR
+distincte qui branche le ConfigMap et le volume, active le plugin et `permission.enabled`, sans modifier
+Authentik, Kubernetes, Argo CD ni les secrets. Ne pas présenter cette PR de préparation comme activable :
+le principal agent actuel échoue déjà au test de refus REST. Avant activation, obtenir une identité agent
+compatible et prouver avec des credentials utilisateur réels : lecture autorisée, écriture/suppression
+refusées, anonyme et compte sans rôle refusés, puis révocation après réauthentification. Aucun de ces
+résultats n'est revendiqué pour une identité humaine Authentik.
+
+Retrait de `catalog` du jeton agent (07/12/2026, PLT-731) : STATIC. Preuve attendue apres sync : `SMOKE=PASS`, avec S01, S02, S05 a S07 (lecture catalogue et TechDocs par MCP) et S11 a S13 (403). Le FAIL RUNTIME du 06/12 ci-dessus porte sur le jeton avec `catalog`.
+
+Rollback : revert de la PR d'activation pour remettre le plugin et `permission.enabled` à `false`, puis
+confirmer Argo Synced/Healthy et répéter le smoke de lecture. Cette PR de préparation seule ne touche pas
+la configuration active et ne requiert aucun rollback runtime.

@@ -14,6 +14,9 @@ grep -F 'version: 1.12.1' "$longhorn/kustomization.yaml" >/dev/null
 grep -Fx '  backupTarget: s3://homelab-backup-longhorn@auto/' "$values" >/dev/null
 grep -Fx '  backupTargetCredentialSecret: longhorn-r2-credentials' "$values" >/dev/null
 grep -F 'allowRecurringJobWhileVolumeDetached: false' "$values" >/dev/null
+# PLT-264: R2 class A operations and rebuildable temporary files.
+grep -Fx '  pollInterval: 86400' "$values" >/dev/null
+grep -Fx '        backup.velero.io/backup-volumes-excludes: tmp' "$repo_root/k8s/optional/fleet/fleet.yaml" >/dev/null
 grep -F 'key: R2_LONGHORN_WRITER_ACCESS_KEY_ID' "$credentials" >/dev/null
 grep -F 'key: R2_LONGHORN_WRITER_SECRET_ACCESS_KEY' "$credentials" >/dev/null
 if rg -n 'AWS_ACCESS_KEY_ID: [A-Za-z0-9+/=]{16,}|AWS_SECRET_ACCESS_KEY: [A-Za-z0-9+/=]{16,}' "$credentials" >/dev/null; then

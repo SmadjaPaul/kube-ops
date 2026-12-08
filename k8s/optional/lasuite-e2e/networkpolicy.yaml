@@ -8,12 +8,23 @@ spec:
   endpointSelector: {}
   enableDefaultDeny: {ingress: true, egress: true}
   ingress:
+    # Cilium Gateway API : le trafic de Gateway/internal arrive avec l'identite `ingress`
+    # (comme la base lasuite). Sans cette regle, aucune route E2E ne repond.
+    - fromEntities: [ingress]
+      toPorts:
+        - ports:
+            - {port: "8000", protocol: TCP}
+            - {port: "8080", protocol: TCP}
+            - {port: "3002", protocol: TCP}
+            - {port: "8083", protocol: TCP}
+            - {port: "9980", protocol: TCP}
     - fromEndpoints:
         - matchLabels: {k8s:io.kubernetes.pod.namespace: gateway}
       toPorts:
         - ports:
             - {port: "8000", protocol: TCP}
             - {port: "8080", protocol: TCP}
+            - {port: "8083", protocol: TCP}
             - {port: "3002", protocol: TCP}
             - {port: "9980", protocol: TCP}
     - fromEndpoints:
@@ -43,8 +54,17 @@ spec:
         - cidr: 10.0.20.192/32
       toPorts:
         - ports: [{port: "443", protocol: TCP}]
+    # OIDC : jeton, userinfo et JWKS par le nom public de l'issuer (comme la production).
     - toFQDNs:
-        - matchPattern: "*.r2.cloudflarestorage.com"
+        - matchName: auth.smadja.dev
+      toPorts:
+        - ports: [{port: "443", protocol: TCP}]
+    # R2 juridiction eu : `*` ne traverse pas les points dans Cilium.
+    - toFQDNs:
+        - matchPattern: "*.eu.r2.cloudflarestorage.com"
+        - matchPattern: "lasuite-e2e-docs-media.*.eu.r2.cloudflarestorage.com"
+        - matchPattern: "lasuite-e2e-drive-media.*.eu.r2.cloudflarestorage.com"
+        - matchPattern: "lasuite-e2e-cnpg-backup.*.eu.r2.cloudflarestorage.com"
       toPorts:
         - ports: [{port: "443", protocol: TCP}]
     - toEntities: [kube-apiserver]

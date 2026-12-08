@@ -3,6 +3,9 @@ kind: Namespace
 metadata:
   name: whoami
   labels:
+    # PLT-760 : sans ce label, la CCNP allow-egress-unisolated (oracle-a1/baseline) rouvre tout
+    # l'egress malgre le default-deny (les politiques s'additionnent). whoami n'a besoin d'aucun egress.
+    platform.smadja.dev/egress-isolated: "true"
     pod-security.kubernetes.io/enforce: restricted
     pod-security.kubernetes.io/audit: restricted
     pod-security.kubernetes.io/warn: restricted

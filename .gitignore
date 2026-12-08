@@ -36,8 +36,9 @@ override.tf.json
 *.crt
 
 node_modules/
+# Generated test results, never committed (PLT-782).
+test-results/
 package-lock.json
-!images/openclaw-personal/package-lock.json
 validation_errors.json
 k8s/argocd/charts/
 k8s/.env
@@ -69,3 +70,6 @@ opencode.json
 
 # Optio task token: written by the pod in the working copy, never committed (PLT-658).
 .optio-run-token
+
+# Dated cluster snapshot (scripts/cluster-reality.sh), never committed (PLT-782).
+docs/state/cluster-reality.md

@@ -1,0 +1,35 @@
+{
+  "linear": {
+    "data": {
+      "issues": {
+        "nodes": [
+          { "identifier": "PLT-700", "title": "Ticket assigné", "description": "Dépôt: kube-ops\n\nTexte du ticket.", "state": { "type": "backlog", "name": "Backlog" }, "labels": { "nodes": [{ "name": "wip:optio" }] }, "assignee": { "id": "u1", "name": "Paul" } },
+          { "identifier": "PLT-701", "title": "Ticket bloqué", "description": "Dépôt: agent-harness\n", "state": { "type": "backlog" }, "labels": { "nodes": [{ "name": "wip:optio" }] }, "inverseRelations": { "nodes": [{ "type": "blocks", "issue": { "identifier": "PLT-800", "state": { "type": "started" } } }] } },
+          { "identifier": "PLT-702", "title": "Ticket sans étiquette d'intake", "description": "Dépôt: website\n", "state": { "type": "backlog" }, "labels": { "nodes": [] } },
+          { "identifier": "PLT-703", "title": "Ticket sans dépôt", "description": "Aucune ligne de dépôt.\n", "state": { "type": "unstarted" }, "labels": { "nodes": [{ "name": "wip:optio" }] } },
+          { "id": "PLT-704", "title": "Ticket admissible", "description": "Dépôt: kube-ops\n", "status": { "type": "unstarted" }, "labels": { "nodes": [{ "name": "wip:optio" }] } },
+          { "identifier": "PLT-800", "title": "Ticket bloquant", "description": "Dépôt: kube-ops\n", "state": { "type": "started" }, "labels": { "nodes": [] } }
+        ],
+        "pageInfo": { "hasNextPage": false, "endCursor": "cur1" }
+      }
+    }
+  },
+  "selection": {
+    "create_tasks": [{ "identifier": "PLT-704", "name": "[PLT-704] Ticket admissible", "repo": "kube-ops" }, { "identifier": "PLT-704" }],
+    "create_reviews": [], "create_fixes": [],
+    "skipped": [{ "id": "PLT-700", "reason": "assigné" }, { "id": "PLT-701", "reason": "bloqué par un ticket non terminé : PLT-800" }, { "id": "PLT-703", "reason": "description sans ligne Dépôt reconnue", "rule": "dépôt absent", "motif": "" }]
+  },
+  "expected": {
+    "lecture.tickets": 6, "lecture.uniques": 6,
+    "par_etat": { "backlog": 3, "started": 1, "unstarted": 2 },
+    "intake.dans_perimetre": 5, "intake.avec_wip_optio": 4, "intake.assignes": 1, "intake.non_assignes": 4,
+    "intake.bloques": 1, "intake.par_bloqueur": { "PLT-800": 1 },
+    "intake.par_depot": { "agent-harness": 1, "kube-ops": 2, "website": 1 }, "intake.sans_depot": 1,
+    "intake.par_label": { "wip:optio": 4 },
+    "exclusions.refuses": 3, "exclusions.inconnus": 0, "exclusions.admissibles": null, "exclusions.chevauchements_actions": ["PLT-704"],
+    "exclusions.motifs": [{ "motif": "assigné", "regle": null, "count": 1, "tickets": ["PLT-700"] }, { "motif": "bloqué par un ticket non terminé", "regle": null, "count": 1, "tickets": ["PLT-701"] }, { "motif": "dépôt absent", "regle": "dépôt absent", "count": 1, "tickets": ["PLT-703"] }],
+    "selection.retenus": 2,
+    "couverture.complete": true,
+    "alertes": ["dispositions_contradictoires", "actions_chevauchees"]
+  }
+}

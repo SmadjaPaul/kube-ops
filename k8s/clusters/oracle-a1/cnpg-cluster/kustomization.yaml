@@ -1,11 +1,7 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: databases
+# Retrait de pg-shared (PLT-760, 07/12/2026). Le namespace reste : une Application Argo CD
+# vide n'est pas synchronisee, donc rien ne serait supprime.
 resources:
   - namespace.yaml
-  - external-secrets.yaml
-  - objectstore.yaml
-  - cluster.yaml
-  - scheduledbackup.yaml
-  - databases.yaml
-  # PLT-408 drill imports (backup_drill, base backup, fingerprint) removed after the proof (22/11).

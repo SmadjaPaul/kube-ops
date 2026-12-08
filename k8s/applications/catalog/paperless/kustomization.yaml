@@ -8,4 +8,6 @@ resources:
   - database-r2-initial-backup.yaml
   - runtime.yaml
   - app.yaml
+  - mcp.yaml
+  - networkpolicy.yaml
   - restic-backup

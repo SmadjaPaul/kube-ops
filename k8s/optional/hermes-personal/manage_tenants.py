@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Fail-closed GitOps tenant registry; no PII or credentials in the repository.
 
-Staged only: operator approval, per-tenant Authentik app binding and Doppler key
-are required before the generated ApplicationSet is admitted to Argo CD.
+Staged only: operator approval, per-tenant Authentik application binding and a
+tenant-specific Agentgateway key exposed through External Secrets are required
+before the generated ApplicationSet is admitted to Argo CD.
 """
 import argparse
 import json
@@ -13,12 +14,17 @@ ROOT = Path(__file__).resolve().parent
 REGISTRY = ROOT / "tenants.json"
 TEMPLATE = ROOT / "applicationset.template.json"
 GENERATED = ROOT.parents[1] / "bootstrap" / "argocd-root" / "hermes-personal-tenants-applicationset.yaml"
+AGENTGATEWAY_CONFIG = ROOT.parents[2] / "k8s" / "applications" / "platform" / "agentgateway" / "resources.yaml"
 ID = re.compile(r"^t-[a-z0-9]{4,18}$")
 MAX_TENANTS = 30
+DEFAULT_DAILY_TOKEN_BUDGET = 5_000_000
+MAX_DAILY_TOKEN_BUDGET = 1_000_000_000
 
 
-def secret_key(tenant_id: str) -> str:
-    return "APP_HERMES_" + tenant_id.upper().replace("-", "_") + "_LLM_KEY"
+def validate_budget(value):
+    if type(value) is not int or not 1 <= value <= MAX_DAILY_TOKEN_BUDGET:
+        raise ValueError(f"Daily token budget must be an integer from 1 to {MAX_DAILY_TOKEN_BUDGET}")
+    return value
 
 
 def load_registry():
@@ -27,13 +33,14 @@ def load_registry():
         raise ValueError("Tenant list must contain 0 to 30 entries")
     seen = set()
     for row in rows:
-        if not isinstance(row, dict) or set(row) != {"id", "secret_key"}:
-            raise ValueError("Each tenant requires only id and secret_key; never store PII")
+        if not isinstance(row, dict) or set(row) != {"id", "dailyTokenBudget"}:
+            raise ValueError("Each tenant requires only an opaque id and dailyTokenBudget; never store PII or credentials")
         tenant_id = row["id"]
         if not isinstance(tenant_id, str) or not ID.fullmatch(tenant_id):
             raise ValueError("Tenant id must match t-[a-z0-9]{4,18}")
-        if tenant_id in seen or row["secret_key"] != secret_key(tenant_id):
-            raise ValueError("Duplicate tenant or incorrect secret reference")
+        validate_budget(row["dailyTokenBudget"])
+        if tenant_id in seen:
+            raise ValueError("Duplicate tenant")
         seen.add(tenant_id)
     if [r["id"] for r in rows] != sorted(seen):
         raise ValueError("Registry must be deterministically sorted")
@@ -42,8 +49,36 @@ def load_registry():
 
 def rendered(rows):
     document = json.loads(TEMPLATE.read_text())
-    document["spec"]["generators"][0]["list"]["elements"] = rows
+    elements = []
+    for row in rows:
+        tenant_suffix = row["id"].upper().replace("-", "")
+        elements.append({
+            **row,
+            "agentgatewaySecretName": f"llm-hermes-{row['id']}",
+            "agentgatewaySecretProperty": f"HERMES_PERSONAL_{tenant_suffix}_AGENTGATEWAY_KEY",
+        })
+    document["spec"]["generators"][0]["list"]["elements"] = elements
     return json.dumps(document, ensure_ascii=False, indent=2) + "\n"
+
+
+def agentgateway_budgets_consistent(rows, source=None):
+    text = AGENTGATEWAY_CONFIG.read_text() if source is None else source
+    updated = text
+    for row in rows:
+        budget_name = f"hermes-personal-{row['id']}-daily-tokens"
+        pattern = re.compile(
+            rf"(?P<prefix>name:\s*{re.escape(budget_name)}\s*\n\s+limit:\s*\n\s+unit:\s*Tokens\s*\n\s+amount:\s*)\d+",
+            re.MULTILINE,
+        )
+        updated, count = pattern.subn(lambda match: match.group("prefix") + str(row["dailyTokenBudget"]), updated)
+        if count != 1:
+            raise ValueError(f"Expected exactly one Agentgateway token budget for {row['id']}; found {count}")
+    return updated
+
+
+def write_generated(rows):
+    GENERATED.write_text(rendered(rows))
+    AGENTGATEWAY_CONFIG.write_text(agentgateway_budgets_consistent(rows))
 
 
 def main():
@@ -51,6 +86,10 @@ def main():
     sub = parser.add_subparsers(dest="cmd", required=True)
     enroll = sub.add_parser("enroll", help="Stage a reviewed tenant; never accepts credentials")
     enroll.add_argument("tenant_id")
+    enroll.add_argument("--daily-token-budget", type=int, default=DEFAULT_DAILY_TOKEN_BUDGET)
+    budget = sub.add_parser("budget", help="Set a tenant's blocking rolling-24h token cap")
+    budget.add_argument("tenant_id")
+    budget.add_argument("daily_token_budget", type=int)
     sub.add_parser("validate")
     args = parser.parse_args()
     rows = load_registry()
@@ -61,16 +100,45 @@ def main():
             parser.error("Tenant already registered")
         if len(rows) >= MAX_TENANTS:
             parser.error("30 tenant cap reached")
-        rows.append({"id": args.tenant_id, "secret_key": secret_key(args.tenant_id)})
+        try:
+            validate_budget(args.daily_token_budget)
+        except ValueError as error:
+            parser.error(str(error))
+        rows.append({"id": args.tenant_id, "dailyTokenBudget": args.daily_token_budget})
         rows.sort(key=lambda r: r["id"])
+    elif args.cmd == "budget":
+        if args.tenant_id not in {r["id"] for r in rows}:
+            parser.error("Tenant is not registered")
+        try:
+            validate_budget(args.daily_token_budget)
+        except ValueError as error:
+            parser.error(str(error))
+        for row in rows:
+            if row["id"] == args.tenant_id:
+                row["dailyTokenBudget"] = args.daily_token_budget
+                break
+    if args.cmd in {"enroll", "budget"}:
+        try:
+            agentgateway_budgets_consistent(rows)
+        except ValueError as error:
+            parser.error(str(error))
         REGISTRY.write_text(json.dumps(rows, indent=2) + "\n")
     output = rendered(rows)
     if args.cmd == "validate":
         if not GENERATED.exists() or GENERATED.read_text() != output:
-            parser.error("hermes-personal-tenants-applicationset.yaml is stale; regenerate via enroll")
+            parser.error("hermes-personal-tenants-applicationset.yaml is stale; regenerate via enroll or budget")
+        try:
+            updated_config = agentgateway_budgets_consistent(rows)
+        except ValueError as error:
+            parser.error(str(error))
+        if updated_config != AGENTGATEWAY_CONFIG.read_text():
+            parser.error("Agentgateway tenant budgets are stale; regenerate via enroll or budget")
         print("Tenant registry and generated ApplicationSet are consistent")
+    elif args.cmd == "budget":
+        write_generated(rows)
+        print("Updated tenant token budget and generated Agentgateway configuration")
     else:
-        GENERATED.write_text(output)
+        write_generated(rows)
         print("Staged; obtain user approval, Authentik-only app binding and ESO before admission.")
 
 

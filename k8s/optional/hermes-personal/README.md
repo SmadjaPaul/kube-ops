@@ -1,16 +1,35 @@
-# Hermes Personal Agents — PLT-158 (staged, zero tenants)
+# Hermes Personal Agent — first tenant rollout
 
-**Active only as an empty foundation**: the root (k8s/bootstrap/argocd-root, PLT-394) imports the Hermès
-AppProject and ApplicationSet, but the registry has zero tenants, so no user
-agent, HTTPRoute, credential, or PVC is deployed.
+**First tenant staged**: the root (k8s/bootstrap/argocd-root, PLT-394) imports the Hermès AppProject and
+ApplicationSet. Opaque tenant `t-6e91c2a8` is prepared in Git; it becomes a running user agent only
+after the isolated Agentgateway key, Authentik policy and Argo reconciliation are verified.
+
+See the [canonical personal-agent contract](../../../website/docs/operations/hermes-personal-agent.md).
 
 This is an **unofficial community Helm chart** at fixed Git commit
 `e3b685d4d0288668a37216435742cd0a659ebc6c` in **direct deployment mode**.
 It is not an operator. Each generated Argo Application has one Helm release,
-one namespace, one single-writer Longhorn PVC, and a separate Doppler ESO
-reference. Official Hermes `v0.23.0` image is pinned to the observed Docker Hub
-multiarch index digest `sha256:adb7890916de63245523492be8f68f9d2095fecbec4e2a6dab7960381f0fc002`;
-verify this digest directly with the registry and platform admission before use.
+one namespace and one single-writer Longhorn PVC. The official Hermes `v0.23.6`
+image is pinned to the Docker Hub multiarch index digest
+`sha256:0baca7f8fc79c3cac0b06d3537e8d2e98b5ee1283f2d7d73a763d42cabfa579b`.
+Hermes calls only the private Agentgateway endpoint using a tenant-specific
+gateway key injected by External Secrets. On Hermes v0.23.6, the custom
+provider reads that key through `model.key_env` for the configured
+`model.base_url`; it does not need the ambient `OPENAI_BASE_URL` mechanism.
+That environment variable is only needed when pairing an implicit
+`OPENAI_API_KEY` with a custom endpoint. Hermes requests the stable capability
+`personal/default`; Agentgateway initially maps that alias to MiniMax-M4.
+Hermes pins `model.context_length` to 1,000,000 because the capability alias is
+not a provider model ID from which Hermes can infer M4's window. This matches
+MiniMax's advertised M4 context window; it is separate from the tenant's
+5,000,000-token daily gateway budget.
+Hermes has no automatic provider fallback, so an exhausted quota fails closed
+instead of switching to PAYG or sharing a Factory identity. PLT-739 already
+records a successful real `text/strongest` request on 2026-12-05 through the
+existing Token Plan key, with the shared quota window moving from 100% to 99%
+and no PAYG fallback. Exact billing attribution remains NOT_PROVEN. This is
+evidence for M4 entitlement and the existing route; the new Hermes to
+`personal/default` path still needs its own runtime request.
 
 ## Vision and onboarding
 
@@ -33,36 +52,62 @@ python3 k8s/optional/hermes-personal/manage_tenants.py enroll t-a1234
 python3 -m unittest discover -s k8s/optional/hermes-personal -p 'test_*.py'
 ```
 
+Each registry row carries a `dailyTokenBudget` (whole tokens, `1` to
+`1000000000`). Set it with:
+
+```sh
+python3 k8s/optional/hermes-personal/manage_tenants.py budget t-6e91c2a8 5000000
+```
+
+The command updates the registry, generated ApplicationSet and that tenant's
+Agentgateway `Tokens` budget together. The first tenant uses 5,000,000 tokens
+per rolling 24 hours; this is a per-key cap, not a reservation of upstream
+MiniMax capacity.
+
 It stores **opaque tenant identifiers only**, never names, e-mails, subjects,
-credentials or medical data. It re-renders an ApplicationSet as JSON (valid
-YAML). The present registry is **empty**. The final PLT-159 flow must automate
+credentials or medical data. The generated Agentgateway key is not stored in
+Git; it is copied through the `k8s-agentgateway` ClusterSecretStore to the
+tenant's Hermes runtime Secret. The dashboard/OIDC state and agent data live in
+the persistent tenant home. It re-renders an ApplicationSet as JSON (valid
+YAML). PLT-775 admits the first opaque tenant; broader onboarding still needs
+reviewed automation. The final PLT-159 flow must automate
 approved Authentik onboarding and a reviewed GitOps admission, without manual
 YAML authoring for new family members.
 
 ## Required gates before the FIRST tenant
 
-1. Confirm actual chart and official OCI image digests, image architecture and
-   runtime compatibility (the chart's published default tag 0.8.0 is stale).
-2. Enroll two **consenting** pilot identities with OIDC PKCE issuer/client
-   created in Authentik, explicitly restricted one-to-one.
-3. Provision a distinct Doppler key `APP_HERMES_T_XXXX_LLM_KEY` per tenant,
-   and prove ESO Ready. Do not reuse Factory credentials.
-4. Verify the exact Agentgateway OpenAI-compatible API path/model `factory/fast`
-   and per-tenant identities, quotas and no prompt logging of health data.
-5. Confirm Cilium labels/ports (9119), auth.smadja.dev egress, probes, init/migrations,
-   Webapp login/callback (including browser websockets), image pull and resources.
-6. The empty foundation is already active from the platform root; verify Argo
-   actually reconciled it, with healthy AppProject/ApplicationSet. No HTTPRoute
-   exists yet: test the first tenant via scoped admin port-forward.
-7. Only after negative A→B security tests, create **separate** authenticated
-   HTTPRoutes to each user's Webapp. No shared management dashboard.
-8. Restore one test PVC. Measure 2 and 5 active agents and estimate 20–30
-   tenant capacity on the single 64GiB node; do NOT deploy 30 on assumptions.
+1. Re-render the pinned chart and image; prove service port, probes, PVC, config,
+   and Cilium policy against v0.23.6.
+2. Create a public PKCE Authentik client/provider for the opaque tenant ID and
+   bind its application only to that user's dedicated group (plus explicit
+   breakglass admins). A family group is not sufficient.
+3. Use a second synthetic Authentik identity, outside that group, to prove the
+   OIDC application denies access before creating an internal HTTPRoute.
+4. Prove Hermes' custom OpenAI-compatible provider sends its tenant Agentgateway
+   key only to the configured gateway origin and uses `personal/default` with no
+   provider fallback. Reuse PLT-739's 2026-12-05 M4 request evidence; qualify
+   the distinct Hermes to `personal/default` path with a real request. Exact
+   billing attribution for the prior M4 request remains NOT_PROVEN.
+5. Confirm Cilium permits only DNS, Authentik and the existing Agentgateway
+   service; verify dashboard login, callback, WebSocket and API authentication.
+6. Verify Argo reconciles the tenant Application, Authentik provider and
+   application bindings; use a second synthetic identity to prove denial and
+   the tenant owner's identity to prove login. The route is internal-only, but
+   its existence alone is not evidence that the dashboard is authenticated.
+7. Restore one synthetic PVC. Measure resource use and recovery before storing
+   personal data; do NOT assume 20–30 tenants are qualified.
 
 ## Safe pilot settings
 
-- Cilium denies cross-tenant egress; only DNS, Agentgateway:4000 and
-  Authentik HTTPS are enabled for the initial synthetic pilot.
+- Cilium denies cross-tenant egress; only DNS, Authentik HTTPS and the existing
+  Agentgateway service are enabled for the initial pilot. The Hermes key has
+  its own model allowlist and configurable 5,000,000-token daily cap; upstream
+  subscription quota is shared and a per-key budget is not a reservation.
+- Authentik OIDC discovery resolves through the internal Gateway VIP
+  `10.0.20.192`; tenant policy therefore allows that VIP on TCP 443 and the
+  Authentik server endpoint on TCP 9000, alongside the exact discovery FQDN.
+  This supports the Gateway hairpin without granting general private-network
+  or world HTTPS egress.
 - No direct external Google, Matrix or wellness egress until PLT-160 with
   individual scoped credentials and separate audited allowances.
 - Local terminal/code execution/browser toolsets are disabled for the initial
@@ -78,26 +123,30 @@ Companion tickets: PLT-159 (provisioning/auth), PLT-160 (connectors), PLT-161
 ## Runtime correction: dashboard is not the messaging gateway
 
 The pinned community chart defaults to `args: [gateway, run]` while the
-official Hermes v0.23.0 browser UI is launched via:
+official Hermes v0.23.6 browser UI is launched via:
 `hermes dashboard --host 0.0.0.0 --port 9119 --no-open`.
 
 The tenant Helm values override `args` explicitly, expose Service port
 **9119**, and set `dashboard.public_url` for OAuth callbacks. The previously
-configured `webapp.enabled / webapp.port: 9120` was not the documented v0.23.0
+configured `webapp.enabled / webapp.port: 9120` was not the documented v0.23.6
 dashboard entrypoint. The startup/readiness probes call `/api/status`; this
 is a public readiness endpoint **not** a login/auth check. OIDC/WebSocket
 security must be proven separately.
 
-The dashboard process **does not replace** the long-running messaging gateway
-(`hermes gateway run`). Add a separate, carefully qualified gateway process
-or sidecar once Matrix/cron integration is actually needed. Check single-writer
-SQLite/HERMES_HOME concurrency and backup safety before enabling it.
+The dashboard process **does not replace** the long-running task scheduler
+(`hermes gateway run`). They run as two containers in the same pod, mounting the
+same single-writer PVC and `HERMES_HOME`; the isolated v0.23.6 image check kept
+both processes running through a scheduler heartbeat and found no SQLite lock
+or fatal errors. Restart recovery and a real scheduled job still require
+runtime qualification. Scheduler jobs and local result delivery are upstream
+capabilities; no custom scheduler or external notification connector is enabled
+in the pilot.
 
-If an Authentik OIDC client is confidential, inject
-`HERMES_DASHBOARD_OIDC_CLIENT_SECRET` into the tenant ESO Secret; for public
-PKCE-only clients it is not necessary. The client's authorization binding must
-restrict **only** the intended identity to this tenant. No browser route should
-be published before this is verified.
+Authentik uses a public authorization-code PKCE client, so it has no client
+secret. Its application is bound to the tenant's dedicated owner group and the
+explicit `authentik-admins` breakglass group. The synthetic user stays outside
+both. No browser route should be published before the denial path is proven.
 
-Upstream v0.23.0 reference:
-https://github.com/NousResearch/hermes-agent/blob/v0.23.0/website/docs/user-guide/features/web-dashboard.md
+Upstream v0.23.6 references:
+https://github.com/NousResearch/hermes-agent/blob/v0.23.6/website/docs/user-guide/features/web-dashboard.md
+https://github.com/NousResearch/hermes-agent/blob/v0.23.6/website/docs/user-guide/features/cron.md

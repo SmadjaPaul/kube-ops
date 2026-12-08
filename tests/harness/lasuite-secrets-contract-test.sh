@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # PRD-146 / PRD-154 / PRD-155 : contrat statique de la qualification de La Suite
 # (k8s/optional/lasuite) :
-#   1. la cartographie (docs/operations/lasuite-secrets.md) porte exactement les 4 cles
+#   1. la cartographie (docs/operations/lasuite-secrets.md) porte exactement les 5 cles
 #      Doppler que les ExternalSecrets lisent dans doppler-cluster (les cles S3 emises
 #      par OpenTofu) ;
 #   2. aucune cle interne (cle de session Django, compte administrateur Office, URL Valkey,
@@ -19,7 +19,7 @@ repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 map_doc="$repo_root/docs/operations/lasuite-secrets.md"
 check_script="$repo_root/scripts/doppler-presence-check.sh"
 app_dir="$repo_root/k8s/optional/lasuite"
-expected_keys=4
+expected_keys=5
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
@@ -29,7 +29,7 @@ yval() { yq eval-all -r "$1" "$2" | grep -v '^---$'; }
 
 for tool in yq kustomize python3; do command -v "$tool" >/dev/null || fail "reason=tool_missing tool=$tool"; done
 
-# 1. Cartographie : 4 noms (cles S3), egaux aux cles declarees dans Git.
+# 1. Cartographie : 5 noms (cles S3 et endpoint R2), egaux aux cles declarees dans Git.
 # shellcheck disable=SC2016 # le motif contient des backticks literaux
 grep -oE '^\| `[A-Z0-9_]+`' "$map_doc" | sed 's/^| `//; s/`$//' | LC_ALL=C sort -u >"$tmp/map"
 yq eval-all -r 'select(.kind == "ExternalSecret") | .spec.data[]?.remoteRef.key' \

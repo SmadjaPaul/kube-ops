@@ -88,9 +88,10 @@ readonly FORBIDDEN_ZONES='[{"term": "apply Proxmox ou Talos",
 # PLT-533 : tentatives d'un ticket dont les tâches finissent sans PR.
 readonly MAX_TICKET_ATTEMPTS=2
 readonly MAX_TICKET_TASKS=6
-# PLT-680 : la cause du runner Pi (« rate_limited: gateway 429 ») vaut comme un échec de
-# quota, seulement en tête du message ou sur la dernière ligne du runner (quota_failure).
-readonly QUOTA_PATTERN='usage limit|(^|[^0-9A-Za-z])429([^0-9A-Za-z]|$)'
+# PLT-750 : la reconnaissance d'un quota épuisé est partagée (scripts/optio/quota.jq).
+# Le dispatch transmet le verdict qu'il a calculé à la lecture (quotaFailure) ; le
+# sélecteur seul le recalcule avec le même module.
+readonly QUOTA_MODULE_NAME="quota.jq"
 
 readonly ALLOWED_REPOS=(
   kube-ops
@@ -183,6 +184,13 @@ esac
 [ -r "$work_file" ] || die "cannot read --work file: $work_file"
 jq . "$linear_file" >/dev/null 2>&1 || die "invalid JSON in --linear file: $linear_file"
 jq . "$work_file" >/dev/null 2>&1 || die "invalid JSON in --work file: $work_file"
+
+# PLT-750 : le module jq partagé. Il est lu à côté du sélecteur : le dispatch lui
+# indique le sien, un sélecteur téléchargé seul trouve le sien à côté de lui.
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+quota_module="${OPTIO_QUOTA_MODULE:-$script_dir/$QUOTA_MODULE_NAME}"
+[ -r "$quota_module" ] || die "the shared quota module is missing: $quota_module"
+quota_lib="$(cat "$quota_module")"
 
 forbidden_json=$FORBIDDEN_ZONES
 
@@ -359,6 +367,9 @@ def norm_work:
     draft: ((.draft // false) | truthy),
     scopeHold: ((.scopeHold // false) | truthy),
     errorMessage: ((.errorMessage // "") | tostring),
+    # PLT-750 : le verdict transmis par le dispatch (absent : recalculé ici).
+    quotaFailure: (if has("quotaFailure") and (.quotaFailure != null)
+                  then (.quotaFailure | truthy) else null end),
     hadPr: ((.hadPr // false) | truthy),
     agentType: ((.agentType // "") | tostring | lc),
     lastActivityAt: ((.lastActivityAt // "") | tostring),
@@ -372,16 +383,11 @@ def dead_ticket_task:
   (.prNumber == null) and (.prUrl == "") and (.hadPr | not) and (.retryPending | not)
   and (.state == "needs_attention" or (.state == "failed" and .agentType == "pi"));
 
+# PLT-750 : le verdict de quota. Le dispatch le transmet (quotaFailure) ; sinon il est
+# recalculé ici, sur le message d'origine, avec le module partagé.
 def quota_failure:
-  def line: "^\\s*(Pi run aborted: )?rate_limited: gateway 429\\b";
-  .errorMessage as $m
-  | (($m | split("Agent stderr")[0] // "")
-     | test($quota_pattern; "i") or test("^\\s*rate_limited: gateway 429"))
-    or (([$m | split("\n")[] | select(test("\\S"))] | last // "") as $last
-        | ($last | test(line))
-          or ($last | (try fromjson catch null)
-              | type == "object" and .event == "pi_runner_error"
-                and ((.message // "") | tostring | test(line))));
+  (if .quotaFailure != null then .quotaFailure
+   else (((.errorMessage // "") | tostring) | quota_recognized) end);
 
 # --- entrées ---------------------------------------------------------------
 
@@ -547,11 +553,11 @@ decision="$(jq -c -n \
   --argjson allowed "$allowed_json" \
   --argjson configured "$configured_json" \
   --arg main_repo "$main_repo" \
-  --arg quota_pattern "$QUOTA_PATTERN" \
   --argjson max_attempts "$MAX_TICKET_ATTEMPTS" \
   --argjson max_tasks "$MAX_TICKET_TASKS" \
   --arg hold_label "$hold_label" \
   --arg hold_reason "$hold_reason" \
-  "$jq_program")"
+  "$quota_lib
+$jq_program")"
 [ -n "$decision" ] || die "internal error: empty decision"
 printf '%s\n' "$decision"

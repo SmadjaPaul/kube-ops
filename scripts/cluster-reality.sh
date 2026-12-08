@@ -54,4 +54,5 @@ lq="$(jq -rn --arg q '{namespace="kube-system",pod=~"cilium-envoy.*"} |~ "HTTP/[
 k get --raw "$LOKI?query=$lq&limit=1&start=$(((now - 86400) * 1000000000))&end=$((now * 1000000000))" \
   >"$WORK/loki.json" 2>/dev/null || echo '{"data":{"result":[]}}' >"$WORK/loki.json"
 
+mkdir -p "$(dirname "$OUT")"
 python3 -I "$ROOT/scripts/lib/cluster_reality_render.py" "$ROOT" "$WORK" "$OUT"

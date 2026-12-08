@@ -1,6 +1,7 @@
 # Tests bash lances en parallele par `npm run check:local` (just check). Un chemin par ligne.
 # Chaque test doit etre independant : mktemp, pas d'ecriture dans le depot, pas de port fixe.
 tests/harness/grafana-dashboard-contract-test.sh
+tests/harness/node-toolchain-contract-test.sh
 tests/harness/grafana-tctl-contract-test.sh
 tests/harness/backup-audit-contract-test.sh
 tests/harness/kube-preflight-test.sh
@@ -20,6 +21,14 @@ tests/harness/ma-jellyfin-patch-test.sh
 # PRD-125 : preuve des flux Music Assistant -> enceintes Chromecast / Android TV
 # (ports de controle Cast) et contrat de la politique qui les admet.
 tests/harness/ma-speaker-flow-proof-test.sh
+# PRD-101 : classement des deux constats reseau hors perimetre (pochettes Spotify
+# i.scdn.co, SYN sans reponse vers 10.0.35.241:8443) et contrat de la politique.
+tests/harness/ma-spotify-covers-policy-contract-test.sh
+# PRD-158 : diagnostic de disponibilite Polyfin/Jellyfin (mapping attendu et champ
+# `available`) ; le runbook Music Assistant ne cite plus le compteur global de pistes.
+# PRD-158 : diagnostic de disponibilite Polyfin/Jellyfin (instance qualifiee, champ `available`).
+
+tests/harness/ma-polyfin-availability-test.sh
 tests/harness/hass-openid-patch-test.sh
 tests/harness/arc-gitops-contract-test.sh
 tests/harness/invoice-backup-test.sh
@@ -102,15 +111,20 @@ tests/harness/velero-skipped-volumes-alert-test.sh
 tests/harness/velero-backup-without-pod-volumes-alert-test.sh
 tests/harness/optio-clusterwide-exclusion-test.sh
 tests/harness/optio-metrics-contract-test.sh
+tests/harness/optio-triage-watch-test.sh
 tests/harness/optio-select-actions-test.sh
 tests/harness/optio-ticket-quality-audit-test.sh
 tests/harness/optio-pr-scope-check-test.sh
 tests/harness/optio-pr-scope-preflight-test.sh
 tests/harness/optio-pr-gate-test.sh
 tests/harness/optio-dispatch-test.sh
+# PLT-750 : le verdict de quota partagé entre la sélection et la reprise.
+tests/harness/optio-quota-verdict-test.sh
 tests/harness/optio-canceled-pagination-test.sh
 tests/harness/optio-triage-test.sh
 tests/harness/optio-factory-report-test.sh
+# PLT-718 : le rapport de l'entonnoir Linear sur fixtures.
+tests/harness/optio-linear-funnel-report-test.sh
 tests/harness/optio-run-token-ignore-test.sh
 tests/harness/optio-setup-test.sh
 tests/harness/plan-replay-retry-test.sh
@@ -118,6 +132,7 @@ tests/harness/agentgateway-cost-catalog-test.sh
 # PLT-739 : la route MiniMax-M4 de la passerelle (alias, protocoles, credential de
 # l abonnement existant, aucun defaut deplace) et son tarif publie.
 tests/harness/agentgateway-m4-route-test.sh
+tests/harness/mcp-gateway-contract-test.sh
 tests/harness/run-checks-parallel-test.sh
 tests/harness/check-bash-tests-ci-contract-test.sh
 tests/harness/github-queued-runs-check-test.sh
@@ -145,11 +160,16 @@ tests/harness/verify-tiers-contract-test.sh
 tests/harness/longhorn-workspace-storageclass-contract-test.sh
 tests/harness/optio-pi-breaker-test.sh
 tests/harness/optio-pi-merge-test.sh
+# PLT-768 : publieur strict du check factory-review.
+tests/harness/factory-review-publish-test.sh
+tests/harness/local-review-sign-test.sh
 tests/harness/optio-role-contract-test.sh
 tests/harness/optio-review-isolation-test.sh
+tests/harness/factory-merge-probe-test.sh
 tests/harness/optio-review-job-test.sh
 tests/harness/optio-review-manifests-test.sh
 tests/harness/optio-review-runner-test.sh
+tests/harness/factory-merge-test.sh
 # PLT-664 : le top 5 du bruit d'alertes (KubeJobFailed, InfoInhibitor,
 # ArgoCDOrphanedResourcesPresent, KubeJobNotCompleted, KubePdbNotEnoughHealthyPods)
 # : regles du chart remplacees par des regles du depot, retenues des CronJob.
@@ -174,6 +194,8 @@ tests/harness/qm-deployment-contract-test.sh
 # PLT-723 : qualification STATIC/CI des identites techniques et du RBAC du portail
 # RHDH 2.1 (matrice de roles, fixtures positives/negatives, mutations porteuses).
 tests/harness/rhdh-access-contract-test.sh
+# PLT-731 : pilote declaratif RBAC borne admin/agent, complet mais inerte jusqu'au geste proprietaire.
+tests/harness/rhdh-rbac-pilot-contract-test.sh
 # PLT-725 : Scorecards toolchain actif, overlays AI Catalog et vues opérationnelles inertes ;
 # digests contrôlés et aucune preuve runtime ou valeur de score inventée.
 tests/harness/rhdh-plugin-overlay-contract-test.sh
@@ -187,6 +209,14 @@ tests/harness/matrix-usage-report-test.sh
 # PRD-52 : le rendu Kustomize E2E reste isolé des namespaces, routes, clusters et buckets de production.
 tests/harness/lasuite-e2e-contract-test.sh
 tests/harness/lasuite-e2e-contract-test.sh
+
+# PLT-730 : plan de retrait à blanc de Matrix (périmètre, ordre, refus hors
+# périmètre et export incomplet) relu sur fixtures synthétiques.
+tests/harness/matrix-retirement-plan-test.sh
+
+# PLT-742 : l'admission Polyfin ne bloque que ses changements, tout en restant
+# exécutée sur main, sur schedule et lorsque le calcul de scope échoue.
+tests/harness/polyfin-private-pilot-scope-test.sh
 
 # PLT-737 : le plan de retrait couvre chaque dépendant, l'empreinte et le rollback des phases.
 tests/harness/invoice-ninja-retirement-plan-test.sh

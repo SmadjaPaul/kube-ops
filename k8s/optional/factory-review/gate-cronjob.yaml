@@ -1,0 +1,126 @@
+# PLT-768 : porte factory-review, active sur le seul dépôt kube-ops (3 revues par passage au plus). Elle publie
+# des checks ; le ruleset qui les exige vit dans homelab-infra (terraform/github). Retour arrière : `suspend: true`
+# après désactivation de ce ruleset. Le pod porte la clé de l'App (factory-review-gate-app) et la clé
+# Agentgateway des revues ; aucun jeton Kubernetes, aucune entrée. Code d'un commit épinglé, jamais d'une branche.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: factory-review-gate
+  namespace: factory-review-control
+  labels: {app.kubernetes.io/name: factory-review-gate, app.kubernetes.io/part-of: factory-review}
+spec:
+  suspend: false
+  schedule: "*/5 * * * *"
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 300
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 1800
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels: {app.kubernetes.io/name: factory-review-gate, app.kubernetes.io/part-of: factory-review}
+        spec:
+          restartPolicy: Never
+          imagePullSecrets: [{name: factory-review-ghcr-pull}]
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          dnsConfig:
+            options: [{name: ndots, value: "1"}]
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1001
+            runAsGroup: 1001
+            fsGroup: 1001
+            seccompProfile: {type: RuntimeDefault}
+          volumes:
+            - name: github-app
+              secret: {secretName: factory-review-gate-app, defaultMode: 288}
+            - name: work
+              emptyDir: {sizeLimit: 1Gi}
+            - name: tmp
+              emptyDir: {sizeLimit: 1Gi}
+          initContainers:
+            - name: fetch-scripts
+              image: &image ghcr.io/smadjapaul/factory-optio-pi@sha256:dc856cc82c08d39fd12c509b5e15e243eae72bed5b46841e7ab9dd88886d92e3
+              command:
+                - sh
+                - -c
+                - >-
+                  set -eu; git init -q /work/kube-ops; cd /work/kube-ops;
+                  git fetch -q --depth=1 https://github.com/SmadjaPaul/kube-ops.git "$GATE_COMMIT";
+                  git -c advice.detachedHead=false checkout -q FETCH_HEAD;
+                  test "$(git rev-parse HEAD)" = "$GATE_COMMIT"
+              env:
+                - {name: HOME, value: /tmp}
+                - {name: GATE_COMMIT, value: "ba76bc603b890cf34425ab25e56bde5970426f21"}
+              securityContext: &csc
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                runAsNonRoot: true
+                capabilities: {drop: [ALL]}
+              resources: &resources
+                requests: {cpu: 50m, memory: 256Mi}
+                limits: {cpu: "1", memory: 1Gi}
+              volumeMounts:
+                - {name: work, mountPath: /work}
+                - {name: tmp, mountPath: /tmp}
+          containers:
+            - name: gate
+              image: *image
+              command: [node, /work/kube-ops/scripts/optio/factory-review-gate.mjs]
+              env:
+                - {name: HOME, value: /tmp}
+                - {name: FACTORY_REVIEW_PUBLISH, value: enabled}
+                - {name: FACTORY_REVIEW_REPO, value: SmadjaPaul/kube-ops}
+                # Révision du relecteur : début du digest de l'image, puis .N si la consigne ou le contexte changent
+                # (GATE_COMMIT) sans nouvelle image. Un changement relit une fois chaque refus ouvert.
+                - {name: FACTORY_REVIEW_REVISION, value: "dc856cc82c08.2"}
+                - {name: AGENTGATEWAY_URL, value: "http://agentgateway.agentgateway.svc.cluster.local:4000"}
+                - name: AGENTGATEWAY_API_KEY
+                  valueFrom: {secretKeyRef: {name: factory-review-gate-llm, key: FACTORY_REVIEW_AGENTGATEWAY_KEY}}
+              securityContext: *csc
+              resources: *resources
+              volumeMounts:
+                - {name: github-app, mountPath: /var/run/secrets/factory-review/github-app, readOnly: true}
+                - {name: work, mountPath: /work, readOnly: true}
+                - {name: tmp, mountPath: /tmp}
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata: {name: factory-review-gate-llm, namespace: factory-review-control}
+spec:
+  refreshInterval: 1h
+  secretStoreRef: {kind: ClusterSecretStore, name: k8s-agentgateway}
+  target: {name: factory-review-gate-llm, creationPolicy: Owner}
+  data:
+    - secretKey: FACTORY_REVIEW_AGENTGATEWAY_KEY
+      remoteRef: {key: llm-factory-review-control, property: FACTORY_REVIEW_GATE_AGENTGATEWAY_KEY}
+---
+# S'ajoute au refus par défaut du namespace, pour les seuls pods de la porte : Agentgateway.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: factory-review-gate-llm
+  namespace: factory-review-control
+spec:
+  endpointSelector:
+    matchLabels: {app.kubernetes.io/name: factory-review-gate}
+  ingress:
+    - fromEndpoints:
+        - matchLabels: {factory.review/no-ingress: "true"}
+  egress:
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: kube-system, k8s:k8s-app: kube-dns}
+      toPorts:
+        - ports: [{port: "53", protocol: UDP}, {port: "53", protocol: TCP}]
+          rules:
+            dns:
+              - matchName: agentgateway.agentgateway.svc.cluster.local
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: agentgateway, app: agentgateway}
+      toPorts:
+        - ports: [{port: "4000", protocol: TCP}]

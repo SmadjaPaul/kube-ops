@@ -48,7 +48,7 @@ jobs:
         with:
           scan-type: image
           image-ref: ${{ steps.target.outputs.image }}
-          version: v0.76.2
+          version: v0.77.0
           scanners: vuln
           vuln-type: os,library
           severity: HIGH,CRITICAL

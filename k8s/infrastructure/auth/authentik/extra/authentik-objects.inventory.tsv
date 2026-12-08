@@ -14,6 +14,7 @@ application	factory
 application	fleet
 application	frigate
 application	grafana
+application	hermes-t-6e91c2a8
 application	home-assistant
 application	immich
 application	invoice-ninja
@@ -25,6 +26,8 @@ application	librechat
 application	lidarr
 application	litellm
 application	matrix-mas
+application	mcp-paul-claude-code
+application	mcp-paul-hermes
 application	mealie
 application	messages
 application	metabase
@@ -44,8 +47,11 @@ application	sonarr
 application	sparkyfitness
 application	optio
 application	backstage
+application	miniflux
 application	lasuite-docs
+application	lasuite-docs-e2e
 application	lasuite-drive
+application	lasuite-drive-e2e
 application	stirling-pdf
 application	sure
 application	talos-ops-blue
@@ -76,14 +82,20 @@ provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/catalog/vikunj
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/games/romm
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/infra-observability/grafana
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/kubectl
+provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/paul-claude-code
+provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/paul-hermes
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/media/aiostreams
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/media/bookorbit
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/media/polyfin
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/personal-ai/librechat
+provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/personal/hermes-t-6e91c2a8
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/personal/rustical
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/personal/sparkyfitness
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/platform/optio
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/platform/backstage
+provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/catalog/miniflux
+provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/e2e/lasuite-docs
+provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/e2e/lasuite-drive
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/personal/lasuite-docs
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/personal/lasuite-drive
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/platform/mastra-factory

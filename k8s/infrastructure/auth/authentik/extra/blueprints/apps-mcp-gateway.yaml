@@ -1,0 +1,88 @@
+# yaml-language-server: $schema=https://goauthentik.io/blueprints/schema.json
+# yamllint disable-file
+# PLT-769 (D-2026-12-07-08): OAuth clients of the MCP gateway, one per agent profile.
+# The client id is the agent identity (token audience). The owner is fixed here: only the
+# owner group may authorize the application. No admin fallback binding on purpose (an
+# administrator is not the owner of the data). Public clients with PKCE: no stored secret.
+---
+version: 1
+metadata:
+  name: Apps - MCP gateway
+entries:
+  - id: mcp_owner_paul
+    model: authentik_core.group
+    identifiers: {name: hermes-personal-t-6e91c2a8-owner}
+    attrs:
+      name: hermes-personal-t-6e91c2a8-owner
+      is_superuser: false
+  # The system blueprint that ships offline_access fails here (oauth-scopes.yaml already owns
+  # the default mapping names), so declare it. Without it there is no refresh token. The name
+  # is ours on purpose: it cannot collide if the system blueprint is repaired later.
+  - id: mcp_offline_access_scope
+    model: authentik_providers_oauth2.scopemapping
+    identifiers: {name: "MCP gateway: offline_access"}
+    attrs:
+      name: "MCP gateway: offline_access"
+      scope_name: offline_access
+      description: Keep the agent signed in without a new interaction
+      expression: return {}
+  - id: mcp_paul_claude_code_provider
+    model: authentik_providers_oauth2.oauth2provider
+    identifiers: {name: k8s.smadja.dev/mcp/paul-claude-code}
+    attrs:
+      authorization_flow: !Find [authentik_flows.flow, [slug, "default-provider-authorization-explicit-consent"]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, "default-provider-invalidation-flow"]]
+      signing_key: !Find [authentik_crypto.certificatekeypair, [name, "authentik Self-signed Certificate"]]
+      client_type: public
+      client_id: mcp-paul-claude-code
+      grant_types: [authorization_code, refresh_token]
+      redirect_uris:
+        - {url: "http://localhost:8456/callback", matching_mode: strict}
+      sub_mode: hashed_user_id
+      # The access token lifetime is the real revocation delay (the gateway checks the
+      # signature and the expiry only).
+      access_token_validity: minutes=5
+      refresh_token_validity: days=30
+      property_mappings:
+        - !Find [authentik_providers_oauth2.scopemapping, [scope_name, "openid"]]
+        - !KeyOf mcp_offline_access_scope
+  - id: mcp_paul_claude_code_application
+    model: authentik_core.application
+    identifiers: {slug: mcp-paul-claude-code}
+    attrs:
+      name: Agent Claude Code (Paul)
+      group: Personal Agents
+      provider: !KeyOf mcp_paul_claude_code_provider
+      policy_engine_mode: any
+  - model: authentik_policies.policybinding
+    identifiers: {target: !KeyOf mcp_paul_claude_code_application, group: !KeyOf mcp_owner_paul}
+    attrs: {order: 10}
+  - id: mcp_paul_hermes_provider
+    model: authentik_providers_oauth2.oauth2provider
+    identifiers: {name: k8s.smadja.dev/mcp/paul-hermes}
+    attrs:
+      authorization_flow: !Find [authentik_flows.flow, [slug, "default-provider-authorization-explicit-consent"]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, "default-provider-invalidation-flow"]]
+      signing_key: !Find [authentik_crypto.certificatekeypair, [name, "authentik Self-signed Certificate"]]
+      client_type: public
+      client_id: mcp-paul-hermes
+      grant_types: [authorization_code, refresh_token]
+      redirect_uris:
+        - {url: "http://127.0.0.1:8457/callback", matching_mode: strict}
+      sub_mode: hashed_user_id
+      access_token_validity: minutes=5
+      refresh_token_validity: days=30
+      property_mappings:
+        - !Find [authentik_providers_oauth2.scopemapping, [scope_name, "openid"]]
+        - !KeyOf mcp_offline_access_scope
+  - id: mcp_paul_hermes_application
+    model: authentik_core.application
+    identifiers: {slug: mcp-paul-hermes}
+    attrs:
+      name: Agent Hermes (Paul)
+      group: Personal Agents
+      provider: !KeyOf mcp_paul_hermes_provider
+      policy_engine_mode: any
+  - model: authentik_policies.policybinding
+    identifiers: {target: !KeyOf mcp_paul_hermes_application, group: !KeyOf mcp_owner_paul}
+    attrs: {order: 10}

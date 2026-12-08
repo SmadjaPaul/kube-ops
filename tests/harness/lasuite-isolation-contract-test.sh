@@ -100,12 +100,16 @@ done
 
 # --------------------------------------------------------------- refus inter-user
 [ "$(grep -c 'OIDC_CREATE_USER: "true"' "$apps")" = 2 ] || fail "OIDC_CREATE_USER : un compte local par personne, sur chaque application"
-grep -Fq '"document_access":{"enabled":false' "$apps" || fail "Docs : acces d'un tiers aux documents refuse"
-grep -Fq '"document_invitation":{"enabled":false' "$apps" || fail "Docs : invitation d'un tiers refusee"
-grep -Fq '"item_access":{"enabled":false' "$apps" || fail "Drive : acces d'un tiers aux items refuse"
-grep -Fq '"item_invitation":{"enabled":false' "$apps" || fail "Drive : invitation d'un tiers refusee"
-grep -Fq '"users":{"enabled":true,"actions":["get_me"]' "$apps" || fail "API users : get_me seul"
+grep -Fq '"document_access":{"enabled":False' "$apps" || fail "Docs : acces d'un tiers aux documents refuse"
+grep -Fq '"document_invitation":{"enabled":False' "$apps" || fail "Docs : invitation d'un tiers refusee"
+grep -Fq '"item_access":{"enabled":False' "$apps" || fail "Drive : acces d'un tiers aux items refuse"
+grep -Fq '"item_invitation":{"enabled":False' "$apps" || fail "Drive : invitation d'un tiers refusee"
+grep -Fq '"users":{"enabled":True,"actions":["get_me"]' "$apps" || fail "API users : get_me seul"
 grep -Fq 'INVITATION_VALIDITY_DURATION: "3600"' "$apps" || fail "invitation valable une heure"
+
+# yhub -> Django : meme regle sur la base (nom public admis, HTTPS).
+collab="$(val ".spec.source.helm.valuesObject.yhub.envVars.COLLABORATION_BACKEND_BASE_URL | select(. != null)" "$apps")"
+[ "$collab" = "https://$(val ".spec.source.helm.valuesObject.backend.envVars.DJANGO_ALLOWED_HOSTS | select(. != null)" "$apps")" ] || fail "yhub : URL backend refusee par Django : $collab"
 
 # ------------------------------------------------------- routes privees, admin
 for f in "$root/routes.yaml" "$root/office-route.yaml"; do
@@ -129,9 +133,11 @@ deny=$(val 'select(.kind == "Service" and .metadata.name == "lasuite-deny") | .s
 allowed=$(yq -r ea '[.spec.rules[] | select(.backendRefs[0].name == "personal-office") | .matches[].path.value] | .[]' "$office" | grep -v -e '^null$' -e '^---$' | sort -u | tr '\n' ' ')
 [ "$allowed" = "/browser/ /cool/ /hosting/ " ] || fail "route office : chemins servis par Collabora : $allowed"
 refused=$(yq -r ea '[.spec.rules[] | select(.backendRefs[0].name == "lasuite-deny") | .matches[].path.value] | .[]' "$office" | grep -v -e '^null$' -e '^---$' | sort -u | tr '\n' ' ')
-[ "$refused" = "/browser/dist/admin/ /cool/adminws/ /cool/getMetrics " ] || fail "route office : chemins refuses : $refused"
+[ "$refused" = "/browser/[^/]+/admin/.* /browser/dist/admin/ /cool/adminws/ /cool/getMetrics " ] || fail "route office : chemins refuses : $refused"
 first=$(yq -r ea '[.spec.rules[] | .backendRefs[0].name] | .[0]' "$office" | grep -v -e '^null$' -e '^---$' | head -1)
 [ "$first" = "lasuite-deny" ] || fail "route office : la regle de refus doit passer avant les chemins WOPI"
+# La route ne couvre pas les variantes encodees (%2F, //) : la console est desactivee a la source.
+grep -Eq '^ +extra_params: ".* --o:admin_console\.enable=false( |")' "$root/office-app.yaml" || fail "Collabora : console admin desactivee a la source"
 
 # ------------------------------------------------------------------ NetworkPolicy
 netpol="$root/networkpolicy.yaml"

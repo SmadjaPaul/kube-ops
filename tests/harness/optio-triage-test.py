@@ -150,6 +150,26 @@ class TriageTest(unittest.TestCase):
         self.assertNotIn("SECRET", (self.dir / "argv").read_text())
         self.assertEqual(100, self.summary["input_tokens"])
 
+    def test_downloaded_selector_finds_the_shared_quota_module(self):
+        """PLT-750 : sans --select-actions, le triage télécharge le sélecteur seul ; il doit aussi avoir quota.jq."""
+        world = World([issue("PLT-1")])
+        raw = []
+
+        def http(method, url, headers, body=None):
+            if url.startswith(triage.RAW_BASE + "/"):
+                raw.append(url)
+                return 200, (ROOT / url[len(triage.RAW_BASE) + 1:]).read_text(encoding="utf-8")
+            return world.http(method, url, headers, body)
+
+        verdicts = [{"id": "PLT-1", "verdict": "take", "repo": "kube-ops"}]
+        (self.dir / "reply").write_text(json.dumps({"result": json.dumps(verdicts), "usage": {"input_tokens": 1, "output_tokens": 1}}))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            triage.main(["--instructions", str(ROOT / "docs/operations/optio-triage.md"), "--apply"], self.env, http, NOW)
+        self.assertIn(triage.RAW_BASE + "/scripts/optio/quota.jq", raw)
+        self.assertEqual(1, json.loads(out.getvalue().strip().splitlines()[-1])["taken"])
+        self.assertNotIn("quota module is missing", out.getvalue())
+
     def test_dry_run_writes_nothing(self):
         world = World([issue("PLT-1")])
         self.run_pass(world, [{"id": "PLT-1", "verdict": "take", "repo": "kube-ops"}], apply=False)
@@ -1075,10 +1095,13 @@ class TriageTest(unittest.TestCase):
 
     def test_quota_failures_do_not_count_as_attempts(self):
         world = World([issue("PLT-1", labels=["wip:optio"])],
-                      tasks=[self.dead("PLT-1", 1, "failed", error="provider rejected (429)"), self.dead("PLT-1", 2)])
+                      tasks=[self.dead("PLT-1", 1, "failed", error="provider rejected (429)"),
+                             self.dead("PLT-1", 2, "failed", error="You've hit your weekly limit · resets Dec 6, 5am (UTC)"),
+                             self.dead("PLT-1", 3)])
         self.run_pass(world)
         self.assertEqual(["commentCreate"], self.names(world))
-        self.assertIn("tentative 3", world.writes[0][1]["input"]["body"])
+        self.assertIn("tentative 4", world.writes[0][1]["input"]["body"])
+        self.assertEqual(triage.QUOTA_CAUSE, triage.failure_cause(world.tasks[1]))
 
     # PLT-680 : le runner Pi coupe une session sur la cause « rate_limited: gateway 429 ».
     # Elle est écrite après « Agent stderr » : la cause est lue dans le message entier.
