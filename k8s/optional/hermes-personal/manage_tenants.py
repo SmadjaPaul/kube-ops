@@ -6,6 +6,7 @@ tenant-specific Agentgateway key exposed through External Secrets are required
 before the generated ApplicationSet is admitted to Argo CD.
 """
 import argparse
+import hashlib
 import json
 import re
 from pathlib import Path
@@ -59,12 +60,28 @@ def rendered(rows):
             "agentgatewaySecretProperty": f"HERMES_PERSONAL_{tenant_suffix}_AGENTGATEWAY_KEY",
         })
     document["spec"]["generators"][0]["list"]["elements"] = elements
-    for resource in document["spec"]["template"]["spec"]["source"]["helm"]["valuesObject"]["extraObjects"]:
-        if resource.get("kind") == "ConfigMap" and resource.get("metadata", {}).get("name") == "hermes-home-migration":
-            resource["data"]["migrate_home.py"] = MIGRATION_SCRIPT.read_text()
-            break
-    else:
-        raise ValueError("Missing hermes-home-migration ConfigMap in ApplicationSet template")
+    values = document["spec"]["template"]["spec"]["source"]["helm"]["valuesObject"]
+    resources = values["extraResources"]
+
+    def unique_config_map(name):
+        matches = [
+            resource for resource in resources
+            if resource.get("kind") == "ConfigMap" and resource.get("metadata", {}).get("name") == name
+        ]
+        if len(matches) != 1:
+            raise ValueError(f"Expected exactly one {name} ConfigMap in ApplicationSet template; found {len(matches)}")
+        return matches[0]
+
+    migration_config = unique_config_map("hermes-home-migration")
+    migration_config["data"]["migrate_home.py"] = MIGRATION_SCRIPT.read_text()
+    managed_config = unique_config_map("hermes-managed-config")
+    checksums = values.setdefault("podAnnotations", {})
+    checksums["checksum/hermes-managed-config"] = hashlib.sha256(
+        json.dumps(managed_config["data"], sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+    checksums["checksum/hermes-home-migration"] = hashlib.sha256(
+        json.dumps(migration_config["data"], sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
     return json.dumps(document, ensure_ascii=False, indent=2) + "\n"
 
 

@@ -9,9 +9,9 @@
     }
   },
   "spec": {
-    "description": "Isolated personal Hermes instances from the kube-ops pilot chart",
+    "description": "Personal Hermes tenants using the maintained jyje Hermes Agent Helm chart",
     "sourceRepos": [
-      "https://github.com/SmadjaPaul/kube-ops.git"
+      "https://jyje.github.io/hermes-agent-helm"
     ],
     "destinations": [
       {

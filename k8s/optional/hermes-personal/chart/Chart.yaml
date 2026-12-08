@@ -1,6 +1,0 @@
-apiVersion: v2
-name: hermes-personal
-description: Minimal GitOps chart for the Hermes personal tenant pilot
-type: application
-version: 0.1.0
-appVersion: "v0.23.6"

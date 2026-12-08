@@ -73,6 +73,7 @@ def ensure_home(home):
     if info is not None and (not stat.S_ISDIR(info.st_mode) or stat.S_ISLNK(info.st_mode)):
         raise SystemExit("refusing non-directory Hermes home/home path")
     home.mkdir(mode=0o700, parents=True, exist_ok=True)
+    os.chmod(home, 0o700)
 
 
 def migrate():
@@ -88,7 +89,12 @@ def migrate():
                 and marker_path.read_text() == "v2\n"):
             ensure_home(destination / "home")
             raise SystemExit(0)
-        raise SystemExit("refusing existing Hermes home without migration marker")
+        # jyje/hermes-agent-helm's prepare-hermes-home init container creates
+        # this UID-owned subPath before custom init containers run. Replace only
+        # that empty directory atomically; any unmarked data remains fail-closed.
+        if (not stat.S_ISDIR(destination_info.st_mode) or stat.S_ISLNK(destination_info.st_mode)
+                or destination_info.st_uid != os.geteuid() or any(destination.iterdir())):
+            raise SystemExit("refusing existing Hermes home without migration marker")
 
     stage_info = inspect(stage)
     if stage_info is not None:
