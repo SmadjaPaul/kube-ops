@@ -195,10 +195,10 @@ Conditions pour lever `"apply": false` (PR sur chemin réservé, merge de Paul) 
 3. Le merge exige un jeton qui peut merger (Contents en écriture), absent du dispatcher aujourd'hui : jeton
    d'installation de l'App factory, lu par le dispatcher seul.
 
-## Check `factory-review` (PLT-768, désactivé)
+## Check `factory-review` (PLT-768, actif sur kube-ops)
 
 `scripts/optio/factory-review-publish.mjs` publie le check `factory-review` (PLT-768).
-`scripts/optio/factory-review-run.mjs` produit son verdict avec le reviewer Pi, hors PLT-683, dans l'image `factory-optio-pi@sha256:5d16145f7b17aec481535f7f934a06b230044da49250866e9094e16041e30fde` (agent-harness `8f951d5`, correctif du bloc `<think>` de MiniMax inclus). Banc réel : `tests/harness/factory-review-e2e.mjs`.
+`scripts/optio/factory-review-run.mjs` produit son verdict avec le reviewer Pi, hors PLT-683, dans l'image `factory-optio-pi@sha256:dc856cc82c08d39fd12c509b5e15e243eae72bed5b46841e7ab9dd88886d92e3` (agent-harness `1b61cb5`, correctif du bloc `<think>` de MiniMax inclus). Banc réel : `tests/harness/factory-review-e2e.mjs`.
 `success` exige un verdict `factory.review-verdict/v1` `approve` valide pour la tête et la merge-base, une PR sur la
 branche par défaut et un relecteur distinct de l'auteur (jamais l'App Factory). Tout le reste donne `failure`.
 Le check PR-Agent n'est pas une preuve : la 0.51.0 peut conclure `success` sans verdict du modèle.
@@ -225,6 +225,14 @@ Elle se corrige par un commit, ou se relit sur le même SHA dans deux cas : le r
 Bornes : trois verdicts par SHA, trois essais par relecture, jamais de relecture d'un `success`, jamais de `success`
 sans verdict `approve`. File : trois revues par passage, la tête qui attend depuis le plus longtemps d'abord. CronJob en panne : aucun check, donc toutes les PR bloquées une fois
 le ruleset appliqué ; retour arrière : `suspended = ["kube-ops"]` (homelab-infra `terraform/github`), apply, corriger, retirer. Les PR de forks ne sont pas relues. La clé de l'App et la clé Agentgateway
-restent dans ce namespace. Activation : Secret `factory-review-gate-app` (`app-id`, `private-key.pem`), PR
-`suspend: false`, un check observé, puis le ruleset (homelab-infra `terraform/github`). Ne pas activer le
-ruleset avant : il bloquerait toutes les PR. Arrêt : `suspend: true`.
+restent dans ce namespace (Secret `factory-review-gate-app` : `app-id`, `private-key.pem`).
+
+État au 07/12 : CronJob actif et ruleset 28969374 appliqué sur kube-ops (checks requis, contournement :
+rôle admin en mode `pull_request`). Réactivation depuis zéro : Secret, `suspend: false`, un check observé,
+puis le ruleset ; jamais l'inverse (il bloquerait toutes les PR). Arrêt : désactiver le ruleset, puis
+`suspend: true`.
+
+Depuis agent-harness#220, le reviewer `text/strong` appelle le modèle sans raisonnement étendu : avec
+raisonnement, des revues remplissaient la sortie sans verdict (`reviewer_failed`). Retour arrière de cette
+image : digest `sha256:5d16145f7b17aec481535f7f934a06b230044da49250866e9094e16041e30fde` (agent-harness
+`8f951d5`), dans `gate-cronjob.yaml`, ce document et `tests/harness/optio-review-manifests-test.sh`.
