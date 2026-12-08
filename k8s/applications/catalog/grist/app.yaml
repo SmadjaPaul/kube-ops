@@ -119,7 +119,7 @@ spec:
 ---
 # PLT-825 : structure du document de capture (Templates as Code). Les lignes vivent dans Grist, jamais en
 # Git, Linear ou CI. Ni score global ni de moralite ; reflexions longues dans le second cerveau prive.
-# Partage par personne et par document. Grist est une entree, pas un depot (PRD-165, AdventureLog dehors).
+# Partage par personne et par document. Grist est une entree, pas un depot (PRD-165, experiences dehors).
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -143,7 +143,7 @@ data:
         Journal: {columns: {horodatage: DateTime, table_origine: Text, cle: Text, provenance: Text, empreinte: Text, note: Text}}
     deferred:
       - "PRD-165 : journees de travail et TJM, seulement si la decision le confirme."
-      - "AdventureLog : les experiences restent dans AdventureLog, Grist n'en fait pas un second referentiel."
+      - "Experiences : elles restent dans le parcours existant (PLT-826), Grist n'en fait pas un second referentiel."
       - "PLT-823 (Orilue) : contrat de source API cote Orilue, pas un second referentiel ici."
 ---
 # PLT-825 : client OIDC et email administrateur lus dans Doppler (l'email est celui de l'admin
