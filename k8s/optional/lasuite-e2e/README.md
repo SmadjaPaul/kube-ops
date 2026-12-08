@@ -83,7 +83,7 @@ Preuve de restauration des médias : appliquer `media-restore-drill.yaml` et lir
 | Médias | PASS : 5 objets sauvegardés, restaurés et identiques (`rclone check --download`), 3 témoins `recette-*`, Job en 42 s |
 | WOPI hors O1 | PASS : CheckFileInfo, GetFile, PutFile et Lock sans jeton ou avec un jeton faux refusés (403) ; session WOPI anonyme refusée (401) |
 
-Limites : jeton valide d'un fichier présenté sur un autre, et hôte WOPI non autorisé côté Collabora, non testés au runtime. Drive exige la preuve WOPI signée par Collabora sur toute l'API hôte (clé publiée par la discovery) : aucun script ne peut donc jouer l'éditeur. `tests/e2e/specs/lasuite-wopi.spec.ts` vérifie que cette API refuse les appels non signés (`WOPI_PROOF_REQUIRED`) et relit le document restauré par `/media/` (`WOPI_RESTORE`). L'édition et l'enregistrement restent une vérification à la main dans l'éditeur. Scénarios réécrits : non exécutés.
+Limites : jeton valide d'un fichier présenté sur un autre, et hôte WOPI non autorisé côté Collabora, non testés au runtime. Drive exige la preuve WOPI signée par Collabora sur toute l'API hôte (clé publiée par la discovery) : `tests/e2e/specs/lasuite-wopi.spec.ts` vérifie que cette API refuse les appels non signés (`WOPI_PROOF_REQUIRED`) et relit le document restauré par `/media/` (`WOPI_RESTORE`). `WOPI_EDIT` signe ses appels (LOCK, PutFile, GetFile, UNLOCK) avec la clé de la recette (Secret `e2e-lasuite-office-proof`), lue dans le fichier `WOPI_PROOF_KEY_FILE` ; sans ce fichier il est ignoré. Ne jamais lui donner la clé de production. Scénarios réécrits : NOT_TESTED au runtime.
 
 ## Passage en production : ce qui manque
 

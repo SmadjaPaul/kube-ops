@@ -1,5 +1,6 @@
 import { test, expect, BrowserContext } from '@playwright/test';
-import { createHash } from 'node:crypto';
+import { createHash, sign } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import {
   URLs,
   attachClassification,
@@ -14,9 +15,10 @@ import {
  * editor). The scenarios only run against an explicitly configured disposable
  * target: without DRIVE_URL and OFFICE_URL they are skipped, never production.
  *
- * Drive only accepts host API calls signed with the Collabora proof key, so no
- * script can play the editor. Editing and saving stay a manual check in the
- * editor; here the host API is only checked to refuse unsigned calls.
+ * Drive only accepts host API calls signed with the Collabora proof key. The
+ * unsigned refusals need no key. The signed round trip plays the editor with the
+ * key of the disposable target, read from WOPI_PROOF_KEY_FILE; without that file
+ * it is skipped.
  */
 
 const drive = URLs.drive;
@@ -55,6 +57,26 @@ async function download(context: BrowserContext, itemId: string) {
   const got = await context.request.get(url);
   expect(got.status(), 'WOPI_MEDIA_GET').toBe(200);
   return got.body();
+}
+
+// Proof headers of a WOPI request, built the way Drive checks them: length
+// prefixed token, upper-cased URL and .NET ticks, signed RSA-SHA256.
+function proofHeaders(key: Buffer, token: string, url: string) {
+  const ticks = Buffer.alloc(8);
+  ticks.writeBigUInt64BE(BigInt(Date.now()) * 10_000n + 621_355_968_000_000_000n);
+  const fields = [Buffer.from(token), Buffer.from(url.toUpperCase()), ticks];
+  const proof = Buffer.concat(
+    fields.flatMap((field) => {
+      const length = Buffer.alloc(4);
+      length.writeUInt32BE(field.length);
+      return [length, field];
+    }),
+  );
+  return {
+    Authorization: `Bearer ${token}`,
+    'X-WOPI-Proof': sign('RSA-SHA256', proof, key).toString('base64'),
+    'X-WOPI-TimeStamp': ticks.readBigUInt64BE().toString(),
+  };
 }
 
 async function uploadProbe(context: BrowserContext) {
@@ -147,19 +169,65 @@ test.describe('La Suite WOPI Collabora', () => {
     const headers = { Authorization: `Bearer ${await wopiToken(context, probe.id)}` };
     const host = `${drive}/api/v1.0/wopi/files/${probe.id}`;
 
-    // A valid session token alone must open nothing. Drive v0.25 answers 500 for
-    // a missing proof, so any error status counts as a refusal.
-    const info = await context.request.get(`${host}/`, { headers });
-    expect(info.status(), 'WOPI_CHECK_FILE_INFO_UNSIGNED').toBeGreaterThanOrEqual(400);
+    // Drive v0.25.3 answers exactly 500 for a missing proof. Any other status
+    // fails: a PutFile that skips the proof check would answer 409 to this lock.
+    const info = await context.request.get(host, { headers });
+    expect(info.status(), 'WOPI_CHECK_FILE_INFO_UNSIGNED').toBe(500);
     const got = await context.request.get(`${host}/contents`, { headers });
-    expect(got.status(), 'WOPI_GET_FILE_UNSIGNED').toBeGreaterThanOrEqual(400);
+    expect(got.status(), 'WOPI_GET_FILE_UNSIGNED').toBe(500);
     const put = await context.request.post(`${host}/contents`, {
-      headers: { ...headers, 'X-WOPI-Override': 'PUT' },
+      headers: { ...headers, 'X-WOPI-Override': 'PUT', 'X-WOPI-Lock': 'prd149-unsigned' },
       data: Buffer.from('PRD-149 unsigned write\n'),
     });
-    expect(put.status(), 'WOPI_PUT_FILE_UNSIGNED').toBeGreaterThanOrEqual(400);
+    expect(put.status(), 'WOPI_PUT_FILE_UNSIGNED').toBe(500);
+  });
 
-    expect(await download(context, probe.id), 'WOPI_CONTENT_UNCHANGED').toEqual(probe.content);
+  test('WOPI_EDIT a signed editor locks, saves and reads back', async ({ context }) => {
+    const keyFile = process.env.WOPI_PROOF_KEY_FILE ?? '';
+    test.skip(!keyFile, 'Proof key of the disposable target not provided (WOPI_PROOF_KEY_FILE)');
+    const key = readFileSync(keyFile);
+
+    await login(context, qaCredentials());
+    const probe = await uploadProbe(context);
+    const token = await wopiToken(context, probe.id);
+    const file = `${drive}/api/v1.0/wopi/files/${probe.id}`;
+    const contents = `${file}/contents`;
+    const lock = { 'X-WOPI-Lock': 'prd149-edit' };
+    const override = (url: string, action: string) => ({
+      ...proofHeaders(key, token, url),
+      ...lock,
+      'X-WOPI-Override': action,
+    });
+
+    const locked = await context.request.post(file, { headers: override(file, 'LOCK') });
+    expect(locked.status(), 'WOPI_LOCK').toBe(200);
+    try {
+      // With the lock held, only the missing proof can stop this write.
+      const unsigned = await context.request.post(contents, {
+        headers: { Authorization: `Bearer ${token}`, ...lock, 'X-WOPI-Override': 'PUT' },
+        data: Buffer.from('PRD-149 unsigned write\n'),
+      });
+      expect(unsigned.status(), 'WOPI_PUT_FILE_UNSIGNED_LOCKED').toBe(500);
+      const kept = await context.request.get(contents, {
+        headers: proofHeaders(key, token, contents),
+      });
+      expect(kept.status(), 'WOPI_GET_FILE').toBe(200);
+      expect(await kept.body(), 'WOPI_CONTENT_UNCHANGED').toEqual(probe.content);
+
+      const edited = Buffer.from('PRD-149 WOPI edit probe\n');
+      const put = await context.request.post(contents, {
+        headers: override(contents, 'PUT'),
+        data: edited,
+      });
+      expect(put.status(), 'WOPI_PUT_FILE').toBe(200);
+      const after = await context.request.get(contents, {
+        headers: proofHeaders(key, token, contents),
+      });
+      expect(await after.body(), 'WOPI_EDIT_CONTENT').toEqual(edited);
+    } finally {
+      const unlocked = await context.request.post(file, { headers: override(file, 'UNLOCK') });
+      expect(unlocked.status(), 'WOPI_UNLOCK').toBe(200);
+    }
   });
 
   test('WOPI_SHARE a second user reads the shared document', async ({ browser, context }) => {
