@@ -1,6 +1,10 @@
 #!/usr/bin/env node
 // PLT-768 : canal de confiance entre le reviewer et le publieur, dans un pod de factory-review-control.
-// Il lit les PR ouvertes, relit chaque tête sans check de l'App relectrice, puis publie le verdict.
+// Il lit les PR ouvertes, relit chaque tête sans verdict de l'App relectrice, puis publie le verdict.
+// Un refus n'est relu, sur le même SHA, que si le relecteur a changé (FACTORY_REVIEW_REVISION) ou si une
+// entrée de review-rechecks.json, mergée sur la branche par défaut, déclare un faux positif.
+// Chaque verdict est un nouveau check (les anciens restent), trois verdicts par SHA au plus, et un succès
+// n'est jamais relu. Les têtes qui attendent depuis le plus longtemps passent d'abord.
 // La clé de l'App et la clé du modèle ne quittent pas ce pod ; le reviewer n'a aucun outil et son
 // processus ne reçoit pas la clé de l'App. Aucun verdict : aucun check `factory-review` (le check absent
 // bloque) et le passage suivant réessaie, trois essais par tête, par fenêtre de 6 heures et par révision
@@ -26,6 +30,9 @@ const FINAL = ["binary_change"];
 // Marque d'essai, jamais requise. Écrite avant le reviewer : un pod tué compte aussi.
 export const ATTEMPT_CHECK = "factory-review-attempt";
 const MAX_ATTEMPTS = 3;
+const MAX_VERDICTS = 3;
+// [{"pr": N, "head": SHA, "reason": "...", "evidence": "..."}] : chaque entrée ouvre une seule nouvelle revue.
+const RECHECKS = "scripts/optio/review-rechecks.json";
 const ATTEMPT_WINDOW_MS = 6 * 3600_000;
 const b64u = (value) => Buffer.from(value).toString("base64url");
 
@@ -64,25 +71,53 @@ export async function gate({ repo, appId, pem, env, tmp, max = 3, fetchImpl = fe
   const revision = env.FACTORY_REVIEW_REVISION || "";
   const output = (head, reason) => ({ title: `${ATTEMPT_CHECK}: ${reason}`, summary: `head ${head}: ${reason}` });
   const done = [];
-  let reviews = 0;
+  // Lu sur la branche par défaut (jamais sur une PR). Illisible : aucune tête déjà jugée n'est relue.
+  const rechecks = await api(`/repos/${repo}/contents/${RECHECKS}`, token)
+    .then((file) => JSON.parse(Buffer.from(file.content, "base64").toString("utf8")))
+    .then((list) => list.filter((entry) => entry?.reason && entry.evidence)).catch(() => null);
+  if (!rechecks) console.error(JSON.stringify({ reason: "rechecks_unreadable" }));
+  const failed = (pull, error) => {
+    // Code court seulement : jamais le message brut d'une commande ni le corps d'une réponse.
+    const code = [error.cause?.code, error.message].find((value) => /^\w{1,60}$/.test(value ?? "")) ?? error.name;
+    done.push({ pr: pull.number, head: pull.head.sha, conclusion: null, reason: "pull_failed", error: code });
+  };
+  const queue = [];
   for (const pull of await api(`/repos/${repo}/pulls?state=open&per_page=100`, token)) {
-    if (reviews >= max) break;
     if (pull.draft || pull.base.ref !== pull.base.repo.default_branch) continue;
     // Fork : n'importe qui peut en ouvrir et faire dépenser le budget du modèle.
     if (pull.head.repo?.full_name?.toLowerCase() !== repo.toLowerCase()) continue;
     const head = pull.head.sha;
     // Une PR en erreur n'arrête pas le passage.
     try {
-      if ((await checkRuns(head, GATE_CHECK)).some((check) => check.status === "completed")) continue;
+      const asked = (rechecks ?? []).filter((entry) => entry.pr === pull.number && entry.head === head).length;
+      const key = asked ? `${revision}#${asked}` : revision;
+      const verdicts = (await checkRuns(head, GATE_CHECK)).filter((check) => check.status === "completed");
+      if (verdicts.length >= MAX_VERDICTS || (!rechecks && verdicts.length) ||
+          verdicts.some((check) => check.conclusion !== "failure" || (check.external_id || "") === key)) continue;
+      const marks = await checkRuns(head, ATTEMPT_CHECK);
+      // Première revue : trois essais par fenêtre. Relecture d'un refus : trois essais en tout.
       // Une marque sans date compte : le budget du modèle reste borné.
-      const recent = (await checkRuns(head, ATTEMPT_CHECK)).filter((mark) => (mark.external_id || "") === revision &&
-        !(Date.parse(mark.started_at) < Date.now() - ATTEMPT_WINDOW_MS));
+      const recent = marks.filter((mark) => (mark.external_id || "") === key &&
+        (verdicts.length > 0 || !(Date.parse(mark.started_at) < Date.now() - ATTEMPT_WINDOW_MS)));
       if (recent.length >= MAX_ATTEMPTS) {
         done.push({ pr: pull.number, head, conclusion: null, reason: "retries_paused" });
         continue;
       }
-      reviews += 1;
-      const mark = await api(`/repos/${repo}/check-runs`, token, { name: ATTEMPT_CHECK, head_sha: head, external_id: revision,
+      // Attente : depuis le dernier essai sur cette tête, sinon depuis son arrivée sur GitHub (date serveur de
+      // ses check suites, pas celle du commit). Un push sur une vieille PR ne passe donc pas devant.
+      const tried = Math.max(0, ...marks.map((mark) => Date.parse(mark.started_at) || 0));
+      const pushed = tried ? [] : (await api(`/repos/${repo}/commits/${head}/check-suites?per_page=100`, token)).check_suites ?? [];
+      const arrived = pushed.map((suite) => Date.parse(suite.created_at)).filter(Number.isFinite);
+      const since = tried || (arrived.length ? Math.min(...arrived) : Date.parse(pull.created_at) || 0);
+      queue.push({ pull, head, key, since });
+    } catch (error) {
+      failed(pull, error);
+    }
+  }
+  queue.sort((a, b) => a.since - b.since || a.pull.number - b.pull.number);
+  for (const { pull, head, key } of queue.slice(0, max)) {
+    try {
+      const mark = await api(`/repos/${repo}/check-runs`, token, { name: ATTEMPT_CHECK, head_sha: head, external_id: key,
         status: "completed", conclusion: "neutral", output: output(head, "attempt") });
       const started = Date.now();
       const out = path.join(tmp, `record-${pull.number}.json`);
@@ -93,7 +128,7 @@ export async function gate({ repo, appId, pem, env, tmp, max = 3, fetchImpl = fe
         "--bundles", env.FACTORY_BUNDLES_ROOT || "/opt/factory-bundles", "--out", out], env)).out;
       let result = { conclusion: null, reason: reviewed.reason, cause: reviewed.cause, exit: reviewed.exit, signal: reviewed.signal };
       if (reviewed.verdict || FINAL.includes(reviewed.reason)) {
-        result = await publish({ repo, pr: pull.number, head, appId, token, fetchImpl, taskId: reviewed.taskId,
+        result = await publish({ repo, pr: pull.number, head, appId, token, fetchImpl, taskId: reviewed.taskId, externalId: key,
           record: reviewed.verdict ? JSON.parse(fs.readFileSync(out, "utf8")) : null,
           envelopeSha256: reviewed.envelopeSha256, envelopeNonce: reviewed.envelopeNonce, locations: reviewed.locations });
       } else {
@@ -103,9 +138,7 @@ export async function gate({ repo, appId, pem, env, tmp, max = 3, fetchImpl = fe
       }
       done.push({ pr: pull.number, head, ...result, seconds: Math.round((Date.now() - started) / 1000), usage: reviewed.usage });
     } catch (error) {
-      // Code court seulement : jamais le message brut d'une commande ni le corps d'une réponse.
-      const code = [error.cause?.code, error.message].find((value) => /^\w{1,60}$/.test(value ?? "")) ?? error.name;
-      done.push({ pr: pull.number, head, conclusion: null, reason: "pull_failed", error: code });
+      failed(pull, error);
     }
   }
   return done;

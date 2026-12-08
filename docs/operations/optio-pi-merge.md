@@ -208,8 +208,13 @@ Canal de confiance : `scripts/optio/factory-review-gate.mjs`, CronJob `factory-r
 `factory-review-control` (actif, toutes les 5 minutes, dépôt kube-ops seul). Il relit les têtes sans check de l'App, puis publie. Sans verdict, il ne
 publie rien : le check absent bloque et le passage suivant réessaie, trois essais par tête et par fenêtre de
 6 heures (marque `factory-review-attempt`) ; une panne de modèle ou de budget ne demande donc aucun commit.
-`failure` est définitif et demande un nouveau commit : verdict autre qu'`approve`, binaire, ou lecture GitHub
-de la PR en panne pendant la publication. CronJob en panne : aucun check, donc toutes les PR bloquées une fois
+`failure` vient d'un verdict autre qu'`approve`, d'un binaire ou d'une lecture GitHub en panne pendant la publication.
+Elle se corrige par un commit, ou se relit sur le même SHA dans deux cas : le relecteur a changé
+(`FACTORY_REVIEW_REVISION`, posée par une PR mergée), ou un faux positif est établi et déclaré par une PR qui ajoute
+`{"pr": N, "head": SHA, "reason": "...", "evidence": "..."}` à `scripts/optio/review-rechecks.json`
+(chemin réservé, lu sur `main`, une revue par entrée ; une entrée ne se retire pas). Chaque verdict est un nouveau check, les anciens restent.
+Bornes : trois verdicts par SHA, trois essais par relecture, jamais de relecture d'un `success`, jamais de `success`
+sans verdict `approve`. File : trois revues par passage, la tête qui attend depuis le plus longtemps d'abord. CronJob en panne : aucun check, donc toutes les PR bloquées une fois
 le ruleset appliqué ; retour arrière : `suspended = ["kube-ops"]` (homelab-infra `terraform/github`), apply, corriger, retirer. Les PR de forks ne sont pas relues. La clé de l'App et la clé Agentgateway
 restent dans ce namespace (Secret `factory-review-gate-app` : `app-id`, `private-key.pem`).
 
