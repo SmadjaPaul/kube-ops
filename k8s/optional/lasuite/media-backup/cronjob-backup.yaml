@@ -1,5 +1,8 @@
 # Quotidien, creneau du soir (le noeud est souvent eteint la nuit). rclone copie les deux
-# buckets (lecture seule) dans un volume ephemere, puis restic n'envoie que le nouveau.
+# buckets dans un volume ephemere (copie seule, mais avec les cles lecture-ecriture de
+# l'application), puis restic n'envoie que le nouveau.
+# Un bucket vide qui avait des fichiers a la sauvegarde precedente fait echouer le Job
+# (alerte). Un bucket qui n'a jamais eu de fichier reste un succes.
 # Limite : 20 Gi de medias. Au-dela le pod est expulse, le Job echoue et l'alerte sonne.
 apiVersion: batch/v1
 kind: CronJob
@@ -75,7 +78,18 @@ spec:
           containers:
             - name: files
               image: restic/restic:0.19.1@sha256:136600b6ff6843d61d355f7f71f460a166429f35de6fd11b568fece3c9a4d510
-              command: ["/bin/sh", "/scripts/backup-files.sh"]
+              command: ["/bin/sh", "-euc"]
+              args:
+                - |
+                  previous="$(restic dump --host "$RESTIC_HOST" --tag "$APP-files" latest "$MANIFEST_DIR/INDEX.tsv" 2>/dev/null || :)"
+                  for name in docs drive; do
+                    [ -z "$(find "/source/$name" -type f | head -n 1)" ] || continue
+                    case "$previous" in
+                      *"source/$name/"*) echo "FAIL: bucket $name vide, la sauvegarde precedente avait des fichiers" >&2; exit 1 ;;
+                    esac
+                    echo "bucket $name vide"
+                  done
+                  exec /bin/sh /scripts/backup-files.sh
               env:
                 - {name: APP, value: lasuite-media}
                 - {name: RESTIC_HOST, value: lasuite-media-restic}
