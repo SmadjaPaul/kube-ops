@@ -33,6 +33,16 @@ Don't create a second space in the Dashboard: it would not have the read-only mo
 6. **Users**: add a local account `agent`, not an administrator, `write` member of `knowledge`, Runtime API off. Its
    password is used only to approve the MCP connection. Agents never receive it.
 
+## Add a person
+
+SilverBullet access doesn't need any Authentik administration role.
+
+1. In Authentik, add the person to the group `silverbullet-users`.
+2. In the SilverBullet Dashboard, **Users**: add the SSO account (same email), not an administrator.
+3. Make the account a `write` or `read` member of `knowledge`.
+
+To remove access, disable the SilverBullet account and remove the person from the group.
+
 ## Agent access
 
 The native MCP endpoint is `/.mcp` (OAuth 2.1, consent per space). The shared agent gateway connects it. An agent can
