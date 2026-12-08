@@ -1,0 +1,22 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: silverbullet
+  namespace: silverbullet
+spec:
+  selector: { app.kubernetes.io/name: silverbullet }
+  ports:
+    - { name: http, port: 80, targetPort: http }
+---
+# PLT-810 : route privee (Gateway/internal, LAN) ; aucune route sur Gateway/external.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: silverbullet
+  namespace: silverbullet
+spec:
+  parentRefs: [{ name: internal, namespace: gateway }]
+  hostnames: ["silverbullet.smadja.dev"]
+  rules:
+    - matches: [{ path: { type: PathPrefix, value: / } }]
+      backendRefs: [{ name: silverbullet, port: 80 }]

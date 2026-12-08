@@ -1,0 +1,5 @@
+# PLT-810 : application interne (route LAN seulement), un seul compte SilverBullet
+# (SB_USER genere dans le cluster) : aucune route publique, aucun OIDC en amont.
+admin: true
+exceptions:
+  observability: "aucun ServiceMonitor dans ce POC (port de metriques non expose) ; surveillance par la couverture generique kube-prometheus-stack (KubePodCrashLooping, KubePodNotReady)"

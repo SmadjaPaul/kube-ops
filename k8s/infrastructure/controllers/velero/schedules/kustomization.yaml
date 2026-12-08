@@ -22,6 +22,8 @@ resources:
   - daily-romm.yaml
   - daily-invoice-ninja.yaml
   - daily-mealie.yaml
+  # PLT-810 : second brain SilverBullet (espace sur PVC, donnees personnelles).
+  - daily-silverbullet.yaml
   - daily-ntfy.yaml
   - daily-paperless.yaml
   - daily-sure.yaml

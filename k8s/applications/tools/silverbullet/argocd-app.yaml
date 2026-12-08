@@ -1,0 +1,5 @@
+name: silverbullet
+namespace: silverbullet
+# Stateful (espace sur PVC, donnees personnelles) : post-merge en notification, jamais en revert automatique.
+postMerge: notify
+preview: false

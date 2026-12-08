@@ -1,0 +1,18 @@
+apiVersion: velero.io/v1
+kind: Schedule
+metadata:
+  name: velero-daily-silverbullet
+  namespace: velero
+  labels:
+    backup-tier: daily
+    backup-app: silverbullet
+spec:
+  schedule: "20 4 * * *"
+  template:
+    includedNamespaces: [silverbullet]
+    includedResources: ['*']
+    excludedResources: [events, storageclasses.storage.k8s.io]
+    # Sauvegarde du volume de l'espace (notes, pieces jointes) vers R2.
+    defaultVolumesToFsBackup: true
+    storageLocation: r2
+    ttl: 336h

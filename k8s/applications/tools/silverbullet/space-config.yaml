@@ -1,0 +1,105 @@
+# PLT-810 : configuration et gabarits du second brain, versionnes dans Git (source de
+# verite de la structure) et montes en lecture seule.
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: silverbullet-config, namespace: silverbullet}
+data:
+  CONFIG.md: |
+    # Second brain : convention
+
+    Une note = une page Markdown, un dossier par type (`Sources/`, `Connaissances/`,
+    `Journal/`, `Projets/`, `Decisions/`). Frontmatter stable (id, type, status, created,
+    sources, tags) ; convention complete : `docs/operations/silverbullet-second-brain.md`.
+
+    ```space-lua
+    tag.define {
+      name = "kb-note",
+      schema = {
+        type = "object",
+        properties = {
+          id = { type = "string" },
+          type = { type = "string", enum = { "source", "knowledge", "journal", "project", "decision" } },
+          status = { type = "string", enum = { "draft", "active", "archived" } },
+          created = { type = "string" },
+          sources = schema.array("string") },
+        required = { "id", "type", "status", "created", "sources" } },
+    }
+    ```
+---
+# PLT-810 : un gabarit par type de note ; frontmatter en bloc litteral pour que
+# l'interpolation Lua (`${date.today()}`) fonctionne dans la page creee.
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: silverbullet-templates, namespace: silverbullet}
+data:
+  source.md: |
+    ---
+    command: "Second brain: Source"
+    suggestedName: "Sources/${date.today()}"
+    tags: meta/template/page
+    frontmatter: |
+      id: kb-source-${date.today()}-01
+      type: source
+      status: draft
+      created: "${date.today()}"
+      sources: []
+      tags: kb-note
+    ---
+    |^|
+  knowledge.md: |
+    ---
+    command: "Second brain: Connaissance"
+    suggestedName: "Connaissances/${date.today()}"
+    tags: meta/template/page
+    frontmatter: |
+      id: kb-knowledge-${date.today()}-01
+      type: knowledge
+      status: draft
+      created: "${date.today()}"
+      sources: []
+      tags: kb-note
+    ---
+    |^|
+  journal.md: |
+    ---
+    command: "Second brain: Journal"
+    suggestedName: "Journal/${date.today()}"
+    openIfExists: true
+    tags: meta/template/page
+    frontmatter: |
+      id: kb-journal-${date.today()}-01
+      type: journal
+      status: draft
+      created: "${date.today()}"
+      sources: []
+      tags: kb-note
+    ---
+    |^|
+  project.md: |
+    ---
+    command: "Second brain: Projet"
+    suggestedName: "Projets/${date.today()}"
+    tags: meta/template/page
+    frontmatter: |
+      id: kb-project-${date.today()}-01
+      type: project
+      status: draft
+      created: "${date.today()}"
+      sources: []
+      tags: kb-note
+    ---
+    |^|
+  decision.md: |
+    ---
+    command: "Second brain: Decision"
+    suggestedName: "Decisions/${date.today()}"
+    tags: meta/template/page
+    frontmatter: |
+      id: kb-decision-${date.today()}-01
+      type: decision
+      status: draft
+      created: "${date.today()}"
+      sources: []
+      tags: kb-note
+    ---
+    |^|
