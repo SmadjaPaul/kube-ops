@@ -27,8 +27,12 @@ export function mergeTree({ remote, main, head }) {
     const merged = git("merge-tree", "--write-tree", "--no-messages", main, head);
     if (merged.status === 1) return null;
     const tree = read(merged).split("\n")[0];
-    const diff = (format) => read(git("diff-tree", "-r", "-z", "--no-renames", "--no-ext-diff", "--no-textconv", format, main, tree))
-      .split("\0").filter(Boolean);
+    const diff = (format) => {
+      const out = read(git("diff-tree", "-r", "-z", "--no-renames", "--no-ext-diff", "--no-textconv", format, main, tree));
+      // Deux noms non UTF-8 se décodent pareil : la taille et le drapeau binaire de l'un iraient à l'autre.
+      if (out.includes("\uFFFD")) throw new Error("path_not_utf8");
+      return out.split("\0").filter(Boolean);
+    };
     const sizes = new Map(diff("--numstat").map((line) => {
       const [additions, deletions, ...name] = line.split("\t");
       return [name.join("\t"), { additions, deletions }];

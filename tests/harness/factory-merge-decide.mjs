@@ -168,3 +168,14 @@ test("ni pilote de merge, ni textconv, ni hook : aucune configuration extérieur
   assert.deepEqual(mergeTree(repo).files.map((f) => f.filename), [".gitattributes", "docs/a.md"]);
   assert.equal(fs.existsSync(marker), false);
 });
+test("noms non UTF-8 : deux noms qui se décodent pareil échangeraient taille et drapeau binaire : refus", (t) => {
+  const repo = repository(t, { change: edit });
+  const git = (args, input) => execFileSync("git", ["-C", repo.dir, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { input, encoding: "utf8" }).trim();
+  const blob = git(["hash-object", "-w", "--stdin"], "x\n");
+  const entry = (byte) => Buffer.concat([Buffer.from(`100644 ${blob}\tdocs/n`), Buffer.from([byte]), Buffer.from(".md\0")]);
+  git(["read-tree", repo.main]);
+  git(["update-index", "-z", "--index-info"], Buffer.concat([entry(0x80), entry(0x81)]));
+  const head = git(["commit-tree", git(["write-tree"]), "-p", repo.main, "-m", "c"]);
+  git(["update-ref", "refs/heads/odd", head]);
+  assert.throws(() => mergeTree({ ...repo, head }), /path_not_utf8/);
+});
