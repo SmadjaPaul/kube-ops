@@ -12,7 +12,12 @@ auto-merge (#2510).
 Dépôt kube-ops seul ; une PR par passage ; squash avec `sha` = tête jugée et message fixé (jamais celui du worker). Toutes les conditions, sinon refus :
 
 - auteur `homelab-optio-factory[bot]`, branche `optio/`, du dépôt, base `main`, prête, sans conflit, sans `MANDAT` ;
-- fichiers lus par `compare(SHA de main...tête)`, jamais `pulls/N/files` (qui suit la base courante) ; 300 = refus ;
+- historique linéaire : un commit de `main..tête` à plusieurs parents = refus (un commit de merge fabriqué annule
+  du contenu de `main` sans le montrer) ; « Update branch » en crée un : ouvrir une PR neuve ;
+- fichiers jugés = résultat réel du merge : `merge_commit_sha`, parents exactement `main` et la tête, comparé à
+  `main` ; jamais `pulls/N/files` (qui suit la base courante) ; 300 = refus ;
+- base jamais changée (timeline) : sinon les checks exigés n'ont pas tourné contre `main` ;
+- aucune demande de changement ouverte sur une PR fermée portant la même tête (recherche GitHub) ;
 - mandat : `docs/**/*.md` (liste de `pi-merge.sh`), sans `docs/runbooks/`, sans les documents cités par
   `AGENTS.md`, `CLAUDE.md` ou `.agents/`, sans ce fichier ; `pr-scope-check.sh` du commit épinglé (400 lignes,
   15 fichiers, chemins réservés). Élargir ce mandat demande une PR relue ;
@@ -23,6 +28,10 @@ Dépôt kube-ops seul ; une PR par passage ; squash avec `sha` = tête jugée et
 - protections vues par son propre jeton : verrou `update` présent et isolé, contournable par lui en mode
   `pull_request` ; **tout autre ruleset `current_user_can_bypass: never`** ; sinon il ne merge rien ;
 - permissions de l'App inchangées. Seconde lecture complète, puis PR (base, SHA, tête) et `main` relus avant le merge.
+
+Limite connue : GitHub ne régénère pas le commit de test à chaque avance de `main` (observé le 08/12 sur des PR
+ouvertes). Le mergeur refuse alors `merge_result_unproven` jusqu'à une régénération ou un nouveau commit sur la
+branche. Fréquence réelle : NOT_PROVEN, à mesurer en `dry-run`.
 
 ## Configuration des rulesets (remplace homelab-infra#925)
 
@@ -62,7 +71,8 @@ Nom et description à corriger (« admin » seul est faux). Plan attendu : 1 cr�
 
 1. `REVERT_BOT_PRIVATE_KEY` est un secret de dépôt : un workflow poussé sur une branche peut le lire, et
    `homelab-optio-factory` a Workflows en écriture. Le placer dans un environnement limité à `main`
-   (`environment:` sur le job `revert` de `post-merge-verify.yaml`), supprimer le secret de dépôt.
+   (`environment:` sur les deux jobs `revert` et `merge-revert` de `post-merge-verify.yaml`, qui lisent la clé),
+   puis supprimer le secret de dépôt.
 2. Retirer Workflows à l'App `homelab-optio-factory`.
 3. Confirmer que `ARC_DRIFT_TOKEN` (secret de dépôt) n'a que la lecture.
 4. Revert bot : **jamais d'auto-merge** avec le contournement `update` (branche au nom prévisible : un autre commit

@@ -283,6 +283,9 @@ has "[$merge | .containers[].command] == [[\"node\", \"/work/kube-ops/scripts/op
 has "[$merge | (.initContainers + .containers)[] | .image] == [\"$image\", \"$image\"]" merge-image
 has "[$merge | .automountServiceAccountToken, [.containers[].env[] | select(has(\"valueFrom\"))]] == [false, []]" merge-no-token
 has '[.[] | select(.kind == "CronJob") | select([.spec.jobTemplate.spec.template.spec.volumes[]?.secret.secretName] | index("factory-merge-app")) | .metadata.name] == ["factory-merge"]' merge-key-only
+# L'environnement doit couvrir les deux jobs qui lisent la clé du revert bot.
+grep -qF 'les deux jobs `revert` et `merge-revert`' "$repo_root/docs/operations/factory-merge.md" || fail "case=revert-environment-jobs"
+cases=$((cases + 1))
 
 # PLT-683 : le projet Argo `infrastructure` autorise `factory-review-control` mais pas ses types. Seuls le Role et le
 # RoleBinding `agent-operator-cronjob-run` (Job manuel du relecteur) peuvent y être déployés depuis k8s/infrastructure.
