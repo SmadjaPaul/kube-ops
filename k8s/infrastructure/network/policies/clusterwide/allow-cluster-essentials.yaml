@@ -46,6 +46,12 @@ spec:
           # Its own policy (k8s/applications/catalog/miniflux/networkpolicy.yaml) is its whole egress:
           # no LAN, no Kubernetes API.
           - miniflux
+          # PLT-645: agent application namespaces. Each one's own policy is its whole egress, so it
+          # must grant DNS (with the DNS proxy rule when it uses toFQDNs) and, if needed, the API.
+          - open-connector
+          - librechat
+          - agentgateway
+          - hindsight-personal
   enableDefaultDeny:
     ingress: false
     egress: false

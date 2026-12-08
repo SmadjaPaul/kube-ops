@@ -21,7 +21,9 @@ excluded() { # excluded FILE NAMESPACE -> 0 when namespace is excluded by a NotI
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 yq 'del(.spec.endpointSelector.matchExpressions[] | select(.key == "k8s:io.kubernetes.pod.namespace"))' "$policy" > "$tmp/neg.yaml"
 # PLT-806: Miniflux integrations may target private addresses, so it must not inherit 10.0.0.0/8.
-for namespace in optio pg-shared-restore-drill cnpg-restore-drill miniflux; do
+# PLT-645: agent application namespaces must not reach the administration LAN through this baseline.
+for namespace in optio pg-shared-restore-drill cnpg-restore-drill miniflux \
+  open-connector librechat agentgateway hindsight-personal; do
   if excluded "$tmp/neg.yaml" "$namespace"; then
     echo "OPTIO_CLUSTERWIDE_EXCLUSION=FAIL self-test: a policy without the exclusion was accepted"; exit 1
   fi
@@ -52,5 +54,47 @@ for mutation in '.spec.egress += [{"toEntities": ["kube-apiserver"]}]' \
 done
 if ! minimal "$miniflux_policy"; then
   echo "OPTIO_CLUSTERWIDE_EXCLUSION=FAIL miniflux egress is not minimal ($miniflux_policy)"; exit 1
+fi
+# PLT-645: once excluded, each own policy must keep what its flows need and add nothing back:
+# - a policy with toFQDNs carries the DNS proxy rule, else the names are never resolved to identities;
+# - the only CIDR is the internal Gateway VIP on 443 (LibreChat OIDC);
+# - the only entity is kube-apiserver on 6443 (CNPG), and no toNodes or toServices.
+own_egress_ok() { # own_egress_ok FILE -> 0 when every CiliumNetworkPolicy of FILE respects the above
+  yq -o=json eval-all '[select(.kind == "CiliumNetworkPolicy")]' "$1" | jq -e '
+    length > 0 and all(.[];
+      (.spec.egress // []) as $e
+      | ((any($e[]; has("toFQDNs")) | not)
+          or any($e[].toPorts[]?; any(.rules.dns[]?; .matchPattern == "*")))
+      and all($e[];
+        (has("toNodes") or has("toServices") or has("toRequires") | not)
+        and ((has("toCIDR") or has("toCIDRSet") | not)
+          or (.toCIDRSet == [{"cidr": "10.0.20.192/32"}] and (has("toCIDR") | not)
+              and [.toPorts[]?.ports[].port] == ["443"]))
+        and ((has("toEntities") | not)
+          or (.toEntities == ["kube-apiserver"] and [.toPorts[]?.ports[].port] == ["6443"]))
+        and (has("toEndpoints") or has("toFQDNs") or has("toEntities") or has("toCIDRSet"))))' >/dev/null
+}
+own_policies=(
+  "$root/k8s/applications/platform/open-connector/resources.yaml"
+  "$root/k8s/applications/platform/agentgateway/resources.yaml"
+  "$root/k8s/optional/personal-ai-2026/librechat/networkpolicy.yaml"
+  "$root/k8s/optional/personal-ai-2026/hindsight/networkpolicy.yaml"
+)
+for own in "${own_policies[@]}"; do
+  if ! own_egress_ok "$own"; then
+    echo "OPTIO_CLUSTERWIDE_EXCLUSION=FAIL own egress policy is incomplete or widened ($own)"; exit 1
+  fi
+done
+hindsight_policy="${own_policies[3]}"
+for mutation in 'del(.spec.egress[]?.toPorts[]?.rules)' \
+  '(select(.metadata.name == "hindsight-db-apiserver") | .spec.egress[0]) |= del(.toPorts)' \
+  '(select(.metadata.name == "hindsight-personal") | .spec.egress) += [{"toCIDR": ["10.0.0.0/8"]}]'; do
+  yq "$mutation" "$hindsight_policy" > "$tmp/own.yaml"
+  if own_egress_ok "$tmp/own.yaml"; then
+    echo "OPTIO_CLUSTERWIDE_EXCLUSION=FAIL self-test: a broken own policy was accepted ($mutation)"; exit 1
+  fi
+done
+if [ "$(yq -o=json -I=0 'select(.metadata.name == "hindsight-db-apiserver") | .spec.egress[].toEntities' "$hindsight_policy")" != '["kube-apiserver"]' ]; then
+  echo "OPTIO_CLUSTERWIDE_EXCLUSION=FAIL hindsight-db lacks the Kubernetes API egress ($hindsight_policy)"; exit 1
 fi
 echo "OPTIO_CLUSTERWIDE_EXCLUSION=PASS"
