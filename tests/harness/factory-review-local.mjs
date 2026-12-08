@@ -156,7 +156,7 @@ test("check requis ou facultatif rouge ou en cours, statut non vert : jamais adm
     refused(result);
     assert.equal(result.why, why);
   }
-  accepted(await pass({ runs: [run("v1-contract"), run("factory-review", "failure"), run("factory-review-attempt", "neutral")],
+  accepted(await pass({ runs: [run("v1-contract", "failure"), run("v1-contract", "success", { id: 2 }), run("factory-review", "failure"), run("factory-review-attempt", "neutral")],
   statuses: [status(), { context: "autre", state: "success" }, { context: "autre", state: "failure" }] }));
 });
 test("refus du modèle sur la même tête : l'attestation le dépasse par un nouveau check, un succès n'est jamais relu", async () => {

@@ -146,7 +146,7 @@ export async function gate({ repo, appId, pem, env, tmp, max = 3, fetchImpl = fe
         git(dir, repo, [head, current.base.sha, `+refs/heads/${current.base.ref}:refs/gate/base`]);
         return dir;
       };
-      const outcome = await localReview({ get: (url) => api(`/repos/${repo}/${url}`, token), repo, pull, keys: localKeys, tmp, ciState, headRuns, gitDir });
+      const outcome = await localReview({ get: (url) => api(`/repos/${repo}/${url}`, token), repo, pull, keys: localKeys, tmp, ciState, requiredChecks, headRuns, gitDir });
       if (outcome !== "accepted") {
         if (outcome) skipped(pull, "local_review_refused", { why: outcome });
         return false;

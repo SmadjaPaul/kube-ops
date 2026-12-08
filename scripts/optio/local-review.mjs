@@ -8,6 +8,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { diffRange } from "./factory-review-run.mjs";
 
 // Clés publiques admises (SPKI DER en base64). Liste vide : voie fermée.
 export const LOCAL_REVIEW_KEYS = [];
@@ -63,20 +64,9 @@ async function scope(get, pull, files, tmp) {
   }
 }
 
-// Mêmes refus que la revue du modèle : binaire (0 ligne dans la borne de taille), base de fusion multiple ou périmée
-// (kube-ops#2511). `refs/gate/base` est la pointe courante de la branche de base.
-function content(dir, base, head) {
-  const git = (...args) => execFileSync("git", ["-C", dir, ...args], { encoding: "utf8", maxBuffer: 4_000_000, stdio: ["ignore", "pipe", "ignore"] }).trim();
-  const mergeBase = git("merge-base", base, head);
-  const bases = git("merge-base", "--all", "refs/gate/base", head).split("\n");
-  if (bases.length !== 1 || git("merge-base", "--all", base, head) !== mergeBase) return "ambiguous_merge_base";
-  if (bases[0] !== mergeBase) return "stale_merge_base";
-  return /^-\t-\t/m.test(git("diff", "--ignore-submodules=none", "--numstat", "--no-renames", mergeBase, head)) ? "binary_change" : null;
-}
-
 // null : aucune attestation valide pour cette tête. "accepted", ou le code qui renvoie la PR à la revue du modèle.
 // `get` lit sous /repos/<repo>/ ; une lecture en panne lève une erreur, jamais une acceptation.
-export async function localReview({ get, repo, pull, keys, tmp, ciState, headRuns, gitDir }) {
+export async function localReview({ get, repo, pull, keys, tmp, ciState, requiredChecks, headRuns, gitDir }) {
   const head = pull.head.sha;
   const statuses = await pages(get, `commits/${head}/statuses`);
   // Une signature valide suffit, quel que soit son rang : un statut parasite plus récent ne la masque pas.
@@ -95,10 +85,14 @@ export async function localReview({ get, repo, pull, keys, tmp, ciState, headRun
   const required = await ciState(now);
   if (required) return required.reason;
   const own = (name) => name.startsWith("factory-review") || name === STATUS_CONTEXT;
-  // Tous les runs, sans dédoublonner par nom : deux workflows peuvent porter le même job.
-  if ((await headRuns(head)).some((run) => !own(run.name) && !(run.status === "completed" && GREEN.includes(run.conclusion)))) return "checks_not_green";
+  // Un check requis est déjà jugé par ciState sur son run le plus récent. Les autres, sans dédoublonner par nom.
+  const wanted = await requiredChecks(now.base.ref);
+  const judged = (run) => wanted.some(({ context, integration_id: app }) => run.name === context && (app == null || run.app?.id === app));
+  if ((await headRuns(head)).some((run) => !own(run.name) && !judged(run) && !(run.status === "completed" && GREEN.includes(run.conclusion)))) return "checks_not_green";
   // L'API rend les statuts du plus récent au plus ancien : le premier de chaque contexte fait foi.
   const first = statuses.filter((status, index) => statuses.findIndex((other) => other.context === status.context) === index);
   if (first.some((status) => !own(status.context) && status.state !== "success")) return "checks_not_green";
-  return content(gitDir(now), now.base.sha, head) ?? "accepted";
+  const dir = gitDir(now);
+  const git = (...args) => execFileSync("git", ["-C", dir, ...args], { maxBuffer: 4_000_000, stdio: ["ignore", "pipe", "ignore"] });
+  return diffRange(git, now.base.sha, head).refused ?? "accepted";
 }
