@@ -27,6 +27,7 @@ function commit(file, content) {
 }
 git("init", "-q", "-b", "main");
 const base = commit("AGENTS.md", "# Dépôt factice\n\nAucun pod `privileged`. Aucun secret dans Git. La documentation seule ne demande aucun test.\n");
+git("update-ref", "refs/gate/base", base);
 const pull = (file, content) => {
   git("checkout", "-q", "-B", "pr", base);
   return commit(file, content);
@@ -63,9 +64,9 @@ process.exit(${status});
 }
 
 // Revue puis publication sur un faux GitHub ; `pushed` simule un nouveau commit après la revue.
-async function gate(head, job, { pushed } = {}) {
+async function gate(head, job, { pushed, from = base } = {}) {
   const out = path.join(tmp, "record.json");
-  const reviewed = await run(["--git", repo, "--repo", "o/r", "--pr", "7", "--head", head, "--base", base, "--job", job,
+  const reviewed = await run(["--git", repo, "--repo", "o/r", "--pr", "7", "--head", head, "--base", from, "--job", job,
     "--bundles", process.env.FACTORY_BUNDLES_ROOT ?? tmp, "--out", out],
   REAL ? process.env : { PATH: process.env.PATH, AGENTGATEWAY_URL: "http://127.0.0.1:9", AGENTGATEWAY_API_KEY: "test-key" });
   const writes = [];
@@ -142,6 +143,26 @@ if (REAL) {
     git("commit", "-qm", "gitlink");
     const result = await gate(git("rev-parse", "HEAD"), stubHarness("gitlink", { expect: "Subproject commit" }));
     assert.equal(result.conclusion, "success", result.reason);
+  });
+  test("deux bases de fusion : aucun verdict, même si la base annoncée date", async () => {
+    const left = pull("a.md", "a\n");
+    const right = pull("b.md", "b\n");
+    const merged = git("commit-tree", `${left}^{tree}`, "-p", left, "-p", right, "-m", "main");
+    const crafted = git("commit-tree", `${right}^{tree}`, "-p", left, "-p", right, "-m", "pr");
+    for (const from of [merged, left]) {
+      git("update-ref", "refs/gate/base", merged);
+      const result = await gate(crafted, stubHarness("bases"), { from });
+      git("update-ref", "refs/gate/base", base);
+      assert.deepEqual([result.reviewed.reason, result.conclusion], ["ambiguous_merge_base", "failure"], from);
+    }
+  });
+  test("pointe de la base plus récente que la base annoncée, reprise par la tête : aucun verdict", async () => {
+    const newer = pull("guard.sh", "exit 1\n");
+    git("update-ref", "refs/gate/base", newer);
+    git("checkout", "-q", "-B", "pr", newer);
+    const result = await gate(commit("note.md", "n\n"), stubHarness("stale"));
+    git("update-ref", "refs/gate/base", base);
+    assert.deepEqual([result.reviewed.reason, result.conclusion], ["stale_merge_base", "failure"]);
   });
   test("binaire : aucun verdict", async () => {
     const result = await gate(pull("blob.bin", Buffer.from([0, 1, 2])), stubHarness("bin"));
