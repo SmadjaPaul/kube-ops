@@ -1,0 +1,2 @@
+exceptions:
+  observability: "le /metrics natif (:15020) est scrape par le PodMonitor `mcp-gateway` (k8s/infrastructure/monitoring/scrape-targets/) ; sante du pod par les regles generiques kube-prometheus-stack"
