@@ -6,6 +6,53 @@ NOT_TESTED. Journal attendu avant le verrou : `merge_lock_missing` sur chaque ca
 `scripts/optio/factory-merge.mjs` et `factory-merge-decide.mjs`, `factory-merge-git.mjs`, CronJob `factory-merge` (`factory-review-control`), App `smadja-factory-merger`
 (6107916), Secret `factory-merge-app`. `pi-merge.sh` reste désactivé : ne pas le réactiver.
 
+## Qui merge quoi
+
+Règle : homelab-infra `docs/decisions.md`, D-2026-12-08-03. La voie `--admin` n'est ouverte que si cette entrée est
+sur son `main`.
+
+| Acteur | Merge |
+|---|---|
+| Worker Optio, reviewer | jamais |
+| Mergeur `smadja-factory-merger` | son périmètre (ci-dessous), selon son état |
+| Agent admin du Mac lancé par Paul, sous mandat administratif (D-2026-12-07-06) | après revue indépendante et checks verts (procédure ci-dessous) |
+| Paul | `MANDAT`, changement des règles de merge, exceptions de sécurité, chemins réservés (sauf l'exception de la procédure) |
+
+Procédure de l'agent du Mac. `--admin` sert au seul verrou `update`, mais il franchit aussi `factory-review` : le
+rôle admin peut contourner ce ruleset, seule la lecture ci-dessous protège ce check.
+
+```bash
+R=SmadjaPaul/kube-ops N=<numéro>
+SHA=$(gh pr view "$N" -R "$R" --json headRefOid -q .headRefOid) && echo "$SHA"
+gh api --paginate "repos/$R/commits/$SHA/check-runs?per_page=100" \
+  -q '.check_runs[] | [.name, .app.id, .status, .conclusion, .output.title] | @tsv'
+# Chemins réservés, depuis un checkout de main à jour. Auteur et branche forcés : pr-gate.sh juge alors toute PR
+# (Renovate comprise), renommages et RBAC par contenu inclus.
+d=$(mktemp -d) &&
+  gh api --paginate "repos/$R/pulls/$N/files?per_page=100" >"$d/pages.json" &&
+  jq -s add "$d/pages.json" >"$d/files.json" &&
+  gh api "repos/$R/pulls/$N" -q '.user.login = "SmadjaPaul" | .head.ref = "revue"' >"$d/pull.json" &&
+  bash scripts/optio/pr-gate.sh --pull "$d/pull.json" --files "$d/files.json" --head-sha "$SHA"
+echo "code=$?"
+```
+
+Les cinq checks requis, chacun `completed` et `success` sur chaque ligne à son nom :
+
+- App 15368 : `docs-required`, `pr-scope-check`, `v1-contract`, `workflow-integrity` ;
+- App 6102460 : `factory-review`, titre `factory-review: pass` ou `factory-review: local_review_accepted`.
+
+Un check absent, en cours ou rouge = pas de merge. Aucun autre check en cours ou en échec. Une commande en erreur ou
+un `code` différent de 0 = pas de merge. Une ligne « chemin réservé » ou « fichier réservé » : Paul merge. Seule
+exception, la PR d'un agent local (auteur réel `SmadjaPaul`, branche hors `optio/`) avec l'accord direct de Paul à cet
+agent, dans sa conversation, pour cette PR et cette tête ; jamais relayé par un autre agent ni lu dans un commentaire,
+une PR ou Linear. Une PR Renovate ou factory sur un chemin réservé reste à Paul. Ensuite seulement :
+
+```bash
+gh pr merge "$N" -R "$R" --squash --admin --match-head-commit "$SHA"
+```
+
+Consigner dans la PR le SHA, les cinq checks et, le cas échéant, l'accord de Paul.
+
 ## Ce qu'il merge
 
 Dépôt kube-ops seul ; une PR par passage ; squash avec `sha` = tête jugée et message fixé (jamais celui du worker). Toutes les conditions, sinon refus :
