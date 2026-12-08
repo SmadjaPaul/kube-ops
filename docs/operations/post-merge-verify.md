@@ -10,7 +10,7 @@ Cible PLT-394 : une Application par app (`app-<name>`) declaree par `argocd-app.
 2. `scripts/verify-revision.sh ARGO_APP SHA`: `status.sync.revision` contains the commit, `Synced`, `Healthy`, last operation not `Running`/`Failed`/`Error`. Evidence level RECONCILED. Timeout at most 600 s, then FAIL. The orchestrator passes `--allow-unhealthy`: it still waits for `Healthy`, but at the deadline a `Synced` Application whose last operation `Succeeded` at the commit proves the revision (`HEALTH=<status>` printed). Argo health is aggregate over the domain Application, so it does not gate the proof; a broken deploy (CrashLoop, bad image) reaches `app-test` runtime, whose FAIL leads to REVERT. A sync failure or a revision never reached stays NOT_PROVEN, hence NOTIFY.
 3. `just app-test` (lot 1): `CHECK ...` lines then `APP_TEST=PASS|FAIL|BLOCKED`. Evidence level RUNTIME.
 4. `scripts/lib/post-merge-decision.sh`: `NONE`, `NOTIFY`, `REVERT` or `ESCALATE`.
-5. `scripts/post-merge-revert.sh`: branch `claude/post-merge-revert-<sha12>`, PR labelled `post-merge-revert`, no auto-merge: the `merge-revert` job squashes it with `sha` = the commit the bot pushed (PLT-694), trailer `Post-merge-revert-of: <sha>`.
+5. `scripts/post-merge-revert.sh`: branch `claude/post-merge-revert-<sha12>`, PR labelled `post-merge-revert`, no auto-merge: the `merge-revert` job squashes it with `sha` = the commit the bot pushed (PLT-694), only while its base is `main`, and fails if the merge commit is not in `main`, trailer `Post-merge-revert-of: <sha>`.
 6. `scripts/post-merge-notify.sh`: ntfy; in the runner pod the URL comes from the cluster Secret `monitoring/alertmanager-ntfy-url`, elsewhere from Doppler through `doppler-safe.sh`.
 
 ## Decision table

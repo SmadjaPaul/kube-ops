@@ -9,18 +9,26 @@
 # Usage: bash scripts/post-merge-revert.sh [--dry-run] SHA [--stateful] [--reason TEXT]
 #        bash scripts/post-merge-revert.sh --merge SHA PR_URL HEAD_SHA
 # Output: REVERT_PR=<url>|DRY_RUN|REFUSED|CONFLICT|BLOCKED, REVERT_BRANCH=.., REVERT_HEAD=..;
-#         --merge: REVERT_MERGE=merged|HEAD_MOVED|TIMEOUT (exit 0 only when merged).
+#         --merge: REVERT_MERGE=merged|HEAD_MOVED|WRONG_BASE|NOT_IN_MAIN|TIMEOUT (exit 0 only when merged in main).
 set -euo pipefail
 if [[ ${1:-} == --merge ]]; then
   sha=${2:?}; number=${3##*/}; head=${4:?}
   [[ $sha =~ ^[0-9a-f]{40}$ && $head =~ ^[0-9a-f]{40}$ && $number =~ ^[0-9]+$ ]] || { echo "ERROR: --merge SHA PR_URL HEAD_SHA" >&2; exit 2; }
   # Retries until the required checks pass; the server refuses the merge before that.
+  gh=${GH_BIN:-gh}
   for ((i = 0; i < ${REVERT_MERGE_TRIES:-90}; i++)); do
-    if err=$("${GH_BIN:-gh}" api -X PUT "repos/{owner}/{repo}/pulls/$number/merge" -f sha="$head" -f merge_method=squash \
-      -f commit_title="revert: post-merge ${sha:0:12} (#$number)" -f commit_message="Post-merge-revert-of: $sha" 2>&1); then
-      echo "REVERT_MERGE=merged"; exit 0
+    # The base of a PR can be changed after creation: read it before each attempt; unreadable = no attempt.
+    if base=$("$gh" api "repos/{owner}/{repo}/pulls/$number" --jq .base.ref); then
+      [[ $base == main ]] || { echo "REVERT_MERGE=WRONG_BASE"; exit 1; }
+      if out=$("$gh" api -X PUT "repos/{owner}/{repo}/pulls/$number/merge" -f sha="$head" -f merge_method=squash \
+        -f commit_title="revert: post-merge ${sha:0:12} (#$number)" -f commit_message="Post-merge-revert-of: $sha" --jq .sha 2>&1); then
+        # The base can change between the read and the merge: prove that the merge commit is in main.
+        status=$("$gh" api "repos/{owner}/{repo}/compare/$out...main" --jq .status) || status=unreadable
+        [[ $status == ahead || $status == identical ]] || { echo "REVERT_MERGE=NOT_IN_MAIN"; exit 1; }
+        echo "REVERT_MERGE=merged"; exit 0
+      fi
+      [[ $out != *"HTTP 409"* ]] || { echo "REVERT_MERGE=HEAD_MOVED"; exit 1; }
     fi
-    [[ $err != *"HTTP 409"* ]] || { echo "REVERT_MERGE=HEAD_MOVED"; exit 1; }
     sleep "${REVERT_MERGE_WAIT:-30}"
   done
   echo "REVERT_MERGE=TIMEOUT"; exit 1
