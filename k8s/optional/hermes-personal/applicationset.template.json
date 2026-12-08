@@ -34,9 +34,9 @@
       "spec": {
         "project": "hermes-tenants",
         "source": {
-          "repoURL": "https://github.com/ultraworkers/hermes-agent-helm-chart.git",
-          "targetRevision": "e3b685d4d0288668a37216435742cd0a659ebc6c",
-          "path": ".",
+          "repoURL": "https://github.com/SmadjaPaul/kube-ops.git",
+          "targetRevision": "main",
+          "path": "k8s/optional/hermes-personal/chart",
           "helm": {
             "releaseName": "hermes",
             "valuesObject": {
@@ -134,8 +134,9 @@
                 "size": "5Gi",
                 "storageClass": "longhorn-bulk",
                 "accessMode": "ReadWriteOnce",
-                "mountPath": "/opt/data/hermes-home",
-                "existingClaim": "hermes-data"
+                "mountPath": "/opt/data",
+                "existingClaim": "hermes-data",
+                "subPath": "hermes-home"
               },
               "podAnnotations": {
                 "backup.velero.io/backup-volumes": "data"
@@ -581,11 +582,11 @@
                   "env": [
                     {
                       "name": "HERMES_HOME",
-                      "value": "/opt/data/hermes-home"
+                      "value": "/opt/data"
                     },
                     {
                       "name": "HOME",
-                      "value": "/opt/data/hermes-home/home"
+                      "value": "/opt/data/home"
                     },
                     {
                       "name": "HERMES_MANAGED_DIR",
@@ -624,7 +625,8 @@
                   "volumeMounts": [
                     {
                       "name": "data",
-                      "mountPath": "/opt/data"
+                      "mountPath": "/opt/data",
+                      "subPath": "hermes-home"
                     },
                     {
                       "name": "tmp",

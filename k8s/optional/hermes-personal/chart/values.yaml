@@ -1,0 +1,53 @@
+fullnameOverride: hermes
+replicaCount: 1
+strategy:
+  type: Recreate
+image:
+  repository: nousresearch/hermes-agent
+  tag: v0.23.6
+  pullPolicy: IfNotPresent
+command: []
+args: []
+config:
+  values: {}
+bootstrap:
+  configKey: config.yaml
+  soulKey: SOUL.md
+  existingConfigMap: ""
+soul:
+  text: ""
+env: {}
+extraEnv: []
+extraInitContainers: []
+extraContainers: []
+extraVolumes: []
+extraVolumeMounts: []
+extraObjects: []
+service:
+  enabled: false
+  type: ClusterIP
+  ports: []
+  sessionAffinity: None
+serviceAccount:
+  create: false
+  automountServiceAccountToken: false
+  annotations: {}
+  name: ""
+secrets:
+  existingSecret: ""
+persistence:
+  enabled: true
+  existingClaim: ""
+  mountPath: /opt/data
+  subPath: ""
+browser:
+  shm:
+    enabled: false
+    mountPath: /dev/shm
+    sizeLimit: 1Gi
+probes: {}
+podSecurityContext: {}
+securityContext: {}
+resources: {}
+podAnnotations: {}
+terminationGracePeriodSeconds: 30

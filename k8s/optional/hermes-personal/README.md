@@ -6,9 +6,17 @@ after the isolated Agentgateway key, Authentik policy and Argo reconciliation ar
 
 See the [canonical personal-agent contract](../../../website/docs/operations/hermes-personal-agent.md).
 
-This is an **unofficial community Helm chart** at fixed Git commit
-`e3b685d4d0288668a37216435742cd0a659ebc6c` in **direct deployment mode**.
-It is not an operator. Each generated Argo Application has one Helm release,
+This repository contains a small, purpose-built Helm chart at [`chart/`](chart/)
+for the Hermes v0.23.6 personal-agent pilot. It emits only the tenant's
+Deployment, Service, ServiceAccount, bootstrap ConfigMap, and explicitly
+provided `extraObjects`. The chart mounts the UID-owned `hermes-home`
+subdirectory at `/opt/data` in both long-running containers; migration init
+containers see the PVC root at `/opt/data`. The chart sets unique
+`HERMES_HOME=/opt/data` and `HOME=/opt/data/home` env entries for the dashboard,
+and the sidecar declares the same paths. These are rendered configuration
+claims; runtime confirmation is recorded separately in PLT-775.
+
+Each generated Argo Application has one Helm release,
 one namespace and one single-writer Longhorn PVC. The official Hermes `v0.23.6`
 image is pinned to the Docker Hub multiarch index digest
 `sha256:0baca7f8fc79c3cac0b06d3537e8d2e98b5ee1283f2d7d73a763d42cabfa579b`.
@@ -141,6 +149,25 @@ or fatal errors. Restart recovery and a real scheduled job still require
 runtime qualification. Scheduler jobs and local result delivery are upstream
 capabilities; no custom scheduler or external notification connector is enabled
 in the pilot.
+
+### PVC home migration behavior
+
+The pod uses `Recreate`, so the prior writer is stopped before init containers
+run. `seed-hermes-defaults` and then `migrate-hermes-home` mount the PVC root;
+the application and scheduler mount only `hermes-home` as `/opt/data`. A fresh
+PVC is seeded and receives a UID-owned destination. A partial staging directory
+from an interrupted copy is removed on the next start and copied again; the
+source tree is retained. The final directory rename is atomic within the PVC.
+Safe relative symlinks are copied, absolute or escaping links are rejected,
+SQLite files receive `quick_check`, and the completion marker makes subsequent
+starts idempotent.
+
+An existing `hermes-home` without the marker is deliberately rejected without
+changing it. That is a fail-closed state, not an automatic recovery: preserve
+the PVC and backup, inspect source and destination, and use a reviewed recovery
+action before retrying. Do not delete the PVC or infer completion from an
+unmarked directory. The isolated migration tests exercise empty, interrupted,
+resumed, and refusal paths; they do not claim a live PVC migration occurred.
 
 Authentik uses a public authorization-code PKCE client, so it has no client
 secret. Its application is bound to the tenant's dedicated owner group and the

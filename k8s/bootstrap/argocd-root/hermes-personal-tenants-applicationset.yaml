@@ -41,9 +41,9 @@
       "spec": {
         "project": "hermes-tenants",
         "source": {
-          "repoURL": "https://github.com/ultraworkers/hermes-agent-helm-chart.git",
-          "targetRevision": "e3b685d4d0288668a37216435742cd0a659ebc6c",
-          "path": ".",
+          "repoURL": "https://github.com/SmadjaPaul/kube-ops.git",
+          "targetRevision": "main",
+          "path": "k8s/optional/hermes-personal/chart",
           "helm": {
             "releaseName": "hermes",
             "valuesObject": {
@@ -141,8 +141,9 @@
                 "size": "5Gi",
                 "storageClass": "longhorn-bulk",
                 "accessMode": "ReadWriteOnce",
-                "mountPath": "/opt/data/hermes-home",
-                "existingClaim": "hermes-data"
+                "mountPath": "/opt/data",
+                "existingClaim": "hermes-data",
+                "subPath": "hermes-home"
               },
               "podAnnotations": {
                 "backup.velero.io/backup-volumes": "data"
@@ -321,7 +322,7 @@
                     }
                   },
                   "data": {
-                    "migrate_home.py": "import os\nimport pathlib\nimport shutil\nimport sqlite3\nimport stat\n\nsource = pathlib.Path(os.environ.get(\"HERMES_DATA_DIR\", \"/opt/data\"))\ndestination = source / \"hermes-home\"\nstage = source / \".hermes-home-migration\"\nmarker = \".hermes-home-migration-complete\"\n\n\ndef inspect(path):\n    try:\n        return path.lstat()\n    except FileNotFoundError:\n        return None\n\n\ndef audit_links(folder):\n    root = folder.resolve()\n    for current, directories, files in os.walk(folder, followlinks=False):\n        for name in directories + files:\n            path = pathlib.Path(current) / name\n            info = path.lstat()\n            if not stat.S_ISLNK(info.st_mode):\n                continue\n            raw_target = os.readlink(path)\n            if os.path.isabs(raw_target):\n                raise SystemExit(\"refusing absolute symlink in Hermes data\")\n            resolved = pathlib.Path(os.path.realpath(path))\n            if os.path.commonpath((str(root), str(resolved))) != str(root):\n                raise SystemExit(\"refusing escaping symlink in Hermes data\")\n\n\ndef tree_bytes(folder):\n    total = 0\n    for current, directories, files in os.walk(folder, followlinks=False):\n        for name in directories + files:\n            path = pathlib.Path(current) / name\n            info = path.lstat()\n            if stat.S_ISREG(info.st_mode):\n                total += info.st_size\n    return total\n\n\ndef ignore_special(folder, names):\n    ignored = []\n    for name in names:\n        info = os.lstat(os.path.join(folder, name))\n        if not (stat.S_ISDIR(info.st_mode) or stat.S_ISREG(info.st_mode) or stat.S_ISLNK(info.st_mode)):\n            ignored.append(name)\n    return ignored\n\n\ndef validate_sqlite(folder):\n    for current, directories, files in os.walk(folder, followlinks=False):\n        for name in files:\n            path = pathlib.Path(current) / name\n            if path.is_symlink() or not path.is_file():\n                continue\n            with path.open(\"rb\") as stream:\n                if stream.read(16) != b\"SQLite format 3\\x00\":\n                    continue\n            connection = sqlite3.connect(\"file:\" + str(path) + \"?mode=ro\", uri=True)\n            try:\n                result = connection.execute(\"PRAGMA quick_check\").fetchone()\n                if not result or result[0] != \"ok\":\n                    raise SystemExit(\"SQLite integrity check failed for migrated Hermes data\")\n            finally:\n                connection.close()\n\n\ndef ensure_home(home):\n    info = inspect(home)\n    if info is not None and (not stat.S_ISDIR(info.st_mode) or stat.S_ISLNK(info.st_mode)):\n        raise SystemExit(\"refusing non-directory Hermes home/home path\")\n    home.mkdir(mode=0o700, parents=True, exist_ok=True)\n\n\ndestination_info = inspect(destination)\nif destination_info is not None:\n    if (stat.S_ISDIR(destination_info.st_mode) and not stat.S_ISLNK(destination_info.st_mode)\n            and (destination / marker).is_file()):\n        ensure_home(destination / \"home\")\n        raise SystemExit(0)\n    raise SystemExit(\"refusing existing Hermes home without migration marker\")\n\nstage_info = inspect(stage)\nif stage_info is not None:\n    if (not stat.S_ISDIR(stage_info.st_mode) or stat.S_ISLNK(stage_info.st_mode)\n            or stage_info.st_uid != os.geteuid()):\n        raise SystemExit(\"refusing unsafe Hermes migration stage\")\n    shutil.rmtree(stage)\n\naudit_links(source)\nrequired_space = tree_bytes(source)\nminimum_free = required_space + max(required_space // 10, 16 * 1024 * 1024)\nif shutil.disk_usage(source).free < minimum_free:\n    raise SystemExit(\"insufficient free space for bounded Hermes home copy\")\n\nstage.mkdir(mode=0o700)\nfor item in source.iterdir():\n    if item.name in {\"hermes-home\", \".hermes-home-migration\"}:\n        continue\n    target = stage / item.name\n    mode = item.lstat().st_mode\n    if stat.S_ISDIR(mode) and not stat.S_ISLNK(mode):\n        shutil.copytree(item, target, symlinks=True, copy_function=shutil.copy2, ignore=ignore_special)\n    elif stat.S_ISLNK(mode):\n        target.symlink_to(os.readlink(item))\n    elif stat.S_ISREG(mode):\n        shutil.copy2(item, target, follow_symlinks=False)\n\nensure_home(stage / \"home\")\nvalidate_sqlite(stage)\n(stage / marker).write_text(\"v2\\n\")\nos.rename(stage, destination)\n"
+                    "migrate_home.py": "import os\nimport pathlib\nimport shutil\nimport sqlite3\nimport stat\n\nmarker = \".hermes-home-migration-complete\"\n\n\ndef inspect(path):\n    try:\n        return path.lstat()\n    except FileNotFoundError:\n        return None\n\n\ndef audit_links(folder):\n    root = folder.resolve()\n    for current, directories, files in os.walk(folder, followlinks=False):\n        for name in directories + files:\n            path = pathlib.Path(current) / name\n            info = path.lstat()\n            if not stat.S_ISLNK(info.st_mode):\n                continue\n            raw_target = os.readlink(path)\n            if os.path.isabs(raw_target):\n                raise SystemExit(\"refusing absolute symlink in Hermes data\")\n            resolved = pathlib.Path(os.path.realpath(path))\n            if os.path.commonpath((str(root), str(resolved))) != str(root):\n                raise SystemExit(\"refusing escaping symlink in Hermes data\")\n\n\ndef tree_bytes(folder):\n    total = 0\n    for current, directories, files in os.walk(folder, followlinks=False):\n        for name in directories + files:\n            path = pathlib.Path(current) / name\n            info = path.lstat()\n            if stat.S_ISREG(info.st_mode):\n                total += info.st_size\n    return total\n\n\ndef ignore_special(folder, names):\n    ignored = []\n    for name in names:\n        info = os.lstat(os.path.join(folder, name))\n        if not (stat.S_ISDIR(info.st_mode) or stat.S_ISREG(info.st_mode) or stat.S_ISLNK(info.st_mode)):\n            ignored.append(name)\n    return ignored\n\n\ndef validate_sqlite(folder):\n    for current, directories, files in os.walk(folder, followlinks=False):\n        for name in files:\n            path = pathlib.Path(current) / name\n            if path.is_symlink() or not path.is_file():\n                continue\n            with path.open(\"rb\") as stream:\n                if stream.read(16) != b\"SQLite format 3\\x00\":\n                    continue\n            connection = sqlite3.connect(\"file:\" + str(path) + \"?mode=ro\", uri=True)\n            try:\n                result = connection.execute(\"PRAGMA quick_check\").fetchone()\n                if not result or result[0] != \"ok\":\n                    raise SystemExit(\"SQLite integrity check failed for migrated Hermes data\")\n            finally:\n                connection.close()\n\n\ndef ensure_home(home):\n    info = inspect(home)\n    if info is not None and (not stat.S_ISDIR(info.st_mode) or stat.S_ISLNK(info.st_mode)):\n        raise SystemExit(\"refusing non-directory Hermes home/home path\")\n    home.mkdir(mode=0o700, parents=True, exist_ok=True)\n\n\ndef migrate():\n    source = pathlib.Path(os.environ.get(\"HERMES_DATA_DIR\", \"/opt/data\"))\n    destination = source / \"hermes-home\"\n    stage = source / \".hermes-home-migration\"\n    destination_info = inspect(destination)\n    if destination_info is not None:\n        marker_path = destination / marker\n        marker_info = inspect(marker_path)\n        if (stat.S_ISDIR(destination_info.st_mode) and not stat.S_ISLNK(destination_info.st_mode)\n                and marker_info is not None and stat.S_ISREG(marker_info.st_mode)\n                and marker_path.read_text() == \"v2\\n\"):\n            ensure_home(destination / \"home\")\n            raise SystemExit(0)\n        raise SystemExit(\"refusing existing Hermes home without migration marker\")\n\n    stage_info = inspect(stage)\n    if stage_info is not None:\n        if (not stat.S_ISDIR(stage_info.st_mode) or stat.S_ISLNK(stage_info.st_mode)\n                or stage_info.st_uid != os.geteuid()):\n            raise SystemExit(\"refusing unsafe Hermes migration stage\")\n        shutil.rmtree(stage)\n\n    audit_links(source)\n    required_space = tree_bytes(source)\n    minimum_free = required_space + max(required_space // 10, 16 * 1024 * 1024)\n    if shutil.disk_usage(source).free < minimum_free:\n        raise SystemExit(\"insufficient free space for bounded Hermes home copy\")\n\n    stage.mkdir(mode=0o700)\n    for item in source.iterdir():\n        if item.name in {\"hermes-home\", \".hermes-home-migration\"}:\n            continue\n        target = stage / item.name\n        mode = item.lstat().st_mode\n        if stat.S_ISDIR(mode) and not stat.S_ISLNK(mode):\n            shutil.copytree(item, target, symlinks=True, copy_function=shutil.copy2, ignore=ignore_special)\n        elif stat.S_ISLNK(mode):\n            target.symlink_to(os.readlink(item))\n        elif stat.S_ISREG(mode):\n            shutil.copy2(item, target, follow_symlinks=False)\n\n    ensure_home(stage / \"home\")\n    validate_sqlite(stage)\n    (stage / marker).write_text(\"v2\\n\")\n    os.rename(stage, destination)\n\nif __name__ == \"__main__\":\n    migrate()\n"
                   }
                 },
                 {
@@ -588,11 +589,11 @@
                   "env": [
                     {
                       "name": "HERMES_HOME",
-                      "value": "/opt/data/hermes-home"
+                      "value": "/opt/data"
                     },
                     {
                       "name": "HOME",
-                      "value": "/opt/data/hermes-home/home"
+                      "value": "/opt/data/home"
                     },
                     {
                       "name": "HERMES_MANAGED_DIR",
@@ -631,7 +632,8 @@
                   "volumeMounts": [
                     {
                       "name": "data",
-                      "mountPath": "/opt/data"
+                      "mountPath": "/opt/data",
+                      "subPath": "hermes-home"
                     },
                     {
                       "name": "tmp",

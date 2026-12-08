@@ -1,6 +1,8 @@
 import json
 import os
+import runpy
 import socket
+import shutil
 import sqlite3
 import subprocess
 import tempfile
@@ -29,6 +31,20 @@ EXPECTED_MANAGED_CONFIG = (
 
 
 class TenantContractTest(unittest.TestCase):
+    def test_local_chart_mounts_only_the_home_subdirectory(self):
+        chart = Path(__file__).parent / "chart"
+        deployment = (chart / "templates/deployment.yaml").read_text()
+        self.assertIn("subPath: {{ . | quote }}", deployment)
+        self.assertTrue((chart / "templates/extra-objects.yaml").is_file())
+        doc = json.loads(mod.TEMPLATE.read_text())
+        source = doc["spec"]["template"]["spec"]["source"]
+        self.assertEqual(source["path"], "k8s/optional/hermes-personal/chart")
+        vals = source["helm"]["valuesObject"]
+        self.assertEqual(vals["persistence"]["mountPath"], "/opt/data")
+        self.assertEqual(vals["persistence"]["subPath"], "hermes-home")
+        self.assertEqual(vals["extraInitContainers"][0]["volumeMounts"][0],
+                         {"name": "data", "mountPath": "/opt/data"})
+
     def test_admitted_applicationset_matches_managed_template(self):
         expected = mod.rendered(mod.load_registry())
         self.assertEqual(mod.GENERATED.read_text(), expected)
@@ -41,7 +57,8 @@ class TenantContractTest(unittest.TestCase):
         )
         self.assertEqual(values["extraVolumes"][0]["configMap"]["name"], "hermes-managed-config")
         self.assertEqual(values["extraVolumeMounts"][0]["mountPath"], "/etc/hermes")
-        self.assertEqual(values["persistence"]["mountPath"], "/opt/data/hermes-home")
+        self.assertEqual(values["persistence"]["mountPath"], "/opt/data")
+        self.assertEqual(values["persistence"]["subPath"], "hermes-home")
         self.assertFalse(values["bootstrap"]["enabled"])
         self.assertEqual(values["strategy"]["type"], "Recreate")
         self.assertEqual([container["name"] for container in values["extraInitContainers"]],
@@ -91,7 +108,8 @@ class TenantContractTest(unittest.TestCase):
         self.assertEqual(vals["extraVolumeMounts"], [{
             "name": "hermes-managed-config", "mountPath": "/etc/hermes", "readOnly": True
         }])
-        self.assertEqual(vals["persistence"]["mountPath"], "/opt/data/hermes-home")
+        self.assertEqual(vals["persistence"]["mountPath"], "/opt/data")
+        self.assertEqual(vals["persistence"]["subPath"], "hermes-home")
         self.assertFalse(vals["bootstrap"]["enabled"])
         self.assertEqual([container["name"] for container in vals["extraInitContainers"]],
                          ["seed-hermes-defaults", "migrate-hermes-home"])
@@ -153,9 +171,10 @@ class TenantContractTest(unittest.TestCase):
         self.assertEqual(gateway["envFrom"][0]["secretRef"]["name"], "hermes-runtime")
         self.assertEqual(
             {env["name"]: env["value"] for env in gateway["env"]},
-            {"HERMES_HOME": "/opt/data/hermes-home", "HOME": "/opt/data/hermes-home/home",
+            {"HERMES_HOME": "/opt/data", "HOME": "/opt/data/home",
              "HERMES_MANAGED_DIR": "/etc/hermes"},
         )
+        self.assertEqual(next(m for m in gateway["volumeMounts"] if m["name"] == "data")["subPath"], "hermes-home")
         self.assertEqual({mount["name"] for mount in gateway["volumeMounts"]},
                          {"data", "tmp", "hermes-managed-config"})
         managed_mount = next(m for m in gateway["volumeMounts"] if m["name"] == "hermes-managed-config")
@@ -246,6 +265,75 @@ class TenantContractTest(unittest.TestCase):
             self.assertEqual((home / "config.yaml").read_text(), "default: managed\n")
             self.assertEqual((home / "SOUL.md").read_text(), "default soul\n")
             self.assertTrue((home / ".hermes-home-migration-complete").is_file())
+
+    def test_home_migration_refuses_unmarked_existing_target_without_touching_data(self):
+        doc = json.loads(mod.rendered(mod.load_registry()))
+        migration = next(c for c in doc["spec"]["template"]["spec"]["source"]["helm"]["valuesObject"]["extraInitContainers"] if c["name"] == "migrate-hermes-home")
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            target = root / "hermes-home"
+            target.mkdir()
+            sentinel = target / "user-data"
+            sentinel.write_text("preserve")
+            result = self.run_migration(root, migration)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(sentinel.read_text(), "preserve")
+
+    def test_home_migration_rejects_wrong_or_symlinked_marker(self):
+        doc = json.loads(mod.rendered(mod.load_registry()))
+        migration = next(c for c in doc["spec"]["template"]["spec"]["source"]["helm"]["valuesObject"]["extraInitContainers"] if c["name"] == "migrate-hermes-home")
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            target = root / "hermes-home"
+            target.mkdir()
+            sentinel = target / "user-data"
+            sentinel.write_text("preserve")
+            marker = target / ".hermes-home-migration-complete"
+            marker.write_text("v1\n")
+            result = self.run_migration(root, migration)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(sentinel.read_text(), "preserve")
+            marker.unlink()
+            marker.symlink_to(sentinel)
+            result = self.run_migration(root, migration)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(sentinel.read_text(), "preserve")
+
+    def test_home_migration_resumes_after_copy_interruption(self):
+        module = runpy.run_path(str(mod.MIGRATION_SCRIPT))
+        migrate = module["migrate"]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "home").mkdir()
+            (root / "home" / "state.db").write_text("synthetic session state")
+            (root / "config.yaml").write_text("model: user-choice\n")
+            original_copy2 = shutil.copy2
+            copies = 0
+
+            def interrupt_after_one_copy(*args, **kwargs):
+                nonlocal copies
+                copies += 1
+                if copies == 2:
+                    raise OSError("simulated interrupted copy")
+                return original_copy2(*args, **kwargs)
+
+            with patch.dict(os.environ, {"HERMES_DATA_DIR": str(root)}):
+                with patch("shutil.copy2", side_effect=interrupt_after_one_copy):
+                    with self.assertRaisesRegex(OSError, "simulated interrupted copy"):
+                        migrate()
+                stage = root / ".hermes-home-migration"
+                self.assertTrue(stage.is_dir())
+                self.assertTrue(any(stage.iterdir()))
+                self.assertFalse((root / "hermes-home").exists())
+                self.assertEqual((root / "config.yaml").read_text(), "model: user-choice\n")
+                result = self.run_migration(root, {})
+                self.assertEqual(result.returncode, 0, result.stderr)
+                home = root / "hermes-home"
+                self.assertEqual((home / "config.yaml").read_text(), "model: user-choice\n")
+                self.assertEqual((home / "home" / "state.db").read_text(), "synthetic session state")
+                self.assertTrue((home / ".hermes-home-migration-complete").is_file())
+                self.assertFalse(stage.exists())
+                self.assertTrue((root / "config.yaml").is_file())
 
     def test_home_migration_initializes_empty_home_and_recovers_partial_stage(self):
         doc = json.loads(mod.TEMPLATE.read_text())

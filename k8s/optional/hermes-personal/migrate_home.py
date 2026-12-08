@@ -4,9 +4,6 @@ import shutil
 import sqlite3
 import stat
 
-source = pathlib.Path(os.environ.get("HERMES_DATA_DIR", "/opt/data"))
-destination = source / "hermes-home"
-stage = source / ".hermes-home-migration"
 marker = ".hermes-home-migration-complete"
 
 
@@ -78,41 +75,51 @@ def ensure_home(home):
     home.mkdir(mode=0o700, parents=True, exist_ok=True)
 
 
-destination_info = inspect(destination)
-if destination_info is not None:
-    if (stat.S_ISDIR(destination_info.st_mode) and not stat.S_ISLNK(destination_info.st_mode)
-            and (destination / marker).is_file()):
-        ensure_home(destination / "home")
-        raise SystemExit(0)
-    raise SystemExit("refusing existing Hermes home without migration marker")
+def migrate():
+    source = pathlib.Path(os.environ.get("HERMES_DATA_DIR", "/opt/data"))
+    destination = source / "hermes-home"
+    stage = source / ".hermes-home-migration"
+    destination_info = inspect(destination)
+    if destination_info is not None:
+        marker_path = destination / marker
+        marker_info = inspect(marker_path)
+        if (stat.S_ISDIR(destination_info.st_mode) and not stat.S_ISLNK(destination_info.st_mode)
+                and marker_info is not None and stat.S_ISREG(marker_info.st_mode)
+                and marker_path.read_text() == "v2\n"):
+            ensure_home(destination / "home")
+            raise SystemExit(0)
+        raise SystemExit("refusing existing Hermes home without migration marker")
 
-stage_info = inspect(stage)
-if stage_info is not None:
-    if (not stat.S_ISDIR(stage_info.st_mode) or stat.S_ISLNK(stage_info.st_mode)
-            or stage_info.st_uid != os.geteuid()):
-        raise SystemExit("refusing unsafe Hermes migration stage")
-    shutil.rmtree(stage)
+    stage_info = inspect(stage)
+    if stage_info is not None:
+        if (not stat.S_ISDIR(stage_info.st_mode) or stat.S_ISLNK(stage_info.st_mode)
+                or stage_info.st_uid != os.geteuid()):
+            raise SystemExit("refusing unsafe Hermes migration stage")
+        shutil.rmtree(stage)
 
-audit_links(source)
-required_space = tree_bytes(source)
-minimum_free = required_space + max(required_space // 10, 16 * 1024 * 1024)
-if shutil.disk_usage(source).free < minimum_free:
-    raise SystemExit("insufficient free space for bounded Hermes home copy")
+    audit_links(source)
+    required_space = tree_bytes(source)
+    minimum_free = required_space + max(required_space // 10, 16 * 1024 * 1024)
+    if shutil.disk_usage(source).free < minimum_free:
+        raise SystemExit("insufficient free space for bounded Hermes home copy")
 
-stage.mkdir(mode=0o700)
-for item in source.iterdir():
-    if item.name in {"hermes-home", ".hermes-home-migration"}:
-        continue
-    target = stage / item.name
-    mode = item.lstat().st_mode
-    if stat.S_ISDIR(mode) and not stat.S_ISLNK(mode):
-        shutil.copytree(item, target, symlinks=True, copy_function=shutil.copy2, ignore=ignore_special)
-    elif stat.S_ISLNK(mode):
-        target.symlink_to(os.readlink(item))
-    elif stat.S_ISREG(mode):
-        shutil.copy2(item, target, follow_symlinks=False)
+    stage.mkdir(mode=0o700)
+    for item in source.iterdir():
+        if item.name in {"hermes-home", ".hermes-home-migration"}:
+            continue
+        target = stage / item.name
+        mode = item.lstat().st_mode
+        if stat.S_ISDIR(mode) and not stat.S_ISLNK(mode):
+            shutil.copytree(item, target, symlinks=True, copy_function=shutil.copy2, ignore=ignore_special)
+        elif stat.S_ISLNK(mode):
+            target.symlink_to(os.readlink(item))
+        elif stat.S_ISREG(mode):
+            shutil.copy2(item, target, follow_symlinks=False)
 
-ensure_home(stage / "home")
-validate_sqlite(stage)
-(stage / marker).write_text("v2\n")
-os.rename(stage, destination)
+    ensure_home(stage / "home")
+    validate_sqlite(stage)
+    (stage / marker).write_text("v2\n")
+    os.rename(stage, destination)
+
+if __name__ == "__main__":
+    migrate()

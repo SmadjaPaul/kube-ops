@@ -9,9 +9,9 @@
     }
   },
   "spec": {
-    "description": "Isolated personal Hermes instances from exact pinned upstream chart",
+    "description": "Isolated personal Hermes instances from the kube-ops pilot chart",
     "sourceRepos": [
-      "https://github.com/ultraworkers/hermes-agent-helm-chart.git"
+      "https://github.com/SmadjaPaul/kube-ops.git"
     ],
     "destinations": [
       {
