@@ -35,11 +35,13 @@ check_glance_config() {
   # Aucun credential global : pas de section `auth` (un compte partage par tous
   # n'existe pas ; l'identite effective doit venir de l'identity du cluster).
   if yq -e 'has("auth")' "$file" >/dev/null 2>&1; then echo "section auth (credential global) dans $file" >&2; return 1; fi
-  # Types de widgets sur liste blanche.
+  # Types de widgets sur liste blanche ; une lecture en echec refuse le fichier.
+  local found
+  found=$(yq -r '.. | select(tag == "!!map" and has("type")) | .type' "$file") || return 1
   while IFS= read -r types; do
     [[ -n $types ]] || continue
     [[ " ${allowed_widgets[*]} " == *" $types "* ]] || { echo "type de widget non admis: $types ($file)" >&2; return 1; }
-  done < <(yq -r '.. | select(tag == "!!map" and has("type")) | .type' "$file" | sort -u)
+  done <<<"$found"
   # Aucun widget ni vue prive : la preuve d'identite effective n'est pas etablie.
   # Glance v0.8.8 ignore une cle inconnue, donc `private: true` ne cacherait rien.
   if yq -e '[.. | select(tag == "!!map") | select(has("private"))] | length > 0' "$file" >/dev/null 2>&1; then echo "widget ou vue prive dans $file" >&2; return 1; fi

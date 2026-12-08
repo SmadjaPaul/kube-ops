@@ -4,7 +4,7 @@ Resultat vise : un dashboard unique, plusieurs lecteurs, chacun avec les seules 
 autorisees ; Glance comme portail quotidien, la BI comme analyse, les applications metier
 pour les actions. Pas de micro web app Life generaliste, pas d'achat.
 
-Etat au 2026-12-08 : le portail Glance (widgets non sensibles) est livre et contractuelise
+Etat au 2026-12-08 : le portail Glance (widgets non sensibles) est declare et contractuelise (pas encore deploye)
 par `tests/harness/personal-analytics-contract-test.sh`. La BI n'est **pas** deployee : sa
 selection et sa preuve d'autorisation end-to-end restent ouvertes (STATIC et CI, RUNTIME a
 venir apres merge).
