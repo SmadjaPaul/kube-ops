@@ -104,7 +104,8 @@ export function evaluate(snapshot) {
   if (!same(pull.head?.repo?.full_name, POLICY.repo)) no("fork");
   if (!pull.head?.ref?.startsWith(POLICY.prefix)) no("not_factory_branch");
   if (pull.user?.login !== POLICY.worker.login || pull.user?.id !== POLICY.worker.id) no("not_factory_author");
-  if (/mandat/i.test(`${pull.title}\n${pull.body ?? ""}`)) no("owner_reserved");
+  // Début de mot seulement : « recommandation » ne réserve rien.
+  if (/(?<!\p{L})mandat/iu.test(`${pull.title}\n${pull.body ?? ""}`)) no("owner_reserved");
   // « blocked » est attendu : le verrou `update` s'affiche ainsi ; GitHub applique les autres règles au merge.
   if (pull.mergeable !== true || !["clean", "blocked"].includes(pull.mergeable_state)) no("not_mergeable");
   const strict = rules.some((r) => r.parameters?.strict_required_status_checks_policy === true);
@@ -134,7 +135,12 @@ export function evaluate(snapshot) {
   for (const run of [...checks].sort((a, b) => a.id - b.id)) {
     if (run.head_sha === pull.head?.sha) latest.set(`${run.app?.id} ${run.name} ${run.check_suite?.id ?? `run-${run.id}`}`, run);
   }
-  const runs = [...latest.values()];
+  // Un run annulé (concurrence : deux déclenchements sur la même tête) puis rejoué vert par la même App ne juge
+  // rien. Un échec, lui, n'est jamais masqué par une autre suite. Autre PR sur la même tête (autre base) : rien
+  // n'est filtré.
+  const all = [...latest.values()];
+  const runs = all.filter((r) => r.conclusion !== "cancelled" || others?.length !== 0 || !all.some((o) => o.id > r.id && o.name === r.name
+    && o.app?.id === r.app?.id && o.status === "completed" && o.conclusion === "success"));
   const floor = Object.entries(POLICY.checks).map(([context, app]) => ({ context, integration_id: app }));
   for (const { context, integration_id: app } of [...floor, ...required]) {
     const mine = runs.filter((r) => r.name === context && (!app || r.app?.id === app));
