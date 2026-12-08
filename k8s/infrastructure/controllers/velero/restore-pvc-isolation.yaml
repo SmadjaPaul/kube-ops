@@ -31,6 +31,7 @@ data:
             - sure
             - matrix
             - fleet
+            - grist
         # JSON Merge Patch deletion is idempotent: unlike a JSON Patch remove,
         # it also succeeds when Velero has already omitted volumeName.
         mergePatches:
@@ -58,6 +59,7 @@ data:
             - sure
             - matrix
             - fleet
+            - grist
         mergePatches:
           - patchData: |
               {
