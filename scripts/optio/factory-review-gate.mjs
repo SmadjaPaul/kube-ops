@@ -3,8 +3,9 @@
 // Il lit les PR ouvertes, relit chaque tête sans verdict de l'App relectrice, puis publie le verdict.
 // Un refus n'est relu, sur le même SHA, que si le relecteur a changé (FACTORY_REVIEW_REVISION) ou si une
 // entrée de review-rechecks.json, mergée sur la branche par défaut, déclare un faux positif.
-// Chaque verdict est un nouveau check (les anciens restent), trois verdicts par SHA au plus, et un succès
-// n'est jamais relu. Les têtes qui attendent depuis le plus longtemps passent d'abord.
+// Chaque verdict est un nouveau check (les anciens restent), trois verdicts du modèle par SHA au plus, et un succès
+// du modèle n'est jamais relu. Le verdict le plus récent fait foi. Les têtes qui attendent depuis le plus longtemps
+// passent d'abord.
 // Aucun jeton de modèle avant la CI : chaque check requis par les règles de la branche de base (jamais ceux de
 // la porte, donc aucun interblocage) doit être terminé et vert (success, neutral, skipped) sur la tête. Sinon rien
 // n'est écrit sur GitHub, aucun essai ni aucune place de la file n'est consommé, et le passage suivant relit.
@@ -12,7 +13,7 @@
 // laisse la tête sans revue (checks_missing) : les règles interdisent déjà son merge. Illisible : aucune revue.
 // Voie locale (local-review.mjs, D-2026-12-08-02), fermée sans clé publique épinglée : une attestation signée admise
 // publie `success` sans modèle, y compris après un refus du modèle sur la même tête (les refus restent). Sinon la
-// PR suit la revue ordinaire.
+// PR suit la revue ordinaire. Révocations (local_review_stale, base_overlap) : docs/operations/optio-pi-merge.md.
 // La clé de l'App et la clé du modèle ne quittent pas ce pod ; le reviewer n'a aucun outil et son
 // processus ne reçoit pas la clé de l'App. Aucun verdict : aucun check `factory-review` (le check absent
 // bloque) et le passage suivant réessaie, trois essais par tête, par fenêtre de 6 heures et par révision
@@ -32,6 +33,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { main as runReview } from "./factory-review-run.mjs";
+import { overlaps } from "./factory-merge-git.mjs";
 import { GATE_CHECK, publish } from "./factory-review-publish.mjs";
 import { LOCAL_REVIEW_KEYS, localReview, STATUS_CONTEXT } from "./local-review.mjs";
 
@@ -45,6 +47,11 @@ const GREEN = ["success", "neutral", "skipped"];
 export const ATTEMPT_CHECK = "factory-review-attempt";
 const MAX_ATTEMPTS = 3;
 const MAX_VERDICTS = 3;
+// external_id des checks de la porte qui ne sont pas des verdicts du modèle : ni borne ni clé de relecture.
+const OVERLAP = "base-overlap";
+// Codes qui laissent un succès local en place : accepté, ou course avec la liste des PR. `scope_unreadable` est une
+// panne. Tout autre code de localReview, null ou inconnu compris, révoque.
+const LOCAL_KEPT = ["accepted", "pull_changed", "draft"];
 // Causes d'indisponibilité du fournisseur, lues sur le titre de la marque d'essai (dernier mot).
 const PROVIDER_DOWN = ["quota_exhausted", "rate_limited", "model_server_error", "gateway_unreachable"];
 const PROVIDER_WAIT_MS = 30 * 60_000;
@@ -62,15 +69,15 @@ function appJwt(appId, pem) {
   return `${data}.${b64u(crypto.sign("sha256", Buffer.from(data), pem))}`;
 }
 
-function fetchGit(dir, repo, shas) {
+export function fetchGit(dir, repo, shas, timeout = 120_000) {
   const env = { PATH: process.env.PATH, HOME: os.tmpdir(), GIT_TERMINAL_PROMPT: "0", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" };
-  if (!fs.existsSync(path.join(dir, "HEAD"))) execFileSync("git", ["init", "-q", "--bare", dir], { env });
+  if (!fs.existsSync(path.join(dir, "HEAD"))) execFileSync("git", ["init", "-q", "--bare", dir], { env, timeout });
   // Dépôt public : aucun jeton dans Git.
-  execFileSync("git", ["-C", dir, "fetch", "-q", "--no-tags", `https://github.com/${repo}.git`, ...shas], { env, stdio: "ignore" });
+  execFileSync("git", ["-C", dir, "fetch", "-q", "--no-tags", `https://github.com/${repo}.git`, ...shas], { env, stdio: "ignore", timeout });
 }
 
 export async function gate({ repo, appId, pem, env, tmp, max = 3, fetchImpl = fetch, review = runReview, git = fetchGit,
-  localKeys = LOCAL_REVIEW_KEYS }) {
+  localKeys = LOCAL_REVIEW_KEYS, overlapping }) {
   if (!Number.isSafeInteger(appId) || appId < 1 || FORBIDDEN_APPS.includes(appId)) throw new Error("reviewer_app_refused");
   const api = async (url, token, body, method = body ? "POST" : "GET") => {
     const response = await fetchImpl(`https://api.github.com${url}`, {
@@ -144,16 +151,81 @@ export async function gate({ repo, appId, pem, env, tmp, max = 3, fetchImpl = fe
       return false;
     }
   };
+  const pulls = await api(`/repos/${repo}/pulls?state=open&per_page=100`, token);
+  const ready = (pull) => !pull.draft && pull.base.ref === pull.base.repo.default_branch;
+  const fetched = (...refs) => {
+    const dir = path.join(tmp, "repo.git");
+    git(dir, repo, refs);
+    return dir;
+  };
+  const baseOverlaps = overlapping ?? ((pull) => {
+    const dir = fetched(pull.head.sha, `+refs/heads/${pull.base.ref}:refs/gate/base`);
+    const run = (...args) => execFileSync("git", ["-C", dir, ...args], { encoding: "utf8", maxBuffer: 16_000_000, stdio: ["ignore", "pipe", "ignore"] });
+    return overlaps(run, "refs/gate/base", pull.head.sha);
+  });
+  // `subjectOnly` : seul un contrôle terminé en échec compte. localReview rend ses codes de CI avant la signature :
+  // un contrôle en cours ou absent masquerait un refus.
+  const onlyFailed = {
+    ciState: async (pull) => {
+      const waiting = await ciState(pull);
+      return waiting?.reason === "checks_failed" ? waiting : null;
+    },
+    requiredChecks,
+    headRuns: async (head) => (await headRuns(head)).filter((run) => run.status === "completed"),
+  };
+  const judge = (pull, subjectOnly) => {
+    const head = pull.head.sha;
+    const get = (url) => api(`/repos/${repo}/${url}`, token);
+    const noPending = (url) => get(url).then((body) => (url.startsWith(`commits/${head}/statuses`)
+      ? body.map((status) => (status.context !== STATUS_CONTEXT && status.state === "pending" ? { ...status, state: "success" } : status)) : body));
+    const checks = subjectOnly ? { get: noPending, ...onlyFailed } : { get, ciState, requiredChecks, headRuns };
+    const gitDir = (current) => fetched(head, current.base.sha, `+refs/heads/${current.base.ref}:refs/gate/base`);
+    return localReview({ ...checks, repo, pull, keys: localKeys, tmp, gitDir });
+  };
+  const internal = (pull) => pull.head.repo?.full_name?.toLowerCase() === repo.toLowerCase();
+  // Le check vaut pour le SHA. Sans les forks : même diff, et n'importe qui pourrait sinon fermer la voie.
+  const sharing = (head) => pulls.filter((pull) => pull.head.sha === head && ready(pull) && internal(pull));
+  const refuse = async (pull, externalId, reason, why) => {
+    await api(`/repos/${repo}/check-runs`, token, { name: GATE_CHECK, head_sha: pull.head.sha, external_id: externalId,
+      status: "completed", conclusion: "failure",
+      output: { title: `${GATE_CHECK}: ${reason}`, summary: `PR #${pull.number}, head ${pull.head.sha}: ${why}` } });
+    done.push({ pr: pull.number, head: pull.head.sha, conclusion: "failure", reason, why });
+  };
+  // Une fois par tête. Un refus durable révoque (vrai) ; sans refus, une panne ne publie rien.
+  const revalidated = new Set();
+  const revalidate = async (head) => {
+    if (revalidated.has(head)) return false;
+    revalidated.add(head);
+    let broken;
+    for (const pull of sharing(head)) {
+      try {
+        const outcome = await judge(pull, true);
+        if (outcome === "scope_unreadable") throw new Error(outcome);
+        if (!LOCAL_KEPT.includes(outcome)) {
+          await refuse(pull, STATUS_CONTEXT, "local_review_stale", outcome ?? "no_attestation");
+          return true;
+        }
+      } catch (error) {
+        broken ??= [pull, error];
+      }
+    }
+    if (broken) skipped(broken[0], "local_review_unreadable", { error: errorCode(broken[1]) });
+    return false;
+  };
   // Vrai : attestation locale admise, `success` publié. Aucune place de la file ni aucun essai consommé.
   const attested = async (pull) => {
     const head = pull.head.sha;
     try {
-      const gitDir = (current) => {
-        const dir = path.join(tmp, "repo.git");
-        git(dir, repo, [head, current.base.sha, `+refs/heads/${current.base.ref}:refs/gate/base`]);
-        return dir;
-      };
-      const outcome = await localReview({ get: (url) => api(`/repos/${repo}/${url}`, token), repo, pull, keys: localKeys, tmp, ciState, requiredChecks, headRuns, gitDir });
+      let outcome = await judge(pull);
+      // Chaque autre PR prête sur la tête exige sa propre attestation : sinon ce succès serait aussitôt révoqué.
+      if (outcome === "accepted") {
+        for (const other of sharing(head)) {
+          if (other.number !== pull.number && (await judge(other, true)) !== "accepted") {
+            outcome = "head_shared";
+            break;
+          }
+        }
+      }
       if (outcome !== "accepted") {
         if (outcome) skipped(pull, "local_review_refused", { why: outcome });
         return false;
@@ -169,28 +241,53 @@ export async function gate({ repo, appId, pem, env, tmp, max = 3, fetchImpl = fe
     }
   };
   const queue = [];
-  for (const pull of await api(`/repos/${repo}/pulls?state=open&per_page=100`, token)) {
-    if (pull.draft || pull.base.ref !== pull.base.repo.default_branch) continue;
+  for (const pull of pulls) {
+    if (!ready(pull)) continue;
     // Fork : n'importe qui peut en ouvrir et faire dépenser le budget du modèle.
-    if (pull.head.repo?.full_name?.toLowerCase() !== repo.toLowerCase()) continue;
+    if (!internal(pull)) continue;
     const head = pull.head.sha;
     // Une PR en erreur n'arrête pas le passage.
     try {
       const asked = (rechecks ?? []).filter((entry) => entry.pr === pull.number && entry.head === head).length;
       const key = asked ? `${revision}#${asked}` : revision;
       const verdicts = (await checkRuns(head, GATE_CHECK)).filter((check) => check.status === "completed");
-      // Un succès n'est jamais relu.
-      if (verdicts.some((check) => check.conclusion !== "failure")) continue;
+      const model = verdicts.filter((check) => ![STATUS_CONTEXT, OVERLAP].includes(check.external_id));
+      const latest = verdicts.reduce((last, check) => (check.id > last.id ? check : last), verdicts[0]);
+      const green = Boolean(latest) && latest.conclusion !== "failure";
+      // Un succès du modèle révoqué n'est jamais relu : seule une nouvelle tête en redonne un.
+      if (!green && model.some((check) => check.conclusion !== "failure")) continue;
+      // Avant le recouvrement : une attestation échue est révoquée même si git est en panne.
+      if (green && latest.external_id === STATUS_CONTEXT && (await revalidate(head))) continue;
+      let overlap;
+      try {
+        overlap = baseOverlaps(pull);
+      } catch (error) {
+        skipped(pull, "overlap_unreadable", { error: errorCode(error) });
+        continue;
+      }
+      if (overlap) {
+        if (!green) {
+          skipped(pull, "base_overlap");
+          continue;
+        }
+        // Relue : une PR mergée depuis la liste recouvre sa propre base et ne doit pas être touchée.
+        const current = await api(`/repos/${repo}/pulls/${pull.number}`, token);
+        if (current.state === "open" && current.head.sha === head) {
+          await refuse(pull, OVERLAP, "base_overlap", "la base a modifié un fichier que la PR modifie ; mettre la branche à jour");
+        }
+        continue;
+      }
+      if (green) continue;
       if (localKeys.length && (await attested(pull))) continue;
       // Liste de rechecks illisible : une première revue seulement.
-      if (verdicts.length >= MAX_VERDICTS || (!rechecks && verdicts.length) ||
-          verdicts.some((check) => (check.external_id || "") === key)) continue;
+      if (model.length >= MAX_VERDICTS || (!rechecks && model.length) ||
+          model.some((check) => (check.external_id || "") === key)) continue;
       if (!(await ciAdmits(pull))) continue;
       const marks = await checkRuns(head, ATTEMPT_CHECK);
       // Première revue : trois essais par fenêtre. Relecture d'un refus : trois essais en tout.
       // Une marque sans date compte : le budget du modèle reste borné.
       const recent = marks.filter((mark) => (mark.external_id || "") === key && !providerDown(mark) &&
-        (verdicts.length > 0 || !(Date.parse(mark.started_at) < Date.now() - ATTEMPT_WINDOW_MS)));
+        (model.length > 0 || !(Date.parse(mark.started_at) < Date.now() - ATTEMPT_WINDOW_MS)));
       if (recent.length >= MAX_ATTEMPTS) {
         done.push({ pr: pull.number, head, conclusion: null, reason: "retries_paused" });
         continue;
@@ -222,6 +319,11 @@ export async function gate({ repo, appId, pem, env, tmp, max = 3, fetchImpl = fe
         continue;
       }
       if (!(await ciAdmits(pull))) continue;
+      // La base a pu avancer pendant la revue précédente.
+      if (baseOverlaps(pull)) {
+        skipped(pull, "base_overlap");
+        continue;
+      }
       spent += 1;
       const mark = await api(`/repos/${repo}/check-runs`, token, { name: ATTEMPT_CHECK, head_sha: head, external_id: key,
         status: "completed", conclusion: "neutral", output: output(head, "attempt") });
@@ -254,7 +356,7 @@ export async function gate({ repo, appId, pem, env, tmp, max = 3, fetchImpl = fe
 }
 
 // Passage en erreur visible (code de sortie non nul), après toutes les PR.
-export const passFailed = (lines) => lines.some((line) => ["pull_failed", "checks_unreadable", "local_review_unreadable"].includes(line.reason));
+export const passFailed = (lines) => lines.some((line) => ["pull_failed", "checks_unreadable", "local_review_unreadable", "overlap_unreadable"].includes(line.reason));
 
 async function main(env) {
   if (env.FACTORY_REVIEW_PUBLISH !== "enabled") return [{ reason: "disabled" }];

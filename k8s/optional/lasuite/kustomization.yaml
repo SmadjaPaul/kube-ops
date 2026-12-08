@@ -3,6 +3,7 @@ kind: Kustomization
 # Candidate outside every Argo ApplicationSet import. No runtime changes.
 resources:
   - namespace.yaml
+  - quota.yaml
   - databases.yaml
   - backup.yaml
   - valkey.yaml

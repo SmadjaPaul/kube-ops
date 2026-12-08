@@ -22,7 +22,7 @@ const required = (...contexts) => [{ type: "deletion" }, { type: "required_statu
 
 // `runs`, `rules` et `now` (état de la PR relu avant la dépense) : une fonction reçoit l'URL ou le numéro ; null = HTTP 403.
 async function pass({ appId = 4242, reviewed, existing = [], attempts = [], pulls = [pull], git = () => {}, max, revision, rechecks, arrivals = {},
-  rules = required("v1-contract", "factory-review"), runs = [ci("v1-contract")], now }) {
+  rules = required("v1-contract", "factory-review"), runs = [ci("v1-contract")], now, overlapping = () => false }) {
   const writes = [];
   let reviews = 0;
   const reply = (body) => new Response(JSON.stringify(body));
@@ -57,7 +57,7 @@ async function pass({ appId = 4242, reviewed, existing = [], attempts = [], pull
     return reply(pull);
   };
   const review = () => { reviews += 1; return { out: reviewed }; };
-  const done = await gate({ repo: "o/r", appId, pem, env: { FACTORY_REVIEW_REVISION: revision }, tmp, max, fetchImpl, git, review, localKeys: [] });
+  const done = await gate({ repo: "o/r", appId, pem, env: { FACTORY_REVIEW_REVISION: revision }, tmp, max, fetchImpl, git, review, localKeys: [], overlapping });
   // Les marques d'essai : leur création (name) et leur mise à jour (titre).
   const verdicts = writes.filter((write) => write.name !== "factory-review-attempt" && !write.output?.title?.startsWith("factory-review-attempt"));
   return { done, writes: verdicts, marks: writes.filter((write) => write.name === "factory-review-attempt").length, reviews, all: writes };
@@ -290,4 +290,17 @@ test("tête, brouillon, état ou CI changés avant la dépense : aucun essai, la
   const result = await pass({ runs: () => [ci("v1-contract", ++reads === 1 ? "success" : "failure")], reviewed: approve });
   quiet(result);
   assert.deepEqual(reasons(result.done), ["checks_failed"]);
+});
+
+test("git bloqué : le fetch est interrompu par son délai", async () => {
+  const { fetchGit } = await import("../../scripts/optio/factory-review-gate.mjs");
+  const bin = fs.mkdtempSync(path.join(tmp, "bin-"));
+  fs.writeFileSync(path.join(bin, "git"), "#!/bin/sh\nexec /bin/sleep 20\n", { mode: 0o755 });
+  const before = process.env.PATH;
+  process.env.PATH = bin;
+  try {
+    assert.throws(() => fetchGit(path.join(tmp, "stuck.git"), "o/r", [HEAD], 300), /ETIMEDOUT/);
+  } finally {
+    process.env.PATH = before;
+  }
 });
