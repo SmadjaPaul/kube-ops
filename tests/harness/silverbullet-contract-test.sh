@@ -12,10 +12,20 @@ dep="$(yq -o=json '.spec.template.spec' "$app/deployment.yaml")"
 
 # Le code des notes s'exécute chez le lecteur ; le serveur n'exécute rien et ne relaie rien.
 conf="$(sed 's/^[[:space:]]*//' "$app/default.conf")"
-grep -Fxq 'location ~* ^/(.*/)?\.(shell|proxy|runtime)(/|$) { return 403; }' <<<"$conf" ||
-  fail "default.conf : shell, proxy ou runtime non refusés"
-grep -Fxq 'location ~* ^/\.(fs|revisions)/.*\.(html?|shtml|xhtml|xht|js|mjs)$ { return 403; }' <<<"$conf" ||
-  fail "default.conf : documents actifs de l'espace non refusés"
+# Liste exacte et ordonnée : une location ou un en-tête ajouté, retiré ou déplacé échoue.
+[ "$(grep -E '^(location|add_header) ' <<<"$conf")" = "$(cat <<'CONF'
+location ~* ^/(.*/)?\.(shell|proxy|runtime)(/|$) { return 403; }
+location ~ ^/\.fs/Library/.*\.plug\.js$ { proxy_pass http://127.0.0.1:3000; }
+location ~* ^/\.(fs|revisions)/.*\.(html?|shtml|xhtml|xht|js|mjs)$ { return 403; }
+location /.fs {
+add_header Content-Security-Policy "sandbox" always;
+add_header X-Content-Type-Options "nosniff" always;
+location /.revisions {
+add_header Content-Security-Policy "sandbox" always;
+add_header X-Content-Type-Options "nosniff" always;
+location / { proxy_pass http://127.0.0.1:3000; }
+CONF
+)" ] || fail "default.conf : refus, exception plug ou sandbox modifiés"
 jq -e '.containers[] | select(.name == "silverbullet") | .env
   | any(.name == "SB_SHELL_BACKEND" and .value == "off")' <<<"$dep" >/dev/null || fail "shell serveur non coupé"
 

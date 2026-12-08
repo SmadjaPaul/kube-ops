@@ -18,11 +18,12 @@ opens the note, with the rights of that account. Agents also write notes, so use
 - nginx refuses HTML and JavaScript files from the space, except `.plug.js` files in `Library/`, and sandboxes the other
   `/.fs` and `/.revisions` responses. This doesn't limit what Space Lua does.
 
+Don't create a second space in the Dashboard: the nginx rules apply to the space at `/` only.
+
 ## Network
 
-The pod reaches DNS and the internal Gateway (OIDC) only. `egressDeny` closes the Kubernetes API and the private `10/8`
-range,
-which the cluster-wide policy would add. DNS stays open to any name.
+The pod reaches DNS, Authentik and the internal Gateway only. `egressDeny` closes the Kubernetes API and the rest of
+the private `10/8` range, which the cluster-wide policy would add. DNS stays open to any name.
 
 ## First setup (owner, once)
 
