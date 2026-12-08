@@ -191,7 +191,7 @@ if [ "$scope_mode" = advisory ]; then
     echo "périmètre (auteur $OWNER_LOGIN, avertissement seul) : OK"
   else
     # Même compte pour Paul et les agents locaux : aucune approbation possible, donc aucun refus.
-    sed -E 's/^FAIL: /::warning title=pr-scope-check::hors périmètre (merge réservé à Paul, aucun agent ne merge) : /' "$work/scope"
+    sed -E 's/^FAIL: /::warning title=pr-scope-check::hors périmètre (merge réservé à Paul ou à un agent local qu il autorise pour cette PR, voir factory-merge.md) : /' "$work/scope"
     echo "périmètre (auteur $OWNER_LOGIN) : hors périmètre, avertissement seul ; merge réservé à Paul"
   fi
 elif [ "$scope_mode" = enforced ]; then
