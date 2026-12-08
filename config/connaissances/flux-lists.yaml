@@ -4,28 +4,21 @@ sources:
   - type: rss
     intention: regarder
     feeds:
-      - {id: rss-regarder-podcast, url: https://rss.invalid/regarder/podcast.xml,
-         filter: {field: url, pattern: '^https://rss\.invalid/regarder/'}}
-      - {id: rss-regarder-actualites, url: https://rss.invalid/regarder/actualites.xml,
-         filter: {field: url, pattern: '^https://rss\.invalid/regarder/'}}
+      - {id: rss-regarder-podcast, url: https://rss.invalid/regarder/podcast.xml, filter: {field: url, pattern: '^https://rss\.invalid/regarder/'}}
+      - {id: rss-regarder-actualites, url: https://rss.invalid/regarder/actualites.xml, filter: {field: url, pattern: '^https://rss\.invalid/regarder/'}}
   - type: youtube
     intention: regarder
     feeds:
-      - {id: youtube-regarder-canal,
-         url: "https://youtube.invalid/feeds/videos.xml?channel_id=UC-FICTIF-REGARDER",
-         filter: {field: url, pattern: '^https://youtube\.invalid/feeds/videos\.xml'}}
+      - {id: youtube-regarder-canal, url: "https://youtube.invalid/feeds/videos.xml?channel_id=UC-FICTIF-REGARDER", filter: {field: url, pattern: '^https://youtube\.invalid/feeds/videos\.xml'}}
   - type: rss
     intention: apprendre
     feeds:
-      - {id: rss-apprendre-notes, url: https://rss.invalid/apprendre/notes.xml,
-         filter: {field: url, pattern: '^https://rss\.invalid/apprendre/'}}
+      - {id: rss-apprendre-notes, url: https://rss.invalid/apprendre/notes.xml, filter: {field: url, pattern: '^https://rss\.invalid/apprendre/'}}
   - type: github
     intention: apprendre
     feeds:
-      - {id: github-apprendre-versions, url: https://github.invalid/exemple/projet-fictif/releases.atom,
-         filter: {field: url, pattern: '^https://github\.invalid/exemple/projet-fictif/'}}
+      - {id: github-apprendre-versions, url: https://github.invalid/exemple/projet-fictif/releases.atom, filter: {field: url, pattern: '^https://github\.invalid/exemple/projet-fictif/'}}
   - type: rss
     intention: extraire
     feeds:
-      - {id: rss-extraire-bulletins, url: https://rss.invalid/extraire/bulletins.xml,
-         filter: {field: url, pattern: '^https://rss\.invalid/extraire/'}}
+      - {id: rss-extraire-bulletins, url: https://rss.invalid/extraire/bulletins.xml, filter: {field: url, pattern: '^https://rss\.invalid/extraire/'}}
