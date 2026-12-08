@@ -7,7 +7,7 @@ les portes d'admission : la base PostgreSQL partagee doit declarer l'extension P
 CNPG `spec.postgresql.extensions[].name` ou image `cloudnative-pg/postgis`) ; tant qu'elle ne la fournit pas, AdventureLog ne doit pas
 apparaitre dans l'arbre declare.
 
-Usage : python3 -I scripts/adventurelog-readiness.py [--root RACINE] ; sortie `FACT <id> PASS|FAIL`,
+Usage : python3 -I scripts/adventurelog-readiness.py [--root RACINE] ; sortie `FACT <id> PASS|NOT_PROVEN|FAIL`,
 `GATE <id> PASS|FAIL|NO_GO`, `ADVENTURELOG_ADMISSION=GO|NO_GO reason=...` ; code 1 si un point
 qualifie ou une porte echoue. Preuve STATIC : aucun etat de cluster lu, aucun secret demande.
 """
@@ -148,7 +148,8 @@ def main(argv=None):
     root = os.path.abspath(root)
     failed = False
     for name, ok, detail in facts(CONTRACT):
-        print("FACT %s %s %s" % (name, "PASS" if ok else "FAIL", detail))
+        proven = "NOT_PROVEN" if name in ("export_restore", "immich_references") else "PASS"  # declare, jamais execute
+        print("FACT %s %s %s" % (name, proven if ok else "FAIL", detail))
         failed = failed or not ok
     results = gates(root)
     for name, verdict, detail in results:
