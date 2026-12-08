@@ -4,9 +4,8 @@
 
 ## Décision
 
-**QMD écarté (`not_enabled`).** La recherche native suffit pour la recherche lexicale FR/EN : nDCG@10 et
-rappel@10 valent 1,00 sur les 20 requêtes lexicales, à 100 comme à 1000 notes, en p95 ≤ 0,2 ms et ≤ 77 Mio
-de RSS pic. Aucun gain n'est démontré, donc aucun index supplémentaire n'est activé ; l'écart restant (paraphrase, inter-langue) relève du mode sémantique natif.
+**Rien n'est activé (`not_enabled`, fail-closed).** QMD n'a pas été mesuré ici (`qmd` absent du pod) : le banc ne
+constate aucun gain et ne conclut pas sur QMD ; la recherche native suffit à la recherche lexicale FR/EN (nDCG@10 = 1,00).
 
 ## Corpus et méthode
 
@@ -26,7 +25,7 @@ de RSS pic. Aucun gain n'est démontré, donc aucun index supplémentaire n'est 
 | RAM base / pic | 55,1 / 63,6 Mio | 64,4 / 76,3 Mio |
 | Construction index | 4,7 ms | 33,5 ms |
 
-Valeurs d'une exécution (Node 26.14.0, 2026-12-08) : la latence varie d'une exécution à l'autre (p95 observé entre 0,05 et 0,21 ms), la pertinence et les digests sont stables.
+Valeurs d'une exécution (Node 26.14.0, 2026-12-08) : la latence varie d'une exécution à l'autre (p95 observé entre 0,05 et 0,32 ms selon la machine et la charge), la pertinence et les digests sont stables.
 
 ## Seuils et garde-fous
 
@@ -45,6 +44,5 @@ Avec `qmd` installé, le banc mesure QMD via `--qmd-setup 'qmd init && qmd colle
 ## Limites et suite
 
 - Preuve STATIC sur corpus fictif : elle ne remplace pas une mesure sur le second brain réel.
-- QMD non mesuré dans ce pod (`qmd` absent, non installé) : la décision « écarté » repose sur l'absence
-  de gain démontré, pas sur une comparaison chiffrée QMD contre native.
+- QMD non mesuré dans ce pod (`qmd` absent, non installé) : rien n'est activé faute de gain constaté, pas sur une comparaison chiffrée QMD contre native ; l'écart restant (paraphrase, inter-langue) n'est pas comblé.
 - Réouvrir la décision si le mode sémantique natif ne suffit pas, ou si un index local réduit la latence.

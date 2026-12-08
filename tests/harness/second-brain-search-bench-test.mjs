@@ -3,10 +3,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { assertCorpusSafe, buildCorpus, buildIndex, corpusDigest, decide, runBench, searchIndex, shellQuote, stem, tokenize } from '../../scripts/second-brain-search-bench.mjs';
+import { assertCorpusSafe, buildCorpus, buildIndex, corpusDigest, decide, expand, parseArgs, runBench, searchIndex, shellQuote, stem, tokenize } from '../../scripts/second-brain-search-bench.mjs';
 
 const workDir = () => fs.mkdtempSync(path.join(os.tmpdir(), 'second-brain-bench-test-'));
-const engine = (ndcg, p95, peak) => ({ status: 'PASS', relevance: { overall: { ndcg } }, latency_ms: { p95 }, ram_mib: { peak } });
+const engine = (ndcg, p95, peak, measured = true) => ({ status: 'PASS', relevance: { overall: { ndcg } }, latency_ms: { p95 }, ram_mib: { peak, measured } });
 
 test('the corpus is deterministic and reproducible', () => {
   assert.equal(corpusDigest(buildCorpus(100)), corpusDigest(buildCorpus(100)));
@@ -38,6 +38,7 @@ test('the decision fails closed unless a gain is measured', () => {
   assert.equal(decide({ native: engine(1, 1, 10), qmd: engine(1.2, 1.5, 12) }).qmd, 'enabled');
   assert.equal(decide({ native: engine(1, 200, 10), qmd: engine(1.2, 400, 12) }).qmd, 'not_enabled');
   assert.equal(decide({ native: engine(1, 1, 10), qmd: { ...engine(1.2, 1.5, 12), ram_mib: { peak: 0, measured: false } } }).qmd, 'not_enabled');
+  assert.equal(decide({ native: engine(1, 1, 10), qmd: { ...engine(1.2, 1.5, 12), ram_mib: { peak: 12 } } }).qmd, 'not_enabled');
 });
 test('the bench measures both corpus sizes and reports QMD as not measured without a command', async () => {
   const dir = workDir();
@@ -59,4 +60,7 @@ test('the bench measures a provided QMD command and never enables QMD without a 
   assert.equal(report.engines.qmd.status, 'PASS');
   assert.equal(report.decision.qmd, 'not_enabled');
   assert.equal(shellQuote('une note'), "'une note'");
+  assert.equal(expand('qmd search {query}', { query: 'a; touch pwn' }), "qmd search 'a; touch pwn'");
+  assert.equal(expand('qmd search {constructor}', {}), 'qmd search {constructor}');
+  assert.throws(() => parseArgs(['--constructor', '10']), /unknown_argument/);
 });

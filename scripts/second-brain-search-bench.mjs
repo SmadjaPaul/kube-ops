@@ -44,9 +44,7 @@ export function stem(token) {
   if (token.length > 3 && token.endsWith('s') && !token.endsWith('ss')) return token.slice(0, -1);
   return token;
 }
-function rawParts(text) {
-  return text.toLowerCase().split(/[^A-Za-zÀ-ÿ]+/).filter((t) => t.length >= 2);
-}
+const rawParts = (text) => text.toLowerCase().split(/[^A-Za-zÀ-ÿ]+/).filter((t) => t.length >= 2);
 // Corpus fictif deterministe : 10 sujets, 5 sous-sujets, FR/EN alternes. Chaque note porte
 // son sous-sujet dans le titre (poids fort) et cite un mot du sujet precedent (distracteur).
 export function buildCorpus(size, seed = 811) {
@@ -187,7 +185,7 @@ export async function runMeasured(command, args, options = {}) {
 }
 /** Valeur injectee dans une commande shell : quotee, jamais interpretee par le shell. */
 export const shellQuote = (value) => `'${String(value).replace(/'/g, "'\\''")}'`;
-const expand = (template, values) => template.replace(/\{(\w+)\}/g, (match, key) => (key in values ? shellQuote(values[key]) : match));
+export const expand = (template, values) => template.replace(/\{(\w+)\}/g, (match, key) => (Object.hasOwn(values, key) ? shellQuote(values[key]) : match));
 export async function measureQmd({ setup, command, corpusDir, tenant, queries, workDir }) {
   if (!setup || !command) return { status: 'BLOCKED', reason: 'qmd_not_configured' };
   const values = { corpus: corpusDir, tenant, work: workDir };
@@ -215,8 +213,8 @@ export function decide(engines, thresholds = THRESHOLDS) {
   const gain = qmd.relevance.overall.ndcg - native.relevance.overall.ndcg;
   const checks = { ndcgGain: gain >= thresholds.ndcgGain,
     latency: qmd.latency_ms.p95 <= Math.min(native.latency_ms.p95 * thresholds.latencyRatio, thresholds.p95BudgetMs),
-    // Un pic RSS non mesure (0) ne vaut pas seuil tenu : QMD reste ecarte.
-    ram: qmd.ram_mib.measured !== false && qmd.ram_mib.peak <= native.ram_mib.peak * thresholds.rssRatio };
+    // Un pic RSS non mesure (absent ou 0) ne vaut pas seuil tenu : QMD reste ecarte.
+    ram: qmd.ram_mib.measured === true && qmd.ram_mib.peak <= native.ram_mib.peak * thresholds.rssRatio };
   return { qmd: Object.values(checks).every(Boolean) ? 'enabled' : 'not_enabled', gain, checks, thresholds };
 }
 function measureNative(notes, queries) {
@@ -258,10 +256,10 @@ export async function runBench(options = {}) {
     work_dir: workDir, manifest: join(manifestDir, 'manifest.json') };
 }
 const FLAGS = { '--corpus-size': 'size', '--seed': 'seed', '--tenant': 'tenant', '--work-dir': 'workDir', '--qmd-setup': 'qmdSetup', '--qmd-command': 'qmdCommand' };
-function parseArgs(argv) {
+export function parseArgs(argv) {
   const options = {};
   for (let i = 0; i < argv.length; i += 1) {
-    const key = FLAGS[argv[i]];
+    const key = Object.hasOwn(FLAGS, argv[i]) ? FLAGS[argv[i]] : undefined;
     if (!key) throw new Error(`unknown_argument argument=${argv[i]}`);
     options[key] = argv[++i];
   }
