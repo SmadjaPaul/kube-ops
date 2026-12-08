@@ -260,6 +260,7 @@ binds:
                           requestTimeout: 30s
                     # SparkyFitness (PLT-798), native MCP. The key is the owner's own, scope full:
                     # only the rules and guards above separate routine writes from the rest.
+                    # The key is administrative; accepted exception, see homelab-infra docs/decisions.md D-2026-12-08-06.
                     - name: sf
                       mcp:
                         host: http://sparkyfitness-server.wellness.svc.cluster.local:3010/mcp
