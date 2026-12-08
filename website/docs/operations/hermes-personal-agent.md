@@ -97,7 +97,10 @@ the separate Factory. No custom image is built for each member.
   into a UID-10000-owned subdirectory on the same PVC, marks the copy complete,
   and points both dashboard and scheduler at that directory. It never removes
   the original data. An incomplete or unmarked destination fails closed rather
-  than replacing tenant state.
+  than replacing tenant state. Once Hermes writes to the new home, the retained
+  source copy stops receiving updates; recovery must preserve the newer target
+  state and must never repoint Hermes to the stale source. Keep the existing
+  backup and source copy until recovery from the new home is verified.
 
 - The proposed chart change keeps `bootstrap.overwrite=false`. Hermes v0.23.6's native managed
   scope is mounted read-only at `/etc/hermes` and set through
