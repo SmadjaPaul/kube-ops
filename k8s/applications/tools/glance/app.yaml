@@ -106,6 +106,8 @@ spec:
             k8s:k8s-app: kube-dns
       toPorts:
         - ports: [{ protocol: UDP, port: "53" }, { protocol: TCP, port: "53" }]
-    - toCIDRSet: [{ cidr: 0.0.0.0/0, except: [10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16] }]
+          rules: { dns: [{ matchPattern: "*" }] }
+    # Seuls hotes lus par la configuration (flux et meteo) ; tout ajout de widget les etend ici.
+    - toFQDNs: [{ matchName: api.open-meteo.com }, { matchName: geocoding-api.open-meteo.com }, { matchName: hnrss.org }, { matchName: www.lemonde.fr }]
       toPorts: [{ ports: [{ protocol: TCP, port: "443" }] }]
   egressDeny: [{ toEntities: [kube-apiserver] }, { toCIDRSet: [{ cidr: 10.0.0.0/8 }] }]
