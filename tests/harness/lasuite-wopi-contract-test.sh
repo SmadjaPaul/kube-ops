@@ -104,9 +104,10 @@ check_root() {
   # Une seule Application importe la base, et sa synchro reste manuelle : aucun merge
   # ne demarre ni ne modifie La Suite sans un sync explicite.
   local app=k8s/bootstrap/argocd-root/lasuite-application.yaml
-  if grep -rlE 'path:.*optional/lasuite([/[:space:]"]|$)' k8s/ --include='*.yaml' | grep -v "^k8s/optional/lasuite/" | grep -qvx "$app"; then
-    fail "la base La Suite est importee par un autre root Argo"
-  fi
+  local others
+  others="$(grep -rlE 'path:.*optional/lasuite([/[:space:]"]|$)' k8s/ --include='*.yaml' --include='*.yml' | grep -v "^k8s/optional/lasuite/" | grep -vx "$app" || true)"
+  [[ -z "$others" ]] || fail "la base La Suite est importee par un autre root Argo : $others"
+  assert "une seule Application dans $app" "$(yq ea '[.] | length' "$app")" "1"
   assert "synchro manuelle de la production" "$(yq -r '.spec.syncPolicy.automated // "absente"' "$app")" "absente"
 }
 
