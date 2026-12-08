@@ -45,9 +45,10 @@ spec:
           resources:
             requests: { cpu: 25m, memory: 256Mi }
             limits: { cpu: "1", memory: 1Gi }
-          startupProbe: { httpGet: { path: /.instance, port: http }, periodSeconds: 5, failureThreshold: 30 }
-          readinessProbe: { httpGet: { path: /.instance, port: http }, periodSeconds: 10, timeoutSeconds: 5, failureThreshold: 3 }
-          livenessProbe: { httpGet: { path: /.instance, port: http }, periodSeconds: 20, timeoutSeconds: 5, failureThreshold: 3 }
+          # Sonde : /.ping (ouvert, single-space SB_USER) ; /.instance n'existe qu'en multi-space.
+          startupProbe: { httpGet: { path: /.ping, port: http }, periodSeconds: 5, failureThreshold: 30 }
+          readinessProbe: { httpGet: { path: /.ping, port: http }, periodSeconds: 10, timeoutSeconds: 5, failureThreshold: 3 }
+          livenessProbe: { httpGet: { path: /.ping, port: http }, periodSeconds: 20, timeoutSeconds: 5, failureThreshold: 3 }
           volumeMounts:
             - { name: space, mountPath: /space }
             - { name: tmp, mountPath: /tmp }

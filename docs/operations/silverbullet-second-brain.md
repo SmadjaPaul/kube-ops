@@ -35,7 +35,7 @@ frontmatter stable (schema `tag.define` `kb-note` dans `CONFIG.md`) :
 - **Import** : depose du fichier dans l'espace (interface) ou ecriture d'une page dans le
   dossier de l'espace ; une source externe se copie, puis on fixe son frontmatter
   (`type: source`, `sources: [url]`).
-- **Export** : l'espace est un dossier de Markdown, sans format proprietaire ; l'export est une copie du dossier (Velero, ou copie par `bash scripts/kubectl-ro.sh`).
+- **Export** : l'espace est un dossier de Markdown, sans format proprietaire ; l'export est une copie du dossier (Velero ; la copie de fichiers passe par le chemin admin, `kubectl-ro.sh` n'admet pas `cp`).
 
 ## Un seul redacteur, pas de double synchronisation
 
@@ -70,6 +70,7 @@ Preuve STATIC livree ici (`just check-affected` vert) ; promotion : Runtime (`ju
 
 - SilverBullet 2.x en mode single-space (identifiants par variables d'environnement) : mode deprecie
   en amont ; la branche 3.x impose une migration (`users.json`) : ne pas fusionner un bump majeur sans migration.
-- `Library/` et la configuration sont en lecture seule (Workbench ne les edite pas).
+- Seuls `CONFIG.md` et `templates/` (depuis Git) sont montes en lecture seule ; l'espace reste inscriptible (notes, pieces jointes).
 - Aucun `ServiceMonitor` : surveillance par la couverture generique kube-prometheus-stack.
 - `CONFIG.md` monte en `subPath` : un changement dans Git exige un redemarrage du pod.
+- La sauvegarde Velero du namespace embarque le Secret `silverbullet-credentials` en clair : c'est le seul chemin de recuperation du mot de passe si le Secret est perdu.
