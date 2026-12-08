@@ -85,37 +85,49 @@ Preuve de restauration des médias : appliquer `media-restore-drill.yaml` et lir
 
 Limites : jeton valide d'un fichier présenté sur un autre, et hôte WOPI non autorisé côté Collabora, non testés au runtime. Drive exige la preuve WOPI signée par Collabora sur toute l'API hôte (clé publiée par la discovery) : les scénarios `WOPI_EDIT` et `WOPI_RESTORE` de `tests/e2e/specs/lasuite-wopi.spec.ts`, qui appellent cette API avec le jeton seul, ne peuvent pas passer sur cette cible et restent à corriger avant toute exécution automatique.
 
-## Passage en production : plan et retour arrière
+## Passage en production : mandat d'activation
 
-Décision en vigueur : D5 (D-2026-12-04-01), « La Suite E2E isolé avant production ». Rien n'est promu automatiquement, et les preuves E2E ne valent pas production.
+Décision en vigueur : D5 (D-2026-12-04-01), « La Suite E2E isolé avant production ». Rien n'est promu automatiquement, et les preuves E2E ne valent pas production. Rien de ce qui suit n'a tourné en production.
 
-### Capacité (mesure du 08/12/2026)
+### Autorisation demandée à Paul
 
-Nœud unique : CPU demandée 11400m sur 11950m (95 %), mémoire demandée 43180 Mi (91 %). Libre : 550m et environ 4360 Mi. La recette demande 595m et 5280 Mi ; la base de production demande autant, avec les `requests` CPU de la recette. Les deux ne tiennent pas ensemble : arrêter la recette à la promotion. Coût : aucun achat. Les `requests` mémoire restent (pics observés au-dessus de la demande sur le backend Docs).
+« J'active La Suite en production : un agent merge homelab-infra#936 (CORS Drive) puis kube-ops#2540 (Application Argo), arrête la recette E2E sans rien supprimer, et synchronise les applications une par une. » Cet accord couvre deux limites : sauvegardes chez le même fournisseur (R2) que la source, sans Bucket Lock (La Suite peut supprimer ses propres sauvegardes, pas celles des autres) ; broker Celery sans persistance.
 
-### Préparé dans le dépôt
+Geste qui exige ses mains, avant l'étape 4 : copier sur papier `RESTIC_LASUITE_PASSWORD` depuis Doppler `cluster/prd` (aucun agent ne le lit).
 
-Proxy et route `/media`, politiques Cilium, quota `lasuite-budget`, sauvegarde planifiée des médias (`k8s/optional/lasuite/media-backup/`, alerte `restic_backup_failed` existante). Aucun de ces objets n'a tourné en production. Deux éléments attendent la décision : la règle CORS Drive (homelab-infra#936, brouillon) et l'Application Argo (branche `claude/prd-52-appli-prod-brouillon`, brouillon).
+### Capacité (mesure du 08/12/2026, 14:05 UTC)
 
-### Geste du propriétaire
+Nœud `homeops-01` : CPU demandée 11550m sur 11950m, mémoire demandée 43848 Mi sur 47541 Mi (dont deux runners CI de 250m et 1 Gi chacun). Usage réel : 59 % CPU, 74 % mémoire. La recette demande 595m et 5280 Mi, la production demande autant. Les deux ne tiennent pas ensemble.
 
-Un seul : décider l'activation, puis merger la PR brouillon de l'Application. Ce merge ne démarre aucun pod (synchro manuelle). Il vaut accord sur trois limites : identifiant d'écriture R2 partagé pour les sauvegardes (D-2026-11-16-09), sauvegarde des médias chez le même fournisseur que la source, broker Celery sans persistance. La première limite va au-delà de La Suite : `lasuite` reçoit la même identité R2 d'écriture et le même `RESTIC_BACKUP_PASSWORD` qu'Immich et Paperless. Depuis ce namespace, on peut donc lire et supprimer leurs sauvegardes (séparation décrite dans kube-ops#2537).
+| Après | Demande ajoutée | CPU libre | Mémoire libre |
+| --- | --- | --- | --- |
+| arrêt de la recette | -595m, -5280 Mi | 995m | 8973 Mi |
+| `lasuite` (3 bases, Valkey, proxy média) | 320m, 1312 Mi | 675m | 7661 Mi |
+| `personal-docs` | 105m, 1792 Mi | 570m | 5869 Mi |
+| `personal-office` | 100m, 1024 Mi | 470m | 4845 Mi |
+| `personal-drive` | 70m, 1152 Mi | 400m | 3693 Mi |
 
-### Ordre
+Les Jobs d'installation et de sauvegarde s'ajoutent le temps de leur exécution. Mesurer de nouveau avant chaque synchro ; s'arrêter si un Pod reste `Pending`.
 
-1. Merger homelab-infra#936 : le merge applique la règle CORS (D-2026-12-07-07). Vérifier le run `arc-r2-merge-apply`.
-2. Mesurer de nouveau le nœud.
-3. Arrêter la recette sans rien supprimer : suspendre ses CronJobs, mettre ses Deployments à 0, annoter ses trois clusters CNPG `cnpg.io/hibernation=on`.
-4. Après le merge de l'Application : synchroniser `lasuite`, puis `personal-docs`, `personal-office`, `personal-drive`.
-5. Vérifier : `docs`, `drive` et `office.smadja.dev` résolvent sur le LAN vers `10.0.20.192` (ils résolvaient vers Cloudflare) ; ExternalSecrets prêts ; clusters CNPG sains ; aucun refus Cilium inattendu.
-6. Prouver les sauvegardes : une sauvegarde CNPG par base, un Job manuel depuis `lasuite-media-restic-backup`, puis une restauration depuis les dépôts de production.
-7. Parcours utilisateur : connexion, dépôt d'un fichier, édition Office, lecture d'une pièce jointe Docs.
+### Étapes
 
-La sauvegarde des médias limite la copie à 20 Gi, et l'offre gratuite R2 à 10 Go : surveiller la taille.
+| # | Étape | Qui | Impact | Retour arrière |
+| --- | --- | --- | --- | --- |
+| 0 | Préalables, sans activation : homelab-infra#937 mergée et `grafana-cloud` appliquée (bucket `homelab-backup-lasuite`, identités, mot de passe) ; PR `/media`, sauvegardes et contrôle WOPI mergées | agent | aucun Pod | revert de PR ; les ressources R2 restent |
+| 1 | Merger homelab-infra#936 : le merge applique la CORS (D-2026-12-07-07) ; vérifier `arc-r2-merge-apply` | agent, après accord | le navigateur peut écrire dans le bucket Drive de production avec une URL signée | PR qui change la règle (une suppression est refusée par ARC) |
+| 2 | Mesurer le nœud ; arrêter la recette sans rien supprimer (CronJobs suspendus, Deployments à 0, trois clusters CNPG `cnpg.io/hibernation=on`) | agent | `*-e2e.smadja.dev` indisponibles | `hibernation=off`, puis synchro de `lasuite-e2e` |
+| 3 | Merger kube-ops#2540 | agent, après accord (chemin réservé : Paul si la porte l'exige) | aucun Pod (synchro manuelle) | PR qui retire l'Application |
+| 4 | Synchroniser `lasuite`, puis `personal-docs`, `personal-office`, `personal-drive` | agent | La Suite démarre ; `docs`, `drive`, `office.smadja.dev` doivent résoudre sur le LAN vers `10.0.20.192` | Deployments à 0, CronJobs suspendus, clusters CNPG hibernés |
+| 5 | Vérifier ExternalSecrets, CNPG sains, aucun refus Cilium ; une sauvegarde par base et un Job manuel `lasuite-media-restic-backup` | agent | écritures dans `homelab-backup-lasuite` | aucun |
+| 6 | Restaurer depuis les dépôts de production dans des cibles jetables ; parcours utilisateur (connexion, dépôt, édition Office, pièce jointe) | agent ; connexion par Paul | données de test seulement | aucun |
 
-### Retour arrière
+Retour arrière général : arrêter `lasuite` comme à l'étape 4, relancer la recette, retirer l'Application par PR. Ne supprimer ni namespace, ni base, ni bucket.
 
-Avant le premier usage réel ou après : mettre les Deployments de `lasuite` à 0, suspendre ses CronJobs, hiberner ses clusters CNPG ; relancer la recette (`cnpg.io/hibernation=off`, puis synchro) ; retirer l'Application par PR. Ne supprimer ni le namespace `lasuite`, ni une base, ni un bucket : les données restent en place.
+La sauvegarde des médias limite la copie à 20 Gi, et l'offre gratuite R2 à 10 Go au total : surveiller la taille.
+
+### Accès des agents aux documents (hors de cette activation)
+
+Natif et déclaré : API externe `/external_api/v1.0/` (jeton OIDC), non activée (`OIDC_RESOURCE_SERVER_ENABLED` absent). Une fois activée : lire la liste et les documents, créer un sous-document ; ajouter `create` et `formatted_content` à `EXTERNAL_API` permet de créer et de lire en Markdown. Aucune API ne modifie le contenu d'un document Docs existant ni ne remplace un fichier Drive. Identités, audience Authentik et connecteur MCP relèvent du chantier des agents (D-2026-12-07-08).
 
 ## Nettoyage borné
 
