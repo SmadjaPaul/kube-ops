@@ -5,6 +5,8 @@ metadata: {name: lasuite-media, namespace: lasuite}
 spec:
   template:
     spec:
+      # Repete la base : l'image tourne en uid 101.
+      securityContext: {runAsNonRoot: true}
       containers:
         - name: nginx
           env:
