@@ -99,7 +99,7 @@ Proxy et route `/media`, politiques Cilium, quota `lasuite-budget`, sauvegarde p
 
 ### Geste du propriétaire
 
-Un seul : décider l'activation, puis merger la PR brouillon de l'Application. Ce merge ne démarre aucun pod (synchro manuelle). Il vaut accord sur trois limites : identifiant d'écriture R2 partagé pour les sauvegardes (D-2026-11-16-09), sauvegarde des médias chez le même fournisseur que la source, broker Celery sans persistance.
+Un seul : décider l'activation, puis merger la PR brouillon de l'Application. Ce merge ne démarre aucun pod (synchro manuelle). Il vaut accord sur trois limites : identifiant d'écriture R2 partagé pour les sauvegardes (D-2026-11-16-09), sauvegarde des médias chez le même fournisseur que la source, broker Celery sans persistance. La première limite va au-delà de La Suite : `lasuite` reçoit la même identité R2 d'écriture et le même `RESTIC_BACKUP_PASSWORD` qu'Immich et Paperless. Depuis ce namespace, on peut donc lire et supprimer leurs sauvegardes (séparation décrite dans kube-ops#2537).
 
 ### Ordre
 
