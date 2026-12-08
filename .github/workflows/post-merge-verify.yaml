@@ -1,7 +1,7 @@
 name: Post-merge verify
 
 # PLT-390 lot 3. After a merge to main that touches an app: wait for Argo to reconcile that commit, run
-# `just app-test APP NS --phase runtime`, and on FAIL open ONE auto-merge `git revert` PR, then notify via ntfy.
+# `just app-test APP NS --phase runtime`, and on FAIL open ONE `git revert` PR (merged pinned, no auto-merge), then notify via ntfy.
 # Rules of PLT-141: no revert if the commit touches more than apps, if a newer commit touches the same app,
 # for a revert itself, or if a revert was already attempted (escalation instead). BLOCKED => notification only.
 #
@@ -114,6 +114,8 @@ jobs:
   revert:
     needs: verify
     if: ${{ github.event_name == 'push' && needs.verify.outputs.decision == 'REVERT' }}
+    # PLT-694: the bot key lives in this environment, limited to main: a workflow pushed on a branch cannot read it.
+    environment: post-merge-revert
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -154,6 +156,7 @@ jobs:
     # PLT-694: separate job so the notification does not wait for the checks of the revert PR.
     needs: [verify, revert]
     if: ${{ github.event_name == 'push' && needs.revert.outputs.head != '' }}
+    environment: post-merge-revert
     runs-on: ubuntu-latest
     timeout-minutes: 55
     permissions:
