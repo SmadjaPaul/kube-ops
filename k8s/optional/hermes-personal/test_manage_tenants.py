@@ -50,7 +50,8 @@ class TenantContractTest(unittest.TestCase):
     def test_admitted_applicationset_matches_managed_template(self):
         expected = mod.rendered(mod.load_registry())
         self.assertEqual(mod.GENERATED.read_text(), expected)
-        values = values_from(json.loads(expected))
+        expected_document = json.loads(expected)
+        values = values_from(expected_document)
         self.assertEqual(values["controller"]["type"], "deployment")
         self.assertEqual(values["args"], ["gateway", "run"])
         self.assertFalse(values["bootstrap"]["enabled"])
@@ -81,6 +82,18 @@ class TenantContractTest(unittest.TestCase):
             {"name": "hermes-home-migration", "mountPath": "/hermes-migration", "readOnly": True}])
         self.assertEqual(values["service"]["ports"], [{
             "name": "webapp", "port": 9120, "targetPort": 9120, "protocol": "TCP"}])
+        managed_config = resource_from(values, "ConfigMap", "hermes-managed-config")
+        self.assertEqual(values["podAnnotations"]["checksum/hermes-managed-config"],
+                         "{{ .managedConfigChecksum }}")
+        for element in expected_document["spec"]["generators"][0]["list"]["elements"]:
+            rendered_data = {
+                key: value.replace("{{ .id }}", element["id"])
+                for key, value in managed_config["data"].items()
+            }
+            self.assertEqual(element["managedConfigChecksum"], mod.configmap_checksum(rendered_data))
+        migration_config = resource_from(values, "ConfigMap", "hermes-home-migration")
+        self.assertEqual(values["podAnnotations"]["checksum/hermes-home-migration"],
+                         mod.configmap_checksum(migration_config["data"]))
 
     def test_config_contract_uses_managed_overlay_and_native_webapp(self):
         document = json.loads(mod.TEMPLATE.read_text())
@@ -122,12 +135,19 @@ class TenantContractTest(unittest.TestCase):
     def test_rendered_checksums_change_with_managed_config_and_migration(self):
         first = json.loads(mod.rendered(mod.load_registry()))
         v1 = values_from(first)
+        first_elements = first["spec"]["generators"][0]["list"]["elements"]
         original = mod.MIGRATION_SCRIPT.read_text()
+        original_template = mod.TEMPLATE.read_text()
         try:
             mod.MIGRATION_SCRIPT.write_text(original + "\n# test-only checksum change\n")
+            template = json.loads(original_template)
+            config = resource_from(values_from(template), "ConfigMap", "hermes-managed-config")
+            config["data"]["config.yaml"] += "\nagent:\n  max_turns: 46\n"
+            mod.TEMPLATE.write_text(json.dumps(template, ensure_ascii=False, indent=2) + "\n")
             second = json.loads(mod.rendered(mod.load_registry()))
         finally:
             mod.MIGRATION_SCRIPT.write_text(original)
+            mod.TEMPLATE.write_text(original_template)
         v2 = values_from(second)
         checksums1 = {k: v for k, v in v1["podAnnotations"].items() if k.startswith("checksum/")}
         checksums2 = {k: v for k, v in v2["podAnnotations"].items() if k.startswith("checksum/")}
@@ -135,6 +155,9 @@ class TenantContractTest(unittest.TestCase):
                             checksums2["checksum/hermes-home-migration"])
         self.assertEqual(checksums1["checksum/hermes-managed-config"],
                          checksums2["checksum/hermes-managed-config"])
+        second_elements = second["spec"]["generators"][0]["list"]["elements"]
+        self.assertNotEqual(first_elements[0]["managedConfigChecksum"],
+                            second_elements[0]["managedConfigChecksum"])
 
     def test_registry_rejects_bad_ids_and_personal_fields(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -198,6 +221,20 @@ class HomeMigrationTest(unittest.TestCase):
             self.assertEqual(sentinel.read_text(), "preserve")
             self.assertFalse((root / ".hermes-home-migration").exists())
 
+    def test_migration_refuses_unmarked_stage_without_deleting_data(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            target = root / "hermes-home"
+            target.mkdir()
+            stage = root / ".hermes-home-migration"
+            stage.mkdir()
+            sentinel = stage / "user-data"
+            sentinel.write_text("preserve")
+            result = self.run_migration(root)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("unmarked Hermes migration stage", result.stderr)
+            self.assertEqual(sentinel.read_text(), "preserve")
+
     def test_migration_rejects_wrong_marker_and_symlinked_destination(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -220,6 +257,13 @@ class HomeMigrationTest(unittest.TestCase):
             target.mkdir()
             (root / "config.yaml").write_text("model: retained\n")
             (root / "SOUL.md").write_text("second copy item\n")
+            connection = sqlite3.connect(root / "state.db")
+            connection.execute("CREATE TABLE retained (value TEXT)")
+            connection.execute("INSERT INTO retained VALUES ('source intact')")
+            connection.commit()
+            connection.close()
+            source_before = {name: (root / name).read_bytes()
+                             for name in ("config.yaml", "SOUL.md", "state.db")}
             original_copy2 = shutil.copy2
             copies = 0
 
@@ -235,11 +279,18 @@ class HomeMigrationTest(unittest.TestCase):
                     with self.assertRaisesRegex(OSError, "simulated interrupted copy"):
                         migrate()
                 self.assertTrue((root / ".hermes-home-migration").is_dir())
+                self.assertEqual(
+                    (root / ".hermes-home-migration" / ".hermes-home-migration-in-progress").read_text(),
+                    "v1\n")
                 self.assertFalse((target / ".hermes-home-migration-complete").exists())
-                self.assertEqual((root / "config.yaml").read_text(), "model: retained\n")
+                self.assertEqual({name: (root / name).read_bytes() for name in source_before}, source_before)
                 self.assertEqual(self.run_migration(root).returncode, 0)
                 self.assertEqual((target / "config.yaml").read_text(), "model: retained\n")
                 self.assertEqual((target / "SOUL.md").read_text(), "second copy item\n")
+                connection = sqlite3.connect(target / "state.db")
+                self.assertEqual(connection.execute("SELECT value FROM retained").fetchone()[0], "source intact")
+                connection.close()
+                self.assertEqual({name: (root / name).read_bytes() for name in source_before}, source_before)
                 self.assertFalse((root / ".hermes-home-migration").exists())
 
     def test_migration_checks_sqlite_integrity(self):

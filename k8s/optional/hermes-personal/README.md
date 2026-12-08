@@ -179,8 +179,9 @@ atomic same-volume rename; runtime mounts only `hermes-home` at
 `/opt/data/hermes-home`. A fresh PVC starts from the chart-created empty
 directory. Existing files are copied, not removed; the original root remains
 available for recovery. A partial staging directory from an interrupted copy
-is removed only at its bounded path on the next start and recopied from the
-preserved source. Safe relative symlinks are copied, absolute or escaping links
+is removed only at its bounded path when it is UID-owned and carries the
+migration's in-progress marker; an unmarked stage fails closed. It is then
+recopied from the preserved source. Safe relative symlinks are copied, absolute or escaping links
 are rejected, SQLite files receive `quick_check`, and a completion marker makes
 subsequent starts idempotent.
 

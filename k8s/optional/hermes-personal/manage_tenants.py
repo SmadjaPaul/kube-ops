@@ -51,15 +51,6 @@ def load_registry():
 
 def rendered(rows):
     document = json.loads(TEMPLATE.read_text())
-    elements = []
-    for row in rows:
-        tenant_suffix = row["id"].upper().replace("-", "")
-        elements.append({
-            **row,
-            "agentgatewaySecretName": f"llm-hermes-{row['id']}",
-            "agentgatewaySecretProperty": f"HERMES_PERSONAL_{tenant_suffix}_AGENTGATEWAY_KEY",
-        })
-    document["spec"]["generators"][0]["list"]["elements"] = elements
     values = document["spec"]["template"]["spec"]["source"]["helm"]["valuesObject"]
     resources = values["extraResources"]
 
@@ -75,14 +66,52 @@ def rendered(rows):
     migration_config = unique_config_map("hermes-home-migration")
     migration_config["data"]["migrate_home.py"] = MIGRATION_SCRIPT.read_text()
     managed_config = unique_config_map("hermes-managed-config")
+
+    def tenant_template(value, replacements):
+        if isinstance(value, dict):
+            return {key: tenant_template(item, replacements) for key, item in value.items()}
+        if isinstance(value, list):
+            return [tenant_template(item, replacements) for item in value]
+        if isinstance(value, str):
+            for old, new in replacements.items():
+                value = value.replace(old, new)
+        return value
+
+    elements = []
+    for row in rows:
+        tenant_suffix = row["id"].upper().replace("-", "")
+        secret_name = f"llm-hermes-{row['id']}"
+        secret_property = f"HERMES_PERSONAL_{tenant_suffix}_AGENTGATEWAY_KEY"
+        replacements = {
+            "{{ .id }}": row["id"],
+            "{{ .agentgatewaySecretName }}": secret_name,
+            "{{ .agentgatewaySecretProperty }}": secret_property,
+        }
+        elements.append({
+            **row,
+            "agentgatewaySecretName": secret_name,
+            "agentgatewaySecretProperty": secret_property,
+            "managedConfigChecksum": configmap_checksum(
+                tenant_template(managed_config["data"], replacements)),
+        })
+    document["spec"]["generators"][0]["list"]["elements"] = elements
     checksums = values.setdefault("podAnnotations", {})
-    checksums["checksum/hermes-managed-config"] = hashlib.sha256(
-        json.dumps(managed_config["data"], sort_keys=True, separators=(",", ":")).encode()
-    ).hexdigest()
-    checksums["checksum/hermes-home-migration"] = hashlib.sha256(
-        json.dumps(migration_config["data"], sort_keys=True, separators=(",", ":")).encode()
-    ).hexdigest()
+    checksums["checksum/hermes-managed-config"] = "{{ .managedConfigChecksum }}"
+    checksums["checksum/hermes-home-migration"] = configmap_checksum(migration_config["data"])
     return json.dumps(document, ensure_ascii=False, indent=2) + "\n"
+
+
+def configmap_checksum(data):
+    """Hash the rendered ConfigMap key/value bytes in a stable order."""
+    digest = hashlib.sha256()
+    for key, value in sorted(data.items()):
+        if not isinstance(key, str) or not isinstance(value, str):
+            raise ValueError("ConfigMap data keys and values must be strings")
+        digest.update(key.encode("utf-8"))
+        digest.update(b"\0")
+        digest.update(value.encode("utf-8"))
+        digest.update(b"\0")
+    return digest.hexdigest()
 
 
 def agentgateway_budgets_consistent(rows, source=None):

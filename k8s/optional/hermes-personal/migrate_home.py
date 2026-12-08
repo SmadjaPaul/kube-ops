@@ -5,6 +5,8 @@ import sqlite3
 import stat
 
 marker = ".hermes-home-migration-complete"
+stage_marker = ".hermes-home-migration-in-progress"
+stage_marker_content = "v1\n"
 
 
 def inspect(path):
@@ -89,6 +91,13 @@ def migrate():
                 and marker_info is not None and stat.S_ISREG(marker_info.st_mode)
                 and marker_path.read_text() == "v2\n"):
             ensure_home(destination / "home")
+            in_progress = inspect(destination / stage_marker)
+            if in_progress is not None:
+                progress_path = destination / stage_marker
+                if (not stat.S_ISREG(in_progress.st_mode)
+                        or progress_path.read_text() != stage_marker_content):
+                    raise SystemExit("refusing unknown migration stage marker")
+                progress_path.unlink()
             raise SystemExit(0)
         # jyje/hermes-agent-helm's prepare-hermes-home init container creates
         # this UID-owned subPath before custom init containers run. Replace only
@@ -102,6 +111,11 @@ def migrate():
         if (not stat.S_ISDIR(stage_info.st_mode) or stat.S_ISLNK(stage_info.st_mode)
                 or stage_info.st_uid != os.geteuid()):
             raise SystemExit("refusing unsafe Hermes migration stage")
+        progress_path = stage / stage_marker
+        progress_info = inspect(progress_path)
+        if (progress_info is None or not stat.S_ISREG(progress_info.st_mode)
+                or progress_path.read_text() != stage_marker_content):
+            raise SystemExit("refusing unmarked Hermes migration stage")
         shutil.rmtree(stage)
 
     audit_links(source)
@@ -111,6 +125,7 @@ def migrate():
         raise SystemExit("insufficient free space for bounded Hermes home copy")
 
     stage.mkdir(mode=0o700)
+    (stage / stage_marker).write_text(stage_marker_content)
     for item in source.iterdir():
         if item.name in {"hermes-home", ".hermes-home-migration"}:
             continue
@@ -127,6 +142,7 @@ def migrate():
     validate_sqlite(stage)
     (stage / marker).write_text("v2\n")
     os.rename(stage, destination)
+    (destination / stage_marker).unlink()
 
 if __name__ == "__main__":
     migrate()
