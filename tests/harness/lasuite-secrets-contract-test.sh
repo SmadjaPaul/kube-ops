@@ -215,9 +215,13 @@ done
 # CNPG ne genere <cluster>-app que si le cluster declare son role proprietaire.
 eq 'select(.kind == "Cluster" and .metadata.name == "lasuite-yhub-db") | .spec.bootstrap.initdb.owner' yhub yhub_db_owner
 eq 'select(.kind == "ObjectStore") | .metadata.name' lasuite-cnpg-r2 no_objectstore
-eq 'select(.kind == "ObjectStore") | .spec.configuration.destinationPath' s3://homelab-backup-cnpg/homelab/lasuite objectstore_destination
+eq 'select(.kind == "ObjectStore") | .spec.configuration.destinationPath' s3://homelab-backup-lasuite/cnpg objectstore_destination
 eq 'select(.kind == "ObjectStore") | .spec.instanceSidecarConfiguration.env[] | select(.name == "AWS_REQUEST_CHECKSUM_CALCULATION") | .value' when_required no_r2_checksum_env
-eq 'select(.kind == "ExternalSecret") | .spec.data[] | select(.remoteRef.key == "R2_CNPG_WRITER_ACCESS_KEY_ID") | .secretKey' AWS_ACCESS_KEY_ID no_r2_credentials
+eq 'select(.kind == "ExternalSecret" and .metadata.name == "lasuite-cnpg-r2-credentials") | .spec.data[] | select(.remoteRef.key == "R2_LASUITE_BACKUP_WRITER_ACCESS_KEY_ID") | .secretKey' AWS_ACCESS_KEY_ID no_r2_credentials
+# PRD-52 : aucune identite de sauvegarde partagee dans le namespace lasuite.
+if grep -qE 'R2_CNPG_WRITER_|R2_RESTIC_WRITER_|RESTIC_BACKUP_PASSWORD|homelab-backup-(cnpg|restic)' "$rendered"; then
+  fail "reason=shared_backup_identity"
+fi
 
 # Limites CPU/RAM, stockage et posture de securite du Deployment Valkey.
 while IFS='|' read -r path expected; do
