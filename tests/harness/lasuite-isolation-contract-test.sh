@@ -187,6 +187,17 @@ for db in lasuite-docs-db lasuite-yhub-db lasuite-drive-db; do
   [ "$sc" = "longhorn-fast" ] || fail "$db : classe de stockage $sc"
 done
 
+# ------------------------------------------------------- sauvegarde des medias
+# L'alerte restic_backup_failed suit les noms *-restic-backup et *-restic-maintenance.
+backup="$(kustomize build "$root/media-backup")" || fail "media-backup : rendu impossible"
+crons="$(yq ea -r 'select(.kind == "CronJob") | .metadata.name' <<<"$backup" | grep -v '^---$' | sort | tr '\n' ' ')"
+[ "$crons" = "lasuite-media-restic-backup lasuite-media-restic-maintenance " ] || fail "CronJobs de sauvegarde : $crons"
+grep -Fq 'homelab-backup-restic/lasuite-media' <<<"$backup" || fail "depot restic des medias"
+for bucket in docs:homelab-lasuite-docs drive:homelab-lasuite-drive; do
+  grep -Fq "rclone copy $bucket " <<<"$backup" || fail "bucket non sauvegarde : $bucket"
+done
+grep -Eq '^  - media-backup$' "$root/kustomization.yaml" || fail "media-backup non rendu par la kustomization"
+
 # Les manifests rendus par la racine (le candidat reste hors des Argo roots).
 for f in networkpolicy.yaml office-route.yaml; do
   grep -Fq -- "- $f" "$root/kustomization.yaml" || fail "$f non rendu par la kustomization"

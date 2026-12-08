@@ -1,0 +1,14 @@
+# PRD-52 : sauvegarde planifiee des medias de production (buckets R2 Docs et Drive) vers un
+# depot restic chiffre cote client, homelab-backup-restic/lasuite-media. Methode prouvee en
+# recette (rclone puis restic). Alerte : regle Grafana restic_backup_failed (homelab-infra),
+# qui suit tout CronJob *-restic-backup et *-restic-maintenance.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: lasuite
+resources:
+  - externalsecret.yaml
+  - networkpolicy.yaml
+  - cronjob-backup.yaml
+  - cronjob-maintenance.yaml
+components:
+  - ../../../components/restic-backup

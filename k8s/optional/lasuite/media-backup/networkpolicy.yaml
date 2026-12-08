@@ -1,0 +1,16 @@
+# Les pods restic et rclone ne joignent que R2 (juridiction eu) et le DNS.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: lasuite-restic-backup, namespace: lasuite}
+spec:
+  endpointSelector:
+    matchLabels: {app.kubernetes.io/name: restic-backup}
+  egress:
+    - toFQDNs:
+        - matchPattern: "*.eu.r2.cloudflarestorage.com"
+        - matchPattern: "homelab-lasuite-docs.*.eu.r2.cloudflarestorage.com"
+        - matchPattern: "homelab-lasuite-drive.*.eu.r2.cloudflarestorage.com"
+      toPorts: [{ports: [{port: "443", protocol: TCP}]}]
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: kube-system, k8s:k8s-app: kube-dns}
+      toPorts: [{ports: [{port: "53", protocol: UDP}, {port: "53", protocol: TCP}]}]

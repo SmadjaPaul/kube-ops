@@ -13,3 +13,4 @@ resources:
   - routes.yaml
   - networkpolicy.yaml
   - office-route.yaml
+  - media-backup

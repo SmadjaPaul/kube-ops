@@ -1,0 +1,109 @@
+# Quotidien, creneau du soir (le noeud est souvent eteint la nuit). rclone copie les deux
+# buckets (lecture seule) dans un volume ephemere, puis restic n'envoie que le nouveau.
+# Limite : 20 Gi de medias. Au-dela le pod est expulse, le Job echoue et l'alerte sonne.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: lasuite-media-restic-backup
+  namespace: lasuite
+  labels: {app.kubernetes.io/name: restic-backup, app.kubernetes.io/instance: lasuite-media}
+spec:
+  schedule: "30 22 * * *"
+  timeZone: Europe/Paris
+  startingDeadlineSeconds: 64800
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 43200
+      ttlSecondsAfterFinished: 172800
+      template:
+        metadata:
+          labels: {app.kubernetes.io/name: restic-backup, app.kubernetes.io/instance: lasuite-media}
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            fsGroup: 1000
+            seccompProfile: {type: RuntimeDefault}
+          initContainers:
+            - name: fetch
+              image: rclone/rclone:1.75.2@sha256:2687085f718d3c628f7fdfb77c52a1d344332aed543110bb88088f2c70d43eb5
+              command: ["/bin/sh", "-euc"]
+              args:
+                - |
+                  mkdir -p /source/docs /source/drive
+                  rclone copy docs:homelab-lasuite-docs /source/docs
+                  rclone copy drive:homelab-lasuite-drive /source/drive
+              env:
+                - {name: HOME, value: /tmp}
+                - {name: RCLONE_CONFIG, value: /tmp/rclone.conf}
+                - {name: RCLONE_CONFIG_DOCS_TYPE, value: s3}
+                - {name: RCLONE_CONFIG_DOCS_PROVIDER, value: Cloudflare}
+                - {name: RCLONE_CONFIG_DOCS_NO_CHECK_BUCKET, value: "true"}
+                - name: RCLONE_CONFIG_DOCS_ENDPOINT
+                  valueFrom: {secretKeyRef: {name: lasuite-docs-runtime, key: AWS_S3_ENDPOINT_URL}}
+                - name: RCLONE_CONFIG_DOCS_ACCESS_KEY_ID
+                  valueFrom: {secretKeyRef: {name: lasuite-docs-runtime, key: AWS_S3_ACCESS_KEY_ID}}
+                - name: RCLONE_CONFIG_DOCS_SECRET_ACCESS_KEY
+                  valueFrom: {secretKeyRef: {name: lasuite-docs-runtime, key: AWS_S3_SECRET_ACCESS_KEY}}
+                - {name: RCLONE_CONFIG_DRIVE_TYPE, value: s3}
+                - {name: RCLONE_CONFIG_DRIVE_PROVIDER, value: Cloudflare}
+                - {name: RCLONE_CONFIG_DRIVE_NO_CHECK_BUCKET, value: "true"}
+                - name: RCLONE_CONFIG_DRIVE_ENDPOINT
+                  valueFrom: {secretKeyRef: {name: lasuite-drive-runtime, key: AWS_S3_ENDPOINT_URL}}
+                - name: RCLONE_CONFIG_DRIVE_ACCESS_KEY_ID
+                  valueFrom: {secretKeyRef: {name: lasuite-drive-runtime, key: AWS_S3_ACCESS_KEY_ID}}
+                - name: RCLONE_CONFIG_DRIVE_SECRET_ACCESS_KEY
+                  valueFrom: {secretKeyRef: {name: lasuite-drive-runtime, key: AWS_S3_SECRET_ACCESS_KEY}}
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: {drop: ["ALL"]}
+              resources:
+                requests: {cpu: 10m, memory: 128Mi}
+                limits: {cpu: "1", memory: 512Mi}
+              volumeMounts:
+                - {name: source, mountPath: /source}
+                - {name: tmp, mountPath: /tmp}
+          containers:
+            - name: files
+              image: restic/restic:0.19.1@sha256:136600b6ff6843d61d355f7f71f460a166429f35de6fd11b568fece3c9a4d510
+              command: ["/bin/sh", "/scripts/backup-files.sh"]
+              env:
+                - {name: APP, value: lasuite-media}
+                - {name: RESTIC_HOST, value: lasuite-media-restic}
+                - {name: SOURCES, value: "/source/docs /source/drive"}
+                - {name: MANIFEST_DIR, value: /manifest}
+                - {name: WORK_DIR, value: /tmp/work}
+                - {name: GOMAXPROCS, value: "1"}
+                - {name: HOME, value: /tmp}
+                - {name: TMPDIR, value: /tmp}
+                - {name: RESTIC_CACHE_DIR, value: /tmp/cache}
+                - {name: AWS_DEFAULT_REGION, value: auto}
+              envFrom:
+                - secretRef: {name: restic-backup}
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: {drop: ["ALL"]}
+              resources:
+                requests: {cpu: 10m, memory: 256Mi}
+                limits: {cpu: "1", memory: 1Gi}
+              volumeMounts:
+                - {name: source, mountPath: /source, readOnly: true}
+                - {name: manifest, mountPath: /manifest}
+                - {name: scripts, mountPath: /scripts, readOnly: true}
+                - {name: tmp, mountPath: /tmp}
+          volumes:
+            - {name: source, emptyDir: {sizeLimit: 20Gi}}
+            - {name: manifest, emptyDir: {sizeLimit: 128Mi}}
+            - {name: tmp, emptyDir: {sizeLimit: 1Gi}}
+            - name: scripts
+              configMap: {name: restic-backup-scripts, defaultMode: 0555}
