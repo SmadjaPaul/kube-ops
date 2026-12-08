@@ -2,7 +2,9 @@
 # (spec.plugins absent) : le drill n'écrit rien dans R2.
 apiVersion: postgresql.cnpg.io/v1
 kind: Cluster
-metadata: {name: bookorbit-restore, namespace: cnpg-restore-drill}
+metadata:
+  name: bookorbit-restore
+  namespace: cnpg-restore-drill
   labels: {backup.smadja.dev/restore-drill: "true"}
 spec:
   instances: 1
@@ -25,7 +27,9 @@ spec:
 ---
 apiVersion: postgresql.cnpg.io/v1
 kind: Cluster
-metadata: {name: synapse-restore, namespace: cnpg-restore-drill}
+metadata:
+  name: synapse-restore
+  namespace: cnpg-restore-drill
   labels: {backup.smadja.dev/restore-drill: "true"}
 spec:
   instances: 1
@@ -49,7 +53,9 @@ spec:
 ---
 apiVersion: postgresql.cnpg.io/v1
 kind: Cluster
-metadata: {name: mas-restore, namespace: cnpg-restore-drill}
+metadata:
+  name: mas-restore
+  namespace: cnpg-restore-drill
   labels: {backup.smadja.dev/restore-drill: "true"}
 spec:
   instances: 1
