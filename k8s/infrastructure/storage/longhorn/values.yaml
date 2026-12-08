@@ -75,7 +75,10 @@ defaultBackupStore:
   # Rollback configuration (kept in Git, objects intact; swap these two lines in):
   #   backupTarget: s3://smadja-dev-homelab-backups@fsn1/longhorn/
   #   backupTargetCredentialSecret: longhorn-hetzner-credentials
-  pollInterval: 300
+  # PLT-264 : 300 s listait le bucket R2 en continu (~170 000 ListObjects/j,
+  # classe A). La liste distante se rafraîchit une fois par jour ; les
+  # sauvegardes elles-mêmes ne dépendent pas de cet intervalle.
+  pollInterval: 86400
 
 networkPolicies:
   # The parent storage kustomization owns immutable workload selector labels.
