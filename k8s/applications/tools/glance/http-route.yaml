@@ -1,0 +1,17 @@
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: glance
+  namespace: glance
+spec:
+  # Portail quotidien interne (LAN) : aucune exposition publique (PLT-824).
+  parentRefs:
+    - name: internal
+      namespace: gateway
+  hostnames: ["glance.smadja.dev"]
+  rules:
+    - matches:
+        - path: { type: PathPrefix, value: / }
+      backendRefs:
+        - name: glance
+          port: 8080

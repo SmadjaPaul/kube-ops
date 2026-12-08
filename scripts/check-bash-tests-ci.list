@@ -174,3 +174,5 @@ tests/harness/polyfin-private-pilot-scope-test.sh
 tests/harness/connaissances-contract-test.sh
 # PLT-805 : serveur SilverBullet sans exécution, provisionnement en échec fermé, sortie réseau.
 tests/harness/silverbullet-contract-test.sh
+# PLT-824 : la CI joue le contrat du portail Glance et le verrou BI.
+tests/harness/personal-analytics-contract-test.sh
