@@ -25,7 +25,9 @@ export async function probe({ number, appId, pem, fetchImpl = fetch }) {
   };
   const now = Math.floor(Date.now() / 1000);
   const b64u = (value) => Buffer.from(value).toString("base64url");
-  const data = `${b64u('{"alg":"RS256","typ":"JWT"}')}.${b64u(JSON.stringify({ iat: now - 60, exp: now + 540, iss: appId }))}`;
+  const header = b64u(JSON.stringify({ alg: "RS256", typ: "JWT" }));
+  const claims = b64u(JSON.stringify({ iat: now - 60, exp: now + 540, iss: appId }));
+  const data = `${header}.${claims}`;
   const jwt = `${data}.${b64u(crypto.sign("sha256", Buffer.from(data), pem))}`;
   const installation = await call(jwt, `/repos/${POLICY.repo}/installation`);
   const { body: { token } } = await call(jwt, `/app/installations/${installation.body.id}/access_tokens`, "POST",
