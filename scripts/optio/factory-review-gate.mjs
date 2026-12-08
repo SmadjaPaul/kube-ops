@@ -87,7 +87,7 @@ export async function gate({ repo, appId, pem, env, tmp, max = 3, fetchImpl = fe
       const started = Date.now();
       const out = path.join(tmp, `record-${pull.number}.json`);
       const dir = path.join(tmp, "repo.git");
-      git(dir, repo, [head, pull.base.sha]);
+      git(dir, repo, [head, pull.base.sha, `+refs/heads/${pull.base.ref}:refs/gate/base`]);
       const reviewed = (await review(["--git", dir, "--repo", repo, "--pr", String(pull.number), "--head", head, "--base", pull.base.sha,
         "--job", env.FACTORY_REVIEW_JOB || "/opt/harness/pi/review-job.mjs",
         "--bundles", env.FACTORY_BUNDLES_ROOT || "/opt/factory-bundles", "--out", out], env)).out;
