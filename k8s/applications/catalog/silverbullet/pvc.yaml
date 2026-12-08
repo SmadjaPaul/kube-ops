@@ -1,0 +1,17 @@
+# Source de vérité unique des notes : l'interface humaine et le MCP des agents lisent ces fichiers.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: silverbullet-data
+  namespace: silverbullet
+  # IRREPLACEABLE : copie Longhorn vers R2, en plus de Velero.
+  labels:
+    recurring-job.longhorn.io/source: enabled
+    recurring-job-group.longhorn.io/default: enabled
+    recurring-job-group.longhorn.io/offsite: enabled
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: longhorn-fast
+  resources: { requests: { storage: 5Gi } }
