@@ -252,14 +252,16 @@ binds:
                       !mcp.params.arguments.notes.matches(r"\S")
                     reject: an empty note would erase the stored one
                   # Paperless: no change of owner, no rewrite of the OCR text. custom_fields
-                  # replaces the whole set, so it would erase values.
+                  # replaces the whole set, so it would erase values. An empty title would erase it.
                   - kind: expression
                     methods: {"tools/call": request}
                     condition: >-
                       mcp.params.name.endsWith("update_document") && has(mcp.params.arguments) &&
                       (has(mcp.params.arguments.owner) || has(mcp.params.arguments.content) ||
-                      has(mcp.params.arguments.custom_fields))
-                    reject: owner, content and custom_fields are not admitted
+                      has(mcp.params.arguments.custom_fields) ||
+                      (has(mcp.params.arguments.title) &&
+                      !mcp.params.arguments.title.matches(r"\S")))
+                    reject: owner, content, custom_fields and an empty title are not admitted
                   # Paperless: a matching rule would reclassify documents without the agent.
                   - kind: expression
                     methods: {"tools/call": request}

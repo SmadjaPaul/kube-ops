@@ -128,9 +128,11 @@ GUARDRAILS = [" ".join(g.split()) for g in (
     'has(mcp.params.arguments.notes) && has(mcp.params.arguments.action) && '
     f'mcp.params.arguments.action in {cel_list(" ".join(SF_NO_EMPTY_NOTES))} && '
     r'''!mcp.params.arguments.notes.matches(r"\S")''',
-    """mcp.params.name.endsWith("update_document") && has(mcp.params.arguments) &&
+    r"""mcp.params.name.endsWith("update_document") && has(mcp.params.arguments) &&
       (has(mcp.params.arguments.owner) || has(mcp.params.arguments.content) ||
-      has(mcp.params.arguments.custom_fields))""",
+      has(mcp.params.arguments.custom_fields) ||
+      (has(mcp.params.arguments.title) &&
+      !mcp.params.arguments.title.matches(r"\S")))""",
     f"""{cel_list(PL_RULES)}.exists(t,
       mcp.params.name.endsWith(t)) && has(mcp.params.arguments) &&
       (has(mcp.params.arguments.match) ||
