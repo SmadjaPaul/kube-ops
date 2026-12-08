@@ -219,3 +219,8 @@ tests/harness/matrix-retirement-plan-test.sh
 tests/harness/polyfin-private-pilot-scope-test.sh
 # PLT-813 : contrat des connaissances (modèle, flux OPML, règles idempotentes).
 tests/harness/connaissances-contract-test.sh
+
+# PLT-826 : qualification AdventureLog (version, licence, image épinglée, OIDC,
+# ACL, export/restore, Immich) et portes d'admission (base PostGIS, arbre
+# déployé, autorités du parcours, sources hors périmètre).
+tests/harness/adventurelog-qualification-contract-test.sh
