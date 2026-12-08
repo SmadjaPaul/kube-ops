@@ -1,7 +1,8 @@
 # PLT-694 : mergeur déterministe, INACTIF. Trois verrous : `suspend: true`, FACTORY_MERGE=disabled et MERGE_COMMIT
 # nul. Activation par PR séparée, après les preuves de docs/operations/factory-merge.md. Le pod porte la seule clé
 # de l'App smadja-factory-merger (Secret factory-merge-app, hors Git) ; aucun modèle, aucun jeton Kubernetes.
-# Egress : politique de base du namespace (DNS et GitHub). Code d'un commit épinglé, jamais d'une branche.
+# Egress : politique de base du namespace, partagée : DNS (noms GitHub), GitHub en 443 et API Kubernetes (sans jeton
+# monté ; Cilium est additif, la restreindre demande de changer la politique de base). Code d'un commit épinglé.
 apiVersion: batch/v1
 kind: CronJob
 metadata:
