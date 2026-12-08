@@ -79,8 +79,7 @@ spec:
         passwordSecret:
           name: pg-miniflux
       # PLT-821: Orilue (namespace orilue), base analytique dediee logiquement,
-      # orilue-database.yaml. Le role source est en lecture seule sur la base Miniflux ;
-      # il partage le secret genere pg-orilue (memes identifiants, droits distincts).
+      # orilue-database.yaml. Le role source est en lecture seule sur la base Miniflux.
       - name: orilue
         ensure: present
         login: true
@@ -94,7 +93,7 @@ spec:
         superuser: false
         createdb: false
         createrole: false
-        passwordSecret: {name: pg-orilue}
+        passwordSecret: {name: pg-orilue--src}
   storage:
     storageClass: longhorn-fast
     size: 20Gi

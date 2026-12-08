@@ -9,10 +9,10 @@ data:
     SET lock_timeout = '10s';
     CREATE SCHEMA IF NOT EXISTS fdw; CREATE SCHEMA IF NOT EXISTS landing; CREATE SCHEMA IF NOT EXISTS mart;
     DROP SERVER IF EXISTS miniflux CASCADE;
-    CREATE FOREIGN SERVER miniflux FOREIGN DATA WRAPPER postgres_fdw OPTIONS (host 'pg-shared-homelab-rw.databases.svc.cluster.local', port '5432', dbname 'miniflux', sslmode 'require');
-    \getenv src_password PGPASSWORD
+    CREATE SERVER miniflux FOREIGN DATA WRAPPER postgres_fdw OPTIONS (host 'pg-shared-homelab-rw.databases.svc.cluster.local', port '5432', dbname 'miniflux', sslmode 'require');
+    \getenv src_password SRC_PASSWORD
     CREATE USER MAPPING FOR orilue SERVER miniflux OPTIONS (user 'orilue_src_miniflux', password :'src_password');
-    CREATE FOREIGN TABLE IF NOT EXISTS fdw.miniflux_entries (id bigint, feed_id bigint, published_at timestamptz, title text, url text);
+    CREATE FOREIGN TABLE IF NOT EXISTS fdw.miniflux_entries (id bigint, feed_id bigint, published_at timestamptz, title text, url text) SERVER miniflux OPTIONS (schema_name 'public', table_name 'entries');
     CREATE TABLE IF NOT EXISTS landing.miniflux_entries (id bigint, feed_id bigint, published_at timestamptz, title text, url text, source_id text NOT NULL, extracted_at timestamptz NOT NULL DEFAULT now());
     BEGIN;
     DELETE FROM landing.miniflux_entries WHERE published_at >= now() - interval '90 days';

@@ -9,7 +9,7 @@ Miniflux est exploitable en SQL (`fdw`) : `entries(id, feed_id, published_at, ti
 
 ## 2. Règles de lecture
 
-Rôle source `orilue_src_miniflux` : `CONNECT`, `USAGE`, `SELECT` sur les seules tables projetées, aucun droit d'écriture ; il partage le secret généré `pg-orilue` avec la base analytique (mêmes identifiants, droits distincts), l'identité par personne arrive avec PLT-822. Aucune table de credentials ni de sessions : les mots de passe viennent de l'ESO, jamais de Git ni de Doppler. Egress Cilium limité au DNS et à PostgreSQL, entrée fermée. Chaque job porte `statement_timeout` 60 s et `lock_timeout` 10 s ; le SQL échoue fermé, une dérive de schéma arrête le job.
+Rôle source `orilue_src_miniflux` : `CONNECT`, `USAGE`, `SELECT` sur les seules tables projetées, aucun droit d'écriture ; il a son propre secret généré `pg-orilue--src` ; l'identité par personne arrive avec PLT-822. Aucune table de credentials ni de sessions : les mots de passe viennent de l'ESO, jamais de Git ni de Doppler. Egress Cilium limité au DNS et à PostgreSQL (`egressDeny` : API Kubernetes et `10.0.0.0/8`), entrée fermée. Chaque job porte `statement_timeout` 60 s et `lock_timeout` 10 s ; le SQL échoue fermé, une dérive de schéma arrête le job.
 
 ## 3. Lineage, correction, suppression, fraîcheur
 
@@ -17,11 +17,9 @@ Chaque ligne matérialisée porte `source_id` et `extracted_at` (`mart.source_fr
 
 ## 4. Reprise, coût, portes
 
-Base dans le cluster partagé : sauvegarde barman-cloud vers R2, restauration isolée selon `docs/operations/pg-shared-app-restore-drill.md` (NOT_TESTED). Coût par job : 50m CPU / 128Mi demandés, 1 CPU / 512Mi plafonnés (plafond entier : pas de CPU fractionnaire). Les CronJobs sont `suspend: true` : aucune donnée réelle avant PLT-822 (identité, propriété, serving) et PLT-823 (modèles dbt).
+Base dans le cluster partagé : sauvegarde barman-cloud vers R2, restauration isolée selon `docs/operations/pg-shared-app-restore-drill.md` (NOT_TESTED). Coût par job : 50m CPU / 128Mi demandés, 1 CPU / 512Mi plafonnés (plafond entier : pas de CPU fractionnaire). Les CronJobs sont `suspend: true` : aucune donnée réelle avant PLT-822 (identité, propriété, serving) et PLT-823 (modèles dbt). Base `orilue`, rôle source SELECT, SQL rejouable : STATIC (`tests/harness/orilue-sql-first-contract-test.sh`, la CI). Extension `postgres_fdw`, serveur `miniflux`, mapping, rejeu sur source réelle : RUNTIME, à prouver après merge (PLT-822). Sauvegarde et restauration isolée : RUNTIME, `pg-shared-app-restore-drill.md`.
 
 ## 5. Contrat des sources
-
-Contrôlé par `tests/harness/orilue-sql-first-contract-test.sh`.
 
 <!-- BEGIN CONTRAT SOURCES -->
 ```yaml
@@ -36,11 +34,3 @@ grants:
   - {source: miniflux, role: orilue_src_miniflux, privileges: [CONNECT, USAGE, SELECT], write: false}
 ```
 <!-- FIN CONTRAT SOURCES -->
-
-## 6. Cible et preuve
-
-Base `orilue`, rôle source SELECT, SQL rejouable : STATIC (ce test, la CI). Extension `postgres_fdw`, serveur `miniflux`, mapping, rejeu sur source réelle : RUNTIME, à prouver après merge (PLT-822). Sauvegarde et restauration isolée : RUNTIME, `pg-shared-app-restore-drill.md`.
-
-## 7. Reste
-
-PLT-822, PLT-823, PLT-825 : fixture dlt, premier build dbt et preuves RUNTIME restent à produire. `dlt`, `dbt` et PostgreSQL ne sont pas dans le pod : aucun RUNTIME n'est revendiqué ici.

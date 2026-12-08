@@ -23,6 +23,21 @@ spec:
   cluster: {name: pg-shared-homelab}
   extensions:  # PLT-821 : postgres_fdw, installe par CNPG (CREATE EXTENSION exige un superuser)
     - {name: postgres_fdw, ensure: present}
+  fdws: [{name: postgres_fdw, usage: [{name: orilue}]}]  # CREATE SERVER par le role orilue
+---
+# Mot de passe du role source, distinct : CNPG exige `username` egal au nom du role.
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata: {name: pg-orilue--src, namespace: databases}
+spec: {length: 48, digits: 10, symbols: 0, allowRepeat: true}
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata: {name: pg-orilue--src, namespace: databases, annotations: {kube-ops.io/secret-class: T1}}
+spec:
+  refreshPolicy: CreatedOnce
+  target: {name: pg-orilue--src, creationPolicy: Orphan, template: {engineVersion: v2, type: kubernetes.io/basic-auth, metadata: {labels: {cnpg.io/reload: "true"}}, data: {username: orilue_src_miniflux, password: "{{ .password }}"}}}
+  dataFrom: [{sourceRef: {generatorRef: {apiVersion: generators.external-secrets.io/v1alpha1, kind: Password, name: pg-orilue--src}}}]
 ---
 # Isolation de la base et droits minimaux du role source (SELECT seul, aucune ecriture). Deux
 # conteneurs, deux identites : `orilue` proprietaire de sa base, `miniflux` des tables source.

@@ -16,7 +16,8 @@ rules:
       - eso-k8s-sentinel-none   # never remove: an empty list would grant all Secrets
       - pg-optio   # PLT-339
       - pg-miniflux   # PRD-150
-      - pg-orilue   # PLT-821: base analytique Orilue (role source compris)
+      - pg-orilue   # PLT-821: base analytique Orilue
+      - pg-orilue--src   # PLT-821: role source Orilue (SELECT seul)
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding

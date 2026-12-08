@@ -1,16 +1,9 @@
 #!/usr/bin/env bash
 # PLT-821 : contrat de la fondation SQL-first d'Orilue.
-#
-# Orilue lit les bases applicatives du cluster partage par postgres_fdw, ne les ecrit jamais, et
-# materialise dans une base analytique dediee les seules projections declarees. Ce controle
-# refuse : une source incomplete, un mode inconnu, une source dlt sans alternative, un droit
-# d'ecriture sur une source, une projection absente ou divergente du SQL, une ecriture hors
-# `landing`/`mart`, une table de credentials, un job sans image epinglee, sans ressources, sans
-# budget de requetes ou avec un secret en clair, une sortie Cilium plus large que PostgreSQL et
-# DNS, un ExternalSecret qui lit autre chose que pg-orilue*, une base, un role ou une extension
-# manquants dans le cluster partage. Lecture seule : aucun acces cluster, aucun appel reseau,
-# aucune valeur de secret lue. Fixtures en mktemp, rien n'est ecrit dans le depot, aucun port
-# fixe ; chaque fixture negative doit etre refusee pour son propre code.
+# Refuse : source ou projection incoherente avec le SQL, droit ou ecriture hors `landing`/`mart`,
+# table de credentials, job non epingle ou non borne, reseau plus large que PostgreSQL et DNS,
+# secret hors pg-orilue*, base, role ou extension manquants. Statique : aucun cluster ni reseau ;
+# fixtures en mktemp, chaque fixture negative doit etre refusee pour son propre code.
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -48,7 +41,7 @@ analyze() { # <racine> : analyse l'arbre (reel ou fixture) et remplit $tmp/viola
   yq eval-all -r '.projections[] | .table + " " + (.columns | join(" "))' "$tmp/contracts.yaml" |
     while read -r table cols; do
       want=$(tr ' ' '\n' <<<"$cols" | grep -v '^$' | sort | tr '\n' ' ')
-      got=$(sed -n "s/^ *CREATE FOREIGN TABLE IF NOT EXISTS fdw\.$table (\(.*\));$/\1/p" "$tmp/extract.sql" |
+      got=$(sed -n "s/^ *CREATE FOREIGN TABLE IF NOT EXISTS fdw\.$table (\(.*\)) SERVER miniflux OPTIONS (schema_name .public., table_name .entries.);$/\1/p" "$tmp/extract.sql" |
         tr ',' '\n' | grep -v '^$' | awk '{print $1}' | sort | tr '\n' ' ')
       [ "$got" = "$want" ] || violation "projection-mismatch $table"
     done
@@ -70,7 +63,8 @@ analyze() { # <racine> : analyse l'arbre (reel ou fixture) et remplit $tmp/viola
   check weak-security-context yq -e '.spec.jobTemplate.spec.template.spec.containers[0].securityContext.allowPrivilegeEscalation == false and .spec.jobTemplate.spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem == true' "$tmp/cronjob.yaml"; check literal-secret yq -e '[(.spec.jobTemplate.spec.template.spec.containers[0].env // [])[] | select((.name | test("(?i)PASSWORD|SECRET|TOKEN|KEY")) and .value != null)] | length == 0' "$tmp/cronjob.yaml"
   # Le reseau : entree fermee, sortie limitee aux endpoints du cluster.
   yq eval-all -e 'select(.kind == "CiliumNetworkPolicy")' "$root/$app/networkpolicy.yaml" >"$tmp/cnp.yaml"
-  check no-networkpolicy test -s "$tmp/cnp.yaml"; check ingress-open yq -e '.spec.ingress == null or (.spec.ingress | length == 0)' "$tmp/cnp.yaml"
+  check no-networkpolicy test -s "$tmp/cnp.yaml"; check ingress-open yq -e '(.spec.ingress | length == 1) and (.spec.ingress[0] | length == 0)' "$tmp/cnp.yaml"
+  check no-egress-deny yq -e '([.spec.egressDeny[].toEntities[]?] | contains(["kube-apiserver"])) and ([.spec.egressDeny[].toCIDRSet[]?.cidr] | contains(["10.0.0.0/8"]))' "$tmp/cnp.yaml"
   check egress-too-wide yq -e '([.spec.egress[] | select(.toCIDRSet != null or .toFQDNs != null or .toEntities != null)] | length == 0) and ([.spec.egress[].toEndpoints[]?.matchLabels."k8s:io.kubernetes.pod.namespace" | select(. != "databases" and . != "kube-system")] | length == 0)' "$tmp/cnp.yaml"
   # Les secrets : le store k8s-databases ne livre que pg-orilue*.
   yq eval-all -e 'select(.kind == "ExternalSecret")' "$root/$app/externalsecret.yaml" >"$tmp/eso.yaml"
@@ -80,6 +74,7 @@ analyze() { # <racine> : analyse l'arbre (reel ou fixture) et remplit $tmp/viola
   yq eval-all -e 'select(.kind == "Database")' "$root/$db/orilue-database.yaml" >"$tmp/database.yaml"
   check no-managed-role yq -e '([.spec.managed.roles[].name] | contains(["orilue"])) and ([.spec.managed.roles[].name] | contains(["orilue_src_miniflux"]))' "$tmp/cluster.yaml"; check owner-mismatch yq -e '.spec.owner == "orilue" and .spec.cluster.name == "pg-shared-homelab"' "$tmp/database.yaml"
   check no-extension yq -e '[.spec.extensions[].name] | contains(["postgres_fdw"])' "$tmp/database.yaml"
+  check role-secret-mismatch yq -e 'select(.kind == "ExternalSecret" and .metadata.name == "pg-orilue--src") | .spec.target.template.data.username == "orilue_src_miniflux"' "$root/$db/orilue-database.yaml"
   if grep -inE 'GRANT (INSERT|UPDATE|DELETE|TRUNCATE|ALL)' "$root/$db/orilue-database.yaml" >/dev/null; then
     violation write-grant
   fi
@@ -98,7 +93,7 @@ fixture() { # <racine> : copie les fichiers du contrat, chemins relatifs preserv
 expect_refused() { # <code> <fichier> <sed-expression>
   local code="$1" file="$2" expression="$3"
   fixture "$tmp/bad"
-  sed -i "$expression" "$tmp/bad/$file"
+  sed "$expression" "$repo_root/$file" >"$tmp/bad/$file"
   analyze "$tmp/bad" >/dev/null
   grep -q "^VIOLATION $code" "$tmp/violations.txt" ||
     { echo "SELF-TEST FAIL: the variant $code was not refused for the right reason:" >&2
@@ -116,6 +111,7 @@ fi
 expect_refused "projection-mismatch" "$adr" 's/columns: \[id, feed_id, published_at, title, url\]/columns: [id, feed_id, published_at, title, url, content]/'
 expect_refused "write-outside-landing" "$app/pipeline.yaml" 's/INSERT INTO landing.miniflux_entries/INSERT INTO miniflux.entries/'
 expect_refused "bad-secret-read" "$app/externalsecret.yaml" 's|key: pg-orilue|key: pg-miniflux|'
+expect_refused "no-egress-deny" "$app/networkpolicy.yaml" 's|cidr: 10.0.0.0/8|cidr: 192.0.2.0/24|'
 
 if command -v shellcheck >/dev/null; then
   shellcheck -s bash "$0" || { echo "ORILUE_SQL_FIRST=FAIL reason=shellcheck" >&2; exit 1; }
