@@ -99,16 +99,32 @@ the separate Factory. No custom image is built for each member.
   and its application group bindings must deny an unrelated identity and allow
   only the tenant owner (plus named breakglass administrators) before the
   tenant is declared usable.
-- Hermes v0.23.6's PKCE cookie uses the request scheme. In the current runtime,
-  `/auth/login` returned the bare `hermes_session_pkce` cookie with `SameSite=Lax`
-  and no `Secure` attribute, then the Authentik callback failed because that
-  cookie was absent. Hermes trusts forwarded headers only from loopback plus
-  `dashboard.trusted_proxies`. Hubble identified the Cilium gateway request's
-  source as the cluster node. The proposed managed overlay trusts only that
-  observed proxy address, allowing the TLS proxy's scheme to reach
-  Hermes while bounding trust in forwarded headers to that single node address.
-  The overlay is
-  read-only and `bootstrap.overwrite=false` remains in effect.
+- Hermes v0.23.6 reads `/etc/hermes/config.yaml` when `HERMES_MANAGED_DIR=/etc/hermes`
+  and merges managed values over the persisted user config by leaf; managed values
+  win while unrelated user preferences survive. Its dashboard listener derives
+  Uvicorn's `forwarded_allow_ips` from the effective `dashboard.trusted_proxies`.
+  These behaviors are covered by Hermes' v0.23.6 source and an isolated contract
+  run using the exact pinned image digest. The run proved a synthetic managed
+  alias and proxy address override conflicting persisted values, that the proxy
+  allowlist reaches Uvicorn, and that `X-Forwarded-Proto: https` is honored from
+  the configured peer but ignored from an untrusted peer. It did not exercise the
+  deployed tenant or an Authentik callback. The reusable probe is
+  `k8s/optional/hermes-personal/managed_config_runtime_contract.py`; run it only
+  inside the pinned image with an empty synthetic `HERMES_HOME`, the managed
+  ConfigMap mounted read-only at `/etc/hermes`, and
+  `HERMES_EXPECTED_TRUSTED_PROXY` set. Its source contracts are Hermes v0.23.6's
+  [managed scope](https://github.com/NousResearch/hermes-agent/blob/v0.23.6/hermes_cli/managed_scope.py),
+  [config merge](https://github.com/NousResearch/hermes-agent/blob/v0.23.6/hermes_cli/config.py),
+  and [dashboard listener](https://github.com/NousResearch/hermes-agent/blob/v0.23.6/hermes_cli/web_server_lifecycle.py).
+- The pre-fix tenant runtime returned `hermes_session_pkce` with `SameSite=Lax`
+  and without `Secure`; the real Authentik callback then reported the PKCE state
+  cookie missing. Hubble observed the Cilium gateway request originating from
+  node `10.244.0.34`. PR #2486 proposes to trust that single observed address in
+  the read-only managed overlay; `bootstrap.overwrite=false` remains enabled.
+  Cookie attributes and the synthetic image contract do not prove the deployed
+  callback works: a fresh-session Authentik login and chat are still required
+  after the PR is merged and reconciled. The proxy address must also be checked
+  again after a node restart before treating that trust entry as stable.
 - Persistence, dashboard access, scheduler recovery, real M4 inference,
   long-context compression, tool calling and quota enforcement are reported
   separately as runtime evidence; rendered Kubernetes resources are not proof

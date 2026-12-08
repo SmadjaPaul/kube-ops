@@ -7,16 +7,33 @@ from unittest.mock import patch
 import manage_tenants as mod
 
 
+def managed_config_from(values):
+    return next(
+        obj["data"]["config.yaml"]
+        for obj in values["extraObjects"]
+        if obj["kind"] == "ConfigMap" and obj["metadata"]["name"] == "hermes-managed-config"
+    )
+
+
+EXPECTED_MANAGED_CONFIG = (
+    "model:\n  default: personal/default\n  provider: custom\n"
+    "  base_url: http://agentgateway.agentgateway.svc.cluster.local:4000/v1\n"
+    "  key_env: OPENAI_API_KEY\n  context_length: 1000000\n"
+    "  api_mode: chat_completions\nfallback_providers: []\n"
+    "dashboard:\n  trusted_proxies:\n    - 10.244.0.34/32\n"
+)
+
+
 class TenantContractTest(unittest.TestCase):
     def test_admitted_applicationset_matches_managed_template(self):
         expected = mod.rendered(mod.load_registry())
         self.assertEqual(mod.GENERATED.read_text(), expected)
         generated = json.loads(mod.GENERATED.read_text())
         values = generated["spec"]["template"]["spec"]["source"]["helm"]["valuesObject"]
-        managed = next(obj for obj in values["extraObjects"]
-                       if obj["kind"] == "ConfigMap" and obj["metadata"]["name"] == "hermes-managed-config")
-        self.assertIn("trusted_proxies:", managed["data"]["config.yaml"])
+        self.assertEqual(managed_config_from(values), EXPECTED_MANAGED_CONFIG)
         self.assertEqual(values["extraEnv"], [{"name": "HERMES_MANAGED_DIR", "value": "/etc/hermes"}])
+        self.assertEqual(values["extraVolumes"][0]["configMap"]["name"], "hermes-managed-config")
+        self.assertEqual(values["extraVolumeMounts"][0]["mountPath"], "/etc/hermes")
 
     def test_registry_rejects_bad_ids_and_unexpected_personal_fields(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -121,14 +138,7 @@ class TenantContractTest(unittest.TestCase):
         self.assertEqual(remote_ref["key"], "{{ .agentgatewaySecretName }}")
         self.assertEqual(remote_ref["property"], "{{ .agentgatewaySecretProperty }}")
         self.assertEqual(config["fallback_providers"], [])
-        managed = next(obj for obj in values["extraObjects"]
-                       if obj["kind"] == "ConfigMap" and obj["metadata"]["name"] == "hermes-managed-config")
-        self.assertEqual(managed["data"]["config.yaml"],
-                         "model:\n  default: personal/default\n  provider: custom\n"
-                         "  base_url: http://agentgateway.agentgateway.svc.cluster.local:4000/v1\n"
-                         "  key_env: OPENAI_API_KEY\n  context_length: 1000000\n"
-                         "  api_mode: chat_completions\nfallback_providers: []\n"
-                         "dashboard:\n  trusted_proxies:\n    - 10.244.0.34/32\n")
+        self.assertEqual(managed_config_from(values), EXPECTED_MANAGED_CONFIG)
 
     def test_application_set_uses_isolated_secret_name_and_property_per_tenant(self):
         rows = [
