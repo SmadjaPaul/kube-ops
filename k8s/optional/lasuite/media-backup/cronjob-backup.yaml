@@ -81,7 +81,20 @@ spec:
               command: ["/bin/sh", "-euc"]
               args:
                 - |
-                  previous="$(restic dump --host "$RESTIC_HOST" --tag "$APP-files" latest "$MANIFEST_DIR/INDEX.tsv" 2>/dev/null || :)"
+                  # Seul un depot absent (restic 10) ou sans snapshot vaut premier passage. Toute
+                  # autre erreur arrete le Job : un snapshot vide desarmerait la garde.
+                  rc=0
+                  snapshots="$(restic snapshots --json --retry-lock 30m --host "$RESTIC_HOST" --tag "$APP-files")" || rc=$?
+                  case "$rc" in
+                    0) ;;
+                    10) snapshots="[]" ;;
+                    *) echo "FAIL: depot illisible (restic $rc)" >&2; exit 1 ;;
+                  esac
+                  previous=""
+                  case "$snapshots" in
+                    "[]" | null) ;;
+                    *) previous="$(restic dump --retry-lock 30m --host "$RESTIC_HOST" --tag "$APP-files" latest "$MANIFEST_DIR/INDEX.tsv")" ;;
+                  esac
                   for name in docs drive; do
                     [ -z "$(find "/source/$name" -type f | head -n 1)" ] || continue
                     case "$previous" in
