@@ -2,9 +2,10 @@
 <!-- PLT-813 : flux que le refus de capture doit bloquer (données fictives). -->
 <opml version="1.0">
   <body>
-    <outline text="regarder">
-      <outline type="rss" text="IP privée" xmlUrl="https://10.0.0.7/flux.xml"/>
-      <outline type="rss" text="Jeton dans l'URL" xmlUrl="https://news.invalid/article?token=secret-fictif"/>
-    </outline>
+    <outline type="rss" text="IP privée" xmlUrl="https://10.0.0.7/flux.xml"/>
+    <outline type="rss" text="Jeton dans l'URL" xmlUrl="https://news.invalid/article?token=secret-fictif"/>
+    <outline type="rss" text="Identifiants dans l'URL" xmlUrl="https://user:secret@news.invalid/flux.xml"/>
+    <outline type="rss" text="Hôte refusé" xmlUrl="https://localhost/flux.xml"/>
+    <outline type="rss" text="Schéma non autorisé" xmlUrl="http://news.invalid/flux.xml"/>
   </body>
 </opml>

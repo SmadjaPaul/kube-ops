@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- PLT-813 : flux de référence du lot 1, groupes par intention (données fictives). -->
 <opml version="1.0">
-  <head><title>Connaissances - flux de référence (PLT-813)</title></head>
+  <head><title>Connaissances - flux de référence PLT-813 (données fictives)</title></head>
   <body>
     <outline text="regarder" title="Regarder">
       <outline type="rss" text="Podcast fictif" title="Podcast fictif" xmlUrl="https://rss.invalid/regarder/podcast.xml" htmlUrl="https://rss.invalid/regarder/podcast.html"/>

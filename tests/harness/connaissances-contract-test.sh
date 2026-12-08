@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # PLT-813 : contrat statique des connaissances (modèle, flux de référence, règles).
-# Le lot 1 fige le modèle sur données fictives : trois intentions, cinq états, des
-# flux de référence (OPML + listes) et des règles de capture idempotentes. Le
-# contrat refuse un modèle qui ne porte pas exactement les trois intentions et les
-# cinq états, une règle qui marque lu / supprime un ajout humain / importe en
-# masse / n'est pas idempotente sur rejeu, une URL de flux privée ou porteuse d'un
-# secret, un flux absent de l'OPML, un egress "applique" mal tenu par son manifeste.
+# Le lot 1 fige le modèle sur données fictives : trois intentions, cinq états, des flux
+# de référence (OPML + listes) et des règles de capture idempotentes. Le contrat refuse un
+# modèle hors de ce cadre, une règle qui marque lu / supprime un ajout humain / importe
+# en masse / n'est pas idempotente, une catégorie hors de l'intention, une liste partagée
+# par deux états, une URL privée ou porteuse d'un secret, un flux absent de l'OPML, un
+# egress "applique" dont le manifeste ne refuse pas les plages annoncées.
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -29,11 +29,10 @@ INTENTIONS = ["regarder", "apprendre", "extraire"]
 ETATS = ["inbox", "a_lire", "a_assimiler", "assimile", "references"]
 TYPES = ["rss", "youtube", "github"]
 PLAGES = {"10.0.0.0/8", "100.64.0.0/10", "169.254.0.0/16", "172.16.0.0/12", "192.168.0.0/16", "224.0.0.0/4"}
-# Invariants que toute règle doit porter : rejeu sans effet, jamais de marquage lu,
-# jamais d'import massif, jamais de suppression d'un ajout humain.
+# Invariants de toute règle : rejeu sans effet, jamais de marquage lu ni d'import massif, jamais de suppression.
 INVARIANTS = {"idempotency_key": "url+intention", "on_replay": "noop", "scope": "signets_crees_par_la_regle",
               "mark_read": False, "mass_import": False, "deletes_human_additions": False}
-ACTIONS_OK = {"creer_signet_si_absent", "ajouter_a_la_liste", "changer_etat"}
+ACTIONS_OK = {"creer_signet_si_absent", "ajouter_a_la_liste"}
 load = lambda path: yaml.safe_load(open(path, encoding="utf-8"))
 
 def expect(obtenu, attendu, raison):
@@ -51,6 +50,7 @@ expect([e["id"] for e in modele["states"]], ETATS, "reason=etats")
 expect([e["rank"] for e in modele["states"]], [0, 1, 2, 3, 4], "reason=rangs")
 expect(sorted(categories), sorted(INTENTIONS), "reason=categories")
 expect(sorted(listes), sorted(ETATS), "reason=listes")
+expect(len(set(listes.values())), len(ETATS), "reason=liste_partagee_entre_etats")
 
 # --- règles : idempotence, pas de marquage lu, pas de suppression humaine.
 REFERENTIEL = [("source", "intention", INTENTIONS), ("destination", "category", list(categories)),
@@ -68,6 +68,8 @@ def rule_problemes(regle):
     for bloc, champ, attendus in REFERENTIEL:
         if (regle.get(bloc) or {}).get(champ) not in attendus:
             out.append(f"{champ}_inconnu regle={rid}")
+    if (regle.get("destination") or {}).get("category") != (regle.get("source") or {}).get("intention"):
+        out.append(f"categorie_hors_intention regle={rid}")
     if not set((regle.get("source") or {}).get("types") or []) <= set(TYPES):
         out.append(f"type_de_collecte_inconnu regle={rid}")
     return out
@@ -88,6 +90,15 @@ for identite in identites:
         errors.append(f"reason=valeur_dans_le_modele service={identite['service']}")
 
 # --- egress : plages refusées déclarées, et tenues par le manifeste cité.
+def plages_refusees(chemin):
+    """Plages qu'un manifeste refuse : les `except` d'un toCIDRSet couvrant tout l'espace."""
+    refus = set()
+    for regle in ((load(chemin).get("spec") or {}).get("egress") or []):
+        for bloc in regle.get("toCIDRSet") or []:
+            if bloc.get("cidr") == "0.0.0.0/0":
+                refus.update(str(c) for c in bloc.get("except") or [])
+    return refus
+
 for entree in modele.get("egress") or []:
     service, refuse = entree["service"], set(entree.get("refuse_cidr") or [])
     if not PLAGES <= refuse:
@@ -96,10 +107,10 @@ for entree in modele.get("egress") or []:
     if not os.path.isfile(chemin):
         errors.append(f"reason=politique_absente service={service}")
         continue
-    texte = open(chemin, encoding="utf-8").read()
     if entree.get("state") == "applique":
+        refuses = plages_refusees(chemin)
         errors.extend(f"reason=plage_non_refusee service={service} cidr={c}"
-                      for c in sorted(refuse) if c not in texte)
+                      for c in sorted(refuse) if c not in refuses)
     elif not entree.get("reason"):
         errors.append(f"reason=egress_a_aligner_sans_motif service={service}")
 
@@ -110,6 +121,8 @@ plages = [ipaddress.ip_network(c) for c in refus.get("cidr_refused") or []]
 hotes = {h.lower() for h in refus.get("hosts_refused") or []}
 params = {p.lower() for p in refus.get("params_refused") or []}
 expect(bool(schemas and plages and params), True, "reason=politique_de_refus_incomplete")
+expect(refus.get("userinfo_refused"), True, "reason=identifiants_non_refuses")
+expect(bool(hotes), True, "reason=aucun_hote_refuse")
 
 def motif_refus(url):
     """Motif du refus d'une URL de capture, ou None si l'URL est capturable."""
@@ -121,7 +134,7 @@ def motif_refus(url):
     host = (parts.hostname or "").lower()
     if host in hotes:
         return "hote_refuse"
-    if any(cle.lower() in params for cle, _ in urllib.parse.parse_qsl(parts.query)):
+    if any(cle.lower() in params for cle, _ in urllib.parse.parse_qsl(parts.query, keep_blank_values=True)):
         return "parametre_secret"
     try:
         adresse = ipaddress.ip_address(host)
@@ -129,22 +142,24 @@ def motif_refus(url):
     except ValueError:
         return None
 
-# --- flux de référence : l'OPML et les listes décrivent le même ensemble.
+# --- flux de référence : l'OPML et les listes décrivent les mêmes flux.
 opml = ET.parse(os.path.join(config_dir, "flux-reference.opml")).getroot().find("body")
 groupes = opml.findall("outline") if opml is not None else []
 opml_urls = [(n.get("xmlUrl"), g.get("text")) for g in groupes for n in g.findall("outline")]
 urls_listes = [(e.get("url"), s.get("intention")) for s in flux.get("sources") or [] for e in s.get("feeds") or []]
 for source in flux.get("sources") or []:
     for entree in source.get("feeds") or []:
-        motif = (entree.get("filter") or {}).get("pattern")
-        if not re.search(str(motif), str(entree.get("url"))):
+        filtre = entree.get("filter") or {}
+        if filtre.get("field") != "url":
+            errors.append(f"reason=champ_de_filtre_inconnu id={entree.get('id')} field={filtre.get('field')}")
+        if not re.search(str(filtre.get("pattern")), str(entree.get("url"))):
             errors.append(f"reason=filtre_ne_selectionne_pas_son_flux url={entree.get('url')}")
 for url, intention in opml_urls + urls_listes:
     if motif_refus(url):
         errors.append(f"reason=url_refusee url={url}")
     if intention not in INTENTIONS:
         errors.append(f"reason=intention_inconnue intention={intention} url={url}")
-expect(sorted(u for u, _ in opml_urls), sorted(u for u, _ in urls_listes), "reason=opml_et_listes_desaccord")
+expect(sorted(opml_urls), sorted(urls_listes), "reason=opml_et_listes_desaccord")
 expect(sorted({i for _, i in opml_urls + urls_listes}), sorted(INTENTIONS), "reason=intentions_sans_flux")
 expect(sorted({s.get("type") for s in flux.get("sources") or []}), sorted(TYPES), "reason=types_incomplets")
 
@@ -153,7 +168,8 @@ for noeud in ET.parse(os.path.join(fixtures_dir, "flux-interdits.opml")).getroot
     if noeud.get("xmlUrl") and not motif_refus(noeud.get("xmlUrl")):
         errors.append(f"reason=fixture_url_non_refusee url={noeud.get('xmlUrl')}")
 for mutation in ({"mark_read": True}, {"deletes_human_additions": True},
-                  {"actions": ["creer_signet_si_absent", "supprimer_signet"]}):
+                  {"actions": ["creer_signet_si_absent", "supprimer_signet"]},
+                  {"destination": {"service": "karakeep", "category": "apprendre", "list": "inbox"}}):
     copie = dict(regles[0])
     copie.update(mutation)
     if not rule_problemes(copie):
@@ -161,8 +177,7 @@ for mutation in ({"mark_read": True}, {"deletes_human_additions": True},
 
 # --- le plan de tests save API/UI est écrit.
 doc = open(doc_path, encoding="utf-8").read()
-for marqueur in ("Plan de tests save API/UI", "API save", "UI save", "NOT_TESTED", "RUNTIME",
-                 "marquage lu automatique"):
+for marqueur in ("Plan de tests save API/UI", "API save", "UI save", "NOT_TESTED", "RUNTIME", "marquage lu automatique"):
     if marqueur not in doc:
         errors.append(f"reason=doc_sans_marqueur marqueur={marqueur}")
 

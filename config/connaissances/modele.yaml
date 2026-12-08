@@ -8,9 +8,9 @@
 version: 1
 
 intentions:
-  - {id: regarder, label: Regarder, role: "Surveiller un flux sans le lire dans Miniflux."}
-  - {id: apprendre, label: Apprendre, role: "Documentation et technique, assimilees dans Karakeep."}
-  - {id: extraire, label: Extraire, role: "Source a transformer en note pour Hermes (lot suivant)."}
+  - {id: regarder, label: Regarder}
+  - {id: apprendre, label: Apprendre}
+  - {id: extraire, label: Extraire}
 
 states:
   - {id: inbox, label: Inbox, rank: 0, list: inbox}
@@ -49,9 +49,9 @@ rules:
     destination: {service: karakeep, category: extraire, list: inbox}
 
 identities:
-  - {service: miniflux, usage: Lecture des flux, key: APP_MINIFLUX_API_TOKEN, state: a_creer}
-  - {service: karakeep, usage: Ecriture des signets, key: APP_KARAKEEP_API_TOKEN, state: a_creer}
-  - {service: hermes, usage: Extraction (lot suivant), key: APP_HERMES_API_TOKEN, state: a_creer}
+  - {service: miniflux, key: APP_MINIFLUX_API_TOKEN, state: a_creer}
+  - {service: karakeep, key: APP_KARAKEEP_API_TOKEN, state: a_creer}
+  - {service: hermes, key: APP_HERMES_API_TOKEN, state: a_creer}
 
 egress:
   - service: miniflux
@@ -62,7 +62,7 @@ egress:
     policy: k8s/infrastructure/network/policies/applications/ai/karakeep/allow-karakeep-access.yaml
     state: a_aligner
     refuse_cidr: [10.0.0.0/8, 100.64.0.0/10, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/4]
-    reason: "La politique Cilium admet encore toutes les adresses publiques ; alignement au lot 2, apres verification runtime du scraping."
+    reason: "La politique Cilium autorise toEntities: world et 10.0.0.0/8:443 : toutes les adresses restent ouvertes ; alignement au lot 2, apres verification runtime du scraping."
 
 capture_refusal:
   schemes_allowed: [https]
