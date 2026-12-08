@@ -91,37 +91,39 @@ Décision en vigueur : D5 (D-2026-12-04-01), « La Suite E2E isolé avant produc
 
 ### Autorisation demandée à Paul
 
-« J'active La Suite en production : un agent merge homelab-infra#936 (CORS Drive), fait merger kube-ops#2540 (Application Argo), arrête la recette E2E sans rien supprimer, et synchronise les applications une par une. » Cet accord couvre deux limites : sauvegardes chez le même fournisseur (R2) que la source, sans Bucket Lock (La Suite peut supprimer ses propres sauvegardes, pas celles des autres) ; broker Celery sans persistance.
+« J'active La Suite en production : je merge kube-ops#2540 (Application Argo) ; un agent arrête la recette E2E sans rien supprimer et synchronise les applications une par une. » Cet accord couvre deux limites : sauvegardes chez le même fournisseur (R2) que la source, sans Bucket Lock (La Suite peut supprimer ses propres sauvegardes, pas celles des autres) ; broker Celery sans persistance.
 
 Geste qui exige ses mains : copier sur papier `RESTIC_LASUITE_PASSWORD` depuis Doppler `cluster/prd` (aucun agent ne le lit). Il ne bloque pas la mise en service : les deux CronJobs restic sont livrés suspendus. Il bloque l'usage avec de vraies données, car les médias n'ont pas de sauvegarde avant leur reprise par PR.
 
-### Capacité (mesure du 08/12/2026, 14:05 UTC)
+### Capacité (mesure du 08/12/2026, 16:00 UTC)
 
-Nœud `homeops-01` : CPU demandée 11550m sur 11950m, mémoire demandée 43848 Mi sur 47541 Mi (dont deux runners CI de 250m et 1 Gi chacun). Usage réel : 59 % CPU, 74 % mémoire. La recette demande 595m et 5280 Mi, la production demande autant. Les deux ne tiennent pas ensemble.
+Nœud `homeops-01` : CPU demandée 11025m sur 11950m, mémoire demandée 40648 Mi sur 47541 Mi, recette en marche. La recette demande au moins 595m et 5280 Mi, la production demande autant.
 
 | Après | Demande ajoutée | CPU libre | Mémoire libre |
 | --- | --- | --- | --- |
-| arrêt de la recette | -595m, -5280 Mi | 995m | 8973 Mi |
-| `lasuite` (3 bases, Valkey, proxy média) | 320m, 1312 Mi | 675m | 7661 Mi |
-| `personal-docs` | 105m, 1792 Mi | 570m | 5869 Mi |
-| `personal-office` | 100m, 1024 Mi | 470m | 4845 Mi |
-| `personal-drive` | 70m, 1152 Mi | 400m | 3693 Mi |
+| arrêt de la recette | -595m, -5280 Mi | 1520m | 12173 Mi |
+| `lasuite` (3 bases, Valkey, proxy média) | 320m, 1312 Mi | 1200m | 10861 Mi |
+| `personal-docs` | 105m, 1792 Mi | 1095m | 9069 Mi |
+| `personal-office` | 100m, 1024 Mi | 995m | 8045 Mi |
+| `personal-drive` | 70m, 1152 Mi | 925m | 6893 Mi |
 
-Les Jobs d'installation et de sauvegarde s'ajoutent le temps de leur exécution. Mesurer de nouveau avant chaque synchro ; s'arrêter si un Pod reste `Pending`.
+Les Jobs d'installation et de sauvegarde et les runners CI s'ajoutent le temps de leur exécution. Mesurer de nouveau avant chaque synchro ; s'arrêter si un Pod reste `Pending`.
 
 ### Étapes
 
 | # | Étape | Qui | Impact | Retour arrière |
 | --- | --- | --- | --- | --- |
-| 0 | Préalables, sans activation : homelab-infra#937 mergée et `grafana-cloud` appliquée (bucket `homelab-backup-lasuite`, identités, mot de passe) ; PR `/media`, sauvegardes et contrôle WOPI mergées | agent | aucun Pod | revert de PR ; les ressources R2 restent |
-| 1 | Merger homelab-infra#936 : le merge applique la CORS (D-2026-12-07-07) ; vérifier `arc-r2-merge-apply` | agent, après accord | le navigateur peut écrire dans le bucket Drive de production avec une URL signée | PR qui change la règle (une suppression est refusée par ARC) |
+| 0 | Fait le 08/12 : homelab-infra#937 mergée et appliquée (bucket `homelab-backup-lasuite`, identités, mot de passe) ; kube-ops#2535 (`/media`), #2537 (sauvegardes) et #2538 (contrôle WOPI) mergées | agent | aucun Pod | revert de PR ; les ressources R2 restent |
+| 1 | Fait le 08/12 : homelab-infra#936 mergée, CORS du bucket Drive appliquée | agent | le navigateur peut écrire dans le bucket Drive de production avec une URL signée | PR qui change la règle (une suppression est refusée par ARC) |
 | 2 | Mesurer le nœud ; arrêter la recette sans rien supprimer (CronJobs et trois `ScheduledBackup` suspendus, Deployments à 0, trois clusters CNPG `cnpg.io/hibernation=on`) | agent | `*-e2e.smadja.dev` indisponibles | `hibernation=off`, puis synchro de `lasuite-e2e` |
-| 3 | Merger kube-ops#2540 | voie de merge kube-ops (mergeur ; chemin réservé : Paul) | aucun Pod (synchro manuelle) | PR qui retire l'Application |
+| 3 | Merger kube-ops#2540 | Paul (chemin réservé) | aucun Pod (synchro manuelle) | PR qui retire l'Application |
 | 4 | Synchroniser `lasuite`, puis `personal-docs`, `personal-office`, `personal-drive` | agent | La Suite démarre ; `docs`, `drive`, `office.smadja.dev` doivent résoudre sur le LAN vers `10.0.20.192` | Deployments à 0, CronJobs et `ScheduledBackup` suspendus (`spec.suspend: true`), clusters CNPG hibernés |
 | 5 | Vérifier ExternalSecrets, CNPG sains, aucun refus Cilium ; une sauvegarde par base ; après la copie papier, reprendre les CronJobs restic par PR et lancer un Job `lasuite-media-restic-backup` | agent | écritures dans `homelab-backup-lasuite` | aucun |
 | 6 | Restaurer depuis les dépôts de production dans des cibles jetables ; parcours utilisateur (connexion, dépôt, édition Office, pièce jointe) | agent ; connexion par Paul | données de test seulement | aucun |
 
-Retour arrière général : arrêter `lasuite` comme à l'étape 4, relancer la recette, retirer l'Application par PR. Ne supprimer ni namespace, ni base, ni bucket.
+Retour arrière général, dans cet ordre : arrêter `lasuite` comme à l'étape 4, relancer la recette, puis revert du commit de #2540 par PR. `root` (prune automatique) supprime alors le seul objet Application `lasuite`, qui n'a pas de finalizer : le namespace, les bases, les volumes, les Applications `personal-*`, les routes et les noms DNS restent. Le revert seul n'arrête donc rien. Ne jamais supprimer l'Application `lasuite` avec cascade (interface ou CLI Argo CD) : les `Cluster` CNPG et le namespace partiraient avec leurs PVC (les volumes `longhorn-fast` sont en `Retain`, les sauvegardes R2 restent). Ne supprimer ni namespace, ni base, ni bucket.
+
+Sauvegardes en service : WAL et sauvegarde quotidienne des trois bases dès la synchro de `lasuite` ; médias aucune tant que les deux CronJobs restic sont suspendus. Avant de lever la suspension, livrer le test de la politique réseau de la sauvegarde (constats en commentaire de #2537).
 
 La sauvegarde des médias limite la copie à 20 Gi, et l'offre gratuite R2 à 10 Go au total : surveiller la taille.
 
