@@ -17,7 +17,7 @@ Chaque ligne matérialisée porte `source_id` et `extracted_at` (`mart.source_fr
 
 ## 4. Reprise, coût, portes
 
-Base dans le cluster partagé : sauvegarde barman-cloud vers R2, restauration isolée selon `docs/operations/pg-shared-app-restore-drill.md` (NOT_TESTED). Coût par job : 50m CPU / 128Mi demandés, 500m / 512Mi plafonnés. Les CronJobs sont `suspend: true` : aucune donnée réelle avant PLT-822 (identité, propriété, serving) et PLT-823 (modèles dbt).
+Base dans le cluster partagé : sauvegarde barman-cloud vers R2, restauration isolée selon `docs/operations/pg-shared-app-restore-drill.md` (NOT_TESTED). Coût par job : 50m CPU / 128Mi demandés, 1 CPU / 512Mi plafonnés (plafond entier : pas de CPU fractionnaire). Les CronJobs sont `suspend: true` : aucune donnée réelle avant PLT-822 (identité, propriété, serving) et PLT-823 (modèles dbt).
 
 ## 5. Contrat des sources
 

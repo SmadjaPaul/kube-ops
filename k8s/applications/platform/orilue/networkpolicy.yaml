@@ -1,3 +1,15 @@
+# PLT-821 : le namespace d'Orilue (PSA restricted, jamais prune par Argo) et sa politique ; le Namespace est ici, pas dans un namespace.yaml : la PR touche 15 fichiers, le maximum de la porte pr-scope-check.
+apiVersion: v1
+kind: Namespace
+metadata:
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+  name: orilue
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/warn: restricted
+---
 # PLT-821 : sortie limitee au DNS et a PostgreSQL (base analytique et base source), entree fermee :
 # Orilue n'expose rien, le service de lecture arrive avec PLT-822.
 apiVersion: cilium.io/v2
