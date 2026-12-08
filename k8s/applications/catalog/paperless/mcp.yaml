@@ -25,6 +25,9 @@ spec:
       containers:
         - name: paperless-mcp
           image: ghcr.io/baruchiro/paperless-mcp:2.3.1@sha256:60b0c3b5d8ce769f3d3e2535df70356a3e3785a4cdcb925685840315abc109a7
+          # On an HTTP error the adapter prints the request URL (search terms) and the full response
+          # body: nothing is written to the container log (PLT-799). The probes show a dead process.
+          command: [sh, -c, "exec node build/index.js --http --port 3000 >/dev/null 2>&1"]
           env:
             - {name: PAPERLESS_URL, value: "http://paperless.paperless.svc.cluster.local"}
             - {name: PAPERLESS_PUBLIC_URL, value: "https://paperless.smadja.dev"}

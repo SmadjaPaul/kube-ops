@@ -39,6 +39,7 @@ metadata:
   namespace: paperless
   annotations:
     secret.reloader.stakater.com/reload: "paperless-runtime,paperless-postgresql-app"
+    configmap.reloader.stakater.com/reload: "paperless-agent-share"
 spec:
   strategy: { type: Recreate }
   selector:
@@ -87,6 +88,11 @@ spec:
               valueFrom: { secretKeyRef: { name: paperless-runtime, key: PAPERLESS_SECRET_KEY } }
             - { name: PAPERLESS_TIME_ZONE, value: "Europe/Paris" }
             - { name: PAPERLESS_OCR_LANGUAGE, value: "fra+eng" }
+            # PLT-799 : voir agent-share.yaml. 2 = compte du propriétaire des documents partagés.
+            - { name: PAPERLESS_APPS, value: agent_share }
+            - { name: PYTHONPATH, value: /usr/src/paperless/ext }
+            - { name: AGENT_SHARE_OWNER_ID, value: "2" }
+            - { name: AGENT_SHARE_USER, value: agent-paul }
           ports: [{ name: http, containerPort: 8000 }]
           securityContext:
             allowPrivilegeEscalation: false
@@ -98,6 +104,7 @@ spec:
             - { name: data, mountPath: /usr/src/paperless/data }
             - { name: media, mountPath: /usr/src/paperless/media }
             - { name: tmp, mountPath: /tmp }
+            - { name: agent-share, mountPath: /usr/src/paperless/ext/agent_share, readOnly: true }
       volumes:
         - name: data
           persistentVolumeClaim: { claimName: paperless-data }
@@ -105,6 +112,8 @@ spec:
           persistentVolumeClaim: { claimName: paperless-media }
         - name: tmp
           emptyDir: { sizeLimit: 2Gi }
+        - name: agent-share
+          configMap: { name: paperless-agent-share }
 ---
 apiVersion: v1
 kind: Service

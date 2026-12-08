@@ -60,6 +60,11 @@ SF_READ = ("list_exercises get_exercise_details search_exercises get_exercise_di
            "get_goal_snapshot get_health_summary analyze_trends get_30_day_trends detect_patterns generate_coaching_plan review_calorie_target check_engagement get_logging_streak get_contextual_nudge get_integrations get_synced_data get_report get_daily_report get_dashboard compare_metrics daily_checkin_wizard")
 READ["sf"] = {"sparky_" + t for t in SF_READ.split()}
 WRITE["sf"] = {"sparky_" + t for t in SF}
+READ["pl"] = set(("list_documents query_documents search_documents get_document get_document_content "
+                  "list_document_notes list_tags list_correspondents get_correspondent list_document_types "
+                  "get_document_type list_custom_fields get_custom_field list_storage_paths list_tasks").split())
+PL_RULES = "create_tag update_tag create_correspondent update_correspondent create_document_type update_document_type"
+WRITE["pl"] = set(("create_document_note create_custom_field update_document " + PL_RULES).split())
 
 # Calls that must stay refused. An action is refused because it is missing from the admitted list
 # of its tool; an argument is refused by the guard built from these tables.
@@ -122,7 +127,16 @@ GUARDRAILS = [" ".join(g.split()) for g in (
     'mcp.params.name.contains("sparky_") && has(mcp.params.arguments) && '
     'has(mcp.params.arguments.notes) && has(mcp.params.arguments.action) && '
     f'mcp.params.arguments.action in {cel_list(" ".join(SF_NO_EMPTY_NOTES))} && '
-    r'''!mcp.params.arguments.notes.matches(r"\S")''')]
+    r'''!mcp.params.arguments.notes.matches(r"\S")''',
+    r"""mcp.params.name.endsWith("update_document") && has(mcp.params.arguments) &&
+      (has(mcp.params.arguments.owner) || has(mcp.params.arguments.content) ||
+      has(mcp.params.arguments.custom_fields) ||
+      (has(mcp.params.arguments.title) &&
+      !mcp.params.arguments.title.matches(r"\S")))""",
+    f"""{cel_list(PL_RULES)}.exists(t,
+      mcp.params.name.endsWith(t)) && has(mcp.params.arguments) &&
+      (has(mcp.params.arguments.match) ||
+      has(mcp.params.arguments.matching_algorithm))""")]
 GUARDRAILS = [g.replace("PLAIN", PLAIN) for g in GUARDRAILS]
 RULE = re.compile(r'^mcp\.tool\.target == "([a-z]+)" && mcp\.tool\.name in \[\s*((?:"[A-Za-z0-9_]+",?\s*)+)\]$')
 REDIRECTS = {"mcp-paul-claude-code": "http://localhost:8456/callback", "mcp-paul-hermes": "http://127.0.0.1:8457/callback"}
@@ -206,6 +220,14 @@ callers = [e.get("matchLabels") for d in load("k8s/optional/sparkyfitness/networ
            for rule in d["spec"]["ingress"] for e in rule.get("fromEndpoints", [])]
 if {"k8s:io.kubernetes.pod.namespace": "mcp-gateway", "app": "mcp-gateway"} not in callers:
     errors.append("SparkyFitness doit admettre la seule passerelle, par namespace et app")
+# paperless-mcp logs the request URL and the response body on an HTTP error: never ingested.
+alloy = open("k8s/infrastructure/monitoring/alloy/values.yaml").read()
+pods = alloy[alloy.index('loki.process "pods"'):]
+pods = pods[:pods.index("forward_to")]
+if not re.search(r'stage\.match \{\s*selector = `\{namespace="paperless", pod=~"paperless-mcp-\.\*"\}`\s*action\s*= "drop"\s*\}', pods):
+    errors.append("les journaux de paperless-mcp doivent etre ecartes avant tout envoi")
+if 'exec node build/index.js --http --port 3000 >/dev/null 2>&1' not in open("k8s/applications/catalog/paperless/mcp.yaml").read():
+    errors.append("paperless-mcp ne doit rien ecrire dans le journal du conteneur")
 for error in errors:
     print(f"FAIL {error}", file=sys.stderr)
 print("MCP_GATEWAY_CONTRACT=" + ("FAIL" if errors else f"PASS routes={len(routes)}"))

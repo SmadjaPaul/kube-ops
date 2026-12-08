@@ -49,9 +49,12 @@
                 "type": "deployment"
               },
               "replicaCount": 1,
+              "command": [
+                "/bin/sh",
+                "-c"
+              ],
               "args": [
-                "gateway",
-                "run"
+                "set -eu\n/opt/hermes/docker/entrypoint-dispatch.sh gateway run &\nchild=$!\ntrap 'kill -TERM \"$child\" 2>/dev/null || true' TERM INT\nwait \"$child\""
               ],
               "bootstrap": {
                 "enabled": false,

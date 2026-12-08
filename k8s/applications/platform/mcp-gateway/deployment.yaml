@@ -50,6 +50,7 @@ spec:
             # Mounted as a directory (no subPath) so a rotated token is picked up.
             - {name: ha, mountPath: /secrets/ha, readOnly: true}
             - {name: sf, mountPath: /secrets/sf, readOnly: true}
+            - {name: pl, mountPath: /secrets/pl, readOnly: true}
             - {name: tmp, mountPath: /tmp}
       volumes:
         - name: config
@@ -59,5 +60,7 @@ spec:
         # Not optional: without the key the new pod waits and the running one keeps serving.
         - name: sf
           secret: {secretName: mcp-gateway-sparkyfitness, defaultMode: 0440}
+        - name: pl
+          secret: {secretName: mcp-gateway-paperless, defaultMode: 0440}
         - name: tmp
           emptyDir: {sizeLimit: 64Mi}

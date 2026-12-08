@@ -10,9 +10,6 @@ metadata:
   namespace: lasuite
   labels: {app.kubernetes.io/name: restic-backup, app.kubernetes.io/instance: lasuite-media}
 spec:
-  # Inactif tant que Paul n'a pas confirme la copie papier de RESTIC_LASUITE_PASSWORD
-  # (homelab-infra docs/operations/restic-master-password.md). Retirer ensuite par PR.
-  suspend: true
   schedule: "45 11 * * 0"
   timeZone: Europe/Paris
   startingDeadlineSeconds: 518400
