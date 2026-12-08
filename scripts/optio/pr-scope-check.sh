@@ -78,6 +78,8 @@ readonly RESERVED_PATHS=(
   'scripts/optio/factory-review-publish.mjs'
   'scripts/optio/factory-review-run.mjs'
   'scripts/optio/factory-review-gate.mjs'
+  'scripts/optio/factory-merge*'
+  'docs/operations/factory-merge.md'
   'scripts/optio/review-rechecks.json'
   # Manifestes de la porte : commit du code et image du pod qui porte les clés.
   'k8s/optional/factory-review/'
