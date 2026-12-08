@@ -46,7 +46,6 @@ namespace: it-tools
 cluster: oracle-a1
 postMerge: notify
 placement:
-  target: oke
   class: public
   state: disposable
   exposure: public
@@ -264,19 +263,21 @@ run || { cat "$tmp/out" >&2; fail "OKE PDB maxUnavailable 1 must pass"; }
 fresh; descriptor; pdb "minAvailable: 1"
 run || { cat "$tmp/out" >&2; fail "homelab PDB minAvailable 1 must still pass"; }
 
-# --- PLT-760 : bloc placement
+# --- PLT-760 : bloc placement, propre a OKE
+fresh; descriptor; yq eval -i '.placement = {"class": "public"}' "$tmp/w/k8s/applications/tools/it-tools/argocd-app.yaml"
+expect_fail "placement is only for oracle-a1 descriptors" "homelab descriptor with placement"
 set_p() { yq eval -i "$1" "$oke_file"; }
 fresh; oke_descriptor; run || { cat "$tmp/out" >&2; fail "valid placement must pass on OKE"; }
 for case_ in \
   'del(.placement)|placement is required on oracle-a1' \
   '.placement.class = "replicated-offsite"|placement.class' \
   '.placement.extra = 1|unknown field' \
-  '.placement.target = "talos"|placement.target must be' \
+  '.placement.target = "oke"|unknown field' \
   '.placement.state = "persistent"|state persistent is refused' \
   '.placement.state = "replicated-offsite"|requires placement.restoreProof' \
   '.placement.arch = "amd64"|must include arm64' \
   '.placement.class = "local-only"|cannot run on OKE' \
-  '.placement.dependsOn = ["authentik"]|requires a target outside the homelab' \
+  '.placement.dependsOn = ["authentik"]|requires dependsOn: []' \
   '.placement.requests.pods = 7|placement.requests differ from the render' \
   '.placement.requests.cpu = "900m"|placement.requests differ from the render' \
   '.placement.requests.memory = "3Gi"|placement.requests differ from the render' \
