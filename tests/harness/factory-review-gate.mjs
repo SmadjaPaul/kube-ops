@@ -16,7 +16,13 @@ const BASE = "b".repeat(40);
 const pull = { number: 7, state: "open", draft: false, user: { login: "author[bot]" }, head: { sha: HEAD, repo: { full_name: "o/r" } },
   base: { sha: BASE, ref: "main", repo: { default_branch: "main", full_name: "o/r" } } };
 
-async function pass({ appId = 4242, reviewed, existing = [], attempts = [], pulls = [pull], git = () => {}, max, revision, rechecks, arrivals = {} }) {
+const ci = (name, conclusion = "success", extra = {}) => ({ id: 10, name, status: "completed", conclusion, app: { id: 15368 }, ...extra });
+const required = (...contexts) => [{ type: "deletion" }, { type: "required_status_checks",
+  parameters: { required_status_checks: contexts.map((context) => ({ context, integration_id: context === "factory-review" ? 4242 : 15368 })) } }];
+
+// `runs`, `rules` et `now` (état de la PR relu avant la dépense) : une fonction reçoit l'URL ou le numéro ; null = HTTP 403.
+async function pass({ appId = 4242, reviewed, existing = [], attempts = [], pulls = [pull], git = () => {}, max, revision, rechecks, arrivals = {},
+  rules = required("v1-contract", "factory-review"), runs = [ci("v1-contract")], now }) {
   const writes = [];
   let reviews = 0;
   const reply = (body) => new Response(JSON.stringify(body));
@@ -28,6 +34,16 @@ async function pass({ appId = 4242, reviewed, existing = [], attempts = [], pull
       return reply({ id: 2, app: { id: 4242, slug: "reviewer" } });
     }
     if (url.includes("/pulls?")) return reply(pulls);
+    const one = /\/pulls\/(\d+)$/.exec(url);
+    if (one) {
+      const listed = pulls.find((item) => item.number === Number(one[1])) ?? pull;
+      return reply(now ? now(listed) : listed);
+    }
+    if (url.includes("/rules/branches/")) return rules ? reply(rules) : new Response("{}", { status: 403 });
+    if (url.includes("/check-runs?filter=latest&")) {
+      const list = typeof runs === "function" ? runs(url) : runs;
+      return list ? reply({ total_count: list.length, check_runs: list }) : new Response("{}", { status: 403 });
+    }
     if (url.endsWith("/contents/scripts/optio/review-rechecks.json")) {
       return reply({ content: Buffer.from(JSON.stringify(rechecks ?? [])).toString("base64") });
     }
@@ -161,4 +177,70 @@ test("équité : un nouveau push sur une vieille PR attend son tour", async () =
   const arrivals = { ["1".repeat(40)]: "2026-12-07T12:00:00Z", ["2".repeat(40)]: "2026-12-07T10:00:00Z" };
   const { done } = await pass({ pulls: [at(1, "1"), at(2, "2")], arrivals, max: 1, reviewed: silent });
   assert.deepEqual(done.map((line) => line.pr), [2]);
+});
+
+const reasons = (done) => done.map((line) => line.reason);
+const quiet = ({ reviews, marks, writes }) => assert.deepEqual([reviews, marks, writes.length], [0, 0, 0]);
+
+test("CI rouge, en cours, absente ou d'une autre App : aucune revue, aucun essai, aucune écriture, cause codée", async () => {
+  for (const [runs, reason] of [
+    [[ci("v1-contract", "failure")], "checks_failed"],
+    [[ci("v1-contract", "cancelled")], "checks_failed"],
+    [[ci("v1-contract", null, { status: "in_progress" })], "checks_pending"],
+    [[], "checks_missing"],
+    [[ci("oke-baseline")], "checks_missing"],
+    [[ci("v1-contract", "success", { app: { id: 1 } })], "checks_missing"],
+  ]) {
+    const result = await pass({ runs, reviewed: approve });
+    quiet(result);
+    assert.deepEqual([result.done[0].reason, result.done[0].checks, result.done[0].conclusion], [reason, ["v1-contract"], null]);
+  }
+});
+test("CI verte, skipped ou neutral : revue ; le check le plus récent d'un même nom fait foi ; hors règles : ignoré", async () => {
+  for (const conclusion of ["success", "skipped", "neutral"]) {
+    assert.equal((await pass({ runs: [ci("v1-contract", conclusion)], reviewed: silent })).reviews, 1);
+  }
+  const rerun = [ci("v1-contract", "success", { id: 12 }), ci("v1-contract", "cancelled", { id: 11 }),
+    ci("stateful-plan", "failure"), ci("semgrep", null, { status: "queued" })];
+  assert.equal((await pass({ runs: rerun, reviewed: silent })).reviews, 1);
+  const broken = [ci("v1-contract", "success", { id: 11 }), ci("v1-contract", "failure", { id: 12 })];
+  assert.equal((await pass({ runs: broken, reviewed: silent })).reviews, 0);
+});
+test("aucun interblocage : les checks factory-review* requis, rouges ou absents ne comptent pas", async () => {
+  const rules = required("v1-contract", "factory-review", "factory-review-attempt");
+  const runs = [ci("v1-contract"), ci("factory-review", "failure", { app: { id: 4242 } })];
+  assert.equal((await pass({ rules, runs, reviewed: silent })).reviews, 1);
+  // Relecture d'un refus sur le même SHA (nouvelle révision ou faux positif déclaré) : toujours possible, CI verte exigée.
+  const entry = { pr: 7, head: HEAD, reason: "faux positif", evidence: "https://example.invalid/1" };
+  for (const asked of [{ revision: "r2" }, { rechecks: [entry] }]) {
+    const again = { ...asked, rules, runs, existing: [refusal("")], reviewed: silent };
+    assert.equal((await pass(again)).reviews, 1);
+    quiet(await pass({ ...again, runs: [ci("v1-contract", "failure")] }));
+  }
+});
+test("règles ou checks illisibles, ou aucune CI requise : aucune revue, cause codée", async () => {
+  for (const [options, error] of [[{ rules: null }, "http_403"], [{ runs: () => null }, "http_403"],
+    [{ rules: required("factory-review") }, "no_required_checks"], [{ rules: [] }, "no_required_checks"]]) {
+    const result = await pass({ ...options, reviewed: approve });
+    quiet(result);
+    assert.deepEqual([result.done[0].reason, result.done[0].error], ["checks_unreadable", error]);
+  }
+});
+test("une PR qui attend sa CI ne prend aucune place : les suivantes passent", async () => {
+  const at = (number, letter) => ({ ...pull, number, created_at: `2026-12-0${number}T00:00:00Z`, head: { ...pull.head, sha: letter.repeat(40) } });
+  const runs = (url) => [ci("v1-contract", url.includes("1".repeat(40)) ? "failure" : "success")];
+  const { done, reviews } = await pass({ pulls: [at(1, "1"), at(2, "2")], runs, max: 1, reviewed: silent });
+  assert.deepEqual([done.map((line) => line.pr), reasons(done), reviews], [[1, 2], ["checks_failed", "reviewer_failed"], 1]);
+});
+test("tête, brouillon, état ou CI changés avant la dépense : aucun essai, la place va à la suivante", async () => {
+  const pulls = [pull, { ...pull, number: 8 }];
+  for (const change of [{ head: { ...pull.head, sha: BASE } }, { draft: true }, { state: "closed" }]) {
+    const now = (listed) => (listed.number === 7 ? { ...listed, ...change } : listed);
+    const { done, marks } = await pass({ pulls, now, max: 1, reviewed: silent });
+    assert.deepEqual([reasons(done), marks], [["pull_changed", "reviewer_failed"], 1]);
+  }
+  let reads = 0;
+  const result = await pass({ runs: () => [ci("v1-contract", ++reads === 1 ? "success" : "failure")], reviewed: approve });
+  quiet(result);
+  assert.deepEqual(reasons(result.done), ["checks_failed"]);
 });

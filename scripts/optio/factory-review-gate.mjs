@@ -5,6 +5,11 @@
 // entrée de review-rechecks.json, mergée sur la branche par défaut, déclare un faux positif.
 // Chaque verdict est un nouveau check (les anciens restent), trois verdicts par SHA au plus, et un succès
 // n'est jamais relu. Les têtes qui attendent depuis le plus longtemps passent d'abord.
+// Aucun jeton de modèle avant la CI : chaque check requis par les règles de la branche de base (jamais ceux de
+// la porte, donc aucun interblocage) doit être terminé et vert (success, neutral, skipped) sur la tête. Sinon rien
+// n'est écrit sur GitHub, aucun essai ni aucune place de la file n'est consommé, et le passage suivant relit.
+// Un workflow hors des règles (filtré par chemin ou non) n'est jamais attendu. Un check requis qui ne démarre pas
+// laisse la tête sans revue (checks_missing) : les règles interdisent déjà son merge. Illisible : aucune revue.
 // La clé de l'App et la clé du modèle ne quittent pas ce pod ; le reviewer n'a aucun outil et son
 // processus ne reçoit pas la clé de l'App. Aucun verdict : aucun check `factory-review` (le check absent
 // bloque) et le passage suivant réessaie, trois essais par tête, par fenêtre de 6 heures et par révision
@@ -27,6 +32,8 @@ import { GATE_CHECK, publish } from "./factory-review-publish.mjs";
 const FORBIDDEN_APPS = [15368, 5928991];
 // Refus liés au contenu : un nouvel essai donnerait le même résultat, `failure` est publié.
 const FINAL = ["binary_change"];
+// GitHub compte ces conclusions comme réussies pour un check requis.
+const GREEN = ["success", "neutral", "skipped"];
 // Marque d'essai, jamais requise. Écrite avant le reviewer : un pod tué compte aussi.
 export const ATTEMPT_CHECK = "factory-review-attempt";
 const MAX_ATTEMPTS = 3;
@@ -75,10 +82,49 @@ export async function gate({ repo, appId, pem, env, tmp, max = 3, fetchImpl = fe
   const rechecks = await api(`/repos/${repo}/contents/${RECHECKS}`, token)
     .then((file) => JSON.parse(Buffer.from(file.content, "base64").toString("utf8")))
     .then((list) => list.filter((entry) => entry?.reason && entry.evidence)).catch(() => []);
-  const failed = (pull, error) => {
-    // Code court seulement : jamais le message brut d'une commande ni le corps d'une réponse.
-    const code = [error.cause?.code, error.message].find((value) => /^\w{1,60}$/.test(value ?? "")) ?? error.name;
-    done.push({ pr: pull.number, head: pull.head.sha, conclusion: null, reason: "pull_failed", error: code });
+  const skipped = (pull, reason, detail) => done.push({ pr: pull.number, head: pull.head.sha, conclusion: null, reason, ...detail });
+  // Code court seulement : jamais le message brut d'une commande ni le corps d'une réponse.
+  const errorCode = (error) => [error.cause?.code, error.message].find((value) => /^\w{1,60}$/.test(value ?? "")) ?? error.name;
+  const failed = (pull, error) => skipped(pull, "pull_failed", { error: errorCode(error) });
+  // Règles effectives de la branche de base : configuration du serveur, hors de portée d'une PR, lisible sans
+  // permission de plus (Metadata). Tous les candidats visent la branche par défaut : une lecture par passage.
+  let rules;
+  const requiredChecks = async (branch) => {
+    rules ??= api(`/repos/${repo}/rules/branches/${encodeURIComponent(branch)}?per_page=100`, token);
+    const list = await rules;
+    if (list.length >= 100) throw new Error("rules_incomplete");
+    const wanted = list.filter((rule) => rule.type === "required_status_checks")
+      .flatMap((rule) => rule.parameters.required_status_checks).filter((check) => !check.context.startsWith(GATE_CHECK));
+    if (!wanted.length) throw new Error("no_required_checks");
+    return wanted;
+  };
+  const headRuns = async (head) => {
+    const runs = [];
+    for (let page = 1; page <= 5; page += 1) {
+      const body = await api(`/repos/${repo}/commits/${head}/check-runs?filter=latest&per_page=100&page=${page}`, token);
+      runs.push(...body.check_runs);
+      if (runs.length >= body.total_count) return runs;
+    }
+    throw new Error("checks_incomplete");
+  };
+  // Vrai : la CI de la tête admet une revue. Faux : la raison codée est notée (noms de checks issus des règles).
+  const ciAdmits = async (pull) => {
+    try {
+      const wanted = await requiredChecks(pull.base.ref);
+      const runs = await headRuns(pull.head.sha);
+      const states = wanted.map(({ context, integration_id: app }) => {
+        // Relance ou événement répété : le check le plus récent fait foi.
+        const run = runs.filter((item) => item.name === context && (app == null || item.app?.id === app)).sort((a, b) => b.id - a.id)[0];
+        const state = !run ? "missing" : run.status !== "completed" ? "pending" : GREEN.includes(run.conclusion) ? "green" : "failed";
+        return { context, state };
+      });
+      const state = ["failed", "pending", "missing"].find((kind) => states.some((check) => check.state === kind));
+      if (state) skipped(pull, `checks_${state}`, { checks: states.filter((check) => check.state === state).map((check) => check.context) });
+      return !state;
+    } catch (error) {
+      skipped(pull, "checks_unreadable", { error: errorCode(error) });
+      return false;
+    }
   };
   const queue = [];
   for (const pull of await api(`/repos/${repo}/pulls?state=open&per_page=100`, token)) {
@@ -93,6 +139,7 @@ export async function gate({ repo, appId, pem, env, tmp, max = 3, fetchImpl = fe
       const verdicts = (await checkRuns(head, GATE_CHECK)).filter((check) => check.status === "completed");
       if (verdicts.length >= MAX_VERDICTS ||
           verdicts.some((check) => check.conclusion !== "failure" || (check.external_id || "") === key)) continue;
+      if (!(await ciAdmits(pull))) continue;
       const marks = await checkRuns(head, ATTEMPT_CHECK);
       // Première revue : trois essais par fenêtre. Relecture d'un refus : trois essais en tout.
       // Une marque sans date compte : le budget du modèle reste borné.
@@ -114,8 +161,18 @@ export async function gate({ repo, appId, pem, env, tmp, max = 3, fetchImpl = fe
     }
   }
   queue.sort((a, b) => a.since - b.since || a.pull.number - b.pull.number);
-  for (const { pull, head, key } of queue.slice(0, max)) {
+  let spent = 0;
+  for (const { pull, head, key } of queue) {
+    if (spent >= max) break;
     try {
+      // Relu juste avant la dépense : la revue précédente peut avoir duré neuf minutes.
+      const current = await api(`/repos/${repo}/pulls/${pull.number}`, token);
+      if (current.state !== "open" || current.draft !== false || current.head.sha !== head || current.base.ref !== pull.base.ref) {
+        skipped(pull, "pull_changed");
+        continue;
+      }
+      if (!(await ciAdmits(pull))) continue;
+      spent += 1;
       const mark = await api(`/repos/${repo}/check-runs`, token, { name: ATTEMPT_CHECK, head_sha: head, external_id: key,
         status: "completed", conclusion: "neutral", output: output(head, "attempt") });
       const started = Date.now();
@@ -160,7 +217,7 @@ if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import
   try {
     for (const line of await main(process.env)) {
       console.log(JSON.stringify(line));
-      if (line.reason === "pull_failed") process.exitCode = 1;
+      if (["pull_failed", "checks_unreadable"].includes(line.reason)) process.exitCode = 1;
     }
   } catch (error) {
     // Code court seulement : jamais le jeton, la clé ni le corps d'une réponse.
