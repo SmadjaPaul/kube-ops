@@ -447,15 +447,11 @@ if ! python3 -I "$tmp/analyze.py" --require-stores "$tmp/real.jsonl" > "$tmp/rea
   echo "ESO_GENERATED_SECRETS_CONTRACT=FAIL" >&2
   exit 1
 fi
-# PLT-769: conditions are ORed and are the last barrier: exactly one, mcp-gateway only.
 python3 -I - "$tmp/real.jsonl" <<'PYEOF' || { echo "ESO_GENERATED_SECRETS_CONTRACT=FAIL" >&2; exit 1; }
-import json, sys
-wanted = [{"namespaceSelector": {"matchExpressions": [
-    {"key": "kubernetes.io/metadata.name", "operator": "In", "values": ["mcp-gateway"]},
-    {"key": "smadja.dev/preview", "operator": "NotIn", "values": ["true"]}]}}]
-found = [d["spec"].get("conditions") for d in map(json.loads, open(sys.argv[1], encoding="utf-8"))
-         if d["kind"] == "ClusterSecretStore" and d["metadata"]["name"] == "k8s-home-assistant"]
-if not found or any(c != wanted for c in found):
-    sys.exit("k8s-home-assistant: the store must be reserved to namespace mcp-gateway")
+import json, sys  # PLT-769: store conditions are ORed: exactly one, mcp-gateway only, never a preview.
+wanted = [{"namespaceSelector": {"matchExpressions": [{"key": "kubernetes.io/metadata.name", "operator": "In", "values": ["mcp-gateway"]},
+          {"key": "smadja.dev/preview", "operator": "NotIn", "values": ["true"]}]}}]
+found = [d["spec"].get("conditions") for d in map(json.loads, open(sys.argv[1], encoding="utf-8")) if d["kind"] == "ClusterSecretStore" and d["metadata"]["name"] == "k8s-home-assistant"]
+if not found or any(c != wanted for c in found): sys.exit("k8s-home-assistant: the store must be reserved to namespace mcp-gateway")
 PYEOF
 echo "ESO_GENERATED_SECRETS_CONTRACT=PASS (self-test ok: $npass compliant, $nfail negative fixtures; pg-shared-homelab template ok; ${#roots[@]} rendered roots)"

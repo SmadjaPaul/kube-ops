@@ -240,6 +240,9 @@ spec:
       key: oidc-autre
       property: P
     secretKey: K0
+  dataFrom:
+  - sourceRef:
+      storeRef: {}
   refreshInterval: 1h
   secretStoreRef:
     kind: ClusterSecretStore

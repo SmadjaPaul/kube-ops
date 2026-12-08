@@ -113,7 +113,6 @@ metadata:
   namespace: external-secrets
 automountServiceAccountToken: false
 ---
-# PLT-769: the Home Assistant token of agent-maison, read for the MCP gateway only.
 apiVersion: external-secrets.io/v1
 kind: ClusterSecretStore
 metadata:

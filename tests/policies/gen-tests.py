@@ -195,7 +195,7 @@ OWN_NS_CASES = [
     ("ha-gateway-token", P, es_k8s("k8s-home-assistant", keys=("ha-mcp-token",), ns="mcp-gateway")),
     ("ha-token-other-namespace", F, es_k8s("k8s-home-assistant", keys=("ha-mcp-token",))),
     ("ha-other-secret", F, es_k8s("k8s-home-assistant", keys=("home-assistant-secrets",), ns="mcp-gateway")),
-    ("oidc-other-namespace", F, es_k8s("k8s-auth", keys=("oidc-autre",))),
+    ("oidc-other-namespace", F, es_k8s("k8s-auth", keys=("oidc-autre",), dataFrom=[{"sourceRef": {"storeRef": {}}}])),
     ("oidc-one-key-other-namespace", F, es_k8s("k8s-auth", keys=("oidc-app", "oidc-autre"))),
     ("oidc-prefix-collision", F, es_k8s("k8s-auth", keys=("oidc-app-pilot",))),
     ("oidc-namespace-substring", F, es_k8s("k8s-auth", keys=("oidc-app--x", "oidc-appx"))),
