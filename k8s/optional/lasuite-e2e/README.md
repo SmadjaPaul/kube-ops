@@ -57,7 +57,7 @@ Comptes : A = `e2e-user`, B = `e2e-user-secondary` (mots de passe : `docs/operat
 | R5 | A partage à B ; B télécharge ; A retire B ; B réessaie | accès puis refus |
 | O1 | `https://office-e2e.smadja.dev/cool/getMetrics` et `/browser/dist/admin/admin.html` | refus |
 
-R3, R4, R5 et O1 ont un scénario automatique (`tests/e2e/specs/lasuite-wopi.spec.ts`), à lancer depuis un poste de confiance.
+R3, R4, R5 et O1 ont un scénario automatique (`tests/e2e/specs/lasuite-wopi.spec.ts`), à lancer depuis un poste de confiance par `scripts/lasuite-wopi-e2e.sh`.
 
 ## Sauvegarde et restauration
 

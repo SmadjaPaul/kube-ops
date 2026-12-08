@@ -87,7 +87,10 @@ la même valeur.
 Le dépôt est public et un job de PR lit tout ce que son runner monte : aucun mot de passe e2e n'est
 donné à un scale set de PR ni au workflow `lasuite-wopi.yaml`. Ce workflow échoue donc à son contrôle
 des variables tant qu'aucune source sûre n'existe ; les scénarios (`tests/e2e`) se lancent depuis un
-poste de confiance, variables `E2E_PASSWORD` et `E2E_USER_B_PASSWORD` injectées dans le processus.
+poste de confiance avec `scripts/lasuite-wopi-e2e.sh` (usage en tête du script). Les secrets restent en
+mémoire, le processus de test ne reçoit ni `KUBECONFIG` ni jeton Doppler, la recette est démarrée puis
+remise à zéro. Dernière ligne : `LASUITE_WOPI_E2E=PASS`, `PARTIAL` ou `FAIL`. Exécution réelle :
+NOT_TESTED (le propriétaire lance la commande : elle saisit des mots de passe dans Authentik).
 
 ## Contrôle de présence
 
