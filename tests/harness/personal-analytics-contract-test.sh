@@ -51,7 +51,7 @@ check_glance_config() {
 }
 
 # ------------------------------------------------------------------ 1. portail Glance
-for f in configmap.yaml deployment.yaml http-route.yaml networkpolicy.yaml; do
+for f in configmap.yaml deployment.yaml service-route.yaml networkpolicy.yaml; do
   [[ -f $app_dir/$f ]] || fail "le manifeste Glance est absent ($app_dir/$f)"
 done
 
@@ -70,10 +70,11 @@ check "la configuration Glance n'est pas montee en lecture seule sur /app/config
   "$app_dir/deployment.yaml"
 
 # La route est interne (LAN) : le portail n'est pas expose sur la gateway external.
-check "la route Glance n'est pas sur la gateway internal" \
-  '[.spec.parentRefs[] | select(.name == "internal")] | length == 1' "$app_dir/http-route.yaml"
-check "la route Glance est sur la gateway external" \
-  '[.spec.parentRefs[] | select(.name == "external")] | length == 0' "$app_dir/http-route.yaml"
+# service-route.yaml porte le Service puis la HTTPRoute : seul le document HTTPRoute est lu.
+check "la route Glance est sur la gateway internal" \
+  '([select(.kind == "HTTPRoute")] | length == 1) and ([.spec.parentRefs[] | select(.name == "internal")] | length == 1)' "$app_dir/service-route.yaml"
+check "la route Glance n'est pas sur la gateway external" \
+  '([select(.kind == "HTTPRoute")] | length == 1) and ([.spec.parentRefs[] | select(.name == "external")] | length == 0)' "$app_dir/service-route.yaml"
 
 # La politique Cilium denies par defaut (ingress et egress declares).
 check "la CiliumNetworkPolicy Glance ne declare pas ingress et egress" \
