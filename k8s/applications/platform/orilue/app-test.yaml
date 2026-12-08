@@ -1,0 +1,3 @@
+# PLT-821 : aucun service servi (CronJob suspendu, PLT-822) ; surveillance par la couverture generique.
+exceptions:
+  observability: "aucun service servi (CronJob suspendu, PLT-822) ; couverture generique kube-prometheus-stack"

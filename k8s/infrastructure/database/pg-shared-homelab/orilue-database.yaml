@@ -1,0 +1,95 @@
+# PLT-821 : base `orilue` et role source, cluster partage (D-2026-11-13-02). Modele : app-database.example.tmpl.
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata: {name: pg-orilue, namespace: databases}
+spec: {length: 48, digits: 10, symbols: 0, allowRepeat: true}
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata: {name: pg-orilue, namespace: databases, annotations: {kube-ops.io/secret-class: T1}}
+spec:
+  refreshPolicy: CreatedOnce
+  target: {name: pg-orilue, creationPolicy: Orphan, template: {engineVersion: v2, type: kubernetes.io/basic-auth, metadata: {labels: {cnpg.io/reload: "true"}}, data: {username: orilue, password: "{{ .password }}"}}}
+  dataFrom: [{sourceRef: {generatorRef: {apiVersion: generators.external-secrets.io/v1alpha1, kind: Password, name: pg-orilue}}}]
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata: {name: orilue, namespace: databases}
+spec:
+  name: orilue
+  owner: orilue
+  databaseReclaimPolicy: retain
+  cluster: {name: pg-shared-homelab}
+  extensions:  # PLT-821 : postgres_fdw, installe par CNPG (CREATE EXTENSION exige un superuser)
+    - {name: postgres_fdw, ensure: present}
+  fdws: [{name: postgres_fdw, usage: [{name: orilue}]}]  # CREATE SERVER par le role orilue
+---
+# Mot de passe du role source, distinct : CNPG exige `username` egal au nom du role.
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata: {name: pg-orilue--src, namespace: databases}
+spec: {length: 48, digits: 10, symbols: 0, allowRepeat: true}
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata: {name: pg-orilue--src, namespace: databases, annotations: {kube-ops.io/secret-class: T1}}
+spec:
+  refreshPolicy: CreatedOnce
+  target: {name: pg-orilue--src, creationPolicy: Orphan, template: {engineVersion: v2, type: kubernetes.io/basic-auth, metadata: {labels: {cnpg.io/reload: "true"}}, data: {username: orilue_src_miniflux, password: "{{ .password }}"}}}
+  dataFrom: [{sourceRef: {generatorRef: {apiVersion: generators.external-secrets.io/v1alpha1, kind: Password, name: pg-orilue--src}}}]
+---
+# Isolation et droits du role source (SELECT sur les seules colonnes lues). Deux identites : `orilue`, `miniflux`.
+apiVersion: batch/v1
+kind: Job
+metadata: {name: pg-shared-homelab-orilue-isolation, namespace: databases, annotations: {argocd.argoproj.io/hook: PostSync, argocd.argoproj.io/hook-delete-policy: BeforeHookCreation}}
+spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: 900
+  template:
+    metadata: {labels: {app.kubernetes.io/name: pg-shared-homelab-orilue-isolation}}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      hostNetwork: false
+      hostPID: false
+      hostIPC: false
+      securityContext: {runAsNonRoot: true, runAsUser: 26, runAsGroup: 26, fsGroup: 26, fsGroupChangePolicy: OnRootMismatch, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: isolate
+          image: ghcr.io/cloudnative-pg/postgresql:18.4-standard-trixie@sha256:ebf3919504d7523a63e8e2fee9b051211de714644b36469275558c624afd50ec
+          command: [sh, -ec]
+          args:
+            - |
+              i=0; until psql -v ON_ERROR_STOP=1 -tA -c "SELECT 1" >/dev/null 2>&1; do i=$((i+1)); [ "$i" -ge 60 ] && { echo "base orilue indisponible" >&2; exit 1; }; sleep 10; done
+              psql -v ON_ERROR_STOP=1 -c "REVOKE CONNECT ON DATABASE orilue FROM PUBLIC"
+              ok=$(psql -v ON_ERROR_STOP=1 -tA -c "SELECT d.datacl IS NOT NULL AND NOT EXISTS (SELECT 1 FROM aclexplode(d.datacl) a WHERE a.grantee = 0 AND a.privilege_type = 'CONNECT') FROM pg_database d WHERE d.datname = 'orilue'")
+              test "$ok" = "t" || { echo "PUBLIC a encore CONNECT sur orilue" >&2; exit 1; }
+          env: [{name: PGHOST, value: pg-shared-homelab-rw.databases.svc.cluster.local}, {name: PGDATABASE, value: orilue}, {name: PGSSLMODE, value: require}, {name: PGCONNECT_TIMEOUT, value: "10"}, {name: PGUSER, valueFrom: {secretKeyRef: {name: pg-orilue, key: username}}}, {name: PGPASSWORD, valueFrom: {secretKeyRef: {name: pg-orilue, key: password}}}]
+          resources: {requests: {cpu: 10m, memory: 32Mi}, limits: {cpu: "1", memory: 128Mi}}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+        - name: grant-source
+          image: ghcr.io/cloudnative-pg/postgresql:18.4-standard-trixie@sha256:ebf3919504d7523a63e8e2fee9b051211de714644b36469275558c624afd50ec
+          command: [sh, -ec]
+          args:
+            - |
+              i=0; until [ "$(psql -v ON_ERROR_STOP=1 -tA -c "SELECT 1 FROM pg_roles WHERE rolname = 'orilue_src_miniflux'" 2>/dev/null)" = 1 ]; do i=$((i+1)); [ "$i" -ge 60 ] && { echo "role source indisponible" >&2; exit 1; }; sleep 10; done
+              psql -v ON_ERROR_STOP=1 -c "GRANT CONNECT ON DATABASE miniflux TO orilue_src_miniflux"
+              psql -v ON_ERROR_STOP=1 -c "GRANT USAGE ON SCHEMA public TO orilue_src_miniflux"
+              psql -v ON_ERROR_STOP=1 -c "GRANT SELECT (id, feed_id, published_at, title, url) ON TABLE public.entries TO orilue_src_miniflux"
+              got=$(psql -v ON_ERROR_STOP=1 -tA -c "SELECT string_agg(attname, ',' ORDER BY attname) FROM pg_attribute WHERE attrelid = 'public.entries'::regclass AND attnum > 0 AND NOT attisdropped AND has_column_privilege('orilue_src_miniflux', attrelid, attnum, 'SELECT')")
+              test "$got" = "feed_id,id,published_at,title,url" || { echo "colonnes lisibles inattendues : $got" >&2; exit 1; }
+          env: [{name: PGHOST, value: pg-shared-homelab-rw.databases.svc.cluster.local}, {name: PGDATABASE, value: miniflux}, {name: PGSSLMODE, value: require}, {name: PGCONNECT_TIMEOUT, value: "10"}, {name: PGUSER, valueFrom: {secretKeyRef: {name: pg-miniflux, key: username}}}, {name: PGPASSWORD, valueFrom: {secretKeyRef: {name: pg-miniflux, key: password}}}]
+          resources: {requests: {cpu: 10m, memory: 32Mi}, limits: {cpu: "1", memory: 128Mi}}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+---
+# Le pipeline Orilue parle a PostgreSQL : ouverture au namespace orilue et au Job ci-dessus.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: pg-shared-homelab-orilue, namespace: databases}
+spec:
+  endpointSelector: {matchLabels: {cnpg.io/cluster: pg-shared-homelab}}
+  ingress:
+    - fromEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: orilue, app.kubernetes.io/name: orilue}
+        - matchLabels: {app.kubernetes.io/name: pg-shared-homelab-orilue-isolation}
+      toPorts: [{ports: [{protocol: TCP, port: "5432"}]}]

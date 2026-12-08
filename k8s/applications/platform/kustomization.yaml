@@ -13,6 +13,8 @@ resources:
   - mcp-gateway
   # PLT-339: Optio (MANDAT 30).
   - optio
+  # PLT-821: Orilue, plateforme analytique SQL-first.
+  - orilue
   - matrix
   - fleet
   - rustical-pilot

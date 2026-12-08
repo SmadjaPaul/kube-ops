@@ -15,4 +15,5 @@ resources:
   - dump-alerts.yaml
   - optio-database.yaml
   - miniflux-database.yaml
+  - orilue-database.yaml
   - metrics-connect.yaml
