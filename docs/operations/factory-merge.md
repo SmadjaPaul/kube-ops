@@ -1,7 +1,7 @@
 # Mergeur déterministe des PR factory (PLT-694)
 
-État : **`enabled`, `docs/architecture/` seul** (décision de Paul, homelab-infra D-2026-12-08-04), code épinglé sur `7b2ecfb7` (#2556).
-Preuves 1 à 4 : PASS ; preuve 5 (revert) : NOT_TESTED ; preuve 6 : à observer (PLT-694).
+État : **`enabled`, `docs/architecture/` seul** (décision de Paul, homelab-infra D-2026-12-08-05), code épinglé sur `7b2ecfb7` (#2556).
+Preuves 1 à 4 et 6 (kube-ops#2546) : PASS ; preuve 5 (revert) : NOT_PROVEN ; revert manuel d'un document et script de revert répétés en simulation, STATIC (PLT-694).
 
 `scripts/optio/factory-merge.mjs` et `factory-merge-decide.mjs`, `factory-merge-git.mjs`, CronJob `factory-merge` (`factory-review-control`), App `smadja-factory-merger`
 (6107916), Secret `factory-merge-app`. `pi-merge.sh` reste désactivé : ne pas le réactiver.
@@ -143,12 +143,35 @@ PR jetables, jamais mergées. Consigner le résultat dans PLT-694.
 5. Revert bot : un revert de répétition est mergé par `merge-revert` à travers le verrou.
 6. Positif : première PR docs d'Optio mergée par `smadja-factory-merger[bot]`, `merged_by` relevé.
 
+## Revenir sur une livraison du mergeur
+
+Aucun revert automatique : `post-merge-verify.yaml` ne se déclenche que sur `k8s/applications/**` (décision `NONE`
+pour un document). Procédure, dans un worktree neuf depuis `origin/main` :
+
+```bash
+C=<commit du mergeur sur main>   # squash, un seul parent
+git revert --no-edit "$C"
+git diff "$C^" HEAD -- $(git diff --no-renames --name-only "$C^" "$C")   # attendu : vide
+npm run check:documentation && node scripts/check-documentation-integrity.mjs --changed-from origin/main
+```
+
+Puis une PR ordinaire. Un conflit, ou un diff non vide : `main` a changé ces fichiers depuis ; corriger à la main.
+Le mergeur ne merge jamais la PR d'un agent local (elle est écartée avant évaluation) : elle suit « Qui merge quoi »
+(agent admin du Mac après revue indépendante et checks verts, ou Paul). Un revert ouvert par un worker Optio (branche
+`optio/`) est une PR factory comme une autre : le mergeur peut le merger si toutes ses conditions sont réunies. Si la
+cause est le mergeur lui-même, poser d'abord `suspend: true`.
+
+Qualification du 08/12 sur `8250b211` (#2546), clone jetable, sans écriture GitHub : arbre identique à `8250b211^`
+pour le fichier, décision du mergeur rejouée, `post-merge-revert.sh` répété avec un faux `gh` (STATIC). Pour la
+preuve 5 en réel reste le passage du verrou par `kube-ops-revert-bot` : NOT_PROVEN. Son revert attend aussi un
+`factory-review` favorable ; après environ 45 minutes sans merge, `merge-revert` échoue et alerte.
+
 ## Activation et arrêt
 
 Une PR par étape, merge par Paul (`k8s/optional/factory-review/` est réservé) :
 
 1. `MERGE_COMMIT` = commit de `main` qui porte le script, `FACTORY_MERGE: dry-run`, `suspend: false`.
-2. Après les preuves 1 à 4 : `FACTORY_MERGE: enabled`, documentation seule (D-2026-12-08-04, qui permet d'activer sans la preuve 5). La preuve 5 (revert, par simulation
+2. Après les preuves 1 à 4 : `FACTORY_MERGE: enabled`, documentation seule (D-2026-12-08-05, qui permet d'activer sans la preuve 5). La preuve 5 (revert, par simulation
    représentative ou environnement isolé, sans panne provoquée) précède tout élargissement aux manifests.
 
 Arrêt : `suspend: true`. Retour complet : désactiver aussi le ruleset `update` (le worker pourra de nouveau merger
