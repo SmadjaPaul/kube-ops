@@ -95,6 +95,33 @@ if rg -n 'AWS_(S3_)?(SECRET_)?ACCESS_KEY' "$media"; then
   exit 1
 fi
 
+# Drills hors Kustomization : jamais un bucket, un secret ou un namespace de production.
+# Kubernetes ne resout $(VAR) dans une valeur d'env que si VAR est declaree avant, dans le meme conteneur.
+# shellcheck disable=SC2016
+unresolved_refs='.spec.template.spec | ((.initContainers // []) + .containers)[] | .name as $c | (.env // []) as $e
+  | range($e | length) as $i | ($e[$i].value // "" | scan("\\$\\(([A-Za-z_][A-Za-z0-9_]*)\\)") | .[0]) as $v
+  | select([$e[:$i][].name] | index($v) | not) | "\($c): $(\($v))"'
+# Auto-test : une reference declaree apres son usage reste litterale et doit etre signalee.
+# shellcheck disable=SC2016
+test -n "$(echo '{"spec":{"template":{"spec":{"containers":[{"name":"c","env":[{"name":"B","value":"$(A)"},{"name":"A","value":"a"}]}]}}}}' | jq -r "$unresolved_refs")"
+for drill in "$repo"/k8s/optional/lasuite-e2e/*restore-drill.yaml; do
+  if rg -n 'homelab-|namespace: lasuite([[:space:]}]|$)|R2_CNPG_WRITER|name: lasuite-|lasuite-(docs|drive)(-media)?:' "$drill"; then
+    echo "production scope leaked into a restore drill: ${drill##*/}" >&2
+    exit 1
+  fi
+  # Liste positive : objets, secrets et buckets de la recette seulement.
+  outside="$(
+    yq ea -r 'select(.metadata.namespace != "e2e-lasuite") | .kind + "/" + .metadata.name' "$drill"
+    yq ea -r 'explode(.) | .. | select(tag == "!!map" and has("secretKeyRef")) | .secretKeyRef.name | select(test("^e2e-lasuite-") | not)' "$drill"
+    { grep -oE '\b(docs|drive):[a-z0-9][a-z0-9-]*|R2_ENDPOINT\)/[a-z0-9-]+' "$drill" || true; } |
+      sed -E 's#^(docs|drive):##; s#^R2_ENDPOINT\)/##' | { grep -v '^lasuite-e2e-' || true; }
+  )"
+  test -z "$outside" || { echo "restore drill outside the E2E scope: ${drill##*/}: $outside" >&2; exit 1; }
+  yq ea -o=json -I=0 'explode(.) | select(.kind == "Job")' "$drill" >"$tmp/jobs.json"
+  unresolved="$(jq -r "$unresolved_refs" "$tmp/jobs.json")"
+  test -z "$unresolved" || { echo "env reference left literal by Kubernetes: ${drill##*/}: $unresolved" >&2; exit 1; }
+done
+
 grep -Fq 'tests/harness/lasuite-e2e-contract-test.sh' "$repo/scripts/check-bash-tests-ci.list"
 auth_extra="$repo/k8s/infrastructure/auth/authentik/extra/kustomization.yml"
 auth_values="$repo/k8s/infrastructure/auth/authentik/values.yaml"

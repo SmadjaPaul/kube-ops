@@ -61,15 +61,47 @@ R3, R4, R5 et O1 ont un scénario automatique (`tests/e2e/specs/lasuite-wopi.spe
 
 ## Sauvegarde et restauration
 
-Les trois bases ont une `ScheduledBackup` immédiate puis quotidienne et l'archivage WAL vers `s3://lasuite-e2e-cnpg-backup/lasuite-e2e`. Les objets média (buckets R2) n'ont **pas** de sauvegarde : accepté pour cette recette jetable, à traiter avant la production.
+Les trois bases ont une `ScheduledBackup` immédiate puis quotidienne et l'archivage WAL vers `s3://lasuite-e2e-cnpg-backup/lasuite-e2e`. Les objets média (buckets R2) n'ont **pas** de sauvegarde planifiée : accepté pour cette recette jetable, bloquant pour la production.
 
-Preuve de restauration, après les parcours (une base à la fois : Drive, Docs, yhub) :
+Preuve de restauration des bases, après les parcours (une base à la fois : Drive, Docs, yhub) :
 
 1. Relever le repère : identifiant de l'élément R1 ou du document D1, et nombre de lignes (`drive_item`, `impress_document`).
 2. Créer un `Backup` à la demande (méthode `plugin`, comme les `ScheduledBackup`) et attendre `completed`.
 3. Appliquer le seul document voulu de `restore-drill.yaml` ; attendre le cluster `healthy`.
 4. Lire dans le cluster restauré le même identifiant et le même nombre ; noter la durée.
-5. Supprimer uniquement ce cluster `*-restore`.
+5. Supprimer uniquement ce cluster `*-restore` (geste du propriétaire si l'agent ne peut pas supprimer ; `cnpg.io/hibernation=on` arrête le pod en attendant).
+
+Preuve de restauration des médias : appliquer `media-restore-drill.yaml` et lire le journal du Job `e2e-lasuite-media-restore-drill` (dernière ligne `MEDIA_RESTORE=PASS`). Il copie les deux buckets, les sauvegarde dans un dépôt restic chiffré, restaure, puis compare chaque objet à sa source. Mot de passe restic généré dans le cluster (jetable avec la recette).
+
+### Preuves du 08/12/2026 (RUNTIME, périmètre E2E seulement)
+
+| Preuve | Résultat |
+|---|---|
+| Base Drive | PASS : restaurée en 79 s, 25 tables sur 25 identiques à la source (nombre de lignes et empreinte), 3 témoins `recette-*` présents |
+| Base Docs | PASS : restaurée en 120 s, 35 tables sur 35 identiques, `recette-docs` présent |
+| Base yhub | PASS : restaurée en 96 s, 4 tables sur 4 identiques, contenu de `recette-docs` présent |
+| Médias | PASS : 5 objets sauvegardés, restaurés et identiques (`rclone check --download`), 3 témoins `recette-*`, Job en 42 s |
+| WOPI hors O1 | PASS : CheckFileInfo, GetFile, PutFile et Lock sans jeton ou avec un jeton faux refusés (403) ; session WOPI anonyme refusée (401) |
+
+Limites : jeton valide d'un fichier présenté sur un autre, et hôte WOPI non autorisé côté Collabora, non testés au runtime. Drive exige la preuve WOPI signée par Collabora sur toute l'API hôte (clé publiée par la discovery) : les scénarios `WOPI_EDIT` et `WOPI_RESTORE` de `tests/e2e/specs/lasuite-wopi.spec.ts`, qui appellent cette API avec le jeton seul, ne peuvent pas passer sur cette cible et restent à corriger avant toute exécution automatique.
+
+## Passage en production : ce qui manque
+
+Décision en vigueur : D5 (D-2026-12-04-01), « La Suite E2E isolé avant production ». Rien n'est promu automatiquement, et les preuves E2E ne valent pas production. État au 08/12/2026 de `k8s/optional/lasuite` :
+
+Prêt : fournisseurs OIDC `lasuite-docs` et `lasuite-drive` importés dans Authentik, secrets générés dans le cluster ; 5 clés Doppler S3 présentes ; sauvegarde CNPG déclarée ; méthodes de restauration prouvées.
+
+Bloquant, à livrer avant l'activation :
+
+1. Capacité. Le 08/12 le nœud unique porte 99 % de CPU demandée et 95 % de mémoire. La base demande environ 1,25 CPU et 4,84 Gi ; la recette E2E en rend environ 0,65 CPU et 5,4 Gi. Il faut reprendre en production les `requests` réduites de la recette, et libérer du CPU.
+2. Médias illisibles : aucune route `/media` ni proxy d'autorisation dans la base (ils n'existent que dans `media.yaml` de la recette).
+3. Envoi Drive : aucune règle CORS sur le bucket `homelab-lasuite-drive` (homelab-infra, racine `cloudflare-r2` ; seule la recette en a une).
+4. Médias sans sauvegarde planifiée. Cible proposée : le modèle PLT-286 (copie des buckets, puis dépôt restic chiffré avec rétention et alerte). Elle reste chez le même fournisseur que la source : à accepter ou à doubler.
+5. Application Argo de production absente (chemin réservé `k8s/bootstrap/argocd-root/`).
+
+À vérifier au premier démarrage : `docs.smadja.dev`, `drive.smadja.dev` et `office.smadja.dev` doivent résoudre sur le LAN vers la Gateway interne `10.0.20.192` (ils résolvent vers Cloudflare aujourd'hui) ; politiques Cilium de la base jamais exécutées ; première sauvegarde puis restauration depuis le dépôt de production (identifiant d'écriture R2 partagé : accord du propriétaire, D-2026-11-16-09) ; broker Celery sans persistance.
+
+Geste du propriétaire : décider l'activation. Ensuite un agent livre les points 1 à 4, puis la PR du point 5, que le propriétaire merge.
 
 ## Nettoyage borné
 
