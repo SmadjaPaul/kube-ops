@@ -18,7 +18,7 @@ const check = (name, app, extra = {}) => ({ id: 10, name, head_sha: HEAD, app: {
 // Un monde mergeable ; chaque cas en casse une seule chose.
 function world() {
   const required = Object.entries(POLICY.checks).map(([context, id]) => ({ context, integration_id: id }));
-  const files = [{ filename: "docs/operations/note.md", removed: false, mode: "100644", binary: false, additions: 2, deletions: 1 }];
+  const files = [{ filename: "docs/architecture/note.md", removed: false, mode: "100644", binary: false, additions: 2, deletions: 1 }];
   return {
     pull: { number: 7, state: "open", merged: false, draft: false, title: "docs: note", body: null,
       mergeable: true, mergeable_state: "blocked", user: { ...POLICY.worker }, head: { sha: HEAD, ref: "optio/task-1", repo: { full_name: REPO } },
@@ -88,10 +88,12 @@ const refused = {
   path_outside_mandate: [(w) => file(w, "k8s/applications/x/deployment.yaml"), (w) => file(w, "docs/operations/optio-review.md"),
     (w) => { w.merge.files.push({ ...w.merge.files[0], filename: "AGENTS.md", removed: true }); }, (w) => file(w, "docs/operations/factory-merge.md"),
     (w) => file(w, "docs/operations/post-merge-verify.md"), (w) => file(w, "docs/operations/service-onboarding.md"),
-    (w) => file(w, "docs/runbooks/agent-tooling-notes.md"), (w) => file(w, "docs/operations/cnpg-cluster-inventory.md")],
-  out_of_scope: [(w) => file(w, "docs/a.md", { additions: 401 })],
-  file_mode: [(w) => file(w, "docs/a.md", { mode: "120000" })],
-  binary_file: [(w) => file(w, "docs/a.md", { binary: true })],
+    (w) => file(w, "docs/runbooks/agent-tooling-notes.md"), (w) => file(w, "docs/operations/cnpg-cluster-inventory.md"),
+    (w) => file(w, "docs/operations/note.md"), (w) => file(w, "docs/operations/alert-runbooks.md"), (w) => file(w, "docs/a.md"),
+    (w) => file(w, "docs/architecture/\u017Fecrets-migration-spec.md"), (w) => file(w, "docs/architecture/\u212Aey.md")],
+  out_of_scope: [(w) => file(w, "docs/architecture/a.md", { additions: 401 })],
+  file_mode: [(w) => file(w, "docs/architecture/a.md", { mode: "120000" })],
+  binary_file: [(w) => file(w, "docs/architecture/a.md", { binary: true })],
   files_missing: [(w) => { w.merge.files = []; }],
   changes_requested: [
     (w) => { w.reviews = [review(1, "CHANGES_REQUESTED"), review(2, "COMMENTED"), review(3, "APPROVED", "other")]; },
@@ -140,8 +142,8 @@ test("une demande de changement levée par son auteur ou écartée par un humain
     assert.deepEqual(evaluate({ ...world(), reviews, events }), []);
   }
 });
-test("une note ordinaire de docs/ reste dans le mandat", () => {
-  assert.equal(allowedPath("docs/operations/note.md"), true);
+test("une note d'architecture reste dans le mandat", () => {
+  assert.equal(allowedPath("docs/architecture/note.md"), true);
 });
 test("contrat avec le publieur : le titre d'un refus n'est jamais « pass »", async () => {
   const patches = [];
