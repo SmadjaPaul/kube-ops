@@ -219,3 +219,5 @@ tests/harness/matrix-retirement-plan-test.sh
 tests/harness/polyfin-private-pilot-scope-test.sh
 # PLT-813 : contrat des connaissances (modèle, flux OPML, règles idempotentes).
 tests/harness/connaissances-contract-test.sh
+# PLT-821 : contrat de la fondation SQL-first d'Orilue (sources, projections, droits de lecture, echelle Cilium).
+tests/harness/orilue-sql-first-contract-test.sh

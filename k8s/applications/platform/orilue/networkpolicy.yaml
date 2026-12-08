@@ -1,0 +1,20 @@
+# PLT-821 : sortie limitee au DNS et a PostgreSQL (base analytique et base source), entree fermee :
+# Orilue n'expose rien, le service de lecture arrive avec PLT-822.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: orilue-app, namespace: orilue}
+spec:
+  endpointSelector: {matchLabels: {app.kubernetes.io/name: orilue}}
+  ingress: []
+  egress:
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: kube-system, k8s:k8s-app: kube-dns}
+      toPorts:
+        - ports: [{port: "53", protocol: UDP}, {port: "53", protocol: TCP}]
+          rules:
+            dns:
+              - matchPattern: "*"
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: databases, cnpg.io/cluster: pg-shared-homelab}
+      toPorts:
+        - ports: [{port: "5432", protocol: TCP}]

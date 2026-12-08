@@ -27,7 +27,7 @@ trap 'rm -rf "$tmp"' EXIT
 
 # Les bases applicatives du cluster partage : une par application, une PR par base.
 # Une base ajoutee sans cette ligne ne serait pas prouvee par ce contrat.
-expected_apps=(optio miniflux)
+expected_apps=(optio miniflux orilue)
 
 # ---------------------------------------------------------------------------------------------
 # Analyseur : lit des documents JSON (un objet Kubernetes par ligne), imprime
