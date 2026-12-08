@@ -1,6 +1,7 @@
 import json
 import os
 import socket
+import sqlite3
 import subprocess
 import tempfile
 import unittest
@@ -34,9 +35,17 @@ class TenantContractTest(unittest.TestCase):
         generated = json.loads(mod.GENERATED.read_text())
         values = generated["spec"]["template"]["spec"]["source"]["helm"]["valuesObject"]
         self.assertEqual(managed_config_from(values), EXPECTED_MANAGED_CONFIG)
-        self.assertEqual(values["extraEnv"], [{"name": "HERMES_MANAGED_DIR", "value": "/etc/hermes"}])
+        self.assertEqual(
+            {env["name"]: env["value"] for env in values["extraEnv"]},
+            {"HERMES_MANAGED_DIR": "/etc/hermes"},
+        )
         self.assertEqual(values["extraVolumes"][0]["configMap"]["name"], "hermes-managed-config")
         self.assertEqual(values["extraVolumeMounts"][0]["mountPath"], "/etc/hermes")
+        self.assertEqual(values["persistence"]["mountPath"], "/opt/data/hermes-home")
+        self.assertFalse(values["bootstrap"]["enabled"])
+        self.assertEqual(values["strategy"]["type"], "Recreate")
+        self.assertEqual([container["name"] for container in values["extraInitContainers"]],
+                         ["seed-hermes-defaults", "migrate-hermes-home"])
 
     def test_registry_rejects_bad_ids_and_unexpected_personal_fields(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -76,21 +85,40 @@ class TenantContractTest(unittest.TestCase):
         self.assertFalse(vals["bootstrap"]["overwrite"])
         self.assertEqual(
             {env["name"]: env["value"] for env in vals["extraEnv"]},
-            {"HERMES_HOME": "/opt/data/hermes-home", "HOME": "/opt/data/hermes-home/home",
-             "HERMES_MANAGED_DIR": "/etc/hermes"},
+            {"HERMES_MANAGED_DIR": "/etc/hermes"},
         )
         self.assertEqual(vals["extraVolumes"][0]["name"], "hermes-managed-config")
         self.assertEqual(vals["extraVolumeMounts"], [{
             "name": "hermes-managed-config", "mountPath": "/etc/hermes", "readOnly": True
         }])
-        migration = vals["extraInitContainers"][0]
+        self.assertEqual(vals["persistence"]["mountPath"], "/opt/data/hermes-home")
+        self.assertFalse(vals["bootstrap"]["enabled"])
+        self.assertEqual([container["name"] for container in vals["extraInitContainers"]],
+                         ["seed-hermes-defaults", "migrate-hermes-home"])
+        seed = vals["extraInitContainers"][0]
+        self.assertEqual(seed["volumeMounts"], [
+            {"name":"data", "mountPath":"/opt/data"},
+            {"name":"bootstrap", "mountPath":"/bootstrap", "readOnly":True},
+        ])
+        migration = vals["extraInitContainers"][1]
         self.assertEqual(migration["name"], "migrate-hermes-home")
         self.assertEqual(migration["image"], vals["image"]["repository"] + ":" + vals["image"]["tag"])
-        self.assertEqual(migration["volumeMounts"], [{"name": "data", "mountPath": "/opt/data"}])
-        self.assertIn("refusing existing Hermes home without migration marker", migration["args"][0])
-        self.assertIn("os.rename(stage, dst)", migration["args"][0])
-        self.assertIn("shutil.copytree", migration["args"][0])
-        self.assertIn("ignore_special", migration["args"][0])
+        self.assertEqual(migration["command"], ["python", "/hermes-migration/migrate_home.py"])
+        self.assertEqual(migration["volumeMounts"], [
+            {"name": "data", "mountPath": "/opt/data"},
+            {"name": "hermes-home-migration", "mountPath": "/hermes-migration", "readOnly": True},
+        ])
+        self.assertIn("hermes-home-migration", {volume["name"] for volume in vals["extraVolumes"]})
+        migration_script = mod.MIGRATION_SCRIPT.read_text()
+        self.assertIn("refusing existing Hermes home without migration marker", migration_script)
+        self.assertIn("os.rename(stage, destination)", migration_script)
+        self.assertIn("shutil.copytree", migration_script)
+        self.assertIn("ignore_special", migration_script)
+        self.assertIn("PRAGMA quick_check", migration_script)
+        rendered_values = json.loads(mod.rendered(mod.load_registry()))["spec"]["template"]["spec"]["source"]["helm"]["valuesObject"]
+        migration_config = next(obj for obj in rendered_values["extraObjects"]
+                                if obj["kind"] == "ConfigMap" and obj["metadata"]["name"] == "hermes-home-migration")
+        self.assertEqual(migration_config["data"]["migrate_home.py"], migration_script)
         self.assertIn("entrypoint-dispatch.sh dashboard --host 0.0.0.0 --port 9119 --no-open", vals["args"][0])
         self.assertNotIn("export HERMES_HOME", vals["args"][0])
         self.assertEqual(vals["service"]["ports"][0]["port"], 9119)
@@ -137,24 +165,30 @@ class TenantContractTest(unittest.TestCase):
     def test_home_migration_is_idempotent_and_preserves_source(self):
         doc = json.loads(mod.TEMPLATE.read_text())
         values = doc["spec"]["template"]["spec"]["source"]["helm"]["valuesObject"]
-        migration = values["extraInitContainers"][0]
+        migration = values["extraInitContainers"][1]
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "home").mkdir()
             (root / "config.yaml").write_text("model: user-choice\n")
-            (root / "home" / "sessions.db").write_bytes(b"synthetic-session")
+            db = sqlite3.connect(root / "home" / "sessions.db")
+            db.execute("CREATE TABLE sessions (id TEXT PRIMARY KEY)")
+            db.execute("INSERT INTO sessions VALUES ('synthetic')")
+            db.commit()
+            db.close()
             socket_path = root / "runtime.sock"
             sock = socket.socket(socket.AF_UNIX)
             try:
                 sock.bind(str(socket_path))
-                script = migration["args"][0]
+                script = mod.MIGRATION_SCRIPT.read_text()
                 env = {**os.environ, "HERMES_DATA_DIR": tmp}
                 first = subprocess.run(["python3", "-c", script], env=env, capture_output=True, text=True)
                 self.assertEqual(first.returncode, 0, first.stderr)
                 target = root / "hermes-home"
                 self.assertTrue((root / "config.yaml").is_file())
                 self.assertEqual((target / "config.yaml").read_text(), "model: user-choice\n")
-                self.assertEqual((target / "home" / "sessions.db").read_bytes(), b"synthetic-session")
+                self.assertTrue((target / "home" / "sessions.db").is_file())
+                self.assertTrue((target / "home").is_dir())
+                self.assertEqual(target.stat().st_uid, os.geteuid())
                 self.assertFalse((target / "runtime.sock").exists())
                 self.assertTrue((target / ".hermes-home-migration-complete").is_file())
                 second = subprocess.run(["python3", "-c", script], env=env, capture_output=True, text=True)
@@ -162,6 +196,109 @@ class TenantContractTest(unittest.TestCase):
                 self.assertEqual((target / "config.yaml").read_text(), "model: user-choice\n")
             finally:
                 sock.close()
+
+    def test_seed_defaults_only_fills_missing_files(self):
+        doc = json.loads(mod.TEMPLATE.read_text())
+        seed = doc["spec"]["template"]["spec"]["source"]["helm"]["valuesObject"]["extraInitContainers"][0]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bootstrap = root / "bootstrap"
+            data = root / "data"
+            bootstrap.mkdir()
+            data.mkdir()
+            (bootstrap / "config.yaml").write_text("default: platform\n")
+            (bootstrap / "SOUL.md").write_text("default soul\n")
+            (data / "config.yaml").write_text("model: user-choice\n")
+            # Rewrite the fixed container mount paths for this isolated probe.
+            script = seed["args"][0].replace("/bootstrap", str(bootstrap)).replace("/opt/data", str(data))
+            result = subprocess.run(["python3", "-c", script], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual((data / "config.yaml").read_text(), "model: user-choice\n")
+            self.assertEqual((data / "SOUL.md").read_text(), "default soul\n")
+
+    def run_migration(self, root, migration):
+        return subprocess.run(
+            ["python3", "-c", mod.MIGRATION_SCRIPT.read_text()],
+            env={**os.environ, "HERMES_DATA_DIR": str(root)},
+            capture_output=True, text=True,
+        )
+
+    def test_empty_pvc_seeds_defaults_then_creates_hermes_home(self):
+        doc = json.loads(mod.TEMPLATE.read_text())
+        containers = doc["spec"]["template"]["spec"]["source"]["helm"]["valuesObject"]["extraInitContainers"]
+        seed = containers[0]
+        migration = containers[1]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bootstrap = root / "bootstrap"
+            data = root / "data"
+            bootstrap.mkdir()
+            data.mkdir()
+            (bootstrap / "config.yaml").write_text("default: managed\n")
+            (bootstrap / "SOUL.md").write_text("default soul\n")
+            seed_script = seed["args"][0].replace("/bootstrap", str(bootstrap)).replace("/opt/data", str(data))
+            result = subprocess.run(["python3", "-c", seed_script], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            result = self.run_migration(data, migration)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            home = data / "hermes-home"
+            self.assertTrue((home / "home").is_dir())
+            self.assertEqual((home / "config.yaml").read_text(), "default: managed\n")
+            self.assertEqual((home / "SOUL.md").read_text(), "default soul\n")
+            self.assertTrue((home / ".hermes-home-migration-complete").is_file())
+
+    def test_home_migration_initializes_empty_home_and_recovers_partial_stage(self):
+        doc = json.loads(mod.TEMPLATE.read_text())
+        migration = next(c for c in doc["spec"]["template"]["spec"]["source"]["helm"]["valuesObject"]["extraInitContainers"] if c["name"] == "migrate-hermes-home")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / ".hermes-home-migration" / "partial").parent.mkdir()
+            (root / ".hermes-home-migration" / "partial").write_text("interrupted")
+            result = self.run_migration(root, migration)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            target = root / "hermes-home"
+            self.assertTrue((target / "home").is_dir())
+            self.assertTrue((target / ".hermes-home-migration-complete").is_file())
+            self.assertFalse((root / ".hermes-home-migration").exists())
+
+    def test_home_migration_rejects_corrupt_sqlite_without_touching_source(self):
+        doc = json.loads(mod.TEMPLATE.read_text())
+        migration = next(c for c in doc["spec"]["template"]["spec"]["source"]["helm"]["valuesObject"]["extraInitContainers"] if c["name"] == "migrate-hermes-home")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "home").mkdir()
+            (root / "home" / "sessions.db").write_bytes(b"SQLite format 3\x00corrupt")
+            result = self.run_migration(root, migration)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertTrue((root / "home" / "sessions.db").is_file())
+            self.assertFalse((root / "hermes-home").exists())
+
+    def test_home_migration_preserves_safe_relative_symlink(self):
+        doc = json.loads(mod.TEMPLATE.read_text())
+        migration = next(c for c in doc["spec"]["template"]["spec"]["source"]["helm"]["valuesObject"]["extraInitContainers"] if c["name"] == "migrate-hermes-home")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "home").mkdir()
+            (root / "home" / "target").write_text("kept")
+            (root / "home" / "alias").symlink_to("target")
+            result = self.run_migration(root, migration)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            alias = root / "hermes-home" / "home" / "alias"
+            self.assertTrue(alias.is_symlink())
+            self.assertEqual(alias.read_text(), "kept")
+
+    def test_home_migration_rejects_absolute_or_escaping_symlinks(self):
+        doc = json.loads(mod.TEMPLATE.read_text())
+        migration = next(c for c in doc["spec"]["template"]["spec"]["source"]["helm"]["valuesObject"]["extraInitContainers"] if c["name"] == "migrate-hermes-home")
+        for target in ("/etc/passwd", "../../outside"):
+            with self.subTest(target=target), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                (root / "home").mkdir()
+                (root / "home" / "unsafe").symlink_to(target)
+                result = self.run_migration(root, migration)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertTrue((root / "home" / "unsafe").is_symlink())
+                self.assertFalse((root / "hermes-home").exists())
 
     def test_personal_model_uses_dedicated_gateway_alias_without_payg_fallback(self):
         doc = json.loads(mod.TEMPLATE.read_text())

@@ -90,21 +90,34 @@ the separate Factory. No custom image is built for each member.
   signal-forwarding shell, so Kubernetes takes the non-PID-1 bootstrap path
   instead of starting s6. Kubernetes supervises the dashboard and gateway
   containers; s6 service supervision is unavailable in this mode. The shared
-  PVC uses `fsGroup: 10000` so the non-root bootstrap can initialize
-  `HERMES_HOME`. The Helm chart's PVC mount root itself can remain owned by
-  root even with that group; Hermes v0.23.6's gateway rejects that path as an
-  unsafe control path. The proposed init container copies the existing home
-  into a UID-10000-owned subdirectory on the same PVC, marks the copy complete,
-  and points both dashboard and scheduler at that directory. It never removes
-  the original data. An incomplete or unmarked destination fails closed rather
-  than replacing tenant state. Once Hermes writes to the new home, the retained
-  source copy stops receiving updates; recovery must preserve the newer target
-  state and must never repoint Hermes to the stale source. Keep the existing
+  PVC uses `fsGroup: 10000`; the volume root can remain owned by root, which
+  Hermes v0.23.6 rejects as an unsafe control path. The chart's supported
+  `persistence.mountPath` is set to `/opt/data/hermes-home`, so the chart
+  supplies `HERMES_HOME` and `HOME` directly without duplicate environment
+  names. This matters because the tenant Application uses ServerSideApply.
+
+  Chart bootstrap is disabled for this path. A first, non-root init container
+  copies the chart's default `config.yaml` and `SOUL.md` into the PVC root only
+  when those files do not already exist. The following migration init container
+  copies the old home into the configured subdirectory on the same PVC,
+  creates its `home` directory, checks available space and SQLite files, then
+  atomically renames the stage. It never removes the original data. Relative
+  symlinks confined to the source are preserved; absolute or escaping links
+  fail closed. An interrupted, UID-10000-owned staging directory is removed at
+  that exact bounded path and recopied from the untouched source. Other
+  unmarked destinations fail closed. After Hermes writes to the new home, the
+  retained source stops receiving updates; recovery must preserve the newer
+  target state and never repoint Hermes to the stale source. Keep the existing
   backup and source copy until recovery from the new home is verified.
 
-- The proposed chart change keeps `bootstrap.overwrite=false`. Hermes v0.23.6's native managed
-  scope is mounted read-only at `/etc/hermes` and set through
-  `HERMES_MANAGED_DIR` in both containers. It overlays only the platform-owned
+- These are the declared chart effects. The tenant unittest suite covers empty
+  PVC initialization, source preservation, interrupted-copy recovery, symlink
+  handling and SQLite integrity. A render of the pinned chart produced unique
+  environment names, and a server-side dry run with the Argo field manager
+  accepted the Deployment. Neither check proves the live tenant migration or
+  chat path; those remain runtime gates after merge and Argo reconciliation.
+  The read-only Hermes managed scope remains mounted at `/etc/hermes` and set
+  through `HERMES_MANAGED_DIR` in both containers. It overlays only the platform-owned
   model alias, provider, gateway URL, key environment-variable name, context,
   API mode and empty fallback list. User configuration remains on the PVC and
   is merged at load time, so GitOps can converge these fields without replacing
@@ -137,7 +150,9 @@ the separate Factory. No custom image is built for each member.
   and without `Secure`; the real Authentik callback then reported the PKCE state
   cookie missing. Hubble observed the Cilium gateway request originating from a
   node address. PR #2486 proposes to trust that single observed address in the
-  read-only managed overlay; `bootstrap.overwrite=false` remains enabled.
+  read-only managed overlay remains enabled. The chart bootstrap init is disabled
+  for the configured subdirectory path; defaults are seeded without overwriting
+  existing PVC files before migration.
   Cookie attributes and the synthetic image contract do not prove the deployed
   callback works: a fresh-session Authentik login and chat are still required
   after the PR is merged and reconciled. The proxy address must also be checked

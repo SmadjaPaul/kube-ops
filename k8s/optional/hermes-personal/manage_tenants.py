@@ -13,6 +13,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 REGISTRY = ROOT / "tenants.json"
 TEMPLATE = ROOT / "applicationset.template.json"
+MIGRATION_SCRIPT = ROOT / "migrate_home.py"
 GENERATED = ROOT.parents[1] / "bootstrap" / "argocd-root" / "hermes-personal-tenants-applicationset.yaml"
 AGENTGATEWAY_CONFIG = ROOT.parents[2] / "k8s" / "applications" / "platform" / "agentgateway" / "resources.yaml"
 ID = re.compile(r"^t-[a-z0-9]{4,18}$")
@@ -58,6 +59,12 @@ def rendered(rows):
             "agentgatewaySecretProperty": f"HERMES_PERSONAL_{tenant_suffix}_AGENTGATEWAY_KEY",
         })
     document["spec"]["generators"][0]["list"]["elements"] = elements
+    for resource in document["spec"]["template"]["spec"]["source"]["helm"]["valuesObject"]["extraObjects"]:
+        if resource.get("kind") == "ConfigMap" and resource.get("metadata", {}).get("name") == "hermes-home-migration":
+            resource["data"]["migrate_home.py"] = MIGRATION_SCRIPT.read_text()
+            break
+    else:
+        raise ValueError("Missing hermes-home-migration ConfigMap in ApplicationSet template")
     return json.dumps(document, ensure_ascii=False, indent=2) + "\n"
 
 
