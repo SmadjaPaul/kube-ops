@@ -1,0 +1,11 @@
+// Read-only candidate projection, not permission to redistribute.
+*[_type == "project" && status == "published" && !(_id in path("drafts.**"))] | order(year desc, title asc)[0...100] {
+  _id, _rev, title, "slug": slug.current, year, context, role, summary,
+  "client": client->select(publicListing == true => displayName, null),
+  "cover": coverAsset->select(
+    status == "curated" && communicationRights == "authorized" &&
+    "web" in usageChannels && (!defined(copyright.expiresAt) || dateTime(copyright.expiresAt) > dateTime(now())) =>
+    {"id": _id, alt, "url": file.asset->url, "license": copyright.license},
+    null
+  )
+}
