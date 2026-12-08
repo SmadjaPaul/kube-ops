@@ -78,10 +78,11 @@ export async function gate({ repo, appId, pem, env, tmp, max = 3, fetchImpl = fe
   const revision = env.FACTORY_REVIEW_REVISION || "";
   const output = (head, reason) => ({ title: `${ATTEMPT_CHECK}: ${reason}`, summary: `head ${head}: ${reason}` });
   const done = [];
-  // Lu sur la branche par défaut (jamais sur une PR). Illisible : aucune relecture demandée.
+  // Lu sur la branche par défaut (jamais sur une PR). Illisible : aucune tête déjà jugée n'est relue.
   const rechecks = await api(`/repos/${repo}/contents/${RECHECKS}`, token)
     .then((file) => JSON.parse(Buffer.from(file.content, "base64").toString("utf8")))
-    .then((list) => list.filter((entry) => entry?.reason && entry.evidence)).catch(() => []);
+    .then((list) => list.filter((entry) => entry?.reason && entry.evidence)).catch(() => null);
+  if (!rechecks) console.error(JSON.stringify({ reason: "rechecks_unreadable" }));
   const skipped = (pull, reason, detail) => done.push({ pr: pull.number, head: pull.head.sha, conclusion: null, reason, ...detail });
   // Code court seulement : jamais le message brut d'une commande ni le corps d'une réponse.
   const errorCode = (error) => [error.cause?.code, error.message].find((value) => /^\w{1,60}$/.test(value ?? "")) ?? error.name;
@@ -134,10 +135,10 @@ export async function gate({ repo, appId, pem, env, tmp, max = 3, fetchImpl = fe
     const head = pull.head.sha;
     // Une PR en erreur n'arrête pas le passage.
     try {
-      const asked = rechecks.filter((entry) => entry.pr === pull.number && entry.head === head).length;
+      const asked = (rechecks ?? []).filter((entry) => entry.pr === pull.number && entry.head === head).length;
       const key = asked ? `${revision}#${asked}` : revision;
       const verdicts = (await checkRuns(head, GATE_CHECK)).filter((check) => check.status === "completed");
-      if (verdicts.length >= MAX_VERDICTS ||
+      if (verdicts.length >= MAX_VERDICTS || (!rechecks && verdicts.length) ||
           verdicts.some((check) => check.conclusion !== "failure" || (check.external_id || "") === key)) continue;
       if (!(await ciAdmits(pull))) continue;
       const marks = await checkRuns(head, ATTEMPT_CHECK);
