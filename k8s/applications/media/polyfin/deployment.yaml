@@ -16,6 +16,9 @@ spec:
     metadata:
       labels:
         app.kubernetes.io/name: polyfin
+      annotations:
+        # PLT-264 : cache reconstructible hors Velero.
+        backup.velero.io/backup-volumes-excludes: cache
     spec:
       automountServiceAccountToken: false
       # Scoped split-DNS fix: the configured AIOStreams manifest uses this
@@ -100,6 +103,8 @@ spec:
           volumeMounts:
             - name: data
               mountPath: /data
+            - name: cache
+              mountPath: /data/cache
             - name: tmp
               mountPath: /tmp
             # Curated public radios only. Not registered as an IPTV source yet.
@@ -110,6 +115,9 @@ spec:
         - name: data
           persistentVolumeClaim:
             claimName: polyfin-data
+        - name: cache
+          persistentVolumeClaim:
+            claimName: polyfin-cache
         - name: tmp
           emptyDir:
             sizeLimit: 1Gi
