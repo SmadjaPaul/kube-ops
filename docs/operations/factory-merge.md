@@ -1,7 +1,7 @@
 # Mergeur déterministe des PR factory (PLT-694)
 
 État : **`enabled`, `docs/architecture/` seul** (décision de Paul, homelab-infra D-2026-12-08-05), code épinglé sur `7b2ecfb7` (#2556).
-Preuves 1 à 4 et 6 (kube-ops#2546) : PASS ; preuve 5 (revert) : PASS par simulation isolée, NOT_PROVEN en réel (PLT-694).
+Preuves 1 à 4 et 6 (kube-ops#2546) : PASS ; preuve 5 (revert) : NOT_PROVEN ; revert manuel d'un document et script de revert répétés en simulation, STATIC (PLT-694).
 
 `scripts/optio/factory-merge.mjs` et `factory-merge-decide.mjs`, `factory-merge-git.mjs`, CronJob `factory-merge` (`factory-review-control`), App `smadja-factory-merger`
 (6107916), Secret `factory-merge-app`. `pi-merge.sh` reste désactivé : ne pas le réactiver.
@@ -151,12 +151,12 @@ pour un document). Procédure, dans un worktree neuf depuis `origin/main` :
 ```bash
 C=<commit du mergeur sur main>   # squash, un seul parent
 git revert --no-edit "$C"
-git diff "$C^" HEAD -- $(git diff --name-only "$C^" "$C")   # attendu : vide
+git diff "$C^" HEAD -- $(git diff --no-renames --name-only "$C^" "$C")   # attendu : vide
 npm run check:documentation && node scripts/check-documentation-integrity.mjs --changed-from origin/main
 ```
 
 Puis une PR ordinaire. Un conflit, ou un diff non vide : `main` a changé ces fichiers depuis ; corriger à la main.
-Le mergeur refuse la PR d'un agent local (`not_factory_author`, `not_factory_branch`) : elle suit « Qui merge quoi »
+Le mergeur ne merge jamais la PR d'un agent local (elle est écartée avant évaluation) : elle suit « Qui merge quoi »
 (agent admin du Mac après revue indépendante et checks verts, ou Paul). Un revert ouvert par un worker Optio (branche
 `optio/`) est une PR factory comme une autre : le mergeur peut le merger si toutes ses conditions sont réunies. Si la
 cause est le mergeur lui-même, poser d'abord `suspend: true`.
