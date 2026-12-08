@@ -1,6 +1,6 @@
 // PLT-694 : décision pure du mergeur factory (primitives de pi-merge.sh), sans réseau et sans modèle.
 // Entrée : un instantané lu par factory-merge.mjs. Sortie : les raisons de refus ; liste vide = mergeable.
-// Les fichiers jugés sont ceux du résultat réel du merge, compare(SHA de main...commit de test), jamais de
+// Les fichiers jugés sont ceux du résultat réel du merge (factory-merge-git.mjs, SHA de main épinglé), jamais de
 // pulls/N/files (suit la base courante) ni du seul diff de la branche (une seule base de merge montrée).
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -14,8 +14,6 @@ export const POLICY = {
   // Plancher : exigé même si un ruleset est affaibli. Les règles peuvent en ajouter, jamais en retirer.
   checks: { "factory-review": 6102460, "docs-required": 15368, "pr-scope-check": 15368, "v1-contract": 15368, "workflow-integrity": 15368 },
 };
-// GitHub rend 300 fichiers au plus sur compare : à cette taille, la liste ne prouve plus rien.
-const COMPARE_FILE_LIMIT = 300;
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const SCOPE = path.join(ROOT, "scripts/optio/pr-scope-check.sh");
 const same = (a, b) => String(a).toLowerCase() === String(b).toLowerCase();
@@ -40,8 +38,7 @@ export function allowedPath(file) {
 function inScope(files) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "factory-merge-"));
   try {
-    const list = files.flatMap((f) => [{ path: f.filename, additions: f.additions, deletions: f.deletions },
-      ...(f.previous_filename ? [{ path: f.previous_filename, additions: 0, deletions: 0 }] : [])]);
+    const list = files.map((f) => ({ path: f.filename, additions: f.additions, deletions: f.deletions }));
     fs.writeFileSync(path.join(dir, "files.json"), JSON.stringify(list));
     return spawnSync("bash", [SCOPE, "--files", path.join(dir, "files.json")], { stdio: "ignore" }).status === 0;
   } finally {
@@ -88,21 +85,17 @@ function changesRequested(reviews, events) {
   return [...last.values()].includes("CHANGES_REQUESTED");
 }
 
-// Historique de la branche (linéaire exigé) et commit de test de GitHub (parents : main jugé et tête, rien d'autre).
-function mergeResult({ pull, main, compare, merge }) {
+// Branche linéaire exigée : un commit de merge fabriqué cache à la revue ce que le merge annulera dans main.
+function history({ compare }) {
   const reasons = [];
   const commits = compare.commits ?? [];
   if (!commits.length || commits.length !== compare.total_commits) reasons.push("commits_unreadable");
   if (commits.some((c) => c.parents?.length !== 1)) reasons.push("merge_commit_in_branch");
-  const parents = merge?.parents?.map((p) => p.sha) ?? [];
-  if (parents.length !== 2 || !parents.includes(main) || !parents.includes(pull.head?.sha) || merge.compare?.status !== "ahead") {
-    reasons.push("merge_result_unproven");
-  }
   return reasons;
 }
 
 export function evaluate(snapshot) {
-  const { pull, main, compare, merge, tree, reviews, events, others, checks, rules, rulesets } = snapshot;
+  const { pull, main, compare, merge, reviews, events, others, checks, rules, rulesets } = snapshot;
   const { reasons, required } = protections(rules, rulesets);
   const no = (code) => reasons.push(code);
   if (pull.state !== "open" || pull.merged !== false) no("not_open");
@@ -118,14 +111,13 @@ export function evaluate(snapshot) {
   if (strict && compare.behind_by !== 0) no("base_behind");
 
   if (!/^[0-9a-f]{40}$/.test(main ?? "") || !["ahead", "diverged"].includes(compare.status)) no("compare_unexpected");
-  reasons.push(...mergeResult(snapshot));
-  const files = merge?.compare?.files ?? [];
+  reasons.push(...history(snapshot));
+  if (!merge) no("merge_conflict");
+  const files = merge?.files ?? [];
   if (!files.length) no("files_missing");
-  if (files.length >= COMPARE_FILE_LIMIT) no("compare_truncated");
-  if (files.some((f) => !allowedPath(f.filename) || (f.previous_filename && !allowedPath(f.previous_filename)))) no("path_outside_mandate");
-  if (files.some((f) => typeof f.patch !== "string")) no("patch_missing");
-  const modes = new Map((tree.truncated === false ? tree.tree : []).map((e) => [e.path, `${e.type} ${e.mode}`]));
-  if (files.some((f) => f.status !== "removed" && modes.get(f.filename) !== "blob 100644")) no("file_mode");
+  if (files.some((f) => !allowedPath(f.filename))) no("path_outside_mandate");
+  if (files.some((f) => f.binary !== false)) no("binary_file");
+  if (files.some((f) => !f.removed && f.mode !== "100644")) no("file_mode");
   if (files.length && !inScope(files)) no("out_of_scope");
 
   if (changesRequested(reviews, events)) no("changes_requested");

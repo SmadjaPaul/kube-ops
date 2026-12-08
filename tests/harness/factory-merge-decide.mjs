@@ -1,7 +1,12 @@
 // PLT-694 : preuves négatives de la décision du mergeur, hors réseau (instantanés construits à la main).
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { test } from "node:test";
 import { allowedPath, evaluate, POLICY } from "../../scripts/optio/factory-merge-decide.mjs";
+import { mergeTree } from "../../scripts/optio/factory-merge-git.mjs";
 import { publish } from "../../scripts/optio/factory-review-publish.mjs";
 
 const HEAD = "a".repeat(40);
@@ -13,16 +18,14 @@ const check = (name, app, extra = {}) => ({ id: 10, name, head_sha: HEAD, app: {
 // Un monde mergeable ; chaque cas en casse une seule chose.
 function world() {
   const required = Object.entries(POLICY.checks).map(([context, id]) => ({ context, integration_id: id }));
-  const files = [{ filename: "docs/operations/note.md", status: "modified", additions: 2, deletions: 1, patch: "@@" }];
+  const files = [{ filename: "docs/operations/note.md", removed: false, mode: "100644", binary: false, additions: 2, deletions: 1 }];
   return {
     pull: { number: 7, state: "open", merged: false, draft: false, title: "docs: note", body: null,
       mergeable: true, mergeable_state: "blocked", user: { ...POLICY.worker }, head: { sha: HEAD, ref: "optio/task-1", repo: { full_name: REPO } },
       base: { ref: "main", repo: { full_name: REPO } } },
     main: MAIN,
     compare: { status: "diverged", behind_by: 3, total_commits: 1, commits: [{ sha: HEAD, parents: [{ sha: MAIN }] }] },
-    // Résultat réel du merge (commit de test de GitHub), seule liste de fichiers jugée.
-    merge: { parents: [{ sha: MAIN }, { sha: HEAD }], compare: { status: "ahead", files } },
-    tree: { truncated: false, tree: [{ path: "docs/operations/note.md", type: "blob", mode: "100644" }] },
+    merge: { files }, // résultat réel du merge (git merge-tree), seule liste de fichiers jugée
     reviews: [], events: [], others: [],
     checks: required.map((c) => check(c.context, c.integration_id)),
     rules: [{ type: "update", ruleset_id: 3 }, { type: "pull_request", ruleset_id: 1 }, { type: "non_fast_forward", ruleset_id: 2 },
@@ -33,10 +36,7 @@ function world() {
 
 const review = (id, state, login = "someone") => ({ id, state, user: { login } });
 const dismissed = (id, state, type) => ({ event: "review_dismissed", actor: type && { type }, dismissed_review: { review_id: id, state } });
-const file = (w, filename, extra = {}) => {
-  w.merge.compare.files[0] = { ...w.merge.compare.files[0], filename, ...extra };
-  w.tree.tree[0].path = filename;
-};
+const file = (w, filename, extra = {}) => { w.merge.files[0] = { ...w.merge.files[0], filename, ...extra }; };
 const verdict = (w) => w.checks.find((c) => c.name === "factory-review");
 const required = (w, name) => w.checks.find((c) => c.name === name);
 
@@ -52,8 +52,7 @@ const refused = {
   // Un commit de merge fabriqué donne plusieurs bases : le diff d'une seule base cache ce qui sera annulé.
   merge_commit_in_branch: [(w) => { w.compare.commits[0].parents.push({ sha: "d".repeat(40) }); }, (w) => { delete w.compare.commits[0].parents; }],
   commits_unreadable: [(w) => { w.compare.total_commits = 2; }, (w) => { w.compare.commits = []; w.compare.total_commits = 0; }],
-  merge_result_unproven: [(w) => { w.merge = null; }, (w) => { w.merge.parents[0].sha = "d".repeat(40); }, (w) => { w.merge.parents[1].sha = MAIN; },
-    (w) => { w.merge.parents.push({ sha: "d".repeat(40) }); }, (w) => { w.merge.compare.status = "diverged"; }],
+  merge_conflict: [(w) => { w.merge = null; }],
   base_changed: [(w) => { w.events = [{ event: "base_ref_changed" }]; }, (w) => { w.events = [{ event: "automatic_base_change_succeeded" }]; }],
   changes_requested_elsewhere: [(w) => { w.others = [{ reviews: [review(1, "CHANGES_REQUESTED")], events: [] }]; }],
   not_factory_author: [(w) => { w.pull.user = { login: POLICY.worker.login, id: 1 }; }],
@@ -63,15 +62,14 @@ const refused = {
   not_mergeable: [(w) => { w.pull.mergeable = null; }, (w) => { w.pull.mergeable_state = "dirty"; }, (w) => { w.pull.mergeable_state = "behind"; }],
   base_behind: [(w) => { w.rules[3].parameters.strict_required_status_checks_policy = true; }],
   compare_unexpected: [(w) => { w.compare.status = "identical"; }, (w) => { w.main = undefined; }],
-  compare_truncated: [(w) => { w.merge.compare.files = Array(300).fill(w.merge.compare.files[0]); }],
   path_outside_mandate: [(w) => file(w, "k8s/applications/x/deployment.yaml"), (w) => file(w, "docs/operations/optio-review.md"),
-    (w) => file(w, "docs/a.md", { previous_filename: "AGENTS.md" }), (w) => file(w, "docs/operations/factory-merge.md"),
+    (w) => { w.merge.files.push({ ...w.merge.files[0], filename: "AGENTS.md", removed: true }); }, (w) => file(w, "docs/operations/factory-merge.md"),
     (w) => file(w, "docs/operations/post-merge-verify.md"), (w) => file(w, "docs/operations/service-onboarding.md"),
     (w) => file(w, "docs/runbooks/agent-tooling-notes.md"), (w) => file(w, "docs/operations/cnpg-cluster-inventory.md")],
   out_of_scope: [(w) => file(w, "docs/a.md", { additions: 401 })],
-  file_mode: [(w) => { w.tree.tree[0].mode = "120000"; }, (w) => { w.tree.truncated = true; }],
-  patch_missing: [(w) => { delete w.merge.compare.files[0].patch; }],
-  files_missing: [(w) => { w.merge.compare.files = []; }],
+  file_mode: [(w) => file(w, "docs/a.md", { mode: "120000" })],
+  binary_file: [(w) => file(w, "docs/a.md", { binary: true })],
+  files_missing: [(w) => { w.merge.files = []; }],
   changes_requested: [
     (w) => { w.reviews = [review(1, "CHANGES_REQUESTED"), review(2, "COMMENTED"), review(3, "APPROVED", "other")]; },
     (w) => { w.reviews = [review(1, "DISMISSED")]; w.events = [dismissed(1, "changes_requested", "Bot")]; },
@@ -127,4 +125,46 @@ test("contrat avec le publieur : le titre d'un refus n'est jamais « pass »", a
   };
   await publish({ repo: REPO, pr: 7, head: HEAD, appId: 6102460, token: "test-token", fetchImpl, record: null });
   assert.match(patches[0].output.title, /^factory-review: (?!pass$)/);
+});
+
+// Dépôts réels : ce que le pod calcule. `change` écrit sur la branche, `moved` sur main après la séparation.
+function repository(t, { change, moved }) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "merge-git-test-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const git = (...args) => execFileSync("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { encoding: "utf8" }).trim();
+  const write = (name, text) => { fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true }); fs.writeFileSync(path.join(dir, name), text); };
+  const commit = (apply) => { apply({ git, write }); git("add", "-A"); git("commit", "-qm", "c"); return git("rev-parse", "HEAD"); };
+  git("init", "-q", "-b", "main");
+  const base = commit(() => write("docs/a.md", "1\n2\n3\n4\n5\n6\n7\n8\n"));
+  git("switch", "-qc", "pr");
+  const head = commit(change);
+  git("switch", "-q", "main");
+  return { dir, remote: dir, head, main: moved ? commit(moved) : base };
+}
+const edit = ({ write }) => write("docs/a.md", "1\n2\n3\n4\n5\n6\n7\nPR\n");
+
+test("renommage sur main : l'édition suit le fichier hors mandat et la PR est refusée", (t) => {
+  const repo = repository(t, { change: edit, moved: ({ git, write }) => { write("docs/runbooks/.keep", ""); git("mv", "docs/a.md", "docs/runbooks/a.md"); } });
+  const merge = mergeTree(repo);
+  assert.deepEqual(merge.files.map((f) => [f.filename, f.mode]), [["docs/runbooks/a.md", "100644"]]);
+  assert.ok(evaluate({ ...world(), merge }).includes("path_outside_mandate"));
+});
+test("conflit : aucun résultat ; binaire signalé", (t) => {
+  assert.equal(mergeTree(repository(t, { change: edit, moved: ({ write }) => write("docs/a.md", "main\n") })), null);
+  const odd = mergeTree(repository(t, { change: ({ write }) => { write("docs/b.md", "\0"); write("docs/c.md", "c\n"); } }));
+  assert.deepEqual(odd.files.map((f) => [f.filename, f.binary, f.additions]), [["docs/b.md", true, 0], ["docs/c.md", false, 1]]);
+});
+test("ni pilote de merge, ni textconv, ni hook : aucune configuration extérieure n'est lue", (t) => {
+  const repo = repository(t, { change: ({ git, write }) => { edit({ git, write }); write(".gitattributes", "*.md merge=evil diff=evil\n"); },
+    moved: ({ write }) => write("docs/a.md", "main\n2\n3\n4\n5\n6\n7\n8\n") });
+  const marker = path.join(repo.dir, "executed");
+  const hostile = path.join(repo.dir, "hostile");
+  fs.mkdirSync(hostile);
+  fs.writeFileSync(path.join(hostile, "reference-transaction"), `#!/bin/sh\ntouch ${marker}\n`, { mode: 0o755 });
+  fs.writeFileSync(path.join(hostile, ".gitconfig"), `[core]\n\thooksPath = ${hostile}\n[merge "evil"]\n\tdriver = touch ${marker}\n[diff "evil"]\n\ttextconv = touch ${marker}\n\tcommand = touch ${marker}\n`);
+  const home = process.env.HOME;
+  process.env.HOME = hostile;
+  t.after(() => { process.env.HOME = home; });
+  assert.deepEqual(mergeTree(repo).files.map((f) => f.filename), [".gitattributes", "docs/a.md"]);
+  assert.equal(fs.existsSync(marker), false);
 });

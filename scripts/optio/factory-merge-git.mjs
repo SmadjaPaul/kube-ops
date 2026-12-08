@@ -1,0 +1,49 @@
+// PLT-694 : résultat réel du merge, calculé dans le pod (git >= 2.38) au lieu du commit de test de GitHub, périmé
+// dès que main avance. Dépôt nu neuf, sans gabarit ni hook, lecture anonyme (aucun jeton donné à git), aucune
+// configuration système ou utilisateur : sans elle, un .gitattributes de la PR ne peut nommer aucun programme.
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+const SHA = /^[0-9a-f]{40}$/;
+
+// null = conflit. Sinon les fichiers que le merge change dans main. `--no-renames` : un renommage apparaît comme
+// suppression et ajout, donc les deux chemins sont jugés.
+export function mergeTree({ remote, main, head }) {
+  if (!SHA.test(main) || !SHA.test(head)) throw new Error("head_unreadable");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "factory-merge-git-"));
+  const env = { PATH: process.env.PATH, HOME: dir, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null",
+    GIT_ATTR_NOSYSTEM: "1", GIT_TERMINAL_PROMPT: "0" };
+  const git = (...args) => spawnSync("git", ["--git-dir", path.join(dir, "repo"), "-c", "core.hooksPath=/dev/null", ...args],
+    { env, encoding: "utf8", timeout: 60_000, maxBuffer: 16 * 1024 * 1024 });
+  const read = (result) => {
+    if (result.status !== 0) throw new Error("git_failed");
+    return result.stdout;
+  };
+  try {
+    read(git("init", "-q", "--bare", "--template="));
+    read(git("fetch", "-q", "--no-tags", "--no-recurse-submodules", remote, main, head));
+    const merged = git("merge-tree", "--write-tree", "--no-messages", main, head);
+    if (merged.status === 1) return null;
+    const tree = read(merged).split("\n")[0];
+    const diff = (format) => read(git("diff-tree", "-r", "-z", "--no-renames", "--no-ext-diff", "--no-textconv", format, main, tree))
+      .split("\0").filter(Boolean);
+    const sizes = new Map(diff("--numstat").map((line) => {
+      const [additions, deletions, ...name] = line.split("\t");
+      return [name.join("\t"), { additions, deletions }];
+    }));
+    const raw = diff("--raw"); // paires « :ancien nouveau oid oid statut », chemin
+    const files = [];
+    for (let i = 0; i < raw.length; i += 2) {
+      const [, mode, , , status] = raw[i].split(" ");
+      const filename = raw[i + 1];
+      const { additions, deletions } = sizes.get(filename);
+      files.push({ filename, removed: status === "D", mode, binary: additions === "-",
+        additions: Number(additions) || 0, deletions: Number(deletions) || 0 });
+    }
+    return { files };
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
