@@ -48,6 +48,8 @@ grep -Fq 'Activation par Git' "$repo/docs/operations/miniflux-oidc-prd-151.md"
 grep -Fq '/application/o/miniflux/' "$repo/docs/operations/miniflux-oidc-prd-151.md"
 grep -Fq 'OAUTH2_REDIRECT_URL, value: "https://rss.smadja.dev/oauth2/oidc/callback"' "$repo/k8s/applications/catalog/miniflux/deployment.yaml"
 grep -Fq 'application/o/miniflux/' "$repo/k8s/applications/catalog/miniflux/deployment.yaml"
+# PRD-51 : le scope `groups` doit etre demande, sinon la claim n'arrive pas et personne n'est admin.
+grep -Fq 'OAUTH2_ADDITIONAL_SCOPES, value: "groups"' "$repo/k8s/applications/catalog/miniflux/deployment.yaml"
 # PRD-151c : le Secret miniflux-oidc n'est pas optionnel dans le Deployment Miniflux (Reloader
 # ignore la creation d'un Secret ; le pod doit attendre le Secret, pas demarrer sans lui).
 grep -Fq 'name: miniflux-oidc, key: OAUTH2_CLIENT_ID }' "$repo/k8s/applications/catalog/miniflux/deployment.yaml"
