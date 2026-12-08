@@ -179,12 +179,14 @@ restore_fixture PartiallyFailed 2
 run verify-restore-partiel 1 "VELERO_DRILL_RESTORE_PHASE=PartiallyFailed" verify --restore "$RESTORE"
 run verify-nom-hors-forme 2 "" verify --restore "vikunja-restore"
 
-# ---- drill Authentik : contrat lecture seule des drills CNPG (PLT-202)
-if bash scripts/restore-drill-readonly-contract.sh k8s/optional/authentik-restore-drill >"$tmp/contract.out" 2>&1; then
-  ok "authentik-restore-drill respecte le contrat lecture seule"
-else
-  ko "authentik-restore-drill : $(tr '\n' ' ' <"$tmp/contract.out")"
-fi
+# ---- drills CNPG : contrat lecture seule (PLT-202)
+for drill in authentik-restore-drill cnpg-restore-drill; do
+  if bash scripts/restore-drill-readonly-contract.sh "k8s/optional/$drill" >"$tmp/contract.out" 2>&1; then
+    ok "$drill respecte le contrat lecture seule"
+  else
+    ko "$drill : $(tr '\n' ' ' <"$tmp/contract.out")"
+  fi
+done
 
 # ---- lecture seule stricte
 if grep -vE '^RO (--cluster [a-z0-9-]+ )?get ' "$tmp/ro.log" | grep -q .; then
