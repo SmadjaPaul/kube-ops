@@ -51,7 +51,7 @@ check_glance_config() {
 }
 
 # ------------------------------------------------------------------ 1. portail Glance
-for f in configmap.yaml deployment.yaml service-route.yaml networkpolicy.yaml; do
+for f in namespace.yaml configmap.yaml app.yaml; do
   [[ -f $app_dir/$f ]] || fail "le manifeste Glance est absent ($app_dir/$f)"
 done
 
@@ -63,23 +63,25 @@ check_glance_config "$tmp/glance.yml" ||
   fail "la configuration Glance n'est pas conforme au portail non sensible"
 
 # La configuration est montee en lecture seule depuis le ConfigMap.
+# app.yaml porte le Deployment, la Service, la HTTPRoute et la CiliumNetworkPolicy :
+# chaque controle lit le document concerne (kind), jamais le reste du fichier.
 check "le Deployment Glance ne monte pas le ConfigMap glance-config" \
-  '[.spec.template.spec.volumes[] | select(.configMap.name == "glance-config")] | length == 1' "$app_dir/deployment.yaml"
+  '[select(.kind == "Deployment").spec.template.spec.volumes[] | select(.configMap.name == "glance-config")] | length == 1' \
+  "$app_dir/app.yaml"
 check "la configuration Glance n'est pas montee en lecture seule sur /app/config" \
-  '[.spec.template.spec.containers[].volumeMounts[] | select(.name == "config") | select(.readOnly == true and .mountPath == "/app/config")] | length == 1' \
-  "$app_dir/deployment.yaml"
+  '[select(.kind == "Deployment").spec.template.spec.containers[].volumeMounts[] | select(.name == "config") | select(.readOnly == true and .mountPath == "/app/config")] | length == 1' \
+  "$app_dir/app.yaml"
 
 # La route est interne (LAN) : le portail n'est pas expose sur la gateway external.
-# service-route.yaml porte le Service puis la HTTPRoute : seul le document HTTPRoute est lu.
 check "la route Glance est sur la gateway internal" \
-  '([select(.kind == "HTTPRoute")] | length == 1) and ([.spec.parentRefs[] | select(.name == "internal")] | length == 1)' "$app_dir/service-route.yaml"
+  '([select(.kind == "HTTPRoute")] | length == 1) and ([.spec.parentRefs[] | select(.name == "internal")] | length == 1)' "$app_dir/app.yaml"
 check "la route Glance n'est pas sur la gateway external" \
-  '([select(.kind == "HTTPRoute")] | length == 1) and ([.spec.parentRefs[] | select(.name == "external")] | length == 0)' "$app_dir/service-route.yaml"
+  '([select(.kind == "HTTPRoute")] | length == 1) and ([.spec.parentRefs[] | select(.name == "external")] | length == 0)' "$app_dir/app.yaml"
 
 # La politique Cilium denies par defaut (ingress et egress declares).
 check "la CiliumNetworkPolicy Glance ne declare pas ingress et egress" \
-  '.kind == "CiliumNetworkPolicy" and (.spec.ingress | length) > 0 and (.spec.egress | length) > 0' \
-  "$app_dir/networkpolicy.yaml"
+  'select(.kind == "CiliumNetworkPolicy") | (.spec.ingress | length) > 0 and (.spec.egress | length) > 0' \
+  "$app_dir/app.yaml"
 
 # ------------------------------------------------------------------ 2. selection BI
 [[ -f $qualification ]] || fail "le releve de qualification BI est absent ($qualification)"

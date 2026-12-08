@@ -4,6 +4,4 @@ kind: Kustomization
 resources:
 - namespace.yaml
 - configmap.yaml
-- deployment.yaml
-- service-route.yaml
-- networkpolicy.yaml
+- app.yaml

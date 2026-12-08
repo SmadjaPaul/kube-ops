@@ -17,8 +17,10 @@ fresh() { # depot de travail minimal : racine Argo + domaine tools
   cp -R "$repo_root/k8s/clusters/oracle-a1/argocd-root" "$tmp/w/k8s/clusters/oracle-a1/argocd-root"
   cp "$repo_root/k8s/clusters/oracle-a1/capacity.yaml" "$tmp/w/k8s/clusters/oracle-a1/capacity.yaml"
   cp -R "$repo_root/k8s/applications/tools" "$tmp/w/k8s/applications/tools"
-  # le domaine reel porte aussi l'app pilote OKE (whoami) : les cas ci-dessous partent de it-tools seul
-  rm -rf "$tmp/w/k8s/applications/tools/whoami"
+  # le domaine reel porte aussi d'autres apps (l'app pilote OKE whoami, Glance, ...) :
+  # leurs descripteurs seraient lus par le controle et l'equivalence de rendu du domaine
+  # echouerait. Les cas ci-dessous partent de it-tools seul.
+  find "$tmp/w/k8s/applications/tools" -mindepth 1 -maxdepth 1 -type d ! -name it-tools -exec rm -rf {} +
   printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\n\nresources:\n- it-tools\n' >"$tmp/w/k8s/applications/tools/kustomization.yaml"
 }
 
