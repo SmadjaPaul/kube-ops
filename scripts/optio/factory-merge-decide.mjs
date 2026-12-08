@@ -1,6 +1,7 @@
 // PLT-694 : décision pure du mergeur factory (primitives de pi-merge.sh), sans réseau et sans modèle.
 // Entrée : un instantané lu par factory-merge.mjs. Sortie : les raisons de refus ; liste vide = mergeable.
-// Les fichiers viennent de compare(SHA de main épinglé...tête), jamais de pulls/N/files qui suit la base courante.
+// Les fichiers jugés sont ceux du résultat réel du merge, compare(SHA de main...commit de test), jamais de
+// pulls/N/files (suit la base courante) ni du seul diff de la branche (une seule base de merge montrée).
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -87,7 +88,21 @@ function changesRequested(reviews, events) {
   return [...last.values()].includes("CHANGES_REQUESTED");
 }
 
-export function evaluate({ pull, main, compare, tree, reviews, events, checks, rules, rulesets }) {
+// Historique de la branche (linéaire exigé) et commit de test de GitHub (parents : main jugé et tête, rien d'autre).
+function mergeResult({ pull, main, compare, merge }) {
+  const reasons = [];
+  const commits = compare.commits ?? [];
+  if (!commits.length || commits.length !== compare.total_commits) reasons.push("commits_unreadable");
+  if (commits.some((c) => c.parents?.length !== 1)) reasons.push("merge_commit_in_branch");
+  const parents = merge?.parents?.map((p) => p.sha) ?? [];
+  if (parents.length !== 2 || !parents.includes(main) || !parents.includes(pull.head?.sha) || merge.compare?.status !== "ahead") {
+    reasons.push("merge_result_unproven");
+  }
+  return reasons;
+}
+
+export function evaluate(snapshot) {
+  const { pull, main, compare, merge, tree, reviews, events, others, checks, rules, rulesets } = snapshot;
   const { reasons, required } = protections(rules, rulesets);
   const no = (code) => reasons.push(code);
   if (pull.state !== "open" || pull.merged !== false) no("not_open");
@@ -103,7 +118,8 @@ export function evaluate({ pull, main, compare, tree, reviews, events, checks, r
   if (strict && compare.behind_by !== 0) no("base_behind");
 
   if (!/^[0-9a-f]{40}$/.test(main ?? "") || !["ahead", "diverged"].includes(compare.status)) no("compare_unexpected");
-  const files = compare.files ?? [];
+  reasons.push(...mergeResult(snapshot));
+  const files = merge?.compare?.files ?? [];
   if (!files.length) no("files_missing");
   if (files.length >= COMPARE_FILE_LIMIT) no("compare_truncated");
   if (files.some((f) => !allowedPath(f.filename) || (f.previous_filename && !allowedPath(f.previous_filename)))) no("path_outside_mandate");
@@ -113,6 +129,10 @@ export function evaluate({ pull, main, compare, tree, reviews, events, checks, r
   if (files.length && !inScope(files)) no("out_of_scope");
 
   if (changesRequested(reviews, events)) no("changes_requested");
+  // Fermer la PR refusée et rouvrir la même tête ne lève pas la demande.
+  if (!others || others.some((o) => changesRequested(o.reviews, o.events))) no("changes_requested_elsewhere");
+  // Base changée : les checks exigés ont pu tourner contre une autre base que main.
+  if (events.some((e) => ["base_ref_changed", "automatic_base_change_succeeded"].includes(e.event))) no("base_changed");
 
   // Dernière exécution par (App, nom, suite) sur la tête : une relance dans sa suite remplace, une autre suite
   // (autre PR sur le même SHA, autre déclenchement) ne masque jamais un échec.
