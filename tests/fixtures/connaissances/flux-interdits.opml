@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- PLT-813 : flux que le refus de capture doit bloquer (données fictives). -->
+<opml version="1.0">
+  <body>
+    <outline text="regarder">
+      <outline type="rss" text="IP privée" xmlUrl="https://10.0.0.7/flux.xml"/>
+      <outline type="rss" text="Jeton dans l'URL" xmlUrl="https://news.invalid/article?token=secret-fictif"/>
+    </outline>
+  </body>
+</opml>
