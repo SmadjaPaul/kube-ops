@@ -1,6 +1,9 @@
 # Quotidien, creneau du soir (le noeud est souvent eteint la nuit). rclone copie les deux
 # buckets dans un volume ephemere (copie seule, mais avec les cles lecture-ecriture de
 # l'application), puis restic n'envoie que le nouveau.
+# Fidelite de la copie : rclone ne compare une somme MD5 que si R2 en donne une. Un objet
+# envoye en plusieurs parties sans metadonnee MD5 n'est controle que sur sa taille. La
+# restauration a blanc compare le depot aux fichiers copies, pas aux objets des buckets.
 # Un bucket vide qui avait des fichiers a la sauvegarde precedente fait echouer le Job
 # (alerte). Un bucket qui n'a jamais eu de fichier reste un succes.
 # Limite : 20 Gi de medias. Au-dela le pod est expulse, le Job echoue et l'alerte sonne.

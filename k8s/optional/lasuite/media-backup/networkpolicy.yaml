@@ -1,7 +1,10 @@
-# Les pods restic et rclone ne joignent que R2 (juridiction eu) et le DNS.
+# Cette politique ouvre R2 (juridiction eu) et le DNS aux pods restic et rclone. Elle ne
+# borne pas seule leur sortie : la politique clusterwide-dns-kubeapi s'applique aussi au
+# namespace lasuite et ouvre en plus le DNS ("*"), l'API Kubernetes et 10.0.0.0/8 (les
+# regles Cilium s'additionnent). Les pods n'ont aucun jeton de ServiceAccount monte.
 # restic vise R2_S3_ENDPOINT (<compte>.eu.r2.cloudflarestorage.com, un seul libelle devant
-# le suffixe) : le premier motif le couvre. Le proxy DNS qui alimente toFQDNs vient de la
-# politique clusterwide-dns-kubeapi, qui s'applique aussi au namespace lasuite.
+# le suffixe) : le premier motif le couvre. Le proxy DNS qui alimente toFQDNs vient de
+# cette meme politique cluster-wide.
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata: {name: lasuite-restic-backup, namespace: lasuite}
