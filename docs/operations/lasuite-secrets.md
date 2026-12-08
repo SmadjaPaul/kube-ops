@@ -119,26 +119,33 @@ simple changement dans Doppler.
 ## Qualification CNPG et Valkey
 
 Trois clusters CNPG (`databases.yaml`) archivent leurs WAL vers l'ObjectStore
-`lasuite-cnpg-r2` (bucket R2 `homelab-backup-cnpg`, préfixe `homelab/lasuite`, rétention
-14 j) et sont sauvegardés chaque jour (`backup.yaml`) ; la restauration se fait depuis
-l'archive barman, avec les identifiants en lecture seule (`R2_CNPG_RESTORE_RO_ACCESS_KEY_ID`,
-`R2_CNPG_RESTORE_RO_SECRET_ACCESS_KEY`), dans un cluster jetable, comme
+`lasuite-cnpg-r2` (bucket R2 propre `homelab-backup-lasuite`, préfixe `cnpg`, rétention
+14 j, identité `R2_LASUITE_BACKUP_WRITER_*`) et sont sauvegardés chaque jour (`backup.yaml`) ;
+la restauration se fait depuis l'archive barman, avec les identifiants en lecture seule
+(`R2_LASUITE_BACKUP_READER_ACCESS_KEY_ID`, `R2_LASUITE_BACKUP_READER_SECRET_ACCESS_KEY`,
+Doppler `infrastructure/prd`), dans un cluster jetable, comme
 `docs/operations/pg-shared-app-restore-drill.md`. Le cache Valkey (`valkey.yaml`) est sans
 persistance : `requests` 50m/128Mi, `limits` 1 CPU/512Mi, `emptyDir` borné à 256 Mio
 (limites CPU en cœur entier : semgrep refuse en CI une limite fractionnaire). Chaque
 cluster CNPG déclare son rôle propriétaire (`bootstrap.initdb.owner`), condition pour que
 CNPG génère le Secret `<cluster>-app` (clé `uri`) utilisé par les applications.
 
+## Preuves du 08/12/2026 (RUNTIME)
+
+- ExternalSecrets `oidc-lasuite--docs`, `oidc-lasuite--drive` et leurs deux équivalents E2E : `SecretSynced`.
+- Authentik : plans « Apps - La Suite Docs » et « Drive » `successful`, appliqués le 03/12 à 01:04 UTC (44 min après le temps 2) ; « Apps - La Suite E2E » `successful` le 07/12.
+- Les fournisseurs `lasuite-docs` et `lasuite-drive` portent la valeur du Secret du cluster (comparaison sans affichage).
+- Mots de passe e2e : générés par OpenTofu (homelab-infra, `terraform/doppler/generated-app-secrets.tf`), aucune saisie.
+- Preuve WOPI : Secret `e2e-lasuite-office-proof` présent, clé publiée par la discovery.
+- Connexion OIDC Docs et Drive : PRD-52, 07/12 (E2E).
+- Clés Doppler S3 de production : 5 sur 5 présentes (`doppler-presence-check.sh --project cluster --config prd`).
+- Restauration CNPG et médias : `k8s/optional/lasuite-e2e/README.md`.
+
 ## Reste
 
-- Relevé Doppler (présence des 4 clés S3) : preuve runtime, `bash scripts/doppler-presence-check.sh`.
-- Preuve runtime de la bascule Authentik (temps 2, point 3 ci-dessus).
-- Retrait des clés Doppler sans lecteur (OIDC x4, preuve WOPI x2), après la preuve du temps 2 :
+- Retrait des clés Doppler sans lecteur (OIDC x4, preuve WOPI x2) :
   `terraform/doppler/generated-app-secrets.tf` de homelab-infra génère encore les secrets clients
   OIDC (et des clés internes de PRD-154), une PR y est nécessaire. `APP_E2E_*` y reste.
 - Source sûre des mots de passe e2e pour une exécution automatique des scénarios WOPI.
-- Restauration CNPG prouvée : preuve runtime, `barman-cloud` vers un cluster jetable.
-- Broker Celery persistant et défaut-deny Cilium du namespace `lasuite` (aucune
-  `CiliumNetworkPolicy` aujourd'hui, ni Valkey ni CNPG) : hors PRD-146.
-- Activation de la base dormante : la rotation Doppler ci-dessus ( ExternalSecret mixte
-  en `CreatedOnce`) reste à rejouer au moment de l'activation.
+- Broker Celery persistant : hors PRD-146.
+- Activation de la base de production : `k8s/optional/lasuite-e2e/README.md`, « Passage en production ».

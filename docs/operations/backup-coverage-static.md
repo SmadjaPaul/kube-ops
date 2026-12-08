@@ -5,7 +5,7 @@ Niveau de preuve : `STATIC`. Le rendu Git ne prouve ni un volume attaché, ni un
 
 Règles : Velero couvre un PVC si un pod qui le monte est sélectionné par un Schedule actif (namespace, labels, `defaultVolumesToFsBackup`). Longhorn couvre un PVC Longhorn rattaché à un RecurringJob `backup` (labels source, sélecteur de StorageClass ou groupe `default`) et monté par un pod actif (`allowRecurringJobWhileVolumeDetached: false`). CNPG couvre un PVC de cluster si le WAL et une ScheduledBackup visent un ObjectStore R2. Un Cluster annoté `backup.smadja.dev/velero-crash-consistent` est crédité `Velero-crash` si un Schedule Velero FS couvre son namespace : couverture crash-consistent non prouvée par restauration, jamais comptée comme CNPG(R2).
 
-- PVC déclarés : 67
+- PVC déclarés : 71
 - PVC couverts vers R2 : 63
 - PVC irremplaçables non couverts : 0
 
@@ -16,6 +16,9 @@ Règles : Velero couvre un PVC si un pod qui le monte est sélectionné par un S
 | auth | authentik-postgresql-restored-1-wal | longhorn-fast | 30Gi | auth | CNPG(R2) | - | IRREPLACEABLE — Authentik identity database WAL |
 | databases | pg-shared-homelab-1 | longhorn-fast | 20Gi | database | CNPG(R2) | - | UNCLASSIFIED |
 | databases | pg-shared-homelab-1-wal | longhorn-fast | 5Gi | database | CNPG(R2) | - | UNCLASSIFIED |
+| e2e-lasuite | e2e-lasuite-docs-db-1 | longhorn-fast | 5Gi | optional | **aucune** | CNPG WAL=? base=? | UNCLASSIFIED |
+| e2e-lasuite | e2e-lasuite-drive-db-1 | longhorn-fast | 5Gi | optional | **aucune** | CNPG WAL=? base=? | UNCLASSIFIED |
+| e2e-lasuite | e2e-lasuite-yhub-db-1 | longhorn-fast | 5Gi | optional | **aucune** | CNPG WAL=? base=? | UNCLASSIFIED |
 | fleet | data-fleet-mysql-fast-0 | longhorn-fast | 10Gi | fleet | Velero(velero-daily-fleet) + Longhorn(persistent-offsite-backup-default-group) | - | UNCLASSIFIED |
 | gpt-researcher | gpt-researcher-logs | longhorn-fast | 5Gi | gpt-researcher | Longhorn(persistent-offsite-backup-default-group) | Velero: PVC label velero.io/exclude-from-backup | REBUILDABLE — Logs |
 | gpt-researcher | gpt-researcher-my-docs | longhorn-fast | 10Gi | gpt-researcher | Velero(velero-daily-gpt-researcher) + Longhorn(persistent-offsite-backup-default-group) | - | USEFUL — User research documents |
@@ -45,6 +48,7 @@ Règles : Velero couvre un PVC si un pod qui le monte est sélectionné par un S
 | media | bookorbit-data | longhorn-fast | 10Gi | bookorbit | Velero(velero-daily-bookorbit) + Longhorn(persistent-offsite-backup-default-group) | - | USEFUL — BookOrbit app data (library index, settings) |
 | media | bookorbit-postgresql-1 | longhorn-fast | 10Gi | bookorbit | CNPG(R2) | - | USEFUL — BookOrbit database (users, reading progress) |
 | media | media-share | longhorn-bulk | 2Ti | media-shared | **aucune** | Velero: PVC label velero.io/exclude-from-backup; Longhorn: PVC source labels name no backup job | REBUILDABLE — Re-downloadable media (2Ti) |
+| media | polyfin-cache | longhorn-fast | 20Gi | polyfin | **aucune** | Velero: pod not selected by any Schedule; Longhorn: PVC source labels name no backup job | REBUILDABLE — Polyfin source and artwork caches |
 | media | polyfin-data | longhorn-fast | 20Gi | polyfin | Velero(velero-daily-polyfin) + Longhorn(persistent-offsite-backup) | - | USEFUL — Polyfin server configuration under /data, costly to rebuild by hand; users and watch state in polyfin-db (CNPG, PLT-602) |
 | media | polyfin-db-1 | longhorn-fast | 5Gi | polyfin | CNPG(R2) | - | USEFUL — Polyfin database (R2 cutover PLT-227) |
 | media | qbittorrent-mam-config | longhorn-fast | 2Gi | qbittorrent-mam | Velero(velero-daily-qbittorrent-mam) + Longhorn(persistent-offsite-backup-default-group) | - | UNCLASSIFIED |
@@ -82,6 +86,7 @@ Règles : Velero couvre un PVC si un pod qui le monte est sélectionné par un S
 ## Sources non rendues
 
 - ApplicationSet/apps: generated apps not rendered
+- ApplicationSet/factory-review: generated apps not rendered
 - ApplicationSet/hermes-personal-tenants: generated apps not rendered
 - ApplicationSet/infrastructure: generated apps not rendered
 - ApplicationSet/previews: generated apps not rendered
@@ -94,4 +99,6 @@ Règles : Velero couvre un PVC si un pod qui le monte est sélectionné par un S
 - Application/infra-monitoring-proxmox-updates-backlog (namespace None): git-source chart not rendered; PVC inventory unknown; Velero Schedules on the namespace: none
 - Application/infra-monitoring-scrape-targets (namespace None): git-source chart not rendered; PVC inventory unknown; Velero Schedules on the namespace: none
 - Application/infra-monitoring-tempo (namespace None): git-source chart not rendered; PVC inventory unknown; Velero Schedules on the namespace: none
+- Application/e2e-personal-docs (namespace e2e-lasuite): git-source chart not rendered; PVC inventory unknown; Velero Schedules on the namespace: none
+- Application/e2e-personal-drive (namespace e2e-lasuite): git-source chart not rendered; PVC inventory unknown; Velero Schedules on the namespace: none
 - Application/personal-sparkyfitness (namespace wellness): git-source chart not rendered; PVC inventory unknown; Velero Schedules on the namespace: velero-daily-sparkyfitness

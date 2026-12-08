@@ -8,7 +8,7 @@ const pem = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKe
 const HEAD = "a".repeat(40);
 const MAIN = "c".repeat(40);
 const REPO = POLICY.repo;
-const doc = { filename: "docs/operations/note.md", removed: false, mode: "100644", binary: false, additions: 2, deletions: 1 };
+const doc = { filename: "docs/architecture/note.md", removed: false, mode: "100644", binary: false, additions: 2, deletions: 1 };
 
 function world() {
   const required = Object.entries(POLICY.checks).map(([context, id]) => ({ context, integration_id: id }));
@@ -19,7 +19,7 @@ function world() {
       base: { ref: "main", sha: MAIN, repo: { full_name: REPO } } },
     main: MAIN,
     files: [doc], // pulls/7/files : suit la base courante de la PR
-    merge: { files: [doc] }, // git merge-tree(main, tête) : contenu réellement mergé
+    merge: { files: [doc], overlap: false }, // git merge-tree(main, tête) : contenu réellement mergé
     commits: [{ sha: HEAD, parents: [{ sha: MAIN }] }], closed: [{ number: 7 }], queries: [] /* la PR jugée est dans la recherche */, merges: [],
     reviews: [], events: [],
     checks: required.map((c) => ({ id: 10, name: c.context, head_sha: HEAD, app: { id: c.integration_id }, check_suite: { id: c.integration_id },
@@ -83,7 +83,7 @@ test("positif : un seul merge, SHA attendu, message fixé, jeton borné au dép�
 });
 test("base changée pendant la lecture des fichiers : le contenu face à main est jugé", async () => {
   const w = world();
-  w.merge = { files: [{ ...doc, filename: "k8s/applications/x/deployment.yaml" }] };
+  w.merge = { files: [{ ...doc, filename: "k8s/applications/x/deployment.yaml" }], overlap: false };
   const { done, writes } = await pass(w); // pulls/7/files montre encore la seule note
   assert.deepEqual([done[0].reasons, writes.length], [["path_outside_mandate"], 0]);
 });

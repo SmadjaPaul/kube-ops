@@ -24,7 +24,8 @@
               "id": "t-6e91c2a8",
               "dailyTokenBudget": 5000000,
               "agentgatewaySecretName": "llm-hermes-t-6e91c2a8",
-              "agentgatewaySecretProperty": "HERMES_PERSONAL_T6E91C2A8_AGENTGATEWAY_KEY"
+              "agentgatewaySecretProperty": "HERMES_PERSONAL_T6E91C2A8_AGENTGATEWAY_KEY",
+              "managedConfigChecksum": "21029bc041026026cb8c68320167e4127d245e69172ba80d748245f62575c98b"
             }
           ]
         }
@@ -41,78 +42,54 @@
       "spec": {
         "project": "hermes-tenants",
         "source": {
-          "repoURL": "https://github.com/ultraworkers/hermes-agent-helm-chart.git",
-          "targetRevision": "e3b685d4d0288668a37216435742cd0a659ebc6c",
-          "path": ".",
+          "repoURL": "https://jyje.github.io/hermes-agent-helm",
+          "targetRevision": "1.31.0",
           "helm": {
             "releaseName": "hermes",
             "valuesObject": {
               "fullnameOverride": "hermes",
-              "tenant": {
-                "id": "{{ .id }}"
-              },
               "image": {
                 "repository": "nousresearch/hermes-agent",
                 "tag": "v0.23.6@sha256:0baca7f8fc79c3cac0b06d3537e8d2e98b5ee1283f2d7d73a763d42cabfa579b",
                 "pullPolicy": "IfNotPresent"
               },
-              "replicaCount": 1,
-              "strategy": {
-                "type": "Recreate"
+              "controller": {
+                "type": "deployment"
               },
+              "replicaCount": 1,
+              "args": [
+                "gateway",
+                "run"
+              ],
               "bootstrap": {
-                "enabled": true,
+                "enabled": false,
                 "overwrite": false
               },
-              "config": {
-                "values": {
-                  "model": {
-                    "default": "personal/default",
-                    "context_length": 1000000,
-                    "provider": "custom",
-                    "base_url": "http://agentgateway.agentgateway.svc.cluster.local:4000/v1",
-                    "key_env": "OPENAI_API_KEY",
-                    "api_mode": "chat_completions"
-                  },
-                  "fallback_providers": [],
-                  "agent": {
-                    "max_turns": 45,
-                    "disabled_toolsets": [
-                      "terminal",
-                      "code_execution",
-                      "browser"
-                    ]
-                  },
-                  "terminal": {
-                    "backend": "local",
-                    "home_mode": "profile"
-                  },
-                  "security": {
-                    "redact_secrets": true,
-                    "tirith_enabled": true,
-                    "tirith_fail_open": false
-                  },
-                  "dashboard": {
-                    "oauth": {
-                      "provider": "self-hosted",
-                      "self_hosted": {
-                        "issuer": "https://auth.smadja.dev/application/o/hermes-{{ .id }}/",
-                        "client_id": "hermes-{{ .id }}",
-                        "scopes": "openid profile email"
-                      }
-                    },
-                    "public_url": "https://hermes-{{ .id }}.smadja.dev"
-                  }
-                }
+              "config": {},
+              "dashboard": {
+                "enabled": false
               },
               "externalSecret": {
-                "enabled": false
-              },
-              "secrets": {
-                "existingSecret": "hermes-runtime"
-              },
-              "apiServer": {
-                "enabled": false
+                "enabled": true,
+                "refreshInterval": "1h",
+                "secretStoreRef": {
+                  "kind": "ClusterSecretStore",
+                  "name": "k8s-agentgateway"
+                },
+                "target": {
+                  "name": "hermes-runtime",
+                  "creationPolicy": "Owner",
+                  "deletionPolicy": "Retain"
+                },
+                "data": [
+                  {
+                    "secretKey": "OPENAI_API_KEY",
+                    "remoteRef": {
+                      "key": "{{ .agentgatewaySecretName }}",
+                      "property": "{{ .agentgatewaySecretProperty }}"
+                    }
+                  }
+                ]
               },
               "service": {
                 "enabled": true,
@@ -120,39 +97,47 @@
                 "ports": [
                   {
                     "name": "webapp",
-                    "port": 9119,
-                    "targetPort": 9119,
-                    "containerPort": 9119,
+                    "port": 9120,
+                    "targetPort": 9120,
                     "protocol": "TCP"
                   }
                 ]
               },
-              "ingress": {
-                "enabled": false
+              "probes": {
+                "readiness": {
+                  "tcpSocket": {
+                    "port": 9120
+                  },
+                  "periodSeconds": 10,
+                  "timeoutSeconds": 3,
+                  "failureThreshold": 3
+                }
               },
               "networkPolicy": {
                 "enabled": false
               },
-              "tenantIsolation": {
+              "apiServer": {
                 "enabled": false
               },
               "persistence": {
                 "enabled": true,
                 "size": "5Gi",
                 "storageClass": "longhorn-bulk",
-                "accessMode": "ReadWriteOnce",
-                "mountPath": "/opt/data",
-                "existingClaim": "hermes-data"
+                "accessModes": [
+                  "ReadWriteOnce"
+                ],
+                "mountPath": "/opt/data/hermes-home",
+                "existingClaim": "hermes-data",
+                "subPath": "hermes-home"
               },
               "podAnnotations": {
-                "backup.velero.io/backup-volumes": "data"
+                "backup.velero.io/backup-volumes": "data",
+                "checksum/hermes-managed-config": "{{ .managedConfigChecksum }}",
+                "checksum/hermes-home-migration": "45aa15f4c8ff8b5415eb964fdf3318588e3f3d4b7328ac3257ec7fa8b7758aa4"
               },
               "serviceAccount": {
                 "create": true,
                 "automountServiceAccountToken": false
-              },
-              "rbac": {
-                "create": false
               },
               "resources": {
                 "requests": {
@@ -175,6 +160,8 @@
                 }
               },
               "securityContext": {
+                "runAsUser": 10000,
+                "runAsGroup": 10000,
                 "allowPrivilegeEscalation": false,
                 "readOnlyRootFilesystem": true,
                 "capabilities": {
@@ -186,7 +173,117 @@
                   "type": "RuntimeDefault"
                 }
               },
-              "extraObjects": [
+              "extraEnv": [
+                {
+                  "name": "HOME",
+                  "value": "/opt/data/hermes-home/home"
+                },
+                {
+                  "name": "HERMES_MANAGED_DIR",
+                  "value": "/etc/hermes"
+                }
+              ],
+              "extraVolumes": [
+                {
+                  "name": "hermes-managed-config",
+                  "configMap": {
+                    "name": "hermes-managed-config",
+                    "defaultMode": 292
+                  }
+                },
+                {
+                  "name": "hermes-home-migration",
+                  "configMap": {
+                    "name": "hermes-home-migration"
+                  }
+                }
+              ],
+              "extraVolumeMounts": [
+                {
+                  "name": "hermes-managed-config",
+                  "mountPath": "/etc/hermes",
+                  "readOnly": true
+                }
+              ],
+              "extraInitContainers": [
+                {
+                  "name": "migrate-hermes-home",
+                  "image": "nousresearch/hermes-agent:v0.23.6@sha256:0baca7f8fc79c3cac0b06d3537e8d2e98b5ee1283f2d7d73a763d42cabfa579b",
+                  "imagePullPolicy": "IfNotPresent",
+                  "command": [
+                    "/opt/hermes/.venv/bin/python",
+                    "/hermes-migration/migrate_home.py"
+                  ],
+                  "env": [
+                    {
+                      "name": "HERMES_DATA_DIR",
+                      "value": "/pvc"
+                    }
+                  ],
+                  "resources": {
+                    "requests": {
+                      "cpu": "50m",
+                      "memory": "128Mi"
+                    },
+                    "limits": {
+                      "cpu": "250m",
+                      "memory": "512Mi"
+                    }
+                  },
+                  "securityContext": {
+                    "runAsUser": 10000,
+                    "runAsGroup": 10000,
+                    "allowPrivilegeEscalation": false,
+                    "readOnlyRootFilesystem": true,
+                    "capabilities": {
+                      "drop": [
+                        "ALL"
+                      ]
+                    },
+                    "seccompProfile": {
+                      "type": "RuntimeDefault"
+                    }
+                  },
+                  "volumeMounts": [
+                    {
+                      "name": "data",
+                      "mountPath": "/pvc"
+                    },
+                    {
+                      "name": "hermes-home-migration",
+                      "mountPath": "/hermes-migration",
+                      "readOnly": true
+                    }
+                  ]
+                }
+              ],
+              "extraResources": [
+                {
+                  "apiVersion": "v1",
+                  "kind": "ConfigMap",
+                  "metadata": {
+                    "name": "hermes-home-migration",
+                    "labels": {
+                      "app.kubernetes.io/part-of": "personal-platform"
+                    }
+                  },
+                  "data": {
+                    "migrate_home.py": "import os\nimport pathlib\nimport shutil\nimport sqlite3\nimport stat\n\nmarker = \".hermes-home-migration-complete\"\nstage_marker = \".hermes-home-migration-in-progress\"\nstage_marker_content = \"v1\\n\"\n\n\ndef inspect(path):\n    try:\n        return path.lstat()\n    except FileNotFoundError:\n        return None\n\n\ndef audit_links(folder, exclude_root_names=()):\n    root = folder.resolve()\n    for current, directories, files in os.walk(folder, followlinks=False):\n        if pathlib.Path(current) == folder:\n            directories[:] = [name for name in directories if name not in exclude_root_names]\n            files = [name for name in files if name not in exclude_root_names]\n        for name in directories + files:\n            path = pathlib.Path(current) / name\n            info = path.lstat()\n            if not stat.S_ISLNK(info.st_mode):\n                continue\n            raw_target = os.readlink(path)\n            if os.path.isabs(raw_target):\n                raise SystemExit(\"refusing absolute symlink in Hermes data\")\n            resolved = pathlib.Path(os.path.realpath(path))\n            if os.path.commonpath((str(root), str(resolved))) != str(root):\n                raise SystemExit(\"refusing escaping symlink in Hermes data\")\n\n\ndef tree_bytes(folder):\n    total = 0\n    for current, directories, files in os.walk(folder, followlinks=False):\n        for name in directories + files:\n            path = pathlib.Path(current) / name\n            info = path.lstat()\n            if stat.S_ISREG(info.st_mode):\n                total += info.st_size\n    return total\n\n\ndef tree_entries(folder, strict_special=False, exclude_root_names=()):\n    entries = {}\n    for current, directories, files in os.walk(folder, followlinks=False):\n        if pathlib.Path(current) == pathlib.Path(folder):\n            directories[:] = [name for name in directories if name not in exclude_root_names]\n            files = [name for name in files if name not in exclude_root_names]\n        for name in directories + files:\n            path = pathlib.Path(current) / name\n            info = path.lstat()\n            if stat.S_ISDIR(info.st_mode):\n                kind = \"directory\"\n            elif stat.S_ISREG(info.st_mode):\n                kind = \"file\"\n            elif stat.S_ISLNK(info.st_mode):\n                kind = \"symlink\"\n            elif strict_special:\n                raise SystemExit(\"refusing special file in Hermes migration stage\")\n            else:\n                continue\n            entries[path.relative_to(folder).as_posix()] = (kind, path)\n    return entries\n\n\ndef validate_stage_subset(source, stage):\n    source_entries = tree_entries(source, exclude_root_names={\"hermes-home\", \".hermes-home-migration\"})\n    stage_entries = tree_entries(stage, strict_special=True)\n    if \"home\" not in source_entries:\n        home = stage_entries.get(\"home\")\n        if home is not None:\n            if home[0] != \"directory\" or any(name.startswith(\"home/\") for name in stage_entries):\n                raise SystemExit(\"refusing invalid generated Hermes home in migration stage\")\n            stage_entries.pop(\"home\")\n    completed_path = stage / marker\n    completed_info = inspect(completed_path)\n    if completed_info is not None and (\n            not stat.S_ISREG(completed_info.st_mode) or completed_path.read_text() != \"v2\\n\"):\n        raise SystemExit(\"refusing unknown migration completion marker\")\n    stage_entries.pop(stage_marker, None)\n    stage_entries.pop(marker, None)\n    for relative, (kind, staged_path) in stage_entries.items():\n        expected = source_entries.get(relative)\n        if expected is None or expected[0] != kind:\n            raise SystemExit(\"refusing Hermes migration stage data absent from source\")\n        source_path = expected[1]\n        if kind == \"symlink\" and os.readlink(staged_path) != os.readlink(source_path):\n            raise SystemExit(\"refusing changed symlink in Hermes migration stage\")\n        if kind == \"file\":\n            if staged_path.stat().st_size > source_path.stat().st_size:\n                raise SystemExit(\"refusing oversized file in Hermes migration stage\")\n            with staged_path.open(\"rb\") as staged, source_path.open(\"rb\") as original:\n                while True:\n                    chunk = staged.read(1024 * 1024)\n                    if not chunk:\n                        break\n                    if original.read(len(chunk)) != chunk:\n                        raise SystemExit(\"refusing changed file in Hermes migration stage\")\n\n\ndef remaining_copy_bytes(source, stage):\n    source_entries = tree_entries(source, exclude_root_names={\"hermes-home\", \".hermes-home-migration\"})\n    stage_entries = tree_entries(stage, strict_special=True) if stage.exists() else {}\n    stage_entries.pop(stage_marker, None)\n    stage_entries.pop(marker, None)\n    total = 0\n    for relative, (kind, source_path) in source_entries.items():\n        if kind != \"file\":\n            continue\n        staged = stage_entries.get(relative)\n        if staged is None:\n            total += source_path.stat().st_size\n        elif staged[0] == \"file\":\n            total += max(0, source_path.stat().st_size - staged[1].stat().st_size)\n    return total\n\n\ndef validate_stage_complete(source, stage):\n    source_entries = tree_entries(source, exclude_root_names={\"hermes-home\", \".hermes-home-migration\"})\n    stage_entries = tree_entries(stage, strict_special=True)\n    stage_entries.pop(stage_marker, None)\n    stage_entries.pop(marker, None)\n    if \"home\" not in source_entries:\n        home = stage_entries.pop(\"home\", None)\n        if home is None or home[0] != \"directory\" or any(name.startswith(\"home/\") for name in stage_entries):\n            raise SystemExit(\"refusing incomplete generated Hermes home\")\n    if set(stage_entries) != set(source_entries):\n        raise SystemExit(\"Hermes migration stage does not match the preserved source\")\n    for relative, (kind, staged_path) in stage_entries.items():\n        source_kind, source_path = source_entries[relative]\n        if kind != source_kind:\n            raise SystemExit(\"Hermes migration stage does not match the preserved source\")\n        if kind == \"symlink\" and os.readlink(staged_path) != os.readlink(source_path):\n            raise SystemExit(\"Hermes migration stage does not match the preserved source\")\n        if kind == \"file\":\n            with staged_path.open(\"rb\") as staged, source_path.open(\"rb\") as original:\n                while True:\n                    staged_chunk = staged.read(1024 * 1024)\n                    original_chunk = original.read(1024 * 1024)\n                    if staged_chunk != original_chunk:\n                        raise SystemExit(\"Hermes migration stage does not match the preserved source\")\n                    if not staged_chunk:\n                        break\n\n\ndef ignore_special(folder, names):\n    ignored = []\n    for name in names:\n        info = os.lstat(os.path.join(folder, name))\n        if not (stat.S_ISDIR(info.st_mode) or stat.S_ISREG(info.st_mode) or stat.S_ISLNK(info.st_mode)):\n            ignored.append(name)\n    return ignored\n\n\ndef validate_sqlite(folder, exclude_root_names=()):\n    for current, directories, files in os.walk(folder, followlinks=False):\n        if pathlib.Path(current) == folder:\n            directories[:] = [name for name in directories if name not in exclude_root_names]\n            files = [name for name in files if name not in exclude_root_names]\n        for name in files:\n            path = pathlib.Path(current) / name\n            if path.is_symlink() or not path.is_file():\n                continue\n            with path.open(\"rb\") as stream:\n                if stream.read(16) != b\"SQLite format 3\\x00\":\n                    continue\n            connection = sqlite3.connect(\"file:\" + str(path) + \"?mode=ro\", uri=True)\n            try:\n                try:\n                    result = connection.execute(\"PRAGMA quick_check\").fetchone()\n                except sqlite3.DatabaseError as error:\n                    raise SystemExit(\"SQLite integrity check failed for migrated Hermes data\") from error\n                if not result or result[0] != \"ok\":\n                    raise SystemExit(\"SQLite integrity check failed for migrated Hermes data\")\n            finally:\n                connection.close()\n\n\ndef ensure_home(home):\n    info = inspect(home)\n    if info is not None and (not stat.S_ISDIR(info.st_mode) or stat.S_ISLNK(info.st_mode)):\n        raise SystemExit(\"refusing non-directory Hermes home/home path\")\n    home.mkdir(mode=0o700, parents=True, exist_ok=True)\n    # Keep personal Hermes data owner-only, including an existing target dir.\n    os.chmod(home, stat.S_IRWXU)\n\n\ndef migrate():\n    source = pathlib.Path(os.environ.get(\"HERMES_DATA_DIR\", \"/opt/data\"))\n    destination = source / \"hermes-home\"\n    stage = source / \".hermes-home-migration\"\n    destination_info = inspect(destination)\n    if destination_info is not None:\n        marker_path = destination / marker\n        marker_info = inspect(marker_path)\n        if (stat.S_ISDIR(destination_info.st_mode) and not stat.S_ISLNK(destination_info.st_mode)\n                and marker_info is not None and stat.S_ISREG(marker_info.st_mode)\n                and marker_path.read_text() == \"v2\\n\"):\n            ensure_home(destination / \"home\")\n            in_progress = inspect(destination / stage_marker)\n            if in_progress is not None:\n                progress_path = destination / stage_marker\n                if (not stat.S_ISREG(in_progress.st_mode)\n                        or progress_path.read_text() != stage_marker_content):\n                    raise SystemExit(\"refusing unknown migration stage marker\")\n                progress_path.unlink()\n            raise SystemExit(0)\n        # jyje/hermes-agent-helm's prepare-hermes-home init container creates\n        # this UID-owned subPath before custom init containers run. Replace only\n        # that empty directory atomically; any unmarked data remains fail-closed.\n        if (not stat.S_ISDIR(destination_info.st_mode) or stat.S_ISLNK(destination_info.st_mode)\n                or destination_info.st_uid != os.geteuid() or any(destination.iterdir())):\n            raise SystemExit(\"refusing existing Hermes home without migration marker\")\n\n    stage_info = inspect(stage)\n    if inspect(source / marker) is not None or inspect(source / stage_marker) is not None:\n        raise SystemExit(\"refusing Hermes source data using reserved migration marker path\")\n    audit_links(source, exclude_root_names={\"hermes-home\", \".hermes-home-migration\"})\n    validate_sqlite(source, exclude_root_names={\"hermes-home\", \".hermes-home-migration\"})\n    if stage_info is not None:\n        if (not stat.S_ISDIR(stage_info.st_mode) or stat.S_ISLNK(stage_info.st_mode)\n                or stage_info.st_uid != os.geteuid()):\n            raise SystemExit(\"refusing unsafe Hermes migration stage\")\n        progress_path = stage / stage_marker\n        progress_info = inspect(progress_path)\n        if (progress_info is None or not stat.S_ISREG(progress_info.st_mode)\n                or progress_path.read_text() != stage_marker_content):\n            raise SystemExit(\"refusing unmarked Hermes migration stage\")\n        validate_stage_subset(source, stage)\n\n    required_space = remaining_copy_bytes(source, stage)\n    minimum_free = required_space + max(required_space // 10, 16 * 1024 * 1024)\n    if shutil.disk_usage(source).free < minimum_free:\n        raise SystemExit(\"insufficient free space for bounded Hermes home copy\")\n\n    if stage_info is None:\n        stage.mkdir(mode=0o700)\n        (stage / stage_marker).write_text(stage_marker_content)\n    for item in sorted(source.iterdir(), key=lambda path: path.name):\n        if item.name in {\"hermes-home\", \".hermes-home-migration\"}:\n            continue\n        target = stage / item.name\n        mode = item.lstat().st_mode\n        if stat.S_ISDIR(mode) and not stat.S_ISLNK(mode):\n            shutil.copytree(item, target, symlinks=True, dirs_exist_ok=True,\n                            copy_function=shutil.copy2, ignore=ignore_special)\n        elif stat.S_ISLNK(mode):\n            if inspect(target) is None:\n                target.symlink_to(os.readlink(item))\n        elif stat.S_ISREG(mode):\n            shutil.copy2(item, target, follow_symlinks=False)\n\n    ensure_home(stage / \"home\")\n    validate_sqlite(stage)\n    validate_stage_complete(source, stage)\n    (stage / marker).write_text(\"v2\\n\")\n    os.rename(stage, destination)\n    (destination / stage_marker).unlink()\n\nif __name__ == \"__main__\":\n    migrate()\n"
+                  }
+                },
+                {
+                  "apiVersion": "v1",
+                  "kind": "ConfigMap",
+                  "metadata": {
+                    "name": "hermes-managed-config",
+                    "labels": {
+                      "app.kubernetes.io/part-of": "personal-platform"
+                    }
+                  },
+                  "data": {
+                    "config.yaml": "model:\n  default: personal/default\n  context_length: 1000000\n  provider: custom\n  base_url: http://agentgateway.agentgateway.svc.cluster.local:4000/v1\n  key_env: OPENAI_API_KEY\n  api_mode: chat_completions\nfallback_providers: []\nagent:\n  max_turns: 45\n  disabled_toolsets:\n  - terminal\n  - code_execution\n  - browser\nterminal:\n  backend: local\n  home_mode: profile\nsecurity:\n  redact_secrets: true\n  tirith_enabled: true\n  tirith_fail_open: false\ndashboard:\n  oauth:\n    provider: self-hosted\n    self_hosted:\n      issuer: https://auth.smadja.dev/application/o/hermes-{{ .id }}/\n      client_id: hermes-{{ .id }}\n      scopes: openid profile email\n  public_url: https://hermes-{{ .id }}.smadja.dev\n  trusted_proxies:\n  - 10.244.0.34/32\nwebapp:\n  enabled: true\n  host: 0.0.0.0\n  port: 9120\n  public_url: https://hermes-{{ .id }}.smadja.dev\n"
+                  }
+                },
                 {
                   "apiVersion": "v1",
                   "kind": "PersistentVolumeClaim",
@@ -238,7 +335,7 @@
                           {
                             "ports": [
                               {
-                                "port": "9119",
+                                "port": "9120",
                                 "protocol": "TCP"
                               }
                             ]
@@ -379,152 +476,18 @@
                         "backendRefs": [
                           {
                             "name": "hermes",
-                            "port": 9119
+                            "port": 9120
                           }
                         ]
                       }
                     ]
                   }
-                },
-                {
-                  "apiVersion": "external-secrets.io/v1",
-                  "kind": "ExternalSecret",
-                  "metadata": {
-                    "name": "hermes",
-                    "labels": {
-                      "app.kubernetes.io/part-of": "personal-platform"
-                    }
-                  },
-                  "spec": {
-                    "refreshInterval": "1h",
-                    "secretStoreRef": {
-                      "kind": "ClusterSecretStore",
-                      "name": "k8s-agentgateway"
-                    },
-                    "target": {
-                      "name": "hermes-runtime",
-                      "creationPolicy": "Owner",
-                      "deletionPolicy": "Retain",
-                      "template": {
-                        "type": "Opaque"
-                      }
-                    },
-                    "data": [
-                      {
-                        "secretKey": "OPENAI_API_KEY",
-                        "remoteRef": {
-                          "key": "{{ .agentgatewaySecretName }}",
-                          "property": "{{ .agentgatewaySecretProperty }}"
-                        }
-                      }
-                    ]
-                  }
                 }
-              ],
-              "soul": {
-                "text": "You are the personal, general-purpose assistant of the person signed in to THIS isolated tenant.\nYou are not a Kubernetes administrator and not a Factory software engineer.\nUse only the per-user credentials and tools explicitly connected in this instance.\nNever access another person's Gmail, files, health data, memory or secrets.\nWhen a task needs a permission or connection that is absent, explain the exact user-controlled authorization step; never invent an access grant.\nAsk for explicit approval before sending emails, modifying files or calendars, placing orders, sharing personal data, making external commitments, or delegating engineering work.\nFor health and nutrition: propose evidence-informed, adaptable plans and respect stated allergies, medical limitations, and the user's consent. Avoid diagnoses. Prefer modest data summaries to detailed medical records.\nFor household meals: use approved Mealie tools for recipes, portions, shopping and two weekly batch-cooking sessions. No writes before approval.\nFor engineering: clarify the user's desired application, produce a concise scoped request, ask approval, then use ONLY the reviewed Factory delegation tool. The Factory controls code, CI, deployment and security approvals. Report true status; never claim a deployment that was not verified.\nProactively help with safe routines and reminders, but do not enable autonomous writes by default. Your memory belongs only to this user.\n"
-              },
-              "args": [
-                "set -eu\n/opt/hermes/docker/entrypoint-dispatch.sh dashboard --host 0.0.0.0 --port 9119 --no-open &\nchild=$!\ntrap 'kill -TERM \"$child\" 2>/dev/null || true' TERM INT\nwait \"$child\""
-              ],
-              "extraContainers": [
-                {
-                  "name": "hermes-gateway",
-                  "image": "nousresearch/hermes-agent:v0.23.6@sha256:0baca7f8fc79c3cac0b06d3537e8d2e98b5ee1283f2d7d73a763d42cabfa579b",
-                  "imagePullPolicy": "IfNotPresent",
-                  "args": [
-                    "set -eu\n/opt/hermes/docker/entrypoint-dispatch.sh gateway run &\nchild=$!\ntrap 'kill -TERM \"$child\" 2>/dev/null || true' TERM INT\nwait \"$child\""
-                  ],
-                  "env": [
-                    {
-                      "name": "HERMES_HOME",
-                      "value": "/opt/data"
-                    },
-                    {
-                      "name": "HOME",
-                      "value": "/opt/data/home"
-                    }
-                  ],
-                  "envFrom": [
-                    {
-                      "secretRef": {
-                        "name": "hermes-runtime"
-                      }
-                    }
-                  ],
-                  "resources": {
-                    "requests": {
-                      "cpu": "100m",
-                      "memory": "256Mi"
-                    },
-                    "limits": {
-                      "cpu": "1000m",
-                      "memory": "1Gi"
-                    }
-                  },
-                  "securityContext": {
-                    "allowPrivilegeEscalation": false,
-                    "readOnlyRootFilesystem": true,
-                    "capabilities": {
-                      "drop": [
-                        "ALL"
-                      ]
-                    },
-                    "seccompProfile": {
-                      "type": "RuntimeDefault"
-                    }
-                  },
-                  "volumeMounts": [
-                    {
-                      "name": "data",
-                      "mountPath": "/opt/data"
-                    },
-                    {
-                      "name": "tmp",
-                      "mountPath": "/tmp"
-                    }
-                  ],
-                  "command": [
-                    "/bin/sh",
-                    "-c"
-                  ]
-                }
-              ],
-              "probes": {
-                "startup": {
-                  "httpGet": {
-                    "path": "/api/status",
-                    "port": "webapp"
-                  },
-                  "periodSeconds": 5,
-                  "failureThreshold": 48
-                },
-                "readiness": {
-                  "httpGet": {
-                    "path": "/api/status",
-                    "port": "webapp"
-                  },
-                  "periodSeconds": 10,
-                  "timeoutSeconds": 3,
-                  "failureThreshold": 3
-                },
-                "liveness": {
-                  "httpGet": {
-                    "path": "/api/status",
-                    "port": "webapp"
-                  },
-                  "periodSeconds": 30,
-                  "timeoutSeconds": 3,
-                  "failureThreshold": 3
-                }
-              },
-              "command": [
-                "/bin/sh",
-                "-c"
               ]
             },
             "skipCrds": true
-          }
+          },
+          "chart": "hermes-agent"
         },
         "destination": {
           "server": "https://kubernetes.default.svc",

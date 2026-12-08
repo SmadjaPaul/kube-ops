@@ -31,6 +31,27 @@ patches:
     patch: |-
       - op: remove
         path: /spec/template/spec/hostAliases
+  # PLT-264: no second OKE block volume (cost); the cache stays on /data.
+  - target: {kind: Deployment, name: polyfin}
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: {name: polyfin}
+      spec:
+        template:
+          spec:
+            containers:
+              - name: polyfin
+                volumeMounts:
+                  - {mountPath: /data/cache, $patch: delete}
+            volumes:
+              - {name: cache, $patch: delete}
+  - target: {kind: PersistentVolumeClaim, name: polyfin-cache}
+    patch: |-
+      $patch: delete
+      apiVersion: v1
+      kind: PersistentVolumeClaim
+      metadata: {name: polyfin-cache}
   # Not applicable on Oracle (shared CNPG, no Gateway, no Cilium CRDs, no Barman).
   - target: {kind: Cluster, name: polyfin-db}
     patch: |-

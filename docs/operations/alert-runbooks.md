@@ -2,9 +2,24 @@
 
 Chaque alerte d'une règle locale porte un `runbook_url` : ici, sur son ancre, quand le runbook est dans ce document ; dans un autre document d'exploitation quand il est ailleurs (NVMe, UPS, Django, homelab-infra). Format par alerte : **Signal** (ce que l'alerte mesure), **Première vérification** (commande en lecture seule via `scripts/kubectl-ro.sh`), **Action** (ce qui corrige la cause). Une alerte sans action possible doit être retirée ou passée en `info`.
 
-Routage : `critical` va sur ntfy (téléphone). `warning` et `info` vont sur le receiver `null` : elles sont visibles dans Prometheus et Alertmanager, pas notifiées. `InfoInhibitor` ne notifie jamais : sa règle du chart est désactivée (PLT-664), elle n'a aucune action ; l'inhibition réelle est celle d'Alertmanager (`inhibit_rules`), inchangée.
+Routage : `critical` va sur ntfy (téléphone). `warning` et `info` vont sur le receiver `null` : elles sont visibles dans Prometheus et Alertmanager, pas notifiées, sauf les `warning` `Optio.*` et `LonghornBackupOrphans`, envoyées sur ntfy. `InfoInhibitor` ne notifie jamais : sa règle du chart est désactivée (PLT-664), elle n'a aucune action ; l'inhibition réelle est celle d'Alertmanager (`inhibit_rules`), inchangée.
 
 PLT-664 (top 5 du bruit d'alertes, 30/11/2026) : `ArgoCDOrphanedResourcesPresent` et `InfoInhibitor` sont retirées (état permanent sans action possible). `KubeJobFailed`, `KubeJobNotCompleted` et `KubePdbNotEnoughHealthyPods` sont portées par `k8s/infrastructure/monitoring/prometheus-stack/batch-pdb-rules.yaml` : même métrique, fenêtre utile au lieu d'un état permanent.
+
+### LonghornBackupOrphans
+- **Signal** : R2 garde des sauvegardes de volumes Longhorn supprimés depuis 24 h ; la rétention Longhorn ne les purge plus. Rappel ntfy toutes les 120 h.
+- **Première vérification** : lister les volumes sauvegardés qui n'existent plus. Un `BackupVolume` se nomme `<volume>-<hash>` : comparer `.spec.volumeName`, jamais son nom, à `volumes.longhorn.io`.
+
+  ```bash
+  d=$(mktemp -d) &&
+  bash scripts/kubectl-ro.sh get backupvolumes.longhorn.io -n longhorn-system -o jsonpath='{range .items[*]}{.spec.volumeName}{"\n"}{end}' >"$d/sauvegardes" &&
+  bash scripts/kubectl-ro.sh get volumes.longhorn.io -n longhorn-system -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' >"$d/volumes" &&
+  test -s "$d/volumes" &&
+  comm -23 <(sort -u "$d/sauvegardes") <(sort -u "$d/volumes")
+  ```
+
+  Une ligne vide ou une commande en échec ne prouve aucun orphelin.
+- **Action** : aucune suppression sans mandat du propriétaire (Paul) : elle est irréversible. Avec son mandat, passer par les objets `BackupVolume` de Longhorn (le nom de chacun se lit avec `-o custom-columns=NAME:.metadata.name,VOLUME:.spec.volumeName`), jamais par les objets R2.
 
 ### ArgoCDApplicationDegraded
 - **Signal** : une Application Argo CD est `Degraded` depuis 5 min.
@@ -197,7 +212,7 @@ PLT-664 (top 5 du bruit d'alertes, 30/11/2026) : `ArgoCDOrphanedResourcesPresent
 - **Limites** :
   - Un Schedule retiré sort de l'alerte tout de suite. Une suppression accidentelle est donc muette : comparer `get schedules -n velero` avec Git.
   - Un Schedule en pause reste en alerte après 48 h, et ne devient muet qu'au redémarrage de Velero. Un Schedule supprimé alors qu'il est en pause reste aussi en alerte jusqu'à ce redémarrage.
-  - Velero absent (pod arrêté, 0 réplica) : les séries disparaissent et ces règles restent muettes. Elles ne couvrent pas ce cas. Signaux connus : sondes warning `Télémétrie absente : Velero` et `cible Velero` (Grafana Cloud, digest) ; `system_pod_crashloop` (critique) seulement si le pod boucle.
+  - Velero absent (pod arrêté, 0 réplica) : les séries disparaissent et ces règles restent muettes. Elles ne couvrent pas ce cas. Signaux connus (Grafana Cloud) : sonde `Télémétrie absente : Velero` (`critical`, téléphone) ; sonde `Télémétrie absente : cible Velero` (`warning`, digest) ; `system_pod_crashloop` (`critical`) seulement si le pod boucle. Les sondes homelab `Télémétrie absente : CNPG` et `Télémétrie absente : restic` sont aussi `critical`. Définition : `telemetry_probes` dans [alert-rules.tf](https://github.com/SmadjaPaul/homelab-infra/blob/main/terraform/grafana-cloud/alert-rules.tf) (homelab-infra).
   - Sans aucun Backup `Completed` conservé après un redémarrage de Velero, la série manque : voir `VeleroScheduleNeverSucceeded`.
 
 ### VeleroScheduleNeverSucceeded
@@ -222,8 +237,11 @@ PLT-664 (top 5 du bruit d'alertes, 30/11/2026) : `ArgoCDOrphanedResourcesPresent
 - **Action** : vérifier le réseau primaire↔standby et la position WAL. Ne pas redémarrer le primaire sans avoir vérifié la reprise du standby.
 
 ### LastFailedArchiveTime
-- **Signal** : l'archivage WAL a échoué plus récemment qu'il n'a réussi (écart supérieur à 1 s) : les WAL s'accumulent sur le primaire.
-- **Première vérification** : `get pods -n <ns> -l cnpg.io/cluster=<cluster>` puis les logs de l'instance manager (section `WAL archiving`).
+- **Signal** : l'archivage WAL a échoué plus récemment qu'il n'a réussi (écart supérieur à 1 s) : les WAL s'accumulent sur le primaire. Cette alerte locale est `warning` (non notifiée). Le même état arrive sur le téléphone par la branche `cnpg-wal-failing` de la règle Grafana Cloud `backup_failed_or_stale` : voir [alert-rules.tf](https://github.com/SmadjaPaul/homelab-infra/blob/main/terraform/grafana-cloud/alert-rules.tf) (homelab-infra).
+- **Première vérification** (lecture seule, homelab, depuis un clone de homelab-infra ; `<cluster>` = nom du pod sans son suffixe `-N`) :
+  1. `just kubectl describe clusters.postgresql.cnpg.io <cluster> -n <ns>` : condition `ContinuousArchiving` (raison, message) et primaire courant.
+  2. `just kubectl get --raw '/api/v1/namespaces/monitoring/services/kube-prometheus-stack-prometheus:9090/proxy/api/v1/query?query=cnpg_pg_stat_archiver_last_failed_time-cnpg_pg_stat_archiver_last_archived_time'` : un écart supérieur à 1 désigne le pod en échec.
+  3. `just kubectl logs -n <ns> <pod-primaire> --all-containers --since=2h` : erreurs d'archivage WAL.
 - **Action** : rétablir l'accès à l'ObjectStore R2 et vérifier l'espace du PVC du primaire : sans archivage, le primaire sature.
 
 ### ReplicaFailingReplication

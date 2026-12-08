@@ -187,12 +187,12 @@ Preuve d'equivalence faite a la migration : rendu de l'ancien domaine (180 objet
 
 ## Bloc `placement:` (PLT-760)
 
-Obligatoire sur OKE ; valide s'il est present sur le homelab (a generaliser). Aucun effet sur le deploiement : `scripts/check-argo-app-descriptors.sh` le lit seul.
+Propre a OKE : obligatoire dans `argocd-app.oracle-a1.yaml`, refuse dans `argocd-app.yaml` (homelab). Le socle OKE, sans
+descripteur, est compte dans `capacity.yaml`. Aucun effet sur le deploiement : `scripts/check-argo-app-descriptors.sh` le lit seul.
 
 ```yaml
 placement:
-  target: oke                 # talos | oke (both : reserve, refuse)
-  class: public               # public | risk-isolated | always-on | ephemeral | data-heavy | local-only
+  class: public               # public | risk-isolated | always-on | ephemeral | data-heavy | local-only (refusee sur OKE)
   state: none                 # none | disposable | replicated-offsite | persistent
   exposure: public            # none | lan | public
   survivesHomelabOff: true

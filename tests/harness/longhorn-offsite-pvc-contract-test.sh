@@ -7,7 +7,7 @@ longhorn="$repo_root/k8s/infrastructure/storage/longhorn"
 values="$longhorn/values.yaml"
 credentials="$longhorn/backup-credentials-r2.yaml"
 job="$longhorn/recurring-job.yaml"
-immich_job="$longhorn/immich-redis-recurring-job.yaml"
+default_job="$longhorn/recurring-job-default-group.yaml"
 immich_pvc="$repo_root/k8s/applications/media/immich/immich-redis/redis-pvc-labels.yaml"
 
 grep -F 'version: 1.12.1' "$longhorn/kustomization.yaml" >/dev/null
@@ -27,12 +27,17 @@ grep -F 'kind: RecurringJob' "$job" >/dev/null
 grep -F 'task: backup' "$job" >/dev/null
 grep -F 'retain: 7' "$job" >/dev/null
 grep -F 'concurrency: 1' "$job" >/dev/null
-grep -F 'name: immich-redis-offsite' "$immich_job" >/dev/null
-grep -F 'task: backup' "$immich_job" >/dev/null
-grep -F 'retain: 7' "$immich_job" >/dev/null
-grep -F 'concurrency: 1' "$immich_job" >/dev/null
+# PLT-264: opt-in only. No RecurringJob may select the implicit `default` group.
+[[ "$(yq -o=json -I=0 '.spec.groups' "$default_job")" == '["offsite"]' ]]
+grep -F 'retain: 7' "$default_job" >/dev/null
+for recurring in "$longhorn"/*recurring-job*.yaml; do
+  if [[ "$(yq -r '(.spec.groups // []) | contains(["default"])' "$recurring")" != 'false' ]]; then
+    echo "LONGHORN_OFFSITE_PVC_CONTRACT=FAIL: $recurring selects the default group" >&2
+    exit 1
+  fi
+done
 grep -F 'recurring-job.longhorn.io/source: enabled' "$immich_pvc" >/dev/null
-grep -F 'recurring-job.longhorn.io/immich-redis-offsite: enabled' "$immich_pvc" >/dev/null
+grep -F 'recurring-job-group.longhorn.io/no-backup: enabled' "$immich_pvc" >/dev/null
 grep -F 'redis-pvc-labels.yaml' "$repo_root/k8s/applications/media/immich/immich-redis/kustomization.yaml" >/dev/null
 # Regressions: the StatefulSet volumeClaimTemplates are immutable after creation.
 # Apply recurring backup labels only to the existing standalone PVC.
@@ -82,5 +87,8 @@ if rg -n 'atlantis-servicemonitor|atlantis-observability|atlantis-pilot' \
   echo 'LONGHORN_OFFSITE_PVC_CONTRACT=FAIL: obsolete Atlantis reference reintroduced' >&2
   exit 1
 fi
+
+# PLT-264: opt-in selection must match docs/operations/backup-coverage-classes.tsv.
+python3 "$repo_root/scripts/backup-offsite-contract.py"
 
 printf '%s\n' 'LONGHORN_OFFSITE_PVC_CONTRACT=PASS'

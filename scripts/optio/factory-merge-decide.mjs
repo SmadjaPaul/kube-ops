@@ -27,12 +27,15 @@ function instructionDocs() {
 }
 const INSTRUCTIONS = instructionDocs();
 
-// Mandat : documentation seule (liste de pi-merge.sh, relecture du 30/11), hors consignes. L'élargir = PR relue.
+// Mandat : notes d'architecture seules, hors consignes. Liste d'autorisation : docs/operations/ porte des procédures
+// avec commandes que des agents admins suivent (revue de kube-ops#2555). L'élargir = PR relue.
 export function allowedPath(file) {
+  // ASCII, jugé avant toLowerCase : APFS confond « ſecrets.md » et « secrets.md ».
+  if (!/^[A-Za-z0-9._/-]+$/.test(String(file))) return false;
   const p = String(file).toLowerCase();
   if (`/${p}`.includes("/.") || p.includes("mandat") || /^(agents|claude).*\.md$/.test(path.basename(p))) return false;
-  if (INSTRUCTIONS.has(p) || p.startsWith("docs/runbooks/")) return false;
-  return p.startsWith("docs/") && p.endsWith(".md") && !p.startsWith("docs/operations/optio-") && !p.startsWith("docs/decisions");
+  if (INSTRUCTIONS.has(p)) return false;
+  return p.startsWith("docs/architecture/") && p.endsWith(".md");
 }
 
 function inScope(files) {
@@ -104,7 +107,8 @@ export function evaluate(snapshot) {
   if (!same(pull.head?.repo?.full_name, POLICY.repo)) no("fork");
   if (!pull.head?.ref?.startsWith(POLICY.prefix)) no("not_factory_branch");
   if (pull.user?.login !== POLICY.worker.login || pull.user?.id !== POLICY.worker.id) no("not_factory_author");
-  if (/mandat/i.test(`${pull.title}\n${pull.body ?? ""}`)) no("owner_reserved");
+  // Début de mot seulement : « recommandation » ne réserve rien.
+  if (/(?<!\p{L})mandat/iu.test(`${pull.title}\n${pull.body ?? ""}`)) no("owner_reserved");
   // « blocked » est attendu : le verrou `update` s'affiche ainsi ; GitHub applique les autres règles au merge.
   if (pull.mergeable !== true || !["clean", "blocked"].includes(pull.mergeable_state)) no("not_mergeable");
   const strict = rules.some((r) => r.parameters?.strict_required_status_checks_policy === true);
@@ -113,6 +117,8 @@ export function evaluate(snapshot) {
   if (!/^[0-9a-f]{40}$/.test(main ?? "") || !["ahead", "diverged"].includes(compare.status)) no("compare_unexpected");
   reasons.push(...history(snapshot));
   if (!merge) no("merge_conflict");
+  // La revue a jugé la PR sans ces changements de main. Absent = illisible : refus aussi.
+  else if (merge.overlap !== false) no("base_overlap");
   const files = merge?.files ?? [];
   if (!files.length) no("files_missing");
   if (files.some((f) => !allowedPath(f.filename))) no("path_outside_mandate");
@@ -132,7 +138,12 @@ export function evaluate(snapshot) {
   for (const run of [...checks].sort((a, b) => a.id - b.id)) {
     if (run.head_sha === pull.head?.sha) latest.set(`${run.app?.id} ${run.name} ${run.check_suite?.id ?? `run-${run.id}`}`, run);
   }
-  const runs = [...latest.values()];
+  // Un run annulé (concurrence : deux déclenchements sur la même tête) puis rejoué vert par la même App ne juge
+  // rien. Un échec, lui, n'est jamais masqué par une autre suite. Autre PR sur la même tête (autre base) : rien
+  // n'est filtré.
+  const all = [...latest.values()];
+  const runs = all.filter((r) => r.conclusion !== "cancelled" || others?.length !== 0 || !all.some((o) => o.id > r.id && o.name === r.name
+    && o.app?.id === r.app?.id && o.status === "completed" && o.conclusion === "success"));
   const floor = Object.entries(POLICY.checks).map(([context, app]) => ({ context, integration_id: app }));
   for (const { context, integration_id: app } of [...floor, ...required]) {
     const mine = runs.filter((r) => r.name === context && (!app || r.app?.id === app));

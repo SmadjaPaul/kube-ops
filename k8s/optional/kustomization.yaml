@@ -15,7 +15,7 @@ resources:
   - lasuite/routes.yaml
   - lasuite/office-route.yaml
   - lasuite-e2e/networkpolicy.yaml
-  - lasuite-e2e/media.yaml
+  - lasuite/media.yaml
   - lasuite-e2e/quota.yaml
 patches:
   - target: {namespace: lasuite}
@@ -42,15 +42,6 @@ patches:
       - op: replace
         path: /spec/source/helm/valuesObject/backend/envVars/AWS_S3_ENDPOINT_URL
         value: {secretKeyRef: {name: e2e-lasuite-drive-runtime, key: AWS_S3_ENDPOINT_URL}}
-      # Liste Helm : seule la valeur CPU du worker est remplacee.
-      - op: replace
-        path: /spec/source/helm/valuesObject/backend/celeryWorkers/0/resources/requests/cpu
-        value: 25m
-  - target: {kind: Deployment, name: lasuite-valkey}
-    patch: |-
-      - op: replace
-        path: /spec/template/spec/containers/0/resources/requests/cpu
-        value: 10m
   - target: {group: gateway.networking.k8s.io, kind: HTTPRoute, name: lasuite-docs}
     patch: |-
       - op: replace
@@ -68,11 +59,9 @@ patches:
       - op: replace
         path: /spec/rules/3/backendRefs/0/name
         value: e2e-personal-docs-frontend
-      - op: add
-        path: /spec/rules/-
-        value:
-          matches: [{path: {type: PathPrefix, value: /media/}}]
-          backendRefs: [{name: e2e-lasuite-media, port: 8083}]
+      - op: replace
+        path: /spec/rules/4/backendRefs/0/name
+        value: e2e-lasuite-media
   - target: {group: gateway.networking.k8s.io, kind: HTTPRoute, name: lasuite-drive}
     patch: |-
       - op: replace
@@ -84,11 +73,9 @@ patches:
       - op: replace
         path: /spec/rules/1/backendRefs/0/name
         value: e2e-personal-drive-frontend
-      - op: add
-        path: /spec/rules/-
-        value:
-          matches: [{path: {type: PathPrefix, value: /media/}}]
-          backendRefs: [{name: e2e-lasuite-media, port: 8083}]
+      - op: replace
+        path: /spec/rules/2/backendRefs/0/name
+        value: e2e-lasuite-media
   - target: {group: gateway.networking.k8s.io, kind: HTTPRoute, name: lasuite-office}
     patch: |-
       - op: replace
@@ -112,4 +99,5 @@ patches:
         value: |-
           kubectl get secret e2e-lasuite-office-proof >/dev/null 2>&1 || kubectl create secret generic e2e-lasuite-office-proof \
             --from-file=proof_key=/work/proof_key --from-file=proof_key.pub=/work/proof_key.pub
+  - path: lasuite-e2e/patches/media.yaml
   - path: lasuite-e2e/patches/storage.yaml

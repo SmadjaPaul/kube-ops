@@ -23,10 +23,10 @@
 #      l'ApplicationSet previews) ;
 #   e. le projet `apps` refuse (`!ns`) chaque namespace d'infrastructure du projet infrastructure
 #      qui n'est pas un namespace d'application ; sur OKE, il refuse au moins argocd et kube-*.
-#   f. bloc `placement:` (PLT-760) : obligatoire sur OKE, valide s'il est present sur le homelab (champs et
-#      valeurs fermes ; coherence cible/classe/etat) ; sur OKE : arm64, pas de `state: persistent`,
-#      `replicated-offsite` avec `restoreProof`, requests declarees = requests rendues, somme sous la capacite
-#      disponible (allocatable - socle - reserve, k8s/clusters/oracle-a1/capacity.yaml).
+#   f. bloc `placement:` (PLT-760) : propre a OKE (obligatoire dans un descripteur OKE, refuse sur le homelab) ;
+#      champs et valeurs fermes, arm64, pas de `state: persistent`, `replicated-offsite` avec `restoreProof`,
+#      requests declarees = requests rendues, somme sous la capacite disponible
+#      (allocatable - socle - reserve, k8s/clusters/oracle-a1/capacity.yaml).
 #   Le controle c s'applique aux domaines du homelab (agregats de kustomization conserves pour ce seul controle :
 #   plus aucune Application ne les rend depuis la suppression de l'ApplicationSet `applications`, PLT-394).
 #
@@ -138,17 +138,15 @@ fi
 one_of() { # <descripteur> <champ> <valeur> <valeurs admises>
   [[ -n $3 && $3 != *' '* && " $4 " == *" $3 "* ]] || fail "$1: placement.$2 '$3' must be one of: $4"
 }
-check_placement() { # <descripteur affiche> <fichier> <cluster>
-  local d="$1" f="$2" cluster="$3" key target class state survives deps proof cpu mem pods expected=talos
-  local keys='target class state exposure survivesHomelabOff arch requests dependsOn restoreProof'
+check_placement() { # <descripteur affiche> <fichier OKE>
+  local d="$1" f="$2" key class state survives deps proof cpu mem pods
+  local keys='class state exposure survivesHomelabOff arch requests dependsOn restoreProof'
   [[ "$(yq eval '.placement | tag' "$f")" == '!!map' ]] || { fail "$d: placement must be a mapping"; return; }
   while IFS= read -r key; do
     grep -qwF -- "$key" <<<"$keys" || fail "$d: unknown field 'placement.$key' (allowed: $keys)"
   done < <(yq eval '.placement | keys | .[]' "$f")
-  target="$(yq eval '.placement.target // ""' "$f")"
   class="$(yq eval '.placement.class // ""' "$f")"
   state="$(yq eval '.placement.state // ""' "$f")"
-  one_of "$d" target "$target" 'talos oke both'
   one_of "$d" class "$class" 'public risk-isolated always-on ephemeral data-heavy local-only'
   one_of "$d" state "$state" 'none disposable replicated-offsite persistent'
   one_of "$d" exposure "$(yq eval '.placement.exposure // ""' "$f")" 'none lan public'
@@ -165,18 +163,11 @@ check_placement() { # <descripteur affiche> <fichier> <cluster>
     cpu=0m mem=0Mi pods=0
   fi
 
-  [[ $cluster == homelab ]] || expected=oke
-  # `both` est reserve : une app n'a qu'un descripteur tant que l'actif-passif n'existe pas.
-  [[ $target == "$expected" ]] || fail "$d: placement.target must be '$expected' for this descriptor"
-  [[ $class != local-only || $target == talos ]] || fail "$d: class local-only cannot run on OKE"
+  [[ $class != local-only ]] || fail "$d: class local-only cannot run on OKE"
   [[ $class != always-on || $survives == true ]] || fail "$d: class always-on requires survivesHomelabOff: true"
-  if [[ $survives == true ]] && { [[ $target == talos ]] || ((deps > 0)); }; then
-    fail "$d: survivesHomelabOff requires a target outside the homelab and dependsOn: []"
-  fi
-
-  [[ $cluster != homelab ]] || return 0
-  [[ "$(yq eval '.placement.arch' "$f")" != amd64 ]] || fail "$d: placement.arch must include arm64 on $cluster"
-  [[ $state != persistent ]] || fail "$d: state persistent is refused on $cluster (use replicated-offsite with a proven restore off Oracle)"
+  [[ $survives != true ]] || ((deps == 0)) || fail "$d: survivesHomelabOff requires dependsOn: []"
+  [[ "$(yq eval '.placement.arch' "$f")" != amd64 ]] || fail "$d: placement.arch must include arm64 on $oke_cluster"
+  [[ $state != persistent ]] || fail "$d: state persistent is refused on $oke_cluster (use replicated-offsite with a proven restore off Oracle)"
   if [[ $state == replicated-offsite ]]; then
     proof="$(yq eval '.placement.restoreProof // ""' "$f")"
     [[ -n $proof && $proof != /* && $proof != *..* && -f $repo/$proof ]] \
@@ -267,9 +258,12 @@ while IFS=$'\t' read -r cluster f; do
   fi
 
   # f. placement
-  if [[ "$(yq eval 'has("placement")' "$f")" == true ]]; then
-    check_placement "$d" "$f" "$cluster"
-  elif [[ $cluster != homelab ]]; then
+  has_placement="$(yq eval 'has("placement")' "$f")"
+  if [[ $cluster == homelab ]]; then
+    [[ $has_placement == false ]] || fail "$d: placement is only for oracle-a1 descriptors"
+  elif [[ $has_placement == true ]]; then
+    check_placement "$d" "$f"
+  else
     fail "$d: placement is required on $cluster"
   fi
 

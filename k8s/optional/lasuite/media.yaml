@@ -1,4 +1,4 @@
-# PRD-52 : lecture des medias prives, reprise de la configuration nginx amont
+# PRD-52 : lecture des medias prives (production ; la recette surcharge les seules variables), reprise de la configuration nginx amont
 # (docker/files/production/etc/nginx, Docs v6.0.4 et Drive v0.25.3). La Gateway Cilium
 # n'a pas d'auth externe : ce proxy demande l'autorisation au backend (media-auth),
 # puis lit R2 avec les seuls en-tetes signes que le backend renvoie. Le proxy ne
@@ -23,7 +23,7 @@ data:
 
     server {
       listen 8083;
-      server_name docs-e2e.smadja.dev;
+      server_name ${DOCS_HOST};
 
       location /media/ {
         auth_request /media-auth;
@@ -35,14 +35,14 @@ data:
         proxy_set_header X-Amz-Content-SHA256 $authContentSha256;
         proxy_set_header Cookie "";
         set $s3 ${DOCS_S3_ENDPOINT};
-        rewrite ^/media/(.*)$ /lasuite-e2e-docs-media/$1 break;
+        rewrite ^/media/(.*)$ /${DOCS_BUCKET}/$1 break;
         proxy_pass $s3;
         add_header Content-Security-Policy "default-src 'none'" always;
       }
 
       location = /media-auth {
         internal;
-        set $backend http://e2e-personal-docs-backend.e2e-lasuite.svc.cluster.local;
+        set $backend http://${DOCS_BACKEND};
         proxy_pass $backend/api/v1.0/documents/media-auth/;
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-Proto https;
@@ -57,7 +57,7 @@ data:
 
     server {
       listen 8083;
-      server_name drive-e2e.smadja.dev;
+      server_name ${DRIVE_HOST};
 
       location /media/ {
         auth_request /media-auth;
@@ -69,7 +69,7 @@ data:
         proxy_set_header X-Amz-Content-SHA256 $authContentSha256;
         proxy_set_header Cookie "";
         set $s3 ${DRIVE_S3_ENDPOINT};
-        rewrite ^/media/(.*)$ /lasuite-e2e-drive-media/$1 break;
+        rewrite ^/media/(.*)$ /${DRIVE_BUCKET}/$1 break;
         proxy_pass $s3;
         add_header Content-Security-Policy "default-src 'none'" always;
         add_header Content-Disposition "attachment" always;
@@ -85,14 +85,14 @@ data:
         proxy_set_header X-Amz-Content-SHA256 $authContentSha256;
         proxy_set_header Cookie "";
         set $s3 ${DRIVE_S3_ENDPOINT};
-        rewrite ^/media/preview/(.*)$ /lasuite-e2e-drive-media/$1 break;
+        rewrite ^/media/preview/(.*)$ /${DRIVE_BUCKET}/$1 break;
         proxy_pass $s3;
         add_header Content-Security-Policy "default-src 'none'" always;
       }
 
       location = /media-auth {
         internal;
-        set $backend http://e2e-personal-drive-backend.e2e-lasuite.svc.cluster.local;
+        set $backend http://${DRIVE_BACKEND};
         proxy_pass $backend/api/v1.0/items/media-auth/;
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-Proto https;
@@ -127,10 +127,16 @@ spec:
           env:
             - {name: NGINX_ENTRYPOINT_LOCAL_RESOLVERS, value: "1"}
             - {name: NGINX_ENVSUBST_FILTER, value: "^(DOCS_|DRIVE_|NGINX_LOCAL_)"}
+            - {name: DOCS_HOST, value: docs.smadja.dev}
+            - {name: DOCS_BUCKET, value: homelab-lasuite-docs}
+            - {name: DOCS_BACKEND, value: personal-docs-backend.lasuite.svc.cluster.local}
+            - {name: DRIVE_HOST, value: drive.smadja.dev}
+            - {name: DRIVE_BUCKET, value: homelab-lasuite-drive}
+            - {name: DRIVE_BACKEND, value: personal-drive-backend.lasuite.svc.cluster.local}
             - name: DOCS_S3_ENDPOINT
-              valueFrom: {secretKeyRef: {name: e2e-lasuite-docs-runtime, key: AWS_S3_ENDPOINT_URL}}
+              valueFrom: {secretKeyRef: {name: lasuite-docs-runtime, key: AWS_S3_ENDPOINT_URL}}
             - name: DRIVE_S3_ENDPOINT
-              valueFrom: {secretKeyRef: {name: e2e-lasuite-drive-runtime, key: AWS_S3_ENDPOINT_URL}}
+              valueFrom: {secretKeyRef: {name: lasuite-drive-runtime, key: AWS_S3_ENDPOINT_URL}}
           ports: [{name: http, containerPort: 8083}]
           readinessProbe: {httpGet: {path: /healthz, port: http}}
           resources:
