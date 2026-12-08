@@ -63,6 +63,13 @@ test("une annulation postérieure au vert, ou sans remplaçant vert, refuse touj
   }
 });
 
+test("une autre PR sur la même tête : une annulation n'est plus filtrée", () => {
+  const w = world();
+  w.others = [{ reviews: [], events: [] }];
+  w.checks.push(check("pr-scope-check", 15368, { id: 9, check_suite: { id: 98 }, conclusion: "cancelled" }));
+  assert.ok(evaluate(w).includes("check_not_green:pr-scope-check"));
+});
+
 const refused = {
   // Un commit de merge fabriqué donne plusieurs bases : le diff d'une seule base cache ce qui sera annulé.
   merge_commit_in_branch: [(w) => { w.compare.commits[0].parents.push({ sha: "d".repeat(40) }); }, (w) => { delete w.compare.commits[0].parents; }],

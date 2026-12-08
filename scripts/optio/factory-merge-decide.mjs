@@ -136,9 +136,10 @@ export function evaluate(snapshot) {
     if (run.head_sha === pull.head?.sha) latest.set(`${run.app?.id} ${run.name} ${run.check_suite?.id ?? `run-${run.id}`}`, run);
   }
   // Un run annulé (concurrence : deux déclenchements sur la même tête) puis rejoué vert par la même App ne juge
-  // rien. Un échec, lui, n'est jamais masqué par une autre suite.
+  // rien. Un échec, lui, n'est jamais masqué par une autre suite. Autre PR sur la même tête (autre base) : rien
+  // n'est filtré.
   const all = [...latest.values()];
-  const runs = all.filter((r) => r.conclusion !== "cancelled" || !all.some((o) => o.id > r.id && o.name === r.name
+  const runs = all.filter((r) => r.conclusion !== "cancelled" || others?.length !== 0 || !all.some((o) => o.id > r.id && o.name === r.name
     && o.app?.id === r.app?.id && o.status === "completed" && o.conclusion === "success"));
   const floor = Object.entries(POLICY.checks).map(([context, app]) => ({ context, integration_id: app }));
   for (const { context, integration_id: app } of [...floor, ...required]) {
