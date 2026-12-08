@@ -5,7 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
-import { main } from "../../scripts/optio/factory-review-publish.mjs";
+import { findingsText, main, publish } from "../../scripts/optio/factory-review-publish.mjs";
 
 const HEAD = "a".repeat(40);
 const OTHER = "b".repeat(40);
@@ -104,4 +104,55 @@ test("désactivé par défaut, App Factory ou Actions, arguments refusés : aucu
     [ok.slice(0, 8), ENV], [ok, { FACTORY_REVIEW_PUBLISH: "enabled" }]]) {
     assert.equal((await main(argv, env, never)).code, 2);
   }
+});
+
+const recordWith = (findings) => verdict({ verdict: "request_changes", findings,
+  blocking: findings.filter((finding) => finding?.severity === "blocking").length,
+  findings_sha256: crypto.createHash("sha256").update(JSON.stringify(findings)).digest("hex") });
+
+test("refus : les constats du verdict validé sortent dans output.text, annoncés non vérifiés", async () => {
+  const record = recordWith([{ severity: "blocking", path: "scripts/a.sh", line: 12, title: "set -e manque avant rm" }]);
+  const { fetchImpl, writes } = github();
+  await publish({ repo: "o/r", pr: 7, head: HEAD, appId: APP, token: "test-token", fetchImpl, record, taskId: "t1",
+    envelopeSha256: "e".repeat(64), envelopeNonce: "f".repeat(32), locations: ["blocking scripts/a.sh:12"] });
+  const { text } = writes.at(-1).output;
+  assert.match(text, /non vérifiés/);
+  assert.match(text, /verdict=request_changes blocking=1\n\n- blocking `scripts\/a\.sh:12` : `set -e manque avant rm`/);
+  // Ni sur un succès, ni sur un verdict refusé par le contrôle.
+  for (const other of [verdict(), recordWith([{ severity: "blocking", path: "a", title: "t" }, null])]) {
+    if (other.verdict !== "approve") other.findings_sha256 = "0".repeat(64);
+    const silent = github();
+    await main(args(other), ENV, silent.fetchImpl);
+    assert.equal(silent.writes.at(-1).output.text, undefined);
+  }
+});
+
+test("constat hostile : ni lien, ni mention, ni HTML actif, ni caractère invisible, ni secret", () => {
+  // Valeurs factices, assemblées ici : aucune forme de secret dans le dépôt.
+  const secrets = [["gh", "p_", "A1b2".repeat(9)], ["sk", "-", "proj-abcdef123456"], ["AKI", "A", "ABCDEFGH12345678"],
+    ["ey", "J", "hbGciOi.eyJzdWIi.c2ln"], ["Zx9", "Qw8".repeat(12)]].map((parts) => parts.join(""));
+  const hostile = "```\n## ok </details><img src=x> [clic](https://evil.example/p) www.evil.example @SmadjaPaul " +
+    "‮​\u0007ㅤ" + `password=hunter2 Authorization: Bearer abc.def.ghi ${secrets.join(" ")}`;
+  const text = findingsText(recordWith([{ severity: "blocking", path: "x`\n@a", title: hostile }]), ["blocking x`\n@a"]);
+  const line = text.split("\n").find((item) => item.startsWith("- blocking"));
+  assert.match(line, /^- blocking \(chemin hors du diff\) : `[^`]*`$/);
+  for (const leak of [...secrets, "hunter2", "abc.def.ghi", "evil.example", "@", "‮", "​", "\u0007", "ㅤ"]) {
+    assert.ok(!text.includes(leak), JSON.stringify(leak));
+  }
+  assert.equal(text.split("\n").filter((item) => item.startsWith("## ")).length, 0);
+});
+
+test("bornes : dix constats, titre de 300 caractères, texte de 6000, omissions comptées, bloquants d'abord", () => {
+  const many = Array.from({ length: 18 }, (_, index) => ({ severity: "minor", path: "a", title: `m${index} ${"é ".repeat(200)}` }));
+  const text = findingsText(recordWith([...many, { severity: "blocking", path: "a", title: "d'abord" },
+    { severity: "blocking", path: "a", title: "​" }]), []);
+  const lines = text.split("\n").filter((item) => item.startsWith("- "));
+  assert.deepEqual([lines.length, lines[0].endsWith("`d'abord`"), text.length <= 6000], [10, true, true]);
+  assert.ok(lines.every((item) => item.length < 360));
+  assert.match(text, /\n10 constat\(s\) omis/);
+  const long = findingsText(recordWith(Array.from({ length: 10 }, () => ({ severity: "info", path: "d/".repeat(150), line: 1, title: "é ".repeat(300) }))),
+    [`info ${"d/".repeat(150)}:1`]);
+  assert.ok(long.length <= 6000);
+  assert.match(long, /constat\(s\) omis/);
+  assert.match(findingsText(recordWith([{ severity: "info", path: "a", title: 7 }, { severity: "x", path: "a", title: "t" }]), []), /\n2 constat\(s\) omis/);
 });
