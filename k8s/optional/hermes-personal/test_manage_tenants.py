@@ -123,14 +123,14 @@ class TenantContractTest(unittest.TestCase):
     def test_personal_model_secret_and_alias_are_tenant_scoped(self):
         document = json.loads(mod.TEMPLATE.read_text())
         values = values_from(document)
-        secret = values["externalSecret"]
-        self.assertTrue(secret["enabled"])
-        self.assertEqual(secret["target"]["name"], "hermes-runtime")
-        self.assertEqual(secret["secretStoreRef"]["name"], "k8s-agentgateway")
-        self.assertEqual(secret["data"][0]["secretKey"], "OPENAI_API_KEY")
-        self.assertEqual(secret["data"][0]["remoteRef"], {
+        self.assertFalse(values["externalSecret"]["enabled"])
+        self.assertEqual(values["extraEnvFrom"], [{"secretRef": {"name": "hermes-runtime"}}])
+        secret = resource_from(values, "ExternalSecret", "hermes")
+        self.assertEqual(secret["spec"]["target"]["name"], "hermes-runtime")
+        self.assertEqual(secret["spec"]["secretStoreRef"]["name"], "k8s-agentgateway")
+        self.assertEqual(secret["spec"]["data"][0]["secretKey"], "OPENAI_API_KEY")
+        self.assertEqual(secret["spec"]["data"][0]["remoteRef"], {
             "key": "{{ .agentgatewaySecretName }}", "property": "{{ .agentgatewaySecretProperty }}"})
-        self.assertFalse(any(o.get("kind") == "ExternalSecret" for o in values["extraResources"]))
         self.assertEqual(values["config"], {})
         self.assertNotIn("OPENAI_BASE_URL", values)
         self.assertFalse(values["bootstrap"]["enabled"])

@@ -65,27 +65,15 @@
                 "enabled": false
               },
               "externalSecret": {
-                "enabled": true,
-                "refreshInterval": "1h",
-                "secretStoreRef": {
-                  "kind": "ClusterSecretStore",
-                  "name": "k8s-agentgateway"
-                },
-                "target": {
-                  "name": "hermes-runtime",
-                  "creationPolicy": "Owner",
-                  "deletionPolicy": "Retain"
-                },
-                "data": [
-                  {
-                    "secretKey": "OPENAI_API_KEY",
-                    "remoteRef": {
-                      "key": "{{ .agentgatewaySecretName }}",
-                      "property": "{{ .agentgatewaySecretProperty }}"
-                    }
-                  }
-                ]
+                "enabled": false
               },
+              "extraEnvFrom": [
+                {
+                  "secretRef": {
+                    "name": "hermes-runtime"
+                  }
+                }
+              ],
               "service": {
                 "enabled": true,
                 "type": "ClusterIP",
@@ -253,6 +241,40 @@
                 }
               ],
               "extraResources": [
+                {
+                  "apiVersion": "external-secrets.io/v1",
+                  "kind": "ExternalSecret",
+                  "metadata": {
+                    "name": "hermes",
+                    "labels": {
+                      "app.kubernetes.io/part-of": "personal-platform"
+                    }
+                  },
+                  "spec": {
+                    "refreshInterval": "1h",
+                    "secretStoreRef": {
+                      "kind": "ClusterSecretStore",
+                      "name": "k8s-agentgateway"
+                    },
+                    "target": {
+                      "name": "hermes-runtime",
+                      "creationPolicy": "Owner",
+                      "deletionPolicy": "Retain",
+                      "template": {
+                        "type": "Opaque"
+                      }
+                    },
+                    "data": [
+                      {
+                        "secretKey": "OPENAI_API_KEY",
+                        "remoteRef": {
+                          "key": "{{ .agentgatewaySecretName }}",
+                          "property": "{{ .agentgatewaySecretProperty }}"
+                        }
+                      }
+                    ]
+                  }
+                },
                 {
                   "apiVersion": "v1",
                   "kind": "ConfigMap",
