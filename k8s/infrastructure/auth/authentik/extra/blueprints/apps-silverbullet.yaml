@@ -2,8 +2,9 @@
 # yamllint disable-file
 # PLT-805 : OIDC privé SilverBullet. Authentik génère le secret client (absent de Git) ; il est
 # recopié une fois dans Dashboard > Settings > Authentication. Accès : authentik-admins, et le groupe
-# silverbullet-users (aucun droit Authentik). Ses membres sont gérés dans Authentik, pas ici : `users`
-# reste absent pour qu'une réapplication ne les retire pas.
+# silverbullet-users (aucun droit Authentik). Ses membres sont déclarés ici, dans `users` : une
+# réapplication retire tout membre ajouté à la main dans Authentik. Chaque personne exige une décision
+# (journal homelab-infra) ; Maureen : D-2026-12-08-09.
 version: 1
 metadata:
   name: Apps - SilverBullet
@@ -11,7 +12,9 @@ entries:
   - id: silverbullet_users
     model: authentik_core.group
     identifiers: {name: silverbullet-users}
-    attrs: {is_superuser: false}
+    attrs:
+      is_superuser: false
+      users: [!Find [authentik_core.user, [username, "maureen"]]]
   - id: silverbullet_verified_email
     model: authentik_providers_oauth2.scopemapping
     identifiers:
