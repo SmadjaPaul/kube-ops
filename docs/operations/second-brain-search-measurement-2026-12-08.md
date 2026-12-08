@@ -4,18 +4,15 @@
 
 ## Décision
 
-**QMD écarté (`not_enabled`).** La recherche native suffit pour la recherche lexicale FR/EN : nDCG@10
-et rappel@10 valent 1,00 sur les 20 requêtes lexicales, à 100 comme à 1000 notes, en p95 ≤ 0,2 ms et
-≤ 77 Mio de RSS pic. Aucun gain n'est démontré, donc aucun index supplémentaire n'est activé ; l'écart
-restant (paraphrase, inter-langue) relève du mode sémantique natif.
+**QMD écarté (`not_enabled`).** La recherche native suffit pour la recherche lexicale FR/EN : nDCG@10 et
+rappel@10 valent 1,00 sur les 20 requêtes lexicales, à 100 comme à 1000 notes, en p95 ≤ 0,2 ms et ≤ 77 Mio
+de RSS pic. Aucun gain n'est démontré, donc aucun index supplémentaire n'est activé ; l'écart restant (paraphrase, inter-langue) relève du mode sémantique natif.
 
 ## Corpus et méthode
 
 - Corpus fictif déterministe (graine 811) : 10 sujets × 5 sous-sujets, FR/EN alternés, 138 termes.
-- 40 requêtes : 20 lexicales (sous-sujet cité sans accent) + 20 paraphrases (aucun mot partagé).
-- Pertinence exigée : même sujet, même langue, même sous-sujet ; l'autre langue est un distracteur.
-- Index inversé en mémoire (titre ×3, tags ×2, corps ×1) : « All words », accents pliés, pluriels ;
-  latence p50/p95 sur 40 requêtes ; RSS pic via `process.resourceUsage().maxRSS`.
+- 40 requêtes : 20 lexicales (sous-sujet cité sans accent) + 20 paraphrases (aucun mot partagé) ; pertinence exigée : même sujet, même langue, même sous-sujet, l'autre langue est un distracteur.
+- Index inversé en mémoire (titre ×3, tags ×2, corps ×1) : « All words », accents pliés, pluriels ; latence p50/p95 sur 40 requêtes ; RSS pic via `process.resourceUsage().maxRSS`.
 
 ## Mesures
 
@@ -29,23 +26,18 @@ restant (paraphrase, inter-langue) relève du mode sémantique natif.
 | RAM base / pic | 55,1 / 63,6 Mio | 64,4 / 76,3 Mio |
 | Construction index | 4,7 ms | 33,5 ms |
 
-Valeurs d'une exécution (Node 26.14.0, 2026-12-08) : la latence varie d'une exécution à l'autre (p95
-observé entre 0,05 et 0,21 ms), la pertinence et les digests sont stables.
+Valeurs d'une exécution (Node 26.14.0, 2026-12-08) : la latence varie d'une exécution à l'autre (p95 observé entre 0,05 et 0,21 ms), la pertinence et les digests sont stables.
 
 ## Seuils et garde-fous
 
 - QMD n'est activé que si gain nDCG ≥ 0,05, latence p95 ≤ 2× native, RAM pic ≤ 1,5× native (p95 ≤ 250 ms).
 - Index local par tenant, reconstructible (graine + digest) ; aucun MCP public ; aucun corpus sensible.
-- Refus fail-closed : corpus sensible → exception ; QMD non mesuré → `not_enabled`, jamais `PASS`.
-- Valeurs injectées dans la commande QMD (`{corpus}`, `{tenant}`, `{work}`, `{query}`) : quotées, un mot du
-  corpus n'est jamais interprété par le shell.
-- Seuil RAM : un pic RSS de QMD non mesuré ne vaut pas seuil tenu, QMD reste écarté.
+- Refus fail-closed : corpus sensible → exception ; QMD non mesuré → `not_enabled`, jamais `PASS` ; pic RSS de QMD non mesuré → seuil RAM non tenu ; valeurs injectées dans la commande QMD (`{corpus}`, `{tenant}`, `{work}`, `{query}`) → quotées, un mot du corpus n'est jamais interprété par le shell.
 
 ## Reproduction
 
 ```bash
-node scripts/second-brain-search-bench.mjs --corpus-size 100 --work-dir /tmp/bench
-node scripts/second-brain-search-bench.mjs --corpus-size 1000 --work-dir /tmp/bench
+node scripts/second-brain-search-bench.mjs --corpus-size {100,1000} --work-dir /tmp/bench
 node --test tests/harness/second-brain-search-bench-test.mjs
 ```
 

@@ -186,9 +186,7 @@ export async function runMeasured(command, args, options = {}) {
   return { status, stdout, stderr, ms: Number(process.hrtime.bigint() - started) / 1e6, peakRssMib: peakKb ? peakKb / 1024 : null };
 }
 /** Valeur injectee dans une commande shell : quotee, jamais interpretee par le shell. */
-export function shellQuote(value) {
-  return `'${String(value).replace(/'/g, "'\\''")}'`;
-}
+export const shellQuote = (value) => `'${String(value).replace(/'/g, "'\\''")}'`;
 const expand = (template, values) => template.replace(/\{(\w+)\}/g, (match, key) => (key in values ? shellQuote(values[key]) : match));
 export async function measureQmd({ setup, command, corpusDir, tenant, queries, workDir }) {
   if (!setup || !command) return { status: 'BLOCKED', reason: 'qmd_not_configured' };
