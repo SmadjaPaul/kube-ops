@@ -90,7 +90,9 @@ export async function run({ mode, appId, pem, fetchImpl = fetch, mergeTreeImpl =
   if (appId !== POLICY.mergerAppId) throw new Error("merger_app_refused");
   const now = Math.floor(Date.now() / 1000);
   const b64u = (value) => Buffer.from(value).toString("base64url");
-  const data = `${b64u('{"alg":"RS256","typ":"JWT"}')}.${b64u(JSON.stringify({ iat: now - 60, exp: now + 540, iss: appId }))}`;
+  const header = b64u(JSON.stringify({ alg: "RS256", typ: "JWT" }));
+  const claims = b64u(JSON.stringify({ iat: now - 60, exp: now + 540, iss: appId }));
+  const data = `${header}.${claims}`;
   const asApp = client(`${data}.${b64u(crypto.sign("sha256", Buffer.from(data), pem))}`, fetchImpl);
   const installation = await asApp(`${root}/installation`);
   // Une App élargie (Administration, Workflows, Checks write…) n'est plus ce mergeur.
