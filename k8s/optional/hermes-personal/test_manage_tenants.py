@@ -157,7 +157,11 @@ class TenantContractTest(unittest.TestCase):
                     for http in target.get("rules", {}).get("http", []))
             for rule in egress))
         self.assertTrue(any(
-            any(target.get("rules", {}).get("dns") == [{"matchPattern": "*"}]
+            any(target.get("rules", {}).get("dns") == [
+                    {"matchName": "auth.smadja.dev"},
+                    {"matchName": "agentgateway.agentgateway.svc.cluster.local"},
+                    {"matchName": "keda-add-ons-http-interceptor-proxy.keda.svc.cluster.local"},
+                ]
                 for target in rule.get("toPorts", []))
             for rule in egress))
         route = resource_from(values, "HTTPRoute", "hermes")

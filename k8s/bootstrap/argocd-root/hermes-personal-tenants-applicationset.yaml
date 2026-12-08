@@ -399,7 +399,13 @@
                             "rules": {
                               "dns": [
                                 {
-                                  "matchPattern": "*"
+                                  "matchName": "auth.smadja.dev"
+                                },
+                                {
+                                  "matchName": "agentgateway.agentgateway.svc.cluster.local"
+                                },
+                                {
+                                  "matchName": "keda-add-ons-http-interceptor-proxy.keda.svc.cluster.local"
                                 }
                               ]
                             }
