@@ -1,5 +1,4 @@
-# PLT-821 : base analytique `orilue` et role source SELECT seul, dans le cluster partage
-# (D-2026-11-13-02 : pas de cinquieme cluster). Modele : app-database.example.tmpl.
+# PLT-821 : base `orilue` et role source, cluster partage (D-2026-11-13-02). Modele : app-database.example.tmpl.
 apiVersion: generators.external-secrets.io/v1alpha1
 kind: Password
 metadata: {name: pg-orilue, namespace: databases}
@@ -39,13 +38,13 @@ spec:
   target: {name: pg-orilue--src, creationPolicy: Orphan, template: {engineVersion: v2, type: kubernetes.io/basic-auth, metadata: {labels: {cnpg.io/reload: "true"}}, data: {username: orilue_src_miniflux, password: "{{ .password }}"}}}
   dataFrom: [{sourceRef: {generatorRef: {apiVersion: generators.external-secrets.io/v1alpha1, kind: Password, name: pg-orilue--src}}}]
 ---
-# Isolation de la base et droits minimaux du role source (SELECT seul, aucune ecriture). Deux
-# conteneurs, deux identites : `orilue` proprietaire de sa base, `miniflux` des tables source.
+# Isolation et droits du role source (SELECT sur les seules colonnes lues). Deux identites : `orilue`, `miniflux`.
 apiVersion: batch/v1
 kind: Job
 metadata: {name: pg-shared-homelab-orilue-isolation, namespace: databases, annotations: {argocd.argoproj.io/hook: PostSync, argocd.argoproj.io/hook-delete-policy: BeforeHookCreation}}
 spec:
   backoffLimit: 3
+  activeDeadlineSeconds: 900
   template:
     metadata: {labels: {app.kubernetes.io/name: pg-shared-homelab-orilue-isolation}}
     spec:
@@ -65,7 +64,7 @@ spec:
               psql -v ON_ERROR_STOP=1 -c "REVOKE CONNECT ON DATABASE orilue FROM PUBLIC"
               ok=$(psql -v ON_ERROR_STOP=1 -tA -c "SELECT d.datacl IS NOT NULL AND NOT EXISTS (SELECT 1 FROM aclexplode(d.datacl) a WHERE a.grantee = 0 AND a.privilege_type = 'CONNECT') FROM pg_database d WHERE d.datname = 'orilue'")
               test "$ok" = "t" || { echo "PUBLIC a encore CONNECT sur orilue" >&2; exit 1; }
-          env: [{name: PGHOST, value: pg-shared-homelab-rw.databases.svc.cluster.local}, {name: PGDATABASE, value: orilue}, {name: PGSSLMODE, value: require}, {name: PGUSER, valueFrom: {secretKeyRef: {name: pg-orilue, key: username}}}, {name: PGPASSWORD, valueFrom: {secretKeyRef: {name: pg-orilue, key: password}}}]
+          env: [{name: PGHOST, value: pg-shared-homelab-rw.databases.svc.cluster.local}, {name: PGDATABASE, value: orilue}, {name: PGSSLMODE, value: require}, {name: PGCONNECT_TIMEOUT, value: "10"}, {name: PGUSER, valueFrom: {secretKeyRef: {name: pg-orilue, key: username}}}, {name: PGPASSWORD, valueFrom: {secretKeyRef: {name: pg-orilue, key: password}}}]
           resources: {requests: {cpu: 10m, memory: 32Mi}, limits: {cpu: "1", memory: 128Mi}}
           securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
         - name: grant-source
@@ -73,11 +72,13 @@ spec:
           command: [sh, -ec]
           args:
             - |
-              i=0; until psql -v ON_ERROR_STOP=1 -tA -c "SELECT 1 FROM pg_roles WHERE rolname = 'orilue_src_miniflux'" >/dev/null 2>&1; do i=$((i+1)); [ "$i" -ge 60 ] && { echo "role source indisponible" >&2; exit 1; }; sleep 10; done
+              i=0; until [ "$(psql -v ON_ERROR_STOP=1 -tA -c "SELECT 1 FROM pg_roles WHERE rolname = 'orilue_src_miniflux'" 2>/dev/null)" = 1 ]; do i=$((i+1)); [ "$i" -ge 60 ] && { echo "role source indisponible" >&2; exit 1; }; sleep 10; done
               psql -v ON_ERROR_STOP=1 -c "GRANT CONNECT ON DATABASE miniflux TO orilue_src_miniflux"
               psql -v ON_ERROR_STOP=1 -c "GRANT USAGE ON SCHEMA public TO orilue_src_miniflux"
-              psql -v ON_ERROR_STOP=1 -c "GRANT SELECT ON TABLE public.entries TO orilue_src_miniflux"
-          env: [{name: PGHOST, value: pg-shared-homelab-rw.databases.svc.cluster.local}, {name: PGDATABASE, value: miniflux}, {name: PGSSLMODE, value: require}, {name: PGUSER, valueFrom: {secretKeyRef: {name: pg-miniflux, key: username}}}, {name: PGPASSWORD, valueFrom: {secretKeyRef: {name: pg-miniflux, key: password}}}]
+              psql -v ON_ERROR_STOP=1 -c "GRANT SELECT (id, feed_id, published_at, title, url) ON TABLE public.entries TO orilue_src_miniflux"
+              got=$(psql -v ON_ERROR_STOP=1 -tA -c "SELECT string_agg(attname, ',' ORDER BY attname) FROM pg_attribute WHERE attrelid = 'public.entries'::regclass AND attnum > 0 AND NOT attisdropped AND has_column_privilege('orilue_src_miniflux', attrelid, attnum, 'SELECT')")
+              test "$got" = "feed_id,id,published_at,title,url" || { echo "colonnes lisibles inattendues : $got" >&2; exit 1; }
+          env: [{name: PGHOST, value: pg-shared-homelab-rw.databases.svc.cluster.local}, {name: PGDATABASE, value: miniflux}, {name: PGSSLMODE, value: require}, {name: PGCONNECT_TIMEOUT, value: "10"}, {name: PGUSER, valueFrom: {secretKeyRef: {name: pg-miniflux, key: username}}}, {name: PGPASSWORD, valueFrom: {secretKeyRef: {name: pg-miniflux, key: password}}}]
           resources: {requests: {cpu: 10m, memory: 32Mi}, limits: {cpu: "1", memory: 128Mi}}
           securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
 ---

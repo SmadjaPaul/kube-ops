@@ -1,5 +1,4 @@
-# PLT-821 : SQL de la chaine Orilue (lecture postgres_fdw -> landing -> vues mart) et son
-# declencheur. Le CronJob est suspendu : aucune donnee reelle avant les portes PLT-822/PLT-823.
+# PLT-821 : SQL (postgres_fdw -> landing -> mart) et CronJob suspendu jusqu'aux portes PLT-822/PLT-823.
 apiVersion: v1
 kind: ConfigMap
 metadata: {name: orilue-sql, namespace: orilue}

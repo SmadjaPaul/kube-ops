@@ -1,9 +1,7 @@
 #!/usr/bin/env bash
 # PLT-821 : contrat de la fondation SQL-first d'Orilue.
-# Refuse : source ou projection incoherente avec le SQL, droit ou ecriture hors `landing`/`mart`,
-# table de credentials, job non epingle ou non borne, reseau plus large que PostgreSQL et DNS,
-# secret hors pg-orilue*, base, role ou extension manquants. Statique : aucun cluster ni reseau ;
-# fixtures en mktemp, chaque fixture negative doit etre refusee pour son propre code.
+# Refuse : projection, droit, ecriture, job, reseau, secret, base ou role hors contrat. Statique, sans
+# cluster ni reseau ; fixtures en mktemp, chaque fixture negative est refusee pour son propre code.
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -78,6 +76,8 @@ analyze() { # <racine> : analyse l'arbre (reel ou fixture) et remplit $tmp/viola
   if grep -inE 'GRANT (INSERT|UPDATE|DELETE|TRUNCATE|ALL)' "$root/$db/orilue-database.yaml" >/dev/null; then
     violation write-grant
   fi
+  want=$(yq -r '.projections[0].columns | join(", ")' "$tmp/contracts.yaml")
+  if grep -q 'GRANT SELECT ON' "$root/$db/orilue-database.yaml" || ! grep -qF "GRANT SELECT ($want) ON TABLE public.entries TO orilue_src_miniflux" "$root/$db/orilue-database.yaml"; then violation column-grant-mismatch; fi
   sort -u "$tmp/violations.txt" -o "$tmp/violations.txt"
 }
 
@@ -111,6 +111,7 @@ fi
 expect_refused "projection-mismatch" "$adr" 's/columns: \[id, feed_id, published_at, title, url\]/columns: [id, feed_id, published_at, title, url, content]/'
 expect_refused "write-outside-landing" "$app/pipeline.yaml" 's/INSERT INTO landing.miniflux_entries/INSERT INTO miniflux.entries/'
 expect_refused "bad-secret-read" "$app/externalsecret.yaml" 's|key: pg-orilue|key: pg-miniflux|'
+expect_refused "column-grant-mismatch" "$db/orilue-database.yaml" 's/GRANT SELECT (id, /GRANT SELECT (content, id, /'
 expect_refused "no-egress-deny" "$app/networkpolicy.yaml" 's|cidr: 10.0.0.0/8|cidr: 192.0.2.0/24|'
 
 if command -v shellcheck >/dev/null; then

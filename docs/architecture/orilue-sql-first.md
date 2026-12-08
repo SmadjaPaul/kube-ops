@@ -9,7 +9,7 @@ Miniflux est exploitable en SQL (`fdw`) : `entries(id, feed_id, published_at, ti
 
 ## 2. Règles de lecture
 
-Rôle source `orilue_src_miniflux` : `CONNECT`, `USAGE`, `SELECT` sur les seules tables projetées, aucun droit d'écriture ; il a son propre secret généré `pg-orilue--src` ; l'identité par personne arrive avec PLT-822. Aucune table de credentials ni de sessions : les mots de passe viennent de l'ESO, jamais de Git ni de Doppler. Egress Cilium limité au DNS et à PostgreSQL (`egressDeny` : API Kubernetes et `10.0.0.0/8`), entrée fermée. Chaque job porte `statement_timeout` 60 s et `lock_timeout` 10 s ; le SQL échoue fermé, une dérive de schéma arrête le job.
+Rôle source `orilue_src_miniflux` : `CONNECT`, `USAGE`, `SELECT` sur les seules colonnes projetées, aucun droit d'écriture ; il a son propre secret généré `pg-orilue--src` ; l'identité par personne arrive avec PLT-822. Aucune table de credentials ni de sessions : les mots de passe viennent de l'ESO, jamais de Git ni de Doppler. Egress Cilium limité au DNS et à PostgreSQL (`egressDeny` : API Kubernetes et `10.0.0.0/8`), entrée fermée. Chaque job porte `statement_timeout` 60 s et `lock_timeout` 10 s ; le SQL échoue fermé, une dérive de schéma arrête le job.
 
 ## 3. Lineage, correction, suppression, fraîcheur
 
