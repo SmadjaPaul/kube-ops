@@ -165,6 +165,11 @@ valkey="$(egress_to '.toPorts[0].ports[0].port == "6379"')"
 [ "$valkey" = "lasuite-docs lasuite-drive lasuite-drive-jobs " ] || fail "sortie Valkey : $valkey"
 r2="$(egress_to '(.toFQDNs // [] | .[0].matchPattern) == "*.eu.r2.cloudflarestorage.com"')"
 [ "$r2" = "lasuite-docs lasuite-docs-databases lasuite-drive lasuite-drive-database lasuite-drive-jobs " ] || fail "sortie R2 (medias et sauvegardes) : $r2"
+# WOPI : par la Gateway, la sortie du client doit aussi nommer le pod servi.
+wopi="$(egress_to '.toPorts[0].ports[0].port == "9980" and .toEndpoints[0].matchLabels["app.kubernetes.io/instance"] == "personal-office"')"
+[ "$wopi" = "lasuite-drive " ] || fail "decouverte WOPI Drive -> Office : $wopi"
+rappel="$(egress_to '.toPorts[0].ports[0].port == "8000" and .toEndpoints[0].matchLabels["app.kubernetes.io/instance"] == "personal-drive"')"
+[ "$rappel" = "lasuite-office " ] || fail "rappel WOPI Office -> Drive : $rappel"
 # Le chart Docs pose name=docs : un selecteur `impress` ne selectionne aucun pod.
 if grep -Eq 'app\.kubernetes\.io/name: impress([,}]|$)' "$netpol"; then fail "selecteur de pods Docs inexistant (impress)"; fi
 # Chaque base n'accepte que son application.

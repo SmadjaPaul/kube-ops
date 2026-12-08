@@ -103,6 +103,11 @@ spec:
     - toCIDRSet:
         - cidr: 10.0.20.192/32
       toPorts: [{ports: [{port: "443", protocol: TCP}]}]
+    # Decouverte WOPI : la Gateway applique aussi la sortie du client vers le
+    # pod servi. Sans cette regle, elle repond 403 et Drive n'ouvre rien.
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: lasuite, app.kubernetes.io/instance: personal-office}
+      toPorts: [{ports: [{port: "9980", protocol: TCP}]}]
     - toEndpoints:
         - matchLabels: {k8s:io.kubernetes.pod.namespace: lasuite, app.kubernetes.io/name: lasuite-valkey}
       toPorts: [{ports: [{port: "6379", protocol: TCP}]}]
@@ -129,6 +134,10 @@ spec:
     - toCIDRSet:
         - cidr: 10.0.20.192/32
       toPorts: [{ports: [{port: "443", protocol: TCP}]}]
+    # Rappels WOPI vers Drive, controles par la Gateway sur le pod servi.
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: lasuite, app.kubernetes.io/instance: personal-drive, app.kubernetes.io/component: backend}
+      toPorts: [{ports: [{port: "8000", protocol: TCP}]}]
 ---
 # Bases CNPG : chaque application ne parle qu'a la sienne. L'operateur CNPG
 # (statut des instances) et Prometheus (exporter) restent autorises.
