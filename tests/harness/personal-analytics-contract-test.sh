@@ -73,14 +73,12 @@ check "la configuration Glance n'est pas montee en lecture seule sur /app/config
   "$app_dir/app.yaml"
 
 # La route est interne (LAN) : le portail n'est pas expose sur la gateway external.
-check "la route Glance est sur la gateway internal" \
-  '([select(.kind == "HTTPRoute")] | length == 1) and ([.spec.parentRefs[] | select(.name == "internal")] | length == 1)' "$app_dir/app.yaml"
-check "la route Glance n'est pas sur la gateway external" \
-  '([select(.kind == "HTTPRoute")] | length == 1) and ([.spec.parentRefs[] | select(.name == "external")] | length == 0)' "$app_dir/app.yaml"
+[[ $(yq ea '[select(.kind == "HTTPRoute") | .spec.parentRefs[].name] | join(",")' "$app_dir/app.yaml") == internal ]] ||
+  fail "Glance doit avoir une seule route, sur la gateway internal"
 
 # La politique Cilium denies par defaut (ingress et egress declares).
 check "la CiliumNetworkPolicy Glance ne declare pas ingress et egress" \
-  'select(.kind == "CiliumNetworkPolicy") | (.spec.ingress | length) > 0 and (.spec.egress | length) > 0' \
+  'select(.kind == "CiliumNetworkPolicy") | (.spec.ingress | length) > 0 and (.spec.egress | length) > 0 and ([.spec.egressDeny[].toCIDRSet[].cidr] | join(",")) == "10.0.0.0/8"' \
   "$app_dir/app.yaml"
 
 # ------------------------------------------------------------------ 2. selection BI

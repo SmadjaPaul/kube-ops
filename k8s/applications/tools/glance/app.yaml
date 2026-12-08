@@ -106,6 +106,6 @@ spec:
             k8s:k8s-app: kube-dns
       toPorts:
         - ports: [{ protocol: UDP, port: "53" }, { protocol: TCP, port: "53" }]
-    - toEntities: [world]
-      toPorts:
-        - ports: [{ protocol: TCP, port: "443" }, { protocol: TCP, port: "80" }]
+    - toCIDRSet: [{ cidr: 0.0.0.0/0, except: [10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16] }]
+      toPorts: [{ ports: [{ protocol: TCP, port: "443" }] }]
+  egressDeny: [{ toEntities: [kube-apiserver] }, { toCIDRSet: [{ cidr: 10.0.0.0/8 }] }]
