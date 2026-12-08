@@ -185,7 +185,11 @@ export async function runMeasured(command, args, options = {}) {
   clearInterval(timer);
   return { status, stdout, stderr, ms: Number(process.hrtime.bigint() - started) / 1e6, peakRssMib: peakKb ? peakKb / 1024 : null };
 }
-const expand = (template, values) => template.replace(/\{(\w+)\}/g, (match, key) => (key in values ? values[key] : match));
+/** Valeur injectee dans une commande shell : quotee, jamais interpretee par le shell. */
+export function shellQuote(value) {
+  return `'${String(value).replace(/'/g, "'\\''")}'`;
+}
+const expand = (template, values) => template.replace(/\{(\w+)\}/g, (match, key) => (key in values ? shellQuote(values[key]) : match));
 export async function measureQmd({ setup, command, corpusDir, tenant, queries, workDir }) {
   if (!setup || !command) return { status: 'BLOCKED', reason: 'qmd_not_configured' };
   const values = { corpus: corpusDir, tenant, work: workDir };
@@ -201,7 +205,7 @@ export async function measureQmd({ setup, command, corpusDir, tenant, queries, w
     latencies.push(run.ms);
     peakRssMib = Math.max(peakRssMib, run.peakRssMib || 0);
   }
-  return { status: 'PASS', relevance: scoreQueries(queries, retrieved), ram_mib: { peak: peakRssMib },
+  return { status: 'PASS', relevance: scoreQueries(queries, retrieved), ram_mib: { peak: peakRssMib, measured: peakRssMib > 0 },
     latency_ms: { p50: percentile(latencies, 0.5), p95: percentile(latencies, 0.95) }, index: { tenant, root: corpusDir } };
 }
 /** Decision fail-closed : QMD n'est active que si un gain est demontre ET tenu sous les seuils. */
@@ -213,7 +217,8 @@ export function decide(engines, thresholds = THRESHOLDS) {
   const gain = qmd.relevance.overall.ndcg - native.relevance.overall.ndcg;
   const checks = { ndcgGain: gain >= thresholds.ndcgGain,
     latency: qmd.latency_ms.p95 <= native.latency_ms.p95 * thresholds.latencyRatio,
-    ram: qmd.ram_mib.peak <= native.ram_mib.peak * thresholds.rssRatio };
+    // Un pic RSS non mesure (0) ne vaut pas seuil tenu : QMD reste ecarte.
+    ram: qmd.ram_mib.measured !== false && qmd.ram_mib.peak <= native.ram_mib.peak * thresholds.rssRatio };
   return { qmd: Object.values(checks).every(Boolean) ? 'enabled' : 'not_enabled', gain, checks, thresholds };
 }
 function measureNative(notes, queries) {
@@ -247,7 +252,8 @@ export async function runBench(options = {}) {
   const manifestDir = join(workDir, 'index', tenant);
   mkdirSync(manifestDir, { recursive: true });
   const digest = corpusDigest(notes);
-  writeFileSync(join(manifestDir, 'manifest.json'), `${JSON.stringify({ tenant, engine: 'native', notes: notes.length, digest, terms: native.index.terms, build_ms: native.index.build_ms })}\n`);
+  const manifest = { tenant, engine: 'native', notes: notes.length, digest, terms: native.index.terms, build_ms: native.index.build_ms };
+  writeFileSync(join(manifestDir, 'manifest.json'), `${JSON.stringify(manifest)}\n`);
   return { ticket: 'PLT-811', thresholds: THRESHOLDS, engines: { native, qmd }, decision: decide({ native, qmd }),
     corpus: { size, seed, tenant, notes: notes.length, topics: TOPICS.length, queries: queries.length, digest },
     work_dir: workDir, manifest: join(manifestDir, 'manifest.json') };

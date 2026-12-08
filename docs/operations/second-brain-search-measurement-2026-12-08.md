@@ -37,6 +37,9 @@ observé entre 0,05 et 0,21 ms), la pertinence et les digests sont stables.
 - QMD n'est activé que si gain nDCG ≥ 0,05, latence p95 ≤ 2× native, RAM pic ≤ 1,5× native (p95 ≤ 250 ms).
 - Index local par tenant, reconstructible (graine + digest) ; aucun MCP public ; aucun corpus sensible.
 - Refus fail-closed : corpus sensible → exception ; QMD non mesuré → `not_enabled`, jamais `PASS`.
+- Valeurs injectées dans la commande QMD (`{corpus}`, `{tenant}`, `{work}`, `{query}`) : quotées, un mot du
+  corpus n'est jamais interprété par le shell.
+- Seuil RAM : un pic RSS de QMD non mesuré ne vaut pas seuil tenu, QMD reste écarté.
 
 ## Reproduction
 
