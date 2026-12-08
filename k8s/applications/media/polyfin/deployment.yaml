@@ -37,7 +37,7 @@ spec:
       containers:
         - name: polyfin
           # Official upstream release; the linux/amd64 digest is bound by the T2 admission record.
-          image: ghcr.io/moodiness/polyfin:0.89.2@sha256:f90a48136d8b67f04b4187d6ff3f23d0b901ac40bc4b28240d80722356956f08 # renovate: datasource=docker depName=ghcr.io/moodiness/polyfin
+          image: ghcr.io/moodiness/polyfin:0.110.1@sha256:4ec67cc961c20ab8133bed111c64d0a58ad5902e9f34b22516d3238f863c2054 # renovate: datasource=docker depName=ghcr.io/moodiness/polyfin
           imagePullPolicy: IfNotPresent
           env:
             - name: TZ
