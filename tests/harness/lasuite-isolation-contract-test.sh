@@ -215,6 +215,62 @@ for bucket in docs:homelab-lasuite-docs drive:homelab-lasuite-drive; do
 done
 grep -Eq '^  - media-backup$' "$root/kustomization.yaml" || fail "media-backup non rendu par la kustomization"
 
+# Reseau des pods de sauvegarde : sortie EFFECTIVE, union de toutes les politiques qui les
+# selectionnent (namespace et cluster), moins les refus. Les regles Cilium s'additionnent :
+# lire la seule politique du composant ne prouve rien.
+clusterwide="$repo/k8s/infrastructure/network/policies/clusterwide"
+policies="$({ kustomize build "$root"; echo ---; kustomize build "$clusterwide"; } | yq ea -o=json '[select(.kind == "*NetworkPolicy")]' -)" || fail "politiques reseau : rendu impossible"
+pods="$(yq ea -o=json '[select(.kind == "CronJob") | .spec.jobTemplate.spec.template.metadata.labels]' <<<"$backup" | jq -c 'unique')"
+[ "$(jq length <<<"$pods")" = 1 ] || fail "pods de sauvegarde : labels differents entre CronJobs : $pods"
+nslabels="$(yq -o=json '.metadata.labels' "$root/namespace.yaml")"
+effective() { # <politiques JSON> : politiques retenues, puis destinations permises
+  jq -r --argjson pods "$pods" --argjson ns "$nslabels" '
+    def k: sub("^(k8s|any):"; "");
+    ($pods[0] + {"io.kubernetes.pod.namespace": "lasuite"}
+      + ($ns | with_entries(.key |= "io.cilium.k8s.namespace.labels." + .))) as $l
+    | def selects: . as $s
+        | all(($s.matchLabels // {}) | to_entries[]; $l[.key | k] == .value)
+        and all(($s.matchExpressions // [])[]; . as $e | $l[$e.key | k] as $v
+          | if $e.operator == "In" then any($e.values[]; . == $v)
+            elif $e.operator == "NotIn" then all($e.values[]; . != $v)
+            elif $e.operator == "Exists" then $v != null
+            elif $e.operator == "DoesNotExist" then $v == null
+            else error("operateur inconnu") end);
+    def ports: [(.toPorts // [])[].ports[] | .port + "/" + (.protocol // "ANY")] | join(",");
+    def dests: [to_entries[] | select(.key != "toPorts") | .key as $key | .value[]
+        | if $key == "toEndpoints" then "pod:" + ((.matchLabels // {}) | with_entries(.key |= k) | tojson)
+          elif $key == "toFQDNs" then "fqdn:" + (.matchName // ("motif:" + .matchPattern))
+          else $key + ":" + tojson end];
+    [.[] | select(.kind == "CiliumClusterwideNetworkPolicy" or .metadata.namespace == "lasuite")
+      | if .kind == "NetworkPolicy" or has("specs") then error("politique non evaluee : " + .metadata.name) else . end
+      | select((.spec.endpointSelector // null) != null and (.spec.endpointSelector | selects))] as $sel
+    | [$sel[].spec.egressDeny[]? | select(has("toPorts") | not) | dests[]] as $denied
+    | ("politiques " + ([$sel[].metadata.name] | sort | join(" "))),
+      ([$sel[].spec.egress[]? | . as $r | ($r | dests) as $d
+        | (if ($d | length) == 0 and ($r | has("toPorts")) then ["tout"] else $d end)[]
+        | select(. as $x | $denied | index($x) | not) | . + " " + ($r | ports)] | unique | .[]),
+      ("proxy-dns " + ([$sel[].spec.egress[]?.toPorts[]?.rules.dns[]?.matchPattern] | unique | join(",")))
+  ' <<<"$1"
+}
+expected='politiques clusterwide-default-deny-audit clusterwide-dns-kubeapi clusterwide-gateway-http lasuite-default-deny lasuite-restic-backup
+fqdn:a98efb1065ad3ae6b7259dce75f2a980.eu.r2.cloudflarestorage.com 443/TCP
+pod:{"io.kubernetes.pod.namespace":"kube-system","k8s-app":"kube-dns"} 53/UDP,53/TCP
+proxy-dns *'
+got="$(effective "$policies")" || fail "sortie des pods de sauvegarde : evaluation impossible"
+[ "$got" = "$expected" ] || fail "sortie des pods de sauvegarde :
+$got"
+# Fixtures negatives : sans le refus, avec un motif R2 large, avec une politique de plus.
+own='(.[] | select(.metadata.name == "lasuite-restic-backup") | .spec)'
+for mutation in "del($own.egressDeny)" \
+  "$own.egress[0].toFQDNs = [{matchPattern: \"*.eu.r2.cloudflarestorage.com\"}]" \
+  '. + [{kind: "CiliumNetworkPolicy", metadata: {name: "x", namespace: "lasuite"}, spec: {endpointSelector: {}, egress: [{toEntities: ["world"]}]}}]'; do
+  mutated="$(jq -c "$mutation" <<<"$policies")"
+  [ "$(effective "$mutated")" != "$expected" ] || fail "fixture reseau non detectee : $mutation"
+done
+# Un seul nom R2 suffit tant que les deux clients gardent le bucket dans le chemin.
+[ "$(grep -A1 -E 'name: RCLONE_CONFIG_(DOCS|DRIVE)_PROVIDER$' <<<"$backup" | grep -c 'value: Cloudflare')" = 2 ] || fail "rclone : fournisseur Cloudflare (bucket dans le chemin)"
+if grep -qiE 'force_path_style|bucket.lookup' <<<"$backup"; then fail "adressage S3 modifie : revoir le nom R2 autorise"; fi
+
 # Les manifests rendus par la racine (le candidat reste hors des Argo roots).
 for f in networkpolicy.yaml office-route.yaml; do
   grep -Fq -- "- $f" "$root/kustomization.yaml" || fail "$f non rendu par la kustomization"
