@@ -85,23 +85,37 @@ Preuve de restauration des médias : appliquer `media-restore-drill.yaml` et lir
 
 Limites : jeton valide d'un fichier présenté sur un autre, et hôte WOPI non autorisé côté Collabora, non testés au runtime. Drive exige la preuve WOPI signée par Collabora sur toute l'API hôte (clé publiée par la discovery) : les scénarios `WOPI_EDIT` et `WOPI_RESTORE` de `tests/e2e/specs/lasuite-wopi.spec.ts`, qui appellent cette API avec le jeton seul, ne peuvent pas passer sur cette cible et restent à corriger avant toute exécution automatique.
 
-## Passage en production : ce qui manque
+## Passage en production : plan et retour arrière
 
-Décision en vigueur : D5 (D-2026-12-04-01), « La Suite E2E isolé avant production ». Rien n'est promu automatiquement, et les preuves E2E ne valent pas production. État au 08/12/2026 de `k8s/optional/lasuite` :
+Décision en vigueur : D5 (D-2026-12-04-01), « La Suite E2E isolé avant production ». Rien n'est promu automatiquement, et les preuves E2E ne valent pas production.
 
-Prêt : fournisseurs OIDC `lasuite-docs` et `lasuite-drive` importés dans Authentik, secrets générés dans le cluster ; 5 clés Doppler S3 présentes ; sauvegarde CNPG déclarée ; méthodes de restauration prouvées.
+### Capacité (mesure du 08/12/2026)
 
-Bloquant, à livrer avant l'activation :
+Nœud unique : CPU demandée 11400m sur 11950m (95 %), mémoire demandée 43180 Mi (91 %). Libre : 550m et environ 4360 Mi. La recette demande 595m et 5280 Mi ; la base de production demande autant, avec les `requests` CPU de la recette. Les deux ne tiennent pas ensemble : arrêter la recette à la promotion. Coût : aucun achat. Les `requests` mémoire restent (pics observés au-dessus de la demande sur le backend Docs).
 
-1. Capacité. Le 08/12 le nœud unique porte 99 % de CPU demandée et 95 % de mémoire. La base demande environ 1,25 CPU et 4,84 Gi ; la recette E2E en rend environ 0,65 CPU et 5,4 Gi. Il faut reprendre en production les `requests` réduites de la recette, et libérer du CPU.
-2. Médias illisibles : aucune route `/media` ni proxy d'autorisation dans la base (ils n'existent que dans `media.yaml` de la recette).
-3. Envoi Drive : aucune règle CORS sur le bucket `homelab-lasuite-drive` (homelab-infra, racine `cloudflare-r2` ; seule la recette en a une).
-4. Médias sans sauvegarde planifiée. Cible proposée : le modèle PLT-286 (copie des buckets, puis dépôt restic chiffré avec rétention et alerte). Elle reste chez le même fournisseur que la source : à accepter ou à doubler.
-5. Application Argo de production absente (chemin réservé `k8s/bootstrap/argocd-root/`).
+### Préparé dans le dépôt
 
-À vérifier au premier démarrage : `docs.smadja.dev`, `drive.smadja.dev` et `office.smadja.dev` doivent résoudre sur le LAN vers la Gateway interne `10.0.20.192` (ils résolvent vers Cloudflare aujourd'hui) ; politiques Cilium de la base jamais exécutées ; première sauvegarde puis restauration depuis le dépôt de production (identifiant d'écriture R2 partagé : accord du propriétaire, D-2026-11-16-09) ; broker Celery sans persistance.
+Proxy et route `/media`, politiques Cilium, quota `lasuite-budget`, sauvegarde planifiée des médias (`k8s/optional/lasuite/media-backup/`, alerte `restic_backup_failed` existante). Aucun de ces objets n'a tourné en production. Deux éléments attendent la décision : la règle CORS Drive (homelab-infra#936, brouillon) et l'Application Argo (branche `claude/prd-52-appli-prod-brouillon`, brouillon).
 
-Geste du propriétaire : décider l'activation. Ensuite un agent livre les points 1 à 4, puis la PR du point 5, que le propriétaire merge.
+### Geste du propriétaire
+
+Un seul : décider l'activation, puis merger la PR brouillon de l'Application. Ce merge ne démarre aucun pod (synchro manuelle). Il vaut accord sur trois limites : identifiant d'écriture R2 partagé pour les sauvegardes (D-2026-11-16-09), sauvegarde des médias chez le même fournisseur que la source, broker Celery sans persistance.
+
+### Ordre
+
+1. Merger homelab-infra#936 : le merge applique la règle CORS (D-2026-12-07-07). Vérifier le run `arc-r2-merge-apply`.
+2. Mesurer de nouveau le nœud.
+3. Arrêter la recette sans rien supprimer : suspendre ses CronJobs, mettre ses Deployments à 0, annoter ses trois clusters CNPG `cnpg.io/hibernation=on`.
+4. Après le merge de l'Application : synchroniser `lasuite`, puis `personal-docs`, `personal-office`, `personal-drive`.
+5. Vérifier : `docs`, `drive` et `office.smadja.dev` résolvent sur le LAN vers `10.0.20.192` (ils résolvaient vers Cloudflare) ; ExternalSecrets prêts ; clusters CNPG sains ; aucun refus Cilium inattendu.
+6. Prouver les sauvegardes : une sauvegarde CNPG par base, un Job manuel depuis `lasuite-media-restic-backup`, puis une restauration depuis les dépôts de production.
+7. Parcours utilisateur : connexion, dépôt d'un fichier, édition Office, lecture d'une pièce jointe Docs.
+
+La sauvegarde des médias limite la copie à 20 Gi, et l'offre gratuite R2 à 10 Go : surveiller la taille.
+
+### Retour arrière
+
+Avant le premier usage réel ou après : mettre les Deployments de `lasuite` à 0, suspendre ses CronJobs, hiberner ses clusters CNPG ; relancer la recette (`cnpg.io/hibernation=off`, puis synchro) ; retirer l'Application par PR. Ne supprimer ni le namespace `lasuite`, ni une base, ni un bucket : les données restent en place.
 
 ## Nettoyage borné
 
