@@ -49,7 +49,7 @@ spec:
             capabilities: { drop: [ALL] }
           resources:
             requests: { cpu: 10m, memory: 64Mi }
-            limits: { cpu: 500m, memory: 256Mi }
+            limits: { cpu: 1000m, memory: 256Mi }
           volumeMounts:
             - { name: data, mountPath: /data }
             - { name: tmp, mountPath: /tmp }
@@ -95,7 +95,7 @@ spec:
             capabilities: { drop: [ALL] }
           resources:
             requests: { cpu: 10m, memory: 32Mi }
-            limits: { cpu: 300m, memory: 128Mi }
+            limits: { cpu: 1000m, memory: 128Mi }
           # /.instance traverse nginx jusqu'au serveur.
           startupProbe:
             httpGet: { path: /.instance, port: http }
