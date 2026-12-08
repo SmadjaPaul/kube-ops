@@ -474,6 +474,9 @@ spec:
         - matchLabels: {k8s:io.kubernetes.pod.namespace: kube-system, k8s:k8s-app: kube-dns}
       toPorts:
         - ports: [{port: "53", protocol: UDP}, {port: "53", protocol: TCP}]
+          # PLT-645: the namespace no longer inherits clusterwide-dns-kubeapi. This DNS rule feeds
+          # the toFQDNs rule below.
+          rules: {dns: [{matchPattern: "*"}]}
     # Cilium FQDN policy: no blanket world/LAN access. DNS proxy learns
     # api.minimax.io, and only 443/TCP is allowed to that exact FQDN.
     - toFQDNs:
