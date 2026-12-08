@@ -50,6 +50,14 @@ spec:
       toPorts:
         - ports:
             - { protocol: TCP, port: "443" }
+    # PLT-806 : enregistrement d'un article dans Karakeep (integration native). La requete
+    # passe par https://karakeep.smadja.dev (VIP ci-dessus) ; la Gateway Cilium controle le
+    # backend, qui doit donc figurer ici, sinon elle repond 403.
+    - toEndpoints:
+        - matchLabels: { k8s:io.kubernetes.pod.namespace: karakeep, app: karakeep-web }
+      toPorts:
+        - ports:
+            - { protocol: TCP, port: "3000" }
     # Lecture des flux : HTTPS public seulement. Les plages privees, de liaison locale, CGNAT et
     # multicast restent refusees : un flux ne peut pas viser le LAN, le cluster ou un link-local.
     - toCIDRSet:
