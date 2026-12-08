@@ -58,10 +58,13 @@ fi
 # PLT-645: once excluded, each own policy must keep what its flows need and add nothing back:
 # - a policy with toFQDNs carries the DNS proxy rule, else the names are never resolved to identities;
 # - the only CIDR is the internal Gateway VIP on 443 (LibreChat OIDC);
-# - the only entity is kube-apiserver on 6443 (CNPG), and no toNodes or toServices.
-own_egress_ok() { # own_egress_ok FILE -> 0 when every CiliumNetworkPolicy of FILE respects the above
-  yq -o=json eval-all '[select(.kind == "CiliumNetworkPolicy")]' "$1" | jq -e '
-    length > 0 and all(.[];
+# - the only entity is kube-apiserver on 6443 (CNPG), and no toNodes or toServices;
+# - every toEndpoints selector names its namespace in matchLabels ([] and [{}] are refused);
+# - a Kubernetes NetworkPolicy carries no egress at all: policies are additive, it would widen the rest.
+own_egress_ok() { # own_egress_ok FILE -> 0 when every network policy of FILE respects the above
+  yq -o=json eval-all '[select(.kind == "CiliumNetworkPolicy" or .kind == "NetworkPolicy")]' "$1" | jq -e '
+    all(.[] | select(.kind == "NetworkPolicy"); (.spec.egress // []) == [])
+    and ([.[] | select(.kind == "CiliumNetworkPolicy")] | length > 0 and all(.[];
       (.spec.egress // []) as $e
       | ((any($e[]; has("toFQDNs")) | not)
           or any($e[].toPorts[]?; any(.rules.dns[]?; .matchPattern == "*")))
@@ -72,7 +75,10 @@ own_egress_ok() { # own_egress_ok FILE -> 0 when every CiliumNetworkPolicy of FI
               and [.toPorts[]?.ports[].port] == ["443"]))
         and ((has("toEntities") | not)
           or (.toEntities == ["kube-apiserver"] and [.toPorts[]?.ports[].port] == ["6443"]))
-        and (has("toEndpoints") or has("toFQDNs") or has("toEntities") or has("toCIDRSet"))))' >/dev/null
+        and ((has("toEndpoints") | not)
+          or ((.toEndpoints | length) > 0
+              and all(.toEndpoints[]; .matchLabels["k8s:io.kubernetes.pod.namespace"] // "" | length > 0)))
+        and (has("toEndpoints") or has("toFQDNs") or has("toEntities") or has("toCIDRSet")))))' >/dev/null
 }
 own_policies=(
   "$root/k8s/applications/platform/open-connector/resources.yaml"
@@ -88,12 +94,20 @@ done
 hindsight_policy="${own_policies[3]}"
 for mutation in 'del(.spec.egress[]?.toPorts[]?.rules)' \
   '(select(.metadata.name == "hindsight-db-apiserver") | .spec.egress[0]) |= del(.toPorts)' \
-  '(select(.metadata.name == "hindsight-personal") | .spec.egress) += [{"toCIDR": ["10.0.0.0/8"]}]'; do
+  '(select(.metadata.name == "hindsight-personal") | .spec.egress) += [{"toCIDR": ["10.0.0.0/8"]}]' \
+  '(select(.metadata.name == "hindsight-personal") | .spec.egress) += [{"toEndpoints": []}]' \
+  '(select(.metadata.name == "hindsight-personal") | .spec.egress) += [{"toEndpoints": [{}]}]'; do
   yq "$mutation" "$hindsight_policy" > "$tmp/own.yaml"
   if own_egress_ok "$tmp/own.yaml"; then
     echo "OPTIO_CLUSTERWIDE_EXCLUSION=FAIL self-test: a broken own policy was accepted ($mutation)"; exit 1
   fi
 done
+{ cat "$hindsight_policy"
+  printf -- '---\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata: {name: open}\nspec: {podSelector: {}, egress: [{}]}\n'
+} > "$tmp/own.yaml"
+if own_egress_ok "$tmp/own.yaml"; then
+  echo "OPTIO_CLUSTERWIDE_EXCLUSION=FAIL self-test: a NetworkPolicy with egress was accepted"; exit 1
+fi
 if [ "$(yq -o=json -I=0 'select(.metadata.name == "hindsight-db-apiserver") | .spec.egress[].toEntities' "$hindsight_policy")" != '["kube-apiserver"]' ]; then
   echo "OPTIO_CLUSTERWIDE_EXCLUSION=FAIL hindsight-db lacks the Kubernetes API egress ($hindsight_policy)"; exit 1
 fi
