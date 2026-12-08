@@ -6,10 +6,9 @@ spec:
   endpointSelector:
     matchLabels: {app.kubernetes.io/name: lasuite-media}
   ingress:
+    # Cilium Gateway : le trafic arrive avec l'identite `ingress`. Aucun pod ne vit dans le
+    # namespace gateway ; une regle sur ce namespace n'ouvrirait que de futurs pods.
     - fromEntities: [ingress]
-      toPorts: [{ports: [{port: "8083", protocol: TCP}]}]
-    - fromEndpoints:
-        - matchLabels: {k8s:io.kubernetes.pod.namespace: gateway}
       toPorts: [{ports: [{port: "8083", protocol: TCP}]}]
   egress:
     - toEndpoints:
