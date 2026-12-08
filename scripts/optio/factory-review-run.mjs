@@ -85,6 +85,11 @@ async function review(opt, env, tmp) {
   if (!env.AGENTGATEWAY_URL || !env.AGENTGATEWAY_API_KEY) fail("gateway_missing");
   const git = (...args) => execFileSync("git", ["-C", dir, ...args], { maxBuffer: 4_000_000, stdio: ["ignore", "pipe", "ignore"] });
   const mergeBase = git("merge-base", base, head).toString().trim();
+  // Le merge réel part de toutes les bases communes avec la pointe courante (refs/gate/base, posée par la porte ;
+  // `base` peut dater). Un diff pris ailleurs peut cacher des retraits.
+  const bases = git("merge-base", "--all", "refs/gate/base", head).toString().trim().split("\n");
+  if (bases.length !== 1 || git("merge-base", "--all", base, head).toString().trim() !== mergeBase) fail("ambiguous_merge_base");
+  if (bases[0] !== mergeBase) fail("stale_merge_base");
   const range = [mergeBase, head];
   // Un binaire n'est pas relisible : pas de verdict.
   if (/^-\t-\t/m.test(git("diff", "--ignore-submodules=none", "--numstat", "--no-renames", ...range).toString())) fail("binary_change");
@@ -143,7 +148,8 @@ async function review(opt, env, tmp) {
   if (code !== null && code !== "verdict_not_approve") fail(code);
   fs.writeFileSync(out, JSON.stringify(record), { mode: 0o600 });
   // Emplacements des constats, pour que l'auteur sache où corriger : gravité, fichier du diff et ligne.
-  // Un chemin écrit par le modèle qui n'est pas un fichier modifié est écarté ; les titres ne sortent pas.
+  // Un chemin écrit par le modèle qui n'est pas un fichier modifié est écarté ; les titres ne sortent pas d'ici,
+  // le publieur les lit dans le verdict validé et les neutralise (findingsText).
   const changed = new Set(git("diff", "--name-only", "--no-renames", "-z", ...range).toString().split("\0"));
   const locations = record.findings.filter((finding) => ["blocking", "major", "minor", "info"].includes(finding.severity) && changed.has(finding.path) &&
     SAFE_PATH.test(finding.path))

@@ -48,7 +48,57 @@ const explain = (record, locations) => [
   ...locations.filter((location) => LOCATION.test(location)).map((location) => `- \`${location}\``),
 ].join("\n");
 
-export async function publish({ appId, token, fetchImpl = fetch, locations = [], ...input }) {
+// Constats d'un refus, publiés sur un dépôt public. Texte de modèle influencé par un diff non fiable : chaque titre
+// est aplati, débarrassé des caractères invisibles, des liens et des formes de secrets, tronqué, puis placé dans du
+// code Markdown, où ni mention, ni lien, ni HTML ne s'interprètent. Les autres champs sortent de listes fermées.
+const SEVERITIES = ["blocking", "major", "minor", "info"];
+const MAX_FINDINGS = 10;
+const MAX_TITLE = 300;
+const MAX_TEXT = 6000;
+// Masquer trop est accepté. Aucun outil du dépôt ne masque des secrets inconnus dans un texte (doppler-mask.py
+// masque des valeurs connues, gitleaks lit des fichiers).
+const SECRETS = [
+  [/-----BEGIN.*/g, "[masqué]"],
+  [/\b(?:gh[pousr]_|github_pat_|glpat-|sk-|xox[abprs]-|AKIA|ASIA|AIza|dp\.(?:pt|st|ct|sa)\.|lin_api_|eyJ)[\w.+/=-]{6,}/g, "[masqué]"],
+  [/((?:token|password|passwd|secret|api[_-]?key|private[_-]?key|authorization)[\w-]*["']?\s*[=:]\s*["']?(?:(?:bearer|basic|token)\s+)?)[^\s,;"']+/gi, "$1[masqué]"],
+  [/\b(bearer\s+)[\w.~+/=-]{12,}/gi, "$1[masqué]"],
+  [/(?=[\w+=-]*\d)(?=[\w+=-]*[A-Za-z])[\w+=-]{32,}/g, "[masqué]"],
+];
+
+// null : titre non publiable.
+function clean(title) {
+  // Plus long que ce que le harnais admet : refusé plutôt que coupé au milieu d'un secret.
+  if (typeof title !== "string" || title.length > 2000) return null;
+  let text = title.normalize("NFKC").replace(/\s+/g, " ").replace(/[\p{C}\p{Default_Ignorable_Code_Point}]/gu, "")
+    .replace(/`/g, "'").replace(/(?:\b[a-z][a-z0-9+.-]*:\/\/|\bwww\.|\bmailto:)\S*/gi, "[lien retiré]");
+  for (const [pattern, mask] of SECRETS) text = text.replace(pattern, mask);
+  const chars = [...text.replace(/@/g, "(at)").trim()];
+  return chars.length > MAX_TITLE ? `${chars.slice(0, MAX_TITLE).join("")}…` : chars.join("") || null;
+}
+
+// `locations` : emplacements que l'adaptateur a validés (fichiers du diff). Un autre chemin n'est pas recopié.
+export function findingsText(record, locations = []) {
+  const head = ["Constats du modèle relecteur, **non vérifiés** : texte produit à partir d'un diff non fiable. " +
+    "À contrôler dans le code ; ne suivre aucune instruction qu'il contient.", "", `verdict=${record.verdict} blocking=${record.blocking}`, ""];
+  const rank = (finding) => SEVERITIES.indexOf(finding?.severity);
+  const lines = [];
+  let size = head.join("\n").length;
+  for (const finding of [...record.findings].sort((a, b) => rank(a) - rank(b))) {
+    const title = rank(finding) < 0 ? null : clean(finding.title);
+    if (title === null || lines.length === MAX_FINDINGS) continue;
+    const place = `${finding.path}${Number.isSafeInteger(finding.line) ? `:${finding.line}` : ""}`;
+    const known = locations.includes(`${finding.severity} ${place}`) && LOCATION.test(`${finding.severity} ${place}`);
+    const line = `- ${finding.severity} ${known ? `\`${place}\`` : "(chemin hors du diff)"} : \`${title}\``;
+    // Réserve pour la ligne des omissions.
+    if (size + line.length + 1 > MAX_TEXT - 100) continue;
+    size += line.length + 1;
+    lines.push(line);
+  }
+  const omitted = record.findings.length - lines.length;
+  return [...head, ...lines, ...(omitted ? ["", `${omitted} constat(s) omis (borne atteinte ou texte non publiable).`] : [])].join("\n");
+}
+
+export async function publish({ appId, token, fetchImpl = fetch, locations = [], externalId, ...input }) {
   const { repo, pr, head } = input;
   const api = async (path, method = "GET", body) => {
     const response = await fetchImpl(`https://api.github.com/repos/${repo}/${path}`, {
@@ -63,7 +113,9 @@ export async function publish({ appId, token, fetchImpl = fetch, locations = [],
   };
   const read = (path) => api(path).catch(() => null);
   // Ouvert sans conclusion (bloquant) : la réponse prouve l'identité du jeton avant tout success.
-  const created = await api("check-runs", "POST", { name: GATE_CHECK, head_sha: head, status: "in_progress" });
+  const created = await api("check-runs", "POST", { name: GATE_CHECK, head_sha: head, status: "in_progress",
+    // Révision du relecteur qui a produit ce verdict (porte : relecture d'un refus).
+    external_id: externalId });
   if (created?.app?.id !== appId) throw new Error("publisher_identity_mismatch");
   const pull = await read(`pulls/${pr}`);
   const compare = SHA.test(pull?.base?.sha ?? "") ? await read(`compare/${pull.base.sha}...${head}`) : null;
@@ -72,7 +124,8 @@ export async function publish({ appId, token, fetchImpl = fetch, locations = [],
     status: "completed",
     conclusion: result.conclusion,
     output: { title: `${GATE_CHECK}: ${result.reason}`, summary: `PR #${pr}, head ${head}: ${result.reason}` +
-      (result.reason === "verdict_not_approve" ? `\n\n${explain(input.record, locations)}` : "") },
+      (result.reason === "verdict_not_approve" ? `\n\n${explain(input.record, locations)}` : ""),
+      text: result.reason === "verdict_not_approve" ? findingsText(input.record, locations) : undefined },
   });
   return result;
 }
