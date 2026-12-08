@@ -199,6 +199,10 @@ test.describe('La Suite WOPI Collabora', () => {
       'X-WOPI-Override': action,
     });
 
+    const info = await context.request.get(file, { headers: proofHeaders(key, token, file) });
+    expect(info.status(), 'WOPI_CHECK_FILE_INFO').toBe(200);
+    expect((await info.json()).Size, 'WOPI_FILE_SIZE').toBe(probe.content.length);
+
     const locked = await context.request.post(file, { headers: override(file, 'LOCK') });
     expect(locked.status(), 'WOPI_LOCK').toBe(200);
     try {
