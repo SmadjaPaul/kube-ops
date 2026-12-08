@@ -16,10 +16,10 @@ Ce dossier complète les deux PR de qualification de l'éditeur et du portfolio.
 ## PRD-181 — Suivre
 - Simuler un dossier prêt à candidater et une approbation explicite liée à la révision du CV et à une destination fictive. Modifier le CV et vérifier que l'approbation n'est plus valable. Répéter une opération et vérifier l'absence de doublon.
 - Suivre les statuts, préparer une relance et un brouillon ; ne rien envoyer pendant la recette. Ne pas utiliser une adresse réelle, même pour tester.
-- Demander à Maureen si l'usage manuel ou l'automatisation est souhaité avant toute intégration mail/portail. Respecter les restrictions des plateformes.
+- Demander à l'utilisatrice si l'usage manuel ou l'automatisation est souhaité avant toute intégration mail/portail. Respecter les restrictions des plateformes.
 
-## Remise à Paul / Homelab (ultérieure)
-Une fois le parcours local validé, consigner version, besoins réels de persistance, API/MCP, limites du rendu, dépendances, droits, tests et résultats. Préparer l'intégration dans kube-ops selon AGENTS.md et la skill deploy-a-service, sans recopier la configuration Compose en production. Qualifier PostgreSQL partagé avec rôle dédié, stockage privé, SSO Authentik, séparation des comptes, signups et partage, secrets générés selon le golden path, backup/restauration avant données uniques, réseau et probes. Pas d'activation, de route publique, d'identité ou de secret tant que Paul n'a pas donné le mandat correspondant. Hermes pourra réutiliser les interfaces et le parcours validés ; pas de nouvelle couche aujourd'hui.
+## Remise au propriétaire du dépôt / Homelab (ultérieure)
+Une fois le parcours local validé, consigner version, besoins réels de persistance, API/MCP, limites du rendu, dépendances, droits, tests et résultats. Préparer l'intégration dans kube-ops selon AGENTS.md et la skill deploy-a-service, sans recopier la configuration Compose en production. Qualifier PostgreSQL partagé avec rôle dédié, stockage privé, SSO Authentik, séparation des comptes, signups et partage, secrets générés selon le golden path, backup/restauration avant données uniques, réseau et probes. Pas d'activation, de route publique, d'identité ou de secret tant que le propriétaire du dépôt n'a pas donné le mandat correspondant. Hermes pourra réutiliser les interfaces et le parcours validés ; pas de nouvelle couche aujourd'hui.
 
 ## Evidence
 Utiliser les fixtures pour les tests ; consigner PASS/FAIL/NOT_PROVEN pour chaque scénario, sans donnée personnelle. Cette recette ne constitue ni une implémentation complète ni une preuve runtime. Maintenir les tickets Linear et le guide de reprise.

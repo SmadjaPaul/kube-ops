@@ -17,11 +17,12 @@
       "typographie"
     ],
     "preferences": {
+      "notice": "Préférences inventées pour les tests ; elles ne décrivent aucune personne réelle.",
       "preferredContracts": [
         "CDI"
       ],
       "preferredLocations": [
-        "Paris"
+        "Ville fictive A"
       ],
       "workMode": "hybride apprécié",
       "excludedCompanies": []
@@ -33,7 +34,7 @@
       "company": "Studio fictif A",
       "title": "Graphiste textile",
       "contract": "CDI",
-      "location": "Paris",
+      "location": "Ville fictive A",
       "workMode": "Hybride",
       "requirements": [
         "motifs",
@@ -47,7 +48,7 @@
       "company": "Studio fictif B",
       "title": "Brand Designer",
       "contract": "CDI",
-      "location": "Paris",
+      "location": "Ville fictive A",
       "workMode": "Hybride",
       "requirements": [
         "identité visuelle",
@@ -60,7 +61,7 @@
       "company": "Studio fictif C",
       "title": "Directeur artistique senior",
       "contract": "CDI",
-      "location": "Paris",
+      "location": "Ville fictive A",
       "workMode": "Sur site",
       "requirements": [
         "management",
@@ -73,7 +74,7 @@
       "company": "Studio fictif D",
       "title": "Graphiste édition",
       "contract": "CDD",
-      "location": "Paris",
+      "location": "Ville fictive A",
       "workMode": "Hybride",
       "requirements": [
         "mise en page",
@@ -86,7 +87,7 @@
       "company": "Studio fictif E",
       "title": "Motion Designer",
       "contract": "CDI",
-      "location": "Lyon",
+      "location": "Ville fictive B",
       "workMode": "Sur site",
       "requirements": [
         "animation 3D",
@@ -99,7 +100,7 @@
       "company": "Studio fictif F",
       "title": "Illustratrice",
       "contract": "Freelance",
-      "location": "France",
+      "location": "Zone fictive",
       "workMode": "Télétravail",
       "requirements": [
         "illustration",
@@ -112,7 +113,7 @@
       "company": "Studio fictif A",
       "title": "Designer packaging",
       "contract": "CDI",
-      "location": "Paris",
+      "location": "Ville fictive A",
       "workMode": "Hybride",
       "requirements": [
         "packaging",
@@ -125,7 +126,7 @@
       "company": "Studio fictif G",
       "title": "UI Designer",
       "contract": "CDI",
-      "location": "Paris",
+      "location": "Ville fictive A",
       "workMode": "Hybride",
       "requirements": [
         "Figma",
@@ -138,7 +139,7 @@
       "company": "Studio fictif H",
       "title": "Graphiste junior",
       "contract": "CDI",
-      "location": "Paris",
+      "location": "Ville fictive A",
       "workMode": "Sur site",
       "requirements": [
         "Illustrator",
@@ -151,7 +152,7 @@
       "company": "Studio fictif I",
       "title": "Créative print",
       "contract": "CDD",
-      "location": "Paris",
+      "location": "Ville fictive A",
       "workMode": "Hybride",
       "requirements": [
         "édition",
@@ -165,7 +166,7 @@
     "company": "Studio fictif A",
     "title": "Graphiste textile",
     "contract": "CDI",
-    "location": "Paris",
+    "location": "Ville fictive A",
     "workMode": "Hybride",
     "requirements": [
       "motifs",
