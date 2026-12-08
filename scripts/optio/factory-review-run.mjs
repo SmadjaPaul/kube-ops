@@ -85,15 +85,11 @@ async function review(opt, env, tmp) {
   if (!env.AGENTGATEWAY_URL || !env.AGENTGATEWAY_API_KEY) fail("gateway_missing");
   const git = (...args) => execFileSync("git", ["-C", dir, ...args], { maxBuffer: 4_000_000, stdio: ["ignore", "pipe", "ignore"] });
   const mergeBase = git("merge-base", base, head).toString().trim();
-  // Le merge réel part de toutes les bases communes : un diff pris sur une seule peut cacher des retraits.
-  // `base` peut dater ; la porte pose aussi la pointe courante de la branche de base.
-  let tip = "";
-  try {
-    tip = git("rev-parse", "--verify", "-q", "refs/gate/base").toString().trim();
-  } catch {}
-  for (const from of [base, tip].filter(Boolean)) {
-    if (git("merge-base", "--all", from, head).toString().trim().split("\n").length !== 1) fail("ambiguous_merge_base");
-  }
+  // Le merge réel part de toutes les bases communes avec la pointe courante (refs/gate/base, posée par la porte ;
+  // `base` peut dater). Un diff pris ailleurs peut cacher des retraits.
+  const bases = git("merge-base", "--all", "refs/gate/base", head).toString().trim().split("\n");
+  if (bases.length !== 1 || git("merge-base", "--all", base, head).toString().trim() !== mergeBase) fail("ambiguous_merge_base");
+  if (bases[0] !== mergeBase) fail("stale_merge_base");
   const range = [mergeBase, head];
   // Un binaire n'est pas relisible : pas de verdict.
   if (/^-\t-\t/m.test(git("diff", "--ignore-submodules=none", "--numstat", "--no-renames", ...range).toString())) fail("binary_change");

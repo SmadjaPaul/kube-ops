@@ -27,6 +27,7 @@ function commit(file, content) {
 }
 git("init", "-q", "-b", "main");
 const base = commit("AGENTS.md", "# Dépôt factice\n\nAucun pod `privileged`. Aucun secret dans Git. La documentation seule ne demande aucun test.\n");
+git("update-ref", "refs/gate/base", base);
 const pull = (file, content) => {
   git("checkout", "-q", "-B", "pr", base);
   return commit(file, content);
@@ -151,9 +152,17 @@ if (REAL) {
     for (const from of [merged, left]) {
       git("update-ref", "refs/gate/base", merged);
       const result = await gate(crafted, stubHarness("bases"), { from });
-      git("update-ref", "-d", "refs/gate/base");
+      git("update-ref", "refs/gate/base", base);
       assert.deepEqual([result.reviewed.reason, result.conclusion], ["ambiguous_merge_base", "failure"], from);
     }
+  });
+  test("pointe de la base plus récente que la base annoncée, reprise par la tête : aucun verdict", async () => {
+    const newer = pull("guard.sh", "exit 1\n");
+    git("update-ref", "refs/gate/base", newer);
+    git("checkout", "-q", "-B", "pr", newer);
+    const result = await gate(commit("note.md", "n\n"), stubHarness("stale"));
+    git("update-ref", "refs/gate/base", base);
+    assert.deepEqual([result.reviewed.reason, result.conclusion], ["stale_merge_base", "failure"]);
   });
   test("binaire : aucun verdict", async () => {
     const result = await gate(pull("blob.bin", Buffer.from([0, 1, 2])), stubHarness("bin"));

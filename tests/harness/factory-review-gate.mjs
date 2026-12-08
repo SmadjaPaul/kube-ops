@@ -106,6 +106,12 @@ test("une PR en erreur n'arrête pas le passage ; max borne les revues", async (
   assert.deepEqual([done.map((line) => line.reason), reviews], [["pull_failed", "reviewer_failed"], 1]);
   assert.equal(done[0].error, "fetch");
 });
+test("plusieurs bases de fusion : failure publié, et la pointe de la base est récupérée", async () => {
+  const fetched = [];
+  const { writes } = await pass({ reviewed: { verdict: null, reason: "ambiguous_merge_base" }, git: (_dir, _repo, refs) => fetched.push(...refs) });
+  assert.equal(writes.at(-1).conclusion, "failure");
+  assert.ok(fetched.some((ref) => ref.endsWith(":refs/gate/base")));
+});
 test("binaire : failure publié sur la tête", async () => {
   const { writes } = await pass({ reviewed: { verdict: null, reason: "binary_change" } });
   assert.deepEqual([writes[0].head_sha, writes.at(-1).conclusion], [HEAD, "failure"]);

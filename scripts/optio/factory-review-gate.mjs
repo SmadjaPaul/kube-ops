@@ -26,7 +26,7 @@ import { GATE_CHECK, publish } from "./factory-review-publish.mjs";
 // GitHub Actions et homelab-optio-factory (auteur des PR) : jamais relecteur.
 const FORBIDDEN_APPS = [15368, 5928991];
 // Refus liés au contenu : un nouvel essai donnerait le même résultat, `failure` est publié.
-const FINAL = ["binary_change"];
+const FINAL = ["binary_change", "ambiguous_merge_base"];
 // Marque d'essai, jamais requise. Écrite avant le reviewer : un pod tué compte aussi.
 export const ATTEMPT_CHECK = "factory-review-attempt";
 const MAX_ATTEMPTS = 3;
