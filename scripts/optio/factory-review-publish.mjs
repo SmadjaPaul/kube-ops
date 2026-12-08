@@ -48,7 +48,7 @@ const explain = (record, locations) => [
   ...locations.filter((location) => LOCATION.test(location)).map((location) => `- \`${location}\``),
 ].join("\n");
 
-export async function publish({ appId, token, fetchImpl = fetch, locations = [], ...input }) {
+export async function publish({ appId, token, fetchImpl = fetch, locations = [], externalId, ...input }) {
   const { repo, pr, head } = input;
   const api = async (path, method = "GET", body) => {
     const response = await fetchImpl(`https://api.github.com/repos/${repo}/${path}`, {
@@ -63,7 +63,9 @@ export async function publish({ appId, token, fetchImpl = fetch, locations = [],
   };
   const read = (path) => api(path).catch(() => null);
   // Ouvert sans conclusion (bloquant) : la réponse prouve l'identité du jeton avant tout success.
-  const created = await api("check-runs", "POST", { name: GATE_CHECK, head_sha: head, status: "in_progress" });
+  const created = await api("check-runs", "POST", { name: GATE_CHECK, head_sha: head, status: "in_progress",
+    // Révision du relecteur qui a produit ce verdict (porte : relecture d'un refus).
+    external_id: externalId });
   if (created?.app?.id !== appId) throw new Error("publisher_identity_mismatch");
   const pull = await read(`pulls/${pr}`);
   const compare = SHA.test(pull?.base?.sha ?? "") ? await read(`compare/${pull.base.sha}...${head}`) : null;
