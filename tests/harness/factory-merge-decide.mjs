@@ -48,6 +48,28 @@ test("positif : mergeable, et une relance verte dans la même suite remplace un 
   assert.deepEqual(evaluate(w), []);
 });
 
+test("recommandation ne réserve rien ; un run annulé puis rejoué vert ne juge rien", () => {
+  const w = world();
+  w.pull.body = "Recommandation validée.";
+  w.checks.push(check("pr-scope-check", 15368, { id: 9, check_suite: { id: 98 }, conclusion: "cancelled" }));
+  assert.deepEqual(evaluate(w), []);
+});
+
+test("une annulation postérieure au vert, ou sans remplaçant vert, refuse toujours", () => {
+  for (const extra of [{ id: 11, conclusion: "cancelled" }, { id: 9, conclusion: "failure" }]) {
+    const w = world();
+    w.checks.push(check("pr-scope-check", 15368, { check_suite: { id: 98 }, ...extra }));
+    assert.ok(evaluate(w).includes("check_not_green:pr-scope-check"));
+  }
+});
+
+test("une autre PR sur la même tête : une annulation n'est plus filtrée", () => {
+  const w = world();
+  w.others = [{ reviews: [], events: [] }];
+  w.checks.push(check("pr-scope-check", 15368, { id: 9, check_suite: { id: 98 }, conclusion: "cancelled" }));
+  assert.ok(evaluate(w).includes("check_not_green:pr-scope-check"));
+});
+
 const refused = {
   // Un commit de merge fabriqué donne plusieurs bases : le diff d'une seule base cache ce qui sera annulé.
   merge_commit_in_branch: [(w) => { w.compare.commits[0].parents.push({ sha: "d".repeat(40) }); }, (w) => { delete w.compare.commits[0].parents; }],
@@ -58,7 +80,8 @@ const refused = {
   not_factory_author: [(w) => { w.pull.user = { login: POLICY.worker.login, id: 1 }; }],
   fork: [(w) => { w.pull.head.repo.full_name = "x/kube-ops"; }],
   wrong_base: [(w) => { w.pull.base.ref = "release"; }],
-  owner_reserved: [(w) => { w.pull.body = "MANDAT 12"; }],
+  owner_reserved: [(w) => { w.pull.body = "MANDAT 12"; }, (w) => { w.pull.title = "docs: sous-mandat"; },
+    (w) => { w.pull.body = "voir le_mandat"; }],
   not_mergeable: [(w) => { w.pull.mergeable = null; }, (w) => { w.pull.mergeable_state = "dirty"; }, (w) => { w.pull.mergeable_state = "behind"; }],
   base_behind: [(w) => { w.rules[3].parameters.strict_required_status_checks_policy = true; }],
   compare_unexpected: [(w) => { w.compare.status = "identical"; }, (w) => { w.main = undefined; }],
