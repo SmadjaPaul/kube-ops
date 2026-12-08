@@ -15,13 +15,14 @@ spec:
     - toEndpoints: [{matchLabels: {k8s:io.kubernetes.pod.namespace: kube-system, k8s:k8s-app: kube-dns}}]
       toPorts: [{ports: [{port: "53", protocol: UDP}, {port: "53", protocol: TCP}]}]
 ---
-# Docs (impress) : backend 8000, frontend 8080, yhub 3002 (collaboration).
+# Docs : backend 8000, frontend 8080, yhub 3002 (collaboration), docspec 3000.
+# Le chart pose app.kubernetes.io/name=docs (releve sur la recette), jamais `impress`.
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata: {name: lasuite-docs, namespace: lasuite}
 spec:
   endpointSelector:
-    matchLabels: {app.kubernetes.io/name: impress, app.kubernetes.io/instance: personal-docs}
+    matchLabels: {app.kubernetes.io/name: docs, app.kubernetes.io/instance: personal-docs}
   ingress:
     # Clients du LAN (identite d'entree conservee) et proxy de la Gateway interne.
     - fromEntities: [ingress]
@@ -29,10 +30,10 @@ spec:
     - fromEndpoints:
         - matchLabels: {k8s:io.kubernetes.pod.namespace: gateway}
       toPorts: [{ports: [{port: "8000", protocol: TCP}, {port: "8080", protocol: TCP}, {port: "3002", protocol: TCP}]}]
-    # yhub -> backend : yhub demande les droits d'acces, il ne les decide jamais.
+    # Entre composants Docs : yhub -> backend (droits d'acces), backend -> yhub et docspec.
     - fromEndpoints:
         - matchLabels: {k8s:io.kubernetes.pod.namespace: lasuite, app.kubernetes.io/instance: personal-docs}
-      toPorts: [{ports: [{port: "8000", protocol: TCP}]}]
+      toPorts: [{ports: [{port: "8000", protocol: TCP}, {port: "3002", protocol: TCP}, {port: "3000", protocol: TCP}]}]
   egress:
     - toEndpoints:
         - matchLabels: {k8s:io.kubernetes.pod.namespace: kube-system, k8s:k8s-app: kube-dns}
@@ -41,6 +42,9 @@ spec:
         - matchLabels: {k8s:io.kubernetes.pod.namespace: lasuite, cnpg.io/cluster: lasuite-docs-db}
         - matchLabels: {k8s:io.kubernetes.pod.namespace: lasuite, cnpg.io/cluster: lasuite-yhub-db}
       toPorts: [{ports: [{port: "5432", protocol: TCP}]}]
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: lasuite, app.kubernetes.io/instance: personal-docs}
+      toPorts: [{ports: [{port: "8000", protocol: TCP}, {port: "3002", protocol: TCP}, {port: "3000", protocol: TCP}]}]
     - toEndpoints:
         - matchLabels: {k8s:io.kubernetes.pod.namespace: auth, app.kubernetes.io/name: authentik}
       toPorts: [{ports: [{port: "9000", protocol: TCP}]}]
@@ -57,9 +61,9 @@ spec:
     - toCIDRSet:
         - cidr: 10.0.20.192/32
       toPorts: [{ports: [{port: "443", protocol: TCP}]}]
-    # Redis (REDIS_URL, Doppler) : adresse hors Git, port borne au LAN.
-    - toCIDRSet:
-        - cidr: 10.0.0.0/8
+    # Valkey du namespace : une regle CIDR ne selectionne jamais un pod.
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: lasuite, app.kubernetes.io/name: lasuite-valkey}
       toPorts: [{ports: [{port: "6379", protocol: TCP}]}]
 ---
 # Drive : backend 8000, frontend 8080. Meme isolement, ses propres bases et
@@ -99,8 +103,8 @@ spec:
     - toCIDRSet:
         - cidr: 10.0.20.192/32
       toPorts: [{ports: [{port: "443", protocol: TCP}]}]
-    - toCIDRSet:
-        - cidr: 10.0.0.0/8
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: lasuite, app.kubernetes.io/name: lasuite-valkey}
       toPorts: [{ports: [{port: "6379", protocol: TCP}]}]
 ---
 # Collabora (office) : 9980 (editeur). Collabora ne parle qu'a Drive, par la
@@ -139,7 +143,7 @@ spec:
         values: [lasuite-docs-db, lasuite-yhub-db]
   ingress:
     - fromEndpoints:
-        - matchLabels: {k8s:io.kubernetes.pod.namespace: lasuite, app.kubernetes.io/name: impress}
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: lasuite, app.kubernetes.io/name: docs}
       toPorts: [{ports: [{port: "5432", protocol: TCP}]}]
     - fromEndpoints:
         - matchLabels: {k8s:io.kubernetes.pod.namespace: cnpg-system}
@@ -153,6 +157,11 @@ spec:
       toPorts: [{ports: [{port: "6443", protocol: TCP}]}]
     - toEndpoints: [{matchLabels: {k8s:io.kubernetes.pod.namespace: lasuite, cnpg.io/cluster: lasuite-docs-db}}, {matchLabels: {k8s:io.kubernetes.pod.namespace: lasuite, cnpg.io/cluster: lasuite-yhub-db}}]
       toPorts: [{ports: [{port: "5432", protocol: TCP}]}]
+    # Archivage WAL et sauvegardes (plugin barman-cloud) : Cloudflare R2, juridiction eu.
+    - toFQDNs:
+        - matchPattern: "*.eu.r2.cloudflarestorage.com"
+        - matchPattern: "homelab-backup-lasuite.*.eu.r2.cloudflarestorage.com"
+      toPorts: [{ports: [{port: "443", protocol: TCP}]}]
 ---
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
@@ -163,6 +172,11 @@ spec:
   ingress:
     - fromEndpoints:
         - matchLabels: {k8s:io.kubernetes.pod.namespace: lasuite, app.kubernetes.io/name: drive}
+      toPorts: [{ports: [{port: "5432", protocol: TCP}]}]
+    # CronJobs du chart Drive : leurs pods ne portent aucun label app.kubernetes.io/name.
+    - fromEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: lasuite}
+          matchExpressions: [{key: k8s:app.kubernetes.io/name, operator: DoesNotExist}]
       toPorts: [{ports: [{port: "5432", protocol: TCP}]}]
     - fromEndpoints:
         - matchLabels: {k8s:io.kubernetes.pod.namespace: cnpg-system}
@@ -175,3 +189,45 @@ spec:
       toPorts: [{ports: [{port: "6443", protocol: TCP}]}]
     - toEndpoints: [{matchLabels: {k8s:io.kubernetes.pod.namespace: lasuite, cnpg.io/cluster: lasuite-drive-db}}]
       toPorts: [{ports: [{port: "5432", protocol: TCP}]}]
+    # Archivage WAL et sauvegardes (plugin barman-cloud) : Cloudflare R2, juridiction eu.
+    - toFQDNs:
+        - matchPattern: "*.eu.r2.cloudflarestorage.com"
+        - matchPattern: "homelab-backup-lasuite.*.eu.r2.cloudflarestorage.com"
+      toPorts: [{ports: [{port: "443", protocol: TCP}]}]
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: lasuite-drive-jobs, namespace: lasuite}
+spec:
+  endpointSelector:
+    matchExpressions: [{key: app.kubernetes.io/name, operator: DoesNotExist}]
+  egress:
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: lasuite, cnpg.io/cluster: lasuite-drive-db}
+      toPorts: [{ports: [{port: "5432", protocol: TCP}]}]
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: lasuite, app.kubernetes.io/name: lasuite-valkey}
+      toPorts: [{ports: [{port: "6379", protocol: TCP}]}]
+    - toFQDNs:
+        - matchPattern: "*.eu.r2.cloudflarestorage.com"
+        - matchPattern: "homelab-lasuite-drive.*.eu.r2.cloudflarestorage.com"
+      toPorts: [{ports: [{port: "443", protocol: TCP}]}]
+---
+# Valkey : seuls Docs, Drive et ses CronJobs y entrent.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: lasuite-valkey, namespace: lasuite}
+spec:
+  endpointSelector:
+    matchLabels: {app.kubernetes.io/name: lasuite-valkey}
+  ingress:
+    - fromEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: lasuite, app.kubernetes.io/name: docs}
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: lasuite, app.kubernetes.io/name: drive}
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: lasuite}
+          matchExpressions: [{key: k8s:app.kubernetes.io/name, operator: DoesNotExist}]
+      toPorts: [{ports: [{port: "6379", protocol: TCP}]}]
+  egress:
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: kube-system, k8s:k8s-app: kube-dns}
+      toPorts: [{ports: [{port: "53", protocol: UDP}, {port: "53", protocol: TCP}]}]

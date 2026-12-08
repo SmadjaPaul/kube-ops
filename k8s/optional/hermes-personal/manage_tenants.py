@@ -6,6 +6,7 @@ tenant-specific Agentgateway key exposed through External Secrets are required
 before the generated ApplicationSet is admitted to Argo CD.
 """
 import argparse
+import hashlib
 import json
 import re
 from pathlib import Path
@@ -13,6 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 REGISTRY = ROOT / "tenants.json"
 TEMPLATE = ROOT / "applicationset.template.json"
+MIGRATION_SCRIPT = ROOT / "migrate_home.py"
 GENERATED = ROOT.parents[1] / "bootstrap" / "argocd-root" / "hermes-personal-tenants-applicationset.yaml"
 AGENTGATEWAY_CONFIG = ROOT.parents[2] / "k8s" / "applications" / "platform" / "agentgateway" / "resources.yaml"
 ID = re.compile(r"^t-[a-z0-9]{4,18}$")
@@ -27,8 +29,7 @@ def validate_budget(value):
     return value
 
 
-def load_registry():
-    rows = json.loads(REGISTRY.read_text())
+def validate_registry(rows):
     if not isinstance(rows, list) or len(rows) > MAX_TENANTS:
         raise ValueError("Tenant list must contain 0 to 30 entries")
     seen = set()
@@ -47,18 +48,74 @@ def load_registry():
     return rows
 
 
+def load_registry():
+    return validate_registry(json.loads(REGISTRY.read_text()))
+
+
 def rendered(rows):
+    rows = validate_registry(rows)
     document = json.loads(TEMPLATE.read_text())
+    values = document["spec"]["template"]["spec"]["source"]["helm"]["valuesObject"]
+    resources = values["extraResources"]
+
+    def unique_config_map(name):
+        matches = [
+            resource for resource in resources
+            if resource.get("kind") == "ConfigMap" and resource.get("metadata", {}).get("name") == name
+        ]
+        if len(matches) != 1:
+            raise ValueError(f"Expected exactly one {name} ConfigMap in ApplicationSet template; found {len(matches)}")
+        return matches[0]
+
+    migration_config = unique_config_map("hermes-home-migration")
+    migration_config["data"]["migrate_home.py"] = MIGRATION_SCRIPT.read_text()
+    managed_config = unique_config_map("hermes-managed-config")
+
+    def tenant_template(value, replacements):
+        if isinstance(value, dict):
+            return {key: tenant_template(item, replacements) for key, item in value.items()}
+        if isinstance(value, list):
+            return [tenant_template(item, replacements) for item in value]
+        if isinstance(value, str):
+            for old, new in replacements.items():
+                value = value.replace(old, new)
+        return value
+
     elements = []
     for row in rows:
         tenant_suffix = row["id"].upper().replace("-", "")
+        secret_name = f"llm-hermes-{row['id']}"
+        secret_property = f"HERMES_PERSONAL_{tenant_suffix}_AGENTGATEWAY_KEY"
+        replacements = {
+            "{{ .id }}": row["id"],
+            "{{ .agentgatewaySecretName }}": secret_name,
+            "{{ .agentgatewaySecretProperty }}": secret_property,
+        }
         elements.append({
             **row,
-            "agentgatewaySecretName": f"llm-hermes-{row['id']}",
-            "agentgatewaySecretProperty": f"HERMES_PERSONAL_{tenant_suffix}_AGENTGATEWAY_KEY",
+            "agentgatewaySecretName": secret_name,
+            "agentgatewaySecretProperty": secret_property,
+            "managedConfigChecksum": configmap_checksum(
+                tenant_template(managed_config["data"], replacements)),
         })
     document["spec"]["generators"][0]["list"]["elements"] = elements
+    checksums = values.setdefault("podAnnotations", {})
+    checksums["checksum/hermes-managed-config"] = "{{ .managedConfigChecksum }}"
+    checksums["checksum/hermes-home-migration"] = configmap_checksum(migration_config["data"])
     return json.dumps(document, ensure_ascii=False, indent=2) + "\n"
+
+
+def configmap_checksum(data):
+    """Hash the rendered ConfigMap key/value bytes in a stable order."""
+    digest = hashlib.sha256()
+    for key, value in sorted(data.items()):
+        if not isinstance(key, str) or not isinstance(value, str):
+            raise ValueError("ConfigMap data keys and values must be strings")
+        digest.update(key.encode("utf-8"))
+        digest.update(b"\0")
+        digest.update(value.encode("utf-8"))
+        digest.update(b"\0")
+    return digest.hexdigest()
 
 
 def agentgateway_budgets_consistent(rows, source=None):

@@ -6,9 +6,23 @@ after the isolated Agentgateway key, Authentik policy and Argo reconciliation ar
 
 See the [canonical personal-agent contract](../../../website/docs/operations/hermes-personal-agent.md).
 
-This is an **unofficial community Helm chart** at fixed Git commit
-`e3b685d4d0288668a37216435742cd0a659ebc6c` in **direct deployment mode**.
-It is not an operator. Each generated Argo Application has one Helm release,
+Tenant Applications use the upstream MIT chart
+[`jyje/hermes-agent-helm`](https://github.com/jyje/hermes-agent-helm), pinned to
+chart `1.31.0` and Hermes `v0.23.6`. No chart code is vendored or forked. The
+chart owns the Deployment, Service, ServiceAccount, ExternalSecret and native
+non-root `persistence.subPath` preparation. Existing PVC, Authentik, Cilium,
+HTTPRoute and managed-config resources remain explicit tenant resources.
+
+Each pod has one long-running Hermes container: `gateway run` serves the native
+Webapp and runs scheduled work in the same process. The standalone Dashboard
+is disabled for this deployment. Hermes v0.23.6 documents both interfaces and
+does not mark the Dashboard deprecated. The PVC root is mounted only by ordered init containers;
+the runtime mounts the UID-owned `hermes-home` subdirectory at
+`/opt/data/hermes-home`. Helm sets one `HERMES_HOME` value and the template adds
+one `HOME` plus `HERMES_MANAGED_DIR`. These are rendered claims; runtime
+confirmation remains tracked in PLT-775.
+
+Each generated Argo Application has one Helm release,
 one namespace and one single-writer Longhorn PVC. The official Hermes `v0.23.6`
 image is pinned to the Docker Hub multiarch index digest
 `sha256:0baca7f8fc79c3cac0b06d3537e8d2e98b5ee1283f2d7d73a763d42cabfa579b`.
@@ -33,7 +47,7 @@ evidence for M4 entitlement and the existing route; the new Hermes to
 
 ## Vision and onboarding
 
-An end user signs in via **Authentik** and only sees their own Hermes Dashboard/Chat.
+An end user signs in via **Authentik** and only sees their own Hermes Webapp/Chat.
 A provider/application per user must bind **only that identity** (and explicit
 breakglass admins) to the corresponding issuer and PKCE client; a generic
 "family" OIDC binding is NOT sufficient. The Hermes dashboard and Webapp both
@@ -67,7 +81,7 @@ MiniMax capacity.
 It stores **opaque tenant identifiers only**, never names, e-mails, subjects,
 credentials or medical data. The generated Agentgateway key is not stored in
 Git; it is copied through the `k8s-agentgateway` ClusterSecretStore to the
-tenant's Hermes runtime Secret. The dashboard/OIDC state and agent data live in
+tenant's Hermes runtime Secret. The Webapp/OIDC state and agent data live in
 the persistent tenant home. It re-renders an ApplicationSet as JSON (valid
 YAML). PLT-775 admits the first opaque tenant; broader onboarding still needs
 reviewed automation. The final PLT-159 flow must automate
@@ -89,11 +103,11 @@ YAML authoring for new family members.
    the distinct Hermes to `personal/default` path with a real request. Exact
    billing attribution for the prior M4 request remains NOT_PROVEN.
 5. Confirm Cilium permits only DNS, Authentik and the existing Agentgateway
-   service; verify dashboard login, callback, WebSocket and API authentication.
+   service; verify Webapp login, callback, socket and API authentication.
 6. Verify Argo reconciles the tenant Application, Authentik provider and
    application bindings; use a second synthetic identity to prove denial and
    the tenant owner's identity to prove login. The route is internal-only, but
-   its existence alone is not evidence that the dashboard is authenticated.
+   its existence alone is not evidence that the Webapp is authenticated.
 7. Restore one synthetic PVC. Measure resource use and recovery before storing
    personal data; do NOT assume 20–30 tenants are qualified.
 
@@ -120,27 +134,88 @@ YAML authoring for new family members.
 Companion tickets: PLT-159 (provisioning/auth), PLT-160 (connectors), PLT-161
 (Factory handoff), PLT-162 (runtime E2E + old coach cleanup).
 
-## Runtime correction: dashboard is not the messaging gateway
+## Native Webapp and scheduler
 
-The pinned community chart defaults to `args: [gateway, run]` while the
-official Hermes v0.23.6 browser UI is launched via:
-`hermes dashboard --host 0.0.0.0 --port 9119 --no-open`.
+The upstream chart is pinned to the official Hermes `v0.23.6` image and runs
+`gateway run`. Its native gateway Webapp is enabled in the managed configuration
+on port **9120**; the Service, HTTPRoute and Cilium ingress rule target that
+port. The separate `hermes dashboard` listener (port 9119) is not started.
+Hermes v0.23.6 documents both interfaces and does not deprecate the Dashboard.
+The Webapp is selected because it serves the Desktop workspace through the same
+gateway process that runs scheduled work, with one `HERMES_HOME` and no custom
+dashboard or scheduler sidecar.
+The chart's TCP readiness probe checks port 9120 before the Service routes
+requests; this proves only that the Webapp listener accepts connections, not
+that Authentik login or a chat works.
 
-The tenant Helm values override `args` explicitly, expose Service port
-**9119**, and set `dashboard.public_url` for OAuth callbacks. The previously
-configured `webapp.enabled / webapp.port: 9120` was not the documented v0.23.6
-dashboard entrypoint. The startup/readiness probes call `/api/status`; this
-is a public readiness endpoint **not** a login/auth check. OIDC/WebSocket
-security must be proven separately.
+The interfaces are not endpoint-compatible. The Dashboard serves its management
+UI and embedded TUI chat through routes including `/api/pty` and `/api/ws` on
+9119. The Webapp is the separate gateway listener on 9120; it uses the gateway
+chat/session APIs and its own frontend. Both use the self-hosted OIDC provider
+configured under `dashboard.oauth.self_hosted` and the bounded
+`dashboard.trusted_proxies` list. The Webapp requires `webapp.public_url` for
+the external HTTPS origin and callback construction; `dashboard.public_url`
+does not configure that listener. Its OAuth callback is `/auth/callback` on
+the Webapp origin. No Dashboard-only client or monitor should be assumed to work
+against the Webapp endpoints.
 
-The dashboard process **does not replace** the long-running task scheduler
-(`hermes gateway run`). They run as two containers in the same pod, mounting the
-same single-writer PVC and `HERMES_HOME`; the isolated v0.23.6 image check kept
-both processes running through a scheduler heartbeat and found no SQLite lock
-or fatal errors. Restart recovery and a real scheduled job still require
-runtime qualification. Scheduler jobs and local result delivery are upstream
-capabilities; no custom scheduler or external notification connector is enabled
-in the pilot.
+The surfaces differ: the Dashboard centers on management (settings, API keys,
+sessions, metrics) and its browser TUI. The Webapp exposes Desktop workspace
+features such as sessions/profiles, messaging, artifacts, scheduled jobs, file
+tree, Git review, previews and terminal rail. These are upstream feature
+descriptions, not proof that each feature is enabled or qualified in this tenant.
+The migration intentionally chooses the Webapp for daily chat and native
+scheduling; it does not claim complete feature parity with the Dashboard.
+
+This changes the packaging contract, not the proof level: Authentik login,
+callback, Webapp chat/socket, two browser exchanges and persistence after restart remain
+runtime gates. A readiness probe or a rendered `webapp:` block alone does not
+prove an authenticated conversation.
+
+### PVC home migration behavior
+
+The Deployment uses `Recreate`, so the prior writer stops before init
+containers run. The upstream `prepare-hermes-home` init mounts the PVC root at
+`/pvc` and creates the UID-10000 `hermes-home` subdirectory first. The targeted
+migration init then reads that same root and prepares the destination by an
+atomic same-volume rename; runtime mounts only `hermes-home` at
+`/opt/data/hermes-home`. A fresh PVC starts from the chart-created empty
+directory. Existing files are copied, not removed; the original root remains
+available for recovery. A partial staging directory from an interrupted copy
+is retained and resumed in place only when it is UID-owned, has the exact
+in-progress marker, and contains only paths and file prefixes from the
+preserved source. The migration compares the completed staged tree with the
+source before writing the completion marker and performing the atomic rename.
+Safe relative symlinks are copied, absolute or escaping links are rejected,
+SQLite files receive `quick_check`, and the completion marker makes subsequent
+starts idempotent. Interruptions before completion-marker creation, before the
+rename, or after the rename but before progress-marker cleanup are restart-safe.
+
+An existing non-empty `hermes-home` without the marker is deliberately rejected
+without changing it. The only unmarked destination accepted is an empty
+directory owned by UID 10000, created by the upstream prepare init. An unmarked
+directory containing data is not treated as a partial success; preserve the
+PVC and backup, inspect the source and retained stage, and use a reviewed
+recovery action. A malformed marker, stage path or file that does not match the
+source fails closed and leaves both intact. Do not delete the PVC or infer
+completion from an unmarked directory. The isolated migration tests exercise
+empty, interrupted, resumed, marker-boundary, atomic-rename and refusal paths;
+they do not claim a live PVC migration occurred.
+
+### Chart comparison
+
+| Candidate | Result for this tenant |
+|---|---|
+| [`jyje/hermes-agent-helm`](https://github.com/jyje/hermes-agent-helm) `1.31.0` | Selected. MIT, exact `v0.23.6` app version, official image, existing-claim/subPath support, non-root home preparation, OIDC, Webapp, ESO values and raw resources. Its release CI includes KinD install and Hermes doctor/chat checks. |
+| [`bjw-s-labs/helm-charts`](https://github.com/bjw-s-labs/helm-charts) app-template `5.3.0` | Flexible and Apache-2.0, but requires app-specific config, auth, ESO, Webapp, migration and home-preparation resources. Its rendered Deployment selector adds an immutable controller label absent from the existing Deployment; SSA server dry-run rejects an in-place update. |
+| Pilot chart formerly in this repo | Rejected. It duplicates upstream deployment/bootstrap plumbing and the blocking review found init-order/path defects. Keeping it would add more local code and maintenance. |
+
+The selected chart was rendered with the exact image digest, passed Helm lint,
+and passed Kubernetes server-side dry-run with the Argo field manager against
+the existing tenant namespace. Those checks do not deploy resources. The chart
+package from its Helm repository matched the downloaded package byte-for-byte.
+The app-template dry-run was non-mutating and rejected the immutable Deployment
+selector. No production release was applied for this comparison.
 
 Authentik uses a public authorization-code PKCE client, so it has no client
 secret. Its application is bound to the tenant's dedicated owner group and the

@@ -43,7 +43,7 @@ if rg -n \
   exit 1
 fi
 
-if rg -n 'R2_LASUITE_(DOCS|DRIVE)_(ACCESS_KEY|SECRET_ACCESS_KEY)|R2_CNPG_WRITER_' "$rendered"; then
+if rg -n 'R2_LASUITE_(DOCS|DRIVE)_(ACCESS_KEY|SECRET_ACCESS_KEY)|R2_CNPG_WRITER_|R2_LASUITE_BACKUP_|homelab-backup-lasuite' "$rendered"; then
   echo 'production R2 credentials leaked into E2E render' >&2
   exit 1
 fi
@@ -85,7 +85,7 @@ esac
 case "$url" in https://*) ;; *) echo "yhub backend URL must be https: $url" >&2; exit 1 ;; esac
 
 # Medias : /media/ ne sort que par le proxy, et chaque lecture passe par media-auth du backend.
-media="$repo/k8s/optional/lasuite-e2e/media.yaml"
+media="$repo/k8s/optional/lasuite/media.yaml"
 test "$(grep -c 'name: e2e-lasuite-media' "$rendered")" -ge 3
 test "$(grep -c 'value: /media/$' "$rendered")" -eq 2
 test "$(grep -c '^      location /media/' "$media")" -eq 3
@@ -94,6 +94,12 @@ if rg -n 'AWS_(S3_)?(SECRET_)?ACCESS_KEY' "$media"; then
   echo 'the media proxy must not hold any S3 credential' >&2
   exit 1
 fi
+# La production rend le meme proxy, avec ses noms, et ses deux routes /media/ y menent.
+kustomize build "$repo/k8s/optional/lasuite" >"$tmp/prod.yaml"
+test "$(grep -c 'value: /media/$' "$tmp/prod.yaml")" -eq 2
+test "$(yq ea -r 'select(.kind == "HTTPRoute") | .spec.rules[] | select(.matches[0].path.value == "/media/") | .backendRefs[0].name' "$tmp/prod.yaml" | grep -c '^lasuite-media$')" -eq 2
+env="$(yq ea -r 'select(.kind == "Deployment" and .metadata.name == "lasuite-media") | .spec.template.spec.containers[0].env[] | .value // .valueFrom.secretKeyRef.name' "$tmp/prod.yaml" | tr '\n' ' ')"
+if grep -q e2e <<<"$env"; then echo "E2E value in the production media proxy: $env" >&2; exit 1; fi
 
 # Drills hors Kustomization : jamais un bucket, un secret ou un namespace de production.
 # Kubernetes ne resout $(VAR) dans une valeur d'env que si VAR est declaree avant, dans le meme conteneur.

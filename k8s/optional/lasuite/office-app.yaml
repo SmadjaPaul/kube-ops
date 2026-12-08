@@ -32,7 +32,7 @@ spec:
           proofKeysSecretRef: lasuite-office-proof
           proofKeyGeneration: {enabled: false}
         resources:
-          requests: {cpu: 200m, memory: 1Gi}
+          requests: {cpu: 100m, memory: 1Gi}
           limits: {cpu: "2", memory: 3Gi}
   destination:
     server: https://kubernetes.default.svc

@@ -48,7 +48,7 @@ const good = attest(mac.privateKey, "o/r", 7, HEAD);
 const status = (description = good, extra = {}) => ({ context: "local-review", state: "success", description, ...extra });
 
 async function pass({ statuses = [status()], files = [file("docs/a.md")], runs = [run("v1-contract")], listed = {}, now = {}, existing = [],
-  stale, keys = [mac.spki], git: fetched = fetchFrom } = {}) {
+  stale, keys = [mac.spki], git: fetched = fetchFrom, others = [] } = {}) {
   const writes = [];
   const calls = [];
   let reviews = 0;
@@ -61,10 +61,12 @@ async function pass({ statuses = [status()], files = [file("docs/a.md")], runs =
       writes.push(JSON.parse(options.body));
       return reply({ id: 2 });
     }
-    if (url.includes("/pulls?")) return reply([{ ...pull, ...listed }]);
+    if (url.includes("/pulls?")) return reply([{ ...pull, ...listed }, ...others.map((other) => ({ ...pull, ...other }))]);
     if (url.includes("/files?")) return files ? reply(files) : new Response("{}", { status: 500 });
     if (url.includes("/statuses?")) return statuses ? reply(statuses) : new Response("{}", { status: 403 });
-    if (url.endsWith("/pulls/7")) return reply({ ...pull, ...listed, ...now });
+    const other = others.find((item) => url.endsWith(`/pulls/${item.number}`));
+    if (other) return reply({ ...pull, ...other });
+    if (url.endsWith(`/pulls/${listed.number ?? 7}`)) return reply({ ...pull, ...listed, ...now });
     if (url.endsWith("review-rechecks.json")) return reply({ content: Buffer.from("[]").toString("base64") });
     const scope = /contents\/scripts\/optio\/([a-z-]+\.(?:sh|mjs))$/.exec(url)?.[1];
     if (scope) return reply({ content: scope === stale ? "" : script(scope) });
@@ -75,7 +77,8 @@ async function pass({ statuses = [status()], files = [file("docs/a.md")], runs =
     if (url.includes("filter=latest")) return reply({ total_count: runs.length, check_runs: runs });
     if (url.includes("/check-suites?")) return reply({ check_suites: [] });
     if (url.includes("check_name=factory-review-attempt&")) return reply({ check_runs: [] });
-    return reply({ check_runs: existing });
+    // Comme GitHub : un check écrit pendant le passage est relu, avec un id plus grand.
+    return reply({ check_runs: [...existing, ...writes.filter((write) => write.name === "factory-review").map((write, index) => ({ ...write, id: 1000 + index }))] });
   };
   const review = () => { reviews += 1; return { out: { verdict: null, reason: "reviewer_failed" } }; };
   const done = await gate({ repo: "o/r", appId: 4242, pem, env: {}, tmp, fetchImpl, git: fetched, review, localKeys: keys });
@@ -217,4 +220,144 @@ test("binaire, plusieurs bases ou base périmée : jamais admis ; git en panne :
   const broken = await pass({ git: () => { throw new Error("fetch"); } });
   refused(broken);
   assert.deepEqual([broken.done[0].error, passFailed(broken.done), passFailed((await pass()).done)], ["fetch", true, false]);
+});
+
+// Succès local déjà publié sur la tête, puis historique rejoué d'un passage au suivant.
+const published = { id: 10, status: "completed", conclusion: "success", external_id: "local-review" };
+const refusedByModel = { id: 5, status: "completed", conclusion: "failure", external_id: "" };
+const then = (history, result) => [...history, ...result.verdicts.map((check, index) => ({ ...check, id: 100 + history.length + index }))];
+const expired = () => [status(attest(mac.privateKey, "o/r", 7, HEAD, { exp: soon(-1) }))];
+const revoked = (result, why, title = "local_review_stale", reviews = 0) => {
+  assert.deepEqual(result.verdicts.map((check) => [check.conclusion, check.head_sha, check.output.title]), [["failure", HEAD, `factory-review: ${title}`]]);
+  assert.equal(result.reviews, reviews);
+  if (why) assert.equal(result.done.find((line) => line.conclusion === "failure").why, why);
+};
+const untouched = (result) => assert.deepEqual([result.writes.length, result.reviews, passFailed(result.done)], [0, 0, false]);
+const unreadable = (result, reason = "local_review_unreadable") =>
+  assert.deepEqual([result.writes.length, result.reviews, result.done.map((line) => line.reason), passFailed(result.done)], [0, 0, [reason], true]);
+const moveMain = async (tip, work) => {
+  git("update-ref", "refs/heads/main", tip);
+  try {
+    return await work();
+  } finally {
+    git("update-ref", "refs/heads/main", BASE);
+  }
+};
+
+test("succès local revérifié : conservé tant que l'attestation vaut, révoqué à l'échéance, sans statut ou clé retirée", async () => {
+  untouched(await pass({ existing: [published] }));
+  for (const [options, why] of [[{ statuses: expired() }, "no_attestation"], [{ statuses: [] }, "no_attestation"], [{ keys: [] }, "no_attestation"],
+    [{ stale: "local-review.mjs" }, "scope_list_stale"], [{ stale: "pr-gate.sh" }, "scope_list_stale"],
+    [{ now: { title: "MANDAT : x" } }, "owner_mandate"], [{ now: { head: { ...pull.head, ref: "optio/x" } } }, "worker_lane"],
+    [{ files: [file("AGENTS.md")] }, "scope_refused"], [{ statuses: [status(attest(mac.privateKey, "o/r", 7, HEAD, { base: "autre" }))] }, "attestation_mismatch"]]) {
+    revoked(await pass({ existing: [published], ...options }), why);
+  }
+});
+test("autre PR sur la même tête : révoqué une fois, jamais republié tant qu'elle reste ; brouillon ignoré", async () => {
+  const others = [{ number: 8 }];
+  const first = await pass({ existing: [published], others });
+  // L'autre PR, jamais relue, passe à la revue du modèle.
+  revoked(first, "attestation_mismatch", undefined, 1);
+  // Pas de bascule succès/échec : la PR signée ne republie pas, quel que soit le passage.
+  const next = await pass({ existing: then([published], first), others });
+  assert.deepEqual([next.verdicts, next.why], [[], "head_shared"]);
+  // La PR signée fermée, il ne reste que l'autre.
+  revoked(await pass({ existing: [published], listed: { number: 8 } }), "attestation_mismatch");
+  untouched(await pass({ existing: [published], others: [{ number: 8, draft: true }] }));
+});
+test("base de fusion différente de celle signée : succès révoqué", async () => {
+  const parent = commit(BASE, "p.md", "p\n");
+  const head = commit(parent, "c.md", "c\n");
+  const options = { statuses: [status(attest(mac.privateKey, "o/r", 7, head))], listed: { head: { ...pull.head, sha: head } },
+    now: { head: { ...pull.head, sha: head } }, existing: [published] };
+  untouched(await pass(options));
+  const base = { ...pull.base, sha: parent };
+  const result = await moveMain(parent, () => pass({ ...options, listed: { ...options.listed, base }, now: { ...options.now, base } }));
+  assert.deepEqual(result.verdicts.map((check) => [check.conclusion, check.head_sha]), [["failure", head]]);
+  assert.equal(result.done[0].why, "attestation_mismatch");
+});
+test("panne de lecture : rien n'est publié, le passage est en erreur", async () => {
+  unreadable(await pass({ existing: [published], statuses: null }));
+  unreadable(await pass({ existing: [published], files: null }));
+  unreadable(await pass({ existing: [published], files: [] }));
+  const broken = () => { throw new Error("fetch"); };
+  const down = await pass({ existing: [published], git: broken });
+  assert.deepEqual([down.writes.length, down.done.map((line) => line.reason), passFailed(down.done)],
+    [0, ["local_review_unreadable", "overlap_unreadable"], true]);
+  unreadable(await pass({ existing: [{ ...published, external_id: "r1" }], git: broken }), "overlap_unreadable");
+});
+test("git en panne : l'attestation échue est révoquée quand même", async () => {
+  revoked(await pass({ existing: [published], statuses: expired(), git: () => { throw new Error("fetch"); } }), "no_attestation");
+});
+test("fork sur la même tête : ni révocation, ni blocage de la voie, ni écriture pour lui", async () => {
+  for (const repo of [{ full_name: "x/r" }, null]) {
+    const others = [{ number: 8, head: { ...pull.head, repo } }];
+    untouched(await pass({ existing: [published], others }));
+    accepted(await pass({ others }));
+  }
+});
+test("coût borné : une revalidation par tête, arrêt à la première PR sœur non couverte", async () => {
+  const others = [{ number: 8 }, { number: 9 }];
+  const reads = (result, number) => result.calls.filter((url) => url.includes(`/pulls/${number}/files?`)).length;
+  const covered = [7, 8, 9].map((number) => status(attest(mac.privateKey, "o/r", number, HEAD)));
+  const kept = await pass({ existing: [published], others, statuses: covered });
+  untouched(kept);
+  assert.deepEqual([7, 8, 9].map((number) => reads(kept, number)), [1, 1, 1]);
+  // La 9 n'est lue que pour elle-même : la 7 s'arrête à la 8.
+  assert.equal(reads(await pass({ others }), 9), 1);
+});
+test("CI en cours ou absente : ni révocation, ni refus durable masqué ; terminée en échec : révocation", async () => {
+  const queued = run("semgrep", null, { status: "queued" });
+  for (const options of [{ runs: [run("v1-contract", null, { status: "in_progress" })] }, { runs: [] }, { runs: [run("v1-contract"), queued] },
+    { statuses: [status(), { context: "autre", state: "pending" }] }]) {
+    untouched(await pass({ existing: [published], ...options }));
+    revoked(await pass({ existing: [published], ...options, statuses: expired() }), "no_attestation");
+    revoked(await pass({ existing: [published], runs: options.runs, statuses: [status(attest(mac.privateKey, "o/r", 8, HEAD))] }), "attestation_mismatch");
+  }
+  for (const [options, why] of [[{ runs: [run("v1-contract", "failure")] }, "checks_failed"],
+    [{ runs: [run("v1-contract"), run("gitleaks", "failure"), queued] }, "checks_not_green"],
+    [{ runs: [run("v1-contract"), run("osv-scanner", "cancelled")] }, "checks_not_green"],
+    [{ statuses: [status(), { context: "autre", state: "failure" }] }, "checks_not_green"]]) {
+    revoked(await pass({ existing: [published], ...options }), why);
+  }
+  untouched(await pass({ existing: [published], runs: [run("v1-contract"), run("factory-review", "failure")] }));
+});
+test("après révocation : re-signature admise, modèle possible, refus antérieur du modèle toujours bloquant", async () => {
+  const history = then([published], await pass({ existing: [published], statuses: expired() }));
+  accepted(await pass({ existing: history }));
+  const again = await pass({ existing: history, statuses: expired() });
+  assert.deepEqual([again.verdicts, again.reviews], [[], 1]);
+  // Les checks de la voie locale ne comptent pas dans les trois verdicts du modèle.
+  const many = [history, history].flat().map((check, index) => ({ ...check, id: 200 + index, conclusion: "failure" }));
+  assert.equal((await pass({ existing: many, statuses: expired() })).reviews, 1);
+  const blocked = [refusedByModel, published];
+  const first = await pass({ existing: blocked, statuses: expired() });
+  revoked(first, "no_attestation");
+  untouched(await pass({ existing: then(blocked, first), statuses: expired() }));
+});
+test("un succès du modèle n'est pas revérifié ; une course avec la liste des PR ne révoque pas", async () => {
+  untouched(await pass({ existing: [{ ...published, external_id: "r1" }], statuses: expired() }));
+  for (const now of [{ head: { ...pull.head, sha: BASE } }, { state: "closed" }, { draft: true }]) untouched(await pass({ existing: [published], now }));
+});
+test("recouvrement : succès local ou du modèle remplacé, ni revue ni acceptation ensuite ; sans recouvrement rien ne change", async () => {
+  const model = { id: 10, status: "completed", conclusion: "success", external_id: "r1" };
+  await moveMain(commit(BASE, "other.md", "o\n"), async () => {
+    for (const check of [published, model]) untouched(await pass({ existing: [check] }));
+    accepted(await pass());
+  });
+  await moveMain(commit(BASE, "a.md", "main\n"), async () => {
+    for (const check of [published, model]) {
+      const result = await pass({ existing: [check] });
+      revoked(result, null, "base_overlap");
+      assert.equal(result.verdicts[0].external_id, "base-overlap");
+      const next = await pass({ existing: then([check], result) });
+      assert.deepEqual([next.writes.length, next.reviews], [0, 0]);
+    }
+    for (const existing of [[], [refusedByModel]]) {
+      const result = await pass({ existing });
+      assert.deepEqual([result.writes.length, result.reviews, result.done.map((line) => line.reason)], [0, 0, ["base_overlap"]]);
+    }
+    // PR mergée ou fermée depuis la liste : jamais touchée. PR déjà fermée : hors de la liste des PR ouvertes.
+    untouched(await pass({ existing: [model], now: { state: "closed", merged: true } }));
+  });
 });

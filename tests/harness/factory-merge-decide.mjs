@@ -25,7 +25,7 @@ function world() {
       base: { ref: "main", repo: { full_name: REPO } } },
     main: MAIN,
     compare: { status: "diverged", behind_by: 3, total_commits: 1, commits: [{ sha: HEAD, parents: [{ sha: MAIN }] }] },
-    merge: { files }, // résultat réel du merge (git merge-tree), seule liste de fichiers jugée
+    merge: { files, overlap: false }, // résultat réel du merge (git merge-tree), seule liste de fichiers jugée
     reviews: [], events: [], others: [],
     checks: required.map((c) => check(c.context, c.integration_id)),
     rules: [{ type: "update", ruleset_id: 3 }, { type: "pull_request", ruleset_id: 1 }, { type: "non_fast_forward", ruleset_id: 2 },
@@ -48,6 +48,28 @@ test("positif : mergeable, et une relance verte dans la même suite remplace un 
   assert.deepEqual(evaluate(w), []);
 });
 
+test("recommandation ne réserve rien ; un run annulé puis rejoué vert ne juge rien", () => {
+  const w = world();
+  w.pull.body = "Recommandation validée.";
+  w.checks.push(check("pr-scope-check", 15368, { id: 9, check_suite: { id: 98 }, conclusion: "cancelled" }));
+  assert.deepEqual(evaluate(w), []);
+});
+
+test("une annulation postérieure au vert, ou sans remplaçant vert, refuse toujours", () => {
+  for (const extra of [{ id: 11, conclusion: "cancelled" }, { id: 9, conclusion: "failure" }]) {
+    const w = world();
+    w.checks.push(check("pr-scope-check", 15368, { check_suite: { id: 98 }, ...extra }));
+    assert.ok(evaluate(w).includes("check_not_green:pr-scope-check"));
+  }
+});
+
+test("une autre PR sur la même tête : une annulation n'est plus filtrée", () => {
+  const w = world();
+  w.others = [{ reviews: [], events: [] }];
+  w.checks.push(check("pr-scope-check", 15368, { id: 9, check_suite: { id: 98 }, conclusion: "cancelled" }));
+  assert.ok(evaluate(w).includes("check_not_green:pr-scope-check"));
+});
+
 const refused = {
   // Un commit de merge fabriqué donne plusieurs bases : le diff d'une seule base cache ce qui sera annulé.
   merge_commit_in_branch: [(w) => { w.compare.commits[0].parents.push({ sha: "d".repeat(40) }); }, (w) => { delete w.compare.commits[0].parents; }],
@@ -58,7 +80,8 @@ const refused = {
   not_factory_author: [(w) => { w.pull.user = { login: POLICY.worker.login, id: 1 }; }],
   fork: [(w) => { w.pull.head.repo.full_name = "x/kube-ops"; }],
   wrong_base: [(w) => { w.pull.base.ref = "release"; }],
-  owner_reserved: [(w) => { w.pull.body = "MANDAT 12"; }],
+  owner_reserved: [(w) => { w.pull.body = "MANDAT 12"; }, (w) => { w.pull.title = "docs: sous-mandat"; },
+    (w) => { w.pull.body = "voir le_mandat"; }],
   not_mergeable: [(w) => { w.pull.mergeable = null; }, (w) => { w.pull.mergeable_state = "dirty"; }, (w) => { w.pull.mergeable_state = "behind"; }],
   base_behind: [(w) => { w.rules[3].parameters.strict_required_status_checks_policy = true; }],
   compare_unexpected: [(w) => { w.compare.status = "identical"; }, (w) => { w.main = undefined; }],
@@ -84,7 +107,10 @@ const refused = {
     (w) => { w.checks.push(check("factory-review", 6102460, { id: 11, conclusion: "failure" })); }, // revue refaite : défavorable
     (w) => { w.checks.push(check("factory-review", 6102460, { id: 11, status: "in_progress", conclusion: null })); },
   ],
-  verdict_not_pass: [(w) => { verdict(w).output.title = "factory-review: verdict_not_approve"; }],
+  // Un succès de la voie locale n'est pas un verdict du modèle : le mergeur factory ne le merge pas.
+  verdict_not_pass: [(w) => { verdict(w).output.title = "factory-review: verdict_not_approve"; },
+    (w) => { Object.assign(verdict(w), { external_id: "local-review", output: { title: "factory-review: local_review_accepted" } }); }],
+  base_overlap: [(w) => { w.merge.overlap = true; }, (w) => { delete w.merge.overlap; }],
   // Suite d'une PR leurre sur le même SHA : son vert, plus récent, ne masque pas l'échec.
   "check_not_green:docs-required": [(w) => {
     required(w, "docs-required").conclusion = "failure";
@@ -128,14 +154,14 @@ test("contrat avec le publieur : le titre d'un refus n'est jamais « pass »", a
 });
 
 // Dépôts réels : ce que le pod calcule. `change` écrit sur la branche, `moved` sur main après la séparation.
-function repository(t, { change, moved }) {
+function repository(t, { change, moved, seed }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "merge-git-test-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const git = (...args) => execFileSync("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { encoding: "utf8" }).trim();
   const write = (name, text) => { fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true }); fs.writeFileSync(path.join(dir, name), text); };
   const commit = (apply) => { apply({ git, write }); git("add", "-A"); git("commit", "-qm", "c"); return git("rev-parse", "HEAD"); };
   git("init", "-q", "-b", "main");
-  const base = commit(() => write("docs/a.md", "1\n2\n3\n4\n5\n6\n7\n8\n"));
+  const base = commit(() => { write("docs/a.md", "1\n2\n3\n4\n5\n6\n7\n8\n"); for (const [name, text] of Object.entries(seed ?? {})) write(name, text); });
   git("switch", "-qc", "pr");
   const head = commit(change);
   git("switch", "-q", "main");
@@ -178,4 +204,21 @@ test("noms non UTF-8 : deux noms qui se décodent pareil échangeraient taille e
   const head = git(["commit-tree", git(["write-tree"]), "-p", repo.main, "-m", "c"]);
   git(["update-ref", "refs/heads/odd", head]);
   assert.throws(() => mergeTree({ ...repo, head }), /path_not_utf8/);
+});
+
+test("recouvrement : fichier commun, même sans conflit ou renommé ; listes de tests exemptées en ajout seul", (t) => {
+  const text = "a\nb\nc\nd\ne\n";
+  const [after, before] = [`${text}pr\n`, `main\n${text}`];
+  const overlap = (name, ours, theirs, other = name) => mergeTree(repository(t, { seed: { [name]: text },
+    change: ({ write }) => write(name, ours), moved: ({ write }) => write(other, theirs) })).overlap;
+  assert.equal(overlap("docs/b.md", after, before), true);
+  assert.equal(overlap("docs/b.md", after, before, "docs/other.md"), false);
+  const main = ({ write }) => write("docs/a.md", "main\n2\n3\n4\n5\n6\n7\n8\n");
+  assert.equal(mergeTree(repository(t, { change: ({ git }) => git("mv", "docs/a.md", "docs/b.md"), moved: main })).overlap, true);
+  for (const name of ["scripts/check-bash-tests.list", "scripts/check-bash-tests-ci.list"]) {
+    assert.equal(overlap(name, after, before), false);
+    // Ligne retirée ou changée d'un côté : recouvrement.
+    assert.equal(overlap(name, after, "b\nc\nd\ne\n"), true);
+    assert.equal(overlap(name, "a\nb\nc\nd\nE\n", before), true);
+  }
 });

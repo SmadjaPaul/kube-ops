@@ -119,10 +119,11 @@ simple changement dans Doppler.
 ## Qualification CNPG et Valkey
 
 Trois clusters CNPG (`databases.yaml`) archivent leurs WAL vers l'ObjectStore
-`lasuite-cnpg-r2` (bucket R2 `homelab-backup-cnpg`, préfixe `homelab/lasuite`, rétention
-14 j) et sont sauvegardés chaque jour (`backup.yaml`) ; la restauration se fait depuis
-l'archive barman, avec les identifiants en lecture seule (`R2_CNPG_RESTORE_RO_ACCESS_KEY_ID`,
-`R2_CNPG_RESTORE_RO_SECRET_ACCESS_KEY`), dans un cluster jetable, comme
+`lasuite-cnpg-r2` (bucket R2 propre `homelab-backup-lasuite`, préfixe `cnpg`, rétention
+14 j, identité `R2_LASUITE_BACKUP_WRITER_*`) et sont sauvegardés chaque jour (`backup.yaml`) ;
+la restauration se fait depuis l'archive barman, avec les identifiants en lecture seule
+(`R2_LASUITE_BACKUP_READER_ACCESS_KEY_ID`, `R2_LASUITE_BACKUP_READER_SECRET_ACCESS_KEY`,
+Doppler `infrastructure/prd`), dans un cluster jetable, comme
 `docs/operations/pg-shared-app-restore-drill.md`. Le cache Valkey (`valkey.yaml`) est sans
 persistance : `requests` 50m/128Mi, `limits` 1 CPU/512Mi, `emptyDir` borné à 256 Mio
 (limites CPU en cœur entier : semgrep refuse en CI une limite fractionnaire). Chaque

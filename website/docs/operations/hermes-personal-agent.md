@@ -32,8 +32,8 @@ the separate Factory. No custom image is built for each member.
 ## Tenant security (code + tests, not prompts alone)
 
 - Tenant identifier is an opaque ID. Authentik must enforce a **one-to-one
-  user subject ↔ allowed OIDC application/agent**; the webapp/dashboard identity
-  is an administrator **of that one instance**.
+  user subject ↔ allowed OIDC application/agent**; either the Webapp or Dashboard
+  identity is an administrator **of that one instance**.
 - A tenant must not see or mutate a sibling's OIDC, workspace, sessions, skills,
   tools, Google tokens, MCP tokens, resource URLs or events.
 - Factory handoff must accept authenticated requesting tenant/user metadata,
@@ -85,50 +85,91 @@ the separate Factory. No custom image is built for each member.
 
 ## First tenant rollout boundary
 
-- The chart runs under the restricted non-root policy using the image's built-in
-  Hermes UID/GID 10000. Its upstream entrypoint dispatcher runs as a child of a
-  signal-forwarding shell, so Kubernetes takes the non-PID-1 bootstrap path
-  instead of starting s6. Kubernetes supervises the dashboard and gateway
-  containers; s6 service supervision is unavailable in this mode. The shared
-  PVC uses `fsGroup: 10000` so the non-root bootstrap can initialize
-  `HERMES_HOME`.
+The selected dependency is the maintained MIT chart
+[`jyje/hermes-agent-helm`](https://github.com/jyje/hermes-agent-helm), pinned at
+1.31.0 for Hermes v0.23.6. It uses the official image digest and the existing
+Longhorn PVC; no chart fork or image rebuild is required. The alternative
+`bjw-s-labs/helm-charts` app-template 5.3.0 can express the init containers,
+mounts and raw resources, but its rendered Deployment selector contains an
+immutable controller label absent from the existing Deployment. Kubernetes
+server-side dry-run rejects an in-place apply with that selector, so migration
+would require an extra delete/recreate phase. The former local chart was more
+custom code and had review findings around init order and paths.
 
-- The Hermes route is attached only to `Gateway/internal`; the initial tenant
-  is not published through the public listener.
-- The route does not itself authenticate users. Hermes' Authentik OIDC client
-  and its application group bindings must deny an unrelated identity and allow
-  only the tenant owner (plus named breakglass administrators) before the
-  tenant is declared usable.
-- Hermes v0.23.6 reads `/etc/hermes/config.yaml` when `HERMES_MANAGED_DIR=/etc/hermes`
-  and merges managed values over the persisted user config by leaf; managed values
-  win while unrelated user preferences survive. Its dashboard listener derives
-  Uvicorn's `forwarded_allow_ips` from the effective `dashboard.trusted_proxies`.
-  These behaviors are covered by Hermes' v0.23.6 source and an isolated contract
-  run using the exact pinned image digest. The run proved a synthetic managed
-  alias and proxy address override conflicting persisted values, that the proxy
-  allowlist reaches Uvicorn, and that `X-Forwarded-Proto: https` is honored from
-  the configured peer but ignored from an untrusted peer. It did not exercise the
-  deployed tenant or an Authentik callback. The reusable probe is
-  `k8s/optional/hermes-personal/managed_config_runtime_contract.py`; run it only
-  inside the pinned image with an empty synthetic `HERMES_HOME`, the managed
-  ConfigMap mounted read-only at `/etc/hermes`, and
-  `HERMES_EXPECTED_TRUSTED_PROXY` set. Its source contracts are Hermes v0.23.6's
-  [managed scope](https://github.com/NousResearch/hermes-agent/blob/v0.23.6/hermes_cli/managed_scope.py),
-  [config merge](https://github.com/NousResearch/hermes-agent/blob/v0.23.6/hermes_cli/config.py),
-  and [dashboard listener](https://github.com/NousResearch/hermes-agent/blob/v0.23.6/hermes_cli/web_server_lifecycle.py).
-- The pre-fix tenant runtime returned `hermes_session_pkce` with `SameSite=Lax`
-  and without `Secure`; the real Authentik callback then reported the PKCE state
-  cookie missing. Hubble observed the Cilium gateway request originating from a
-  node address. PR #2486 proposes to trust that single observed address in the
-  read-only managed overlay; `bootstrap.overwrite=false` remains enabled.
-  Cookie attributes and the synthetic image contract do not prove the deployed
-  callback works: a fresh-session Authentik login and chat are still required
-  after the PR is merged and reconciled. The proxy address must also be checked
-  again after a node restart before treating that trust entry as stable.
-- Persistence, dashboard access, scheduler recovery, real M4 inference,
-  long-context compression, tool calling and quota enforcement are reported
-  separately as runtime evidence; rendered Kubernetes resources are not proof
-  that those user paths work.
+The chart renders a `Recreate` Deployment with one Hermes container running
+`gateway run`, the official v0.23.6 image, UID/GID/fsGroup 10000, a read-only
+root filesystem and dropped capabilities. It mounts the existing PVC at
+`/opt/data/hermes-home` through the chart's `persistence.subPath: hermes-home`.
+The chart's first init container mounts the PVC root and creates that owned
+directory; the targeted migration init runs next, also against the root. Runtime
+Hermes and the migration receive the same `HERMES_HOME`/`HOME` path required for
+CLI and `kubectl exec`. This is the rendered contract; actual ownership,
+environment and post-migration writes must be confirmed after rollout.
+
+The migration reads the original PVC root, copies into a same-volume staging
+directory, checks SQLite integrity, then atomically renames into the chart-created
+destination. It retains source files and never removes the PVC. An interrupted
+copy resumes only from its bounded marked staging path; unsafe symlinks and
+unmarked non-empty destinations fail closed. Empty PVC, interruption/retry,
+symlink and SQLite cases were tested locally. A Longhorn backup and isolated
+restore/migration were previously proven; those drills are not repeated for this
+chart review. The live PVC is not changed by Helm renders or server dry-runs.
+
+The managed ConfigMap is mounted read-only at `/etc/hermes` and selected through
+`HERMES_MANAGED_DIR`. The exact v0.23.6 runtime contract proved managed values
+override conflicting persisted leaves while unrelated user values survive; it
+also proved `dashboard.trusted_proxies` reaches the listener's proxy allowlist.
+The generated pod template hashes both managed config and migration source so
+GitOps changes restart the pod and converge only the platform-owned provider,
+alias, gateway URL, API mode, model context, auth/trust and isolation fields.
+User preferences, memory, sessions and integrations remain on the PVC.
+
+### Webapp and Dashboard are distinct in Hermes v0.23.6
+
+Hermes v0.23.6 documents both `hermes dashboard` and `hermes webapp`; its source
+does not mark the Dashboard deprecated. The choice here is deliberate, not based
+on a deprecation claim. The Dashboard is a separate management server on port
+9119, with settings, API keys, metrics, sessions and an embedded TUI chat. Its
+browser chat uses `/api/pty` and `/api/ws`. The selected Webapp is served by the
+gateway on port 9120 and presents Desktop workspace features, including sessions
+and profiles, messaging, artifacts, scheduled jobs, file tree, Git review,
+previews and terminal rail. Their REST/WebSocket routes and frontend are not
+drop-in compatible; any client using Dashboard-only paths must be retested or
+removed explicitly.
+
+The Webapp config is `webapp.enabled`, `webapp.host`, `webapp.port` and
+`webapp.public_url`. The external origin is carried by `webapp.public_url` and
+the callback is `<origin>/auth/callback`; `dashboard.public_url` only configures
+the Dashboard. The Authentik public-client OIDC provider remains under
+`dashboard.oauth.self_hosted` and its `dashboard.trusted_proxies` list is shared
+by the Webapp listener. The Service, HTTPRoute and Cilium ingress must target
+9120. This verifies the upstream configuration contract, not the live callback
+or WebSocket session.
+
+The Webapp and scheduler run within the same gateway process and home. That
+reduces per-tenant processes and avoids a custom dashboard/scheduler sidecar.
+The chart render and `helm lint` passed; server-side dry-run with the Argo
+field-manager accepted the resources in the existing namespace. The exact
+package downloaded from the Helm repository matched its separately pulled
+release package byte-for-byte (SHA-256 `e361aca38168ae98860dcfee9b8777a9ff48d0bf7d8de5dd6e8443b27fb25bc8`).
+The chart's TCP readiness probe checks port 9120 before the Service routes
+requests; this proves listener availability only. These are STATIC/RECONCILED
+checks, not a production rollout. Runtime gates remain: fresh Authentik callback, authenticated
+Webapp chat, second exchange, PVC state after restart, memory, scheduler and
+notifications.
+
+The Hermes route is attached only to `Gateway/internal`; the route does not
+authenticate a user by itself. Authentik must bind the application only to the
+tenant's owner group and named breakglass administrators, and deny a synthetic
+unrelated user. The previous callback failure (`Missing PKCE state cookie`) was
+fixed by kube-ops#2486 and the trust contract was tested against the exact image;
+the callback proof is only complete after a new browser session successfully
+returns through Authentik. The trusted proxy address must remain limited to the
+observed Cilium proxy and be rechecked after node restart.
+
+Do not treat a rendered route, readiness probe or Webapp setting as proof of user
+behavior. Earlier backup/restore and isolated migration references remain valid;
+no live PVC migration or restore is performed as part of this chart comparison.
 
 ## Codex through Agentgateway qualification
 
