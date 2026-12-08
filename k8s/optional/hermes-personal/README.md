@@ -111,11 +111,10 @@ YAML authoring for new family members.
    billing attribution for the prior M4 request remains NOT_PROVEN.
 5. Confirm Cilium permits exact DNS names, Authentik, Agentgateway, the
    canonical MCP Gateway route, KEDA SearXNG and the ntfy Gateway route; verify
-   Webapp login, OAuth callback, socket and API authentication. Preserve
-   SearXNG's scale-to-zero contract. Hermes v0.23.6's 15-second client timeout
-   is shorter than the KEDA 120-second readiness window, so test both cold and
-   warm searches and record any first-request timeout; external fallback stays
-   disabled.
+   Webapp login, OAuth callback, socket and API authentication. SearXNG stays
+   at one replica: its 25m CPU/128Mi memory request is small, and Hermes
+   v0.23.6's 15-second client timeout is shorter than KEDA's 120-second
+   readiness window. External fallback stays disabled.
 6. Verify Argo reconciles the tenant Application, Authentik provider and
    application bindings; use a second synthetic identity to prove denial and
    the tenant owner's identity to prove login. The route is internal-only, but
@@ -139,9 +138,9 @@ YAML authoring for new family members.
   The Cilium HTTP rule accepts the host with its explicit port, while KEDA
   v0.16 routes on the hostname after stripping the port. The interceptor route
   has a 120-second readiness window but Hermes's client timeout is 15 seconds.
-  The existing ScaledObject remains at zero when idle; qualify the first search
-  after scale-to-zero and record any timeout. No external provider fallback is
-  enabled.
+  SearXNG stays at one replica because its declared idle request is only 25m
+  CPU/128Mi memory; this avoids an avoidable cold-search timeout. No external
+  provider fallback is enabled.
 - Hermes's ntfy adapter is duplex: defining `NTFY_TOPIC` starts a read stream.
   The personal tenant omits it and uses the native standalone sender with a
   write-only Basic credential scoped to the tenant topic.

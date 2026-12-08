@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # PLT-564, PLT-566 : le pilote KEDA HTTP (add-on `keda-add-ons-http`) passe a zero
-# searxng puis trilium (vague 2), puis sure et romm (vague 3). Contrat verifie sur
+# trilium (vague 2), puis sure et romm (vague 3). SearXNG garde une replique pour
+# Hermes, dont le timeout client est de 15 s contre 120 s de readiness KEDA.
+# Contrat verifie sur
 # le rendu Kustomize des applications et sur les manifests du controleur KEDA
 # (namespace `keda`) :
 #
@@ -8,7 +10,7 @@
 #     routage sur le hostname public, `timeouts.readiness` = 120 s (cold start),
 #     `coldStart.maxPendingRequests` et une metrique de concurrence ; le Service
 #     vise expose le port vise (sans backend, le proxy KEDA ne reveille rien) ;
-#   - un ScaledObject `external-push` par workload ramene a zero : `minReplicaCount` 0,
+#   - un ScaledObject `external-push` par workload : `minReplicaCount` selon le contrat,
 #     `maxReplicaCount` 1, `cooldownPeriod` 300, cible = le Deployment du workload ;
 #     (sure expose deux workloads : le web porte le trafic, le worker attend le web) ;
 #   - la HTTPRoute de l'app pointe vers le proxy KEDA (namespace `keda`, port 8080)
@@ -64,10 +66,10 @@ to_json() { # <yaml> -> tableau JSON (un objet par document)
 
 # --- contrat d'une application -------------------------------------------------------------
 # <yaml rendu> <dossier keda> <namespace> <app> <hostname> <service cible> <port cible>
-# <port conteneur> <workloads ramenes a zero, espace separe>
+# <port conteneur> <workloads, espace separe> [min replicas, defaut 0]
 check_app() {
   local rendered="$1" keda="$2" ns="$3" app="$4" host="$5" target="$6" target_port="$7" cport="$8"
-  local workloads="$9"
+  local workloads="$9" min_replicas="${10:-0}"
   local json="$work/app.json" rg="$keda/$app-referencegrant.yaml"
   local workloads_json
   workloads_json="$(printf '%s' "$workloads" | tr ' ' '\n' | jq -R 'select(length > 0)' | jq -s '.')"
@@ -77,7 +79,7 @@ check_app() {
   jq -e --arg app "$app" --arg ns "$ns" --arg host "$host" --arg target "$target" \
          --argjson target_port "$target_port" --arg proxy "$proxy_service" \
          --argjson proxy_port "$proxy_port" --arg scaler "$scaler_address" --arg cport "$cport" \
-         --argjson workloads "$workloads_json" '
+         --argjson workloads "$workloads_json" --argjson min_replicas "$min_replicas" '
     . as $docs |
     def ir:  [$docs[] | select(.kind == "InterceptorRoute")];
     def so:  [$docs[] | select(.kind == "ScaledObject")];
@@ -116,7 +118,7 @@ check_app() {
           and .spec.scaleTargetRef.apiVersion == "apps/v1"
           and .spec.scaleTargetRef.kind == "Deployment"
           and .spec.scaleTargetRef.name == $w
-          and .spec.minReplicaCount == 0
+          and .spec.minReplicaCount == $min_replicas
           and .spec.maxReplicaCount == 1
           and .spec.cooldownPeriod == 300
           and ([.spec.triggers[] | select(
@@ -197,7 +199,7 @@ render_repo_root k8s/applications/catalog/sure >"$work/sure.yaml" || fail "rendu
 render_repo_root k8s/applications/games/romm >"$work/romm.yaml" || fail "rendu romm impossible"
 render_repo_root k8s/applications/ai/gpt-researcher >"$work/gpt-researcher.yaml" || fail "rendu gpt-researcher impossible"
 
-check_app "$work/searxng.yaml" "$keda_dir" searxng searxng search.smadja.dev searxng 80 8080 "searxng" ||
+check_app "$work/searxng.yaml" "$keda_dir" searxng searxng search.smadja.dev searxng 80 8080 "searxng" 1 ||
   fail "searxng : le pilote KEDA (InterceptorRoute, ScaledObject, HTTPRoute, ReferenceGrant, CiliumNetworkPolicy) n est pas conforme"
 check_app "$work/trilium.yaml" "$keda_dir" trilium trilium trilium.smadja.dev trilium 8080 8080 "trilium" ||
   fail "trilium : le pilote KEDA (InterceptorRoute, ScaledObject, HTTPRoute, ReferenceGrant, CiliumNetworkPolicy) n est pas conforme"
@@ -218,7 +220,7 @@ check_internal_caller "$work/gpt-researcher.yaml" ||
 # attendu et l expression yq.
 break_app() {
   local name="$1" root="$2" ns="$3" app="$4" host="$5" target="$6" tport="$7" cport="$8" workloads="$9"
-  local mutation="${10}" cible="${11}" kind="${12}" expression="${13}"
+  local mutation="${10}" cible="${11}" kind="${12}" expression="${13}" expected_min_replicas="${14:-0}"
   local copy="$work/$name" keda_copy="$work/$name-keda" rendered="$work/$name.render.yaml"
   rm -rf "$copy" "$keda_copy"
   cp -r "$root" "$copy"
@@ -228,7 +230,7 @@ break_app() {
   if ! kustomize build --enable-helm "$copy" >"$rendered" 2>/dev/null; then
     fail "variante cassee non rendue : $name"
   fi
-  if check_app "$rendered" "$keda_copy" "$ns" "$app" "$host" "$target" "$tport" "$cport" "$workloads"; then
+  if check_app "$rendered" "$keda_copy" "$ns" "$app" "$host" "$target" "$tport" "$cport" "$workloads" "$expected_min_replicas"; then
     fail "variante cassee non refusee : $name"
   fi
 }
@@ -241,9 +243,9 @@ mutate_no_grant() { # <copie> <keda copie> <nom de l app> : le ReferenceGrant di
 }
 
 break_app bad-min-replicas "$searxng_root" searxng searxng search.smadja.dev searxng 80 8080 "searxng" \
-  mutate interceptorroute.yaml ScaledObject '.spec.minReplicaCount = 1'
+  mutate interceptorroute.yaml ScaledObject '.spec.minReplicaCount = 0' 1
 break_app bad-cooldown "$searxng_root" searxng searxng search.smadja.dev searxng 80 8080 "searxng" \
-  mutate interceptorroute.yaml ScaledObject '.spec.cooldownPeriod = 60'
+  mutate interceptorroute.yaml ScaledObject '.spec.cooldownPeriod = 60' 1
 break_app bad-readiness "$trilium_root" trilium trilium trilium.smadja.dev trilium 8080 8080 "trilium" \
   mutate interceptorroute.yaml InterceptorRoute '.spec.timeouts.readiness = "60s"'
 break_app bad-backend "$trilium_root" trilium trilium trilium.smadja.dev trilium 8080 8080 "trilium" \
@@ -251,11 +253,11 @@ break_app bad-backend "$trilium_root" trilium trilium trilium.smadja.dev trilium
 break_app bad-pinned-replicas "$trilium_root" trilium trilium trilium.smadja.dev trilium 8080 8080 "trilium" \
   mutate deployment.yaml Deployment '.spec.replicas = 1'
 break_app bad-no-cnp "$searxng_root" searxng searxng search.smadja.dev searxng 80 8080 "searxng" \
-  mutate app.yaml CiliumNetworkPolicy '.spec.ingress = []'
+  mutate app.yaml CiliumNetworkPolicy '.spec.ingress = []' 1
 break_app bad-no-cnp-trilium "$trilium_root" trilium trilium trilium.smadja.dev trilium 8080 8080 "trilium" \
   mutate network-policy.yaml CiliumNetworkPolicy '.spec.ingress = []'
 break_app bad-no-grant "$searxng_root" searxng searxng search.smadja.dev searxng 80 8080 "searxng" \
-  mutate_no_grant searxng "" ""
+  mutate_no_grant searxng "" "" 1
 break_app bad-min-replicas-romm "$romm_root" romm romm romm.smadja.dev romm 8080 8080 "romm" \
   mutate interceptorroute.yaml ScaledObject '.spec.minReplicaCount = 1'
 break_app bad-backend-sure "$sure_root" sure sure sure.smadja.dev sure 80 3000 "sure-web sure-worker" \

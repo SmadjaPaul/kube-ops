@@ -260,7 +260,7 @@ class TenantContractTest(unittest.TestCase):
         self.assertEqual(interceptor["spec"]["timeouts"]["readiness"], "120s")
         self.assertEqual(interceptor["spec"]["timeouts"]["responseHeader"], "60s")
         scaler = next(doc for doc in searx_docs if doc and doc.get("kind") == "ScaledObject")
-        self.assertEqual(scaler["spec"]["minReplicaCount"], 0)
+        self.assertEqual(scaler["spec"]["minReplicaCount"], 1)
 
     def test_rendered_checksums_change_with_managed_config_and_migration(self):
         first = json.loads(mod.rendered(mod.load_registry()))
