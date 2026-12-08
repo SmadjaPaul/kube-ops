@@ -37,9 +37,9 @@ Suivi local : préparer, approuver explicitement, enregistrer, relancer. Aucun a
 
 ## Preuves
 
-- STATIC — PASS : `tracker.mjs` et les règles ci-dessus ; CI — PASS : `node --test tests/fixtures/reactive-resume/tracking/tracker.test.mjs` (7 tests) ; RECONCILED, RUNTIME, USER — NOT_TESTED.
+- STATIC — PASS : `tracker.mjs` et les règles ci-dessus ; CI — NOT_TESTED : `node --test tests/fixtures/reactive-resume/tracking/tracker.test.mjs` n'est lancé par aucun job ; RECONCILED, RUNTIME, USER — NOT_TESTED.
 
 ## Reste à arbitrer
 
-- Envoi automatisé : à la demande de Maureen, si un canal le supportait, avec permission et identité dédiées, jamais par défaut ; l'interface de suivi pour l'utilisatrice reste à concevoir.
-- Persistance, SSO, sauvegardes, hébergement : Homelab, hors de ce dépôt. Hermes pourra réutiliser approbation et relance ; aucune dépendance ni prérequis.
+- Envoi automatisé : à la demande de l'utilisatrice, si un canal le supportait, avec permission et identité dédiées, jamais par défaut ; l'interface de suivi pour l'utilisatrice reste à concevoir.
+- Persistance, SSO, sauvegardes, hébergement : Homelab. Hermes pourra réutiliser approbation et relance ; aucune dépendance ni prérequis.

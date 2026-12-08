@@ -138,6 +138,10 @@ test("annule une action en attente, suit la réponse et compte les statuts", () 
   assert.throws(cancelSent, /déjà envoyée/i);
   tracker.recordReply(state, other.id, { now: NOW, outcome: "responded" });
   assert.equal(other.status, "responded");
+  assert.throws(
+    () => tracker.prepareDraft(other, { relance: true, now: NOW }),
+    /relance/,
+  );
   const summary = tracker.summarize(state, { now: NOW, delayDays: 7 });
   assert.equal(summary.total, 2);
   assert.equal(summary.byStatus.cancelled, 1);

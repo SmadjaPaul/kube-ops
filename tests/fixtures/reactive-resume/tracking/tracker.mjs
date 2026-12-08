@@ -140,7 +140,7 @@ export function cancel(state, id, options = {}) {
 // Prepares a draft; a relance is scheduled as a pending action.
 export function prepareDraft(app, options = {}) {
   const relance = options.relance === true;
-  if (relance && !app.sentAt) throw new TrackerError("relance: non envoyée");
+  if (relance && app.status !== "sent") throw new TrackerError("relance");
   if (!relance && app.channel !== "email") throw new TrackerError("canal");
   if (relance) app.pending = { kind: "relance", at: options.now };
   const intro = relance ? "Je relance" : "Je vous adresse";
