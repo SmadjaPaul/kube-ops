@@ -8,6 +8,23 @@ import path from "node:path";
 
 const SHA = /^[0-9a-f]{40}$/;
 
+// Recouvrement : `main` a modifié, depuis la base de fusion, un fichier que la PR modifie. `--no-renames` : les deux
+// chemins d'un renommage comptent. `git` rend la sortie et lève une erreur sur échec. Partagé avec la porte.
+// Exception : ces deux listes, où presque chaque PR ajoute son test, quand les deux côtés n'y ont qu'ajouté des lignes.
+const APPEND_ONLY = ["scripts/check-bash-tests.list", "scripts/check-bash-tests-ci.list"];
+export function overlaps(git, main, head) {
+  const appended = (from, to, name) => {
+    const diff = (format) => git("diff-tree", "-r", "--no-renames", "--no-ext-diff", "--no-textconv", format, from, to, "--", name);
+    return /^:100644 100644 \S+ \S+ M\t/.test(diff("--raw")) && /^\d+\t0\t/.test(diff("--numstat"));
+  };
+  const changed = (from, to) => git("diff-tree", "-r", "-z", "--name-only", "--no-renames", from, to).split("\0").filter(Boolean);
+  return git("merge-base", "--all", main, head).trim().split("\n").some((base) => {
+    const mine = new Set(changed(base, head));
+    return changed(base, main).some((name) => mine.has(name) &&
+      !(APPEND_ONLY.includes(name) && appended(base, head, name) && appended(base, main, name)));
+  });
+}
+
 // null = conflit. Sinon les fichiers que le merge change dans main. `--no-renames` : un renommage apparaît comme
 // suppression et ajout, donc les deux chemins sont jugés.
 export function mergeTree({ remote, main, head }) {
@@ -46,7 +63,7 @@ export function mergeTree({ remote, main, head }) {
       files.push({ filename, removed: status === "D", mode, binary: additions === "-",
         additions: Number(additions) || 0, deletions: Number(deletions) || 0 });
     }
-    return { files };
+    return { files, overlap: overlaps((...args) => read(git(...args)), main, head) };
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

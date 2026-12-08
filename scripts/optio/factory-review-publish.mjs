@@ -24,7 +24,7 @@ const SHA = /^[0-9a-f]{40}$/;
 const REPO = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 
 // Décision pure. Toute réponse absente ou malformée donne failure.
-export function decide({ repo, pr, head, slug, pull, mergeBase, record, taskId, envelopeSha256, envelopeNonce }) {
+export function decide({ repo, pr, head, slug, pull, mergeBase, record, refusal, taskId, envelopeSha256, envelopeNonce }) {
   const refuse = (reason) => ({ conclusion: "failure", reason });
   if (pull?.state !== "open" || !SHA.test(pull?.head?.sha ?? "")) return refuse("pull_unreadable");
   if (pull.head.sha !== head) return refuse("head_moved");
@@ -36,6 +36,8 @@ export function decide({ repo, pr, head, slug, pull, mergeBase, record, taskId, 
     return refuse("base_refused");
   }
   if (!SHA.test(mergeBase ?? "")) return refuse("base_unreadable");
+  // Refus lié au contenu, établi par l'adaptateur sans verdict : toujours `failure`, avec sa cause.
+  if (refusal) return refuse(refusal);
   const envelope = { repo: repo.toLowerCase(), pr, sha256: envelopeSha256, nonce: envelopeNonce, head };
   const code = checkVerdictRecord(record, { taskId, envelope, headSha: head, mergeBase });
   return code === null ? { conclusion: "success", reason: "pass" } : refuse(code);

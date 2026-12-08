@@ -50,6 +50,8 @@ spec:
         - matchName: files.pythonhosted.org
         # PLT-765 : copie chiffree des etats OpenTofu vers R2 (homelab-infra#924).
         - matchName: a98efb1065ad3ae6b7259dce75f2a980.eu.r2.cloudflarestorage.com
+        # PLT-765 : ping Healthchecks apres une copie reussie (homelab-infra#940).
+        - matchName: hc-ping.com
       toPorts:
         - ports:
             - port: "443"

@@ -1,0 +1,15 @@
+# PRD-52 : plafond du namespace de production. Pods permanents : environ 0,6 CPU et 5,2 Gi de
+# requests ; le reste couvre les Jobs du chart, les mises a jour et la sauvegarde des medias.
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: lasuite-budget
+  namespace: lasuite
+spec:
+  hard:
+    requests.cpu: "2"
+    requests.memory: 9Gi
+    limits.cpu: "32"
+    limits.memory: 26Gi
+    requests.storage: 30Gi
+    persistentvolumeclaims: "8"

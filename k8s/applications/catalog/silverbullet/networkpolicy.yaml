@@ -1,0 +1,41 @@
+# PLT-805 : entrée par la Gateway interne seule (identité Cilium `ingress`) ; les sondes du kubelet
+# local restent admises par Cilium. Sortie : DNS et Authentik (OIDC).
+# Le raccord de la passerelle MCP des agents (PLT-796) ajoute sa propre règle d'entrée.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: { name: silverbullet-app, namespace: silverbullet }
+spec:
+  endpointSelector:
+    matchLabels: { app.kubernetes.io/name: silverbullet }
+  ingress:
+    - fromEntities: [ingress]
+      toPorts:
+        - ports:
+            - { protocol: TCP, port: "8080" }
+  egress:
+    - toEndpoints:
+        - matchLabels: { k8s:io.kubernetes.pod.namespace: kube-system, k8s:k8s-app: kube-dns }
+      toPorts:
+        - ports:
+            - { protocol: UDP, port: "53" }
+            - { protocol: TCP, port: "53" }
+          rules:
+            dns:
+              - matchPattern: "*"
+    - toCIDRSet:
+        - cidr: 10.0.20.192/32
+      toPorts:
+        - ports:
+            - { protocol: TCP, port: "443" }
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: auth
+            app.kubernetes.io/name: authentik
+      toPorts:
+        - ports:
+            - { protocol: TCP, port: "9000" }
+    - toFQDNs:
+        - matchName: auth.smadja.dev
+      toPorts:
+        - ports:
+            - { protocol: TCP, port: "443" }

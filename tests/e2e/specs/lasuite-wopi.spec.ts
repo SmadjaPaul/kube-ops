@@ -1,5 +1,6 @@
 import { test, expect, BrowserContext } from '@playwright/test';
-import { createHash } from 'node:crypto';
+import { createHash, createPrivateKey, KeyObject, sign } from 'node:crypto';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import {
   URLs,
   attachClassification,
@@ -13,10 +14,26 @@ import {
  * WOPI host (CheckFileInfo, GetFile, PutFile), Collabora the WOPI client (the
  * editor). The scenarios only run against an explicitly configured disposable
  * target: without DRIVE_URL and OFFICE_URL they are skipped, never production.
+ *
+ * Drive only accepts host API calls signed with the Collabora proof key. The
+ * unsigned refusals need no key. The signed scenarios play the editor with the
+ * key of the disposable target, read from WOPI_PROOF_KEY_FILE; without that file
+ * they fail (never skipped for a missing key).
  */
 
 const drive = URLs.drive;
 const office = URLs.office;
+const keyFile = process.env.WOPI_PROOF_KEY_FILE ?? '';
+
+// The proof key signs as the editor: owner-only file, disposable target only.
+function proofKey(): KeyObject {
+  expect(new URL(drive).hostname, 'WOPI_PROOF_KEY_TARGET').toMatch(/^[a-z0-9-]+-e2e\./);
+  expect(existsSync(keyFile), 'WOPI_PROOF_KEY_FILE required').toBe(true);
+  expect(statSync(keyFile).mode & 0o077, 'WOPI_PROOF_KEY_MODE').toBe(0);
+  const key = createPrivateKey(readFileSync(keyFile));
+  expect(key.asymmetricKeyType, 'WOPI_PROOF_KEY_TYPE').toBe('rsa');
+  return key;
+}
 
 type Credentials = { username: string; password: string };
 
@@ -34,18 +51,69 @@ async function login(context: BrowserContext, credentials: Credentials) {
   await page.waitForURL((url) => url.hostname === new URL(drive).hostname, { timeout: 30_000 });
 }
 
+// Drive uses Django session authentication: unsafe API calls need the CSRF
+// token of the session and an Origin that matches the target.
+async function csrfHeaders(context: BrowserContext) {
+  const cookie = (await context.cookies(drive)).find((c) => c.name === 'csrftoken');
+  expect(cookie?.value, 'WOPI_CSRF_COOKIE').toBeTruthy();
+  return { 'X-CSRFToken': cookie!.value, Origin: new URL(drive).origin, Referer: `${drive}/` };
+}
+
+// The stored bytes, read the way the browser downloads them (/media/ proxy).
+async function download(context: BrowserContext, itemId: string) {
+  const item = await context.request.get(`${drive}/api/v1.0/items/${itemId}/`);
+  expect(item.status(), 'WOPI_MEDIA_ITEM_READ').toBe(200);
+  const { url } = await item.json();
+  expect(url, 'WOPI_MEDIA_URL').toContain('/media/');
+  // The session cookies must never leave the target.
+  expect(new URL(url).origin, 'WOPI_MEDIA_ORIGIN').toBe(new URL(drive).origin);
+  const got = await context.request.get(url);
+  expect(got.status(), 'WOPI_MEDIA_GET').toBe(200);
+  return got.body();
+}
+
+// Proof headers of a WOPI request, as built by build_expected_proof in Drive
+// v0.25.3 (src/backend/wopi/utils/signature.py): length prefixed token,
+// upper-cased URL and .NET ticks (100 ns since year 1), signed RSA-SHA256.
+function proofHeaders(key: KeyObject, token: string, url: string) {
+  const ticks = Buffer.alloc(8);
+  ticks.writeBigUInt64BE(BigInt(Date.now()) * 10_000n + 621_355_968_000_000_000n);
+  const fields = [Buffer.from(token), Buffer.from(url.toUpperCase()), ticks];
+  const proof = Buffer.concat(
+    fields.flatMap((field) => {
+      const length = Buffer.alloc(4);
+      length.writeUInt32BE(field.length);
+      return [length, field];
+    }),
+  );
+  return {
+    Authorization: `Bearer ${token}`,
+    'X-WOPI-Proof': sign('RSA-SHA256', proof, key).toString('base64'),
+    'X-WOPI-TimeStamp': ticks.readBigUInt64BE().toString(),
+  };
+}
+
 async function uploadProbe(context: BrowserContext) {
   const content = Buffer.from('PRD-149 WOPI probe\n');
+  const headers = await csrfHeaders(context);
   const created = await context.request.post(`${drive}/api/v1.0/items/`, {
+    headers,
     data: { type: 'file', title: 'wopi-prd149.txt', size: content.length },
   });
   expect(created.status(), 'WOPI_ITEM_CREATED').toBe(201);
   const item = await created.json();
   expect(item.id, 'WOPI_ITEM_ID').toBeTruthy();
   expect(typeof item.policy, 'WOPI_UPLOAD_POLICY').toBe('string');
-  const put = await context.request.put(item.policy, { data: content });
+  // The presigned URL signs the ACL header when Drive sets an upload ACL.
+  const signed = new URL(item.policy).searchParams.get('X-Amz-SignedHeaders') ?? '';
+  const put = await context.request.put(item.policy, {
+    headers: signed.split(';').includes('x-amz-acl') ? { 'x-amz-acl': 'private' } : {},
+    data: content,
+  });
   expect(put.ok(), 'WOPI_UPLOAD_PUT').toBeTruthy();
-  const ended = await context.request.post(`${drive}/api/v1.0/items/${item.id}/upload-ended/`);
+  const ended = await context.request.post(`${drive}/api/v1.0/items/${item.id}/upload-ended/`, {
+    headers,
+  });
   expect(ended.status(), 'WOPI_UPLOAD_ENDED').toBe(200);
   return { id: item.id as string, content };
 }
@@ -104,29 +172,81 @@ test.describe('La Suite WOPI Collabora', () => {
     expect(body.size, 'WOPI_UPLOAD_SIZE').toBe(probe.content.length);
   });
 
-  test('WOPI_EDIT the document round-trips through the WOPI host API', async ({ context }) => {
+  test('WOPI_PROOF_REQUIRED the host API refuses calls without the editor proof', async ({
+    context,
+  }) => {
+    const discovery = await context.request.get(`${office}/hosting/discovery`);
+    expect(await discovery.text(), 'WOPI_DISCOVERY_PROOF_KEY').toContain('<proof-key');
+
     await login(context, qaCredentials());
     const probe = await uploadProbe(context);
     const headers = { Authorization: `Bearer ${await wopiToken(context, probe.id)}` };
+    const host = `${drive}/api/v1.0/wopi/files/${probe.id}`;
 
-    const info = await context.request.get(`${drive}/api/v1.0/wopi/files/${probe.id}/`, { headers });
+    // Drive v0.25.3 answers exactly 500 for a missing proof. Any other status
+    // fails: a PutFile that skips the proof check would answer 409 to this lock.
+    const info = await context.request.get(host, { headers });
+    expect(info.status(), 'WOPI_CHECK_FILE_INFO_UNSIGNED').toBe(500);
+    const got = await context.request.get(`${host}/contents`, { headers });
+    expect(got.status(), 'WOPI_GET_FILE_UNSIGNED').toBe(500);
+    const put = await context.request.post(`${host}/contents`, {
+      headers: { ...headers, 'X-WOPI-Override': 'PUT', 'X-WOPI-Lock': 'prd149-unsigned' },
+      data: Buffer.from('PRD-149 unsigned write\n'),
+    });
+    expect(put.status(), 'WOPI_PUT_FILE_UNSIGNED').toBe(500);
+    expect(await download(context, probe.id), 'WOPI_UNSIGNED_CONTENT_UNCHANGED').toEqual(
+      probe.content,
+    );
+  });
+
+  test('WOPI_EDIT a signed editor locks, saves and reads back', async ({ context }) => {
+    const key = proofKey();
+
+    await login(context, qaCredentials());
+    const probe = await uploadProbe(context);
+    const token = await wopiToken(context, probe.id);
+    const file = `${drive}/api/v1.0/wopi/files/${probe.id}`;
+    const contents = `${file}/contents`;
+    const lock = { 'X-WOPI-Lock': 'prd149-edit' };
+    const override = (url: string, action: string) => ({
+      ...proofHeaders(key, token, url),
+      ...lock,
+      'X-WOPI-Override': action,
+    });
+
+    const info = await context.request.get(file, { headers: proofHeaders(key, token, file) });
     expect(info.status(), 'WOPI_CHECK_FILE_INFO').toBe(200);
     expect((await info.json()).Size, 'WOPI_FILE_SIZE').toBe(probe.content.length);
 
-    const got = await context.request.get(`${drive}/api/v1.0/wopi/files/${probe.id}/contents`, { headers });
-    expect(got.status(), 'WOPI_GET_FILE').toBe(200);
-    expect(await got.text(), 'WOPI_GET_FILE_CONTENT').toBe(probe.content.toString());
+    const locked = await context.request.post(file, { headers: override(file, 'LOCK') });
+    expect(locked.status(), 'WOPI_LOCK').toBe(200);
+    try {
+      // With the lock held, only the missing proof can stop this write.
+      const unsigned = await context.request.post(contents, {
+        headers: { Authorization: `Bearer ${token}`, ...lock, 'X-WOPI-Override': 'PUT' },
+        data: Buffer.from('PRD-149 unsigned write\n'),
+      });
+      expect(unsigned.status(), 'WOPI_PUT_FILE_UNSIGNED_LOCKED').toBe(500);
+      const kept = await context.request.get(contents, {
+        headers: proofHeaders(key, token, contents),
+      });
+      expect(kept.status(), 'WOPI_GET_FILE').toBe(200);
+      expect(await kept.body(), 'WOPI_CONTENT_UNCHANGED').toEqual(probe.content);
 
-    // Edit: PutFile over the WOPI host API, then read the new content back.
-    const edited = Buffer.from('PRD-149 WOPI edit probe\n');
-    const put = await context.request.post(`${drive}/api/v1.0/wopi/files/${probe.id}/contents`, {
-      headers: { ...headers, 'X-WOPI-Override': 'PUT' },
-      data: edited,
-    });
-    expect(put.status(), 'WOPI_PUT_FILE').toBeLessThan(300);
-
-    const after = await context.request.get(`${drive}/api/v1.0/wopi/files/${probe.id}/contents`, { headers });
-    expect(await after.text(), 'WOPI_EDIT_CONTENT').toBe(edited.toString());
+      const edited = Buffer.from('PRD-149 WOPI edit probe\n');
+      const put = await context.request.post(contents, {
+        headers: override(contents, 'PUT'),
+        data: edited,
+      });
+      expect(put.status(), 'WOPI_PUT_FILE').toBe(200);
+      const after = await context.request.get(contents, {
+        headers: proofHeaders(key, token, contents),
+      });
+      expect(await after.body(), 'WOPI_EDIT_CONTENT').toEqual(edited);
+    } finally {
+      const unlocked = await context.request.post(file, { headers: override(file, 'UNLOCK') });
+      expect(unlocked.status(), 'WOPI_UNLOCK').toBe(200);
+    }
   });
 
   test('WOPI_SHARE a second user reads the shared document', async ({ browser, context }) => {
@@ -146,6 +266,7 @@ test.describe('La Suite WOPI Collabora', () => {
       expect([403, 404], 'WOPI_SHARE_DENIED_BEFORE').toContain(before.status());
 
       const share = await context.request.post(`${drive}/api/v1.0/items/${probe.id}/accesses/`, {
+        headers: await csrfHeaders(context),
         data: { user_id: guestId, role: 'editor' },
       });
       expect([200, 201], 'WOPI_SHARE_GRANTED').toContain(share.status());
@@ -160,21 +281,38 @@ test.describe('La Suite WOPI Collabora', () => {
     }
   });
 
-  test('WOPI_RESTORE the restored document is readable through the WOPI path', async ({ context }) => {
-    const restoredId = process.env.WOPI_TEST_RESTORE_ITEM_ID ?? '';
-    const restoredSha = process.env.WOPI_TEST_RESTORE_SHA256 ?? '';
+  const restoredId = process.env.WOPI_TEST_RESTORE_ITEM_ID ?? '';
+  const restoredSha = process.env.WOPI_TEST_RESTORE_SHA256 ?? '';
+
+  test('WOPI_RESTORE the restored document keeps its checksum', async ({ context }) => {
     test.skip(
       !restoredId || !restoredSha,
       'Restored document not provided (WOPI_TEST_RESTORE_ITEM_ID, WOPI_TEST_RESTORE_SHA256)',
     );
 
     await login(context, qaCredentials());
-    const headers = { Authorization: `Bearer ${await wopiToken(context, restoredId)}` };
-    const got = await context.request.get(`${drive}/api/v1.0/wopi/files/${restoredId}/contents`, {
-      headers,
+    // The editor session must open on the restored document, and its bytes match.
+    await wopiToken(context, restoredId);
+    const body = await download(context, restoredId);
+    const digest = createHash('sha256').update(body).digest('hex');
+    expect(digest, 'WOPI_RESTORE_SHA256').toBe(restoredSha);
+  });
+
+  test('WOPI_RESTORE_HOST_API a signed editor reads the restored document', async ({ context }) => {
+    test.skip(
+      !restoredId || !restoredSha,
+      'Restored document not provided (WOPI_TEST_RESTORE_ITEM_ID, WOPI_TEST_RESTORE_SHA256)',
+    );
+    const key = proofKey();
+
+    await login(context, qaCredentials());
+    const token = await wopiToken(context, restoredId);
+    const contents = `${drive}/api/v1.0/wopi/files/${restoredId}/contents`;
+    const got = await context.request.get(contents, {
+      headers: proofHeaders(key, token, contents),
     });
     expect(got.status(), 'WOPI_RESTORE_GET_FILE').toBe(200);
     const digest = createHash('sha256').update(await got.body()).digest('hex');
-    expect(digest, 'WOPI_RESTORE_SHA256').toBe(restoredSha);
+    expect(digest, 'WOPI_RESTORE_HOST_API_SHA256').toBe(restoredSha);
   });
 });

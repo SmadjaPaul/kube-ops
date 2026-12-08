@@ -78,6 +78,8 @@ configMapGenerator:
       - ./blueprints/apps-backstage.yaml
       # PRD-151 : OIDC prive Miniflux (secret client genere dans le cluster, lu via envFrom oidc-miniflux).
       - ./blueprints/apps-miniflux.yaml
+      # PLT-805 : OIDC interne SilverBullet (secret client genere par Authentik).
+      - ./blueprints/apps-silverbullet.yaml
       - ./blueprints/apps-lasuite-docs.yaml
       - ./blueprints/apps-lasuite-drive.yaml
       - ./blueprints/apps-lasuite-e2e.yaml

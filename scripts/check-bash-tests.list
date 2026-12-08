@@ -162,6 +162,7 @@ tests/harness/optio-pi-breaker-test.sh
 tests/harness/optio-pi-merge-test.sh
 # PLT-768 : publieur strict du check factory-review.
 tests/harness/factory-review-publish-test.sh
+tests/harness/local-review-sign-test.sh
 tests/harness/optio-role-contract-test.sh
 tests/harness/optio-review-isolation-test.sh
 tests/harness/factory-merge-probe-test.sh
@@ -216,3 +217,5 @@ tests/harness/matrix-retirement-plan-test.sh
 # PLT-742 : l'admission Polyfin ne bloque que ses changements, tout en restant
 # exécutée sur main, sur schedule et lorsque le calcul de scope échoue.
 tests/harness/polyfin-private-pilot-scope-test.sh
+# PLT-813 : contrat des connaissances (modèle, flux OPML, règles idempotentes).
+tests/harness/connaissances-contract-test.sh

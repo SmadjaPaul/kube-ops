@@ -1,0 +1,4 @@
+name: silverbullet
+namespace: silverbullet
+postMerge: notify
+preview: false

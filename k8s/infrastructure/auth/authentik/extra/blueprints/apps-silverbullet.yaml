@@ -1,0 +1,50 @@
+# yaml-language-server: $schema=https://goauthentik.io/blueprints/schema.json
+# yamllint disable-file
+# PLT-805 : OIDC privé SilverBullet. Authentik génère le secret client (absent de Git) ; il est
+# recopié une fois dans Dashboard > Settings > Authentication. Accès : authentik-admins seulement.
+version: 1
+metadata:
+  name: Apps - SilverBullet
+entries:
+  - id: silverbullet_verified_email
+    model: authentik_providers_oauth2.scopemapping
+    identifiers:
+      name: "OAuth mapping: SilverBullet verified email"
+    attrs:
+      scope_name: email
+      description: SilverBullet requires email_verified=true
+      expression: |
+        return {
+          "email": request.user.email,
+          "email_verified": True,
+        }
+  - id: silverbullet_provider
+    model: authentik_providers_oauth2.oauth2provider
+    identifiers:
+      name: k8s.smadja.dev/catalog/silverbullet
+    attrs:
+      authorization_flow: !Find [authentik_flows.flow, [slug, "default-provider-authorization-implicit-consent"]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, "default-provider-invalidation-flow"]]
+      signing_key: !Find [authentik_crypto.certificatekeypair, [name, "authentik Self-signed Certificate"]]
+      client_type: confidential
+      grant_types: [authorization_code]
+      client_id: silverbullet
+      redirect_uris:
+        - {url: https://notes.smadja.dev/.auth/central/oidc/callback, matching_mode: strict}
+      sub_mode: hashed_user_id
+      property_mappings:
+        - !Find [authentik_providers_oauth2.scopemapping, [scope_name, "openid"]]
+        - !Find [authentik_providers_oauth2.scopemapping, [scope_name, "profile"]]
+        - !KeyOf silverbullet_verified_email
+  - id: silverbullet_application
+    model: authentik_core.application
+    identifiers: {slug: silverbullet}
+    attrs:
+      name: Notes
+      group: Personal
+      meta_launch_url: https://notes.smadja.dev
+      provider: !KeyOf silverbullet_provider
+      policy_engine_mode: any
+  - model: authentik_policies.policybinding
+    identifiers: {target: !KeyOf silverbullet_application, group: !Find [authentik_core.group, [name, "authentik-admins"]]}
+    attrs: {order: 100}

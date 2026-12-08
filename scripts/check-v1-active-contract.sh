@@ -74,9 +74,11 @@ if grep -rq 'lechaplais-management' k8s/infrastructure/network/gateway/; then
   echo "ERROR: unused lechaplais-management listener/certificate reintroduced" >&2
   exit 1
 fi
-grep -q 'facture.smadja.dev' k8s/applications/business/invoice-ninja/service-route.yaml
-grep -q 'name: external' k8s/applications/business/invoice-ninja/service-route.yaml
-grep -q 'name: internal' k8s/applications/business/invoice-ninja/service-route.yaml
+# Invoice Ninja was retired (PLT-737): zero replica, no route. Data is kept.
+if grep -q 'kind: HTTPRoute' k8s/applications/business/invoice-ninja/service-route.yaml; then
+  echo "ERROR: retired Invoice Ninja route reintroduced" >&2
+  exit 1
+fi
 
 # The new AI LLM gateway is ClusterIP-only and its authorizing API key
 # policy is strict. Retired Qdrant/OpenWebUI routes must not be referenced.
