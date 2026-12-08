@@ -1,7 +1,7 @@
 # Mergeur déterministe des PR factory (PLT-694)
 
-État : **`dry-run`** (jeton en lecture, aucun merge), code épinglé sur `f56284c41` (#2508). Preuves serveur :
-NOT_TESTED. Journal attendu avant le verrou : `merge_lock_missing` sur chaque candidate.
+État : **`enabled`, documentation seule** (décision de Paul, 08/12/2026), code épinglé sur `e5469170` (#2547).
+Preuves 1 à 4 : PASS ; preuve 5 (revert) : NOT_TESTED ; preuve 6 : à observer (PLT-694).
 
 `scripts/optio/factory-merge.mjs` et `factory-merge-decide.mjs`, `factory-merge-git.mjs`, CronJob `factory-merge` (`factory-review-control`), App `smadja-factory-merger`
 (6107916), Secret `factory-merge-app`. `pi-merge.sh` reste désactivé : ne pas le réactiver.
@@ -148,7 +148,8 @@ PR jetables, jamais mergées. Consigner le résultat dans PLT-694.
 Une PR par étape, merge par Paul (`k8s/optional/factory-review/` est réservé) :
 
 1. `MERGE_COMMIT` = commit de `main` qui porte le script, `FACTORY_MERGE: dry-run`, `suspend: false`.
-2. Après les preuves 1 à 5 : `FACTORY_MERGE: enabled`.
+2. Après les preuves 1 à 4 : `FACTORY_MERGE: enabled`, documentation seule. La preuve 5 (revert, par simulation
+   représentative ou environnement isolé, sans panne provoquée) précède tout élargissement aux manifests.
 
 Arrêt : `suspend: true`. Retour complet : désactiver aussi le ruleset `update` (le worker pourra de nouveau merger
 une PR verte et approuvée). Journal : une ligne JSON par PR (`decision`, `reasons`).

@@ -277,9 +277,9 @@ has "[$gate | .containers[].env[] | select(.name == \"AGENTGATEWAY_URL\") | .val
 has '[.[] | select(.kind == "ExternalSecret" and .spec.target.name == "factory-review-gate-llm") | [.metadata.namespace, .spec.data[].remoteRef.key]]
   == [["factory-review-control", "llm-factory-review-control"]]' gate-llm-source
 
-# PLT-694 : mergeur en dry-run (jeton en lecture, aucun merge), code épinglé ; sa clé n'est montée que dans son pod.
+# PLT-694 : mergeur actif sur la documentation seule, code épinglé ; sa clé n'est montée que dans son pod.
 merge='.[] | select(.kind == "CronJob" and .metadata.name == "factory-merge") | .spec.jobTemplate.spec.template.spec'
-has "[$merge | .containers[].env[] | select(.name == \"FACTORY_MERGE\") | .value] == [\"dry-run\"]" merge-dry-run
+has "[$merge | .containers[].env[] | select(.name == \"FACTORY_MERGE\") | .value] == [\"enabled\"]" merge-enabled
 has "[$merge | .initContainers[].env[] | select(.name == \"MERGE_COMMIT\") | .value] == [\"e54691707c9699910122f97e461f064f8dd74406\"]" merge-commit
 has "[$merge | .containers[].command] == [[\"node\", \"/work/kube-ops/scripts/optio/factory-merge.mjs\"]]" merge-command
 # Le pod clone le dépôt sous /tmp : trop petit, une grosse PR le fait évincer à chaque passage.
