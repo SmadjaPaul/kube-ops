@@ -227,3 +227,5 @@ tests/harness/silverbullet-contract-test.sh
 # PLT-825 : contrat Personal Data Capture (Grist) : exposition interne, OIDC natif sans
 # secret en Git, image epinglee, PVC couvert, modele de saisie sans score.
 tests/harness/grist-contract-test.sh
+# PLT-824 : portail Glance non sensible et une seule BI, sans preuve end-to-end.
+tests/harness/personal-analytics-contract-test.sh
