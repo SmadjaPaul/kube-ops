@@ -4,6 +4,9 @@
 # (édition en masse comprise). Jamais de suppression ni de partage.
 # Le retrait suit l'enregistrement : après une erreur, une tâche perdue ou une restauration,
 # rejouer `python3 manage.py shell -c "from agent_share.apps import reconcile; reconcile()"`.
+# Paperless montre un document sans propriétaire à tous les utilisateurs : un document créé sans
+# propriétaire (dossier de dépôt) revient à AGENT_SHARE_OWNER_ID. Retirer ensuite le propriétaire
+# reste possible et volontaire ; l'import d'une restauration garde l'état sauvegardé.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -16,7 +19,12 @@ data:
 
     from django.apps import AppConfig
     from django.db import transaction
-    from django.db.models.signals import post_save
+    from django.db.models.signals import post_save, pre_save
+
+
+    def adopt(sender, instance, raw=False, **kwargs):
+        if not raw and instance._state.adding and instance.owner_id is None:
+            instance.owner_id = int(os.environ["AGENT_SHARE_OWNER_ID"])
 
 
     def sync(sender, instance, raw=False, **kwargs):
@@ -72,4 +80,5 @@ data:
         name = "agent_share"
 
         def ready(self):
+            pre_save.connect(adopt, sender="documents.Document", dispatch_uid="agent-share-adopt")
             post_save.connect(sync, sender="documents.Document", dispatch_uid="agent-share")

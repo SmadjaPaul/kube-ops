@@ -1,0 +1,35 @@
+# Local qualification only; never use as a production deployment.
+name: career-dev
+services:
+  postgres:
+    image: postgres:18
+    environment:
+      POSTGRES_DB: career
+      POSTGRES_USER: career
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run bash local.sh init}
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U career -d career"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+  reactive-resume:
+    image: ghcr.io/reactive-resume/reactive-resume:v6.1.2
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      APP_URL: http://localhost:3000
+      DATABASE_URL: postgresql://career:${POSTGRES_PASSWORD:?Run bash local.sh init}@postgres:5432/career
+      AUTH_SECRET: ${AUTH_SECRET:?Run bash local.sh init}
+      ENCRYPTION_SECRET: ${ENCRYPTION_SECRET:?Run bash local.sh init}
+      LOCAL_STORAGE_PATH: /app/data
+      FLAG_DISABLE_SIGNUPS: ${FLAG_DISABLE_SIGNUPS:-false}
+    volumes:
+      - resume_data:/app/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+volumes:
+  postgres_data:
+  resume_data:

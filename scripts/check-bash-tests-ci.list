@@ -172,6 +172,9 @@ tests/harness/matrix-retirement-plan-test.sh
 tests/harness/polyfin-private-pilot-scope-test.sh
 # PLT-813 : contrat des connaissances (modèle, flux OPML, règles idempotentes).
 tests/harness/connaissances-contract-test.sh
+
+# PLT-826 : qualification AdventureLog et portes d'admission ; la CI le joue.
+tests/harness/adventurelog-qualification-contract-test.sh
 # PLT-805 : serveur SilverBullet sans exécution, provisionnement en échec fermé, sortie réseau.
 tests/harness/silverbullet-contract-test.sh
 # PLT-824 : la CI joue le contrat du portail Glance et le verrou BI.
