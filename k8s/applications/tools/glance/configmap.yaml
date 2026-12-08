@@ -1,0 +1,49 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: glance-config
+  namespace: glance
+data:
+  # PLT-824 : widgets NON sensibles seulement ; le contrat
+  # tests/harness/personal-analytics-contract-test.sh refuse le reste.
+  glance.yml: |
+    server:
+      port: 8080
+      proxied: true
+    branding: { app-name: Portail, hide-footer: true }
+    pages:
+      - name: Accueil
+        slug: accueil
+        columns:
+          - size: small
+            widgets:
+              - type: search
+                search-engine: duckduckgo
+                bangs: [{ title: GitHub, shortcut: "!gh", url: "https://github.com/search?q={QUERY}" }]
+              - type: clock
+                hour-format: 24h
+                timezones: [{ timezone: Europe/Paris, label: Paris }]
+              - type: weather
+                location: Paris, France
+                units: metric
+                hour-format: 24h
+          - size: full
+            widgets:
+              - type: bookmarks
+                title: Services
+                groups:
+                  - title: Pilotage
+                    links:
+                      - { title: Grafana, url: "https://grafana.smadja.dev" }
+                      - { title: Prometheus, url: "https://prometheus.smadja.dev" }
+                      - { title: Alertes, url: "https://alertmanager.smadja.dev" }
+                  - title: Quotidien
+                    links:
+                      - { title: Notes, url: "https://trilium.smadja.dev" }
+                      - { title: Outils, url: "https://ittools.smadja.dev" }
+                      - { title: Maison, url: "https://hassio.smadja.dev" }
+              - type: rss
+                title: Flux
+                feeds:
+                  - { url: "https://hnrss.org/frontpage", title: Hacker News }
+                  - { url: "https://www.lemonde.fr/rss/une.xml", title: Le Monde }
