@@ -60,6 +60,11 @@ SF_READ = ("list_exercises get_exercise_details search_exercises get_exercise_di
            "get_goal_snapshot get_health_summary analyze_trends get_30_day_trends detect_patterns generate_coaching_plan review_calorie_target check_engagement get_logging_streak get_contextual_nudge get_integrations get_synced_data get_report get_daily_report get_dashboard compare_metrics daily_checkin_wizard")
 READ["sf"] = {"sparky_" + t for t in SF_READ.split()}
 WRITE["sf"] = {"sparky_" + t for t in SF}
+READ["pl"] = set(("list_documents query_documents search_documents get_document get_document_content "
+                  "list_document_notes list_tags list_correspondents get_correspondent list_document_types "
+                  "get_document_type list_custom_fields get_custom_field list_storage_paths list_tasks").split())
+PL_RULES = "create_tag update_tag create_correspondent update_correspondent create_document_type update_document_type"
+WRITE["pl"] = set(("create_document_note create_custom_field update_document " + PL_RULES).split())
 
 def cel_list(words):
     return "[" + ", ".join(f'"{w}"' for w in words.split()) + "]"
@@ -92,7 +97,14 @@ GUARDRAILS = [" ".join(g.split()) for g in (
     """(mcp.params.name.endsWith("sparky_manage_exercise") &&
       has(mcp.params.arguments) && has(mcp.params.arguments.is_public)) ||
       (mcp.params.name.endsWith("sparky_manage_food") &&
-      has(mcp.params.arguments) && has(mcp.params.arguments.update_existing_entries))""")]
+      has(mcp.params.arguments) && has(mcp.params.arguments.update_existing_entries))""",
+    """mcp.params.name.endsWith("update_document") && has(mcp.params.arguments) &&
+      (has(mcp.params.arguments.owner) || has(mcp.params.arguments.content) ||
+      has(mcp.params.arguments.custom_fields))""",
+    f"""{cel_list(PL_RULES)}.exists(t,
+      mcp.params.name.endsWith(t)) && has(mcp.params.arguments) &&
+      (has(mcp.params.arguments.match) ||
+      has(mcp.params.arguments.matching_algorithm))""")]
 GUARDRAILS = [g.replace("PLAIN", PLAIN) for g in GUARDRAILS]
 RULE = re.compile(r'^mcp\.tool\.target == "([a-z]+)" && mcp\.tool\.name in \[\s*((?:"[A-Za-z0-9_]+",?\s*)+)\]$')
 REDIRECTS = {"mcp-paul-claude-code": "http://localhost:8456/callback", "mcp-paul-hermes": "http://127.0.0.1:8457/callback"}

@@ -99,6 +99,20 @@ binds:
                       "sparky_manage_progress_photos", "sparky_get_sleep_science",
                       "sparky_manage_habits", "sparky_manage_goals", "sparky_manage_profile",
                       "sparky_food_assistant_state"]
+                  # Paperless, read.
+                  - allow: >-
+                      mcp.tool.target == "pl" && mcp.tool.name in [
+                      "list_documents", "query_documents", "search_documents", "get_document",
+                      "get_document_content", "list_document_notes", "list_tags",
+                      "list_correspondents", "get_correspondent", "list_document_types",
+                      "get_document_type", "list_custom_fields", "get_custom_field",
+                      "list_storage_paths", "list_tasks"]
+                  # Paperless, routine writes. Arguments are restricted by the guards below.
+                  - allow: >-
+                      mcp.tool.target == "pl" && mcp.tool.name in [
+                      "create_document_note", "create_custom_field", "update_document",
+                      "create_tag", "update_tag", "create_correspondent", "update_correspondent",
+                      "create_document_type", "update_document_type"]
               mcpGuardrails: &paul_guardrails
                 processors:
                   # Turning a thing on or off must name an allowed domain. A name or an area alone
@@ -216,6 +230,25 @@ binds:
                       (mcp.params.name.endsWith("sparky_manage_food") &&
                       has(mcp.params.arguments) && has(mcp.params.arguments.update_existing_entries))
                     reject: no public sharing and no rewrite of past entries
+                  # Paperless: no change of owner, no rewrite of the OCR text. custom_fields
+                  # replaces the whole set, so it would erase values.
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      mcp.params.name.endsWith("update_document") && has(mcp.params.arguments) &&
+                      (has(mcp.params.arguments.owner) || has(mcp.params.arguments.content) ||
+                      has(mcp.params.arguments.custom_fields))
+                    reject: owner, content and custom_fields are not admitted
+                  # Paperless: a matching rule would reclassify documents without the agent.
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      ["create_tag", "update_tag", "create_correspondent", "update_correspondent",
+                      "create_document_type", "update_document_type"].exists(t,
+                      mcp.params.name.endsWith(t)) && has(mcp.params.arguments) &&
+                      (has(mcp.params.arguments.match) ||
+                      has(mcp.params.arguments.matching_algorithm))
+                    reject: automatic matching rules are not admitted
               localRateLimit: &limits
                 - {maxTokens: 120, tokensPerFill: 120, fillInterval: 60s, type: requests}
               requestHeaderModifier: &headers
@@ -246,6 +279,17 @@ binds:
                         backendAuth:
                           key:
                             value: {file: /secrets/sf/api-key}
+                        http:
+                          requestTimeout: 20s
+                    # Paperless (PLT-799), through the adapter in namespace paperless. The token is
+                    # the one of the Paperless user agent-paul, which has no delete right.
+                    - name: pl
+                      mcp:
+                        host: http://paperless-mcp.paperless.svc.cluster.local:3000/mcp
+                      policies:
+                        backendAuth:
+                          key:
+                            value: {file: /secrets/pl/token}
                         http:
                           requestTimeout: 20s
           - name: paul-hermes
