@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# PLT-202: a CNPG restore drill reads a production Barman prefix with the
-# production backup key, which can write. The read-only guarantee therefore
-# rests on configuration, enforced here:
+# PLT-202: a CNPG restore drill reads a production Barman prefix. The read-only
+# guarantee rests on the key and on configuration, both enforced here:
+#   - every ObjectStore credential comes from an ExternalSecret of the root that
+#     maps an R2_CNPG_RESTORE_RO_* key (never the writer key, no dataFrom);
 #   - every drill Cluster bootstraps by recovery and has no spec.plugins (no WAL
 #     archiver), no spec.backup, no spec.replica and no
 #     cnpg.io/skipEmptyWalArchiveCheck annotation;
@@ -44,6 +45,14 @@ violations() {
           select(. as $o | ($stores | index($o)) == null) | "\($n): externalClusters references unknown ObjectStore \(.)")
       ]
     + [$docs[] | select(.kind == "ObjectStore" and ((.apiVersion // "") | startswith("barmancloud.cnpg.io/"))) | .metadata.name as $n |
+        .spec.configuration.s3Credentials as $c | ($c.accessKeyId, $c.secretAccessKey) as $ref |
+        select([$docs[] | select(.kind == "ExternalSecret"
+              and (.spec.target.name // .metadata.name) == $ref.name and .spec.dataFrom == null) |
+            .spec.data[]? | select(.secretKey == $ref.key
+              and (.remoteRef.key | test("^R2_CNPG_RESTORE_RO_(ACCESS_KEY_ID|SECRET_ACCESS_KEY)$")))] | length == 0) |
+        "\($n): credential \($ref.name // "?")/\($ref.key // "?") is not a read-only R2 key"
+      ]
+    + [$docs[] | select(.kind == "ObjectStore" and ((.apiVersion // "") | startswith("barmancloud.cnpg.io/"))) | .metadata.name as $n |
         (if .spec.retentionPolicy != null then "\($n): ObjectStore retentionPolicy set" else empty end),
         (if .spec.configuration.serverName != null then "\($n): ObjectStore configuration.serverName set" else empty end)
       ]
@@ -78,6 +87,11 @@ for root in "${roots[@]}"; do
     '(.[] | select(.kind == "ObjectStore")) .spec.configuration.serverName = "x"'
     '. + [{"apiVersion": "postgresql.cnpg.io/v1", "kind": "ScheduledBackup", "metadata": {"name": "x"}}]'
     '. + [{"apiVersion": "gateway.networking.k8s.io/v1alpha2", "kind": "TCPRoute", "metadata": {"name": "x"}}]'
+  )
+  mutations+=(
+    '(.[] | select(.kind == "ExternalSecret") | .spec.data[] | select(.secretKey == "AWS_ACCESS_KEY_ID")) .remoteRef.key = "R2_CNPG_WRITER_ACCESS_KEY_ID"'
+    '(.[] | select(.kind == "ObjectStore")) .spec.configuration.s3Credentials.secretAccessKey.name = "x"'
+    '(.[] | select(.kind == "ExternalSecret")) .spec.dataFrom = [{"extract": {"key": "x"}}]'
   )
   for mutation in "${mutations[@]}"; do
     if [[ -z "$(jq "$mutation" "$tmp/render.json" | violations)" ]]; then

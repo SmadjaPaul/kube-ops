@@ -50,6 +50,32 @@ volumes sont dans le groupe Longhorn `default` : nettoyer avant la sauvegarde de
 
 Hors périmètre : la reprise applicative d'Authentik (connexion OIDC).
 
+## BookOrbit et Matrix (CNPG, R2)
+
+Racine : `k8s/optional/cnpg-restore-drill/`, hors Argo CD, namespace
+`cnpg-restore-drill`. Elle restaure `bookorbit`, `matrix-synapse` et `matrix-mas-clean`
+depuis `s3://homelab-backup-cnpg/`. Garanties du drill Authentik, sans la sortie
+`10.0.0.0/8`. Volumes `longhorn-drill` : supprimés avec le namespace, jamais sauvegardés.
+
+```bash
+bash scripts/restore-drill-readonly-contract.sh k8s/optional/cnpg-restore-drill
+kubectl apply -k k8s/optional/cnpg-restore-drill
+kubectl -n cnpg-restore-drill wait --for=condition=Ready cluster --all --timeout=60m
+kubectl delete namespace cnpg-restore-drill
+```
+
+PASS : les trois clusters `Ready`, puis une connexion, des tables, aucun index invalide
+et un `pg_dump` complet par base (jobs de vérification : PR suivante, PLT-758).
+RPO : `last completed transaction` (journal `full-recovery`) comparé à l'heure d'`apply`.
+
+Preuve du 2026-12-08, `apply` à 10:36:33Z, RUNTIME (avant l'exclusion `10.0.0.0/8`) :
+
+| Base | PASS après `apply` | Dernière transaction rejouée | Tables, index invalides |
+|---|---|---|---|
+| bookorbit | `Ready` en 2 min 10 s | 05:00:01Z (base inactive) | 190, 0 |
+| matrix-synapse | 8 min 28 s | 10:35:38Z | 176, 0 |
+| matrix-mas | 8 min 55 s | 10:31:17Z | 34, 0 |
+
 ## Velero, namespace isolé
 
 Script : `scripts/velero-restore-drill.sh`. Il ne fait que des lectures et du rendu.

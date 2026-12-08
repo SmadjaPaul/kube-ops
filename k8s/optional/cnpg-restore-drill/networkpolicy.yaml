@@ -1,5 +1,6 @@
 # Deny-all sauf DNS, R2, l'API Kubernetes et le port de statut de l'opérateur CNPG
-# (leçon PLT-249). Aucun flux vers media, matrix ni vers une autre application.
+# (leçon PLT-249). Aucun flux vers media, matrix ni vers une autre application : le
+# namespace est aussi exclu de la politique clusterwide-dns-kubeapi (10.0.0.0/8).
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
