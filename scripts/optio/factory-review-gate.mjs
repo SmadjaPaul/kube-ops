@@ -3,8 +3,9 @@
 // Il lit les PR ouvertes, relit chaque tête sans check de l'App relectrice, puis publie le verdict.
 // La clé de l'App et la clé du modèle ne quittent pas ce pod ; le reviewer n'a aucun outil et son
 // processus ne reçoit pas la clé de l'App. Aucun verdict : aucun check `factory-review` (le check absent
-// bloque) et le passage suivant réessaie, trois essais par tête et par fenêtre de 6 heures. Une panne
-// (modèle, budget, fetch) ne publie donc aucun refus définitif.
+// bloque) et le passage suivant réessaie, trois essais par tête, par fenêtre de 6 heures et par révision
+// du relecteur (FACTORY_REVIEW_REVISION, changée seulement par une PR mergée). Une panne (modèle, budget,
+// fetch) ne publie donc aucun refus définitif ; sa cause codée est écrite sur la marque d'essai.
 // Les PR de forks ne sont pas relues.
 //
 // Environnement : FACTORY_REVIEW_PUBLISH=enabled, FACTORY_REVIEW_REPO, AGENTGATEWAY_URL, AGENTGATEWAY_API_KEY.
@@ -45,9 +46,9 @@ function fetchGit(dir, repo, shas) {
 
 export async function gate({ repo, appId, pem, env, tmp, max = 3, fetchImpl = fetch, review = runReview, git = fetchGit }) {
   if (!Number.isSafeInteger(appId) || appId < 1 || FORBIDDEN_APPS.includes(appId)) throw new Error("reviewer_app_refused");
-  const api = async (url, token, body) => {
+  const api = async (url, token, body, method = body ? "POST" : "GET") => {
     const response = await fetchImpl(`https://api.github.com${url}`, {
-      method: body ? "POST" : "GET", body: body && JSON.stringify(body), redirect: "error", signal: AbortSignal.timeout(30_000),
+      method, body: body && JSON.stringify(body), redirect: "error", signal: AbortSignal.timeout(30_000),
       headers: { authorization: `Bearer ${token}`, accept: "application/vnd.github+json", "x-github-api-version": "2022-11-28" },
     });
     if (!response.ok) throw new Error(`http_${response.status}`);
@@ -60,8 +61,8 @@ export async function gate({ repo, appId, pem, env, tmp, max = 3, fetchImpl = fe
   });
   const checkRuns = async (head, name) =>
     (await api(`/repos/${repo}/commits/${head}/check-runs?check_name=${name}&app_id=${appId}&filter=all&per_page=100`, token)).check_runs;
-  const conclude = (head, name, conclusion, reason) => api(`/repos/${repo}/check-runs`, token,
-    { name, head_sha: head, status: "completed", conclusion, output: { title: `${name}: ${reason}`, summary: `head ${head}: ${reason}` } });
+  const revision = env.FACTORY_REVIEW_REVISION || "";
+  const output = (head, reason) => ({ title: `${ATTEMPT_CHECK}: ${reason}`, summary: `head ${head}: ${reason}` });
   const done = [];
   let reviews = 0;
   for (const pull of await api(`/repos/${repo}/pulls?state=open&per_page=100`, token)) {
@@ -74,13 +75,15 @@ export async function gate({ repo, appId, pem, env, tmp, max = 3, fetchImpl = fe
     try {
       if ((await checkRuns(head, GATE_CHECK)).some((check) => check.status === "completed")) continue;
       // Une marque sans date compte : le budget du modèle reste borné.
-      const recent = (await checkRuns(head, ATTEMPT_CHECK)).filter((mark) => !(Date.parse(mark.started_at) < Date.now() - ATTEMPT_WINDOW_MS));
+      const recent = (await checkRuns(head, ATTEMPT_CHECK)).filter((mark) => (mark.external_id || "") === revision &&
+        !(Date.parse(mark.started_at) < Date.now() - ATTEMPT_WINDOW_MS));
       if (recent.length >= MAX_ATTEMPTS) {
         done.push({ pr: pull.number, head, conclusion: null, reason: "retries_paused" });
         continue;
       }
       reviews += 1;
-      await conclude(head, ATTEMPT_CHECK, "neutral", "attempt");
+      const mark = await api(`/repos/${repo}/check-runs`, token, { name: ATTEMPT_CHECK, head_sha: head, external_id: revision,
+        status: "completed", conclusion: "neutral", output: output(head, "attempt") });
       const started = Date.now();
       const out = path.join(tmp, `record-${pull.number}.json`);
       const dir = path.join(tmp, "repo.git");
@@ -88,11 +91,15 @@ export async function gate({ repo, appId, pem, env, tmp, max = 3, fetchImpl = fe
       const reviewed = (await review(["--git", dir, "--repo", repo, "--pr", String(pull.number), "--head", head, "--base", pull.base.sha,
         "--job", env.FACTORY_REVIEW_JOB || "/opt/harness/pi/review-job.mjs",
         "--bundles", env.FACTORY_BUNDLES_ROOT || "/opt/factory-bundles", "--out", out], env)).out;
-      let result = { conclusion: null, reason: reviewed.reason };
+      let result = { conclusion: null, reason: reviewed.reason, cause: reviewed.cause, exit: reviewed.exit, signal: reviewed.signal };
       if (reviewed.verdict || FINAL.includes(reviewed.reason)) {
         result = await publish({ repo, pr: pull.number, head, appId, token, fetchImpl, taskId: reviewed.taskId,
           record: reviewed.verdict ? JSON.parse(fs.readFileSync(out, "utf8")) : null,
-          envelopeSha256: reviewed.envelopeSha256, envelopeNonce: reviewed.envelopeNonce });
+          envelopeSha256: reviewed.envelopeSha256, envelopeNonce: reviewed.envelopeNonce, locations: reviewed.locations });
+      } else {
+        // Même marque, mise à jour : aucun essai de plus. Une panne ici ne change rien au résultat.
+        await api(`/repos/${repo}/check-runs/${mark.id}`, token,
+          { output: output(head, [reviewed.reason, reviewed.cause].filter(Boolean).join(" ")) }, "PATCH").catch(() => {});
       }
       done.push({ pr: pull.number, head, ...result, seconds: Math.round((Date.now() - started) / 1000), usage: reviewed.usage });
     } catch (error) {

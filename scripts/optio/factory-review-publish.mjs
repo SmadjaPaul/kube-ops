@@ -41,7 +41,14 @@ export function decide({ repo, pr, head, slug, pull, mergeBase, record, taskId, 
   return code === null ? { conclusion: "success", reason: "pass" } : refuse(code);
 }
 
-export async function publish({ appId, token, fetchImpl = fetch, ...input }) {
+const LOCATION = /^(blocking|major|minor|info) [\w./@+-]+(:\d+)?$/;
+// Motif d'un refus : valeurs déjà validées par checkVerdictRecord et emplacements filtrés par l'adaptateur.
+const explain = (record, locations) => [
+  `verdict=${record.verdict} blocking=${record.blocking} escalation=${record.escalation_reason ?? "none"}`,
+  ...locations.filter((location) => LOCATION.test(location)).map((location) => `- \`${location}\``),
+].join("\n");
+
+export async function publish({ appId, token, fetchImpl = fetch, locations = [], ...input }) {
   const { repo, pr, head } = input;
   const api = async (path, method = "GET", body) => {
     const response = await fetchImpl(`https://api.github.com/repos/${repo}/${path}`, {
@@ -64,7 +71,8 @@ export async function publish({ appId, token, fetchImpl = fetch, ...input }) {
   await api(`check-runs/${created.id}`, "PATCH", {
     status: "completed",
     conclusion: result.conclusion,
-    output: { title: `${GATE_CHECK}: ${result.reason}`, summary: `PR #${pr}, head ${head}: ${result.reason}` },
+    output: { title: `${GATE_CHECK}: ${result.reason}`, summary: `PR #${pr}, head ${head}: ${result.reason}` +
+      (result.reason === "verdict_not_approve" ? `\n\n${explain(input.record, locations)}` : "") },
   });
   return result;
 }
