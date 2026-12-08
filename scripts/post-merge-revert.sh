@@ -3,10 +3,36 @@
 # is deterministic (claude/post-merge-revert-<sha12>), so a second call finds it and refuses.
 # Identity: the caller provides GH_TOKEN of the dedicated revert bot (GitHub App installation token, minted in
 # the workflow by actions/create-github-app-token). A GITHUB_TOKEN cannot do it: PRs it opens do not start the
-# required checks. Never GH_TOKEN of a person. The PR is a normal PR under the required checks, auto-merge on.
+# required checks. Never GH_TOKEN of a person. The PR is a normal PR under the required checks.
+# No auto-merge (PLT-694): the branch name is predictable and other identities can push to it. The merge is a
+# second call, pinned with `sha` on the commit pushed here; GitHub refuses it if the head moved.
 # Usage: bash scripts/post-merge-revert.sh [--dry-run] SHA [--stateful] [--reason TEXT]
-# Output: REVERT_PR=<url>|DRY_RUN|REFUSED|CONFLICT|BLOCKED, REVERT_BRANCH=..
+#        bash scripts/post-merge-revert.sh --merge SHA PR_URL HEAD_SHA
+# Output: REVERT_PR=<url>|DRY_RUN|REFUSED|CONFLICT|BLOCKED, REVERT_BRANCH=.., REVERT_HEAD=..;
+#         --merge: REVERT_MERGE=merged|HEAD_MOVED|WRONG_BASE|NOT_IN_MAIN|TIMEOUT (exit 0 only when merged in main).
 set -euo pipefail
+if [[ ${1:-} == --merge ]]; then
+  sha=${2:?}; number=${3##*/}; head=${4:?}
+  [[ $sha =~ ^[0-9a-f]{40}$ && $head =~ ^[0-9a-f]{40}$ && $number =~ ^[0-9]+$ ]] || { echo "ERROR: --merge SHA PR_URL HEAD_SHA" >&2; exit 2; }
+  # Retries until the required checks pass; the server refuses the merge before that.
+  gh=${GH_BIN:-gh}
+  for ((i = 0; i < ${REVERT_MERGE_TRIES:-90}; i++)); do
+    # The base of a PR can be changed after creation: read it before each attempt; unreadable = no attempt.
+    if base=$("$gh" api "repos/{owner}/{repo}/pulls/$number" --jq .base.ref); then
+      [[ $base == main ]] || { echo "REVERT_MERGE=WRONG_BASE"; exit 1; }
+      if out=$("$gh" api -X PUT "repos/{owner}/{repo}/pulls/$number/merge" -f sha="$head" -f merge_method=squash \
+        -f commit_title="revert: post-merge ${sha:0:12} (#$number)" -f commit_message="Post-merge-revert-of: $sha" --jq .sha 2>&1); then
+        # The base can change between the read and the merge: prove that the merge commit is in main.
+        status=$("$gh" api "repos/{owner}/{repo}/compare/$out...main" --jq .status) || status=unreadable
+        [[ $status == ahead || $status == identical ]] || { echo "REVERT_MERGE=NOT_IN_MAIN"; exit 1; }
+        echo "REVERT_MERGE=merged"; exit 0
+      fi
+      [[ $out != *"HTTP 409"* ]] || { echo "REVERT_MERGE=HEAD_MOVED"; exit 1; }
+    fi
+    sleep "${REVERT_MERGE_WAIT:-30}"
+  done
+  echo "REVERT_MERGE=TIMEOUT"; exit 1
+fi
 dry=0; [[ ${1:-} == --dry-run ]] && { dry=1; shift; }
 sha=${1:?usage: post-merge-revert.sh [--dry-run] SHA [--stateful] [--reason TEXT]}; shift
 stateful=no; reason="app-test FAIL"
@@ -39,7 +65,7 @@ $( [[ $stateful == yes ]] && echo '- **App avec état (PVC ou CNPG) : vérifier 
 
 Post-merge-revert-of: $sha
 
-Checks run : aucun dans cette PR ; les checks requis tournent normalement, l'auto-merge attend leur résultat. Checks not run : \`just app-test\` après le revert (lancé par le workflow post-merge au merge du revert).
+Checks run : aucun dans cette PR ; les checks requis tournent normalement, le merge, épinglé sur ce commit, attend leur résultat. Checks not run : \`just app-test\` après le revert (lancé par le workflow post-merge au merge du revert).
 BODY
 )
 
@@ -58,9 +84,9 @@ run git push origin "$branch"
 "$GH" label create "$label" --color B60205 --description "Revert automatique post-merge (PLT-390)" >/dev/null 2>&1 || true
 if (( dry )); then
   echo "DRY_RUN $GH pr create --base main --head $branch --label $label --title \"$title\" (body: $(wc -l <<<"$body") lines, stateful=$stateful)"
-  echo "DRY_RUN $GH pr merge --auto --squash <pr>"
+  echo "DRY_RUN $GH api -X PUT .../pulls/<pr>/merge -f sha=<head>"
   echo "REVERT_PR=DRY_RUN"; exit 0
 fi
 url=$("$GH" pr create --base main --head "$branch" --label "$label" --title "$title" --body "$body")
-"$GH" pr merge --auto --squash "$url" >/dev/null
 echo "REVERT_PR=$url"
+echo "REVERT_HEAD=$(git rev-parse HEAD)"

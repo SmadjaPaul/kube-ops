@@ -120,6 +120,7 @@ jobs:
       contents: read
     outputs:
       pr: ${{ steps.pr.outputs.pr }}
+      head: ${{ steps.pr.outputs.head }}
     steps:
       - name: Mint the revert bot token
         id: app
@@ -148,6 +149,34 @@ jobs:
           out=$(bash scripts/post-merge-revert.sh "$SHA" ${st[@]+"${st[@]}"} --reason "$REASON") || { echo "$out"; echo "pr=FAILED" >>"$GITHUB_OUTPUT"; exit 0; }
           echo "$out"
           echo "pr=$(sed -n 's/^REVERT_PR=//p' <<<"$out")" >>"$GITHUB_OUTPUT"
+          echo "head=$(sed -n 's/^REVERT_HEAD=//p' <<<"$out")" >>"$GITHUB_OUTPUT"
+  merge-revert:
+    # PLT-694: separate job so the notification does not wait for the checks of the revert PR.
+    needs: [verify, revert]
+    if: ${{ github.event_name == 'push' && needs.revert.outputs.head != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    permissions:
+      contents: read
+    steps:
+      - name: Mint the revert bot token
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ vars.REVERT_BOT_APP_ID }}
+          private-key: ${{ secrets.REVERT_BOT_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Merge the revert PR, pinned on its commit
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          SHA: ${{ needs.verify.outputs.sha }}
+          PR: ${{ needs.revert.outputs.pr }}
+          HEAD_SHA: ${{ needs.revert.outputs.head }}
+        run: bash scripts/post-merge-revert.sh --merge "$SHA" "$PR" "$HEAD_SHA"
   announce:
     needs: [verify, revert]
     if: ${{ always() && github.event_name == 'push' && needs.verify.outputs.decision == 'REVERT' }}
@@ -172,7 +201,7 @@ jobs:
           bash scripts/post-merge-notify.sh "kube-ops post-merge REVERT" "$prio" "$msg"
   alert:
     # No silent failure (PLT-398): verify/revert/announce failed or was cancelled (timeout, runner lost) => ntfy.
-    needs: [verify, verify-oke, revert, announce]
+    needs: [verify, verify-oke, revert, announce, merge-revert]
     if: ${{ always() && github.event_name == 'push' && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
     runs-on: kube-ops-ci-arc
     timeout-minutes: 5
@@ -184,9 +213,9 @@ jobs:
         env:
           KUBECTL_RO_IN_CLUSTER: "1"
           SHA: ${{ github.sha }}
-          RESULTS: verify=${{ needs.verify.result }} verify-oke=${{ needs.verify-oke.result }} revert=${{ needs.revert.result }} announce=${{ needs.announce.result }}
+          RESULTS: verify=${{ needs.verify.result }} verify-oke=${{ needs.verify-oke.result }} revert=${{ needs.revert.result }} announce=${{ needs.announce.result }} merge-revert=${{ needs.merge-revert.result }}
         run: |
           bash scripts/ci-install-tools.sh
           export PATH="$HOME/.local/bin:$PATH"
           bash scripts/post-merge-notify.sh "kube-ops post-merge FAILED" urgent \
-            "Post-merge verification did not complete for ${SHA:0:12} ($RESULTS). No revert was decided: check run ${GITHUB_RUN_ID}."
+            "Post-merge verification did not complete for ${SHA:0:12} ($RESULTS). A revert may be pending: check run ${GITHUB_RUN_ID}."

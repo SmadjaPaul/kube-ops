@@ -106,6 +106,7 @@ tests/harness/factory-review-publish-test.sh
 tests/harness/local-review-sign-test.sh
 tests/harness/optio-role-contract-test.sh
 tests/harness/optio-review-isolation-test.sh
+tests/harness/factory-merge-probe-test.sh
 tests/harness/optio-review-job-test.sh
 tests/harness/optio-review-manifests-test.sh
 tests/harness/optio-review-runner-test.sh

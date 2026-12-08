@@ -11,5 +11,6 @@ resources:
   - networkpolicy.yaml
   - review-runner-cronjob.yaml
   - gate-cronjob.yaml
+  - merge-cronjob.yaml
   - externalsecret.yaml
   - externalsecret-ghcr-pull.yaml
