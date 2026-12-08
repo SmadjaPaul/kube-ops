@@ -223,7 +223,7 @@ eq 'select(.kind == "ExternalSecret") | .spec.data[] | select(.remoteRef.key == 
 while IFS='|' read -r path expected; do
   eq "select(.kind == \"Deployment\" and .metadata.name == \"lasuite-valkey\") | $path" "$expected" valkey_field
 done <<'FIELDS'
-.spec.template.spec.containers[0].resources.requests.cpu|50m
+.spec.template.spec.containers[0].resources.requests.cpu|10m
 .spec.template.spec.containers[0].resources.requests.memory|128Mi
 .spec.template.spec.containers[0].resources.limits.cpu|1
 .spec.template.spec.containers[0].resources.limits.memory|512Mi

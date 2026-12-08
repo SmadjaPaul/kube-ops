@@ -15,11 +15,12 @@ spec:
       releaseName: personal-docs
       valuesObject:
         image: {repository: lasuite/impress-backend, tag: v6.0.4}
+        # PRD-52 : requests CPU de la recette (p95 mesure sous la request hors demarrage), noeud unique.
         backend:
           replicas: 1
-          resources: {requests: {cpu: 100m, memory: 512Mi}, limits: {cpu: "1", memory: 1Gi}}
+          resources: {requests: {cpu: 25m, memory: 512Mi}, limits: {cpu: "1", memory: 1Gi}}
           # Sans --concurrency, Celery lance un processus par coeur du noeud et depasse la memoire (OOMKilled).
-          celery: {replicas: 1, args: ["celery", "-A", "impress.celery_app", "worker", "-l", "INFO", "-n", "impress@%h", "--concurrency=2"], resources: {requests: {cpu: 100m, memory: 512Mi}, limits: {cpu: "1", memory: 1Gi}}}
+          celery: {replicas: 1, args: ["celery", "-A", "impress.celery_app", "worker", "-l", "INFO", "-n", "impress@%h", "--concurrency=2"], resources: {requests: {cpu: 25m, memory: 512Mi}, limits: {cpu: "1", memory: 1Gi}}}
           # Aucun compte local : les connexions passent par OIDC. Le Job du chart echoue sans e-mail et
           # ses pods entrent dans le Service du backend (503 intermittents).
           createsuperuser: {enabled: false}
@@ -86,13 +87,13 @@ spec:
         frontend:
           replicas: 1
           image: {repository: lasuite/impress-frontend, tag: v6.0.4}
-          resources: {requests: {cpu: 50m, memory: 128Mi}, limits: {cpu: "1", memory: 512Mi}}
+          resources: {requests: {cpu: 10m, memory: 128Mi}, limits: {cpu: "1", memory: 512Mi}}
           envVars:
             NEXT_PUBLIC_API_ORIGIN: https://docs.smadja.dev
         yhub:
           replicas: 1
-          resources: {requests: {cpu: 100m, memory: 256Mi}, limits: {cpu: "1", memory: 512Mi}}
-          worker: {enabled: true, replicas: 1, resources: {requests: {cpu: 50m, memory: 256Mi}, limits: {cpu: "1", memory: 512Mi}}}
+          resources: {requests: {cpu: 25m, memory: 256Mi}, limits: {cpu: "1", memory: 512Mi}}
+          worker: {enabled: true, replicas: 1, resources: {requests: {cpu: 10m, memory: 256Mi}, limits: {cpu: "1", memory: 512Mi}}}
           initDb: {resources: {requests: {cpu: 50m, memory: 128Mi}, limits: {cpu: "1", memory: 256Mi}}}
           image: {repository: lasuite/impress-yhub, tag: v6.0.4}
           envVars:
@@ -109,7 +110,7 @@ spec:
             COLLABORATION_SERVER_ORIGIN: https://docs.smadja.dev
         yProvider: {replicas: 0}
         jwtKeys: {enabled: true, job: {resources: {requests: {cpu: 50m, memory: 64Mi}, limits: {cpu: "1", memory: 256Mi}}}}
-        docSpec: {enabled: true, replicas: 1, image: {repository: ghcr.io/docspec/api, tag: "1.21.4"}, resources: {requests: {cpu: 50m, memory: 128Mi}, limits: {cpu: "1", memory: 512Mi}}}
+        docSpec: {enabled: true, replicas: 1, image: {repository: ghcr.io/docspec/api, tag: "1.21.4"}, resources: {requests: {cpu: 10m, memory: 128Mi}, limits: {cpu: "1", memory: 512Mi}}}
         ingress: {enabled: false}
         ingressCollaborationWS: {enabled: false}
         ingressCollaborationApi: {enabled: false}
@@ -140,8 +141,8 @@ spec:
         image: {repository: lasuite/drive-backend, tag: v0.25.3}
         backend:
           replicas: 1
-          resources: {requests: {cpu: 100m, memory: 512Mi}, limits: {cpu: "1", memory: 1Gi}}
-          celeryBeat: {replicas: 1, resources: {requests: {cpu: 50m, memory: 256Mi}, limits: {cpu: "1", memory: 512Mi}}
+          resources: {requests: {cpu: 25m, memory: 512Mi}, limits: {cpu: "1", memory: 1Gi}}
+          celeryBeat: {replicas: 1, resources: {requests: {cpu: 10m, memory: 256Mi}, limits: {cpu: "1", memory: 512Mi}}
           }
           # Noms du chart raccourcis : un CronJob admet 52 caracteres, release comprise.
           cronjobs:
@@ -158,7 +159,7 @@ spec:
               replicas: 1
               command: []
               args: ["celery", "-A", "drive.celery_app", "worker", "-l", "INFO", "-n", "drive@%h", "--concurrency=2"]
-              resources: {requests: {cpu: 50m, memory: 256Mi}, limits: {cpu: "1", memory: 512Mi}}
+              resources: {requests: {cpu: 25m, memory: 256Mi}, limits: {cpu: "1", memory: 512Mi}}
               probes:
                 liveness:
                   exec:
@@ -240,7 +241,7 @@ spec:
         frontend:
           replicas: 1
           image: {repository: lasuite/drive-frontend, tag: v0.25.3}
-          resources: {requests: {cpu: 50m, memory: 128Mi}, limits: {cpu: "1", memory: 512Mi}}
+          resources: {requests: {cpu: 10m, memory: 128Mi}, limits: {cpu: "1", memory: 512Mi}}
         ingress: {enabled: false}
         ingressAdmin: {enabled: false}
         ingressMedia: {enabled: false}
