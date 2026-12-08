@@ -35,7 +35,7 @@ spec:
           - factory-review
           - factory-review-control
           # PLT-769: the MCP gateway holds application credentials. Its own policy is the whole
-          # egress allowlist.
+          # egress allowlist. Guarded by tests/harness/mcp-gateway-contract-test.sh.
           - mcp-gateway
   enableDefaultDeny:
     ingress: false
