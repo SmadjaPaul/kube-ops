@@ -30,6 +30,8 @@ const INSTRUCTIONS = instructionDocs();
 // Mandat : notes d'architecture seules, hors consignes. Liste d'autorisation : docs/operations/ porte des procédures
 // avec commandes que des agents admins suivent (revue de kube-ops#2555). L'élargir = PR relue.
 export function allowedPath(file) {
+  // ASCII, jugé avant toLowerCase : APFS confond « ſecrets.md » et « secrets.md ».
+  if (!/^[A-Za-z0-9._/-]+$/.test(String(file))) return false;
   const p = String(file).toLowerCase();
   if (`/${p}`.includes("/.") || p.includes("mandat") || /^(agents|claude).*\.md$/.test(path.basename(p))) return false;
   if (INSTRUCTIONS.has(p)) return false;
