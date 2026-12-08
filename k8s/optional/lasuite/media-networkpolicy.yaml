@@ -1,0 +1,41 @@
+# Flux du proxy media (production ; la recette a sa propre politique de namespace).
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: lasuite-media, namespace: lasuite}
+spec:
+  endpointSelector:
+    matchLabels: {app.kubernetes.io/name: lasuite-media}
+  ingress:
+    - fromEntities: [ingress]
+      toPorts: [{ports: [{port: "8083", protocol: TCP}]}]
+    - fromEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: gateway}
+      toPorts: [{ports: [{port: "8083", protocol: TCP}]}]
+  egress:
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: kube-system, k8s:k8s-app: kube-dns}
+      toPorts: [{ports: [{port: "53", protocol: UDP}, {port: "53", protocol: TCP}]}]
+    # media-auth : les deux backends, et eux seuls.
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: lasuite, app.kubernetes.io/instance: personal-docs}
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: lasuite, app.kubernetes.io/instance: personal-drive}
+      toPorts: [{ports: [{port: "8000", protocol: TCP}]}]
+    - toFQDNs:
+        - matchPattern: "*.eu.r2.cloudflarestorage.com"
+        - matchPattern: "homelab-lasuite-docs.*.eu.r2.cloudflarestorage.com"
+        - matchPattern: "homelab-lasuite-drive.*.eu.r2.cloudflarestorage.com"
+      toPorts: [{ports: [{port: "443", protocol: TCP}]}]
+---
+# Les backends acceptent le proxy (les politiques Cilium s'additionnent).
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: lasuite-media-to-backends, namespace: lasuite}
+spec:
+  endpointSelector:
+    matchExpressions:
+      - {key: app.kubernetes.io/instance, operator: In, values: [personal-docs, personal-drive]}
+      - {key: app.kubernetes.io/component, operator: In, values: [backend]}
+  ingress:
+    - fromEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: lasuite, app.kubernetes.io/name: lasuite-media}
+      toPorts: [{ports: [{port: "8000", protocol: TCP}]}]
