@@ -1,5 +1,6 @@
 // PRD-179 — tests du tri des offres et du registre des décisions.
 // Fixtures fictives, aucun réseau, aucune donnée réelle.
+// Profil et préférences inventés : ils ne décrivent aucune personne réelle.
 
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -18,19 +19,19 @@ const profile = {
   ],
   preferences: {
     preferredContracts: ["CDI"],
-    preferredLocations: ["Paris"],
+    preferredLocations: ["Ville fictive A"],
     workMode: "hybride apprécié",
   },
 };
 
 // id | entreprise | poste | contrat | lieu | organisation | exigences
 const rows = `
-J01|A|Graphiste textile|CDI|Paris|Hybride|motifs,Illustrator
-J02|B|Brand Designer|CDI|Paris|Hybride|typographie
-J03|C|Directeur artistique senior|CDI|Paris|Sur site|management
-J04|D|Graphiste édition|CDD|Lyon|Hybride|mise en page,InDesign
-J05|A|Designer packaging|CDI|Paris|Hybride|packaging
-J06|E|Motion Designer|Freelance|France|Télétravail|animation 3D
+J01|A|Graphiste textile|CDI|Ville fictive A|Hybride|motifs,Illustrator
+J02|B|Brand Designer|CDI|Ville fictive A|Hybride|typographie
+J03|C|Directeur artistique senior|CDI|Ville fictive A|Sur site|management
+J04|D|Graphiste édition|CDD|Ville fictive B|Hybride|mise en page,InDesign
+J05|A|Designer packaging|CDI|Ville fictive A|Hybride|packaging
+J06|E|Motion Designer|Freelance|Zone fictive|Télétravail|animation 3D
 `;
 
 const lines = rows.trim().split("\n");
@@ -45,7 +46,7 @@ const offers = lines.map((row) => {
 
 const at = (offerId, decision) => ({ offerId, decision });
 const source = [...offers, { ...offers[0], id: "J11" }];
-const ranked = (registry = triage.createRegistry(), user = "maureen") =>
+const ranked = (registry = triage.createRegistry(), user = "user-a") =>
   triage.rank(triage.dedupe(source).offers, profile, {
     excludedCompanies: triage.excludedCompanies(registry, user),
   });
@@ -74,14 +75,14 @@ test("déduplique, classe et justifie chaque offre", () => {
 
 test("un refus ponctuel n'exclut pas l'entreprise, l'exclusion si", () => {
   const ignored = triage.apply(triage.createRegistry(), {
-    user: "maureen",
+    user: "user-a",
     ...at("J03", "ignore"),
   });
-  assert.deepEqual(triage.excludedCompanies(ignored, "maureen"), []);
+  assert.deepEqual(triage.excludedCompanies(ignored, "user-a"), []);
   assert.ok(ranked(ignored).offers.some((o) => o.id === "J03"));
 
   const excluded = triage.apply(ignored, {
-    user: "maureen",
+    user: "user-a",
     company: "A",
     decision: "exclude_company",
   });
@@ -93,11 +94,11 @@ test("un refus ponctuel n'exclut pas l'entreprise, l'exclusion si", () => {
   );
 
   const revoked = triage.apply(excluded, {
-    user: "maureen",
+    user: "user-a",
     company: "A",
     decision: "revoke_exclusion",
   });
-  assert.deepEqual(triage.excludedCompanies(revoked, "maureen"), []);
+  assert.deepEqual(triage.excludedCompanies(revoked, "user-a"), []);
   assert.ok(ranked(revoked).offers.some((o) => o.id === "J01"));
 });
 
@@ -107,52 +108,52 @@ test("mémorise hors session, idempotent et corrigeable", () => {
     "decisions.json",
   );
   const first = triage.apply(triage.createRegistry(), {
-    user: "maureen",
+    user: "user-a",
     ...at("J01", "retain"),
     at: "2026-01-01T00:00:00.000Z",
   });
   const again = triage.apply(first, {
-    user: "maureen",
+    user: "user-a",
     ...at("J01", "retain"),
     at: "2026-02-02T00:00:00.000Z",
   });
   assert.deepEqual(again, first);
   const corrected = triage.apply(first, {
-    user: "maureen",
+    user: "user-a",
     ...at("J01", "ignore"),
   });
-  assert.equal(corrected.users.maureen.offers.J01.decision, "ignore");
+  assert.equal(corrected.users["user-a"].offers.J01.decision, "ignore");
   assert.throws(() =>
-    triage.apply(first, { user: "maureen", ...at("J01", "peut-être") }),
+    triage.apply(first, { user: "user-a", ...at("J01", "peut-être") }),
   );
 
   triage.writeRegistry(file, first);
   const reloaded = triage.readRegistry(file);
-  assert.equal(reloaded.users.maureen.offers.J01.decision, "retain");
+  assert.equal(reloaded.users["user-a"].offers.J01.decision, "retain");
 });
 
 test("sépare les utilisateurs et ne garde que les offres retenues", () => {
   const registry = triage.apply(triage.createRegistry(), {
-    user: "maureen",
+    user: "user-a",
     ...at("J01", "retain"),
   });
   const other = triage.apply(registry, {
-    user: "paul",
+    user: "user-b",
     ...at("J02", "retain"),
   });
-  assert.equal(other.users.maureen.offers.J01.decision, "retain");
-  assert.equal(other.users.paul.offers.J01, undefined);
+  assert.equal(other.users["user-a"].offers.J01.decision, "retain");
+  assert.equal(other.users["user-b"].offers.J01, undefined);
   const deferred = triage.apply(other, {
-    user: "maureen",
+    user: "user-a",
     ...at("J04", "defer"),
   });
   const kept = ranked(deferred).offers;
   assert.deepEqual(
-    triage.retainedOffers(kept, deferred, "maureen").map((o) => o.id),
+    triage.retainedOffers(kept, deferred, "user-a").map((o) => o.id),
     ["J01"],
   );
   assert.deepEqual(
-    triage.retainedOffers(kept, deferred, "paul").map((o) => o.id),
+    triage.retainedOffers(kept, deferred, "user-b").map((o) => o.id),
     ["J02"],
   );
 });
@@ -163,7 +164,7 @@ test("le parcours en ligne de commande survit à une nouvelle session", () => {
   const fixtures = path.join(dir, "fixtures.json");
   const script = fileURLToPath(new URL("./triage.mjs", import.meta.url));
   fs.writeFileSync(fixtures, JSON.stringify({ profile, offers }));
-  const flags = ["--user=maureen", `--registry=${file}`];
+  const flags = ["--user=user-a", `--registry=${file}`];
   const cli = (args) =>
     execFileSync(process.execPath, [script, ...args, ...flags], {
       encoding: "utf8",
