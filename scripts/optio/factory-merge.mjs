@@ -24,14 +24,14 @@ function client(token, fetchImpl) {
 }
 
 // Toutes les pages ou échec : une liste tronquée ne prouve rien.
-async function pages(api, url, key) {
+async function pages(api, url, key, total = "total_count") {
   const all = [];
   for (let page = 1; page <= 10; page += 1) {
     const body = await api(`${url}${url.includes("?") ? "&" : "?"}per_page=100&page=${page}`);
     const items = key ? body[key] : body;
     all.push(...items);
     if (items.length < 100) {
-      if (key && body.total_count !== all.length) throw new Error("list_incomplete");
+      if (key && body[total] !== all.length) throw new Error("list_incomplete");
       return all;
     }
   }
@@ -41,6 +41,24 @@ async function pages(api, url, key) {
 const root = `/repos/${POLICY.repo}`;
 const mainSha = async (api) => (await api(`${root}/git/ref/heads/${POLICY.base}`)).object.sha;
 
+// Résultat réel du merge : le commit de test de GitHub, ses parents et son diff face au main jugé.
+async function mergeOf(api, main, sha) {
+  if (!SHA.test(sha ?? "")) return null;
+  const { parents } = await api(`${root}/git/commits/${sha}`);
+  return { sha, parents, compare: await api(`${root}/compare/${main}...${sha}?per_page=1`) };
+}
+
+// Autres PR fermées portant la même tête (commits/{sha}/pulls ne les rend pas) : leurs refus comptent.
+async function closedElsewhere(api, number, head) {
+  const found = await api(`/search/issues?q=${encodeURIComponent(`repo:${POLICY.repo} is:pr is:closed ${head}`)}&per_page=100`);
+  if (found.incomplete_results !== false || found.total_count !== found.items.length) throw new Error("list_incomplete");
+  const others = [];
+  for (const other of found.items.filter((item) => item.number !== number)) {
+    others.push({ reviews: await pages(api, `${root}/pulls/${other.number}/reviews`), events: await pages(api, `${root}/issues/${other.number}/timeline`) });
+  }
+  return others;
+}
+
 async function snapshot(api, number) {
   const pull = await api(`${root}/pulls/${number}`);
   const head = pull.head.sha;
@@ -49,13 +67,17 @@ async function snapshot(api, number) {
   const rules = await pages(api, `${root}/rules/branches/${POLICY.base}`);
   const rulesets = {};
   for (const id of new Set(rules.map((r) => r.ruleset_id))) rulesets[id] = await api(`${root}/rulesets/${id}`);
+  // SHA épinglés : changer la base de la PR ne change pas ce qui est jugé.
+  const range = `${root}/compare/${main}...${head}`;
+  const compare = await api(`${range}?per_page=1`);
+  compare.commits = await pages(api, range, "commits", "total_commits");
+  const merge = await mergeOf(api, main, pull.merge_commit_sha);
   return {
-    pull, main, rules, rulesets,
-    // Deux SHA épinglés : changer la base de la PR ne change pas la liste jugée.
-    compare: await api(`${root}/compare/${main}...${head}?per_page=1`),
-    tree: await api(`${root}/git/trees/${head}?recursive=1`),
+    pull, main, rules, rulesets, compare, merge,
+    others: await closedElsewhere(api, number, head),
+    tree: await api(`${root}/git/trees/${merge?.sha ?? head}?recursive=1`),
     reviews: await pages(api, `${root}/pulls/${number}/reviews`),
-    events: await pages(api, `${root}/issues/${number}/events`),
+    events: await pages(api, `${root}/issues/${number}/timeline`),
     checks: await pages(api, `${root}/commits/${head}/check-runs?filter=all`, "check_runs"),
   };
 }
