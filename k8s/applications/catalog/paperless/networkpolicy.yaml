@@ -19,6 +19,15 @@ spec:
         - ports:
             - port: "8000"
               protocol: TCP
+    # MCP adapter of the agents (mcp.yaml, PLT-799).
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: paperless
+            app.kubernetes.io/name: paperless-mcp
+      toPorts:
+        - ports:
+            - port: "8000"
+              protocol: TCP
     # OpenConnector reads documents through the Service (egress policy in
     # k8s/applications/platform/open-connector/resources.yaml).
     - fromEndpoints:
