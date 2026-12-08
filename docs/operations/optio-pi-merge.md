@@ -208,6 +208,9 @@ Canal de confiance : `scripts/optio/factory-review-gate.mjs`, CronJob `factory-r
 `factory-review-control` (actif, toutes les 5 minutes, dépôt kube-ops seul). Il relit les têtes sans check de l'App, puis publie. Sans verdict, il ne
 publie rien : le check absent bloque et le passage suivant réessaie, trois essais par tête et par fenêtre de
 6 heures (marque `factory-review-attempt`) ; une panne de modèle ou de budget ne demande donc aucun commit.
+Une indisponibilité du fournisseur (`quota_exhausted`, `rate_limited`, `model_server_error`, `gateway_unreachable`)
+ne compte pas dans ces essais, relecture d'un refus comprise : le passage ne lance plus d'autre revue et la tête attend
+30 minutes (`provider_wait` dans les logs). `model_timeout`, `output_truncated` et les sorties invalides restent des essais.
 Aucun jeton de modèle avant la CI : la porte lit les règles effectives de `main` (`rules/branches/main`, sans
 permission de plus) et ne relit une tête que si chaque check requis, hors `factory-review*`, y est terminé et vert
 (`success`, `neutral`, `skipped`). Sinon elle n'écrit rien sur GitHub, ne consomme ni essai ni place, et note la cause

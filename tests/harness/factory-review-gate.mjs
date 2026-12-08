@@ -51,7 +51,7 @@ async function pass({ appId = 4242, reviewed, existing = [], attempts = [], pull
       const at = arrivals[url.split("/commits/")[1].slice(0, 40)];
       return reply({ check_suites: at ? [{ created_at: at }] : [] });
     }
-    if (url.includes("check_name=factory-review-attempt&")) return reply({ check_runs: attempts });
+    if (url.includes("check_name=factory-review-attempt&")) return reply({ check_runs: typeof attempts === "function" ? attempts(url) : attempts });
     if (url.includes("check-runs?")) return reply({ check_runs: existing });
     if (url.includes("/compare/")) return reply({ merge_base_commit: { sha: BASE } });
     return reply(pull);
@@ -121,6 +121,46 @@ test("une PR en erreur n'arrête pas le passage ; max borne les revues", async (
   const { done, reviews } = await pass({ pulls, git, max: 2, reviewed: { verdict: null, reason: "reviewer_failed" } });
   assert.deepEqual([done.map((line) => line.reason), reviews], [["pull_failed", "reviewer_failed"], 1]);
   assert.equal(done[0].error, "fetch");
+});
+const ago = (minutes, cause = "quota_exhausted", external_id = "") => ({ external_id, started_at: new Date(Date.now() - minutes * 60_000).toISOString(),
+  output: { title: `factory-review-attempt: reviewer_failed${cause ? ` ${cause}` : ""}` } });
+const DOWN = ["quota_exhausted", "rate_limited", "model_server_error", "gateway_unreachable"];
+test("fournisseur indisponible : aucun essai compté, première revue comme relecture", async () => {
+  for (const cause of DOWN) {
+    const attempts = [ago(31, cause), ago(40, cause), ago(50, cause)];
+    assert.equal((await pass({ attempts, reviewed: silent })).reviews, 1);
+    const again = attempts.map((mark) => ({ ...mark, external_id: "r2" }));
+    assert.equal((await pass({ attempts: again, revision: "r2", existing: [refusal("")], reviewed: silent })).reviews, 1);
+  }
+  for (const cause of ["model_timeout", "output_truncated", "output_not_json", "schema_invalid_after_repair", "unknown", ""]) {
+    const real = [ago(1, cause), ago(40, cause), ago(50, cause)];
+    assert.deepEqual(reasons((await pass({ attempts: real, reviewed: silent })).done), ["retries_paused"]);
+  }
+});
+test("fournisseur indisponible : le passage ne lance aucune autre revue ; un vrai essai en échec ne l'arrête pas", async () => {
+  const pulls = [pull, { ...pull, number: 8 }];
+  for (const [cause, count] of [...DOWN.map((down) => [down, 1]), ["model_timeout", 2], ["output_truncated", 2]]) {
+    const { reviews, marks } = await pass({ pulls, reviewed: { ...silent, cause } });
+    assert.deepEqual([reviews, marks], [count, count]);
+  }
+});
+test("dernier essai sur fournisseur indisponible : pas de nouvel essai avant 30 minutes, sans prendre de place", async () => {
+  for (const attempts of [[ago(29)], [ago(40, "unknown"), ago(1, "rate_limited")]]) {
+    const result = await pass({ attempts, reviewed: approve });
+    quiet(result);
+    assert.deepEqual(reasons(result.done), ["provider_wait"]);
+  }
+  assert.equal((await pass({ attempts: [ago(1, "unknown"), ago(10)], reviewed: silent })).reviews, 1);
+  const pulls = [pull, { ...pull, number: 8, head: { ...pull.head, sha: "c".repeat(40) } }];
+  const attempts = (url) => (url.includes(HEAD) ? [ago(5)] : []);
+  const { done } = await pass({ pulls, attempts, max: 1, reviewed: silent });
+  assert.deepEqual([done.map((line) => line.pr), reasons(done)], [[7, 8], ["provider_wait", "reviewer_failed"]]);
+});
+test("refus lié au contenu : le titre du check porte sa cause", async () => {
+  for (const reason of ["binary_change", "ambiguous_merge_base", "stale_merge_base"]) {
+    const { writes } = await pass({ reviewed: { verdict: null, reason } });
+    assert.deepEqual([writes.at(-1).conclusion, writes.at(-1).output.title], ["failure", `factory-review: ${reason}`]);
+  }
 });
 test("plusieurs bases de fusion : failure publié, et la pointe de la base est récupérée", async () => {
   const fetched = [];
