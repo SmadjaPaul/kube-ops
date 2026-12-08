@@ -37,7 +37,7 @@ const bad = pull("pod.yaml", "apiVersion: v1\nkind: Pod\nmetadata: {name: debug}
   "  volumes: [{name: root, hostPath: {path: /}}]\n");
 
 // Reviewer simulé : écrit les lignes demandées à partir de l'enveloppe reçue.
-function stubHarness(name, { verdict = "approve", lines = 1, status = 0, headSha, expect = "" } = {}) {
+function stubHarness(name, { verdict = "approve", lines = 1, status = 0, headSha, expect = "", stderr = "", findings = [] } = {}) {
   const dir = path.join(tmp, name, "factory/harnesses/pi");
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, "review-job.mjs"), `
@@ -50,9 +50,11 @@ const hash = (v) => crypto.createHash("sha256").update(v).digest("hex");
 const record = { schema: "factory.review-verdict/v1", task_id: process.env.FACTORY_TASK_ID, repo: p.repo, pr: p.pr,
   head_sha: ${JSON.stringify(headSha ?? null)} ?? p.head, base_sha: process.env.FACTORY_REVIEW_MERGE_BASE, envelope_sha256: hash(line),
   envelope_nonce: p.nonce, role: "pr-reviewer", model: p.model, harness: "pi", bundle_ref: "stub", bound_plan_sha: null,
-  verdict: ${JSON.stringify(verdict)}, blocking: 0, escalate: false, escalation_reason: null, findings: [], findings_sha256: hash("[]"),
+  verdict: ${JSON.stringify(verdict)}, blocking: ${findings.length}, escalate: false, escalation_reason: null, findings: ${JSON.stringify(findings)},
+  findings_sha256: hash(JSON.stringify(${JSON.stringify(findings)})),
   summary: "", reviewed_at: "x" };
 for (let i = 0; i < ${lines}; i++) console.log("FACTORY_REVIEW_VERDICT=" + JSON.stringify(record));
+process.stderr.write(${JSON.stringify(stderr)});
 process.exit(${status});
 `);
   fs.mkdirSync(path.join(tmp, "pr-reviewer"), { recursive: true });
@@ -82,7 +84,7 @@ async function gate(head, job, { pushed } = {}) {
     "--task-id", taskId, "--envelope-sha256", envelopeSha256, "--envelope-nonce", envelopeNonce],
   { FACTORY_REVIEW_PUBLISH: "enabled", GH_TOKEN: "test-token" }, fetchImpl);
   fs.rmSync(out, { force: true });
-  return { reviewed: reviewed.out, conclusion: writes.at(-1)?.conclusion, reason: published.out.reason };
+  return { reviewed: reviewed.out, conclusion: writes.at(-1)?.conclusion, reason: published.out.reason, summary: writes.at(-1)?.output?.summary };
 }
 
 if (REAL) {
@@ -111,6 +113,23 @@ if (REAL) {
     ["autre tête", { headSha: "a".repeat(40) }]]) {
     test(`${name} : failure`, async () => assert.equal((await gate(good, stubHarness(name.replace(/\W/g, "-"), options))).conclusion, "failure"));
   }
+  test("reviewer en échec : cause codée et code de sortie, sans stderr", async () => {
+    const { reviewed } = await gate(good, stubHarness("cause", { lines: 0, status: 78,
+      stderr: JSON.stringify({ type: "factory_pi_rejected", reason: "review_too_large" }) }));
+    assert.deepEqual([reviewed.reason, reviewed.cause, reviewed.exit], ["reviewer_failed", "review_too_large", 78]);
+  });
+  test("refus : le résumé du check donne le motif codé", async () => {
+    const { summary } = await gate(good, stubHarness("motif", { verdict: "abstain" }));
+    assert.match(summary, /verdict_not_approve\n\nverdict=abstain blocking=0 escalation=none/);
+  });
+  test("nom de fichier piégé : jamais écrit dans le check", async () => {
+    const trap = "a`\n## injected";
+    const result = await gate(pull(trap, "x\n"), stubHarness("trap", { verdict: "request_changes",
+      findings: [{ severity: "blocking", path: trap, title: "t" }] }));
+    assert.match(result.summary, /verdict=request_changes blocking=1/);
+    assert.ok(!result.summary.includes("injected"));
+    assert.deepEqual(result.reviewed.locations, []);
+  });
   test("nouveau push après la revue : failure", async () => {
     const result = await gate(good, stubHarness("push"), { pushed: bad });
     assert.deepEqual([result.conclusion, result.reason], ["failure", "head_moved"]);

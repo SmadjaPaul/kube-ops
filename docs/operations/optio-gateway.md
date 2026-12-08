@@ -24,6 +24,13 @@ Ne jamais écrire, afficher ni committer une valeur de secret (clé, jeton, en-t
   preuve réelle des droits de l'abonnement (requête minimale via l'abonnement, sans réponse de repli masquée),
   puis une décision de routage. Contrat statique : `tests/harness/agentgateway-m4-route-test.sh`.
 
+- Alias `review/default` (MiniMax-M4, PLT-768) : sert à **qualifier** M4 comme relecteur contre M3. Même
+  abonnement (`$MINIMAX_API_KEY`, aucun PAYG), format `completions` seul, aucun repli, admis par la clé
+  `review-gate` seule. La porte demande toujours `text/strong` ; les deux alias partagent le budget de cette clé
+  (10 M jetons / 24 h, Block). La mesure se lance par agent-harness `factory/scripts/measure-review.sh`.
+  Mettre M4 en production demande une autre PR (le harnais n'admet pas encore cet alias). Retour arrière :
+  retirer l'alias, sa ligne `allowedModels`, ses lignes du catalogue et du tableau de coûts.
+
 **Comportement non documenté par Optio amont : à revérifier à chaque mise à jour d'Optio.**
 
 ## Tâches Pi : clé `optio-pi` (PLT-542)
