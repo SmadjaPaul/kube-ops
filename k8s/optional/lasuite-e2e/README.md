@@ -83,7 +83,7 @@ Preuve de restauration des médias : appliquer `media-restore-drill.yaml` et lir
 | Médias | PASS : 5 objets sauvegardés, restaurés et identiques (`rclone check --download`), 3 témoins `recette-*`, Job en 42 s |
 | WOPI hors O1 | PASS : CheckFileInfo, GetFile, PutFile et Lock sans jeton ou avec un jeton faux refusés (403) ; session WOPI anonyme refusée (401) |
 
-Limites : jeton valide d'un fichier présenté sur un autre, et hôte WOPI non autorisé côté Collabora, non testés au runtime. Drive exige la preuve WOPI signée par Collabora sur toute l'API hôte (clé publiée par la discovery) : les scénarios `WOPI_EDIT` et `WOPI_RESTORE` de `tests/e2e/specs/lasuite-wopi.spec.ts`, qui appellent cette API avec le jeton seul, ne peuvent pas passer sur cette cible et restent à corriger avant toute exécution automatique.
+Limites : jeton valide d'un fichier présenté sur un autre, et hôte WOPI non autorisé côté Collabora, non testés au runtime. Drive exige la preuve WOPI signée par Collabora sur toute l'API hôte (clé publiée par la discovery) : aucun script ne peut donc jouer l'éditeur. `tests/e2e/specs/lasuite-wopi.spec.ts` vérifie que cette API refuse les appels non signés (`WOPI_PROOF_REQUIRED`) et relit le document restauré par `/media/` (`WOPI_RESTORE`). L'édition et l'enregistrement restent une vérification à la main dans l'éditeur. Scénarios réécrits : non exécutés.
 
 ## Passage en production : ce qui manque
 
