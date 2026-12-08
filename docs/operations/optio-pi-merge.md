@@ -232,25 +232,37 @@ sans binaire, avec une base de fusion unique et à jour, dans le périmètre str
 de la tête est vert. Sinon la revue ordinaire s'applique ; une lecture en panne met le passage en erreur. Après
 l'échéance, signer à nouveau.
 
-Retrait de la clé :
+Révocation (le check le plus récent fait foi, les anciens restent) :
 
-1. Merger une PR qui l'enlève de `LOCAL_REVIEW_KEYS`. La voie se ferme dès le merge (`scope_list_stale`), sans attendre
-   `GATE_COMMIT`. Les `success` déjà publiés restent, sans échéance.
-2. Lister les PR ouvertes qui en portent un :
+- À chaque passage, un `success` local est revérifié pour chaque PR ouverte et prête sur la même tête, forks compris.
+  Il devient `failure` `local_review_stale` si : plus d'attestation en cours de validité (échéance, clé retirée), autre
+  PR, branche de base ou base de fusion, PR « mandat », voie worker, chemin réservé, binaire, base de fusion ambiguë ou
+  périmée, scripts de la porte différents de `main` (`scope_list_stale`). La CI n'est pas rejugée : le ruleset la porte.
+  Une panne de lecture ne publie rien et met le passage en erreur.
+- Ensuite la PR se re-signe, ou le modèle la relit si aucun de ses verdicts ne l'a déjà jugée. Un refus antérieur du
+  modèle continue de bloquer. Une tête partagée par deux PR prêtes exige une attestation par PR.
+- Recouvrement : si `main` a modifié, depuis la base de fusion, un fichier que la PR modifie (les deux chemins d'un
+  renommage), la porte remplace le `success`, local ou du modèle, par `failure` `base_overlap`, sans revue ni
+  acceptation tant que cela dure. Mettre la branche à jour (nouvelle tête). Une PR mergée ou fermée n'est pas touchée.
+  Le mergeur factory refuse aussi `base_overlap` au moment du merge.
 
-```sh
-gh api graphql --paginate -f query='query($endCursor:String){repository(owner:"SmadjaPaul",name:"kube-ops"){
-  pullRequests(states:OPEN,first:50,after:$endCursor){pageInfo{hasNextPage endCursor} nodes{number commits(last:1){nodes{commit{
-  checkSuites(first:20,filterBy:{checkName:"factory-review"}){nodes{checkRuns(first:20,filterBy:{checkName:"factory-review",checkType:ALL}){
-  nodes{title}}}}}}}}}}}' --jq '.data.repository.pullRequests.nodes[]
-  | select(any(.commits.nodes[].commit.checkSuites.nodes[].checkRuns.nodes[]; .title == "factory-review: local_review_accepted")) | .number'
-```
+Délai et limites :
 
-3. Repasser chacune en brouillon : `gh pr ready <N> --repo SmadjaPaul/kube-ops --undo`. Avant de la remettre prête,
-   pousser un nouveau commit : l'ancienne tête garde son `success`.
+- La révocation n'est pas instantanée : elle attend le passage suivant du CronJob (5 min ; plus si le passage en cours
+  fait des revues, 30 min au plus). Pendant ce délai, un merge manuel reste possible. CronJob suspendu ou en panne :
+  les `success` restent.
+- Ne sont pas revus : brouillons (revus au passage qui suit leur remise en « prête »), PR vers une autre branche, PR
+  fermées, anciennes têtes, PR au-delà des 100 premières ouvertes.
+- Un changement de `main` sans changement de base de fusion et sans fichier commun n'est pas détecté : un conflit de
+  sens entre fichiers distincts passe. Seule l'exigence « branche à jour » du ruleset (strict, désactivée par choix du
+  propriétaire le 25/11) le couvre.
+- Ces règles valent quand `GATE_COMMIT` contient ce code ; le mergeur, quand son commit épinglé le contient.
 
-Limites : la liste ne voit que la dernière tête des PR ouvertes, et un détenteur du jeton GitHub peut annuler le
-brouillon. En cas de vol de la clé, ne merger plus rien et examiner aussi les PR fermées et les anciennes têtes.
+Retrait de la clé : merger une PR qui l'enlève de `LOCAL_REVIEW_KEYS`. La voie se ferme dès le merge
+(`scope_list_stale`), sans attendre `GATE_COMMIT`, et le passage suivant révoque les `success` locaux. Vérifier
+qu'aucune PR ouverte n'a un `success` local pour dernier check (brouillons compris : les laisser en brouillon, ou
+pousser un commit avant de les remettre prêtes). En cas de vol de la clé, ne merger plus rien et examiner aussi les PR
+fermées et les anciennes têtes.
 
 Un refus porte ses constats dans `output.text` du check (dix au plus, 6 000 caractères) : texte de modèle **non
 vérifié**, neutralisé et caviardé (`findingsText`) ; jamais le résumé du modèle, sa réponse brute ni stderr.
@@ -259,8 +271,8 @@ Elle se corrige par un commit, ou se relit sur le même SHA dans deux cas : le r
 (`FACTORY_REVIEW_REVISION`, posée par une PR mergée), ou un faux positif est établi et déclaré par une PR qui ajoute
 `{"pr": N, "head": SHA, "reason": "...", "evidence": "..."}` à `scripts/optio/review-rechecks.json`
 (chemin réservé, lu sur `main`, une revue par entrée ; une entrée ne se retire pas). Chaque verdict est un nouveau check, les anciens restent.
-Bornes : trois verdicts par SHA, trois essais par relecture, jamais de relecture d'un `success`, jamais de `success`
-sans verdict `approve`. File : trois revues par passage, la tête qui attend depuis le plus longtemps d'abord. CronJob en panne : aucun check, donc toutes les PR bloquées une fois
+Bornes : trois verdicts du modèle par SHA, trois essais par relecture, jamais de relecture d'un `success` du modèle (il
+ne se révoque que par `base_overlap`), jamais de `success` sans verdict `approve` ou attestation locale. File : trois revues par passage, la tête qui attend depuis le plus longtemps d'abord. CronJob en panne : aucun check, donc toutes les PR bloquées une fois
 le ruleset appliqué ; retour arrière : `suspended = ["kube-ops"]` (homelab-infra `terraform/github`), apply, corriger, retirer. Les PR de forks ne sont pas relues. La clé de l'App et la clé Agentgateway
 restent dans ce namespace (Secret `factory-review-gate-app` : `app-id`, `private-key.pem`).
 

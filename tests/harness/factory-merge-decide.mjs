@@ -25,7 +25,7 @@ function world() {
       base: { ref: "main", repo: { full_name: REPO } } },
     main: MAIN,
     compare: { status: "diverged", behind_by: 3, total_commits: 1, commits: [{ sha: HEAD, parents: [{ sha: MAIN }] }] },
-    merge: { files }, // résultat réel du merge (git merge-tree), seule liste de fichiers jugée
+    merge: { files, overlap: false }, // résultat réel du merge (git merge-tree), seule liste de fichiers jugée
     reviews: [], events: [], others: [],
     checks: required.map((c) => check(c.context, c.integration_id)),
     rules: [{ type: "update", ruleset_id: 3 }, { type: "pull_request", ruleset_id: 1 }, { type: "non_fast_forward", ruleset_id: 2 },
@@ -84,7 +84,10 @@ const refused = {
     (w) => { w.checks.push(check("factory-review", 6102460, { id: 11, conclusion: "failure" })); }, // revue refaite : défavorable
     (w) => { w.checks.push(check("factory-review", 6102460, { id: 11, status: "in_progress", conclusion: null })); },
   ],
-  verdict_not_pass: [(w) => { verdict(w).output.title = "factory-review: verdict_not_approve"; }],
+  // Un succès de la voie locale n'est pas un verdict du modèle : le mergeur factory ne le merge pas.
+  verdict_not_pass: [(w) => { verdict(w).output.title = "factory-review: verdict_not_approve"; },
+    (w) => { Object.assign(verdict(w), { external_id: "local-review", output: { title: "factory-review: local_review_accepted" } }); }],
+  base_overlap: [(w) => { w.merge.overlap = true; }, (w) => { delete w.merge.overlap; }],
   // Suite d'une PR leurre sur le même SHA : son vert, plus récent, ne masque pas l'échec.
   "check_not_green:docs-required": [(w) => {
     required(w, "docs-required").conclusion = "failure";
@@ -178,4 +181,13 @@ test("noms non UTF-8 : deux noms qui se décodent pareil échangeraient taille e
   const head = git(["commit-tree", git(["write-tree"]), "-p", repo.main, "-m", "c"]);
   git(["update-ref", "refs/heads/odd", head]);
   assert.throws(() => mergeTree({ ...repo, head }), /path_not_utf8/);
+});
+
+test("recouvrement : un fichier modifié des deux côtés, même sans conflit ou renommé ; rien sinon", (t) => {
+  const main = ({ write }) => write("docs/a.md", "main\n2\n3\n4\n5\n6\n7\n8\n");
+  const overlap = (change, moved) => mergeTree(repository(t, { change, moved })).overlap;
+  assert.equal(overlap(edit, main), true);
+  assert.equal(overlap(({ git }) => git("mv", "docs/a.md", "docs/b.md"), main), true);
+  assert.equal(overlap(edit, ({ write }) => write("docs/other.md", "o\n")), false);
+  assert.equal(overlap(edit), false);
 });
