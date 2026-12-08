@@ -42,7 +42,8 @@ export function cli([command, rawPr], env, run = execFileSync) {
     const { privateKey, publicKey } = crypto.generateKeyPairSync("ed25519");
     // `wx` : une clé existante n'est jamais écrasée.
     fs.writeFileSync(file, privateKey.export({ type: "pkcs8", format: "pem" }), { mode: 0o600, flag: "wx" });
-    return `public_key=${publicKey.export({ type: "spki", format: "der" }).toString("base64")}`;
+    const spki = publicKey.export({ type: "spki", format: "der" }).toString("base64");
+    return `public_key=${spki}`;
   }
   if (command !== "sign" || !/^[1-9]\d*$/.test(rawPr ?? "")) fail("usage");
   const out = (program, args) => run(program, args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 16_000_000 }).trim();
