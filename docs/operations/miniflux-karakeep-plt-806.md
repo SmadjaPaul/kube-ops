@@ -6,6 +6,9 @@ Le chemin utilise l'[intégration native de Miniflux](https://miniflux.app/docs/
 
 - `INTEGRATION_ALLOW_PRIVATE_NETWORKS=1` : `karakeep.smadja.dev` résout sur le VIP privé de la Gateway interne. L'option vaut pour toutes les intégrations sortantes de Miniflux. La lecture des flux reste bloquée vers les réseaux privés.
 - Egress `miniflux` vers `karakeep-web:3000` : sans cette règle, la Gateway Cilium répond 403 au pod Miniflux. La CiliumNetworkPolicy reste la borne des destinations internes.
+- Namespace `miniflux` exclu de la politique commune `clusterwide-dns-kubeapi`. Les politiques Cilium s'additionnent : sans cette exclusion, le pod atteint tout `10.0.0.0/8` (LAN, Proxmox, console UniFi) et l'API Kubernetes (constaté le 08/12). `miniflux-app` est alors sa seule autorisation de sortie.
+
+Contrôle après réconciliation, depuis le pod : `nc -z -w 3 10.0.20.51 8006` et `nc -z -w 3 10.96.0.1 443` doivent échouer ; `10.0.20.192:443` et `karakeep-web.karakeep.svc:3000` doivent répondre.
 
 ## Ce que Git ne peut pas déclarer
 

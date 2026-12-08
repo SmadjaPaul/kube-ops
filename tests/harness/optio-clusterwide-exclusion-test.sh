@@ -20,7 +20,8 @@ excluded() { # excluded FILE NAMESPACE -> 0 when namespace is excluded by a NotI
 
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 yq 'del(.spec.endpointSelector.matchExpressions[] | select(.key == "k8s:io.kubernetes.pod.namespace"))' "$policy" > "$tmp/neg.yaml"
-for namespace in optio pg-shared-restore-drill cnpg-restore-drill; do
+# PLT-806: Miniflux integrations may target private addresses, so it must not inherit 10.0.0.0/8.
+for namespace in optio pg-shared-restore-drill cnpg-restore-drill miniflux; do
   if excluded "$tmp/neg.yaml" "$namespace"; then
     echo "OPTIO_CLUSTERWIDE_EXCLUSION=FAIL self-test: a policy without the exclusion was accepted"; exit 1
   fi
