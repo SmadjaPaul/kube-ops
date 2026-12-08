@@ -291,3 +291,16 @@ test("tête, brouillon, état ou CI changés avant la dépense : aucun essai, la
   quiet(result);
   assert.deepEqual(reasons(result.done), ["checks_failed"]);
 });
+
+test("git bloqué : le fetch est interrompu par son délai", async () => {
+  const { fetchGit } = await import("../../scripts/optio/factory-review-gate.mjs");
+  const bin = fs.mkdtempSync(path.join(tmp, "bin-"));
+  fs.writeFileSync(path.join(bin, "git"), "#!/bin/sh\nexec /bin/sleep 20\n", { mode: 0o755 });
+  const before = process.env.PATH;
+  process.env.PATH = bin;
+  try {
+    assert.throws(() => fetchGit(path.join(tmp, "stuck.git"), "o/r", [HEAD], 300), /ETIMEDOUT/);
+  } finally {
+    process.env.PATH = before;
+  }
+});

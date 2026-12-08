@@ -131,14 +131,14 @@ test("contrat avec le publieur : le titre d'un refus n'est jamais « pass »", a
 });
 
 // Dépôts réels : ce que le pod calcule. `change` écrit sur la branche, `moved` sur main après la séparation.
-function repository(t, { change, moved }) {
+function repository(t, { change, moved, seed }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "merge-git-test-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const git = (...args) => execFileSync("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { encoding: "utf8" }).trim();
   const write = (name, text) => { fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true }); fs.writeFileSync(path.join(dir, name), text); };
   const commit = (apply) => { apply({ git, write }); git("add", "-A"); git("commit", "-qm", "c"); return git("rev-parse", "HEAD"); };
   git("init", "-q", "-b", "main");
-  const base = commit(() => write("docs/a.md", "1\n2\n3\n4\n5\n6\n7\n8\n"));
+  const base = commit(() => { write("docs/a.md", "1\n2\n3\n4\n5\n6\n7\n8\n"); for (const [name, text] of Object.entries(seed ?? {})) write(name, text); });
   git("switch", "-qc", "pr");
   const head = commit(change);
   git("switch", "-q", "main");
@@ -183,11 +183,19 @@ test("noms non UTF-8 : deux noms qui se décodent pareil échangeraient taille e
   assert.throws(() => mergeTree({ ...repo, head }), /path_not_utf8/);
 });
 
-test("recouvrement : un fichier modifié des deux côtés, même sans conflit ou renommé ; rien sinon", (t) => {
+test("recouvrement : fichier commun, même sans conflit ou renommé ; listes de tests exemptées en ajout seul", (t) => {
+  const text = "a\nb\nc\nd\ne\n";
+  const [after, before] = [`${text}pr\n`, `main\n${text}`];
+  const overlap = (name, ours, theirs, other = name) => mergeTree(repository(t, { seed: { [name]: text },
+    change: ({ write }) => write(name, ours), moved: ({ write }) => write(other, theirs) })).overlap;
+  assert.equal(overlap("docs/b.md", after, before), true);
+  assert.equal(overlap("docs/b.md", after, before, "docs/other.md"), false);
   const main = ({ write }) => write("docs/a.md", "main\n2\n3\n4\n5\n6\n7\n8\n");
-  const overlap = (change, moved) => mergeTree(repository(t, { change, moved })).overlap;
-  assert.equal(overlap(edit, main), true);
-  assert.equal(overlap(({ git }) => git("mv", "docs/a.md", "docs/b.md"), main), true);
-  assert.equal(overlap(edit, ({ write }) => write("docs/other.md", "o\n")), false);
-  assert.equal(overlap(edit), false);
+  assert.equal(mergeTree(repository(t, { change: ({ git }) => git("mv", "docs/a.md", "docs/b.md"), moved: main })).overlap, true);
+  for (const name of ["scripts/check-bash-tests.list", "scripts/check-bash-tests-ci.list"]) {
+    assert.equal(overlap(name, after, before), false);
+    // Ligne retirée ou changée d'un côté : recouvrement.
+    assert.equal(overlap(name, after, "b\nc\nd\ne\n"), true);
+    assert.equal(overlap(name, "a\nb\nc\nd\nE\n", before), true);
+  }
 });

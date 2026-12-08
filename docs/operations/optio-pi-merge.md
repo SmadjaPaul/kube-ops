@@ -234,35 +234,48 @@ l'échéance, signer à nouveau.
 
 Révocation (le check le plus récent fait foi, les anciens restent) :
 
-- À chaque passage, un `success` local est revérifié pour chaque PR ouverte et prête sur la même tête, forks compris.
+- À chaque passage, un `success` local est revérifié pour chaque PR ouverte et prête sur la même tête. Les forks ne
+  comptent pas (même tête et même base : même diff ; leur merge reste un geste du propriétaire).
   Il devient `failure` `local_review_stale` si : plus d'attestation en cours de validité (échéance, clé retirée), autre
   PR, branche de base ou base de fusion, PR « mandat », voie worker, chemin réservé, binaire, base de fusion ambiguë ou
-  périmée, scripts de la porte différents de `main` (`scope_list_stale`). La CI n'est pas rejugée : le ruleset la porte.
-  Une panne de lecture ne publie rien et met le passage en erreur.
+  périmée, scripts de la porte différents de `main` (`scope_list_stale`), contrôle de la tête terminé en échec (requis
+  ou non ; jamais un contrôle en cours ou absent). Une panne de lecture ne publie rien et met le passage en erreur ;
+  l'échéance se juge sans git, donc même si git est en panne.
 - Ensuite la PR se re-signe, ou le modèle la relit si aucun de ses verdicts ne l'a déjà jugée. Un refus antérieur du
   modèle continue de bloquer. Une tête partagée par deux PR prêtes exige une attestation par PR.
 - Recouvrement : si `main` a modifié, depuis la base de fusion, un fichier que la PR modifie (les deux chemins d'un
   renommage), la porte remplace le `success`, local ou du modèle, par `failure` `base_overlap`, sans revue ni
-  acceptation tant que cela dure. Mettre la branche à jour (nouvelle tête). Une PR mergée ou fermée n'est pas touchée.
+  acceptation tant que cela dure. Mettre la branche à jour (nouvelle tête). Un `success` du modèle révoqué ne revient
+  pas sans nouvelle tête, même si le recouvrement disparaît. Exception : `scripts/check-bash-tests.list` et
+  `scripts/check-bash-tests-ci.list`, quand la PR et `main` n'y ont qu'ajouté des lignes. Une PR mergée ou fermée n'est
+  pas touchée.
   Le mergeur factory refuse aussi `base_overlap` au moment du merge.
 
-Délai et limites :
+Limites : la révocation attend le passage suivant (5 min ; jusqu'à 30 min si le passage en cours fait des revues), et
+ces règles ne valent qu'une fois le commit épinglé avancé (`GATE_COMMIT`, `MERGE_COMMIT`). CronJob arrêté : les
+`success` restent. Brouillons, PR fermées, anciennes têtes et PR au-delà des 100 premières ne sont pas revus. Entre
+fichiers distincts, un conflit de sens n'est pas détecté : seule l'exigence « branche à jour » (strict, désactivée par
+choix du propriétaire le 25/11) le couvre.
 
-- La révocation n'est pas instantanée : elle attend le passage suivant du CronJob (5 min ; plus si le passage en cours
-  fait des revues, 30 min au plus). Pendant ce délai, un merge manuel reste possible. CronJob suspendu ou en panne :
-  les `success` restent.
-- Ne sont pas revus : brouillons (revus au passage qui suit leur remise en « prête »), PR vers une autre branche, PR
-  fermées, anciennes têtes, PR au-delà des 100 premières ouvertes.
-- Un changement de `main` sans changement de base de fusion et sans fichier commun n'est pas détecté : un conflit de
-  sens entre fichiers distincts passe. Seule l'exigence « branche à jour » du ruleset (strict, désactivée par choix du
-  propriétaire le 25/11) le couvre.
-- Ces règles valent quand `GATE_COMMIT` contient ce code ; le mergeur, quand son commit épinglé le contient.
+Retrait de la clé :
 
-Retrait de la clé : merger une PR qui l'enlève de `LOCAL_REVIEW_KEYS`. La voie se ferme dès le merge
-(`scope_list_stale`), sans attendre `GATE_COMMIT`, et le passage suivant révoque les `success` locaux. Vérifier
-qu'aucune PR ouverte n'a un `success` local pour dernier check (brouillons compris : les laisser en brouillon, ou
-pousser un commit avant de les remettre prêtes). En cas de vol de la clé, ne merger plus rien et examiner aussi les PR
-fermées et les anciennes têtes.
+1. Merger une PR qui l'enlève de `LOCAL_REVIEW_KEYS`. La voie se ferme dès le merge (`scope_list_stale`), sans attendre
+   `GATE_COMMIT`. La porte révoque les `success` locaux au passage suivant ; vérifier avec 2 et 3.
+2. Lister les PR ouvertes qui en portent un :
+
+```sh
+gh api graphql --paginate -f query='query($endCursor:String){repository(owner:"SmadjaPaul",name:"kube-ops"){
+  pullRequests(states:OPEN,first:50,after:$endCursor){pageInfo{hasNextPage endCursor} nodes{number commits(last:1){nodes{commit{
+  checkSuites(first:20,filterBy:{checkName:"factory-review"}){nodes{checkRuns(first:20,filterBy:{checkName:"factory-review",checkType:ALL}){
+  nodes{title}}}}}}}}}}}' --jq '.data.repository.pullRequests.nodes[]
+  | select(any(.commits.nodes[].commit.checkSuites.nodes[].checkRuns.nodes[]; .title == "factory-review: local_review_accepted")) | .number'
+```
+
+3. Repasser chacune en brouillon : `gh pr ready <N> --repo SmadjaPaul/kube-ops --undo`. Avant de la remettre prête,
+   pousser un nouveau commit : l'ancienne tête garde son `success`.
+
+Limites : la liste ne voit que la dernière tête des PR ouvertes, et un détenteur du jeton GitHub peut annuler le
+brouillon. En cas de vol de la clé, ne merger plus rien et examiner aussi les PR fermées et les anciennes têtes.
 
 Un refus porte ses constats dans `output.text` du check (dix au plus, 6 000 caractères) : texte de modèle **non
 vérifié**, neutralisé et caviardé (`findingsText`) ; jamais le résumé du modèle, sa réponse brute ni stderr.
