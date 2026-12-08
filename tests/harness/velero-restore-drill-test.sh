@@ -188,17 +188,15 @@ for drill in authentik-restore-drill cnpg-restore-drill; do
   fi
 done
 
-# ---- drill BookOrbit et Matrix : un Job de vérification par base, exécuté avec de faux clients
-drill_dir=k8s/optional/cnpg-restore-drill
-kustomize build "$drill_dir" | yq ea -o=json -I=0 '.' | jq -s . >"$tmp/drill.json"
-if jq -e '. as $d | [$d[] | select(.kind == "Cluster")] | length == 3 and all(.[]; . as $c
-    | ($c.metadata.name + "-verify") as $job | [$d[] | select(.kind == "Job" and .metadata.name == $job)
-    | .spec.template.spec.containers[0] | select(.image == $c.spec.imageName
-        and any(.env[]; .name == "PGHOST" and .value == $c.metadata.name + "-rw"))] | length == 1)' \
+# ---- drill BookOrbit et Matrix : un conteneur de vérification par base, joué avec de faux clients
+kustomize build k8s/optional/cnpg-restore-drill | yq ea -o=json -I=0 '.' | jq -s . >"$tmp/drill.json"
+verify='.[] | select(.kind == "Job" and .metadata.name == "cnpg-restore-verify") | .spec.template.spec.containers'
+if jq -e "([.[] | select(.kind == \"Cluster\") | [.metadata.name + \"-rw\", .spec.imageName]] | sort) as \$want
+    | ([$verify[] | [(.env[] | select(.name == \"PGHOST\") | .value), .image]] | sort) == \$want and (\$want | length) == 3" \
   "$tmp/drill.json" >/dev/null; then
-  ok "chaque base restaurée a son Job de vérification"
+  ok "chaque base restaurée a son conteneur de vérification"
 else
-  ko "un Cluster du drill n'a pas de Job de vérification sur sa base"
+  ko "un Cluster du drill n'a pas de vérification sur sa base"
 fi
 mkdir -p "$tmp/pg"
 cat >"$tmp/pg/psql" <<'FAKE'
@@ -208,12 +206,11 @@ FAKE
 printf '#!/usr/bin/env bash\nexit "${F_DUMP:-0}"\n' >"$tmp/pg/pg_dump"
 chmod +x "$tmp/pg/psql" "$tmp/pg/pg_dump"
 for base in bookorbit synapse mas; do
-  jq -r --arg job "$base-restore-verify" '.[] | select(.kind == "Job" and .metadata.name == $job)
-    | .spec.template.spec.containers[0].args[0]' "$tmp/drill.json" >"$tmp/verify.sh"
+  jq -r "$verify[] | select(.name == \"$base\") | .args[0]" "$tmp/drill.json" >"$tmp/verify.sh"
   for scenario in "F_NONE=0 0 PASS" "F_TABLES=0 1 reason=empty_schema" "F_INVALID=2 1 reason=invalid_index" "F_DUMP=1 1 reason=pg_dump"; do
     read -r fake want text <<<"$scenario"
     got=0
-    out="$(env "$fake" PATH="$tmp/pg:$PATH" bash -ec "$(cat "$tmp/verify.sh")" 2>&1)" || got=$?
+    out="$(env PGDATABASE="$base" "$fake" PATH="$tmp/pg:$PATH" bash -ec "$(cat "$tmp/verify.sh")" 2>&1)" || got=$?
     if [ "$got" = "$want" ] && [[ "$out" == *"$text"* ]]; then ok "$base $fake -> $text"; else ko "$base $fake : code $got, $out"; fi
   done
 done

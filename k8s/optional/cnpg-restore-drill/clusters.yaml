@@ -2,11 +2,8 @@
 # (spec.plugins absent) : le drill n'écrit rien dans R2.
 apiVersion: postgresql.cnpg.io/v1
 kind: Cluster
-metadata:
-  name: bookorbit-restore
-  namespace: cnpg-restore-drill
-  labels:
-    backup.smadja.dev/restore-drill: "true"
+metadata: {name: bookorbit-restore, namespace: cnpg-restore-drill}
+  labels: {backup.smadja.dev/restore-drill: "true"}
 spec:
   instances: 1
   imageName: ghcr.io/cloudnative-pg/postgresql:18.4-standard-trixie
@@ -19,26 +16,17 @@ spec:
     - name: source
       plugin:
         name: barman-cloud.cloudnative-pg.io
-        parameters:
-          barmanObjectName: bookorbit-r2-ro
-          serverName: bookorbit-postgresql
+        parameters: {barmanObjectName: bookorbit-r2-ro, serverName: bookorbit-postgresql}
   # longhorn-drill : suppression avec le PVC, aucune sauvegarde Longhorn.
   storage: {size: 10Gi, storageClass: longhorn-drill}
-  resources:
-    requests: {cpu: 50m, memory: 256Mi}
-    limits: {cpu: "1", memory: 1Gi}
-  monitoring:
-    enablePodMonitor: false
-  affinity:
-    enablePodAntiAffinity: false
+  resources: {requests: {cpu: 50m, memory: 256Mi}, limits: {cpu: "1", memory: 1Gi}}
+  monitoring: {enablePodMonitor: false}
+  affinity: {enablePodAntiAffinity: false}
 ---
 apiVersion: postgresql.cnpg.io/v1
 kind: Cluster
-metadata:
-  name: synapse-restore
-  namespace: cnpg-restore-drill
-  labels:
-    backup.smadja.dev/restore-drill: "true"
+metadata: {name: synapse-restore, namespace: cnpg-restore-drill}
+  labels: {backup.smadja.dev/restore-drill: "true"}
 spec:
   instances: 1
   imageName: ghcr.io/cloudnative-pg/postgresql:17.7
@@ -51,27 +39,18 @@ spec:
     - name: source
       plugin:
         name: barman-cloud.cloudnative-pg.io
-        parameters:
-          barmanObjectName: synapse-r2-ro
-          serverName: matrix-synapse-postgresql-fast
+        parameters: {barmanObjectName: synapse-r2-ro, serverName: matrix-synapse-postgresql-fast}
   # longhorn-drill : suppression avec le PVC, aucune sauvegarde Longhorn.
   storage: {size: 10Gi, storageClass: longhorn-drill}
   walStorage: {size: 5Gi, storageClass: longhorn-drill}
-  resources:
-    requests: {cpu: 50m, memory: 256Mi}
-    limits: {cpu: "1", memory: 1Gi}
-  monitoring:
-    enablePodMonitor: false
-  affinity:
-    enablePodAntiAffinity: false
+  resources: {requests: {cpu: 50m, memory: 256Mi}, limits: {cpu: "1", memory: 1Gi}}
+  monitoring: {enablePodMonitor: false}
+  affinity: {enablePodAntiAffinity: false}
 ---
 apiVersion: postgresql.cnpg.io/v1
 kind: Cluster
-metadata:
-  name: mas-restore
-  namespace: cnpg-restore-drill
-  labels:
-    backup.smadja.dev/restore-drill: "true"
+metadata: {name: mas-restore, namespace: cnpg-restore-drill}
+  labels: {backup.smadja.dev/restore-drill: "true"}
 spec:
   instances: 1
   imageName: ghcr.io/cloudnative-pg/postgresql:17.7
@@ -84,16 +63,10 @@ spec:
     - name: source
       plugin:
         name: barman-cloud.cloudnative-pg.io
-        parameters:
-          barmanObjectName: mas-r2-ro
-          serverName: matrix-mas-postgresql-fast
+        parameters: {barmanObjectName: mas-r2-ro, serverName: matrix-mas-postgresql-fast}
   # longhorn-drill : suppression avec le PVC, aucune sauvegarde Longhorn.
   storage: {size: 5Gi, storageClass: longhorn-drill}
   walStorage: {size: 5Gi, storageClass: longhorn-drill}
-  resources:
-    requests: {cpu: 50m, memory: 256Mi}
-    limits: {cpu: "1", memory: 1Gi}
-  monitoring:
-    enablePodMonitor: false
-  affinity:
-    enablePodAntiAffinity: false
+  resources: {requests: {cpu: 50m, memory: 256Mi}, limits: {cpu: "1", memory: 1Gi}}
+  monitoring: {enablePodMonitor: false}
+  affinity: {enablePodAntiAffinity: false}

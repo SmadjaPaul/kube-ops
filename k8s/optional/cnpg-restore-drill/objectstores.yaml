@@ -1,9 +1,7 @@
 # Archives de production, lues seulement : ni retentionPolicy ni serverName.
 apiVersion: barmancloud.cnpg.io/v1
 kind: ObjectStore
-metadata:
-  name: bookorbit-r2-ro
-  namespace: cnpg-restore-drill
+metadata: {name: bookorbit-r2-ro, namespace: cnpg-restore-drill}
 spec:
   instanceSidecarConfiguration:
     env:
@@ -11,8 +9,7 @@ spec:
       - {name: AWS_RESPONSE_CHECKSUM_VALIDATION, value: when_required}
       - {name: AWS_DEFAULT_REGION, value: auto}
       - name: AWS_ENDPOINT_URL_S3
-        valueFrom:
-          secretKeyRef: {name: cnpg-restore-drill-r2-ro, key: AWS_ENDPOINT_URL_S3}
+        valueFrom: {secretKeyRef: {name: cnpg-restore-drill-r2-ro, key: AWS_ENDPOINT_URL_S3}}
   configuration:
     destinationPath: s3://homelab-backup-cnpg/bookorbit
     s3Credentials:
@@ -23,9 +20,7 @@ spec:
 ---
 apiVersion: barmancloud.cnpg.io/v1
 kind: ObjectStore
-metadata:
-  name: synapse-r2-ro
-  namespace: cnpg-restore-drill
+metadata: {name: synapse-r2-ro, namespace: cnpg-restore-drill}
 spec:
   instanceSidecarConfiguration:
     env:
@@ -33,8 +28,7 @@ spec:
       - {name: AWS_RESPONSE_CHECKSUM_VALIDATION, value: when_required}
       - {name: AWS_DEFAULT_REGION, value: auto}
       - name: AWS_ENDPOINT_URL_S3
-        valueFrom:
-          secretKeyRef: {name: cnpg-restore-drill-r2-ro, key: AWS_ENDPOINT_URL_S3}
+        valueFrom: {secretKeyRef: {name: cnpg-restore-drill-r2-ro, key: AWS_ENDPOINT_URL_S3}}
   configuration:
     destinationPath: s3://homelab-backup-cnpg/matrix-synapse
     s3Credentials:
@@ -45,9 +39,7 @@ spec:
 ---
 apiVersion: barmancloud.cnpg.io/v1
 kind: ObjectStore
-metadata:
-  name: mas-r2-ro
-  namespace: cnpg-restore-drill
+metadata: {name: mas-r2-ro, namespace: cnpg-restore-drill}
 spec:
   instanceSidecarConfiguration:
     env:
@@ -55,8 +47,7 @@ spec:
       - {name: AWS_RESPONSE_CHECKSUM_VALIDATION, value: when_required}
       - {name: AWS_DEFAULT_REGION, value: auto}
       - name: AWS_ENDPOINT_URL_S3
-        valueFrom:
-          secretKeyRef: {name: cnpg-restore-drill-r2-ro, key: AWS_ENDPOINT_URL_S3}
+        valueFrom: {secretKeyRef: {name: cnpg-restore-drill-r2-ro, key: AWS_ENDPOINT_URL_S3}}
   configuration:
     destinationPath: s3://homelab-backup-cnpg/matrix-mas-clean
     s3Credentials:

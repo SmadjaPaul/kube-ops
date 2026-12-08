@@ -3,9 +3,7 @@
 # namespace est aussi exclu de la politique clusterwide-dns-kubeapi (10.0.0.0/8).
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
-metadata:
-  name: cnpg-restore-drill
-  namespace: cnpg-restore-drill
+metadata: {name: cnpg-restore-drill, namespace: cnpg-restore-drill}
 spec:
   endpointSelector: {}
   ingress:
@@ -35,9 +33,7 @@ spec:
 # Port de statut : l'opérateur CNPG n'atteint que les pods d'instance, pas les Jobs.
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
-metadata:
-  name: cnpg-restore-drill-operator
-  namespace: cnpg-restore-drill
+metadata: {name: cnpg-restore-drill-operator, namespace: cnpg-restore-drill}
 spec:
   endpointSelector:
     matchLabels:

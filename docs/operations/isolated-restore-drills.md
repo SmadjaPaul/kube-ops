@@ -66,9 +66,8 @@ l'API le 2026-12-08 : `Workers R2 Storage Bucket Item Read` sur le seul bucket
 ```bash
 bash scripts/restore-drill-readonly-contract.sh k8s/optional/cnpg-restore-drill
 kubectl apply -k k8s/optional/cnpg-restore-drill
-kubectl -n cnpg-restore-drill wait --for=condition=complete --timeout=60m \
-  job/bookorbit-restore-verify job/synapse-restore-verify job/mas-restore-verify
-for base in bookorbit synapse mas; do kubectl -n cnpg-restore-drill logs "job/$base-restore-verify"; done
+kubectl -n cnpg-restore-drill wait --for=condition=complete job/cnpg-restore-verify --timeout=60m
+kubectl -n cnpg-restore-drill logs job/cnpg-restore-verify --all-containers
 kubectl delete namespace cnpg-restore-drill
 ```
 
@@ -77,7 +76,7 @@ PASS : une ligne `CNPG_RESTORE=PASS` par base (connexion, tables, aucun index in
 RPO : `last completed transaction` (journal `full-recovery`) comparé à l'heure d'`apply`.
 
 Preuve du 2026-12-08, `apply` à 10:36:33Z, RUNTIME pour la restauration des données et
-les Jobs de vérification. La politique réseau livrée ici est NOT_TESTED : le drill a tourné
+les contrôles de base (joués alors en trois Jobs). La politique réseau livrée est NOT_TESTED : le drill a tourné
 avant l'exclusion `10.0.0.0/8` et avant la politique d'opérateur séparée. Le prochain drill
 doit obtenir les trois `PASS` avec elle.
 
