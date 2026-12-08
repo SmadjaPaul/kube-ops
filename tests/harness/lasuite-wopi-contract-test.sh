@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# PRD-149 : contrat WOPI Collabora de la base dormante La Suite (k8s/optional/lasuite).
+# PRD-149 : contrat WOPI Collabora de la base La Suite (k8s/optional/lasuite).
 #
 # Refus : route office sans les chemins WOPI (discovery, editeur) ; decalage entre l'hote de la
 # discovery WOPI de Drive, l'hote de la route office et l'aliasgroup Collabora ;
 # cles de preuve generees par le chart (elles viennent de l'ESO) ; base admise
-# par Argo (elle reste dormante). Le filtrage admin de la route office est
+# par Argo avec synchro automatique ou par une seconde Application. Le filtrage admin de la route office est
 # verifie par le contrat d'isolation PRD-148.
 #
 # Lecture seule : aucun reseau, aucune ecriture dans le depot, aucun port fixe ;
@@ -101,11 +101,13 @@ check_root() {
   assert_has "route de la discovery WOPI" "$paths" "/hosting/"
   assert_has "route de l'editeur Collabora" "$paths" "/browser/"
 
-  # Dormance : aucun root Argo n'importe la base (pas de promotion). Seul le calque
-  # jetable k8s/optional/lasuite-e2e (PRD-52, contrat lasuite-e2e-contract-test.sh) la reprend.
-  if grep -rlE 'path:.*optional/lasuite([/[:space:]"]|$)' k8s/ --include='*.yaml' | grep -qv "^k8s/optional/lasuite/"; then
-    fail "la base La Suite est importee par un root Argo : elle doit rester dormante"
+  # Une seule Application importe la base, et sa synchro reste manuelle : aucun merge
+  # ne demarre ni ne modifie La Suite sans un sync explicite.
+  local app=k8s/bootstrap/argocd-root/lasuite-application.yaml
+  if grep -rlE 'path:.*optional/lasuite([/[:space:]"]|$)' k8s/ --include='*.yaml' | grep -v "^k8s/optional/lasuite/" | grep -qvx "$app"; then
+    fail "la base La Suite est importee par un autre root Argo"
   fi
+  assert "synchro manuelle de la production" "$(yq -r '.spec.syncPolicy.automated // "absente"' "$app")" "absente"
 }
 
 need yq
