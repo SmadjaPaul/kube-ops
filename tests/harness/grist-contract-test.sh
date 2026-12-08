@@ -23,7 +23,7 @@ grep -qx 'tests/harness/grist-contract-test.sh' "$repo/scripts/check-bash-tests.
 grep -Fq 'k8s/applications/catalog/grist' "$repo/scripts/affected-tests.conf" || fail "reason=not_in_affected_roots"
 
 # Sauvegarde hors site : un Schedule Velero couvre le namespace grist (FS backup vers R2)
-# et le modificateur d'isolation permet le drill de restauration sans revendiquer le PV.
+# et le volume est classe (PLT-264) : un volume selectionne hors site sans classe est refuse.
 sched="$repo/k8s/infrastructure/controllers/velero/schedules/daily-grist.yaml"
 [[ -f "$sched" ]] || fail "reason=missing_file file=daily-grist.yaml"
 grep -Fq 'includedNamespaces: [grist]' "$sched" || fail "reason=velero_schedule_namespace"
@@ -31,8 +31,8 @@ grep -Fq 'storageLocation: r2' "$sched" || fail "reason=velero_schedule_location
 grep -Fq 'defaultVolumesToFsBackup: true' "$sched" || fail "reason=velero_schedule_fsbackup"
 grep -Fq -- '- daily-grist.yaml' "$repo/k8s/infrastructure/controllers/velero/schedules/kustomization.yaml" ||
   fail "reason=velero_schedule_not_rendered"
-grep -Fq -- '- grist' "$repo/k8s/infrastructure/controllers/velero/restore-pvc-isolation.yaml" ||
-  fail "reason=restore_drill_isolation"
+grep -Fq $'grist\tgrist-data\tIRREPLACEABLE\t' "$repo/docs/operations/backup-coverage-classes.tsv" ||
+  fail "reason=missing_data_class"
 
 # Blueprint Authentik : balises !Find/!KeyOf, verification par grep.
 for g in 'client_type: confidential' 'grant_types: [authorization_code]' 'client_id: grist' \
