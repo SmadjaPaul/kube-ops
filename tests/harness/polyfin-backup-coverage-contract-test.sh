@@ -9,10 +9,10 @@
 # safety net of the whole volume, it is not credited as the contract copy.
 #
 # The file-system backup is driven by the Schedule
-# (defaultVolumesToFsBackup: true), not by a Pod annotation: the Polyfin
-# manifest stays untouched by this ruling. The Pod therefore carries no
-# Velero volume annotation, and the Schedule must cover the pod of the
-# application (label + namespace) that mounts the PVC.
+# (defaultVolumesToFsBackup: true), not by a Pod opt-in annotation, and the
+# Schedule must cover the pod of the application (label + namespace) that
+# mounts the PVC. PLT-264: the only Velero annotation excludes the volume
+# `cache` (PVC polyfin-cache, mounted on /data/cache).
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
@@ -69,8 +69,7 @@ if [[ -n "$optout" ]]; then
 fi
 
 # 4. The Pod mounts the covered PVC and carries no Velero opt-in annotation:
-# the file-system backup is driven by the Schedule, the application manifest
-# stays untouched. The scratch emptyDir travels with the backup and stays
+# the file-system backup is driven by the Schedule. The scratch emptyDir travels with the backup and stays
 # bounded; the ConfigMap volume is never copied by Velero.
 pod_optin="$(yq -r '.spec.template.metadata.annotations["backup.velero.io/backup-volumes"] // ""' "$deployment")"
 if [[ -n "$pod_optin" ]]; then
@@ -81,8 +80,15 @@ check "PVC volumes in the pod" \
   "$(yq -r '[.spec.template.spec.volumes[] | select(.persistentVolumeClaim) | .name + "=" + .persistentVolumeClaim.claimName] | join(",")' "$deployment")" \
   "data=polyfin-data,cache=polyfin-cache"
 # PLT-264: the rebuildable cache is never backed up (Velero nor Longhorn).
+check "cache mount path" \
+  "$(yq -r '[.spec.template.spec.containers[].volumeMounts[] | select(.name == "cache") | .mountPath] | join(",")' "$deployment")" \
+  "/data/cache"
 check "Velero excluded volumes" \
   "$(yq -r '.spec.template.metadata.annotations["backup.velero.io/backup-volumes-excludes"]' "$deployment")" "cache"
+# Without the source label Longhorn ignores the PVC group labels and the
+# volume falls back into the `default` backup group.
+check "cache longhorn source label" \
+  "$(yq -r 'select(.metadata.name == "polyfin-cache") | .metadata.labels["recurring-job.longhorn.io/source"]' "$pvc")" "enabled"
 check "cache Longhorn group" \
   "$(yq -r 'select(.metadata.name == "polyfin-cache") | .metadata.labels["recurring-job-group.longhorn.io/no-backup"]' "$pvc")" "enabled"
 check "scratch emptyDir volumes" \
