@@ -33,15 +33,17 @@ identities:
   - {service: hermes, key: null, consumer: agent-hermes, tenant: hermes-t-6e91c2a8, scopes: [profil_oauth], state: oauth_existant, reference: k8s/infrastructure/auth/authentik/extra/blueprints/apps-hermes-personal.yaml}
 
 egress:
-  - {service: miniflux, policy: k8s/applications/catalog/miniflux/networkpolicy.yaml, state: applique, refuse_cidr: [10.0.0.0/8, 100.64.0.0/10, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/4]}
-  - {service: karakeep, policy: k8s/infrastructure/network/policies/applications/ai/karakeep/allow-karakeep-access.yaml, state: a_aligner, refuse_cidr: [10.0.0.0/8, 100.64.0.0/10, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/4], reason: "La politique Cilium autorise toEntities: world et 10.0.0.0/8:443, IPv6 comprise : toutes les adresses restent ouvertes ; alignement au lot 2, apres verification runtime du scraping."}
+  - {service: miniflux, policy: k8s/applications/catalog/miniflux/networkpolicy.yaml, state: applique, exceptions: [10.0.20.192/32], refuse_cidr: [10.0.0.0/8, 100.64.0.0/10, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/4, '::1/128', 'fc00::/7', 'fe80::/10', 'ff00::/8']}
+  - {service: karakeep, policy: k8s/infrastructure/network/policies/applications/ai/karakeep/allow-karakeep-access.yaml, state: a_aligner, refuse_cidr: [10.0.0.0/8, 100.64.0.0/10, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/4, '::1/128', 'fc00::/7', 'fe80::/10', 'ff00::/8'], reason: "La politique Cilium autorise toEntities: world et 10.0.0.0/8:443, IPv6 comprise : toutes les adresses restent ouvertes ; alignement au lot 2, apres verification runtime du scraping."}
 
 capture_refusal:
   schemes_allowed: [https]
   userinfo_refused: true
   hosts_refused: [localhost, metadata.google.internal]
-  params_refused: [token, access_token, api_key, apikey, key, password, secret, signature, sig, code]
+  params_refused: [token, access_token, api_key, apikey, key, password, secret, signature, sig, code, redirect, redirect_uri, redirect_url, url, target]
   cidr_refused: [10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/4, '::1/128', 'fc00::/7', 'fe80::/10', 'ff00::/8']
   dns: {resolve: obligatoire, nom_non_resolu: refuse, suffixes_refuses: [local, internal]}
+  # Zone fictive : chaque hôte déclare la plage vers laquelle il résout ; interne.invalid résout dans le LAN : la fixture prouve que le refus s'applique après la résolution, pas avant.
+  resolution: {rss.invalid: 203.0.113.0/24, youtube.invalid: 203.0.113.0/24, github.invalid: 203.0.113.0/24, interne.invalid: 10.0.0.0/8}
   redirections: {suivies: 0, cible_recontrlee: true}
   verification: {points: [collecte, chargement, capture], cote: serveur, avant_capture: true, preuve: T8}
