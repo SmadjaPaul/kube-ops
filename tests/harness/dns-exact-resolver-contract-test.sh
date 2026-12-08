@@ -24,6 +24,7 @@ POOL = ipaddress.ip_network("10.0.20.192/28")
 UNIFI = "10.0.20.1"
 EXCLUDED = {"tv.smadja.dev"}
 TYPES = ("A", "AAAA", "HTTPS", "SVCB")
+BLOCKS = TYPES + ("ANY",)  # ANY: loop breaker, last
 
 
 def docs_of(render):
@@ -35,9 +36,9 @@ def find(docs, kind, name):
 
 
 def parse_corefile(text):
-    """Return {qtype: (match_regex, answer_or_None, rcode, fallthrough)} for the four template blocks."""
+    """Return {qtype: (match_regex, answer_or_None, rcode, fallthrough)} for the template blocks."""
     blocks = {}
-    for m in re.finditer(r"template IN (\w+) smadja\.dev \{(.*?)\n\s*\}", text, re.S):
+    for m in re.finditer(r"template (?:IN|ANY) (\w+) smadja\.dev \{(.*?)\n\s*\}", text, re.S):
         qtype, body = m.group(1), m.group(2)
         match = re.search(r'match "([^"]*)"', body)
         answer = re.search(r'answer "([^"]*)"', body)
@@ -59,18 +60,18 @@ def names_from_regex(regex):
 
 
 def simulate(blocks, qname, qtype):
-    """Documented CoreDNS 1.14 template semantics (plugin/template: ServeDNS + match):
+    """Documented CoreDNS template semantics (class ignored here, checked apart) (plugin/template: ServeDNS + match):
     zone gate (smadja.dev) else next plugin; per template in Corefile order: a TYPE
     mismatch always continues to the next template; a regex mismatch continues only
     with `fallthrough`, else SERVFAIL; a regex match answers (empty answer + NOERROR
     = NODATA) and never falls through; no template left = next plugin (forward)."""
     if not (qname == "smadja.dev." or qname.endswith(".smadja.dev.")):
         return "forward"
-    for t in ("A", "AAAA", "HTTPS", "SVCB"):  # Corefile order is checked separately
+    for t in BLOCKS:  # Corefile order is checked separately
         if t not in blocks:
             continue
         regex, answer, rcode, fall = blocks[t]
-        if t != qtype:
+        if t not in (qtype, "ANY"):
             continue
         if re.search(regex, qname):
             return "A:" + answer.rsplit(" ", 1)[-1] if answer else "NODATA" if rcode == "NOERROR" else "rcode:" + str(rcode)
@@ -95,15 +96,23 @@ def problems(docs, corefile_override=None, service_ip=None, cnp_mutator=None, de
         bad.append("Corefile enables a plugin outside the contract (kubernetes/hosts/file)")
 
     blocks = parse_corefile(text)
-    if set(blocks) != set(TYPES):
-        bad.append(f"template blocks must be exactly {TYPES}, got {sorted(blocks)}")
-    regexes = {q: blocks[q][0] for q in blocks}
+    if set(blocks) != set(BLOCKS):
+        bad.append(f"template blocks must be exactly {BLOCKS}, got {sorted(blocks)}")
+    regexes = {q: blocks[q][0] for q in blocks if q != "ANY"}
     if len(set(regexes.values())) != 1 or None in regexes.values():
         bad.append("the four template blocks must share one identical exact-name match")
     names = names_from_regex(next(iter(regexes.values()))) if regexes else None
     if not names:
         bad.append("exact-name match is not a plain alternation of exact names")
         names = []
+    any_regex, any_answer, any_rcode, any_fall = blocks.get("ANY", (None, None, None, None))
+    typed = next(iter(regexes.values()), None)
+    if not typed or any_regex != "(^|[.])" + typed[1:]:
+        bad.append("the ANY block must match the same names plus their subtrees")
+    if any_answer is not None or any_rcode != "NOERROR" or not any_fall:
+        bad.append("ANY must be NOERROR/NODATA and fall through non-listed names")
+    if not re.search(r"template ANY ANY smadja\.dev \{", text):
+        bad.append("the ANY block must cover every class (CH/HS would loop too)")
     if len(names) != len(set(names)):
         bad.append("duplicate names in the exact-name list")
     for n in names:
@@ -132,9 +141,9 @@ def problems(docs, corefile_override=None, service_ip=None, cnp_mutator=None, de
 
     # Behavioural check on the documented template semantics (no runtime available in CI).
     if not bad and names:
-        order = re.findall(r"template IN (\w+) smadja\.dev", text)
-        if order != list(TYPES):
-            bad.append(f"template block order must be {TYPES}, got {order}")
+        order = re.findall(r"template (?:IN|ANY) (\w+) smadja\.dev", text)
+        if order != list(BLOCKS):
+            bad.append(f"template block order must be {BLOCKS}, got {order}")
         for n in (names[0], "media.smadja.dev"):
             q = n + "."
             if simulate(blocks, q, "A") != "A:" + VIP:
@@ -142,10 +151,15 @@ def problems(docs, corefile_override=None, service_ip=None, cnp_mutator=None, de
             for t in ("AAAA", "HTTPS", "SVCB"):
                 if simulate(blocks, q, t) != "NODATA":
                     bad.append(f"{n} {t} must be NODATA, never forwarded")
-            if simulate(blocks, q, "TXT") != "forward":
-                bad.append(f"{n} TXT must be forwarded")
-        for n in ("tv.smadja.dev.", "smadja.dev.", "x.media.smadja.dev.", "mediaXsmadja.dev.", "example.com."):
-            for t in TYPES:
+            # A name UniFi forwards here must never go back to UniFi (loop).
+            for t in ("TXT", "MX", "CNAME", "SRV"):
+                if simulate(blocks, q, t) != "NODATA":
+                    bad.append(f"{n} {t} must be NODATA, never forwarded")
+            for t in TYPES + ("TXT",):
+                if simulate(blocks, "x.y." + q, t) != "NODATA":
+                    bad.append(f"x.y.{n} {t} must be NODATA, never forwarded")
+        for n in ("tv.smadja.dev.", "smadja.dev.", "xmedia.smadja.dev.", "mediaXsmadja.dev.", "example.com."):
+            for t in TYPES + ("TXT", "MX"):
                 if simulate(blocks, n, t) != "forward":
                     bad.append(f"{n} {t} must be forwarded to UniFi (got {simulate(blocks, n, t)})")
 
@@ -258,6 +272,10 @@ cases = {
     "SVCB without fallthrough": re.sub(r"(template IN SVCB smadja\.dev \{.*?rcode NOERROR)\n\s*fallthrough", r"\1", core, count=1, flags=re.S),
     "HTTPS rcode NXDOMAIN": re.sub(r"(template IN HTTPS smadja\.dev \{.*?)rcode NOERROR", r"\1rcode NXDOMAIN", core, count=1, flags=re.S),
     "blocks reordered": core.replace("template IN AAAA smadja.dev {", "template IN ZZZZ smadja.dev {", 1),
+    "no loop breaker": re.sub(r"template ANY ANY smadja\.dev \{.*?\n\s*\}\n", "", core, count=1, flags=re.S),
+    "loop breaker without fallthrough": re.sub(r"(template ANY ANY smadja\.dev \{.*?rcode NOERROR)\n\s*fallthrough", r"\1", core, count=1, flags=re.S),
+    "loop breaker misses subtrees": core.replace('match "(^|[.])(', 'match "^(', 1),
+    "loop breaker limited to class IN": core.replace("template ANY ANY smadja.dev {", "template IN ANY smadja.dev {", 1),
     "forward to kube-dns": core.replace("forward . 10.0.20.1", "forward . 10.96.0.10"),
     "A points elsewhere": core.replace("300 IN A 10.0.20.192\"", "300 IN A 10.0.20.194\"", 1),
 }
