@@ -142,6 +142,9 @@ r2_host="$(yq eval '.. | select(has("s3Url")) | .s3Url' "$repo_root/k8s/infrastr
 [[ "$r2_host" == *.eu.r2.cloudflarestorage.com ]]
 assert_yq "$pilot_network_policy | [.spec.egress[]?.toFQDNs[]? | (.matchName, .matchPattern) | select(. != null) | select(test(\"r2\\.cloudflarestorage\"))] | join(\",\")" "$r2_host"
 assert_yq "$pilot_network_policy | [.spec.egress[] | select(.toFQDNs[]?.matchName == \"$r2_host\") | .toPorts[]?.ports[]? | (.port + \"/\" + .protocol)] | join(\",\")" '443/TCP'
+# PLT-765 : temoin de la copie, un seul hote Healthchecks, en 443 uniquement.
+assert_yq "$pilot_network_policy | [.spec.egress[]?.toFQDNs[]? | (.matchName, .matchPattern) | select(. != null) | select(test(\"hc-ping\"))] | join(\",\")" 'hc-ping.com'
+assert_yq "$pilot_network_policy | [.spec.egress[] | select(.toFQDNs[]?.matchName == \"hc-ping.com\") | .toPorts[]?.ports[]? | (.port + \"/\" + .protocol)] | join(\",\")" '443/TCP'
 
 assert_yq_file() {
   local expression=$1 file=$2 expected=$3 actual
