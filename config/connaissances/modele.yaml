@@ -1,32 +1,23 @@
-# PLT-813 : modèle de connaissances, lot 1 (données fictives).
-#
-# Trois intentions (regarder, apprendre, extraire) et cinq états de travail. Dans
-# Karakeep, une intention est une catégorie, un état est une liste. Les règles de
-# capture Miniflux -> Karakeep sont idempotentes : elles créent le signet s'il est
-# absent, ne marquent jamais lu et ne suppriment jamais un ajout humain. Ce fichier
-# ne porte que des noms : aucune valeur de secret, aucune URL réelle (.invalid).
+# PLT-813 : modèle de connaissances, lot 1 (données fictives) : trois intentions, cinq états de travail,
+# règles de capture idempotentes, que des noms (aucun secret, aucune URL réelle hors .invalid).
 version: 1
 
 intentions:
   - {id: regarder, label: Regarder}
   - {id: apprendre, label: Apprendre}
   - {id: extraire, label: Extraire}
-
 states:
   - {id: inbox, label: Inbox, rank: 0, list: inbox}
   - {id: a_lire, label: "À lire / regarder", rank: 1, list: a_lire}
   - {id: a_assimiler, label: "À assimiler", rank: 2, list: a_assimiler}
   - {id: assimile, label: Assimilé, rank: 3, list: assimile}
   - {id: references, label: Références, rank: 4, list: references}
-
 categories:
   - {name: regarder, intention: regarder}
   - {name: apprendre, intention: apprendre}
   - {name: extraire, intention: extraire}
 
-# Les trois règles partagent les mêmes invariants (clé d'idempotence, rejeu sans
-# effet, jamais de marquage lu, jamais d'import massif, jamais de suppression) :
-# le bloc &base les porte une fois, chaque règle les hérite.
+# Les trois règles partagent les mêmes invariants : le bloc &base les porte une fois.
 rules:
   - &base
     id: capture-regarder
@@ -63,7 +54,6 @@ egress:
     state: a_aligner
     refuse_cidr: [10.0.0.0/8, 100.64.0.0/10, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/4]
     reason: "La politique Cilium autorise toEntities: world et 10.0.0.0/8:443 : toutes les adresses restent ouvertes ; alignement au lot 2, apres verification runtime du scraping."
-
 capture_refusal:
   schemes_allowed: [https]
   userinfo_refused: true

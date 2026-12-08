@@ -1,4 +1,4 @@
-# PLT-813 : filtres de collecte Miniflux (RSS, YouTube, GitHub) déterministes (champ + motif). Données fictives (.invalid).
+# PLT-813 : filtres de collecte Miniflux (RSS, YouTube, GitHub) déterministes, données fictives (.invalid).
 version: 1
 sources:
   - type: rss

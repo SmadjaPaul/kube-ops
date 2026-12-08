@@ -1,7 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- PLT-813 : flux que le refus de capture doit bloquer (données fictives).
-     Un cas par motif de refus et, pour chaque plage et chaque hôte refusés par le
-     modèle, un cas : le contrat échoue si l'un manque. -->
+<!-- PLT-813 : flux que le refus de capture doit bloquer (données fictives) : un cas par motif de refus, par plage refusée et par hôte refusé. -->
 <opml version="1.0">
   <body>
     <outline type="rss" text="IP privée" xmlUrl="https://10.0.0.7/flux.xml"/>
