@@ -16,9 +16,12 @@ def inspect(path):
         return None
 
 
-def audit_links(folder):
+def audit_links(folder, exclude_root_names=()):
     root = folder.resolve()
     for current, directories, files in os.walk(folder, followlinks=False):
+        if pathlib.Path(current) == folder:
+            directories[:] = [name for name in directories if name not in exclude_root_names]
+            files = [name for name in files if name not in exclude_root_names]
         for name in directories + files:
             path = pathlib.Path(current) / name
             info = path.lstat()
@@ -43,6 +46,58 @@ def tree_bytes(folder):
     return total
 
 
+def tree_entries(folder, strict_special=False, exclude_root_names=()):
+    entries = {}
+    for current, directories, files in os.walk(folder, followlinks=False):
+        if pathlib.Path(current) == pathlib.Path(folder):
+            directories[:] = [name for name in directories if name not in exclude_root_names]
+            files = [name for name in files if name not in exclude_root_names]
+        for name in directories + files:
+            path = pathlib.Path(current) / name
+            info = path.lstat()
+            if stat.S_ISDIR(info.st_mode):
+                kind = "directory"
+            elif stat.S_ISREG(info.st_mode):
+                kind = "file"
+            elif stat.S_ISLNK(info.st_mode):
+                kind = "symlink"
+            elif strict_special:
+                raise SystemExit("refusing special file in Hermes migration stage")
+            else:
+                continue
+            entries[path.relative_to(folder).as_posix()] = (kind, path)
+    return entries
+
+
+def validate_stage_subset(source, stage):
+    source_entries = tree_entries(source, exclude_root_names={"hermes-home", ".hermes-home-migration"})
+    stage_entries = tree_entries(stage, strict_special=True)
+    completed_path = stage / marker
+    completed_info = inspect(completed_path)
+    if completed_info is not None and (
+            not stat.S_ISREG(completed_info.st_mode) or completed_path.read_text() != "v2\n"):
+        raise SystemExit("refusing unknown migration completion marker")
+    stage_entries.pop(stage_marker, None)
+    stage_entries.pop(marker, None)
+    for relative, (kind, staged_path) in stage_entries.items():
+        expected = source_entries.get(relative)
+        if expected is None or expected[0] != kind:
+            raise SystemExit("refusing Hermes migration stage data absent from source")
+        source_path = expected[1]
+        if kind == "symlink" and os.readlink(staged_path) != os.readlink(source_path):
+            raise SystemExit("refusing changed symlink in Hermes migration stage")
+        if kind == "file":
+            if staged_path.stat().st_size > source_path.stat().st_size:
+                raise SystemExit("refusing oversized file in Hermes migration stage")
+            with staged_path.open("rb") as staged, source_path.open("rb") as original:
+                while True:
+                    chunk = staged.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    if original.read(len(chunk)) != chunk:
+                        raise SystemExit("refusing changed file in Hermes migration stage")
+
+
 def ignore_special(folder, names):
     ignored = []
     for name in names:
@@ -52,8 +107,11 @@ def ignore_special(folder, names):
     return ignored
 
 
-def validate_sqlite(folder):
+def validate_sqlite(folder, exclude_root_names=()):
     for current, directories, files in os.walk(folder, followlinks=False):
+        if pathlib.Path(current) == folder:
+            directories[:] = [name for name in directories if name not in exclude_root_names]
+            files = [name for name in files if name not in exclude_root_names]
         for name in files:
             path = pathlib.Path(current) / name
             if path.is_symlink() or not path.is_file():
@@ -63,7 +121,10 @@ def validate_sqlite(folder):
                     continue
             connection = sqlite3.connect("file:" + str(path) + "?mode=ro", uri=True)
             try:
-                result = connection.execute("PRAGMA quick_check").fetchone()
+                try:
+                    result = connection.execute("PRAGMA quick_check").fetchone()
+                except sqlite3.DatabaseError as error:
+                    raise SystemExit("SQLite integrity check failed for migrated Hermes data") from error
                 if not result or result[0] != "ok":
                     raise SystemExit("SQLite integrity check failed for migrated Hermes data")
             finally:
@@ -107,6 +168,10 @@ def migrate():
             raise SystemExit("refusing existing Hermes home without migration marker")
 
     stage_info = inspect(stage)
+    if inspect(source / marker) is not None or inspect(source / stage_marker) is not None:
+        raise SystemExit("refusing Hermes source data using reserved migration marker path")
+    audit_links(source, exclude_root_names={"hermes-home", ".hermes-home-migration"})
+    validate_sqlite(source, exclude_root_names={"hermes-home", ".hermes-home-migration"})
     if stage_info is not None:
         if (not stat.S_ISDIR(stage_info.st_mode) or stat.S_ISLNK(stage_info.st_mode)
                 or stage_info.st_uid != os.geteuid()):
@@ -116,9 +181,9 @@ def migrate():
         if (progress_info is None or not stat.S_ISREG(progress_info.st_mode)
                 or progress_path.read_text() != stage_marker_content):
             raise SystemExit("refusing unmarked Hermes migration stage")
+        validate_stage_subset(source, stage)
         shutil.rmtree(stage)
 
-    audit_links(source)
     required_space = tree_bytes(source)
     minimum_free = required_space + max(required_space // 10, 16 * 1024 * 1024)
     if shutil.disk_usage(source).free < minimum_free:

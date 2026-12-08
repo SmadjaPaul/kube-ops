@@ -175,6 +175,10 @@ class TenantContractTest(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         mod.load_registry()
 
+    def test_renderer_rejects_unvalidated_registry_rows(self):
+        with self.assertRaises(ValueError):
+            mod.rendered([{"id": "t-a1234", "dailyTokenBudget": 5000000, "email": "private"}])
+
     def test_tenant_secret_names_are_distinct(self):
         rows = [{"id": "t-6e91c2a8", "dailyTokenBudget": 5000000},
                 {"id": "t-b1234", "dailyTokenBudget": 5000000}]
@@ -237,6 +241,48 @@ class HomeMigrationTest(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("unmarked Hermes migration stage", result.stderr)
             self.assertEqual(sentinel.read_text(), "preserve")
+
+    def test_migration_refuses_marked_stage_with_data_not_from_source(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            target = root / "hermes-home"
+            target.mkdir()
+            (root / "config.yaml").write_text("source config\n")
+            stage = root / ".hermes-home-migration"
+            stage.mkdir(mode=0o700)
+            (stage / ".hermes-home-migration-in-progress").write_text("v1\n")
+            sentinel = stage / "unexpected-user-data"
+            sentinel.write_text("preserve")
+            result = self.run_migration(root)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("absent from source", result.stderr)
+            self.assertEqual(sentinel.read_text(), "preserve")
+
+    def test_migration_preserves_marked_stage_when_source_sqlite_is_invalid(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "hermes-home").mkdir()
+            (root / "state.db").write_bytes(b"SQLite format 3\x00broken")
+            stage = root / ".hermes-home-migration"
+            stage.mkdir(mode=0o700)
+            (stage / ".hermes-home-migration-in-progress").write_text("v1\n")
+            sentinel = stage / "state.db"
+            sentinel.write_bytes(b"SQLite format 3\x00partial")
+            result = self.run_migration(root)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("SQLite integrity check failed", result.stderr)
+            self.assertEqual(sentinel.read_bytes(), b"SQLite format 3\x00partial")
+
+    def test_migration_refuses_to_overwrite_reserved_source_marker_data(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "hermes-home").mkdir()
+            marker_data = root / ".hermes-home-migration-complete"
+            marker_data.write_text("user data\n")
+            result = self.run_migration(root)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("reserved migration marker", result.stderr)
+            self.assertEqual(marker_data.read_text(), "user data\n")
 
     def test_invalid_destination_fails_before_deleting_valid_marked_stage(self):
         with tempfile.TemporaryDirectory() as tmp:

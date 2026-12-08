@@ -29,8 +29,7 @@ def validate_budget(value):
     return value
 
 
-def load_registry():
-    rows = json.loads(REGISTRY.read_text())
+def validate_registry(rows):
     if not isinstance(rows, list) or len(rows) > MAX_TENANTS:
         raise ValueError("Tenant list must contain 0 to 30 entries")
     seen = set()
@@ -49,7 +48,12 @@ def load_registry():
     return rows
 
 
+def load_registry():
+    return validate_registry(json.loads(REGISTRY.read_text()))
+
+
 def rendered(rows):
+    rows = validate_registry(rows)
     document = json.loads(TEMPLATE.read_text())
     values = document["spec"]["template"]["spec"]["source"]["helm"]["valuesObject"]
     resources = values["extraResources"]
