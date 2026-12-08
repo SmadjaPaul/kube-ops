@@ -93,7 +93,7 @@ Décision en vigueur : D5 (D-2026-12-04-01), « La Suite E2E isolé avant produc
 
 « J'active La Suite en production : un agent merge homelab-infra#936 (CORS Drive), fait merger kube-ops#2540 (Application Argo), arrête la recette E2E sans rien supprimer, et synchronise les applications une par une. » Cet accord couvre deux limites : sauvegardes chez le même fournisseur (R2) que la source, sans Bucket Lock (La Suite peut supprimer ses propres sauvegardes, pas celles des autres) ; broker Celery sans persistance.
 
-Geste qui exige ses mains, avant l'étape 4 : copier sur papier `RESTIC_LASUITE_PASSWORD` depuis Doppler `cluster/prd` (aucun agent ne le lit).
+Geste qui exige ses mains : copier sur papier `RESTIC_LASUITE_PASSWORD` depuis Doppler `cluster/prd` (aucun agent ne le lit). Il ne bloque pas la mise en service : les deux CronJobs restic sont livrés suspendus. Il bloque l'usage avec de vraies données, car les médias n'ont pas de sauvegarde avant leur reprise par PR.
 
 ### Capacité (mesure du 08/12/2026, 14:05 UTC)
 
@@ -118,7 +118,7 @@ Les Jobs d'installation et de sauvegarde s'ajoutent le temps de leur exécution.
 | 2 | Mesurer le nœud ; arrêter la recette sans rien supprimer (CronJobs et trois `ScheduledBackup` suspendus, Deployments à 0, trois clusters CNPG `cnpg.io/hibernation=on`) | agent | `*-e2e.smadja.dev` indisponibles | `hibernation=off`, puis synchro de `lasuite-e2e` |
 | 3 | Merger kube-ops#2540 | voie de merge kube-ops (mergeur ; chemin réservé : Paul) | aucun Pod (synchro manuelle) | PR qui retire l'Application |
 | 4 | Synchroniser `lasuite`, puis `personal-docs`, `personal-office`, `personal-drive` | agent | La Suite démarre ; `docs`, `drive`, `office.smadja.dev` doivent résoudre sur le LAN vers `10.0.20.192` | Deployments à 0, CronJobs et `ScheduledBackup` suspendus (`spec.suspend: true`), clusters CNPG hibernés |
-| 5 | Vérifier ExternalSecrets, CNPG sains, aucun refus Cilium ; une sauvegarde par base et un Job manuel `lasuite-media-restic-backup` | agent | écritures dans `homelab-backup-lasuite` | aucun |
+| 5 | Vérifier ExternalSecrets, CNPG sains, aucun refus Cilium ; une sauvegarde par base ; après la copie papier, reprendre les CronJobs restic par PR et lancer un Job `lasuite-media-restic-backup` | agent | écritures dans `homelab-backup-lasuite` | aucun |
 | 6 | Restaurer depuis les dépôts de production dans des cibles jetables ; parcours utilisateur (connexion, dépôt, édition Office, pièce jointe) | agent ; connexion par Paul | données de test seulement | aucun |
 
 Retour arrière général : arrêter `lasuite` comme à l'étape 4, relancer la recette, retirer l'Application par PR. Ne supprimer ni namespace, ni base, ni bucket.
@@ -127,7 +127,7 @@ La sauvegarde des médias limite la copie à 20 Gi, et l'offre gratuite R2 à 10
 
 ### Accès des agents aux documents (hors de cette activation)
 
-Natif et déclaré : API externe `/external_api/v1.0/` (jeton OIDC), non activée (`OIDC_RESOURCE_SERVER_ENABLED` absent). Une fois activée : lire la liste et les documents, créer un sous-document ; ajouter `create` et `formatted_content` à `EXTERNAL_API` permet de créer et de lire en Markdown. Aucune API ne modifie le contenu d'un document Docs existant ni ne remplace un fichier Drive. Identités, audience Authentik et connecteur MCP relèvent du chantier des agents (D-2026-12-07-08).
+Natif et déclaré : API externe `/external_api/v1.0/` (jeton OIDC), non activée (`OIDC_RESOURCE_SERVER_ENABLED` absent). Une fois activée : lire la liste et les documents, créer un sous-document ; ajouter `create` et `formatted_content` à `EXTERNAL_API` permet de créer et de lire en Markdown. Modifier un document Docs existant passe par le serveur collaboratif (`PATCH /collaboration/ydoc/v1/docs/<id>`, mise à jour Yjs), qui n'accepte que le cookie de session `docs_sessionid` (12 h) ou le jeton interne de Django : un jeton OIDC délégué est refusé (code lu à v6.0.4). Un agent ne peut donc pas le faire sans identifiant Docs. Dans Drive (v0.25.3), l'API externe ne remplace pas un fichier, et WOPI PutFile exige la preuve signée par Collabora. L'espace éditable par les agents reste SilverBullet. Identités, audience Authentik et connecteur MCP relèvent du chantier des agents (D-2026-12-07-08).
 
 ## Nettoyage borné
 
