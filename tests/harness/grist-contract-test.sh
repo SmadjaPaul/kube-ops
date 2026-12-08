@@ -111,7 +111,7 @@ for name, t in tables.items():
 check(not re.search(r"^\s*rows:", model_raw, re.M), "reason=rows_present")
 d = " ".join(model.get("deferred", []))
 check("PRD-165" in d, "reason=prd165_not_deferred")
-check("AdventureLog" in d, "reason=adventurlog_not_deferred")
+check("PLT-826" in d, "reason=experiences_not_deferred")
 if problems:
     for p in sorted(set(problems)): print(f"GRIST_CONTRACT=FAIL {p}", file=sys.stderr)
     sys.exit(1)
