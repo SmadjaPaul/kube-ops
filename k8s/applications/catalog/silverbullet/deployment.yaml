@@ -38,6 +38,9 @@ spec:
                 /silverbullet setup /data --admin "admin:$ADMIN_PASSWORD" --space knowledge --at / --space-folder /data/spaces/knowledge
               fi
               sed -i 's/"runtimeApi": *true/"runtimeApi": false/; s/"mcp": *false/"mcp": true/' /data/server.json
+              # Échec fermé : si un format de server.json change, le pod ne démarre pas.
+              grep -q '"runtimeApi": *false' /data/server.json
+              grep -q '"mcp": *true' /data/server.json
               grep -q '"folder": *"spaces/knowledge"' /data/spaces.json
           env:
             - { name: HOME, value: /tmp }

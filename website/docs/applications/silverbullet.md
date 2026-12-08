@@ -20,6 +20,21 @@ Agents write notes, so nothing in a note can run in a reader's browser.
 
 Don't create a second space in the Dashboard: it would not have the read-only mount.
 
+## Network
+
+The pod reaches DNS and the internal Gateway (OIDC) only. `egressDeny` closes the Kubernetes API and the private `10/8`
+range,
+which the cluster-wide policy would add. DNS stays open to any name.
+
+## Upgrade
+
+`tests/harness/silverbullet-contract-test.sh` fails on a new SilverBullet version. Before you change the qualified
+version in the test, prove on an isolated instance with the new version and fictitious notes:
+
+1. A page with a `${...}` expression and a `space-lua` block runs nothing in the browser.
+2. `/.config` returns the three `disable*` settings.
+3. `server.json` still has `runtimeApi` and `mcp` (the pod doesn't start otherwise).
+
 ## First setup (owner, once)
 
 1. Read the generated admin password, from homelab-infra:
