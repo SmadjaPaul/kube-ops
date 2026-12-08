@@ -56,7 +56,7 @@ spec:
                   test "$(git rev-parse HEAD)" = "$GATE_COMMIT"
               env:
                 - {name: HOME, value: /tmp}
-                - {name: GATE_COMMIT, value: "46f5ac653f9e655716bdea8c366256bddc158633"}
+                - {name: GATE_COMMIT, value: "b7f949cc67215e70bc1c474dbb03ba1f9b9cf3c9"}
               securityContext: &csc
                 allowPrivilegeEscalation: false
                 readOnlyRootFilesystem: true
@@ -76,6 +76,9 @@ spec:
                 - {name: HOME, value: /tmp}
                 - {name: FACTORY_REVIEW_PUBLISH, value: enabled}
                 - {name: FACTORY_REVIEW_REPO, value: SmadjaPaul/kube-ops}
+                # Révision du relecteur : début du digest de l'image, puis .N si la consigne ou le contexte changent
+                # (GATE_COMMIT) sans nouvelle image. Un changement relit une fois chaque refus ouvert.
+                - {name: FACTORY_REVIEW_REVISION, value: "dc856cc82c08"}
                 - {name: AGENTGATEWAY_URL, value: "http://agentgateway.agentgateway.svc.cluster.local:4000"}
                 - name: AGENTGATEWAY_API_KEY
                   valueFrom: {secretKeyRef: {name: factory-review-gate-llm, key: FACTORY_REVIEW_AGENTGATEWAY_KEY}}
