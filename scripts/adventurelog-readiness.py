@@ -1,20 +1,20 @@
 #!/usr/bin/env python3
 """Qualification AdventureLog du parcours Personal Experiences (PLT-826).
 
-Porte hors ligne : ni cluster, ni secret, ni Doppler, ni ecriture dans le depot. Elle
-verifie le contrat qualifie (version, licence, image epinglee, OIDC, ACL, export/restore,
-Immich) puis les portes d'admission : la base PostgreSQL partagee doit fournir l'extension
-PostGIS, exigee par AdventureLog, et tant qu'elle ne la fournit pas AdventureLog ne doit
-pas apparaitre dans l'arbre deploye.
+Porte hors ligne : ni cluster, ni secret, ni Doppler, ni ecriture dans le depot. Elle verifie
+le contrat qualifie (version, licence, image epinglee, OIDC, ACL, export/restore, Immich) puis
+les portes d'admission : la base PostgreSQL partagee doit declarer l'extension PostGIS (structure
+CNPG `spec.postgresql.extensions`) ; tant qu'elle ne la fournit pas, AdventureLog ne doit pas
+apparaitre dans l'arbre declare.
 
-Usage : python3 -I scripts/adventurelog-readiness.py [--root RACINE]
-Sortie : `FACT <id> PASS|FAIL`, `GATE <id> PASS|FAIL|NO_GO`, puis `ADVENTURELOG_ADMISSION=
-GO|NO_GO reason=...`. Code 1 si un point qualifie ou une porte echoue ; NO_GO est une
-decision, pas une erreur. Preuve STATIC : aucun etat de cluster lu, aucun secret demande.
+Usage : python3 -I scripts/adventurelog-readiness.py [--root RACINE] ; sortie `FACT <id> PASS|FAIL`,
+`GATE <id> PASS|FAIL|NO_GO`, `ADVENTURELOG_ADMISSION=GO|NO_GO reason=...` ; code 1 si un point
+qualifie ou une porte echoue. Preuve STATIC : aucun etat de cluster lu, aucun secret demande.
 """
 import glob
 import os
 import re
+import subprocess
 import sys
 
 # Contrat qualifie le 2026-12-08 sur AdventureLog v0.14.0 "Abisko".
@@ -46,6 +46,9 @@ CONTRACT = {
 KNOWN_LICENSES = ("GPL-3.0", "AGPL-3.0", "Apache-2.0", "MIT", "BSD-3-Clause")
 SHARED_CLUSTER = "k8s/infrastructure/database/pg-shared-homelab/cluster.yaml"
 APPS_DIR = "k8s/applications"
+# Descripteurs contractuels d'une application (docs/operations/argo-app-descriptor.md) :
+# `argocd-app.yaml` (homelab) ou `argocd-app.<cluster>.yaml` (l'autre cluster).
+DESCRIPTOR = re.compile(r"^argocd-app(\.[a-z0-9-]+)?\.yaml$")
 AGENDA_APP = "rustical-pilot"
 JOURNEY_APPS = ("karakeep", "miniflux", "immich")
 # Sources hors perimetre (PLT-826) : API Engagement, FFRandonnee, RSS-Bridge.
@@ -61,6 +64,15 @@ def read(path):
         return ""
 
 
+def yq_values(expr, path):
+    """Valeurs YAML lues par yq : la structure, jamais une mention textuelle."""
+    try:
+        proc = subprocess.run(["yq", "eval", "-r", expr, path], capture_output=True, text=True)
+    except OSError:
+        raise SystemExit("yq est requis pour lire les manifestes du contrat")
+    return [] if proc.returncode else [l.strip() for l in proc.stdout.splitlines() if l.strip() and l.strip() != "null"]
+
+
 def tree_text(directory):
     """Concatene les fichiers lisibles d'un dossier (descripteur, manifests, README)."""
     paths = [p for p in glob.glob(os.path.join(directory, "**", "*"), recursive=True) if os.path.isfile(p)]
@@ -68,19 +80,19 @@ def tree_text(directory):
 
 
 def deployed_apps(root):
-    """Nom d'application -> texte de son dossier declare."""
+    """Nom d'application -> texte de son dossier declare (descripteur contractuel)."""
     apps = {}
-    for path in sorted(glob.glob(os.path.join(root, APPS_DIR, "*", "*", "argocd-app.yaml"))):
-        match = re.search(r"^name:\s*(\S+)\s*$", read(path), re.M)
-        if match:
-            apps[match.group(1)] = tree_text(os.path.dirname(path))
+    for path in sorted(glob.glob(os.path.join(root, APPS_DIR, "*", "*", "argocd-app*.yaml"))):
+        folder = os.path.dirname(path)
+        if DESCRIPTOR.match(os.path.basename(path)):
+            apps[os.path.basename(folder)] = tree_text(folder)
     return apps
 
 
-def declared_postgis(text):
-    """Vrai si le manifeste declare l'extension PostGIS hors commentaire."""
-    lines = [l.strip() for l in text.splitlines() if l.strip() and not l.strip().startswith("#")]
-    return any(re.search(r"\bpostgis\b", line) for line in lines)
+def declared_postgis(root):
+    """Vrai si le cluster partage declare PostGIS (champ structure CNPG)."""
+    extensions = yq_values(".spec.postgresql.extensions[]", os.path.join(root, SHARED_CLUSTER))
+    return any(ext.lower() == "postgis" for ext in extensions)
 
 
 def facts(contract):
@@ -107,9 +119,9 @@ def facts(contract):
 def gates(root):
     """Portes d'admission : (id, verdict, detail)."""
     out = []
-    text = read(os.path.join(root, SHARED_CLUSTER))
-    match = re.search(r"imageName:\s*(\S+)", text)
-    image, postgis = (match.group(1) if match else "?"), declared_postgis(text)
+    cluster = os.path.join(root, SHARED_CLUSTER)
+    image = (yq_values(".spec.imageName", cluster) or ["?"])[0]
+    postgis = declared_postgis(root)
     out.append(("base_postgis", "PASS" if postgis else "NO_GO",
                 ("postgis declaree dans " if postgis else "postgis absente de ") + SHARED_CLUSTER + " (" + image + ")"))
     apps = deployed_apps(root)
@@ -141,9 +153,7 @@ def main(argv=None):
     for name, verdict, detail in results:
         print("GATE %s %s %s" % (name, verdict, detail))
         failed = failed or verdict == "FAIL"
-    reasons = []
-    if dict((n, v) for n, v, _ in results)["base_postgis"] != "PASS":
-        reasons.append("base_partagee_sans_postgis")
+    reasons = [] if dict((n, v) for n, v, _ in results)["base_postgis"] == "PASS" else ["base_partagee_sans_postgis"]
     if "adventurelog" not in deployed_apps(root):
         reasons.append("application_non_declaree")
     print("ADVENTURELOG_ADMISSION=%s reason=%s" % ("GO" if not reasons else "NO_GO", ",".join(reasons) or "portes_ouvertes"))

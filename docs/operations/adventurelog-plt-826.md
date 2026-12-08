@@ -1,14 +1,12 @@
 # PLT-826 — Personal Experiences : AdventureLog, Immich et l'agenda
 
 **Conclusion : AdventureLog v0.14.0 est qualifié et n'est pas déclaré.** Neuf points sur dix passent (version,
-licence, image, API, OIDC, ACL, export/restauration, Immich, coût CPU/RAM). Le dixième échoue : AdventureLog exige
-l'extension PostgreSQL **PostGIS**, que la base partagée `pg-shared-homelab` ne fournit pas et que les images CNPG
-ne publient pas. L'application n'est donc pas déclarée ; le parcours s'appuie sur RustiCal (agenda), Miniflux et
-Karakeep (découverte), Immich (souvenirs), sans double synchronisation.
+licence, image, API, OIDC, ACL, export/restauration, Immich, coût CPU/RAM) ; le dixième échoue : AdventureLog exige
+l'extension PostgreSQL **PostGIS**, absente de la base partagée `pg-shared-homelab` et des images CNPG. L'application
+n'est donc pas déclarée ; le parcours s'appuie sur RustiCal, Miniflux, Karakeep et Immich, sans double synchronisation.
 
 Niveau de preuve : **STATIC**. Le contrat a été revu à la source (tag `v0.14.0` et documentation amont) et l'arbre
-déclaré par Git est contrôlé par `scripts/adventurelog-readiness.py`. Aucun état de cluster n'a été lu, aucun secret
-n'a été demandé, aucun compte n'a été créé ; la recette réelle reste à faire par un humain.
+déclaré par Git est contrôlé par `scripts/adventurelog-readiness.py` ; aucun état de cluster lu, aucun secret demandé.
 
 ## Qualification (sources : tag `v0.14.0` et documentation amont)
 
@@ -35,10 +33,14 @@ n'a été demandé, aucun compte n'a été créé ; la recette réelle reste à 
   `18.4-standard-trixie-postgis`, `17.7-standard-bookworm-postgis` et `postgis`, et la documentation CNPG ne
   mentionne pas PostGIS.
 
+La porte `base_postgis` lit la structure du manifeste (`spec.postgresql.extensions`, avec `yq`) : une mention
+textuelle de PostGIS ne l'ouvre pas. La porte `deployed_tree` suit le contrat des descripteurs : les deux formes
+(`argocd-app.yaml` et `argocd-app.<cluster>.yaml`) déclarent une application.
+
 Options, dont la décision revient à Paul :
 
 1. **Image PostgreSQL avec PostGIS pour CNPG** : à construire et publier ailleurs (ce dépôt ne construit pas
-   d'images), puis à basculer sur `pg-shared-homelab`. L'image est partagée par toutes les bases (Miniflux, Optio,
+   d'images), puis à basculer sur `pg-shared-homelab` ; l'image est partagée par toutes les bases (Miniflux, Optio,
    …) : redémarrage de l'instance et reprise à prouver.
 2. **Instance PostGIS dédiée dans le namespace de l'app** : contredit D-2026-11-13-02 (une base = une `Database`
    de `pg-shared`), perd l'archivage WAL et le drill de restauration CNPG, stockage en tier bulk
@@ -62,10 +64,10 @@ Aucun manifeste de `k8s/` ne cite une source hors périmètre ; la porte `agenda
 
 Si la porte base s'ouvre, Git déclare le Deployment (image épinglée par digest), le Service, l'HTTPRoute
 `adventurelog.smadja.dev` sur `Gateway/internal`, la CiliumNetworkPolicy par défaut deny, le compte `adventurelog`
-dans `pg-shared`, le schedule Velero du volume média et les ExternalSecrets (rôle base, secret OIDC, clé Django) ;
-le contrat qualifié est écrit dans `scripts/adventurelog-readiness.py`. En revanche Git ne peut pas déclarer
-l'application sociale OIDC, la clé d'API Immich en lecture seule (gestes du propriétaire), le premier compte
-administrateur, ni une restauration prouvée : à prouver par un drill `pg_dump` plus archive du volume média.
+dans `pg-shared`, le schedule Velero du volume média et les ExternalSecrets (rôle base, secret OIDC, clé Django).
+En revanche Git ne peut pas déclarer l'application sociale OIDC, la clé d'API Immich en lecture seule (gestes du
+propriétaire), le premier compte administrateur, ni une restauration prouvée : à prouver par un drill `pg_dump`
+plus archive du volume média.
 
 ## Recette fictive
 
@@ -73,9 +75,8 @@ administrateur, ni une restauration prouvée : à prouver par un drill `pg_dump`
 souvenir) en données fictives : il s'importe dans RustiCal par CalDAV pour rejouer l'étape « événement d'agenda »
 sans toucher aux données réelles ; le contrat refuse dans cette fixture toute adresse, tout organisateur, toute
 localisation et toutes coordonnées GPS. Parcours réel, supervisé par le propriétaire : une idée est retenue dans
-Miniflux ou Karakeep, la proposition est adaptée aux préférences et à l'agenda, la validation crée l'événement
-RustiCal, l'expérience et les références photos Immich s'y rattachent, les agrégats alimentent `experience_summary`
-(PLT-823, hors de ce lot).
+Miniflux ou Karakeep, la proposition est adaptée à l'agenda, la validation crée l'événement RustiCal, l'expérience
+et les références photos Immich s'y rattachent, les agrégats alimentent `experience_summary` (PLT-823, hors de ce lot).
 
 ## Vérifier
 
