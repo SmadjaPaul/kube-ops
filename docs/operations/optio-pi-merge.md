@@ -208,6 +208,15 @@ Canal de confiance : `scripts/optio/factory-review-gate.mjs`, CronJob `factory-r
 `factory-review-control` (actif, toutes les 5 minutes, dépôt kube-ops seul). Il relit les têtes sans check de l'App, puis publie. Sans verdict, il ne
 publie rien : le check absent bloque et le passage suivant réessaie, trois essais par tête et par fenêtre de
 6 heures (marque `factory-review-attempt`) ; une panne de modèle ou de budget ne demande donc aucun commit.
+Aucun jeton de modèle avant la CI : la porte lit les règles effectives de `main` (`rules/branches/main`, sans
+permission de plus) et ne relit une tête que si chaque check requis, hors `factory-review*`, y est terminé et vert
+(`success`, `neutral`, `skipped`). Sinon elle n'écrit rien sur GitHub, ne consomme ni essai ni place, et note la cause
+dans ses logs : `checks_failed`, `checks_pending`, `checks_missing` ou `checks_unreadable` (aucune revue si illisible).
+Un workflow hors des règles n'est jamais attendu : pour qu'un check conditionne la revue, l'ajouter aux règles, et
+seulement s'il démarre sur toute PR. Une PR factory sur un chemin réservé n'est relue qu'après `pr-scope-check`
+vert (approbation de Paul, puis relance du check).
+Un refus porte ses constats dans `output.text` du check (dix au plus, 6 000 caractères) : texte de modèle **non
+vérifié**, neutralisé et caviardé (`findingsText`) ; jamais le résumé du modèle, sa réponse brute ni stderr.
 `failure` vient d'un verdict autre qu'`approve`, d'un binaire ou d'une lecture GitHub en panne pendant la publication.
 Elle se corrige par un commit, ou se relit sur le même SHA dans deux cas : le relecteur a changé
 (`FACTORY_REVIEW_REVISION`, posée par une PR mergée), ou un faux positif est établi et déclaré par une PR qui ajoute
