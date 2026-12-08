@@ -37,6 +37,10 @@ Don't create a second space in the Dashboard: it would not have the read-only mo
 
 SilverBullet access doesn't need any Authentik administration role.
 
+**Prerequisite:** a decision in the homelab-infra journal that names the person, merged by the owner.
+`D-2026-12-08-07` requires one for each added person; `D-2026-12-08-09` (homelab-infra pull request 951) covers Maureen
+only. A member of `knowledge` reads the whole space, notes written by agents included, and a `write` member can change it.
+
 1. In Authentik, add the person to the group `silverbullet-users`.
 2. In the SilverBullet Dashboard, **Users**: add the SSO account (same email), not an administrator.
 3. Make the account a `write` or `read` member of `knowledge`.
