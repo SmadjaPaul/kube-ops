@@ -1,6 +1,6 @@
 import { test, expect, BrowserContext } from '@playwright/test';
-import { createHash, sign } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { createHash, createPrivateKey, KeyObject, sign } from 'node:crypto';
+import { readFileSync, statSync } from 'node:fs';
 import {
   URLs,
   attachClassification,
@@ -23,6 +23,17 @@ import {
 
 const drive = URLs.drive;
 const office = URLs.office;
+const keyFile = process.env.WOPI_PROOF_KEY_FILE ?? '';
+const noKey = 'Proof key of the disposable target not provided (WOPI_PROOF_KEY_FILE)';
+
+// The proof key signs as the editor: owner-only file, disposable target only.
+function proofKey(): KeyObject {
+  expect(new URL(drive).hostname, 'WOPI_PROOF_KEY_TARGET').toMatch(/^[a-z0-9-]+-e2e\./);
+  expect(statSync(keyFile).mode & 0o077, 'WOPI_PROOF_KEY_MODE').toBe(0);
+  const key = createPrivateKey(readFileSync(keyFile));
+  expect(key.asymmetricKeyType, 'WOPI_PROOF_KEY_TYPE').toBe('rsa');
+  return key;
+}
 
 type Credentials = { username: string; password: string };
 
@@ -54,6 +65,8 @@ async function download(context: BrowserContext, itemId: string) {
   expect(item.status(), 'WOPI_MEDIA_ITEM_READ').toBe(200);
   const { url } = await item.json();
   expect(url, 'WOPI_MEDIA_URL').toContain('/media/');
+  // The session cookies must never leave the target.
+  expect(new URL(url).origin, 'WOPI_MEDIA_ORIGIN').toBe(new URL(drive).origin);
   const got = await context.request.get(url);
   expect(got.status(), 'WOPI_MEDIA_GET').toBe(200);
   return got.body();
@@ -61,7 +74,7 @@ async function download(context: BrowserContext, itemId: string) {
 
 // Proof headers of a WOPI request, built the way Drive checks them: length
 // prefixed token, upper-cased URL and .NET ticks, signed RSA-SHA256.
-function proofHeaders(key: Buffer, token: string, url: string) {
+function proofHeaders(key: KeyObject, token: string, url: string) {
   const ticks = Buffer.alloc(8);
   ticks.writeBigUInt64BE(BigInt(Date.now()) * 10_000n + 621_355_968_000_000_000n);
   const fields = [Buffer.from(token), Buffer.from(url.toUpperCase()), ticks];
@@ -183,9 +196,8 @@ test.describe('La Suite WOPI Collabora', () => {
   });
 
   test('WOPI_EDIT a signed editor locks, saves and reads back', async ({ context }) => {
-    const keyFile = process.env.WOPI_PROOF_KEY_FILE ?? '';
-    test.skip(!keyFile, 'Proof key of the disposable target not provided (WOPI_PROOF_KEY_FILE)');
-    const key = readFileSync(keyFile);
+    test.skip(!keyFile, noKey);
+    const key = proofKey();
 
     await login(context, qaCredentials());
     const probe = await uploadProbe(context);
@@ -266,9 +278,10 @@ test.describe('La Suite WOPI Collabora', () => {
     }
   });
 
+  const restoredId = process.env.WOPI_TEST_RESTORE_ITEM_ID ?? '';
+  const restoredSha = process.env.WOPI_TEST_RESTORE_SHA256 ?? '';
+
   test('WOPI_RESTORE the restored document keeps its checksum', async ({ context }) => {
-    const restoredId = process.env.WOPI_TEST_RESTORE_ITEM_ID ?? '';
-    const restoredSha = process.env.WOPI_TEST_RESTORE_SHA256 ?? '';
     test.skip(
       !restoredId || !restoredSha,
       'Restored document not provided (WOPI_TEST_RESTORE_ITEM_ID, WOPI_TEST_RESTORE_SHA256)',
@@ -280,5 +293,20 @@ test.describe('La Suite WOPI Collabora', () => {
     const body = await download(context, restoredId);
     const digest = createHash('sha256').update(body).digest('hex');
     expect(digest, 'WOPI_RESTORE_SHA256').toBe(restoredSha);
+  });
+
+  test('WOPI_RESTORE_HOST_API a signed editor reads the restored document', async ({ context }) => {
+    test.skip(!restoredId || !restoredSha || !keyFile, noKey);
+    const key = proofKey();
+
+    await login(context, qaCredentials());
+    const token = await wopiToken(context, restoredId);
+    const contents = `${drive}/api/v1.0/wopi/files/${restoredId}/contents`;
+    const got = await context.request.get(contents, {
+      headers: proofHeaders(key, token, contents),
+    });
+    expect(got.status(), 'WOPI_RESTORE_GET_FILE').toBe(200);
+    const digest = createHash('sha256').update(await got.body()).digest('hex');
+    expect(digest, 'WOPI_RESTORE_HOST_API_SHA256').toBe(restoredSha);
   });
 });
