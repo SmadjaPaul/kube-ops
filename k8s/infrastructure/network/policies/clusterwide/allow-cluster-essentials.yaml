@@ -22,6 +22,12 @@ spec:
         operator: NotIn
         values:
           - "true"
+      # PLT-775: Hermes personal tenants use their own complete Cilium egress allowlist; they
+      # must not inherit the audit baseline LAN or Kubernetes API allowance.
+      - key: k8s:io.cilium.k8s.namespace.labels.smadja.dev/hermes-personal
+        operator: NotIn
+        values:
+          - "true"
       # PLT-339 (MANDAT 30): Optio agent pods run untrusted code with a model token. They must reach
       # neither the LAN (10.0.0.0/8), nor the Kubernetes API, nor the internal Gateway: namespace optio
       # carries its own policies (k8s/applications/platform/optio/networkpolicy.yaml), API pods

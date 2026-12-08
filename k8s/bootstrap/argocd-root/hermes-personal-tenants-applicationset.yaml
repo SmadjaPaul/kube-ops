@@ -25,7 +25,7 @@
               "dailyTokenBudget": 5000000,
               "agentgatewaySecretName": "llm-hermes-t-6e91c2a8",
               "agentgatewaySecretProperty": "HERMES_PERSONAL_T6E91C2A8_AGENTGATEWAY_KEY",
-              "managedConfigChecksum": "3c2692b2859ef5b309a35d4baa885ec5cdce1998b8147c6218a831c03f683a78"
+              "managedConfigChecksum": "fbe34a270ebb787d915268ca654f152177d52edd2e917dbf555f2d59e7c3610a"
             }
           ]
         }
@@ -174,6 +174,10 @@
                 {
                   "name": "HERMES_MANAGED_DIR",
                   "value": "/etc/hermes"
+                },
+                {
+                  "name": "SEARXNG_URL",
+                  "value": "http://keda-add-ons-http-interceptor-proxy.keda.svc.cluster.local:8080"
                 }
               ],
               "extraVolumes": [
@@ -308,7 +312,7 @@
                     }
                   },
                   "data": {
-                    "config.yaml": "model:\n  default: personal/default\n  context_length: 1000000\n  provider: custom\n  base_url: http://agentgateway.agentgateway.svc.cluster.local:4000/v1\n  key_env: OPENAI_API_KEY\n  api_mode: chat_completions\nfallback_providers: []\nagent:\n  max_turns: 45\n  disabled_toolsets:\n  - terminal\n  - code_execution\n  - browser\nterminal:\n  backend: local\n  home_mode: profile\nsecurity:\n  redact_secrets: true\n  tirith_enabled: true\n  tirith_fail_open: false\ndashboard:\n  oauth:\n    provider: self-hosted\n    self_hosted:\n      issuer: https://auth.smadja.dev/application/o/hermes-{{ .id }}/\n      client_id: hermes-{{ .id }}\n      scopes: openid profile email\n  public_url: https://hermes-{{ .id }}.smadja.dev\n  trusted_proxies:\n  - 10.244.0.34/32\nwebapp:\n  enabled: true\n  host: 0.0.0.0\n  port: 9119\n  public_url: https://hermes-{{ .id }}.smadja.dev\n"
+                    "config.yaml": "model:\n  default: personal/default\n  context_length: 1000000\n  provider: custom\n  base_url: http://agentgateway.agentgateway.svc.cluster.local:4000/v1\n  key_env: OPENAI_API_KEY\n  api_mode: chat_completions\nfallback_providers: []\nagent:\n  max_turns: 45\n  disabled_toolsets:\n  - terminal\n  - code_execution\n  - browser\nterminal:\n  backend: local\n  home_mode: profile\nsecurity:\n  redact_secrets: true\n  tirith_enabled: true\n  tirith_fail_open: false\ndashboard:\n  oauth:\n    provider: self-hosted\n    self_hosted:\n      issuer: https://auth.smadja.dev/application/o/hermes-{{ .id }}/\n      client_id: hermes-{{ .id }}\n      scopes: openid profile email\n  public_url: https://hermes-{{ .id }}.smadja.dev\n  trusted_proxies:\n  - 10.244.0.34/32\nwebapp:\n  enabled: true\n  host: 0.0.0.0\n  port: 9119\n  public_url: https://hermes-{{ .id }}.smadja.dev\n\nweb:\n  backend: searxng\n  keyless_fallback: false\n  keyless_rescue: false\n"
                   }
                 },
                 {
@@ -391,7 +395,14 @@
                                 "port": "53",
                                 "protocol": "TCP"
                               }
-                            ]
+                            ],
+                            "rules": {
+                              "dns": [
+                                {
+                                  "matchPattern": "*"
+                                }
+                              ]
+                            }
                           }
                         ]
                       },
@@ -469,6 +480,54 @@
                             ]
                           }
                         ]
+                      },
+                      {
+                        "toEndpoints": [
+                          {
+                            "matchLabels": {
+                              "k8s:io.kubernetes.pod.namespace": "mcp-gateway",
+                              "app": "mcp-gateway"
+                            }
+                          }
+                        ],
+                        "toPorts": [
+                          {
+                            "ports": [
+                              {
+                                "port": "3000",
+                                "protocol": "TCP"
+                              }
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "toEndpoints": [
+                          {
+                            "matchLabels": {
+                              "k8s:io.kubernetes.pod.namespace": "keda",
+                              "app.kubernetes.io/name": "http-add-on",
+                              "app.kubernetes.io/component": "interceptor"
+                            }
+                          }
+                        ],
+                        "toPorts": [
+                          {
+                            "ports": [
+                              {
+                                "port": "8080",
+                                "protocol": "TCP"
+                              }
+                            ],
+                            "rules": {
+                              "http": [
+                                {
+                                  "host": "^keda-add-ons-http-interceptor-proxy\\.keda\\.svc\\.cluster\\.local$"
+                                }
+                              ]
+                            }
+                          }
+                        ]
                       }
                     ]
                   }
@@ -531,7 +590,8 @@
               "pod-security.kubernetes.io/enforce": "restricted",
               "pod-security.kubernetes.io/audit": "restricted",
               "pod-security.kubernetes.io/warn": "restricted",
-              "app.kubernetes.io/part-of": "personal-platform"
+              "app.kubernetes.io/part-of": "personal-platform",
+              "smadja.dev/hermes-personal": "true"
             }
           }
         }

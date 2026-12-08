@@ -68,7 +68,9 @@ class TenantContractTest(unittest.TestCase):
         self.assertEqual(values["securityContext"]["runAsUser"], 10000)
         self.assertTrue(values["securityContext"]["readOnlyRootFilesystem"])
         self.assertEqual({e["name"]: e["value"] for e in values["extraEnv"]}, {
-            "HOME": "/opt/data/hermes-home/home", "HERMES_MANAGED_DIR": "/etc/hermes"})
+            "HOME": "/opt/data/hermes-home/home",
+            "HERMES_MANAGED_DIR": "/etc/hermes",
+            "SEARXNG_URL": "http://keda-add-ons-http-interceptor-proxy.keda.svc.cluster.local:8080"})
         self.assertEqual(values["extraVolumeMounts"], [{
             "name": "hermes-managed-config", "mountPath": "/etc/hermes", "readOnly": True}])
         self.assertEqual(values["podAnnotations"]["backup.velero.io/backup-volumes"], "data")
@@ -115,6 +117,9 @@ class TenantContractTest(unittest.TestCase):
         self.assertEqual(config["dashboard"]["oauth"]["self_hosted"]["issuer"],
                          "https://auth.smadja.dev/application/o/hermes-{{ .id }}/")
         self.assertEqual(config["dashboard"]["trusted_proxies"], ["10.244.0.34/32"])
+        self.assertEqual(config["web"]["backend"], "searxng")
+        self.assertFalse(config["web"]["keyless_fallback"])
+        self.assertFalse(config["web"]["keyless_rescue"])
         self.assertEqual(config["webapp"], {
             "enabled": True, "host": "0.0.0.0", "port": 9119,
             "public_url": "https://hermes-{{ .id }}.smadja.dev"})
@@ -136,8 +141,37 @@ class TenantContractTest(unittest.TestCase):
         self.assertFalse(values["bootstrap"]["enabled"])
         cilium = resource_from(values, "CiliumNetworkPolicy", "hermes-personal")
         self.assertEqual(cilium["spec"]["ingress"][0]["toPorts"][0]["ports"][0]["port"], "9119")
+        egress = cilium["spec"]["egress"]
+        self.assertTrue(any(
+            any(endpoint.get("matchLabels", {}).get("k8s:io.kubernetes.pod.namespace") == "mcp-gateway"
+                for endpoint in rule.get("toEndpoints", []))
+            and any(port.get("port") == "3000" for target in rule.get("toPorts", [])
+                    for port in target.get("ports", []))
+            for rule in egress))
+        self.assertTrue(any(
+            any(endpoint.get("matchLabels", {}).get("k8s:io.kubernetes.pod.namespace") == "keda"
+                for endpoint in rule.get("toEndpoints", []))
+            and any(http.get("host") ==
+                    "^keda-add-ons-http-interceptor-proxy\\.keda\\.svc\\.cluster\\.local$"
+                    for target in rule.get("toPorts", [])
+                    for http in target.get("rules", {}).get("http", []))
+            for rule in egress))
+        self.assertTrue(any(
+            any(target.get("rules", {}).get("dns") == [{"matchPattern": "*"}]
+                for target in rule.get("toPorts", []))
+            for rule in egress))
         route = resource_from(values, "HTTPRoute", "hermes")
         self.assertEqual(route["spec"]["rules"][0]["backendRefs"][0]["port"], 9119)
+        document = json.loads(mod.TEMPLATE.read_text())
+        namespace_labels = document["spec"]["template"]["spec"]["syncPolicy"]["managedNamespaceMetadata"]["labels"]
+        self.assertEqual(namespace_labels["smadja.dev/hermes-personal"], "true")
+        root = mod.ROOT.parents[2]
+        clusterwide = yaml.safe_load((root / "k8s/infrastructure/network/policies/clusterwide/allow-cluster-essentials.yaml").read_text())
+        selectors = clusterwide["spec"]["endpointSelector"]["matchExpressions"]
+        self.assertTrue(any(
+            item.get("key") == "k8s:io.cilium.k8s.namespace.labels.smadja.dev/hermes-personal"
+            and item.get("operator") == "NotIn" and item.get("values") == ["true"]
+            for item in selectors))
 
     def test_rendered_checksums_change_with_managed_config_and_migration(self):
         first = json.loads(mod.rendered(mod.load_registry()))
