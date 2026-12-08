@@ -137,7 +137,12 @@ Companion tickets: PLT-159 (provisioning/auth), PLT-160 (connectors), PLT-161
 ## Native Webapp and scheduler
 
 The upstream chart is pinned to the official Hermes `v0.23.6` image and runs
-`gateway run`. Its native gateway Webapp is enabled in the managed configuration
+`gateway run` through `docker/entrypoint-dispatch.sh` as a child of a small shell
+wrapper. This keeps the dispatcher off PID 1: the image's s6 preinit expects to
+repair `/run` ownership, which is unavailable with the restricted non-root,
+read-only-root-filesystem profile. The main and sidecar containers must not
+launch duplicate gateway processes or use different Hermes homes. Its native
+gateway Webapp is enabled in the managed configuration
 on port **9119**, reusing the existing Service and container port during the
 chart migration with ServerSideApply. The Service, HTTPRoute and Cilium ingress
 rule target that port. The chart values set `dashboard.enabled: false`; this is
