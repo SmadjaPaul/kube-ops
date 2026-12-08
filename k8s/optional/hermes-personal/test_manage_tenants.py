@@ -401,6 +401,82 @@ class HomeMigrationTest(unittest.TestCase):
             self.assertEqual(staged_data.read_text(), "old source\n")
             self.assertEqual(list(target.iterdir()), [])
 
+    def test_generated_home_survives_interruption_before_completion_marker(self):
+        migrate = runpy.run_path(str(mod.MIGRATION_SCRIPT))["migrate"]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            target = root / "hermes-home"
+            target.mkdir()
+            (root / "config.yaml").write_text("source config\n")
+            original_write_text = Path.write_text
+
+            def interrupted_marker(path, data, *args, **kwargs):
+                if path.name == ".hermes-home-migration-complete":
+                    raise OSError("simulated completion marker interruption")
+                return original_write_text(path, data, *args, **kwargs)
+
+            with patch.dict(os.environ, {"HERMES_DATA_DIR": str(root)}):
+                with patch.object(Path, "write_text", new=interrupted_marker):
+                    with self.assertRaisesRegex(OSError, "completion marker interruption"):
+                        migrate()
+                stage = root / ".hermes-home-migration"
+                self.assertTrue((stage / "home").is_dir())
+                self.assertFalse((root / "home").exists())
+                self.assertFalse((stage / ".hermes-home-migration-complete").exists())
+                self.assertEqual((stage / "config.yaml").read_text(), "source config\n")
+                self.assertEqual(self.run_migration(root).returncode, 0)
+            self.assertEqual((target / "home").stat().st_mode & 0o777, 0o700)
+            self.assertEqual((target / "config.yaml").read_text(), "source config\n")
+            self.assertTrue((root / "config.yaml").exists())
+
+    def test_completion_marker_and_atomic_rename_are_restart_safe(self):
+        migrate = runpy.run_path(str(mod.MIGRATION_SCRIPT))["migrate"]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            target = root / "hermes-home"
+            target.mkdir()
+            (root / "config.yaml").write_text("source config\n")
+            original_rename = os.rename
+
+            def interrupted_rename(source, destination):
+                if Path(source).name == ".hermes-home-migration":
+                    raise OSError("simulated pre-rename interruption")
+                return original_rename(source, destination)
+
+            with patch.dict(os.environ, {"HERMES_DATA_DIR": str(root)}):
+                with patch("os.rename", side_effect=interrupted_rename):
+                    with self.assertRaisesRegex(OSError, "pre-rename interruption"):
+                        migrate()
+                stage = root / ".hermes-home-migration"
+                self.assertEqual((stage / ".hermes-home-migration-complete").read_text(), "v2\n")
+                self.assertTrue((stage / "home").is_dir())
+                self.assertEqual(self.run_migration(root).returncode, 0)
+            self.assertEqual((target / "config.yaml").read_text(), "source config\n")
+            self.assertTrue((target / ".hermes-home-migration-complete").is_file())
+
+    def test_restart_after_atomic_rename_cleans_progress_marker(self):
+        migrate = runpy.run_path(str(mod.MIGRATION_SCRIPT))["migrate"]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            target = root / "hermes-home"
+            target.mkdir()
+            (root / "config.yaml").write_text("source config\n")
+            original_unlink = Path.unlink
+
+            def interrupted_unlink(path, *args, **kwargs):
+                if path == target / ".hermes-home-migration-in-progress":
+                    raise OSError("simulated post-rename interruption")
+                return original_unlink(path, *args, **kwargs)
+
+            with patch.dict(os.environ, {"HERMES_DATA_DIR": str(root)}):
+                with patch.object(Path, "unlink", new=interrupted_unlink):
+                    with self.assertRaisesRegex(OSError, "post-rename interruption"):
+                        migrate()
+                self.assertTrue((target / ".hermes-home-migration-in-progress").exists())
+                self.assertEqual(self.run_migration(root).returncode, 0)
+            self.assertFalse((target / ".hermes-home-migration-in-progress").exists())
+            self.assertEqual((target / "config.yaml").read_text(), "source config\n")
+
     def test_migration_checks_sqlite_integrity(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

@@ -72,6 +72,12 @@ def tree_entries(folder, strict_special=False, exclude_root_names=()):
 def validate_stage_subset(source, stage):
     source_entries = tree_entries(source, exclude_root_names={"hermes-home", ".hermes-home-migration"})
     stage_entries = tree_entries(stage, strict_special=True)
+    if "home" not in source_entries:
+        home = stage_entries.get("home")
+        if home is not None:
+            if home[0] != "directory" or any(name.startswith("home/") for name in stage_entries):
+                raise SystemExit("refusing invalid generated Hermes home in migration stage")
+            stage_entries.pop("home")
     completed_path = stage / marker
     completed_info = inspect(completed_path)
     if completed_info is not None and (

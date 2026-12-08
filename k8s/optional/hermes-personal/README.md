@@ -182,20 +182,25 @@ atomic same-volume rename; runtime mounts only `hermes-home` at
 `/opt/data/hermes-home`. A fresh PVC starts from the chart-created empty
 directory. Existing files are copied, not removed; the original root remains
 available for recovery. A partial staging directory from an interrupted copy
-is removed only at its bounded path when it is UID-owned and carries the
-migration's in-progress marker; an unmarked stage fails closed. It is then
-recopied from the preserved source. Safe relative symlinks are copied, absolute or escaping links
-are rejected, SQLite files receive `quick_check`, and a completion marker makes
-subsequent starts idempotent.
+is retained and resumed in place only when it is UID-owned, has the exact
+in-progress marker, and contains only paths and file prefixes from the
+preserved source. The migration compares the completed staged tree with the
+source before writing the completion marker and performing the atomic rename.
+Safe relative symlinks are copied, absolute or escaping links are rejected,
+SQLite files receive `quick_check`, and the completion marker makes subsequent
+starts idempotent. Interruptions before completion-marker creation, before the
+rename, or after the rename but before progress-marker cleanup are restart-safe.
 
 An existing non-empty `hermes-home` without the marker is deliberately rejected
 without changing it. The only unmarked destination accepted is an empty
 directory owned by UID 10000, created by the upstream prepare init. An unmarked
 directory containing data is not treated as a partial success; preserve the
-PVC and backup, inspect it, and use a reviewed recovery action. Do not delete
-the PVC or infer completion from an unmarked directory. The isolated migration
-tests exercise empty, interrupted, resumed, and refusal paths; they do not claim
-a live PVC migration occurred.
+PVC and backup, inspect the source and retained stage, and use a reviewed
+recovery action. A malformed marker, stage path or file that does not match the
+source fails closed and leaves both intact. Do not delete the PVC or infer
+completion from an unmarked directory. The isolated migration tests exercise
+empty, interrupted, resumed, marker-boundary, atomic-rename and refusal paths;
+they do not claim a live PVC migration occurred.
 
 ### Chart comparison
 
