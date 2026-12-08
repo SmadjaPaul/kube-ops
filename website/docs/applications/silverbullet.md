@@ -57,7 +57,8 @@ create and modify pages. It has no delete tool, but it can empty a page.
 
 - Native history: one commit after 30 seconds without a change, 300 seconds at most. Intermediate states are lost.
 - Velero schedule `velero-daily-silverbullet`, file-system backup to R2, 14 days.
-- Restore drill: `scripts/velero-restore-drill.sh` into an isolated namespace, then compare file hashes. Not done yet.
+- Restore drill: `scripts/velero-restore-drill.sh` into an isolated namespace, then compare file hashes. Passed on
+  December 8, 2026: notes and settings identical.
 
 ## Rollback
 
