@@ -81,6 +81,7 @@ jobs:
             echo 'Provenance/SBOM signatures and runtime reachability are **not** verified by this job.'
           } >> "$GITHUB_STEP_SUMMARY"
           echo "POLYFIN_TRIVY_FINDINGS=$count"
+          sed 's/^/POLYFIN_ROW\t/' polyfin-findings.tsv
 
       - name: Upload exact Trivy evidence for investigation
         if: always()
