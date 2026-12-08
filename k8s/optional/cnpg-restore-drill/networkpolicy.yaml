@@ -12,12 +12,6 @@ spec:
     - fromEndpoints:
         - matchLabels:
             k8s:io.kubernetes.pod.namespace: cnpg-restore-drill
-    - fromEndpoints:
-        - matchLabels:
-            k8s:io.kubernetes.pod.namespace: cnpg-system
-            app.kubernetes.io/name: cloudnative-pg
-      toPorts:
-        - ports: [{port: "8000", protocol: TCP}]
   egress:
     - toEndpoints:
         - matchLabels:
@@ -37,3 +31,21 @@ spec:
         - matchPattern: "homelab-backup-cnpg.*.eu.r2.cloudflarestorage.com"
       toPorts:
         - ports: [{port: "443", protocol: TCP}]
+---
+# Port de statut : l'opérateur CNPG n'atteint que les pods d'instance, pas les Jobs.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: cnpg-restore-drill-operator
+  namespace: cnpg-restore-drill
+spec:
+  endpointSelector:
+    matchLabels:
+      cnpg.io/podRole: instance
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: cnpg-system
+            app.kubernetes.io/name: cloudnative-pg
+      toPorts:
+        - ports: [{port: "8000", protocol: TCP}]

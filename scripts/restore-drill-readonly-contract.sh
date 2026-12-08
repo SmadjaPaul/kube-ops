@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # PLT-202: a CNPG restore drill reads a production Barman prefix. The read-only
-# guarantee rests on the key and on configuration, both enforced here:
+# guarantee rests on the key and on configuration. This static check proves the
+# wiring only, never the effective R2 rights of the token behind the Doppler name
+# (docs/operations/isolated-restore-drills.md). It enforces:
 #   - every ObjectStore credential comes from an ExternalSecret of the root that
 #     maps an R2_CNPG_RESTORE_RO_* key (never the writer key, no dataFrom);
 #   - every drill Cluster bootstraps by recovery and has no spec.plugins (no WAL

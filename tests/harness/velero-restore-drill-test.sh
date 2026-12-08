@@ -188,6 +188,45 @@ for drill in authentik-restore-drill cnpg-restore-drill; do
   fi
 done
 
+# ---- drill BookOrbit et Matrix : un Job de vérification par base, exécuté avec de faux clients
+drill_dir=k8s/optional/cnpg-restore-drill
+kustomize build "$drill_dir" | yq ea -o=json -I=0 '.' | jq -s . >"$tmp/drill.json"
+if jq -e '. as $d | [$d[] | select(.kind == "Cluster")] | length == 3 and all(.[]; . as $c
+    | ($c.metadata.name + "-verify") as $job | [$d[] | select(.kind == "Job" and .metadata.name == $job)
+    | .spec.template.spec.containers[0] | select(.image == $c.spec.imageName
+        and any(.env[]; .name == "PGHOST" and .value == $c.metadata.name + "-rw"))] | length == 1)' \
+  "$tmp/drill.json" >/dev/null; then
+  ok "chaque base restaurée a son Job de vérification"
+else
+  ko "un Cluster du drill n'a pas de Job de vérification sur sa base"
+fi
+mkdir -p "$tmp/pg"
+cat >"$tmp/pg/psql" <<'FAKE'
+#!/usr/bin/env bash
+case "$*" in *information_schema*) echo "${F_TABLES:-3}" ;; *pg_index*) echo "${F_INVALID:-0}" ;; *) echo 1 ;; esac
+FAKE
+printf '#!/usr/bin/env bash\nexit "${F_DUMP:-0}"\n' >"$tmp/pg/pg_dump"
+chmod +x "$tmp/pg/psql" "$tmp/pg/pg_dump"
+for base in bookorbit synapse mas; do
+  jq -r --arg job "$base-restore-verify" '.[] | select(.kind == "Job" and .metadata.name == $job)
+    | .spec.template.spec.containers[0].args[0]' "$tmp/drill.json" >"$tmp/verify.sh"
+  for scenario in "F_NONE=0 0 PASS" "F_TABLES=0 1 reason=empty_schema" "F_INVALID=2 1 reason=invalid_index" "F_DUMP=1 1 reason=pg_dump"; do
+    read -r fake want text <<<"$scenario"
+    got=0
+    out="$(env "$fake" PATH="$tmp/pg:$PATH" bash -ec "$(cat "$tmp/verify.sh")" 2>&1)" || got=$?
+    if [ "$got" = "$want" ] && [[ "$out" == *"$text"* ]]; then ok "$base $fake -> $text"; else ko "$base $fake : code $got, $out"; fi
+  done
+done
+if jq -e '[.[] | select(.kind == "CiliumNetworkPolicy")] as $p
+    | ([$p[] | select(any(.spec.ingress[]?.fromEndpoints[]?; .matchLabels["k8s:io.kubernetes.pod.namespace"] == "cnpg-system"))
+        | .spec.endpointSelector.matchLabels["cnpg.io/podRole"]] == ["instance"])
+      and ([$p[].spec.egress[]? | select(.toCIDR != null or .toCIDRSet != null)] == [])
+      and ([$p[].spec.egress[]?.toEntities[]?] == ["kube-apiserver"])' "$tmp/drill.json" >/dev/null; then
+  ok "politique du drill : opérateur vers les instances seules, aucune sortie CIDR"
+else
+  ko "politique réseau du drill trop large"
+fi
+
 # ---- lecture seule stricte
 if grep -vE '^RO (--cluster [a-z0-9-]+ )?get ' "$tmp/ro.log" | grep -q .; then
   ko "appel non lecture : $(grep -vE '^RO (--cluster [a-z0-9-]+ )?get ' "$tmp/ro.log" | head -1)"

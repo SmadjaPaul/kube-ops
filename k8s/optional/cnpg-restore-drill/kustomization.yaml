@@ -10,3 +10,4 @@ resources:
   - objectstores.yaml
   - clusters.yaml
   - networkpolicy.yaml
+  - verify-jobs.yaml

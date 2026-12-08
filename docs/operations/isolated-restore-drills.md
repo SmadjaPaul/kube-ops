@@ -57,18 +57,29 @@ Racine : `k8s/optional/cnpg-restore-drill/`, hors Argo CD, namespace
 depuis `s3://homelab-backup-cnpg/`. Garanties du drill Authentik, sans la sortie
 `10.0.0.0/8`. Volumes `longhorn-drill` : supprimés avec le namespace, jamais sauvegardés.
 
+Droits R2 : le contrat prouve seulement le câblage (clés Doppler `R2_CNPG_RESTORE_RO_*`),
+pas les droits. Ils viennent du jeton Cloudflare `r2-cnpg-restore-ro` (hors IaC), relu par
+l'API le 2026-12-08 : `Workers R2 Storage Bucket Item Read` sur le seul bucket
+`homelab-backup-cnpg`. Égalité entre la valeur Doppler et ce jeton : NOT_PROVEN (posée le
+15/11, [drill OKE](pg-shared-oke-backup-drill.md)). Relire ces droits si le jeton change.
+
 ```bash
 bash scripts/restore-drill-readonly-contract.sh k8s/optional/cnpg-restore-drill
 kubectl apply -k k8s/optional/cnpg-restore-drill
-kubectl -n cnpg-restore-drill wait --for=condition=Ready cluster --all --timeout=60m
+kubectl -n cnpg-restore-drill wait --for=condition=complete --timeout=60m \
+  job/bookorbit-restore-verify job/synapse-restore-verify job/mas-restore-verify
+for base in bookorbit synapse mas; do kubectl -n cnpg-restore-drill logs "job/$base-restore-verify"; done
 kubectl delete namespace cnpg-restore-drill
 ```
 
-PASS : les trois clusters `Ready`, puis une connexion, des tables, aucun index invalide
-et un `pg_dump` complet par base (jobs de vérification : PR suivante, PLT-758).
+PASS : une ligne `CNPG_RESTORE=PASS` par base (connexion, tables, aucun index invalide,
+`pg_dump` complet ; `verify-jobs.yaml`).
 RPO : `last completed transaction` (journal `full-recovery`) comparé à l'heure d'`apply`.
 
-Preuve du 2026-12-08, `apply` à 10:36:33Z, RUNTIME (avant l'exclusion `10.0.0.0/8`) :
+Preuve du 2026-12-08, `apply` à 10:36:33Z, RUNTIME pour la restauration des données et
+les Jobs de vérification. La politique réseau livrée ici est NOT_TESTED : le drill a tourné
+avant l'exclusion `10.0.0.0/8` et avant la politique d'opérateur séparée. Le prochain drill
+doit obtenir les trois `PASS` avec elle.
 
 | Base | PASS après `apply` | Dernière transaction rejouée | Tables, index invalides |
 |---|---|---|---|

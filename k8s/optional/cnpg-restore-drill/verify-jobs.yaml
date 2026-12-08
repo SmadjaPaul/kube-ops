@@ -1,0 +1,173 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: bookorbit-restore-verify
+  namespace: cnpg-restore-drill
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 3600
+  template:
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 26
+        runAsGroup: 26
+        fsGroup: 26
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: verify
+          image: ghcr.io/cloudnative-pg/postgresql:18.4-standard-trixie
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 20m, memory: 64Mi}
+            limits: {cpu: "1", memory: 256Mi}
+          env:
+            - {name: PGHOST, value: bookorbit-restore-rw}
+            - {name: PGDATABASE, value: bookorbit}
+            - {name: PGSSLMODE, value: require}
+            - {name: PGCONNECT_TIMEOUT, value: "5"}
+            - name: PGUSER
+              valueFrom: {secretKeyRef: {name: bookorbit-restore-app, key: username}}
+            - name: PGPASSWORD
+              valueFrom: {secretKeyRef: {name: bookorbit-restore-app, key: password}}
+          command: [bash, -ec]
+          args:
+            - |
+              # Compteurs seuls, aucune donnée. pg_dump relit chaque ligne.
+              fail() { echo "CNPG_RESTORE=FAIL base=bookorbit reason=$1"; exit 1; }
+              deadline=$(( $(date +%s) + 3300 ))
+              until psql -v ON_ERROR_STOP=1 -tAc 'SELECT 1' >/dev/null 2>&1; do
+                [ "$(date +%s)" -lt "$deadline" ] || fail connect
+                sleep 10
+              done
+              q() { psql -v ON_ERROR_STOP=1 -tAc "$1"; }
+              tables=$(q "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE'")
+              invalid=$(q 'SELECT count(*) FROM pg_index WHERE NOT indisvalid')
+              size=$(q 'SELECT pg_size_pretty(pg_database_size(current_database()))')
+              echo "CNPG_RESTORE_COUNTS base=bookorbit tables=$tables invalid_indexes=$invalid size=$size"
+              [ "$tables" -gt 0 ] || fail empty_schema
+              [ "$invalid" -eq 0 ] || fail invalid_index
+              pg_dump --no-sync -Fc -f /dev/null || fail pg_dump
+              echo "CNPG_RESTORE=PASS base=bookorbit connectivity_schema_pg_dump"
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: synapse-restore-verify
+  namespace: cnpg-restore-drill
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 3600
+  template:
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 26
+        runAsGroup: 26
+        fsGroup: 26
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: verify
+          image: ghcr.io/cloudnative-pg/postgresql:17.7
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 20m, memory: 64Mi}
+            limits: {cpu: "1", memory: 256Mi}
+          env:
+            - {name: PGHOST, value: synapse-restore-rw}
+            - {name: PGDATABASE, value: synapse}
+            - {name: PGSSLMODE, value: require}
+            - {name: PGCONNECT_TIMEOUT, value: "5"}
+            - name: PGUSER
+              valueFrom: {secretKeyRef: {name: synapse-restore-app, key: username}}
+            - name: PGPASSWORD
+              valueFrom: {secretKeyRef: {name: synapse-restore-app, key: password}}
+          command: [bash, -ec]
+          args:
+            - |
+              # Compteurs seuls, aucune donnée. pg_dump relit chaque ligne.
+              fail() { echo "CNPG_RESTORE=FAIL base=synapse reason=$1"; exit 1; }
+              deadline=$(( $(date +%s) + 3300 ))
+              until psql -v ON_ERROR_STOP=1 -tAc 'SELECT 1' >/dev/null 2>&1; do
+                [ "$(date +%s)" -lt "$deadline" ] || fail connect
+                sleep 10
+              done
+              q() { psql -v ON_ERROR_STOP=1 -tAc "$1"; }
+              tables=$(q "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE'")
+              invalid=$(q 'SELECT count(*) FROM pg_index WHERE NOT indisvalid')
+              size=$(q 'SELECT pg_size_pretty(pg_database_size(current_database()))')
+              echo "CNPG_RESTORE_COUNTS base=synapse tables=$tables invalid_indexes=$invalid size=$size"
+              [ "$tables" -gt 0 ] || fail empty_schema
+              [ "$invalid" -eq 0 ] || fail invalid_index
+              pg_dump --no-sync -Fc -f /dev/null || fail pg_dump
+              echo "CNPG_RESTORE=PASS base=synapse connectivity_schema_pg_dump"
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: mas-restore-verify
+  namespace: cnpg-restore-drill
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 3600
+  template:
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 26
+        runAsGroup: 26
+        fsGroup: 26
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: verify
+          image: ghcr.io/cloudnative-pg/postgresql:17.7
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 20m, memory: 64Mi}
+            limits: {cpu: "1", memory: 256Mi}
+          env:
+            - {name: PGHOST, value: mas-restore-rw}
+            - {name: PGDATABASE, value: mas}
+            - {name: PGSSLMODE, value: require}
+            - {name: PGCONNECT_TIMEOUT, value: "5"}
+            - name: PGUSER
+              valueFrom: {secretKeyRef: {name: mas-restore-app, key: username}}
+            - name: PGPASSWORD
+              valueFrom: {secretKeyRef: {name: mas-restore-app, key: password}}
+          command: [bash, -ec]
+          args:
+            - |
+              # Compteurs seuls, aucune donnée. pg_dump relit chaque ligne.
+              fail() { echo "CNPG_RESTORE=FAIL base=mas reason=$1"; exit 1; }
+              deadline=$(( $(date +%s) + 3300 ))
+              until psql -v ON_ERROR_STOP=1 -tAc 'SELECT 1' >/dev/null 2>&1; do
+                [ "$(date +%s)" -lt "$deadline" ] || fail connect
+                sleep 10
+              done
+              q() { psql -v ON_ERROR_STOP=1 -tAc "$1"; }
+              tables=$(q "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE'")
+              invalid=$(q 'SELECT count(*) FROM pg_index WHERE NOT indisvalid')
+              size=$(q 'SELECT pg_size_pretty(pg_database_size(current_database()))')
+              echo "CNPG_RESTORE_COUNTS base=mas tables=$tables invalid_indexes=$invalid size=$size"
+              [ "$tables" -gt 0 ] || fail empty_schema
+              [ "$invalid" -eq 0 ] || fail invalid_index
+              pg_dump --no-sync -Fc -f /dev/null || fail pg_dump
+              echo "CNPG_RESTORE=PASS base=mas connectivity_schema_pg_dump"
