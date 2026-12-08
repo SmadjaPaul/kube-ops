@@ -9,7 +9,7 @@ Authority: [AGENTS.md](../../AGENTS.md). Keep upstream Kubernetes/Helm/Kustomize
 3. Follow the golden path `.agents/skills/deploy-a-service/SKILL.md` (decision tree Q0-Q7), then copy the smallest *active* reference:
    - Stateless LAN service: `k8s/applications/tools/it-tools` (omit its KEDA-specific pieces unless justified).
    - Regular user app with OIDC and a PVC: `k8s/applications/catalog/mealie`.
-   - Business Gateway and restore: `k8s/applications/business/invoice-ninja`.
+   - Business Gateway and restore: `k8s/applications/business/invoice-ninja` (retired 2026-12-08, PLT-737: restore files only, not a live example).
    - Do **not** use paperless or RomM as references: they carry dedicated CNPG `Cluster`s classed "to consolidate" in `docs/operations/cnpg-cluster-inventory.md`. A new database is a `Database` in `pg-shared`.
 
 ## Minimal service contract
