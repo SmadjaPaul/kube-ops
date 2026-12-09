@@ -10,6 +10,7 @@ auth	authentik-postgresql-restored-1-wal	IRREPLACEABLE	Authentik identity databa
 gpt-researcher	gpt-researcher-logs	REBUILDABLE	Logs
 gpt-researcher	gpt-researcher-my-docs	USEFUL	User research documents
 gpt-researcher	gpt-researcher-outputs	USEFUL	Generated reports
+grist	grist-data	IRREPLACEABLE	Documents personnels Grist (SQLite dans /persist/docs) et base d'instance, non reconstruibles
 hindsight-personal	hindsight-db-1	IRREPLACEABLE	Agent memory database
 hindsight-personal	hindsight-db-1-wal	IRREPLACEABLE	Agent memory database WAL
 hindsight-restore-20261110	hindsight-db-restore-1	DRILL	Restore proof copy

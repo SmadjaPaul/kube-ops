@@ -28,6 +28,8 @@ resources:
   - daily-stirling-pdf.yaml
   - daily-vikunja.yaml
   - daily-silverbullet.yaml
+  # PLT-825: documents Grist (donnees personnelles durables), FS backup vers R2.
+  - daily-grist.yaml
   - daily-open-connector.yaml
   - daily-agentgateway.yaml
   - daily-matrix.yaml

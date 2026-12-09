@@ -224,6 +224,9 @@ tests/harness/connaissances-contract-test.sh
 tests/harness/adventurelog-qualification-contract-test.sh
 # PLT-805 : serveur SilverBullet sans exécution, provisionnement en échec fermé, sortie réseau.
 tests/harness/silverbullet-contract-test.sh
+# PLT-825 : contrat Personal Data Capture (Grist) : exposition interne, OIDC natif sans
+# secret en Git, image epinglee, PVC couvert, modele de saisie sans score.
+tests/harness/grist-contract-test.sh
 # PLT-821 : contrat de la fondation SQL-first d'Orilue (sources, projections, droits de lecture, echelle Cilium).
 tests/harness/orilue-sql-first-contract-test.sh
 # PLT-824 : portail Glance non sensible et une seule BI, sans preuve end-to-end.

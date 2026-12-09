@@ -1,0 +1,5 @@
+auth: oidc
+auth_probe: /api/orgs
+admin: true
+exceptions:
+  observability: "Grist n'expose pas de /metrics ; couverture generique kube-prometheus-stack"

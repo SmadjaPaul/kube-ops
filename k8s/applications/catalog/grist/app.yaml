@@ -1,0 +1,175 @@
+# PLT-825 : Grist est prive : Gateway interne seulement (LAN et NetBird), aucun lien public ;
+# la CiliumNetworkPolicy coupe l'acces direct au pod.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: grist
+  annotations: {argocd.argoproj.io/sync-options: Prune=false,Delete=false}
+  labels: {pod-security.kubernetes.io/enforce: restricted, pod-security.kubernetes.io/audit: restricted, pod-security.kubernetes.io/warn: restricted}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: grist, namespace: grist}
+spec:
+  selector: {app.kubernetes.io/name: grist}
+  ports: [{name: http, port: 80, targetPort: http}]
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: {name: grist, namespace: grist}
+spec:
+  parentRefs: [{name: internal, namespace: gateway}]
+  hostnames: [grist.smadja.dev]
+  rules: [{backendRefs: [{name: grist, port: 80}]}]
+---
+# Le pod execute les formules Python des utilisateurs : clusterwide-dns-kubeapi lui ouvre l'API
+# Kubernetes et 10.0.0.0/8, egressDeny les ferme (modele silverbullet). Sortie : DNS et OIDC.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: grist-app, namespace: grist}
+spec:
+  endpointSelector: {matchLabels: {app.kubernetes.io/name: grist}}
+  ingress:
+    - fromEntities: [host, remote-node, ingress]
+      toPorts: [{ports: [{protocol: TCP, port: "8484"}]}]
+  egress:
+    - toEndpoints: [{matchLabels: {k8s:io.kubernetes.pod.namespace: kube-system, k8s:k8s-app: kube-dns}}]
+      toPorts: [{ports: [{protocol: UDP, port: "53"}, {protocol: TCP, port: "53"}], rules: {dns: [{matchPattern: "*"}]}}]
+    - toCIDRSet: [{cidr: 10.0.20.192/32}]
+      toPorts: [{ports: [{protocol: TCP, port: "443"}]}]
+    - toEndpoints: [{matchLabels: {k8s:io.kubernetes.pod.namespace: auth, app.kubernetes.io/name: authentik}}]
+      toPorts: [{ports: [{protocol: TCP, port: "9000"}]}]
+    - toFQDNs: [{matchName: auth.smadja.dev}]
+      toPorts: [{ports: [{protocol: TCP, port: "443"}]}]
+  egressDeny:
+    - toEntities: [kube-apiserver]
+    - toCIDRSet: [{cidr: 10.0.0.0/8, except: [10.0.20.192/32]}]
+---
+# PLT-825 : Grist Community, autorite des saisies. Mono-replica, bases SQLite sur un PVC (/persist),
+# sans Redis (comme l'exemple officiel). Sandbox pyodide (WASM dans le processus) : ni gVisor ni
+# namespace utilisateur, compatible avec la baseline PSA.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: grist-data
+  namespace: grist
+  annotations: {argocd.argoproj.io/sync-options: Prune=false,Delete=false}
+  labels:
+    recurring-job.longhorn.io/source: enabled
+    recurring-job-group.longhorn.io/default: enabled
+    recurring-job-group.longhorn.io/offsite: enabled
+    recurring-job.longhorn.io/persistent-offsite-backup: enabled
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: longhorn-fast
+  resources: {requests: {storage: 10Gi}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: grist
+  namespace: grist
+  annotations: {secret.reloader.stakater.com/reload: grist-oidc}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app.kubernetes.io/name: grist}}
+  template:
+    metadata: {labels: {app.kubernetes.io/name: grist}}
+    spec:
+      automountServiceAccountToken: false
+      hostNetwork: false
+      hostPID: false
+      hostIPC: false
+      securityContext: {runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000, fsGroupChangePolicy: OnRootMismatch, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: grist
+          image: gristlabs/grist:1.7.23@sha256:5a64d8ab13357582e7846a0fb12b18b23f3273416a62b524d73f174b4353d827
+          env:
+            - {name: HOME, value: /tmp}
+            - {name: TMPDIR, value: /tmp}
+            - {name: APP_HOME_URL, value: "https://grist.smadja.dev"}
+            - {name: GRIST_HOST, value: "0.0.0.0"}
+            - {name: GRIST_SANDBOX_FLAVOR, value: pyodide}
+            # Aucun acces anonyme : un document partage exige une session authentifiee.
+            - {name: GRIST_FORCE_LOGIN, value: "true"}
+            # La recherche de version sortante est bloquee par la CiliumNetworkPolicy.
+            - {name: GRIST_ALLOW_AUTOMATIC_VERSION_CHECKING, value: "false"}
+            # OIDC natif Authentik, inclus dans l'edition Community (defaut de l'image).
+            - {name: GRIST_OIDC_IDP_ISSUER, value: "https://auth.smadja.dev/application/o/grist/"}
+            - {name: GRIST_OIDC_IDP_CLIENT_ID, value: grist}
+            - {name: GRIST_OIDC_IDP_SCOPES, value: "openid email profile"}
+            # Le pod ne demarre pas sans les Secrets grist-oidc et grist-session.
+            - {name: GRIST_OIDC_IDP_CLIENT_SECRET, valueFrom: {secretKeyRef: {name: grist-oidc, key: OIDC_CLIENT_SECRET}}}
+            - {name: GRIST_DEFAULT_EMAIL, valueFrom: {secretKeyRef: {name: grist-oidc, key: ADMIN_EMAIL}}}
+            # Sans lui, Grist signe les sessions avec une valeur publique de son code.
+            - {name: GRIST_SESSION_SECRET, valueFrom: {secretKeyRef: {name: grist-session, key: GRIST_SESSION_SECRET}}}
+          ports: [{name: http, containerPort: 8484}]
+          # Sonde TCP (pas de sante sans session) ; preuve : `just app-test grist grist --phase runtime`.
+          startupProbe: {tcpSocket: {port: http}, periodSeconds: 5, failureThreshold: 60}
+          readinessProbe: {tcpSocket: {port: http}, periodSeconds: 10}
+          livenessProbe: {tcpSocket: {port: http}, periodSeconds: 20, failureThreshold: 3}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          resources: {requests: {cpu: 250m, memory: 1Gi}, limits: {cpu: "2", memory: 4Gi}}
+          volumeMounts: [{name: data, mountPath: /persist}, {name: tmp, mountPath: /tmp}]
+      volumes: [{name: data, persistentVolumeClaim: {claimName: grist-data}}, {name: tmp, emptyDir: {sizeLimit: 512Mi}}]
+---
+# PLT-825 : structure du document de capture (Templates as Code). Les lignes vivent dans Grist, jamais en
+# Git, Linear ou CI. Ni score global ni de moralite ; reflexions longues dans le second cerveau prive.
+# Partage par personne et par document. Grist est une entree, pas un depot (PRD-165, experiences dehors).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grist-capture-model
+  namespace: grist
+data:
+  capture-model.yaml: |
+    version: 1
+    document:
+      name: personal-capture
+      owners: [owner]
+      acl: {default: none, readers: [family], writers: [owner]}
+      tables:
+        Domaines: {columns: {domaine: Text, description: Text, ordre: Int}}
+        Valeurs: {columns: {valeur: Text, domaine: "Ref:Domaines", formulation: Text}}
+        Objectifs:
+          columns: {objectif: Text, domaine: "Ref:Domaines", valeurs: "Ref:Valeurs", horizon: Choice, critere: Text, statut: Choice, echeance: Date}
+        Evaluations: {facultatif: true, columns: {objectif: "Ref:Objectifs", date: Date, constat: Text, suite: Text}}
+        Bilans: {columns: {date: Date, periode: Text, domaine: "Ref:Domaines", ce_qui_va_bien: Text, ce_qui_bloque: Text, ajustements: Text, second_brain_ref: Text}}
+        Idees: {columns: {idee: Text, domaine: "Ref:Domaines", origine: Text, source_ref: Text, a_explorer: Choice}}
+        Journal: {columns: {horodatage: DateTime, table_origine: Text, cle: Text, provenance: Text, empreinte: Text, note: Text}}
+    deferred:
+      - "PRD-165 : journees de travail et TJM, seulement si la decision le confirme."
+      - "Experiences : elles restent dans le parcours existant (PLT-826), Grist n'en fait pas un second referentiel."
+      - "PLT-823 (Orilue) : contrat de source API cote Orilue, pas un second referentiel ici."
+---
+# PLT-825 : client OIDC et email administrateur lus dans Doppler (l'email est celui de l'admin
+# Authentik, cle existante : aucune adresse en Git).
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata: {name: grist-oidc, namespace: grist}
+spec:
+  refreshInterval: 1h
+  secretStoreRef: {name: doppler-cluster, kind: ClusterSecretStore}
+  target: {name: grist-oidc, creationPolicy: Owner}
+  data:
+    - {secretKey: OIDC_CLIENT_SECRET, remoteRef: {key: APP_GRIST_OIDC_CLIENT_SECRET}}
+    - {secretKey: ADMIN_EMAIL, remoteRef: {key: APP_AUTHENTIK_ADMIN_EMAIL}}
+---
+# Cle de session nee dans le cluster (aucun consommateur externe, rien de persiste chiffre avec).
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata: {name: grist-session, namespace: grist}
+spec: {length: 48, digits: 10, symbols: 0, allowRepeat: true}
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata: {name: grist-session, namespace: grist, annotations: {kube-ops.io/secret-class: T4}}
+spec:
+  refreshPolicy: CreatedOnce
+  target: {name: grist-session, creationPolicy: Orphan, template: {engineVersion: v2, data: {GRIST_SESSION_SECRET: "{{ .password }}"}}}
+  dataFrom:
+    - sourceRef: {generatorRef: {apiVersion: generators.external-secrets.io/v1alpha1, kind: Password, name: grist-session}}
