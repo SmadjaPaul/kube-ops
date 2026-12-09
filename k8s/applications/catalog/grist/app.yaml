@@ -118,7 +118,9 @@ spec:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
             capabilities: {drop: ["ALL"]}
-          resources: {requests: {cpu: 250m, memory: 1Gi}, limits: {cpu: "2", memory: 4Gi}}
+          # Demarrage pyodide (formules) : ~7 s et bride a 2 CPU ; /admin lance deux tests en parallele,
+          # chacun abandonne apres 10 s et le resultat reste en cache jusqu'au redemarrage. 4 CPU en pointe.
+          resources: {requests: {cpu: 500m, memory: 1Gi}, limits: {cpu: "4", memory: 4Gi}}
           volumeMounts: [{name: data, mountPath: /persist}, {name: tmp, mountPath: /tmp}]
       volumes: [{name: data, persistentVolumeClaim: {claimName: grist-data}}, {name: tmp, emptyDir: {sizeLimit: 512Mi}}]
 ---
