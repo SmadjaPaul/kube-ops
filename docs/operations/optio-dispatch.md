@@ -127,8 +127,8 @@ indisponible est signalée sans désactiver l'admission ni faire échouer le dis
 Le digest effectivement chargé reste à vérifier par un observateur autorisé via
 `status.containerStatuses[].imageID` ; l'API de tâche Optio ne l'atteste pas. Le dispatcher envoie
 `agentType: "pi"`, `metadata.agentOptions.piModel` et
-`metadata.agentOptions.credential: "secret:<id>"` à l'API Optio. `autoMerge` et `autoResume` restent à
-`false`, et `maxRetries` vaut `0`. La session Pi ouvre une PR sans la fusionner. Pi reçoit les mêmes alias
+`metadata.agentOptions.credential: "secret:<id>"` à l'API Optio. `autoMerge` reste à
+`false` (`autoResume` aussi, sauf la reprise native d'agent-harness ci-dessous), et `maxRetries` vaut `0`. La session Pi ouvre une PR sans la fusionner. Pi reçoit les mêmes alias
 Agentgateway `text/strong` et `code/frontier` que les tâches existantes.
 L'export Atlas peut ajouter des exceptions de merge humain, y compris pour les tâches qui restent sur Claude.
 
@@ -181,12 +181,25 @@ tâches sur Claude sans conversion des tâches existantes. Pour rendre au dépô
 fois ses tâches Pi terminées : revert de la politique `pi-image.yaml`, puis suppression du pod inactif par
 Optio. Aucun preset ou réglage du travail planifié n'est changé par ce raccord.
 
-Reprise native bornée (PLT-773) : les tâches d'agent-harness sont créées avec `autoResume: true`. Optio les
-reprend seul sur conflit, CI rouge ou demande de changement, 3 fois au plus (`OPTIO_MAX_AUTO_RESUMES`, sauf
-plafond propre au dépôt dans Optio) ; le
-dispatch ne crée alors aucune `[REPRISE …]` pour ces causes sur une tâche `autoResume`. Il garde la reprise d'une
-PR verte (PLT-639), les relances et le claim ; `autoMerge` reste `false`. Coupe-circuit :
-`OPTIO_NATIVE_RESUME_REPOS=""` dans le job (nouvelles tâches), `OPTIO_MAX_AUTO_RESUMES=0` (toutes), ou revert.
+Reprise native bornée (PLT-773) : les tâches de ticket d'agent-harness (seules : jamais une REPRISE, revue ou
+correction créée par le dispatch) sont créées avec `autoResume: true`. Optio les reprend seul sur conflit, CI
+rouge ou demande de changement, 3 fois au plus. Le dispatch ne crée alors aucune `[REPRISE …]` pour ces causes
+sur une telle tâche ; il garde la reprise d'une PR verte (PLT-639), les relances et le claim ; `autoMerge` reste
+`false`.
+
+Coupe-circuit, deux variables distinctes :
+
+- `OPTIO_NATIVE_RESUME_REPOS=""` dans le job dispatch : plus de tâche native créée, et le dispatch reprend de
+  nouveau lui-même (REPRISE) les tâches déjà natives. Optio, lui, continue de reprendre celles-ci.
+- `OPTIO_MAX_AUTO_RESUMES` (déploiement Optio) : plafond par défaut, surchargé par le plafond du dépôt dans Optio
+  (`maxAutoResumes`, non lisible par l'API MCP : NOT_PROVEN, à lire dans l'UI). `0` ne coupe pas un dépôt qui a sa
+  valeur ; il ne rend pas non plus les REPRISE au dispatch. Pour tout arrêter : vider la première variable.
+
+Après plafond ou coupe-circuit : `needs_attention`, reprise manuelle (un Resume de Paul rend 3 reprises de plus).
+Limites : la distinction PLT-659 (`owner_gate_verdict`) est perdue sur les tâches natives (un check rouge
+qui exige Paul peut provoquer jusqu'à 3 reprises inutiles par tête rouge, puis Needs you) ; `quota.jq` ne
+s'applique pas aux reprises natives (jusqu'à 3 tentatives non refroidies par tâche ; état après un 429 :
+NOT_PROVEN).
 
 **Release versionnée.** La release du travail planifié est
 [`scripts/optio/pi-release.json`](../../scripts/optio/pi-release.json) : export Atlas, image et bundles par digest,
@@ -418,7 +431,7 @@ passent à `cancelled` (exemple : `[REVUE PR-2325 9ba9f01b]` a mergé kube-ops#2
 Cause exacte (Optio 0.26.9, `apps/api/src/workers/task-worker.ts`, `shouldEscalateNoPr`) : toute tâche de dépôt
 de type `coding` qui finit en succès sans PR nouvellement détectée passe `running -> needs_attention`
 (déclencheur `completed_without_pr`). Seules les tâches `taskType: "review"` (sous-tâches internes d'Optio) y
-échappent. `then: exits` ne change rien : c'est `autoResume: false`, déjà posé par le dispatch. Optio n'a aucune
+échappent. `then: exits` ne change rien : c'est `autoResume: false`, posé par le dispatch hors agent-harness. Optio n'a aucune
 transition `needs_attention -> completed` : la seule sortie est l'annulation. Le dispatch annule donc ces
 tâches sans objet au passage suivant (étape 4 ci-dessus, `requires_state: needs_attention`) ; elles ne prennent
 aucune place (`needs_attention` n'est pas compté). Le délai de 20 min à 2 h 30 mesuré est la durée de la tâche

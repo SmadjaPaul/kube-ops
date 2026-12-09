@@ -1858,7 +1858,28 @@ for variant in "failing true 0" "pending false 0" "passing true 1"; do
     jq -e 'any(.skipped[]; .reason | contains("reprise native Optio"))' <<<"$(actions_of "$dir")" \
       >/dev/null || fail "reason=missing_native_skip case=native-$checks-$mergeable"
   fi
+  # M3 : la REPRISE créée par le dispatch n'est jamais autoResume.
+  if [ "$want" = 1 ]; then
+    jq -e '.autoResume == false' <<<"$(body_of "$dir" "/api/tasks")" >/dev/null ||
+      fail "reason=resume_task_is_native"
+  fi
 done
+# Demande de changement sur tâche native : Optio reprend, aucune REPRISE.
+dir="$(new_case native-changes-requested)"
+harness_tasks "$dir" '[h("o1"; "[PLT-552] travail"; "pr_opened") | own(98) | .autoResume = true]'
+open_pr "$dir" 98 "feat: travail (PLT-552)" false
+status_of "$dir" 98 open passing true
+jq '.reviewStatus = "changes_requested"' "$dir/status-98.json" >"$dir/s.tmp" && mv "$dir/s.tmp" "$dir/status-98.json"
+run_dispatch "$dir" --apply
+expect_counter "$dir" resumed 0 native-changes-requested
+# Coupe-circuit du job vidé : la même tâche native en CI rouge est de nouveau reprise par le dispatch.
+dir="$(new_case native-breaker-resume)"
+harness_tasks "$dir" '[h("o1"; "[PLT-552] travail"; "pr_opened") | own(98) | .autoResume = true]'
+open_pr "$dir" 98 "feat: travail (PLT-552)" false
+status_of "$dir" 98 open failing true
+OPTIO_NATIVE_RESUME_REPOS="" run_dispatch "$dir" --apply
+expect_counter "$dir" resumed 1 native-breaker-resume
+# Dépôt non natif (tâche sans autoResume) : la REPRISE sur CI rouge est conservée (cas resume-failing-true).
 cases=$((cases + 1))
 dir="$(new_case resume-draft)"
 harness_tasks "$dir" "$pr98"
