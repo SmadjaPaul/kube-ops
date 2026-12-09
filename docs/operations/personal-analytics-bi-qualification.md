@@ -67,20 +67,23 @@ pas propagee. La duplication d'un dashboard par utilisateur n'est pas une cible.
 
 | Capacité | Disponibilité OSS documentée | Limite pour notre contrat |
 |---|---|---|
-| JWT/JWKS Authentik | Les API Core peuvent vérifier un JWT via JWKS URL et contrôler `iss`/`aud`; Authentik publie discovery et JWKS pour son provider OAuth2. | La configuration de notre issuer, audience et `sub` n'a pas été exécutée. |
+| JWT/JWKS Authentik | Les API Core vérifient le JWT via JWKS URL et contrôlent `iss`/`aud`/`sub`. | Authentik doit sélectionner une clé de signature asymétrique ; Cube attend un `kid` présent dans le JWKS. La configuration de notre issuer/audience n'a pas été exécutée. |
 | Contexte et politiques | Les claims vérifiés alimentent le `securityContext`; `queryRewrite` et les politiques de lignes/colonnes peuvent appliquer des filtres depuis ce contexte. | Le mapping Authentik → groupes/policies et le refus lorsque le principal manque restent à tester. |
-| REST et SQL | L'API REST accepte l'authentification JWT. La SQL API utilise `checkSqlAuth(username, password)` et associe le contexte à cette authentification. | La doc ne montre pas de passage automatique du JWT REST à une connexion SQL de Superset ou Shaper. Garder la SQL API fermée aux lecteurs jusqu'à preuve d'une identité effective. |
+| REST et SQL | La REST API reçoit le JWT dans `Authorization`. La SQL API utilise `checkSqlAuth(username, password)` et peut associer le contexte à cette authentification. | `CUBEJS_DEV_MODE` doit rester `false`. La fonction facultative `CUBEJS_SQL_SUPER_USER` / `canSwitchSqlUser` peut changer le contexte SQL : la désactiver pour les lecteurs et tester l'usurpation `__user`. La doc ne montre pas de passage automatique du JWT REST à Superset/Shaper. |
 | PostgreSQL direct / RLS | Cube peut contraindre les requêtes de son modèle sémantique. | Aucune propagation automatique du principal vérifié vers une GUC ou un rôle PostgreSQL n'est établie. La source doit refuser les clients directs ; une RLS par utilisateur n'est pas prouvée par Cube seul. |
-| Cache / pré-agrégations | La clé de cache dérive de la requête SQL générée ; les contextes de compilation/refresh permettent de modéliser plusieurs tenants. | L'isolation des caches/rollups et leur invalidation après révocation ne sont pas garanties automatiquement par ces mécanismes ; test requis avec cache préchauffé. |
+| Cache / pré-agrégations | Cube documente des identifiants de contexte séparés pour partitionner l'application, le schéma et le cache d'orchestrateur multi-tenant. | Aucun de ces réglages ne prouve à lui seul l'isolation par utilisateur ni l'invalidation après révocation ; tester avec un cache préchauffé. |
 | Révocation | Expiration et mise à jour des JWKS sont documentées. | La révocation immédiate d'un JWT ou d'un partage avec un cache chaud n'est pas démontrée. |
-| Superset / Shaper | La SQL API offre un protocole compatible PostgreSQL, utilisable par des clients SQL compatibles. | La compatibilité de transport ne prouve pas l'identité. Superset doit mapper chaque lecteur à `checkSqlAuth`; aucune intégration Shaper → Cube ni propagation OIDC n'est documentée dans ce contrôle. |
+| Superset / Shaper | La SQL API offre un protocole compatible PostgreSQL, utilisable par des clients SQL compatibles. | La compatibilité de transport ne prouve pas l'identité. Le mapping Superset → `checkSqlAuth` reste non démontré. Les docs publiques consultées ne décrivent pas d'intégration Shaper → Cube ; elles ne permettent pas d'en conclure qu'elle est impossible. |
 
 Sources Cube/Authentik/Shaper : [JWT et JWKS](https://docs.cube.dev/embedding/authentication/jwt),
 [security context](https://docs.cube.dev/docs/data-modeling/access-control/context),
 [access policies](https://docs.cube.dev/docs/data-modeling/data-access-policies),
+[REST API](https://docs.cube.dev/reference/core-data-apis/rest-api),
 [SQL API security](https://docs.cube.dev/reference/core-data-apis/sql-api/security),
 [SQL API](https://docs.cube.dev/reference/core-data-apis/sql-api),
 [pre-aggregations](https://docs.cube.dev/docs/pre-aggregations),
+[configuration](https://docs.cube.dev/reference/configuration/config),
+[context variables](https://docs.cube.dev/reference/data-modeling/context-variables),
 [Authentik OAuth2 provider](https://docs.goauthentik.io/add-secure-apps/providers/oauth2),
 [Shaper security](https://taleshape.com/shaper/docs/security/).
 
@@ -116,7 +119,7 @@ Etat des preuves au 2026-12-09 :
 | Glance non sensible | RUNTIME PASS | Merge `1da0e318c`, revision Synced/Healthy. |
 | Inventaire statique BI | STATIC PASS | `bi=0` dans `personal-analytics-contract-test.sh` compte les repertoires candidats sous `k8s/applications` ; ce n'est pas un inventaire runtime. |
 | Superset et Shaper sur deux identites, memes requetes et dashboard | NOT_TESTED | Aucun POC avec un serveur BI et des fixtures n'a ete execute. |
-| Runtime local isole deja disponible | BLOCKED | Inventaire verifie le 2026-12-09 : `colima list` retourne `No instance found`, `podman machine list` ne montre aucune machine et Superset n'est pas installe. Cet inventaire ne couvre pas toutes les options de runtime. Aucun runtime n'a ete demarre ni contacte via socket. |
+| POC Cube temporaire | NOT_TESTED | Node et les outils PostgreSQL sont présents, mais Cube n'est pas installé et le daemon Docker ne tourne pas. Une installation jetable en boucle locale est possible ; aucun runtime Cube n'a encore démarré. |
 | API directe, filtres forges, export, cache et acces anonyme | NOT_TESTED | Pas de service BI ni d'identite de serving qualifiee. |
 | SQL Lab, SQL arbitraire, liens publics et rapports planifies | NOT_TESTED | Aucun candidat n'a ete configure pour des lecteurs. |
 | Isolation PostgreSQL directe apres reconstruction | NOT_PROVEN | PLT-822 n'a pas encore prouve la frontiere RLS effective. |
