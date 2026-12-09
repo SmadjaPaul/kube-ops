@@ -152,6 +152,8 @@ REDIRECTS = {
 if set(config) != {"config", "frontendPolicies", "binds"}:
     errors.append("section de configuration non controlee")
 routes = [r for b in config["binds"] for l in b["listeners"] for r in l["routes"]]
+if {f"mcp-{r['name']}" for r in routes} != set(REDIRECTS):
+    errors.append("profils MCP differents des clients OAuth declares")
 audiences = []
 for route in routes:
     name, pol = route["name"], route["policies"]
