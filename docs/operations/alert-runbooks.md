@@ -109,6 +109,7 @@ PLT-664 (top 5 du bruit d'alertes, 30/11/2026) : `ArgoCDOrphanedResourcesPresent
 ### VeleroScheduleNoSuccess
 - **Signal** : un Schedule Velero a été tenté mais n'a jamais réussi depuis 6 h.
 - **Première vérification** : `get backups -n velero` filtré sur le schedule, et les logs du pod Velero.
+- **Notification** : aucune depuis PLT-759 (routage `null` dans Alertmanager). Le téléphone reçoit la règle Grafana Cloud `backup_failed_or_stale` (branches `velero-stale`, `velero-never-succeeded`, `velero-failed`), qui couvre aussi un ordonnanceur muet. Délais : réussite de plus de 48 h, puis 60 min ; Schedule sans aucun succès, 60 min après un essai raté (ou 48 h après sa création s'il n'est jamais tenté) ; arrêt du homelab : 30 min de garde au retour. La règle reste pour le diagnostic.
 - **Action** : corriger la cause de l'échec (stockage R2, identifiants, PVC). Vérifier que le Schedule existe toujours dans Git.
 
 ### ArcRunnerListenerDown
@@ -208,6 +209,7 @@ PLT-664 (top 5 du bruit d'alertes, 30/11/2026) : `ArgoCDOrphanedResourcesPresent
 ### VeleroBackupNotRunRecently
 - **Signal** : un Schedule connu de Velero n'a aucune sauvegarde réussie depuis 48 h (y compris échecs de validation répétés ou ordonnanceur bloqué).
 - **Première vérification** : `get schedules -n velero` (`PAUSED`, `LAST BACKUP`), les dernières sauvegardes, puis `get backupstoragelocations -n velero`.
+- **Notification** : aucune depuis PLT-759 (routage `null` dans Alertmanager). Le téléphone reçoit la règle Grafana Cloud `backup_failed_or_stale` (branches `velero-stale`, `velero-never-succeeded`, `velero-failed`), qui couvre aussi un ordonnanceur muet. Délais : réussite de plus de 48 h, puis 60 min ; Schedule sans aucun succès, 60 min après un essai raté (ou 48 h après sa création s'il n'est jamais tenté) ; arrêt du homelab : 30 min de garde au retour. La règle reste pour le diagnostic.
 - **Action** : rétablir le planning. Vérifier la restauration selon `docs/operations/velero-auth-databases-restore-drill.md`.
 - **Limites** :
   - Un Schedule retiré sort de l'alerte tout de suite. Une suppression accidentelle est donc muette : comparer `get schedules -n velero` avec Git.
@@ -218,6 +220,7 @@ PLT-664 (top 5 du bruit d'alertes, 30/11/2026) : `ArgoCDOrphanedResourcesPresent
 ### VeleroScheduleNeverSucceeded
 - **Signal** : un Schedule connu de Velero a été tenté (essai ou échec de validation) dans les 72 h et n'a aucune sauvegarde réussie, depuis au moins 30 min.
 - **Première vérification** : `describe schedule <nom> -n velero`, puis `get backups -n velero` pour ce Schedule.
+- **Notification** : aucune depuis PLT-759 (routage `null` dans Alertmanager). Le téléphone reçoit la règle Grafana Cloud `backup_failed_or_stale` (branches `velero-stale`, `velero-never-succeeded`, `velero-failed`), qui couvre aussi un ordonnanceur muet. Délais : réussite de plus de 48 h, puis 60 min ; Schedule sans aucun succès, 60 min après un essai raté (ou 48 h après sa création s'il n'est jamais tenté) ; arrêt du homelab : 30 min de garde au retour. La règle reste pour le diagnostic.
 - **Action** : corriger la configuration du Schedule. Si le Schedule est obsolète, le retirer de Git.
 - **Limites** : sans nouvel essai depuis 72 h, l'alerte s'éteint sans sauvegarde réussie. Velero absent : règle muette (voir `VeleroBackupNotRunRecently`).
 
