@@ -109,13 +109,38 @@ transitives (2 low, 5 moderate, 20 high) ; aucune correction automatique n'a ét
 | Filtre forcé `principalId=bob` par Alice | `RUNTIME PASS` : résultat vide avec segment `rlsAccessDenied`. | Policy Cube testée sur ce modèle et cette requête uniquement. |
 | Partage puis révocation après préchauffage du cache | `RUNTIME PASS` : Alice perd `bob-shared-1` après 11 143 ms; Bob garde ses propres données. | Effet observé via refresh key ; révocation synchrone non prouvée. |
 | Accès direct PostgreSQL + GUC forgé | `RUNTIME PASS` : le login consumer peut setter la GUC mais reçoit `permission denied` sur la table. | La fixture n'activait pas PostgreSQL RLS ; refus par privilèges, distinct de la preuve Orilue#4. |
-| SQL API Cube, exports et pré-agrégations | `NOT_TESTED` ; SQL API restée fermée, aucune pré-agrégation/export configuré. | Interop BI et isolation des artefacts restent ouvertes. |
+| SQL API Cube | `NOT_TESTED` ; API SQL non configurée après détection d'un bind non-loopback dans une tentative précédente. | À retenter uniquement avec un bind documenté ou une isolation réseau vérifiée. |
+| Exports fichiers Cube REST | `NOT_PROVEN` ; les formats JSON passent, mais aucun endpoint fichier n'a été validé. | CSV retourne HTTP 400 et `/cubejs-api/v1/export` retourne 404 dans le POC borné ci-dessous. |
+| Pré-agrégations Cube et révocation | `RUNTIME PASS` limité à la fixture synthétique ; le rollup a conservé les périmètres Alice/Bob/agent et reflété la révocation après environ 12 s. | Pas de SLA de révocation, d'export downstream ni d'intégration BI prouvés. |
 | Agent, Agentgateway, Factory, Authentik réel et dbt rebuild | `NOT_TESTED` ; le principal agent et le JWKS étaient synthétiques. | Aucun raccordement de production ni accès Factory évalué. |
 
 Ce POC valide la faisabilité du chemin Cube REST/JWKS et l'application des filtres dans un
 runtime local temporaire. Il ne sélectionne pas Cube, ne valide pas une BI, Authentik réel,
-Agentgateway MCP, les exports/rollups, ni l'absence d'accès Factory. Aucune ingestion
+Agentgateway MCP, les exports fichiers, ni l'absence d'accès Factory. Aucune ingestion
 personnelle n'est autorisée par ce résultat.
+
+### Suivi Cube REST : formats et pré-agrégations (09-12)
+
+Un second essai temporaire a repris uniquement des fixtures synthétiques avec Cube Core
+1.8.37, PostgreSQL 17.12 et Node 24.22.3. Cube REST, le JWKS synthétique et PostgreSQL
+écoutaient respectivement sur `127.0.0.1:4000`, `127.0.0.1:4010` et
+`127.0.0.1:55441`, vérifiés par `lsof` avant les requêtes. `CUBEJS_DEV_MODE=false` ;
+aucune API SQL n'était configurée. Le dépôt, Docker et le cluster homelab n'ont pas été
+touchés. Les processus, clés synthétiques et fichiers temporaires ont été supprimés ;
+les quatre ports de test étaient libres après nettoyage.
+
+| Essai | Résultat observé | Limite |
+|---|---|---|
+| Même requête `/cubejs-api/v1/load`, JWT Alice/Bob/agent | `RUNTIME PASS` : Alice voit `alice-1` et `bob-shared-1` (partagée par Bob) ; Bob voit ses deux lignes `bob-1` et `bob-shared-1` en tant que propriétaire ; l'agent avec le principal Alice obtient le même périmètre qu'Alice. La requête normalisée montre le filtre de principal ajouté côté serveur. | POC REST synthétique, pas un dashboard BI ni Authentik réel. |
+| `responseFormat=compact` et `columnar` | `RUNTIME PASS` : les deux formats conservent exactement le filtre d'accès. | Formats JSON de l'API REST uniquement. |
+| Pré-agrégation après cache chaud | `RUNTIME PASS` : Alice, Bob et agent réutilisent le rollup `private_records_by_principal`; les comptes restent dans leur périmètre sans exposer `principalId`. | Une seule pré-agrégation et un modèle synthétique. |
+| Révocation d'un partage avec rollup/cache chaud | `RUNTIME PASS` : après mise à jour synthétique, Alice passe de 2 lignes à 1 après environ 12 s, Bob reste à 2. | Délai observé, sans garantie/SLA ; dépend du cycle de rafraîchissement. |
+| Export fichier REST | `NOT_PROVEN` : `responseFormat=csv` renvoie HTTP 400 et `/cubejs-api/v1/export` renvoie 404. | Aucun pipeline d'export aval qualifié. |
+
+Le suivi confirme une isolation de lignes sur les variantes JSON et le rollup testé, y
+compris après révocation différée. Il ne prouve ni export fichier sûr ni interopérabilité
+Superset/Shaper. Le cache et les pré-agrégations de production doivent encore être
+qualifiés avec leur configuration réelle et un délai de révocation acceptable.
 
 Chemin d'identite a prouver de bout en bout : `Authentik (OIDC)` -> `BI` -> `moteur
 semantique` -> `PostgreSQL`. Tant que le lien BI -> Cube n'est pas prouve, la cible de
@@ -143,11 +168,12 @@ Etat des preuves au 2026-12-09 :
 |---|---|---|
 | Glance non sensible | RUNTIME PASS | Merge `1da0e318c`, revision Synced/Healthy. |
 | Inventaire statique BI | STATIC PASS | `bi=0` dans `personal-analytics-contract-test.sh` compte les repertoires candidats sous `k8s/applications` ; ce n'est pas un inventaire runtime. |
-| Cube REST JWT/JWKS, policies et cache mémoire | RUNTIME PASS (POC temporaire) | Essai synthétique 09-12 : requête Alice/Bob, signature invalide, partage/révocation observée à 11 143 ms et refus d'accès direct PG ; détails/limites ci-dessus. |
+| Cube REST JWT/JWKS, policies et cache mémoire | RUNTIME PASS (POC temporaire) | Essais synthétiques : Alice/Bob, signature invalide, principal forcé et refus d'accès direct PG ; détails ci-dessus. |
 | Superset et Shaper sur deux identites, memes requetes et dashboard | NOT_TESTED | Aucun POC avec un serveur BI et des fixtures n'a ete execute. |
 | Même dashboard BI pour deux lecteurs | NOT_TESTED | Le POC vérifie la même requête REST, pas un dashboard Superset/Shaper. |
 | API Cube REST, JWT/filtres forgés et cache mémoire | RUNTIME PASS (POC temporaire) | Absence de token/signature invalide refusées; principal Bob forgé par Alice donne un résultat vide; révocation de partage observée après 11 143 ms. |
-| Exports, pré-agrégations et rapports planifiés | NOT_TESTED | Aucun artefact/rollup n'était configuré dans le POC. |
+| Pré-agrégations Cube et révocation | RUNTIME PASS (POC temporaire) | Rollup/cache chaud partagé sans mélange de périmètres ; révocation reflétée en ~12 s sur fixture. Aucun SLA de révocation. |
+| Export fichier Cube REST et rapports planifiés | NOT_PROVEN / NOT_TESTED | CSV retourne 400, route export 404 ; rapports planifiés non testés. |
 | SQL Lab, SQL arbitraire, liens publics et rapports planifies | NOT_TESTED | Aucun candidat n'a ete configure pour des lecteurs. |
 | Isolation PostgreSQL directe apres reconstruction | NOT_PROVEN | PLT-822 n'a pas encore prouve la frontiere RLS effective. |
 | CPU/RAM, cold start, UX desktop/mobile, backup/restore | NOT_TESTED | A mesurer sur le POC, sans deploiement durable. |
