@@ -23,7 +23,7 @@ spec:
   rules: [{backendRefs: [{name: grist, port: 80}]}]
 ---
 # Le pod execute les formules Python des utilisateurs : clusterwide-dns-kubeapi lui ouvre l'API
-# Kubernetes et 10.0.0.0/8, egressDeny les ferme (modele silverbullet). Sortie : DNS et OIDC.
+# Kubernetes et 10.0.0.0/8, egressDeny les ferme (modele silverbullet). Sortie : DNS, OIDC et retour Gateway vers lui-meme.
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata: {name: grist-app, namespace: grist}
@@ -41,6 +41,10 @@ spec:
       toPorts: [{ports: [{protocol: TCP, port: "9000"}]}]
     - toFQDNs: [{matchName: auth.smadja.dev}]
       toPorts: [{ports: [{protocol: TCP, port: "443"}]}]
+    # Retour Gateway (hairpin) : Envoy juge la sortie du pod vers le backend final. Les controles /admin
+    # « health-check » et « websockets » appellent https://grist.smadja.dev, servi par ce meme pod.
+    - toEndpoints: [{matchLabels: {k8s:io.kubernetes.pod.namespace: grist, app.kubernetes.io/name: grist}}]
+      toPorts: [{ports: [{protocol: TCP, port: "8484"}]}]
   egressDeny:
     - toEntities: [kube-apiserver]
     - toCIDRSet: [{cidr: 10.0.0.0/8, except: [10.0.20.192/32]}]
