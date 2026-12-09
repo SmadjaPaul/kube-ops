@@ -6,8 +6,9 @@ pour les actions. Pas de micro web app Life generaliste, pas d'achat.
 
 Etat au 2026-12-09 : Glance et ses widgets non sensibles sont deployes ; la BI n'est
 **pas** deployee et aucun candidat n'est retenu. Le test
-`tests/harness/personal-analytics-contract-test.sh` garde ce verrou tant que la preuve
-d'autorisation end-to-end manque.
+`tests/harness/personal-analytics-contract-test.sh` controle les manifests suivis sous
+`k8s/applications` ; il ne constitue ni un inventaire du cluster ni une garde generale
+de deploiement.
 
 ## 1. Glance : portail non sensible livre
 
@@ -23,9 +24,10 @@ Trois proprietes du produit, verifiees sur le code upstream v0.8.8, commandent l
 
 PR kube-ops#2583 (`1da0e318c`) est mergee. La verification post-merge a observe
 `app-glance` Synced/Healthy et `APP_TEST=PASS` ; le test contractuel rapporte
-`widgets=5 bi=0`. Cela prouve le portail non sensible au niveau RUNTIME, pas une recette
-utilisateur ni l'isolation d'une BI. Les widgets prives restent refuses tant que
-l'identite effective et les ACL ne sont pas prouvees.
+`widgets=5 bi=0`. Le `bi=0` est le compte statique des repertoires candidats examines,
+pas une observation du cluster. Cela prouve le portail non sensible au niveau RUNTIME,
+pas une recette utilisateur ni l'isolation d'une BI. Les widgets prives restent refuses
+tant que l'identite effective et les ACL ne sont pas prouvees.
 
 ## 2. Candidats BI et chemin d'identite lecteur
 
@@ -85,7 +87,8 @@ Etat des preuves au 2026-12-09 :
 
 | Controle | Etat | Preuve / limite |
 |---|---|---|
-| Glance non sensible | RUNTIME PASS | Merge `1da0e318c`, revision Synced/Healthy ; aucune BI (`bi=0`). |
+| Glance non sensible | RUNTIME PASS | Merge `1da0e318c`, revision Synced/Healthy. |
+| Inventaire statique BI | STATIC PASS | `bi=0` dans `personal-analytics-contract-test.sh` compte les repertoires candidats sous `k8s/applications` ; ce n'est pas un inventaire runtime. |
 | Superset et Shaper sur deux identites, memes requetes et dashboard | NOT_TESTED | Aucun POC avec un serveur BI et des fixtures n'a ete execute. |
 | Runtime local isole deja disponible | BLOCKED | Inventaire verifie le 2026-12-09 : `colima list` retourne `No instance found`, `podman machine list` ne montre aucune machine et Superset n'est pas installe. Cet inventaire ne couvre pas toutes les options de runtime. Aucun runtime n'a ete demarre ni contacte via socket. |
 | API directe, filtres forges, export, cache et acces anonyme | NOT_TESTED | Pas de service BI ni d'identite de serving qualifiee. |
@@ -103,8 +106,12 @@ remplacent pas les tests du candidat reel.
 end_to_end_proof: not_proven
 ```
 
-Le contrat refuse toute application BI (superset, shaper, cube) tant que ce statut n'est
-pas `proven` et que l'app BI ne declare pas un OIDC natif (`auth: oidc` dans son `app-test.yaml`).
+Le contrat statique echoue si un repertoire candidat BI suivi sous `k8s/applications`
+est declare sans `end_to_end_proof: proven` et sans `auth: oidc` dans son `app-test.yaml`.
+Il ne voit pas les charges non suivies par ce scan et ne prouve pas l'absence de BI en
+runtime. Le choix de la frontiere d'identite reste ouvert a PLT-822 ; une voie API validee
+par JWT/JWKS devra etre representee et testee explicitement avant d'assouplir ou d'etendre
+ce contrat OIDC.
 
 Reste ouvert : la preuve de serving de PLT-822, la creation des identites synthetiques et
 des groupes Authentik (action de Paul), puis le POC BI avec fixtures. Il devra tester les
