@@ -49,9 +49,9 @@ Controle documentaire amont (09/12, pas une preuve de notre configuration) :
   le POC doit quand meme prouver l'isolation du cache avec deux identites.
 - Shaper annonce un controle des lignes par jeton JWT. L'emission du jeton et sa
   correspondance avec `issuer + subject` Authentik restent a qualifier.
-- Cube attend un security context signe dans un JWT ; ce chemin devrait etre emis et
-  valide explicitement. La presence d'OIDC seule ne prouve pas une delegation utilisateur
-  jusqu'a Cube.
+- Cube Core peut verifier un JWT via JWKS et exposer ses claims verifies dans le
+  `securityContext`. La propagation effective des claims Authentik jusqu'aux policies
+  doit etre executee ; la presence d'OIDC seule ne la prouve pas.
 
 Sources upstream :
 [Superset security](https://superset.apache.org/admin-docs/security/),
@@ -62,6 +62,32 @@ Sources upstream :
 
 Evidence n'est pas retenue comme BI privee multi-utilisateur : l'identite lecteur n'y est
 pas propagee. La duplication d'un dashboard par utilisateur n'est pas une cible.
+
+### Cube Core OSS : qualification documentaire du 09-12
+
+| Capacité | Disponibilité OSS documentée | Limite pour notre contrat |
+|---|---|---|
+| JWT/JWKS Authentik | Les API Core peuvent vérifier un JWT via JWKS URL et contrôler `iss`/`aud`; Authentik publie discovery et JWKS pour son provider OAuth2. | La configuration de notre issuer, audience et `sub` n'a pas été exécutée. |
+| Contexte et politiques | Les claims vérifiés alimentent le `securityContext`; `queryRewrite` et les politiques de lignes/colonnes peuvent appliquer des filtres depuis ce contexte. | Le mapping Authentik → groupes/policies et le refus lorsque le principal manque restent à tester. |
+| REST et SQL | L'API REST accepte l'authentification JWT. La SQL API utilise `checkSqlAuth(username, password)` et associe le contexte à cette authentification. | La doc ne montre pas de passage automatique du JWT REST à une connexion SQL de Superset ou Shaper. Garder la SQL API fermée aux lecteurs jusqu'à preuve d'une identité effective. |
+| PostgreSQL direct / RLS | Cube peut contraindre les requêtes de son modèle sémantique. | Aucune propagation automatique du principal vérifié vers une GUC ou un rôle PostgreSQL n'est établie. La source doit refuser les clients directs ; une RLS par utilisateur n'est pas prouvée par Cube seul. |
+| Cache / pré-agrégations | La clé de cache dérive de la requête SQL générée ; les contextes de compilation/refresh permettent de modéliser plusieurs tenants. | L'isolation des caches/rollups et leur invalidation après révocation ne sont pas garanties automatiquement par ces mécanismes ; test requis avec cache préchauffé. |
+| Révocation | Expiration et mise à jour des JWKS sont documentées. | La révocation immédiate d'un JWT ou d'un partage avec un cache chaud n'est pas démontrée. |
+| Superset / Shaper | La SQL API offre un protocole compatible PostgreSQL, utilisable par des clients SQL compatibles. | La compatibilité de transport ne prouve pas l'identité. Superset doit mapper chaque lecteur à `checkSqlAuth`; aucune intégration Shaper → Cube ni propagation OIDC n'est documentée dans ce contrôle. |
+
+Sources Cube/Authentik/Shaper : [JWT et JWKS](https://docs.cube.dev/embedding/authentication/jwt),
+[security context](https://docs.cube.dev/docs/data-modeling/access-control/context),
+[access policies](https://docs.cube.dev/docs/data-modeling/data-access-policies),
+[SQL API security](https://docs.cube.dev/reference/core-data-apis/sql-api/security),
+[SQL API](https://docs.cube.dev/reference/core-data-apis/sql-api),
+[pre-aggregations](https://docs.cube.dev/docs/pre-aggregations),
+[Authentik OAuth2 provider](https://docs.goauthentik.io/add-secure-apps/providers/oauth2),
+[Shaper security](https://taleshape.com/shaper/docs/security/).
+
+Conclusion documentaire : Cube Core reste candidat pour une frontière REST validant Authentik
+et appliquant les policies côté serveur ; ce contrôle ne sélectionne pas Cube et ne prouve
+aucun runtime. Ne pas développer de passerelle d'identité secondaire. Les accès SQL BI,
+Hermes via Agentgateway, la révocation et les caches restent à qualifier sur des fixtures.
 
 Chemin d'identite a prouver de bout en bout : `Authentik (OIDC)` -> `BI` -> `moteur
 semantique` -> `PostgreSQL`. Tant que le lien BI -> Cube n'est pas prouve, la cible de
