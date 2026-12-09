@@ -158,7 +158,7 @@ class TenantContractTest(unittest.TestCase):
         self.assertEqual(notifications["spec"]["data"][0]["remoteRef"]["key"],
                          "APP_HERMES_PERSONAL_T_6E91C2A8_NTFY_PASSWORD")
         self.assertEqual(notifications["spec"]["target"]["template"]["data"]["NTFY_TOKEN"],
-                         "hermes-t-6e91c2a8-publisher:{{ `{{ .publisher_password }}` }}")
+                         r'hermes-t-6e91c2a8-publisher:{{ `{{ "{{ .publisher_password }}" }}` }}')
         cilium = resource_from(values, "CiliumNetworkPolicy", "hermes-personal")
         self.assertEqual(cilium["spec"]["ingress"][0]["toPorts"][0]["ports"][0]["port"], "9119")
         egress = cilium["spec"]["egress"]
