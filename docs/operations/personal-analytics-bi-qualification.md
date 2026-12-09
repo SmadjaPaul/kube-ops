@@ -92,6 +92,31 @@ et appliquant les policies côté serveur ; ce contrôle ne sélectionne pas Cub
 aucun runtime. Ne pas développer de passerelle d'identité secondaire. Les accès SQL BI,
 Hermes via Agentgateway, la révocation et les caches restent à qualifier sur des fixtures.
 
+### POC Cube Core temporaire : REST et cache mémoire (09-12)
+
+Un essai local éphémère a ensuite exécuté Cube Core **1.8.37** avec PostgreSQL **17.12**,
+Node **24.22.3** et `CUBEJS_DEV_MODE=false`. Les fixtures Alice, Bob et agent, la clé RS256,
+le JWKS et l'issuer étaient synthétiques. Les listeners Cube, JWKS et PostgreSQL ont été
+vérifiés sur `127.0.0.1`; les processus et fichiers temporaires ont été supprimés. Aucun
+paquet ni service n'a été ajouté au dépôt ou conservé. npm a signalé 27 vulnérabilités
+transitives (2 low, 5 moderate, 20 high) ; aucune correction automatique n'a été appliquée.
+
+| Essai | Résultat observé | Limite |
+|---|---|---|
+| Même requête REST (`id`, `content`) avec JWT Alice/Bob | `RUNTIME PASS` : Alice voit `alice-1` et `bob-shared-1`; Bob voit `bob-1` et `bob-shared-1`. | Query REST synthétique, pas un dashboard Superset/Shaper. |
+| JWT falsifié / bearer absent | `RUNTIME PASS` : HTTP 403 pour signature invalide et pour absence de jeton. | Émetteur JWKS local synthétique, pas Authentik. |
+| Tentative de choisir `ownerId` | `RUNTIME PASS` pour le refus : membre masqué, HTTP 500. | Le refus est fermé mais le statut HTTP 500 doit être corrigé/qualifié avant une UX BI. |
+| Filtre forcé `principalId=bob` par Alice | `RUNTIME PASS` : résultat vide avec segment `rlsAccessDenied`. | Policy Cube testée sur ce modèle et cette requête uniquement. |
+| Partage puis révocation après préchauffage du cache | `RUNTIME PASS` : Alice perd `bob-shared-1` après 11 143 ms; Bob garde ses propres données. | Effet observé via refresh key ; révocation synchrone non prouvée. |
+| Accès direct PostgreSQL + GUC forgé | `RUNTIME PASS` : le login consumer peut setter la GUC mais reçoit `permission denied` sur la table. | La fixture n'activait pas PostgreSQL RLS ; refus par privilèges, distinct de la preuve Orilue#4. |
+| SQL API Cube, exports et pré-agrégations | `NOT_TESTED` ; SQL API restée fermée, aucune pré-agrégation/export configuré. | Interop BI et isolation des artefacts restent ouvertes. |
+| Agent, Agentgateway, Factory, Authentik réel et dbt rebuild | `NOT_TESTED` ; le principal agent et le JWKS étaient synthétiques. | Aucun raccordement de production ni accès Factory évalué. |
+
+Ce POC valide la faisabilité du chemin Cube REST/JWKS et l'application des filtres dans un
+runtime local temporaire. Il ne sélectionne pas Cube, ne valide pas une BI, Authentik réel,
+Agentgateway MCP, les exports/rollups, ni l'absence d'accès Factory. Aucune ingestion
+personnelle n'est autorisée par ce résultat.
+
 Chemin d'identite a prouver de bout en bout : `Authentik (OIDC)` -> `BI` -> `moteur
 semantique` -> `PostgreSQL`. Tant que le lien BI -> Cube n'est pas prouve, la cible de
 repli est `BI -> PostgreSQL securise`, ou une autre solution OSS. Point structurant : une
@@ -118,9 +143,11 @@ Etat des preuves au 2026-12-09 :
 |---|---|---|
 | Glance non sensible | RUNTIME PASS | Merge `1da0e318c`, revision Synced/Healthy. |
 | Inventaire statique BI | STATIC PASS | `bi=0` dans `personal-analytics-contract-test.sh` compte les repertoires candidats sous `k8s/applications` ; ce n'est pas un inventaire runtime. |
+| Cube REST JWT/JWKS, policies et cache mémoire | RUNTIME PASS (POC temporaire) | Essai synthétique 09-12 : requête Alice/Bob, signature invalide, partage/révocation observée à 11 143 ms et refus d'accès direct PG ; détails/limites ci-dessus. |
 | Superset et Shaper sur deux identites, memes requetes et dashboard | NOT_TESTED | Aucun POC avec un serveur BI et des fixtures n'a ete execute. |
-| POC Cube temporaire | NOT_TESTED | Node et les outils PostgreSQL sont présents, mais Cube n'est pas installé et le daemon Docker ne tourne pas. Une installation jetable en boucle locale est possible ; aucun runtime Cube n'a encore démarré. |
-| API directe, filtres forges, export, cache et acces anonyme | NOT_TESTED | Pas de service BI ni d'identite de serving qualifiee. |
+| Même dashboard BI pour deux lecteurs | NOT_TESTED | Le POC vérifie la même requête REST, pas un dashboard Superset/Shaper. |
+| API Cube REST, JWT/filtres forgés et cache mémoire | RUNTIME PASS (POC temporaire) | Absence de token/signature invalide refusées; principal Bob forgé par Alice donne un résultat vide; révocation de partage observée après 11 143 ms. |
+| Exports, pré-agrégations et rapports planifiés | NOT_TESTED | Aucun artefact/rollup n'était configuré dans le POC. |
 | SQL Lab, SQL arbitraire, liens publics et rapports planifies | NOT_TESTED | Aucun candidat n'a ete configure pour des lecteurs. |
 | Isolation PostgreSQL directe apres reconstruction | NOT_PROVEN | PLT-822 n'a pas encore prouve la frontiere RLS effective. |
 | CPU/RAM, cold start, UX desktop/mobile, backup/restore | NOT_TESTED | A mesurer sur le POC, sans deploiement durable. |
