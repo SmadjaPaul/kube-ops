@@ -18,6 +18,7 @@ rules:
       - pg-miniflux   # PRD-150
       - pg-orilue   # PLT-821: base analytique Orilue
       - pg-orilue--src   # PLT-821: role source Orilue (SELECT seul)
+      - pg-freelance   # PLT-835: role dedie de la base freelance (journal PRD-186)
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding

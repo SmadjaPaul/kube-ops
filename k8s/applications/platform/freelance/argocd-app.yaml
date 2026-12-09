@@ -1,0 +1,4 @@
+name: freelance
+namespace: freelance
+postMerge: notify
+preview: false

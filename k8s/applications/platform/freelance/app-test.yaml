@@ -1,0 +1,4 @@
+# PLT-835 : aucun service servi dans ce ticket (la procedure de brouillon PRD-186 n'est pas
+# deployee) ; surveillance par la couverture generique kube-prometheus-stack.
+exceptions:
+  observability: "aucun service servi (procedure de brouillon PRD-186 hors de ce ticket) ; couverture generique kube-prometheus-stack"
