@@ -122,6 +122,8 @@ expect_refused "no-egress-deny" "$app/networkpolicy.yaml" 's|cidr: 10.0.0.0/8|ci
 expect_refused "mart-window-filter" "$app/pipeline.yaml" 's/ WHERE published_at >= now().*90 days//'
 expect_refused "mart-window-filter" "$app/pipeline.yaml" 's/ AND published_at <= now()//'
 expect_refused "mart-window-filter" "$app/pipeline.yaml" 's/GROUP BY 1, 2;/GROUP BY 1, 2 UNION ALL SELECT NULL, NULL, count(*), max(published_at) FROM landing.miniflux_entries WHERE TRUE OR published_at >= now() - interval '\''90 days'\'' AND published_at <= now() GROUP BY 1, 2;/'
+expect_refused "mart-window-filter" "$app/pipeline.yaml" 's/GROUP BY 1, 2;/GROUP BY 1, 2\
+        UNION ALL SELECT NULL, NULL, count(*), max(published_at) FROM landing.miniflux_entries WHERE TRUE OR published_at IS NOT NULL GROUP BY 1, 2;/'
 
 if command -v shellcheck >/dev/null; then
   shellcheck -s bash "$0" || { echo "ORILUE_SQL_FIRST=FAIL reason=shellcheck" >&2; exit 1; }
