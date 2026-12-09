@@ -315,7 +315,7 @@
                       "template": {
                         "engineVersion": "v2",
                         "data": {
-                          "NTFY_TOKEN": "hermes-t-6e91c2a8-publisher:{{ .publisher_password }}"
+                          "NTFY_TOKEN": "hermes-t-6e91c2a8-publisher:{{ `{{ \"{{ .publisher_password }}\" }}` }}"
                         }
                       }
                     },
