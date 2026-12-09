@@ -90,7 +90,7 @@ check("valueFrom" in sec and sec["valueFrom"]["secretKeyRef"]["name"] == "grist-
 check("value" not in sec, "reason=oidc_secret_literal")
 check(env.get("GRIST_FORCE_LOGIN", {}).get("value") == "true", "reason=force_login")
 check(not {"GRIST_SERVER_EDITION", "GRIST_ACTIVATION", "GRIST_FORCE_ENABLE_ENTERPRISE"} & set(env), "reason=not_community")
-for n, s in (("GRIST_SESSION_SECRET", "grist-session"), ("GRIST_DEFAULT_EMAIL", "grist-oidc")):
+for n, s in (("GRIST_SESSION_SECRET", "grist-session"), ("GRIST_ADMIN_EMAIL", "grist-oidc")):
     check(env.get(n, {}).get("valueFrom", {}).get("secretKeyRef", {}).get("name") == s, f"reason=not_from_secret {n}")
 check([p["metadata"]["name"] for p in kind(workloads, "Password")] == ["grist-session"], "reason=session_not_generated")
 pvcs = kind(workloads, "PersistentVolumeClaim")

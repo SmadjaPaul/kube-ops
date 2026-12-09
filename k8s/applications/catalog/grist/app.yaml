@@ -101,7 +101,8 @@ spec:
             - {name: GRIST_OIDC_IDP_SCOPES, value: "openid email profile"}
             # Le pod ne demarre pas sans les Secrets grist-oidc et grist-session.
             - {name: GRIST_OIDC_IDP_CLIENT_SECRET, valueFrom: {secretKeyRef: {name: grist-oidc, key: OIDC_CLIENT_SECRET}}}
-            - {name: GRIST_DEFAULT_EMAIL, valueFrom: {secretKeyRef: {name: grist-oidc, key: ADMIN_EMAIL}}}
+            # Admin d'installation (/admin) : GRIST_ADMIN_EMAIL prime sur GRIST_DEFAULT_EMAIL.
+            - {name: GRIST_ADMIN_EMAIL, valueFrom: {secretKeyRef: {name: grist-oidc, key: ADMIN_EMAIL}}}
             # Sans lui, Grist signe les sessions avec une valeur publique de son code.
             - {name: GRIST_SESSION_SECRET, valueFrom: {secretKeyRef: {name: grist-session, key: GRIST_SESSION_SECRET}}}
           ports: [{name: http, containerPort: 8484}]
@@ -146,8 +147,8 @@ data:
       - "Experiences : elles restent dans le parcours existant (PLT-826), Grist n'en fait pas un second referentiel."
       - "PLT-823 (Orilue) : contrat de source API cote Orilue, pas un second referentiel ici."
 ---
-# PLT-825 : client OIDC et email administrateur lus dans Doppler (l'email est celui de l'admin
-# Authentik, cle existante : aucune adresse en Git).
+# PLT-825 : client OIDC et email administrateur lus dans Doppler, aucune adresse en Git. L'email
+# admin est celui que Grist recoit d'Authentik a la connexion OIDC, distinct de l'admin Authentik.
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
 metadata: {name: grist-oidc, namespace: grist}
@@ -157,7 +158,7 @@ spec:
   target: {name: grist-oidc, creationPolicy: Owner}
   data:
     - {secretKey: OIDC_CLIENT_SECRET, remoteRef: {key: APP_GRIST_OIDC_CLIENT_SECRET}}
-    - {secretKey: ADMIN_EMAIL, remoteRef: {key: APP_AUTHENTIK_ADMIN_EMAIL}}
+    - {secretKey: ADMIN_EMAIL, remoteRef: {key: APP_GRIST_ADMIN_EMAIL}}
 ---
 # Cle de session nee dans le cluster (aucun consommateur externe, rien de persiste chiffre avec).
 apiVersion: generators.external-secrets.io/v1alpha1
