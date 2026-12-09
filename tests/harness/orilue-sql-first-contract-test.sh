@@ -36,7 +36,7 @@ analyze() { # <racine> : analyse l'arbre (reel ou fixture) et remplit $tmp/viola
   # Le SQL : projections declarees = tables distantes, budget de requetes, ecritures confinees.
   yq eval-all -r 'select(.kind == "ConfigMap") | .data."extract.sql"' "$root/$app/pipeline.yaml" >"$tmp/extract.sql"
   yq eval-all -r 'select(.kind == "ConfigMap") | .data."transform.sql"' "$root/$app/pipeline.yaml" >"$tmp/transform.sql"
-  grep -Eiq "CREATE OR REPLACE VIEW mart\\.miniflux_daily AS SELECT .*FROM landing\\.miniflux_entries WHERE published_at >= now\\(\\) - interval '90 days' GROUP BY" "$tmp/transform.sql" || violation mart-window-filter
+  grep -Eiq "CREATE OR REPLACE VIEW mart\\.miniflux_daily AS SELECT .*FROM landing\\.miniflux_entries WHERE published_at >= now\\(\\) - interval '90 days' AND published_at <= now\\(\\) GROUP BY" "$tmp/transform.sql" || violation mart-window-filter
   yq eval-all -r '.projections[] | .table + " " + (.columns | join(" "))' "$tmp/contracts.yaml" |
     while read -r table cols; do
       want=$(tr ' ' '\n' <<<"$cols" | grep -v '^$' | sort | tr '\n' ' ')
@@ -115,6 +115,7 @@ expect_refused "bad-secret-read" "$app/externalsecret.yaml" 's|key: pg-orilue|ke
 expect_refused "column-grant-mismatch" "$db/orilue-database.yaml" 's/GRANT SELECT (id, /GRANT SELECT (content, id, /'
 expect_refused "no-egress-deny" "$app/networkpolicy.yaml" 's|cidr: 10.0.0.0/8|cidr: 192.0.2.0/24|'
 expect_refused "mart-window-filter" "$app/pipeline.yaml" 's/ WHERE published_at >= now().*90 days//'
+expect_refused "mart-window-filter" "$app/pipeline.yaml" 's/ AND published_at <= now()//'
 
 if command -v shellcheck >/dev/null; then
   shellcheck -s bash "$0" || { echo "ORILUE_SQL_FIRST=FAIL reason=shellcheck" >&2; exit 1; }

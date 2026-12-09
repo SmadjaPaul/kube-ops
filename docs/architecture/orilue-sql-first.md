@@ -15,7 +15,7 @@ Rôle source `orilue_src_miniflux` : `CONNECT`, `USAGE`, `SELECT` sur les seules
 
 Chaque ligne matérialisée porte `source_id` et `extracted_at` (`mart.source_freshness`). Le rejeu est idempotent : le job refait la fenêtre glissante de 90 jours dans une transaction (`DELETE` puis `INSERT`), donc une correction amont est reprise, une suppression amont disparaît ; hors fenêtre, les lignes sont gelées (pas de synchronisation incrémentale sans besoin démontré).
 
-Le mart `miniflux_daily.entries_90d` filtre lui aussi cette fenêtre : les lignes anciennes conservées dans `landing` ne gonflent pas l'indicateur.
+Le mart `miniflux_daily.entries_90d` filtre lui aussi la fenêtre glissante `[now() - 90 jours, now()]` : les lignes anciennes conservées dans `landing` et les timestamps futurs ne gonflent pas l'indicateur.
 
 ## 4. Reprise, coût, portes
 
