@@ -58,6 +58,8 @@ class TenantContractTest(unittest.TestCase):
             "set -eu\n/opt/hermes/docker/entrypoint-dispatch.sh gateway run &\nchild=$!\ntrap 'kill -TERM \"$child\" 2>/dev/null || true' TERM INT\nwait \"$child\""
         ])
         self.assertFalse(values["bootstrap"]["enabled"])
+        self.assertFalse(values["bootstrap"]["overwrite"])
+        self.assertFalse(values["tests"]["enabled"])
         self.assertFalse(values["dashboard"]["enabled"])
         self.assertEqual(values["persistence"]["existingClaim"], "hermes-data")
         self.assertEqual(values["persistence"]["subPath"], "hermes-home")
@@ -150,6 +152,8 @@ class TenantContractTest(unittest.TestCase):
         self.assertEqual(values["config"], {})
         self.assertNotIn("OPENAI_BASE_URL", values)
         self.assertFalse(values["bootstrap"]["enabled"])
+        self.assertFalse(values["bootstrap"]["overwrite"])
+        self.assertFalse(values["tests"]["enabled"])
         self.assertEqual(values["extraEnvFrom"], [
             {"secretRef": {"name": "hermes-runtime"}},
             {"secretRef": {"name": "hermes-notifications"}}])
