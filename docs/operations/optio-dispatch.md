@@ -181,25 +181,28 @@ tâches sur Claude sans conversion des tâches existantes. Pour rendre au dépô
 fois ses tâches Pi terminées : revert de la politique `pi-image.yaml`, puis suppression du pod inactif par
 Optio. Aucun preset ou réglage du travail planifié n'est changé par ce raccord.
 
-Reprise native bornée (PLT-773) : les tâches de ticket d'agent-harness (seules : jamais une REPRISE, revue ou
-correction créée par le dispatch) sont créées avec `autoResume: true`. Optio les reprend seul sur conflit, CI
-rouge ou demande de changement, 3 fois au plus. Le dispatch ne crée alors aucune `[REPRISE …]` pour ces causes
-sur une telle tâche ; il garde la reprise d'une PR verte (PLT-639), les relances et le claim ; `autoMerge` reste
-`false`.
+Reprise native bornée (PLT-773) : seules les tâches Pi de ticket d'agent-harness (jamais une REPRISE, revue,
+correction ou tâche Claude Code créée par le dispatch) sont créées avec `autoResume: true`. Optio les reprend
+seul sur conflit, CI rouge ou demande de changement, 3 fois au plus. Les tâches Claude restent sous le garde
+quota du dispatch. Le dispatch ne crée aucune `[REPRISE …]` sur une tâche portant déjà `autoResume=true`, même
+si la liste des dépôts natifs est vidée ; il garde la reprise d'une PR verte (PLT-639), les relances et le claim ;
+`autoMerge` reste `false`.
 
 Coupe-circuit, deux variables distinctes :
 
-- `OPTIO_NATIVE_RESUME_REPOS=""` dans le job dispatch : plus de tâche native créée, et le dispatch reprend de
-  nouveau lui-même (REPRISE) les tâches déjà natives. Optio, lui, continue de reprendre celles-ci.
+- `OPTIO_NATIVE_RESUME_REPOS=""` dans le job dispatch : plus de tâche native créée. Les tâches déjà créées
+  avec `autoResume=true` restent réservées à Optio et ne sont pas reprises par le dispatch. Le transfert au
+  dispatch n'est sûr qu'après avoir mis explicitement `autoResume=false` sur la tâche Optio.
 - `OPTIO_MAX_AUTO_RESUMES` (déploiement Optio) : plafond par défaut, surchargé par le plafond du dépôt dans Optio
-  (`maxAutoResumes`, non lisible par l'API MCP : NOT_PROVEN, à lire dans l'UI). `0` ne coupe pas un dépôt qui a sa
-  valeur ; il ne rend pas non plus les REPRISE au dispatch. Pour tout arrêter : vider la première variable.
+  (`maxAutoResumes`). L'UI du dépôt agent-harness n'expose pas cette valeur : plafond effectif 3 NOT_PROVEN tant
+  qu'il n'est pas confirmé dans une vue qui la montre. `0` ne coupe pas un dépôt qui a sa valeur ; il ne rend
+  pas non plus les REPRISE au dispatch. Pour arrêter les nouvelles reprises natives : vider la première variable.
 
-Après plafond ou coupe-circuit : `needs_attention`, reprise manuelle (un Resume de Paul rend 3 reprises de plus).
-Limites : la distinction PLT-659 (`owner_gate_verdict`) est perdue sur les tâches natives (un check rouge
-qui exige Paul peut provoquer jusqu'à 3 reprises inutiles par tête rouge, puis Needs you) ; `quota.jq` ne
-s'applique pas aux reprises natives (jusqu'à 3 tentatives non refroidies par tâche ; état après un 429 :
-NOT_PROVEN).
+Après plafond : `needs_attention`, reprise manuelle (un Resume de Paul rend 3 reprises de plus). La reprise
+native n'applique ni `quota.jq` ni `owner_gate_verdict` : le quota passerelle/abonnement n'est pas refroidi
+après 429 et une porte propriétaire rouge peut provoquer jusqu'à 3 reprises inutiles. Le dispatch conserve
+ces gardes pour ses propres reprises. Ces limites justifient le périmètre Pi seulement ; tout travail dépendant
+de l'abonnement Claude reste en attente ou est transféré explicitement vers Pi/MiniMax avant sa prise.
 
 **Release versionnée.** La release du travail planifié est
 [`scripts/optio/pi-release.json`](../../scripts/optio/pi-release.json) : export Atlas, image et bundles par digest,

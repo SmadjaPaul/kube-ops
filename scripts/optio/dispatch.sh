@@ -141,12 +141,13 @@ readonly QUOTA_MEMORY=21600
 # Dépôts PR-only. L'agent y ouvre la PR et le merge reste humain. Les dépôts admis sur Pi
 # (pi-release.json) s'y ajoutent : leur merge est réservé au script (PLT-639).
 readonly NO_MERGE_REPOS=(website atlas)
-# PLT-773 : périmètre borné de la reprise native d'Optio. Les tâches de code de ces dépôts sont
+# PLT-773 : périmètre borné de la reprise native d'Optio. Les tâches Pi de code de ces dépôts sont
 # créées avec autoResume : Optio les reprend seul sur conflit, CI rouge ou demande de changement,
-# 3 fois au plus (OPTIO_MAX_AUTO_RESUMES). Le dispatch ne crée alors aucune REPRISE pour ces causes
-# sur une tâche autoResume ; il garde la reprise d'une PR verte (PLT-639), les relances et le reste.
-# Coupe-circuit sans merge : OPTIO_NATIVE_RESUME_REPOS="" dans le job dispatch : plus de tâche native
-# créée et le dispatch reprend de nouveau ; Optio, lui, reprend encore les tâches déjà natives.
+# 3 fois au plus (OPTIO_MAX_AUTO_RESUMES). Le dispatch ne crée aucune REPRISE sur une tâche qui porte
+# déjà autoResume, même quand le coupe-circuit est actif : Optio reste son seul propriétaire jusqu'à
+# ce que la tâche soit explicitement remise à autoResume=false.
+# Coupe-circuit sans merge : OPTIO_NATIVE_RESUME_REPOS="" dans le job dispatch empêche les nouvelles
+# tâches natives. Les tâches existantes continuent côté Optio ; le dispatch ne les reprend pas.
 # OPTIO_MAX_AUTO_RESUMES (déploiement Optio) n'est qu'un plafond par défaut, surchargé par dépôt.
 native_resume_repos="${OPTIO_NATIVE_RESUME_REPOS-agent-harness}"
 readonly NATIVE_RESUME_REASON='reprise native Optio (autoResume, PLT-773)'
@@ -1454,17 +1455,6 @@ plan_resumes() {
               "waiting"
             elif .checksStatus == "passing" then "green"
             else "no-ci" end' "$work_dir/pr-status.json")"
-        # PLT-773 : sur une tâche autoResume, Optio reprend seul le conflit, la CI rouge et la
-        # demande de changement : aucune REPRISE concurrente. Une PR verte reste au dispatch.
-        # Le saut exige aussi le coupe-circuit du job inactif : OPTIO_NATIVE_RESUME_REPOS="" rend les REPRISE.
-        if [ "$(jq -r '.native // false' <<<"$entry")" = true ] &&
-          is_native_resume_repo "$(jq -r '.repo' <<<"$entry")" &&
-          { [ "$state" = conflict ] || [ "$state" = failing ] ||
-            [ "$(jq -r '.reviewStatus // ""' "$work_dir/pr-status.json")" = changes_requested ]; }; then
-          jq -c --arg reason "$NATIVE_RESUME_REASON" '. + {skip: $reason}' <<<"$entry" \
-            >>"$work_dir/resume-skips.ndjson"
-          continue
-        fi
         # PLT-659 : une PR réservée à Paul dont un check est rouge n'est reprise que si un check
         # autre qu'une porte d'approbation de Paul échoue. Checks illisibles : aucune reprise.
         if [ "$state" = failing ] && [ "$(jq -r '.reserved' <<<"$entry")" = true ]; then
@@ -1477,6 +1467,17 @@ plan_resumes() {
               continue
               ;;
           esac
+        fi
+        # PLT-773 : autoResume est une réservation de reprise détenue par Optio. Ne jamais
+        # reprendre ici une tâche déjà marquée native, y compris après activation du coupe-circuit.
+        # Le coupe-circuit interdit les nouvelles réservations ; il ne transfère pas les anciennes.
+        # Une PR verte garde son flux de dispatch (PLT-639).
+        if [ "$(jq -r '.native // false' <<<"$entry")" = true ] &&
+          { [ "$state" = conflict ] || [ "$state" = failing ] ||
+            [ "$(jq -r '.reviewStatus // empty' "$work_dir/pr-status.json")" = changes_requested ]; }; then
+          jq -c --arg reason "$NATIVE_RESUME_REASON" '. + {skip: $reason}' <<<"$entry" \
+            >>"$work_dir/resume-skips.ndjson"
+          continue
         fi
         case "$state" in
           closed) reason="PR fermée ou mergée";;
@@ -3182,9 +3183,9 @@ retry_blocked_reason() {
 
 create_task() {
   local name=$1 prompt=$2 model=$3 repo=$4 agent_type=$5 native=false
-  # PLT-773 : seules les tâches de ticket sont natives ; une REPRISE, une revue ou une correction
-  # ne l'est jamais (jamais deux tâches autoResume sur la même PR).
-  if [ "${6:-}" = tasks ] && is_native_resume_repo "$repo"; then native=true; fi
+  # PLT-773 : seules les tâches Pi de ticket sont natives ; les tâches Claude restent soumises
+  # au garde quota du dispatch. Une REPRISE, une revue ou une correction n'est jamais native.
+  if [ "${6:-}" = tasks ] && [ "$agent_type" = pi ] && is_native_resume_repo "$repo"; then native=true; fi
   jq -n --arg title "$name" --arg prompt "$prompt" --arg repo "$repo" \
     --arg model "$model" --arg agent "$agent_type" --arg credential "$pi_credential_id" \
     --argjson native "$native" \
