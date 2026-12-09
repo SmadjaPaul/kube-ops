@@ -109,6 +109,9 @@ for name, t in tables.items():
     for col in t["columns"]:
         check(not re.search(r"score|moral|global", col, re.I), f"reason=score_column {name}.{col}")
 check(not re.search(r"^\s*rows:", model_raw, re.M), "reason=rows_present")
+for _doc in yaml.safe_load_all(open("k8s/applications/catalog/grist/app.yaml")):
+    for _k, _v in ((_doc or {}).get("metadata", {}).get("annotations") or {}).items():
+        check(isinstance(_v, str), f"reason=annotation_not_string {_doc.get('kind')} {_k}")
 d = " ".join(model.get("deferred", []))
 check("PRD-165" in d, "reason=prd165_not_deferred")
 check("PLT-826" in d, "reason=experiences_not_deferred")
