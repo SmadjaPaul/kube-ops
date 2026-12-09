@@ -181,6 +181,13 @@ tâches sur Claude sans conversion des tâches existantes. Pour rendre au dépô
 fois ses tâches Pi terminées : revert de la politique `pi-image.yaml`, puis suppression du pod inactif par
 Optio. Aucun preset ou réglage du travail planifié n'est changé par ce raccord.
 
+Reprise native bornée (PLT-773) : les tâches d'agent-harness sont créées avec `autoResume: true`. Optio les
+reprend seul sur conflit, CI rouge ou demande de changement, 3 fois au plus (`OPTIO_MAX_AUTO_RESUMES`, sauf
+plafond propre au dépôt dans Optio) ; le
+dispatch ne crée alors aucune `[REPRISE …]` pour ces causes sur une tâche `autoResume`. Il garde la reprise d'une
+PR verte (PLT-639), les relances et le claim ; `autoMerge` reste `false`. Coupe-circuit :
+`OPTIO_NATIVE_RESUME_REPOS=""` dans le job (nouvelles tâches), `OPTIO_MAX_AUTO_RESUMES=0` (toutes), ou revert.
+
 **Release versionnée.** La release du travail planifié est
 [`scripts/optio/pi-release.json`](../../scripts/optio/pi-release.json) : export Atlas, image et bundles par digest,
 les dépôts admis, et aucun secret. Le travail planifié la télécharge depuis `main` comme `dispatch.sh`, et reçoit
