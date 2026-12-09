@@ -1,70 +1,40 @@
-# BookOrbit — 2026-11-08 owner-approved admission candidate; runtime NOT proven
+# BookOrbit — admitted in desired state; user workflow NOT_PROVEN
 
-**Historical decision hold (2026-10-27, PLT-122), superseded by owner approval on 2026-11-08:** The previous ADMISSION_PAUSED gate was a hold on architecture selection. The owner now chooses BookOrbit 3.6.0 as the only new reader and explicitly retires Decypharr, without introducing any replacement downloader while awaiting official upstream TorBox support. This is a reversible *pause*, not an
-authorization to delete the staged manifests or any persistent data.
+## Current qualification boundary (checked against kube-ops `main`)
 
-The maintainer has publicly acknowledged previously creating BookLore
-(https://www.reddit.com/r/selfhosted/comments/1w9h1b4/). Its governance history
-and upstream support are evaluation risks; allegations about software
-quality are not equivalent to a demonstrated vulnerability.
+- **STATIC / desired state:** `k8s/applications/media/kustomization.yaml` includes
+  `bookorbit`; `argocd-app.yaml` declares the dedicated `media/bookorbit`
+  Application. The workload manifest pins BookOrbit **v3.9.0** to digest
+  `sha256:79cd9c66c990a82944514e3e82d5be5987f21eda96cb37a378ed1484043716fc`.
+  The aggregate Media kustomization is an inventory/equivalence input; Argo
+  manages the app through its dedicated descriptor.
+- **RECONCILED:** this Git state does not establish that Argo is Synced and
+  Healthy at this revision. Record fresh post-merge evidence before reporting
+  reconciliation as PASS.
+- **RUNTIME / USER:** PRD-122 records Authentik OIDC login on
+  `book.smadja.dev` from Paul's phone over 4G as PASS (USER, 2026-12-02).
+  Family-account access, denial for users without a group, and KOReader/OPDS
+  credentials remain NOT_TESTED or NOT_PROVEN. This file does not establish
+  current CNPG, ESO, backup, or Kindle catalogue/download/sync/offline health.
+- **Exposure (PRD-122):** desired state uses `book.smadja.dev` for `APP_URL` and
+  `CLIENT_URL`. The approved tunnel exposure does not require Cloudflare
+  Access (D-2026-11-30-03); BookOrbit authentication is the application
+  control. Do not add a firewall rule or change exposure as part of this guide.
+- **Safety:** keep automated searching and unapproved source egress disabled;
+  do not introduce a downloader, change queue categories, or reuse secrets or
+  persistent data for another reader without the required review.
 
-Before resuming admission, compare the former Audiobookshelf +
-AudiobookRequest workflow (AudiobookRequest and
-Audiobookshelf were retired and would need a *new* deployment) with
-Calibre-Web Automated for ebooks, and Kavita/Komga for comics/manga.
-Chaptarr is an optional acquisition-manager candidate, *not* a reading UI.
-Choose based on actual user workflows, French-language metadata, OIDC,
-backups, maintainer continuity and a disposable fixture test. In addition,
-BookOrbit upstream explicitly marks network/distributed filesystems unsupported
-(https://github.com/bookorbit/bookorbit#unsupported-storage-configurations):
-qualify the actual Longhorn mount semantics before asserting compatibility;
-do not equate a block-backed PVC with a tested supported local filesystem. No new reader
-may be admitted by silently reusing BookOrbit secrets or existing PVCs.
+The admission decision and desired-state import were delivered earlier under
+PLT-251. The 2026-10/11 candidate and admission checklist below are historical
+context, not a pending request to add BookOrbit to the Media root again. This
+README is not a runtime report; preserve separate STATIC, RECONCILED, RUNTIME,
+and USER evidence.
 
-**Gate:** changing the Media root to include `bookorbit` requires an explicit
-new architecture decision and a separate reviewed admission PR. Retain all
-static safety contracts in the meantime.
+## Historical private restore/admission procedure (PLT-251)
 
-Updated staged candidate: **BookOrbit v3.6.0** (published 2026-10-28).
-The deployment proposal imports `- bookorbit` in its dedicated draft admission branch; this does not prove that Argo, ESO, CNPG, the worker blueprint or the user's OIDC session is Ready.
-A dedicated admission PR, image digest and runtime tests are mandatory.
-
-## Current qualification boundary (2026-10-25)
-
-- **STATIC PASS:** the v3.6.0 image is digest-pinned, the workload is
-  non-root, the inactive package renders, and the staged contract passes.
-- **RECONCILED/RUNTIME:** not applicable yet. `bookorbit` is not imported by
-  the Media root and no BookOrbit Deployment, PVC, CNPG Cluster,
-  ExternalSecret, ObjectStore or HTTPRoute is present in the cluster.
-- **CNPG baseline:** the cluster currently runs CloudNativePG 1.29.1 and the
-  Barman Cloud plugin v0.11.0; BookOrbit PostgreSQL health, extension
-  availability and backup status remain unexecuted until admission.
-- **PVC backup gate:** `bookorbit-data` needs an explicit Velero/Kopia
-  filesystem-backup schedule and a restore probe in the admission change.
-  The current media schedules do not provide a BookOrbit-specific selector.
-- **Identity gate:** the Barman manifest uses the per-bucket Cloudflare R2
-  writer (`R2_CNPG_WRITER_*` and `R2_S3_ENDPOINT` in Doppler, bucket
-  `homelab-backup-cnpg`), like Immich and Vikunja (PLT-219/PLT-73). Nothing
-  goes to Hetzner. No secret value belongs in this repo.
-- **Exposure (PRD-122):** the HTTPRoute serves `book.smadja.dev` on
-  `Gateway/internal` and `Gateway/external`. Per D-2026-11-30-03 the tunnel
-  exposure does not require Cloudflare Access: the BookOrbit authentication is
-  the only control. Access (homelab-infra MANDAT 28) stays permitted and
-  optional. Rollback: remove `external` first. The former `bookorbit` host name
-  is not served.
-- **Path gate:** upstream v3.6 creates `APP_DATA_PATH` and its Book Dock
-  directory at startup. The configured `/data/book-dock` path is therefore
-  a runtime check, not a reason to mutate the shared media-layout job.
-
-The admission PR must sequence the dedicated backup identity, PVC backup and
-restore proof, ESO readiness, CNPG health/extensions, and only then the
-Argo import. No Decypharr or torrent client is part of the approved BookOrbit deployment. Wait for official upstream BookOrbit native TorBox support; manual Book Dock imports are allowed.
-
-## Private restore/admission procedure (prepared, not executed)
-
-The following evidence is required before a separate admission PR may import
-this directory into the Media root. It is intentionally a runbook contract;
-this staged PR performs no Kubernetes mutation and no credentialed probe.
+This checklist records the original admission gates. It is retained for audit
+context; it does not assert that every runtime probe passed, and it is not a
+new authorization to mutate the cluster or rerun a production migration.
 
 1. **Static:** run `kustomize build k8s/applications/media/bookorbit`, the
    staged contract, and `just check`. Confirm that the Media root
@@ -89,55 +59,58 @@ this staged PR performs no Kubernetes mutation and no credentialed probe.
    verify a sentinel file, UID/GID 2501 ownership, `/appdata` readability,
    and the `/data/book-dock` plus `/data/media/books` path contract. Do not
    delete or reinitialize the production claim.
-5. **Private admission:** merge the dedicated BookOrbit admission PR only after
-   all preceding gates pass. Keep indexer/source egress and
-   automatic searching disabled. The owner has approved this target, but tests
-   and runtime evidence must precede promotion.
+5. **Historical admission:** the dedicated admission change is already in
+   desired state. Any future change to exposure, storage, identity, or source
+   egress still needs its own review and the applicable checks. Keep
+   automatic searching disabled unless a separate authorized source is
+   selected.
 
-## Upstream-verified features
+## Current network and integration boundary
 
-- Books / comics / audiobooks in user libraries. Requests is labelled Beta:
-  user requests -> human moderation -> enabled permitted source -> download
-  client -> Book Dock -> library. There are no bundled indexers/sources.
-- Torrent download clients include qBittorrent. BookOrbit 3.2.0 source
-  (reconfirmed before 3.5.0 upgrade) sends POST to `/api/v2/auth/login`
-  WITHOUT category, then calls other endpoints with a SID cookie. This
-  matches the **known Sonarr ↔ Decypharr v2.5 category-auth incompatibility**.
-  Do not assume it works solely because qBittorrent `/app/version` is 200.
-- BookOrbit demands a path mapping even for shared filesystems.
-  Both applications mount `media-share` at `/data`, so choose:
-  `/data/decypharr-downloads -> /data/decypharr-downloads`.
-- Book Dock staging: `BOOK_DOCK_PATH=/data/book-dock`, library:
+- BookOrbit supports books, comics, and audiobooks. Its request flow depends on
+  a human-approved configured source. This deployment also carries a custom
+  MyAnonaMouse plugin; this README does not claim that search or download has
+  passed an end-to-end runtime qualification.
+- Current network rules are in `networkpolicy.yaml`. HTTPS FQDN egress covers
+  TorBox API/CDN, LibriVox/Internet Archive/Gutenberg, metadata hosts, MAM
+  hosts, and Authentik. PostgreSQL is a separate endpoint rule on port 5432;
+  BookOrbit can also reach the dedicated `qbittorrent-mam` API on port 8080.
+  A nearby policy comment says MAM source egress remains denied, which conflicts
+  with explicit MAM FQDN entries. Treat MAM qualification as NOT_PROVEN until
+  that policy intent and runtime behavior are reconciled. Do not infer Prowlarr
+  or any other source access.
+- Historical only: BookOrbit 3.2 / Decypharr v2.5 qBittorrent auth behavior
+  was investigated before Decypharr was retired. That investigation is not
+  evidence about the current 3.9.0 integration or the MAM qBittorrent service.
+- Current manifest paths: `BOOK_DOCK_PATH=/data/book-dock`, library:
   `/data/media/books`. Parent `/data` on same filesystem => hardlinks
   possible, but only a real hardlink test can prove it.
 - `BOOK_REQUEST_ENCRYPTION_KEY` is mandatory to store client credentials
   securely; it already has an ESO **key-name** contract, not a proven value.
-- SSO Authentik staged blueprint is intentionally not imported. Bootstrap a
-  local admin first, configure browser OIDC, verify claims and superuser login,
-  and only then consider `DISABLE_LOCAL_AUTH=true`.
-- Metadata, book indexer and Prowlarr egress are NOT opened yet. A deliberate
-  narrow policy change is required when an authorized source is selected.
-- NetworkPolicy adds *only a dormant BookOrbit egress* to Decypharr 8282,
-  while the Decypharr ingress policy currently DOES NOT authorize BookOrbit.
-  Admit matching ingress only after auth regression tests are green.
-- No category changes after import or calls to `setCategory`: v2.5 and
-  v2.7 implement it with a null filter, risking mutation of the entire queue.
-- Existing SABnzbd, audiobook app, Jellyfin libraries, PVCs and live
-  Decypharr state remain unchanged by this staging PR.
+- The manifest keeps local admin and Authentik OIDC configuration in the
+  application. One Authentik login was validated from 4G (USER, 2026-12-02;
+  PRD-122); family-group authorization and reader credentials have separate
+  evidence requirements.
+- Historical only: the Decypharr 8282 egress, its ingress, and its v2.5/v2.7
+  `setCategory` behavior refer to the retired Decypharr integration. They do
+  not describe the current policy or establish the safety of another client.
 
-## Admission gates
+## Historical admission gates (PLT-251)
 
-1. Resolve + pin immutable image digest for v3.6.0, check upgrade-specific
-   API, health route, extension/Postgres dependencies and supported CPU arch.
+1. The original gate resolved and pinned v3.6.0; current desired state is
+   v3.9.0 at the digest above. Check upgrade-specific API, health route,
+   extension/Postgres dependencies and supported CPU arch.
 2. Verify CNPG 1.29+, PostgreSQL 18 `uuid-ossp`, `pg_trgm`,
    `unaccent`, `vector` and Barman Cloud backup ObjectStore, with
    real restore probe or report it NOT_EXECUTED.
 3. Provision/qualify (names only) Doppler `cluster/prd` ESO BookOrbit keys,
    CNPG app secret and ingress/tls; no plaintext secrets.
-4. Render inactive Kustomize folder and run offline V1 checks. A separate
-   exact-SHA PR imports BookOrbit to Media root, after explicit go gate.
-5. Bootstrap local superuser, hardening, Authentik/OIDC browser test with
-   user/admin isolation and recovery login before disabling local.
+4. The folder is no longer inactive: BookOrbit is imported and has a dedicated
+   Argo Application descriptor. Keep static checks in CI for future changes.
+5. The original checklist required a local-admin bootstrap and OIDC
+   qualification. PRD-122 now records one successful Authentik login (USER);
+   family-group authorization, recovery access, and any local-auth disablement
+   remain separate checks and are not inferred here.
 6. **Historical, non-blocking (Decypharr retired, PLT-251):** qualify Decypharr no-category qBittorrent login for a **dedicated
    BookOrbit identity** without bypassing `use_auth=true`. Verify protected
    `/api/v2/torrents/info?category=bookorbit` not just `/app/version`.
@@ -164,12 +137,11 @@ this staged PR performs no Kubernetes mutation and no credentialed probe.
 - https://github.com/sirrobot01/decypharr/blob/v2.5/pkg/server/qbit/http.go
 
 
-## Upstream v3.6.0 candidate — staged only
+## Historical v3.6.0 candidate
 
-The pinned BookOrbit image was updated to `ghcr.io/bookorbit/bookorbit:3.6.0@sha256:bbb5da52e96dbbff1dd36f55454f9845e6cde264b4b3428a3ea783124a4ca62e` (upstream release 2026-10-28).
-The Media application root still excludes BookOrbit; the existing pause, separate
-CNPG/S3 credentials, Velero/Kopia PVC restore, OIDC and filesystem compatibility
-gates remain in force. No migration or live rollout is authorized by this change.
+This staging snapshot predates the PLT-251 admission and is retained for history.
+It no longer describes the current imported workload, which is pinned to v3.9.0
+above.
 
 ## MyAnonaMouse account guard (PRD-119)
 
