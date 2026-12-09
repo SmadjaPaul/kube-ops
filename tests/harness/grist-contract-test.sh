@@ -71,6 +71,11 @@ check({"toEntities": ["kube-apiserver"]} in deny, "reason=apiserver_not_denied")
 check({"toCIDRSet": [{"cidr": "10.0.0.0/8", "except": ["10.0.20.192/32"]}]} in deny, "reason=private_net_not_denied")
 https = [{"ports": [{"protocol": "TCP", "port": "443"}]}]
 check([(e["toFQDNs"], e.get("toPorts")) for e in app_pol["spec"]["egress"] if "toFQDNs" in e] == [([{"matchName": "auth.smadja.dev"}], https)], "reason=fqdn_egress")
+# Sorties vers des pods : DNS, Authentik:9000 et Grist lui-meme:8484 (retour Gateway des controles /admin), rien d'autre.
+ep = sorted((tuple(sorted(e["toEndpoints"][0]["matchLabels"].items())), yaml.safe_dump(e.get("toPorts"))) for e in app_pol["spec"]["egress"] if "toEndpoints" in e)
+self_rule = ((("app.kubernetes.io/name", "grist"), ("k8s:io.kubernetes.pod.namespace", "grist")), yaml.safe_dump([{"ports": [{"protocol": "TCP", "port": "8484"}]}]))
+check(self_rule in ep, "reason=self_hairpin_egress")
+check(len(ep) == 3, "reason=endpoint_egress_count")
 deps = kind(workloads, "Deployment")
 check(len(deps) == 1, "reason=one_deployment")
 for d in deps:
