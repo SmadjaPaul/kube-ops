@@ -118,10 +118,11 @@ readonly JQ_WEEKLY_RESET='
 def weekly_reset_epoch($message; $failed_at):
   # jq 1.6 nests named groups under .namedCaptures; later releases expose them
   # directly. Read the stable match().captures array instead of capture().
-  (try ($message
-        | match("resets (?<reset>[A-Za-z]{3} [0-9]{1,2}, [0-9]{1,2}(?:am|pm) \\(UTC\\))")
-        | .captures[] | select(.name == "reset") | .string
-        | strptime("%b %d, %I%p (UTC)")) catch null) as $reset
+  # Normalize an empty match stream to null so unsupported text still emits a candidate row.
+  (try ([$message
+         | match("resets (?<reset>[A-Za-z]{3} [0-9]{1,2}, [0-9]{1,2}(?:am|pm) \\(UTC\\))")
+         | .captures[] | select(.name == "reset") | .string][0]
+        | if . == null then null else strptime("%b %d, %I%p (UTC)") end) catch null) as $reset
   | (try ($failed_at | sub("\\.[0-9]+"; "") | fromdateiso8601) catch null) as $failed
   | if $reset == null or $failed == null then null else
       ($failed | gmtime | .[0]) as $year
