@@ -23,7 +23,8 @@ jq -e '
   (.paths["/entries"] | keys) == ["put"] and
   (.paths["/entries/ids"].get.operationId == "listUnreadEntryIds") and
   ([.paths["/entries/ids"].get.parameters[] | select(.name == "status")] | length == 1 and .[0].in == "query" and .[0].required == true and .[0].schema.enum == ["unread"]) and
-  ([.paths["/entries/ids"].get.parameters[] | select(.name == "limit")] | length == 1 and .[0].required == false and .[0].schema.minimum == 1 and .[0].schema.maximum == 100 and .[0].schema.default <= 100) and
+  ([.paths["/entries/ids"].get.parameters[] | select(.name == "limit")] | length == 1 and .[0].required == false and .[0].schema.type == "integer" and .[0].schema.minimum == 1 and .[0].schema.maximum == 100 and .[0].schema.default >= 1 and .[0].schema.default <= 100) and
+  ([.paths["/entries/ids"].get.parameters[] | select(.name == "offset")] | length == 1 and .[0].in == "query" and .[0].required == false and .[0].schema.type == "integer" and .[0].schema.minimum == 0 and .[0].schema.default == 0) and
   (.paths["/entries/ids"].get.responses["200"].content["application/json"].schema["$ref"] == "#/components/schemas/EntryIDsResult") and
   (.paths["/entries"].put.operationId == "markSelectedEntriesRead") and
   (.paths["/entries"].put.requestBody.required == true) and
@@ -31,11 +32,13 @@ jq -e '
   (.components.schemas.EntryIDsResult.required | sort) == ["entry_ids", "total"] and
   (.components.schemas.EntryIDsResult.properties | keys | sort) == ["entry_ids", "total"] and
   (.components.schemas.EntryIDsResult.properties.entry_ids.type == "array") and
+  (.components.schemas.EntryIDsResult.properties.entry_ids.items == {"type":"integer","format":"int64"}) and
+  (.components.schemas.EntryIDsResult.properties.total == {"type":"integer","minimum":0}) and
   (.components.schemas.EntryIDsResult.additionalProperties == false) and
   (.components.schemas.MarkReadRequest.properties | keys | sort) == ["entry_ids", "status"] and
   (.components.schemas.MarkReadRequest.required | sort) == ["entry_ids", "status"] and
-  (.components.schemas.MarkReadRequest.properties.entry_ids.minItems == 1 and .components.schemas.MarkReadRequest.properties.entry_ids.maxItems == 100) and
-  .components.schemas.MarkReadRequest.properties.status.enum == ["read"] and
+  (.components.schemas.MarkReadRequest.properties.entry_ids.type == "array" and .components.schemas.MarkReadRequest.properties.entry_ids.items == {"type":"integer","format":"int64"} and .components.schemas.MarkReadRequest.properties.entry_ids.minItems == 1 and .components.schemas.MarkReadRequest.properties.entry_ids.maxItems == 100) and
+  .components.schemas.MarkReadRequest.properties.status == {"type":"string","enum":["read"]} and
   .components.schemas.MarkReadRequest.additionalProperties == false and
   ([.["x-excluded-operations"][] | select(test("entries/\\{entryID\\}.*(fetch-content|save)|api-keys|administration"))] | length) >= 5
 ' "$fixture" >"$tmpdir/validated.json"
