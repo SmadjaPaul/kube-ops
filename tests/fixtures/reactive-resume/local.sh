@@ -22,9 +22,18 @@ case "${1:-help}" in
     endpoint="$(docker context inspect "$context" --format '{{.Endpoints.docker.Host}}')"
     [[ -z "${DOCKER_HOST:-}" && -z "${DOCKER_CONTEXT:-}" && "$endpoint" == unix://* ]] || { echo "Refusing non-local or overridden Docker context."; exit 1; }
     is_compose_v2() {
-      local version
+      local version prerelease identifier
       version="$("$@" version --short 2>/dev/null)" || return 1
-      [[ "$version" =~ ^v?2\.[0-9]+\.[0-9]+([-+][a-zA-Z0-9.+-]+)?$ ]]
+      [[ "$version" =~ ^v?2\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-([0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*))?(\+([0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*))?$ ]] || return 1
+      prerelease="${BASH_REMATCH[4]:-}"
+      [[ -n "$prerelease" ]] || return 0
+      IFS='.' read -r -a identifiers <<< "$prerelease"
+      for identifier in "${identifiers[@]}"; do
+        if [[ "$identifier" =~ ^[0-9]+$ && "$identifier" == 0* && ${#identifier} -gt 1 ]]; then
+          return 1
+        fi
+      done
+      return 0
     }
     if is_compose_v2 docker compose; then
       compose() { DOCKER_CONTEXT="$context" docker compose "$@"; }

@@ -56,17 +56,34 @@ grep -qx 'plugin|ps' "$CALLS"
 FAKE_PLUGIN=0 bash "$tmp/local.sh" up >/dev/null
 grep -qx 'standalone|local-test|up -d --wait --wait-timeout 180' "$CALLS"
 
-# Reject Compose v1 or malformed versions instead of launching a workload.
+# Accept valid SemVer prerelease/build metadata.
 : > "$CALLS"
-if FAKE_PLUGIN=0 FAKE_STANDALONE_VERSION=1.29.2 bash "$tmp/local.sh" up >/dev/null 2>&1; then
-  echo "Compose v1 was accepted" >&2
-  exit 1
-fi
-if FAKE_PLUGIN=1 FAKE_PLUGIN_VERSION=1.29.2 FAKE_STANDALONE_VERSION=unknown bash "$tmp/local.sh" status >/dev/null 2>&1; then
-  echo "invalid Compose versions were accepted" >&2
-  exit 1
-fi
-[[ ! -s "$CALLS" ]]
+FAKE_PLUGIN=0 FAKE_STANDALONE_VERSION=2.39.0-rc.1+build.5 bash "$tmp/local.sh" status >/dev/null
+grep -qx 'standalone|local-test|ps' "$CALLS"
+
+# Reject v1 and malformed SemVer before invoking either Compose command.
+for invalid_version in \
+  1.29.2 \
+  unknown \
+  2.39.0-a..b \
+  2.39.0+build+extra \
+  2.39.0-01 \
+  2.39.0- \
+  2.39.0+; do
+  : > "$CALLS"
+  if FAKE_PLUGIN=0 FAKE_STANDALONE_VERSION="$invalid_version" bash "$tmp/local.sh" status >/dev/null 2>&1; then
+    echo "invalid standalone Compose version was accepted: $invalid_version" >&2
+    exit 1
+  fi
+  [[ ! -s "$CALLS" ]] || { echo "standalone Compose was invoked for $invalid_version" >&2; exit 1; }
+
+  : > "$CALLS"
+  if FAKE_PLUGIN=1 FAKE_PLUGIN_VERSION="$invalid_version" FAKE_STANDALONE_VERSION="$invalid_version" bash "$tmp/local.sh" status >/dev/null 2>&1; then
+    echo "invalid Compose plugin and standalone versions were accepted: $invalid_version" >&2
+    exit 1
+  fi
+  [[ ! -s "$CALLS" ]] || { echo "Compose was invoked for $invalid_version" >&2; exit 1; }
+done
 
 # Reject remote contexts and environment overrides before invoking Compose.
 : > "$CALLS"
