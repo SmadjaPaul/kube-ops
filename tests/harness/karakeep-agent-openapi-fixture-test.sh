@@ -34,6 +34,16 @@ jq -e '
   all($ops[]; .security == [{"bearerAuth":[]}]) and
   all($ops[]; all((.parameters // [])[]; .name != "includeContent")) and
   all($ops[]; has("requestBody") | not)
-' "$spec" >/dev/null || fail "fixture admits a write, full-content parameter, or unauthenticated operation"
+' "$spec" >/dev/null || fail "fixture admits a write, includeContent search parameter, or unauthenticated operation"
+
+jq -e '
+  any(.components.schemas.Bookmark.properties.content.oneOf[];
+    .properties.content.type == "string" and .properties.content.nullable == true) and
+  any(.components.schemas.Bookmark.properties.content.oneOf[];
+    .properties.htmlContent.type == "string" and .properties.htmlContent.nullable == true)
+' \
+  "$spec" >/dev/null || fail "bookmark detail content field changed; requalify disclosure wording"
+grep -Fq 'does **not** exclude archived page content from the detail route' docs/contracts/karakeep-agent-readonly.md ||
+  fail "detail route content disclosure is not explicit in the contract"
 
 echo 'KARAKEEP_AGENT_OPENAPI_FIXTURE=PASS'

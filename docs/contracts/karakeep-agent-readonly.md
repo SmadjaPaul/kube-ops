@@ -2,11 +2,11 @@
 
 **Status:** STATIC fixture only; no gateway route or service is enabled.
 
-The reduced OpenAPI document in this directory is derived from Karakeep `v0.32.0`, the version pinned in `k8s/applications/ai/karakeep/web-statefulset.yaml`. Its only operations are `GET /bookmarks/search`, `GET /bookmarks/{bookmarkId}`, `GET /lists`, and `GET /lists/{listId}`. The fixture removes `includeContent` so callers cannot request the full archived page, and uses the reserved `.invalid` host so it cannot address a live service accidentally.
+The reduced OpenAPI document in this directory is derived from Karakeep `v0.32.0`, the version pinned in `k8s/applications/ai/karakeep/web-statefulset.yaml`. Its only operations are `GET /bookmarks/search`, `GET /bookmarks/{bookmarkId}`, `GET /lists`, and `GET /lists/{listId}`. The fixture removes the `includeContent` query parameter from search and uses the reserved `.invalid` host so it cannot address a live service accidentally. This does **not** exclude archived page content from the detail route: `GET /bookmarks/{bookmarkId}` returns the `Bookmark` schema, whose link variant includes `htmlContent` and archive asset references, and whose asset variant includes `content`.
 
 No create, update, delete, upload, admin, feed, or crawl operation is admitted. This keeps the fixture away from the server-side URL fetch that makes creating a URL bookmark an SSRF boundary. Miniflux's existing save-to-Karakeep path remains a separate user action and is not changed here.
 
-Search results can still include bookmark metadata and notes. Omitting `includeContent` prevents requesting the full archived page, but does not make returned data public or safe to send to a model. This fixture contains no personal records; any future data flow needs the PLT-769 tenant and disclosure proof.
+Search results can still include bookmark metadata and notes, and the detail route may return archived page text through `Bookmark.htmlContent` or `Bookmark.content`, plus archive asset references. Omitting `includeContent` only affects search responses; it does not prevent reading archived content by bookmark ID. Treat every response as private and untrusted, and do not send it to a model until the PLT-769 tenant and disclosure boundary are proven. This fixture contains no personal records.
 
 ## Authorization boundary
 
