@@ -34,7 +34,7 @@ jq -e '
   all($ops[]; .security == [{"bearerAuth":[]}]) and
   all($ops[]; all((.parameters // [])[]; .name != "includeContent")) and
   all($ops[]; has("requestBody") | not)
-' "$spec" >/dev/null || fail "fixture admits a write, includeContent search parameter, or unauthenticated operation"
+' "$spec" >/dev/null || fail "fixture admits a write, includeContent parameter, or unauthenticated operation"
 
 jq -e '
   any(.components.schemas.Bookmark.properties.content.oneOf[];
@@ -43,7 +43,9 @@ jq -e '
     .properties.htmlContent.type == "string" and .properties.htmlContent.nullable == true)
 ' \
   "$spec" >/dev/null || fail "bookmark detail content field changed; requalify disclosure wording"
-grep -Fq 'does **not** exclude archived page content from the detail route' docs/contracts/karakeep-agent-readonly.md ||
-  fail "detail route content disclosure is not explicit in the contract"
+grep -Fq 'Search and detail both reference the `Bookmark` response schema' docs/contracts/karakeep-agent-readonly.md ||
+  fail "search and detail schema sharing is not explicit in the contract"
+grep -Fq 'defaults to `false`' docs/contracts/karakeep-agent-readonly.md ||
+  fail "upstream includeContent default is not recorded"
 
 echo 'KARAKEEP_AGENT_OPENAPI_FIXTURE=PASS'
