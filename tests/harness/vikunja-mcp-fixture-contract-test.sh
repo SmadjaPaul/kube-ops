@@ -19,7 +19,7 @@ jq -e '
   .authentication.permissions == ["mcp:access", "tasks:read_all", "tasks:read_one", "tasks:create", "tasks:update"] and
   .allowTools == ["tasks_list", "tasks_read", "tasks_create", "tasks_update"] and
   ([.allowTools[], .denyExamples[]] | length == (unique | length)) and
-  ([.denyExamples[]] | index("tasks_delete") != null and index("tasks_bulk_update") != null and index("projects_delete") != null and index("project_teams_create") != null and index("task_comments_create") != null and index("task_attachments_delete") != null and index("teams_members_add") != null)
+  ([.denyExamples[]] | index("tasks_delete") != null and index("tasks_bulk_create") != null and index("tasks_bulk_update") != null and index("projects_delete") != null and index("project_teams_create") != null and index("task_comments_create") != null and index("task_attachments_delete") != null and index("teams_members_add") != null)
 ' "$fixture" >"$tmpdir/validated.json"
 
 grep -Fq 'vikunja/vikunja:2.8.0@sha256:' "$deployment"
