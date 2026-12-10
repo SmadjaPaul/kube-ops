@@ -116,8 +116,12 @@ readonly QUOTA_MODULE_PATH="scripts/optio/quota.jq"
 # shellcheck disable=SC2016 # programme jq
 readonly JQ_WEEKLY_RESET='
 def weekly_reset_epoch($message; $failed_at):
-  (try ($message | capture("resets (?<reset>[A-Za-z]{3} [0-9]{1,2}, [0-9]{1,2}(?:am|pm) \\(UTC\\))").reset
-         | strptime("%b %d, %I%p (UTC)")) catch null) as $reset
+  # jq 1.6 nests named groups under .namedCaptures; later releases expose them
+  # directly. Read the stable match().captures array instead of capture().
+  (try ($message
+        | match("resets (?<reset>[A-Za-z]{3} [0-9]{1,2}, [0-9]{1,2}(?:am|pm) \\(UTC\\))")
+        | .captures[] | select(.name == "reset") | .string
+        | strptime("%b %d, %I%p (UTC)")) catch null) as $reset
   | (try ($failed_at | sub("\\.[0-9]+"; "") | fromdateiso8601) catch null) as $failed
   | if $reset == null or $failed == null then null else
       ($failed | gmtime | .[0]) as $year
