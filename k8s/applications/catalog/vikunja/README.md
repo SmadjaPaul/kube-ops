@@ -1,37 +1,41 @@
-# Vikunja 2.7.0
+# Vikunja 2.8.0 native MCP
 
-Vikunja's native MCP server is available at:
+The deployment in `deployment.yaml` pins Vikunja `2.8.0`. Upstream provides a
+native Streamable HTTP MCP endpoint at `/api/v2/mcp`; this lane adds no wrapper,
+broker, client configuration, token, or runtime route.
 
-`https://tasks.smadja.dev/api/v2/mcp`
+## Proposed task tools
 
-The endpoint is provided by the official Vikunja image. It uses Streamable HTTP
-and requires a Vikunja API token with the `mcp:access` permission. No custom
-MCP wrapper or separate deployment is used.
+The synthetic contract at
+[`tests/fixtures/vikunja-mcp-task-tools.json`](../../../../tests/fixtures/vikunja-mcp-task-tools.json)
+uses only `https://vikunja.invalid/api/v2/mcp`. It describes a future bearer
+token with `mcp:access`, `tasks:read_all`, `tasks:read_one`, `tasks:create`, and
+`tasks:update`, and proposes `tasks_list`, `tasks_read`, `tasks_create`, and
+`tasks_update` for a personal task workflow.
 
-## R1 posture
+Vikunja 2.8.0 exposes a much larger MCP operation catalog. The upstream tool
+exposure allow-list and API-token route permissions are separate controls; the
+fixture's tool list does not prove that the server refuses other operations.
+The upstream token permission `tasks:update` is route-wide and cannot limit
+updates to due date, priority, or completion fields. `tasks:delete` and
+sharing/team administration are not part of the proposed token permissions.
 
-The 2.7.0 image upgrade is staged without a token, Kubernetes Secret,
-ExternalSecret, or client configuration. The endpoint therefore remains
-uncredentialed for automation: requests without a valid API token are rejected
-by Vikunja. Creating the bot, minting its token, sharing a project, and
-delivering the credential are R2 actions.
+## Evidence and activation gate
 
-## BOT_SECRET_CONTRACT (R2)
+`deployment.yaml` is static evidence of the image version only. The actual
+endpoint availability, bearer identity, project membership, effective route
+permissions, tool filtering, refusal, revocation, audit attribution, isolation,
+and data sent to a model are **NOT_PROVEN**. SSO alone is not backend
+authorization evidence.
 
-- Owner: Paul Personal.
-- Vikunja bot username: `bot-talos-vikunja-bot`.
-- Doppler key: `APP_VIKUNJA_BOT_TALOS_TOKEN`.
-- Future ESO target: `vikunja-mcp-bot`, key `VIKUNJA_MCP_TOKEN`.
-- Intended access: only the Paul Personal project, shared with project rights
-  `1` (read/write), never admin rights.
-- Required token permissions: `mcp:access`; `tasks:read_all`,
-  `tasks:read_one`, `tasks:create`, and `tasks:update`.
-- The intended task operations are read, create, set due date, set priority,
-  and complete. Native Vikunja token permissions are route-scoped, so
-  `tasks:update` cannot be narrowed to only those fields without a custom
-  wrapper; task deletion and project/team administration are not granted.
-- Token expiry, rotation, and the eventual MCP client consumer must be
-  explicitly chosen before the secret is created.
+Activation waits for PLT-769 and the shared PLT-796 recipe. Creating the bot,
+granting its project access, and minting/delivering a token are reserved actions
+tracked in PLT-362. No real bot, token, client, or service call was made for
+this fixture tranche.
 
-Do not create the bot, token, project grant, or secret as part of the R1 image
-upgrade.
+## Canonical sources
+
+- [Vikunja MCP guide](https://vikunja.io/help/mcp/)
+- [Vikunja API v2 guide](https://vikunja.io/docs/api-v2/)
+- [v2.8.0 MCP exposure allow-list](https://github.com/go-vikunja/vikunja/blob/v2.8.0/pkg/modules/mcp/exposure.go)
+- [v2.8.0 MCP connection settings](https://github.com/go-vikunja/vikunja/blob/v2.8.0/pkg/routes/api/v2/mcp.go)
