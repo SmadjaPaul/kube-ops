@@ -59,6 +59,7 @@ tests/harness/backup-audit-contract-test.sh
 tests/harness/agentgateway-cost-catalog-test.sh
 tests/harness/agentgateway-m4-route-test.sh
 tests/harness/miniflux-agent-fixture-contract-test.sh
+tests/harness/mealie-agentgateway-openapi-fixture-test.sh
 tests/harness/invoice-backup-test.sh
 # PLT-692 : le drill de restauration MySQL d'invoice-ninja doit importer le dump
 # dans la version du serveur de production ; le contrat refuse tout ecart.
