@@ -1651,6 +1651,7 @@ linear_retry_query='query OptioRetry($filter: IssueFilter!) {
   issues(filter: $filter, first: 50, includeArchived: true) {
     nodes {
       identifier
+      archivedAt
       state { type name }
       labels { nodes { name } }
       assignee { id }
@@ -1702,6 +1703,7 @@ mark_retry_tickets() {
           | ([$tickets[0][] | select(.identifier == $id)] | .[0]) as $t
           | . + {ticket:
               (if $t == null then "ticket absent du résultat Linear"
+               elif $t.archivedAt != null then "ticket Linear archivé"
                else
                  (($t.state.type // "") | lc) as $type
                  | ($t.state.name // "") as $name
