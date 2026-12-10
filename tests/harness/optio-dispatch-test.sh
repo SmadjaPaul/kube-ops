@@ -2823,6 +2823,11 @@ check_retry retry-in-progress "$(retry_case retry-in-progress "$code" '.')" 1
 check_retry retry-todo "$(retry_case retry-todo "$code" "$todo")" 1
 check_retry retry-done "$(retry_case retry-done "$code" '.state = {type: "completed", name: "Done"}')" \
   0 'ticket Linear Done'
+dir="$(retry_case retry-archived-duplicate "$code" \
+  '.state = {type: "duplicate", name: "Duplicate"} | .archivedAt = "2026-12-03T00:00:00Z"')"
+check_retry retry-archived-duplicate "$dir" 0 'ticket Linear Duplicate'
+body_of "$dir" graphql | jq -e '.query | contains("includeArchived: true")' >/dev/null ||
+  fail "reason=archived_retry_query_not_inclusive case=retry-archived-duplicate"
 check_retry retry-canceled \
   "$(retry_case retry-canceled "$code" '.state = {type: "canceled", name: "Canceled"}')" \
   0 'ticket Linear Canceled'
@@ -2840,7 +2845,7 @@ check_retry retry-waiting \
 check_retry retry-assigned "$(retry_case retry-assigned "$code" '.assignee = {id: "u"}')" \
   0 'ticket Linear assigné'
 check_retry retry-unknown "$(retry_case retry-unknown "$code" '.identifier = "PLT-1"')" \
-  0 'état du ticket Linear illisible'
+  0 'ticket absent du résultat Linear'
 check_retry retry-verify "$(retry_case retry-verify "$verify" "$todo | .labels.nodes = []")" 1
 check_retry retry-verify-blocked \
   "$(retry_case retry-verify-blocked "$verify" "$todo | .labels.nodes = [] | $blocked")" \
@@ -3029,7 +3034,7 @@ universe_ticket='def ticket($id): {identifier: $id, state: {type: "started", nam
 
 skipped_unread() {
   jq -e --arg id "$2" 'any(.skipped[]; .id == $id
-    and .reason == "état du ticket Linear illisible : pas de reprise")' \
+    and .reason == "ticket absent du résultat Linear : pas de reprise")' \
     <<<"$(actions_of "$1")" >/dev/null
 }
 

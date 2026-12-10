@@ -1643,7 +1643,7 @@ JQ
 # factory ou bloqué. L'état est lu ici, par lots de 50 tickets au plus.
 # shellcheck disable=SC2016
 linear_retry_query='query OptioRetry($filter: IssueFilter!) {
-  issues(filter: $filter, first: 50) {
+  issues(filter: $filter, first: 50, includeArchived: true) {
     nodes {
       identifier
       state { type name }
@@ -1681,6 +1681,7 @@ fetch_retry_tickets() {
 }
 
 # Ajoute « ticket » à chaque candidat : la raison de ne pas le reprendre, ou null.
+# La requête inclut les archivés afin de distinguer leur état terminal d'une ligne absente.
 # Jamais de reprise si le ticket est assigné, en attente (label) ou bloqué. Une tâche
 # de code exige wip:optio et un état à faire ou « In Progress » ; une vérification
 # exige un état à faire, sans label wip:.
@@ -1695,7 +1696,7 @@ mark_retry_tickets() {
           | ($c.name | startswith(($c.name | split("]")[0]) + "]" + $suffix)) as $verify
           | ([$tickets[0][] | select(.identifier == $id)] | .[0]) as $t
           | . + {ticket:
-              (if $t == null then "état du ticket Linear illisible"
+              (if $t == null then "ticket absent du résultat Linear"
                else
                  (($t.state.type // "") | lc) as $type
                  | ($t.state.name // "") as $name
