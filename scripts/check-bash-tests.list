@@ -231,3 +231,4 @@ tests/harness/grist-contract-test.sh
 tests/harness/orilue-sql-first-contract-test.sh
 # PLT-824 : portail Glance non sensible et une seule BI, sans preuve end-to-end.
 tests/harness/personal-analytics-contract-test.sh
+tests/harness/karakeep-agent-openapi-fixture-test.sh
