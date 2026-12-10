@@ -13,6 +13,7 @@ tests/harness/trilium-probe-test.sh
 # PRD-152 : les sondes de Miniflux visent ses points natifs (/readyz, /healthz), pas la
 # racine / qui ne touche jamais PostgreSQL.
 tests/harness/miniflux-probe-test.sh
+tests/harness/miniflux-agent-fixture-contract-test.sh
 # PRD-151 : le provider Authentik Miniflux utilise le callback strict, les groupes permis
 # et les mêmes clés Doppler que l'ExternalSecret applicatif, sans secret littéral.
 tests/harness/miniflux-authentik-blueprint-contract-test.sh
