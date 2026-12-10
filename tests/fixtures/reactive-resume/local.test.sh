@@ -12,7 +12,8 @@ cat > "$tmp/bin/docker" <<'STUB'
 #!/usr/bin/env bash
 set -euo pipefail
 if [[ "${1:-}" == compose && "${2:-}" == version ]]; then
-  [[ "${FAKE_PLUGIN:-0}" == 1 ]]
+  [[ "${FAKE_PLUGIN:-0}" == 1 ]] || exit 1
+  printf "%s\n" "${FAKE_PLUGIN_VERSION:-v2.39.0}"
   exit
 fi
 if [[ "${1:-}" == context && "${2:-}" == show ]]; then
@@ -33,6 +34,10 @@ STUB
 cat > "$tmp/bin/docker-compose" <<'STUB'
 #!/usr/bin/env bash
 set -euo pipefail
+if [[ "${1:-}" == version ]]; then
+  printf "%s\n" "${FAKE_STANDALONE_VERSION:-2.39.0}"
+  exit
+fi
 printf 'standalone|%s|%s\n' "${DOCKER_CONTEXT:-}" "$*" >> "$CALLS"
 STUB
 chmod +x "$tmp/bin/docker" "$tmp/bin/docker-compose"
@@ -51,6 +56,18 @@ grep -qx 'plugin|ps' "$CALLS"
 FAKE_PLUGIN=0 bash "$tmp/local.sh" up >/dev/null
 grep -qx 'standalone|local-test|up -d --wait --wait-timeout 180' "$CALLS"
 
+# Reject Compose v1 or malformed versions instead of launching a workload.
+: > "$CALLS"
+if FAKE_PLUGIN=0 FAKE_STANDALONE_VERSION=1.29.2 bash "$tmp/local.sh" up >/dev/null 2>&1; then
+  echo "Compose v1 was accepted" >&2
+  exit 1
+fi
+if FAKE_PLUGIN=1 FAKE_PLUGIN_VERSION=1.29.2 FAKE_STANDALONE_VERSION=unknown bash "$tmp/local.sh" status >/dev/null 2>&1; then
+  echo "invalid Compose versions were accepted" >&2
+  exit 1
+fi
+[[ ! -s "$CALLS" ]]
+
 # Reject remote contexts and environment overrides before invoking Compose.
 : > "$CALLS"
 if FAKE_PLUGIN=1 FAKE_ENDPOINT=tcp://remote.invalid:2376 bash "$tmp/local.sh" status >/dev/null 2>&1; then
@@ -59,6 +76,10 @@ if FAKE_PLUGIN=1 FAKE_ENDPOINT=tcp://remote.invalid:2376 bash "$tmp/local.sh" st
 fi
 if DOCKER_HOST=tcp://remote.invalid:2376 FAKE_PLUGIN=1 bash "$tmp/local.sh" status >/dev/null 2>&1; then
   echo "DOCKER_HOST override was accepted" >&2
+  exit 1
+fi
+if DOCKER_CONTEXT=remote FAKE_PLUGIN=1 bash "$tmp/local.sh" status >/dev/null 2>&1; then
+  echo "DOCKER_CONTEXT override was accepted" >&2
   exit 1
 fi
 [[ ! -s "$CALLS" ]]

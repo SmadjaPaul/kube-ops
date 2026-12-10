@@ -21,9 +21,14 @@ case "${1:-help}" in
     context="$(docker context show)"
     endpoint="$(docker context inspect "$context" --format '{{.Endpoints.docker.Host}}')"
     [[ -z "${DOCKER_HOST:-}" && -z "${DOCKER_CONTEXT:-}" && "$endpoint" == unix://* ]] || { echo "Refusing non-local or overridden Docker context."; exit 1; }
-    if docker compose version >/dev/null 2>&1; then
-      compose() { docker compose "$@"; }
-    elif command -v docker-compose >/dev/null 2>&1; then
+    is_compose_v2() {
+      local version
+      version="$("$@" version --short 2>/dev/null)" || return 1
+      [[ "$version" =~ ^v?2\.[0-9]+\.[0-9]+([-+][a-zA-Z0-9.+-]+)?$ ]]
+    }
+    if is_compose_v2 docker compose; then
+      compose() { DOCKER_CONTEXT="$context" docker compose "$@"; }
+    elif command -v docker-compose >/dev/null 2>&1 && is_compose_v2 docker-compose; then
       # Pin the standalone Compose v2 binary to the already-validated context.
       compose() { DOCKER_CONTEXT="$context" docker-compose "$@"; }
     else
