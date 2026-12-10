@@ -2826,7 +2826,9 @@ check_retry retry-done "$(retry_case retry-done "$code" '.state = {type: "comple
 dir="$(retry_case retry-archived-duplicate "$code" \
   '.state = {type: "duplicate", name: "Duplicate"} | .archivedAt = "2026-12-03T00:00:00Z"')"
 check_retry retry-archived-duplicate "$dir" 0 'ticket Linear Duplicate'
-body_of "$dir" graphql | jq -e '.query | contains("includeArchived: true")' >/dev/null ||
+retry_request="$(grep -l 'query OptioRetry' "$dir"/body.[0-9]* || true)"
+[[ -n "$retry_request" ]] || fail "reason=missing_retry_query case=retry-archived-duplicate"
+jq -e '.query | contains("includeArchived: true")' "$retry_request" >/dev/null ||
   fail "reason=archived_retry_query_not_inclusive case=retry-archived-duplicate"
 check_retry retry-canceled \
   "$(retry_case retry-canceled "$code" '.state = {type: "canceled", name: "Canceled"}')" \
