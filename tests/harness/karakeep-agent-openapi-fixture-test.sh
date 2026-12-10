@@ -22,7 +22,6 @@ jq -e '
 
 expected=$(printf '%s\n' \
   'GET /bookmarks/search' \
-  'GET /bookmarks/{bookmarkId}' \
   'GET /lists' \
   'GET /lists/{listId}' | sort)
 actual=$(jq -r '.paths | to_entries[] | .key as $path | .value | keys[] | "\(ascii_upcase) \($path)"' "$spec" | sort)
@@ -37,14 +36,16 @@ jq -e '
 ' "$spec" >/dev/null || fail "fixture admits a write, includeContent parameter, or unauthenticated operation"
 
 jq -e '
-  any(.components.schemas.Bookmark.properties.content.oneOf[];
-    .properties.content.type == "string" and .properties.content.nullable == true) and
-  any(.components.schemas.Bookmark.properties.content.oneOf[];
-    .properties.htmlContent.type == "string" and .properties.htmlContent.nullable == true)
-' \
-  "$spec" >/dev/null || fail "bookmark detail content field changed; requalify disclosure wording"
-grep -Fq 'Search and detail both reference the `Bookmark` response schema' docs/contracts/karakeep-agent-readonly.md ||
-  fail "search and detail schema sharing is not explicit in the contract"
+  (.paths | has("/bookmarks/{bookmarkId}") | not) and
+  (.components.schemas.PaginatedBookmarks.properties.bookmarks.items["$ref"] == "#/components/schemas/BookmarkSummary") and
+  (.components.schemas.BookmarkSummary.additionalProperties == false) and
+  ((.components.schemas.BookmarkSummary.properties | keys | sort) == ["archived", "createdAt", "favourited", "id", "modifiedAt", "tags", "title"]) and
+  ([.components.schemas.BookmarkSummary | paths(scalars) as $p | $p[-1] as $key | select(["content", "htmlContent", "assets", "note", "summary", "contentAssetId", "fullPageArchiveAssetId", "precrawledArchiveAssetId"] | index($key))] | length == 0)
+' "$spec" >/dev/null || fail "bookmark projection exposes content, archive, note, or summary fields"
+grep -Fq 'metadata-only redacted projection' docs/contracts/karakeep-agent-readonly.md ||
+  fail "the metadata-only target projection is not documented"
+grep -Fq 'no such filter is configured or proven' docs/contracts/karakeep-agent-readonly.md ||
+  fail "the missing runtime response filter is not documented"
 grep -Fq 'defaults to `false`' docs/contracts/karakeep-agent-readonly.md ||
   fail "upstream includeContent default is not recorded"
 
