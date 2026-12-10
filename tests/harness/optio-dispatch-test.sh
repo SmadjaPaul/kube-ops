@@ -2839,7 +2839,7 @@ check_retry retry-archived-todo \
   0 'ticket Linear archivé'
 dir="$(retry_case retry-archived-duplicate "$code" \
   '.state = {type: "duplicate", name: "Duplicate"} | .archivedAt = "2026-12-03T00:00:00Z"')"
-check_retry retry-archived-duplicate "$dir" 0 'ticket Linear Duplicate'
+check_retry retry-archived-duplicate "$dir" 0 'ticket Linear archivé'
 retry_request="$(grep -l 'query OptioRetry' "$dir"/body.[0-9]* || true)"
 [[ -n "$retry_request" ]] || fail "reason=missing_retry_query case=retry-archived-duplicate"
 jq -e '.query | contains("includeArchived: true")' "$retry_request" >/dev/null ||
