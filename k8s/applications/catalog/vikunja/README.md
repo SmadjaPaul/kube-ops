@@ -20,6 +20,28 @@ The upstream token permission `tasks:update` is route-wide and cannot limit
 updates to due date, priority, or completion fields. `tasks:delete` and
 sharing/team administration are not part of the proposed token permissions.
 
+## BOT_SECRET_CONTRACT (R2, inactive)
+
+The following is the existing declared target for a future bot credential. It
+does not create or authorize the bot, project grant, Secret, ExternalSecret,
+client or runtime connection:
+
+- Owner/project: Paul Personal; access only to that project with project rights
+  `1` (read/write), never admin rights.
+- Bot username: `bot-talos-vikunja-bot`.
+- Doppler key reference: `APP_VIKUNJA_BOT_TALOS_TOKEN` (name only; no value in
+  Git, fixtures or logs).
+- Future ESO target: `vikunja-mcp-bot`, key `VIKUNJA_MCP_TOKEN`.
+- Token permissions remain `mcp:access`, `tasks:read_all`, `tasks:read_one`,
+  `tasks:create`, and `tasks:update`; they do not grant deletion or project/team
+  administration. `tasks:update` is route-wide, as described above.
+- Expiry, rotation and the consuming MCP client must be explicitly chosen
+  before a token or secret is created.
+
+Bot creation, project sharing, token creation and Secret delivery remain
+reserved to the later R2 action in PLT-362; this fixture change does none of
+them.
+
 ## Evidence and activation gate
 
 `deployment.yaml` is static evidence of the image version only. The actual

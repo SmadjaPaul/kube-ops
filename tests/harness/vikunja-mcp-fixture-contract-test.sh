@@ -28,6 +28,12 @@ grep -Fq 'NOT_PROVEN' "$readme"
 grep -Fq 'PLT-769' "$readme"
 grep -Fq 'PLT-796' "$readme"
 grep -Fq 'PLT-362' "$readme"
+grep -Fq 'BOT_SECRET_CONTRACT (R2, inactive)' "$readme"
+grep -Fq 'bot-talos-vikunja-bot' "$readme"
+grep -Fq 'APP_VIKUNJA_BOT_TALOS_TOKEN' "$readme"
+grep -Fq 'vikunja-mcp-bot' "$readme"
+grep -Fq 'VIKUNJA_MCP_TOKEN' "$readme"
+grep -Fq 'Expiry, rotation' "$readme"
 
 if grep -Fq 'tasks.smadja.dev' "$fixture" || grep -Eiq 'token["[:space:]]*:["[:space:]]*[A-Za-z0-9._~-]{12,}' "$fixture"; then
   echo "VIKUNJA_MCP_FIXTURE=FAIL: live endpoint or token-like value in fixture" >&2
