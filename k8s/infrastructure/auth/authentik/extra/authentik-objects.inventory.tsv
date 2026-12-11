@@ -14,6 +14,7 @@ application	factory
 application	fleet
 application	frigate
 application	grafana
+application	hermes-engineering
 application	hermes-t-6e91c2a8
 application	home-assistant
 application	immich
@@ -81,6 +82,7 @@ provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/catalog/ntfy
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/catalog/paperless
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/catalog/sure
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/catalog/vikunja
+provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/engineering/hermes-engineering
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/games/romm
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/infra-observability/grafana
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/kubectl
