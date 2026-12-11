@@ -13,7 +13,7 @@ test('fixture corpus contains deterministic bilingual phrase and word-only decoy
 });
 
 test('relevance counts unique pages and ignores SilverBullet passage duplicates', () => {
-  const expected = new Set(['bench/fr-0000', 'bench/fr-0001']);
+  const expected = new Set(['bench/fr-0000.md', 'bench/fr-0001.md']);
   assert.deepEqual(relevance([
     { page: 'bench/fr-0000.md' }, { page: 'bench/fr-0000.md' }, { page: 'bench/fr-0002.md' },
   ], expected), { hits: 2, relevant: 1, precision: 0.5, recall: 0.5 });

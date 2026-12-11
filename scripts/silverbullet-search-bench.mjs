@@ -25,7 +25,7 @@ function cookieFrom(response) {
   return session;
 }
 function expectedPages(lang, count) {
-  return new Set(Array.from({ length: count }, (_, n) => `bench/${lang}-${String(n).padStart(4, '0')}`));
+  return new Set(Array.from({ length: count }, (_, n) => `bench/${lang}-${String(n).padStart(4, '0')}.md`));
 }
 
 async function corpusHash(base, cookie, size) {
