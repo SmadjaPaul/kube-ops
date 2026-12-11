@@ -184,3 +184,4 @@ tests/harness/silverbullet-contract-test.sh
 tests/harness/personal-analytics-contract-test.sh
 # PRD-177 : sélection Compose locale, contexte validé et repli synthétique.
 tests/fixtures/reactive-resume/local.test.sh
+tests/harness/karakeep-agent-openapi-fixture-test.sh
