@@ -61,3 +61,7 @@ spec:
         - matchName: mcp.linear.app
       toPorts:
         - ports: [{port: "443", protocol: TCP}]
+    - toFQDNs:
+        - matchName: api.githubcopilot.com
+      toPorts:
+        - ports: [{port: "443", protocol: TCP}]

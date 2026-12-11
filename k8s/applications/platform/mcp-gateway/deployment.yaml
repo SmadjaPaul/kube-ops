@@ -52,6 +52,7 @@ spec:
             - {name: sf, mountPath: /secrets/sf, readOnly: true}
             - {name: pl, mountPath: /secrets/pl, readOnly: true}
             - {name: engineering-linear, mountPath: /secrets/engineering-linear, readOnly: true}
+            - {name: engineering-github, mountPath: /secrets/engineering-github, readOnly: true}
             - {name: tmp, mountPath: /tmp}
       volumes:
         - name: config
@@ -66,5 +67,8 @@ spec:
         # Required: stage the scoped secret before admitting this change.
         - name: engineering-linear
           secret: {secretName: mcp-gateway-engineering-linear, defaultMode: 0440}
+        # Only the short-lived installation token reaches the gateway, never the App PEM.
+        - name: engineering-github
+          secret: {secretName: mcp-gateway-engineering-github-token, defaultMode: 0440}
         - name: tmp
           emptyDir: {sizeLimit: 64Mi}
