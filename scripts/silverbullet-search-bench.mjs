@@ -150,7 +150,7 @@ async function main() {
           p95_ms: Math.round(sorted[Math.ceil(sorted.length * 0.95) - 1]) });
       }
       const rssKb = Number(execFileSync('ps', ['-o', 'rss=', '-p', String(server.pid)], { encoding: 'utf8' }).trim());
-      process.stdout.write(`${JSON.stringify({ version, corpus_notes: size, fixture_pages: size, seed_seconds: seedSeconds, server_rss_mib: Number((rssKb / 1024).toFixed(1)), measurements })}\n`);
+      process.stdout.write(JSON.stringify({ version, corpus_notes: size, fixture_pages: size, seed_seconds: seedSeconds, server_rss_mib: Number((rssKb / 1024).toFixed(1)), measurements }) + '\n');
       if (measurements.some(item => item.hits !== (item.mode === 'phrase' ? 10 : 20) || item.recall !== 1)) fail(`unexpected relevance/count at corpus size ${size}`);
     }
 
@@ -189,7 +189,7 @@ async function main() {
     const restoredSearch = await restoredSearchResponse.json();
     const restoredScore = relevance(restoredSearch.items ?? [], expectedPages('fr', 10));
     if (restoredScore.hits !== 10 || restoredScore.recall !== 1) fail('restored native search returned unexpected results');
-    process.stdout.write(`${JSON.stringify({ restore: 'PASS', fixture_pages: 1000, sha256: afterHash })}\n`);
+    process.stdout.write(JSON.stringify({ restore: 'PASS', fixture_pages: 1000, sha256: afterHash }) + '\n');
   } finally {
     if (server && server.exitCode === null) {
       server.kill('SIGTERM');
