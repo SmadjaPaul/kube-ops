@@ -181,22 +181,32 @@ for route in routes:
             errors.append(f"{name}: seule la forme allow cible && liste d'outils est admise")
             continue
         allowed.setdefault(match[1], set()).update(re.findall(r'"([A-Za-z0-9_]+)"', match[2]))
-    expected_tools = ({"linear": {"list_issues", "get_issue", "list_projects", "get_project"}}
+    expected_tools = ({"linear": {"list_issues", "get_issue", "list_projects", "get_project"},
+                       "linearwrite": {"save_issue", "save_comment"}}
                       if name == "engineering" else {t: READ[t] | WRITE[t] for t in READ})
     if allowed != expected_tools:
         errors.append(f"{name}: liste d'outils differente de la liste revue")
     processors = (pol.get("mcpGuardrails") or {}).get("processors") or []
-    expected_guards = [] if name == "engineering" else GUARDRAILS
+    engineering_guards = [
+        "mcp.params.name.endsWith(\"save_issue\") && !(has(mcp.params.arguments) && ((has(mcp.params.arguments.id) && has(mcp.params.arguments.priority) && mcp.params.arguments.all(k, k in [\"id\", \"priority\"])) || (!has(mcp.params.arguments.id) && has(mcp.params.arguments.team) && mcp.params.arguments.team in [\"Platform\", \"Products\", \"PLT\", \"PRD\"] && has(mcp.params.arguments.title) && mcp.params.arguments.all(k, k in [\"team\", \"title\", \"description\", \"priority\"]))))",
+        "mcp.params.name.endsWith(\"save_comment\") && !(has(mcp.params.arguments) && has(mcp.params.arguments.issueId) && has(mcp.params.arguments.body) && mcp.params.arguments.all(k, k in [\"issueId\", \"body\"]))",
+    ]
+    expected_guards = engineering_guards if name == "engineering" else GUARDRAILS
     if [" ".join(g.get("condition", "").split()) for g in processors] != expected_guards \
             or any(g.get("kind") != "expression" or g.get("methods") != {"tools/call": "request"} or not g.get("reject")
                    for g in processors):
         errors.append(f"{name}: garde sur les arguments absente ou modifiee")
     targets = [t for be in route["backends"] for t in be["mcp"]["targets"]]
     if name == "engineering":
-        if len(targets) != 1 or targets[0]["name"] != "linear" or targets[0]["mcp"]["host"] != "https://mcp.linear.app/mcp/readonly":
-            errors.append("engineering: seul endpoint Linear readonly admis")
-        elif targets[0].get("policies", {}).get("backendAuth", {}).get("key", {}).get("value") != {"file": "/secrets/engineering-linear/api-key"}:
-            errors.append("engineering: credential dedie absent")
+        expected_targets = {"linear": ("https://mcp.linear.app/mcp/readonly", "/secrets/engineering-linear/api-key"),
+                            "linearwrite": ("https://mcp.linear.app/mcp", "/secrets/engineering-linear-write/api-key")}
+        if len(targets) != len(expected_targets) or {t["name"] for t in targets} != set(expected_targets):
+            errors.append("engineering: seuls Linear lecture et Linear ecriture bornee admis")
+        for t in targets:
+            expected = expected_targets.get(t["name"])
+            value = t.get("policies", {}).get("backendAuth", {}).get("key", {}).get("value")
+            if expected is None or t["mcp"]["host"] != expected[0] or value != {"file": expected[1]}:
+                errors.append("engineering: endpoint/credential dedie different")
     for target in targets:
         value = target.get("policies", {}).get("backendAuth", {}).get("key", {}).get("value")
         if not isinstance(value, dict) or set(value) != {"file"}:
