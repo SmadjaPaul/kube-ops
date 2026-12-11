@@ -25,6 +25,14 @@ Le CronJob de maintenance `optio-secret-sync` porte la PriorityClass `optio-main
 (`k8s/infrastructure/security/optio-agents/priorityclass.yaml`) : il ne compte pas dans les 12 pods.
 Chaque pod d'agent porte 2 PVC (home, workspace) de 10 Gi : 24 PVC et 240 Gi ⇒ 12 pods de dépôt au plus.
 
+## Dépôts admis sur Pi
+
+Les dépôts de `pi.admit` (`scripts/optio/pi-release.json`) n'ont pas de quota propre : leurs pods de dépôt
+sont comptés par le quota `optio-agent-pods` (10 agents au plus) comme ceux des autres dépôts. Admettre
+`website` (profil `web`, merge humain inchangé) ouvre un dépôt de plus à la file, pas une capacité de plus.
+Le coupe-circuit Pi (PLT-691) peut suspendre une admission après des échecs qualifiés, sans modifier aucun
+fichier Git.
+
 ## Ce que consomme un agent
 
 `k8s/applications/platform/optio/values.yaml` ne fixe pas de ressources pour les agents : un conteneur qui

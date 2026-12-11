@@ -18,7 +18,7 @@ data:
     INSERT INTO landing.miniflux_entries (id, feed_id, published_at, title, url, source_id) SELECT id, feed_id, published_at, title, url, 'miniflux' FROM fdw.miniflux_entries WHERE published_at >= now() - interval '90 days';
     COMMIT;
   transform.sql: |
-    CREATE OR REPLACE VIEW mart.miniflux_daily AS SELECT date_trunc('day', published_at) AS day, feed_id, count(*) AS entries_90d, max(published_at) AS last_published_at FROM landing.miniflux_entries GROUP BY 1, 2;
+    CREATE OR REPLACE VIEW mart.miniflux_daily AS SELECT date_trunc('day', published_at) AS day, feed_id, count(*) AS entries_90d, max(published_at) AS last_published_at FROM landing.miniflux_entries WHERE published_at >= now() - interval '90 days' AND published_at <= now() GROUP BY 1, 2;
     CREATE OR REPLACE VIEW mart.source_freshness AS SELECT source_id, max(extracted_at) AS extracted_at, count(*) AS rows FROM landing.miniflux_entries GROUP BY source_id;
 ---
 apiVersion: batch/v1

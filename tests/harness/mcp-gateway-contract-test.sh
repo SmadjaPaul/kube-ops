@@ -139,11 +139,21 @@ GUARDRAILS = [" ".join(g.split()) for g in (
       has(mcp.params.arguments.matching_algorithm))""")]
 GUARDRAILS = [g.replace("PLAIN", PLAIN) for g in GUARDRAILS]
 RULE = re.compile(r'^mcp\.tool\.target == "([a-z]+)" && mcp\.tool\.name in \[\s*((?:"[A-Za-z0-9_]+",?\s*)+)\]$')
-REDIRECTS = {"mcp-paul-claude-code": "http://localhost:8456/callback", "mcp-paul-hermes": "http://127.0.0.1:8457/callback"}
+REDIRECTS = {
+    "mcp-paul-claude-code": [
+        {"matching_mode": "strict", "url": "http://localhost:8456/callback"},
+    ],
+    "mcp-paul-hermes": [
+        {"matching_mode": "strict", "url": "http://127.0.0.1:8457/callback"},
+        {"matching_mode": "strict", "url": "https://hermes-t-6e91c2a8.smadja.dev/api/mcp/oauth/callback/home_assistant"},
+    ],
+}
 
 if set(config) != {"config", "frontendPolicies", "binds"}:
     errors.append("section de configuration non controlee")
 routes = [r for b in config["binds"] for l in b["listeners"] for r in l["routes"]]
+if {f"mcp-{r['name']}" for r in routes} != set(REDIRECTS):
+    errors.append("profils MCP differents des clients OAuth declares")
 audiences = []
 for route in routes:
     name, pol = route["name"], route["policies"]
@@ -188,8 +198,8 @@ for route in routes:
     attrs = providers[0]["attrs"]
     if attrs.get("client_type") != "public" or attrs.get("access_token_validity") != "minutes=5":
         errors.append(f"{client}: client public et jeton de 5 minutes exiges")
-    if attrs.get("redirect_uris") != [{"matching_mode": "strict", "url": REDIRECTS.get(client)}]:
-        errors.append(f"{client}: redirection differente de la boucle locale revue")
+    if attrs.get("redirect_uris") != REDIRECTS.get(client):
+        errors.append(f"{client}: redirections differentes des callbacks stricts declares")
     if set(attrs.get("grant_types") or []) - {"authorization_code", "refresh_token"}:
         errors.append(f"{client}: grant non admis")
     bindings = [e for e in entries if e["model"].endswith("policybinding") and e["identifiers"]["target"] == apps[0]["id"]]

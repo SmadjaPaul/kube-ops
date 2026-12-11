@@ -116,8 +116,13 @@ readonly QUOTA_MODULE_PATH="scripts/optio/quota.jq"
 # shellcheck disable=SC2016 # programme jq
 readonly JQ_WEEKLY_RESET='
 def weekly_reset_epoch($message; $failed_at):
-  (try ($message | capture("resets (?<reset>[A-Za-z]{3} [0-9]{1,2}, [0-9]{1,2}(?:am|pm) \\(UTC\\))").reset
-         | strptime("%b %d, %I%p (UTC)")) catch null) as $reset
+  # jq 1.6 nests named groups under .namedCaptures; later releases expose them
+  # directly. Read the stable match().captures array instead of capture().
+  # Normalize an empty match stream to null so unsupported text still emits a candidate row.
+  (try ([$message
+         | match("resets (?<reset>[A-Za-z]{3} [0-9]{1,2}, [0-9]{1,2}(?:am|pm) \\(UTC\\))")
+         | .captures[] | select(.name == "reset") | .string][0]
+        | if . == null then null else strptime("%b %d, %I%p (UTC)") end) catch null) as $reset
   | (try ($failed_at | sub("\\.[0-9]+"; "") | fromdateiso8601) catch null) as $failed
   | if $reset == null or $failed == null then null else
       ($failed | gmtime | .[0]) as $year
@@ -141,6 +146,16 @@ readonly QUOTA_MEMORY=21600
 # Dépôts PR-only. L'agent y ouvre la PR et le merge reste humain. Les dépôts admis sur Pi
 # (pi-release.json) s'y ajoutent : leur merge est réservé au script (PLT-639).
 readonly NO_MERGE_REPOS=(website atlas)
+# PLT-773 : périmètre borné de la reprise native d'Optio. Les tâches Pi de code de ces dépôts sont
+# créées avec autoResume : Optio les reprend seul sur conflit, CI rouge ou demande de changement,
+# 3 fois au plus (OPTIO_MAX_AUTO_RESUMES). Le dispatch ne crée aucune REPRISE sur une tâche qui porte
+# déjà autoResume, même quand le coupe-circuit est actif : Optio reste son seul propriétaire jusqu'à
+# ce que la tâche soit explicitement remise à autoResume=false.
+# Coupe-circuit sans merge : OPTIO_NATIVE_RESUME_REPOS="" dans le job dispatch empêche les nouvelles
+# tâches natives. Les tâches existantes continuent côté Optio ; le dispatch ne les reprend pas.
+# OPTIO_MAX_AUTO_RESUMES (déploiement Optio) n'est qu'un plafond par défaut, surchargé par dépôt.
+native_resume_repos="${OPTIO_NATIVE_RESUME_REPOS-agent-harness}"
+readonly NATIVE_RESUME_REASON='reprise native Optio (autoResume, PLT-773)'
 # PLT-639 (D-2026-12-01-01) : classe « faible risque » d'un dépôt sans merge LLM, par liste
 # d'autorisation de chemins, en échec fermé (tout autre fichier est sensible). Seule une PR verte
 # entièrement faible risque est mergée sans revue, par la tâche ou sa reprise, avec une trace.
@@ -298,6 +313,16 @@ is_no_merge_repo() {
 is_low_risk_repo() {
   is_no_merge_repo "${1:-}" &&
     jq -e --arg repo "${1:-}" 'has($repo | ascii_downcase)' <<<"$LOW_RISK_JSON" >/dev/null
+}
+
+# PLT-773 : la tâche de ce dépôt (URL ou nom) est-elle créée avec la reprise native d'Optio ?
+is_native_resume_repo() {
+  local name
+  name="$(printf '%s' "${1%.git}" | sed 's#/*$##; s#.*/##' | tr '[:upper:]' '[:lower:]')"
+  case " $(printf '%s' "$native_resume_repos" | tr '[:upper:]' '[:lower:]') " in
+    *" $name "*) return 0 ;;
+  esac
+  return 1
 }
 
 # La même liste, en minuscules, pour jq.
@@ -1297,6 +1322,7 @@ build_resume_candidates() {
     | {task: ($t.title // ""), identifier: $id, repoUrl: $t.repoUrl,
        repo: ($p.repoKey | split("/") | last), prNumber: $p.number, prUrl: $p.url,
        draft: $p.draft, sha8: ($p.sha | .[0:8]), createdAt: $p.createdAt,
+       native: (($t.autoResume // false) == true),
        reserved: $p.reserved}]
    ) as $matched
 | ($matched | group_by(.prUrl) | map(.[0])) as $unique
@@ -1446,6 +1472,17 @@ plan_resumes() {
               continue
               ;;
           esac
+        fi
+        # PLT-773 : autoResume est une réservation de reprise détenue par Optio. Ne jamais
+        # reprendre ici une tâche déjà marquée native, y compris après activation du coupe-circuit.
+        # Le coupe-circuit interdit les nouvelles réservations ; il ne transfère pas les anciennes.
+        # Une PR verte garde son flux de dispatch (PLT-639).
+        if [ "$(jq -r '.native // false' <<<"$entry")" = true ] &&
+          { [ "$state" = conflict ] || [ "$state" = failing ] ||
+            [ "$(jq -r '.reviewStatus // empty' "$work_dir/pr-status.json")" = changes_requested ]; }; then
+          jq -c --arg reason "$NATIVE_RESUME_REASON" '. + {skip: $reason}' <<<"$entry" \
+            >>"$work_dir/resume-skips.ndjson"
+          continue
         fi
         case "$state" in
           closed) reason="PR fermée ou mergée";;
@@ -1611,9 +1648,10 @@ JQ
 # factory ou bloqué. L'état est lu ici, par lots de 50 tickets au plus.
 # shellcheck disable=SC2016
 linear_retry_query='query OptioRetry($filter: IssueFilter!) {
-  issues(filter: $filter, first: 50) {
+  issues(filter: $filter, first: 50, includeArchived: true) {
     nodes {
       identifier
+      archivedAt
       state { type name }
       labels { nodes { name } }
       assignee { id }
@@ -1649,6 +1687,7 @@ fetch_retry_tickets() {
 }
 
 # Ajoute « ticket » à chaque candidat : la raison de ne pas le reprendre, ou null.
+# La requête inclut les archivés afin de distinguer leur état terminal d'une ligne absente.
 # Jamais de reprise si le ticket est assigné, en attente (label) ou bloqué. Une tâche
 # de code exige wip:optio et un état à faire ou « In Progress » ; une vérification
 # exige un état à faire, sans label wip:.
@@ -1663,7 +1702,8 @@ mark_retry_tickets() {
           | ($c.name | startswith(($c.name | split("]")[0]) + "]" + $suffix)) as $verify
           | ([$tickets[0][] | select(.identifier == $id)] | .[0]) as $t
           | . + {ticket:
-              (if $t == null then "état du ticket Linear illisible"
+              (if $t == null then "ticket absent du résultat Linear"
+               elif $t.archivedAt != null then "ticket Linear archivé"
                else
                  (($t.state.type // "") | lc) as $type
                  | ($t.state.name // "") as $name
@@ -3150,11 +3190,15 @@ retry_blocked_reason() {
 }
 
 create_task() {
-  local name=$1 prompt=$2 model=$3 repo=$4 agent_type=$5
+  local name=$1 prompt=$2 model=$3 repo=$4 agent_type=$5 native=false
+  # PLT-773 : seules les tâches Pi de ticket sont natives ; les tâches Claude restent soumises
+  # au garde quota du dispatch. Une REPRISE, une revue ou une correction n'est jamais native.
+  if [ "${6:-}" = tasks ] && [ "$agent_type" = pi ] && is_native_resume_repo "$repo"; then native=true; fi
   jq -n --arg title "$name" --arg prompt "$prompt" --arg repo "$repo" \
     --arg model "$model" --arg agent "$agent_type" --arg credential "$pi_credential_id" \
+    --argjson native "$native" \
     '{title: $title, prompt: $prompt, repoUrl: $repo, agentType: $agent,
-      autoMerge: false, autoResume: false}
+      autoMerge: false, autoResume: $native}
      # PLT-607 : sonnet / opus = abonnement Claude. Une tâche de l organisation (owner
      # workspace) ne reçoit ni la connexion privée de la passerelle ni les secrets de
      # Paul : Optio y injecte le jeton d abonnement (CLAUDE_AUTH_MODE global oauth-token).
@@ -3347,7 +3391,7 @@ apply_creations() {
       add_skip "$name" "PR fermée ou mergée (relue juste avant la création)"
       continue
     fi
-    if ! create_task "$name" "$prompt" "$model" "$repo" "$agent_type"; then
+    if ! create_task "$name" "$prompt" "$model" "$repo" "$agent_type" "$section"; then
       remove_from_plan "$section" "$name"
       add_skip "$name" "création refusée par Optio : $HTTP_ERROR"
       continue

@@ -1,0 +1,120 @@
+{
+  "openapi": "3.0.0",
+  "info": {
+    "title": "Miniflux agent metadata and mark-read fixture",
+    "version": "2.3.6"
+  },
+  "servers": [
+    { "url": "https://miniflux.invalid/v1" }
+  ],
+  "security": [
+    { "apiKey": [] }
+  ],
+  "paths": {
+    "/entries/ids": {
+      "get": {
+        "operationId": "listUnreadEntryIds",
+        "summary": "List unread article IDs without article content",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": true,
+            "schema": { "type": "string", "enum": ["unread"] }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "integer", "minimum": 1, "maximum": 100, "default": 100 }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "integer", "minimum": 0, "default": 0 }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Count and entry IDs only; no feed text, article URL, or credentials.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/EntryIDsResult" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/entries": {
+      "put": {
+        "operationId": "markSelectedEntriesRead",
+        "summary": "Mark selected entries read after explicit user selection",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/MarkReadRequest" }
+            }
+          }
+        },
+        "responses": {
+          "204": { "description": "Selected entries updated." },
+          "400": { "description": "Invalid status or empty entry ID list." }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "apiKey": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-Auth-Token"
+      }
+    },
+    "schemas": {
+      "EntryIDsResult": {
+        "type": "object",
+        "required": ["total", "entry_ids"],
+        "properties": {
+          "total": { "type": "integer", "minimum": 0 },
+          "entry_ids": {
+            "type": "array",
+            "items": { "type": "integer", "format": "int64" }
+          }
+        },
+        "additionalProperties": false
+      },
+      "MarkReadRequest": {
+        "type": "object",
+        "required": ["entry_ids", "status"],
+        "properties": {
+          "entry_ids": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 100,
+            "items": { "type": "integer", "format": "int64" }
+          },
+          "status": { "type": "string", "enum": ["read"] }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "x-fixture-only": true,
+  "x-lifecycle": "offline contract only; not wired to Miniflux, Hermes, Agentgateway, or Karakeep",
+  "x-authorization-status": "NOT_PROVEN",
+  "x-excluded-operations": [
+    "GET /v1/entries",
+    "GET /v1/entries/{entryID}",
+    "GET /v1/entries/{entryID}/fetch-content",
+    "POST /v1/entries/{entryID}/save",
+    "PUT /v1/entries/{entryID}",
+    "POST /v1/api-keys",
+    "GET /v1/api-keys",
+    "DELETE /v1/api-keys/{apiKeyID}",
+    "feed and user administration"
+  ]
+}

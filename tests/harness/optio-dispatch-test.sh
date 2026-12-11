@@ -1051,7 +1051,7 @@ expect_rc "$dir" 0 pi-apply
 expect_counter "$dir" created 1 pi-apply
 jq -e '
   .agentType == "pi" and .owner == "me" and .maxRetries == 0
-  and .autoMerge == false and .autoResume == false
+  and .autoMerge == false and .autoResume == true
   and (.prompt | contains("tu ne merges pas"))
   and .metadata.agentOptions == {
     piModel: "text/strong", credential: "secret:00000000-0000-4000-8000-000000000002"
@@ -1077,14 +1077,21 @@ OPTIO_PI_CREDENTIAL_ID=00000000-0000-4000-8000-000000000002 \
   run_dispatch "$dir" --apply --pi-release "$dir/release.json"
 expect_rc "$dir" 0 pi-initial-admission
 expect_counter "$dir" created 1 pi-initial-admission
-jq -e '.agentType == "pi" and .owner == "me" and .maxRetries == 0 and .autoMerge == false and .autoResume == false' \
+jq -e '.agentType == "pi" and .owner == "me" and .maxRetries == 0 and .autoMerge == false and .autoResume == true' \
   <<<"$(body_of "$dir" "/api/tasks")" >/dev/null || fail "reason=admission_still_requires_canary"
+# PLT-773 : coupe-circuit, la liste vide crée de nouveau les tâches sans reprise native.
+reset_creations "$dir"
+OPTIO_NATIVE_RESUME_REPOS="" OPTIO_PI_CREDENTIAL_ID=00000000-0000-4000-8000-000000000002 \
+  run_dispatch "$dir" --apply --pi-release "$dir/release.json"
+jq -e '.autoResume == false' <<<"$(body_of "$dir" "/api/tasks")" >/dev/null ||
+  fail "reason=native_resume_breaker_ignored"
+reset_creations "$dir"
 # L'absence de pi.evidence ne limite pas le nombre de tâches réelles suivantes.
 reset_creations "$dir"
 OPTIO_PI_CREDENTIAL_ID=00000000-0000-4000-8000-000000000002 \
   run_dispatch "$dir" --apply --pi-release "$dir/release.json"
 expect_rc "$dir" 0 pi-admission-without-observed-evidence
-jq -e '.agentType == "pi" and .maxRetries == 0 and .autoMerge == false and .autoResume == false' \
+jq -e '.agentType == "pi" and .maxRetries == 0 and .autoMerge == false and .autoResume == true' \
   <<<"$(body_of "$dir" "/api/tasks")" >/dev/null || fail "reason=missing_evidence_gated_later_task"
 cases=$((cases + 1))
 # Une preuve inscrite après le suivi réel est relue à chaque passage ultérieur.
@@ -1282,6 +1289,17 @@ run_dispatch "$dir" --apply
 expect_counter "$dir" retried 0 review-weekly-limit-wait
 jq -e '.skipped[0].reason | test("reprise en attente.*limite du forfait.*reset réel")' <<<"$(actions_of "$dir")" >/dev/null ||
   fail "reason=unexpected_skip_reason case=review-weekly-limit-wait actions=$(actions_of "$dir")"
+cases=$((cases + 1))
+
+# Un reset hebdomadaire non reconnu produit une ligne et conserve l'attente de sept jours.
+dir="$(setup_case review-weekly-unknown-format linear-empty.json optio-tasks-empty.json github-pulls-new-head.json)"
+write_tasks "$dir" "$failed_review | .[1].errorMessage = \"You've hit your weekly limit resets 2026-12-11T05:00:00Z\" | .[1].completedAt = (now - 7200 | floor | todate)"
+run_dispatch "$dir" --apply
+expect_counter "$dir" retried 0 review-weekly-unknown-format
+jq -e '.skipped[0].reason
+  | test("reprise en attente : limite du forfait, date de reset illisible : attente conservatrice de 7 jours")' \
+  <<<"$(actions_of "$dir")" >/dev/null ||
+  fail "reason=unexpected_skip_reason case=review-weekly-unknown-format actions=$(actions_of "$dir")"
 cases=$((cases + 1))
 
 # Un autre échec de revue, ou une ancienne tête : pas de reprise.
@@ -1837,6 +1855,45 @@ for variant in "failing true 1" "pending false 1" "pending true 0"; do
   run_dispatch "$dir" --apply
   expect_counter "$dir" resumed "$want" "resume-$checks-$mergeable"
 done
+# PLT-773 : tâche autoResume. Optio reprend seul la CI rouge et le conflit (aucune REPRISE) ;
+# une PR verte garde la reprise du dispatch (PLT-639).
+for variant in "failing true 0" "pending false 0" "passing true 1"; do
+  read -r checks mergeable want <<<"$variant"
+  dir="$(new_case "native-$checks-$mergeable")"
+  harness_tasks "$dir" '[h("o1"; "[PLT-552] travail"; "pr_opened") | own(98) | .autoResume = true]'
+  open_pr "$dir" 98 "feat: travail (PLT-552)" false
+  status_of "$dir" 98 open "$checks" "$mergeable"
+  run_dispatch "$dir" --apply
+  expect_counter "$dir" resumed "$want" "native-$checks-$mergeable"
+  if [ "$want" = 0 ]; then
+    jq -e 'any(.skipped[]; .reason | contains("reprise native Optio"))' <<<"$(actions_of "$dir")" \
+      >/dev/null || fail "reason=missing_native_skip case=native-$checks-$mergeable"
+  fi
+  # M3 : la REPRISE créée par le dispatch n'est jamais autoResume.
+  if [ "$want" = 1 ]; then
+    jq -e '.autoResume == false' <<<"$(body_of "$dir" "/api/tasks")" >/dev/null ||
+      fail "reason=resume_task_is_native"
+  fi
+done
+# Demande de changement sur tâche native : Optio reprend, aucune REPRISE.
+dir="$(new_case native-changes-requested)"
+harness_tasks "$dir" '[h("o1"; "[PLT-552] travail"; "pr_opened") | own(98) | .autoResume = true]'
+open_pr "$dir" 98 "feat: travail (PLT-552)" false
+status_of "$dir" 98 open passing true
+jq '.reviewStatus = "changes_requested"' "$dir/status-98.json" >"$dir/s.tmp" && mv "$dir/s.tmp" "$dir/status-98.json"
+run_dispatch "$dir" --apply
+expect_counter "$dir" resumed 0 native-changes-requested
+# Coupe-circuit du job vidé : une tâche autoResume déjà créée reste réservée à Optio ; aucune reprise concurrente.
+dir="$(new_case native-breaker-resume)"
+harness_tasks "$dir" '[h("o1"; "[PLT-552] travail"; "pr_opened") | own(98) | .autoResume = true]'
+open_pr "$dir" 98 "feat: travail (PLT-552)" false
+status_of "$dir" 98 open failing true
+OPTIO_NATIVE_RESUME_REPOS="" run_dispatch "$dir" --apply
+expect_counter "$dir" resumed 0 native-breaker-resume
+jq -e 'any(.skipped[]; .reason | contains("reprise native Optio"))' <<<"$(actions_of "$dir")" \
+  >/dev/null || fail "reason=missing_native_owner_after_breaker"
+# Dépôt non natif (tâche sans autoResume) : la REPRISE sur CI rouge est conservée (cas resume-failing-true).
+cases=$((cases + 1))
 dir="$(new_case resume-draft)"
 harness_tasks "$dir" "$pr98"
 open_pr "$dir" 98 "feat: travail (PLT-552)" true
@@ -2777,6 +2834,18 @@ check_retry retry-in-progress "$(retry_case retry-in-progress "$code" '.')" 1
 check_retry retry-todo "$(retry_case retry-todo "$code" "$todo")" 1
 check_retry retry-done "$(retry_case retry-done "$code" '.state = {type: "completed", name: "Done"}')" \
   0 'ticket Linear Done'
+check_retry retry-archived-todo \
+  "$(retry_case retry-archived-todo "$code" "$todo | .archivedAt = \"2026-11-29T00:00:00Z\"")" \
+  0 'ticket Linear archivé'
+dir="$(retry_case retry-archived-duplicate "$code" \
+  '.state = {type: "duplicate", name: "Duplicate"} | .archivedAt = "2026-12-03T00:00:00Z"')"
+check_retry retry-archived-duplicate "$dir" 0 'ticket Linear archivé'
+retry_request="$(grep -l 'query OptioRetry' "$dir"/body.[0-9]* || true)"
+[[ -n "$retry_request" ]] || fail "reason=missing_retry_query case=retry-archived-duplicate"
+jq -e '.query | contains("includeArchived: true")' "$retry_request" >/dev/null ||
+  fail "reason=archived_retry_query_not_inclusive case=retry-archived-duplicate"
+jq -e '.query | contains("archivedAt")' "$retry_request" >/dev/null ||
+  fail "reason=archived_timestamp_not_selected case=retry-archived-duplicate"
 check_retry retry-canceled \
   "$(retry_case retry-canceled "$code" '.state = {type: "canceled", name: "Canceled"}')" \
   0 'ticket Linear Canceled'
@@ -2794,7 +2863,7 @@ check_retry retry-waiting \
 check_retry retry-assigned "$(retry_case retry-assigned "$code" '.assignee = {id: "u"}')" \
   0 'ticket Linear assigné'
 check_retry retry-unknown "$(retry_case retry-unknown "$code" '.identifier = "PLT-1"')" \
-  0 'état du ticket Linear illisible'
+  0 'ticket absent du résultat Linear'
 check_retry retry-verify "$(retry_case retry-verify "$verify" "$todo | .labels.nodes = []")" 1
 check_retry retry-verify-blocked \
   "$(retry_case retry-verify-blocked "$verify" "$todo | .labels.nodes = [] | $blocked")" \
@@ -2983,7 +3052,7 @@ universe_ticket='def ticket($id): {identifier: $id, state: {type: "started", nam
 
 skipped_unread() {
   jq -e --arg id "$2" 'any(.skipped[]; .id == $id
-    and .reason == "état du ticket Linear illisible : pas de reprise")' \
+    and .reason == "ticket absent du résultat Linear : pas de reprise")' \
     <<<"$(actions_of "$1")" >/dev/null
 }
 
