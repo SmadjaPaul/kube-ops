@@ -51,6 +51,7 @@ spec:
             - {name: ha, mountPath: /secrets/ha, readOnly: true}
             - {name: sf, mountPath: /secrets/sf, readOnly: true}
             - {name: pl, mountPath: /secrets/pl, readOnly: true}
+            - {name: engineering-linear, mountPath: /secrets/engineering-linear, readOnly: true}
             - {name: tmp, mountPath: /tmp}
       volumes:
         - name: config
@@ -62,5 +63,8 @@ spec:
           secret: {secretName: mcp-gateway-sparkyfitness, defaultMode: 0440}
         - name: pl
           secret: {secretName: mcp-gateway-paperless, defaultMode: 0440}
+        # Required: stage the scoped secret before admitting this change.
+        - name: engineering-linear
+          secret: {secretName: mcp-gateway-engineering-linear, defaultMode: 0440}
         - name: tmp
           emptyDir: {sizeLimit: 64Mi}
