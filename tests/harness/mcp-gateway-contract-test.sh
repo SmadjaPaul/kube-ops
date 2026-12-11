@@ -176,7 +176,8 @@ for route in routes:
             errors.append(f"{name}: seule la forme allow cible && liste d'outils est admise")
             continue
         allowed.setdefault(match[1], set()).update(re.findall(r'"([A-Za-z0-9_]+)"', match[2]))
-    expected_tools = ({"linear": {"list_issues", "get_issue", "list_projects", "get_project"}}
+    expected_tools = ({"linear": {"list_issues", "get_issue", "list_projects", "get_project"},
+                       "github": {"get_file_contents", "list_branches", "list_commits", "list_pull_requests", "pull_request_read", "list_issues", "issue_read", "search_repositories"}}
                       if name == "engineering" else {t: READ[t] | WRITE[t] for t in READ})
     if allowed != expected_tools:
         errors.append(f"{name}: liste d'outils differente de la liste revue")
@@ -188,10 +189,15 @@ for route in routes:
         errors.append(f"{name}: garde sur les arguments absente ou modifiee")
     targets = [t for be in route["backends"] for t in be["mcp"]["targets"]]
     if name == "engineering":
-        if len(targets) != 1 or targets[0]["name"] != "linear" or targets[0]["mcp"]["host"] != "https://mcp.linear.app/mcp/readonly":
-            errors.append("engineering: seul endpoint Linear readonly admis")
-        elif targets[0].get("policies", {}).get("backendAuth", {}).get("key", {}).get("value") != {"file": "/secrets/engineering-linear/api-key"}:
-            errors.append("engineering: credential dedie absent")
+        expected_targets = {"linear": ("https://mcp.linear.app/mcp/readonly", "/secrets/engineering-linear/api-key"),
+                            "github": ("https://api.githubcopilot.com/mcp/", "/secrets/engineering-github/token")}
+        if len(targets) != len(expected_targets) or {t["name"] for t in targets} != set(expected_targets):
+            errors.append("engineering: seuls Linear et GitHub admis")
+        for t in targets:
+            expected = expected_targets.get(t["name"])
+            value = t.get("policies", {}).get("backendAuth", {}).get("key", {}).get("value")
+            if expected is None or t["mcp"]["host"] != expected[0] or value != {"file": expected[1]}:
+                errors.append("engineering: endpoint/credential dedie different")
     for target in targets:
         value = target.get("policies", {}).get("backendAuth", {}).get("key", {}).get("value")
         if not isinstance(value, dict) or set(value) != {"file"}:
@@ -222,6 +228,28 @@ for route in routes:
 def load(path):
     return [d for d in yaml.safe_load_all(open(path)) if d]
 
+# PLT-769: App credential never mounted, renewable installation token read-only.
+documents = load(f"{app}/external-secrets.yaml")
+generators = [d for d in documents if d["kind"] == "GithubAccessToken"]
+if len(generators) != 1:
+    errors.append("engineering: generateur GitHub manquant ou multiple")
+else:
+    spec = generators[0]["spec"]
+    if spec["permissions"] != {"contents": "read", "pull_requests": "read", "issues": "read",
+                               "checks": "read", "actions": "read"}:
+        errors.append("engineering: permissions du jeton GitHub non read-only")
+    if set(spec["repositories"]) != {"kube-ops", "agent-harness", "homelab-infra", "Atlas", "website", "ha-config", "mes-mots", "Orilue"}:
+        errors.append("engineering: perimetre des depots GitHub modifie")
+    if spec.get("auth", {}).get("privateKey", {}).get("secretRef") != {"name": "mcp-gateway-engineering-github-app", "key": "private-key"}:
+        errors.append("engineering: identite App incorrecte")
+deployment = load(f"{app}/deployment.yaml")[0]
+volumes = deployment["spec"]["template"]["spec"]["volumes"]
+names = {v["secret"]["secretName"] for v in volumes if "secret" in v}
+if "mcp-gateway-engineering-github-app" in names or "mcp-gateway-engineering-github-token" not in names:
+    errors.append("engineering: seul jeton court doit etre monte")
+token_secrets = [d for d in documents if d["kind"] == "ExternalSecret" and d["metadata"]["name"] == "mcp-gateway-engineering-github-token"]
+if len(token_secrets) != 1 or token_secrets[0]["spec"]["refreshInterval"] != "20m":
+    errors.append("engineering: renouvellement du jeton court absent")
 http_route = load(f"{app}/http-route.yaml")
 parents = [(p.get("name"), p.get("namespace")) for d in http_route for p in d["spec"]["parentRefs"]]
 if parents != [("internal", "gateway")]:

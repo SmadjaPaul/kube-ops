@@ -364,6 +364,8 @@ binds:
                 rules:
                   - allow: >-
                       mcp.tool.target == "linear" && mcp.tool.name in ["list_issues", "get_issue", "list_projects", "get_project"]
+                  - allow: >-
+                      mcp.tool.target == "github" && mcp.tool.name in ["get_file_contents", "list_branches", "list_commits", "list_pull_requests", "pull_request_read", "list_issues", "issue_read", "search_repositories"]
               localRateLimit: *limits
               requestHeaderModifier: *headers
               timeout: *timeouts
@@ -379,5 +381,16 @@ binds:
                         backendAuth:
                           key:
                             value: {file: /secrets/engineering-linear/api-key}
+                        http:
+                          requestTimeout: 30s
+                    # Official remote MCP registry documents PAT or App-token authentication.
+                    # Prove acceptance and renewal on the exact deployment before activation.
+                    - name: github
+                      mcp:
+                        host: https://api.githubcopilot.com/mcp/
+                      policies:
+                        backendAuth:
+                          key:
+                            value: {file: /secrets/engineering-github/token}
                         http:
                           requestTimeout: 30s
