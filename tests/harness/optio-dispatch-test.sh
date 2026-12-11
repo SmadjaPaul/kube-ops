@@ -1291,6 +1291,17 @@ jq -e '.skipped[0].reason | test("reprise en attente.*limite du forfait.*reset r
   fail "reason=unexpected_skip_reason case=review-weekly-limit-wait actions=$(actions_of "$dir")"
 cases=$((cases + 1))
 
+# Un reset hebdomadaire non reconnu produit une ligne et conserve l'attente de sept jours.
+dir="$(setup_case review-weekly-unknown-format linear-empty.json optio-tasks-empty.json github-pulls-new-head.json)"
+write_tasks "$dir" "$failed_review | .[1].errorMessage = \"You've hit your weekly limit resets 2026-12-11T05:00:00Z\" | .[1].completedAt = (now - 7200 | floor | todate)"
+run_dispatch "$dir" --apply
+expect_counter "$dir" retried 0 review-weekly-unknown-format
+jq -e '.skipped[0].reason
+  | test("reprise en attente : limite du forfait, date de reset illisible : attente conservatrice de 7 jours")' \
+  <<<"$(actions_of "$dir")" >/dev/null ||
+  fail "reason=unexpected_skip_reason case=review-weekly-unknown-format actions=$(actions_of "$dir")"
+cases=$((cases + 1))
+
 # Un autre échec de revue, ou une ancienne tête : pas de reprise.
 dir="$(setup_case review-other-error linear-empty.json optio-tasks-empty.json github-pulls-new-head.json)"
 write_tasks "$dir" "$failed_review | .[1].errorMessage = \"Exit code: 1\""
@@ -2823,6 +2834,18 @@ check_retry retry-in-progress "$(retry_case retry-in-progress "$code" '.')" 1
 check_retry retry-todo "$(retry_case retry-todo "$code" "$todo")" 1
 check_retry retry-done "$(retry_case retry-done "$code" '.state = {type: "completed", name: "Done"}')" \
   0 'ticket Linear Done'
+check_retry retry-archived-todo \
+  "$(retry_case retry-archived-todo "$code" "$todo | .archivedAt = \"2026-11-29T00:00:00Z\"")" \
+  0 'ticket Linear archivé'
+dir="$(retry_case retry-archived-duplicate "$code" \
+  '.state = {type: "duplicate", name: "Duplicate"} | .archivedAt = "2026-12-03T00:00:00Z"')"
+check_retry retry-archived-duplicate "$dir" 0 'ticket Linear archivé'
+retry_request="$(grep -l 'query OptioRetry' "$dir"/body.[0-9]* || true)"
+[[ -n "$retry_request" ]] || fail "reason=missing_retry_query case=retry-archived-duplicate"
+jq -e '.query | contains("includeArchived: true")' "$retry_request" >/dev/null ||
+  fail "reason=archived_retry_query_not_inclusive case=retry-archived-duplicate"
+jq -e '.query | contains("archivedAt")' "$retry_request" >/dev/null ||
+  fail "reason=archived_timestamp_not_selected case=retry-archived-duplicate"
 check_retry retry-canceled \
   "$(retry_case retry-canceled "$code" '.state = {type: "canceled", name: "Canceled"}')" \
   0 'ticket Linear Canceled'
@@ -2840,7 +2863,7 @@ check_retry retry-waiting \
 check_retry retry-assigned "$(retry_case retry-assigned "$code" '.assignee = {id: "u"}')" \
   0 'ticket Linear assigné'
 check_retry retry-unknown "$(retry_case retry-unknown "$code" '.identifier = "PLT-1"')" \
-  0 'état du ticket Linear illisible'
+  0 'ticket absent du résultat Linear'
 check_retry retry-verify "$(retry_case retry-verify "$verify" "$todo | .labels.nodes = []")" 1
 check_retry retry-verify-blocked \
   "$(retry_case retry-verify-blocked "$verify" "$todo | .labels.nodes = [] | $blocked")" \
@@ -3029,7 +3052,7 @@ universe_ticket='def ticket($id): {identifier: $id, state: {type: "started", nam
 
 skipped_unread() {
   jq -e --arg id "$2" 'any(.skipped[]; .id == $id
-    and .reason == "état du ticket Linear illisible : pas de reprise")' \
+    and .reason == "ticket absent du résultat Linear : pas de reprise")' \
     <<<"$(actions_of "$1")" >/dev/null
 }
 

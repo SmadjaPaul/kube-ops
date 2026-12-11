@@ -59,6 +59,8 @@ tests/harness/backup-audit-contract-test.sh
 tests/harness/agentgateway-cost-catalog-test.sh
 tests/harness/agentgateway-m4-route-test.sh
 tests/harness/vikunja-mcp-fixture-contract-test.sh
+tests/harness/miniflux-agent-fixture-contract-test.sh
+tests/harness/mealie-agentgateway-openapi-fixture-test.sh
 tests/harness/invoice-backup-test.sh
 # PLT-692 : le drill de restauration MySQL d'invoice-ninja doit importer le dump
 # dans la version du serveur de production ; le contrat refuse tout ecart.
@@ -180,3 +182,5 @@ tests/harness/adventurelog-qualification-contract-test.sh
 tests/harness/silverbullet-contract-test.sh
 # PLT-824 : la CI joue le contrat du portail Glance et le verrou BI.
 tests/harness/personal-analytics-contract-test.sh
+# PRD-177 : sélection Compose locale, contexte validé et repli synthétique.
+tests/fixtures/reactive-resume/local.test.sh
