@@ -81,8 +81,11 @@ assert_equals 'OIDC redirect URIs' "$(grep -o '{url: [^,]*' "$oidc_blueprint" | 
   '{url: https://book.smadja.dev/oauth2-callback {url: bookorbit://oauth2-callback'
 assert_contains 'meta_launch_url: https://book.smadja.dev' "$oidc_blueprint"
 assert_contains 'OIDC' "$pkg/README.md"
-assert_contains 'owner-approved admission candidate' "$pkg/README.md"
-assert_contains 'explicitly retires Decypharr' "$pkg/README.md"
+# PRD-123/#2605: desired-state admission is current; user workflow remains unproven.
+assert_contains 'admitted in desired state' "$pkg/README.md"
+assert_contains 'user workflow NOT_PROVEN' "$pkg/README.md"
+# Decypharr references must stay explicitly historical, not imply current integration.
+assert_contains 'Historical only: BookOrbit 3.2 / Decypharr v2.5' "$pkg/README.md"
 assert_contains 'client_id: bookorbit' "$oidc_blueprint"
 assert_contains 'client_secret: !Env BOOKORBIT_CLIENT_SECRET' "$oidc_blueprint"
 assert_contains 'https://book.smadja.dev/oauth2-callback' "$oidc_blueprint"
