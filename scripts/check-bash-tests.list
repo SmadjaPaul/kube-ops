@@ -13,6 +13,8 @@ tests/harness/trilium-probe-test.sh
 # PRD-152 : les sondes de Miniflux visent ses points natifs (/readyz, /healthz), pas la
 # racine / qui ne touche jamais PostgreSQL.
 tests/harness/miniflux-probe-test.sh
+tests/harness/miniflux-agent-fixture-contract-test.sh
+tests/harness/mealie-agentgateway-openapi-fixture-test.sh
 # PRD-151 : le provider Authentik Miniflux utilise le callback strict, les groupes permis
 # et les mêmes clés Doppler que l'ExternalSecret applicatif, sans secret littéral.
 tests/harness/miniflux-authentik-blueprint-contract-test.sh
@@ -231,4 +233,6 @@ tests/harness/grist-contract-test.sh
 tests/harness/orilue-sql-first-contract-test.sh
 # PLT-824 : portail Glance non sensible et une seule BI, sans preuve end-to-end.
 tests/harness/personal-analytics-contract-test.sh
+# PRD-177 : sélection Compose locale, contexte validé et repli synthétique.
+tests/fixtures/reactive-resume/local.test.sh
 tests/harness/karakeep-agent-openapi-fixture-test.sh
