@@ -84,7 +84,6 @@ readonly MAX_RETRIES=2
 readonly MAX_LIMIT_RETRIES=6
 readonly LIMIT_RETRY_DELAY=3600
 readonly WEEKLY_LIMIT_UNKNOWN_DELAY=604800
-readonly LIMIT_ERROR_PATTERN='usage limit|weekly limit|(^|[^0-9A-Za-z])429([^0-9A-Za-z]|$)'
 # PLT-603 : le budget de requêtes de la tâche est épuisé. Une reprise repartirait à
 # neuf et dépenserait le même budget : aucune reprise, un humain découpe le ticket.
 readonly TURNS_ERROR_PATTERN='error_max_turns'
@@ -101,21 +100,29 @@ readonly MAX_RESUMES=3
 # fois, jusqu'à ce qu'un agent lancé après l'échec aboutisse ou tourne QUOTA_PROBE_PROOF
 # sans échouer. Un échec plus vieux que QUOTA_MEMORY (au-delà de la fenêtre de 5 h) est
 # oublié : la file ne reste jamais bloquée.
-readonly QUOTA_ERROR_PATTERN='usage limit|weekly limit|rejected \(429\)'
 # PLT-680 : le runner Pi coupe une session sur la cause « rate_limited: gateway 429 ».
 # Elle vaut comme le quota Claude Code, même délai et même plafond. Elle n'est lue qu'à
 # deux endroits : en tête du message (Optio garde la cause du runner), ou sur la dernière
 # ligne non vide, celle du runner (événement structuré pi_runner_error). Le reste de
 # stderr est non fiable : un grep ou un test peut y afficher la même chaîne.
 readonly PI_QUOTA_CAUSE='rate_limited: gateway 429'
+# PLT-750 : la reconnaissance d'un quota épuisé est partagée (scripts/optio/quota.jq) :
+# le module est lu une fois, à la lecture des données, et le verdict (quotaFailure)
+# est transmis au sélecteur ; le sélecteur seul le recalcule avec le même module.
+readonly QUOTA_MODULE_PATH="scripts/optio/quota.jq"
 # PLT-671 (agent-harness#170) : le code de cause Pi « quota_exhausted: … » (jeton ou quota
 # du fournisseur épuisé) vaut comme le quota, aux deux mêmes endroits ancrés : attente,
 # puis reprise après le délai, jamais de relance à neuf. « rate_limited » reste inchangé.
 # shellcheck disable=SC2016 # programme jq
-readonly JQ_PI_QUOTA='
+readonly JQ_WEEKLY_RESET='
 def weekly_reset_epoch($message; $failed_at):
-  (try ($message | capture("resets (?<reset>[A-Za-z]{3} [0-9]{1,2}, [0-9]{1,2}(?:am|pm) \\(UTC\\))").reset
-         | strptime("%b %d, %I%p (UTC)")) catch null) as $reset
+  # jq 1.6 nests named groups under .namedCaptures; later releases expose them
+  # directly. Read the stable match().captures array instead of capture().
+  # Normalize an empty match stream to null so unsupported text still emits a candidate row.
+  (try ([$message
+         | match("resets (?<reset>[A-Za-z]{3} [0-9]{1,2}, [0-9]{1,2}(?:am|pm) \\(UTC\\))")
+         | .captures[] | select(.name == "reset") | .string][0]
+        | if . == null then null else strptime("%b %d, %I%p (UTC)") end) catch null) as $reset
   | (try ($failed_at | sub("\\.[0-9]+"; "") | fromdateiso8601) catch null) as $failed
   | if $reset == null or $failed == null then null else
       ($failed | gmtime | .[0]) as $year
@@ -123,16 +130,6 @@ def weekly_reset_epoch($message; $failed_at):
       | [$years[] as $candidate_year | ($reset | .[0] = $candidate_year | mktime)] as $candidates
       | ([$candidates[] | select(. > $failed and . <= $failed + 604800)] | min)
     end;
-def pi_quota:
-  def cause: "(rate_limited: gateway 429\\b|quota_exhausted:)";
-  def line: "^\\s*(Pi run aborted: )?" + cause;
-  (. // "" | tostring) as $m
-  | (($m | split("Agent stderr")[0] // "") | test("^\\s*(Pi run aborted: )?" + cause))
-    or (([$m | split("\n")[] | select(test("\\S"))] | last // "") as $last
-        | ($last | test(line))
-          or ($last | (try fromjson catch null)
-              | type == "object" and .event == "pi_runner_error"
-                and ((.message // "") | tostring | test(line))));
 '
 # PLT-659 : réserve de quota d'une tâche Optio. Abonnement Claude : Claude Code avec Sonnet ou Opus
 # (labels agent:claude, agent:opus, PLT-607). Passerelle : tout le reste (MiniMax text/strong, Pi).
@@ -149,6 +146,16 @@ readonly QUOTA_MEMORY=21600
 # Dépôts PR-only. L'agent y ouvre la PR et le merge reste humain. Les dépôts admis sur Pi
 # (pi-release.json) s'y ajoutent : leur merge est réservé au script (PLT-639).
 readonly NO_MERGE_REPOS=(website atlas)
+# PLT-773 : périmètre borné de la reprise native d'Optio. Les tâches Pi de code de ces dépôts sont
+# créées avec autoResume : Optio les reprend seul sur conflit, CI rouge ou demande de changement,
+# 3 fois au plus (OPTIO_MAX_AUTO_RESUMES). Le dispatch ne crée aucune REPRISE sur une tâche qui porte
+# déjà autoResume, même quand le coupe-circuit est actif : Optio reste son seul propriétaire jusqu'à
+# ce que la tâche soit explicitement remise à autoResume=false.
+# Coupe-circuit sans merge : OPTIO_NATIVE_RESUME_REPOS="" dans le job dispatch empêche les nouvelles
+# tâches natives. Les tâches existantes continuent côté Optio ; le dispatch ne les reprend pas.
+# OPTIO_MAX_AUTO_RESUMES (déploiement Optio) n'est qu'un plafond par défaut, surchargé par dépôt.
+native_resume_repos="${OPTIO_NATIVE_RESUME_REPOS-agent-harness}"
+readonly NATIVE_RESUME_REASON='reprise native Optio (autoResume, PLT-773)'
 # PLT-639 (D-2026-12-01-01) : classe « faible risque » d'un dépôt sans merge LLM, par liste
 # d'autorisation de chemins, en échec fermé (tout autre fichier est sensible). Seule une PR verte
 # entièrement faible risque est mergée sans revue, par la tâche ou sa reprise, avec une trace.
@@ -260,6 +267,9 @@ quota_reason=""
 quota_caps='{}'
 review_retries=0
 applied=0
+# PLT-750 : le module jq partagé (reconnaissance d'un quota épuisé) et son contenu.
+quota_module_path=""
+quota_module=""
 
 code_instruction=""
 review_consigne=""
@@ -303,6 +313,16 @@ is_no_merge_repo() {
 is_low_risk_repo() {
   is_no_merge_repo "${1:-}" &&
     jq -e --arg repo "${1:-}" 'has($repo | ascii_downcase)' <<<"$LOW_RISK_JSON" >/dev/null
+}
+
+# PLT-773 : la tâche de ce dépôt (URL ou nom) est-elle créée avec la reprise native d'Optio ?
+is_native_resume_repo() {
+  local name
+  name="$(printf '%s' "${1%.git}" | sed 's#/*$##; s#.*/##' | tr '[:upper:]' '[:lower:]')"
+  case " $(printf '%s' "$native_resume_repos" | tr '[:upper:]' '[:lower:]') " in
+    *" $name "*) return 0 ;;
+  esac
+  return 1
 }
 
 # La même liste, en minuscules, pour jq.
@@ -421,7 +441,7 @@ load_pi_release() {
             elif ($ev | type) == "object" then ($ev | with_entries(.key |= ascii_downcase))
             else {} end) as $by
           | $repos | map((.name | ascii_downcase) as $n | ($by[$n] // {}) as $p
-            | {key: $n, value: (if ($p | type) == "object" and $p.optio == "0.26.9"
+            | {key: $n, value: (if ($p | type) == "object" and $p.optio == "0.26.12"
                 and $p.image == $release.pi.image and ($p.task | type == "string" and test($uuid))
               then $p.task else "" end)}) | from_entries)
       }
@@ -592,7 +612,15 @@ fetch_optio_tasks() {
   fi
   jq 'if type == "array" then . elif (.tasks? | type) == "array" then .tasks else [] end' \
     "$HTTP_BODY" >"$work_dir/tasks.json"
-  jq --arg pi_cause "$PI_QUOTA_CAUSE" "$JQ_PI_QUOTA"'[.[] | {
+  # PLT-750 : le verdict de quota est calculé une fois, à la lecture, puis transmis
+  # au sélecteur (quotaFailure) : la sélection et la reprise reconnaissent la même cause.
+  if ! jq "$quota_module"'[.[] | . + {quotaFailure: (((.errorMessage // "") | tostring) | quota_recognized)}]' \
+    "$work_dir/tasks.json" >"$work_dir/tasks.tmp"; then
+    api_error "Optio" "the quota verdict could not be computed"
+    return 1
+  fi
+  mv "$work_dir/tasks.tmp" "$work_dir/tasks.json"
+  jq --arg pi_cause "$PI_QUOTA_CAUSE" "$quota_module"'[.[] | {
         name: (.title // ""),
         state: (.state // ""),
         repoUrl: (.repoUrl // ""),
@@ -601,11 +629,13 @@ fetch_optio_tasks() {
         prChecksStatus: (.prChecksStatus // ""),
         conflicts: (.conflicts // false),
         agentType: (.agentType // ""),
+        # PLT-750 : le verdict calculé à la lecture, transmis tel quel.
+        quotaFailure: (.quotaFailure // false),
         # PLT-533 : seule la cause est lue (échec de quota ou non), jamais la fin de stderr.
         # PLT-680 : la cause du runner Pi est reportée sur la dernière ligne quand elle est ancrée.
         errorMessage: (((.errorMessage // "") | tostring) as $m
                        | (($m | split("Agent stderr")[0] // "")[0:300]) as $head
-                       | $head + (if ($m | pi_quota) then
+                       | $head + (if ($m | quota_pi_anchored) then
                            (if $head == "" or ($head | endswith("\n")) then " " else "\n " end) + $pi_cause
                          else "" end)),
         startedAt: (.startedAt // ""),
@@ -1292,6 +1322,7 @@ build_resume_candidates() {
     | {task: ($t.title // ""), identifier: $id, repoUrl: $t.repoUrl,
        repo: ($p.repoKey | split("/") | last), prNumber: $p.number, prUrl: $p.url,
        draft: $p.draft, sha8: ($p.sha | .[0:8]), createdAt: $p.createdAt,
+       native: (($t.autoResume // false) == true),
        reserved: $p.reserved}]
    ) as $matched
 | ($matched | group_by(.prUrl) | map(.[0])) as $unique
@@ -1442,6 +1473,17 @@ plan_resumes() {
               ;;
           esac
         fi
+        # PLT-773 : autoResume est une réservation de reprise détenue par Optio. Ne jamais
+        # reprendre ici une tâche déjà marquée native, y compris après activation du coupe-circuit.
+        # Le coupe-circuit interdit les nouvelles réservations ; il ne transfère pas les anciennes.
+        # Une PR verte garde son flux de dispatch (PLT-639).
+        if [ "$(jq -r '.native // false' <<<"$entry")" = true ] &&
+          { [ "$state" = conflict ] || [ "$state" = failing ] ||
+            [ "$(jq -r '.reviewStatus // empty' "$work_dir/pr-status.json")" = changes_requested ]; }; then
+          jq -c --arg reason "$NATIVE_RESUME_REASON" '. + {skip: $reason}' <<<"$entry" \
+            >>"$work_dir/resume-skips.ndjson"
+          continue
+        fi
         case "$state" in
           closed) reason="PR fermée ou mergée";;
           conflict | failing) reason="";;
@@ -1520,9 +1562,8 @@ def st: ((.state // "") | ascii_downcase);
 def has_pr:
   (((.prUrl // "") | tostring) != "")
   or (((.prNumber // null) | tostring) as $n | $n != "null" and $n != "" and $n != "0");
-# PLT-680 : hors de ses deux endroits ancrés, la cause Pi ne dit rien d une limite.
-def limit_hit: (.errorMessage // "" | tostring) as $m
-  | ($m | pi_quota) or ($m | gsub("rate_limited: gateway 429"; "") | test($limit_pattern; "i"));
+# PLT-750 : le verdict de quota est celui calculé à la lecture (quotaFailure).
+def limit_hit: (.quotaFailure // false);
 def infra_hit: ((.errorMessage // "") | tostring | test($infra_pattern; "i"));
 def turns_hit: ((.errorMessage // "") | tostring | test($turns_pattern));
 def parts($re): ([(.title // "") | match($re)] | .[0] // null)
@@ -1596,11 +1637,10 @@ JQ
     --slurpfile pulls "$work_dir/pulls.json" \
     --slurpfile resumes "$work_dir/resumes.json" \
     --arg repo "$repo_url" \
-    --arg limit_pattern "$LIMIT_ERROR_PATTERN" \
     --argjson weekly_unknown_delay "$WEEKLY_LIMIT_UNKNOWN_DELAY" \
     --arg infra_pattern "$INFRA_ERROR_PATTERN" \
     --arg turns_pattern "$TURNS_ERROR_PATTERN" \
-    "$JQ_PI_QUOTA$jq_program" >"$work_dir/candidates.json"
+    "$JQ_WEEKLY_RESET$jq_program" >"$work_dir/candidates.json"
 }
 
 # Une tâche de ticket n'est reprise que si son ticket peut encore être travaillé : un
@@ -1608,9 +1648,10 @@ JQ
 # factory ou bloqué. L'état est lu ici, par lots de 50 tickets au plus.
 # shellcheck disable=SC2016
 linear_retry_query='query OptioRetry($filter: IssueFilter!) {
-  issues(filter: $filter, first: 50) {
+  issues(filter: $filter, first: 50, includeArchived: true) {
     nodes {
       identifier
+      archivedAt
       state { type name }
       labels { nodes { name } }
       assignee { id }
@@ -1646,6 +1687,7 @@ fetch_retry_tickets() {
 }
 
 # Ajoute « ticket » à chaque candidat : la raison de ne pas le reprendre, ou null.
+# La requête inclut les archivés afin de distinguer leur état terminal d'une ligne absente.
 # Jamais de reprise si le ticket est assigné, en attente (label) ou bloqué. Une tâche
 # de code exige wip:optio et un état à faire ou « In Progress » ; une vérification
 # exige un état à faire, sans label wip:.
@@ -1660,7 +1702,8 @@ mark_retry_tickets() {
           | ($c.name | startswith(($c.name | split("]")[0]) + "]" + $suffix)) as $verify
           | ([$tickets[0][] | select(.identifier == $id)] | .[0]) as $t
           | . + {ticket:
-              (if $t == null then "état du ticket Linear illisible"
+              (if $t == null then "ticket absent du résultat Linear"
+               elif $t.archivedAt != null then "ticket Linear archivé"
                else
                  (($t.state.type // "") | lc) as $type
                  | ($t.state.name // "") as $name
@@ -1827,10 +1870,10 @@ count_places() {
 # MiniMax). quota_caps garde les plafonds, appliqués au plan par apply_quota_caps.
 apply_quota_guard() {
   local guard
-  if ! guard="$(jq -c --arg pattern "$QUOTA_ERROR_PATTERN" \
+  if ! guard="$(jq -c \
     --argjson cooldown "$QUOTA_COOLDOWN" --argjson proof "$QUOTA_PROBE_PROOF" \
     --argjson memory "$QUOTA_MEMORY" --argjson weekly_unknown_delay "$WEEKLY_LIMIT_UNKNOWN_DELAY" \
-    "$JQ_PI_QUOTA$JQ_QUOTA_POOL"'
+    "$JQ_WEEKLY_RESET$JQ_QUOTA_POOL"'
     def epoch: (try (sub("\\.[0-9]+"; "") | fromdateiso8601) catch null);
     def st: ((.state // "") | ascii_downcase);
     def busy: st as $s | ["completed", "cancelled", "canceled", "failed", "pr_opened",
@@ -1840,10 +1883,8 @@ apply_quota_guard() {
         | select(st == "failed")
         | . as $task
         | (($task.errorMessage // "") | tostring) as $message
-        # La cause Pi n est reconnue qu ancrée (pi_quota). Les textes de Claude Code sont
-        # lus seulement avant "Agent stderr".
-        | select((($message | split("Agent stderr")[0] // "") | test($pattern; "i"))
-                 or ($message | pi_quota))
+        # PLT-750 : le verdict de quota est celui calculé à la lecture des données.
+        | select($task.quotaFailure == true)
         | ($task.completedAt // $task.updatedAt // "") as $failed_text
         | ($failed_text | epoch) as $failed_at
         | select($failed_at != null and $failed_at <= now + 300)
@@ -1945,6 +1986,24 @@ selector_linear() {
 
 # --- décision ----------------------------------------------------------------
 
+# PLT-750 : le module jq partagé est résolu une fois, avant toute lecture : le
+# fichier local s'il existe, sinon le téléchargement qui accompagne le sélecteur.
+resolve_quota_module() {
+  quota_module_path=""
+  if [ -r "$script_dir/quota.jq" ]; then
+    quota_module_path="$script_dir/quota.jq"
+  elif [ -r "$work_dir/quota.jq" ]; then
+    quota_module_path="$work_dir/quota.jq"
+  elif ! download_to "$GITHUB_RAW_BASE/$QUOTA_MODULE_PATH" "$work_dir/quota.jq"; then
+    return 1
+  else
+    quota_module_path="$work_dir/quota.jq"
+  fi
+  quota_module="$(cat "$quota_module_path")"
+  [ -n "$quota_module" ] || return 1
+  return 0
+}
+
 # Le script de sélection est celui du dépôt ; le travail de commande n'a pas de
 # dépôt cloné, il est donc téléchargé depuis la branche main quand il est
 # absent. Le chemin est rendu dans select_actions_path et la fonction est
@@ -1966,6 +2025,12 @@ resolve_select_actions() {
     return 1
   fi
   select_actions_path="$work_dir/select-actions.sh"
+  # PLT-750 : le sélecteur téléchargé emporte le module jq, lu à côté de lui.
+  if [ ! -r "$work_dir/quota.jq" ]; then
+    if ! download_to "$GITHUB_RAW_BASE/$QUOTA_MODULE_PATH" "$work_dir/quota.jq"; then
+      return 1
+    fi
+  fi
   return 0
 }
 
@@ -2031,7 +2096,7 @@ run_decision() {
     errors=$((errors + 1))
     return 1
   fi
-  if ! bash "$select_actions" \
+  if ! OPTIO_QUOTA_MODULE="$quota_module_path" bash "$select_actions" \
     --linear "$(selector_linear)" \
     --work "$work_dir/work-open.json" \
     --slots "$((slots - review_retries - resume_places))" \
@@ -3125,11 +3190,15 @@ retry_blocked_reason() {
 }
 
 create_task() {
-  local name=$1 prompt=$2 model=$3 repo=$4 agent_type=$5
+  local name=$1 prompt=$2 model=$3 repo=$4 agent_type=$5 native=false
+  # PLT-773 : seules les tâches Pi de ticket sont natives ; les tâches Claude restent soumises
+  # au garde quota du dispatch. Une REPRISE, une revue ou une correction n'est jamais native.
+  if [ "${6:-}" = tasks ] && [ "$agent_type" = pi ] && is_native_resume_repo "$repo"; then native=true; fi
   jq -n --arg title "$name" --arg prompt "$prompt" --arg repo "$repo" \
     --arg model "$model" --arg agent "$agent_type" --arg credential "$pi_credential_id" \
+    --argjson native "$native" \
     '{title: $title, prompt: $prompt, repoUrl: $repo, agentType: $agent,
-      autoMerge: false, autoResume: false}
+      autoMerge: false, autoResume: $native}
      # PLT-607 : sonnet / opus = abonnement Claude. Une tâche de l organisation (owner
      # workspace) ne reçoit ni la connexion privée de la passerelle ni les secrets de
      # Paul : Optio y injecte le jeton d abonnement (CLAUDE_AUTH_MODE global oauth-token).
@@ -3322,7 +3391,7 @@ apply_creations() {
       add_skip "$name" "PR fermée ou mergée (relue juste avant la création)"
       continue
     fi
-    if ! create_task "$name" "$prompt" "$model" "$repo" "$agent_type"; then
+    if ! create_task "$name" "$prompt" "$model" "$repo" "$agent_type" "$section"; then
       remove_from_plan "$section" "$name"
       add_skip "$name" "création refusée par Optio : $HTTP_ERROR"
       continue
@@ -3479,7 +3548,7 @@ resolve_pi_breaker() {
 # worker). Une tâche en attente (needs_attention) compte comme un échec fonctionnel.
 pi_breaker_events() {
   jq -c --argjson admit "$pi_admit_json" --arg nopr "$NO_PR_PATTERN" --arg suffix "$VERIFY_SUFFIX" --arg base "${repo_url%/*}" \
-    "$JQ_PI_QUOTA"'
+    "$quota_module"'
     def ts: ((. // "") | tostring | sub("\\.[0-9]+Z$"; "Z")) as $t
       | if ($t | test("\\A[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\\z")) then $t else null end;
     [.[] | select((.agentType // "") == "pi")
@@ -3493,7 +3562,8 @@ pi_breaker_events() {
      | (($m | split("Agent stderr")[0]) // "") as $head
      | ((.completedAt // .updatedAt // .startedAt) | ts) as $t
      | (if $st == "failed" or $st == "needs_attention" then
-          (if ($m | pi_quota) then "quota"
+          # PLT-750 : une cause Pi inconnue reste « quota_unrecognized ».
+          (if ($m | quota_pi_anchored) then "quota"
            elif ($head | test("\\b429\\b")) then "quota_unrecognized"
            elif ($head | test("Timed out waiting for pod|Pod needs recovery|Pod is recovering")) then "infra"
            elif ($head | test($nopr)) then "no_pr"
@@ -3721,6 +3791,13 @@ main() {
   work_dir="$(mktemp -d)"
   trap 'rm -rf "$work_dir"' EXIT
   acquire_lock
+
+  # PLT-750 : sans le module jq partagé, aucun verdict de quota (garde, reprise, sélecteur).
+  if ! resolve_quota_module; then
+    warn "the shared quota module could not be read: $QUOTA_MODULE_PATH"
+    emit_output
+    return 1
+  fi
 
   if ! fetch_linear; then
     emit_output

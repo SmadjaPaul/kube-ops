@@ -81,6 +81,8 @@ spec:
   dataFrom:
     - sourceRef:
         generatorRef:
+          apiVersion: generators.external-secrets.io/v1alpha1
+          kind: Password
           name: e2e-lasuite-docs-django-secret-key
 ---
 apiVersion: external-secrets.io/v1
@@ -100,6 +102,8 @@ spec:
   dataFrom:
     - sourceRef:
         generatorRef:
+          apiVersion: generators.external-secrets.io/v1alpha1
+          kind: Password
           name: e2e-lasuite-drive-django-secret-key
 ---
 apiVersion: external-secrets.io/v1
@@ -132,4 +136,6 @@ spec:
   dataFrom:
     - sourceRef:
         generatorRef:
+          apiVersion: generators.external-secrets.io/v1alpha1
+          kind: Password
           name: e2e-lasuite-office-admin

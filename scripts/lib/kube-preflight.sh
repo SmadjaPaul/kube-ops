@@ -199,6 +199,16 @@ require_kube_access() {
     _kube_access_blocked jq_missing no no INSTALL_JQ
     return
   }
+  # `command -v` accepte un shim cassé (mise.toml non approuvé) : le binaire doit s'exécuter,
+  # sinon l'échec ressort plus loin en api_unreachable ou canonical_operator_context_invalid.
+  kubectl version --client >/dev/null 2>&1 || {
+    _kube_access_blocked kubectl_unusable no no REPAIR_KUBECTL_CHECK_MISE_TRUST
+    return
+  }
+  jq -n empty >/dev/null 2>&1 || {
+    _kube_access_blocked jq_unusable no no REPAIR_JQ_CHECK_MISE_TRUST
+    return
+  }
 
   # A kubeconfig handed to us by homelab-infra's canonical harness is already
   # validated and may be reused. Any other ambient KUBECONFIG is deliberately

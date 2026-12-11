@@ -37,11 +37,15 @@ command -v jq >/dev/null || { echo "OPTIO_DISPATCH=BLOCKED reason=jq_required"; 
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
-weekly_reset_label="$(python3 -c 'from datetime import datetime, timedelta, timezone; d=datetime.now(timezone.utc)+timedelta(days=1); m=("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"); print(f"{m[d.month-1]} {d.day}, 5am")')"
+# Horloge fixe : le même instant de référence donne le libellé du reset et sa date
+# UTC, attendues au même moment dans les motifs.
+weekly_reset="$(python3 -c 'from datetime import datetime, timedelta, timezone; d=datetime.now(timezone.utc)+timedelta(days=1); m=("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"); print(f"{m[d.month-1]} {d.day}, 5am|{d.year:04d}-{d.month:02d}-{d.day:02d} 05:00 UTC")')"
+weekly_reset_label="${weekly_reset%%|*}"
+weekly_reset_utc="${weekly_reset#*|}"
 weekly_stale_reset_label="$(python3 -c 'from datetime import datetime, timedelta, timezone; d=datetime.now(timezone.utc)+timedelta(days=1)-timedelta(days=7); m=("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"); print(f"{m[d.month-1]} {d.day}, 5am")')"
-weekly_expired="$(python3 -c 'from datetime import datetime, timedelta, timezone; n=datetime.now(timezone.utc); r=n.replace(hour=5, minute=0, second=0, microsecond=0); r=r-timedelta(days=1) if r>=n else r; f=r-timedelta(hours=7); m=("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"); failed=f.strftime("%Y-%m-%dT%H:%M:%SZ"); print(f"{m[r.month-1]} {r.day}, 5am|{failed}")')"
-weekly_expired_label="${weekly_expired%%|*}"
-weekly_expired_failure="${weekly_expired#*|}"
+weekly_post_reset_probe="$(python3 -c 'from datetime import datetime, timedelta, timezone; n=datetime.now(timezone.utc); r=n.replace(minute=0, second=0, microsecond=0); f=r-timedelta(hours=7); m=("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"); hour=r.hour % 12 or 12; period="am" if r.hour < 12 else "pm"; failed=f.strftime("%Y-%m-%dT%H:%M:%SZ"); print(f"{m[r.month-1]} {r.day}, {hour}{period}|{failed}")')"
+weekly_post_reset_probe_label="${weekly_post_reset_probe%%|*}"
+weekly_post_reset_probe_failure="${weekly_post_reset_probe#*|}"
 weekly_reset_error="You've hit your weekly limit · resets $weekly_reset_label (UTC)"
 
 fail() {
@@ -1047,7 +1051,7 @@ expect_rc "$dir" 0 pi-apply
 expect_counter "$dir" created 1 pi-apply
 jq -e '
   .agentType == "pi" and .owner == "me" and .maxRetries == 0
-  and .autoMerge == false and .autoResume == false
+  and .autoMerge == false and .autoResume == true
   and (.prompt | contains("tu ne merges pas"))
   and .metadata.agentOptions == {
     piModel: "text/strong", credential: "secret:00000000-0000-4000-8000-000000000002"
@@ -1073,20 +1077,27 @@ OPTIO_PI_CREDENTIAL_ID=00000000-0000-4000-8000-000000000002 \
   run_dispatch "$dir" --apply --pi-release "$dir/release.json"
 expect_rc "$dir" 0 pi-initial-admission
 expect_counter "$dir" created 1 pi-initial-admission
-jq -e '.agentType == "pi" and .owner == "me" and .maxRetries == 0 and .autoMerge == false and .autoResume == false' \
+jq -e '.agentType == "pi" and .owner == "me" and .maxRetries == 0 and .autoMerge == false and .autoResume == true' \
   <<<"$(body_of "$dir" "/api/tasks")" >/dev/null || fail "reason=admission_still_requires_canary"
+# PLT-773 : coupe-circuit, la liste vide crée de nouveau les tâches sans reprise native.
+reset_creations "$dir"
+OPTIO_NATIVE_RESUME_REPOS="" OPTIO_PI_CREDENTIAL_ID=00000000-0000-4000-8000-000000000002 \
+  run_dispatch "$dir" --apply --pi-release "$dir/release.json"
+jq -e '.autoResume == false' <<<"$(body_of "$dir" "/api/tasks")" >/dev/null ||
+  fail "reason=native_resume_breaker_ignored"
+reset_creations "$dir"
 # L'absence de pi.evidence ne limite pas le nombre de tâches réelles suivantes.
 reset_creations "$dir"
 OPTIO_PI_CREDENTIAL_ID=00000000-0000-4000-8000-000000000002 \
   run_dispatch "$dir" --apply --pi-release "$dir/release.json"
 expect_rc "$dir" 0 pi-admission-without-observed-evidence
-jq -e '.agentType == "pi" and .maxRetries == 0 and .autoMerge == false and .autoResume == false' \
+jq -e '.agentType == "pi" and .maxRetries == 0 and .autoMerge == false and .autoResume == true' \
   <<<"$(body_of "$dir" "/api/tasks")" >/dev/null || fail "reason=missing_evidence_gated_later_task"
 cases=$((cases + 1))
 # Une preuve inscrite après le suivi réel est relue à chaque passage ultérieur.
 printf 'GET /api/tasks/00000000-0000-4000-8000-000000000001/logs?search=FACTORY_PI_EVIDENCE&limit=100 evidence.json\n' >>"$dir/routes.tsv"
 printf 'GET /api/tasks/00000000-0000-4000-8000-000000000001 proof.json\n' >>"$dir/routes.tsv"
-jq '.pi.evidence = {optio: "0.26.9", image: .pi.image,
+jq '.pi.evidence = {optio: "0.26.12", image: .pi.image,
   task: "00000000-0000-4000-8000-000000000001"}' "$dir/release.json" >"$dir/release.tmp"
 mv "$dir/release.tmp" "$dir/release.json"
 jq -n --arg repo "$HARNESS" '{task: {id: "00000000-0000-4000-8000-000000000001",
@@ -1119,7 +1130,7 @@ grep -Fq 'Pi runtime evidence is malformed or stale for agent-harness; admission
 cases=$((cases + 1))
 
 # Une observation malformée n'entre jamais dans le contrat d'admission.
-for malformed_evidence in '42' '["invalid"]' 'true' '{"agent-harness":{"optio":"0.26.9","task":42}}'; do
+for malformed_evidence in '42' '["invalid"]' 'true' '{"agent-harness":{"optio":"0.26.12","task":42}}'; do
   pi_release_fixture agent-harness | jq --argjson malformed "$malformed_evidence" '
     .pi.evidence = $malformed
     | if (.pi.evidence | type) == "object" then .pi.evidence["agent-harness"].image = .pi.image else . end
@@ -1280,6 +1291,17 @@ jq -e '.skipped[0].reason | test("reprise en attente.*limite du forfait.*reset r
   fail "reason=unexpected_skip_reason case=review-weekly-limit-wait actions=$(actions_of "$dir")"
 cases=$((cases + 1))
 
+# Un reset hebdomadaire non reconnu produit une ligne et conserve l'attente de sept jours.
+dir="$(setup_case review-weekly-unknown-format linear-empty.json optio-tasks-empty.json github-pulls-new-head.json)"
+write_tasks "$dir" "$failed_review | .[1].errorMessage = \"You've hit your weekly limit resets 2026-12-11T05:00:00Z\" | .[1].completedAt = (now - 7200 | floor | todate)"
+run_dispatch "$dir" --apply
+expect_counter "$dir" retried 0 review-weekly-unknown-format
+jq -e '.skipped[0].reason
+  | test("reprise en attente : limite du forfait, date de reset illisible : attente conservatrice de 7 jours")' \
+  <<<"$(actions_of "$dir")" >/dev/null ||
+  fail "reason=unexpected_skip_reason case=review-weekly-unknown-format actions=$(actions_of "$dir")"
+cases=$((cases + 1))
+
 # Un autre échec de revue, ou une ancienne tête : pas de reprise.
 dir="$(setup_case review-other-error linear-empty.json optio-tasks-empty.json github-pulls-new-head.json)"
 write_tasks "$dir" "$failed_review | .[1].errorMessage = \"Exit code: 1\""
@@ -1380,16 +1402,22 @@ dir="$(quota_case quota-weekly 7200)"
 jq --arg weekly_error "$weekly_reset_error" '.[0].errorMessage = $weekly_error' "$dir/optio-tasks.json" >"$dir/tasks.tmp"
 mv "$dir/tasks.tmp" "$dir/optio-tasks.json"
 check_quota quota-weekly 0 0
-quota_skip "quota hebdomadaire : reset à"
+quota_skip "quota hebdomadaire : reset à $weekly_reset_utc"
 cases=$((cases + 1))
 
 # Un libellé de reset déjà passé et incohérent ne prouve pas une nouvelle récurrence.
+# PLT-750 : la garde par réserve et la reprise ont chacune leur délai : la garde
+# retient la réserve (7 jours), la reprise attend le délai de repli sans repartir.
 dir="$(quota_case quota-weekly-past-reset 7200)"
 jq --arg weekly_error "You've hit your weekly limit · resets $weekly_stale_reset_label (UTC)" \
   '.[0].errorMessage = $weekly_error' "$dir/optio-tasks.json" >"$dir/tasks.tmp"
 mv "$dir/tasks.tmp" "$dir/optio-tasks.json"
 check_quota quota-weekly-past-reset 0 0
-quota_skip "date de reset illisible"
+quota_skip "quota hebdomadaire : date de reset illisible, attente conservatrice de 7 jours"
+jq -e '.skipped[] | select(.id == "[PLT-801] travail") | .reason
+  | test("reprise en attente : limite du forfait, date de reset illisible : attente conservatrice de 7 jours")' \
+  <<<"$(actions_of "$dir")" >/dev/null ||
+  fail "reason=unexpected_skip_reason case=quota-weekly-past-reset actions=$(actions_of "$dir")"
 cases=$((cases + 1))
 
 # Une erreur courte plus récente ne doit pas masquer un blocage weekly encore actif dans le pool.
@@ -1401,14 +1429,15 @@ check_quota quota-weekly-transient 0 0
 quota_skip "quota hebdomadaire : reset à"
 cases=$((cases + 1))
 
-# Après le reset et la fenêtre mémoire, l'ancien blocage weekly expire et un essai est permis.
-dir="$(quota_case quota-weekly-expired 7200)"
-jq --arg weekly_error "You've hit your weekly limit · resets $weekly_expired_label (UTC)" \
-  --arg failed_at "$weekly_expired_failure" '.[0].errorMessage = $weekly_error | .[0].completedAt = $failed_at' \
+# Après un reset connu, la garde autorise un seul essai pendant la fenêtre mémoire;
+# la reprise de la tâche en échec consomme cet essai et un nouveau ticket reste plafonné.
+dir="$(quota_case quota-weekly-post-reset-probe 7200)"
+jq --arg weekly_error "You've hit your weekly limit · resets $weekly_post_reset_probe_label (UTC)" \
+  --arg failed_at "$weekly_post_reset_probe_failure" '.[0].errorMessage = $weekly_error | .[0].completedAt = $failed_at' \
   "$dir/optio-tasks.json" >"$dir/tasks.tmp"
 mv "$dir/tasks.tmp" "$dir/optio-tasks.json"
-check_quota quota-weekly-expired 1 1
-no_quota_skip
+check_quota quota-weekly-post-reset-probe 0 1
+quota_skip "un seul lancement"
 cases=$((cases + 1))
 
 # Le délai passé : un seul lancement, même avec une reprise et un ticket éligibles.
@@ -1531,12 +1560,17 @@ dir="$(quota_case quota-pi-long-noise 300)"
 jq '.[0].agentType = "pi" | .[0].errorMessage = ("Pi run aborted\n\nAgent stderr (last 8 KB):\n"
       + ("usage limit rejected (429) gateway 429\n" * 200))' "$dir/optio-tasks.json" >"$dir/tasks.tmp"
 mv "$dir/tasks.tmp" "$dir/optio-tasks.json"
-check_quota quota-pi-long-noise 1 0
+# PLT-750 : la reprise reconnaît la même cause que la sélection et la garde par réserve.
+# Un « usage limit » qui n'existe que dans stderr n'est pas une cause : la tâche est
+# reprise comme tout échec fonctionnel (la garde ne retient pas la file).
+check_quota quota-pi-long-noise 1 1
 no_quota_skip
 cases=$((cases + 1))
 
 # PLT-680 : la cause Pi n'est lue qu'en tête du message ou sur la dernière ligne de stderr.
 # Un grep ou un test qui l'affiche avant un autre échec ne bloque pas la file.
+# PLT-750 : la reprise reconnaît la même cause que la sélection : l'écho n'est pas
+# une cause, la tâche est reprise.
 noise="scripts/optio/dispatch.sh:readonly PI_QUOTA_CAUSE='rate_limited: gateway 429'
 rate_limited: gateway 429 (usage limit)
 {\"event\":\"pi_runner_error\",\"message\":\"rate_limited: gateway 429 (usage limit)\"}"
@@ -1548,7 +1582,7 @@ Agent stderr (last 8 KB):
 $noise
 $last" '.[0].agentType = "pi" | .[0].errorMessage = $m' "$dir/optio-tasks.json" >"$dir/tasks.tmp"
   mv "$dir/tasks.tmp" "$dir/optio-tasks.json"
-  check_quota "quota-pi-echo $last" 1 0
+  check_quota "quota-pi-echo $last" 1 1
   no_quota_skip
   cases=$((cases + 1))
 done
@@ -1821,6 +1855,45 @@ for variant in "failing true 1" "pending false 1" "pending true 0"; do
   run_dispatch "$dir" --apply
   expect_counter "$dir" resumed "$want" "resume-$checks-$mergeable"
 done
+# PLT-773 : tâche autoResume. Optio reprend seul la CI rouge et le conflit (aucune REPRISE) ;
+# une PR verte garde la reprise du dispatch (PLT-639).
+for variant in "failing true 0" "pending false 0" "passing true 1"; do
+  read -r checks mergeable want <<<"$variant"
+  dir="$(new_case "native-$checks-$mergeable")"
+  harness_tasks "$dir" '[h("o1"; "[PLT-552] travail"; "pr_opened") | own(98) | .autoResume = true]'
+  open_pr "$dir" 98 "feat: travail (PLT-552)" false
+  status_of "$dir" 98 open "$checks" "$mergeable"
+  run_dispatch "$dir" --apply
+  expect_counter "$dir" resumed "$want" "native-$checks-$mergeable"
+  if [ "$want" = 0 ]; then
+    jq -e 'any(.skipped[]; .reason | contains("reprise native Optio"))' <<<"$(actions_of "$dir")" \
+      >/dev/null || fail "reason=missing_native_skip case=native-$checks-$mergeable"
+  fi
+  # M3 : la REPRISE créée par le dispatch n'est jamais autoResume.
+  if [ "$want" = 1 ]; then
+    jq -e '.autoResume == false' <<<"$(body_of "$dir" "/api/tasks")" >/dev/null ||
+      fail "reason=resume_task_is_native"
+  fi
+done
+# Demande de changement sur tâche native : Optio reprend, aucune REPRISE.
+dir="$(new_case native-changes-requested)"
+harness_tasks "$dir" '[h("o1"; "[PLT-552] travail"; "pr_opened") | own(98) | .autoResume = true]'
+open_pr "$dir" 98 "feat: travail (PLT-552)" false
+status_of "$dir" 98 open passing true
+jq '.reviewStatus = "changes_requested"' "$dir/status-98.json" >"$dir/s.tmp" && mv "$dir/s.tmp" "$dir/status-98.json"
+run_dispatch "$dir" --apply
+expect_counter "$dir" resumed 0 native-changes-requested
+# Coupe-circuit du job vidé : une tâche autoResume déjà créée reste réservée à Optio ; aucune reprise concurrente.
+dir="$(new_case native-breaker-resume)"
+harness_tasks "$dir" '[h("o1"; "[PLT-552] travail"; "pr_opened") | own(98) | .autoResume = true]'
+open_pr "$dir" 98 "feat: travail (PLT-552)" false
+status_of "$dir" 98 open failing true
+OPTIO_NATIVE_RESUME_REPOS="" run_dispatch "$dir" --apply
+expect_counter "$dir" resumed 0 native-breaker-resume
+jq -e 'any(.skipped[]; .reason | contains("reprise native Optio"))' <<<"$(actions_of "$dir")" \
+  >/dev/null || fail "reason=missing_native_owner_after_breaker"
+# Dépôt non natif (tâche sans autoResume) : la REPRISE sur CI rouge est conservée (cas resume-failing-true).
+cases=$((cases + 1))
 dir="$(new_case resume-draft)"
 harness_tasks "$dir" "$pr98"
 open_pr "$dir" 98 "feat: travail (PLT-552)" true
@@ -2761,6 +2834,18 @@ check_retry retry-in-progress "$(retry_case retry-in-progress "$code" '.')" 1
 check_retry retry-todo "$(retry_case retry-todo "$code" "$todo")" 1
 check_retry retry-done "$(retry_case retry-done "$code" '.state = {type: "completed", name: "Done"}')" \
   0 'ticket Linear Done'
+check_retry retry-archived-todo \
+  "$(retry_case retry-archived-todo "$code" "$todo | .archivedAt = \"2026-11-29T00:00:00Z\"")" \
+  0 'ticket Linear archivé'
+dir="$(retry_case retry-archived-duplicate "$code" \
+  '.state = {type: "duplicate", name: "Duplicate"} | .archivedAt = "2026-12-03T00:00:00Z"')"
+check_retry retry-archived-duplicate "$dir" 0 'ticket Linear archivé'
+retry_request="$(grep -l 'query OptioRetry' "$dir"/body.[0-9]* || true)"
+[[ -n "$retry_request" ]] || fail "reason=missing_retry_query case=retry-archived-duplicate"
+jq -e '.query | contains("includeArchived: true")' "$retry_request" >/dev/null ||
+  fail "reason=archived_retry_query_not_inclusive case=retry-archived-duplicate"
+jq -e '.query | contains("archivedAt")' "$retry_request" >/dev/null ||
+  fail "reason=archived_timestamp_not_selected case=retry-archived-duplicate"
 check_retry retry-canceled \
   "$(retry_case retry-canceled "$code" '.state = {type: "canceled", name: "Canceled"}')" \
   0 'ticket Linear Canceled'
@@ -2778,7 +2863,7 @@ check_retry retry-waiting \
 check_retry retry-assigned "$(retry_case retry-assigned "$code" '.assignee = {id: "u"}')" \
   0 'ticket Linear assigné'
 check_retry retry-unknown "$(retry_case retry-unknown "$code" '.identifier = "PLT-1"')" \
-  0 'état du ticket Linear illisible'
+  0 'ticket absent du résultat Linear'
 check_retry retry-verify "$(retry_case retry-verify "$verify" "$todo | .labels.nodes = []")" 1
 check_retry retry-verify-blocked \
   "$(retry_case retry-verify-blocked "$verify" "$todo | .labels.nodes = [] | $blocked")" \
@@ -2967,7 +3052,7 @@ universe_ticket='def ticket($id): {identifier: $id, state: {type: "started", nam
 
 skipped_unread() {
   jq -e --arg id "$2" 'any(.skipped[]; .id == $id
-    and .reason == "état du ticket Linear illisible : pas de reprise")' \
+    and .reason == "ticket absent du résultat Linear : pas de reprise")' \
     <<<"$(actions_of "$1")" >/dev/null
 }
 

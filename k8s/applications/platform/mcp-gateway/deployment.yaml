@@ -1,0 +1,66 @@
+# PLT-769: standalone agentgateway for MCP. v1.8.x fixes GHSA-gghm-86rw-mm23 (upstream
+# credentials crossing MCP sessions); statefulMode is stateless anyway.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mcp-gateway
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: mcp-gateway}}
+  template:
+    metadata:
+      labels: {app: mcp-gateway}
+    spec:
+      automountServiceAccountToken: false
+      hostNetwork: false
+      hostPID: false
+      hostIPC: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: agentgateway
+          image: cr.agentgateway.dev/agentgateway:v1.8.1@sha256:d6298255637ec9712b02287d7eb097dc419dd2093b0946567714b51838b9b695
+          args: ["-f", "/config/config.yaml"]
+          workingDir: /tmp
+          ports:
+            - {name: mcp, containerPort: 3000}
+            - {name: stats, containerPort: 15020}
+          readinessProbe:
+            tcpSocket: {port: mcp}
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket: {port: mcp}
+            periodSeconds: 20
+            failureThreshold: 3
+          resources:
+            requests: {cpu: 10m, memory: 64Mi}
+            limits: {cpu: "1", memory: 384Mi}
+          securityContext:
+            runAsNonRoot: true
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: config, mountPath: /config, readOnly: true}
+            # Mounted as a directory (no subPath) so a rotated token is picked up.
+            - {name: ha, mountPath: /secrets/ha, readOnly: true}
+            - {name: sf, mountPath: /secrets/sf, readOnly: true}
+            - {name: pl, mountPath: /secrets/pl, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: config
+          configMap: {name: mcp-gateway-config}
+        - name: ha
+          secret: {secretName: mcp-gateway-ha, defaultMode: 0440}
+        # Not optional: without the key the new pod waits and the running one keeps serving.
+        - name: sf
+          secret: {secretName: mcp-gateway-sparkyfitness, defaultMode: 0440}
+        - name: pl
+          secret: {secretName: mcp-gateway-paperless, defaultMode: 0440}
+        - name: tmp
+          emptyDir: {sizeLimit: 64Mi}

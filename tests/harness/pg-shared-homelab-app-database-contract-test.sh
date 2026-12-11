@@ -27,7 +27,7 @@ trap 'rm -rf "$tmp"' EXIT
 
 # Les bases applicatives du cluster partage : une par application, une PR par base.
 # Une base ajoutee sans cette ligne ne serait pas prouvee par ce contrat.
-expected_apps=(optio miniflux)
+expected_apps=(optio miniflux orilue)
 
 # ---------------------------------------------------------------------------------------------
 # Analyseur : lit des documents JSON (un objet Kubernetes par ligne), imprime
@@ -168,7 +168,8 @@ expect_refused() {
   local variant="$tmp/bad-$code"
   mkdir -p "$variant"
   cp "$fx/bundle.yaml" "$variant/bundle.yaml"
-  sed -i "$expression" "$variant/bundle.yaml"
+  sed -i.bak "$expression" "$variant/bundle.yaml"
+  rm "$variant/bundle.yaml.bak"
   analyze "$variant" || rc=$?
   if [ "$rc" != 1 ] || ! grep -q "VIOLATION $code " "$tmp/violations.txt"; then
     echo "SELF-TEST FAIL: the variant $code was not refused for the right reason:" >&2

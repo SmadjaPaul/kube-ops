@@ -4,12 +4,12 @@ name: ARC CI runner drift
 # (.node-version, .nvmrc, mise.toml, .tool-versions, .terraform-version,
 # package.json engines). Chaque jour et a chaque changement du dossier de
 # l'image, ce workflow lit ces fichiers sur main de chaque depot, compare a
-# images/arc-ci-runner/mise.toml et ouvre une PR qui AJOUTE les versions
+# images/arc-ci-runner/mise.toml et prepare un patch qui AJOUTE les versions
 # manquantes (et retire celles que plus aucun depot n'utilise, seulement quand
 # tous les depots ont pu etre lus). Les depots prives exigent le secret
 # ARC_DRIFT_TOKEN (lecture du contenu) ; sans lui, seuls les depots publics sont
-# lus et rien n'est retire. Fail-open : une derive ralentit la CI (telechargement
-# par setup-node/mise), elle ne la casse pas.
+# lus et rien n'est retire. Une derive non publiee ou une image epinglee en retard
+# fait echouer ce workflow (alerte), sans toucher la CI des PR.
 on:
   schedule:
     - cron: '41 5 * * *'
@@ -17,6 +17,7 @@ on:
     branches: [main]
     paths:
       - images/arc-ci-runner/**
+      - k8s/optional/github-actions-arc*/**
       - .github/workflows/arc-ci-runner-drift.yaml
       - mise.toml
       - mise.lock
@@ -84,7 +85,7 @@ jobs:
             echo "changed=true" >> "$GITHUB_OUTPUT"
             printf 'Derive : %s\n' "$miss" >> "$GITHUB_STEP_SUMMARY"
           fi
-      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         if: steps.apply.outputs.changed == 'true'
         with:
           version: 2026.12.2
@@ -195,3 +196,45 @@ jobs:
           GITHUB_REPOSITORY: SmadjaPaul/kube-ops
         shell: bash
         run: images/arc-ci-runner/publish-drift-pr.sh publish
+      - name: Alert when the drift was not published
+        if: >-
+          steps.baseline.outputs.current == 'true' &&
+          steps.publish.outputs.status != 'created' && steps.publish.outputs.status != 'existing'
+        env:
+          STATUS: ${{ steps.publish.outputs.status }}
+        shell: bash
+        run: |
+          echo "::error title=ARC_DRIFT_UNPUBLISHED::derive detectee (status=$STATUS) : un agent ouvre une PR a partir de l'artifact arc-ci-runner-drift-patch. Alerte seule, aucune App de publication."
+          exit 1
+
+  # La promotion d'une image (digest dans les runner-application) est manuelle :
+  # ce job echoue tant qu'une image epinglee ne couvre pas son depot.
+  pins:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ secrets.ARC_DRIFT_TOKEN || github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Compare pinned images with served repositories
+        shell: bash
+        run: |
+          set -euo pipefail
+          source images/arc-ci-runner/gh-api.sh
+          repos="$RUNNER_TEMP/served"
+          for repo in kube-ops homelab-infra website agent-harness ha-config Atlas; do
+            mkdir -p "$repos/$repo.tmp"
+            if ! arc_ci_runner_read_repository "$repo" "$repos/$repo.tmp"; then
+              continue
+            fi
+            mv "$repos/$repo.tmp" "$repos/$repo"
+            mkdir "$repos/$repo/workflows"
+            for file in $(gh api "repos/SmadjaPaul/$repo/contents/.github/workflows" --jq '.[].name'); do
+              gh api "repos/SmadjaPaul/$repo/contents/.github/workflows/$file" \
+                -H 'Accept: application/vnd.github.raw' > "$repos/$repo/workflows/$file"
+            done
+          done
+          images/arc-ci-runner/check-pins.sh "$repos"

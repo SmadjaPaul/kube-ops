@@ -26,6 +26,8 @@ spec:
         - path: {type: Exact, value: /cool/getMetrics}
         - path: {type: PathPrefix, value: /cool/adminws/}
         - path: {type: PathPrefix, value: /browser/dist/admin/}
+        # Le bundle est servi sous /browser/<version>/ : la console admin suit ce chemin.
+        - path: {type: RegularExpression, value: "/browser/[^/]+/admin/.*"}
       backendRefs: [{name: lasuite-deny, port: 80}]
     # 2. Chemins WOPI : decouverte, edition, ressources et websocket de session.
     - matches:

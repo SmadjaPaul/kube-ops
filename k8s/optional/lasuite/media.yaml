@@ -1,0 +1,165 @@
+# PRD-52 : lecture des medias prives (production ; la recette surcharge les seules variables), reprise de la configuration nginx amont
+# (docker/files/production/etc/nginx, Docs v6.0.4 et Drive v0.25.3). La Gateway Cilium
+# n'a pas d'auth externe : ce proxy demande l'autorisation au backend (media-auth),
+# puis lit R2 avec les seuls en-tetes signes que le backend renvoie. Le proxy ne
+# detient aucune cle S3 et le bucket reste prive.
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: lasuite-media, namespace: lasuite}
+data:
+  default.conf.template: |
+    resolver ${NGINX_LOCAL_RESOLVERS} valid=30s ipv6=off;
+    proxy_ssl_server_name on;
+    proxy_ssl_verify on;
+    proxy_ssl_verify_depth 3;
+    proxy_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;
+    server_tokens off;
+
+    server {
+      listen 8083 default_server;
+      location = /healthz { access_log off; return 200; }
+      location / { return 404; }
+    }
+
+    server {
+      listen 8083;
+      server_name ${DOCS_HOST};
+
+      location /media/ {
+        auth_request /media-auth;
+        auth_request_set $authHeader $upstream_http_authorization;
+        auth_request_set $authDate $upstream_http_x_amz_date;
+        auth_request_set $authContentSha256 $upstream_http_x_amz_content_sha256;
+        proxy_set_header Authorization $authHeader;
+        proxy_set_header X-Amz-Date $authDate;
+        proxy_set_header X-Amz-Content-SHA256 $authContentSha256;
+        proxy_set_header Cookie "";
+        set $s3 ${DOCS_S3_ENDPOINT};
+        rewrite ^/media/(.*)$ /${DOCS_BUCKET}/$1 break;
+        proxy_pass $s3;
+        add_header Content-Security-Policy "default-src 'none'" always;
+      }
+
+      location = /media-auth {
+        internal;
+        set $backend http://${DOCS_BACKEND};
+        proxy_pass $backend/api/v1.0/documents/media-auth/;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Original-URL $request_uri;
+        proxy_set_header X-Original-Method $request_method;
+        proxy_pass_request_body off;
+        proxy_set_header Content-Length "";
+      }
+
+      location / { return 404; }
+    }
+
+    server {
+      listen 8083;
+      server_name ${DRIVE_HOST};
+
+      location /media/ {
+        auth_request /media-auth;
+        auth_request_set $authHeader $upstream_http_authorization;
+        auth_request_set $authDate $upstream_http_x_amz_date;
+        auth_request_set $authContentSha256 $upstream_http_x_amz_content_sha256;
+        proxy_set_header Authorization $authHeader;
+        proxy_set_header X-Amz-Date $authDate;
+        proxy_set_header X-Amz-Content-SHA256 $authContentSha256;
+        proxy_set_header Cookie "";
+        set $s3 ${DRIVE_S3_ENDPOINT};
+        rewrite ^/media/(.*)$ /${DRIVE_BUCKET}/$1 break;
+        proxy_pass $s3;
+        add_header Content-Security-Policy "default-src 'none'" always;
+        add_header Content-Disposition "attachment" always;
+      }
+
+      location /media/preview/ {
+        auth_request /media-auth;
+        auth_request_set $authHeader $upstream_http_authorization;
+        auth_request_set $authDate $upstream_http_x_amz_date;
+        auth_request_set $authContentSha256 $upstream_http_x_amz_content_sha256;
+        proxy_set_header Authorization $authHeader;
+        proxy_set_header X-Amz-Date $authDate;
+        proxy_set_header X-Amz-Content-SHA256 $authContentSha256;
+        proxy_set_header Cookie "";
+        set $s3 ${DRIVE_S3_ENDPOINT};
+        rewrite ^/media/preview/(.*)$ /${DRIVE_BUCKET}/$1 break;
+        proxy_pass $s3;
+        add_header Content-Security-Policy "default-src 'none'" always;
+      }
+
+      location = /media-auth {
+        internal;
+        set $backend http://${DRIVE_BACKEND};
+        proxy_pass $backend/api/v1.0/items/media-auth/;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Original-URL $request_uri;
+        proxy_set_header X-Original-Method $request_method;
+        proxy_pass_request_body off;
+        proxy_set_header Content-Length "";
+      }
+
+      location / { return 404; }
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: lasuite-media, namespace: lasuite}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app.kubernetes.io/name: lasuite-media}}
+  template:
+    metadata: {labels: {app.kubernetes.io/name: lasuite-media}}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+        runAsGroup: 101
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: nginx
+          image: nginxinc/nginx-unprivileged:1.31.7-alpine@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e
+          env:
+            - {name: NGINX_ENTRYPOINT_LOCAL_RESOLVERS, value: "1"}
+            - {name: NGINX_ENVSUBST_FILTER, value: "^(DOCS_|DRIVE_|NGINX_LOCAL_)"}
+            - {name: DOCS_HOST, value: docs.smadja.dev}
+            - {name: DOCS_BUCKET, value: homelab-lasuite-docs}
+            - {name: DOCS_BACKEND, value: personal-docs-backend.lasuite.svc.cluster.local}
+            - {name: DRIVE_HOST, value: drive.smadja.dev}
+            - {name: DRIVE_BUCKET, value: homelab-lasuite-drive}
+            - {name: DRIVE_BACKEND, value: personal-drive-backend.lasuite.svc.cluster.local}
+            - name: DOCS_S3_ENDPOINT
+              valueFrom: {secretKeyRef: {name: lasuite-docs-runtime, key: AWS_S3_ENDPOINT_URL}}
+            - name: DRIVE_S3_ENDPOINT
+              valueFrom: {secretKeyRef: {name: lasuite-drive-runtime, key: AWS_S3_ENDPOINT_URL}}
+          ports: [{name: http, containerPort: 8083}]
+          readinessProbe: {httpGet: {path: /healthz, port: http}}
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {cpu: "1", memory: 128Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: templates, mountPath: /etc/nginx/templates, readOnly: true}
+            # Racine en lecture seule : envsubst ecrit conf.d, nginx ecrit /tmp.
+            - {name: conf, mountPath: /etc/nginx/conf.d}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: templates
+          configMap: {name: lasuite-media}
+        - {name: conf, emptyDir: {}}
+        - {name: tmp, emptyDir: {}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: lasuite-media, namespace: lasuite}
+spec:
+  selector: {app.kubernetes.io/name: lasuite-media}
+  ports: [{name: http, port: 8083, targetPort: http}]

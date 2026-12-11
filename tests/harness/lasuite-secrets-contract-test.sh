@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # PRD-146 / PRD-154 / PRD-155 : contrat statique de la qualification de La Suite
 # (k8s/optional/lasuite) :
-#   1. la cartographie (docs/operations/lasuite-secrets.md) porte exactement les 4 cles
+#   1. la cartographie (docs/operations/lasuite-secrets.md) porte exactement les 5 cles
 #      Doppler que les ExternalSecrets lisent dans doppler-cluster (les cles S3 emises
 #      par OpenTofu) ;
 #   2. aucune cle interne (cle de session Django, compte administrateur Office, URL Valkey,
@@ -19,7 +19,7 @@ repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 map_doc="$repo_root/docs/operations/lasuite-secrets.md"
 check_script="$repo_root/scripts/doppler-presence-check.sh"
 app_dir="$repo_root/k8s/optional/lasuite"
-expected_keys=4
+expected_keys=5
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
@@ -29,7 +29,7 @@ yval() { yq eval-all -r "$1" "$2" | grep -v '^---$'; }
 
 for tool in yq kustomize python3; do command -v "$tool" >/dev/null || fail "reason=tool_missing tool=$tool"; done
 
-# 1. Cartographie : 4 noms (cles S3), egaux aux cles declarees dans Git.
+# 1. Cartographie : 5 noms (cles S3 et endpoint R2), egaux aux cles declarees dans Git.
 # shellcheck disable=SC2016 # le motif contient des backticks literaux
 grep -oE '^\| `[A-Z0-9_]+`' "$map_doc" | sed 's/^| `//; s/`$//' | LC_ALL=C sort -u >"$tmp/map"
 yq eval-all -r 'select(.kind == "ExternalSecret") | .spec.data[]?.remoteRef.key' \
@@ -215,15 +215,19 @@ done
 # CNPG ne genere <cluster>-app que si le cluster declare son role proprietaire.
 eq 'select(.kind == "Cluster" and .metadata.name == "lasuite-yhub-db") | .spec.bootstrap.initdb.owner' yhub yhub_db_owner
 eq 'select(.kind == "ObjectStore") | .metadata.name' lasuite-cnpg-r2 no_objectstore
-eq 'select(.kind == "ObjectStore") | .spec.configuration.destinationPath' s3://homelab-backup-cnpg/homelab/lasuite objectstore_destination
+eq 'select(.kind == "ObjectStore") | .spec.configuration.destinationPath' s3://homelab-backup-lasuite/cnpg objectstore_destination
 eq 'select(.kind == "ObjectStore") | .spec.instanceSidecarConfiguration.env[] | select(.name == "AWS_REQUEST_CHECKSUM_CALCULATION") | .value' when_required no_r2_checksum_env
-eq 'select(.kind == "ExternalSecret") | .spec.data[] | select(.remoteRef.key == "R2_CNPG_WRITER_ACCESS_KEY_ID") | .secretKey' AWS_ACCESS_KEY_ID no_r2_credentials
+eq 'select(.kind == "ExternalSecret" and .metadata.name == "lasuite-cnpg-r2-credentials") | .spec.data[] | select(.remoteRef.key == "R2_LASUITE_BACKUP_WRITER_ACCESS_KEY_ID") | .secretKey' AWS_ACCESS_KEY_ID no_r2_credentials
+# PRD-52 : aucune identite de sauvegarde partagee dans le namespace lasuite.
+if grep -qE 'R2_CNPG_WRITER_|R2_RESTIC_WRITER_|RESTIC_BACKUP_PASSWORD|homelab-backup-(cnpg|restic)' "$rendered"; then
+  fail "reason=shared_backup_identity"
+fi
 
 # Limites CPU/RAM, stockage et posture de securite du Deployment Valkey.
 while IFS='|' read -r path expected; do
   eq "select(.kind == \"Deployment\" and .metadata.name == \"lasuite-valkey\") | $path" "$expected" valkey_field
 done <<'FIELDS'
-.spec.template.spec.containers[0].resources.requests.cpu|50m
+.spec.template.spec.containers[0].resources.requests.cpu|10m
 .spec.template.spec.containers[0].resources.requests.memory|128Mi
 .spec.template.spec.containers[0].resources.limits.cpu|1
 .spec.template.spec.containers[0].resources.limits.memory|512Mi

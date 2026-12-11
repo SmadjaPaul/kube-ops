@@ -33,14 +33,17 @@
     "worker": "service:agent-headless"
   },
   "hypotheses": {
-    "H1": "Le jeton technique ecrit dans le catalogue : aucun cadre de permissions n'est configure dans Git, la politique par defaut autorise.",
+    "H1": "Close le 07/12 (PLT-731) : le jeton technique ecrivait par l'API REST du catalogue ; le plugin catalog est retire de ses restrictions.",
     "H2": "Tout humain signe dans Authentik ecrit dans le catalogue : aucun modele de roles n'existe aujourd'hui.",
     "H3": "La lecture anonyme du catalogue est possible : le modele la suppose autorisee, la mesure runtime reste a faire."
   },
   "cases": [
     {"id": "current-worker-mcp-read","config": "current","identity": {"kind": "technical","subject": "agent-headless"},"request": {"surface": "tool","plugin": "software-catalog-mcp-extras","operation": "read","tool": "fetch-catalog-entities"},"expect": {"decision": "allow","reason": "granted"}},
-    {"id": "current-worker-catalog-write","config": "current","hypothesis": "H1","identity": {"kind": "technical","subject": "agent-headless"},"request": {"surface": "api","plugin": "catalog","operation": "write","entity_kind": "Component"},"expect": {"decision": "allow","reason": "granted"}},
-    {"id": "current-worker-mcp-register","config": "current","hypothesis": "H1","identity": {"kind": "technical","subject": "agent-headless"},"request": {"surface": "tool","plugin": "software-catalog-mcp-extras","operation": "write","tool": "catalog-register-tool"},"expect": {"decision": "allow","reason": "granted"}},
+    {"id": "current-worker-catalog-write","config": "current","identity": {"kind": "technical","subject": "agent-headless"},"request": {"surface": "api","plugin": "catalog","operation": "write"},"expect": {"decision": "deny","reason": "plugin_not_in_access_restrictions"}},
+    {"id": "current-worker-catalog-update","config": "current","identity": {"kind": "technical","subject": "agent-headless"},"request": {"surface": "api","plugin": "catalog","operation": "update"},"expect": {"decision": "deny","reason": "plugin_not_in_access_restrictions"}},
+    {"id": "current-worker-catalog-delete","config": "current","identity": {"kind": "technical","subject": "agent-headless"},"request": {"surface": "api","plugin": "catalog","operation": "delete"},"expect": {"decision": "deny","reason": "plugin_not_in_access_restrictions"}},
+    {"id": "current-worker-catalog-action-delete","config": "current","identity": {"kind": "technical","subject": "agent-headless"},"request": {"surface": "action","plugin": "catalog","operation": "delete"},"expect": {"decision": "deny","reason": "plugin_not_in_access_restrictions"}},
+    {"id": "current-worker-mcp-register","config": "current","identity": {"kind": "technical","subject": "agent-headless"},"request": {"surface": "action","plugin": "software-catalog-mcp-extras","operation": "write"},"expect": {"decision": "deny","reason": "action_not_exposed_by_filter"}},
     {"id": "current-worker-action-write","config": "current","identity": {"kind": "technical","subject": "agent-headless"},"request": {"surface": "action","plugin": "mcp-actions","operation": "write"},"expect": {"decision": "deny","reason": "action_not_exposed_by_filter"}},
     {"id": "current-worker-plugin-outside","config": "current","identity": {"kind": "technical","subject": "agent-headless"},"request": {"surface": "api","plugin": "scaffolder","operation": "execute"},"expect": {"decision": "deny","reason": "plugin_not_in_access_restrictions"}},
     {"id": "current-human-catalog-write","config": "current","hypothesis": "H2","identity": {"kind": "human","subject": "user:default/humain","scopes": ["openid","profile","email"],"groups": []},"request": {"surface": "api","plugin": "catalog","operation": "write","entity_kind": "Component"},"expect": {"decision": "allow","reason": "granted"}},
@@ -86,7 +89,6 @@
       "config": "current",
       "path": "external_access.agent-headless",
       "value": [
-        "catalog",
         "mcp-actions",
         "scaffolder",
         "search",
@@ -128,8 +130,16 @@
         "Template",
         "AiResource"
       ],
-      "case": "current-worker-catalog-write",
+      "case": "current-human-catalog-write",
       "expect": "deny"
+    },
+    {
+      "id": "M7-catalog-reopened",
+      "config": "current",
+      "path": "external_access.agent-headless",
+      "value": ["catalog", "mcp-actions", "search", "software-catalog-mcp-extras", "techdocs", "techdocs-mcp-extras"],
+      "case": "current-worker-catalog-delete",
+      "expect": "allow"
     }
   ]
 }

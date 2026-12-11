@@ -1,0 +1,15 @@
+# INERT: documentation and contract fixture only. No cluster, Argo instance, token, or plugin enablement.
+appConfig:
+  kubernetes:
+    serviceLocatorMethod:
+      type: multiTenant
+    clusterLocatorMethods:
+      - type: config
+        clusters: []
+  argocd:
+    appLocatorMethods:
+      - type: config
+        instances: []
+  backend:
+    actions:
+      pluginSources: []

@@ -3,6 +3,7 @@
 # d'admission est le geste réservé de Paul ; pas de canari artificiel par image (PLT-671).
 #   * image et bundles épinglés par digest, image identique à celle de la politique pi-image.yaml ;
 #   * chaque dépôt admis existe dans l'export Atlas et son profil dispose d'un bundle verrouillé ;
+#   * chaque dépôt admis reçoit l'image Pi (politique pi-image.yaml) ;
 #   * l'observation runtime est optionnelle et ne conditionne jamais l'admission ;
 #   * `pi.evidence` peut enregistrer une tâche réelle observée après son exécution ;
 #   * aucune clé ni valeur qui ressemble à un secret.
@@ -28,10 +29,34 @@ jq -e '
 
 jq -en --arg image "$(jq -r '.pi.image' "$release")" '
   {pi: {evidence: {"agent-harness": {
-    optio: "0.26.9", image: $image, task: "00000000-0000-4000-8000-000000000001"}}}}
-  | (.pi.evidence | type == "object" and .["agent-harness"].optio == "0.26.9"
+    optio: "0.26.12", image: $image, task: "00000000-0000-4000-8000-000000000001"}}}}
+  | (.pi.evidence | type == "object" and .["agent-harness"].optio == "0.26.12"
      and .["agent-harness"].image == $image and (.["agent-harness"].task | type == "string"))
 ' >/dev/null || fail "registre optionnel de preuve runtime"
+
+# PLT-686 : le dépôt website est admis sur Pi avec son profil web, son bundle verrouillé et
+# son merge humain inchangé (`pr-only` : aucune tâche ni aucun script ne merge ses PR).
+jq -e '
+  def pin: type == "string" and test("^[a-z0-9][a-z0-9._:/-]+@sha256:[a-f0-9]{64}$");
+  . as $r
+  | [$r.repos[] | select(.name == "website")] as $w
+  | ($w | length) == 1
+  and ($w[0].factory_profile == "web")
+  and ($w[0].factory_merge == "pr-only")
+  and ($r.pi.admit | index("website") != null)
+  and ($r.pi.bundles[$w[0].factory_profile] | pin)
+' "$release" >/dev/null || fail "website n'est pas admis sur Pi (profil web, bundle verrouillé, merge humain)"
+
+# Chaque dépôt admis sur Pi doit recevoir l'image Pi : sans elle, le pod garderait l'image
+# par défaut et le profil ne serait jamais résolu. Le libellé est l'URL du dépôt en minuscules,
+# les caractères autres que alphanumériques, point et tiret remplacés par `_` (Optio).
+owner="$(jq -r '.owner' "$release" | tr '[:upper:]' '[:lower:]')"
+while IFS= read -r repo; do
+  [ -n "$repo" ] || continue
+  label="https___github.com_${owner}_$(tr '[:upper:]' '[:lower:]' <<<"$repo")"
+  grep -qxF "            - $label" "$policy" ||
+    fail "dépôt admis sans l'image Pi ($repo) : $label absent de pi-image.yaml"
+done < <(jq -r '.pi.admit[]' "$release")
 
 image="$(jq -r '.pi.image' "$release")"
 grep -qF "value: \"$image\"" "$policy" || fail "image différente de la politique pi-image.yaml"

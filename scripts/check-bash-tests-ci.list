@@ -4,7 +4,10 @@
 # scripts/check-bash-tests.list : controle scripts/check-bash-tests-ci-contract.sh.
 tests/harness/optio-clusterwide-exclusion-test.sh
 tests/harness/optio-dispatch-test.sh
+tests/harness/node-toolchain-contract-test.sh
 tests/harness/optio-factory-report-test.sh
+# PLT-718 : le rapport de l'entonnoir Linear sur fixtures ; la CI le joue.
+tests/harness/optio-linear-funnel-report-test.sh
 tests/harness/optio-metrics-contract-test.sh
 tests/harness/optio-pi-image-test.sh
 tests/harness/optio-pi-prerequisites-test.sh
@@ -12,6 +15,8 @@ tests/harness/optio-pi-release-test.sh
 tests/harness/optio-pr-gate-test.sh
 tests/harness/optio-pr-scope-check-test.sh
 tests/harness/optio-pr-scope-preflight-test.sh
+# PLT-750 : le verdict de quota partagé entre la sélection et la reprise.
+tests/harness/optio-quota-verdict-test.sh
 tests/harness/optio-select-actions-test.sh
 tests/harness/optio-ticket-quality-audit-test.sh
 tests/harness/optio-triage-test.sh
@@ -53,6 +58,9 @@ tests/harness/velero-restore-drill-test.sh
 tests/harness/backup-audit-contract-test.sh
 tests/harness/agentgateway-cost-catalog-test.sh
 tests/harness/agentgateway-m4-route-test.sh
+tests/harness/vikunja-mcp-fixture-contract-test.sh
+tests/harness/miniflux-agent-fixture-contract-test.sh
+tests/harness/mealie-agentgateway-openapi-fixture-test.sh
 tests/harness/invoice-backup-test.sh
 # PLT-692 : le drill de restauration MySQL d'invoice-ninja doit importer le dump
 # dans la version du serveur de production ; le contrat refuse tout ecart.
@@ -89,13 +97,23 @@ tests/harness/ma-speaker-flow-proof-test.sh
 # PRD-101 : classement des deux constats reseau hors perimetre (pochettes Spotify
 # i.scdn.co, SYN sans reponse vers 10.0.35.241:8443) et contrat de la politique.
 tests/harness/ma-spotify-covers-policy-contract-test.sh
+# PRD-158 : le diagnostic de disponibilite Polyfin/Jellyfin (mapping attendu, champ
+# `available`) est joue par la CI : fixtures synthetiques, aucun cluster.
+# PRD-158 : diagnostic de disponibilite Polyfin/Jellyfin (instance qualifiee, champ `available`).
+
+tests/harness/ma-polyfin-availability-test.sh
 tests/harness/optio-pi-breaker-test.sh
 tests/harness/optio-pi-merge-test.sh
+# PLT-768 : publieur strict du check factory-review.
+tests/harness/factory-review-publish-test.sh
+tests/harness/local-review-sign-test.sh
 tests/harness/optio-role-contract-test.sh
 tests/harness/optio-review-isolation-test.sh
+tests/harness/factory-merge-probe-test.sh
 tests/harness/optio-review-job-test.sh
 tests/harness/optio-review-manifests-test.sh
 tests/harness/optio-review-runner-test.sh
+tests/harness/factory-merge-test.sh
 tests/harness/arc-ci-runner-drift-test.sh
 tests/harness/arc-ci-runner-drift-publisher-test.sh
 # PLT-664 : le contrat du bruit d'alertes (regles du chart remplacees par des
@@ -135,6 +153,8 @@ tests/harness/qm-deployment-contract-test.sh
 # PLT-723 : le contrat de qualification des identites et du RBAC RHDH 2.1 est joue
 # par la CI : une matrice de roles qui derive du depot fait vire la CI au rouge.
 tests/harness/rhdh-access-contract-test.sh
+# PLT-731 : politique de pilote RBAC inerte et permissions de lecture seules.
+tests/harness/rhdh-rbac-pilot-contract-test.sh
 # PLT-725 : la CI contrôle le scorecard toolchain, les plugins épinglés par l'index 2.1
 # et l'absence de métriques runtime non prouvées.
 tests/harness/rhdh-plugin-overlay-contract-test.sh
@@ -149,6 +169,21 @@ tests/harness/matrix-usage-report-test.sh
 # PLT-730 : le plan de retrait de Matrix refuse un retrait hors périmètre et un
 # export incomplet ; la CI le joue.
 tests/harness/matrix-retirement-plan-test.sh
-# PLT-661 : la retention des volumes d'agents (Retain) et la citation du code
-# amont (tag v0.26.4) qui tranche la question.
+
+# PLT-742 : l'admission Polyfin ne bloque que ses changements, tout en restant
+# exécutée sur main, sur schedule et lorsque le calcul de scope échoue.
+tests/harness/polyfin-private-pilot-scope-test.sh
+# PLT-813 : contrat des connaissances (modèle, flux OPML, règles idempotentes).
+tests/harness/connaissances-contract-test.sh
+
+# PLT-826 : qualification AdventureLog et portes d'admission ; la CI le joue.
+tests/harness/adventurelog-qualification-contract-test.sh
+# PLT-805 : serveur SilverBullet sans exécution, provisionnement en échec fermé, sortie réseau.
+tests/harness/silverbullet-contract-test.sh
+# PLT-824 : la CI joue le contrat du portail Glance et le verrou BI.
+tests/harness/personal-analytics-contract-test.sh
+# PRD-177 : sélection Compose locale, contexte validé et repli synthétique.
+tests/fixtures/reactive-resume/local.test.sh
+tests/harness/karakeep-agent-openapi-fixture-test.sh
+# PLT-661 : contrat de retention des volumes d'agents.
 tests/harness/optio-volume-retention-contract-test.sh

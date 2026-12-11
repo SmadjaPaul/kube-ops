@@ -9,8 +9,12 @@ kind: Kustomization
 resources:
   - open-connector
   - agentgateway
+  # PLT-769: MCP entry point of the agents.
+  - mcp-gateway
   # PLT-339: Optio (MANDAT 30).
   - optio
+  # PLT-821: Orilue, plateforme analytique SQL-first.
+  - orilue
   - matrix
   - fleet
   - rustical-pilot

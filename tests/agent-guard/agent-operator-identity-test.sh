@@ -266,8 +266,8 @@ refused "music-assistant : resume du CronJob apply (hors scope.tsv)" resume musi
 refused "music-assistant : resume du CronJob publish-tokens (hors scope.tsv)" resume music-assistant cj/ma-publish-tokens
 refused "music-assistant : apply (hors scope.tsv)" apply music-assistant "$tmp/ok.yaml"
 check "can-i de agent-operator-token.sh : port-forward Hubble et Jobs manuels, positif et négatif" bash -c \
-  "grep -q 'can yes create pods/portforward -n kube-system' scripts/agent-operator-token.sh \
-   && grep -q 'can no create pods/portforward -n media' scripts/agent-operator-token.sh \
+  "grep -q 'can yes create pods --subresource=portforward -n kube-system' scripts/agent-operator-token.sh \
+   && grep -q 'can no create pods --subresource=portforward -n media' scripts/agent-operator-token.sh \
    && grep -q 'can yes create jobs -n home-assistant' scripts/agent-operator-token.sh \
    && grep -q 'can no delete jobs -n home-assistant' scripts/agent-operator-token.sh \
    && grep -q 'can no get secrets -n home-assistant' scripts/agent-operator-token.sh"

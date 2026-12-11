@@ -23,15 +23,17 @@ jobs:
           set -euo pipefail
           policy=.github/polyfin/private-pilot-admission.json
           expires="$(jq -er '.approval.expiresAt' "$policy")"
+          mode="$(jq -r '.perimeter.mode // "private"' "$policy")"
           now="$(date -u +%s)"
           expiry="$(date -u -d "$expires" +%s)"
           remaining_days="$(( (expiry - now) / 86400 ))"
           echo "POLYFIN_ADMISSION_EXPIRES_AT=$expires"
           echo "POLYFIN_ADMISSION_REMAINING_DAYS=$remaining_days"
+          echo "POLYFIN_ADMISSION_PERIMETER_MODE=$mode"
           if (( now >= expiry )); then
-            echo '::error::Polyfin private pilot CVE acceptance is expired; remove the admission or renew it by reviewed change.'
+            echo "::error::Polyfin pilot CVE acceptance (perimeter $mode) is expired; remove the admission or renew it by reviewed change with a new owner decision and a replayed scan."
             exit 1
           fi
           if (( remaining_days <= 7 )); then
-            echo "::warning::Polyfin private pilot CVE acceptance expires in $remaining_days day(s); review upstream fixes and revoke or renew explicitly."
+            echo "::warning::Polyfin pilot CVE acceptance (perimeter $mode) expires in $remaining_days day(s); a public-tunnel-app-auth window is at most 7 days, so this warning is expected from its first day. Review upstream fixes and revoke or renew explicitly."
           fi

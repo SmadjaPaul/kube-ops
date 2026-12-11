@@ -1,7 +1,7 @@
 # Optio : limites de capacité (PLT-519)
 
 Ce document fait foi pour le nombre d'agents Optio simultanés sur `homelab` (namespace `optio`, chart
-`oci://ghcr.io/jonwiggins/optio` 0.26.9). Exploitation : `docs/operations/optio.md`, tickets : `docs/operations/optio-intake.md`.
+`oci://ghcr.io/jonwiggins/optio` 0.26.12). Exploitation : `docs/operations/optio.md`, tickets : `docs/operations/optio-intake.md`.
 
 ## Trois plafonds
 
@@ -25,6 +25,14 @@ Le CronJob de maintenance `optio-secret-sync` porte la PriorityClass `optio-main
 (`k8s/infrastructure/security/optio-agents/priorityclass.yaml`) : il ne compte pas dans les 12 pods.
 Chaque pod d'agent porte 2 PVC (home, workspace) de 10 Gi : 24 PVC et 240 Gi ⇒ 12 pods de dépôt au plus,
 moins les PVC orphelins conservés (PLT-661), qui occupent aussi le quota.
+
+## Dépôts admis sur Pi
+
+Les dépôts de `pi.admit` (`scripts/optio/pi-release.json`) n'ont pas de quota propre : leurs pods de dépôt
+sont comptés par le quota `optio-agent-pods` (10 agents au plus) comme ceux des autres dépôts. Admettre
+`website` (profil `web`, merge humain inchangé) ouvre un dépôt de plus à la file, pas une capacité de plus.
+Le coupe-circuit Pi (PLT-691) peut suspendre une admission après des échecs qualifiés, sans modifier aucun
+fichier Git.
 
 ## Ce que consomme un agent
 

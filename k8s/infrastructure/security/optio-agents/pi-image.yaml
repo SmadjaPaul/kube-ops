@@ -31,7 +31,7 @@ spec:
           [
             JSONPatch{op: "test", path: "/spec/containers/0/name", value: "main"},
             JSONPatch{op: "replace", path: "/spec/containers/0/image",
-              value: "ghcr.io/smadjapaul/factory-optio-pi@sha256:df007d111d2aafa2a1d6c87c71df9dd6dad3dfa5c2291faa9d6d7c05ba03e657"},
+              value: "ghcr.io/smadjapaul/factory-optio-pi@sha256:1385035a6754bc85009038313b9a8f4e33224ddc21be29e57a9195e052c403f7"},
             JSONPatch{op: "add", path: "/spec/imagePullSecrets",
               value: [{"name": "optio-ghcr-pull"}]}
           ]
@@ -59,6 +59,7 @@ spec:
           values:
             - https___github.com_smadjapaul_terraform-provider-aiostreams
             - https___github.com_smadjapaul_agent-harness
+            - https___github.com_smadjapaul_website
 
 ---
 apiVersion: admissionregistration.k8s.io/v1
@@ -99,3 +100,4 @@ spec:
           values:
             - https___github.com_smadjapaul_terraform-provider-aiostreams
             - https___github.com_smadjapaul_agent-harness
+            - https___github.com_smadjapaul_website

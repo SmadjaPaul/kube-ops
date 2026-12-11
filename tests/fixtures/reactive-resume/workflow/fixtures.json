@@ -1,0 +1,201 @@
+{
+  "notice": "100% fictif, aucune donnée personnelle ni offre réelle. Ne pas utiliser pour candidater.",
+  "profile": {
+    "experience": [
+      {
+        "id": "F01",
+        "fact": "Création de motifs pour un projet textile fictif"
+      },
+      {
+        "id": "F02",
+        "fact": "Mise en page d’un catalogue fictif"
+      }
+    ],
+    "skills": [
+      "Illustrator",
+      "InDesign",
+      "typographie"
+    ],
+    "preferences": {
+      "notice": "Préférences inventées pour les tests ; elles ne décrivent aucune personne réelle.",
+      "preferredContracts": [
+        "CDI"
+      ],
+      "preferredLocations": [
+        "Ville fictive A"
+      ],
+      "workMode": "hybride apprécié",
+      "excludedCompanies": []
+    }
+  },
+  "offers": [
+    {
+      "id": "J01",
+      "company": "Studio fictif A",
+      "title": "Graphiste textile",
+      "contract": "CDI",
+      "location": "Ville fictive A",
+      "workMode": "Hybride",
+      "requirements": [
+        "motifs",
+        "Illustrator",
+        "production textile"
+      ],
+      "source": "https://example.com/jobs/J01"
+    },
+    {
+      "id": "J02",
+      "company": "Studio fictif B",
+      "title": "Brand Designer",
+      "contract": "CDI",
+      "location": "Ville fictive A",
+      "workMode": "Hybride",
+      "requirements": [
+        "identité visuelle",
+        "typographie"
+      ],
+      "source": "https://example.com/jobs/J02"
+    },
+    {
+      "id": "J03",
+      "company": "Studio fictif C",
+      "title": "Directeur artistique senior",
+      "contract": "CDI",
+      "location": "Ville fictive A",
+      "workMode": "Sur site",
+      "requirements": [
+        "management",
+        "10 ans d’expérience"
+      ],
+      "source": "https://example.com/jobs/J03"
+    },
+    {
+      "id": "J04",
+      "company": "Studio fictif D",
+      "title": "Graphiste édition",
+      "contract": "CDD",
+      "location": "Ville fictive A",
+      "workMode": "Hybride",
+      "requirements": [
+        "mise en page",
+        "InDesign"
+      ],
+      "source": "https://example.com/jobs/J04"
+    },
+    {
+      "id": "J05",
+      "company": "Studio fictif E",
+      "title": "Motion Designer",
+      "contract": "CDI",
+      "location": "Ville fictive B",
+      "workMode": "Sur site",
+      "requirements": [
+        "animation 3D",
+        "After Effects"
+      ],
+      "source": "https://example.com/jobs/J05"
+    },
+    {
+      "id": "J06",
+      "company": "Studio fictif F",
+      "title": "Illustratrice",
+      "contract": "Freelance",
+      "location": "Zone fictive",
+      "workMode": "Télétravail",
+      "requirements": [
+        "illustration",
+        "dessin"
+      ],
+      "source": "https://example.com/jobs/J06"
+    },
+    {
+      "id": "J07",
+      "company": "Studio fictif A",
+      "title": "Designer packaging",
+      "contract": "CDI",
+      "location": "Ville fictive A",
+      "workMode": "Hybride",
+      "requirements": [
+        "packaging",
+        "Illustrator"
+      ],
+      "source": "https://example.com/jobs/J07"
+    },
+    {
+      "id": "J08",
+      "company": "Studio fictif G",
+      "title": "UI Designer",
+      "contract": "CDI",
+      "location": "Ville fictive A",
+      "workMode": "Hybride",
+      "requirements": [
+        "Figma",
+        "design system"
+      ],
+      "source": "https://example.com/jobs/J08"
+    },
+    {
+      "id": "J09",
+      "company": "Studio fictif H",
+      "title": "Graphiste junior",
+      "contract": "CDI",
+      "location": "Ville fictive A",
+      "workMode": "Sur site",
+      "requirements": [
+        "Illustrator",
+        "typographie"
+      ],
+      "source": "https://example.com/jobs/J09"
+    },
+    {
+      "id": "J10",
+      "company": "Studio fictif I",
+      "title": "Créative print",
+      "contract": "CDD",
+      "location": "Ville fictive A",
+      "workMode": "Hybride",
+      "requirements": [
+        "édition",
+        "impression"
+      ],
+      "source": "https://example.com/jobs/J10"
+    }
+  ],
+  "duplicate": {
+    "id": "J11",
+    "company": "Studio fictif A",
+    "title": "Graphiste textile",
+    "contract": "CDI",
+    "location": "Ville fictive A",
+    "workMode": "Hybride",
+    "requirements": [
+      "motifs",
+      "Illustrator",
+      "production textile"
+    ],
+    "source": "https://example.com/jobs/J01"
+  },
+  "decisionsToTest": [
+    {
+      "offerId": "J03",
+      "decision": "ignore",
+      "reason": "séniorité"
+    },
+    {
+      "offerId": "J01",
+      "decision": "retain"
+    },
+    {
+      "offerId": "J07",
+      "decision": "defer"
+    },
+    {
+      "company": "Studio fictif E",
+      "decision": "exclude_company"
+    },
+    {
+      "company": "Studio fictif E",
+      "decision": "revoke_exclusion"
+    }
+  ]
+}

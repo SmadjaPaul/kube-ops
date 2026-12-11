@@ -3,13 +3,14 @@
 # Classes (homelab-infra D-2026-11-11-05): IRREPLACEABLE = protect and prove
 # restorable; USEFUL = costly to rebuild, keep one R2 copy; REBUILDABLE = no
 # backup needed; RETIRED = abandoned or retained-only application; DRILL =
-# restore proof or drill residue.
+# restore proof or drill residue; PLANNED = declared but not deployed.
 agentgateway	agentgateway-state	USEFUL	SQLite gateway state, rebuildable from Git with effort
 auth	authentik-postgresql-restored-1	IRREPLACEABLE	Authentik identity database
 auth	authentik-postgresql-restored-1-wal	IRREPLACEABLE	Authentik identity database WAL
 gpt-researcher	gpt-researcher-logs	REBUILDABLE	Logs
 gpt-researcher	gpt-researcher-my-docs	USEFUL	User research documents
 gpt-researcher	gpt-researcher-outputs	USEFUL	Generated reports
+grist	grist-data	IRREPLACEABLE	Documents personnels Grist (SQLite dans /persist/docs) et base d'instance, non reconstruibles
 hindsight-personal	hindsight-db-1	IRREPLACEABLE	Agent memory database
 hindsight-personal	hindsight-db-1-wal	IRREPLACEABLE	Agent memory database WAL
 hindsight-restore-20261110	hindsight-db-restore-1	DRILL	Restore proof copy
@@ -19,10 +20,10 @@ immich	immich-postgresql-1	IRREPLACEABLE	Photo library metadata, albums, faces
 immich	immich-postgresql-1-wal	IRREPLACEABLE	Photo library metadata WAL
 immich	library-immich-server-0	IRREPLACEABLE	Original photos and videos
 immich	redis-data-immich-redis-master-0	REBUILDABLE	Job queue cache
-invoice-ninja	data-invoice-ninja-mysql-0	IRREPLACEABLE	Invoices database
-invoice-ninja	invoice-ninja-public	USEFUL	Public assets and logos
-invoice-ninja	invoice-ninja-redis	REBUILDABLE	Cache and queues
-invoice-ninja	invoice-ninja-storage	IRREPLACEABLE	Invoice PDFs and documents
+invoice-ninja	data-invoice-ninja-mysql-0	IRREPLACEABLE	Invoices database (app retired 2026-12-08, no new backup, accepted by D-2026-12-08-08; daily Velero backups expire after 336h; final backup invoice-ninja-final-20261208 expires 2027-12-08, volume restore NOT_TESTED; PVC kept until owner mandate)
+invoice-ninja	invoice-ninja-public	USEFUL	Public assets and logos (app retired 2026-12-08, no new backup, accepted by D-2026-12-08-08; daily Velero backups expire after 336h; final backup invoice-ninja-final-20261208 expires 2027-12-08, volume restore NOT_TESTED; PVC kept until owner mandate)
+invoice-ninja	invoice-ninja-redis	REBUILDABLE	Cache and queues (app retired 2026-12-08, no new backup, accepted by D-2026-12-08-08; daily Velero backups expire after 336h; final backup invoice-ninja-final-20261208 expires 2027-12-08, volume restore NOT_TESTED; PVC kept until owner mandate)
+invoice-ninja	invoice-ninja-storage	IRREPLACEABLE	Invoice PDFs and documents (app retired 2026-12-08, no new backup, accepted by D-2026-12-08-08; daily Velero backups expire after 336h; final backup invoice-ninja-final-20261208 expires 2027-12-08, volume restore NOT_TESTED; PVC kept until owner mandate)
 karakeep	data-web-0	IRREPLACEABLE	Bookmarks and archived pages
 karakeep	meilisearch-data-meilisearch-0	REBUILDABLE	Search index
 librechat	librechat-librechat-images	USEFUL	User uploaded files
@@ -63,6 +64,40 @@ stirling-pdf	stirling-config	REBUILDABLE	Tool configuration
 sure	sure-postgresql-1	IRREPLACEABLE	Personal finance database
 sure	sure-storage	IRREPLACEABLE	Finance attachments
 trilium	trilium-data	IRREPLACEABLE	Personal notes
+silverbullet	silverbullet-data	IRREPLACEABLE	Personal and agent Markdown notes
 vikunja	vikunja-files	IRREPLACEABLE	Task attachments
 vikunja	vikunja-postgresql-1	IRREPLACEABLE	Tasks database
 wellness	sparkyfitness-db-1	IRREPLACEABLE	Sport and health data
+databases	pg-shared-homelab-1	USEFUL	Shared database (Optio, Miniflux)
+databases	pg-shared-homelab-1-wal	USEFUL	Shared database WAL
+fleet	data-fleet-mysql-fast-0	USEFUL	Fleet device inventory
+hermes-t-6e91c2a8	hermes-data	IRREPLACEABLE	Personal agent memory and sessions
+media	qbittorrent-mam-config	USEFUL	Client configuration
+music-assistant	music-assistant-data	USEFUL	Music Assistant configuration
+wellness	sparkyfitness-server-backup	USEFUL	Application exports
+wellness	sparkyfitness-server-uploads	USEFUL	User uploads
+monitoring	prometheus-kube-prometheus-stack-prometheus-db-prometheus-kube-prometheus-stack-prometheus-0	REBUILDABLE	Metrics
+trivy-system	data-trivy-server-0	REBUILDABLE	Vulnerability database
+pg-shared-restore-drill	pg-shared-restore-1	DRILL	Restore proof copy
+pg-shared-oke-drill	pg-shared-offsite-1	DRILL	Restore proof copy
+authentik-restore-drill	authentik-restore-1	DRILL	Restore proof copy
+authentik-restore-drill	authentik-restore-1-wal	DRILL	Restore proof copy
+hindsight-oke-drill	hindsight-db-offsite-1	DRILL	Restore proof copy
+e2e-lasuite	e2e-lasuite-docs-db-1	DRILL	End-to-end test database
+e2e-lasuite	e2e-lasuite-docs-db-restore-1	DRILL	Restore proof copy
+e2e-lasuite	e2e-lasuite-drive-db-1	DRILL	End-to-end test database
+e2e-lasuite	e2e-lasuite-drive-db-restore-1	DRILL	Restore proof copy
+e2e-lasuite	e2e-lasuite-yhub-db-1	DRILL	End-to-end test database
+e2e-lasuite	e2e-lasuite-yhub-db-restore-1	DRILL	Restore proof copy
+lasuite	lasuite-docs-db-1	PLANNED	Not deployed: classify and select before go-live
+lasuite	lasuite-drive-db-1	PLANNED	Not deployed: classify and select before go-live
+lasuite	lasuite-yhub-db-1	PLANNED	Not deployed: classify and select before go-live
+rustical	rustical-data	PLANNED	Not deployed: classify and select before go-live
+fleet	data-fleet-mysql-0	RETIRED	Previous HDD volume, replaced by data-fleet-mysql-fast-0
+plt-775-hermes-restore	hermes-restored	DRILL	Restore proof copy
+cnpg-restore-drill	bookorbit-restore-1	DRILL	Restore proof copy
+cnpg-restore-drill	synapse-restore-1	DRILL	Restore proof copy
+cnpg-restore-drill	synapse-restore-1-wal	DRILL	Restore proof copy
+cnpg-restore-drill	mas-restore-1	DRILL	Restore proof copy
+cnpg-restore-drill	mas-restore-1-wal	DRILL	Restore proof copy
+media	polyfin-cache	REBUILDABLE	Polyfin source and artwork caches

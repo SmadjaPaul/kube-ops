@@ -100,7 +100,7 @@ cases=$((cases + 1))
 for guard in scripts/optio/pr-gate.sh scripts/optio/pr-scope-check.sh scripts/optio/pi-merge.sh \
   scripts/optio/pi-merge-policy.json scripts/optio/pi-release.json scripts/optio/pi-breaker.sh \
   scripts/optio/pi-breaker-policy.json scripts/optio/pi-breaker-lifts.json scripts/optio/review-verdict-check.mjs \
-  scripts/optio/role-envelope.mjs scripts/optio/review-runner.mjs scripts/optio/review-runner-lib.mjs \
+  scripts/optio/role-envelope.mjs scripts/optio/factory-review-publish.mjs scripts/optio/factory-review-run.mjs scripts/optio/factory-review-gate.mjs scripts/optio/factory-merge.mjs scripts/optio/factory-merge-decide.mjs docs/operations/factory-merge.md k8s/optional/factory-review/gate-cronjob.yaml scripts/optio/review-runner.mjs scripts/optio/review-runner-lib.mjs \
   docs/operations/optio-review.md .claude/settings.json .claude/settings.local.json .optio/setup.sh renovate.json \
   renovate.json5 .renovaterc .renovaterc.json k8s/clusters/oracle-a1/agent-token-renewer/x.yaml \
   k8s/applications/platform/optio/argocd-app.yaml k8s/applications/platform/optio/values.yaml \
@@ -114,7 +114,9 @@ for guard in scripts/optio/pr-gate.sh scripts/optio/pr-scope-check.sh scripts/op
   k8s/clusters/oracle-a1/external-secrets/x.yaml k8s/clusters/oracle-a1/guardrails/x.yaml \
   k8s/infrastructure/security/policies/eso-k8s-store-guard.yaml policy/static/repo-contract.yaml \
   k8s/infrastructure/kustomization.yaml k8s/infrastructure/controllers/kustomization.yaml \
-  k8s/infrastructure/security/kustomization.yaml k8s/infrastructure/security/policies/kustomization.yaml; do
+  k8s/infrastructure/security/kustomization.yaml k8s/infrastructure/security/policies/kustomization.yaml \
+  AGENTS.md CLAUDE.md k8s/applications/platform/agentgateway/resources.yaml \
+  k8s/applications/platform/agentgateway/kustomization.yaml; do
   run_case "guard-${guard##*/}" "[{\"path\":\"$guard\",\"additions\":1,\"deletions\":0}]"
   expect_rc 1 "guard-${guard##*/}"
   expect_out "chemin réservé" "guard-${guard##*/}"
@@ -124,7 +126,7 @@ done
 # 1 ter. Verrou étroit (PLT-609) : chemins réservés avant le 02/12, désormais libres.
 for open_path in scripts/optio/dispatch.sh scripts/optio/triage.py scripts/optio/select-actions.sh \
   docs/operations/optio-intake.md docs/operations/optio-dispatch.md tests/harness/optio-pr-gate-test.sh \
-  tests/fixtures/optio-select/x.json .claude/skills/x/SKILL.md .justfile scripts/plan/x.sh AGENTS.md CLAUDE.md \
+  tests/fixtures/optio-select/x.json .claude/skills/x/SKILL.md .justfile scripts/plan/x.sh docs/AGENTS.md \
   CODEOWNERS policy/baseline.tsv policies/x.yaml golden-paths/x.md docs/decisions.md \
   k8s/clusters/oracle-a1/media/x.yaml k8s/clusters/oracle-a1/README.md k8s/charts/platform-app/values.yaml \
   k8s/infrastructure/security/kyverno/x.yaml k8s/infrastructure/security/policies/platform-baseline.yaml \

@@ -161,6 +161,13 @@ Retirer : enlever le nom des secrets de pod, supprimer le secret privé et la cl
 Une PR liée par son seul corps et illisible à ce passage laisse le ticket inchangé : aucune règle
 « orphelin » ne s'applique.
 
+## Alerte (PLT-759)
+
+Le CronJob `optio-triage-watch` lit les passages du travail toutes les 3 minutes (lecture seule de la base
+Optio). Il échoue si le dernier passage fini est `failed` ou si aucun passage créé depuis 150 minutes n'a réussi.
+`OptioTriageUnhealthy` (critical, ntfy) suit en moins de 10 minutes ; elle reste active sans répétition
+avant 12 h et se résout au premier passage réussi. Si le travail est recréé, mettre à jour `TRIAGE_WORK_ID`.
+
 ## Arrêter
 
 Désactiver le travail (`enabled` à faux) ou sa planification dans Optio. Le dispatch continue seul. Retirer

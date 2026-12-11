@@ -1,0 +1,28 @@
+# PLT-264: Longhorn retention stops when a volume is deleted: its R2 backups
+# stay for ever. Alert only; deletion needs Paul's approval, no purge script.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: longhorn-backup-orphans
+  namespace: monitoring
+  labels:
+    release: kube-prometheus-stack
+spec:
+  groups:
+    - name: longhorn-backup-orphans.rules
+      rules:
+        - alert: LonghornBackupOrphans
+          annotations:
+            runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#longhornbackuporphans
+            summary: R2 holds Longhorn backups of deleted volumes.
+            description: >-
+              {{ $value }} deleted volumes still have backups on R2. Longhorn never prunes them.
+          expr: |-
+            count(
+              count by (volume) (longhorn_backup_state)
+              unless on (volume) count by (volume) (longhorn_volume_robustness)
+            ) > 0
+            and on () count(longhorn_volume_robustness) > 0
+          for: 24h
+          labels:
+            severity: warning

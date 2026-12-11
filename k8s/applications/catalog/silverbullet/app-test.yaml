@@ -1,0 +1,6 @@
+# PLT-805 : comptes SilverBullet et OIDC Authentik. La page est publique, les fichiers exigent une session.
+auth: oidc
+auth_probe: /.fs
+admin: true
+exceptions:
+  observability: "SilverBullet sans endpoint /metrics activé ; couverture générique kube-prometheus-stack (KubePodCrashLooping, KubePodNotReady)"

@@ -81,6 +81,22 @@ data:
                   window:
                     rolling: 24h
                   onBudgetExceeded: Block
+            # PLT-775: first Personal Hermes tenant. This identity can call only
+            # personal/default and has an independent daily token cap.
+            - key: "$HERMES_PERSONAL_T6E91C2A8_AGENTGATEWAY_KEY"
+              metadata:
+                name: hermes-personal-t-6e91c2a8
+                owner: personal
+              allowedModels:
+                - personal/default
+              budgets:
+                - name: hermes-personal-t-6e91c2a8-daily-tokens
+                  limit:
+                    unit: Tokens
+                    amount: 5000000
+                  window:
+                    rolling: 24h
+                  onBudgetExceeded: Block
             - key: "$LIBRECHAT_AGENTGATEWAY_KEY"
               metadata:
                 name: librechat
@@ -160,6 +176,24 @@ data:
                   window:
                     rolling: 24h
                   onBudgetExceeded: Block
+            # PLT-768: the review gate pod, same bounds as review-pi.
+            - key: "$FACTORY_REVIEW_GATE_AGENTGATEWAY_KEY"
+              metadata:
+                name: review-gate
+                owner: factory
+              # PLT-768: review/default (MiniMax-M4, same subscription) to qualify it as reviewer.
+              # The gate still requests text/strong; both aliases share this one budget.
+              allowedModels:
+                - text/strong
+                - review/default
+              budgets:
+                - name: review-gate-daily-tokens
+                  limit:
+                    unit: Tokens
+                    amount: 10000000
+                  window:
+                    rolling: 24h
+                  onBudgetExceeded: Block
             # PLT-542: Optio repository tasks that run the Pi harness (optio-pi-key.yaml). One alias,
             # text/strong (MiniMax): no paid Claude API, so no USD budget.
             - key: "$OPTIO_PI_AGENTGATEWAY_KEY"
@@ -222,6 +256,29 @@ data:
             baseUrl: https://api.minimax.io/v1
             model: MiniMax-M4
             apiKey: "$MINIMAX_API_KEY"
+        # PLT-775: Personal has its own capability alias and API key budget, while
+        # reusing the existing MiniMax-M4 provider credential. Factory aliases and
+        # defaults above remain unchanged.
+        - name: personal/default
+          provider:
+            custom:
+              formats:
+                - type: completions
+          params:
+            baseUrl: https://api.minimax.io/v1
+            model: MiniMax-M4
+            apiKey: "$MINIMAX_API_KEY"
+        # PLT-768: reviewer capability, admitted by the review-gate key only. Same MiniMax-M4 route
+        # and subscription credential as above: no PAYG, no fallback. Nothing requests it by default.
+        - name: review/default
+          provider:
+            custom:
+              formats:
+                - type: completions
+          params:
+            baseUrl: https://api.minimax.io/v1
+            model: MiniMax-M4
+            apiKey: "$MINIMAX_API_KEY"
         # PLT-339: Claude API (Anthropic upstream), built-in `anthropic` provider of v1.6.0
         # (LocalBuiltinModelAIProvider::Anthropic). Key created out of Git by Paul, Console spend limit.
         - name: code/frontier
@@ -261,7 +318,7 @@ spec:
       # Bump when the config or envFrom secret contract changes so the
       # process starts with the current runtime configuration.
       annotations:
-        checksum/agentgateway-runtime: plt-739-m4-route-v1
+        checksum/agentgateway-runtime: plt-775-personal-default-m4-v1-review-gate-key-v1-plt-768-review-default-v1
     spec:
       automountServiceAccountToken: false
       securityContext:
@@ -291,6 +348,10 @@ spec:
             - secretRef: {name: llm-optio--pi}
             # PLT-676: generated key of the Pi review Jobs (review-llm-key.yaml).
             - secretRef: {name: llm-factory-review}
+            # PLT-775: generated key of the first Personal Hermes tenant.
+            - secretRef: {name: llm-hermes-t-6e91c2a8}
+            # PLT-768: generated key of the factory-review gate (review-llm-key.yaml).
+            - secretRef: {name: llm-factory-review-control}
             # PLT-339: Claude API key of the code/frontier upstream (secrets.yaml, created by Paul).
             # optional: a missing Doppler key must never stop the gateway for its other consumers.
             - secretRef: {name: agentgateway-anthropic, optional: true}
@@ -354,6 +415,12 @@ spec:
             k8s:io.kubernetes.pod.namespace: hindsight-personal
       toPorts:
         - ports: [{port: "4000", protocol: TCP}]
+    # PLT-775: first personal Hermes tenant; key policy further restricts it to personal/default.
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: hermes-t-6e91c2a8
+      toPorts:
+        - ports: [{port: "4000", protocol: TCP}]
     - fromEndpoints:
         - matchLabels:
             k8s:io.kubernetes.pod.namespace: librechat
@@ -385,6 +452,13 @@ spec:
             k8s:io.kubernetes.pod.namespace: factory-review
       toPorts:
         - ports: [{port: "4000", protocol: TCP}]
+    # PLT-768: the factory-review gate pod only; the key is checked by the gateway.
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: factory-review-control
+            app.kubernetes.io/name: factory-review-gate
+      toPorts:
+        - ports: [{port: "4000", protocol: TCP}]
     # PLT-536: Prometheus scrape of the metrics endpoint of the gateway (:15020).
     - fromEndpoints:
         - matchLabels:
@@ -400,6 +474,9 @@ spec:
         - matchLabels: {k8s:io.kubernetes.pod.namespace: kube-system, k8s:k8s-app: kube-dns}
       toPorts:
         - ports: [{port: "53", protocol: UDP}, {port: "53", protocol: TCP}]
+          # PLT-645: the namespace no longer inherits clusterwide-dns-kubeapi. This DNS rule feeds
+          # the toFQDNs rule below.
+          rules: {dns: [{matchPattern: "*"}]}
     # Cilium FQDN policy: no blanket world/LAN access. DNS proxy learns
     # api.minimax.io, and only 443/TCP is allowed to that exact FQDN.
     - toFQDNs:

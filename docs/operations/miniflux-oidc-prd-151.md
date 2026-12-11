@@ -2,29 +2,24 @@
 
 ## Préconditions
 
-1. Vérifier/provisionner les deux clés Doppler de l'étape propriétaire si nécessaire, de préférence avant le merge pour que le premier rollout puisse les recevoir. La PR de blueprint est mergée après revue de Paul. `just check` doit être vert.
-2. Argo a réconcilié l'ExternalSecret `authentik-blueprint-miniflux` dans `auth` et le secret `miniflux-oidc` dans `miniflux`. Vérifier uniquement les états et les noms, jamais les données des Secrets.
-3. Les deux entrées Doppler sont dans `cluster/prd` et portent le même client :
-   `APP_MINIFLUX_OIDC_CLIENT_ID` (`miniflux`) et `APP_MINIFLUX_OIDC_CLIENT_SECRET`.
+1. La PR est mergée après revue de Paul. `just check` doit être vert.
+2. Aucun secret n'est à créer dans Doppler (D-2026-11-20-04) : le secret client naît dans le cluster. Argo a réconcilié la source `oidc-miniflux` (ExternalSecret + générateur `Password`, namespace `auth`) et la copie `miniflux-oidc` (namespace `miniflux`, store `k8s-auth`). Les deux sont `SecretSynced`. Vérifier uniquement les états et les noms, jamais les données des Secrets. L'identifiant client `miniflux` est un littéral Git.
 
-## Geste réservé à Paul
+## Activation par Git
 
-Avec son identité Doppler autorisée, vérifier d'abord les noms sans lire les valeurs :
+Le blueprint `k8s/infrastructure/auth/authentik/extra/blueprints/apps-miniflux.yaml` est dans la ConfigMap active `authentik-blueprints` (`extra/kustomization.yml`, `configMapGenerator`), comme les autres applications. Aucune instance n'est créée à la main dans l'interface (ni création d'instance ni bouton ▶ de Personnalisation → Plans) : Git reste la seule référence. Le label `blueprints.goauthentik.io/instantiate: "false"` a été retiré du blueprint, car il aurait empêché Authentik de l'instancier depuis le fichier monté.
 
-```bash
-bash scripts/doppler-safe.sh has APP_MINIFLUX_OIDC_CLIENT_ID -p cluster -c prd
-bash scripts/doppler-safe.sh has APP_MINIFLUX_OIDC_CLIENT_SECRET -p cluster -c prd
-```
+Chemin : merge par Paul, sync Argo de l'application Authentik, nouveau hash de la ConfigMap, redémarrage du worker par Reloader (annotation `configmap.reloader.stakater.com/auto`), puis découverte et application du blueprint par le worker. Le worker reçoit `MINIFLUX_OIDC_CLIENT_SECRET` par `envFrom` du Secret `oidc-miniflux` (`optional: true`, voir `values.yaml`) ; Reloader surveille ce Secret. Si la variable est vide au moment de l'application (Secret créé après le démarrage du worker), l'instance échoue : redémarrage borné du worker, sans lire l'environnement ni les données des Secrets.
 
-Si une clé manque, créer le client secret dans le gestionnaire de secrets propriétaire, puis écrire les deux valeurs par le canal sûr Doppler. L'identifiant doit être `miniflux`; ne jamais passer une valeur dans un argument, une PR, un commentaire ou une sortie de terminal. Ne pas appliquer de blueprint avant que les deux ExternalSecrets soient `SecretSynced`.
-
-Une fois les deux ExternalSecrets synchronisés, vérifier le rollout du worker Authentik et de Miniflux : les variables issues de SecretRef ne sont pas injectées rétroactivement dans un pod déjà démarré. Le worker référence explicitement le Secret Miniflux dans son annotation Reloader ; Miniflux référence déjà son propre secret. Si Reloader n'a pas déclenché de rollout, demander à l'opérateur le redémarrage borné des Deployments concernés et attendre leur disponibilité. Ne pas lire l'environnement des conteneurs ni les données des Secrets.
-
-Ouvrir [Authentik](https://auth.smadja.dev/if/admin/), aller à **Personnalisation → Plans**, puis créer une instance nommée **Apps - Miniflux** avec la source **Internal / Interne**. Copier le YAML exact de `k8s/infrastructure/auth/authentik/extra/blueprints/apps-miniflux.yaml` depuis le commit mergé, sans remplacer les tags `!Env` par des valeurs. Le fichier est volontairement absent de la ConfigMap active : il ne figure pas dans la liste des chemins locaux. Utiliser une instance désactivée pendant la préparation si l'interface le permet, vérifier qu'aucune instance homonyme n'existe, puis l'activer et l'appliquer explicitement lorsque les préconditions sont satisfaites. La [documentation Authentik](https://docs.goauthentik.io/customize/blueprints/working_with_blueprints/) décrit la source Internal ; si la version installée ne la propose pas, arrêter et qualifier le mécanisme de création d'une instance à contenu interne via l'API authentifiée avant toute écriture. Vérifier ensuite le statut de l'instance, Applications / Providers, le callback strict `https://rss.smadja.dev/oauth2/oidc/callback` et les liaisons de groupes `family` et `authentik-admins`. La copie interne est un geste propriétaire : Git reste la référence du YAML, et une modification ultérieure doit être réconciliée explicitement.
+Contrôles de cohérence avec le Deployment Miniflux : redirect URI stricte `https://rss.smadja.dev/oauth2/oidc/callback`, `client_id` littéral `miniflux`, endpoint de découverte `https://auth.smadja.dev/application/o/miniflux/` (slug `miniflux`), claim `groups`, administrateur `authentik-admins`, accès aux groupes `family` et `authentik-admins`.
 
 ## Vérification après activation
 
-Exécuter `just app-test miniflux miniflux --phase runtime` depuis un poste sur le réseau privé. Qualifier séparément :
+1. Statut de l'instance **Apps - Miniflux** (Personnalisation → Plans, lecture seule) : « Réussi ». Applications / Providers : `miniflux` présent avec le callback strict et les liaisons `family` et `authentik-admins`.
+2. `curl -s -o /dev/null -w '%{http_code}\n' https://auth.smadja.dev/application/o/miniflux/.well-known/openid-configuration` renvoie 200 (et `/application/o/miniflux/` répond côté Authentik).
+3. Si l'instance est en échec ou le worker n'a pas redémarré : redémarrage borné du worker (opérateur), puis nouveau contrôle. Aucune correction par clic dans l'interface.
+
+Ensuite, exécuter `just app-test miniflux miniflux --phase runtime` depuis un poste sur le réseau privé. Qualifier séparément :
 
 - le retour OIDC vers `https://rss.smadja.dev/oauth2/oidc/callback` et une session Miniflux authentifiée pour un membre de `family` ;
 - le refus d'une identité hors des groupes autorisés ;

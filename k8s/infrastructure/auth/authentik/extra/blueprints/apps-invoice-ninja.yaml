@@ -16,8 +16,10 @@ entries:
       grant_types: [authorization_code]
       client_id: invoice-ninja
       client_secret: !Env INVOICE_NINJA_CLIENT_SECRET
+      # PLT-737 : application retiree. Adresse non resolvable, jamais une liste vide :
+      # Authentik enregistrerait la premiere adresse presentee. Retour : revert.
       redirect_uris:
-        - {url: https://facture.smadja.dev/auth/oidc, matching_mode: strict}
+        - {url: https://retired.invalid/auth/oidc, matching_mode: strict}
       property_mappings:
         - !Find [authentik_providers_oauth2.scopemapping, [scope_name, "openid"]]
         - !Find [authentik_providers_oauth2.scopemapping, [scope_name, "profile"]]
@@ -28,7 +30,7 @@ entries:
     attrs:
       name: Invoice Ninja
       group: Business
-      meta_launch_url: https://facture.smadja.dev
+      meta_launch_url: blank://blank  # tuile masquee du portail
       meta_icon: https://cdn.jsdelivr.net/gh/selfhst/icons@df07d93a4b9e1c3930007971a1dfa6203ea02aea/png/invoice-ninja.png
       provider: !KeyOf invoice_ninja_provider
       policy_engine_mode: any

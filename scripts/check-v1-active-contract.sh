@@ -74,9 +74,11 @@ if grep -rq 'lechaplais-management' k8s/infrastructure/network/gateway/; then
   echo "ERROR: unused lechaplais-management listener/certificate reintroduced" >&2
   exit 1
 fi
-grep -q 'facture.smadja.dev' k8s/applications/business/invoice-ninja/service-route.yaml
-grep -q 'name: external' k8s/applications/business/invoice-ninja/service-route.yaml
-grep -q 'name: internal' k8s/applications/business/invoice-ninja/service-route.yaml
+# Invoice Ninja was retired (PLT-737): zero replica, no route. Data is kept.
+if grep -q 'kind: HTTPRoute' k8s/applications/business/invoice-ninja/service-route.yaml; then
+  echo "ERROR: retired Invoice Ninja route reintroduced" >&2
+  exit 1
+fi
 
 # The new AI LLM gateway is ClusterIP-only and its authorizing API key
 # policy is strict. Retired Qdrant/OpenWebUI routes must not be referenced.
@@ -253,7 +255,7 @@ inventory="$(awk '
 # Lot 0 of docs/architecture/secrets-migration-spec.md: the stores k8s-auth and k8s-databases (secrets
 # generated inside the cluster) are active alongside doppler-cluster; their remoteRef keys are Secret
 # names (oidc-<ns>, pg-<ns>), not Doppler keys, so only doppler-cluster keys are checked below.
-bad_stores="$(printf '%s\n' "$inventory" | awk '$1=="STORE" && $3!="doppler-cluster" && $3!="k8s-auth" && $3!="k8s-databases" && $3!="k8s-agentgateway" {print $3}' | sort -u)"
+bad_stores="$(printf '%s\n' "$inventory" | awk '$1=="STORE" && $3!="doppler-cluster" && $3!="k8s-auth" && $3!="k8s-databases" && $3!="k8s-agentgateway" && $3!="k8s-home-assistant" {print $3}' | sort -u)"
 [[ -z "$bad_stores" ]] || {
   echo "ERROR: active ExternalSecrets reference non-Doppler stores:" >&2
   printf '%s\n' "$bad_stores" >&2

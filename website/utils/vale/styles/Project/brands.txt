@@ -60,3 +60,6 @@ IT-Tools
 ArgoCD
 OpenAI
 Longhorn
+SilverBullet
+NetBird
+MCP

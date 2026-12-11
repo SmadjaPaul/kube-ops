@@ -425,6 +425,13 @@ alertmanager:
           group_wait: 0s
           group_interval: 1m
           repeat_interval: 2m
+        # PLT-759 (Paul, 09/12): Grafana Cloud `backup_failed_or_stale` is the
+        # only phone notification for these Velero alerts (stale, failed,
+        # never succeeded, silent scheduler; homelab-infra alert-rules.tf).
+        # The rules stay for diagnosis (Prometheus and Alertmanager UI, ALERTS
+        # exported to Grafana Cloud); only their duplicate notification stops.
+        - receiver: 'null'
+          matchers: ['alertname =~ "VeleroBackupNotRunRecently|VeleroScheduleNeverSucceeded|VeleroScheduleNoSuccess"']
         - receiver: ntfy-critical
           matchers: ['severity = critical']
           group_by: [namespace, alertname]
@@ -437,6 +444,11 @@ alertmanager:
           group_wait: 5m
           group_interval: 30m
           repeat_interval: 12h
+        # PLT-264: orphan backups cost money until Paul approves their deletion:
+        # one reminder every 120h (not above the Alertmanager data retention).
+        - receiver: ntfy-critical
+          matchers: ['alertname = LonghornBackupOrphans']
+          repeat_interval: 120h
     receivers:
       - name: 'null'
       - name: healthchecks-watchdog

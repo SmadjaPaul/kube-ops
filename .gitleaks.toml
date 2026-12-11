@@ -55,3 +55,14 @@ condition = "AND"
 paths = ['''^tests/harness/arc-gitops-contract-test\.sh$''']
 regexTarget = "line"
 regexes = ['''api\.cloudflare\.com,api\.github\.com,api\.sanity\.io''']
+
+[[allowlists]]
+description = "Nom de référence ESO générée du tenant Hermes ; aucune valeur de clé"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = [
+  '''^k8s/bootstrap/argocd-root/hermes-personal-tenants-applicationset\.yaml$''',
+  '''^k8s/optional/hermes-personal/applicationset\.template\.json$''',
+]
+regexTarget = "line"
+regexes = ['''key.{0,4}llm-hermes-t-6e91c2a8''']

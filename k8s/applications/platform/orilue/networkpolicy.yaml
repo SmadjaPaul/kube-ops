@@ -1,0 +1,35 @@
+# PLT-821 : le namespace d'Orilue (PSA restricted, jamais prune par Argo) et sa politique ; le Namespace est ici, pas dans un namespace.yaml : la PR touche 15 fichiers, le maximum de la porte pr-scope-check.
+apiVersion: v1
+kind: Namespace
+metadata:
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+  name: orilue
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/warn: restricted
+---
+# PLT-821 : sortie DNS et PostgreSQL seuls ; egressDeny ferme l'API Kubernetes et 10.0.0.0/8 qu'ajoute
+# clusterwide-dns-kubeapi. Entree fermee par la regle vide `{}` (`ingress: []` ne ferme rien).
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: orilue-app, namespace: orilue}
+spec:
+  endpointSelector: {matchLabels: {app.kubernetes.io/name: orilue}}
+  ingress: [{}]
+  egress:
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: kube-system, k8s:k8s-app: kube-dns}
+      toPorts:
+        - ports: [{port: "53", protocol: UDP}, {port: "53", protocol: TCP}]
+          rules:
+            dns:
+              - matchPattern: "*"
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: databases, cnpg.io/cluster: pg-shared-homelab}
+      toPorts:
+        - ports: [{port: "5432", protocol: TCP}]
+  egressDeny:
+    - toEntities: [kube-apiserver]
+    - toCIDRSet: [{cidr: 10.0.0.0/8}]

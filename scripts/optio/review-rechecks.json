@@ -1,0 +1,8 @@
+[
+  {
+    "pr": 2516,
+    "head": "f71330fe284efd59ad08e9eeeeddd47d90867196",
+    "reason": "Constat bloquant faux : le test est dit non exécutable.",
+    "evidence": "v1-contract a exécuté tests/harness/connaissances-contract-test.sh avec rc=0 ; run-checks-parallel.mjs lance bash <chemin>. Revue indépendante PASS."
+  }
+]
