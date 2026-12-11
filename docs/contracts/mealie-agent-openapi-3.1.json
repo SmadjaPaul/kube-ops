@@ -1,0 +1,198 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Mealie agent fixture: recipes, meal plans, shopping lists",
+    "version": "3.28.0-fixture-only",
+    "description": "Reduced synthetic OpenAPI contract. It is not connected to Mealie or to Agentgateway production configuration."
+  },
+  "servers": [{ "url": "/" }],
+  "security": [{ "MealieToken": [] }],
+  "paths": {
+    "/recipes": {
+      "get": {
+        "operationId": "listRecipes",
+        "summary": "List or search recipes",
+        "parameters": [
+          { "name": "search", "in": "query", "required": false, "schema": { "type": "string", "maxLength": 100 } },
+          { "name": "page", "in": "query", "required": false, "schema": { "type": "integer", "minimum": 1, "maximum": 5, "default": 1 } },
+          { "name": "perPage", "in": "query", "required": false, "schema": { "type": "integer", "minimum": 1, "maximum": 20, "default": 10 } }
+        ],
+        "responses": { "200": { "description": "Bounded recipe summaries", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RecipePage" } } } } }
+      },
+      "post": {
+        "operationId": "createRecipe",
+        "summary": "Create a recipe from a name",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CreateRecipe" } } } },
+        "responses": { "201": { "description": "Created recipe slug", "content": { "application/json": { "schema": { "type": "string", "maxLength": 128 } } } } }
+      }
+    },
+    "/recipes/{slug}": {
+      "get": {
+        "operationId": "getRecipe",
+        "summary": "Read recipe details",
+        "parameters": [{ "name": "slug", "in": "path", "required": true, "schema": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,128}$" } }],
+        "responses": { "200": { "description": "Recipe fixture projection", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RecipeDetails" } } } } }
+      }
+    },
+    "/households/mealplans": {
+      "get": {
+        "operationId": "listMealPlans",
+        "summary": "List meal plan entries",
+        "parameters": [
+          { "name": "page", "in": "query", "required": false, "schema": { "type": "integer", "minimum": 1, "maximum": 7, "default": 1 } },
+          { "name": "perPage", "in": "query", "required": false, "schema": { "type": "integer", "minimum": 1, "maximum": 50, "default": 20 } }
+        ],
+        "responses": { "200": { "description": "Bounded meal plan entries", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/MealPlanPage" } } } } }
+      },
+      "post": {
+        "operationId": "createMealPlanEntry",
+        "summary": "Add a recipe or note to a meal plan",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CreateMealPlanEntry" } } } },
+        "responses": { "201": { "description": "Created meal plan entry", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/MealPlanEntry" } } } } }
+      }
+    },
+    "/households/shopping/lists": {
+      "get": {
+        "operationId": "listShoppingLists",
+        "summary": "List household shopping lists",
+        "parameters": [{ "name": "perPage", "in": "query", "required": false, "schema": { "type": "integer", "minimum": 1, "maximum": 20, "default": 10 } }],
+        "responses": { "200": { "description": "Bounded shopping list summaries", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ShoppingListPage" } } } } }
+      },
+      "post": {
+        "operationId": "createShoppingList",
+        "summary": "Create a shopping list",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CreateShoppingList" } } } },
+        "responses": { "201": { "description": "Created shopping list", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ShoppingList" } } } } }
+      }
+    },
+    "/households/shopping/items": {
+      "post": {
+        "operationId": "addShoppingListItem",
+        "summary": "Add a named item to a selected shopping list",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CreateShoppingListItem" } } } },
+        "responses": { "201": { "description": "Created shopping list item", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ShoppingListItem" } } } } }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "MealieToken": { "type": "apiKey", "in": "header", "name": "Authorization", "description": "Fixture placeholder only; no token value or credential is present." }
+    },
+    "schemas": {
+      "RecipeSummary": {
+        "type": "object",
+        "required": ["name", "slug"],
+        "properties": {
+          "name": { "type": "string", "maxLength": 128 },
+          "slug": { "type": "string", "maxLength": 128 },
+          "description": { "type": "string", "maxLength": 500 }
+        },
+        "additionalProperties": false
+      },
+      "RecipePage": {
+        "type": "object",
+        "required": ["items", "total"],
+        "properties": {
+          "items": { "type": "array", "maxItems": 20, "items": { "$ref": "#/components/schemas/RecipeSummary" } },
+          "total": { "type": "integer", "minimum": 0 }
+        },
+        "additionalProperties": false
+      },
+      "RecipeDetails": {
+        "type": "object",
+        "required": ["name", "slug", "ingredients", "instructions"],
+        "properties": {
+          "name": { "type": "string", "maxLength": 128 },
+          "slug": { "type": "string", "maxLength": 128 },
+          "description": { "type": "string", "maxLength": 500 },
+          "ingredients": { "type": "array", "maxItems": 100, "items": { "type": "string", "maxLength": 240 } },
+          "instructions": { "type": "array", "maxItems": 100, "items": { "type": "string", "maxLength": 1000 } }
+        },
+        "additionalProperties": false
+      },
+      "CreateRecipe": {
+        "type": "object",
+        "required": ["name"],
+        "properties": { "name": { "type": "string", "minLength": 1, "maxLength": 128 } },
+        "additionalProperties": false
+      },
+      "MealPlanEntry": {
+        "type": "object",
+        "required": ["id", "date", "entry_type", "title"],
+        "properties": {
+          "id": { "type": "integer", "minimum": 1 },
+          "date": { "type": "string", "format": "date" },
+          "entry_type": { "type": "string", "enum": ["breakfast", "lunch", "dinner", "side", "snack", "drink", "dessert"] },
+          "title": { "type": "string", "maxLength": 128 }
+        },
+        "additionalProperties": false
+      },
+      "MealPlanPage": {
+        "type": "object",
+        "required": ["items", "total"],
+        "properties": { "items": { "type": "array", "maxItems": 50, "items": { "$ref": "#/components/schemas/MealPlanEntry" } }, "total": { "type": "integer", "minimum": 0 } },
+        "additionalProperties": false
+      },
+      "CreateMealPlanEntry": {
+        "type": "object",
+        "required": ["date", "entry_type"],
+        "properties": {
+          "date": { "type": "string", "format": "date" },
+          "entry_type": { "type": "string", "enum": ["breakfast", "lunch", "dinner", "side", "snack", "drink", "dessert"] },
+          "title": { "type": "string", "maxLength": 128 },
+          "recipe_id": { "type": "string", "format": "uuid" }
+        },
+        "anyOf": [{ "required": ["title"] }, { "required": ["recipe_id"] }],
+        "additionalProperties": false
+      },
+      "ShoppingList": {
+        "type": "object",
+        "required": ["id", "name"],
+        "properties": { "id": { "type": "string", "format": "uuid" }, "name": { "type": "string", "maxLength": 80 } },
+        "additionalProperties": false
+      },
+      "ShoppingListPage": {
+        "type": "object",
+        "required": ["items", "total"],
+        "properties": { "items": { "type": "array", "maxItems": 20, "items": { "$ref": "#/components/schemas/ShoppingList" } }, "total": { "type": "integer", "minimum": 0 } },
+        "additionalProperties": false
+      },
+      "CreateShoppingList": {
+        "type": "object",
+        "required": ["name"],
+        "properties": { "name": { "type": "string", "minLength": 1, "maxLength": 80 } },
+        "additionalProperties": false
+      },
+      "ShoppingListItem": {
+        "type": "object",
+        "required": ["id", "shopping_list_id", "display", "quantity", "checked"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "shopping_list_id": { "type": "string", "format": "uuid" },
+          "display": { "type": "string", "maxLength": 240 },
+          "quantity": { "type": "number", "minimum": 0, "maximum": 1000 },
+          "checked": { "type": "boolean" }
+        },
+        "additionalProperties": false
+      },
+      "CreateShoppingListItem": {
+        "type": "object",
+        "required": ["shopping_list_id", "display"],
+        "properties": {
+          "shopping_list_id": { "type": "string", "format": "uuid" },
+          "display": { "type": "string", "minLength": 1, "maxLength": 240 },
+          "quantity": { "type": "number", "minimum": 0, "maximum": 1000 },
+          "note": { "type": "string", "maxLength": 240 }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "x-fixture-only": true,
+  "x-source-version": "mealie v3.28.0 source files only; exact runtime OpenAPI NOT_VERIFIED",
+  "x-authentication": "NOT_PROVEN",
+  "x-effective-authorization": "NOT_PROVEN",
+  "x-tool-response-filtering": "NOT_PROVEN",
+  "x-allowed-operations": ["listRecipes", "getRecipe", "createRecipe", "listMealPlans", "createMealPlanEntry", "listShoppingLists", "createShoppingList", "addShoppingListItem"],
+  "x-excluded-capabilities": ["delete", "sharing", "administration", "URL import or scraping", "AI import", "arbitrary URLs", "file upload"]
+}
