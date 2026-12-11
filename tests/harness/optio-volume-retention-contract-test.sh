@@ -61,6 +61,9 @@ check_retention() { # <json>
 check_binding() { # <json>
   jq -e '
     ([.[] | select(.kind == "MutatingAdmissionPolicyBinding"
+      and .metadata.name == "optio-agent-volume-retention")] | length == 1)
+    and
+    ([.[] | select(.kind == "MutatingAdmissionPolicyBinding"
       and .metadata.name == "optio-agent-volume-retention")
       | (.spec.policyName == "optio-agent-volume-retention"
         and .spec.matchResources.namespaceSelector.matchLabels["kubernetes.io/metadata.name"] == "optio"
@@ -110,5 +113,13 @@ check_binding "$work/bad-namespace.json" &&
   { echo 'OPTIO_VOLUME_RETENTION=FAIL self-test: a binding on another namespace was accepted' >&2; exit 1; }
 check_binding "$work/bad-label.json" &&
   { echo 'OPTIO_VOLUME_RETENTION=FAIL self-test: a binding on another label was accepted' >&2; exit 1; }
+
+# Refuse an absent or duplicate binding: jq all on an empty array is true.
+jq 'map(select(.kind != "MutatingAdmissionPolicyBinding"))' "$work/policy.json" >"$work/missing-binding.json"
+jq '. + [.[] | select(.kind == "MutatingAdmissionPolicyBinding")]' "$work/policy.json" >"$work/duplicate-binding.json"
+for fixture in missing-binding duplicate-binding; do
+  check_binding "$work/$fixture.json" &&
+    { echo "OPTIO_VOLUME_RETENTION=FAIL self-test: $fixture was accepted" >&2; exit 1; }
+done
 
 echo 'OPTIO_VOLUME_RETENTION=PASS'
