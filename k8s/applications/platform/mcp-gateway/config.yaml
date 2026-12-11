@@ -340,3 +340,44 @@ binds:
               requestHeaderModifier: *headers
               timeout: *timeouts
             backends: *paul_backends
+          # Engineering is a separate audience, owner group and upstream credential.
+          # First slice: provider read-only endpoint AND an explicit tool allowlist.
+          - name: engineering
+            matches:
+              - path: {exact: /engineering/mcp}
+              - path: {exact: /.well-known/oauth-protected-resource/engineering/mcp}
+              - path: {pathPrefix: /.well-known/oauth-authorization-server/engineering/mcp}
+            policies:
+              mcpAuthentication:
+                mode: strict
+                provider: {authentik: {}}
+                issuer: https://auth.smadja.dev/application/o/mcp-engineering/
+                audiences: [mcp-engineering]
+                clientId: mcp-engineering
+                jwtValidationOptions:
+                  requiredClaims: [exp, sub, aud, iss]
+                resourceMetadata:
+                  resource: https://mcp.smadja.dev/engineering/mcp
+                  scopesSupported: [openid, offline_access]
+                  bearerMethodsSupported: [header]
+              mcpAuthorization:
+                rules:
+                  - allow: >-
+                      mcp.tool.target == "linear" && mcp.tool.name in ["list_issues", "get_issue", "list_projects", "get_project"]
+              localRateLimit: *limits
+              requestHeaderModifier: *headers
+              timeout: *timeouts
+            backends:
+              - mcp:
+                  statefulMode: stateless
+                  prefixMode: always
+                  targets:
+                    - name: linear
+                      mcp:
+                        host: https://mcp.linear.app/mcp/readonly
+                      policies:
+                        backendAuth:
+                          key:
+                            value: {file: /secrets/engineering-linear/api-key}
+                        http:
+                          requestTimeout: 30s
