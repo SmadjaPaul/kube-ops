@@ -58,6 +58,7 @@ tests/harness/velero-restore-drill-test.sh
 tests/harness/backup-audit-contract-test.sh
 tests/harness/agentgateway-cost-catalog-test.sh
 tests/harness/agentgateway-m4-route-test.sh
+tests/harness/vikunja-mcp-fixture-contract-test.sh
 tests/harness/miniflux-agent-fixture-contract-test.sh
 tests/harness/mealie-agentgateway-openapi-fixture-test.sh
 tests/harness/invoice-backup-test.sh
