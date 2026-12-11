@@ -12,7 +12,9 @@ export function corpusPage(index, size) {
 }
 
 export function relevance(items, expected) {
-  const pages = [...new Set(items.map(item => String(item.page).replace(/\.md$/, '')))];
-  const relevant = pages.filter(page => expected.has(page)).length;
-  return { hits: pages.length, relevant, precision: pages.length ? relevant / pages.length : 0, recall: relevant / expected.size };
+  const normalizePage = page => String(page).replace(/\.md$/, '');
+  const pages = [...new Set(items.map(item => normalizePage(item.page)))];
+  const expectedPages = new Set([...expected].map(normalizePage));
+  const relevant = pages.filter(page => expectedPages.has(page)).length;
+  return { hits: pages.length, relevant, precision: pages.length ? relevant / pages.length : 0, recall: relevant / expectedPages.size };
 }
