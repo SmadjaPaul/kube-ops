@@ -81,12 +81,12 @@ else
   git commit --amend -q -m "$(git log -1 --format=%B)" -m "Post-merge-revert-of: $sha"
 fi
 run git push origin "$branch"
-"$GH" label create "$label" --color B60205 --description "Revert automatique post-merge (PLT-390)" >/dev/null 2>&1 || true
 if (( dry )); then
   echo "DRY_RUN $GH pr create --base main --head $branch --label $label --title \"$title\" (body: $(wc -l <<<"$body") lines, stateful=$stateful)"
   echo "DRY_RUN $GH api -X PUT .../pulls/<pr>/merge -f sha=<head>"
   echo "REVERT_PR=DRY_RUN"; exit 0
 fi
+"$GH" label create "$label" --color B60205 --description "Revert automatique post-merge (PLT-390)" >/dev/null 2>&1 || true
 url=$("$GH" pr create --base main --head "$branch" --label "$label" --title "$title" --body "$body")
 echo "REVERT_PR=$url"
 echo "REVERT_HEAD=$(git rev-parse HEAD)"
