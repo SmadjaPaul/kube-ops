@@ -87,3 +87,39 @@ entries:
   - model: authentik_policies.policybinding
     identifiers: {target: !KeyOf mcp_paul_hermes_application, group: !KeyOf mcp_owner_paul}
     attrs: {order: 10}
+  # Empty dedicated group until the owner explicitly assigns Paul alone.
+  - id: mcp_owner_engineering
+    model: authentik_core.group
+    identifiers: {name: hermes-engineering-owner}
+    attrs:
+      name: hermes-engineering-owner
+      is_superuser: false
+  - id: mcp_engineering_provider
+    model: authentik_providers_oauth2.oauth2provider
+    identifiers: {name: k8s.smadja.dev/mcp/engineering}
+    attrs:
+      authorization_flow: !Find [authentik_flows.flow, [slug, "default-provider-authorization-explicit-consent"]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, "default-provider-invalidation-flow"]]
+      signing_key: !Find [authentik_crypto.certificatekeypair, [name, "authentik Self-signed Certificate"]]
+      client_type: public
+      client_id: mcp-engineering
+      grant_types: [authorization_code, refresh_token]
+      redirect_uris:
+        - {url: "https://hermes-engineering.smadja.dev/api/mcp/oauth/callback/engineering", matching_mode: strict}
+      sub_mode: hashed_user_id
+      access_token_validity: minutes=5
+      refresh_token_validity: days=30
+      property_mappings:
+        - !Find [authentik_providers_oauth2.scopemapping, [scope_name, "openid"]]
+        - !KeyOf mcp_offline_access_scope
+  - id: mcp_engineering_application
+    model: authentik_core.application
+    identifiers: {slug: mcp-engineering}
+    attrs:
+      name: Hermes Engineering MCP
+      group: Engineering Agents
+      provider: !KeyOf mcp_engineering_provider
+      policy_engine_mode: any
+  - model: authentik_policies.policybinding
+    identifiers: {target: !KeyOf mcp_engineering_application, group: !KeyOf mcp_owner_engineering}
+    attrs: {order: 10}
