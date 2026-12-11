@@ -147,6 +147,9 @@ REDIRECTS = {
         {"matching_mode": "strict", "url": "http://127.0.0.1:8457/callback"},
         {"matching_mode": "strict", "url": "https://hermes-t-6e91c2a8.smadja.dev/api/mcp/oauth/callback/home_assistant"},
     ],
+    "mcp-engineering": [
+        {"matching_mode": "strict", "url": "https://hermes-engineering.smadja.dev/api/mcp/oauth/callback/engineering"},
+    ],
 }
 
 if set(config) != {"config", "frontendPolicies", "binds"}:
@@ -173,14 +176,23 @@ for route in routes:
             errors.append(f"{name}: seule la forme allow cible && liste d'outils est admise")
             continue
         allowed.setdefault(match[1], set()).update(re.findall(r'"([A-Za-z0-9_]+)"', match[2]))
-    if allowed != {t: READ[t] | WRITE[t] for t in READ}:
+    expected_tools = ({"linear": {"list_issues", "get_issue", "list_projects", "get_project"}}
+                      if name == "engineering" else {t: READ[t] | WRITE[t] for t in READ})
+    if allowed != expected_tools:
         errors.append(f"{name}: liste d'outils differente de la liste revue")
     processors = (pol.get("mcpGuardrails") or {}).get("processors") or []
-    if [" ".join(g.get("condition", "").split()) for g in processors] != GUARDRAILS \
+    expected_guards = [] if name == "engineering" else GUARDRAILS
+    if [" ".join(g.get("condition", "").split()) for g in processors] != expected_guards \
             or any(g.get("kind") != "expression" or g.get("methods") != {"tools/call": "request"} or not g.get("reject")
                    for g in processors):
         errors.append(f"{name}: garde sur les arguments absente ou modifiee")
-    for target in (t for be in route["backends"] for t in be["mcp"]["targets"]):
+    targets = [t for be in route["backends"] for t in be["mcp"]["targets"]]
+    if name == "engineering":
+        if len(targets) != 1 or targets[0]["name"] != "linear" or targets[0]["mcp"]["host"] != "https://mcp.linear.app/mcp/readonly":
+            errors.append("engineering: seul endpoint Linear readonly admis")
+        elif targets[0].get("policies", {}).get("backendAuth", {}).get("key", {}).get("value") != {"file": "/secrets/engineering-linear/api-key"}:
+            errors.append("engineering: credential dedie absent")
+    for target in targets:
         value = target.get("policies", {}).get("backendAuth", {}).get("key", {}).get("value")
         if not isinstance(value, dict) or set(value) != {"file"}:
             errors.append(f"{name}: credential amont non lu d'un fichier ({target['name']})")
@@ -203,7 +215,8 @@ for route in routes:
     if set(attrs.get("grant_types") or []) - {"authorization_code", "refresh_token"}:
         errors.append(f"{client}: grant non admis")
     bindings = [e for e in entries if e["model"].endswith("policybinding") and e["identifiers"]["target"] == apps[0]["id"]]
-    if len(bindings) != 1 or bindings[0]["identifiers"].get("group") != "mcp_owner_paul":
+    expected_owner = "mcp_owner_engineering" if client == "mcp-engineering" else "mcp_owner_paul"
+    if len(bindings) != 1 or bindings[0]["identifiers"].get("group") != expected_owner:
         errors.append(f"{client}: lie au seul groupe du proprietaire")
 
 def load(path):
