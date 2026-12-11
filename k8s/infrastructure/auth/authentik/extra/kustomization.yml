@@ -46,6 +46,7 @@ configMapGenerator:
       - ./blueprints/apps-vikunja.yaml
       - ./blueprints/apps-paperless.yaml
       - ./blueprints/apps-hermes-personal.yaml
+      - ./blueprints/apps-hermes-engineering.yaml
       - ./blueprints/apps-mcp-gateway.yaml
       - ./blueprints/apps-ntfy.yaml
       - ./blueprints/apps-stirling-pdf.yaml
