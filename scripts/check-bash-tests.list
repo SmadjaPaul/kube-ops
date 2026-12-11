@@ -233,3 +233,5 @@ tests/harness/grist-contract-test.sh
 tests/harness/orilue-sql-first-contract-test.sh
 # PLT-824 : portail Glance non sensible et une seule BI, sans preuve end-to-end.
 tests/harness/personal-analytics-contract-test.sh
+# PRD-177 : sélection Compose locale, contexte validé et repli synthétique.
+tests/fixtures/reactive-resume/local.test.sh
