@@ -185,3 +185,5 @@ tests/harness/personal-analytics-contract-test.sh
 # PRD-177 : sélection Compose locale, contexte validé et repli synthétique.
 tests/fixtures/reactive-resume/local.test.sh
 tests/harness/karakeep-agent-openapi-fixture-test.sh
+# PLT-661 : contrat de retention des volumes d'agents.
+tests/harness/optio-volume-retention-contract-test.sh

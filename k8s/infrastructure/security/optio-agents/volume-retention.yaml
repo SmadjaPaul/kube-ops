@@ -1,7 +1,21 @@
-# PLT-516: Optio deletes idle repo StatefulSets but keeps their volumes (no setting upstream), so the
-# volume quota of namespace optio fills up and no agent pod starts. This sets the native retention
-# policy on the StatefulSets Optio creates: their volumes are deleted with them (scratch data: clone,
-# agent home). failurePolicy Ignore: never blocks Optio; the quota alert catches a policy not applied.
+# PLT-661: the Delete retention of PLT-516 erased the work of a `needs_attention` task. Upstream
+# settles the question (github.com/jonwiggins/optio, tag v0.26.4):
+#   - apps/api/src/services/agent-pod-pool.ts:366-388 (`idlePods`): a repo pod is idle unless a task
+#     bound to it has `recovery_required` or `worktree_state='preserved'` (the predicate is at lines
+#     379-382). A task `needs_attention` is not a protection by itself.
+#   - apps/api/src/services/repo-pool-service.ts:1081-1206 (`cleanupIdleRepoPods`): line 1141
+#     `deleteStatefulSet`, line 1143 `scale`; the idle delay is `OPTIO_REPO_POD_IDLE_MS` (line 101,
+#     10 min by default).
+#   - apps/api/src/services/k8s-workload-service.ts:272-275 (`deleteStatefulSet`): upstream expects
+#     the PVCs to survive ("they persist for reuse").
+# The PLT-516 janitor (k8s/applications/platform/optio/secret-sync.yaml) releases such a task after
+# 2 h (`worktree_state='removed'`); the pod goes idle and Optio deletes the StatefulSet. With
+# `whenDeleted: Delete` the `workspace` volume (the worktrees, /workspace/tasks/<taskId>) and the
+# `home` volume (the agent home) went with it, and the unpushed work of the task with them.
+# PLT-661: both volumes are Retained. The StatefulSet Optio recreates for the repo adopts them
+# again; the PVCs orphaned by a deleted StatefulSet are cleaned by the procedure of
+# docs/operations/optio-entretien.md, and the quota alert (OptioAgentVolumesNearlyFull) watches them.
+# failurePolicy Ignore: never blocks Optio.
 apiVersion: admissionregistration.k8s.io/v1
 kind: MutatingAdmissionPolicy
 metadata:
@@ -20,7 +34,7 @@ spec:
       applyConfiguration:
         expression: >-
           Object{spec: Object.spec{persistentVolumeClaimRetentionPolicy:
-          Object.spec.persistentVolumeClaimRetentionPolicy{whenDeleted: "Delete", whenScaled: "Delete"}}}
+          Object.spec.persistentVolumeClaimRetentionPolicy{whenDeleted: "Retain", whenScaled: "Retain"}}}
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: MutatingAdmissionPolicyBinding

@@ -23,7 +23,8 @@ Le chart 0.26.4 n'expose aucune valeur pour ces deux variables (amont : 5 agents
 
 Le CronJob de maintenance `optio-secret-sync` porte la PriorityClass `optio-maintenance`
 (`k8s/infrastructure/security/optio-agents/priorityclass.yaml`) : il ne compte pas dans les 12 pods.
-Chaque pod d'agent porte 2 PVC (home, workspace) de 10 Gi : 24 PVC et 240 Gi ⇒ 12 pods de dépôt au plus.
+Chaque pod d'agent porte 2 PVC (home, workspace) de 10 Gi : 24 PVC et 240 Gi ⇒ 12 pods de dépôt au plus,
+moins les PVC orphelins conservés (PLT-661), qui occupent aussi le quota.
 
 ## Dépôts admis sur Pi
 
@@ -56,8 +57,10 @@ du PVC home : elle ne change pas le nombre de pods d'agents que le quota autoris
 3. Les réglages par dépôt (tâches en file, agents par pod) sont dans l'interface Optio : hors de la boucle Git → Argo.
 4. `just check` → PR → merge → Argo réconcilie ; retour arrière : revert du commit.
 
-Les volumes d'agents sont supprimés avec leur StatefulSet (PLT-516,
-`k8s/infrastructure/security/optio-agents/volume-retention.yaml`) : sans elle le quota de PVC se remplit.
+Les volumes d'agents sont conservés avec leur StatefulSet (PLT-661,
+`k8s/infrastructure/security/optio-agents/volume-retention.yaml`) : le travail non poussé d'une tâche
+`needs_attention` survit à la suppression du StatefulSet. Les PVC orphelins occupent quand même une
+place du quota de 24 : leur nettoyage est décrit dans [optio-entretien.md](optio-entretien.md).
 
 ## Surveillance et preuve
 

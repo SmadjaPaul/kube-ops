@@ -8,8 +8,8 @@ metadata:
   namespace: optio
 spec:
   hard:
-    # Two PVCs (home, workspace) per repo pod, deleted with its StatefulSet (PLT-516,
-    # k8s/infrastructure/security/optio-agents).
+    # Two PVCs (home, workspace) per repo pod, retained with their StatefulSet (PLT-661,
+    # k8s/infrastructure/security/optio-agents): the orphaned ones count here too.
     persistentvolumeclaims: "24"
     requests.storage: 240Gi
     requests.cpu: "8"
