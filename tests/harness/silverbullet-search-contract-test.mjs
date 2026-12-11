@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { corpusPage, relevance } from '../../scripts/silverbullet-search-bench.mjs';
+// This contract test imports pure fixtures only; it does not start SilverBullet or require --binary.
+import { corpusPage, relevance } from '../../scripts/silverbullet-search-fixtures.mjs';
 
 test('fixture corpus contains deterministic bilingual phrase and word-only decoys', () => {
   assert.deepEqual(corpusPage(0, 100),

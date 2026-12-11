@@ -7,25 +7,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import net from 'node:net';
-
-export function corpusPage(index, size) {
-  if (index >= size) throw new RangeError('index exceeds corpus');
-  const lang = index % 2 === 0 ? 'fr' : 'en';
-  const localIndex = Math.floor(index / 2);
-  const id = String(localIndex).padStart(4, '0');
-  const phrase = lang === 'fr' ? 'nébuleuse orange' : 'copper meadow';
-  const alt = lang === 'fr' ? 'orange loin nébuleuse' : 'meadow beyond copper';
-  let text = `${lang.toUpperCase()} archive note ${id}.`;
-  if (localIndex < 10) text += ` ${phrase} target ${lang} document ${id}.`;
-  else if (localIndex < 20) text += ` ${alt} decoy ${lang} document ${id}.`;
-  return { page: `bench/${lang}-${id}.md`, text };
-}
-
-export function relevance(items, expected) {
-  const pages = [...new Set(items.map(item => String(item.page).replace(/\.md$/, '')))];
-  const relevant = pages.filter(page => expected.has(page)).length;
-  return { hits: pages.length, relevant, precision: pages.length ? relevant / pages.length : 0, recall: relevant / expected.size };
-}
+import { corpusPage, relevance } from './silverbullet-search-fixtures.mjs';
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const fail = message => { throw new Error(message); };
@@ -145,22 +127,25 @@ async function main() {
         const sorted = samples.slice(1).sort((a, b) => a - b); // discard one warm-up
         const expected = expectedPages(lang, mode === 'phrase' ? 10 : expectedCount);
         const score = relevance(last.items ?? [], expected);
+        if (last.total !== expectedCount || score.hits !== expectedCount || score.relevant !== expectedCount ||
+            score.precision !== 1 || score.recall !== 1) {
+          fail(`unexpected total/relevance for ${lang} ${mode}: expected=${expectedCount}, total=${last.total}, score=${JSON.stringify(score)}`);
+        }
         measurements.push({ lang, mode, total: last.total, ...score,
           p50_ms: Math.round(sorted[Math.floor((sorted.length - 1) * 0.50)]),
           p95_ms: Math.round(sorted[Math.ceil(sorted.length * 0.95) - 1]) });
       }
       const rssKb = Number(execFileSync('ps', ['-o', 'rss=', '-p', String(server.pid)], { encoding: 'utf8' }).trim());
       process.stdout.write(JSON.stringify({ version, corpus_notes: size, fixture_pages: size, seed_seconds: seedSeconds, server_rss_mib: Number((rssKb / 1024).toFixed(1)), measurements }) + '\n');
-      if (measurements.some(item => item.hits !== (item.mode === 'phrase' ? 10 : 20) || item.recall !== 1)) fail(`unexpected relevance/count at corpus size ${size}`);
     }
 
-    const beforeHash = await corpusHash(base, cookie, 1000);
+    const originalServerHash = await corpusHash(base, cookie, 1000);
     await stopServer(server);
     server = undefined;
-    const restoredData = path.join(work, 'restored-data');
-    await cp(data, restoredData, { recursive: true, errorOnExist: true });
+    const copiedData = path.join(work, 'restored-data');
+    await cp(data, copiedData, { recursive: true, errorOnExist: true });
     const restoredPort = await freePort();
-    server = spawn(binary, [restoredData], {
+    server = spawn(binary, [copiedData], {
       env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: work, TMPDIR: work,
         SB_HOSTNAME: '127.0.0.1', SB_PORT: String(restoredPort), SB_SHELL_BACKEND: 'off', SB_UPDATE_CHECK: '0' },
       stdio: ['ignore', logs.fd, logs.fd],
@@ -179,8 +164,8 @@ async function main() {
     });
     if (!restoredLogin.ok) fail(`restored synthetic account login failed (HTTP ${restoredLogin.status})`);
     const restoredCookie = cookieFrom(restoredLogin);
-    const afterHash = await corpusHash(restoredBase, restoredCookie, 1000);
-    if (afterHash !== beforeHash) fail(`restored corpus hash differs: before=${beforeHash} after=${afterHash}`);
+    const copiedServerHash = await corpusHash(restoredBase, restoredCookie, 1000);
+    if (copiedServerHash !== originalServerHash) fail(`copied server hash differs: original=${originalServerHash} restored=${copiedServerHash}`);
     const restoredSearchResponse = await fetch(`${restoredBase}/.search/query`, {
       method: 'POST', headers: { cookie: restoredCookie, 'content-type': 'application/json', 'x-await-index': '1' },
       body: JSON.stringify({ query: 'nébuleuse orange', mode: 'phrase', scope: 'pages', limit: 50 }),
@@ -188,8 +173,11 @@ async function main() {
     if (!restoredSearchResponse.ok) fail(`restored native search failed: HTTP ${restoredSearchResponse.status}`);
     const restoredSearch = await restoredSearchResponse.json();
     const restoredScore = relevance(restoredSearch.items ?? [], expectedPages('fr', 10));
-    if (restoredScore.hits !== 10 || restoredScore.recall !== 1) fail('restored native search returned unexpected results');
-    process.stdout.write(JSON.stringify({ restore: 'PASS', fixture_pages: 1000, sha256: afterHash }) + '\n');
+    if (restoredSearch.total !== 10 || restoredScore.hits !== 10 || restoredScore.relevant !== 10 ||
+        restoredScore.precision !== 1 || restoredScore.recall !== 1) {
+      fail(`restored search returned unexpected total/relevance: total=${restoredSearch.total}, score=${JSON.stringify(restoredScore)}`);
+    }
+    process.stdout.write(JSON.stringify({ restore: 'PASS', fixture_pages: 1000, sha256: copiedServerHash }) + '\n');
   } finally {
     if (server && server.exitCode === null) {
       server.kill('SIGTERM');
