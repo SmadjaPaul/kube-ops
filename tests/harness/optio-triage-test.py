@@ -1221,6 +1221,87 @@ class TriageTest(unittest.TestCase):
         self.assertEqual(1, self.summary["errors"])
 
 
+class FilterMetricsTest(unittest.TestCase):
+    def engine(self, issues, tasks=()):
+        engine = triage.Triage.__new__(triage.Triage)
+        engine.issues = issues
+        engine.tasks = list(tasks)
+        engine.now = NOW
+        engine.touched = set()
+        engine.journal = []
+        return engine
+
+    def test_candidate_filter_counts_are_disjoint_and_preserve_eligibility(self):
+        blocker = {"type": "blocks", "issue": {"identifier": "PLT-99", "state": {"type": "started"}}}
+        marked = issue("PLT-12")
+        stamp = (NOW - dt.timedelta(days=1)).isoformat()
+        marker_tag = triage.marker_tag(marked, "later")
+        marked["comments"] = {"nodes": [{
+            "body": f"optio-triage [{triage.content_hash(marked)}] {marker_tag} texte", "createdAt": stamp}]}
+        cases = [
+            issue("PLT-1"), issue("PLT-2", state="started"), issue("PLT-3", assignee={"id": "u"}),
+            issue("PLT-4", inverseRelations={"nodes": [blocker]}), issue("PLT-5", labels=["exec:local"]),
+            issue("PLT-6", description="Exécutant : agent local"), issue("PLT-7", labels=["wip:claude-abc"]),
+            issue("PLT-8", labels=["Needs-operator"]), issue("PLT-9", labels=["Research"]),
+            issue("PLT-10", children={"nodes": [{"state": {"type": "backlog"}}]}),
+            issue("PLT-11"), marked, issue("PLT-13"), issue("PLT-14", state="started", assignee={"id": "u"}),
+        ]
+        running = {"title": "[PLT-16] active", "state": "running"}
+        unknown = {"title": "[PLT-15] state missing"}
+        cases.append(issue("PLT-15"))
+        cases.append(issue("PLT-16"))
+        engine = self.engine(cases, tasks=[task("PLT-11"), running, unknown])
+        engine.touched.add("PLT-13")
+
+        eligible = engine.candidates()
+        event = json.loads(next(line.split("=", 1)[1] for line in engine.journal
+                                if line.startswith("triage_candidate_filters=")))
+        self.assertEqual(["PLT-1"], [ticket["identifier"] for ticket in eligible])
+        self.assertEqual(16, event["total"])
+        self.assertEqual(1, event["eligible"])
+        self.assertEqual({
+            "touched": 1, "state": 2, "assignee": 1, "blocker": 1, "exec_local_label": 1,
+            "local_executor_text": 1, "wip_label": 1, "blocking_label": 1, "research_label": 1,
+            "open_child": 1, "linked_task": 3, "already_triaged": 1},
+            {key: value for key, value in event["excluded"].items() if value})
+        self.assertEqual(event["total"], sum(event["excluded"].values()) + event["eligible"])
+        self.assertEqual({"active": 1, "inactive": 1, "mixed": 0, "unknown": 1}, event["linked_task_tickets"])
+
+    def test_rejudge_counters_separate_unjudged_recent_and_rejudgeable(self):
+        def marked(identifier, age_hours):
+            ticket = issue(identifier)
+            stamp = (NOW - dt.timedelta(hours=age_hours)).isoformat()
+            tag = triage.marker_tag(ticket, "later")
+            ticket["comments"] = {"nodes": [{
+                "body": f"optio-triage [{triage.content_hash(ticket)}] {tag} texte", "createdAt": stamp}]}
+            return ticket
+
+        engine = self.engine([issue("PLT-30"), marked("PLT-31", 2), marked("PLT-32", 48)])
+        eligible = engine.candidates(rejudge=True)
+        event = json.loads(next(line.split("=", 1)[1] for line in engine.journal
+                                if line.startswith("triage_candidate_filters=")))
+        self.assertEqual("rejudge", event["mode"])
+        self.assertEqual(["PLT-32"], [ticket["identifier"] for ticket in eligible])
+        self.assertEqual(1, event["excluded"]["not_previously_triaged"])
+        self.assertEqual(1, event["excluded"]["not_rejudgeable"])
+        self.assertEqual(3, sum(event["excluded"].values()) + event["eligible"])
+
+    def test_stock_gate_counts_refused_and_admissible_without_changing_stock(self):
+        queued = [issue("PLT-20", labels=["wip:optio"]), issue("PLT-21", labels=["wip:optio"])]
+        engine = self.engine(queued)
+        engine.select = lambda tickets: {"PLT-21": "fixture refusal"}
+
+        self.assertEqual(1, engine.stock())
+        event = json.loads(next(line.split("=", 1)[1] for line in engine.journal
+                                if line.startswith("triage_stock_gate=")))
+        self.assertEqual({"queued": 2, "refused": 1, "admissible": 1}, event)
+        empty = self.engine([])
+        self.assertEqual(0, empty.stock())
+        empty_event = json.loads(next(line.split("=", 1)[1] for line in empty.journal
+                                      if line.startswith("triage_stock_gate=")))
+        self.assertEqual({"queued": 0, "refused": 0, "admissible": 0}, empty_event)
+
+
 class OrderTest(unittest.TestCase):
     def test_priority_palier_unblocks_age(self):
         unblocking = {"nodes": [{"type": "blocks", "relatedIssue": {"identifier": "X", "state": {"type": "backlog"}}}]}

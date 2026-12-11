@@ -116,8 +116,13 @@ readonly QUOTA_MODULE_PATH="scripts/optio/quota.jq"
 # shellcheck disable=SC2016 # programme jq
 readonly JQ_WEEKLY_RESET='
 def weekly_reset_epoch($message; $failed_at):
-  (try ($message | capture("resets (?<reset>[A-Za-z]{3} [0-9]{1,2}, [0-9]{1,2}(?:am|pm) \\(UTC\\))").reset
-         | strptime("%b %d, %I%p (UTC)")) catch null) as $reset
+  # jq 1.6 nests named groups under .namedCaptures; later releases expose them
+  # directly. Read the stable match().captures array instead of capture().
+  # Normalize an empty match stream to null so unsupported text still emits a candidate row.
+  (try ([$message
+         | match("resets (?<reset>[A-Za-z]{3} [0-9]{1,2}, [0-9]{1,2}(?:am|pm) \\(UTC\\))")
+         | .captures[] | select(.name == "reset") | .string][0]
+        | if . == null then null else strptime("%b %d, %I%p (UTC)") end) catch null) as $reset
   | (try ($failed_at | sub("\\.[0-9]+"; "") | fromdateiso8601) catch null) as $failed
   | if $reset == null or $failed == null then null else
       ($failed | gmtime | .[0]) as $year
@@ -1643,9 +1648,10 @@ JQ
 # factory ou bloqué. L'état est lu ici, par lots de 50 tickets au plus.
 # shellcheck disable=SC2016
 linear_retry_query='query OptioRetry($filter: IssueFilter!) {
-  issues(filter: $filter, first: 50) {
+  issues(filter: $filter, first: 50, includeArchived: true) {
     nodes {
       identifier
+      archivedAt
       state { type name }
       labels { nodes { name } }
       assignee { id }
@@ -1681,6 +1687,7 @@ fetch_retry_tickets() {
 }
 
 # Ajoute « ticket » à chaque candidat : la raison de ne pas le reprendre, ou null.
+# La requête inclut les archivés afin de distinguer leur état terminal d'une ligne absente.
 # Jamais de reprise si le ticket est assigné, en attente (label) ou bloqué. Une tâche
 # de code exige wip:optio et un état à faire ou « In Progress » ; une vérification
 # exige un état à faire, sans label wip:.
@@ -1695,7 +1702,8 @@ mark_retry_tickets() {
           | ($c.name | startswith(($c.name | split("]")[0]) + "]" + $suffix)) as $verify
           | ([$tickets[0][] | select(.identifier == $id)] | .[0]) as $t
           | . + {ticket:
-              (if $t == null then "état du ticket Linear illisible"
+              (if $t == null then "ticket absent du résultat Linear"
+               elif $t.archivedAt != null then "ticket Linear archivé"
                else
                  (($t.state.type // "") | lc) as $type
                  | ($t.state.name // "") as $name
