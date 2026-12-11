@@ -66,11 +66,27 @@
   "extraVolumes": [{"name":"hermes-managed-config","configMap":{"name":"hermes-managed-config","defaultMode":292}}],
   "extraResources": [
     {
+      "apiVersion": "external-secrets.io/v1",
+      "kind": "ExternalSecret",
+      "metadata": {"name":"hermes-engineering","annotations":{"argocd.argoproj.io/sync-wave":"-2"}},
+      "spec": {
+        "refreshInterval": "1h",
+        "secretStoreRef": {"kind":"ClusterSecretStore","name":"k8s-agentgateway"},
+        "target": {"name":"hermes-engineering-runtime","creationPolicy":"Owner","deletionPolicy":"Retain"},
+        "data": [
+          {
+            "secretKey": "OPENAI_API_KEY",
+            "remoteRef": {"key":"llm-hermes-engineering","property":"HERMES_ENGINEERING_AGENTGATEWAY_KEY"}
+          }
+        ]
+      }
+    },
+    {
       "apiVersion": "v1",
       "kind": "ConfigMap",
       "metadata": {"name":"hermes-managed-config","labels":{"app.kubernetes.io/part-of":"engineering-platform"}},
       "data": {
-        "config.yaml": "model:\n  default: engineering/default\n  context_length: 1000000\n  provider: custom\n  base_url: http://agentgateway.agentgateway.svc.cluster.local:4000/v1\n  key_env: OPENAI_API_KEY\n  api_mode: chat_completions\nfallback_providers: []\nagent:\n  max_turns: 30\n  disabled_toolsets:\n  - terminal\n  - code_execution\n  - browser\nterminal:\n  backend: local\n  home_mode: profile\nsecurity:\n  redact_secrets: true\n  tirith_enabled: true\n  tirith_fail_open: false\ndashboard:\n  oauth:\n    provider: self-hosted\n    self_hosted:\n      issuer: https://auth.smadja.dev/application/o/hermes-engineering/\n      client_id: hermes-engineering\n      scopes: openid profile email\n  public_url: https://hermes-engineering.smadja.dev\n  trusted_proxies:\n  - 10.244.0.34/32\nwebapp:\n  enabled: true\n  host: 0.0.0.0\n  port: 9119\n  public_url: https://hermes-engineering.smadja.dev\n\n\nmcp_servers: {}\n"
+        "config.yaml": "model:\n  default: engineering/default\n  context_length: 1000000\n  provider: custom\n  base_url: http://agentgateway.agentgateway.svc.cluster.local:4000/v1\n  key_env: OPENAI_API_KEY\n  api_mode: chat_completions\nfallback_providers: []\nagent:\n  max_turns: 30\n  disabled_toolsets:\n  - terminal\n  - code_execution\n  - browser\nterminal:\n  backend: local\n  home_mode: profile\nsecurity:\n  redact_secrets: true\n  tirith_enabled: true\n  tirith_fail_open: false\ndashboard:\n  oauth:\n    provider: self-hosted\n    self_hosted:\n      issuer: https://auth.smadja.dev/application/o/hermes-engineering/\n      client_id: hermes-engineering\n      scopes: openid profile email\n  public_url: https://hermes-engineering.smadja.dev\n  trusted_proxies:\n  - 10.244.0.34/32\nwebapp:\n  enabled: true\n  host: 0.0.0.0\n  port: 9119\n  public_url: https://hermes-engineering.smadja.dev\n\n\nmcp_servers:\n  engineering:\n    url: https://mcp.smadja.dev/engineering/mcp\n    auth: oauth\n    oauth:\n      client_id: mcp-engineering\n    timeout: 60\n    connect_timeout: 30\n"
       }
     },
     {
@@ -82,7 +98,8 @@
           "app.kubernetes.io/part-of": "engineering-platform",
           "recurring-job.longhorn.io/source": "enabled",
           "recurring-job.longhorn.io/persistent-offsite-backup": "enabled"
-        }
+        },
+        "annotations": {"argocd.argoproj.io/sync-options":"Prune=false,Delete=false","argocd.argoproj.io/sync-wave":"-2"}
       },
       "spec": {
         "accessModes": ["ReadWriteOnce"],
@@ -144,5 +161,8 @@
       }
     }
   ],
-  "podAnnotations": {"backup.velero.io/backup-volumes":"data"}
+  "podAnnotations": {
+    "backup.velero.io/backup-volumes": "data",
+    "secret.reloader.stakater.com/reload": "hermes-engineering-runtime"
+  }
 }

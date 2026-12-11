@@ -22,7 +22,12 @@ class EngineeringValuesTest(unittest.TestCase):
             self.assertNotIn(private, self.raw)
         self.assertIn("default: engineering/default", self.cfg)
         self.assertIn("fallback_providers: []", self.cfg)
-        self.assertIn("mcp_servers: {}", self.cfg)
+        self.assertIn("https://mcp.smadja.dev/engineering/mcp", self.cfg)
+        self.assertIn("client_id: mcp-engineering", self.cfg)
+        secret = next(r for r in self.resources if r["kind"] == "ExternalSecret")
+        self.assertEqual(secret["spec"]["secretStoreRef"]["name"], "k8s-agentgateway")
+        self.assertEqual(secret["spec"]["data"], [{"secretKey": "OPENAI_API_KEY", "remoteRef":
+            {"key": "llm-hermes-engineering", "property": "HERMES_ENGINEERING_AGENTGATEWAY_KEY"}}])
 
     def test_no_privileged_runtime(self):
         self.assertFalse(self.v["serviceAccount"]["automountServiceAccountToken"])
@@ -34,7 +39,7 @@ class EngineeringValuesTest(unittest.TestCase):
             self.assertIn("  - " + toolset + "\n", self.cfg)
         self.assertNotIn("extraInitContainers", self.v)
         self.assertEqual({r["kind"] for r in self.resources},
-                         {"ConfigMap", "PersistentVolumeClaim", "CiliumNetworkPolicy"})
+                         {"ConfigMap", "PersistentVolumeClaim", "CiliumNetworkPolicy", "ExternalSecret"})
 
     def test_egress_does_not_inherit_personal_routes(self):
         net = next(r["spec"] for r in self.resources if r["kind"] == "CiliumNetworkPolicy")
