@@ -6,6 +6,21 @@ trap 'rm -rf "$tmp"' EXIT
 kustomize build "$repo/k8s/optional" >"$tmp/rendered.yaml"
 rendered="$tmp/rendered.yaml"
 
+# All forbidden patterns are POSIX EREs. Use the same portable grep already
+# required by this contract, and treat read/regex/tool errors as failures even
+# when the check is invoked inside an if condition.
+forbidden_match() {
+  local rc
+  if grep -En -- "$@"; then
+    return 0
+  else
+    rc=$?
+    if [[ $rc == 1 ]]; then return 1; fi
+    echo "forbidden-pattern scan failed (grep exit $rc)" >&2
+    exit "$rc"
+  fi
+}
+
 for required in \
   'name: e2e-lasuite' \
   'namespace: e2e-lasuite' \
@@ -32,24 +47,24 @@ for required in \
   grep -Fq "$required" "$rendered" || { echo "missing E2E contract: $required" >&2; exit 1; }
 done
 
-if rg -n 's3://homelab-backup-cnpg|lasuite-e2e.*(shared|production)|homelab-backup-cnpg/lasuite-e2e' "$rendered"; then
+if forbidden_match 's3://homelab-backup-cnpg|lasuite-e2e.*(shared|production)|homelab-backup-cnpg/lasuite-e2e' "$rendered"; then
   echo 'E2E backups must use a dedicated bucket, not the shared production bucket' >&2
   exit 1
 fi
 
-if rg -n \
+if forbidden_match \
   'namespace: lasuite$|(^|[[:space:]])docs\.smadja\.dev([:/[:space:]]|$)|(^|[[:space:]])drive\.smadja\.dev([:/[:space:]]|$)|(^|[[:space:]])office\.smadja\.dev([:/[:space:]]|$)|name: personal-(docs|drive|office)(-|$)|name: lasuite-(docs|drive|yhub)-db|AWS_STORAGE_BUCKET_NAME: (lasuite|homelab-lasuite)-(docs|drive)(-media)?([[:space:]]|$)|s3://homelab-backup-cnpg/homelab/lasuite($|[^-])|(^|[[:space:]])automated:' "$rendered"; then
   echo 'production identity, URL, storage scope, or automatic sync leaked into E2E render' >&2
   exit 1
 fi
 
-if rg -n 'R2_LASUITE_(DOCS|DRIVE)_(ACCESS_KEY|SECRET_ACCESS_KEY)|R2_CNPG_WRITER_|R2_LASUITE_BACKUP_|homelab-backup-lasuite' "$rendered"; then
+if forbidden_match 'R2_LASUITE_(DOCS|DRIVE)_(ACCESS_KEY|SECRET_ACCESS_KEY)|R2_CNPG_WRITER_|R2_LASUITE_BACKUP_|homelab-backup-lasuite' "$rendered"; then
   echo 'production R2 credentials leaked into E2E render' >&2
   exit 1
 fi
 # La seule entite admise est `ingress` (Gateway Cilium), une fois, avec des ports declares.
 entities="$(yq ea -r '[.. | select(tag == "!!map" and has("fromEntities"))] | .[] | (.fromEntities | join(",")) + " " + ((.toPorts[0].ports | length) | tostring)' "$rendered")"
-if [ "$entities" != 'ingress 5' ] || rg -n 'toEntities:.*(world|all)|^[[:space:]]*- (world|all)$' "$rendered"; then
+if [ "$entities" != 'ingress 5' ] || forbidden_match 'toEntities:.*(world|all)|^[[:space:]]*- (world|all)$' "$rendered"; then
   echo "unexpected entity in the private E2E policy: $entities" >&2
   exit 1
 fi
@@ -59,7 +74,7 @@ bad="$(yq ea -r '[.. | select(tag == "!!map" and has("generatorRef")) | .generat
 test -z "$bad" || { echo "incomplete generatorRef: $bad" >&2; exit 1; }
 
 # Aucun service de production dans les valeurs E2E ; CronJob Drive : 52 caracteres au plus.
-if rg -n 'http://personal-(docs|drive|office)' "$rendered"; then
+if forbidden_match 'http://personal-(docs|drive|office)' "$rendered"; then
   echo 'production service name leaked into E2E render' >&2
   exit 1
 fi
@@ -90,7 +105,7 @@ test "$(grep -c 'name: e2e-lasuite-media' "$rendered")" -ge 3
 test "$(grep -c 'value: /media/$' "$rendered")" -eq 2
 test "$(grep -c '^      location /media/' "$media")" -eq 3
 test "$(grep -c '^        auth_request /media-auth;' "$media")" -eq 3
-if rg -n 'AWS_(S3_)?(SECRET_)?ACCESS_KEY' "$media"; then
+if forbidden_match 'AWS_(S3_)?(SECRET_)?ACCESS_KEY' "$media"; then
   echo 'the media proxy must not hold any S3 credential' >&2
   exit 1
 fi
@@ -111,7 +126,7 @@ unresolved_refs='.spec.template.spec | ((.initContainers // []) + .containers)[]
 # shellcheck disable=SC2016
 test -n "$(echo '{"spec":{"template":{"spec":{"containers":[{"name":"c","env":[{"name":"B","value":"$(A)"},{"name":"A","value":"a"}]}]}}}}' | jq -r "$unresolved_refs")"
 for drill in "$repo"/k8s/optional/lasuite-e2e/*restore-drill.yaml; do
-  if rg -n 'homelab-|namespace: lasuite([[:space:]}]|$)|R2_CNPG_WRITER|name: lasuite-|lasuite-(docs|drive)(-media)?:' "$drill"; then
+  if forbidden_match 'homelab-|namespace: lasuite([[:space:]}]|$)|R2_CNPG_WRITER|name: lasuite-|lasuite-(docs|drive)(-media)?:' "$drill"; then
     echo "production scope leaked into a restore drill: ${drill##*/}" >&2
     exit 1
   fi
@@ -148,11 +163,11 @@ for app in docs drive; do
 done
 test "$(grep -c 'argocd.argoproj.io/sync-wave: "-1"' "$oidc")" -eq 4
 # Le client E2E ne recoit jamais un secret ni un callback de production.
-if rg -n 'LASUITE_(DOCS|DRIVE)_OIDC|https://(docs|drive)\.smadja\.dev' "$blueprint" "$oidc"; then
+if forbidden_match 'LASUITE_(DOCS|DRIVE)_OIDC|https://(docs|drive)\.smadja\.dev' "$blueprint" "$oidc"; then
   echo 'production OIDC secret or callback leaked into E2E' >&2
   exit 1
 fi
-if rg -n 'oidc-lasuite--|(client_id|OIDC_RP_CLIENT_ID): lasuite-(docs|drive)([^-a-z0-9]|$)' "$blueprint" "$oidc" "$rendered"; then
+if forbidden_match 'oidc-lasuite--|(client_id|OIDC_RP_CLIENT_ID): lasuite-(docs|drive)([^-a-z0-9]|$)' "$blueprint" "$oidc" "$rendered"; then
   echo 'production OIDC source or client_id leaked into E2E' >&2
   exit 1
 fi
@@ -161,7 +176,7 @@ grep -Fq 's3://lasuite-e2e-cnpg-backup/lasuite-e2e/' "$repo/k8s/optional/lasuite
 grep -Fq 'Supprimer uniquement les Applications `e2e-personal-docs`' "$repo/k8s/optional/lasuite-e2e/README.md"
 
 grep -Fq 'path: k8s/optional' "$repo/k8s/bootstrap/argocd-root/lasuite-e2e-application.yaml"
-if rg -n '^[[:space:]]+automated:' "$repo/k8s/bootstrap/argocd-root/lasuite-e2e-application.yaml"; then
+if forbidden_match '^[[:space:]]+automated:' "$repo/k8s/bootstrap/argocd-root/lasuite-e2e-application.yaml"; then
   echo 'lasuite-e2e Argo Application must remain manual-sync' >&2
   exit 1
 fi
