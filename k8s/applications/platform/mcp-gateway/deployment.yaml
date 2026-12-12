@@ -53,6 +53,7 @@ spec:
             - {name: pl, mountPath: /secrets/pl, readOnly: true}
             - {name: engineering-linear, mountPath: /secrets/engineering-linear, readOnly: true}
             - {name: engineering-linear-write, mountPath: /secrets/engineering-linear-write, readOnly: true}
+            - {name: engineering-github, mountPath: /secrets/engineering-github, readOnly: true}
             - {name: tmp, mountPath: /tmp}
       volumes:
         - name: config
@@ -70,5 +71,8 @@ spec:
         # Required; qualify ExternalSecret readiness before admitting rollout.
         - name: engineering-linear-write
           secret: {secretName: mcp-gateway-engineering-linear-write, defaultMode: 0440}
+        # Preflight the token Secret before enabling this required volume.
+        - name: engineering-github
+          secret: {secretName: mcp-gateway-engineering-github-token, defaultMode: 0440}
         - name: tmp
           emptyDir: {sizeLimit: 64Mi}
