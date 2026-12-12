@@ -9,7 +9,7 @@ safe owner-aware scheduling mechanism.
 
 ## Native capability and target
 
-The installed Longhorn chart is 1.12.1. Its native `defaultBackupStore`
+The installed Longhorn chart is 1.12.2. Its native `defaultBackupStore`
 configuration (rendered into the `longhorn-default-resource` ConfigMap, which
 longhorn-manager applies to `BackupTarget/default` at start and on change)
 supports an S3-compatible target, a credential Secret and a poll interval.
