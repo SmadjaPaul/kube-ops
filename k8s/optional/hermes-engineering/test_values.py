@@ -43,6 +43,8 @@ class EngineeringValuesTest(unittest.TestCase):
 
     def test_egress_does_not_inherit_personal_routes(self):
         net = next(r["spec"] for r in self.resources if r["kind"] == "CiliumNetworkPolicy")
+        self.assertEqual(net["ingress"], [{"fromEntities": ["ingress"],
+            "toPorts": [{"ports": [{"port": "9119", "protocol": "TCP"}]}]}])
         for rule in net["egress"]:
             self.assertFalse({"toEntities", "toCIDR", "toCIDRSet"} & rule.keys())
             for endpoint in rule.get("toEndpoints", []):
