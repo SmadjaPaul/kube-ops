@@ -148,6 +148,7 @@ REDIRECTS = {
         {"matching_mode": "strict", "url": "https://hermes-t-6e91c2a8.smadja.dev/api/mcp/oauth/callback/home_assistant"},
     ],
     "mcp-engineering": [
+        {"matching_mode": "strict", "url": "http://127.0.0.1:8458/callback"},
         {"matching_mode": "strict", "url": "https://hermes-engineering.smadja.dev/api/mcp/oauth/callback/engineering"},
     ],
 }
