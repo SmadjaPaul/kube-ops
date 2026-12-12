@@ -78,7 +78,8 @@ def refs_generator(es):
 
 def short_lived_token(es):
     """GitHub App installation tokens expire after one hour: CreatedOnce would leave an expired secret.
-    Accepted only when every generator is a GithubAccessToken, outside GEN_NS, renewed within 30 minutes."""
+    Accepted only when every generator is a GithubAccessToken, outside GEN_NS, renewed within 30 minutes.
+    ExternalSecret accepts a generatorRef only in data[].sourceRef and dataFrom[].sourceRef: both are read."""
     s = spec(es)
     kinds = {i["sourceRef"]["generatorRef"].get("kind") for i in (s.get("dataFrom") or []) + (s.get("data") or [])
              if isinstance(i, dict) and "generatorRef" in (i.get("sourceRef") or {})}
@@ -320,6 +321,8 @@ def _token(interval="20m", namespace="mcp-gateway", kind="GithubAccessToken"):
                                                                   "kind": kind, "name": "gh"}}}]}}
 
 
+# Fixtures declare their expected result in the second argument: None = compliant, a code = refused with that code.
+# The exception is narrow: the same object with another generator kind or a slow renewal is still refused.
 add("good-github-token-renewed", None, lambda w: w.update(tok=_token()))
 add("bad-github-token-slow", "generator-not-createdonce", lambda w: w.update(tok=_token("2h")))
 add("bad-password-periodic-short", "generator-not-createdonce", lambda w: w.update(tok=_token(kind="Password")))
