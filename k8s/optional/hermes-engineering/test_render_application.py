@@ -24,7 +24,12 @@ class EngineeringApplicationTest(unittest.TestCase):
         pvc = next(r for r in v["extraResources"] if r["kind"] == "PersistentVolumeClaim")
         self.assertEqual(pvc["metadata"]["annotations"]["argocd.argoproj.io/sync-options"],
                          "Prune=false,Delete=false")
-        self.assertNotIn("HTTPRoute", [r["kind"] for r in v["extraResources"]])
+        routes = [r for r in v["extraResources"] if r["kind"] == "HTTPRoute"]
+        self.assertEqual(len(routes), 1)
+        spec = routes[0]["spec"]
+        self.assertEqual(spec["parentRefs"], [{"name": "internal", "namespace": "gateway",
+                                               "sectionName": "https-subdomains"}])
+        self.assertEqual(spec["hostnames"], ["hermes-engineering.smadja.dev"])
 
 
 if __name__ == "__main__":
