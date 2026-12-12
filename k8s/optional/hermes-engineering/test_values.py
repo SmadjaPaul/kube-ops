@@ -39,7 +39,8 @@ class EngineeringValuesTest(unittest.TestCase):
             self.assertIn("  - " + toolset + "\n", self.cfg)
         self.assertNotIn("extraInitContainers", self.v)
         self.assertEqual({r["kind"] for r in self.resources},
-                         {"ConfigMap", "PersistentVolumeClaim", "CiliumNetworkPolicy", "ExternalSecret"})
+                         {"ConfigMap", "PersistentVolumeClaim", "CiliumNetworkPolicy", "ExternalSecret",
+                          "HTTPRoute"})
 
     def test_egress_does_not_inherit_personal_routes(self):
         net = next(r["spec"] for r in self.resources if r["kind"] == "CiliumNetworkPolicy")
