@@ -101,6 +101,7 @@ entries:
       client_id: mcp-engineering
       grant_types: [authorization_code, refresh_token]
       redirect_uris:
+        - {url: "http://127.0.0.1:8458/callback", matching_mode: strict}
         - {url: "https://hermes-engineering.smadja.dev/api/mcp/oauth/callback/engineering", matching_mode: strict}
       sub_mode: hashed_user_id
       access_token_validity: minutes=5
