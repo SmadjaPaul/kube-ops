@@ -108,7 +108,7 @@ data:
                 - name: hermes-engineering-daily-tokens
                   limit:
                     unit: Tokens
-                    amount: 2000000
+                    amount: 10000000
                   window:
                     rolling: 24h
                   onBudgetExceeded: Block
