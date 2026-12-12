@@ -4074,6 +4074,40 @@ expect_rc "$dir" 0 breaker-consecutive
 expect_suspended "$dir" breaker-consecutive consecutive
 cases=$((cases + 1))
 
+# Seuls les rejets historiques approuvés par dépôt, tâche et date de création sont neutres.
+rejection='def reject($id; $created; $finished):
+  h($id; "[PLT-685] admission Pi"; "failed")
+  + {agentType: "pi", createdAt: $created, completedAt: $finished,
+     errorMessage: "Exit code: 78\n\nAgent stderr (last 8 KB):\n{\"type\":\"factory_pi_rejected\",\"reason\":\"invalid_gateway_binding\"}"};'
+historical="$rejection"'[
+  reject("6f3d9628-700c-480e-9689-a9be0b3f82cf"; "2026-12-01T23:22:04.729Z"; "2026-12-01T23:22:47.907Z"),
+  reject("ebb3d47b-8473-48f3-9a17-64d52bcf22d9"; "2026-12-01T23:24:04.584Z"; "2026-12-01T23:24:07.073Z")]'
+dir="$(breaker_case breaker-admission-rejected "$historical")"
+run_dispatch "$dir" --pi-release "$dir/release.json" --pi-breaker-dir "$dir/breaker"
+expect_rc "$dir" 0 breaker-admission-rejected
+expect_suspended "$dir" breaker-admission-rejected none
+cases=$((cases + 1))
+
+for mismatch in \
+  'map(.id += "-other")' \
+  'map(.createdAt = "2026-12-01T23:00:00Z")' \
+  'map(.errorMessage = "error_max_turns")' \
+  'map(.errorMessage |= sub("Exit code: 78"; "Exit code: 1"))'; do
+  dir="$(breaker_case breaker-admission-mismatch "$historical | $mismatch")"
+  run_dispatch "$dir" --pi-release "$dir/release.json" --pi-breaker-dir "$dir/breaker"
+  expect_rc "$dir" 0 breaker-admission-mismatch
+  expect_suspended "$dir" breaker-admission-mismatch consecutive
+  cases=$((cases + 1))
+done
+
+dir="$(breaker_case breaker-admission-other-incident "$historical + [($f1), ($f2)]")"
+run_dispatch "$dir" --pi-release "$dir/release.json" --pi-breaker-dir "$dir/breaker"
+expect_rc "$dir" 0 breaker-admission-other-incident
+expect_suspended "$dir" breaker-admission-other-incident consecutive
+jq -e '.pi_breaker["agent-harness"].tasks == ["f1", "f2"]' <<<"$(actions_of "$dir")" >/dev/null ||
+  fail "reason=wrong_tasks_after_admission_reclassification"
+cases=$((cases + 1))
+
 # Un seul échec : aucune suspension. Un succès entre deux échecs coupe la série.
 dir="$(breaker_case breaker-single "[$f1]")"
 run_dispatch "$dir" --pi-release "$dir/release.json" --pi-breaker-dir "$dir/breaker"
