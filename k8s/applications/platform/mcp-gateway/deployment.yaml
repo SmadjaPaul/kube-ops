@@ -53,6 +53,7 @@ spec:
             - {name: pl, mountPath: /secrets/pl, readOnly: true}
             - {name: engineering-linear, mountPath: /secrets/engineering-linear, readOnly: true}
             - {name: engineering-linear-write, mountPath: /secrets/engineering-linear-write, readOnly: true}
+            - {name: engineering-argo, mountPath: /secrets/engineering-argo, readOnly: true}
             - {name: tmp, mountPath: /tmp}
       volumes:
         - name: config
@@ -70,5 +71,8 @@ spec:
         # Required; qualify ExternalSecret readiness before admitting rollout.
         - name: engineering-linear-write
           secret: {secretName: mcp-gateway-engineering-linear-write, defaultMode: 0440}
+        # Existing observer server authentication tokens, never upstream API credentials.
+        - name: engineering-argo
+          secret: {secretName: mcp-gateway-engineering-argo, defaultMode: 0440}
         - name: tmp
           emptyDir: {sizeLimit: 64Mi}
