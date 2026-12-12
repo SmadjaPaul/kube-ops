@@ -1,8 +1,9 @@
 """Offline staged values checks; no cluster, network or credentials."""
 from pathlib import Path
 import tempfile
+from unittest import mock
 import sys
-import subprocess
+import runpy
 import os
 import json
 import pathlib
@@ -80,8 +81,15 @@ class ConfigGuardTest(unittest.TestCase):
         self.config = self.home / "config.yaml"
 
     def run_guard(self, *args):
-        env = dict(os.environ, CONFIG_GUARD_HOME=str(self.home))
-        return subprocess.run([sys.executable, "-c", self.script, *args], env=env, capture_output=True).returncode
+        path = self.home / "guard.py"
+        path.write_text(self.script, encoding="utf-8")
+        with mock.patch.object(sys, "argv", [str(path), *args]), \
+                mock.patch.dict(os.environ, {"CONFIG_GUARD_HOME": str(self.home)}):
+            try:
+                runpy.run_path(str(path), run_name="__main__")
+            except SystemExit as stop:
+                return 0 if stop.code in (0, None) else 1
+        return 0
 
     def backup(self, name, text):
         (self.home / "backups" / "config" / ("config.yaml.good." + name)).write_text(text, encoding="utf-8")
@@ -94,17 +102,17 @@ class ConfigGuardTest(unittest.TestCase):
 
     def test_valid_empty_or_absent_file_is_left_alone(self):
         self.assertEqual(0, self.run_guard("restore"))
-        for text in ("", "model:\nkanban: {}\n"):
+        for text in ("", "model:\nkanban: {}\n", "model: engineering/default\nmcp_servers: {}\n"):
             self.config.write_text(text, encoding="utf-8")
             self.assertEqual(0, self.run_guard("restore"), text)
             self.assertEqual(text, self.config.read_text(encoding="utf-8"))
 
     def test_restores_newest_valid_backup_and_keeps_the_broken_file(self):
-        self.backup("20260101-000000", "kanban: {a: 1}\n")
+        self.backup("20260101-000000", "model: {default: engineering/default}\nmcp_servers: {engineering: {enabled: true}}\n")
         self.backup("20260102-000000", "- invalide\n")
         self.config.write_text(self.BROKEN, encoding="utf-8")
         self.assertEqual(0, self.run_guard("restore"))
-        self.assertEqual("kanban: {a: 1}\n", self.config.read_text(encoding="utf-8"))
+        self.assertEqual("model: {default: engineering/default}\nmcp_servers: {engineering: {enabled: true}}\n", self.config.read_text(encoding="utf-8"))
         kept = list(self.home.glob("config.yaml.invalid-*"))
         self.assertEqual([self.BROKEN], [p.read_text(encoding="utf-8") for p in kept])
         self.assertFalse((self.home / "config.yaml.tmp").exists())
