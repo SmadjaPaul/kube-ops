@@ -10,7 +10,7 @@
   "tests": {"enabled": false},
   "command": ["/bin/sh","-c"],
   "args": [
-    "set -eu\n/opt/hermes/docker/entrypoint-dispatch.sh gateway run &\nchild=$!\ntrap 'kill -TERM \"$child\" 2>/dev/null || true' TERM INT\nwait \"$child\""
+    "set -eu\n/opt/hermes/.venv/bin/python -c \"$CONFIG_CHECK\" restore || echo 'garde config.yaml indisponible'\n/opt/hermes/docker/entrypoint-dispatch.sh gateway run &\nchild=$!\ntrap 'kill -TERM \"$child\" 2>/dev/null || true' TERM INT\nwait \"$child\""
   ],
   "bootstrap": {"enabled":false,"overwrite":false},
   "config": {},
@@ -22,6 +22,7 @@
     "ports": [{"name":"webapp","port":9119,"targetPort":9119,"protocol":"TCP"}]
   },
   "probes": {
+    "liveness": {"exec": {"command": ["/bin/sh", "-c", "/opt/hermes/.venv/bin/python -c \"$CONFIG_CHECK\""]}, "initialDelaySeconds": 60, "periodSeconds": 60, "timeoutSeconds": 10, "failureThreshold": 3},
     "readiness": {
       "httpGet": {"path":"/api/status","port":"webapp","scheme":"HTTP"},
       "periodSeconds": 10,
@@ -62,7 +63,8 @@
   "extraEnvFrom": [{"secretRef":{"name":"hermes-engineering-runtime"}}],
   "extraEnv": [
     {"name":"HOME","value":"/opt/data/hermes-home/home"},
-    {"name":"HERMES_MANAGED_DIR","value":"/etc/hermes"}
+    {"name":"HERMES_MANAGED_DIR","value":"/etc/hermes"},
+    {"name": "CONFIG_CHECK", "value": "import glob,os,shutil,sys\nfrom ruamel.yaml import YAML\nh='/opt/data/hermes-home'\ndef ok(p):\n  try:\n    with open(p) as f: YAML(typ='safe').load(f)\n    return True\n  except Exception: return False\nc=h+'/config.yaml'\nif not os.path.exists(c) or ok(c): sys.exit(0)\ngood=[p for p in sorted(glob.glob(h+'/backups/config/config.yaml.good.*'),reverse=True) if ok(p)]\nif not good: sys.exit(0)\nif 'restore' not in sys.argv: sys.exit(1)\nshutil.copy(c,c+'.invalid'); shutil.copyfile(good[0],c)\nprint('config.yaml invalide: sauvegarde restauree '+os.path.basename(good[0]))\n"}
   ],
   "extraVolumes": [{"name":"hermes-managed-config","configMap":{"name":"hermes-managed-config","defaultMode":292}}],
   "extraResources": [
@@ -87,7 +89,7 @@
       "kind": "ConfigMap",
       "metadata": {"name":"hermes-managed-config","labels":{"app.kubernetes.io/part-of":"engineering-platform"}},
       "data": {
-        "config.yaml": "model:\n  default: engineering/default\n  context_length: 1000000\n  provider: custom\n  base_url: http://agentgateway.agentgateway.svc.cluster.local:4000/v1\n  key_env: OPENAI_API_KEY\n  api_mode: chat_completions\nfallback_providers: []\nagent:\n  max_turns: 30\n  disabled_toolsets:\n  - terminal\n  - code_execution\n  - browser\nterminal:\n  backend: local\n  home_mode: profile\nsecurity:\n  redact_secrets: true\n  tirith_enabled: true\n  tirith_fail_open: false\ndashboard:\n  oauth:\n    provider: self-hosted\n    self_hosted:\n      issuer: https://auth.smadja.dev/application/o/hermes-engineering/\n      client_id: hermes-engineering\n      scopes: openid profile email\n  public_url: https://hermes-engineering.smadja.dev\n  trusted_proxies:\n  - 10.244.0.34/32\nwebapp:\n  enabled: true\n  host: 0.0.0.0\n  port: 9119\n  public_url: https://hermes-engineering.smadja.dev\n\n\nmcp_servers:\n  engineering:\n    url: https://mcp.smadja.dev/engineering/mcp\n    auth: oauth\n    oauth:\n      client_id: mcp-engineering\n      redirect_port: 8458\n    timeout: 60\n    connect_timeout: 30\n"
+        "config.yaml": "model:\n  default: engineering/default\n  context_length: 1000000\n  provider: custom\n  base_url: http://agentgateway.agentgateway.svc.cluster.local:4000/v1\n  key_env: OPENAI_API_KEY\n  api_mode: chat_completions\nfallback_providers: []\nagent:\n  max_turns: 30\n  disabled_toolsets:\n  - terminal\n  - code_execution\n  - browser\nterminal:\n  backend: local\n  home_mode: profile\nsecurity:\n  redact_secrets: true\n  tirith_enabled: true\n  tirith_fail_open: false\ndashboard:\n  oauth:\n    provider: self-hosted\n    self_hosted:\n      issuer: https://auth.smadja.dev/application/o/hermes-engineering/\n      client_id: hermes-engineering\n      scopes: openid profile email\n  public_url: https://hermes-engineering.smadja.dev\n  trusted_proxies:\n  - 10.244.0.34/32\nwebapp:\n  enabled: true\n  host: 0.0.0.0\n  port: 9119\n  public_url: https://hermes-engineering.smadja.dev\n\n\nmcp_servers:\n  engineering:\n    enabled: true\n    url: https://mcp.smadja.dev/engineering/mcp\n    auth: oauth\n    oauth:\n      client_id: mcp-engineering\n      redirect_port: 8458\n    timeout: 60\n    connect_timeout: 30\n"
       }
     },
     {
