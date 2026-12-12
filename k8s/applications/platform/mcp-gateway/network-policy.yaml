@@ -72,3 +72,10 @@ spec:
         - matchName: api.githubcopilot.com
       toPorts:
         - ports: [{port: "443", protocol: TCP}]
+    # Engineering Optio MCP, internal API only; authorization stays in the gateway and Optio.
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: optio
+            app: optio-api
+      toPorts:
+        - ports: [{port: "4000", protocol: TCP}]

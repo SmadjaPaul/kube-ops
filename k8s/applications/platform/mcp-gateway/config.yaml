@@ -372,6 +372,8 @@ binds:
                       mcp.tool.target == "argo" && mcp.tool.name in ["list_applications", "get_application"]
                   - allow: >-
                       mcp.tool.target == "github" && mcp.tool.name in ["get_file_contents", "list_branches", "list_commits", "list_pull_requests", "pull_request_read", "list_issues", "issue_read", "search_repositories"]
+                  - allow: >-
+                      mcp.tool.target == "optio" && mcp.tool.name in ["optio_list_work", "optio_get_work", "optio_list_runs"]
               # The first handoff only creates a ticket. The existing triage owns claims,
               # labels, assignment and workflow state; no update-by-id is permitted here.
               mcpGuardrails:
@@ -452,5 +454,15 @@ binds:
                         backendAuth:
                           key:
                             value: {file: /secrets/engineering-github/token}
+                          http:
+                            requestTimeout: 30s
+                    # Observe the existing dispatcher; no direct launch or administration tools.
+                    - name: optio
+                      mcp:
+                        host: http://optio-api.optio.svc.cluster.local:4000/api/mcp
+                      policies:
+                        backendAuth:
+                          key:
+                            value: {file: /secrets/engineering-optio/token}
                         http:
                           requestTimeout: 30s

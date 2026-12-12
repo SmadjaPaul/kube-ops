@@ -185,7 +185,8 @@ for route in routes:
     expected_tools = ({"linear": {"list_issues", "get_issue", "list_projects", "get_project"},
                        "linearwrite": {"save_issue", "save_comment"},
                        "argo": {"list_applications", "get_application"},
-                       "github": {"get_file_contents", "list_branches", "list_commits", "list_pull_requests", "pull_request_read", "list_issues", "issue_read", "search_repositories"}}
+                       "github": {"get_file_contents", "list_branches", "list_commits", "list_pull_requests", "pull_request_read", "list_issues", "issue_read", "search_repositories"},
+                       "optio": {"optio_list_work", "optio_get_work", "optio_list_runs"}}
                       if name == "engineering" else {t: READ[t] | WRITE[t] for t in READ})
     if allowed != expected_tools:
         errors.append(f"{name}: liste d'outils differente de la liste revue")
@@ -234,9 +235,10 @@ for route in routes:
         expected_targets = {"linear": ("https://mcp.linear.app/mcp/readonly", "/secrets/engineering-linear/api-key"),
                             "linearwrite": ("https://mcp.linear.app/mcp", "/secrets/engineering-linear-write/api-key"),
                             "argo": ("http://argocd-mcp.agent-observers.svc.cluster.local:3000/mcp", "/secrets/engineering-argo/token"),
-                            "github": ("https://api.githubcopilot.com/mcp/", "/secrets/engineering-github/token")}
+                            "github": ("https://api.githubcopilot.com/mcp/", "/secrets/engineering-github/token"),
+                            "optio": ("http://optio-api.optio.svc.cluster.local:4000/api/mcp", "/secrets/engineering-optio/token")}
         if len(targets) != len(expected_targets) or {t["name"] for t in targets} != set(expected_targets):
-            errors.append("engineering: seuls Linear et observateurs lecture admis")
+            errors.append("engineering: seuls Linear et observateurs lecture (Argo, GitHub, Optio) admis")
         for t in targets:
             expected = expected_targets.get(t["name"])
             value = t.get("policies", {}).get("backendAuth", {}).get("key", {}).get("value")
@@ -340,6 +342,22 @@ if {"name": "engineering-github", "secret": {"secretName": "mcp-gateway-engineer
     errors.append("engineering: volume du token GitHub absent")
 if {"name": "engineering-github", "mountPath": "/secrets/engineering-github", "readOnly": True} not in deployment["containers"][0]["volumeMounts"]:
     errors.append("engineering: montage token GitHub non read-only")
+
+# Optio is observed through its native MCP, never a generic API or write tool.
+optio_secrets = [d for d in load(f"{app}/external-secrets.yaml") if d["metadata"]["name"] == "mcp-gateway-engineering-optio"]
+if len(optio_secrets) != 1 or optio_secrets[0]["spec"]["data"] != [
+        {"secretKey": "token", "remoteRef": {"key": "APP_MCP_GATEWAY_ENGINEERING_OPTIO_READ_TOKEN"}}] or optio_secrets[0]["metadata"]["annotations"].get("argocd.argoproj.io/sync-wave") != "-1":
+    errors.append("engineering: identite Optio dediee requise avant rollout")
+if {"name": "engineering-optio", "secret": {"secretName": "mcp-gateway-engineering-optio", "defaultMode": 288}} not in deployment["volumes"]:
+    errors.append("engineering: volume du token Optio absent")
+if {"name": "engineering-optio", "mountPath": "/secrets/engineering-optio", "readOnly": True} not in deployment["containers"][0]["volumeMounts"]:
+    errors.append("engineering: token Optio non read-only")
+gateway_egress = load(f"{app}/network-policy.yaml")[0]["spec"]["egress"]
+optio_ingress = next(d["spec"]["ingress"] for d in load("k8s/applications/platform/optio/networkpolicy.yaml") if d["metadata"]["name"] == "optio-api")
+if {"toEndpoints": [{"matchLabels": {"k8s:io.kubernetes.pod.namespace": "optio", "app": "optio-api"}}], "toPorts": [{"ports": [{"port": "4000", "protocol": "TCP"}]}]} not in gateway_egress:
+    errors.append("engineering: egress Optio exact absent")
+if {"fromEndpoints": [{"matchLabels": {"k8s:io.kubernetes.pod.namespace": "mcp-gateway", "app": "mcp-gateway"}}], "toPorts": [{"ports": [{"port": "4000", "protocol": "TCP"}]}]} not in optio_ingress:
+    errors.append("engineering: ingress Optio exact absent")
 
 http_route = load(f"{app}/http-route.yaml")
 parents = [(p.get("name"), p.get("namespace")) for d in http_route for p in d["spec"]["parentRefs"]]
