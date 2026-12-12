@@ -50,7 +50,7 @@ class EngineeringValuesTest(unittest.TestCase):
             self.assertFalse({"toEntities", "toCIDR", "toCIDRSet"} & rule.keys())
             for endpoint in rule.get("toEndpoints", []):
                 self.assertIn(endpoint["matchLabels"]["k8s:io.kubernetes.pod.namespace"],
-                              {"auth", "agentgateway", "kube-system"})
+                              {"auth", "agentgateway", "kube-system", "mcp-gateway"})
         names = {entry["matchName"] for rule in net["egress"]
                  for entry in rule.get("toFQDNs", [])}
         self.assertEqual(names, {"auth.smadja.dev", "mcp.smadja.dev"})
