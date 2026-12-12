@@ -56,7 +56,7 @@ spec:
             app.kubernetes.io/name: paperless-mcp
       toPorts:
         - ports: [{port: "3000", protocol: TCP}]
-    # Engineering: official Linear MCP endpoint, TLS only.
+    # Engineering: official Linear MCP endpoint only (single FQDN, TLS 443, no wildcard); the route allowlists four read tools.
     - toFQDNs:
         - matchName: mcp.linear.app
       toPorts:
