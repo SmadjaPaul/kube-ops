@@ -87,7 +87,10 @@ entries:
   - model: authentik_policies.policybinding
     identifiers: {target: !KeyOf mcp_paul_hermes_application, group: !KeyOf mcp_owner_paul}
     attrs: {order: 10}
-  # Empty dedicated group until the owner explicitly assigns Paul alone.
+  # Empty dedicated group until the owner explicitly assigns Paul alone (membership is runtime
+  # state in Authentik, never in Git). Closed by default is intended: the policy binding on the
+  # mcp-engineering application below is the access control, so Authentik issues no token with
+  # audience mcp-engineering to anyone outside this group.
   - id: mcp_owner_engineering
     model: authentik_core.group
     identifiers: {name: hermes-engineering-owner}

@@ -340,7 +340,9 @@ binds:
               requestHeaderModifier: *headers
               timeout: *timeouts
             backends: *paul_backends
-          # Engineering is a separate audience, owner group and upstream credential.
+          # Engineering is a separate audience, owner group and upstream credential. The owner group is
+          # enforced by Authentik at token issuance (application policy binding); this gateway then
+          # requires exp, sub, aud=mcp-engineering and iss on every call (strict mode).
           # First slice: provider read-only endpoint AND an explicit tool allowlist. offline_access is kept on purpose (refresh for a permanent agent, same contract as mcp-paul-hermes); it grants no write: the Linear key is read-scoped.
           - name: engineering
             matches:
