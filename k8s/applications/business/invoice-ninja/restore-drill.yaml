@@ -130,7 +130,7 @@ spec:
                     matchLabels: { app.kubernetes.io/name: invoice-ninja }
           initContainers:
             - name: restore
-              image: mysql:9.7.4@sha256:1f2ca53a9e94ff9f1f313099fa7dc7fb2f72e180ca5b2ef83574031e451bbbf1
+              image: mysql:9.7.4@sha256:b0007ee20ed1ad58819dda860ec0c5959bb649f2bcfaf5f772ba568a7b950afb
               command: [/bin/sh, /scripts/restore.sh]
               securityContext: &sc
                 runAsNonRoot: true
@@ -149,14 +149,14 @@ spec:
                 - { name: scripts, mountPath: /scripts, readOnly: true }
                 - { name: tmp, mountPath: /tmp }
             - name: reopen
-              image: mysql:9.7.4@sha256:1f2ca53a9e94ff9f1f313099fa7dc7fb2f72e180ca5b2ef83574031e451bbbf1
+              image: mysql:9.7.4@sha256:b0007ee20ed1ad58819dda860ec0c5959bb649f2bcfaf5f772ba568a7b950afb
               command: [/bin/sh, /scripts/reopen.sh]
               securityContext: *sc
               resources: *res
               volumeMounts: *vm
           containers:
             - name: report
-              image: mysql:9.7.4@sha256:1f2ca53a9e94ff9f1f313099fa7dc7fb2f72e180ca5b2ef83574031e451bbbf1
+              image: mysql:9.7.4@sha256:b0007ee20ed1ad58819dda860ec0c5959bb649f2bcfaf5f772ba568a7b950afb
               command: [/bin/sh, /scripts/report.sh]
               env:
                 - name: MYSQL_PWD
