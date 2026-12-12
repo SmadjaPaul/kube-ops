@@ -27,7 +27,7 @@
     "check:renovate-custom-manager": "node --test tests/renovate-custom-manager-test.mjs",
     "check:harness-test-registration": "bash tests/harness/harness-test-registration-test.sh",
     "check:bash-tests-ci-contract": "bash scripts/check-bash-tests-ci-contract.sh",
-    "check:silverbullet-search-contract": "node --test tests/harness/silverbullet-search-contract-test.mjs"
+    "check:silverbullet-search-contract": "node scripts/check-silverbullet-search-contract.mjs"
   },
   "devDependencies": {
     "@commitlint/config-conventional": "21.3.0",

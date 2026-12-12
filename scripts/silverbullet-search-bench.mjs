@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // PLT-805: measure SilverBullet's own HTTP search endpoint on disposable synthetic data.
 import { spawn, execFileSync } from 'node:child_process';
-import { mkdtemp, rm, cp } from 'node:fs/promises';
+import { mkdtemp, rm, cp, readdir, readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -45,6 +45,28 @@ async function corpusHash(base, cookie, size) {
       hash.update(text);
       hash.update('\0');
     }
+  }
+  return hash.digest('hex');
+}
+
+async function persistedHash(root) {
+  const files = [];
+  async function visit(directory, prefix = '') {
+    for (const entry of (await readdir(directory, { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name))) {
+      const absolute = path.join(directory, entry.name);
+      const relative = path.join(prefix, entry.name);
+      if (entry.isDirectory()) await visit(absolute, relative);
+      else if (entry.isFile()) files.push({ absolute, relative });
+      else fail(`unsupported persisted entry: ${relative}`);
+    }
+  }
+  await visit(root);
+  const hash = createHash('sha256');
+  for (const { absolute, relative } of files) {
+    hash.update(relative.split(path.sep).join('/'));
+    hash.update('\0');
+    hash.update(await readFile(absolute));
+    hash.update('\0');
   }
   return hash.digest('hex');
 }
@@ -142,8 +164,13 @@ async function main() {
     const originalServerHash = await corpusHash(base, cookie, 1000);
     await stopServer(server);
     server = undefined;
+    const originalPersistedHash = await persistedHash(data);
     const copiedData = path.join(work, 'restored-data');
     await cp(data, copiedData, { recursive: true, errorOnExist: true });
+    const copiedPersistedHash = await persistedHash(copiedData);
+    if (copiedPersistedHash !== originalPersistedHash) {
+      fail(`persisted file hash differs: original=${originalPersistedHash} copied=${copiedPersistedHash}`);
+    }
     const restoredPort = await freePort();
     server = spawn(binary, [copiedData], {
       env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: work, TMPDIR: work,
@@ -177,7 +204,8 @@ async function main() {
         restoredScore.precision !== 1 || restoredScore.recall !== 1) {
       fail(`restored search returned unexpected total/relevance: total=${restoredSearch.total}, score=${JSON.stringify(restoredScore)}`);
     }
-    process.stdout.write(JSON.stringify({ restore: 'PASS', fixture_pages: 1000, sha256: copiedServerHash }) + '\n');
+    process.stdout.write(JSON.stringify({ restore: 'PASS', fixture_pages: 1000,
+      persisted_file_sha256: copiedPersistedHash, served_content_sha256: copiedServerHash }) + '\n');
   } finally {
     if (server && server.exitCode === null) {
       server.kill('SIGTERM');
