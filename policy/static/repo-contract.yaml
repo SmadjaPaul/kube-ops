@@ -56,7 +56,7 @@ kind: ValidatingPolicy
 metadata:
   name: repo-contract-externalsecret-contract
   annotations:
-    description: "ExternalSecret external-secrets.io/v1 dans une des trois formes : (A) doppler-cluster, (B) k8s-auth ou k8s-databases, tous deux ClusterSecretStore avec refreshInterval 1h, (C) source generee (generatorRef, CreatedOnce, Orphan)."
+    description: "ExternalSecret external-secrets.io/v1 dans une des trois formes : (A) doppler-cluster, (B) k8s-auth ou k8s-databases, tous deux ClusterSecretStore avec refreshInterval 1h, (C) source generee (generatorRef, CreatedOnce, Orphan), (D) token GitHub Engineering rotatif strictement borne."
 spec:
   validationActions: [Audit]
   failurePolicy: Ignore
@@ -79,13 +79,29 @@ spec:
     - name: generatedForm
       expression: >-
         !has(object.spec.secretStoreRef) && !has(object.spec.data) && has(object.spec.dataFrom) && size(object.spec.dataFrom) > 0 && object.spec.dataFrom.all(d, has(d.sourceRef) && has(d.sourceRef.generatorRef)) && has(object.spec.refreshPolicy) && object.spec.refreshPolicy == 'CreatedOnce' && has(object.spec.target) && has(object.spec.target.creationPolicy) && object.spec.target.creationPolicy == 'Orphan'
+    # Forme D : unique jeton d'installation GitHub court, jamais un secret genere permanent.
+    - name: engineeringGithubTokenForm
+      expression: >-
+        has(object.metadata.namespace) && object.metadata.namespace == 'mcp-gateway' &&
+        object.metadata.name == 'mcp-gateway-engineering-github-token' &&
+        !has(object.spec.secretStoreRef) && !has(object.spec.data) &&
+        has(object.spec.refreshPolicy) && object.spec.refreshPolicy == 'Periodic' &&
+        has(object.spec.refreshInterval) && object.spec.refreshInterval == '20m' &&
+        has(object.spec.target) && object.spec.target.name == object.metadata.name &&
+        object.spec.target.creationPolicy == 'Owner' &&
+        has(object.spec.dataFrom) && size(object.spec.dataFrom) == 1 &&
+        object.spec.dataFrom.all(d, has(d.sourceRef) && !has(d.sourceRef.storeRef) &&
+          !has(d.extract) && !has(d.find) && !has(d.rewrite) && has(d.sourceRef.generatorRef) &&
+          d.sourceRef.generatorRef.apiVersion == 'generators.external-secrets.io/v1alpha1' &&
+          d.sourceRef.generatorRef.kind == 'GithubAccessToken' &&
+          d.sourceRef.generatorRef.name == 'engineering-github-read')
   validations:
     - expression: >-
         object.apiVersion == 'external-secrets.io/v1'
       message: "Un ExternalSecret doit etre en external-secrets.io/v1. (externalsecret-contract)"
     - expression: >-
-        variables.storeForm || variables.generatedForm
-      message: "Un ExternalSecret est (A) lu dans le ClusterSecretStore doppler-cluster, ou (B) lu dans le ClusterSecretStore k8s-auth ou k8s-databases (refreshInterval 1h pour A et B), ou (C) une source generee : pas de secretStoreRef ni de data, dataFrom[].sourceRef.generatorRef, refreshPolicy CreatedOnce, target.creationPolicy Orphan. (externalsecret-contract)"
+        variables.storeForm || variables.generatedForm || variables.engineeringGithubTokenForm
+      message: "Un ExternalSecret est (A) lu dans le ClusterSecretStore doppler-cluster, ou (B) lu dans le ClusterSecretStore k8s-auth ou k8s-databases (refreshInterval 1h pour A et B), ou (C) une source generee : pas de secretStoreRef ni de data, dataFrom[].sourceRef.generatorRef, refreshPolicy CreatedOnce, target.creationPolicy Orphan ; ou (D) jeton GitHub Engineering strictement borne. (externalsecret-contract)"
 ---
 apiVersion: policies.kyverno.io/v1
 kind: ValidatingPolicy

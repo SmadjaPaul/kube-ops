@@ -2,10 +2,22 @@
   "schema": 1,
   "immediate": ["security_violation", "quota_unrecognized", "quality_regression"],
   "functional": ["no_pr", "functional_failure"],
-  "neutral": ["quota", "infra", "cancelled"],
+  "neutral": ["quota", "infra", "cancelled", "admission_rejected"],
   "success": ["success"],
   "success_sources": ["pi-merge", "owner-merge", "optio-merged"],
   "consecutive_failures": 2,
   "window": { "size": 10, "max_failures": 5 },
-  "lift_by": ["SmadjaPaul"]
+  "lift_by": ["SmadjaPaul"],
+  "admission_rejections": [
+    {
+      "repo": "agent-harness",
+      "task_id": "6f3d9628-700c-480e-9689-a9be0b3f82cf",
+      "created_at": "2026-12-01T23:22:04Z"
+    },
+    {
+      "repo": "agent-harness",
+      "task_id": "ebb3d47b-8473-48f3-9a17-64d52bcf22d9",
+      "created_at": "2026-12-01T23:24:04Z"
+    }
+  ]
 }

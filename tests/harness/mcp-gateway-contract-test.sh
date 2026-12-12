@@ -184,6 +184,8 @@ for route in routes:
         allowed.setdefault(match[1], set()).update(re.findall(r'"([A-Za-z0-9_]+)"', match[2]))
     expected_tools = ({"linear": {"list_issues", "get_issue", "list_projects", "get_project"},
                        "linearwrite": {"save_issue"},
+                       "argo": {"list_applications", "get_application"},
+                       "github": {"get_file_contents", "list_branches", "list_commits", "list_pull_requests", "pull_request_read", "list_issues", "issue_read", "search_repositories"},
                        "optio": {"optio_list_work", "optio_get_work", "optio_list_runs"}}
                       if name == "engineering" else {t: READ[t] | WRITE[t] for t in READ})
     if allowed != expected_tools:
@@ -219,9 +221,11 @@ for route in routes:
     if name == "engineering":
         expected_targets = {"linear": ("https://mcp.linear.app/mcp/readonly", "/secrets/engineering-linear/api-key"),
                             "linearwrite": ("https://mcp.linear.app/mcp", "/secrets/engineering-linear-write/api-key"),
+                            "argo": ("http://argocd-mcp.agent-observers.svc.cluster.local:3000/mcp", "/secrets/engineering-argo/token"),
+                            "github": ("https://api.githubcopilot.com/mcp/", "/secrets/engineering-github/token"),
                             "optio": ("http://optio-api.optio.svc.cluster.local:4000/api/mcp", "/secrets/engineering-optio/token")}
         if len(targets) != len(expected_targets) or {t["name"] for t in targets} != set(expected_targets):
-            errors.append("engineering: seuls Linear lecture/creation et observation Optio admis")
+            errors.append("engineering: seuls Linear et observateurs lecture (Argo, GitHub, Optio) admis")
         for t in targets:
             expected = expected_targets.get(t["name"])
             value = t.get("policies", {}).get("backendAuth", {}).get("key", {}).get("value")
@@ -281,6 +285,50 @@ if {"name": "engineering-linear-write", "secret": {
 if {"name": "engineering-linear-write", "mountPath": "/secrets/engineering-linear-write",
         "readOnly": True} not in deployment["containers"][0]["volumeMounts"]:
     errors.append("engineering: montage du secret ecriture non read-only")
+
+# Observe existing servers; do not expose credentials to Hermes or allow logs/mutations.
+observer_docs = load(f"{app}/external-secrets.yaml")
+for target, key in (("argo", "ARGOCD_MCP_AUTH_TOKEN"),):
+    secret_name = f"mcp-gateway-engineering-{target}"
+    secrets = [d for d in observer_docs if d["metadata"]["name"] == secret_name]
+    if len(secrets) != 1 or secrets[0]["spec"]["data"] != [{"secretKey": "token", "remoteRef": {"key": key}}]:
+        errors.append(f"engineering: credential inbound {target} incorrect")
+    if {"name": f"engineering-{target}", "secret": {"secretName": secret_name, "defaultMode": 288}} not in deployment["volumes"]:
+        errors.append(f"engineering: volume {target} absent")
+    if {"name": f"engineering-{target}", "mountPath": f"/secrets/engineering-{target}", "readOnly": True} not in deployment["containers"][0]["volumeMounts"]:
+        errors.append(f"engineering: montage {target} incorrect")
+# Le jeton présenté par la gateway doit être celui que le serveur Argo MCP exige (MCP_AUTH_TOKEN).
+argo_secret = load("k8s/infrastructure/controllers/argocd-mcp/externalsecret.yaml")[0]["spec"]["data"]
+if not any(d["secretKey"] == "MCP_AUTH_TOKEN" and d["remoteRef"]["key"] == "ARGOCD_MCP_AUTH_TOKEN" for d in argo_secret):
+    errors.append("engineering: jeton gateway et jeton serveur Argo differents")
+argo = load("k8s/infrastructure/controllers/argocd-mcp/deployment.yaml")[0]
+if not any(e.get("name") == "MCP_READ_ONLY" and str(e.get("value")).lower() == "true" for e in argo["spec"]["template"]["spec"]["containers"][0]["env"]):
+    errors.append("engineering: Argo MCP read-only requis")
+
+# GitHub App scope and rotation: never mount its private key.
+docs = load(f"{app}/external-secrets.yaml")
+generators = [d for d in docs if d["kind"] == "GithubAccessToken"]
+if len(generators) != 1:
+    errors.append("engineering: unique generateur GitHub requis")
+else:
+    spec = generators[0]["spec"]
+    if (str(spec.get("appID")), str(spec.get("installID"))) != ("5313574", "171311133"):
+        errors.append("engineering: App GitHub differente de l identite recyclee")
+    if spec["permissions"] != {"contents": "read", "pull_requests": "read", "issues": "read", "checks": "read", "actions": "read"}:
+        errors.append("engineering: permissions GitHub non read-only")
+    if set(spec["repositories"]) != {"kube-ops", "agent-harness", "homelab-infra", "Atlas", "website", "ha-config", "mes-mots", "Orilue"}:
+        errors.append("engineering: perimetre GitHub different")
+    if spec["auth"]["privateKey"]["secretRef"] != {"name": "mcp-gateway-engineering-github-app", "key": "private-key"}:
+        errors.append("engineering: reference App incorrecte")
+tokens = [d for d in docs if d["metadata"]["name"] == "mcp-gateway-engineering-github-token"]
+if len(tokens) != 1 or tokens[0]["spec"]["refreshInterval"] != "20m" or tokens[0]["metadata"]["annotations"].get("argocd.argoproj.io/sync-wave") != "-1":
+    errors.append("engineering: token GitHub non renouvelable ou ordre de sync incorrect")
+if any(v.get("secret", {}).get("secretName") == "mcp-gateway-engineering-github-app" for v in deployment["volumes"]):
+    errors.append("engineering: cle privee App montee")
+if {"name": "engineering-github", "secret": {"secretName": "mcp-gateway-engineering-github-token", "defaultMode": 288}} not in deployment["volumes"]:
+    errors.append("engineering: volume du token GitHub absent")
+if {"name": "engineering-github", "mountPath": "/secrets/engineering-github", "readOnly": True} not in deployment["containers"][0]["volumeMounts"]:
+    errors.append("engineering: montage token GitHub non read-only")
 
 # Optio is observed through its native MCP, never a generic API or write tool.
 optio_secrets = [d for d in load(f"{app}/external-secrets.yaml") if d["metadata"]["name"] == "mcp-gateway-engineering-optio"]
