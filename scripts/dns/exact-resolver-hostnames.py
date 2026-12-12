@@ -54,10 +54,11 @@ class CandidateDumper(yaml.SafeDumper):
     pass
 
 
-CandidateDumper.add_representer(
-    LiteralString,
-    lambda dumper, value: dumper.represent_scalar("tag:yaml.org,2002:str", value, style="|"),
-)
+def represent_literal_string(dumper: CandidateDumper, value: LiteralString) -> Any:
+    return dumper.represent_scalar("tag:yaml.org,2002:str", value, style="|")
+
+
+CandidateDumper.add_representer(LiteralString, represent_literal_string)
 
 
 def yaml_documents(path: Path) -> Iterable[Any]:
