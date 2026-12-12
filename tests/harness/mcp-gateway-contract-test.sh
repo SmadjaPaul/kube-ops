@@ -293,6 +293,10 @@ for target, key in (("argo", "ARGOCD_MCP_AUTH_TOKEN"),):
         errors.append(f"engineering: volume {target} absent")
     if {"name": f"engineering-{target}", "mountPath": f"/secrets/engineering-{target}", "readOnly": True} not in deployment["containers"][0]["volumeMounts"]:
         errors.append(f"engineering: montage {target} incorrect")
+# Le jeton présenté par la gateway doit être celui que le serveur Argo MCP exige (MCP_AUTH_TOKEN).
+argo_secret = load("k8s/infrastructure/controllers/argocd-mcp/externalsecret.yaml")[0]["spec"]["data"]
+if not any(d["secretKey"] == "MCP_AUTH_TOKEN" and d["remoteRef"]["key"] == "ARGOCD_MCP_AUTH_TOKEN" for d in argo_secret):
+    errors.append("engineering: jeton gateway et jeton serveur Argo differents")
 argo = load("k8s/infrastructure/controllers/argocd-mcp/deployment.yaml")[0]
 if not any(e.get("name") == "MCP_READ_ONLY" and str(e.get("value")).lower() == "true" for e in argo["spec"]["template"]["spec"]["containers"][0]["env"]):
     errors.append("engineering: Argo MCP read-only requis")
