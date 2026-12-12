@@ -168,7 +168,12 @@ for route in routes:
             or auth.get("issuer") != f"https://auth.smadja.dev/application/o/mcp-{name}/":
         errors.append(f"{name}: audience, client ou issuer ne designent pas le profil")
     audiences += aud
-    rules = (pol.get("mcpAuthorization") or {}).get("rules") or []
+    claims = (auth.get("jwtValidationOptions") or {}).get("requiredClaims") or []
+    if name == "engineering" and not {"exp", "sub", "aud", "iss"} <= set(claims):
+        errors.append("engineering: claims exp, sub, aud et iss exiges sur chaque appel")
+    if name == "engineering" and (auth.get("resourceMetadata") or {}).get("bearerMethodsSupported") != ["header"]:
+        errors.append("engineering: jeton porteur en en-tete seulement")
+    rules =(pol.get("mcpAuthorization") or {}).get("rules") or []
     allowed = {}
     for rule in rules:
         match = RULE.match(" ".join(rule.get("allow", "").split()))
