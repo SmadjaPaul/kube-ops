@@ -551,6 +551,15 @@ prouvée, avec le commentaire « Reste : preuve RUNTIME ». Le dispatch ne le pr
 * Pas de boucle : le triage ne remet pas en Todo un ticket dont une tâche de vérification est active ou terminée
   depuis moins de 24 h. Une requête `OptioVerify` en erreur est comptée dans `errors`, le reste du passage continue.
 
+## Tranche suivante (PLT-642)
+
+Une nouvelle tâche `[PLT-n] titre (tranche N)` est admise quand tout est vrai : ticket `wip:optio` à faire
+(`unstarted`), sans assigné ni autre `wip:*` ; toutes les PR du ticket (tâches et pièces jointes Linear) lues mergées
+sur GitHub, avec « Part of <ticket> » et une ligne « Reste : », sans `Fixes` ; toutes ses tâches terminales, sans reprise
+en attente. Plafonds : 6 tâches par ticket, et moins de 2 tâches sans PR (hors quota). Lecture impossible (dépôt privé sans
+`TRIAGE_GITHUB_READ_TOKEN`), plus de 10 lectures de PR par passage : aucune tâche. Le triage retire `wip:optio` d'un
+ticket qui porte déjà « Reste : preuve RUNTIME » : s'il passe avant le dispatch, remettre le label.
+
 ## Sortie
 
 Deux lignes JSON, la dernière est le compte rendu :

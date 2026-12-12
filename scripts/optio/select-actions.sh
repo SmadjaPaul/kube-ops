@@ -60,7 +60,10 @@
 #     finies sans PR (needs_attention, ou failed d'un agent Pi, que le dispatch ne
 #     reprend pas lui-même), sans reprise en attente, reçoit une nouvelle tâche
 #     « [ID] titre (tentative N) ». Deux tentatives au plus hors échecs de quota
-#     (usage limit, 429), six au total ; au-delà le ticket est écarté.
+#     (usage limit, 429), six au total ; au-delà le ticket est écarté ;
+#   - PLT-642, tranche suivante : « nextTranche » (URL des PR mergées et partielles, posé
+#     par le dispatch) rouvre un ticket dont toutes les tâches sont terminales, sous les mêmes
+#     plafonds (les tâches sans PR comptent) : « [ID] titre (tranche N) ».
 #
 # États de travail terminaux : completed (terminé), cancelled (annulé, graphie de
 # l'API Optio ; « canceled » toléré), failed (échoué). Ne prennent pas non plus de
@@ -344,6 +347,7 @@ def norm_issue:
     url: ((.url // "") | tostring),
     labels: (.labels | norm_labels),
     assigned: has_assignee,
+    nextTranche: (.nextTranche // []),
     blockers: blockers_of,
     unblocks: unblocks_count
   };
@@ -419,6 +423,12 @@ def quota_failure:
    | ((($own | length) > 0) and ($code | all) and ($own | all(dead_ticket_task))) as $reprise
    | ([$own[] | select(quota_failure | not)] | length) as $attempts
    | ([$own[] | .name]) as $dupes
+   # PLT-642 : le dispatch a prouvé les PR ; ici, les tâches. Toute tâche active bloque.
+   | (($i.nextTranche | length) > 0
+      and ($own | any(.hadPr or .prUrl != "" or .prNumber != null))
+      and ($own | all((.state | terminal_state) and (.retryPending | not)))) as $next
+   | ([$own[] | select((.name | startswith("[" + $i.identifier + "] vérification RUNTIME")) | not)
+       | select((.hadPr or .prUrl != "" or .prNumber != null or quota_failure) | not)] | length) as $no_pr
    | ([$i.blockers[] | select((.state | finished_state) | not) | .identifier] | sort) as $open
    | ($i.labels | map(lc)) as $labels_lc
    | ($i.labels | map(select((lc | startswith("attend:"))))) as $attend
@@ -449,11 +459,13 @@ def quota_failure:
       elif $reprise and ($attempts >= $max_attempts or ($own | length) >= $max_tasks) then
         {reason: ("tentatives épuisées : " + ($own | length | tostring) + " tâches finies sans PR")}
       elif $reprise then null
+      elif $next and $no_pr < $max_attempts and ($own | length) < $max_tasks then null
       elif ($dupes | length) > 0 then {reason: ("travail existant : " + $dupes[0])}
       else null end) as $skip
    | . + {repo: $repo, skip_reason: ($skip.reason // null), skip_rule: ($skip.rule // null),
           skip_motif: ($skip.motif // null),
-          attempt: (if $reprise then ($own | length) + 1 else 1 end)}
+          attempt: (if $reprise then ($own | length) + 1 else 1 end),
+          tranche: (if $next and $skip == null then ($own | length) + 1 else null end)}
   ] as $decided
 
 # --- étape 4 : places --------------------------------------------------------
@@ -522,13 +534,16 @@ def quota_failure:
     create_tasks: ([$tasks[]
                     | {identifier: .identifier,
                        name: ("[" + .identifier + "] " + .title
-                              + (if .attempt > 1 then " (tentative " + (.attempt | tostring) + ")" else "" end)),
+                              + (if .tranche != null then " (tranche " + (.tranche | tostring) + ")"
+                                 elif .attempt > 1 then " (tentative " + (.attempt | tostring) + ")" else "" end)),
                        title: .title,
                        repo: .repo,
                        url: .url,
                        priority: .priority,
                        createdAt: .createdAt,
-                       description: .description}]),
+                       description: (.description
+                         + (if .tranche != null then "\n\nTranche suivante : déjà mergé dans " + (.nextTranche | join(", "))
+                              + ". Livre seulement ce qui reste (ligne « Reste : » de ces PR)." else "" end))}]),
     create_reviews: ([$chosen[]
                       | select(.kind == "review")
                       | {prNumber: .prNumber, prUrl: .prUrl, name: .name}]),

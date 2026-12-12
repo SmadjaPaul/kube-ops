@@ -207,6 +207,7 @@ case "$body_content" in
   *OptioFollowUp*) response="linear-followup.json" ;;
   *OptioVerify*) response="linear-verify.json" ;;
   *OptioStale*) response="linear-stale.json" ;;
+  *OptioTranche*) response="linear-tranche.json" ;;
   *OptioCanceled*)
     response="linear-canceled.json"
     reads="$(cat "$dir/canceled.reads" 2>/dev/null || echo 0)"
@@ -4349,6 +4350,51 @@ expect_rc "$dir" 0 verify-claude
 jq -e '.verifications | length == 1 and (.[0].agentType // "claude-code") == "claude-code" and (.[0].role == null)' \
   <<<"$(actions_of "$dir")" >/dev/null || fail "reason=claude_verification_changed actions=$(actions_of "$dir")"
 cases=$((cases + 1))
+
+# --- PLT-642 : tranche suivante après une PR mergée « Part of » avec « Reste : » ---
+
+# tranche_case <nom> <corps de la PR> <mergée> [état Linear] [label] [PR jointe en plus]
+tranche_case() {
+  local dir
+  dir="$(new_case "$1")"
+  jq -n --arg label "${5:-wip:optio}" '{data: {issues: {nodes: [{id: "uuid-642", identifier: "PLT-642", title: "Suite",
+    description: "Dépôt: kube-ops", priority: 1, createdAt: "2026-01-01T00:00:00.000Z",
+    labels: {nodes: [{name: "wip:optio"}, {name: $label}]}}]}}}' >"$dir/linear.json"
+  jq -n --arg state "${4:-unstarted}" --arg extra "${6:-}" '{data: {issues: {nodes: [{id: "uuid-642",
+    state: {type: $state}, attachments: {nodes: (["440", $extra] | map(select(. != "")
+      | {url: ("https://github.com/SmadjaPaul/kube-ops/pull/" + .)}))}}]}}}' >"$dir/linear-tranche.json"
+  write_tasks "$dir" '[task("t1"; "[PLT-642] Suite"; "completed")
+    + {prNumber: 440, prUrl: "https://github.com/SmadjaPaul/kube-ops/pull/440"}]'
+  jq -n --arg body "$2" --argjson merged "$3" '{merged: $merged, body: $body}' >"$dir/pr-440.json"
+  add_route "$dir" "api.github.com/repos/smadjapaul/kube-ops/pulls/440" pr-440.json
+  printf '%s' "$dir"
+}
+
+partial=$'Part of PLT-642\n\n## Reste\n\n- Reste : la suite'
+dir="$(tranche_case tranche "$partial" true)"
+run_dispatch "$dir" --apply
+expect_rc "$dir" 0 tranche
+expect_posts "$dir" "/api/tasks" 1 tranche
+jq -e '.title == "[PLT-642] Suite (tranche 2)"' <<<"$(body_of "$dir" "/api/tasks")" >/dev/null ||
+  fail "reason=unexpected_tranche_title body=$(body_of "$dir" "/api/tasks")"
+cases=$((cases + 1))
+
+# Refus : « Fixes », pas de « Reste : », PR non mergée, ticket en cours, autre claim,
+# deuxième PR jointe illisible (échec fermé).
+while IFS='|' read -r name body merged state label extra; do
+  dir="$(tranche_case "$name" "$(printf '%b' "$body")" "$merged" "$state" "$label" "$extra")"
+  run_dispatch "$dir" --apply
+  expect_rc "$dir" 0 "$name"
+  expect_posts "$dir" "/api/tasks" 0 "$name"
+  cases=$((cases + 1))
+done <<'CASES'
+tranche-fixes|Fixes PLT-642\nPart of PLT-642\nReste : rien|true|unstarted|wip:optio|
+tranche-no-rest|Part of PLT-642|true|unstarted|wip:optio|
+tranche-unmerged|Part of PLT-642\nReste : la suite|false|unstarted|wip:optio|
+tranche-started|Part of PLT-642\nReste : la suite|true|started|wip:optio|
+tranche-claimed|Part of PLT-642\nReste : la suite|true|unstarted|wip:claude|
+tranche-other-pr|Part of PLT-642\nReste : la suite|true|unstarted|wip:optio|441
+CASES
 
 # --- 20. le script n'écrit pas dans le dépôt ----------------------------------
 

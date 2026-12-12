@@ -1,0 +1,38 @@
+{"slots": 10,
+"linear": {"data": {"issues": {"nodes": [
+{"identifier":"PRD-1","title":"T1","description":"Dépôt: website","priority":1,"createdAt":"2026-12-01T00:00:01.000Z","nextTranche":["https://github.com/SmadjaPaul/website/pull/1"]},
+{"identifier":"PRD-2","title":"T2","description":"Dépôt: website","priority":1,"createdAt":"2026-12-01T00:00:02.000Z","nextTranche":["https://github.com/SmadjaPaul/website/pull/2"]},
+{"identifier":"PRD-3","title":"T3","description":"Dépôt: website","priority":1,"createdAt":"2026-12-01T00:00:03.000Z","nextTranche":["https://github.com/SmadjaPaul/website/pull/3"]},
+{"identifier":"PRD-4","title":"T4","description":"Dépôt: website","priority":1,"createdAt":"2026-12-01T00:00:04.000Z","nextTranche":["https://github.com/SmadjaPaul/website/pull/4"]},
+{"identifier":"PRD-5","title":"T5","description":"Dépôt: website","priority":1,"createdAt":"2026-12-01T00:00:05.000Z","nextTranche":["https://github.com/SmadjaPaul/website/pull/5"]},
+{"identifier":"PRD-6","title":"T6","description":"Dépôt: website","priority":1,"createdAt":"2026-12-01T00:00:06.000Z"},
+{"identifier":"PRD-7","title":"T7","description":"Dépôt: website","priority":1,"createdAt":"2026-12-01T00:00:07.000Z","nextTranche":["https://github.com/SmadjaPaul/website/pull/7"],"assignee":{"name":"Paul"}}
+]}}},
+"work": {"works": [
+{"name":"[PRD-1] T1","state":"failed","repoUrl":"https://github.com/smadjapaul/website"},
+{"name":"[PRD-1] T1 (tentative 2)","state":"completed","repoUrl":"https://github.com/smadjapaul/website","prUrl":"https://github.com/SmadjaPaul/website/pull/1"},
+{"name":"[PRD-2] T2","state":"completed","repoUrl":"https://github.com/smadjapaul/website","prUrl":"https://github.com/SmadjaPaul/website/pull/2"},
+{"name":"[PRD-2] T2","state":"running","repoUrl":"https://github.com/smadjapaul/website"},
+{"name":"[PRD-3] T3","state":"pr_opened","repoUrl":"https://github.com/smadjapaul/website","prUrl":"https://github.com/SmadjaPaul/website/pull/3"},
+{"name":"[PRD-4] T4","state":"completed","repoUrl":"https://github.com/smadjapaul/website","prUrl":"https://github.com/SmadjaPaul/website/pull/4"},
+{"name":"[PRD-4] T4","state":"failed","repoUrl":"https://github.com/smadjapaul/website"},
+{"name":"[PRD-4] T4","state":"completed","repoUrl":"https://github.com/smadjapaul/website"},
+{"name":"[PRD-5] T5","state":"completed","repoUrl":"https://github.com/smadjapaul/website","prUrl":"https://github.com/SmadjaPaul/website/pull/5"},
+{"name":"[PRD-5] T5","state":"completed","repoUrl":"https://github.com/smadjapaul/website","prUrl":"https://github.com/SmadjaPaul/website/pull/5"},
+{"name":"[PRD-5] T5","state":"completed","repoUrl":"https://github.com/smadjapaul/website","prUrl":"https://github.com/SmadjaPaul/website/pull/5"},
+{"name":"[PRD-5] T5","state":"completed","repoUrl":"https://github.com/smadjapaul/website","prUrl":"https://github.com/SmadjaPaul/website/pull/5"},
+{"name":"[PRD-5] T5","state":"completed","repoUrl":"https://github.com/smadjapaul/website","prUrl":"https://github.com/SmadjaPaul/website/pull/5"},
+{"name":"[PRD-5] T5","state":"completed","repoUrl":"https://github.com/smadjapaul/website","prUrl":"https://github.com/SmadjaPaul/website/pull/5"},
+{"name":"[PRD-6] T6","state":"completed","repoUrl":"https://github.com/smadjapaul/website","prUrl":"https://github.com/SmadjaPaul/website/pull/6"},
+{"name":"[PRD-7] T7","state":"completed","repoUrl":"https://github.com/smadjapaul/website","prUrl":"https://github.com/SmadjaPaul/website/pull/7"}
+]},
+"expected": {"create_reviews": [], "create_fixes": [],
+"create_tasks": [{"identifier":"PRD-1","name":"[PRD-1] T1 (tranche 3)","title":"T1","repo":"website","url":"","priority":1,"createdAt":"2026-12-01T00:00:01.000Z","description":"Dépôt: website\n\nTranche suivante : déjà mergé dans https://github.com/SmadjaPaul/website/pull/1. Livre seulement ce qui reste (ligne « Reste : » de ces PR)."}],
+"skipped": [
+{"id":"PRD-2","reason":"travail existant : [PRD-2] T2"},
+{"id":"PRD-3","reason":"travail existant : [PRD-3] T3"},
+{"id":"PRD-4","reason":"travail existant : [PRD-4] T4"},
+{"id":"PRD-5","reason":"travail existant : [PRD-5] T5"},
+{"id":"PRD-6","reason":"travail existant : [PRD-6] T6"},
+{"id":"PRD-7","reason":"assigné"}
+]}}
