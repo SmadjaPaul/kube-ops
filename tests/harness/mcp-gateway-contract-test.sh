@@ -190,6 +190,7 @@ for route in routes:
     processors = (pol.get("mcpGuardrails") or {}).get("processors") or []
     engineering_guards = [
         "mcp.params.name.endsWith(\"save_issue\") && !(has(mcp.params.arguments) && has(mcp.params.arguments.team) && mcp.params.arguments.team in [\"Platform\", \"Products\", \"PLT\", \"PRD\"] && has(mcp.params.arguments.title) && has(mcp.params.arguments.description) && mcp.params.arguments.all(k, k in [\"team\", \"title\", \"description\", \"priority\"]))",
+        "mcp.params.name.endsWith(\"save_issue\") && has(mcp.params.arguments) && (has(mcp.params.arguments.id) || has(mcp.params.arguments.assignee) || has(mcp.params.arguments.delegate) || has(mcp.params.arguments.state) || has(mcp.params.arguments.labels) || has(mcp.params.arguments.project) || has(mcp.params.arguments.parentId) || has(mcp.params.arguments.cycle))",
     ]
     expected_guards = engineering_guards if name == "engineering" else GUARDRAILS
     if [" ".join(g.get("condition", "").split()) for g in processors] != expected_guards \
@@ -197,19 +198,22 @@ for route in routes:
                    for g in processors):
         errors.append(f"{name}: garde sur les arguments absente ou modifiee")
     if name == "engineering":
-        # Miroir Python de la condition CEL figee ci-dessus : le test statique ne l'evalue pas, la
-        # qualification runtime (creation, id, assignation, autre equipe) reste a faire sur la passerelle.
-        def create_allowed(args):
-            return ("team" in args and args["team"] in ["Platform", "Products", "PLT", "PRD"]
-                    and "title" in args and "description" in args
-                    and all(k in ["team", "title", "description", "priority"] for k in args))
-        valid = [{"team": "Platform", "title": "t", "description": "d"},
-                 {"team": "PRD", "title": "t", "description": "d", "priority": 3}]
-        refused = [{"id": "PLT-1", "priority": 1}, {"team": "Platform", "title": "t", "description": "d", "assignee": "me"},
-                   {"team": "Platform", "title": "t", "description": "d", "labels": ["wip:x"]},
-                   {"team": "Other", "title": "t", "description": "d"}, {"team": "Platform", "title": "t"}, {}]
-        if not all(create_allowed(a) for a in valid) or any(create_allowed(a) for a in refused):
-            errors.append("engineering: la garde de creation doit admettre une creation valide (priority facultative) et refuser id, assignation, labels, autre equipe")
+        # Miroir Python des deux conditions CEL figees ci-dessus (meme forme : « rejette si ... »). Le test
+        # statique n'evalue pas le CEL ; la qualification runtime sur la passerelle reste le controle reel.
+        def guard_rejects(args):
+            closed = not ("team" in args and args["team"] in ["Platform", "Products", "PLT", "PRD"]
+                          and "title" in args and "description" in args
+                          and all(k in ["team", "title", "description", "priority"] for k in args))
+            owned = any(k in args for k in ["id", "assignee", "delegate", "state", "labels", "project", "parentId", "cycle"])
+            return closed or owned
+        accepted = [{"team": "Platform", "title": "t", "description": "d"},
+                    {"team": "PRD", "title": "t", "description": "d", "priority": 3}]
+        rejected = [{"id": "PLT-1", "priority": 1}, {"team": "Platform", "title": "t", "description": "d", "assignee": "me"},
+                    {"team": "Platform", "title": "t", "description": "d", "labels": ["wip:x"]},
+                    {"team": "Platform", "title": "t", "description": "d", "state": "Done"},
+                    {"team": "Other", "title": "t", "description": "d"}, {"team": "Platform", "title": "t"}, {}]
+        if any(guard_rejects(x) for x in accepted) or not all(guard_rejects(x) for x in rejected):
+            errors.append("engineering: la garde doit laisser passer une creation valide (priority facultative) et rejeter id, assignation, labels, statut, autre equipe")
     targets = [t for be in route["backends"] for t in be["mcp"]["targets"]]
     if name == "engineering":
         expected_targets = {"linear": ("https://mcp.linear.app/mcp/readonly", "/secrets/engineering-linear/api-key"),

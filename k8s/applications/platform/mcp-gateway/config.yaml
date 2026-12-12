@@ -383,6 +383,17 @@ binds:
                         has(mcp.params.arguments.description) &&
                         mcp.params.arguments.all(k, k in ["team", "title", "description", "priority"]))
                     reject: create an issue in Platform or Products only; no updates or claims
+                  # Explicit deny of the fields the existing triage and dispatcher own, in addition
+                  # to the closed list of accepted keys above.
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      mcp.params.name.endsWith("save_issue") && has(mcp.params.arguments) &&
+                      (has(mcp.params.arguments.id) || has(mcp.params.arguments.assignee) ||
+                       has(mcp.params.arguments.delegate) || has(mcp.params.arguments.state) ||
+                       has(mcp.params.arguments.labels) || has(mcp.params.arguments.project) ||
+                       has(mcp.params.arguments.parentId) || has(mcp.params.arguments.cycle))
+                    reject: id, assignee, delegate, state, labels, project, parent and cycle belong to triage and the dispatcher
               localRateLimit: *limits
               requestHeaderModifier: *headers
               timeout: *timeouts
