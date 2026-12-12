@@ -155,6 +155,7 @@ CLAIM_QUERY = """query OptioClaimFresh($id: String!) {
     children(first: 50) { pageInfo { hasNextPage } nodes { identifier state { type } } }
     inverseRelations(first: 50) { pageInfo { hasNextPage } nodes { type issue { identifier state { type } } } }
     attachments(first: 50) { pageInfo { hasNextPage } nodes { url title createdAt updatedAt metadata } }
+    markers: comments(first: 50, filter: { body: { contains: "optio-" } }) { nodes { body createdAt } }
   }
 }"""
 
@@ -1256,10 +1257,12 @@ class Triage:
             reason = "labels ou réservation modifiés"
         elif open_blockers(current) or any(c["state"]["type"] in OPEN_TYPES for c in nodes(current.get("children"))):
             reason = "dépendance ou enfant ouvert"
-        elif (sorted(json.dumps(n, sort_keys=True) for n in nodes(current.get("attachments")))
-              != sorted(json.dumps(n, sort_keys=True) for n in nodes(snapshot.get("attachments")))
-              or self.linked_tasks(current)):
-            reason = "travail ou PR rattaché"
+        elif any(sorted(json.dumps(n, sort_keys=True) for n in nodes(current.get(k)))
+                 != sorted(json.dumps(n, sort_keys=True) for n in nodes(snapshot.get(k)))
+                 for k in ("attachments", "inverseRelations")) or self.linked_tasks(current):
+            reason = "travail, PR ou relation rattaché"
+        elif any(verdict_of(c) == "take" and f"[{content_hash(current)}]" in c["body"] for c in triage_comments(current)):
+            reason = "prise déjà notée"
         else:
             return True
         self.log(snapshot["identifier"], f"prise reportée (lecture fraîche) : {reason}")

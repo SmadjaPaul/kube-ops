@@ -167,6 +167,11 @@ class TriageTest(unittest.TestCase):
                 issue("PLT-1", assignee={"id": "local"}),
                 issue("PLT-1", description="Nouvelle demande."),
                 issue("PLT-1", archivedAt=OLD),
+                issue("PLT-1", inverseRelations={"nodes": [
+                    {"type": "duplicate", "issue": {"identifier": "PLT-9", "state": {"type": "started"}}}]}),
+                issue("PLT-1", comments={"nodes": [{"createdAt": OLD, "body": " ".join((
+                    triage.MARKER, f"[{triage.content_hash(issue('PLT-1'))}]",
+                    triage.marker_tag(issue("PLT-1"), "take"), "pris"))}]}),
                 None):
             world = World([issue("PLT-1")])
             world.fresh_issues["id-PLT-1"] = changed
