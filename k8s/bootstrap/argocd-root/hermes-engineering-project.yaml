@@ -1,0 +1,40 @@
+# PLT-746: distinct project, no application admitted by this PR.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: hermes-engineering
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false
+spec:
+  description: Dedicated Engineering supervisor, pinned upstream Helm source
+  sourceRepos:
+    - https://jyje.github.io/hermes-agent-helm
+  destinations:
+    - namespace: hermes-engineering
+      server: https://kubernetes.default.svc
+  clusterResourceWhitelist:
+    - group: ""
+      kind: Namespace
+      name: hermes-engineering
+  namespaceResourceWhitelist:
+    - group: ""
+      kind: ConfigMap
+    - group: ""
+      kind: Secret
+    - group: ""
+      kind: ServiceAccount
+    - group: ""
+      kind: Service
+    - group: ""
+      kind: PersistentVolumeClaim
+    - group: apps
+      kind: Deployment
+    - group: external-secrets.io
+      kind: ExternalSecret
+    - group: cilium.io
+      kind: CiliumNetworkPolicy
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+  orphanedResources:
+    warn: true

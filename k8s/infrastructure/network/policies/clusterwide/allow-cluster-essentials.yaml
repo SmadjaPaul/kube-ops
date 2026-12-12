@@ -36,6 +36,8 @@ spec:
         operator: NotIn
         values:
           - optio
+          # PLT-746: Engineering has an explicit per-namespace policy, not the LAN/API baseline.
+          - hermes-engineering
           # The restore contains a copy of Optio data and its encryption key.
           - pg-shared-restore-drill
           # PLT-758: restored application data. The drill policy is its whole egress.
