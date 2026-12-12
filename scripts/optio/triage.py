@@ -1235,7 +1235,12 @@ class Triage:
             self.comment(issue, f"écarté : verdict refusé par le script ({clean(reason, 200)}).", "rejected")
 
     def claim_is_fresh(self, snapshot, description=None):
-        """Refuse a stale take without writing a marker, labels or state. Not a Linear CAS."""
+        """Refuse a stale take without writing a marker, labels or state.
+
+        Not a Linear CAS: Linear has no conditional write, so a claim can still land between this read and
+        add_label. That window shrinks from the whole model call to two API calls. It stays harmless for
+        dispatch: dispatch.sh re-reads the ticket, skips an assigned one, and never removes a claim.
+        """
         current = self.linear(CLAIM_QUERY, {"id": snapshot["id"]}).get("issue")
         expected_body = snapshot.get("description") if description is None else description
         if not current or current.get("archivedAt") or current.get("assignee"):
@@ -1251,7 +1256,9 @@ class Triage:
             reason = "labels ou réservation modifiés"
         elif open_blockers(current) or any(c["state"]["type"] in OPEN_TYPES for c in nodes(current.get("children"))):
             reason = "dépendance ou enfant ouvert"
-        elif nodes(current.get("attachments")) != nodes(snapshot.get("attachments")) or self.linked_tasks(current):
+        elif (sorted(json.dumps(n, sort_keys=True) for n in nodes(current.get("attachments")))
+              != sorted(json.dumps(n, sort_keys=True) for n in nodes(snapshot.get("attachments")))
+              or self.linked_tasks(current)):
             reason = "travail ou PR rattaché"
         else:
             return True
