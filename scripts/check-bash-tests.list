@@ -232,6 +232,9 @@ tests/harness/silverbullet-contract-test.sh
 tests/harness/grist-contract-test.sh
 # PLT-821 : contrat de la fondation SQL-first d'Orilue (sources, projections, droits de lecture, echelle Cilium).
 tests/harness/orilue-sql-first-contract-test.sh
+# PLT-835 : contrat de la base `freelance` du cluster partage (role genere dans le cluster,
+# isolation PUBLIC, entree limitee au namespace consommateur, aucun schema applicatif).
+tests/harness/freelance-database-contract-test.sh
 # PLT-824 : portail Glance non sensible et une seule BI, sans preuve end-to-end.
 tests/harness/personal-analytics-contract-test.sh
 # PRD-177 : sélection Compose locale, contexte validé et repli synthétique.
