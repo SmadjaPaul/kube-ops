@@ -146,3 +146,15 @@ results:
   resources:
   - generated-system-namespace
   result: skip
+- isValidatingPolicy: true
+  kind: ExternalSecret
+  policy: repo-contract-externalsecret-contract
+  resources:
+  - mcp-gateway-engineering-github-token
+  result: pass
+- isValidatingPolicy: true
+  kind: ExternalSecret
+  policy: repo-contract-externalsecret-contract
+  resources:
+  - other-github-token
+  result: fail
