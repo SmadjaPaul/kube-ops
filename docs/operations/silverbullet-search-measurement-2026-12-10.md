@@ -2,11 +2,11 @@
 
 ## Résultat
 
-La recherche native de SilverBullet 3.0.1 retrouve les résultats synthétiques prévus dans les deux tailles testées. La latence médiane reste entre 156 et 158 ms, avec un p95 maximal de 167 ms; le processus atteint 66,6 MiB RSS avec 1 000 notes. Le résultat ne justifie pas d'ajouter QMD ou un deuxième index pour ce parcours.
+La recherche native de SilverBullet 3.0.1 retrouve les résultats synthétiques prévus dans les deux tailles testées. Dans les mesures ci-dessous, les p50 vont de 153 à 155 ms et le p95 maximal est de 176 ms (100 pages, anglais, mode `words`). Le RSS mesuré est de 62,3 MiB avec 100 pages et 73,8 MiB avec 1 000 pages. Ces résultats ne justifient pas d'ajouter QMD ou un deuxième index pour ce parcours.
 
 ## Restauration locale synthétique — 12/12/2026
 
-Une exécution a créé 1 000 pages fictives, arrêté proprement le serveur, copié son répertoire de données puis comparé les fichiers persistés avant de relancer SilverBullet 3.0.1 sur la copie. SHA-256 de l'arborescence persistée avant/après copie : `189a33682680c2e6dde30a1304b40050ca846dca323a879681dadc74ccc2162f`. Après redémarrage, le SHA-256 du contenu Markdown servi est identique : `059159e1e2e25314080d5ab83f30aa69f68ff85fa9be4941bcff4b87f313bde4`; login jetable et recherche native 10/10 réussis. Le script supprime l'espace temporaire, ses cookies et données. Cette preuve couvre une copie locale synthétique, pas Velero/Kopia, un PVC Kubernetes, une sauvegarde de production ou un compte réel.
+Une exécution a créé 1 000 pages fictives, arrêté proprement le serveur, copié son répertoire de données puis comparé les fichiers persistés avant de relancer SilverBullet 3.0.1 sur la copie. Pour cette exécution, le SHA-256 run-specific des chemins et octets persistés vaut `189a33682680c2e6dde30a1304b40050ca846dca323a879681dadc74ccc2162f`; le contrôle valide l'égalité entre source et copie au sein de la même exécution. Ce hash peut varier entre exécutions et ne sert pas d'identifiant stable. Après redémarrage, le SHA-256 du contenu Markdown servi est identique : `059159e1e2e25314080d5ab83f30aa69f68ff85fa9be4941bcff4b87f313bde4`; login jetable et recherche native 10/10 réussis. Le script supprime l'espace temporaire, ses cookies et données. Cette preuve couvre une copie locale synthétique, pas Velero/Kopia, un PVC Kubernetes, une sauvegarde de production ou un compte réel.
 
 ## Méthode
 
