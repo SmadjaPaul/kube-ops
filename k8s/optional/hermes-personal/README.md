@@ -258,6 +258,14 @@ secret. Its application is bound to the tenant's dedicated owner group and the
 explicit `authentik-admins` breakglass group. The synthetic user stays outside
 both. No browser route should be published before the denial path is proven.
 
+The upstream chart's complete test suite, including its PostSync doctor hook,
+is disabled for this tenant. The hook requires a chart-seeded `config.yaml` in an isolated `EmptyDir`, while the
+tenant keeps chart bootstrap disabled so its PVC migration can validate and
+preserve the existing home before application startup. Enabling bootstrap
+would run the chart seed init before the migration init and can make a fresh,
+unmarked home fail closed. Verify this tenant through the Deployment health
+check and authenticated Webapp runtime recipes instead of that isolated hook.
+
 Upstream v0.23.6 references:
 https://github.com/NousResearch/hermes-agent/blob/v0.23.6/website/docs/user-guide/features/web-dashboard.md
 https://github.com/NousResearch/hermes-agent/blob/v0.23.6/website/docs/user-guide/features/cron.md
