@@ -366,6 +366,23 @@ binds:
                 rules:
                   - allow: >-
                       mcp.tool.target == "linear" && mcp.tool.name in ["list_issues", "get_issue", "list_projects", "get_project"]
+                  - allow: >-
+                      mcp.tool.target == "linearwrite" && mcp.tool.name in ["save_issue"]
+              # The first handoff only creates a ticket. The existing triage owns claims,
+              # labels, assignment and workflow state; no update-by-id is permitted here.
+              mcpGuardrails:
+                processors:
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      mcp.params.name.endsWith("save_issue") &&
+                      !(has(mcp.params.arguments) &&
+                        has(mcp.params.arguments.team) &&
+                        mcp.params.arguments.team in ["Platform", "Products", "PLT", "PRD"] &&
+                        has(mcp.params.arguments.title) &&
+                        has(mcp.params.arguments.description) &&
+                        mcp.params.arguments.all(k, k in ["team", "title", "description", "priority"]))
+                    reject: create an issue in Platform or Products only; no updates or claims
               localRateLimit: *limits
               requestHeaderModifier: *headers
               timeout: *timeouts
@@ -381,5 +398,16 @@ binds:
                         backendAuth:
                           key:
                             value: {file: /secrets/engineering-linear/api-key}
+                        http:
+                          requestTimeout: 30s
+                    # Separate provider key restricted to the two engineering teams.
+                    # Never use the dispatcher key or a personal unrestricted credential.
+                    - name: linearwrite
+                      mcp:
+                        host: https://mcp.linear.app/mcp
+                      policies:
+                        backendAuth:
+                          key:
+                            value: {file: /secrets/engineering-linear-write/api-key}
                         http:
                           requestTimeout: 30s
