@@ -52,6 +52,7 @@ spec:
             - {name: sf, mountPath: /secrets/sf, readOnly: true}
             - {name: pl, mountPath: /secrets/pl, readOnly: true}
             - {name: engineering-linear, mountPath: /secrets/engineering-linear, readOnly: true}
+            - {name: engineering-linear-write, mountPath: /secrets/engineering-linear-write, readOnly: true}
             - {name: tmp, mountPath: /tmp}
       volumes:
         - name: config
@@ -66,5 +67,8 @@ spec:
         # Required volume: preflight first with `bash scripts/doppler-safe.sh has APP_MCP_GATEWAY_ENGINEERING_LINEAR_READ_KEY` and the ExternalSecret Ready, or the gateway pod does not start.
         - name: engineering-linear
           secret: {secretName: mcp-gateway-engineering-linear, defaultMode: 0440}
+        # Required; qualify ExternalSecret readiness before admitting rollout.
+        - name: engineering-linear-write
+          secret: {secretName: mcp-gateway-engineering-linear-write, defaultMode: 0440}
         - name: tmp
           emptyDir: {sizeLimit: 64Mi}
