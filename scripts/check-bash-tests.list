@@ -239,3 +239,4 @@ tests/fixtures/reactive-resume/local.test.sh
 tests/harness/karakeep-agent-openapi-fixture-test.sh
 # PLT-661 : contrat de retention des volumes d'agents.
 tests/harness/optio-volume-retention-contract-test.sh
+tests/harness/hermes-engineering-boundary-test.sh
