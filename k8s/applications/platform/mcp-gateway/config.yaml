@@ -370,8 +370,6 @@ binds:
                       mcp.tool.target == "linearwrite" && mcp.tool.name in ["save_issue"]
                   - allow: >-
                       mcp.tool.target == "argo" && mcp.tool.name in ["list_applications", "get_application"]
-                  - allow: >-
-                      mcp.tool.target == "grafana" && mcp.tool.name in ["query_prometheus"]
               # The first handoff only creates a ticket. The existing triage owns claims,
               # labels, assignment and workflow state; no update-by-id is permitted here.
               mcpGuardrails:
@@ -433,14 +431,5 @@ binds:
                         backendAuth:
                           key:
                             value: {file: /secrets/engineering-argo/token}
-                        http:
-                          requestTimeout: 30s
-                    - name: grafana
-                      mcp:
-                        host: http://grafana-mcp.agent-observers.svc.cluster.local:8000/mcp
-                      policies:
-                        backendAuth:
-                          key:
-                            value: {file: /secrets/engineering-grafana/token}
                         http:
                           requestTimeout: 30s
