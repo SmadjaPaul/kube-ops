@@ -183,7 +183,7 @@ for route in routes:
             continue
         allowed.setdefault(match[1], set()).update(re.findall(r'"([A-Za-z0-9_]+)"', match[2]))
     expected_tools = ({"linear": {"list_issues", "get_issue", "list_projects", "get_project"},
-                       "linearwrite": {"save_issue"}}
+                       "linearwrite": {"save_issue", "save_comment"}}
                       if name == "engineering" else {t: READ[t] | WRITE[t] for t in READ})
     if allowed != expected_tools:
         errors.append(f"{name}: liste d'outils differente de la liste revue")
@@ -191,6 +191,7 @@ for route in routes:
     engineering_guards = [
         "mcp.params.name.endsWith(\"save_issue\") && !(has(mcp.params.arguments) && has(mcp.params.arguments.team) && mcp.params.arguments.team in [\"Platform\", \"Products\", \"PLT\", \"PRD\"] && has(mcp.params.arguments.title) && has(mcp.params.arguments.description) && mcp.params.arguments.all(k, k in [\"team\", \"title\", \"description\", \"priority\"]))",
         "mcp.params.name.endsWith(\"save_issue\") && has(mcp.params.arguments) && (has(mcp.params.arguments.id) || has(mcp.params.arguments.assignee) || has(mcp.params.arguments.delegate) || has(mcp.params.arguments.state) || has(mcp.params.arguments.labels) || has(mcp.params.arguments.project) || has(mcp.params.arguments.parentId) || has(mcp.params.arguments.cycle))",
+        "mcp.params.name.endsWith(\"save_comment\") && !(has(mcp.params.arguments) && has(mcp.params.arguments.issueId) && has(mcp.params.arguments.body) && mcp.params.arguments.all(k, k in [\"issueId\", \"body\"]) && size(mcp.params.arguments.body) > 0 && size(mcp.params.arguments.body) <= 4000)",
     ]
     expected_guards = engineering_guards if name == "engineering" else GUARDRAILS
     if [" ".join(g.get("condition", "").split()) for g in processors] != expected_guards \
@@ -214,6 +215,18 @@ for route in routes:
                     {"team": "Other", "title": "t", "description": "d"}, {"team": "Platform", "title": "t"}, {}]
         if any(guard_rejects(x) for x in accepted) or not all(guard_rejects(x) for x in rejected):
             errors.append("engineering: la garde doit laisser passer une creation valide (priority facultative) et rejeter id, assignation, labels, statut, autre equipe")
+        # Static mirror only: provider key scope and actual CEL need runtime negatives.
+        def comment_rejects(args):
+            return not ("issueId" in args and "body" in args
+                        and set(args) == {"issueId", "body"}
+                        and isinstance(args["body"], str) and 0 < len(args["body"]) <= 4000)
+        valid_comment = {"issueId": "PLT-1", "body": "Evidence: pending"}
+        invalid_comments = [{}, {"body": "x"}, {"issueId": "PLT-1", "body": ""},
+                            {"issueId": "PLT-1", "body": "x" * 4001},
+                            {**valid_comment, "id": "existing"}, {**valid_comment, "parentId": "thread"},
+                            {"projectId": "x", "body": "x"}]
+        if comment_rejects(valid_comment) or not all(comment_rejects(x) for x in invalid_comments):
+            errors.append("engineering: commentaire append-only invalide")
     targets = [t for be in route["backends"] for t in be["mcp"]["targets"]]
     if name == "engineering":
         expected_targets = {"linear": ("https://mcp.linear.app/mcp/readonly", "/secrets/engineering-linear/api-key"),
