@@ -369,6 +369,8 @@ binds:
                   - allow: >-
                       mcp.tool.target == "linearwrite" && mcp.tool.name in ["save_issue"]
                   - allow: >-
+                      mcp.tool.target == "argo" && mcp.tool.name in ["list_applications", "get_application"]
+                  - allow: >-
                       mcp.tool.target == "github" && mcp.tool.name in ["get_file_contents", "list_branches", "list_commits", "list_pull_requests", "pull_request_read", "list_issues", "issue_read", "search_repositories"]
               # The first handoff only creates a ticket. The existing triage owns claims,
               # labels, assignment and workflow state; no update-by-id is permitted here.
@@ -422,6 +424,15 @@ binds:
                         backendAuth:
                           key:
                             value: {file: /secrets/engineering-linear-write/api-key}
+                        http:
+                          requestTimeout: 30s
+                    - name: argo
+                      mcp:
+                        host: http://argocd-mcp.agent-observers.svc.cluster.local:3000/mcp
+                      policies:
+                        backendAuth:
+                          key:
+                            value: {file: /secrets/engineering-argo/token}
                         http:
                           requestTimeout: 30s
                     # PLT-769: only the dedicated renewable read-only installation token.

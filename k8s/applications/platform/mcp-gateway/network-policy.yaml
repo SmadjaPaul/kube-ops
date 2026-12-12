@@ -61,6 +61,12 @@ spec:
         - matchName: mcp.linear.app
       toPorts:
         - ports: [{port: "443", protocol: TCP}]
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: agent-observers
+            app.kubernetes.io/name: argocd-mcp
+      toPorts:
+        - ports: [{port: "3000", protocol: TCP}]
     # Engineering GitHub MCP; no general github.com egress.
     - toFQDNs:
         - matchName: api.githubcopilot.com

@@ -3548,9 +3548,22 @@ resolve_pi_breaker() {
 # worker). Une tâche en attente (needs_attention) compte comme un échec fonctionnel.
 pi_breaker_events() {
   jq -c --argjson admit "$pi_admit_json" --arg nopr "$NO_PR_PATTERN" --arg suffix "$VERIFY_SUFFIX" --arg base "${repo_url%/*}" \
-    "$quota_module"'
+    --slurpfile policy "$pi_breaker_path/pi-breaker-policy.json" "$quota_module"'
     def ts: ((. // "") | tostring | sub("\\.[0-9]+Z$"; "Z")) as $t
       | if ($t | test("\\A[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\\z")) then $t else null end;
+    # Un marqueur stderr seul ne suffit pas : la décision de Paul nomme la tâche et sa création.
+    # Format relevé le 2026-12-12 (GET Optio) sur 6f3d9628… et ebb3d47b… : errorMessage vaut exactement
+    # « Exit code: 78\n\nAgent stderr (last 8 KB):\n{"type":"factory_pi_rejected","reason":"invalid_gateway_binding"} »,
+    # sans retour final ; createdAt porte des millisecondes, retirées par ts. Tout écart reste un échec.
+    def adjudicated_rejection($repo; $message):
+      . as $task
+      | (($task.prUrl // "") == "")
+        and any($policy[0].admission_rejections[]?;
+            .repo == $repo and .task_id == $task.id and .created_at == ($task.createdAt | ts))
+        and ($message | split("\n\nAgent stderr (last 8 KB):\n")
+          | length == 2 and .[0] == "Exit code: 78"
+            and ((try (.[1] | fromjson) catch null)
+              == {type: "factory_pi_rejected", reason: "invalid_gateway_binding"}));
     [.[] | select((.agentType // "") == "pi")
      | ((.repoUrl // "") | sub("/+$"; "") | sub("\\.git$"; "") | split("/") | last // "" | ascii_downcase) as $repo
      | select($admit | index($repo) != null)
@@ -3567,6 +3580,7 @@ pi_breaker_events() {
            elif ($head | test("\\b429\\b")) then "quota_unrecognized"
            elif ($head | test("Timed out waiting for pod|Pod needs recovery|Pod is recovering")) then "infra"
            elif ($head | test($nopr)) then "no_pr"
+           elif $st == "failed" and adjudicated_rejection($repo; $m) then "admission_rejected"
            else "functional_failure" end)
         elif $st == "completed"
              and ((.prUrl // "") | tostring | ascii_downcase
