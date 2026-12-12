@@ -7,6 +7,7 @@
   },
   "controller": {"type":"deployment"},
   "replicaCount": 1,
+  "tests": {"enabled": false},
   "command": ["/bin/sh","-c"],
   "args": [
     "set -eu\n/opt/hermes/docker/entrypoint-dispatch.sh gateway run &\nchild=$!\ntrap 'kill -TERM \"$child\" 2>/dev/null || true' TERM INT\nwait \"$child\""
