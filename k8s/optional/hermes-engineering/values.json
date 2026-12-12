@@ -10,7 +10,7 @@
   "tests": {"enabled": false},
   "command": ["/bin/sh","-c"],
   "args": [
-    "set -eu\n/opt/hermes/.venv/bin/python -c \"$CONFIG_CHECK\" restore || echo 'garde config.yaml indisponible'\n/opt/hermes/docker/entrypoint-dispatch.sh gateway run &\nchild=$!\ntrap 'kill -TERM \"$child\" 2>/dev/null || true' TERM INT\nwait \"$child\""
+    "set -eu\n/opt/hermes/.venv/bin/python -c \"$CONFIG_CHECK\" restore\n/opt/hermes/docker/entrypoint-dispatch.sh gateway run &\nchild=$!\ntrap 'kill -TERM \"$child\" 2>/dev/null || true' TERM INT\nwait \"$child\""
   ],
   "bootstrap": {"enabled":false,"overwrite":false},
   "config": {},
@@ -64,7 +64,7 @@
   "extraEnv": [
     {"name":"HOME","value":"/opt/data/hermes-home/home"},
     {"name":"HERMES_MANAGED_DIR","value":"/etc/hermes"},
-    {"name": "CONFIG_CHECK", "value": "import glob,os,shutil,sys\nfrom ruamel.yaml import YAML\nh='/opt/data/hermes-home'\ndef ok(p):\n  try:\n    with open(p) as f: YAML(typ='safe').load(f)\n    return True\n  except Exception: return False\nc=h+'/config.yaml'\nif not os.path.exists(c) or ok(c): sys.exit(0)\ngood=[p for p in sorted(glob.glob(h+'/backups/config/config.yaml.good.*'),reverse=True) if ok(p)]\nif not good: sys.exit(0)\nif 'restore' not in sys.argv: sys.exit(1)\nshutil.copy(c,c+'.invalid'); shutil.copyfile(good[0],c)\nprint('config.yaml invalide: sauvegarde restauree '+os.path.basename(good[0]))\n"}
+    {"name": "CONFIG_CHECK", "value": "import glob,os,shutil,sys,time\nfrom ruamel.yaml import YAML\nh='/opt/data/hermes-home'\ndef ok(p):\n  try:\n    with open(p) as f: YAML(typ='safe').load(f)\n    return True\n  except Exception: return False\nc=h+'/config.yaml'\nif not os.path.exists(c) or ok(c): sys.exit(0)\nif 'restore' not in sys.argv: sys.exit('config.yaml invalide')\ngood=[p for p in sorted(glob.glob(h+'/backups/config/config.yaml.good.*'),reverse=True) if ok(p)]\nif not good: sys.exit('config.yaml invalide et aucune sauvegarde saine')\nshutil.copy(c,c+'.invalid-'+time.strftime('%Y%m%dT%H%M%SZ',time.gmtime())); shutil.copyfile(good[0],c)\nprint('config.yaml invalide: sauvegarde restauree '+os.path.basename(good[0]))\n"}
   ],
   "extraVolumes": [{"name":"hermes-managed-config","configMap":{"name":"hermes-managed-config","defaultMode":292}}],
   "extraResources": [
