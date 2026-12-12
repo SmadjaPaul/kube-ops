@@ -367,7 +367,7 @@ binds:
                   - allow: >-
                       mcp.tool.target == "linear" && mcp.tool.name in ["list_issues", "get_issue", "list_projects", "get_project"]
                   - allow: >-
-                      mcp.tool.target == "linearwrite" && mcp.tool.name in ["save_issue"]
+                      mcp.tool.target == "linearwrite" && mcp.tool.name in ["save_issue", "save_comment"]
               # The first handoff only creates a ticket. The existing triage owns claims,
               # labels, assignment and workflow state; no update-by-id is permitted here.
               mcpGuardrails:
@@ -394,6 +394,15 @@ binds:
                        has(mcp.params.arguments.labels) || has(mcp.params.arguments.project) ||
                        has(mcp.params.arguments.parentId) || has(mcp.params.arguments.cycle))
                     reject: id, assignee, delegate, state, labels, project, parent and cycle belong to triage and the dispatcher
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      mcp.params.name.endsWith("save_comment") &&
+                      !(has(mcp.params.arguments) &&
+                        has(mcp.params.arguments.issueId) && has(mcp.params.arguments.body) &&
+                        mcp.params.arguments.all(k, k in ["issueId", "body"]) &&
+                        size(mcp.params.arguments.body) > 0 && size(mcp.params.arguments.body) <= 4000)
+                    reject: append a bounded issue comment only; no edit, project or other parent
               localRateLimit: *limits
               requestHeaderModifier: *headers
               timeout: *timeouts
