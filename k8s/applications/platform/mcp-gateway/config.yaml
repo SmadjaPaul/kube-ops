@@ -341,7 +341,7 @@ binds:
               timeout: *timeouts
             backends: *paul_backends
           # Engineering is a separate audience, owner group and upstream credential.
-          # First slice: provider read-only endpoint AND an explicit tool allowlist.
+          # First slice: provider read-only endpoint AND an explicit tool allowlist. offline_access is kept on purpose (refresh for a permanent agent, same contract as mcp-paul-hermes); it grants no write: the Linear key is read-scoped.
           - name: engineering
             matches:
               - path: {exact: /engineering/mcp}
