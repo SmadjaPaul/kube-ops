@@ -368,6 +368,8 @@ binds:
                       mcp.tool.target == "linear" && mcp.tool.name in ["list_issues", "get_issue", "list_projects", "get_project"]
                   - allow: >-
                       mcp.tool.target == "linearwrite" && mcp.tool.name in ["save_issue"]
+                  - allow: >-
+                      mcp.tool.target == "optio" && mcp.tool.name in ["optio_list_work", "optio_get_work", "optio_list_runs"]
               # The first handoff only creates a ticket. The existing triage owns claims,
               # labels, assignment and workflow state; no update-by-id is permitted here.
               mcpGuardrails:
@@ -420,5 +422,15 @@ binds:
                         backendAuth:
                           key:
                             value: {file: /secrets/engineering-linear-write/api-key}
+                        http:
+                          requestTimeout: 30s
+                    # Observe the existing dispatcher; no direct launch or administration tools.
+                    - name: optio
+                      mcp:
+                        host: http://optio-api.optio.svc.cluster.local:4000/api/mcp
+                      policies:
+                        backendAuth:
+                          key:
+                            value: {file: /secrets/engineering-optio/token}
                         http:
                           requestTimeout: 30s
