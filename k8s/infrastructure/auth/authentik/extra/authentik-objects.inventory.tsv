@@ -27,6 +27,7 @@ application	librechat
 application	lidarr
 application	litellm
 application	matrix-mas
+application	mcp-engineering
 application	mcp-paul-claude-code
 application	mcp-paul-hermes
 application	mealie
@@ -86,6 +87,7 @@ provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/engineering/he
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/games/romm
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/infra-observability/grafana
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/kubectl
+provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/engineering
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/paul-claude-code
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/paul-hermes
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/media/aiostreams
