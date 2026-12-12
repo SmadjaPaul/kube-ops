@@ -44,7 +44,14 @@ class EngineeringBoundaryTest(unittest.TestCase):
                             for x in project["spec"]["namespaceResourceWhitelist"]))
         resources = yaml.safe_load((root / "kustomization.yaml").read_text())["resources"]
         self.assertIn("hermes-engineering-project.yaml", resources)
-        self.assertNotIn("hermes-engineering-application.yaml", resources)
+        # Admitted privately: manual sync, no prune, no automated policy, no route.
+        self.assertIn("hermes-engineering-application.yaml", resources)
+        app = json.loads((root / "hermes-engineering-application.yaml").read_text())
+        self.assertNotIn("automated", app["spec"].get("syncPolicy", {}))
+        self.assertEqual(app["metadata"]["annotations"]["argocd.argoproj.io/sync-options"], "Prune=false")
+        self.assertEqual(app["spec"]["project"], "hermes-engineering")
+        values = app["spec"]["source"]["helm"]["valuesObject"]
+        self.assertFalse(any(values.get(k) for k in ("ingress", "httpRoute", "route")))
 
     def test_no_inherited_clusterwide_lan(self):
         path = ROOT / "k8s/infrastructure/network/policies/clusterwide/allow-cluster-essentials.yaml"
