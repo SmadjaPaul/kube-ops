@@ -4092,7 +4092,11 @@ for mismatch in \
   'map(.id += "-other")' \
   'map(.createdAt = "2026-12-01T23:00:00Z")' \
   'map(.errorMessage = "error_max_turns")' \
-  'map(.errorMessage |= sub("Exit code: 78"; "Exit code: 1"))'; do
+  'map(.errorMessage |= sub("Exit code: 78"; "Exit code: 1"))' \
+  'map(.createdAt = (.createdAt | sub(":04\\."; ":05.")))' \
+  'map(.errorMessage |= sub("invalid_gateway_binding"; "other_reason"))' \
+  'map(.errorMessage |= sub("\\}$"; ",\"extra\":1}"))' \
+  'map(.errorMessage += "\nautre ligne stderr")'; do
   dir="$(breaker_case breaker-admission-mismatch "$historical | $mismatch")"
   run_dispatch "$dir" --pi-release "$dir/release.json" --pi-breaker-dir "$dir/breaker"
   expect_rc "$dir" 0 breaker-admission-mismatch

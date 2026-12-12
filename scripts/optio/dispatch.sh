@@ -3552,6 +3552,9 @@ pi_breaker_events() {
     def ts: ((. // "") | tostring | sub("\\.[0-9]+Z$"; "Z")) as $t
       | if ($t | test("\\A[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\\z")) then $t else null end;
     # Un marqueur stderr seul ne suffit pas : la décision de Paul nomme la tâche et sa création.
+    # Format relevé le 2026-12-12 (GET Optio) sur 6f3d9628… et ebb3d47b… : errorMessage vaut exactement
+    # « Exit code: 78\n\nAgent stderr (last 8 KB):\n{"type":"factory_pi_rejected","reason":"invalid_gateway_binding"} »,
+    # sans retour final ; createdAt porte des millisecondes, retirées par ts. Tout écart reste un échec.
     def adjudicated_rejection($repo; $message):
       . as $task
       | (($task.prUrl // "") == "")
