@@ -87,16 +87,9 @@ entries:
   - model: authentik_policies.policybinding
     identifiers: {target: !KeyOf mcp_paul_hermes_application, group: !KeyOf mcp_owner_paul}
     attrs: {order: 10}
-  # Empty dedicated group until the owner explicitly assigns Paul alone (membership is runtime
-  # state in Authentik, never in Git). Closed by default is intended: the policy binding on the
-  # mcp-engineering application below is the access control, so Authentik issues no token with
-  # audience mcp-engineering to anyone outside this group.
-  - id: mcp_owner_engineering
-    model: authentik_core.group
-    identifiers: {name: hermes-engineering-owner}
-    attrs:
-      name: hermes-engineering-owner
-      is_superuser: false
+  # PLT-746: reuse the owner group already managed by apps-hermes-engineering.yaml.
+  # Do not recreate it or alter its runtime membership during a gateway rollout.
+  # Before OAuth, verify Paul is its sole member; missing group must fail blueprint import.
   - id: mcp_engineering_provider
     model: authentik_providers_oauth2.oauth2provider
     identifiers: {name: k8s.smadja.dev/mcp/engineering}
@@ -124,5 +117,5 @@ entries:
       provider: !KeyOf mcp_engineering_provider
       policy_engine_mode: any
   - model: authentik_policies.policybinding
-    identifiers: {target: !KeyOf mcp_engineering_application, group: !KeyOf mcp_owner_engineering}
+    identifiers: {target: !KeyOf mcp_engineering_application, group: !Find [authentik_core.group, [name, hermes-engineering-owner]]}
     attrs: {order: 10}

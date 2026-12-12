@@ -220,9 +220,19 @@ for route in routes:
     if set(attrs.get("grant_types") or []) - {"authorization_code", "refresh_token"}:
         errors.append(f"{client}: grant non admis")
     bindings = [e for e in entries if e["model"].endswith("policybinding") and e["identifiers"]["target"] == apps[0]["id"]]
-    expected_owner = "mcp_owner_engineering" if client == "mcp-engineering" else "mcp_owner_paul"
+    expected_owner = (["authentik_core.group", ["name", "hermes-engineering-owner"]]
+                      if client == "mcp-engineering" else "mcp_owner_paul")
     if len(bindings) != 1 or bindings[0]["identifiers"].get("group") != expected_owner:
         errors.append(f"{client}: lie au seul groupe du proprietaire")
+
+# The Engineering group is defined once in its own blueprint. Actual membership
+# is a runtime acceptance gate (one member, Paul), not evidence from this test.
+engineering_entries = yaml.load(open("k8s/infrastructure/auth/authentik/extra/blueprints/apps-hermes-engineering.yaml"), Loader)["entries"]
+owner_groups = [e for e in engineering_entries + entries
+                if e["model"] == "authentik_core.group"
+                and e["identifiers"].get("name") == "hermes-engineering-owner"]
+if len(owner_groups) != 1 or owner_groups[0]["attrs"].get("is_superuser") is not False:
+    errors.append("engineering: unique groupe proprietaire non superuser requis")
 
 def load(path):
     return [d for d in yaml.safe_load_all(open(path)) if d]
