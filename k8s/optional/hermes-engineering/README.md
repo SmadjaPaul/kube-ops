@@ -14,6 +14,17 @@ helm template hermes hermes-agent --repo https://jyje.github.io/hermes-agent-hel
 
 Check rendered Service/Deployment selectors, PVC preparation, mount ownership, config checksum/reload, namespace isolation and Cilium policy against the exact image. Only the ingress identity is explicitly admitted on port 9119; verify kubelet probes and effective host policy (Cilium may allow local host traffic independently). The proxy address is inherited from Personal and must be revalidated for Engineering; model context and alias are pending provider qualification.
 
+## `config.yaml` guard (`CONFIG_CHECK` in `values.json`)
+
+Contract, covered by `ConfigGuardTest` in `test_values.py`:
+
+- Valid means: the file parses as YAML, the top level is a mapping and `mcp_servers`, when present, is a mapping. The guard does not validate Hermes semantics.
+- A valid `config.yaml` is never modified. Backups are read only when the file is missing or invalid.
+- Startup (`restore`): the invalid file is first copied to `config.yaml.invalid-<time>` and the action is printed to the container log. The newest **valid** `backups/config/config.yaml.good.*` then replaces it atomically. It can be older than the lost file; compare with the `.invalid` copy.
+- No valid backup: `config.yaml` becomes `{}`. Hermes starts on defaults plus the managed configuration, so there is no restart loop.
+- Liveness (no argument) only reads. It fails on an invalid file; the restart then runs the `restore` step, which leaves a valid file.
+- The script reaches Python through `"$CONFIG_CHECK"`. The shell does not re-interpret quotes or backslashes inside an expanded variable.
+
 ## Admission gates (separate reviewed PRs)
 
 Dependencies: #2626 (inference), #2627 (identity/project/network), #2632 (MCP route). The generated Application must be reviewed separately and initially has manual sync, no HTTPRoute and no automated prune. Never sync before the named dependencies are reconciled. The namespace must be excluded from the clusterwide LAN/API policy.
