@@ -183,7 +183,9 @@ for route in routes:
             continue
         allowed.setdefault(match[1], set()).update(re.findall(r'"([A-Za-z0-9_]+)"', match[2]))
     expected_tools = ({"linear": {"list_issues", "get_issue", "list_projects", "get_project"},
-                       "linearwrite": {"save_issue"}}
+                       "linearwrite": {"save_issue"},
+                       "argo": {"list_applications", "get_application"},
+                       "grafana": {"query_prometheus"}}
                       if name == "engineering" else {t: READ[t] | WRITE[t] for t in READ})
     if allowed != expected_tools:
         errors.append(f"{name}: liste d'outils differente de la liste revue")
@@ -217,9 +219,11 @@ for route in routes:
     targets = [t for be in route["backends"] for t in be["mcp"]["targets"]]
     if name == "engineering":
         expected_targets = {"linear": ("https://mcp.linear.app/mcp/readonly", "/secrets/engineering-linear/api-key"),
-                            "linearwrite": ("https://mcp.linear.app/mcp", "/secrets/engineering-linear-write/api-key")}
+                            "linearwrite": ("https://mcp.linear.app/mcp", "/secrets/engineering-linear-write/api-key"),
+                            "argo": ("http://argocd-mcp.agent-observers.svc.cluster.local:3000/mcp", "/secrets/engineering-argo/token"),
+                            "grafana": ("http://grafana-mcp.agent-observers.svc.cluster.local:8000/mcp", "/secrets/engineering-grafana/token")}
         if len(targets) != len(expected_targets) or {t["name"] for t in targets} != set(expected_targets):
-            errors.append("engineering: seuls Linear lecture et creation admis")
+            errors.append("engineering: seuls Linear et observateurs lecture admis")
         for t in targets:
             expected = expected_targets.get(t["name"])
             value = t.get("policies", {}).get("backendAuth", {}).get("key", {}).get("value")
@@ -279,6 +283,24 @@ if {"name": "engineering-linear-write", "secret": {
 if {"name": "engineering-linear-write", "mountPath": "/secrets/engineering-linear-write",
         "readOnly": True} not in deployment["containers"][0]["volumeMounts"]:
     errors.append("engineering: montage du secret ecriture non read-only")
+
+# Observe existing servers; do not expose credentials to Hermes or allow logs/mutations.
+observer_docs = load(f"{app}/external-secrets.yaml")
+for target, key in (("argo", "ARGOCD_MCP_AUTH_TOKEN"), ("grafana", "GRAFANA_MCP_AUTH_TOKEN")):
+    secret_name = f"mcp-gateway-engineering-{target}"
+    secrets = [d for d in observer_docs if d["metadata"]["name"] == secret_name]
+    if len(secrets) != 1 or secrets[0]["spec"]["data"] != [{"secretKey": "token", "remoteRef": {"key": key}}]:
+        errors.append(f"engineering: credential inbound {target} incorrect")
+    if {"name": f"engineering-{target}", "secret": {"secretName": secret_name, "defaultMode": 288}} not in deployment["volumes"]:
+        errors.append(f"engineering: volume {target} absent")
+    if {"name": f"engineering-{target}", "mountPath": f"/secrets/engineering-{target}", "readOnly": True} not in deployment["containers"][0]["volumeMounts"]:
+        errors.append(f"engineering: montage {target} incorrect")
+grafana = load("k8s/infrastructure/controllers/grafana-mcp/deployment.yaml")[0]
+if grafana["spec"]["replicas"] != 1 or "--disable-write" not in grafana["spec"]["template"]["spec"]["containers"][0]["args"]:
+    errors.append("engineering: Grafana doit rester read-only")
+argo = load("k8s/infrastructure/controllers/argocd-mcp/deployment.yaml")[0]
+if not any(e.get("name") == "MCP_READ_ONLY" and str(e.get("value")).lower() == "true" for e in argo["spec"]["template"]["spec"]["containers"][0]["env"]):
+    errors.append("engineering: Argo MCP read-only requis")
 
 http_route = load(f"{app}/http-route.yaml")
 parents = [(p.get("name"), p.get("namespace")) for d in http_route for p in d["spec"]["parentRefs"]]
