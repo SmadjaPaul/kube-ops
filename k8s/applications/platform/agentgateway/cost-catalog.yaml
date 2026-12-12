@@ -73,6 +73,7 @@ catalog:
       - text/strongest
       - personal/default
       - review/default
+      - engineering/default
     usd_per_million_tokens:
       input: "0.80"
       output: "3.10"

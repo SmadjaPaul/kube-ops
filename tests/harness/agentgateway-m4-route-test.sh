@@ -38,6 +38,7 @@ tenant_registry="k8s/optional/hermes-personal/tenants.json"
 alias_name="text/strongest"
 personal_alias="personal/default"
 review_alias="review/default"
+engineering_alias="engineering/default"
 model_name="MiniMax-M4"
 personal_budget="$(jq -r '.[] | select(.id == "t-6e91c2a8") | .dailyTokenBudget' "$tenant_registry")"
 [[ "$personal_budget" =~ ^[0-9]+$ ]] || { echo "Hermes tenant token budget is missing or invalid" >&2; exit 1; }
@@ -77,6 +78,7 @@ jq -rn \
   --arg alias "$alias_name" \
   --arg personal_alias "$personal_alias" \
   --arg review_alias "$review_alias" \
+  --arg engineering_alias "$engineering_alias" \
   --arg model "$model_name" \
   --argjson personal_budget "$personal_budget" \
   --slurpfile models "$work/models.json" \
@@ -96,8 +98,8 @@ jq -rn \
   | [ $cat[] | select(.model == $model) ] as $tariff
 
   # 1. The existing Factory alias stays; one Personal alias and one review alias are added.
-  | [ check(([ $routed[] | .name ] | sort) != ([$alias, $personal_alias, $review_alias] | sort);
-            "MiniMax-M4 must be exposed only as the Factory, Personal and review aliases"),
+  | [ check(([ $routed[] | .name ] | sort) != ([$alias, $personal_alias, $review_alias, $engineering_alias] | sort);
+            "MiniMax-M4 must be exposed only as the Factory, Personal, review and Engineering aliases"),
       check(([ $models[] | select(.name == $alias and .params.model == $model) ] | length) != 1;
             "the existing alias \($alias) no longer points at \($model)"),
       check(([ $models[] | select(.name == $personal_alias and .params.model == $model) ] | length) != 1;
@@ -134,6 +136,19 @@ jq -rn \
           "the optio key no longer admits the aliases it admitted before (text/fast, text/strong, code/frontier)"),
     check(([ $keys[] | select(.metadata.name == "optio") | .budgets[]?.name ] | sort) != ["optio-daily-tokens", "optio-daily-usd"];
           "the optio key does not keep exactly its token and USD budgets (a MiniMax model is not billed per token)") ] +
+  # PLT-746: Engineering has a single subscription route, dedicated key and blocking cap.
+  [ check([ $models[] | select(.name == $engineering_alias) ] != [{
+            name: $engineering_alias, provider: {custom: {formats: [{type: "completions"}]}},
+            params: {baseUrl: "https://api.minimax.io/v1", model: $model, apiKey: "$MINIMAX_API_KEY"}}];
+          "Engineering alias must be a single subscription route"),
+    check(([ $keys[] | select(((.allowedModels // []) | index($engineering_alias)) != null) | .metadata.name ]) != ["hermes-engineering"];
+          "Engineering alias must be admitted only by its dedicated key"),
+    check(([ $keys[] | select(.metadata.name == "hermes-engineering") | .allowedModels ]) != [[$engineering_alias]];
+          "Engineering key must not admit other routes"),
+    check(([ $keys[] | select(.metadata.name == "hermes-engineering") | .budgets[] ]) != [{
+            name: "hermes-engineering-daily-tokens", limit: {unit: "Tokens", amount: 2000000},
+            window: {rolling: "24h"}, onBudgetExceeded: "Block"}];
+          "Engineering pilot cap must block at 2M tokens per rolling day") ] +
   # PLT-768: the review alias is one exact route, without any fallback, for the review-gate key only.
   [ check([ $models[] | select(.name == $review_alias) ] != [{
             name: $review_alias, provider: {custom: {formats: [{type: "completions"}]}},

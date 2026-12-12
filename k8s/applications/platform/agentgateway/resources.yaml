@@ -97,6 +97,21 @@ data:
                   window:
                     rolling: 24h
                   onBudgetExceeded: Block
+            # PLT-746: separate Engineering identity, proposed pilot cap; no PAYG route.
+            - key: "$HERMES_ENGINEERING_AGENTGATEWAY_KEY"
+              metadata:
+                name: hermes-engineering
+                owner: engineering
+              allowedModels:
+                - engineering/default
+              budgets:
+                - name: hermes-engineering-daily-tokens
+                  limit:
+                    unit: Tokens
+                    amount: 2000000
+                  window:
+                    rolling: 24h
+                  onBudgetExceeded: Block
             - key: "$LIBRECHAT_AGENTGATEWAY_KEY"
               metadata:
                 name: librechat
@@ -268,6 +283,16 @@ data:
             baseUrl: https://api.minimax.io/v1
             model: MiniMax-M4
             apiKey: "$MINIMAX_API_KEY"
+        # PLT-746: same subscription upstream, separate identity and blocking cap.
+        - name: engineering/default
+          provider:
+            custom:
+              formats:
+                - type: completions
+          params:
+            baseUrl: https://api.minimax.io/v1
+            model: MiniMax-M4
+            apiKey: "$MINIMAX_API_KEY"
         # PLT-768: reviewer capability, admitted by the review-gate key only. Same MiniMax-M4 route
         # and subscription credential as above: no PAYG, no fallback. Nothing requests it by default.
         - name: review/default
@@ -318,7 +343,7 @@ spec:
       # Bump when the config or envFrom secret contract changes so the
       # process starts with the current runtime configuration.
       annotations:
-        checksum/agentgateway-runtime: plt-775-personal-default-m4-v1-review-gate-key-v1-plt-768-review-default-v1
+        checksum/agentgateway-runtime: plt-775-personal-default-m4-v1-review-gate-key-v1-plt-768-review-default-v1-plt-746-engineering-default-v1
     spec:
       automountServiceAccountToken: false
       securityContext:
@@ -350,6 +375,7 @@ spec:
             - secretRef: {name: llm-factory-review}
             # PLT-775: generated key of the first Personal Hermes tenant.
             - secretRef: {name: llm-hermes-t-6e91c2a8}
+            - secretRef: {name: llm-hermes-engineering}
             # PLT-768: generated key of the factory-review gate (review-llm-key.yaml).
             - secretRef: {name: llm-factory-review-control}
             # PLT-339: Claude API key of the code/frontier upstream (secrets.yaml, created by Paul).
@@ -419,6 +445,13 @@ spec:
     - fromEndpoints:
         - matchLabels:
             k8s:io.kubernetes.pod.namespace: hermes-t-6e91c2a8
+      toPorts:
+        - ports: [{port: "4000", protocol: TCP}]
+    # PLT-746: Engineering namespace only. The bearer key is enforced separately by the key list above (allowedModels, budget).
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: hermes-engineering
+            app.kubernetes.io/instance: hermes
       toPorts:
         - ports: [{port: "4000", protocol: TCP}]
     - fromEndpoints:
