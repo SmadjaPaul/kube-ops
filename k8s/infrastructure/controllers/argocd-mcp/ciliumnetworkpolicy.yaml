@@ -19,6 +19,12 @@ spec:
         - ports:
             - port: "3000"
               protocol: TCP
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: mcp-gateway
+            app: mcp-gateway
+      toPorts:
+        - ports: [{port: "3000", protocol: TCP}]
   # PLT-645: the whole egress. No Gateway VIP, LAN, Kubernetes API or world.
   egress:
     - toEndpoints:
