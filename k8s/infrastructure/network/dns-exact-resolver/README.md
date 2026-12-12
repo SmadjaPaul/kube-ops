@@ -48,13 +48,48 @@ contract test checks that. The UniFi list
 (`split_dns_forward.domains` in `homelab-infra`) must be a subset of it.
 `tests/harness/dns-exact-resolver-contract-test.sh` checks the rendered manifests.
 
-The list is static (38 names), but CI now guards its lifecycle:
+The deployed list remains static, but CI now guards its lifecycle:
 `tests/harness/dns-exact-resolver-routes-test.sh` fails when a deployed
 HTTPRoute attached to `gateway/internal` (k8s/applications, k8s/infrastructure)
 is missing from the list (except `tv.smadja.dev` and the apex), or when a listed
 name is referenced by no manifest. On the `homelab-infra` side,
 `scripts/plt149/test_unifi_forward_subset.py` checks that the UniFi
 `FORWARD_DOMAIN` list is a subset of the local-first names.
+
+## Declarative candidate (inactive)
+
+`scripts/dns/exact-resolver-hostnames.py` derives exact names from eligible
+`HTTPRoute` resources attached to `gateway/internal`. Dormant and staged files
+are ignored. The apex `smadja.dev` and public `tv.smadja.dev` remain explicit
+exceptions because they must keep their Cloudflare behavior.
+
+Regenerate the candidate with:
+
+```sh
+python3 scripts/dns/exact-resolver-hostnames.py --write-candidate
+python3 scripts/dns/exact-resolver-hostnames.py --check --show-sets
+```
+
+The checked-in `generated-candidate.yaml` contains the derived CoreDNS
+`template IN A` fragment, current TTL/VIP, and a comparison with the deployed
+allowlist. It is deliberately absent from this Kustomization. The candidate is
+A-only; AAAA, HTTPS, and SVCB parity remain unqualified. `--check` reports drift
+without failing the repository gate while the current resolver is retained.
+Fixture tests use `--strict` to prove that route additions, removals, or lost
+exception routes are detected.
+
+As of 13 December 2026, 38 route hostnames are eligible: 36 private names plus
+the two exceptions. The deployed list still has 40 names; four entries have no
+eligible active internal route (`calendar`, `fitness`, `fleet`, and `librechat`).
+Do not remove them until consumers and dormant routes have been reconciled.
+ExternalDNS-private, UniFi delegation, the live ConfigMap, and Argo remain
+unchanged by this candidate.
+
+Before activation, qualify A/AAAA/HTTPS/SVCB behavior, public exceptions,
+route lifecycle, LAN/VPN/pod resolution, loop/fallback behavior, and rollback.
+Keep ExternalDNS-private until that parity is proven. Until then rollback is to
+discard this unreferenced candidate; the deployed resolver remains the source
+of answers.
 
 ## Activation order (never reverse)
 

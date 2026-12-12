@@ -1,0 +1,198 @@
+schemaVersion: 1
+source:
+  routeRoots:
+  - k8s/applications
+  - k8s/infrastructure
+  eligibility: HTTPRoute with parentRef gateway/internal; dormant and staged files excluded
+target:
+  recordType: A
+  ttlSeconds: 300
+  address: 10.0.20.192
+resolverConfigFragment: |-
+  template IN A smadja.dev {
+      match "^(account[.]smadja[.]dev|aiostreams[.]smadja[.]dev|alertmanager[.]smadja[.]dev|argocd[.]smadja[.]dev|auth[.]smadja[.]dev|book[.]smadja[.]dev|chat[.]smadja[.]dev|glance[.]smadja[.]dev|grafana[.]smadja[.]dev|grist[.]smadja[.]dev|hassio[.]smadja[.]dev|hubble[.]smadja[.]dev|immich[.]smadja[.]dev|ittools[.]smadja[.]dev|karakeep[.]smadja[.]dev|matrix[.]smadja[.]dev|mcp[.]smadja[.]dev|mealie[.]smadja[.]dev|media[.]smadja[.]dev|music[.]smadja[.]dev|notes[.]smadja[.]dev|ntfy[.]smadja[.]dev|opencode[.]smadja[.]dev|optio[.]smadja[.]dev|paperless[.]smadja[.]dev|pdf[.]smadja[.]dev|pinepods[.]smadja[.]dev|prometheus[.]smadja[.]dev|research[.]smadja[.]dev|rhdh-poc[.]smadja[.]dev|romm[.]smadja[.]dev|rss[.]smadja[.]dev|search[.]smadja[.]dev|sure[.]smadja[.]dev|tasks[.]smadja[.]dev|trilium[.]smadja[.]dev)[.]$"
+      answer "{{ .Name }} 300 IN A 10.0.20.192"
+      rcode NOERROR
+      fallthrough
+  }
+parity:
+  generatedRecordTypes:
+  - A
+  notQualified:
+  - AAAA
+  - HTTPS
+  - SVCB
+  status: A-only candidate; full record-type parity and cutover are NOT_QUALIFIED
+eligibleHostnames:
+- account.smadja.dev
+- aiostreams.smadja.dev
+- alertmanager.smadja.dev
+- argocd.smadja.dev
+- auth.smadja.dev
+- book.smadja.dev
+- chat.smadja.dev
+- glance.smadja.dev
+- grafana.smadja.dev
+- grist.smadja.dev
+- hassio.smadja.dev
+- hubble.smadja.dev
+- immich.smadja.dev
+- ittools.smadja.dev
+- karakeep.smadja.dev
+- matrix.smadja.dev
+- mcp.smadja.dev
+- mealie.smadja.dev
+- media.smadja.dev
+- music.smadja.dev
+- notes.smadja.dev
+- ntfy.smadja.dev
+- opencode.smadja.dev
+- optio.smadja.dev
+- paperless.smadja.dev
+- pdf.smadja.dev
+- pinepods.smadja.dev
+- prometheus.smadja.dev
+- research.smadja.dev
+- rhdh-poc.smadja.dev
+- romm.smadja.dev
+- rss.smadja.dev
+- search.smadja.dev
+- smadja.dev
+- sure.smadja.dev
+- tasks.smadja.dev
+- trilium.smadja.dev
+- tv.smadja.dev
+privateHostnames:
+- account.smadja.dev
+- aiostreams.smadja.dev
+- alertmanager.smadja.dev
+- argocd.smadja.dev
+- auth.smadja.dev
+- book.smadja.dev
+- chat.smadja.dev
+- glance.smadja.dev
+- grafana.smadja.dev
+- grist.smadja.dev
+- hassio.smadja.dev
+- hubble.smadja.dev
+- immich.smadja.dev
+- ittools.smadja.dev
+- karakeep.smadja.dev
+- matrix.smadja.dev
+- mcp.smadja.dev
+- mealie.smadja.dev
+- media.smadja.dev
+- music.smadja.dev
+- notes.smadja.dev
+- ntfy.smadja.dev
+- opencode.smadja.dev
+- optio.smadja.dev
+- paperless.smadja.dev
+- pdf.smadja.dev
+- pinepods.smadja.dev
+- prometheus.smadja.dev
+- research.smadja.dev
+- rhdh-poc.smadja.dev
+- romm.smadja.dev
+- rss.smadja.dev
+- search.smadja.dev
+- sure.smadja.dev
+- tasks.smadja.dev
+- trilium.smadja.dev
+publicExceptions:
+- hostname: smadja.dev
+  reason: Cloudflare/website-owned apex; preserve public apex DNS
+- hostname: tv.smadja.dev
+  reason: explicitly public TV service; preserve Cloudflare response
+comparison:
+  currentExactAllowlist:
+  - account.smadja.dev
+  - aiostreams.smadja.dev
+  - alertmanager.smadja.dev
+  - argocd.smadja.dev
+  - auth.smadja.dev
+  - book.smadja.dev
+  - calendar.smadja.dev
+  - chat.smadja.dev
+  - fitness.smadja.dev
+  - fleet.smadja.dev
+  - glance.smadja.dev
+  - grafana.smadja.dev
+  - grist.smadja.dev
+  - hassio.smadja.dev
+  - hubble.smadja.dev
+  - immich.smadja.dev
+  - ittools.smadja.dev
+  - karakeep.smadja.dev
+  - librechat.smadja.dev
+  - matrix.smadja.dev
+  - mcp.smadja.dev
+  - mealie.smadja.dev
+  - media.smadja.dev
+  - music.smadja.dev
+  - notes.smadja.dev
+  - ntfy.smadja.dev
+  - opencode.smadja.dev
+  - optio.smadja.dev
+  - paperless.smadja.dev
+  - pdf.smadja.dev
+  - pinepods.smadja.dev
+  - prometheus.smadja.dev
+  - research.smadja.dev
+  - rhdh-poc.smadja.dev
+  - romm.smadja.dev
+  - rss.smadja.dev
+  - search.smadja.dev
+  - sure.smadja.dev
+  - tasks.smadja.dev
+  - trilium.smadja.dev
+  additions: []
+  removals:
+  - calendar.smadja.dev
+  - fitness.smadja.dev
+  - fleet.smadja.dev
+  - librechat.smadja.dev
+  changed: []
+  unchanged:
+  - account.smadja.dev
+  - aiostreams.smadja.dev
+  - alertmanager.smadja.dev
+  - argocd.smadja.dev
+  - auth.smadja.dev
+  - book.smadja.dev
+  - chat.smadja.dev
+  - glance.smadja.dev
+  - grafana.smadja.dev
+  - grist.smadja.dev
+  - hassio.smadja.dev
+  - hubble.smadja.dev
+  - immich.smadja.dev
+  - ittools.smadja.dev
+  - karakeep.smadja.dev
+  - matrix.smadja.dev
+  - mcp.smadja.dev
+  - mealie.smadja.dev
+  - media.smadja.dev
+  - music.smadja.dev
+  - notes.smadja.dev
+  - ntfy.smadja.dev
+  - opencode.smadja.dev
+  - optio.smadja.dev
+  - paperless.smadja.dev
+  - pdf.smadja.dev
+  - pinepods.smadja.dev
+  - prometheus.smadja.dev
+  - research.smadja.dev
+  - rhdh-poc.smadja.dev
+  - romm.smadja.dev
+  - rss.smadja.dev
+  - search.smadja.dev
+  - sure.smadja.dev
+  - tasks.smadja.dev
+  - trilium.smadja.dev
+activation:
+  status: NOT_ACTIVE
+  note: Candidate only. The deployed CoreDNS ConfigMap, ExternalDNS-private, routes, and DNS behavior are unchanged.
+rollback:
+  status: NOT_REQUIRED
+  note: No runtime resource is changed. Discard this generated candidate; the existing CoreDNS ConfigMap remains the serving configuration.
