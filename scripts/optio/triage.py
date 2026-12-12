@@ -144,6 +144,20 @@ ISSUES_QUERY = """query OptioTriage($after: String) {
   }
 }"""
 
+# Read one ticket again after the model. The snapshot is not a reservation (PLT-642).
+CLAIM_QUERY = """query OptioClaimFresh($id: String!) {
+  issue(id: $id) {
+    id identifier title description priority archivedAt
+    team { id key }
+    state { id type name }
+    assignee { id }
+    labels(first: 50) { pageInfo { hasNextPage } nodes { id name } }
+    children(first: 50) { pageInfo { hasNextPage } nodes { identifier state { type } } }
+    inverseRelations(first: 50) { pageInfo { hasNextPage } nodes { type issue { identifier state { type } } } }
+    attachments(first: 50) { pageInfo { hasNextPage } nodes { url title createdAt updatedAt metadata } }
+  }
+}"""
+
 META_QUERY = """query OptioTriageMeta {
   teams(filter: { key: { in: ["PLT", "PRD"] } }) {
     nodes { id key states(first: 30) { nodes { id name type position } } }
@@ -1220,8 +1234,34 @@ class Triage:
         if issue:
             self.comment(issue, f"écarté : verdict refusé par le script ({clean(reason, 200)}).", "rejected")
 
+    def claim_is_fresh(self, snapshot, description=None):
+        """Refuse a stale take without writing a marker, labels or state. Not a Linear CAS."""
+        current = self.linear(CLAIM_QUERY, {"id": snapshot["id"]}).get("issue")
+        expected_body = snapshot.get("description") if description is None else description
+        if not current or current.get("archivedAt") or current.get("assignee"):
+            reason = "absent, archivé ou assigné"
+        elif current.get("state", {}).get("type") not in ("backlog", "unstarted"):
+            reason = "état non dispatchable"
+        elif any(current.get(k) != snapshot.get(k) for k in ("id", "identifier", "team", "title", "priority", "state")) or current.get("description") != expected_body:
+            reason = "ticket modifié depuis le jugement"
+        elif any((current.get(k) or {}).get("pageInfo", {}).get("hasNextPage")
+                 for k in ("labels", "children", "inverseRelations", "attachments")):
+            reason = "lecture incomplète"
+        elif set(label_names(current)) != set(label_names(snapshot)) or any(n.startswith("wip:") for n in label_names(current)):
+            reason = "labels ou réservation modifiés"
+        elif open_blockers(current) or any(c["state"]["type"] in OPEN_TYPES for c in nodes(current.get("children"))):
+            reason = "dépendance ou enfant ouvert"
+        elif nodes(current.get("attachments")) != nodes(snapshot.get("attachments")) or self.linked_tasks(current):
+            reason = "travail ou PR rattaché"
+        else:
+            return True
+        self.log(snapshot["identifier"], f"prise reportée (lecture fraîche) : {reason}")
+        return False
+
     def take(self, issue, verdict, zones):
         identifier = issue["identifier"]
+        if not self.claim_is_fresh(issue):
+            return False
         repo = verdict.get("repo")
         description = issue.get("description") or ""
         written = {m.lower() for m in REPO_LINE.findall(description)}
@@ -1237,8 +1277,14 @@ class Triage:
         refused = self.select([updated])
         if identifier in refused:
             return self.reject(identifier, refused[identifier], issue)
+        # Re-read after the selector, immediately before writes. The dispatcher
+        # still owns final admission. Do not remove a competing claim.
+        if not self.claim_is_fresh(issue):
+            return False
         if not written:
             self.update(issue, {"description": updated["description"]})
+            if self.args.apply and not self.claim_is_fresh(issue, updated["description"]):
+                return False
         self.add_label(issue, "wip:optio")
         self.comment(updated, f"pris : confié à la factory, dépôt {repo}. {clean(verdict.get('reason'), 300)}", "take")
         self.counts["taken"] += 1
