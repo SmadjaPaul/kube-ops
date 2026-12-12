@@ -67,3 +67,8 @@ spec:
             app.kubernetes.io/name: argocd-mcp
       toPorts:
         - ports: [{port: "3000", protocol: TCP}]
+    # Engineering GitHub MCP; no general github.com egress.
+    - toFQDNs:
+        - matchName: api.githubcopilot.com
+      toPorts:
+        - ports: [{port: "443", protocol: TCP}]
