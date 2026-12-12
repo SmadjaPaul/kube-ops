@@ -54,6 +54,7 @@ class World:
         self.closed = list(closed)  # closed tickets returned by the OptioRecurring query
         self.writes, self.calls = [], []
         self.github_auth, self.auth_leaks = [], []
+        self.fresh_issues = {}
 
     def http(self, method, url, headers, body=None):
         self.calls.append((method, url))
@@ -75,6 +76,15 @@ class World:
                 data = {"teams": {"nodes": teams}, "issueLabels": {"nodes": labels}}
             elif "OptioRecurring(" in query:
                 data = {"issues": {"nodes": self.closed}}
+            elif "OptioClaimFresh(" in query:
+                ident = request["variables"]["id"]
+                original = self.fresh_issues.get(ident, next((i for i in self.issues if i["id"] == ident), None))
+                current = dict(original) if original else None
+                if current is not None:
+                    for name, args in self.writes:
+                        if name == "issueUpdate" and args["id"] == ident and "description" in args["input"]:
+                            current["description"] = args["input"]["description"]
+                data = {"issue": current}
             elif "OptioTriage(" in query:
                 data = {"issues": {"nodes": self.issues, "pageInfo": {"hasNextPage": False, "endCursor": None}}}
             else:
@@ -149,6 +159,21 @@ class TriageTest(unittest.TestCase):
         self.assertEqual("text/strong", argv[argv.index("--model") + 1])
         self.assertNotIn("SECRET", (self.dir / "argv").read_text())
         self.assertEqual(100, self.summary["input_tokens"])
+
+    def test_take_refuses_stale_snapshot_without_mutating_the_ticket(self):
+        for changed in (
+                issue("PLT-1", state="started", labels=["wip:claude-abc"], assignee={"id": "local"}),
+                issue("PLT-1", labels=["wip:optio"]),
+                issue("PLT-1", assignee={"id": "local"}),
+                issue("PLT-1", description="Nouvelle demande."),
+                issue("PLT-1", archivedAt=OLD),
+                None):
+            world = World([issue("PLT-1")])
+            world.fresh_issues["id-PLT-1"] = changed
+            self.assertEqual(0, self.run_pass(world, [{"id": "PLT-1", "verdict": "take", "repo": "kube-ops"}]))
+            self.assertEqual([], world.writes)
+            self.assertEqual(0, self.summary["taken"])
+            self.assertIn("prise reportée (lecture fraîche)", self.output)
 
     def test_downloaded_selector_finds_the_shared_quota_module(self):
         """PLT-750 : sans --select-actions, le triage télécharge le sélecteur seul ; il doit aussi avoir quota.jq."""
