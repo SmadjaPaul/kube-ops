@@ -1,0 +1,68 @@
+# PLT-843: isolate the routing peer from the shared 10.0.0.0/8 audit allowlist.
+# The only private destinations are the four approved /32s and their declared ports.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: netbird-router-egress
+  namespace: netbird
+spec:
+  description: "NetBird control traffic, DNS, and approved homelab endpoint ports only"
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: netbird-router
+  enableDefaultDeny:
+    ingress: true
+    egress: true
+  egress:
+    # The peer resolves only NetBird Cloud control, STUN, and relay names.
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s:k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - {port: "53", protocol: UDP}
+            - {port: "53", protocol: TCP}
+          rules:
+            dns:
+              - matchPattern: "*.netbird.io"
+              - matchName: relay.netbird.io
+              - matchPattern: "*.relay.netbird.io"
+    - toFQDNs:
+        - matchPattern: "*.netbird.io"
+        - matchName: relay.netbird.io
+        - matchPattern: "*.relay.netbird.io"
+      toPorts:
+        - ports:
+            - {port: "443", protocol: TCP}
+            - {port: "443", protocol: UDP}
+            - {port: "80", protocol: UDP}
+            - {port: "3478", protocol: UDP}
+            - {port: "5555", protocol: UDP}
+    # UniFi HTTPS API and its DNS service used by the private nameserver group.
+    - toCIDRSet:
+        - {cidr: 10.0.20.1/32}
+      toPorts:
+        - ports:
+            - {port: "443", protocol: TCP}
+            - {port: "53", protocol: UDP}
+            - {port: "53", protocol: TCP}
+    # Proxmox API.
+    - toCIDRSet:
+        - {cidr: 10.0.20.51/32}
+      toPorts:
+        - ports:
+            - {port: "8006", protocol: TCP}
+    # Talos/Kubernetes API and Talos management.
+    - toCIDRSet:
+        - {cidr: 10.0.20.60/32}
+      toPorts:
+        - ports:
+            - {port: "6443", protocol: TCP}
+            - {port: "50000", protocol: TCP}
+    # Internal Gateway HTTPS.
+    - toCIDRSet:
+        - {cidr: 10.0.20.192/32}
+      toPorts:
+        - ports:
+            - {port: "443", protocol: TCP}
