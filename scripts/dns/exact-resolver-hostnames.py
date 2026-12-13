@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Compare the exact-name resolver allowlist with the live internal HTTPRoutes.
 
-Input is the JSON of `kubectl get httproute -A -o json`, read from a file or from
-stdin. The live objects are the only complete source: routes also come from Helm
+Input is the JSON of `bash scripts/kubectl-ro.sh get httproute -A -o json`, read
+from a file or from stdin. The live objects are the only complete source: routes also come from Helm
 charts, generated Applications, tenant templates and previews, which a scan of the
 Git manifests does not see.
 

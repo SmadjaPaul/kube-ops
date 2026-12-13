@@ -60,10 +60,11 @@ name is referenced by no manifest. On the `homelab-infra` side,
 
 The CI guard above reads Git manifests only. It does not see routes produced by
 Helm charts, generated Applications, tenant templates or previews. Before any
-change of the list, compare it with the live objects:
+change of the list, compare it with the live objects through the controlled
+read-only path (`scripts/kubectl-ro.sh`):
 
 ```sh
-kubectl get httproute -A -o json | python3 scripts/dns/exact-resolver-hostnames.py -
+bash scripts/kubectl-ro.sh get httproute -A -o json | python3 scripts/dns/exact-resolver-hostnames.py -
 ```
 
 `--fragment` prints the CoreDNS `template IN A` block for the live names. The tool

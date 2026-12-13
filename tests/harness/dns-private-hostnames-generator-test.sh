@@ -53,6 +53,8 @@ run "$work/routes.json" --fragment |
 
 # An empty, unreadable or wildcard input must never look like "nothing to delegate".
 for bad in '{"items": []}' '{}' 'not json' '{"items": ["not-a-route"]}' \
+  '{"items":[{"spec":{"parentRefs":["internal"]}}]}' \
+  '{"items":[{"spec":{"parentRefs":[{"name":"internal","namespace":"gateway"}],"hostnames":[7]}}]}' \
   '{"items":[{"spec":{"parentRefs":[{"name":"internal","namespace":"gateway"}],"hostnames":["*.smadja.dev"]}}]}'; do
   rc=0
   run - <<<"$bad" >/dev/null 2>&1 || rc=$?
