@@ -22,13 +22,12 @@
 # setup-node). mise.lock porte linux-x64 et linux-arm64 pour chaque outil binaire.
 # Build natif par arch (runner ubuntu-24.04-arm), voir image-build.yaml.
 # Rien de prive, aucun secret dans l'image.
-# Playwright : version alignee sur website (scripts/visual/playwright-version.txt),
-# a mettre a jour avec ce depot, donc volontairement sans commentaire Renovate.
+# Playwright : la version website (scripts/visual/playwright-version.txt) est
+# projetee dans mise.toml par le workflow de derive puis consommee au build.
 FROM ghcr.io/actions/actions-runner:2.338.0@sha256:4ffadc0002b2581327e06101fc8c06cd189232baf79fe561fac9caeb76f5e807
 
 ARG IMAGE_VERSION=tools1
 ARG MISE_VERSION=2026.11.7 # renovate: datasource=github-releases depName=jdx/mise
-ARG PLAYWRIGHT_VERSION=1.58.2
 # Fourni par BuildKit (amd64 ou arm64) ; vide avec le builder classique, d'ou le
 # repli sur dpkg --print-architecture.
 ARG TARGETARCH
@@ -72,6 +71,8 @@ RUN set -eux; \
     cd /opt/ci-build; \
     export MISE_DATA_DIR=/usr/local/share/mise MISE_TRUSTED_CONFIG_PATHS=/opt/ci-build; \
     mise install --locked; \
+    PLAYWRIGHT_VERSION="$(python3 -c 'import tomllib; print(tomllib.load(open("mise.toml", "rb"))["env"]["PLAYWRIGHT_VERSION"])')"; \
+    export PLAYWRIGHT_VERSION; \
     for t in shellcheck shfmt jq yq gh gitleaks tofu terraform tflint terraform-docs \
              pre-commit prek yamllint zizmor helm kustomize kubeconform kyverno pnpm just uv \
              actionlint conftest markdownlint-cli2 rg kubectl talosctl vale ruff; do \
@@ -101,7 +102,7 @@ RUN set -eux; \
     /opt/playwright-cli/node_modules/.bin/playwright install chromium --with-deps; \
     # Manifeste des versions embarquees (lu par le workflow de derive et les CI).
     mkdir -p /etc/arc-ci-runner; \
-    mise ls --installed --json > /etc/arc-ci-runner/tools.json; \
+    mise ls --installed --json | jq --arg version "$PLAYWRIGHT_VERSION" '.playwright = [{"version": $version}]' > /etc/arc-ci-runner/tools.json; \
     MISE_OFFLINE=1 MISE_LOCKED=1 MISE_AUTO_INSTALL=false MISE_EXEC_AUTO_INSTALL=false MISE_DATA_DIR=/usr/local/share/mise \
         MISE_TRUSTED_CONFIG_PATHS=/opt/ci-build \
         python3 /usr/local/share/arc-ci-runner/verify-install.py /opt/ci-build/mise.lock; \
@@ -116,7 +117,7 @@ RUN set -eux; \
     export HOME="$(mktemp -d)"; \
     cd /opt/ci-build; \
     MISE_OFFLINE=1 MISE_TRUSTED_CONFIG_PATHS=/opt/ci-build mise install --locked; \
-    shellcheck --version | grep -q 0.11.0; \
+    shellcheck --version | grep -q 0.12.0; \
     node --version | grep -q '^v24\.22\.3$'; \
     test -s /etc/arc-ci-runner/tools.json; \
     # Le cache d'outils est sous l'arch que setup-node calcule (process.arch).

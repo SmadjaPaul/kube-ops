@@ -8,8 +8,9 @@
   drift.py --image-toml images/arc-ci-runner/mise.toml --repo-dir DIR [--repo-dir ...] --json
       Liste les (outil, version) demandes par les depots et absentes du lock de l'image.
 
-Sources : .node-version, .nvmrc, .terraform-version, .tool-versions, mise.lock
-(fallback mise.toml), package.json engines.node et packageManager (pnpm). Seules les versions exactes comptent.
+Sources : fichiers de versions, verrou mise, pins de workflow/script, package.json,
+et scripts/visual/playwright-version.txt. Les environnements d'application créés
+par uv (ex. la version Python de Home Assistant) ne deviennent pas des outils image.
 """
 import json, os, re, sys, tomllib
 
@@ -52,9 +53,27 @@ def wanted(d):
         p = os.path.join(d, f)
         if os.path.isfile(p):
             tools = tomllib.load(open(p, "rb")).get("tools", {})
+            locked = {}
+            if has_lock:
+                lock_tools = tomllib.load(open(lock, "rb")).get("tools", {})
+                locked = {
+                    t.split(":")[-1]: {
+                        norm(entry.get("version", ""))
+                        for entry in (entries if isinstance(entries, list) else [entries])
+                        if isinstance(entry, dict)
+                    }
+                    for t, entries in lock_tools.items()
+                }
             for t, v in tools.items():
                 for x in (v if isinstance(v, list) else [v]):
-                    add(t.split(":")[-1], x["version"] if isinstance(x, dict) and "version" in x else x, include=not has_lock)
+                    version = x["version"] if isinstance(x, dict) and "version" in x else x
+                    exact = norm(version)
+                    tool = t.split(":")[-1]
+                    # Exact declarations must have an exact lock entry. Minor
+                    # selectors (e.g. python=3.12) intentionally resolve via lock.
+                    if has_lock and exact and exact not in locked.get(tool, set()):
+                        raise SystemExit(f"mise.toml/lock divergent: {tool} {exact} absent de mise.lock dans {d}")
+                    add(tool, version, include=not has_lock)
     if has_lock:
         # mise.lock is the resolved contract. mise.toml may intentionally use
         # selectors such as python = "3.12", which cannot be compared exactly.
@@ -73,6 +92,34 @@ def wanted(d):
         manager = re.match(r"pnpm@([^+]+)", str(pkg.get("packageManager", "")))
         if manager:
             add("pnpm", manager.group(1))
+    playwright = os.path.join(d, "scripts/visual/playwright-version.txt")
+    if os.path.isfile(playwright):
+        version = open(playwright, encoding="utf-8").read().strip()
+        add("playwright", version)
+    workflow_dirs = (os.path.join(d, "workflows"), os.path.join(d, ".github", "workflows"))
+    for workflows in workflow_dirs:
+        if not os.path.isdir(workflows):
+            continue
+        for name in sorted(os.listdir(workflows)):
+            if not name.endswith((".yml", ".yaml")):
+                continue
+            text = open(os.path.join(workflows, name), encoding="utf-8").read()
+            # Only explicit tool-version inputs are projected. Application
+            # installs such as `uv venv --python 3.14` remain workload versions.
+            for key, tool in (("node-version", "node"), ("python-version", "python"),
+                              ("terraform_version", "terraform"), ("terraform-version", "terraform"),
+                              ("opentofu_version", "opentofu"), ("opentofu-version", "opentofu")):
+                for match in re.finditer(rf"(?m)^\s*{re.escape(key)}:\s*['\"]?(v?\d+\.\d+\.\d+)['\"]?\s*(?:#.*)?$", text):
+                    add(tool, match.group(1))
+    script = os.path.join(d, "scripts/agent-iac.sh")
+    if os.path.isfile(script):
+        text = open(script, encoding="utf-8").read()
+        for arm in re.finditer(r"(?ms)^\s*(?:opentofu|terraform):[^\n]*\)\s*(.*?)^\s*;;", text):
+            body = arm.group(1)
+            tool = re.search(r"(?m)^\s*tool=(tofu|terraform)\s*$", body)
+            version = re.search(r"(?m)^\s*version=(\d+\.\d+\.\d+)\s*$", body)
+            if tool and version:
+                add(tool.group(1), version.group(1))
     return out
 
 def image_set_from_toml(path):
@@ -87,6 +134,19 @@ def image_set_from_toml(path):
             n = norm(x.get("version") if isinstance(x, dict) else x)
             if n:
                 s.add((ALIASES.get(t.split(":")[-1], t.split(":")[-1]), n))
+    env = tomllib.load(open(path, "rb")).get("env", {})
+    playwright = norm(env.get("PLAYWRIGHT_VERSION", ""))
+    if not playwright:
+        # Compatibility with already-pinned images built before the projection
+        # moved from Dockerfile ARG into mise.toml [env].
+        dockerfile = os.path.join(os.path.dirname(path), "Dockerfile")
+        if os.path.isfile(dockerfile):
+            text = open(dockerfile, encoding="utf-8").read()
+            match = re.search(r"(?m)^ARG PLAYWRIGHT_VERSION=(\d+\.\d+\.\d+)\s*$", text)
+            if match:
+                playwright = norm(match.group(1))
+    if playwright:
+        s.add(("playwright", playwright))
     return s
 
 def image_set_from_manifest(path):
@@ -111,6 +171,17 @@ def apply(toml_path, miss, prune_unused=None):
     listes les versions que plus aucun depot n'utilise (jamais la derniere)."""
     lines = open(toml_path).read().split("\n")
     for tool, ver in miss:
+        if tool == "playwright":
+            in_env = False
+            for i, line in enumerate(lines):
+                if line.startswith("["):
+                    in_env = line.strip() == "[env]"
+                if in_env and re.match(r'^PLAYWRIGHT_VERSION\s*=', line):
+                    lines[i] = f'PLAYWRIGHT_VERSION = "{ver}"'
+                    break
+            else:
+                sys.exit(f"env.PLAYWRIGHT_VERSION absent de {toml_path} : a ajouter a la main")
+            continue
         for i, l in enumerate(lines):
             m = re.match(r'^("?[\w:.-]+"?)\s*=\s*(.*?)(\s*#.*)?$', l)
             if not m or m.group(1).strip('"').split(":")[-1] != tool:
