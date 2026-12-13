@@ -39,8 +39,16 @@ grep -qx 'tests/harness/optio-pr-scope-check-test.sh' "$bash_list" ||
   fail "reason=not_listed file=scripts/check-bash-tests.list"
 
 # Aucun appel réseau : le script juge le fichier fourni, il ne lit pas GitHub.
-if grep -vE '^[[:space:]]*#' "$script" |
-  grep -qE '(^|[^[:alnum:]_])(curl|wget|nc|ncat|ssh|scp)([^[:alnum:]_]|$)|https?://'; then
+source_text=$(cat -- "$script") || fail "reason=script_read_failed"
+forbidden_call=0
+while IFS= read -r source_line; do
+  [[ "$source_line" =~ ^[[:space:]]*# ]] && continue
+  if [[ "$source_line" =~ (^|[^[:alnum:]_])(curl|wget|nc|ncat|ssh|scp)([^[:alnum:]_]|$)|https?:// ]]; then
+    forbidden_call=1
+    break
+  fi
+done <<<"$source_text"
+if ((forbidden_call)); then
   fail "reason=network_call_detected"
 fi
 
