@@ -53,6 +53,10 @@ spec:
             - { name: OIDC_ADMIN_GROUP, value: "authentik-admins" }
             - { name: OIDC_SIGNUP_ENABLED, value: "true" }
             - { name: OIDC_REQUIRES_EMAIL_VERIFICATION, value: "false" }
+            # PLT-176 : masque le formulaire de mot de passe. Mealie 3.28 n'applique PAS ce réglage à
+            # /api/auth/token : aucun compte ne doit garder auth_method=MEALIE. Une base neuve recrée
+            # changeme@example.com avec un mot de passe public : le neutraliser avant toute route external.
+            - { name: ALLOW_PASSWORD_LOGIN, value: "false" }
           ports:
             - { name: http, containerPort: 9000 }
           securityContext:
