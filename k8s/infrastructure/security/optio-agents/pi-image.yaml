@@ -1,4 +1,4 @@
-# PLT-542: the Pi image, for the agent pods of the admitted repositories only. Optio 0.26.9 has no image
+# PLT-542: the Pi image, for the agent pods of the admitted repositories only. Optio 0.26.12 has no image
 # per repository (the task worker passes the preset alone, and every preset shares one prefix and one
 # tag), and it cannot set imagePullSecrets on the pods it creates. This policy changes, at pod
 # creation, the image of the main container and adds the pull secret `optio-ghcr-pull`. The other
