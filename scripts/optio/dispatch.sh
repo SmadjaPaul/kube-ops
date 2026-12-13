@@ -2145,6 +2145,9 @@ mark_next_tranches() {
   while IFS= read -r entry; do
     id="$(jq -r '.id' <<<"$entry")"
     key="$(jq -r '.key' <<<"$entry")"
+    # Toutes les PR des tâches (.urls) et toutes les PR GitHub jointes sont lues : une page de
+    # pièces jointes incomplète donne []. Une pièce jointe qui n'est pas une PR GitHub (document,
+    # lien) ne prouve ni n'infirme une tranche : les PR de la Factory sont sur GitHub.
     urls="$(jq -c --argjson e "$entry" '
       [.data.issues.nodes[]? | select(.id == $e.id and .state.type == "unstarted")
        | ([.labels.nodes[]?.name | ascii_downcase]) as $labels

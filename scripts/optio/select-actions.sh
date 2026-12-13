@@ -424,6 +424,7 @@ def quota_failure:
    | ([$own[] | select(quota_failure | not)] | length) as $attempts
    | ([$own[] | .name]) as $dupes
    # PLT-642 : le dispatch a prouvé les PR ; ici, les tâches. Toute tâche active bloque.
+   # hadPr est volontairement redondant : une PR jointe à la main ne suffit pas sans PR de tâche.
    | (($i.nextTranche | length) > 0
       and ($own | any(.hadPr or .prUrl != "" or .prNumber != null))
       and ($own | all((.state | terminal_state) and (.retryPending | not)))) as $next
