@@ -73,15 +73,26 @@ spec:
             - {port: "443", protocol: TCP}
     # Gateway backend leg (cilium/cilium#47617, PLT-825): for a request sent to
     # 10.0.20.192 by a Pod, Envoy also judges that Pod's egress against the routed
-    # backend Pod, and answers 403 without this. The peer must see what a LAN client
-    # sees, without a per-app list. NetBird routes no Pod CIDR, and each backend's own
-    # ingress policy still applies. kube-system stays closed (an L3 allow there would
-    # also bypass the DNS proxy that feeds toFQDNs), except Hubble UI, a Gateway route.
+    # backend Pod, and answers 403 without this. Namespaces and Pod ports are those
+    # of the internal Gateway HTTPRoutes (13/12): a new backend must be added here.
     - toEndpoints:
         - matchExpressions:
             - key: k8s:io.kubernetes.pod.namespace
-              operator: NotIn
-              values: [kube-system, netbird]
+              operator: In
+              values: [argocd, auth, e2e-lasuite, fleet, glance, grist, hermes-engineering,
+                hermes-t-6e91c2a8, immich, karakeep, keda, lasuite, librechat, matrix,
+                mcp-gateway, media, miniflux, monitoring, music-assistant, ntfy, optio,
+                paperless, pinepods, rhdh-poc, rustical-pilot, silverbullet, svc-idp-e2e,
+                vikunja, wellness]
+      toPorts:
+        - ports: [{port: "80", protocol: TCP}, {port: "2283", protocol: TCP}, {port: "3000", protocol: TCP},
+            {port: "3002", protocol: TCP}, {port: "3080", protocol: TCP}, {port: "3456", protocol: TCP},
+            {port: "4000", protocol: TCP}, {port: "7007", protocol: TCP}, {port: "8000", protocol: TCP},
+            {port: "8008", protocol: TCP}, {port: "8010", protocol: TCP}, {port: "8040", protocol: TCP},
+            {port: "8080", protocol: TCP}, {port: "8083", protocol: TCP}, {port: "8095", protocol: TCP},
+            {port: "8096", protocol: TCP}, {port: "8484", protocol: TCP}, {port: "9000", protocol: TCP},
+            {port: "9090", protocol: TCP}, {port: "9093", protocol: TCP}, {port: "9119", protocol: TCP},
+            {port: "9980", protocol: TCP}]
     - toEndpoints:
         - matchLabels:
             k8s:io.kubernetes.pod.namespace: kube-system

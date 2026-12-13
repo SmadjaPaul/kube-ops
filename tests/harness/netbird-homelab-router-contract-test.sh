@@ -79,4 +79,14 @@ if ! yq -e '.spec.template.spec.automountServiceAccountToken == false
   echo "NETBIRD_HOMELAB_ROUTER=FAIL deployment identity or image hardening changed"; exit 1
 fi
 
+if ! yq -o=json "$policy" | jq -e '[.spec.egress[] | .toEndpoints[]?.matchExpressions[]?] as $m
+  | ($m | length) == 1 and $m[0].operator == "In"
+    and ($m[0].values | (index("kube-system") or index("netbird") or index("databases")) | not)
+    and all(.spec.egress[] | select(.toEndpoints[0].matchExpressions); (.toPorts[0].ports | length) > 0)' >/dev/null; then
+  echo "NETBIRD_HOMELAB_ROUTER=FAIL Gateway backend rule is not an explicit namespace and port list"; exit 1
+fi
+if ! yq -e '.spec.template.spec.containers[0].securityContext.capabilities.add | join(",") == "NET_ADMIN"' "$base/deployment.yaml" >/dev/null; then
+  echo "NETBIRD_HOMELAB_ROUTER=FAIL capabilities are wider than NET_ADMIN"; exit 1
+fi
+
 echo "NETBIRD_HOMELAB_ROUTER=PASS"

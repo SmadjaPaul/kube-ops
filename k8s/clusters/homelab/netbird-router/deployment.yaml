@@ -44,7 +44,7 @@ spec:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
             capabilities:
-              add: [NET_ADMIN, SYS_RESOURCE, SYS_ADMIN]
+              add: [NET_ADMIN]
           volumeMounts:
             - {name: state, mountPath: /var/lib/netbird}
             - {name: runtime, mountPath: /var/run}
