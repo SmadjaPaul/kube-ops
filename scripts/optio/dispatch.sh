@@ -2168,6 +2168,7 @@ mark_next_tranches() {
         write_github_headers
         headers="$work_dir/github-headers"
       else
+        # A PR in an unreadable private repository invalidates the whole tranche.
         ok=false
         break
       fi
