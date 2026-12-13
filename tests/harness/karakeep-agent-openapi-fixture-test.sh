@@ -40,8 +40,14 @@ jq -e '
   (.components.schemas.PaginatedBookmarks.properties.bookmarks.items["$ref"] == "#/components/schemas/BookmarkSummary") and
   (.components.schemas.BookmarkSummary.additionalProperties == false) and
   ((.components.schemas.BookmarkSummary.properties | keys | sort) == ["archived", "createdAt", "favourited", "id", "modifiedAt", "tags", "title"]) and
+  (.paths["/lists"].get.responses["200"].content["application/json"].schema.properties.lists.items["$ref"] == "#/components/schemas/List") and
+  (.paths["/lists/{listId}"].get.responses["200"].content["application/json"].schema["$ref"] == "#/components/schemas/List") and
+  (.components.schemas.List.additionalProperties == false) and
+  ((.components.schemas.List.properties | keys | sort) == ["hasCollaborators", "icon", "id", "name", "parentId", "public", "type", "userRole"]) and
   ([.components.schemas.BookmarkSummary | paths(scalars) as $p | $p[-1] as $key | select(["content", "htmlContent", "assets", "note", "summary", "contentAssetId", "fullPageArchiveAssetId", "precrawledArchiveAssetId"] | index($key))] | length == 0)
-' "$spec" >/dev/null || fail "bookmark projection exposes content, archive, note, or summary fields"
+' "$spec" >/dev/null || fail "bookmark/list projection exposes a field outside its reduced allowlist"
+grep -Fq 'excludes user-authored `description` and smart-list `query`' docs/contracts/karakeep-agent-readonly.md ||
+  fail "the redacted list projection is not documented"
 grep -Fq 'metadata-only redacted projection' docs/contracts/karakeep-agent-readonly.md ||
   fail "the metadata-only target projection is not documented"
 grep -Fq 'no such filter is configured or proven' docs/contracts/karakeep-agent-readonly.md ||
