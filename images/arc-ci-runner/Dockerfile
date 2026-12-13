@@ -22,8 +22,8 @@
 # setup-node). mise.lock porte linux-x64 et linux-arm64 pour chaque outil binaire.
 # Build natif par arch (runner ubuntu-24.04-arm), voir image-build.yaml.
 # Rien de prive, aucun secret dans l'image.
-# Playwright : la version website (scripts/visual/playwright-version.txt) est
-# projetee dans mise.toml par le workflow de derive puis consommee au build.
+# Playwright : version de website (scripts/visual/playwright-version.txt), reportee
+# a la main dans mise.toml (env.PLAYWRIGHT_VERSION) et lue au build.
 FROM ghcr.io/actions/actions-runner:2.338.0@sha256:4ffadc0002b2581327e06101fc8c06cd189232baf79fe561fac9caeb76f5e807
 
 ARG IMAGE_VERSION=tools1
@@ -117,7 +117,7 @@ RUN set -eux; \
     export HOME="$(mktemp -d)"; \
     cd /opt/ci-build; \
     MISE_OFFLINE=1 MISE_TRUSTED_CONFIG_PATHS=/opt/ci-build mise install --locked; \
-    shellcheck --version | grep -q 0.12.0; \
+    shellcheck --version | grep -q 0.11.0; \
     node --version | grep -q '^v24\.22\.3$'; \
     test -s /etc/arc-ci-runner/tools.json; \
     # Le cache d'outils est sous l'arch que setup-node calcule (process.arch).
