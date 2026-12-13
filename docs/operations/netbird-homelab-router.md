@@ -26,10 +26,14 @@ The router CiliumNetworkPolicy allows DNS through CoreDNS, NetBird Cloud control
 
 `10.0.20.60` is the address of `homeops-01`, and the homelab Cilium does not match node IPs with CIDR selectors (`policy-cidr-match-mode` is empty). The policy therefore selects the local node with the `host` entity; a `/32` rule would drop the traffic. Replacing this with a `toCIDRSet` rule, or running the peer on another node, breaks API access.
 
-Known limit before activation: traffic sent to the internal Gateway `10.0.20.192` is also checked by Envoy against the source pod's egress to the final backend pod (same behaviour as the Grist hairpin, PLT-825). This policy allows the Gateway address only, so HTTPS requests through the peer are expected to receive `403 Access denied` until backend egress is decided. Qualify it first with `curl --resolve <internal-host>:443:10.0.20.192` through the peer. Runtime: NOT_PROVEN.
+## Gateway backend leg (owner decision)
+
+Envoy also judges a Pod's request to `10.0.20.192` against the source Pod's egress to the routed backend (cilium/cilium#47617, PLT-825). With the endpoints above alone, the internal HTTPS hosts answered `403`; this was measured on 13/12 from a temporary namespace carrying the policy. The policy therefore also allows every Pod outside `kube-system` and `netbird`, plus Hubble UI on 8081, and denies the data-store ports 1883, 3306, 5432, 6379 and 27017. This is wider than the PLT-843 wording ("no Pod or Service CIDR access"): NetBird routes no Pod CIDR to clients, but the router Pod itself can reach Pods, within what each destination's ingress policy admits.
+
+Home Assistant runs with hostNetwork, so its backend is the node: `hassio.smadja.dev` still answers `403` through this policy, which does not allow `host` on 8123.
 
 Once the peer is active, a client that accepts its routes reaches the four `/32` endpoints through it instead of the LAN. Keep `netbird down` as the fallback for operator access from the LAN.
 
 The shared clusterwide DNS/Kubernetes API policy has an audit-only default-deny setting and an additive `10.0.0.0/8` allow. PLT-843 excludes only the `netbird` namespace from that broad policy; other namespaces and their policy composition remain unchanged. The local Cilium policy selects only `app.kubernetes.io/name=netbird-router` and enforces default deny for its ingress and egress.
 
-Evidence in this change is static only. It does not show that the key has been promoted, that Argo has reconciled the resources, or that NetBird routes work at runtime.
+Peer enrollment, Argo reconciliation, NetBird routes, relay and access from an external network are NOT_PROVEN.

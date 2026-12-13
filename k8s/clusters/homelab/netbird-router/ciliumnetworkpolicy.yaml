@@ -1,6 +1,7 @@
 # PLT-843: isolate the routing peer from the shared 10.0.0.0/8 audit allowlist.
-# The only private destinations are three approved /32s plus the local node, on
-# their declared ports.
+# Off-cluster, the only private destinations are three approved /32s plus the
+# local node, on their declared ports. In-cluster, Pods are reachable only so that
+# the internal Gateway can forward to its backends (see the last egress rules).
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
@@ -70,3 +71,34 @@ spec:
       toPorts:
         - ports:
             - {port: "443", protocol: TCP}
+    # Gateway backend leg (cilium/cilium#47617, PLT-825): for a request sent to
+    # 10.0.20.192 by a Pod, Envoy also judges that Pod's egress against the routed
+    # backend Pod, and answers 403 without this. The peer must see what a LAN client
+    # sees, without a per-app list. NetBird routes no Pod CIDR, and each backend's own
+    # ingress policy still applies. kube-system stays closed (an L3 allow there would
+    # also bypass the DNS proxy that feeds toFQDNs), except Hubble UI, a Gateway route.
+    - toEndpoints:
+        - matchExpressions:
+            - key: k8s:io.kubernetes.pod.namespace
+              operator: NotIn
+              values: [kube-system, netbird]
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s:k8s-app: hubble-ui
+      toPorts:
+        - ports:
+            - {port: "8081", protocol: TCP}
+  # No Gateway backend is a data store: keep those closed to the peer.
+  egressDeny:
+    - toEndpoints:
+        - matchExpressions:
+            - key: k8s:io.kubernetes.pod.namespace
+              operator: Exists
+      toPorts:
+        - ports:
+            - {port: "1883", protocol: TCP}
+            - {port: "3306", protocol: TCP}
+            - {port: "5432", protocol: TCP}
+            - {port: "6379", protocol: TCP}
+            - {port: "27017", protocol: TCP}
