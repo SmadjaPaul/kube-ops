@@ -240,10 +240,9 @@ items = {(item["tool"], item["version"]) for item in json.loads(sys.argv[1])}
 assert items == {
     ("node", "26.13.1"), ("python", "3.15.3"), ("terraform", "1.17.3"),
     ("opentofu", "1.13.1"), ("terraform", "1.17.1"),
-    ("terraform", "1.12.2"), ("playwright", "1.58.2"),
+    ("terraform", "1.12.2"), ("playwright", "1.58.2"), ("uv", "0.13.5"),
 }, items
 assert ("python", "3.14.0") not in items
-assert ("uv", "0.13.5") not in items
 PY
 mkdir -p "$tmp/mismatch"
 cat >"$tmp/mismatch/mise.toml" <<'EOF'
