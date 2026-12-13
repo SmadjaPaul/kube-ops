@@ -2114,6 +2114,86 @@ run_decision() {
   return 0
 }
 
+# --- tranche suivante (PLT-642) ---------------------------------------------------
+
+# Un ticket à faire, sans assigné ni autre claim wip:, dont TOUTES les PR (tâches et pièces
+# jointes Linear) sont lues mergées sur GitHub avec « Part of <ticket> » et une ligne « Reste : »,
+# sans « Fixes », reçoit « .nextTranche » (les URL). Le sélecteur garde les tâches et les
+# plafonds. Toute lecture impossible ne marque rien (échec fermé).
+readonly MAX_TRANCHE_READS=10
+# shellcheck disable=SC2016
+readonly TRANCHE_QUERY='query OptioTranche($ids: [ID!]) {
+  issues(filter: { id: { in: $ids } }, first: 50) {
+    nodes { id state { type } assignee { id } labels { nodes { name } }
+      attachments(first: 20) { nodes { url } pageInfo { hasNextPage } } }
+  }
+}'
+
+mark_next_tranches() {
+  local entry id key url urls ok headers name num reads=0
+  jq -c --slurpfile tasks "$work_dir/tasks.json" '
+    [.data.issues.nodes[]? | select(.assignee == null and (.id // "") != "")
+     | select([.labels.nodes[]?.name | ascii_downcase | select(startswith("wip:") and . != "wip:optio")] == [])
+     | .identifier as $key
+     | {id, key: $key, urls: [$tasks[0][] | select((.title // "") | startswith("[" + $key + "]")) | .prUrl // "" | select(. != "")]}
+     | select(.urls != [])]' "$work_dir/linear.json" >"$work_dir/tranche.json" || return 0
+  [ "$(jq length "$work_dir/tranche.json")" != 0 ] || return 0
+  jq --arg q "$TRANCHE_QUERY" '{query: $q, variables: {ids: map(.id)}}' \
+    "$work_dir/tranche.json" >"$work_dir/tranche-request.json"
+  linear_send "$work_dir/tranche-request.json" || return 0
+  cp "$HTTP_BODY" "$work_dir/tranche-linear.json"
+  while IFS= read -r entry; do
+    id="$(jq -r '.id' <<<"$entry")"
+    key="$(jq -r '.key' <<<"$entry")"
+    # Toutes les PR des tâches (.urls) et toutes les PR GitHub jointes sont lues : une page de
+    # pièces jointes incomplète donne []. Une pièce jointe qui n'est pas une PR GitHub (document,
+    # lien) ne prouve ni n'infirme une tranche : les PR de la Factory sont sur GitHub.
+    urls="$(jq -c --argjson e "$entry" '
+      [.data.issues.nodes[]? | select(.id == $e.id and .state.type == "unstarted")
+       | ([.labels.nodes[]?.name | ascii_downcase]) as $labels
+       | select((.assignee // null) == null and ($labels | index("wip:optio") != null)
+         and ([$labels[] | select(startswith("wip:") and . != "wip:optio")] | length == 0))
+       | select(.attachments.pageInfo.hasNextPage == false)
+       | ($e.urls + [.attachments.nodes[]?.url | select(test("^https://github\\.com/[^/]+/[^/]+/pull/[0-9]+"; "i"))])
+       | map(ascii_downcase | sub("/+$"; "")) | unique] | .[0] // []' "$work_dir/tranche-linear.json")" || continue
+    [ "$urls" != '[]' ] || continue
+    ok=true
+    while IFS= read -r url; do
+      if [[ ! "$url" =~ ^https://github\.com/smadjapaul/([a-z0-9._-]+)/pull/([0-9]+)$ ]] ||
+        [ "$reads" -ge "$MAX_TRANCHE_READS" ]; then
+        ok=false
+        break
+      fi
+      name=${BASH_REMATCH[1]} num=${BASH_REMATCH[2]} # read_github_token écrase BASH_REMATCH
+      if read_github_token; then
+        headers="$work_dir/github-read-headers"
+      elif is_public_repo "$name"; then
+        write_github_headers
+        headers="$work_dir/github-headers"
+      else
+        # A PR in an unreadable private repository invalidates the whole tranche.
+        ok=false
+        break
+      fi
+      reads=$((reads + 1))
+      if ! http_request GET "https://api.github.com/repos/smadjapaul/$name/pulls/$num" "$headers" ||
+        ! jq -e --arg id "$key" '.merged == true and ((.body // "")
+          | test("part of[ \\t]+\\[?" + $id + "(?![0-9])"; "i")
+            and test("(^|\\n)[ \\t>*#-]*reste[ \\t*]*:[ \\t*]*\\S"; "i")
+            and (test("(fixes|closes|resolves)[ \\t]+\\[?" + $id + "(?![0-9])"; "i") | not))' \
+          "$HTTP_BODY" >/dev/null 2>&1; then
+        ok=false
+        break
+      fi
+    done < <(jq -r '.[]' <<<"$urls")
+    [ "$ok" = true ] || continue
+    jq --arg id "$id" --argjson urls "$urls" \
+      '(.data.issues.nodes[] | select(.id == $id)) |= (.nextTranche = $urls)' \
+      "$work_dir/linear.json" >"$work_dir/linear.tmp" && mv "$work_dir/linear.tmp" "$work_dir/linear.json"
+  done < <(jq -c '.[]' "$work_dir/tranche.json")
+  return 0
+}
+
 # --- tâches mergées et blocages (PLT-560) ----------------------------------------
 
 # shellcheck disable=SC2016
@@ -3844,6 +3924,7 @@ main() {
   drop_scope_refusals
   add_review_blocks
   count_places
+  mark_next_tranches
   if ! run_decision; then
     emit_output
     return 1
