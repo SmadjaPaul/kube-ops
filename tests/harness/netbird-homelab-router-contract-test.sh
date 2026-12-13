@@ -62,6 +62,10 @@ fi
 if ! yq -e '.spec.template.spec.automountServiceAccountToken == false
   and .spec.template.spec.hostNetwork == false
   and .spec.template.spec.nodeSelector."kubernetes.io/hostname" == "homeops-01"
+  and .spec.template.spec.containers[0].securityContext.allowPrivilegeEscalation == false
+  and .spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem == true
+  and ([.spec.template.spec.containers[0].volumeMounts[] | select(.mountPath == "/var/lib/netbird")] | length) > 0
+  and ([.spec.template.spec.containers[0].volumeMounts[] | select(.mountPath == "/var/run")] | length) > 0
   and .spec.template.spec.containers[0].securityContext.privileged != true
   and (.spec.template.spec.containers[0].image | test("@sha256:"))' "$base/deployment.yaml" >/dev/null; then
   echo "NETBIRD_HOMELAB_ROUTER=FAIL deployment identity or image hardening changed"; exit 1
