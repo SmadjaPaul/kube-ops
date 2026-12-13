@@ -244,6 +244,12 @@ for route in routes:
             value = t.get("policies", {}).get("backendAuth", {}).get("key", {}).get("value")
             if expected is None or t["mcp"]["host"] != expected[0] or value != {"file": expected[1]}:
                 errors.append("engineering: endpoint/credential dedie different")
+        github = next((t for t in targets if t["name"] == "github"), {})
+        github_policies = github.get("policies", {})
+        if (set(github_policies) != {"backendAuth", "http"}
+                or set(github_policies.get("backendAuth", {})) != {"key"}
+                or github_policies.get("http") != {"requestTimeout": "30s"}):
+            errors.append("engineering: backendAuth et http doivent rester des politiques sœurs pour GitHub")
     for target in targets:
         value = target.get("policies", {}).get("backendAuth", {}).get("key", {}).get("value")
         if not isinstance(value, dict) or set(value) != {"file"}:
