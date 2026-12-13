@@ -62,8 +62,16 @@ grep -qx 'tests/harness/optio-dispatch-test.sh' "$bash_list" ||
 
 # Le travail de commande n'a ni dépôt cloné ni authentification GitHub : le
 # script ne doit appeler que curl, jamais gh, wget ni un shell réseau.
-if grep -vE '^[[:space:]]*#' "$script" |
-  grep -qE '(^|[^[:alnum:]_])(gh|wget|nc|ncat|ssh|scp)([^[:alnum:]_]|$)'; then
+source_text=$(cat -- "$script") || fail "reason=script_read_failed"
+forbidden_client=0
+while IFS= read -r source_line; do
+  [[ "$source_line" =~ ^[[:space:]]*# ]] && continue
+  if [[ "$source_line" =~ (^|[^[:alnum:]_])(gh|wget|nc|ncat|ssh|scp)([^[:alnum:]_]|$) ]]; then
+    forbidden_client=1
+    break
+  fi
+done <<<"$source_text"
+if ((forbidden_client)); then
   fail "reason=forbidden_client_detected"
 fi
 

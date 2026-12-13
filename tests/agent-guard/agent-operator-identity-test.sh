@@ -162,7 +162,8 @@ for frag in 'object.spec.template.spec == params.spec.jobTemplate.spec.template.
   'object.spec.backoffLimit' 'params.spec.jobTemplate.spec.backoffLimit' \
   'object.spec.activeDeadlineSeconds' 'params.spec.jobTemplate.spec.activeDeadlineSeconds' \
   'object.spec.ttlSecondsAfterFinished' 'params.spec.jobTemplate.spec.ttlSecondsAfterFinished'; do
-  yq -N "$CP | .spec" "$VAP" | grep -qF "$frag" || ko "policy cronjob-run sans contrôle '$frag'"
+  cronjob_spec=$(yq -N "$CP | .spec" "$VAP") || ko "lecture policy cronjob-run impossible"
+  [[ "$cronjob_spec" == *"$frag"* ]] || ko "policy cronjob-run sans contrôle '$frag'"
 done
 ok "policy cronjob-run : pod spec, labels, annotations, manualSelector, parallelism, completions, reprise et délais contrôlés"
 check "garde : manualRun limité à la création d'un Job nommé <cronjob>-manual-<14 chiffres>" \
@@ -174,7 +175,12 @@ for ns in $cjr_ns; do grep -qxF "$ns" <<<"$scope" && ko "namespace run-cronjob a
 ok "namespaces run-cronjob hors scope.tsv"
 for p in $pairs; do
   f=$(grep -rlE "^  name: ${p#*/}\$" k8s/applications k8s/infrastructure k8s/optional/factory-review | xargs grep -l '^kind: CronJob' 2>/dev/null | head -1 || true)
-  [ -n "$f" ] && yq -N "select(.kind == \"CronJob\" and .metadata.name == \"${p#*/}\") | .metadata.namespace // \"\"" "$f" | grep -qxE "(${p%/*})?" ||
+  namespace=""
+  if [ -n "$f" ]; then
+    namespace=$(yq -N "select(.kind == \"CronJob\" and .metadata.name == \"${p#*/}\") | .metadata.namespace // \"\"" "$f") ||
+      ko "lecture du namespace du CronJob $p impossible"
+  fi
+  { [ -n "$f" ] && [[ "$namespace" =~ ^(${p%/*})?$ ]]; } ||
     ko "CronJob $p absent de Git (k8s/applications, k8s/infrastructure, k8s/optional/factory-review)"
 done
 ok "chaque CronJob de cronjob-run.tsv est déclaré dans Git"
