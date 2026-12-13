@@ -31,8 +31,8 @@
 "skipped": [
 {"id":"PRD-2","reason":"travail existant : [PRD-2] T2"},
 {"id":"PRD-3","reason":"travail existant : [PRD-3] T3"},
-{"id":"PRD-4","reason":"travail existant : [PRD-4] T4"},
-{"id":"PRD-5","reason":"travail existant : [PRD-5] T5"},
+{"id":"PRD-4","reason":"plafond de tâches sans PR atteint"},
+{"id":"PRD-5","reason":"plafond total de tâches atteint"},
 {"id":"PRD-6","reason":"travail existant : [PRD-6] T6"},
 {"id":"PRD-7","reason":"assigné"}
 ]}}

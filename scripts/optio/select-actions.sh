@@ -459,7 +459,9 @@ def quota_failure:
       elif $reprise and ($attempts >= $max_attempts or ($own | length) >= $max_tasks) then
         {reason: ("tentatives épuisées : " + ($own | length | tostring) + " tâches finies sans PR")}
       elif $reprise then null
-      elif $next and $no_pr < $max_attempts and ($own | length) < $max_tasks then null
+      elif $next and $no_pr >= $max_attempts then {reason: "plafond de tâches sans PR atteint"}
+      elif $next and ($own | length) >= $max_tasks then {reason: "plafond total de tâches atteint"}
+      elif $next then null
       elif ($dupes | length) > 0 then {reason: ("travail existant : " + $dupes[0])}
       else null end) as $skip
    | . + {repo: $repo, skip_reason: ($skip.reason // null), skip_rule: ($skip.rule // null),
