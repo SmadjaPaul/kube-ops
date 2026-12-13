@@ -226,6 +226,16 @@ refused "Secret" delete "$ns1" secret/x
 refused "PVC" delete "$ns1" pvc/data
 refused "Service" patch "$ns1" svc/x '{}'
 refused "verbe inconnu" exec "$ns1" deploy/web
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+printf '# scope sans namespace\n' >"$tmp/empty-scope.tsv"
+empty_scope_rc=0
+KUBECTL_RW_SCOPE="$tmp/empty-scope.tsv" KUBECTL_RW_PLAN=1 bash "$W" restart "" deploy/web >/dev/null 2>&1 || empty_scope_rc=$?
+[ "$empty_scope_rc" = 64 ] && ok "scope vide : namespace vide refusé" || ko "scope vide : namespace vide accepté (rc=$empty_scope_rc)"
+printf '\tcomment-only\n' >"$tmp/blank-entry-scope.tsv"
+blank_entry_rc=0
+KUBECTL_RW_SCOPE="$tmp/blank-entry-scope.tsv" KUBECTL_RW_PLAN=1 bash "$W" restart "" deploy/web >/dev/null 2>&1 || blank_entry_rc=$?
+[ "$blank_entry_rc" = 64 ] && ok "entrée scope vide : namespace vide refusé" || ko "entrée scope vide : namespace vide accepté (rc=$blank_entry_rc)"
 refused "argument libre --force" delete "$ns1" pod/x --force
 refused "argument --kubeconfig" restart "$ns1" deploy/web --kubeconfig=/tmp/x
 refused "scale non entier" scale "$ns1" deploy/web -1
@@ -240,8 +250,6 @@ refused "patch json non tableau" patch "$ns1" deploy/web '{}' json
 refused "nom invalide" delete "$ns1" pod/X_Y
 refused "sans cible KIND/NAME" restart "$ns1" web
 refused "apply depuis stdin" apply "$ns1" -
-tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
 printf 'apiVersion: v1\nkind: Secret\nmetadata: {name: s}\n' >"$tmp/secret.yaml"
 printf 'apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: d, namespace: auth}\n' >"$tmp/otherns.yaml"
 printf 'apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: d}\n---\napiVersion: batch/v1\nkind: CronJob\nmetadata: {name: c, namespace: %s}\n' "$ns1" >"$tmp/ok.yaml"

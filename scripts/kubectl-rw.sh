@@ -64,7 +64,7 @@ if [ "$verb" != run-cronjob ]; then
     refuse "lecture du périmètre impossible : $SCOPE"
   scope_match=0
   while IFS= read -r allowed_ns; do
-    [ "$allowed_ns" = "$ns" ] && scope_match=1
+    [ -n "$allowed_ns" ] && [ "$allowed_ns" = "$ns" ] && scope_match=1
   done <<<"$scope_names"
   [ "$scope_match" = 1 ] ||
     refuse "namespace '$ns' hors périmètre agent-operator (scope.tsv)"
