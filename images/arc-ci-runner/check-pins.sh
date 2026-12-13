@@ -23,7 +23,8 @@ for app in "$root"/k8s/optional/github-actions-arc*/runner-application*.yaml; do
   repo="$(sed -n 's/.*githubConfigUrl: *https:\/\/github\.com\/SmadjaPaul\/\([A-Za-z0-9_-]*\).*/\1/p' "$app")"
   if [[ -z "$sha" || -z "$repo" || ! -d "$repos/$repo" ]] ||
     ! git -C "$root" show "$sha:images/arc-ci-runner/mise.lock" >"$tmp/mise.lock" 2>/dev/null ||
-    ! git -C "$root" show "$sha:images/arc-ci-runner/mise.toml" >"$tmp/mise.toml" 2>/dev/null; then
+    ! git -C "$root" show "$sha:images/arc-ci-runner/mise.toml" >"$tmp/mise.toml" 2>/dev/null ||
+    ! git -C "$root" show "$sha:images/arc-ci-runner/Dockerfile" >"$tmp/Dockerfile" 2>/dev/null; then
     fail "$name : image épinglée ou dépôt servi illisible, contrôle impossible"
     continue
   fi
@@ -40,7 +41,12 @@ for app in "$root"/k8s/optional/github-actions-arc*/runner-application*.yaml; do
   # Les outils que l'image n'embarque pour aucune version ne relèvent pas d'une promotion.
   stale=""
   for item in $missing; do
-    if grep -qE "^\[\[tools\.\"?([a-z]+:)?${item%@*}\"?\]\]" "$tmp/mise.lock"; then
+    tool="${item%@*}"
+    # Playwright is installed from PLAYWRIGHT_VERSION (not a mise.lock entry).
+    # drift.py reads the old Dockerfile ARG when the pinned image predates the
+    # move to mise.toml [env].
+    if [[ "$tool" == playwright ]] ||
+      grep -qE "^\[\[tools\.\"?([a-z]+:)?${tool}\"?\]\]" "$tmp/mise.lock"; then
       stale+="$item "
     fi
   done

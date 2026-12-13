@@ -199,6 +199,39 @@ printf '[tools]\n' >"$tmp/old-image/mise.toml"
 printf 'ARG PLAYWRIGHT_VERSION=1.58.2\n' >"$tmp/old-image/Dockerfile"
 old_playwright="$(python3 -I "$script" --image-toml "$tmp/old-image/mise.toml" --repo-dir "$tmp/playwright-source")"
 [[ "$old_playwright" == '[]' ]]
+printf '[env]\nPLAYWRIGHT_VERSION = "1.57.0"\n' >"$tmp/old-image/mise.toml"
+old_playwright_missing="$(python3 -I "$script" --image-toml "$tmp/old-image/mise.toml" --repo-dir "$tmp/playwright-source")"
+[[ "$old_playwright_missing" == '[{"tool": "playwright", "version": "1.58.2"}]' ]]
+
+# Exercise check-pins against a pinned legacy image. Playwright is intentionally
+# absent from mise.lock there; its Dockerfile ARG still determines pass/fail.
+pin_root="$tmp/pin-repo"
+mkdir -p "$pin_root/images/arc-ci-runner" \
+  "$pin_root/k8s/optional/github-actions-arc-home" \
+  "$tmp/pin-repos/website/scripts/visual"
+cp "$root/images/arc-ci-runner/check-pins.sh" "$pin_root/images/arc-ci-runner/check-pins.sh"
+cp "$script" "$pin_root/images/arc-ci-runner/drift.py"
+printf '[tools]\n' >"$pin_root/images/arc-ci-runner/mise.toml"
+printf '[[tools.node]]\nversion = "26.13.1"\n' >"$pin_root/images/arc-ci-runner/mise.lock"
+printf 'ARG PLAYWRIGHT_VERSION=1.57.0\n' >"$pin_root/images/arc-ci-runner/Dockerfile"
+printf 'image: ghcr.io/smadjapaul/arc-ci-runner:tools1-%s@sha256:%s\ngithubConfigUrl: https://github.com/SmadjaPaul/website\n' \
+  'PLACEHOLDER' 'deadbeef' >"$pin_root/k8s/optional/github-actions-arc-home/runner-application.yaml"
+git -C "$pin_root" init -q
+git -C "$pin_root" add .
+git -C "$pin_root" -c user.name='ARC drift test' -c user.email='arc-drift-test@example.invalid' \
+  commit -qm 'fixture: pinned legacy runner image'
+pin_sha="$(git -C "$pin_root" rev-parse HEAD)"
+sed -i.bak "s/PLACEHOLDER/$pin_sha/g; s/deadbeef/${pin_sha}/g" \
+  "$pin_root/k8s/optional/github-actions-arc-home/runner-application.yaml"
+rm -f "$pin_root/k8s/optional/github-actions-arc-home/runner-application.yaml.bak"
+printf '1.58.2\n' >"$tmp/pin-repos/website/scripts/visual/playwright-version.txt"
+printf '%s\n' '0123456789abcdef0123456789abcdef01234567' >"$tmp/pin-repos/website/.source-commit"
+if (cd "$pin_root" && bash images/arc-ci-runner/check-pins.sh "$tmp/pin-repos") >"$tmp/pin-mismatch.out" 2>&1; then
+  echo 'legacy image with stale Playwright pin passed check-pins' >&2
+  exit 1
+fi
+grep -q 'playwright@1.58.2' "$tmp/pin-mismatch.out"
+echo 'LEGACY_PLAYWRIGHT_PIN=PASS stale_pin_detected=1.57.0 required=1.58.2'
 
 # Real execution pins from workflows/scripts are deduplicated against root locks.
 # uv's app-created Python environment is intentionally not promoted as a shared
@@ -253,11 +286,17 @@ cat >"$tmp/mismatch/mise.lock" <<'EOF'
 [[tools.node]]
 version = "26.12.0"
 EOF
+printf '{"node":[{"version":"26.13.1"}]}\n' >"$tmp/image/tools.json"
 if python3 -I "$script" --image-toml "$tmp/image/mise.toml" --repo-dir "$tmp/mismatch" >"$tmp/mismatch.out" 2>&1; then
   echo 'mise.toml/lock mismatch was not rejected' >&2
   exit 1
 fi
 grep -q 'mise.toml/lock divergent' "$tmp/mismatch.out"
+if ! python3 -I "$script" --local "$tmp/mismatch" --manifest "$tmp/image/tools.json" >"$tmp/local-mismatch.out" 2>&1; then
+  echo 'local mode must remain fail-open on mise.toml/lock mismatch' >&2
+  exit 1
+fi
+grep -q 'drift: ignore (mise.toml/lock divergent' "$tmp/local-mismatch.out"
 echo 'EXECUTED_TOOL_PINS=PASS workflow=deduplicated script-exceptions=retained app-python=excluded playwright=tracked uv=shared'
 
 python3 -I "$script" --apply --prune --image-toml "$tmp/image/mise.toml" --repo-dir "$tmp/repo" --repo-dir "$tmp/homelab" --repo-dir "$tmp/harness" >/dev/null
