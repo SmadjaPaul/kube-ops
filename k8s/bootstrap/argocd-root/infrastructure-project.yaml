@@ -92,6 +92,9 @@ spec:
       server: https://kubernetes.default.svc
     - namespace: mqtt
       server: https://kubernetes.default.svc
+    # PLT-843: homelab NetBird routing peer (not yet wired into the ApplicationSet).
+    - namespace: netbird
+      server: https://kubernetes.default.svc
     - namespace: node-feature-discovery
       server: https://kubernetes.default.svc
     - namespace: open-webui

@@ -1,5 +1,6 @@
 # PLT-843: isolate the routing peer from the shared 10.0.0.0/8 audit allowlist.
-# The only private destinations are the four approved /32s and their declared ports.
+# The only private destinations are three approved /32s plus the local node, on
+# their declared ports.
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
@@ -53,9 +54,12 @@ spec:
       toPorts:
         - ports:
             - {port: "8006", protocol: TCP}
-    # Talos/Kubernetes API and Talos management.
-    - toCIDRSet:
-        - {cidr: 10.0.20.60/32}
+    # Talos/Kubernetes API and Talos management on 10.0.20.60, the address of
+    # homeops-01 itself. Cilium does not match node IPs with CIDR selectors
+    # (policy-cidr-match-mode is empty), so the node is selected by entity. The
+    # peer is pinned to homeops-01, so `host` is that node.
+    - toEntities:
+        - host
       toPorts:
         - ports:
             - {port: "6443", protocol: TCP}

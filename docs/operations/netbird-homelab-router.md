@@ -15,14 +15,20 @@ After the promotion is confirmed without displaying the value, a follow-up chang
 
 Admission review: the namespace explicitly uses the `privileged` Pod Security level required for `NET_ADMIN`, `SYS_ADMIN`, and `SYS_RESOURCE`; the container is not `privileged: true`, has no host network, and disables privilege escalation. The standard NetBird routing image runs rootful with the minimum documented capabilities; a narrow Semgrep exception documents that requirement. Its root filesystem is read-only, state is on the declared hostPath, runtime socket is on memory `emptyDir`, and logs go to stdout. The hostPath baseline check is audit-only; the existing OKE router uses the same hostPath pattern. No cluster access or admission-server probe was run.
 
-The router CiliumNetworkPolicy allows DNS through CoreDNS, NetBird Cloud control/STUN/relay traffic on the documented client ports, and only these private destination `/32` and port pairs:
+The router CiliumNetworkPolicy allows DNS through CoreDNS, NetBird Cloud control/STUN/relay traffic on the documented client ports, and only these private destination and port pairs:
 
 | Endpoint | Allowed ports |
 | --- | --- |
 | UniFi `10.0.20.1` | TCP 443, TCP/UDP 53 |
 | Proxmox `10.0.20.51` | TCP 8006 |
-| Talos/Kubernetes API `10.0.20.60` | TCP 6443, TCP 50000 |
+| Talos/Kubernetes API `10.0.20.60` (entity `host`) | TCP 6443, TCP 50000 |
 | Internal Gateway `10.0.20.192` | TCP 443 |
+
+`10.0.20.60` is the address of `homeops-01`, and the homelab Cilium does not match node IPs with CIDR selectors (`policy-cidr-match-mode` is empty). The policy therefore selects the local node with the `host` entity; a `/32` rule would drop the traffic. Replacing this with a `toCIDRSet` rule, or running the peer on another node, breaks API access.
+
+Known limit before activation: traffic sent to the internal Gateway `10.0.20.192` is also checked by Envoy against the source pod's egress to the final backend pod (same behaviour as the Grist hairpin, PLT-825). This policy allows the Gateway address only, so HTTPS requests through the peer are expected to receive `403 Access denied` until backend egress is decided. Qualify it first with `curl --resolve <internal-host>:443:10.0.20.192` through the peer. Runtime: NOT_PROVEN.
+
+Once the peer is active, a client that accepts its routes reaches the four `/32` endpoints through it instead of the LAN. Keep `netbird down` as the fallback for operator access from the LAN.
 
 The shared clusterwide DNS/Kubernetes API policy has an audit-only default-deny setting and an additive `10.0.0.0/8` allow. PLT-843 excludes only the `netbird` namespace from that broad policy; other namespaces and their policy composition remain unchanged. The local Cilium policy selects only `app.kubernetes.io/name=netbird-router` and enforces default deny for its ingress and egress.
 
