@@ -454,8 +454,8 @@ binds:
                         backendAuth:
                           key:
                             value: {file: /secrets/engineering-github/token}
-                          http:
-                            requestTimeout: 30s
+                        http:
+                          requestTimeout: 30s
                     # Observe the existing dispatcher; no direct launch or administration tools.
                     - name: optio
                       mcp:
