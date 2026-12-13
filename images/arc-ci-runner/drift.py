@@ -72,7 +72,7 @@ def wanted(d):
                     # Exact declarations must have an exact lock entry. Minor
                     # selectors (e.g. python=3.12) intentionally resolve via lock.
                     if has_lock and exact and exact not in locked.get(tool, set()):
-                        raise SystemExit(f"mise.toml/lock divergent: {tool} {exact} absent de mise.lock dans {d}")
+                        raise ValueError(f"mise.toml/lock divergent: {tool} {exact} absent de mise.lock dans {d}")
                     add(tool, version, include=not has_lock)
     if has_lock:
         # mise.lock is the resolved contract. mise.toml may intentionally use
