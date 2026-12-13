@@ -3,6 +3,8 @@ source:
   routeRoots:
   - k8s/applications
   - k8s/infrastructure
+  generatedRouteSources:
+  - k8s/optional/hermes-engineering/values.json
   eligibility: HTTPRoute with parentRef gateway/internal; dormant and staged files excluded
 target:
   recordType: A
@@ -10,7 +12,7 @@ target:
   address: 10.0.20.192
 resolverConfigFragment: |-
   template IN A smadja.dev {
-      match "^(account[.]smadja[.]dev|aiostreams[.]smadja[.]dev|alertmanager[.]smadja[.]dev|argocd[.]smadja[.]dev|auth[.]smadja[.]dev|book[.]smadja[.]dev|chat[.]smadja[.]dev|glance[.]smadja[.]dev|grafana[.]smadja[.]dev|grist[.]smadja[.]dev|hassio[.]smadja[.]dev|hubble[.]smadja[.]dev|immich[.]smadja[.]dev|ittools[.]smadja[.]dev|karakeep[.]smadja[.]dev|matrix[.]smadja[.]dev|mcp[.]smadja[.]dev|mealie[.]smadja[.]dev|media[.]smadja[.]dev|music[.]smadja[.]dev|notes[.]smadja[.]dev|ntfy[.]smadja[.]dev|opencode[.]smadja[.]dev|optio[.]smadja[.]dev|paperless[.]smadja[.]dev|pdf[.]smadja[.]dev|pinepods[.]smadja[.]dev|prometheus[.]smadja[.]dev|research[.]smadja[.]dev|rhdh-poc[.]smadja[.]dev|romm[.]smadja[.]dev|rss[.]smadja[.]dev|search[.]smadja[.]dev|sure[.]smadja[.]dev|tasks[.]smadja[.]dev|trilium[.]smadja[.]dev)[.]$"
+      match "^(account[.]smadja[.]dev|aiostreams[.]smadja[.]dev|alertmanager[.]smadja[.]dev|argocd[.]smadja[.]dev|auth[.]smadja[.]dev|book[.]smadja[.]dev|chat[.]smadja[.]dev|glance[.]smadja[.]dev|grafana[.]smadja[.]dev|grist[.]smadja[.]dev|hassio[.]smadja[.]dev|hermes-engineering[.]smadja[.]dev|hubble[.]smadja[.]dev|immich[.]smadja[.]dev|ittools[.]smadja[.]dev|karakeep[.]smadja[.]dev|matrix[.]smadja[.]dev|mcp[.]smadja[.]dev|mealie[.]smadja[.]dev|media[.]smadja[.]dev|music[.]smadja[.]dev|notes[.]smadja[.]dev|ntfy[.]smadja[.]dev|opencode[.]smadja[.]dev|optio[.]smadja[.]dev|paperless[.]smadja[.]dev|pdf[.]smadja[.]dev|pinepods[.]smadja[.]dev|prometheus[.]smadja[.]dev|research[.]smadja[.]dev|rhdh-poc[.]smadja[.]dev|romm[.]smadja[.]dev|rss[.]smadja[.]dev|search[.]smadja[.]dev|sure[.]smadja[.]dev|tasks[.]smadja[.]dev|trilium[.]smadja[.]dev)[.]$"
       answer "{{ .Name }} 300 IN A 10.0.20.192"
       rcode NOERROR
       fallthrough
@@ -35,6 +37,7 @@ eligibleHostnames:
 - grafana.smadja.dev
 - grist.smadja.dev
 - hassio.smadja.dev
+- hermes-engineering.smadja.dev
 - hubble.smadja.dev
 - immich.smadja.dev
 - ittools.smadja.dev
@@ -74,6 +77,7 @@ privateHostnames:
 - grafana.smadja.dev
 - grist.smadja.dev
 - hassio.smadja.dev
+- hermes-engineering.smadja.dev
 - hubble.smadja.dev
 - immich.smadja.dev
 - ittools.smadja.dev
@@ -146,7 +150,8 @@ comparison:
   - sure.smadja.dev
   - tasks.smadja.dev
   - trilium.smadja.dev
-  additions: []
+  additions:
+  - hermes-engineering.smadja.dev
   removals:
   - calendar.smadja.dev
   - fitness.smadja.dev

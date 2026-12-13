@@ -59,9 +59,14 @@ name is referenced by no manifest. On the `homelab-infra` side,
 ## Declarative candidate (inactive)
 
 `scripts/dns/exact-resolver-hostnames.py` derives exact names from eligible
-`HTTPRoute` resources attached to `gateway/internal`. Dormant and staged files
-are ignored. The apex `smadja.dev` and public `tv.smadja.dev` remain explicit
-exceptions because they must keep their Cloudflare behavior.
+`HTTPRoute` resources attached to `gateway/internal` under `k8s/applications`
+and `k8s/infrastructure`. It also reads the serialized `extraResources` in
+`k8s/optional/hermes-engineering/values.json`: the optional directory renders
+an Application included by `k8s/bootstrap/argocd-root/kustomization.yaml`, and
+the generated Application carries the active Hermes Engineering route.
+Dormant and staged files are ignored. The apex `smadja.dev` and public
+`tv.smadja.dev` remain explicit exceptions because they must keep their
+Cloudflare behavior.
 
 Regenerate the candidate with:
 
@@ -78,10 +83,15 @@ without failing the repository gate while the current resolver is retained.
 Fixture tests use `--strict` to prove that route additions, removals, or lost
 exception routes are detected.
 
-As of 13 December 2026, 38 route hostnames are eligible: 36 private names plus
-the two exceptions. The deployed list still has 40 names; four entries have no
-eligible active internal route (`calendar`, `fitness`, `fleet`, and `librechat`).
-Do not remove them until consumers and dormant routes have been reconciled.
+As of 13 December 2026, 39 route hostnames are eligible: 37 private names plus
+the two exceptions. The deployed list still has 40 names: it is missing
+`hermes-engineering.smadja.dev` and has four entries with no eligible active
+internal route (`calendar`, `fitness`, `fleet`, and `librechat`). This candidate
+delta was found because Hermes' active route is embedded in the optional
+chart-values JSON and serialized into the generated root Application, rather
+than stored as a standalone YAML in the generator's original scan roots. The
+fixture now covers this source form. Do not remove stale names until consumers
+and dormant routes have been reconciled.
 ExternalDNS-private, UniFi delegation, the live ConfigMap, and Argo remain
 unchanged by this candidate.
 
@@ -90,6 +100,33 @@ route lifecycle, LAN/VPN/pod resolution, loop/fallback behavior, and rollback.
 Keep ExternalDNS-private until that parity is proven. Until then rollback is to
 discard this unreferenced candidate; the deployed resolver remains the source
 of answers.
+
+## Qualification matrix (prepared, runtime not proven)
+
+The existing offline contract test checks the Corefile semantics for A,
+AAAA, HTTPS and SVCB. For future read-only runtime qualification, the probe can
+take the candidate's derived private set with:
+
+```sh
+python3 scripts/plt149/check_resolver_nodata.py --names-source candidate
+```
+
+This queries the currently serving resolver; it does not deploy or emulate the
+candidate. A PASS therefore qualifies only the names and behavior actually
+served at probe time. Keep the sentinel check enabled for direct resolver
+queries; use `--server 10.0.20.1 --skip-sentinel` only when intentionally
+measuring the UniFi forwarding path.
+
+| Scenario | Prepared check | Acceptance evidence | Current status |
+| --- | --- | --- | --- |
+| Record parity | Probe every candidate private name for A, AAAA, HTTPS (65), and SVCB (64). A must be exactly `10.0.20.192` with TTL 300; the other three must be NOERROR/NODATA. | Per-name results from a path proven to reach the intended resolver; include the public `tv.smadja.dev` control separately. | Static semantics covered; candidate runtime `NOT_PROVEN`. |
+| Cold cache | In a planned window, query through UniFi after its DNS cache and the client/browser cache have been cleared; compare with direct resolver results. Record the cache-clear scope and timestamps. | Cold-path private records match direct resolver; no public AAAA/HTTPS record leaks. | `NOT_PROVEN`; cache clearing is an operational action and is not part of this static change. |
+| WAN unavailable | With WAN intentionally unavailable in a controlled window, query candidate private names through the normal LAN/VPN path and separately query a public control. | Private A remains the Gateway/internal VIP; no resolver loop/SERVFAIL; public control outcome is recorded as expected for the outage. | `NOT_PROVEN`; no outage was induced. |
+| Rollback | In a separately authorized activation exercise, disable only the UniFi `FORWARD_DOMAIN` delegation, verify the prior ExternalDNS-private path and public exceptions, then confirm the candidate remains inactive or revert its deployment. | Delegation is disabled, ExternalDNS-private remains intact, and LAN clients recover the documented pre-activation answers. | `NOT_PROVEN`; no activation or rollback was performed. |
+
+These operational scenarios cannot be established by the fixture tests. No
+resolver, UniFi, WAN, cache, delegation, or Argo state was changed for this
+candidate.
 
 ## Activation order (never reverse)
 

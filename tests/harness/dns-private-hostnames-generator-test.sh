@@ -9,7 +9,8 @@ work="$(mktemp -d "${TMPDIR:-/tmp}/dns-private-hostnames-test.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
 
 fixture="$work/repo"
-mkdir -p "$fixture/k8s/applications/demo" "$fixture/k8s/infrastructure/network/dns-exact-resolver"
+mkdir -p "$fixture/k8s/applications/demo" "$fixture/k8s/infrastructure/network/dns-exact-resolver" \
+  "$fixture/k8s/optional/hermes-engineering"
 
 cat > "$fixture/k8s/applications/demo/routes.yaml" <<'YAML'
 apiVersion: gateway.networking.k8s.io/v1
@@ -55,6 +56,21 @@ spec:
   hostnames: [public.smadja.dev]
 YAML
 
+cat > "$fixture/k8s/optional/hermes-engineering/values.json" <<'JSON'
+{
+  "extraResources": [
+    {
+      "kind": "HTTPRoute",
+      "metadata": {"name": "hermes"},
+      "spec": {
+        "parentRefs": [{"name": "internal", "namespace": "gateway"}],
+        "hostnames": ["hermes-engineering.smadja.dev"]
+      }
+    }
+  ]
+}
+JSON
+
 cat > "$fixture/k8s/infrastructure/network/dns-exact-resolver/configmap.yaml" <<'YAML'
 apiVersion: v1
 kind: ConfigMap
@@ -65,7 +81,7 @@ data:
   Corefile: |
     .:1053 {
         template IN A smadja.dev {
-            match "^(private[.]smadja[.]dev)[.]$"
+            match "^(hermes-engineering[.]smadja[.]dev|private[.]smadja[.]dev)[.]$"
             answer "{{ .Name }} 300 IN A 10.0.20.192"
         }
     }
@@ -74,8 +90,8 @@ YAML
 python3 -I "$generator" --root "$fixture" --write-candidate > "$work/write.out"
 grep -q '^DNS_PRIVATE_HOSTNAMES_CANDIDATE=WRITTEN ' "$work/write.out"
 python3 -I "$generator" --root "$fixture" --check --show-sets > "$work/baseline.out"
-grep -q '^DNS_PRIVATE_HOSTNAMES_CHECK=PASS eligible=3 exceptions=2 derived=1 current=1 candidate=PASS$' "$work/baseline.out"
-grep -q '^derived=private.smadja.dev$' "$work/baseline.out"
+grep -q '^DNS_PRIVATE_HOSTNAMES_CHECK=PASS eligible=4 exceptions=2 derived=2 current=2 candidate=PASS$' "$work/baseline.out"
+grep -q '^derived=hermes-engineering.smadja.dev,private.smadja.dev$' "$work/baseline.out"
 grep -q '^public_exceptions=smadja.dev,tv.smadja.dev$' "$work/baseline.out"
 grep -q '^  additions: \[\]$' "$fixture/k8s/infrastructure/network/dns-exact-resolver/generated-candidate.yaml"
 grep -q '^  removals: \[\]$' "$fixture/k8s/infrastructure/network/dns-exact-resolver/generated-candidate.yaml"
@@ -84,6 +100,7 @@ grep -q '^rollback:$' "$fixture/k8s/infrastructure/network/dns-exact-resolver/ge
 grep -q '^resolverConfigFragment: |-$' "$fixture/k8s/infrastructure/network/dns-exact-resolver/generated-candidate.yaml"
 grep -Fq 'template IN A smadja.dev {' "$fixture/k8s/infrastructure/network/dns-exact-resolver/generated-candidate.yaml"
 grep -Fq 'answer "{{ .Name }} 300 IN A 10.0.20.192"' "$fixture/k8s/infrastructure/network/dns-exact-resolver/generated-candidate.yaml"
+grep -q '^  - hermes-engineering.smadja.dev$' "$fixture/k8s/infrastructure/network/dns-exact-resolver/generated-candidate.yaml"
 grep -Fq 'status: A-only candidate; full record-type parity and cutover are NOT_QUALIFIED' "$fixture/k8s/infrastructure/network/dns-exact-resolver/generated-candidate.yaml"
 grep -q '^activation:$' "$fixture/k8s/infrastructure/network/dns-exact-resolver/generated-candidate.yaml"
 grep -q '^  status: NOT_ACTIVE$' "$fixture/k8s/infrastructure/network/dns-exact-resolver/generated-candidate.yaml"

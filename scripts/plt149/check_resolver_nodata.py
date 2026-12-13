@@ -28,6 +28,9 @@ QTYPES = {"A": 1, "AAAA": 28, "SVCB": 64, "HTTPS": 65}
 HERE = os.path.dirname(os.path.abspath(__file__))
 CONFIGMAP = os.path.join(HERE, "..", "..", "k8s", "infrastructure", "network",
                          "dns-exact-resolver", "configmap.yaml")
+CANDIDATE = os.path.join(HERE, "..", "..", "k8s", "infrastructure", "network",
+                         "dns-exact-resolver", "generated-candidate.yaml")
+FQDN_RE = re.compile(r"^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$")
 
 
 def build_query(name, qtype, qid=0x1234):
@@ -82,6 +85,23 @@ def names_from_configmap(path):
     return [n.replace("[.]", ".") for n in m.group(1).split("|")]
 
 
+def names_from_candidate(path):
+    """Read the generated candidate's privateHostnames without a YAML dependency."""
+    text = open(path, encoding="utf-8").read()
+    m = re.search(r"(?ms)^privateHostnames:\s*\n((?:^[ \t]*- [^\n]+\n)+)", text)
+    if not m:
+        raise SystemExit("privateHostnames list not found in " + path)
+    names = re.findall(r"(?m)^[ \t]*- ([^\s#]+)\s*$", m.group(1))
+    if not names or len(names) != len(set(names)):
+        raise SystemExit("privateHostnames list is empty or contains duplicates in " + path)
+    for name in names:
+        if not FQDN_RE.fullmatch(name) or not name.endswith(".smadja.dev"):
+            raise SystemExit("unsupported private candidate hostname " + repr(name))
+    if {"smadja.dev", "tv.smadja.dev"} & set(names):
+        raise SystemExit("public exceptions must not appear in privateHostnames")
+    return names
+
+
 def evaluate(name, results):
     """results: {type_name: parsed response}. Return a list of failure strings."""
     bad = []
@@ -105,13 +125,22 @@ def main(argv=None):
     p.add_argument("--port", type=int, default=53)
     p.add_argument("--timeout", type=float, default=3.0)
     p.add_argument("--configmap", default=CONFIGMAP)
+    p.add_argument("--names-source", choices=("deployed", "candidate"), default="deployed",
+                   help="probe names from the live ConfigMap (default) or inactive candidate")
+    p.add_argument("--candidate", default=CANDIDATE,
+                   help="generated-candidate.yaml used with --names-source candidate")
     p.add_argument("--names", nargs="*", help="override the name list")
     p.add_argument("--sentinel", default="192.0.2.53", help="address that must NOT answer DNS")
     p.add_argument("--skip-sentinel", action="store_true")
     p.add_argument("--control", default="tv.smadja.dev", help="unlisted name: must not be SERVFAIL (fallthrough)")
     args = p.parse_args(argv)
 
-    names = args.names or names_from_configmap(args.configmap)
+    if args.names:
+        names = args.names
+    elif args.names_source == "candidate":
+        names = names_from_candidate(args.candidate)
+    else:
+        names = names_from_configmap(args.configmap)
     probe = names[0]
 
     if not args.skip_sentinel:

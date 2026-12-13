@@ -77,6 +77,8 @@ tests/agent-guard/kubectl-ro-session-test.sh
 tests/agent-guard/agent-memory-entry-test.sh
 tests/harness/dns-exact-resolver-contract-test.sh
 tests/harness/dns-exact-resolver-routes-test.sh
+# PLT-149 runtime probe can select the generated candidate's exact private set.
+tests/harness/dns-candidate-probe-names-test.sh
 # PLT-149 candidate generation is deterministic and offline; runtime cutover remains separate.
 tests/harness/dns-private-hostnames-generator-test.sh
 tests/harness/app-test-contract-test.sh

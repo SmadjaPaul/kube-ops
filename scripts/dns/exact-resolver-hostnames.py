@@ -10,6 +10,7 @@ but do not fail the repository gate until the existing DNS state is reconciled.
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import sys
 from pathlib import Path
@@ -20,6 +21,10 @@ import yaml
 
 DOMAIN = "smadja.dev"
 ROUTE_ROOTS = ("k8s/applications", "k8s/infrastructure")
+# Hermes Engineering's active Argo Application is generated from this values
+# file; its HTTPRoute is serialized under extraResources instead of as a YAML
+# manifest in the normal application/infrastructure trees.
+ROUTE_JSON_SOURCES = ("k8s/optional/hermes-engineering/values.json",)
 CONFIGMAP = "k8s/infrastructure/network/dns-exact-resolver/configmap.yaml"
 CANDIDATE = "k8s/infrastructure/network/dns-exact-resolver/generated-candidate.yaml"
 
@@ -97,29 +102,42 @@ def active_route_files(root: Path) -> list[Path]:
 
 def eligible_private_hostnames(root: Path) -> set[str]:
     hosts: set[str] = set()
+
+    def collect(path: Path, document: Any) -> None:
+        if not isinstance(document, dict) or document.get("kind") != "HTTPRoute":
+            return
+        metadata = document.get("metadata") or {}
+        route_namespace = metadata.get("namespace", "default")
+        spec = document.get("spec") or {}
+        parent_refs = spec.get("parentRefs") or []
+        internal = any(
+            isinstance(parent, dict)
+            and parent.get("name") == "internal"
+            and parent.get("namespace", route_namespace) == "gateway"
+            for parent in parent_refs
+        )
+        if not internal:
+            return
+        for hostname in spec.get("hostnames") or []:
+            if not isinstance(hostname, str):
+                raise ContractError(f"{path}: HTTPRoute hostname must be a string")
+            if hostname == DOMAIN or hostname.endswith("." + DOMAIN):
+                if not FQDN_RE.fullmatch(hostname):
+                    raise ContractError(f"{path}: unsupported non-exact hostname {hostname!r}")
+                hosts.add(hostname.lower())
+
     for path in active_route_files(root):
         for document in yaml_documents(path):
-            if not isinstance(document, dict) or document.get("kind") != "HTTPRoute":
-                continue
-            metadata = document.get("metadata") or {}
-            route_namespace = metadata.get("namespace", "default")
-            spec = document.get("spec") or {}
-            parent_refs = spec.get("parentRefs") or []
-            internal = any(
-                isinstance(parent, dict)
-                and parent.get("name") == "internal"
-                and parent.get("namespace", route_namespace) == "gateway"
-                for parent in parent_refs
-            )
-            if not internal:
-                continue
-            for hostname in spec.get("hostnames") or []:
-                if not isinstance(hostname, str):
-                    raise ContractError(f"{path}: HTTPRoute hostname must be a string")
-                if hostname == DOMAIN or hostname.endswith("." + DOMAIN):
-                    if not FQDN_RE.fullmatch(hostname):
-                        raise ContractError(f"{path}: unsupported non-exact hostname {hostname!r}")
-                    hosts.add(hostname.lower())
+            collect(path, document)
+
+    for relative_path in ROUTE_JSON_SOURCES:
+        path = root / relative_path
+        try:
+            source = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise ContractError(f"{path}: cannot parse generated route source: {exc}") from exc
+        for document in source.get("extraResources", []):
+            collect(path, document)
     return hosts
 
 
@@ -198,6 +216,7 @@ def candidate_document(root: Path) -> dict[str, Any]:
         "schemaVersion": 1,
         "source": {
             "routeRoots": list(ROUTE_ROOTS),
+            "generatedRouteSources": list(ROUTE_JSON_SOURCES),
             "eligibility": "HTTPRoute with parentRef gateway/internal; dormant and staged files excluded",
         },
         "target": target,
