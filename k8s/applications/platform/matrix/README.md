@@ -18,6 +18,12 @@ Element Web as one isolated ESS Community release.
 The server name is embedded in Matrix user and room IDs and must not be
 changed after the first deployment.
 
+## Admin APIs are private
+
+From the Internet, `matrix.smadja.dev` serves `/_matrix` and `/_synapse/client` only, and
+`account.smadja.dev/api/admin` redirects to `/`. The Synapse and MAS admin APIs stay reachable through the
+`internal` Gateway (LAN, NetBird).
+
 ## External prerequisites
 
 1. Create the Authentik confidential OAuth2 provider/application with slug
