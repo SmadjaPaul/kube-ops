@@ -40,6 +40,10 @@ def private_hostnames(routes: dict) -> set[str]:
     for route in items:
         namespace = route.get("metadata", {}).get("namespace", "default")
         spec = route.get("spec", {})
+        # Gateway API, ParentReference.namespace: "When unspecified, this refers
+        # to the local namespace of the Route." So {name: internal} without a
+        # namespace means gateway/internal only for a route that lives in
+        # `gateway`; elsewhere it names <route namespace>/internal.
         if not any(
             parent.get("name") == "internal" and parent.get("namespace", namespace) == "gateway"
             for parent in spec.get("parentRefs", [])
@@ -92,7 +96,7 @@ def main(argv: list[str] | None = None) -> int:
         source = sys.stdin.read() if args.routes == "-" else Path(args.routes).read_text(encoding="utf-8")
         derived = private_hostnames(json.loads(source))
         current = allowlist(args.root)
-    except (ContractError, OSError, json.JSONDecodeError) as exc:
+    except (ContractError, OSError, json.JSONDecodeError, AttributeError, TypeError) as exc:
         print(f"DNS_PRIVATE_HOSTNAMES_CHECK=FAIL reason={exc}", file=sys.stderr)
         return 2
     if args.fragment:

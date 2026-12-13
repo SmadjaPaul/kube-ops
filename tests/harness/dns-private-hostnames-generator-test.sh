@@ -37,6 +37,8 @@ JSON
 
 run() { python3 -I "$tool" "$@" --root "$work/repo"; }
 
+# not-the-gateway.smadja.dev stays out: without a namespace, its parentRef means
+# demo/internal (Gateway API default), not gateway/internal.
 expected='DNS_PRIVATE_HOSTNAMES_CHECK=DRIFT derived=3 current=2
 missing_from_current=from-a-chart.smadja.dev,same-namespace.smadja.dev
 stale_in_current=gone.smadja.dev'
@@ -50,7 +52,7 @@ run "$work/routes.json" --fragment |
   grep -Fq 'match "^(from-a-chart[.]smadja[.]dev|private[.]smadja[.]dev|same-namespace[.]smadja[.]dev)[.]$"'
 
 # An empty, unreadable or wildcard input must never look like "nothing to delegate".
-for bad in '{"items": []}' '{}' 'not json' \
+for bad in '{"items": []}' '{}' 'not json' '{"items": ["not-a-route"]}' \
   '{"items":[{"spec":{"parentRefs":[{"name":"internal","namespace":"gateway"}],"hostnames":["*.smadja.dev"]}}]}'; do
   rc=0
   run - <<<"$bad" >/dev/null 2>&1 || rc=$?
