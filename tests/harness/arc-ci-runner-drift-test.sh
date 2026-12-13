@@ -173,7 +173,7 @@ if grep -v 'ref=0123456789abcdef0123456789abcdef01234567' "$tmp/fake-gh.log" | g
   exit 1
 fi
 for mode in 403 429 500 network; do
-  rm -f "$tmp/fake-repo"/*
+  find "$tmp/fake-repo" -type f -delete
   if GH_FAKE_MODE="$mode" arc_ci_runner_read_repository kube-ops "$tmp/fake-repo" >/dev/null; then
     echo "incomplete GitHub read $mode allowed inventory/pruning" >&2
     exit 1
