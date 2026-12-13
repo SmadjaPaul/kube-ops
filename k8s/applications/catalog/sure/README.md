@@ -1,26 +1,17 @@
-# Sure — staged V1 replacement for Actual Budget
+# Sure
 
-This directory is intentionally **not referenced by the catalog root yet**.
-It is a staged manifest set for Sure `v0.7.5-hotfix.2`.
+Deployed by the catalog root. Route: `internal` only (`sure.smadja.dev`).
 
-Activation gates:
+Accounts:
 
-1. Provision Doppler keys without printing values:
-   - `APP_SURE_SECRET_KEY_BASE`
-   - `APP_SURE_OAUTH_CLIENT_SECRET`
-2. Add an Authentik OIDC client:
-   - client id: `sure`
-   - issuer: `https://auth.smadja.dev/application/o/sure/`
-   - redirect: `https://sure.smadja.dev/auth/openid_connect/callback`
-   - access policy: `family` and `authentik-admins`
-3. Add the Sure Authentik blueprint/ExternalSecret to the active Authentik bundle.
-4. Add `sure` to `k8s/applications/catalog/kustomization.yaml`.
-5. Let Argo reconcile naturally, then validate OIDC and promote the first human
-   account to Sure `super_admin` using an explicitly approved bootstrap procedure.
+- Sign-in goes through Authentik (`family` and `authentik-admins`). Local password
+  login is disabled. The first OIDC sign-in creates a separate Sure household.
+- The local signup form is closed (`ONBOARDING_STATE=closed`): `/registration/new`
+  redirects to the sign-in page. OIDC account creation does not use this setting.
+  A value saved in Settings > Self-hosting overrides the variable: keep it closed.
 
 Design notes:
 
-- Local password login is disabled.
 - OIDC JIT creation is enabled; Authentik is the authorization boundary.
 - One web pod + one worker pod + one ephemeral Valkey pod + one CNPG instance.
 - The 5Gi `/rails/storage` PVC is RWO and intentionally V1/single-node scoped.
