@@ -27,6 +27,8 @@ class EngineeringValuesTest(unittest.TestCase):
                         "paul-hermes", "HERMES_PERSONAL_"):
             self.assertNotIn(private, self.raw)
         self.assertIn("default: engineering/default", self.cfg)
+        # PLT-607 : seuil absolu ; 0,5 x context_length (1M) ne compactait jamais.
+        self.assertIn("compression:\n  threshold_tokens: 60000\n  proactive_prune_tokens: 40000\n", self.cfg)
         self.assertIn("fallback_providers: []", self.cfg)
         self.assertIn("https://mcp.smadja.dev/engineering/mcp", self.cfg)
         self.assertIn("client_id: mcp-engineering", self.cfg)

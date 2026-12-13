@@ -97,7 +97,7 @@ data:
                   window:
                     rolling: 24h
                   onBudgetExceeded: Block
-            # PLT-746: separate Engineering identity, proposed pilot cap; no PAYG route.
+            # PLT-746: separate Engineering identity; 50M tokens per fixed UTC day (Paul, 13/12/2026); no PAYG route.
             - key: "$HERMES_ENGINEERING_AGENTGATEWAY_KEY"
               metadata:
                 name: hermes-engineering
@@ -108,7 +108,7 @@ data:
                 - name: hermes-engineering-daily-tokens
                   limit:
                     unit: Tokens
-                    amount: 10000000
+                    amount: 50000000
                   window:
                     rolling: 24h
                   onBudgetExceeded: Block

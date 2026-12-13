@@ -1,11 +1,15 @@
 """Offline render contract, independent of Helm and Kubernetes."""
 import hashlib
+import json
 import unittest
 
-from render_application import render
+from render_application import DEST, render
 
 
 class EngineeringApplicationTest(unittest.TestCase):
+    def test_checked_in_application_matches_renderer(self):
+        self.assertEqual(json.loads(DEST.read_text(encoding="utf-8")), render())
+
     def test_manual_sync_only(self):
         app = render()
         self.assertEqual(app["spec"]["project"], "hermes-engineering")
