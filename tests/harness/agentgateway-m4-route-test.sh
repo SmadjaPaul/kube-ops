@@ -146,9 +146,9 @@ jq -rn \
     check(([ $keys[] | select(.metadata.name == "hermes-engineering") | .allowedModels ]) != [[$engineering_alias]];
           "Engineering key must not admit other routes"),
     check(([ $keys[] | select(.metadata.name == "hermes-engineering") | .budgets[] ]) != [{
-            name: "hermes-engineering-daily-tokens", limit: {unit: "Tokens", amount: 10000000},
+            name: "hermes-engineering-daily-tokens", limit: {unit: "Tokens", amount: 50000000},
             window: {rolling: "24h"}, onBudgetExceeded: "Block"}];
-          "Engineering pilot cap must block at 2M tokens per rolling day") ] +
+          "Engineering cap must block at 50M tokens per fixed UTC day") ] +
   # PLT-768: the review alias is one exact route, without any fallback, for the review-gate key only.
   [ check([ $models[] | select(.name == $review_alias) ] != [{
             name: $review_alias, provider: {custom: {formats: [{type: "completions"}]}},
