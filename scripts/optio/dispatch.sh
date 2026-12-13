@@ -2123,7 +2123,10 @@ run_decision() {
 readonly MAX_TRANCHE_READS=10
 # shellcheck disable=SC2016
 readonly TRANCHE_QUERY='query OptioTranche($ids: [ID!]) {
-  issues(filter: { id: { in: $ids } }, first: 50) { nodes { id state { type } attachments(first: 20) { nodes { url } } } }
+  issues(filter: { id: { in: $ids } }, first: 50) {
+    nodes { id state { type } assignee { id } labels { nodes { name } }
+      attachments(first: 20) { nodes { url } pageInfo { hasNextPage } } }
+  }
 }'
 
 mark_next_tranches() {
@@ -2144,6 +2147,10 @@ mark_next_tranches() {
     key="$(jq -r '.key' <<<"$entry")"
     urls="$(jq -c --argjson e "$entry" '
       [.data.issues.nodes[]? | select(.id == $e.id and .state.type == "unstarted")
+       | ([.labels.nodes[]?.name | ascii_downcase]) as $labels
+       | select((.assignee // null) == null and ($labels | index("wip:optio") != null)
+         and ([$labels[] | select(startswith("wip:") and . != "wip:optio")] | length == 0))
+       | select(.attachments.pageInfo.hasNextPage == false)
        | ($e.urls + [.attachments.nodes[]?.url | select(test("^https://github\\.com/[^/]+/[^/]+/pull/[0-9]+"; "i"))])
        | map(ascii_downcase | sub("/+$"; "")) | unique] | .[0] // []' "$work_dir/tranche-linear.json")" || continue
     [ "$urls" != '[]' ] || continue
