@@ -29,7 +29,7 @@ spec:
           env:
             - { name: SELF_HOSTED, value: "true" }
             - { name: APP_DOMAIN, value: "sure.smadja.dev" }
-            - { name: ONBOARDING_STATE, value: "open" }
+            - { name: ONBOARDING_STATE, value: "closed" }
             - { name: AUTH_LOCAL_LOGIN_ENABLED, value: "false" }
             - { name: AUTH_LOCAL_ADMIN_OVERRIDE_ENABLED, value: "false" }
             - { name: AUTH_JIT_MODE, value: "create_and_link" }
@@ -113,7 +113,7 @@ spec:
           env:
             - { name: SELF_HOSTED, value: "true" }
             - { name: APP_DOMAIN, value: "sure.smadja.dev" }
-            - { name: ONBOARDING_STATE, value: "open" }
+            - { name: ONBOARDING_STATE, value: "closed" }
             - { name: AUTH_LOCAL_LOGIN_ENABLED, value: "false" }
             - { name: AUTH_LOCAL_ADMIN_OVERRIDE_ENABLED, value: "false" }
             - { name: AUTH_JIT_MODE, value: "create_and_link" }
