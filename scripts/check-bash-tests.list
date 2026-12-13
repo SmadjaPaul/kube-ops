@@ -77,6 +77,8 @@ tests/agent-guard/kubectl-ro-session-test.sh
 tests/agent-guard/agent-memory-entry-test.sh
 tests/harness/dns-exact-resolver-contract-test.sh
 tests/harness/dns-exact-resolver-routes-test.sh
+# PLT-149 : comparaison de la liste exacte avec les HTTPRoutes vivantes (fixtures).
+tests/harness/dns-private-hostnames-generator-test.sh
 tests/harness/app-test-contract-test.sh
 tests/harness/eso-generated-secrets-contract-test.sh
 tests/harness/verify-revision-test.sh
