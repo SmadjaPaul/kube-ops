@@ -73,7 +73,9 @@ spec:
                   - {name: local, mountPath: /home/runner/.local}
                   - {name: tmp, mountPath: /tmp}
                 resources:
-                  requests: {cpu: 250m, memory: 1Gi, ephemeral-storage: 512Mi}
+                  # 100m: the node CPU request budget is nearly full, and two 250m runners
+                  # stayed Pending (Insufficient cpu) while jobs queued. Limit unchanged.
+                  requests: {cpu: 100m, memory: 1Gi, ephemeral-storage: 512Mi}
                   limits: {cpu: "2", memory: 4Gi, ephemeral-storage: 4Gi}
                 securityContext:
                   allowPrivilegeEscalation: false
