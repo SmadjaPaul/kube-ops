@@ -8,6 +8,8 @@ Accounts:
   login is disabled. The first OIDC sign-in creates a separate Sure household.
 - The local signup form is closed (`ONBOARDING_STATE=closed`): `/registration/new`
   redirects to the sign-in page. OIDC account creation does not use this setting.
+  A household invitation link also lands there: the invited person signs in with
+  Authentik, which accepts the pending invitation for the same e-mail.
   A value saved in Settings > Self-hosting overrides the variable: keep it closed.
 
 Design notes:
