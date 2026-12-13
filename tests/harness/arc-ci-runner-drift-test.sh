@@ -203,7 +203,8 @@ old_playwright="$(python3 -I "$script" --image-toml "$tmp/old-image/mise.toml" -
 # Real execution pins from workflows/scripts are deduplicated against root locks.
 # uv's app-created Python environment is intentionally not promoted as a shared
 # image runtime; uv itself remains a shared mise-managed tool.
-mkdir -p "$tmp/executed/scripts/agent-iac.sh.dummy" "$tmp/executed/workflows" "$tmp/executed/scripts/visual"
+mkdir -p "$tmp/executed/scripts/agent-iac.sh.dummy" "$tmp/executed/workflows" "$tmp/executed/scripts/visual" "$tmp/executed-image"
+printf '[tools]\n' >"$tmp/executed-image/mise.toml"
 cat >"$tmp/executed/workflows/ci.yml" <<'EOF'
 with:
   node-version: 26.13.1
@@ -232,7 +233,7 @@ cat >"$tmp/executed/mise.lock" <<'EOF'
 [[tools.uv]]
 version = "0.13.5"
 EOF
-executed="$(python3 -I "$script" --image-toml "$tmp/image/mise.toml" --repo-dir "$tmp/executed")"
+executed="$(python3 -I "$script" --image-toml "$tmp/executed-image/mise.toml" --repo-dir "$tmp/executed")"
 python3 -I - "$executed" <<'PY'
 import json, sys
 items = {(item["tool"], item["version"]) for item in json.loads(sys.argv[1])}
