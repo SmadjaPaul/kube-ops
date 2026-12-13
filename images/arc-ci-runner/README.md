@@ -27,9 +27,13 @@ Quand un dépôt change de version, `arc-ci-runner-drift` alerte ; `packageManag
 sa version n'est jamais retirée.
 
 Mises à jour : Renovate met à jour `mise.toml`/`mise.lock` (gestionnaire mise),
-`package.json`, l'ARG `MISE_VERSION` et le digest de l'image amont. Playwright
-(`PLAYWRIGHT_VERSION`) suit `scripts/visual/playwright-version.txt` du dépôt
-website : à changer ensemble, à la main.
+`package.json`, l'ARG `MISE_VERSION` et le digest de l'image amont. La version
+Playwright de website (`scripts/visual/playwright-version.txt`) est projetée dans
+`mise.toml` (`env.PLAYWRIGHT_VERSION`), consommée par le Dockerfile, et incluse
+dans le manifeste de l'image. Le drift lit les workflows et scripts au même SHA
+que les autres fichiers de version. Les environnements d'application créés par uv
+(par exemple Python 3.14 pour Home Assistant) restent des dépendances de job ;
+la version de uv elle-même est un outil partagé et contrôlé.
 
 `mise.toml` part de celui de homelab-infra (mêmes versions que son `mise.lock`).
 Si homelab-infra change une version avant le prochain build de l'image,

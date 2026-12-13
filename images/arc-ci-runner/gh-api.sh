@@ -32,9 +32,46 @@ arc_ci_runner_read_repository() {
     echo "::warning::$repo : contenu illisible a $commit, suppression des versions desactivee"
     return 1
   fi
+  printf '%s\n' "$commit" >"$destination/.source-commit"
 
   for file in .node-version .nvmrc .terraform-version .tool-versions mise.toml mise.lock package.json; do
     if error="$(gh api "$api/contents/$file?ref=$commit" -H 'Accept: application/vnd.github.raw' 2>&1 > "$destination/$file")"; then
+      ok=1
+    else
+      rm -f "$destination/$file"
+      status="$(arc_ci_runner_gh_error_status "$error")"
+      if [[ "$status" != 404 ]]; then
+        echo "::warning::$repo/$file : lecture incomplete (HTTP $status), suppression des versions desactivee"
+        return 1
+      fi
+    fi
+  done
+
+  # Workflow pins and coupled scripts are read from the same immutable commit
+  # as the root version files. This is the contract actually executed by ARC.
+  if entries="$(gh api "$api/contents/.github/workflows?ref=$commit" --jq '.[] | select(.type == "file") | .name' 2>&1)"; then
+    while IFS= read -r file; do
+      [[ "$file" == *.yml || "$file" == *.yaml ]] || continue
+      mkdir -p "$destination/workflows"
+      if error="$(gh api "$api/contents/.github/workflows/$file?ref=$commit" -H 'Accept: application/vnd.github.raw' 2>&1 >"$destination/workflows/$file")"; then
+        ok=1
+      else
+        rm -f "$destination/workflows/$file"
+        status="$(arc_ci_runner_gh_error_status "$error")"
+        echo "::warning::$repo/.github/workflows/$file : lecture incomplete (HTTP $status)"
+        return 1
+      fi
+    done <<<"$entries"
+  else
+    status="$(arc_ci_runner_gh_error_status "$entries")"
+    if [[ "$status" != 404 ]]; then
+      echo "::warning::$repo/.github/workflows : lecture incomplete (HTTP $status), suppression des versions desactivee"
+      return 1
+    fi
+  fi
+  for file in scripts/agent-iac.sh scripts/visual/playwright-version.txt; do
+    mkdir -p "$destination/$(dirname "$file")"
+    if error="$(gh api "$api/contents/$file?ref=$commit" -H 'Accept: application/vnd.github.raw' 2>&1 >"$destination/$file")"; then
       ok=1
     else
       rm -f "$destination/$file"

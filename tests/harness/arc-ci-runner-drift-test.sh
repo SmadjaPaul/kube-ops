@@ -139,6 +139,10 @@ elif [[ "$args" == *"/commits/main"* ]]; then
   echo 0123456789abcdef0123456789abcdef01234567
 elif [[ "$args" == *"contents?ref=0123456789abcdef0123456789abcdef01234567"* ]]; then
   exit 0
+elif [[ "$args" == *"contents/.github/workflows?ref=0123456789abcdef0123456789abcdef01234567"* ]]; then
+  echo ci.yml
+elif [[ "$args" == *"contents/.github/workflows/ci.yml?ref=0123456789abcdef0123456789abcdef01234567"* ]]; then
+  echo 'node-version: 26.13.1'
 elif [[ "$args" == *"contents/.node-version?ref=0123456789abcdef0123456789abcdef01234567"* ]]; then
   case "${GH_FAKE_MODE:-404}" in
     404) echo 'gh: Not Found (HTTP 404)' >&2; exit 1 ;;
@@ -162,12 +166,14 @@ if ! arc_ci_runner_read_repository kube-ops "$tmp/fake-repo"; then
   echo 'legitimate per-file 404 marked inventory incomplete' >&2
   exit 1
 fi
+[[ "$(cat "$tmp/fake-repo/.source-commit")" == 0123456789abcdef0123456789abcdef01234567 ]]
+grep -qx 'node-version: 26.13.1' "$tmp/fake-repo/workflows/ci.yml"
 if grep -v 'ref=0123456789abcdef0123456789abcdef01234567' "$tmp/fake-gh.log" | grep 'contents/' >/dev/null; then
   echo 'version files were read from different/unpinned revisions' >&2
   exit 1
 fi
 for mode in 403 429 500 network; do
-  rm -f "$tmp/fake-repo"/*
+  find "$tmp/fake-repo" -type f -delete
   if GH_FAKE_MODE="$mode" arc_ci_runner_read_repository kube-ops "$tmp/fake-repo" >/dev/null; then
     echo "incomplete GitHub read $mode allowed inventory/pruning" >&2
     exit 1
@@ -182,6 +188,116 @@ import json, sys
 items = {(item["tool"], item["version"]) for item in json.loads(sys.argv[1])}
 assert items == {("python", "3.15.2"), ("ripgrep", "16.0.0")}, items
 PY
+
+mkdir -p "$tmp/playwright-source/scripts/visual" "$tmp/playwright-image"
+printf '1.58.2\n' >"$tmp/playwright-source/scripts/visual/playwright-version.txt"
+printf '[env]\nPLAYWRIGHT_VERSION = "1.57.0"\n' >"$tmp/playwright-image/mise.toml"
+python3 -I "$script" --apply --image-toml "$tmp/playwright-image/mise.toml" --repo-dir "$tmp/playwright-source" >/dev/null
+grep -qx 'PLAYWRIGHT_VERSION = "1.58.2"' "$tmp/playwright-image/mise.toml"
+mkdir -p "$tmp/old-image"
+printf '[tools]\n' >"$tmp/old-image/mise.toml"
+printf 'ARG PLAYWRIGHT_VERSION=1.58.2\n' >"$tmp/old-image/Dockerfile"
+old_playwright="$(python3 -I "$script" --image-toml "$tmp/old-image/mise.toml" --repo-dir "$tmp/playwright-source")"
+[[ "$old_playwright" == '[]' ]]
+printf '[env]\nPLAYWRIGHT_VERSION = "1.57.0"\n' >"$tmp/old-image/mise.toml"
+old_playwright_missing="$(python3 -I "$script" --image-toml "$tmp/old-image/mise.toml" --repo-dir "$tmp/playwright-source")"
+[[ "$old_playwright_missing" == '[{"tool": "playwright", "version": "1.58.2"}]' ]]
+
+# Exercise check-pins against a pinned legacy image. Playwright is intentionally
+# absent from mise.lock there; its Dockerfile ARG still determines pass/fail.
+pin_root="$tmp/pin-repo"
+mkdir -p "$pin_root/images/arc-ci-runner" \
+  "$pin_root/k8s/optional/github-actions-arc-home" \
+  "$tmp/pin-repos/website/scripts/visual"
+cp "$root/images/arc-ci-runner/check-pins.sh" "$pin_root/images/arc-ci-runner/check-pins.sh"
+cp "$script" "$pin_root/images/arc-ci-runner/drift.py"
+printf '[tools]\n' >"$pin_root/images/arc-ci-runner/mise.toml"
+printf '[[tools.node]]\nversion = "26.13.1"\n' >"$pin_root/images/arc-ci-runner/mise.lock"
+printf 'ARG PLAYWRIGHT_VERSION=1.57.0\n' >"$pin_root/images/arc-ci-runner/Dockerfile"
+printf 'image: ghcr.io/smadjapaul/arc-ci-runner:tools1-%s@sha256:%s\ngithubConfigUrl: https://github.com/SmadjaPaul/website\n' \
+  'PLACEHOLDER' 'deadbeef' >"$pin_root/k8s/optional/github-actions-arc-home/runner-application.yaml"
+git -C "$pin_root" init -q
+git -C "$pin_root" add .
+git -C "$pin_root" -c user.name='ARC drift test' -c user.email='arc-drift-test@example.invalid' \
+  commit -qm 'fixture: pinned legacy runner image'
+pin_sha="$(git -C "$pin_root" rev-parse HEAD)"
+sed -i.bak "s/PLACEHOLDER/$pin_sha/g; s/deadbeef/${pin_sha}/g" \
+  "$pin_root/k8s/optional/github-actions-arc-home/runner-application.yaml"
+rm -f "$pin_root/k8s/optional/github-actions-arc-home/runner-application.yaml.bak"
+printf '1.58.2\n' >"$tmp/pin-repos/website/scripts/visual/playwright-version.txt"
+printf '%s\n' '0123456789abcdef0123456789abcdef01234567' >"$tmp/pin-repos/website/.source-commit"
+if (cd "$pin_root" && bash images/arc-ci-runner/check-pins.sh "$tmp/pin-repos") >"$tmp/pin-mismatch.out" 2>&1; then
+  echo 'legacy image with stale Playwright pin passed check-pins' >&2
+  exit 1
+fi
+grep -q 'playwright@1.58.2' "$tmp/pin-mismatch.out"
+echo 'LEGACY_PLAYWRIGHT_PIN=PASS stale_pin_detected=1.57.0 required=1.58.2'
+
+# Real execution pins from workflows/scripts are deduplicated against root locks.
+# uv's app-created Python environment is intentionally not promoted as a shared
+# image runtime; uv itself remains a shared mise-managed tool.
+mkdir -p "$tmp/executed/scripts/agent-iac.sh.dummy" "$tmp/executed/workflows" "$tmp/executed/scripts/visual" "$tmp/executed-image"
+printf '[tools]\n' >"$tmp/executed-image/mise.toml"
+cat >"$tmp/executed/workflows/ci.yml" <<'EOF'
+with:
+  node-version: 26.13.1
+  python-version: 3.15.3
+  terraform_version: "1.17.3"
+run: uv venv --python 3.14
+EOF
+cat >"$tmp/executed/scripts/agent-iac.sh" <<'EOF'
+case "$engine:$root_name" in
+  opentofu:*)
+    tool=tofu
+    version=1.13.1
+    ;;
+  terraform:stripe)
+    tool=terraform
+    version=1.17.1
+    ;;
+  terraform:*)
+    tool=terraform
+    version=1.12.2
+    ;;
+esac
+EOF
+printf '1.58.2\n' >"$tmp/executed/scripts/visual/playwright-version.txt"
+cat >"$tmp/executed/mise.lock" <<'EOF'
+[[tools.uv]]
+version = "0.13.5"
+EOF
+executed="$(python3 -I "$script" --image-toml "$tmp/executed-image/mise.toml" --repo-dir "$tmp/executed")"
+python3 -I - "$executed" <<'PY'
+import json, sys
+items = {(item["tool"], item["version"]) for item in json.loads(sys.argv[1])}
+assert items == {
+    ("node", "26.13.1"), ("python", "3.15.3"), ("terraform", "1.17.3"),
+    ("opentofu", "1.13.1"), ("terraform", "1.17.1"),
+    ("terraform", "1.12.2"), ("playwright", "1.58.2"), ("uv", "0.13.5"),
+}, items
+assert ("python", "3.14.0") not in items
+PY
+mkdir -p "$tmp/mismatch"
+cat >"$tmp/mismatch/mise.toml" <<'EOF'
+[tools]
+node = "26.13.1"
+EOF
+cat >"$tmp/mismatch/mise.lock" <<'EOF'
+[[tools.node]]
+version = "26.12.0"
+EOF
+printf '{"node":[{"version":"26.13.1"}]}\n' >"$tmp/image/tools.json"
+if python3 -I "$script" --image-toml "$tmp/image/mise.toml" --repo-dir "$tmp/mismatch" >"$tmp/mismatch.out" 2>&1; then
+  echo 'mise.toml/lock mismatch was not rejected' >&2
+  exit 1
+fi
+grep -q 'mise.toml/lock divergent' "$tmp/mismatch.out"
+if ! python3 -I "$script" --local "$tmp/mismatch" --manifest "$tmp/image/tools.json" >"$tmp/local-mismatch.out" 2>&1; then
+  echo 'local mode must remain fail-open on mise.toml/lock mismatch' >&2
+  exit 1
+fi
+grep -q 'drift: ignore (mise.toml/lock divergent' "$tmp/local-mismatch.out"
+echo 'EXECUTED_TOOL_PINS=PASS workflow=deduplicated script-exceptions=retained app-python=excluded playwright=tracked uv=shared'
 
 python3 -I "$script" --apply --prune --image-toml "$tmp/image/mise.toml" --repo-dir "$tmp/repo" --repo-dir "$tmp/homelab" --repo-dir "$tmp/harness" >/dev/null
 python3 -I - "$tmp/image/mise.toml" <<'PY'
@@ -241,19 +357,27 @@ if python3 -I "$script" --apply --image-toml "$tmp/image/mise.toml" --repo-dir "
 fi
 grep -q 'outil not-a-real-tool absent' "$tmp/unknown.out"
 
-python3 -I - "$root" <<'PY'
-import sys, tomllib
+python3 -I - "$root" "$tmp" <<'PY'
+import subprocess, sys, tomllib
 from pathlib import Path
 
 root = Path(sys.argv[1])
+fixture_dir = Path(sys.argv[2])
 workflow = (root / ".github/workflows/arc-ci-runner-drift.yaml").read_text()
 assert 'arc_ci_runner_read_repository "$repo" "$d"' in workflow
+assert 'github-actions-arc*/runner-application*.yaml' in workflow
+assert 'kube-ops homelab-infra website agent-harness ha-config' not in workflow
 assert 'all=0' in workflow and 'continue' in workflow
 reader = (root / "images/arc-ci-runner/gh-api.sh").read_text()
 assert 'contents/$file?ref=$commit' in reader
 assert 'status" != 404' in reader
+assert 'contents/.github/workflows?ref=$commit' in reader
+assert 'contents/$file?ref=$commit' in reader and '.source-commit' in reader
 assert '--changed-tools' in workflow and 'mise lock --platform linux-x64,linux-arm64 "${lock_tools[@]}"' in workflow
-assert 'version: 2026.12.2' in workflow
+assert 'steps.mise-version.outputs.version' in workflow
+assert 'ARG MISE_VERSION=' in (root / "images/arc-ci-runner/Dockerfile").read_text()
+pins = (root / "images/arc-ci-runner/check-pins.sh").read_text()
+assert 'select(.tool != "pnpm"' not in pins and 'select(.tool != "uv"' not in pins
 dockerfile = (root / "images/arc-ci-runner/Dockerfile").read_text()
 e2e_workflow = (root / ".github/workflows/e2e-static.yaml").read_text()
 assert "contents: read" in workflow
@@ -267,6 +391,10 @@ assert 'expected_ruff="$(MISE_OFFLINE=1 MISE_AUTO_INSTALL=false MISE_EXEC_AUTO_I
 assert 'test "$(ruff --version)" = "$expected_ruff"' in dockerfile
 assert 'expected_prek="$(MISE_OFFLINE=1 MISE_AUTO_INSTALL=false MISE_EXEC_AUTO_INSTALL=false mise exec -- prek --version)"' in dockerfile
 assert 'test "$(prek --version)" = "$expected_prek"' in dockerfile
+assert 'shellcheck --version | grep -q 0.12.0' in dockerfile
+assert 'PLAYWRIGHT_VERSION="$(python3 -c' in dockerfile
+assert '.playwright = [{"version": $version}]' in dockerfile
+assert 'PLAYWRIGHT_VERSION = "1.58.2"' in (root / "images/arc-ci-runner/mise.toml").read_text()
 assert "restore setup-node@v7.1.0 and plain npm commands on ARC" in e2e_workflow
 
 declared = tomllib.loads((root / "images/arc-ci-runner/mise.toml").read_text())["tools"]["prek"]
@@ -276,6 +404,60 @@ locked_by_version = {entry["version"]: entry for entry in locked_entries}
 assert set(declared_versions) == set(locked_by_version), (declared_versions, list(locked_by_version))
 gh_entries = tomllib.loads((root / "images/arc-ci-runner/mise.lock").read_text())["tools"]["gh"]
 assert [entry["version"] for entry in gh_entries] == ["2.106.0"], gh_entries
+declared_tofu = tomllib.loads((root / "images/arc-ci-runner/mise.toml").read_text())["tools"]["opentofu"]
+locked_tofu = tomllib.loads((root / "images/arc-ci-runner/mise.lock").read_text())["tools"]["opentofu"]
+assert declared_tofu == ["1.12.6", "1.13.1"], declared_tofu
+assert {entry["version"] for entry in locked_tofu} == set(declared_tofu), locked_tofu
+for entry in locked_tofu:
+    version = entry["version"]
+    for platform in ("linux-x64", "linux-x64-musl", "linux-arm64", "linux-arm64-musl", "macos-arm64", "macos-x64", "windows-x64"):
+        section = entry[f"platforms.{platform}"]
+        assert section["checksum"].startswith("sha256:"), (version, platform, section)
+        assert f"v{version}/tofu_{version}_" in section["url"], (version, platform, section)
+declared_shellcheck = tomllib.loads((root / "images/arc-ci-runner/mise.toml").read_text())["tools"]["shellcheck"]
+assert declared_shellcheck[0] == "0.12.0", declared_shellcheck
+locked_shellcheck = tomllib.loads((root / "images/arc-ci-runner/mise.lock").read_text())["tools"]["shellcheck"]
+assert {entry["version"] for entry in locked_shellcheck} == set(declared_shellcheck)
+lock_tools = tomllib.loads((root / "images/arc-ci-runner/mise.lock").read_text())["tools"]
+expected_multiarch = {
+    "node": {"26.15.0"},
+    "python": {"3.15.3"},
+    "terraform": {"1.17.3", "1.17.1", "1.12.2"},
+    "talosctl": {"1.14.7"},
+    "shellcheck": {"0.12.0", "0.11.0"},
+}
+for tool, versions in expected_multiarch.items():
+    entries = lock_tools[tool]
+    entries = entries if isinstance(entries, list) else [entries]
+    by_version = {entry["version"]: entry for entry in entries}
+    assert versions <= set(by_version), (tool, versions, set(by_version))
+    for version in versions:
+        for platform in ("linux-x64", "linux-arm64"):
+            section = by_version[version][f"platforms.{platform}"]
+            assert section["checksum"].startswith("sha256:"), (tool, version, platform, section)
+            assert section["url"], (tool, version, platform, section)
+
+# Keep both sides of a toolchain transition while any source repository still
+# consumes either one; pruning is safe only when the old lock disappears.
+for name, version in (("tofu-old", "1.12.6"), ("tofu-new", "1.13.1")):
+    directory = fixture_dir / name
+    directory.mkdir()
+    (directory / "mise.toml").write_text(f'[tools]\nopentofu = "{version}"\n')
+    (directory / "mise.lock").write_text(f'[[tools.opentofu]]\nversion = "{version}"\n')
+image_dir = fixture_dir / "tofu-image"
+image_dir.mkdir()
+transition_image = image_dir / "mise.toml"
+transition_image.write_text('[tools]\nopentofu = ["1.12.6", "1.13.1"]\n')
+(image_dir / "mise.lock").write_text('[[tools.opentofu]]\nversion = "1.12.6"\n[[tools.opentofu]]\nversion = "1.13.1"\n')
+actual = subprocess.check_output([
+    sys.executable, "-I", str(root / "images/arc-ci-runner/drift.py"),
+    "--apply", "--prune", "--image-toml", str(transition_image),
+    "--repo-dir", str(fixture_dir / "tofu-old"),
+    "--repo-dir", str(fixture_dir / "tofu-new"),
+], text=True)
+assert actual == "[]\n", actual
+assert "opentofu = [\"1.12.6\", \"1.13.1\"]" in transition_image.read_text()
+print("TOFU_TRANSITION=PASS old=1.12.6 new=1.13.1 old_retained_until_unused=yes")
 for version in declared_versions:
     for platform in ("linux-x64", "linux-arm64"):
         section = locked_by_version[version][f"platforms.{platform}"]

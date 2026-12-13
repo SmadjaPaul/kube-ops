@@ -23,39 +23,37 @@ for app in "$root"/k8s/optional/github-actions-arc*/runner-application*.yaml; do
   repo="$(sed -n 's/.*githubConfigUrl: *https:\/\/github\.com\/SmadjaPaul\/\([A-Za-z0-9_-]*\).*/\1/p' "$app")"
   if [[ -z "$sha" || -z "$repo" || ! -d "$repos/$repo" ]] ||
     ! git -C "$root" show "$sha:images/arc-ci-runner/mise.lock" >"$tmp/mise.lock" 2>/dev/null ||
-    ! git -C "$root" show "$sha:images/arc-ci-runner/mise.toml" >"$tmp/mise.toml" 2>/dev/null; then
+    ! git -C "$root" show "$sha:images/arc-ci-runner/mise.toml" >"$tmp/mise.toml" 2>/dev/null ||
+    ! git -C "$root" show "$sha:images/arc-ci-runner/Dockerfile" >"$tmp/Dockerfile" 2>/dev/null; then
     fail "$name : image épinglée ou dépôt servi illisible, contrôle impossible"
     continue
   fi
-  # Versions Node écrites en dur dans les workflows, absentes des fichiers de version.
-  rm -rf "$tmp/literal"
-  mkdir "$tmp/literal"
-  if [[ -d "$repos/$repo/workflows" ]]; then
-    { grep -rhoE "node-version: *['\"]?[0-9]+\.[0-9]+\.[0-9]+" "$repos/$repo/workflows" || true; } |
-      grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | sort -u | sed 's/^/nodejs /' >"$tmp/versions" || true
-  else
-    : >"$tmp/versions"
+  source_commit="$(cat "$repos/$repo/.source-commit" 2>/dev/null || true)"
+  if [[ ! "$source_commit" =~ ^[0-9a-f]{40}$ ]]; then
+    fail "$name ($repo) : SHA source absent, contrôle des pins impossible"
+    continue
   fi
+  # drift.py combines root locks, workflow/script pins and Playwright without
+  # duplicating versions already represented by mise.lock or .tool-versions.
   dirs=(--repo-dir "$repos/$repo")
-  while read -r line; do
-    mkdir "$tmp/literal/${line#nodejs }"
-    echo "$line" >"$tmp/literal/${line#nodejs }/.tool-versions"
-    dirs+=(--repo-dir "$tmp/literal/${line#nodejs }")
-  done <"$tmp/versions"
-  # pnpm suit packageManager du dépôt ; uv (correctif près) n'est lu par aucun job ARC : hors alerte.
   missing="$(python3 -I "$root/images/arc-ci-runner/drift.py" --image-toml "$tmp/mise.toml" "${dirs[@]}" --json |
-    jq -r '[.[] | select(.tool != "pnpm" and .tool != "uv") | "\(.tool)@\(.version)"] | join(" ")')"
+    jq -r '[.[] | "\(.tool)@\(.version)"] | join(" ")')"
   # Les outils que l'image n'embarque pour aucune version ne relèvent pas d'une promotion.
   stale=""
   for item in $missing; do
-    if grep -qE "^\[\[tools\.\"?([a-z]+:)?${item%@*}\"?\]\]" "$tmp/mise.lock"; then
+    tool="${item%@*}"
+    # Playwright is installed from PLAYWRIGHT_VERSION (not a mise.lock entry).
+    # drift.py reads the old Dockerfile ARG when the pinned image predates the
+    # move to mise.toml [env].
+    if [[ "$tool" == playwright ]] ||
+      grep -qE "^\[\[tools\.\"?([a-z]+:)?${tool}\"?\]\]" "$tmp/mise.lock"; then
       stale+="$item "
     fi
   done
   if [[ -n "$stale" ]]; then
     fail "$name ($repo) : l'image $sha n'a pas ${stale% }. Épingler une image reconstruite."
   else
-    echo "ARC_PIN=OK $name repo=$repo image=$sha"
+    echo "ARC_PIN=OK $name repo=$repo image=$sha source=$source_commit"
   fi
 done
 exit "$rc"
