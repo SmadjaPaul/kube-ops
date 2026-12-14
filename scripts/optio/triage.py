@@ -1317,6 +1317,12 @@ class Triage:
                                   {"input": fields})
             self.counts["subtickets"] += 1
             self.log(identifier, f"sous-ticket {created['issue']['identifier']} : {draft['title']}")
+        # PLT-844: the parts carry the work. A parent left in the queue is refused at every pass (« travail
+        # existant »), or, without a task yet, dispatched as well as its parts.
+        for label in nodes(issue.get("labels")):
+            if label["name"] == "wip:optio":
+                self.remove_label(issue, label["id"])
+                self.touched.add(identifier)
         self.counts["split"] += 1
         return used
 

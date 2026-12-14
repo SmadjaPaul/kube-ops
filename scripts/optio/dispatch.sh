@@ -2172,6 +2172,7 @@ mark_next_tranches() {
         headers="$work_dir/github-headers"
       else
         # A PR in an unreadable private repository invalidates the whole tranche.
+        warn "tranche $key : PR de $name illisible sans TRIAGE_GITHUB_READ_TOKEN"
         ok=false
         break
       fi

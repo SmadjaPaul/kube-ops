@@ -4418,6 +4418,8 @@ expect_posts "$dir" "/api/tasks" 0 tranche-private-attachment-no-token
 if grep -Fq "/repos/smadjapaul/private-repo/pulls/441" "$dir/calls.log"; then
   fail "reason=private_attachment_requested_without_token"
 fi
+grep -Fq "PR de private-repo illisible sans TRIAGE_GITHUB_READ_TOKEN" "$dir/err" ||
+  fail "reason=private_tranche_refused_without_reason"
 cases=$((cases + 1))
 
 # Un dépôt public est lisible sans jeton, mais une réponse HTTP en échec ferme

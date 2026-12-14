@@ -74,7 +74,8 @@ supprime rien, ne merge rien et n'écrit rien dans Optio (requêtes `GET` seulem
 4. **Modèle** — seulement s'il reste une place dans la file (15 tickets `wip:optio` en attente au plus) et au moins
    un candidat : un appel par passage, 12 tickets au plus. Sinon aucun jeton consommé.
 5. **Écritures** — `take` : ligne `Dépôt:` si elle manque, puis `wip:optio` ; le sélecteur du dispatch doit
-   accepter le ticket. `split` : 2 à 4 sous-tickets, jamais d'un sous-ticket, 2 découpages par passage au plus,
+   accepter le ticket. `split` : 2 à 4 sous-tickets, jamais d'un sous-ticket, 2 découpages par passage au plus ; le parent perd
+   `wip:optio` (ses sous-tickets portent le travail),
    aucun sous-ticket dont le titre (ou sa partie après « : ») commence par « Vérifier », « Vérification » ou « Confirmer » (règles Atlas
    [Fin d'un ticket](https://github.com/SmadjaPaul/Atlas/blob/main/policies/coordination.md#fin-dun-ticket)).
    `block` : label adapté, commentaire avec la raison et le geste attendu. `later` : un commentaire.

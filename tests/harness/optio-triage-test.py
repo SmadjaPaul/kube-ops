@@ -301,6 +301,21 @@ class TriageTest(unittest.TestCase):
         self.assertEqual(0, self.summary["model_calls"])
         self.assertNotIn("issueCreate", self.names(world))
 
+    def test_split_takes_the_parent_out_of_the_queue(self):
+        world = World([issue("PLT-1", labels=["wip:optio"], comments={"nodes": [self.STOP]})])
+        self.run_pass(world, [self.split_parts()])
+        removed = [(v["id"], v["label"]) for n, v in world.writes if n == "issueRemoveLabel"]
+        self.assertEqual([("id-PLT-1", "l-wip:optio")], removed)
+
+    def test_open_blocker_stops_admission_and_its_completion_restores_it(self):
+        for state, taken in (("unstarted", 0), ("started", 0), ("completed", 1), ("canceled", 1)):
+            with self.subTest(blocker=state):
+                blocker = {"type": "blocks", "issue": {"identifier": "PLT-9", "state": {"type": state}}}
+                world = World([issue("PLT-1", inverseRelations={"nodes": [blocker]})])
+                self.run_pass(world, [{"id": "PLT-1", "verdict": "take", "repo": "kube-ops"}])
+                self.assertEqual(taken, self.summary["taken"])
+                self.assertEqual([("id-PLT-1", "l-wip:optio")] * taken, self.labelled(world))
+
     def test_supervisor_subtickets_never_get_wip_optio(self):
         world = World([issue("PLT-1", labels=["wip:optio"], comments={"nodes": [self.STOP]})])
         self.run_pass(world, [self.split_parts()])
