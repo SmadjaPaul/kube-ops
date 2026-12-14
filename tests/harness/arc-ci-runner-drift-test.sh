@@ -253,8 +253,12 @@ reader = (root / "images/arc-ci-runner/gh-api.sh").read_text()
 assert 'contents/$file?ref=$commit' in reader
 assert 'status" != 404' in reader
 assert '--changed-tools' in workflow and 'mise lock --platform linux-x64,linux-arm64 "${lock_tools[@]}"' in workflow
-# Renovate moves this pin; any exact release is accepted, never a range or `latest`.
-assert re.search(r"(?m)^          version: 20\d\d\.\d{1,2}\.\d+$", workflow)
+# The only mise pin of this workflow is on its jdx/mise-action step, and Renovate
+# moves it there: one step, one `version:`, one exact release (no range, `latest`).
+steps = re.findall(r"(?m)^      - uses: jdx/mise-action@[0-9a-f]{40} # v[0-9.]+\n(?:        if: .*\n)?        with:\n          version: (.*)$", workflow)
+pins = re.findall(r"(?m)^[ \t]*version:[ \t]*(.*)$", workflow)
+assert workflow.count("jdx/mise-action@") == 1 and pins == steps and len(steps) == 1, (pins, steps)
+assert re.fullmatch(r"20\d\d\.\d{1,2}\.\d+", steps[0]), steps
 dockerfile = (root / "images/arc-ci-runner/Dockerfile").read_text()
 e2e_workflow = (root / ".github/workflows/e2e-static.yaml").read_text()
 assert "contents: read" in workflow
