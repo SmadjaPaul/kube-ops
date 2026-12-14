@@ -197,7 +197,7 @@ for route in routes:
     processors = (pol.get("mcpGuardrails") or {}).get("processors") or []
     engineering_guards = [
         "mcp.params.name.endsWith(\"save_issue\") && !(has(mcp.params.arguments) && ((has(mcp.params.arguments.team) && mcp.params.arguments.team in [\"Platform\", \"Products\", \"PLT\", \"PRD\"] && has(mcp.params.arguments.title) && has(mcp.params.arguments.description) && mcp.params.arguments.all(k, k in [\"team\", \"title\", \"description\", \"priority\"])) || (has(mcp.params.arguments.id) && mcp.params.arguments.id.matches(r\"^(PLT|PRD)-[0-9]+$\") && mcp.params.arguments.all(k, k in [\"id\", \"state\", \"priority\", \"milestone\", \"project\", \"dueDate\", \"addLabels\", \"removeLabels\", \"blocks\", \"blockedBy\", \"removeBlocks\", \"removeBlockedBy\", \"patch\"]))))",
-        "mcp.params.name.endsWith(\"save_issue\") && has(mcp.params.arguments) && has(mcp.params.arguments.removeLabels) && mcp.params.arguments.removeLabels.exists(l, l.matches(r\"(?i)(needs.?operator|attend\\s*:|[0-9a-f]{8}-[0-9a-f]{4}-)\"))",
+        "mcp.params.name.endsWith(\"save_issue\") && has(mcp.params.arguments) && has(mcp.params.arguments.removeLabels) && !mcp.params.arguments.removeLabels.all(l, l.matches(r\"(?i)^(wip:optio|exec:(local|cloud)|agent:(opus|sonnet|haiku|claude|codex)|différé|intake)$\"))",
         "mcp.params.name.endsWith(\"save_issue\") && has(mcp.params.arguments) && has(mcp.params.arguments.patch) && !mcp.params.arguments.patch.all(p, p.op == \"append\")",
         "mcp.params.name.endsWith(\"save_comment\") && !(has(mcp.params.arguments) && has(mcp.params.arguments.issueId) && has(mcp.params.arguments.body) && mcp.params.arguments.all(k, k in [\"issueId\", \"body\"]) && size(mcp.params.arguments.body) > 0 && size(mcp.params.arguments.body) <= 4000)",
         "mcp.params.name.endsWith(\"save_comment\") && has(mcp.params.arguments) && has(mcp.params.arguments.body) && mcp.params.arguments.body.matches(r\"(?i)(optio-|reste\\s*:\\s*preuve|[\\\\&<\\[])\")",
@@ -213,7 +213,7 @@ for route in routes:
         # Miroir Python des deux conditions CEL figees ci-dessus (meme forme : « rejette si ... »). Le test
         # statique n'evalue pas le CEL ; la qualification runtime sur la passerelle reste le controle reel.
         conditions = " ".join(" ".join(g.get("condition", "").split()) for g in processors)
-        gate = re.search(r'removeLabels\.exists\(l, l\.matches\(r"(.*?)"\)\)', conditions)
+        gate = re.search(r'removeLabels\.all\(l, l\.matches\(r"(.*?)"\)\)', conditions)
         UPDATE = ["id", "state", "priority", "milestone", "project", "dueDate", "addLabels", "removeLabels",
                   "blocks", "blockedBy", "removeBlocks", "removeBlockedBy", "patch"]
 
@@ -224,7 +224,7 @@ for route in routes:
             update = (isinstance(args.get("id"), str)
                       and re.search(r"^(PLT|PRD)-[0-9]+$", args["id"]) is not None
                       and all(k in UPDATE for k in args))
-            gated = gate is None or any(re.search(gate[1], x) for x in args.get("removeLabels", []))
+            gated = gate is None or not all(re.search(gate[1], x) for x in args.get("removeLabels", []))
             rewrite = any(p.get("op") != "append" for p in args.get("patch", []))
             return not (create or update) or gated or rewrite
         new = {"team": "Platform", "title": "t", "description": "d"}
@@ -232,6 +232,7 @@ for route in routes:
                     {"id": "PLT-1", "state": "Done"}, {"id": "PRD-20", "priority": 1},
                     {"id": "PLT-1", "milestone": "M1", "project": "P", "dueDate": "2027-01-01"},
                     {"id": "PLT-1", "addLabels": ["wip:optio"]}, {"id": "PLT-1", "removeLabels": ["exec:local"]},
+                    {"id": "PLT-1", "removeLabels": ["wip:optio", "Différé", "agent:opus", "Intake"]},
                     {"id": "PLT-1", "addLabels": ["Needs-operator"]},
                     {"id": "PLT-1", "blockedBy": ["PLT-2"], "removeBlocks": ["PLT-3"]},
                     {"id": "PLT-1", "patch": [{"op": "append", "text": "Depot: kube-ops"}]}]
@@ -245,6 +246,8 @@ for route in routes:
                     {"id": "PLT-1", "removeLabels": ["exec:local", "needs operator"]},
                     {"id": "PLT-1", "removeLabels": ["ATTEND:décision"]},
                     {"id": "PLT-1", "removeLabels": ["cc3f7eef-9d19-4dd9-9537-d9579e3d7b06"]},
+                    {"id": "PLT-1", "removeLabels": ["wip:claude-1234"]},
+                    {"id": "PLT-1", "removeLabels": ["J3"]},
                     {"id": "PLT-1", "patch": [{"op": "replace", "old_string": "a", "new_string": "b"}]},
                     {"id": "PLT-1", "patch": [{"op": "append", "text": "x"}, {"op": "prepend", "text": "y"}]}]
         wrong = [x for x in accepted if guard_rejects(x)] + [x for x in rejected if not guard_rejects(x)]

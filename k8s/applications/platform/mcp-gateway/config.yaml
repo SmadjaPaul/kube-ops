@@ -399,14 +399,15 @@ binds:
                         mcp.params.arguments.id.matches(r"^(PLT|PRD)-[0-9]+$") &&
                         mcp.params.arguments.all(k, k in ["id", "state", "priority", "milestone", "project", "dueDate", "addLabels", "removeLabels", "blocks", "blockedBy", "removeBlocks", "removeBlockedBy", "patch"]))))
                     reject: create in Platform or Products, or update by id the state, priority, milestone, project, due date, labels (add or remove), blocking relations or appended description
-                  # Human gates. A label id would hide the name, so ids are refused too.
+                  # Only admission labels can be removed, by name. Human gates (Needs-operator, Attend:*),
+                  # other agents' claims, label ids and any future label are refused by construction.
                   - kind: expression
                     methods: {"tools/call": request}
                     condition: >-
                       mcp.params.name.endsWith("save_issue") && has(mcp.params.arguments) &&
                       has(mcp.params.arguments.removeLabels) &&
-                      mcp.params.arguments.removeLabels.exists(l, l.matches(r"(?i)(needs.?operator|attend\s*:|[0-9a-f]{8}-[0-9a-f]{4}-)"))
-                    reject: Needs-operator and Attend labels are removed by Paul only; name the labels to remove, no id
+                      !mcp.params.arguments.removeLabels.all(l, l.matches(r"(?i)^(wip:optio|exec:(local|cloud)|agent:(opus|sonnet|haiku|claude|codex)|différé|intake)$"))
+                    reject: 'remove by name only wip:optio, exec:local, exec:cloud, agent labels, Différé or Intake'
                   - kind: expression
                     methods: {"tools/call": request}
                     condition: >-

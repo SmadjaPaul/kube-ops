@@ -32,7 +32,7 @@ Le triage sélectionne les tickets Backlog/Todo sans assigné, sans claim local 
 
 - `save_comment` : PASS (appel réel depuis Hermes, PLT-866), après le droit « Write » donné à la clé d'écriture. Ce droit est plus large que les outils : la passerelle est la seule borne.
 - Ajoutés à la route, NOT_TESTED avant sync de `mcp-gateway` : `list_comments` (limit 1 à 10), `list_milestones`, `get_milestone` (22 outils) ; `save_issue` par `id` : état, priorité, jalon, projet, échéance, ajout et retrait de labels, relations de blocage, description par ajout ; refus des marqueurs de la factory dans `save_comment`.
-- Refusés : suppression et archivage (aucun outil), administration, retrait de `Needs-operator` et `Attend:*` (par nom ou id), `labels`, titre, assignee, delegate, équipe, parent.
+- Refusés : suppression et archivage (aucun outil), administration, retrait de tout label hors `wip:optio`, `exec:local`, `exec:cloud`, `agent:*`, `Différé`, `Intake` (donc jamais `Needs-operator` ni `Attend:*`), `labels`, titre, assignee, delegate, équipe, parent.
 - La passerelle ne lit pas le ticket visé : « preuve avant clôture » et « ne pas toucher un ticket pris » sont des consignes. Le journal d'accès garde l'outil, l'id et les champs (`write_*`).
 
 ## Consigne opérationnelle du profil Engineering
