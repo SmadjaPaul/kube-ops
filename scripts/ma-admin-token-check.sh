@@ -3,7 +3,7 @@
 # registre des echeances). Lecture seule : la seule commande Music Assistant envoyee est
 # `config/providers` ; ni creation, ni revocation, ni rotation n'est declenchee. Le jeton
 # vient de l'environnement (APP_MA_RECONCILE_TOKEN) : il n'est ni affiche, ni ecrit, ni
-# passe en argument. Usage : bash scripts/ma-admin-token-check.sh [URL]
+# dans l'argv d'un processus (en-tete `Authorization` transmis par l'entree standard de curl, `-H @-` ; `printf` est un builtin). Usage : bash scripts/ma-admin-token-check.sh [URL]
 set -euo pipefail
 
 url="${1:-https://music.smadja.dev}"

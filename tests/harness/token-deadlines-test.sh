@@ -25,13 +25,13 @@ done
 grep -q 'MaHomeAssistantTokenExpiring' "$root/docs/operations/alert-runbooks.md" ||
   fail "l'alerte MaHomeAssistantTokenExpiring n'a pas de runbook"
 
-# La commande de patch du runbook doit transmettre le jeton, pas le nom de la variable, et ne
-# jamais l'exposer dans les arguments du processus (kubectl factice : ARGV et STDIN).
-kubectl() { printf 'ARGV:%s\n' "$*"; printf 'STDIN:'; cat; }; export -f kubectl
+# La commande de patch du runbook doit transmettre la valeur saisie (canary), pas le nom de la variable, et ne jamais l'exposer dans les arguments du processus (just factice : ARGV, STDIN).
+canary='CANARY_NON_SECRET'; export canary; just() { printf 'ARGV:%s\n' "$*"; grep -q -- "$canary" && printf 'STDIN=RECU\n' || printf 'STDIN=ABSENT\n'; }; export -f just
 cmd="$(sed -n 's/.*`\(read -rs NEW_MA_TOKEN[^`]*\)`.*/\1/p' "$root/docs/runbooks/music-assistant-reconcile.md")"
-out="$(printf '%s\n' 'jeton-de-test-faux-0000' | bash -c "$cmd" 2>&1)" || fail "la commande de patch du runbook echoue"
-grep -q 'jeton-de-test-faux-0000' <<<"$out" || fail "le Secret ne recoit pas le jeton"
+tmp="$(mktemp -d)"; mkdir -p "$tmp/homelab-infra" "$tmp/wd"; trap 'rm -rf "$tmp"' EXIT
+out="$(cd "$tmp/wd" && printf '%s\n' "$canary" | bash -c "$cmd" 2>&1)" || fail "la commande de patch du runbook echoue"
+grep -q 'STDIN=RECU' <<<"$out" || fail "le Secret ne recoit pas la valeur saisie"
 if grep -q 'NEW_MA_TOKEN' <<<"$out"; then fail "le Secret recoit le nom de la variable"; fi
-if grep '^ARGV:' <<<"$out" | grep -q 'jeton-de-test-faux-0000'; then fail "le jeton est dans les arguments du processus"; fi
+if grep '^ARGV:' <<<"$out" | grep -q -- "$canary"; then fail "la valeur saisie est dans les arguments du processus"; fi
 
 echo "TOKEN_DEADLINES_TEST=PASS fixtures=11 commandes_live=1 rotation=0"
