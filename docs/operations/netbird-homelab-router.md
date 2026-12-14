@@ -9,13 +9,13 @@ bash scripts/doppler-safe.sh run --only NETBIRD_SETUP_KEY_HOMELAB_ROUTER -p infr
 bash scripts/doppler-safe.sh has NETBIRD_SETUP_KEY_HOMELAB_ROUTER -p cluster -c prd
 ```
 
-The first sync enrolls one peer in the `Homelab Routers` NetBird group. Its identity is stored in `/var/lib/netbird-router` on `homeops-01`; the Deployment pins to that single Talos node. The setup key is one-off and expires after seven days; it is not needed after enrollment. Replacing or reprovisioning the node requires a new key and a deliberate re-enrollment plan.
+The first sync enrolls one peer in the `Homelab Routers` NetBird group. Its identity is stored in `/var/lib/netbird-router` on `homeops-01`; the Deployment pins to that single Talos node. The setup key is one-off and expires after seven days; it is not needed after enrollment. If it expires before the first enrollment, a new key is required. Replacing or reprovisioning the node requires a new key and a deliberate re-enrollment plan.
 
-A Ready Pod does not prove a connection (no probe). Check the peer with `kubectl -n netbird exec deploy/netbird-router -- netbird status`.
+A Ready Pod does not prove a connection (no probe). Check the peer from homelab-infra with `just kubectl -n netbird exec deploy/netbird-router -- netbird status`.
 
 ## Stop or roll back
 
-The ApplicationSet uses `preserveResourcesOnDeletion: true`: reverting the path entry removes the Application but leaves the router running. To stop the peer, set `replicas: 0` in `deployment.yaml` through a PR and let Argo sync. Remove the ApplicationSet entry only after that. Keep the node state and the NetBird peer until recovery needs are reviewed. A client can leave the path at once with `netbird down`.
+The ApplicationSet uses `preserveResourcesOnDeletion: true`: reverting the path entry removes the Application but leaves the router running. To stop the peer, set `replicas: 0` in `deployment.yaml` through a PR and let Argo sync. Retiring the router for good is a separate reviewed PR: it removes the ApplicationSet entry, the `scripts/plan/roots.txt` line and the contract test requirement, and then needs the leftover namespace resources cleaned up. Keep the node state and the NetBird peer until recovery needs are reviewed. A client can leave the path at once with `netbird down`.
 
 Admission review: the namespace explicitly uses the `privileged` Pod Security level required because `baseline` and `restricted` both refuse the added `NET_ADMIN` capability; the container is not `privileged: true`, has no host network, and disables privilege escalation. The image runs rootful with `NET_ADMIN` only. NetBird documents `SYS_ADMIN` and `SYS_RESOURCE` for its eBPF mode; they are not granted, and routing without them is NOT_PROVEN until recorded on PLT-843; a narrow Semgrep exception documents that requirement. Its root filesystem is read-only, state is on the declared hostPath, runtime socket is on memory `emptyDir`, and logs go to stdout. The hostPath baseline check is audit-only; the existing OKE router uses the same hostPath pattern.
 

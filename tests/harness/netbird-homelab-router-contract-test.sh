@@ -11,7 +11,7 @@ base="$root/k8s/clusters/homelab/netbird-router"
 appset="$root/k8s/bootstrap/argocd-root/infrastructure-applicationset.yaml"
 wired=$(grep -rlF 'k8s/clusters/homelab/netbird-router' "$root/k8s/bootstrap" "$root/k8s/clusters" | grep -vF "$base/" || true)
 if [[ "$wired" != "$appset" ]] \
-  || ! yq -e '.spec.generators[].git.directories[] | select(.path == "k8s/clusters/homelab/netbird-router")' "$appset" >/dev/null; then
+  || ! yq -e '.spec.generators[].git.directories[] | select(.path == "k8s/clusters/homelab/netbird-router" and .exclude != true)' "$appset" >/dev/null; then
   echo "NETBIRD_HOMELAB_ROUTER=FAIL router path is not owned by the homelab infrastructure ApplicationSet alone"; exit 1
 fi
 # The namespace has no clusterwide policy: the local one must be synced before the Pod.
