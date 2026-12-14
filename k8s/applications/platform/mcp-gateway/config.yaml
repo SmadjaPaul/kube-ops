@@ -410,13 +410,14 @@ binds:
                         size(mcp.params.arguments.body) > 0 && size(mcp.params.arguments.body) <= 4000)
                     reject: append a bounded issue comment only; no edit, project or other parent
                   # PLT-746: the triage and the dispatcher trust these markers in comments; an agent
-                  # that reads untrusted text must not be able to write them.
+                  # that reads untrusted text must not be able to write them. Backslash and numeric
+                  # entity are refused too: Markdown may drop them and rebuild a marker.
                   - kind: expression
                     methods: {"tools/call": request}
                     condition: >-
                       mcp.params.name.endsWith("save_comment") && has(mcp.params.arguments) &&
                       has(mcp.params.arguments.body) &&
-                      mcp.params.arguments.body.matches(r"(?i)(optio-|reste\s*:\s*preuve)")
+                      mcp.params.arguments.body.matches(r"(?i)(optio-|reste\s*:\s*preuve|\\|&#)")
                     reject: factory markers belong to triage and the dispatcher
                   # PLT-607: an unbounded list is about 260 KB and cost 0.86 M input tokens in one turn.
                   - kind: expression

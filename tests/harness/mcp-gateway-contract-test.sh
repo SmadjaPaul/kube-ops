@@ -196,7 +196,7 @@ for route in routes:
         "mcp.params.name.endsWith(\"save_issue\") && !(has(mcp.params.arguments) && has(mcp.params.arguments.team) && mcp.params.arguments.team in [\"Platform\", \"Products\", \"PLT\", \"PRD\"] && has(mcp.params.arguments.title) && has(mcp.params.arguments.description) && mcp.params.arguments.all(k, k in [\"team\", \"title\", \"description\", \"priority\"]))",
         "mcp.params.name.endsWith(\"save_issue\") && has(mcp.params.arguments) && (has(mcp.params.arguments.id) || has(mcp.params.arguments.assignee) || has(mcp.params.arguments.delegate) || has(mcp.params.arguments.state) || has(mcp.params.arguments.labels) || has(mcp.params.arguments.project) || has(mcp.params.arguments.parentId) || has(mcp.params.arguments.cycle))",
         "mcp.params.name.endsWith(\"save_comment\") && !(has(mcp.params.arguments) && has(mcp.params.arguments.issueId) && has(mcp.params.arguments.body) && mcp.params.arguments.all(k, k in [\"issueId\", \"body\"]) && size(mcp.params.arguments.body) > 0 && size(mcp.params.arguments.body) <= 4000)",
-        "mcp.params.name.endsWith(\"save_comment\") && has(mcp.params.arguments) && has(mcp.params.arguments.body) && mcp.params.arguments.body.matches(r\"(?i)(optio-|reste\\s*:\\s*preuve)\")",
+        "mcp.params.name.endsWith(\"save_comment\") && has(mcp.params.arguments) && has(mcp.params.arguments.body) && mcp.params.arguments.body.matches(r\"(?i)(optio-|reste\\s*:\\s*preuve|\\\\|&#)\")",
         "mcp.params.name.endsWith(\"list_applications\") && !(has(mcp.params.arguments) && has(mcp.params.arguments.limit) && int(mcp.params.arguments.limit) >= 1 && int(mcp.params.arguments.limit) <= 10)",
         "mcp.params.name.endsWith(\"list_comments\") && !(has(mcp.params.arguments) && has(mcp.params.arguments.limit) && int(mcp.params.arguments.limit) >= 1 && int(mcp.params.arguments.limit) <= 10)",
     ]
@@ -235,10 +235,15 @@ for route in routes:
         if comment_rejects(valid_comment) or not all(comment_rejects(x) for x in invalid_comments):
             errors.append("engineering: commentaire append-only invalide")
 
+        # Le motif vient de la configuration elle-même : « matches » cherche une occurrence, non ancrée.
+        marker = next((m[1] for g in processors
+                       if (m := re.search(r'body\.matches\(r"(.*)"\)', " ".join(g.get("condition", "").split())))), None)
+
         def marker_rejects(body):
-            return re.search(r"(?i)(optio-|reste\s*:\s*preuve)", body) is not None
+            return marker is not None and re.search(marker, body) is not None
         if marker_rejects("Fait manquant : Depot: kube-ops") or not all(marker_rejects(x) for x in
-                ["optio-dispatch, blocage x", "voir OPTIO-triage [", "Reste : preuve RUNTIME", "reste: preuve"]):
+                ["optio-dispatch, blocage x", "voir OPTIO-triage [", "Reste : preuve RUNTIME", "reste: preuve",
+                 "optio\\-triage [", "Reste \\: preuve", "optio&#45;triage ["]):
             errors.append("engineering: un commentaire ne doit pas porter un marqueur de la factory")
 
         def list_rejects(args):
