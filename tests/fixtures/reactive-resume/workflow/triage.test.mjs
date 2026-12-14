@@ -114,6 +114,20 @@ test("déduplique le même poste publié sous deux URL", () => {
   assert.equal(triage.dedupe(unnamed).duplicates.length, 0);
 });
 
+test("l'URL d'un doublon désigne aussi l'offre gardée", () => {
+  const first = { ...offers[0], source: "" };
+  const second = { ...offers[0], id: "J17", source: "https://example.org/y" };
+  const third = { id: "J18", source: second.source };
+  const { duplicates } = triage.dedupe([first, second, third]);
+  assert.deepEqual(
+    duplicates.map((d) => [d.id, d.duplicateOf]),
+    [
+      ["J17", "J01"],
+      ["J18", "J01"],
+    ],
+  );
+});
+
 test("une exigence vide ou répétée n'augmente pas le score", () => {
   const score = (requirements) =>
     triage.rank([{ id: "J15", requirements }], profile).offers[0].score;

@@ -94,7 +94,12 @@ export const dedupe = (offers) => {
     if (source) keys.push(`source|${source}`);
     if (company && title) keys.push(`poste|${company}|${title}`);
     const known = keys.find((key) => seen.has(key));
-    if (known) duplicates.push({ ...offer, duplicateOf: seen.get(known) });
+    if (known) {
+      const original = seen.get(known);
+      duplicates.push({ ...offer, duplicateOf: original });
+      // Le doublon apporte parfois une URL : elle désigne aussi cette offre.
+      for (const key of keys) seen.set(key, original);
+    }
     else {
       for (const key of keys) seen.set(key, offer.id);
       kept.push(offer);
