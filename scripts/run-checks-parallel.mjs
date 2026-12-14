@@ -10,13 +10,11 @@
 // Les sous-checks bash doivent etre independants (mktemp, pas d'ecriture dans le depot, pas de port fixe) ;
 // les rendus kustomize --enable-helm passent par scripts/lib/render-cache.sh (verrou par racine).
 //
-// PLT-867 : la porte se mesure. Un sous-check publie son instrumentation sur sa sortie :
-//   GATE_CASES=<n>          nombre de cas mesures (facultatif) ;
-//   GATE_CASE <nom> <ms>    duree d'un cas (facultatif, repetable).
-// Le compteur de cas mesures doit decrire exactement les durees publiees : sinon la porte
-// signale GATE_CASES_INCONSISTENT et reste rouge. « NOM=PASS cases=N » compte des assertions :
-// il est publie a part (cases_legacy), jamais compare aux durees. La porte publie
-// aussi un bilan consolide et un manifeste JSON (GATE_MANIFEST=<chemin>).
+// PLT-867 : la porte se mesure. Un sous-check publie « GATE_CASE <nom> <ms> » par cas et
+// « GATE_CASES=<n> » (obligatoire des qu une duree est publiee ; plusieurs compteurs s additionnent).
+// Compteur different des durees : GATE_CASES_INCONSISTENT, porte rouge, cas hors total.
+// « NOM=PASS cases=N » compte des assertions : publie a part (cases_legacy), jamais compare.
+// La porte publie un bilan consolide et un manifeste JSON (GATE_MANIFEST=<chemin>).
 import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, openSync, readFileSync, closeSync, writeFileSync } from "node:fs";
 import { tmpdir, cpus } from "node:os";
@@ -72,17 +70,16 @@ await Promise.all(Array.from({ length: Math.max(1, Math.min(jobs, todo.length)) 
 
 // PLT-867 : lecture de l'instrumentation publiee par un sous-check.
 const parseInstrumentation = (text) => {
-  // Compteur de cas mesures : « GATE_CASES=<n> » (publie par gate_cases).
+  // Compteur de cas mesures : somme des « GATE_CASES=<n> » (publies par gate_cases).
   const explicit = [...text.matchAll(/^GATE_CASES=(\d+)\s*$/gm)];
-  const cases = explicit.length ? Number(explicit[explicit.length - 1][1]) : null;
+  const cases = explicit.length ? explicit.reduce((s, m) => s + Number(m[1]), 0) : null;
   // Compteur historique « NOM=PASS cases=N » : il compte des assertions, pas des
   // cas mesures : il n'est jamais compare aux durees, jamais somme avec elles.
   const legacy = text.match(/^[A-Z0-9_]+=PASS\b[^\n]*?\bcases=(\d+)/m);
   const cases_legacy = legacy ? Number(legacy[1]) : null;
   const caseTimings = [...text.matchAll(/^GATE_CASE (.+) (\d+)\s*$/gm)].map((m) => ({ name: m[1].trim(), duration_ms: Number(m[2]) }));
-  // Le compteur de cas mesures doit decrire exactement les durees publiees : un
-  // compteur sans duree, ou un compteur qui ne vaut pas leur nombre, est faux.
-  const cases_consistent = cases === null || cases === caseTimings.length;
+  // Compteur sans duree, duree sans compteur, ou nombres differents : mesure fausse.
+  const cases_consistent = cases === null ? caseTimings.length === 0 : cases === caseTimings.length;
   return { cases, cases_legacy, case_timings: caseTimings, cases_consistent };
 };
 
@@ -102,7 +99,7 @@ console.log(`total wall ${((Date.now() - started) / 1000).toFixed(1)}s (somme se
 // PLT-867 : bilan consolide et manifeste de la porte.
 const checks = ordered.map((r) => {
   const instr = parseInstrumentation(readFileSync(r.log, "utf8"));
-  return { name: r.name, kind: r.kind, rc: r.code, duration_ms: r.ms, ...instr, cases_reported: instr.cases !== null };
+  return { name: r.name, kind: r.kind, rc: r.code, duration_ms: r.ms, ...instr, cases_reported: instr.cases !== null && instr.cases_consistent };
 });
 const reported = checks.filter((c) => c.cases_reported);
 const inconsistent = checks.filter((c) => !c.cases_consistent);
@@ -134,7 +131,7 @@ const slowestCases = checks
   .sort((a, b) => b.duration_ms - a.duration_ms)
   .slice(0, 5);
 if (slowestCases.length) console.log(`GATE_SLOWEST_CASES ${slowestCases.map((s) => `${s.name}=${(s.duration_ms / 1000).toFixed(1)}s`).join(" ")}`);
-for (const c of inconsistent) console.log(`GATE_CASES_INCONSISTENT check=${c.name} cases=${c.cases} case_timings=${c.case_timings.length}`);
+for (const c of inconsistent) console.log(`GATE_CASES_INCONSISTENT check=${c.name} cases=${c.cases ?? "absent"} case_timings=${c.case_timings.length}`);
 const manifestPath = process.env.GATE_MANIFEST;
 if (manifestPath) {
   try {

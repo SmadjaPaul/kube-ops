@@ -38,7 +38,7 @@ Un test que rien n'appelle n'est jamais joué : il ne prouve rien. `tests/harnes
 
 Un test publie son instrumentation sur sa sortie standard, avec `scripts/lib/gate-instrument.sh` : `gate_case_begin "<nom>"` ouvre un cas et le compte, `gate_case_end` publie sa durée, `gate_cases` publie le nombre de cas mesurés. Les marqueurs sont `GATE_CASES=<n>` (nombre de cas) et `GATE_CASE <nom> <ms>` (durée d'un cas).
 
-Le compteur de cas mesurés vient de la mesure, jamais d'un nombre écrit à la main, et il doit décrire exactement les durées publiées : sinon la porte signale `GATE_CASES_INCONSISTENT` et reste rouge. La convention historique `NOM=PASS cases=N` compte des assertions : elle est publiée à part (`cases_legacy`), jamais comparée aux durées et jamais sommée avec les cas mesurés. Un test qui ne publie rien reste jouable : ses cas sont comptés comme inconnus (`cases_unknown`).
+Le compteur de cas mesurés vient de la mesure, jamais d'un nombre écrit à la main, et il doit décrire exactement les durées publiées (une durée sans compteur est refusée, plusieurs compteurs s’additionnent) : sinon la porte signale `GATE_CASES_INCONSISTENT` et reste rouge. La convention historique `NOM=PASS cases=N` compte des assertions : elle est publiée à part (`cases_legacy`), jamais comparée aux durées et jamais sommée avec les cas mesurés. Un test qui ne publie rien reste jouable : ses cas sont comptés comme inconnus (`cases_unknown`).
 
 ## Où sont les ApplicationSets des previews
 

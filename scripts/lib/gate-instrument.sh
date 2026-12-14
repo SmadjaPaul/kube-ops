@@ -3,7 +3,7 @@
 #
 # Un test publie ses mesures sur sa sortie standard ; le lanceur de la porte
 # (scripts/run-checks-parallel.mjs) les lit, les compte et les publie (bilan, manifeste) :
-#   GATE_CASES=<n>          nombre de cas mesures par le test (facultatif) ;
+#   GATE_CASES=<n>          nombre de cas mesures (obligatoire avec des durees) ;
 #   GATE_CASE <nom> <ms>    duree d'un cas (facultatif, repetable).
 # Un test qui ne publie rien reste jouable (ses cas sont inconnus) ; un test
 # bash source ce fichier :
@@ -48,7 +48,6 @@ gate_case_begin() {
   _GATE_CASES=$(( ${_GATE_CASES:-0} + 1 ))
 }
 
-# gate_case_end : publie le dernier cas ouvert (le compte vient de son ouverture).
 gate_case_end() {
   local now
   [ -n "${_GATE_CASE_NAME:-}" ] || return 0
@@ -57,7 +56,6 @@ gate_case_end() {
   _GATE_CASE_NAME=""
 }
 
-# gate_cases : publie le nombre de cas mesures (le nombre vient de la mesure).
 gate_cases() {
   printf 'GATE_CASES=%s\n' "${_GATE_CASES:-0}"
 }
