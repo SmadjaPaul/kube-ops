@@ -28,5 +28,35 @@
     "head": "fbdd8621d2a4c65435be6bd41685ee1d86c9a880",
     "reason": "Faux positif du check #151904342929 : le test lit bien le lock, et le lock porte les deux plateformes de l'image.",
     "evidence": "arc-ci-runner-drift-test.sh PASS sur la tête ; node 26.13.1 porte linux-x64 et linux-arm64 ; mise install --locked réussit sur amd64 (job 151895564372) et arm64 (job 151895564514). Détail : kube-ops#2697 (commentaire 7710308666)."
+  },
+  {
+    "pr": 2701,
+    "head": "555e124f8fe2c4f9f8f6084335dd3dba41b9cf11",
+    "reason": "Faux positif du check #152046186994 : PUBLIC_EXCEPTIONS liste les routes absentes du Corefile, et tv y est désormais.",
+    "evidence": "Le configmap du resolver porte tv.smadja.dev (5 lignes) ; tv ne doit donc plus être une exception. La liste du test générateur est une fixture synthétique. Tests DNS PASS (contrat, routes=38 names=49, générateur). La lecture WAN et NetBird reste NOT_TESTED. Détail : kube-ops#2701 (commentaire 7714838169)."
+  },
+  {
+    "pr": 2704,
+    "head": "8ea6c9c90ea076462f2ff2955b8715f29db29447",
+    "reason": "Faux positif du check #152042542522 : le sélecteur vise le Job d'isolation du même fichier, pas les pods consommateurs.",
+    "evidence": "Le Job porte le libellé pg-shared-homelab-headwind-isolation dans son template ; l'autre entrée fromEndpoints vise tout le namespace headwind-mdm. L'application arrive dans kube-ops#2705. Détail : kube-ops#2704 (commentaire 7714946182)."
+  },
+  {
+    "pr": 2703,
+    "head": "8c56eda9df5b2ad287c125a640c21ba3c04e7d2d",
+    "reason": "Faux positifs du check #152063352449 : les cinq constats ne montrent pas de défaut.",
+    "evidence": "ready.sh vérifie deux fois à 5 s d'écart ; l'amont n'exécute le SQL initial que sur une base vide ; l'arrêt si le nombre de comptes diffère est voulu (échec fermé) ; la base de premier démarrage ne porte aucune commande ; PostgreSQL est neuf à chaque essai. Réserve : le test de redémarrage seul ne prouve pas l'idempotence. Détail : kube-ops#2703 (commentaire 7715532695)."
+  },
+  {
+    "pr": 2683,
+    "head": "39e1a82254ce8e26591400e0154761444a63ab6b",
+    "reason": "Check #151970397186 : le refus de l'ordre GATE_CASES puis GATE_CASE est un choix de conception, pas un défaut.",
+    "evidence": "Le contrat écrit (en-tête du lanceur, runbook) place le compteur après ses durées ; le seul producteur, gate-instrument.sh, publie dans cet ordre. Détail : kube-ops#2683 (commentaire 7712005350)."
+  },
+  {
+    "pr": 2696,
+    "head": "aaf75e1d1248395e490052ec4529d3030cf81fe3",
+    "reason": "Faux positifs du check #151904236911 : un sélecteur mineur ne peut pas lever l'erreur du verrou.",
+    "evidence": "Le seul raise est gardé par exact = norm(version), qui rend None hors de la forme x.y.z. Essais sur la tête décrits dans kube-ops#2696 (commentaire 7710259867)."
   }
 ]
