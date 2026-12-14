@@ -58,5 +58,11 @@
     "head": "aaf75e1d1248395e490052ec4529d3030cf81fe3",
     "reason": "Faux positifs du check #151904236911 : un sélecteur mineur ne peut pas lever l'erreur du verrou.",
     "evidence": "Le seul raise est gardé par exact = norm(version), qui rend None hors de la forme x.y.z. Essais sur la tête décrits dans kube-ops#2696 (commentaire 7710259867)."
+  },
+  {
+    "pr": 2682,
+    "head": "39fd97f72e2b1c1c94689d51f77256dedf245492",
+    "reason": "Faux positifs de la revue de la tête 39fd97f7 : le parseur refuse les règles désarmées, et le jeton ne passe pas par les arguments.",
+    "evidence": "Quatre règles désarmées (condition ajoutée, seconde ligne, commentée, seuil modifié) sont refusées par RULE_RE. Le runbook passe le patch par --patch-file=/dev/stdin. Détail : commentaire du 15/12 sur kube-ops#2682."
   }
 ]
