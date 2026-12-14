@@ -75,7 +75,7 @@ async function stopServer(child) {
   if (!child || child.exitCode !== null) return;
   child.kill('SIGTERM');
   const stopped = await Promise.race([
-    new Promise(resolve => child.once('exit', () => resolve(true))),
+    new Promise(resolve => child.once('exit', code => resolve(code === 0))),
     sleep(3000).then(() => false),
   ]);
   if (!stopped) fail('SilverBullet did not stop cleanly before snapshot');
