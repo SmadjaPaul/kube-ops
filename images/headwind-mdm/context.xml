@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Gabarit rendu par entrypoint.sh. Aucun secret dans Git : les _MARQUEURS_ viennent de l'environnement. -->
+<Context>
+    <Parameter name="JDBC.driver" value="org.postgresql.Driver"/>
+    <Parameter name="JDBC.url" value="jdbc:postgresql://_PGHOST_:5432/_PGDATABASE_?sslmode=require"/>
+    <Parameter name="JDBC.username" value="_PGUSER_"/>
+    <Parameter name="JDBC.password" value="_PGPASSWORD_"/>
+    <Parameter name="base.directory" value="/var/lib/headwind"/>
+    <Parameter name="files.directory" value="/var/lib/headwind/files"/>
+    <Parameter name="plugins.files.directory" value="/var/lib/headwind/plugins"/>
+    <Parameter name="base.url" value="_BASE_URL_"/>
+    <Parameter name="usage.scenario" value="private"/>
+    <!-- La clé partagée est une constante publique de l'APK Community : la signature
+         de requête n'authentifie pas l'agent. La protection est le réseau privé. -->
+    <Parameter name="secure.enrollment" value="0"/>
+    <Parameter name="hash.secret" value="changeme-C3z9vi54"/>
+    <Parameter name="role.orgadmin.id" value="2"/>
+    <Parameter name="plugin.devicelog.persistence.config.class" value="com.hmdm.plugins.devicelog.persistence.postgres.DeviceLogPostgresPersistenceConfiguration"/>
+    <Parameter name="initialization.completion.signal.file" value="/tmp/hmdm-initialized"/>
+    <Parameter name="aapt.command" value="aapt"/>
+    <!-- Vide : pas de broker MQTT embarqué, pas de port 31000. Les agents utilisent le long polling HTTPS. -->
+    <Parameter name="mqtt.server.uri" value=""/>
+    <Parameter name="device.fast.search.chars" value="5"/>
+    <Parameter name="sql.init.script.path" value="/tmp/init.sql"/>
+    <Parameter name="email.recovery.subj" value="/opt/hmdm/_LANGUAGE_/recovery_subj.txt"/>
+    <Parameter name="email.recovery.body" value="/opt/hmdm/_LANGUAGE_/recovery_body.txt"/>
+</Context>
