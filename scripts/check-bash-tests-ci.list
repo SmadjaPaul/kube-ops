@@ -190,5 +190,7 @@ tests/harness/karakeep-agent-openapi-fixture-test.sh
 # PLT-661 : contrat de retention des volumes d'agents.
 tests/harness/optio-volume-retention-contract-test.sh
 tests/harness/hermes-engineering-boundary-test.sh
+# PLT-843 : egress du routeur NetBird homelab (node par entite, jamais par CIDR).
+tests/harness/netbird-homelab-router-contract-test.sh
 # PRD-205 : releve des echeances et des rappels des jetons HA/MA, jeton MA administrateur qualifie sur doublures.
 tests/harness/token-deadlines-test.sh

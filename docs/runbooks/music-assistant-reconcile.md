@@ -108,7 +108,7 @@ Aucun import OpenTofu n'est à refaire : l'entrée n'est plus suivie, et le plan
 
 ## Échéances et rappels des jetons (PRD-205)
 
-Registre (source de vérité) : `k8s/infrastructure/monitoring/prometheus-stack/token-deadlines.json`, publié en ConfigMap `token-deadlines` (namespace `monitoring`). Le relevé compare le registre aux règles Prometheus du même root (`python3 -I scripts/token-deadlines.py`) : une ligne par instance avec `expires_at` (date déclarée ou `ABSENT`), `reminder` (date du rappel) et `status` (`REMINDER_SET`, `NO_DEADLINE`, `REMINDER_MISSING`, `REMINDER_DRIFT`) ; sortie 1 si un rappel annoncé n'est pas armé, sortie 2 si le registre est illisible.
+Registre (source de vérité) : `k8s/infrastructure/monitoring/prometheus-stack/token-deadlines.json`, publié en ConfigMap `token-deadlines` (namespace `monitoring`). Le relevé compare le registre aux règles Prometheus du même root (`python3 -I scripts/token-deadlines.py`) : une ligne par instance avec `expires_at` (date déclarée ou `ABSENT`), `reminder` (date du rappel) et `status` (`REMINDER_SET`, `NO_DEADLINE`, `REMINDER_MISSING`, `REMINDER_DRIFT`) ; sortie 1 si un rappel annoncé n'est pas armé, sortie 2 si le registre est illisible. Le relevé est statique : il ignore la date du jour, et `REMINDER_SET` ne dit pas que le jeton est encore valide. Échéance passée = jeton expiré : l'alerte reste active (voulu) jusqu'au renouvellement et au changement de la date.
 
 | Instance | Échéance | Rappel | Source |
 |---|---|---|---|

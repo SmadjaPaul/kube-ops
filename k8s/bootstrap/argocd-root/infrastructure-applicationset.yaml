@@ -25,6 +25,8 @@ spec:
           - path: k8s/infrastructure/database
           - path: k8s/infrastructure/security
           - path: k8s/infrastructure/previews
+          # PLT-843 : routing peer NetBird homelab (docs/operations/netbird-homelab-router.md).
+          - path: k8s/clusters/homelab/netbird-router
           - path: k8s/optional/github-actions-arc
           - path: k8s/optional/github-actions-arc-homelab-infra
           - path: k8s/optional/github-actions-arc-website

@@ -14,13 +14,13 @@ spec:
       rules:
         # PRD-205 : jeton MA d'un an garde par l'entree `music_assistant` de HA (2026-11-24).
         - alert: MaHomeAssistantTokenExpiring
-          # 1827014400 = 2027-11-24T00:00:00Z, en secondes Unix (l'unite de `time()`) ; 30 jours
-          # avant, l'alerte s'arme le 2027-10-25 : avant cette date, `vector(epoch - now)`
-          # depasse 30 * 86400, la regle ne rend rien et l'alerte ne se declenche pas.
+          # 1827014400 = 2027-11-24T00:00:00Z (secondes Unix, l'unite de `time()`). Rien avant le
+          # 2027-10-25 (30 jours). Apres l'echeance la difference est negative, donc <= 30 * 86400 :
+          # l'alerte reste active VOLONTAIREMENT (l'eteindre masquerait un jeton expire).
           expr: |-
             vector(1827014400 - time()) <= 30 * 86400
           labels:
             severity: warning
           annotations:
             runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#mahomeassistanttokenexpiring
-            summary: The Music Assistant token held by Home Assistant expires in less than 30 days.
+            summary: The Music Assistant token held by Home Assistant expires in less than 30 days or has already expired.

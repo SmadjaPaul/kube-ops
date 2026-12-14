@@ -278,7 +278,7 @@ PLT-664 (top 5 du bruit d'alertes, 30/11/2026) : `ArgoCDOrphanedResourcesPresent
 - **Action** : renouveler le jeton selon la procédure de la fiche Atlas (aucune valeur dans Git, dans le chat ni dans un ticket), puis mettre à jour la date d'échéance dans `k8s/infrastructure/monitoring/prometheus-stack/home-assistant-token-rules.yaml` : l'alerte ne s'éteint que lorsque la date déclarée a changé.
 
 ### MaHomeAssistantTokenExpiring
-- **Signal** : l'échéance déclarée du jeton long-lived Music Assistant gardé par l'entrée `music_assistant` de Home Assistant (24/11/2027) est à moins de 30 jours. L'alerte s'arme le 25/10/2027 et reste active tant que le jeton n'est pas renouvelé.
+- **Signal** : l'échéance déclarée du jeton long-lived Music Assistant gardé par l'entrée `music_assistant` de Home Assistant (24/11/2027) est à moins de 30 jours. L'alerte s'arme le 25/10/2027 et reste active tant que le jeton n'est pas renouvelé, y compris après l'échéance (voulu) : passé le 24/11/2027, traiter le jeton comme expiré et renouveler sans attendre.
 - **Première vérification** : `bash scripts/kubectl-ro.sh get prometheusrule token-deadlines -n monitoring` (la règle est-elle chargée ?), puis `python3 -I scripts/token-deadlines.py` : l'instance `ma-ha-token` doit rendre `status=REMINDER_SET`, sinon le registre et la règle divergent.
 - **Action** : rejouer le flux de réauthentification de l'entrée `music_assistant` ([music-assistant-reconcile.md](../runbooks/music-assistant-reconcile.md)), puis mettre à jour la date déclarée dans `k8s/infrastructure/monitoring/prometheus-stack/token-deadlines.json` et l'epoch de la règle : l'alerte ne s'éteint que lorsque la date a changé.
 
