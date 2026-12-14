@@ -14,7 +14,7 @@ la création`, ou `aucune`) : sans date d'émission, elle dit comment il calcule
 pas quand. `Échéance relue` est la date lue dans le système vivant, avec
 `Relecture le`, sa date de lecture. `Source de la relecture` nomme l'objet exact
 que cette lecture lit, en `Secret::clé` ou en job : une relecture "runtime" sans
-source nommée n'est pas une relecture. Une ligne ne porte qu'une des deux
+source nommée n'est pas une relecture. Sur une ligne `non relue`, elle dit où lire et ne prouve rien. Une ligne ne porte qu'une des deux
 natures d'échéance ; `non relue` dit une chose vérifiée, pas une omission. Le
 registre est ouvert le 2026-12-14 en dates **déclarées** (pas d'accès au cluster).
 
