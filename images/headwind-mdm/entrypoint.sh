@@ -32,7 +32,10 @@ UPDATE users SET password='$hash', passwordReset=false, passwordResetToken=NULL 
 -- Les clés QR et le mot de passe appareil d'origine sont publics (dépôt amont).
 UPDATE configurations SET qrcodekey=replace(gen_random_uuid()::text,'-',''),
     password=substr(replace(gen_random_uuid()::text,'-',''),1,12),
-    pushoptions='polling';
+    pushoptions='polling',
+    -- Famille : l'agent ne remplace pas le lanceur et ne s'accorde pas la localisation.
+    rundefaultlauncher=true,
+    apppermissions='DENYLOCATION';
 UPDATE settings SET createnewdevices=false;
 SQL
 } > /tmp/init.sql
