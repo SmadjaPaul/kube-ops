@@ -261,6 +261,31 @@ if ! python3 -I "$script" --local "$tmp/mismatch" --manifest "$tmp/image/tools.j
   exit 1
 fi
 grep -q 'drift: ignore (mise.toml/lock divergent' "$tmp/local-mismatch.out"
+# An arm closed by `;;` at the end of a line must not lend its engine to the next
+# arm's version; the last arm may have no `;;`.
+mkdir -p "$tmp/arms/scripts"
+cat >"$tmp/arms/scripts/agent-iac.sh" <<'EOF'
+case "$engine:$root_name" in
+  opentofu:legacy)
+    tool=tofu
+    version="$LEGACY" ;;
+  terraform:*)
+    tool=terraform
+    version=1.12.2
+    ;;
+  terraform:last)
+    tool=terraform
+    version=1.17.1
+esac
+EOF
+arms="$(python3 -I "$script" --image-toml "$tmp/executed-image/mise.toml" --repo-dir "$tmp/arms")"
+test "$arms" = '[{"tool": "terraform", "version": "1.12.2"}, {"tool": "terraform", "version": "1.17.1"}]' ||
+  { echo "agent-iac arms: $arms" >&2; exit 1; }
+# Two lock keys with the same short name (pnpm, npm:pnpm) are both legitimate.
+mkdir -p "$tmp/shortname"
+printf '[tools]\n"npm:pnpm" = "10.34.9"\npnpm = "10.34.10"\n' >"$tmp/shortname/mise.toml"
+printf '[[tools."npm:pnpm"]]\nversion = "10.34.9"\n[[tools.pnpm]]\nversion = "10.34.10"\n' >"$tmp/shortname/mise.lock"
+python3 -I "$script" --image-toml "$tmp/image/mise.toml" --repo-dir "$tmp/shortname" >/dev/null
 echo 'EXECUTED_TOOL_PINS=PASS workflow=deduplicated script-exceptions=retained app-python=excluded playwright=tracked uv=shared'
 
 python3 -I "$script" --apply --prune --image-toml "$tmp/image/mise.toml" --repo-dir "$tmp/repo" --repo-dir "$tmp/homelab" --repo-dir "$tmp/harness" >/dev/null

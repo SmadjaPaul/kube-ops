@@ -73,14 +73,13 @@ def wanted(d):
             locked = {}
             if has_lock:
                 lock_tools = tomllib.load(open(lock, "rb")).get("tools", {})
-                locked = {
-                    t.split(":")[-1]: {
+                # Two keys may share a short name (pnpm, npm:pnpm): merge them.
+                for t, entries in lock_tools.items():
+                    locked.setdefault(t.split(":")[-1], set()).update(
                         norm(entry.get("version", ""))
                         for entry in (entries if isinstance(entries, list) else [entries])
                         if isinstance(entry, dict)
-                    }
-                    for t, entries in lock_tools.items()
-                }
+                    )
             for t, v in tools.items():
                 for x in (v if isinstance(v, list) else [v]):
                     version = x["version"] if isinstance(x, dict) and "version" in x else x
@@ -138,8 +137,9 @@ def wanted(d):
                     add(name_of_tool, match.group(1))
     script = os.path.join(d, "scripts/agent-iac.sh")
     if os.path.isfile(script):
-        text = open(script, encoding="utf-8").read()
-        for arm in re.finditer(r"(?ms)^\s*(?:opentofu|terraform):[^\n]*\)\s*(.*?)^\s*;;", text):
+        text = re.sub(r"(?m)^[ \t]*#.*$", "", open(script, encoding="utf-8").read())
+        # An arm ends at the first `;;`, wherever it is on the line, or at `esac`.
+        for arm in re.finditer(r"(?ms)^[ \t]*(?:opentofu|terraform):[^\n]*?\)(.*?)(?:;;|^[ \t]*esac\b)", text):
             body = arm.group(1)
             tool = re.search(r"(?m)^\s*tool=(tofu|terraform)\s*$", body)
             version = re.search(r"(?m)^\s*version=(\d+\.\d+\.\d+)\s*$", body)
