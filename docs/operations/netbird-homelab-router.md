@@ -32,7 +32,7 @@ The router CiliumNetworkPolicy allows DNS through CoreDNS, NetBird Cloud control
 
 ## Gateway backend leg (owner decision)
 
-Envoy also judges a Pod's request to `10.0.20.192` against the source Pod's egress to the routed backend (cilium/cilium#47617, PLT-825). With the endpoints above alone, the internal HTTPS hosts answered `403` (measured on 13/12 from a temporary namespace). The policy therefore also allows the namespaces and Pod ports of the internal Gateway backends, plus Hubble UI on 8081, and denies the data-store ports 1883, 3306, 5432, 6379 and 27017. A new backend namespace or port must be added to the list. This is wider than the PLT-843 wording ("no Pod or Service CIDR access"): NetBird routes no Pod CIDR to clients, but the router Pod can reach those namespaces on those ports. A static comparison with the live HTTPRoutes (14/12) finds every internal backend covered except Home Assistant. The listed form is NOT_TESTED at runtime.
+Envoy also judges a Pod's request to `10.0.20.192` against the source Pod's egress to the routed backend (cilium/cilium#47617, PLT-825). With the endpoints above alone, the internal HTTPS hosts answered `403` (measured on 13/12 from a temporary namespace). The policy therefore also allows the namespaces and Pod ports of the internal Gateway backends, plus Hubble UI on 8081, and denies the data-store ports 1883, 3306, 5432, 6379 and 27017. A new backend namespace or port must be added to the list. This is wider than the PLT-843 wording ("no Pod or Service CIDR access"): NetBird routes no Pod CIDR to clients, but the router Pod can reach those namespaces on those ports. A static comparison with the live HTTPRoutes (14/12) finds every internal backend covered except Home Assistant. On 14/12 the listed form answered through the peer for 51 internal Gateway hosts (PLT-843); `hassio` is the only Envoy refusal.
 
 Home Assistant runs with hostNetwork, so its backend is the node: `hassio.smadja.dev` still answers `403` through this policy, which does not allow `host` on 8123.
 
@@ -42,6 +42,22 @@ The shared clusterwide DNS/Kubernetes API policy has an audit-only default-deny 
 
 The policy gives the router no egress to arbitrary client addresses, so direct peer-to-peer connections cannot be established: expect relayed connections (NetBird relays).
 
-A client that is on the LAN also takes the `/32` routes. Ports outside the NetBird policies and the table above (for example SSH to Proxmox) then fail while NetBird is up.
+A client that is on the LAN also takes the `/32` routes. Ports outside the NetBird policies and the table above then fail while the routes are selected: SSH to Proxmox is not published by NetBird.
 
-Peer enrollment, NetBird routes, relay, persistence and access from an external network are NOT_PROVEN until recorded on PLT-843.
+## Client selection (LAN or away)
+
+On the home LAN, deselect the four homelab networks. `oke-api` stays selected.
+
+```bash
+netbird networks deselect unifi-api gateway-internal proxmox-api talos-node
+```
+
+Away from home, select them again (`-a` keeps the current selection):
+
+```bash
+netbird networks select -a unifi-api gateway-internal proxmox-api talos-node
+```
+
+Check with `netbird networks list`.
+
+Proven at RUNTIME on 14/12 (PLT-843, Atlas `docs/registre-operations.md`): enrollment, routes, relay, persistence after Pod deletion, and access from an external network on Paul's Mac. NOT_TESTED: another device, a user without the right, a new OIDC or MCP session.
