@@ -4,16 +4,27 @@
 
 Le chart 1.31.0 et Hermes v0.23.6 sont épinglés dans values.json. Namespace hermes-engineering, release hermes, PVC et identité d'inférence dédiés, alias engineering/default, fallback vide, aucun jeton Kubernetes ni terminal/code_execution/browser. Agentgateway LLM et MCP Gateway séparés.
 
-## Capacités et limites constatées le 12/12/2026
+## Capacités et limites constatées le 13/12/2026
 
-Disponibles, preuve RUNTIME (appel réel depuis Hermes) :
+Preuves RUNTIME du 13/12/2026, recette dans le pod `hermes-engineering`.
 
-- Linear : lecture et création bornée Platform/Products (titre, description, priorité). Le schéma générique `save_issue` n'est pas une permission : modification, assignee, delegate, labels, état, projet, relations et claims sont refusés.
-- Argo CD : lecture de l'état d'une application (#2648).
-- GitHub : lecture seule, App `smadja-engineering-read` (#2644, inventaire Atlas `docs/github-apps.md`).
-- Scheduler natif : un job `factory-suivi`, toutes les 30 min, premier passage constaté.
+Disponibles, preuve RUNTIME :
 
-Non disponibles, ne pas les supposer : outils Optio, commentaires Linear, Grafana. PLT-839 a produit Atlas#184 via Codex local : ce n'est pas une preuve de livraison par la factory. La tenue 24 h sans agent local est NOT_PROVEN.
+- Conversation réelle par la voie administrateur : `hermes chat -q "<demande>" -Q` dans le pod, PASS. La recette par l'interface web avec la session de Paul reste NOT_TESTED.
+- Serveur MCP « engineering » : 19 outils.
+  - Linear : 4 lectures ; écriture bornée `save_issue` (création, équipes Platform et Products, titre, description, priorité) et `save_comment` (ajout). Le schéma générique `save_issue` n'est pas une permission : modification, assignee, delegate, labels, état, projet, relations et claims sont refusés.
+  - Argo CD : `list_applications` et `get_application` (#2648).
+  - GitHub : 8 lectures, App `smadja-engineering-read` (#2644, inventaire Atlas `docs/github-apps.md`).
+  - Optio : `optio_list_work`, `optio_get_work`, `optio_list_runs`.
+- Refus prouvés par le journal de la passerelle, identité `mcp-engineering` : modification d'un ticket par id, équipe hors Platform et Products, commentaire sur projet (`mcpGuardrails`) ; `delete_comment`, `create_pull_request`, `merge_pull_request`, `sync_application`, `optio_create_work`, `optio_merge_pr` (authorization denied).
+- Réseau : depuis le pod, aucune connexion directe aux fournisseurs, à Optio, à Argo CD ni à l'API Kubernetes ; seuls les points d'entrée autorisés répondent.
+- Scheduler natif : un job `factory-suivi`, toutes les 30 min ; il tourne dans le pod, il observe et ne délègue pas.
+
+Non disponibles ou limités, ne pas les supposer :
+
+- Aucun outil Grafana ni Prometheus.
+- `argo get_application` sur une grande application (environ 80 ko) est tronqué avant le bloc `status` : `sync` et `health` ne sont alors pas lisibles par ce seul appel.
+- La tenue 24 h sans agent local reste NOT_PROVEN. PLT-839 a produit Atlas#184 via Codex local : ce n'est pas une preuve de livraison par la factory.
 
 Le triage sélectionne les tickets Backlog/Todo sans assigné, sans claim local et sans blocage ; il possède `wip:optio`. Le dispatcher décide admission, quota, coupe-circuit, moteur et reprise.
 
