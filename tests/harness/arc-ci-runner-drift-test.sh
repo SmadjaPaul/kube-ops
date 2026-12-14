@@ -286,6 +286,52 @@ mkdir -p "$tmp/shortname"
 printf '[tools]\n"npm:pnpm" = "10.34.9"\npnpm = "10.34.10"\n' >"$tmp/shortname/mise.toml"
 printf '[[tools."npm:pnpm"]]\nversion = "10.34.9"\n[[tools.pnpm]]\nversion = "10.34.10"\n' >"$tmp/shortname/mise.lock"
 python3 -I "$script" --image-toml "$tmp/image/mise.toml" --repo-dir "$tmp/shortname" >/dev/null
+# mise aliases (nodejs, tofu) lock under the canonical name.
+mkdir -p "$tmp/alias"
+printf '[tools]\nnodejs = "26.13.1"\ntofu = "1.13.1"\n' >"$tmp/alias/mise.toml"
+printf '[[tools.node]]\nversion = "26.13.1"\n[[tools.opentofu]]\nversion = "1.13.1"\n' >"$tmp/alias/mise.lock"
+python3 -I "$script" --image-toml "$tmp/image/mise.toml" --repo-dir "$tmp/alias" >/dev/null
+# Quoted tool= and version= in agent-iac.sh are the same pins.
+mkdir -p "$tmp/quoted/scripts"
+cat >"$tmp/quoted/scripts/agent-iac.sh" <<'SH'
+case x in
+  opentofu:*)
+    tool="tofu"
+    version="1.13.1"
+    ;;
+  terraform:*)
+    tool='terraform'
+    version='1.12.2'
+    ;;
+esac
+SH
+quoted="$(python3 -I "$script" --image-toml "$tmp/executed-image/mise.toml" --repo-dir "$tmp/quoted")"
+test "$quoted" = '[{"tool": "opentofu", "version": "1.13.1"}, {"tool": "terraform", "version": "1.12.2"}]' ||
+  { echo "quoted agent-iac pins: $quoted" >&2; exit 1; }
+# Text inside a `run: |` block is not a workflow input; `engine:` may open a list item.
+mkdir -p "$tmp/context/workflows"
+cat >"$tmp/context/workflows/ci.yml" <<'YML'
+steps:
+  - run: |
+      cat >x.yml <<X
+      python-version: 3.14.0
+
+      X
+  - with:
+      node-version: 26.13.1
+include:
+  - engine: opentofu
+    terraform_version: "1.13.1"
+  - root: b
+    terraform_version: "1.12.2"
+    engine: terraform
+  - root: a
+    terraform_version: "1.17.3"
+  - engine: opentofu
+YML
+context="$(python3 -I "$script" --image-toml "$tmp/executed-image/mise.toml" --repo-dir "$tmp/context")"
+test "$context" = '[{"tool": "node", "version": "26.13.1"}, {"tool": "opentofu", "version": "1.13.1"}, {"tool": "terraform", "version": "1.12.2"}, {"tool": "terraform", "version": "1.17.3"}]' ||
+  { echo "workflow context: $context" >&2; exit 1; }
 echo 'EXECUTED_TOOL_PINS=PASS workflow=deduplicated script-exceptions=retained app-python=excluded playwright=tracked uv=shared'
 
 python3 -I "$script" --apply --prune --image-toml "$tmp/image/mise.toml" --repo-dir "$tmp/repo" --repo-dir "$tmp/homelab" --repo-dir "$tmp/harness" >/dev/null

@@ -32,6 +32,12 @@ def sibling_engine(lines, i):
             body = lines[j].strip()
             if body and not body.startswith("#"):
                 depth = len(lines[j]) - len(lines[j].lstrip())
+                if body.startswith("- ") and depth + len(body) - len(body[2:].lstrip()) == indent:
+                    # premiere cle d'un element de liste : meme bloc, qui s'arrete ici
+                    match = re.match(r"-\s+engine:\s*['\"]?([\w-]+)", body)
+                    if step < 0 and match:
+                        return match.group(1)
+                    break
                 if depth < indent:
                     break
                 match = re.match(r"engine:\s*['\"]?([\w-]+)", body)
@@ -39,6 +45,18 @@ def sibling_engine(lines, i):
                     return match.group(1)
             j += step
     return None
+
+def without_block_scalars(text):
+    """Vide le contenu des blocs `cle: |` ou `>` (scripts), sans decaler les lignes."""
+    out, indent = [], None
+    for line in text.split("\n"):
+        if indent is not None and (not line.strip() or len(line) - len(line.lstrip()) > indent):
+            out.append("")
+            continue
+        block = re.match(r"(\s*(?:-\s+)?)[\w.-]+:\s*[|>][-+0-9]*\s*(?:#.*)?$", line)
+        indent = len(block.group(1)) if block else None
+        out.append(line)
+    return "\n".join(out)
 
 def wanted(d):
     out = set()
@@ -75,7 +93,8 @@ def wanted(d):
                 lock_tools = tomllib.load(open(lock, "rb")).get("tools", {})
                 # Two keys may share a short name (pnpm, npm:pnpm): merge them.
                 for t, entries in lock_tools.items():
-                    locked.setdefault(t.split(":")[-1], set()).update(
+                    name = t.split(":")[-1]
+                    locked.setdefault(ALIASES.get(name, name), set()).update(
                         norm(entry.get("version", ""))
                         for entry in (entries if isinstance(entries, list) else [entries])
                         if isinstance(entry, dict)
@@ -87,7 +106,7 @@ def wanted(d):
                     tool = t.split(":")[-1]
                     # Exact declarations must have an exact lock entry. Minor
                     # selectors (e.g. python=3.12) intentionally resolve via lock.
-                    if has_lock and exact and exact not in locked.get(tool, set()):
+                    if has_lock and exact and exact not in locked.get(ALIASES.get(tool, tool), set()):
                         raise ValueError(f"mise.toml/lock divergent: {tool} {exact} absent de mise.lock dans {d}")
                     add(tool, version, include=not has_lock)
     if has_lock:
@@ -119,7 +138,7 @@ def wanted(d):
         for name in sorted(os.listdir(workflows)):
             if not name.endswith((".yml", ".yaml")):
                 continue
-            text = open(os.path.join(workflows, name), encoding="utf-8").read()
+            text = without_block_scalars(open(os.path.join(workflows, name), encoding="utf-8").read())
             # Only explicit tool-version inputs are projected. Application
             # installs such as `uv venv --python 3.14` remain workload versions.
             for key, tool in (("node-version", "node"), ("python-version", "python"),
@@ -141,10 +160,10 @@ def wanted(d):
         # An arm ends at the first `;;`, wherever it is on the line, or at `esac`.
         for arm in re.finditer(r"(?ms)^[ \t]*(?:opentofu|terraform):[^\n]*?\)(.*?)(?:;;|^[ \t]*esac\b)", text):
             body = arm.group(1)
-            tool = re.search(r"(?m)^\s*tool=(tofu|terraform)\s*$", body)
-            version = re.search(r"(?m)^\s*version=(\d+\.\d+\.\d+)\s*$", body)
+            tool = re.search(r"(?m)^\s*tool=(['\"]?)(tofu|terraform)\1\s*$", body)
+            version = re.search(r"(?m)^\s*version=(['\"]?)(\d+\.\d+\.\d+)\1\s*$", body)
             if tool and version:
-                add(tool.group(1), version.group(1))
+                add(tool.group(2), version.group(2))
     return out
 
 def image_set_from_toml(path):
