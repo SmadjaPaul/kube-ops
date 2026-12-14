@@ -58,6 +58,7 @@ supprime rien, ne merge rien et n'écrit rien dans Optio (requêtes `GET` seulem
    suivante. Après 2 tentatives hors quota (6 tâches au total) : commentaire `tentatives épuisées <tâche>` avec
    le geste attendu et label `Needs-operator`. Un ticket assigné ou déjà bloqué n'est pas touché ; chaque
    commentaire n'est posté qu'une fois.
+   Après `error_max_turns` (PLT-603), pas de deuxième tentative : le plafond est atteint dès la première.
    **Plafonds du runner Pi** (PLT-667) — le runner nomme le plafond atteint : `max_turns: Pi turn limit reached
    (<n>) (error_max_turns)` et `max_tool_calls: Pi tool call limit reached (<n>)`. Le premier est classé « budget
    de requêtes épuisé », le second « plafond d'appels d'outils » ; un plafond est un budget épuisé et non un
