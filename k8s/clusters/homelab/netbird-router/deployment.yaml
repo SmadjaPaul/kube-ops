@@ -1,0 +1,58 @@
+# Homelab routing peer (PLT-843). Joins the dedicated `Homelab Routers` NetBird group.
+# Durable peer identity lives on the node; the setup key is one-off and is not needed after
+# enrollment. No Kubernetes API token, host network, or Service is exposed.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: netbird-router
+  namespace: netbird
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app.kubernetes.io/name: netbird-router}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: netbird-router}
+    # Standard NetBird routing requires root plus only the capabilities below.
+    # nosemgrep: home.runner.work._temp.semgrep-rules.yaml.kubernetes.security.run-as-non-root
+    spec:
+      hostNetwork: false
+      hostPID: false
+      hostIPC: false
+      automountServiceAccountToken: false
+      # Talos currently declares one node (homeops-01); pin the hostPath-backed identity
+      # so a scheduler decision can never move the peer state to another node-local path.
+      nodeSelector:
+        kubernetes.io/hostname: homeops-01
+      containers:
+        - name: netbird
+          image: docker.io/netbirdio/netbird:0.83.1@sha256:3c9d68ae8b730aaed841ff5374e3efad8be550099871a52b1a653d30e5f4faf2
+          env:
+            - name: NB_SETUP_KEY
+              valueFrom: {secretKeyRef: {name: netbird-router-setup-key, key: NB_SETUP_KEY}}
+            - name: NB_HOSTNAME
+              value: homelab-routing-peer
+            - name: NB_LOG_LEVEL
+              value: info
+            - name: NB_LOG_FILE
+              value: console
+          securityContext:
+            # The standard NetBird routing image needs a rootful namespace and
+            # the explicit capabilities below. Keep the exception scoped to this
+            # spec; it is not a privileged container or host-network workload.
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              add: [NET_ADMIN]
+          volumeMounts:
+            - {name: state, mountPath: /var/lib/netbird}
+            - {name: runtime, mountPath: /var/run}
+          resources:
+            requests: {cpu: 20m, memory: 64Mi}
+            limits: {cpu: 1000m, memory: 256Mi}
+      volumes:
+        - name: state
+          hostPath: {path: /var/lib/netbird-router, type: DirectoryOrCreate}
+        - name: runtime
+          emptyDir: {medium: Memory}

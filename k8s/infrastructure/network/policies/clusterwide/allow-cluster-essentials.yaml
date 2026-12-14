@@ -60,6 +60,9 @@ spec:
           - librechat
           - agentgateway
           - hindsight-personal
+          # PLT-843: the homelab NetBird routing peer has an explicit per-namespace policy;
+          # it must not inherit the broad 10.0.0.0/8 allowance below.
+          - netbird
           # PLT-645: read-only observer MCP servers that hold Argo CD and Grafana tokens. Their own
           # policies (k8s/infrastructure/controllers/{argocd,grafana}-mcp/) are their whole egress.
           - agent-observers
