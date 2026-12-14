@@ -78,3 +78,16 @@ test('canonical annotations never regress to datasource=datasource', () => {
     assert.notEqual(groups?.datasource, 'datasource');
   }
 });
+
+test('the Authentik pin of the V1 contract follows the chart bump', async () => {
+  const shellManager = config.customManagers.find((manager) => manager.managerFilePatterns.includes('/\\.sh$/'));
+  const script = await readFile(new URL('../scripts/check-v1-active-contract.sh', import.meta.url), 'utf8');
+  const line = script.split('\n').find((candidate) => candidate.startsWith('authentik_version='));
+  const groups = extract(shellManager, line);
+  const chart = await readFile(new URL('../k8s/infrastructure/auth/authentik/kustomization.yaml', import.meta.url), 'utf8');
+  assert.deepEqual(
+    { datasource: groups?.datasource, depName: groups?.depName, registryUrl: groups?.registryUrl },
+    { datasource: 'helm', depName: 'authentik', registryUrl: 'https://charts.goauthentik.io' },
+  );
+  assert.ok(chart.includes(`version: ${groups.currentValue}`));
+});

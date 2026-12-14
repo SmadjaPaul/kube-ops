@@ -242,7 +242,7 @@ fi
 grep -q 'outil not-a-real-tool absent' "$tmp/unknown.out"
 
 python3 -I - "$root" <<'PY'
-import sys, tomllib
+import re, sys, tomllib
 from pathlib import Path
 
 root = Path(sys.argv[1])
@@ -253,7 +253,8 @@ reader = (root / "images/arc-ci-runner/gh-api.sh").read_text()
 assert 'contents/$file?ref=$commit' in reader
 assert 'status" != 404' in reader
 assert '--changed-tools' in workflow and 'mise lock --platform linux-x64,linux-arm64 "${lock_tools[@]}"' in workflow
-assert 'version: 2026.12.2' in workflow
+# Renovate moves this pin; any exact release is accepted, never a range or `latest`.
+assert re.search(r"(?m)^          version: 20\d\d\.\d{1,2}\.\d+$", workflow)
 dockerfile = (root / "images/arc-ci-runner/Dockerfile").read_text()
 e2e_workflow = (root / ".github/workflows/e2e-static.yaml").read_text()
 assert "contents: read" in workflow
