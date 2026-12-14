@@ -1,0 +1,10 @@
+{
+  "instances": [
+    { "instance": "ha-reconciler-token", "expires_at": "2027-02-21", "reminder_days": 30,
+      "alert": "HaReconcilerTokenExpiring", "source": "registre des jetons Maison (Atlas)" },
+    { "instance": "ma-ha-token", "expires_at": "2027-11-24", "reminder_days": 30,
+      "alert": "MaHomeAssistantTokenExpiring", "source": "entree music_assistant de HA du 2026-11-24" },
+    { "instance": "ma-admin-token", "expires_at": null, "reminder_days": 30,
+      "alert": null, "source": "Secret music-assistant/ma-reconcile-token : creation hors Git" }
+  ]
+}

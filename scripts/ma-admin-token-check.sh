@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# PRD-205 : qualification du jeton MA administrateur (instance `ma-admin-token` du
+# registre des echeances). Lecture seule : la seule commande Music Assistant envoyee est
+# `config/providers` ; ni creation, ni revocation, ni rotation n'est declenchee. Le jeton
+# vient de l'environnement (APP_MA_RECONCILE_TOKEN) : il n'est ni affiche, ni ecrit, ni
+# passe en argument. Usage : bash scripts/ma-admin-token-check.sh [URL]
+set -euo pipefail
+
+url="${1:-https://music.smadja.dev}"
+token="${APP_MA_RECONCILE_TOKEN:-}"
+case "$url" in
+  https://music.smadja.dev) ;;
+  http://127.0.0.1:*|http://localhost:*|http://\[::1\]:*) ;;  # mode hors ligne : doublure
+  *) echo "MA_ADMIN_TOKEN=ERROR reason=destination_refusee commands=0"; exit 2 ;;
+esac
+if [[ -z "$token" ]]; then
+  echo "MA_ADMIN_TOKEN=ERROR reason=jeton_absent commands=0"; exit 2
+fi
+code="$(printf 'Authorization: Bearer %s\n' "$token" | curl -sS -o /dev/null -w '%{http_code}' \
+  -X POST -H 'Content-Type: application/json' -H @- \
+  --data '{"command":"config/providers","args":{}}' "$url/api")" || {
+  echo "MA_ADMIN_TOKEN=ERROR reason=erreur_reseau commands=0"; exit 2; }
+case "$code" in
+  200) echo "MA_ADMIN_TOKEN=OK reason=none commands=1"; exit 0 ;;
+  401|403) echo "MA_ADMIN_TOKEN=REFUSE reason=none commands=1"; exit 1 ;;
+  *) echo "MA_ADMIN_TOKEN=ERROR reason=erreur_http commands=1"; exit 2 ;;
+esac
