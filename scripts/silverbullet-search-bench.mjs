@@ -127,8 +127,6 @@ async function main() {
         if (!response.ok) fail(`fixture write failed: ${response.status} ${page}`);
       }
       const seedSeconds = Number(((performance.now() - seedStart) / 1000).toFixed(2));
-      const status = await fetch(`${base}/.search/status`, { headers: { cookie } }).then(r => r.json());
-      if (!status.ready || !status.capabilities?.modes?.includes('phrase')) fail(`native search not ready: ${JSON.stringify(status)}`);
       const measurements = [];
       for (const [lang, query, mode, expectedCount] of [
         ['fr', 'nébuleuse orange', 'words', 20], ['fr', 'nébuleuse orange', 'phrase', 10],
@@ -157,6 +155,9 @@ async function main() {
           p50_ms: Math.round(sorted[Math.floor((sorted.length - 1) * 0.50)]),
           p95_ms: Math.round(sorted[Math.ceil(sorted.length * 0.95) - 1]) });
       }
+      // Read after the X-Await-Index queries, so indexing has caught up with the seeded corpus.
+      const status = await fetch(`${base}/.search/status`, { headers: { cookie } }).then(r => r.json());
+      if (!status.ready || status.progress || !status.capabilities?.modes?.includes('phrase')) fail(`native search not ready: ${JSON.stringify(status)}`);
       const rssKb = Number(execFileSync('ps', ['-o', 'rss=', '-p', String(server.pid)], { encoding: 'utf8' }).trim());
       process.stdout.write(JSON.stringify({ version, corpus_notes: size, fixture_pages: size, seed_seconds: seedSeconds, server_rss_mib: Number((rssKb / 1024).toFixed(1)), measurements }) + '\n');
     }
@@ -204,6 +205,8 @@ async function main() {
         restoredScore.precision !== 1 || restoredScore.recall !== 1) {
       fail(`restored search returned unexpected total/relevance: total=${restoredSearch.total}, score=${JSON.stringify(restoredScore)}`);
     }
+    await stopServer(server); // PASS requires a clean stop of the restored server too
+    server = undefined;
     process.stdout.write(JSON.stringify({ restore: 'PASS', fixture_pages: 1000,
       persisted_file_sha256: copiedPersistedHash, served_content_sha256: copiedServerHash }) + '\n');
   } finally {
