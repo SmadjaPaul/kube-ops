@@ -287,16 +287,14 @@
       },
       "List": {
         "type": "object",
+        "description": "Metadata-only redacted target projection. Excludes user-authored descriptions and smart-list query expressions; runtime response filtering is NOT_PROVEN.",
+        "additionalProperties": false,
         "properties": {
           "id": {
             "type": "string"
           },
           "name": {
             "type": "string"
-          },
-          "description": {
-            "type": "string",
-            "nullable": true
           },
           "icon": {
             "type": "string"
@@ -312,10 +310,6 @@
               "smart"
             ],
             "default": "manual"
-          },
-          "query": {
-            "type": "string",
-            "nullable": true
           },
           "public": {
             "type": "boolean"

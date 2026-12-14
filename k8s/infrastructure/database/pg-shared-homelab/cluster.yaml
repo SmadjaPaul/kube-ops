@@ -94,6 +94,14 @@ spec:
         createdb: false
         createrole: false
         passwordSecret: {name: pg-orilue--src}
+      - name: freelance
+        ensure: present
+        login: true
+        superuser: false
+        createdb: false
+        createrole: false
+        passwordSecret:
+          name: pg-freelance
   storage:
     storageClass: longhorn-fast
     size: 20Gi

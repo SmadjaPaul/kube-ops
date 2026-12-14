@@ -62,8 +62,16 @@ grep -qx 'tests/harness/optio-dispatch-test.sh' "$bash_list" ||
 
 # Le travail de commande n'a ni dépôt cloné ni authentification GitHub : le
 # script ne doit appeler que curl, jamais gh, wget ni un shell réseau.
-if grep -vE '^[[:space:]]*#' "$script" |
-  grep -qE '(^|[^[:alnum:]_])(gh|wget|nc|ncat|ssh|scp)([^[:alnum:]_]|$)'; then
+source_text=$(cat -- "$script") || fail "reason=script_read_failed"
+forbidden_client=0
+while IFS= read -r source_line; do
+  [[ "$source_line" =~ ^[[:space:]]*# ]] && continue
+  if [[ "$source_line" =~ (^|[^[:alnum:]_])(gh|wget|nc|ncat|ssh|scp)([^[:alnum:]_]|$) ]]; then
+    forbidden_client=1
+    break
+  fi
+done <<<"$source_text"
+if ((forbidden_client)); then
   fail "reason=forbidden_client_detected"
 fi
 
@@ -199,6 +207,7 @@ case "$body_content" in
   *OptioFollowUp*) response="linear-followup.json" ;;
   *OptioVerify*) response="linear-verify.json" ;;
   *OptioStale*) response="linear-stale.json" ;;
+  *OptioTranche*) response="linear-tranche.json" ;;
   *OptioCanceled*)
     response="linear-canceled.json"
     reads="$(cat "$dir/canceled.reads" 2>/dev/null || echo 0)"
@@ -3203,7 +3212,7 @@ for variant in 'passing true "Fait.\n**Merge réservé à Paul** : racine OpenTo
 done
 
 # PLT-659 : PR réservée, check rouge, checks lus avec le jeton de lecture. Seule une porte
-# d'approbation de Paul (policy-check : label humain-approuve absent) en échec : aucune reprise,
+# d'approbation de Paul (policy-check : approbation de Paul absente) en échec : aucune reprise,
 # le ticket est prévenu. Un autre check rouge (semgrep) : la reprise corrige la PR.
 for variant in '[run(1; "policy-check"; "failure"), run(2; "tests"; "success")]|0|1|owner' \
   '[run(1; "policy-check"; "failure"), run(2; "semgrep"; "failure")]|1|0|real' \
@@ -4074,6 +4083,44 @@ expect_rc "$dir" 0 breaker-consecutive
 expect_suspended "$dir" breaker-consecutive consecutive
 cases=$((cases + 1))
 
+# Seuls les rejets historiques approuvés par dépôt, tâche et date de création sont neutres.
+rejection='def reject($id; $created; $finished):
+  h($id; "[PLT-685] admission Pi"; "failed")
+  + {agentType: "pi", createdAt: $created, completedAt: $finished,
+     errorMessage: "Exit code: 78\n\nAgent stderr (last 8 KB):\n{\"type\":\"factory_pi_rejected\",\"reason\":\"invalid_gateway_binding\"}"};'
+historical="$rejection"'[
+  reject("6f3d9628-700c-480e-9689-a9be0b3f82cf"; "2026-12-01T23:22:04.729Z"; "2026-12-01T23:22:47.907Z"),
+  reject("ebb3d47b-8473-48f3-9a17-64d52bcf22d9"; "2026-12-01T23:24:04.584Z"; "2026-12-01T23:24:07.073Z")]'
+dir="$(breaker_case breaker-admission-rejected "$historical")"
+run_dispatch "$dir" --pi-release "$dir/release.json" --pi-breaker-dir "$dir/breaker"
+expect_rc "$dir" 0 breaker-admission-rejected
+expect_suspended "$dir" breaker-admission-rejected none
+cases=$((cases + 1))
+
+for mismatch in \
+  'map(.id += "-other")' \
+  'map(.createdAt = "2026-12-01T23:00:00Z")' \
+  'map(.errorMessage = "error_max_turns")' \
+  'map(.errorMessage |= sub("Exit code: 78"; "Exit code: 1"))' \
+  'map(.createdAt = (.createdAt | sub(":04\\."; ":05.")))' \
+  'map(.errorMessage |= sub("invalid_gateway_binding"; "other_reason"))' \
+  'map(.errorMessage |= sub("\\}$"; ",\"extra\":1}"))' \
+  'map(.errorMessage += "\nautre ligne stderr")'; do
+  dir="$(breaker_case breaker-admission-mismatch "$historical | $mismatch")"
+  run_dispatch "$dir" --pi-release "$dir/release.json" --pi-breaker-dir "$dir/breaker"
+  expect_rc "$dir" 0 breaker-admission-mismatch
+  expect_suspended "$dir" breaker-admission-mismatch consecutive
+  cases=$((cases + 1))
+done
+
+dir="$(breaker_case breaker-admission-other-incident "$historical + [($f1), ($f2)]")"
+run_dispatch "$dir" --pi-release "$dir/release.json" --pi-breaker-dir "$dir/breaker"
+expect_rc "$dir" 0 breaker-admission-other-incident
+expect_suspended "$dir" breaker-admission-other-incident consecutive
+jq -e '.pi_breaker["agent-harness"].tasks == ["f1", "f2"]' <<<"$(actions_of "$dir")" >/dev/null ||
+  fail "reason=wrong_tasks_after_admission_reclassification"
+cases=$((cases + 1))
+
 # Un seul échec : aucune suspension. Un succès entre deux échecs coupe la série.
 dir="$(breaker_case breaker-single "[$f1]")"
 run_dispatch "$dir" --pi-release "$dir/release.json" --pi-breaker-dir "$dir/breaker"
@@ -4302,6 +4349,90 @@ run_dispatch "$dir" --pi-release "$dir/release.json" --pi-breaker-dir "$dir/brea
 expect_rc "$dir" 0 verify-claude
 jq -e '.verifications | length == 1 and (.[0].agentType // "claude-code") == "claude-code" and (.[0].role == null)' \
   <<<"$(actions_of "$dir")" >/dev/null || fail "reason=claude_verification_changed actions=$(actions_of "$dir")"
+cases=$((cases + 1))
+
+# --- PLT-642 : tranche suivante après une PR mergée « Part of » avec « Reste : » ---
+
+# tranche_case <nom> <corps de la PR> <mergée> [état Linear] [label] [PR jointe en plus] [label relu] [assigné relu] [page suivante]
+tranche_case() {
+  local dir fresh_label fresh_assignee fresh_more extra_repo
+  fresh_label="${7:-wip:optio}"
+  [[ "$fresh_label" != "__none__" ]] || fresh_label=""
+  fresh_assignee="${8:-}"
+  fresh_more="${9:-false}"
+  extra_repo="${10:-kube-ops}"
+  dir="$(new_case "$1")"
+  jq -n --arg label "${5:-wip:optio}" '{data: {issues: {nodes: [{id: "uuid-642", identifier: "PLT-642", title: "Suite",
+    description: "Dépôt: kube-ops", priority: 1, createdAt: "2026-01-01T00:00:00.000Z",
+    labels: {nodes: [{name: "wip:optio"}, {name: $label}]}}]}}}' >"$dir/linear.json"
+  jq -n --arg state "${4:-unstarted}" --arg extra "${6:-}" --arg extra_repo "$extra_repo" --arg fresh_label "$fresh_label" \
+    --arg fresh_assignee "$fresh_assignee" --argjson fresh_more "$fresh_more" '{data: {issues: {nodes: [{id: "uuid-642",
+    state: {type: $state}, assignee: (if $fresh_assignee == "" then null else {id: $fresh_assignee} end),
+    labels: {nodes: (if $fresh_label == "" then [] else [{name: $fresh_label}] end)},
+    attachments: {nodes: ([{url: "https://github.com/SmadjaPaul/kube-ops/pull/440"}]
+      + (if $extra == "" then [] else [{url: ("https://github.com/SmadjaPaul/" + $extra_repo + "/pull/" + $extra)}] end)),
+      pageInfo: {hasNextPage: $fresh_more}}}]}}}' >"$dir/linear-tranche.json"
+  write_tasks "$dir" '[task("t1"; "[PLT-642] Suite"; "completed")
+    + {prNumber: 440, prUrl: "https://github.com/SmadjaPaul/kube-ops/pull/440"}]'
+  jq -n --arg body "$2" --argjson merged "$3" '{merged: $merged, body: $body}' >"$dir/pr-440.json"
+  add_route "$dir" "api.github.com/repos/smadjapaul/kube-ops/pulls/440" pr-440.json
+  printf '%s' "$dir"
+}
+
+partial=$'Part of PLT-642\n\n## Reste\n\n- Reste : la suite'
+dir="$(tranche_case tranche "$partial" true)"
+run_dispatch "$dir" --apply
+expect_rc "$dir" 0 tranche
+expect_posts "$dir" "/api/tasks" 1 tranche
+jq -e '.title == "[PLT-642] Suite (tranche 2)"' <<<"$(body_of "$dir" "/api/tasks")" >/dev/null ||
+  fail "reason=unexpected_tranche_title body=$(body_of "$dir" "/api/tasks")"
+cases=$((cases + 1))
+
+# Refus : « Fixes », pas de « Reste : », PR non mergée, ticket en cours, autre claim,
+# deuxième PR jointe illisible ou attachments paginés (échec fermé).
+while IFS='|' read -r name body merged state label extra fresh_label fresh_assignee fresh_more; do
+  dir="$(tranche_case "$name" "$(printf '%b' "$body")" "$merged" "$state" "$label" "$extra" "$fresh_label" "$fresh_assignee" "$fresh_more")"
+  run_dispatch "$dir" --apply
+  expect_rc "$dir" 0 "$name"
+  expect_posts "$dir" "/api/tasks" 0 "$name"
+  cases=$((cases + 1))
+done <<'CASES'
+tranche-fixes|Fixes PLT-642\nPart of PLT-642\nReste : rien|true|unstarted|wip:optio|
+tranche-no-rest|Part of PLT-642|true|unstarted|wip:optio|
+tranche-unmerged|Part of PLT-642\nReste : la suite|false|unstarted|wip:optio|
+tranche-started|Part of PLT-642\nReste : la suite|true|started|wip:optio|
+tranche-claimed|Part of PLT-642\nReste : la suite|true|unstarted|wip:claude|
+tranche-other-pr|Part of PLT-642\nReste : la suite|true|unstarted|wip:optio|441
+tranche-label-raced|Part of PLT-642\nReste : la suite|true|unstarted|wip:optio||wip:claude|
+tranche-label-removed|Part of PLT-642\nReste : la suite|true|unstarted|wip:optio||__none__|
+tranche-assignee-raced|Part of PLT-642\nReste : la suite|true|unstarted|wip:optio||wip:optio|user-42
+tranche-attachments-unread|Part of PLT-642\nReste : la suite|true|unstarted|wip:optio||wip:optio||true
+CASES
+
+# Une PR jointe dans un dépôt privé sans jeton de lecture est refusée avant
+# l'appel GitHub et ne peut pas laisser passer la tranche.
+dir="$(tranche_case tranche-private-attachment-no-token "$partial" true unstarted wip:optio 441 wip:optio "" false private-repo)"
+run_dispatch "$dir" --apply
+expect_rc "$dir" 0 tranche-private-attachment-no-token
+expect_posts "$dir" "/api/tasks" 0 tranche-private-attachment-no-token
+if grep -Fq "/repos/smadjapaul/private-repo/pulls/441" "$dir/calls.log"; then
+  fail "reason=private_attachment_requested_without_token"
+fi
+grep -Fq "PR de private-repo illisible sans TRIAGE_GITHUB_READ_TOKEN" "$dir/err" ||
+  fail "reason=private_tranche_refused_without_reason"
+cases=$((cases + 1))
+
+# Un dépôt public est lisible sans jeton, mais une réponse HTTP en échec ferme
+# également la tranche après la lecture de la première PR valide.
+dir="$(tranche_case tranche-attachment-read-failure "$partial" true unstarted wip:optio 441 wip:optio)"
+jq -n '{message: "Not Found"}' >"$dir/pr-441.json"
+printf '404' >"$dir/pr-441.json.status"
+add_route "$dir" "api.github.com/repos/smadjapaul/kube-ops/pulls/441" pr-441.json
+run_dispatch "$dir" --apply
+expect_rc "$dir" 0 tranche-attachment-read-failure
+expect_posts "$dir" "/api/tasks" 0 tranche-attachment-read-failure
+grep -Fq "/repos/smadjapaul/kube-ops/pulls/441" "$dir/calls.log" ||
+  fail "reason=attachment_read_failure_not_exercised"
 cases=$((cases + 1))
 
 # --- 20. le script n'écrit pas dans le dépôt ----------------------------------

@@ -384,7 +384,7 @@ enregistré, une PR dont le titre porte `(IDENTIFIANT)` ou `[IDENTIFIANT]`, cré
   la reprise part comme avant. Un conflit ou une demande de changement (`reviewStatus` de l'API Optio) est toujours
   repris, dépôts sans merge compris, dans la limite des 3 reprises. Un échec de CI aussi, sauf sur une PR réservée
   (PLT-659) : ses check-runs sont lus sur GitHub (`TRIAGE_GITHUB_READ_TOKEN` s'il est valide, sinon sans jeton pour un
-  dépôt public). Seule une porte d'approbation de Paul en échec (`policy-check` sans label `humain-approuve`,
+  dépôt public). Seule une porte d'approbation de Paul en échec (`policy-check` sans approbation,
   `pr-scope-check`) : aucune reprise, avis « merge attendu » qui le dit. Un autre check rouge : reprise. Checks
   illisibles (dépôt privé sans jeton, le cas du Job actuel) : aucune reprise, l'avis le dit. Avant, agent-harness#154,
   #116, homelab-infra#868, #858 recevaient 3 reprises chacune pendant qu'elles attendaient Paul.
@@ -550,6 +550,17 @@ prouvée, avec le commentaire « Reste : preuve RUNTIME ». Le dispatch ne le pr
   dans un autre dépôt configuré du même propriétaire, la tâche tourne dans ce dépôt. Sinon elle tourne dans kube-ops.
 * Pas de boucle : le triage ne remet pas en Todo un ticket dont une tâche de vérification est active ou terminée
   depuis moins de 24 h. Une requête `OptioVerify` en erreur est comptée dans `errors`, le reste du passage continue.
+
+## Tranche suivante (PLT-642)
+
+Une nouvelle tâche `[PLT-n] titre (tranche N)` est admise quand tout est vrai : ticket `wip:optio` à faire
+(`unstarted`), sans assigné ni autre `wip:*` ; toutes les PR du ticket (tâches et pièces jointes Linear) lues mergées
+sur GitHub, avec « Part of <ticket> » et une ligne « Reste : », sans `Fixes` ; toutes ses tâches terminales, sans reprise
+en attente. Plafonds : 6 tâches par ticket, et moins de 2 tâches sans PR (hors quota). Lecture impossible (dépôt privé sans
+`TRIAGE_GITHUB_READ_TOKEN`), plus de 10 lectures de PR par passage : aucune tâche. Pour un dépôt privé, les secrets de pod du
+travail de dispatch doivent contenir ce nom, comme ceux du triage ; sans lui le journal dit `illisible sans
+TRIAGE_GITHUB_READ_TOKEN` et le ticket reste en « travail existant ». Le triage retire `wip:optio` d'un
+ticket qui porte déjà « Reste : preuve RUNTIME » : s'il passe avant le dispatch, remettre le label.
 
 ## Sortie
 

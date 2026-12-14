@@ -127,8 +127,12 @@ verify_agent() {
   # can-i ne voit ni la garde d'admission (CONNECT sur le proxy) ni la réponse :
   # lecture réelle d'une requête sans effet, puis POST refusé par le RBAC.
   local prom="/api/v1/namespaces/monitoring/services/kube-prometheus-stack-prometheus:9090/proxy/api/v1/query?query=vector%281%29"
-  if kubectl --request-timeout=15s get --raw "$prom" 2>/dev/null | grep -q '"status":"success"'; then
-    echo "CHECK get --raw proxy Prometheus répond PASS"
+  if response=$(kubectl --request-timeout=15s get --raw "$prom" 2>/dev/null); then
+    if [[ "$response" == *'"status":"success"'* ]]; then
+      echo "CHECK get --raw proxy Prometheus répond PASS"
+    else
+      echo "CHECK get --raw proxy Prometheus ne répond pas (RBAC, garde d'admission ou service) FAIL"; fails=1
+    fi
   else
     echo "CHECK get --raw proxy Prometheus ne répond pas (RBAC, garde d'admission ou service) FAIL"; fails=1
   fi

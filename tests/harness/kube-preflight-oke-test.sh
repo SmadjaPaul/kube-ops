@@ -93,4 +93,14 @@ export AA_TOKEN=$fresh AA_SHA=$fresh_sha INFRA_TOKEN=$fresh INFRA_SHA=$fresh_sha
 out=$(export KUBE_ACCESS_DOPPLER_PROJECT=infrastructure; run 2>&1 | tail -1)
 expect override 'SOURCE=doppler_agent_operator_oracle_a1_distribution' "$out"
 
+# 7. homelab (PLT-746) : un jeton agent expiré est nommé, avec le bon prochain geste (pas api_unreachable)
+SECRET=KUBERNETES_AGENT_OPERATOR_KUBECONFIG
+export INFRA_TOKEN=$stale INFRA_SHA=$stale_sha
+out=$(run 2>&1)
+expect homelab-expired 'REASON=agent_token_expired' "$out"
+expect homelab-next 'NEXT_ACTION=RENEW_AGENT_TOKEN' "$out"
+export INFRA_TOKEN=$fresh INFRA_SHA=$fresh_sha
+out=$(run 2>&1 | tail -1)
+expect homelab-fresh 'SOURCE=doppler_agent_operator_distribution' "$out"
+
 printf '%s\n' 'KUBE_PREFLIGHT_OKE_TEST=PASS'

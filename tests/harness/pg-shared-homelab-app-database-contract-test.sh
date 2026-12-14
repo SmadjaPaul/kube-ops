@@ -27,7 +27,7 @@ trap 'rm -rf "$tmp"' EXIT
 
 # Les bases applicatives du cluster partage : une par application, une PR par base.
 # Une base ajoutee sans cette ligne ne serait pas prouvee par ce contrat.
-expected_apps=(optio miniflux orilue)
+expected_apps=(optio miniflux orilue freelance)
 
 # ---------------------------------------------------------------------------------------------
 # Analyseur : lit des documents JSON (un objet Kubernetes par ligne), imprime
@@ -267,7 +267,11 @@ for app in "${expected_apps[@]}"; do
 done
 while IFS= read -r app; do
   [ -n "$app" ] || continue
-  printf '%s\n' "${expected_apps[@]}" | grep -qx "$app" ||
+  expected=0
+  for expected_app in "${expected_apps[@]}"; do
+    [ "$expected_app" = "$app" ] && expected=1
+  done
+  [ "$expected" = 1 ] ||
     { echo "PG_SHARED_HOMELAB_APP_DATABASE=FAIL reason=base_non_attendue base=$app" >&2; exit 1; }
 done <"$tmp/apps.txt"
 

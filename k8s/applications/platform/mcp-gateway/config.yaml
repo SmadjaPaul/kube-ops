@@ -23,6 +23,10 @@ frontendPolicies:
     add:
       agent: 'jwt.aud'
       owner: 'jwt.sub'
+      # Linear writes only: tool, ticket id and field names, never the values.
+      write_tool: 'mcp.tool.target == "linearwrite" ? mcp.tool.name : null'
+      write_ticket: 'mcp.tool.target == "linearwrite" ? (has(mcp.tool.arguments.id) ? mcp.tool.arguments.id : mcp.tool.arguments.issueId) : null'
+      write_fields: 'mcp.tool.target == "linearwrite" ? mcp.tool.arguments.map(k, k) : null'
 binds:
   - port: 3000
     listeners:
@@ -365,11 +369,20 @@ binds:
               mcpAuthorization:
                 rules:
                   - allow: >-
-                      mcp.tool.target == "linear" && mcp.tool.name in ["list_issues", "get_issue", "list_projects", "get_project"]
+                      mcp.tool.target == "linear" && mcp.tool.name in ["list_issues", "get_issue", "list_projects", "get_project", "list_comments", "list_milestones", "get_milestone"]
                   - allow: >-
-                      mcp.tool.target == "linearwrite" && mcp.tool.name in ["save_issue"]
-              # The first handoff only creates a ticket. The existing triage owns claims,
-              # labels, assignment and workflow state; no update-by-id is permitted here.
+                      mcp.tool.target == "linearwrite" && mcp.tool.name in ["save_issue", "save_comment"]
+                  - allow: >-
+                      mcp.tool.target == "argo" && mcp.tool.name in ["list_applications", "get_application"]
+                  - allow: >-
+                      mcp.tool.target == "github" && mcp.tool.name in ["get_file_contents", "list_branches", "list_commits", "list_pull_requests", "pull_request_read", "list_issues", "issue_read", "search_repositories"]
+                  - allow: >-
+                      mcp.tool.target == "optio" && mcp.tool.name in ["optio_list_work", "optio_get_work", "optio_list_runs"]
+              # Paul, 14/12: Hermes manages deliveries and the roadmap on existing tickets. Refused:
+              # delete and archive (no such tool), administration, removal of the human gates, and the
+              # factory markers in comments. The write key is wider than these rules: they are the only
+              # bound. The gateway cannot see the current ticket; proof before closing and « never touch
+              # a claimed ticket » are prompt rules, and the access log keeps the ticket id and fields.
               mcpGuardrails:
                 processors:
                   - kind: expression
@@ -377,23 +390,67 @@ binds:
                     condition: >-
                       mcp.params.name.endsWith("save_issue") &&
                       !(has(mcp.params.arguments) &&
-                        has(mcp.params.arguments.team) &&
+                        ((has(mcp.params.arguments.team) &&
                         mcp.params.arguments.team in ["Platform", "Products", "PLT", "PRD"] &&
                         has(mcp.params.arguments.title) &&
                         has(mcp.params.arguments.description) &&
-                        mcp.params.arguments.all(k, k in ["team", "title", "description", "priority"]))
-                    reject: create an issue in Platform or Products only; no updates or claims
-                  # Explicit deny of the fields the existing triage and dispatcher own, in addition
-                  # to the closed list of accepted keys above.
+                        mcp.params.arguments.all(k, k in ["team", "title", "description", "priority"])) ||
+                        (has(mcp.params.arguments.id) &&
+                        mcp.params.arguments.id.matches(r"^(PLT|PRD)-[0-9]+$") &&
+                        mcp.params.arguments.all(k, k in ["id", "state", "priority", "milestone", "project", "dueDate", "addLabels", "removeLabels", "blocks", "blockedBy", "removeBlocks", "removeBlockedBy", "patch"]))))
+                    reject: create in Platform or Products, or update by id the state, priority, milestone, project, due date, labels (add or remove), blocking relations or appended description
+                  # Only admission labels can be removed, by name. Human gates (Needs-operator, Attend:*),
+                  # other agents' claims, label ids and any future label are refused by construction.
                   - kind: expression
                     methods: {"tools/call": request}
                     condition: >-
                       mcp.params.name.endsWith("save_issue") && has(mcp.params.arguments) &&
-                      (has(mcp.params.arguments.id) || has(mcp.params.arguments.assignee) ||
-                       has(mcp.params.arguments.delegate) || has(mcp.params.arguments.state) ||
-                       has(mcp.params.arguments.labels) || has(mcp.params.arguments.project) ||
-                       has(mcp.params.arguments.parentId) || has(mcp.params.arguments.cycle))
-                    reject: id, assignee, delegate, state, labels, project, parent and cycle belong to triage and the dispatcher
+                      has(mcp.params.arguments.removeLabels) &&
+                      (type(mcp.params.arguments.removeLabels) != list ||
+                       !mcp.params.arguments.removeLabels.all(l, l.matches(r"(?i)^(wip:optio|exec:(local|cloud)|agent:(opus|sonnet|haiku|claude|codex)|différé|intake)$")))
+                    reject: 'remove by name only wip:optio, exec:local, exec:cloud, agent labels, Différé or Intake'
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      mcp.params.name.endsWith("save_issue") && has(mcp.params.arguments) &&
+                      has(mcp.params.arguments.patch) &&
+                      !mcp.params.arguments.patch.all(p, p.op == "append")
+                    reject: a description is changed by append only
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      mcp.params.name.endsWith("save_comment") &&
+                      !(has(mcp.params.arguments) &&
+                        has(mcp.params.arguments.issueId) && has(mcp.params.arguments.body) &&
+                        mcp.params.arguments.all(k, k in ["issueId", "body"]) &&
+                        size(mcp.params.arguments.body) > 0 && size(mcp.params.arguments.body) <= 4000)
+                    reject: append a bounded issue comment only; no edit, project or other parent
+                  # PLT-746: the triage and the dispatcher trust these markers in comments; an agent
+                  # that reads untrusted text must not be able to write them. Backslash, &, < and [ are
+                  # refused too: escapes, entities, HTML and links could rebuild a marker on render.
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      mcp.params.name.endsWith("save_comment") && has(mcp.params.arguments) &&
+                      has(mcp.params.arguments.body) &&
+                      mcp.params.arguments.body.matches(r"(?i)(optio-|reste\s*:\s*preuve|[\\&<\[])")
+                    reject: factory markers belong to triage and the dispatcher
+                  # PLT-607: an unbounded list is about 260 KB and cost 0.86 M input tokens in one turn.
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      mcp.params.name.endsWith("list_applications") &&
+                      !(has(mcp.params.arguments) && has(mcp.params.arguments.limit) &&
+                        int(mcp.params.arguments.limit) >= 1 && int(mcp.params.arguments.limit) <= 10)
+                    reject: list_applications needs a limit between 1 and 10
+                  # PLT-746: evidence and blocker reasons live in comments; a long thread is large.
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      mcp.params.name.endsWith("list_comments") &&
+                      !(has(mcp.params.arguments) && has(mcp.params.arguments.limit) &&
+                        int(mcp.params.arguments.limit) >= 1 && int(mcp.params.arguments.limit) <= 10)
+                    reject: list_comments needs a limit between 1 and 10
               localRateLimit: *limits
               requestHeaderModifier: *headers
               timeout: *timeouts
@@ -420,5 +477,34 @@ binds:
                         backendAuth:
                           key:
                             value: {file: /secrets/engineering-linear-write/api-key}
+                        http:
+                          requestTimeout: 30s
+                    - name: argo
+                      mcp:
+                        host: http://argocd-mcp.agent-observers.svc.cluster.local:3000/mcp
+                      policies:
+                        backendAuth:
+                          key:
+                            value: {file: /secrets/engineering-argo/token}
+                        http:
+                          requestTimeout: 30s
+                    # PLT-769: only the dedicated renewable read-only installation token.
+                    - name: github
+                      mcp:
+                        host: https://api.githubcopilot.com/mcp/
+                      policies:
+                        backendAuth:
+                          key:
+                            value: {file: /secrets/engineering-github/token}
+                        http:
+                          requestTimeout: 30s
+                    # Observe the existing dispatcher; no direct launch or administration tools.
+                    - name: optio
+                      mcp:
+                        host: http://optio-api.optio.svc.cluster.local:4000/api/mcp
+                      policies:
+                        backendAuth:
+                          key:
+                            value: {file: /secrets/engineering-optio/token}
                         http:
                           requestTimeout: 30s

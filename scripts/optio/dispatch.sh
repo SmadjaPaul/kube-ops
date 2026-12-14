@@ -191,7 +191,7 @@ readonly MAX_MAIN_READS=2
 readonly MAX_OTHER_READS=1
 # D5 : checks indicatifs, jamais corrigés seuls (stateful-plan : continue-on-error, non requis).
 readonly ADVISORY_CHECKS='["stateful-plan"]'
-# PLT-659 : checks qui restent rouges tant que Paul n'a pas approuvé (label humain-approuve de
+# PLT-659 : checks qui restent rouges tant que Paul n'a pas approuvé (approbation exigée par
 # policy-check, chemin réservé de pr-scope-check). Seuls, ils ne justifient aucune reprise.
 readonly OWNER_GATE_CHECKS='["policy-check", "pr-scope-check"]'
 readonly VERIFY_REMAINDER='Reste : preuve RUNTIME'
@@ -1384,7 +1384,7 @@ draft_changes_requested() {
 # PLT-659 : verdict des checks rouges d'une tête de PR d'un autre dépôt, dans gate_result :
 #   real        un check rouge n'est pas une porte d'approbation de Paul, ou aucun check-run rouge
 #               (statut de commit) : échec imputable à la PR ;
-#   owner-gate  seuls des checks de OWNER_GATE_CHECKS sont rouges (label humain-approuve absent,
+#   owner-gate  seuls des checks de OWNER_GATE_CHECKS sont rouges (approbation de Paul absente,
 #               chemin réservé) : la PR attend Paul ;
 #   unread      lecture impossible (dépôt privé sans jeton de lecture, réponse partielle).
 # Lu sur GitHub : avec TRIAGE_GITHUB_READ_TOKEN s'il est valide, sinon sans jeton pour un dépôt public.
@@ -2111,6 +2111,87 @@ run_decision() {
     errors=$((errors + 1))
       return 1
   fi
+  return 0
+}
+
+# --- tranche suivante (PLT-642) ---------------------------------------------------
+
+# Un ticket à faire, sans assigné ni autre claim wip:, dont TOUTES les PR (tâches et pièces
+# jointes Linear) sont lues mergées sur GitHub avec « Part of <ticket> » et une ligne « Reste : »,
+# sans « Fixes », reçoit « .nextTranche » (les URL). Le sélecteur garde les tâches et les
+# plafonds. Toute lecture impossible ne marque rien (échec fermé).
+readonly MAX_TRANCHE_READS=10
+# shellcheck disable=SC2016
+readonly TRANCHE_QUERY='query OptioTranche($ids: [ID!]) {
+  issues(filter: { id: { in: $ids } }, first: 50) {
+    nodes { id state { type } assignee { id } labels { nodes { name } }
+      attachments(first: 20) { nodes { url } pageInfo { hasNextPage } } }
+  }
+}'
+
+mark_next_tranches() {
+  local entry id key url urls ok headers name num reads=0
+  jq -c --slurpfile tasks "$work_dir/tasks.json" '
+    [.data.issues.nodes[]? | select(.assignee == null and (.id // "") != "")
+     | select([.labels.nodes[]?.name | ascii_downcase | select(startswith("wip:") and . != "wip:optio")] == [])
+     | .identifier as $key
+     | {id, key: $key, urls: [$tasks[0][] | select((.title // "") | startswith("[" + $key + "]")) | .prUrl // "" | select(. != "")]}
+     | select(.urls != [])]' "$work_dir/linear.json" >"$work_dir/tranche.json" || return 0
+  [ "$(jq length "$work_dir/tranche.json")" != 0 ] || return 0
+  jq --arg q "$TRANCHE_QUERY" '{query: $q, variables: {ids: map(.id)}}' \
+    "$work_dir/tranche.json" >"$work_dir/tranche-request.json"
+  linear_send "$work_dir/tranche-request.json" || return 0
+  cp "$HTTP_BODY" "$work_dir/tranche-linear.json"
+  while IFS= read -r entry; do
+    id="$(jq -r '.id' <<<"$entry")"
+    key="$(jq -r '.key' <<<"$entry")"
+    # Toutes les PR des tâches (.urls) et toutes les PR GitHub jointes sont lues : une page de
+    # pièces jointes incomplète donne []. Une pièce jointe qui n'est pas une PR GitHub (document,
+    # lien) ne prouve ni n'infirme une tranche : les PR de la Factory sont sur GitHub.
+    urls="$(jq -c --argjson e "$entry" '
+      [.data.issues.nodes[]? | select(.id == $e.id and .state.type == "unstarted")
+       | ([.labels.nodes[]?.name | ascii_downcase]) as $labels
+       | select((.assignee // null) == null and ($labels | index("wip:optio") != null)
+         and ([$labels[] | select(startswith("wip:") and . != "wip:optio")] | length == 0))
+       | select(.attachments.pageInfo.hasNextPage == false)
+       | ($e.urls + [.attachments.nodes[]?.url | select(test("^https://github\\.com/[^/]+/[^/]+/pull/[0-9]+"; "i"))])
+       | map(ascii_downcase | sub("/+$"; "")) | unique] | .[0] // []' "$work_dir/tranche-linear.json")" || continue
+    [ "$urls" != '[]' ] || continue
+    ok=true
+    while IFS= read -r url; do
+      if [[ ! "$url" =~ ^https://github\.com/smadjapaul/([a-z0-9._-]+)/pull/([0-9]+)$ ]] ||
+        [ "$reads" -ge "$MAX_TRANCHE_READS" ]; then
+        ok=false
+        break
+      fi
+      name=${BASH_REMATCH[1]} num=${BASH_REMATCH[2]} # read_github_token écrase BASH_REMATCH
+      if read_github_token; then
+        headers="$work_dir/github-read-headers"
+      elif is_public_repo "$name"; then
+        write_github_headers
+        headers="$work_dir/github-headers"
+      else
+        # A PR in an unreadable private repository invalidates the whole tranche.
+        warn "tranche $key : PR de $name illisible sans TRIAGE_GITHUB_READ_TOKEN"
+        ok=false
+        break
+      fi
+      reads=$((reads + 1))
+      if ! http_request GET "https://api.github.com/repos/smadjapaul/$name/pulls/$num" "$headers" ||
+        ! jq -e --arg id "$key" '.merged == true and ((.body // "")
+          | test("part of[ \\t]+\\[?" + $id + "(?![0-9])"; "i")
+            and test("(^|\\n)[ \\t>*#-]*reste[ \\t*]*:[ \\t*]*\\S"; "i")
+            and (test("(fixes|closes|resolves)[ \\t]+\\[?" + $id + "(?![0-9])"; "i") | not))' \
+          "$HTTP_BODY" >/dev/null 2>&1; then
+        ok=false
+        break
+      fi
+    done < <(jq -r '.[]' <<<"$urls")
+    [ "$ok" = true ] || continue
+    jq --arg id "$id" --argjson urls "$urls" \
+      '(.data.issues.nodes[] | select(.id == $id)) |= (.nextTranche = $urls)' \
+      "$work_dir/linear.json" >"$work_dir/linear.tmp" && mv "$work_dir/linear.tmp" "$work_dir/linear.json"
+  done < <(jq -c '.[]' "$work_dir/tranche.json")
   return 0
 }
 
@@ -3548,9 +3629,22 @@ resolve_pi_breaker() {
 # worker). Une tâche en attente (needs_attention) compte comme un échec fonctionnel.
 pi_breaker_events() {
   jq -c --argjson admit "$pi_admit_json" --arg nopr "$NO_PR_PATTERN" --arg suffix "$VERIFY_SUFFIX" --arg base "${repo_url%/*}" \
-    "$quota_module"'
+    --slurpfile policy "$pi_breaker_path/pi-breaker-policy.json" "$quota_module"'
     def ts: ((. // "") | tostring | sub("\\.[0-9]+Z$"; "Z")) as $t
       | if ($t | test("\\A[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\\z")) then $t else null end;
+    # Un marqueur stderr seul ne suffit pas : la décision de Paul nomme la tâche et sa création.
+    # Format relevé le 2026-12-12 (GET Optio) sur 6f3d9628… et ebb3d47b… : errorMessage vaut exactement
+    # « Exit code: 78\n\nAgent stderr (last 8 KB):\n{"type":"factory_pi_rejected","reason":"invalid_gateway_binding"} »,
+    # sans retour final ; createdAt porte des millisecondes, retirées par ts. Tout écart reste un échec.
+    def adjudicated_rejection($repo; $message):
+      . as $task
+      | (($task.prUrl // "") == "")
+        and any($policy[0].admission_rejections[]?;
+            .repo == $repo and .task_id == $task.id and .created_at == ($task.createdAt | ts))
+        and ($message | split("\n\nAgent stderr (last 8 KB):\n")
+          | length == 2 and .[0] == "Exit code: 78"
+            and ((try (.[1] | fromjson) catch null)
+              == {type: "factory_pi_rejected", reason: "invalid_gateway_binding"}));
     [.[] | select((.agentType // "") == "pi")
      | ((.repoUrl // "") | sub("/+$"; "") | sub("\\.git$"; "") | split("/") | last // "" | ascii_downcase) as $repo
      | select($admit | index($repo) != null)
@@ -3567,6 +3661,7 @@ pi_breaker_events() {
            elif ($head | test("\\b429\\b")) then "quota_unrecognized"
            elif ($head | test("Timed out waiting for pod|Pod needs recovery|Pod is recovering")) then "infra"
            elif ($head | test($nopr)) then "no_pr"
+           elif $st == "failed" and adjudicated_rejection($repo; $m) then "admission_rejected"
            else "functional_failure" end)
         elif $st == "completed"
              and ((.prUrl // "") | tostring | ascii_downcase
@@ -3830,6 +3925,7 @@ main() {
   drop_scope_refusals
   add_review_blocks
   count_places
+  mark_next_tranches
   if ! run_decision; then
     emit_output
     return 1
