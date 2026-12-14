@@ -144,7 +144,7 @@ echo "GATE_CASES=3"
 SH
 echo 'echo "GATE_CASE orphelin 10"' >"$tmp/tests/cases-uncounted.sh"
 cat >"$tmp/tests/cases-multi.sh" <<'SH'
-for cas in a b; do bash -c 'source "$1"; gate_case_begin "$2"; gate_case_end; gate_cases' bash "$GATE_LIB" "$cas"; done
+for cas in a b; do bash -c 'source "$1"; gate_case_begin "$2"; gate_case_end; gate_cases; gate_case_begin "$2 bis"; gate_case_end; gate_cases' bash "$GATE_LIB" "$cas"; done
 SH
 printf 'tests/cases-ok.sh\ntests/cases-multi.sh\n' >"$tmp/checks-multi.list"
 cat >"$tmp/checks-cases.list" <<'LIST'
@@ -312,10 +312,10 @@ want(legacy.case_timings.length, 0, "legacy case timings");
 want(legacy.cases_consistent, true, "legacy cases_consistent");
 ' "$manifest" || fail "reason=invalid_manifest"
 
-# --- helper reel, deux compteurs dans un sous-check, total global sur deux sous-checks ----
+# --- helper reel, gate_cases appele deux fois par processus : aucun cas compte deux fois -
 run_launcher env GATE_LIB="$repo_root/scripts/lib/gate-instrument.sh" node "$tmp/scripts/run-checks-parallel.mjs" --bash-list checks-multi.list
 expect_rc 0
-grep -qE ' cases=4 .* cases_reported=2 .* case_timings=4 cases_inconsistent=0$' "$RUN_OUT" || fail "reason=global_case_total_wrong"
+grep -qE ' cases=6 .* cases_reported=2 .* case_timings=6 cases_inconsistent=0$' "$RUN_OUT" || fail "reason=global_case_total_wrong"
 
 # --- un sous-check en echec reste dans le manifeste ----------------------------------
 run_launcher env GATE_MANIFEST="$tmp/manifest-fail.json" node "$tmp/scripts/run-checks-parallel.mjs" --bash-list checks-cases-fail.list

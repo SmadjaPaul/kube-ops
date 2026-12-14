@@ -10,7 +10,7 @@
 #   source "$repo_root/scripts/lib/gate-instrument.sh"
 #   gate_case_begin "1. file vide"   # ouvre un cas : le precedent est publie
 #   gate_case_end                     # ferme et publie le dernier cas ouvert
-#   gate_cases                        # publie le nombre de cas mesures
+#   gate_cases                        # publie les cas mesures depuis son dernier appel
 # Un cas compte des son ouverture (le dernier ouvert compte aussi) ; la porte
 # refuse un compteur qui ne vaut pas les durees publiees. Aucune ecriture ni acces cluster.
 
@@ -57,5 +57,5 @@ gate_case_end() {
 }
 
 gate_cases() {
-  printf 'GATE_CASES=%s\n' "${_GATE_CASES:-0}"
+  printf 'GATE_CASES=%s\n' "${_GATE_CASES:-0}"; _GATE_CASES=0
 }
