@@ -193,8 +193,8 @@ for route in routes:
         errors.append(f"{name}: liste d'outils differente de la liste revue")
     processors = (pol.get("mcpGuardrails") or {}).get("processors") or []
     engineering_guards = [
-        "mcp.params.name.endsWith(\"save_issue\") && !(has(mcp.params.arguments) && has(mcp.params.arguments.team) && mcp.params.arguments.team in [\"Platform\", \"Products\", \"PLT\", \"PRD\"] && has(mcp.params.arguments.title) && has(mcp.params.arguments.description) && mcp.params.arguments.all(k, k in [\"team\", \"title\", \"description\", \"priority\"]))",
-        "mcp.params.name.endsWith(\"save_issue\") && has(mcp.params.arguments) && (has(mcp.params.arguments.id) || has(mcp.params.arguments.assignee) || has(mcp.params.arguments.delegate) || has(mcp.params.arguments.state) || has(mcp.params.arguments.labels) || has(mcp.params.arguments.project) || has(mcp.params.arguments.parentId) || has(mcp.params.arguments.cycle))",
+        "mcp.params.name.endsWith(\"save_issue\") && !(has(mcp.params.arguments) && ((has(mcp.params.arguments.team) && mcp.params.arguments.team in [\"Platform\", \"Products\", \"PLT\", \"PRD\"] && has(mcp.params.arguments.title) && has(mcp.params.arguments.description) && mcp.params.arguments.all(k, k in [\"team\", \"title\", \"description\", \"priority\"])) || (has(mcp.params.arguments.id) && has(mcp.params.arguments.priority) && mcp.params.arguments.all(k, k in [\"id\", \"priority\"]) && mcp.params.arguments.id.matches(r\"^(PLT|PRD)-[0-9]+$\") && int(mcp.params.arguments.priority) in [2, 3, 4])))",
+        "mcp.params.name.endsWith(\"save_issue\") && has(mcp.params.arguments) && (has(mcp.params.arguments.assignee) || has(mcp.params.arguments.delegate) || has(mcp.params.arguments.state) || has(mcp.params.arguments.labels) || has(mcp.params.arguments.project) || has(mcp.params.arguments.parentId) || has(mcp.params.arguments.cycle))",
         "mcp.params.name.endsWith(\"save_comment\") && !(has(mcp.params.arguments) && has(mcp.params.arguments.issueId) && has(mcp.params.arguments.body) && mcp.params.arguments.all(k, k in [\"issueId\", \"body\"]) && size(mcp.params.arguments.body) > 0 && size(mcp.params.arguments.body) <= 4000)",
         "mcp.params.name.endsWith(\"save_comment\") && has(mcp.params.arguments) && has(mcp.params.arguments.body) && mcp.params.arguments.body.matches(r\"(?i)(optio-|reste\\s*:\\s*preuve|\\\\|&#)\")",
         "mcp.params.name.endsWith(\"list_applications\") && !(has(mcp.params.arguments) && has(mcp.params.arguments.limit) && int(mcp.params.arguments.limit) >= 1 && int(mcp.params.arguments.limit) <= 10)",
@@ -209,19 +209,26 @@ for route in routes:
         # Miroir Python des deux conditions CEL figees ci-dessus (meme forme : « rejette si ... »). Le test
         # statique n'evalue pas le CEL ; la qualification runtime sur la passerelle reste le controle reel.
         def guard_rejects(args):
-            closed = not ("team" in args and args["team"] in ["Platform", "Products", "PLT", "PRD"]
-                          and "title" in args and "description" in args
-                          and all(k in ["team", "title", "description", "priority"] for k in args))
-            owned = any(k in args for k in ["id", "assignee", "delegate", "state", "labels", "project", "parentId", "cycle"])
-            return closed or owned
+            create = ("team" in args and args["team"] in ["Platform", "Products", "PLT", "PRD"]
+                      and "title" in args and "description" in args
+                      and all(k in ["team", "title", "description", "priority"] for k in args))
+            update = (set(args) == {"id", "priority"} and isinstance(args["id"], str)
+                      and re.search(r"^(PLT|PRD)-[0-9]+$", args["id"]) is not None
+                      and args["priority"] in [2, 3, 4])
+            owned = any(k in args for k in ["assignee", "delegate", "state", "labels", "project", "parentId", "cycle"])
+            return not (create or update) or owned
         accepted = [{"team": "Platform", "title": "t", "description": "d"},
-                    {"team": "PRD", "title": "t", "description": "d", "priority": 3}]
-        rejected = [{"id": "PLT-1", "priority": 1}, {"team": "Platform", "title": "t", "description": "d", "assignee": "me"},
+                    {"team": "PRD", "title": "t", "description": "d", "priority": 3},
+                    {"id": "PLT-1", "priority": 2}, {"id": "PRD-20", "priority": 4}]
+        rejected = [{"id": "PLT-1", "priority": 1}, {"id": "PLT-1", "priority": 0}, {"id": "PLT-1"},
+                    {"id": "OPS-1", "priority": 2}, {"id": "PLT-1", "priority": 2, "description": "d"},
+                    {"id": "PLT-1", "priority": 2, "state": "Done"}, {"id": "PLT-1", "priority": 2, "labels": []},
+                    {"team": "Platform", "title": "t", "description": "d", "assignee": "me"},
                     {"team": "Platform", "title": "t", "description": "d", "labels": ["wip:x"]},
                     {"team": "Platform", "title": "t", "description": "d", "state": "Done"},
                     {"team": "Other", "title": "t", "description": "d"}, {"team": "Platform", "title": "t"}, {}]
         if any(guard_rejects(x) for x in accepted) or not all(guard_rejects(x) for x in rejected):
-            errors.append("engineering: la garde doit laisser passer une creation valide (priority facultative) et rejeter id, assignation, labels, statut, autre equipe")
+            errors.append("engineering: la garde doit laisser passer une creation valide (priority facultative) et la seule priorite 2 a 4 par identifiant, et rejeter le reste")
         # Static mirror only: provider key scope and actual CEL need runtime negatives.
         def comment_rejects(args):
             return not ("issueId" in args and "body" in args
