@@ -4502,6 +4502,6 @@ if command -v shellcheck >/dev/null; then
 fi
 
 gate_case_end
-gate_cases "$cases"
+gate_cases
 
 echo "OPTIO_DISPATCH=PASS cases=$cases"

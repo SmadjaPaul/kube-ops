@@ -11,11 +11,11 @@
 // les rendus kustomize --enable-helm passent par scripts/lib/render-cache.sh (verrou par racine).
 //
 // PLT-867 : la porte se mesure. Un sous-check publie son instrumentation sur sa sortie :
-//   GATE_CASES=<n>          nombre de cas executes (facultatif) ;
+//   GATE_CASES=<n>          nombre de cas mesures (facultatif) ;
 //   GATE_CASE <nom> <ms>    duree d'un cas (facultatif, repetable).
-// La convention historique « NOM=PASS cases=N » est reprise comme compteur de cas.
-// La porte publie alors un bilan consolide (duree totale, nombre de checks, nombre de cas)
-// et un manifeste JSON de la porte. GATE_MANIFEST=<chemin> ecrit ce manifeste sur disque.
+// Le compteur et les durees doivent decrire les memes cas : sinon la porte signale
+// GATE_CASES_INCONSISTENT et reste rouge. « NOM=PASS cases=N » reste un compteur de repli.
+// La porte publie un bilan consolide et un manifeste JSON de la porte (GATE_MANIFEST=<chemin>).
 import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, openSync, readFileSync, closeSync, writeFileSync } from "node:fs";
 import { tmpdir, cpus } from "node:os";
@@ -80,7 +80,10 @@ const parseInstrumentation = (text) => {
     if (legacy) cases = Number(legacy[1]);
   }
   const caseTimings = [...text.matchAll(/^GATE_CASE (.+) (\d+)\s*$/gm)].map((m) => ({ name: m[1].trim(), duration_ms: Number(m[2]) }));
-  return { cases, caseTimings };
+  // Un compteur qui ne vaut pas le nombre de durees est une mesure fausse. Le
+  // compteur historique compte des assertions : il n'est pas comparable.
+  const cases_consistent = !explicit.length || caseTimings.length === 0 || cases === caseTimings.length;
+  return { cases, caseTimings, cases_consistent };
 };
 
 const ordered = todo.map((it) => results.get(it.name));
@@ -98,10 +101,11 @@ console.log(`total wall ${((Date.now() - started) / 1000).toFixed(1)}s (somme se
 
 // PLT-867 : bilan consolide et manifeste de la porte.
 const checks = ordered.map((r) => {
-  const { cases, caseTimings } = parseInstrumentation(readFileSync(r.log, "utf8"));
-  return { name: r.name, kind: r.kind, rc: r.code, duration_ms: r.ms, cases, cases_reported: cases !== null, case_timings: caseTimings };
+  const { cases, caseTimings, cases_consistent } = parseInstrumentation(readFileSync(r.log, "utf8"));
+  return { name: r.name, kind: r.kind, rc: r.code, duration_ms: r.ms, cases, cases_reported: cases !== null, cases_consistent, case_timings: caseTimings };
 });
 const reported = checks.filter((c) => c.cases_reported);
+const inconsistent = checks.filter((c) => !c.cases_consistent);
 const totals = {
   checks: checks.length,
   ok: checks.filter((c) => c.rc === 0).length,
@@ -110,6 +114,7 @@ const totals = {
   cases_reported: reported.length,
   cases_unknown: checks.length - reported.length,
   case_timings: checks.reduce((s, c) => s + c.case_timings.length, 0),
+  cases_inconsistent: inconsistent.length,
 };
 const manifest = {
   schema: "kube-ops/gate-manifest/v1",
@@ -121,13 +126,14 @@ const manifest = {
   checks,
 };
 console.log(
-  `GATE_BILAN wall_ms=${manifest.wall_ms} sequential_ms=${manifest.sequential_ms} checks=${totals.checks} ok=${totals.ok} failed=${totals.failed} cases=${totals.cases} cases_reported=${totals.cases_reported} cases_unknown=${totals.cases_unknown} case_timings=${totals.case_timings}`,
+  `GATE_BILAN wall_ms=${manifest.wall_ms} sequential_ms=${manifest.sequential_ms} checks=${totals.checks} ok=${totals.ok} failed=${totals.failed} cases=${totals.cases} cases_reported=${totals.cases_reported} cases_unknown=${totals.cases_unknown} case_timings=${totals.case_timings} cases_inconsistent=${totals.cases_inconsistent}`,
 );
 const slowestCases = checks
   .flatMap((c) => c.case_timings.map((t) => ({ name: `${c.name}#${t.name}`, duration_ms: t.duration_ms })))
   .sort((a, b) => b.duration_ms - a.duration_ms)
   .slice(0, 5);
 if (slowestCases.length) console.log(`GATE_SLOWEST_CASES ${slowestCases.map((s) => `${s.name}=${(s.duration_ms / 1000).toFixed(1)}s`).join(" ")}`);
+for (const c of inconsistent) console.log(`GATE_CASES_INCONSISTENT check=${c.name} cases=${c.cases} case_timings=${c.case_timings.length}`);
 const manifestPath = process.env.GATE_MANIFEST;
 if (manifestPath) {
   try {
@@ -141,4 +147,4 @@ if (manifestPath) {
 console.log("\n::group::GATE_MANIFEST");
 console.log(JSON.stringify(manifest, null, 2));
 console.log("::endgroup::");
-process.exit(failed ? 1 : 0);
+process.exit(failed || inconsistent.length ? 1 : 0);

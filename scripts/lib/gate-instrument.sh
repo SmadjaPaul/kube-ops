@@ -4,16 +4,14 @@
 # Un test publie ses mesures sur sa sortie standard ; le lanceur de la porte
 # (scripts/run-checks-parallel.mjs) les lit dans le journal du test, les compte
 # et les publie dans le bilan consolide et dans le manifeste JSON de la porte :
-#   GATE_CASES=<n>          nombre de cas executes par le test (facultatif) ;
+#   GATE_CASES=<n>          nombre de cas mesures par le test (facultatif) ;
 #   GATE_CASE <nom> <ms>    duree d'un cas (facultatif, repetable).
 # Un test qui ne publie rien reste jouable : la porte compte ses cas comme
 # inconnus. Un test bash source ce fichier :
-#   # shellcheck source=../../scripts/lib/gate-instrument.sh
 #   source "$repo_root/scripts/lib/gate-instrument.sh"
 #   gate_case_begin "1. file vide"   # ouvre un cas : le precedent est publie
-#   ... # le cas
-#   gate_cases "$cases"               # nombre de cas du test
 #   gate_case_end                     # ferme et publie le dernier cas ouvert
+#   gate_cases                        # publie le nombre de cas mesures
 # Aucune ecriture, aucun reseau, aucun acces cluster.
 
 # Horloge en millisecondes : EPOCHREALTIME (bash >= 5.0), sinon date +%s%N
@@ -42,6 +40,7 @@ gate_case_begin() {
   now="$(gate_now_ms)"
   if [ -n "${_GATE_CASE_NAME:-}" ]; then
     printf 'GATE_CASE %s %s\n' "$_GATE_CASE_NAME" "$(( now - _GATE_CASE_START ))"
+    _GATE_CASES=$(( ${_GATE_CASES:-0} + 1 ))
   fi
   _GATE_CASE_NAME="${1:-}"
   _GATE_CASE_START="$now"
@@ -53,10 +52,11 @@ gate_case_end() {
   [ -n "${_GATE_CASE_NAME:-}" ] || return 0
   now="$(gate_now_ms)"
   printf 'GATE_CASE %s %s\n' "$_GATE_CASE_NAME" "$(( now - _GATE_CASE_START ))"
+  _GATE_CASES=$(( ${_GATE_CASES:-0} + 1 ))
   _GATE_CASE_NAME=""
 }
 
-# gate_cases <n> : publie le nombre de cas executes par le test.
+# gate_cases : publie le nombre de cas mesures (le nombre vient de la mesure).
 gate_cases() {
-  printf 'GATE_CASES=%s\n' "${1:-0}"
+  printf 'GATE_CASES=%s\n' "${_GATE_CASES:-0}"
 }
