@@ -72,7 +72,7 @@ derniers arbres ne gardent que la part du chantier.
 ## Mise à jour
 
 1. Modifier la ligne du registre (jamais de valeur) et, si une échéance change,
-   la règle d'alerte qui l'arme.
+   la règle d'alerte qui l'arme. Une entrée nouvelle passe par le même chemin.
 2. Rejouer le contrat : `bash tests/harness/maison-token-registry-test.sh`. Il
    refuse une ligne incomplète, une date relue sans sa date de relecture, une
    valeur, une échéance contredite par la règle d'alerte, un identifiant ou une
@@ -82,9 +82,9 @@ derniers arbres ne gardent que la part du chantier.
    écrite.
 3. Le refus de valeur porte sur les formes qu'un secret prend : clé privée,
    jeton de forge, JWT, hexadécimale longue, UUID, mélange court mixed-case
-   avec chiffre, mot de passe usuel ou long à forte entropie. Une valeur
-   collée hors de ces signatures peut passer : le filet réel est `gitleaks`.
+   avec chiffre, mot de passe usuel ou composé de mots usuels (`password123`,
+   `soleilsoleil`), long à forte entropie. Une valeur collée hors de ces
+   signatures peut passer : le filet réel est `gitleaks`.
 4. Une relecture se prouve au runtime, à la source que la colonne « Source de
    la relecture » nomme : l'identité `agent-operator` (`scripts/kubectl-ro.sh`) ou
    le job qui porte le jeton, jamais l'identité opérateur ni une console.
-5. Une entrée nouvelle passe par le même chemin : le registre est la liste des jetons.

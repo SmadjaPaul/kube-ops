@@ -35,9 +35,8 @@ readonly COLUMNS=(
   "Renouvellement" "Preuve"
 )
 
-# Identifiants du chantier qui ne sont pas des jetons : un client public n'est
-# pas un secret ; R2 et CNPG ont un autre cycle de vie. Une exclusion absente
-# fait echouer le contrat sur le credential suivant : la liste est un mur.
+# Identifiants du chantier qui ne sont pas des jetons : un client public n'est pas
+# un secret ; R2 et CNPG ont un autre cycle de vie. La liste est un mur.
 readonly EXCLUDED_IDENTIFIERS=(
   "APP_HASSIO_OAUTH_CLIENT_ID" "R2_CNPG_WRITER_ACCESS_KEY_ID"
   "R2_CNPG_WRITER_SECRET_ACCESS_KEY" "R2_S3_ENDPOINT"
@@ -113,8 +112,7 @@ registry_problems() {
   # 3. Lignes : une entree complete, des dates lisibles, une relecture declaree.
   out+="$(table_rows <"$registry" | awk -F'|' -f "$tmp/rows.awk")"
 
-  # 4. Couverture : chaque credential du chantier figure au registre, dans une
-  #    ligne qui nomme le Secret et la cle qu'un workload y lit.
+  # 4. Couverture : chaque credential a une ligne qui nomme le Secret et la cle.
   ids="$(maison_identifiers "$base" "$@")"
   rows="$(table_rows <"$registry")"
   for id in $ids; do
@@ -181,12 +179,12 @@ function mot(s,   np, parts, i, p) {
   return 0
 }
 
-# valeur <chaine> : 1 si la chaine ressemble a une valeur de secret.
+# valeur <chaine> : 1 si la chaine ressemble a une valeur de secret (mots usuels).
 function valeur(s,   n) {
   gsub(/`/, "", s); s = trim(s); gsub(/^[),;:!?]+/, "", s); gsub(/[),;:!?]+$/, "", s)
   n = length(s)
   if (n >= 8 && s !~ /[.\/]/ && s ~ /[A-Z]/ && s ~ /[a-z]/ && s ~ /[0-9]/) return 1
-  if (s ~ /^(changeme|qwerty|azerty|letmein|welcome|iloveyou|passw0rd|admin123|motdepasse)$/) return 1
+  if (length(s) >= 8 && tolower(s) ~ /^(changeme|qwerty|azerty|letmein|welcome|iloveyou|passw0rd|password|motdepasse|admin|secret|soleil|dragon|monkey|shadow|master|football|baseball|superman|batman|bonjour|azertyuiop|qwertyuiop)+[0-9]*$/) return 1
   if (n < 16) return 0
   if (s ~ /^[A-Z0-9]+(_[A-Z0-9]+)+$/) return 0
   if (n >= 24 && s ~ /^[0-9a-fA-F-]+$/ && s ~ /[a-fA-F]/) return 1
@@ -280,7 +278,7 @@ grep -qF -- "identifiant absent du registre : fake-mounted-secret" <<<"$out" ||
 
 # --- fixtures de valeur : la heuristique du registre, pas gitleaks (le filet).
 refuses=("a3f9c2b1d4e5f60718293a4b5c6d7e8f" "x7f3k9m2p/q4w8z1n5v6c0b3h7" "aBcD-1234-eFgH-5678-XyZa"
-  "abcd1234efgh5678ijkl" "3f8a1b2c-4d5e-6f70-8192-a3b4c5d6e7f" "Passw0rd" "changeme")
+  "abcd1234efgh5678ijkl" "3f8a1b2c-4d5e-6f70-8192-a3b4c5d6e7f" "Passw0rd" "changeme" "password123" "motdepasse2024" "soleilsoleil")
 for value in "${refuses[@]}"; do
   out="$(printf '%s\n' "$value" | awk -f "$tmp/rows.awk" -v mode=valeur)"
   [[ -n "$out" ]] || fail "self-test : la valeur $value n'a pas ete refusee"
