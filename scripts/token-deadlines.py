@@ -2,12 +2,8 @@
 """PRD-205 : releve des echeances et des rappels des jetons Home Assistant / Music Assistant.
 
 Le registre `token-deadlines.json` (source de verite) declare, par instance, l'echeance du
-jeton et le delai du rappel ; les regles Prometheus du meme root arment le rappel. Statut
-par instance : `REMINDER_SET` (regle armee au meme jour et au meme delai), `NO_DEADLINE`
-(aucune echeance declaree), `REMINDER_MISSING` (regle absente), `REMINDER_DRIFT` (autre
-date ou autre delai). Codes : 0 (releve coherent), 1 (ecart de rappel), 2 (registre
-illisible). Sortie : `TOKEN_DEADLINE instance=<id> expires_at=<date|ABSENT> reminder=<date|
-ABSENT> days=<n> status=<statut>` par instance, puis `TOKEN_DEADLINES=<OK|FAIL|ERROR>`.
+jeton et le delai du rappel ; les regles Prometheus du meme root arment le rappel. Statuts,
+codes de sortie et format des lignes : cf. docs/runbooks/music-assistant-reconcile.md.
 """
 
 import argparse
