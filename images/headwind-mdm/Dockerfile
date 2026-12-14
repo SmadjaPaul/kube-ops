@@ -6,7 +6,7 @@
 # relire les notes amont et le diff des filtres REST avant le merge.
 FROM maven:3.9-eclipse-temurin-11@sha256:7bb84a451705605a47d24eb844d4d9ab03e33e131a507db76aafe25db3907f64 AS build
 ARG HMDM_COMMIT=dfe9fdb5d7eff2335b192b0709cb95ad7ab557f1
-RUN apt-get update && apt-get install -y --no-install-recommends git \
+RUN apt-get update && apt-get install -y --no-install-recommends git && apt-get clean && rm -rf /var/lib/apt/lists/* \
     && useradd --create-home builder && mkdir /src && chown builder /src
 USER builder
 WORKDIR /src
@@ -21,7 +21,7 @@ FROM tomcat:9.0-jdk11-temurin-noble@sha256:837241de2eb6fb70af388f8a57fbe75caa87a
 ARG IMAGE_VERSION=5.41.4
 # aapt lit le nom de paquet et la version des APK déposés dans la console.
 RUN apt-get update && apt-get install -y --no-install-recommends aapt \
-    && rm -rf /var/lib/apt/lists/* \
+    && apt-get clean && rm -rf /var/lib/apt/lists/* \
     && sed -i 's/<Server port="8005"/<Server port="-1"/' /usr/local/tomcat/conf/server.xml
 COPY --from=build /tmp/webapp /usr/local/tomcat/webapps/ROOT
 COPY --from=build /src/install/sql/hmdm_init.en.sql /src/install/emails /opt/hmdm/
