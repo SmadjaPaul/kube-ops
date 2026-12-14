@@ -33,10 +33,15 @@ UPDATE users SET password='$hash', passwordReset=false, passwordResetToken=NULL 
 UPDATE configurations SET qrcodekey=replace(gen_random_uuid()::text,'-',''),
     password=substr(replace(gen_random_uuid()::text,'-',''),1,12),
     pushoptions='polling',
-    -- Famille : l'agent ne remplace pas le lanceur et ne s'accorde pas la localisation.
+    -- Famille : mode arriere-plan ; les applications installees demandent leurs permissions
     rundefaultlauncher=true,
-    apppermissions='DENYLOCATION';
+    apppermissions='ASKALL';
 UPDATE settings SET createnewdevices=false;
+-- Garde-fou : plus de commande a distance (reboot, commande, desinstallation, fichiers) par
+-- /rest/private/push ni le plugin push. La synchronisation ne controle pas ces permissions.
+-- Un administrateur peut les rendre par la console : ce n'est pas une frontiere.
+DELETE FROM userrolepermissions WHERE permissionid IN (SELECT id FROM permissions
+    WHERE name IN ('push_api', 'plugin_push_send', 'plugin_push_delete'));
 SQL
 } > /tmp/init.sql
 unset HEADWIND_ADMIN_PASSWORD md5 hash
