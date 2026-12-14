@@ -20,13 +20,13 @@ RUN git init -q . \
 FROM tomcat:9.0-jdk11-temurin-noble@sha256:837241de2eb6fb70af388f8a57fbe75caa87a92974e1784164a9748ae9abc672
 ARG IMAGE_VERSION=5.41.4
 # aapt lit le nom de paquet et la version des APK déposés dans la console.
-RUN apt-get update && apt-get install -y --no-install-recommends aapt \
+RUN apt-get update && apt-get install -y --no-install-recommends aapt curl \
     && apt-get clean && rm -rf /var/lib/apt/lists/* \
     && sed -i 's/<Server port="8005"/<Server port="-1"/' /usr/local/tomcat/conf/server.xml
 COPY --from=build /tmp/webapp /usr/local/tomcat/webapps/ROOT
 COPY --from=build /src/install/sql/hmdm_init.en.sql /src/install/emails /opt/hmdm/
-COPY context.xml entrypoint.sh /opt/hmdm/
-RUN chmod 0755 /opt/hmdm/entrypoint.sh
+COPY context.xml entrypoint.sh ready.sh /opt/hmdm/
+RUN chmod 0755 /opt/hmdm/entrypoint.sh /opt/hmdm/ready.sh
 LABEL org.opencontainers.image.source="https://github.com/SmadjaPaul/kube-ops" \
       org.opencontainers.image.version="${IMAGE_VERSION}"
 USER 1000:1000
