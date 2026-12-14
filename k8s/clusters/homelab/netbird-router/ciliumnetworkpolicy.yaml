@@ -65,6 +65,8 @@ spec:
         - ports:
             - {port: "6443", protocol: TCP}
             - {port: "50000", protocol: TCP}
+    # PLT-877: hubble-ui is absent on purpose. This policy denies every egress
+    # it does not list, and hubble-ui admits only authentik-server.
     # Internal Gateway HTTPS.
     - toCIDRSet:
         - {cidr: 10.0.20.192/32}

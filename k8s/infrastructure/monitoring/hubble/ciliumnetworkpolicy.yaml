@@ -15,6 +15,7 @@ spec:
         - matchLabels:
             k8s:io.kubernetes.pod.namespace: auth
             app.kubernetes.io/name: authentik
+            app.kubernetes.io/component: server
       toPorts:
         - ports:
             - port: "8081"
@@ -30,6 +31,13 @@ spec:
     matchLabels:
       k8s-app: hubble-relay
   ingress:
+    # Port-forward (kubectl-ro.sh hubble) and probes come from the node.
+    - fromEntities:
+        - host
+      toPorts:
+        - ports:
+            - port: "4245"
+              protocol: TCP
     - fromEndpoints:
         - matchLabels:
             k8s:io.kubernetes.pod.namespace: kube-system

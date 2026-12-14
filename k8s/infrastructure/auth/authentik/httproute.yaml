@@ -19,6 +19,8 @@ spec:
       # PLT-877: the embedded outpost picks an application from X-Forwarded-Host
       # when the peer is a trusted proxy (Envoy is). Without this filter a request
       # to the public auth.smadja.dev could reach the internal Hubble UI.
+      # Hubble itself is not affected: it has its own route (kube-system/hubble),
+      # where the outpost reads the Host header.
       filters:
         - type: RequestHeaderModifier
           requestHeaderModifier:
