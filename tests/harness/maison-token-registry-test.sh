@@ -2,16 +2,15 @@
 # PRD-204 : registre secret-free des jetons du chantier Maison.
 #
 # Le registre (docs/operations/maison-token-registry.md) recense chaque jeton du
-# chantier : proprietaire, emplacement logique, echeance, renouvellement. Il
-# distingue la date DECLAREE (fixee par l'emetteur) de la regle de duree qu'il
-# applique, et la date RELUE (lue dans le systeme vivant). Aucune valeur n'y figure.
+# chantier : proprietaire, emplacement logique, echeance, renouvellement ; il
+# distingue la date DECLAREE, la regle de duree et la date RELUE. Aucune valeur.
 #
 # Le contrat refuse : une entree incomplete ; une date relue sans sa date de
 # relecture ; une valeur qui ressemble a un secret ; une echeance declaree
 # contredite par la regle d'alerte qui l'arme ; un identifiant de credential du
-# chantier absent du registre ; une cle Doppler citee par le registre que les
-# manifestes ne declarent pas ; un perimetre qui derive de celui que le contrat
-# explore ; un runbook d'alerte qui ne renvoie pas vers le registre.
+# chantier absent du registre, ou une cle de Secret qu'il lit ; une cle citee
+# par le registre que les manifestes ne declarent pas ; un perimetre qui derive
+# ; un runbook d'alerte qui ne renvoie pas vers le registre.
 #
 # Statique : aucun reseau, aucune ecriture dans le depot, aucun port fixe.
 set -euo pipefail
@@ -34,7 +33,8 @@ readonly MAISON_SCOPE=(
 # Colonnes du registre, dans l'ordre : une entree les porte toutes.
 readonly COLUMNS=(
   "Entrée" "Propriétaire" "Emplacement logique" "Échéance déclarée"
-  "Règle d'échéance" "Échéance relue" "Relecture le" "Renouvellement" "Preuve"
+  "Règle d'échéance" "Échéance relue" "Relecture le" "Source de la relecture"
+  "Renouvellement" "Preuve"
 )
 
 # Identifiants lus dans les manifestes du chantier qui ne sont pas des jetons du
@@ -48,8 +48,9 @@ readonly EXCLUDED_IDENTIFIERS=(
 )
 
 # Formes sous lesquelles un manifest declare un credential : cle Doppler d'un
-# remoteRef, Secret cible, Secret monte (secretName), Secret reference.
-readonly YQ_IDENTIFIERS='(.spec.data[]?.remoteRef.key, .spec.target.name? // "", .. | select(tag == "!!map") | select(has("secretName")) | .secretName, .. | select(tag == "!!map") | select(has("secretKeyRef")) | .secretKeyRef.name? // "", .. | select(tag == "!!map") | select(has("secretRef")) | .secretRef.name? // "", .. | select(tag == "!!map") | select(has("secret")) | .secret.secretName? // "")'
+# remoteRef, cle d'un Secret, Secret cible, Secret monte ou reference. Une
+# reference a une cle porte "Secret::cle" ; le reste porte le seul nom.
+readonly YQ_IDENTIFIERS='(.spec.data[]?.remoteRef.key, (. as $doc | .spec.data[]? | (($doc.spec.target.name? // $doc.metadata.name? // "") + "::" + (.secretKey? // ""))), .spec.target.name? // "", .. | select(tag == "!!map") | select(has("secretName")) | .secretName, .. | select(tag == "!!map") | select(has("secret")) | .secret.secretName? // "", .. | select(tag == "!!map") | select(has("secretKeyRef")) | ((.secretKeyRef.name? // "") + "::" + (.secretKeyRef.key? // "")), .. | select(tag == "!!map") | select(has("secretRef")) | ((.secretRef.name? // "") + "::" + (.secretRef.key? // "")))'
 
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/maison-token-registry.XXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
@@ -92,7 +93,7 @@ maison_identifiers() {
     [[ -d "$path" ]] || continue
     sel="select((.metadata.name // \"\") | test(\"$(glob_to_re "$pattern")\")) | "
     find "$path" -type f \( -name '*.yaml' -o -name '*.yml' \) -print0 |
-      xargs -0 -r yq eval-all -r "$sel$YQ_IDENTIFIERS" |
+      xargs -0 -r yq eval -r "$sel$YQ_IDENTIFIERS" |
       grep -v '^---$' | grep -v '^$'
   done | LC_ALL=C sort -u
 }
@@ -117,20 +118,23 @@ registry_problems() {
   # 3. Lignes : une entree complete, des dates lisibles, une relecture declaree.
   out+="$(table_rows <"$registry" | awk -F'|' -f "$tmp/rows.awk")"
 
-  # 4. Couverture : chaque credential du chantier Maison figure au registre.
+  # 4. Couverture : chaque credential du chantier Maison figure au registre,
+  #    avec la cle qu'un workload en lit quand elle n'est pas une cle Doppler.
   ids="$(maison_identifiers "$base" "$@")"
   for id in $ids; do
-    [[ " ${EXCLUDED_IDENTIFIERS[*]} " == *" $id "* ]] && continue
-    grep -qF -- "$id" "$registry" || add "identifiant absent du registre : $id"
+    name="${id%%::*}"; cle="${id##*::}"; [[ "$id" == *"::"* ]] || cle=""
+    [[ " ${EXCLUDED_IDENTIFIERS[*]} " == *" $name "* ]] && continue
+    grep -qF -- "$name" "$registry" || add "identifiant absent du registre : $name"
+    [[ -z "$cle" ]] || { grep -qF -- "\`$cle\`" "$registry" || add "cle de secret absente du registre : $name/$cle"; }
   done
 
-  # 5. Exactitude : toute cle Doppler citee par le registre est declaree par un
+  # 5. Exactitude : toute cle citee par le registre est declaree par un
   #    manifeste du perimetre ; sinon, elle decrit un cablage qui n'existe pas.
   while IFS= read -r key; do
     [[ -z "$key" ]] && continue
     [[ " ${EXCLUDED_IDENTIFIERS[*]} " == *" $key "* ]] && continue
-    grep -qxF -- "$key" <<<"$ids" ||
-      add "cle Doppler citee par le registre que les manifestes ne declarent pas : $key"
+    grep -qE "^([[:alnum:]._-]+::)?$key$" <<<"$ids" ||
+      add "cle citee par le registre que les manifestes ne declarent pas : $key"
   done < <(grep -oE '\b[A-Z][A-Z0-9]*(_[A-Z0-9]+)+\b' "$registry" | LC_ALL=C sort -u)
 
   # 6. L'echeance declaree du jeton `reconciler` est celle que la regle d'alerte
@@ -192,16 +196,16 @@ mode == "valeur" { if (valeur($0)) print $0; next }
 
 {
   n = NF - 2
-  if (n != 9) { print "ligne " NR " : " n " colonnes, 9 attendues"; next }
+  if (n != 10) { print "ligne " NR " : " n " colonnes, 10 attendues"; next }
   for (i = 2; i < NF; i++) c[i-1] = trim($i)
-  for (i = 1; i <= 9; i++) if (c[i] == "") print "ligne " NR " : cellule " i " vide"
+  for (i = 1; i <= 10; i++) if (c[i] == "") print "ligne " NR " : cellule " i " vide"
   if (!iso(c[4]) && c[4] != "aucune") print "ligne " NR " : echeance declaree illisible (" c[4] ")"
   if (c[5] != "aucune" && !duree(c[5])) print "ligne " NR " : regle d'echeance illisible (" c[5] ")"
   if (iso(c[4]) && duree(c[5])) print "ligne " NR " : echeance declaree et regle d'echeance ne peuvent pas porter deux natures"
   if (!iso(c[6]) && c[6] != "non relue") print "ligne " NR " : echeance relue illisible (" c[6] ")"
   if (!iso(c[7]) && c[7] != "non relue") print "ligne " NR " : date de relecture illisible (" c[7] ")"
   if (iso(c[6]) != iso(c[7])) print "ligne " NR " : echeance relue et date de relecture doivent aller ensemble"
-  for (i = 1; i <= 9; i++) {
+  for (i = 1; i <= 10; i++) {
     m = split(c[i], tok, " ")
     for (t = 1; t <= m; t++) if (valeur(tok[t])) print "ligne " NR " : cellule " i " porte une valeur qui ressemble a un secret"
   }
@@ -234,8 +238,8 @@ for fixture in \
     fail "self-test : la fixture $expression n'a pas produit la raison attendue ($expected) : $out"
 done
 
-# Un credential ajoute dans un arbre partage du chantier et un Secret monte :
-# la couverture doit voir les deux.
+# Un workload sans remoteRef : le Secret monte, le Secret reference et la cle
+# qu'il lit sont signales, comme le credential d'un ExternalSecret du meme arbre.
 mkdir -p "$tmp/extra/k8s/applications/platform/mcp-gateway"
 cat >"$tmp/extra/k8s/applications/platform/mcp-gateway/external-secrets.yaml" <<'YAML'
 apiVersion: external-secrets.io/v1
@@ -245,20 +249,24 @@ spec:
   target: {name: mcp-gateway-ha-test}
   data: [{remoteRef: {key: APP_FAKE_HA_TOKEN}}]
 ---
-apiVersion: v1
-kind: StatefulSet
+apiVersion: apps/v1
+kind: Deployment
 metadata: {name: mcp-gateway-ha-test}
 spec:
   template:
     spec:
       volumes: [{name: config, secret: {secretName: fake-mounted-secret}}]
+      containers: [{name: app, env: [{valueFrom: {secretKeyRef: {name: fake-env-secret, key: fake-key}}}], envFrom: [{secretRef: {name: fake-envfrom-secret}}]}]
 YAML
 out="$(registry_problems "$registry" "$rule" "$repo_root" \
   "$tmp/extra/k8s/applications/platform/mcp-gateway|mcp-gateway-ha*")"
-grep -qF -- "identifiant absent du registre : APP_FAKE_HA_TOKEN" <<<"$out" ||
-  fail "self-test : le credential ajoute dans l'arbre partage n'a pas ete signale : $out"
-grep -qF -- "identifiant absent du registre : fake-mounted-secret" <<<"$out" ||
-  fail "self-test : le Secret monte n'a pas ete signale : $out"
+for attendu in "identifiant absent du registre : APP_FAKE_HA_TOKEN" \
+  "identifiant absent du registre : fake-mounted-secret" \
+  "identifiant absent du registre : fake-env-secret" \
+  "identifiant absent du registre : fake-envfrom-secret" \
+  "cle de secret absente du registre : fake-env-secret/fake-key"; do
+  grep -qF -- "$attendu" <<<"$out" || fail "self-test : $attendu n'a pas ete signale : $out"
+done
 
 # --- fixtures de valeur : ces formes doivent etre refusees.
 refuses=("a3f9c2b1d4e5f60718293a4b5c6d7e8f" "x7f3k9m2p/q4w8z1n5v6c0b3h7" "aBcD-1234-eFgH-5678-XyZa"
