@@ -75,17 +75,13 @@ eq '.spec.template.spec.containers[0].image' "$root/deployment.yaml" 'ghcr.io/mo
 [[ "$(jq -r '.image.repository + ":" + .image.tag + "@" + .image.digest' .github/polyfin/private-pilot-admission.json)" == "ghcr.io/moodiness/polyfin:0.117.2@sha256:7747f5f7695b83162bc1396128f5735d861615f2ddb9fc8aa8beb605efde236b" ]] || {
   echo 'POLYFIN_STATIC=FAIL admission digest mismatch' >&2; exit 1
 }
-[[ "$(jq -r '.approval.expiresAt' .github/polyfin/private-pilot-admission.json)" == '2026-12-20T23:59:59Z' ]] || {
-  echo 'POLYFIN_STATIC=FAIL admission expiry mismatch' >&2; exit 1
-}
-# Single owner renewal (PLT-742c): hard ceiling 2026-12-20T23:59:59Z, one
-# renewal used, not renewable. A second renewal must change this test too.
-jq -e '.approval.expiresAt <= "2026-12-20T23:59:59Z"
-  and .perimeter.publicDecision.renewals == 1
-  and .perimeter.publicDecision.renewal.renewable == false
-  and .perimeter.publicDecision.renewal.decidedBy == "owner"
-  and (.approval.record | contains("Renewals used: 1 of 1"))' .github/polyfin/private-pilot-admission.json >/dev/null || {
-  echo 'POLYFIN_STATIC=FAIL public exception is past its single renewal (expiry > 2026-12-20, renewals != 1 or renewable)' >&2; exit 1
+# No expiry since the owner decision of 2026-12-14 (D-2026-12-14-03). The scan
+# and its refusals stay; a date coming back must change this test too.
+jq -e '.approval.expiresAt == null and .admission.expiresAt == null
+  and .perimeter.publicDecision.expiry == "none"
+  and .perimeter.publicDecision.decidedBy == "owner"
+  and .perimeter.publicDecision.decidedAt == "2026-12-14"' .github/polyfin/private-pilot-admission.json >/dev/null || {
+  echo 'POLYFIN_STATIC=FAIL public exception is not the undated owner decision of 2026-12-14' >&2; exit 1
 }
 [[ "$(jq '[.acceptedFindings[]] | length' .github/polyfin/private-pilot-admission.json)" == '20' ]] || {
   echo 'POLYFIN_STATIC=FAIL expected 20 tracked official-image findings' >&2; exit 1
@@ -135,4 +131,7 @@ bash scripts/polyfin-admission-check.sh \
   --image 'ghcr.io/moodiness/polyfin:0.117.2@sha256:7747f5f7695b83162bc1396128f5735d861615f2ddb9fc8aa8beb605efde236b' \
   --findings "$tmpfindings" \
   --policy .github/polyfin/private-pilot-admission.json >/dev/null
-echo 'POLYFIN_STATIC=PASS; PUBLIC_TUNNEL_PILOT=ADMITTED_UNTIL_2026-12-20_SINGLE_RENEWAL; SCAN=NOT_REPLAYED_SINCE_2026-11-30; RUNTIME=PENDING'
+bash scripts/polyfin-admission-check.sh --self-test >/dev/null || {
+  echo 'POLYFIN_STATIC=FAIL admission self-test (refusal cases)' >&2; exit 1
+}
+echo 'POLYFIN_STATIC=PASS; PUBLIC_TUNNEL_PILOT=ADMITTED_NO_EXPIRY_OWNER_2026-12-14; SCAN=ON_CHANGE_ONLY; RUNTIME=PENDING'
