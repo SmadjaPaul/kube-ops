@@ -139,6 +139,8 @@ tests/harness/agentgateway-cost-catalog-test.sh
 tests/harness/agentgateway-m4-route-test.sh
 tests/harness/mcp-gateway-contract-test.sh
 tests/harness/run-checks-parallel-test.sh
+# PLT-867 : le contrat d'instrumentation que la porte lit (durees par cas).
+tests/harness/gate-instrument-test.sh
 tests/harness/check-bash-tests-ci-contract-test.sh
 tests/harness/github-queued-runs-check-test.sh
 tests/harness/mealie-stirling-pdf-keda-scale-to-zero-contract-test.sh

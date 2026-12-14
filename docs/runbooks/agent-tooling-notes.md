@@ -32,6 +32,28 @@ Un digest `@sha256:` placé dans un bloc `replacements:` de `kustomization.yaml`
 
 Un test que rien n'appelle n'est jamais joué : il ne prouve rien. `tests/harness/harness-test-registration-test.sh` refuse tout `tests/harness/*-test.sh` qui n'est inscrit ni dans `scripts/check-bash-tests.list`, ni dans `package.json`, ni dans un script du dépôt, ni dans un workflow de la CI. Pour inscrire un test bash : une ligne dans `scripts/check-bash-tests.list` (joué par `just check`) ; pour un test `.mjs` : un sous-check npm dans `package.json` (joué par `npm run check` et `npm run check:local`). Une exception se déclare dans `scripts/check-bash-tests.exemptions.tsv` avec sa raison : une exception sans raison, ou devenue inutile parce que le test est désormais inscrit, est refusée.
 
+## La porte se mesure : bilan consolidé et manifeste
+
+`just check` (`npm run check:local`) et la CI (`npm run check`) jouent la même porte par `scripts/run-checks-parallel.mjs`. Depuis PLT-867, la porte publie sa propre mesure :
+
+- `GATE_BILAN wall_ms=… sequential_ms=… checks=… ok=… failed=… cases=… cases_reported=… cases_unknown=… case_timings=…` : la durée totale (mur et somme séquentielle), le nombre de sous-checks et le nombre de cas exécutés ;
+- `GATE_SLOWEST_CASES …` : les cas les plus lents, quand un test publie ses durées ;
+- un manifeste JSON de la porte (`::group::GATE_MANIFEST` dans le journal), écrit sur disque quand `GATE_MANIFEST=<chemin>` est posé.
+
+Un test publie son instrumentation sur sa sortie standard, avec `scripts/lib/gate-instrument.sh` :
+
+```bash
+# shellcheck source=../../scripts/lib/gate-instrument.sh
+source "$repo_root/scripts/lib/gate-instrument.sh"
+
+gate_case_begin "1. file vide" # ouvre un cas : le précédent est publié avec sa durée
+# ... le cas ...
+gate_cases "$cases" # nombre de cas exécutés
+gate_case_end # publie le dernier cas ouvert
+```
+
+Les marqueurs sont `GATE_CASES=<n>` (nombre de cas) et `GATE_CASE <nom> <ms>` (durée d'un cas). La convention historique `NOM=PASS cases=N` est reprise comme compteur. Un test qui ne publie rien reste jouable : ses cas sont comptés comme inconnus (`cases_unknown`).
+
 ## Où sont les ApplicationSets des previews
 
 `k8s/bootstrap/argocd-root/`, pas `k8s/previews/` (qui ne contient que les guardrails). Voir `docs/runbooks/preview-environments.md`.
