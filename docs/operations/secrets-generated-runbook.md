@@ -2,6 +2,8 @@
 
 Authority: [AGENTS.md](../../AGENTS.md) and homelab-infra `docs/decisions.md`. Plan: `docs/architecture/secrets-migration-spec.md` (PR #1660, lots 0 to 3). This page is the short usage guide of lot 0. No secret value ever appears in Git, a PR, a log or a report.
 
+Authentik test accounts (Doppler keys `APP_E2E_*`, `APP_TEST_USERREADY_PASSWORD`, `APP_AGENT_E2E_TOKEN`) are not cluster-generated secrets: see [agent-e2e-accounts.md](agent-e2e-accounts.md).
+
 ## What exists
 
 | Brick | Where | Role |
