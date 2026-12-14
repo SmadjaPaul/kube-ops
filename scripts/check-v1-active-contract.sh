@@ -114,7 +114,7 @@ fi
 # Authentik V1 stays on the current stable series and uses upstream-native
 # authentication flows rather than carrying a parallel passwordless graph.
 # Renovate keeps this exact pin in step with the chart bump (same package, same PR).
-authentik_version=2026.8.7 # renovate: datasource=helm depName=authentik registry=https://charts.goauthentik.io
+authentik_version=2026.11.0 # renovate: datasource=helm depName=authentik registry=https://charts.goauthentik.io
 grep -qF "version: ${authentik_version}" k8s/infrastructure/auth/authentik/kustomization.yaml
 grep -q 'type: ClusterIP' k8s/infrastructure/auth/authentik/values.yaml
 grep -q 'base_url: "https://auth.smadja.dev"' k8s/infrastructure/auth/authentik/values.yaml
