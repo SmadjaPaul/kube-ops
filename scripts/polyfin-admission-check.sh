@@ -115,7 +115,7 @@ digest="$(jq -er '.image.digest' "$policy")"
 platform="$(jq -er '.image.platform' "$policy")"
 expires="$(jq -r '.admission.expiresAt // .approval.expiresAt // empty' "$policy")"
 # Single expiry source: when both fields exist they must be equal, so a reader
-# of approval.expiresAt (expiry workflow, contract test) sees the real date.
+# of approval.expiresAt (contract test) sees the real date.
 jq -e '(.admission.expiresAt == null) or (.approval.expiresAt == null) or (.admission.expiresAt == .approval.expiresAt)' "$policy" >/dev/null || {
   echo 'POLYFIN_ADMISSION=FAIL admission.expiresAt and approval.expiresAt disagree' >&2
   exit 1

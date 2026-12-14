@@ -131,4 +131,7 @@ bash scripts/polyfin-admission-check.sh \
   --image 'ghcr.io/moodiness/polyfin:0.117.2@sha256:7747f5f7695b83162bc1396128f5735d861615f2ddb9fc8aa8beb605efde236b' \
   --findings "$tmpfindings" \
   --policy .github/polyfin/private-pilot-admission.json >/dev/null
+bash scripts/polyfin-admission-check.sh --self-test >/dev/null || {
+  echo 'POLYFIN_STATIC=FAIL admission self-test (refusal cases)' >&2; exit 1
+}
 echo 'POLYFIN_STATIC=PASS; PUBLIC_TUNNEL_PILOT=ADMITTED_NO_EXPIRY_OWNER_2026-12-14; SCAN=ON_CHANGE_ONLY; RUNTIME=PENDING'

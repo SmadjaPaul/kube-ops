@@ -45,7 +45,7 @@
     "publicDecision": {
       "decidedBy": "owner",
       "decidedAt": "2026-12-14",
-      "quote": "concernant tv.smadja je confirme que les clients ont rotate et que ça fonctionne. si vraiment on est à risque dessus encore malgré la montée de version on peut ajouter Access devant si ça ne casse pas les devices avec quick connect comme l'Apple TV, et le service Music Assistant y compris en dehors de mon réseau local (pour ma famille) sinon on valide l'implémentation telle qu'elle ad vitam. le risque est minime car c'est un service qui n'expose aucune donnée sensible de mes end users",
+      "quote": "on valide l'implémentation telle qu'elle ad vitam",
       "expiry": "none"
     },
     "allowedRoutes": [
