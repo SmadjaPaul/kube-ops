@@ -1304,20 +1304,31 @@ class Triage:
                              or is_blocking_label(label["name"]))]
         # The parent is marked first: an interrupted split is never replayed.
         self.comment(issue, f"découpé en {len(drafts)} sous-tickets. {clean(verdict.get('reason'), 300)}", "split")
-        used = 0
-        for draft in drafts:
-            fields = {"teamId": issue["team"]["id"], "parentId": issue["id"], "title": draft["title"],
-                      "description": draft["description"], "priority": draft["priority"],
-                      "labelIds": list(inherited), "stateId": self.state_id(issue, "unstarted", "Todo")}
-            if used < room and self.label_id(issue, "wip:optio"):
-                fields["labelIds"].append(self.label_id(issue, "wip:optio"))
-                used += 1
-            created = self.mutate("issueCreate", "mutation($input: IssueCreateInput!) "
-                                  "{ issueCreate(input: $input) { success issue { id identifier } } }",
-                                  {"input": fields})
-            self.counts["subtickets"] += 1
-            self.log(identifier, f"sous-ticket {created['issue']['identifier']} : {draft['title']}")
-        self.counts["split"] += 1
+        used = parts = 0
+        try:
+            for draft in drafts:
+                fields = {"teamId": issue["team"]["id"], "parentId": issue["id"], "title": draft["title"],
+                          "description": draft["description"], "priority": draft["priority"],
+                          "labelIds": list(inherited), "stateId": self.state_id(issue, "unstarted", "Todo")}
+                if used < room and self.label_id(issue, "wip:optio"):
+                    fields["labelIds"].append(self.label_id(issue, "wip:optio"))
+                    used += 1
+                created = self.mutate("issueCreate", "mutation($input: IssueCreateInput!) "
+                                      "{ issueCreate(input: $input) { success issue { id identifier } } }",
+                                      {"input": fields})
+                parts += 1
+                self.counts["subtickets"] += 1
+                self.log(identifier, f"sous-ticket {created['issue']['identifier']} : {draft['title']}")
+        finally:
+            # PLT-844: the parts carry the work. A parent left in the queue is refused at every pass (« travail
+            # existant »), or, without a task yet, dispatched as well as its parts. One part is enough: the
+            # « split » marker stops any second split, so an interrupted one is cleaned up here.
+            if parts:
+                self.counts["split"] += 1
+                for label in nodes(issue.get("labels")):
+                    if label["name"] == "wip:optio":
+                        self.touched.add(identifier)
+                        self.remove_label(issue, label["id"])
         return used
 
     def apply_verdicts(self, verdicts, batch, zones, room):

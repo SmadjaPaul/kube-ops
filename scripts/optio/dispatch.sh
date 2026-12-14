@@ -191,7 +191,7 @@ readonly MAX_MAIN_READS=2
 readonly MAX_OTHER_READS=1
 # D5 : checks indicatifs, jamais corrigés seuls (stateful-plan : continue-on-error, non requis).
 readonly ADVISORY_CHECKS='["stateful-plan"]'
-# PLT-659 : checks qui restent rouges tant que Paul n'a pas approuvé (label humain-approuve de
+# PLT-659 : checks qui restent rouges tant que Paul n'a pas approuvé (approbation exigée par
 # policy-check, chemin réservé de pr-scope-check). Seuls, ils ne justifient aucune reprise.
 readonly OWNER_GATE_CHECKS='["policy-check", "pr-scope-check"]'
 readonly VERIFY_REMAINDER='Reste : preuve RUNTIME'
@@ -1384,7 +1384,7 @@ draft_changes_requested() {
 # PLT-659 : verdict des checks rouges d'une tête de PR d'un autre dépôt, dans gate_result :
 #   real        un check rouge n'est pas une porte d'approbation de Paul, ou aucun check-run rouge
 #               (statut de commit) : échec imputable à la PR ;
-#   owner-gate  seuls des checks de OWNER_GATE_CHECKS sont rouges (label humain-approuve absent,
+#   owner-gate  seuls des checks de OWNER_GATE_CHECKS sont rouges (approbation de Paul absente,
 #               chemin réservé) : la PR attend Paul ;
 #   unread      lecture impossible (dépôt privé sans jeton de lecture, réponse partielle).
 # Lu sur GitHub : avec TRIAGE_GITHUB_READ_TOKEN s'il est valide, sinon sans jeton pour un dépôt public.
@@ -2172,6 +2172,7 @@ mark_next_tranches() {
         headers="$work_dir/github-headers"
       else
         # A PR in an unreadable private repository invalidates the whole tranche.
+        warn "tranche $key : PR de $name illisible sans TRIAGE_GITHUB_READ_TOKEN"
         ok=false
         break
       fi

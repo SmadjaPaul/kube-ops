@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# PLT-843: keep the prepared homelab router dormant, narrowly scoped and isolated
+# PLT-843: keep the homelab router wired once, narrowly scoped and isolated
 # from the additive clusterwide 10.0.0.0/8 allowlist.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -7,10 +7,17 @@ command -v yq >/dev/null || { echo "NETBIRD_HOMELAB_ROUTER=BLOCKED missing yq"; 
 command -v jq >/dev/null || { echo "NETBIRD_HOMELAB_ROUTER=BLOCKED missing jq"; exit 2; }
 base="$root/k8s/clusters/homelab/netbird-router"
 
-# This prepared overlay must not be included by an active Argo path before key promotion.
-wired=$(grep -rlF 'k8s/clusters/homelab/netbird-router' "$root/k8s/bootstrap" "$root/k8s/clusters" || true)
-if grep -qv '/k8s/clusters/homelab/netbird-router/' <<<"${wired:-$base/}"; then
-  echo "NETBIRD_HOMELAB_ROUTER=FAIL prepared path is wired into an active Argo source"; exit 1
+# Exactly one Argo source owns the overlay: the homelab infrastructure ApplicationSet.
+appset="$root/k8s/bootstrap/argocd-root/infrastructure-applicationset.yaml"
+wired=$(grep -rlF 'k8s/clusters/homelab/netbird-router' "$root/k8s/bootstrap" "$root/k8s/clusters" | grep -vF "$base/" || true)
+if [[ "$wired" != "$appset" ]] \
+  || ! yq -e '.spec.generators[].git.directories[] | select(.path == "k8s/clusters/homelab/netbird-router" and .exclude != true)' "$appset" >/dev/null; then
+  echo "NETBIRD_HOMELAB_ROUTER=FAIL router path is not owned by the homelab infrastructure ApplicationSet alone"; exit 1
+fi
+# The namespace has no clusterwide policy: the local one must be synced before the Pod.
+if ! yq -e '.metadata.annotations."argocd.argoproj.io/sync-wave" == "1"' "$base/deployment.yaml" >/dev/null \
+  || yq -e '.metadata.annotations."argocd.argoproj.io/sync-wave"' "$base/ciliumnetworkpolicy.yaml" >/dev/null 2>&1; then
+  echo "NETBIRD_HOMELAB_ROUTER=FAIL router Pod would not wait for its CiliumNetworkPolicy"; exit 1
 fi
 
 # The node IP is never a CIDR destination: Cilium would silently drop it.

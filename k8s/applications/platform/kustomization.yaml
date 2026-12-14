@@ -15,6 +15,8 @@ resources:
   - optio
   # PLT-821: Orilue, plateforme analytique SQL-first.
   - orilue
+  # PLT-835: Freelance, journal d'intention de la procedure de brouillon (PRD-186).
+  - freelance
   - matrix
   - fleet
   - rustical-pilot

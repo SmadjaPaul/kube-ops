@@ -6,6 +6,10 @@ kind: Deployment
 metadata:
   name: netbird-router
   namespace: netbird
+  # The namespace is excluded from the shared clusterwide policy: sync the
+  # CiliumNetworkPolicy (wave 0) before any router Pod exists.
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
 spec:
   replicas: 1
   strategy: {type: Recreate}

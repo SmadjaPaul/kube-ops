@@ -3212,7 +3212,7 @@ for variant in 'passing true "Fait.\n**Merge réservé à Paul** : racine OpenTo
 done
 
 # PLT-659 : PR réservée, check rouge, checks lus avec le jeton de lecture. Seule une porte
-# d'approbation de Paul (policy-check : label humain-approuve absent) en échec : aucune reprise,
+# d'approbation de Paul (policy-check : approbation de Paul absente) en échec : aucune reprise,
 # le ticket est prévenu. Un autre check rouge (semgrep) : la reprise corrige la PR.
 for variant in '[run(1; "policy-check"; "failure"), run(2; "tests"; "success")]|0|1|owner' \
   '[run(1; "policy-check"; "failure"), run(2; "semgrep"; "failure")]|1|0|real' \
@@ -4418,6 +4418,8 @@ expect_posts "$dir" "/api/tasks" 0 tranche-private-attachment-no-token
 if grep -Fq "/repos/smadjapaul/private-repo/pulls/441" "$dir/calls.log"; then
   fail "reason=private_attachment_requested_without_token"
 fi
+grep -Fq "PR de private-repo illisible sans TRIAGE_GITHUB_READ_TOKEN" "$dir/err" ||
+  fail "reason=private_tranche_refused_without_reason"
 cases=$((cases + 1))
 
 # Un dépôt public est lisible sans jeton, mais une réponse HTTP en échec ferme
