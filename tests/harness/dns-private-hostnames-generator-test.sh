@@ -37,6 +37,8 @@ JSON
 
 run() { python3 -I "$tool" "$@" --root "$work/repo"; }
 
+# The "current" list is the synthetic fixture above, not the deployed Corefile: DRIFT
+# is expected here. tv.smadja.dev is derived because it is no longer an exception.
 # not-the-gateway.smadja.dev stays out: without a namespace, its parentRef means
 # demo/internal (Gateway API default), not gateway/internal.
 expected='DNS_PRIVATE_HOSTNAMES_CHECK=DRIFT derived=4 current=2

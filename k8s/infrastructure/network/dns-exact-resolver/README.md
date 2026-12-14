@@ -8,6 +8,8 @@ namespace, with one fixed address from `internal-gateway-pool`.
 
 `tv.smadja.dev` stays public for Internet clients; hybrid access and its
 validation matrix: [docs/operations/polyfin-acces-hybride.md](../../../../docs/operations/polyfin-acces-hybride.md).
+Only LAN and NetBird clients reach this resolver (through the UniFi or NetBird
+delegation). Internet clients never query it: they keep the public Cloudflare answers.
 
 For each listed name (no wildcard, no apex):
 
