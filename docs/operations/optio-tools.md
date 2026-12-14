@@ -113,6 +113,19 @@ Code de retour : **1** si un outil requis manque — `jq`, `yq`, `kustomize`, `s
 module Python `yaml` — (la ligne `PREFLIGHT=FAIL` nomme les coupables), **0** sinon, **2** si le contrat
 d'outils du dépôt est illisible.
 
+## La porte locale dans le pod (PLT-869)
+
+`just check` (`npm run check:local`) est **borné** : il tourne dans le pod sans dépasser ses
+ressources ni le temps de la tâche.
+
+- **Concurrence** : la borne du pod — quota CPU du cgroup, parallèles disponibles et place mémoire
+  libre du pod (512 Mio par contrôle) — et non le nombre de cœurs de l'hôte. `CHECK_JOBS` l'impose.
+- **Temps** : temps maximum par contrôle (`CHECK_TIMEOUT_SECONDS`, 1800 s) et budget global
+  (`CHECK_DEADLINE_SECONDS`, 3600 s) ; un contrôle arrêté est tué avec son groupe de processus, un
+  signal (fin de tâche du pod) arrête la porte et efface les journaux.
+- **Compte rendu** : chaque contrôle planifié est rendu avec son état (`OK`, `FAIL`, `TIMEOUT`,
+  `KILLED`, `ERROR`, `NOT_RUN`, `NOT_ACCOUNTED`) et sa durée ; la porte est rouge sinon.
+
 ## Notes d'exploitation
 
 - `$HOME/.local/bin` doit être en tête du PATH : c'est le cas dans l'image agent et dans les execs de

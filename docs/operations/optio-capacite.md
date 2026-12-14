@@ -49,6 +49,20 @@ quota mémoire du namespace → le pod est refusé. À un agent par pod : 0.75 C
 restants sont signalés ABSENT et le pod démarre quand même. Cette empreinte reste marginale devant les 10 Gi
 du PVC home : elle ne change pas le nombre de pods d'agents que le quota autorise.
 
+## Ce que consomme la porte locale
+
+`just check` est borné par le pod qui l'exécute (PLT-869) : la concurrence suit le quota CPU du
+cgroup et la place mémoire libre du pod (512 Mio par contrôle en parallèle), chaque contrôle a un
+temps maximum (1800 s) et la porte un budget global (3600 s) ; les journaux des contrôles sont
+supprimés à la fin. Un pod peut donc lancer la porte entière sans dépasser sa limite mémoire
+(2 à 8 Gi, partagée avec les autres agents du pod) ni le temps de la tâche ; les contrôles non
+démarrés, arrêtés ou tués sont comptés dans le résumé, pas perdus.
+
+Deux contrôles de la liste locale exigent un outil que le pod n'a pas (`rsync` pour
+`tests/harness/scaffold-app-secrets-test.sh`, `sqlite3` pour `tests/harness/aiostreams-sqlite-restore-test.sh`) :
+ils échouent sur cette absence nommée, hors de la liste CI. Les outils du pod restent ceux de
+`mise.toml`.
+
 ## Lever une limite
 
 1. `k8s/applications/platform/optio/quota.yaml` **avant** `OPTIO_MAX_CONCURRENT` : sinon l'API server
