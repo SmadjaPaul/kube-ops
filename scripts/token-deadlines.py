@@ -15,7 +15,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STACK = os.path.join(ROOT, "k8s/infrastructure/monitoring/prometheus-stack")
 ALERT_RE = re.compile(r"\s*([A-Za-z0-9_]+)")
-RULE_RE = re.compile(r"vector\((\d+) - time\(\)\)\s*<=\s*(\d+) \* 86400")
+RULE_RE = re.compile(r"expr: \|-\n +vector\((\d+) - time\(\)\) <= (\d+) \* 86400 *\n +labels:")
 EXIT = {"OK": 0, "FAIL": 1, "ERROR": 2}
 
 

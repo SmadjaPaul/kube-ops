@@ -61,6 +61,7 @@ class ReleveTest(unittest.TestCase):
             ("echeance presente et rappel arme", jeton, [armee], "REMINDER_SET", 0),
             ("echeance presente, regle absente", jeton, [], "REMINDER_MISSING", 1),
             ("rappel derive", jeton, [derivee], "REMINDER_DRIFT", 1),
+            ("expression etendue", jeton, [("rules.yaml", armee[1].replace("86400\n", "86400 or vector(1)\n"))], "REMINDER_MISSING", 1),
             ("echeance absente", [entry("ma-admin-token", None)], [], "NO_DEADLINE", 0),
         ]
         for name, entries, rules, status, code in cases:
@@ -149,9 +150,10 @@ class AdminTokenTest(unittest.TestCase):
             self.assertIn("MA_ADMIN_TOKEN=ERROR", proc.stdout)
 
     def test_destination_refusee(self):
-        proc = self.run_check("https://music.exemple.invalide")
-        self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
-        self.assertIn("MA_ADMIN_TOKEN=ERROR", proc.stdout)
+        for url in ("https://music.exemple.invalide", "http://127.0.0.1:@exemple.invalide/"):
+            proc = self.run_check(url)
+            self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+            self.assertIn("reason=destination_refusee", proc.stdout)
 
 
 if __name__ == "__main__":

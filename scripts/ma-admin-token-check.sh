@@ -8,14 +8,12 @@ set -euo pipefail
 
 url="${1:-https://music.smadja.dev}"
 token="${APP_MA_RECONCILE_TOKEN:-}"
-case "$url" in
-  https://music.smadja.dev) ;;
-  http://127.0.0.1:*|http://localhost:*|http://\[::1\]:*) ;;  # mode hors ligne : doublure
-  *) echo "MA_ADMIN_TOKEN=ERROR reason=destination_refusee commands=0"; exit 2 ;;
-esac
+allowed='^(https://music\.smadja\.dev|http://(127\.0\.0\.1|localhost|\[::1\]):[0-9]+)$'  # boucle locale : doublure
+[[ "$url" =~ $allowed ]] || { echo "MA_ADMIN_TOKEN=ERROR reason=destination_refusee commands=0"; exit 2; }
 if [[ -z "$token" ]]; then
   echo "MA_ADMIN_TOKEN=ERROR reason=jeton_absent commands=0"; exit 2
 fi
+# Pas d'argv : `printf` est un builtin et curl lit l'en-tete sur stdin (`-H @-`), teste par token-deadlines-test.sh.
 code="$(printf 'Authorization: Bearer %s\n' "$token" | curl -sS -o /dev/null -w '%{http_code}' \
   -X POST -H 'Content-Type: application/json' -H @- \
   --data '{"command":"config/providers","args":{}}' "$url/api")" || {
