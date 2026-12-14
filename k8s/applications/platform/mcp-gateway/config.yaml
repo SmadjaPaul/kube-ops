@@ -365,7 +365,7 @@ binds:
               mcpAuthorization:
                 rules:
                   - allow: >-
-                      mcp.tool.target == "linear" && mcp.tool.name in ["list_issues", "get_issue", "list_projects", "get_project"]
+                      mcp.tool.target == "linear" && mcp.tool.name in ["list_issues", "get_issue", "list_projects", "get_project", "list_comments", "list_milestones", "get_milestone"]
                   - allow: >-
                       mcp.tool.target == "linearwrite" && mcp.tool.name in ["save_issue", "save_comment"]
                   - allow: >-
@@ -417,6 +417,14 @@ binds:
                       !(has(mcp.params.arguments) && has(mcp.params.arguments.limit) &&
                         int(mcp.params.arguments.limit) >= 1 && int(mcp.params.arguments.limit) <= 10)
                     reject: list_applications needs a limit between 1 and 10
+                  # PLT-746: evidence and blocker reasons live in comments; a long thread is large.
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      mcp.params.name.endsWith("list_comments") &&
+                      !(has(mcp.params.arguments) && has(mcp.params.arguments.limit) &&
+                        int(mcp.params.arguments.limit) >= 1 && int(mcp.params.arguments.limit) <= 10)
+                    reject: list_comments needs a limit between 1 and 10
               localRateLimit: *limits
               requestHeaderModifier: *headers
               timeout: *timeouts

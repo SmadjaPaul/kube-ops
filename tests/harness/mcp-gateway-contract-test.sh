@@ -182,7 +182,8 @@ for route in routes:
             errors.append(f"{name}: seule la forme allow cible && liste d'outils est admise")
             continue
         allowed.setdefault(match[1], set()).update(re.findall(r'"([A-Za-z0-9_]+)"', match[2]))
-    expected_tools = ({"linear": {"list_issues", "get_issue", "list_projects", "get_project"},
+    expected_tools = ({"linear": {"list_issues", "get_issue", "list_projects", "get_project",
+                                  "list_comments", "list_milestones", "get_milestone"},
                        "linearwrite": {"save_issue", "save_comment"},
                        "argo": {"list_applications", "get_application"},
                        "github": {"get_file_contents", "list_branches", "list_commits", "list_pull_requests", "pull_request_read", "list_issues", "issue_read", "search_repositories"},
@@ -196,6 +197,7 @@ for route in routes:
         "mcp.params.name.endsWith(\"save_issue\") && has(mcp.params.arguments) && (has(mcp.params.arguments.id) || has(mcp.params.arguments.assignee) || has(mcp.params.arguments.delegate) || has(mcp.params.arguments.state) || has(mcp.params.arguments.labels) || has(mcp.params.arguments.project) || has(mcp.params.arguments.parentId) || has(mcp.params.arguments.cycle))",
         "mcp.params.name.endsWith(\"save_comment\") && !(has(mcp.params.arguments) && has(mcp.params.arguments.issueId) && has(mcp.params.arguments.body) && mcp.params.arguments.all(k, k in [\"issueId\", \"body\"]) && size(mcp.params.arguments.body) > 0 && size(mcp.params.arguments.body) <= 4000)",
         "mcp.params.name.endsWith(\"list_applications\") && !(has(mcp.params.arguments) && has(mcp.params.arguments.limit) && int(mcp.params.arguments.limit) >= 1 && int(mcp.params.arguments.limit) <= 10)",
+        "mcp.params.name.endsWith(\"list_comments\") && !(has(mcp.params.arguments) && has(mcp.params.arguments.limit) && int(mcp.params.arguments.limit) >= 1 && int(mcp.params.arguments.limit) <= 10)",
     ]
     expected_guards = engineering_guards if name == "engineering" else GUARDRAILS
     if [" ".join(g.get("condition", "").split()) for g in processors] != expected_guards \
@@ -235,7 +237,7 @@ for route in routes:
         def list_rejects(args):
             return not ("limit" in args and 1 <= int(args["limit"]) <= 10)
         if list_rejects({"limit": 10}) or not all(list_rejects(x) for x in [{}, {"limit": 0}, {"limit": 100}]):
-            errors.append("engineering: list_applications doit exiger une limite de 1 a 10")
+            errors.append("engineering: list_applications et list_comments doivent exiger une limite de 1 a 10")
     targets = [t for be in route["backends"] for t in be["mcp"]["targets"]]
     if name == "engineering":
         expected_targets = {"linear": ("https://mcp.linear.app/mcp/readonly", "/secrets/engineering-linear/api-key"),
