@@ -124,7 +124,7 @@ registry_problems() {
     name="${id%%::*}"; cle="${id##*::}"; [[ "$id" == *"::"* ]] || cle=""
     [[ " ${EXCLUDED_IDENTIFIERS[*]} " == *" $name "* ]] && continue
     grep -qF -- "$name" <<<"$rows" || add "identifiant absent du registre : $name"
-    [[ -z "$cle" ]] || { grep -F -- "$name" <<<"$rows" | grep -qF -- "$cle" || add "cle de secret absente du registre : $name/$cle"; }
+    [[ -z "$cle" ]] || { grep -qF -- "$cle" <(grep -F -- "$name" <<<"$rows") || add "cle de secret absente du registre : $name/$cle"; }
   done
 
   # 5. Exactitude : le cablage cite par le registre existe dans les manifestes.
@@ -146,9 +146,9 @@ registry_problems() {
   if [[ -z "$epoch" ]]; then
     add "la regle d'alerte ne porte pas d'echeance chiffree"
   else
-    rule_date="$(date -u -d "@$epoch" +%F 2>/dev/null || echo '')"
+    rule_date="$(date -u -d "@$epoch" +%F 2>/dev/null || date -u -r "$epoch" +%F 2>/dev/null || echo '')"
     registry_date="$(awk -F'|' '$2 ~ /reconciler/ { c = $5; gsub(/^[ \t]+|[ \t]+$/, "", c); print c }' "$registry")"
-    [[ -n "$rule_date" && "$registry_date" != "$rule_date" ]] &&
+    [[ "$registry_date" != "$rule_date" ]] &&
       add "echeance declaree du jeton reconciler ($registry_date) differte de la regle d'alerte ($rule_date)"
     [[ -n "$rule_date" ]] && ! grep -qF "expires on $rule_date" "$rule" &&
       add "la description de la regle d'alerte ne porte pas la date $rule_date"
@@ -284,7 +284,7 @@ grep -qF -- "identifiant absent du registre : fake-mounted-secret" <<<"$out" ||
 
 # Une seconde table ne change pas les entrees du registre.
 { cat "$registry"; printf '\n| Autre | Table |\n| --- | --- |\n| x | y |\n'; } >"$tmp/deux.md"
-[[ "$(table_rows "$tmp/deux.md" | wc -l)" == "9" ]] || fail "self-test : une seconde table change les entrees du registre"
+[[ "$(table_rows "$tmp/deux.md" | wc -l)" -eq 9 ]] || fail "self-test : une seconde table change les entrees du registre"
 
 # --- fixtures de valeur : la heuristique du registre, pas gitleaks (le filet).
 refuses=("a3f9c2b1d4e5f60718293a4b5c6d7e8f" "x7f3k9m2p/q4w8z1n5v6c0b3h7" "aBcD-1234-eFgH-5678-XyZa" "abcd1234efgh5678ijkl" "3f8a1b2c-4d5e-6f70-8192-a3b4c5d6e7f" "Passw0rd" "changeme" "password123" "motdepasse2024" "soleilsoleil" "soleil8f3k9m2p" "azertyuiop")
