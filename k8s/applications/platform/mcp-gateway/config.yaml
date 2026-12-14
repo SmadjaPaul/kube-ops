@@ -389,12 +389,13 @@ binds:
                         mcp.params.arguments.team in ["Platform", "Products", "PLT", "PRD"] &&
                         has(mcp.params.arguments.title) &&
                         has(mcp.params.arguments.description) &&
-                        mcp.params.arguments.all(k, k in ["team", "title", "description", "priority"])) ||
+                        mcp.params.arguments.all(k, k in ["team", "title", "description", "priority"]) &&
+                        (!has(mcp.params.arguments.priority) || int(mcp.params.arguments.priority) in [2, 3, 4])) ||
                         (has(mcp.params.arguments.id) && has(mcp.params.arguments.priority) &&
                         mcp.params.arguments.all(k, k in ["id", "priority"]) &&
                         mcp.params.arguments.id.matches(r"^(PLT|PRD)-[0-9]+$") &&
                         int(mcp.params.arguments.priority) in [2, 3, 4])))
-                    reject: create in Platform or Products, or set priority 2, 3 or 4 by ticket id
+                    reject: create in Platform or Products, or set a ticket priority by id; priority is 2, 3 or 4
                   # Explicit deny of the fields the existing triage and dispatcher own, in addition
                   # to the closed list of accepted keys above.
                   - kind: expression
@@ -416,14 +417,14 @@ binds:
                         size(mcp.params.arguments.body) > 0 && size(mcp.params.arguments.body) <= 4000)
                     reject: append a bounded issue comment only; no edit, project or other parent
                   # PLT-746: the triage and the dispatcher trust these markers in comments; an agent
-                  # that reads untrusted text must not be able to write them. Backslash and numeric
-                  # entity are refused too: Markdown may drop them and rebuild a marker.
+                  # that reads untrusted text must not be able to write them. Backslash, &, < and [ are
+                  # refused too: escapes, entities, HTML and links could rebuild a marker on render.
                   - kind: expression
                     methods: {"tools/call": request}
                     condition: >-
                       mcp.params.name.endsWith("save_comment") && has(mcp.params.arguments) &&
                       has(mcp.params.arguments.body) &&
-                      mcp.params.arguments.body.matches(r"(?i)(optio-|reste\s*:\s*preuve|\\|&#)")
+                      mcp.params.arguments.body.matches(r"(?i)(optio-|reste\s*:\s*preuve|[\\&<\[])")
                     reject: factory markers belong to triage and the dispatcher
                   # PLT-607: an unbounded list is about 260 KB and cost 0.86 M input tokens in one turn.
                   - kind: expression

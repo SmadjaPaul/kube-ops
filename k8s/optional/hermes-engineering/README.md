@@ -31,7 +31,7 @@ Le triage sélectionne les tickets Backlog/Todo sans assigné, sans claim local 
 ## Écarts au 14/12 (PLT-746)
 
 - `save_comment` : PASS (appel réel depuis Hermes, PLT-866), après le droit « Write » donné à la clé d'écriture. Ce droit est plus large que les outils : la passerelle est la seule borne.
-- Ajoutés à la route, NOT_TESTED avant sync de `mcp-gateway` : `list_comments` (limit 1 à 10), `list_milestones`, `get_milestone` (22 outils) ; `save_issue` avec `id` et `priority` 2 à 4 seuls ; refus des marqueurs de la factory dans `save_comment`.
+- Ajoutés à la route, NOT_TESTED avant sync de `mcp-gateway` : `list_comments` (limit 1 à 10), `list_milestones`, `get_milestone` (22 outils) ; `save_issue` avec `id` et `priority` seuls ; priorité limitée à 2, 3 ou 4, à la création aussi ; refus des marqueurs de la factory dans `save_comment`.
 - La passerelle ne lit pas le ticket visé : « jamais un ticket Urgent, pris ou bloqué » est une consigne, pas un contrôle.
 
 ## Consigne opérationnelle du profil Engineering

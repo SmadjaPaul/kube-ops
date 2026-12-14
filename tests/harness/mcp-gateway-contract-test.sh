@@ -193,10 +193,10 @@ for route in routes:
         errors.append(f"{name}: liste d'outils differente de la liste revue")
     processors = (pol.get("mcpGuardrails") or {}).get("processors") or []
     engineering_guards = [
-        "mcp.params.name.endsWith(\"save_issue\") && !(has(mcp.params.arguments) && ((has(mcp.params.arguments.team) && mcp.params.arguments.team in [\"Platform\", \"Products\", \"PLT\", \"PRD\"] && has(mcp.params.arguments.title) && has(mcp.params.arguments.description) && mcp.params.arguments.all(k, k in [\"team\", \"title\", \"description\", \"priority\"])) || (has(mcp.params.arguments.id) && has(mcp.params.arguments.priority) && mcp.params.arguments.all(k, k in [\"id\", \"priority\"]) && mcp.params.arguments.id.matches(r\"^(PLT|PRD)-[0-9]+$\") && int(mcp.params.arguments.priority) in [2, 3, 4])))",
+        "mcp.params.name.endsWith(\"save_issue\") && !(has(mcp.params.arguments) && ((has(mcp.params.arguments.team) && mcp.params.arguments.team in [\"Platform\", \"Products\", \"PLT\", \"PRD\"] && has(mcp.params.arguments.title) && has(mcp.params.arguments.description) && mcp.params.arguments.all(k, k in [\"team\", \"title\", \"description\", \"priority\"]) && (!has(mcp.params.arguments.priority) || int(mcp.params.arguments.priority) in [2, 3, 4])) || (has(mcp.params.arguments.id) && has(mcp.params.arguments.priority) && mcp.params.arguments.all(k, k in [\"id\", \"priority\"]) && mcp.params.arguments.id.matches(r\"^(PLT|PRD)-[0-9]+$\") && int(mcp.params.arguments.priority) in [2, 3, 4])))",
         "mcp.params.name.endsWith(\"save_issue\") && has(mcp.params.arguments) && (has(mcp.params.arguments.assignee) || has(mcp.params.arguments.delegate) || has(mcp.params.arguments.state) || has(mcp.params.arguments.labels) || has(mcp.params.arguments.project) || has(mcp.params.arguments.parentId) || has(mcp.params.arguments.cycle))",
         "mcp.params.name.endsWith(\"save_comment\") && !(has(mcp.params.arguments) && has(mcp.params.arguments.issueId) && has(mcp.params.arguments.body) && mcp.params.arguments.all(k, k in [\"issueId\", \"body\"]) && size(mcp.params.arguments.body) > 0 && size(mcp.params.arguments.body) <= 4000)",
-        "mcp.params.name.endsWith(\"save_comment\") && has(mcp.params.arguments) && has(mcp.params.arguments.body) && mcp.params.arguments.body.matches(r\"(?i)(optio-|reste\\s*:\\s*preuve|\\\\|&#)\")",
+        "mcp.params.name.endsWith(\"save_comment\") && has(mcp.params.arguments) && has(mcp.params.arguments.body) && mcp.params.arguments.body.matches(r\"(?i)(optio-|reste\\s*:\\s*preuve|[\\\\&<\\[])\")",
         "mcp.params.name.endsWith(\"list_applications\") && !(has(mcp.params.arguments) && has(mcp.params.arguments.limit) && int(mcp.params.arguments.limit) >= 1 && int(mcp.params.arguments.limit) <= 10)",
         "mcp.params.name.endsWith(\"list_comments\") && !(has(mcp.params.arguments) && has(mcp.params.arguments.limit) && int(mcp.params.arguments.limit) >= 1 && int(mcp.params.arguments.limit) <= 10)",
     ]
@@ -211,7 +211,8 @@ for route in routes:
         def guard_rejects(args):
             create = ("team" in args and args["team"] in ["Platform", "Products", "PLT", "PRD"]
                       and "title" in args and "description" in args
-                      and all(k in ["team", "title", "description", "priority"] for k in args))
+                      and all(k in ["team", "title", "description", "priority"] for k in args)
+                      and ("priority" not in args or args["priority"] in [2, 3, 4]))
             update = (set(args) == {"id", "priority"} and isinstance(args["id"], str)
                       and re.search(r"^(PLT|PRD)-[0-9]+$", args["id"]) is not None
                       and args["priority"] in [2, 3, 4])
@@ -221,6 +222,7 @@ for route in routes:
                     {"team": "PRD", "title": "t", "description": "d", "priority": 3},
                     {"id": "PLT-1", "priority": 2}, {"id": "PRD-20", "priority": 4}]
         rejected = [{"id": "PLT-1", "priority": 1}, {"id": "PLT-1", "priority": 0}, {"id": "PLT-1"},
+                    {"team": "Platform", "title": "t", "description": "d", "priority": 1},
                     {"id": "OPS-1", "priority": 2}, {"id": "PLT-1", "priority": 2, "description": "d"},
                     {"id": "PLT-1", "priority": 2, "state": "Done"}, {"id": "PLT-1", "priority": 2, "labels": []},
                     {"team": "Platform", "title": "t", "description": "d", "assignee": "me"},
@@ -250,7 +252,9 @@ for route in routes:
             return marker is not None and re.search(marker, body) is not None
         if marker_rejects("Fait manquant : Depot: kube-ops") or not all(marker_rejects(x) for x in
                 ["optio-dispatch, blocage x", "voir OPTIO-triage [", "Reste : preuve RUNTIME", "reste: preuve",
-                 "optio\\-triage [", "Reste \\: preuve", "optio&#45;triage ["]):
+                 "optio\\-triage [", "Reste \\: preuve", "optio&#45;triage [",
+                 "Reste &colon; preuve RUNTIME", "Reste :&Tab;preuve", "Reste : [](x)preuve RUNTIME",
+                 "Reste : pre<!---->uve RUNTIME", "optio[](x)-dispatch", "opt<!-- -->io-dispatch"]):
             errors.append("engineering: un commentaire ne doit pas porter un marqueur de la factory")
 
         def list_rejects(args):
