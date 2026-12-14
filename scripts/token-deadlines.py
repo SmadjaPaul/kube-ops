@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-"""PRD-205 : releve des echeances et des rappels des jetons Home Assistant / Music Assistant.
+"""PRD-205 : releve des echeances et des rappels des jetons HA / MA.
 
-Le registre `token-deadlines.json` (source de verite) declare, par instance, l'echeance du
-jeton et le delai du rappel ; les regles Prometheus du meme root arment le rappel. Statuts,
+Registre `token-deadlines.json` (source de verite) et regles Prometheus du meme root ; statuts,
 codes de sortie et format des lignes : cf. docs/runbooks/music-assistant-reconcile.md.
 """
 

@@ -14,7 +14,9 @@ spec:
       rules:
         # PRD-205 : jeton MA d'un an garde par l'entree `music_assistant` de HA (2026-11-24).
         - alert: MaHomeAssistantTokenExpiring
-          # 1827014400 = 2027-11-24T00:00:00Z ; 30 jours : alerte armee le 2027-10-25.
+          # 1827014400 = 2027-11-24T00:00:00Z, en secondes Unix (l'unite de `time()`) ; 30 jours
+          # avant, l'alerte s'arme le 2027-10-25 : avant cette date, `vector(epoch - now)`
+          # depasse 30 * 86400, la regle ne rend rien et l'alerte ne se declenche pas.
           expr: |-
             vector(1827014400 - time()) <= 30 * 86400
           labels:

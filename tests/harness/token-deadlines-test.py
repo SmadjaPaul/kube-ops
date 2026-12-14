@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""PRD-205 : releve des echeances et des rappels des jetons Home Assistant / Music Assistant.
+"""PRD-205 : releve des echeances et des rappels des jetons HA / MA.
 
 Hors ligne : registre et regles en fixtures (mkdtemp), faux serveur Music Assistant local
-(doublure) pour la qualification du jeton administrateur. Aucun cluster, aucun jeton reel,
-aucune rotation declenchee.
+(doublure) ; aucun cluster, aucun jeton reel, aucune rotation declenchee.
 """
 
 import json
@@ -30,8 +29,7 @@ def rule_yaml(alert, epoch, days=30):
     """Regle de rappel au meme dialecte que la regle PRD-137."""
     return (f"apiVersion: monitoring.coreos.com/v1\nkind: PrometheusRule\nmetadata:\n"
             f"  name: fixtures\nspec:\n  groups:\n    - name: fixtures\n      rules:\n"
-            f"        - alert: {alert}\n          expr: |-\n"
-            f"            vector({epoch} - time()) <= {days} * 86400\n"
+            f"        - alert: {alert}\n          expr: |-\n            vector({epoch} - time()) <= {days} * 86400\n"
             f"          labels:\n            severity: warning\n")
 
 
