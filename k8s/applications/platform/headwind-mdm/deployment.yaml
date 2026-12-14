@@ -60,9 +60,12 @@ spec:
             - secretRef: { name: headwind-mdm-db }
           ports:
             - { name: http, containerPort: 8080 }
+          # Pret seulement si le serveur refuse admin/admin : le serveur amont ne fait que
+          # journaliser un echec du script initial (images/headwind-mdm/ready.sh).
           startupProbe:
-            httpGet: { path: /rest/public/name, port: http }
-            periodSeconds: 5
+            exec: { command: [/opt/hmdm/ready.sh] }
+            periodSeconds: 10
+            timeoutSeconds: 40
             failureThreshold: 60
           readinessProbe:
             httpGet: { path: /rest/public/name, port: http }
