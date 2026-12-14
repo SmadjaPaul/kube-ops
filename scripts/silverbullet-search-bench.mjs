@@ -29,6 +29,28 @@ function expectedPages(lang, count) {
   return new Set(Array.from({ length: count }, (_, n) => `bench/${lang}-${String(n).padStart(4, '0')}.md`));
 }
 
+// [lang, query, mode, expected pages]: measured on each corpus and replayed on the restored copy.
+const QUERIES = [
+  ['fr', 'nébuleuse orange', 'words', 20], ['fr', 'nébuleuse orange', 'phrase', 10],
+  ['en', 'copper meadow', 'words', 20], ['en', 'copper meadow', 'phrase', 10],
+];
+async function search(base, cookie, [lang, query, mode]) {
+  const response = await request(`${base}/.search/query`, {
+    method: 'POST', headers: { cookie, 'content-type': 'application/json', 'x-await-index': '1' },
+    body: JSON.stringify({ query, mode, scope: 'pages', limit: 50 }),
+  });
+  if (!response.ok) fail(`native search failed: HTTP ${response.status} ${lang} ${mode}`);
+  return response.json();
+}
+function checkResult(result, [lang, , mode, expectedCount]) {
+  const score = relevance(result.items ?? [], expectedPages(lang, expectedCount));
+  if (result.total !== expectedCount || score.hits !== expectedCount || score.relevant !== expectedCount ||
+      score.precision !== 1 || score.recall !== 1) {
+    fail(`unexpected total/relevance for ${lang} ${mode}: expected=${expectedCount}, total=${result.total}, score=${JSON.stringify(score)}`);
+  }
+  return score;
+}
+
 async function corpusHash(base, cookie, size) {
   const hash = createHash('sha256');
   const concurrency = 20;
@@ -129,29 +151,17 @@ async function main() {
       }
       const seedSeconds = Number(((performance.now() - seedStart) / 1000).toFixed(2));
       const measurements = [];
-      for (const [lang, query, mode, expectedCount] of [
-        ['fr', 'nébuleuse orange', 'words', 20], ['fr', 'nébuleuse orange', 'phrase', 10],
-        ['en', 'copper meadow', 'words', 20], ['en', 'copper meadow', 'phrase', 10],
-      ]) {
+      for (const spec of QUERIES) {
+        const [lang, , mode] = spec;
         const samples = [];
         let last;
         for (let n = 0; n < 16; n++) {
           const started = performance.now();
-          const response = await request(`${base}/.search/query`, {
-            method: 'POST', headers: { cookie, 'content-type': 'application/json', 'x-await-index': '1' },
-            body: JSON.stringify({ query, mode, scope: 'pages', limit: 50 }),
-          });
-          if (!response.ok) fail(`native search failed: HTTP ${response.status}`);
-          last = await response.json();
+          last = await search(base, cookie, spec);
           samples.push(performance.now() - started);
         }
         const sorted = samples.slice(1).sort((a, b) => a - b); // discard one warm-up
-        const expected = expectedPages(lang, mode === 'phrase' ? 10 : expectedCount);
-        const score = relevance(last.items ?? [], expected);
-        if (last.total !== expectedCount || score.hits !== expectedCount || score.relevant !== expectedCount ||
-            score.precision !== 1 || score.recall !== 1) {
-          fail(`unexpected total/relevance for ${lang} ${mode}: expected=${expectedCount}, total=${last.total}, score=${JSON.stringify(score)}`);
-        }
+        const score = checkResult(last, spec);
         measurements.push({ lang, mode, total: last.total, ...score,
           p50_ms: Math.round(sorted[Math.floor((sorted.length - 1) * 0.50)]),
           p95_ms: Math.round(sorted[Math.ceil(sorted.length * 0.95) - 1]) });
@@ -195,20 +205,10 @@ async function main() {
     const restoredCookie = cookieFrom(restoredLogin);
     const copiedServerHash = await corpusHash(restoredBase, restoredCookie, 1000);
     if (copiedServerHash !== originalServerHash) fail(`copied server hash differs: original=${originalServerHash} restored=${copiedServerHash}`);
-    const restoredSearchResponse = await request(`${restoredBase}/.search/query`, {
-      method: 'POST', headers: { cookie: restoredCookie, 'content-type': 'application/json', 'x-await-index': '1' },
-      body: JSON.stringify({ query: 'nébuleuse orange', mode: 'phrase', scope: 'pages', limit: 50 }),
-    });
-    if (!restoredSearchResponse.ok) fail(`restored native search failed: HTTP ${restoredSearchResponse.status}`);
-    const restoredSearch = await restoredSearchResponse.json();
-    const restoredScore = relevance(restoredSearch.items ?? [], expectedPages('fr', 10));
-    if (restoredSearch.total !== 10 || restoredScore.hits !== 10 || restoredScore.relevant !== 10 ||
-        restoredScore.precision !== 1 || restoredScore.recall !== 1) {
-      fail(`restored search returned unexpected total/relevance: total=${restoredSearch.total}, score=${JSON.stringify(restoredScore)}`);
-    }
+    for (const spec of QUERIES) checkResult(await search(restoredBase, restoredCookie, spec), spec);
     await stopServer(server); // PASS requires a clean stop of the restored server too
     server = undefined;
-    process.stdout.write(JSON.stringify({ restore: 'PASS', fixture_pages: 1000,
+    process.stdout.write(JSON.stringify({ restore: 'PASS', fixture_pages: 1000, restored_queries: QUERIES.length,
       persisted_file_sha256: copiedPersistedHash, served_content_sha256: copiedServerHash }) + '\n');
   } finally {
     if (server && server.exitCode === null) {
