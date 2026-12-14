@@ -382,7 +382,7 @@ test "$engines" = '[{"tool": "opentofu", "version": "1.13.1"}, {"tool": "opentof
 echo 'UNSUPPORTED_TOOL_AND_ENGINE=PASS skipped=reported engine=honoured' 
 
 python3 -I - "$root" <<'PY'
-import sys, tomllib
+import re, sys, tomllib
 from pathlib import Path
 
 root = Path(sys.argv[1])
@@ -393,7 +393,12 @@ reader = (root / "images/arc-ci-runner/gh-api.sh").read_text()
 assert 'contents/$file?ref=$commit' in reader
 assert 'status" != 404' in reader
 assert '--changed-tools' in workflow and 'mise lock --platform linux-x64,linux-arm64 "${lock_tools[@]}"' in workflow
-assert 'version: 2026.12.2' in workflow
+# The only mise pin of this workflow is on its jdx/mise-action step, and Renovate
+# moves it there: one step, one `version:`, one exact release (no range, `latest`).
+steps = re.findall(r"(?m)^      - uses: jdx/mise-action@[0-9a-f]{40} # v[0-9.]+\n(?:        if: .*\n)?        with:\n          version: (.*)$", workflow)
+pins = re.findall(r"(?m)^[ \t]*version:[ \t]*(.*)$", workflow)
+assert workflow.count("jdx/mise-action@") == 1 and pins == steps and len(steps) == 1, (pins, steps)
+assert re.fullmatch(r"20\d\d\.\d{1,2}\.\d+", steps[0]), steps
 dockerfile = (root / "images/arc-ci-runner/Dockerfile").read_text()
 e2e_workflow = (root / ".github/workflows/e2e-static.yaml").read_text()
 assert "contents: read" in workflow
