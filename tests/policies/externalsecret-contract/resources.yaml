@@ -391,3 +391,39 @@ spec:
   target:
     creationPolicy: Orphan
     name: x
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: mcp-gateway-engineering-github-token
+  namespace: mcp-gateway
+spec:
+  dataFrom:
+  - sourceRef:
+      generatorRef:
+        apiVersion: generators.external-secrets.io/v1alpha1
+        kind: GithubAccessToken
+        name: engineering-github-read
+  refreshInterval: 20m
+  refreshPolicy: Periodic
+  target:
+    creationPolicy: Owner
+    name: mcp-gateway-engineering-github-token
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: other-github-token
+  namespace: mcp-gateway
+spec:
+  dataFrom:
+  - sourceRef:
+      generatorRef:
+        apiVersion: generators.external-secrets.io/v1alpha1
+        kind: GithubAccessToken
+        name: engineering-github-read
+  refreshInterval: 20m
+  refreshPolicy: Periodic
+  target:
+    creationPolicy: Owner
+    name: other-github-token

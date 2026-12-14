@@ -36,6 +36,12 @@ analyze() { # <racine> : analyse l'arbre (reel ou fixture) et remplit $tmp/viola
   # Le SQL : projections declarees = tables distantes, budget de requetes, ecritures confinees.
   yq eval-all -r 'select(.kind == "ConfigMap") | .data."extract.sql"' "$root/$app/pipeline.yaml" >"$tmp/extract.sql"
   yq eval-all -r 'select(.kind == "ConfigMap") | .data."transform.sql"' "$root/$app/pipeline.yaml" >"$tmp/transform.sql"
+  local expected_miniflux_daily="CREATE OR REPLACE VIEW mart.miniflux_daily AS SELECT date_trunc('day', published_at) AS day, feed_id, count(*) AS entries_90d, max(published_at) AS last_published_at FROM landing.miniflux_entries WHERE published_at >= now() - interval '90 days' AND published_at <= now() GROUP BY 1, 2;"
+  local miniflux_view_count
+  miniflux_view_count=$(grep -Fc 'CREATE OR REPLACE VIEW mart.miniflux_daily' "$tmp/transform.sql" || true)
+  if [ "$miniflux_view_count" -ne 1 ] || ! grep -Fxq "$expected_miniflux_daily" "$tmp/transform.sql"; then
+    violation mart-window-filter
+  fi
   yq eval-all -r '.projections[] | .table + " " + (.columns | join(" "))' "$tmp/contracts.yaml" |
     while read -r table cols; do
       want=$(tr ' ' '\n' <<<"$cols" | grep -v '^$' | sort | tr '\n' ' ')
@@ -113,6 +119,11 @@ expect_refused "write-outside-landing" "$app/pipeline.yaml" 's/INSERT INTO landi
 expect_refused "bad-secret-read" "$app/externalsecret.yaml" 's|key: pg-orilue|key: pg-miniflux|'
 expect_refused "column-grant-mismatch" "$db/orilue-database.yaml" 's/GRANT SELECT (id, /GRANT SELECT (content, id, /'
 expect_refused "no-egress-deny" "$app/networkpolicy.yaml" 's|cidr: 10.0.0.0/8|cidr: 192.0.2.0/24|'
+expect_refused "mart-window-filter" "$app/pipeline.yaml" 's/ WHERE published_at >= now().*90 days//'
+expect_refused "mart-window-filter" "$app/pipeline.yaml" 's/ AND published_at <= now()//'
+expect_refused "mart-window-filter" "$app/pipeline.yaml" 's/GROUP BY 1, 2;/GROUP BY 1, 2 UNION ALL SELECT NULL, NULL, count(*), max(published_at) FROM landing.miniflux_entries WHERE TRUE OR published_at >= now() - interval '\''90 days'\'' AND published_at <= now() GROUP BY 1, 2;/'
+expect_refused "mart-window-filter" "$app/pipeline.yaml" 's/GROUP BY 1, 2;/GROUP BY 1, 2\
+        UNION ALL SELECT NULL, NULL, count(*), max(published_at) FROM landing.miniflux_entries WHERE TRUE OR published_at IS NOT NULL GROUP BY 1, 2;/'
 
 if command -v shellcheck >/dev/null; then
   shellcheck -s bash "$0" || { echo "ORILUE_SQL_FIRST=FAIL reason=shellcheck" >&2; exit 1; }

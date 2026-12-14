@@ -16,7 +16,7 @@
     "destinations": [
       {
         "server": "https://kubernetes.default.svc",
-        "namespace": "hermes-*"
+        "namespace": "hermes-t-*"
       }
     ],
     "clusterResourceWhitelist": [

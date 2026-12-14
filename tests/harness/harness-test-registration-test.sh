@@ -32,6 +32,18 @@ fail() {
   exit 1
 }
 
+# Le corpus sert a rechercher des appels source, pas a indexer les artefacts
+# binaires d'un worktree. Grep en locale C ignore les fichiers avec NUL; exclure
+# explicitement le bytecode Python, qui peut aussi provoquer un echec multibyte
+# dans awk selon la locale du runner.
+is_text_source() {
+  local file="$1"
+  case "$file" in
+    *.pyc|*/__pycache__/*) return 1 ;;
+  esac
+  LC_ALL=C grep -Iq . "$file"
+}
+
 # build_corpus <racine> <sortie> : ecrit le contenu de chaque fichier capable
 # d'appeler un test, precede de son chemin relatif. La table d'exemptions et ce
 # test lui-meme sont exclus : leurs mentions ne valident pas une inscription.
@@ -54,6 +66,7 @@ build_corpus() {
       case "$rel" in
         "$exemptions_rel"|"$guard_rel") continue ;;
       esac
+      if ! is_text_source "$file"; then continue; fi
       {
         printf '%s%s\n' "$marker" "$rel"
         cat "$file" 2>/dev/null || true
@@ -192,6 +205,9 @@ printf '#!/usr/bin/env bash\n# fixture\n' >"$fixture/tests/harness/fixture-orpha
 : >"$fixture/scripts/check-bash-tests.list"
 : >"$fixture/scripts/check-bash-tests.exemptions.tsv"
 printf '{"scripts":{}}\n' >"$fixture/package.json"
+mkdir -p "$fixture/scripts/__pycache__"
+printf 'tests/harness/fixture-orphan-test.sh\000\377\200' >"$fixture/scripts/__pycache__/fixture.cpython-315.pyc"
+printf 'tests/harness/fixture-orphan-test.sh\000binary\n' >"$fixture/scripts/fixture-binary.dat"
 
 # Un test que rien n'appelle est refuse.
 if out="$(check_root "$fixture" "$tmp/fixture-unregistered" 2>&1)"; then

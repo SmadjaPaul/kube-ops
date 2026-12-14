@@ -1053,37 +1053,89 @@ class Triage:
     def candidates(self, rejudge=False):
         """Tickets to judge. rejudge (empty queue, PLT-533): the tickets already judged that may be judged again."""
         pool = []
+        excluded = {key: 0 for key in (
+            "touched", "state", "assignee", "blocker", "exec_local_label", "local_executor_text",
+            "wip_label", "blocking_label", "research_label", "open_child", "linked_task",
+            "already_triaged", "not_previously_triaged", "not_rejudgeable")}
+        linked_task_tickets = {key: 0 for key in ("active", "inactive", "mixed", "unknown")}
         for issue in self.issues:
             names = label_names(issue)
-            if issue["identifier"] in self.touched or issue["state"]["type"] not in ("backlog", "unstarted"):
+            if issue["identifier"] in self.touched:
+                excluded["touched"] += 1
                 continue
-            if issue.get("assignee") or open_blockers(issue):
+            if issue["state"]["type"] not in ("backlog", "unstarted"):
+                excluded["state"] += 1
                 continue
-            if "exec:local" in names or local_executor(issue):  # PLT-659: local lane (PLT-705)
+            if issue.get("assignee"):
+                excluded["assignee"] += 1
                 continue
-            if any(n.startswith("wip:") or is_blocking_label(n) or n == "Research" for n in names):
+            if open_blockers(issue):
+                excluded["blocker"] += 1
+                continue
+            if "exec:local" in names:
+                excluded["exec_local_label"] += 1
+                continue
+            if local_executor(issue):  # PLT-659: local lane (PLT-705)
+                excluded["local_executor_text"] += 1
+                continue
+            if any(n.startswith("wip:") for n in names):
+                excluded["wip_label"] += 1
+                continue
+            if any(is_blocking_label(n) for n in names):
+                excluded["blocking_label"] += 1
+                continue
+            if "Research" in names:
+                excluded["research_label"] += 1
                 continue
             if any(c["state"]["type"] in OPEN_TYPES for c in nodes(issue.get("children"))):
+                excluded["open_child"] += 1
                 continue
-            if self.linked_tasks(issue):
+            linked_tasks = self.linked_tasks(issue)
+            if linked_tasks:
+                excluded["linked_task"] += 1
+                states = [(task.get("state") or "").lower() for task in linked_tasks]
+                active = any(state and state not in IDLE_TASKS for state in states)
+                inactive = any(state in IDLE_TASKS for state in states)
+                unknown = any(not state for state in states)
+                if active and (inactive or unknown):
+                    linked_task_tickets["mixed"] += 1
+                elif active:
+                    linked_task_tickets["active"] += 1
+                elif inactive and not unknown:
+                    linked_task_tickets["inactive"] += 1
+                else:
+                    linked_task_tickets["unknown"] += 1
                 continue
             if rejudge:
-                if not already_triaged(issue, self.now) or not rejudgeable(issue, self.now):
+                if not already_triaged(issue, self.now):
+                    excluded["not_previously_triaged"] += 1
+                    continue
+                if not rejudgeable(issue, self.now):
+                    excluded["not_rejudgeable"] += 1
                     continue
             elif already_triaged(issue, self.now):
+                excluded["already_triaged"] += 1
                 continue
             pool.append(issue)
         pool.sort(key=order_key)
+        self.journal.append("triage_candidate_filters=" + json.dumps({
+            "mode": "rejudge" if rejudge else "new", "total": len(self.issues),
+            "excluded": excluded, "eligible": len(pool), "linked_task_tickets": linked_task_tickets},
+            ensure_ascii=False, sort_keys=True, separators=(",", ":")))
         return pool
 
     def stock(self):
         queued = [i for i in self.issues if "wip:optio" in label_names(i)
                   and i["state"]["type"] in ("backlog", "unstarted") and i["identifier"] not in self.touched]
         if not queued:
+            self.journal.append("triage_stock_gate={\"queued\":0,\"refused\":0,\"admissible\":0}")
             return 0
         refused = self.select(queued)
         for identifier, reason in sorted(refused.items()):
             self.log(identifier, f"porte wip:optio mais refusé par le dispatch : {reason}")
+        self.journal.append("triage_stock_gate=" + json.dumps({
+            "queued": len(queued), "refused": len(refused), "admissible": len(queued) - len(refused)},
+            sort_keys=True, separators=(",", ":")))
         return len(queued) - len(refused)
 
     def zones(self, batch):
@@ -1252,20 +1304,31 @@ class Triage:
                              or is_blocking_label(label["name"]))]
         # The parent is marked first: an interrupted split is never replayed.
         self.comment(issue, f"découpé en {len(drafts)} sous-tickets. {clean(verdict.get('reason'), 300)}", "split")
-        used = 0
-        for draft in drafts:
-            fields = {"teamId": issue["team"]["id"], "parentId": issue["id"], "title": draft["title"],
-                      "description": draft["description"], "priority": draft["priority"],
-                      "labelIds": list(inherited), "stateId": self.state_id(issue, "unstarted", "Todo")}
-            if used < room and self.label_id(issue, "wip:optio"):
-                fields["labelIds"].append(self.label_id(issue, "wip:optio"))
-                used += 1
-            created = self.mutate("issueCreate", "mutation($input: IssueCreateInput!) "
-                                  "{ issueCreate(input: $input) { success issue { id identifier } } }",
-                                  {"input": fields})
-            self.counts["subtickets"] += 1
-            self.log(identifier, f"sous-ticket {created['issue']['identifier']} : {draft['title']}")
-        self.counts["split"] += 1
+        used = parts = 0
+        try:
+            for draft in drafts:
+                fields = {"teamId": issue["team"]["id"], "parentId": issue["id"], "title": draft["title"],
+                          "description": draft["description"], "priority": draft["priority"],
+                          "labelIds": list(inherited), "stateId": self.state_id(issue, "unstarted", "Todo")}
+                if used < room and self.label_id(issue, "wip:optio"):
+                    fields["labelIds"].append(self.label_id(issue, "wip:optio"))
+                    used += 1
+                created = self.mutate("issueCreate", "mutation($input: IssueCreateInput!) "
+                                      "{ issueCreate(input: $input) { success issue { id identifier } } }",
+                                      {"input": fields})
+                parts += 1
+                self.counts["subtickets"] += 1
+                self.log(identifier, f"sous-ticket {created['issue']['identifier']} : {draft['title']}")
+        finally:
+            # PLT-844: the parts carry the work. A parent left in the queue is refused at every pass (« travail
+            # existant »), or, without a task yet, dispatched as well as its parts. One part is enough: the
+            # « split » marker stops any second split, so an interrupted one is cleaned up here.
+            if parts:
+                self.counts["split"] += 1
+                for label in nodes(issue.get("labels")):
+                    if label["name"] == "wip:optio":
+                        self.touched.add(identifier)
+                        self.remove_label(issue, label["id"])
         return used
 
     def apply_verdicts(self, verdicts, batch, zones, room):

@@ -19,7 +19,7 @@ data:
 
     from django.apps import AppConfig
     from django.db import transaction
-    from django.db.models.signals import post_save, pre_save
+    from django.db.models.signals import post_migrate, post_save, pre_save
 
 
     def adopt(sender, instance, raw=False, **kwargs):
@@ -76,9 +76,32 @@ data:
                     remove_perm(perm, agent, document)
 
 
+    # PLT-176 : droits des comptes créés par Authentik (PAPERLESS_SOCIAL_ACCOUNT_DEFAULT_GROUPS).
+    # Ils restent bornés par le propriétaire de chaque objet. Aucun droit d'administration,
+    # de partage public, de messagerie ni de workflow.
+    FAMILY_PERMISSIONS = [
+        f"{action}_{model}"
+        for model in ("document", "tag", "correspondent", "documenttype", "storagepath", "savedview", "note")
+        for action in ("view", "add", "change", "delete")
+    ] + ["view_uisettings", "add_uisettings", "change_uisettings", "view_customfield"]
+
+
+    def family_group(sender, **kwargs):
+        from django.contrib.auth.models import Group, Permission
+
+        group, _ = Group.objects.get_or_create(name="famille")
+        group.permissions.set(
+            Permission.objects.filter(content_type__app_label="documents", codename__in=FAMILY_PERMISSIONS)
+        )
+
+
     class AgentShareConfig(AppConfig):
         name = "agent_share"
 
         def ready(self):
+            # Pas de modèle ici : post_migrate est lié à l'application documents.
+            post_migrate.connect(
+                family_group, sender=self.apps.get_app_config("documents"), dispatch_uid="family-group"
+            )
             pre_save.connect(adopt, sender="documents.Document", dispatch_uid="agent-share-adopt")
             post_save.connect(sync, sender="documents.Document", dispatch_uid="agent-share")

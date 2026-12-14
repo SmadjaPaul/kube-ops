@@ -25,7 +25,7 @@ modifie aucun fichier Git.
 | de suite | 2 échecs fonctionnels (`no_pr`, `functional_failure`) de suite |
 | fenêtre | 5 échecs fonctionnels parmi les 10 derniers événements non neutres |
 
-Les sortes neutres (`quota` reconnu par la garde, `infra`, `cancelled`) ne comptent ni comme échec ni comme
+Les sortes neutres (`quota` reconnu par la garde, `infra`, `cancelled`, `admission_rejected`) ne comptent ni comme échec ni comme
 succès. Un `success` ne compte que s'il vient d'une source de `success_sources` (`pi-merge`, `owner-merge` :
 merge prouvé) ; un succès déclaré ailleurs est ignoré et ne coupe pas une série. Une exécution est le
 couple (`task_id`, `finished_at`) : une reprise sous le même `task_id` finit à une autre date et compte de
@@ -65,6 +65,7 @@ Le test fige la politique livrée en entier : changer un seuil ou une sorte exig
 | `quality_regression` | rapport de la factory après 10 tâches (jetons ou critères de qualité, PLT-639) |
 | `no_pr` | tâche Pi terminée sans PR, hors quota |
 | `functional_failure` | `error_max_turns`, corrections épuisées |
+| `admission_rejected` | Rejet historique du lanceur Pi approuvé par Paul dans `pi-breaker-policy.json` |
 | `success` | PR de la tâche mergée |
 
 ## Décision C3 : le dispatcher recalcule, sans état ni compte de service
@@ -76,7 +77,8 @@ que le script sait recalculer (`evaluate` part d'un état vide : la suspension v
 
 1. À chaque passage, après la lecture de `/api/tasks`, `apply_pi_breaker` construit les événements des tâches
    Pi des dépôts de `pi.admit` : `failed` donne `quota` (cause `rate_limited: gateway 429`), `quota_unrecognized`
-   (autre 429), `infra` (pod), `no_pr`, sinon `functional_failure` ; `needs_attention` compte comme
+   (autre 429), `infra` (pod), `no_pr`, `admission_rejected` si la politique adjugée le permet, sinon
+   `functional_failure` ; `needs_attention` compte comme
    `functional_failure` ; `completed` avec PR donne `success` de source `optio-merged` seulement si Optio lit la PR
    « mergée » (`/api/pull-requests/status`, 20 lectures au plus par passage ; sinon aucun succès) ; un
    échec dont la date manque est ignoré. La cause `rate_limited: gateway 429` est lue dans le stderr du worker,
@@ -99,6 +101,15 @@ Linear reste à faire.
 ## Gestes de Paul
 
 - Merger les PR de politique et de câblage (chemins réservés).
+- Pour les deux tâches historiques agent-harness de PLT-691, vérifier la référence du credential Pi privé
+  et son rattachement au propriétaire via la procédure d'[admission Pi](optio-dispatch.md#admission-et-observation-runtime).
+  Valider l'adjudication par la PR de politique réservée. Les événements Optio montrent la création
+  du worktree, puis l'arrêt du lanceur avant l'exécution du modèle. La politique identifie chaque tâche
+  par dépôt, UUID et date de création. Le dispatcher exige l'état `failed`, l'absence de PR, le code 78
+  et le motif historique exact. Le passage naturel suivant recalcule la suspension avec les autres
+  événements. Observer le champ `pi_breaker` et qualifier l'injection sur une tâche réelle. Conserver
+  les deux tâches dans l'historique sans les relancer. Si l'adjudication doit être annulée, Paul revert
+  la PR de politique. Le prochain passage recalcule la suspension à partir des événements disponibles.
 - Lever une suspension, après examen : une PR sur `scripts/optio/pi-breaker-lifts.json`, que Paul merge :
 
 ```json

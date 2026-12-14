@@ -127,8 +127,8 @@ indisponible est signalée sans désactiver l'admission ni faire échouer le dis
 Le digest effectivement chargé reste à vérifier par un observateur autorisé via
 `status.containerStatuses[].imageID` ; l'API de tâche Optio ne l'atteste pas. Le dispatcher envoie
 `agentType: "pi"`, `metadata.agentOptions.piModel` et
-`metadata.agentOptions.credential: "secret:<id>"` à l'API Optio. `autoMerge` et `autoResume` restent à
-`false`, et `maxRetries` vaut `0`. La session Pi ouvre une PR sans la fusionner. Pi reçoit les mêmes alias
+`metadata.agentOptions.credential: "secret:<id>"` à l'API Optio. `autoMerge` reste à
+`false` (`autoResume` aussi, sauf la reprise native d'agent-harness ci-dessous), et `maxRetries` vaut `0`. La session Pi ouvre une PR sans la fusionner. Pi reçoit les mêmes alias
 Agentgateway `text/strong` et `code/frontier` que les tâches existantes.
 L'export Atlas peut ajouter des exceptions de merge humain, y compris pour les tâches qui restent sur Claude.
 
@@ -180,6 +180,29 @@ consomment le même ID d'Optio. Vider `pi.admit` ou retirer `--pi-release` remet
 tâches sur Claude sans conversion des tâches existantes. Pour rendre au dépôt canari l'image amont, une
 fois ses tâches Pi terminées : revert de la politique `pi-image.yaml`, puis suppression du pod inactif par
 Optio. Aucun preset ou réglage du travail planifié n'est changé par ce raccord.
+
+Reprise native bornée (PLT-773) : seules les tâches Pi de ticket d'agent-harness (jamais une REPRISE, revue,
+correction ou tâche Claude Code créée par le dispatch) sont créées avec `autoResume: true`. Optio les reprend
+seul sur conflit, CI rouge ou demande de changement, 3 fois au plus. Les tâches Claude restent sous le garde
+quota du dispatch. Le dispatch ne crée aucune `[REPRISE …]` sur une tâche portant déjà `autoResume=true`, même
+si la liste des dépôts natifs est vidée ; il garde la reprise d'une PR verte (PLT-639), les relances et le claim ;
+`autoMerge` reste `false`.
+
+Coupe-circuit, deux variables distinctes :
+
+- `OPTIO_NATIVE_RESUME_REPOS=""` dans le job dispatch : plus de tâche native créée. Les tâches déjà créées
+  avec `autoResume=true` restent réservées à Optio et ne sont pas reprises par le dispatch. Le transfert au
+  dispatch n'est sûr qu'après avoir mis explicitement `autoResume=false` sur la tâche Optio.
+- `OPTIO_MAX_AUTO_RESUMES` (déploiement Optio) : plafond par défaut, surchargé par le plafond du dépôt dans Optio
+  (`maxAutoResumes`). L'UI du dépôt agent-harness n'expose pas cette valeur : plafond effectif 3 NOT_PROVEN tant
+  qu'il n'est pas confirmé dans une vue qui la montre. `0` ne coupe pas un dépôt qui a sa valeur ; il ne rend
+  pas non plus les REPRISE au dispatch. Pour arrêter les nouvelles reprises natives : vider la première variable.
+
+Après plafond : `needs_attention`, reprise manuelle (un Resume de Paul rend 3 reprises de plus). La reprise
+native n'applique ni `quota.jq` ni `owner_gate_verdict` : le quota passerelle/abonnement n'est pas refroidi
+après 429 et une porte propriétaire rouge peut provoquer jusqu'à 3 reprises inutiles. Le dispatch conserve
+ces gardes pour ses propres reprises. Ces limites justifient le périmètre Pi seulement ; tout travail dépendant
+de l'abonnement Claude reste en attente ou est transféré explicitement vers Pi/MiniMax avant sa prise.
 
 **Release versionnée.** La release du travail planifié est
 [`scripts/optio/pi-release.json`](../../scripts/optio/pi-release.json) : export Atlas, image et bundles par digest,
@@ -411,7 +434,7 @@ passent à `cancelled` (exemple : `[REVUE PR-2325 9ba9f01b]` a mergé kube-ops#2
 Cause exacte (Optio 0.26.9, `apps/api/src/workers/task-worker.ts`, `shouldEscalateNoPr`) : toute tâche de dépôt
 de type `coding` qui finit en succès sans PR nouvellement détectée passe `running -> needs_attention`
 (déclencheur `completed_without_pr`). Seules les tâches `taskType: "review"` (sous-tâches internes d'Optio) y
-échappent. `then: exits` ne change rien : c'est `autoResume: false`, déjà posé par le dispatch. Optio n'a aucune
+échappent. `then: exits` ne change rien : c'est `autoResume: false`, posé par le dispatch hors agent-harness. Optio n'a aucune
 transition `needs_attention -> completed` : la seule sortie est l'annulation. Le dispatch annule donc ces
 tâches sans objet au passage suivant (étape 4 ci-dessus, `requires_state: needs_attention`) ; elles ne prennent
 aucune place (`needs_attention` n'est pas compté). Le délai de 20 min à 2 h 30 mesuré est la durée de la tâche
@@ -527,6 +550,17 @@ prouvée, avec le commentaire « Reste : preuve RUNTIME ». Le dispatch ne le pr
   dans un autre dépôt configuré du même propriétaire, la tâche tourne dans ce dépôt. Sinon elle tourne dans kube-ops.
 * Pas de boucle : le triage ne remet pas en Todo un ticket dont une tâche de vérification est active ou terminée
   depuis moins de 24 h. Une requête `OptioVerify` en erreur est comptée dans `errors`, le reste du passage continue.
+
+## Tranche suivante (PLT-642)
+
+Une nouvelle tâche `[PLT-n] titre (tranche N)` est admise quand tout est vrai : ticket `wip:optio` à faire
+(`unstarted`), sans assigné ni autre `wip:*` ; toutes les PR du ticket (tâches et pièces jointes Linear) lues mergées
+sur GitHub, avec « Part of <ticket> » et une ligne « Reste : », sans `Fixes` ; toutes ses tâches terminales, sans reprise
+en attente. Plafonds : 6 tâches par ticket, et moins de 2 tâches sans PR (hors quota). Lecture impossible (dépôt privé sans
+`TRIAGE_GITHUB_READ_TOKEN`), plus de 10 lectures de PR par passage : aucune tâche. Pour un dépôt privé, les secrets de pod du
+travail de dispatch doivent contenir ce nom, comme ceux du triage ; sans lui le journal dit `illisible sans
+TRIAGE_GITHUB_READ_TOKEN` et le ticket reste en « travail existant ». Le triage retire `wip:optio` d'un
+ticket qui porte déjà « Reste : preuve RUNTIME » : s'il passe avant le dispatch, remettre le label.
 
 ## Sortie
 

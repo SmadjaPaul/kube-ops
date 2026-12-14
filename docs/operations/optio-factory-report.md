@@ -227,7 +227,7 @@ hebdomadaire se publie sur l'API Optio du cluster : deux publications d'affilée
 Seuil de régression du délai, fixé avant l'essai : médiane tâche vers PR supérieure à 1,5 fois la référence.
 
 Limites : liste de 200 tâches ; le délai part de la création de la tâche, pas du ticket ; les reprises par
-appel mêlent dispatch et humain ; les reprises natives restent à zéro tant que `dispatch.sh` pose
-`autoResume: false`. Lecture immédiate sans jeton, Prometheus (rétention 10 jours) :
+appel mêlent dispatch et humain ; les reprises natives ne concernent que les tâches d'agent-harness
+(`autoResume: true`, PLT-773). Lecture immédiate sans jeton, Prometheus (rétention 10 jours) :
 `sum by (trigger) (increase(optio_state_transitions_total[7d]))` (la première valeur d'une série neuve
 n'est pas comptée).

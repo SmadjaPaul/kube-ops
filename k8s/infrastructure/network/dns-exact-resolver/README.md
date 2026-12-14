@@ -56,6 +56,22 @@ name is referenced by no manifest. On the `homelab-infra` side,
 `scripts/plt149/test_unifi_forward_subset.py` checks that the UniFi
 `FORWARD_DOMAIN` list is a subset of the local-first names.
 
+## Compare with the live routes
+
+The CI guard above reads Git manifests only. It does not see routes produced by
+Helm charts, generated Applications, tenant templates or previews. Before any
+change of the list, compare it with the live objects through the controlled
+read-only path (`scripts/kubectl-ro.sh`):
+
+```sh
+bash scripts/kubectl-ro.sh get httproute -A -o json | python3 scripts/dns/exact-resolver-hostnames.py -
+```
+
+`--fragment` prints the CoreDNS `template IN A` block for the live names. The tool
+changes nothing: the ConfigMap and the UniFi `FORWARD_DOMAIN` list are still
+edited by hand, and UniFi must stay a subset of the resolver list. AAAA, HTTPS
+and SVCB parity is checked by `scripts/plt149/check_resolver_nodata.py`.
+
 ## Activation order (never reverse)
 
 1. Merge this root and let it reconcile. Prove the resolver directly on its IP,

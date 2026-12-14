@@ -76,6 +76,18 @@ def refs_generator(es):
     return False
 
 
+def short_lived_token(es):
+    """GitHub App installation tokens expire after one hour: CreatedOnce would leave an expired secret.
+    Accepted only when every generator is a GithubAccessToken, outside GEN_NS, renewed within 30 minutes.
+    ExternalSecret accepts a generatorRef only in data[].sourceRef and dataFrom[].sourceRef: both are read."""
+    s = spec(es)
+    kinds = {i["sourceRef"]["generatorRef"].get("kind") for i in (s.get("dataFrom") or []) + (s.get("data") or [])
+             if isinstance(i, dict) and "generatorRef" in (i.get("sourceRef") or {})}
+    m = re.fullmatch(r"([0-9]+)m", str(s.get("refreshInterval", "")))
+    return (kinds == {"GithubAccessToken"} and es["metadata"].get("namespace", "") not in GEN_NS
+            and s.get("refreshPolicy") == "Periodic" and bool(m) and 0 < int(m.group(1)) <= 30)
+
+
 def target_name(es):
     return ((spec(es).get("target") or {}).get("name")) or es["metadata"]["name"]
 
@@ -104,7 +116,9 @@ def main(argv):
         s = spec(es)
         ns = es["metadata"].get("namespace", "")
         ann = es["metadata"].get("annotations") or {}
-        if s.get("refreshPolicy") != "CreatedOnce":
+        if short_lived_token(es):
+            pass
+        elif s.get("refreshPolicy") != "CreatedOnce":
             bad("generator-not-createdonce", es, "refreshPolicy must be CreatedOnce")
         if ns in GEN_NS:
             if (s.get("target") or {}).get("creationPolicy") != "Orphan":
@@ -299,6 +313,19 @@ add("bad-ha-other-secret", "role-name-not-allowed", lambda w: w["role-ha"]["rule
 # rule 1
 add("bad-generator-periodic", "generator-not-createdonce", lambda w: w["src-auth"]["spec"].update(refreshPolicy="Periodic"))
 add("bad-generator-no-refreshpolicy", "generator-not-createdonce", lambda w: w["grafana"]["spec"].pop("refreshPolicy"))
+def _token(interval="20m", namespace="mcp-gateway", kind="GithubAccessToken"):
+    return {"apiVersion": "external-secrets.io/v1", "kind": "ExternalSecret",
+            "metadata": {"name": "gh-token", "namespace": namespace},
+            "spec": {"refreshPolicy": "Periodic", "refreshInterval": interval, "target": {"name": "gh-token", "creationPolicy": "Owner"},
+                     "dataFrom": [{"sourceRef": {"generatorRef": {"apiVersion": "generators.external-secrets.io/v1alpha1",
+                                                                  "kind": kind, "name": "gh"}}}]}}
+
+
+# Fixtures declare their expected result in the second argument: None = compliant, a code = refused with that code.
+# The exception is narrow: the same object with another generator kind or a slow renewal is still refused.
+add("good-github-token-renewed", None, lambda w: w.update(tok=_token()))
+add("bad-github-token-slow", "generator-not-createdonce", lambda w: w.update(tok=_token("2h")))
+add("bad-password-periodic-short", "generator-not-createdonce", lambda w: w.update(tok=_token(kind="Password")))
 # rule 2
 add("bad-source-owner", "source-not-orphan", lambda w: w["src-db"]["spec"]["target"].update(creationPolicy="Owner"))
 add("bad-source-no-class", "source-without-class", lambda w: w["src-auth"]["metadata"].pop("annotations"))

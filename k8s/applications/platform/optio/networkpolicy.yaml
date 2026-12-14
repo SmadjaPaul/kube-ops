@@ -98,6 +98,13 @@ spec:
         - matchLabels: {managed-by: optio}
       toPorts:
         - ports: [{port: "4000", protocol: TCP}]
+    # Engineering MCP gateway only; Optio viewer identity and tool allowlist are required.
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: mcp-gateway
+            app: mcp-gateway
+      toPorts:
+        - ports: [{port: "4000", protocol: TCP}]
     # Prometheus scrape of the API metrics (PLT-525; rule already in place since PLT-339):
     # the pods of the monitoring namespace only, on the metrics port only. The metrics have
     # no sign-in.

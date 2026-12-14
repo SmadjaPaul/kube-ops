@@ -139,11 +139,25 @@ GUARDRAILS = [" ".join(g.split()) for g in (
       has(mcp.params.arguments.matching_algorithm))""")]
 GUARDRAILS = [g.replace("PLAIN", PLAIN) for g in GUARDRAILS]
 RULE = re.compile(r'^mcp\.tool\.target == "([a-z]+)" && mcp\.tool\.name in \[\s*((?:"[A-Za-z0-9_]+",?\s*)+)\]$')
-REDIRECTS = {"mcp-paul-claude-code": "http://localhost:8456/callback", "mcp-paul-hermes": "http://127.0.0.1:8457/callback"}
+REDIRECTS = {
+    "mcp-paul-claude-code": [
+        {"matching_mode": "strict", "url": "http://localhost:8456/callback"},
+    ],
+    "mcp-paul-hermes": [
+        {"matching_mode": "strict", "url": "http://127.0.0.1:8457/callback"},
+        {"matching_mode": "strict", "url": "https://hermes-t-6e91c2a8.smadja.dev/api/mcp/oauth/callback/home_assistant"},
+    ],
+    "mcp-engineering": [
+        {"matching_mode": "strict", "url": "http://127.0.0.1:8458/callback"},
+        {"matching_mode": "strict", "url": "https://hermes-engineering.smadja.dev/api/mcp/oauth/callback/engineering"},
+    ],
+}
 
 if set(config) != {"config", "frontendPolicies", "binds"}:
     errors.append("section de configuration non controlee")
 routes = [r for b in config["binds"] for l in b["listeners"] for r in l["routes"]]
+if {f"mcp-{r['name']}" for r in routes} != set(REDIRECTS):
+    errors.append("profils MCP differents des clients OAuth declares")
 audiences = []
 for route in routes:
     name, pol = route["name"], route["policies"]
@@ -155,7 +169,12 @@ for route in routes:
             or auth.get("issuer") != f"https://auth.smadja.dev/application/o/mcp-{name}/":
         errors.append(f"{name}: audience, client ou issuer ne designent pas le profil")
     audiences += aud
-    rules = (pol.get("mcpAuthorization") or {}).get("rules") or []
+    claims = (auth.get("jwtValidationOptions") or {}).get("requiredClaims") or []
+    if name == "engineering" and not {"exp", "sub", "aud", "iss"} <= set(claims):
+        errors.append("engineering: claims exp, sub, aud et iss exiges sur chaque appel")
+    if name == "engineering" and (auth.get("resourceMetadata") or {}).get("bearerMethodsSupported") != ["header"]:
+        errors.append("engineering: jeton porteur en en-tete seulement")
+    rules =(pol.get("mcpAuthorization") or {}).get("rules") or []
     allowed = {}
     for rule in rules:
         match = RULE.match(" ".join(rule.get("allow", "").split()))
@@ -163,14 +182,81 @@ for route in routes:
             errors.append(f"{name}: seule la forme allow cible && liste d'outils est admise")
             continue
         allowed.setdefault(match[1], set()).update(re.findall(r'"([A-Za-z0-9_]+)"', match[2]))
-    if allowed != {t: READ[t] | WRITE[t] for t in READ}:
+    expected_tools = ({"linear": {"list_issues", "get_issue", "list_projects", "get_project"},
+                       "linearwrite": {"save_issue", "save_comment"},
+                       "argo": {"list_applications", "get_application"},
+                       "github": {"get_file_contents", "list_branches", "list_commits", "list_pull_requests", "pull_request_read", "list_issues", "issue_read", "search_repositories"},
+                       "optio": {"optio_list_work", "optio_get_work", "optio_list_runs"}}
+                      if name == "engineering" else {t: READ[t] | WRITE[t] for t in READ})
+    if allowed != expected_tools:
         errors.append(f"{name}: liste d'outils differente de la liste revue")
     processors = (pol.get("mcpGuardrails") or {}).get("processors") or []
-    if [" ".join(g.get("condition", "").split()) for g in processors] != GUARDRAILS \
+    engineering_guards = [
+        "mcp.params.name.endsWith(\"save_issue\") && !(has(mcp.params.arguments) && has(mcp.params.arguments.team) && mcp.params.arguments.team in [\"Platform\", \"Products\", \"PLT\", \"PRD\"] && has(mcp.params.arguments.title) && has(mcp.params.arguments.description) && mcp.params.arguments.all(k, k in [\"team\", \"title\", \"description\", \"priority\"]))",
+        "mcp.params.name.endsWith(\"save_issue\") && has(mcp.params.arguments) && (has(mcp.params.arguments.id) || has(mcp.params.arguments.assignee) || has(mcp.params.arguments.delegate) || has(mcp.params.arguments.state) || has(mcp.params.arguments.labels) || has(mcp.params.arguments.project) || has(mcp.params.arguments.parentId) || has(mcp.params.arguments.cycle))",
+        "mcp.params.name.endsWith(\"save_comment\") && !(has(mcp.params.arguments) && has(mcp.params.arguments.issueId) && has(mcp.params.arguments.body) && mcp.params.arguments.all(k, k in [\"issueId\", \"body\"]) && size(mcp.params.arguments.body) > 0 && size(mcp.params.arguments.body) <= 4000)",
+        "mcp.params.name.endsWith(\"list_applications\") && !(has(mcp.params.arguments) && has(mcp.params.arguments.limit) && int(mcp.params.arguments.limit) >= 1 && int(mcp.params.arguments.limit) <= 10)",
+    ]
+    expected_guards = engineering_guards if name == "engineering" else GUARDRAILS
+    if [" ".join(g.get("condition", "").split()) for g in processors] != expected_guards \
             or any(g.get("kind") != "expression" or g.get("methods") != {"tools/call": "request"} or not g.get("reject")
                    for g in processors):
         errors.append(f"{name}: garde sur les arguments absente ou modifiee")
-    for target in (t for be in route["backends"] for t in be["mcp"]["targets"]):
+    if name == "engineering":
+        # Miroir Python des deux conditions CEL figees ci-dessus (meme forme : « rejette si ... »). Le test
+        # statique n'evalue pas le CEL ; la qualification runtime sur la passerelle reste le controle reel.
+        def guard_rejects(args):
+            closed = not ("team" in args and args["team"] in ["Platform", "Products", "PLT", "PRD"]
+                          and "title" in args and "description" in args
+                          and all(k in ["team", "title", "description", "priority"] for k in args))
+            owned = any(k in args for k in ["id", "assignee", "delegate", "state", "labels", "project", "parentId", "cycle"])
+            return closed or owned
+        accepted = [{"team": "Platform", "title": "t", "description": "d"},
+                    {"team": "PRD", "title": "t", "description": "d", "priority": 3}]
+        rejected = [{"id": "PLT-1", "priority": 1}, {"team": "Platform", "title": "t", "description": "d", "assignee": "me"},
+                    {"team": "Platform", "title": "t", "description": "d", "labels": ["wip:x"]},
+                    {"team": "Platform", "title": "t", "description": "d", "state": "Done"},
+                    {"team": "Other", "title": "t", "description": "d"}, {"team": "Platform", "title": "t"}, {}]
+        if any(guard_rejects(x) for x in accepted) or not all(guard_rejects(x) for x in rejected):
+            errors.append("engineering: la garde doit laisser passer une creation valide (priority facultative) et rejeter id, assignation, labels, statut, autre equipe")
+        # Static mirror only: provider key scope and actual CEL need runtime negatives.
+        def comment_rejects(args):
+            return not ("issueId" in args and "body" in args
+                        and set(args) == {"issueId", "body"}
+                        and isinstance(args["body"], str) and 0 < len(args["body"]) <= 4000)
+        valid_comment = {"issueId": "PLT-1", "body": "Evidence: pending"}
+        invalid_comments = [{}, {"body": "x"}, {"issueId": "PLT-1", "body": ""},
+                            {"issueId": "PLT-1", "body": "x" * 4001},
+                            {**valid_comment, "id": "existing"}, {**valid_comment, "parentId": "thread"},
+                            {"projectId": "x", "body": "x"}]
+        if comment_rejects(valid_comment) or not all(comment_rejects(x) for x in invalid_comments):
+            errors.append("engineering: commentaire append-only invalide")
+
+        def list_rejects(args):
+            return not ("limit" in args and 1 <= int(args["limit"]) <= 10)
+        if list_rejects({"limit": 10}) or not all(list_rejects(x) for x in [{}, {"limit": 0}, {"limit": 100}]):
+            errors.append("engineering: list_applications doit exiger une limite de 1 a 10")
+    targets = [t for be in route["backends"] for t in be["mcp"]["targets"]]
+    if name == "engineering":
+        expected_targets = {"linear": ("https://mcp.linear.app/mcp/readonly", "/secrets/engineering-linear/api-key"),
+                            "linearwrite": ("https://mcp.linear.app/mcp", "/secrets/engineering-linear-write/api-key"),
+                            "argo": ("http://argocd-mcp.agent-observers.svc.cluster.local:3000/mcp", "/secrets/engineering-argo/token"),
+                            "github": ("https://api.githubcopilot.com/mcp/", "/secrets/engineering-github/token"),
+                            "optio": ("http://optio-api.optio.svc.cluster.local:4000/api/mcp", "/secrets/engineering-optio/token")}
+        if len(targets) != len(expected_targets) or {t["name"] for t in targets} != set(expected_targets):
+            errors.append("engineering: seuls Linear et observateurs lecture (Argo, GitHub, Optio) admis")
+        for t in targets:
+            expected = expected_targets.get(t["name"])
+            value = t.get("policies", {}).get("backendAuth", {}).get("key", {}).get("value")
+            if expected is None or t["mcp"]["host"] != expected[0] or value != {"file": expected[1]}:
+                errors.append("engineering: endpoint/credential dedie different")
+        github = next((t for t in targets if t["name"] == "github"), {})
+        github_policies = github.get("policies", {})
+        if (set(github_policies) != {"backendAuth", "http"}
+                or set(github_policies.get("backendAuth", {})) != {"key"}
+                or github_policies.get("http") != {"requestTimeout": "30s"}):
+            errors.append("engineering: backendAuth et http doivent rester des politiques sœurs pour GitHub")
+    for target in targets:
         value = target.get("policies", {}).get("backendAuth", {}).get("key", {}).get("value")
         if not isinstance(value, dict) or set(value) != {"file"}:
             errors.append(f"{name}: credential amont non lu d'un fichier ({target['name']})")
@@ -188,16 +274,102 @@ for route in routes:
     attrs = providers[0]["attrs"]
     if attrs.get("client_type") != "public" or attrs.get("access_token_validity") != "minutes=5":
         errors.append(f"{client}: client public et jeton de 5 minutes exiges")
-    if attrs.get("redirect_uris") != [{"matching_mode": "strict", "url": REDIRECTS.get(client)}]:
-        errors.append(f"{client}: redirection differente de la boucle locale revue")
+    if attrs.get("redirect_uris") != REDIRECTS.get(client):
+        errors.append(f"{client}: redirections differentes des callbacks stricts declares")
     if set(attrs.get("grant_types") or []) - {"authorization_code", "refresh_token"}:
         errors.append(f"{client}: grant non admis")
     bindings = [e for e in entries if e["model"].endswith("policybinding") and e["identifiers"]["target"] == apps[0]["id"]]
-    if len(bindings) != 1 or bindings[0]["identifiers"].get("group") != "mcp_owner_paul":
+    expected_owner = (["authentik_core.group", ["name", "hermes-engineering-owner"]]
+                      if client == "mcp-engineering" else "mcp_owner_paul")
+    if len(bindings) != 1 or bindings[0]["identifiers"].get("group") != expected_owner:
         errors.append(f"{client}: lie au seul groupe du proprietaire")
+
+# The Engineering group is defined once in its own blueprint. Actual membership
+# is a runtime acceptance gate (one member, Paul), not evidence from this test.
+engineering_entries = yaml.load(open("k8s/infrastructure/auth/authentik/extra/blueprints/apps-hermes-engineering.yaml"), Loader)["entries"]
+owner_groups = [e for e in engineering_entries + entries
+                if e["model"] == "authentik_core.group"
+                and e["identifiers"].get("name") == "hermes-engineering-owner"]
+if len(owner_groups) != 1 or owner_groups[0]["attrs"].get("is_superuser") is not False:
+    errors.append("engineering: unique groupe proprietaire non superuser requis")
 
 def load(path):
     return [d for d in yaml.safe_load_all(open(path)) if d]
+
+# The write key is separately mounted and must exist before the Deployment.
+write_secrets = [d for d in load(f"{app}/external-secrets.yaml")
+                 if d["metadata"]["name"] == "mcp-gateway-engineering-linear-write"]
+if len(write_secrets) != 1 or write_secrets[0]["spec"]["data"] != [
+        {"secretKey": "api-key", "remoteRef": {"key": "APP_MCP_GATEWAY_ENGINEERING_LINEAR_WRITE_KEY"}}] \
+        or write_secrets[0]["metadata"]["annotations"].get("argocd.argoproj.io/sync-wave") != "-1":
+    errors.append("engineering: secret ecriture distinct et sync-wave -1 requis")
+deployment = load(f"{app}/deployment.yaml")[0]["spec"]["template"]["spec"]
+if {"name": "engineering-linear-write", "secret": {
+        "secretName": "mcp-gateway-engineering-linear-write", "defaultMode": 288}} not in deployment["volumes"]:
+    errors.append("engineering: montage obligatoire du secret ecriture absent")
+if {"name": "engineering-linear-write", "mountPath": "/secrets/engineering-linear-write",
+        "readOnly": True} not in deployment["containers"][0]["volumeMounts"]:
+    errors.append("engineering: montage du secret ecriture non read-only")
+
+# Observe existing servers; do not expose credentials to Hermes or allow logs/mutations.
+observer_docs = load(f"{app}/external-secrets.yaml")
+for target, key in (("argo", "ARGOCD_MCP_AUTH_TOKEN"),):
+    secret_name = f"mcp-gateway-engineering-{target}"
+    secrets = [d for d in observer_docs if d["metadata"]["name"] == secret_name]
+    if len(secrets) != 1 or secrets[0]["spec"]["data"] != [{"secretKey": "token", "remoteRef": {"key": key}}]:
+        errors.append(f"engineering: credential inbound {target} incorrect")
+    if {"name": f"engineering-{target}", "secret": {"secretName": secret_name, "defaultMode": 288}} not in deployment["volumes"]:
+        errors.append(f"engineering: volume {target} absent")
+    if {"name": f"engineering-{target}", "mountPath": f"/secrets/engineering-{target}", "readOnly": True} not in deployment["containers"][0]["volumeMounts"]:
+        errors.append(f"engineering: montage {target} incorrect")
+# Le jeton présenté par la gateway doit être celui que le serveur Argo MCP exige (MCP_AUTH_TOKEN).
+argo_secret = load("k8s/infrastructure/controllers/argocd-mcp/externalsecret.yaml")[0]["spec"]["data"]
+if not any(d["secretKey"] == "MCP_AUTH_TOKEN" and d["remoteRef"]["key"] == "ARGOCD_MCP_AUTH_TOKEN" for d in argo_secret):
+    errors.append("engineering: jeton gateway et jeton serveur Argo differents")
+argo = load("k8s/infrastructure/controllers/argocd-mcp/deployment.yaml")[0]
+if not any(e.get("name") == "MCP_READ_ONLY" and str(e.get("value")).lower() == "true" for e in argo["spec"]["template"]["spec"]["containers"][0]["env"]):
+    errors.append("engineering: Argo MCP read-only requis")
+
+# GitHub App scope and rotation: never mount its private key.
+docs = load(f"{app}/external-secrets.yaml")
+generators = [d for d in docs if d["kind"] == "GithubAccessToken"]
+if len(generators) != 1:
+    errors.append("engineering: unique generateur GitHub requis")
+else:
+    spec = generators[0]["spec"]
+    if (str(spec.get("appID")), str(spec.get("installID"))) != ("5313574", "171311133"):
+        errors.append("engineering: App GitHub differente de l identite recyclee")
+    if spec["permissions"] != {"contents": "read", "pull_requests": "read", "issues": "read", "checks": "read", "actions": "read"}:
+        errors.append("engineering: permissions GitHub non read-only")
+    if set(spec["repositories"]) != {"kube-ops", "agent-harness", "homelab-infra", "Atlas", "website", "ha-config", "mes-mots", "Orilue"}:
+        errors.append("engineering: perimetre GitHub different")
+    if spec["auth"]["privateKey"]["secretRef"] != {"name": "mcp-gateway-engineering-github-app", "key": "private-key"}:
+        errors.append("engineering: reference App incorrecte")
+tokens = [d for d in docs if d["metadata"]["name"] == "mcp-gateway-engineering-github-token"]
+if len(tokens) != 1 or tokens[0]["spec"]["refreshInterval"] != "20m" or tokens[0]["metadata"]["annotations"].get("argocd.argoproj.io/sync-wave") != "-1":
+    errors.append("engineering: token GitHub non renouvelable ou ordre de sync incorrect")
+if any(v.get("secret", {}).get("secretName") == "mcp-gateway-engineering-github-app" for v in deployment["volumes"]):
+    errors.append("engineering: cle privee App montee")
+if {"name": "engineering-github", "secret": {"secretName": "mcp-gateway-engineering-github-token", "defaultMode": 288}} not in deployment["volumes"]:
+    errors.append("engineering: volume du token GitHub absent")
+if {"name": "engineering-github", "mountPath": "/secrets/engineering-github", "readOnly": True} not in deployment["containers"][0]["volumeMounts"]:
+    errors.append("engineering: montage token GitHub non read-only")
+
+# Optio is observed through its native MCP, never a generic API or write tool.
+optio_secrets = [d for d in load(f"{app}/external-secrets.yaml") if d["metadata"]["name"] == "mcp-gateway-engineering-optio"]
+if len(optio_secrets) != 1 or optio_secrets[0]["spec"]["data"] != [
+        {"secretKey": "token", "remoteRef": {"key": "APP_MCP_GATEWAY_ENGINEERING_OPTIO_READ_TOKEN"}}] or optio_secrets[0]["metadata"]["annotations"].get("argocd.argoproj.io/sync-wave") != "-1":
+    errors.append("engineering: identite Optio dediee requise avant rollout")
+if {"name": "engineering-optio", "secret": {"secretName": "mcp-gateway-engineering-optio", "defaultMode": 288}} not in deployment["volumes"]:
+    errors.append("engineering: volume du token Optio absent")
+if {"name": "engineering-optio", "mountPath": "/secrets/engineering-optio", "readOnly": True} not in deployment["containers"][0]["volumeMounts"]:
+    errors.append("engineering: token Optio non read-only")
+gateway_egress = load(f"{app}/network-policy.yaml")[0]["spec"]["egress"]
+optio_ingress = next(d["spec"]["ingress"] for d in load("k8s/applications/platform/optio/networkpolicy.yaml") if d["metadata"]["name"] == "optio-api")
+if {"toEndpoints": [{"matchLabels": {"k8s:io.kubernetes.pod.namespace": "optio", "app": "optio-api"}}], "toPorts": [{"ports": [{"port": "4000", "protocol": "TCP"}]}]} not in gateway_egress:
+    errors.append("engineering: egress Optio exact absent")
+if {"fromEndpoints": [{"matchLabels": {"k8s:io.kubernetes.pod.namespace": "mcp-gateway", "app": "mcp-gateway"}}], "toPorts": [{"ports": [{"port": "4000", "protocol": "TCP"}]}]} not in optio_ingress:
+    errors.append("engineering: ingress Optio exact absent")
 
 http_route = load(f"{app}/http-route.yaml")
 parents = [(p.get("name"), p.get("namespace")) for d in http_route for p in d["spec"]["parentRefs"]]

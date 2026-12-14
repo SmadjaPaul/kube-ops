@@ -188,7 +188,10 @@ run_launcher node "$tmp/scripts/run-checks-parallel.mjs" --bash-list checks.list
 expect_rc 0
 expect_groups "tests/one-ok.sh
 tests/two-ok.sh"
-if group_names | grep -q '^#'; then fail "reason=comment_ran_as_a_check"; fi
+groups=$(group_names) || fail "reason=group_read_failed"
+while IFS= read -r group_name; do
+  [[ "$group_name" == \#* ]] && fail "reason=comment_ran_as_a_check"
+done <<<"$groups"
 
 # --- la sortie garde l'ordre d'origine ---------------------------------------------
 # Le sous-check lent est le premier de la liste : il se termine apres les autres

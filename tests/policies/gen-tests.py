@@ -380,6 +380,19 @@ STATIC_RULES = {
         ("generated-datafrom-mixed", F, es_gen(dataFrom=[es_gen()["spec"]["dataFrom"][0], {"extract": {"key": "A"}}])),
         ("generated-datafrom-empty", F, es_gen(dataFrom=[])),
         ("generated-system-namespace", S, {**es_gen(refreshPolicy=None), "metadata": {"name": "x", "namespace": "monitoring"}}),
+        # (D) seul le jeton d'installation Engineering peut tourner toutes les 20 min.
+        ("mcp-gateway-engineering-github-token", P, {
+            **es_gen(refreshPolicy="Periodic", refreshInterval="20m",
+                     target={"name": "mcp-gateway-engineering-github-token", "creationPolicy": "Owner"},
+                     dataFrom=[{"sourceRef": {"generatorRef": {"apiVersion": "generators.external-secrets.io/v1alpha1",
+                                                               "kind": "GithubAccessToken", "name": "engineering-github-read"}}}]),
+            "metadata": {"name": "x", "namespace": "mcp-gateway"}}),
+        ("other-github-token", F, {
+            **es_gen(refreshPolicy="Periodic", refreshInterval="20m",
+                     target={"name": "other-github-token", "creationPolicy": "Owner"},
+                     dataFrom=[{"sourceRef": {"generatorRef": {"apiVersion": "generators.external-secrets.io/v1alpha1",
+                                                               "kind": "GithubAccessToken", "name": "engineering-github-read"}}}]),
+            "metadata": {"name": "x", "namespace": "mcp-gateway"}}),
     ],
     "eso-k8s-store-own-namespace": OWN_NS_CASES,
     "velero-fs-backup": [
