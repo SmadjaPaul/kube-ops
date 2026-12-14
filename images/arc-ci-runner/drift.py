@@ -246,7 +246,7 @@ def report_skipped(skipped):
     print(f"::warning title=ARC_DRIFT_HORS_IMAGE::outils absents de l'image, non ajoutes : {names}", file=sys.stderr)
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
-        with open(summary, "a") as f:
+        with open(summary, "a", encoding="utf-8") as f:
             f.write(f"Outils hors image, non ajoutes (ajout manuel si voulu) : {names}\n")
 
 def main(a):
