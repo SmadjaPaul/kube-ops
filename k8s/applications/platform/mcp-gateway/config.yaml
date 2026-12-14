@@ -409,6 +409,14 @@ binds:
                         mcp.params.arguments.all(k, k in ["issueId", "body"]) &&
                         size(mcp.params.arguments.body) > 0 && size(mcp.params.arguments.body) <= 4000)
                     reject: append a bounded issue comment only; no edit, project or other parent
+                  # PLT-607: an unbounded list is about 260 KB and cost 0.86 M input tokens in one turn.
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      mcp.params.name.endsWith("list_applications") &&
+                      !(has(mcp.params.arguments) && has(mcp.params.arguments.limit) &&
+                        int(mcp.params.arguments.limit) >= 1 && int(mcp.params.arguments.limit) <= 10)
+                    reject: list_applications needs a limit between 1 and 10
               localRateLimit: *limits
               requestHeaderModifier: *headers
               timeout: *timeouts

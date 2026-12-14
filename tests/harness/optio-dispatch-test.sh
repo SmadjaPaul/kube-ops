@@ -207,6 +207,7 @@ case "$body_content" in
   *OptioFollowUp*) response="linear-followup.json" ;;
   *OptioVerify*) response="linear-verify.json" ;;
   *OptioStale*) response="linear-stale.json" ;;
+  *OptioTranche*) response="linear-tranche.json" ;;
   *OptioCanceled*)
     response="linear-canceled.json"
     reads="$(cat "$dir/canceled.reads" 2>/dev/null || echo 0)"
@@ -4348,6 +4349,88 @@ run_dispatch "$dir" --pi-release "$dir/release.json" --pi-breaker-dir "$dir/brea
 expect_rc "$dir" 0 verify-claude
 jq -e '.verifications | length == 1 and (.[0].agentType // "claude-code") == "claude-code" and (.[0].role == null)' \
   <<<"$(actions_of "$dir")" >/dev/null || fail "reason=claude_verification_changed actions=$(actions_of "$dir")"
+cases=$((cases + 1))
+
+# --- PLT-642 : tranche suivante après une PR mergée « Part of » avec « Reste : » ---
+
+# tranche_case <nom> <corps de la PR> <mergée> [état Linear] [label] [PR jointe en plus] [label relu] [assigné relu] [page suivante]
+tranche_case() {
+  local dir fresh_label fresh_assignee fresh_more extra_repo
+  fresh_label="${7:-wip:optio}"
+  [[ "$fresh_label" != "__none__" ]] || fresh_label=""
+  fresh_assignee="${8:-}"
+  fresh_more="${9:-false}"
+  extra_repo="${10:-kube-ops}"
+  dir="$(new_case "$1")"
+  jq -n --arg label "${5:-wip:optio}" '{data: {issues: {nodes: [{id: "uuid-642", identifier: "PLT-642", title: "Suite",
+    description: "Dépôt: kube-ops", priority: 1, createdAt: "2026-01-01T00:00:00.000Z",
+    labels: {nodes: [{name: "wip:optio"}, {name: $label}]}}]}}}' >"$dir/linear.json"
+  jq -n --arg state "${4:-unstarted}" --arg extra "${6:-}" --arg extra_repo "$extra_repo" --arg fresh_label "$fresh_label" \
+    --arg fresh_assignee "$fresh_assignee" --argjson fresh_more "$fresh_more" '{data: {issues: {nodes: [{id: "uuid-642",
+    state: {type: $state}, assignee: (if $fresh_assignee == "" then null else {id: $fresh_assignee} end),
+    labels: {nodes: (if $fresh_label == "" then [] else [{name: $fresh_label}] end)},
+    attachments: {nodes: ([{url: "https://github.com/SmadjaPaul/kube-ops/pull/440"}]
+      + (if $extra == "" then [] else [{url: ("https://github.com/SmadjaPaul/" + $extra_repo + "/pull/" + $extra)}] end)),
+      pageInfo: {hasNextPage: $fresh_more}}}]}}}' >"$dir/linear-tranche.json"
+  write_tasks "$dir" '[task("t1"; "[PLT-642] Suite"; "completed")
+    + {prNumber: 440, prUrl: "https://github.com/SmadjaPaul/kube-ops/pull/440"}]'
+  jq -n --arg body "$2" --argjson merged "$3" '{merged: $merged, body: $body}' >"$dir/pr-440.json"
+  add_route "$dir" "api.github.com/repos/smadjapaul/kube-ops/pulls/440" pr-440.json
+  printf '%s' "$dir"
+}
+
+partial=$'Part of PLT-642\n\n## Reste\n\n- Reste : la suite'
+dir="$(tranche_case tranche "$partial" true)"
+run_dispatch "$dir" --apply
+expect_rc "$dir" 0 tranche
+expect_posts "$dir" "/api/tasks" 1 tranche
+jq -e '.title == "[PLT-642] Suite (tranche 2)"' <<<"$(body_of "$dir" "/api/tasks")" >/dev/null ||
+  fail "reason=unexpected_tranche_title body=$(body_of "$dir" "/api/tasks")"
+cases=$((cases + 1))
+
+# Refus : « Fixes », pas de « Reste : », PR non mergée, ticket en cours, autre claim,
+# deuxième PR jointe illisible ou attachments paginés (échec fermé).
+while IFS='|' read -r name body merged state label extra fresh_label fresh_assignee fresh_more; do
+  dir="$(tranche_case "$name" "$(printf '%b' "$body")" "$merged" "$state" "$label" "$extra" "$fresh_label" "$fresh_assignee" "$fresh_more")"
+  run_dispatch "$dir" --apply
+  expect_rc "$dir" 0 "$name"
+  expect_posts "$dir" "/api/tasks" 0 "$name"
+  cases=$((cases + 1))
+done <<'CASES'
+tranche-fixes|Fixes PLT-642\nPart of PLT-642\nReste : rien|true|unstarted|wip:optio|
+tranche-no-rest|Part of PLT-642|true|unstarted|wip:optio|
+tranche-unmerged|Part of PLT-642\nReste : la suite|false|unstarted|wip:optio|
+tranche-started|Part of PLT-642\nReste : la suite|true|started|wip:optio|
+tranche-claimed|Part of PLT-642\nReste : la suite|true|unstarted|wip:claude|
+tranche-other-pr|Part of PLT-642\nReste : la suite|true|unstarted|wip:optio|441
+tranche-label-raced|Part of PLT-642\nReste : la suite|true|unstarted|wip:optio||wip:claude|
+tranche-label-removed|Part of PLT-642\nReste : la suite|true|unstarted|wip:optio||__none__|
+tranche-assignee-raced|Part of PLT-642\nReste : la suite|true|unstarted|wip:optio||wip:optio|user-42
+tranche-attachments-unread|Part of PLT-642\nReste : la suite|true|unstarted|wip:optio||wip:optio||true
+CASES
+
+# Une PR jointe dans un dépôt privé sans jeton de lecture est refusée avant
+# l'appel GitHub et ne peut pas laisser passer la tranche.
+dir="$(tranche_case tranche-private-attachment-no-token "$partial" true unstarted wip:optio 441 wip:optio "" false private-repo)"
+run_dispatch "$dir" --apply
+expect_rc "$dir" 0 tranche-private-attachment-no-token
+expect_posts "$dir" "/api/tasks" 0 tranche-private-attachment-no-token
+if grep -Fq "/repos/smadjapaul/private-repo/pulls/441" "$dir/calls.log"; then
+  fail "reason=private_attachment_requested_without_token"
+fi
+cases=$((cases + 1))
+
+# Un dépôt public est lisible sans jeton, mais une réponse HTTP en échec ferme
+# également la tranche après la lecture de la première PR valide.
+dir="$(tranche_case tranche-attachment-read-failure "$partial" true unstarted wip:optio 441 wip:optio)"
+jq -n '{message: "Not Found"}' >"$dir/pr-441.json"
+printf '404' >"$dir/pr-441.json.status"
+add_route "$dir" "api.github.com/repos/smadjapaul/kube-ops/pulls/441" pr-441.json
+run_dispatch "$dir" --apply
+expect_rc "$dir" 0 tranche-attachment-read-failure
+expect_posts "$dir" "/api/tasks" 0 tranche-attachment-read-failure
+grep -Fq "/repos/smadjapaul/kube-ops/pulls/441" "$dir/calls.log" ||
+  fail "reason=attachment_read_failure_not_exercised"
 cases=$((cases + 1))
 
 # --- 20. le script n'écrit pas dans le dépôt ----------------------------------

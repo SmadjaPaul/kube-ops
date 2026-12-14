@@ -104,7 +104,7 @@ assert_yq "$homelab_runner_values | .template.spec.securityContext.fsGroup" '100
 assert_yq "$homelab_runner_values | .template.spec.containers | length" '1'
 assert_yq "$homelab_runner_values | .template.spec.containers[0].name" 'runner'
 assert_yq "$homelab_runner_values | .template.spec.containers[0].image" \
-  'ghcr.io/smadjapaul/arc-ci-runner:tools1-1c0d8bd@sha256:d3e443f998480f7eb2aa29f8b1087d1e48d98feb91b3c2679b5e848776cca4cf'
+  'ghcr.io/smadjapaul/arc-ci-runner:tools1-ed6f7ac@sha256:08b2cb2b324054c562eee1b287e7c7bf86898d398fbcafd9fb062064d2a311ca'
 assert_yq "$homelab_runner_values | .template.spec.containers[0].securityContext.allowPrivilegeEscalation" 'false'
 assert_yq "$homelab_runner_values | .template.spec.containers[0].securityContext.seccompProfile.type" 'RuntimeDefault'
 

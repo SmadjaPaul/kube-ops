@@ -28,7 +28,7 @@ sa version n'est jamais retirée.
 
 Mises à jour : Renovate met à jour `mise.toml`/`mise.lock` (gestionnaire mise),
 `package.json`, l'ARG `MISE_VERSION` et le digest de l'image amont. Playwright
-(`PLAYWRIGHT_VERSION`) suit `scripts/visual/playwright-version.txt` du dépôt
+(`env.PLAYWRIGHT_VERSION` de `mise.toml`) suit `scripts/visual/playwright-version.txt` du dépôt
 website : à changer ensemble, à la main.
 
 `mise.toml` part de celui de homelab-infra (mêmes versions que son `mise.lock`).
