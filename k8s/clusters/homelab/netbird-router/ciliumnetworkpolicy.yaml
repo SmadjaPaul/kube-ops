@@ -79,7 +79,7 @@ spec:
         - matchExpressions:
             - key: k8s:io.kubernetes.pod.namespace
               operator: In
-              values: [argocd, auth, e2e-lasuite, fleet, glance, grist, hermes-engineering,
+              values: [argocd, auth, e2e-lasuite, fleet, glance, grist, headwind-mdm, hermes-engineering,
                 hermes-t-6e91c2a8, immich, karakeep, keda, lasuite, librechat, matrix,
                 mcp-gateway, media, miniflux, monitoring, music-assistant, ntfy, optio,
                 paperless, pinepods, rhdh-poc, rustical-pilot, silverbullet, svc-idp-e2e,
