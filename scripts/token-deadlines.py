@@ -33,7 +33,7 @@ def load_registry(path):
     if not isinstance(instances, list) or not instances:
         raise ValueError("instances absentes")
     for item in instances:
-        if not item.get("instance") or not isinstance(item.get("reminder_days"), int):
+        if not isinstance(item, dict) or not item.get("instance") or not isinstance(item.get("reminder_days"), int):
             raise ValueError("instance invalide")
         if item.get("expires_at") is not None:
             datetime.date.fromisoformat(item["expires_at"])
