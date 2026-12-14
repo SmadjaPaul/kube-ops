@@ -242,3 +242,5 @@ tests/harness/karakeep-agent-openapi-fixture-test.sh
 # PLT-661 : contrat de retention des volumes d'agents.
 tests/harness/optio-volume-retention-contract-test.sh
 tests/harness/hermes-engineering-boundary-test.sh
+# PRD-204 : registre secret-free des jetons du chantier Maison (dates declarees ou relues, sans valeur).
+tests/harness/maison-token-registry-test.sh

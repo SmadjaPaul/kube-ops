@@ -1,6 +1,8 @@
 # PRD-137 : le jeton long-lived de l'utilisateur Home Assistant `reconciler`
 # expire le 21/02/2027 (echeance declaree dans le registre des jetons Maison,
-# fiche Atlas https://github.com/SmadjaPaul/Atlas/blob/main/docs/capabilities/livraison/home-assistant-as-code.md).
+# docs/operations/maison-token-registry.md, entree `ha-reconciler` ; procedure de
+# renouvellement dans la fiche Atlas
+# https://github.com/SmadjaPaul/Atlas/blob/main/docs/capabilities/livraison/home-assistant-as-code.md).
 # Aucune metrique ne publie cette echeance dans le cluster : la regle arme donc
 # une alerte a date fixe, 30 jours avant l'echeance, soit a partir du
 # 22/01/2027. Apres un renouvellement, l'echeance du registre change : la date
