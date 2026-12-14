@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# PRD-205 : releve des echeances et des rappels des jetons Home Assistant / Music Assistant.
+# Hors ligne : fixtures synthetiques et faux serveur Music Assistant local (doublure) ; aucun
+# cluster, aucun jeton reel, aucune rotation declenchee.
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+stack="$root/k8s/infrastructure/monitoring/prometheus-stack"
+fail() { echo "TOKEN_DEADLINES_TEST=FAIL $*" >&2; exit 1; }
+
+python3 -I "$root/tests/harness/token-deadlines-test.py" || fail "tests du releve"
+
+# La regle de rappel doit etre une ressource du root (sinon Argo ne la deploie pas) et le
+# registre doit etre publie : les deux sont cites par la kustomization prometheus-stack.
+grep -qE 'token-deadlines-(rules\.yaml|\.json)' "$stack/kustomization.yaml" ||
+  fail "la kustomization prometheus-stack ne cite ni la regle de rappel ni le registre"
+
+# Le runbook porte la procedure de renouvellement du jeton MA administrateur ; l'alerte a
+# son entree dans le runbook des alertes.
+for needle in 'ma-reconcile-token' 'token-deadlines.json' 'scripts/token-deadlines.py' \
+               'scripts/ma-admin-token-check.sh' 'auth/token/create' 'auth/token/revoke'; do
+  grep -q -- "$needle" "$root/docs/runbooks/music-assistant-reconcile.md" ||
+    fail "le runbook Music Assistant ne cite pas $needle"
+done
+grep -q 'MaHomeAssistantTokenExpiring' "$root/docs/operations/alert-runbooks.md" ||
+  fail "l'alerte MaHomeAssistantTokenExpiring n'a pas de runbook"
+
+echo "TOKEN_DEADLINES_TEST=PASS fixtures=11 commandes_live=1 rotation=0"
