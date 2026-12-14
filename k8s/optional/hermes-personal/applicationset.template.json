@@ -60,6 +60,9 @@
                 "enabled": false,
                 "overwrite": false
               },
+              "tests": {
+                "enabled": false
+              },
               "config": {},
               "dashboard": {
                 "enabled": false
