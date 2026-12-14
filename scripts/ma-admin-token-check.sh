@@ -14,7 +14,7 @@ if [[ -z "$token" ]]; then
   echo "MA_ADMIN_TOKEN=ERROR reason=jeton_absent commands=0"; exit 2
 fi
 # Pas d'argv : `printf` est un builtin et curl lit l'en-tete sur stdin (`-H @-`), teste par token-deadlines-test.sh.
-code="$(printf 'Authorization: Bearer %s\n' "$token" | curl -sS -o /dev/null -w '%{http_code}' \
+code="$(printf 'Authorization: Bearer %s\n' "$token" | curl -sS --max-time 20 -o /dev/null -w '%{http_code}' \
   -X POST -H 'Content-Type: application/json' -H @- \
   --data '{"command":"config/providers","args":{}}' "$url/api")" || {
   echo "MA_ADMIN_TOKEN=ERROR reason=erreur_reseau commands=0"; exit 2; }
