@@ -19,6 +19,7 @@ resources:
   - freelance
   - matrix
   - fleet
+  - headwind-mdm
   - rustical-pilot
   # PLT-237: write RoleBindings of the agent-operator identity (scope.tsv).
   - agent-operator-access

@@ -1,0 +1,4 @@
+name: headwind-mdm
+namespace: headwind-mdm
+postMerge: notify
+preview: false
