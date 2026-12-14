@@ -1,9 +1,7 @@
 # Polyfin `tv.smadja.dev` : renouvellement unique de l'exception publique (2026-12-06)
 
-Statut : décision du propriétaire, renouvellement unique. Échéance
-`2026-12-20T23:59:59Z`, non renouvelable. Plafond testé par
-`tests/harness/polyfin-private-pilot-contract-test.sh` et
-`scripts/polyfin-admission-check.sh` (`publicDecision.renewals` <= 1).
+Statut : historique. Remplacé le 2026-12-14 par D-2026-12-14-03 : l'exposition
+publique n'a plus d'échéance.
 
 Décision de Paul dans le chat, 2026-12-06 (relayée par le coordinateur,
 consignée par un agent ; le texte de la « reco » est reformulé) : « Polyfin on renouvelle, je suis ta

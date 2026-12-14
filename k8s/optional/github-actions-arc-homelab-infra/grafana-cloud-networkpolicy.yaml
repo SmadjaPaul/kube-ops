@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/part-of: github-actions-arc
     policy-type: github-actions-arc
 spec:
-  description: "Allow the homelab-infra CI runner to reach the Grafana Cloud API and the smadja stack only (terraform/grafana-cloud plan and apply)"
+  description: "Allow the homelab-infra CI runner to reach the Grafana Cloud API, the smadja stack and its Synthetic Monitoring API only (terraform/grafana-cloud plan and apply)"
   endpointSelector:
     matchLabels:
       k8s:actions.github.com/scale-set-name: homelab-infra-ci-arc
@@ -17,6 +17,8 @@ spec:
     - toFQDNs:
         - matchName: grafana.com
         - matchName: smadja.grafana.net
+        # PLT-761: Synthetic Monitoring API of the stack region (prod-eu-central-0).
+        - matchName: synthetic-monitoring-api-eu-central-0.grafana.net
       toPorts:
         - ports:
             - port: "443"

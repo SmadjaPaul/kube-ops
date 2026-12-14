@@ -5,8 +5,8 @@ The Polyfin deployment runs the official upstream image, pinned by digest in
 admission policies that `scripts/polyfin-admission-check.sh` applies to it.
 
 - `private-pilot-admission.json`: the active policy (image, digest, accepted
-  findings, expiry). Read by `.github/workflows/polyfin-image-audit.yaml`,
-  `.github/workflows/polyfin-private-pilot-expiry.yaml` and the harness tests.
+  findings, no expiry since D-2026-12-14-03). Read by
+  `.github/workflows/polyfin-image-audit.yaml` and the harness tests.
 - `private-pilot-admission-v060.json`: the policy that the
   `polyfin-admission-check.sh --self-test` cases use.
 
