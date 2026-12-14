@@ -30,25 +30,19 @@ does not remove application data or cache contents.
 The T2 admission is machine-checked by
 `.github/polyfin/private-pilot-admission.json` (perimeter mode
 `public-tunnel-app-auth`) and `scripts/polyfin-admission-check.sh`. It is bound
-to the official upstream `ghcr.io/moodiness/polyfin:0.89.2` linux/amd64 digest
-and expires at `2026-12-20T23:59:59Z` after ONE owner renewal of 7 days
-(2026-12-06, « Polyfin on renouvelle, je suis ta reco »; not renewable, see
-`docs/operations/polyfin-public-renewal-2026-12.md`). The original window was 7 days: the
-decision date is recorded as a calendar date (`decidedAt: 2026-12-06`, no time
-of day, none is invented) and the checker refuses an expiry after decision day
-+ `maxDays` (<= 7) at 23:59:59Z, a decision dated after "now", and an expiry
-more than `maxDays` days after "now". `approval.expiresAt` is the single
-expiry source (`admission.expiresAt` is refused in this mode). Limit:
-`decidedBy: owner` and `decidedAt` are only strings written in the JSON; the
-checker cannot authenticate them. The real guard is Paul's review and merge of
-the change that sets them. The private-pilot acceptance of
-2026-11-30 expired on 2026-12-05 and is **not** renewed: the finding
-rationales were written for a private perimeter and were not re-triaged for
-public exposure (each rationale now says so, and the checker refuses a
-rationale or control that still claims the private perimeter), and the image scan was not replayed since 2026-11-30 (run
-`46322899587`). Merging the public perimeter is the owner's explicit acceptance
-of these residuals, including the CRITICAL libxml2 `CVE-2026-6653`, under
-public exposure. Renewal needs a new owner decision and a replayed scan. The upstream release and GHCR digest are recorded, but
+to the official upstream `ghcr.io/moodiness/polyfin:0.117.2` linux/amd64 digest
+and has **no expiry** since the owner decision of 2026-12-14 (D-2026-12-14-03,
+`perimeter.publicDecision`, `expiry: "none"`). Access in front of
+`tv.smadja.dev` was the owner's condition if it broke no TV app: the Apple TV
+app cannot send the Access credentials, so none is set up. The checker refuses a
+missing expiry without that marker, a marker together with a date, a decision
+dated after "now", and any finding that still claims the private perimeter.
+`decidedBy: owner` is only a string written in the JSON: the real guard is the
+owner's merge of the change. A new image digest still needs a replayed scan and
+a reviewed change. The scan runs on such changes and on manual dispatch only:
+no scheduled rescan exists. The residual findings, including the CRITICAL
+libxml2 `CVE-2026-6653`, were not re-triaged for public exposure. The upstream
+release and GHCR digest are recorded, but
 no upstream Cosign signature or GitHub artifact attestation was found and none
 is claimed. Trivy output remains complete and visible.
 
@@ -193,7 +187,7 @@ candidate evidence is the GitHub Actions artifact
 `polyfin-downstream-candidate-01dfcfa30e78aaf6f28115180d8c90fb61cfc334` from
 workflow run 40564826453. Cosign identity, GitHub SLSA provenance and the
 SPDX SBOM are recorded in the PR evidence. The admission policy does not
-hide these findings; it only authorizes this exact digest until its expiry.
+hide these findings; it only authorizes this exact digest.
 
 **Other findings:** 17 remaining unique Debian CVEs have no fixed-version
 entry in the scanner, including Trivy **CRITICAL `CVE-2026-6653`**
@@ -551,4 +545,4 @@ database before its 0.59 schema migration, qualify the Authentik OIDC sign-in (P
 (issuer/sub mapping, provisioning, log out, Quick Connect), validate Jellyfin
 web/mobile plus AIOStreams/Eclipse network dependencies, then introduce the
 route and image into the admitted root in a dedicated PR. A new image does not
-inherit the 2026-12-20 public-tunnel exception.
+inherit the public-tunnel exception.

@@ -9,7 +9,7 @@ paths and workload privileges.
 | --- | --- | --- |
 | T0 | Critical infrastructure and identity roots | Strict; no residual acceptance without a separate explicit decision |
 | T1 | Applications with important or durable data | High; restore, least privilege and security gates remain strict |
-| T2 | Family media applications (Polyfin, AIOStreams, Jellyfin, RomM, BookOrbit) | Complete Trivy evidence; controlled, expiring residual acceptance is possible |
+| T2 | Family media applications (Polyfin, AIOStreams, Jellyfin, RomM, BookOrbit) | Complete Trivy evidence; controlled residual acceptance is possible |
 | T3 | Disposable synthetic-data pilots | Informational scan; never a production promotion gate |
 
 T2 exceptions require all of the following:
@@ -19,7 +19,7 @@ T2 exceptions require all of the following:
 - preserved Cilium/NetworkPolicy isolation and isolated credentials;
 - non-root execution, no service-account token, dropped capabilities and
   read-only root filesystem where the workload supports them;
-- explicit per-CVE rationale and expiry;
+- explicit per-CVE rationale and expiry (exception: the public Polyfin perimeter has no expiry, D-2026-12-14-03);
 - no known actively exploited vulnerability with an reachable grave impact;
 - immediate re-evaluation on digest, perimeter, privilege or fixed-version
   changes.

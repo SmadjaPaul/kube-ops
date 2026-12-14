@@ -213,15 +213,6 @@ if bash -c 'set -euo pipefail; scope="$(bash -c "exit 17")"; echo "run=$scope"' 
   fail 'a failing selector was masked by the scope capture'
 fi
 
-# Keep the app-specific expiry signal explicit; this PR must not renew it.
-expiry_workflow="$repo_root/.github/workflows/polyfin-private-pilot-expiry.yaml"
-grep -Fq "cron: '0 8 * * *'" "$expiry_workflow" || fail 'expiry schedule was removed'
-grep -Fq 'workflow_dispatch:' "$expiry_workflow" || fail 'manual expiry check was removed'
-grep -Fq "jq -er '.approval.expiresAt'" "$expiry_workflow" || fail 'expiry source was removed'
-# shellcheck disable=SC2016 # literal $mode in the workflow text
-grep -Fq 'Polyfin pilot CVE acceptance (perimeter $mode) is expired' "$expiry_workflow" || fail 'expired admission alert was removed'
-grep -Fq 'exit 1' "$expiry_workflow" || fail 'expired admission no longer fails the workflow'
-
 # Exercise the validator with synthetic renders. This prevents a scope-only PR
 # from silently weakening the route allowlist (public tv.smadja.dev through the
 # tunnel, internal media.smadja.dev, nothing else) or adding another exposure.
