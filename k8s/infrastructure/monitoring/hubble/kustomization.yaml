@@ -3,3 +3,4 @@ kind: Kustomization
 
 resources:
   - http-route.yaml
+  - ciliumnetworkpolicy.yaml
