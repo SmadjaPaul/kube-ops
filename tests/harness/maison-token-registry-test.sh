@@ -8,8 +8,8 @@
 # relecture ; une valeur qui ressemble a un secret ; une echeance declaree
 # contredite par la regle d'alerte qui l'arme ; un identifiant de credential ou
 # une cle de Secret absent du registre ; un cablage cite absent des manifestes ;
-# un perimetre qui derive ; un runbook d'alerte qui ne renvoie pas vers le
-# registre ; une limite de detection non ecrite.
+# un perimetre qui derive ; un runbook qui ne renvoie pas vers le registre ; une
+# limite de detection non ecrite.
 #
 # Statique : aucun reseau, aucune ecriture dans le depot, aucun port fixe.
 set -euo pipefail
@@ -43,9 +43,11 @@ readonly EXCLUDED_IDENTIFIERS=(
   "polyfin-cnpg-r2-credentials" "polyfin-db-app"
 )
 
-# Formes de credential declarees par un manifest : cle Doppler d'un remoteRef,
-# cle d'un Secret, Secret cible, Secret monte ou reference ; "Secret::cle".
-readonly YQ_IDENTIFIERS='(.spec.data[]?.remoteRef.key, (. as $doc | .spec.data[]? | (($doc.spec.target.name? // $doc.metadata.name? // "") + "::" + (.secretKey? // ""))), (. as $doc | (($doc.spec.target.template.data // {}) | keys)[] | (($doc.spec.target.name? // $doc.metadata.name? // "") + "::" + .)), .spec.target.name? // "", .. | select(tag == "!!map") | select(has("secretName")) | .secretName, .. | select(tag == "!!map") | select(has("secret")) | .secret.secretName? // "", .. | select(tag == "!!map") | select(has("secretKeyRef")) | ((.secretKeyRef.name? // "") + "::" + (.secretKeyRef.key? // "")), .. | select(tag == "!!map") | select(has("secretRef")) | ((.secretRef.name? // "") + "::" + (.secretRef.key? // "")))'
+# Mots usuels d'un mot de passe : le contrat refuse leur concatenation.
+readonly MOTS_USUELS='changeme|qwerty|azerty|azertyuiop|qwertyuiop|letmein|welcome|iloveyou|passw0rd|password|motdepasse|admin|secret|soleil|dragon|monkey|shadow|master|football|baseball|superman|batman|bonjour'
+
+# Formes de credential declarees par un manifest : cle Doppler, cle de Secret, Secret cible, monte, projete, reference, tire.
+readonly YQ_IDENTIFIERS='(.spec.data[]?.remoteRef.key, (. as $doc | .spec.data[]? | (($doc.spec.target.name? // $doc.metadata.name? // "") + "::" + (.secretKey? // ""))), (. as $doc | (($doc.spec.target.template.data // {}) | keys)[] | (($doc.spec.target.name? // $doc.metadata.name? // "") + "::" + .)), .spec.target.name? // "", .. | select(tag == "!!map") | select(has("secretName")) | .secretName, .. | select(tag == "!!map") | select(has("secret")) | .secret.secretName? // "", .. | select(tag == "!!map") | select(has("secretKeyRef")) | ((.secretKeyRef.name? // "") + "::" + (.secretKeyRef.key? // "")), .. | select(tag == "!!map") | select(has("secretRef")) | ((.secretRef.name? // "") + "::" + (.secretRef.key? // "")), .. | select(tag == "!!map") | select(has("imagePullSecrets")) | .imagePullSecrets[]?.name? // "", .. | select(tag == "!!map") | select(has("projected")) | .projected.sources[]?.secret.name? // "", .. | select(tag == "!!map") | select(has("nodePublishSecretRef")) | .nodePublishSecretRef.name? // "", .spec.dataFrom[]?.extract.key? // "")'
 
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/maison-token-registry.XXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
@@ -64,8 +66,11 @@ cells() {
   printf '%s\n' "$1" | awk -F'|' '{for (i = 2; i < NF; i++) { c = $i; gsub(/^[ \t]+|[ \t]+$/, "", c); print c }}'
 }
 
-# table_rows : lignes de donnees du tableau du registre (entete et separateur exclus).
-table_rows() { grep -E '^\|' | grep -vE '^\|[[:space:]]*:?-{2,}' | tail -n +2; }
+# table_lines <registre> : lignes du tableau de la section « Registre ».
+table_lines() { awk '/^## /{t=($0 ~ /^## Registre/)?1:0;next} t && /^ *\|/{print}' "$1"; }
+
+# table_rows <registre> : lignes de donnees du registre (entete et separateur exclus).
+table_rows() { table_lines "$1" | grep -vE '^ *\|[ \t]*:?-{2,}' | tail -n +2; }
 
 # glob_to_re <motif> : motif de glob -> expression reguliere ancree.
 glob_to_re() { local g="${1//./\\.}"; printf '^%s$' "${g//\*/.*}"; }
@@ -105,16 +110,16 @@ registry_problems() {
     add "le perimetre de collecte declare par le registre differe de celui du contrat"
 
   # 2. En-tete : les colonnes, dans l'ordre.
-  header="$(grep -E '^\|' "$registry" | head -1)"
+  header="$(table_lines "$registry" | head -1)"
   [[ "$(cells "$header")" == "$(printf '%s\n' "${COLUMNS[@]}")" ]] ||
     add "entete de tableau inattendu"
 
   # 3. Lignes : une entree complete, des dates lisibles, une relecture declaree.
-  out+="$(table_rows <"$registry" | awk -F'|' -f "$tmp/rows.awk")"
+  out+="$(table_rows "$registry" | awk -F'|' -v usuels="$MOTS_USUELS" -f "$tmp/rows.awk")"
 
   # 4. Couverture : chaque credential a une ligne qui nomme le Secret et la cle.
   ids="$(maison_identifiers "$base" "$@")"
-  rows="$(table_rows <"$registry")"
+  rows="$(table_rows "$registry")"
   for id in $ids; do
     name="${id%%::*}"; cle="${id##*::}"; [[ "$id" == *"::"* ]] || cle=""
     [[ " ${EXCLUDED_IDENTIFIERS[*]} " == *" $name "* ]] && continue
@@ -180,11 +185,13 @@ function mot(s,   np, parts, i, p) {
 }
 
 # valeur <chaine> : 1 si la chaine ressemble a une valeur de secret (mots usuels).
-function valeur(s,   n) {
+function valeur(s,   n, u) {
   gsub(/`/, "", s); s = trim(s); gsub(/^[),;:!?]+/, "", s); gsub(/[),;:!?]+$/, "", s)
   n = length(s)
+  u = s; gsub(/[^A-Za-z0-9]/, "", u); u = tolower(u)
   if (n >= 8 && s !~ /[.\/]/ && s ~ /[A-Z]/ && s ~ /[a-z]/ && s ~ /[0-9]/) return 1
-  if (length(s) >= 8 && tolower(s) ~ /^(changeme|qwerty|azerty|letmein|welcome|iloveyou|passw0rd|password|motdepasse|admin|secret|soleil|dragon|monkey|shadow|master|football|baseball|superman|batman|bonjour|azertyuiop|qwertyuiop)+[0-9]*$/) return 1
+  if (n >= 8 && u ~ ("^(" usuels ")+[0-9]*$")) return 1
+  if (n >= 10 && s ~ /[0-9]/ && u ~ ("^(" usuels ")")) return 1
   if (n < 16) return 0
   if (s ~ /^[A-Z0-9]+(_[A-Z0-9]+)+$/) return 0
   if (n >= 24 && s ~ /^[0-9a-fA-F-]+$/ && s ~ /[a-fA-F]/) return 1
@@ -194,7 +201,7 @@ function valeur(s,   n) {
   return (n >= 20)
 }
 
-mode == "valeur" { if (valeur($0)) print $0; next }
+mode == "valeur" { if (valeur($0)) print "valeur"; next }
 
 {
   n = NF - 2
@@ -249,6 +256,7 @@ metadata: {name: mcp-gateway-ha-test}
 spec:
   target: {name: mcp-gateway-ha-test}
   data: [{remoteRef: {key: APP_FAKE_HA_TOKEN}}]
+  dataFrom: [{extract: {key: APP_FAKE_FROM_KEY}}]
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -256,18 +264,16 @@ metadata: {name: mcp-gateway-ha-test}
 spec:
   template:
     spec:
-      volumes: [{name: config, secret: {secretName: fake-mounted-secret}}]
+      volumes: [{name: config, secret: {secretName: fake-mounted-secret}}, {name: proj, projected: {sources: [{secret: {name: fake-projected-secret}}]}}, {name: csi, csi: {nodePublishSecretRef: {name: fake-csi-secret}}}]
+      imagePullSecrets: [{name: fake-pull-secret}]
       containers: [{name: app, env: [{valueFrom: {secretKeyRef: {name: fake-env-secret, key: fake-key}}}], envFrom: [{secretRef: {name: fake-envfrom-secret}}]}]
 YAML
 out="$(registry_problems "$registry" "$rule" "$repo_root" \
   "$tmp/extra/k8s/applications/platform/mcp-gateway|mcp-gateway-ha*")"
-for attendu in "identifiant absent du registre : APP_FAKE_HA_TOKEN" \
-  "identifiant absent du registre : fake-mounted-secret" \
-  "identifiant absent du registre : fake-env-secret" \
-  "identifiant absent du registre : fake-envfrom-secret" \
-  "cle de secret absente du registre : fake-env-secret/fake-key"; do
-  grep -qF -- "$attendu" <<<"$out" || fail "self-test : $attendu n'a pas ete signale : $out"
+for attendu in APP_FAKE_HA_TOKEN APP_FAKE_FROM_KEY fake-mounted-secret fake-env-secret fake-envfrom-secret fake-pull-secret fake-projected-secret fake-csi-secret; do
+  grep -qF -- "identifiant absent du registre : $attendu" <<<"$out" || fail "self-test : $attendu n'a pas ete signale : $out"
 done
+grep -qF -- "cle de secret absente du registre : fake-env-secret/fake-key" <<<"$out" || fail "self-test : la cle de fake-env-secret n'a pas ete signalee : $out"
 
 # Un nom cite dans la prose du registre ne vaut pas une ligne du registre.
 sed 's#^Aucune valeur#Aucune valeur fake-mounted-secret#' "$registry" >"$tmp/prose.md"
@@ -276,12 +282,15 @@ out="$(registry_problems "$tmp/prose.md" "$rule" "$repo_root" \
 grep -qF -- "identifiant absent du registre : fake-mounted-secret" <<<"$out" ||
   fail "self-test : un nom cite en prose ne vaut pas une ligne du registre : $out"
 
+# Une seconde table ne change pas les entrees du registre.
+{ cat "$registry"; printf '\n| Autre | Table |\n| --- | --- |\n| x | y |\n'; } >"$tmp/deux.md"
+[[ "$(table_rows "$tmp/deux.md" | wc -l)" == "9" ]] || fail "self-test : une seconde table change les entrees du registre"
+
 # --- fixtures de valeur : la heuristique du registre, pas gitleaks (le filet).
-refuses=("a3f9c2b1d4e5f60718293a4b5c6d7e8f" "x7f3k9m2p/q4w8z1n5v6c0b3h7" "aBcD-1234-eFgH-5678-XyZa"
-  "abcd1234efgh5678ijkl" "3f8a1b2c-4d5e-6f70-8192-a3b4c5d6e7f" "Passw0rd" "changeme" "password123" "motdepasse2024" "soleilsoleil")
-for value in "${refuses[@]}"; do
-  out="$(printf '%s\n' "$value" | awk -f "$tmp/rows.awk" -v mode=valeur)"
-  [[ -n "$out" ]] || fail "self-test : la valeur $value n'a pas ete refusee"
+refuses=("a3f9c2b1d4e5f60718293a4b5c6d7e8f" "x7f3k9m2p/q4w8z1n5v6c0b3h7" "aBcD-1234-eFgH-5678-XyZa" "abcd1234efgh5678ijkl" "3f8a1b2c-4d5e-6f70-8192-a3b4c5d6e7f" "Passw0rd" "changeme" "password123" "motdepasse2024" "soleilsoleil" "soleil8f3k9m2p" "azertyuiop")
+for i in "${!refuses[@]}"; do
+  out="$(printf '%s\n' "${refuses[$i]}" | awk -f "$tmp/rows.awk" -v mode=valeur -v usuels="$MOTS_USUELS")"
+  [[ -n "$out" ]] || fail "self-test : la fixture de valeur #$i n'a pas ete refusee"
 done
 
-echo "MAISON_TOKEN_REGISTRY=PASS entries=$(table_rows <"$registry" | wc -l | tr -d ' ')"
+echo "MAISON_TOKEN_REGISTRY=PASS entries=$(table_rows "$registry" | wc -l | tr -d ' ')"

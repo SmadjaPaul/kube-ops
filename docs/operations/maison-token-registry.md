@@ -4,8 +4,7 @@ Le chantier Maison relie Home Assistant, Music Assistant, Polyfin et l'agent
 `agent-maison`. Ce registre réunit, **sans valeur**, chaque jeton du chantier :
 propriétaire, emplacement logique, échéance, mode de renouvellement. Le contrat
 CI refuse un registre qui porterait une valeur ou une entrée incomplète. Il ne
-remplace pas la fiche Atlas (`home-assistant-as-code`) : il porte les dates, elle
-la procédure.
+remplace pas la fiche Atlas (`home-assistant-as-code`) : il porte les dates.
 
 ## Dates : déclarées ou relues
 
@@ -17,8 +16,7 @@ pas quand. `Échéance relue` est la date lue dans le système vivant, avec
 que cette lecture lit, en `Secret::clé` ou en job : une relecture "runtime" sans
 source nommée n'est pas une relecture. Une ligne ne porte qu'une des deux
 natures d'échéance ; `non relue` dit une chose vérifiée, pas une omission. Le
-registre est ouvert le 2026-12-14 en dates **déclarées** seulement : son auteur
-n'avait pas accès au cluster.
+registre est ouvert le 2026-12-14 en dates **déclarées** (pas d'accès au cluster).
 
 ## Registre
 
@@ -39,12 +37,11 @@ n'avait pas accès au cluster.
 Aucune valeur de jeton, de secret ou de mot de passe ; aucune valeur
 d'identifiant de client, un identifiant public n'étant pas un secret. Les
 identifiants CNPG et les clés R2 de la chaîne de sauvegarde ont un autre
-propriétaire et un autre cycle de vie
-(`docs/operations/cnpg-cluster-inventory.md`,
+propriétaire et un autre cycle de vie (`docs/operations/cnpg-cluster-inventory.md`,
 `docs/operations/plt-286-restic-backups.md`). Le contrat exclut nommément :
 `APP_HASSIO_OAUTH_CLIENT_ID` (identifiant de client public),
-`R2_CNPG_WRITER_ACCESS_KEY_ID`, `R2_CNPG_WRITER_SECRET_ACCESS_KEY` et
-`R2_S3_ENDPOINT` (chaîne de sauvegarde), `polyfin-cnpg-r2-credentials` et
+`R2_CNPG_WRITER_ACCESS_KEY_ID`, `R2_CNPG_WRITER_SECRET_ACCESS_KEY`,
+`R2_S3_ENDPOINT` (chaîne de sauvegarde), `polyfin-cnpg-r2-credentials`,
 `polyfin-db-app` (Secrets CNPG). Toute autre credential du périmètre doit
 figurer au registre : une exclusion absente fait échouer le contrat.
 
@@ -52,13 +49,13 @@ figurer au registre : une exclusion absente fait échouer le contrat.
 
 Le contrat lit les manifestes de ce périmètre et collecte, dans chaque document
 retenu, les identifiants de credential que le document déclare : clé Doppler
-d'un `remoteRef`, clé d'un Secret (`secretKey`), nom du Secret cible d'un
-`ExternalSecret`, nom d'un Secret monté (`secretName`) ou référencé
-(`secretKeyRef`, `secretRef`, `envFrom`). Une référence qui porte une clé est
-collectée avec elle : une clé secrète absente des `remoteRef` compte autant
-qu'une autre. Tout identifiant collecté doit figurer au registre, dans une ligne
-qui le nomme, sauf exclusion nommée plus haut. Le registre déclare le périmètre
-que le contrat compare à celui qu'il explore (une dérive est refusée) :
+d'un `remoteRef` ou d'un `dataFrom`, clé d'un Secret (`secretKey`), nom du
+Secret cible d'un `ExternalSecret`, nom d'un Secret monté (`secretName`,
+`projected`), référencé (`secretKeyRef`, `secretRef`, `envFrom`) ou tiré
+(`imagePullSecrets`). Une référence qui porte une clé est collectée avec elle.
+Tout identifiant collecté doit figurer au registre, dans une ligne qui le nomme,
+sauf exclusion nommée plus haut. Le registre déclare le périmètre que le
+contrat compare à celui qu'il explore (une dérive est refusée) :
 
 - `k8s/applications/automation/hassio` : `*`
 - `k8s/applications/automation/music-assistant` : `*`
@@ -66,8 +63,7 @@ que le contrat compare à celui qu'il explore (une dérive est refusée) :
 - `k8s/applications/platform/mcp-gateway` : `mcp-gateway-ha*`
 - `k8s/infrastructure/auth/authentik/extra` : `authentik-blueprint-polyfin*`
 
-`*` = tous les documents de l'arbre ; sinon, motif sur `metadata.name`. Les deux
-derniers arbres ne gardent que la part du chantier.
+`*` = tous les documents de l'arbre ; sinon, motif sur `metadata.name`.
 
 ## Mise à jour
 
@@ -77,14 +73,13 @@ derniers arbres ne gardent que la part du chantier.
    refuse une ligne incomplète, une date relue sans sa date de relecture, une
    valeur, une échéance contredite par la règle d'alerte, un identifiant ou une
    clé de Secret absent du registre, un câblage `Secret::clé` ou une clé cités
-   que les manifestes ne déclarent pas, un périmètre qui dérive, un runbook
-   d'alerte qui ne renvoie plus vers ce registre, une limite de détection non
-   écrite.
+   que les manifestes ne déclarent pas, un périmètre qui dérive, un runbook qui
+   ne renvoie plus vers ce registre, une limite de détection non écrite.
 3. Le refus de valeur porte sur les formes qu'un secret prend : clé privée,
    jeton de forge, JWT, hexadécimale longue, UUID, mélange court mixed-case
-   avec chiffre, mot de passe usuel ou composé de mots usuels (`password123`,
-   `soleilsoleil`), long à forte entropie. Une valeur collée hors de ces
-   signatures peut passer : le filet réel est `gitleaks`.
+   avec chiffre, mot de passe usuel ou composé de mots usuels (`password123`),
+   long à forte entropie. Une valeur collée hors de ces signatures peut
+   passer : le filet réel est `gitleaks`.
 4. Une relecture se prouve au runtime, à la source que la colonne « Source de
-   la relecture » nomme : l'identité `agent-operator` (`scripts/kubectl-ro.sh`) ou
-   le job qui porte le jeton, jamais l'identité opérateur ni une console.
+   la relecture » nomme : l'identité `agent-operator` (`scripts/kubectl-ro.sh`)
+   ou le job qui porte le jeton, jamais l'identité opérateur ni une console.
