@@ -131,6 +131,6 @@ Ne pas changer un mot de passe à la main dans Authentik : Doppler et Authentik 
 | Blueprints `qa-e2e-user` et `qa-agent-e2e` appliqués, hash égal à Git | PASS (RECONCILED) |
 | Quatre comptes actifs, types et groupes égaux aux blueprints ; aucun compte `agent-e2e-*` restant | PASS (RUNTIME) |
 | Quatre clés présentes dans `cluster/prd` (noms seulement) ; ExternalSecret `SecretSynced` | PASS (RECONCILED) |
-| Dernier login : `e2e-user-secondary` le 07/12, `e2e-user` le 08/11, `test-userready` aucun | constat |
-| Login réel de chaque compte et validité des valeurs Doppler | NOT_TESTED |
+| Connexions passées (événements Authentik lus le 14/12) : `e2e-user` 99 depuis le 30/09, la dernière le 08/11 ; `e2e-user-secondary` 4 depuis le 04/11, la dernière le 07/12 ; `test-userready` aucune | constat |
+| Login de `test-userready` ; validité actuelle des valeurs Doppler des trois comptes | NOT_TESTED |
 | Appel API avec le jeton `agent-e2e` ; comptes résiduels dans les applications | NOT_TESTED |
