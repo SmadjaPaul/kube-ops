@@ -307,6 +307,23 @@ class TriageTest(unittest.TestCase):
         removed = [(v["id"], v["label"]) for n, v in world.writes if n == "issueRemoveLabel"]
         self.assertEqual([("id-PLT-1", "l-wip:optio")], removed)
 
+    def test_interrupted_split_still_takes_the_parent_out_of_the_queue(self):
+        world = World([issue("PLT-1", labels=["wip:optio"], comments={"nodes": [self.STOP]})])
+        real, creates = world.http, []
+
+        def http(method, url, headers, body=None):
+            if body and "issueCreate(" in json.loads(body).get("query", ""):
+                creates.append(url)
+                if len(creates) == 2:
+                    return 200, json.dumps({"data": {"issueCreate": {"success": False}}})
+            return real(method, url, headers, body)
+
+        world.http = http
+        self.run_pass(world, [self.split_parts()])
+        self.assertEqual(2, len(creates))
+        removed = [(v["id"], v["label"]) for n, v in world.writes if n == "issueRemoveLabel"]
+        self.assertEqual([("id-PLT-1", "l-wip:optio")], removed)
+
     def test_open_blocker_stops_admission_and_its_completion_restores_it(self):
         for state, taken in (("unstarted", 0), ("started", 0), ("completed", 1), ("canceled", 1)):
             with self.subTest(blocker=state):
