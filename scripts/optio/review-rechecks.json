@@ -10,5 +10,23 @@
     "head": "03fc3989d01629230d346387452145928fe767bc",
     "reason": "Faux positif du verdict #150661163302 : les constats bloquants/majeurs ne correspondent pas au code du head exact.",
     "evidence": "Sur 03fc3989d01629230d346387452145928fe767bc, check-silverbullet-search-contract.mjs épingle linux-x64 avec SHA-256; silverbullet-search-bench.mjs persistedHash trie les fichiers, normalise les chemins relatifs et hache chemin + NUL + octets; il compare source/copie. Le même corpus servi de 1 000 pages est haché avant arrêt puis après restauration et comparé. V1 Contract et CI requise exact-head PASS; revue statique indépendante Convergence PASS."
+  },
+  {
+    "pr": 2682,
+    "head": "89b78aa963119eb7f79434ba01f7a980224e2b84",
+    "reason": "Faux positif du check #151836325051 : le test est dit non exécuté par la CI, et les deux constats majeurs ne correspondent pas au code.",
+    "evidence": "v1-contract (job 151824352660) a exécuté tests/harness/token-deadlines-test.sh avec rc=0. Une règle non reconnue donne REMINDER_MISSING et rc=1. Le Secret ma-reconcile-token est natif et aucun manifeste ne le réécrit. Détail : kube-ops#2682 (commentaire 7710307217)."
+  },
+  {
+    "pr": 2694,
+    "head": "1d3b69c0277ecb7812f6b6f0a5dad2630502a699",
+    "reason": "Faux positif du check #151843997034 : la sonde attend NODATA au sous-nom, et non une réponse publique.",
+    "evidence": "check_resolver_nodata.py échoue si le sous-nom rend une réponse ; le test hors ligne passe et attend le code 1 sur une réponse publique. RUNTIME LAN du 14/12 : --via-unifi PASS names=48, sous-nom non délégué servi par le wildcard public. Détail : kube-ops#2694 (commentaire 7710308090)."
+  },
+  {
+    "pr": 2697,
+    "head": "fbdd8621d2a4c65435be6bd41685ee1d86c9a880",
+    "reason": "Faux positif du check #151904342929 : le test lit bien le lock, et le lock porte les deux plateformes de l'image.",
+    "evidence": "arc-ci-runner-drift-test.sh PASS sur la tête ; node 26.13.1 porte linux-x64 et linux-arm64 ; mise install --locked réussit sur amd64 (job 151895564372) et arm64 (job 151895564514). Détail : kube-ops#2697 (commentaire 7710308666)."
   }
 ]
