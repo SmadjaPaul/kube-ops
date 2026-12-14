@@ -5,6 +5,7 @@ resources:
   - resources.yaml
   - secrets.yaml
   - hermes-personal-key.yaml
+  - hermes-engineering-key.yaml
   - eso-k8s-reader-rbac.yaml
   - incident-sentinel-key.yaml
   - optio-key.yaml

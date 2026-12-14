@@ -44,13 +44,15 @@ sans autre effet de bord. Retour arrière : revert de la PR (ni receiver, ni URL
 
 - **Sens** : au moins 75 % des 24 PVC du quota (18) sont pris depuis 30 min — l'alerte compte les PVC,
   pas l'espace. À 24, plus aucun pod d'agent ne démarre : ses PVC ne peuvent plus être créés.
-- **Cause probable** : des pods d'agent inactifs gardent leurs StatefulSet et leurs volumes. Le janitor
-  PLT-516 ne libère qu'une tâche de dépôt arrêtée depuis 2 h à l'état `needs_attention`, `failed`,
-  `cancelled` ou `pr_opened` : un travail actif ou récent garde ses volumes. Sinon la rétention
-  (`whenDeleted: Delete`) n'a pas été appliquée et les volumes survivent à leur StatefulSet.
+- **Cause probable** : les volumes des dépôts sont conservés (`whenDeleted: Retain`, PLT-661) : le PVC
+  d'un StatefulSet supprimé reste orphelin et occupe une place du quota. Le janitor PLT-516 ne libère
+  qu'une tâche de dépôt arrêtée depuis 2 h à l'état `needs_attention`, `failed`, `cancelled` ou
+  `pr_opened` : un travail actif ou récent garde son StatefulSet et ses volumes.
 - **Première vérification** : `bash scripts/kubectl-ro.sh get resourcequota optio-agents -n optio -o yaml`
   (`used`/`hard`), puis `bash scripts/kubectl-ro.sh get pvc -n optio` (nombre et âge) et
-  `get statefulsets -n optio -l managed-by=optio` (les agents qui les tiennent).
+  `get statefulsets -n optio -l managed-by=optio` (les agents qui les tiennent). Les PVC orphelins
+  sont ceux dont le StatefulSet n'existe plus : leur nettoyage est décrit dans
+  [optio-entretien.md](optio-entretien.md), section « Les PVC orphelins (PLT-661) ».
 
 ## OptioAgentSlotsStuck
 
@@ -66,7 +68,7 @@ sans autre effet de bord. Retour arrière : revert de la PR (ni receiver, ni URL
 
 - **Sens** : le CronJob `optio-secret-sync` (toutes les 15 min) n'a pas réussi depuis plus d'une heure.
   La clé privée de la passerelle et la clé d'intake Linear ne sont plus rafraîchies, et le janitor PLT-516
-  ne libère plus ni pods ni volumes : c'est la cause amont des deux alertes ci-dessus.
+  ne libère plus les pods d'agents : c'est la cause amont des deux alertes ci-dessus.
 - **Cause probable** : le Job échoue (`SYNC_STATUS=FAIL`) : variable d'entrée vide, base
   `pg-shared-homelab` injoignable, table interne absente de l'image épinglée. Ou le pod ne démarre pas
   (Secret d'entrée manquant : `optio-llm`, `optio-db`, `optio-app`), le CronJob est suspendu, ou le Job

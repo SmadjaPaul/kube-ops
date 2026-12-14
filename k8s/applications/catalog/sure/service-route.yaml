@@ -17,6 +17,10 @@ metadata:
   namespace: sure
 spec:
   parentRefs:
+    # PLT-176 (MANDAT 51) : Internet derriere Cloudflare Access family-sure (homelab-infra),
+    # applique avant cette route. Retour arriere : retirer external ici d'abord.
+    - name: external
+      namespace: gateway
     - name: internal
       namespace: gateway
   hostnames:

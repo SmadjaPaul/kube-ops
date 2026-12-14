@@ -9,6 +9,26 @@ spec:
     - secretKey: PAPERLESS_SECRET_KEY
       remoteRef: { key: APP_PAPERLESS_SECRET_KEY }
 ---
+# Connexion Authentik (blueprint apps-paperless.yaml) : même clé Doppler des deux côtés.
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata: { name: paperless-oidc, namespace: paperless }
+spec:
+  refreshInterval: 1h
+  secretStoreRef: { name: doppler-cluster, kind: ClusterSecretStore }
+  target:
+    name: paperless-oidc
+    creationPolicy: Owner
+    template:
+      data:
+        PAPERLESS_SOCIALACCOUNT_PROVIDERS: >-
+          {"openid_connect":{"OAUTH_PKCE_ENABLED":true,"APPS":[{"provider_id":"authentik","name":"Authentik",
+          "client_id":"paperless","secret":{{ .clientSecret | toJson }},
+          "settings":{"server_url":"https://auth.smadja.dev/application/o/paperless/.well-known/openid-configuration"}}]}}
+  data:
+    - secretKey: clientSecret
+      remoteRef: { key: APP_PAPERLESS_OAUTH_CLIENT_SECRET }
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata: { name: paperless-redis, namespace: paperless }

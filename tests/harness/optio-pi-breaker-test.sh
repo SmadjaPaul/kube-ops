@@ -23,9 +23,13 @@ fi
 # Politique livrée figée en entier : un changement de seuil ou de sorte doit modifier ce test aussi.
 jq -e '. == {schema: 1,
   immediate: ["security_violation", "quota_unrecognized", "quality_regression"],
-  functional: ["no_pr", "functional_failure"], neutral: ["quota", "infra", "cancelled"],
+  functional: ["no_pr", "functional_failure"], neutral: ["quota", "infra", "cancelled", "admission_rejected"],
   success: ["success"], success_sources: ["pi-merge", "owner-merge", "optio-merged"],
-  consecutive_failures: 2, window: {size: 10, max_failures: 5}, lift_by: ["SmadjaPaul"]}' \
+  consecutive_failures: 2, window: {size: 10, max_failures: 5}, lift_by: ["SmadjaPaul"],
+  admission_rejections: [
+    {repo: "agent-harness", task_id: "6f3d9628-700c-480e-9689-a9be0b3f82cf", created_at: "2026-12-01T23:22:04Z"},
+    {repo: "agent-harness", task_id: "ebb3d47b-8473-48f3-9a17-64d52bcf22d9", created_at: "2026-12-01T23:24:04Z"}
+  ]}' \
   "$policy" >/dev/null || fail "reason=shipped_policy"
 
 NOW=2026-11-30T20:00:00Z
@@ -69,8 +73,11 @@ suspended kube-ops && fail "case=interrupted"
 events "$(ev kube-ops a 10 no_pr)" "$(ev kube-ops b 11 quota)" "$(ev kube-ops c 12 infra)" "$(ev kube-ops d 13 no_pr)"
 evaluate neutral-skipped 0
 rule_is kube-ops consecutive || fail "case=neutral-skipped"
-events "$(ev kube-ops a 10 quota)" "$(ev kube-ops b 11 quota)" "$(ev kube-ops c 12 infra)"; evaluate neutral-only 0
+events "$(ev kube-ops a 10 quota)" "$(ev kube-ops b 11 infra)" "$(ev kube-ops c 12 cancelled)" \
+  "$(ev kube-ops d 13 admission_rejected)"; evaluate neutral-only 0
 suspended kube-ops && fail "case=neutral-only"
+jq '.admission_rejections += [.admission_rejections[0]]' "$policy" >"$tmp/bad-adjudication.json"
+evaluate duplicate-adjudication 2 --policy "$tmp/bad-adjudication.json"
 # Fenêtre : 5 échecs sur les 10 derniers, sans 2 de suite.
 list=()
 for i in 0 1 2 3 4; do list+=("$(ev kube-ops "f$i" "1$i" no_pr)" "$(ev kube-ops "s$i" "1$i" success)"); done

@@ -75,7 +75,7 @@ d'agent, image Redis, somme de contrôle de la ConfigMap). RUNTIME : NOT_TESTED.
 | Redis (défaut du chart) | `redis:7-alpine` `6ba19c50…` | `redis:7.4.12-alpine3.22` `7f7d30b7…` |
 
 Ce qui change pour nous : 0.26.10 reprend une tâche dont la CI est rouge quand le suivi de PR la voit en
-premier (reprise native, inactive tant que le dispatch pose `autoResume: false`), recrée un pod de dépôt
+premier (reprise native, active seulement sur les tâches `autoResume: true` d'agent-harness, PLT-773), recrée un pod de dépôt
 dont le StatefulSet a été supprimé, et ajoute **une migration** (colonne d'espace de travail des
 fournisseurs de tickets, appliquée au démarrage). 0.26.11 et 0.26.12 : correctifs de sécurité, aucune
 migration. Redis n'a pas de persistance : son redémarrage vide la file, le réconciliateur la reconstruit
@@ -85,7 +85,7 @@ Preuve Pi : `dispatch.sh` n'accepte qu'une preuve enregistrée sous `0.26.12`. `
 aucune : l'admission de `agent-harness` ne change pas. L'image Pi dérive toujours d'`optio-agent-node:0.26.4`.
 
 Changement de comportement : à partir de 0.26.10, une tâche dont la CI est rouge peut passer en
-`needs_attention` même avec `autoResume: false` (aucune reprise lancée).
+`needs_attention` même avec `autoResume: false` (aucune reprise lancée) ; sur une tâche `autoResume: true`, Optio reprend d'abord (plafond), puis `needs_attention`.
 
 Avant le merge : dump logique de la base `optio` du jour (Job `pg-shared-homelab-dump` `Complete`, ligne
 `uploaded pg-shared-homelab/optio/<horodatage>.dump` dans ses journaux), aucune tâche `running`.

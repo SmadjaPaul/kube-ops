@@ -13,6 +13,8 @@ tests/harness/trilium-probe-test.sh
 # PRD-152 : les sondes de Miniflux visent ses points natifs (/readyz, /healthz), pas la
 # racine / qui ne touche jamais PostgreSQL.
 tests/harness/miniflux-probe-test.sh
+tests/harness/miniflux-agent-fixture-contract-test.sh
+tests/harness/mealie-agentgateway-openapi-fixture-test.sh
 # PRD-151 : le provider Authentik Miniflux utilise le callback strict, les groupes permis
 # et les mêmes clés Doppler que l'ExternalSecret applicatif, sans secret littéral.
 tests/harness/miniflux-authentik-blueprint-contract-test.sh
@@ -51,6 +53,7 @@ tests/harness/longhorn-servicemonitor-contract-test.sh
 tests/harness/longhorn-offsite-pvc-contract-test.sh
 tests/harness/longhorn-tier-restore-runbook-test.sh
 tests/harness/bookorbit-staged-contract-test.sh
+tests/harness/vikunja-mcp-fixture-contract-test.sh
 tests/harness/qbittorrent-mam-contract-test.sh
 tests/harness/authentik-human-users-contract-test.sh
 tests/harness/authentik-friends-contract-test.sh
@@ -74,6 +77,8 @@ tests/agent-guard/kubectl-ro-session-test.sh
 tests/agent-guard/agent-memory-entry-test.sh
 tests/harness/dns-exact-resolver-contract-test.sh
 tests/harness/dns-exact-resolver-routes-test.sh
+# PLT-149 : comparaison de la liste exacte avec les HTTPRoutes vivantes (fixtures).
+tests/harness/dns-private-hostnames-generator-test.sh
 tests/harness/app-test-contract-test.sh
 tests/harness/eso-generated-secrets-contract-test.sh
 tests/harness/verify-revision-test.sh
@@ -229,5 +234,17 @@ tests/harness/silverbullet-contract-test.sh
 tests/harness/grist-contract-test.sh
 # PLT-821 : contrat de la fondation SQL-first d'Orilue (sources, projections, droits de lecture, echelle Cilium).
 tests/harness/orilue-sql-first-contract-test.sh
+# PLT-835 : contrat de la base `freelance` du cluster partage (role genere dans le cluster,
+# isolation PUBLIC, entree limitee au namespace consommateur, aucun schema applicatif).
+tests/harness/freelance-database-contract-test.sh
 # PLT-824 : portail Glance non sensible et une seule BI, sans preuve end-to-end.
 tests/harness/personal-analytics-contract-test.sh
+# PRD-177 : sélection Compose locale, contexte validé et repli synthétique.
+tests/fixtures/reactive-resume/local.test.sh
+tests/harness/karakeep-agent-openapi-fixture-test.sh
+# PLT-661 : contrat de retention des volumes d'agents.
+tests/harness/optio-volume-retention-contract-test.sh
+tests/harness/hermes-engineering-boundary-test.sh
+# PLT-843 : routeur NetBird homelab dormant jusqu'à la promotion de la clé;
+# exclusion CCNP et /32/ports réseau vérifiés statiquement.
+tests/harness/netbird-homelab-router-contract-test.sh

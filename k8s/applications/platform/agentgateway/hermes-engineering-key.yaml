@@ -1,0 +1,38 @@
+# PLT-746: generated Engineering inference identity, never copied from Personal.
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata:
+  name: llm-hermes-engineering
+  namespace: agentgateway
+  annotations:
+    argocd.argoproj.io/sync-wave: "-6"
+spec:
+  length: 48
+  digits: 10
+  symbols: 0
+  allowRepeat: true
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: llm-hermes-engineering
+  namespace: agentgateway
+  annotations:
+    kube-ops.io/secret-class: T4
+    kube-ops.io/not-data-key: "internal inference bearer credential; encrypts no persisted data"
+    argocd.argoproj.io/sync-wave: "-5"
+spec:
+  refreshPolicy: CreatedOnce
+  target:
+    name: llm-hermes-engineering
+    creationPolicy: Orphan
+    template:
+      engineVersion: v2
+      data:
+        HERMES_ENGINEERING_AGENTGATEWAY_KEY: "{{ .password }}"
+  dataFrom:
+    - sourceRef:
+        generatorRef:
+          apiVersion: generators.external-secrets.io/v1alpha1
+          kind: Password
+          name: llm-hermes-engineering

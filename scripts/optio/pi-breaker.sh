@@ -104,7 +104,7 @@ load "$policy" 'null' "$work/policy.json"
 load "$events" 'null' "$work/events.json"
 load "$lifts" '{"schema":1,"lifts":[]}' "$work/lifts.json"
 
-jq -e '
+jq -e --arg ts "$TS_JQ" --arg repo "$REPO_JQ" '
   def kinds: type == "array" and length > 0 and all(.[]; type == "string");
   def posint: type == "number" and . >= 1 and . == floor;
   .schema == 1 and (.immediate | kinds) and (.functional | kinds) and (.neutral | kinds)
@@ -112,6 +112,14 @@ jq -e '
   and (.consecutive_failures | posint) and (.window.size | posint) and (.window.max_failures | posint)
   and (.window.max_failures <= .window.size)
   and ((.immediate + .functional + .neutral + .success) | length == (unique | length))
+  and (if has("admission_rejections") then
+    (.neutral | index("admission_rejected") != null)
+    and (.admission_rejections | type == "array"
+      and all(.[]; (.repo | type == "string" and test($repo))
+        and (.task_id | type == "string" and test("\\A[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\\z"))
+        and (.created_at | type == "string" and test($ts)))
+      and (length == (unique_by(.task_id) | length)))
+  else true end)
 ' "$work/policy.json" >/dev/null || die "invalid policy (kinds must be disjoint, thresholds >= 1)"
 
 jq -e --arg ts "$TS_JQ" --arg repo "$REPO_JQ" '

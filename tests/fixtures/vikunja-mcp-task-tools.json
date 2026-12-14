@@ -1,0 +1,38 @@
+{
+  "fixtureOnly": true,
+  "upstream": {
+    "repository": "go-vikunja/vikunja",
+    "release": "v2.8.0",
+    "exposureSource": "pkg/modules/mcp/exposure.go",
+    "tokenSettingsSource": "pkg/routes/api/v2/mcp.go"
+  },
+  "endpoint": "https://vikunja.invalid/api/v2/mcp",
+  "authentication": {
+    "scheme": "bearer",
+    "permissions": [
+      "mcp:access",
+      "tasks:read_all",
+      "tasks:read_one",
+      "tasks:create",
+      "tasks:update"
+    ],
+    "token": null
+  },
+  "allowTools": [
+    "tasks_list",
+    "tasks_read",
+    "tasks_create",
+    "tasks_update"
+  ],
+  "denyExamples": [
+    "tasks_delete",
+    "tasks_bulk_create",
+    "tasks_bulk_update",
+    "projects_delete",
+    "project_teams_create",
+    "task_comments_create",
+    "task_attachments_delete",
+    "teams_members_add"
+  ],
+  "expectedRefusal": "A real call is not authorized by this fixture; backend permissions and tool filtering remain NOT_PROVEN."
+}

@@ -56,3 +56,26 @@ spec:
             app.kubernetes.io/name: paperless-mcp
       toPorts:
         - ports: [{port: "3000", protocol: TCP}]
+    # Engineering: official Linear MCP endpoint only (single FQDN, TLS 443, no wildcard). Cilium toFQDNs is host-level by design (no TLS interception, so no path match, same as the other egress rules here); the path /mcp/readonly, the four-tool allowlist and the read-scoped key are enforced by the gateway route and the key.
+    - toFQDNs:
+        - matchName: mcp.linear.app
+      toPorts:
+        - ports: [{port: "443", protocol: TCP}]
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: agent-observers
+            app.kubernetes.io/name: argocd-mcp
+      toPorts:
+        - ports: [{port: "3000", protocol: TCP}]
+    # Engineering GitHub MCP; no general github.com egress.
+    - toFQDNs:
+        - matchName: api.githubcopilot.com
+      toPorts:
+        - ports: [{port: "443", protocol: TCP}]
+    # Engineering Optio MCP, internal API only; authorization stays in the gateway and Optio.
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: optio
+            app: optio-api
+      toPorts:
+        - ports: [{port: "4000", protocol: TCP}]
