@@ -102,6 +102,45 @@ test("un refus ponctuel n'exclut pas l'entreprise, l'exclusion si", () => {
   assert.ok(ranked(revoked).offers.some((o) => o.id === "J01"));
 });
 
+test("déduplique le même poste publié sous deux URL", () => {
+  const other = { ...offers[0], id: "J12", source: "https://example.org/x" };
+  other.company = " a ";
+  const { duplicates } = triage.dedupe([offers[0], other]);
+  assert.deepEqual(
+    duplicates.map((d) => [d.id, d.duplicateOf]),
+    [["J12", "J01"]],
+  );
+  const unnamed = [{ id: "J13" }, { id: "J14" }];
+  assert.equal(triage.dedupe(unnamed).duplicates.length, 0);
+});
+
+test("une exigence vide ou répétée n'augmente pas le score", () => {
+  const score = (requirements) =>
+    triage.rank([{ id: "J15", requirements }], profile).offers[0].score;
+  assert.equal(score(["", "  "]), 0);
+  assert.equal(score(["motifs", "Motifs ", "motifs"]), score(["motifs"]));
+});
+
+test("l'exclusion d'entreprise ignore la casse et les espaces", () => {
+  const offer = { id: "J16", company: "Studio Fictif" };
+  const decide = (registry, decision, company) =>
+    triage.apply(registry, { user: "user-a", company, decision });
+  let registry = triage.apply(triage.createRegistry(), {
+    user: "user-a",
+    ...at("J16", "retain"),
+  });
+  registry = decide(registry, "exclude_company", " studio  fictif ");
+  const names = triage.excludedCompanies(registry, "user-a");
+  const result = triage.rank([offer], profile, { excludedCompanies: names });
+  assert.equal(result.offers.length, 0);
+  assert.deepEqual(
+    triage.retainedOffers([offer], registry, "user-a"),
+    [],
+  );
+  registry = decide(registry, "revoke_exclusion", "STUDIO FICTIF");
+  assert.deepEqual(triage.excludedCompanies(registry, "user-a"), []);
+});
+
 test("mémorise hors session, idempotent et corrigeable", () => {
   const file = path.join(
     fs.mkdtempSync(path.join(os.tmpdir(), "career-")),

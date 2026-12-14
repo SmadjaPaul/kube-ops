@@ -23,7 +23,9 @@ export const CRITERIA = {
 };
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const norm = (value) => `${value ?? ""}`.toLowerCase().trim();
+// Casse et espaces ne distinguent ni deux entreprises ni deux exigences.
+const norm = (value) =>
+  `${value ?? ""}`.toLowerCase().replace(/\s+/g, " ").trim();
 
 // Une exigence est couverte quand le profil la contient, sinon elle est incertaine.
 const matchRequirement = (requirement, profile) => {
@@ -46,7 +48,12 @@ const scoreOffer = (offer, profile, prefs) => {
   };
   const miss = (label, value) => gaps.push(`${label} : ${value ?? "inconnu"}`);
 
-  for (const requirement of offer.requirements ?? []) {
+  // Une exigence vide ne compte pas ; une exigence répétée compte une fois.
+  const requirements = new Map(
+    (offer.requirements ?? []).map((item) => [norm(item), item]),
+  );
+  requirements.delete("");
+  for (const requirement of requirements.values()) {
     const match = matchRequirement(requirement, profile);
     if (!match) {
       miss("exigence sans lien connu", requirement);
@@ -80,12 +87,16 @@ export const dedupe = (offers) => {
   const kept = [];
   const duplicates = [];
   for (const offer of offers) {
-    const source = norm(offer.source ?? "").replace(/\/+$/, "");
-    const key = source || `${norm(offer.company)}|${norm(offer.title)}`;
-    if (seen.has(key))
-      duplicates.push({ ...offer, duplicateOf: seen.get(key) });
+    const source = norm(offer.source).replace(/\/+$/, "");
+    const company = norm(offer.company);
+    const title = norm(offer.title);
+    const keys = [];
+    if (source) keys.push(`source|${source}`);
+    if (company && title) keys.push(`poste|${company}|${title}`);
+    const known = keys.find((key) => seen.has(key));
+    if (known) duplicates.push({ ...offer, duplicateOf: seen.get(known) });
     else {
-      seen.set(key, offer.id);
+      for (const key of keys) seen.set(key, offer.id);
       kept.push(offer);
     }
   }
@@ -94,12 +105,16 @@ export const dedupe = (offers) => {
 
 export const rank = (offers, profile, options = {}) => {
   const prefs = profile.preferences ?? {};
-  const excluded = new Set(options.excludedCompanies ?? []);
-  for (const company of prefs.excludedCompanies ?? []) excluded.add(company);
+  const excluded = new Set(
+    [
+      ...(options.excludedCompanies ?? []),
+      ...(prefs.excludedCompanies ?? []),
+    ].map(norm),
+  );
   const kept = [];
   const dropped = [];
   for (const offer of offers) {
-    if (excluded.has(offer.company)) dropped.push(offer);
+    if (excluded.has(norm(offer.company))) dropped.push(offer);
     else kept.push(scoreOffer(offer, profile, prefs));
   }
   kept.sort((a, b) => b.score - a.score || a.id.localeCompare(b.id));
@@ -129,9 +144,11 @@ export const apply = (registry, input) => {
       throw new Error(`unknown decision: ${decision}`);
     }
     const companies = { ...current.companies };
-    if (decision === "revoke_exclusion" || input.excluded === false)
-      delete companies[company];
-    else companies[company] = { excluded: true, at };
+    for (const name of Object.keys(companies)) {
+      if (norm(name) === norm(company)) delete companies[name];
+    }
+    if (decision !== "revoke_exclusion" && input.excluded !== false)
+      companies[company] = { excluded: true, at };
     return withUser(registry, user, { companies });
   }
   if (!OFFER_DECISIONS.includes(decision)) {
@@ -152,10 +169,10 @@ export const decisions = (registry, user) => userState(registry, user).offers;
 // Seules les offres explicitement retenues peuvent ensuite être générées.
 export const retainedOffers = (offers, registry, user) => {
   const kept = decisions(registry, user);
-  const excluded = new Set(excludedCompanies(registry, user));
+  const excluded = new Set(excludedCompanies(registry, user).map(norm));
   return offers.filter((offer) => {
     const retained = kept[offer.id]?.decision === "retain";
-    return retained && !excluded.has(offer.company);
+    return retained && !excluded.has(norm(offer.company));
   });
 };
 
