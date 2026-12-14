@@ -23,6 +23,10 @@ frontendPolicies:
     add:
       agent: 'jwt.aud'
       owner: 'jwt.sub'
+      # Linear writes only: tool, ticket id and field names, never the values.
+      write_tool: 'mcp.tool.target == "linearwrite" ? mcp.tool.name : null'
+      write_ticket: 'mcp.tool.target == "linearwrite" ? (has(mcp.tool.arguments.id) ? mcp.tool.arguments.id : mcp.tool.arguments.issueId) : null'
+      write_fields: 'mcp.tool.target == "linearwrite" ? mcp.tool.arguments.map(k, k) : null'
 binds:
   - port: 3000
     listeners:
@@ -374,10 +378,11 @@ binds:
                       mcp.tool.target == "github" && mcp.tool.name in ["get_file_contents", "list_branches", "list_commits", "list_pull_requests", "pull_request_read", "list_issues", "issue_read", "search_repositories"]
                   - allow: >-
                       mcp.tool.target == "optio" && mcp.tool.name in ["optio_list_work", "optio_get_work", "optio_list_runs"]
-              # Two shapes of save_issue: create a ticket, or set the priority of an existing one.
-              # The existing triage owns claims, labels, assignment and workflow state. The write key
-              # is wider than these rules: they are the only bound. The gateway cannot see the
-              # current ticket, so « never touch Urgent or claimed tickets » is a prompt rule only.
+              # Paul, 14/12: Hermes manages deliveries and the roadmap on existing tickets. Refused:
+              # delete and archive (no such tool), administration, removal of the human gates, and the
+              # factory markers in comments. The write key is wider than these rules: they are the only
+              # bound. The gateway cannot see the current ticket; proof before closing and « never touch
+              # a claimed ticket » are prompt rules, and the access log keeps the ticket id and fields.
               mcpGuardrails:
                 processors:
                   - kind: expression
@@ -389,24 +394,26 @@ binds:
                         mcp.params.arguments.team in ["Platform", "Products", "PLT", "PRD"] &&
                         has(mcp.params.arguments.title) &&
                         has(mcp.params.arguments.description) &&
-                        mcp.params.arguments.all(k, k in ["team", "title", "description", "priority"]) &&
-                        (!has(mcp.params.arguments.priority) || int(mcp.params.arguments.priority) in [2, 3, 4])) ||
-                        (has(mcp.params.arguments.id) && has(mcp.params.arguments.priority) &&
-                        mcp.params.arguments.all(k, k in ["id", "priority"]) &&
+                        mcp.params.arguments.all(k, k in ["team", "title", "description", "priority"])) ||
+                        (has(mcp.params.arguments.id) &&
                         mcp.params.arguments.id.matches(r"^(PLT|PRD)-[0-9]+$") &&
-                        int(mcp.params.arguments.priority) in [2, 3, 4])))
-                    reject: create in Platform or Products, or set a ticket priority by id; priority is 2, 3 or 4
-                  # Explicit deny of the fields the existing triage and dispatcher own, in addition
-                  # to the closed list of accepted keys above.
+                        mcp.params.arguments.all(k, k in ["id", "state", "priority", "milestone", "project", "dueDate", "addLabels", "removeLabels", "blocks", "blockedBy", "removeBlocks", "removeBlockedBy", "patch"]))))
+                    reject: create in Platform or Products, or update by id the state, priority, milestone, project, due date, labels (add or remove), blocking relations or appended description
+                  # Human gates. A label id would hide the name, so ids are refused too.
                   - kind: expression
                     methods: {"tools/call": request}
                     condition: >-
                       mcp.params.name.endsWith("save_issue") && has(mcp.params.arguments) &&
-                      (has(mcp.params.arguments.assignee) ||
-                       has(mcp.params.arguments.delegate) || has(mcp.params.arguments.state) ||
-                       has(mcp.params.arguments.labels) || has(mcp.params.arguments.project) ||
-                       has(mcp.params.arguments.parentId) || has(mcp.params.arguments.cycle))
-                    reject: assignee, delegate, state, labels, project, parent and cycle belong to triage and the dispatcher
+                      has(mcp.params.arguments.removeLabels) &&
+                      mcp.params.arguments.removeLabels.exists(l, l.matches(r"(?i)(needs.?operator|attend\s*:|[0-9a-f]{8}-[0-9a-f]{4}-)"))
+                    reject: Needs-operator and Attend labels are removed by Paul only; name the labels to remove, no id
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      mcp.params.name.endsWith("save_issue") && has(mcp.params.arguments) &&
+                      has(mcp.params.arguments.patch) &&
+                      !mcp.params.arguments.patch.all(p, p.op == "append")
+                    reject: a description is changed by append only
                   - kind: expression
                     methods: {"tools/call": request}
                     condition: >-

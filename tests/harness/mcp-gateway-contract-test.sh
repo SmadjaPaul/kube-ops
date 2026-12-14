@@ -155,6 +155,9 @@ REDIRECTS = {
 
 if set(config) != {"config", "frontendPolicies", "binds"}:
     errors.append("section de configuration non controlee")
+logged = config["frontendPolicies"]["accessLog"]["add"]
+if not {"write_tool", "write_ticket", "write_fields"} <= set(logged):
+    errors.append("journal des ecritures Linear (outil, ticket, champs) absent")
 routes = [r for b in config["binds"] for l in b["listeners"] for r in l["routes"]]
 if {f"mcp-{r['name']}" for r in routes} != set(REDIRECTS):
     errors.append("profils MCP differents des clients OAuth declares")
@@ -193,8 +196,9 @@ for route in routes:
         errors.append(f"{name}: liste d'outils differente de la liste revue")
     processors = (pol.get("mcpGuardrails") or {}).get("processors") or []
     engineering_guards = [
-        "mcp.params.name.endsWith(\"save_issue\") && !(has(mcp.params.arguments) && ((has(mcp.params.arguments.team) && mcp.params.arguments.team in [\"Platform\", \"Products\", \"PLT\", \"PRD\"] && has(mcp.params.arguments.title) && has(mcp.params.arguments.description) && mcp.params.arguments.all(k, k in [\"team\", \"title\", \"description\", \"priority\"]) && (!has(mcp.params.arguments.priority) || int(mcp.params.arguments.priority) in [2, 3, 4])) || (has(mcp.params.arguments.id) && has(mcp.params.arguments.priority) && mcp.params.arguments.all(k, k in [\"id\", \"priority\"]) && mcp.params.arguments.id.matches(r\"^(PLT|PRD)-[0-9]+$\") && int(mcp.params.arguments.priority) in [2, 3, 4])))",
-        "mcp.params.name.endsWith(\"save_issue\") && has(mcp.params.arguments) && (has(mcp.params.arguments.assignee) || has(mcp.params.arguments.delegate) || has(mcp.params.arguments.state) || has(mcp.params.arguments.labels) || has(mcp.params.arguments.project) || has(mcp.params.arguments.parentId) || has(mcp.params.arguments.cycle))",
+        "mcp.params.name.endsWith(\"save_issue\") && !(has(mcp.params.arguments) && ((has(mcp.params.arguments.team) && mcp.params.arguments.team in [\"Platform\", \"Products\", \"PLT\", \"PRD\"] && has(mcp.params.arguments.title) && has(mcp.params.arguments.description) && mcp.params.arguments.all(k, k in [\"team\", \"title\", \"description\", \"priority\"])) || (has(mcp.params.arguments.id) && mcp.params.arguments.id.matches(r\"^(PLT|PRD)-[0-9]+$\") && mcp.params.arguments.all(k, k in [\"id\", \"state\", \"priority\", \"milestone\", \"project\", \"dueDate\", \"addLabels\", \"removeLabels\", \"blocks\", \"blockedBy\", \"removeBlocks\", \"removeBlockedBy\", \"patch\"]))))",
+        "mcp.params.name.endsWith(\"save_issue\") && has(mcp.params.arguments) && has(mcp.params.arguments.removeLabels) && mcp.params.arguments.removeLabels.exists(l, l.matches(r\"(?i)(needs.?operator|attend\\s*:|[0-9a-f]{8}-[0-9a-f]{4}-)\"))",
+        "mcp.params.name.endsWith(\"save_issue\") && has(mcp.params.arguments) && has(mcp.params.arguments.patch) && !mcp.params.arguments.patch.all(p, p.op == \"append\")",
         "mcp.params.name.endsWith(\"save_comment\") && !(has(mcp.params.arguments) && has(mcp.params.arguments.issueId) && has(mcp.params.arguments.body) && mcp.params.arguments.all(k, k in [\"issueId\", \"body\"]) && size(mcp.params.arguments.body) > 0 && size(mcp.params.arguments.body) <= 4000)",
         "mcp.params.name.endsWith(\"save_comment\") && has(mcp.params.arguments) && has(mcp.params.arguments.body) && mcp.params.arguments.body.matches(r\"(?i)(optio-|reste\\s*:\\s*preuve|[\\\\&<\\[])\")",
         "mcp.params.name.endsWith(\"list_applications\") && !(has(mcp.params.arguments) && has(mcp.params.arguments.limit) && int(mcp.params.arguments.limit) >= 1 && int(mcp.params.arguments.limit) <= 10)",
@@ -208,29 +212,44 @@ for route in routes:
     if name == "engineering":
         # Miroir Python des deux conditions CEL figees ci-dessus (meme forme : « rejette si ... »). Le test
         # statique n'evalue pas le CEL ; la qualification runtime sur la passerelle reste le controle reel.
+        conditions = " ".join(" ".join(g.get("condition", "").split()) for g in processors)
+        gate = re.search(r'removeLabels\.exists\(l, l\.matches\(r"(.*?)"\)\)', conditions)
+        UPDATE = ["id", "state", "priority", "milestone", "project", "dueDate", "addLabels", "removeLabels",
+                  "blocks", "blockedBy", "removeBlocks", "removeBlockedBy", "patch"]
+
         def guard_rejects(args):
-            create = ("team" in args and args["team"] in ["Platform", "Products", "PLT", "PRD"]
+            create = (args.get("team") in ["Platform", "Products", "PLT", "PRD"]
                       and "title" in args and "description" in args
-                      and all(k in ["team", "title", "description", "priority"] for k in args)
-                      and ("priority" not in args or args["priority"] in [2, 3, 4]))
-            update = (set(args) == {"id", "priority"} and isinstance(args["id"], str)
+                      and all(k in ["team", "title", "description", "priority"] for k in args))
+            update = (isinstance(args.get("id"), str)
                       and re.search(r"^(PLT|PRD)-[0-9]+$", args["id"]) is not None
-                      and args["priority"] in [2, 3, 4])
-            owned = any(k in args for k in ["assignee", "delegate", "state", "labels", "project", "parentId", "cycle"])
-            return not (create or update) or owned
-        accepted = [{"team": "Platform", "title": "t", "description": "d"},
-                    {"team": "PRD", "title": "t", "description": "d", "priority": 3},
-                    {"id": "PLT-1", "priority": 2}, {"id": "PRD-20", "priority": 4}]
-        rejected = [{"id": "PLT-1", "priority": 1}, {"id": "PLT-1", "priority": 0}, {"id": "PLT-1"},
-                    {"team": "Platform", "title": "t", "description": "d", "priority": 1},
-                    {"id": "OPS-1", "priority": 2}, {"id": "PLT-1", "priority": 2, "description": "d"},
-                    {"id": "PLT-1", "priority": 2, "state": "Done"}, {"id": "PLT-1", "priority": 2, "labels": []},
-                    {"team": "Platform", "title": "t", "description": "d", "assignee": "me"},
-                    {"team": "Platform", "title": "t", "description": "d", "labels": ["wip:x"]},
-                    {"team": "Platform", "title": "t", "description": "d", "state": "Done"},
-                    {"team": "Other", "title": "t", "description": "d"}, {"team": "Platform", "title": "t"}, {}]
-        if any(guard_rejects(x) for x in accepted) or not all(guard_rejects(x) for x in rejected):
-            errors.append("engineering: la garde doit laisser passer une creation valide (priority facultative) et la seule priorite 2 a 4 par identifiant, et rejeter le reste")
+                      and all(k in UPDATE for k in args))
+            gated = gate is None or any(re.search(gate[1], x) for x in args.get("removeLabels", []))
+            rewrite = any(p.get("op") != "append" for p in args.get("patch", []))
+            return not (create or update) or gated or rewrite
+        new = {"team": "Platform", "title": "t", "description": "d"}
+        accepted = [new, {**new, "team": "PRD", "priority": 1},
+                    {"id": "PLT-1", "state": "Done"}, {"id": "PRD-20", "priority": 1},
+                    {"id": "PLT-1", "milestone": "M1", "project": "P", "dueDate": "2027-01-01"},
+                    {"id": "PLT-1", "addLabels": ["wip:optio"]}, {"id": "PLT-1", "removeLabels": ["exec:local"]},
+                    {"id": "PLT-1", "addLabels": ["Needs-operator"]},
+                    {"id": "PLT-1", "blockedBy": ["PLT-2"], "removeBlocks": ["PLT-3"]},
+                    {"id": "PLT-1", "patch": [{"op": "append", "text": "Depot: kube-ops"}]}]
+        rejected = [{}, {"id": "OPS-1", "priority": 2}, {**new, "team": "Other"}, {"team": "Platform", "title": "t"},
+                    {**new, "assignee": "me"}, {**new, "labels": ["wip:x"]}, {**new, "state": "Done"},
+                    {"id": "PLT-1", "labels": []}, {"id": "PLT-1", "assignee": "me"}, {"id": "PLT-1", "delegate": "x"},
+                    {"id": "PLT-1", "team": "Products"}, {"id": "PLT-1", "title": "t"},
+                    {"id": "PLT-1", "description": "d"}, {"id": "PLT-1", "duplicateOf": "PLT-2"},
+                    {"id": "PLT-1", "parentId": "PLT-2"}, {"id": "PLT-1", "cycle": "1"},
+                    {"id": "PLT-1", "removeLabels": ["Needs-operator"]},
+                    {"id": "PLT-1", "removeLabels": ["exec:local", "needs operator"]},
+                    {"id": "PLT-1", "removeLabels": ["ATTEND:décision"]},
+                    {"id": "PLT-1", "removeLabels": ["cc3f7eef-9d19-4dd9-9537-d9579e3d7b06"]},
+                    {"id": "PLT-1", "patch": [{"op": "replace", "old_string": "a", "new_string": "b"}]},
+                    {"id": "PLT-1", "patch": [{"op": "append", "text": "x"}, {"op": "prepend", "text": "y"}]}]
+        wrong = [x for x in accepted if guard_rejects(x)] + [x for x in rejected if not guard_rejects(x)]
+        if wrong:
+            errors.append(f"engineering: garde save_issue differente de la politique attendue: {wrong}")
         # Static mirror only: provider key scope and actual CEL need runtime negatives.
         def comment_rejects(args):
             return not ("issueId" in args and "body" in args
