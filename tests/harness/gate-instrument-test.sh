@@ -1,10 +1,8 @@
 #!/usr/bin/env bash
 # PLT-867 : le contrat d'instrumentation des tests de la porte.
 #
-# scripts/lib/gate-instrument.sh publie les mesures d'un test sur sa sortie :
-# « GATE_CASES=<n> » (nombre de cas mesures) et « GATE_CASE <nom> <ms> » (duree
-# d'un cas). Le lanceur de la porte (scripts/run-checks-parallel.mjs) les lit :
-# un compteur qui ne vaut pas les durees fait rester la porte rouge.
+# scripts/lib/gate-instrument.sh publie « GATE_CASE <nom> <ms> » par cas puis « GATE_CASES=<n> » ;
+# scripts/run-checks-parallel.mjs laisse la porte rouge si un compteur ne vaut pas ses durees.
 #
 # Ce test verifie le format publie, l'horloge et le compteur. Aucun reseau, aucune ecriture.
 set -euo pipefail
@@ -49,7 +47,7 @@ done
 
 # Un cas compte des son ouverture : le dernier cas mesure n'est jamais perdu.
 open="$(bash -c 'set -euo pipefail; source "$1"; gate_case_begin "ouvert"; gate_cases' bash "$lib")" || fail "reason=helper_failed"
-grep -qx 'GATE_CASES=1' <<<"$open" || fail "reason=open_case_not_counted"
+{ grep -qx 'GATE_CASES=1' <<<"$open" && grep -q '^GATE_CASE ouvert ' <<<"$open"; } || fail "reason=open_case_not_counted"
 
 if command -v shellcheck >/dev/null; then
   shellcheck -s bash "$lib" "$test_file" || fail "reason=shellcheck_failed"

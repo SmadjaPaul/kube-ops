@@ -10,10 +10,8 @@
 // Les sous-checks bash doivent etre independants (mktemp, pas d'ecriture dans le depot, pas de port fixe) ;
 // les rendus kustomize --enable-helm passent par scripts/lib/render-cache.sh (verrou par racine).
 //
-// PLT-867 : la porte se mesure. Un sous-check publie « GATE_CASE <nom> <ms> » par cas et
-// « GATE_CASES=<n> » (obligatoire des qu une duree est publiee ; plusieurs compteurs s additionnent).
-// Compteur different des durees : GATE_CASES_INCONSISTENT, porte rouge, cas hors total.
-// « NOM=PASS cases=N » compte des assertions : publie a part (cases_legacy), jamais compare.
+// PLT-867 : la porte se mesure. « GATE_CASE <nom> <ms> » par cas, puis « GATE_CASES=<n> » pour les durees depuis le precedent,
+// sinon GATE_CASES_INCONSISTENT et porte rouge. « NOM=PASS cases=N » compte des assertions : publie a part (cases_legacy).
 // La porte publie un bilan consolide et un manifeste JSON (GATE_MANIFEST=<chemin>).
 import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, openSync, readFileSync, closeSync, writeFileSync } from "node:fs";
@@ -73,13 +71,17 @@ const parseInstrumentation = (text) => {
   // Compteur de cas mesures : somme des « GATE_CASES=<n> » (publies par gate_cases).
   const explicit = [...text.matchAll(/^GATE_CASES=(\d+)\s*$/gm)];
   const cases = explicit.length ? explicit.reduce((s, m) => s + Number(m[1]), 0) : null;
-  // Compteur historique « NOM=PASS cases=N » : il compte des assertions, pas des
-  // cas mesures : il n'est jamais compare aux durees, jamais somme avec elles.
+  // Compteur historique « NOM=PASS cases=N » (assertions) : jamais compare aux durees ni somme avec elles.
   const legacy = text.match(/^[A-Z0-9_]+=PASS\b[^\n]*?\bcases=(\d+)/m);
   const cases_legacy = legacy ? Number(legacy[1]) : null;
   const caseTimings = [...text.matchAll(/^GATE_CASE (.+) (\d+)\s*$/gm)].map((m) => ({ name: m[1].trim(), duration_ms: Number(m[2]) }));
-  // Compteur sans duree, duree sans compteur, ou nombres differents : mesure fausse.
-  const cases_consistent = cases === null ? caseTimings.length === 0 : cases === caseTimings.length;
+  // Chaque compteur vaut les durees publiees depuis le precedent, et aucune duree ne reste sans compteur.
+  let pending = 0, cases_consistent = true;
+  for (const [, n] of text.matchAll(/^GATE_CASE(?:S=(\d+)| .+ \d+)\s*$/gm)) {
+    if (n === undefined) pending += 1;
+    else { cases_consistent &&= Number(n) === pending; pending = 0; }
+  }
+  cases_consistent &&= pending === 0;
   return { cases, cases_legacy, case_timings: caseTimings, cases_consistent };
 };
 

@@ -1,16 +1,14 @@
 #!/usr/bin/env bash
 # PLT-867 : instrumentation des tests de la porte.
 #
-# Un test publie ses mesures sur sa sortie standard ; le lanceur de la porte
-# (scripts/run-checks-parallel.mjs) les lit, les compte et les publie (bilan, manifeste) :
+# Un test publie ses mesures sur stdout ; scripts/run-checks-parallel.mjs les compte et les publie :
 #   GATE_CASES=<n>          nombre de cas mesures (obligatoire avec des durees) ;
 #   GATE_CASE <nom> <ms>    duree d'un cas (facultatif, repetable).
-# Un test qui ne publie rien reste jouable (ses cas sont inconnus) ; un test
-# bash source ce fichier :
+# Un test qui ne publie rien reste jouable (cas inconnus). Usage :
 #   source "$repo_root/scripts/lib/gate-instrument.sh"
 #   gate_case_begin "1. file vide"   # ouvre un cas : le precedent est publie
 #   gate_case_end                     # ferme et publie le dernier cas ouvert
-#   gate_cases                        # publie les cas mesures depuis son dernier appel
+#   gate_cases                        # ferme le cas ouvert, publie les cas depuis son dernier appel
 # Un cas compte des son ouverture (le dernier ouvert compte aussi) ; la porte
 # refuse un compteur qui ne vaut pas les durees publiees. Aucune ecriture ni acces cluster.
 
@@ -57,5 +55,5 @@ gate_case_end() {
 }
 
 gate_cases() {
-  printf 'GATE_CASES=%s\n' "${_GATE_CASES:-0}"; _GATE_CASES=0
+  gate_case_end; printf 'GATE_CASES=%s\n' "${_GATE_CASES:-0}"; _GATE_CASES=0
 }

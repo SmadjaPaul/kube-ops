@@ -22,10 +22,8 @@
 #     sous-check lent se termine apres les autres (le resume, lui, est trie par
 #     duree decroissante) ;
 #   - un sous-check qui ne peut pas demarrer ne rend jamais la porte verte ;
-#   - l'instrumentation des cas (compteur, durees par cas) est lue, comptee et
-#     publiee dans le bilan ; un compteur incoherent fait rester la porte rouge ;
-#   - le manifeste JSON de la porte est produit, ecrit sur demande (GATE_MANIFEST)
-#     et il porte la duree, le nombre de cas et les echecs.
+#   - compteur et durees par cas sont lus et publies (bilan, manifeste JSON, GATE_MANIFEST) ;
+#     un compteur incoherent fait rester la porte rouge.
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -119,9 +117,9 @@ LIST
 # historique « NOM=PASS cases=N » (qui compte des assertions) et des durees par cas.
 cat >"$tmp/tests/cases-ok.sh" <<'SH'
 #!/usr/bin/env bash
-echo "GATE_CASES=2"
 echo "GATE_CASE alpha 120"
 echo "GATE_CASE beta 340"
+echo "GATE_CASES=2"
 SH
 cat >"$tmp/tests/legacy-ok.sh" <<'SH'
 #!/usr/bin/env bash
@@ -129,8 +127,8 @@ echo "LEGACY=PASS cases=3"
 SH
 cat >"$tmp/tests/cases-fail.sh" <<'SH'
 #!/usr/bin/env bash
-echo "GATE_CASES=1"
 echo "GATE_CASE slow 4200"
+echo "GATE_CASES=1"
 exit 3
 SH
 cat >"$tmp/tests/cases-inconsistent.sh" <<'SH'
@@ -143,6 +141,7 @@ cat >"$tmp/tests/cases-no-timings.sh" <<'SH'
 echo "GATE_CASES=3"
 SH
 echo 'echo "GATE_CASE orphelin 10"' >"$tmp/tests/cases-uncounted.sh"
+printf 'echo "GATE_CASES=1"\necho "GATE_CASE tardif 10"\n' >"$tmp/tests/cases-late.sh"
 cat >"$tmp/tests/cases-multi.sh" <<'SH'
 for cas in a b; do bash -c 'source "$1"; gate_case_begin "$2"; gate_case_end; gate_cases; gate_case_begin "$2 bis"; gate_case_end; gate_cases' bash "$GATE_LIB" "$cas"; done
 SH
@@ -159,6 +158,7 @@ cat >"$tmp/checks-cases-inconsistent.list" <<'LIST'
 tests/cases-inconsistent.sh
 tests/cases-no-timings.sh
 tests/cases-uncounted.sh
+tests/cases-late.sh
 LIST
 
 # --- helpers ---------------------------------------------------------------------
@@ -337,7 +337,7 @@ run_launcher env GATE_MANIFEST="$tmp/manifest-inconsistent.json" node "$tmp/scri
 expect_rc 1
 grep -q 'GATE_CASES_INCONSISTENT' "$RUN_OUT" || fail "reason=inconsistent_counter_not_reported"
 node -e 'const m = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
-if (m.totals.cases_inconsistent !== 3 || m.totals.cases !== 0 || m.checks[0].cases_consistent !== false) throw new Error("incoherence: " + JSON.stringify(m.totals));' "$tmp/manifest-inconsistent.json" || fail "reason=invalid_manifest_on_inconsistent"
+if (m.totals.cases_inconsistent !== 4 || m.totals.cases !== 0 || m.checks[0].cases_consistent !== false) throw new Error("incoherence: " + JSON.stringify(m.totals));' "$tmp/manifest-inconsistent.json" || fail "reason=invalid_manifest_on_inconsistent"
 
 if command -v shellcheck >/dev/null; then
   shellcheck -s bash "$test_file" || fail "reason=shellcheck_failed"
