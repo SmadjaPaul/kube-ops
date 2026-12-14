@@ -33,5 +33,7 @@ spec:
             summary: The Home Assistant token of user reconciler expires in less than 30 days.
             description: >-
               The long-lived Home Assistant token of user reconciler expires on 2027-02-21.
-              Renew it before that date, following the procedure of the token registry
-              (Atlas, docs/capabilities/livraison/home-assistant-as-code.md).
+              Renew it before that date, following the token registry of this repository
+              (docs/operations/maison-token-registry.md, entry ha-reconciler); the procedure
+              is in the Atlas capability sheet
+              (docs/capabilities/livraison/home-assistant-as-code.md).

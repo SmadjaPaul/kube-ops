@@ -2,24 +2,18 @@
 # PRD-204 : registre secret-free des jetons du chantier Maison.
 #
 # Le registre (docs/operations/maison-token-registry.md) recense chaque jeton du
-# chantier Maison : son proprietaire, son emplacement logique, son echeance et son
-# mode de renouvellement. Il distingue la date DECLAREE (fixee par l'emetteur a
-# l'emission, ou par la regle de duree qu'il applique) de la date RELUE (lue dans
-# le systeme vivant, a la date de relecture). Aucune valeur de jeton n'y figure :
-# le registre ne porte que des noms, des emplacements et des dates.
+# chantier : proprietaire, emplacement logique, echeance, renouvellement. Il
+# distingue la date DECLAREE (fixee par l'emetteur) de la regle de duree qu'il
+# applique, et la date RELUE (lue dans le systeme vivant). Aucune valeur n'y figure.
 #
-# Ce que le contrat refuse :
-#   - une entree sans proprietaire, sans emplacement logique, sans echeance
-#     declaree ou sans mode de renouvellement ;
-#   - une date relue sans la date de relecture, ou l'inverse ;
-#   - une valeur qui ressemble a un secret (cle privee, jeton de forge, JWT,
-#     chaine a forte entropie) ;
-#   - une echeance declaree contredite par la regle d'alerte qui l'arme ;
-#   - un identifiant de credential du chantier Maison absent du registre ;
-#   - un runbook d'alerte qui ne renvoie pas vers le registre.
+# Le contrat refuse : une entree incomplete ; une date relue sans sa date de
+# relecture ; une valeur qui ressemble a un secret ; une echeance declaree
+# contredite par la regle d'alerte qui l'arme ; un identifiant de credential du
+# chantier absent du registre ; une cle Doppler citee par le registre que les
+# manifestes ne declarent pas ; un perimetre qui derive de celui que le contrat
+# explore ; un runbook d'alerte qui ne renvoie pas vers le registre.
 #
-# Statique : aucun reseau, aucune ecriture dans le depot, aucun port fixe. Les
-# fixtures negatives sont baties dans un bac a sable `mktemp`.
+# Statique : aucun reseau, aucune ecriture dans le depot, aucun port fixe.
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -27,216 +21,251 @@ registry_rel="docs/operations/maison-token-registry.md"
 rule_rel="k8s/infrastructure/monitoring/prometheus-stack/home-assistant-token-rules.yaml"
 runbook_rel="docs/operations/alert-runbooks.md"
 
-# Arbres applicatifs du chantier Maison (Home Assistant, Music Assistant, Polyfin).
-readonly MAISON_ROOTS=(
-  "k8s/applications/automation/hassio"
-  "k8s/applications/automation/music-assistant"
-  "k8s/applications/media/polyfin"
+# Arbres du chantier explorés par le contrat ("*" = tous les documents) ; les
+# deux derniers sont des partages dont seule la part du chantier est retenue.
+readonly MAISON_SCOPE=(
+  "k8s/applications/automation/hassio|*"
+  "k8s/applications/automation/music-assistant|*"
+  "k8s/applications/media/polyfin|*"
+  "k8s/applications/platform/mcp-gateway|mcp-gateway-ha*"
+  "k8s/infrastructure/auth/authentik/extra|authentik-blueprint-polyfin*"
 )
 
 # Colonnes du registre, dans l'ordre : une entree les porte toutes.
 readonly COLUMNS=(
-  "Entrée"
-  "Propriétaire"
-  "Emplacement logique"
-  "Échéance déclarée"
-  "Échéance relue"
-  "Relecture le"
-  "Renouvellement"
-  "Preuve"
+  "Entrée" "Propriétaire" "Emplacement logique" "Échéance déclarée"
+  "Règle d'échéance" "Échéance relue" "Relecture le" "Renouvellement" "Preuve"
 )
 
-# Identifiants lus dans les manifestes du chantier Maison qui ne sont pas des
-# jetons du chantier : un identifiant de client n'est pas un secret ; les
-# identifiants R2 de la chaine de sauvegarde et le secret genere par CNPG ont un
-# autre proprietaire et un autre cycle de vie (docs/operations/cnpg-cluster-inventory.md).
+# Identifiants lus dans les manifestes du chantier qui ne sont pas des jetons du
+# chantier : un identifiant de client n'est pas un secret ; les identifiants R2 et
+# le secret CNPG ont un autre cycle de vie. Une exclusion absente d'ici fait
+# echouer le contrat sur le credential suivant : la liste est un mur.
 readonly EXCLUDED_IDENTIFIERS=(
-  "APP_HASSIO_OAUTH_CLIENT_ID"
-  "R2_CNPG_WRITER_ACCESS_KEY_ID"
-  "R2_CNPG_WRITER_SECRET_ACCESS_KEY"
-  "R2_S3_ENDPOINT"
-  "polyfin-cnpg-r2-credentials"
-  "polyfin-db-app"
+  "APP_HASSIO_OAUTH_CLIENT_ID" "R2_CNPG_WRITER_ACCESS_KEY_ID"
+  "R2_CNPG_WRITER_SECRET_ACCESS_KEY" "R2_S3_ENDPOINT"
+  "polyfin-cnpg-r2-credentials" "polyfin-db-app"
 )
 
-# Identifiants du chantier Maison dont la source n'est pas un ExternalSecret des
-# applications : le bundle de secrets Home Assistant (declare en commentaire),
-# le client OIDC Polyfin (lu par Authentik et par le serveur Polyfin), la copie
-# du jeton Home Assistant dans mcp-gateway.
-readonly EXTRA_IDENTIFIERS=(
-  "APP_HASSIO_SECRETS"
-  "APP_POLYFIN_OIDC_CLIENT_SECRET"
-  "mcp-gateway-ha"
-)
-
-fail() {
-  echo "MAISON_TOKEN_REGISTRY=FAIL $*" >&2
-  exit 1
-}
-
-# cells <ligne> : cellules d'une ligne de tableau, une par ligne.
-cells() {
-  printf '%s\n' "$1" | awk -F'|' '{
-    for (i = 2; i < NF; i++) { c = $i; gsub(/^[ \t]+|[ \t]+$/, "", c); print c }
-  }'
-}
-
-# table_rows <fichier> : lignes de donnees du tableau (entete et separateur exclus).
-table_rows() {
-  grep -E '^\|' "$1" | grep -vE '^\|[[:space:]]*:?-{2,}' | tail -n +2
-}
-
-# maison_identifiers : identifiants de credential declares par les manifestes du
-# chantier Maison (cles Doppler des ExternalSecret, Secrets montes par les
-# workloads).
-maison_identifiers() {
-  local roots=() root
-  for root in "${MAISON_ROOTS[@]}"; do roots+=("$repo_root/$root"); done
-  {
-    grep -rh -A3 'remoteRef:' "${roots[@]}" 2>/dev/null | sed -n 's/^[[:space:]]*key:[[:space:]]*//p'
-    grep -rh -A3 'secretKeyRef:\|secretRef:' "${roots[@]}" 2>/dev/null | sed -n 's/^[[:space:]]*name:[[:space:]]*//p'
-  } | sed -e 's/[[:space:]]*$//' -e '/^$/d' | LC_ALL=C sort -u
-}
-
-# registry_problems <registre> <regle> : raisons du refus, une par ligne (vide si
-# le registre respecte le contrat).
-registry_problems() {
-  local registry="$1" rule="$2"
-  local out=""
-
-  # 1. En-tete : les colonnes, dans l'ordre.
-  local header expected
-  header="$(grep -E '^\|' "$registry" | head -1)"
-  expected="$(printf '%s\n' "${COLUMNS[@]}")"
-  if [[ "$(cells "$header")" != "$expected" ]]; then
-    out+="entete de tableau inattendu"$'\n'
-  fi
-
-  # 2. Lignes : une entree complete, des dates lisibles, une relecture declaree.
-  local rows
-  rows="$(table_rows "$registry" | awk -F'|' '
-    function trim(s) { gsub(/^[ \t]+/, "", s); gsub(/[ \t]+$/, "", s); return s }
-    function iso(s) { return s ~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]$/ }
-    function valeur(s,   lo, up, dg) {
-      gsub(/`/, "", s)
-      # Un chemin ou un nom de fichier n est pas une valeur : ils sont longs,
-      # mixtes et ponctues par construction.
-      if (s ~ /[\/.]/) return 0
-      if (length(s) < 20) return 0
-      lo = (s ~ /[a-z]/); up = (s ~ /[A-Z]/); dg = (s ~ /[0-9]/)
-      return (lo && up && dg)
-    }
-    {
-      n = NF - 2
-      if (n != 8) { print "ligne " NR " : " n " colonnes, 8 attendues"; next }
-      for (i = 2; i < NF; i++) c[i-1] = trim($i)
-      for (i = 1; i <= 8; i++) if (c[i] == "") print "ligne " NR " : cellule " i " vide"
-      if (!iso(c[4]) && c[4] != "aucune" && c[4] !~ /^[0-9]+ (j|an|mois) /)
-        print "ligne " NR " : echeance declaree illisible (" c[4] ")"
-      if (!iso(c[5]) && c[5] != "non relue")
-        print "ligne " NR " : echeance relue illisible (" c[5] ")"
-      if (!iso(c[6]) && c[6] != "non relue")
-        print "ligne " NR " : date de relecture illisible (" c[6] ")"
-      if (iso(c[5]) != iso(c[6]))
-        print "ligne " NR " : echeance relue et date de relecture doivent aller ensemble"
-      for (i = 1; i <= 8; i++) {
-        m = split(c[i], tok, " ")
-        for (t = 1; t <= m; t++) if (valeur(tok[t]))
-          print "ligne " NR " : cellule " i " porte une valeur qui ressemble a un secret"
-      }
-    }')"
-  out+="$rows"
-
-  # 3. Couverture : chaque credential du chantier Maison figure au registre.
-  local ids id
-  ids="$(maison_identifiers)"
-  for id in $ids "${EXTRA_IDENTIFIERS[@]}"; do
-    [[ " ${EXCLUDED_IDENTIFIERS[*]} " == *" $id "* ]] && continue
-    grep -qF -- "$id" "$registry" || out+="identifiant absent du registre : $id"$'\n'
-  done
-
-  # 4. L'echeance declaree du jeton `reconciler` est celle que la regle d'alerte
-  #    arme : une regle armee sur une date qui n'est plus celle du jeton reste
-  #    silencieuse au bon moment.
-  local epoch rule_date registry_date
-  epoch="$(grep -oE 'vector\([0-9]+ - time\(\)\)' "$rule" | grep -oE '[0-9]+' | head -1)"
-  if [[ -z "$epoch" ]]; then
-    out+="la regle d'alerte ne porte pas d'echeance chiffree"$'\n'
-  else
-    rule_date="$(date -u -d "@$epoch" +%F 2>/dev/null || echo '')"
-    registry_date="$(awk -F'|' '$2 ~ /reconciler/ { c = $5; gsub(/^[ \t]+|[ \t]+$/, "", c); print c }' "$registry")"
-    if [[ -n "$rule_date" && "$registry_date" != "$rule_date" ]]; then
-      out+="echeance declaree du jeton reconciler ($registry_date) differte de la regle d'alerte ($rule_date)"$'\n'
-    fi
-    if [[ -n "$rule_date" ]] && ! grep -qF "expires on $rule_date" "$rule"; then
-      out+="la description de la regle d'alerte ne porte pas la date $rule_date"$'\n'
-    fi
-  fi
-
-  # 5. Le runbook de l'alerte renvoie vers le registre du depot.
-  if ! grep -qF "maison-token-registry.md" "$repo_root/$runbook_rel"; then
-    out+="le runbook de l'alerte ne renvoie pas vers le registre"$'\n'
-  fi
-
-  # 6. Aucune valeur : les materiaux de secret connus sont refuses.
-  local pattern
-  for pattern in \
-    '-----BEGIN [A-Z ]*PRIVATE KEY-----' \
-    '(ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}' \
-    'github_pat_[A-Za-z0-9_]{20,}' \
-    'AKIA[0-9A-Z]{16}' \
-    'eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.' \
-    'xox[baprs]-[A-Za-z0-9-]{10,}'; do
-    if grep -Eq -- "$pattern" "$registry"; then
-      out+="le registre porte une valeur qui ressemble a un secret"$'\n'
-      break
-    fi
-  done
-
-  printf '%s' "$out"
-}
+# Formes sous lesquelles un manifest declare un credential : cle Doppler d'un
+# remoteRef, Secret cible, Secret monte (secretName), Secret reference.
+readonly YQ_IDENTIFIERS='(.spec.data[]?.remoteRef.key, .spec.target.name? // "", .. | select(tag == "!!map") | select(has("secretName")) | .secretName, .. | select(tag == "!!map") | select(has("secretKeyRef")) | .secretKeyRef.name? // "", .. | select(tag == "!!map") | select(has("secretRef")) | .secretRef.name? // "", .. | select(tag == "!!map") | select(has("secret")) | .secret.secretName? // "")'
 
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/maison-token-registry.XXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
 
+fail() { echo "MAISON_TOKEN_REGISTRY=FAIL $*" >&2; exit 1; }
+
+for tool in yq awk sed date; do
+  command -v "$tool" >/dev/null || fail "reason=tool_missing tool=$tool"
+done
+
+# add <raison> : ajoute une raison au refus courant.
+add() { out+="$1"$'\n'; }
+
+# cells <ligne> : cellules d'une ligne de tableau, une par ligne.
+cells() {
+  printf '%s\n' "$1" | awk -F'|' '{for (i = 2; i < NF; i++) { c = $i; gsub(/^[ \t]+|[ \t]+$/, "", c); print c }}'
+}
+
+# table_rows : lignes de donnees du tableau du registre (entete et separateur exclus).
+table_rows() { grep -E '^\|' | grep -vE '^\|[[:space:]]*:?-{2,}' | tail -n +2; }
+
+# glob_to_re <motif> : motif de glob -> expression reguliere ancree.
+glob_to_re() { local g="${1//./\\.}"; printf '^%s$' "${g//\*/.*}"; }
+
+# scope_rows <registre> : "arbre|motif" du perimetre declare par le registre.
+scope_rows() {
+  awk '/^## /{sect=($0 ~ /collecte/)?1:0;next} sect && /^- /{print}' "$1" |
+    sed -e 's/^- //' -e 's/`//g' -e 's/ *: */|/' -e 's/ *$//'
+}
+
+# maison_identifiers <base> [perimetres supplementaires...] : identifiants de
+# credential declares par les manifestes du perimetre ("arbre|motif").
+maison_identifiers() {
+  local base="$1" scope tree pattern sel path
+  shift
+  for scope in "${MAISON_SCOPE[@]}" "$@"; do
+    tree="${scope%%|*}"
+    pattern="${scope#*|}"
+    if [[ "$tree" = /* ]]; then path="$tree"; else path="$base/$tree"; fi
+    [[ -d "$path" ]] || continue
+    sel="select((.metadata.name // \"\") | test(\"$(glob_to_re "$pattern")\")) | "
+    find "$path" -type f \( -name '*.yaml' -o -name '*.yml' \) -print0 |
+      xargs -0 -r yq eval-all -r "$sel$YQ_IDENTIFIERS" |
+      grep -v '^---$' | grep -v '^$'
+  done | LC_ALL=C sort -u
+}
+
+# registry_problems <registre> <regle> <base> [perimetres...] : raisons du refus, une par ligne.
+registry_problems() {
+  local registry="$1" rule="$2" base="$3"
+  shift 3
+  local out="" declared expected header rows ids id key epoch rule_date registry_date
+
+  # 1. Perimetre : le registre declare le perimetre que le contrat explore.
+  declared="$(scope_rows "$registry" | LC_ALL=C sort)"
+  expected="$(printf '%s\n' "${MAISON_SCOPE[@]}" | LC_ALL=C sort)"
+  [[ "$declared" == "$expected" ]] ||
+    add "le perimetre de collecte declare par le registre differe de celui du contrat"
+
+  # 2. En-tete : les colonnes, dans l'ordre.
+  header="$(grep -E '^\|' "$registry" | head -1)"
+  [[ "$(cells "$header")" == "$(printf '%s\n' "${COLUMNS[@]}")" ]] ||
+    add "entete de tableau inattendu"
+
+  # 3. Lignes : une entree complete, des dates lisibles, une relecture declaree.
+  out+="$(table_rows <"$registry" | awk -F'|' -f "$tmp/rows.awk")"
+
+  # 4. Couverture : chaque credential du chantier Maison figure au registre.
+  ids="$(maison_identifiers "$base" "$@")"
+  for id in $ids; do
+    [[ " ${EXCLUDED_IDENTIFIERS[*]} " == *" $id "* ]] && continue
+    grep -qF -- "$id" "$registry" || add "identifiant absent du registre : $id"
+  done
+
+  # 5. Exactitude : toute cle Doppler citee par le registre est declaree par un
+  #    manifeste du perimetre ; sinon, elle decrit un cablage qui n'existe pas.
+  while IFS= read -r key; do
+    [[ -z "$key" ]] && continue
+    [[ " ${EXCLUDED_IDENTIFIERS[*]} " == *" $key "* ]] && continue
+    grep -qxF -- "$key" <<<"$ids" ||
+      add "cle Doppler citee par le registre que les manifestes ne declarent pas : $key"
+  done < <(grep -oE '\b[A-Z][A-Z0-9]*(_[A-Z0-9]+)+\b' "$registry" | LC_ALL=C sort -u)
+
+  # 6. L'echeance declaree du jeton `reconciler` est celle que la regle d'alerte
+  #    arme : une regle armee sur une date perimee reste silencieuse.
+  epoch="$(grep -oE 'vector\([0-9]+ - time\(\)\)' "$rule" | grep -oE '[0-9]+' | head -1)"
+  if [[ -z "$epoch" ]]; then
+    add "la regle d'alerte ne porte pas d'echeance chiffree"
+  else
+    rule_date="$(date -u -d "@$epoch" +%F 2>/dev/null || echo '')"
+    registry_date="$(awk -F'|' '$2 ~ /reconciler/ { c = $5; gsub(/^[ \t]+|[ \t]+$/, "", c); print c }' "$registry")"
+    [[ -n "$rule_date" && "$registry_date" != "$rule_date" ]] &&
+      add "echeance declaree du jeton reconciler ($registry_date) differte de la regle d'alerte ($rule_date)"
+    [[ -n "$rule_date" ]] && ! grep -qF "expires on $rule_date" "$rule" &&
+      add "la description de la regle d'alerte ne porte pas la date $rule_date"
+  fi
+
+  # 7. Le runbook de l'alerte renvoie vers le registre du depot.
+  if ! grep -qF "maison-token-registry.md" "$repo_root/$runbook_rel"; then
+    add "le runbook de l'alerte ne renvoie pas vers le registre"
+  fi
+
+  # 8. Aucune valeur : les materiaux de secret connus sont refuses, partout.
+  if grep -Eq -- '-----BEGIN [A-Z ]*PRIVATE KEY-----|(ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{35}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.|xox[baprs]-[A-Za-z0-9-]{10,}' "$registry"; then
+    add "le registre porte une valeur qui ressemble a un secret"
+  fi
+
+  printf '%s' "$out"
+}
+
+# --- lignes et valeurs -------------------------------------------------------
+# Le mode « valeur » teste une chaine seule (fixtures de valeurs).
+cat >"$tmp/rows.awk" <<'ROWS_AWK'
+function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
+function iso(s) { return s ~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]$/ }
+function duree(s) { return s ~ /^[0-9]+ (j|an|mois)( |$)/ }
+
+# mot <chaine> : un segment en minuscules d'au moins quatre caracteres.
+function mot(s,   np, parts, i, p) {
+  np = split(s, parts, /[^A-Za-z0-9]+/)
+  for (i = 1; i <= np; i++) { p = parts[i]; if (length(p) >= 4 && p ~ /^[a-z]+$/) return 1 }
+  return 0
+}
+
+# valeur <chaine> : 1 si la chaine ressemble a une valeur de secret (hexadecimale
+# longue, UUID, jeton mixte). Une cle Doppler ou un nom de ressource ne l'est pas.
+function valeur(s,   n) {
+  gsub(/`/, "", s); s = trim(s); gsub(/^[),;:!?]+/, "", s); gsub(/[),;:!?]+$/, "", s)
+  n = length(s)
+  if (n < 16) return 0
+  if (s ~ /^[A-Z0-9]+(_[A-Z0-9]+)+$/) return 0
+  if (n >= 24 && s ~ /^[0-9a-fA-F-]+$/ && s ~ /[a-fA-F]/) return 1
+  if (s ~ /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/) return 1
+  if (s ~ /^[a-z0-9]+([_-][a-z0-9]+)+$/) return 0
+  if (mot(s)) return 0
+  return (n >= 20)
+}
+
+mode == "valeur" { if (valeur($0)) print $0; next }
+
+{
+  n = NF - 2
+  if (n != 9) { print "ligne " NR " : " n " colonnes, 9 attendues"; next }
+  for (i = 2; i < NF; i++) c[i-1] = trim($i)
+  for (i = 1; i <= 9; i++) if (c[i] == "") print "ligne " NR " : cellule " i " vide"
+  if (!iso(c[4]) && c[4] != "aucune") print "ligne " NR " : echeance declaree illisible (" c[4] ")"
+  if (c[5] != "aucune" && !duree(c[5])) print "ligne " NR " : regle d'echeance illisible (" c[5] ")"
+  if (iso(c[4]) && duree(c[5])) print "ligne " NR " : echeance declaree et regle d'echeance ne peuvent pas porter deux natures"
+  if (!iso(c[6]) && c[6] != "non relue") print "ligne " NR " : echeance relue illisible (" c[6] ")"
+  if (!iso(c[7]) && c[7] != "non relue") print "ligne " NR " : date de relecture illisible (" c[7] ")"
+  if (iso(c[6]) != iso(c[7])) print "ligne " NR " : echeance relue et date de relecture doivent aller ensemble"
+  for (i = 1; i <= 9; i++) {
+    m = split(c[i], tok, " ")
+    for (t = 1; t <= m; t++) if (valeur(tok[t])) print "ligne " NR " : cellule " i " porte une valeur qui ressemble a un secret"
+  }
+}
+ROWS_AWK
+
+# --- execution --------------------------------------------------------------
 registry="$repo_root/$registry_rel"
 rule="$repo_root/$rule_rel"
 [[ -f "$registry" ]] || fail "registre absent : $registry_rel"
 [[ -f "$rule" ]] || fail "regle d'alerte absente : $rule_rel"
 
-problems="$(registry_problems "$registry" "$rule")"
-if [[ -n "$problems" ]]; then
-  printf '%s\n' "$problems" >&2
-  fail "le registre ne respecte pas le contrat"
-fi
+problems="$(registry_problems "$registry" "$rule" "$repo_root")"
+if [[ -n "$problems" ]]; then printf '%s\n' "$problems" >&2; fail "le registre ne respecte pas le contrat"; fi
 
-# --- fixtures negatives ------------------------------------------------------
-# Une entree sans proprietaire : le refus doit nommer la cellule vide.
-awk 'BEGIN { seen = 0 }
-  { if ($0 ~ /^\|/ && $0 !~ /^\|[[:space:]]*:?-{2,}/) {
-      seen++
-      if (seen == 2) { n = split($0, c, "|"); out = "|" c[2] "|" " " "|"; for (i = 4; i <= n - 1; i++) out = out c[i] "|"; print out; next }
-    }
-    print }' "$registry" >"$tmp/sans-proprietaire.md"
-
-# Une entree qui porte une valeur : le refus doit nommer la cellule.
-fake="Xk7Qm2Zp9Rt4$(printf 'Vw6Ny8Bc3Df5Gh1J')"
-awk -v fake="$fake" 'BEGIN { seen = 0 }
-  { if ($0 ~ /^\|/ && $0 !~ /^\|[[:space:]]*:?-{2,}/) {
-      seen++
-      if (seen == 2) { n = split($0, c, "|"); out = "|" c[2] "|" c[3] "|" fake "|"; for (i = 5; i <= n - 1; i++) out = out c[i] "|"; print out; next }
-    }
-    print }' "$registry" >"$tmp/avec-valeur.md"
-
-# Une echeance declaree contredite par la regle d'alerte : le refus doit la nommer.
-sed 's/| 2027-02-21 |/| 2028-02-21 |/' "$registry" >"$tmp/date-contradictoire.md"
-
-for fixture in "sans-proprietaire:cellule 2 vide" "avec-valeur:porte une valeur qui ressemble a un secret" "date-contradictoire:differte de la regle"; do
-  name="${fixture%%:*}"
+# --- fixtures negatives : proprietaire absent, valeur, echeance contredite, cle
+# Doppler citee que rien ne declare, perimetre qui derive : chaque cas nomme.
+for fixture in \
+  's#| Paul (instance Home Assistant) |#|  |#:cellule 2 vide' \
+  's#| kube-ops (CronJob de rotation) |#| Xk7Qm2Zp9Rt4Vw6Ny8Bc3Df5Gh1J |#:porte une valeur qui ressemble a un secret' \
+  's#| 2027-02-21 |#| 2028-02-21 |#:differte de la regle' \
+  's#| PRD-137 ;#| `APP_FAKE_DECLAREE_KEY` ; PRD-137 ;#:que les manifestes ne declarent pas' \
+  's#`mcp-gateway-ha\*`#`mcp-gateway-*`#:differe de celui du contrat'; do
+  expression="${fixture%%:*}"
   expected="${fixture#*:}"
-  out="$(registry_problems "$tmp/$name.md" "$rule")"
-  [[ -n "$out" ]] || fail "self-test : la fixture $name a ete acceptee"
-  grep -qF -- "$expected" <<<"$out" || fail "self-test : la fixture $name n'a pas produit la raison attendue ($expected) : $out"
+  sed "$expression" "$registry" >"$tmp/fixture.md"
+  out="$(registry_problems "$tmp/fixture.md" "$rule" "$repo_root")"
+  [[ -n "$out" ]] || fail "self-test : la fixture $expression a ete acceptee"
+  grep -qF -- "$expected" <<<"$out" ||
+    fail "self-test : la fixture $expression n'a pas produit la raison attendue ($expected) : $out"
 done
 
-echo "MAISON_TOKEN_REGISTRY=PASS entries=$(table_rows "$registry" | wc -l | tr -d ' ')"
+# Un credential ajoute dans un arbre partage du chantier et un Secret monte :
+# la couverture doit voir les deux.
+mkdir -p "$tmp/extra/k8s/applications/platform/mcp-gateway"
+cat >"$tmp/extra/k8s/applications/platform/mcp-gateway/external-secrets.yaml" <<'YAML'
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata: {name: mcp-gateway-ha-test}
+spec:
+  target: {name: mcp-gateway-ha-test}
+  data: [{remoteRef: {key: APP_FAKE_HA_TOKEN}}]
+---
+apiVersion: v1
+kind: StatefulSet
+metadata: {name: mcp-gateway-ha-test}
+spec:
+  template:
+    spec:
+      volumes: [{name: config, secret: {secretName: fake-mounted-secret}}]
+YAML
+out="$(registry_problems "$registry" "$rule" "$repo_root" \
+  "$tmp/extra/k8s/applications/platform/mcp-gateway|mcp-gateway-ha*")"
+grep -qF -- "identifiant absent du registre : APP_FAKE_HA_TOKEN" <<<"$out" ||
+  fail "self-test : le credential ajoute dans l'arbre partage n'a pas ete signale : $out"
+grep -qF -- "identifiant absent du registre : fake-mounted-secret" <<<"$out" ||
+  fail "self-test : le Secret monte n'a pas ete signale : $out"
+
+# --- fixtures de valeur : ces formes doivent etre refusees.
+refuses=("a3f9c2b1d4e5f60718293a4b5c6d7e8f" "x7f3k9m2p/q4w8z1n5v6c0b3h7" "aBcD-1234-eFgH-5678-XyZa"
+  "abcd1234efgh5678ijkl" "3f8a1b2c-4d5e-6f70-8192-a3b4c5d6e7f")
+for value in "${refuses[@]}"; do
+  out="$(printf '%s\n' "$value" | awk -f "$tmp/rows.awk" -v mode=valeur)"
+  [[ -n "$out" ]] || fail "self-test : la valeur $value n'a pas ete refusee"
+done
+
+echo "MAISON_TOKEN_REGISTRY=PASS entries=$(table_rows <"$registry" | wc -l | tr -d ' ')"
