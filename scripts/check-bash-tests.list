@@ -236,6 +236,9 @@ tests/harness/silverbullet-contract-test.sh
 tests/harness/grist-contract-test.sh
 # PLT-821 : contrat de la fondation SQL-first d'Orilue (sources, projections, droits de lecture, echelle Cilium).
 tests/harness/orilue-sql-first-contract-test.sh
+# PLT-835 : contrat de la base `freelance` du cluster partage (role genere dans le cluster,
+# isolation PUBLIC, entree limitee au namespace consommateur, aucun schema applicatif).
+tests/harness/freelance-database-contract-test.sh
 # PLT-824 : portail Glance non sensible et une seule BI, sans preuve end-to-end.
 tests/harness/personal-analytics-contract-test.sh
 # PRD-177 : sélection Compose locale, contexte validé et repli synthétique.
@@ -244,3 +247,6 @@ tests/harness/karakeep-agent-openapi-fixture-test.sh
 # PLT-661 : contrat de retention des volumes d'agents.
 tests/harness/optio-volume-retention-contract-test.sh
 tests/harness/hermes-engineering-boundary-test.sh
+# PLT-843 : routeur NetBird homelab dormant jusqu'à la promotion de la clé;
+# exclusion CCNP et /32/ports réseau vérifiés statiquement.
+tests/harness/netbird-homelab-router-contract-test.sh

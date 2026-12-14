@@ -17,3 +17,5 @@ resources:
   - miniflux-database.yaml
   - orilue-database.yaml
   - metrics-connect.yaml
+  - pg-freelance.yaml
+  - freelance-database.yaml

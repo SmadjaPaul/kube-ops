@@ -12,3 +12,4 @@ resources:
   - backup-r2-initial.yaml
   - external-secret.yaml
   - networkpolicy.yaml
+  - route-external.yaml
