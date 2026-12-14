@@ -18,3 +18,17 @@ export function relevance(items, expected) {
   const relevant = pages.filter(page => expectedPages.has(page)).length;
   return { hits: pages.length, relevant, precision: pages.length ? relevant / pages.length : 0, recall: relevant / expectedPages.size };
 }
+
+// Bounds both the total duration and the size of a download held in memory.
+export async function download(url, { timeoutMs, maxBytes }) {
+  const response = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
+  if (!response.ok) throw new Error(`download failed: HTTP ${response.status}`);
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of response.body) {
+    size += chunk.length;
+    if (size > maxBytes) throw new Error(`download exceeds ${maxBytes} bytes`);
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
+}

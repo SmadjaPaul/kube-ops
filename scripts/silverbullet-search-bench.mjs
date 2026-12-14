@@ -11,6 +11,7 @@ import { corpusPage, relevance } from './silverbullet-search-fixtures.mjs';
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const fail = message => { throw new Error(message); };
+const request = (url, init = {}, timeoutMs = 30_000) => fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
 async function freePort() {
   const server = net.createServer();
   await new Promise((resolve, reject) => server.listen(0, '127.0.0.1', resolve).once('error', reject));
@@ -35,7 +36,7 @@ async function corpusHash(base, cookie, size) {
     const batch = await Promise.all(Array.from({ length: Math.min(concurrency, size - start) }, async (_, offset) => {
       const { page } = corpusPage(start + offset, size);
       const route = page.split('/').map(encodeURIComponent).join('/');
-      const response = await fetch(`${base}/.fs/${route}`, { headers: { cookie } });
+      const response = await request(`${base}/.fs/${route}`, { headers: { cookie } });
       if (!response.ok) fail(`fixture read failed: ${response.status} ${page}`);
       return { page, text: await response.text() };
     }));
@@ -86,7 +87,7 @@ async function main() {
   const binaryIndex = args.indexOf('--binary');
   const binary = binaryIndex >= 0 ? args[binaryIndex + 1] : '';
   if (!binary) fail('usage: node scripts/silverbullet-search-bench.mjs --binary /path/to/silverbullet-3.0.1');
-  const version = execFileSync(binary, ['--version'], { encoding: 'utf8' }).trim();
+  const version = execFileSync(binary, ['--version'], { encoding: 'utf8', timeout: 30_000 }).trim();
   if (!/^silverbullet 3\.0\.1-0-g1a4e3ad6-/.test(version)) fail(`expected the official SilverBullet 3.0.1 build; got ${version}`);
 
   const work = await mkdtemp(path.join(tmpdir(), 'plt805-sb-search-'));
@@ -95,7 +96,7 @@ async function main() {
   const password = `bench-${crypto.randomUUID()}-only`;
   let server;
   try {
-    execFileSync(binary, ['setup', '--admin', `benchmark:${password}`, '--space', 'bench', '--at', '/', data], { stdio: 'ignore' });
+    execFileSync(binary, ['setup', '--admin', `benchmark:${password}`, '--space', 'bench', '--at', '/', data], { stdio: 'ignore', timeout: 60_000 });
     const port = await freePort();
     server = spawn(binary, [data], {
       env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: work, TMPDIR: work,
@@ -106,11 +107,11 @@ async function main() {
     let ready = false;
     for (let attempt = 0; attempt < 120; attempt++) {
       if (server.exitCode !== null) fail(`SilverBullet exited (${server.exitCode}); see temporary server log`);
-      try { if ((await fetch(`${base}/.instance`)).ok) { ready = true; break; } } catch {}
+      try { if ((await request(`${base}/.instance`, {}, 1000)).ok) { ready = true; break; } } catch {}
       await sleep(250);
     }
     if (!ready) fail('SilverBullet did not become ready within 30 seconds');
-    const login = await fetch(`${base}/.auth`, {
+    const login = await request(`${base}/.auth`, {
       method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({ username: 'benchmark', password, sharedComputer: 'true' }), redirect: 'manual',
     });
@@ -123,7 +124,7 @@ async function main() {
       for (let index = 0; index < size; index++) {
         const { page, text } = corpusPage(index, size);
         const route = page.split('/').map(encodeURIComponent).join('/');
-        const response = await fetch(`${base}/.fs/${route}`, { method: 'PUT', headers, body: text });
+        const response = await request(`${base}/.fs/${route}`, { method: 'PUT', headers, body: text });
         if (!response.ok) fail(`fixture write failed: ${response.status} ${page}`);
       }
       const seedSeconds = Number(((performance.now() - seedStart) / 1000).toFixed(2));
@@ -136,7 +137,7 @@ async function main() {
         let last;
         for (let n = 0; n < 16; n++) {
           const started = performance.now();
-          const response = await fetch(`${base}/.search/query`, {
+          const response = await request(`${base}/.search/query`, {
             method: 'POST', headers: { cookie, 'content-type': 'application/json', 'x-await-index': '1' },
             body: JSON.stringify({ query, mode, scope: 'pages', limit: 50 }),
           });
@@ -156,9 +157,9 @@ async function main() {
           p95_ms: Math.round(sorted[Math.ceil(sorted.length * 0.95) - 1]) });
       }
       // Read after the X-Await-Index queries, so indexing has caught up with the seeded corpus.
-      const status = await fetch(`${base}/.search/status`, { headers: { cookie } }).then(r => r.json());
+      const status = await request(`${base}/.search/status`, { headers: { cookie } }).then(r => r.json());
       if (!status.ready || status.progress || !status.capabilities?.modes?.includes('phrase')) fail(`native search not ready: ${JSON.stringify(status)}`);
-      const rssKb = Number(execFileSync('ps', ['-o', 'rss=', '-p', String(server.pid)], { encoding: 'utf8' }).trim());
+      const rssKb = Number(execFileSync('ps', ['-o', 'rss=', '-p', String(server.pid)], { encoding: 'utf8', timeout: 30_000 }).trim());
       process.stdout.write(JSON.stringify({ version, corpus_notes: size, fixture_pages: size, seed_seconds: seedSeconds, server_rss_mib: Number((rssKb / 1024).toFixed(1)), measurements }) + '\n');
     }
 
@@ -182,11 +183,11 @@ async function main() {
     let restoredReady = false;
     for (let attempt = 0; attempt < 120; attempt++) {
       if (server.exitCode !== null) fail(`restored SilverBullet exited (${server.exitCode}); see temporary server log`);
-      try { if ((await fetch(`${restoredBase}/.instance`)).ok) { restoredReady = true; break; } } catch {}
+      try { if ((await request(`${restoredBase}/.instance`, {}, 1000)).ok) { restoredReady = true; break; } } catch {}
       await sleep(250);
     }
     if (!restoredReady) fail('restored SilverBullet did not become ready within 30 seconds');
-    const restoredLogin = await fetch(`${restoredBase}/.auth`, {
+    const restoredLogin = await request(`${restoredBase}/.auth`, {
       method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({ username: 'benchmark', password, sharedComputer: 'true' }), redirect: 'manual',
     });
@@ -194,7 +195,7 @@ async function main() {
     const restoredCookie = cookieFrom(restoredLogin);
     const copiedServerHash = await corpusHash(restoredBase, restoredCookie, 1000);
     if (copiedServerHash !== originalServerHash) fail(`copied server hash differs: original=${originalServerHash} restored=${copiedServerHash}`);
-    const restoredSearchResponse = await fetch(`${restoredBase}/.search/query`, {
+    const restoredSearchResponse = await request(`${restoredBase}/.search/query`, {
       method: 'POST', headers: { cookie: restoredCookie, 'content-type': 'application/json', 'x-await-index': '1' },
       body: JSON.stringify({ query: 'nébuleuse orange', mode: 'phrase', scope: 'pages', limit: 50 }),
     });
@@ -213,6 +214,7 @@ async function main() {
     if (server && server.exitCode === null) {
       server.kill('SIGTERM');
       await Promise.race([new Promise(resolve => server.once('exit', resolve)), sleep(3000)]);
+      server.kill('SIGKILL'); // no-op once exited; a live child would keep this process waiting
     }
     await logs.close();
     await rm(work, { recursive: true, force: true });
