@@ -42,7 +42,7 @@ readonly EXCLUDED_IDENTIFIERS=(
 readonly MOTS_USUELS='changeme|qwerty|azerty|azertyuiop|qwertyuiop|letmein|welcome|iloveyou|passw0rd|password|motdepasse|admin|secret|soleil|dragon|monkey|shadow|master|football|baseball|superman|batman|bonjour'
 
 # Formes de credential declarees par un manifest : cle Doppler, cle de Secret, Secret cible, monte, projete, reference, tire.
-readonly YQ_IDENTIFIERS='(.spec.data[]?.remoteRef.key, (. as $doc | .spec.data[]? | (($doc.spec.target.name? // $doc.metadata.name? // "") + "::" + (.secretKey? // ""))), (. as $doc | (($doc.spec.target.template.data // {}) | keys)[] | (($doc.spec.target.name? // $doc.metadata.name? // "") + "::" + .)), .spec.target.name? // "", .. | select(tag == "!!map") | select(has("secretName")) | .secretName, .. | select(tag == "!!map") | select(has("secret")) | .secret.secretName? // "", .. | select(tag == "!!map") | select(has("secretKeyRef")) | ((.secretKeyRef.name? // "") + "::" + (.secretKeyRef.key? // "")), .. | select(tag == "!!map") | select(has("secretRef")) | ((.secretRef.name? // "") + "::" + (.secretRef.key? // "")), .. | select(tag == "!!map") | select(has("imagePullSecrets")) | .imagePullSecrets[]?.name? // "", .. | select(tag == "!!map") | select(has("projected")) | .projected.sources[]?.secret.name? // "", .. | select(tag == "!!map") | select(has("nodePublishSecretRef")) | .nodePublishSecretRef.name? // "", .spec.dataFrom[]?.extract.key? // "", (.. | select(tag == "!!map") | select(has("secretName") and has("items")) | .secretName + "::" + .items[].key), (.. | select(tag == "!!map") | select(has("secret")) | .secret | select(tag == "!!map") | select(has("name")) | (.name, (.name + "::" + .items[].key))), (.. | select(tag == "!!map") | select(has("name") and has("key")) | .name + "::" + .key), (.. | select(tag == "!!map") | to_entries[] | select(.key | tag == "!!str") | select(.key | test("Secret$")) | .value | select(tag == "!!map") | .name // ""))'
+readonly YQ_IDENTIFIERS='(.spec.data[]?.remoteRef.key, (. as $doc | .spec.data[]? | (($doc.spec.target.name? // $doc.metadata.name? // "") + "::" + (.secretKey? // ""))), (. as $doc | (($doc.spec.target.template.data // {}) | keys)[] | (($doc.spec.target.name? // $doc.metadata.name? // "") + "::" + .)), .spec.target.name? // "", .spec.dataFrom[]?.extract.key? // "", (.. | select(tag == "!!map") | select(has("secretName") and has("items")) | .secretName + "::" + .items[].key), (.. | select(tag == "!!map") | select(has("secret")) | .secret | select(tag == "!!map") | select(has("name") and has("items")) | .name + "::" + .items[].key), (.. | select(tag == "!!map") | select(has("name") and has("key")) | .name + "::" + .key), (.. | select(tag == "!!map") | to_entries[] | select(.key | tag == "!!str") | select(.key | test("(?i)secret")) | select(.key != "secretStoreRef" and .key != "secretKey") | .value | (select(tag == "!!str"), (select(tag == "!!map") | .name // ""), (select(tag == "!!seq") | .[] | select(tag == "!!map") | .name // "")) | select(test("^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$"))))'
 
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/maison-token-registry.XXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
@@ -100,15 +100,12 @@ registry_problems() {
     add "le perimetre de collecte declare par le registre differe de celui du contrat"
 
   for id in "${EXCLUDED_IDENTIFIERS[@]}"; do grep -qF "\`$id\`" <(sed -n '/^## Ce que le registre ne porte pas/,/^## P/p' "$registry") || add "exclusion non declaree par le registre : $id"; done
-
   # 2. En-tete : les colonnes, dans l'ordre.
   header="$(table_lines "$registry" | head -1)"
   [[ "$(cells "$header")" == "$(printf '%s\n' "${COLUMNS[@]}")" ]] ||
     add "entete de tableau inattendu"
-
   # 3. Lignes : une entree complete, des dates lisibles, une relecture declaree.
   out+="$(table_rows "$registry" | awk -F'|' -v usuels="$MOTS_USUELS" -f "$tmp/rows.awk")"
-
   # 4. Couverture : chaque credential a une ligne qui nomme le Secret et la cle.
   ids="$(maison_identifiers "$base" "$@")"
   rows="$(table_rows "$registry")"
@@ -118,19 +115,22 @@ registry_problems() {
     grep -qF -- "$name" <<<"$rows" || add "identifiant absent du registre : $name"
     [[ -z "$cle" ]] || { grep -qF -- "$cle" <(grep -F -- "$name" <<<"$rows") || add "cle de secret absente du registre : $name/$cle"; }
   done
-
   # 5. Exactitude : le cablage cite par le registre existe dans les manifestes.
-  pairs="$(awk -F'|' '{ n = split($9, tok, "`"); for (i = 2; i <= n; i += 2) if (tok[i] ~ /::/) print tok[i] }' "$registry" | LC_ALL=C sort -u)"
+  pairs="$(awk '{ n = split($0, tok, "`"); for (i = 2; i <= n; i += 2) if (tok[i] ~ /::/) print tok[i] }' <<<"$rows" | LC_ALL=C sort -u)"
   for pair in $pairs; do
     grep -qxF -- "$pair" <<<"$ids" || add "cableage cite absent des manifestes : $pair"
   done
+  while IFS= read -r row; do
+    for key in $(grep -oE 'clé `[^`]+`' <<<"$row" | cut -d'`' -f2); do
+      awk -F'::' -v k="$key" -v row="$row" '(NF == 1 && $0 == k) || (NF == 2 && $2 == k && index(row, "`" $1 "`")) {f=1} END {exit !f}' <<<"$ids" || add "cle non declaree pour le secret de la ligne : $key"
+    done
+  done <<<"$rows"
   while IFS= read -r key; do
     [[ -z "$key" ]] && continue
     [[ " ${EXCLUDED_IDENTIFIERS[*]} " == *" $key "* ]] && continue
     grep -qxF -- "$key" <<<"$(sed 's/.*:://' <<<"$ids")" && continue
     add "cle citee par le registre que les manifestes ne declarent pas : $key"
   done < <(grep -oE '\b[A-Z][A-Z0-9]*(_[A-Z0-9]+)+\b' "$registry" | LC_ALL=C sort -u)
-
   # 6. L'echeance declaree du jeton `reconciler` est celle que la regle arme.
   epoch="$(grep -oE 'vector\([0-9]+ - time\(\)\)' "$rule" | grep -oE '[0-9]+' | head -1)"
   if [[ -z "$epoch" ]]; then
@@ -143,17 +143,14 @@ registry_problems() {
     [[ -n "$rule_date" ]] && ! grep -qF "expires on $rule_date" "$rule" &&
       add "la description de la regle d'alerte ne porte pas la date $rule_date"
   fi
-
   # 7. Le runbook de l'alerte renvoie vers le registre du depot.
   if ! grep -qF "maison-token-registry.md" "$repo_root/$runbook_rel"; then
     add "le runbook de l'alerte ne renvoie pas vers le registre"
   fi
-
   # 8. Aucune valeur : les materiaux de secret connus sont refuses, partout.
   if grep -Eq -- '-----BEGIN [A-Z ]*PRIVATE KEY-----|(ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{35}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.|xox[baprs]-[A-Za-z0-9-]{10,}' "$registry"; then
     add "le registre porte une valeur qui ressemble a un secret"
   fi
-
   # 9. La limite de la detection est ecrite : le filet reel est gitleaks.
   grep -qF "gitleaks" "$registry" ||
     add "le registre ne nomme pas gitleaks, filet reel de la detection"
@@ -167,14 +164,12 @@ function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
 function iso(s) { return s ~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]$/ }
 function duree(s) { return s ~ /^[0-9]+ (j|an|mois)( |$)/ }
 
-# mot <chaine> : un segment en minuscules d'au moins quatre caracteres.
 function mot(s,   np, parts, i, p) {
   np = split(s, parts, /[^A-Za-z0-9]+/)
   for (i = 1; i <= np; i++) { p = parts[i]; if (length(p) >= 4 && p ~ /^[a-z]+$/) return 1 }
   return 0
 }
 
-# valeur <chaine> : 1 si la chaine ressemble a une valeur de secret (mots usuels).
 function valeur(s,   n, u) {
   gsub(/`/, "", s); s = trim(s); gsub(/^[),;:!?]+/, "", s); gsub(/[),;:!?]+$/, "", s)
   n = length(s)
@@ -211,7 +206,6 @@ mode == "valeur" { if (valeur($0)) print "valeur"; next }
 }
 ROWS_AWK
 
-# --- execution --------------------------------------------------------------
 registry="$repo_root/$registry_rel"
 rule="$repo_root/$rule_rel"
 [[ -f "$registry" ]] || fail "registre absent : $registry_rel"
@@ -229,7 +223,9 @@ for fixture in \
   's#`ha-mcp-token::token`#`fake-secret::fake-key`#@@cableage cite absent des manifestes' \
   's#`mcp-gateway-ha\*`#`mcp-gateway-*`#@@differe de celui du contrat' \
   's#`ha-mcp-token::token`#`fake-secret::APP_FAKE_PAIRED_KEY`#@@ne declarent pas : APP_FAKE_PAIRED_KEY' \
-  's#`polyfin-db-app`#polyfin-db-app#@@exclusion non declaree par le registre : polyfin-db-app'; do
+  's#`polyfin-db-app`#polyfin-db-app#@@exclusion non declaree par le registre : polyfin-db-app' \
+  's#clé `token`), recopié#clé `jeton-absent`), recopié#@@cle non declaree pour le secret de la ligne : jeton-absent' \
+  's#| PRD-137 ;#| `fake-secret::absent` ; PRD-137 ;#@@cableage cite absent des manifestes : fake-secret::absent'; do
   expression="${fixture%%@@*}"
   expected="${fixture#*@@}"
   sed "$expression" "$registry" >"$tmp/fixture.md"
@@ -259,12 +255,15 @@ spec:
       volumes: [{name: config, secret: {secretName: fake-mounted-secret}}, {name: proj, projected: {sources: [{secret: {name: fake-projected-secret, items: [{key: fake-proj-key}]}}]}}, {name: keys, secret: {secretName: fake-items-secret, items: [{key: fake-item-key}]}}, {name: csi, csi: {nodePublishSecretRef: {name: fake-csi-secret}}}]
       imagePullSecrets: [{name: fake-pull-secret}]
       superuserSecret: {name: fake-super-secret}
+      existingSecret: fake-existing-secret
+      privateKeySecretRef: {name: fake-acme-secret}
+      secretGenerator: [{name: fake-generated-secret}]
       accessKeyId: {name: fake-selector-secret, key: fake-selector-key}
       containers: [{name: app, env: [{valueFrom: {secretKeyRef: {name: fake-env-secret, key: fake-key}}}], envFrom: [{secretRef: {name: fake-envfrom-secret}}]}]
 YAML
 out="$(registry_problems "$registry" "$rule" "$repo_root" \
   "$tmp/extra/k8s/applications/platform/mcp-gateway|mcp-gateway-ha*")"
-for attendu in APP_FAKE_HA_TOKEN APP_FAKE_FROM_KEY fake-mounted-secret fake-env-secret fake-envfrom-secret fake-pull-secret fake-projected-secret fake-csi-secret fake-items-secret fake-super-secret fake-selector-secret; do
+for attendu in APP_FAKE_HA_TOKEN APP_FAKE_FROM_KEY fake-mounted-secret fake-env-secret fake-envfrom-secret fake-pull-secret fake-projected-secret fake-csi-secret fake-items-secret fake-super-secret fake-selector-secret fake-existing-secret fake-acme-secret fake-generated-secret; do
   grep -qF -- "identifiant absent du registre : $attendu" <<<"$out" || fail "self-test : $attendu n'a pas ete signale : $out"
 done
 for id in fake-env-secret/fake-key fake-items-secret/fake-item-key fake-projected-secret/fake-proj-key fake-selector-secret/fake-selector-key; do
