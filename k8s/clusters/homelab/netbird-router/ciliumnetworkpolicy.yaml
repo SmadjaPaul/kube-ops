@@ -93,13 +93,6 @@ spec:
             {port: "8096", protocol: TCP}, {port: "8484", protocol: TCP}, {port: "9000", protocol: TCP},
             {port: "9090", protocol: TCP}, {port: "9093", protocol: TCP}, {port: "9119", protocol: TCP},
             {port: "9980", protocol: TCP}]
-    - toEndpoints:
-        - matchLabels:
-            k8s:io.kubernetes.pod.namespace: kube-system
-            k8s:k8s-app: hubble-ui
-      toPorts:
-        - ports:
-            - {port: "8081", protocol: TCP}
   # No Gateway backend is a data store: keep those closed to the peer.
   egressDeny:
     - toEndpoints:
