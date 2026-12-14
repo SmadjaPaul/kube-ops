@@ -254,14 +254,15 @@ if good:
     sys.exit(1)
 print(f"exact names rendered: {len(names)}")
 
-# Negative cases: each broken variant must be rejected.
+# Negative cases: each entry is a deliberately BROKEN copy of the Corefile, and the
+# checker above must REJECT it. An entry never describes the expected list.
 cm = find(docs, "ConfigMap", "dns-exact-resolver")
 core = cm["data"]["Corefile"]
 first_regex = re.search(r'match "([^"]*)"', core).group(1)
 cases = {
     "wildcard in list": core.replace(first_regex, first_regex.replace("^(", "^(*[.]smadja[.]dev|", 1)),
     "apex in list": core.replace(first_regex, first_regex.replace("^(", "^(smadja[.]dev|", 1)),
-    "tv dropped from the list": core.replace("|tv[.]smadja[.]dev", ""),
+    "broken copy without tv (tv.smadja.dev is required)": core.replace("|tv[.]smadja[.]dev", ""),
     "blocks disagree": core.replace('match "' + first_regex + '"', 'match "' + first_regex.replace("^(", "^(zz[.]smadja[.]dev|", 1) + '"', 1),
     "AAAA answers": core.replace("template IN AAAA smadja.dev {", "template IN AAAA smadja.dev {\n        answer \"{{ .Name }} 300 IN AAAA 2001:db8::1\"", 1),
     "A without fallthrough (breaks non-listed A)": re.sub(r"(template IN A smadja\.dev \{.*?rcode NOERROR)\n\s*fallthrough", r"\1", core, count=1, flags=re.S),
@@ -281,6 +282,12 @@ for label, mutated in cases.items():
     if not bad:
         print(f"NEGATIVE_CASE_NOT_REJECTED {label}", file=sys.stderr)
         sys.exit(1)
+
+# tv.smadja.dev must be listed: its removal is rejected for that exact reason.
+bad, _ = problems(docs, corefile_override=cases["broken copy without tv (tv.smadja.dev is required)"])
+if bad != ["tv.smadja.dev: required name missing"]:
+    print(f"NEGATIVE_CASE_WRONG_REASON tv removal: {bad}", file=sys.stderr)
+    sys.exit(1)
 
 for label, ip in {"LB on gateway internal VIP": "10.0.20.192", "LB on gateway external VIP": "10.0.20.193", "LB outside pool": "10.0.20.250"}.items():
     bad, _ = problems(docs, service_ip=ip)

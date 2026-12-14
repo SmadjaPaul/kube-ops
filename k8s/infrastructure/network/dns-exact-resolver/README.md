@@ -6,6 +6,9 @@ namespace, with one fixed address from `internal-gateway-pool`.
 
 ## Contract
 
+`tv.smadja.dev` stays public for Internet clients; hybrid access and its
+validation matrix: [docs/operations/polyfin-acces-hybride.md](../../../../docs/operations/polyfin-acces-hybride.md).
+
 For each listed name (no wildcard, no apex):
 
 | Type | Answer |
