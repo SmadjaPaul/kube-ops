@@ -22,6 +22,7 @@ inventory:
 
 [doc('Run deterministic clusterless V1 + backup validation')]
 check:
+    @python3 -c 'import yaml' 2>/dev/null || { echo 'CHECK=BLOCKED missing_python_module=yaml : voir docs/runbooks/agent-tooling-notes.md (PyYAML)' >&2; exit 2; }
     npm run check:local
 
 [doc('Kyverno static gate: render roots, apply ValidatingPolicy, ratchet against policy/baseline.tsv')]

@@ -23,6 +23,7 @@
     },
     {
       "domain": "jellyfin",
+      "expected_instance_id": null,
       "values": {
         "url": "http://polyfin.media.svc.cluster.local:80",
         "username": "svc-music-assistant",

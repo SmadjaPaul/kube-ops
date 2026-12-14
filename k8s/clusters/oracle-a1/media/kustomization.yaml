@@ -14,8 +14,8 @@ resources:
 images:
   # The base digest is the linux/amd64 manifest; use the multi-arch index.
   - name: ghcr.io/moodiness/polyfin
-    newTag: 0.89.2
-    digest: sha256:3f00dbfae7d33cb04ff76656dc85d3ebe8f271161e4ce0d6cfb7654cef6899f0
+    newTag: 0.117.2
+    digest: sha256:0d283add6477a898b1346dc91b45144673d41caf8edd0719ad1fda01cc2fb3e4
 
 patches:
   # OKE block volumes: 50Gi is the provider minimum (PLT-183).
@@ -31,6 +31,27 @@ patches:
     patch: |-
       - op: remove
         path: /spec/template/spec/hostAliases
+  # PLT-264: no second OKE block volume (cost); the cache stays on /data.
+  - target: {kind: Deployment, name: polyfin}
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: {name: polyfin}
+      spec:
+        template:
+          spec:
+            containers:
+              - name: polyfin
+                volumeMounts:
+                  - {mountPath: /data/cache, $patch: delete}
+            volumes:
+              - {name: cache, $patch: delete}
+  - target: {kind: PersistentVolumeClaim, name: polyfin-cache}
+    patch: |-
+      $patch: delete
+      apiVersion: v1
+      kind: PersistentVolumeClaim
+      metadata: {name: polyfin-cache}
   # Not applicable on Oracle (shared CNPG, no Gateway, no Cilium CRDs, no Barman).
   - target: {kind: Cluster, name: polyfin-db}
     patch: |-

@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# PRD-149 : contrat WOPI Collabora de la base dormante La Suite (k8s/optional/lasuite).
+# PRD-149 : contrat WOPI Collabora de la base La Suite (k8s/optional/lasuite).
 #
 # Refus : route office sans les chemins WOPI (discovery, editeur) ; decalage entre l'hote de la
 # discovery WOPI de Drive, l'hote de la route office et l'aliasgroup Collabora ;
 # cles de preuve generees par le chart (elles viennent de l'ESO) ; base admise
-# par Argo (elle reste dormante). Le filtrage admin de la route office est
+# par Argo avec synchro automatique ou par une seconde Application. Le filtrage admin de la route office est
 # verifie par le contrat d'isolation PRD-148.
 #
 # Lecture seule : aucun reseau, aucune ecriture dans le depot, aucun port fixe ;
@@ -46,7 +46,7 @@ check_root() {
   assert "hote de l'aliasgroup Collabora" "$(host_of "$alias_host")" "$(host_of "$src_base")"
 
   options="$(drive_var WOPI_COLLABORA_OPTIONS)"
-  assert_has "options Collabora" "$options" '"SupportsRename": false'
+  assert_has "options Collabora" "$options" '"SupportsRename": False'
 
   assert "cles de preuve WOPI" "$(office_var 'collabora.proofKeysSecretRef')" "lasuite-office-proof"
   assert "preuve non generee par le chart" "$(office_var 'collabora.proofKeyGeneration.enabled')" "false"
@@ -58,14 +58,40 @@ check_root() {
   image_tag="$(office_var 'image.tag')"
   case "$image_tag" in '' | null | latest | main) fail "image Collabora non epinglee : $image_tag" ;; esac
 
-  for pair in "lasuite-office-admin username" "lasuite-office-admin password" \
-    "lasuite-office-proof proof_key" "lasuite-office-proof proof_key.pub"; do
+  for pair in "lasuite-office-admin username" "lasuite-office-admin password"; do
     set -- $pair
-    keys="$(yq -r "select(.kind == \"ExternalSecret\" and .metadata.name == \"$1\") | .spec.data[].secretKey" \
+    # Les cles viennent soit de spec.data (Doppler), soit de target.template.data (generateur ESO).
+    keys="$(yq -r "select(.kind == \"ExternalSecret\" and .metadata.name == \"$1\") | ((.spec.data // []) | map(.secretKey)) as \$d | ((.spec.target.template.data // {}) | keys) as \$t | (\$d + \$t) | .[]" \
       "$root/office-secret.yaml")"
     [ -n "$keys" ] || fail "ExternalSecret $1 absent"
     grep -qx "$2" <<<"$keys" || fail "cle $2 absente du secret $1"
   done
+
+  # PRD-155 : la preuve WOPI nait dans le cluster (Job idempotent). Ni ESO ni le chart
+  # ne savent produire une cle PEM RSA : le chart utilise `lookup`, vide sous Argo CD.
+  proof_job="$(yq -r 'select(.kind == "Job") | .metadata.name' "$root/office-secret.yaml" | grep -v -e '^---$' -e '^null$' | head -1)"
+  [ -n "$proof_job" ] || fail "Job de generation des cles de preuve absent"
+  proof_key="$(yq -r 'select(.kind == "Job") | .spec.template.spec.initContainers[0].args[0]' "$root/office-secret.yaml")"
+  assert_has "generation de la cle privee" "$proof_key" "openssl genrsa"
+  assert_has "generation de la cle publique" "$proof_key" "proof_key.pub"
+  proof_write="$(yq -r 'select(.kind == "Job") | .spec.template.spec.containers[0].args[0]' "$root/office-secret.yaml")"
+  assert_has "Secret de preuve" "$proof_write" "lasuite-office-proof"
+  assert_has "cle privee du Secret" "$proof_write" "--from-file=proof_key="
+  assert_has "cle publique du Secret" "$proof_write" "--from-file=proof_key.pub="
+  if yq -r 'select(.kind == "ExternalSecret") | .spec.data[]?.remoteRef.key' "$root/office-secret.yaml" | grep -q 'WOPI_PROOF'; then
+    fail "les cles de preuve sont encore lues dans doppler-cluster"
+  fi
+  # Interblocage : le Job passe avant l'Application personal-office (vague 0), son identite et
+  # sa politique reseau avant lui ; un hook PostSync attendrait l'editeur qui attend le Secret.
+  assert "hook du Job de preuve" "$(yq -r 'select(.kind == "Job") | .metadata.annotations["argocd.argoproj.io/hook"]' "$root/office-secret.yaml")" "Sync"
+  assert "vague du Job de preuve" "$(yq -r 'select(.kind == "Job") | .metadata.annotations["argocd.argoproj.io/sync-wave"]' "$root/office-secret.yaml")" "-1"
+  for kind in ServiceAccount Role RoleBinding CiliumNetworkPolicy; do
+    assert "vague de $kind" "$(yq -r "select(.kind == \"$kind\") | .metadata.annotations[\"argocd.argoproj.io/sync-wave\"]" "$root/office-secret.yaml")" "-2"
+  done
+  assert "vague du Namespace" "$(yq -r '.metadata.annotations["argocd.argoproj.io/sync-wave"]' "$root/namespace.yaml")" "-3"
+  assert "vague de personal-office" "$(yq -r '.metadata.annotations["argocd.argoproj.io/sync-wave"] // "0"' "$root/office-app.yaml")" "0"
+  # Le Job doit pouvoir parler a l'API Kubernetes : le namespace est en default deny.
+  grep -Fq "serviceAccountName: lasuite-office-proof-key" "$root/office-secret.yaml" || fail "ServiceAccount du Job de preuve absent"
 
   # Le filtrage de la route office (refus admin et metriques, pas de catch-all)
   # appartient au contrat d'isolation PRD-148 (lasuite-isolation-contract-test.sh).
@@ -75,10 +101,14 @@ check_root() {
   assert_has "route de la discovery WOPI" "$paths" "/hosting/"
   assert_has "route de l'editeur Collabora" "$paths" "/browser/"
 
-  # Dormance : aucun root Argo n'importe la base (pas de promotion).
-  if grep -rlE 'path:.*optional/lasuite' k8s/ --include='*.yaml' | grep -qv "^k8s/optional/lasuite/"; then
-    fail "la base La Suite est importee par un root Argo : elle doit rester dormante"
-  fi
+  # Une seule Application importe la base, et sa synchro reste manuelle : aucun merge
+  # ne demarre ni ne modifie La Suite sans un sync explicite.
+  local app=k8s/bootstrap/argocd-root/lasuite-application.yaml
+  local others
+  others="$(grep -rlE 'path:.*optional/lasuite([/[:space:]"]|$)' k8s/ --include='*.yaml' --include='*.yml' | grep -v "^k8s/optional/lasuite/" | grep -vx "$app" || true)"
+  [[ -z "$others" ]] || fail "la base La Suite est importee par un autre root Argo : $others"
+  assert "une seule Application dans $app" "$(yq ea '[.] | length' "$app")" "1"
+  assert "synchro manuelle de la production" "$(yq -r '.spec.syncPolicy.automated // "absente"' "$app")" "absente"
 }
 
 need yq

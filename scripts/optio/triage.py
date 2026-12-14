@@ -33,6 +33,7 @@ LINEAR_URL = "https://api.linear.app/graphql"
 DEFAULT_API_URL = "http://optio-api.optio.svc.cluster.local:4000"
 RAW_BASE = "https://raw.githubusercontent.com/smadjapaul/kube-ops/main"
 SELECTOR_PATH = "scripts/optio/select-actions.sh"
+QUOTA_MODULE_PATH = "scripts/optio/quota.jq"  # PLT-750 : le sélecteur le lit à côté de lui
 INSTRUCTIONS_PATH = "docs/operations/optio-triage.md"
 OWNER = "smadjapaul"
 ALLOWED_REPOS = (
@@ -82,7 +83,7 @@ CITING_ID = re.compile(r"(?:fixes|closes|resolves|part of|refs?|contributes to)[
 # PLT-533: bounded retry of a ticket whose tasks end without a pull request. Same limits as select-actions.sh.
 MAX_TICKET_ATTEMPTS = 2
 MAX_TICKET_TASKS = 6
-QUOTA_ERROR = re.compile(r"usage limit|(?:^|[^0-9A-Za-z])429(?:[^0-9A-Za-z]|$)", re.I)
+QUOTA_ERROR = re.compile(r"usage limit|weekly limit|(?:^|[^0-9A-Za-z])429(?:[^0-9A-Za-z]|$)", re.I)
 # PLT-680 : the Pi runner cuts a session on the closed cause « rate_limited: gateway 429 ».
 # It is a quota failure like the Claude Code one : same delay, same ceiling. It is read only
 # at the head of the message (Optio keeps the runner cause) or on the last non-empty line,
@@ -104,6 +105,10 @@ CAUSES = (
     (NO_PR_CAUSE, re.compile(r"did not open a pull request", re.I)),
     ("délai dépassé", re.compile(r"timed? ?out|timeout", re.I)),
 )
+# PLT-659: « Exécutant: agent local » keeps a ticket out of the model; « Reste : » is written by the PR author.
+LOCAL_EXECUTOR = re.compile(r"^[ \t>*-]*ex[ée]cutant[\s*]*:[\s*]*agent local\b", re.I | re.M)
+REST_LINE = re.compile(r"^[ \t>*#-]*reste[ \t\xa0\u202f*]*:[ \t\xa0\u202f*]*(\S.*)$", re.I | re.M)
+MAX_PARENT_NOTICES = 5  # per pass
 MAX_BODY_READS = 20  # GitHub reads per pass (anonymous: 60 per hour for the whole egress address)
 # PLT-533: hourly supervisor, same pod and credentials. The model stays without tools and picks verdicts from
 # a closed list that this script checks and applies.
@@ -129,7 +134,7 @@ ISSUES_QUERY = """query OptioTriage($after: String) {
       labels(first: 20) { nodes { id name } }
       assignee { id }
       parent { identifier }
-      children(first: 20) { nodes { state { type } } }
+      children(first: 20) { nodes { identifier state { type } } }
       relations(first: 10) { nodes { type relatedIssue { id identifier state { type } } } }
       inverseRelations(first: 10) { nodes { type issue { identifier state { type } } } }
       attachments(first: 25) { nodes { url title createdAt updatedAt metadata } }
@@ -205,6 +210,13 @@ def label_names(issue):
 def is_blocking_label(name):
     lowered = name.lower()
     return lowered in ("needs-operator", "différé") or lowered.startswith("attend:")
+
+
+def local_executor(issue):
+    """The ticket declares a local agent as its executor (PLT-705): the triage and the supervisor never send it to
+    the model, so they neither take nor split it. A wip:optio label set by someone else still hands it to the
+    dispatch, which does not read this line."""
+    return LOCAL_EXECUTOR.search(issue.get("description") or "") is not None
 
 
 def open_blockers(issue):
@@ -636,6 +648,8 @@ class Triage:
             cited = {i.upper() for i in CITING_ID.findall(str(data.get("body") or ""))}
         if identifier in cited:
             return "match", sorted(cited)
+        if cited and cited <= {str(c.get("identifier") or "").upper() for c in nodes(issue.get("children"))}:
+            return "none", []  # PLT-659: the pull request of a sub-ticket says nothing against its parent
         if cited:
             return "conflict", sorted(cited)
         return ("match" if meta.get("linkKind") in ("closes", "contributes") else "none"), []
@@ -699,6 +713,31 @@ class Triage:
         if re.search(rf"(fixes|closes|resolves)[ \t]+\[?{identifier}(?!\d)", body, re.I):
             return "fixes", clean(commit, 40)
         return "partial", ""
+
+    def claimed_by_body(self, issue, url):
+        """PLT-659: the title or branch cites another ticket, but the body says « Part of » this one too: several
+        tickets, no contradiction. « Fixes » counts only when a task named after this ticket opened the pull request:
+        the task of a ticket never closes another one. True, False, or None (not read at this pass: nothing is said)."""
+        if self.seen(issue, f"merge à vérifier {url}") and "wip:optio" not in label_names(issue):
+            return True  # as in closing_proof: noted, not read again
+        if self.seen(issue, f"PR contradictoire {url}"):
+            return False  # said once, not read again
+        status, data = self.pr_read(url)
+        if status != 200:
+            return None
+        identifier, body = issue["identifier"], str(data.get("body") or "")
+        if re.search(rf"part of[ \t]+\[?{identifier}(?!\d)", body, re.I):
+            return True
+        own = any((t.get("title") or "").upper().startswith(f"[{identifier}]")
+                  and (t.get("prUrl") or "").lower() == url.lower() for t in self.tasks)
+        return own and re.search(rf"(?:fixes|closes|resolves)[ \t]+\[?{identifier}(?!\d)", body, re.I) is not None
+
+    def rest_line(self, url):
+        """The « Reste : » line of a pull request, bounded. Its GitHub links lose their scheme: a quoted text never
+        forms one of the keys that seen() and dispatch.sh look for."""
+        status, data = self.pr_read(url)
+        found = REST_LINE.search(str(data.get("body") or "")) if status == 200 else None
+        return re.sub(r"https://github\.com/", "github.com/", clean(found.group(1), 400), flags=re.I) if found else ""
 
     def seen(self, issue, key, also=""):
         """A comment of the triage holds the key (…/pull/1 is not …/pull/12) and the text « also »."""
@@ -794,7 +833,15 @@ class Triage:
             return False
         wrote = False
         for attachment, cited in conflicts:
-            if self.pr_status(attachment["url"]).get("prState") != "merged":
+            status = self.pr_status(attachment["url"])
+            if status.get("prState") != "merged":
+                continue
+            claimed = self.claimed_by_body(issue, attachment["url"])
+            if claimed:
+                merged.append((attachment, str(status.get("headSha") or "")))
+                continue
+            if claimed is None:
+                self.unknown_links.append(attachment["url"])
                 continue
             key = f"PR contradictoire {attachment['url']}"
             self.log(identifier, f"PR mergée aux indices contradictoires ({', '.join(cited)}) : aucune fermeture")
@@ -804,7 +851,8 @@ class Triage:
                 self.counts["noted"] += 1
                 wrote = True
         if merged:
-            attachment, head = merged[-1]  # the latest pull request decides
+            # The latest pull request decides.
+            attachment, head = max(merged, key=lambda m: m[0].get("createdAt") or "")
             sha = head[:8]
             proof = f"{attachment['url']} mergée (tête {sha}, état lu par l'API Optio)"
             # Only a ticket the factory delivered is written: nobody is assigned, no blocking label is set, and
@@ -985,8 +1033,12 @@ class Triage:
         why = ((unread or "la PR est « Part of » ou sans ligne « Fixes » prouvée")
                + (", et le critère de fin exige une preuve RUNTIME" if runtime else ""))
         if not noted:
+            # PLT-659: the author already wrote the expected proof; the marker stays the one dispatch.sh reads.
+            rest = self.rest_line(attachment["url"])
             self.comment(issue, f"{key} : PR mergée (tête {sha}). Reste : preuve RUNTIME du critère de fin "
-                         f"({why}). Ticket remis en Todo pour jugement.")
+                         f"({why}). " + (f"Preuve attendue, dite par la PR : « {rest} ». Ticket remis en Todo "
+                                         "pour cette vérification." if rest else
+                                         "Ticket remis en Todo pour jugement."))
         fields = {"stateId": todo}
         self.update(issue, fields)
         self.release_to_verification(issue)
@@ -1001,35 +1053,89 @@ class Triage:
     def candidates(self, rejudge=False):
         """Tickets to judge. rejudge (empty queue, PLT-533): the tickets already judged that may be judged again."""
         pool = []
+        excluded = {key: 0 for key in (
+            "touched", "state", "assignee", "blocker", "exec_local_label", "local_executor_text",
+            "wip_label", "blocking_label", "research_label", "open_child", "linked_task",
+            "already_triaged", "not_previously_triaged", "not_rejudgeable")}
+        linked_task_tickets = {key: 0 for key in ("active", "inactive", "mixed", "unknown")}
         for issue in self.issues:
             names = label_names(issue)
-            if issue["identifier"] in self.touched or issue["state"]["type"] not in ("backlog", "unstarted"):
+            if issue["identifier"] in self.touched:
+                excluded["touched"] += 1
                 continue
-            if issue.get("assignee") or open_blockers(issue):
+            if issue["state"]["type"] not in ("backlog", "unstarted"):
+                excluded["state"] += 1
                 continue
-            if any(n.startswith("wip:") or is_blocking_label(n) or n == "Research" for n in names):
+            if issue.get("assignee"):
+                excluded["assignee"] += 1
+                continue
+            if open_blockers(issue):
+                excluded["blocker"] += 1
+                continue
+            if "exec:local" in names:
+                excluded["exec_local_label"] += 1
+                continue
+            if local_executor(issue):  # PLT-659: local lane (PLT-705)
+                excluded["local_executor_text"] += 1
+                continue
+            if any(n.startswith("wip:") for n in names):
+                excluded["wip_label"] += 1
+                continue
+            if any(is_blocking_label(n) for n in names):
+                excluded["blocking_label"] += 1
+                continue
+            if "Research" in names:
+                excluded["research_label"] += 1
                 continue
             if any(c["state"]["type"] in OPEN_TYPES for c in nodes(issue.get("children"))):
+                excluded["open_child"] += 1
                 continue
-            if self.linked_tasks(issue):
+            linked_tasks = self.linked_tasks(issue)
+            if linked_tasks:
+                excluded["linked_task"] += 1
+                states = [(task.get("state") or "").lower() for task in linked_tasks]
+                active = any(state and state not in IDLE_TASKS for state in states)
+                inactive = any(state in IDLE_TASKS for state in states)
+                unknown = any(not state for state in states)
+                if active and (inactive or unknown):
+                    linked_task_tickets["mixed"] += 1
+                elif active:
+                    linked_task_tickets["active"] += 1
+                elif inactive and not unknown:
+                    linked_task_tickets["inactive"] += 1
+                else:
+                    linked_task_tickets["unknown"] += 1
                 continue
             if rejudge:
-                if not already_triaged(issue, self.now) or not rejudgeable(issue, self.now):
+                if not already_triaged(issue, self.now):
+                    excluded["not_previously_triaged"] += 1
+                    continue
+                if not rejudgeable(issue, self.now):
+                    excluded["not_rejudgeable"] += 1
                     continue
             elif already_triaged(issue, self.now):
+                excluded["already_triaged"] += 1
                 continue
             pool.append(issue)
         pool.sort(key=order_key)
+        self.journal.append("triage_candidate_filters=" + json.dumps({
+            "mode": "rejudge" if rejudge else "new", "total": len(self.issues),
+            "excluded": excluded, "eligible": len(pool), "linked_task_tickets": linked_task_tickets},
+            ensure_ascii=False, sort_keys=True, separators=(",", ":")))
         return pool
 
     def stock(self):
         queued = [i for i in self.issues if "wip:optio" in label_names(i)
                   and i["state"]["type"] in ("backlog", "unstarted") and i["identifier"] not in self.touched]
         if not queued:
+            self.journal.append("triage_stock_gate={\"queued\":0,\"refused\":0,\"admissible\":0}")
             return 0
         refused = self.select(queued)
         for identifier, reason in sorted(refused.items()):
             self.log(identifier, f"porte wip:optio mais refusé par le dispatch : {reason}")
+        self.journal.append("triage_stock_gate=" + json.dumps({
+            "queued": len(queued), "refused": len(refused), "admissible": len(queued) - len(refused)},
+            sort_keys=True, separators=(",", ":")))
         return len(queued) - len(refused)
 
     def zones(self, batch):
@@ -1198,20 +1304,31 @@ class Triage:
                              or is_blocking_label(label["name"]))]
         # The parent is marked first: an interrupted split is never replayed.
         self.comment(issue, f"découpé en {len(drafts)} sous-tickets. {clean(verdict.get('reason'), 300)}", "split")
-        used = 0
-        for draft in drafts:
-            fields = {"teamId": issue["team"]["id"], "parentId": issue["id"], "title": draft["title"],
-                      "description": draft["description"], "priority": draft["priority"],
-                      "labelIds": list(inherited), "stateId": self.state_id(issue, "unstarted", "Todo")}
-            if used < room and self.label_id(issue, "wip:optio"):
-                fields["labelIds"].append(self.label_id(issue, "wip:optio"))
-                used += 1
-            created = self.mutate("issueCreate", "mutation($input: IssueCreateInput!) "
-                                  "{ issueCreate(input: $input) { success issue { id identifier } } }",
-                                  {"input": fields})
-            self.counts["subtickets"] += 1
-            self.log(identifier, f"sous-ticket {created['issue']['identifier']} : {draft['title']}")
-        self.counts["split"] += 1
+        used = parts = 0
+        try:
+            for draft in drafts:
+                fields = {"teamId": issue["team"]["id"], "parentId": issue["id"], "title": draft["title"],
+                          "description": draft["description"], "priority": draft["priority"],
+                          "labelIds": list(inherited), "stateId": self.state_id(issue, "unstarted", "Todo")}
+                if used < room and self.label_id(issue, "wip:optio"):
+                    fields["labelIds"].append(self.label_id(issue, "wip:optio"))
+                    used += 1
+                created = self.mutate("issueCreate", "mutation($input: IssueCreateInput!) "
+                                      "{ issueCreate(input: $input) { success issue { id identifier } } }",
+                                      {"input": fields})
+                parts += 1
+                self.counts["subtickets"] += 1
+                self.log(identifier, f"sous-ticket {created['issue']['identifier']} : {draft['title']}")
+        finally:
+            # PLT-844: the parts carry the work. A parent left in the queue is refused at every pass (« travail
+            # existant »), or, without a task yet, dispatched as well as its parts. One part is enough: the
+            # « split » marker stops any second split, so an interrupted one is cleaned up here.
+            if parts:
+                self.counts["split"] += 1
+                for label in nodes(issue.get("labels")):
+                    if label["name"] == "wip:optio":
+                        self.touched.add(identifier)
+                        self.remove_label(issue, label["id"])
         return used
 
     def apply_verdicts(self, verdicts, batch, zones, room):
@@ -1249,7 +1366,7 @@ class Triage:
         """Tickets stopped by the factory and not yet looked at: no triage marker after the blocking comment."""
         pool = []
         for issue in self.issues:
-            if issue["identifier"] in self.touched or issue.get("assignee"):
+            if issue["identifier"] in self.touched or issue.get("assignee") or local_executor(issue):
                 continue
             stop = blocking_comment(issue)
             if not stop:
@@ -1396,10 +1513,34 @@ class Triage:
                               "{ issueCreate(input: $input) { success issue { id identifier } } }", {"input": fields})
         self.log(created["issue"]["identifier"], f"causes récurrentes consignées : {', '.join(rows)}")
 
+    def finished_parents(self):
+        """PLT-659: one notice on a parent in progress, or split by the triage, whose sub-tickets are all finished.
+        Before reconcile(), which puts an old parent back to Todo as an orphan. Never a closure: the native Linear setting « Parent auto-close » is the only automatic one."""
+        sent = 0
+        for issue in sorted(self.issues, key=order_key):
+            kinds = [c["state"]["type"] for c in nodes(issue.get("children"))]
+            split = any(verdict_of(m) == "split" for m in triage_comments(issue))
+            if (not kinds or len(kinds) >= 20 or "completed" not in kinds or sent >= MAX_PARENT_NOTICES  # 20: one page
+                    or any(kind not in ("completed", "canceled", "duplicate") for kind in kinds)
+                    or not (split or issue["state"]["type"] == "started")
+                    or self.seen(issue, "sous-tickets finis")):
+                continue
+            try:
+                self.comment(issue, f"sous-tickets finis : {len(kinds)} sur {len(kinds)}. Aucune clôture : contrôler "
+                             "son critère de fin, puis le clore ou écrire ce qui reste.", "split" if split else "")
+                sent += 1
+                self.counts["noted"] += 1
+                self.log(issue["identifier"], "sous-tickets finis : avis posté")
+            except TriageError as error:
+                self.counts["errors"] += 1
+                self.log(issue["identifier"], f"erreur : {error}")
+
     # --- pass -----------------------------------------------------------------------
 
     def run(self):
         self.selector = self.download(self.args.select_actions, SELECTOR_PATH, "select-actions.sh")
+        if not self.args.select_actions:
+            self.download(None, QUOTA_MODULE_PATH, "quota.jq")  # même répertoire que le sélecteur téléchargé
         instructions_file = self.download(self.args.instructions, INSTRUCTIONS_PATH, "instructions.md")
         with open(instructions_file, encoding="utf-8") as handle:
             block = re.search(r"Consigne TRIAGE :\s*\n<<<\n(.*?)\n>>>", handle.read(), re.S)
@@ -1408,6 +1549,7 @@ class Triage:
         with open(instructions_file, encoding="utf-8") as handle:
             supervisor = re.search(r"Consigne SUPERVISEUR :\s*\n<<<\n(.*?)\n>>>", handle.read(), re.S)
         self.fetch()
+        self.finished_parents()
         self.reconcile()
         stock = self.counts["stock_before"] = self.stock()
         room = max(0, self.args.stock - stock)

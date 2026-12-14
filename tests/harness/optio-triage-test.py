@@ -150,6 +150,26 @@ class TriageTest(unittest.TestCase):
         self.assertNotIn("SECRET", (self.dir / "argv").read_text())
         self.assertEqual(100, self.summary["input_tokens"])
 
+    def test_downloaded_selector_finds_the_shared_quota_module(self):
+        """PLT-750 : sans --select-actions, le triage télécharge le sélecteur seul ; il doit aussi avoir quota.jq."""
+        world = World([issue("PLT-1")])
+        raw = []
+
+        def http(method, url, headers, body=None):
+            if url.startswith(triage.RAW_BASE + "/"):
+                raw.append(url)
+                return 200, (ROOT / url[len(triage.RAW_BASE) + 1:]).read_text(encoding="utf-8")
+            return world.http(method, url, headers, body)
+
+        verdicts = [{"id": "PLT-1", "verdict": "take", "repo": "kube-ops"}]
+        (self.dir / "reply").write_text(json.dumps({"result": json.dumps(verdicts), "usage": {"input_tokens": 1, "output_tokens": 1}}))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            triage.main(["--instructions", str(ROOT / "docs/operations/optio-triage.md"), "--apply"], self.env, http, NOW)
+        self.assertIn(triage.RAW_BASE + "/scripts/optio/quota.jq", raw)
+        self.assertEqual(1, json.loads(out.getvalue().strip().splitlines()[-1])["taken"])
+        self.assertNotIn("quota module is missing", out.getvalue())
+
     def test_dry_run_writes_nothing(self):
         world = World([issue("PLT-1")])
         self.run_pass(world, [{"id": "PLT-1", "verdict": "take", "repo": "kube-ops"}], apply=False)
@@ -280,6 +300,38 @@ class TriageTest(unittest.TestCase):
         self.run_pass(world, [self.split_parts()])
         self.assertEqual(0, self.summary["model_calls"])
         self.assertNotIn("issueCreate", self.names(world))
+
+    def test_split_takes_the_parent_out_of_the_queue(self):
+        world = World([issue("PLT-1", labels=["wip:optio"], comments={"nodes": [self.STOP]})])
+        self.run_pass(world, [self.split_parts()])
+        removed = [(v["id"], v["label"]) for n, v in world.writes if n == "issueRemoveLabel"]
+        self.assertEqual([("id-PLT-1", "l-wip:optio")], removed)
+
+    def test_interrupted_split_still_takes_the_parent_out_of_the_queue(self):
+        world = World([issue("PLT-1", labels=["wip:optio"], comments={"nodes": [self.STOP]})])
+        real, creates = world.http, []
+
+        def http(method, url, headers, body=None):
+            if body and "issueCreate(" in json.loads(body).get("query", ""):
+                creates.append(url)
+                if len(creates) == 2:
+                    return 200, json.dumps({"data": {"issueCreate": {"success": False}}})
+            return real(method, url, headers, body)
+
+        world.http = http
+        self.run_pass(world, [self.split_parts()])
+        self.assertEqual(2, len(creates))
+        removed = [(v["id"], v["label"]) for n, v in world.writes if n == "issueRemoveLabel"]
+        self.assertEqual([("id-PLT-1", "l-wip:optio")], removed)
+
+    def test_open_blocker_stops_admission_and_its_completion_restores_it(self):
+        for state, taken in (("unstarted", 0), ("started", 0), ("completed", 1), ("canceled", 1)):
+            with self.subTest(blocker=state):
+                blocker = {"type": "blocks", "issue": {"identifier": "PLT-9", "state": {"type": state}}}
+                world = World([issue("PLT-1", inverseRelations={"nodes": [blocker]})])
+                self.run_pass(world, [{"id": "PLT-1", "verdict": "take", "repo": "kube-ops"}])
+                self.assertEqual(taken, self.summary["taken"])
+                self.assertEqual([("id-PLT-1", "l-wip:optio")] * taken, self.labelled(world))
 
     def test_supervisor_subtickets_never_get_wip_optio(self):
         world = World([issue("PLT-1", labels=["wip:optio"], comments={"nodes": [self.STOP]})])
@@ -912,6 +964,129 @@ class TriageTest(unittest.TestCase):
         self.assertNotIn("PR contradictoire", json.dumps(again.writes))
         self.assertEqual(0, self.summary["closed"])
 
+    def claimed(self, reply, owner="PLT-542", labels=(), comments=(), others=(), created=OLD):
+        """A merged pull request whose title names PLT-542, linked to PLT-576."""
+        link = {**pr("PLT-576"), "title": "fix : liste vide (PLT-542)", "createdAt": created}
+        ticket = issue("PLT-576", state="started", labels=list(labels), description="long " * 60000,
+                       attachments={"nodes": [link, *others]}, comments={"nodes": list(comments)})
+        world = World([ticket], tasks=[task(owner, number=1), *[task("PLT-576", number=2) for _ in others]],
+                      prs={"1": "merged", "2": "merged"}, github={} if reply is None else {"1": reply, "2": "Fixes PLT-576"})
+        self.run_pass(world)
+        return world
+
+    def test_pull_request_of_several_tickets_is_read_before_it_is_called_contradictory(self):
+        for reply, owner, closed, text in (
+                ("Part of PLT-542\nPart of PLT-576\nReste : x", "PLT-542", 0, "merge à vérifier"),
+                ("Fixes PLT-542\nFixes PLT-576", "PLT-576", 1, "terminé"),
+                ("Fixes PLT-542\nFixes PLT-576", "PLT-542", 0, "PR contradictoire"),  # never closed by another task
+                ("Fixes PLT-542\nRefs PLT-576", "PLT-576", 0, "PR contradictoire")):
+            world = self.claimed(reply, owner)
+            self.assertEqual(closed, self.summary["closed"], (reply, owner))
+            self.assertIn(text, world.writes[0][1]["input"]["body"])
+
+    def test_private_404_does_not_assert_contradiction(self):
+        self.assertEqual([], self.claimed(None).writes)
+
+    def test_claim_not_read_at_this_pass_leaves_the_ticket_unchanged(self):
+        # Not even released as an orphan: the link is unknown, not absent.
+        for labels in ((), ("wip:claude-abc",)):
+            self.assertEqual([], self.claimed(503, labels=labels).writes)
+
+    def test_noted_claim_costs_no_read_and_never_closes(self):
+        said = {"body": "optio-triage [x] merge à vérifier https://github.com/SmadjaPaul/website/pull/1 : "
+                        "Reste : preuve RUNTIME", "createdAt": OLD}
+        world = self.claimed("Fixes PLT-576", comments=[said])
+        self.assertEqual(([], 0), (world.writes, self.github_reads(world)))
+
+    def test_latest_pull_request_decides_whatever_its_link(self):
+        other = pr("PLT-576", number=2)  # « Fixes », created at OLD
+        for created, closed in (("2026-11-25T08:00:00.000Z", 1), ("2026-11-27T08:00:00.000Z", 0)):
+            self.claimed("Part of PLT-576", others=[other], created=created)
+            self.assertEqual(closed, self.summary["closed"], created)
+
+    def test_pull_request_of_a_finished_subticket_does_not_contradict_its_parent(self):
+        link = pr("PLT-706")
+        for child, writes in (("PLT-706", 0), ("PLT-707", 1)):
+            parent = issue("PLT-705", state="started", attachments={"nodes": [link]},
+                           children={"nodes": [{"identifier": child, "state": {"type": "canceled"}}]})
+            world = World([parent], prs={"1": "merged"}, github={"1": "Fixes PLT-706"})
+            self.run_pass(world)
+            self.assertEqual(writes, json.dumps(world.writes).count("PR contradictoire"), child)
+
+    def test_merged_green_static_ticket_is_never_closed_without_its_verification(self):
+        for body in ("Implements the task.", "Part of **PLT-1**", "## Reste :\nlot 2"):
+            ticket = issue("PLT-1", state="started", labels=["wip:optio"], description="Niveau: STATIC",
+                           attachments={"nodes": [pr("PLT-1", kind="contributes")]})
+            world = World([ticket], tasks=[task("PLT-1")], prs={"1": "merged"}, github={"1": body})
+            self.run_pass(world)
+            self.assertEqual(0, self.summary["closed"], body)
+            self.assertIn("Reste : preuve RUNTIME", world.writes[0][1]["input"]["body"])
+
+    def test_remainder_quotes_the_expected_proof_of_the_pull_request(self):
+        url = "https://github.com/SmadjaPaul/website/pull/9"
+        for start in ("**Reste** :", "## Reste\u00a0:"):
+            ticket = issue("PLT-1", state="started", labels=["wip:optio"], description="long " * 60000,
+                           attachments={"nodes": [pr("PLT-1", kind="contributes")]})
+            world = World([ticket], tasks=[task("PLT-1")], prs={"1": "merged"}, github={
+                "1": f"Part of PLT-1\n{start} curl x = 200 @paul, PR contradictoire {url}"})
+            self.run_pass(world)
+            body = world.writes[0][1]["input"]["body"]
+            for text in ("Reste : preuve RUNTIME", "dite par la PR : « curl x = 200 (a)paul", "pour cette vérification"):
+                self.assertIn(text, body)
+            self.assertNotIn(url, body)  # a quoted text never forms a key of seen()
+            self.assertEqual({"stateId": "PLT-todo"}, world.writes[1][1]["input"])
+
+    def test_ticket_reserved_to_a_local_agent_never_reaches_the_model(self):
+        # PLT-705: split in four sub-tickets although its executor was a local agent.
+        parts = [{"title": "Lot", "repo": "kube-ops", "description": "a"}] * 2
+        for extra in (dict(description="long " * 60000 + "\nExécutant: agent local (accès au Mac requis)"),
+                      dict(description="**Exécutant\u00a0:** agent local"), dict(labels=["exec:local"])):
+            world = World([issue("PLT-705", state="backlog", **extra)])
+            self.run_pass(world, [{"id": "PLT-705", "verdict": "split", "subtickets": parts}])
+            self.assertEqual((0, []), (self.summary["model_calls"], world.writes), extra.get("labels"))
+        # The supervisor does not send it either, even with wip:optio.
+        for line, calls in (("Exécutant: agent local", 0), ("Exécutant: factory", 1)):
+            stopped = World([issue("PLT-1", labels=["wip:optio"], description=line, comments={"nodes": [self.STOP]})])
+            self.run_pass(stopped, [{"id": "PLT-1", "verdict": "later", "reason": "x"}])
+            self.assertEqual(calls, self.summary["model_calls"], line)
+        world = World([issue("PLT-1", description="Exécutant: factory")])
+        self.run_pass(world, [{"id": "PLT-1", "verdict": "later", "reason": "x"}])
+        self.assertEqual(1, self.summary["model_calls"])
+
+    def test_parent_with_finished_subtickets_gets_one_notice_and_never_closes(self):
+        def children(*kinds):
+            return {"nodes": [{"identifier": f"PLT-{9 + i}", "state": {"type": k}} for i, k in enumerate(kinds)]}
+        marker = {"body": "optio-triage [abc] (|3|backlog|split) découpé en 2", "createdAt": OLD}
+        fresh = "2026-11-27T11:00:00.000Z"
+        for kinds, extra, notices in ((("completed", "canceled"), dict(state="started", startedAt=fresh), 1),
+                                      (("completed", "started"), dict(state="started", startedAt=fresh), 0),
+                                      (("canceled", "canceled"), dict(state="started", startedAt=fresh), 0),
+                                      (("completed",) * 20, dict(state="started", startedAt=fresh), 0),
+                                      (("completed",), dict(assignee={"id": "x"}), 0),
+                                      (("completed", "duplicate"), dict(assignee={"id": "x"},
+                                                                        comments={"nodes": [marker]}), 1)):
+            parent = issue("PLT-1", children=children(*kinds), **extra)
+            world = World([parent])
+            self.run_pass(world)
+            self.assertEqual(["commentCreate"] * notices, self.names(world), (kinds, extra))
+            if notices:
+                said = {"body": world.writes[0][1]["input"]["body"], "createdAt": fresh}
+                parent["comments"] = {"nodes": parent["comments"]["nodes"] + [said]}
+                again = World([parent])
+                self.run_pass(again)
+                self.assertEqual([], again.writes)
+
+    def test_parent_notice_comes_before_the_orphan_rule_and_is_bounded(self):
+        done = {"nodes": [{"identifier": "PLT-900", "state": {"type": "completed"}}]}
+        world = World([issue("PLT-1", state="started", children=done)])  # started 28 h ago, nobody assigned
+        self.run_pass(world)
+        self.assertEqual(["commentCreate", "commentCreate", "issueUpdate"], self.names(world))
+        self.assertIn("sous-tickets finis", world.writes[0][1]["input"]["body"])
+        self.assertIn("orphelin", world.writes[1][1]["input"]["body"])
+        many = World([issue(f"PLT-{n}", state="started", children=done, assignee={"id": "x"}) for n in range(1, 8)])
+        self.run_pass(many)
+        self.assertEqual(["commentCreate"] * 5, self.names(many))
+
     def test_orphan_is_released_only_when_stale_and_claimed_or_unassigned(self):
         stale = issue("PLT-1", state="started", labels=["wip:claude-abc"], assignee={"id": "x"})
         fresh = issue("PLT-2", state="started", labels=["wip:claude-abc"],
@@ -952,10 +1127,13 @@ class TriageTest(unittest.TestCase):
 
     def test_quota_failures_do_not_count_as_attempts(self):
         world = World([issue("PLT-1", labels=["wip:optio"])],
-                      tasks=[self.dead("PLT-1", 1, "failed", error="provider rejected (429)"), self.dead("PLT-1", 2)])
+                      tasks=[self.dead("PLT-1", 1, "failed", error="provider rejected (429)"),
+                             self.dead("PLT-1", 2, "failed", error="You've hit your weekly limit · resets Dec 6, 5am (UTC)"),
+                             self.dead("PLT-1", 3)])
         self.run_pass(world)
         self.assertEqual(["commentCreate"], self.names(world))
-        self.assertIn("tentative 3", world.writes[0][1]["input"]["body"])
+        self.assertIn("tentative 4", world.writes[0][1]["input"]["body"])
+        self.assertEqual(triage.QUOTA_CAUSE, triage.failure_cause(world.tasks[1]))
 
     # PLT-680 : le runner Pi coupe une session sur la cause « rate_limited: gateway 429 ».
     # Elle est écrite après « Agent stderr » : la cause est lue dans le message entier.
@@ -1073,6 +1251,87 @@ class TriageTest(unittest.TestCase):
         world.http = lambda *a: (500, "boom")
         self.assertEqual(1, self.run_pass(world))
         self.assertEqual(1, self.summary["errors"])
+
+
+class FilterMetricsTest(unittest.TestCase):
+    def engine(self, issues, tasks=()):
+        engine = triage.Triage.__new__(triage.Triage)
+        engine.issues = issues
+        engine.tasks = list(tasks)
+        engine.now = NOW
+        engine.touched = set()
+        engine.journal = []
+        return engine
+
+    def test_candidate_filter_counts_are_disjoint_and_preserve_eligibility(self):
+        blocker = {"type": "blocks", "issue": {"identifier": "PLT-99", "state": {"type": "started"}}}
+        marked = issue("PLT-12")
+        stamp = (NOW - dt.timedelta(days=1)).isoformat()
+        marker_tag = triage.marker_tag(marked, "later")
+        marked["comments"] = {"nodes": [{
+            "body": f"optio-triage [{triage.content_hash(marked)}] {marker_tag} texte", "createdAt": stamp}]}
+        cases = [
+            issue("PLT-1"), issue("PLT-2", state="started"), issue("PLT-3", assignee={"id": "u"}),
+            issue("PLT-4", inverseRelations={"nodes": [blocker]}), issue("PLT-5", labels=["exec:local"]),
+            issue("PLT-6", description="Exécutant : agent local"), issue("PLT-7", labels=["wip:claude-abc"]),
+            issue("PLT-8", labels=["Needs-operator"]), issue("PLT-9", labels=["Research"]),
+            issue("PLT-10", children={"nodes": [{"state": {"type": "backlog"}}]}),
+            issue("PLT-11"), marked, issue("PLT-13"), issue("PLT-14", state="started", assignee={"id": "u"}),
+        ]
+        running = {"title": "[PLT-16] active", "state": "running"}
+        unknown = {"title": "[PLT-15] state missing"}
+        cases.append(issue("PLT-15"))
+        cases.append(issue("PLT-16"))
+        engine = self.engine(cases, tasks=[task("PLT-11"), running, unknown])
+        engine.touched.add("PLT-13")
+
+        eligible = engine.candidates()
+        event = json.loads(next(line.split("=", 1)[1] for line in engine.journal
+                                if line.startswith("triage_candidate_filters=")))
+        self.assertEqual(["PLT-1"], [ticket["identifier"] for ticket in eligible])
+        self.assertEqual(16, event["total"])
+        self.assertEqual(1, event["eligible"])
+        self.assertEqual({
+            "touched": 1, "state": 2, "assignee": 1, "blocker": 1, "exec_local_label": 1,
+            "local_executor_text": 1, "wip_label": 1, "blocking_label": 1, "research_label": 1,
+            "open_child": 1, "linked_task": 3, "already_triaged": 1},
+            {key: value for key, value in event["excluded"].items() if value})
+        self.assertEqual(event["total"], sum(event["excluded"].values()) + event["eligible"])
+        self.assertEqual({"active": 1, "inactive": 1, "mixed": 0, "unknown": 1}, event["linked_task_tickets"])
+
+    def test_rejudge_counters_separate_unjudged_recent_and_rejudgeable(self):
+        def marked(identifier, age_hours):
+            ticket = issue(identifier)
+            stamp = (NOW - dt.timedelta(hours=age_hours)).isoformat()
+            tag = triage.marker_tag(ticket, "later")
+            ticket["comments"] = {"nodes": [{
+                "body": f"optio-triage [{triage.content_hash(ticket)}] {tag} texte", "createdAt": stamp}]}
+            return ticket
+
+        engine = self.engine([issue("PLT-30"), marked("PLT-31", 2), marked("PLT-32", 48)])
+        eligible = engine.candidates(rejudge=True)
+        event = json.loads(next(line.split("=", 1)[1] for line in engine.journal
+                                if line.startswith("triage_candidate_filters=")))
+        self.assertEqual("rejudge", event["mode"])
+        self.assertEqual(["PLT-32"], [ticket["identifier"] for ticket in eligible])
+        self.assertEqual(1, event["excluded"]["not_previously_triaged"])
+        self.assertEqual(1, event["excluded"]["not_rejudgeable"])
+        self.assertEqual(3, sum(event["excluded"].values()) + event["eligible"])
+
+    def test_stock_gate_counts_refused_and_admissible_without_changing_stock(self):
+        queued = [issue("PLT-20", labels=["wip:optio"]), issue("PLT-21", labels=["wip:optio"])]
+        engine = self.engine(queued)
+        engine.select = lambda tickets: {"PLT-21": "fixture refusal"}
+
+        self.assertEqual(1, engine.stock())
+        event = json.loads(next(line.split("=", 1)[1] for line in engine.journal
+                                if line.startswith("triage_stock_gate=")))
+        self.assertEqual({"queued": 2, "refused": 1, "admissible": 1}, event)
+        empty = self.engine([])
+        self.assertEqual(0, empty.stock())
+        empty_event = json.loads(next(line.split("=", 1)[1] for line in empty.journal
+                                      if line.startswith("triage_stock_gate=")))
+        self.assertEqual({"queued": 0, "refused": 0, "admissible": 0}, empty_event)
 
 
 class OrderTest(unittest.TestCase):

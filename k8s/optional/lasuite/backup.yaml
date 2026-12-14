@@ -1,5 +1,5 @@
-# PRD-146 : sauvegarde des bases CNPG de La Suite vers R2 (bucket homelab-backup-cnpg,
-# prefixe homelab/lasuite, retention 14j), meme methode que le cluster partage
+# PRD-146 : sauvegarde des bases CNPG de La Suite vers R2 (bucket homelab-backup-lasuite,
+# prefixe cnpg, retention 14j, identite propre a La Suite), meme methode que le cluster partage
 # (k8s/infrastructure/database/pg-shared-homelab). Identifiants lus dans doppler-cluster.
 # Prune=false,Delete=false : retirer ce fichier ne doit pas arreter les sauvegardes.
 apiVersion: external-secrets.io/v1
@@ -12,8 +12,8 @@ spec:
   secretStoreRef: {kind: ClusterSecretStore, name: doppler-cluster}
   target: {name: lasuite-cnpg-r2-credentials, creationPolicy: Owner}
   data:
-    - {secretKey: AWS_ACCESS_KEY_ID, remoteRef: {key: R2_CNPG_WRITER_ACCESS_KEY_ID}}
-    - {secretKey: AWS_SECRET_ACCESS_KEY, remoteRef: {key: R2_CNPG_WRITER_SECRET_ACCESS_KEY}}
+    - {secretKey: AWS_ACCESS_KEY_ID, remoteRef: {key: R2_LASUITE_BACKUP_WRITER_ACCESS_KEY_ID}}
+    - {secretKey: AWS_SECRET_ACCESS_KEY, remoteRef: {key: R2_LASUITE_BACKUP_WRITER_SECRET_ACCESS_KEY}}
     - {secretKey: AWS_ENDPOINT_URL_S3, remoteRef: {key: R2_S3_ENDPOINT}}
 ---
 apiVersion: barmancloud.cnpg.io/v1
@@ -37,7 +37,7 @@ spec:
       requests: {cpu: 50m, memory: 128Mi}
       limits: {cpu: "1", memory: 512Mi}
   configuration:
-    destinationPath: s3://homelab-backup-cnpg/homelab/lasuite
+    destinationPath: s3://homelab-backup-lasuite/cnpg
     s3Credentials:
       accessKeyId: {name: lasuite-cnpg-r2-credentials, key: AWS_ACCESS_KEY_ID}
       secretAccessKey: {name: lasuite-cnpg-r2-credentials, key: AWS_SECRET_ACCESS_KEY}

@@ -1,0 +1,11 @@
+# Overlay RHDH — AI Catalog (PLT-725). INERT : ni par values.yaml, ni par une
+# ApplicationSet, ni par une kustomization active. L'index epingle RHDH 2.1 ne contient aucun
+# package AI Catalog (pinned-index.yaml, absent) : pas d'image OCI pour 2.1. L'overlay prepare
+# les donnees (entities.yaml) et les regles de catalogue, pas l'activation d'un plugin. Le SDK
+# n'expose aucune cle de app-config : il se configure via son fournisseur d'entites.
+appConfig:
+  catalog:
+    rules:
+      # rhdh-poc autorise deja AiResource ; AiModelServerAPI s'ajouterait dans la PR
+      # d'activation, jamais dans cette PR inerte.
+      - allow: [Component, System, API, Resource, Location, Domain, Group, User, Template, AiResource, AiModelServerAPI]

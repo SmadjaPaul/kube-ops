@@ -170,6 +170,10 @@ metadata:
   namespace: fleet
   labels:
     app.kubernetes.io/name: fleet-mysql
+    # PLT-264 : sauvegarde Longhorn R2 par inclusion explicite (groupe offsite).
+    recurring-job.longhorn.io/source: enabled
+    recurring-job-group.longhorn.io/default: enabled
+    recurring-job-group.longhorn.io/offsite: enabled
   annotations:
     argocd.argoproj.io/sync-options: Prune=false,Delete=false
 spec:

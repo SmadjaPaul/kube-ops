@@ -60,7 +60,7 @@ d'un autre hôte est signalé ABSENT, pas installé.
 | `gitleaks` | 8.30.1 | github.com | installé par la recette (PLT-596 ; non vérifié dans un pod) |
 | `kyverno` | 1.20.0 | github.com | installé |
 | `pyyaml` | 6.0.2 | pypi.org, files.pythonhosted.org | installé (module du python épinglé) |
-| `node` | 26.13.1 | nodejs.org | installé s'il est absent (l'image du pod l'embarque déjà) |
+| `node` | 26.14.0 | nodejs.org | installé s'il est absent (l'image du pod l'embarque déjà) |
 | `helm` | 4.3.2 | get.helm.sh | installé |
 | `kubectl` | 1.37.2 | dl.k8s.io | installé |
 
@@ -81,7 +81,7 @@ les autres outils, à la version de `mise.toml` et avec la somme de contrôle de
 - **`kubectl`** (`dl.k8s.io`) : le binaire est installé, mais le pod n'a ni CLI Doppler ni jeton d'accès
   cluster ; la lecture du cluster passe par `scripts/kubectl-ro.sh`, qui n'a pas de source utilisable dans le
   pod. Les contrôles du pod sont statiques (Git), comme le veut le modèle de l'agent.
-- **`node`** (`nodejs.org`) : l'image de l'agent embarque déjà node à la version de `.nvmrc` (26.13.1) ;
+- **`node`** (`nodejs.org`) : l'image de l'agent embarque déjà node à la version de `.nvmrc` (26.14.0) ;
   le script ne le retélécharge pas dans ce cas.
 
 Une version déjà présente qui n'est pas celle de `mise.toml` est remplacée : le script installe la version

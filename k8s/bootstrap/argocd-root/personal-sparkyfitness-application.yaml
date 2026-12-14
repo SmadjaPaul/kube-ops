@@ -9,7 +9,7 @@ spec:
   project: applications
   source:
     repoURL: https://github.com/CodeWithCJ/SparkyFitness.git
-    targetRevision: v1.11.0
+    targetRevision: v1.13.2
     path: helm/chart
     helm:
       releaseName: sparkyfitness
@@ -39,10 +39,10 @@ spec:
             enabled: true
             providerSlug: authentik
             providerName: Authentik
-            # SparkyFitness v1.11.0 removes one trailing slash before storing
-            # the issuer. Authentik's discovery document correctly retains one;
-            # keep two at the chart boundary until the upstream fix is shipped.
-            issuerUrl: https://auth.smadja.dev/application/o/sparkyfitness//
+            # SparkyFitness >= v1.12.0 stores the issuer as configured (upstream
+            # PR #3353): use the exact value of Authentik's discovery document,
+            # with one trailing slash.
+            issuerUrl: https://auth.smadja.dev/application/o/sparkyfitness/
             scope: "openid email profile groups"
             adminGroup: authentik-admins
             autoRegister: true
@@ -63,8 +63,8 @@ spec:
         server:
           replicas: 1
           image:
-            tag: v1.11.0
-            digest: sha256:51a2d7c19bd99b50ea17e579fe8d9d4febed895595356b1ddafe0fa808caf75e
+            tag: v1.13.2
+            digest: sha256:4fb4dbf6b10683c838141574bfe01cd64e0793a321a1c0b3c8f2d9c60e2c043c
           secrets:
             generate: false
             existingSecret: sparkyfitness-runtime
@@ -94,8 +94,8 @@ spec:
         frontend:
           replicas: 1
           image:
-            tag: v1.11.0
-            digest: sha256:5eb77135ccd8e58492ee9bd19b8714ea4a73a99623b863a9287ccecb0557cd17
+            tag: v1.13.2
+            digest: sha256:155cb6ad2cc0de06007199f5ba7628c37bdeedbe10068527d855e6f2fc961837
           resources:
             requests:
               cpu: 25m
@@ -106,8 +106,8 @@ spec:
         garmin:
           replicas: 1
           image:
-            tag: v1.11.0
-            digest: sha256:7f4c69b0c7e4090a66c79f0580f49a55792206a38a66e09c1ca84150fda9ee74
+            tag: v1.13.2
+            digest: sha256:c3f316e56b7330f18bc42dab722101c220b0266d5df3864ed5d2af6e7de83919
           resources:
             requests:
               cpu: 25m

@@ -1,0 +1,6 @@
+auth: none
+backup: none
+exceptions:
+  auth: "Portail Glance interne (gateway internal, LAN) : widgets non sensibles seulement, aucune donnee personnelle (PLT-824)."
+  backup: "Glance est sans etat : la configuration est versionnee dans Git (ConfigMap), aucun PVC."
+  observability: "Glance n'expose pas /metrics ; surveillance par la couverture generique kube-prometheus-stack (KubePodCrashLooping, KubePodNotReady)."

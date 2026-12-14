@@ -106,7 +106,7 @@ grep -q -- 'app-test personal-nodesc personal-ns --phase runtime' "$tmp/just.log
 # --- orchestrator cases (each on its own commit; PM_MAIN_REF=HEAD so a later commit on the same app is "newer")
 echo z >>k8s/applications/tools/it-tools/d.yaml; pass_sha=$(commit "feat(tools): it-tools")
 FX_APPTEST=PASS run 0 --dry-run "$pass_sha";  expect "DECISION=NONE"; expect "POST_MERGE=PASS"; refute "DRY_RUN"
-FX_DEPLOY=FAIL FX_APPTEST=FAIL run 1 --dry-run "$pass_sha";  expect "DECISION=REVERT"; expect "DRY_RUN git switch -c claude/post-merge-revert-${pass_sha:0:12}"; expect "DRY_RUN git push"; expect "--label post-merge-revert"; expect "pr merge --auto"; expect "NOTIFY=DRY_RUN"
+FX_DEPLOY=FAIL FX_APPTEST=FAIL run 1 --dry-run "$pass_sha";  expect "DECISION=REVERT"; expect "DRY_RUN git switch -c claude/post-merge-revert-${pass_sha:0:12}"; expect "DRY_RUN git push"; expect "--label post-merge-revert"; expect "merge -f sha=<head>"; expect "NOTIFY=DRY_RUN"
 FX_APPTEST=BLOCKED run 0 --dry-run "$pass_sha"; expect "DECISION=NOTIFY"; expect "POST_MERGE=BLOCKED"; refute "DRY_RUN git switch"
 FX_NORECIPE=1 run 0 --dry-run "$pass_sha"; expect "just_app_test_recipe_absent"; expect "DECISION=NOTIFY"
 FX_REV=timeout FX_DEPLOY=FAIL FX_APPTEST=FAIL run 0 --dry-run "$pass_sha"; expect "revision_not_proven"; refute "DECISION=REVERT"
@@ -184,4 +184,9 @@ grep -q -- '--cluster homelab' "$tmp/just.log" || { echo "FAIL: homelab app-test
 # The decision is exported to the step output file, sandboxed: the CI step that plays this
 # test keeps its own output file untouched (PLT-631).
 grep -q '^decision=' "$tmp/github-output" || { echo "FAIL: decision not exported to the sandbox step output"; exit 1; }
+# PLT-694: every job that reads the revert bot key is in the environment limited to main, and no other job is.
+jobs_with() { awk -v want="$1" '/^jobs:/ {in_jobs=1; next} in_jobs && /^  [a-z-]+:$/ {job=$1} in_jobs && index($0, want) && $0 !~ /^ *#/ {print job}' \
+  "$repo_root/.github/workflows/post-merge-verify.yaml" | tr -d ':' | tr '\n' ' '; }
+[[ $(jobs_with 'secrets.REVERT_BOT_PRIVATE_KEY') == "revert merge-revert " && $(jobs_with 'environment: post-merge-revert') == "revert merge-revert " ]] \
+  || { echo "FAIL: revert bot key outside the environment: key=[$(jobs_with 'secrets.REVERT_BOT_PRIVATE_KEY')] env=[$(jobs_with 'environment: post-merge-revert')]"; exit 1; }
 echo "post-merge verify test: PASS"

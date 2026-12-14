@@ -10,7 +10,11 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
 list_clusters() {
-  find "$repo_root/k8s" \( -name '*.yaml' -o -name '*.yml' \) | LC_ALL=C sort | while IFS= read -r f; do
+  # Fichiers du depot (suivis ou nouveaux), sans les caches de rendu ignores (charts/).
+  # -z : sans lui, git met entre guillemets les noms non ASCII et ils seraient sautes.
+  git -C "$repo_root" ls-files -z -co --exclude-standard -- 'k8s/*.yaml' 'k8s/*.yml' | LC_ALL=C sort -z | while IFS= read -r -d '' f; do
+    f="$repo_root/$f"
+    [ -f "$f" ] || continue
     awk -v file="${f#"$repo_root"/}" '
       function flush() { if (kind == "Cluster" && api ~ /^postgresql\.cnpg\.io\// && name != "") print name " " file; kind = ""; api = ""; name = ""; inmeta = 0 }
       function val(v) { gsub(/^["\x27]|["\x27]$/, "", v); return v }
@@ -37,6 +41,16 @@ if [ "$(printf '%s\n' "$exc_apps" | grep -c .)" -gt 4 ]; then
   printf '%s\n' "$exc_apps" >&2
   exit 1
 fi
+
+# Sonde : un Cluster dans un fichier au nom non ASCII doit etre vu (depot jetable).
+(
+  unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+  repo_root="$tmp/probe"
+  mkdir -p "$repo_root/k8s"
+  git init -q "$repo_root"
+  printf 'apiVersion: postgresql.cnpg.io/v1\nkind: Cluster\nmetadata:\n  name: sonde\n' >"$repo_root/k8s/é-probe.yaml"
+  list_clusters | grep '^sonde ' >/dev/null
+) || { echo "ERROR: un Cluster dans un fichier au nom non ASCII n'est pas vu." >&2; exit 1; }
 
 list_clusters >"$tmp/found"
 declared >"$tmp/declared"

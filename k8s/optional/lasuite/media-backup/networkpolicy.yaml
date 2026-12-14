@@ -1,0 +1,25 @@
+# Sortie des pods restic et rclone : le point d'acces R2 du compte (443) et le DNS, rien d'autre.
+# La politique clusterwide-dns-kubeapi s'applique aussi au namespace lasuite et ouvre l'API
+# Kubernetes et 10.0.0.0/8 ; egressDeny les ferme (un refus Cilium l'emporte sur toute regle).
+# Limite : le DNS reste ouvert a tout nom ("*" de la meme politique, qui alimente aussi le
+# proxy DNS dont toFQDNs depend ; ne pas en exclure ces pods).
+# Un seul nom : rclone (fournisseur Cloudflare) et restic (point d'acces propre) passent le
+# bucket dans le chemin, jamais dans le nom. Le nom est celui de R2_S3_ENDPOINT, releve dans
+# le cache DNS Cilium des pods lasuite le 08/12. Un changement de compte casse la sauvegarde
+# (alerte restic_backup_failed une fois les CronJobs actifs).
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: lasuite-restic-backup, namespace: lasuite}
+spec:
+  endpointSelector:
+    matchLabels: {app.kubernetes.io/name: restic-backup}
+  egress:
+    - toFQDNs:
+        - matchName: a98efb1065ad3ae6b7259dce75f2a980.eu.r2.cloudflarestorage.com
+      toPorts: [{ports: [{port: "443", protocol: TCP}]}]
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: kube-system, k8s:k8s-app: kube-dns}
+      toPorts: [{ports: [{port: "53", protocol: UDP}, {port: "53", protocol: TCP}]}]
+  egressDeny:
+    - toEntities: [kube-apiserver]
+    - toCIDR: ["10.0.0.0/8"]

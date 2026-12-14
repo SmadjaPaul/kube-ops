@@ -15,6 +15,14 @@ rules:
     resourceNames:
       - eso-k8s-sentinel-none   # never remove: an empty list would grant all Secrets
       - oidc-rustical-pilot
+      # PRD-155 : sources T3 des clients OIDC La Suite.
+      - oidc-lasuite--docs
+      - oidc-lasuite--drive
+      # PRD-52 : sources T3 des clients OIDC de la recette E2E.
+      - oidc-e2e-lasuite--docs
+      - oidc-e2e-lasuite--drive
+      # PRD-151 : source T3 du client OIDC Miniflux.
+      - oidc-miniflux
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding

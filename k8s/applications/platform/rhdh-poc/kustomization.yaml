@@ -33,6 +33,16 @@ helmCharts:
 # Le chart rend des NetworkPolicy standard, un Pod de test Helm et des emptyDir sans taille :
 # remplacés par networkpolicy.yaml (Cilium) et bornés ici (règles k8s/CLAUDE.md).
 patches:
+  # Prometheus sélectionne les ServiceMonitor par le label release du chart monitoring.
+  # Le chart RHDH ne le rend pas ; sans ce label, aucune métrique de l'application n'est scrapée.
+  - target: {kind: ServiceMonitor, name: rhdh-poc-developer-hub}
+    patch: |-
+      apiVersion: monitoring.coreos.com/v1
+      kind: ServiceMonitor
+      metadata:
+        name: rhdh-poc-developer-hub
+        labels:
+          release: kube-prometheus-stack
   - target: {kind: NetworkPolicy}
     patch: |-
       $patch: delete

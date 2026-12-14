@@ -8,7 +8,7 @@ metadata:
   labels:
     app.kubernetes.io/part-of: personal-ai
 spec:
-  description: Hindsight and LibreChat personal AI pilot; OpenClaw remains a separate admission
+  description: Hindsight and LibreChat personal AI pilot
   sourceRepos:
     - ghcr.io/vectorize-io/charts
     - ghcr.io/librechat-ai/librechat-chart

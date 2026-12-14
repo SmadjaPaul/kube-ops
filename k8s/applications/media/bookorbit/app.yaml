@@ -7,6 +7,10 @@ metadata:
   namespace: media
   labels:
     app.kubernetes.io/name: bookorbit
+    # PLT-264 : sauvegarde Longhorn R2 par inclusion explicite (groupe offsite).
+    recurring-job.longhorn.io/source: enabled
+    recurring-job-group.longhorn.io/default: enabled
+    recurring-job-group.longhorn.io/offsite: enabled
 spec:
   accessModes:
     - ReadWriteOnce

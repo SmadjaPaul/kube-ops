@@ -32,6 +32,9 @@ spec:
     metadata:
       labels:
         app.kubernetes.io/name: fleet
+      annotations:
+        # PLT-264 (D-2026-11-11-05) : /tmp (base de vulnérabilités, re-téléchargeable) hors Velero.
+        backup.velero.io/backup-volumes-excludes: tmp
     spec:
       hostNetwork: false
       hostPID: false

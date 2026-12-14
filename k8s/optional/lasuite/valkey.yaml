@@ -43,7 +43,7 @@ spec:
           readinessProbe: {exec: {command: [valkey-cli, ping]}}
           livenessProbe: {exec: {command: [valkey-cli, ping]}}
           resources:
-            requests: {cpu: 50m, memory: 128Mi}
+            requests: {cpu: 10m, memory: 128Mi}
             limits: {cpu: "1", memory: 512Mi}
           securityContext:
             allowPrivilegeEscalation: false

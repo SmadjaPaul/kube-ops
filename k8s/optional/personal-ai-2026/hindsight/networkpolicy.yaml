@@ -33,6 +33,9 @@ spec:
             k8s:k8s-app: kube-dns
       toPorts:
         - ports: [{port: "53", protocol: TCP}, {port: "53", protocol: UDP}]
+          # PLT-645: the namespace no longer inherits clusterwide-dns-kubeapi. This DNS rule feeds
+          # the toFQDNs rule below.
+          rules: {dns: [{matchPattern: "*"}]}
     - toEndpoints:
         - matchLabels:
             k8s:io.kubernetes.pod.namespace: agentgateway
@@ -68,3 +71,20 @@ spec:
         - ports:
             - port: "9187"
               protocol: TCP
+---
+# PLT-645: the CNPG instance manager needs the Kubernetes API, no longer granted by
+# clusterwide-dns-kubeapi. Port 6443 only: on this single node the kube-apiserver identity is also
+# the host, so a rule without ports would reopen the Talos API.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: hindsight-db-apiserver
+  namespace: hindsight-personal
+spec:
+  endpointSelector:
+    matchLabels:
+      cnpg.io/cluster: hindsight-db
+  egress:
+    - toEntities: [kube-apiserver]
+      toPorts:
+        - ports: [{port: "6443", protocol: TCP}]

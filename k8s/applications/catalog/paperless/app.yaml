@@ -2,6 +2,11 @@ apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   name: paperless-data
+  labels:
+    # PLT-264 : sauvegarde Longhorn R2 par inclusion explicite (groupe offsite).
+    recurring-job.longhorn.io/source: enabled
+    recurring-job-group.longhorn.io/default: enabled
+    recurring-job-group.longhorn.io/offsite: enabled
   namespace: paperless
   annotations:
     argocd.argoproj.io/sync-options: Prune=false,Delete=false
@@ -14,6 +19,11 @@ apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   name: paperless-media
+  labels:
+    # PLT-264 : sauvegarde Longhorn R2 par inclusion explicite (groupe offsite).
+    recurring-job.longhorn.io/source: enabled
+    recurring-job-group.longhorn.io/default: enabled
+    recurring-job-group.longhorn.io/offsite: enabled
   namespace: paperless
   annotations:
     argocd.argoproj.io/sync-options: Prune=false,Delete=false
@@ -28,7 +38,8 @@ metadata:
   name: paperless
   namespace: paperless
   annotations:
-    secret.reloader.stakater.com/reload: "paperless-runtime,paperless-postgresql-app"
+    secret.reloader.stakater.com/reload: "paperless-runtime,paperless-postgresql-app,paperless-oidc"
+    configmap.reloader.stakater.com/reload: "paperless-agent-share"
 spec:
   strategy: { type: Recreate }
   selector:
@@ -77,6 +88,17 @@ spec:
               valueFrom: { secretKeyRef: { name: paperless-runtime, key: PAPERLESS_SECRET_KEY } }
             - { name: PAPERLESS_TIME_ZONE, value: "Europe/Paris" }
             - { name: PAPERLESS_OCR_LANGUAGE, value: "fra+eng" }
+            # PLT-799 : voir agent-share.yaml. 2 = compte du propriétaire des documents partagés.
+            # agent_share (PLT-799) et connexion Authentik de la famille (PLT-176).
+            - { name: PAPERLESS_APPS, value: "agent_share,allauth.socialaccount.providers.openid_connect" }
+            - name: PAPERLESS_SOCIALACCOUNT_PROVIDERS
+              valueFrom: { secretKeyRef: { name: paperless-oidc, key: PAPERLESS_SOCIALACCOUNT_PROVIDERS } }
+            - { name: PAPERLESS_SOCIAL_AUTO_SIGNUP, value: "true" }
+            # Groupe créé par agent-share.yaml : droits bornés par le propriétaire, aucune administration.
+            - { name: PAPERLESS_SOCIAL_ACCOUNT_DEFAULT_GROUPS, value: famille }
+            - { name: PYTHONPATH, value: /usr/src/paperless/ext }
+            - { name: AGENT_SHARE_OWNER_ID, value: "2" }
+            - { name: AGENT_SHARE_USER, value: agent-paul }
           ports: [{ name: http, containerPort: 8000 }]
           securityContext:
             allowPrivilegeEscalation: false
@@ -88,6 +110,7 @@ spec:
             - { name: data, mountPath: /usr/src/paperless/data }
             - { name: media, mountPath: /usr/src/paperless/media }
             - { name: tmp, mountPath: /tmp }
+            - { name: agent-share, mountPath: /usr/src/paperless/ext/agent_share, readOnly: true }
       volumes:
         - name: data
           persistentVolumeClaim: { claimName: paperless-data }
@@ -95,6 +118,8 @@ spec:
           persistentVolumeClaim: { claimName: paperless-media }
         - name: tmp
           emptyDir: { sizeLimit: 2Gi }
+        - name: agent-share
+          configMap: { name: paperless-agent-share }
 ---
 apiVersion: v1
 kind: Service
@@ -107,7 +132,11 @@ apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata: { name: paperless, namespace: paperless }
 spec:
-  parentRefs: [{ name: internal, namespace: gateway }]
+  parentRefs:
+    # PLT-176 (MANDAT 51) : Internet derriere Cloudflare Access family-paperless (homelab-infra),
+    # applique avant cette route. Retour arriere : retirer external ici d'abord.
+    - { name: external, namespace: gateway }
+    - { name: internal, namespace: gateway }
   hostnames: [paperless.smadja.dev]
   rules:
     - backendRefs: [{ name: paperless, port: 80 }]

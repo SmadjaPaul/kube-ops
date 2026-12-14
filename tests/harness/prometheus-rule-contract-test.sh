@@ -57,6 +57,8 @@ check_root() {
       case "$rel" in "$reserved" | "$reserved"/*) skip=yes ;; esac
     done
     [ "$skip" = no ] || continue
+    # Cache de rendu ignore par git (charts/) : hors depot. Hors depot git (fixture), tout est lu.
+    if git -C "$root" check-ignore -q "$file" 2>/dev/null; then continue; fi
     yq -o=json -I=0 '[.]' "$file" 2>"$work/err" |
       jq -c --arg path "$rel" '[.[] | {path: $path, doc: .}]' >>"$docs" ||
       { echo "yq n'a pas pu lire $rel : $(tr '\n' ' ' <"$work/err")" >&2; return 1; }
@@ -279,10 +281,10 @@ expect_failure() {
 }
 rules="$fixture/k8s/infrastructure/database/cloudnative-pg/rules.yaml"
 cp "$rules" "$work/fixture-rules.yaml"
-sed -i '/release: kube-prometheus-stack/d' "$rules"
+sed -i.bak '/release: kube-prometheus-stack/d' "$rules"
 expect_failure 'label release=kube-prometheus-stack absent' "un label release retire"
 cp "$work/fixture-rules.yaml" "$rules"
-sed -i 's|#cnpgpluginbackupstale|#cnpgpluginbackupstale-inexistant|' "$rules"
+sed -i.bak 's|#cnpgpluginbackupstale|#cnpgpluginbackupstale-inexistant|' "$rules"
 expect_failure 'ancre #cnpgpluginbackupstale-inexistant absente' "une ancre absente"
 
 files="$(grep -rl --include='*.yaml' --include='*.yml' 'kind: PrometheusRule' "$repo_root/k8s" | wc -l | tr -d ' ')"

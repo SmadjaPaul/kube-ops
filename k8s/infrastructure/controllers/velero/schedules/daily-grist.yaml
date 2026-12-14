@@ -1,0 +1,19 @@
+apiVersion: velero.io/v1
+kind: Schedule
+metadata:
+  name: velero-daily-grist
+  namespace: velero
+  labels:
+    backup-tier: daily
+    backup-app: grist
+spec:
+  # PLT-825 : les documents Grist (SQLite dans /persist/docs) sont des donnees durables :
+  # sauvegarde FS vers R2, en plus de la copie offsite Longhorn.
+  schedule: "45 3 * * *"
+  template:
+    includedNamespaces: [grist]
+    includedResources: ["*"]
+    excludedResources: [events, storageclasses.storage.k8s.io]
+    defaultVolumesToFsBackup: true
+    storageLocation: r2
+    ttl: 336h

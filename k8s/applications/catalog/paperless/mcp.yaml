@@ -1,0 +1,88 @@
+# PLT-799: MCP adapter for the agents (baruchiro/paperless-mcp), called by the MCP gateway only.
+# It holds no credential: the gateway sends the Paperless token on each request, and the adapter
+# uses that token. Never set PAPERLESS_API_KEY or --no-auth here.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: paperless-mcp
+  namespace: paperless
+spec:
+  replicas: 1
+  revisionHistoryLimit: 2
+  selector:
+    matchLabels: {app.kubernetes.io/name: paperless-mcp}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: paperless-mcp}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: paperless-mcp
+          image: ghcr.io/baruchiro/paperless-mcp:2.3.1@sha256:60b0c3b5d8ce769f3d3e2535df70356a3e3785a4cdcb925685840315abc109a7
+          # On an HTTP error the adapter prints the request URL (search terms) and the full response
+          # body: nothing is written to the container log (PLT-799). The probes show a dead process.
+          command: [sh, -c, "exec node build/index.js --http --port 3000 >/dev/null 2>&1"]
+          env:
+            - {name: PAPERLESS_URL, value: "http://paperless.paperless.svc.cluster.local"}
+            - {name: PAPERLESS_PUBLIC_URL, value: "https://paperless.smadja.dev"}
+          ports: [{name: mcp, containerPort: 3000}]
+          readinessProbe:
+            tcpSocket: {port: mcp}
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket: {port: mcp}
+            periodSeconds: 20
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          resources:
+            requests: {cpu: 5m, memory: 64Mi}
+            limits: {cpu: "1", memory: 256Mi}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: tmp
+          emptyDir: {sizeLimit: 64Mi}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: paperless-mcp, namespace: paperless}
+spec:
+  selector: {app.kubernetes.io/name: paperless-mcp}
+  ports: [{name: mcp, port: 3000, targetPort: mcp}]
+---
+# Default deny both ways. The pod is excluded by name from clusterwide-dns-kubeapi, so this is its
+# whole egress: DNS and the Paperless web pod.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: paperless-mcp
+  namespace: paperless
+spec:
+  endpointSelector:
+    matchLabels: {app.kubernetes.io/name: paperless-mcp}
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: mcp-gateway
+            app: mcp-gateway
+      toPorts:
+        - ports: [{port: "3000", protocol: TCP}]
+  egress:
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: kube-system, k8s:k8s-app: kube-dns}
+      toPorts:
+        - ports: [{port: "53", protocol: UDP}, {port: "53", protocol: TCP}]
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: paperless
+            app.kubernetes.io/name: paperless
+      toPorts:
+        - ports: [{port: "8000", protocol: TCP}]

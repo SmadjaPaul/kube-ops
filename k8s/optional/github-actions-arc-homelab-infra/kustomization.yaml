@@ -15,5 +15,6 @@ resources:
   - proxmox-api-networkpolicy.yaml
   - unifi-api-networkpolicy.yaml
   - migadu-stripe-networkpolicy.yaml
+  - brevo-api-networkpolicy.yaml
   - gcp-wif-networkpolicy.yaml
   - home-assistant-networkpolicy.yaml

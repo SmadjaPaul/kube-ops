@@ -1,0 +1,115 @@
+# PLT-843: isolate the routing peer from the shared 10.0.0.0/8 audit allowlist.
+# Off-cluster, the only private destinations are three approved /32s plus the
+# local node, on their declared ports. In-cluster, Pods are reachable only so that
+# the internal Gateway can forward to its backends (see the last egress rules).
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: netbird-router-egress
+  namespace: netbird
+spec:
+  description: "NetBird control traffic, DNS, and approved homelab endpoint ports only"
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: netbird-router
+  enableDefaultDeny:
+    ingress: true
+    egress: true
+  egress:
+    # The peer resolves only NetBird Cloud control, STUN, and relay names.
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s:k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - {port: "53", protocol: UDP}
+            - {port: "53", protocol: TCP}
+          rules:
+            dns:
+              - matchPattern: "*.netbird.io"
+              - matchName: relay.netbird.io
+              - matchPattern: "*.relay.netbird.io"
+    - toFQDNs:
+        - matchPattern: "*.netbird.io"
+        - matchName: relay.netbird.io
+        - matchPattern: "*.relay.netbird.io"
+      toPorts:
+        - ports:
+            - {port: "443", protocol: TCP}
+            - {port: "443", protocol: UDP}
+            - {port: "80", protocol: UDP}
+            - {port: "3478", protocol: UDP}
+            - {port: "5555", protocol: UDP}
+    # UniFi HTTPS API and its DNS service used by the private nameserver group.
+    - toCIDRSet:
+        - {cidr: 10.0.20.1/32}
+      toPorts:
+        - ports:
+            - {port: "443", protocol: TCP}
+            - {port: "53", protocol: UDP}
+            - {port: "53", protocol: TCP}
+    # Proxmox API.
+    - toCIDRSet:
+        - {cidr: 10.0.20.51/32}
+      toPorts:
+        - ports:
+            - {port: "8006", protocol: TCP}
+    # Talos/Kubernetes API and Talos management on 10.0.20.60, the address of
+    # homeops-01 itself. Cilium does not match node IPs with CIDR selectors
+    # (policy-cidr-match-mode is empty), so the node is selected by entity. The
+    # peer is pinned to homeops-01, so `host` is that node.
+    - toEntities:
+        - host
+      toPorts:
+        - ports:
+            - {port: "6443", protocol: TCP}
+            - {port: "50000", protocol: TCP}
+    # Internal Gateway HTTPS.
+    - toCIDRSet:
+        - {cidr: 10.0.20.192/32}
+      toPorts:
+        - ports:
+            - {port: "443", protocol: TCP}
+    # Gateway backend leg (cilium/cilium#47617, PLT-825): for a request sent to
+    # 10.0.20.192 by a Pod, Envoy also judges that Pod's egress against the routed
+    # backend Pod, and answers 403 without this. Namespaces and Pod ports are those
+    # of the internal Gateway HTTPRoutes (13/12): a new backend must be added here.
+    - toEndpoints:
+        - matchExpressions:
+            - key: k8s:io.kubernetes.pod.namespace
+              operator: In
+              values: [argocd, auth, e2e-lasuite, fleet, glance, grist, hermes-engineering,
+                hermes-t-6e91c2a8, immich, karakeep, keda, lasuite, librechat, matrix,
+                mcp-gateway, media, miniflux, monitoring, music-assistant, ntfy, optio,
+                paperless, pinepods, rhdh-poc, rustical-pilot, silverbullet, svc-idp-e2e,
+                vikunja, wellness]
+      toPorts:
+        - ports: [{port: "80", protocol: TCP}, {port: "2283", protocol: TCP}, {port: "3000", protocol: TCP},
+            {port: "3002", protocol: TCP}, {port: "3080", protocol: TCP}, {port: "3456", protocol: TCP},
+            {port: "4000", protocol: TCP}, {port: "7007", protocol: TCP}, {port: "8000", protocol: TCP},
+            {port: "8008", protocol: TCP}, {port: "8010", protocol: TCP}, {port: "8040", protocol: TCP},
+            {port: "8080", protocol: TCP}, {port: "8083", protocol: TCP}, {port: "8095", protocol: TCP},
+            {port: "8096", protocol: TCP}, {port: "8484", protocol: TCP}, {port: "9000", protocol: TCP},
+            {port: "9090", protocol: TCP}, {port: "9093", protocol: TCP}, {port: "9119", protocol: TCP},
+            {port: "9980", protocol: TCP}]
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s:k8s-app: hubble-ui
+      toPorts:
+        - ports:
+            - {port: "8081", protocol: TCP}
+  # No Gateway backend is a data store: keep those closed to the peer.
+  egressDeny:
+    - toEndpoints:
+        - matchExpressions:
+            - key: k8s:io.kubernetes.pod.namespace
+              operator: Exists
+      toPorts:
+        - ports:
+            - {port: "1883", protocol: TCP}
+            - {port: "3306", protocol: TCP}
+            - {port: "5432", protocol: TCP}
+            - {port: "6379", protocol: TCP}
+            - {port: "27017", protocol: TCP}

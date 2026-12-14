@@ -65,7 +65,8 @@ ir=$app/interceptorroute.yaml
 expect ir_api_service "$(sel InterceptorRoute gpt-researcher '.spec.target.service' $ir)" "ws-rewriter"
 expect ir_api_port "$(sel InterceptorRoute gpt-researcher '.spec.target.port' $ir)" "8000"
 expect ir_api_host "$(sel InterceptorRoute gpt-researcher '.spec.rules[0].hosts[0]' $ir)" "$host"
-expect ir_api_readiness "$(sel InterceptorRoute gpt-researcher '.spec.timeouts.readiness' $ir)" "120s"
+expect ir_api_readiness "$(sel InterceptorRoute gpt-researcher '.spec.timeouts.readiness' $ir)" "420s"
+expect ir_api_response_header "$(sel InterceptorRoute gpt-researcher '.spec.timeouts.responseHeader' $ir)" "420s"
 expect ir_api_pending "$(sel InterceptorRoute gpt-researcher '.spec.coldStart.maxPendingRequests' $ir)" "100"
 # Les chemins de l'API : le websocket /ws passe par l'intercepteur de l'API, pas par celui
 # du frontend.
@@ -170,6 +171,11 @@ intervals="$(grep -c 'lb_try_interval' <<<"$caddy" || true)"
 [[ "$tries" == "$relays" && "$intervals" == "$relays" ]] ||
   fail "reason=relay_does_not_wait_for_backend relays=$relays try=$tries interval=$intervals file=$caddy_file"
 
+# PLT-704 : le backend met 5 a 6 min (360 s) a etre pret ; chaque delai d'attente depasse ce demarrage.
+while read -r d; do
+  [[ "${d%s}" -ge 420 ]] || fail "reason=relay_wait_below_backend_startup value=$d file=$caddy_file"
+done < <(grep -o 'lb_try_duration [0-9]*s' <<<"$caddy" | awk '{print $2}')
+
 # ------------------------------------------------------------------ 8. le rendu de l'application (preuve, sans helm)
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/gptr-keda.XXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
@@ -182,7 +188,7 @@ rendered_cooldown="$(yq eval-all --no-doc 'select(.kind == "ScaledObject") | .sp
 [[ "$rendered_cooldown" == "300 " ]] || fail "reason=rendered_cooldown value=$rendered_cooldown"
 rendered_cron="$(yq eval-all --no-doc 'select(.kind == "ScaledObject" and .metadata.name == "gpt-researcher") | .spec.triggers[1].metadata.start' "$tmp/render.yaml")"
 [[ "$rendered_cron" == "50 1 * * *" ]] || fail "reason=rendered_cron_start value=$rendered_cron"
-pinned="$(yq eval-all --no-doc 'select(.kind == "Deployment" and (.metadata.name == "gpt-researcher" or .metadata.name == "gptr-nextjs")) | .spec.replicas' "$tmp/render.yaml" | grep -v -e '^null$' -e '^$' | wc -l || true)"
+pinned="$(yq eval-all --no-doc 'select(.kind == "Deployment" and (.metadata.name == "gpt-researcher" or .metadata.name == "gptr-nextjs")) | .spec.replicas' "$tmp/render.yaml" | grep -v -e '^null$' -e '^$' | wc -l | tr -d ' ' || true)"
 [[ "$pinned" == "0" ]] || fail "reason=rendered_pins_replicas count=$pinned"
 
 # Le ConfigMap du relais porte une empreinte dans son nom, et le Deployment monte ce nom-la :

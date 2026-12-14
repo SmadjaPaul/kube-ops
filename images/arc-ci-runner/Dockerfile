@@ -22,13 +22,12 @@
 # setup-node). mise.lock porte linux-x64 et linux-arm64 pour chaque outil binaire.
 # Build natif par arch (runner ubuntu-24.04-arm), voir image-build.yaml.
 # Rien de prive, aucun secret dans l'image.
-# Playwright : version alignee sur website (scripts/visual/playwright-version.txt),
-# a mettre a jour avec ce depot, donc volontairement sans commentaire Renovate.
+# Playwright : version de website (scripts/visual/playwright-version.txt), reportee
+# a la main dans mise.toml (env.PLAYWRIGHT_VERSION) et lue au build.
 FROM ghcr.io/actions/actions-runner:2.338.0@sha256:4ffadc0002b2581327e06101fc8c06cd189232baf79fe561fac9caeb76f5e807
 
 ARG IMAGE_VERSION=tools1
 ARG MISE_VERSION=2026.11.7 # renovate: datasource=github-releases depName=jdx/mise
-ARG PLAYWRIGHT_VERSION=1.58.2
 # Fourni par BuildKit (amd64 ou arm64) ; vide avec le builder classique, d'ou le
 # repli sur dpkg --print-architecture.
 ARG TARGETARCH
@@ -45,6 +44,7 @@ ENV AGENT_TOOLSDIRECTORY=/opt/hostedtoolcache \
 
 COPY mise.toml mise.lock package.json package-lock.json /opt/ci-build/
 COPY drift.py /usr/local/share/arc-ci-runner/drift.py
+COPY verify-install.py /usr/local/share/arc-ci-runner/verify-install.py
 
 RUN set -eux; \
     # Arch cible : nom de l'asset mise et dossier du cache d'outils (x64 / arm64).
@@ -71,9 +71,11 @@ RUN set -eux; \
     cd /opt/ci-build; \
     export MISE_DATA_DIR=/usr/local/share/mise MISE_TRUSTED_CONFIG_PATHS=/opt/ci-build; \
     mise install --locked; \
+    PLAYWRIGHT_VERSION="$(python3 -c 'import tomllib; print(tomllib.load(open("mise.toml", "rb"))["env"]["PLAYWRIGHT_VERSION"])')"; \
+    export PLAYWRIGHT_VERSION; \
     for t in shellcheck shfmt jq yq gh gitleaks tofu terraform tflint terraform-docs \
-             pre-commit yamllint zizmor helm kustomize kubeconform kyverno pnpm just uv \
-             actionlint conftest markdownlint-cli2 rg; do \
+             pre-commit prek yamllint zizmor helm kustomize kubeconform kyverno pnpm just uv \
+             actionlint conftest markdownlint-cli2 rg kubectl talosctl vale ruff; do \
         ln -sf "$(mise which "$t")" "/usr/local/bin/$t"; \
     done; \
     # Node : un dossier par version dans le cache d'outils de GitHub Actions,
@@ -100,7 +102,10 @@ RUN set -eux; \
     /opt/playwright-cli/node_modules/.bin/playwright install chromium --with-deps; \
     # Manifeste des versions embarquees (lu par le workflow de derive et les CI).
     mkdir -p /etc/arc-ci-runner; \
-    mise ls --installed --json > /etc/arc-ci-runner/tools.json; \
+    mise ls --installed --json | jq --arg version "$PLAYWRIGHT_VERSION" '.playwright = [{"version": $version}]' > /etc/arc-ci-runner/tools.json; \
+    MISE_OFFLINE=1 MISE_LOCKED=1 MISE_AUTO_INSTALL=false MISE_EXEC_AUTO_INSTALL=false MISE_DATA_DIR=/usr/local/share/mise \
+        MISE_TRUSTED_CONFIG_PATHS=/opt/ci-build \
+        python3 /usr/local/share/arc-ci-runner/verify-install.py /opt/ci-build/mise.lock; \
     chown -R 1001:1001 "$AGENT_TOOLSDIRECTORY" "$PLAYWRIGHT_BROWSERS_PATH"; \
     rm -rf /var/lib/apt/lists/* /root/.npm /root/.cache /tmp/*
 
@@ -118,9 +123,18 @@ RUN set -eux; \
     # Le cache d'outils est sous l'arch que setup-node calcule (process.arch).
     test -x "$AGENT_TOOLSDIRECTORY/node/22.23.5/$(node -p process.arch)/bin/node"; \
     python3 /usr/local/share/arc-ci-runner/drift.py --local /opt/ci-build; \
-    pnpm --version | grep -qx "$(sed -n 's/^"npm:pnpm" = "\(.*\)"/\1/p' /opt/ci-build/mise.toml)"; \
+    # Chaine ou liste : le lien /usr/local/bin/pnpm suit la premiere version (mise which). \
+    pnpm --version | grep -qx "$(sed -n 's/^"npm:pnpm" = \[*"\([^"]*\)".*/\1/p' /opt/ci-build/mise.toml)"; \
     tofu version | head -1; \
     zizmor --version; helm version --short; kustomize version; kubeconform -v; kyverno version; \
-    gh --version | head -1; yq --version; jq --version; gitleaks version; tflint --version; \
-    pre-commit --version; claude --version; \
+    expected_gh="$(MISE_OFFLINE=1 MISE_AUTO_INSTALL=false MISE_EXEC_AUTO_INSTALL=false mise exec -- gh --version | head -1)"; \
+    test "$(gh --version | head -1)" = "$expected_gh"; \
+    expected_talosctl="$(MISE_OFFLINE=1 MISE_AUTO_INSTALL=false MISE_EXEC_AUTO_INSTALL=false mise exec -- talosctl version --client)"; \
+    test "$(talosctl version --client)" = "$expected_talosctl"; \
+    yq --version; jq --version; gitleaks version; tflint --version; \
+    pre-commit --version; expected_prek="$(MISE_OFFLINE=1 MISE_AUTO_INSTALL=false MISE_EXEC_AUTO_INSTALL=false mise exec -- prek --version)"; \
+    test "$(prek --version)" = "$expected_prek"; \
+    expected_ruff="$(MISE_OFFLINE=1 MISE_AUTO_INSTALL=false MISE_EXEC_AUTO_INSTALL=false mise exec -- ruff --version)"; \
+    test "$(ruff --version)" = "$expected_ruff"; \
+    claude --version; \
     test -x "$(find "$PLAYWRIGHT_BROWSERS_PATH" -name chrome -type f | head -1)"

@@ -37,8 +37,15 @@ for appset in k8s/bootstrap/argocd-root/infrastructure-applicationset.yaml; do
   }
 done
 
-# Security patch baseline for Cilium 1.20.x; revise with a qualified, controlled CNI upgrade.
-grep -q 'version: 1.20.4' k8s/infrastructure/network/cilium/kustomization.yaml
+# Security patch baseline for Cilium 1.20.x (PLT-200): the deployed chart must stay
+# on 1.20.x and never fall below the baseline. Renovate keeps the baseline in step
+# with the chart bump (same package, same PR); a downgrade still fails.
+cilium_baseline=1.20.5 # renovate: datasource=helm depName=cilium registryUrl=https://helm.cilium.io
+cilium_version="$(sed -n 's/^    version: \(1\.20\.[0-9][0-9]*\)$/\1/p' k8s/infrastructure/network/cilium/kustomization.yaml)"
+[[ -n "$cilium_version" ]] && [[ "$(printf '%s\n%s\n' "$cilium_baseline" "$cilium_version" | sort -V | head -n1)" == "$cilium_baseline" ]] || {
+  echo "ERROR: Cilium chart must be 1.20.x and >= ${cilium_baseline} (found: ${cilium_version:-none})" >&2
+  exit 1
+}
 grep -q 'v1.6.1' k8s/infrastructure/network/gateway-api/kustomization.yaml
 grep -q 'version: 0.5.12' k8s/infrastructure/storage/proxmox-csi/kustomization.yaml
 grep -q 'volumeBindingMode: WaitForFirstConsumer' k8s/infrastructure/storage/proxmox-csi/values.yaml
@@ -67,9 +74,11 @@ if grep -rq 'lechaplais-management' k8s/infrastructure/network/gateway/; then
   echo "ERROR: unused lechaplais-management listener/certificate reintroduced" >&2
   exit 1
 fi
-grep -q 'facture.smadja.dev' k8s/applications/business/invoice-ninja/service-route.yaml
-grep -q 'name: external' k8s/applications/business/invoice-ninja/service-route.yaml
-grep -q 'name: internal' k8s/applications/business/invoice-ninja/service-route.yaml
+# Invoice Ninja was retired (PLT-737): zero replica, no route. Data is kept.
+if grep -q 'kind: HTTPRoute' k8s/applications/business/invoice-ninja/service-route.yaml; then
+  echo "ERROR: retired Invoice Ninja route reintroduced" >&2
+  exit 1
+fi
 
 # The new AI LLM gateway is ClusterIP-only and its authorizing API key
 # policy is strict. Retired Qdrant/OpenWebUI routes must not be referenced.
@@ -104,7 +113,7 @@ fi
 
 # Authentik V1 stays on the current stable series and uses upstream-native
 # authentication flows rather than carrying a parallel passwordless graph.
-grep -q 'version: 2026.8.6' k8s/infrastructure/auth/authentik/kustomization.yaml
+grep -q 'version: 2026.8.7' k8s/infrastructure/auth/authentik/kustomization.yaml
 grep -q 'type: ClusterIP' k8s/infrastructure/auth/authentik/values.yaml
 grep -q 'base_url: "https://auth.smadja.dev"' k8s/infrastructure/auth/authentik/values.yaml
 grep -q 'disable_startup_analytics: true' k8s/infrastructure/auth/authentik/values.yaml
@@ -246,7 +255,7 @@ inventory="$(awk '
 # Lot 0 of docs/architecture/secrets-migration-spec.md: the stores k8s-auth and k8s-databases (secrets
 # generated inside the cluster) are active alongside doppler-cluster; their remoteRef keys are Secret
 # names (oidc-<ns>, pg-<ns>), not Doppler keys, so only doppler-cluster keys are checked below.
-bad_stores="$(printf '%s\n' "$inventory" | awk '$1=="STORE" && $3!="doppler-cluster" && $3!="k8s-auth" && $3!="k8s-databases" && $3!="k8s-agentgateway" {print $3}' | sort -u)"
+bad_stores="$(printf '%s\n' "$inventory" | awk '$1=="STORE" && $3!="doppler-cluster" && $3!="k8s-auth" && $3!="k8s-databases" && $3!="k8s-agentgateway" && $3!="k8s-home-assistant" {print $3}' | sort -u)"
 [[ -z "$bad_stores" ]] || {
   echo "ERROR: active ExternalSecrets reference non-Doppler stores:" >&2
   printf '%s\n' "$bad_stores" >&2

@@ -1,0 +1,30 @@
+# PLT-813 : modèle de connaissances, lot 1 (données fictives) : le contrat déclaratif seul —
+# intentions, états, catégories et règles Miniflux vers Karakeep, sans lecture automatique.
+# La protection d'URL (CIDR, DNS, redirections) n'est pas dans ce lot : elle appartient à
+# l'egress ou au serveur et reste non qualifiée.
+version: 1
+
+intentions: [{id: regarder, label: Regarder}, {id: apprendre, label: Apprendre}, {id: extraire, label: Extraire}]
+states:
+  - {id: inbox, label: Inbox, rank: 0, list: inbox}
+  - {id: a_lire, label: "À lire / regarder", rank: 1, list: a_lire}
+  - {id: a_assimiler, label: "À assimiler", rank: 2, list: a_assimiler}
+  - {id: assimile, label: Assimilé, rank: 3, list: assimile}
+  - {id: references, label: Références, rank: 4, list: references}
+categories: [{name: regarder, intention: regarder}, {name: apprendre, intention: apprendre}, {name: extraire, intention: extraire}]
+
+# Les trois règles partagent les mêmes invariants : le bloc &base les porte une fois.
+rules:
+  - &base {id: capture-regarder, source: {intention: regarder, types: [rss, youtube]},
+      destination: {service: karakeep, category: regarder, list: inbox},
+      actions: [creer_signet_si_absent, ajouter_a_la_liste], idempotency_key: url+intention,
+      on_replay: noop, scope: signets_crees_par_la_regle, mark_read: false,
+      mass_import: false, deletes_human_additions: false}
+  - {<<: *base, id: capture-apprendre, source: {intention: apprendre, types: [rss, github]},
+      destination: {service: karakeep, category: apprendre, list: a_lire}}
+  - {<<: *base, id: capture-extraire, source: {intention: extraire, types: [rss]},
+      destination: {service: karakeep, category: extraire, list: inbox}}
+
+# La capture passe par l'intégration native Miniflux vers Karakeep : aucun jeton n'est créé ici.
+capture: {mecanisme: integration_native_miniflux_karakeep, lecture_automatique: false, jeton_api_cree: aucun}
+hermes: {profil_oauth: k8s/infrastructure/auth/authentik/extra/blueprints/apps-hermes-personal.yaml, jeton_api: aucun}

@@ -28,17 +28,18 @@ Ce que la décision ne change pas :
   pas et ne doit pas les dupliquer ;
 - la réclamation reste `longhorn-fast` et `20Gi`, avec les labels de job
   récurrent Longhorn existants ;
-- le Pod ne monte que trois volumes : le PVC `data`, un `emptyDir` `/tmp` et
-  une ConfigMap en lecture seule. La sauvegarde de système de fichiers copie
-  le PVC `data` et le scratch `/tmp` (borné à `1Gi`) ; le volume ConfigMap
-  n'est jamais copié (Velero saute les volumes ConfigMap).
+- depuis PLT-264, le Pod homelab monte quatre volumes : le PVC `data`, le PVC
+  `cache` (`polyfin-cache`, sur `/data/cache`), un `emptyDir` `/tmp` et une
+  ConfigMap en lecture seule. La sauvegarde de système de fichiers copie le PVC
+  `data` et le scratch `/tmp` (borné à `1Gi`) ; le volume `cache` est exclu et
+  le volume ConfigMap n'est jamais copié (Velero saute les volumes ConfigMap).
 
 ## Ce qui est écrit dans Git
 
 | Objet | Fichier | Rôle |
 |---|---|---|
 | Schedule Velero | `k8s/infrastructure/controllers/velero/schedules/daily-polyfin.yaml` | `velero-daily-polyfin`, namespace `velero`, pods `app.kubernetes.io/name: polyfin` du namespace `media`, BSL `r2`, TTL `336h`, 04:45 UTC, `defaultVolumesToFsBackup: true`, `snapshotVolumes: false` |
-| Mécanisme | `k8s/infrastructure/controllers/velero/schedules/daily-polyfin.yaml` | la sauvegarde de système de fichiers est pilotée par le Schedule (`defaultVolumesToFsBackup: true`) ; le Deployment Polyfin ne porte **aucune** annotation Velero et n'est pas modifié |
+| Mécanisme | `k8s/infrastructure/controllers/velero/schedules/daily-polyfin.yaml` | la sauvegarde de système de fichiers est pilotée par le Schedule (`defaultVolumesToFsBackup: true`) ; aucune annotation d'opt-in ; la seule annotation Velero est `backup.velero.io/backup-volumes-excludes: cache` (PLT-264) |
 | Filet Longhorn | `k8s/applications/media/polyfin/pvc.yaml` | `recurring-job.longhorn.io/source: enabled`, `recurring-job.longhorn.io/persistent-offsite-backup: enabled` |
 | Classe | `docs/operations/backup-coverage-classes.tsv` | `media polyfin-data USEFUL` |
 | Contrat | `tests/harness/polyfin-backup-coverage-contract-test.sh` | verrouille la sélection, la destination R2, le mécanisme, le filet et la classe |
@@ -46,41 +47,27 @@ Ce que la décision ne change pas :
 Le tableau `docs/operations/backup-coverage-static.md` porte la même ligne :
 `Velero(velero-daily-polyfin) + Longhorn(persistent-offsite-backup)`.
 
-### Pourquoi le Pod n'est pas annoté
+### Pas d'opt-in par pod
 
-L'opt-in par pod (`backup.velero.io/backup-volumes: data`) est la variante la
-plus stricte, mais elle impose de modifier le Deployment Polyfin. Ce fichier
-est un déclencheur du contrôle d'image
-(`.github/workflows/polyfin-image-audit.yaml`) : le moindre changement du
-manifeste rejoue l'audit Trivy complet, dont le verdict dépend du registre
-d'admission `.github/polyfin/private-pilot-admission.json` (chemin réservé,
-décision d'opérateur : chaque nouveau CVE publié par la base Trivy doit y
-être accepté explicitement). Aucun CVE n'est publié par ce ticket, et
-l'image `polyfin:0.85.0` n'est pas modifiée : le mécanisme est donc porté
-par le Schedule, qui laisse le manifeste de l'application intact.
+La sauvegarde reste pilotée par le Schedule : le Pod ne porte pas
+`backup.velero.io/backup-volumes`. PLT-264 ajoute seulement l'exclusion du
+volume `cache`. Ce changement du Deployment recrée le Pod et rejoue l'audit
+d'image (`.github/workflows/polyfin-image-audit.yaml`).
 
 Conséquence assumée : le scratch `/tmp` (borné à `1Gi`) voyage avec la
-sauvegarde, alors que l'opt-in par pod l'aurait laissé dehors. Le volume
-ConfigMap des radios n'est jamais copié. Si le scratch devient un coût, la
-correction est de l'exclure par pod
-(`backup.velero.io/backup-volumes-excludes: tmp`), qui modifiera de nouveau
-le Deployment et donc rejouera l'audit d'image.
+sauvegarde. Le volume ConfigMap des radios n'est jamais copié.
 
-Aucun redémarrage du Pod Polyfin n'est nécessaire : le gabarit du Pod ne
-change pas.
-
-## `/data/cache` : copied, and bounded
+## `/data/cache` : volume séparé, jamais sauvegardé
 
 Polyfin écrit sous `/data/cache` des caches de sources et d'illustrations
-reconstructibles. Velero n'exclut pas un chemin à l'intérieur d'un volume :
-l'exclusion `backup.velero.io/backup-volumes-excludes` porte sur des noms de
-volumes, pas sur des répertoires. Le cache voyage donc avec le volume.
+reconstructibles. Depuis PLT-264, ce chemin est le PVC `media/polyfin-cache`
+(`longhorn-fast`, `20Gi`, classe `REBUILDABLE`) : exclu de Velero par
+l'annotation du Pod, et rangé dans le groupe Longhorn `no-backup`, sans
+RecurringJob. Sur `oracle-a1`, l'overlay retire ce volume : le cache reste sur
+`/data`.
 
-Le coût est borné par la réclamation (20Gi) et par la déduplication de Kopia ;
-il reste à **mesurer** la part de `/data/cache` dans l'espace utilisé après
-le premier run. Si cette part devient dominante, la correction consiste à
-sortir le cache vers son propre volume (`longhorn-bulk-scratch`), pas à
-déclasser le PVC.
+Les fichiers de cache déjà écrits dans `polyfin-data` ne sont pas supprimés par
+ce changement : le nouveau montage les masque. Leur taille n'est pas mesurée.
 
 ## Preuves à produire après le déploiement
 
@@ -100,9 +87,8 @@ Ces étapes ne sont pas exécutables depuis une PR : elles demandent le cluster.
    Un volume sauté (Pod non `Running` pendant la fenêtre) est remonté par
    l'alerte `VeleroBackupSkippedVolumes` : le run suivant doit être rejoué.
 
-2. **Mesure du cache** — taille de `/data/cache` dans le volume restauré ou
-   dans le Pod (`du -sh /data/cache`), à consigner avec la taille totale
-   utilisée du volume.
+2. **Cache exclu** — aucune ligne `PodVolumeBackup` avec `VOLUME=cache`, et
+   aucune sauvegarde Longhorn du volume de `polyfin-cache`.
 
 3. **Restauration isolée** — prérequis de sécurité, à vérifier avant la
    commande :

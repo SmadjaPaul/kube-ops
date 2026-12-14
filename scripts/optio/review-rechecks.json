@@ -1,0 +1,14 @@
+[
+  {
+    "pr": 2516,
+    "head": "f71330fe284efd59ad08e9eeeeddd47d90867196",
+    "reason": "Constat bloquant faux : le test est dit non exécutable.",
+    "evidence": "v1-contract a exécuté tests/harness/connaissances-contract-test.sh avec rc=0 ; run-checks-parallel.mjs lance bash <chemin>. Revue indépendante PASS."
+  },
+  {
+    "pr": 2618,
+    "head": "03fc3989d01629230d346387452145928fe767bc",
+    "reason": "Faux positif du verdict #150661163302 : les constats bloquants/majeurs ne correspondent pas au code du head exact.",
+    "evidence": "Sur 03fc3989d01629230d346387452145928fe767bc, check-silverbullet-search-contract.mjs épingle linux-x64 avec SHA-256; silverbullet-search-bench.mjs persistedHash trie les fichiers, normalise les chemins relatifs et hache chemin + NUL + octets; il compare source/copie. Le même corpus servi de 1 000 pages est haché avant arrêt puis après restauration et comparé. V1 Contract et CI requise exact-head PASS; revue statique indépendante Convergence PASS."
+  }
+]

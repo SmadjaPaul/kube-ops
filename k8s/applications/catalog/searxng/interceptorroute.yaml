@@ -40,7 +40,9 @@ spec:
     apiVersion: apps/v1
     kind: Deployment
     name: searxng
-  minReplicaCount: 0
+  # Hermes v0.23.6's client timeout is 15s; KEDA's cold readiness window is 120s.
+  # Keep the low-request local search service available so native searches do not time out.
+  minReplicaCount: 1
   maxReplicaCount: 1
   cooldownPeriod: 300
   triggers:

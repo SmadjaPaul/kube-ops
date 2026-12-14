@@ -1,0 +1,22 @@
+# Le proxy media de la base avec les noms, buckets et secrets de la recette.
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: lasuite-media, namespace: lasuite}
+spec:
+  template:
+    spec:
+      # Repete la base : l'image tourne en uid 101.
+      securityContext: {runAsNonRoot: true}
+      containers:
+        - name: nginx
+          env:
+            - {name: DOCS_HOST, value: docs-e2e.smadja.dev}
+            - {name: DOCS_BUCKET, value: lasuite-e2e-docs-media}
+            - {name: DOCS_BACKEND, value: e2e-personal-docs-backend.e2e-lasuite.svc.cluster.local}
+            - {name: DRIVE_HOST, value: drive-e2e.smadja.dev}
+            - {name: DRIVE_BUCKET, value: lasuite-e2e-drive-media}
+            - {name: DRIVE_BACKEND, value: e2e-personal-drive-backend.e2e-lasuite.svc.cluster.local}
+            - name: DOCS_S3_ENDPOINT
+              valueFrom: {secretKeyRef: {name: e2e-lasuite-docs-runtime, key: AWS_S3_ENDPOINT_URL}}
+            - name: DRIVE_S3_ENDPOINT
+              valueFrom: {secretKeyRef: {name: e2e-lasuite-drive-runtime, key: AWS_S3_ENDPOINT_URL}}

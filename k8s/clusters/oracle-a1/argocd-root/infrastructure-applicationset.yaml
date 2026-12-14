@@ -1,6 +1,6 @@
 # Baseline d'OKE (PLT-405) : une Application `infra-<dossier>` par dossier liste ci-dessous.
-# Liste explicite (comme le homelab) : les anciens overlays de k8s/clusters/oracle-a1/ (hindsight,
-# media, cloudflared...) restent dormants et ne sont reconcilies par rien.
+# Liste explicite (comme le homelab) : un dossier de k8s/clusters/oracle-a1/ absent de la liste
+# (anciens overlays hindsight et media) reste dormant et n'est reconcilie par rien.
 apiVersion: argoproj.io/v1alpha1
 kind: ApplicationSet
 metadata:

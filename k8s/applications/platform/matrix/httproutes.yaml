@@ -29,6 +29,23 @@ spec:
         - {name: matrix-matrix-authentication-service, port: 8080}
     - matches:
         - path: {type: PathPrefix, value: /_matrix}
+        # PLT-366 : sous /_synapse, seules les pages de connexion sont publiques.
+        - path: {type: PathPrefix, value: /_synapse/client}
+      backendRefs:
+        - {name: matrix-synapse, port: 8008}
+---
+# PLT-366 : le reste de /_synapse (API d'administration comprise) n'est servi qu'en privé.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: matrix-synapse-private
+  namespace: matrix
+spec:
+  parentRefs:
+    - {name: internal, namespace: gateway}
+  hostnames: [matrix.smadja.dev]
+  rules:
+    - matches:
         - path: {type: PathPrefix, value: /_synapse}
       backendRefs:
         - {name: matrix-synapse, port: 8008}
@@ -70,6 +87,28 @@ spec:
         - path: {type: PathPrefix, value: /}
       backendRefs:
         - {name: matrix-matrix-authentication-service, port: 8080}
+---
+# PLT-366 : depuis Internet, l'API d'administration de MAS est renvoyée vers l'accueil (préfixe plus
+# long que `/`). La Gateway `internal` la sert toujours par la route matrix-mas.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: matrix-mas-admin-closed
+  namespace: matrix
+spec:
+  parentRefs:
+    - {name: external, namespace: gateway}
+  hostnames: [account.smadja.dev]
+  rules:
+    - matches:
+        - path: {type: PathPrefix, value: /api/admin}
+        - path: {type: PathPrefix, value: /api/spec.json}
+        - path: {type: PathPrefix, value: /api/doc}
+      filters:
+        - type: RequestRedirect
+          requestRedirect:
+            path: {type: ReplaceFullPath, replaceFullPath: /}
+            statusCode: 302
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute

@@ -59,10 +59,12 @@
 #   OPTIO_API_URL        base de l'API Optio ;
 #   OPTIO_WORKSPACE_ID   espace de travail (en-tête x-workspace-id, facultatif).
 #
-# Sortie : le rapport Markdown sur stdout. Une seule requête, en lecture :
+# Sortie : le rapport Markdown sur stdout. Une requête Optio, en lecture :
 # GET /api/tasks?limit=200. Avec --requests, une lecture de plus par tâche de
-# la période : GET /api/tasks/<id>/logs. Aucune écriture, aucune valeur de
-# jeton affichée.
+# la période : GET /api/tasks/<id>/logs. Avec --weekly, y compris sur --input,
+# deux lectures GitHub par PR ouverte aux checks rouges (PR puis check-runs),
+# avec TRIAGE_GITHUB_READ_TOKEN s'il est défini, sinon sans jeton (dépôts
+# publics). Aucune écriture, aucune valeur de jeton affichée.
 #
 # Codes de retour : 0 succès, 1 erreur de lecture ou de données, 2 usage ou
 # configuration.
@@ -75,6 +77,10 @@ readonly TASK_LIMIT=200
 # PLT-642 : le seuil de récurrence est celui d'optio-triage (RECURRING_MIN) :
 # une cause vue ce nombre de fois sur sept jours va dans un ticket unique.
 readonly RECURRING_MIN=3
+# PLT-642 : mêmes listes que dispatch.sh. Une PR dont seuls les checks
+# d'approbation sont rouges attend Paul : ce n'est pas une PR bloquée.
+readonly OWNER_GATE_CHECKS='["policy-check", "pr-scope-check"]'
+readonly ADVISORY_CHECKS='["stateful-plan"]'
 readonly SUMMARY_MAX=120
 readonly TITLE_MAX=60
 
@@ -205,7 +211,7 @@ write_headers() {
 http_get() {
   local url=$1 out=$2 err="$work_dir/http-error" code
   : >"$err"
-  if ! code="$(curl -sS -o "$out" -w '%{http_code}' \
+  if ! code="$(curl -sS -m 20 -o "$out" -w '%{http_code}' \
     -H "@$work_dir/optio-headers" \
     "$url" 2>"$err")"; then
     warn "the Optio API is unreachable: $(tr '\n' ' ' <"$err" | cut -c1-200)"
@@ -277,6 +283,61 @@ fetch_requests() {
   done <<<"$ids"
   [ "$unread" -eq 0 ] || warn "$unread journaux illisibles : requêtes inconnues"
   jq -s 'add // {}' "$work_dir/requests.ndjson"
+}
+
+github_get() {
+  local url=$1 out=$2 code
+  code="$(curl -sS -m 20 -o "$out" -w '%{http_code}' \
+    -H "@$work_dir/github-headers" "$url" 2>/dev/null)" || return 1
+  [[ "$code" =~ ^2[0-9][0-9]$ ]] && jq -e . "$out" >/dev/null 2>&1
+}
+
+# La table {"URL de PR": "owner-gate" | "real" | "unread"} des PR de la période
+# non mergées, sans conflit, aux checks rouges. Une lecture en échec donne
+# « unread » : le bilan sort quand même et le dit.
+fetch_owner_gates() {
+  local file=$1 urls url base sha verdict
+  urls="$(jq -r --arg ids "$(task_ids_in_period "$file")" '
+    (if type == "array" then . else .tasks end) as $tasks
+    | ($ids | split("\n")) as $kept
+    | [$tasks[] | select(.prState == "merged") | .prUrl] as $merged
+    | [$tasks[]
+       | select(((.id // "") | tostring) as $id | $kept | index($id) != null)
+       | select(.prChecksStatus == "failing" and .prState != "closed" and .conflicts != true)
+       | select((.errorMessage // "" | tostring | test("conflict"; "i")) | not)
+       | .prUrl | strings | select(. as $u | $merged | index($u) == null)]
+    | unique[]' "$file")" || return 1
+  write_headers "$work_dir/github-headers" "Accept: application/vnd.github+json"
+  if [ -n "${TRIAGE_GITHUB_READ_TOKEN:-}" ]; then
+    printf 'Authorization: Bearer %s\n' "$TRIAGE_GITHUB_READ_TOKEN" >>"$work_dir/github-headers"
+  fi
+  : >"$work_dir/gates.ndjson"
+  while IFS= read -r url; do
+    [[ "$url" =~ ^https://github\.com/[Ss]madja[Pp]aul/([A-Za-z0-9._-]+)/pull/([0-9]+)$ ]] || continue
+    base="https://api.github.com/repos/smadjapaul/${BASH_REMATCH[1]}"
+    verdict=unread
+    if github_get "$base/pulls/${BASH_REMATCH[2]}" "$work_dir/pr.json" &&
+      sha="$(jq -r '.head.sha // ""' "$work_dir/pr.json")" &&
+      [[ "$sha" =~ ^[0-9a-f]{7,40}$ ]] &&
+      github_get "$base/commits/$sha/check-runs?per_page=100" "$work_dir/checks.json"; then
+      # Le même verdict que owner_gate_verdict de dispatch.sh.
+      verdict="$(jq -r --argjson gates "$OWNER_GATE_CHECKS" --argjson advisory "$ADVISORY_CHECKS" '
+        def red: .conclusion as $c
+          | ["failure", "timed_out", "cancelled", "action_required", "startup_failure", "stale"] | index($c) != null;
+        if (.check_runs | type) != "array" or .total_count > (.check_runs | length) then "unread"
+        else .check_runs as $all
+          | [$all[] | . as $r | select(red)
+             | select((.conclusion == "cancelled" and any($all[]; .name == $r.name and .id > $r.id)) | not)
+             | select(.name as $n | $advisory | index($n) == null)
+             | .name] as $red
+          | if ($red | length) == 0 then "real"
+            elif all($red[]; . as $n | $gates | index($n) != null) then "owner-gate"
+            else "real" end
+        end' "$work_dir/checks.json" 2>/dev/null)" || verdict=unread
+    fi
+    jq -cn --arg url "$url" --arg verdict "${verdict:-unread}" '{($url): $verdict}' >>"$work_dir/gates.ndjson"
+  done <<<"$urls"
+  jq -s 'add // {}' "$work_dir/gates.ndjson"
 }
 
 # Une liste de tâches est un tableau, ou un objet qui porte un tableau
@@ -360,7 +421,7 @@ def attempt_of($title):
 # d'optio-triage (scripts/optio/triage.py) et y ajoutent des causes qu'il ne
 # suit pas : le bilan ne parle pas à la place du ticket des causes récurrentes.
 def causes:
-  [["quota", "usage limit|(^|[^0-9a-z])429([^0-9a-z]|$)|rate limit|too many requests|\\bquota\\b"],
+  [["quota", "usage limit|weekly limit|(^|[^0-9a-z])429([^0-9a-z]|$)|rate limit|too many requests|\\bquota\\b"],
    ["budget de requêtes", "error_max_turns|\\bbudget\\b|request limit|request budget|turn limit"],
    ["pod en panne", "Timed out waiting for pod|Pod needs recovery|Pod is recovering|\\bpod\\b|container|crash|\\boom\\b|out of memory|evict|imagepullback|terminated"],
    ["outil absent", "command not found|not installed|no such file|executable not found|unknown command"],
@@ -378,7 +439,7 @@ def cause_of($reason; $checks; $conflict):
 # dernier.
 def cause_rank($cause):
   ([causes[][0]] | index($cause)) as $i
-  | (if $i == null then 99 else $i end);
+  | (if $cause == "attente humaine" then 98 elif $i == null then 99 else $i end);
 
 # PLT-642 : un échec de la factory. Une revue, une correction ou une
 # vérification n'ouvre pas de PR (scripts/optio/triage.py:no_pr_expected) :
@@ -442,6 +503,7 @@ def norm_task:
       state: (if $state == "" then "inconnu" else $state end),
       ticket: (if $ticket == "" then "inconnu" else ($ticket | md_cell) end),
       pr: (if $pr == "" then "inconnu" else ($pr | md_cell) end),
+      prUrl: (($t.prUrl? // "") | norm_text),
       reason: (if $reason == "" then "inconnu" else ($reason | md_cell) end),
       summary: (if $summary == "" then "inconnu" else ($summary | trunc($summary_max) | md_cell) end),
       tokens: (tokens_of($in; $out)),
@@ -574,15 +636,25 @@ def task_list:
       end) + $ticket_lines) as $task_lines
 # PLT-642 : le bilan hebdomadaire. Un blocage est une tâche en échec, une
 # tâche qui attend, une PR dont les checks échouent ou une PR en conflit. Une
-# revue, une correction ou une vérification réussie n'en est pas un.
+# revue, une correction ou une vérification réussie n'en est pas un, ni une
+# tâche dont la PR est mergée (ses checks restent « failing » dans l'API).
+| ([$rows[] | select(.prState == "merged" and .prUrl != "") | .prUrl]) as $merged_prs
 | ([$ordered[]
    | select((.noPr | not)
+            and (.prState != "merged")
+            and (.prUrl as $u | $merged_prs | index($u) == null)
             and ((.state == "failed") or (.state == "needs_attention")
                  or (.checks == "failing") or (.checks == "conflicts") or .conflict))
-   | . + {cause: (cause_of(.reason; .checks; .conflict))}]) as $blocked
+   | . + {cause: (cause_of(.reason; .checks; .conflict))}
+   | if (.cause == "PR bloquée" and .checks == "failing" and .prState != "closed"
+         and (.conflict | not) and (.reason | test("conflict"; "i") | not))
+     then ($gates[.prUrl] // "unread") as $verdict
+       | if $verdict == "owner-gate" then .cause = "attente humaine"
+         else . + {gateUnread: ($verdict == "unread")} end
+     else . end]) as $blocked
 | ($blocked | group_by(.cause)
    | map({cause: .[0].cause, tasks: length, tickets: ([.[] | .ticket] | unique | sort),
-          recurring: (length >= $recurring_min)})
+          recurring: (length >= $recurring_min and .[0].cause != "attente humaine")})
    | sort_by(cause_rank(.cause))) as $causes
 # Les tickets, groupés : une PR mergée est la preuve qu'un ticket est clos,
 # une tâche réussie puis une tâche en échec (ou une reprise) dit qu'un ticket
@@ -617,8 +689,15 @@ def task_list:
        "- Tickets sans preuve de merge : " + ([$tickets[] | select(.merged == 0)] | length | tostring),
        "- Tickets revenus : " + ([$tickets[] | select(.returned)] | length | tostring),
        "- Causes récurrentes : " + ([$causes[] | select(.recurring)] | length | tostring)
-         + " (un seul ticket)",
-       "",
+         + " (un seul ticket)"]
+      + (([$blocked[] | select(.gateUnread)] | length) as $n
+         | if $n == 0 then []
+           else ["- Checks rouges non lus sur GitHub : " + ($n | tostring)
+                 + " (comptés « PR bloquée », attente humaine non exclue)"] end)
+      + (if ($raw | length) < $task_limit then []
+         else ["- Liste tronquée : la limite de " + ($task_limit | tostring)
+               + " tâches est atteinte ; la période peut être incomplète, les compteurs sont des minimums"] end)
+      + ["",
        "## Blocages par cause",
        ""]
       + (if ($causes | length) == 0
@@ -666,7 +745,7 @@ def task_list:
 JQ
 
 render_report() {
-  local file=$1 source=$2 requests_json=$3
+  local file=$1 source=$2 requests_json=$3 gates_json=$4
   if ! jq -r \
     --argjson hours "$hours" \
     --argjson title_max "$TITLE_MAX" \
@@ -675,6 +754,8 @@ render_report() {
     --argjson weekly "$weekly" \
     --argjson recurring_min "$RECURRING_MIN" \
     --argjson requests "$requests_json" \
+    --argjson gates "$gates_json" \
+    --argjson task_limit "$TASK_LIMIT" \
     --arg source "$source" \
     "$jq_program" "$file"; then
     warn "the report could not be rendered"
@@ -683,20 +764,82 @@ render_report() {
   return 0
 }
 
+# --- PLT-773 : observation des reprises natives ------------------------------
+
+# Compteurs tirés des événements de chaque tâche (GET /api/tasks/<id>/events),
+# sur la période et sur la période précédente de même durée (référence). Sans
+# jeton, la section le dit. Une lecture en échec est comptée, jamais ignorée.
+render_observation() {
+  local file=$1 id unread=0
+  printf '\n## Observation Optio natif (PLT-773)\n\n'
+  optio_token="${OPTIO_REPORT_TOKEN:-${OPTIO_API_TOKEN:-}}"
+  if [ -z "$optio_token" ]; then
+    echo "- Non lu : aucun jeton de l'API Optio."
+    return 0
+  fi
+  workspace_id="${OPTIO_WORKSPACE_ID:-}"
+  api_url="${api_url_override:-${OPTIO_API_URL:-$DEFAULT_API_URL}}"
+  write_headers "$work_dir/optio-headers" "Authorization: Bearer $optio_token"
+  [ -z "$workspace_id" ] || printf 'x-workspace-id: %s\n' "$workspace_id" >>"$work_dir/optio-headers"
+  : >"$work_dir/events.ndjson"
+  while IFS= read -r id; do
+    [ -n "$id" ] || continue
+    if ! { http_get "$api_url/api/tasks/$id/events" "$work_dir/event.json" 2>/dev/null &&
+      jq -c --arg id "$id" '{id: $id, events: (.events // [])}' "$work_dir/event.json" >>"$work_dir/events.ndjson"; }; then
+      unread=$((unread + 1))
+    fi
+  done <<<"$(hours=$((hours * 2)) task_ids_in_period "$file")"
+  jq -r --slurpfile ev "$work_dir/events.ndjson" --argjson hours "$hours" --argjson unread "$unread" '
+    def epoch: (. // "") | sub("\\.[0-9]+"; "") | sub("\\+00:00$"; "Z") | (try fromdateiso8601 catch null);
+    def median: sort | if length == 0 then null else .[(length - 1) / 2 | floor] end;
+    (now - $hours * 3600) as $since | (now - $hours * 7200) as $before
+    | ($ev | map({key: .id, value: .events}) | from_entries) as $by
+    | [(if type == "array" then . else .tasks end)[]
+       | {title: (.title // ""), repo: ((.repoUrl // "") | split("/") | last),
+          at: (.createdAt | epoch), events: ($by[.id | tostring] // [])}
+       # Tâche d implémentation d un ticket : ni revue, ni correction, ni vérification.
+       | . + {ticket: (if (.title | test("vérification")) then null
+                       else (.title | [match("^\\[([A-Z]+-[0-9]+)\\]").captures[0].string] | first) end)}
+       # Intervalles où la tâche occupe un agent.
+       | . + {active: (reduce (.events | sort_by(.createdAt))[] as $e ({open: null, done: []};
+           if ($e.toState | IN("queued", "provisioning", "running"))
+           then .open //= ($e.createdAt | epoch)
+           elif .open != null then .done += [[.open, ($e.createdAt | epoch)]] | .open = null
+           else . end)
+           | .done + (if .open != null then [[.open, now]] else [] end))}] as $tasks
+    | [$tasks[].events[] | select((.createdAt | epoch) >= $since) | .trigger] as $t
+    | def n($re): [$t[] | select(test($re))] | length;
+      def delay($from; $to): [$tasks[] | select(.ticket != null and .at != null and .at >= $from and .at < $to)
+          | .at as $at | [.events[] | select(.trigger | IN("pr_detected", "pr_detected_api", "existing_pr_detected")) | .createdAt | epoch] | min
+          | select(. != null) | (. - $at) / 60 | floor] | {m: median, k: length};
+      ([$tasks[] | select(.ticket != null) | .ticket as $k | .active[] | select(.[1] >= $since)
+        | {k: $k, s: .[0], e: .[1]}] | group_by(.k)
+        | map(sort_by(.s) | select([range(1; length) as $i | .[$i].s < ([.[:$i][].e] | max)] | any) | .[0].k)) as $dup
+    | delay($since; now + 1) as $now | delay($before; $since) as $ref
+    | "- Conflits : \(n("^merge_conflicts$|^auto_resume_conflicts$")), CI rouge : \(n("^ci_failing$|^auto_resume_ci")), changements demandés : \(n("^review_changes_requested$|^auto_resume_review$"))",
+      "- Reprises natives : \(n("^auto_resume_")), reprises par appel (dispatch ou humain) : \(n("^(user_resume|user_retry|force_restart)$"))",
+      "- Tâches de reprise créées par le dispatch : \([$tasks[] | select(.at != null and .at >= $since and (.title | test("^\\[(CORRIGE|REPRISE) ")))] | length)",
+      "- PR mergées : \(n("^pr_merged$")), PR fermées : \(n("^pr_closed$"))",
+      "- Tickets avec deux tâches actives en même temps : \($dup | length)\(if $dup == [] then "" else " (" + ($dup | join(", ")) + ")" end)",
+      "- Délai tâche vers PR, médiane : \($now.m // "inconnu") min sur \($now.k) ; référence : \($ref.m // "inconnu") min sur \($ref.k) ; seuil : 1,5 x la référence",
+      "- Événements illisibles : \($unread) tâche(s)"
+  ' "$file"
+}
+
 # --- entrée principale -------------------------------------------------------
 
 main() {
   parse_args "$@"
 
-  local source tasks_file requests_json='{}'
+  local source tasks_file requests_json='{}' gates_json='{}'
+  work_dir="$(mktemp -d)"
+  trap 'rm -rf "$work_dir"' EXIT
   if [ -n "$input_file" ]; then
     [ -r "$input_file" ] || die_usage "cannot read --input file: $input_file"
     tasks_file=$input_file
     source="fichier local $(printf '%s' "$input_file" | tr '\n' ' ')"
   else
     check_api_environment
-    work_dir="$(mktemp -d)"
-    trap 'rm -rf "$work_dir"' EXIT
     if ! fetch_tasks; then
       return 1
     fi
@@ -714,7 +857,14 @@ main() {
     requests_json="$(fetch_requests "$(task_ids_in_period "$tasks_file")")" || return 1
   fi
 
-  render_report "$tasks_file" "$source" "$requests_json"
+  if [ "$weekly" = true ]; then
+    gates_json="$(fetch_owner_gates "$tasks_file")" || return 1
+  fi
+
+  render_report "$tasks_file" "$source" "$requests_json" "$gates_json" || return 1
+  # La section d observation ne doit jamais faire perdre le bilan.
+  [ "$weekly" = false ] || render_observation "$tasks_file" ||
+    echo "- Non lu : le calcul de l'observation a échoué."
 }
 
 main "$@"

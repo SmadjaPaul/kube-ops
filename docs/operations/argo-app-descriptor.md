@@ -184,3 +184,35 @@ Preuve d'equivalence faite a la migration : rendu de l'ancien domaine (180 objet
 - `k8s/applications/media/kustomization.yaml` n'est plus suivi par Argo : agregat des six apps pour le controle d'equivalence. `apps-media` disparait sans cascade (`preserveResourcesOnDeletion`).
 - L'ApplicationSet `applications` a ete supprime (PLT-394) : `preserveResourcesOnDeletion: true` et aucune Application generee, donc aucune cascade (UID des Deployments, StatefulSets, PVC et Clusters CNPG inchanges, relevee avant/apres). Le controle de partie « domaine partiel » du script `check-argo-app-descriptors.sh` a disparu avec lui.
 - Le PVC orphelin `prowlarr-config` (Prowlarr retire) garde `Prune=false,Delete=false` et reste en place, sans propriétaire dans le rendu.
+
+## Bloc `placement:` (PLT-760)
+
+Propre a OKE : obligatoire dans `argocd-app.oracle-a1.yaml`, refuse dans `argocd-app.yaml` (homelab). Le socle OKE, sans
+descripteur, est compte dans `capacity.yaml`. Aucun effet sur le deploiement : `scripts/check-argo-app-descriptors.sh` le lit seul.
+
+```yaml
+placement:
+  class: public               # public | risk-isolated | always-on | ephemeral | data-heavy | local-only (refusee sur OKE)
+  state: none                 # none | disposable | replicated-offsite | persistent
+  exposure: public            # none | lan | public
+  survivesHomelabOff: true
+  arch: arm64                 # amd64 | arm64 | multi
+  requests: {cpu: 20m, memory: 32Mi, pods: 1}
+  dependsOn: []
+  # restoreProof: docs/...    # obligatoire avec replicated-offsite sur OKE
+```
+
+`requests` doit etre egal aux requests du rendu (somme des pods, CronJob compris) ; chaque conteneur doit en declarer.
+
+Capacite des apps OKE : `allocatable - socle - reserve`, calculee depuis `k8s/clusters/oracle-a1/capacity.yaml`.
+`scripts/oke-capacity.sh` verifie le socle contre le rendu et affiche la table. Aucun plafond saisi a la main.
+
+- Perte du noeud : aucune reserve possible. Il n'y a qu'un noeud et le quota Always Free interdit d'en ajouter un ;
+  il faudrait garder 100 % de l'allocatable. La perte arrete tout jusqu'au remplacement : rien de durable sans
+  restauration prouvee hors Oracle.
+- Mise a jour du noeud : remplacement sans surge (meme quota), donc coupure ; pas de reserve utile.
+- Mise a jour des charges : un pod de plus (RollingUpdate), au moins le plus gros Deployment.
+- Depassement mesure : memoire utilisee au-dessus des requests du socle.
+- `socle.okeManaged.cpu` n'est pas mesure : relever les requests des pods kube-system et corriger la valeur.
+
+`replicated-offsite` ne leve pas encore le refus des objets durables du rendu (`disposableData` reste la seule exception).

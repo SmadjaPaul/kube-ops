@@ -75,6 +75,11 @@ spec:
     # Enceintes Sonos / Chromecast / Android TV (VLAN Media) : memes ports que la regle
     # UniFi HA -> Media. Controle Cast (8008, 8009, 8443) : PRD-125, preuve par
     # scripts/ma-speaker-flow-proof.sh (Hubble, flux FORWARDED).
+    # PRD-101 : constat du SYN vers 10.0.35.241:8443 sans reponse (Android TV du salon,
+    # PLT-413) : 8443 est deja admis ci-dessous, un SYN sans reponse n'est donc pas un
+    # refus Cilium. Cause NOT_PROVEN (service absent sur l'appareil, pare-feu UniFi,
+    # appairage Cast) ; ports de controle Cast inchanges, aucun elargissement ici.
+    # Mesure en attente, voir docs/runbooks/music-assistant-polyfin.md.
     - toCIDR:
         - 10.0.35.0/24
       toPorts:

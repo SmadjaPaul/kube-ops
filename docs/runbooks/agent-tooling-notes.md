@@ -10,7 +10,14 @@
 
 ## Tests qui importent PyYAML (poste sans module yaml)
 
-`tests/harness/dns-exact-resolver-contract-test.sh` et `dns-exact-resolver-routes-test.sh` importent PyYAML. Si le `python3` en tête du PATH ne l'a pas (cas du python mise 3.12.1 du Mac), le contrat de résolveur DNS échoue avec `ModuleNotFoundError: No module named 'yaml'` (le premier affiche maintenant `BLOCKED missing_python_module=yaml`, code 2) : ce n'est pas un défaut du dépôt. Mettre devant dans le PATH un python qui a PyYAML (`pip install pyyaml==6.0.2` dans un venv, ou le python asdf du Mac) puis relancer ; le test passe alors sans modification. Le CI installe PyYAML lui-même.
+Plusieurs tests de `just check` importent PyYAML, que le python de mise n'a pas. `just check` s'arrête alors tout de suite avec `CHECK=BLOCKED missing_python_module=yaml` (code 2). La CI installe PyYAML elle-même. Sur le poste, créer le venv une fois, puis l'activer (après mise) avant `just check` :
+
+```bash
+python3 -m venv ~/.cache/kube-ops-venv && ~/.cache/kube-ops-venv/bin/pip install PyYAML==6.0.3
+source ~/.cache/kube-ops-venv/bin/activate
+```
+
+Sur macOS, garder `/sbin` dans le PATH (`sha256sum`).
 
 ## Dérive de main et merge
 

@@ -2,9 +2,24 @@
 
 Chaque alerte d'une règle locale porte un `runbook_url` : ici, sur son ancre, quand le runbook est dans ce document ; dans un autre document d'exploitation quand il est ailleurs (NVMe, UPS, Django, homelab-infra). Format par alerte : **Signal** (ce que l'alerte mesure), **Première vérification** (commande en lecture seule via `scripts/kubectl-ro.sh`), **Action** (ce qui corrige la cause). Une alerte sans action possible doit être retirée ou passée en `info`.
 
-Routage : `critical` va sur ntfy (téléphone). `warning` et `info` vont sur le receiver `null` : elles sont visibles dans Prometheus et Alertmanager, pas notifiées. `InfoInhibitor` ne notifie jamais : sa règle du chart est désactivée (PLT-664), elle n'a aucune action ; l'inhibition réelle est celle d'Alertmanager (`inhibit_rules`), inchangée.
+Routage : `critical` va sur ntfy (téléphone). `warning` et `info` vont sur le receiver `null` : elles sont visibles dans Prometheus et Alertmanager, pas notifiées, sauf les `warning` `Optio.*` et `LonghornBackupOrphans`, envoyées sur ntfy. `InfoInhibitor` ne notifie jamais : sa règle du chart est désactivée (PLT-664), elle n'a aucune action ; l'inhibition réelle est celle d'Alertmanager (`inhibit_rules`), inchangée.
 
 PLT-664 (top 5 du bruit d'alertes, 30/11/2026) : `ArgoCDOrphanedResourcesPresent` et `InfoInhibitor` sont retirées (état permanent sans action possible). `KubeJobFailed`, `KubeJobNotCompleted` et `KubePdbNotEnoughHealthyPods` sont portées par `k8s/infrastructure/monitoring/prometheus-stack/batch-pdb-rules.yaml` : même métrique, fenêtre utile au lieu d'un état permanent.
+
+### LonghornBackupOrphans
+- **Signal** : R2 garde des sauvegardes de volumes Longhorn supprimés depuis 24 h ; la rétention Longhorn ne les purge plus. Rappel ntfy toutes les 120 h.
+- **Première vérification** : lister les volumes sauvegardés qui n'existent plus. Un `BackupVolume` se nomme `<volume>-<hash>` : comparer `.spec.volumeName`, jamais son nom, à `volumes.longhorn.io`.
+
+  ```bash
+  d=$(mktemp -d) &&
+  bash scripts/kubectl-ro.sh get backupvolumes.longhorn.io -n longhorn-system -o jsonpath='{range .items[*]}{.spec.volumeName}{"\n"}{end}' >"$d/sauvegardes" &&
+  bash scripts/kubectl-ro.sh get volumes.longhorn.io -n longhorn-system -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' >"$d/volumes" &&
+  test -s "$d/volumes" &&
+  comm -23 <(sort -u "$d/sauvegardes") <(sort -u "$d/volumes")
+  ```
+
+  Une ligne vide ou une commande en échec ne prouve aucun orphelin.
+- **Action** : aucune suppression sans mandat du propriétaire (Paul) : elle est irréversible. Avec son mandat, passer par les objets `BackupVolume` de Longhorn (le nom de chacun se lit avec `-o custom-columns=NAME:.metadata.name,VOLUME:.spec.volumeName`), jamais par les objets R2.
 
 ### ArgoCDApplicationDegraded
 - **Signal** : une Application Argo CD est `Degraded` depuis 5 min.
@@ -94,6 +109,7 @@ PLT-664 (top 5 du bruit d'alertes, 30/11/2026) : `ArgoCDOrphanedResourcesPresent
 ### VeleroScheduleNoSuccess
 - **Signal** : un Schedule Velero a été tenté mais n'a jamais réussi depuis 6 h.
 - **Première vérification** : `get backups -n velero` filtré sur le schedule, et les logs du pod Velero.
+- **Notification** : aucune depuis PLT-759 (routage `null` dans Alertmanager). Le téléphone reçoit la règle Grafana Cloud `backup_failed_or_stale` (branches `velero-stale`, `velero-never-succeeded`, `velero-failed`), qui couvre aussi un ordonnanceur muet. Délais : réussite de plus de 48 h, puis 60 min ; Schedule sans aucun succès, 60 min après un essai raté (ou 48 h après sa création s'il n'est jamais tenté) ; arrêt du homelab : 30 min de garde au retour. La règle reste pour le diagnostic.
 - **Action** : corriger la cause de l'échec (stockage R2, identifiants, PVC). Vérifier que le Schedule existe toujours dans Git.
 
 ### ArcRunnerListenerDown
@@ -177,7 +193,7 @@ PLT-664 (top 5 du bruit d'alertes, 30/11/2026) : `ArgoCDOrphanedResourcesPresent
 - **Action** : remettre le pod Running, puis lancer un backup depuis le Schedule ou attendre le passage suivant. Vérifier un `PodVolumeBackup` `Completed` par volume attendu. L'alerte s'éteint 25 h après le dernier volume sauté, ou au redémarrage d'Alloy : son extinction ne prouve pas un backup complet. Détail et limites : [velero-node-boot-catch-up.md](../runbooks/velero-node-boot-catch-up.md).
 
 ### VeleroBackupWithoutPodVolumes
-- **Signal** : un backup réussi d'un Schedule qui attend des volumes (tous les Schedule de `velero` sauf `velero-daily-databases`, qui ne sauvegarde que des ressources Kubernetes) est `Completed` sans aucun `PodVolumeBackup` terminé. Les volumes attendus ne sont pas sauvegardés : le pod était absent au moment du backup, ou son volume n'a pas été demandé.
+- **Signal** : un backup réussi d'un Schedule qui attend des volumes (tous les Schedule de `velero` sauf `velero-daily-databases` et `velero-daily-invoice-ninja` (retiré, PLT-737), qui ne sauvegardent que des ressources Kubernetes) est `Completed` sans aucun `PodVolumeBackup` terminé. Les volumes attendus ne sont pas sauvegardés : le pod était absent au moment du backup, ou son volume n'a pas été demandé.
 - **Première vérification** : `get backups -n velero` (dernier backup `Completed` du Schedule), puis `get podvolumebackups -n velero -l velero.io/backup-name=<backup>` (aucun objet) et `get pods -n <ns>` (pod absent, ou `Pending`/`Unknown`).
 - **Action** : remettre le pod Running, puis relancer un backup du Schedule (`velero backup create --from-schedule <schedule>`) et vérifier qu'un `PodVolumeBackup` `Completed` est créé par volume attendu. Un backup `Completed` sans `PodVolumeBackup` n'est pas une sauvegarde des volumes.
 - **Limites** :
@@ -193,16 +209,18 @@ PLT-664 (top 5 du bruit d'alertes, 30/11/2026) : `ArgoCDOrphanedResourcesPresent
 ### VeleroBackupNotRunRecently
 - **Signal** : un Schedule connu de Velero n'a aucune sauvegarde réussie depuis 48 h (y compris échecs de validation répétés ou ordonnanceur bloqué).
 - **Première vérification** : `get schedules -n velero` (`PAUSED`, `LAST BACKUP`), les dernières sauvegardes, puis `get backupstoragelocations -n velero`.
+- **Notification** : aucune depuis PLT-759 (routage `null` dans Alertmanager). Le téléphone reçoit la règle Grafana Cloud `backup_failed_or_stale` (branches `velero-stale`, `velero-never-succeeded`, `velero-failed`), qui couvre aussi un ordonnanceur muet. Délais : réussite de plus de 48 h, puis 60 min ; Schedule sans aucun succès, 60 min après un essai raté (ou 48 h après sa création s'il n'est jamais tenté) ; arrêt du homelab : 30 min de garde au retour. La règle reste pour le diagnostic.
 - **Action** : rétablir le planning. Vérifier la restauration selon `docs/operations/velero-auth-databases-restore-drill.md`.
 - **Limites** :
   - Un Schedule retiré sort de l'alerte tout de suite. Une suppression accidentelle est donc muette : comparer `get schedules -n velero` avec Git.
   - Un Schedule en pause reste en alerte après 48 h, et ne devient muet qu'au redémarrage de Velero. Un Schedule supprimé alors qu'il est en pause reste aussi en alerte jusqu'à ce redémarrage.
-  - Velero absent (pod arrêté, 0 réplica) : les séries disparaissent et ces règles restent muettes. Elles ne couvrent pas ce cas. Signaux connus : sondes warning `Télémétrie absente : Velero` et `cible Velero` (Grafana Cloud, digest) ; `system_pod_crashloop` (critique) seulement si le pod boucle.
+  - Velero absent (pod arrêté, 0 réplica) : les séries disparaissent et ces règles restent muettes. Elles ne couvrent pas ce cas. Signaux connus (Grafana Cloud) : sonde `Télémétrie absente : Velero` (`critical`, téléphone) ; sonde `Télémétrie absente : cible Velero` (`warning`, digest) ; `system_pod_crashloop` (`critical`) seulement si le pod boucle. Les sondes homelab `Télémétrie absente : CNPG` et `Télémétrie absente : restic` sont aussi `critical`. Définition : `telemetry_probes` dans [alert-rules.tf](https://github.com/SmadjaPaul/homelab-infra/blob/main/terraform/grafana-cloud/alert-rules.tf) (homelab-infra).
   - Sans aucun Backup `Completed` conservé après un redémarrage de Velero, la série manque : voir `VeleroScheduleNeverSucceeded`.
 
 ### VeleroScheduleNeverSucceeded
 - **Signal** : un Schedule connu de Velero a été tenté (essai ou échec de validation) dans les 72 h et n'a aucune sauvegarde réussie, depuis au moins 30 min.
 - **Première vérification** : `describe schedule <nom> -n velero`, puis `get backups -n velero` pour ce Schedule.
+- **Notification** : aucune depuis PLT-759 (routage `null` dans Alertmanager). Le téléphone reçoit la règle Grafana Cloud `backup_failed_or_stale` (branches `velero-stale`, `velero-never-succeeded`, `velero-failed`), qui couvre aussi un ordonnanceur muet. Délais : réussite de plus de 48 h, puis 60 min ; Schedule sans aucun succès, 60 min après un essai raté (ou 48 h après sa création s'il n'est jamais tenté) ; arrêt du homelab : 30 min de garde au retour. La règle reste pour le diagnostic.
 - **Action** : corriger la configuration du Schedule. Si le Schedule est obsolète, le retirer de Git.
 - **Limites** : sans nouvel essai depuis 72 h, l'alerte s'éteint sans sauvegarde réussie. Velero absent : règle muette (voir `VeleroBackupNotRunRecently`).
 
@@ -222,8 +240,11 @@ PLT-664 (top 5 du bruit d'alertes, 30/11/2026) : `ArgoCDOrphanedResourcesPresent
 - **Action** : vérifier le réseau primaire↔standby et la position WAL. Ne pas redémarrer le primaire sans avoir vérifié la reprise du standby.
 
 ### LastFailedArchiveTime
-- **Signal** : l'archivage WAL a échoué plus récemment qu'il n'a réussi (écart supérieur à 1 s) : les WAL s'accumulent sur le primaire.
-- **Première vérification** : `get pods -n <ns> -l cnpg.io/cluster=<cluster>` puis les logs de l'instance manager (section `WAL archiving`).
+- **Signal** : l'archivage WAL a échoué plus récemment qu'il n'a réussi (écart supérieur à 1 s) : les WAL s'accumulent sur le primaire. Cette alerte locale est `warning` (non notifiée). Le même état arrive sur le téléphone par la branche `cnpg-wal-failing` de la règle Grafana Cloud `backup_failed_or_stale` : voir [alert-rules.tf](https://github.com/SmadjaPaul/homelab-infra/blob/main/terraform/grafana-cloud/alert-rules.tf) (homelab-infra).
+- **Première vérification** (lecture seule, homelab, depuis un clone de homelab-infra ; `<cluster>` = nom du pod sans son suffixe `-N`) :
+  1. `just kubectl describe clusters.postgresql.cnpg.io <cluster> -n <ns>` : condition `ContinuousArchiving` (raison, message) et primaire courant.
+  2. `just kubectl get --raw '/api/v1/namespaces/monitoring/services/kube-prometheus-stack-prometheus:9090/proxy/api/v1/query?query=cnpg_pg_stat_archiver_last_failed_time-cnpg_pg_stat_archiver_last_archived_time'` : un écart supérieur à 1 désigne le pod en échec.
+  3. `just kubectl logs -n <ns> <pod-primaire> --all-containers --since=2h` : erreurs d'archivage WAL.
 - **Action** : rétablir l'accès à l'ObjectStore R2 et vérifier l'espace du PVC du primaire : sans archivage, le primaire sature.
 
 ### ReplicaFailingReplication
@@ -270,3 +291,13 @@ PLT-664 (top 5 du bruit d'alertes, 30/11/2026) : `ArgoCDOrphanedResourcesPresent
 - **Signal** : la maintenance Optio (`optio-secret-sync`) n'a pas réussi depuis plus d'une heure : ni la clef de la passerelle ni le nettoyage des volumes ne sont rafraîchis.
 - **Première vérification** : `get cronjob optio-secret-sync -n optio -o yaml` (`lastScheduleTime`, `suspend`), `get jobs -n optio`, puis `logs job/<job> -n optio`.
 - **Action** : relancer le CronJob et corriger la cause : c'est la cause amont des deux alertes ci-dessus. Détail : [optio-alerts.md](optio-alerts.md).
+
+### OptioTriageUnhealthy
+- **Signal** : le dernier passage fini du triage horaire est `failed`, ou aucun passage n'a réussi depuis 150 minutes (travail désactivé compris). Propriétaire : Paul.
+- **Première vérification** : `logs job/<job optio-triage-watch> -n optio` (`TRIAGE_WATCH=FAIL reason=…` ou `BLOCKED`), puis le travail « Triage des tickets (triage.py) » dans Optio et le journal de son dernier passage. Après un arrêt du homelab, l'alerte se résout au premier passage réussi (:05).
+- **Action** : corriger la cause (revert du commit de `scripts/optio/triage.py` si besoin). Arrêt voulu du triage : poser un silence. Détail : [optio-triage.md](optio-triage.md).
+
+### OptioTriageWatchAbsent
+- **Signal** : la veille du triage (`optio-triage-watch`) n'a aucun succès visible depuis 30 minutes : le triage n'est pas surveillé. Propriétaire : Paul.
+- **Première vérification** : `get cronjob,jobs -n optio`, puis `logs job/<job optio-triage-watch> -n optio`.
+- **Action** : corriger la cause (base, politique réseau, image) dans `k8s/applications/platform/optio/triage-watch.yaml`.

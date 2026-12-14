@@ -1,0 +1,20 @@
+# Overlay RHDH — vues operationnelles (PLT-725). INERT : Topology desactive, aucun cluster ni
+# instance Argo CD declare, aucune URL, aucune credencial. Association des entites (hors de
+# cette PR) : backstage.io/kubernetes-id|-namespace|-label-selector ; argocd/app-name,
+# argocd/project-name, argocd/app-namespace, argocd/app-selector, argocd/instance-name.
+dynamicPlugins:
+  plugins:
+    - package: 'oci://quay.io/rhdh/backstage-community-plugin-topology@sha256:e40ff8f8463a0440edd7ad044f5e5308ca2fc43722e22da5f9a5eecfde20b378'
+      enabled: false
+appConfig:
+  kubernetes:
+    # multiTenant : lecture seule du namespace du pod, avec le compte de service du pod.
+    serviceLocatorMethod:
+      type: multiTenant
+    clusterLocatorMethods:
+      - type: config
+        clusters: []
+  argocd:
+    appLocatorMethods:
+      - type: config
+        instances: []

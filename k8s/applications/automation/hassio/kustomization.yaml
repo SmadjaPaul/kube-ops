@@ -29,6 +29,7 @@ resources:
   - policy-exception.yaml
   - external-secret.yaml
   - ha-mcp-token-rotate.yaml
+  - eso-k8s-reader-rbac.yaml
   - ha-agent-music-smoke.yaml
   - ha-agent-mcp-smoke.yaml
 

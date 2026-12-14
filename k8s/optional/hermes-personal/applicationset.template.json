@@ -34,96 +34,51 @@
       "spec": {
         "project": "hermes-tenants",
         "source": {
-          "repoURL": "https://github.com/ultraworkers/hermes-agent-helm-chart.git",
-          "targetRevision": "e3b685d4d0288668a37216435742cd0a659ebc6c",
-          "path": ".",
+          "repoURL": "https://jyje.github.io/hermes-agent-helm",
+          "targetRevision": "1.31.0",
           "helm": {
             "releaseName": "hermes",
             "valuesObject": {
               "fullnameOverride": "hermes",
-              "tenant": {
-                "id": "{{ .id }}"
-              },
               "image": {
                 "repository": "nousresearch/hermes-agent",
-                "tag": "v0.23.0@sha256:adb7890916de63245523492be8f68f9d2095fecbec4e2a6dab7960381f0fc002",
+                "tag": "v0.23.6@sha256:0baca7f8fc79c3cac0b06d3537e8d2e98b5ee1283f2d7d73a763d42cabfa579b",
                 "pullPolicy": "IfNotPresent"
               },
-              "replicaCount": 1,
-              "strategy": {
-                "type": "Recreate"
+              "controller": {
+                "type": "deployment"
               },
+              "replicaCount": 1,
+              "command": [
+                "/bin/sh",
+                "-c"
+              ],
+              "args": [
+                "set -eu\n/opt/hermes/docker/entrypoint-dispatch.sh gateway run &\nchild=$!\ntrap 'kill -TERM \"$child\" 2>/dev/null || true' TERM INT\nwait \"$child\""
+              ],
               "bootstrap": {
-                "enabled": true,
+                "enabled": false,
                 "overwrite": false
               },
-              "config": {
-                "values": {
-                  "model": {
-                    "default": "factory/fast",
-                    "provider": "custom",
-                    "base_url": "http://agentgateway.agentgateway.svc.cluster.local:4000/v1"
-                  },
-                  "agent": {
-                    "max_turns": 45,
-                    "disabled_toolsets": [
-                      "terminal",
-                      "code_execution",
-                      "browser"
-                    ]
-                  },
-                  "terminal": {
-                    "backend": "local",
-                    "home_mode": "profile"
-                  },
-                  "security": {
-                    "redact_secrets": true,
-                    "tirith_enabled": true,
-                    "tirith_fail_open": false
-                  },
-                  "dashboard": {
-                    "oauth": {
-                      "provider": "self-hosted",
-                      "self_hosted": {
-                        "issuer": "https://auth.smadja.dev/application/o/hermes-{{ .id }}/",
-                        "client_id": "hermes-{{ .id }}",
-                        "scopes": "openid profile email"
-                      }
-                    },
-                    "public_url": "https://hermes-{{ .id }}.smadja.dev"
-                  }
-                }
-              },
-              "externalSecret": {
-                "enabled": true,
-                "refreshInterval": "1h",
-                "secretStoreRef": {
-                  "kind": "ClusterSecretStore",
-                  "name": "doppler-cluster"
-                },
-                "target": {
-                  "name": "hermes-runtime",
-                  "creationPolicy": "Owner",
-                  "deletionPolicy": "Retain",
-                  "template": {
-                    "type": "Opaque"
-                  }
-                },
-                "data": [
-                  {
-                    "secretKey": "OPENAI_API_KEY",
-                    "remoteRef": {
-                      "key": "{{ .secret_key }}"
-                    }
-                  }
-                ]
-              },
-              "secrets": {
-                "existingSecret": ""
-              },
-              "apiServer": {
+              "config": {},
+              "dashboard": {
                 "enabled": false
               },
+              "externalSecret": {
+                "enabled": false
+              },
+              "extraEnvFrom": [
+                {
+                  "secretRef": {
+                    "name": "hermes-runtime"
+                  }
+                },
+                {
+                  "secretRef": {
+                    "name": "hermes-notifications"
+                  }
+                }
+              ],
               "service": {
                 "enabled": true,
                 "type": "ClusterIP",
@@ -132,33 +87,46 @@
                     "name": "webapp",
                     "port": 9119,
                     "targetPort": 9119,
-                    "containerPort": 9119,
                     "protocol": "TCP"
                   }
                 ]
               },
-              "ingress": {
-                "enabled": false
+              "probes": {
+                "readiness": {
+                  "httpGet": {
+                    "path": "/api/status",
+                    "port": "webapp",
+                    "scheme": "HTTP"
+                  },
+                  "periodSeconds": 10,
+                  "timeoutSeconds": 3,
+                  "failureThreshold": 3
+                }
               },
               "networkPolicy": {
                 "enabled": false
               },
-              "tenantIsolation": {
+              "apiServer": {
                 "enabled": false
               },
               "persistence": {
                 "enabled": true,
                 "size": "5Gi",
                 "storageClass": "longhorn-bulk",
-                "accessMode": "ReadWriteOnce",
-                "mountPath": "/opt/data"
+                "accessModes": [
+                  "ReadWriteOnce"
+                ],
+                "mountPath": "/opt/data/hermes-home",
+                "existingClaim": "hermes-data",
+                "subPath": "hermes-home"
+              },
+              "podAnnotations": {
+                "backup.velero.io/backup-volumes": "data",
+                "secret.reloader.stakater.com/reload": "hermes-notifications"
               },
               "serviceAccount": {
                 "create": true,
                 "automountServiceAccountToken": false
-              },
-              "rbac": {
-                "create": false
               },
               "resources": {
                 "requests": {
@@ -171,9 +139,9 @@
                 }
               },
               "podSecurityContext": {
-                "runAsUser": 1000,
-                "runAsGroup": 1000,
-                "fsGroup": 1000,
+                "runAsUser": 10000,
+                "runAsGroup": 10000,
+                "fsGroup": 10000,
                 "fsGroupChangePolicy": "OnRootMismatch",
                 "runAsNonRoot": true,
                 "seccompProfile": {
@@ -181,6 +149,8 @@
                 }
               },
               "securityContext": {
+                "runAsUser": 10000,
+                "runAsGroup": 10000,
                 "allowPrivilegeEscalation": false,
                 "readOnlyRootFilesystem": true,
                 "capabilities": {
@@ -192,7 +162,222 @@
                   "type": "RuntimeDefault"
                 }
               },
-              "extraObjects": [
+              "extraEnv": [
+                {
+                  "name": "HOME",
+                  "value": "/opt/data/hermes-home/home"
+                },
+                {
+                  "name": "HERMES_MANAGED_DIR",
+                  "value": "/etc/hermes"
+                },
+                {
+                  "name": "SEARXNG_URL",
+                  "value": "http://keda-add-ons-http-interceptor-proxy.keda.svc.cluster.local:8080"
+                },
+                {
+                  "name": "NTFY_SERVER_URL",
+                  "value": "https://ntfy.smadja.dev"
+                },
+                {
+                  "name": "NTFY_PUBLISH_TOPIC",
+                  "value": "hermes-t-6e91c2a8"
+                },
+                {
+                  "name": "NTFY_HOME_CHANNEL",
+                  "value": "hermes-t-6e91c2a8"
+                }
+              ],
+              "extraVolumes": [
+                {
+                  "name": "hermes-managed-config",
+                  "configMap": {
+                    "name": "hermes-managed-config",
+                    "defaultMode": 292
+                  }
+                },
+                {
+                  "name": "hermes-home-migration",
+                  "configMap": {
+                    "name": "hermes-home-migration"
+                  }
+                }
+              ],
+              "extraVolumeMounts": [
+                {
+                  "name": "hermes-managed-config",
+                  "mountPath": "/etc/hermes",
+                  "readOnly": true
+                }
+              ],
+              "extraInitContainers": [
+                {
+                  "name": "migrate-hermes-home",
+                  "image": "nousresearch/hermes-agent:v0.23.6@sha256:0baca7f8fc79c3cac0b06d3537e8d2e98b5ee1283f2d7d73a763d42cabfa579b",
+                  "imagePullPolicy": "IfNotPresent",
+                  "command": [
+                    "/opt/hermes/.venv/bin/python",
+                    "/hermes-migration/migrate_home.py"
+                  ],
+                  "env": [
+                    {
+                      "name": "HERMES_DATA_DIR",
+                      "value": "/pvc"
+                    }
+                  ],
+                  "resources": {
+                    "requests": {
+                      "cpu": "50m",
+                      "memory": "128Mi"
+                    },
+                    "limits": {
+                      "cpu": "250m",
+                      "memory": "512Mi"
+                    }
+                  },
+                  "securityContext": {
+                    "runAsUser": 10000,
+                    "runAsGroup": 10000,
+                    "allowPrivilegeEscalation": false,
+                    "readOnlyRootFilesystem": true,
+                    "capabilities": {
+                      "drop": [
+                        "ALL"
+                      ]
+                    },
+                    "seccompProfile": {
+                      "type": "RuntimeDefault"
+                    }
+                  },
+                  "volumeMounts": [
+                    {
+                      "name": "data",
+                      "mountPath": "/pvc"
+                    },
+                    {
+                      "name": "hermes-home-migration",
+                      "mountPath": "/hermes-migration",
+                      "readOnly": true
+                    }
+                  ]
+                }
+              ],
+              "extraResources": [
+                {
+                  "apiVersion": "external-secrets.io/v1",
+                  "kind": "ExternalSecret",
+                  "metadata": {
+                    "name": "hermes",
+                    "labels": {
+                      "app.kubernetes.io/part-of": "personal-platform"
+                    }
+                  },
+                  "spec": {
+                    "refreshInterval": "1h",
+                    "secretStoreRef": {
+                      "kind": "ClusterSecretStore",
+                      "name": "k8s-agentgateway"
+                    },
+                    "target": {
+                      "name": "hermes-runtime",
+                      "creationPolicy": "Owner",
+                      "deletionPolicy": "Retain",
+                      "template": {
+                        "type": "Opaque"
+                      }
+                    },
+                    "data": [
+                      {
+                        "secretKey": "OPENAI_API_KEY",
+                        "remoteRef": {
+                          "key": "{{ .agentgatewaySecretName }}",
+                          "property": "{{ .agentgatewaySecretProperty }}"
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "apiVersion": "external-secrets.io/v1",
+                  "kind": "ExternalSecret",
+                  "metadata": {
+                    "name": "hermes-notifications"
+                  },
+                  "spec": {
+                    "refreshInterval": "1h",
+                    "secretStoreRef": {
+                      "name": "doppler-cluster",
+                      "kind": "ClusterSecretStore"
+                    },
+                    "target": {
+                      "name": "hermes-notifications",
+                      "creationPolicy": "Owner",
+                      "template": {
+                        "engineVersion": "v2",
+                        "data": {
+                          "NTFY_TOKEN": "hermes-t-6e91c2a8-publisher:{{ `{{ \"{{ .publisher_password }}\" }}` }}"
+                        }
+                      }
+                    },
+                    "data": [
+                      {
+                        "secretKey": "publisher_password",
+                        "remoteRef": {
+                          "key": "APP_HERMES_PERSONAL_T_6E91C2A8_NTFY_PASSWORD"
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "apiVersion": "v1",
+                  "kind": "ConfigMap",
+                  "metadata": {
+                    "name": "hermes-home-migration",
+                    "labels": {
+                      "app.kubernetes.io/part-of": "personal-platform"
+                    }
+                  },
+                  "data": {
+                    "migrate_home.py": "rendered by manage_tenants.py from migrate_home.py"
+                  }
+                },
+                {
+                  "apiVersion": "v1",
+                  "kind": "ConfigMap",
+                  "metadata": {
+                    "name": "hermes-managed-config",
+                    "labels": {
+                      "app.kubernetes.io/part-of": "personal-platform"
+                    }
+                  },
+                  "data": {
+                    "config.yaml": "model:\n  default: personal/default\n  context_length: 1000000\n  provider: custom\n  base_url: http://agentgateway.agentgateway.svc.cluster.local:4000/v1\n  key_env: OPENAI_API_KEY\n  api_mode: chat_completions\nfallback_providers: []\nagent:\n  max_turns: 45\n  disabled_toolsets:\n  - terminal\n  - code_execution\n  - browser\nterminal:\n  backend: local\n  home_mode: profile\nsecurity:\n  redact_secrets: true\n  tirith_enabled: true\n  tirith_fail_open: false\ndashboard:\n  oauth:\n    provider: self-hosted\n    self_hosted:\n      issuer: https://auth.smadja.dev/application/o/hermes-{{ .id }}/\n      client_id: hermes-{{ .id }}\n      scopes: openid profile email\n  public_url: https://hermes-{{ .id }}.smadja.dev\n  trusted_proxies:\n  - 10.244.0.34/32\nwebapp:\n  enabled: true\n  host: 0.0.0.0\n  port: 9119\n  public_url: https://hermes-{{ .id }}.smadja.dev\n\nweb:\n  backend: searxng\n  keyless_fallback: false\n  keyless_rescue: false\n\nmcp_servers:\n  home_assistant:\n    url: https://mcp.smadja.dev/paul-hermes/mcp\n    auth: oauth\n    oauth:\n      client_id: mcp-paul-hermes\n    timeout: 60\n    connect_timeout: 30\n"
+                  }
+                },
+                {
+                  "apiVersion": "v1",
+                  "kind": "PersistentVolumeClaim",
+                  "metadata": {
+                    "name": "hermes-data",
+                    "labels": {
+                      "app.kubernetes.io/part-of": "personal-platform",
+                      "recurring-job.longhorn.io/source": "enabled",
+                      "recurring-job.longhorn.io/persistent-offsite-backup": "enabled"
+                    }
+                  },
+                  "spec": {
+                    "accessModes": [
+                      "ReadWriteOnce"
+                    ],
+                    "storageClassName": "longhorn-bulk",
+                    "resources": {
+                      "requests": {
+                        "storage": "5Gi"
+                      }
+                    }
+                  }
+                },
                 {
                   "apiVersion": "cilium.io/v2",
                   "kind": "CiliumNetworkPolicy",
@@ -203,7 +388,7 @@
                     }
                   },
                   "spec": {
-                    "description": "Pilot-only: no cross-tenant egress, no direct Factory or Kubernetes API",
+                    "description": "Pilot-only: no cross-tenant egress, no direct Factory or Kubernetes API; MCP and ntfy use authenticated Gateway routes, SearXNG uses its KEDA interceptor",
                     "endpointSelector": {
                       "matchLabels": {
                         "app.kubernetes.io/name": "hermes-agent",
@@ -250,6 +435,63 @@
                                 "port": "53",
                                 "protocol": "TCP"
                               }
+                            ],
+                            "rules": {
+                              "dns": [
+                                {
+                                  "matchName": "auth.smadja.dev"
+                                },
+                                {
+                                  "matchName": "agentgateway.agentgateway.svc.cluster.local"
+                                },
+                                {
+                                  "matchName": "keda-add-ons-http-interceptor-proxy.keda.svc.cluster.local"
+                                },
+                                {
+                                  "matchName": "mcp.smadja.dev"
+                                },
+                                {
+                                  "matchName": "ntfy.smadja.dev"
+                                }
+                              ]
+                            }
+                          }
+                        ]
+                      },
+                      {
+                        "toFQDNs": [
+                          {
+                            "matchName": "auth.smadja.dev"
+                          }
+                        ],
+                        "toPorts": [
+                          {
+                            "ports": [
+                              {
+                                "port": "443",
+                                "protocol": "TCP"
+                              }
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "toEndpoints": [
+                          {
+                            "matchLabels": {
+                              "k8s:io.kubernetes.pod.namespace": "auth",
+                              "app.kubernetes.io/name": "authentik",
+                              "app.kubernetes.io/component": "server"
+                            }
+                          }
+                        ],
+                        "toPorts": [
+                          {
+                            "ports": [
+                              {
+                                "port": "9000",
+                                "protocol": "TCP"
+                              }
                             ]
                           }
                         ]
@@ -275,9 +517,54 @@
                         ]
                       },
                       {
+                        "toEndpoints": [
+                          {
+                            "matchLabels": {
+                              "k8s:io.kubernetes.pod.namespace": "keda",
+                              "app.kubernetes.io/name": "http-add-on",
+                              "app.kubernetes.io/component": "interceptor"
+                            }
+                          }
+                        ],
+                        "toPorts": [
+                          {
+                            "ports": [
+                              {
+                                "port": "8080",
+                                "protocol": "TCP"
+                              }
+                            ],
+                            "rules": {
+                              "http": [
+                                {
+                                  "host": "^keda-add-ons-http-interceptor-proxy\\.keda\\.svc\\.cluster\\.local(?::8080)?$"
+                                }
+                              ]
+                            }
+                          }
+                        ]
+                      },
+                      {
                         "toFQDNs": [
                           {
-                            "matchName": "auth.smadja.dev"
+                            "matchName": "mcp.smadja.dev"
+                          }
+                        ],
+                        "toPorts": [
+                          {
+                            "ports": [
+                              {
+                                "port": "443",
+                                "protocol": "TCP"
+                              }
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "toFQDNs": [
+                          {
+                            "matchName": "ntfy.smadja.dev"
                           }
                         ],
                         "toPorts": [
@@ -293,49 +580,49 @@
                       }
                     ]
                   }
-                }
-              ],
-              "soul": {
-                "text": "You are the personal, general-purpose assistant of the person signed in to THIS isolated tenant.\nYou are not a Kubernetes administrator and not a Factory software engineer.\nUse only the per-user credentials and tools explicitly connected in this instance.\nNever access another person's Gmail, files, health data, memory or secrets.\nWhen a task needs a permission or connection that is absent, explain the exact user-controlled authorization step; never invent an access grant.\nAsk for explicit approval before sending emails, modifying files or calendars, placing orders, sharing personal data, making external commitments, or delegating engineering work.\nFor health and nutrition: propose evidence-informed, adaptable plans and respect stated allergies, medical limitations, and the user's consent. Avoid diagnoses. Prefer modest data summaries to detailed medical records.\nFor household meals: use approved Mealie tools for recipes, portions, shopping and two weekly batch-cooking sessions. No writes before approval.\nFor engineering: clarify the user's desired application, produce a concise scoped request, ask approval, then use ONLY the reviewed Factory delegation tool. The Factory controls code, CI, deployment and security approvals. Report true status; never claim a deployment that was not verified.\nProactively help with safe routines and reminders, but do not enable autonomous writes by default. Your memory belongs only to this user.\n"
-              },
-              "args": [
-                "dashboard",
-                "--host",
-                "0.0.0.0",
-                "--port",
-                "9119",
-                "--no-open"
-              ],
-              "probes": {
-                "startup": {
-                  "httpGet": {
-                    "path": "/api/status",
-                    "port": "webapp"
-                  },
-                  "periodSeconds": 5,
-                  "failureThreshold": 48
                 },
-                "readiness": {
-                  "httpGet": {
-                    "path": "/api/status",
-                    "port": "webapp"
+                {
+                  "apiVersion": "gateway.networking.k8s.io/v1",
+                  "kind": "HTTPRoute",
+                  "metadata": {
+                    "name": "hermes"
                   },
-                  "periodSeconds": 10,
-                  "timeoutSeconds": 3,
-                  "failureThreshold": 3
-                },
-                "liveness": {
-                  "httpGet": {
-                    "path": "/api/status",
-                    "port": "webapp"
-                  },
-                  "periodSeconds": 30,
-                  "timeoutSeconds": 3,
-                  "failureThreshold": 3
+                  "spec": {
+                    "parentRefs": [
+                      {
+                        "name": "internal",
+                        "namespace": "gateway",
+                        "sectionName": "https-subdomains"
+                      }
+                    ],
+                    "hostnames": [
+                      "hermes-{{ .id }}.smadja.dev"
+                    ],
+                    "rules": [
+                      {
+                        "matches": [
+                          {
+                            "path": {
+                              "type": "PathPrefix",
+                              "value": "/"
+                            }
+                          }
+                        ],
+                        "backendRefs": [
+                          {
+                            "name": "hermes",
+                            "port": 9119
+                          }
+                        ]
+                      }
+                    ]
+                  }
                 }
-              }
-            }
-          }
+              ]
+            },
+            "skipCrds": true
+          },
+          "chart": "hermes-agent"
         },
         "destination": {
           "server": "https://kubernetes.default.svc",
@@ -352,7 +639,8 @@
               "pod-security.kubernetes.io/enforce": "restricted",
               "pod-security.kubernetes.io/audit": "restricted",
               "pod-security.kubernetes.io/warn": "restricted",
-              "app.kubernetes.io/part-of": "personal-platform"
+              "app.kubernetes.io/part-of": "personal-platform",
+              "smadja.dev/hermes-personal": "true"
             }
           }
         }

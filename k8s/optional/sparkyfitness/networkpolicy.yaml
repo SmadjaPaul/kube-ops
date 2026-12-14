@@ -52,6 +52,15 @@ spec:
         - ports:
             - port: "3010"
               protocol: TCP
+    # MCP gateway of the agents (PLT-798): the only other caller of the server.
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: mcp-gateway
+            app: mcp-gateway
+      toPorts:
+        - ports:
+            - port: "3010"
+              protocol: TCP
   egress:
     - toEndpoints:
         - matchLabels:

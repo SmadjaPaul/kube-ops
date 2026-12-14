@@ -1,0 +1,102 @@
+# PRD-152 : Miniflux 2.3.6 prive (lecteur RSS), namespace miniflux.
+# Image officielle epinglee par digest (manifest list ghcr.io/miniflux/miniflux:2.3.6).
+# L'image tourne sous nobody (65534) : runAsUser/runAsGroup/fsGroup alignes dessus.
+# Les secrets viennent des ExternalSecret miniflux-db (base pg-shared-homelab, PRD-150) et
+# miniflux-oidc (client OIDC, PRD-151) : aucune valeur en clair dans Git.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: miniflux
+  namespace: miniflux
+  annotations:
+    secret.reloader.stakater.com/reload: "miniflux-db,miniflux-oidc"
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app.kubernetes.io/name: miniflux }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: miniflux }
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        fsGroup: 65534
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: miniflux
+          image: ghcr.io/miniflux/miniflux:2.3.6@sha256:80e9be0525e4aa9f73af94eeead7aa95bbbde719539ca0622ff9c344c6c7e4bf
+          env:
+            - { name: RUN_MIGRATIONS, value: "1" }
+            - { name: CREATE_ADMIN, value: "0" }
+            - { name: DATABASE_MAX_CONNS, value: "5" }
+            - { name: BASE_URL, value: "https://rss.smadja.dev" }
+            - { name: OAUTH2_PROVIDER, value: "oidc" }
+            - { name: OAUTH2_REDIRECT_URL, value: "https://rss.smadja.dev/oauth2/oidc/callback" }
+            # Endpoint de decouverte : Miniflux ajoute /.well-known/openid-configuration.
+            - { name: OAUTH2_OIDC_DISCOVERY_ENDPOINT, value: "https://auth.smadja.dev/application/o/miniflux/" }
+            - { name: OAUTH2_USER_CREATION, value: "1" }
+            # Miniflux demande openid, profile et email. La claim `groups` vit dans le scope
+            # Authentik `groups` : sans lui, le role admin n'est jamais attribue.
+            - { name: OAUTH2_ADDITIONAL_SCOPES, value: "groups" }
+            - { name: OAUTH2_GROUP_CLAIM, value: "groups" }
+            - { name: OAUTH2_ADMIN_GROUP, value: "authentik-admins" }
+            # PLT-806 : l'integration native "Sauvegarder vers Karakeep" vise karakeep.smadja.dev,
+            # qui resout sur le VIP prive de la Gateway interne. Miniflux refuse les adresses
+            # privees sans cette option. Elle vaut pour toutes les integrations sortantes, pas
+            # pour la lecture des flux (FETCHER_ALLOW_PRIVATE_NETWORKS reste a 0) : la borne
+            # est la CiliumNetworkPolicy miniflux-app.
+            - { name: INTEGRATION_ALLOW_PRIVATE_NETWORKS, value: "1" }
+            # DISABLE_LOCAL_AUTH n'est pas pose : Miniflux continue d'accepter l'authentification
+            # locale, mais aucun compte local n'existe (CREATE_ADMIN=0). Tant que PRD-151 n'a pas
+            # cree le client OIDC, aucune connexion n'est donc possible : l'OIDC est la seule voie
+            # d'entree, et l'auth locale n'est un secours que si un compte local est cree a la main.
+            - name: DATABASE_URL
+              valueFrom: { secretKeyRef: { name: miniflux-db, key: DATABASE_URL } }
+            # Client OIDC obligatoire (PRD-151c) : le Secret miniflux-oidc n'est plus `optional`.
+            # Reloader ignore la creation d'un Secret (reloadOnCreate desactive volontairement,
+            # pas d'effet de masse) : avec `optional: true` un pod demarre avant la copie ESO ne
+            # verrait jamais le client OIDC. Sans `optional`, le pod reste en
+            # CreateContainerConfigError jusqu'a la creation du Secret par ESO, puis demarre seul
+            # avec les bonnes valeurs. Les mises a jour du Secret restent traitees par l'annotation
+            # Reloader existante.
+            - name: OAUTH2_CLIENT_ID
+              valueFrom: { secretKeyRef: { name: miniflux-oidc, key: OAUTH2_CLIENT_ID } }
+            - name: OAUTH2_CLIENT_SECRET
+              valueFrom: { secretKeyRef: { name: miniflux-oidc, key: OAUTH2_CLIENT_SECRET } }
+          ports:
+            - { name: http, containerPort: 8080 }
+          # Sondes natives de Miniflux 2.3.6 (internal/http/server/routes.go et
+          # internal/http/server/healthcheck.go, tag 2.3.6) :
+          #   - /healthz repond 200 sans toucher PostgreSQL (liveness, startup) ;
+          #   - /readyz repond 503 des que store.Ping() echoue (readiness).
+          # Sonder la racine / ne prouverait rien : elle sert la page de login et ne touche
+          # jamais la base, donc la readiness resterait verte avec une base injoignable. La
+          # liveness ne doit pas dependre de la base : un restart loop sur incident de base
+          # ne la repare pas.
+          startupProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: { path: /readyz, port: http }
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 20
+            failureThreshold: 3
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          resources:
+            requests: { cpu: 25m, memory: 64Mi }
+            limits: { cpu: "1", memory: 512Mi }
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        # /tmp writable : readOnlyRootFilesystem sur le reste, comme le demande la baseline.
+        - name: tmp
+          emptyDir: { sizeLimit: 16Mi }

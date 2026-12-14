@@ -8,3 +8,4 @@ Cluster	hindsight-oke-drill/hindsight-db-offsite	Offsite restore drill (PLT-301)
 StatefulSet	invoice-ninja/invoice-ninja-mysql	Existing before the guard, near-zero writes; lot 3 (dump and restore to longhorn-fast).
 PersistentVolumeClaim	invoice-ninja/invoice-ninja-redis	Invoice Ninja cache next to its MySQL; moves with it in lot 3.
 HelmValues	argocd/personal-librechat:spec.source.helm.valuesObject.mongodb	LibreChat MongoDB, existing before the guard; lot 2 (dump and restore to longhorn-fast).
+PersistentVolumeClaim	invoice-ninja/data-invoice-ninja-mysql-0	Existing StatefulSet volume, declared only to carry its backup labels (PLT-264); moves with the MySQL in lot 3.

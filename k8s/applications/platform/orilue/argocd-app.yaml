@@ -1,0 +1,4 @@
+name: orilue
+namespace: orilue
+postMerge: notify
+preview: false

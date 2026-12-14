@@ -10,18 +10,19 @@ resources:
   - externalsecrets.yaml
   - httproute.yaml
   - secret-sync.yaml
+  - triage-watch.yaml
   - servicemonitor.yaml
 
 helmCharts:
   - name: optio
     repo: oci://ghcr.io/jonwiggins
-    version: 0.26.9
+    version: 0.26.12
     releaseName: optio
     namespace: optio
     includeCRDs: false
     valuesFile: values.yaml
 
-# OPTIO_MAX_AUTO_RESUMES (default 10, docs/reconciliation.md) has no chart value in 0.26.9: set it on
+# OPTIO_MAX_AUTO_RESUMES (default 10, docs/reconciliation.md) has no chart value in 0.26.12: set it on
 # the API container. 3 automatic resumes at most per task (MANDAT 30).
 patches:
   - target: {group: apps, version: v1, kind: Deployment, name: optio-api}

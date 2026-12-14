@@ -144,7 +144,10 @@ _materialize_canonical_operator_kubeconfig() {
     if [[ "$actual" != "$expected" ]]; then
       continue
     fi
-    if [[ "$secret" == KUBERNETES_AGENT_OPERATOR_KUBECONFIG_ORACLE_A1 ]]; then
+    # Homelab comme OKE : un jeton agent expiré est nommé ici, sinon le 401 de l'API
+    # ressort en api_unreachable et fait chercher une panne réseau (PLT-746).
+    if [[ "$secret" == KUBERNETES_AGENT_OPERATOR_KUBECONFIG ||
+          "$secret" == KUBERNETES_AGENT_OPERATOR_KUBECONFIG_ORACLE_A1 ]]; then
       KUBE_ACCESS_TOKEN_EXPIRES="$(_kube_access_token_expiry "$kubeconfig")"
       if [[ -n "$KUBE_ACCESS_TOKEN_EXPIRES" ]] && ! _kube_access_not_expired "$kubeconfig"; then
         fail_reason=agent_token_expired
@@ -155,12 +158,16 @@ _materialize_canonical_operator_kubeconfig() {
     break
   done
   if [[ -z "$found" ]]; then
+    local fail_next=RUN_HOMELAB_INFRA_JUST_KUBE_ACCESS_SYNC
+    # Un kube-access sync ne renouvelle pas un jeton agent : émission à la demande (PLT-756).
+    [[ "$fail_reason" != agent_token_expired ]] ||
+      fail_next=RENEW_AGENT_TOKEN_SEE_docs/operations/agent-operator-token-renewal.md
     kube_access_cleanup
     _kube_access_blocked \
       "$fail_reason" \
       "$fail_present" \
       no \
-      RUN_HOMELAB_INFRA_JUST_KUBE_ACCESS_SYNC
+      "$fail_next"
     return
   fi
 
@@ -197,6 +204,16 @@ require_kube_access() {
   }
   command -v jq >/dev/null 2>&1 || {
     _kube_access_blocked jq_missing no no INSTALL_JQ
+    return
+  }
+  # `command -v` accepte un shim cassé (mise.toml non approuvé) : le binaire doit s'exécuter,
+  # sinon l'échec ressort plus loin en api_unreachable ou canonical_operator_context_invalid.
+  kubectl version --client >/dev/null 2>&1 || {
+    _kube_access_blocked kubectl_unusable no no REPAIR_KUBECTL_CHECK_MISE_TRUST
+    return
+  }
+  jq -n empty >/dev/null 2>&1 || {
+    _kube_access_blocked jq_unusable no no REPAIR_JQ_CHECK_MISE_TRUST
     return
   }
 

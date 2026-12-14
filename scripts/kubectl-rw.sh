@@ -60,7 +60,13 @@ shift 3
 
 if [ "$verb" != run-cronjob ]; then
   [ -r "$SCOPE" ] || refuse "périmètre introuvable : $SCOPE"
-  grep -vE '^#|^$' "$SCOPE" | cut -f1 | grep -qxF -- "$ns" ||
+  scope_names=$(awk -F '\t' '!/^[[:space:]]*#/ && NF { print $1 }' "$SCOPE") ||
+    refuse "lecture du périmètre impossible : $SCOPE"
+  scope_match=0
+  while IFS= read -r allowed_ns; do
+    [ -n "$allowed_ns" ] && [ "$allowed_ns" = "$ns" ] && scope_match=1
+  done <<<"$scope_names"
+  [ "$scope_match" = 1 ] ||
     refuse "namespace '$ns' hors périmètre agent-operator (scope.tsv)"
 fi
 
@@ -173,7 +179,13 @@ case "$verb" in
     allow_kinds cronjob
     [ "$#" -eq 0 ] || refuse "run-cronjob ne prend pas d'argument (nom du Job imposé)"
     [ -r "$CRONJOB_RUN" ] || refuse "liste introuvable : $CRONJOB_RUN"
-    grep -vE '^#|^$' "$CRONJOB_RUN" | cut -f1,2 | grep -qxF -- "$ns"$'\t'"$name" ||
+    cronjob_pairs=$(awk -F '\t' '!/^[[:space:]]*#/ && NF >= 2 { print $1 "\t" $2 }' "$CRONJOB_RUN") ||
+      refuse "lecture de la liste run-cronjob impossible : $CRONJOB_RUN"
+    cronjob_match=0
+    while IFS= read -r allowed_pair; do
+      [ "$allowed_pair" = "$ns"$'\t'"$name" ] && cronjob_match=1
+    done <<<"$cronjob_pairs"
+    [ "$cronjob_match" = 1 ] ||
       refuse "cronjob '$ns/$name' hors liste run-cronjob (cronjob-run.tsv)"
     job="$name-manual-$(date -u +%Y%m%d%H%M%S)"
     cmd=(create job "$job" -n "$ns" --from="cronjob/$name") ;;

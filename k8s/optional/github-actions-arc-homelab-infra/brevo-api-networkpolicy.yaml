@@ -1,0 +1,24 @@
+# PRD-38: egress for the terraform/brevo-lechaplais plan and apply jobs of
+# homelab-infra (Brevo API only).
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: arc-runners-homelab-infra-brevo-api
+  namespace: arc-runners
+  annotations:
+    argocd.argoproj.io/sync-wave: "5"
+  labels:
+    app.kubernetes.io/part-of: github-actions-arc
+    policy-type: github-actions-arc
+spec:
+  description: "Allow the homelab-infra CI runner to reach the Brevo API only (terraform/brevo-lechaplais)"
+  endpointSelector:
+    matchLabels:
+      k8s:actions.github.com/scale-set-name: homelab-infra-ci-arc
+  egress:
+    - toFQDNs:
+        - matchName: api.brevo.com
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP

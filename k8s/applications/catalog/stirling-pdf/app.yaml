@@ -121,6 +121,9 @@ kind: HTTPRoute
 metadata: { name: stirling-pdf, namespace: stirling-pdf }
 spec:
   parentRefs:
+    # PLT-176 : sans authentification propre. Internet : Cloudflare Access family-pdf (homelab-infra),
+    # applique avant cette route. Retour arriere : retirer external ici d'abord.
+    - { name: external, namespace: gateway }
     - { name: internal, namespace: gateway }
   hostnames: [pdf.smadja.dev]
   rules:

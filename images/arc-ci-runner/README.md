@@ -14,20 +14,21 @@ porte `linux-x64` et `linux-arm64` pour chaque outil binaire. Le fichier
 
 | Source | Contenu |
 |---|---|
-| `mise.toml` + `mise.lock` | shellcheck, shfmt, jq, yq, gh, gitleaks, tofu, terraform, tflint, terraform-docs, pre-commit, yamllint, zizmor, helm, kustomize, kubeconform, kyverno, pnpm, just, uv, actionlint, conftest, ruby, Node 22/24/26. Installés en `--locked` dans `/usr/local/share/mise/installs`. |
+| `mise.toml` + `mise.lock` | Versions ARC communes et projections dépôt : Python 3.12/3.15, Node 22/24/26, ripgrep 14/16, Ruff, Talosctl, kubectl, Vale, shellcheck, shfmt, jq, yq, gh, gitleaks, tofu, terraform, tflint, terraform-docs, pre-commit, prek, yamllint, zizmor, helm, kustomize, kubeconform, kyverno, pnpm, just, uv, actionlint, conftest, ruby. Installés en `--locked` dans `/usr/local/share/mise/installs`. |
 | `package.json` + `package-lock.json` | CLI `claude` (agent-harness : `claude plugin validate`). |
-| `Dockerfile` | apt (libatomic1, xz-utils, python3, pip, venv), mise, liens dans `/usr/local/bin`, Node dans `/opt/hostedtoolcache` (actions/setup-node ne télécharge rien), Chromium de Playwright (website), `drift.py` dans `/usr/local/share/arc-ci-runner/`. |
+| `Dockerfile` | apt (libatomic1, xz-utils, Python de bootstrap), mise, liens dans `/usr/local/bin`, Node dans `/opt/hostedtoolcache`, Chromium de Playwright (website), `drift.py` et `verify-install.py` dans `/usr/local/share/arc-ci-runner/`. Les jobs qui exécutent du code du dépôt utilisent `mise exec` avec l'auto-install désactivé ; le build échoue si une entrée du lock n'a pas son répertoire versionné et son exécutable. |
 | `platforms` | Plateformes construites par `image-build.yaml` (une par ligne). |
 
 pnpm : la version fait foi dans chaque dépôt (`packageManager` de website, puis
 son propre `mise.lock`). Le dépôt ne compte pas sur corepack, que Node 25+ ne
 distribue plus. L'image porte une copie préchauffée, égale à `packageManager` de
 website, parce que la CI de website la vérifie. Renovate ne monte pas pnpm ici.
-Quand un dépôt change de version, `arc-ci-runner-drift` ajoute cette version.
+Quand un dépôt change de version, `arc-ci-runner-drift` alerte ; `packageManager` compte,
+sa version n'est jamais retirée.
 
 Mises à jour : Renovate met à jour `mise.toml`/`mise.lock` (gestionnaire mise),
 `package.json`, l'ARG `MISE_VERSION` et le digest de l'image amont. Playwright
-(`PLAYWRIGHT_VERSION`) suit `scripts/visual/playwright-version.txt` du dépôt
+(`env.PLAYWRIGHT_VERSION` de `mise.toml`) suit `scripts/visual/playwright-version.txt` du dépôt
 website : à changer ensemble, à la main.
 
 `mise.toml` part de celui de homelab-infra (mêmes versions que son `mise.lock`).
@@ -51,9 +52,9 @@ de l'index>` dans son `runner-application.yaml` (ou `values.yaml` sur OKE).
 
 - Source de vérité : les fichiers de version des dépôts (`.node-version`, `mise.toml`, `.tool-versions`...) ; l'image en porte une copie dans `mise.toml`.
 - Le manifeste `/etc/arc-ci-runner/tools.json` (sortie de `mise ls --installed --json`) liste les versions embarquées ; le label OCI `io.github.smadjapaul.arc-ci-runner.manifest` indique son chemin.
-- Le workflow `arc-ci-runner-drift` (quotidien et au push sur ce dossier, script `drift.py`) compare ces fichiers à `mise.toml` et ouvre une PR qui ajoute la version manquante, sans retirer celles encore utilisées.
-- Fail-open : un outil absent de l'image est téléchargé par setup-node ou mise ; la CI ralentit mais ne casse pas.
-- Les jobs signalent « outil téléchargé, absent de l'image » dans `$GITHUB_STEP_SUMMARY`.
+- Le workflow `arc-ci-runner-drift` (quotidien et au push sur ce dossier, script `drift.py`) compare ces fichiers à `mise.toml` et alerte avec un patch qui ajoute la version manquante, sans retirer celles encore utilisées.
+- Les jobs hébergés `ubuntu-latest` restent hors de cette preuve ARC : ils utilisent les actions, pins de dépendances et outils système déclarés par leur workflow, ou les versions du runner GitHub. Le contrat CI distingue ces exécutions des jobs ARC.
+- La dérive locale signale dans `$GITHUB_STEP_SUMMARY` les exécutables absents ou d'une autre version. Un outil non encore déclaré par l'image est signalé comme dérive, puis le job de PR échoue en demandant son ajout explicite à `mise.toml` au lieu de l'ignorer.
 - Dans un job sur un runner ARC : `python3 /usr/local/share/arc-ci-runner/drift.py --local .` écrit la dérive dans `$GITHUB_STEP_SUMMARY` (ne casse jamais le job). Le script est dans l'image, donc épinglé par son digest : aucun téléchargement.
 - Hors image (runner hébergé) : télécharger `drift.py` à un SHA de commit précis, vérifier sa somme, puis l'exécuter. Ne jamais l'envoyer dans `python3 -` depuis `main`.
 
@@ -63,4 +64,14 @@ de l'index>` dans son `runner-application.yaml` (ou `values.yaml` sur OKE).
   echo "<sha256 de drift.py à ce commit>  drift.py" | sha256sum -c -
   python3 drift.py --local .
   ```
-- Les dépôts privés exigent le secret `ARC_DRIFT_TOKEN` (lecture de contenu) ; sans lui seuls les dépôts publics sont lus et rien n'est retiré. Les PR ouvertes avec `GITHUB_TOKEN` ne lancent pas la CI : fermer/rouvrir ou utiliser ce jeton.
+- Les dépôts privés exigent le secret `ARC_DRIFT_TOKEN` (lecture de contenu) ; sans lui seuls les dépôts publics sont lus et rien n'est retiré.
+
+### Publication de la dérive : alerte seule (PLT-705)
+
+Décision de Paul (07/12) : aucune GitHub App de publication. Le workflow calcule le patch, le garde en artefact (14 jours) et échoue avec `ARC_DRIFT_UNPUBLISHED`. Un agent ouvre alors une PR contrôlée :
+
+1. lire la cause dans le dépôt servi (une déclaration incohérente se corrige là-bas) ;
+2. `gh run download <run> -n arc-ci-runner-drift-patch-<run>`, puis `git apply` dans un worktree ;
+3. après le merge et le build, épingler le digest de l'index dans les `runner-application.yaml` concernés (seconde PR), puis vérifier un job réel.
+
+Le job `publish` reste en mode artefact seul tant que l'environnement `arc-drift-publisher` est vide : ne pas le configurer.

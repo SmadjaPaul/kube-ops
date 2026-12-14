@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<opml version="1.0">
+  <head><title>Connaissances - flux de référence PLT-813 (données fictives)</title></head>
+  <body>
+    <outline text="regarder" title="Regarder">
+      <outline type="rss" text="Podcast fictif" title="Podcast fictif" xmlUrl="https://rss.invalid/regarder/podcast.xml" htmlUrl="https://rss.invalid/regarder/podcast.html"/>
+      <outline type="rss" text="Actualités fictives" title="Actualités fictives" xmlUrl="https://rss.invalid/regarder/actualites.xml" htmlUrl="https://rss.invalid/regarder/actualites.html"/>
+      <outline type="youtube" text="Canal vidéo fictif" title="Canal vidéo fictif" xmlUrl="https://youtube.invalid/feeds/videos.xml?channel_id=UC-FICTIF-REGARDER" htmlUrl="https://youtube.invalid/feeds/videos.xml?channel_id=UC-FICTIF-REGARDER"/>
+    </outline>
+    <outline text="apprendre" title="Apprendre">
+      <outline type="rss" text="Notes techniques fictives" title="Notes techniques fictives" xmlUrl="https://rss.invalid/apprendre/notes.xml" htmlUrl="https://rss.invalid/apprendre/notes.html"/>
+      <outline type="github" text="Versions d'un projet fictif" title="Versions d'un projet fictif" xmlUrl="https://github.invalid/exemple/projet-fictif/releases.atom" htmlUrl="https://github.invalid/exemple/projet-fictif/releases.atom"/>
+    </outline>
+    <outline text="extraire" title="Extraire">
+      <outline type="rss" text="Bulletins fictifs" title="Bulletins fictifs" xmlUrl="https://rss.invalid/extraire/bulletins.xml" htmlUrl="https://rss.invalid/extraire/bulletins.html"/>
+    </outline>
+  </body>
+</opml>

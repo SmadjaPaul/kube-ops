@@ -5,6 +5,7 @@ metadata:
   namespace: invoice-ninja
 spec:
   schedule: "15 4 * * *"
+  suspend: true # PLT-737 : MySQL est à zéro réplique
   concurrencyPolicy: Forbid
   successfulJobsHistoryLimit: 1
   failedJobsHistoryLimit: 1

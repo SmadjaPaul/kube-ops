@@ -4,6 +4,11 @@ metadata:
   annotations:
     argocd.argoproj.io/sync-options: Prune=false,Delete=false
   name: trilium-data
+  labels:
+    # PLT-264 : sauvegarde Longhorn R2 par inclusion explicite (groupe offsite).
+    recurring-job.longhorn.io/source: enabled
+    recurring-job-group.longhorn.io/default: enabled
+    recurring-job-group.longhorn.io/offsite: enabled
   namespace: trilium
 spec:
   accessModes:

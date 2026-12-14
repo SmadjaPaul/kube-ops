@@ -148,19 +148,25 @@ Un lancement du relecteur (Job manuel `bash scripts/kubectl-rw.sh run-cronjob fa
 
 ## Gestes du propriétaire pour activer (dans l'ordre)
 
-Les lots 1 à 4 n'activent ni namespace de revue ni Job. Le lot 4 génère la clé côté Agentgateway ; le Secret de revue dans `factory-review` reste dormant. Les namespaces de revue n'existent qu'après le premier merge
-d'activation : les Secrets se créent donc entre deux merges.
+Les lots 5a, 5b et 5c sont déjà fusionnés dans `main` (#2297, #2298 et #2300 ; durcissements #2310, #2312 et #2314). Leur merge et la présence des manifestes ne prouvent pas la réconciliation Argo ni l'existence des Secrets. Aucun nouveau merge de ces lots n'est nécessaire.
 
-1. **Merger** les PR de l'option B (lots 1 à 4) et la PR d'activation 5a : chemin
-   `k8s/optional/factory-review` dans un ApplicationSet, projet Argo limité aux deux namespaces, admission
-   des Jobs, **CronJob toujours suspendu**. Les namespaces sont alors créés, rien ne tourne.
+Avant toute création de credential, depuis le checkout `homelab-infra`, utiliser uniquement `just kubectl` et vérifier en lecture seule que l'Application générée `infra-factory-review` est `Synced` et `Healthy`, que `review-runner` existe et que `.spec.suspend` vaut `true`. Si l'Application ou le CronJob manque, si l'état Argo n'est pas sain, ou si le CronJob n'est pas suspendu, arrêter ici. Ces vérifications n'activent rien.
+
+```bash
+just kubectl -n argocd get application infra-factory-review -o jsonpath='{.status.sync.status}{" / "}{.status.health.status}{"\n"}'
+just kubectl -n factory-review-control get cronjob review-runner -o jsonpath='{.spec.suspend}{"\n"}'
+```
+
+Les lectures et créations de Secrets ci-dessous s'exécutent depuis `homelab-infra` via `just kubectl`, qui charge le kubeconfig opérateur validé. Ne jamais afficher le contenu des Secrets. Les commandes de création suivantes sont des gestes réservés à Paul; elles ne sont pas exécutées par cette procédure de préparation.
+
+1. **Confirmer l'état GitOps** selon les commandes ci-dessus. Si l'Application est saine et le CronJob suspendu, continuer. Les PR de l'option B (#2248, #2253, #2259, #2260), les lots 5a à 5c (#2297, #2298, #2300) et leurs durcissements sont déjà fusionnés. Ne pas les merger à nouveau.
 2. **Créer l'App GitHub relecteur.** Dans GitHub, Settings, Developer settings, GitHub Apps, New GitHub App :
    nom `homelab-optio-reviewer`, sans webhook. Permissions : Pull requests en lecture et écriture, Contents
    en lecture, Metadata en lecture. L'installer sur les dépôts `factory_merge: policy` de `pi-release.json`.
    Générer une clé privée, puis :
 
    ```bash
-   kubectl -n factory-review-control create secret generic factory-review-github-app \
+   just kubectl -n factory-review-control create secret generic factory-review-github-app \
      --from-file=private-key.pem=<chemin de la clé téléchargée> \
      --from-literal=app-id=<App ID> --from-literal=installation-id=<Installation ID>
    shred -u <chemin de la clé téléchargée>
@@ -173,26 +179,28 @@ d'activation : les Secrets se créent donc entre deux merges.
    ```bash
    openssl genpkey -algorithm ed25519 -out role-key.pem
    openssl pkey -in role-key.pem -pubout -outform DER | base64     # clé publique, à transmettre
-   kubectl -n factory-review-control create secret generic factory-review-role-key --from-file=role-key.pem=role-key.pem
+   just kubectl -n factory-review-control create secret generic factory-review-role-key --from-file=role-key.pem=role-key.pem
    shred -u role-key.pem
    ```
 
    La clé publique part dans la release de l'image Pi (`review_keys` de `factory/role-release.json`,
    `compile-optio-manifest.mjs --review-keys`, côté agent-harness, identifiant `review-runner-1`) par une PR
    agent ; la clé privée n'existe que dans ce Secret.
-4. **Clé Agentgateway des revues :** aucun geste manuel. Elle est générée dans le cluster par le lot 4
-   (générateur `llm-factory-review`, comme `optio-pi-key.yaml`). Clé `review-pi` : `text/strong` seul,
+4. **Clé Agentgateway des revues :** aucun geste manuel. La configuration et le générateur du lot 4 sont déjà
+   dans `main` (#2260); Argo doit créer cette clé. La réconciliation et l'existence du Secret ne sont pas
+   prouvées par la PR. Clé `review-pi` : `text/strong` seul,
    budget 10 000 000 jetons/24 h, `Block`, aucun modèle payant ; accès entrant depuis `factory-review`
    seulement. Vagues Argo : générateur -6, ExternalSecret -5, Deployment 0. Le Secret de revue
-   `factory-review-llm` est créé dans le namespace lors de l'activation 5a. Geste : merger cette PR.
-5. **Vérifier**, en lecture seule : les deux Secrets existent dans `factory-review-control` et aucun dans
-   `factory-review` hors `factory-review-llm` (`kubectl -n factory-review get secrets` : un seul).
-6. **Merger** la PR 5c : relecteur ajouté à `reviewers` dans `pi-merge-policy.json`, Secrets montés dans le
-   CronJob (clés attendues : `app-id`, `private-key.pem` ; `kid`, `private-key.pem`), `RUNNER_COMMIT` épinglé.
-   Le CronJob reste suspendu. Les Secrets sont créés avant ce merge (sinon le pod ne démarre pas, sans effet).
-7. **Activer** (lot 5d, PR séparée) : `suspend: false` quand les Secrets existent (vérifié à l'étape 5) et
-   qu'un canari de revue a été relu (qualification ci-dessus). `"apply": false` reste en place dans `pi-merge-policy.json` jusqu'à la
-   preuve RUNTIME de ce canari ; sa levée est un dernier merge de Paul.
+   `factory-review-llm` doit exister dans `factory-review` une fois l'Application réconciliée.
+5. **Vérifier**, en lecture seule et sans exposer de données : `just kubectl -n factory-review-control get secrets -o name` doit inclure `factory-review-github-app` et `factory-review-role-key`; `just kubectl -n factory-review get secrets -o name` ne doit contenir que `factory-review-llm`.
+6. **Canari contrôlé** : seulement après que l'App et les deux Secrets sont confirmés, qu'une release de l'image Pi contient la clé publique `review-runner-1`, que `pi.image` pointe sur cette release et qu'une vraie PR admissible existe, Paul lance un Job unique depuis le checkout `kube-ops` avec le wrapper borné. Cela crée un Job et publie une revue GitHub sur la PR; ce geste n'est pas une lecture seule.
+
+   ```bash
+   bash scripts/kubectl-rw.sh run-cronjob factory-review-control cronjob/review-runner
+   ```
+
+   Vérifier que le verdict est lié au SHA exact, publié par `homelab-optio-reviewer[bot]` et lisible par `pr-gate.sh`. Aucun commit ni push du runner. Tant qu'aucun canari n'a été relu, le runner reste suspendu.
+7. **Activer** (lot 5d, PR distincte, non préparée ici) : ne définir `suspend: false` qu'après le canari relu et la décision de poursuivre. `"apply": false` reste en place dans `pi-merge-policy.json` jusqu'à une preuve RUNTIME complète et un changement distinct par Paul. Le runner ne doit pas être activé si l'App, un des Secrets ou la preuve du canari manque.
 
 ## Retour arrière
 

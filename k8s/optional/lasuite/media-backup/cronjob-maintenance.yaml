@@ -1,0 +1,75 @@
+# Hebdomadaire : retention 7 jours, 5 semaines, 12 mois ; controle de 5 % des donnees ;
+# restauration a blanc de 20 fichiers contre le manifeste SHA-256. `restic dump` restaure le
+# fichier du snapshot (dechiffre, relu depuis R2) vers la sortie standard : son SHA-256 est
+# celui du fichier restaure, sans l'ecrire. Meme methode que components/restic-backup. Script propre : celui du
+# composant exige un dump PostgreSQL, que les medias n'ont pas.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: lasuite-media-restic-maintenance
+  namespace: lasuite
+  labels: {app.kubernetes.io/name: restic-backup, app.kubernetes.io/instance: lasuite-media}
+spec:
+  schedule: "45 11 * * 0"
+  timeZone: Europe/Paris
+  startingDeadlineSeconds: 518400
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 14400
+      ttlSecondsAfterFinished: 604800
+      template:
+        metadata:
+          labels: {app.kubernetes.io/name: restic-backup, app.kubernetes.io/instance: lasuite-media}
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            fsGroup: 1000
+            seccompProfile: {type: RuntimeDefault}
+          containers:
+            - name: maintenance
+              image: restic/restic:0.19.1@sha256:136600b6ff6843d61d355f7f71f460a166429f35de6fd11b568fece3c9a4d510
+              command: ["/bin/sh", "-euc"]
+              args:
+                - |
+                  restic cat config >/dev/null
+                  restic forget --host "$RESTIC_HOST" --group-by host,tags --keep-daily 7 --keep-weekly 5 --keep-monthly 12 --retry-lock 2h
+                  restic prune --max-unused 10% --retry-lock 2h
+                  restic check --read-data-subset 5% --retry-lock 2h
+                  snapshot="$(restic snapshots --json --latest 1 --host "$RESTIC_HOST" | grep -o '"id":"[0-9a-f]*"' | head -n 1 | cut -d '"' -f 4)"
+                  test -n "$snapshot"
+                  restic dump "$snapshot" /manifest/SHA256SUMS > /tmp/SHA256SUMS
+                  if [ ! -s /tmp/SHA256SUMS ]; then echo "dry-restore skipped: no media yet"; exit 0; fi
+                  shuf -n 20 /tmp/SHA256SUMS > /tmp/sample
+                  while IFS= read -r line; do
+                    actual="$(restic dump "$snapshot" "/${line#*  }" | sha256sum)"
+                    test "${actual%% *}" = "${line%% *}"
+                  done < /tmp/sample
+                  echo "dry-restore PASS sampled=$(wc -l < /tmp/sample)"
+              env:
+                - {name: RESTIC_HOST, value: lasuite-media-restic}
+                - {name: HOME, value: /tmp}
+                - {name: TMPDIR, value: /tmp}
+                - {name: RESTIC_CACHE_DIR, value: /tmp/cache}
+                - {name: AWS_DEFAULT_REGION, value: auto}
+              envFrom:
+                - secretRef: {name: restic-backup}
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: {drop: ["ALL"]}
+              resources:
+                requests: {cpu: 10m, memory: 256Mi}
+                limits: {cpu: "1", memory: 1Gi}
+              volumeMounts:
+                - {name: tmp, mountPath: /tmp}
+          volumes:
+            - {name: tmp, emptyDir: {sizeLimit: 2Gi}}

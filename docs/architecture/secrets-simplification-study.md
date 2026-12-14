@@ -1,6 +1,6 @@
 # Étude : simplifier la gestion des secrets (homelab et OKE)
 
-> **Statut :** PROPOSÉ (étude, recommandation ; Paul décide). Date : 2026-11-20.
+> **Statut :** VALIDÉE — Paul a validé les décisions du §11 (liste et périmètre : `secrets-migration-spec.md`, en-tête). L'**exécution** est spécifiée par `secrets-migration-spec.md` (lots 0 à 3, PR homelab-infra H1 à H3). Date : 2026-11-20. Révision 2026-12-08 (PLT-820) : statut et systèmes retirés.
 > **Autorité :** homelab-infra `docs/decisions.md` > ce document. Ce document ne change aucune décision.
 > **Complète :** homelab-infra `docs/architecture/secret-store-decision.md` (PLT-312, « garder Doppler »). PLT-312 traite le **magasin**. Cette étude traite ce qui **entre** dans le magasin.
 > **Preuves :** lecture du code seulement. kube-ops `origin/main` `def0ff7`, homelab-infra `origin/main` `ff063fe6`. Aucune valeur de secret lue. Aucun appel Doppler. Aucun accès au cluster. Les comptes viennent d'un parsing YAML des ExternalSecret (noms de clés `remoteRef` seulement).
@@ -12,7 +12,7 @@
 2. **Recommandation :** générer les secrets internes **dans le cluster**, avec les générateurs ESO déjà installés (ESO 2.6.0 : `Password`, `ClusterGenerator`, `refreshPolicy: CreatedOnce`). Les répliquer entre namespaces avec le **provider ESO `kubernetes`**. Une règle Kyverno borne cette réplication. Doppler ne garde que les jetons externes, les racines et les clés qui chiffrent des données.
 3. **Pas de Crossplane maintenant.** Les providers Cloudflare et GitHub sont jeunes : aucune release publiée sur leurs dépôts `crossplane-contrib` à la date de l'étude. Il n'existe pas de provider Authentik, Doppler, NetBird ou Proxmox mûr. Pour les ressources externes, le chemin OpenTofu → Doppler par ARC fonctionne déjà sans geste manuel. Il manque seulement un **scaffolding** qui ouvre la PR OpenTofu en même temps que la PR kube-ops.
 4. **Gain sur une app type** (base, client OIDC, route, jeton Cloudflare) : de **2 dépôts, 3 PR, 2 apply ARC, 1 geste manuel Doppler et 4 clés Doppler** à **1 PR kube-ops, 0 geste manuel et 0 clé Doppler**. Si un jeton externe nouveau est vraiment nécessaire : 1 PR OpenTofu générée et 1 clé écrite par OpenTofu. Détail au §8.
-5. **Décision demandée à Paul :** amender la règle « secrets dans Doppler seulement » (D-2026-11-18-01 règle 6 ; section « IaC » du journal : « Doppler reste l'autorité des secrets »). Nouvelle formulation : « Doppler pour les secrets externes et racines ; les secrets internes sont générés dans le cluster ». Les autres décisions sont au §10.
+5. **Décision validée par Paul** (voir §11 et `secrets-migration-spec.md`) : amender la règle « secrets dans Doppler seulement » (D-2026-11-18-01 règle 6 ; section « IaC » du journal : « Doppler reste l'autorité des secrets »). Formulation proposée par cette étude : « Doppler pour les secrets externes et racines ; les secrets internes sont générés dans le cluster ». La règle retenue est celle de la PR H1 (homelab-infra), décrite au §6 de la spécification. Les autres décisions sont au §11.
 
 ## 2. Inventaire
 
@@ -23,7 +23,7 @@
 | Documents `ExternalSecret` (hors CRD du chart) | 125, dont 93 actifs (hors `k8s/optional/`, `.dormant`, `.staged`, drills) | parsing YAML de `k8s/` |
 | ClusterSecretStore | 1 : `doppler-cluster` (`k8s/infrastructure/controllers/external-secrets/doppler-store.yaml`), jeton `doppler-access-token` posé par `scripts/bootstrap-cluster.sh` | kube-ops |
 | Clés Doppler distinctes référencées | 211 au total ; 161 dans les ExternalSecret actifs | parsing `remoteRef.key` |
-| Générateurs ESO déjà utilisés | 2 `Password` avec `refreshPolicy: CreatedOnce` : `factory-platform/database-source-credentials.yaml`, `prometheus-stack/grafana-admin-secret.yaml` | kube-ops |
+| Générateurs ESO déjà utilisés | 2 `Password` avec `refreshPolicy: CreatedOnce` : `factory-platform/database-source-credentials.yaml` (**retiré** — Factory Mastra, PLT-478), `prometheus-stack/grafana-admin-secret.yaml` | kube-ops |
 | ExternalSecret actifs entièrement internes ou de configuration | 43 sur 93 | classement §2.2 |
 | Clusters CNPG | 23 ; 21 laissent CNPG générer le secret `<cluster>-app` (pas de `initdb.secret`) | kube-ops |
 | Ressources `doppler_secret` (OpenTofu) | 142 dans 24 fichiers | homelab-infra `terraform/` |
@@ -41,7 +41,7 @@
 | **(a2)** interne, émis par une app | Jeton d'API d'une app du cluster, créé par son API ou son UI : Argo CD, Home Assistant, Matrix, Invoice Ninja | 6 (6) | 4 % |
 | **(n)** non secret | URL, hôte, port, e-mail, nom d'utilisateur, ID de client OIDC, ID d'App GitHub | 47 (63) | 29 % |
 | **(b)** externe, créable par programme | Cloudflare, R2, Grafana Cloud, NetBird, Proxmox, Migadu, GHCR | 22 (29) | 14 % |
-| **(b')** externe, non créable par API | Clés privées d'App GitHub, clés de fournisseurs LLM, OAuth Linear, S3 Hetzner, clé UniFi | 15 (17) | 9 % |
+| **(b')** externe, non créable par API | Clés privées d'App GitHub, clés de fournisseurs LLM, OAuth Linear, S3 Hetzner (**retiré** — compte fermé, PLT-477), clé UniFi | 15 (17) | 9 % |
 | **(c)** racine | Mot de passe maître restic, mot de passe du dépôt Velero, amorçage Authentik | 4 (4) | 2 % |
 
 S'ajoutent les racines hors ExternalSecret (§6) : jeton ESO → Doppler, jetons Doppler d'IaC dans les environnements GitHub, identités initiales des providers OpenTofu, accès au backend d'état.
@@ -66,7 +66,7 @@ Format : clé Doppler → ExternalSecret (`fichier#nom`), chemins sous `k8s/`.
 
 **(a2) interne, émis par une app**
 - `APP_HA_MCP_TOKEN` → `applications/automation/hassio/ha-mcp-externalsecret.yaml#ha-mcp-secrets`.
-- `APP_MATRIX_FACTORY_BOT_ACCESS_TOKEN`, `APP_INVOICE_NINJA_API_TOKEN`, `ARGOCD_MCP_API_TOKEN`.
+- `APP_MATRIX_FACTORY_BOT_ACCESS_TOKEN` (**retiré** — Factory Mastra, PLT-478), `APP_INVOICE_NINJA_API_TOKEN`, `ARGOCD_MCP_API_TOKEN`.
 
 **(n) non secret**
 - `GRAFANA_CLOUD_PROMETHEUS_URL` → `infrastructure/monitoring/alloy/grafana-cloud-externalsecret.yaml#alloy-grafana-cloud`.
@@ -84,13 +84,13 @@ Format : clé Doppler → ExternalSecret (`fichier#nom`), chemins sous `k8s/`.
 **(b') externe, non créable par API**
 - `APP_GITHUB_ARC_PRIVATE_KEY` → `optional/github-actions-arc/github-app-secret.yaml#arc-github-app`.
 - `APP_MINIMAX_TOKEN_PLAN_API_KEY` → `applications/platform/agentgateway/secrets.yaml#agentgateway-runtime`.
-- `HETZNER_S3_SECRET_ACCESS_KEY` → `applications/platform/factory-platform/database-s3-credentials.yaml#cnpg-hetzner-credentials`.
+- `HETZNER_S3_SECRET_ACCESS_KEY` → `applications/platform/factory-platform/database-s3-credentials.yaml#cnpg-hetzner-credentials` — **retiré** (Factory Mastra, PLT-478 ; compte Hetzner fermé, PLT-477). Le nom de la clé subsiste dans `infrastructure/storage/longhorn/backup-credentials.yaml` (cible de repli conservée en Git, PLT-222) : **référence encore active**.
 - `EXTERNALDNS_UNIFI_API_KEY` → `infrastructure/network/externaldns-private/externalsecret.yaml#external-dns-unifi-webhook`.
-- `APP_MASTRA_FACTORY_LINEAR_CLIENT_SECRET`.
+- `APP_MASTRA_FACTORY_LINEAR_CLIENT_SECRET` — **retiré** (Factory Mastra, PLT-478).
 
 **(c) racine**
 - `RESTIC_BACKUP_PASSWORD` → `applications/catalog/paperless/restic-backup/externalsecret.yaml#restic-backup` (D-2026-11-15-10).
-- `HETZNER_S3_VELERO_REPOSITORY_PASSWORD` → `infrastructure/controllers/velero/externalsecret.yaml#velero-repo-credentials`.
+- `HETZNER_S3_VELERO_REPOSITORY_PASSWORD` → `infrastructure/controllers/velero/externalsecret.yaml#velero-repo-credentials` — **référence encore active** (l'ExternalSecret est présent dans `k8s/` ; le magasin Hetzner est retiré — PLT-94 lot 6 — mais le nom Doppler est conservé pour le dépôt Kopia R2).
 - `APP_AUTHENTIK_BOOTSTRAP_TOKEN`, `APP_AUTHENTIK_BOOTSTRAP_PASSWORD` → `authentik-core-secrets`.
 - Hors ExternalSecret : `doppler-access-token` (namespace `external-secrets`), valeur de `ESO_CLUSTER` posée par `scripts/bootstrap-cluster.sh`.
 
@@ -291,7 +291,7 @@ Hypothèses : base dans `pg-shared-homelab`, client OIDC Authentik, `HTTPRoute`,
 
 ### Étape 2 : moyen terme (2 à 6 semaines)
 
-6. Générateur ESO `Github` pour les jetons GHCR (`APP_FACTORY_PLATFORM_GHCR_TOKEN`, `APP_FACTORY_ARC_GHCR_READ_TOKEN`) depuis l'App GitHub existante ; générateur `Grafana` pour le jeton MCP.
+6. Générateur ESO `Github` pour les jetons GHCR (`APP_FACTORY_PLATFORM_GHCR_TOKEN` — **retiré**, Factory Mastra PLT-478 ; `APP_FACTORY_ARC_GHCR_READ_TOKEN` — **référence encore active**, `applications/platform/optio/externalsecrets.yaml`) depuis l'App GitHub existante ; générateur `Grafana` pour le jeton MCP.
 7. Classe (n) : sortir les valeurs non secrètes de Doppler quand une app est modifiée.
 8. Migration opportuniste de la classe (a) : quand une app est modifiée, passer à la génération dans le cluster. Côté OpenTofu, utiliser `removed { lifecycle { destroy = false } }` pour les `random_*` et `doppler_secret`, puis supprimer la clé Doppler après la preuve `RUNTIME`. Ne jamais toucher aux clés (a\*). Commencer par les apps sans utilisateur.
 9. (a2) : un Job PostSync pour les jetons émis par une app, si le besoin revient (kubechecks retiré, PLT-397).
@@ -321,11 +321,13 @@ Hypothèses : base dans `pg-shared-homelab`, client OIDC Authentik, `HTTPRoute`,
 
 ## 11. Décisions pour Paul
 
-1. **Amender la règle « secrets dans Doppler seulement »** en « Doppler pour les secrets externes, racines et clés de chiffrement de données ; secrets internes générés dans le cluster par ESO ». Oui / non.
-2. **Migrer les secrets internes existants ?** Recommandé : non en masse ; seulement au fil des modifications.
-3. **Réutiliser par défaut les jetons externes existants** (DNS Cloudflare, écrivain R2 par classe de bucket) dans le scaffolding, au lieu d'un jeton par app. Oui / non.
-4. **Crossplane** : confirmer qu'il reste différé (cohérent avec PLT-376).
-5. **Pilote** : quelle app sert de pilote pour le patron OIDC (une nouvelle app ou une app sans utilisateur) ?
+> **Validées** (révision PLT-820 du 2026-12-08). Paul a validé les décisions 1 à 4 : la liste et le périmètre sont ceux que donne la spécification de migration (`secrets-migration-spec.md`, en-tête) ; la règle correspondante est écrite par la PR H1 (homelab-infra, §6 de la spécification), à merger avant les lots 1 et 2. Le pilote (5) est celui retenu par la spécification : RustiCal (`rustical-pilot`, §5, lot 2). L'exécution est décrite par lots dans la spécification.
+
+1. **Amender la règle « secrets dans Doppler seulement »** en « Doppler pour les secrets externes, racines et clés de chiffrement de données ; secrets internes générés dans le cluster par ESO ». **Validé** (Paul ; périmètre dans `secrets-migration-spec.md`).
+2. **Migrer les secrets internes existants ?** Recommandé : non en masse ; seulement au fil des modifications. **Validé** (Paul) : migrer seulement quand l'app est modifiée.
+3. **Réutiliser par défaut les jetons externes existants** (DNS Cloudflare, écrivain R2 par classe de bucket) dans le scaffolding, au lieu d'un jeton par app. **Validé** (Paul ; périmètre dans `secrets-migration-spec.md`).
+4. **Crossplane** : confirmer qu'il reste différé (cohérent avec PLT-376). **Validé** (Paul) : reste différé.
+5. **Pilote** : quelle app sert de pilote pour le patron OIDC (une nouvelle app ou une app sans utilisateur) ? **Retenu par la spécification** : RustiCal (`rustical-pilot`, §5, lot 2).
 
 ## 12. Contrôles
 

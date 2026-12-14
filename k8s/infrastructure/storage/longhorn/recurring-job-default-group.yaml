@@ -9,8 +9,12 @@ metadata:
 spec:
   cron: "17 3 * * *"
   task: backup
+  # PLT-264 (D-2026-11-11-05) : inclusion explicite. Seuls les volumes du groupe
+  # `offsite` (ou portant un job nommé) sont sauvegardés ; un volume sans
+  # étiquette tombe dans `default`, qu'aucun job ne vise. Le nom du job reste :
+  # la rétention de Longhorn compte par nom de job.
   groups:
-    - default
+    - offsite
   retain: 7
   concurrency: 1
   labels:

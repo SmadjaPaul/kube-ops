@@ -2,8 +2,8 @@
 
 This is the GitOps installation boundary for the upstream Agent Sandbox
 controller. It migrates the existing installation atomically to v1.0.6 so
-the extension CRDs required by Mastra's `SandboxTemplate` and
-`SandboxWarmPool` are served by the same controller. It does not install a
+the extension CRDs (`SandboxTemplate`, `SandboxWarmPool`) are served by
+the same controller. It does not install a
 second controller.
 
 - upstream asset: `sandbox-with-extensions.yaml`
@@ -20,8 +20,7 @@ second controller.
 The upstream ClusterRole is retained because it is the controller's
 reconciler contract. No application control-plane identity is granted these
 controller permissions by this package. The release serves and stores
-`agents.x-k8s.io/v1beta1` plus the extension API needed by the staged Mastra
-resources.
+`agents.x-k8s.io/v1beta1` plus the extension API.
 
 This controller is infrastructure only. It does not create a tenant, create a
 Sandbox, or grant application control-plane RBAC.

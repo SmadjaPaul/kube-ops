@@ -69,8 +69,8 @@ Le merge de `website` et d'`Atlas` reste humain. La liste `NO_MERGE_REPOS` du sc
 même sans fichier de release. L'agent ouvre la PR et fournit les preuves requises par le dépôt.
 
 **Dépôts admis sur Pi et classe faible risque (PLT-639, D-2026-12-01-01).** Les dépôts de `pi.admit` dans
-`pi-release.json` rejoignent cette liste dès la lecture de la release, même quand leur admission est retirée pour
-un passage (preuve absente) : aucune tâche LLM ne reçoit la consigne AUTRE-DEPOT ou REPRISE qui merge. Pour un dépôt
+`pi-release.json` rejoignent cette liste dès la lecture de la release : aucune tâche LLM ne reçoit la consigne
+AUTRE-DEPOT ou REPRISE qui merge. Pour un dépôt
 de `LOW_RISK_JSON` (aujourd'hui agent-harness : cinq comptes rendus et notices d'outils de `docs/`, cités un par un ;
 `README.md`, les politiques et tout nouveau fichier sont sensibles), la consigne FAIBLE-RISQUE ([optio-intake.md](optio-intake.md)) s'ajoute : une PR verte dont tous
 les fichiers sont dans la liste est mergée par la tâche ou sa reprise, avec un commentaire de trace ; toute autre PR
@@ -115,49 +115,50 @@ Le planificateur accepte un fichier local `--pi-release`. Il part de l'export
 | `pi.image` | Référence OCI de l'image de pod Optio dérivée, épinglée par `@sha256:<digest>` |
 | `pi.bundles` | Objet qui associe chaque profil admis à la référence OCI épinglée de son bundle |
 | `pi.admit` | Noms des dépôts autorisés à démarrer de nouvelles tâches d'implémentation en Pi. Comparaison insensible à la casse |
-| `pi.evidence` | Pour `--apply`, une preuve par dépôt admis : `pi.evidence.<dépôt>` = `{optio: "0.26.4", image, task}`, `image` identique à `pi.image`, `task` l'UUID de la tâche canari de ce dépôt. La forme historique `pi.evidence` = `{optio, image, task}` ne vaut que si un seul dépôt est admis |
 
 L'essai à blanc détaille `agentType: "pi"`, profil, image et bundle des tâches admises. Une release invalide
 arrête le passage avant tout appel réseau : ses exceptions de merge humain sont illisibles. En mode écriture, un
-`OPTIO_PI_CREDENTIAL_ID` absent désactive Pi pour tout le passage. Un dépôt admis dont la preuve est absente,
-illisible ou non conforme est retiré seul : ses nouvelles tâches restent sur Claude Code, les dépôts prouvés gardent
-Pi, les autres actions continuent, `errors` augmente et le code de sortie vaut 1. Avant toute
-écriture, le dispatcher relit chaque UUID auprès d'Optio : la tâche du même espace doit utiliser Pi,
-viser exactement le dépôt dont elle est la preuve, être dans l'état `pr_opened` ou `completed` et avoir une PR
-détectée. Le dispatcher relit également le journal `FACTORY_PI_EVIDENCE` via l'API Optio et exige le même
-identifiant de tâche, le profil et le digest de bundle de ce dépôt. La preuve d'un dépôt ne vaut jamais pour un autre,
-même de profil identique. Le digest de l'image réellement
-chargée reste une preuve externe à relever depuis `status.containerStatuses[].imageID` du pod ; l'API de tâche
-Optio ne fournit pas cette attestation. Le dispatcher envoie
+`OPTIO_PI_CREDENTIAL_ID` absent désactive Pi pour tout le passage ; l'identifiant doit être un UUID. Le dispatcher
+ne demande plus de tâche canari artificielle à chaque changement d'image (décision PLT-671 du 02/12). La sélection
+Pi reste limitée à `pi.admit`, filtrée par le coupe-circuit PLT-691, et le pod ne démarre qu'avec les digests déclarés
+dans la release. Une preuve runtime préalable n'est pas exigée : l'absence de `pi.evidence` ne limite pas les tâches
+réelles suivantes. `pi.evidence` est un registre d'observation postérieure ; une preuve absente, périmée ou
+indisponible est signalée sans désactiver l'admission ni faire échouer le dispatch.
+Le digest effectivement chargé reste à vérifier par un observateur autorisé via
+`status.containerStatuses[].imageID` ; l'API de tâche Optio ne l'atteste pas. Le dispatcher envoie
 `agentType: "pi"`, `metadata.agentOptions.piModel` et
-`metadata.agentOptions.credential: "secret:<id>"` à l'API Optio. `autoMerge` et `autoResume` restent à
-`false`, et `maxRetries` vaut `0`. La session Pi ouvre une PR sans la fusionner. Pi reçoit les mêmes alias
+`metadata.agentOptions.credential: "secret:<id>"` à l'API Optio. `autoMerge` reste à
+`false` (`autoResume` aussi, sauf la reprise native d'agent-harness ci-dessous), et `maxRetries` vaut `0`. La session Pi ouvre une PR sans la fusionner. Pi reçoit les mêmes alias
 Agentgateway `text/strong` et `code/frontier` que les tâches existantes.
 L'export Atlas peut ajouter des exceptions de merge humain, y compris pour les tâches qui restent sur Claude.
 
-**Avant d'activer une admission**
+**Admission et observation runtime**
 
-1. Publier l'image et le bundle. Donner au binaire le manifeste candidat minimal avec le dépôt canari
-   dans `pi.admit` et les références des bundles. Ce manifeste distinct ne contient pas le digest de sa
-   propre image. Le job planifié reste sans `--pi-release` pendant le canari manuel.
-   Le binaire `pi` de l'image doit accepter la commande native
-   d'Optio et produire ses événements JSONL `message_end` et `agent_settled`. L'adaptateur v0.26.4 passe
+1. Publier et vérifier les digests d'image et de bundle. Pour l'admission d'un dépôt, préparer une PR réservée
+   qui met à jour ensemble `pi-release.json` et `pi-image.yaml`. Il n'y a pas de canari artificiel par image ni de
+   preuve préalable obligatoire. La réussite de tâches réelles est observée après leur exécution ; elle ne constitue
+   pas une condition administrative pour les tâches suivantes. Le registre optionnel `pi.evidence` conserve des
+   références de tâche, d'image et de version Optio pour vérification best-effort du dépôt, de la PR et de la ligne
+   `FACTORY_PI_EVIDENCE`. Une erreur de lecture ou un écart de preuve produit un avertissement, sans changer
+   `pi.admit`, les quotas ou le coupe-circuit. L'image reste épinglée au digest. Le binaire `pi` doit accepter la
+   commande native
+   d'Optio et produire ses événements JSONL `message_end` et `agent_settled`. L'adaptateur v0.26.9 passe
    `OPTIO_TASK_ID`, `OPTIO_REPO_URL` et `OPTIO_PROMPT`. Il exécute `pi --print --mode json` avec
    `--no-extensions` et le seul MCP intégré. Le binaire dérivé relie ce contrat au bundle et au profil
    résolu depuis le dépôt. Le dispatcher ne transmet ni l'image ni d'environnement personnalisé par tâche.
-   [Commande native Optio](https://github.com/jonwiggins/optio/blob/v0.26.4/apps/api/src/utils/pi-command.ts)
-   · [Adaptateur Pi](https://github.com/jonwiggins/optio/blob/v0.26.4/packages/agent-adapters/src/pi.ts)
-2. Donner l'image Pi aux pods du seul dépôt canari `terraform-provider-aiostreams` par la politique
+   [Commande native Optio](https://github.com/jonwiggins/optio/blob/v0.26.9/apps/api/src/utils/pi-command.ts)
+   · [Adaptateur Pi](https://github.com/jonwiggins/optio/blob/v0.26.9/packages/agent-adapters/src/pi.ts)
+2. Donner l'image Pi aux seuls dépôts explicitement sélectionnés par la politique
    `k8s/infrastructure/security/optio-agents/pi-image.yaml` (MutatingAdmissionPolicy). Elle remplace, à la
    création du pod, l'image du conteneur `main` par le digest publié et ajoute le secret de tirage
    `optio-ghcr-pull`. Aucun preset, aucune valeur `agent.image` et aucun autre pod ne changent. Le preset
-   d'Optio ne convient pas : le worker v0.26.4 passe le preset seul, et le préfixe et le tag sont communs à
+   d'Optio ne convient pas : le worker v0.26.9 passe le preset seul, et le préfixe et le tag sont communs à
    tous les presets. L'image doit dériver d'une image d'agent qui contient un compilateur C
    (`optio-agent-node`) : `go test -race` en a besoin, `optio-agent-base` n'en a pas. Go vient du dépôt
    (`.optio/setup.sh`) ou de l'image. Un pod déjà actif garde son image : attendre sa suppression par Optio
-   (inactivité), puis relever `status.containerStatuses[].imageID` du pod neuf.
-   [Worker Optio](https://github.com/jonwiggins/optio/blob/v0.26.4/apps/api/src/workers/task-worker.ts)
-   · [Pool de pods](https://github.com/jonwiggins/optio/blob/v0.26.4/apps/api/src/services/repo-pool-service.ts)
+   (inactivité), puis relever `status.containerStatuses[].imageID` du pod neuf avec une identité de lecture autorisée.
+   [Worker Optio](https://github.com/jonwiggins/optio/blob/v0.26.9/apps/api/src/workers/task-worker.ts)
+   · [Pool de pods](https://github.com/jonwiggins/optio/blob/v0.26.9/apps/api/src/services/repo-pool-service.ts)
 3. La clé virtuelle `optio-pi` et la ligne privée `OPENAI_API_KEY` sont posées par GitOps
    ([optio-gateway.md](optio-gateway.md)). Lire `credential=secret:<uuid>` dans le journal du dernier Job
    `optio-secret-sync`. Donner au dispatcher seulement cet UUID par `OPTIO_PI_CREDENTIAL_ID`. Le binaire
@@ -165,11 +166,12 @@ L'export Atlas peut ajouter des exceptions de merge humain, y compris pour les t
    évite le repli d'Optio vers toutes les clés de fournisseurs disponibles. La tâche ne doit sélectionner
    aucun secret de pod (`podSecrets` absent). Vérifier le modèle servi (métrique de la passerelle,
    `api_key="optio-pi"`) et l'absence de clé fournisseur brute ou d'identité de production dans la tâche.
-   [Sélection du credential](https://github.com/jonwiggins/optio/blob/v0.26.4/apps/api/src/services/pi-provider-secrets.ts)
-4. Créer manuellement une tâche Pi canari bornée sur un pod neuf. Vérifier la sélection du profil, le bundle,
-   le résultat natif visible dans Optio et l'appel Agentgateway. Reporter le UUID et le digest observé dans la
-   release externe, sous `pi.evidence.<dépôt>`. Comparer le
-   plan du dispatch sans `--apply` avec l'état réel avant la première écriture.
+   [Sélection du credential](https://github.com/jonwiggins/optio/blob/v0.26.9/apps/api/src/services/pi-provider-secrets.ts)
+4. Après le merge de l'admission, observer les tâches réelles : UUID Optio, version du worker, modèle/route
+   Agentgateway, dépôt, PR, digest d'image chargé, événements de fin et résultat des checks. Enregistrer les tâches
+   observées dans `pi.evidence` pour l'audit ; ne pas en faire un prérequis d'admission. Le retour arrière consiste à
+   retirer le dépôt de `pi.admit` par PR
+   réservée ; le coupe-circuit continue à suspendre automatiquement une admission en cas d'échec qualifié.
 
 Les nouvelles revues et reprises de PR restent sur Claude. Les corrections CI d'un dépôt admis en Pi partent en Pi
 (PLT-682). Les tâches Pi en échec sont reprises sous les mêmes plafonds que les tâches Claude Code (PLT-681) : le
@@ -179,15 +181,37 @@ tâches sur Claude sans conversion des tâches existantes. Pour rendre au dépô
 fois ses tâches Pi terminées : revert de la politique `pi-image.yaml`, puis suppression du pod inactif par
 Optio. Aucun preset ou réglage du travail planifié n'est changé par ce raccord.
 
+Reprise native bornée (PLT-773) : seules les tâches Pi de ticket d'agent-harness (jamais une REPRISE, revue,
+correction ou tâche Claude Code créée par le dispatch) sont créées avec `autoResume: true`. Optio les reprend
+seul sur conflit, CI rouge ou demande de changement, 3 fois au plus. Les tâches Claude restent sous le garde
+quota du dispatch. Le dispatch ne crée aucune `[REPRISE …]` sur une tâche portant déjà `autoResume=true`, même
+si la liste des dépôts natifs est vidée ; il garde la reprise d'une PR verte (PLT-639), les relances et le claim ;
+`autoMerge` reste `false`.
+
+Coupe-circuit, deux variables distinctes :
+
+- `OPTIO_NATIVE_RESUME_REPOS=""` dans le job dispatch : plus de tâche native créée. Les tâches déjà créées
+  avec `autoResume=true` restent réservées à Optio et ne sont pas reprises par le dispatch. Le transfert au
+  dispatch n'est sûr qu'après avoir mis explicitement `autoResume=false` sur la tâche Optio.
+- `OPTIO_MAX_AUTO_RESUMES` (déploiement Optio) : plafond par défaut, surchargé par le plafond du dépôt dans Optio
+  (`maxAutoResumes`). L'UI du dépôt agent-harness n'expose pas cette valeur : plafond effectif 3 NOT_PROVEN tant
+  qu'il n'est pas confirmé dans une vue qui la montre. `0` ne coupe pas un dépôt qui a sa valeur ; il ne rend
+  pas non plus les REPRISE au dispatch. Pour arrêter les nouvelles reprises natives : vider la première variable.
+
+Après plafond : `needs_attention`, reprise manuelle (un Resume de Paul rend 3 reprises de plus). La reprise
+native n'applique ni `quota.jq` ni `owner_gate_verdict` : le quota passerelle/abonnement n'est pas refroidi
+après 429 et une porte propriétaire rouge peut provoquer jusqu'à 3 reprises inutiles. Le dispatch conserve
+ces gardes pour ses propres reprises. Ces limites justifient le périmètre Pi seulement ; tout travail dépendant
+de l'abonnement Claude reste en attente ou est transféré explicitement vers Pi/MiniMax avant sa prise.
+
 **Release versionnée.** La release du travail planifié est
 [`scripts/optio/pi-release.json`](../../scripts/optio/pi-release.json) : export Atlas, image et bundles par digest,
-dépôts admis et une preuve par dépôt (UUID de tâche, aucun secret). Le travail planifié la télécharge depuis `main`
-comme `dispatch.sh`, et reçoit `OPTIO_PI_CREDENTIAL_ID` (UUID du credential, pas sa valeur) dans sa commande.
-`tests/harness/optio-pi-release-test.sh` vérifie la forme, les épinglages, l'égalité avec l'image de `pi-image.yaml`
-et une preuve par dépôt admis. Ajouter un dépôt : canari Pi sur un pod neuf, puis son nom dans `pi.admit` et sa preuve
-dans `pi.evidence`, dans la même PR. Nouvelle image : tant que son canari manque, laisser `pi.admit` et `pi.evidence` vides ; les dépôts retirés
-démarrent leurs nouvelles tâches sur Claude Code, sans erreur du passage, avec la consigne de merge de leur
-`factory_merge`. Retour arrière : vider `pi.admit` dans ce fichier (effet au passage suivant) ;
+les dépôts admis, et aucun secret. Le travail planifié la télécharge depuis `main` comme `dispatch.sh`, et reçoit
+`OPTIO_PI_CREDENTIAL_ID` (UUID du credential, pas sa valeur) dans sa commande. `tests/harness/optio-pi-release-test.sh`
+vérifie la forme, les épinglages, l'égalité avec l'image de `pi-image.yaml` et le bundle du profil admis.
+Ajouter un dépôt ou changer une image : PR réservée avec les références épinglées ; pas de canari artificiel.
+Une admission absente du manifeste reste sur Claude Code. Retour arrière : vider `pi.admit` dans ce fichier
+(effet au passage suivant) ;
 retour complet : retirer `--pi-release` de la commande du travail planifié.
 
 ## Places
@@ -231,9 +255,12 @@ Quota vide, un lancement ne produit que des 429 : 430 réponses 429 relevées le
 un quota vide. Le dispatch déduit l'état du quota de `GET /api/tasks`, sans appel au modèle, sans clé et sans appel
 réseau de plus.
 
-**Signal** : une tâche `failed` dont `errorMessage` contient `usage limit` ou `rejected (429)` avant `Agent stderr`,
-ou la cause du runner Pi `rate_limited: gateway 429` (PLT-680) ou `quota_exhausted:` (PLT-671, agent-harness#170),
-en tête du message ou au début de sa dernière ligne non vide (événement `pi_runner_error` du runner). La même chaîne ailleurs dans stderr ne compte pas. La date est
+**Signal** : une tâche `failed` dont le verdict de quota est reconnu. La reconnaissance est partagée
+(PLT-750, `scripts/optio/quota.jq`) : la cause du fournisseur (`usage limit`, `weekly limit`, `429` seul) avant
+`Agent stderr`, la cause du runner Pi `rate_limited: gateway 429` (PLT-680) ou `quota_exhausted:` (PLT-671,
+agent-harness#170) en tête du message ou au début de sa dernière ligne non vide (événement `pi_runner_error`).
+La même chaîne ailleurs dans stderr ne compte pas. Le dispatch calcule ce verdict une fois, à la lecture des
+données, et le transmet au sélecteur : la garde, la reprise et la sélection reconnaissent la même cause. La date est
 `completedAt` (repli `updatedAt`). La plus récente compte.
 
 | Âge du dernier échec | Effet |
@@ -243,8 +270,18 @@ en tête du message ou au début de sa dernière ligne non vide (événement `pi
 | 30 min à 6 h, et un agent lancé après l'échec a abouti ou tourne depuis 15 min | normal |
 | plus de 6 h, aucun échec, ou état illisible | normal |
 
+**Par réserve (PLT-659)** : la garde est calculée et appliquée séparément pour chaque réserve de quota.
+`abonnement` : tâches Claude Code Sonnet ou Opus (labels `agent:claude`, `agent:opus`, owner `workspace`).
+`passerelle` : tout le reste, MiniMax `text/strong` de Claude Code et Pi, qui passent par la même passerelle et le
+même fournisseur. Un échec de quota ne retient que les lancements de sa réserve (essai compris) : un abonnement vide
+ne bloque plus les tickets MiniMax (constaté après kube-ops#2342), et inversement. Les tickets d'un abonnement fermé
+ne sont pas donnés au sélecteur (ils ne prennent pas les places des autres) ; les autres lancements d'une réserve
+au plafond sont écartés après le plan, dans l'ordre d'écriture. Aucun lancement ne change de réserve : jamais vers
+MiniMax, jamais vers une clé payante.
+
 Annulations, clôtures, verdicts et commentaires Linear continuent. L'action écartée apparaît dans `skipped` avec
-`id` `quota` ; la raison est aussi écrite sur stderr. Le code de retour ne change pas.
+`id` `quota` (raison préfixée par la réserve) et, pour chaque lancement retiré, son nom et la raison
+« quota <réserve> : … » ; la raison est aussi écrite sur stderr. Le code de retour ne change pas.
 
 **La file ne reste pas bloquée** : un échec est oublié après 6 h (la fenêtre du forfait est de 5 h) ; une date
 illisible ou située plus de 5 min dans le futur est ignorée ; si le calcul échoue, la garde est sautée.
@@ -280,6 +317,10 @@ lus ni retenus. La garde ne couvre ni les tâches créées à la main ni le tria
    par Optio est comptée et n'arrête pas les suivantes. Si le nom
    `[IDENTIFIANT]`, `[REVUE PR-N <sha8>]` ou `[CORRIGE PR-N k]` existe déjà, le script s'abstient et
    l'écarte avec la raison.
+   Une revue, une correction ou une reprise relit aussi l'état en direct de sa PR
+   (`GET /api/pull-requests/status`) juste avant sa création : PR fermée ou mergée entre la lecture du passage
+   et la création, aucune tâche (PLT-659, `[CORRIGE PR-2324 1]` créée une minute après le merge). Une lecture
+   impossible ne retient rien.
 6. **Les reprises** — une tâche de ticket échouée sans PR est reprise, quel que soit son dépôt. Le ticket doit
    encore être à travailler (requête Linear `OptioRetry`) : non assigné, sans `Needs-operator`, `Différé` ni
    `attend:*`, sans bloqueur ouvert ; tâche de code avec `wip:optio` et état à faire ou « In Progress » ;
@@ -297,8 +338,9 @@ lus ni retenus. La garde ne couvre ni les tâches créées à la main ni le tria
    **Reprise bornée (PLT-533)** — une tâche de ticket finie sans PR que cette règle ne reprend pas
    (`needs_attention`, ou `failed` d'un agent Pi) n'enterre plus le ticket : quand toutes ses tâches `[ID]…` sont
    dans ce cas, sans reprise en attente ni tâche de vérification, le sélecteur crée `[ID] <titre> (tentative N)`.
-   Deux tentatives au plus hors échecs de quota (`usage limit`, `429`, cause Pi `rate_limited: gateway 429`
-   — PLT-680), six tâches au total ; au-delà :
+   Deux tentatives au plus hors échecs de quota (verdict partagé, PLT-750 : `usage limit`, `weekly limit`, `429`
+   seul, causes Pi `rate_limited: gateway 429` — PLT-680 — et `quota_exhausted:` — PLT-671), six tâches au total ;
+   au-delà :
    `tentatives épuisées`, aucune création. Le triage horaire libère le ticket (Todo, commentaire daté avec la
    catégorie de la cause, jamais un extrait de journal) et, au plafond, pose `Needs-operator` avec le geste attendu
    ([optio-triage.md](optio-triage.md)).
@@ -339,8 +381,13 @@ enregistré, une PR dont le titre porte `(IDENTIFIANT)` ou `[IDENTIFIANT]`, cré
   donne un commentaire sur le ticket (« PR prête, merge attendu »). De même (PLT-603) pour une PR verte d'un
   autre dépôt dont la description porte une ligne « Merge réservé à Paul : … » : les consignes AUTRE-DEPOT et
   REPRISE la demandent pour toute exception de merge. Le diff d'un dépôt privé n'est pas lu : sans cette ligne,
-  la reprise part comme avant. Un échec de CI, un conflit ou une demande de changement (`reviewStatus` de l'API Optio)
-  est toujours repris, dépôts sans merge compris, dans la limite des 3 reprises.
+  la reprise part comme avant. Un conflit ou une demande de changement (`reviewStatus` de l'API Optio) est toujours
+  repris, dépôts sans merge compris, dans la limite des 3 reprises. Un échec de CI aussi, sauf sur une PR réservée
+  (PLT-659) : ses check-runs sont lus sur GitHub (`TRIAGE_GITHUB_READ_TOKEN` s'il est valide, sinon sans jeton pour un
+  dépôt public). Seule une porte d'approbation de Paul en échec (`policy-check` sans approbation,
+  `pr-scope-check`) : aucune reprise, avis « merge attendu » qui le dit. Un autre check rouge : reprise. Checks
+  illisibles (dépôt privé sans jeton, le cas du Job actuel) : aucune reprise, l'avis le dit. Avant, agent-harness#154,
+  #116, homelab-infra#868, #858 recevaient 3 reprises chacune pendant qu'elles attendaient Paul.
 * Brouillon d'un autre dépôt : repris seulement sur une demande de changement d'un autre que Paul (auteurs lus par
   `GET /api/pr-inbox`). Refus écrit en commentaire : lu sur les dépôts publics (`terraform-provider-*`, anonyme) pour
   une PR verte réservée ; l'API Optio ne rend pas le texte des commentaires, donc sur un dépôt privé il n'est pas
@@ -376,6 +423,28 @@ triage, qui relit la PR sur GitHub ([optio-triage.md](optio-triage.md)). Il n'é
 tâche (branche `optio/task-<id>` du même dépôt, auteur `homelab-optio-factory[bot]`) ; sinon, ou si la PR est
 illisible, le ticket reste ouvert avec `wip:optio` et la clôture est un geste humain. Si l'écriture Linear échoue,
 la tâche n'est pas annulée.
+
+## Revues, corrections et reprises « sans PR » puis annulées (PLT-659)
+
+Constat (72 h au 02/12) : environ 50 tâches réussies (`[REPRISE ...]`, `[CORRIGE PR-N k]`, `[REVUE PR-N sha]`)
+finissent en `needs_attention` avec « Agent completed successfully but did not open a pull request », puis
+passent à `cancelled` (exemple : `[REVUE PR-2325 9ba9f01b]` a mergé kube-ops#2325 à 11:23:46, `needs_attention`
+à 11:24:48, annulée par le passage de 11:30).
+
+Cause exacte (Optio 0.26.9, `apps/api/src/workers/task-worker.ts`, `shouldEscalateNoPr`) : toute tâche de dépôt
+de type `coding` qui finit en succès sans PR nouvellement détectée passe `running -> needs_attention`
+(déclencheur `completed_without_pr`). Seules les tâches `taskType: "review"` (sous-tâches internes d'Optio) y
+échappent. `then: exits` ne change rien : c'est `autoResume: false`, posé par le dispatch hors agent-harness. Optio n'a aucune
+transition `needs_attention -> completed` : la seule sortie est l'annulation. Le dispatch annule donc ces
+tâches sans objet au passage suivant (étape 4 ci-dessus, `requires_state: needs_attention`) ; elles ne prennent
+aucune place (`needs_attention` n'est pas compté). Le délai de 20 min à 2 h 30 mesuré est la durée de la tâche
+elle-même, pas un retard du dispatch (`createdAt` -> annulation).
+
+Aucun contournement par la forme de la tâche n'est sûr : sans `repoUrl`, l'agent n'a plus le jeton GitHub du
+dépôt ; `taskType: "review"` change l'isolation et rattache le résultat à une tâche parente. L'état `cancelled`
+de ces tâches n'est donc pas un échec : le bilan doit les lire comme des rôles finis (le `resultSummary` reste
+lisible). Correctif durable : en amont, dans Optio (`shouldEscalateNoPr` sans escalade pour une tâche qui n'attend
+pas de PR).
 
 ## Ticket en cours dès la tâche (PLT-584)
 
@@ -449,6 +518,13 @@ description, la revue part au passage suivant. Une PR refusée et laissée en br
 PR sur un chemin réservé : le merge est réservé à Paul ([optio-review.md](optio-review.md)). Après son approbation et
 « Ready for review », une revue peut partir ; sa consigne lui interdit de merger ou de remettre la PR en brouillon.
 
+## Ticket annulé (PLT-659)
+
+Les tâches `[PLT-n] …` actives du cluster (ni finies, ni `pr_opened`, ni `needs_attention`) sont confrontées à Linear
+par la requête `OptioCanceled` (30 tickets au plus). Un ticket `canceled` ou `duplicate`, annulé après la création de
+la tâche, la fait annuler (`cancellations`). Ticket Done, rouvert, sans date d'annulation ou illisible : rien.
+Avant, seule une PR fermée arrêtait une tâche : PLT-706 n'avait aucune PR enregistrée dans Optio.
+
 ## Vérification RUNTIME (PLT-580)
 
 Le triage remet en Todo, sans `wip:optio`, un ticket dont la PR mergée est « Part of » ou sans ligne `Fixes`
@@ -467,8 +543,24 @@ prouvée, avec le commentaire « Reste : preuve RUNTIME ». Le dispatch ne le pr
   faute de PR) et écrit dans Linear un commentaire `optio-dispatch, preuve RUNTIME <id8> : Preuve RUNTIME : …` (une
   fois par tâche). `proven` passe aussi le ticket à Done ; `needs_operator` pose `Needs-operator` ; `not_proven` ou
   l'absence de ligne laissent le ticket ouvert. La tâche restée en `needs_attention` est ensuite annulée.
+* Vérificateur sans accès (PLT-659) : le verdict `no_access` poste `Vérificateur sans accès …`, sans `Needs-operator`
+  ni Done. Une seconde tentative a lieu après 24 h ; deux verdicts de ce type postérieurs au dernier commentaire
+  « Reste : preuve RUNTIME » laissent le ticket à la voie locale. Une panne passagère est `not_proven`.
+* Dépôt (PLT-659) : quand la seule ligne `Niveau:` du ticket dit `STATIC` ou `CI` (texte sans RUNTIME) et que la PR est
+  dans un autre dépôt configuré du même propriétaire, la tâche tourne dans ce dépôt. Sinon elle tourne dans kube-ops.
 * Pas de boucle : le triage ne remet pas en Todo un ticket dont une tâche de vérification est active ou terminée
   depuis moins de 24 h. Une requête `OptioVerify` en erreur est comptée dans `errors`, le reste du passage continue.
+
+## Tranche suivante (PLT-642)
+
+Une nouvelle tâche `[PLT-n] titre (tranche N)` est admise quand tout est vrai : ticket `wip:optio` à faire
+(`unstarted`), sans assigné ni autre `wip:*` ; toutes les PR du ticket (tâches et pièces jointes Linear) lues mergées
+sur GitHub, avec « Part of <ticket> » et une ligne « Reste : », sans `Fixes` ; toutes ses tâches terminales, sans reprise
+en attente. Plafonds : 6 tâches par ticket, et moins de 2 tâches sans PR (hors quota). Lecture impossible (dépôt privé sans
+`TRIAGE_GITHUB_READ_TOKEN`), plus de 10 lectures de PR par passage : aucune tâche. Pour un dépôt privé, les secrets de pod du
+travail de dispatch doivent contenir ce nom, comme ceux du triage ; sans lui le journal dit `illisible sans
+TRIAGE_GITHUB_READ_TOKEN` et le ticket reste en « travail existant ». Le triage retire `wip:optio` d'un
+ticket qui porte déjà « Reste : preuve RUNTIME » : s'il passe avant le dispatch, remettre le label.
 
 ## Sortie
 

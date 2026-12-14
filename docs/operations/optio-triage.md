@@ -22,6 +22,10 @@ supprime rien, ne merge rien et n'écrit rien dans Optio (requêtes `GET` seulem
    tâche : l'identifiant du ticket dans le titre du lien (`[ID]`), dans la branche, dans le corps de la PR
    (`Fixes`, `Closes`, `Part of`) puis le type du lien Linear. Une PR qui cite d'autres tickets et pas celui-ci
    est contradictoire : aucune écriture de fermeture, un commentaire `PR contradictoire` une seule fois.
+   PLT-659 : avant ce commentaire, le corps de la PR mergée est lu ; `Part of` ce ticket la rattache (une PR peut
+   servir plusieurs tickets), `Fixes` seulement si une tâche `[ID]` de ce ticket l'a ouverte : la tâche d'un ticket n'en
+   clôt pas un autre. Corps illisible pour un temps : rien. La PR d'un sous-ticket n'est pas
+   contradictoire pour son parent.
    - Tâche active et ticket en Backlog ou Todo : le ticket passe à In Progress (sauf label de blocage).
    - PR ouverte liée : le ticket passe à In Review, avec un commentaire `PR ouverte <lien>` une seule fois par PR
      (un humain qui le remet à In Progress n'est pas écrasé).
@@ -34,8 +38,11 @@ supprime rien, ne merge rien et n'écrit rien dans Optio (requêtes `GET` seulem
      Tête absente, PR non confirmée mergée, commit absent ou autre tête : ticket inchangé, `preuve illisible`
      dit une fois, PR non relue ensuite (supprimer le commentaire pour relire). Panne GitHub : journal seul.
      404 (dépôt privé) : jamais Done sur ce lien ; retour à la vérification RUNTIME ci-dessous, avec ce motif.
+   - Niveau STATIC ou CI (PLT-659) : aucune clôture directe sur PR mergée et checks verts. Le texte libre (« Part of »
+     en gras, titre « Reste ») et un ticket rouvert par Paul la rendraient fausse ; la vérification ci-dessous, dans le
+     dépôt de la PR, juge le critère.
    - Sinon (`Part of`, pas de ligne `Fixes` prouvée) : un commentaire `Reste : preuve RUNTIME du critère de fin`
-     une seule fois, ticket remis en Todo, `wip:optio` retiré, label `exec:local` ajouté s'il n'a aucun label
+     une seule fois (il cite la ligne `Reste :` de la PR quand elle est lisible), ticket remis en Todo, `wip:optio` retiré, label `exec:local` ajouté s'il n'a aucun label
      `exec:*`. Le dispatch ne le reprend pas (le nom de tâche existe) : le triage et la voie locale le jugent.
      Ce retour a lieu une fois par PR : un ticket repris ensuite (sans `wip:optio`) n'est pas remis en Todo.
      Le dispatch crée alors une tâche `[ID] vérification RUNTIME` (PLT-580, [optio-dispatch.md](optio-dispatch.md)) : tant
@@ -58,13 +65,17 @@ supprime rien, ne merge rien et n'écrit rien dans Optio (requêtes `GET` seulem
    session Optio ».
    Un échec `rate_limited: gateway 429` (PLT-680, runner Pi) est un échec de quota : la catégorie de la cause est
    « quota du modèle (429) » et il ne compte pas parmi les tentatives hors quota.
-3. **Candidats** — Backlog ou Todo, sans assigné, sans `wip:*`, sans `Needs-operator`, `Différé`, `Attend:*` ni
+   **Parents** (PLT-659) — parent In Progress, ou découpé par le triage, dont tous les sous-tickets sont finis (un Done
+   au moins, 19 au plus) : un avis `sous-tickets finis`, une fois, 5 par passage, avant le rangement des orphelins. Jamais de clôture. Le réglage natif
+   de Linear (équipe > Workflow > « Parent auto-close ») clôt le parent quand tous ses sous-tickets sont Done.
+3. **Candidats** — Backlog ou Todo, sans assigné, sans `exec:local` ni ligne `Exécutant: agent local` (PLT-659), sans `wip:*`, sans `Needs-operator`, `Différé`, `Attend:*` ni
    `Research`, sans bloqueur ouvert, sans sous-ticket ouvert, sans tâche Optio à son nom, et pas déjà jugé.
    Ordre : priorité Linear, palier, nombre de tickets débloqués, ancienneté (Atlas `priorities.yaml`).
 4. **Modèle** — seulement s'il reste une place dans la file (15 tickets `wip:optio` en attente au plus) et au moins
    un candidat : un appel par passage, 12 tickets au plus. Sinon aucun jeton consommé.
 5. **Écritures** — `take` : ligne `Dépôt:` si elle manque, puis `wip:optio` ; le sélecteur du dispatch doit
-   accepter le ticket. `split` : 2 à 4 sous-tickets, jamais d'un sous-ticket, 2 découpages par passage au plus,
+   accepter le ticket. `split` : 2 à 4 sous-tickets, jamais d'un sous-ticket, 2 découpages par passage au plus ; le parent perd
+   `wip:optio` dès qu'un sous-ticket est créé (les sous-tickets portent le travail),
    aucun sous-ticket dont le titre (ou sa partie après « : ») commence par « Vérifier », « Vérification » ou « Confirmer » (règles Atlas
    [Fin d'un ticket](https://github.com/SmadjaPaul/Atlas/blob/main/policies/coordination.md#fin-dun-ticket)).
    `block` : label adapté, commentaire avec la raison et le geste attendu. `later` : un commentaire.
@@ -77,7 +88,7 @@ supprime rien, ne merge rien et n'écrit rien dans Optio (requêtes `GET` seulem
    - Tickets arrêtés par la factory (commentaire `optio-dispatch, blocage …` ou `tentatives épuisées`) et pas encore
      revus (aucun commentaire de verdict `optio-triage` plus récent ; « PR ouverte », « orphelin » ou « reprise » ne
      comptent pas) : Backlog ou Todo seulement, avec `wip:optio` (le retirer sort le ticket de la factory,
-     superviseur compris), sans assigné, sans verrou `wip:claude-*`, sans `Différé`, `Attend:*` ni `Research`,
+     superviseur compris), sans assigné ni ligne `Exécutant: agent local`, sans verrou `wip:claude-*`, sans `Différé`, `Attend:*` ni `Research`,
      sans `Needs-operator` sauf s'il vient du commentaire `tentatives épuisées`, sans bloqueur ni sous-ticket
      ouvert, sans tâche active, et dont chaque PR (lien Linear ou `prUrl` d'une tâche liée) est mergée ou fermée
      (un état illisible compte comme ouvert). Plafond : 3 marqueurs de verdict en 21 jours. 4 au plus, un appel
@@ -150,6 +161,13 @@ Retirer : enlever le nom des secrets de pod, supprimer le secret privé et la cl
 
 Une PR liée par son seul corps et illisible à ce passage laisse le ticket inchangé : aucune règle
 « orphelin » ne s'applique.
+
+## Alerte (PLT-759)
+
+Le CronJob `optio-triage-watch` lit les passages du travail toutes les 3 minutes (lecture seule de la base
+Optio). Il échoue si le dernier passage fini est `failed` ou si aucun passage créé depuis 150 minutes n'a réussi.
+`OptioTriageUnhealthy` (critical, ntfy) suit en moins de 10 minutes ; elle reste active sans répétition
+avant 12 h et se résout au premier passage réussi. Si le travail est recréé, mettre à jour `TRIAGE_WORK_ID`.
 
 ## Arrêter
 

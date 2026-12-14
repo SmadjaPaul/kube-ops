@@ -1,0 +1,26 @@
+# Overlay RHDH — Scorecards (PLT-725). INERT : les trois packages sont desactives. Support :
+# Red Hat Tech Preview. Dependance : filecheck exige des entites Component avec
+# backstage.io/source-location (ingestion catalogue, hors perimetre de cette PR).
+dynamicPlugins:
+  plugins:
+    - package: 'oci://quay.io/rhdh/red-hat-developer-hub-backstage-plugin-scorecard@sha256:51c58070557a1391ab7471a142eedbbad0db485030b296c21221c9985ee1ef99'
+      enabled: false
+    - package: 'oci://quay.io/rhdh/red-hat-developer-hub-backstage-plugin-scorecard-backend@sha256:2803980ce5d2f5aeeeff9af2f829f3ba521cb242d428e713a2448854d6a435d0'
+      enabled: false
+      pluginConfig:
+        scorecard:
+          dataRetentionDays: 365
+    - package: 'oci://quay.io/rhdh/red-hat-developer-hub-backstage-plugin-scorecard-backend-module-filecheck@sha256:094503b0a8000d645caa131e69e135c80394e627e3e12818afce6601ccf62539'
+      enabled: false
+appConfig:
+  scorecard:
+    metricProviders:
+      filecheck:
+        fileExistence:
+          options:
+            files:
+              # GitOps declare : chemin present dans le depot (preuve STATIC).
+              gitops: k8s/applications/platform/rhdh-poc/argocd-app.yaml
+              # Sauvegarde declaree : emplacement attendu, absent du depot aujourd'hui ;
+              # le module rendra "missing", jamais un vert invente.
+              backup: k8s/applications/platform/rhdh-poc/backup.yaml

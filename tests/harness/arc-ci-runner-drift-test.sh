@@ -1,0 +1,364 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+root="$(git rev-parse --show-toplevel)"
+tmp="$(mktemp -d)"
+trap 'rm -rf -- "$tmp"' EXIT
+mkdir -p "$tmp/image" "$tmp/repo" "$tmp/homelab" "$tmp/harness" "$tmp/unrecognized"
+
+cat >"$tmp/repo/mise.toml" <<'EOF'
+[tools]
+python = "3.15.2"
+ripgrep = "16.0.0"
+node = "26.13.1"
+prek = "0.5.12"
+uv = "0.13.5"
+ruff = "0.8.6"
+EOF
+cat >"$tmp/repo/mise.lock" <<'EOF'
+[[tools.python]]
+version = "3.15.2"
+[[tools.ripgrep]]
+version = "16.0.0"
+[[tools.node]]
+version = "26.13.1"
+[[tools.prek]]
+version = "0.5.12"
+[[tools.uv]]
+version = "0.13.5"
+[[tools.ruff]]
+version = "0.8.6"
+EOF
+cat >"$tmp/homelab/mise.toml" <<'EOF'
+[tools]
+python = "3.12"
+ripgrep = "14"
+node = "26.13.1"
+uv = "0.13"
+gh = "2.106.0"
+talosctl = "1.14.6"
+EOF
+cat >"$tmp/homelab/mise.lock" <<'EOF'
+[[tools.python]]
+version = "3.12.13"
+[[tools.ripgrep]]
+version = "14.1.1"
+[[tools.node]]
+version = "26.13.1"
+[[tools.uv]]
+version = "0.13.5"
+[[tools.gh]]
+version = "2.106.0"
+[[tools.talosctl]]
+version = "1.14.6"
+EOF
+cat >"$tmp/harness/mise.toml" <<'EOF'
+[tools]
+node = "22.23.5"
+python = "3.12.13"
+prek = "0.5.11"
+uv = "0.13.5"
+ruff = "0.8.6"
+EOF
+cat >"$tmp/harness/mise.lock" <<'EOF'
+[[tools.node]]
+version = "22.23.5"
+[[tools.python]]
+version = "3.12.13"
+[[tools.prek]]
+version = "0.5.11"
+[[tools.uv]]
+version = "0.13.5"
+[[tools.ruff]]
+version = "0.8.6"
+EOF
+cat >"$tmp/image/mise.toml" <<'EOF'
+[tools]
+python = "3.12"
+ripgrep = "14"
+node = ["22.23.5", "26.13.1"]
+gh = "2.106.0"
+talosctl = "1.14.6"
+prek = ["0.5.12", "0.5.11"]
+uv = "0.13.5"
+ruff = "0.8.6"
+EOF
+cat >"$tmp/image/mise.lock" <<'EOF'
+[[tools.python]]
+version = "3.12.13"
+[[tools.ripgrep]]
+version = "14.1.1"
+[[tools.node]]
+version = "26.13.1"
+[[tools.node]]
+version = "22.23.5"
+[[tools.gh]]
+version = "2.106.0"
+[[tools.talosctl]]
+version = "1.14.6"
+[[tools.prek]]
+version = "0.5.12"
+[[tools.prek]]
+version = "0.5.11"
+[[tools.uv]]
+version = "0.13.5"
+[[tools.ruff]]
+version = "0.8.6"
+EOF
+
+script="$root/images/arc-ci-runner/drift.py"
+source "$root/images/arc-ci-runner/gh-api.sh"
+test "$(arc_ci_runner_gh_error_status 'gh: Not Found (HTTP 404)')" = 404
+
+cat >"$tmp/image-before.toml" <<'EOF'
+[tools]
+kubectl = ["1.37.2", "1.37.3"]
+ripgrep = ["14.1.1", "16.0.0"]
+EOF
+cat >"$tmp/image-after.toml" <<'EOF'
+[tools]
+kubectl = "1.37.3"
+ripgrep = ["14.1.1", "16.0.0"]
+EOF
+changed_tools="$(python3 -I "$script" --changed-tools --before-toml "$tmp/image-before.toml" --image-toml "$tmp/image-after.toml")"
+test "$changed_tools" = kubectl
+echo 'LOCK_REFRESH_SCOPE=PASS changed_tools=kubectl unchanged_tools=ripgrep'
+
+# Exercise the exact inventory reader with a fake gh client. A 404 for an
+# individual absent version file is safe; authorization, rate-limit, server,
+# and network errors must fail closed. Every file read must use the pinned SHA.
+mkdir -p "$tmp/fake-bin" "$tmp/fake-repo"
+cat >"$tmp/fake-bin/gh" <<'FAKE_GH'
+#!/usr/bin/env bash
+set -euo pipefail
+args="$*"
+printf '%s\n' "$args" >> "$GH_FAKE_LOG"
+if [[ "$args" == *"--jq .default_branch"* ]]; then
+  echo main
+elif [[ "$args" == *"/commits/main"* ]]; then
+  echo 0123456789abcdef0123456789abcdef01234567
+elif [[ "$args" == *"contents?ref=0123456789abcdef0123456789abcdef01234567"* ]]; then
+  exit 0
+elif [[ "$args" == *"contents/.node-version?ref=0123456789abcdef0123456789abcdef01234567"* ]]; then
+  case "${GH_FAKE_MODE:-404}" in
+    404) echo 'gh: Not Found (HTTP 404)' >&2; exit 1 ;;
+    403) echo 'gh: Forbidden (HTTP 403)' >&2; exit 1 ;;
+    429) echo 'gh: API rate limit exceeded (HTTP 429)' >&2; exit 1 ;;
+    500) echo 'gh: Internal Server Error (HTTP 500)' >&2; exit 1 ;;
+    network) echo 'network request failed' >&2; exit 1 ;;
+  esac
+elif [[ "$args" == *"contents/"* ]]; then
+  echo 'gh: Not Found (HTTP 404)' >&2
+  exit 1
+else
+  echo "unexpected fake gh call: $args" >&2
+  exit 2
+fi
+FAKE_GH
+chmod +x "$tmp/fake-bin/gh"
+export PATH="$tmp/fake-bin:$PATH"
+export GH_FAKE_LOG="$tmp/fake-gh.log"
+if ! arc_ci_runner_read_repository kube-ops "$tmp/fake-repo"; then
+  echo 'legitimate per-file 404 marked inventory incomplete' >&2
+  exit 1
+fi
+if grep -v 'ref=0123456789abcdef0123456789abcdef01234567' "$tmp/fake-gh.log" | grep 'contents/' >/dev/null; then
+  echo 'version files were read from different/unpinned revisions' >&2
+  exit 1
+fi
+for mode in 403 429 500 network; do
+  rm -f "$tmp/fake-repo"/*
+  if GH_FAKE_MODE="$mode" arc_ci_runner_read_repository kube-ops "$tmp/fake-repo" >/dev/null; then
+    echo "incomplete GitHub read $mode allowed inventory/pruning" >&2
+    exit 1
+  fi
+done
+echo 'GITHUB_CONTENT_READ_ERRORS=PASS fake_gh=404,403,429,500,network snapshot=pinned-sha'
+
+actual="$(python3 -I "$script" --image-toml "$tmp/image/mise.toml" --repo-dir "$tmp/repo" --repo-dir "$tmp/homelab" --repo-dir "$tmp/harness")"
+python3 -I - "$actual" <<'PY'
+import json, sys
+
+items = {(item["tool"], item["version"]) for item in json.loads(sys.argv[1])}
+assert items == {("python", "3.15.2"), ("ripgrep", "16.0.0")}, items
+PY
+
+python3 -I "$script" --apply --prune --image-toml "$tmp/image/mise.toml" --repo-dir "$tmp/repo" --repo-dir "$tmp/homelab" --repo-dir "$tmp/harness" >/dev/null
+python3 -I - "$tmp/image/mise.toml" <<'PY'
+import sys, tomllib
+
+tools = tomllib.load(open(sys.argv[1], "rb"))["tools"]
+assert tools["python"] == ["3.12", "3.15.2"], tools["python"]
+assert tools["ripgrep"] == ["14", "16.0.0"], tools["ripgrep"]
+assert tools["node"] == ["22.23.5", "26.13.1"], tools["node"]
+assert tools["prek"] == ["0.5.12", "0.5.11"], tools["prek"]
+assert tools["uv"] == "0.13.5", tools["uv"]
+assert tools["ruff"] == "0.8.6", tools["ruff"]
+assert tools["gh"] == "2.106.0", tools["gh"]
+assert tools["talosctl"] == "1.14.6", tools["talosctl"]
+PY
+
+# packageManager est le pnpm execute (PLT-705) : un mise.toml en avance ne le retire pas,
+# et une seule version reste une chaine, lue telle quelle par le Dockerfile.
+mkdir -p "$tmp/web" "$tmp/web-image"
+printf '{"packageManager":"pnpm@10.17.1+sha512.abc"}\n' >"$tmp/web/package.json"
+printf '[tools]\n"npm:pnpm" = "10.34.9"\n' >"$tmp/web/mise.toml"
+printf '[tools]\n"npm:pnpm" = "10.17.1"\n' >"$tmp/web-image/mise.toml"
+python3 -I "$script" --apply --prune --image-toml "$tmp/web-image/mise.toml" --repo-dir "$tmp/web" >/dev/null
+grep -qx '"npm:pnpm" = \["10.17.1", "10.34.9"\]' "$tmp/web-image/mise.toml"
+# Le controle du Dockerfile lit les deux formes et attend la premiere version (celle que mise lie).
+read_pnpm="$(grep -oE "sed -n 's/\^\"npm:pnpm\"[^']*'" "$root/images/arc-ci-runner/Dockerfile")"
+[[ -n "$read_pnpm" ]]
+[[ "$(eval "$read_pnpm \"$tmp/web-image/mise.toml\"")" == 10.17.1 ]]
+printf '"npm:pnpm" = "10.34.9"\n' >"$tmp/pnpm-scalar.toml"
+[[ "$(eval "$read_pnpm \"$tmp/pnpm-scalar.toml\"")" == 10.34.9 ]]
+printf '{"packageManager":"pnpm@10.34.9"}\n' >"$tmp/web/package.json"
+python3 -I "$script" --apply --prune --image-toml "$tmp/web-image/mise.toml" --repo-dir "$tmp/web" >/dev/null
+grep -qx '"npm:pnpm" = "10.34.9"' "$tmp/web-image/mise.toml"
+# Sans version a retirer, aucune reecriture : sinon le workflow voit une derive.
+printf '[tools]\n"npm:pnpm" = ["10.34.9"]\n' >"$tmp/web-image/mise.toml"
+python3 -I "$script" --apply --prune --image-toml "$tmp/web-image/mise.toml" --repo-dir "$tmp/web" >/dev/null
+grep -qx '"npm:pnpm" = \["10.34.9"\]' "$tmp/web-image/mise.toml"
+
+# A tool unknown to the image is reported and cannot be silently ignored.
+cat >"$tmp/unrecognized/mise.toml" <<'EOF'
+[tools]
+not-a-real-tool = "1.11.0"
+EOF
+cat >"$tmp/unrecognized/mise.lock" <<'EOF'
+[[tools.not-a-real-tool]]
+version = "1.11.0"
+EOF
+unknown="$(python3 -I "$script" --image-toml "$tmp/image/mise.toml" --repo-dir "$tmp/unrecognized")"
+python3 -I - "$unknown" <<'PY'
+import json, sys
+
+assert json.loads(sys.argv[1]) == [{"tool": "not-a-real-tool", "version": "1.11.0"}]
+PY
+if python3 -I "$script" --apply --image-toml "$tmp/image/mise.toml" --repo-dir "$tmp/unrecognized" >"$tmp/unknown.out" 2>&1; then
+  echo "drift applied an unsupported image tool instead of failing" >&2
+  exit 1
+fi
+grep -q 'outil not-a-real-tool absent' "$tmp/unknown.out"
+
+python3 -I - "$root" <<'PY'
+import sys, tomllib
+from pathlib import Path
+
+root = Path(sys.argv[1])
+workflow = (root / ".github/workflows/arc-ci-runner-drift.yaml").read_text()
+assert 'arc_ci_runner_read_repository "$repo" "$d"' in workflow
+assert 'all=0' in workflow and 'continue' in workflow
+reader = (root / "images/arc-ci-runner/gh-api.sh").read_text()
+assert 'contents/$file?ref=$commit' in reader
+assert 'status" != 404' in reader
+assert '--changed-tools' in workflow and 'mise lock --platform linux-x64,linux-arm64 "${lock_tools[@]}"' in workflow
+assert 'version: 2026.12.2' in workflow
+dockerfile = (root / "images/arc-ci-runner/Dockerfile").read_text()
+e2e_workflow = (root / ".github/workflows/e2e-static.yaml").read_text()
+assert "contents: read" in workflow
+assert "\n  pull-requests: write" not in workflow
+assert "permission-pull-requests: write" in workflow
+assert "git push --force" not in workflow
+assert "persist-credentials: false" in workflow
+assert "publish-drift-pr.sh" in workflow
+assert "kubectl talosctl vale ruff; do" in dockerfile
+assert 'expected_ruff="$(MISE_OFFLINE=1 MISE_AUTO_INSTALL=false MISE_EXEC_AUTO_INSTALL=false mise exec -- ruff --version)"' in dockerfile
+assert 'test "$(ruff --version)" = "$expected_ruff"' in dockerfile
+assert 'expected_prek="$(MISE_OFFLINE=1 MISE_AUTO_INSTALL=false MISE_EXEC_AUTO_INSTALL=false mise exec -- prek --version)"' in dockerfile
+assert 'test "$(prek --version)" = "$expected_prek"' in dockerfile
+assert "restore setup-node@v7.1.0 and plain npm commands on ARC" in e2e_workflow
+
+declared = tomllib.loads((root / "images/arc-ci-runner/mise.toml").read_text())["tools"]["prek"]
+declared_versions = declared if isinstance(declared, list) else [declared]
+locked_entries = tomllib.loads((root / "images/arc-ci-runner/mise.lock").read_text())["tools"]["prek"]
+locked_by_version = {entry["version"]: entry for entry in locked_entries}
+assert set(declared_versions) == set(locked_by_version), (declared_versions, list(locked_by_version))
+gh_entries = tomllib.loads((root / "images/arc-ci-runner/mise.lock").read_text())["tools"]["gh"]
+assert [entry["version"] for entry in gh_entries] == ["2.106.0"], gh_entries
+for version in declared_versions:
+    for platform in ("linux-x64", "linux-arm64"):
+        section = locked_by_version[version][f"platforms.{platform}"]
+        assert section["checksum"].startswith("sha256:")
+        assert "prek-" in section["url"] and "linux" in section["url"]
+PY
+
+# The two ARC jobs that run repository Node tests must use the lock at runtime,
+# with automatic tool downloads disabled. Report other execution surfaces
+# explicitly so hosted jobs are not represented as ARC evidence.
+python3 -I - "$root" <<'PY'
+import re, sys, tomllib
+from pathlib import Path
+
+root = Path(sys.argv[1])
+lock = tomllib.loads((root / "mise.lock").read_text())
+image_lock = tomllib.loads((root / "images/arc-ci-runner/mise.lock").read_text())
+image_versions = {
+    (tool, item["version"])
+    for tool, entries in image_lock["tools"].items()
+    for item in (entries if isinstance(entries, list) else [entries])
+    if isinstance(item, dict) and "version" in item
+}
+repo_versions = {
+    (tool, item["version"])
+    for tool, entries in lock["tools"].items()
+    for item in (entries if isinstance(entries, list) else [entries])
+    if isinstance(item, dict) and "version" in item
+}
+assert repo_versions <= image_versions, sorted(repo_versions - image_versions)
+print(f"IMAGE_LOCK_COVERAGE=PASS kube_ops={len(repo_versions)} image={len(image_versions)}")
+node_versions = [item["version"] for item in lock["tools"]["node"]]
+assert node_versions == ["26.14.0"], node_versions
+assert (root / ".nvmrc").read_text().strip() == node_versions[0]
+
+arc_node_jobs = (
+    ("e2e-static.yaml", "validate-e2e"),
+    ("lasuite-wopi.yaml", "scenarios"),
+)
+for workflow, job in arc_node_jobs:
+    path = root / ".github/workflows" / workflow
+    text = path.read_text()
+    blocks = re.split(r"(?m)^  [A-Za-z0-9_-]+:\s*$", text)
+    names = re.findall(r"(?m)^  ([A-Za-z0-9_-]+):\s*$", text)
+    assert job in names, (workflow, job)
+    body = blocks[names.index(job) + 1]
+    assert "runs-on: kube-ops-pr-ci-arc" in body, (workflow, job)
+    assert "mise exec --" in body and 'MISE_AUTO_INSTALL: "false"' in body, (workflow, job)
+    assert 'MISE_EXEC_AUTO_INSTALL: "false"' in body and 'MISE_OFFLINE: "1"' in body, (workflow, job)
+    assert 'MISE_LOCKED: "1"' in body, (workflow, job)
+    assert "actions/setup-node" not in body, (workflow, job)
+    assert "node --version" in body, (workflow, job)
+    print(f"WORKFLOW_TOOLCHAIN=PASS workflow={workflow} job={job} runner=ARC node={node_versions[0]} source=mise.lock auto_install=false")
+
+workflow_dir = root / ".github/workflows"
+hosted_jobs = set()
+for path in sorted(workflow_dir.glob("*.y*ml")):
+    lines = path.read_text().splitlines()
+    jobs_at = next((i for i, line in enumerate(lines) if line == "jobs:"), None)
+    if jobs_at is None:
+        continue
+    starts = [i for i in range(jobs_at + 1, len(lines)) if re.fullmatch(r"  [A-Za-z0-9_-]+:\s*", lines[i])]
+    for pos, start in enumerate(starts):
+        job = lines[start].strip().removesuffix(":")
+        end = starts[pos + 1] if pos + 1 < len(starts) else len(lines)
+        body = "\n".join(lines[start:end])
+        runner_match = re.search(r"(?m)^    runs-on:\s*(.+?)\s*$", body)
+        if not runner_match:
+            continue
+        runner = runner_match.group(1).strip()
+        if runner.startswith("ubuntu-"):
+            hosted_jobs.add((path.name, job))
+            source = "workflow-setup-node" if "actions/setup-node" in body else "host-default-or-workflow-tools"
+            print(f"WORKFLOW_SCOPE=INFO workflow={path.name} job={job} runner=GitHub-hosted selection={source} (not ARC proof)")
+        elif "arc" in runner:
+            if "post-merge-verify" in path.name:
+                assert "scripts/ci-install-tools.sh" in body, (path.name, job)
+                source = "ci-install-tools.sh"
+            else:
+                source = "mise.lock" if "mise exec --" in body else "unqualified"
+            print(f"WORKFLOW_SCOPE=INFO workflow={path.name} job={job} runner={runner} selection={source}")
+assert ("v1-contract.yaml", "validate") in hosted_jobs
+assert ("stateful-plan.yaml", "plan") in hosted_jobs
+PY
+
+echo 'ARC_CI_RUNNER_DRIFT=PASS'

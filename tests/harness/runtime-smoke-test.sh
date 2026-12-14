@@ -12,14 +12,7 @@ cat >"$tmp/routes.json" <<'JSON'
     {
       "metadata": {
         "namespace": "smoke",
-        "name": "active-healthy",
-        "ownerReferences": [
-          {
-            "apiVersion": "openclaw.rocks/v1alpha1",
-            "kind": "OpenClawInstance",
-            "uid": "active-healthy"
-          }
-        ]
+        "name": "active-healthy"
       },
       "spec": {
         "parentRefs": [
@@ -63,14 +56,7 @@ cat >"$tmp/routes.json" <<'JSON'
     {
       "metadata": {
         "namespace": "smoke",
-        "name": "active-no-endpoint",
-        "ownerReferences": [
-          {
-            "apiVersion": "openclaw.rocks/v1alpha1",
-            "kind": "OpenClawInstance",
-            "uid": "active-no-endpoint"
-          }
-        ]
+        "name": "active-no-endpoint"
       },
       "spec": {
         "parentRefs": [
@@ -114,167 +100,7 @@ cat >"$tmp/routes.json" <<'JSON'
     {
       "metadata": {
         "namespace": "smoke",
-        "name": "suspended-by-spec",
-        "ownerReferences": [
-          {
-            "apiVersion": "openclaw.rocks/v1alpha1",
-            "kind": "OpenClawInstance",
-            "uid": "suspended-by-spec"
-          }
-        ]
-      },
-      "spec": {
-        "parentRefs": [
-          {
-            "name": "internal"
-          }
-        ],
-        "hostnames": [
-          "suspended-by-spec.example.test"
-        ],
-        "rules": [
-          {
-            "backendRefs": [
-              {
-                "name": "suspended-by-spec"
-              }
-            ]
-          }
-        ]
-      },
-      "status": {
-        "parents": [
-          {
-            "parentRef": {
-              "name": "internal"
-            },
-            "conditions": [
-              {
-                "type": "Accepted",
-                "status": "True"
-              },
-              {
-                "type": "ResolvedRefs",
-                "status": "True"
-              }
-            ]
-          }
-        ]
-      }
-    },
-    {
-      "metadata": {
-        "namespace": "smoke",
-        "name": "suspended-by-phase",
-        "ownerReferences": [
-          {
-            "apiVersion": "openclaw.rocks/v1alpha1",
-            "kind": "OpenClawInstance",
-            "uid": "suspended-by-phase"
-          }
-        ]
-      },
-      "spec": {
-        "parentRefs": [
-          {
-            "name": "internal"
-          }
-        ],
-        "hostnames": [
-          "suspended-by-phase.example.test"
-        ],
-        "rules": [
-          {
-            "backendRefs": [
-              {
-                "name": "suspended-by-phase"
-              }
-            ]
-          }
-        ]
-      },
-      "status": {
-        "parents": [
-          {
-            "parentRef": {
-              "name": "internal"
-            },
-            "conditions": [
-              {
-                "type": "Accepted",
-                "status": "True"
-              },
-              {
-                "type": "ResolvedRefs",
-                "status": "True"
-              }
-            ]
-          }
-        ]
-      }
-    },
-    {
-      "metadata": {
-        "namespace": "smoke",
-        "name": "absent-indeterminate",
-        "ownerReferences": [
-          {
-            "apiVersion": "openclaw.rocks/v1alpha1",
-            "kind": "OpenClawInstance",
-            "uid": "missing"
-          }
-        ]
-      },
-      "spec": {
-        "parentRefs": [
-          {
-            "name": "internal"
-          }
-        ],
-        "hostnames": [
-          "absent-indeterminate.example.test"
-        ],
-        "rules": [
-          {
-            "backendRefs": [
-              {
-                "name": "absent-indeterminate"
-              }
-            ]
-          }
-        ]
-      },
-      "status": {
-        "parents": [
-          {
-            "parentRef": {
-              "name": "internal"
-            },
-            "conditions": [
-              {
-                "type": "Accepted",
-                "status": "True"
-              },
-              {
-                "type": "ResolvedRefs",
-                "status": "True"
-              }
-            ]
-          }
-        ]
-      }
-    },
-    {
-      "metadata": {
-        "namespace": "smoke",
-        "name": "resumed",
-        "ownerReferences": [
-          {
-            "apiVersion": "openclaw.rocks/v1alpha1",
-            "kind": "OpenClawInstance",
-            "uid": "resumed"
-          }
-        ]
+        "name": "resumed"
       },
       "spec": {
         "parentRefs": [
@@ -459,18 +285,6 @@ jq '.items += [
 ]' "$tmp/routes.json" >"$tmp/routes.updated.json"
 mv "$tmp/routes.updated.json" "$tmp/routes.json"
 
-cat >"$tmp/openclawinstances.json" <<'JSON'
-{
-  "items": [
-    {"metadata": {"uid": "active-healthy"}, "spec": {"suspended": false}, "status": {"phase": "Running"}},
-    {"metadata": {"uid": "active-no-endpoint"}, "spec": {"suspended": false}, "status": {"phase": "Running"}},
-    {"metadata": {"uid": "suspended-by-spec"}, "spec": {"suspended": true}, "status": {"phase": "Running"}},
-    {"metadata": {"uid": "suspended-by-phase"}, "spec": {"suspended": false}, "status": {"phase": "Suspended"}},
-    {"metadata": {"uid": "resumed"}, "spec": {"suspended": false}, "status": {"phase": "Running"}}
-  ]
-}
-JSON
-
 cat >"$tmp/interceptorroutes.json" <<'JSON'
 {
   "items": [
@@ -493,9 +307,6 @@ case "$args" in
   *' -n optio '*)
     echo "optio read: $args" >&2
     exit 97
-    ;;
-  *'get openclawinstances.openclaw.rocks -n smoke -o json'*)
-    cat "$SMOKE_FIXTURE_DIR/openclawinstances.json"
     ;;
   *'get interceptorroutes -n smoke -o json'*)
     cat "$SMOKE_FIXTURE_DIR/interceptorroutes.json"
@@ -583,17 +394,16 @@ else
 fi
 
 [[ "$status" -ne 0 ]] || { printf 'expected active failures in fixture\n%s\n' "$output" >&2; exit 1; }
-[[ "$output" == *'RUNTIME_SMOKE_TESTED=8'* ]] || { printf '%s\n' "$output" >&2; exit 1; }
-[[ "$output" == *'RUNTIME_SMOKE_FAILURES=4'* ]] || { printf '%s\n' "$output" >&2; exit 1; }
-[[ "$output" == *'RUNTIME_SMOKE_SKIPPED_DISABLED_BY_DESIGN=3'* ]] || { printf '%s\n' "$output" >&2; exit 1; }
+[[ "$output" == *'RUNTIME_SMOKE_TESTED=7'* ]] || { printf '%s\n' "$output" >&2; exit 1; }
+[[ "$output" == *'RUNTIME_SMOKE_FAILURES=3'* ]] || { printf '%s\n' "$output" >&2; exit 1; }
+[[ "$output" == *'RUNTIME_SMOKE_SKIPPED_DISABLED_BY_DESIGN=1'* ]] || { printf '%s\n' "$output" >&2; exit 1; }
 
 report="$tmp/artifacts/results.jsonl"
-[[ "$(jq -s 'length' "$report")" == 11 ]] || exit 1
+[[ "$(jq -s 'length' "$report")" == 8 ]] || exit 1
 [[ "$(jq -s '[.[] | select(.result == "PASS")] | length' "$report")" == 4 ]] || exit 1
-[[ "$(jq -s '[.[] | select(.result == "FAIL")] | length' "$report")" == 4 ]] || exit 1
-[[ "$(jq -s '[.[] | select(.result == "SKIPPED_DISABLED_BY_DESIGN")] | length' "$report")" == 3 ]] || exit 1
+[[ "$(jq -s '[.[] | select(.result == "FAIL")] | length' "$report")" == 3 ]] || exit 1
+[[ "$(jq -s '[.[] | select(.result == "SKIPPED_DISABLED_BY_DESIGN")] | length' "$report")" == 1 ]] || exit 1
 [[ "$(jq -s '[.[] | select(.route == "active-no-endpoint" and .result == "FAIL" and (.reasons | contains("no-ready-endpoint")))] | length' "$report")" == 1 ]] || exit 1
-[[ "$(jq -s '[.[] | select(.route == "absent-indeterminate" and .result == "FAIL")] | length' "$report")" == 1 ]] || exit 1
 [[ "$(jq -s '[.[] | select(.route == "resumed" and .result == "PASS")] | length' "$report")" == 1 ]] || exit 1
 [[ "$(jq -s '[.[] | select(.route == "active-healthy" and .result == "PASS" and .kedaManaged == true and .httpAttempts == 2)] | length' "$report")" == 1 ]] || exit 1
 [[ "$(jq -s '[.[] | select(.route == "executor-zero" and .result == "SKIPPED_DISABLED_BY_DESIGN" and .reasons == "statefulset-zero-replicas")] | length' "$report")" == 1 ]] || exit 1
@@ -605,10 +415,6 @@ report="$tmp/artifacts/results.jsonl"
 [[ "$(jq -s '[.[] | select(.route == "executor-zero" and .routePass == "NOT_EXECUTED" and .functionalPass == "NOT_EXECUTED")] | length' "$report")" == 1 ]] || exit 1
 if grep -q 'executor-zero' "$tmp/curl.log"; then
   printf 'zero-scaled executor route must not be probed\n' >&2
-  exit 1
-fi
-if grep -q 'suspended-by-' "$tmp/curl.log"; then
-  printf 'suspended routes must not be probed\n' >&2
   exit 1
 fi
 if grep -q -- '--resolve public.example.test:443:10.0.20.192' "$tmp/curl.log"; then
@@ -629,7 +435,7 @@ summary="$(
 )" || summary_status=$?
 [[ "$summary_status" -ne 0 ]] || { printf 'summary mode must exit non-zero on failures\n%s\n' "$summary" >&2; exit 1; }
 grep -qx 'VERIFY=FAIL' <<<"$summary" || { printf 'summary mode must print VERIFY=FAIL\n%s\n' "$summary" >&2; exit 1; }
-grep -qx 'FAILURES=4' <<<"$summary" || { printf 'summary mode must count 4 failures\n%s\n' "$summary" >&2; exit 1; }
+grep -qx 'FAILURES=3' <<<"$summary" || { printf 'summary mode must count 3 failures\n%s\n' "$summary" >&2; exit 1; }
 rm -f "$(sed -n 's/^EVIDENCE=//p' <<<"$summary")"
 
-printf '%s\n' 'RUNTIME_SMOKE_SUSPENSION_TEST=PASS'
+printf '%s\n' 'RUNTIME_SMOKE_TEST=PASS'

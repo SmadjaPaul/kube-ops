@@ -1,4 +1,4 @@
-# PLT-542: the Pi image, for the agent pods of the admitted repositories only. Optio 0.26.4 has no image
+# PLT-542: the Pi image, for the agent pods of the admitted repositories only. Optio 0.26.9 has no image
 # per repository (the task worker passes the preset alone, and every preset shares one prefix and one
 # tag), and it cannot set imagePullSecrets on the pods it creates. This policy changes, at pod
 # creation, the image of the main container and adds the pull secret `optio-ghcr-pull`. The other
@@ -31,7 +31,7 @@ spec:
           [
             JSONPatch{op: "test", path: "/spec/containers/0/name", value: "main"},
             JSONPatch{op: "replace", path: "/spec/containers/0/image",
-              value: "ghcr.io/smadjapaul/factory-optio-pi@sha256:f501e187f33d0b1ff849616bc2e2b10465c9818f797ce7fca2cd20d658dc39c2"},
+              value: "ghcr.io/smadjapaul/factory-optio-pi@sha256:f36cf38424995f95307b404dfcafcc85c4125afbac19dcfa11b896e7fa9fd6b5"},
             JSONPatch{op: "add", path: "/spec/imagePullSecrets",
               value: [{"name": "optio-ghcr-pull"}]}
           ]
@@ -59,6 +59,7 @@ spec:
           values:
             - https___github.com_smadjapaul_terraform-provider-aiostreams
             - https___github.com_smadjapaul_agent-harness
+            - https___github.com_smadjapaul_website
 
 ---
 apiVersion: admissionregistration.k8s.io/v1
@@ -99,3 +100,4 @@ spec:
           values:
             - https___github.com_smadjapaul_terraform-provider-aiostreams
             - https___github.com_smadjapaul_agent-harness
+            - https___github.com_smadjapaul_website

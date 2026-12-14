@@ -35,6 +35,8 @@ entries:
     attrs:
       name: Backstage (POC PLT-697)
       group: Platform
+      # Sans lancement explicite, Authentik déduit l'URL de la première redirect URI (localhost:7007).
+      meta_launch_url: https://rhdh-poc.smadja.dev/
       provider: !KeyOf backstage_provider
       policy_engine_mode: any
   # Access: authentik-admins only.

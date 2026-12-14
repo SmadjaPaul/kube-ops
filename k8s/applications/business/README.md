@@ -1,5 +1,7 @@
 # Business stack
 
+Invoice Ninja is retired since 2026-12-08 (PLT-737, see invoice-ninja/README.md); the text below is historical.
+
 The active business surface is deliberately narrow: **Invoice Ninja** is the
 Studio Lechaplais operational back office for clients, quotes, projects,
 timesheets and invoices.

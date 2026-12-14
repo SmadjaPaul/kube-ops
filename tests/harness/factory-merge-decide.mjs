@@ -1,0 +1,226 @@
+// PLT-694 : preuves négatives de la décision du mergeur, hors réseau (instantanés construits à la main).
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+import { allowedPath, evaluate, POLICY } from "../../scripts/optio/factory-merge-decide.mjs";
+import { mergeTree } from "../../scripts/optio/factory-merge-git.mjs";
+import { publish } from "../../scripts/optio/factory-review-publish.mjs";
+
+const HEAD = "a".repeat(40);
+const MAIN = "c".repeat(40);
+const REPO = POLICY.repo;
+const check = (name, app, extra = {}) => ({ id: 10, name, head_sha: HEAD, app: { id: app }, check_suite: { id: app }, status: "completed",
+  conclusion: "success", output: { title: `${name}: pass` }, ...extra });
+
+// Un monde mergeable ; chaque cas en casse une seule chose.
+function world() {
+  const required = Object.entries(POLICY.checks).map(([context, id]) => ({ context, integration_id: id }));
+  const files = [{ filename: "docs/architecture/note.md", removed: false, mode: "100644", binary: false, additions: 2, deletions: 1 }];
+  return {
+    pull: { number: 7, state: "open", merged: false, draft: false, title: "docs: note", body: null,
+      mergeable: true, mergeable_state: "blocked", user: { ...POLICY.worker }, head: { sha: HEAD, ref: "optio/task-1", repo: { full_name: REPO } },
+      base: { ref: "main", repo: { full_name: REPO } } },
+    main: MAIN,
+    compare: { status: "diverged", behind_by: 3, total_commits: 1, commits: [{ sha: HEAD, parents: [{ sha: MAIN }] }] },
+    merge: { files, overlap: false }, // résultat réel du merge (git merge-tree), seule liste de fichiers jugée
+    reviews: [], events: [], others: [],
+    checks: required.map((c) => check(c.context, c.integration_id)),
+    rules: [{ type: "update", ruleset_id: 3 }, { type: "pull_request", ruleset_id: 1 }, { type: "non_fast_forward", ruleset_id: 2 },
+      { type: "required_status_checks", ruleset_id: 1, parameters: { required_status_checks: required } }],
+    rulesets: { 1: { current_user_can_bypass: "never" }, 2: { current_user_can_bypass: "never" }, 3: { current_user_can_bypass: "pull_requests_only" } },
+  };
+}
+
+const review = (id, state, login = "someone") => ({ id, state, user: { login } });
+const dismissed = (id, state, type) => ({ event: "review_dismissed", actor: type && { type }, dismissed_review: { review_id: id, state } });
+const file = (w, filename, extra = {}) => { w.merge.files[0] = { ...w.merge.files[0], filename, ...extra }; };
+const verdict = (w) => w.checks.find((c) => c.name === "factory-review");
+const required = (w, name) => w.checks.find((c) => c.name === name);
+
+test("positif : mergeable, et une relance verte dans la même suite remplace un échec", () => {
+  assert.deepEqual(evaluate(world()), []);
+  const w = world();
+  required(w, "docs-required").conclusion = "failure";
+  w.checks.push(check("docs-required", 15368, { id: 11 }));
+  assert.deepEqual(evaluate(w), []);
+});
+
+test("recommandation ne réserve rien ; un run annulé puis rejoué vert ne juge rien", () => {
+  const w = world();
+  w.pull.body = "Recommandation validée.";
+  w.checks.push(check("pr-scope-check", 15368, { id: 9, check_suite: { id: 98 }, conclusion: "cancelled" }));
+  assert.deepEqual(evaluate(w), []);
+});
+
+test("une annulation postérieure au vert, ou sans remplaçant vert, refuse toujours", () => {
+  for (const extra of [{ id: 11, conclusion: "cancelled" }, { id: 9, conclusion: "failure" }]) {
+    const w = world();
+    w.checks.push(check("pr-scope-check", 15368, { check_suite: { id: 98 }, ...extra }));
+    assert.ok(evaluate(w).includes("check_not_green:pr-scope-check"));
+  }
+});
+
+test("une autre PR sur la même tête : une annulation n'est plus filtrée", () => {
+  const w = world();
+  w.others = [{ reviews: [], events: [] }];
+  w.checks.push(check("pr-scope-check", 15368, { id: 9, check_suite: { id: 98 }, conclusion: "cancelled" }));
+  assert.ok(evaluate(w).includes("check_not_green:pr-scope-check"));
+});
+
+const refused = {
+  // Un commit de merge fabriqué donne plusieurs bases : le diff d'une seule base cache ce qui sera annulé.
+  merge_commit_in_branch: [(w) => { w.compare.commits[0].parents.push({ sha: "d".repeat(40) }); }, (w) => { delete w.compare.commits[0].parents; }],
+  commits_unreadable: [(w) => { w.compare.total_commits = 2; }, (w) => { w.compare.commits = []; w.compare.total_commits = 0; }],
+  merge_conflict: [(w) => { w.merge = null; }],
+  base_changed: [(w) => { w.events = [{ event: "base_ref_changed" }]; }, (w) => { w.events = [{ event: "automatic_base_change_succeeded" }]; }],
+  changes_requested_elsewhere: [(w) => { w.others = [{ reviews: [review(1, "CHANGES_REQUESTED")], events: [] }]; }],
+  not_factory_author: [(w) => { w.pull.user = { login: POLICY.worker.login, id: 1 }; }],
+  fork: [(w) => { w.pull.head.repo.full_name = "x/kube-ops"; }],
+  wrong_base: [(w) => { w.pull.base.ref = "release"; }],
+  owner_reserved: [(w) => { w.pull.body = "MANDAT 12"; }, (w) => { w.pull.title = "docs: sous-mandat"; },
+    (w) => { w.pull.body = "voir le_mandat"; }],
+  not_mergeable: [(w) => { w.pull.mergeable = null; }, (w) => { w.pull.mergeable_state = "dirty"; }, (w) => { w.pull.mergeable_state = "behind"; }],
+  base_behind: [(w) => { w.rules[3].parameters.strict_required_status_checks_policy = true; }],
+  compare_unexpected: [(w) => { w.compare.status = "identical"; }, (w) => { w.main = undefined; }],
+  path_outside_mandate: [(w) => file(w, "k8s/applications/x/deployment.yaml"), (w) => file(w, "docs/operations/optio-review.md"),
+    (w) => { w.merge.files.push({ ...w.merge.files[0], filename: "AGENTS.md", removed: true }); }, (w) => file(w, "docs/operations/factory-merge.md"),
+    (w) => file(w, "docs/operations/post-merge-verify.md"), (w) => file(w, "docs/operations/service-onboarding.md"),
+    (w) => file(w, "docs/runbooks/agent-tooling-notes.md"), (w) => file(w, "docs/operations/cnpg-cluster-inventory.md"),
+    (w) => file(w, "docs/operations/note.md"), (w) => file(w, "docs/operations/alert-runbooks.md"), (w) => file(w, "docs/a.md"),
+    (w) => file(w, "docs/architecture/\u017Fecrets-migration-spec.md"), (w) => file(w, "docs/architecture/\u212Aey.md")],
+  out_of_scope: [(w) => file(w, "docs/architecture/a.md", { additions: 401 })],
+  file_mode: [(w) => file(w, "docs/architecture/a.md", { mode: "120000" })],
+  binary_file: [(w) => file(w, "docs/architecture/a.md", { binary: true })],
+  files_missing: [(w) => { w.merge.files = []; }],
+  changes_requested: [
+    (w) => { w.reviews = [review(1, "CHANGES_REQUESTED"), review(2, "COMMENTED"), review(3, "APPROVED", "other")]; },
+    (w) => { w.reviews = [review(1, "DISMISSED")]; w.events = [dismissed(1, "changes_requested", "Bot")]; },
+    (w) => { w.reviews = [review(1, "DISMISSED")]; }, // écartée sans trace : bloque
+    (w) => { w.reviews = [review(1, "CHANGES_REQUESTED"), review(2, "DISMISSED")]; w.events = [dismissed(2, "approved", "Bot")]; },
+  ],
+  "check_not_green:factory-review": [
+    (w) => { w.checks = w.checks.filter((c) => c.name !== "factory-review"); },
+    (w) => { verdict(w).app.id = 15368; }, // même nom, autre App : faux verdict
+    (w) => { verdict(w).head_sha = "b".repeat(40); }, // verdict d'une ancienne tête
+    (w) => { verdict(w).conclusion = "neutral"; },
+    (w) => { w.checks.push(check("factory-review", 6102460, { id: 11, conclusion: "failure" })); }, // revue refaite : défavorable
+    (w) => { w.checks.push(check("factory-review", 6102460, { id: 11, status: "in_progress", conclusion: null })); },
+  ],
+  // Un succès de la voie locale n'est pas un verdict du modèle : le mergeur factory ne le merge pas.
+  verdict_not_pass: [(w) => { verdict(w).output.title = "factory-review: verdict_not_approve"; },
+    (w) => { Object.assign(verdict(w), { external_id: "local-review", output: { title: "factory-review: local_review_accepted" } }); }],
+  base_overlap: [(w) => { w.merge.overlap = true; }, (w) => { delete w.merge.overlap; }],
+  // Suite d'une PR leurre sur le même SHA : son vert, plus récent, ne masque pas l'échec.
+  "check_not_green:docs-required": [(w) => {
+    required(w, "docs-required").conclusion = "failure";
+    w.checks.push(check("docs-required", 15368, { id: 11, check_suite: { id: 99 } }));
+  }],
+  check_failed_or_pending: [(w) => { w.checks.push(check("semgrep", 15368, { conclusion: "failure" })); }],
+  merge_lock_missing: [(w) => { w.rules.shift(); }],
+  merger_can_bypass: [(w) => { w.rulesets[1].current_user_can_bypass = "pull_requests_only"; }, (w) => { delete w.rulesets[2].current_user_can_bypass; }],
+  merge_lock_bypass_unexpected: [(w) => { w.rulesets[3].current_user_can_bypass = "always"; }],
+  merge_lock_not_isolated: [(w) => { w.rules[1].ruleset_id = 3; }],
+  "rule_missing:factory-review": [(w) => { w.rules[3].parameters.required_status_checks.shift(); }],
+  "rule_missing:pull_request": [(w) => { w.rules.splice(1, 1); }],
+};
+for (const [code, cases] of Object.entries(refused)) {
+  test(`refus ${code} (${cases.length})`, () => {
+    cases.forEach((mutate, index) => {
+      const w = world();
+      mutate(w);
+      assert.ok(evaluate(w).includes(code), `${code} cas ${index}: ${JSON.stringify(evaluate(w))}`);
+    });
+  });
+}
+
+test("une demande de changement levée par son auteur ou écartée par un humain ne bloque plus", () => {
+  for (const [reviews, events] of [[[review(1, "CHANGES_REQUESTED"), review(2, "APPROVED")], []],
+    [[review(1, "DISMISSED")], [dismissed(1, "changes_requested", "User")]]]) {
+    assert.deepEqual(evaluate({ ...world(), reviews, events }), []);
+  }
+});
+test("une note d'architecture reste dans le mandat", () => {
+  assert.equal(allowedPath("docs/architecture/note.md"), true);
+});
+test("contrat avec le publieur : le titre d'un refus n'est jamais « pass »", async () => {
+  const patches = [];
+  const fetchImpl = async (url, options) => {
+    if (options.method === "PATCH") patches.push(JSON.parse(options.body));
+    return new Response(JSON.stringify(options.method === "POST" ? { id: 1, app: { id: 6102460, slug: "smadja-merge-gate" } } : {}));
+  };
+  await publish({ repo: REPO, pr: 7, head: HEAD, appId: 6102460, token: "test-token", fetchImpl, record: null });
+  assert.match(patches[0].output.title, /^factory-review: (?!pass$)/);
+});
+
+// Dépôts réels : ce que le pod calcule. `change` écrit sur la branche, `moved` sur main après la séparation.
+function repository(t, { change, moved, seed }) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "merge-git-test-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const git = (...args) => execFileSync("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { encoding: "utf8" }).trim();
+  const write = (name, text) => { fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true }); fs.writeFileSync(path.join(dir, name), text); };
+  const commit = (apply) => { apply({ git, write }); git("add", "-A"); git("commit", "-qm", "c"); return git("rev-parse", "HEAD"); };
+  git("init", "-q", "-b", "main");
+  const base = commit(() => { write("docs/a.md", "1\n2\n3\n4\n5\n6\n7\n8\n"); for (const [name, text] of Object.entries(seed ?? {})) write(name, text); });
+  git("switch", "-qc", "pr");
+  const head = commit(change);
+  git("switch", "-q", "main");
+  return { dir, remote: dir, head, main: moved ? commit(moved) : base };
+}
+const edit = ({ write }) => write("docs/a.md", "1\n2\n3\n4\n5\n6\n7\nPR\n");
+
+test("renommage sur main : l'édition suit le fichier hors mandat et la PR est refusée", (t) => {
+  const repo = repository(t, { change: edit, moved: ({ git, write }) => { write("docs/runbooks/.keep", ""); git("mv", "docs/a.md", "docs/runbooks/a.md"); } });
+  const merge = mergeTree(repo);
+  assert.deepEqual(merge.files.map((f) => [f.filename, f.mode]), [["docs/runbooks/a.md", "100644"]]);
+  assert.ok(evaluate({ ...world(), merge }).includes("path_outside_mandate"));
+});
+test("conflit : aucun résultat ; binaire signalé", (t) => {
+  assert.equal(mergeTree(repository(t, { change: edit, moved: ({ write }) => write("docs/a.md", "main\n") })), null);
+  const odd = mergeTree(repository(t, { change: ({ write }) => { write("docs/b.md", "\0"); write("docs/c.md", "c\n"); } }));
+  assert.deepEqual(odd.files.map((f) => [f.filename, f.binary, f.additions]), [["docs/b.md", true, 0], ["docs/c.md", false, 1]]);
+});
+test("ni pilote de merge, ni textconv, ni hook : aucune configuration extérieure n'est lue", (t) => {
+  const repo = repository(t, { change: ({ git, write }) => { edit({ git, write }); write(".gitattributes", "*.md merge=evil diff=evil\n"); },
+    moved: ({ write }) => write("docs/a.md", "main\n2\n3\n4\n5\n6\n7\n8\n") });
+  const marker = path.join(repo.dir, "executed");
+  const hostile = path.join(repo.dir, "hostile");
+  fs.mkdirSync(hostile);
+  fs.writeFileSync(path.join(hostile, "reference-transaction"), `#!/bin/sh\ntouch ${marker}\n`, { mode: 0o755 });
+  fs.writeFileSync(path.join(hostile, ".gitconfig"), `[core]\n\thooksPath = ${hostile}\n[merge "evil"]\n\tdriver = touch ${marker}\n[diff "evil"]\n\ttextconv = touch ${marker}\n\tcommand = touch ${marker}\n`);
+  const home = process.env.HOME;
+  process.env.HOME = hostile;
+  t.after(() => { process.env.HOME = home; });
+  assert.deepEqual(mergeTree(repo).files.map((f) => f.filename), [".gitattributes", "docs/a.md"]);
+  assert.equal(fs.existsSync(marker), false);
+});
+test("noms non UTF-8 : deux noms qui se décodent pareil échangeraient taille et drapeau binaire : refus", (t) => {
+  const repo = repository(t, { change: edit });
+  const git = (args, input) => execFileSync("git", ["-C", repo.dir, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { input, encoding: "utf8" }).trim();
+  const blob = git(["hash-object", "-w", "--stdin"], "x\n");
+  const entry = (byte) => Buffer.concat([Buffer.from(`100644 ${blob}\tdocs/n`), Buffer.from([byte]), Buffer.from(".md\0")]);
+  git(["read-tree", repo.main]);
+  git(["update-index", "-z", "--index-info"], Buffer.concat([entry(0x80), entry(0x81)]));
+  const head = git(["commit-tree", git(["write-tree"]), "-p", repo.main, "-m", "c"]);
+  git(["update-ref", "refs/heads/odd", head]);
+  assert.throws(() => mergeTree({ ...repo, head }), /path_not_utf8/);
+});
+
+test("recouvrement : fichier commun, même sans conflit ou renommé ; listes de tests exemptées en ajout seul", (t) => {
+  const text = "a\nb\nc\nd\ne\n";
+  const [after, before] = [`${text}pr\n`, `main\n${text}`];
+  const overlap = (name, ours, theirs, other = name) => mergeTree(repository(t, { seed: { [name]: text },
+    change: ({ write }) => write(name, ours), moved: ({ write }) => write(other, theirs) })).overlap;
+  assert.equal(overlap("docs/b.md", after, before), true);
+  assert.equal(overlap("docs/b.md", after, before, "docs/other.md"), false);
+  const main = ({ write }) => write("docs/a.md", "main\n2\n3\n4\n5\n6\n7\n8\n");
+  assert.equal(mergeTree(repository(t, { change: ({ git }) => git("mv", "docs/a.md", "docs/b.md"), moved: main })).overlap, true);
+  for (const name of ["scripts/check-bash-tests.list", "scripts/check-bash-tests-ci.list"]) {
+    assert.equal(overlap(name, after, before), false);
+    // Ligne retirée ou changée d'un côté : recouvrement.
+    assert.equal(overlap(name, after, "b\nc\nd\ne\n"), true);
+    assert.equal(overlap(name, "a\nb\nc\nd\nE\n", before), true);
+  }
+});

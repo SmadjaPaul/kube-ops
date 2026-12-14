@@ -9,7 +9,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata: { name: invoice-ninja-redis, namespace: invoice-ninja }
 spec:
-  replicas: 1
+  replicas: 0 # PLT-737 : application retirée ; volumes, secrets et sauvegardes conservés
   strategy: { type: Recreate }
   selector:
     matchLabels: { app.kubernetes.io/name: invoice-ninja-redis }

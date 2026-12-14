@@ -1,6 +1,6 @@
 # PLT-339 (D-2026-11-25-05, MANDAT 30): Optio upstream, unmodified, chart oci://ghcr.io/jonwiggins/optio
-# 0.26.9 (digest sha256:3bc5bf3c53e3ff06c9adff51cc8d060b3bbc8b722da6196c1e3409b3509bf406, checked
-# 02/12). Chart 0.26.9 = chart 0.26.4 (only Chart.yaml version and appVersion differ); values read in tag v0.26.4 (e8abde4) still hold.
+# 0.26.12 (digest sha256:5eb539f6dff7796b3fbfbfece56604952a46494824da9afc2b58d60da4531fa9, checked
+# 07/12). Render diff 0.26.9 -> 0.26.12 reviewed in PLT-773.
 # Every secret is referenced by name (existingSecrets / existingSecret), never written here.
 
 namespace: optio
@@ -21,14 +21,14 @@ workspaces:
   creation: admins
 
 api:
-  image: {repository: ghcr.io/jonwiggins/optio-api, tag: "0.26.9@sha256:5848e948271669166f2640b9205feb3eebaf258504bd97ca9800e902cc2b5058", pullPolicy: IfNotPresent}
+  image: {repository: ghcr.io/jonwiggins/optio-api, tag: "0.26.12@sha256:ce2f4bc79736126cdd598b54b99f838aaf1356e805a9112b970fe6b5411df1a3", pullPolicy: IfNotPresent}
   replicas: 1
   resources:
     requests: {cpu: 250m, memory: 512Mi}
     limits: {cpu: "1", memory: 1Gi}
 
 web:
-  image: {repository: ghcr.io/jonwiggins/optio-web, tag: "0.26.9@sha256:2701f261a32df89a2a4b320a0c4912049d81591f75e5464986855bff2835b59d", pullPolicy: IfNotPresent}
+  image: {repository: ghcr.io/jonwiggins/optio-web, tag: "0.26.12@sha256:bbeb0c48bb4becb0fed1090528b8ada4abf2ba2b6c1577af043cdb8a93110b4a", pullPolicy: IfNotPresent}
   resources:
     requests: {cpu: 100m, memory: 256Mi}
     limits: {cpu: 500m, memory: 512Mi}
@@ -37,8 +37,8 @@ agent:
   image:
     repository: ghcr.io/jonwiggins/optio-agent-base
     # Tag only: Optio builds preset images as {prefix}{preset}:{tag}, a digest here would be wrong
-    # for every preset. optio-agent-base:0.26.9 = sha256:5b71eecec03f5ee9ffddd854c5ed081f6896457a6269223a5f061c5bb8cb8cef (02/12).
-    tag: "0.26.9"
+    # for every preset. optio-agent-base:0.26.12 = sha256:26777a4579f4cbb339634092e18e512efe65d040923002d5db37efcea7794f01 (07/12).
+    tag: "0.26.12"
     prefix: "ghcr.io/jonwiggins/optio-agent-"
   # PSA restricted: no root initContainer, runAsNonRoot on agent pods (k8s-workload-service.ts).
   rootless: true

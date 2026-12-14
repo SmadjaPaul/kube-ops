@@ -74,7 +74,9 @@ case "${FAKE_STAT_FORM:-gnu}" in
 esac
 fmt=${2:-}; file=${3:-}
 if printf '%s' "$fmt" | grep -q '%u'; then
-  printf '%s %s\n' "$("$REAL_STAT" -c '%u' "$file")" "$(mode_of "$file")"
+  # Le vrai stat du poste : GNU (-c) ou BSD (-f, macOS).
+  owner="$("$REAL_STAT" -c '%u' "$file" 2>/dev/null || "$REAL_STAT" -f '%u' "$file")"
+  printf '%s %s\n' "$owner" "$(mode_of "$file")"
 else
   printf '%s\n' "$(mode_of "$file")"
 fi

@@ -54,7 +54,13 @@ jobs:
           else
             echo "::warning title=pr-scope-check::Revues illisibles : aucune approbation prise en compte."
           fi
+          # Commits illisibles : aucune exemption Renovate (PLT-609).
+          commits=()
+          if gh api --paginate "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/commits?per_page=100" |
+            jq -s 'add' >"$RUNNER_TEMP/commits.json"; then
+            commits=(--commits "$RUNNER_TEMP/commits.json")
+          fi
           # La PR est lue en dernier : une tête inchangée ici couvre les lectures précédentes.
           gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}" >"$RUNNER_TEMP/pull.json"
           bash scripts/optio/pr-gate.sh --pull "$RUNNER_TEMP/pull.json" --files "$RUNNER_TEMP/files.json" \
-            --head-sha "$EVENT_HEAD_SHA" ${reviews[@]+"${reviews[@]}"}
+            --head-sha "$EVENT_HEAD_SHA" ${reviews[@]+"${reviews[@]}"} ${commits[@]+"${commits[@]}"}

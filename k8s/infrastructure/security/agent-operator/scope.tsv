@@ -6,7 +6,7 @@
 #
 # Critère d'admission (D-2026-11-13-01, ticket PLT-237) : workloads
 # reconstructibles seulement. Source : classe de données de
-# docs/state/cluster-reality.md (runtime du 2026-11-11, D-05), recoupée avec
+# l'instantané cluster-reality du 2026-11-11 (D-05, dans l'historique Git), recoupée avec
 # les racines Argo actives (k8s/applications/*, AppProject « applications »)
 # qui déclarent chaque namespace. À recouper avec `just runtime-inventory`.
 #

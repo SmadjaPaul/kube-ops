@@ -26,9 +26,9 @@ User-facing self-hosted applications should normally attach to the `internal` Ga
 
 Backend-only services such as databases, Redis, and vector stores should use Kubernetes Services directly unless an operator-facing route has a demonstrated need.
 
-## Private DNS target
+## Private DNS — existing implementation and simplification target
 
-The target private DNS flow is:
+The existing private DNS flow (before PLT-149 exact-name forwarding) is:
 
 ```text
 HTTPRoute
@@ -51,6 +51,12 @@ public *.smadja.dev
 
 The same FQDN can therefore resolve to the internal Gateway on the LAN and to Cloudflare from the Internet.
 
+The current exact-name resolver and UniFi FORWARD_DOMAIN rules also prevent public AAAA/HTTPS/SVCB answers for local hosts. The target is one logical private authority, with all eligible names and delegations derived from HTTPRoutes (including explicit annotations/exclusions). Evaluate native authoritative zones and eliminate redundant manual lists; retain ExternalDNS-private until full record lifecycle and rollback parity is demonstrated. Do not mask the public apex, Workers, tv or other public-only/OKE names. No forwarding loop for locally authoritative names. See PLT-149.
+
+## Remote private access (PLT-710)
+
+Owner decision 2026-12-12: reuse the OKE pattern, one NetBird account, Paul as the only human Admin, one routing peer in each Kubernetes cluster. The homelab peer is a dedicated workload, not an N100 dependency or extra VM. Use existing NetBird Networks/ESO/one-off setup key and preserve persistent peer identity. Route the internal Gateway VIP (HTTPS), UniFi DNS (UDP/TCP 53) and private Kubernetes/admin endpoints as needed. Do not advertise all pod/service CIDRs or the entire LAN by default; cluster administration is via Kubernetes API and RBAC. Conditional DNS for the private domains uses UniFi, not a second application inventory. No new public routes for administration, no general admin VPN access for autonomous workers. A stopped cluster may make this VPN path unavailable; keep direct LAN recovery and OKE Bastion. Validate from an actual remote network including OAuth/MCP, and preserve OKE.
+
 ## Internal Gateway
 
 The internal Gateway needs a stable, LAN-reachable address. The target implementation uses upstream Cilium primitives:
@@ -63,7 +69,7 @@ The concrete address and pool must be selected from live network evidence. Do no
 
 ## UniFi and AdGuard
 
-UniFi is the target local DNS data plane for application records synchronized from Kubernetes.
+UniFi remains the LAN DNS entry point. The current A/TXT synchronization and exact-name resolver are migration state; PLT-149 must qualify a single logical private application authority before removing any existing mechanism.
 
 AdGuard remains useful for DNS filtering and caching, but application-specific DNS rewrites must not become a second application registry. Legacy rewrites may remain during migration and are removed only after the private ExternalDNS path is proven.
 
@@ -78,6 +84,12 @@ A WAN outage should preserve:
 - Home Assistant and local automation paths.
 
 Features that inherently require external services can still degrade, such as SaaS LLM calls, Internet search, external SMTP, or third-party cloud APIs.
+
+## Communication patterns beyond exposure
+
+Use Service DNS and least-privilege Cilium policies/technical credentials for ordinary same-cluster APIs. Use canonical HTTPS issuer and resource URLs for OAuth/OIDC/MCP, and the KEDA interceptor where wake-up is required. MCP and LLM gateway instances remain separate; OAuth profile identity and injected upstream credentials do not establish native end-to-end OBO. Scope egress to the actual backend identity and port when needed (PLT-839); never generalize Hermes allowances to other workloads. Explicitly authorize inbound webhooks; validate signatures and idempotence. Intercluster workload connectivity and event delivery are distinct from the admin VPN and need concrete requirements, not additional components by default.
+
+The global human/agent golden path is published from [Atlas](https://github.com/SmadjaPaul/Atlas) in RHDH TechDocs; PLT-808 tracks the contract and PLT-684 tracks runtime evidence.
 
 ## Migration gates
 

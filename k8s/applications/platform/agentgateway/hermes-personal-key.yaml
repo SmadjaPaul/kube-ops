@@ -1,0 +1,41 @@
+# PLT-775: Agentgateway identity for the first Hermes personal tenant. The key is
+# generated in-cluster, separate from every Factory and other Personal consumer;
+# never store it in Doppler or Git. It is copied only to hermes-t-6e91c2a8 through
+# the k8s-agentgateway ClusterSecretStore.
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata:
+  name: llm-hermes-t-6e91c2a8
+  namespace: agentgateway
+  annotations:
+    argocd.argoproj.io/sync-wave: "-6"
+spec:
+  length: 48
+  digits: 10
+  symbols: 0
+  allowRepeat: true
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: llm-hermes-t-6e91c2a8
+  namespace: agentgateway
+  annotations:
+    kube-ops.io/secret-class: T4
+    kube-ops.io/not-data-key: "internal inference bearer credential; encrypts no persisted data"
+    argocd.argoproj.io/sync-wave: "-5"
+spec:
+  refreshPolicy: CreatedOnce
+  target:
+    name: llm-hermes-t-6e91c2a8
+    creationPolicy: Orphan
+    template:
+      engineVersion: v2
+      data:
+        HERMES_PERSONAL_T6E91C2A8_AGENTGATEWAY_KEY: "{{ .password }}"
+  dataFrom:
+    - sourceRef:
+        generatorRef:
+          apiVersion: generators.external-secrets.io/v1alpha1
+          kind: Password
+          name: llm-hermes-t-6e91c2a8

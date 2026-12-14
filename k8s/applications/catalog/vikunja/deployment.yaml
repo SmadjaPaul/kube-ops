@@ -45,6 +45,7 @@ spec:
             - name: VIKUNJA_DATABASE_PASSWORD
               valueFrom: { secretKeyRef: { name: vikunja-postgresql-app, key: password } }
             - { name: VIKUNJA_DATABASE_SSLMODE, value: "disable" }
+            - { name: VIKUNJA_SERVICE_ENABLEREGISTRATION, value: "false" }
             - { name: VIKUNJA_AUTH_OPENID_ENABLED, value: "1" }
             - { name: VIKUNJA_AUTH_OPENID_PROVIDERS_AUTHENTIK_NAME, value: "Authentik" }
             - { name: VIKUNJA_AUTH_OPENID_PROVIDERS_AUTHENTIK_AUTHURL, value: "https://auth.smadja.dev/application/o/vikunja/" }
@@ -70,6 +71,11 @@ apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   name: vikunja-files
+  labels:
+    # PLT-264 : sauvegarde Longhorn R2 par inclusion explicite (groupe offsite).
+    recurring-job.longhorn.io/source: enabled
+    recurring-job-group.longhorn.io/default: enabled
+    recurring-job-group.longhorn.io/offsite: enabled
   namespace: vikunja
   annotations:
     argocd.argoproj.io/sync-options: Prune=false,Delete=false

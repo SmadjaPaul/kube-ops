@@ -10,6 +10,12 @@ metadata:
     # paperless-hetzner-store in #1365; the operator did not restart it.
     kubectl.kubernetes.io/restartedAt: "2026-11-13T16:45:00Z"
 spec:
+  # PLT-264 : sauvegarde Longhorn R2 par inclusion explicite (groupe offsite).
+  inheritedMetadata:
+    labels:
+      recurring-job.longhorn.io/source: enabled
+      recurring-job-group.longhorn.io/default: enabled
+      recurring-job-group.longhorn.io/offsite: enabled
   instances: 1
   bootstrap:
     initdb:

@@ -7,5 +7,8 @@ resources:
   - database-r2.yaml
   - database-r2-initial-backup.yaml
   - runtime.yaml
+  - agent-share.yaml
   - app.yaml
+  - mcp.yaml
+  - networkpolicy.yaml
   - restic-backup

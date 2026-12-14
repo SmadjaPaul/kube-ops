@@ -1,0 +1,44 @@
+# yaml-language-server: $schema=https://goauthentik.io/blueprints/schema.json
+# PRD-52 : importe dans Authentik. Callback django-lasuite (oidc_login). Le secret vient du Secret
+# optionnel oidc-lasuite--drive (genere dans le cluster, PRD-155).
+version: 1
+metadata:
+  name: Apps - La Suite Drive
+  # !Env n'entre pas dans le hash du blueprint : changer ce label quand la source du secret change.
+  labels:
+    smad.dev/reconcile: "2026-12-02"
+entries:
+  - id: lasuite_drive_provider
+    model: authentik_providers_oauth2.oauth2provider
+    identifiers:
+      name: k8s.smadja.dev/personal/lasuite-drive
+    attrs:
+      authorization_flow: !Find [authentik_flows.flow, [slug, "default-provider-authorization-implicit-consent"]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, "default-provider-invalidation-flow"]]
+      signing_key: !Find [authentik_crypto.certificatekeypair, [name, "authentik Self-signed Certificate"]]
+      client_type: confidential
+      grant_types: [authorization_code]
+      client_id: lasuite-drive
+      client_secret: !Env LASUITE_DRIVE_OIDC_CLIENT_SECRET
+      redirect_uris:
+        - {url: https://drive.smadja.dev/api/v1.0/callback/, matching_mode: strict}
+      sub_mode: hashed_user_id
+      property_mappings:
+        - !Find [authentik_providers_oauth2.scopemapping, [scope_name, "openid"]]
+        - !Find [authentik_providers_oauth2.scopemapping, [scope_name, "profile"]]
+        - !Find [authentik_providers_oauth2.scopemapping, [scope_name, "email"]]
+  - id: lasuite_drive_app
+    model: authentik_core.application
+    identifiers: {slug: lasuite-drive}
+    attrs:
+      name: La Suite Drive
+      group: Personal
+      meta_launch_url: https://drive.smadja.dev
+      provider: !KeyOf lasuite_drive_provider
+      policy_engine_mode: any
+  - model: authentik_policies.policybinding
+    identifiers: {target: !KeyOf lasuite_drive_app, group: !Find [authentik_core.group, [name, "family"]]}
+    attrs: {order: 10}
+  - model: authentik_policies.policybinding
+    identifiers: {target: !KeyOf lasuite_drive_app, group: !Find [authentik_core.group, [name, "authentik-admins"]]}
+    attrs: {order: 100}

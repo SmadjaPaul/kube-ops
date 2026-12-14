@@ -24,6 +24,7 @@
 # ticket, une revue réussie n'est pas un blocage) ; erreur d'API ; jq 1.6 ;
 # le dépôt n'est pas modifié par le test.
 set -euo pipefail
+unset OPTIO_REPORT_TOKEN OPTIO_API_TOKEN OPTIO_API_URL OPTIO_WORKSPACE_ID
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 script="$repo_root/scripts/optio/factory-report.sh"
@@ -619,6 +620,111 @@ expect_contains "| quota | 2 | PLT-641 | non |" jq16-weekly
 expect_contains "- Tâches : 13" jq16-weekly
 # La reprise « (tentative N) » est lue de la même façon par jq 1.6.
 expect_contains "- Tickets revenus : 2" jq16-weekly
+cases=$((cases + 1))
+
+# PLT-642 : PR mergée exclue, « weekly limit » = quota, attente humaine
+# distincte d'une PR bloquée. Le faux curl répond pour GitHub : aucun réseau.
+gh_bin="$tmp/gh-bin"
+mkdir -p "$gh_bin"
+cat >"$gh_bin/curl" <<'FAKE'
+#!/usr/bin/env bash
+out="" url=""
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    -o) out=$2; shift 2 ;;
+    -w | -H | -m) shift 2 ;;
+    -*) shift ;;
+    *) url=$1; shift ;;
+  esac
+done
+code=200
+red() { printf '{"total_count":1,"check_runs":[{"id":1,"name":"%s","conclusion":"failure"}]}' "$1"; }
+case "$url" in
+  */pulls/1) echo '{"head":{"sha":"aaaaaaa"}}' >"$out" ;;
+  */pulls/2) echo '{"head":{"sha":"bbbbbbb"}}' >"$out" ;;
+  */commits/aaaaaaa/*) red policy-check >"$out" ;;
+  */commits/bbbbbbb/*) red v1-contract >"$out" ;;
+  *) code=404; echo '{}' >"$out" ;;
+esac
+printf '%s' "$code"
+FAKE
+chmod +x "$gh_bin/curl"
+jq -n '
+  def task($n; $state; $pr; $prstate; $msg):
+    {id: ("g-" + ($n | tostring)), title: "x", state: $state, ticketExternalId: ("PLT-" + ($n | tostring)),
+     prUrl: (if $pr == null then null else "https://github.com/SmadjaPaul/kube-ops/pull/" + ($pr | tostring) end),
+     prState: $prstate, prChecksStatus: (if $pr == null then null else "failing" end), errorMessage: $msg};
+  [task(1; "pr_opened"; 1; "open"; null),
+   task(2; "needs_attention"; 2; "open"; "ci_failing_needs_attention"),
+   task(3; "pr_opened"; 3; "open"; null),
+   task(4; "completed"; 4; "merged"; null),
+   task(5; "needs_attention"; 4; "open"; "ci_failing_needs_attention"),
+   task(6; "failed"; null; null; "You\u0027ve hit your weekly limit")]' >"$tmp/gates.json"
+RC=0
+PATH="$gh_bin:$PATH" bash "$script" --weekly --input "$tmp/gates.json" >"$tmp/out" 2>"$tmp/err" || RC=$?
+expect_rc 0 weekly-gates
+expect_contains "- Blocages : 4" weekly-gates
+expect_contains "| quota | 1 | PLT-6 | non |" weekly-gates
+expect_contains "| PR bloquée | 2 | PLT-2, PLT-3 | non |" weekly-gates
+expect_contains "| attente humaine | 1 | PLT-1 | non |" weekly-gates
+expect_contains "- Checks rouges non lus sur GitHub : 1" weekly-gates
+expect_missing "- PLT-5 (#4) — " weekly-gates
+expect_missing "Liste tronquée" weekly-gates
+cases=$((cases + 1))
+
+# La liste atteint la limite de l'API : le bilan le dit.
+jq -n '[range(200) | {id: tostring, title: "x", state: "completed"}]' >"$tmp/full.json"
+run_report --weekly --input "$tmp/full.json"
+expect_rc 0 weekly-truncated
+expect_contains "- Liste tronquée : la limite de 200 tâches est atteinte" weekly-truncated
+cases=$((cases + 1))
+
+# Les listes de checks restent celles du dispatch.
+for name in OWNER_GATE_CHECKS ADVISORY_CHECKS; do
+  [[ "$(grep "^readonly $name=" "$script")" == "$(grep "^readonly $name=" "$repo_root/scripts/optio/dispatch.sh")" ]] ||
+    fail "reason=check_list_drift name=$name"
+done
+cases=$((cases + 1))
+
+# --- PLT-773 : observation des reprises natives (faux curl, aucun réseau) -----
+
+mkdir -p "$tmp/obs-bin"
+jq -n '(now - 3600) as $t | def at($s): ($t + $s) | todate;
+  [{id: "a", title: "[PLT-1] un", createdAt: at(0)}, {id: "b", title: "[PLT-1] un (2)", createdAt: at(60)},
+   {id: "c", title: "[CORRIGE PR-1 1]", createdAt: at(60)}]' >"$tmp/obs.json"
+jq -n '(now - 3600) as $t | def e($s; $to; $tr): {createdAt: (($t + $s) | todate), toState: $to, trigger: $tr};
+  {events: [e(0; "running"; "worktree_created"), e(600; "pr_opened"; "pr_detected"),
+            e(700; "needs_attention"; "merge_conflicts"), e(800; "queued"; "auto_resume_ci-fix")]}' >"$tmp/obs-events.json"
+cat >"$tmp/obs-bin/curl" <<SHIM
+#!/usr/bin/env bash
+while [ \$# -gt 0 ]; do [ "\$1" = -o ] && out=\$2; shift; done
+cp "$tmp/obs-events.json" "\$out"; printf 200
+SHIM
+chmod +x "$tmp/obs-bin/curl"
+out="$(PATH="$tmp/obs-bin:$PATH" OPTIO_REPORT_TOKEN=fixture bash "$script" --weekly --input "$tmp/obs.json")" ||
+  fail "case=observation reason=exit"
+for line in "- Conflits : 3, CI rouge : 3, changements demandés : 0" "- Reprises natives : 3," \
+  "- Tâches de reprise créées par le dispatch : 1" "- Tickets avec deux tâches actives en même temps : 1 (PLT-1)" \
+  "médiane : 9 min sur 2" "- Événements illisibles : 0 tâche(s)"; do
+  grep -qF -- "$line" <<<"$out" || fail "case=observation missing=$line"
+done
+cases=$((cases + 1))
+for trigger in pr_detected_api existing_pr_detected; do
+  jq --arg t "$trigger" '(.events[] | select(.trigger == "pr_detected") | .trigger) = $t' "$tmp/obs-events.json" >"$tmp/obs-alt.json"
+  out="$(sed "s/obs-events/obs-alt/" "$tmp/obs-bin/curl" >"$tmp/obs-bin/curl.alt" && mkdir -p "$tmp/alt-bin" &&
+    install -m 755 "$tmp/obs-bin/curl.alt" "$tmp/alt-bin/curl" &&
+    PATH="$tmp/alt-bin:$PATH" OPTIO_REPORT_TOKEN=fixture bash "$script" --weekly --input "$tmp/obs.json")"
+  grep -qF -- "médiane : 9 min sur 2" <<<"$out" || fail "case=observation-$trigger"
+done
+cases=$((cases + 1))
+# Un calcul impossible n'enlève pas le bilan.
+echo '{"events": [1]}' >"$tmp/obs-events.json"
+out="$(PATH="$tmp/obs-bin:$PATH" OPTIO_REPORT_TOKEN=fixture bash "$script" --weekly --input "$tmp/obs.json" 2>/dev/null)" ||
+  fail "case=observation-broken reason=exit"
+grep -qF -- "- Non lu : le calcul de l'observation a échoué." <<<"$out" || fail "case=observation-broken"
+cases=$((cases + 1))
+out="$(env -u OPTIO_REPORT_TOKEN -u OPTIO_API_TOKEN bash "$script" --weekly --input "$tmp/obs.json")"
+grep -qF -- "- Non lu : aucun jeton" <<<"$out" || fail "case=observation-no-token"
 cases=$((cases + 1))
 
 # --- 16. le script n'écrit pas dans le dépôt ----------------------------------

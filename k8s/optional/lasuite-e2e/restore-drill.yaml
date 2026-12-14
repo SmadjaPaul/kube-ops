@@ -1,0 +1,45 @@
+# PRD-52 : preuve de restauration CNPG de la recette (README, Sauvegarde et restauration).
+# Hors Kustomization : jamais synchronise par Argo. Un operateur applique UN document a la
+# fois (quota de stockage), compare, puis supprime ce seul Cluster. Aucun `plugins` :
+# le cluster restaure n'archive rien et ne touche pas la sauvegarde source.
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata: {name: e2e-lasuite-drive-db-restore, namespace: e2e-lasuite}
+spec:
+  instances: 1
+  bootstrap: {recovery: {source: origine, database: drive, owner: drive}}
+  externalClusters:
+    - name: origine
+      plugin:
+        name: barman-cloud.cloudnative-pg.io
+        parameters: {barmanObjectName: e2e-lasuite-cnpg-r2, serverName: e2e-lasuite-drive-db}
+  storage: {storageClass: longhorn-fast, size: 5Gi}
+  resources: {requests: {cpu: 50m, memory: 256Mi}, limits: {cpu: "1", memory: 1Gi}}
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata: {name: e2e-lasuite-docs-db-restore, namespace: e2e-lasuite}
+spec:
+  instances: 1
+  bootstrap: {recovery: {source: origine, database: docs, owner: docs}}
+  externalClusters:
+    - name: origine
+      plugin:
+        name: barman-cloud.cloudnative-pg.io
+        parameters: {barmanObjectName: e2e-lasuite-cnpg-r2, serverName: e2e-lasuite-docs-db}
+  storage: {storageClass: longhorn-fast, size: 5Gi}
+  resources: {requests: {cpu: 50m, memory: 256Mi}, limits: {cpu: "1", memory: 1Gi}}
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata: {name: e2e-lasuite-yhub-db-restore, namespace: e2e-lasuite}
+spec:
+  instances: 1
+  bootstrap: {recovery: {source: origine, database: yhub, owner: yhub}}
+  externalClusters:
+    - name: origine
+      plugin:
+        name: barman-cloud.cloudnative-pg.io
+        parameters: {barmanObjectName: e2e-lasuite-cnpg-r2, serverName: e2e-lasuite-yhub-db}
+  storage: {storageClass: longhorn-fast, size: 5Gi}
+  resources: {requests: {cpu: 50m, memory: 256Mi}, limits: {cpu: "1", memory: 1Gi}}

@@ -1,0 +1,21 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: rhdh-poc-rbac-pilot
+  namespace: rhdh-poc
+data:
+  rbac-policy.csv: |
+    # p, role, permission resource, RHDH 2.1 action, effect
+    p, role:default/rhdh-admin, catalog.entity.read, read, allow
+    # Existing Authentik group; effective only after provisioning creates catalog
+    # group/user membership and the OIDC resolver returns that ownership reference.
+    p, role:default/rhdh-family, catalog.entity.read, read, allow
+    # Proposed dedicated group: no Kubernetes/Argo permissions until those
+    # read-only integrations are configured and separately qualified.
+    p, role:default/rhdh-sre, catalog.entity.read, read, allow
+    # The portal's Authentik application is already restricted to authentik-admins.
+    # This pilot binds only the canonical Atlas owner identity; confirm the resolved OIDC
+    # identity at runtime before enabling the RBAC plugin.
+    g, user:default/smadjapaul, role:default/rhdh-admin
+    g, group:default/family, role:default/rhdh-family
+    g, group:default/rhdh-sre, role:default/rhdh-sre

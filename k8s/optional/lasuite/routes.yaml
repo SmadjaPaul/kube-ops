@@ -22,6 +22,9 @@ spec:
       backendRefs: [{name: personal-docs-backend, port: 80}]
     - matches: [{path: {type: PathPrefix, value: /}}]
       backendRefs: [{name: personal-docs-frontend, port: 80}]
+    # Medias prives : seul le proxy (media.yaml) les sert, apres media-auth du backend.
+    - matches: [{path: {type: PathPrefix, value: /media/}}]
+      backendRefs: [{name: lasuite-media, port: 8083}]
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
@@ -38,3 +41,5 @@ spec:
       backendRefs: [{name: personal-drive-backend, port: 80}]
     - matches: [{path: {type: PathPrefix, value: /}}]
       backendRefs: [{name: personal-drive-frontend, port: 80}]
+    - matches: [{path: {type: PathPrefix, value: /media/}}]
+      backendRefs: [{name: lasuite-media, port: 8083}]

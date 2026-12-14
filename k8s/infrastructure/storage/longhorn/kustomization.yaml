@@ -15,7 +15,6 @@ resources:
   - backup-credentials-r2.yaml
   - recurring-job.yaml
   - recurring-job-default-group.yaml
-  - immich-redis-recurring-job.yaml
 
 helmCharts:
   - name: longhorn

@@ -46,7 +46,7 @@ entries:
       username: e2e-user-secondary
       name: E2E Secondary User
       email: e2e-user-secondary@smadja.dev
-      is_active: false
+      is_active: true
       password: !Env E2E_SECOND_USER_PASSWORD
       groups:
         - !Find [authentik_core.group, [name, "family"]]

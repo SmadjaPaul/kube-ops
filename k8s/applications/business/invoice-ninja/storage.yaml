@@ -39,3 +39,23 @@ spec:
   accessModes: [ReadWriteOnce]
   storageClassName: longhorn-bulk
   resources: { requests: { storage: 1Gi } }
+---
+# PLT-264 : PVC créé par un StatefulSet (volumeClaimTemplates immuables), déclaré ici
+# seulement pour porter la sélection de sauvegarde Longhorn R2 (groupe offsite).
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: data-invoice-ninja-mysql-0
+  namespace: invoice-ninja
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+  labels:
+    recurring-job.longhorn.io/source: enabled
+    recurring-job-group.longhorn.io/default: enabled
+    recurring-job-group.longhorn.io/offsite: enabled
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: longhorn-bulk
+  resources:
+    requests:
+      storage: 10Gi

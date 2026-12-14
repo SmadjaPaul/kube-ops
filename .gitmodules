@@ -1,3 +1,0 @@
-[submodule "images/vllm-cpu/upstream"]
-	path = images/vllm-cpu/upstream
-	url = https://github.com/vllm-project/vllm.git

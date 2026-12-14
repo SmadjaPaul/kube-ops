@@ -27,6 +27,7 @@ data:
             - mealie
             - trilium
             - vikunja
+            - silverbullet
             - sure
             - matrix
             - fleet
@@ -53,6 +54,7 @@ data:
             - mealie
             - trilium
             - vikunja
+            - silverbullet
             - sure
             - matrix
             - fleet

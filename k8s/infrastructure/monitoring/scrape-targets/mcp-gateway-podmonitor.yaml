@@ -1,0 +1,22 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: mcp-gateway
+  namespace: monitoring
+  labels:
+    release: kube-prometheus-stack
+    app.kubernetes.io/name: mcp-gateway
+spec:
+  namespaceSelector:
+    matchNames: [mcp-gateway]
+  selector:
+    matchLabels:
+      app: mcp-gateway
+  podMetricsEndpoints:
+    - port: stats
+      scheme: http
+      interval: 60s
+      metricRelabelings:
+        - action: keep
+          sourceLabels: [__name__]
+          regex: "^(agentgateway_mcp_requests_total|agentgateway_requests_total)$"

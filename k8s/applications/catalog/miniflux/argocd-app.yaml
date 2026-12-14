@@ -1,0 +1,4 @@
+name: miniflux
+namespace: miniflux
+postMerge: notify
+preview: false

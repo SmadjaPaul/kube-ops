@@ -60,7 +60,10 @@
 #     finies sans PR (needs_attention, ou failed d'un agent Pi, que le dispatch ne
 #     reprend pas lui-même), sans reprise en attente, reçoit une nouvelle tâche
 #     « [ID] titre (tentative N) ». Deux tentatives au plus hors échecs de quota
-#     (usage limit, 429), six au total ; au-delà le ticket est écarté.
+#     (usage limit, 429), six au total ; au-delà le ticket est écarté ;
+#   - PLT-642, tranche suivante : « nextTranche » (URL des PR mergées et partielles, posé
+#     par le dispatch) rouvre un ticket dont toutes les tâches sont terminales, sous les mêmes
+#     plafonds (les tâches sans PR comptent) : « [ID] titre (tranche N) ».
 #
 # États de travail terminaux : completed (terminé), cancelled (annulé, graphie de
 # l'API Optio ; « canceled » toléré), failed (échoué). Ne prennent pas non plus de
@@ -88,9 +91,10 @@ readonly FORBIDDEN_ZONES='[{"term": "apply Proxmox ou Talos",
 # PLT-533 : tentatives d'un ticket dont les tâches finissent sans PR.
 readonly MAX_TICKET_ATTEMPTS=2
 readonly MAX_TICKET_TASKS=6
-# PLT-680 : la cause du runner Pi (« rate_limited: gateway 429 ») vaut comme un échec de
-# quota, seulement en tête du message ou sur la dernière ligne du runner (quota_failure).
-readonly QUOTA_PATTERN='usage limit|(^|[^0-9A-Za-z])429([^0-9A-Za-z]|$)'
+# PLT-750 : la reconnaissance d'un quota épuisé est partagée (scripts/optio/quota.jq).
+# Le dispatch transmet le verdict qu'il a calculé à la lecture (quotaFailure) ; le
+# sélecteur seul le recalcule avec le même module.
+readonly QUOTA_MODULE_NAME="quota.jq"
 
 readonly ALLOWED_REPOS=(
   kube-ops
@@ -183,6 +187,13 @@ esac
 [ -r "$work_file" ] || die "cannot read --work file: $work_file"
 jq . "$linear_file" >/dev/null 2>&1 || die "invalid JSON in --linear file: $linear_file"
 jq . "$work_file" >/dev/null 2>&1 || die "invalid JSON in --work file: $work_file"
+
+# PLT-750 : le module jq partagé. Il est lu à côté du sélecteur : le dispatch lui
+# indique le sien, un sélecteur téléchargé seul trouve le sien à côté de lui.
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+quota_module="${OPTIO_QUOTA_MODULE:-$script_dir/$QUOTA_MODULE_NAME}"
+[ -r "$quota_module" ] || die "the shared quota module is missing: $quota_module"
+quota_lib="$(cat "$quota_module")"
 
 forbidden_json=$FORBIDDEN_ZONES
 
@@ -336,6 +347,7 @@ def norm_issue:
     url: ((.url // "") | tostring),
     labels: (.labels | norm_labels),
     assigned: has_assignee,
+    nextTranche: (.nextTranche // []),
     blockers: blockers_of,
     unblocks: unblocks_count
   };
@@ -359,6 +371,9 @@ def norm_work:
     draft: ((.draft // false) | truthy),
     scopeHold: ((.scopeHold // false) | truthy),
     errorMessage: ((.errorMessage // "") | tostring),
+    # PLT-750 : le verdict transmis par le dispatch (absent : recalculé ici).
+    quotaFailure: (if has("quotaFailure") and (.quotaFailure != null)
+                  then (.quotaFailure | truthy) else null end),
     hadPr: ((.hadPr // false) | truthy),
     agentType: ((.agentType // "") | tostring | lc),
     lastActivityAt: ((.lastActivityAt // "") | tostring),
@@ -372,16 +387,11 @@ def dead_ticket_task:
   (.prNumber == null) and (.prUrl == "") and (.hadPr | not) and (.retryPending | not)
   and (.state == "needs_attention" or (.state == "failed" and .agentType == "pi"));
 
+# PLT-750 : le verdict de quota. Le dispatch le transmet (quotaFailure) ; sinon il est
+# recalculé ici, sur le message d'origine, avec le module partagé.
 def quota_failure:
-  def line: "^\\s*(Pi run aborted: )?rate_limited: gateway 429\\b";
-  .errorMessage as $m
-  | (($m | split("Agent stderr")[0] // "")
-     | test($quota_pattern; "i") or test("^\\s*rate_limited: gateway 429"))
-    or (([$m | split("\n")[] | select(test("\\S"))] | last // "") as $last
-        | ($last | test(line))
-          or ($last | (try fromjson catch null)
-              | type == "object" and .event == "pi_runner_error"
-                and ((.message // "") | tostring | test(line))));
+  (if .quotaFailure != null then .quotaFailure
+   else (((.errorMessage // "") | tostring) | quota_recognized) end);
 
 # --- entrées ---------------------------------------------------------------
 
@@ -413,6 +423,13 @@ def quota_failure:
    | ((($own | length) > 0) and ($code | all) and ($own | all(dead_ticket_task))) as $reprise
    | ([$own[] | select(quota_failure | not)] | length) as $attempts
    | ([$own[] | .name]) as $dupes
+   # PLT-642 : le dispatch a prouvé les PR ; ici, les tâches. Toute tâche active bloque.
+   # hadPr est volontairement redondant : une PR jointe à la main ne suffit pas sans PR de tâche.
+   | (($i.nextTranche | length) > 0
+      and ($own | any(.hadPr or .prUrl != "" or .prNumber != null))
+      and ($own | all((.state | terminal_state) and (.retryPending | not)))) as $next
+   | ([$own[] | select((.name | startswith("[" + $i.identifier + "] vérification RUNTIME")) | not)
+       | select((.hadPr or .prUrl != "" or .prNumber != null or quota_failure) | not)] | length) as $no_pr
    | ([$i.blockers[] | select((.state | finished_state) | not) | .identifier] | sort) as $open
    | ($i.labels | map(lc)) as $labels_lc
    | ($i.labels | map(select((lc | startswith("attend:"))))) as $attend
@@ -443,11 +460,15 @@ def quota_failure:
       elif $reprise and ($attempts >= $max_attempts or ($own | length) >= $max_tasks) then
         {reason: ("tentatives épuisées : " + ($own | length | tostring) + " tâches finies sans PR")}
       elif $reprise then null
+      elif $next and $no_pr >= $max_attempts then {reason: "plafond de tâches sans PR atteint"}
+      elif $next and ($own | length) >= $max_tasks then {reason: "plafond total de tâches atteint"}
+      elif $next then null
       elif ($dupes | length) > 0 then {reason: ("travail existant : " + $dupes[0])}
       else null end) as $skip
    | . + {repo: $repo, skip_reason: ($skip.reason // null), skip_rule: ($skip.rule // null),
           skip_motif: ($skip.motif // null),
-          attempt: (if $reprise then ($own | length) + 1 else 1 end)}
+          attempt: (if $reprise then ($own | length) + 1 else 1 end),
+          tranche: (if $next and $skip == null then ($own | length) + 1 else null end)}
   ] as $decided
 
 # --- étape 4 : places --------------------------------------------------------
@@ -516,13 +537,16 @@ def quota_failure:
     create_tasks: ([$tasks[]
                     | {identifier: .identifier,
                        name: ("[" + .identifier + "] " + .title
-                              + (if .attempt > 1 then " (tentative " + (.attempt | tostring) + ")" else "" end)),
+                              + (if .tranche != null then " (tranche " + (.tranche | tostring) + ")"
+                                 elif .attempt > 1 then " (tentative " + (.attempt | tostring) + ")" else "" end)),
                        title: .title,
                        repo: .repo,
                        url: .url,
                        priority: .priority,
                        createdAt: .createdAt,
-                       description: .description}]),
+                       description: (.description
+                         + (if .tranche != null then "\n\nTranche suivante : déjà mergé dans " + (.nextTranche | join(", "))
+                              + ". Livre seulement ce qui reste (ligne « Reste : » de ces PR)." else "" end))}]),
     create_reviews: ([$chosen[]
                       | select(.kind == "review")
                       | {prNumber: .prNumber, prUrl: .prUrl, name: .name}]),
@@ -547,11 +571,11 @@ decision="$(jq -c -n \
   --argjson allowed "$allowed_json" \
   --argjson configured "$configured_json" \
   --arg main_repo "$main_repo" \
-  --arg quota_pattern "$QUOTA_PATTERN" \
   --argjson max_attempts "$MAX_TICKET_ATTEMPTS" \
   --argjson max_tasks "$MAX_TICKET_TASKS" \
   --arg hold_label "$hold_label" \
   --arg hold_reason "$hold_reason" \
-  "$jq_program")"
+  "$quota_lib
+$jq_program")"
 [ -n "$decision" ] || die "internal error: empty decision"
 printf '%s\n' "$decision"

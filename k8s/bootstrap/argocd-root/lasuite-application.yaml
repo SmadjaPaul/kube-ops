@@ -1,0 +1,31 @@
+# PRD-52 : La Suite en production. Merger ce fichier est la decision d'activation
+# (D-2026-12-04-01). La synchro reste manuelle : le merge seul ne demarre aucun pod.
+# Ordre et retour arriere : k8s/optional/lasuite-e2e/README.md, « Passage en production ».
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: lasuite
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: lasuite
+spec:
+  project: applications
+  source:
+    repoURL: https://github.com/SmadjaPaul/kube-ops.git
+    targetRevision: main
+    path: k8s/optional/lasuite
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: lasuite
+  syncPolicy:
+    retry:
+      limit: 5
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 5m
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+      - ApplyOutOfSyncOnly=true
+      - SkipDryRunOnMissingResource=true

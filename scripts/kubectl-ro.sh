@@ -541,7 +541,7 @@ else
   fi
   if [ "$agent_ok" = 0 ]; then
     grep -E '^(KUBE_ACCESS|REASON|NEXT_ACTION)=' "$status_file" >&2
-    echo "kubectl-ro: identité agent-operator indisponible : pas de repli opérateur (Paul : AGENT_TOKEN_DURATION=24h bash scripts/agent-operator-token.sh --provision ; renouvellement automatique : docs/operations/agent-operator-token-renewal.md)" >&2
+    echo "kubectl-ro: identité agent-operator indisponible : pas de repli opérateur (jeton à la demande : AGENT_TOKEN_DURATION=24h bash scripts/agent-operator-token.sh --provision ; agent admin du Mac : just kubectl ; voir docs/operations/agent-operator-token-renewal.md)" >&2
     exit 2
   fi
 fi

@@ -4,6 +4,12 @@ metadata:
   name: authentik-postgresql-restored
   namespace: auth
 spec:
+  # PLT-264 : sauvegarde Longhorn R2 par inclusion explicite (groupe offsite).
+  inheritedMetadata:
+    labels:
+      recurring-job.longhorn.io/source: enabled
+      recurring-job-group.longhorn.io/default: enabled
+      recurring-job-group.longhorn.io/offsite: enabled
   instances: 1
   imageName: ghcr.io/cloudnative-pg/postgresql:17.7
   bootstrap:

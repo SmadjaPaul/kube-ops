@@ -2,7 +2,7 @@
 
 ## Composants
 
-Namespace `optio`. Chart `oci://ghcr.io/jonwiggins/optio` v0.26.9, Argo CD.
+Namespace `optio`. Chart `oci://ghcr.io/jonwiggins/optio` v0.26.12, Argo CD.
 Pods : `optio-api` (API port 4000 + conteneur `web` port 3000), Redis in-cluster (sans TLS ni auth,
 accès limité par CiliumNetworkPolicy), pods d'agents créés à la demande (label `managed-by=optio`,
 quota 2).
@@ -61,42 +61,38 @@ Argo CD avec `selfHeal`. Modifier `values.yaml` ou `kustomization.yaml` sur une 
 `just check` → PR → merge → Argo réconcilie. Vérifier : `just verify-delivery homelab optio`.
 Effet de `rbac.clusterRole.create: false` sur les pages de vue d'ensemble du cluster : **NON VÉRIFIÉ**.
 
-## Version 0.26.9 (0.26.4 → 0.26.9, PLT-339)
+## Version 0.26.12 (0.26.9 → 0.26.12, PLT-773)
 
-Conclusion : montée de version sans migration de base ; le chart 0.26.9 est identique au chart 0.26.4
-(seuls `version` et `appVersion` de `Chart.yaml` changent). Statut : STATIC (rendu `kustomize build
---enable-helm` comparé avant/après : labels de version, images API/web, tag d'agent, somme de contrôle de
-la ConfigMap). RUNTIME : NOT_TESTED.
+Statut : STATIC (rendu `kustomize build --enable-helm` comparé : labels de version, images API/web, tag
+d'agent, image Redis, somme de contrôle de la ConfigMap). RUNTIME : NOT_TESTED.
 
-| Pin | 0.26.4 | 0.26.9 |
+| Pin | 0.26.9 | 0.26.12 |
 |---|---|---|
-| chart `optio` | `a097a795…` | `3bc5bf3c…` |
-| `optio-api` (API, `optio-secret-sync`, drill de rotation) | `31de15bb…` | `5848e948…` |
-| `optio-web` | `0c68d82d…` | `2701f261…` |
-| `optio-agent-base` (tag seul, non épinglé par digest : limite du chart, préfixe plus tag ; digest en commentaire de `values.yaml`) | `4c76bc13…` | `5b71eece…` |
+| chart `optio` | `3bc5bf3c…` | `5eb539f6…` |
+| `optio-api` (API, `optio-secret-sync`, `optio-triage-watch`, drill de rotation) | `5848e948…` | `ce2f4bc7…` |
+| `optio-web` | `2701f261…` | `bbeb0c48…` |
+| `optio-agent-base` (tag seul ; digest en commentaire de `values.yaml`) | `5b71eece…` | `26777a45…` |
+| Redis (défaut du chart) | `redis:7-alpine` `6ba19c50…` | `redis:7.4.12-alpine3.22` `7f7d30b7…` |
 
-Ce qui change pour nous : 0.26.6 (démarrage de pod : attente 300 s au lieu de 120 s,
-`OPTIO_POD_READY_TIMEOUT_MS` ; Linear : recherche par identifiant, plus d'`issueSearch`), 0.26.7 (pod de
-dépôt tardif récupéré par le contrôle de santé), 0.26.8 (tâche de ticket rangée dans l'espace de travail de
-son dépôt ; `OPENCODE_API_KEY` devient une connexion d'agent, secret réservé ; nous n'en stockons pas),
-0.26.9 (`needs_attention` → `completed` si la PR est mergée, `failed` si elle est fermée, au prochain
-réconciliateur, 5 min ; correctif `ws`). Aucun champ de tâche, route ou variable utilisés par
-`dispatch.sh`, `triage.py` ou `factory-report.sh` n'est modifié (diff amont 0.26.4…0.26.9 : aucun fichier de
-routes de tâches, de schéma ni de migration).
+Ce qui change pour nous : 0.26.10 reprend une tâche dont la CI est rouge quand le suivi de PR la voit en
+premier (reprise native, active seulement sur les tâches `autoResume: true` d'agent-harness, PLT-773), recrée un pod de dépôt
+dont le StatefulSet a été supprimé, et ajoute **une migration** (colonne d'espace de travail des
+fournisseurs de tickets, appliquée au démarrage). 0.26.11 et 0.26.12 : correctifs de sécurité, aucune
+migration. Redis n'a pas de persistance : son redémarrage vide la file, le réconciliateur la reconstruit
+(NOT_TESTED).
 
-Non couvert par la montée : l'image Pi (`factory-optio-pi`) dérive d'`optio-agent-node:0.26.4` et remplace
-l'image des dépôts admis (`pi-image.yaml`). Le correctif 0.26.5 (marqueur de disponibilité des scripts
-d'init, livré dans les images d'agent) n'y arrive qu'à la reconstruction de l'image Pi (agent-harness).
-Les images Pi et OpenClaw gardent un `ws` vulnérable (amont, non corrigé en 0.26.9).
+Preuve Pi : `dispatch.sh` n'accepte qu'une preuve enregistrée sous `0.26.12`. `pi-release.json` n'en porte
+aucune : l'admission de `agent-harness` ne change pas. L'image Pi dérive toujours d'`optio-agent-node:0.26.4`.
 
-Preuve Pi : `scripts/optio/pi-release.json` et `dispatch.sh` exigent une tâche d'exécution enregistrée
-sous Optio `0.26.4`. Ils ne sont pas modifiés ici : une preuve sous 0.26.9 exige un canari réel
-(NOT_PROVEN tant qu'il n'existe pas).
+Changement de comportement : à partir de 0.26.10, une tâche dont la CI est rouge peut passer en
+`needs_attention` même avec `autoResume: false` (aucune reprise lancée) ; sur une tâche `autoResume: true`, Optio reprend d'abord (plafond), puis `needs_attention`.
 
-Retour arrière 0.26.9 → 0.26.4 : `git revert <commit de montée>` (un seul commit : chart, digests API/web,
-tag d'agent, `optio-secret-sync`, drill de rotation, documents). Pas de migration à défaire : le schéma
-est inchangé, l'ancienne API relit la base telle quelle. Argo CD réconcilie ; un pod de dépôt déjà en
-service garde son image jusqu'à son recyclage. Vérifier : `just verify-delivery homelab optio`.
-Le retour arrière ne défait pas : (a) les tâches déjà passées de `needs_attention` à `completed` ou
-`failed` par le réconciliateur 0.26.9 ; (b) une éventuelle mise à jour de la preuve Pi
-(`pi-release.json`, constante `0.26.4` de `dispatch.sh`) faite après un canari 0.26.9 : la ramener à la main.
+Avant le merge : dump logique de la base `optio` du jour (Job `pg-shared-homelab-dump` `Complete`, ligne
+`uploaded pg-shared-homelab/optio/<horodatage>.dump` dans ses journaux), aucune tâche `running`.
+Après : `just verify-delivery homelab optio`, connexion OIDC, un passage du dispatch en succès.
+
+Retour arrière : `git revert <commit de montée>` (un seul commit). La colonne ajoutée par la migration
+reste en base ; l'API 0.26.9 ne la lit pas (NOT_TESTED). En cas d'échec, restaurer la seule base `optio`
+depuis le dump quotidien (`k8s/infrastructure/database/pg-shared-homelab/dump-cronjob.yaml`, bucket
+`homelab-backup-pgdump`, rétention 14 jours, `pg_restore`, NOT_TESTED). Les écritures postérieures au dump
+sont perdues : geste destructif, accord de Paul.

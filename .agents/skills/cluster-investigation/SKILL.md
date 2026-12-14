@@ -18,7 +18,7 @@ One entry for every runtime question. Evidence is RUNTIME for the observed signa
 1. **Argo CD MCP (`argocd`, read-only)**: Application state, conditions, resources (11 read-only tools). Local bridge `scripts/argocd-mcp-stdio.sh`.
 2. **`bash scripts/kubectl-ro.sh [--cluster homelab|oracle-a1] <get|describe|logs|top|events|...>`**: the only kubectl read path (no Secret data, limited identity, preflight); every investigation script reads through it. Never run `kubectl` directly to read; never `kubectl get secret -o ...`.
 3. **`bash scripts/observe.sh [--local] summary|alerts|backups|app <name>`**: bounded Grafana Cloud (both clusters) or in-cluster Prometheus/Loki (`--local`, homelab). Queries and limits: `queries.md` here; runbook `docs/runbooks/observability-for-agents.md`.
-4. Broad checks: `just runtime-inventory`, `just runtime-smoke` (routes, endpoints, DNS, TLS/HTTP), `just backup-audit`; cluster snapshot `docs/state/cluster-reality.md`.
+4. Broad checks: `just runtime-inventory`, `just runtime-smoke` (routes, endpoints, DNS, TLS/HTTP), `just backup-audit`; dated cluster snapshot `bash scripts/cluster-reality.sh <file>`.
 5. Network policy drops: `.agents/skills/cilium-hubble`.
 
 Never read a Secret value: names, keys and references only (`get secret -o name`, `describe secret`). Never print `GRAFANA_AGENT_READ_TOKEN` or any Doppler value. Absent series are a collection gap, not health.

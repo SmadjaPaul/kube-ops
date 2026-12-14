@@ -29,7 +29,7 @@ decide() {
 
 # CronJob : suspendu, jeton projeté explicite et court, deux Secrets en lecture seule (conteneur runner seul), image Pi de la release, ndots:1.
 kustomize build "$repo_root/k8s/optional/factory-review" | yq -o=json eval-all '[.]' - |
-  jq '[.[] | select(.kind == "CronJob")]' >"$tmp/cj.json"
+  jq '[.[] | select(.kind == "CronJob" and .metadata.name == "review-runner")]' >"$tmp/cj.json"
 pod='.[0].spec.jobTemplate.spec.template.spec'
 image=$(jq -r '.pi.image' "$release")
 for check in '.[0].spec.suspend == true' '.[0].metadata.namespace == "factory-review-control"' \

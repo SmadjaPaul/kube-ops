@@ -1,0 +1,5 @@
+# PLT-825 : l'app porte des donnees (documents Grist) : jamais de revert automatique.
+name: grist
+namespace: grist
+postMerge: notify
+preview: false
