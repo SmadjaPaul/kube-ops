@@ -9,16 +9,23 @@
 // SKIP_CHECKS (virgules) : sous-checks sautes par le workflow quand leur perimetre n'est pas touche.
 // Les sous-checks bash doivent etre independants (mktemp, pas d'ecriture dans le depot, pas de port fixe) ;
 // les rendus kustomize --enable-helm passent par scripts/lib/render-cache.sh (verrou par racine).
+//
+// PLT-867 : la porte se mesure. Un sous-check publie son instrumentation sur sa sortie :
+//   GATE_CASES=<n>          nombre de cas executes (facultatif) ;
+//   GATE_CASE <nom> <ms>    duree d'un cas (facultatif, repetable).
+// La convention historique « NOM=PASS cases=N » est reprise comme compteur de cas.
+// La porte publie alors un bilan consolide (duree totale, nombre de checks, nombre de cas)
+// et un manifeste JSON de la porte. GATE_MANIFEST=<chemin> ecrit ce manifeste sur disque.
 import { spawn } from "node:child_process";
-import { mkdtempSync, openSync, readFileSync, closeSync } from "node:fs";
+import { mkdirSync, mkdtempSync, openSync, readFileSync, closeSync, writeFileSync } from "node:fs";
 import { tmpdir, cpus } from "node:os";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
 const root = new URL("..", import.meta.url).pathname;
 const skipped = new Set((process.env.SKIP_CHECKS || "").split(",").map((x) => x.trim()).filter(Boolean));
 let jobs = Number(process.env.CHECK_JOBS) || cpus().length;
 let first = [];
-const items = []; // { name, cmd, args }
+const items = []; // { name, kind, cmd, args }
 const argv = process.argv.slice(2);
 for (let i = 0; i < argv.length; i++) {
   const a = argv[i];
@@ -26,8 +33,8 @@ for (let i = 0; i < argv.length; i++) {
   else if (a === "--first") first = argv[++i].split(",").filter(Boolean);
   else if (a === "--bash-list") {
     const lines = readFileSync(join(root, argv[++i]), "utf8").split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("#"));
-    for (const l of lines) items.push({ name: l, cmd: "bash", args: [l] });
-  } else items.push({ name: a, cmd: "npm", args: ["run", a] });
+    for (const l of lines) items.push({ name: l, kind: "bash", cmd: "bash", args: [l] });
+  } else items.push({ name: a, kind: "npm", cmd: "npm", args: ["run", a] });
 }
 let todo = items.filter((it) => !skipped.has(it.name));
 for (const n of skipped) if (items.some((it) => it.name === n)) console.log(`SKIPPED (perimetre non touche): ${n}`);
@@ -50,7 +57,7 @@ const runOne = (it) => {
   return new Promise((resolve) => {
     const done = (code) => {
       closeSync(fd);
-      results.set(it.name, { name: it.name, code, ms: Date.now() - t0, log });
+      results.set(it.name, { name: it.name, kind: it.kind, code, ms: Date.now() - t0, log });
       resolve();
     };
     child.on("error", () => done(127));
@@ -61,6 +68,20 @@ const worker = async () => {
   while (queue.length) await runOne(queue.shift());
 };
 await Promise.all(Array.from({ length: Math.max(1, Math.min(jobs, todo.length)) }, worker));
+
+// PLT-867 : lecture de l'instrumentation publiee par un sous-check.
+const parseInstrumentation = (text) => {
+  let cases = null;
+  const explicit = [...text.matchAll(/^GATE_CASES=(\d+)\s*$/gm)];
+  if (explicit.length) cases = Number(explicit[explicit.length - 1][1]);
+  else {
+    // Convention historique des tests bash : « NOM=PASS cases=N ».
+    const legacy = text.match(/^[A-Z0-9_]+=PASS\b[^\n]*?\bcases=(\d+)/m);
+    if (legacy) cases = Number(legacy[1]);
+  }
+  const caseTimings = [...text.matchAll(/^GATE_CASE (.+) (\d+)\s*$/gm)].map((m) => ({ name: m[1].trim(), duration_ms: Number(m[2]) }));
+  return { cases, caseTimings };
+};
 
 const ordered = todo.map((it) => results.get(it.name));
 let failed = 0;
@@ -74,4 +95,50 @@ console.log(`\nRESUME sous-checks (duree en secondes, jobs=${jobs}, tries par du
 for (const r of [...ordered].sort((a, b) => b.ms - a.ms)) console.log(`  ${r.code === 0 ? "OK  " : "FAIL"} ${(r.ms / 1000).toFixed(1).padStart(7)}s  ${r.name}`);
 const sum = ordered.reduce((s, r) => s + r.ms, 0);
 console.log(`total wall ${((Date.now() - started) / 1000).toFixed(1)}s (somme sequentielle ${(sum / 1000).toFixed(1)}s), echecs=${failed}/${ordered.length}`);
+
+// PLT-867 : bilan consolide et manifeste de la porte.
+const checks = ordered.map((r) => {
+  const { cases, caseTimings } = parseInstrumentation(readFileSync(r.log, "utf8"));
+  return { name: r.name, kind: r.kind, rc: r.code, duration_ms: r.ms, cases, cases_reported: cases !== null, case_timings: caseTimings };
+});
+const reported = checks.filter((c) => c.cases_reported);
+const totals = {
+  checks: checks.length,
+  ok: checks.filter((c) => c.rc === 0).length,
+  failed,
+  cases: reported.reduce((s, c) => s + c.cases, 0),
+  cases_reported: reported.length,
+  cases_unknown: checks.length - reported.length,
+  case_timings: checks.reduce((s, c) => s + c.case_timings.length, 0),
+};
+const manifest = {
+  schema: "kube-ops/gate-manifest/v1",
+  generated_at: new Date().toISOString(),
+  jobs,
+  wall_ms: Date.now() - started,
+  sequential_ms: sum,
+  totals,
+  checks,
+};
+console.log(
+  `GATE_BILAN wall_ms=${manifest.wall_ms} sequential_ms=${manifest.sequential_ms} checks=${totals.checks} ok=${totals.ok} failed=${totals.failed} cases=${totals.cases} cases_reported=${totals.cases_reported} cases_unknown=${totals.cases_unknown} case_timings=${totals.case_timings}`,
+);
+const slowestCases = checks
+  .flatMap((c) => c.case_timings.map((t) => ({ name: `${c.name}#${t.name}`, duration_ms: t.duration_ms })))
+  .sort((a, b) => b.duration_ms - a.duration_ms)
+  .slice(0, 5);
+if (slowestCases.length) console.log(`GATE_SLOWEST_CASES ${slowestCases.map((s) => `${s.name}=${(s.duration_ms / 1000).toFixed(1)}s`).join(" ")}`);
+const manifestPath = process.env.GATE_MANIFEST;
+if (manifestPath) {
+  try {
+    mkdirSync(dirname(resolve(manifestPath)), { recursive: true });
+    writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+  } catch (err) {
+    console.error(`GATE_MANIFEST=FAIL reason=write_failed path=${manifestPath}`);
+    process.exit(1);
+  }
+}
+console.log("\n::group::GATE_MANIFEST");
+console.log(JSON.stringify(manifest, null, 2));
+console.log("::endgroup::");
 process.exit(failed ? 1 : 0);

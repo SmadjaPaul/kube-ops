@@ -21,7 +21,11 @@
 #   - la sortie garde l'ordre d'origine des sous-checks, meme quand un
 #     sous-check lent se termine apres les autres (le resume, lui, est trie par
 #     duree decroissante) ;
-#   - un sous-check qui ne peut pas demarrer ne rend jamais la porte verte.
+#   - un sous-check qui ne peut pas demarrer ne rend jamais la porte verte ;
+#   - l'instrumentation des cas (compteur, durees par cas) est lue, comptee et
+#     publiee dans le bilan de la porte ;
+#   - le manifeste JSON de la porte est produit, ecrit sur demande (GATE_MANIFEST)
+#     et il porte la duree, le nombre de cas et les echecs.
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -109,6 +113,33 @@ cat >"$tmp/checks-order.list" <<'LIST'
 tests/slow-ok.sh
 tests/one-ok.sh
 tests/two-ok.sh
+LIST
+
+# Tests instrumentes : un compteur de cas explicite (GATE_CASES), la convention
+# historique « NOM=PASS cases=N » et des durees par cas (GATE_CASE).
+cat >"$tmp/tests/cases-ok.sh" <<'SH'
+#!/usr/bin/env bash
+echo "GATE_CASES=7"
+echo "GATE_CASE alpha 120"
+echo "GATE_CASE beta 340"
+SH
+cat >"$tmp/tests/legacy-ok.sh" <<'SH'
+#!/usr/bin/env bash
+echo "LEGACY=PASS cases=3"
+SH
+cat >"$tmp/tests/cases-fail.sh" <<'SH'
+#!/usr/bin/env bash
+echo "GATE_CASES=2"
+echo "GATE_CASE slow 4200"
+exit 3
+SH
+cat >"$tmp/checks-cases.list" <<'LIST'
+tests/cases-ok.sh
+tests/legacy-ok.sh
+LIST
+cat >"$tmp/checks-cases-fail.list" <<'LIST'
+tests/cases-ok.sh
+tests/cases-fail.sh
 LIST
 
 # --- helpers ---------------------------------------------------------------------
@@ -215,8 +246,72 @@ ln -sf "$(command -v bash)" "$tmp/nonpm/bash"
 run_launcher env "PATH=$tmp/nonpm" "$tmp/nonpm/node" "$tmp/scripts/run-checks-parallel.mjs" sub-ok
 [[ "$RUN_RC" -ne 0 ]] || fail "reason=green_gate_with_unrunnable_check"
 
+# --- l'instrumentation des cas est comptee et publiee --------------------------------
+# Le compteur explicite (GATE_CASES=7) et la convention historique (cases=3) sont
+# lus : la porte publie 10 cas, dont deux sous-checks qui en Resistant.
+run_launcher node "$tmp/scripts/run-checks-parallel.mjs" --bash-list checks-cases.list
+expect_rc 0
+grep -q 'GATE_BILAN ' "$RUN_OUT" || fail "reason=bilan_not_reported"
+grep -qE '(^| )checks=2( |$)' "$RUN_OUT" || fail "reason=check_count_not_reported"
+grep -qE '(^| )cases=10( |$)' "$RUN_OUT" || fail "reason=case_count_not_reported"
+grep -qE '(^| )cases_reported=2( |$)' "$RUN_OUT" || fail "reason=case_counter_not_reported"
+grep -qE '(^| )cases_unknown=0( |$)' "$RUN_OUT" || fail "reason=unknown_cases_not_reported"
+grep -qE '(^| )case_timings=2( |$)' "$RUN_OUT" || fail "reason=case_timings_not_reported"
+
+# --- le manifeste est produit et ecrit sur demande ----------------------------------
+manifest="$tmp/manifest.json"
+run_launcher env GATE_MANIFEST="$manifest" node "$tmp/scripts/run-checks-parallel.mjs" --bash-list checks-cases.list
+expect_rc 0
+[[ -f "$manifest" ]] || fail "reason=manifest_not_written"
+grep -q '^::group::GATE_MANIFEST$' "$RUN_OUT" || fail "reason=manifest_not_printed"
+node -e '
+const fs = require("fs");
+const m = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+const want = (got, expected, what) => { if (JSON.stringify(got) !== JSON.stringify(expected)) throw new Error(what + ": " + JSON.stringify(got)); };
+want(m.schema, "kube-ops/gate-manifest/v1", "schema");
+want(m.totals.checks, 2, "totals.checks");
+want(m.totals.ok, 2, "totals.ok");
+want(m.totals.failed, 0, "totals.failed");
+want(m.totals.cases, 10, "totals.cases");
+want(m.totals.cases_reported, 2, "totals.cases_reported");
+want(m.totals.cases_unknown, 0, "totals.cases_unknown");
+want(m.totals.case_timings, 2, "totals.case_timings");
+if (!(m.wall_ms > 0)) throw new Error("wall_ms: " + m.wall_ms);
+// La somme sequentielle vaut au moins le sous-check le plus lent (les autres
+// tournent en parallele : la somme peut rester sous la duree mur).
+const slowest = Math.max(...m.checks.map((c) => c.duration_ms));
+if (!(m.sequential_ms >= slowest)) throw new Error("sequential_ms: " + m.sequential_ms);
+const first = m.checks.find((c) => c.name === "tests/cases-ok.sh");
+if (!first) throw new Error("missing check tests/cases-ok.sh");
+want(first.kind, "bash", "kind");
+want(first.rc, 0, "rc");
+want(first.cases, 7, "cases");
+want(first.cases_reported, true, "cases_reported");
+if (!(first.duration_ms >= 0)) throw new Error("duration_ms: " + first.duration_ms);
+want(first.case_timings.map((t) => t.name), ["alpha", "beta"], "case timing names");
+want(first.case_timings.map((t) => t.duration_ms), [120, 340], "case timing durations");
+const legacy = m.checks.find((c) => c.name === "tests/legacy-ok.sh");
+if (!legacy) throw new Error("missing check tests/legacy-ok.sh");
+want(legacy.cases, 3, "legacy cases");
+want(legacy.case_timings, [], "legacy case timings");
+' "$manifest" || fail "reason=invalid_manifest"
+
+# --- un sous-check en echec reste dans le manifeste ----------------------------------
+run_launcher env GATE_MANIFEST="$tmp/manifest-fail.json" node "$tmp/scripts/run-checks-parallel.mjs" --bash-list checks-cases-fail.list
+expect_rc 1
+[[ -f "$tmp/manifest-fail.json" ]] || fail "reason=manifest_not_written_on_failure"
+node -e '
+const fs = require("fs");
+const m = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+if (m.totals.failed !== 1) throw new Error("totals.failed: " + m.totals.failed);
+const failed = m.checks.find((c) => c.name === "tests/cases-fail.sh");
+if (!failed) throw new Error("missing failed check");
+if (failed.rc !== 3) throw new Error("rc: " + failed.rc);
+if (failed.cases !== 2) throw new Error("cases: " + failed.cases);
+' "$tmp/manifest-fail.json" || fail "reason=invalid_manifest_on_failure"
+
 if command -v shellcheck >/dev/null; then
   shellcheck -s bash "$test_file" || fail "reason=shellcheck_failed"
 fi
 
-echo "RUN_CHECKS_PARALLEL=PASS cases=9"
+echo "RUN_CHECKS_PARALLEL=PASS cases=12"
