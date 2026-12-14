@@ -11,7 +11,13 @@ Before measuring, a sentinel address that cannot host a resolver is queried; if
 it answers, the run is invalid (exit 3): the resolver was never reached. Run the
 check from a path that is NOT intercepted (the resolver only accepts UniFi
 10.0.20.1 per its CiliumNetworkPolicy), or through UniFi once it forwards the
-names to the resolver (then use --server 10.0.20.1 --skip-sentinel).
+names to the resolver (then use --via-unifi).
+
+--via-unifi measures what a LAN client gets from UniFi. UniFi answers A from its
+own ExternalDNS record (TTL 5), so the A TTL proves nothing there. The proof of
+delegation is a sub-name: UniFi forwards the whole subtree of a FORWARD_DOMAIN to
+the resolver, which answers NODATA, while a name that is not delegated gets the
+public wildcard answer.
 
 Exit: 0 all good, 1 assertion failed, 2 usage/network error, 3 interception.
 """
@@ -24,6 +30,8 @@ import sys
 
 VIP = "10.0.20.192"
 TEMPLATE_TTL = 300
+UNIFI = "10.0.20.1"
+SUBNAME = "plt149-probe"
 QTYPES = {"A": 1, "AAAA": 28, "SVCB": 64, "HTTPS": 65}
 HERE = os.path.dirname(os.path.abspath(__file__))
 CONFIGMAP = os.path.join(HERE, "..", "..", "k8s", "infrastructure", "network",
@@ -82,14 +90,14 @@ def names_from_configmap(path):
     return [n.replace("[.]", ".") for n in m.group(1).split("|")]
 
 
-def evaluate(name, results):
+def evaluate(name, results, check_ttl=True):
     """results: {type_name: parsed response}. Return a list of failure strings."""
     bad = []
     a = results["A"]
     ips = [socket.inet_ntoa(r[2]) for r in a["answers"] if r[0] == 1 and len(r[2]) == 4]
     if a["rcode"] != 0 or ips != [VIP]:
         bad.append(f"{name} A: rcode={a['rcode']} answers={ips} (expected exactly [{VIP}])")
-    elif any(r[1] != TEMPLATE_TTL for r in a["answers"]):
+    elif check_ttl and any(r[1] != TEMPLATE_TTL for r in a["answers"]):
         bad.append(f"{name} A: ttl={[r[1] for r in a['answers']]} (template TTL is {TEMPLATE_TTL}: "
                    "answer did not come from the template)")
     for t in ("AAAA", "HTTPS", "SVCB"):
@@ -101,7 +109,9 @@ def evaluate(name, results):
 
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--server", default="10.0.20.194")
+    p.add_argument("--server", help="default: 10.0.20.194, or 10.0.20.1 with --via-unifi")
+    p.add_argument("--via-unifi", action="store_true",
+                   help="measure through UniFi: any A TTL, sub-name NODATA as delegation proof, no sentinel")
     p.add_argument("--port", type=int, default=53)
     p.add_argument("--timeout", type=float, default=3.0)
     p.add_argument("--configmap", default=CONFIGMAP)
@@ -110,11 +120,12 @@ def main(argv=None):
     p.add_argument("--skip-sentinel", action="store_true")
     p.add_argument("--control", default="tv.smadja.dev", help="unlisted name: must not be SERVFAIL (fallthrough)")
     args = p.parse_args(argv)
+    args.server = args.server or (UNIFI if args.via_unifi else "10.0.20.194")
 
     names = args.names or names_from_configmap(args.configmap)
     probe = names[0]
 
-    if not args.skip_sentinel:
+    if not (args.skip_sentinel or args.via_unifi):
         try:
             ask(args.sentinel, args.port, probe, QTYPES["A"], min(args.timeout, 2.0))
         except (socket.timeout, OSError):
@@ -128,7 +139,12 @@ def main(argv=None):
     try:
         for name in names:
             res = {t: ask(args.server, args.port, name, q, args.timeout) for t, q in QTYPES.items()}
-            failures += evaluate(name, res)
+            failures += evaluate(name, res, check_ttl=not args.via_unifi)
+            if args.via_unifi:
+                sub = ask(args.server, args.port, f"{SUBNAME}.{name}", QTYPES["A"], args.timeout)
+                if sub["rcode"] != 0 or sub["ancount"] != 0:
+                    failures.append(f"{name}: sub-name A rcode={sub['rcode']} answers={sub['ancount']} "
+                                    "(expected NODATA: name not delegated to the resolver)")
         if args.control:
             for t in ("A", "AAAA"):
                 r = ask(args.server, args.port, args.control, QTYPES[t], args.timeout)
