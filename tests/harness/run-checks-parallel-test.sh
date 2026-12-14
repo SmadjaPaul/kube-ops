@@ -23,7 +23,7 @@
 #     duree decroissante) ;
 #   - un sous-check qui ne peut pas demarrer ne rend jamais la porte verte ;
 #   - l'instrumentation des cas (compteur, durees par cas) est lue, comptee et
-#     publiee dans le bilan de la porte ;
+#     publiee dans le bilan ; un compteur incoherent fait rester la porte rouge ;
 #   - le manifeste JSON de la porte est produit, ecrit sur demande (GATE_MANIFEST)
 #     et il porte la duree, le nombre de cas et les echecs.
 set -euo pipefail
@@ -139,6 +139,10 @@ cat >"$tmp/tests/cases-inconsistent.sh" <<'SH'
 echo "GATE_CASES=9"
 echo "GATE_CASE only 10"
 SH
+cat >"$tmp/tests/cases-no-timings.sh" <<'SH'
+#!/usr/bin/env bash
+echo "GATE_CASES=3"
+SH
 cat >"$tmp/checks-cases.list" <<'LIST'
 tests/cases-ok.sh
 tests/legacy-ok.sh
@@ -149,6 +153,7 @@ tests/cases-fail.sh
 LIST
 cat >"$tmp/checks-cases-inconsistent.list" <<'LIST'
 tests/cases-inconsistent.sh
+tests/cases-no-timings.sh
 LIST
 
 # --- helpers ---------------------------------------------------------------------
@@ -256,15 +261,16 @@ run_launcher env "PATH=$tmp/nonpm" "$tmp/nonpm/node" "$tmp/scripts/run-checks-pa
 [[ "$RUN_RC" -ne 0 ]] || fail "reason=green_gate_with_unrunnable_check"
 
 # --- l'instrumentation des cas est comptee et publiee --------------------------------
-# Le compteur explicite (GATE_CASES=2) et la convention historique (cases=3) sont
-# lus : la porte publie 5 cas, dont deux sous-checks qui en Resistant.
+# Le compteur de cas mesures (GATE_CASES=2) est compte ; la convention historique
+# (cases=3) compte des assertions : elle est publiee a part, jamais comparee aux durees.
 run_launcher node "$tmp/scripts/run-checks-parallel.mjs" --bash-list checks-cases.list
 expect_rc 0
 grep -q 'GATE_BILAN ' "$RUN_OUT" || fail "reason=bilan_not_reported"
 grep -qE '(^| )checks=2( |$)' "$RUN_OUT" || fail "reason=check_count_not_reported"
-grep -qE '(^| )cases=5( |$)' "$RUN_OUT" || fail "reason=case_count_not_reported"
-grep -qE '(^| )cases_reported=2( |$)' "$RUN_OUT" || fail "reason=case_counter_not_reported"
-grep -qE '(^| )cases_unknown=0( |$)' "$RUN_OUT" || fail "reason=unknown_cases_not_reported"
+grep -qE '(^| )cases=2( |$)' "$RUN_OUT" || fail "reason=case_count_not_reported"
+grep -qE '(^| )cases_legacy=3( |$)' "$RUN_OUT" || fail "reason=legacy_counter_not_reported"
+grep -qE '(^| )cases_reported=1( |$)' "$RUN_OUT" || fail "reason=case_counter_not_reported"
+grep -qE '(^| )cases_unknown=1( |$)' "$RUN_OUT" || fail "reason=unknown_cases_not_reported"
 grep -qE '(^| )case_timings=3( |$)' "$RUN_OUT" || fail "reason=case_timings_not_reported"
 
 # --- le manifeste est produit et ecrit sur demande ----------------------------------
@@ -278,7 +284,7 @@ const fs = require("fs");
 const m = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
 const want = (got, expected, what) => { if (JSON.stringify(got) !== JSON.stringify(expected)) throw new Error(what + ": " + JSON.stringify(got)); };
 want(m.schema, "kube-ops/gate-manifest/v1", "schema");
-want(m.totals, { checks: 2, ok: 2, failed: 0, cases: 5, cases_reported: 2, cases_unknown: 0, case_timings: 3, cases_inconsistent: 0 }, "totals");
+want(m.totals, { checks: 2, ok: 2, failed: 0, cases: 2, cases_legacy: 3, cases_reported: 1, cases_unknown: 1, case_timings: 3, cases_inconsistent: 0 }, "totals");
 if (!(m.wall_ms > 0)) throw new Error("wall_ms: " + m.wall_ms);
 // La somme sequentielle vaut au moins le sous-check le plus lent (les autres
 // tournent en parallele : la somme peut rester sous la duree mur).
@@ -295,7 +301,8 @@ want(first.case_timings.map((t) => t.name), ["alpha", "beta"], "case timing name
 want(first.case_timings.map((t) => t.duration_ms), [120, 340], "case timing durations");
 const legacy = m.checks.find((c) => c.name === "tests/legacy-ok.sh");
 if (!legacy) throw new Error("missing check tests/legacy-ok.sh");
-want(legacy.cases, 3, "legacy cases");
+want(legacy.cases, null, "legacy cases");
+want(legacy.cases_legacy, 3, "legacy counter");
 want(legacy.case_timings.length, 1, "legacy case timings");
 want(legacy.cases_consistent, true, "legacy cases_consistent");
 ' "$manifest" || fail "reason=invalid_manifest"
@@ -316,14 +323,15 @@ if (failed.cases !== 1) throw new Error("cases: " + failed.cases);
 
 # --- un compteur de cas incoherent avec les durees refuse la porte ------------------
 # Le compteur publie et les durees publiees decrivent les memes cas : sinon la porte reste rouge.
+# Un compteur sans aucune duree publiee decrit un cas qui n'existe pas : meme refus.
 run_launcher env GATE_MANIFEST="$tmp/manifest-inconsistent.json" node "$tmp/scripts/run-checks-parallel.mjs" --bash-list checks-cases-inconsistent.list
 expect_rc 1
 grep -q 'GATE_CASES_INCONSISTENT' "$RUN_OUT" || fail "reason=inconsistent_counter_not_reported"
 node -e 'const m = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
-if (m.totals.cases_inconsistent !== 1 || m.checks[0].cases_consistent !== false) throw new Error("incoherence: " + JSON.stringify(m.totals));' "$tmp/manifest-inconsistent.json" || fail "reason=invalid_manifest_on_inconsistent"
+if (m.totals.cases_inconsistent !== 2 || m.checks[0].cases_consistent !== false) throw new Error("incoherence: " + JSON.stringify(m.totals));' "$tmp/manifest-inconsistent.json" || fail "reason=invalid_manifest_on_inconsistent"
 
 if command -v shellcheck >/dev/null; then
   shellcheck -s bash "$test_file" || fail "reason=shellcheck_failed"
 fi
 
-echo "RUN_CHECKS_PARALLEL=PASS cases=13"
+echo "RUN_CHECKS_PARALLEL=PASS cases=14"

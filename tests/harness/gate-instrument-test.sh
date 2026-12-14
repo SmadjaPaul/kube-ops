@@ -3,12 +3,10 @@
 #
 # scripts/lib/gate-instrument.sh publie les mesures d'un test sur sa sortie :
 # « GATE_CASES=<n> » (nombre de cas mesures) et « GATE_CASE <nom> <ms> » (duree
-# d'un cas). Le lanceur de la porte (scripts/run-checks-parallel.mjs) les lit pour
-# produire le bilan consolide et le manifeste : un marqueur mal forme est ignore ;
-# un compteur qui ne vaut pas le nombre de durees fait rester la porte rouge.
+# d'un cas). Le lanceur de la porte (scripts/run-checks-parallel.mjs) les lit :
+# un compteur qui ne vaut pas les durees fait rester la porte rouge.
 #
-# Ce test verifie le format publie et l'horloge. Aucun reseau, aucune ecriture
-# dans le depot, aucun port fixe.
+# Ce test verifie le format publie, l'horloge et le compteur. Aucun reseau, aucune ecriture.
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -49,8 +47,12 @@ for timing in "${timings[@]}"; do
   (( ${timing##* } >= 100 )) || fail "reason=case_duration_too_short timing=$timing"
 done
 
+# Un cas compte des son ouverture : le dernier cas mesure n'est jamais perdu.
+open="$(bash -c 'set -euo pipefail; source "$1"; gate_case_begin "ouvert"; gate_cases' bash "$lib")" || fail "reason=helper_failed"
+grep -qx 'GATE_CASES=1' <<<"$open" || fail "reason=open_case_not_counted"
+
 if command -v shellcheck >/dev/null; then
   shellcheck -s bash "$lib" "$test_file" || fail "reason=shellcheck_failed"
 fi
 
-echo "GATE_INSTRUMENT=PASS cases=4"
+echo "GATE_INSTRUMENT=PASS cases=5"

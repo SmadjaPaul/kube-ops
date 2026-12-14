@@ -2,17 +2,17 @@
 # PLT-867 : instrumentation des tests de la porte.
 #
 # Un test publie ses mesures sur sa sortie standard ; le lanceur de la porte
-# (scripts/run-checks-parallel.mjs) les lit dans le journal du test, les compte
-# et les publie dans le bilan consolide et dans le manifeste JSON de la porte :
+# (scripts/run-checks-parallel.mjs) les lit, les compte et les publie (bilan, manifeste) :
 #   GATE_CASES=<n>          nombre de cas mesures par le test (facultatif) ;
 #   GATE_CASE <nom> <ms>    duree d'un cas (facultatif, repetable).
-# Un test qui ne publie rien reste jouable : la porte compte ses cas comme
-# inconnus. Un test bash source ce fichier :
+# Un test qui ne publie rien reste jouable (ses cas sont inconnus) ; un test
+# bash source ce fichier :
 #   source "$repo_root/scripts/lib/gate-instrument.sh"
 #   gate_case_begin "1. file vide"   # ouvre un cas : le precedent est publie
 #   gate_case_end                     # ferme et publie le dernier cas ouvert
 #   gate_cases                        # publie le nombre de cas mesures
-# Aucune ecriture, aucun reseau, aucun acces cluster.
+# Un cas compte des son ouverture (le dernier ouvert compte aussi) ; la porte
+# refuse un compteur qui ne vaut pas les durees publiees. Aucune ecriture ni acces cluster.
 
 # Horloge en millisecondes : EPOCHREALTIME (bash >= 5.0), sinon date +%s%N
 # (GNU), sinon les secondes (bash 3.2 de macOS, granularite degradee).
@@ -34,25 +34,26 @@ gate_now_ms() {
 }
 
 # gate_case_begin <nom> : ouvre un cas ; le cas precedent, s'il existe, est
-# publie avec sa duree.
+# publie avec sa duree. Le cas compte des son ouverture : le dernier cas
+# ouvert compte comme les autres.
 gate_case_begin() {
   local now
   now="$(gate_now_ms)"
   if [ -n "${_GATE_CASE_NAME:-}" ]; then
     printf 'GATE_CASE %s %s\n' "$_GATE_CASE_NAME" "$(( now - _GATE_CASE_START ))"
-    _GATE_CASES=$(( ${_GATE_CASES:-0} + 1 ))
   fi
   _GATE_CASE_NAME="${1:-}"
   _GATE_CASE_START="$now"
+  [ -n "$_GATE_CASE_NAME" ] || return 0
+  _GATE_CASES=$(( ${_GATE_CASES:-0} + 1 ))
 }
 
-# gate_case_end : publie le dernier cas ouvert.
+# gate_case_end : publie le dernier cas ouvert (le compte vient de son ouverture).
 gate_case_end() {
   local now
   [ -n "${_GATE_CASE_NAME:-}" ] || return 0
   now="$(gate_now_ms)"
   printf 'GATE_CASE %s %s\n' "$_GATE_CASE_NAME" "$(( now - _GATE_CASE_START ))"
-  _GATE_CASES=$(( ${_GATE_CASES:-0} + 1 ))
   _GATE_CASE_NAME=""
 }
 

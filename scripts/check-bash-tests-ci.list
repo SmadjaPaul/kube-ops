@@ -87,8 +87,7 @@ tests/harness/polyfin-backup-coverage-contract-test.sh
 # Le test qui refuse qu'un groupe disparaisse de la liste CI doit lui aussi etre joue par la
 # CI : sans lui, la liste CI peut perdre ses gardes sans que la CI vire au rouge.
 tests/harness/check-bash-tests-ci-contract-test.sh
-# PLT-867 : le contrat d'instrumentation que la porte lit (durees par cas) est joue
-# par la CI : un marqueur mal forme ferait perdre la mesure de la porte en silence.
+# PLT-867 : le contrat d'instrumentation que la porte lit (durees par cas) est joue par la CI.
 tests/harness/gate-instrument-test.sh
 tests/harness/dns-exact-resolver-routes-test.sh
 # PLT-149 : comparaison de la liste exacte avec les HTTPRoutes vivantes (fixtures).

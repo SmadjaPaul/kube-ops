@@ -13,9 +13,10 @@
 // PLT-867 : la porte se mesure. Un sous-check publie son instrumentation sur sa sortie :
 //   GATE_CASES=<n>          nombre de cas mesures (facultatif) ;
 //   GATE_CASE <nom> <ms>    duree d'un cas (facultatif, repetable).
-// Le compteur et les durees doivent decrire les memes cas : sinon la porte signale
-// GATE_CASES_INCONSISTENT et reste rouge. « NOM=PASS cases=N » reste un compteur de repli.
-// La porte publie un bilan consolide et un manifeste JSON de la porte (GATE_MANIFEST=<chemin>).
+// Le compteur de cas mesures doit decrire exactement les durees publiees : sinon la porte
+// signale GATE_CASES_INCONSISTENT et reste rouge. « NOM=PASS cases=N » compte des assertions :
+// il est publie a part (cases_legacy), jamais compare aux durees. La porte publie
+// aussi un bilan consolide et un manifeste JSON (GATE_MANIFEST=<chemin>).
 import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, openSync, readFileSync, closeSync, writeFileSync } from "node:fs";
 import { tmpdir, cpus } from "node:os";
@@ -71,19 +72,18 @@ await Promise.all(Array.from({ length: Math.max(1, Math.min(jobs, todo.length)) 
 
 // PLT-867 : lecture de l'instrumentation publiee par un sous-check.
 const parseInstrumentation = (text) => {
-  let cases = null;
+  // Compteur de cas mesures : « GATE_CASES=<n> » (publie par gate_cases).
   const explicit = [...text.matchAll(/^GATE_CASES=(\d+)\s*$/gm)];
-  if (explicit.length) cases = Number(explicit[explicit.length - 1][1]);
-  else {
-    // Convention historique des tests bash : « NOM=PASS cases=N ».
-    const legacy = text.match(/^[A-Z0-9_]+=PASS\b[^\n]*?\bcases=(\d+)/m);
-    if (legacy) cases = Number(legacy[1]);
-  }
+  const cases = explicit.length ? Number(explicit[explicit.length - 1][1]) : null;
+  // Compteur historique « NOM=PASS cases=N » : il compte des assertions, pas des
+  // cas mesures : il n'est jamais compare aux durees, jamais somme avec elles.
+  const legacy = text.match(/^[A-Z0-9_]+=PASS\b[^\n]*?\bcases=(\d+)/m);
+  const cases_legacy = legacy ? Number(legacy[1]) : null;
   const caseTimings = [...text.matchAll(/^GATE_CASE (.+) (\d+)\s*$/gm)].map((m) => ({ name: m[1].trim(), duration_ms: Number(m[2]) }));
-  // Un compteur qui ne vaut pas le nombre de durees est une mesure fausse. Le
-  // compteur historique compte des assertions : il n'est pas comparable.
-  const cases_consistent = !explicit.length || caseTimings.length === 0 || cases === caseTimings.length;
-  return { cases, caseTimings, cases_consistent };
+  // Le compteur de cas mesures doit decrire exactement les durees publiees : un
+  // compteur sans duree, ou un compteur qui ne vaut pas leur nombre, est faux.
+  const cases_consistent = cases === null || cases === caseTimings.length;
+  return { cases, cases_legacy, case_timings: caseTimings, cases_consistent };
 };
 
 const ordered = todo.map((it) => results.get(it.name));
@@ -101,8 +101,8 @@ console.log(`total wall ${((Date.now() - started) / 1000).toFixed(1)}s (somme se
 
 // PLT-867 : bilan consolide et manifeste de la porte.
 const checks = ordered.map((r) => {
-  const { cases, caseTimings, cases_consistent } = parseInstrumentation(readFileSync(r.log, "utf8"));
-  return { name: r.name, kind: r.kind, rc: r.code, duration_ms: r.ms, cases, cases_reported: cases !== null, cases_consistent, case_timings: caseTimings };
+  const instr = parseInstrumentation(readFileSync(r.log, "utf8"));
+  return { name: r.name, kind: r.kind, rc: r.code, duration_ms: r.ms, ...instr, cases_reported: instr.cases !== null };
 });
 const reported = checks.filter((c) => c.cases_reported);
 const inconsistent = checks.filter((c) => !c.cases_consistent);
@@ -111,6 +111,7 @@ const totals = {
   ok: checks.filter((c) => c.rc === 0).length,
   failed,
   cases: reported.reduce((s, c) => s + c.cases, 0),
+  cases_legacy: checks.reduce((s, c) => s + (c.cases_legacy ?? 0), 0),
   cases_reported: reported.length,
   cases_unknown: checks.length - reported.length,
   case_timings: checks.reduce((s, c) => s + c.case_timings.length, 0),
@@ -126,7 +127,7 @@ const manifest = {
   checks,
 };
 console.log(
-  `GATE_BILAN wall_ms=${manifest.wall_ms} sequential_ms=${manifest.sequential_ms} checks=${totals.checks} ok=${totals.ok} failed=${totals.failed} cases=${totals.cases} cases_reported=${totals.cases_reported} cases_unknown=${totals.cases_unknown} case_timings=${totals.case_timings} cases_inconsistent=${totals.cases_inconsistent}`,
+  `GATE_BILAN wall_ms=${manifest.wall_ms} sequential_ms=${manifest.sequential_ms} checks=${totals.checks} ok=${totals.ok} failed=${totals.failed} cases=${totals.cases} cases_legacy=${totals.cases_legacy} cases_reported=${totals.cases_reported} cases_unknown=${totals.cases_unknown} case_timings=${totals.case_timings} cases_inconsistent=${totals.cases_inconsistent}`,
 );
 const slowestCases = checks
   .flatMap((c) => c.case_timings.map((t) => ({ name: `${c.name}#${t.name}`, duration_ms: t.duration_ms })))

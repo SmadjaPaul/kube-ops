@@ -34,23 +34,11 @@ Un test que rien n'appelle n'est jamais joué : il ne prouve rien. `tests/harnes
 
 ## La porte se mesure : bilan consolidé et manifeste
 
-`just check` (`npm run check:local`) et la CI (`npm run check`) jouent la même porte par `scripts/run-checks-parallel.mjs`. Depuis PLT-867, la porte publie sa propre mesure :
+`just check` (`npm run check:local`) et la CI (`npm run check`) jouent la même porte par `scripts/run-checks-parallel.mjs`. Depuis PLT-867, la porte publie sa propre mesure : `GATE_BILAN wall_ms=… sequential_ms=… checks=… ok=… failed=… cases=… cases_legacy=… cases_reported=… cases_unknown=… case_timings=… cases_inconsistent=…` (durée totale, nombre de sous-checks, nombre de cas exécutés), `GATE_SLOWEST_CASES …` (les cas les plus lents), `GATE_CASES_INCONSISTENT check=… cases=… case_timings=…` (compteur de cas mesurés qui ne vaut pas les durées publiées : la porte refuse la mesure et reste rouge) et un manifeste JSON (`::group::GATE_MANIFEST`, écrit sur disque quand `GATE_MANIFEST=<chemin>` est posé).
 
-- `GATE_BILAN wall_ms=… sequential_ms=… checks=… ok=… failed=… cases=… cases_reported=… cases_unknown=… case_timings=… cases_inconsistent=…` : la durée totale (mur et somme séquentielle), le nombre de sous-checks et le nombre de cas exécutés ;
-- `GATE_SLOWEST_CASES …` : les cas les plus lents, quand un test publie ses durées ;
-- `GATE_CASES_INCONSISTENT check=… cases=… case_timings=…` : un sous-check publie un compteur de cas qui ne vaut pas le nombre de durées qu'il a publiées — la porte refuse la mesure et reste rouge ;
-- un manifeste JSON de la porte (`::group::GATE_MANIFEST` dans le journal), écrit sur disque quand `GATE_MANIFEST=<chemin>` est posé.
+Un test publie son instrumentation sur sa sortie standard, avec `scripts/lib/gate-instrument.sh` : `gate_case_begin "<nom>"` ouvre un cas et le compte, `gate_case_end` publie sa durée, `gate_cases` publie le nombre de cas mesurés. Les marqueurs sont `GATE_CASES=<n>` (nombre de cas) et `GATE_CASE <nom> <ms>` (durée d'un cas).
 
-Un test publie son instrumentation sur sa sortie standard, avec `scripts/lib/gate-instrument.sh` :
-
-```bash
-source "$repo_root/scripts/lib/gate-instrument.sh"
-gate_case_begin "1. file vide" # ouvre un cas : le précédent est publié avec sa durée
-gate_case_end # publie le dernier cas ouvert
-gate_cases # publie le nombre de cas mesurés
-```
-
-Les marqueurs sont `GATE_CASES=<n>` (nombre de cas) et `GATE_CASE <nom> <ms>` (durée d'un cas). `gate_cases` publie le nombre de cas mesurés : le compteur vient de la mesure, jamais d'un nombre écrit à la main. La porte refuse un compteur qui ne vaut pas le nombre de durées publiées (`GATE_CASES_INCONSISTENT`, `cases_inconsistent` dans le bilan). La convention historique `NOM=PASS cases=N` reste un compteur de repli : elle compte des assertions et n'est lue que si le test ne publie pas de `GATE_CASES`. Un test qui ne publie rien reste jouable : ses cas sont comptés comme inconnus (`cases_unknown`).
+Le compteur de cas mesurés vient de la mesure, jamais d'un nombre écrit à la main, et il doit décrire exactement les durées publiées : sinon la porte signale `GATE_CASES_INCONSISTENT` et reste rouge. La convention historique `NOM=PASS cases=N` compte des assertions : elle est publiée à part (`cases_legacy`), jamais comparée aux durées et jamais sommée avec les cas mesurés. Un test qui ne publie rien reste jouable : ses cas sont comptés comme inconnus (`cases_unknown`).
 
 ## Où sont les ApplicationSets des previews
 
