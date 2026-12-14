@@ -242,3 +242,6 @@ tests/harness/karakeep-agent-openapi-fixture-test.sh
 # PLT-661 : contrat de retention des volumes d'agents.
 tests/harness/optio-volume-retention-contract-test.sh
 tests/harness/hermes-engineering-boundary-test.sh
+# PLT-843 : routeur NetBird homelab dormant jusqu'à la promotion de la clé;
+# exclusion CCNP et /32/ports réseau vérifiés statiquement.
+tests/harness/netbird-homelab-router-contract-test.sh

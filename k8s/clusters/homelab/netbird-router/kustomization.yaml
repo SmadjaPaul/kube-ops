@@ -1,0 +1,10 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+# PLT-843: prepared homelab router. Deliberately absent from every active Argo ApplicationSet
+# until NETBIRD_SETUP_KEY_HOMELAB_ROUTER has been promoted into Doppler cluster/prd.
+namespace: netbird
+resources:
+  - namespace.yaml
+  - external-secret.yaml
+  - deployment.yaml
+  - ciliumnetworkpolicy.yaml

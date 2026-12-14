@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+# PLT-843: keep the prepared homelab router dormant, narrowly scoped and isolated
+# from the additive clusterwide 10.0.0.0/8 allowlist.
+set -euo pipefail
+root=$(cd "$(dirname "$0")/../.." && pwd)
+command -v yq >/dev/null || { echo "NETBIRD_HOMELAB_ROUTER=BLOCKED missing yq"; exit 2; }
+command -v jq >/dev/null || { echo "NETBIRD_HOMELAB_ROUTER=BLOCKED missing jq"; exit 2; }
+base="$root/k8s/clusters/homelab/netbird-router"
+
+# This prepared overlay must not be included by an active Argo path before key promotion.
+wired=$(grep -rlF 'k8s/clusters/homelab/netbird-router' "$root/k8s/bootstrap" "$root/k8s/clusters" || true)
+if grep -qv '/k8s/clusters/homelab/netbird-router/' <<<"${wired:-$base/}"; then
+  echo "NETBIRD_HOMELAB_ROUTER=FAIL prepared path is wired into an active Argo source"; exit 1
+fi
+
+# The node IP is never a CIDR destination: Cilium would silently drop it.
+project="$root/k8s/bootstrap/argocd-root/infrastructure-project.yaml"
+if ! yq -e '.spec.destinations[] | select(.namespace == "netbird" and .server == "https://kubernetes.default.svc")' "$project" >/dev/null; then
+  echo "NETBIRD_HOMELAB_ROUTER=FAIL AppProject infrastructure does not allow the netbird namespace"; exit 1
+fi
+
+ccnp="$root/k8s/infrastructure/network/policies/clusterwide/allow-cluster-essentials.yaml"
+if ! yq -e 'select(.metadata.name == "clusterwide-dns-kubeapi")
+  | .spec.endpointSelector.matchExpressions[]
+  | select(.key == "k8s:io.kubernetes.pod.namespace" and .operator == "NotIn")
+  | .values[] | select(. == "netbird")' "$ccnp" >/dev/null; then
+  echo "NETBIRD_HOMELAB_ROUTER=FAIL netbird still inherits the shared 10.0.0.0/8 allowlist"; exit 1
+fi
+
+policy="$base/ciliumnetworkpolicy.yaml"
+yq -o=json "$policy" | jq -e '
+  .kind == "CiliumNetworkPolicy"
+  and .metadata.namespace == "netbird"
+  and .spec.enableDefaultDeny == {"ingress":true,"egress":true}
+  and .spec.endpointSelector.matchLabels == {"app.kubernetes.io/name":"netbird-router"}
+  and ([.spec.egress[] | select(has("toCIDRSet")) | .toCIDRSet[].cidr] | sort)
+      == ["10.0.20.1/32","10.0.20.192/32","10.0.20.51/32"]
+  and ([.spec.egress[] | select(has("toCIDRSet"))
+        | {( .toCIDRSet[0].cidr): [.toPorts[].ports[] | (.protocol + "/" + .port)] | sort}] | add)
+      == {"10.0.20.1/32":["TCP/443","TCP/53","UDP/53"],
+          "10.0.20.51/32":["TCP/8006"],
+          "10.0.20.192/32":["TCP/443"]}
+  and ([.spec.egress[] | select(has("toCIDR") or has("toServices") or has("toNodes"))] | length) == 0
+  and ([.spec.egress[] | select(has("toEntities"))
+        | {entities: .toEntities, ports: [.toPorts[].ports[] | (.protocol + "/" + .port)] | sort}])
+      == [{"entities":["host"],"ports":["TCP/50000","TCP/6443"]}]
+  and ([.spec.egress[] | select(has("toEndpoints")) | .toEndpoints[].matchLabels
+        | select(."k8s:io.kubernetes.pod.namespace" == "kube-system" and ."k8s:k8s-app" == "kube-dns")] | length) == 1
+  and ([.spec.egress[] | select(has("toFQDNs")) | .toFQDNs[]
+        | .matchName // .matchPattern] | sort)
+      == ["*.netbird.io","*.relay.netbird.io","relay.netbird.io"]
+  and ([.spec.egress[] | select(has("toFQDNs")) | .toPorts[].ports[]
+        | (.protocol + "/" + .port)] | sort)
+      == ["TCP/443","UDP/3478","UDP/443","UDP/5555","UDP/80"]
+  and all(.spec.egress[] | select(has("toCIDRSet"));
+    (.toCIDRSet | length) == 1 and (.toPorts | length) == 1
+    and (.toPorts[0].ports | length) > 0)
+' >/dev/null || { echo "NETBIRD_HOMELAB_ROUTER=FAIL egress selector is not narrowly scoped"; exit 1; }
+
+if ! yq -e '.spec.data[] | select(.remoteRef.key == "NETBIRD_SETUP_KEY_HOMELAB_ROUTER")' "$base/external-secret.yaml" >/dev/null; then
+  echo "NETBIRD_HOMELAB_ROUTER=FAIL ExternalSecret does not reference the promoted key"; exit 1
+fi
+kyverno="$root/k8s/infrastructure/security/policies/platform-baseline.yaml"
+has_policy_semantics() { yq -N "$1" "$kyverno" | grep -Fxq true; }
+if ! has_policy_semantics 'select(.metadata.name == "platform-baseline-no-privileged") | .spec.validationActions[0] == "Deny"' \
+  || ! has_policy_semantics 'select(.metadata.name == "platform-baseline-no-hostpath-volume") | .spec.validationActions[0] == "Audit"' \
+  || ! has_policy_semantics 'select(.metadata.name == "platform-baseline-no-hostpath-volume") | .spec.validations[0].expression | contains("!has(v.hostPath)")'; then
+  echo "NETBIRD_HOMELAB_ROUTER=FAIL admission policy semantics changed; re-review hostPath/capability exception"; exit 1
+fi
+if ! yq -e '.spec.template.spec.automountServiceAccountToken == false
+  and .spec.template.spec.hostNetwork == false
+  and .spec.template.spec.nodeSelector."kubernetes.io/hostname" == "homeops-01"
+  and .spec.template.spec.containers[0].securityContext.allowPrivilegeEscalation == false
+  and .spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem == true
+  and ([.spec.template.spec.containers[0].volumeMounts[] | select(.mountPath == "/var/lib/netbird")] | length) > 0
+  and ([.spec.template.spec.containers[0].volumeMounts[] | select(.mountPath == "/var/run")] | length) > 0
+  and .spec.template.spec.containers[0].securityContext.privileged != true
+  and (.spec.template.spec.containers[0].image | test("@sha256:"))' "$base/deployment.yaml" >/dev/null; then
+  echo "NETBIRD_HOMELAB_ROUTER=FAIL deployment identity or image hardening changed"; exit 1
+fi
+
+if ! yq -o=json "$policy" | jq -e '[.spec.egress[] | .toEndpoints[]?.matchExpressions[]?] as $m
+  | ($m | length) == 1 and $m[0].operator == "In"
+    and ($m[0].values | (index("kube-system") or index("netbird") or index("databases")) | not)
+    and all(.spec.egress[] | select(.toEndpoints[0].matchExpressions); (.toPorts[0].ports | length) > 0)' >/dev/null; then
+  echo "NETBIRD_HOMELAB_ROUTER=FAIL Gateway backend rule is not an explicit namespace and port list"; exit 1
+fi
+if ! yq -e '.spec.template.spec.containers[0].securityContext.capabilities.add | join(",") == "NET_ADMIN"' "$base/deployment.yaml" >/dev/null; then
+  echo "NETBIRD_HOMELAB_ROUTER=FAIL capabilities are wider than NET_ADMIN"; exit 1
+fi
+
+echo "NETBIRD_HOMELAB_ROUTER=PASS"
