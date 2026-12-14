@@ -38,11 +38,11 @@ L'accès passe toujours par un groupe, jamais par une liaison par utilisateur. A
 
 - Type Authentik `service_account` (pas de mot de passe humain, pas de MFA interactif), chemin `goauthentik.io/service-accounts`, déclaré par blueprint.
 - Droits par rôle RBAC minimal attaché au compte, jamais un groupe superuser. Modèle : `agent-e2e` (`qa-agent-e2e.yaml`).
-- Jeton `intent: api` lu par `!Env` depuis Doppler via ExternalSecret ; jamais dans Git. Rotation : nouvelle valeur dans Doppler, puis resynchronisation.
+- Jeton `intent: api` lu par `!Env` depuis Doppler via ExternalSecret ; jamais dans Git. Rotation : nouvelle valeur dans Doppler, resynchronisation, puis nouvelle application du blueprint par PR ([procédure](agent-e2e-accounts.md#rotation-not_tested)).
 - Création : Paul seulement (PR revue + merge). Un agent ne crée pas de compte de service.
 - Applications OIDC : un client confidentiel par application, secret dans Doppler (`APP_<APP>_OIDC_CLIENT_SECRET`), pas de compte utilisateur.
 - Maison (PRD-87) : `agent-maison` (sans jeton Authentik ni rôle) et groupe `maison-musique`, lié à Polyfin ; blueprint `identity-maison.yaml`. Création par PR : décision D-2026-11-23-05 (proposée, homelab-infra#766).
-- Aujourd'hui : `agent-e2e` (tests d'agents) ; `e2e-user` / `e2e-user-secondary` sont des comptes `internal` de test avec mot de passe (Doppler), à classer.
+- Aujourd'hui : `agent-e2e` (tests d'agents). Les comptes de test interactifs (`test-userready`, `e2e-user-secondary`, `e2e-user`) sont des comptes `internal`, pas des comptes de service. Comptes, groupes, applications, secrets et rotation : [agent-e2e-accounts.md](agent-e2e-accounts.md) (source de vérité).
 
 ## Break-glass (hors SSO)
 

@@ -27,8 +27,8 @@ Les clients OIDC (identifiants) sont des littéraux Git ; leurs secrets naissent
 
 Hors de `k8s/optional/lasuite`, Authentik (namespace `auth`) lit encore dans Doppler :
 
-- `APP_E2E_USER_PASSWORD` et `APP_E2E_SECOND_USER_PASSWORD` (comptes `e2e-user` et
-  `e2e-user-secondary`), inchangées : hors du périmètre de PRD-155.
+- les mots de passe et le jeton des comptes de test (`APP_E2E_*`, `APP_TEST_USERREADY_PASSWORD`,
+  `APP_AGENT_E2E_TOKEN`), hors du périmètre de PRD-155 : voir [agent-e2e-accounts.md](agent-e2e-accounts.md).
 
 ## Secrets internes (générés dans le cluster)
 
@@ -87,7 +87,8 @@ la même valeur.
 Le dépôt est public et un job de PR lit tout ce que son runner monte : aucun mot de passe e2e n'est
 donné à un scale set de PR ni au workflow `lasuite-wopi.yaml`. Ce workflow échoue donc à son contrôle
 des variables tant qu'aucune source sûre n'existe ; les scénarios (`tests/e2e`) se lancent depuis un
-poste de confiance, variables `E2E_PASSWORD` et `E2E_USER_B_PASSWORD` injectées dans le processus.
+poste de confiance, variables `E2E_PASSWORD` et `E2E_USER_B_PASSWORD` injectées dans le processus
+([comptes et récupération](agent-e2e-accounts.md#secrets)).
 
 ## Contrôle de présence
 
