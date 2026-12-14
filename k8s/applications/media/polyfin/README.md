@@ -1,6 +1,6 @@
 # Polyfin — family media pilot (public via Cloudflare Tunnel, application auth)
 
-Status: **OFFICIAL 0.89.2 PILOT / PUBLIC ON `tv.smadja.dev` VIA TUNNEL**.
+Status: **OFFICIAL 0.117.2 PILOT / PUBLIC ON `tv.smadja.dev` VIA TUNNEL**.
 Owner decision (chat, 2026-12-06): « pour tv.smadja.dev ça doit être publique
 via tunnel ». `tv-http-route.yaml` (object `aiostreams-family`, owned by
 Polyfin since PLT-392, backend `polyfin:80`) attaches to the `external` and
@@ -129,6 +129,21 @@ and rebind `.github/polyfin/private-pilot-admission.json` before any merge.
 - Rollback: reverting the pin does not undo the migrations. Restore the
   pre-bump backup completed at 2026-11-29T23:44:39Z (before 0.89.2) from the R2 object store
   `polyfin-r2-store` into a NEW Cluster (see below).
+
+### Upgrade 0.89.2 to 0.117.2 (proposed 2026-12-14, owner merge required)
+
+Reason: three HIGH upstream advisories published on 2026-12-02 affect 0.89.2
+and are fixed in 0.101.0 (GHSA-rjwm-4747-6hf5, sign-in tokens in media
+addresses opened the whole API; GHSA-736h-fhv8-p8wv, account linking by name;
+GHSA-jr42-6vcg-q5j8, restored backup pictures). Trivy does not report them.
+
+- Database migrations from 0285 run at first start. Reverting the pin does not
+  undo them: rollback restores a pre-bump backup into a NEW Cluster.
+- Take and verify an on-demand backup of `polyfin-db` before the merge.
+- After the upgrade, revoke the API keys made before 0.101.0 and sign devices
+  out (advisory GHSA-rjwm-4747-6hf5).
+- NOT_TESTED: Apple TV, Android TV, Music Assistant, Authentik OIDC sign-in,
+  `terraform-provider-polyfin` plan.
 
 ## Historical upstream vulnerability baseline — 2026-10-27
 
