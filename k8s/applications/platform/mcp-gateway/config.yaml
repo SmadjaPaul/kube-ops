@@ -406,7 +406,8 @@ binds:
                     condition: >-
                       mcp.params.name.endsWith("save_issue") && has(mcp.params.arguments) &&
                       has(mcp.params.arguments.removeLabels) &&
-                      !mcp.params.arguments.removeLabels.all(l, l.matches(r"(?i)^(wip:optio|exec:(local|cloud)|agent:(opus|sonnet|haiku|claude|codex)|différé|intake)$"))
+                      (type(mcp.params.arguments.removeLabels) != list ||
+                       !mcp.params.arguments.removeLabels.all(l, l.matches(r"(?i)^(wip:optio|exec:(local|cloud)|agent:(opus|sonnet|haiku|claude|codex)|différé|intake)$")))
                     reject: 'remove by name only wip:optio, exec:local, exec:cloud, agent labels, Différé or Intake'
                   - kind: expression
                     methods: {"tools/call": request}
