@@ -9,11 +9,9 @@
 # sous-checks npm et une liste bash de fixtures. Aucun reseau, aucune ecriture
 # dans le depot, aucun port fixe.
 #
-# PLT-869 : la porte doit tourner dans un pod (limite CPU, limite memoire, temps a
-# tenir) et rendre compte de TOUS les controles et de leur duree : les cas verifies
-# ici portent sur les bornes du pod (concurrence bornee par le cgroup, temps maximum
-# par controle, budget global) et sur l'etat et la duree rendus pour chaque controle
-# planifie (OK, FAIL, TIMEOUT, KILLED, ERROR, NOT_RUN).
+# PLT-869 : la porte doit tourner dans un pod (limite CPU, limite memoire, temps a tenir) et
+# rendre compte de TOUS les controles et de leur duree : les cas verifies ici portent sur les
+# bornes du pod et sur l'etat et la duree rendus pour chaque controle planifie.
 #
 # Cas couverts :
 #   - un echec parmi des succes rend le code 1, le resume compte l'echec et le
@@ -31,6 +29,7 @@
 #   - un sous-check qui depasse son temps maximum est arrete (TIMEOUT), un sous-check
 #     tue par un signal (OOM du pod) est compte KILLED, et le budget global epuise
 #     compte les controles non demarres (NOT_RUN) : la porte reste rouge ;
+#   - un controle arrete ne laisse pas de processus orphelin, un signal arrete la porte (code 143) ;
 #   - la concurrence suit la borne CPU du cgroup, puis la place memoire libre du pod ;
 #     CHECK_JOBS l'impose quand il est present ;
 #   - chaque controle planifie est rendu une fois, avec son etat et sa duree, et le
@@ -102,11 +101,13 @@ cat >"$tmp/tests/slow-ok.sh" <<'SH'
 echo "MARK slow-ok"
 sleep 2
 SH
-# Controle bloque : il doit etre arrete par le temps maximum du lanceur.
+# Controle bloque : il doit etre arrete par le temps maximum du lanceur. Le marqueur
+# n'apparait que s'il survit : le groupe de processus doit etre tue avec lui.
 cat >"$tmp/tests/hang.sh" <<'SH'
 #!/usr/bin/env bash
 echo "MARK hang"
-sleep 60
+sleep 3
+touch "${ORPHAN_MARKER:-/dev/null}"
 SH
 # Controle tue par un signal : le pod l'a arrete (OOM), ce n'est pas un echec ordinaire.
 cat >"$tmp/tests/suicide.sh" <<'SH'
@@ -136,10 +137,6 @@ tests/one-ok.sh
 tests/two-ok.sh
 LIST
 cat >"$tmp/checks-hang.list" <<'LIST'
-tests/hang.sh
-tests/one-ok.sh
-LIST
-cat >"$tmp/checks-deadline.list" <<'LIST'
 tests/hang.sh
 tests/one-ok.sh
 LIST
@@ -243,23 +240,26 @@ resume_first="$(grep -E '^  (OK|FAIL) ' "$RUN_OUT" | head -1)"
   fail "reason=resume_not_sorted_by_duration first=$resume_first"
 
 # --- un sous-check qui ne peut pas demarrer ne rend jamais la porte verte ------------
-# `npm` est absent du PATH : le lanceur ne peut pas demarrer le sous-check npm.
-# La porte doit rester rouge (le lanceur plante sur une erreur de spawn non
-# geree : le code est bien different de 0, c'est ce qui compte ici).
+# `npm` est absent du PATH : le lanceur ne peut pas demarrer le sous-check npm, qui
+# est compte ERROR : la porte reste rouge.
 mkdir -p "$tmp/nonpm"
 ln -sf "$(command -v node)" "$tmp/nonpm/node"
 ln -sf "$(command -v bash)" "$tmp/nonpm/bash"
 run_launcher env "PATH=$tmp/nonpm" "$tmp/nonpm/node" "$tmp/scripts/run-checks-parallel.mjs" sub-ok
-[[ "$RUN_RC" -ne 0 ]] || fail "reason=green_gate_with_unrunnable_check"
+expect_rc 1
+grep -q '^  ERROR .*sub-ok$' "$RUN_OUT" || fail "reason=unrunnable_check_not_reported"
 
 # --- un controle qui depasse son temps maximum est arrete et compte TIMEOUT ---------
-# Le controle dort 60 s : le temps maximum (1 s) doit l'arreter et le compter TIMEOUT.
-run_launcher env CHECK_TIMEOUT_SECONDS=1 node "$tmp/scripts/run-checks-parallel.mjs" --bash-list checks-hang.list
+# Le controle dort 3 s : le temps maximum (1 s) doit l'arreter et le compter TIMEOUT.
+run_launcher env ORPHAN_MARKER="$tmp/orphan.marker" CHECK_TIMEOUT_SECONDS=1 node \
+  "$tmp/scripts/run-checks-parallel.mjs" --bash-list checks-hang.list
 expect_rc 1
 grep -q '^::group::tests/hang.sh ([0-9.]*s, rc=timeout)$' "$RUN_OUT" || fail "reason=timeout_not_reported"
 grep -q '^  TIMEOUT .*tests/hang\.sh$' "$RUN_OUT" || fail "reason=timeout_not_in_resume"
-grep -q 'timeout=1' "$RUN_OUT" || fail "reason=timeout_not_counted"
+grep -q 'timeout=1 killed=' "$RUN_OUT" || fail "reason=timeout_not_counted"
 grep -q 'echecs=1/2' "$RUN_OUT" || fail "reason=unexpected_failure_count"
+sleep 4
+[[ ! -e "$tmp/orphan.marker" ]] || fail "reason=orphan_process_survived"
 
 # --- un controle tue par un signal compte KILLED ------------------------------------
 # Le controle se tue lui-meme (SIGKILL) : le pod l'a arrete, ce n'est pas un echec ordinaire.
@@ -267,17 +267,29 @@ run_launcher node "$tmp/scripts/run-checks-parallel.mjs" --bash-list checks-suic
 expect_rc 1
 grep -q '^::group::tests/suicide.sh ([0-9.]*s, rc=signal:SIGKILL)$' "$RUN_OUT" || fail "reason=signal_not_reported"
 grep -q '^  KILLED .*tests/suicide\.sh$' "$RUN_OUT" || fail "reason=signal_not_in_resume"
-grep -q 'killed=1' "$RUN_OUT" || fail "reason=signal_not_counted"
+grep -q 'killed=1 error=' "$RUN_OUT" || fail "reason=signal_not_counted"
 
 # --- le budget global epuise compte les controles non demarres (NOT_RUN) ------------
 # Une seule concurrence, un budget global de 2 s : le premier controle est arrete par le
 # budget, le second n'est jamais demarre mais doit etre rendu.
 run_launcher env CHECK_JOBS=1 CHECK_DEADLINE_SECONDS=2 node \
-  "$tmp/scripts/run-checks-parallel.mjs" --bash-list checks-deadline.list
+  "$tmp/scripts/run-checks-parallel.mjs" --bash-list checks-hang.list
 expect_rc 1
 grep -q '^  NOTRUN .*tests/one-ok\.sh$' "$RUN_OUT" || fail "reason=not_run_not_in_resume"
-grep -q 'not_run=1' "$RUN_OUT" || fail "reason=not_run_not_counted"
+grep -q 'not_run=1 not_accounted=' "$RUN_OUT" || fail "reason=not_run_not_counted"
 grep -q '^::group::tests/one-ok.sh ([0-9.]*s, rc=not_run)$' "$RUN_OUT" || fail "reason=not_run_not_reported"
+
+# --- un signal arrete la porte : code 143 et journaux effaces ----------------------------
+# La fin de tache du pod envoie SIGTERM : le lanceur doit rendre la main et effacer les journaux.
+mkdir -p "$tmp/tmpwork2"
+TMPDIR="$tmp/tmpwork2" node "$tmp/scripts/run-checks-parallel.mjs" --bash-list checks-hang.list >/dev/null 2>&1 &
+launcher_pid=$!
+sleep 2
+kill -TERM "$launcher_pid" 2>/dev/null || fail "reason=signal_not_delivered"
+sig_rc=0
+wait "$launcher_pid" || sig_rc=$?
+[[ "$sig_rc" -eq 143 ]] || fail "reason=unexpected_signal_rc want=143 got=$sig_rc"
+[[ -z "$(ls -A "$tmp/tmpwork2")" ]] || fail "reason=temp_dir_not_removed_on_signal"
 
 # --- la concurrence suit la borne CPU du pod ----------------------------------------
 # cgroup de fixture : 1 CPU, memoire large. La concurrence doit etre 1.
@@ -311,7 +323,7 @@ grep -q '^CHECK_BUDGET .*jobs=2 source=CHECK_JOBS' "$RUN_OUT" || fail "reason=ch
 # --- chaque controle planifie est rendu avec son etat et sa duree ---------------------
 run_launcher node "$tmp/scripts/run-checks-parallel.mjs" --bash-list checks-fail.list sub-ok
 expect_rc 1
-grep -q '^COMPTES controls=4 ok=3 fail=1 timeout=0 killed=0 error=0 not_run=0 skipped=0$' "$RUN_OUT" ||
+grep -q '^COMPTES controls=4 ok=3 fail=1 timeout=0 killed=0 error=0 not_run=0 not_accounted=0 skipped=0$' "$RUN_OUT" ||
   fail "reason=counts_not_exhaustive"
 
 # --- le dossier temporaire des journaux est supprime ----------------------------------
@@ -324,4 +336,4 @@ if command -v shellcheck >/dev/null; then
   shellcheck -s bash "$test_file" || fail "reason=shellcheck_failed"
 fi
 
-echo "RUN_CHECKS_PARALLEL=PASS cases=17"
+echo "RUN_CHECKS_PARALLEL=PASS cases=19"

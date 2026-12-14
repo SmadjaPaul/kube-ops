@@ -11,15 +11,15 @@
 // les rendus kustomize --enable-helm passent par scripts/lib/render-cache.sh (verrou par racine).
 //
 // PLT-869 : la porte doit tourner dans un pod (pod d'agent, runner de CI), qui a une limite CPU,
-// une limite memoire et un temps a tenir, et elle doit rendre compte de TOUS les controles et de
-// leur duree. La concurrence par defaut est la borne du pod (quota CPU du cgroup, paralleles
-// disponibles, place memoire libre du pod), pas le nombre de coeurs de l'hote : le pod partage ses
-// ressources avec les autres agents du pod. Chaque controle a un temps maximum et la porte un
-// budget global : un controle bloque, tue ou jamais demarre est compte, pas perdu. Chaque controle
-// planifie est rendu dans le resume avec son etat (OK, FAIL, TIMEOUT, KILLED, ERROR, NOT_RUN) et sa
-// duree ; la porte est rouge des qu'un controle n'a pas reussi.
+// une limite memoire et un temps a tenir, et rendre compte de TOUS les controles et de leur duree.
+// La concurrence par defaut est la borne du pod (quota CPU du cgroup, paralleles disponibles,
+// place memoire libre du pod), pas le nombre de coeurs de l'hote. Chaque controle a un temps
+// maximum et la porte un budget global : un controle bloque, tue ou jamais demarre est compte,
+// pas perdu, et rendu avec son etat (OK, FAIL, TIMEOUT, KILLED, ERROR, NOT_RUN, NOT_ACCOUNTED) et
+// sa duree. La porte est rouge des qu'un controle n'a pas reussi ; un signal l'arrete et tue les
+// controles lances avec leur groupe de processus.
 // Variables : CHECK_JOBS (concurrence imposee), CHECK_TIMEOUT_SECONDS (temps max d'un controle,
-// defaut 900), CHECK_DEADLINE_SECONDS (budget global, defaut 3600), CHECK_MEMORY_PER_CHECK_MIB
+// defaut 1800), CHECK_DEADLINE_SECONDS (budget global, defaut 3600), CHECK_MEMORY_PER_CHECK_MIB
 // (memoire par controle en parallele, defaut 512), CHECK_CGROUP_ROOT (limites du pod).
 import { spawn } from "node:child_process";
 import { mkdtempSync, openSync, readFileSync, closeSync, rmSync } from "node:fs";
@@ -57,7 +57,7 @@ const queue = [...todo].sort((a, b) => rank(a) - rank(b) || order.get(a.name) - 
 // Un pod a une limite CPU et une limite memoire, lues dans son cgroup ; la memoire est deja
 // partagee avec les autres agents du pod.
 const CGROUP_ROOT = process.env.CHECK_CGROUP_ROOT || "/sys/fs/cgroup";
-const TIMEOUT_SECONDS = positiveEnv("CHECK_TIMEOUT_SECONDS", 900);
+const TIMEOUT_SECONDS = positiveEnv("CHECK_TIMEOUT_SECONDS", 1800);
 const DEADLINE_SECONDS = positiveEnv("CHECK_DEADLINE_SECONDS", 3600);
 const PER_CHECK_MIB = positiveEnv("CHECK_MEMORY_PER_CHECK_MIB", 512);
 
@@ -70,8 +70,9 @@ function readText(file) {
   try { return readFileSync(file, "utf8").trim(); } catch { return null; }
 }
 
-function readNumber(file) {
-  const text = readText(file);
+// cgroup v2 : le pod et les runners CI sont en hierarchie unifiee.
+function cgroupNumber(file) {
+  const text = readText(join(CGROUP_ROOT, file));
   if (text === null || text === "" || text === "max") return null;
   const value = Number(text);
   return Number.isFinite(value) ? value : null;
@@ -79,40 +80,24 @@ function readNumber(file) {
 
 // Quota CPU du pod en coeurs (null : aucun quota lisible, donc pas de borne CPU).
 function cpuQuota() {
-  const v2 = readText(join(CGROUP_ROOT, "cpu.max"));
-  if (v2 !== null) {
-    const [quota, period] = v2.split(/\s+/);
-    if (quota === "max") return null;
-    const q = Number(quota);
-    const p = Number(period);
-    return q > 0 && p > 0 ? q / p : null;
-  }
-  const quota = readNumber(join(CGROUP_ROOT, "cpu", "cpu.cfs_quota_us"));
-  const period = readNumber(join(CGROUP_ROOT, "cpu", "cpu.cfs_period_us"));
-  return quota !== null && period !== null && quota > 0 && period > 0 ? quota / period : null;
+  const text = readText(join(CGROUP_ROOT, "cpu.max"));
+  if (text === null) return null;
+  const [quota, period] = text.split(/\s+/);
+  const q = Number(quota);
+  const p = Number(period);
+  return quota === "max" ? null : q > 0 && p > 0 ? q / p : null;
 }
 
 // Limite memoire du pod en octets (null : aucune limite lisible).
 function memoryLimit() {
-  const v2 = readText(join(CGROUP_ROOT, "memory.max"));
-  if (v2 !== null) {
-    if (v2 === "max") return null;
-    const value = Number(v2);
-    return Number.isFinite(value) && value > 0 ? value : null;
-  }
-  const v1 = readNumber(join(CGROUP_ROOT, "memory", "memory.limit_in_bytes"));
-  return v1 !== null && v1 > 0 && v1 < 2 ** 53 ? v1 : null;
+  const value = cgroupNumber("memory.max");
+  return value !== null && value > 0 ? value : null;
 }
 
 // Memoire deja occupee par le pod, agents compris (null : illisible).
 function memoryUsed() {
-  const v2 = readText(join(CGROUP_ROOT, "memory.current"));
-  if (v2 !== null) {
-    const value = Number(v2);
-    if (Number.isFinite(value) && value >= 0) return value;
-  }
-  const v1 = readNumber(join(CGROUP_ROOT, "memory", "memory.usage_in_bytes"));
-  return v1 !== null && v1 >= 0 ? v1 : null;
+  const value = cgroupNumber("memory.current");
+  return value !== null && value >= 0 ? value : null;
 }
 
 function mib(bytes) { return (bytes / 1024 / 1024).toFixed(0); }
@@ -127,11 +112,10 @@ function resolveBudget(planned, override) {
   const byMem = headroom === null ? Infinity : Math.max(1, Math.floor(headroom / (PER_CHECK_MIB * 1024 * 1024)));
   const envJobs = Number(process.env.CHECK_JOBS);
   const explicit = override ?? (Number.isFinite(envJobs) && envJobs >= 1 ? envJobs : null);
-  const jobs = explicit === null
-    ? Math.max(1, Math.min(planned, byCpu, byMem))
-    : Math.max(1, Math.min(explicit, planned));
+  const wanted = explicit === null ? Math.min(planned, byCpu, byMem) : Math.min(explicit, planned);
+  const jobs = Math.max(1, wanted);
   const source = explicit === null ? "pod" : override !== null ? "--jobs" : "CHECK_JOBS";
-  return { jobs, source, quota, limit, used, headroom, parallelism, byCpu, byMem };
+  return { jobs, source, quota, limit, used, parallelism };
 }
 
 const budget = resolveBudget(todo.length, Number.isFinite(jobsArg) && jobsArg >= 1 ? jobsArg : null);
@@ -159,6 +143,14 @@ const cleanup = () => {
   rmSync(dir, { recursive: true, force: true });
 };
 process.on("exit", cleanup);
+// Un signal (fin de tache du pod, Ctrl-C) arrete la porte : les controles lances sont tues avec
+// leur groupe de processus et le dossier des journaux disparait.
+const onSignal = (signal) => {
+  cleanup();
+  process.exit(signal === "SIGINT" ? 130 : 143);
+};
+process.on("SIGTERM", () => onSignal("SIGTERM"));
+process.on("SIGINT", () => onSignal("SIGINT"));
 
 const runOne = (it) => {
   const log = join(dir, `${it.name.replace(/[^A-Za-z0-9_.-]/g, "_")}.log`);
@@ -168,8 +160,7 @@ const runOne = (it) => {
   try {
     fd = openSync(log, "w");
     // Le controle tourne dans son propre groupe de processus : un temps maximum tue aussi les
-    // processus enfants qu'il a lances (un rendu bloque ne doit pas laisser un processus orphelin
-    // dans le pod).
+    // processus enfants qu'il a lances (un rendu bloque ne laisse pas d'orphelin dans le pod).
     child = spawn(it.cmd, it.args, { cwd: root, stdio: ["ignore", fd, fd], env: process.env, detached: true });
   } catch {
     // Un controle qui ne peut pas demarrer est compte (ERROR), jamais perdu.
@@ -220,8 +211,7 @@ const worker = async () => {
   while (queue.length) {
     if (Date.now() >= deadlineAt) {
       // Budget global epuise : les controles non demarres sont comptes (NOT_RUN), pas joues.
-      const rest = queue.splice(0, queue.length);
-      for (const it of rest) {
+      for (const it of queue.splice(0, queue.length)) {
         results.set(it.id, { name: it.name, status: "NOT_RUN", code: null, signal: null, reason: "deadline", ms: 0, log: null });
       }
       return;
@@ -235,42 +225,48 @@ await Promise.all(Array.from({ length: Math.max(1, Math.min(jobs, todo.length)) 
 const rcLabel = (r) => {
   if (r.status === "OK") return "0";
   if (r.status === "FAIL") return String(r.code);
-  if (r.status === "TIMEOUT") return "timeout";
+  if (r.status === "TIMEOUT") return r.reason === "deadline" ? "deadline" : "timeout";
   if (r.status === "KILLED") return `signal:${r.signal}`;
   if (r.status === "ERROR") return "error";
+  if (r.status === "NOT_ACCOUNTED") return "not_accounted";
   return "not_run";
 };
-const statusLabel = { OK: "OK", FAIL: "FAIL", TIMEOUT: "TIMEOUT", KILLED: "KILLED", ERROR: "ERROR", NOT_RUN: "NOTRUN" };
+const statusLabel = { OK: "OK", FAIL: "FAIL", TIMEOUT: "TIMEOUT", KILLED: "KILLED", ERROR: "ERROR", NOT_RUN: "NOTRUN", NOT_ACCOUNTED: "NOTACCT" };
 
 const ordered = todo.map((it) => results.get(it.id) ?? {
-  name: it.name, status: "NOT_RUN", code: null, signal: null, reason: "not_accounted", ms: 0, log: null,
+  // Un controle planifie sans resultat est un defaut du lanceur, pas un budget epuise : il a son
+  // propre etat, sinon la garde de comptabilite ne pourrait pas le voir.
+  name: it.name, status: "NOT_ACCOUNTED", code: null, signal: null, reason: "not_accounted", ms: 0, log: null,
 });
 let failed = 0;
 for (const r of ordered) {
   console.log(`\n::group::${r.name} (${(r.ms / 1000).toFixed(1)}s, rc=${rcLabel(r)})`);
   if (r.log) process.stdout.write(readFileSync(r.log, "utf8"));
-  else console.log(`NOT_RUN (${r.reason}) : controle non joue, budget de la porte epuise`);
+  else console.log(`${statusLabel[r.status]} (${r.reason}) : controle non joue`);
   console.log("::endgroup::");
   if (r.status !== "OK") failed += 1;
 }
 console.log(`\nRESUME sous-checks (duree en secondes, jobs=${jobs}, source=${budget.source}) :`);
 for (const r of [...ordered].sort((a, b) => b.ms - a.ms)) {
-  const duration = r.status === "NOT_RUN" ? "     -" : (r.ms / 1000).toFixed(1).padStart(7);
+  const duration = r.log === null ? "     -" : (r.ms / 1000).toFixed(1).padStart(7);
   console.log(`  ${statusLabel[r.status].padEnd(7)} ${duration}s  ${r.name}`);
 }
 const sum = ordered.reduce((s, r) => s + r.ms, 0);
 console.log(`total wall ${((Date.now() - started) / 1000).toFixed(1)}s (somme sequentielle ${(sum / 1000).toFixed(1)}s), echecs=${failed}/${ordered.length}`);
 
 // Comptabilite : chaque controle planifie est rendu une fois, avec son etat et sa duree.
-const counts = { OK: 0, FAIL: 0, TIMEOUT: 0, KILLED: 0, ERROR: 0, NOT_RUN: 0 };
+const counts = { OK: 0, FAIL: 0, TIMEOUT: 0, KILLED: 0, ERROR: 0, NOT_RUN: 0, NOT_ACCOUNTED: 0 };
 for (const r of ordered) counts[r.status] += 1;
-const accounted = Object.values(counts).reduce((s, n) => s + n, 0);
+const accounted = ordered.length - counts.NOT_ACCOUNTED;
 console.log(
   `COMPTES controls=${items.length} ok=${counts.OK} fail=${counts.FAIL} timeout=${counts.TIMEOUT}` +
-  ` killed=${counts.KILLED} error=${counts.ERROR} not_run=${counts.NOT_RUN} skipped=${items.length - accounted}`
+  ` killed=${counts.KILLED} error=${counts.ERROR} not_run=${counts.NOT_RUN}` +
+  ` not_accounted=${counts.NOT_ACCOUNTED} skipped=${skippedCount}`
 );
 if (accounted !== ordered.length || accounted + skippedCount !== items.length) {
-  console.error("run-checks-parallel: comptabilite incomplete, des controles ne sont pas rendus");
+  console.error(
+    `run-checks-parallel: comptabilite incomplete, ${counts.NOT_ACCOUNTED} controle(s) planifie(s) sans resultat`
+  );
   process.exit(2);
 }
 cleanup();
