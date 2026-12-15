@@ -102,6 +102,12 @@ assert_yq "$homelab_runner_values | .template.spec.securityContext.runAsUser" '1
 assert_yq "$homelab_runner_values | .template.spec.securityContext.runAsGroup" '1001'
 assert_yq "$homelab_runner_values | .template.spec.securityContext.fsGroup" '1001'
 assert_yq "$homelab_runner_values | .template.spec.containers | length" '1'
+# PLT-881: the OpenTofu provider cache is one shared persistent volume on the fast
+# tier (written once per provider version), mounted by the homelab-infra runners only.
+homelab_cache_pvc='select(.kind == "PersistentVolumeClaim" and .metadata.name == "homelab-infra-ci-tf-plugin-cache")'
+assert_yq "$homelab_cache_pvc | [.metadata.namespace, .spec.storageClassName, .spec.accessModes[0]] | join(\",\")" 'arc-runners,longhorn-fast,ReadWriteOnce'
+assert_yq "$homelab_runner_values | [.template.spec.volumes[] | select(has(\"persistentVolumeClaim\")) | .persistentVolumeClaim.claimName] | join(\",\")" 'homelab-infra-ci-tf-plugin-cache'
+assert_yq "$homelab_runner_values | [.template.spec.containers[0].volumeMounts[] | select(.name == \"tf-plugin-cache\") | .mountPath] | join(\",\")" '/opt/tf-plugin-cache'
 assert_yq "$homelab_runner_values | .template.spec.containers[0].name" 'runner'
 assert_yq "$homelab_runner_values | .template.spec.containers[0].image" \
   'ghcr.io/smadjapaul/arc-ci-runner:tools1-ed6f7ac@sha256:08b2cb2b324054c562eee1b287e7c7bf86898d398fbcafd9fb062064d2a311ca'
