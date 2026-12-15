@@ -1,0 +1,110 @@
+#!/usr/bin/env bash
+# Contract for the simplified Authentik populations and the external OIDC gates.
+set -euo pipefail
+bp=k8s/infrastructure/auth/authentik/extra/blueprints
+fail() { echo "AUTHENTIK_POPULATIONS=FAIL $*" >&2; exit 1; }
+
+python3 - "$bp" <<'PY'
+import os, sys, yaml
+
+class Loader(yaml.SafeLoader):
+    pass
+
+def tag(loader, suffix, node):
+    if isinstance(node, yaml.SequenceNode):
+        return ["!" + suffix, loader.construct_sequence(node, deep=True)]
+    if isinstance(node, yaml.MappingNode):
+        return ["!" + suffix, loader.construct_mapping(node, deep=True)]
+    return ["!" + suffix, loader.construct_scalar(node)]
+
+Loader.add_multi_constructor("!", tag)
+bp = sys.argv[1]
+
+def load(name):
+    with open(os.path.join(bp, name), encoding="utf-8") as f:
+        return yaml.load(f, Loader=Loader) or {}
+
+def entries(name):
+    return load(name).get("entries", [])
+
+def group_ref(ref):
+    if isinstance(ref, list) and ref:
+        if ref[0] == "!Find":
+            return ref[1][1][1]
+        if ref[0] == "!KeyOf":
+            return ref[1]
+    return None
+
+def bindings(name):
+    es = entries(name)
+    apps = {e.get("id"): (e.get("identifiers") or {}).get("slug")
+            for e in es if e.get("model") == "authentik_core.application"}
+    result = {}
+    for e in es:
+        if e.get("model") != "authentik_policies.policybinding":
+            continue
+        ident = e.get("identifiers") or {}
+        target = ident.get("target")
+        slug = apps.get(target[1]) if isinstance(target, list) and target[0] == "!KeyOf" else None
+        result.setdefault(slug, set()).add(group_ref(ident.get("group")))
+    return result
+
+groups = entries("groups.yaml")
+declared = {e.get("id"): e for e in groups if e.get("model") == "authentik_core.group"}
+for population in ("family", "professional", "friends", "local-only"):
+    assert population in declared, f"missing population group {population}"
+    assert not (declared[population].get("attrs") or {}).get("is_superuser", False), f"{population} must not be superuser"
+
+family_users = [e for e in groups if e.get("model") == "authentik_core.user" and e.get("state") != "absent"]
+for user in family_users:
+    refs = {group_ref(g) for g in (user.get("attrs") or {}).get("groups", [])}
+    assert {"family", "local-only"} <= refs, f"{user['identifiers']}: family user must also have local-only"
+
+local_group = declared["local-only"].get("attrs") or {}
+assert any(group_ref(g) == "maureen" for g in []), "noop"
+assert any(isinstance(u, list) and u[0] == "!Find" and u[1][1][1] == "maureen"
+           for u in local_group.get("users", [])), "Maureen must retain local-only access"
+
+expected = {
+    "apps-home-assistant.yaml": ("home-assistant", "local-only"),
+    "apps-polyfin.yaml": ("polyfin", "local-only"),
+    "apps-immich.yaml": ("immich", "family"),
+    "apps-opencode.yaml": ("opencode", "professional"),
+    "apps-backstage.yaml": ("backstage", "professional"),
+    "apps-grist.yaml": ("grist", "professional"),
+    "apps-lasuite-docs.yaml": ("lasuite-docs", "professional"),
+    "apps-lasuite-drive.yaml": ("lasuite-drive", "professional"),
+    "apps-vikunja.yaml": ("vikunja", "professional"),
+    "apps-rustical.yaml": ("rustical", "professional"),
+}
+for filename, (slug, population) in expected.items():
+    assert population in bindings(filename).get(slug, set()), f"{filename}: {slug} missing {population} binding"
+
+cloudflare = bindings("apps-cloudflare.yaml").get("cloudflare", set())
+assert "professional" in cloudflare, "Cloudflare Access must admit professional users"
+assert "local-only" not in cloudflare, "local-only must not be admitted by the external Cloudflare Access IdP"
+
+scopes = open(os.path.join(bp, "oauth-scopes.yaml"), encoding="utf-8").read()
+assert "ak_groups" not in scopes, "deprecated request.user.ak_groups API remains"
+assert scopes.count("request.user.all_groups()") >= 3, "group and role claims must include inherited groups"
+
+def assert_oidc(filename, provider_id, required_uri):
+    es = entries(filename)
+    provider = next(e for e in es if e.get("id") == provider_id)
+    attrs = provider.get("attrs") or {}
+    assert provider.get("model") == "authentik_providers_oauth2.oauth2provider", filename
+    assert attrs.get("client_type") == "confidential", filename
+    assert "authorization_code" in (attrs.get("grant_types") or []), filename
+    assert isinstance(attrs.get("client_id"), list) and attrs["client_id"][0] == "!Env", filename
+    assert isinstance(attrs.get("client_secret"), list) and attrs["client_secret"][0] == "!Env", filename
+    assert attrs.get("sub_mode") == "hashed_user_id", filename
+    uris = attrs.get("redirect_uris") or []
+    assert any(u.get("url") == required_uri and u.get("matching_mode") == "strict" for u in uris), filename
+    assert any(isinstance(m, list) and m[0] == "!Find" and m[1][1][1] == "openid"
+               for m in attrs.get("property_mappings", [])), filename
+
+assert_oidc("apps-cloudflare.yaml", "cloudflare_provider", "https://smadja.cloudflareaccess.com/cdn-cgi/access/callback")
+assert_oidc("apps-home-assistant.yaml", "provider-homeassistant", "https://hassio.smadja.dev/auth/openid/callback")
+assert_oidc("apps-polyfin.yaml", "polyfin_provider", "https://media.smadja.dev/admin/api/provider/callback")
+print("AUTHENTIK_POPULATIONS=PASS STATIC")
+PY
