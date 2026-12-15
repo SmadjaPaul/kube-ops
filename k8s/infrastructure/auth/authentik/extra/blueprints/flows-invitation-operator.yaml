@@ -186,14 +186,6 @@ entries:
       user_creation_mode: never_create
       create_users_group: !Find [authentik_core.group, [name, "family"]]
 
-  - id: family-invitation-group-local-only
-    model: authentik_stages_user_write.userwritestage
-    identifiers:
-      name: family-invitation-group-local-only
-    attrs:
-      user_creation_mode: never_create
-      create_users_group: !Find [authentik_core.group, [name, "local-only"]]
-
   - model: authentik_flows.flowstagebinding
     identifiers:
       target: !KeyOf family-invitation-flow
@@ -227,11 +219,13 @@ entries:
       stage: !KeyOf family-invitation-group-family
       order: 30
 
-  - model: authentik_flows.flowstagebinding
+  # Owner decision (Paul, 2026-12-15): `local-only` is only for Paul and Maureen,
+  # never for an invitee. Deleting the stage created earlier also deletes its binding
+  # in the family flow (the flow stage binding foreign key cascades).
+  - model: authentik_stages_user_write.userwritestage
+    state: absent
     identifiers:
-      target: !KeyOf family-invitation-flow
-      stage: !KeyOf family-invitation-group-local-only
-      order: 40
+      name: family-invitation-group-local-only
 
   - model: authentik_flows.flowstagebinding
     identifiers:
@@ -308,7 +302,7 @@ entries:
       stage: !KeyOf operator-invitation-user-login
       order: 100
 
-  # PLT-176: a family invitation adds `family` and `local-only`. It used to also add
+  # PLT-176: a family invitation adds `family` only. It used to also add
   # `media` (jellyfin, now retired; romm is already bound to `family`) and
   # `iot` (bound to no application). Deleting the two user-write stages also
   # deletes their flow stage bindings (cascade). Existing members keep the

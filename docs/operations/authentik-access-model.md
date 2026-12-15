@@ -7,12 +7,12 @@ Les populations donnent l'accès au catalogue ; les groupes techniques ne sont c
 
 | Population | Groupe Authentik | Portée |
 |---|---|---|
-| Famille | `family` | Tout le catalogue end-user, sans privilège administratif. Les utilisateurs déclarés dans Git sont aussi membres de `local-only` pour les services domestiques. |
+| Famille | `family` | Tout le catalogue end-user, sans privilège administratif. Les comptes famille ne sont pas membres de `local-only`. |
 | Professionnels | `professional` | Outils de productivité et de création : OpenCode, Backstage, Grist, La Suite Docs/Drive, Vikunja et RustiCal. Le futur Content Factory sera ajouté à cette population. |
 | Amis | `friends` | Seulement les applications approuvées à coût marginal nul : Polyfin, BookOrbit, RomM, SearXNG et Stirling-PDF. Pas d'accès implicite à `family` ou `professional`. |
-| Services domestiques | `local-only` | Applications non privilégiées destinées au LAN : Home Assistant et Polyfin (usage musique local). Cette population n'est pas admise par l'application Cloudflare Access. |
+| Services domestiques | `local-only` | Applications non privilégiées destinées au LAN : Home Assistant et Polyfin (usage musique local). Membres : Paul et Maureen seulement (décision de Paul, 2026-12-15), jamais par invitation. Cette population n'est pas admise par l'application Cloudflare Access. |
 
-Les populations sont indépendantes : une personne peut appartenir à plusieurs groupes. Ne pas créer de hiérarchie entre populations pour éviter les héritages implicites. Les membres de `family` déclarés dans `groups.yaml` sont explicitement ajoutés à `local-only`. Maureen reste également explicitement autorisée sur les services domestiques.
+Les populations sont indépendantes : une personne peut appartenir à plusieurs groupes. Ne pas créer de hiérarchie entre populations pour éviter les héritages implicites. Les comptes `family` déclarés dans `groups.yaml` ne sont pas ajoutés à `local-only`. La liste des membres de `local-only` dans `groups.yaml` fait foi et contient exactement Paul et Maureen : à chaque application du blueprint, tout autre membre ajouté à la main est retiré. Un test du dépôt impose cette liste. Au 2026-12-15, le seul membre à l'exécution était Maureen et aucune invitation n'existait.
 
 **Important — frontière réseau :** `local-only` est une autorisation Authentik, pas un contrôle réseau. L'exclusion de `local-only` de l'application Authentik utilisée par Cloudflare Access empêche l'accès via ce parcours externe ; les routes LAN, Gateway, DNS et les politiques Cloudflare doivent rester cohérentes. Ne pas exposer un service local-only par une route publique qui contournerait Cloudflare Access.
 
@@ -67,7 +67,7 @@ Les groupes `Immich Users`, `Home Assistant Users`, `maison-musique`, `Grafana A
 - `authentik-admins` est le seul groupe superuser explicite. Aucun groupe de population ne peut en être enfant ou parent.
 - Une application sans binding peut être accessible à tous : chaque nouvelle application doit avoir au moins un binding explicite.
 - Pour une application avec `policy_engine_mode: any`, l'appartenance à un seul groupe lié suffit.
-- Le flow d'invitation famille ajoute `family` et `local-only`. Le flow `professional-invitation-enrollment` ajoute uniquement `professional` ; il ne donne ni `local-only`, ni `friends`, ni privilège administrateur. Les invitations sont des objets runtime à usage unique et à durée limitée, créés par un opérateur autorisé. Ne jamais ajouter automatiquement `friends` et `family` ensemble.
+- Le flow d'invitation famille ajoute uniquement `family`. Le flow `professional-invitation-enrollment` ajoute uniquement `professional` ; il ne donne ni `local-only`, ni `friends`, ni privilège administrateur. Les invitations sont des objets runtime à usage unique et à durée limitée, créés par un opérateur autorisé. Ne jamais ajouter automatiquement `friends` et `family` ensemble.
 - Les flows d'invitation opérateur qui ajoutent `authentik-admins` restent strictement réservés à Paul.
 
 ## Inventaire avant remplacement (RUNTIME, lecture seule, 2026-12-15)

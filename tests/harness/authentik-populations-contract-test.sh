@@ -62,21 +62,23 @@ for e in groups:
 family_users = [e for e in groups if e.get("model") == "authentik_core.user" and e.get("state") != "absent"]
 for user in family_users:
     refs = {group_ref(g) for g in (user.get("attrs") or {}).get("groups", [])}
-    assert {"family", "local-only"} <= refs, f"{user['identifiers']}: family user must also have local-only"
+    assert "family" in refs, f"{user['identifiers']}: declared account must be in family"
+    assert "local-only" not in refs, f"{user['identifiers']}: local-only is reserved to Paul and Maureen"
 
 local_group = declared["local-only"].get("attrs") or {}
-assert any(isinstance(u, list) and u[0] == "!Find" and u[1][1][1] == "maureen"
-           for u in local_group.get("users", [])), "Maureen must retain local-only access"
+local_members = {u[1][1][1] for u in local_group.get("users", []) if isinstance(u, list) and u[0] == "!Find"}
+assert local_members == {"paul", "maureen"}, f"local-only members must be exactly paul and maureen, got {sorted(local_members)}"
 
 family_flow = entries("flows-invitation-operator.yaml")
-family_local_stage = any(e.get("id") == "family-invitation-group-local-only"
-                         and e.get("model") == "authentik_stages_user_write.userwritestage"
-                         for e in family_flow)
-family_local_binding = any(e.get("model") == "authentik_flows.flowstagebinding"
-                           and (e.get("identifiers") or {}).get("target") == ["!KeyOf", "family-invitation-flow"]
-                           and (e.get("identifiers") or {}).get("stage") == ["!KeyOf", "family-invitation-group-local-only"]
-                           for e in family_flow)
-assert family_local_stage and family_local_binding, "family invitation must add local-only"
+local_stage_ref = "family-invitation-group-local-only"
+for e in family_flow:
+    if e.get("state") == "absent":
+        continue
+    assert e.get("id") != local_stage_ref and (e.get("identifiers") or {}).get("name") != local_stage_ref, "family invitation must not add local-only"
+    assert (e.get("identifiers") or {}).get("stage") != ["!KeyOf", local_stage_ref], "family invitation must not bind the local-only stage"
+removed = [e for e in family_flow if e.get("state") == "absent"
+           and (e.get("identifiers") or {}).get("name") == local_stage_ref]
+assert removed, "the legacy local-only stage must be removed at runtime (state: absent)"
 
 professional_flow = entries("flows-invitation-operator.yaml")
 professional_flow_declared = any(e.get("id") == "professional-invitation-flow"
@@ -92,7 +94,7 @@ professional_bindings = [e for e in professional_flow
                          and (e.get("identifiers") or {}).get("target") == ["!KeyOf", "professional-invitation-flow"]]
 assert professional_flow_declared and professional_group_stage and professional_bindings, "professional invitation flow is incomplete"
 # Only the stages bound to the professional flow count: the same file also holds
-# the operator flow (authentik-admins) and the family flow (family, local-only).
+# the operator flow (authentik-admins) and the family flow (family).
 professional_stage_ids = {(e.get("identifiers") or {}).get("stage")[1] for e in professional_bindings
                           if isinstance((e.get("identifiers") or {}).get("stage"), list)}
 professional_write_stages = [e for e in professional_flow
