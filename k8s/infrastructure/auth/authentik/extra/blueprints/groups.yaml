@@ -221,3 +221,15 @@ entries:
       path: users/internal
       is_active: true
       groups: [!KeyOf family]
+
+  # ---------------------------------------------------------------------------
+  # Legacy bootstrap administrator (PLT-59: no bootstrap admin exposed).
+  # `akadmin` was created by the first start of the database. A blueprint never
+  # updates an account (tests/harness/authentik-human-users-contract-test.sh), so
+  # the account itself is disabled by an operator. Only its permanent API token
+  # is removed here. The group `authentik Admins` is kept: it is bound to
+  # Cloudflare Access and its removal needs a separate proof of non-use.
+  # ---------------------------------------------------------------------------
+  - model: authentik_core.token
+    state: absent
+    identifiers: {identifier: authentik-bootstrap-token}
