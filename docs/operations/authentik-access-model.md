@@ -46,6 +46,14 @@ Les groupes `Immich Users`, `Home Assistant Users`, `maison-musique`, `Grafana A
 - Les claims `groups` et les mappings de rôles doivent utiliser `request.user.all_groups()` afin d'inclure les groupes hérités ; `request.user.ak_groups` est déprécié depuis Authentik 2026.2.
 - Les scopes ne sont transmis que si le provider les référence et si le client les demande. Ne pas confondre le scope OIDC `groups` avec une autorisation réseau ou un rôle natif Authentik.
 
+## MFA et authentification forte
+
+- Le flow natif active déjà l'UI conditionnelle WebAuthn/passkey et accepte WebAuthn, TOTP et codes statiques.
+- État actuel : not_configured_action: skip. Un compte sans authenticator enregistré peut donc encore se connecter sans MFA. C'est un choix de compatibilité temporaire, pas une exigence de sécurité satisfaite.
+- Ne pas remplacer globalement skip par configure sans plan de migration : cela imposerait l'enrôlement à tous les utilisateurs, y compris les comptes familiaux et les comptes de test.
+- Étape suivante recommandée : qualifier une règle MFA conditionnelle pour authentik-admins et professional, avec enrôlement WebAuthn guidé, TOTP comme secours, tests de parcours initial et de reconnexion, puis preuve de récupération. Ne pas considérer le MFA comme obligatoire tant que cette politique n'est pas appliquée et prouvée.
+- Ne pas utiliser les codes statiques comme facteur principal permanent ; les conserver comme récupération contrôlée.
+
 ## Comptes de service et frontières de privilèges
 
 - Type Authentik `service_account`, chemin `goauthentik.io/service-accounts`, sans mot de passe humain ni MFA interactif.
