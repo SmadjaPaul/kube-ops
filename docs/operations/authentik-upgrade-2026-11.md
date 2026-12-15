@@ -4,15 +4,18 @@ Niveau de preuve : **STATIC** pour l'audit et le plan (dépôt `main`, documenta
 
 ## Conclusion
 
-- La montée est **directe** : 2026.8.7 (dernière 2026.8.x, 2026-11-25) vers 2026.11.0 (2026-12-03). Les versions 2026.9 et 2026.10 n'existent pas ; le cycle est 2026.5, 2026.8, 2026.11.
-- Le dépôt déclare le chart `2026.8.7` (`k8s/infrastructure/auth/authentik/kustomization.yaml`). Le runtime le confirme (**PASS RUNTIME**, 2026-12-15, homelab) : serveur et worker en `ghcr.io/goauthentik/server:2026.8.7`, label `helm.sh/chart: authentik-2026.8.7`, Application Argo CD `infra-auth` Synced et Healthy.
-- Aucun downgrade n'est supporté après migration du schéma. Seul retour arrière : restaurer la base PostgreSQL d'avant migration.
-- Le relevé runtime ne révèle aucun blocage technique : Base URL effective correcte, un seul tenant, UTF8, PostgreSQL 17.7, table d'événements de 728 lignes (reconstruction d'index négligeable), rôle Read-only sans membre. **Deux prérequis restent ouverts** : (1) un backup CNPG à la demande juste avant la fenêtre (le dernier date du 2026-12-13, cadence hebdomadaire), (2) la reprise applicative OP-011, jamais prouvée. Le relevé n'a pas couvert oracle-a1 (NOT_TESTED).
-- Recommandation initiale : ne pas autoriser la montée avant la clôture des prérequis. **Décision de Paul (2026-12-15)** : montée autorisée avec la sauvegarde existante du 2026-12-13 (aucun événement notable depuis, aucun utilisateur réel). Les prérequis (1) et (2) ci-dessus n'ont donc pas été clos : risque accepté, non levé.
+**État au 2026-12-15 : montée effectuée, qualification runtime partielle.** Le chart est passé de 2026.8.7 à 2026.11.0 par la PR #2719, via GitOps. Le détail et les preuves sont dans « Résultat de la montée » plus bas ; ce qui n'est pas testé y est listé `NOT_TESTED` et ne vaut pas succès.
+
+- Chemin de montée : **directe**, 2026.8.7 (dernière 2026.8.x, 2026-11-25) vers 2026.11.0 (2026-12-03). Les versions 2026.9 et 2026.10 n'existent pas.
+- Aucun downgrade n'est supporté après migration du schéma. Seul retour arrière : restaurer la base PostgreSQL d'avant migration (la sauvegarde de référence est celle du 2026-12-13).
+- **Dérogation acceptée par Paul** : la montée a eu lieu sans clore les prérequis P5 (backup à la demande), P7 (reprise applicative OP-011) et P11 (matrice de référence avant montée). Ce risque est accepté (aucun utilisateur réel), non levé : P7 et P11 restent `NOT_TESTED`.
+- Avant la montée, le relevé runtime n'avait révélé aucun blocage technique connu : Base URL correcte, un seul tenant, PostgreSQL 17.7 UTF8, 728 événements, rôle Read-only sans membre. Ce relevé ne couvrait pas oracle-a1 (`NOT_TESTED`).
+- Les sections « Checklist », « Prérequis » et « Procédure » décrivent le plan établi avant la montée. Elles sont conservées comme runbook pour une prochaine montée ; leurs statuts `NOT_TESTED` sont ceux d'avant l'opération.
+
 
 ## Résultat de la montée (2026-12-15)
 
-Niveau : **RUNTIME**, homelab, lecture seule après coup. Chart `2026.11.0` mergé par la PR #2719 (`3063161`), sync Argo CD par GitOps, aucune commande de mutation manuelle.
+Niveau : **RUNTIME**, homelab, relevé en lecture seule après la montée. Chaque `PASS` ci-dessous vaut uniquement pour le contrôle nommé dans sa ligne, pas pour la qualification complète. Chart `2026.11.0` mergé par la PR #2719 (`3063161`), sync Argo CD par GitOps, aucune commande de mutation manuelle.
 
 | Contrôle | Résultat |
 |---|---|
@@ -133,7 +136,7 @@ Ne jamais démarrer une image 2026.8.7 sur une base déjà migrée vers 2026.11.
 
 Restauration isolée : une restauration destructive (écrasement du cluster actif) est interdite sans mandat explicite de Paul.
 
-## Procédure de migration (après autorisation de Paul)
+## Procédure de migration (runbook ; exécutée le 2026-12-15 avec la dérogation décrite en conclusion)
 
 Effets : redémarrage d'authentik, migration du schéma, indisponibilité courte de l'authentification.
 
