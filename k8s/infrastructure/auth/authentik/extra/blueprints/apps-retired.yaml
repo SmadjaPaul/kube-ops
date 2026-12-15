@@ -164,6 +164,9 @@ entries:
   - model: authentik_providers_oauth2.oauth2provider
     state: absent
     identifiers: {name: "k8s.smadja.dev/talos/test-green"}
+  # PLT-59 (2026-12-15): OIDC providers without an application, outpost or token.
+  # They stay in authentik-objects.inventory.tsv on purpose: a retired object is
+  # kept in the inventory and listed here (tests/harness/authentik-retirements-contract-test.sh).
   - model: authentik_providers_oauth2.oauth2provider
     state: absent
     identifiers: {name: "k8s.smadja.dev/services-media/prowlarr"}
