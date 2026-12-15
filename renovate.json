@@ -381,6 +381,18 @@
       "allowedVersions": "/^v1\\.14\\./"
     },
     {
+      "description": "Velero core : borne a la ligne 1.18.x (le plugin AWS 1.14.x exige Velero 1.18.x, cf. la regle du plugin) et pas de digest : la barriere d'admission du drill Home Assistant (ha-restore-test-pod-guard) n'admet que docker.io/velero/velero:vX.Y.Z pour l'init container restore-wait cree par Velero depuis l'image du serveur. Monter la borne dans la PR qui monte le chart (PLT-883)",
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "docker.io/velero/velero",
+        "velero/velero"
+      ],
+      "allowedVersions": "/^v1\\.18\\./",
+      "pinDigests": false
+    },
+    {
       "description": "Composant critique kube-prometheus-stack : PR individuelle, 7 jours, revue",
       "groupName": null,
       "matchPackageNames": [

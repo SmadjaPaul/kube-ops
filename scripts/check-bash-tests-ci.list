@@ -38,6 +38,8 @@ tests/harness/post-merge-decision-test.sh
 tests/harness/post-merge-revert-test.sh
 tests/harness/post-merge-verify-test.sh
 tests/harness/velero-node-boot-wait-test.sh
+# PLT-883 : qualification des images Velero (core v1.18.5, plugin AWS v1.14.5).
+tests/harness/velero-image-qualification-test.sh
 tests/harness/velero-skipped-volumes-alert-test.sh
 # PLT-666 : contrat de l'alerte VeleroBackupWithoutPodVolumes.
 tests/harness/velero-backup-without-pod-volumes-alert-test.sh

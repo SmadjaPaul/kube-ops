@@ -4,9 +4,23 @@
 upgradeCRDs: true
 deployNodeAgent: true
 snapshotsEnabled: false
+# PLT-883: core Velero 1.18.5 (CVE OpenSSL de l'image, sync BSL qui ignore les
+# PodVolumeBackup incomplets). Le chart 12.2.5 embarque 1.18.2 : l'override est
+# explicite, le chart ne change pas dans ce ticket.
+# Tag sans digest : la barriere d'admission du drill Home Assistant
+# (ha-restore-test-pod-guard) n'admet que docker.io/velero/velero:vX.Y.Z pour
+# l'init container restore-wait que Velero cree depuis l'image du serveur.
+image:
+  repository: docker.io/velero/velero
+  tag: v1.18.5
 initContainers:
   - name: velero-plugin-for-aws
-    image: velero/velero-plugin-for-aws:v1.14.4@sha256:c85a7fa803569e3128c33e4f5766f84ab156c8d171c9f1dd2715581d45ce98fa
+    # PLT-883: 1.14.5, ligne compatible avec Velero 1.18.x (le plugin 1.15.x
+    # exige Velero 1.19.x, cf. kube-ops#2339). L'uploader S3 herite du parametre
+    # de checksum du client (correction des uploads multipart vers un stockage
+    # S3-compatible, donc R2). Image construite en Go 1.26.11, provenance SLSA
+    # publiee pour les trois architectures.
+    image: velero/velero-plugin-for-aws:v1.14.5@sha256:10e721576fcdad8b3cf2824015f8bab859d86282bb70f4492be80bec00ff5d84
     imagePullPolicy: IfNotPresent
     volumeMounts:
       - mountPath: /target

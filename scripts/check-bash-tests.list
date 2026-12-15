@@ -71,6 +71,9 @@ tests/harness/pg-shared-homelab-app-database-contract-test.sh
 # PRD-146 : cartographie des cles Doppler de La Suite, controle de presence, qualification CNPG/Valkey.
 tests/harness/lasuite-secrets-contract-test.sh
 tests/harness/velero-node-boot-wait-test.sh
+# PLT-883 : qualification des images Velero (core v1.18.5, plugin AWS v1.14.5),
+# digest, rendu du chart et absence de doublon des variables AWS_*_CHECKSUM.
+tests/harness/velero-image-qualification-test.sh
 tests/harness/verify-delivery-test.sh
 tests/harness/agent-e2e-run-test.sh
 tests/agent-guard/kubectl-ro-session-test.sh

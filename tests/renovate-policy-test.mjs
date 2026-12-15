@@ -141,3 +141,18 @@ test('Velero : plugin AWS borne a la ligne compatible avec le chart', async () =
   // Un chart d une autre majeure change la version de Velero : revoir la borne et le plugin ensemble.
   assert.match(await read('kustomization.yaml'), /name: velero\n(?:.*\n){1}\s*version: 12\./);
 });
+
+test('Velero : core borne a la ligne 1.18.x, sans digest (barriere du drill HA)', async () => {
+  const r = rule('Velero core');
+  assert.ok(r, 'renovate.json doit borner le core Velero');
+  assert.ok(r.matchPackageNames.includes('docker.io/velero/velero'));
+  assert.ok(allowed(r, 'v1.18.5'));
+  assert.ok(!allowed(r, 'v1.19.0'), 'le core ne doit pas passer en 1.19 tant que le plugin est en 1.14.x');
+  // Pas de digest : la barriere d'admission du drill Home Assistant n'admet que
+  // docker.io/velero/velero:vX.Y.Z pour l'init container restore-wait.
+  assert.equal(r.pinDigests, false);
+  const values = await readFile(new URL('../k8s/infrastructure/controllers/velero/values.yaml', import.meta.url), 'utf8');
+  const tag = values.match(/^\s*tag:\s*(v[\d.]+)$/m)?.[1];
+  assert.ok(allowed(r, tag), `core ${tag} hors borne Renovate`);
+  assert.doesNotMatch(values, /^\s*digest:\s*sha256:/m, 'le core Velero ne doit pas etre epingle par digest');
+});
