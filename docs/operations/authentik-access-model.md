@@ -10,7 +10,7 @@ Les populations donnent l'accès au catalogue ; les groupes techniques ne sont c
 | Famille | `family` | Tout le catalogue end-user, sans privilège administratif. Les comptes famille ne sont pas membres de `local-only`. |
 | Professionnels | `professional` | Outils de productivité et de création : OpenCode, Backstage, Grist, La Suite Docs/Drive, Vikunja et RustiCal. Le futur Content Factory sera ajouté à cette population. |
 | Amis | `friends` | Seulement les applications approuvées à coût marginal nul : Polyfin, BookOrbit, RomM, SearXNG et Stirling-PDF. Pas d'accès implicite à `family` ou `professional`. |
-| Services domestiques | `local-only` | Applications non privilégiées destinées au LAN : Home Assistant et Polyfin (usage musique local). Membres : Paul et Maureen seulement (décision de Paul, 2026-12-15), jamais par invitation. Cette population n'est pas admise par l'application Cloudflare Access. |
+| Services domestiques | `local-only` | Applications non privilégiées destinées au LAN : Home Assistant et Polyfin (intention documentaire : usage musique local ; ce n'est pas une ACL, `local-only` n'agit que sur la connexion OIDC à Polyfin, voir la ligne Polyfin ci-dessous). Membres : Paul et Maureen seulement (décision de Paul, 2026-12-15), jamais par invitation. Cette population n'est pas admise par l'application Cloudflare Access. |
 
 Les populations sont indépendantes : une personne peut appartenir à plusieurs groupes. Ne pas créer de hiérarchie entre populations pour éviter les héritages implicites. Les comptes `family` déclarés dans `groups.yaml` ne sont pas ajoutés à `local-only`. La liste des membres de `local-only` dans `groups.yaml` fait foi et contient exactement Paul et Maureen : à chaque application du blueprint, tout autre membre ajouté à la main est retiré. Un test du dépôt impose cette liste. Au 2026-12-15, le seul membre à l'exécution était Maureen et aucune invitation n'existait.
 
@@ -22,7 +22,7 @@ Les populations sont indépendantes : une personne peut appartenir à plusieurs 
 |---|---|---|
 | Immich | `family` + `Immich Users` (transition) | `family` devient le groupe canonique ; conserver temporairement le groupe historique pour les comptes runtime. |
 | Home Assistant | `local-only` + `Home Assistant Users` | Le groupe technique est conservé pour le compte agent et les identités de test. |
-| Polyfin | `family`, `friends`, `local-only`, `maison-musique` | L'accès externe reste filtré par Cloudflare Access ; `maison-musique` reste une autorisation applicative distincte. |
+| Polyfin | `family`, `friends`, `local-only`, `maison-musique` | `tv.smadja.dev` n'a aucun Cloudflare Access (`docs/operations/polyfin-acces-hybride.md`, `k8s/applications/media/polyfin/tv-http-route.yaml`) : Polyfin authentifie lui-même (comptes locaux, Quick Connect, OIDC). Les groupes n'agissent que sur la connexion OIDC ; un client Jellyfin ou Moonfin s'authentifie avec un compte local Polyfin, sans évaluation de ces groupes. `maison-musique` reste une autorisation applicative distincte. |
 | RomM, BookOrbit | `family`, `friends` | Coût marginal nul. |
 | Mealie, Paperless, SparkyFitness, Sure | `family` | Services end-user. Les ACL internes des applications restent applicables. |
 | Vikunja, RustiCal | `family`, `professional` | Outils partagés entre usages personnels et professionnels. |
