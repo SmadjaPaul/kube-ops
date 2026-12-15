@@ -16,7 +16,22 @@ entries:
   - id: family
     model: authentik_core.group
     identifiers: {name: family}
-    attrs: {name: family}
+    attrs: {name: family, is_superuser: false}
+  # Population professionnelle : productivité, outils de création et future Content Factory.
+  - id: professional
+    model: authentik_core.group
+    identifiers: {name: professional}
+    attrs: {name: professional, is_superuser: false}
+  # Services non privilégiés réservés aux utilisateurs du réseau domestique.
+  # Ce groupe Authentik ne remplace PAS le contrôle réseau (DNS, Gateway, Cloudflare).
+  - id: local-only
+    model: authentik_core.group
+    identifiers: {name: local-only}
+    attrs:
+      name: local-only
+      is_superuser: false
+      users:
+        - !Find [authentik_core.user, [username, "maureen"]]
   # PLT-176 usage classes. `friends`: only applications whose cost does not
   # change with the number of users (marginal cost zero). Never a member of
   # `family` by default; an invitation for a friend never adds `family`.
@@ -155,7 +170,7 @@ entries:
       type: internal
       path: users/internal
       is_active: true
-      groups: [!KeyOf family]
+      groups: [!KeyOf family, !KeyOf local-only]
   - model: authentik_core.user
     state: created
     identifiers: {username: philippe.smadja}
