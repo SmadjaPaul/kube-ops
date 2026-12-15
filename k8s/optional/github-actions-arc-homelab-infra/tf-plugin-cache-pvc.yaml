@@ -16,9 +16,15 @@ metadata:
 # checks every cached package against .terraform.lock.hcl before use; a job
 # that finds no lock entry downloads from the registry as before.
 # It is a cache: no backup (no Velero schedule covers arc-runners), rebuilt on
-# demand if lost. Pull-request jobs can write to it (they run PR code): the
-# apply and plan jobs (arc-iac.sh) never use it as a plugin cache.
-# Growth: one entry per provider version. Resize or recreate when it fills.
+# demand if lost. Pull-request jobs can write to it (they run PR code), and the
+# same scale set also runs privileged jobs (apply, OIDC, Doppler) that mount it.
+# Rule: only static-ci.yml (permissions: contents: read, no secret) may point
+# TF_PLUGIN_CACHE_DIR here; no job with a secret or OIDC may read it
+# (homelab-infra tests/tf-plugin-cache-guard-static.sh enforces it).
+# Growth: one entry per provider version, never pruned by OpenTofu. Resize
+# (allowVolumeExpansion) or recreate when it fills.
+# longhorn-fast is Retain: deleting this PVC leaves a Released PV and a Longhorn
+# volume. Delete both after recreating it (record it in docs/registre-operations.md).
 spec:
   accessModes: [ReadWriteOnce]
   storageClassName: longhorn-fast
