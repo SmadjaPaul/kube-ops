@@ -37,6 +37,16 @@ Les populations sont indépendantes : une personne peut appartenir à plusieurs 
 
 Les groupes `Immich Users`, `Home Assistant Users`, `maison-musique`, `Grafana Admins`, `Grafana Users`, `Litellm Admins/Users`, `Open WebUI Users`, `Kubectl Users` et les groupes owner Hermes ne sont pas supprimés par cette simplification : ils servent encore à la compatibilité runtime, aux rôles applicatifs ou à l'isolation des données. Ils seront retirés uniquement après inventaire des memberships et des claims réellement consommés.
 
+## OpenCode : protection réelle (PLT-894)
+
+Le provider proxy `k8s.smadja.dev/services-opencode` n'est rattaché à aucun outpost (l'outpost embarqué ne sert que Hubble). Ses bindings (`professional`, `OpenCode Users`, `authentik-admins`) décident donc seulement de l'affichage de la tuile dans le portail Authentik ; ils ne protègent pas l'accès. La protection réelle d'OpenCode est :
+
+- hôte `opencode.smadja.dev` résolu vers une adresse privée (10.0.20.192, DNS public) et publié sur la Gateway `internal` seulement : injoignable depuis Internet ;
+- CiliumNetworkPolicy `opencode-access` (ingress limité au port 5003) ;
+- connexion native d'opencode-manager (`AUTH_SECRET`, compte admin), derrière le reverse proxy KEDA.
+
+Ne pas rattacher le provider à un outpost : ce serait un second mécanisme sur une route interne. Retirer le provider, l'application et les bindings (`apps-retired.yaml` et inventaire conservé) est possible, mais supprime la tuile et impose de modifier `authentik-populations-contract-test.sh` : décision de Paul.
+
 ## OIDC
 
 - Un provider/client distinct par application ; client confidentiel et Authorization Code pour les clients serveur.
