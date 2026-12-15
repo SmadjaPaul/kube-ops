@@ -107,9 +107,43 @@ assert professional_groups - {None} == {"professional"}, "professional invitatio
 expected = {
     "apps-home-assistant.yaml": ("home-assistant", "local-only"),
     "apps-polyfin.yaml": ("polyfin", "local-only"),
+    "apps-immich.yaml": ("immich", "family"),
+    "apps-opencode.yaml": ("opencode", "professional"),
+    "apps-backstage.yaml": ("backstage", "professional"),
+    "apps-grist.yaml": ("grist", "professional"),
+    "apps-lasuite-docs.yaml": ("lasuite-docs", "professional"),
+    "apps-lasuite-drive.yaml": ("lasuite-drive", "professional"),
+    "apps-vikunja.yaml": ("vikunja", "professional"),
+    "apps-rustical.yaml": ("rustical", "professional"),
 }
 for filename, (slug, population) in expected.items():
     assert population in bindings(filename).get(slug, set()), f"{filename}: {slug} missing {population} binding"
+
+# Additive migration: legacy bindings stay until a separate ticket removes them.
+assert "OpenCode Users" in bindings("apps-opencode.yaml").get("opencode", set()), "legacy OpenCode Users binding must be kept"
+assert "Immich Users" in bindings("apps-immich.yaml").get("immich", set()), "legacy Immich Users binding must be kept"
+for slug_file in ("apps-opencode.yaml", "apps-backstage.yaml"):
+    slug = slug_file[len("apps-"):-len(".yaml")]
+    assert "authentik-admins" in bindings(slug_file).get(slug, set()), f"{slug}: operator admin binding must be kept"
+
+# Population exclusions, checked on every application blueprint.
+local_only_apps = set()
+professional_apps = set()
+for fname in sorted(os.listdir(bp)):
+    if not (fname.startswith("apps-") and fname.endswith(".yaml")):
+        continue
+    for slug, groups_bound in bindings(fname).items():
+        if "local-only" in groups_bound:
+            local_only_apps.add(slug)
+        if "professional" in groups_bound:
+            professional_apps.add(slug)
+            assert slug == "cloudflare" or "friends" not in groups_bound, f"{slug}: friends must not be bound to a professional application"
+assert local_only_apps == {"home-assistant", "polyfin"}, f"local-only must only gate home services, got {sorted(local_only_apps)}"
+assert "polyfin" not in professional_apps and "home-assistant" not in professional_apps, "home services must not admit professional"
+documented_professional = {"backstage", "cloudflare", "grist", "lasuite-docs", "lasuite-drive", "opencode", "rustical", "vikunja"}
+assert professional_apps == documented_professional, (
+    f"professional bindings must match docs/operations/authentik-access-model.md exactly: "
+    f"missing={sorted(documented_professional - professional_apps)} extra={sorted(professional_apps - documented_professional)}")
 
 cloudflare = bindings("apps-cloudflare.yaml").get("cloudflare", set())
 assert "professional" in cloudflare, "Cloudflare Access must admit professional users"
