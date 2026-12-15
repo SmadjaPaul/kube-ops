@@ -35,10 +35,13 @@ singleBinary:
   replicas: 1
   persistence:
     enabled: true
-    # Keep the live PVC's existing class unchanged. A fast-tier cutover must
-    # be performed by a separately approved StatefulSet/PVC migration.
-    storageClass: longhorn-bulk
-    size: 20Gi
+    # PLT-885: Loki wrote ~58 KB/s of small writes to the 14 TB HDD mirror and kept
+    # it from spinning down. Logs are REBUILDABLE (retention 168h, ~1.2 GB peak in
+    # 7 days), so the volume moves to the NVMe tier and shrinks to 5Gi.
+    # volumeClaimTemplates are immutable: follow
+    # docs/operations/loki-nvme-migration-2026-12.md before Argo syncs this.
+    storageClass: longhorn-fast
+    size: 5Gi
     whenDeleted: Retain
     whenScaled: Retain
   resources:
