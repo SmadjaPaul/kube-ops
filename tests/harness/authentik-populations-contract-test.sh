@@ -107,6 +107,14 @@ assert professional_groups - {None} == {"professional"}, "professional invitatio
 expected = {
     "apps-home-assistant.yaml": ("home-assistant", "local-only"),
     "apps-polyfin.yaml": ("polyfin", "local-only"),
+    "apps-immich.yaml": ("immich", "family"),
+    "apps-opencode.yaml": ("opencode", "professional"),
+    "apps-backstage.yaml": ("backstage", "professional"),
+    "apps-grist.yaml": ("grist", "professional"),
+    "apps-lasuite-docs.yaml": ("lasuite-docs", "professional"),
+    "apps-lasuite-drive.yaml": ("lasuite-drive", "professional"),
+    "apps-vikunja.yaml": ("vikunja", "professional"),
+    "apps-rustical.yaml": ("rustical", "professional"),
 }
 for filename, (slug, population) in expected.items():
     assert population in bindings(filename).get(slug, set()), f"{filename}: {slug} missing {population} binding"
