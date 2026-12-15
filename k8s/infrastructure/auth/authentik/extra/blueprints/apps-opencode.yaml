@@ -52,15 +52,23 @@ entries:
       provider: !KeyOf opencode_proxy_provider
       policy_engine_mode: any
 
-  # Professional population is the canonical access gate; no developer-specific group needed.
-
+  # `professional` is the canonical gate. The legacy group stays bound (additive,
+  # no access removed) until a later ticket removes it after a new member inventory.
   - id: opencode_policy_binding
+    model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf opencode_application
+      group: !Find [authentik_core.group, [name, "OpenCode Users"]]
+    attrs:
+      order: 1
+
+  - id: opencode_professional_binding
     model: authentik_policies.policybinding
     identifiers:
       target: !KeyOf opencode_application
       group: !Find [authentik_core.group, [name, "professional"]]
     attrs:
-      order: 1
+      order: 2
 
   - id: opencode_application_operator_admin_binding
     model: authentik_policies.policybinding

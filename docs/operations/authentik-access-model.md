@@ -28,7 +28,7 @@ Les populations sont indépendantes : une personne peut appartenir à plusieurs 
 | Vikunja, RustiCal | `family`, `professional` | Outils partagés entre usages personnels et professionnels. |
 | Grist | `family`, `professional` | Partage personnel et usages professionnels. |
 | La Suite Docs/Drive | `family`, `professional` | L'accès reste ouvert aux deux populations pendant la phase de transition. |
-| OpenCode | `professional` | Le groupe historique `OpenCode Users` n'est plus le contrôle d'accès principal. |
+| OpenCode | `professional` + `OpenCode Users` (transition) | Ajout additif : aucun accès retiré. `OpenCode Users` est retiré par un ticket séparé après un nouvel inventaire. |
 | Backstage | `professional`, `authentik-admins` | Les opérations d'administration restent séparées dans Backstage/Kubernetes. |
 | Argo CD, Kubernetes API, Grafana | Groupes d'administration/techniques dédiés | Ne pas les ouvrir aux populations humaines générales. |
 | Cloudflare Access (application Authentik) | `authentik-admins`, `admin`, bootstrap admins, `family`, `friends`, `professional` | `any` : un seul binding suffit. `local-only` est volontairement exclu. |

@@ -119,6 +119,13 @@ expected = {
 for filename, (slug, population) in expected.items():
     assert population in bindings(filename).get(slug, set()), f"{filename}: {slug} missing {population} binding"
 
+# Additive migration: legacy bindings stay until a separate ticket removes them.
+assert "OpenCode Users" in bindings("apps-opencode.yaml").get("opencode", set()), "legacy OpenCode Users binding must be kept"
+assert "Immich Users" in bindings("apps-immich.yaml").get("immich", set()), "legacy Immich Users binding must be kept"
+for slug_file in ("apps-opencode.yaml", "apps-backstage.yaml"):
+    slug = slug_file[len("apps-"):-len(".yaml")]
+    assert "authentik-admins" in bindings(slug_file).get(slug, set()), f"{slug}: operator admin binding must be kept"
+
 cloudflare = bindings("apps-cloudflare.yaml").get("cloudflare", set())
 assert "professional" in cloudflare, "Cloudflare Access must admit professional users"
 assert "local-only" not in cloudflare, "local-only must not be admitted by the external Cloudflare Access IdP"
