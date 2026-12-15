@@ -239,7 +239,76 @@ entries:
       stage: !KeyOf operator-invitation-user-login
       order: 100
 
-  # PLT-176: a family invitation adds `family` only. It used to also add
+  # Professional enrollment is intentionally separate from family and operator
+  # invitations: it grants only the professional population, never local-only
+  # or authentik-admins. Invitation objects remain runtime-only and single-use.
+  - id: professional-invitation-flow
+    model: authentik_flows.flow
+    identifiers:
+      slug: professional-invitation-enrollment
+    attrs:
+      name: Professional invitation enrollment
+      title: Professional invitation
+      designation: enrollment
+      authentication: require_unauthenticated
+
+  - id: professional-invitation-user-write
+    model: authentik_stages_user_write.userwritestage
+    identifiers:
+      name: professional-invitation-user-write
+    attrs:
+      user_creation_mode: always_create
+      user_type: internal
+      user_path_template: users/internal/professional
+
+  - id: professional-invitation-group-professional
+    model: authentik_stages_user_write.userwritestage
+    identifiers:
+      name: professional-invitation-group-professional
+    attrs:
+      user_creation_mode: never_create
+      create_users_group: !Find [authentik_core.group, [name, "professional"]]
+
+  - model: authentik_flows.flowstagebinding
+    identifiers:
+      target: !KeyOf professional-invitation-flow
+      stage: !KeyOf operator-invitation-stage
+      order: 5
+    attrs:
+      evaluate_on_plan: true
+      re_evaluate_policies: true
+
+  - model: authentik_flows.flowstagebinding
+    identifiers:
+      target: !KeyOf professional-invitation-flow
+      stage: !KeyOf operator-invitation-prompt-credentials
+      order: 10
+
+  - model: authentik_flows.flowstagebinding
+    identifiers:
+      target: !KeyOf professional-invitation-flow
+      stage: !KeyOf operator-invitation-prompt-details
+      order: 15
+
+  - model: authentik_flows.flowstagebinding
+    identifiers:
+      target: !KeyOf professional-invitation-flow
+      stage: !KeyOf professional-invitation-user-write
+      order: 20
+
+  - model: authentik_flows.flowstagebinding
+    identifiers:
+      target: !KeyOf professional-invitation-flow
+      stage: !KeyOf professional-invitation-group-professional
+      order: 30
+
+  - model: authentik_flows.flowstagebinding
+    identifiers:
+      target: !KeyOf professional-invitation-flow
+      stage: !KeyOf operator-invitation-user-login
+      order: 100
+
+  # PLT-176: a family invitation adds `family` and `local-only`. It used to also add
   # `media` (jellyfin, now retired; romm is already bound to `family`) and
   # `iot` (bound to no application). Deleting the two user-write stages also
   # deletes their flow stage bindings (cascade). Existing members keep the
