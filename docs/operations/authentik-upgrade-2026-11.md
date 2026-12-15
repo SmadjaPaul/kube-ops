@@ -64,7 +64,7 @@ Limite : la page 2026.8 a été lue sur 100 000 de ses 242 040 caractères, et l
 | 9 | PostgreSQL 14 à 18, UTF8 | CNPG `ghcr.io/cloudnative-pg/postgresql:17.7`, 1 instance (`database.yaml`). Runtime : `PostgreSQL 17.7`, `server_encoding` = `UTF8` (collation `C`) | STATIC PASS, RUNTIME PASS |
 | 10 | `AUTHENTIK_POSTGRESQL__CONN_OPTIONS` déprécié | Non utilisé dans les manifests lus | STATIC PASS |
 | 11 | Index d'événements reconstruits, écritures bloquées (12 s pour 1 M de lignes, 66 s pour 10 M) | `public.authentik_events_event` : 728 lignes (1608 kB), du 2026-09-29 au 2026-12-15 ; base `app` de 153 Mo. Reconstruction d'index attendue en moins d'une seconde (déduit de 12 s pour 1 M de lignes) | RUNTIME PASS (mesure), durée DÉDUITE |
-| 12 | Outposts : version identique au serveur | Un seul outpost, l'intégré (`apps-hubble.yaml`). `container_image_base` suit `%(version)s` (`values.yaml`) : aucun tag figé. Le provider proxy `opencode` n'est dans aucune liste d'outpost. Runtime : une seule ligne dans `authentik_outposts_outpost` (« authentik Embedded Outpost », proxy), aucun pod outpost, aucune CRD ; l'outpost tourne dans le pod serveur donc en 2026.8.7 (déduit, API non interrogée) | STATIC PASS, RUNTIME PASS (déduit) |
+| 12 | Outposts : version identique au serveur | Un seul outpost, l'intégré (`apps-hubble.yaml`). `container_image_base` suit `%(version)s` (`values.yaml`) : aucun tag figé. Le provider proxy `opencode` n'est dans aucune liste d'outpost. Runtime : une seule ligne dans `authentik_outposts_outpost` (« authentik Embedded Outpost », proxy), aucun pod outpost, aucune CRD ; l'outpost tourne dans le pod serveur donc en 2026.8.7 (déduit, API non interrogée) | STATIC PASS ; RUNTIME NOT_PROVEN (version déduite, API non interrogée) |
 | 13 | Chart 2026.11.0 : images et chemins GeoIP par défaut seulement | Rendu comparé (P10) : seuls les images et labels changent. Nos values surchargent les chemins GeoLite2 (repli documenté avec avertissement) | STATIC PASS |
 | 14 | `trusted_proxy_cidrs` (hérité de 2026.8) | RFC1918 et loopback génériques (`values.yaml`) ; valeur du pod identique au dépôt ; CIDR réel du pair Gateway non mesuré (plage privée large) | RUNTIME PASS (valeur), mesure NOT_TESTED |
 | 15 | SAML : audience stricte, logout signé | Providers SAML : Fleet (`apps-fleet.yaml`). Revue à faire au rendu | NOT_TESTED |
@@ -140,7 +140,7 @@ Restauration isolée : une restauration destructive (écrasement du cluster acti
 
 Effets : redémarrage d'authentik, migration du schéma, indisponibilité courte de l'authentification.
 
-1. Fenêtre annoncée ; P1 à P11 en `PASS`.
+1. Fenêtre annoncée ; P1 à P11 en `PASS` (le 2026-12-15, exécuté avec dérogation pour P5, P7 et P11 : voir conclusion).
 2. Rendu de référence 2026.8.7 : `kustomize build --enable-helm k8s/infrastructure/auth/authentik > /tmp/authentik-8.7.yaml` (nécessite `helm`).
 3. Backup à la demande (section précédente).
 4. Merge de la PR de bump (`version: 2026.11.0` dans `kustomization.yaml`, pin de `check-v1-active-contract.sh`). Argo CD synchronise ; aucun `helm upgrade` ni `kubectl apply` manuel.
@@ -150,6 +150,8 @@ Effets : redémarrage d'authentik, migration du schéma, indisponibilité courte
 8. Mettre à jour PLT-884, PLT-59 et le registre d'opérations.
 
 ## Matrice de qualification
+
+États de la colonne « Statut » : relevés **avant** la montée (plan). Les résultats après la montée sont dans « Résultat de la montée ». Les lignes `NOT_TESTED` ci-dessous le sont toujours, sauf mention contraire dans cette section de résultat.
 
 Identités synthétiques uniquement. Aucun compte familial réel. Aucun jeton, cookie ni secret dans les logs. Chaque test garde : commande ou procédure, résultat, date, environnement, logs expurgés, statut.
 
