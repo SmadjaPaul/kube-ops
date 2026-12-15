@@ -3,13 +3,16 @@
 #
 # Deux contrôles, sans appel réseau (le workflow fournit les deux fichiers) :
 #   1. toute PR : une description « Part of PLT-n » exige une ligne « Reste : … » ;
-#   2. périmètre de pr-scope-check.sh (chemins réservés, 400 lignes, 15 fichiers), choisi par
+#   2. périmètre de pr-scope-check.sh (chemins réservés ; taille : seuils 400 lignes / 15 fichiers
+#      avec « Taille justifiée : », plafond dur 1500 / 50 ; voir son en-tête), choisi par
 #      l'AUTEUR (login GitHub, non choisi par l'auteur), jamais par le nom de branche (PLT-580) :
 #      - toute PR dont l'auteur n'est ni SmadjaPaul ni renovate[bot] (factory, autre app,
 #        autre compte), et toute branche optio/… : périmètre appliqué. Un chemin réservé est un
 #        merge réservé à Paul (D-2026-11-30-05) : refusé tant que la dernière revue de SmadjaPaul
 #        n'approuve pas la tête actuelle, PR prête, auto-merge coupé. Cette approbation ne lève
-#        ni la taille du diff, ni le nombre de fichiers.
+#        ni la ligne « Taille justifiée : », ni le plafond dur. Seule exception au plafond dur : une
+#        ligne « Exception plafond : génération|migration|vendoring — <raison> » ; le refus suit alors
+#        le même chemin que le chemin réservé (approbation de Paul sur la tête actuelle).
 #      - auteur SmadjaPaul (Paul et les agents locaux, même compte) : GitHub interdit à l'auteur
 #        d'approuver sa PR, le refus serait sans issue. Le périmètre est jugé et chaque écart
 #        sort en avertissement (::warning), sans refus. Fermer ce cas demande une identité
@@ -33,8 +36,9 @@ readonly FACTORY_BRANCH_PREFIX='optio/'
 readonly OWNER_LOGIN='SmadjaPaul'
 # Seule app exemptée du périmètre : ses PR ne font que monter des versions.
 readonly RENOVATE_AUTHOR='renovate[bot]'
-# Les deux lignes de refus de pr-scope-check.sh qui désignent un chemin réservé.
-readonly RESERVED_LINE='^FAIL: (chemin|fichier) réservé '
+# Les lignes de refus de pr-scope-check.sh qui exigent l'approbation du propriétaire : chemin
+# réservé, ou plafond dur dépassé avec une exception déclarée (jamais le plafond sans exception).
+readonly RESERVED_LINE='^FAIL: ((chemin|fichier) réservé |plafond dur avec exception réservée )'
 
 die() {
   echo "optio-pr-gate: $*" >&2
@@ -114,7 +118,7 @@ judge_scope() {
     else error("files: non-empty array expected") end' "$files_file" >"$work/files.json" ||
     die "files: unreadable list"
   local rc=0
-  bash "$(dirname "${BASH_SOURCE[0]}")/pr-scope-check.sh" --files "$work/files.json" >"$work/scope" || rc=$?
+  bash "$(dirname "${BASH_SOURCE[0]}")/pr-scope-check.sh" --files "$work/files.json" --body "$work/body" >"$work/scope" || rc=$?
   case "$rc" in
     0 | 1) ;;
     *) die "pr-scope-check failed (rc=$rc)" ;;
@@ -150,6 +154,12 @@ judge_scope() {
     rc=1
   fi
   return "$rc"
+}
+
+# Lignes INFO (volume) et WARN (seuil, documentation, changement sensible) de pr-scope-check.sh :
+# visibles dans le journal du check ; un WARN devient une annotation, jamais un refus.
+show_scope_notes() {
+  sed -nE -e 's/^WARN: /::warning title=pr-scope-check::/p' -e '/^INFO: /p' "$work/scope"
 }
 
 # PLT-609 : exemption Renovate seulement si chaque commit de la PR est signé et vérifié par GitHub
@@ -188,17 +198,22 @@ if [ "$scope_mode" = advisory ]; then
   if jq -e 'type == "array" and length == 0' "$files_file" >/dev/null 2>&1; then
     echo "périmètre (auteur $OWNER_LOGIN, avertissement seul) : aucun fichier"
   elif judge_scope; then
+    show_scope_notes
     echo "périmètre (auteur $OWNER_LOGIN, avertissement seul) : OK"
   else
     # Même compte pour Paul et les agents locaux : aucune approbation possible, donc aucun refus.
-    sed -E 's/^FAIL: /::warning title=pr-scope-check::hors périmètre (merge réservé à Paul ou à un agent local qu il autorise pour cette PR, voir factory-merge.md) : /' "$work/scope"
+    show_scope_notes
+    sed -nE 's/^FAIL: /::warning title=pr-scope-check::hors périmètre (merge réservé à Paul ou à un agent local qu il autorise pour cette PR, voir factory-merge.md) : /p' "$work/scope"
     echo "périmètre (auteur $OWNER_LOGIN) : hors périmètre, avertissement seul ; merge réservé à Paul"
   fi
 elif [ "$scope_mode" = enforced ]; then
   rc=0
   judge_scope || rc=$?
   case "$rc" in
-    0) echo "périmètre factory : OK" ;;
+    0)
+      show_scope_notes
+      echo "périmètre factory : OK"
+      ;;
     1)
       if ! grep -qE "$RESERVED_LINE" "$work/scope"; then
         cat "$work/scope"
@@ -218,8 +233,10 @@ elif [ "$scope_mode" = enforced ]; then
         status=1
       else
         echo "merge réservé à Paul : tête approuvée par $OWNER_LOGIN"
+        show_scope_notes
         sed -nE "s/$RESERVED_LINE/réservé approuvé : /p" "$work/scope"
-        if grep -vE "$RESERVED_LINE" "$work/scope"; then status=1; fi
+        # Tout autre refus (taille sans justification, plafond dur sans exception) reste un refus.
+        if grep -E '^FAIL: ' "$work/scope" | grep -vE "$RESERVED_LINE"; then status=1; fi
       fi
       ;;
   esac

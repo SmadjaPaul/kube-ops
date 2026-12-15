@@ -64,12 +64,22 @@ bot='homelab-optio-factory[bot]'
 small='[{"filename":"docs/x.md","additions":3,"deletions":1}]'
 reserved='[{"filename":".github/workflows/x.yaml","additions":1,"deletions":0}]'
 renamed='[{"filename":"docs/x.yaml","previous_filename":"k8s/bootstrap/x.yaml","additions":0,"deletions":0}]'
-big='[{"filename":"docs/x.md","additions":401,"deletions":0}]'
+big='[{"filename":"scripts/x.sh","additions":401,"deletions":0}]'
+too_big='[{"filename":"scripts/x.sh","additions":1501,"deletions":0}]'
+sized='sans ligne « Taille justifiée'
 
 check factory-ok 0 'périmètre factory : OK' "$bot" optio/task-1 'Fixes PLT-1' "$small"
 check factory-reserved 1 'chemin réservé' "$bot" optio/task-1 '' "$reserved"
 check factory-renamed 1 'chemin réservé' "$bot" optio/task-1 '' "$renamed"
-check factory-big 1 'diff trop gros' "$bot" optio/task-1 '' "$big"
+check factory-big 1 "$sized" "$bot" optio/task-1 '' "$big"
+# Assouplissement : au-dessus du seuil, une justification suffit ; un avertissement la signale.
+check factory-big-justified 0 'périmètre factory : OK' "$bot" optio/task-1 'Taille justifiée : un seul sujet' "$big"
+check factory-big-warns 0 '::warning title=pr-scope-check::au-dessus du seuil' "$bot" optio/task-1 'Taille justifiée : un seul sujet' "$big"
+check factory-big-justified-empty 1 "$sized" "$bot" optio/task-1 'Taille justifiée :' "$big"
+check factory-doc-big-ok 0 'périmètre factory : OK' "$bot" optio/task-1 '' '[{"filename":"docs/x.md","additions":900,"deletions":0}]'
+# Plafond dur : la justification ne le lève pas ; seule l'exception déclarée ouvre la voie du propriétaire.
+check factory-hard 1 'plafond dur dépassé' "$bot" optio/task-1 'Taille justifiée : x' "$too_big"
+check factory-hard-exception-unapproved 1 'merge réservé à Paul' "$bot" optio/task-1 $'Taille justifiée : x\nException plafond : génération — sortie d un outil' "$too_big"
 check factory-branch-only 1 'chemin réservé' someone optio/task-1 '' "$reserved"
 check factory-author-only 1 'chemin réservé' "$bot" claude/x '' "$reserved"
 # PLT-609 : exemption Renovate seulement si tous les commits sont de renovate[bot].
@@ -103,7 +113,7 @@ check owner-small 0 'avertissement seul) : OK' SmadjaPaul claude/x '' "$small"
 check owner-empty-files 0 'aucun fichier' SmadjaPaul claude/x '' '[]'
 check owner-optio-branch 1 'chemin réservé' SmadjaPaul optio/task-1 '' "$reserved"
 check other-author-claude 1 'chemin réservé' someone claude/x '' "$reserved"
-check other-author-any-branch 1 'diff trop gros' someone feature/x '' "$big"
+check other-author-any-branch 1 "$sized" someone feature/x '' "$big"
 check other-app-reserved 1 'chemin réservé' 'github-actions[bot]' claude/x '' "$reserved"
 check renovate-lookalike 1 'chemin réservé' 'renovate-bot' renovate/x-1.x '' "$reserved"
 check other-author-approved 0 'tête approuvée par SmadjaPaul' someone claude/x '' "$reserved" \
@@ -138,8 +148,13 @@ check reserved-draft-withdrawn 1 "$held" "$bot" optio/task-1 '' "$reserved" "$wi
 check reserved-ready-withdrawn 1 "$held" "$bot" optio/task-1 '' "$reserved" "$withdrawn" null false
 check factory-draft-ok 0 'périmètre factory : OK' "$bot" optio/task-1 '' "$small" '[]' null true
 both='[{"filename":".github/x.yaml","additions":401,"deletions":0}]'
-fcheck reserved-big-approved 1 'diff trop gros' "$both" "$ok"
-fcheck big-approved 1 'diff trop gros' "$big" "$ok"
+fcheck reserved-big-approved 1 "$sized" "$both" "$ok"
+fcheck big-approved 1 "$sized" "$big" "$ok"
+fcheck reserved-big-justified-approved 0 'tête approuvée par SmadjaPaul' "$both" "$ok" 'Taille justifiée : un seul sujet'
+fcheck hard-approved-no-exception 1 'plafond dur dépassé' "$too_big" "$ok" 'Taille justifiée : x'
+fcheck hard-exception-approved 0 'réservé approuvé' "$too_big" "$ok" $'Taille justifiée : x\nException plafond : génération — sortie d un outil'
+fcheck hard-exception-no-justification 1 "$sized" "$too_big" "$ok" $'Exception plafond : génération — sortie d un outil'
+fcheck hard-exception-bad-type 1 'plafond dur dépassé' "$too_big" "$ok" $'Taille justifiée : x\nException plafond : refactor — gros'
 fcheck reserved-approved-no-rest 1 'sans ligne « Reste :' "$reserved" "$ok" 'Part of PLT-1'
 fcheck reviews-unreadable 2 'reviews: unreadable list' "$reserved" '{}'
 
