@@ -123,7 +123,7 @@
               "persistence": {
                 "enabled": true,
                 "size": "5Gi",
-                "storageClass": "longhorn-bulk",
+                "storageClass": "longhorn-fast",
                 "accessModes": [
                   "ReadWriteOnce"
                 ],
@@ -383,7 +383,7 @@
                     "accessModes": [
                       "ReadWriteOnce"
                     ],
-                    "storageClassName": "longhorn-bulk",
+                    "storageClassName": "longhorn-fast",
                     "resources": {
                       "requests": {
                         "storage": "5Gi"
