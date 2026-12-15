@@ -220,14 +220,8 @@ entries:
       order: 30
 
   # Owner decision (Paul, 2026-12-15): `local-only` is only for Paul and Maureen,
-  # never for an invitee. The binding and stage created earlier are removed.
-  - model: authentik_flows.flowstagebinding
-    state: absent
-    identifiers:
-      target: !KeyOf family-invitation-flow
-      stage: !Find [authentik_stages_user_write.userwritestage, [name, "family-invitation-group-local-only"]]
-      order: 40
-
+  # never for an invitee. Deleting the stage created earlier also deletes its binding
+  # in the family flow (the flow stage binding foreign key cascades).
   - model: authentik_stages_user_write.userwritestage
     state: absent
     identifiers:
