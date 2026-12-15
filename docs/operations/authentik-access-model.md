@@ -59,7 +59,7 @@ Les groupes `Immich Users`, `Home Assistant Users`, `maison-musique`, `Grafana A
 - `authentik-admins` est le seul groupe superuser explicite. Aucun groupe de population ne peut en être enfant ou parent.
 - Une application sans binding peut être accessible à tous : chaque nouvelle application doit avoir au moins un binding explicite.
 - Pour une application avec `policy_engine_mode: any`, l'appartenance à un seul groupe lié suffit.
-- Le flow d'invitation famille ajoute `family` et `local-only`. L'affectation `professional` reste une opération contrôlée (aucun flow d'invitation professionnel dédié n'est défini à ce stade). Ne jamais ajouter automatiquement `friends` et `family` ensemble.
+- Le flow d'invitation famille ajoute `family` et `local-only`. Le flow `professional-invitation-enrollment` ajoute uniquement `professional` ; il ne donne ni `local-only`, ni `friends`, ni privilège administrateur. Les invitations sont des objets runtime à usage unique et à durée limitée, créés par un opérateur autorisé. Ne jamais ajouter automatiquement `friends` et `family` ensemble.
 - Les flows d'invitation opérateur qui ajoutent `authentik-admins` restent strictement réservés à Paul.
 
 ## Hors périmètre de cette PR
