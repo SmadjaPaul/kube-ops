@@ -5,9 +5,9 @@ Niveau de preuve de ce document : **STATIC** (lecture du dépôt `main` et de la
 ## Conclusion
 
 - La montée est **directe** : 2026.8.7 (dernière 2026.8.x, 2026-11-25) vers 2026.11.0 (2026-12-03). Les versions 2026.9 et 2026.10 n'existent pas ; le cycle est 2026.5, 2026.8, 2026.11.
-- Le dépôt déclare le chart `2026.8.7` (`k8s/infrastructure/auth/authentik/kustomization.yaml`). La version réellement déployée reste **NOT_TESTED** (accès cluster bloqué le 2026-12-15 : `mise` non approuvé dans kube-ops).
+- Le dépôt déclare le chart `2026.8.7` (`k8s/infrastructure/auth/authentik/kustomization.yaml`). Le runtime le confirme (**PASS RUNTIME**, 2026-12-15, homelab) : serveur et worker en `ghcr.io/goauthentik/server:2026.8.7`, label `helm.sh/chart: authentik-2026.8.7`, Application Argo CD `infra-auth` Synced et Healthy.
 - Aucun downgrade n'est supporté après migration du schéma. Seul retour arrière : restaurer la base PostgreSQL d'avant migration.
-- Rien dans l'audit statique ne bloque la montée. **Trois prérequis RUNTIME restent ouverts** : (1) valeurs réelles Base URL et tenants, (2) backup CNPG récent vérifié, (3) reprise applicative OP-011 jamais prouvée.
+- Le relevé runtime ne révèle aucun blocage technique : Base URL effective correcte, un seul tenant, UTF8, PostgreSQL 17.7, table d'événements de 728 lignes (reconstruction d'index négligeable), rôle Read-only sans membre. **Deux prérequis restent ouverts** : (1) un backup CNPG à la demande juste avant la fenêtre (le dernier date du 2026-12-13, cadence hebdomadaire), (2) la reprise applicative OP-011, jamais prouvée. Le relevé n'a pas couvert oracle-a1 (NOT_TESTED).
 - Recommandation : ne pas autoriser la montée avant la clôture des prérequis de la section « Prérequis » et la validation par Paul.
 
 ## Sources officielles
@@ -31,26 +31,27 @@ Limite : la page 2026.8 a été lue sur 100 000 de ses 242 040 caractères, et l
 
 | # | Point (source) | Constat chez nous | Statut |
 |---|---|---|---|
-| 1 | Base URL obligatoire ; authentik ne démarre pas si vide | `authentik.web.base_url: "https://auth.smadja.dev"` (`values.yaml`), garde `scripts/check-v1-active-contract.sh`. Valeur injectée dans le pod et paramètre système : non lus | STATIC PASS, RUNTIME NOT_TESTED |
-| 2 | Multi-tenancy supprimée ; la montée s'arrête s'il reste des schémas tenants | `AUTHENTIK_TENANTS__*` absent des manifests. Schémas de la base : non lus | STATIC PASS, RUNTIME NOT_TESTED |
+| 1 | Base URL obligatoire ; authentik ne démarre pas si vide | `authentik.web.base_url: "https://auth.smadja.dev"` (`values.yaml`), garde `scripts/check-v1-active-contract.sh`. Pod : `AUTHENTIK_WEB__BASE_URL=https://auth.smadja.dev` ; paramètre système (`authentik_tenants_tenant.base_url`, tenant `Default`) identique | STATIC PASS, RUNTIME PASS |
+| 2 | Multi-tenancy supprimée ; la montée s'arrête s'il reste des schémas tenants | `AUTHENTIK_TENANTS__*` absent des manifests et du pod. Schémas de la base : `public` et `template` seulement ; un seul tenant (`Default`), table `authentik_tenants_domain` vide | STATIC PASS, RUNTIME PASS |
 | 3 | Property mappings : dict ou `None` | 11 mappings OAuth2 et 1 politique d'expression ; aucun ne retourne autre chose qu'un dict ; un seul `return {}` (`apps-mcp-gateway.yaml`) | STATIC PASS |
 | 4 | Entra ID : clés snake_case | Aucune source Entra, aucun `raw_groups` en Git | STATIC PASS (sans objet) |
-| 5 | Rôle Read-only ouvre l'interface Admin | Aucun rôle Read-only ni membre déclaré en Git ; seul rôle déclaré : `agent-e2e-user-manager` (`qa-agent-e2e.yaml`). Rôles et membres créés à la main : non lus | STATIC PASS, RUNTIME NOT_TESTED |
+| 5 | Rôle Read-only ouvre l'interface Admin | Aucun rôle Read-only ni membre déclaré en Git ; seul rôle déclaré : `agent-e2e-user-manager` (`qa-agent-e2e.yaml`). Runtime : le rôle `authentik Read-only` est lié au groupe `authentik Read-only`, qui compte 0 membre ; la montée n'ouvre donc l'interface Admin à personne | STATIC PASS, RUNTIME PASS |
 | 6 | RAC : endpoints remplacés par devices | Aucun provider RAC ni référence à `/rac/endpoints/` en Git | STATIC PASS (sans objet) |
 | 7 | `/core/applications/` ne filtre plus par policies ; paramètre `attributes` retiré des listes users et groups (filtre perdu en silence) | Seul usage API trouvé : `/api/v3/core/users/` (`tests/e2e/specs/authentik.spec.ts`, `agent-e2e-accounts.md`) et `flows/executor`. À relire : le paramètre `attributes` | STATIC à confirmer au rendu |
 | 8 | `user.set_password()` lève une erreur | Aucun usage dans les expressions déclarées (à regrouper avec le point 3) | STATIC PASS |
-| 9 | PostgreSQL 14 à 18, UTF8 | CNPG `ghcr.io/cloudnative-pg/postgresql:17.7`, 1 instance (`database.yaml`). Encodage : non lu | STATIC PASS, encodage NOT_TESTED |
+| 9 | PostgreSQL 14 à 18, UTF8 | CNPG `ghcr.io/cloudnative-pg/postgresql:17.7`, 1 instance (`database.yaml`). Runtime : `PostgreSQL 17.7`, `server_encoding` = `UTF8` (collation `C`) | STATIC PASS, RUNTIME PASS |
 | 10 | `AUTHENTIK_POSTGRESQL__CONN_OPTIONS` déprécié | Non utilisé dans les manifests lus | STATIC PASS |
-| 11 | Index d'événements reconstruits, écritures bloquées (12 s pour 1 M de lignes, 66 s pour 10 M) | Volumétrie de la table d'événements : non lue | NOT_TESTED |
-| 12 | Outposts : version identique au serveur | Un seul outpost, l'intégré (`apps-hubble.yaml`). `container_image_base` suit `%(version)s` (`values.yaml`) : aucun tag figé. Le provider proxy `opencode` n'est dans aucune liste d'outpost | STATIC PASS, RUNTIME NOT_TESTED |
+| 11 | Index d'événements reconstruits, écritures bloquées (12 s pour 1 M de lignes, 66 s pour 10 M) | `public.authentik_events_event` : 728 lignes (1608 kB), du 2026-09-29 au 2026-12-15 ; base `app` de 153 Mo. Reconstruction d'index attendue en moins d'une seconde (déduit de 12 s pour 1 M de lignes) | RUNTIME PASS (mesure), durée DÉDUITE |
+| 12 | Outposts : version identique au serveur | Un seul outpost, l'intégré (`apps-hubble.yaml`). `container_image_base` suit `%(version)s` (`values.yaml`) : aucun tag figé. Le provider proxy `opencode` n'est dans aucune liste d'outpost. Runtime : une seule ligne dans `authentik_outposts_outpost` (« authentik Embedded Outpost », proxy), aucun pod outpost, aucune CRD ; l'outpost tourne dans le pod serveur donc en 2026.8.7 (déduit, API non interrogée) | STATIC PASS, RUNTIME PASS (déduit) |
 | 13 | Chart 2026.11.0 : images et chemins GeoIP par défaut seulement | Rendu comparé (P10) : seuls les images et labels changent. Nos values surchargent les chemins GeoLite2 (repli documenté avec avertissement) | STATIC PASS |
-| 14 | `trusted_proxy_cidrs` (hérité de 2026.8) | RFC1918 et loopback génériques (`values.yaml`) ; valeur réelle du pair Gateway non mesurée | NOT_TESTED |
+| 14 | `trusted_proxy_cidrs` (hérité de 2026.8) | RFC1918 et loopback génériques (`values.yaml`) ; valeur du pod identique au dépôt ; CIDR réel du pair Gateway non mesuré (plage privée large) | RUNTIME PASS (valeur), mesure NOT_TESTED |
 | 15 | SAML : audience stricte, logout signé | Providers SAML : Fleet (`apps-fleet.yaml`). Revue à faire au rendu | NOT_TESTED |
 
 Risques existants, indépendants de la montée (audit statique) :
 
 - **R1** : quatre mappings partagent `scope_name: email` (`oauth-scopes.yaml`, Grist, RomM, SilverBullet) et environ 30 providers les résolvent par `!Find` sur ce scope. Résultat potentiellement non déterministe. NOT_PROVEN.
 - **R2** : le flux d'invitation opérateur crée des superusers (`authentik-admins`). Voulu ; à ne jamais associer à une invitation de population.
+- **R9** (runtime) : deux groupes superuser existent : `authentik-admins` (membre `paul`) et un groupe hérité `authentik Admins` (membre `akadmin`, compte d'amorçage). Le groupe canonique est `authentik-admins`. Le compte `akadmin` reste superuser et les variables `AUTHENTIK_BOOTSTRAP_*` sont encore injectées dans le pod (noms vus, valeurs non lues). À traiter séparément, pas dans cette migration : critère « aucun compte admin bootstrap exposé » de PLT-59 non satisfait. Aucun compte de service (`agent-e2e`, `agent-maison`, compte d'outpost) n'est superuser.
 - **R3** : MFA non imposée (`not_configured_action: skip`, `authentication.yaml`). Voir « MFA ».
 - **R4** : Grafana et Pinepods lisent le claim `groups`, mais leurs providers n'attachent pas ce mapping. NOT_TESTED.
 - **R5** : `scripts/check-v1-active-contract.sh` épingle la version : à mettre à jour avec le bump.
@@ -62,23 +63,23 @@ Chaque ligne doit passer à `PASS` avec preuve et date avant que Paul autorise l
 
 | # | Prérequis | Statut au 2026-12-15 |
 |---|---|---|
-| P1 | Lecture cluster rétablie (`mise trust` dans kube-ops par Paul) | BLOCKED |
-| P2 | Version serveur, worker et outpost réellement déployées relevées | NOT_TESTED |
-| P3 | Paramètre système Base URL non vide ; absence de schéma tenant (`SELECT schema_name FROM information_schema.schemata;`, seul `public`) | NOT_TESTED |
-| P4 | `SHOW server_encoding;` = UTF8 ; `SELECT version();` entre 14 et 18 | NOT_TESTED |
-| P5 | Dernier backup CNPG `Completed`, WAL archivé, `firstRecoverabilityPoint` relevé (états `.status`) | NOT_TESTED |
+| P1 | Lecture cluster rétablie (`mise trust` dans kube-ops par Paul) | PASS RUNTIME (2026-12-15) : `kubectl-ro.sh get nodes` rend `homeops-01` Ready. oracle-a1 : NOT_TESTED (NetBird requis) |
+| P2 | Version serveur, worker et outpost réellement déployées relevées | PASS RUNTIME (2026-12-15) : 2026.8.7 (serveur, worker, chart) ; outpost intégré seul, version du serveur (déduit) |
+| P3 | Paramètre système Base URL non vide ; absence de schéma tenant (`SELECT schema_name FROM information_schema.schemata;`, seul `public`) | PASS RUNTIME (2026-12-15) : Base URL `https://auth.smadja.dev` ; schémas `public` et `template` ; un tenant |
+| P4 | `SHOW server_encoding;` = UTF8 ; `SELECT version();` entre 14 et 18 | PASS RUNTIME (2026-12-15) : UTF8 ; PostgreSQL 17.7 |
+| P5 | Dernier backup CNPG `Completed`, WAL archivé, `firstRecoverabilityPoint` relevé (états `.status`) | PASS RUNTIME (2026-12-15), avec écart : cluster `authentik-postgresql-restored` Ready, `ContinuousArchiving` vrai ; ObjectStore `authentik-r2-store` : `firstRecoverabilityPoint` 2026-11-29T02:05:58Z, dernier backup 2026-12-13T02:01:30Z (hebdomadaire, dimanche 02:00). Écart : un `Backup` ancien en échec (`authentik-pre-reset-1790714511`, 76 jours, sans effet). Il manque un backup **juste avant la fenêtre** : à créer à la demande |
 | P6 | Restauration de la base : OP-010 (2026-12-07, RTO 8 min 02 s, RPO 27 s, 230 tables). Preuve valide ; ne pas la rejouer sans changement d'invariants CNPG (registre Atlas) | PASS RUNTIME (historique) |
 | P7 | Reprise applicative OP-011 (connexion OIDC et champs chiffrés avec `AUTHENTIK_SECRET_KEY` sur la base restaurée) | NOT_TESTED, jamais obtenue |
-| P8 | Volumétrie des événements : `SELECT count(*) FROM authentik_events_event;` (nom de table à confirmer) | NOT_TESTED |
-| P9 | Membres du rôle Read-only inventoriés ; retirer les non voulus avant la montée | NOT_TESTED |
+| P8 | Volumétrie des événements : `SELECT count(*) FROM authentik_events_event;` | PASS RUNTIME (2026-12-15) : 728 lignes, 1608 kB ; base `app` 153 Mo ; rétention des événements 365 jours |
+| P9 | Membres du rôle Read-only inventoriés ; retirer les non voulus avant la montée | PASS RUNTIME (2026-12-15) : groupe `authentik Read-only` sans membre |
 | P10 | Rendu `helm template` 2026.11.0 comparé au rendu 2026.8.7 (aucun changement hors images et GeoIP) | PASS STATIC (2026-12-15) : mêmes 818 lignes ; seuls changent les tags d'image `server`, les labels de version et `checksum/secret`. Nos values gardent les chemins GeoLite2 : repli documenté, NOT_TESTED |
 | P11 | Matrice de qualification de référence (section suivante) exécutée AVANT la montée sur 2026.8.7 | NOT_TESTED |
 
 ## Impact attendu
 
-- Reconstruction des index d'événements : écritures de la table bloquées pendant la migration. Estimation de la documentation : 12 s pour 1 million de lignes, 66 s pour 10 millions. Notre volumétrie est inconnue (P8) ; l'estimation reste une déduction.
+- Reconstruction des index d'événements : écritures de la table bloquées pendant la migration. Estimation de la documentation : 12 s pour 1 million de lignes, 66 s pour 10 millions. Notre table compte 728 lignes (P8) : la reconstruction devrait durer moins d'une seconde. La durée reste une déduction ; la mesure du nombre de lignes est un fait.
 - Pendant la migration, les connexions OIDC peuvent ralentir ou échouer brièvement. Les applications dépendantes gardent leurs sessions déjà ouvertes (NOT_TESTED).
-- PostgreSQL : une seule instance (aucune réplique de repli) ; ressources du cluster : requests 200m CPU et 512 Mi, limits 1000m CPU et 1 Gi (`database.yaml`). Une migration lourde peut saturer la mémoire : mesurer avant (P8).
+- PostgreSQL : une seule instance (aucune réplique de repli) ; ressources du cluster : requests 200m CPU et 512 Mi, limits 1000m CPU et 1 Gi (`database.yaml`). Usage mesuré le 2026-12-15 : PostgreSQL 50m CPU et 275 Mi ; serveur 20m et 722 Mi ; worker 63m et 281 Mi. Les pods serveur et worker n'ont ni requests ni limits (`resources: {}`). Données 178 Mo sur 40 Gi, WAL 1,5 Go sur 30 Gi : l'espace disque ne limite pas la migration.
 - Fenêtre : hors heures d'usage familial. Durée cible : 15 minutes de service dégradé au maximum.
 
 ## Critères d'abandon
@@ -179,7 +180,7 @@ Proposition (non appliquée, à qualifier de bout en bout avant toute applicatio
 
 ## Actions nécessitant Paul
 
-1. `mise trust` dans kube-ops pour rétablir la lecture du cluster (P1).
+1. Lecture oracle-a1 (NetBird requis) pour confirmer qu'aucune instance Authentik n'y tourne (NOT_TESTED).
 2. Un backup CNPG à la demande avant la fenêtre (P5) et la reprise applicative OP-011 (P7).
 3. Autoriser (ou non) le merge de la PR de bump après P1 à P11.
 4. Décider de l'enrôlement MFA par population.
