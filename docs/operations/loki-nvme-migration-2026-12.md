@@ -11,33 +11,45 @@ Les deux disques de `tank` (14 To) ne s'arrêtent jamais : ~11 écritures par se
 (1,2 Go au maximum sur 7 jours).
 
 Accord de Paul (conversation du 15/12/2026) pour déplacer Loki, Hermes et MongoDB vers le NVMe.
-Coût NVMe estimé : ~5 Go/jour pour Loki (QLC, 220 TBW).
+Coût NVMe estimé : 58 Ko/s × 86 400 s ≈ 5 Go/jour pour Loki (QLC, 220 TBW, soit ~0,8 % par an).
 
 ## Changement
 
 `values.yaml` : `longhorn-bulk` 20Gi devient `longhorn-fast` 5Gi.
-`volumeClaimTemplates` d'un StatefulSet est immuable : la synchro Argo seule échoue.
-Les logs des 7 derniers jours sont perdus (acceptés : classe `REBUILDABLE`).
-Le volume `longhorn-bulk` a la politique `Retain` : il reste après suppression de la PVC.
+`volumeClaimTemplates` d'un StatefulSet est immuable.
+L'application `infra-monitoring-loki` a une synchro automatique (`selfHeal`) : après le merge,
+la synchro échoue sur ce champ et réessaie (5 essais), sans toucher au pod `loki-0`, qui continue
+d'ingérer sur l'ancien volume. Cet échec est attendu ; la procédure ci-dessous le résout.
 
-## Procédure (agent admin ou Paul, après le merge)
+Données : Loki repart d'un volume vide. Les logs des 7 derniers jours (~1 Go) sont perdus et
+l'ingestion s'interrompt quelques minutes pendant la bascule. Accepté : classe `REBUILDABLE`.
+Le PV `longhorn-bulk` est `Retain` (vérifié le 15/12 : `pvc-d27f9f77-ba98-4db3-bea3-d141a6d3a5cc`) : il
+reste après la suppression de la PVC et sert de retour arrière.
+
+## Procédure (agent admin ou Paul, juste après le merge)
 
 Avant : lire `docs/registre-operations.md` (Atlas) et y inscrire l'opération avant de la déclarer finie.
+Lancer chaque commande depuis `homelab-infra` (kubeconfig opérateur du homelab, pas OKE).
 
 ```bash
-cd homelab-infra
-just kubectl -n monitoring get statefulset loki -o jsonpath='{.spec.volumeClaimTemplates[0].spec.storageClassName}'
-just kubectl -n monitoring delete statefulset loki
-just kubectl -n monitoring delete pvc storage-loki-0
-just kubectl -n monitoring get pvc,pods
+just kubectl -n monitoring get pvc storage-loki-0 -o jsonpath='{.spec.storageClassName} {.spec.volumeName}{"\n"}'
+just kubectl get pv pvc-d27f9f77-ba98-4db3-bea3-d141a6d3a5cc -o jsonpath='{.spec.persistentVolumeReclaimPolicy}{"\n"}'
 ```
 
-1. L'ancienne valeur doit être `longhorn-bulk`. Sinon, arrêter.
-2. La suppression de la PVC libère le PV `Retain` (phase `Released`). Noter son nom.
-3. Laisser Argo recréer le StatefulSet (`infra-monitoring-loki`, synchro ou rafraîchissement forcé).
-4. Vérifier : PVC `storage-loki-0` en `longhorn-fast`, pod `loki-0` prêt.
-5. Supprimer ensuite le PV `Released` et le volume Longhorn orphelin
-   (`pvc-d27f9f77-ba98-4db3-bea3-d141a6d3a5cc`), seulement après la vérification 4.
+Attendu : `longhorn-bulk pvc-d27f9f77-ba98-4db3-bea3-d141a6d3a5cc` puis `Retain`. Sinon, arrêter.
+
+```bash
+just kubectl -n monitoring delete pvc storage-loki-0 --wait=false
+just kubectl -n monitoring delete statefulset loki --cascade=foreground
+just kubectl -n monitoring get pvc,pods -w
+```
+
+1. La PVC reste `Terminating` tant que `loki-0` l'utilise ; la suppression du StatefulSet arrête le pod.
+2. `selfHeal` recrée le StatefulSet avec le nouveau modèle ; le contrôleur crée une PVC `longhorn-fast` (5Gi).
+3. Si la synchro est en erreur après les 5 essais : rafraîchir ou resynchroniser `infra-monitoring-loki`.
+4. Vérifier : PVC `storage-loki-0` en `longhorn-fast`, pod `loki-0` prêt, application `Synced`/`Healthy`.
+5. Le PV `Released` et le volume Longhorn d'origine restent en place. Les supprimer seulement
+   après une journée de bon fonctionnement et sur ordre de Paul.
 
 ## Preuves attendues (RUNTIME)
 

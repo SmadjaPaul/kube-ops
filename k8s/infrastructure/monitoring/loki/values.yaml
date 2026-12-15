@@ -38,8 +38,9 @@ singleBinary:
     # PLT-885: Loki wrote ~58 KB/s of small writes to the 14 TB HDD mirror and kept
     # it from spinning down. Logs are REBUILDABLE (retention 168h, ~1.2 GB peak in
     # 7 days), so the volume moves to the NVMe tier and shrinks to 5Gi.
-    # volumeClaimTemplates are immutable: follow
-    # docs/operations/loki-nvme-migration-2026-12.md before Argo syncs this.
+    # volumeClaimTemplates are immutable: the automated sync fails on this field
+    # until the PVC and StatefulSet are recreated. Follow
+    # docs/operations/loki-nvme-migration-2026-12.md right after the merge.
     storageClass: longhorn-fast
     size: 5Gi
     whenDeleted: Retain
