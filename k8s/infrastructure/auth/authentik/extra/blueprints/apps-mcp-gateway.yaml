@@ -53,6 +53,7 @@ entries:
       name: Agent Claude Code (Paul)
       group: Personal Agents
       provider: !KeyOf mcp_paul_claude_code_provider
+      meta_icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons@a3b1928ca23eb004d33577c7473474aeb0d58bef/png/mcp.png
       policy_engine_mode: any
   - model: authentik_policies.policybinding
     identifiers: {target: !KeyOf mcp_paul_claude_code_application, group: !KeyOf mcp_owner_paul}
@@ -83,6 +84,7 @@ entries:
       name: Agent Hermes (Paul)
       group: Personal Agents
       provider: !KeyOf mcp_paul_hermes_provider
+      meta_icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons@a3b1928ca23eb004d33577c7473474aeb0d58bef/png/mcp.png
       policy_engine_mode: any
   - model: authentik_policies.policybinding
     identifiers: {target: !KeyOf mcp_paul_hermes_application, group: !KeyOf mcp_owner_paul}
@@ -116,6 +118,7 @@ entries:
       name: Hermes Engineering MCP
       group: Engineering Agents
       provider: !KeyOf mcp_engineering_provider
+      meta_icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons@a3b1928ca23eb004d33577c7473474aeb0d58bef/png/mcp.png
       policy_engine_mode: any
   - model: authentik_policies.policybinding
     identifiers: {target: !KeyOf mcp_engineering_application, group: !Find [authentik_core.group, [name, hermes-engineering-owner]]}
