@@ -132,3 +132,6 @@ provider	authentik_providers_saml.samlprovider	k8s.smadja.dev/identity/fleet
 provider	authentik_providers_proxy.proxyprovider	k8s.smadja.dev/platform-hubble
 outpost	Proxy Outpost
 outpost	authentik Embedded Outpost
+provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/services-media/prowlarr
+provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/services-media/radarr
+provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/services-media/sonarr

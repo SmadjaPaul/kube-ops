@@ -40,6 +40,7 @@ entries:
       meta_description: Flux reseau du cluster
       meta_launch_url: https://hubble.smadja.dev
       provider: !KeyOf hubble_proxy_provider
+      meta_icon: https://cdn.jsdelivr.net/gh/selfhst/icons@df07d93a4b9e1c3930007971a1dfa6203ea02aea/png/cilium.png
       policy_engine_mode: any
 
   - id: hubble_application_admin_binding

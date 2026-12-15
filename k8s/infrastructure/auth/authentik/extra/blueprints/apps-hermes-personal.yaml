@@ -37,6 +37,7 @@ entries:
       group: Personal Agents
       meta_launch_url: https://hermes-t-6e91c2a8.smadja.dev
       provider: !KeyOf hermes_personal_provider
+      meta_icon: https://cdn.jsdelivr.net/gh/selfhst/icons@df07d93a4b9e1c3930007971a1dfa6203ea02aea/png/hermes-agent.png
       policy_engine_mode: any
   - model: authentik_policies.policybinding
     identifiers:
