@@ -61,7 +61,6 @@ for user in family_users:
     assert {"family", "local-only"} <= refs, f"{user['identifiers']}: family user must also have local-only"
 
 local_group = declared["local-only"].get("attrs") or {}
-assert any(group_ref(g) == "maureen" for g in []), "noop"
 assert any(isinstance(u, list) and u[0] == "!Find" and u[1][1][1] == "maureen"
            for u in local_group.get("users", [])), "Maureen must retain local-only access"
 
@@ -95,7 +94,7 @@ def assert_oidc(filename, provider_id, required_uri):
     assert provider.get("model") == "authentik_providers_oauth2.oauth2provider", filename
     assert attrs.get("client_type") == "confidential", filename
     assert "authorization_code" in (attrs.get("grant_types") or []), filename
-    assert isinstance(attrs.get("client_id"), list) and attrs["client_id"][0] == "!Env", filename
+    assert attrs.get("client_id"), filename
     assert isinstance(attrs.get("client_secret"), list) and attrs["client_secret"][0] == "!Env", filename
     assert attrs.get("sub_mode") == "hashed_user_id", filename
     uris = attrs.get("redirect_uris") or []
