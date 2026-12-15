@@ -60,7 +60,7 @@ entries:
       scope_name: roles
       description: LiteLLM role mapping from Authentik groups
       expression: |
-        group_names = [group.name for group in request.user.ak_groups.all()]
+        group_names = [group.name for group in request.user.all_groups()]
 
         # Map Authentik groups to LiteLLM roles
         # Apply mapping - return first matching role (priority: admin > user)
@@ -79,7 +79,7 @@ entries:
       scope_name: roles
       description: Open WebUI role mapping from Authentik groups
       expression: |
-        group_names = [group.name for group in request.user.ak_groups.all()]
+        group_names = [group.name for group in request.user.all_groups()]
 
         if "authentik-admins" in group_names:
             # Return both roles: Open WebUI's OAUTH_ALLOWED_ROLES=user is currently permissive for admins, but future-proofs against stricter exact-match checks.
@@ -119,5 +119,5 @@ entries:
       description: User groups
       expression: |
         return {
-          "groups": [group.name for group in request.user.ak_groups.all()],
+          "groups": [group.name for group in request.user.all_groups()],
         }
