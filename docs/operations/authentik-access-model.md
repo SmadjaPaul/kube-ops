@@ -70,6 +70,13 @@ Les groupes `Immich Users`, `Home Assistant Users`, `maison-musique`, `Grafana A
 - Le flow d'invitation famille ajoute uniquement `family`. Le flow `professional-invitation-enrollment` ajoute uniquement `professional` ; il ne donne ni `local-only`, ni `friends`, ni privilège administrateur. Les invitations sont des objets runtime à usage unique et à durée limitée, créés par un opérateur autorisé. Ne jamais ajouter automatiquement `friends` et `family` ensemble.
 - Les flows d'invitation opérateur qui ajoutent `authentik-admins` restent strictement réservés à Paul.
 
+## Compte d'amorçage `akadmin`
+
+- Constat (RUNTIME, lecture seule, 2026-12-15) : `akadmin` (groupe legacy `authentik Admins`, superuser) était actif, sans connexion depuis 2026-11-08, et portait un jeton API permanent `authentik-bootstrap-token`, utilisé une fois le 2026-12-12 par un `curl` pour ajouter un membre à `hermes-engineering-owner`. Les variables `AUTHENTIK_BOOTSTRAP_*` étaient injectées dans tous les pods.
+- Décision : l'administration passe par `authentik-admins` (session de Paul). Les variables d'amorçage ne sont plus injectées ; `akadmin` est désactivé (réversible, un jeton d'un compte inactif est refusé) ; le jeton permanent est supprimé par blueprint. Le groupe `authentik Admins` est conservé : il est lié à Cloudflare Access et son retrait demande une preuve de non-usage séparée.
+- Réinstallation sur base vide : les trois variables `AUTHENTIK_BOOTSTRAP_*` ne servent qu'au premier démarrage. Les ajouter temporairement au Secret, puis les retirer et désactiver le compte.
+- Aucun agent ne doit utiliser de jeton superuser permanent : pour les opérations de groupe, passer par un blueprint (Git) ou la session de Paul.
+
 ## Inventaire avant remplacement (RUNTIME, lecture seule, 2026-12-15)
 
 `OpenCode Users` et `Immich Users` ont 0 membre : le remplacement du binding OpenCode par `professional` ne retire l'accès à aucun compte existant. `Immich Users` est conservé tant qu'il reste vide de sens : retrait à décider dans un ticket séparé, avec un nouvel inventaire des membres au moment du retrait (critère : 0 membre actif hors `family`). Les comptes administrateurs gardent l'accès par le binding `authentik-admins`.
