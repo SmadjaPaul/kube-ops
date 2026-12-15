@@ -70,6 +70,10 @@ Les groupes `Immich Users`, `Home Assistant Users`, `maison-musique`, `Grafana A
 - Le flow d'invitation famille ajoute `family` et `local-only`. Le flow `professional-invitation-enrollment` ajoute uniquement `professional` ; il ne donne ni `local-only`, ni `friends`, ni privilège administrateur. Les invitations sont des objets runtime à usage unique et à durée limitée, créés par un opérateur autorisé. Ne jamais ajouter automatiquement `friends` et `family` ensemble.
 - Les flows d'invitation opérateur qui ajoutent `authentik-admins` restent strictement réservés à Paul.
 
+## Inventaire avant remplacement (RUNTIME, lecture seule, 2026-12-15)
+
+`OpenCode Users` et `Immich Users` ont 0 membre : le remplacement du binding OpenCode par `professional` ne retire l'accès à aucun compte existant. `Immich Users` est conservé tant qu'il reste vide de sens : retrait à décider dans un ticket séparé, avec un nouvel inventaire des membres au moment du retrait (critère : 0 membre actif hors `family`). Les comptes administrateurs gardent l'accès par le binding `authentik-admins`.
+
 ## Hors périmètre de cette PR
 
 Aucun changement runtime, aucune rotation de secret, aucun déploiement ni modification de route réseau. L'application des blueprints et la preuve des parcours OIDC doivent suivre après revue et merge, avec tests positifs et négatifs.
