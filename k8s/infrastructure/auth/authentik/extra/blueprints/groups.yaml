@@ -157,7 +157,7 @@ entries:
   # - E-mail: the person's smadja.dev mailbox, or absent. Without a mailbox,
   #   Paul sets the personal address in authentik (runtime only) before
   #   "Send recovery link". Personal addresses never go in Git.
-  # - Access comes from groups only (`family` here), never from a per-user
+  # - Access comes from population groups (`family`, plus `local-only` for home services), never from a per-user
   #   binding.
   # ---------------------------------------------------------------------------
   - model: authentik_core.user
@@ -181,7 +181,7 @@ entries:
       type: internal
       path: users/internal
       is_active: true
-      groups: [!KeyOf family]
+      groups: [!KeyOf family, !KeyOf local-only]
   - model: authentik_core.user
     state: created
     identifiers: {username: theo.smadja}
