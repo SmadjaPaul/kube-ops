@@ -45,19 +45,33 @@ just kubectl -n monitoring get pvc,pods -w
 ```
 
 1. La PVC reste `Terminating` tant que `loki-0` l'utilise ; la suppression du StatefulSet arrête le pod.
+   Si elle reste `Terminating` plus de 5 minutes alors qu'aucun pod ne la monte, arrêter et ne pas forcer
+   (pas de retrait de finalizer) : vérifier `just kubectl -n monitoring get pods` puis relire l'état Longhorn.
 2. `selfHeal` recrée le StatefulSet avec le nouveau modèle ; le contrôleur crée une PVC `longhorn-fast` (5Gi).
 3. Si la synchro est en erreur après les 5 essais : rafraîchir ou resynchroniser `infra-monitoring-loki`.
 4. Vérifier : PVC `storage-loki-0` en `longhorn-fast`, pod `loki-0` prêt, application `Synced`/`Healthy`.
 5. Le PV `Released` et le volume Longhorn d'origine restent en place. Les supprimer seulement
    après une journée de bon fonctionnement et sur ordre de Paul.
 
-## Preuves attendues (RUNTIME)
+## Preuves attendues (RUNTIME) et seuils de réussite
 
-- Requête LogQL récente renvoyant des lignes (Loki ingère de nouveau).
-- `longhorn_volume_write_throughput{pvc="storage-loki-0"}` sur un volume `longhorn-fast`.
-- Écritures de `sda`/`sdb` en baisse (`node_disk_writes_completed_total`), base 148 et 19 par seconde.
+- Ingestion : une requête LogQL `{namespace="monitoring"}` sur les 5 dernières minutes renvoie au moins une ligne.
+- Volume : PVC `storage-loki-0` en `longhorn-fast`, `Bound`, 5Gi.
+- Débit : `longhorn_volume_write_throughput{pvc="storage-loki-0"}` existe et est non nul (le volume écrit sur le NVMe).
+- HDD : `sum(rate(node_disk_writes_completed_total{device=~"sd[ab]"}[30m]))` baisse par rapport à la base
+  (148 écritures/s sur `sda`, 19 sur `sdb`, mesures du 15/12) ; seuil de réussite de cette étape : baisse d'au
+  moins 40 % (Loki ~58 Ko/s sur 105 Ko/s au total, avant les bascules Hermes et MongoDB).
+- Si une preuve manque après 30 minutes : ne rien supprimer de plus, appliquer le retour arrière.
 
 ## Retour arrière
 
-Rétablir `longhorn-bulk` 20Gi dans `values.yaml` (revert de la PR), puis refaire la procédure.
-Les logs écrits depuis la bascule sont perdus dans ce cas aussi.
+Avant le point de non-retour (étape 5 non faite, ancien PV conservé) :
+
+1. Revert de la PR : `values.yaml` revient à `longhorn-bulk` 20Gi.
+2. Supprimer la PVC `longhorn-fast` recréée (`just kubectl -n monitoring delete pvc storage-loki-0 --wait=false`),
+   puis le StatefulSet (`--cascade=foreground`) : le nouveau volume `longhorn-fast` est vide, son contenu est perdu.
+3. `selfHeal` recrée le StatefulSet et une PVC `longhorn-bulk`, vide elle aussi : Loki repart d'un volume neuf.
+   L'ancien PV `Retain` n'est pas relié automatiquement ; sa reprise n'est pas prévue (logs reconstructibles).
+4. Supprimer ensuite le volume `longhorn-fast` orphelin (PV `Released` ou volume Longhorn) seulement après vérification.
+
+Dans les deux sens, les logs écrits depuis la bascule sont perdus.
