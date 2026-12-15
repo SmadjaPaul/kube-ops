@@ -6,13 +6,13 @@ description: Canonical Authentik identity and OIDC contract for the homelab
 
 # Authentik SSO Integration Guide
 
-Authentik is the cluster identity provider. The V1 target is Authentik 2026.8.3,
+Authentik is the cluster identity provider. The V1 target is the Authentik chart version pinned in `k8s/infrastructure/auth/authentik/kustomization.yaml`,
 managed through Git-backed Blueprints and exposed only through Gateway API at
 `https://auth.smadja.dev`.
 
 ## Architecture
 
-```text
+```plaintext
 Browser
   -> Cloudflare
   -> Cloudflare Tunnel
@@ -25,7 +25,7 @@ The server Service is intentionally `ClusterIP`; Gateway API is the only
 application entrypoint.
 
 Native OIDC is preferred for applications that support it. A managed Authentik
-Proxy Outpost is retained only for applications that cannot consume OIDC
+Proxy Outpost is retained only for applications that can't consume OIDC
 directly (currently Frigate). Authentik-managed Ingress and HTTPRoute creation
 is disabled so application exposure remains Git-owned.
 
@@ -53,7 +53,7 @@ flows resolve consistently for `auth.smadja.dev`.
 
 The default flow background uses Authentik's bundled asset:
 
-```text
+```plaintext
 /static/dist/assets/images/flow_background.jpg
 ```
 
@@ -62,7 +62,7 @@ branding dependency on another domain.
 
 ## Reverse proxy contract
 
-Authentik 2026.8 trusts forwarded headers only from configured proxy networks.
+Authentik 2026.8 and later trust forwarded headers only from configured proxy networks.
 The deployment therefore sets `AUTHENTIK_LISTEN__TRUSTED_PROXY_CIDRS` and
 `AUTHENTIK_WEB__BASE_URL=https://auth.smadja.dev`.
 
@@ -82,7 +82,7 @@ contract.
 ## Authorization
 
 Applications should have explicit group or policy bindings. Authentication
-success alone is not an authorization decision.
+success alone isn't an authorization decision.
 
 The canonical platform groups include:
 
@@ -97,7 +97,7 @@ blueprint still consumes them.
 
 ## Runtime acceptance
 
-Authentik is not considered V1-ready from pod health alone. Acceptance requires:
+Authentik isn't considered V1-ready from pod health alone. Acceptance requires:
 
 1. a fresh private-browser login using a normal human password;
 2. completion of the post-login redirect with no infinite loading state;
@@ -106,7 +106,7 @@ Authentik is not considered V1-ready from pod health alone. Acceptance requires:
 5. Home Assistant onboarding/login and the expected MQTT path;
 6. authorization matching the user's groups.
 
-Recovery links are break-glass mechanisms and do not count as a normal human
+Recovery links are break-glass mechanisms and don't count as a normal human
 login test.
 
 ## Troubleshooting

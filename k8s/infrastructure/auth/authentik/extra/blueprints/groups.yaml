@@ -16,7 +16,25 @@ entries:
   - id: family
     model: authentik_core.group
     identifiers: {name: family}
-    attrs: {name: family}
+    attrs: {name: family, is_superuser: false}
+  # Population professionnelle : productivité, outils de création et future Content Factory.
+  - id: professional
+    model: authentik_core.group
+    identifiers: {name: professional}
+    attrs: {name: professional, is_superuser: false}
+  # Services non privilégiés réservés aux utilisateurs du réseau domestique.
+  # Ce groupe Authentik ne remplace PAS le contrôle réseau (DNS, Gateway, Cloudflare).
+  - id: local-only
+    model: authentik_core.group
+    identifiers: {name: local-only}
+    attrs:
+      name: local-only
+      is_superuser: false
+      # `users` is a supported group field: same pattern as `lechaplais` and
+      # `Home Assistant Users` below. Maureen's account already exists at runtime and a
+      # `state: created` user entry never updates it, so her membership is set here.
+      users:
+        - !Find [authentik_core.user, [username, "maureen"]]
   # PLT-176 usage classes. `friends`: only applications whose cost does not
   # change with the number of users (marginal cost zero). Never a member of
   # `family` by default; an invitation for a friend never adds `family`.
@@ -142,8 +160,9 @@ entries:
   # - E-mail: the person's smadja.dev mailbox, or absent. Without a mailbox,
   #   Paul sets the personal address in authentik (runtime only) before
   #   "Send recovery link". Personal addresses never go in Git.
-  # - Access comes from groups only (`family` here), never from a per-user
-  #   binding.
+  # - Access comes from population groups (`family`, plus `local-only` for home services), never from a per-user
+  #   binding. Every declared account is a household member (owner decision, PLT-176): all of them
+  #   get `local-only` (Home Assistant, household music). `friends` and `professional` never do.
   # ---------------------------------------------------------------------------
   - model: authentik_core.user
     state: created
@@ -155,7 +174,7 @@ entries:
       type: internal
       path: users/internal
       is_active: true
-      groups: [!KeyOf family]
+      groups: [!KeyOf family, !KeyOf local-only]
   - model: authentik_core.user
     state: created
     identifiers: {username: philippe.smadja}
@@ -166,7 +185,7 @@ entries:
       type: internal
       path: users/internal
       is_active: true
-      groups: [!KeyOf family]
+      groups: [!KeyOf family, !KeyOf local-only]
   - model: authentik_core.user
     state: created
     identifiers: {username: theo.smadja}
@@ -177,7 +196,7 @@ entries:
       type: internal
       path: users/internal
       is_active: true
-      groups: [!KeyOf family]
+      groups: [!KeyOf family, !KeyOf local-only]
   - model: authentik_core.user
     state: created
     identifiers: {username: manon.smadja}
@@ -188,7 +207,7 @@ entries:
       type: internal
       path: users/internal
       is_active: true
-      groups: [!KeyOf family]
+      groups: [!KeyOf family, !KeyOf local-only]
   - model: authentik_core.user
     state: created
     identifiers: {username: jocelyne}
@@ -198,4 +217,4 @@ entries:
       type: internal
       path: users/internal
       is_active: true
-      groups: [!KeyOf family]
+      groups: [!KeyOf family, !KeyOf local-only]

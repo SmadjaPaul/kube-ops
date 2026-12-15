@@ -22,7 +22,6 @@ VIP = "10.0.20.192"          # Gateway/internal VIP (cilium-gateway-internal)
 GATEWAY_EXTERNAL = "10.0.20.193"
 POOL = ipaddress.ip_network("10.0.20.192/28")
 UNIFI = "10.0.20.1"
-EXCLUDED = {"tv.smadja.dev"}
 TYPES = ("A", "AAAA", "HTTPS", "SVCB")
 BLOCKS = TYPES + ("ANY",)  # ANY: loop breaker, last
 
@@ -120,11 +119,9 @@ def problems(docs, corefile_override=None, service_ip=None, cnp_mutator=None, de
             bad.append(f"{n}: not an exact FQDN")
         if not n.endswith(".smadja.dev") or n.count(".") < 2 or n == "smadja.dev":
             bad.append(f"{n}: apex or outside smadja.dev")
-        if n in EXCLUDED:
-            bad.append(f"{n}: excluded name (tv.smadja.dev) listed")
         if "*" in n:
             bad.append(f"{n}: wildcard")
-    for required in ("media.smadja.dev", "auth.smadja.dev", "matrix.smadja.dev"):
+    for required in ("media.smadja.dev", "auth.smadja.dev", "matrix.smadja.dev", "tv.smadja.dev"):
         if required not in names:
             bad.append(f"{required}: required name missing")
 
@@ -158,7 +155,7 @@ def problems(docs, corefile_override=None, service_ip=None, cnp_mutator=None, de
             for t in TYPES + ("TXT",):
                 if simulate(blocks, "x.y." + q, t) != "NODATA":
                     bad.append(f"x.y.{n} {t} must be NODATA, never forwarded")
-        for n in ("tv.smadja.dev.", "smadja.dev.", "xmedia.smadja.dev.", "mediaXsmadja.dev.", "example.com."):
+        for n in ("tv-pilot.smadja.dev.", "xtv.smadja.dev.", "smadja.dev.", "xmedia.smadja.dev.", "mediaXsmadja.dev.", "example.com."):
             for t in TYPES + ("TXT", "MX"):
                 if simulate(blocks, n, t) != "forward":
                     bad.append(f"{n} {t} must be forwarded to UniFi (got {simulate(blocks, n, t)})")
@@ -257,14 +254,15 @@ if good:
     sys.exit(1)
 print(f"exact names rendered: {len(names)}")
 
-# Negative cases: each broken variant must be rejected.
+# Negative cases: each entry is a deliberately BROKEN copy of the Corefile, and the
+# checker above must REJECT it. An entry never describes the expected list.
 cm = find(docs, "ConfigMap", "dns-exact-resolver")
 core = cm["data"]["Corefile"]
 first_regex = re.search(r'match "([^"]*)"', core).group(1)
 cases = {
     "wildcard in list": core.replace(first_regex, first_regex.replace("^(", "^(*[.]smadja[.]dev|", 1)),
     "apex in list": core.replace(first_regex, first_regex.replace("^(", "^(smadja[.]dev|", 1)),
-    "tv excluded name listed": core.replace(first_regex, first_regex.replace("^(", "^(tv[.]smadja[.]dev|", 1)),
+    "broken copy without tv (tv.smadja.dev is required)": core.replace("|tv[.]smadja[.]dev", ""),
     "blocks disagree": core.replace('match "' + first_regex + '"', 'match "' + first_regex.replace("^(", "^(zz[.]smadja[.]dev|", 1) + '"', 1),
     "AAAA answers": core.replace("template IN AAAA smadja.dev {", "template IN AAAA smadja.dev {\n        answer \"{{ .Name }} 300 IN AAAA 2001:db8::1\"", 1),
     "A without fallthrough (breaks non-listed A)": re.sub(r"(template IN A smadja\.dev \{.*?rcode NOERROR)\n\s*fallthrough", r"\1", core, count=1, flags=re.S),
@@ -284,6 +282,12 @@ for label, mutated in cases.items():
     if not bad:
         print(f"NEGATIVE_CASE_NOT_REJECTED {label}", file=sys.stderr)
         sys.exit(1)
+
+# tv.smadja.dev must be listed: its removal is rejected for that exact reason.
+bad, _ = problems(docs, corefile_override=cases["broken copy without tv (tv.smadja.dev is required)"])
+if bad != ["tv.smadja.dev: required name missing"]:
+    print(f"NEGATIVE_CASE_WRONG_REASON tv removal: {bad}", file=sys.stderr)
+    sys.exit(1)
 
 for label, ip in {"LB on gateway internal VIP": "10.0.20.192", "LB on gateway external VIP": "10.0.20.193", "LB outside pool": "10.0.20.250"}.items():
     bad, _ = problems(docs, service_ip=ip)

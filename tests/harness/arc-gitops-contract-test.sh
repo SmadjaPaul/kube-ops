@@ -60,10 +60,10 @@ scratch_contract() {
     exit 1
   }
 }
-# Every scale set uses scratch volumes (PLT-417). Lot 1 moved the ones that do not run
+# Every scale set uses scratch volumes (PLT-417), except website: bounded tmpfs
+# (PLT-876, asserted with the website checks below). Lot 1 moved the ones that do not run
 # this repository's CI; lot 2 the rest, once a real run had passed on lot 1.
 scratch_scale_sets=(
-  github-actions-arc-website/runner-application.yaml
   github-actions-arc-ha-config/runner-application.yaml
   github-actions-arc-agent-harness/runner-application.yaml
   github-actions-arc-agent-harness/runner-application-agents.yaml
@@ -184,15 +184,18 @@ assert_yq_website "$website_values | .template.spec | (has(\"serviceAccountName\
 assert_yq_website "$website_values | .template.spec.containers | length" '1'
 assert_yq_website "$website_values | .template.spec.containers[0] | (has(\"env\") or has(\"envFrom\"))" 'false'
 assert_yq_website "$website_values | [.template.spec.volumes[].name] | join(\",\")" 'work,tmp'
+# PLT-876: the website scratch volumes are bounded tmpfs, not disk volumes.
+assert_yq_website "$website_values | [.template.spec.volumes[] | .emptyDir.medium + \":\" + .emptyDir.sizeLimit] | join(\",\")" 'Memory:3Gi,Memory:1Gi'
+assert_yq_website "$website_values | [.template.spec.containers[0].volumeMounts[] | .name + \"=\" + .mountPath] | join(\",\")" 'work=/home/runner/_work,tmp=/tmp'
 assert_yq_website "$website_values | .template.spec.containers[0].image | test(\"^ghcr.io/smadjapaul/arc-ci-runner:[A-Za-z0-9._-]+@sha256:[0-9a-f]{64}$\")" 'true'
 assert_yq_website "$website_values | .template.spec.containers[0].securityContext.allowPrivilegeEscalation" 'false'
 assert_yq_website "$website_values | (.template.spec.containers[0].securityContext.capabilities.drop | join(\",\"))" 'ALL'
 assert_yq_website "$website_values | .template.spec.containers[0].securityContext.seccompProfile.type" 'RuntimeDefault'
 # CPU ceiling (D-2026-11-15-05): one runner at 250m is the most the node can host.
-assert_yq_website "$website_values | .template.spec.containers[0].resources | [.requests.cpu, .requests.memory, .limits.cpu, .limits.memory, .limits.\"ephemeral-storage\"] | join(\",\")" '250m,1Gi,2,4Gi,6Gi'
+assert_yq_website "$website_values | .template.spec.containers[0].resources | [.requests.cpu, .requests.memory, .limits.cpu, .limits.memory, .limits.\"ephemeral-storage\"] | join(\",\")" '250m,4Gi,2,8Gi,6Gi'
 assert_yq_website 'select(.kind == "Namespace") | .metadata.name + "," + .metadata.labels."pod-security.kubernetes.io/enforce"' 'arc-runners-website,restricted'
 assert_yq_website 'select(.kind == "ResourceQuota") | .metadata.namespace' 'arc-runners-website'
-assert_yq_website 'select(.kind == "ResourceQuota") | .spec.hard | [.pods, .["requests.cpu"], .["limits.cpu"], .["limits.memory"], .["limits.ephemeral-storage"]] | join(",")' '1,250m,2,4Gi,6Gi'
+assert_yq_website 'select(.kind == "ResourceQuota") | .spec.hard | [.pods, .["requests.cpu"], .["limits.cpu"], .["limits.memory"], .["limits.ephemeral-storage"]] | join(",")' '1,250m,2,8Gi,6Gi'
 assert_yq_website 'select(.kind == "ExternalSecret") | .metadata.namespace + "," + .spec.target.name' 'arc-runners-website,arc-github-app'
 website_policy='select(.kind == "CiliumNetworkPolicy" and .metadata.name == "arc-runners-website-egress")'
 assert_yq_website "$website_policy | .metadata.namespace" 'arc-runners-website'

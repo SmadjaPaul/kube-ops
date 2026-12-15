@@ -49,8 +49,14 @@ entries:
       scope_name: roles
       description: Roles
       expression: |
+        # all_groups() replaces the deprecated direct-groups API. No declared group has a
+        # parent (asserted by authentik-populations-contract-test.sh), so no population
+        # inherits authentik-admins.
+        group_names = [group.name for group in request.user.all_groups()]
+        is_authentik_admin = "authentik-admins" in group_names
+
         return {
-          "roles": ["superuser", "staff"] if ak_is_group_member(request.user, name="authentik Admins") else []
+          "roles": ["superuser", "staff"] if is_authentik_admin else []
         }
 
   - model: authentik_providers_oauth2.scopemapping
@@ -60,7 +66,7 @@ entries:
       scope_name: roles
       description: LiteLLM role mapping from Authentik groups
       expression: |
-        group_names = [group.name for group in request.user.ak_groups.all()]
+        group_names = [group.name for group in request.user.all_groups()]
 
         # Map Authentik groups to LiteLLM roles
         # Apply mapping - return first matching role (priority: admin > user)
@@ -79,7 +85,7 @@ entries:
       scope_name: roles
       description: Open WebUI role mapping from Authentik groups
       expression: |
-        group_names = [group.name for group in request.user.ak_groups.all()]
+        group_names = [group.name for group in request.user.all_groups()]
 
         if "authentik-admins" in group_names:
             # Return both roles: Open WebUI's OAUTH_ALLOWED_ROLES=user is currently permissive for admins, but future-proofs against stricter exact-match checks.
@@ -119,5 +125,5 @@ entries:
       description: User groups
       expression: |
         return {
-          "groups": [group.name for group in request.user.ak_groups.all()],
+          "groups": [group.name for group in request.user.all_groups()],
         }

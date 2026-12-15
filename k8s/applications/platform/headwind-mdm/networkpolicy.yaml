@@ -1,0 +1,33 @@
+# PRD-196 : default deny ingress et egress. Sortie : DNS, PostgreSQL, et h-mdm.com pour que le
+# serveur calcule une fois l'empreinte de l'APK agent inscrite dans le QR. Pas de telemetrie.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: { name: headwind-mdm-app, namespace: headwind-mdm }
+spec:
+  endpointSelector:
+    matchLabels: { app.kubernetes.io/name: headwind-mdm }
+  ingress:
+    - fromEntities: [host, remote-node, ingress]
+      toPorts:
+        - ports:
+            - { protocol: TCP, port: "8080" }
+  egress:
+    - toEndpoints:
+        - matchLabels: { k8s:io.kubernetes.pod.namespace: kube-system, k8s:k8s-app: kube-dns }
+      toPorts:
+        - ports:
+            - { protocol: UDP, port: "53" }
+            - { protocol: TCP, port: "53" }
+          rules:
+            dns:
+              - matchPattern: "*"
+    - toEndpoints:
+        - matchLabels: { k8s:io.kubernetes.pod.namespace: databases, cnpg.io/cluster: pg-shared-homelab }
+      toPorts:
+        - ports:
+            - { protocol: TCP, port: "5432" }
+    - toFQDNs:
+        - matchName: h-mdm.com
+      toPorts:
+        - ports:
+            - { protocol: TCP, port: "443" }

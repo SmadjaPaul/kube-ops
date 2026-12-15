@@ -98,6 +98,8 @@ de la factory) n'ont pas encore de source durable, donc ne suspendent pas aujour
 `pi-merge.sh` n'est suspensive que le temps du passage (`breaker_suspended`). Signaler une suspension sur
 Linear reste à faire.
 
+Écart accepté par Paul le 15/12/2026 (homelab-infra D-2026-12-15-01) : `security_violation` et `quality_regression` ne suspendent pas tant qu’ils n’ont pas de source durable.
+
 ## Gestes de Paul
 
 - Merger les PR de politique et de câblage (chemins réservés).
