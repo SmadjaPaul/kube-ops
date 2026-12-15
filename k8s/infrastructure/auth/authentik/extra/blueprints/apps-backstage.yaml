@@ -39,6 +39,11 @@ entries:
       meta_launch_url: https://rhdh-poc.smadja.dev/
       provider: !KeyOf backstage_provider
       policy_engine_mode: any
+  # Professional users can access the developer portal; administrative
+  # operations remain separately controlled inside Backstage and Kubernetes.
+  - model: authentik_policies.policybinding
+    identifiers: {target: !KeyOf backstage_application, group: !Find [authentik_core.group, [name, "professional"]]}
+    attrs: {order: 10}
   # Access: authentik-admins only.
   - model: authentik_policies.policybinding
     identifiers: {target: !KeyOf backstage_application, group: !Find [authentik_core.group, [name, "authentik-admins"]]}
