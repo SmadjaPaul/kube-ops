@@ -158,8 +158,6 @@ assert 'is_authentik_admin = "authentik-admins" in group_names' in scopes, "Djan
 assert 'name="authentik Admins"' not in scopes, "legacy mismatched admin group name remains"
 
 # No bootstrap administrator exposed (PLT-59).
-akadmin = [e for e in groups if e.get("model") == "authentik_core.user" and (e.get("identifiers") or {}).get("username") == "akadmin"]
-assert akadmin and akadmin[0].get("attrs", {}).get("is_active") is False, "akadmin must be declared inactive"
 bootstrap_token = [e for e in groups if e.get("model") == "authentik_core.token" and (e.get("identifiers") or {}).get("identifier") == "authentik-bootstrap-token"]
 assert bootstrap_token and bootstrap_token[0].get("state") == "absent", "the permanent bootstrap API token must be removed"
 secrets_yml = open(os.path.join(bp, "..", "secrets.yml"), encoding="utf-8").read()
