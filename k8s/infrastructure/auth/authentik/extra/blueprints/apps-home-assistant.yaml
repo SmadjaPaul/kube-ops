@@ -67,6 +67,15 @@ entries:
       group: !Find [authentik_core.group, [name, "Home Assistant Users"]]
     attrs:
       order: 1
+  # Humans in family are explicitly members of local-only; keep the
+  # technical Home Assistant Users group for the household service identity.
+  - id: homeassistant_local_only_binding
+    model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf homeassistant_application
+      group: !Find [authentik_core.group, [name, "local-only"]]
+    attrs:
+      order: 10
 
   - id: homeassistant_application_operator_admin_binding
     model: authentik_policies.policybinding
