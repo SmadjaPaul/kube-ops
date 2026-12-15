@@ -221,6 +221,16 @@ entries:
       path: users/internal
       is_active: true
       groups: [!KeyOf family]
+  - model: authentik_core.user
+    state: created
+    identifiers: {username: mamie}
+    attrs:
+      username: mamie
+      name: Mamie
+      type: internal
+      path: users/internal
+      is_active: true
+      groups: [!KeyOf family]
 
   # ---------------------------------------------------------------------------
   # Legacy bootstrap administrator (PLT-59: no bootstrap admin exposed).
