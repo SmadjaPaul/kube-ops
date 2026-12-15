@@ -74,6 +74,24 @@ family_local_binding = any(e.get("model") == "authentik_flows.flowstagebinding"
                            for e in family_flow)
 assert family_local_stage and family_local_binding, "family invitation must add local-only"
 
+professional_flow = entries("flows-invitation-operator.yaml")
+professional_flow_declared = any(e.get("id") == "professional-invitation-flow"
+                                 and e.get("model") == "authentik_flows.flow"
+                                 and (e.get("identifiers") or {}).get("slug") == "professional-invitation-enrollment"
+                                 for e in professional_flow)
+professional_group_stage = any(e.get("id") == "professional-invitation-group-professional"
+                               and e.get("model") == "authentik_stages_user_write.userwritestage"
+                               and group_ref((e.get("attrs") or {}).get("create_users_group")) == "professional"
+                               for e in professional_flow)
+professional_bindings = [e for e in professional_flow
+                         if e.get("model") == "authentik_flows.flowstagebinding"
+                         and (e.get("identifiers") or {}).get("target") == ["!KeyOf", "professional-invitation-flow"]]
+assert professional_flow_declared and professional_group_stage and professional_bindings, "professional invitation flow is incomplete"
+assert all(group_ref((e.get("attrs") or {}).get("create_users_group")) != "authentik-admins"
+           for e in professional_flow if e.get("model") == "authentik_stages_user_write.userwritestage"), "professional invitation must never grant admin"
+assert all(group_ref((e.get("attrs") or {}).get("create_users_group")) != "local-only"
+           for e in professional_flow if e.get("model") == "authentik_stages_user_write.userwritestage"), "professional invitation must never grant local-only"
+
 expected = {
     "apps-home-assistant.yaml": ("home-assistant", "local-only"),
     "apps-polyfin.yaml": ("polyfin", "local-only"),
@@ -95,7 +113,9 @@ assert "local-only" not in cloudflare, "local-only must not be admitted by the e
 
 scopes = open(os.path.join(bp, "oauth-scopes.yaml"), encoding="utf-8").read()
 assert "ak_groups" not in scopes, "deprecated request.user.ak_groups API remains"
-assert scopes.count("request.user.all_groups()") >= 3, "group and role claims must include inherited groups"
+assert scopes.count("request.user.all_groups()") >= 4, "group and role claims must include inherited groups"
+assert 'is_authentik_admin = "authentik-admins" in group_names' in scopes, "Django admin role must use the canonical admin group"
+assert 'name="authentik Admins"' not in scopes, "legacy mismatched admin group name remains"
 
 def assert_oidc(filename, provider_id, required_uri):
     es = entries(filename)
