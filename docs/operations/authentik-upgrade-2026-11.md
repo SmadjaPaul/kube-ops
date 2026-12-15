@@ -1,0 +1,186 @@
+# Authentik 2026.8.7 vers 2026.11.0 : audit, plan et runbook (PLT-884)
+
+Niveau de preuve de ce document : **STATIC** (lecture du dépôt `main` et de la documentation officielle, 2026-12-15). Aucun état runtime n'est prouvé ici. Une ligne marquée `NOT_TESTED` ou `BLOCKED` n'est pas un succès.
+
+## Conclusion
+
+- La montée est **directe** : 2026.8.7 (dernière 2026.8.x, 2026-11-25) vers 2026.11.0 (2026-12-03). Les versions 2026.9 et 2026.10 n'existent pas ; le cycle est 2026.5, 2026.8, 2026.11.
+- Le dépôt déclare le chart `2026.8.7` (`k8s/infrastructure/auth/authentik/kustomization.yaml`). La version réellement déployée reste **NOT_TESTED** (accès cluster bloqué le 2026-12-15 : `mise` non approuvé dans kube-ops).
+- Aucun downgrade n'est supporté après migration du schéma. Seul retour arrière : restaurer la base PostgreSQL d'avant migration.
+- Rien dans l'audit statique ne bloque la montée. **Trois prérequis RUNTIME restent ouverts** : (1) valeurs réelles Base URL et tenants, (2) backup CNPG récent vérifié, (3) reprise applicative OP-011 jamais prouvée.
+- Recommandation : ne pas autoriser la montée avant la clôture des prérequis de la section « Prérequis » et la validation par Paul.
+
+## Sources officielles
+
+| Sujet | URL |
+|---|---|
+| Notes 2026.11 (breaking changes, API) | https://docs.goauthentik.io/releases/2026.11/ |
+| Notes 2026.8 | https://docs.goauthentik.io/releases/2026.8/ |
+| Procédure de montée | https://docs.goauthentik.io/install-config/upgrade/ |
+| Sauvegarde et restauration | https://docs.goauthentik.io/sys-mgmt/ops/backup-restore/ |
+| Kubernetes | https://docs.goauthentik.io/install-config/install/kubernetes/ |
+| Configuration (Base URL, PostgreSQL) | https://docs.goauthentik.io/install-config/configuration/ |
+| Blueprints | https://docs.goauthentik.io/customize/blueprints/ |
+| OAuth2 / token exchange | https://docs.goauthentik.io/add-secure-apps/providers/oauth2/token_exchange/ |
+| Mise à jour des outposts | https://docs.goauthentik.io/add-secure-apps/outposts/upgrading/ |
+| Diff du chart Helm | https://github.com/goauthentik/helm/compare/authentik-2026.8.7...authentik-2026.11.0 |
+
+Limite : la page 2026.8 a été lue sur 100 000 de ses 242 040 caractères, et les citations sont à reconfirmer sur la page avant décision. Les pages de notes n'ont pas de date ; les dates viennent des tags GitHub.
+
+## Checklist de compatibilité
+
+| # | Point (source) | Constat chez nous | Statut |
+|---|---|---|---|
+| 1 | Base URL obligatoire ; authentik ne démarre pas si vide | `authentik.web.base_url: "https://auth.smadja.dev"` (`values.yaml`), garde `scripts/check-v1-active-contract.sh`. Valeur injectée dans le pod et paramètre système : non lus | STATIC PASS, RUNTIME NOT_TESTED |
+| 2 | Multi-tenancy supprimée ; la montée s'arrête s'il reste des schémas tenants | `AUTHENTIK_TENANTS__*` absent des manifests. Schémas de la base : non lus | STATIC PASS, RUNTIME NOT_TESTED |
+| 3 | Property mappings : dict ou `None` | 11 mappings OAuth2 et 1 politique d'expression ; aucun ne retourne autre chose qu'un dict ; un seul `return {}` (`apps-mcp-gateway.yaml`) | STATIC PASS |
+| 4 | Entra ID : clés snake_case | Aucune source Entra, aucun `raw_groups` en Git | STATIC PASS (sans objet) |
+| 5 | Rôle Read-only ouvre l'interface Admin | Aucun rôle Read-only ni membre déclaré en Git ; seul rôle déclaré : `agent-e2e-user-manager` (`qa-agent-e2e.yaml`). Rôles et membres créés à la main : non lus | STATIC PASS, RUNTIME NOT_TESTED |
+| 6 | RAC : endpoints remplacés par devices | Aucun provider RAC ni référence à `/rac/endpoints/` en Git | STATIC PASS (sans objet) |
+| 7 | `/core/applications/` ne filtre plus par policies ; paramètre `attributes` retiré des listes users et groups (filtre perdu en silence) | Seul usage API trouvé : `/api/v3/core/users/` (`tests/e2e/specs/authentik.spec.ts`, `agent-e2e-accounts.md`) et `flows/executor`. À relire : le paramètre `attributes` | STATIC à confirmer au rendu |
+| 8 | `user.set_password()` lève une erreur | Aucun usage dans les expressions déclarées (à regrouper avec le point 3) | STATIC PASS |
+| 9 | PostgreSQL 14 à 18, UTF8 | CNPG `ghcr.io/cloudnative-pg/postgresql:17.7`, 1 instance (`database.yaml`). Encodage : non lu | STATIC PASS, encodage NOT_TESTED |
+| 10 | `AUTHENTIK_POSTGRESQL__CONN_OPTIONS` déprécié | Non utilisé dans les manifests lus | STATIC PASS |
+| 11 | Index d'événements reconstruits, écritures bloquées (12 s pour 1 M de lignes, 66 s pour 10 M) | Volumétrie de la table d'événements : non lue | NOT_TESTED |
+| 12 | Outposts : version identique au serveur | Un seul outpost, l'intégré (`apps-hubble.yaml`). `container_image_base` suit `%(version)s` (`values.yaml`) : aucun tag figé. Le provider proxy `opencode` n'est dans aucune liste d'outpost | STATIC PASS, RUNTIME NOT_TESTED |
+| 13 | Chart 2026.11.0 : images et chemins GeoIP par défaut seulement | Nos values ne surchargent pas `geoip` (à confirmer au rendu `helm template`) | STATIC à confirmer |
+| 14 | `trusted_proxy_cidrs` (hérité de 2026.8) | RFC1918 et loopback génériques (`values.yaml`) ; valeur réelle du pair Gateway non mesurée | NOT_TESTED |
+| 15 | SAML : audience stricte, logout signé | Providers SAML : Fleet (`apps-fleet.yaml`). Revue à faire au rendu | NOT_TESTED |
+
+Risques existants, indépendants de la montée (audit statique) :
+
+- **R1** : quatre mappings partagent `scope_name: email` (`oauth-scopes.yaml`, Grist, RomM, SilverBullet) et environ 30 providers les résolvent par `!Find` sur ce scope. Résultat potentiellement non déterministe. NOT_PROVEN.
+- **R2** : le flux d'invitation opérateur crée des superusers (`authentik-admins`). Voulu ; à ne jamais associer à une invitation de population.
+- **R3** : MFA non imposée (`not_configured_action: skip`, `authentication.yaml`). Voir « MFA ».
+- **R4** : Grafana et Pinepods lisent le claim `groups`, mais leurs providers n'attachent pas ce mapping. NOT_TESTED.
+- **R5** : `scripts/check-v1-active-contract.sh` épingle la version : à mettre à jour avec le bump.
+- **R8** : `website/docs/infrastructure/auth/authentik-setup.md` est périmé (cible 2026.8.3).
+
+## Prérequis avant toute autorisation
+
+Chaque ligne doit passer à `PASS` avec preuve et date avant que Paul autorise le merge de la PR de bump.
+
+| # | Prérequis | Statut au 2026-12-15 |
+|---|---|---|
+| P1 | Lecture cluster rétablie (`mise trust` dans kube-ops par Paul) | BLOCKED |
+| P2 | Version serveur, worker et outpost réellement déployées relevées | NOT_TESTED |
+| P3 | Paramètre système Base URL non vide ; absence de schéma tenant (`SELECT schema_name FROM information_schema.schemata;`, seul `public`) | NOT_TESTED |
+| P4 | `SHOW server_encoding;` = UTF8 ; `SELECT version();` entre 14 et 18 | NOT_TESTED |
+| P5 | Dernier backup CNPG `Completed`, WAL archivé, `firstRecoverabilityPoint` relevé (états `.status`) | NOT_TESTED |
+| P6 | Restauration de la base : OP-010 (2026-12-07, RTO 8 min 02 s, RPO 27 s, 230 tables). Preuve valide ; ne pas la rejouer sans changement d'invariants CNPG (registre Atlas) | PASS RUNTIME (historique) |
+| P7 | Reprise applicative OP-011 (connexion OIDC et champs chiffrés avec `AUTHENTIK_SECRET_KEY` sur la base restaurée) | NOT_TESTED, jamais obtenue |
+| P8 | Volumétrie des événements : `SELECT count(*) FROM authentik_events_event;` (nom de table à confirmer) | NOT_TESTED |
+| P9 | Membres du rôle Read-only inventoriés ; retirer les non voulus avant la montée | NOT_TESTED |
+| P10 | Rendu `helm template` 2026.11.0 comparé au rendu 2026.8.7 (aucun changement hors images et GeoIP) | NOT_TESTED |
+| P11 | Matrice de qualification de référence (section suivante) exécutée AVANT la montée sur 2026.8.7 | NOT_TESTED |
+
+## Impact attendu
+
+- Reconstruction des index d'événements : écritures de la table bloquées pendant la migration. Estimation de la documentation : 12 s pour 1 million de lignes, 66 s pour 10 millions. Notre volumétrie est inconnue (P8) ; l'estimation reste une déduction.
+- Pendant la migration, les connexions OIDC peuvent ralentir ou échouer brièvement. Les applications dépendantes gardent leurs sessions déjà ouvertes (NOT_TESTED).
+- PostgreSQL : une seule instance (aucune réplique de repli) ; ressources du cluster : requests 200m CPU et 512 Mi, limits 1000m CPU et 1 Gi (`database.yaml`). Une migration lourde peut saturer la mémoire : mesurer avant (P8).
+- Fenêtre : hors heures d'usage familial. Durée cible : 15 minutes de service dégradé au maximum.
+
+## Critères d'abandon
+
+Abandonner et restaurer si l'un de ces points se produit pendant la fenêtre :
+
+1. Le pod serveur ne passe pas `Ready` après 15 minutes.
+2. Les logs serveur contiennent `migration inconsistency`.
+3. Le paramètre Base URL est vide ou `/-/health/ready/` échoue.
+4. Une connexion de référence (compte synthétique) échoue après la migration.
+5. La base est saturée (disque ou mémoire) pendant la reconstruction des index.
+
+## Sauvegarde et restauration
+
+Source : documentation officielle (sauvegarde de PostgreSQL = partie la plus importante ; la page ne fournit aucun guide CNPG).
+
+Avant la montée :
+
+1. Vérifier l'état du dernier backup et de l'archivage (P5), en lecture seule.
+2. Demander à Paul un backup à la demande (objet `Backup` CNPG) juste avant la fenêtre. La création d'un `Backup` est un changement de cluster : elle passe par GitOps (`backup-r2-initial.yaml` sert de modèle) ou par un mandat explicite de Paul.
+3. Relever le `firstRecoverabilityPoint` et l'heure exacte du point de retour.
+
+Restauration (retour arrière) :
+
+1. Arrêter authentik (serveur et worker) : mise à l'échelle à 0 par GitOps.
+2. Restaurer le `Cluster` CNPG depuis le backup ou le PITR d'avant la migration, dans un nouveau cluster (modèle : `k8s/optional/authentik-restore-drill/`).
+3. Vérifier les tables et l'intégrité (modèle du drill OP-010 : `pg_dump`, `pg_amcheck`).
+4. Redémarrer authentik **en 2026.8.7** sur la base restaurée ; contrôler la connexion et un client OIDC.
+5. Écrire le résultat dans le registre `Atlas/docs/registre-operations.md` avant de déclarer l'action finie.
+
+Ne jamais démarrer une image 2026.8.7 sur une base déjà migrée vers 2026.11.0.
+
+Restauration isolée : une restauration destructive (écrasement du cluster actif) est interdite sans mandat explicite de Paul.
+
+## Procédure de migration (après autorisation de Paul)
+
+Effets : redémarrage d'authentik, migration du schéma, indisponibilité courte de l'authentification.
+
+1. Fenêtre annoncée ; P1 à P11 en `PASS`.
+2. Rendu de référence 2026.8.7 : `kustomize build --enable-helm k8s/infrastructure/auth/authentik > /tmp/authentik-8.7.yaml` (nécessite `helm`).
+3. Backup à la demande (section précédente).
+4. Merge de la PR de bump (`version: 2026.11.0` dans `kustomization.yaml`, pin de `check-v1-active-contract.sh`). Argo CD synchronise ; aucun `helm upgrade` ni `kubectl apply` manuel.
+5. Surveiller : pod serveur et worker `Ready`, version (Dashboards > Overview), absence de `migration inconsistency`, outpost intégré à la même version (Applications > Outposts).
+6. Si lent après la migration : `ANALYZE;` sur la base (peut tourner en service).
+7. Exécuter la matrice de qualification (section suivante) ; comparer au résultat de référence P11.
+8. Mettre à jour PLT-884, PLT-59 et le registre d'opérations.
+
+## Matrice de qualification
+
+Identités synthétiques uniquement. Aucun compte familial réel. Aucun jeton, cookie ni secret dans les logs. Chaque test garde : commande ou procédure, résultat, date, environnement, logs expurgés, statut.
+
+| Domaine | Vérification attendue | Niveau visé | Statut au 2026-12-15 |
+|---|---|---|---|
+| Login | Connexion et déconnexion d'un compte synthétique | RUNTIME | NOT_TESTED |
+| OIDC | Authorization Code, redirect URIs strictes (Cloudflare Access, Home Assistant, Polyfin) | STATIC puis RUNTIME | STATIC PASS (`authentik-populations-contract-test.sh`, PR #2717) ; RUNTIME NOT_TESTED |
+| Subject | `sub` identique après reconnexion (`hashed_user_id`) ; Paperless et Mealie gardent le subject e-mail | RUNTIME | NOT_TESTED |
+| Claims | Claims OpenID et `groups` conformes pour chaque provider actif | RUNTIME | NOT_TESTED |
+| Populations | Séparation `family` / `professional` / `friends` / `local-only` ; `local-only` refusé par Cloudflare Access | STATIC puis RUNTIME | STATIC PASS (#2717) ; RUNTIME NOT_TESTED |
+| Invitations | Invitation professionnelle accorde `professional` seul ; famille accorde `family` + `local-only` | STATIC puis RUNTIME | STATIC PASS (#2717) ; RUNTIME NOT_TESTED |
+| Applications | Accès conforme aux bindings, aucune application active sans binding | STATIC puis RUNTIME | STATIC PASS ; RUNTIME NOT_TESTED |
+| Administration | `authentik-admins` seul groupe superuser ; aucun héritage depuis une population ; aucun compte de service admin | STATIC puis RUNTIME | STATIC PASS ; RUNTIME NOT_TESTED |
+| MFA | État réel par population (`not_configured_action: skip`) | RUNTIME | NOT_TESTED |
+| Révocation | Désactivation d'un compte : délai de perte d'accès mesuré, sessions et tokens révoqués | RUNTIME | NOT_TESTED |
+| Outposts | Outpost intégré : version égale au serveur, `Health` vert | RUNTIME | NOT_TESTED |
+| Blueprints | Import, validation (`POST /managed/blueprints/validate/` après la montée), réapplication | RUNTIME | NOT_TESTED |
+| Migration | Version, `migration inconsistency` absent, santé PostgreSQL, ANALYZE | RUNTIME | NOT_TESTED |
+
+## MFA
+
+L'état connu est `not_configured_action: skip` : un compte sans appareil enrôlé se connecte sans MFA. Cette PR ne change rien.
+
+Proposition (non appliquée, à qualifier de bout en bout avant toute application) :
+
+1. Inventorier les appareils enrôlés par population (lecture seule).
+2. Imposer WebAuthn ou TOTP au groupe `authentik-admins` d'abord (comptes opérateurs), avec un compte de secours testé.
+3. Étendre à `professional` après enrôlement.
+4. Garder `family` et `local-only` sans MFA tant que le parcours d'enrôlement n'est pas qualifié avec les utilisateurs.
+5. Utiliser le dry-run de bindings de 2026.11 pour observer l'effet avant l'application (les policies d'expression s'exécutent vraiment : pas de policy à effet de bord).
+
+## Arrivée et départ
+
+- Création d'un compte : `docs/operations/authentik-human-accounts.md` (compte déclaré en Git, lien de définition du mot de passe, aucun mot de passe en Git).
+- Invitation : un opérateur crée une invitation **liée au flux voulu** (`professional-invitation-enrollment` pour un professionnel, flux famille pour la famille), à durée courte et usage unique. Les flux partagent `operator-invitation-stage` : une invitation sans flux désigné fonctionnerait sur n'importe lequel.
+- Départ : désactiver le compte, révoquer ses sessions et tokens, retirer les groupes, relever le délai de perte d'accès (critère de PLT-59). Ne jamais supprimer un groupe ou une appartenance sans preuve que plus aucun consommateur ne l'utilise.
+- Le parcours réel de Maureen (PLT-176) n'est pas qualifié ici : aucun compte réel n'est créé par cette préparation.
+
+## Nouveautés de 2026.11 : décision
+
+| Fonction | Intérêt chez nous | Décision |
+|---|---|---|
+| Validation de blueprint par API (`POST /managed/blueprints/validate/`) | Contrôler les blueprints avant apply, en CI ou à la main | Utiliser après la montée ; jeton API admin requis ; lire aussi `imported` |
+| `!KeyOf`, `!Context` à points | Portabilité des blueprints | Déjà en usage pour `!KeyOf` ; pas de refonte |
+| Réapplication automatique | Les `!File` modifiés déclenchent la réapplication (découverte horaire) | Surveiller après rotation de secret ; la détection de dérive n'est pas documentée : NON CONFIRMÉ |
+| Dry-run de bindings de policies | Observer une règle avant de l'appliquer | Utiliser pour le MFA conditionnel ; effets de bord des policies d'expression réels |
+| Entitlements d'application | Rôles `creator`, `operator`, `publisher` de la Content Factory | Ne pas créer : aucune application consommatrice n'existe encore |
+| Token exchange et OBO (RFC 8693, OBO depuis 2026.8) | Délégation d'identité aux agents (Hermes) | Évaluer au moment d'un cas réel : une identité distincte par agent, lecture seule par défaut, scopes minimaux, `act` pour la traçabilité, révocation par le compte d'agent. Authentik n'est pas la seule barrière : les applications et outils MCP appliquent aussi leurs droits |
+| `refresh_token_revoke_family_on_reuse` | Durcir la réutilisation de refresh tokens | À évaluer avec la qualification de révocation |
+
+## Actions nécessitant Paul
+
+1. `mise trust` dans kube-ops pour rétablir la lecture du cluster (P1).
+2. Un backup CNPG à la demande avant la fenêtre (P5) et la reprise applicative OP-011 (P7).
+3. Autoriser (ou non) le merge de la PR de bump après P1 à P11.
+4. Décider de l'enrôlement MFA par population.
+5. Relire #2717, puis la partie 2 de la scission de #2716.
