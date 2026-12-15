@@ -6,6 +6,8 @@
 version: 1
 metadata:
   name: Apps - OpenCode
+  labels:
+    smad.dev/reconcile: "2026-12-15"
 entries:
   - id: opencode_proxy_provider
     model: authentik_providers_proxy.proxyprovider

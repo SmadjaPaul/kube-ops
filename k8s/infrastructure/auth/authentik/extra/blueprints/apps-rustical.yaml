@@ -2,6 +2,8 @@
 version: 1
 metadata:
   name: Apps - RustiCal
+  labels:
+    smad.dev/reconcile: "2026-12-15"
 entries:
   - id: rustical_provider
     model: authentik_providers_oauth2.oauth2provider

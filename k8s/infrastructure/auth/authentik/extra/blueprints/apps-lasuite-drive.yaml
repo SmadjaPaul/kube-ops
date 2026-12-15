@@ -6,7 +6,7 @@ metadata:
   name: Apps - La Suite Drive
   # !Env n'entre pas dans le hash du blueprint : changer ce label quand la source du secret change.
   labels:
-    smad.dev/reconcile: "2026-12-02"
+    smad.dev/reconcile: "2026-12-15"
 entries:
   - id: lasuite_drive_provider
     model: authentik_providers_oauth2.oauth2provider
