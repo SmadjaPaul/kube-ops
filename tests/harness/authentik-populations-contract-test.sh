@@ -117,6 +117,10 @@ assert scopes.count("request.user.all_groups()") >= 4, "group and role claims mu
 assert 'is_authentik_admin = "authentik-admins" in group_names' in scopes, "Django admin role must use the canonical admin group"
 assert 'name="authentik Admins"' not in scopes, "legacy mismatched admin group name remains"
 
+authn = open(os.path.join(bp, "authentication.yaml"), encoding="utf-8").read()
+assert "not_configured_action: skip" in authn, "MFA behavior must remain explicit until conditional enforcement is qualified"
+assert "webauthn" in authn and "totp" in authn, "supported MFA device classes missing"
+
 def assert_oidc(filename, provider_id, required_uri):
     es = entries(filename)
     provider = next(e for e in es if e.get("id") == provider_id)
