@@ -64,6 +64,16 @@ local_group = declared["local-only"].get("attrs") or {}
 assert any(isinstance(u, list) and u[0] == "!Find" and u[1][1][1] == "maureen"
            for u in local_group.get("users", [])), "Maureen must retain local-only access"
 
+family_flow = entries("flows-invitation-operator.yaml")
+family_local_stage = any(e.get("id") == "family-invitation-group-local-only"
+                         and e.get("model") == "authentik_stages_user_write.userwritestage"
+                         for e in family_flow)
+family_local_binding = any(e.get("model") == "authentik_flows.flowstagebinding"
+                           and (e.get("identifiers") or {}).get("target") == ["!KeyOf", "family-invitation-flow"]
+                           and (e.get("identifiers") or {}).get("stage") == ["!KeyOf", "family-invitation-group-local-only"]
+                           for e in family_flow)
+assert family_local_stage and family_local_binding, "family invitation must add local-only"
+
 expected = {
     "apps-home-assistant.yaml": ("home-assistant", "local-only"),
     "apps-polyfin.yaml": ("polyfin", "local-only"),
