@@ -124,15 +124,22 @@ Avant la montée :
 2. Demander à Paul un backup à la demande (objet `Backup` CNPG) juste avant la fenêtre. La création d'un `Backup` est un changement de cluster : elle passe par GitOps (`backup-r2-initial.yaml` sert de modèle) ou par un mandat explicite de Paul.
 3. Relever le `firstRecoverabilityPoint` et l'heure exacte du point de retour.
 
-Restauration (retour arrière) :
+État après la montée (RUNTIME, lecture seule, 2026-12-15) : l'archivage WAL est actif (`ContinuousArchiving=True`, dernier backup réussi). Le dernier backup complet date du 2026-12-13 (avant la montée) ; le suivant est planifié le 2026-12-20 (`authentik-postgresql-weekly`). Aucun backup complet ne suit donc la migration 0010 (appliquée le 2026-12-15 vers 16:50Z). Le WAL couvre l'intervalle (rétention 14 jours). Risque accepté (Paul, 2026-12-15) : pas de backup à la demande ; le drill de restauration applicative OP-011 reste NOT_TESTED.
+
+Restauration (retour arrière). Une montée contient une migration de schéma (0010) qui ne se défait pas : le retour arrière est une restauration de base, jamais un simple retour de version.
 
 1. Arrêter authentik (serveur et worker) : mise à l'échelle à 0 par GitOps.
-2. Restaurer le `Cluster` CNPG depuis le backup ou le PITR d'avant la migration, dans un nouveau cluster (modèle : `k8s/optional/authentik-restore-drill/`).
+2. Restaurer le `Cluster` CNPG dans un nouveau cluster (modèle : `k8s/optional/authentik-restore-drill/`), par récupération ponctuelle (PITR) vers un instant **avant 2026-12-15T16:49Z**, à partir du backup complet du 2026-12-13 et du WAL archivé. Un backup complet seul ne restaure que son propre instant.
 3. Vérifier les tables et l'intégrité (modèle du drill OP-010 : `pg_dump`, `pg_amcheck`).
 4. Redémarrer authentik **en 2026.8.7** sur la base restaurée ; contrôler la connexion et un client OIDC.
 5. Écrire le résultat dans le registre `Atlas/docs/registre-operations.md` avant de déclarer l'action finie.
 
 Ne jamais démarrer une image 2026.8.7 sur une base déjà migrée vers 2026.11.0.
+
+Ce qui ne remplace pas la restauration :
+
+- `git revert` du bump ou retour en arrière d'Argo CD : `selfHeal` rétablit l'état de Git, et l'ancienne image refuserait la base migrée. À faire seulement après la restauration de la base.
+- Reprise d'un seul objet (utilisateur, groupe, événement) : ces données n'existent que dans la base (utilisateurs créés hors Git, appartenances, événements, secrets clients OIDC générés). Les blueprints ne les recréent pas.
 
 Restauration isolée : une restauration destructive (écrasement du cluster actif) est interdite sans mandat explicite de Paul.
 
