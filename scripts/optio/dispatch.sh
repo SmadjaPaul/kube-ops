@@ -24,8 +24,8 @@
 # PLT-603 : budget par tâche. Une tâche arrêtée par error_max_turns n'est jamais relancée
 # à neuf ; une PR laissée en brouillon n'est pas relue et son ticket est prévenu une fois.
 #
-# PLT-580 : une PR de kube-ops refusée par le seul check « pr-scope-check » (taille,
-# chemin réservé, ligne « Reste : ») ne reçoit ni correction, ni revue, ni reprise : aucun
+# PLT-580 : une PR de kube-ops refusée par le seul check « pr-scope-check » (plafond de taille,
+# ligne « Taille justifiée : », chemin réservé, ligne « Reste : ») ne reçoit ni correction, ni revue, ni reprise : aucun
 # agent ne peut la rendre mergeable. Son ticket est prévenu une fois. Chemin réservé :
 # le merge est réservé à Paul (D-2026-11-30-05).
 #

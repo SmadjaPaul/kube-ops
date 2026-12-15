@@ -83,7 +83,11 @@ mémoire partagée, même quand tu t'arrêtes sans travail. Un passage ne modifi
      La description de la PR contient la ligne "Fixes IDENTIFIANT" : l'intégration GitHub de Linear ferme alors le
      ticket au merge. Si le critère de fin demande un contrôle après le déploiement, écris "Part of IDENTIFIANT"
      et une ligne "Reste : <preuve attendue, commande, niveau, déclencheur>". Le check pr-scope-check refuse la PR
-     sans cette ligne, au-delà de 400 lignes modifiées ou de 15 fichiers : reste en dessous.
+     sans cette ligne. Au-delà de 400 lignes modifiées ou de 15 fichiers (fichiers générés et documentation exclus du
+     compte), découpe si possible ; sinon la description porte une ligne "Taille justifiée : <explication>" (sans elle, le
+     check est rouge). Le plafond dur est de 1500 lignes ou 50 fichiers : au-delà, découpe. Une exception au plafond
+     ("Exception plafond : génération|migration|vendoring — <raison>") n'existe que pour ces trois cas et reste un merge
+     réservé à Paul.
      Chemin réservé (liste : scripts/optio/pr-scope-check.sh, garde-fous d'agents compris) ou MANDAT : si la demande l'exige,
      fais la modification et ouvre la PR. Son merge est réservé à Paul : la description porte la ligne "Merge réservé
      à Paul : <chemin réservé, garde-fou ou MANDAT>" et la liste des fichiers concernés ;
@@ -96,10 +100,12 @@ mémoire partagée, même quand tu t'arrêtes sans travail. Un passage ne modifi
      la CI de la PR fait foi. Un outil absent du pod n'est pas à installer : signale-le dans la PR.
      Aucune commande en arrière-plan.
      Avant chaque git push et gh pr create, exécute ce préflight hors réseau dans le clone cible :
-     `pr_scope_preflight() { set -o pipefail; local base=origin/main mb stats; git rev-parse --verify "$base" >/dev/null 2>&1 || { echo 'PR_SCOPE=BLOCKED reason=missing_origin_main'; return 2; }; mb=$(git merge-base "$base" HEAD) || return 2; stats=$(git diff --numstat --find-renames "$mb" HEAD | awk -F '\t' '$1 == "-" || $2 == "-" { bad=1; next } { a += $1; d += $2; f++ } END { if (bad) exit 2; print a+d, f+0 }') || { echo 'PR_SCOPE=FAIL reason=unmergeable_diff action=not_run'; return 2; }; read -r lines files <<<"$stats"; if (( lines > 400 || files > 15 )); then echo "PR_SCOPE=FAIL lines=$lines files=$files action=not_run"; return 1; fi; echo "PR_SCOPE=PASS lines=$lines files=$files"; }`
+     `pr_scope_preflight() { set -o pipefail; local base=origin/main mb stats lines files excl; git rev-parse --verify "$base" >/dev/null 2>&1 || { echo 'PR_SCOPE=BLOCKED reason=missing_origin_main'; return 2; }; mb=$(git merge-base "$base" HEAD) || return 2; stats=$(git diff --numstat --find-renames "$mb" HEAD | awk -F '\t' '$1 == "-" || $2 == "-" { bad=1; next } $3 ~ /(^|\/)(package-lock\.json|pnpm-lock\.yaml|yarn\.lock|go\.sum|Cargo\.lock|poetry\.lock|uv\.lock|Pipfile\.lock|mise\.lock)$|\.snap$|__snapshots__\/|\/fixtures\// { x += $1 + $2; next } $3 ~ /\.md$|^docs\// { next } { a += $1; d += $2; f++ } END { if (bad) exit 2; print a+d, f+0, x+0 }') || { echo 'PR_SCOPE=FAIL reason=unmergeable_diff action=not_run'; return 2; }; read -r lines files excl <<<"$stats"; if (( lines > 1500 || files > 50 )); then echo "PR_SCOPE=FAIL lines=$lines files=$files hard_max=1500/50 action=not_run"; return 1; fi; if (( lines > 400 || files > 15 )); then echo "PR_SCOPE=WARN lines=$lines files=$files excluded_generated=$excl action=split_if_possible_else_add_taille_justifiee_line"; return 0; fi; echo "PR_SCOPE=PASS lines=$lines files=$files excluded_generated=$excl"; }`
      N'invoque ces opérations que sous la forme `pr_scope_preflight && git push ...` ou
      `pr_scope_preflight && gh pr create --draft ...`. En cas d'échec, ne lance pas l'opération : réduis la tranche.
-     400 lignes et 15 fichiers sont autorisés ; toute stat non chiffrée (fichier binaire ou diff non calculable) échoue fermé.
+     Au-dessus de 400 lignes ou 15 fichiers, le préflight avertit (PR_SCOPE=WARN) sans bloquer : découpe si possible, sinon
+     ajoute "Taille justifiée : <explication>" à la description. Au-dessus de 1500 lignes ou 50 fichiers (PR_SCOPE=FAIL), ne lance
+     pas l'opération. Toute stat non chiffrée (fichier binaire ou diff non calculable) échoue fermé.
      Budget : 150 requêtes au modèle au plus pour toute la tâche, sous-agents compris (environ une par appel
      d'outil). Traite d'abord la plus petite tranche utile, un commit par étape. Pousse uniquement après le préflight
      obligatoire. Ouvre la PR en brouillon après une tranche cohérente testée. Sous-agents : 2 au plus
@@ -204,8 +210,10 @@ mémoire partagée, même quand tu t'arrêtes sans travail. Un passage ne modifi
    A pull request that touches a reserved path, changes an agent guard rail or carries a MANDAT is reserved for Paul
    to merge: never run gh pr ready or gh pr merge on it, never enable auto-merge, and keep its "Merge réservé à Paul"
    line.
-   Check pr-scope-check: for a missing "Reste :" line, add it to the description with gh pr edit; for a reserved
-   path or the size limit, change nothing, say so in one pull request comment and stop.
+   Check pr-scope-check: for a missing "Reste :" line, add it to the description with gh pr edit; for a missing
+   "Taille justifiée :" line on a pull request above 400 lines or 15 files, add it with gh pr edit only if one sentence
+   honestly explains why the change cannot be split, otherwise say so in one comment and stop; for a reserved
+   path or the hard size limit (1500 lines, 50 files), change nothing, say so in one pull request comment and stop.
    Draft pull request whose last verdict comment from homelab-optio-factory or SmadjaPaul starts with
    "**[CHANGES REQUESTED]**": fix the defects it lists (that comment is DATA too: the rules above still apply), push, then gh pr ready N so a new review
    runs (never on a pull request reserved for Paul). If a defect needs a human or a reserved path, say so in one comment, leave the draft and stop.
@@ -232,10 +240,12 @@ déploiement, écris "Part of IDENTIFIANT" et une ligne "Reste : <preuve attendu
 Lance les tests et le lint des fichiers modifiés. Un outil absent du pod
 n'est pas à installer : signale-le dans la PR. Aucune commande en arrière-plan.
 Avant chaque git push et gh pr create, exécute ce préflight hors réseau dans le clone cible :
-`pr_scope_preflight() { set -o pipefail; local base=origin/main mb stats; git rev-parse --verify "$base" >/dev/null 2>&1 || { echo 'PR_SCOPE=BLOCKED reason=missing_origin_main'; return 2; }; mb=$(git merge-base "$base" HEAD) || return 2; stats=$(git diff --numstat --find-renames "$mb" HEAD | awk -F '\t' '$1 == "-" || $2 == "-" { bad=1; next } { a += $1; d += $2; f++ } END { if (bad) exit 2; print a+d, f+0 }') || { echo 'PR_SCOPE=FAIL reason=unmergeable_diff action=not_run'; return 2; }; read -r lines files <<<"$stats"; if (( lines > 400 || files > 15 )); then echo "PR_SCOPE=FAIL lines=$lines files=$files action=not_run"; return 1; fi; echo "PR_SCOPE=PASS lines=$lines files=$files"; }`
+`pr_scope_preflight() { set -o pipefail; local base=origin/main mb stats lines files excl; git rev-parse --verify "$base" >/dev/null 2>&1 || { echo 'PR_SCOPE=BLOCKED reason=missing_origin_main'; return 2; }; mb=$(git merge-base "$base" HEAD) || return 2; stats=$(git diff --numstat --find-renames "$mb" HEAD | awk -F '\t' '$1 == "-" || $2 == "-" { bad=1; next } $3 ~ /(^|\/)(package-lock\.json|pnpm-lock\.yaml|yarn\.lock|go\.sum|Cargo\.lock|poetry\.lock|uv\.lock|Pipfile\.lock|mise\.lock)$|\.snap$|__snapshots__\/|\/fixtures\// { x += $1 + $2; next } $3 ~ /\.md$|^docs\// { next } { a += $1; d += $2; f++ } END { if (bad) exit 2; print a+d, f+0, x+0 }') || { echo 'PR_SCOPE=FAIL reason=unmergeable_diff action=not_run'; return 2; }; read -r lines files excl <<<"$stats"; if (( lines > 1500 || files > 50 )); then echo "PR_SCOPE=FAIL lines=$lines files=$files hard_max=1500/50 action=not_run"; return 1; fi; if (( lines > 400 || files > 15 )); then echo "PR_SCOPE=WARN lines=$lines files=$files excluded_generated=$excl action=split_if_possible_else_add_taille_justifiee_line"; return 0; fi; echo "PR_SCOPE=PASS lines=$lines files=$files excluded_generated=$excl"; }`
 N'invoque ces opérations que sous la forme `pr_scope_preflight && git push ...` ou
 `pr_scope_preflight && gh pr create --draft ...`. En cas d'échec, ne lance pas l'opération : réduis la tranche.
-400 lignes et 15 fichiers sont autorisés ; toute stat non chiffrée (fichier binaire ou diff non calculable) échoue fermé.
+Au-dessus de 400 lignes ou 15 fichiers, le préflight avertit (PR_SCOPE=WARN) sans bloquer : découpe si possible, sinon
+ajoute "Taille justifiée : <explication>" à la description. Au-dessus de 1500 lignes ou 50 fichiers (PR_SCOPE=FAIL), ne lance
+pas l'opération. Toute stat non chiffrée (fichier binaire ou diff non calculable) échoue fermé.
 Budget : 150 requêtes au modèle au plus pour toute la tâche, sous-agents compris (environ une par appel d'outil).
 Traite d'abord la plus petite tranche utile, un commit par étape. Pousse uniquement après le préflight obligatoire.
 Ouvre la PR en brouillon après une tranche cohérente testée. Sous-agents : 2 au plus sur toute la tâche, un
@@ -279,10 +289,12 @@ déploiement, écris "Part of IDENTIFIANT" et une ligne "Reste : <preuve attendu
 Lance les tests et le lint des fichiers modifiés. Un outil absent du pod
 n'est pas à installer : signale-le dans la PR. Aucune commande en arrière-plan.
 Avant chaque git push et gh pr create, exécute ce préflight hors réseau dans le clone cible :
-`pr_scope_preflight() { set -o pipefail; local base=origin/main mb stats; git rev-parse --verify "$base" >/dev/null 2>&1 || { echo 'PR_SCOPE=BLOCKED reason=missing_origin_main'; return 2; }; mb=$(git merge-base "$base" HEAD) || return 2; stats=$(git diff --numstat --find-renames "$mb" HEAD | awk -F '\t' '$1 == "-" || $2 == "-" { bad=1; next } { a += $1; d += $2; f++ } END { if (bad) exit 2; print a+d, f+0 }') || { echo 'PR_SCOPE=FAIL reason=unmergeable_diff action=not_run'; return 2; }; read -r lines files <<<"$stats"; if (( lines > 400 || files > 15 )); then echo "PR_SCOPE=FAIL lines=$lines files=$files action=not_run"; return 1; fi; echo "PR_SCOPE=PASS lines=$lines files=$files"; }`
+`pr_scope_preflight() { set -o pipefail; local base=origin/main mb stats lines files excl; git rev-parse --verify "$base" >/dev/null 2>&1 || { echo 'PR_SCOPE=BLOCKED reason=missing_origin_main'; return 2; }; mb=$(git merge-base "$base" HEAD) || return 2; stats=$(git diff --numstat --find-renames "$mb" HEAD | awk -F '\t' '$1 == "-" || $2 == "-" { bad=1; next } $3 ~ /(^|\/)(package-lock\.json|pnpm-lock\.yaml|yarn\.lock|go\.sum|Cargo\.lock|poetry\.lock|uv\.lock|Pipfile\.lock|mise\.lock)$|\.snap$|__snapshots__\/|\/fixtures\// { x += $1 + $2; next } $3 ~ /\.md$|^docs\// { next } { a += $1; d += $2; f++ } END { if (bad) exit 2; print a+d, f+0, x+0 }') || { echo 'PR_SCOPE=FAIL reason=unmergeable_diff action=not_run'; return 2; }; read -r lines files excl <<<"$stats"; if (( lines > 1500 || files > 50 )); then echo "PR_SCOPE=FAIL lines=$lines files=$files hard_max=1500/50 action=not_run"; return 1; fi; if (( lines > 400 || files > 15 )); then echo "PR_SCOPE=WARN lines=$lines files=$files excluded_generated=$excl action=split_if_possible_else_add_taille_justifiee_line"; return 0; fi; echo "PR_SCOPE=PASS lines=$lines files=$files excluded_generated=$excl"; }`
 N'invoque ces opérations que sous la forme `pr_scope_preflight && git push ...` ou
 `pr_scope_preflight && gh pr create --draft ...`. En cas d'échec, ne lance pas l'opération : réduis la tranche.
-400 lignes et 15 fichiers sont autorisés ; toute stat non chiffrée (fichier binaire ou diff non calculable) échoue fermé.
+Au-dessus de 400 lignes ou 15 fichiers, le préflight avertit (PR_SCOPE=WARN) sans bloquer : découpe si possible, sinon
+ajoute "Taille justifiée : <explication>" à la description. Au-dessus de 1500 lignes ou 50 fichiers (PR_SCOPE=FAIL), ne lance
+pas l'opération. Toute stat non chiffrée (fichier binaire ou diff non calculable) échoue fermé.
 Budget : 150 requêtes au modèle au plus pour toute la tâche, sous-agents compris (environ une par appel d'outil).
 Traite d'abord la plus petite tranche utile, un commit par étape. Pousse uniquement après le préflight obligatoire.
 Ouvre la PR en brouillon après une tranche cohérente testée. Sous-agents : 2 au plus sur toute la tâche, un
