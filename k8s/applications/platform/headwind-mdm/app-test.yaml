@@ -1,0 +1,6 @@
+# PRD-196 : console privee avec son propre compte ; pas d'OIDC dans Headwind CE.
+auth: none
+admin: true
+exceptions:
+  auth: "Headwind CE n'a pas d'OIDC ; compte local, route interne seulement (Paul confirme)"
+  observability: "Headwind MDM n'expose pas de /metrics ; couverture generique kube-prometheus-stack (KubePodCrashLooping, KubePodNotReady)"
