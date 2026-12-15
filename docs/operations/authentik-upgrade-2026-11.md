@@ -43,7 +43,7 @@ Limite : la page 2026.8 a été lue sur 100 000 de ses 242 040 caractères, et l
 | 10 | `AUTHENTIK_POSTGRESQL__CONN_OPTIONS` déprécié | Non utilisé dans les manifests lus | STATIC PASS |
 | 11 | Index d'événements reconstruits, écritures bloquées (12 s pour 1 M de lignes, 66 s pour 10 M) | Volumétrie de la table d'événements : non lue | NOT_TESTED |
 | 12 | Outposts : version identique au serveur | Un seul outpost, l'intégré (`apps-hubble.yaml`). `container_image_base` suit `%(version)s` (`values.yaml`) : aucun tag figé. Le provider proxy `opencode` n'est dans aucune liste d'outpost | STATIC PASS, RUNTIME NOT_TESTED |
-| 13 | Chart 2026.11.0 : images et chemins GeoIP par défaut seulement | Nos values ne surchargent pas `geoip` (à confirmer au rendu `helm template`) | STATIC à confirmer |
+| 13 | Chart 2026.11.0 : images et chemins GeoIP par défaut seulement | Rendu comparé (P10) : seuls les images et labels changent. Nos values surchargent les chemins GeoLite2 (repli documenté avec avertissement) | STATIC PASS |
 | 14 | `trusted_proxy_cidrs` (hérité de 2026.8) | RFC1918 et loopback génériques (`values.yaml`) ; valeur réelle du pair Gateway non mesurée | NOT_TESTED |
 | 15 | SAML : audience stricte, logout signé | Providers SAML : Fleet (`apps-fleet.yaml`). Revue à faire au rendu | NOT_TESTED |
 
@@ -71,7 +71,7 @@ Chaque ligne doit passer à `PASS` avec preuve et date avant que Paul autorise l
 | P7 | Reprise applicative OP-011 (connexion OIDC et champs chiffrés avec `AUTHENTIK_SECRET_KEY` sur la base restaurée) | NOT_TESTED, jamais obtenue |
 | P8 | Volumétrie des événements : `SELECT count(*) FROM authentik_events_event;` (nom de table à confirmer) | NOT_TESTED |
 | P9 | Membres du rôle Read-only inventoriés ; retirer les non voulus avant la montée | NOT_TESTED |
-| P10 | Rendu `helm template` 2026.11.0 comparé au rendu 2026.8.7 (aucun changement hors images et GeoIP) | NOT_TESTED |
+| P10 | Rendu `helm template` 2026.11.0 comparé au rendu 2026.8.7 (aucun changement hors images et GeoIP) | PASS STATIC (2026-12-15) : mêmes 818 lignes ; seuls changent les tags d'image `server`, les labels de version et `checksum/secret`. Nos values gardent les chemins GeoLite2 : repli documenté, NOT_TESTED |
 | P11 | Matrice de qualification de référence (section suivante) exécutée AVANT la montée sur 2026.8.7 | NOT_TESTED |
 
 ## Impact attendu
