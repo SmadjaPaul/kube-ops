@@ -192,7 +192,7 @@ entries:
       type: internal
       path: users/internal
       is_active: true
-      groups: [!KeyOf family]
+      groups: [!KeyOf family, !KeyOf local-only]
   - model: authentik_core.user
     state: created
     identifiers: {username: manon.smadja}
@@ -203,7 +203,7 @@ entries:
       type: internal
       path: users/internal
       is_active: true
-      groups: [!KeyOf family]
+      groups: [!KeyOf family, !KeyOf local-only]
   - model: authentik_core.user
     state: created
     identifiers: {username: jocelyne}
@@ -213,4 +213,4 @@ entries:
       type: internal
       path: users/internal
       is_active: true
-      groups: [!KeyOf family]
+      groups: [!KeyOf family, !KeyOf local-only]
