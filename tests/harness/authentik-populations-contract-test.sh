@@ -55,6 +55,10 @@ for population in ("family", "professional", "friends", "local-only"):
     assert population in declared, f"missing population group {population}"
     assert not (declared[population].get("attrs") or {}).get("is_superuser", False), f"{population} must not be superuser"
 
+for e in groups:
+    if e.get("model") == "authentik_core.group":
+        assert "parent" not in (e.get("attrs") or {}), f"{e['id']}: a declared group must not inherit from a parent group"
+
 family_users = [e for e in groups if e.get("model") == "authentik_core.user" and e.get("state") != "absent"]
 for user in family_users:
     refs = {group_ref(g) for g in (user.get("attrs") or {}).get("groups", [])}

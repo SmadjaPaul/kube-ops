@@ -49,6 +49,9 @@ entries:
       scope_name: roles
       description: Roles
       expression: |
+        # all_groups() replaces the deprecated ak_groups. No declared group has a
+        # parent (asserted by authentik-populations-contract-test.sh), so no population
+        # inherits authentik-admins.
         group_names = [group.name for group in request.user.all_groups()]
         is_authentik_admin = "authentik-admins" in group_names
 
