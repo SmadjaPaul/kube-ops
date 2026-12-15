@@ -126,6 +126,21 @@ for slug_file in ("apps-opencode.yaml", "apps-backstage.yaml"):
     slug = slug_file[len("apps-"):-len(".yaml")]
     assert "authentik-admins" in bindings(slug_file).get(slug, set()), f"{slug}: operator admin binding must be kept"
 
+# Population exclusions, checked on every application blueprint.
+local_only_apps = set()
+professional_apps = set()
+for fname in sorted(os.listdir(bp)):
+    if not (fname.startswith("apps-") and fname.endswith(".yaml")):
+        continue
+    for slug, groups_bound in bindings(fname).items():
+        if "local-only" in groups_bound:
+            local_only_apps.add(slug)
+        if "professional" in groups_bound:
+            professional_apps.add(slug)
+            assert slug == "cloudflare" or "friends" not in groups_bound, f"{slug}: friends must not be bound to a professional application"
+assert local_only_apps == {"home-assistant", "polyfin"}, f"local-only must only gate home services, got {sorted(local_only_apps)}"
+assert "polyfin" not in professional_apps and "home-assistant" not in professional_apps, "home services must not admit professional"
+
 cloudflare = bindings("apps-cloudflare.yaml").get("cloudflare", set())
 assert "professional" in cloudflare, "Cloudflare Access must admit professional users"
 assert "local-only" not in cloudflare, "local-only must not be admitted by the external Cloudflare Access IdP"
