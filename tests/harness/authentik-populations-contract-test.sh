@@ -140,6 +140,10 @@ for fname in sorted(os.listdir(bp)):
             assert slug == "cloudflare" or "friends" not in groups_bound, f"{slug}: friends must not be bound to a professional application"
 assert local_only_apps == {"home-assistant", "polyfin"}, f"local-only must only gate home services, got {sorted(local_only_apps)}"
 assert "polyfin" not in professional_apps and "home-assistant" not in professional_apps, "home services must not admit professional"
+documented_professional = {"backstage", "cloudflare", "grist", "lasuite-docs", "lasuite-drive", "opencode", "rustical", "vikunja"}
+assert professional_apps == documented_professional, (
+    f"professional bindings must match docs/operations/authentik-access-model.md exactly: "
+    f"missing={sorted(documented_professional - professional_apps)} extra={sorted(professional_apps - documented_professional)}")
 
 cloudflare = bindings("apps-cloudflare.yaml").get("cloudflare", set())
 assert "professional" in cloudflare, "Cloudflare Access must admit professional users"
