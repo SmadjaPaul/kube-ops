@@ -1,0 +1,27 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: homelab-infra-ci-tf-plugin-cache
+  namespace: arc-runners
+  annotations:
+    argocd.argoproj.io/sync-wave: "5"
+  labels:
+    app.kubernetes.io/part-of: github-actions-arc
+# PLT-881: OpenTofu provider cache shared by the homelab-infra static-ci jobs.
+# Each job used to restore a ~1.5 GB cache into its own per-pod /tmp volume
+# (longhorn-bulk-scratch): about 130 GB of HDD writes per day. This volume is
+# written once per new provider version and only read afterwards.
+# Single node, so ReadWriteOnce is mounted by every runner pod at once.
+# OpenTofu locks the cache directory against concurrent init (>= 1.10) and
+# checks every cached package against .terraform.lock.hcl before use; a job
+# that finds no lock entry downloads from the registry as before.
+# It is a cache: no backup (no Velero schedule covers arc-runners), rebuilt on
+# demand if lost. Pull-request jobs can write to it (they run PR code): the
+# apply and plan jobs (arc-iac.sh) never use it as a plugin cache.
+# Growth: one entry per provider version. Resize or recreate when it fills.
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: longhorn-fast
+  resources:
+    requests:
+      storage: 10Gi
