@@ -93,7 +93,7 @@ class ReleveTest(unittest.TestCase):
         self.assertIn("status=REMINDER_SET", proc.stdout)
 
 
-def fake_ma(status=200):
+def fake_ma(status=200, user=None):
     """-> (url, calls, httpd) : faux Music Assistant local qui journalise les commandes."""
     calls = []
 
@@ -105,7 +105,7 @@ def fake_ma(status=200):
             calls.append(json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0)))).get("command"))
             self.send_response(status)
             self.end_headers()
-            self.wfile.write(b"[]")
+            self.wfile.write(json.dumps(user).encode())
 
     httpd = HTTPServer(("127.0.0.1", 0), Handler)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
@@ -129,10 +129,12 @@ class AdminTokenTest(unittest.TestCase):
         return subprocess.run(["bash", CHECK, url], capture_output=True, text=True, timeout=30, env=env)
 
     def test_verdicts(self):
-        """200 : jeton accepte, 401 : jeton refuse ; la seule commande est une lecture."""
-        for status, verdict, code in ((200, "OK", 0), (401, "REFUSE", 1)):
-            with self.subTest(statut=status):
-                url, calls, httpd = fake_ma(status)
+        """OK pour le seul admin svc-ma-reconcile (role service refuse) ; la seule commande est une lecture."""
+        admin = {"role": "admin", "username": "svc-ma-reconcile"}
+        for status, user, verdict, code in ((200, admin, "OK", 0), (401, None, "REFUSE", 1), (200, None, "REFUSE", 1),
+                (200, {**admin, "role": "service"}, "REFUSE", 1), (200, {**admin, "username": "autre"}, "REFUSE", 1)):
+            with self.subTest(statut=status, user=user):
+                url, calls, httpd = fake_ma(status, user)
                 try:
                     proc = self.run_check(url)
                 finally:
@@ -140,7 +142,7 @@ class AdminTokenTest(unittest.TestCase):
                     httpd.server_close()
                 self.assertEqual(proc.returncode, code, proc.stdout + proc.stderr)
                 self.assertIn(f"MA_ADMIN_TOKEN={verdict}", proc.stdout)
-                self.assertEqual(calls, ["config/providers"])
+                self.assertEqual(calls, ["auth/me"])
                 self.assertNotIn(TOKEN, proc.stdout + proc.stderr)
 
     def test_jeton_absent_ou_ma_injoignable(self):
