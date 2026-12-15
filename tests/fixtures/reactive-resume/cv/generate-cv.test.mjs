@@ -147,6 +147,29 @@ test("un lien non sécurisé, dupliqué ou mal ordonné bloque l'export", async 
   assert.ok(order.problems.some((entry) => entry.includes("ordre de lecture")));
 });
 
+test("CV, proposition et export restent privés (0600, 0700)", () => {
+  process.umask(0o022);
+  const directory = store();
+  const mode = (file) => fs.statSync(file).mode & 0o777;
+  const cv = buildTailoredCv(INPUT, "J01");
+  const first = saveDraft(directory, cv);
+  const draft = JSON.parse(fs.readFileSync(first.draft, "utf8"));
+  draft.facts[0] = "Texte corrigé à la main";
+  fs.writeFileSync(first.draft, JSON.stringify(draft));
+  const { candidate } = saveDraft(directory, cv);
+  const exported = exportDraft(directory, cv);
+  const report = path.join(directory, "exports", "J01.report.json");
+  for (const file of [first.draft, candidate, exported.exportPath, report]) {
+    assert.equal(mode(file), 0o600, file);
+    assert.equal(mode(path.dirname(file)), 0o700, file);
+  }
+  // Un export déjà présent avec des droits larges est resserré.
+  fs.chmodSync(exported.exportPath, 0o644);
+  exportDraft(directory, cv);
+  assert.equal(mode(exported.exportPath), 0o600);
+  assert.equal(mode(path.join(directory, "drafts")), 0o700);
+});
+
 test("un identifiant d'offre hors format n'écrit rien", () => {
   const root = store();
   const cv = buildTailoredCv(INPUT, "J01");

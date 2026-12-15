@@ -1,0 +1,66 @@
+# yaml-language-server: $schema=https://goauthentik.io/blueprints/schema.json
+# yamllint disable-file
+# prettier-ignore-start
+# eslint-disable
+---
+version: 1
+metadata:
+  name: Apps - Hubble
+entries:
+  # PLT-877: Hubble UI has no login of its own and shows every network flow of
+  # the cluster. Proxy provider on the embedded outpost (no extra pod).
+  - id: hubble_proxy_provider
+    model: authentik_providers_proxy.proxyprovider
+    identifiers:
+      name: k8s.smadja.dev/platform-hubble
+    attrs:
+      authorization_flow:
+        !Find [
+          authentik_flows.flow,
+          [slug, "default-provider-authorization-implicit-consent"],
+        ]
+      invalidation_flow:
+        !Find [
+          authentik_flows.flow,
+          [slug, "default-provider-invalidation-flow"],
+        ]
+      mode: proxy
+      external_host: https://hubble.smadja.dev
+      internal_host: http://hubble-ui.kube-system.svc.cluster.local
+      access_token_validity: hours=8
+      refresh_token_validity: days=30
+
+  - id: hubble_application
+    model: authentik_core.application
+    identifiers:
+      slug: hubble
+    attrs:
+      name: Hubble
+      group: Platform
+      meta_description: Flux reseau du cluster
+      meta_launch_url: https://hubble.smadja.dev
+      provider: !KeyOf hubble_proxy_provider
+      policy_engine_mode: any
+
+  - id: hubble_application_admin_binding
+    model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf hubble_application
+      group: !Find [authentik_core.group, [name, "authentik-admins"]]
+    attrs:
+      order: 1
+
+  # The embedded outpost serves Hubble only. Add a provider to this list, never
+  # in a second entry: the list replaces the previous one.
+  - model: authentik_outposts.outpost
+    state: present
+    identifiers:
+      name: authentik Embedded Outpost
+    attrs:
+      managed: goauthentik.io/outposts/embedded
+      type: proxy
+      providers:
+        - !KeyOf hubble_proxy_provider
+      config:
+        log_level: info
+        authentik_host: https://auth.smadja.dev

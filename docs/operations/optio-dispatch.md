@@ -465,7 +465,8 @@ deux relances.
   script ne compte pas les requêtes. Les consignes de revue, correction, reprise et vérification ne changent pas.
 * **Pas de relance à neuf** : une tâche de ticket en échec `error_max_turns` n'est pas reprise ; le ticket reçoit un
   commentaire, une fois. Une reprise de PR (`[REPRISE …]`) arrêtée de même n'est pas recréée sur la même tête. Les
-  corrections (3 au plus) et les vérifications (3 au plus) gardent leur règle.
+  corrections (3 au plus) et les vérifications (3 au plus) gardent leur règle. La reprise bornée d’un ticket (PLT-533) suit la même
+  règle : aucune tentative neuve après `error_max_turns`.
 * **Revue** (PLT-603) : la consigne REVUE vise 30 requêtes, lit la PR par `gh pr view/diff/checks`, sans clone,
   test ni skill de tâche ; ce qu'elle ne peut pas juger est un défaut. C'est une consigne, pas un plafond.
 * **Brouillon** : une PR en brouillon n'est jamais relue. Quand plus aucun travail du ticket n'est actif, le ticket

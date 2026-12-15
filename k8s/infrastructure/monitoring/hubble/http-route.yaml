@@ -15,5 +15,8 @@ spec:
             type: PathPrefix
             value: /
       backendRefs:
-        - name: hubble-ui
+        # PLT-877: Authentik (embedded outpost) authenticates, then proxies
+        # to hubble-ui. Never point this route at hubble-ui again.
+        - name: authentik-server
+          namespace: auth
           port: 80

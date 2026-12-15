@@ -27,9 +27,11 @@ function checkDestination(channel, destination) {
 export function snapshotCv(sourcePath, targetDir) {
   const bytes = fs.readFileSync(sourcePath);
   const hash = createHash("sha256").update(bytes).digest("hex");
-  fs.mkdirSync(targetDir, { recursive: true });
+  fs.mkdirSync(targetDir, { recursive: true, mode: 0o700 });
   const target = path.join(targetDir, `${hash}.cv`);
   fs.copyFileSync(sourcePath, target);
+  // The copy takes the mode of the source: restrict it to the owner.
+  fs.chmodSync(target, 0o600);
   return { digest: `sha256:${hash}`, path: target };
 }
 
@@ -177,6 +179,10 @@ export const loadState = (file) =>
     : createState();
 
 export function saveState(file, state) {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, `${JSON.stringify(state, null, 2)}\n`);
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+  fs.writeFileSync(file, `${JSON.stringify(state, null, 2)}\n`, {
+    mode: 0o600,
+  });
+  // The write keeps the mode of an existing file: restrict it too.
+  fs.chmodSync(file, 0o600);
 }

@@ -1,52 +1,79 @@
-# Modèle d'accès Authentik (PLT-176)
+# Modèle d'accès Authentik
 
-Proposition consolidée par usage réel. Source des liaisons : `k8s/infrastructure/auth/authentik/extra/blueprints/`. Contrôles : `tests/harness/authentik-friends-contract-test.sh`, `tests/harness/authentik-human-users-contract-test.sh`.
+Source de vérité : `k8s/infrastructure/auth/authentik/extra/blueprints/`.
+Les populations donnent l'accès au catalogue ; les groupes techniques ne sont conservés que lorsqu'ils portent une vraie autorisation interne, un rôle applicatif ou une frontière de données.
 
-L'accès passe toujours par un groupe, jamais par une liaison par utilisateur. Ajouter une personne à une classe = l'ajouter au groupe, sans changer les liaisons.
+## Populations humaines
 
-## Classes
-
-| Classe | Groupe | Règle |
+| Population | Groupe Authentik | Portée |
 |---|---|---|
-| Admin | `authentik-admins` (superuser, existant) | Tout l'accès administratif : Authentik, applications d'admin. Paul y est rattaché par le groupe. Un futur admin = un ajout au groupe. Le groupe `admin` (ArgoCD, Factory) est un doublon à fusionner après vérification de ses membres. |
-| Famille | `family` (existant) | Applications qui peuvent coûter de l'argent à Paul (IA, stockage, comptes créés au premier login), plus tout ce qu'ont les amis. Rien d'admin. Immich reste dans `Immich Users`. |
-| Amis | `friends` (nouveau, vide) | Seulement les applications à coût marginal nul (coût identique pour 5 ou 150 utilisateurs) : Polyfin, RomM, BookOrbit, SearXNG, Stirling-PDF, plus l'étape Authentik de Cloudflare Access (application `cloudflare`). Un ami n'obtient jamais `family` par défaut ; aucune invitation n'ajoute `family` à un ami. |
-| Comptes de service | pas de groupe d'accès | Voir plus bas. |
+| Famille | `family` | Tout le catalogue end-user, sans privilège administratif. Les utilisateurs déclarés dans Git sont aussi membres de `local-only` pour les services domestiques. |
+| Professionnels | `professional` | Outils de productivité et de création : OpenCode, Backstage, Grist, La Suite Docs/Drive, Vikunja et RustiCal. Le futur Content Factory sera ajouté à cette population. |
+| Amis | `friends` | Seulement les applications approuvées à coût marginal nul : Polyfin, BookOrbit, RomM, SearXNG et Stirling-PDF. Pas d'accès implicite à `family` ou `professional`. |
+| Services domestiques | `local-only` | Applications non privilégiées destinées au LAN : Home Assistant et Polyfin (usage musique local). Cette population n'est pas admise par l'application Cloudflare Access. |
 
-## Applications par coût marginal
+Les populations sont indépendantes : une personne peut appartenir à plusieurs groupes. Ne pas créer de hiérarchie entre populations pour éviter les héritages implicites. Les membres de `family` déclarés dans `groups.yaml` sont explicitement ajoutés à `local-only`. Maureen reste également explicitement autorisée sur les services domestiques.
 
-| Application (slug) | Groupes aujourd'hui (hors `authentik-admins`) | Coût par utilisateur | Classe proposée |
-|---|---|---|---|
-| polyfin | family | nul (streaming ; comptes natifs, OIDC bloqué en amont) | friends + family |
-| romm | family, media | nul | friends + family |
-| bookorbit | family | faible (livres demandés stockés) | friends + family |
-| searxng, stirling-pdf | family, friends | nul en argent (CPU fixe) | famille et amis (G2, décision de Paul, 2026-11-15) |
-| ntfy | family | nul en argent (CPU fixe) | family |
-| librechat | family | IA par requête | family |
-| karakeep | Karakeep Users | IA (étiquetage) + archives | family (groupe dédié conservé) |
-| opencode, factory | OpenCode Users ; admin | IA par requête | admin |
-| immich | Immich Users | stockage photo, élevé | groupe dédié `Immich Users` |
-| paperless, pinepods, matrix-mas | family ; Pinepods Users ; family | stockage | family |
-| mealie, vikunja, rustical, sparkyfitness, sure | family | faible stockage ; Sure crée le compte au premier login | family (Sure : finances, à confirmer) |
-| home-assistant | Home Assistant Users | nul, mais pilote la maison | groupe dédié, foyer seulement |
-| invoice-ninja | lechaplais, authentik-admins | données de l'activité de Maureen ; application retirée le 08/12/2026 (PLT-737), objets gardés | groupe dédié `lechaplais` (membre : maureen ; PLT-176) |
-| argocd, kubectl, grafana, aiostreams, talos-* | admin, dev ; Kubectl/Grafana/Talos Users | admin | admin |
-| cloudflare | authentik-admins, admin, authentik Admins, family, friends | nul (fournisseur d'identité de Cloudflare Access pour les services derrière les tunnels) | toutes les classes humaines ; un compte sans groupe lié est refusé (décision de Paul, 2026-11-15) |
-| jellyfin, bazarr, lidarr, prowlarr, radarr, sonarr, sabnzbd, jellyseerr, audiobookshelf, openwebui, litellm | divers | service retiré ou non déployé | à supprimer d'Authentik |
+**Important — frontière réseau :** `local-only` est une autorisation Authentik, pas un contrôle réseau. L'exclusion de `local-only` de l'application Authentik utilisée par Cloudflare Access empêche l'accès via ce parcours externe ; les routes LAN, Gateway, DNS et les politiques Cloudflare doivent rester cohérentes. Ne pas exposer un service local-only par une route publique qui contournerait Cloudflare Access.
 
-## Comptes de service
+## Applications
 
-- Type Authentik `service_account` (pas de mot de passe humain, pas de MFA interactif), chemin `goauthentik.io/service-accounts`, déclaré par blueprint.
-- Droits par rôle RBAC minimal attaché au compte, jamais un groupe superuser. Modèle : `agent-e2e` (`qa-agent-e2e.yaml`).
-- Jeton `intent: api` lu par `!Env` depuis Doppler via ExternalSecret ; jamais dans Git. Rotation : nouvelle valeur dans Doppler, puis resynchronisation.
-- Création : Paul seulement (PR revue + merge). Un agent ne crée pas de compte de service.
-- Applications OIDC : un client confidentiel par application, secret dans Doppler (`APP_<APP>_OIDC_CLIENT_SECRET`), pas de compte utilisateur.
-- Maison (PRD-87) : `agent-maison` (sans jeton Authentik ni rôle) et groupe `maison-musique`, lié à Polyfin ; blueprint `identity-maison.yaml`. Création par PR : décision D-2026-11-23-05 (proposée, homelab-infra#766).
-- Aujourd'hui : `agent-e2e` (tests d'agents) ; `e2e-user` / `e2e-user-secondary` sont des comptes `internal` de test avec mot de passe (Doppler), à classer.
+| Application | Populations | Notes |
+|---|---|---|
+| Immich | `family` + `Immich Users` (transition) | `family` devient le groupe canonique ; conserver temporairement le groupe historique pour les comptes runtime. |
+| Home Assistant | `local-only` + `Home Assistant Users` | Le groupe technique est conservé pour le compte agent et les identités de test. |
+| Polyfin | `family`, `friends`, `local-only`, `maison-musique` | L'accès externe reste filtré par Cloudflare Access ; `maison-musique` reste une autorisation applicative distincte. |
+| RomM, BookOrbit | `family`, `friends` | Coût marginal nul. |
+| Mealie, Paperless, SparkyFitness, Sure | `family` | Services end-user. Les ACL internes des applications restent applicables. |
+| Vikunja, RustiCal | `family`, `professional` | Outils partagés entre usages personnels et professionnels. |
+| Grist | `family`, `professional` | Partage personnel et usages professionnels. |
+| La Suite Docs/Drive | `family`, `professional` | L'accès reste ouvert aux deux populations pendant la phase de transition. |
+| OpenCode | `professional` + `OpenCode Users` (transition) | Ajout additif : aucun accès retiré. `OpenCode Users` est retiré par un ticket séparé après un nouvel inventaire. |
+| Backstage | `professional`, `authentik-admins` | Les opérations d'administration restent séparées dans Backstage/Kubernetes. |
+| Argo CD, Kubernetes API, Grafana | Groupes d'administration/techniques dédiés | Ne pas les ouvrir aux populations humaines générales. |
+| Cloudflare Access (application Authentik) | `authentik-admins`, `admin`, bootstrap admins, `family`, `friends`, `professional` | `any` : un seul binding suffit. `local-only` est volontairement exclu. |
+| Hermes Personal/Engineering et MCP | Groupes owner dédiés | Frontières de propriété des données, à conserver ; pas d'héritage depuis les populations. |
+| Invoice Ninja | `lechaplais` | Données professionnelles de Maureen ; pas une application familiale. |
 
-## Break-glass (hors SSO)
+Les groupes `Immich Users`, `Home Assistant Users`, `maison-musique`, `Grafana Admins`, `Grafana Users`, `Litellm Admins/Users`, `Open WebUI Users`, `Kubectl Users` et les groupes owner Hermes ne sont pas supprimés par cette simplification : ils servent encore à la compatibilité runtime, aux rôles applicatifs ou à l'isolation des données. Ils seront retirés uniquement après inventaire des memberships et des claims réellement consommés.
 
-- Authentik : `akadmin`, mot de passe d'amorçage dans Doppler (`APP_AUTHENTIK_BOOTSTRAP_PASSWORD`).
-- Kubernetes : kubeconfig opérateur via Doppler (`scripts/kubectl-ro.sh`, `kubectl-rw.sh`), indépendant d'Authentik. ArgoCD local admin désactivé : passer par Kubernetes.
-- Polyfin : compte local `polyfin-breakglass`. Grafana : admin local (secret).
-- Cloudflare : connexion au compte Cloudflare, hors Authentik.
+## OIDC
+
+- Un provider/client distinct par application ; client confidentiel et Authorization Code pour les clients serveur.
+- Secrets injectés par `!Env` depuis ExternalSecrets/Doppler ; aucune valeur de secret dans Git.
+- Redirect URIs exactes avec `matching_mode: strict`.
+- Subject par défaut stable via identifiant Authentik (UID / `hashed_user_id`). Les providers existants utilisant `user_email` doivent être migrés séparément après preuve de liaison des comptes : ne pas changer leur `sub` sans test de non-duplication.
+- Les claims `groups` et les mappings de rôles doivent utiliser `request.user.all_groups()` afin d'inclure les groupes hérités ; `request.user.ak_groups` est déprécié depuis Authentik 2026.2.
+- Les scopes ne sont transmis que si le provider les référence et si le client les demande. Ne pas confondre le scope OIDC `groups` avec une autorisation réseau ou un rôle natif Authentik.
+
+## MFA et authentification forte
+
+- Le flow natif active déjà l'UI conditionnelle WebAuthn/passkey et accepte WebAuthn, TOTP et codes statiques.
+- État actuel : not_configured_action: skip. Un compte sans authenticator enregistré peut donc encore se connecter sans MFA. C'est un choix de compatibilité temporaire, pas une exigence de sécurité satisfaite.
+- Ne pas remplacer globalement skip par configure sans plan de migration : cela imposerait l'enrôlement à tous les utilisateurs, y compris les comptes familiaux et les comptes de test.
+- Étape suivante recommandée : qualifier une règle MFA conditionnelle pour authentik-admins et professional, avec enrôlement WebAuthn guidé, TOTP comme secours, tests de parcours initial et de reconnexion, puis preuve de récupération. Ne pas considérer le MFA comme obligatoire tant que cette politique n'est pas appliquée et prouvée.
+- Ne pas utiliser les codes statiques comme facteur principal permanent ; les conserver comme récupération contrôlée.
+
+## Comptes de service et frontières de privilèges
+
+- Type Authentik `service_account`, chemin `goauthentik.io/service-accounts`, sans mot de passe humain ni MFA interactif.
+- Droits RBAC minimaux, jamais de groupe superuser. Modèle : `agent-e2e`.
+- Jetons `intent: api` depuis Doppler via ExternalSecret ; jamais dans Git.
+- `agent-maison` agit via Home Assistant et n'a pas de jeton Authentik ni de rôle RBAC ; il conserve ses groupes techniques nécessaires.
+- Les groupes propriétaires Hermes/MCP ne sont pas des populations et ne doivent pas être fusionnés avec `family`, `professional` ou `local-only`.
+
+## Règles de sécurité
+
+- `authentik-admins` est le seul groupe superuser explicite. Aucun groupe de population ne peut en être enfant ou parent.
+- Une application sans binding peut être accessible à tous : chaque nouvelle application doit avoir au moins un binding explicite.
+- Pour une application avec `policy_engine_mode: any`, l'appartenance à un seul groupe lié suffit.
+- Le flow d'invitation famille ajoute `family` et `local-only`. Le flow `professional-invitation-enrollment` ajoute uniquement `professional` ; il ne donne ni `local-only`, ni `friends`, ni privilège administrateur. Les invitations sont des objets runtime à usage unique et à durée limitée, créés par un opérateur autorisé. Ne jamais ajouter automatiquement `friends` et `family` ensemble.
+- Les flows d'invitation opérateur qui ajoutent `authentik-admins` restent strictement réservés à Paul.
+
+## Inventaire avant remplacement (RUNTIME, lecture seule, 2026-12-15)
+
+`OpenCode Users` et `Immich Users` ont 0 membre : le remplacement du binding OpenCode par `professional` ne retire l'accès à aucun compte existant. `Immich Users` est conservé tant qu'il reste vide de sens : retrait à décider dans un ticket séparé, avec un nouvel inventaire des membres au moment du retrait (critère : 0 membre actif hors `family`). Les comptes administrateurs gardent l'accès par le binding `authentik-admins`.
+
+## Hors périmètre de cette PR
+
+Aucun changement runtime, aucune rotation de secret, aucun déploiement ni modification de route réseau. L'application des blueprints et la preuve des parcours OIDC doivent suivre après revue et merge, avec tests positifs et négatifs.
