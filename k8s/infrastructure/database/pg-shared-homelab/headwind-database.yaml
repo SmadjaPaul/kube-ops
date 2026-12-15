@@ -1,0 +1,90 @@
+# PRD-196 : base `headwind` du cluster partage pg-shared-homelab (D-2026-11-13-02), pour le serveur
+# Headwind MDM. Modele : app-database.example.tmpl (forme de freelance-database.yaml). Proprietaire =
+# role `headwind` (mot de passe genere dans le cluster, pg-headwind-mdm.yaml).
+# databaseReclaimPolicy: retain : le retrait du CR conserve la base (retour arriere de la PR).
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata: {name: headwind, namespace: databases}
+spec:
+  name: headwind
+  owner: headwind
+  databaseReclaimPolicy: retain
+  cluster: {name: pg-shared-homelab}
+---
+# Isolation : REVOKE CONNECT FROM PUBLIC, attente bornee de la base et du role (Argo CD n'a pas de
+# health check CNPG, le Job peut demarrer avant que le mot de passe du role ne soit applique).
+# Le Job echoue -> l'Application Argo n'est pas Healthy.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: pg-shared-homelab-headwind-isolation
+  namespace: databases
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: 900
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: pg-shared-homelab-headwind-isolation}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      hostNetwork: false
+      hostPID: false
+      hostIPC: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 26
+        runAsGroup: 26
+        fsGroup: 26
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: isolate
+          image: ghcr.io/cloudnative-pg/postgresql:18.4-standard-trixie@sha256:ebf3919504d7523a63e8e2fee9b051211de714644b36469275558c624afd50ec
+          command: [sh, -ec]
+          args:
+            - |
+              i=0
+              until psql -v ON_ERROR_STOP=1 -tA -c "SELECT 1" >/dev/null 2>&1; do
+                i=$((i+1)); [ "$i" -ge 60 ] && { echo "database headwind or role headwind not ready after 10 min" >&2; exit 1; }
+                sleep 10
+              done
+              psql -v ON_ERROR_STOP=1 -c "REVOKE CONNECT ON DATABASE headwind FROM PUBLIC"
+              ok=$(psql -v ON_ERROR_STOP=1 -tA -c "SELECT d.datacl IS NOT NULL AND NOT EXISTS (SELECT 1 FROM aclexplode(d.datacl) a WHERE a.grantee = 0 AND a.privilege_type = 'CONNECT') FROM pg_database d WHERE d.datname = 'headwind'")
+              test "$ok" = "t" || { echo "PUBLIC still has CONNECT on headwind" >&2; exit 1; }
+          env:
+            - {name: PGHOST, value: pg-shared-homelab-rw.databases.svc.cluster.local}
+            - {name: PGDATABASE, value: headwind}
+            - {name: PGSSLMODE, value: require}
+            - {name: PGCONNECT_TIMEOUT, value: "10"}
+            - name: PGUSER
+              valueFrom: {secretKeyRef: {name: pg-headwind-mdm, key: username}}
+            - name: PGPASSWORD
+              valueFrom: {secretKeyRef: {name: pg-headwind-mdm, key: password}}
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {cpu: "1", memory: 128Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+---
+# Entree du cluster : le seul namespace consommateur `headwind-mdm` (filtre par namespace source, pas
+# par base) et le Job d'isolation ci-dessus, qui doit joindre l'instance pour poser le REVOKE.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: pg-shared-homelab-headwind, namespace: databases}
+spec:
+  endpointSelector: {matchLabels: {cnpg.io/cluster: pg-shared-homelab}}
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: headwind-mdm
+        - matchLabels:
+            app.kubernetes.io/name: pg-shared-homelab-headwind-isolation
+      toPorts:
+        - ports:
+            - {protocol: TCP, port: "5432"}
