@@ -49,8 +49,11 @@ entries:
       scope_name: roles
       description: Roles
       expression: |
+        group_names = [group.name for group in request.user.all_groups()]
+        is_authentik_admin = "authentik-admins" in group_names
+
         return {
-          "roles": ["superuser", "staff"] if ak_is_group_member(request.user, name="authentik Admins") else []
+          "roles": ["superuser", "staff"] if is_authentik_admin else []
         }
 
   - model: authentik_providers_oauth2.scopemapping
