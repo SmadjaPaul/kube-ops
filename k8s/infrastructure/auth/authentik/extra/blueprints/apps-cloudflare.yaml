@@ -65,7 +65,8 @@ entries:
   #   - authentik Admins: Authentik's bootstrap superuser group (akadmin);
   #   - family: Maureen, family accounts, e2e-user and the agent-e2e synthetic
   #     users (created in test-users + family);
-  #   - friends: friends accounts; professional: professional users.\n  #   - local-only is intentionally excluded: it is not an external-access class.
+  #   - friends: friends accounts; professional: professional users.
+  #   - local-only is intentionally excluded: it is not an external-access class.
   # The agent-e2e service account (test-users only, API token, no interactive
   # login) is deliberately not bound.
   - model: authentik_policies.policybinding
