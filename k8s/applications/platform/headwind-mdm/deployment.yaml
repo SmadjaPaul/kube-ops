@@ -48,12 +48,13 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: headwind-mdm
-          # Digest a fixer apres la publication de l'image (PR image), avant le merge.
-          image: ghcr.io/smadjapaul/headwind-mdm:5.41.4
+          image: ghcr.io/smadjapaul/headwind-mdm:5.41.4@sha256:2d3bfbe5c9df79fadcb02c274679ca5d2c1094021c14c0b441180a516e13c434
           env:
             - { name: BASE_URL, value: "https://mdm.smadja.dev" }
             - { name: AGENT_VERSION, value: "6.42" }
             - { name: CATALINA_OPTS, value: "-XX:MaxRAMPercentage=60" }
+            # Chiffre sans verifier le certificat (CA CNPG absente du namespace) ; explicite, sans dependre du defaut de l'image.
+            - { name: PGSSLMODE, value: require }
             - name: HEADWIND_ADMIN_PASSWORD
               valueFrom: { secretKeyRef: { name: headwind-mdm-admin, key: HEADWIND_ADMIN_PASSWORD } }
           envFrom:
@@ -69,9 +70,11 @@ spec:
             failureThreshold: 60
           readinessProbe:
             httpGet: { path: /rest/public/name, port: http }
+            timeoutSeconds: 30
           livenessProbe:
             httpGet: { path: /rest/public/name, port: http }
             periodSeconds: 30
+            timeoutSeconds: 30
           resources:
             requests: { cpu: 50m, memory: 512Mi }
             limits: { cpu: "1", memory: 1Gi }
