@@ -26,10 +26,18 @@ Ne jamais écrire, afficher ni committer une valeur de secret (clé, jeton, en-t
 
 - Alias `review/default` (MiniMax-M4, PLT-768) : sert à **qualifier** M4 comme relecteur contre M3. Même
   abonnement (`$MINIMAX_API_KEY`, aucun PAYG), format `completions` seul, aucun repli, admis par la clé
-  `review-gate` seule. La porte demande toujours `text/strong` ; les deux alias partagent le budget de cette clé
-  (10 M jetons / 24 h, Block). La mesure se lance par agent-harness `factory/scripts/measure-review.sh`.
-  Mettre M4 en production demande une autre PR (le harnais n'admet pas encore cet alias). Retour arrière :
-  retirer l'alias, sa ligne `allowedModels`, ses lignes du catalogue et du tableau de coûts.
+  `review-gate` seule. Les deux alias partagent le budget de cette clé (10 M jetons / 24 h, Block). La mesure
+  se lance par agent-harness `factory/scripts/measure-review.sh`.
+- **PLT-903 : la porte de revue demande `review/default`** (`FACTORY_REVIEW_MODEL`, dans
+  `k8s/optional/factory-review/gate-cronjob.yaml`) : le relecteur est MiniMax-M4, le modèle qui écrit le code
+  reste MiniMax-M3 (`text/strong`), la revue est donc adverse. Le code n'admet que les deux alias de la clé
+  `review-gate` (`text/strong`, `review/default`) ; `text/strong` reste le défaut (un alias hors liste est
+  refusé) : aucun verrou réduit. Le harnais doit admettre cet alias (enveloppe de rôle et contrôle de verdict,
+  agent-harness) : sans lui la porte ne tire aucun verdict. Le code de la porte est épinglé (`GATE_COMMIT`) :
+  la ligne n'agit qu'après le déplacement de l'épingle, qui attend la PR du harnais. Retour arrière :
+  **retirer la ligne** `FACTORY_REVIEW_MODEL` du CronJob de la porte (le code retombe sur `text/strong`) ; pour
+  revenir à l'état d'avant PLT-768, retirer en plus l'alias, sa ligne `allowedModels`, ses lignes du catalogue
+  et du tableau de coûts.
 
 **Comportement non documenté par Optio amont : à revérifier à chaque mise à jour d'Optio.**
 

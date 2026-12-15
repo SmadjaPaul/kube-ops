@@ -76,6 +76,11 @@ spec:
                 - {name: HOME, value: /tmp}
                 - {name: FACTORY_REVIEW_PUBLISH, value: enabled}
                 - {name: FACTORY_REVIEW_REPO, value: SmadjaPaul/kube-ops}
+                # PLT-903 : le relecteur de la porte est MiniMax-M4 (review/default), pas le modèle qui
+                # écrit le code (text/strong) : la revue reste adverse. Le code épinglé (GATE_COMMIT)
+                # ne lit cette variable qu'après son déplacement ; jusque-là le défaut text/strong
+                # s'applique. Retour arrière : retirer cette ligne (le défaut du code reste text/strong).
+                - {name: FACTORY_REVIEW_MODEL, value: review/default}
                 # Révision du relecteur : début du digest de l'image, puis .N si la consigne ou le contexte changent
                 # (GATE_COMMIT) sans nouvelle image. Un changement relit une fois chaque refus ouvert.
                 - {name: FACTORY_REVIEW_REVISION, value: "dc856cc82c08.2"}
