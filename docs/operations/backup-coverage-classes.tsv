@@ -5,6 +5,7 @@
 # backup needed; RETIRED = abandoned or retained-only application; DRILL =
 # restore proof or drill residue; PLANNED = declared but not deployed.
 agentgateway	agentgateway-state	USEFUL	SQLite gateway state, rebuildable from Git with effort
+arc-runners	homelab-infra-ci-tf-plugin-cache	REBUILDABLE	OpenTofu provider cache for CI, refilled by the next job (PLT-881)
 auth	authentik-postgresql-restored-1	IRREPLACEABLE	Authentik identity database
 auth	authentik-postgresql-restored-1-wal	IRREPLACEABLE	Authentik identity database WAL
 gpt-researcher	gpt-researcher-logs	REBUILDABLE	Logs
