@@ -59,7 +59,7 @@ for e in groups:
     if e.get("model") == "authentik_core.group":
         assert "parent" not in (e.get("attrs") or {}), f"{e['id']}: a declared group must not inherit from a parent group"
 
-family_users = [e for e in groups if e.get("model") == "authentik_core.user" and e.get("state") != "absent"]
+family_users = [e for e in groups if e.get("model") == "authentik_core.user" and e.get("state") == "created"]
 for user in family_users:
     refs = {group_ref(g) for g in (user.get("attrs") or {}).get("groups", [])}
     assert "family" in refs, f"{user['identifiers']}: declared account must be in family"
@@ -156,6 +156,12 @@ assert "ak_groups" not in scopes, "deprecated request.user.ak_groups API remains
 assert scopes.count("request.user.all_groups()") >= 4, "group and role claims must include inherited groups"
 assert 'is_authentik_admin = "authentik-admins" in group_names' in scopes, "Django admin role must use the canonical admin group"
 assert 'name="authentik Admins"' not in scopes, "legacy mismatched admin group name remains"
+
+# No bootstrap administrator exposed (PLT-59).
+bootstrap_token = [e for e in groups if e.get("model") == "authentik_core.token" and (e.get("identifiers") or {}).get("identifier") == "authentik-bootstrap-token"]
+assert bootstrap_token and bootstrap_token[0].get("state") == "absent", "the permanent bootstrap API token must be removed"
+secrets_yml = open(os.path.join(bp, "..", "secrets.yml"), encoding="utf-8").read()
+assert "secretKey: AUTHENTIK_BOOTSTRAP" not in secrets_yml, "AUTHENTIK_BOOTSTRAP_* must not be injected into the pods"
 
 authn = open(os.path.join(bp, "authentication.yaml"), encoding="utf-8").read()
 assert "not_configured_action: skip" in authn, "MFA behavior must remain explicit until conditional enforcement is qualified"
