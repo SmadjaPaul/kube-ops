@@ -186,6 +186,14 @@ entries:
       user_creation_mode: never_create
       create_users_group: !Find [authentik_core.group, [name, "family"]]
 
+  - id: family-invitation-group-local-only
+    model: authentik_stages_user_write.userwritestage
+    identifiers:
+      name: family-invitation-group-local-only
+    attrs:
+      user_creation_mode: never_create
+      create_users_group: !Find [authentik_core.group, [name, "local-only"]]
+
   - model: authentik_flows.flowstagebinding
     identifiers:
       target: !KeyOf family-invitation-flow
@@ -218,6 +226,12 @@ entries:
       target: !KeyOf family-invitation-flow
       stage: !KeyOf family-invitation-group-family
       order: 30
+
+  - model: authentik_flows.flowstagebinding
+    identifiers:
+      target: !KeyOf family-invitation-flow
+      stage: !KeyOf family-invitation-group-local-only
+      order: 40
 
   - model: authentik_flows.flowstagebinding
     identifiers:
