@@ -274,8 +274,8 @@ has "[$gate | .containers[].env[] | select(.name == \"FACTORY_REVIEW_REVISION\")
 has "[$gate | .initContainers[].command[2] | scan(\"https://[^ ]+\")] == [\"https://github.com/SmadjaPaul/kube-ops.git\"]" gate-source
 has "[$gate | .containers[].command] == [[\"node\", \"/work/kube-ops/scripts/optio/factory-review-gate.mjs\"]]" gate-command
 has "[$gate | .containers[].env[] | select(.name == \"AGENTGATEWAY_URL\") | .value] == [\"http://agentgateway.agentgateway.svc.cluster.local:4000\"]" gate-url
-# PLT-903 : alias de revue (MiniMax-M4) retiré le 16/12 (7 min et 30 000 jetons par relecture) ; défaut text/strong.
-has "[$gate | .containers[].env[] | select(.name == \"FACTORY_REVIEW_MODEL\") | .value] == []" gate-review-model
+# PLT-903 : la porte demande l'alias de revue (MiniMax-M4), cible décidée par Paul le 16/12 ; retour arrière : retirer la ligne.
+has "[$gate | .containers[].env[] | select(.name == \"FACTORY_REVIEW_MODEL\") | .value] == [\"review/default\"]" gate-review-model
 has '[.[] | select(.kind == "ExternalSecret" and .spec.target.name == "factory-review-gate-llm") | [.metadata.namespace, .spec.data[].remoteRef.key]]
   == [["factory-review-control", "llm-factory-review-control"]]' gate-llm-source
 
