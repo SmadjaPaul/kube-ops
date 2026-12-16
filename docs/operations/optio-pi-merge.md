@@ -203,6 +203,13 @@ Conditions pour lever `"apply": false` (PR sur chemin réservé, merge de Paul) 
 branche par défaut et un relecteur distinct de l'auteur (jamais l'App Factory). Tout le reste donne `failure`.
 Le check PR-Agent n'est pas une preuve : la 0.51.0 peut conclure `success` sans verdict du modèle.
 Sans `FACTORY_REVIEW_PUBLISH=enabled`, le script ne fait aucun appel.
+Le relecteur est MiniMax-M4 (`review/default`, alias de la passerelle), pas le modèle qui écrit le code
+(`text/strong`, MiniMax-M3) : la revue reste adverse (PLT-903). L'alias vient de la configuration de la porte
+(`FACTORY_REVIEW_MODEL`, `k8s/optional/factory-review/gate-cronjob.yaml`) ; le code n'admet que les deux alias
+de la clé `review-gate` et `text/strong` reste son défaut, donc aucun verrou réduit. Le code de la porte est
+épinglé (`GATE_COMMIT`) : la ligne n'agit qu'après le déplacement de l'épingle, qui attend la PR du harnais
+(agent-harness) admettant l'alias. Retour arrière : retirer la ligne `FACTORY_REVIEW_MODEL` du CronJob de la
+porte.
 
 Canal de confiance : `scripts/optio/factory-review-gate.mjs`, CronJob `factory-review-gate` de
 `factory-review-control` (actif, toutes les 5 minutes, dépôt kube-ops seul). Il relit les têtes sans check de l'App, puis publie. Sans verdict, il ne
