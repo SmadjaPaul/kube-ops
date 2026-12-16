@@ -271,7 +271,7 @@ has "[$gate | (.initContainers + .containers)[] | [.name, .image]] == [[\"fetch-
 has "[$gate | .initContainers[].env[] | select(.name == \"GATE_COMMIT\") | .value] == [\"$gate_commit\"]" gate-commit
 digest=${image##*:}
 has "[$gate | .containers[].env[] | select(.name == \"FACTORY_REVIEW_REVISION\") | .value | test(\"^${digest:0:12}([.][0-9]+)?$\")] == [true]" gate-revision
-# PLT-768 : contexte borné au SHA actif ; retour arrière : retirer la ligne et revenir sur GATE_COMMIT.
+# PLT-768 : contexte borné au SHA actif. Retour arrière : revert de la PR d'activation, ou retrait de la ligne du CronJob ET de cette assertion dans la même PR.
 has "[$gate | .containers[].env[] | select(.name == \"FACTORY_REVIEW_CONTEXT\") | .value] == [\"enabled\"]" gate-review-context
 has "[$gate | .initContainers[].command[2] | scan(\"https://[^ ]+\")] == [\"https://github.com/SmadjaPaul/kube-ops.git\"]" gate-source
 has "[$gate | .containers[].command] == [[\"node\", \"/work/kube-ops/scripts/optio/factory-review-gate.mjs\"]]" gate-command

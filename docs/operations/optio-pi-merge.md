@@ -223,9 +223,33 @@ Activé (PLT-768) : le CronJob de la porte porte `{name: FACTORY_REVIEW_CONTEXT,
 le merge du code du producteur (#2749, `1599b27b`) et `FACTORY_REVIEW_REVISION` finit par `.1` (chaque refus ouvert
 est relu une fois). Ordre : image du relecteur d'abord (`4844736b…`, #2748, contient `review-context.mjs`), code du
 producteur ensuite (#2749), activation en dernier (une seule PR réservée, merge de Paul). L'activation touche TOUTES les
-revues de la porte. Retour arrière : revert de la PR d'activation, ou retirer la ligne `FACTORY_REVIEW_CONTEXT` et
-remettre `GATE_COMMIT` sur l'ancien commit ; la revue reprend sur le diff seul. À observer : aucun `review_context_failed`,
-`review_context_invalid` ni `review_context_too_large` dans les journaux de la porte.
+revues de la porte. Retour arrière : revert de la PR d'activation (ou, dans la même PR, retrait de la ligne
+`FACTORY_REVIEW_CONTEXT` du CronJob et de son assertion dans `optio-review-manifests-test.sh`, avec `GATE_COMMIT` remis
+sur l'ancien commit) ; la revue reprend sur le diff seul. Pas de retrait manuel hors Git. À observer : aucun
+`review_context_failed`, `review_context_invalid` ni `review_context_too_large` dans les journaux de la porte.
+
+### Contexte et secrets
+
+Ce que le modèle reçoit en plus du diff (code de `review-context.mjs`, agent-harness 384c781, lu le 16/12) :
+
+- les fichiers modifiés (statut `M`) lus en entier à la tête, 40 000 caractères au plus chacun ;
+- des extraits (fenêtres de 6 lignes autour de chaque mention) de dix fichiers au plus du dépôt à la tête qui citent un
+  fichier modifié, 8 000 caractères au plus chacun, cherchés par `git grep` sur tous les fichiers texte suivis ;
+- les noms et conclusions des checks de la tête (non fournis par la porte aujourd'hui : `--checks` n'est pas passé) ;
+- 150 000 caractères au total dans le producteur, 200 000 au rendu, 1 Mo pour le lot.
+
+Source : les objets Git du clone fait par la porte, à la tête et à la merge-base exactes ; rien n'est exécuté ni lu hors
+du clone. Le producteur n'a pas la clé du modèle (environnement réduit). Aucune liste de refus de chemins : le
+producteur ne filtre ni `.env`, ni clés, ni fichiers dont le nom évoque un secret.
+
+Ce qui précède : le diff complet part déjà au modèle ; `gitleaks` est un check obligatoire de la PR, donc un secret
+ajouté par la PR est censé être bloqué avant. Le modèle est servi par Agentgateway, qui le route vers le fournisseur
+MiniMax (alias `review/default`) : tout ce qui est envoyé quitte le cluster.
+
+Risque résiduel : un secret déjà commité dans un fichier du dépôt qui cite un fichier modifié, ou dans un fichier modifié
+resté sous `gitleaks`, partirait au fournisseur dans un extrait ou un fichier complet. Protection possible, non codée
+(à décider) : liste de refus de chemins dans le producteur (`.env*`, `*secret*`, `*.pem`, `*.key`, `*credentials*`,
+`id_*`) appliquée aux deux sources de fichiers, avec l'omission journalisée dans `omitted`.
 
 Canal de confiance : `scripts/optio/factory-review-gate.mjs`, CronJob `factory-review-gate` de
 `factory-review-control` (actif, toutes les 5 minutes, dépôt kube-ops seul). Il relit les têtes sans check de l'App, puis publie. Sans verdict, il ne
