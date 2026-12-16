@@ -45,7 +45,7 @@ spec:
               emptyDir: {sizeLimit: 1Gi}
           initContainers:
             - name: fetch-scripts
-              image: &image ghcr.io/smadjapaul/factory-optio-pi@sha256:dc856cc82c08d39fd12c509b5e15e243eae72bed5b46841e7ab9dd88886d92e3
+              image: &image ghcr.io/smadjapaul/factory-optio-pi@sha256:59e6932ec7803e9bf566cd4014158749fd22cbbef937b623dd4c44e71ff1c201
               command:
                 - sh
                 - -c
@@ -56,7 +56,7 @@ spec:
                   test "$(git rev-parse HEAD)" = "$GATE_COMMIT"
               env:
                 - {name: HOME, value: /tmp}
-                - {name: GATE_COMMIT, value: "fd479a52a9642421cf5bb9cc6e18a9808a279adb"}
+                - {name: GATE_COMMIT, value: "e6cd90667883a280cfb84ac6d9fc3008456b2f97"}
               securityContext: &csc
                 allowPrivilegeEscalation: false
                 readOnlyRootFilesystem: true
@@ -76,9 +76,17 @@ spec:
                 - {name: HOME, value: /tmp}
                 - {name: FACTORY_REVIEW_PUBLISH, value: enabled}
                 - {name: FACTORY_REVIEW_REPO, value: SmadjaPaul/kube-ops}
+                # PLT-903 : le relecteur de la porte est MiniMax-M4 (review/default), cible décidée par Paul le 16/12.
+                # Le code épinglé (GATE_COMMIT) transmet l'alias au Job depuis #2740. Constat du 16/12 avec cet alias :
+                # relectures de 441 à 446 s, sortie jusqu'à 32 768 jetons (output_truncated), Job de 15 min ; un refus
+                # `reviewer_failed` reste fermé (jamais un merge). Limites propres à M4 : PLT-907. Retour arrière :
+                # retirer la ligne suivante (le défaut du code reste text/strong). PLT-907 : M4 ne désactive pas son
+                # raisonnement et prend l'effort max par défaut (433 s, 29 291 jetons de sortie mesurés sur #2683) ;
+                # l'image épinglée envoie reasoning_effort=low (décision de Paul), réglable par FACTORY_REVIEW_EFFORT.
+                - {name: FACTORY_REVIEW_MODEL, value: review/default}
                 # Révision du relecteur : début du digest de l'image, puis .N si la consigne ou le contexte changent
                 # (GATE_COMMIT) sans nouvelle image. Un changement relit une fois chaque refus ouvert.
-                - {name: FACTORY_REVIEW_REVISION, value: "dc856cc82c08.2"}
+                - {name: FACTORY_REVIEW_REVISION, value: "59e6932ec780.1"}
                 - {name: AGENTGATEWAY_URL, value: "http://agentgateway.agentgateway.svc.cluster.local:4000"}
                 - name: AGENTGATEWAY_API_KEY
                   valueFrom: {secretKeyRef: {name: factory-review-gate-llm, key: FACTORY_REVIEW_AGENTGATEWAY_KEY}}

@@ -38,6 +38,7 @@ entries:
       # Sans lancement explicite, Authentik déduit l'URL de la première redirect URI (localhost:7007).
       meta_launch_url: https://rhdh-poc.smadja.dev/
       provider: !KeyOf backstage_provider
+      meta_icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons@a3b1928ca23eb004d33577c7473474aeb0d58bef/png/backstage.png
       policy_engine_mode: any
   # Professional users can access the developer portal; administrative
   # operations remain separately controlled inside Backstage and Kubernetes.

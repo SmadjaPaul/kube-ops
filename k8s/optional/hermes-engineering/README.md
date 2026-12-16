@@ -80,3 +80,33 @@ Historical dependencies: #2626 (inference), #2627 (identity/project/network), #2
 5. Actual login, tools/list and tools/call, persistence/restart, worker PR, independent review, merge via allowed path and runtime/Linear reconciliation. No claim these values implement those capabilities.
 
 Rollback: the root registers an Argo Application, not its workloads; do not invoke manual sync with prune. For later admission suspend wake-ups/requests, revoke only Engineering credentials and remove route after checking independent recovery; preserve PVC and personal service. Do not broaden docs-only merge mandate before rollback qualification.
+
+## Persistance du job `factory-suivi` (PLT-746, PLT-885)
+
+Le 15/12 la recréation du PVC `hermes-data` a fait perdre les deux fichiers du job, présents seulement sur le volume.
+
+Mécanisme : `render_application.py` génère le ConfigMap `hermes-factory-suivi` à partir des seules sources Git, `factory_monitor.py` et la section « Consigne » de `FACTORY-SUIVI.md` (`render_application.py --print-prompt`, 5333 octets). Le Deployment monte les deux clés en lecture seule (`subPath`) sur `/opt/data/hermes-home/scripts/factory_monitor.py` et `/opt/data/hermes-home/scripts/factory-suivi-prompt.txt`. Un changement de source modifie l'annotation `checksum/hermes-factory-suivi` et redémarre le pod. Aucun droit ajouté : ni RBAC, ni jeton Kubernetes, ni egress, ni outil MCP. La dérive est détectée par `test_render_application.py` (Application versionnée comparée au rendu, ConfigMap comparé aux sources).
+
+Limite : l'état du job (identifiant, prochaine échéance, historique) est dans le PVC et n'est pas dans Git ; le job est donc recréé à la main après une recréation du PVC. Ne pas modifier les deux fichiers dans le pod : le montage est en lecture seule, la source est ce dossier.
+
+### Reprise après recréation du PVC
+
+1. Synchroniser manuellement l'Application `hermes-engineering` sans prune ; attendre le Deployment Ready. Les deux fichiers sont présents sans autre geste (vérification ci-dessous).
+2. Geste de Paul : réauthentifier OAuth, `hermes mcp login engineering` dans le pod (navigateur de Paul, consentement et MFA de Paul ; jamais simulé par un agent).
+3. Vérifier que `hermes cron list` ne contient pas déjà `factory-suivi`, puis le recréer. Vérifier d'abord la syntaxe avec `hermes cron create --help` (NOT_PROVEN ici : cluster non lisible depuis cette session) ; paramètres de l'original : nom `factory-suivi`, cadence `every 120m`, `--deliver local`, moniteur `factory_monitor.py`, consigne = contenu de `/opt/data/hermes-home/scripts/factory-suivi-prompt.txt` :
+
+   ```sh
+   hermes cron create "every 120m" "$(cat /opt/data/hermes-home/scripts/factory-suivi-prompt.txt)" \
+     --name factory-suivi --deliver local --monitor-script factory_monitor.py
+   ```
+
+4. Vérifier : `hermes cron list` (un seul job, `every 120m`, `local`) ; `sha256sum /opt/data/hermes-home/scripts/factory_monitor.py` égal à celui de `factory_monitor.py` dans Git ; `wc -c` du prompt = `render_application.py --print-prompt | wc -c` ; un passage `hermes cron run <id>` sans changement du relevé n'appelle pas le modèle. L'identifiant change après recréation : le consigner dans PLT-746.
+
+### Test de survie à une recréation (à exécuter par Paul seulement, NOT_TESTED)
+
+La suppression d'un PVC est destructive. Ne pas l'exécuter sans sauvegarde Longhorn récente et accord de Paul, et jamais pendant un passage du job. Méthode la moins risquée, sans supprimer `hermes-data` :
+
+1. Préconditions : sync de ce changement faite, Deployment Ready, `sha256sum` des deux fichiers conforme, sauvegarde `persistent-offsite-backup` de moins de 24 h (Longhorn).
+2. Simuler la perte des fichiers volume sans toucher au PVC : arrêter le pod, puis dans un pod jetable de même namespace montant `hermes-data`, déplacer `hermes-home/scripts/factory_monitor.py` et `factory-suivi-prompt.txt` en `*.bak` (mutation du volume, geste de Paul). Redémarrer le Deployment : les fichiers sont ceux du ConfigMap, lecture seule (`touch` dans `scripts/factory_monitor.py` échoue).
+3. Variante complète (destructive, accord de Paul) : sur un PVC de test cloné depuis une sauvegarde dans un autre namespace, jamais sur `hermes-data` de production ; constater la présence des deux fichiers au premier démarrage, puis la reprise ci-dessus.
+4. Consigner dans PLT-746 : SHA, horodatage, sorties sans secret ; remettre les `*.bak` à leur état d'origine en cas d'échec.

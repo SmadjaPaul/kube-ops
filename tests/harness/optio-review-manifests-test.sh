@@ -265,8 +265,8 @@ has 'def dest: [.spec.egress[] | del(.toPorts) + {ports: [.toPorts[].ports[] | "
     [dns, {toEntities: ["kube-apiserver"], ports: ["6443/TCP", "443/TCP"]}, {toFQDNs: github, ports: ["443/TCP"]}],
     [dns, {toEndpoints: [{matchLabels: {"k8s:io.kubernetes.pod.namespace": "agentgateway", app: "agentgateway"}}], ports: ["4000/TCP"]}]]' control-destinations
 gate='.[] | select(.kind == "CronJob" and .metadata.name == "factory-review-gate") | .spec.jobTemplate.spec.template.spec'
-image='ghcr.io/smadjapaul/factory-optio-pi@sha256:dc856cc82c08d39fd12c509b5e15e243eae72bed5b46841e7ab9dd88886d92e3'
-gate_commit='fd479a52a9642421cf5bb9cc6e18a9808a279adb'
+image='ghcr.io/smadjapaul/factory-optio-pi@sha256:59e6932ec7803e9bf566cd4014158749fd22cbbef937b623dd4c44e71ff1c201'
+gate_commit='e6cd90667883a280cfb84ac6d9fc3008456b2f97'
 has "[$gate | (.initContainers + .containers)[] | [.name, .image]] == [[\"fetch-scripts\", \"$image\"], [\"gate\", \"$image\"]]" gate-image
 has "[$gate | .initContainers[].env[] | select(.name == \"GATE_COMMIT\") | .value] == [\"$gate_commit\"]" gate-commit
 digest=${image##*:}
@@ -274,6 +274,8 @@ has "[$gate | .containers[].env[] | select(.name == \"FACTORY_REVIEW_REVISION\")
 has "[$gate | .initContainers[].command[2] | scan(\"https://[^ ]+\")] == [\"https://github.com/SmadjaPaul/kube-ops.git\"]" gate-source
 has "[$gate | .containers[].command] == [[\"node\", \"/work/kube-ops/scripts/optio/factory-review-gate.mjs\"]]" gate-command
 has "[$gate | .containers[].env[] | select(.name == \"AGENTGATEWAY_URL\") | .value] == [\"http://agentgateway.agentgateway.svc.cluster.local:4000\"]" gate-url
+# PLT-903 : la porte demande l'alias de revue (MiniMax-M4), cible décidée par Paul le 16/12 ; retour arrière : retirer la ligne.
+has "[$gate | .containers[].env[] | select(.name == \"FACTORY_REVIEW_MODEL\") | .value] == [\"review/default\"]" gate-review-model
 has '[.[] | select(.kind == "ExternalSecret" and .spec.target.name == "factory-review-gate-llm") | [.metadata.namespace, .spec.data[].remoteRef.key]]
   == [["factory-review-control", "llm-factory-review-control"]]' gate-llm-source
 

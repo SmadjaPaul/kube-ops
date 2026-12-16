@@ -37,6 +37,16 @@ Les populations sont indépendantes : une personne peut appartenir à plusieurs 
 
 Les groupes `Immich Users`, `Home Assistant Users`, `maison-musique`, `Grafana Admins`, `Grafana Users`, `Litellm Admins/Users`, `Open WebUI Users`, `Kubectl Users` et les groupes owner Hermes ne sont pas supprimés par cette simplification : ils servent encore à la compatibilité runtime, aux rôles applicatifs ou à l'isolation des données. Ils seront retirés uniquement après inventaire des memberships et des claims réellement consommés.
 
+## OpenCode : protection réelle (PLT-894)
+
+Le provider proxy `k8s.smadja.dev/services-opencode` n'est rattaché à aucun outpost (l'outpost embarqué ne sert que Hubble). Ses bindings (`professional`, `OpenCode Users`, `authentik-admins`) décident donc seulement de l'affichage de la tuile dans le portail Authentik ; ils ne protègent pas l'accès. La protection réelle d'OpenCode est :
+
+- hôte `opencode.smadja.dev` résolu vers une adresse privée (10.0.20.192, DNS public) et publié sur la Gateway `internal` seulement : injoignable depuis Internet ;
+- CiliumNetworkPolicy `opencode-access` (ingress limité au port 5003) ;
+- connexion native d'opencode-manager (`AUTH_SECRET`, compte admin), derrière le reverse proxy KEDA.
+
+Ne pas rattacher le provider à un outpost : ce serait un second mécanisme sur une route interne. Retirer le provider, l'application et les bindings (`apps-retired.yaml` et inventaire conservé) est possible, mais supprime la tuile et impose de modifier `authentik-populations-contract-test.sh` : décision de Paul.
+
 ## OIDC
 
 - Un provider/client distinct par application ; client confidentiel et Authorization Code pour les clients serveur.
@@ -69,6 +79,39 @@ Les groupes `Immich Users`, `Home Assistant Users`, `maison-musique`, `Grafana A
 - Pour une application avec `policy_engine_mode: any`, l'appartenance à un seul groupe lié suffit.
 - Le flow d'invitation famille ajoute uniquement `family`. Le flow `professional-invitation-enrollment` ajoute uniquement `professional` ; il ne donne ni `local-only`, ni `friends`, ni privilège administrateur. Les invitations sont des objets runtime à usage unique et à durée limitée, créés par un opérateur autorisé. Ne jamais ajouter automatiquement `friends` et `family` ensemble.
 - Les flows d'invitation opérateur qui ajoutent `authentik-admins` restent strictement réservés à Paul.
+
+## Contrat d'identité (PLT-886, PLT-888 ; état au 2026-12-15)
+
+Principe : on ne change aucun identifiant existant sans nécessité. Les connexions actuelles fonctionnent ; ce contrat décrit l'état et ses limites, il ne lance aucune migration.
+
+- `sub` : notre mapping `openid` renvoie `request.user.uid` (hash stable) pour tous les providers, quel que soit `sub_mode`. Quatre providers déclarent `sub_mode: user_email` (Paperless, Mealie, ntfy, LibreChat) : cette valeur n'a probablement aucun effet. Niveau STATIC ; la valeur reçue par chaque application est NOT_TESTED. Conséquence : ne pas modifier `AUTHENTIK_SECRET_KEY` (le `uid` en dépend) et ne pas supposer que `sub` est l'adresse e-mail.
+- `email` n'est pas une clé primaire d'identité. Un utilisateur ne peut pas changer son adresse e-mail dans Authentik (RUNTIME). Un compte sans adresse e-mail existe (1 sur 11 actifs).
+- Liaison des comptes par application : Paperless lie par `sub` (pas de liaison par e-mail) ; Mealie lie par e-mail (`OIDC_USER_CLAIM` par défaut) et ne lit pas `sub` ; Karakeep a `ALLOW_DANGEROUS_EMAIL_ACCOUNT_LINKING=true`. Risque résiduel accepté : un compte dont l'adresse e-mail change côté Authentik créerait un second compte Mealie. Garde-fou : ne pas modifier les adresses e-mail des comptes existants sans plan.
+- À traiter plus tard, à faible priorité, seulement si un besoin apparaît : aligner `sub_mode`, ou lier Mealie par `preferred_username`. Ne pas le faire sans plan de migration réversible.
+- Le blueprint système « OAuth2 Provider - Scopes » est en erreur (79 blueprints sur 80 réussis) parce que nos mappings `openid`, `profile` et `email` portent les noms des mappings système, avec `managed` vide. Effet nul sur les connexions. Ne pas le corriger à la volée : cela toucherait aux claims de tous les providers.
+
+## Révocation (PLT-889)
+
+Mécanismes qui existent (configuration, STATIC et RUNTIME en base ; délais réels NOT_TESTED) :
+
+- Désactiver l'utilisateur dans Authentik : ses sessions Authentik cessent d'être valides, et les nouveaux jetons sont refusés.
+- Jetons OIDC : jeton d'accès de 5 minutes (12 providers), 1 heure (24) ou 4 à 8 heures (2 providers proxy). Jeton de rafraîchissement de 30 jours. Un client déjà connecté garde donc sa session locale jusqu'à l'expiration de son propre jeton.
+- Retrait d'un groupe : la décision d'accès est évaluée à la prochaine connexion ou au prochain rafraîchissement.
+- Pas de campagne de mesure planifiée. Si un départ doit être immédiat : désactiver le compte, puis supprimer ses sessions et ses jetons dans l'interface d'administration ; accepter la fenêtre résiduelle ci-dessus.
+
+## Convergence des blueprints (PLT-891)
+
+Un blueprint n'est appliqué que si son hash diffère de `last_applied_hash`, à la découverte au démarrage, par le cron à la minute :04 et par l'observateur de fichiers. Après la synchro Argo CD, la réapplication a pris de 1 à 11 minutes (mesures du 2026-12-15, dont une PR où sept applications sur neuf ont reçu leur icône au cron suivant). « Argo CD Healthy » ne prouve donc pas l'état d'Authentik. Vérification simple, en lecture seule : interroger la table `authentik_blueprints_blueprintinstance` (statut `successful`, heure `last_applied`) puis l'objet attendu, après au moins 12 minutes. Ne pas cliquer sur le bouton ▶ ; pour forcer une réapplication, modifier le label `smad.dev/reconcile`.
+
+## Récupération administrative (PLT-893)
+
+Aucun compte d'amorçage permanent. Si plus aucun administrateur ne peut se connecter : exécuter `ak create_recovery_key 15 <utilisateur>` dans le pod serveur, par `cd homelab-infra && just kubectl exec …` (mandat d'administrateur de Paul). La clé de 15 minutes ouvre une session sans passer par le flux de connexion ; elle ne change pas la politique MFA (facultative). Procédure documentée, non exécutée (NOT_TESTED). Le groupe legacy `authentik Admins` n'a plus de membre actif ; il est conservé tant qu'un binding le référence (Cloudflare Access).
+
+## Ajouter une application
+
+- OIDC (`app-oidc`, chemin existant) : copier le motif de `apps-miniflux.yaml` ; secret client généré par External Secrets (`scripts/scaffold-app-secrets.sh --oidc`) ; vérifier avec `scripts/app-test.sh oidc`. Un provider par application, redirect URI exacte, bindings de groupes explicites, une icône (`meta_icon`).
+- Proxy d'authentification (`app-authproxy`) : seule voie en production = Hubble, par l'outpost embarqué. Aucune authentification par domaine entier ; `SecurityPolicy.extAuth` n'est pas utilisé (le GatewayClass est `cilium`).
+- Retirer une application : entrées `state: absent` dans `apps-retired.yaml` et ligne conservée dans `authentik-objects.inventory.tsv`.
 
 ## Compte d'amorçage `akadmin`
 
