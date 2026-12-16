@@ -198,7 +198,7 @@ Conditions pour lever `"apply": false` (PR sur chemin réservé, merge de Paul) 
 ## Check `factory-review` (PLT-768, actif sur kube-ops)
 
 `scripts/optio/factory-review-publish.mjs` publie le check `factory-review` (PLT-768).
-`scripts/optio/factory-review-run.mjs` produit son verdict avec le reviewer Pi, hors PLT-683, dans l'image `factory-optio-pi@sha256:59e6932ec7803e9bf566cd4014158749fd22cbbef937b623dd4c44e71ff1c201` (agent-harness `70c5301`, effort de raisonnement M4 à `low`, PLT-907). Banc réel : `tests/harness/factory-review-e2e.mjs`.
+`scripts/optio/factory-review-run.mjs` produit son verdict avec le reviewer Pi, hors PLT-683, dans l'image `factory-optio-pi@sha256:4844736b3ad009bf3aff9f75fb964b8c05e4efe44658ad946f993d2979ff158a` (agent-harness `384c781`, qui contient `70c5301` : effort de raisonnement M4 à `low`, PLT-907). Banc réel : `tests/harness/factory-review-e2e.mjs`.
 `success` exige un verdict `factory.review-verdict/v1` `approve` valide pour la tête et la merge-base, une PR sur la
 branche par défaut et un relecteur distinct de l'auteur (jamais l'App Factory). Tout le reste donne `failure`.
 Le check PR-Agent n'est pas une preuve : la 0.51.0 peut conclure `success` sans verdict du modèle.

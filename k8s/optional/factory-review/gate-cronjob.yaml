@@ -45,7 +45,7 @@ spec:
               emptyDir: {sizeLimit: 1Gi}
           initContainers:
             - name: fetch-scripts
-              image: &image ghcr.io/smadjapaul/factory-optio-pi@sha256:59e6932ec7803e9bf566cd4014158749fd22cbbef937b623dd4c44e71ff1c201
+              image: &image ghcr.io/smadjapaul/factory-optio-pi@sha256:4844736b3ad009bf3aff9f75fb964b8c05e4efe44658ad946f993d2979ff158a
               command:
                 - sh
                 - -c
@@ -86,7 +86,7 @@ spec:
                 - {name: FACTORY_REVIEW_MODEL, value: review/default}
                 # Révision du relecteur : début du digest de l'image, puis .N si la consigne ou le contexte changent
                 # (GATE_COMMIT) sans nouvelle image. Un changement relit une fois chaque refus ouvert.
-                - {name: FACTORY_REVIEW_REVISION, value: "59e6932ec780.1"}
+                - {name: FACTORY_REVIEW_REVISION, value: "4844736b3ad0"}
                 - {name: AGENTGATEWAY_URL, value: "http://agentgateway.agentgateway.svc.cluster.local:4000"}
                 - name: AGENTGATEWAY_API_KEY
                   valueFrom: {secretKeyRef: {name: factory-review-gate-llm, key: FACTORY_REVIEW_AGENTGATEWAY_KEY}}
