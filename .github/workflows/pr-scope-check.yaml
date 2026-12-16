@@ -1,7 +1,7 @@
 name: PR scope check
 
 # PLT-580 : porte de merge, check « pr-scope-check » (scripts/optio/pr-gate.sh).
-# Toute PR : « Part of » exige une ligne « Reste : ». PR de la factory : chemins réservés et taille du diff.
+# Toute PR : « Part of » exige une ligne « Reste : ». PR de la factory : chemins réservés ; taille : seuil 400 lignes / 15 fichiers (ligne « Taille justifiée : »), plafond dur 1500 / 50.
 # Chemin réservé : vert seulement quand SmadjaPaul approuve la tête actuelle. Une revue ne
 # déclenche rien (pull_request_review exécuterait le workflow de la branche) : « Ready for review »,
 # une description modifiée ou « Re-run jobs » rejoue le check.

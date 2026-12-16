@@ -491,7 +491,7 @@ lu).
 
 ## Refus du check `pr-scope-check` (PLT-580)
 
-Aucun agent ne rend mergeable une PR refusée par ce seul check (taille, chemin réservé, ligne « Reste : »). Pour les
+Aucun agent ne rend mergeable une PR refusée par ce seul check (plafond dur de taille ou ligne « Taille justifiée : » absente, chemin réservé, ligne « Reste : »). Pour les
 PR ouvertes de kube-ops qui recevraient une correction, ou dont une revue ou correction a échoué, le dispatch lit les
 checks et les statuts de la tête sur GitHub, sans jeton.
 

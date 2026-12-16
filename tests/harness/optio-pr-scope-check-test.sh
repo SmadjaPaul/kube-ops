@@ -7,8 +7,8 @@
 # un dossier temporaire, puis vérifie le code de retour et les raisons affichées.
 #
 # Cas couverts : PR documentaire acceptée ; un fichier sous chacun de deux préfixes
-# réservés ; rbac et store de secrets ; diff trop gros ; trop de fichiers ; limites
-# atteintes exactement ; seuils personnalisés ; usage invalide ; sortie stable ; liste
+# réservés ; rbac et store de secrets ; politique de taille (seuils, justification, plafond
+# dur, exception, générés, sensible, documentation, configuration valide et invalide) ; usage invalide ; sortie stable ; liste
 # des chemins réservés alignée sur la consigne REVUE de docs/operations/optio-intake.md.
 #
 # Lecture seule, aucun appel réseau, aucun accès cluster. Autonome : mktemp, aucune
@@ -183,40 +183,210 @@ expect_out "secret-store" secretstore-anywhere
 expect_out "k8s/applications/platform/example/cluster-secret-store.yaml" secretstore-anywhere
 cases=$((cases + 1))
 
-# 5. Diff trop gros : 450 lignes pour un maximum de 400.
-run_case diff-too-large '[
-  {"path":"docs/operations/notes-review.md","additions":300,"deletions":150}
-]'
-expect_rc 1 diff-too-large
-expect_out "diff trop gros" diff-too-large
-expect_out "450" diff-too-large
-cases=$((cases + 1))
+# 12. Usage invalide : code 2, pas de verdict.
+expect_usage() {
+  local name=$1
+  shift
+  local rc=0
+  bash "$script" "$@" >/dev/null 2>&1 || rc=$?
+  [[ "$rc" == "2" ]] || fail "reason=unexpected_rc case=$name want=2 got=$rc"
+}
+# Politique de taille assouplie : seuils 400 lignes / 15 fichiers (WARN + « Taille justifiée : »),
+# plafond dur 1500 / 50 (FAIL, exception contrôlée), exclusions explicites, signalements.
+run_body() {
+  local name=$1 json=$2 body=$3
+  shift 3
+  mkdir -p "$tmp/$name"
+  printf '%s\n' "$body" >"$tmp/$name/body.txt"
+  run_case "$name" "$json" --body "$tmp/$name/body.txt" "$@"
+}
+code_file='[{"path":"scripts/plan/x.sh","additions":450,"deletions":0}]'
+code_hard='[{"path":"scripts/plan/x.sh","additions":1501,"deletions":0}]'
 
-# 6. Trop de fichiers : 16 fichiers pour un maximum de 15.
-too_many_json="$(jq -nc '[range(0;16) as $i | {path: ("docs/operations/f" + ($i | tostring) + ".md"), additions: 1, deletions: 0}]')"
+# 5. Au-dessus de 400 lignes sans justification : refus ; sans description : refus aussi.
+run_case diff-too-large "$code_file"
+expect_rc 1 diff-too-large
+expect_out "WARN: au-dessus du seuil" diff-too-large
+expect_out "sans ligne « Taille justifiée" diff-too-large
+expect_out "450" diff-too-large
+run_body diff-empty-justification "$code_file" 'Taille justifiée :'
+expect_rc 1 diff-empty-justification
+expect_out "sans ligne « Taille justifiée" diff-empty-justification
+cases=$((cases + 2))
+
+# 5 bis. Au-dessus de 400 lignes avec justification : avertissement visible, check non rouge.
+run_body diff-justified "$code_file" $'Fixes PLT-1\nTaille justifiée : un seul sujet, indivisible'
+expect_rc 0 diff-justified
+expect_out "WARN: au-dessus du seuil" diff-justified
+expect_out "INFO: taille justifiée" diff-justified
+expect_out "OK" diff-justified
+expect_no_out "FAIL" diff-justified
+run_body diff-justified-bold "$code_file" '- **Taille justifiée :** un seul sujet'
+expect_rc 0 diff-justified-bold
+cases=$((cases + 2))
+
+# 6. Plus de 15 fichiers : même règle (avertissement, justification exigée).
+too_many_json="$(jq -nc '[range(0;16) as $i | {path: ("scripts/plan/f" + ($i | tostring) + ".sh"), additions: 1, deletions: 0}]')"
 run_case too-many-files "$too_many_json"
 expect_rc 1 too-many-files
-expect_out "trop de fichiers" too-many-files
+expect_out "au-dessus du seuil" too-many-files
 expect_out "16" too-many-files
-cases=$((cases + 1))
+run_body too-many-files-justified "$too_many_json" 'Taille justifiée : 16 renommages mécaniques'
+expect_rc 0 too-many-files-justified
+cases=$((cases + 2))
 
-# 7. Limites atteintes exactement (15 fichiers, 400 lignes) : accepté.
-at_limits_json="$(jq -nc '[range(0;15) as $i | {path: ("docs/operations/f" + ($i | tostring) + ".md"), additions: (if $i == 0 then 36 else 26 end), deletions: 0}]')"
+# 7. Sous les seuils (exactement 15 fichiers, 400 lignes) : OK, sans avertissement de taille.
+at_limits_json="$(jq -nc '[range(0;15) as $i | {path: ("scripts/plan/f" + ($i | tostring) + ".sh"), additions: (if $i == 0 then 36 else 26 end), deletions: 0}]')"
 run_case at-limits "$at_limits_json"
 expect_rc 0 at-limits
 expect_out "OK" at-limits
+expect_no_out "WARN" at-limits
+expect_out "compté 400 lignes / 15 fichiers" at-limits
 cases=$((cases + 1))
 
-# 8. Seuils personnalisés : les deux raisons sont affichées.
-run_case custom-limits '[
-  {"path":"docs/operations/notes-review.md","additions":20,"deletions":0},
-  {"path":"docs/operations/notes-intake.md","additions":20,"deletions":0},
-  {"path":"docs/operations/notes-alerts.md","additions":20,"deletions":0}
-]' --max-lines 30 --max-files 2
-expect_rc 1 custom-limits
-expect_out "diff trop gros" custom-limits
-expect_out "trop de fichiers" custom-limits
+# 7 bis. Plafond dur : refus même avec justification ; aucune échappatoire générale.
+run_body hard-justified "$code_hard" 'Taille justifiée : tout est lié'
+expect_rc 1 hard-justified
+expect_out "FAIL: plafond dur dépassé" hard-justified
+expect_out "1501" hard-justified
+hard_files_json="$(jq -nc '[range(0;51) as $i | {path: ("scripts/plan/f" + ($i | tostring) + ".sh"), additions: 1, deletions: 0}]')"
+run_body hard-files "$hard_files_json" 'Taille justifiée : tout est lié'
+expect_rc 1 hard-files
+expect_out "FAIL: plafond dur dépassé" hard-files
+# Exactement au plafond : accepté avec justification.
+run_body at-hard "[{\"path\":\"scripts/plan/x.sh\",\"additions\":1500,\"deletions\":0}]" 'Taille justifiée : lot unique'
+expect_rc 0 at-hard
+cases=$((cases + 3))
+
+# 7 ter. Exception contrôlée : type fermé et raison non vide ; le refus reste, désigné pour
+#        l'approbation du propriétaire (pr-gate.sh). Un autre type ou une raison vide : sans effet.
+for kind in génération migration vendoring; do
+  run_body "exception-$kind" "$code_hard" $'Taille justifiée : x\nException plafond : '"$kind"$' — sortie d\'un outil'
+  expect_rc 1 "exception-$kind"
+  expect_out "plafond dur avec exception réservée ($kind : approbation du propriétaire requise)" "exception-$kind"
+  cases=$((cases + 1))
+done
+run_body exception-bad-type "$code_hard" $'Taille justifiée : x\nException plafond : refactor — gros'
+expect_rc 1 exception-bad-type
+expect_out "plafond dur dépassé" exception-bad-type
+expect_no_out "exception réservée" exception-bad-type
+run_body exception-no-reason "$code_hard" $'Taille justifiée : x\nException plafond : génération —'
+expect_out "plafond dur dépassé" exception-no-reason
+expect_no_out "exception réservée" exception-no-reason
+run_body exception-unused "$code_file" $'Taille justifiée : x\nException plafond : génération — inutile'
+expect_rc 0 exception-unused
+expect_out "WARN: ligne « Exception plafond » sans effet" exception-unused
+cases=$((cases + 3))
+
+# 7 quater. Fichiers générés : exclus par motif explicite, volume total, exclu et raison affichés.
+gen_json='[
+  {"path":"package-lock.json","additions":2500,"deletions":300},
+  {"path":"tests/fixtures/optio-select/big.json","additions":900,"deletions":0},
+  {"path":"scripts/plan/x.sh","additions":20,"deletions":0}
+]'
+run_case generated-excluded "$gen_json"
+expect_rc 0 generated-excluded
+expect_out "volume total 3720 lignes / 3 fichiers" generated-excluded
+expect_out "exclu 3700 lignes / 2 fichiers" generated-excluded
+expect_out "verrou de dépendances package-lock.json" generated-excluded
+expect_out "fixture tests/fixtures/optio-select/big.json" generated-excluded
+expect_out "compté 20 lignes / 1 fichiers" generated-excluded
+expect_no_out "WARN" generated-excluded
+# Générés mal identifiés : un fichier volumineux qui ne correspond à aucun motif compte en entier.
+run_case generated-unrecognized '[
+  {"path":"k8s/applications/x/rendered-manifests.yaml","additions":3000,"deletions":0},
+  {"path":"package-lock.json.bak","additions":3000,"deletions":0}
+]'
+expect_rc 1 generated-unrecognized
+expect_out "exclu 0 lignes / 0 fichiers (aucun)" generated-unrecognized
+expect_out "plafond dur dépassé" generated-unrecognized
+expect_out "6000" generated-unrecognized
+# Un fichier réservé n'est jamais exclu, même sous un nom de fichier généré.
+run_case generated-reserved '[{"path":".github/fixtures/x.yaml","additions":500,"deletions":0}]'
+expect_rc 1 generated-reserved
+expect_out "chemin réservé" generated-reserved
+expect_out "compté 500 lignes / 1 fichiers" generated-reserved
+cases=$((cases + 3))
+
+# 7 quinquies. Changement sensible à faible volume : signalé (revue renforcée), sans refus.
+for sensitive in "k8s/applications/x/networkpolicy-db.yaml:réseau" "k8s/applications/x/backup-schedule.yaml:sauvegardes" \
+  "k8s/applications/x/pvc-data.yaml:stockage" "k8s/applications/x/serviceaccount.yaml:permissions" \
+  "k8s/infrastructure/security/kyverno/x.yaml:sécurité" "k8s/applications/x/oidc-client.yaml:identité"; do
+  path=${sensitive%%:*}
+  category=${sensitive##*:}
+  run_case "sensitive-${path##*/}" "[{\"path\":\"$path\",\"additions\":2,\"deletions\":1}]"
+  expect_rc 0 "sensitive-${path##*/}"
+  expect_out "WARN: changement sensible ($category) : revue renforcée requise" "sensitive-${path##*/}"
+  expect_out "OK" "sensitive-${path##*/}"
+  cases=$((cases + 1))
+done
+
+# 7 sexies. Documentation volumineuse : avertissement seul, hors volume compté.
+run_case doc-big '[{"path":"docs/operations/notes-review.md","additions":900,"deletions":200}]'
+expect_rc 0 doc-big
+expect_out "WARN: documentation volumineuse (1100 lignes" doc-big
+expect_out "compté 0 lignes / 0 fichiers" doc-big
+expect_no_out "FAIL" doc-big
 cases=$((cases + 1))
+
+# 8. Configuration personnalisée (options) : les deux raisons de seuil ; plafond personnalisé.
+three_json='[
+  {"path":"scripts/plan/a.sh","additions":20,"deletions":0},
+  {"path":"scripts/plan/b.sh","additions":20,"deletions":0},
+  {"path":"scripts/plan/c.sh","additions":20,"deletions":0}
+]'
+run_case custom-limits "$three_json" --max-lines 30 --max-files 2
+expect_rc 1 custom-limits
+expect_out "seuils 30 / 2" custom-limits
+expect_out "au-dessus du seuil de recommandation (60 lignes / 3 fichiers pour 30 / 2)" custom-limits
+run_body custom-justified "$three_json" 'Taille justifiée : trois fichiers liés' --max-lines 30 --max-files 2
+expect_rc 0 custom-justified
+run_body custom-hard "$three_json" 'Taille justifiée : trois fichiers liés' --max-lines 30 --max-files 2 --hard-max-lines 50 --hard-max-files 10
+expect_rc 1 custom-hard
+expect_out "plafond dur dépassé : 60 lignes, 3 fichiers (plafond 50 / 10)" custom-hard
+# Variables d'environnement documentées ; l'option l'emporte.
+RC=0
+PR_SCOPE_MAX_LINES=10 PR_SCOPE_HARD_MAX_LINES=40 bash "$script" --files "$tmp/custom-limits/files.json" >"$tmp/env.out" 2>&1 || RC=$?
+OUT="$(cat "$tmp/env.out")"
+expect_rc 1 env-config
+expect_out "plafond dur dépassé : 60 lignes, 3 fichiers (plafond 40 / 50)" env-config
+RC=0
+PR_SCOPE_MAX_LINES=10 bash "$script" --files "$tmp/custom-limits/files.json" --max-lines 1000 >"$tmp/env.out" 2>&1 || RC=$?
+OUT="$(cat "$tmp/env.out")"
+expect_rc 0 env-overridden-by-option
+cases=$((cases + 6))
+
+# 8 bis. Configuration invalide : code 2, rien n'est jugé (fail-closed), y compris par variable.
+expect_usage hard-below-soft --files "$tmp/custom-limits/files.json" --max-lines 500 --hard-max-lines 100
+expect_usage hard-files-below-soft --files "$tmp/custom-limits/files.json" --max-files 20 --hard-max-files 10
+expect_usage bad-hard-lines --files "$tmp/custom-limits/files.json" --hard-max-lines abc
+expect_usage negative-hard-files --files "$tmp/custom-limits/files.json" --hard-max-files -1
+for bad_env in PR_SCOPE_MAX_LINES PR_SCOPE_MAX_FILES PR_SCOPE_HARD_MAX_LINES PR_SCOPE_HARD_MAX_FILES; do
+  for bad_value in abc '' 1.5; do
+    RC=0
+    env "$bad_env=$bad_value" bash "$script" --files "$tmp/custom-limits/files.json" >"$tmp/env.out" 2>&1 || RC=$?
+    [[ "$RC" == "2" ]] || fail "reason=invalid_env_not_closed var=$bad_env value=$bad_value rc=$RC"
+    if grep -qE '^(OK|FAIL|WARN|INFO)' "$tmp/env.out"; then fail "reason=invalid_env_judged var=$bad_env"; fi
+  done
+done
+RC=0
+bash "$script" --files "$tmp/custom-limits/files.json" --body "$tmp/absent.txt" >/dev/null 2>&1 || RC=$?
+[[ "$RC" == "2" ]] || fail "reason=unreadable_body_not_closed rc=$RC"
+cases=$((cases + 5))
+
+# 8 ter. --strict (merges automatiques pi-merge.sh et factory-merge) : ancienne politique, aucune
+#        exclusion, aucun refus levé par une justification ou une exception.
+run_body strict-justified "$code_file" $'Taille justifiée : x\nException plafond : génération — x' --strict
+expect_rc 1 strict-justified
+expect_out "plafond dur dépassé : 450 lignes" strict-justified
+run_case strict-doc '[{"path":"docs/operations/notes-review.md","additions":450,"deletions":0}]' --strict
+expect_rc 1 strict-doc
+run_case strict-lock '[{"path":"package-lock.json","additions":450,"deletions":0}]' --strict
+expect_rc 1 strict-lock
+expect_out "exclu 0 lignes / 0 fichiers (aucun)" strict-lock
+run_case strict-ok "$at_limits_json" --strict
+expect_rc 0 strict-ok
+cases=$((cases + 4))
 
 # 9. Les autres entrées de la liste réservée : nom de fichier exact, motif et
 #    catégorie store de secrets.
@@ -249,14 +419,6 @@ expect_rc 0 spaced-path
 expect_out "OK" spaced-path
 cases=$((cases + 3))
 
-# 12. Usage invalide : code 2, pas de verdict.
-expect_usage() {
-  local name=$1
-  shift
-  local rc=0
-  bash "$script" "$@" >/dev/null 2>&1 || rc=$?
-  [[ "$rc" == "2" ]] || fail "reason=unexpected_rc case=$name want=2 got=$rc"
-}
 printf '%s\n' '{"files":[]}' >"$tmp/empty.json"
 printf '%s\n' 'pas du json' >"$tmp/broken.json"
 printf '%s\n' '{"files":[{"additions":1,"deletions":0}]}' >"$tmp/empty-path.json"
@@ -324,6 +486,63 @@ for pattern in rbac role secretstore secret-store; do
   grep -Fq -- "'$pattern'" "$script" ||
     fail "reason=reserved_file_pattern_missing pattern=$pattern"
 done
+cases=$((cases + 1))
+
+# 8 quater. Revue adverse : --strict ignore les variables et options de seuil ; documentation restreinte ;
+# plafond du volume exclu ; stats invalides ; gabarit non rempli ; voies de merge automatique en --strict.
+docs_big='[{"path":"docs/x.md","additions":2000,"deletions":0}]'
+PR_SCOPE_MAX_LINES=100000 PR_SCOPE_HARD_MAX_LINES=100000 run_case strict-env "$docs_big" --strict
+expect_rc 1 strict-env
+expect_out "plafond dur dépassé" strict-env
+run_case strict-opts "$code_file" --strict --max-lines 100000 --hard-max-lines 100000
+expect_rc 1 strict-opts
+PR_SCOPE_MAX_LINES=100000 PR_SCOPE_HARD_MAX_LINES=100000 run_case strict-env-code "$code_hard" --strict
+expect_rc 1 strict-env-code
+expect_out "seuils 400/15" strict-env-code
+cases=$((cases + 4))
+for doc_counted in docs/run.sh .claude/agents/reviewer.md scripts/optio/prompts/x.md app/README.md app/fixtures/x.yaml tests/../app/testdata/x.json; do
+  run_case "counted-${doc_counted//\//_}" "[{\"path\":\"$doc_counted\",\"additions\":450,\"deletions\":0}]"
+  expect_rc 1 "counted-${doc_counted//\//_}"
+  expect_out "exclu 0 lignes / 0 fichiers (aucun)" "counted-${doc_counted//\//_}"
+  cases=$((cases + 1))
+done
+for doc_excluded in README.md docs/a/b/c.md tests/fixtures/x.json tests/e2e/testdata/x.json; do
+  run_case "excluded-${doc_excluded//\//_}" "[{\"path\":\"$doc_excluded\",\"additions\":450,\"deletions\":0}]"
+  expect_rc 0 "excluded-${doc_excluded//\//_}"
+  cases=$((cases + 1))
+done
+run_case excluded-cap '[{"path":"docs/x.md","additions":4501,"deletions":0}]'
+expect_rc 1 excluded-cap
+expect_out "volume exclu (générés + documentation) trop gros" excluded-cap
+run_body excluded-cap-exception '[{"path":"docs/x.md","additions":4501,"deletions":0}]' 'Exception plafond : génération — export'
+expect_rc 1 excluded-cap-exception
+expect_out "volume exclu au-dessus du plafond avec exception réservée" excluded-cap-exception
+run_case excluded-cap-ok '[{"path":"docs/x.md","additions":4500,"deletions":0}]'
+expect_rc 0 excluded-cap-ok
+cases=$((cases + 3))
+run_case negative-stats '[{"path":"scripts/x.sh","additions":-500,"deletions":10}]'
+expect_rc 2 negative-stats
+run_case fractional-stats '[{"path":"scripts/x.sh","additions":1.5,"deletions":0}]'
+expect_rc 2 fractional-stats
+run_case text-stats '[{"path":"scripts/x.sh","additions":"many","deletions":0}]'
+expect_rc 2 text-stats
+run_case huge-stats-1e300 '[{"path":"scripts/x.sh","additions":1e300,"deletions":0}]'
+expect_rc 2 huge-stats-1e300
+run_case huge-stats-int64 '[{"path":"scripts/x.sh","additions":9223372036854775807,"deletions":0}]'
+expect_rc 2 huge-stats-int64
+cases=$((cases + 5))
+run_body template-justified "$code_file" 'Taille justifiée : <explication>'
+expect_rc 1 template-justified
+run_body template-justified-bold "$code_file" '**Taille justifiée :** <explication>'
+expect_rc 1 template-justified-bold
+run_body real-justified "$code_file" 'Taille justifiée : un seul sujet <explication> comprise'
+expect_rc 0 real-justified
+cases=$((cases + 3))
+for voie in scripts/optio/pi-merge.sh scripts/optio/factory-merge-decide.mjs; do
+  grep -qF -- 'pr-scope-check.sh" --strict' "$repo_root/$voie" || grep -qF -- 'SCOPE, "--strict"' "$repo_root/$voie" ||
+    fail "reason=merge_lane_not_strict file=$voie"
+done
+grep -qF -- '"--strict", "--pull"' "$repo_root/scripts/optio/local-review.mjs" || fail "reason=local_review_not_strict"
 cases=$((cases + 1))
 
 if command -v shellcheck >/dev/null; then

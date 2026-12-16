@@ -43,7 +43,7 @@ function inScope(files) {
   try {
     const list = files.map((f) => ({ path: f.filename, additions: f.additions, deletions: f.deletions }));
     fs.writeFileSync(path.join(dir, "files.json"), JSON.stringify(list));
-    return spawnSync("bash", [SCOPE, "--files", path.join(dir, "files.json")], { stdio: "ignore" }).status === 0;
+    return spawnSync("bash", [SCOPE, "--strict", "--files", path.join(dir, "files.json")], { stdio: "ignore" }).status === 0;
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
