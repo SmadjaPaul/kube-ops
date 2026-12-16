@@ -1,7 +1,7 @@
 # Job natif factory-suivi (PLT-746)
 
 Source versionnee du job persistant de Hermes Engineering. Cadence `every 120m`, `monitor_script` = `factory_monitor.py`
-(copie dans `/opt/data/hermes-home/scripts/`) : sans changement du releve, aucun appel modele. Appliquer avec
+(monté en lecture seule dans `/opt/data/hermes-home/scripts/` depuis le ConfigMap `hermes-factory-suivi`, voir README) : sans changement du releve, aucun appel modele. Appliquer avec
 `hermes cron edit <id> --schedule "every 2h" --monitor-script factory_monitor.py --prompt <texte ci-dessous>`.
 
 ## Consigne

@@ -59,14 +59,21 @@
     "capabilities": {"drop":["ALL"]},
     "seccompProfile": {"type":"RuntimeDefault"}
   },
-  "extraVolumeMounts": [{"name":"hermes-managed-config","mountPath":"/etc/hermes","readOnly":true}],
+  "extraVolumeMounts": [
+    {"name":"hermes-managed-config","mountPath":"/etc/hermes","readOnly":true},
+    {"name":"hermes-factory-suivi","mountPath":"/opt/data/hermes-home/scripts/factory_monitor.py","subPath":"factory_monitor.py","readOnly":true},
+    {"name":"hermes-factory-suivi","mountPath":"/opt/data/hermes-home/scripts/factory-suivi-prompt.txt","subPath":"factory-suivi-prompt.txt","readOnly":true}
+  ],
   "extraEnvFrom": [{"secretRef":{"name":"hermes-engineering-runtime"}}],
   "extraEnv": [
     {"name":"HOME","value":"/opt/data/hermes-home/home"},
     {"name":"HERMES_MANAGED_DIR","value":"/etc/hermes"},
     {"name": "CONFIG_CHECK", "value": "import glob, os, shutil, sys, time\ntry:\n    from ruamel.yaml import YAML\n    def load(f):\n        return YAML(typ='safe').load(f)\nexcept ImportError:\n    from yaml import safe_load as load\nhome = os.environ.get('CONFIG_GUARD_HOME', '/opt/data/hermes-home')\n\ndef ok(path):\n    try:\n        with open(path, encoding='utf-8') as f:\n            data = load(f)\n    except Exception:\n        return False\n    if data is None:\n        return True\n    return isinstance(data, dict) and isinstance(data.get('mcp_servers') or {}, dict)\n\nconfig = home + '/config.yaml'\nif not os.path.exists(config) or ok(config):\n    sys.exit(0)\nif 'restore' not in sys.argv:\n    sys.exit('config.yaml invalide')\nsaved = sorted(glob.glob(home + '/backups/config/config.yaml.good.*'), reverse=True)\ngood = next((p for p in saved if ok(p)), None)\nshutil.copy(config, config + '.invalid-' + time.strftime('%Y%m%dT%H%M%SZ', time.gmtime()) + '-%d' % time.time_ns())\nif good:\n    shutil.copyfile(good, config + '.tmp')\nelse:\n    with open(config + '.tmp', 'w') as f:\n        f.write('{}\\n')\nos.replace(config + '.tmp', config)\nprint('config.yaml invalide: ' + ('restaure depuis ' + os.path.basename(good) if good else 'ecarte, defauts et configuration geree'))\n"}
   ],
-  "extraVolumes": [{"name":"hermes-managed-config","configMap":{"name":"hermes-managed-config","defaultMode":292}}],
+  "extraVolumes": [
+    {"name":"hermes-managed-config","configMap":{"name":"hermes-managed-config","defaultMode":292}},
+    {"name":"hermes-factory-suivi","configMap":{"name":"hermes-factory-suivi","defaultMode":292}}
+  ],
   "extraResources": [
     {
       "apiVersion": "external-secrets.io/v1",
