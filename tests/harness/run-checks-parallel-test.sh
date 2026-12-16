@@ -315,6 +315,7 @@ want(legacy.cases_consistent, true, "legacy cases_consistent");
 # --- helper reel, gate_cases appele deux fois par processus : aucun cas compte deux fois -
 run_launcher env GATE_LIB="$repo_root/scripts/lib/gate-instrument.sh" node "$tmp/scripts/run-checks-parallel.mjs" --bash-list checks-multi.list
 expect_rc 0
+# 6 cas = 2 (cases-ok.sh : alpha, beta) + 4 (cases-multi.sh).
 grep -qE ' cases=6 .* cases_reported=2 .* case_timings=6 cases_inconsistent=0$' "$RUN_OUT" || fail "reason=global_case_total_wrong"
 
 # --- un sous-check en echec reste dans le manifeste ----------------------------------

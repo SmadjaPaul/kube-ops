@@ -13,7 +13,8 @@
 # refuse un compteur qui ne vaut pas les durees publiees. Aucune ecriture ni acces cluster.
 
 # Horloge en millisecondes : EPOCHREALTIME (bash >= 5.0), sinon date +%s%N
-# (GNU), sinon les secondes (bash 3.2 de macOS, granularite degradee).
+# (GNU), sinon perl Time::HiRes (macOS, bash 3.2), sinon les secondes
+# (granularite degradee).
 gate_now_ms() {
   local now sec frac ns
   now="${EPOCHREALTIME:-}"
@@ -26,7 +27,13 @@ gate_now_ms() {
   fi
   ns="$(date +%s%N 2>/dev/null || true)"
   case "$ns" in
-    '' | *N) printf '%s000\n' "$(date +%s)" ;;
+    '' | *N)
+      if command -v perl >/dev/null 2>&1 && ns="$(perl -MTime::HiRes=time -e 'printf "%d\n", time()*1000' 2>/dev/null)" && [ -n "$ns" ]; then
+        printf '%s\n' "$ns"
+      else
+        printf '%s000\n' "$(date +%s)"
+      fi
+      ;;
     *) printf '%s\n' "$(( ns / 1000000 ))" ;;
   esac
 }
