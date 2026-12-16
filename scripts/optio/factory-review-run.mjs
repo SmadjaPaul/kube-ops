@@ -120,8 +120,9 @@ async function review(opt, env, tmp) {
   const repo = name.toLowerCase();
   const nonce = crypto.randomBytes(16).toString("hex");
   const iat = Math.floor(Date.now() / 1000);
+  const model = reviewModel(env.FACTORY_REVIEW_MODEL);
   const body = Buffer.from(JSON.stringify({ v: 1, kid: "gate", role: "pr-reviewer", repo, pr, head, base: mergeBase,
-    model: reviewModel(env.FACTORY_REVIEW_MODEL), iat, exp: iat + 900, nonce, prompt_sha256: sha256(prompt) })).toString("base64url");
+    model, iat, exp: iat + 900, nonce, prompt_sha256: sha256(prompt) })).toString("base64url");
   const { publicKey, privateKey } = crypto.generateKeyPairSync("ed25519");
   const signature = crypto.sign(null, Buffer.from(`factory-role-envelope/v1.${body}`), privateKey).toString("base64url");
   const envelope = `FACTORY_ROLE_ENVELOPE=v1.${body}.${signature}`;
@@ -138,7 +139,7 @@ async function review(opt, env, tmp) {
   const options = {
     encoding: "utf8", timeout: 540_000, maxBuffer: 16_000_000,
     env: { PATH: env.PATH, HOME: tmp, TMPDIR: tmp, AGENT_OUT_DIR_ROOT: tmp, FACTORY_TASK_ID: taskId, FACTORY_BUNDLE_SHA256: digest,
-      FACTORY_REVIEW_MERGE_BASE: mergeBase, FACTORY_TRUSTED_DIR: work, FACTORY_PROFILE_MAP: release, FACTORY_BUNDLES_ROOT: bundles,
+      FACTORY_REVIEW_MERGE_BASE: mergeBase, FACTORY_MODEL_CAPABILITY: model, FACTORY_TRUSTED_DIR: work, FACTORY_PROFILE_MAP: release, FACTORY_BUNDLES_ROOT: bundles,
       FACTORY_BUNDLE_REF: "factory-review-run", AGENTGATEWAY_URL: env.AGENTGATEWAY_URL, AGENTGATEWAY_API_KEY: env.AGENTGATEWAY_API_KEY },
   };
   const child = await new Promise((resolve) => {
