@@ -39,7 +39,7 @@ const bad = pull("pod.yaml", "apiVersion: v1\nkind: Pod\nmetadata: {name: debug}
 
 // Reviewer simulé : écrit les lignes demandées à partir de l'enveloppe reçue.
 // `model` : alias que l'enveloppe doit porter ; un autre alias fait échouer le reviewer.
-function stubHarness(name, { verdict = "approve", lines = 1, status = 0, headSha, expect = "", stderr = "", findings = [], model = "" } = {}) {
+function stubHarness(name, { verdict = "approve", lines = 1, status = 0, headSha, expect = "", stderr = "", findings = [], model = "", capability = "" } = {}) {
   const dir = path.join(tmp, name, "factory/harnesses/pi");
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, "review-job.mjs"), `
@@ -49,6 +49,7 @@ if (!fs.readFileSync(process.env.FACTORY_TRUSTED_DIR + "/pr.diff", "utf8").inclu
 const line = fs.readFileSync(process.env.FACTORY_TRUSTED_DIR + "/task.md", "utf8").split("\\n")[0];
 const p = JSON.parse(Buffer.from(line.split(".")[1], "base64url"));
 if (${JSON.stringify(model)} && p.model !== ${JSON.stringify(model)}) process.exit(9);
+if (${JSON.stringify(capability)} && process.env.FACTORY_MODEL_CAPABILITY !== ${JSON.stringify(capability)}) process.exit(9);
 const hash = (v) => crypto.createHash("sha256").update(v).digest("hex");
 const record = { schema: "factory.review-verdict/v1", task_id: process.env.FACTORY_TASK_ID, repo: p.repo, pr: p.pr,
   head_sha: ${JSON.stringify(headSha ?? null)} ?? p.head, base_sha: process.env.FACTORY_REVIEW_MERGE_BASE, envelope_sha256: hash(line),
@@ -117,6 +118,16 @@ if (REAL) {
     const result = await gate(good, stubHarness("inconnu", { model: "text/strong" }), { env: { FACTORY_REVIEW_MODEL: "review/inconnu" } });
     assert.equal(result.conclusion, "success", result.reason);
   });
+  // Le Job compare FACTORY_MODEL_CAPABILITY à envelope.model : les deux viennent de la même valeur.
+  for (const [name, configured, alias] of [["défaut", undefined, "text/strong"], ["review/default", "review/default", "review/default"],
+    ["valeur inconnue", "review/inconnu", "text/strong"]]) {
+    test(`PLT-903 : le Job reçoit FACTORY_MODEL_CAPABILITY = alias de l'enveloppe (${name})`, async () => {
+      const env = configured ? { FACTORY_REVIEW_MODEL: configured } : {};
+      const job = stubHarness(`cap-${configured ? configured.replace("/", "-") : "defaut"}`, { model: alias, capability: alias });
+      const result = await gate(good, job, { env });
+      assert.equal(result.conclusion, "success", result.reason);
+    });
+  }
   test("la revue ne bloque pas la boucle : les événements réseau restent traités", async () => {
     let ticked = false;
     setTimeout(() => { ticked = true; }, 1);
