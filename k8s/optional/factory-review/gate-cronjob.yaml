@@ -78,12 +78,11 @@ spec:
                 - {name: FACTORY_REVIEW_REPO, value: SmadjaPaul/kube-ops}
                 # PLT-903 : le relecteur de la porte est MiniMax-M4 (review/default), pas le modèle qui
                 # écrit le code (text/strong) : la revue reste adverse. Le code épinglé (GATE_COMMIT)
-                # ne lit cette variable qu'après son déplacement ; jusque-là le défaut text/strong
-                # s'applique. Retour arrière : retirer cette ligne (le défaut du code reste text/strong).
-                - {name: FACTORY_REVIEW_MODEL, value: review/default}
+                # ne transmet pas encore l'alias au Job de revue (model_mismatch, 16/12) : la ligne
+                # FACTORY_REVIEW_MODEL est retirée jusqu'au correctif ; le défaut text/strong s'applique.
                 # Révision du relecteur : début du digest de l'image, puis .N si la consigne ou le contexte changent
                 # (GATE_COMMIT) sans nouvelle image. Un changement relit une fois chaque refus ouvert.
-                - {name: FACTORY_REVIEW_REVISION, value: "7e046cbd2bb2.1"}
+                - {name: FACTORY_REVIEW_REVISION, value: "7e046cbd2bb2.2"}
                 - {name: AGENTGATEWAY_URL, value: "http://agentgateway.agentgateway.svc.cluster.local:4000"}
                 - name: AGENTGATEWAY_API_KEY
                   valueFrom: {secretKeyRef: {name: factory-review-gate-llm, key: FACTORY_REVIEW_AGENTGATEWAY_KEY}}
