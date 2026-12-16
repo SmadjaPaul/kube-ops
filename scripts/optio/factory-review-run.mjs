@@ -103,15 +103,33 @@ export const CONTEXT_LIMIT = 200_000;
 // en fichier modifié ni en extrait d'un fichier citant. Liste minimale ; le contenu des autres fichiers reste à gitleaks.
 // `*secret*` et `*credentials*` épargnent les fichiers de code évidents (secret-scan.mjs, credentials.py) : ce sont
 // des noms de code, pas des valeurs ; un manifeste, un JSON, un YAML ou un texte de ce nom est exclu.
-const SENSITIVE = [/(^|\.)env(rc)?($|[._-])/, /^\.(npmrc|netrc)$/, /\.(pem|key|p12|pfx|tfstate|tfvars)(\.|$)/, /kubeconfig/, /^id_rsa/, /^id_ed25519/];
+const SENSITIVE = [/(^|\.)env(rc)?($|[._~-]|\d)/, /^\.(npmrc|netrc|pgpass)$/, /service[-_]?account.*\.json$/, /\.(pem|key|p12|pfx|tfstate|tfvars)(\.|$)/, /kubeconfig/, /^id_rsa/, /^id_ed25519/];
 const SENSITIVE_NAME = [/credentials/, /secret/];
 const SENSITIVE_DIRS = new Set(["secrets", ".ssh", ".aws", ".gnupg", ".kube"]);
 const CODE = /\.(mjs|cjs|js|jsx|ts|tsx|py|sh|bash|go|rs|rb|java|kt|c|h|cpp|cs|php)$/;
 // Le chemin est normalisé (séparateurs, casse, `./`, segments vides) puis jugé : chaque dossier contre SENSITIVE_DIRS,
 // le dernier segment contre les motifs. L'exception « code évident » ne vaut que pour `*secret*` et `*credentials*`
 // du dernier segment, jamais pour un dossier ni pour les autres motifs.
+// `git diff` quote par défaut un chemin non ASCII ou à caractères spéciaux ("dir/\303\251.env") : il est déquoté
+// (\NNN octal en octets UTF-8, \\, \", \t, \n...) avant le jugement, sans quoi le guillemet masquerait le nom.
+const ESCAPES = { a: "\x07", b: "\b", f: "\f", n: "\n", r: "\r", t: "\t", v: "\v", "\\": "\\", '"': '"' };
+export function unquoteGitPath(file) {
+  const text = String(file);
+  if (text.length < 2 || !text.startsWith('"') || !text.endsWith('"')) return text;
+  const bytes = [];
+  const body = Buffer.from(text.slice(1, -1), "utf8");
+  for (let i = 0; i < body.length; i++) {
+    if (body[i] !== 0x5c || i + 1 >= body.length) { bytes.push(body[i]); continue; }
+    const next = String.fromCharCode(body[i + 1]);
+    const octal = body.subarray(i + 1, i + 4).toString("latin1");
+    if (/^[0-3][0-7]{2}$/.test(octal)) { bytes.push(parseInt(octal, 8)); i += 3; }
+    else if (next in ESCAPES) { bytes.push(...Buffer.from(ESCAPES[next])); i += 1; }
+    else bytes.push(body[i]);
+  }
+  return Buffer.from(bytes).toString("utf8");
+}
 export function isSensitivePath(file) {
-  const parts = String(file).replace(/\\/g, "/").toLowerCase().split("/").filter((part) => part && part !== ".");
+  const parts = unquoteGitPath(file).replace(/\\/g, "/").toLowerCase().split("/").filter((part) => part && part !== ".");
   const name = parts.pop() ?? "";
   if (parts.some((dir) => SENSITIVE_DIRS.has(dir))) return true;
   return SENSITIVE.some((re) => re.test(name)) || (SENSITIVE_NAME.some((re) => re.test(name)) && !CODE.test(name));
