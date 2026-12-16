@@ -275,6 +275,19 @@ pi_echo 'error: test failed' 0
 pi_echo '{"event":"pi_runner_error","message":"rate_limited: gateway 429 (usage limit)"}' 1
 pi_echo 'error: test failed' 1 "You've hit your weekly limit · resets Dec 6, 5am (UTC)"
 
+# PLT-603 : une tâche Pi finie sur error_max_turns ne donne aucune nouvelle tentative.
+pi_turns="$tmp/pi-turns"
+mkdir -p "$pi_turns"
+jq -n '{data: {issues: {nodes: [{identifier: "PLT-900", title: "Travail", description: "Dépôt: kube-ops\n",
+  priority: 1, createdAt: "2026-01-01T00:00:00.000Z", url: "https://linear.app/boule/issue/PLT-900",
+  labels: {nodes: [{name: "wip:optio"}]}, assignee: null, relations: {nodes: []}}]}}}' >"$pi_turns/linear.json"
+jq -n '{works: [{name: "[PLT-900] Travail", state: "failed", agentType: "pi",
+  errorMessage: "max_turns: Pi turn limit reached (150) (error_max_turns)"}]}' >"$pi_turns/work.json"
+bash "$script" --linear "$pi_turns/linear.json" --work "$pi_turns/work.json" >"$pi_turns/out.json" ||
+  fail "reason=script_failed case=pi-turns"
+jq -e '(.create_tasks | length) == 0 and (.skipped[0].reason | test("error_max_turns"))' "$pi_turns/out.json" >/dev/null ||
+  fail "reason=relaunched_after_turn_cap out=$(cat "$pi_turns/out.json")"
+
 # --repos limite les tickets aux dépôts configurés dans Optio.
 jq -n '{data: {issues: {nodes: [
   {identifier: "PLT-950", title: "Site", description: "Dépôt: website\n", priority: 1},

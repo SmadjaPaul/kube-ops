@@ -12,8 +12,28 @@ HERE = Path(__file__).resolve().parent
 DEST = HERE.parents[1] / "bootstrap/argocd-root/hermes-engineering-application.yaml"
 
 
+def suivi_prompt():
+    """Consigne du job factory-suivi : section « Consigne » de FACTORY-SUIVI.md, sans blancs de tête ni de fin."""
+    body = (HERE / "FACTORY-SUIVI.md").read_text(encoding="utf-8").split("## Consigne\n", 1)[1]
+    return body.strip() + "\n"
+
+
+def suivi_files():
+    """Les deux fichiers du job, source unique dans Git, montés en lecture seule dans hermes-home/scripts."""
+    return {"factory_monitor.py": (HERE / "factory_monitor.py").read_text(encoding="utf-8"),
+            "factory-suivi-prompt.txt": suivi_prompt()}
+
+
 def render():
     values = json.loads((HERE / "values.json").read_text())
+    files = suivi_files()
+    values["extraResources"].append({
+        "apiVersion": "v1", "kind": "ConfigMap",
+        "metadata": {"name": "hermes-factory-suivi",
+                     "labels": {"app.kubernetes.io/part-of": "engineering-platform"}},
+        "data": files})
+    values["podAnnotations"]["checksum/hermes-factory-suivi"] = hashlib.sha256(
+        json.dumps(files, sort_keys=True).encode()).hexdigest()
     cm = next(r for r in values["extraResources"]
               if r["kind"] == "ConfigMap" and r["metadata"]["name"] == "hermes-managed-config")
     values["podAnnotations"]["checksum/hermes-managed-config"] = hashlib.sha256(
@@ -46,7 +66,12 @@ def render():
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true")
+    parser.add_argument("--print-prompt", action="store_true",
+                        help="écrit la consigne factory-suivi dérivée de FACTORY-SUIVI.md")
     args = parser.parse_args()
+    if args.print_prompt:
+        print(suivi_prompt(), end="")
+        return
     doc = render()
     if args.check:
         if not DEST.is_file() or json.loads(DEST.read_text()) != doc:

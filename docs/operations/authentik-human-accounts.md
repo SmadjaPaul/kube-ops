@@ -14,7 +14,7 @@ Les comptes humains déclarés dans Git sont dans `k8s/infrastructure/auth/authe
 | Compte | Groupe |
 |---|---|
 | `corinne.smadja`, `philippe.smadja`, `theo.smadja`, `manon.smadja` (boîte smadja.dev) | `family` |
-| `jocelyne` (sans boîte, e-mail saisi dans Authentik) | `family` |
+| `jocelyne`, `mamie` (sans boîte, e-mail saisi dans Authentik) | `family` |
 
 Renommer un login : `state: created` ne modifie jamais un compte. Pour un compte jamais utilisé, déclarer le nouveau login et retirer l'ancien par une entrée `state: absent` (identifiants seuls), puis la supprimer une fois appliquée. L'e-mail saisi dans Authentik sur l'ancien compte est perdu : le ressaisir.
 

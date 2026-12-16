@@ -19,3 +19,5 @@ resources:
   - metrics-connect.yaml
   - pg-freelance.yaml
   - freelance-database.yaml
+  - pg-headwind-mdm.yaml
+  - headwind-database.yaml

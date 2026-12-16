@@ -208,6 +208,12 @@ HUBBLE_KEPT = (
     "hubble_flows_processed_total",
     "hubble_lost_events_total",
 )
+# PLT-876 : la seule coupe partielle de flows_processed. La regle est figee :
+# l'elargir a un verdict de refus ou a un autre namespace doit echouer ici.
+HUBBLE_KOPIA_RULE = (
+    "hubble_flows_processed_total;velero;"
+    ".*-kopia-maintain-job-[0-9]+;(FORWARDED|REDIRECTED)"
+)
 # Options d'export exigees par les lecteurs (labelsContext, destinationContext).
 HUBBLE_REQUIRED_OPTIONS = {
     "hubble_drop_total": {
@@ -651,6 +657,18 @@ for family in HUBBLE_KEPT:
 #    serie, et Prometheus rejetterait les echantillons en double.
 if hubble_labeldrops:
     fail(f"{CILIUM_VALUES}: labeldrop interdit sur hubble : {hubble_labeldrops}")
+
+# 4. PLT-876 : toute regle qui touche flows_processed est exactement la regle
+#    figee (memes etiquettes sources, memes verdicts, namespace velero).
+if hubble_drops:
+    partial = [
+        (entry.get("sourceLabels"), entry.get("regex"))
+        for entry in values_relabelings("hubble.metrics.serviceMonitor.metricRelabelings", CILIUM_VALUES)
+        if "flows_processed" in str(entry.get("regex"))
+    ]
+    expected = [(["__name__", "source_namespace", "source_workload", "verdict"], HUBBLE_KOPIA_RULE)]
+    if partial != expected:
+        fail(f"{CILIUM_VALUES}: coupe partielle de hubble_flows_processed_total non admise : {partial}")
 
 # --- cas negatifs : les garde-fous doivent refuser un cas casse ---------------
 

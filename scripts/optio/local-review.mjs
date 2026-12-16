@@ -50,7 +50,8 @@ async function pages(get, url) {
 
 // Chemins réservés : la liste et son jugement restent ceux de pr-scope-check.sh et pr-gate.sh (renommages, RBAC par
 // contenu, liste incomplète). Une branche `optio/` factice impose le mode strict, quel que soit l'auteur : aucune
-// approbation n'est fournie, et les bornes de taille s'appliquent aussi.
+// approbation n'est fournie. Voie de merge automatique : pr-gate.sh --strict, donc l'ancienne taille (400 / 15, aucune
+// exclusion ni justification), pas la taille souple.
 async function scope(get, pull, files, tmp) {
   // Le pod exécute un commit épinglé : une liste ou une clé modifiée depuis sur la branche par défaut ferme la voie.
   for (const name of ["pr-scope-check.sh", "pr-gate.sh", "local-review.mjs"]) {
@@ -63,7 +64,7 @@ async function scope(get, pull, files, tmp) {
     head: { ref: "optio/local-review", sha: pull.head.sha }, changed_files: pull.changed_files }));
   fs.writeFileSync(path.join(dir, "files.json"), JSON.stringify(files));
   try {
-    execFileSync("bash", [path.join(scripts, "pr-gate.sh"), "--pull", path.join(dir, "pull.json"), "--files", path.join(dir, "files.json")],
+    execFileSync("bash", [path.join(scripts, "pr-gate.sh"), "--strict", "--pull", path.join(dir, "pull.json"), "--files", path.join(dir, "files.json")],
       { cwd: dir, env: { PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: dir }, stdio: "ignore", timeout: 60_000 });
     return null;
   } catch (error) {

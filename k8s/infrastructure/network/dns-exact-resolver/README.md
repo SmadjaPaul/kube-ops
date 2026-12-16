@@ -6,7 +6,12 @@ namespace, with one fixed address from `internal-gateway-pool`.
 
 ## Contract
 
-For each listed name (no wildcard, no apex, `tv.smadja.dev` excluded):
+`tv.smadja.dev` stays public for Internet clients; hybrid access and its
+validation matrix: [docs/operations/polyfin-acces-hybride.md](../../../../docs/operations/polyfin-acces-hybride.md).
+Only LAN and NetBird clients reach this resolver (through the UniFi or NetBird
+delegation). Internet clients never query it: they keep the public Cloudflare answers.
+
+For each listed name (no wildcard, no apex):
 
 | Type | Answer |
 | ---- | ------ |
@@ -51,7 +56,7 @@ contract test checks that. The UniFi list
 The list is static (38 names), but CI now guards its lifecycle:
 `tests/harness/dns-exact-resolver-routes-test.sh` fails when a deployed
 HTTPRoute attached to `gateway/internal` (k8s/applications, k8s/infrastructure)
-is missing from the list (except `tv.smadja.dev` and the apex), or when a listed
+is missing from the list (except the apex), or when a listed
 name is referenced by no manifest. On the `homelab-infra` side,
 `scripts/plt149/test_unifi_forward_subset.py` checks that the UniFi
 `FORWARD_DOMAIN` list is a subset of the local-first names.

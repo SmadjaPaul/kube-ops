@@ -1,0 +1,34 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: homelab-infra-ci-tf-plugin-cache
+  namespace: arc-runners
+  annotations:
+    argocd.argoproj.io/sync-wave: "5"
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+  labels:
+    app.kubernetes.io/part-of: github-actions-arc
+# PLT-881: OpenTofu provider cache shared by the homelab-infra static-ci jobs.
+# Each job used to restore a ~1.5 GB cache into its own per-pod /tmp volume
+# (longhorn-bulk-scratch): about 130 GB of HDD writes per day. This volume is
+# written once per new provider version and only read afterwards.
+# Single node, so ReadWriteOnce is mounted by every runner pod at once.
+# OpenTofu locks the cache directory against concurrent init (>= 1.10) and
+# checks every cached package against .terraform.lock.hcl before use; a job
+# that finds no lock entry downloads from the registry as before.
+# It is a cache: no backup (no Velero schedule covers arc-runners), rebuilt on
+# demand if lost. Pull-request jobs can write to it (they run PR code), and the
+# same scale set also runs privileged jobs (apply, OIDC, Doppler) that mount it.
+# Rule: only static-ci.yml (permissions: contents: read, no secret) may point
+# TF_PLUGIN_CACHE_DIR here; no job with a secret or OIDC may read it
+# (homelab-infra tests/tf-plugin-cache-guard-static.sh enforces it).
+# Growth: one entry per provider version, never pruned by OpenTofu. Resize
+# (allowVolumeExpansion) or recreate when it fills.
+# longhorn-fast is Retain: deleting this PVC leaves a Released PV and a Longhorn
+# volume. Delete both after recreating it (record it in docs/registre-operations.md).
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: longhorn-fast
+  resources:
+    requests:
+      storage: 10Gi

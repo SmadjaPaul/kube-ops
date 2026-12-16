@@ -107,7 +107,9 @@ spec:
           enabled: true
           auth: {enabled: true}
           persistence:
-            storageClass: longhorn-bulk
+            # PLT-885: small continuous writes kept the HDD mirror awake; fresh
+            # start on the NVMe tier (docs/operations/hermes-mongodb-nvme-migration-2026-12.md).
+            storageClass: longhorn-fast
             size: 10Gi
             resourcePolicy: keep
           resources:

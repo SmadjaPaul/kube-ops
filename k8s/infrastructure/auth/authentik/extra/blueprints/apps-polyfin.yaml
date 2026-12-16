@@ -41,6 +41,11 @@ entries:
   - model: authentik_policies.policybinding
     identifiers: {target: !KeyOf polyfin_application, group: !Find [authentik_core.group, [name, "friends"]]}
     attrs: {order: 30}
+  # Local-only users may use the household music instance on the LAN.
+  # The outer Cloudflare Access gate intentionally does not admit local-only.
+  - model: authentik_policies.policybinding
+    identifiers: {target: !KeyOf polyfin_application, group: !Find [authentik_core.group, [name, "local-only"]]}
+    attrs: {order: 40}
   - model: authentik_policies.policybinding
     identifiers: {target: !KeyOf polyfin_application, group: !Find [authentik_core.group, [name, "authentik-admins"]]}
     attrs: {order: 100}

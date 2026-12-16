@@ -38,7 +38,8 @@ const bad = pull("pod.yaml", "apiVersion: v1\nkind: Pod\nmetadata: {name: debug}
   "  volumes: [{name: root, hostPath: {path: /}}]\n");
 
 // Reviewer simulé : écrit les lignes demandées à partir de l'enveloppe reçue.
-function stubHarness(name, { verdict = "approve", lines = 1, status = 0, headSha, expect = "", stderr = "", findings = [] } = {}) {
+// `model` : alias que l'enveloppe doit porter ; un autre alias fait échouer le reviewer.
+function stubHarness(name, { verdict = "approve", lines = 1, status = 0, headSha, expect = "", stderr = "", findings = [], model = "", capability = "", context, hasContext, contextCheck } = {}) {
   const dir = path.join(tmp, name, "factory/harnesses/pi");
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, "review-job.mjs"), `
@@ -47,6 +48,10 @@ import fs from "node:fs";
 if (!fs.readFileSync(process.env.FACTORY_TRUSTED_DIR + "/pr.diff", "utf8").includes(${JSON.stringify(expect)})) process.exit(9);
 const line = fs.readFileSync(process.env.FACTORY_TRUSTED_DIR + "/task.md", "utf8").split("\\n")[0];
 const p = JSON.parse(Buffer.from(line.split(".")[1], "base64url"));
+if (${JSON.stringify(hasContext ?? null)} !== null && fs.existsSync(process.env.FACTORY_TRUSTED_DIR + "/pr-context.json") !== ${JSON.stringify(hasContext ?? null)}) process.exit(9);
+if (${contextCheck ? "true" : "false"} && !(${contextCheck ? contextCheck.toString() : "null"})(JSON.parse(fs.readFileSync(process.env.FACTORY_TRUSTED_DIR + "/pr-context.json", "utf8")))) process.exit(9);
+if (${JSON.stringify(model)} && p.model !== ${JSON.stringify(model)}) process.exit(9);
+if (${JSON.stringify(capability)} && process.env.FACTORY_MODEL_CAPABILITY !== ${JSON.stringify(capability)}) process.exit(9);
 const hash = (v) => crypto.createHash("sha256").update(v).digest("hex");
 const record = { schema: "factory.review-verdict/v1", task_id: process.env.FACTORY_TASK_ID, repo: p.repo, pr: p.pr,
   head_sha: ${JSON.stringify(headSha ?? null)} ?? p.head, base_sha: process.env.FACTORY_REVIEW_MERGE_BASE, envelope_sha256: hash(line),
@@ -58,17 +63,29 @@ for (let i = 0; i < ${lines}; i++) console.log("FACTORY_REVIEW_VERDICT=" + JSON.
 process.stderr.write(${JSON.stringify(stderr)});
 process.exit(${status});
 `);
+  // Producteur simulé (review-context.mjs de l'image) : `context` = fonction (head, base) -> texte écrit, ou "fail".
+  if (context) {
+    fs.writeFileSync(path.join(dir, "review-context.mjs"), `
+import fs from "node:fs";
+const a = process.argv; const opt = {}; for (let i = 2; i < a.length; i += 2) opt[a[i]] = a[i + 1];
+if (process.env.AGENTGATEWAY_API_KEY) process.exit(7);
+const make = ${context === "fail" ? "null" : context.toString()};
+if (!make) process.exit(1);
+fs.writeFileSync(opt["--out"], make(opt["--head"], opt["--base"]));
+`);
+  }
   fs.mkdirSync(path.join(tmp, "pr-reviewer"), { recursive: true });
   fs.writeFileSync(path.join(tmp, "pr-reviewer/output.schema.json"), "{}");
   return path.join(dir, "review-job.mjs");
 }
 
 // Revue puis publication sur un faux GitHub ; `pushed` simule un nouveau commit après la revue.
-async function gate(head, job, { pushed, from = base } = {}) {
+// `env` : variables de la porte (le modèle du relecteur), sans secret.
+async function gate(head, job, { pushed, from = base, env = {} } = {}) {
   const out = path.join(tmp, "record.json");
   const reviewed = await run(["--git", repo, "--repo", "o/r", "--pr", "7", "--head", head, "--base", from, "--job", job,
     "--bundles", process.env.FACTORY_BUNDLES_ROOT ?? tmp, "--out", out],
-  REAL ? process.env : { PATH: process.env.PATH, AGENTGATEWAY_URL: "http://127.0.0.1:9", AGENTGATEWAY_API_KEY: "test-key" });
+  REAL ? { ...process.env, ...env } : { PATH: process.env.PATH, AGENTGATEWAY_URL: "http://127.0.0.1:9", AGENTGATEWAY_API_KEY: "test-key", ...env });
   const writes = [];
   const fetchImpl = async (url, options) => {
     if (options.method !== "GET") {
@@ -100,7 +117,103 @@ if (REAL) {
     });
   }
 } else {
+  // PLT-768 : pr-context.json écrit avant l'empreinte du lot ; interrupteur FACTORY_REVIEW_CONTEXT=enabled.
+  const valid = (head, base) => JSON.stringify({ schema: "factory.review-context/v1", head, base, files: [], checks: [], omitted: [] });
+  const on = { FACTORY_REVIEW_CONTEXT: "enabled" };
+  test("contexte : interrupteur ouvert, le lot porte pr-context.json", async () => {
+    const result = await gate(good, stubHarness("ctx-ok", { context: valid, hasContext: true }), { env: on });
+    assert.equal(result.conclusion, "success", result.reason);
+  });
+  test("contexte : interrupteur absent, diff seul (producteur jamais appelé)", async () => {
+    const result = await gate(good, stubHarness("ctx-off", { context: "fail", hasContext: false }));
+    assert.equal(result.conclusion, "success", result.reason);
+  });
+  test("contexte : interrupteur à une autre valeur, diff seul", async () => {
+    const result = await gate(good, stubHarness("ctx-other", { context: "fail", hasContext: false }), { env: { FACTORY_REVIEW_CONTEXT: "1" } });
+    assert.equal(result.conclusion, "success", result.reason);
+  });
+  for (const [name, context, reason] of [
+    ["producteur en échec", "fail", "review_context_failed"],
+    ["SHA différent", (head, base) => JSON.stringify({ schema: "factory.review-context/v1", head: "0".repeat(40), base, files: [], checks: [], omitted: [] }), "review_context_invalid"],
+    ["base différente", (head) => JSON.stringify({ schema: "factory.review-context/v1", head, base: "1".repeat(40), files: [], checks: [], omitted: [] }), "review_context_invalid"],
+    ["JSON invalide", () => "{pas du json", "review_context_invalid"],
+    ["schéma inconnu", (head, base) => JSON.stringify({ schema: "autre", head, base }), "review_context_invalid"],
+    ["contexte trop gros", (head, base) => JSON.stringify({ schema: "factory.review-context/v1", head, base, files: [], checks: [], omitted: [], pad: "x".repeat(200001) }), "review_context_too_large"],
+    ["fichier absent", () => { process.exit(0); }, "review_context_invalid"],
+  ]) {
+    test(`contexte : ${name}, aucun verdict`, async () => {
+      const result = await gate(good, stubHarness(`ctx-${reason}-${name.length}`, { context }), { env: on });
+      assert.equal(result.reviewed.verdict, null);
+      assert.equal(result.reviewed.reason, reason);
+    });
+  }
+  // Fichiers SYNTHETIQUES, contenu factice évident : aucun vrai secret. Le filtre juge le nom, jamais le contenu.
+  const synthetic = (head, base) => JSON.stringify({ schema: "factory.review-context/v1", head, base, checks: [], omitted: [{ path: "gros.txt", reason: "too_large" }],
+    files: [".env", ".env.production", "server.pem", "deploy.key", "credentials.json", "my-secret.yaml", "dir/ID_RSA", "a/.ENV", "x.p12", "y.pfx", "id_ed25519.pub", "app.env", "prod.env", ".envrc", ".env-prod", ".npmrc", ".netrc", "terraform.tfstate", "prod.tfvars", "kubeconfig", "terraform.tfstate.backup", "terraform.tfvars.json", "prod.kubeconfig", "server.pem.bak", ".env_local", "secrets/db.yaml", "./Config\\Secrets/x.txt", "a/.ssh/config", ".aws/config", "app/.gnupg/pubring.kbx", "home/.kube/config", "./.ENV.Local"]
+      .flatMap((file, i) => [{ path: file, kind: i % 2 ? "reference" : "changed", truncated: false, content: "FAKE_VALUE=valeur-factice-pas-un-secret" }])
+      .concat([{ path: "src/app.mjs", kind: "changed", truncated: false, content: "export const ok = 1;" },
+        { path: "secret-scan.mjs", kind: "reference", truncated: false, content: "export const scan = 2;" },
+        { path: "README.md", kind: "changed", truncated: false, content: "Lisez-moi." },
+        { path: "src/environment.ts", kind: "reference", truncated: false, content: "export const env = 4;" },
+        { path: "docs/envision.md", kind: "changed", truncated: false, content: "Vision." },
+        { path: "src/secrets.js", kind: "reference", truncated: false, content: "export const code = 5;" },
+        { path: "docs/environment.md", kind: "changed", truncated: false, content: "Notes sur l'environnement." },
+        { path: "src/envelope.mjs", kind: "reference", truncated: false, content: "export const e = 3;" },
+        { path: "notes/cle.txt", kind: "changed", truncated: false, content: "-----BEGIN FAKE PRIVATE KEY-----\nFACTICE\n-----END FAKE PRIVATE KEY-----" }]) });
+  test("contexte sensible : absents des fichiers (modifiés et extraits), présents dans omitted, raison sensible", async () => {
+    const check = (ctx) => {
+      const gone = [".env", ".env.production", "server.pem", "deploy.key", "credentials.json", "my-secret.yaml", "dir/ID_RSA", "a/.ENV", "x.p12", "y.pfx", "id_ed25519.pub", "app.env", "prod.env", ".envrc", ".env-prod", ".npmrc", ".netrc", "terraform.tfstate", "prod.tfvars", "kubeconfig", "terraform.tfstate.backup", "terraform.tfvars.json", "prod.kubeconfig", "server.pem.bak", ".env_local", "secrets/db.yaml", "./Config\\Secrets/x.txt", "a/.ssh/config", ".aws/config", "app/.gnupg/pubring.kbx", "home/.kube/config", "./.ENV.Local"];
+      const paths = ctx.files.map((file) => file.path);
+      const omitted = Object.fromEntries(ctx.omitted.map((file) => [file.path, file.reason]));
+      return gone.every((file) => !paths.includes(file) && omitted[file] === "sensible") && omitted["gros.txt"] === "too_large" &&
+        JSON.stringify(ctx).includes("valeur-factice") === false &&
+        ctx.files.find((file) => file.path === "src/app.mjs")?.content === "export const ok = 1;" && paths.includes("secret-scan.mjs") &&
+        paths.includes("docs/environment.md") && ["README.md", "src/environment.ts", "docs/envision.md", "src/secrets.js"].every((file) => paths.includes(file)) && paths.includes("src/envelope.mjs") &&
+        paths.includes("notes/cle.txt");
+    };
+    const result = await gate(good, stubHarness("ctx-sens", { context: synthetic, contextCheck: check }), { env: on });
+    assert.equal(result.conclusion, "success", result.reason);
+  });
+  test("contexte sensible : un contenu de clé privée factice dans un fichier normal reste (gitleaks, hors périmètre ici)", async () => {
+    const check = (ctx) => ctx.files.some((file) => file.path === "notes/cle.txt" && file.content.includes("FAKE PRIVATE KEY"));
+    const result = await gate(good, stubHarness("ctx-cle", { context: synthetic, contextCheck: check }), { env: on });
+    assert.equal(result.conclusion, "success", result.reason);
+  });
+  test("contexte sensible : échec du filtre (files absent), aucun verdict", async () => {
+    const result = await gate(good, stubHarness("ctx-filtre", { context: (head, base) => JSON.stringify({ schema: "factory.review-context/v1", head, base, files: "x", checks: [], omitted: [] }) }), { env: on });
+    assert.equal(result.reviewed.verdict, null);
+    assert.equal(result.reviewed.reason, "review_context_filter_failed");
+  });
+  test("contexte sensible : aucune valeur ni chemin sensible dans la sortie de la porte", async () => {
+    const out = await run(["--git", repo, "--repo", "o/r", "--pr", "7", "--head", good, "--base", base, "--job", stubHarness("ctx-log", { context: synthetic }),
+      "--bundles", tmp, "--out", path.join(tmp, "r.json")], { PATH: process.env.PATH, AGENTGATEWAY_URL: "http://127.0.0.1:9", AGENTGATEWAY_API_KEY: "cle-factice-de-test", FACTORY_REVIEW_CONTEXT: "enabled" });
+    const text = JSON.stringify(out);
+    for (const needle of ["valeur-factice", "cle-factice-de-test", "FAKE PRIVATE KEY", "server.pem"]) assert.equal(text.includes(needle), false, needle);
+  });
   test("approve : success", async () => assert.equal((await gate(good, stubHarness("ok"))).conclusion, "success"));
+  // PLT-903 : le modèle du relecteur vient de la configuration de la porte ; le défaut reste text/strong.
+  test("PLT-903 : la porte demande l'alias de revue et le verdict est accepté", async () => {
+    const result = await gate(good, stubHarness("m4", { model: "review/default" }), { env: { FACTORY_REVIEW_MODEL: "review/default" } });
+    assert.equal(result.conclusion, "success", result.reason);
+  });
+  test("PLT-903 : sans configuration, la porte demande text/strong", async () => {
+    const result = await gate(good, stubHarness("defaut", { model: "text/strong" }));
+    assert.equal(result.conclusion, "success", result.reason);
+  });
+  test("PLT-903 : un alias hors liste est refusé, le défaut fait foi", async () => {
+    const result = await gate(good, stubHarness("inconnu", { model: "text/strong" }), { env: { FACTORY_REVIEW_MODEL: "review/inconnu" } });
+    assert.equal(result.conclusion, "success", result.reason);
+  });
+  // Le Job compare FACTORY_MODEL_CAPABILITY à envelope.model : les deux viennent de la même valeur.
+  for (const [name, configured, alias] of [["défaut", undefined, "text/strong"], ["review/default", "review/default", "review/default"],
+    ["valeur inconnue", "review/inconnu", "text/strong"]]) {
+    test(`PLT-903 : le Job reçoit FACTORY_MODEL_CAPABILITY = alias de l'enveloppe (${name})`, async () => {
+      const env = configured ? { FACTORY_REVIEW_MODEL: configured } : {};
+      const job = stubHarness(`cap-${configured ? configured.replace("/", "-") : "defaut"}`, { model: alias, capability: alias });
+      const result = await gate(good, job, { env });
+      assert.equal(result.conclusion, "success", result.reason);
+    });
+  }
   test("la revue ne bloque pas la boucle : les événements réseau restent traités", async () => {
     let ticked = false;
     setTimeout(() => { ticked = true; }, 1);
