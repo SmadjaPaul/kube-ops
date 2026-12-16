@@ -105,3 +105,22 @@ python3 "$HA" music search "<un titre Polyfin>"                # utilise HA_AGEN
 ```
 
 Aucun import OpenTofu n'est à refaire : l'entrée n'est plus suivie, et le plan `home-assistant` doit rester vide.
+
+## Échéances et rappels des jetons (PRD-205)
+
+Registre (source de vérité) : `k8s/infrastructure/monitoring/prometheus-stack/token-deadlines.json`, publié en ConfigMap `token-deadlines` (namespace `monitoring`). Le relevé compare le registre aux règles Prometheus du même root (`python3 -I scripts/token-deadlines.py`) : une ligne par instance avec `expires_at` (date déclarée ou `ABSENT`), `reminder` (date du rappel) et `status` (`REMINDER_SET`, `NO_DEADLINE`, `REMINDER_MISSING`, `REMINDER_DRIFT`) ; sortie 1 si un rappel annoncé n'est pas armé, sortie 2 si le registre est illisible. Le relevé est statique : il ignore la date du jour, et `REMINDER_SET` ne dit pas que le jeton est encore valide. Échéance passée = jeton expiré : l'alerte reste active (voulu) jusqu'au renouvellement et au changement de la date.
+
+| Instance | Échéance | Rappel | Source |
+|---|---|---|---|
+| `ha-reconciler-token` | 21/02/2027 | 22/01/2027 | registre des jetons Maison (Atlas) |
+| `ma-ha-token` | 24/11/2027 | 25/10/2027 | jeton MA d'un an de l'entrée `music_assistant` de HA (approximatif) |
+| `ma-admin-token` | absente | aucun | Secret `ma-reconcile-token` : création hors Git |
+
+### Renouvellement du jeton MA administrateur (`svc-ma-reconcile`)
+
+Le jeton est une valeur, pas une ligne de Git : ni affiché, ni journalisé, ni écrit dans un ticket. La procédure est décrite ici ; aucun script ne la joue, seule sa qualification est automatisée (lecture seule, sans création ni révocation).
+
+1. Créer un jeton longue durée administrateur du compte `svc-ma-reconcile` dans Music Assistant (`auth/token/create`). La valeur reste dans le terminal.
+2. Qualifier le nouveau jeton **avant toute écriture** : `read -rs APP_MA_RECONCILE_TOKEN && export APP_MA_RECONCILE_TOKEN && bash scripts/ma-admin-token-check.sh; unset APP_MA_RECONCILE_TOKEN`. Verdicts : `MA_ADMIN_TOKEN=OK` (accepté, sortie 0), `=REFUSE` (401/403, ou autre que `svc-ma-reconcile` de rôle `admin` d'après `auth/me`, sortie 1), `=ERROR` (MA injoignable ou jeton absent, sortie 2). Sans `OK`, ne pas toucher au Secret : l'ancien jeton reste en place.
+3. Après `OK` seulement, remplacer la valeur du Secret `music-assistant/ma-reconcile-token` (clé `token`) par saisie masquée — geste de Paul, car une rotation exige l'identité opérateur (`cd ../homelab-infra && just kubectl …` charge le kubeconfig opérateur validé) ; `scripts/kubectl-rw.sh` ne s'applique pas ici (namespace `music-assistant` hors du périmètre agent-operator, écriture de Secret interdite à cette identité par la policy `agent-operator-guard`) : `read -rs NEW_MA_TOKEN; export NEW_MA_TOKEN; [ -n "$NEW_MA_TOKEN" ] && jq -nc '{stringData:{token:$ENV.NEW_MA_TOKEN}}' | (cd ../homelab-infra && just kubectl -n music-assistant patch secret ma-reconcile-token --type merge --patch-file=/dev/stdin); unset NEW_MA_TOKEN`. Le jeton passe par l'environnement du shell puis par l'entrée standard de kubectl : ni arguments du processus (lisibles par `ps`), ni fichier, ni journal. Révoquer l'ancien jeton (`auth/token/revoke`) seulement après un patch réussi.
+4. Déclarer la nouvelle échéance (jeton MA d'un an) : date et nom d'alerte dans `token-deadlines.json`, plus une règle Prometheus portant son epoch ; le relevé doit alors rendre `REMINDER_SET`. Le jeton administrateur n'a pas d'échéance déclarée aujourd'hui ; sans date, le rappel reste muet.

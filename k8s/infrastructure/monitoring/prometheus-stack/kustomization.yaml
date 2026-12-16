@@ -29,6 +29,17 @@ resources:
   - optio-rules.yaml
   # PRD-137 : echeance du jeton Home Assistant de l'utilisateur `reconciler`.
   - home-assistant-token-rules.yaml
+  # PRD-205 : rappels des echeances declarees (source de verite : token-deadlines.json).
+  - token-deadlines-rules.yaml
+
+# PRD-205 : le registre des echeances est publie dans le cluster (lecture sans Git).
+configMapGenerator:
+  - name: token-deadlines
+    namespace: monitoring
+    files:
+      - token-deadlines.json
+generatorOptions:
+  disableNameSuffixHash: true
 
 patches:
   - path: kube-apiserver-cardinality-patch.json
