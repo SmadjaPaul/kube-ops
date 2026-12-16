@@ -196,3 +196,5 @@ tests/harness/optio-volume-retention-contract-test.sh
 tests/harness/hermes-engineering-boundary-test.sh
 # PLT-843 : egress du routeur NetBird homelab (node par entite, jamais par CIDR).
 tests/harness/netbird-homelab-router-contract-test.sh
+# PRD-204 : la CI joue le contrat du registre secret-free des jetons Maison.
+tests/harness/maison-token-registry-test.sh
