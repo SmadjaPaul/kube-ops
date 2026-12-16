@@ -99,6 +99,25 @@ export function diffRange(git, base, head) {
 // n'hérite d'aucune variable du processus (ni clé de modèle). Fermé : un échec, un fichier trop gros, invalide ou lié à
 // un autre SHA arrête la revue (aucun verdict), jamais une revue sur un contexte partiel ou mal lié.
 export const CONTEXT_LIMIT = 200_000;
+// Chemins sensibles, jugés sur le nom de fichier seul, sans tenir compte de la casse : jamais envoyés au modèle, ni
+// en fichier modifié ni en extrait d'un fichier citant. Liste minimale ; le contenu des autres fichiers reste à gitleaks.
+// `*secret*` et `*credentials*` épargnent les fichiers de code évidents (secret-scan.mjs, credentials.py) : ce sont
+// des noms de code, pas des valeurs ; un manifeste, un JSON, un YAML ou un texte de ce nom est exclu.
+const SENSITIVE = [/^\.env$/, /^\.env\./, /\.pem$/, /\.key$/, /\.p12$/, /\.pfx$/, /^id_rsa/, /^id_ed25519/];
+const SENSITIVE_NAME = [/credentials/, /secret/];
+const CODE = /\.(mjs|cjs|js|jsx|ts|tsx|py|sh|bash|go|rs|rb|java|kt|c|h|cpp|cs|php)$/;
+export function isSensitivePath(file) {
+  const name = String(file).split("/").pop().toLowerCase();
+  return SENSITIVE.some((re) => re.test(name)) || (SENSITIVE_NAME.some((re) => re.test(name)) && !CODE.test(name));
+}
+// Retire du contexte produit les fichiers sensibles et consigne chacun dans `omitted` (chemin et raison, jamais le contenu).
+export function filterContext(context) {
+  if (!Array.isArray(context.files) || !Array.isArray(context.omitted)) throw new Error("review_context_filter_failed");
+  const dropped = context.files.filter((file) => typeof file?.path !== "string" || isSensitivePath(file.path));
+  return { ...context,
+    files: context.files.filter((file) => !dropped.includes(file)),
+    omitted: [...context.omitted, ...dropped.map((file) => ({ path: String(file?.path), reason: "sensible" }))] };
+}
 export function writeContext({ git, job, head, mergeBase, work, tmp }) {
   const script = path.join(path.dirname(job), "review-context.mjs");
   const out = path.join(work, "pr-context.json");
@@ -116,9 +135,17 @@ export function writeContext({ git, job, head, mergeBase, work, tmp }) {
     if (bytes.length > CONTEXT_LIMIT) fail("review_context_too_large");
     const context = JSON.parse(bytes.toString("utf8"));
     if (context?.schema !== "factory.review-context/v1" || context.head !== head || context.base !== mergeBase) fail("review_context_invalid");
+    let filtered;
+    try {
+      filtered = Buffer.from(JSON.stringify(filterContext(context)));
+      if (filtered.length > CONTEXT_LIMIT) fail("review_context_too_large");
+    } catch (error) {
+      fail(error.message === "review_context_too_large" ? error.message : "review_context_filter_failed");
+    }
+    fs.writeFileSync(out, filtered, { mode: 0o600 });
   } catch (error) {
     fs.rmSync(out, { force: true });
-    fail(error.message === "review_context_too_large" ? error.message : "review_context_invalid");
+    fail(/^review_context_(too_large|filter_failed)$/.test(error.message) ? error.message : "review_context_invalid");
   }
 }
 

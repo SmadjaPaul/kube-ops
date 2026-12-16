@@ -239,17 +239,31 @@ Ce que le modèle reçoit en plus du diff (code de `review-context.mjs`, agent-h
 - 150 000 caractères au total dans le producteur, 200 000 au rendu, 1 Mo pour le lot.
 
 Source : les objets Git du clone fait par la porte, à la tête et à la merge-base exactes ; rien n'est exécuté ni lu hors
-du clone. Le producteur n'a pas la clé du modèle (environnement réduit). Aucune liste de refus de chemins : le
-producteur ne filtre ni `.env`, ni clés, ni fichiers dont le nom évoque un secret.
+du clone. Le contexte ne contient que du contenu Git de la PR : jamais l'environnement du runner, de valeur injectée
+par Doppler ni de lecture de secret. Le producteur tourne dans un sous-processus à environnement réduit (`PATH`,
+`HOME` temporaire, configuration Git neutralisée), sans clé du modèle ; ses sorties sont ignorées.
 
-Ce qui précède : le diff complet part déjà au modèle ; `gitleaks` est un check obligatoire de la PR, donc un secret
-ajouté par la PR est censé être bloqué avant. Le modèle est servi par Agentgateway, qui le route vers le fournisseur
-MiniMax (alias `review/default`) : tout ce qui est envoyé quitte le cluster.
+Filtre de chemins (`filterContext` dans `factory-review-run.mjs`, après la production du contexte) : un fichier dont le
+nom (dernier segment, sans tenir compte de la casse) correspond n'est jamais envoyé, ni en fichier modifié ni en extrait
+d'un fichier citant. Chacun est ajouté à `omitted` avec son chemin et la raison `sensible`, jamais son contenu.
+Motifs exacts : `.env`, `.env.*`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `id_rsa*`, `id_ed25519*`, `*credentials*`,
+`*secret*`. Choix pour les deux derniers : un fichier de code évident (`.mjs .cjs .js .jsx .ts .tsx .py .sh .bash .go
+.rs .rb .java .kt .c .h .cpp .cs .php`) n'est pas exclu (`secret-scan.mjs`), parce que son nom décrit du code ; un YAML,
+JSON, texte ou autre du même nom l'est. Échec du filtre (forme inattendue) : `review_context_filter_failed`, aucun
+verdict. Limite : le filtre juge le nom, pas le contenu. Un secret dans un fichier normal reste du ressort de
+`gitleaks` (check obligatoire de la PR). Le diff lui-même (`pr.diff`) part déjà au modèle tel quel, y compris pour un
+fichier au nom sensible : le filtre ne s'y applique pas.
 
-Risque résiduel : un secret déjà commité dans un fichier du dépôt qui cite un fichier modifié, ou dans un fichier modifié
-resté sous `gitleaks`, partirait au fournisseur dans un extrait ou un fichier complet. Protection possible, non codée
-(à décider) : liste de refus de chemins dans le producteur (`.env*`, `*secret*`, `*.pem`, `*.key`, `*credentials*`,
-`id_*`) appliquée aux deux sources de fichiers, avec l'omission journalisée dans `omitted`.
+Journaux : `factory-review-run.mjs` ne sort que des codes de listes fermées (raison, cause, code de sortie, jetons) ;
+il n'écrit ni le contexte, ni stderr, ni une valeur d'environnement. Tests (`factory-review-e2e.mjs`) : fichiers
+synthétiques, sensibles absents des deux sources et présents dans `omitted`, fichier normal intact, sortie sans valeur
+factice ni clé d'API de test.
+
+Ce qui précède : `gitleaks` est un check obligatoire de la PR. Le modèle est servi par Agentgateway, qui le route vers le
+fournisseur MiniMax (alias `review/default`) : tout ce qui est envoyé quitte le cluster.
+
+Risque résiduel : un secret déjà commité dans un fichier au nom ordinaire, qui cite un fichier modifié ou qui est
+modifié, partirait au fournisseur ; `gitleaks` est la seule protection de contenu.
 
 Canal de confiance : `scripts/optio/factory-review-gate.mjs`, CronJob `factory-review-gate` de
 `factory-review-control` (actif, toutes les 5 minutes, dépôt kube-ops seul). Il relit les têtes sans check de l'App, puis publie. Sans verdict, il ne
