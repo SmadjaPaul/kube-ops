@@ -94,6 +94,34 @@ export function diffRange(git, base, head) {
   return { mergeBase, range };
 }
 
+// Producteur de `pr-context.json` (agent-harness docs/optio-pi-roles.md, review-context.mjs de la même image que
+// review-job.mjs). Il ne lit que les objets Git du dépôt cloné à head et merge-base, sans rien exécuter de la PR, et
+// n'hérite d'aucune variable du processus (ni clé de modèle). Fermé : un échec, un fichier trop gros, invalide ou lié à
+// un autre SHA arrête la revue (aucun verdict), jamais une revue sur un contexte partiel ou mal lié.
+export const CONTEXT_LIMIT = 200_000;
+export function writeContext({ git, job, head, mergeBase, work, tmp }) {
+  const script = path.join(path.dirname(job), "review-context.mjs");
+  const out = path.join(work, "pr-context.json");
+  try {
+    execFileSync(process.execPath, [script, "--git", git, "--head", head, "--base", mergeBase, "--out", out], {
+      env: { PATH: process.env.PATH, HOME: tmp, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" },
+      stdio: ["ignore", "ignore", "ignore"], timeout: 60_000, maxBuffer: 1_000_000,
+    });
+  } catch {
+    fs.rmSync(out, { force: true });
+    fail("review_context_failed");
+  }
+  try {
+    const bytes = fs.readFileSync(out);
+    if (bytes.length > CONTEXT_LIMIT) fail("review_context_too_large");
+    const context = JSON.parse(bytes.toString("utf8"));
+    if (context?.schema !== "factory.review-context/v1" || context.head !== head || context.base !== mergeBase) fail("review_context_invalid");
+  } catch (error) {
+    fs.rmSync(out, { force: true });
+    fail(error.message === "review_context_too_large" ? error.message : "review_context_invalid");
+  }
+}
+
 async function review(opt, env, tmp) {
   const { "--git": dir, "--repo": name, "--pr": rawPr, "--head": head, "--base": base } = opt;
   const { "--job": job, "--bundles": bundles, "--out": out } = opt;
@@ -114,6 +142,10 @@ async function review(opt, env, tmp) {
       fs.writeFileSync(path.join(work, `trusted-${doc}`), git("cat-file", "blob", `${mergeBase}:${doc}`));
     }
   }
+
+  // PLT-768 : contexte borné à la tête exacte, écrit AVANT le calcul de l'empreinte du lot. Interrupteur :
+  // FACTORY_REVIEW_CONTEXT=enabled ; toute autre valeur ou son absence = diff seul (retour arrière).
+  if (env.FACTORY_REVIEW_CONTEXT === "enabled") writeContext({ git: dir, job, head, mergeBase, work, tmp });
 
   // Le reviewer n'a aucun outil : sans le schéma dans la consigne, le modèle invente des clés.
   const prompt = `${PROMPT}\n${fs.readFileSync(path.join(bundles, "pr-reviewer/output.schema.json"), "utf8")}`;

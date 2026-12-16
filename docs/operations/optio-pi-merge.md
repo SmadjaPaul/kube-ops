@@ -211,6 +211,17 @@ de la clé `review-gate` et `text/strong` reste son défaut, donc aucun verrou r
 (agent-harness) admettant l'alias. Retour arrière : retirer la ligne `FACTORY_REVIEW_MODEL` du CronJob de la
 porte.
 
+Contexte borné au SHA (PLT-768) : avec `FACTORY_REVIEW_CONTEXT=enabled`, `factory-review-run.mjs` écrit
+`pr-context.json` dans le lot, avant le calcul de `FACTORY_BUNDLE_SHA256`. Le producteur est le
+`review-context.mjs` de l'image du relecteur (même dossier que `review-job.mjs`). Il ne lit que les objets Git du
+clone à la tête et à la merge-base, avec un environnement réduit (aucune clé). Limites de l'image : 40 000 caractères
+par fichier, 8 000 par extrait, 150 000 au total ; ce script refuse plus de 200 000 octets, un autre schéma, une autre
+tête ou une autre base. Échec fermé : producteur en échec, fichier absent, invalide ou trop gros donnent
+`review_context_failed`, `review_context_invalid` ou `review_context_too_large`, sans verdict (le check reste en
+échec, jamais une revue sur un contexte partiel). Défaut : désactivé (aucune valeur = diff seul). Activation :
+ajouter `{name: FACTORY_REVIEW_CONTEXT, value: enabled}` au CronJob de la porte et avancer `GATE_COMMIT` sur le merge
+de ce code (PR réservée, merge de Paul). Retour arrière : retirer cette ligne ; la revue reprend sur le diff seul.
+
 Canal de confiance : `scripts/optio/factory-review-gate.mjs`, CronJob `factory-review-gate` de
 `factory-review-control` (actif, toutes les 5 minutes, dépôt kube-ops seul). Il relit les têtes sans check de l'App, puis publie. Sans verdict, il ne
 publie rien : le check absent bloque et le passage suivant réessaie, trois essais par tête et par fenêtre de

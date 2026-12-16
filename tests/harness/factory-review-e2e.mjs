@@ -39,7 +39,7 @@ const bad = pull("pod.yaml", "apiVersion: v1\nkind: Pod\nmetadata: {name: debug}
 
 // Reviewer simulé : écrit les lignes demandées à partir de l'enveloppe reçue.
 // `model` : alias que l'enveloppe doit porter ; un autre alias fait échouer le reviewer.
-function stubHarness(name, { verdict = "approve", lines = 1, status = 0, headSha, expect = "", stderr = "", findings = [], model = "", capability = "" } = {}) {
+function stubHarness(name, { verdict = "approve", lines = 1, status = 0, headSha, expect = "", stderr = "", findings = [], model = "", capability = "", context, hasContext } = {}) {
   const dir = path.join(tmp, name, "factory/harnesses/pi");
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, "review-job.mjs"), `
@@ -48,6 +48,7 @@ import fs from "node:fs";
 if (!fs.readFileSync(process.env.FACTORY_TRUSTED_DIR + "/pr.diff", "utf8").includes(${JSON.stringify(expect)})) process.exit(9);
 const line = fs.readFileSync(process.env.FACTORY_TRUSTED_DIR + "/task.md", "utf8").split("\\n")[0];
 const p = JSON.parse(Buffer.from(line.split(".")[1], "base64url"));
+if (${JSON.stringify(hasContext ?? null)} !== null && fs.existsSync(process.env.FACTORY_TRUSTED_DIR + "/pr-context.json") !== ${JSON.stringify(hasContext ?? null)}) process.exit(9);
 if (${JSON.stringify(model)} && p.model !== ${JSON.stringify(model)}) process.exit(9);
 if (${JSON.stringify(capability)} && process.env.FACTORY_MODEL_CAPABILITY !== ${JSON.stringify(capability)}) process.exit(9);
 const hash = (v) => crypto.createHash("sha256").update(v).digest("hex");
@@ -61,6 +62,17 @@ for (let i = 0; i < ${lines}; i++) console.log("FACTORY_REVIEW_VERDICT=" + JSON.
 process.stderr.write(${JSON.stringify(stderr)});
 process.exit(${status});
 `);
+  // Producteur simulé (review-context.mjs de l'image) : `context` = fonction (head, base) -> texte écrit, ou "fail".
+  if (context) {
+    fs.writeFileSync(path.join(dir, "review-context.mjs"), `
+import fs from "node:fs";
+const a = process.argv; const opt = {}; for (let i = 2; i < a.length; i += 2) opt[a[i]] = a[i + 1];
+if (process.env.AGENTGATEWAY_API_KEY) process.exit(7);
+const make = ${context === "fail" ? "null" : context.toString()};
+if (!make) process.exit(1);
+fs.writeFileSync(opt["--out"], make(opt["--head"], opt["--base"]));
+`);
+  }
   fs.mkdirSync(path.join(tmp, "pr-reviewer"), { recursive: true });
   fs.writeFileSync(path.join(tmp, "pr-reviewer/output.schema.json"), "{}");
   return path.join(dir, "review-job.mjs");
@@ -104,6 +116,36 @@ if (REAL) {
     });
   }
 } else {
+  // PLT-768 : pr-context.json écrit avant l'empreinte du lot ; interrupteur FACTORY_REVIEW_CONTEXT=enabled.
+  const valid = (head, base) => JSON.stringify({ schema: "factory.review-context/v1", head, base, files: [], checks: [], omitted: [] });
+  const on = { FACTORY_REVIEW_CONTEXT: "enabled" };
+  test("contexte : interrupteur ouvert, le lot porte pr-context.json", async () => {
+    const result = await gate(good, stubHarness("ctx-ok", { context: valid, hasContext: true }), { env: on });
+    assert.equal(result.conclusion, "success", result.reason);
+  });
+  test("contexte : interrupteur absent, diff seul (producteur jamais appelé)", async () => {
+    const result = await gate(good, stubHarness("ctx-off", { context: "fail", hasContext: false }));
+    assert.equal(result.conclusion, "success", result.reason);
+  });
+  test("contexte : interrupteur à une autre valeur, diff seul", async () => {
+    const result = await gate(good, stubHarness("ctx-other", { context: "fail", hasContext: false }), { env: { FACTORY_REVIEW_CONTEXT: "1" } });
+    assert.equal(result.conclusion, "success", result.reason);
+  });
+  for (const [name, context, reason] of [
+    ["producteur en échec", "fail", "review_context_failed"],
+    ["SHA différent", (head, base) => JSON.stringify({ schema: "factory.review-context/v1", head: "0".repeat(40), base, files: [], checks: [], omitted: [] }), "review_context_invalid"],
+    ["base différente", (head) => JSON.stringify({ schema: "factory.review-context/v1", head, base: "1".repeat(40), files: [], checks: [], omitted: [] }), "review_context_invalid"],
+    ["JSON invalide", () => "{pas du json", "review_context_invalid"],
+    ["schéma inconnu", (head, base) => JSON.stringify({ schema: "autre", head, base }), "review_context_invalid"],
+    ["contexte trop gros", (head, base) => JSON.stringify({ schema: "factory.review-context/v1", head, base, files: [], checks: [], omitted: [], pad: "x".repeat(200001) }), "review_context_too_large"],
+    ["fichier absent", () => { process.exit(0); }, "review_context_invalid"],
+  ]) {
+    test(`contexte : ${name}, aucun verdict`, async () => {
+      const result = await gate(good, stubHarness(`ctx-${reason}-${name.length}`, { context }), { env: on });
+      assert.equal(result.reviewed.verdict, null);
+      assert.equal(result.reviewed.reason, reason);
+    });
+  }
   test("approve : success", async () => assert.equal((await gate(good, stubHarness("ok"))).conclusion, "success"));
   // PLT-903 : le modèle du relecteur vient de la configuration de la porte ; le défaut reste text/strong.
   test("PLT-903 : la porte demande l'alias de revue et le verdict est accepté", async () => {
