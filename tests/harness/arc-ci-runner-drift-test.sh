@@ -466,7 +466,14 @@ locked_entries = tomllib.loads((root / "images/arc-ci-runner/mise.lock").read_te
 locked_by_version = {entry["version"]: entry for entry in locked_entries}
 assert set(declared_versions) == set(locked_by_version), (declared_versions, list(locked_by_version))
 gh_entries = tomllib.loads((root / "images/arc-ci-runner/mise.lock").read_text())["tools"]["gh"]
-assert [entry["version"] for entry in gh_entries] == ["2.106.0"], gh_entries
+assert [entry["version"] for entry in gh_entries] == ["2.106.0", "2.106.1"], gh_entries
+# Several [[tools.X]] blocks are the mise format for several versions, kept during
+# the transition: each declared version is locked exactly once, nothing else.
+image_tools = tomllib.loads((root / "images/arc-ci-runner/mise.toml").read_text())["tools"]
+image_lock = tomllib.loads((root / "images/arc-ci-runner/mise.lock").read_text())["tools"]
+for tool in ("gh", "node", "npm:pnpm"):
+    locked = [entry["version"] for entry in image_lock[tool]]
+    assert sorted(image_tools[tool]) == sorted(locked), (tool, image_tools[tool], locked)
 for version in declared_versions:
     for platform in ("linux-x64", "linux-arm64"):
         section = locked_by_version[version][f"platforms.{platform}"]
