@@ -198,11 +198,83 @@ Conditions pour lever `"apply": false` (PR sur chemin réservé, merge de Paul) 
 ## Check `factory-review` (PLT-768, actif sur kube-ops)
 
 `scripts/optio/factory-review-publish.mjs` publie le check `factory-review` (PLT-768).
-`scripts/optio/factory-review-run.mjs` produit son verdict avec le reviewer Pi, hors PLT-683, dans l'image `factory-optio-pi@sha256:dc856cc82c08d39fd12c509b5e15e243eae72bed5b46841e7ab9dd88886d92e3` (agent-harness `1b61cb5`, correctif du bloc `<think>` de MiniMax inclus). Banc réel : `tests/harness/factory-review-e2e.mjs`.
+`scripts/optio/factory-review-run.mjs` produit son verdict avec le reviewer Pi, hors PLT-683, dans l'image `factory-optio-pi@sha256:4844736b3ad009bf3aff9f75fb964b8c05e4efe44658ad946f993d2979ff158a` (agent-harness `384c781`, qui contient `70c5301` : effort de raisonnement M4 à `low`, PLT-907). Banc réel : `tests/harness/factory-review-e2e.mjs`.
 `success` exige un verdict `factory.review-verdict/v1` `approve` valide pour la tête et la merge-base, une PR sur la
 branche par défaut et un relecteur distinct de l'auteur (jamais l'App Factory). Tout le reste donne `failure`.
 Le check PR-Agent n'est pas une preuve : la 0.51.0 peut conclure `success` sans verdict du modèle.
 Sans `FACTORY_REVIEW_PUBLISH=enabled`, le script ne fait aucun appel.
+Le relecteur est MiniMax-M4 (`review/default`, alias de la passerelle), pas le modèle qui écrit le code
+(`text/strong`, MiniMax-M3) : la revue reste adverse (PLT-903). L'alias vient de la configuration de la porte
+(`FACTORY_REVIEW_MODEL`, `k8s/optional/factory-review/gate-cronjob.yaml`) ; le code n'admet que les deux alias
+de la clé `review-gate` et `text/strong` reste son défaut, donc aucun verrou réduit. Le code de la porte est
+épinglé (`GATE_COMMIT`) : la ligne n'agit qu'après le déplacement de l'épingle, qui attend la PR du harnais
+(agent-harness) admettant l'alias. Retour arrière : retirer la ligne `FACTORY_REVIEW_MODEL` du CronJob de la
+porte.
+
+Contexte borné au SHA (PLT-768) : avec `FACTORY_REVIEW_CONTEXT=enabled`, `factory-review-run.mjs` écrit
+`pr-context.json` dans le lot, avant le calcul de `FACTORY_BUNDLE_SHA256`. Le producteur est le
+`review-context.mjs` de l'image du relecteur (même dossier que `review-job.mjs`). Il ne lit que les objets Git du
+clone à la tête et à la merge-base, avec un environnement réduit (aucune clé). Limites de l'image : 40 000 caractères
+par fichier, 8 000 par extrait, 150 000 au total ; ce script refuse plus de 200 000 octets, un autre schéma, une autre
+tête ou une autre base. Échec fermé : producteur en échec, fichier absent, invalide ou trop gros donnent
+`review_context_failed`, `review_context_invalid` ou `review_context_too_large`, sans verdict (le check reste en
+échec, jamais une revue sur un contexte partiel). Défaut du code : désactivé (aucune valeur = diff seul).
+État (PLT-768) : contexte ACTIVÉ sur la porte. Le CronJob porte `{name: FACTORY_REVIEW_CONTEXT, value: enabled}`,
+`GATE_COMMIT` est sur `c4346604` (merge du durcissement du filtre de chemins sensibles, #2754, après #2750 et #2752 : la porte récupère donc le contexte et
+son filtre ensemble) et `FACTORY_REVIEW_REVISION` finit par `.3` (chaque refus ouvert est relu une fois). Ordre suivi :
+image du relecteur (#2748, contient `review-context.mjs`), code du producteur (#2749), filtre (#2750), activation
+(cette PR, réservée, merge de Paul). L'activation touche TOUTES les revues de la porte. Les secrets sont dans Doppler et
+le producteur n'y accède pas (il ne reçoit que PATH, HOME et GIT_*, voir #2750). Retour arrière : revert de cette PR ;
+la revue reprend sur le diff seul. Pas de retrait manuel hors Git. À observer : aucun `review_context_failed`,
+`review_context_invalid` ni `review_context_too_large` dans les journaux de la porte. L'assertion `gate-review-context`
+de `optio-review-manifests-test.sh` attend `["enabled"]`.
+
+### Contexte et secrets
+
+Ce que le modèle reçoit en plus du diff (code de `review-context.mjs`, agent-harness 384c781, lu le 16/12) :
+
+- les fichiers modifiés (statut `M`) lus en entier à la tête, 40 000 caractères au plus chacun ;
+- des extraits (fenêtres de 6 lignes autour de chaque mention) de dix fichiers au plus du dépôt à la tête qui citent un
+  fichier modifié, 8 000 caractères au plus chacun, cherchés par `git grep` sur tous les fichiers texte suivis ;
+- les noms et conclusions des checks de la tête (non fournis par la porte aujourd'hui : `--checks` n'est pas passé) ;
+- 150 000 caractères au total dans le producteur, 200 000 au rendu, 1 Mo pour le lot.
+
+Source : les objets Git du clone fait par la porte, à la tête et à la merge-base exactes ; rien n'est exécuté ni lu hors
+du clone. Le contexte ne contient que du contenu Git de la PR : jamais l'environnement du runner, de valeur injectée
+par Doppler ni de lecture de secret. Le producteur tourne dans un sous-processus à environnement réduit (`PATH`,
+`HOME` temporaire, configuration Git neutralisée), sans clé du modèle ; ses sorties sont ignorées.
+
+Filtre de chemins (`filterContext` dans `factory-review-run.mjs`, après la production du contexte) : un fichier sensible
+n'est jamais envoyé, ni en fichier modifié ni en extrait d'un fichier citant. Chacun est ajouté à `omitted` avec son
+chemin et la raison `sensible`, jamais son contenu. Le chemin est d'abord normalisé (séparateurs `\` et `/`, casse, `./`,
+segments vides), puis jugé en deux temps.
+
+- Chaque dossier du chemin contre : `secrets`, `.ssh`, `.aws`, `.gnupg`, `.kube` (tout le contenu est exclu, code compris).
+- Le dernier segment contre : `env` ou `envrc` comme mot du nom, suivi de `.`, `_` ou `-` ou de la fin (`.env`, `.env.*`,
+  `.env_local`, `app.env`, `.envrc`, `.env-prod` ; pas `environment.md` ni `envelope.mjs`), `.npmrc`, `.netrc`,
+  les extensions `pem`, `key`, `p12`, `pfx`, `tfstate`, `tfvars` suivies de `.` ou de la fin (`server.pem.bak`,
+  `terraform.tfstate.backup`, `terraform.tfvars.json`), `kubeconfig` n'importe où dans le nom, `id_rsa*`, `id_ed25519*`,
+  `*credentials*`, `*secret*`.
+
+Exception unique : `*secret*` et `*credentials*` sur le dernier segment épargnent un fichier de code évident (`.mjs .cjs
+.js .jsx .ts .tsx .py .sh .bash .go .rs .rb .java .kt .c .h .cpp .cs .php` : `secret-scan.mjs`, `secrets.js`, parce que
+le nom décrit du code). Elle ne vaut ni pour un dossier ni pour les autres motifs. Échec du filtre (forme inattendue) :
+`review_context_filter_failed`, aucun verdict.
+
+Limites : le filtre juge le nom et les dossiers, pas le contenu. Un secret dans un fichier au nom ordinaire reste du
+ressort de `gitleaks` (check obligatoire de la PR). Le diff lui-même (`pr.diff`) part déjà au modèle tel quel, y compris
+pour un fichier au nom sensible : le filtre ne s'y applique pas.
+
+Journaux : `factory-review-run.mjs` ne sort que des codes de listes fermées (raison, cause, code de sortie, jetons) ;
+il n'écrit ni le contexte, ni stderr, ni une valeur d'environnement. Tests (`factory-review-e2e.mjs`) : fichiers
+synthétiques, sensibles absents des deux sources et présents dans `omitted`, fichier normal intact, sortie sans valeur
+factice ni clé d'API de test.
+
+Ce qui précède : `gitleaks` est un check obligatoire de la PR. Le modèle est servi par Agentgateway, qui le route vers le
+fournisseur MiniMax (alias `review/default`) : tout ce qui est envoyé quitte le cluster.
+
+Risque résiduel : un secret déjà commité dans un fichier au nom ordinaire, qui cite un fichier modifié ou qui est
+modifié, partirait au fournisseur ; `gitleaks` est la seule protection de contenu.
 
 Canal de confiance : `scripts/optio/factory-review-gate.mjs`, CronJob `factory-review-gate` de
 `factory-review-control` (actif, toutes les 5 minutes, dépôt kube-ops seul). Il relit les têtes sans check de l'App, puis publie. Sans verdict, il ne

@@ -16,7 +16,28 @@ entries:
   - id: family
     model: authentik_core.group
     identifiers: {name: family}
-    attrs: {name: family}
+    attrs: {name: family, is_superuser: false}
+  # Population professionnelle : productivité, outils de création et future Content Factory.
+  - id: professional
+    model: authentik_core.group
+    identifiers: {name: professional}
+    attrs: {name: professional, is_superuser: false}
+  # Services non privilégiés réservés aux utilisateurs du réseau domestique.
+  # Ce groupe Authentik ne remplace PAS le contrôle réseau (DNS, Gateway, Cloudflare).
+  - id: local-only
+    model: authentik_core.group
+    identifiers: {name: local-only}
+    attrs:
+      name: local-only
+      is_superuser: false
+      # `users` is a supported group field: same pattern as `lechaplais` and
+      # `Home Assistant Users` below. Maureen's account already exists at runtime and a
+      # `state: created` user entry never updates it, so her membership is set here.
+      # Owner decision (Paul, 2026-12-15): only Paul and Maureen are members. The list
+      # is authoritative: no invitation and no other account gets `local-only`.
+      users:
+        - !Find [authentik_core.user, [username, "paul"]]
+        - !Find [authentik_core.user, [username, "maureen"]]
   # PLT-176 usage classes. `friends`: only applications whose cost does not
   # change with the number of users (marginal cost zero). Never a member of
   # `family` by default; an invitation for a friend never adds `family`.
@@ -142,8 +163,9 @@ entries:
   # - E-mail: the person's smadja.dev mailbox, or absent. Without a mailbox,
   #   Paul sets the personal address in authentik (runtime only) before
   #   "Send recovery link". Personal addresses never go in Git.
-  # - Access comes from groups only (`family` here), never from a per-user
-  #   binding.
+  # - Access comes from population groups, never from a per-user binding. Declared family
+  #   accounts get `family` only. `local-only` is reserved to Paul and Maureen (see the group
+  #   above); `friends` and `professional` are never granted here.
   # ---------------------------------------------------------------------------
   - model: authentik_core.user
     state: created
@@ -199,3 +221,25 @@ entries:
       path: users/internal
       is_active: true
       groups: [!KeyOf family]
+  - model: authentik_core.user
+    state: created
+    identifiers: {username: mamie}
+    attrs:
+      username: mamie
+      name: Mamie
+      type: internal
+      path: users/internal
+      is_active: true
+      groups: [!KeyOf family]
+
+  # ---------------------------------------------------------------------------
+  # Legacy bootstrap administrator (PLT-59: no bootstrap admin exposed).
+  # `akadmin` was created by the first start of the database. A blueprint never
+  # updates an account (tests/harness/authentik-human-users-contract-test.sh), so
+  # the account itself is disabled by an operator. Only its permanent API token
+  # is removed here. The group `authentik Admins` is kept: it is bound to
+  # Cloudflare Access and its removal needs a separate proof of non-use.
+  # ---------------------------------------------------------------------------
+  - model: authentik_core.token
+    state: absent
+    identifiers: {identifier: authentik-bootstrap-token}

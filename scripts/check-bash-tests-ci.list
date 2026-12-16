@@ -58,6 +58,7 @@ tests/harness/velero-restore-drill-test.sh
 tests/harness/backup-audit-contract-test.sh
 tests/harness/agentgateway-cost-catalog-test.sh
 tests/harness/agentgateway-m4-route-test.sh
+tests/harness/agentgateway-code-standard-route-test.sh
 tests/harness/vikunja-mcp-fixture-contract-test.sh
 tests/harness/miniflux-agent-fixture-contract-test.sh
 tests/harness/mealie-agentgateway-openapi-fixture-test.sh
@@ -87,6 +88,9 @@ tests/harness/polyfin-backup-coverage-contract-test.sh
 # Le test qui refuse qu'un groupe disparaisse de la liste CI doit lui aussi etre joue par la
 # CI : sans lui, la liste CI peut perdre ses gardes sans que la CI vire au rouge.
 tests/harness/check-bash-tests-ci-contract-test.sh
+tests/harness/dns-exact-resolver-probe-test.sh
+# PLT-867 : le contrat d'instrumentation que la porte lit (durees par cas) est joue par la CI.
+tests/harness/gate-instrument-test.sh
 tests/harness/dns-exact-resolver-routes-test.sh
 # PLT-149 : comparaison de la liste exacte avec les HTTPRoutes vivantes (fixtures).
 tests/harness/dns-private-hostnames-generator-test.sh
@@ -194,3 +198,5 @@ tests/harness/hermes-engineering-boundary-test.sh
 tests/harness/netbird-homelab-router-contract-test.sh
 # PRD-205 : releve des echeances et des rappels des jetons HA/MA, jeton MA administrateur qualifie sur doublures.
 tests/harness/token-deadlines-test.sh
+# PRD-204 : la CI joue le contrat du registre secret-free des jetons Maison.
+tests/harness/maison-token-registry-test.sh

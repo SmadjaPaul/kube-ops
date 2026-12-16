@@ -1,0 +1,99 @@
+# APK deposes, fichiers des plugins. La base vit dans pg-shared-homelab.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: headwind-mdm-data
+  labels:
+    recurring-job.longhorn.io/source: enabled
+    recurring-job-group.longhorn.io/default: enabled
+    recurring-job-group.longhorn.io/offsite: enabled
+  namespace: headwind-mdm
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: longhorn-fast
+  resources:
+    requests: { storage: 2Gi }
+---
+# PRD-196 : Headwind MDM CE 5.41.4, image construite depuis les sources (images/headwind-mdm).
+# Une seule instance : le long polling et les sessions sont en memoire.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: headwind-mdm
+  namespace: headwind-mdm
+  annotations:
+    secret.reloader.stakater.com/reload: "headwind-mdm-db,headwind-mdm-admin"
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: { app.kubernetes.io/name: headwind-mdm }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: headwind-mdm }
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      hostNetwork: false
+      hostPID: false
+      hostIPC: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: headwind-mdm
+          image: ghcr.io/smadjapaul/headwind-mdm:5.41.4@sha256:2d3bfbe5c9df79fadcb02c274679ca5d2c1094021c14c0b441180a516e13c434
+          env:
+            - { name: BASE_URL, value: "https://mdm.smadja.dev" }
+            - { name: AGENT_VERSION, value: "6.42" }
+            - { name: CATALINA_OPTS, value: "-XX:MaxRAMPercentage=60" }
+            # Chiffre sans verifier le certificat (CA CNPG absente du namespace) ; explicite, sans dependre du defaut de l'image.
+            - { name: PGSSLMODE, value: require }
+            - name: HEADWIND_ADMIN_PASSWORD
+              valueFrom: { secretKeyRef: { name: headwind-mdm-admin, key: HEADWIND_ADMIN_PASSWORD } }
+          envFrom:
+            - secretRef: { name: headwind-mdm-db }
+          ports:
+            - { name: http, containerPort: 8080 }
+          # Pret seulement si le serveur refuse admin/admin : le serveur amont ne fait que
+          # journaliser un echec du script initial (images/headwind-mdm/ready.sh).
+          startupProbe:
+            exec: { command: [/opt/hmdm/ready.sh] }
+            periodSeconds: 10
+            timeoutSeconds: 40
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: { path: /rest/public/name, port: http }
+            timeoutSeconds: 30
+          livenessProbe:
+            httpGet: { path: /rest/public/name, port: http }
+            periodSeconds: 30
+            timeoutSeconds: 30
+          resources:
+            requests: { cpu: 50m, memory: 512Mi }
+            limits: { cpu: "1", memory: 1Gi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/headwind }
+            - { name: tmp, mountPath: /tmp }
+            - { name: context, mountPath: /usr/local/tomcat/conf/Catalina/localhost }
+            - { name: work, mountPath: /usr/local/tomcat/work }
+            - { name: temp, mountPath: /usr/local/tomcat/temp }
+            - { name: logs, mountPath: /usr/local/tomcat/logs }
+      volumes:
+        - name: data
+          persistentVolumeClaim: { claimName: headwind-mdm-data }
+        - { name: tmp, emptyDir: { sizeLimit: 256Mi } }
+        - { name: context, emptyDir: { medium: Memory, sizeLimit: 1Mi } }
+        - { name: work, emptyDir: { sizeLimit: 256Mi } }
+        - { name: temp, emptyDir: { sizeLimit: 256Mi } }
+        - { name: logs, emptyDir: { sizeLimit: 128Mi } }

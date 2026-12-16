@@ -274,7 +274,7 @@ PLT-664 (top 5 du bruit d'alertes, 30/11/2026) : `ArgoCDOrphanedResourcesPresent
 
 ### HaReconcilerTokenExpiring
 - **Signal** : l'échéance déclarée du jeton long-lived Home Assistant de l'utilisateur `reconciler` (21/02/2027) est à moins de 30 jours. L'alerte s'arme le 22/01/2027 et reste active tant que le jeton n'est pas renouvelé.
-- **Première vérification** : `bash scripts/kubectl-ro.sh get prometheusrule home-assistant-token-expiry -n monitoring` (la règle est-elle chargée ?), puis le registre des jetons Maison (Atlas, [home-assistant-as-code.md](https://github.com/SmadjaPaul/Atlas/blob/main/docs/capabilities/livraison/home-assistant-as-code.md), ligne `reconciler`) : l'échéance inscrite est-elle toujours le 21/02/2027 ? Aucune valeur de jeton ne se lit dans ce dépôt.
+- **Première vérification** : `bash scripts/kubectl-ro.sh get prometheusrule home-assistant-token-expiry -n monitoring` (la règle est-elle chargée ?), puis le registre des jetons Maison ([maison-token-registry.md](maison-token-registry.md), entrée `ha-reconciler`) : l'échéance inscrite est-elle toujours le 21/02/2027 ? La fiche Atlas ([home-assistant-as-code.md](https://github.com/SmadjaPaul/Atlas/blob/main/docs/capabilities/livraison/home-assistant-as-code.md)) porte la procédure de renouvellement. Aucune valeur de jeton ne se lit dans ce dépôt.
 - **Action** : renouveler le jeton selon la procédure de la fiche Atlas (aucune valeur dans Git, dans le chat ni dans un ticket), puis mettre à jour la date d'échéance dans `k8s/infrastructure/monitoring/prometheus-stack/home-assistant-token-rules.yaml` : l'alerte ne s'éteint que lorsque la date déclarée a changé.
 
 ### MaHomeAssistantTokenExpiring

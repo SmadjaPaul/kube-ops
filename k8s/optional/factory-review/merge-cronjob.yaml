@@ -46,7 +46,7 @@ spec:
               emptyDir: {sizeLimit: 1Gi}
           initContainers:
             - name: fetch-scripts
-              image: &image ghcr.io/smadjapaul/factory-optio-pi@sha256:dc856cc82c08d39fd12c509b5e15e243eae72bed5b46841e7ab9dd88886d92e3
+              image: &image ghcr.io/smadjapaul/factory-optio-pi@sha256:4844736b3ad009bf3aff9f75fb964b8c05e4efe44658ad946f993d2979ff158a
               command:
                 - sh
                 - -c

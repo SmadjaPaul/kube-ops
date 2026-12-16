@@ -37,10 +37,12 @@ JSON
 
 run() { python3 -I "$tool" "$@" --root "$work/repo"; }
 
+# The "current" list is the synthetic fixture above, not the deployed Corefile: DRIFT
+# is expected here. tv.smadja.dev is derived because it is no longer an exception.
 # not-the-gateway.smadja.dev stays out: without a namespace, its parentRef means
 # demo/internal (Gateway API default), not gateway/internal.
-expected='DNS_PRIVATE_HOSTNAMES_CHECK=DRIFT derived=3 current=2
-missing_from_current=from-a-chart.smadja.dev,same-namespace.smadja.dev
+expected='DNS_PRIVATE_HOSTNAMES_CHECK=DRIFT derived=4 current=2
+missing_from_current=from-a-chart.smadja.dev,same-namespace.smadja.dev,tv.smadja.dev
 stale_in_current=gone.smadja.dev'
 [[ "$(run "$work/routes.json")" == "$expected" ]]
 [[ "$(run - <"$work/routes.json")" == "$expected" ]]
@@ -49,7 +51,7 @@ if run "$work/routes.json" --strict >/dev/null; then
   exit 1
 fi
 run "$work/routes.json" --fragment |
-  grep -Fq 'match "^(from-a-chart[.]smadja[.]dev|private[.]smadja[.]dev|same-namespace[.]smadja[.]dev)[.]$"'
+  grep -Fq 'match "^(from-a-chart[.]smadja[.]dev|private[.]smadja[.]dev|same-namespace[.]smadja[.]dev|tv[.]smadja[.]dev)[.]$"'
 
 # An empty, unreadable or wildcard input must never look like "nothing to delegate".
 for bad in '{"items": []}' '{}' 'not json' '{"items": ["not-a-route"]}' \

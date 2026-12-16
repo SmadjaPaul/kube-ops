@@ -32,6 +32,14 @@ Un digest `@sha256:` placé dans un bloc `replacements:` de `kustomization.yaml`
 
 Un test que rien n'appelle n'est jamais joué : il ne prouve rien. `tests/harness/harness-test-registration-test.sh` refuse tout `tests/harness/*-test.sh` qui n'est inscrit ni dans `scripts/check-bash-tests.list`, ni dans `package.json`, ni dans un script du dépôt, ni dans un workflow de la CI. Pour inscrire un test bash : une ligne dans `scripts/check-bash-tests.list` (joué par `just check`) ; pour un test `.mjs` : un sous-check npm dans `package.json` (joué par `npm run check` et `npm run check:local`). Une exception se déclare dans `scripts/check-bash-tests.exemptions.tsv` avec sa raison : une exception sans raison, ou devenue inutile parce que le test est désormais inscrit, est refusée.
 
+## La porte se mesure : bilan consolidé et manifeste
+
+`just check` (`npm run check:local`) et la CI (`npm run check`) jouent la même porte par `scripts/run-checks-parallel.mjs`. Depuis PLT-867, la porte publie sa propre mesure : `GATE_BILAN wall_ms=… sequential_ms=… checks=… ok=… failed=… cases=… cases_legacy=… cases_reported=… cases_unknown=… case_timings=… cases_inconsistent=…` (durée totale, nombre de sous-checks, nombre de cas exécutés), `GATE_SLOWEST_CASES …` (les cas les plus lents), `GATE_CASES_INCONSISTENT check=… cases=… case_timings=…` (compteur de cas mesurés qui ne vaut pas les durées publiées : la porte refuse la mesure et reste rouge) et un manifeste JSON (`::group::GATE_MANIFEST`, écrit sur disque quand `GATE_MANIFEST=<chemin>` est posé).
+
+Un test publie son instrumentation sur sa sortie standard, avec `scripts/lib/gate-instrument.sh` : `gate_case_begin "<nom>"` ouvre un cas et le compte, `gate_case_end` publie sa durée, `gate_cases` publie le nombre de cas mesurés depuis son dernier appel. Les marqueurs sont `GATE_CASES=<n>` (nombre de cas) et `GATE_CASE <nom> <ms>` (durée d'un cas).
+
+Le compteur de cas mesurés vient de la mesure, jamais d'un nombre écrit à la main, et il doit décrire exactement les durées publiées (chaque compteur suit ses durées et les compte depuis le précédent, une durée sans compteur est refusée, plusieurs compteurs s’additionnent) : sinon la porte signale `GATE_CASES_INCONSISTENT` et reste rouge. La convention historique `NOM=PASS cases=N` compte des assertions : elle est publiée à part (`cases_legacy`), jamais comparée aux durées et jamais sommée avec les cas mesurés. Un test qui ne publie rien reste jouable : ses cas sont comptés comme inconnus (`cases_unknown`).
+
 ## Où sont les ApplicationSets des previews
 
 `k8s/bootstrap/argocd-root/`, pas `k8s/previews/` (qui ne contient que les guardrails). Voir `docs/runbooks/preview-environments.md`.

@@ -176,6 +176,8 @@ jobs:
         run: bash tests/harness/authentik-human-users-contract-test.sh
       - name: Validate Authentik friends access contract (PLT-176)
         run: bash tests/harness/authentik-friends-contract-test.sh
+      - name: Validate Authentik populations and OIDC contract
+        run: bash tests/harness/authentik-populations-contract-test.sh
 
       - name: Validate agent-operator identity contract
         run: bash tests/agent-guard/agent-operator-identity-test.sh

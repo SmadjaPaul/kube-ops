@@ -3,7 +3,7 @@ import hashlib
 import json
 import unittest
 
-from render_application import DEST, render
+from render_application import DEST, HERE, render, suivi_prompt
 
 
 class EngineeringApplicationTest(unittest.TestCase):
@@ -34,6 +34,34 @@ class EngineeringApplicationTest(unittest.TestCase):
         self.assertEqual(spec["parentRefs"], [{"name": "internal", "namespace": "gateway",
                                                "sectionName": "https-subdomains"}])
         self.assertEqual(spec["hostnames"], ["hermes-engineering.smadja.dev"])
+
+    def test_factory_suivi_files_are_durable_and_derived_from_sources(self):
+        """PLT-746 : les deux fichiers du job survivent à une recréation du PVC et ne dérivent pas."""
+        v = render()["spec"]["source"]["helm"]["valuesObject"]
+        cm = next(r for r in v["extraResources"]
+                  if r["kind"] == "ConfigMap" and r["metadata"]["name"] == "hermes-factory-suivi")
+        monitor = (HERE / "factory_monitor.py").read_text(encoding="utf-8")
+        self.assertEqual(cm["data"], {"factory_monitor.py": monitor,
+                                      "factory-suivi-prompt.txt": suivi_prompt()})
+        doc = (HERE / "FACTORY-SUIVI.md").read_text(encoding="utf-8")
+        self.assertIn(suivi_prompt().strip(), doc)
+        self.assertTrue(suivi_prompt().startswith("Tu pilotes les livraisons"))
+        self.assertEqual(v["podAnnotations"]["checksum/hermes-factory-suivi"],
+                         hashlib.sha256(json.dumps(cm["data"], sort_keys=True).encode()).hexdigest())
+        mounts = [m for m in v["extraVolumeMounts"] if m["name"] == "hermes-factory-suivi"]
+        self.assertEqual({m["mountPath"]: m["subPath"] for m in mounts}, {
+            "/opt/data/hermes-home/scripts/factory_monitor.py": "factory_monitor.py",
+            "/opt/data/hermes-home/scripts/factory-suivi-prompt.txt": "factory-suivi-prompt.txt"})
+        self.assertTrue(all(m["readOnly"] for m in mounts))
+        volume = next(x for x in v["extraVolumes"] if x["name"] == "hermes-factory-suivi")
+        self.assertEqual(volume["configMap"]["name"], "hermes-factory-suivi")
+
+    def test_factory_suivi_adds_no_privilege(self):
+        v = render()["spec"]["source"]["helm"]["valuesObject"]
+        self.assertFalse(v["serviceAccount"]["automountServiceAccountToken"])
+        kinds = sorted(r["kind"] for r in v["extraResources"])
+        self.assertEqual(kinds, ["CiliumNetworkPolicy", "ConfigMap", "ConfigMap", "ExternalSecret",
+                                 "HTTPRoute", "PersistentVolumeClaim"])
 
 
 if __name__ == "__main__":

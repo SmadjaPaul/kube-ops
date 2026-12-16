@@ -66,6 +66,7 @@ application	talos-test-green
 application	vikunja
 application	zigbee2mqtt
 application	grist
+application	hubble
 provider	authentik_providers_oauth2.oauth2provider	cloudflare-provider
 provider	authentik_providers_oauth2.oauth2provider	jellyfin
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/ai-karakeep
@@ -128,4 +129,9 @@ provider	authentik_providers_proxy.proxyprovider	k8s.smadja.dev/services-media/r
 provider	authentik_providers_proxy.proxyprovider	k8s.smadja.dev/services-media/sonarr-proxy
 provider	authentik_providers_proxy.proxyprovider	k8s.smadja.dev/services-opencode
 provider	authentik_providers_saml.samlprovider	k8s.smadja.dev/identity/fleet
+provider	authentik_providers_proxy.proxyprovider	k8s.smadja.dev/platform-hubble
 outpost	Proxy Outpost
+outpost	authentik Embedded Outpost
+provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/services-media/prowlarr
+provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/services-media/radarr
+provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/services-media/sonarr

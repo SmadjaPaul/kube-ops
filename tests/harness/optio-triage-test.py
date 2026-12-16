@@ -1173,6 +1173,15 @@ class TriageTest(unittest.TestCase):
         self.assertIn("aucun verdict du superviseur", again.writes[0][1]["input"]["body"])
         self.assertIn("Needs-operator retiré", self.output)
 
+    def test_spent_turn_budget_is_never_released_for_a_new_attempt(self):
+        # PLT-603: one attempt is enough, the ticket waits to be split.
+        task = self.dead("PLT-1", 1, "failed", error="max_turns: Pi turn limit reached (150) (error_max_turns)")
+        world = World([issue("PLT-1", state="started", labels=["wip:optio"])], tasks=[task])
+        self.run_pass(world)
+        self.assertEqual(["commentCreate", "issueAddLabel", "issueUpdate"], self.names(world))
+        self.assertIn("tentatives épuisées t1", world.writes[0][1]["input"]["body"])
+        self.assertEqual([("id-PLT-1", "l-Needs-operator")], self.labelled(world))
+
     def test_pi_ceiling_failures_are_classified_by_their_ceiling(self):
         # PLT-667: the Pi runner names the ceiling it stopped at (agent-harness#135) :
         # the turn ceiling is already known, the tool call ceiling was falling into « autre ».

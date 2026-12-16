@@ -137,6 +137,13 @@ hubble:
         - action: drop
           sourceLabels: [__name__]
           regex: "^hubble_(dns_queries_total|dns_response_types_total)$"
+        # PLT-876 : chaque job de maintenance kopia de Velero crée son propre
+        # source_workload (~53 000 séries, 89 % de flows_processed). Seuls les
+        # flux acceptés de ces jobs sont retirés : DROPPED, ERROR, AUDIT,
+        # hubble_drop_total et le DNS restent. Aucune étiquette n'est retirée.
+        - action: drop
+          sourceLabels: [__name__, source_namespace, source_workload, verdict]
+          regex: "hubble_flows_processed_total;velero;.*-kopia-maintain-job-[0-9]+;(FORWARDED|REDIRECTED)"
     dashboards:
       # PLT-702 : les tableaux de bord embarqués du chart Cilium lisent les
       # familles coupées (port-distribution, requêtes et types de réponse
