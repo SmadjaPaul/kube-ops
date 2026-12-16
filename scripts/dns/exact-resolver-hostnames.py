@@ -22,7 +22,7 @@ from pathlib import Path
 DOMAIN = "smadja.dev"
 CONFIGMAP = "k8s/infrastructure/network/dns-exact-resolver/configmap.yaml"
 # Internal routes that must keep their public DNS answers (PLT-149).
-PUBLIC_EXCEPTIONS = {"smadja.dev", "tv.smadja.dev"}
+PUBLIC_EXCEPTIONS = {"smadja.dev"}
 EXACT = re.compile(r"^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+" + re.escape(DOMAIN) + "$")
 ALLOWLIST = re.compile(r'template IN A smadja\.dev \{\s*match "\^\(([^)]*)\)\[\.\]\$"')
 

@@ -28,7 +28,7 @@ function reserved(pull, files) {
     fs.writeFileSync(path.join(dir, "pull.json"), JSON.stringify({ user: { login: pull.user.login }, body: "", draft: false, auto_merge: null,
       head: { ref: "optio/local-review", sha: pull.head.sha }, changed_files: pull.changed_files }));
     fs.writeFileSync(path.join(dir, "files.json"), JSON.stringify(files));
-    execFileSync("bash", [path.join(scripts, "pr-gate.sh"), "--pull", path.join(dir, "pull.json"), "--files", path.join(dir, "files.json")],
+    execFileSync("bash", [path.join(scripts, "pr-gate.sh"), "--strict", "--pull", path.join(dir, "pull.json"), "--files", path.join(dir, "files.json")],
       { cwd: dir, stdio: "ignore", timeout: 60_000 });
     return false;
   } catch {

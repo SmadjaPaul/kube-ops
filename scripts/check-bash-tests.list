@@ -57,6 +57,7 @@ tests/harness/vikunja-mcp-fixture-contract-test.sh
 tests/harness/qbittorrent-mam-contract-test.sh
 tests/harness/authentik-human-users-contract-test.sh
 tests/harness/authentik-friends-contract-test.sh
+tests/harness/authentik-populations-contract-test.sh
 tests/harness/d-recovery-contract-test.sh
 tests/agent-guard/agent-operator-identity-test.sh
 tests/agent-guard/agent-operator-view-optio-test.sh
@@ -138,8 +139,11 @@ tests/harness/agentgateway-cost-catalog-test.sh
 # PLT-739 : la route MiniMax-M4 de la passerelle (alias, protocoles, credential de
 # l abonnement existant, aucun defaut deplace) et son tarif publie.
 tests/harness/agentgateway-m4-route-test.sh
+tests/harness/agentgateway-code-standard-route-test.sh
 tests/harness/mcp-gateway-contract-test.sh
 tests/harness/run-checks-parallel-test.sh
+# PLT-867 : le contrat d'instrumentation que la porte lit (durees par cas).
+tests/harness/gate-instrument-test.sh
 tests/harness/check-bash-tests-ci-contract-test.sh
 tests/harness/github-queued-runs-check-test.sh
 tests/harness/mealie-stirling-pdf-keda-scale-to-zero-contract-test.sh

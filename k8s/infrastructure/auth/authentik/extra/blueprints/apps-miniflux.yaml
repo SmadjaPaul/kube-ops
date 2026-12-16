@@ -33,6 +33,7 @@ entries:
       group: Personal
       meta_launch_url: https://rss.smadja.dev
       provider: !KeyOf miniflux_provider
+      meta_icon: https://cdn.jsdelivr.net/gh/selfhst/icons@df07d93a4b9e1c3930007971a1dfa6203ea02aea/png/miniflux.png
       policy_engine_mode: any
   - model: authentik_policies.policybinding
     identifiers: {target: !KeyOf miniflux_application, group: !Find [authentik_core.group, [name, "family"]]}

@@ -13,8 +13,8 @@ spec:
   hard:
     pods: "1"
     requests.cpu: 250m
-    requests.memory: 1Gi
+    requests.memory: 4Gi
     limits.cpu: "2"
-    limits.memory: 4Gi
+    limits.memory: 8Gi
     requests.ephemeral-storage: 1Gi
     limits.ephemeral-storage: 6Gi

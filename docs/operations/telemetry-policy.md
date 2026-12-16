@@ -99,6 +99,12 @@ familles qui survivent sont lues ou citees par le depot. Gain en series :
 NOT_PROVEN tant qu'il n'est pas mesure apres deploiement (24 h apres la
 synchronisation Argo).
 
+PLT-876 (2026-12-15) : les series `hubble_flows_processed_total` des jobs
+`*-kopia-maintain-job-*` avec le verdict `FORWARDED` ou `REDIRECTED` ne sont plus
+stockees (environ 53 000 series). Les verdicts de refus et d'erreur,
+`hubble_drop_total` et les reponses DNS restent. Un flux precis de ces jobs se lit
+avec `kubectl-ro.sh hubble observe`.
+
 A new ServiceMonitor names its consumer (alert, dashboard or recording rule) in
 the PR; otherwise `metricRelabelings` keeps only what is read.
 

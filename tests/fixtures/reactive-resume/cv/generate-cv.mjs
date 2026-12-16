@@ -125,6 +125,18 @@ function safeOfferId(id) {
   throw new Error("identifiant d'offre refusé");
 }
 
+// Un CV contient des données personnelles : accès au seul propriétaire. Le
+// chmod corrige aussi un dossier ou un fichier créé avant avec d'autres modes.
+function privateDir(directory) {
+  fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
+  fs.chmodSync(directory, 0o700);
+}
+
+function writePrivate(file, content) {
+  fs.writeFileSync(file, content, { mode: 0o600 });
+  fs.chmodSync(file, 0o600);
+}
+
 /** Exporte la version approuvée : texte ATS, rapport de contrôles, empreinte. */
 export function exportDraft(store, cv) {
   const offerId = safeOfferId(cv.offer.id);
@@ -133,12 +145,12 @@ export function exportDraft(store, cv) {
   if (!checks.ok) return { status: "rejected", problems: checks.problems };
   const sha256 = hash(text);
   const directory = path.join(store, "exports");
-  fs.mkdirSync(directory, { recursive: true });
+  privateDir(directory);
   const file = path.join(directory, `${offerId}.${sha256.slice(0, 8)}.txt`);
-  fs.writeFileSync(file, text);
+  writePrivate(file, text);
   const report = { offer: cv.offer.id, revision: cv.revision, sha256, checks };
   const reportFile = path.join(directory, `${offerId}.report.json`);
-  fs.writeFileSync(reportFile, `${JSON.stringify(report, null, 2)}\n`);
+  writePrivate(reportFile, `${JSON.stringify(report, null, 2)}\n`);
   return { status: "exported", exportPath: file, sha256, checks };
 }
 
@@ -149,7 +161,7 @@ const draftPath = (store, offerId) =>
  * n'est pas écrasée : la proposition part dans `candidate.json`, décision requise. */
 export function saveDraft(store, cv) {
   const target = draftPath(store, cv.offer.id);
-  fs.mkdirSync(path.dirname(target), { recursive: true });
+  privateDir(path.dirname(target));
   const existing = fs.existsSync(target)
     ? JSON.parse(fs.readFileSync(target, "utf8"))
     : null;
@@ -158,11 +170,11 @@ export function saveDraft(store, cv) {
   next.contentHash = hash(contentOf(next));
   if (existing && existing.contentHash !== hash(contentOf(existing))) {
     const candidate = path.join(path.dirname(target), "candidate.json");
-    fs.writeFileSync(candidate, `${JSON.stringify(next, null, 2)}\n`);
+    writePrivate(candidate, `${JSON.stringify(next, null, 2)}\n`);
     return { status: "conflict", draft: target, candidate, revision: rev };
   }
   const editLink = pathToFileURL(target).href;
-  fs.writeFileSync(target, `${JSON.stringify(next, null, 2)}\n`);
+  writePrivate(target, `${JSON.stringify(next, null, 2)}\n`);
   return { status: "written", draft: target, editLink, revision: rev };
 }
 

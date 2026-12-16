@@ -118,7 +118,9 @@ def main(argv=None):
     p.add_argument("--names", nargs="*", help="override the name list")
     p.add_argument("--sentinel", default="192.0.2.53", help="address that must NOT answer DNS")
     p.add_argument("--skip-sentinel", action="store_true")
-    p.add_argument("--control", default="tv.smadja.dev", help="unlisted name: must not be SERVFAIL (fallthrough)")
+    # Control: any unlisted name. This one has no route: the public *.smadja.dev wildcard
+    # answers it. It replaces tv.smadja.dev, which is now listed.
+    p.add_argument("--control", default="plt149-control.smadja.dev", help="unlisted name: must not be SERVFAIL (fallthrough)")
     args = p.parse_args(argv)
     args.server = args.server or (UNIFI if args.via_unifi else "10.0.20.194")
 

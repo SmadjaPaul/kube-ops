@@ -111,6 +111,15 @@ spec:
         protocol: UDP
       - port: "53"
         protocol: TCP
+  # PLT-877: the embedded outpost proxies to the Hubble UI.
+  - toEndpoints:
+    - matchLabels:
+        k8s:io.kubernetes.pod.namespace: kube-system
+        k8s:k8s-app: hubble-ui
+    toPorts:
+    - ports:
+      - port: "8081"
+        protocol: TCP
   - toCIDR: ["10.0.0.0/8"]
     toPorts:
     - ports:

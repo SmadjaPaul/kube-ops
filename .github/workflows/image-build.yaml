@@ -177,6 +177,15 @@ jobs:
           platforms: ${{ matrix.platform }}
           tags: local/${{ matrix.image }}:pr-${{ github.event.pull_request.number }}-${{ matrix.arch }}
 
+      # PRD-196: an image may ship images/<name>/smoke-test.sh, run against the
+      # image just built. Same trust level as the build: no secrets, read-only.
+      - name: Smoke test the built image
+        if: hashFiles(format('images/{0}/smoke-test.sh', matrix.image)) != ''
+        env:
+          IMAGE_NAME: ${{ matrix.image }}
+          IMAGE_REF: local/${{ matrix.image }}:pr-${{ github.event.pull_request.number }}-${{ matrix.arch }}
+        run: bash "images/$IMAGE_NAME/smoke-test.sh" "$IMAGE_REF"
+
       # PLT-583 : SBOM de l'image avec Syft (version et somme de contrôle épinglées).
       - name: Install Syft
         env:

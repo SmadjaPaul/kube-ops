@@ -183,6 +183,157 @@ items = {(item["tool"], item["version"]) for item in json.loads(sys.argv[1])}
 assert items == {("python", "3.15.2"), ("ripgrep", "16.0.0")}, items
 PY
 
+mkdir -p "$tmp/playwright-source/scripts/visual" "$tmp/playwright-image"
+printf '1.58.2\n' >"$tmp/playwright-source/scripts/visual/playwright-version.txt"
+printf '[env]\nPLAYWRIGHT_VERSION = "1.57.0"\n' >"$tmp/playwright-image/mise.toml"
+python3 -I "$script" --apply --image-toml "$tmp/playwright-image/mise.toml" --repo-dir "$tmp/playwright-source" >/dev/null
+grep -qx 'PLAYWRIGHT_VERSION = "1.58.2"' "$tmp/playwright-image/mise.toml"
+mkdir -p "$tmp/old-image"
+printf '[tools]\n' >"$tmp/old-image/mise.toml"
+printf 'ARG PLAYWRIGHT_VERSION=1.58.2\n' >"$tmp/old-image/Dockerfile"
+old_playwright="$(python3 -I "$script" --image-toml "$tmp/old-image/mise.toml" --repo-dir "$tmp/playwright-source")"
+[[ "$old_playwright" == '[]' ]]
+printf '[env]\nPLAYWRIGHT_VERSION = "1.57.0"\n' >"$tmp/old-image/mise.toml"
+old_playwright_missing="$(python3 -I "$script" --image-toml "$tmp/old-image/mise.toml" --repo-dir "$tmp/playwright-source")"
+[[ "$old_playwright_missing" == '[{"tool": "playwright", "version": "1.58.2"}]' ]]
+
+# Real execution pins from workflows/scripts are deduplicated against root locks.
+# uv's app-created Python environment is intentionally not promoted as a shared
+# image runtime; uv itself remains a shared mise-managed tool.
+mkdir -p "$tmp/executed/scripts/agent-iac.sh.dummy" "$tmp/executed/workflows" "$tmp/executed/scripts/visual" "$tmp/executed-image"
+printf '[tools]\n' >"$tmp/executed-image/mise.toml"
+cat >"$tmp/executed/workflows/ci.yml" <<'EOF'
+with:
+  node-version: 26.13.1
+  python-version: 3.15.3
+  terraform_version: "1.17.3"
+run: uv venv --python 3.14
+EOF
+cat >"$tmp/executed/scripts/agent-iac.sh" <<'EOF'
+case "$engine:$root_name" in
+  opentofu:*)
+    tool=tofu
+    version=1.13.1
+    ;;
+  terraform:stripe)
+    tool=terraform
+    version=1.17.1
+    ;;
+  terraform:*)
+    tool=terraform
+    version=1.12.2
+    ;;
+esac
+EOF
+printf '1.58.2\n' >"$tmp/executed/scripts/visual/playwright-version.txt"
+cat >"$tmp/executed/mise.lock" <<'EOF'
+[[tools.uv]]
+version = "0.13.5"
+EOF
+executed="$(python3 -I "$script" --image-toml "$tmp/executed-image/mise.toml" --repo-dir "$tmp/executed")"
+python3 -I - "$executed" <<'PY'
+import json, sys
+items = {(item["tool"], item["version"]) for item in json.loads(sys.argv[1])}
+assert items == {
+    ("node", "26.13.1"), ("python", "3.15.3"), ("terraform", "1.17.3"),
+    ("opentofu", "1.13.1"), ("terraform", "1.17.1"),
+    ("terraform", "1.12.2"), ("playwright", "1.58.2"), ("uv", "0.13.5"),
+}, items
+assert ("python", "3.14.0") not in items
+PY
+mkdir -p "$tmp/mismatch"
+cat >"$tmp/mismatch/mise.toml" <<'EOF'
+[tools]
+node = "26.13.1"
+EOF
+cat >"$tmp/mismatch/mise.lock" <<'EOF'
+[[tools.node]]
+version = "26.12.0"
+EOF
+printf '{"node":[{"version":"26.13.1"}]}\n' >"$tmp/image/tools.json"
+if python3 -I "$script" --image-toml "$tmp/image/mise.toml" --repo-dir "$tmp/mismatch" >"$tmp/mismatch.out" 2>&1; then
+  echo 'mise.toml/lock mismatch was not rejected' >&2
+  exit 1
+fi
+grep -q 'mise.toml/lock divergent' "$tmp/mismatch.out"
+if ! python3 -I "$script" --local "$tmp/mismatch" --manifest "$tmp/image/tools.json" >"$tmp/local-mismatch.out" 2>&1; then
+  echo 'local mode must remain fail-open on mise.toml/lock mismatch' >&2
+  exit 1
+fi
+grep -q 'drift: ignore (mise.toml/lock divergent' "$tmp/local-mismatch.out"
+# An arm closed by `;;` at the end of a line must not lend its engine to the next
+# arm's version; the last arm may have no `;;`.
+mkdir -p "$tmp/arms/scripts"
+cat >"$tmp/arms/scripts/agent-iac.sh" <<'EOF'
+case "$engine:$root_name" in
+  opentofu:legacy)
+    tool=tofu
+    version="$LEGACY" ;;
+  terraform:*)
+    tool=terraform
+    version=1.12.2
+    ;;
+  terraform:last)
+    tool=terraform
+    version=1.17.1
+esac
+EOF
+arms="$(python3 -I "$script" --image-toml "$tmp/executed-image/mise.toml" --repo-dir "$tmp/arms")"
+test "$arms" = '[{"tool": "terraform", "version": "1.12.2"}, {"tool": "terraform", "version": "1.17.1"}]' ||
+  { echo "agent-iac arms: $arms" >&2; exit 1; }
+# Two lock keys with the same short name (pnpm, npm:pnpm) are both legitimate.
+mkdir -p "$tmp/shortname"
+printf '[tools]\n"npm:pnpm" = "10.34.9"\npnpm = "10.34.10"\n' >"$tmp/shortname/mise.toml"
+printf '[[tools."npm:pnpm"]]\nversion = "10.34.9"\n[[tools.pnpm]]\nversion = "10.34.10"\n' >"$tmp/shortname/mise.lock"
+python3 -I "$script" --image-toml "$tmp/image/mise.toml" --repo-dir "$tmp/shortname" >/dev/null
+# mise aliases (nodejs, tofu) lock under the canonical name.
+mkdir -p "$tmp/alias"
+printf '[tools]\nnodejs = "26.13.1"\ntofu = "1.13.1"\n' >"$tmp/alias/mise.toml"
+printf '[[tools.node]]\nversion = "26.13.1"\n[[tools.opentofu]]\nversion = "1.13.1"\n' >"$tmp/alias/mise.lock"
+python3 -I "$script" --image-toml "$tmp/image/mise.toml" --repo-dir "$tmp/alias" >/dev/null
+# Quoted tool= and version= in agent-iac.sh are the same pins.
+mkdir -p "$tmp/quoted/scripts"
+cat >"$tmp/quoted/scripts/agent-iac.sh" <<'SH'
+case x in
+  opentofu:*)
+    tool="tofu"
+    version="1.13.1"
+    ;;
+  terraform:*)
+    tool='terraform'
+    version='1.12.2'
+    ;;
+esac
+SH
+quoted="$(python3 -I "$script" --image-toml "$tmp/executed-image/mise.toml" --repo-dir "$tmp/quoted")"
+test "$quoted" = '[{"tool": "opentofu", "version": "1.13.1"}, {"tool": "terraform", "version": "1.12.2"}]' ||
+  { echo "quoted agent-iac pins: $quoted" >&2; exit 1; }
+# Text inside a `run: |` block is not a workflow input; `engine:` may open a list item.
+mkdir -p "$tmp/context/workflows"
+cat >"$tmp/context/workflows/ci.yml" <<'YML'
+steps:
+  - run: |
+      cat >x.yml <<X
+      python-version: 3.14.0
+
+      X
+  - with:
+      node-version: 26.13.1
+include:
+  - engine: opentofu
+    terraform_version: "1.13.1"
+  - root: b
+    terraform_version: "1.12.2"
+    engine: terraform
+  - root: a
+    terraform_version: "1.17.3"
+  - engine: opentofu
+YML
+context="$(python3 -I "$script" --image-toml "$tmp/executed-image/mise.toml" --repo-dir "$tmp/context")"
+test "$context" = '[{"tool": "node", "version": "26.13.1"}, {"tool": "opentofu", "version": "1.13.1"}, {"tool": "terraform", "version": "1.12.2"}, {"tool": "terraform", "version": "1.17.3"}]' ||
+  { echo "workflow context: $context" >&2; exit 1; }
+echo 'EXECUTED_TOOL_PINS=PASS workflow=deduplicated script-exceptions=retained app-python=excluded playwright=tracked uv=shared'
+
 python3 -I "$script" --apply --prune --image-toml "$tmp/image/mise.toml" --repo-dir "$tmp/repo" --repo-dir "$tmp/homelab" --repo-dir "$tmp/harness" >/dev/null
 python3 -I - "$tmp/image/mise.toml" <<'PY'
 import sys, tomllib
@@ -220,7 +371,8 @@ printf '[tools]\n"npm:pnpm" = ["10.34.9"]\n' >"$tmp/web-image/mise.toml"
 python3 -I "$script" --apply --prune --image-toml "$tmp/web-image/mise.toml" --repo-dir "$tmp/web" >/dev/null
 grep -qx '"npm:pnpm" = \["10.34.9"\]' "$tmp/web-image/mise.toml"
 
-# A tool unknown to the image is reported and cannot be silently ignored.
+# A tool unknown to the image is reported, never added, and does not block the
+# other updates.
 cat >"$tmp/unrecognized/mise.toml" <<'EOF'
 [tools]
 not-a-real-tool = "1.11.0"
@@ -228,21 +380,55 @@ EOF
 cat >"$tmp/unrecognized/mise.lock" <<'EOF'
 [[tools.not-a-real-tool]]
 version = "1.11.0"
+[[tools.ripgrep]]
+version = "16.0.0"
 EOF
+printf 'ripgrep = "16.0.0"\n' >>"$tmp/unrecognized/mise.toml"
 unknown="$(python3 -I "$script" --image-toml "$tmp/image/mise.toml" --repo-dir "$tmp/unrecognized")"
 python3 -I - "$unknown" <<'PY'
 import json, sys
 
-assert json.loads(sys.argv[1]) == [{"tool": "not-a-real-tool", "version": "1.11.0"}]
+items = json.loads(sys.argv[1])
+assert {"tool": "not-a-real-tool", "version": "1.11.0"} in items, items
 PY
-if python3 -I "$script" --apply --image-toml "$tmp/image/mise.toml" --repo-dir "$tmp/unrecognized" >"$tmp/unknown.out" 2>&1; then
-  echo "drift applied an unsupported image tool instead of failing" >&2
+printf '[tools]\nripgrep = "14.1.1"\n' >"$tmp/skip-image.toml"
+applied="$(python3 -I "$script" --apply --image-toml "$tmp/skip-image.toml" --repo-dir "$tmp/unrecognized" 2>"$tmp/unknown.out")"
+test "$applied" = '[{"tool": "ripgrep", "version": "16.0.0"}]'
+grep -q 'ARC_DRIFT_HORS_IMAGE.*not-a-real-tool 1.11.0' "$tmp/unknown.out"
+grep -qx 'ripgrep = \["14.1.1", "16.0.0"\]' "$tmp/skip-image.toml"
+if grep -q not-a-real-tool "$tmp/skip-image.toml"; then
+  echo "drift added an unsupported image tool" >&2
   exit 1
 fi
-grep -q 'outil not-a-real-tool absent' "$tmp/unknown.out"
+
+# The shared IaC workflow passes `terraform_version` for both engines.
+mkdir -p "$tmp/engines/workflows"
+cat >"$tmp/engines/workflows/plan.yml" <<'EOF'
+jobs:
+  tofu:
+    with:
+      root: terraform/a
+      engine: opentofu
+      terraform_version: "1.13.1"
+  tofu-after:
+    with:
+      terraform_version: "1.13.2"
+      # comment between siblings
+      engine: opentofu
+  terraform:
+    with:
+      engine: terraform
+      terraform_version: "1.12.2"
+  setup:
+    with:
+      terraform_version: "1.17.3"
+EOF
+engines="$(python3 -I "$script" --image-toml "$tmp/skip-image.toml" --repo-dir "$tmp/engines")"
+test "$engines" = '[{"tool": "opentofu", "version": "1.13.1"}, {"tool": "opentofu", "version": "1.13.2"}, {"tool": "terraform", "version": "1.12.2"}, {"tool": "terraform", "version": "1.17.3"}]'
+echo 'UNSUPPORTED_TOOL_AND_ENGINE=PASS skipped=reported engine=honoured' 
 
 python3 -I - "$root" <<'PY'
-import sys, tomllib
+import re, sys, tomllib
 from pathlib import Path
 
 root = Path(sys.argv[1])
@@ -253,7 +439,12 @@ reader = (root / "images/arc-ci-runner/gh-api.sh").read_text()
 assert 'contents/$file?ref=$commit' in reader
 assert 'status" != 404' in reader
 assert '--changed-tools' in workflow and 'mise lock --platform linux-x64,linux-arm64 "${lock_tools[@]}"' in workflow
-assert 'version: 2026.12.2' in workflow
+# The only mise pin of this workflow is on its jdx/mise-action step, and Renovate
+# moves it there: one step, one `version:`, one exact release (no range, `latest`).
+steps = re.findall(r"(?m)^      - uses: jdx/mise-action@[0-9a-f]{40} # v[0-9.]+\n(?:        if: .*\n)?        with:\n          version: (.*)$", workflow)
+pins = re.findall(r"(?m)^[ \t]*version:[ \t]*(.*)$", workflow)
+assert workflow.count("jdx/mise-action@") == 1 and pins == steps and len(steps) == 1, (pins, steps)
+assert re.fullmatch(r"20\d\d\.\d{1,2}\.\d+", steps[0]), steps
 dockerfile = (root / "images/arc-ci-runner/Dockerfile").read_text()
 e2e_workflow = (root / ".github/workflows/e2e-static.yaml").read_text()
 assert "contents: read" in workflow

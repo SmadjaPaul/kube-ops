@@ -215,8 +215,11 @@ data:
               metadata:
                 name: optio-pi
                 owner: optio
+              # PLT-909: code/standard (DeepSeek-Flash, same MiniMax subscription) is admissible for
+              # worker tasks; the signed dispatch envelope chooses it, never a fallback.
               allowedModels:
                 - text/strong
+                - code/standard
               budgets:
                 - name: optio-pi-daily-tokens
                   limit:
@@ -313,6 +316,20 @@ data:
             # `${VAR:-}` (shellexpand, config.rs parse_config): an absent key expands to "" instead of
             # failing the whole config load; code/frontier then answers 401 until the key exists.
             apiKey: "${ANTHROPIC_UPSTREAM_API_KEY:-}"
+        # PLT-909: worker capability, DeepSeek V4.1 Flash (1214) served by the MiniMax subscription
+        # (id `DeepSeek-Flash`, not the direct DeepSeek API id). Same credential and base URL as the
+        # other MiniMax routes: no new key, no PAYG. OpenAI-compatible endpoint only (the documented
+        # one for this model: platform.minimax.io text-openai-api); no `messages` format, the
+        # Anthropic-compatible page does not list it. Thinking stays off unless the caller asks.
+        - name: code/standard
+          provider:
+            custom:
+              formats:
+                - type: completions
+          params:
+            baseUrl: https://api.minimax.io/v1
+            model: DeepSeek-Flash
+            apiKey: "$MINIMAX_API_KEY"
         - name: text/research
           provider:
             custom:
