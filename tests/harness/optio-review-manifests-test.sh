@@ -271,6 +271,8 @@ has "[$gate | (.initContainers + .containers)[] | [.name, .image]] == [[\"fetch-
 has "[$gate | .initContainers[].env[] | select(.name == \"GATE_COMMIT\") | .value] == [\"$gate_commit\"]" gate-commit
 digest=${image##*:}
 has "[$gate | .containers[].env[] | select(.name == \"FACTORY_REVIEW_REVISION\") | .value | test(\"^${digest:0:12}([.][0-9]+)?$\")] == [true]" gate-revision
+# PLT-768 : le filtre de chemins est livré, le contexte reste désactivé (aucune variable) ; l'activation vient dans une PR B qui fixera GATE_COMMIT sur le merge du filtre.
+has "[$gate | .containers[].env[] | select(.name == \"FACTORY_REVIEW_CONTEXT\") | .value] == []" gate-review-context
 has "[$gate | .initContainers[].command[2] | scan(\"https://[^ ]+\")] == [\"https://github.com/SmadjaPaul/kube-ops.git\"]" gate-source
 has "[$gate | .containers[].command] == [[\"node\", \"/work/kube-ops/scripts/optio/factory-review-gate.mjs\"]]" gate-command
 has "[$gate | .containers[].env[] | select(.name == \"AGENTGATEWAY_URL\") | .value] == [\"http://agentgateway.agentgateway.svc.cluster.local:4000\"]" gate-url

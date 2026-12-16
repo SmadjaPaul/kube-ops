@@ -39,7 +39,7 @@ const bad = pull("pod.yaml", "apiVersion: v1\nkind: Pod\nmetadata: {name: debug}
 
 // Reviewer simulé : écrit les lignes demandées à partir de l'enveloppe reçue.
 // `model` : alias que l'enveloppe doit porter ; un autre alias fait échouer le reviewer.
-function stubHarness(name, { verdict = "approve", lines = 1, status = 0, headSha, expect = "", stderr = "", findings = [], model = "", capability = "", context, hasContext } = {}) {
+function stubHarness(name, { verdict = "approve", lines = 1, status = 0, headSha, expect = "", stderr = "", findings = [], model = "", capability = "", context, hasContext, contextCheck } = {}) {
   const dir = path.join(tmp, name, "factory/harnesses/pi");
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, "review-job.mjs"), `
@@ -49,6 +49,7 @@ if (!fs.readFileSync(process.env.FACTORY_TRUSTED_DIR + "/pr.diff", "utf8").inclu
 const line = fs.readFileSync(process.env.FACTORY_TRUSTED_DIR + "/task.md", "utf8").split("\\n")[0];
 const p = JSON.parse(Buffer.from(line.split(".")[1], "base64url"));
 if (${JSON.stringify(hasContext ?? null)} !== null && fs.existsSync(process.env.FACTORY_TRUSTED_DIR + "/pr-context.json") !== ${JSON.stringify(hasContext ?? null)}) process.exit(9);
+if (${contextCheck ? "true" : "false"} && !(${contextCheck ? contextCheck.toString() : "null"})(JSON.parse(fs.readFileSync(process.env.FACTORY_TRUSTED_DIR + "/pr-context.json", "utf8")))) process.exit(9);
 if (${JSON.stringify(model)} && p.model !== ${JSON.stringify(model)}) process.exit(9);
 if (${JSON.stringify(capability)} && process.env.FACTORY_MODEL_CAPABILITY !== ${JSON.stringify(capability)}) process.exit(9);
 const hash = (v) => crypto.createHash("sha256").update(v).digest("hex");
@@ -146,6 +147,45 @@ if (REAL) {
       assert.equal(result.reviewed.reason, reason);
     });
   }
+  // Fichiers SYNTHETIQUES, contenu factice évident : aucun vrai secret. Le filtre juge le nom, jamais le contenu.
+  const synthetic = (head, base) => JSON.stringify({ schema: "factory.review-context/v1", head, base, checks: [], omitted: [{ path: "gros.txt", reason: "too_large" }],
+    files: [".env", ".env.production", "server.pem", "deploy.key", "credentials.json", "my-secret.yaml", "dir/ID_RSA", "a/.ENV", "x.p12", "y.pfx", "id_ed25519.pub", "app.env", "prod.env", ".envrc", ".env-prod", ".npmrc", ".netrc", "terraform.tfstate", "prod.tfvars", "kubeconfig"]
+      .flatMap((file, i) => [{ path: file, kind: i % 2 ? "reference" : "changed", truncated: false, content: "FAKE_VALUE=valeur-factice-pas-un-secret" }])
+      .concat([{ path: "src/app.mjs", kind: "changed", truncated: false, content: "export const ok = 1;" },
+        { path: "secret-scan.mjs", kind: "reference", truncated: false, content: "export const scan = 2;" },
+        { path: "docs/environment.md", kind: "changed", truncated: false, content: "Notes sur l'environnement." },
+        { path: "src/envelope.mjs", kind: "reference", truncated: false, content: "export const e = 3;" },
+        { path: "notes/cle.txt", kind: "changed", truncated: false, content: "-----BEGIN FAKE PRIVATE KEY-----\nFACTICE\n-----END FAKE PRIVATE KEY-----" }]) });
+  test("contexte sensible : absents des fichiers (modifiés et extraits), présents dans omitted, raison sensible", async () => {
+    const check = (ctx) => {
+      const gone = [".env", ".env.production", "server.pem", "deploy.key", "credentials.json", "my-secret.yaml", "dir/ID_RSA", "a/.ENV", "x.p12", "y.pfx", "id_ed25519.pub", "app.env", "prod.env", ".envrc", ".env-prod", ".npmrc", ".netrc", "terraform.tfstate", "prod.tfvars", "kubeconfig"];
+      const paths = ctx.files.map((file) => file.path);
+      const omitted = Object.fromEntries(ctx.omitted.map((file) => [file.path, file.reason]));
+      return gone.every((file) => !paths.includes(file) && omitted[file] === "sensible") && omitted["gros.txt"] === "too_large" &&
+        JSON.stringify(ctx).includes("valeur-factice") === false &&
+        ctx.files.find((file) => file.path === "src/app.mjs")?.content === "export const ok = 1;" && paths.includes("secret-scan.mjs") &&
+        paths.includes("docs/environment.md") && paths.includes("src/envelope.mjs") &&
+        paths.includes("notes/cle.txt");
+    };
+    const result = await gate(good, stubHarness("ctx-sens", { context: synthetic, contextCheck: check }), { env: on });
+    assert.equal(result.conclusion, "success", result.reason);
+  });
+  test("contexte sensible : un contenu de clé privée factice dans un fichier normal reste (gitleaks, hors périmètre ici)", async () => {
+    const check = (ctx) => ctx.files.some((file) => file.path === "notes/cle.txt" && file.content.includes("FAKE PRIVATE KEY"));
+    const result = await gate(good, stubHarness("ctx-cle", { context: synthetic, contextCheck: check }), { env: on });
+    assert.equal(result.conclusion, "success", result.reason);
+  });
+  test("contexte sensible : échec du filtre (files absent), aucun verdict", async () => {
+    const result = await gate(good, stubHarness("ctx-filtre", { context: (head, base) => JSON.stringify({ schema: "factory.review-context/v1", head, base, files: "x", checks: [], omitted: [] }) }), { env: on });
+    assert.equal(result.reviewed.verdict, null);
+    assert.equal(result.reviewed.reason, "review_context_filter_failed");
+  });
+  test("contexte sensible : aucune valeur ni chemin sensible dans la sortie de la porte", async () => {
+    const out = await run(["--git", repo, "--repo", "o/r", "--pr", "7", "--head", good, "--base", base, "--job", stubHarness("ctx-log", { context: synthetic }),
+      "--bundles", tmp, "--out", path.join(tmp, "r.json")], { PATH: process.env.PATH, AGENTGATEWAY_URL: "http://127.0.0.1:9", AGENTGATEWAY_API_KEY: "cle-factice-de-test", FACTORY_REVIEW_CONTEXT: "enabled" });
+    const text = JSON.stringify(out);
+    for (const needle of ["valeur-factice", "cle-factice-de-test", "FAKE PRIVATE KEY", "server.pem"]) assert.equal(text.includes(needle), false, needle);
+  });
   test("approve : success", async () => assert.equal((await gate(good, stubHarness("ok"))).conclusion, "success"));
   // PLT-903 : le modèle du relecteur vient de la configuration de la porte ; le défaut reste text/strong.
   test("PLT-903 : la porte demande l'alias de revue et le verdict est accepté", async () => {

@@ -218,9 +218,57 @@ clone à la tête et à la merge-base, avec un environnement réduit (aucune cl�
 par fichier, 8 000 par extrait, 150 000 au total ; ce script refuse plus de 200 000 octets, un autre schéma, une autre
 tête ou une autre base. Échec fermé : producteur en échec, fichier absent, invalide ou trop gros donnent
 `review_context_failed`, `review_context_invalid` ou `review_context_too_large`, sans verdict (le check reste en
-échec, jamais une revue sur un contexte partiel). Défaut : désactivé (aucune valeur = diff seul). Activation :
-ajouter `{name: FACTORY_REVIEW_CONTEXT, value: enabled}` au CronJob de la porte et avancer `GATE_COMMIT` sur le merge
-de ce code (PR réservée, merge de Paul). Retour arrière : retirer cette ligne ; la revue reprend sur le diff seul.
+échec, jamais une revue sur un contexte partiel). Défaut du code : désactivé (aucune valeur = diff seul).
+État (PLT-768) : le contexte reste DÉSACTIVÉ sur la porte ; le CronJob ne porte pas `FACTORY_REVIEW_CONTEXT`.
+Cette PR livre le filtre de chemins sensibles (voir ci-dessous) sans rien activer. L'activation vient dans une PR B
+distincte, après le merge de celle-ci : elle ajoutera `{name: FACTORY_REVIEW_CONTEXT, value: enabled}` au CronJob, fixera
+`GATE_COMMIT` sur le commit de merge de cette PR (le filtre doit exister dans les scripts que la porte récupère, sinon la
+porte tournerait avec le contexte et sans filtre) et fera finir `FACTORY_REVIEW_REVISION` par `.1`. Ordre : image du
+relecteur (#2748, contient `review-context.mjs`), code du producteur (#2749), filtre (cette PR), activation (PR B, une
+seule PR réservée, merge de Paul). L'activation touchera TOUTES les revues de la porte. Retour arrière après activation :
+revert de la PR B (ou, dans la même PR, retrait de la ligne `FACTORY_REVIEW_CONTEXT` et de `.1`, avec `GATE_COMMIT`
+remis sur l'ancien commit) ; la revue reprend sur le diff seul. Pas de retrait manuel hors Git. À observer après
+activation : aucun `review_context_failed`, `review_context_invalid` ni `review_context_too_large` dans les journaux de
+la porte. L'assertion `gate-review-context` de `optio-review-manifests-test.sh` attend aujourd'hui l'absence de la
+variable ; la PR B la fera attendre `["enabled"]`.
+
+### Contexte et secrets
+
+Ce que le modèle reçoit en plus du diff (code de `review-context.mjs`, agent-harness 384c781, lu le 16/12) :
+
+- les fichiers modifiés (statut `M`) lus en entier à la tête, 40 000 caractères au plus chacun ;
+- des extraits (fenêtres de 6 lignes autour de chaque mention) de dix fichiers au plus du dépôt à la tête qui citent un
+  fichier modifié, 8 000 caractères au plus chacun, cherchés par `git grep` sur tous les fichiers texte suivis ;
+- les noms et conclusions des checks de la tête (non fournis par la porte aujourd'hui : `--checks` n'est pas passé) ;
+- 150 000 caractères au total dans le producteur, 200 000 au rendu, 1 Mo pour le lot.
+
+Source : les objets Git du clone fait par la porte, à la tête et à la merge-base exactes ; rien n'est exécuté ni lu hors
+du clone. Le contexte ne contient que du contenu Git de la PR : jamais l'environnement du runner, de valeur injectée
+par Doppler ni de lecture de secret. Le producteur tourne dans un sous-processus à environnement réduit (`PATH`,
+`HOME` temporaire, configuration Git neutralisée), sans clé du modèle ; ses sorties sont ignorées.
+
+Filtre de chemins (`filterContext` dans `factory-review-run.mjs`, après la production du contexte) : un fichier dont le
+nom (dernier segment, sans tenir compte de la casse) correspond n'est jamais envoyé, ni en fichier modifié ni en extrait
+d'un fichier citant. Chacun est ajouté à `omitted` avec son chemin et la raison `sensible`, jamais son contenu.
+Motifs exacts : tout nom dont un segment est `env` ou `envrc` (`.env`, `.env.*`, `app.env`, `prod.env`, `.envrc`,
+`.env-prod`), `.npmrc`, `.netrc`, `*.tfstate`, `*.tfvars`, `kubeconfig*`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `id_rsa*`,
+`id_ed25519*`, `*credentials*`, `*secret*`. Choix pour les deux derniers : un fichier de code évident (`.mjs .cjs .js .jsx .ts .tsx .py .sh .bash .go
+.rs .rb .java .kt .c .h .cpp .cs .php`) n'est pas exclu (`secret-scan.mjs`), parce que son nom décrit du code ; un YAML,
+JSON, texte ou autre du même nom l'est. Échec du filtre (forme inattendue) : `review_context_filter_failed`, aucun
+verdict. Limite : le filtre juge le nom, pas le contenu. Un secret dans un fichier normal reste du ressort de
+`gitleaks` (check obligatoire de la PR). Le diff lui-même (`pr.diff`) part déjà au modèle tel quel, y compris pour un
+fichier au nom sensible : le filtre ne s'y applique pas.
+
+Journaux : `factory-review-run.mjs` ne sort que des codes de listes fermées (raison, cause, code de sortie, jetons) ;
+il n'écrit ni le contexte, ni stderr, ni une valeur d'environnement. Tests (`factory-review-e2e.mjs`) : fichiers
+synthétiques, sensibles absents des deux sources et présents dans `omitted`, fichier normal intact, sortie sans valeur
+factice ni clé d'API de test.
+
+Ce qui précède : `gitleaks` est un check obligatoire de la PR. Le modèle est servi par Agentgateway, qui le route vers le
+fournisseur MiniMax (alias `review/default`) : tout ce qui est envoyé quitte le cluster.
+
+Risque résiduel : un secret déjà commité dans un fichier au nom ordinaire, qui cite un fichier modifié ou qui est
+modifié, partirait au fournisseur ; `gitleaks` est la seule protection de contenu.
 
 Canal de confiance : `scripts/optio/factory-review-gate.mjs`, CronJob `factory-review-gate` de
 `factory-review-control` (actif, toutes les 5 minutes, dépôt kube-ops seul). Il relit les têtes sans check de l'App, puis publie. Sans verdict, il ne
