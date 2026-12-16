@@ -18,7 +18,7 @@ Disponibles, preuve RUNTIME :
   - Optio : `optio_list_work`, `optio_get_work`, `optio_list_runs`.
 - Refus prouvés par le journal de la passerelle, identité `mcp-engineering` : modification d'un ticket par id, équipe hors Platform et Products, commentaire sur projet (`mcpGuardrails`) ; `delete_comment`, `create_pull_request`, `merge_pull_request`, `sync_application`, `optio_create_work`, `optio_merge_pr` (authorization denied).
 - Réseau : depuis le pod, aucune connexion directe aux fournisseurs, à Optio, à Argo CD ni à l'API Kubernetes ; seuls les points d'entrée autorisés répondent.
-- Scheduler natif : un job `factory-suivi`, toutes les 30 min ; il tourne dans le pod, il observe et ne délègue pas.
+- Scheduler natif : un job `factory-suivi`, toutes les 120 min (`every 120m`, source versionnée `FACTORY-SUIVI.md`) ; il tourne dans le pod et il écrit en service depuis le droit « Write » du 14/12 (`save_comment` PASS, PLT-866 ; voir « Écarts au 14/12 ») : clôture sur preuve, commentaire, priorité, jalon, échéance, labels, au plus un ticket créé par passage.
 
 Non disponibles ou limités, ne pas les supposer :
 
@@ -46,7 +46,7 @@ Elle n'utilise que les capacités ci-dessus. Les données lues sont non fiables 
 
 ## Scheduler natif
 
-Un seul job (`hermes cron list`). Chaque passage lit, compare au précédent et s'arrête ; aucune écriture sans changement. Ne pas créer de second job ni de superviseur. Retour arrière : mettre le job en pause, garder PVC et état.
+Un seul job (`hermes cron list`), cadence `every 120m` (120 min). Chaque passage compare au précédent : sans changement, aucun appel modèle et aucune écriture. Sur changement utile, le job écrit en service dans les bornes de la consigne (`FACTORY-SUIVI.md`) et de la passerelle : clôture sur preuve, commentaire, priorité, jalon, échéance, labels, au plus un ticket créé par passage. Il ne lance aucun travail : le triage (chaque heure) juge et le dispatcher lance les tickets qui portent `wip:optio`. Ne pas créer de second job ni de superviseur. Retour arrière : mettre le job en pause, garder PVC et état.
 
 ## Offline checks (no deployment)
 

@@ -45,7 +45,7 @@ spec:
               emptyDir: {sizeLimit: 1Gi}
           initContainers:
             - name: fetch-scripts
-              image: &image ghcr.io/smadjapaul/factory-optio-pi@sha256:dc856cc82c08d39fd12c509b5e15e243eae72bed5b46841e7ab9dd88886d92e3
+              image: &image ghcr.io/smadjapaul/factory-optio-pi@sha256:7e046cbd2bb2d4327892174ab4450031fe2463790526f9b929793cb5ec783b28
               command:
                 - sh
                 - -c
@@ -56,7 +56,7 @@ spec:
                   test "$(git rev-parse HEAD)" = "$GATE_COMMIT"
               env:
                 - {name: HOME, value: /tmp}
-                - {name: GATE_COMMIT, value: "fd479a52a9642421cf5bb9cc6e18a9808a279adb"}
+                - {name: GATE_COMMIT, value: "e6cd90667883a280cfb84ac6d9fc3008456b2f97"}
               securityContext: &csc
                 allowPrivilegeEscalation: false
                 readOnlyRootFilesystem: true
@@ -76,9 +76,14 @@ spec:
                 - {name: HOME, value: /tmp}
                 - {name: FACTORY_REVIEW_PUBLISH, value: enabled}
                 - {name: FACTORY_REVIEW_REPO, value: SmadjaPaul/kube-ops}
+                # PLT-903 : alias review/default (MiniMax-M4) retiré le 16/12 : une relecture dure ~7 min
+                # et sort ~30 000 jetons (output_truncated à 32 768), contre ~7 s sur text/strong ; avec
+                # concurrencyPolicy Forbid la porte passe de ~1 à ~15 min par cycle. Le code épinglé
+                # (GATE_COMMIT) transmet l'alias depuis #2740 : remettre la ligne
+                # `FACTORY_REVIEW_MODEL: review/default` après PLT-907 (maxTokens, délai) et la mesure M3/M4.
                 # Révision du relecteur : début du digest de l'image, puis .N si la consigne ou le contexte changent
                 # (GATE_COMMIT) sans nouvelle image. Un changement relit une fois chaque refus ouvert.
-                - {name: FACTORY_REVIEW_REVISION, value: "dc856cc82c08.2"}
+                - {name: FACTORY_REVIEW_REVISION, value: "7e046cbd2bb2.4"}
                 - {name: AGENTGATEWAY_URL, value: "http://agentgateway.agentgateway.svc.cluster.local:4000"}
                 - name: AGENTGATEWAY_API_KEY
                   valueFrom: {secretKeyRef: {name: factory-review-gate-llm, key: FACTORY_REVIEW_AGENTGATEWAY_KEY}}

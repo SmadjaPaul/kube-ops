@@ -2533,7 +2533,9 @@ for passage in '/puis :/,/ouvre pas de PR\./' '/^Consigne AUTRE-DEPOT :/,/^>>>/'
   done
   grep -Fq 'pr_scope_preflight && git push' <<<"$text" || fail "reason=missing_preflight_push passage=$passage"
   grep -Fq 'pr_scope_preflight && gh pr create --draft' <<<"$text" || fail "reason=missing_preflight_create passage=$passage"
-  grep -Fq '400 lignes et 15 fichiers sont autorisés' <<<"$text" || fail "reason=missing_preflight_limits passage=$passage"
+  grep -Fq 'Au-dessus de 400 lignes ou 15 fichiers, le préflight avertit' <<<"$text" || fail "reason=missing_preflight_limits passage=$passage"
+  grep -Fq 'Taille justifiée : <explication>' <<<"$text" || fail "reason=missing_preflight_justification passage=$passage"
+  grep -Fq 'Au-dessus de 1500 lignes ou 50 fichiers, ou de 4500 lignes exclues (PR_SCOPE=FAIL), ne lance pas l' <<<"$text" || fail "reason=missing_preflight_hard_cap passage=$passage"
   if grep -Fq 'Dès le premier commit' <<<"$text"; then
     fail "reason=contradictory_first_commit_instruction passage=$passage"
   fi

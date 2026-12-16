@@ -19,6 +19,8 @@
 #   - (PLT-768) un alias de revue `review/default` absent, hors M4, servi autrement qu en
 #     `completions`, avec un repli, ou admis par une autre cle que `review-gate` ; une cle
 #     `review-gate` qui admet autre chose que text/strong et review/default, ou dont le budget change ;
+#   - (PLT-903) un alias de revue cite par un client autre que la porte de revue (son code et son
+#     CronJob), ou absent de la porte : la porte doit demander l alias de revue ;
 #   - un deplacement des alias existants : `text/strong` reste MiniMax-M3, `text/fast`
 #     reste MiniMax-M3.1-Flash, `code/frontier` reste claude-opus-5-5 ;
 #   - une valeur de secret litterale : la cle d un modele est une reference
@@ -44,15 +46,19 @@ personal_budget="$(jq -r '.[] | select(.id == "t-6e91c2a8") | .dailyTokenBudget'
 [[ "$personal_budget" =~ ^[0-9]+$ ]] || { echo "Hermes tenant token budget is missing or invalid" >&2; exit 1; }
 # Les clients qui consomment un alias de la passerelle : aucun ne doit citer le nouvel
 # alias tant que la decision de routage n est pas prise (PLT-739).
+# PLT-903 : la porte de revue est le seul client qui cite l alias de revue (MiniMax-M4) :
+# son code et son CronJob. Ni l alias Factory ni l alias Personal, jamais.
 consumers=(
   scripts/optio/dispatch.sh
   scripts/optio/role-envelope.mjs
-  scripts/optio/factory-review-run.mjs
   scripts/optio/factory-review-gate.mjs
-  k8s/optional/factory-review/gate-cronjob.yaml
   k8s/applications/ai/gpt-researcher/config.json
   k8s/bootstrap/argocd-root/personal-hindsight-application.yaml
   k8s/bootstrap/argocd-root/personal-librechat-application.yaml
+)
+gate_consumers=(
+  scripts/optio/factory-review-run.mjs
+  k8s/optional/factory-review/gate-cronjob.yaml
 )
 
 for f in "$gateway" "$catalog"; do
@@ -197,6 +203,17 @@ for consumer in "${consumers[@]}"; do
       echo "the consumer $consumer cites the alias $alias: the default model of a consumer changed" >>"$work/errors.txt"
     fi
   done
+done
+# PLT-903 : la porte cite l alias de revue, elle seule, et rien d autre.
+for consumer in "${gate_consumers[@]}"; do
+  [[ -f "$consumer" ]] || { echo "missing $consumer" >&2; exit 1; }
+  for alias in "$alias_name" "$personal_alias"; do
+    if grep -qF "$alias" "$consumer"; then
+      echo "the gate $consumer cites the alias $alias: only the review alias belongs to the gate" >>"$work/errors.txt"
+    fi
+  done
+  grep -qF "$review_alias" "$consumer" ||
+    echo "the gate $consumer does not cite the review alias $review_alias: the gate would not ask for it" >>"$work/errors.txt"
 done
 
 if ! grep -qF "$personal_alias" k8s/optional/hermes-personal/applicationset.template.json; then

@@ -33,6 +33,7 @@ configMapGenerator:
   - name: authentik-blueprints
     files:
       - ./blueprints/apps-opencode.yaml
+      - ./blueprints/apps-hubble.yaml
       - ./blueprints/apps-argocd.yaml
       - ./blueprints/apps-grafana.yaml
       - ./blueprints/apps-home-assistant.yaml

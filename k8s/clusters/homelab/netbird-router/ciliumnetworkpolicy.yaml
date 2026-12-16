@@ -79,7 +79,7 @@ spec:
         - matchExpressions:
             - key: k8s:io.kubernetes.pod.namespace
               operator: In
-              values: [argocd, auth, e2e-lasuite, fleet, glance, grist, hermes-engineering,
+              values: [argocd, auth, e2e-lasuite, fleet, glance, grist, headwind-mdm, hermes-engineering,
                 hermes-t-6e91c2a8, immich, karakeep, keda, lasuite, librechat, matrix,
                 mcp-gateway, media, miniflux, monitoring, music-assistant, ntfy, optio,
                 paperless, pinepods, rhdh-poc, rustical-pilot, silverbullet, svc-idp-e2e,
@@ -93,13 +93,6 @@ spec:
             {port: "8096", protocol: TCP}, {port: "8484", protocol: TCP}, {port: "9000", protocol: TCP},
             {port: "9090", protocol: TCP}, {port: "9093", protocol: TCP}, {port: "9119", protocol: TCP},
             {port: "9980", protocol: TCP}]
-    - toEndpoints:
-        - matchLabels:
-            k8s:io.kubernetes.pod.namespace: kube-system
-            k8s:k8s-app: hubble-ui
-      toPorts:
-        - ports:
-            - {port: "8081", protocol: TCP}
   # No Gateway backend is a data store: keep those closed to the peer.
   egressDeny:
     - toEndpoints:

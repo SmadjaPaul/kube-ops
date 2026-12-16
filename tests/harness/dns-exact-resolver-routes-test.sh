@@ -13,8 +13,8 @@ import glob, os, re, sys
 import yaml
 
 root = sys.argv[1]
-# tv.smadja.dev: Cloudflare-only by decision (PLT-149). smadja.dev: apex, never listed.
-EXCLUDED = {"tv.smadja.dev", "smadja.dev"}
+# smadja.dev: apex, never listed.
+EXCLUDED = {"smadja.dev"}
 cm = open(f"{root}/k8s/infrastructure/network/dns-exact-resolver/configmap.yaml").read()
 m = re.search(r'template IN A smadja\.dev \{\s*match "\^\(([^)]*)\)\[\.\]\$"', cm)
 names = {n.replace("[.]", ".") for n in m.group(1).split("|")}

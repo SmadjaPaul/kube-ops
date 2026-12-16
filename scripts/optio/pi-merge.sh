@@ -251,7 +251,7 @@ if jq -e 'length > 0' "$files" >/dev/null; then
         (select(.previous_filename != null) | {path: .previous_filename, additions: 0, deletions: 0}) ]' \
     "$files" >"$work/files.json" || die "files: unreadable"
   rc=0
-  bash "$script_dir/pr-scope-check.sh" --files "$work/files.json" >"$work/scope" 2>&1 || rc=$?
+  bash "$script_dir/pr-scope-check.sh" --strict --files "$work/files.json" >"$work/scope" 2>&1 || rc=$?
   case "$rc" in
     0) ;;
     1)
