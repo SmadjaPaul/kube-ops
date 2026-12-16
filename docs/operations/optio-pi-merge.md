@@ -220,8 +220,8 @@ tête ou une autre base. Échec fermé : producteur en échec, fichier absent, i
 `review_context_failed`, `review_context_invalid` ou `review_context_too_large`, sans verdict (le check reste en
 échec, jamais une revue sur un contexte partiel). Défaut du code : désactivé (aucune valeur = diff seul).
 État (PLT-768) : contexte ACTIVÉ sur la porte. Le CronJob porte `{name: FACTORY_REVIEW_CONTEXT, value: enabled}`,
-`GATE_COMMIT` est sur `43efc75e` (merge du filtre de chemins sensibles, #2750 : la porte récupère donc le contexte et
-son filtre ensemble) et `FACTORY_REVIEW_REVISION` finit par `.1` (chaque refus ouvert est relu une fois). Ordre suivi :
+`GATE_COMMIT` est sur `d2778b05` (merge des contournements du filtre de chemins sensibles, #2752, après #2750 : la porte récupère donc le contexte et
+son filtre ensemble) et `FACTORY_REVIEW_REVISION` finit par `.2` (chaque refus ouvert est relu une fois). Ordre suivi :
 image du relecteur (#2748, contient `review-context.mjs`), code du producteur (#2749), filtre (#2750), activation
 (cette PR, réservée, merge de Paul). L'activation touche TOUTES les revues de la porte. Les secrets sont dans Doppler et
 le producteur n'y accède pas (il ne reçoit que PATH, HOME et GIT_*, voir #2750). Retour arrière : revert de cette PR ;

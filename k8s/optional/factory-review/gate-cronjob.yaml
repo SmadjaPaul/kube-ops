@@ -56,7 +56,7 @@ spec:
                   test "$(git rev-parse HEAD)" = "$GATE_COMMIT"
               env:
                 - {name: HOME, value: /tmp}
-                - {name: GATE_COMMIT, value: "43efc75ed52ec421e5a16bf5315c33436654b051"}
+                - {name: GATE_COMMIT, value: "d2778b05973e358314817053f45966d10c5cdf16"}
               securityContext: &csc
                 allowPrivilegeEscalation: false
                 readOnlyRootFilesystem: true
@@ -86,7 +86,7 @@ spec:
                 - {name: FACTORY_REVIEW_MODEL, value: review/default}
                 # Révision du relecteur : début du digest de l'image, puis .N si la consigne ou le contexte changent
                 # (GATE_COMMIT) sans nouvelle image. Un changement relit une fois chaque refus ouvert.
-                - {name: FACTORY_REVIEW_REVISION, value: "4844736b3ad0.1"}
+                - {name: FACTORY_REVIEW_REVISION, value: "4844736b3ad0.2"}
                 # PLT-768 : contexte borné au SHA (pr-context.json) pour TOUTES les revues de la porte, filtre de chemins
                 # sensibles inclus (GATE_COMMIT = merge de #2750). Fermé : si le producteur échoue, aucun verdict
                 # (review_context_*). Retour arrière : revert de la PR d'activation ; la revue reprend sur le diff seul.
