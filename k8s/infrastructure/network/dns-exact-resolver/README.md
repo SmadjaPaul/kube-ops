@@ -53,7 +53,7 @@ contract test checks that. The UniFi list
 (`split_dns_forward.domains` in `homelab-infra`) must be a subset of it.
 `tests/harness/dns-exact-resolver-contract-test.sh` checks the rendered manifests.
 
-The list is static (38 names), but CI now guards its lifecycle:
+The list is static, but CI now guards its lifecycle:
 `tests/harness/dns-exact-resolver-routes-test.sh` fails when a deployed
 HTTPRoute attached to `gateway/internal` (k8s/applications, k8s/infrastructure)
 is missing from the list (except the apex), or when a listed
@@ -110,4 +110,6 @@ are not touched.
 
 ## Preuve runtime (PLT-149)
 
-`python3 scripts/plt149/check_resolver_nodata.py` : A = VIP avec TTL 300 (signature du template ; UniFi répond en TTL 5), AAAA/HTTPS/SVCB = NOERROR sans réponse. Piège constaté le 20/11/2026 : depuis le VLAN 10.0.10.0/24, UniFi redirige tout UDP/53 vers lui-même (une IP inexistante comme 10.0.20.199 répond) ; le script détecte ce cas (sortie 3) et la mesure est alors invalide. Le résolveur n'accepte que 10.0.20.1 (CiliumNetworkPolicy) : mesurer via UniFi une fois le forward conditionnel en place (`--server 10.0.20.1 --skip-sentinel`) ou depuis un chemin non intercepté.
+`python3 scripts/plt149/check_resolver_nodata.py` : A = VIP avec TTL 300 (signature du template ; UniFi répond en TTL 5), AAAA/HTTPS/SVCB = NOERROR sans réponse. Piège constaté le 20/11/2026 : depuis le VLAN 10.0.10.0/24, UniFi redirige tout UDP/53 vers lui-même (une IP inexistante comme 10.0.20.199 répond) ; le script détecte ce cas (sortie 3) et la mesure est alors invalide. Le résolveur n'accepte que 10.0.20.1 (CiliumNetworkPolicy) : mesurer via UniFi une fois le forward conditionnel en place (`--via-unifi`) ou depuis un chemin non intercepté.
+
+`--via-unifi` donne ce que reçoit un client du LAN : le A vient alors du record ExternalDNS d'UniFi (TTL 5), le TTL ne prouve donc rien. La délégation est prouvée par un sous-nom (`plt149-probe.<nom>`) : NODATA s'il atteint le résolveur, réponse publique du wildcard sinon. Les pods passent par le même chemin (CoreDNS `forward . 10.0.20.1`).
