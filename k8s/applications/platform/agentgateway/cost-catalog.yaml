@@ -82,3 +82,18 @@ catalog:
       url: https://platform.minimax.io/docs/pricing/overview
       retrieved: "2026-12-05"
       tier: standard
+  # PLT-909: DeepSeek V4.1 Flash (1214), tiers MiniMax. Comme les autres modeles MiniMax, le cout
+  # marginal d un jeton est nul pour l abonne si le plan le couvre (NOT_PROVEN : la page des prix
+  # ne le dit pas). Taux de pointe (tarif le plus haut, estimation prudente) ; hors pointe : 50 %.
+  - model: DeepSeek-Flash
+    aliases:
+      - code/standard
+    usd_per_million_tokens:
+      input: "0.30"
+      output: "1.20"
+      cache_read: "0.006"
+    source:
+      url: https://platform.minimax.io/docs/pricing/overview
+      retrieved: "2026-12-16"
+      tier: peak
+      condition: "pointe 01:00-04:00 et 06:00-10:00 UTC, lundi-vendredi hors jours feries chinois ; hors pointe : 0.15 / 0.60 / 0.003"

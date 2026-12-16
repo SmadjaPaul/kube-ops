@@ -102,6 +102,14 @@ spec:
         createrole: false
         passwordSecret:
           name: pg-freelance
+      - name: headwind
+        ensure: present
+        login: true
+        superuser: false
+        createdb: false
+        createrole: false
+        passwordSecret:
+          name: pg-headwind-mdm
   storage:
     storageClass: longhorn-fast
     size: 20Gi

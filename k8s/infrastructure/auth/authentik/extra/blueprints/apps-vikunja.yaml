@@ -36,5 +36,8 @@ entries:
     identifiers: {target: !KeyOf vikunja_application, group: !Find [authentik_core.group, [name, "family"]]}
     attrs: {order: 10}
   - model: authentik_policies.policybinding
+    identifiers: {target: !KeyOf vikunja_application, group: !Find [authentik_core.group, [name, "professional"]]}
+    attrs: {order: 20}
+  - model: authentik_policies.policybinding
     identifiers: {target: !KeyOf vikunja_application, group: !Find [authentik_core.group, [name, "authentik-admins"]]}
     attrs: {order: 100}

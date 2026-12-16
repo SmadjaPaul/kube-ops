@@ -3,6 +3,8 @@
 // checkVerdictRecord (agent-harness factory/harnesses/pi/review-verdict.mjs). Le verdict doit être
 // exactement ce que le harnais produit pour cette enveloppe, cette tête et cette merge-base ;
 // tests/fixtures/optio-roles-v1.json (refused_verdicts) fixe les codes des deux côtés.
+// PLT-903 : l alias de revue `review/default` (MiniMax-M4) est admis comme les deux autres ; le
+// port d agent-harness doit admettre la même liste de modeles.
 //
 // Usage : node review-verdict-check.mjs --record F --task-id ID --repo owner/nom --pr N
 //              --envelope-sha256 HEX --envelope-nonce HEX --head SHA --merge-base SHA
@@ -23,7 +25,7 @@ export function checkVerdictRecord(record, { taskId, envelope, headSha, mergeBas
   const keys = Object.keys(record);
   if (keys.length !== RECORD_KEYS.length || !RECORD_KEYS.every((key) => keys.includes(key))) return "verdict_malformed";
   if (record.schema !== "factory.review-verdict/v1" || record.role !== "pr-reviewer" || record.harness !== "pi") return "verdict_malformed";
-  if (!["text/strong", "code/frontier"].includes(record.model) || typeof record.bundle_ref !== "string" || !record.bundle_ref) return "verdict_malformed";
+  if (!["text/strong", "code/frontier", "review/default"].includes(record.model) || typeof record.bundle_ref !== "string" || !record.bundle_ref) return "verdict_malformed";
   if (record.task_id !== taskId || !TASK_ID.test(String(record.task_id))) return "verdict_task_mismatch";
   if (record.repo !== envelope.repo || record.pr !== envelope.pr || record.envelope_sha256 !== envelope.sha256 || record.envelope_nonce !== envelope.nonce) {
     return "verdict_envelope_mismatch";

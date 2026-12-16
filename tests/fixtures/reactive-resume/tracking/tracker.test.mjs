@@ -168,3 +168,21 @@ test("reprend après une session sans dupliquer la candidature", () => {
   assert.equal(app.cv.digest, snapshot.digest);
   assert.ok(fs.existsSync(snapshot.path));
 });
+
+test("keeps the state and the CV snapshot private (0600, 0700)", () => {
+  process.umask(0o022);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "career-tracking-"));
+  const mode = (file) => fs.statSync(file).mode & 0o777;
+  const cvPath = path.join(dir, "cv.txt");
+  fs.writeFileSync(cvPath, "CV fictif\n");
+  const snapshot = tracker.snapshotCv(cvPath, path.join(dir, "private", "cv"));
+  const statePath = path.join(dir, "private", "state", "applications.json");
+  tracker.saveState(statePath, tracker.createState());
+  for (const file of [snapshot.path, statePath]) {
+    assert.equal(mode(file), 0o600, file);
+    assert.equal(mode(path.dirname(file)), 0o700, file);
+  }
+  fs.chmodSync(statePath, 0o644);
+  tracker.saveState(statePath, tracker.createState());
+  assert.equal(mode(statePath), 0o600);
+});

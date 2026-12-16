@@ -65,8 +65,11 @@ L'auteur (login GitHub) décide, jamais le nom de branche : il est choisi par l'
 périmètre reste verte faute d'identité distincte pour les agents locaux : aucun agent ne la merge (merge réservé à
 Paul), et l'avertissement le rappelle dans le journal du check.
 
-PR de la factory refusée pour sa taille ou son nombre de fichiers : aucun label ni contournement. Paul, ou un agent
-local, relit le diff, le reprend sur une branche `claude/…` et ouvre une nouvelle PR. Une reprise qui garde un chemin
+PR de la factory refusée pour sa taille : au-dessus de 400 lignes ou 15 fichiers (fichiers générés et documentation
+non comptés), seule manque la ligne « Taille justifiée : <explication> » de la description ; au-dessus du plafond dur
+(1500 lignes, 50 fichiers), aucun label ni contournement, sauf la ligne « Exception plafond : génération|migration|
+vendoring — <raison> », qui rend le merge réservé à Paul. Paul, ou un agent local, relit le diff, le reprend sur une
+branche `claude/…` et ouvre une nouvelle PR. Une reprise qui garde un chemin
 réservé reste un merge réservé à Paul, quel que soit le découpage.
 
 ### Chemin réservé : merge réservé à Paul (D-2026-11-30-05, MANDAT 42 point 1)
@@ -105,7 +108,8 @@ rejoue le check au rouge, mais GitHub garde l'approbation : un « Ready for revi
 « Request changes », il reste rouge. Le dispatch ne crée ni correction ni revue pour un brouillon que `SmadjaPaul`
 a revu.
 
-L'approbation ne lève ni la limite de taille, ni la ligne « Reste : ». Les workflows suivent la même règle
+L'approbation ne lève ni la ligne « Taille justifiée : », ni le plafond dur (hors exception déclarée), ni la ligne
+« Reste : ». Les workflows suivent la même règle
 (D-2026-11-30-06, MANDAT 43) : Paul donne la permission `workflows` à l'App dans GitHub ; sans elle, le push sous
 `.github/workflows/` est refusé.
 
@@ -164,8 +168,13 @@ Les chemins réservés et la taille du diff sont aussi contrôlés par un script
 `scripts/optio/pr-scope-check.sh` : il lit la sortie de `gh pr view N --json files` (aucun appel réseau) et
 refuse la PR, avec une raison par ligne, si elle touche un chemin réservé — la liste de la consigne REVUE dans
 [optio-intake.md](optio-intake.md), plus les manifestes rbac, role, rolebinding, store de secrets ou
-exception de politique —, si le diff dépasse 400 lignes (additions + suppressions) ou si elle touche plus de
-15 fichiers ; sinon il écrit `OK`. Ses tests sont `tests/harness/optio-pr-scope-check-test.sh` et
+exception de politique —, ou si le plafond dur (1500 lignes, 50 fichiers) est dépassé. Au-dessus de 400 lignes
+(additions + suppressions) ou de 15 fichiers, il avertit (`WARN`) et refuse seulement sans ligne
+« Taille justifiée : <explication> » dans la description. Fichiers générés (verrous, snapshots, fixtures) et documentation
+sont exclus du compte par motifs explicites, volume exclu affiché ; changements sensibles (identité, permissions,
+sécurité, réseau, stockage, sauvegardes) signalés même à faible volume ; configuration invalide : code 2. Les merges
+automatiques (`pi-merge.sh`, `factory-merge`) l'appellent avec `--strict` : ancienne politique, sans exclusion ni
+assouplissement. Sinon il écrit `OK`. Ses tests sont `tests/harness/optio-pr-scope-check-test.sh` et
 `tests/harness/optio-pr-gate-test.sh`.
 
 ## Retour arrière

@@ -97,9 +97,10 @@ QUOTA_CAUSE = "quota du modèle (429)"
 # PLT-667: the Pi runner names the ceiling it stopped at (agent-harness#135) : the turn ceiling
 # (error_max_turns) and the tool call ceiling (max_tool_calls) are two budgets of the same kind :
 # both count as an attempt outside the quota failures (see attempts below).
+TURNS_ERROR = re.compile(r"error_max_turns")
 CAUSES = (
     (QUOTA_CAUSE, QUOTA_ERROR),
-    ("budget de requêtes épuisé (error_max_turns)", re.compile(r"error_max_turns")),
+    ("budget de requêtes épuisé (error_max_turns)", TURNS_ERROR),
     ("plafond d'appels d'outils (max_tool_calls)", re.compile(r"max_tool_calls")),
     ("panne de pod", re.compile(r"Timed out waiting for pod|Pod needs recovery|Pod is recovering", re.I)),
     (NO_PR_CAUSE, re.compile(r"did not open a pull request", re.I)),
@@ -942,7 +943,9 @@ class Triage:
         causes = ", ".join(sorted({failure_cause(t) for t in own}))
         todo = self.state_id(issue, "unstarted", "Todo")
         wrote = False
-        if attempts >= MAX_TICKET_ATTEMPTS or len(own) >= MAX_TICKET_TASKS:
+        # PLT-603: a spent turn budget is never restarted from scratch, the selector refuses it too.
+        spent = any(TURNS_ERROR.search(str(t.get("errorMessage") or "")) for t in own)
+        if spent or attempts >= MAX_TICKET_ATTEMPTS or len(own) >= MAX_TICKET_TASKS:
             key = f"tentatives épuisées {task_id}"
             if self.seen(issue, key):
                 self.log(identifier, "tentatives épuisées, Needs-operator retiré : le dispatch ne crée plus de "
