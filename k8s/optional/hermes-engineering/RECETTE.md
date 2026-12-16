@@ -21,3 +21,7 @@ Aucune étape ne s'exécute avant que tous les prérequis soient prouvés. Synch
 ## Retour arrière
 
 Suspendre les réveils, retirer la route et arrêter le Deployment Engineering par changement GitOps approuvé. Ne pas supprimer l'Application ou le PVC ; conserver la mémoire. Révoquer seulement les credentials Engineering si nécessaire. Hermes Personal n'est pas touché.
+
+## Reprise après recréation du PVC (PLT-746)
+
+Les fichiers du job `factory-suivi` viennent du ConfigMap `hermes-factory-suivi` (source Git) : après sync, vérifier leur présence et leur empreinte. Restent à Paul : `hermes mcp login engineering`, puis recréation du job `factory-suivi`. Procédure et test de survie : README, section « Persistance du job `factory-suivi` ».
