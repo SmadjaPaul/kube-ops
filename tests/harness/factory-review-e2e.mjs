@@ -149,22 +149,26 @@ if (REAL) {
   }
   // Fichiers SYNTHETIQUES, contenu factice évident : aucun vrai secret. Le filtre juge le nom, jamais le contenu.
   const synthetic = (head, base) => JSON.stringify({ schema: "factory.review-context/v1", head, base, checks: [], omitted: [{ path: "gros.txt", reason: "too_large" }],
-    files: [".env", ".env.production", "server.pem", "deploy.key", "credentials.json", "my-secret.yaml", "dir/ID_RSA", "a/.ENV", "x.p12", "y.pfx", "id_ed25519.pub", "app.env", "prod.env", ".envrc", ".env-prod", ".npmrc", ".netrc", "terraform.tfstate", "prod.tfvars", "kubeconfig"]
+    files: [".env", ".env.production", "server.pem", "deploy.key", "credentials.json", "my-secret.yaml", "dir/ID_RSA", "a/.ENV", "x.p12", "y.pfx", "id_ed25519.pub", "app.env", "prod.env", ".envrc", ".env-prod", ".npmrc", ".netrc", "terraform.tfstate", "prod.tfvars", "kubeconfig", "terraform.tfstate.backup", "terraform.tfvars.json", "prod.kubeconfig", "server.pem.bak", ".env_local", "secrets/db.yaml", "./Config\\Secrets/x.txt", "a/.ssh/config", ".aws/config", "app/.gnupg/pubring.kbx", "home/.kube/config", "./.ENV.Local"]
       .flatMap((file, i) => [{ path: file, kind: i % 2 ? "reference" : "changed", truncated: false, content: "FAKE_VALUE=valeur-factice-pas-un-secret" }])
       .concat([{ path: "src/app.mjs", kind: "changed", truncated: false, content: "export const ok = 1;" },
         { path: "secret-scan.mjs", kind: "reference", truncated: false, content: "export const scan = 2;" },
+        { path: "README.md", kind: "changed", truncated: false, content: "Lisez-moi." },
+        { path: "src/environment.ts", kind: "reference", truncated: false, content: "export const env = 4;" },
+        { path: "docs/envision.md", kind: "changed", truncated: false, content: "Vision." },
+        { path: "src/secrets.js", kind: "reference", truncated: false, content: "export const code = 5;" },
         { path: "docs/environment.md", kind: "changed", truncated: false, content: "Notes sur l'environnement." },
         { path: "src/envelope.mjs", kind: "reference", truncated: false, content: "export const e = 3;" },
         { path: "notes/cle.txt", kind: "changed", truncated: false, content: "-----BEGIN FAKE PRIVATE KEY-----\nFACTICE\n-----END FAKE PRIVATE KEY-----" }]) });
   test("contexte sensible : absents des fichiers (modifiés et extraits), présents dans omitted, raison sensible", async () => {
     const check = (ctx) => {
-      const gone = [".env", ".env.production", "server.pem", "deploy.key", "credentials.json", "my-secret.yaml", "dir/ID_RSA", "a/.ENV", "x.p12", "y.pfx", "id_ed25519.pub", "app.env", "prod.env", ".envrc", ".env-prod", ".npmrc", ".netrc", "terraform.tfstate", "prod.tfvars", "kubeconfig"];
+      const gone = [".env", ".env.production", "server.pem", "deploy.key", "credentials.json", "my-secret.yaml", "dir/ID_RSA", "a/.ENV", "x.p12", "y.pfx", "id_ed25519.pub", "app.env", "prod.env", ".envrc", ".env-prod", ".npmrc", ".netrc", "terraform.tfstate", "prod.tfvars", "kubeconfig", "terraform.tfstate.backup", "terraform.tfvars.json", "prod.kubeconfig", "server.pem.bak", ".env_local", "secrets/db.yaml", "./Config\\Secrets/x.txt", "a/.ssh/config", ".aws/config", "app/.gnupg/pubring.kbx", "home/.kube/config", "./.ENV.Local"];
       const paths = ctx.files.map((file) => file.path);
       const omitted = Object.fromEntries(ctx.omitted.map((file) => [file.path, file.reason]));
       return gone.every((file) => !paths.includes(file) && omitted[file] === "sensible") && omitted["gros.txt"] === "too_large" &&
         JSON.stringify(ctx).includes("valeur-factice") === false &&
         ctx.files.find((file) => file.path === "src/app.mjs")?.content === "export const ok = 1;" && paths.includes("secret-scan.mjs") &&
-        paths.includes("docs/environment.md") && paths.includes("src/envelope.mjs") &&
+        paths.includes("docs/environment.md") && ["README.md", "src/environment.ts", "docs/envision.md", "src/secrets.js"].every((file) => paths.includes(file)) && paths.includes("src/envelope.mjs") &&
         paths.includes("notes/cle.txt");
     };
     const result = await gate(good, stubHarness("ctx-sens", { context: synthetic, contextCheck: check }), { env: on });
