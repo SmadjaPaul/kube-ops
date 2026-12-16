@@ -218,9 +218,14 @@ clone à la tête et à la merge-base, avec un environnement réduit (aucune cl�
 par fichier, 8 000 par extrait, 150 000 au total ; ce script refuse plus de 200 000 octets, un autre schéma, une autre
 tête ou une autre base. Échec fermé : producteur en échec, fichier absent, invalide ou trop gros donnent
 `review_context_failed`, `review_context_invalid` ou `review_context_too_large`, sans verdict (le check reste en
-échec, jamais une revue sur un contexte partiel). Défaut : désactivé (aucune valeur = diff seul). Activation :
-ajouter `{name: FACTORY_REVIEW_CONTEXT, value: enabled}` au CronJob de la porte et avancer `GATE_COMMIT` sur le merge
-de ce code (PR réservée, merge de Paul). Retour arrière : retirer cette ligne ; la revue reprend sur le diff seul.
+échec, jamais une revue sur un contexte partiel). Défaut du code : désactivé (aucune valeur = diff seul).
+Activé (PLT-768) : le CronJob de la porte porte `{name: FACTORY_REVIEW_CONTEXT, value: enabled}`, `GATE_COMMIT` est sur
+le merge du code du producteur (#2749, `1599b27b`) et `FACTORY_REVIEW_REVISION` finit par `.1` (chaque refus ouvert
+est relu une fois). Ordre : image du relecteur d'abord (`4844736b…`, #2748, contient `review-context.mjs`), code du
+producteur ensuite (#2749), activation en dernier (une seule PR réservée, merge de Paul). L'activation touche TOUTES les
+revues de la porte. Retour arrière : revert de la PR d'activation, ou retirer la ligne `FACTORY_REVIEW_CONTEXT` et
+remettre `GATE_COMMIT` sur l'ancien commit ; la revue reprend sur le diff seul. À observer : aucun `review_context_failed`,
+`review_context_invalid` ni `review_context_too_large` dans les journaux de la porte.
 
 Canal de confiance : `scripts/optio/factory-review-gate.mjs`, CronJob `factory-review-gate` de
 `factory-review-control` (actif, toutes les 5 minutes, dépôt kube-ops seul). Il relit les têtes sans check de l'App, puis publie. Sans verdict, il ne
