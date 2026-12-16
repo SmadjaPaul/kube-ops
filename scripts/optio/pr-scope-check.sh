@@ -22,8 +22,9 @@
 #   --strict             ancienne politique, pour les merges automatiques (pi-merge.sh, factory-merge) :
 #                        aucune exclusion (ni générés ni documentation), plafond dur = seuil
 #                        de recommandation (400 / 15 par défaut), donc aucun refus levé par une
-#                        justification. Sans cette option, un merge automatique ne doit pas
-#                        s'élargir avec la politique assouplie.
+#                        justification. Ignore --max-*, --hard-max-* et PR_SCOPE_* : valeurs fixes 400 / 15.
+#                        Sans cette option, un merge automatique ne doit pas s'élargir avec la
+#                        politique assouplie.
 #   Variables équivalentes (l'option l'emporte) : PR_SCOPE_MAX_LINES, PR_SCOPE_MAX_FILES,
 #   PR_SCOPE_HARD_MAX_LINES, PR_SCOPE_HARD_MAX_FILES. Valeur non entière, ou plafond inférieur
 #   au seuil : code 2, rien n'est jugé (fail-closed).
@@ -38,8 +39,10 @@
 #      pr-gate.sh comme un chemin réservé (approbation de la tête par le propriétaire). Sans cette
 #      ligne valide, aucune issue : il faut découper.
 #   3. Exclusions du volume, par motif explicite (jamais parce qu'un fichier est volumineux) :
-#      fichiers générés (verrous de dépendances, snapshots, fixtures) et documentation
-#      (*.md, docs/). Un fichier réservé ou sensible n'est jamais exclu. Un fichier généré
+#      fichiers générés (verrous de dépendances, snapshots, fixtures sous tests/) et
+#      documentation (*.md à la racine, docs/**/*.md ; pas les consignes d'agents). Le volume
+#      exclu est plafonné : au-delà de 3 fois le plafond dur de lignes, FAIL (mêmes issues que
+#      le plafond dur : découper, ou « Exception plafond »). Un fichier réservé ou sensible n'est jamais exclu. Un fichier généré
 #      non reconnu par un motif compte en entier. La documentation volumineuse ne donne
 #      qu'un WARN.
 #   4. Changement sensible (identité, permissions, sécurité, réseau, stockage, sauvegardes),
@@ -72,8 +75,9 @@ readonly GENERATED_PATTERNS=(
   '*/__snapshots__/*'
   '__snapshots__/*'
   'tests/fixtures/*'
-  '*/fixtures/*'
-  '*/testdata/*'
+  'tests/*/fixtures/*'
+  'tests/*/testdata/*'
+  'tests/testdata/*'
 )
 
 # Changements sensibles : sous-chaînes du chemin en minuscules, par catégorie (« catégorie:motif »).
@@ -240,6 +244,8 @@ generated_rule() {
       return 0
     fi
   done
+  # Un segment « .. » ferait passer un chemin hors de tests/ pour une fixture : compté en entier.
+  [[ "/$path/" == *'/../'* ]] && return 1
   for pattern in "${GENERATED_PATTERNS[@]}"; do
     # shellcheck disable=SC2053
     if [[ "$path" == $pattern ]]; then
@@ -253,10 +259,18 @@ generated_rule() {
   return 1
 }
 
-# Documentation exclue du volume (avertissement seul) : *.md et docs/.
+# Documentation exclue du volume (avertissement seul) : *.md à la racine et docs/**/*.md.
+# Ni docs/run.sh, ni les consignes d'agents (.claude/agents/*.md, scripts/optio/prompts/*.md) :
+# celles-ci pilotent des agents, elles comptent comme du code.
 doc_rule() {
   local path=$1
-  [[ "$path" == *.md || "$path" == docs/* ]]
+  case "$path" in
+    .claude/* | scripts/optio/prompts/*) return 1 ;;
+    docs/*.md) return 0 ;;
+    */*) return 1 ;;
+    *.md) return 0 ;;
+  esac
+  return 1
 }
 
 # Changement sensible : écrit la catégorie, sinon code 1. Documentation exclue.
@@ -343,6 +357,8 @@ check_int "max-files" "$max_files"
 check_int "hard-max-lines" "$hard_lines"
 check_int "hard-max-files" "$hard_files"
 if [ "$strict" -eq 1 ]; then
+  max_lines=$DEFAULT_MAX_LINES
+  max_files=$DEFAULT_MAX_FILES
   hard_lines=$max_lines
   hard_files=$max_files
 fi
@@ -366,10 +382,14 @@ files_json="$(jq -c '
    else error("no file list found") end)
   | map({
       path: ((.path // "") | tostring),
-      additions: (((.additions // 0) | tonumber?) // 0 | floor),
-      deletions: (((.deletions // 0) | tonumber?) // 0 | floor)
+      additions: (.additions // 0),
+      deletions: (.deletions // 0)
     })
-' "$files_file")" || die "invalid JSON in --files file: $files_file"
+  | if all(.[]; (.additions | type) == "number" and (.deletions | type) == "number"
+               and .additions >= 0 and .deletions >= 0
+               and .additions == (.additions | floor) and .deletions == (.deletions | floor))
+    then . else error("invalid additions/deletions") end
+' "$files_file")" || die "invalid JSON or invalid additions/deletions (negative or non-integer) in --files file: $files_file"
 
 if [ "$(jq -r '[.[] | select(.path == "")] | length' <<<"$files_json")" != "0" ]; then
   die "a file without a path was found in --files file: $files_file"
@@ -426,7 +446,7 @@ excl_detail="aucun"
 if [ "$gen_files" -gt 0 ] || [ "$doc_files" -gt 0 ]; then
   excl_detail=""
   [ "$gen_files" -eq 0 ] || excl_detail="générés : ${gen_files} fichier(s), ${gen_lines} ligne(s) (${gen_detail})"
-  [ "$doc_files" -eq 0 ] || excl_detail+="${excl_detail:+ ; }documentation : ${doc_files} fichier(s), ${doc_lines} ligne(s) (*.md, docs/)"
+  [ "$doc_files" -eq 0 ] || excl_detail+="${excl_detail:+ ; }documentation : ${doc_files} fichier(s), ${doc_lines} ligne(s) (*.md, docs/**/*.md)"
 fi
 printf 'INFO: volume total %s lignes / %s fichiers ; exclu %s lignes / %s fichiers (%s) ; compté %s lignes / %s fichiers (seuils %s/%s, plafond %s/%s)\n' \
   "$total_lines" "$file_count" "$((gen_lines + doc_lines))" "$((gen_files + doc_files))" "$excl_detail" \
@@ -446,7 +466,9 @@ fi
 
 # Lignes de la description : « Taille justifiée : … » et « Exception plafond : … ».
 justified=0
-if grep -qiE '^[[:space:]>*_#-]*taille[[:space:]]+justifi(é|e)e[[:space:]*_]*:[[:space:]*_]*[^[:space:]*_]' <<<"$body"; then
+# Gabarit non rempli « <explication> » : refusé, comme une ligne vide.
+if grep -iE '^[[:space:]>*_#-]*taille[[:space:]]+justifi(é|e)e[[:space:]*_]*:[[:space:]*_]*[^[:space:]*_]' <<<"$body" \
+  | grep -qviE ':[[:space:]*_]*<[[:space:]]*explication[[:space:]]*>[[:space:]*_.]*$'; then
   justified=1
 fi
 exception_type=""
@@ -470,7 +492,18 @@ if [ "$over_soft" -eq 1 ]; then
   fi
 fi
 
-if [ "$counted_lines" -gt "$hard_lines" ] || [ "$counted_files" -gt "$hard_files" ]; then
+excl_total=$((gen_lines + doc_lines))
+excl_cap=$((3 * hard_lines))
+if [ "$excl_total" -gt "$excl_cap" ] && [ "$counted_lines" -le "$hard_lines" ] && [ "$counted_files" -le "$hard_files" ]; then
+  if [ -n "$exception_type" ]; then
+    printf 'FAIL: volume exclu au-dessus du plafond avec exception réservée (%s : approbation du propriétaire requise) : %s lignes exclues (plafond %s)\n' \
+      "$exception_type" "$excl_total" "$excl_cap"
+  else
+    printf 'FAIL: volume exclu (générés + documentation) trop gros : %s lignes (plafond %s = 3 x plafond dur) ; découper la PR, ou déclarer « Exception plafond : génération|migration|vendoring — <raison> » (approbation du propriétaire)\n' \
+      "$excl_total" "$excl_cap"
+  fi
+  reason_count=$((reason_count + 1))
+elif [ "$counted_lines" -gt "$hard_lines" ] || [ "$counted_files" -gt "$hard_files" ]; then
   if [ -n "$exception_type" ]; then
     printf 'FAIL: plafond dur avec exception réservée (%s : approbation du propriétaire requise) : %s lignes, %s fichiers (plafond %s / %s)\n' \
       "$exception_type" "$counted_lines" "$counted_files" "$hard_lines" "$hard_files"

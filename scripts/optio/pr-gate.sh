@@ -21,12 +21,14 @@
 #        renovate[bot] (--commits, API « pulls/N/commits ») ; sinon traité comme une PR factory (PLT-609).
 #
 # Usage : bash scripts/optio/pr-gate.sh --pull <fichier> --files <fichier> [--reviews <fichier>]
-#                                       [--head-sha <sha>]
+#                                       [--head-sha <sha>] [--strict]
 #   --pull     objet de l'API REST « pulls/N » (body, user.login, head.ref, head.sha, draft, auto_merge)
 #   --files    tableau de l'API REST « pulls/N/files »
 #   --reviews  tableau de l'API REST « pulls/N/reviews » ; absent : aucune approbation
 #   --head-sha tête portée par l'événement ; différente de celle lue par l'API : refus
 #   --commits  tableau de l'API REST « pulls/N/commits » ; absent ou illisible : aucune exemption Renovate
+#   --strict   transmet --strict à pr-scope-check.sh (400 lignes / 15 fichiers, sans exclusion ni justification) ;
+#              voie de merge automatique (local-review.mjs)
 #   Liste de fichiers incomplète (pull.changed_files différent du nombre lu, limite de l'API) : refus.
 #
 # Codes de retour : 0 admise, 1 refusée (une ligne « FAIL: … » par raison), 2 usage ou entrée invalide.
@@ -49,6 +51,7 @@ pull_file=""
 files_file=""
 reviews_file=""
 commits_file=""
+scope_strict=()
 event_head=""
 check_head=false
 while [ "$#" -gt 0 ]; do
@@ -57,6 +60,7 @@ while [ "$#" -gt 0 ]; do
     --files) [ "$#" -ge 2 ] || die "--files needs a file"; files_file=$2; shift 2 ;;
     --reviews) [ "$#" -ge 2 ] || die "--reviews needs a file"; reviews_file=$2; shift 2 ;;
     --commits) [ "$#" -ge 2 ] || die "--commits needs a file"; commits_file=$2; shift 2 ;;
+    --strict) scope_strict=(--strict); shift ;;
     --head-sha) [ "$#" -ge 2 ] || die "--head-sha needs a value"; event_head=$2; check_head=true; shift 2 ;;
     *) die "unknown argument $1" ;;
   esac
@@ -118,7 +122,7 @@ judge_scope() {
     else error("files: non-empty array expected") end' "$files_file" >"$work/files.json" ||
     die "files: unreadable list"
   local rc=0
-  bash "$(dirname "${BASH_SOURCE[0]}")/pr-scope-check.sh" --files "$work/files.json" --body "$work/body" >"$work/scope" || rc=$?
+  bash "$(dirname "${BASH_SOURCE[0]}")/pr-scope-check.sh" ${scope_strict[@]+"${scope_strict[@]}"} --files "$work/files.json" --body "$work/body" >"$work/scope" || rc=$?
   case "$rc" in
     0 | 1) ;;
     *) die "pr-scope-check failed (rc=$rc)" ;;

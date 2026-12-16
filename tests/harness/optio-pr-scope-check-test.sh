@@ -488,6 +488,59 @@ for pattern in rbac role secretstore secret-store; do
 done
 cases=$((cases + 1))
 
+# 8 quater. Revue adverse : --strict ignore les variables et options de seuil ; documentation restreinte ;
+# plafond du volume exclu ; stats invalides ; gabarit non rempli ; voies de merge automatique en --strict.
+docs_big='[{"path":"docs/x.md","additions":2000,"deletions":0}]'
+PR_SCOPE_MAX_LINES=100000 PR_SCOPE_HARD_MAX_LINES=100000 run_case strict-env "$docs_big" --strict
+expect_rc 1 strict-env
+expect_out "plafond dur dépassé" strict-env
+run_case strict-opts "$code_file" --strict --max-lines 100000 --hard-max-lines 100000
+expect_rc 1 strict-opts
+PR_SCOPE_MAX_LINES=100000 PR_SCOPE_HARD_MAX_LINES=100000 run_case strict-env-code "$code_hard" --strict
+expect_rc 1 strict-env-code
+expect_out "seuils 400/15" strict-env-code
+cases=$((cases + 4))
+for doc_counted in docs/run.sh .claude/agents/reviewer.md scripts/optio/prompts/x.md app/README.md app/fixtures/x.yaml tests/../app/testdata/x.json; do
+  run_case "counted-${doc_counted//\//_}" "[{\"path\":\"$doc_counted\",\"additions\":450,\"deletions\":0}]"
+  expect_rc 1 "counted-${doc_counted//\//_}"
+  expect_out "exclu 0 lignes / 0 fichiers (aucun)" "counted-${doc_counted//\//_}"
+  cases=$((cases + 1))
+done
+for doc_excluded in README.md docs/a/b/c.md tests/fixtures/x.json tests/e2e/testdata/x.json; do
+  run_case "excluded-${doc_excluded//\//_}" "[{\"path\":\"$doc_excluded\",\"additions\":450,\"deletions\":0}]"
+  expect_rc 0 "excluded-${doc_excluded//\//_}"
+  cases=$((cases + 1))
+done
+run_case excluded-cap '[{"path":"docs/x.md","additions":4501,"deletions":0}]'
+expect_rc 1 excluded-cap
+expect_out "volume exclu (générés + documentation) trop gros" excluded-cap
+run_body excluded-cap-exception '[{"path":"docs/x.md","additions":4501,"deletions":0}]' 'Exception plafond : génération — export'
+expect_rc 1 excluded-cap-exception
+expect_out "volume exclu au-dessus du plafond avec exception réservée" excluded-cap-exception
+run_case excluded-cap-ok '[{"path":"docs/x.md","additions":4500,"deletions":0}]'
+expect_rc 0 excluded-cap-ok
+cases=$((cases + 3))
+run_case negative-stats '[{"path":"scripts/x.sh","additions":-500,"deletions":10}]'
+expect_rc 2 negative-stats
+run_case fractional-stats '[{"path":"scripts/x.sh","additions":1.5,"deletions":0}]'
+expect_rc 2 fractional-stats
+run_case text-stats '[{"path":"scripts/x.sh","additions":"many","deletions":0}]'
+expect_rc 2 text-stats
+cases=$((cases + 3))
+run_body template-justified "$code_file" 'Taille justifiée : <explication>'
+expect_rc 1 template-justified
+run_body template-justified-bold "$code_file" '**Taille justifiée :** <explication>'
+expect_rc 1 template-justified-bold
+run_body real-justified "$code_file" 'Taille justifiée : un seul sujet <explication> comprise'
+expect_rc 0 real-justified
+cases=$((cases + 3))
+for voie in scripts/optio/pi-merge.sh scripts/optio/factory-merge-decide.mjs; do
+  grep -qF -- 'pr-scope-check.sh" --strict' "$repo_root/$voie" || grep -qF -- 'SCOPE, "--strict"' "$repo_root/$voie" ||
+    fail "reason=merge_lane_not_strict file=$voie"
+done
+grep -qF -- '"--strict", "--pull"' "$repo_root/scripts/optio/local-review.mjs" || fail "reason=local_review_not_strict"
+cases=$((cases + 1))
+
 if command -v shellcheck >/dev/null; then
   shellcheck -s bash "$script" "$test_file" || fail "reason=shellcheck_failed"
 fi

@@ -54,7 +54,7 @@ check() {
   if [ -n "${CHANGED:-}" ]; then
     jq --argjson n "$CHANGED" '.changed_files = $n' "$tmp/pull.json" >"$tmp/pull2.json" && mv "$tmp/pull2.json" "$tmp/pull.json"
   fi
-  bash "$script" --pull "$tmp/pull.json" --files "$tmp/files.json" ${extra[@]+"${extra[@]}"} >"$tmp/out" 2>&1 || rc=$?
+  bash "$script" --pull "$tmp/pull.json" --files "$tmp/files.json" ${GATE_STRICT:+--strict} ${extra[@]+"${extra[@]}"} >"$tmp/out" 2>&1 || rc=$?
   [ "$rc" -eq "$want" ] || fail "case=$name rc=$rc want=$want out=$(tr '\n' ' ' <"$tmp/out")"
   grep -qF -- "$pattern" "$tmp/out" || fail "case=$name missing=$pattern"
   cases=$((cases + 1))
@@ -73,6 +73,12 @@ check factory-reserved 1 'chemin réservé' "$bot" optio/task-1 '' "$reserved"
 check factory-renamed 1 'chemin réservé' "$bot" optio/task-1 '' "$renamed"
 check factory-big 1 "$sized" "$bot" optio/task-1 '' "$big"
 # Assouplissement : au-dessus du seuil, une justification suffit ; un avertissement la signale.
+# --strict (local-review.mjs) : gros volume de documentation ou justification ne passent pas.
+docs_2000='[{"filename":"docs/x.md","additions":2000,"deletions":0}]'
+check factory-docs-soft 0 'périmètre factory : OK' "$bot" optio/task-1 '' "$docs_2000"
+GATE_STRICT=1 check factory-docs-strict 1 'plafond dur dépassé' "$bot" optio/task-1 '' "$docs_2000"
+GATE_STRICT=1 check factory-big-justified-strict 1 'plafond dur dépassé' "$bot" optio/task-1 'Taille justifiée : un seul sujet' "$big"
+GATE_STRICT=1 check factory-small-strict 0 'périmètre factory : OK' "$bot" optio/task-1 '' "$small"
 check factory-big-justified 0 'périmètre factory : OK' "$bot" optio/task-1 'Taille justifiée : un seul sujet' "$big"
 check factory-big-warns 0 '::warning title=pr-scope-check::au-dessus du seuil' "$bot" optio/task-1 'Taille justifiée : un seul sujet' "$big"
 check factory-big-justified-empty 1 "$sized" "$bot" optio/task-1 'Taille justifiée :' "$big"

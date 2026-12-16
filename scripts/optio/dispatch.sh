@@ -25,7 +25,7 @@
 # à neuf ; une PR laissée en brouillon n'est pas relue et son ticket est prévenu une fois.
 #
 # PLT-580 : une PR de kube-ops refusée par le seul check « pr-scope-check » (plafond de taille,
-# ligne « Taille justifiée : », chemin réservé, ligne « Reste : ») ne reçoit ni correction, ni revue, ni reprise : aucun
+# ligne « Taille justifiée : » absente (un gh pr edit de la description suffit), chemin réservé, ligne « Reste : ») ne reçoit ni correction, ni revue, ni reprise : aucun
 # agent ne peut la rendre mergeable. Son ticket est prévenu une fois. Chemin réservé :
 # le merge est réservé à Paul (D-2026-11-30-05).
 #
@@ -1192,7 +1192,7 @@ drop_scope_refusals() {
         | select($S[$n] == "refused")
         | select(($have | index($id + " brouillon #" + $n)) == null)
         | {identifier: $id, key: ($id + " pr-scope-check #" + $n), prUrl: (.prUrl // ""),
-           reason: "check pr-scope-check refusé : aucune correction ni revue. Lire le journal du check : chemin réservé, merge réservé à Paul (approuver la tête, puis « Ready for review ») ; sinon ajouter la ligne « Reste : » à la description, ou reprendre la PR sur une branche claude/"}]
+           reason: "check pr-scope-check refusé : aucune correction ni revue. Lire le journal du check : chemin réservé, merge réservé à Paul (approuver la tête, puis « Ready for review ») ; sinon ajouter la ligne « Reste : » ou « Taille justifiée : <explication> » à la description (modifier la description de la PR suffit, sans nouveau commit), ou reprendre la PR sur une branche claude/"}]
       | unique_by(.key))' >"$work_dir/retries.tmp"
   mv "$work_dir/retries.tmp" "$work_dir/retries.json"
 }

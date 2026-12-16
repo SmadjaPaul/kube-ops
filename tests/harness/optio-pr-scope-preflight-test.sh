@@ -67,7 +67,7 @@ grep -q '^PR_SCOPE=FAIL .*hard_max=1500/50' "$tmp/preflight.out" || fail 'reason
 git -C "$repo" reset --hard -q origin/main
 git -C "$repo" clean -fdq
 for _ in $(seq 1 3000); do printf 'x\n'; done >"$repo/package-lock.json"
-for _ in $(seq 1 3000); do printf 'x\n'; done >"$repo/NOTES.md"
+for _ in $(seq 1 1000); do printf 'x\n'; done >"$repo/NOTES.md"
 git -C "$repo" add package-lock.json NOTES.md
 git -C "$repo" commit -qm generated
 cd "$repo"
@@ -75,7 +75,32 @@ action=0 rc=0
 pr_scope_preflight >"$tmp/preflight.out" && action=1 || rc=$?
 cd - >/dev/null
 [[ "$action $rc" == '1 0' ]] || fail "reason=generated_should_be_excluded action=$action rc=$rc"
-grep -q '^PR_SCOPE=PASS lines=0 files=0 excluded_generated=3000' "$tmp/preflight.out" || fail "reason=generated_verdict out=$(cat "$tmp/preflight.out")"
+grep -q '^PR_SCOPE=PASS lines=0 files=0 excluded_generated=4000' "$tmp/preflight.out" || fail "reason=generated_verdict out=$(cat "$tmp/preflight.out")"
+# Volume exclu plafonné : plus de 4500 lignes exclues échouent.
+git -C "$repo" reset --hard -q origin/main
+git -C "$repo" clean -fdq
+for _ in $(seq 1 4600); do printf 'x\n'; done >"$repo/package-lock.json"
+git -C "$repo" add package-lock.json
+git -C "$repo" commit -qm excluded-cap
+cd "$repo"
+action=0 rc=0
+pr_scope_preflight >"$tmp/preflight.out" && action=1 || rc=$?
+cd - >/dev/null
+[[ "$action $rc" == '0 1' ]] || fail "reason=excluded_cap_should_fail action=$action rc=$rc"
+grep -q 'hard_max_excluded=4500' "$tmp/preflight.out" || fail 'reason=excluded_cap_message'
+# Consignes d'agents, docs/run.sh et fixtures hors tests/ : comptés en entier.
+git -C "$repo" reset --hard -q origin/main
+git -C "$repo" clean -fdq
+mkdir -p "$repo/.claude/agents" "$repo/scripts/optio/prompts" "$repo/docs" "$repo/app/fixtures"
+for _ in $(seq 1 200); do printf 'x\n'; done | tee "$repo/.claude/agents/a.md" >"$repo/docs/run.sh"
+for _ in $(seq 1 200); do printf 'x\n'; done | tee "$repo/scripts/optio/prompts/p.md" >"$repo/app/fixtures/f.yaml"
+git -C "$repo" add -A
+git -C "$repo" commit -qm counted
+cd "$repo"
+action=0 rc=0
+pr_scope_preflight >"$tmp/preflight.out" && action=1 || rc=$?
+cd - >/dev/null
+grep -q '^PR_SCOPE=WARN lines=800 files=4 ' "$tmp/preflight.out" || fail "reason=agent_prompts_should_count out=$(cat "$tmp/preflight.out")"
 # Générés mal identifiés : un gros fichier hors motif compte en entier.
 git -C "$repo" reset --hard -q origin/main
 git -C "$repo" clean -fdq
@@ -98,4 +123,4 @@ action=0 rc=0
 pr_scope_preflight >/dev/null && action=1 || rc=$?
 cd - >/dev/null
 [[ "$action $rc" == '0 2' ]] || fail "reason=binary_should_fail_closed action=$action rc=$rc"
-echo 'OPTIO_PR_SCOPE_PREFLIGHT=PASS cases=14 prompts=3 binary=closed'
+echo 'OPTIO_PR_SCOPE_PREFLIGHT=PASS cases=16 prompts=3 binary=closed'
