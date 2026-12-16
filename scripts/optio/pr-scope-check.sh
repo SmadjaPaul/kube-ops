@@ -387,9 +387,10 @@ files_json="$(jq -c '
     })
   | if all(.[]; (.additions | type) == "number" and (.deletions | type) == "number"
                and .additions >= 0 and .deletions >= 0
+               and .additions < 1000000000 and .deletions < 1000000000
                and .additions == (.additions | floor) and .deletions == (.deletions | floor))
     then . else error("invalid additions/deletions") end
-' "$files_file")" || die "invalid JSON or invalid additions/deletions (negative or non-integer) in --files file: $files_file"
+' "$files_file")" || die "invalid JSON or invalid additions/deletions (negative, non-integer or >= 1e9) in --files file: $files_file"
 
 if [ "$(jq -r '[.[] | select(.path == "")] | length' <<<"$files_json")" != "0" ]; then
   die "a file without a path was found in --files file: $files_file"

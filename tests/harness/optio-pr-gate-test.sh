@@ -78,6 +78,8 @@ docs_2000='[{"filename":"docs/x.md","additions":2000,"deletions":0}]'
 check factory-docs-soft 0 'périmètre factory : OK' "$bot" optio/task-1 '' "$docs_2000"
 GATE_STRICT=1 check factory-docs-strict 1 'plafond dur dépassé' "$bot" optio/task-1 '' "$docs_2000"
 GATE_STRICT=1 check factory-big-justified-strict 1 'plafond dur dépassé' "$bot" optio/task-1 'Taille justifiée : un seul sujet' "$big"
+docs_4600='[{"filename":"docs/x.md","additions":4600,"deletions":0}]'
+check factory-excluded-cap-exception 1 'merge réservé à Paul' "$bot" optio/task-1 'Exception plafond : génération — export' "$docs_4600"
 GATE_STRICT=1 check factory-small-strict 0 'périmètre factory : OK' "$bot" optio/task-1 '' "$small"
 check factory-big-justified 0 'périmètre factory : OK' "$bot" optio/task-1 'Taille justifiée : un seul sujet' "$big"
 check factory-big-warns 0 '::warning title=pr-scope-check::au-dessus du seuil' "$bot" optio/task-1 'Taille justifiée : un seul sujet' "$big"

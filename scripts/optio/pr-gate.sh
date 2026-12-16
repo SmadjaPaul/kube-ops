@@ -40,7 +40,7 @@ readonly OWNER_LOGIN='SmadjaPaul'
 readonly RENOVATE_AUTHOR='renovate[bot]'
 # Les lignes de refus de pr-scope-check.sh qui exigent l'approbation du propriétaire : chemin
 # réservé, ou plafond dur dépassé avec une exception déclarée (jamais le plafond sans exception).
-readonly RESERVED_LINE='^FAIL: ((chemin|fichier) réservé |plafond dur avec exception réservée )'
+readonly RESERVED_LINE='^FAIL: ((chemin|fichier) réservé |plafond dur avec exception réservée |volume exclu au-dessus du plafond avec exception réservée )'
 
 die() {
   echo "optio-pr-gate: $*" >&2

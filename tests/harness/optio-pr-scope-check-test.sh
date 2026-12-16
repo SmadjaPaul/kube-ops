@@ -526,7 +526,11 @@ run_case fractional-stats '[{"path":"scripts/x.sh","additions":1.5,"deletions":0
 expect_rc 2 fractional-stats
 run_case text-stats '[{"path":"scripts/x.sh","additions":"many","deletions":0}]'
 expect_rc 2 text-stats
-cases=$((cases + 3))
+run_case huge-stats-1e300 '[{"path":"scripts/x.sh","additions":1e300,"deletions":0}]'
+expect_rc 2 huge-stats-1e300
+run_case huge-stats-int64 '[{"path":"scripts/x.sh","additions":9223372036854775807,"deletions":0}]'
+expect_rc 2 huge-stats-int64
+cases=$((cases + 5))
 run_body template-justified "$code_file" 'Taille justifiée : <explication>'
 expect_rc 1 template-justified
 run_body template-justified-bold "$code_file" '**Taille justifiée :** <explication>'
