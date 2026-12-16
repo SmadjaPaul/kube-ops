@@ -219,18 +219,15 @@ par fichier, 8 000 par extrait, 150 000 au total ; ce script refuse plus de 200 
 tête ou une autre base. Échec fermé : producteur en échec, fichier absent, invalide ou trop gros donnent
 `review_context_failed`, `review_context_invalid` ou `review_context_too_large`, sans verdict (le check reste en
 échec, jamais une revue sur un contexte partiel). Défaut du code : désactivé (aucune valeur = diff seul).
-État (PLT-768) : le contexte reste DÉSACTIVÉ sur la porte ; le CronJob ne porte pas `FACTORY_REVIEW_CONTEXT`.
-Cette PR livre le filtre de chemins sensibles (voir ci-dessous) sans rien activer. L'activation vient dans une PR B
-distincte, après le merge de celle-ci : elle ajoutera `{name: FACTORY_REVIEW_CONTEXT, value: enabled}` au CronJob, fixera
-`GATE_COMMIT` sur le commit de merge de cette PR (le filtre doit exister dans les scripts que la porte récupère, sinon la
-porte tournerait avec le contexte et sans filtre) et fera finir `FACTORY_REVIEW_REVISION` par `.1`. Ordre : image du
-relecteur (#2748, contient `review-context.mjs`), code du producteur (#2749), filtre (cette PR), activation (PR B, une
-seule PR réservée, merge de Paul). L'activation touchera TOUTES les revues de la porte. Retour arrière après activation :
-revert de la PR B (ou, dans la même PR, retrait de la ligne `FACTORY_REVIEW_CONTEXT` et de `.1`, avec `GATE_COMMIT`
-remis sur l'ancien commit) ; la revue reprend sur le diff seul. Pas de retrait manuel hors Git. À observer après
-activation : aucun `review_context_failed`, `review_context_invalid` ni `review_context_too_large` dans les journaux de
-la porte. L'assertion `gate-review-context` de `optio-review-manifests-test.sh` attend aujourd'hui l'absence de la
-variable ; la PR B la fera attendre `["enabled"]`.
+État (PLT-768) : contexte ACTIVÉ sur la porte. Le CronJob porte `{name: FACTORY_REVIEW_CONTEXT, value: enabled}`,
+`GATE_COMMIT` est sur `43efc75e` (merge du filtre de chemins sensibles, #2750 : la porte récupère donc le contexte et
+son filtre ensemble) et `FACTORY_REVIEW_REVISION` finit par `.1` (chaque refus ouvert est relu une fois). Ordre suivi :
+image du relecteur (#2748, contient `review-context.mjs`), code du producteur (#2749), filtre (#2750), activation
+(cette PR, réservée, merge de Paul). L'activation touche TOUTES les revues de la porte. Les secrets sont dans Doppler et
+le producteur n'y accède pas (il ne reçoit que PATH, HOME et GIT_*, voir #2750). Retour arrière : revert de cette PR ;
+la revue reprend sur le diff seul. Pas de retrait manuel hors Git. À observer : aucun `review_context_failed`,
+`review_context_invalid` ni `review_context_too_large` dans les journaux de la porte. L'assertion `gate-review-context`
+de `optio-review-manifests-test.sh` attend `["enabled"]`.
 
 ### Contexte et secrets
 
