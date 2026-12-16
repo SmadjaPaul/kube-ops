@@ -219,14 +219,18 @@ par fichier, 8 000 par extrait, 150 000 au total ; ce script refuse plus de 200 
 tête ou une autre base. Échec fermé : producteur en échec, fichier absent, invalide ou trop gros donnent
 `review_context_failed`, `review_context_invalid` ou `review_context_too_large`, sans verdict (le check reste en
 échec, jamais une revue sur un contexte partiel). Défaut du code : désactivé (aucune valeur = diff seul).
-Activé (PLT-768) : le CronJob de la porte porte `{name: FACTORY_REVIEW_CONTEXT, value: enabled}`, `GATE_COMMIT` est sur
-le merge du code du producteur (#2749, `1599b27b`) et `FACTORY_REVIEW_REVISION` finit par `.1` (chaque refus ouvert
-est relu une fois). Ordre : image du relecteur d'abord (`4844736b…`, #2748, contient `review-context.mjs`), code du
-producteur ensuite (#2749), activation en dernier (une seule PR réservée, merge de Paul). L'activation touche TOUTES les
-revues de la porte. Retour arrière : revert de la PR d'activation (ou, dans la même PR, retrait de la ligne
-`FACTORY_REVIEW_CONTEXT` du CronJob et de son assertion dans `optio-review-manifests-test.sh`, avec `GATE_COMMIT` remis
-sur l'ancien commit) ; la revue reprend sur le diff seul. Pas de retrait manuel hors Git. À observer : aucun
-`review_context_failed`, `review_context_invalid` ni `review_context_too_large` dans les journaux de la porte.
+État (PLT-768) : le contexte reste DÉSACTIVÉ sur la porte ; le CronJob ne porte pas `FACTORY_REVIEW_CONTEXT`.
+Cette PR livre le filtre de chemins sensibles (voir ci-dessous) sans rien activer. L'activation vient dans une PR B
+distincte, après le merge de celle-ci : elle ajoutera `{name: FACTORY_REVIEW_CONTEXT, value: enabled}` au CronJob, fixera
+`GATE_COMMIT` sur le commit de merge de cette PR (le filtre doit exister dans les scripts que la porte récupère, sinon la
+porte tournerait avec le contexte et sans filtre) et fera finir `FACTORY_REVIEW_REVISION` par `.1`. Ordre : image du
+relecteur (#2748, contient `review-context.mjs`), code du producteur (#2749), filtre (cette PR), activation (PR B, une
+seule PR réservée, merge de Paul). L'activation touchera TOUTES les revues de la porte. Retour arrière après activation :
+revert de la PR B (ou, dans la même PR, retrait de la ligne `FACTORY_REVIEW_CONTEXT` et de `.1`, avec `GATE_COMMIT`
+remis sur l'ancien commit) ; la revue reprend sur le diff seul. Pas de retrait manuel hors Git. À observer après
+activation : aucun `review_context_failed`, `review_context_invalid` ni `review_context_too_large` dans les journaux de
+la porte. L'assertion `gate-review-context` de `optio-review-manifests-test.sh` attend aujourd'hui l'absence de la
+variable ; la PR B la fera attendre `["enabled"]`.
 
 ### Contexte et secrets
 
@@ -246,8 +250,9 @@ par Doppler ni de lecture de secret. Le producteur tourne dans un sous-processus
 Filtre de chemins (`filterContext` dans `factory-review-run.mjs`, après la production du contexte) : un fichier dont le
 nom (dernier segment, sans tenir compte de la casse) correspond n'est jamais envoyé, ni en fichier modifié ni en extrait
 d'un fichier citant. Chacun est ajouté à `omitted` avec son chemin et la raison `sensible`, jamais son contenu.
-Motifs exacts : `.env`, `.env.*`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `id_rsa*`, `id_ed25519*`, `*credentials*`,
-`*secret*`. Choix pour les deux derniers : un fichier de code évident (`.mjs .cjs .js .jsx .ts .tsx .py .sh .bash .go
+Motifs exacts : tout nom dont un segment est `env` ou `envrc` (`.env`, `.env.*`, `app.env`, `prod.env`, `.envrc`,
+`.env-prod`), `.npmrc`, `.netrc`, `*.tfstate`, `*.tfvars`, `kubeconfig*`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `id_rsa*`,
+`id_ed25519*`, `*credentials*`, `*secret*`. Choix pour les deux derniers : un fichier de code évident (`.mjs .cjs .js .jsx .ts .tsx .py .sh .bash .go
 .rs .rb .java .kt .c .h .cpp .cs .php`) n'est pas exclu (`secret-scan.mjs`), parce que son nom décrit du code ; un YAML,
 JSON, texte ou autre du même nom l'est. Échec du filtre (forme inattendue) : `review_context_filter_failed`, aucun
 verdict. Limite : le filtre juge le nom, pas le contenu. Un secret dans un fichier normal reste du ressort de

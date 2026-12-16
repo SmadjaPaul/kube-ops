@@ -56,7 +56,7 @@ spec:
                   test "$(git rev-parse HEAD)" = "$GATE_COMMIT"
               env:
                 - {name: HOME, value: /tmp}
-                - {name: GATE_COMMIT, value: "1599b27bef01aece57fd0e4ac7c123546209352b"}
+                - {name: GATE_COMMIT, value: "e6cd90667883a280cfb84ac6d9fc3008456b2f97"}
               securityContext: &csc
                 allowPrivilegeEscalation: false
                 readOnlyRootFilesystem: true
@@ -86,12 +86,7 @@ spec:
                 - {name: FACTORY_REVIEW_MODEL, value: review/default}
                 # Révision du relecteur : début du digest de l'image, puis .N si la consigne ou le contexte changent
                 # (GATE_COMMIT) sans nouvelle image. Un changement relit une fois chaque refus ouvert.
-                - {name: FACTORY_REVIEW_REVISION, value: "4844736b3ad0.1"}
-                # PLT-768 : contexte borné au SHA (pr-context.json) pour TOUTES les revues de la porte. Fermé : si le
-                # producteur échoue, aucun verdict (review_context_*). Retour arrière : revert de la PR
-                # d'activation, ou retrait de cette ligne ET de son assertion dans optio-review-manifests-test.sh
-                # (même PR) ; la revue reprend sur le diff seul. Contexte et secrets : docs/operations/optio-pi-merge.md.
-                - {name: FACTORY_REVIEW_CONTEXT, value: enabled}
+                - {name: FACTORY_REVIEW_REVISION, value: "4844736b3ad0"}
                 - {name: AGENTGATEWAY_URL, value: "http://agentgateway.agentgateway.svc.cluster.local:4000"}
                 - name: AGENTGATEWAY_API_KEY
                   valueFrom: {secretKeyRef: {name: factory-review-gate-llm, key: FACTORY_REVIEW_AGENTGATEWAY_KEY}}

@@ -103,7 +103,7 @@ export const CONTEXT_LIMIT = 200_000;
 // en fichier modifié ni en extrait d'un fichier citant. Liste minimale ; le contenu des autres fichiers reste à gitleaks.
 // `*secret*` et `*credentials*` épargnent les fichiers de code évidents (secret-scan.mjs, credentials.py) : ce sont
 // des noms de code, pas des valeurs ; un manifeste, un JSON, un YAML ou un texte de ce nom est exclu.
-const SENSITIVE = [/^\.env$/, /^\.env\./, /\.pem$/, /\.key$/, /\.p12$/, /\.pfx$/, /^id_rsa/, /^id_ed25519/];
+const SENSITIVE = [/(^|\.)env(rc)?($|[.-])/, /^\.(npmrc|netrc)$/, /\.(tfstate|tfvars)$/, /^kubeconfig/, /\.pem$/, /\.key$/, /\.p12$/, /\.pfx$/, /^id_rsa/, /^id_ed25519/];
 const SENSITIVE_NAME = [/credentials/, /secret/];
 const CODE = /\.(mjs|cjs|js|jsx|ts|tsx|py|sh|bash|go|rs|rb|java|kt|c|h|cpp|cs|php)$/;
 export function isSensitivePath(file) {
