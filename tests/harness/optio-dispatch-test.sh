@@ -33,6 +33,11 @@ fixture_dir="$repo_root/tests/fixtures/optio-dispatch"
 bash_list="$repo_root/scripts/check-bash-tests.list"
 intake="$repo_root/docs/operations/optio-intake.md"
 
+# PLT-867 : chaque section publie sa duree ; la porte en fait son bilan.
+# shellcheck source=../../scripts/lib/gate-instrument.sh
+# shellcheck disable=SC1091
+source "$repo_root/scripts/lib/gate-instrument.sh"
+
 command -v jq >/dev/null || { echo "OPTIO_DISPATCH=BLOCKED reason=jq_required"; exit 2; }
 
 tmp="$(mktemp -d)"
@@ -458,6 +463,7 @@ expect_output_shape() {
 cases=0
 
 # --- 1. file vide : aucune écriture ------------------------------------------
+gate_case_begin "1. file vide : aucune écriture"
 
 dir="$(setup_case empty linear-empty.json optio-tasks-empty.json github-pulls-empty.json)"
 run_dispatch "$dir"
@@ -472,6 +478,7 @@ expect_posts "$dir" "/cancel" 0 empty
 cases=$((cases + 1))
 
 # --- 2. un ticket : aucune écriture sans --apply ------------------------------
+gate_case_begin "2. un ticket : aucune écriture sans --apply"
 
 dir="$(setup_case one-ticket linear-one-ticket.json optio-tasks-empty.json github-pulls-empty.json)"
 run_dispatch "$dir"
@@ -487,6 +494,7 @@ jq -e '.tasks[0].identifier == "PLT-900"' <<<"$(actions_of "$dir")" >/dev/null |
 cases=$((cases + 1))
 
 # --- 2 bis. labels agent:opus / agent:claude : abonnement Claude ----------------
+gate_case_begin "2 bis. labels agent:opus / agent:claude : abonnement Claude"
 
 # PLT-607 : agent:opus et agent:claude créent une tâche de l'organisation (owner workspace,
 # jeton d'abonnement injecté par Optio), sans credential ni connexion privée ; Opus seulement
@@ -531,6 +539,7 @@ for fixture in optio-tasks-failed-opus.json optio-tasks-failed-opus-credential.j
 done
 
 # --- 2 ter. ticket assigné : aucun travail ------------------------------------
+gate_case_begin "2 ter. ticket assigné : aucun travail"
 
 dir="$(setup_case assigned linear-assigned-ticket.json optio-tasks-empty.json github-pulls-empty.json)"
 run_dispatch "$dir" --apply
@@ -542,6 +551,7 @@ jq -e '.skipped[0].reason | test("assign")' <<<"$(actions_of "$dir")" >/dev/null
 cases=$((cases + 1))
 
 # --- 3. un ticket : une création en --apply -----------------------------------
+gate_case_begin "3. un ticket : une création en --apply"
 
 dir="$(setup_case one-ticket-apply linear-one-ticket.json optio-tasks-empty.json github-pulls-empty.json)"
 run_dispatch "$dir" --apply
@@ -595,6 +605,7 @@ expect_counter "$dir" created 1 start-ticket-none
   fail "reason=start_without_team case=start-ticket-none"
 cases=$((cases + 1))
 # --- 4. second passage : aucun doublon ----------------------------------------
+gate_case_begin "4. second passage : aucun doublon"
 
 dir="$(setup_case second-pass linear-one-ticket.json optio-tasks-empty.json github-pulls-empty.json)"
 run_dispatch "$dir" --apply
@@ -610,6 +621,7 @@ jq -e '.skipped[0].reason | test("travail existant")' <<<"$(actions_of "$dir")" 
 cases=$((cases + 1))
 
 # --- 5. PR fermée ou mergée : aucune revue, aucune correction ------------------
+gate_case_begin "5. PR fermée ou mergée : aucune revue, aucune correction"
 
 dir="$(setup_case pr-closed linear-empty.json optio-tasks-pr-failing.json github-pulls-empty.json)"
 run_dispatch "$dir" --apply
@@ -623,6 +635,7 @@ expect_counter "$dir" skipped 0 pr-closed
 cases=$((cases + 1))
 
 # --- 6. PR fermée ou mergée : annulation des travaux encore actifs -------------
+gate_case_begin "6. PR fermée ou mergée : annulation des travaux encore actifs"
 
 dir="$(setup_case pr-closed-active linear-empty.json optio-tasks-pr-closed-active.json github-pulls-empty.json)"
 run_dispatch "$dir" --apply
@@ -634,6 +647,7 @@ expect_posts "$dir" "/cancel" 2 pr-closed-active
 cases=$((cases + 1))
 
 # --- 6 bis. travaux déjà annulés (graphie de l'API) : aucune ré-annulation ----
+gate_case_begin "6 bis. travaux déjà annulés (graphie de l'API) : aucune ré-annulation"
 
 dir="$(setup_case pr-closed-cancelled linear-empty.json optio-tasks-pr-closed-cancelled.json github-pulls-empty.json)"
 run_dispatch "$dir" --apply
@@ -644,6 +658,7 @@ expect_posts "$dir" "/cancel" 0 pr-closed-cancelled
 cases=$((cases + 1))
 
 # --- 6 ter. attentes sans objet : annulées ; les autres restent ----------------
+gate_case_begin "6 ter. attentes sans objet : annulées ; les autres restent"
 
 dir="$(setup_case attention linear-empty.json optio-tasks-attention.json github-pulls-new-head.json)"
 run_dispatch "$dir" --apply
@@ -656,6 +671,7 @@ done
 cases=$((cases + 1))
 
 # --- 6 quater. la tâche a repris entre deux lectures : aucune annulation -------
+gate_case_begin "6 quater. la tâche a repris entre deux lectures : aucune annulation"
 
 dir="$(setup_case attention-moved linear-empty.json optio-tasks-attention.json github-pulls-new-head.json optio-tasks-attention-moved.json)"
 run_dispatch "$dir" --apply
@@ -665,6 +681,7 @@ expect_posts "$dir" "/cancel" 0 attention-moved
 cases=$((cases + 1))
 
 # --- 6 quinquies. des PR fermées ne bloquent pas la revue d'une PR ouverte ----
+gate_case_begin "6 quinquies. des PR fermées ne bloquent pas la revue d'une PR ouverte"
 
 dir="$(setup_case review-cap linear-empty.json optio-tasks-review-cap.json github-pulls-new-head.json)"
 run_dispatch "$dir" --apply
@@ -674,6 +691,7 @@ expect_counter "$dir" skipped 0 review-cap
 cases=$((cases + 1))
 
 # --- 7. nouvelle tête : nouvelle revue ----------------------------------------
+gate_case_begin "7. nouvelle tête : nouvelle revue"
 
 dir="$(setup_case new-head linear-empty.json optio-tasks-review-old-head.json github-pulls-new-head.json)"
 run_dispatch "$dir" --apply
@@ -691,6 +709,7 @@ grep -Fq "PR #N" <<<"$body" && fail "reason=unreplaced_placeholder case=new-head
 cases=$((cases + 1))
 
 # --- 7 bis. PLT-659 : PR mergée entre la lecture et la création : aucune tâche ----
+gate_case_begin "7 bis. PLT-659 : PR mergée entre la lecture et la création : aucune tâche"
 
 # [CORRIGE PR-2324 1] était créée à 13:00 alors que la PR venait d'être mergée : l'état en
 # direct de la PR est relu juste avant chaque création de revue, correction ou reprise.
@@ -714,6 +733,7 @@ expect_counter "$dir" reviews 1 open-before-create
 cases=$((cases + 1))
 
 # --- 8. même tête : pas de nouvelle revue -------------------------------------
+gate_case_begin "8. même tête : pas de nouvelle revue"
 
 dir="$(setup_case same-head linear-empty.json optio-tasks-review-old-head.json github-pulls-old-head.json)"
 run_dispatch "$dir" --apply
@@ -725,6 +745,7 @@ expect_counter "$dir" skipped 0 same-head
 cases=$((cases + 1))
 
 # --- 9. tâche échouée : une reprise --------------------------------------------
+gate_case_begin "9. tâche échouée : une reprise"
 
 dir="$(setup_case failed linear-empty.json optio-tasks-failed.json github-pulls-empty.json)"
 run_dispatch "$dir" --apply
@@ -737,6 +758,7 @@ jq -e 'type == "object"' <<<"$body" >/dev/null ||
 cases=$((cases + 1))
 
 # --- 10. tâche échouée : plafond de reprise ------------------------------------
+gate_case_begin "10. tâche échouée : plafond de reprise"
 
 dir="$(setup_case failed-ceiling linear-empty.json optio-tasks-failed-ceiling.json github-pulls-empty.json)"
 run_dispatch "$dir" --apply
@@ -748,6 +770,7 @@ jq -e '.skipped[0].reason | test("plafond")' <<<"$(actions_of "$dir")" >/dev/nul
 cases=$((cases + 1))
 
 # --- 11. tâche échouée avec PR : pas de reprise -------------------------------
+gate_case_begin "11. tâche échouée avec PR : pas de reprise"
 
 dir="$(setup_case failed-with-pr linear-empty.json optio-tasks-failed-with-pr.json github-pulls-empty.json)"
 run_dispatch "$dir" --apply
@@ -757,6 +780,7 @@ expect_posts "$dir" "/retry" 0 failed-with-pr
 cases=$((cases + 1))
 
 # --- 11 bis. la tâche échouée a changé depuis la lecture ------------------------
+gate_case_begin "11 bis. la tâche échouée a changé depuis la lecture"
 
 # La tâche a une PR depuis la lecture initiale et la PR est fermée : la
 # reprise est refusée, l'état réel des PR a été relu.
@@ -780,6 +804,7 @@ jq -e '.skipped[0].reason | test("échec")' <<<"$(actions_of "$dir")" >/dev/null
 cases=$((cases + 1))
 
 # --- 12. consignes téléchargées depuis la branche main -------------------------
+gate_case_begin "12. consignes téléchargées depuis la branche main"
 
 dir="$(setup_case downloaded linear-one-ticket.json optio-tasks-empty.json github-pulls-empty.json)"
 run_dispatch "$dir" --no-instructions --apply
@@ -791,6 +816,7 @@ grep -Fq "Livre une seule PR dont le titre finit par (PLT-900)." <<<"$body" ||
 cases=$((cases + 1))
 
 # --- 13. erreur d'API : code de retour non nul --------------------------------
+gate_case_begin "13. erreur d'API : code de retour non nul"
 
 dir="$(setup_case api-error linear-one-ticket.json optio-tasks-empty.json github-pulls-empty.json)"
 printf '500\n' >"$dir/linear.json.status"
@@ -809,6 +835,7 @@ expect_posts "$dir" "/api/tasks" 0 api-error-tasks
 cases=$((cases + 1))
 
 # --- 13 bis. le script de sélection est introuvable : l'erreur est comptée ------
+gate_case_begin "13 bis. le script de sélection est introuvable : l'erreur est comptée"
 
 # Le script de sélection est téléchargé depuis main quand le fichier demandé est
 # absent. Le téléchargement échoue ici (aucune route ne sert l'URL de main) :
@@ -826,6 +853,7 @@ api_errors="$(grep -c 'API error (' "$dir/err" || true)"
 cases=$((cases + 1))
 
 # --- 13 ter. le script de sélection demandé est utilisé ------------------------
+gate_case_begin "13 ter. le script de sélection demandé est utilisé"
 
 dir="$(setup_case selection-file linear-one-ticket.json optio-tasks-empty.json github-pulls-empty.json)"
 run_dispatch "$dir" --apply --select-actions "$repo_root/scripts/optio/select-actions.sh"
@@ -839,6 +867,7 @@ fi
 cases=$((cases + 1))
 
 # --- 14. secret : jamais dans la sortie ni dans la ligne de commande ------------
+gate_case_begin "14. secret : jamais dans la sortie ni dans la ligne de commande"
 
 dir="$(setup_case secrets linear-one-ticket.json optio-tasks-empty.json github-pulls-empty.json)"
 run_dispatch "$dir" --apply
@@ -864,6 +893,7 @@ grep -Fq "x-workspace-id	$workspace_hash" "$dir/headers.log" ||
 cases=$((cases + 1))
 
 # --- 15. un seul passage à la fois --------------------------------------------
+gate_case_begin "15. un seul passage à la fois"
 
 if command -v flock >/dev/null; then
   dir="$(setup_case lock linear-empty.json optio-tasks-empty.json github-pulls-empty.json)"
@@ -876,6 +906,7 @@ if command -v flock >/dev/null; then
 fi
 
 # --- 16. usage ----------------------------------------------------------------
+gate_case_begin "16. usage"
 
 dir="$(setup_case usage linear-empty.json optio-tasks-empty.json github-pulls-empty.json)"
 RC=0
@@ -892,6 +923,7 @@ env -u LINEAR_INTAKE_KEY -u LINEAR_API_KEY PATH="$dir/bin:$PATH" \
 cases=$((cases + 1))
 
 # --- 17. jq 1.6 : la même décision --------------------------------------------
+gate_case_begin "17. jq 1.6 : la même décision"
 
 dir="$(setup_case jq16 linear-one-ticket.json optio-tasks-empty.json github-pulls-empty.json)"
 RC=0
@@ -909,6 +941,7 @@ expect_counter "$dir" tickets_read 1 jq16
 cases=$((cases + 1))
 
 # --- 18. PLT-542 : plusieurs dépôts et places ---------------------------------
+gate_case_begin "18. PLT-542 : plusieurs dépôts et places"
 
 # Travaux fabriqués pour un cas : write_tasks <dossier> <programme jq>.
 KUBE="https://github.com/smadjapaul/kube-ops"
@@ -1366,6 +1399,7 @@ expect_counter "$dir" created 1 jq16-multi
 cases=$((cases + 1))
 
 # --- 18 bis. PLT-603 : garde quota ---------------------------------------------
+gate_case_begin "18 bis. PLT-603 : garde quota"
 
 # quota_case <nom> <âge de l'échec en s> [travaux ajoutés] : un ticket à prendre et une
 # tâche en échec sur le quota ; l'horodatage est relatif à maintenant.
@@ -1671,6 +1705,7 @@ expect_posts "$dir" "/api/tasks" 0 quota-pool-both
 cases=$((cases + 1))
 
 # --- 19. PLT-560 : reprises de PR, clôtures, pannes de pod, appels GitHub -----
+gate_case_begin "19. PLT-560 : reprises de PR, clôtures, pannes de pod, appels GitHub"
 
 # add_route <dossier> <fragment> <fichier> : la route passe devant les autres.
 add_route() {
@@ -2163,6 +2198,7 @@ expect_counter "$dir" closed 1 jq16-closure
 cases=$((cases + 1))
 
 # --- 21. PLT-573 : le dépôt website refuse le merge par un agent -------------
+gate_case_begin "21. PLT-573 : le dépôt website refuse le merge par un agent"
 
 WEBSITE="https://github.com/smadjapaul/website"
 
@@ -2306,6 +2342,7 @@ expect_posts "$dir" "/api/tasks" 0 website-no-resume-consigne
 cases=$((cases + 1))
 
 # --- 19b. PLT-542 : le rejet d'un ticket est visible dans Linear --------------
+gate_case_begin "19b. PLT-542 : le rejet d'un ticket est visible dans Linear"
 
 # reject_case <nom> <description> [commentaire déjà posé] : un ticket kube-ops
 # dont la description est donnée ; la fixture de base sert les écritures Linear.
@@ -2386,6 +2423,7 @@ expect_writes "$dir" 0 0 reject-assigned
 cases=$((cases + 1))
 
 # --- 22. PLT-603 : budget par tâche --------------------------------------------
+gate_case_begin "22. PLT-603 : budget par tâche"
 
 MAX_TURNS='Agent reported an error result (error_max_turns)'
 turns_task='[task("m1"; "[PLT-552] travail"; "failed") + {errorMessage: "'"$MAX_TURNS"'",
@@ -2505,6 +2543,7 @@ done
 cases=$((cases + 1))
 
 # --- 19 bis. vérification RUNTIME (PLT-580) ------------------------------------
+gate_case_begin "19 bis. vérification RUNTIME (PLT-580)"
 
 PR2100="https://github.com/SmadjaPaul/kube-ops/pull/2100"
 RESTE="optio-triage [abc] (J3|2|started|) merge à vérifier $PR2100 : PR mergée (tête 1234abcd). Reste : preuve RUNTIME du critère de fin (la PR est « Part of »). Ticket remis en Todo pour jugement."
@@ -2805,6 +2844,7 @@ expect_posts "$dir" "/api/tasks/t706/cancel" 0 canceled-recheck-error
 cases=$((cases + 1))
 
 # --- reprise d'une tâche de ticket : le ticket doit rester à travailler ---------
+gate_case_begin "reprise d'une tâche de ticket : le ticket doit rester à travailler"
 
 # retry_case <nom> <titre de la tâche> <expression jq appliquée au ticket PLT-900>
 retry_case() {
@@ -2892,6 +2932,7 @@ expect_posts "$dir" "/retry" 0 retry-linear-error
 cases=$((cases + 1))
 
 # --- 19 bis. PLT-580 : refus du seul check pr-scope-check ---------------------
+gate_case_begin "19 bis. PLT-580 : refus du seul check pr-scope-check"
 
 # check_runs <dossier> <programme jq> : les checks de la tête de la PR 42.
 check_runs() {
@@ -3101,6 +3142,7 @@ skipped_unread "$dir" "[PLT-1050] reproduction" ||
 cases=$((cases + 1))
 
 # --- 19 ter. PLT-603 : aucune tâche sans issue ----------------------------------
+gate_case_begin "19 ter. PLT-603 : aucune tâche sans issue"
 
 kube_sha=bbbb222233334444555566667777888899990000
 # live <dossier> <programme jq> : l'état en direct de la PR 42 selon l'API Optio.
@@ -3244,6 +3286,7 @@ for variant in '[run(1; "policy-check"; "failure"), run(2; "tests"; "success")]|
 done
 
 # --- 19 quater. PLT-603 : revue bloquante sur PR verte --------------------------
+gate_case_begin "19 quater. PLT-603 : revue bloquante sur PR verte"
 
 green_runs='[run(1; "pr-scope-check"; "success"), run(2; "v1-contract"; "success")]'
 rerun_runs="[run(1; \"pr-scope-check\"; \"success\"), $(wi 2 cancelled), $(wi 3 success)]"
@@ -3381,6 +3424,7 @@ grep -Fq "revue bloquante" <<<"$body" || fail "reason=missing_blocking_resume ca
 cases=$((cases + 1))
 
 # --- 19 quinquies. PLT-603 : aucun refus sans suite ----------------------------
+gate_case_begin "19 quinquies. PLT-603 : aucun refus sans suite"
 
 verdict() { printf '[{"user":{"login":"%s"},"body":"%s défaut"}]\n' "$2" "$3" >"$1/github-comments.json"
   add_route "$1" '/comments?per_page=' github-comments.json; }
@@ -3501,6 +3545,7 @@ for variant in '**[CHANGES REQUESTED]** 1' '**[APPROVED]** 0'; do
 done
 
 # --- 19 sexies. PLT-603 : auteurs, demandes dépassées et lectures bornées -------
+gate_case_begin "19 sexies. PLT-603 : auteurs, demandes dépassées et lectures bornées"
 
 fix_after=', task("c1"; "[CORRIGE PR-42 1]"; "completed") + {createdAt: "2026-11-30T04:30:00.000Z"}'
 
@@ -3635,6 +3680,7 @@ expect_counter "$dir" fixes 1 bare-reader
 cases=$((cases + 1))
 
 # --- 19 septies. PLT-603 : ni famine ni correction perdue ----------------------
+gate_case_begin "19 septies. PLT-603 : ni famine ni correction perdue"
 
 # Trois PR de fournisseur réservées et un refus en commentaire sur kube-ops : la correction part.
 reviewed_case starved
@@ -3734,6 +3780,7 @@ expect_counter "$dir" notices 1 warning-after-ready
 cases=$((cases + 1))
 
 # --- 23. PLT-651 : une tâche figée libère sa place et laisse un avis -----------
+gate_case_begin "23. PLT-651 : une tâche figée libère sa place et laisse un avis"
 
 # Deux tickets : PLT-900 a une tâche, PLT-901 est un candidat à une place.
 stale_case() {
@@ -3903,6 +3950,7 @@ expect_counter "$dir" notices 0 stale-undated
 cases=$((cases + 1))
 
 # --- 24. défauts du 01/12 (D1 à D5) -------------------------------------------
+gate_case_begin "24. défauts du 01/12 (D1 à D5)"
 
 # D1 : GitHub dit mergeable=false. Un check annulé puis vert (« cleared ») ou une PR verte déjà
 # revue ne doit pas masquer le conflit : la correction part, aucune revue.
@@ -4038,6 +4086,7 @@ expect_counter "$dir" resumed 0 d4b-draft
 cases=$((cases + 1))
 
 # --- 19 ter. coupe-circuit Pi, décision de merge en essai, vérification sur Pi ----------
+gate_case_begin "19 ter. coupe-circuit Pi, décision de merge en essai, vérification sur Pi"
 # PLT-691 : le dispatcher recalcule la suspension à chaque passage depuis les tâches Pi d'Optio
 # (pi-breaker.sh, état vide, levées lues dans un fichier GitOps) ; PLT-676 : appel de pi-merge.sh
 # sans --apply ; PLT-684 : la vérification RUNTIME d'une PR d'un dépôt admis tourne sur Pi.
@@ -4210,6 +4259,7 @@ jq -e '.schema == 1 and (.lifts | type == "array") and all(.lifts[]; .by == "Sma
 cases=$((cases + 1))
 
 # --- décision de merge Pi : essai seul, registre, jeton de lecture --------------------
+gate_case_begin "décision de merge Pi : essai seul, registre, jeton de lecture"
 
 SECRET_TOKEN='SECRET-READ-TOKEN-abc123'
 HEAD40=$(printf 'a%.0s' {1..40})
@@ -4311,6 +4361,7 @@ no_secret_leak "$dir" merge-refused
 cases=$((cases + 1))
 
 # --- vérification RUNTIME sur Pi (PLT-684) ---------------------------------------------
+gate_case_begin "vérification RUNTIME sur Pi (PLT-684)"
 
 PR12="https://github.com/SmadjaPaul/agent-harness/pull/12"
 dir="$(breaker_case verify-pi "[]")"
@@ -4354,6 +4405,7 @@ jq -e '.verifications | length == 1 and (.[0].agentType // "claude-code") == "cl
 cases=$((cases + 1))
 
 # --- PLT-642 : tranche suivante après une PR mergée « Part of » avec « Reste : » ---
+gate_case_begin "PLT-642 : tranche suivante après une PR mergée « Part of » avec « Reste : »"
 
 # tranche_case <nom> <corps de la PR> <mergée> [état Linear] [label] [PR jointe en plus] [label relu] [assigné relu] [page suivante]
 tranche_case() {
@@ -4438,6 +4490,7 @@ grep -Fq "/repos/smadjapaul/kube-ops/pulls/441" "$dir/calls.log" ||
 cases=$((cases + 1))
 
 # --- 20. le script n'écrit pas dans le dépôt ----------------------------------
+gate_case_begin "20. le script n'écrit pas dans le dépôt"
 
 snapshot_after="$(repo_snapshot)"
 
@@ -4451,5 +4504,8 @@ cases=$((cases + 1))
 if command -v shellcheck >/dev/null; then
   shellcheck -s bash "$script" "$test_file" || fail "reason=shellcheck_failed"
 fi
+
+gate_case_end
+gate_cases
 
 echo "OPTIO_DISPATCH=PASS cases=$cases"
