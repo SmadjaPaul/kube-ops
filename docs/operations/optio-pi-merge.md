@@ -244,17 +244,26 @@ du clone. Le contexte ne contient que du contenu Git de la PR : jamais l'environ
 par Doppler ni de lecture de secret. Le producteur tourne dans un sous-processus à environnement réduit (`PATH`,
 `HOME` temporaire, configuration Git neutralisée), sans clé du modèle ; ses sorties sont ignorées.
 
-Filtre de chemins (`filterContext` dans `factory-review-run.mjs`, après la production du contexte) : un fichier dont le
-nom (dernier segment, sans tenir compte de la casse) correspond n'est jamais envoyé, ni en fichier modifié ni en extrait
-d'un fichier citant. Chacun est ajouté à `omitted` avec son chemin et la raison `sensible`, jamais son contenu.
-Motifs exacts : tout nom dont un segment est `env` ou `envrc` (`.env`, `.env.*`, `app.env`, `prod.env`, `.envrc`,
-`.env-prod`), `.npmrc`, `.netrc`, `*.tfstate`, `*.tfvars`, `kubeconfig*`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `id_rsa*`,
-`id_ed25519*`, `*credentials*`, `*secret*`. Choix pour les deux derniers : un fichier de code évident (`.mjs .cjs .js .jsx .ts .tsx .py .sh .bash .go
-.rs .rb .java .kt .c .h .cpp .cs .php`) n'est pas exclu (`secret-scan.mjs`), parce que son nom décrit du code ; un YAML,
-JSON, texte ou autre du même nom l'est. Échec du filtre (forme inattendue) : `review_context_filter_failed`, aucun
-verdict. Limite : le filtre juge le nom, pas le contenu. Un secret dans un fichier normal reste du ressort de
-`gitleaks` (check obligatoire de la PR). Le diff lui-même (`pr.diff`) part déjà au modèle tel quel, y compris pour un
-fichier au nom sensible : le filtre ne s'y applique pas.
+Filtre de chemins (`filterContext` dans `factory-review-run.mjs`, après la production du contexte) : un fichier sensible
+n'est jamais envoyé, ni en fichier modifié ni en extrait d'un fichier citant. Chacun est ajouté à `omitted` avec son
+chemin et la raison `sensible`, jamais son contenu. Le chemin est d'abord normalisé (séparateurs `\` et `/`, casse, `./`,
+segments vides), puis jugé en deux temps.
+
+- Chaque dossier du chemin contre : `secrets`, `.ssh`, `.aws`, `.gnupg`, `.kube` (tout le contenu est exclu, code compris).
+- Le dernier segment contre : `env` ou `envrc` comme mot du nom, suivi de `.`, `_` ou `-` ou de la fin (`.env`, `.env.*`,
+  `.env_local`, `app.env`, `.envrc`, `.env-prod` ; pas `environment.md` ni `envelope.mjs`), `.npmrc`, `.netrc`,
+  les extensions `pem`, `key`, `p12`, `pfx`, `tfstate`, `tfvars` suivies de `.` ou de la fin (`server.pem.bak`,
+  `terraform.tfstate.backup`, `terraform.tfvars.json`), `kubeconfig` n'importe où dans le nom, `id_rsa*`, `id_ed25519*`,
+  `*credentials*`, `*secret*`.
+
+Exception unique : `*secret*` et `*credentials*` sur le dernier segment épargnent un fichier de code évident (`.mjs .cjs
+.js .jsx .ts .tsx .py .sh .bash .go .rs .rb .java .kt .c .h .cpp .cs .php` : `secret-scan.mjs`, `secrets.js`, parce que
+le nom décrit du code). Elle ne vaut ni pour un dossier ni pour les autres motifs. Échec du filtre (forme inattendue) :
+`review_context_filter_failed`, aucun verdict.
+
+Limites : le filtre juge le nom et les dossiers, pas le contenu. Un secret dans un fichier au nom ordinaire reste du
+ressort de `gitleaks` (check obligatoire de la PR). Le diff lui-même (`pr.diff`) part déjà au modèle tel quel, y compris
+pour un fichier au nom sensible : le filtre ne s'y applique pas.
 
 Journaux : `factory-review-run.mjs` ne sort que des codes de listes fermées (raison, cause, code de sortie, jetons) ;
 il n'écrit ni le contexte, ni stderr, ni une valeur d'environnement. Tests (`factory-review-e2e.mjs`) : fichiers

@@ -103,11 +103,17 @@ export const CONTEXT_LIMIT = 200_000;
 // en fichier modifié ni en extrait d'un fichier citant. Liste minimale ; le contenu des autres fichiers reste à gitleaks.
 // `*secret*` et `*credentials*` épargnent les fichiers de code évidents (secret-scan.mjs, credentials.py) : ce sont
 // des noms de code, pas des valeurs ; un manifeste, un JSON, un YAML ou un texte de ce nom est exclu.
-const SENSITIVE = [/(^|\.)env(rc)?($|[.-])/, /^\.(npmrc|netrc)$/, /\.(tfstate|tfvars)$/, /^kubeconfig/, /\.pem$/, /\.key$/, /\.p12$/, /\.pfx$/, /^id_rsa/, /^id_ed25519/];
+const SENSITIVE = [/(^|\.)env(rc)?($|[._-])/, /^\.(npmrc|netrc)$/, /\.(pem|key|p12|pfx|tfstate|tfvars)(\.|$)/, /kubeconfig/, /^id_rsa/, /^id_ed25519/];
 const SENSITIVE_NAME = [/credentials/, /secret/];
+const SENSITIVE_DIRS = new Set(["secrets", ".ssh", ".aws", ".gnupg", ".kube"]);
 const CODE = /\.(mjs|cjs|js|jsx|ts|tsx|py|sh|bash|go|rs|rb|java|kt|c|h|cpp|cs|php)$/;
+// Le chemin est normalisé (séparateurs, casse, `./`, segments vides) puis jugé : chaque dossier contre SENSITIVE_DIRS,
+// le dernier segment contre les motifs. L'exception « code évident » ne vaut que pour `*secret*` et `*credentials*`
+// du dernier segment, jamais pour un dossier ni pour les autres motifs.
 export function isSensitivePath(file) {
-  const name = String(file).split("/").pop().toLowerCase();
+  const parts = String(file).replace(/\\/g, "/").toLowerCase().split("/").filter((part) => part && part !== ".");
+  const name = parts.pop() ?? "";
+  if (parts.some((dir) => SENSITIVE_DIRS.has(dir))) return true;
   return SENSITIVE.some((re) => re.test(name)) || (SENSITIVE_NAME.some((re) => re.test(name)) && !CODE.test(name));
 }
 // Retire du contexte produit les fichiers sensibles et consigne chacun dans `omitted` (chemin et raison, jamais le contenu).
