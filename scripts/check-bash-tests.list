@@ -154,6 +154,10 @@ tests/harness/opencode-keda-scale-to-zero-contract-test.sh
 tests/harness/immich-ml-keda-scale-to-zero-contract-test.sh
 tests/harness/gpt-researcher-keda-scale-to-zero-contract-test.sh
 tests/harness/keda-backup-window-contract-test.sh
+# PLT-654 : la preuve RUNTIME du contrat scale-to-zero (ScaledObjects Ready, workloads a zero
+# hors fenetre de sauvegarde, reveil sur la premiere requete) est un script du depot ; son
+# contrat hors ligne (faux kubectl-ro, faux curl) est joue par la porte locale et la CI.
+tests/harness/keda-scale-to-zero-proof-test.sh
 tests/harness/optio-pi-prerequisites-test.sh
 tests/harness/optio-pi-image-test.sh
 tests/harness/fleet-mysql-frm-orphan-check-test.sh

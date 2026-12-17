@@ -1,0 +1,282 @@
+#!/usr/bin/env bash
+# Preuve RUNTIME : une app KEDA dort a zero hors de la fenetre de sauvegarde et se reveille
+# sur la premiere requete (PLT-654, tranche restante : la preuve etait encore a faire).
+#
+# Usage : bash scripts/keda-scale-to-zero-proof.sh --namespace NS [--cluster homelab|oracle-a1]
+#         [--wake-url URL] [--wake-timeout SECONDES]
+#
+# Lecture seule (scripts/kubectl-ro.sh, identite agent-operator, aucun Secret) :
+#   - les ScaledObjects du namespace : Ready, Active, minReplicaCount, cooldownPeriod, triggers ;
+#   - les Deployments cibles : replicas voulues et observees.
+#
+# L'etat attendu est deduit de l'etat observe, jamais suppose :
+#   - un ScaledObject Active (trafic en cours) doit tenir au moins un replica ;
+#   - un ScaledObject dont la fenetre de sauvegarde est ouverte (declencheur `cron`) doit
+#     lui aussi tenir au moins un replica : Velero et Longhorn ne copient pas un volume
+#     sans pod (PLT-601, PLT-187) ;
+#   - sinon le workload doit etre a zero.
+# La fenetre est lue dans le ScaledObject lui-meme (declencheur `cron`), en UTC only : une
+# fenetre dans un autre fuseau est un echec, pas une fenetre illisible.
+#
+# `--wake-url` : apres les controles, une requete HTTP sur l'URL public de l'app ; le script
+# verifie ensuite que le workload qui dormait est releve. Une URL ne reveille que les
+# workloads dont le chemin passe par leur InterceptorRoute : `/` reveille le frontend,
+# `/api` reveille l'API. Lancer la preuve une fois par chemin pour couvrir les deux.
+#
+# Sortie : CHECK keda-<id> PASS|FAIL|BLOCKED <raison> puis
+# KEDA_SCALE_TO_ZERO_PROOF=PASS|FAIL|BLOCKED (code 0, 1, 2).
+# Variables d'environnement (bac a sable de test) : KEDA_PROOF_NOW (YYYY-MM-DDTHH:MM:SSZ,
+# horloge), KEDA_PROOF_WAKE_RETRY_DELAY_SECONDS (attente entre deux lectures du reveil).
+set -euo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=lib/kube-read.sh
+source "$HERE/lib/kube-read.sh"
+# shellcheck source=lib/output-mode.sh
+source "$HERE/lib/output-mode.sh"
+
+namespace=""
+cluster=""
+wake_url=""
+wake_timeout=600
+
+usage() {
+  echo "usage: keda-scale-to-zero-proof.sh --namespace NS [--cluster homelab|oracle-a1] [--wake-url URL] [--wake-timeout S]" >&2
+  exit 2
+}
+die() { # <raison> : BLOQUE, jamais un FAIL
+  echo "keda-scale-to-zero-proof: $*" >&2
+  echo "KEDA_SCALE_TO_ZERO_PROOF=BLOCKED"
+  exit 2
+}
+
+while (($#)); do
+  case "$1" in
+    --namespace) [[ $# -ge 2 ]] || usage; namespace=$2; shift 2 ;;
+    --cluster) [[ $# -ge 2 ]] || usage; cluster=$2; shift 2 ;;
+    --wake-url) [[ $# -ge 2 ]] || usage; wake_url=$2; shift 2 ;;
+    --wake-timeout) [[ $# -ge 2 ]] || usage; wake_timeout=$2; shift 2 ;;
+    *) usage ;;
+  esac
+done
+
+[[ -n "$namespace" ]] || usage
+[[ "$namespace" =~ ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$ ]] || die "namespace invalide: $namespace"
+case "$cluster" in
+  "") ;;
+  homelab | oracle-a1) export KUBECTL_RO_CLUSTER="$cluster" ;;
+  *) die "cluster inconnu: $cluster (homelab|oracle-a1)" ;;
+esac
+[[ "$wake_timeout" =~ ^[0-9]+$ ]] || die "--wake-timeout invalide: $wake_timeout"
+if ((wake_timeout < 1 || wake_timeout > 3600)); then die "--wake-timeout hors bornes: $wake_timeout"; fi
+[[ -z "$wake_url" || "$wake_url" == http://* || "$wake_url" == https://* ]] ||
+  die "--wake-url invalide: $wake_url"
+command -v jq >/dev/null || die "jq absent"
+
+failures=0
+blocked=0
+check() { # <id> <PASS|FAIL|BLOCKED> <raison>
+  printf 'CHECK %s %s %s\n' "$1" "$2" "$3"
+  case "$2" in
+    FAIL) failures=$((failures + 1)) ;;
+    BLOCKED) blocked=$((blocked + 1)) ;;
+  esac
+}
+
+work="$(mktemp -d "${TMPDIR:-/tmp}/keda-scale-to-zero-proof.XXXXXX")"
+trap 'rm -rf "$work"' EXIT
+kro_session_begin "$work" # un seul preflight pour toutes les lectures
+
+# --- les ScaledObjects du namespace --------------------------------------------------
+if ! so_json="$(kro get scaledobjects.keda.sh -n "$namespace" -o json 2>"$work/so.err")"; then
+  reason="$(head -1 "$work/so.err" | sanitize_line)"
+  check keda-so-present BLOCKED "lecture des ScaledObjects impossible : ${reason:-acces cluster}"
+  echo "KEDA_SCALE_TO_ZERO_PROOF=BLOCKED"
+  exit 2
+fi
+if ! jq -e '.items | type == "array"' >/dev/null <<<"$so_json"; then
+  check keda-so-present BLOCKED "reponse illisible (ce n'est pas une liste de ScaledObjects)"
+  echo "KEDA_SCALE_TO_ZERO_PROOF=BLOCKED"
+  exit 2
+fi
+
+count="$(jq -r '.items | length' <<<"$so_json")"
+if ((count == 0)); then
+  check keda-so-present FAIL "aucun ScaledObject dans le namespace $namespace"
+  echo "KEDA_SCALE_TO_ZERO_PROOF=FAIL"
+  exit 1
+fi
+check keda-so-present PASS "$count ScaledObject(s) dans le namespace $namespace"
+
+# --- l'horloge : UTC, ou une horloge de bac a sable ----------------------------------
+now_text="${KEDA_PROOF_NOW:-}"
+if [[ -n "$now_text" ]]; then
+  [[ "$now_text" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] ||
+    die "KEDA_PROOF_NOW invalide: $now_text (YYYY-MM-DDTHH:MM:SSZ)"
+  now_hm=$((10#${now_text:11:2} * 60 + 10#${now_text:14:2}))
+  now_label="$now_text"
+else
+  now_clock="$(date -u +%H:%M)"
+  now_hm=$((10#${now_clock:0:2} * 60 + 10#${now_clock:3:2}))
+  now_label="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+fi
+
+# --- un Deployment cible : replicas voulues et observees ------------------------------
+target_replicas() { # <nom du Deployment> : "<voulu> <observe>"
+  local target=$1 dep wanted observed
+  if ! dep="$(kro get deployment "$target" -n "$namespace" -o json 2>"$work/dep.err")"; then
+    echo "ERR $(head -1 "$work/dep.err" | sanitize_line)"
+    return 1
+  fi
+  wanted="$(jq -r '.spec.replicas // 0' <<<"$dep")"
+  observed="$(jq -r '.status.replicas // 0' <<<"$dep")"
+  echo "$wanted $observed"
+}
+
+# --- boucle sur les ScaledObjects -----------------------------------------------------
+so_names="$(jq -r '.items[].metadata.name' <<<"$so_json" | sort)"
+targets=()
+targets_observed=()
+for name in $so_names; do
+  so="$(jq -c --arg n "$name" '.items[] | select(.metadata.name == $n)' <<<"$so_json")"
+  target="$(jq -r '.spec.scaleTargetRef.name // ""' <<<"$so")"
+  ready="$(jq -r '[.status.conditions[]? | select(.type == "Ready") | .status] | first // "Unknown"' <<<"$so")"
+  active="$(jq -r '[.status.conditions[]? | select(.type == "Active") | .status] | first // "Unknown"' <<<"$so")"
+  min_replicas="$(jq -r '.spec.minReplicaCount // 0' <<<"$so")"
+  cooldown="$(jq -r '.spec.cooldownPeriod // 0' <<<"$so")"
+  cron_start="$(jq -r '[.spec.triggers[]? | select(.type == "cron") | .metadata.start] | first // ""' <<<"$so")"
+  cron_end="$(jq -r '[.spec.triggers[]? | select(.type == "cron") | .metadata.end] | first // ""' <<<"$so")"
+  cron_tz="$(jq -r '[.spec.triggers[]? | select(.type == "cron") | .metadata.timezone] | first // ""' <<<"$so")"
+
+  # 1. le ScaledObject est pret
+  if [[ "$ready" == "True" ]]; then
+    check "keda-so-ready-$name" PASS "Ready=True"
+  else
+    check "keda-so-ready-$name" FAIL "Ready=${ready}"
+  fi
+
+  # 2. le contrat scale-to-zero
+  if ((min_replicas == 0)) && ((cooldown >= 300)); then
+    check "keda-so-contract-$name" PASS "minReplicaCount=0 cooldownPeriod=${cooldown}s"
+  else
+    check "keda-so-contract-$name" FAIL \
+      "minReplicaCount=${min_replicas} cooldownPeriod=${cooldown}s (attendu min 0 et cooldown >= 300 s)"
+  fi
+
+  # 3. la fenetre de sauvegarde (declencheur cron), lue dans le ScaledObject
+  in_window=unknown
+  if [[ -n "$cron_start" ]]; then
+    if [[ "$cron_tz" != "Etc/UTC" && "$cron_tz" != "UTC" ]]; then
+      check "keda-window-$name" FAIL "fuseau ${cron_tz:-inconnu} : la preuve ne lit que l'UTC"
+    elif [[ ! "$cron_start" =~ ^[0-9]{1,2}\ [0-9]{1,2}\ \*\ \*\ \*$ ]] ||
+      [[ ! "$cron_end" =~ ^[0-9]{1,2}\ [0-9]{1,2}\ \*\ \*\ \*$ ]]; then
+      check "keda-window-$name" FAIL "fenetre '${cron_start} ${cron_end}' illisible (attendu 'M H * * *')"
+    else
+      read -r start_min start_hour _ <<<"$cron_start"
+      read -r end_min end_hour _ <<<"$cron_end"
+      start_hm=$((10#$start_min + 10#$start_hour * 60))
+      end_hm=$((10#$end_min + 10#$end_hour * 60))
+      if ((start_hm <= end_hm)); then
+        if ((now_hm >= start_hm && now_hm <= end_hm)); then in_window=true; else in_window=false; fi
+      else
+        if ((now_hm >= start_hm || now_hm <= end_hm)); then in_window=true; else in_window=false; fi
+      fi
+      if [[ "$in_window" == "true" ]]; then
+        state="ouverte"
+      else
+        state="fermee"
+      fi
+      check "keda-window-$name" PASS \
+        "${start_min} ${start_hour} -> ${end_min} ${end_hour} UTC : $state (maintenant $now_label)"
+    fi
+  fi
+
+  # 4. l'etat observe du workload cible
+  if [[ -z "$target" ]]; then
+    check "keda-zero-$name" BLOCKED "ScaledObject sans scaleTargetRef"
+    continue
+  fi
+  if ! replicas_line="$(target_replicas "$target")"; then
+    check "keda-zero-$name" BLOCKED "lecture du Deployment $target impossible : ${replicas_line#ERR }"
+    continue
+  fi
+  wanted="${replicas_line%% *}"
+  observed="${replicas_line##* }"
+  targets+=("$target")
+  targets_observed+=("$observed")
+
+  expected=unknown
+  why="Active=${active}"
+  if [[ "$active" == "True" ]]; then
+    expected=up
+    why="trafic en cours (Active=True)"
+  elif [[ "$active" == "False" ]]; then
+    expected=down
+    why="aucun trafic (Active=False)"
+  fi
+  if [[ "$expected" == "unknown" && "$in_window" == "true" ]]; then
+    expected=up
+    why="fenetre de sauvegarde ouverte"
+  fi
+
+  if [[ "$expected" == "unknown" ]]; then
+    check "keda-zero-$name" BLOCKED "$why : etat attendu indetermine (le workload ne peut etre ni juge leve ni juge a zero)"
+  elif [[ "$expected" == "up" ]]; then
+    if ((observed >= 1)); then
+      check "keda-zero-$name" PASS "$observed replica(s) (voulu $wanted) - $why"
+    else
+      check "keda-zero-$name" FAIL "0 replica alors que $why : le workload ne tient pas le poste"
+    fi
+  else
+    if ((observed == 0)); then
+      check "keda-zero-$name" PASS "0 replica (voulu $wanted) - $why"
+    else
+      check "keda-zero-$name" FAIL "$observed replica(s) alors que $why : le workload dort trop tard"
+    fi
+  fi
+done
+
+# --- le reveil sur la premiere requete ------------------------------------------------
+if [[ -n "$wake_url" ]]; then
+  asleep=()
+  for i in "${!targets[@]}"; do
+    if ((${targets_observed[$i]} == 0)); then asleep+=("$i"); fi
+  done
+  if ((${#asleep[@]} == 0)); then
+    check keda-wake BLOCKED "aucun workload ne dormait : le reveil n'est pas prouve"
+  else
+    code="$(curl --silent --show-error --output /dev/null --max-time "$wake_timeout" \
+      --write-out '%{http_code}' "$wake_url" 2>/dev/null || echo 000)"
+    [[ "$code" =~ ^[0-9]{3}$ ]] || code=000
+    deadline=$(( $(date +%s) + wake_timeout ))
+    woke=""
+    while :; do
+      woke=""
+      for i in "${asleep[@]}"; do
+        line="$(target_replicas "${targets[$i]}" || true)"
+        obs="${line##* }"
+        if [[ "$obs" =~ ^[0-9]+$ ]] && ((obs >= 1)); then woke="$woke ${targets[$i]}"; fi
+      done
+      if [[ -n "$woke" ]]; then break; fi
+      if (( $(date +%s) >= deadline )); then break; fi
+      sleep "${KEDA_PROOF_WAKE_RETRY_DELAY_SECONDS:-5}"
+    done
+    woke="$(echo "$woke" | xargs || true)"
+    if [[ "$code" =~ ^(200|204|301|302|401|403)$ && -n "$woke" ]]; then
+      check keda-wake PASS "http=$code reveil :$woke"
+    elif [[ ! "$code" =~ ^(200|204|301|302|401|403)$ ]]; then
+      check keda-wake FAIL "http=$code sur $wake_url : la requete n'a pas abouti"
+    else
+      check keda-wake FAIL "http=$code mais aucun reveil observe (delai ${wake_timeout}s)"
+    fi
+  fi
+fi
+
+if ((failures > 0)); then
+  echo "KEDA_SCALE_TO_ZERO_PROOF=FAIL"
+  exit 1
+elif ((blocked > 0)); then
+  echo "KEDA_SCALE_TO_ZERO_PROOF=BLOCKED"
+  exit 2
+fi
+echo "KEDA_SCALE_TO_ZERO_PROOF=PASS"
