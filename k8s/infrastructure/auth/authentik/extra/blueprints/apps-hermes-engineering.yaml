@@ -11,6 +11,8 @@ entries:
     attrs:
       name: hermes-engineering-owner
       is_superuser: false
+      # Membre déclaré en Git (PLT-769) : Paul seul, trace de l'attribution.
+      users: [!Find [authentik_core.user, [username, "paul"]]]
   - id: hermes_engineering_provider
     model: authentik_providers_oauth2.oauth2provider
     identifiers:
