@@ -387,7 +387,7 @@ def dead_ticket_task:
   (.prNumber == null) and (.prUrl == "") and (.hadPr | not) and (.retryPending | not)
   and (.state == "needs_attention" or (.state == "failed" and .agentType == "pi"));
 
-# PLT-603 : le budget de requêtes épuisé ne repart jamais à neuf, sur aucune voie.
+# PLT-603, assoupli : un budget de requêtes épuisé repart une fois à neuf ; au second, ticket à découper.
 def turns_hit: ((.errorMessage // "") | tostring | test("error_max_turns"));
 
 # PLT-750 : le verdict de quota. Le dispatch le transmet (quotaFailure) ; sinon il est
@@ -462,8 +462,8 @@ def quota_failure:
         {reason: (if $hold_reason != "" then $hold_reason else "label en attente : " + $hold_label end)}
       elif $reprise and ($attempts >= $max_attempts or ($own | length) >= $max_tasks) then
         {reason: ("tentatives épuisées : " + ($own | length | tostring) + " tâches finies sans PR")}
-      elif $reprise and ($own | any(turns_hit)) then
-        {reason: "budget de requêtes épuisé (error_max_turns) : pas de relance à neuf, ticket à découper"}
+      elif $reprise and ([$own[] | select(turns_hit)] | length) >= 2 then
+        {reason: "budget de requêtes épuisé deux fois (error_max_turns) : ticket à découper"}
       elif $reprise then null
       elif $next and $no_pr >= $max_attempts then {reason: "plafond de tâches sans PR atteint"}
       elif $next and ($own | length) >= $max_tasks then {reason: "plafond total de tâches atteint"}

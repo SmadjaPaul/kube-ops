@@ -21,8 +21,8 @@
 # le verdict que la tâche écrit dans ses journaux (ligne OPTIO_VERIF=) est posté dans
 # Linear par ce script, qui passe le ticket à Done si chaque critère est prouvé.
 #
-# PLT-603 : budget par tâche. Une tâche arrêtée par error_max_turns n'est jamais relancée
-# à neuf ; une PR laissée en brouillon n'est pas relue et son ticket est prévenu une fois.
+# PLT-603 : budget par tâche. Une tâche arrêtée par error_max_turns est relancée une fois
+# à neuf, jamais deux ; elle ne compte pas dans le breaker Pi (sorte neutre « budget ») ; une PR laissée en brouillon n'est pas relue et son ticket est prévenu une fois.
 #
 # PLT-580 : une PR de kube-ops refusée par le seul check « pr-scope-check » (plafond de taille,
 # ligne « Taille justifiée : » absente (un gh pr edit de la description suffit), chemin réservé, ligne « Reste : ») ne reçoit ni correction, ni revue, ni reprise : aucun
@@ -87,7 +87,7 @@ readonly WEEKLY_LIMIT_UNKNOWN_DELAY=604800
 # PLT-603 : le budget de requêtes de la tâche est épuisé. Une reprise repartirait à
 # neuf et dépenserait le même budget : aucune reprise, un humain découpe le ticket.
 readonly TURNS_ERROR_PATTERN='error_max_turns'
-readonly TURNS_REASON='budget de requêtes épuisé (error_max_turns) : pas de relance à neuf, ticket à découper'
+readonly TURNS_REASON='budget de requêtes épuisé deux fois (error_max_turns) : ticket à découper'
 # Une panne de pod (CPU saturé) ne se répare pas en quelques secondes : reprise
 # différée, avec un plafond.
 readonly MAX_INFRA_RETRIES=6
@@ -154,7 +154,7 @@ readonly NO_MERGE_REPOS=(website atlas)
 # Coupe-circuit sans merge : OPTIO_NATIVE_RESUME_REPOS="" dans le job dispatch empêche les nouvelles
 # tâches natives. Les tâches existantes continuent côté Optio ; le dispatch ne les reprend pas.
 # OPTIO_MAX_AUTO_RESUMES (déploiement Optio) n'est qu'un plafond par défaut, surchargé par dépôt.
-native_resume_repos="${OPTIO_NATIVE_RESUME_REPOS-agent-harness}"
+native_resume_repos="${OPTIO_NATIVE_RESUME_REPOS-kube-ops homelab-infra agent-harness website ha-config terraform-provider-polyfin terraform-provider-aiostreams Atlas}"
 readonly NATIVE_RESUME_REASON='reprise native Optio (autoResume, PLT-773)'
 # PLT-639 (D-2026-12-01-01) : classe « faible risque » d'un dépôt sans merge LLM, par liste
 # d'autorisation de chemins, en échec fermé (tout autre fichier est sensible). Seule une PR verte
@@ -1335,7 +1335,7 @@ build_resume_candidates() {
    | $c + {name: ($prefix + $c.sha8 + " " + (($done | length) + 1 | tostring) + "]"),
            key: ($c.repo + "#" + ($c.prNumber | tostring) + " " + $c.sha8)}
    | . + (if any($done[]; idle | not) then {skip: "reprise de PR en cours"}
-          elif any($same[]; (.errorMessage // "") | test($turns)) then
+          elif ([$same[] | select((.errorMessage // "") | test($turns))] | length) >= 2 then
             {skip: $turns_reason, blocked: true}
           elif any($same[]; st != "failed") then
             {skip: "PR laissée ouverte après une reprise sur cette tête", blocked: true,
@@ -1781,7 +1781,7 @@ plan_retries() {
         | . + {skip:
             (if .ticket != null then .ticket + " : pas de reprise"
              elif .noretry then $noretry_reason
-             elif .turns then $turns_reason
+             elif .turns and .count >= 1 then $turns_reason
              elif .events < 0 then "historique des reprises illisible"
              elif .count >= .ceiling then
                "reprise au plafond : " + (.count | tostring) + " reprises déjà faites"
@@ -1796,12 +1796,12 @@ plan_retries() {
              else null end)})
     | {eligible: map(select(.skip == null)),
        skipped: map(select(.skip != null) | {id: .name, reason: .skip}),
-       pending: map(select(.ticket == null and (.turns | not) and (.noretry | not) and (.events < 0 or .count < .ceiling))
+       pending: map(select(.ticket == null and ((.turns and .count >= 1) | not) and (.noretry | not) and (.events < 0 or .count < .ceiling))
                     | .name),
-       blocked: map(select(.kind == "ticket" and .ticket == null and (.noretry or .turns or (.events >= 0 and .count >= .ceiling)))
+       blocked: map(select(.kind == "ticket" and .ticket == null and (.noretry or (.turns and .count >= 1) or (.events >= 0 and .count >= .ceiling)))
                     | ([.name | match("^\\[([A-Za-z][A-Za-z0-9]*-[0-9]+)\\]")] | .[0].captures[0].string) as $i
                     | {identifier: $i, key: ($i + " " + .id), prUrl: "",
-                       reason: (if .noretry then $noretry_reason elif .turns then $turns_reason
+                       reason: (if .noretry then $noretry_reason elif .turns and .count >= 1 then $turns_reason
                                 else "tâche Optio en échec, " + (.count | tostring) + " reprises déjà faites"
                                 end)})}
   ' "$work_dir/retries.ndjson" >"$work_dir/retries.json"
@@ -3660,6 +3660,7 @@ pi_breaker_events() {
           (if ($m | quota_pi_anchored) then "quota"
            elif ($head | test("\\b429\\b")) then "quota_unrecognized"
            elif ($head | test("Timed out waiting for pod|Pod needs recovery|Pod is recovering")) then "infra"
+           elif ($m | test("error_max_turns")) then "budget"
            elif ($head | test($nopr)) then "no_pr"
            elif $st == "failed" and adjudicated_rejection($repo; $m) then "admission_rejected"
            else "functional_failure" end)
