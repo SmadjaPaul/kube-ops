@@ -1,6 +1,6 @@
 # Mergeur déterministe des PR factory (PLT-694)
 
-État : **`enabled`, tout chemin non réservé** (17/12/2026, mode autonome décidé par Paul ; avant : `docs/architecture/` seul) (décision de Paul, homelab-infra D-2026-12-08-05), code épinglé sur `7b2ecfb7` (#2556).
+État : **`enabled`, tout chemin non réservé** (17/12/2026, mode autonome décidé par Paul ; avant : `docs/architecture/` seul) (décision de Paul, homelab-infra D-2026-12-08-05), code épinglé sur `297526c8` (#2765).
 Preuves 1 à 4 et 6 (kube-ops#2546) : PASS ; preuve 5 (revert) : NOT_PROVEN ; revert manuel d'un document et script de revert répétés en simulation, STATIC (PLT-694).
 
 `scripts/optio/factory-merge.mjs` et `factory-merge-decide.mjs`, `factory-merge-git.mjs`, CronJob `factory-merge` (`factory-review-control`), App `smadja-factory-merger`
