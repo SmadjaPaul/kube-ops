@@ -651,3 +651,10 @@ vert. Aucun appel réseau, aucun accès cluster, aucun travail Optio créé par 
   dans ce dépôt, `role: post-merge-verifier`, première ligne du prompt `Rôle Pi : post-merge-verifier (lecture
   seule)`. Seulement si `pi.roles` de la release contient `post-merge-verifier` (absent aujourd'hui : la vérification
   reste sur Claude Code) et si la PR est du même propriétaire que le dépôt principal. RUNTIME non prouvé.
+
+## Natif d'abord (17/12/2026)
+
+- Un `error_max_turns` repart une fois à neuf ; au second, le ticket est à découper. Il ne compte plus dans le
+  breaker Pi : sorte neutre `budget`.
+- La reprise native d'Optio (`autoResume`) couvre tous les dépôts de `pi-release.json` par défaut
+  (`OPTIO_NATIVE_RESUME_REPOS`). Le plafond de tours se règle dans Optio (`maxTurnsCoding`, réglage du dépôt).

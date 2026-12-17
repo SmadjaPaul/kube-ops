@@ -23,7 +23,7 @@ fi
 # Politique livrée figée en entier : un changement de seuil ou de sorte doit modifier ce test aussi.
 jq -e '. == {schema: 1,
   immediate: ["security_violation", "quota_unrecognized", "quality_regression"],
-  functional: ["no_pr", "functional_failure"], neutral: ["quota", "infra", "cancelled", "admission_rejected"],
+  functional: ["no_pr", "functional_failure"], neutral: ["quota", "infra", "cancelled", "admission_rejected", "budget"],
   success: ["success"], success_sources: ["pi-merge", "owner-merge", "optio-merged"],
   consecutive_failures: 2, window: {size: 10, max_failures: 5}, lift_by: ["SmadjaPaul"],
   admission_rejections: [

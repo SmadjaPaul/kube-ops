@@ -2426,10 +2426,21 @@ cases=$((cases + 1))
 gate_case_begin "22. PLT-603 : budget par tâche"
 
 MAX_TURNS='Agent reported an error result (error_max_turns)'
-turns_task='[task("m1"; "[PLT-552] travail"; "failed") + {errorMessage: "'"$MAX_TURNS"'",
+turns_first='[task("m1"; "[PLT-552] travail"; "failed") + {errorMessage: "'"$MAX_TURNS"'",
   completedAt: "2026-01-01T01:30:00.000Z"}]'
+turns_task='[task("m1"; "[PLT-552] travail"; "failed") + {errorMessage: "'"$MAX_TURNS"'",
+  completedAt: "2026-01-01T01:30:00.000Z", retryCount: 1}]'
 
-# Tâche arrêtée par le budget : jamais relancée à neuf, un seul commentaire.
+# Natif d'abord (D-2026-12-17-01) : le premier budget épuisé est relancé une fois.
+dir="$(new_case turns-first)"
+write_tasks "$dir" "$turns_first"
+followup "$dir" started none
+run_dispatch "$dir" --apply
+expect_rc "$dir" 0 turns-first
+expect_counter "$dir" retried 1 turns-first
+cases=$((cases + 1))
+
+# Tâche déjà relancée une fois et arrêtée par le budget : plus de relance, un seul commentaire.
 dir="$(new_case turns-ticket)"
 write_tasks "$dir" "$turns_task"
 followup "$dir" started none
@@ -2438,7 +2449,7 @@ expect_rc "$dir" 0 turns-ticket
 expect_counter "$dir" retried 0 turns-ticket
 expect_posts "$dir" "/retry" 0 turns-ticket
 expect_counter "$dir" notices 1 turns-ticket
-grep -Fq "pas de relance à neuf" <<<"$(note_of "$dir")" || fail "reason=missing_turns_note"
+grep -Fq "épuisé deux fois" <<<"$(note_of "$dir")" || fail "reason=missing_turns_note"
 jq -e 'any(.skipped[]; .reason | test("error_max_turns"))' <<<"$(actions_of "$dir")" >/dev/null ||
   fail "reason=missing_turns_skip actions=$(actions_of "$dir")"
 dir="$(new_case turns-noticed)"
@@ -4109,7 +4120,7 @@ breaker_case() {
   printf '%s' "$d"
 }
 
-pif='agentType: "pi", errorMessage: "error_max_turns"'
+pif='agentType: "pi", errorMessage: "error: test failed"'
 f1='h("f1"; "[PLT-777] a"; "failed") + {'"$pif"', completedAt: "2026-01-01T02:00:00.000Z"}'
 f2='h("f2"; "[PLT-778] b"; "failed") + {'"$pif"', completedAt: "2026-01-01T04:00:00.000Z"}'
 s1='(h("s1"; "[PLT-779] c"; "completed") | own(5)) + {agentType: "pi", completedAt: "2026-01-01T03:00:00.000Z"}'
@@ -4151,7 +4162,7 @@ cases=$((cases + 1))
 for mismatch in \
   'map(.id += "-other")' \
   'map(.createdAt = "2026-12-01T23:00:00Z")' \
-  'map(.errorMessage = "error_max_turns")' \
+  'map(.errorMessage = "error: test failed")' \
   'map(.errorMessage |= sub("Exit code: 78"; "Exit code: 1"))' \
   'map(.createdAt = (.createdAt | sub(":04\\."; ":05.")))' \
   'map(.errorMessage |= sub("invalid_gateway_binding"; "other_reason"))' \
