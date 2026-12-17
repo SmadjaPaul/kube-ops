@@ -12,9 +12,10 @@
 # Seules les tâches qui consomment un agent prennent une place.
 #
 # PLT-560 : l'état des PR est lu par l'API Optio (GitHub anonyme en repli) ;
-# une PR d'un autre dépôt restée ouverte après la tâche reçoit une tâche de
-# REPRISE bornée ; une tâche sans PR détectée dont la PR est mergée est annulée
-# et son ticket reçoit la preuve ; une panne de pod est reprise plus tard.
+# une tâche sans PR détectée dont la PR est mergée est annulée et son ticket
+# reçoit la preuve ; une panne de pod est reprise plus tard.
+# PLT-915 : la reprise d'une PR d'un autre dépôt est celle d'Optio (autoResume) ;
+# le dispatch n'en crée aucune.
 #
 # PLT-580 : un ticket dont la PR est mergée et qui porte le commentaire « Reste : preuve
 # RUNTIME » reçoit UNE tâche « [PLT-n] vérification RUNTIME » (lecture seule, sans PR) ;
@@ -30,9 +31,7 @@
 # le merge est réservé à Paul (D-2026-11-30-05).
 #
 # PLT-603 : aucune tâche sans issue. Une PR de kube-ops que l'API Optio dit verte, sans
-# conflit ni demande de changement, n'est pas corrigée sur un « failing » ancien. Une PR d'un
-# autre dépôt, verte, dont la description porte « Merge réservé à Paul » n'est pas reprise.
-# Exception PLT-639 : un dépôt de LOW_RISK_JSON reprend sa PR verte, une fois par tête.
+# conflit ni demande de changement, n'est pas corrigée sur un « failing » ancien.
 # Une revue finie sans merge sur la tête actuelle donne un avis, une fois.
 # Une revue bloquante (brouillon refusé, demande de changement, verdict de la factory ou de
 # Paul) est corrigée, 3 fois au plus ; sinon le ticket est prévenu.
@@ -61,7 +60,7 @@
 # Sortie : deux lignes JSON. La première décrit les actions (prévues en mode
 # essai, effectuées en mode --apply), la dernière est le compte rendu :
 # {"tickets_read":n,"created":n,"reviews":n,"fixes":n,"retried":n,"cancelled":n,
-#  "skipped":n,"errors":n,"resumed":n,"closed":n,"notices":n,"verified":n}.
+#  "skipped":n,"errors":n,"closed":n,"notices":n,"verified":n}.
 #
 # Codes de retour : 0 succès, 1 erreur d'API, 2 usage ou configuration,
 # 3 un passage est déjà en cours.
@@ -93,8 +92,6 @@ readonly TURNS_REASON='budget de requêtes épuisé deux fois (error_max_turns) 
 readonly MAX_INFRA_RETRIES=6
 readonly INFRA_RETRY_DELAY=1800
 readonly INFRA_ERROR_PATTERN='Timed out waiting for pod|Pod needs recovery|Pod is recovering'
-# Tâches de REPRISE d'une PR d'un autre dépôt : 3 au plus par PR, une par tête.
-readonly MAX_RESUMES=3
 # PLT-603 : garde quota. L'état est déduit des seules tâches Optio, sans appel au modèle.
 # Après un échec de quota : aucun lancement pendant QUOTA_COOLDOWN ; ensuite un essai à la
 # fois, jusqu'à ce qu'un agent lancé après l'échec aboutisse ou tourne QUOTA_PROBE_PROOF
@@ -148,17 +145,15 @@ readonly QUOTA_MEMORY=21600
 readonly NO_MERGE_REPOS=(website atlas)
 # PLT-773 : périmètre borné de la reprise native d'Optio. Les tâches Pi de code de ces dépôts sont
 # créées avec autoResume : Optio les reprend seul sur conflit, CI rouge ou demande de changement,
-# 3 fois au plus (OPTIO_MAX_AUTO_RESUMES). Le dispatch ne crée aucune REPRISE sur une tâche qui porte
-# déjà autoResume, même quand le coupe-circuit est actif : Optio reste son seul propriétaire jusqu'à
-# ce que la tâche soit explicitement remise à autoResume=false.
+# 3 fois au plus (OPTIO_MAX_AUTO_RESUMES). PLT-915 : le dispatch ne reprend plus de PR ; la reprise
+# native d'Optio est la seule, même quand le coupe-circuit est actif.
 # Coupe-circuit sans merge : OPTIO_NATIVE_RESUME_REPOS="" dans le job dispatch empêche les nouvelles
-# tâches natives. Les tâches existantes continuent côté Optio ; le dispatch ne les reprend pas.
+# tâches natives. Les tâches existantes continuent côté Optio.
 # OPTIO_MAX_AUTO_RESUMES (déploiement Optio) n'est qu'un plafond par défaut, surchargé par dépôt.
 native_resume_repos="${OPTIO_NATIVE_RESUME_REPOS-kube-ops homelab-infra agent-harness website ha-config terraform-provider-polyfin terraform-provider-aiostreams Atlas}"
-readonly NATIVE_RESUME_REASON='reprise native Optio (autoResume, PLT-773)'
 # PLT-639 (D-2026-12-01-01) : classe « faible risque » d'un dépôt sans merge LLM, par liste
 # d'autorisation de chemins, en échec fermé (tout autre fichier est sensible). Seule une PR verte
-# entièrement faible risque est mergée sans revue, par la tâche ou sa reprise, avec une trace.
+# entièrement faible risque est mergée sans revue, par la tâche, avec une trace.
 # RISQUE TEMPORAIREMENT ACCEPTÉ (PLT-694) : le jeton de la tâche peut merger toute PR du dépôt ;
 # la classe n'est appliquée que par la consigne, côté client. Ce n'est pas une sécurité validée.
 # Atlas n'y figure pas : sans CI hébergée, aucune PR n'y est « verte ».
@@ -169,7 +164,6 @@ readonly LOW_RISK_JSON='{"agent-harness": {"allow": [
   "docs/factory-usage-report.md", "docs/proof-parallel-2026-11-22.md",
   "docs/replay-candidates.md", "docs/replay-scope.md"]}}'
 readonly NO_RETRY_REASON='relance refusée : la consigne enregistrée d une tâche Claude Code d un dépôt admis sur Pi peut ordonner un merge (PLT-639) ; reprendre le ticket par une tâche neuve'
-readonly NO_CHECKS_DELAY=900
 readonly NO_PR_PATTERN='did not open a pull request'
 # Trois places : les fenêtres de quota du 29/11 se sont épuisées vers 1500 requêtes, et
 # une tâche en vol à la coupure est perdue (budget de 150 requêtes par tâche).
@@ -186,14 +180,10 @@ readonly FACTORY_LOGIN='homelab-optio-factory[bot]'
 # Dépôts dont les commentaires d'une PR sont lisibles sans jeton, en plus du dépôt principal.
 readonly PUBLIC_REPOS=(terraform-provider-polyfin terraform-provider-aiostreams)
 # Lectures anonymes de commentaires par passage (60 appels GitHub par heure, 6 passages) :
-# une part réservée à chacun, pour que les autres dépôts n'affament pas le dépôt principal.
+# elles portent sur le dépôt principal.
 readonly MAX_MAIN_READS=2
-readonly MAX_OTHER_READS=1
 # D5 : checks indicatifs, jamais corrigés seuls (stateful-plan : continue-on-error, non requis).
 readonly ADVISORY_CHECKS='["stateful-plan"]'
-# PLT-659 : checks qui restent rouges tant que Paul n'a pas approuvé (approbation exigée par
-# policy-check, chemin réservé de pr-scope-check). Seuls, ils ne justifient aucune reprise.
-readonly OWNER_GATE_CHECKS='["policy-check", "pr-scope-check"]'
 readonly VERIFY_REMAINDER='Reste : preuve RUNTIME'
 readonly VERIFY_RECENT=86400
 readonly MAX_VERIFY_TASKS=3
@@ -233,9 +223,7 @@ pi_merge_registry=""
 pi_merge_decisions='[]'
 retries_unreadable=false
 main_reads=0
-other_reads=0
 verdict_result=""
-gate_result=""
 
 linear_key=""
 optio_token=""
@@ -251,11 +239,9 @@ retried=0
 cancelled=0
 skipped=0
 errors=0
-resumed=0
 closed=0
 notices=0
 verified=0
-resume_places=0
 
 HTTP_CODE=""
 HTTP_BODY=""
@@ -276,9 +262,7 @@ review_consigne=""
 correction_consigne=""
 consigne_suffix=""
 other_consigne=""
-resume_consigne=""
 nomerge_consigne=""
-resume_nomerge_consigne=""
 verify_consigne=""
 # PLT-639 : clause faible risque, ajoutée à la consigne sans merge d un dépôt de LOW_RISK_JSON.
 # Absente : aucune clause, donc aucun merge LLM dans ces dépôts.
@@ -307,12 +291,6 @@ die_usage() {
 # PR et la rend verte, le merge reste humain.
 is_no_merge_repo() {
   jq -e --arg repo "${1:-}" 'index($repo | ascii_downcase) != null' <<<"$no_merge_json" >/dev/null
-}
-
-# Dépôt sans merge LLM dont la classe faible risque permet le merge (PLT-639).
-is_low_risk_repo() {
-  is_no_merge_repo "${1:-}" &&
-    jq -e --arg repo "${1:-}" 'has($repo | ascii_downcase)' <<<"$LOW_RISK_JSON" >/dev/null
 }
 
 # PLT-773 : la tâche de ce dépôt (URL ou nom) est-elle créée avec la reprise native d'Optio ?
@@ -978,13 +956,10 @@ comment_verdict() {
   since="$(jq -r --arg url "$url" --arg owner "$OWNER_LOGIN" --arg bot "$FACTORY_LOGIN" \
     "$JQ_INBOX"'facts($url).lastPushAt // ""' "$work_dir/inbox.json")"
   verdict_result=unreadable
-  if [ "$repo" = "${repo_url##*/}" ]; then
-    [ "$main_reads" -lt "$MAX_MAIN_READS" ] || return 0
-    main_reads=$((main_reads + 1))
-  else
-    [ "$other_reads" -lt "$MAX_OTHER_READS" ] || return 0
-    other_reads=$((other_reads + 1))
-  fi
+  # PLT-915 : seule la PR du dépôt principal est lue ; les PR d'un autre dépôt ne le sont
+  # plus (la reprise custom qu'elles servaient est retirée).
+  [ "$main_reads" -lt "$MAX_MAIN_READS" ] || return 0
+  main_reads=$((main_reads + 1))
   write_github_headers
   http_request GET "https://api.github.com/repos/smadjapaul/$repo/issues/$number/comments?per_page=$PER_PAGE" \
     "$work_dir/github-headers" || return 0
@@ -1294,258 +1269,37 @@ def issue_filter: map(split("-")) | group_by(.[0])
   | {"or": map({"and": [{team: {key: {eq: .[0][0]}}}, {number: {in: map(.[1] | tonumber)}}]})};
 '
 
-# Une PR ouverte appartient à une tâche de ticket quand c'est sa PR, ou quand une
-# tâche qui n'a rien enregistré a un titre de PR portant son ticket et une PR
-# créée pendant son exécution. Rien d'autre n'est repris.
-build_resume_candidates() {
+# PLT-915 : une PR ouverte appartient à sa tâche. La liste des tâches dont la PR est ouverte
+# sert à ne pas relancer une tâche déjà travaillée et à ne pas annuler une tâche qui a sa PR.
+# La reprise de cette PR est celle d'Optio (autoResume) : le dispatch n'en crée aucune.
+build_open_pr_tasks() {
   local jq_program
   IFS= read -r -d '' jq_program <<'JQ' || true
 ($tasks[0]) as $T
 | ($prs[0] | map(. + {repoKey: (.repoUrl | norm)})) as $P
-| ([$T[]
-    | select((is_main | not) and idle and st != "cancelled" and st != "canceled")
-    | . as $t
-    | (ident) as $id
-    | select($id != null)
-    | select(any($T[]; ident == $id and (idle | not)) | not)
-    | $P[]
-    | . as $p
-    | select($p.repoKey == (($t.repoUrl // "") | norm))
-    | select((($t.prUrl // "") | norm) == ($p.url | norm)
-             or ((($t.prUrl // "") == "") and ($t | st == "needs_attention" or st == "failed")
-                 and ($p.title | tagged($id))
-                 and (($p.createdAt | epoch) as $c
-                      | ($t.createdAt // "" | epoch) as $from
-                      | (($t.completedAt // $t.updatedAt // "") | epoch) as $to
-                      | $c != null and $from != null and $c >= $from - 120
-                        and ($to == null or $c <= $to + 600))))
-    | {task: ($t.title // ""), identifier: $id, repoUrl: $t.repoUrl,
-       repo: ($p.repoKey | split("/") | last), prNumber: $p.number, prUrl: $p.url,
-       draft: $p.draft, sha8: ($p.sha | .[0:8]), createdAt: $p.createdAt,
-       native: (($t.autoResume // false) == true),
-       reserved: $p.reserved}]
-   ) as $matched
-| ($matched | group_by(.prUrl) | map(.[0])) as $unique
-| [$unique[]
-   | . as $c
-   | ("[REPRISE " + $c.repo + "#" + ($c.prNumber | tostring) + " ") as $prefix
-   | ([$T[] | select(((.title // "") | startswith($prefix))
-                     and ((.repoUrl // "") | norm) == ($c.repoUrl | norm))]) as $done
-   | ([$done[] | select((.title // "") | startswith($prefix + $c.sha8 + " "))]) as $same
-   | $c + {name: ($prefix + $c.sha8 + " " + (($done | length) + 1 | tostring) + "]"),
-           key: ($c.repo + "#" + ($c.prNumber | tostring) + " " + $c.sha8)}
-   | . + (if any($done[]; idle | not) then {skip: "reprise de PR en cours"}
-          elif any($same[]; (.errorMessage // "") | test($turns)) then
-            {skip: $turns_reason, blocked: true}
-          elif any($same[]; st != "failed") then
-            {skip: "PR laissée ouverte après une reprise sur cette tête", blocked: true,
-             # D4 : la base peut avancer après la reprise ; un conflit est alors repris.
-             # Jamais un brouillon : il peut être au propriétaire (D-2026-11-30-05).
-             conflictRetry: (($c.draft != true) and ($done | length) < $max and all($same[];
-               ((.completedAt // .updatedAt // "") | epoch) as $f | $f != null and (now - $f) >= $delay))}
-          elif ($done | length) >= $max then
-            {skip: ("reprises de PR au plafond : " + ($max | tostring)), blocked: true}
-          elif any($same[]; ((.completedAt // .updatedAt // "") | epoch) as $f
-                            | $f != null and (now - $f) < $delay) then
-            {skip: "reprise de PR en attente : échec récent"}
-          else {skip: null} end)
-   # Un brouillon n est repris que sur une demande de changement (plan_resumes).
-   | . + (if .draft and .skip == null then {skip: "PR en brouillon", blocked: true} else {} end)] as $all
-| {matched: ($matched | map(.task) | unique), candidates: $all}
+| [$T[]
+   | select((is_main | not) and idle and st != "cancelled" and st != "canceled")
+   | . as $t
+   | (ident) as $id
+   | select($id != null)
+   | select(any($T[]; ident == $id and (idle | not)) | not)
+   | $P[]
+   | . as $p
+   | select($p.repoKey == (($t.repoUrl // "") | norm))
+   | select((($t.prUrl // "") | norm) == ($p.url | norm)
+            or ((($t.prUrl // "") == "") and ($t | st == "needs_attention" or st == "failed")
+                and ($p.title | tagged($id))
+                and (($p.createdAt | epoch) as $c
+                     | ($t.createdAt // "" | epoch) as $from
+                     | (($t.completedAt // $t.updatedAt // "") | epoch) as $to
+                     | $c != null and $from != null and $c >= $from - 120
+                       and ($to == null or $c <= $to + 600))))]
+| map(.title // "") | unique
 JQ
   jq -n --slurpfile tasks "$work_dir/tasks.json" \
     --slurpfile prs "$work_dir/open-prs.json" \
-    --arg repo "$repo_url" --argjson max "$MAX_RESUMES" --argjson delay "$LIMIT_RETRY_DELAY" \
-    --arg turns "$TURNS_ERROR_PATTERN" --arg turns_reason "$TURNS_REASON" \
-    "$JQ_COMMON$jq_program" >"$work_dir/resume-candidates.json"
-}
-
-# La CI est relue pour chaque PR candidate : des checks en attente interdisent
-# la reprise (le passage suivant reviendra). Une PR d'un dépôt sans merge, ou dont
-# la description réserve le merge à Paul, n'est reprise que pour corriger la CI ou
-# un conflit ou une demande de changement ; sinon, verte, elle attend le merge d'un
-# humain et son ticket est prévenu une seule fois.
-# Brouillon d'un autre dépôt : repris si un relecteur autre que Paul demande un changement
-# (D-2026-11-30-05 : un brouillon que Paul a revu est à lui). Sur un dépôt public, seule la
-# factory le peut. Auteurs illisibles : rien.
-draft_changes_requested() {
-  local url=$1 repo=$2 public=false
-  live_changes_requested "$url" || return 1
-  load_inbox
-  ! is_public_repo "$repo" || public=true
-  jq -e --arg url "$url" --arg public "$public" --arg owner "$OWNER_LOGIN" --arg bot "$FACTORY_LOGIN" \
-    "$JQ_INBOX"'[facts($url).reviews[]?]
-      | any(.[]; .state == "changes_requested" and ($public != "true" or trusted))
-        and all(.[]; (.author // "" | lc) != ($owner | lc) or .state == "commented")' \
-    "$work_dir/inbox.json" >/dev/null || return 1
-  [ "$(change_request "$url" "$repo" "$3")" = trusted ]
-}
-
-# PLT-659 : verdict des checks rouges d'une tête de PR d'un autre dépôt, dans gate_result :
-#   real        un check rouge n'est pas une porte d'approbation de Paul, ou aucun check-run rouge
-#               (statut de commit) : échec imputable à la PR ;
-#   owner-gate  seuls des checks de OWNER_GATE_CHECKS sont rouges (approbation de Paul absente,
-#               chemin réservé) : la PR attend Paul ;
-#   unread      lecture impossible (dépôt privé sans jeton de lecture, réponse partielle).
-# Lu sur GitHub : avec TRIAGE_GITHUB_READ_TOKEN s'il est valide, sinon sans jeton pour un dépôt public.
-owner_gate_verdict() {
-  local repo=$1 sha=$2 headers
-  gate_result=unread
-  [[ "$sha" =~ ^[0-9a-f]{7,40}$ ]] || return 0
-  if read_github_token; then
-    headers="$work_dir/github-read-headers"
-  elif is_public_repo "$repo"; then
-    write_github_headers
-    headers="$work_dir/github-headers"
-  else
-    return 0
-  fi
-  http_request GET "https://api.github.com/repos/smadjapaul/$repo/commits/$sha/check-runs?per_page=$PER_PAGE" \
-    "$headers" || return 0
-  gate_result="$(jq -r --argjson gates "$OWNER_GATE_CHECKS" --argjson advisory "$ADVISORY_CHECKS" '
-    def red: .conclusion as $c
-      | ["failure", "timed_out", "cancelled", "action_required", "startup_failure", "stale"] | index($c) != null;
-    if (.check_runs | type) != "array" or .total_count > (.check_runs | length) then "unread"
-    else .check_runs as $all
-      | [$all[] | . as $r | select(red)
-         # Un passage annulé puis rejoué sous le même nom ne compte pas.
-         | select((.conclusion == "cancelled" and any($all[]; .name == $r.name and .id > $r.id)) | not)
-         | select(($advisory | index($r.name)) == null)
-         | .name] as $red
-      # Optio dit « failing » sans check-run rouge (statut de commit) : échec non attribué à Paul.
-      | if ($red | length) == 0 then "real"
-        elif all($red[]; . as $n | $gates | index($n) != null) then "owner-gate"
-        else "real" end
-    end' "$HTTP_BODY" 2>/dev/null)" || gate_result=unread
-  [ -n "$gate_result" ] || gate_result=unread
-}
-
-plan_resumes() {
-  if ! build_resume_candidates; then
-    warn "the pull requests to resume could not be listed"
-    errors=$((errors + 1))
-    return 1
-  fi
-  : >"$work_dir/resumes.ndjson"
-  : >"$work_dir/resume-skips.ndjson"
-  : >"$work_dir/resume-ready.ndjson"
-  local entry reason state repo changes verdict url number prefix
-  while IFS= read -r entry; do
-    [ -n "$entry" ] || continue
-    repo="$(jq -r '.repo // ""' <<<"$entry")"
-    reason="$(jq -r '.skip // ""' <<<"$entry")"
-    url="$(jq -r '.prUrl' <<<"$entry")"
-    number="$(jq -r '.prNumber' <<<"$entry")"
-    prefix="[REPRISE $repo#$number "
-    if [ "$(jq -r '.conflictRetry // false' <<<"$entry")" = true ] && live_status "$url" &&
-      jq -es 'length == 1 and (.[0] | .prState == "open" and .mergeable == false)' \
-        "$HTTP_BODY" >/dev/null 2>&1; then
-      reason=""
-      entry="$(jq -c 'del(.skip, .blocked)' <<<"$entry")"
-    fi
-    if [ "$reason" = "PR en brouillon" ] && draft_changes_requested "$url" "$repo" "$prefix"; then
-      reason=""
-    fi
-    if [ -z "$reason" ]; then
-      if ! pr_status "$(jq -r '.prUrl' <<<"$entry")"; then
-        reason="état de la PR illisible"
-      else
-        state="$(jq -r --argjson entry "$entry" --argjson wait "$NO_CHECKS_DELAY" '
-          (try ($entry.createdAt | sub("\\.[0-9]+"; "") | fromdateiso8601) catch null) as $c
-          | if .prState != "open" then "closed"
-            elif .mergeable == false then "conflict"
-            elif .checksStatus == "pending" then "pending"
-            elif .checksStatus == "failing" then "failing"
-            elif .checksStatus == "none" and $c != null and (now - $c) < $wait then
-              "waiting"
-            elif .checksStatus == "passing" then "green"
-            else "no-ci" end' "$work_dir/pr-status.json")"
-        # PLT-659 : une PR réservée à Paul dont un check est rouge n'est reprise que si un check
-        # autre qu'une porte d'approbation de Paul échoue. Checks illisibles : aucune reprise.
-        if [ "$state" = failing ] && [ "$(jq -r '.reserved' <<<"$entry")" = true ]; then
-          owner_gate_verdict "$repo" "$(jq -r '.headSha // ""' "$work_dir/pr-status.json")"
-          case "$gate_result" in
-            real) ;;
-            *)
-              jq -c --arg ci "$gate_result" '. + {ci: $ci, comments: ""}' <<<"$entry" \
-                >>"$work_dir/resume-ready.ndjson"
-              continue
-              ;;
-          esac
-        fi
-        # PLT-773 : autoResume est une réservation de reprise détenue par Optio. Ne jamais
-        # reprendre ici une tâche déjà marquée native, y compris après activation du coupe-circuit.
-        # Le coupe-circuit interdit les nouvelles réservations ; il ne transfère pas les anciennes.
-        # Une PR verte garde son flux de dispatch (PLT-639).
-        if [ "$(jq -r '.native // false' <<<"$entry")" = true ] &&
-          { [ "$state" = conflict ] || [ "$state" = failing ] ||
-            [ "$(jq -r '.reviewStatus // empty' "$work_dir/pr-status.json")" = changes_requested ]; }; then
-          jq -c --arg reason "$NATIVE_RESUME_REASON" '. + {skip: $reason}' <<<"$entry" \
-            >>"$work_dir/resume-skips.ndjson"
-          continue
-        fi
-        case "$state" in
-          closed) reason="PR fermée ou mergée";;
-          conflict | failing) reason="";;
-          pending) reason="CI en cours";;
-          waiting) reason="aucun check encore publié";;
-          green | no-ci)
-            # Dépôt sans merge ou merge réservé : la PR n'est jamais reprise pour être mergée.
-            # Elle attend le merge d'un humain, prévenu sur le ticket. Une demande de
-            # changement est un défaut à corriger : la reprise reste, checks verts compris.
-            changes="$(jq -r '.reviewStatus // ""' "$work_dir/pr-status.json")"
-            verdict=""
-            if [ "$changes" = changes_requested ]; then
-              case "$(change_request "$url" "$repo" "$prefix")" in
-                foreign) verdict=foreign ;;
-                stale) verdict=stale-request ;;
-                unknown) reason="auteurs de la demande de changement illisibles" ;;
-              esac
-            # PLT-639 : une PR verte d'un dépôt à classe faible risque est reprise une fois par
-            # tête ; la reprise merge seulement si toute la PR est faible risque, sinon elle
-            # écrit « Merge réservé à Paul » et la PR n'est plus reprise.
-            elif [ "$(jq -r '.reserved' <<<"$entry")" = true ] ||
-              { is_no_merge_repo "$repo" && ! is_low_risk_repo "$repo"; }; then
-              verdict=unreadable
-              if is_public_repo "$repo"; then
-                comment_verdict "$repo" "$number" "$url"
-                verdict=$verdict_result
-                # Lisible mais pas lu : ni reprise, ni avis avant de savoir.
-                if [ "$verdict" = unreadable ]; then
-                  reason="commentaires de la PR pas lus à ce passage"
-                  verdict=""
-                fi
-              fi
-              [ "$verdict" != blocked ] || verdict=""
-            fi
-            if [ -n "$verdict" ]; then
-              jq -c --arg state "$state" --arg verdict "$verdict" \
-                '. + {ci: $state, comments: $verdict}' <<<"$entry" >>"$work_dir/resume-ready.ndjson"
-              continue
-            fi
-            ;;
-        esac
-      fi
-    fi
-    if [ -z "$reason" ]; then
-      printf '%s\n' "$entry" >>"$work_dir/resumes.ndjson"
-    else
-      jq -c --arg reason "$reason" '. + {skip: $reason}' <<<"$entry" >>"$work_dir/resume-skips.ndjson"
-    fi
-  # Chaque candidat passe premier à son tour : la lecture réservée ne s'arrête pas aux mêmes.
-  done < <(jq -c '.candidates | (length) as $len
-    | if $len == 0 then empty else ((now / 600 | floor) % $len) as $at | (.[$at:] + .[:$at])[] end' \
-    "$work_dir/resume-candidates.json")
-  jq -n --slurpfile eligible "$work_dir/resumes.ndjson" \
-    --slurpfile skips "$work_dir/resume-skips.ndjson" \
-    --slurpfile ready "$work_dir/resume-ready.ndjson" \
-    --slurpfile found "$work_dir/resume-candidates.json" '
-    {matched: $found[0].matched,
-     eligible: ($eligible | sort_by(.prUrl)),
-     skipped: ($skips | map({id: .key, reason: .skip})),
-     ready: ($ready | sort_by(.prUrl)),
-     blocked: ($skips | map(select(.blocked == true)
-               | {identifier, key, prUrl, reason: .skip}))}' >"$work_dir/resumes.json"
+    --arg repo "$repo_url" \
+    "$JQ_COMMON$jq_program" >"$work_dir/open-pr-tasks.json"
 }
 
 # --- reprises -----------------------------------------------------------------
@@ -1628,14 +1382,14 @@ def candidate($kind; $pr; $sha):
     | select((.title // "") | test("^\\[[A-Za-z][A-Za-z0-9]*-[0-9]+\\]"))
     | select(st == "failed")
     | select(has_pr | not)
-    # Une PR ouverte trouvée pour la tâche : c'est la PR qui est reprise.
-    | select((.title // "") as $n | ($resumes[0].matched | index($n)) == null)
+    # Une PR ouverte trouvée pour la tâche : la reprise est celle d'Optio (autoResume).
+    | select((.title // "") as $n | ($open_tasks[0] | index($n)) == null)
     | candidate("ticket"; null; "")]) as $tickets
 | $reviews + $fixes + $tickets
 JQ
   jq -c -n --slurpfile tasks "$work_dir/tasks.json" \
     --slurpfile pulls "$work_dir/pulls.json" \
-    --slurpfile resumes "$work_dir/resumes.json" \
+    --slurpfile open_tasks "$work_dir/open-pr-tasks.json" \
     --arg repo "$repo_url" \
     --argjson weekly_unknown_delay "$WEEKLY_LIMIT_UNKNOWN_DELAY" \
     --arg infra_pattern "$INFRA_ERROR_PATTERN" \
@@ -1857,8 +1611,6 @@ count_places() {
   apply_quota_guard
   review_retries="$(jq --argjson free "$free_places" \
     '[.eligible[] | select(.kind != "ticket")] | .[0:$free] | length' "$work_dir/retries.json")"
-  resume_places="$(jq --argjson free "$((free_places - review_retries))" \
-    '.eligible[0:$free] | length' "$work_dir/resumes.json")"
 }
 
 # Le message d'Optio porte ensuite la fin de stderr, qui n'est pas lue. Une date
@@ -1933,9 +1685,9 @@ apply_quota_guard() {
 }
 
 # PLT-659 : plafond de chaque réserve vide, appliqué aux lancements du plan dans l'ordre où ils
-# sont écrits (reprises de revue et de correction, revues, corrections, reprises de PR,
-# vérifications, reprises de ticket, tickets). Au-delà du plafond, le lancement est écarté avec
-# sa raison ; il n'est jamais déplacé vers une autre réserve.
+# sont écrits (reprises de revue et de correction, revues, corrections, vérifications, reprises
+# de ticket, tickets). Au-delà du plafond, le lancement est écarté avec sa raison ; il n'est
+# jamais déplacé vers une autre réserve.
 apply_quota_caps() {
   [ "$quota_caps" != '{}' ] || return 0
   jq --argjson caps "$quota_caps" --slurpfile tasks "$work_dir/tasks.json" "$JQ_QUOTA_POOL"'
@@ -1946,7 +1698,7 @@ apply_quota_caps() {
     . as $plan
     | [(.retries // [] | to_entries[] | select(.value.kind != "ticket")
         | {s: "retries", i: .key, p: (.value | retry_pool), n: .value.name}),
-       (("reviews", "fixes", "resumes", "verifications") as $s
+       (("reviews", "fixes", "verifications") as $s
         | ($plan[$s] // []) | to_entries[] | {s: $s, i: .key, p: (.value | entry_pool), n: .value.name}),
        (.retries // [] | to_entries[] | select(.value.kind == "ticket")
         | {s: "retries", i: .key, p: (.value | retry_pool), n: .value.name}),
@@ -1958,13 +1710,13 @@ apply_quota_caps() {
     | $plan
     | reduce $r.drop[] as $d (.; .[$d.s][$d.i] = null)
     | .tasks |= map(select(. != null)) | .reviews |= map(select(. != null))
-    | .fixes |= map(select(. != null)) | .resumes |= map(select(. != null))
+    | .fixes |= map(select(. != null))
     | .verifications |= map(select(. != null)) | .retries |= map(select(. != null))
     | .skipped += [$r.drop[] | {id: .n, reason: ("quota " + .p + " : " + $caps[.p].reason)}]' \
     "$work_dir/plan.json" >"$work_dir/plan.tmp" || {
     warn "the quota caps could not be applied: nothing is launched in this pass"
     errors=$((errors + 1))
-    jq '.tasks = [] | .reviews = [] | .fixes = [] | .resumes = [] | .verifications = [] | .retries = []' \
+    jq '.tasks = [] | .reviews = [] | .fixes = [] | .verifications = [] | .retries = []' \
       "$work_dir/plan.json" >"$work_dir/plan.tmp"
   }
   mv "$work_dir/plan.tmp" "$work_dir/plan.json"
@@ -2099,7 +1851,7 @@ run_decision() {
   if ! OPTIO_QUOTA_MODULE="$quota_module_path" bash "$select_actions" \
     --linear "$(selector_linear)" \
     --work "$work_dir/work-open.json" \
-    --slots "$((slots - review_retries - resume_places))" \
+    --slots "$((slots - review_retries))" \
     --repos "$configured_repos" \
     --main-repo "$repo_url" >"$work_dir/decision.json" 2>"$work_dir/decision-error"; then
     warn "the selection failed: $(tr '\n' ' ' <"$work_dir/decision-error" | cut -c1-200)"
@@ -2228,7 +1980,7 @@ linear_send() {
 # tâche attend alors dans « needs_attention ».
 build_closure_candidates() {
   jq -n --slurpfile tasks "$work_dir/tasks.json" \
-    --slurpfile resumes "$work_dir/resumes.json" \
+    --slurpfile open_tasks "$work_dir/open-pr-tasks.json" \
     --arg repo "$repo_url" --arg no_pr "$NO_PR_PATTERN" \
     "$JQ_COMMON"'
     ($tasks[0]) as $T
@@ -2238,7 +1990,7 @@ build_closure_candidates() {
        | . as $t
        | (ident) as $id
        | select($id != null)
-       | select((.title // "") as $n | ($resumes[0].matched | index($n)) == null)
+       | select((.title // "") as $n | ($open_tasks[0] | index($n)) == null)
        | select(any($T[]; ident == $id and (idle | not)) | not)
        | {taskId: (.id | tostring), name: .title, identifier: $id,
           repoUrl: (.repoUrl | if . == null or . == "" then $repo else . end | norm),
@@ -2254,10 +2006,9 @@ plan_followups() {
     return 0
   fi
   jq -n --slurpfile closures "$work_dir/closure-candidates.json" \
-    --slurpfile resumes "$work_dir/resumes.json" \
     --slurpfile retries "$work_dir/retries.json" \
     --arg q "$linear_followup_query" --arg repo "$repo_url" "$JQ_COMMON"'
-    ([$closures[0][], $resumes[0].blocked[], $resumes[0].ready[], $retries[0].blocked[]
+    ([$closures[0][], $retries[0].blocked[]
       | .identifier | ascii_upcase]
      | unique | .[0:30]) as $ids
     | if ($ids | length) == 0 then empty else
@@ -2268,9 +2019,9 @@ plan_followups() {
   linear_send "$work_dir/followup-request.json" || return 0
   jq '.data.issues.nodes // []' "$HTTP_BODY" >"$work_dir/followup.json"
 
-  jq --slurpfile resumes "$work_dir/resumes.json" --slurpfile retries "$work_dir/retries.json" -n \
-    --argjson gates "$OWNER_GATE_CHECKS" --slurpfile issues "$work_dir/followup.json" '
-    ([$resumes[0].blocked[], $retries[0].blocked[]
+  jq --slurpfile retries "$work_dir/retries.json" -n \
+    --slurpfile issues "$work_dir/followup.json" '
+    ([$retries[0].blocked[]
      | . as $b
      | ($issues[0][] | select(.identifier == ($b.identifier | ascii_upcase))) as $i
      | select($i.state.type != "completed" and $i.state.type != "canceled")
@@ -2279,34 +2030,7 @@ plan_followups() {
      | {identifier: $i.identifier, issueId: $i.id, key: $b.key,
         body: ($marker + " : " + $b.reason + ". "
                + (if $b.prUrl != "" then "PR : " + $b.prUrl + ". " else "" end)
-               + "Le dispatch ne fera plus rien seul : geste humain attendu.")}]
-    + [$resumes[0].ready[]?
-     | . as $r
-     | ($issues[0][] | select(.identifier == ($r.identifier | ascii_upcase))) as $i
-     | select($i.state.type != "completed" and $i.state.type != "canceled")
-     # Un avertissement porte son propre marqueur : un premier avis ne le masque pas.
-     | ("optio-dispatch, PR prête, merge attendu : " + $r.repo + "#" + ($r.prNumber | tostring)
-        + (if ($r.comments // "" | IN("stale", "foreign", "stale-request"))
-           then " (" + $r.comments + " " + ($r.sha8 // "") + ")" else "" end)) as $marker
-     | select(any($i.comments.nodes[]?; (.body // "") | contains($marker)) | not)
-     | {identifier: $i.identifier, issueId: $i.id, key: ($r.repo + "#" + ($r.prNumber | tostring)),
-        body: ($marker + " : " + $r.prUrl + ". "
-               + (if $r.ci == "green" then "Les checks de la CI sont verts."
-                  elif $r.ci == "owner-gate"
-                  then "Seuls des checks d approbation de Paul (" + ($gates | join(", ")) + ") sont rouges : aucune reprise."
-                  elif $r.ci == "unread"
-                  then "Un check est rouge, mais ses noms sont illisibles par le dispatch (dépôt privé sans jeton de lecture) : aucune reprise d une PR réservée, à toi de juger."
-                  else "Aucun check de CI publié : rien à corriger dans la PR." end)
-               + (if $r.comments == "foreign" or $r.comments == "stale-request"
-                  then " Le merge attend Paul."
-                  elif $r.reserved
-                  then " Le merge attend Paul : la description de la PR porte « Merge réservé à Paul »."
-                  else " Le merge attend Paul ou le script de merge : la consigne de ce dépôt ne donne pas le merge aux tâches LLM (aucune interdiction côté serveur, PLT-694)." end)
-               + ({unreadable: " Commentaires de la PR non lus : un refus peut y être écrit, lis-les avant de merger.",
-                   stale: " Un refus en commentaire précède la tête actuelle : vérifie-le avant de merger.",
-                   foreign: " Un tiers demande un changement : aucune reprise, à toi de juger.",
-                   "stale-request": " La demande de changement précède la tête corrigée : au relecteur de revoir."}
-                  [$r.comments // ""] // ""))}])' \
+               + "Le dispatch ne fera plus rien seul : geste humain attendu.")}])' \
     >"$work_dir/notices.json"
 
   : >"$work_dir/closures.ndjson"
@@ -2716,7 +2440,6 @@ collect_closed_foreign() {
     | [$tasks[0][]
        | select(st == "needs_attention" and (is_main | not) and ((.prUrl // "") != ""))
        | select(((.errorMessage // "") | test($no_pr)) | not)
-       | select(((.title // "") | startswith("[REPRISE ")) | not)
        | select((.prUrl | norm) as $u | ($open | index($u)) == null)]
     | .[0:10][] | .prUrl + " " + (.id | tostring)')
   jq -s '.' "$work_dir/closed-foreign.ndjson" >"$work_dir/closed-foreign.json"
@@ -2759,10 +2482,9 @@ download_instructions() {
 
 # Le fichier des consignes contient huit passages délimités : la consigne de
 # code (entre guillemets, après « puis : »), les consignes REVUE, CORRECTION,
-# AUTRE-DEPOT, SANS-MERGE, REPRISE et REPRISE-SANS-MERGE (entre <<< et >>>), et
-# la phrase à ajouter à la fin de la revue et de la correction. Les consignes
-# REPRISE et SANS-MERGE manquantes n'écartent que les reprises de PR et les
-# tâches des dépôts sans merge.
+# AUTRE-DEPOT, SANS-MERGE, VERIFICATION et FAIBLE-RISQUE (entre <<< et >>>), et
+# la phrase à ajouter à la fin de la revue et de la correction. La consigne
+# SANS-MERGE manquante n'écarte que les tâches des dépôts sans merge.
 extract_consignes() {
   local source=$1
   cat >"$work_dir/extract.awk" <<'AWK'
@@ -2778,8 +2500,6 @@ extract_consignes() {
     /^[[:space:]]*Consigne SANS-MERGE[[:space:]]*:[[:space:]]*$/ { mode = "SANSMERGE"; next }
     /^[[:space:]]*Consigne VERIFICATION[[:space:]]*:[[:space:]]*$/ { mode = "VERIF"; next }
     /^[[:space:]]*Consigne FAIBLE-RISQUE[[:space:]]*:[[:space:]]*$/ { mode = "LOWRISK"; next }
-    /^[[:space:]]*Consigne REPRISE-SANS-MERGE[[:space:]]*:[[:space:]]*$/ { mode = "RESUMENOMERGE"; next }
-    /^[[:space:]]*Consigne REPRISE[[:space:]]*:[[:space:]]*$/ { mode = "RESUME"; next }
     mode != "" && /^[[:space:]]*<<<[[:space:]]*$/ { section = mode; text = ""; mode = ""; next }
     section != "" && /^[[:space:]]*>>>[[:space:]]*$/ { emit(section, text); section = ""; text = ""; next }
     section != "" { line = $0; sub(/^[[:space:]]+/, "", line); text = text line " "; next }
@@ -2822,9 +2542,7 @@ AWK
   correction_consigne=""
   consigne_suffix=""
   other_consigne=""
-  resume_consigne=""
   nomerge_consigne=""
-  resume_nomerge_consigne=""
   verify_consigne=""
   lowrisk_consigne=""
   local current="" line
@@ -2835,9 +2553,7 @@ AWK
       "@@CORRECTION@@") current="fix"; continue ;;
       "@@SUFFIX@@") current="suffix"; continue ;;
       "@@OTHER@@") current="other"; continue ;;
-      "@@RESUME@@") current="resume"; continue ;;
       "@@SANSMERGE@@") current="nomerge"; continue ;;
-      "@@RESUMENOMERGE@@") current="resumenomerge"; continue ;;
       "@@VERIF@@") current="verif"; continue ;;
       "@@LOWRISK@@") current="lowrisk"; continue ;;
     esac
@@ -2847,11 +2563,9 @@ AWK
       fix) correction_consigne="${correction_consigne:+$correction_consigne }$line" ;;
       suffix) consigne_suffix="${consigne_suffix:+$consigne_suffix }$line" ;;
       other) other_consigne="${other_consigne:+$other_consigne }$line" ;;
-      resume) resume_consigne="${resume_consigne:+$resume_consigne }$line" ;;
       nomerge) nomerge_consigne="${nomerge_consigne:+$nomerge_consigne }$line" ;;
       verif) verify_consigne="${verify_consigne:+$verify_consigne }$line" ;;
       lowrisk) lowrisk_consigne="${lowrisk_consigne:+$lowrisk_consigne }$line" ;;
-      resumenomerge) resume_nomerge_consigne="${resume_nomerge_consigne:+$resume_nomerge_consigne }$line" ;;
     esac
   done <"$work_dir/consignes.txt"
   return 0
@@ -2942,8 +2656,7 @@ def sha8($s):
     | {id: ("PR-" + ($a.prNumber | tostring)),
        reason: "PR fermée ou mergée"}]) as $skip_closed_pr
 | ($retries[0]) as $R
-| ($resumes[0].eligible[0:$resume_places]) as $cand_resumes
-| ($free - $review_retries - ($cand_resumes | length) - ($cand_reviews | length) - ($cand_fixes | length)
+| ($free - $review_retries - ($cand_reviews | length) - ($cand_fixes | length)
    | if . < 0 then 0 else . end) as $after_reviews
 # PLT-607 : une ancienne tâche code/frontier (clé payante de la passerelle) n est jamais
 # reprise : la clé `optio` n admet plus code/frontier et aucun travail ne bascule vers
@@ -2974,18 +2687,14 @@ def sha8($s):
     | {id: (.id | tostring), name: ($w.title // ""), prNumber: $n,
        reason: "PR fermée ou mergée"}] + $canceled_tickets[0]) as $cancels
 # Optio ne sort jamais seul une tâche de « needs_attention ». Trois cas sont
-# sans objet : une revue, correction ou reprise de PR terminée (elle n'ouvre
-# jamais de PR) et une tâche de ce dépôt dont la PR est fermée ou mergée. Les
-# tâches mergées sans PR détectée passent par les clôtures. Tout autre motif reste.
+# sans objet : une revue ou correction terminée (elle n'ouvre jamais de PR) et
+# une tâche de ce dépôt dont la PR est fermée ou mergée. Les tâches mergées
+# sans PR détectée passent par les clôtures. Tout autre motif reste.
 | ([$T[]
     | select(((.state // "") | lc) == "needs_attention")
     | . as $w
     | (title_pr_number) as $tn
-    | (if ((.title // "") | startswith("[REPRISE ")) then
-         (if ((.errorMessage // "") | test("did not open a pull request"))
-          then {prNumber: null, reason: "reprise de PR terminée : aucune PR attendue"}
-          else empty end)
-       elif $tn != null and is_main then
+    | (if $tn != null and is_main then
          (if ((.errorMessage // "") | test("did not open a pull request"))
           then {prNumber: $tn, reason: "revue ou correction terminée : aucune PR attendue"}
           else empty end)
@@ -3010,18 +2719,14 @@ def sha8($s):
             | .[0:$task_places]),
     reviews: [$cand_reviews[] | . as $c | select(.name as $n | ($names | index($n)) == null)],
     fixes: [$cand_fixes[] | . as $c | select(.name as $n | ($names | index($n)) == null)],
-    resumes: [$cand_resumes[] | . as $c | select(.name as $n | ($names | index($n)) == null)
-              | {name, identifier, repo, repoUrl, prNumber, prUrl, sha8}],
     closures: $closures[0],
     notices: ($notices[0] + $rejections + ($stale_notices[0] // []) + $verify_notices[0]),
     retries: [$retryable[] | {id, name, kind, prNumber, sha8, retryCount: .count, ceiling}],
     cancellations: (($stale + ([$cancels[] | select(.id as $i | all($stale[]; .id != $i))]))
                     | map(select(.id as $i | all($closures[0][]; .taskId != $i)))),
     skipped: ((($d.skipped // []) | map({id: (.id // ""), reason: (.reason // "")}))
-              + $skip_existing + $skip_closed_pr + $R.skipped + $resumes[0].skipped
-              + $skip_opus_retries
-              + ($resumes[0].ready | map({id: (.repo + "#" + (.prNumber | tostring)),
-                                          reason: "PR prête : le merge attend Paul ou le script de merge"})))
+              + $skip_existing + $skip_closed_pr + $R.skipped
+              + $skip_opus_retries)
   }
 JQ
   jq -n --slurpfile decision "$work_dir/decision.json" \
@@ -3029,7 +2734,6 @@ JQ
     --slurpfile tasks "$work_dir/tasks.json" \
     --slurpfile pulls "$work_dir/pulls.json" \
     --slurpfile retries "$work_dir/retries.json" \
-    --slurpfile resumes "$work_dir/resumes.json" \
     --slurpfile closures "$work_dir/closures.json" \
     --slurpfile notices "$work_dir/notices.json" \
     --slurpfile stale_notices "$work_dir/stale-notices.json" \
@@ -3038,7 +2742,6 @@ JQ
     --slurpfile verdicts "$work_dir/verdicts.json" \
     --slurpfile closed_foreign "$work_dir/closed-foreign.json" \
     --slurpfile canceled_tickets "$work_dir/canceled-tickets.json" \
-    --argjson resume_places "$resume_places" \
     --argjson free "$free_places" \
     --argjson review_retries "$review_retries" \
     --arg repo "$repo_url" \
@@ -3052,7 +2755,7 @@ JQ
 
 # Les prompts sont ajoutés après le plan : les consignes ne sont téléchargées
 # que lorsqu'il y a une création à faire. Un dépôt sans merge reçoit la
-# consigne qui interdit le merge, pour la tâche de ticket comme pour la reprise.
+# consigne qui interdit le merge, pour la tâche de ticket.
 build_prompts() {
   jq --arg code "$code_instruction" \
     --arg other "$other_consigne" \
@@ -3060,8 +2763,6 @@ build_prompts() {
     --arg rev "$review_consigne" \
     --arg corr "$correction_consigne" \
     --arg suffix "$consigne_suffix" \
-    --arg resume "$resume_consigne" \
-    --arg resumenomerge "$resume_nomerge_consigne" \
     --arg verif "$verify_consigne" \
     --argjson pi_admissions "$pi_admissions" \
     --arg main_repo "$(basename "${repo_url%.git}" | tr '[:upper:]' '[:lower:]')" \
@@ -3079,14 +2780,7 @@ build_prompts() {
                      | split("pulls/N/") | join("pulls/" + $pr + "/")
                      | split("REPO") | join($repo))
         end;
-    .resumes |= map(. as $s
-      | (if (($no_merge | index((($s.repo // "") | ascii_downcase))) != null)
-         then $resumenomerge else $resume end) as $consigne
-      | .prompt = ($consigne | gsub("\\bN\\b(?![^ ,.;:)])"; ($s.prNumber | tostring))
-                   | split("IDENTIFIANT") | join($s.identifier)
-                   | split("REPO") | join($s.repo))
-                  + low_clause($s.repo // ""; ($s.prNumber | tostring)))
-    | .verifications |= map(. as $v
+    .verifications |= map(. as $v
       # PLT-684 : la verification d une PR de depot admis sur Pi tourne sur Pi, dans ce depot, avec le
       # role post-merge-verifier (lecture seule ; sans acces suffisant, le verdict est NOT_PROVEN).
       | (($v.prUrl | sub("^https://github\\.com/[^/]+/"; "") | split("/")[0]) // "") as $pr_repo
@@ -3129,12 +2823,12 @@ build_prompts() {
 }
 
 plan_count() {
-  jq -r "[.tasks, .reviews, .fixes, .resumes, .verifications | length] | add" "$work_dir/plan.json"
+  jq -r "[.tasks, .reviews, .fixes, .verifications | length] | add" "$work_dir/plan.json"
 }
 
 # Toute action à créer, reprises et annulations comprises.
 plan_count_all() {
-  jq -r '[.tasks, .reviews, .fixes, .resumes, .verifications, .retries, .cancellations, .closures]
+  jq -r '[.tasks, .reviews, .fixes, .verifications, .retries, .cancellations, .closures]
          | map(if type == "array" then length else 0 end) | add' \
     "$work_dir/plan.json"
 }
@@ -3273,7 +2967,7 @@ retry_blocked_reason() {
 create_task() {
   local name=$1 prompt=$2 model=$3 repo=$4 agent_type=$5 native=false
   # PLT-773 : seules les tâches Pi de ticket sont natives ; les tâches Claude restent soumises
-  # au garde quota du dispatch. Une REPRISE, une revue ou une correction n'est jamais native.
+  # au garde quota du dispatch. Une revue ou une correction n'est jamais native.
   if [ "${6:-}" = tasks ] && [ "$agent_type" = pi ] && is_native_resume_repo "$repo"; then native=true; fi
   jq -n --arg title "$name" --arg prompt "$prompt" --arg repo "$repo" \
     --arg model "$model" --arg agent "$agent_type" --arg credential "$pi_credential_id" \
@@ -3325,15 +3019,6 @@ recheck_pr_candidates() {
       fi
     done <"$work_dir/recheck.ndjson"
   done
-  # Une PR d'un autre dépôt sortie de la liste d'Optio n'est plus reprise.
-  jq -n --slurpfile prs "$work_dir/open-prs.json" --slurpfile plan "$work_dir/plan.json" '
-    [$prs[0][] | .url] as $open
-    | $plan[0]
-    | [.resumes[] | select(.prUrl as $u | ($open | index($u)) == null)] as $gone
-    | .resumes -= $gone
-    | .skipped += [$gone[] | {id: .name, reason: "PR fermée ou mergée"}]' \
-    >"$work_dir/plan.tmp"
-  mv "$work_dir/plan.tmp" "$work_dir/plan.json"
 }
 
 # Linear d'abord, puis l'annulation : une écriture refusée laisse la tâche en
@@ -3439,7 +3124,7 @@ apply_verdicts() {
 # fermée ou mergée ; une lecture impossible ne retient rien (les règles habituelles valent).
 pr_gone_now() {
   local section=$1 entry=$2 url
-  case "$section" in reviews | fixes | resumes) ;; *) return 1 ;; esac
+  case "$section" in reviews | fixes) ;; *) return 1 ;; esac
   url="$(jq -r '.prUrl // ""' <<<"$entry")"
   [ -n "$url" ] || return 1
   live_status "$url" || return 1
@@ -3525,8 +3210,6 @@ apply_plan() {
   reviews_created=$applied
   apply_creations fixes || return 1
   fixes_created=$applied
-  apply_creations resumes || return 1
-  resumed=$applied
   apply_creations verifications || return 1
   verified=$applied
   apply_retries '.kind == "ticket"' || return 1
@@ -3570,7 +3253,7 @@ emit_output() {
   if [ ! -f "$plan" ]; then
     jq -n --argjson apply "$apply_mode" \
       '{mode: (if $apply then "apply" else "dry-run" end), apply: $apply,
-        tasks: [], reviews: [], fixes: [], resumes: [], closures: [], notices: [],
+        tasks: [], reviews: [], fixes: [], closures: [], notices: [],
         verifications: [], verdicts: [],
         retries: [], cancellations: [],
         skipped: []}' >"$plan"
@@ -3579,7 +3262,7 @@ emit_output() {
   jq -c --argjson apply "$apply_mode" --argjson breaker "$pi_breaker_suspended" \
     --argjson merges "$pi_merge_decisions" '
     {mode: (if $apply then "apply" else "dry-run" end), apply: $apply,
-     tasks: .tasks, reviews: .reviews, fixes: .fixes, resumes: .resumes,
+     tasks: .tasks, reviews: .reviews, fixes: .fixes,
      verifications: .verifications, verdicts: .verdicts,
      closures: .closures, notices: .notices, retries: .retries,
      cancellations: .cancellations, skipped: .skipped,
@@ -3589,11 +3272,11 @@ emit_output() {
     --argjson reviews "$reviews_created" --argjson fixes "$fixes_created" \
     --argjson retried "$retried" --argjson cancelled "$cancelled" \
     --argjson skipped "$skipped" --argjson errors "$errors" \
-    --argjson resumed "$resumed" --argjson closed "$closed" --argjson notices "$notices" \
+    --argjson closed "$closed" --argjson notices "$notices" \
     --argjson verified "$verified" \
     '{tickets_read: $tickets_read, created: $created, reviews: $reviews,
       fixes: $fixes, retried: $retried, cancelled: $cancelled,
-      skipped: $skipped, errors: $errors, resumed: $resumed, closed: $closed,
+      skipped: $skipped, errors: $errors, closed: $closed,
       notices: $notices, verified: $verified}'
 }
 
@@ -3914,7 +3597,7 @@ main() {
     emit_output
     return 1
   fi
-  if ! plan_resumes; then
+  if ! build_open_pr_tasks; then
     emit_output
     return 1
   fi
@@ -3949,12 +3632,6 @@ main() {
       emit_output
       return 1
     fi
-    if [ -z "$resume_consigne" ] && [ "$(jq '.resumes | length' "$work_dir/plan.json")" != "0" ]; then
-      warn "the instructions do not hold the resume passage: no pull request is resumed"
-      errors=$((errors + 1))
-      jq '.resumes = []' "$work_dir/plan.json" >"$work_dir/plan.tmp"
-      mv "$work_dir/plan.tmp" "$work_dir/plan.json"
-    fi
     if [ -z "$verify_consigne" ] && [ "$(jq '.verifications | length' "$work_dir/plan.json")" != "0" ]; then
       warn "the instructions do not hold the verification passage: no verification task is created"
       errors=$((errors + 1))
@@ -3972,18 +3649,6 @@ main() {
       jq --argjson no_merge "$no_merge_json" --argjson pi "$pi_admissions" \
         '.tasks |= map(select(((.repo // "") | ascii_downcase) as $r
            | ($no_merge | index($r)) == null and $pi[$r] == null))' \
-        "$work_dir/plan.json" >"$work_dir/plan.tmp"
-      mv "$work_dir/plan.tmp" "$work_dir/plan.json"
-    fi
-    if [ -z "$resume_nomerge_consigne" ] && [ "$(jq --argjson no_merge "$no_merge_json" \
-      '[.resumes[] | select((((.repo // "") | ascii_downcase) as $r
-         | ($no_merge | index($r)) != null))] | length' \
-      "$work_dir/plan.json")" != "0" ]; then
-      warn "the instructions do not hold the no-merge resume passage: no pull request is resumed"
-      errors=$((errors + 1))
-      jq --argjson no_merge "$no_merge_json" \
-        '.resumes |= map(select((((.repo // "") | ascii_downcase) as $r
-           | ($no_merge | index($r))) == null))' \
         "$work_dir/plan.json" >"$work_dir/plan.tmp"
       mv "$work_dir/plan.tmp" "$work_dir/plan.json"
     fi
