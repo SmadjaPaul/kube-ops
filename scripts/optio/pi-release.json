@@ -53,10 +53,10 @@
   "pi": {
     "image": "ghcr.io/smadjapaul/factory-optio-pi@sha256:4844736b3ad009bf3aff9f75fb964b8c05e4efe44658ad946f993d2979ff158a",
     "bundles": {
-      "harness": "ghcr.io/smadjapaul/factory-bundles@sha256:85b2102546260d009943baab43640c9cf49ee74cf41d5e657265dbafe4ab8fbd",
-      "atlas": "ghcr.io/smadjapaul/factory-bundles@sha256:85b2102546260d009943baab43640c9cf49ee74cf41d5e657265dbafe4ab8fbd",
-      "gitops": "ghcr.io/smadjapaul/factory-bundles@sha256:85b2102546260d009943baab43640c9cf49ee74cf41d5e657265dbafe4ab8fbd",
-      "web": "ghcr.io/smadjapaul/factory-bundles@sha256:85b2102546260d009943baab43640c9cf49ee74cf41d5e657265dbafe4ab8fbd"
+      "harness": "ghcr.io/smadjapaul/factory-bundles@sha256:24c2f88a67f72dad82ab948046ce772fcf242846f7b8308ebcde709f7dd03b3d",
+      "atlas": "ghcr.io/smadjapaul/factory-bundles@sha256:24c2f88a67f72dad82ab948046ce772fcf242846f7b8308ebcde709f7dd03b3d",
+      "gitops": "ghcr.io/smadjapaul/factory-bundles@sha256:24c2f88a67f72dad82ab948046ce772fcf242846f7b8308ebcde709f7dd03b3d",
+      "web": "ghcr.io/smadjapaul/factory-bundles@sha256:24c2f88a67f72dad82ab948046ce772fcf242846f7b8308ebcde709f7dd03b3d"
     },
     "admit": ["agent-harness", "website"]
   }

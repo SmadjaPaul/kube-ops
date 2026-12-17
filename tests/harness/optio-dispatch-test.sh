@@ -2539,7 +2539,7 @@ cases=$((cases + 1))
 # Chaque consigne de code porte le budget, la PR brouillon et la limite de sous-agents.
 for passage in '/puis :/,/ouvre pas de PR\./' '/^Consigne AUTRE-DEPOT :/,/^>>>/' '/^Consigne SANS-MERGE :/,/^>>>/'; do
   text="$(sed -n "${passage}p" "$intake" | tr '\n' ' ' | tr -s ' ')"
-  for wanted in "150 requêtes au modèle au plus" "gh pr create --draft" "gh pr ready" "Sous-agents : 2 au plus"; do
+  for wanted in "400 requêtes au modèle au plus" "gh pr create --draft" "gh pr ready" "Sous-agents : 2 au plus"; do
     grep -Fq "$wanted" <<<"$text" || fail "reason=missing_budget_consigne passage=$passage text=$wanted"
   done
   grep -Fq 'pr_scope_preflight && git push' <<<"$text" || fail "reason=missing_preflight_push passage=$passage"
