@@ -1,6 +1,6 @@
 # Mergeur déterministe des PR factory (PLT-694)
 
-État : **`enabled`, `docs/architecture/` seul** (décision de Paul, homelab-infra D-2026-12-08-05), code épinglé sur `7b2ecfb7` (#2556).
+État : **`enabled`, tout chemin non réservé** (17/12/2026, mode autonome décidé par Paul ; avant : `docs/architecture/` seul) (décision de Paul, homelab-infra D-2026-12-08-05), code épinglé sur `7b2ecfb7` (#2556).
 Preuves 1 à 4 et 6 (kube-ops#2546) : PASS ; preuve 5 (revert) : NOT_PROVEN ; revert manuel d'un document et script de revert répétés en simulation, STATIC (PLT-694).
 
 `scripts/optio/factory-merge.mjs` et `factory-merge-decide.mjs`, `factory-merge-git.mjs`, CronJob `factory-merge` (`factory-review-control`), App `smadja-factory-merger`
@@ -70,7 +70,7 @@ Dépôt kube-ops seul ; une PR par passage ; squash avec `sha` = tête jugée et
   (règle et exception des listes de tests : « Révocation » dans `optio-pi-merge.md`) ;
 - base jamais changée (timeline) : sinon les checks exigés n'ont pas tourné contre `main` ;
 - aucune demande de changement sur une autre PR, ouverte ou fermée, portant la même tête (recherche GitHub) ;
-- mandat : `docs/architecture/**/*.md` seul, hors documents cités par `AGENTS.md`, `CLAUDE.md` ou `.agents/` ;
+- mandat (élargi le 17/12/2026, décision de Paul, mode autonome) : tout chemin non réservé, hors fichiers cachés, `MANDAT`, `AGENTS.md`, `CLAUDE.md` et documents qu'ils citent ;
   `pr-scope-check.sh` du commit épinglé (`--strict` : 400 lignes, 15 fichiers, sans exclusion ni justification, chemins réservés). `docs/operations/` est exclu :
   des agents admins y suivent des commandes. Élargir ce mandat demande une PR relue ;
 - `factory-review` : dernière exécution de l'App 6102460 sur la tête exacte, `success`, titre `factory-review: pass` ;
