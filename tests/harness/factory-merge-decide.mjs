@@ -85,11 +85,8 @@ const refused = {
   not_mergeable: [(w) => { w.pull.mergeable = null; }, (w) => { w.pull.mergeable_state = "dirty"; }, (w) => { w.pull.mergeable_state = "behind"; }],
   base_behind: [(w) => { w.rules[3].parameters.strict_required_status_checks_policy = true; }],
   compare_unexpected: [(w) => { w.compare.status = "identical"; }, (w) => { w.main = undefined; }],
-  path_outside_mandate: [(w) => file(w, "k8s/applications/x/deployment.yaml"), (w) => file(w, "docs/operations/optio-review.md"),
-    (w) => { w.merge.files.push({ ...w.merge.files[0], filename: "AGENTS.md", removed: true }); }, (w) => file(w, "docs/operations/factory-merge.md"),
-    (w) => file(w, "docs/operations/post-merge-verify.md"), (w) => file(w, "docs/operations/service-onboarding.md"),
-    (w) => file(w, "docs/runbooks/agent-tooling-notes.md"), (w) => file(w, "docs/operations/cnpg-cluster-inventory.md"),
-    (w) => file(w, "docs/operations/note.md"), (w) => file(w, "docs/operations/alert-runbooks.md"), (w) => file(w, "docs/a.md"),
+  path_outside_mandate: [(w) => { w.merge.files.push({ ...w.merge.files[0], filename: "AGENTS.md", removed: true }); },
+    (w) => file(w, "docs/operations/factory-merge.md"), (w) => file(w, ".github/x.md"),
     (w) => file(w, "docs/architecture/\u017Fecrets-migration-spec.md"), (w) => file(w, "docs/architecture/\u212Aey.md")],
   out_of_scope: [(w) => file(w, "docs/architecture/a.md", { additions: 401 })],
   file_mode: [(w) => file(w, "docs/architecture/a.md", { mode: "120000" })],
@@ -145,6 +142,9 @@ test("une demande de changement levée par son auteur ou écartée par un humain
 test("une note d'architecture reste dans le mandat", () => {
   assert.equal(allowedPath("docs/architecture/note.md"), true);
 });
+test("mandat élargi : tout chemin non réservé", () => {
+  assert.equal(allowedPath("k8s/applications/x/deployment.yaml"), true);
+});
 test("contrat avec le publieur : le titre d'un refus n'est jamais « pass »", async () => {
   const patches = [];
   const fetchImpl = async (url, options) => {
@@ -172,9 +172,9 @@ function repository(t, { change, moved, seed }) {
 const edit = ({ write }) => write("docs/a.md", "1\n2\n3\n4\n5\n6\n7\nPR\n");
 
 test("renommage sur main : l'édition suit le fichier hors mandat et la PR est refusée", (t) => {
-  const repo = repository(t, { change: edit, moved: ({ git, write }) => { write("docs/runbooks/.keep", ""); git("mv", "docs/a.md", "docs/runbooks/a.md"); } });
+  const repo = repository(t, { change: edit, moved: ({ git, write }) => { write("docs/runbooks/.keep", ""); git("mv", "docs/a.md", "docs/runbooks/AGENTS.md"); } });
   const merge = mergeTree(repo);
-  assert.deepEqual(merge.files.map((f) => [f.filename, f.mode]), [["docs/runbooks/a.md", "100644"]]);
+  assert.deepEqual(merge.files.map((f) => [f.filename, f.mode]), [["docs/runbooks/AGENTS.md", "100644"]]);
   assert.ok(evaluate({ ...world(), merge }).includes("path_outside_mandate"));
 });
 test("conflit : aucun résultat ; binaire signalé", (t) => {

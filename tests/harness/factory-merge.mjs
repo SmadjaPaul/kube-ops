@@ -83,9 +83,10 @@ test("positif : un seul merge, SHA attendu, message fixé, jeton borné au dép�
 });
 test("base changée pendant la lecture des fichiers : le contenu face à main est jugé", async () => {
   const w = world();
-  w.merge = { files: [{ ...doc, filename: "k8s/applications/x/deployment.yaml" }], overlap: false };
+  w.merge = { files: [{ ...doc, filename: "AGENTS.md" }], overlap: false };
   const { done, writes } = await pass(w); // pulls/7/files montre encore la seule note
-  assert.deepEqual([done[0].reasons, writes.length], [["path_outside_mandate"], 0]);
+  assert.ok(done[0].reasons.includes("path_outside_mandate"));
+  assert.equal(writes.length, 0);
 });
 test("commit de merge fabriqué (2e page), conflit, git en panne, base changée, refus sur une autre PR de la même tête : aucune écriture", async () => {
   const crafted = world();

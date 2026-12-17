@@ -27,15 +27,16 @@ function instructionDocs() {
 }
 const INSTRUCTIONS = instructionDocs();
 
-// Mandat : notes d'architecture seules, hors consignes. Liste d'autorisation : docs/operations/ porte des procédures
-// avec commandes que des agents admins suivent (revue de kube-ops#2555). L'élargir = PR relue.
+// Mandat élargi (décision de Paul du 17/12/2026, mode autonome) : tout chemin non réservé. Les chemins réservés sont
+// refusés par pr-scope-check.sh --strict (inScope) ; restent exclus ici : chemins non ASCII, fichiers cachés, MANDAT,
+// consignes d'agents (AGENTS.md, CLAUDE.md et documents qu'ils citent).
 export function allowedPath(file) {
   // ASCII, jugé avant toLowerCase : APFS confond « ſecrets.md » et « secrets.md ».
   if (!/^[A-Za-z0-9._/-]+$/.test(String(file))) return false;
   const p = String(file).toLowerCase();
   if (`/${p}`.includes("/.") || p.includes("mandat") || /^(agents|claude).*\.md$/.test(path.basename(p))) return false;
   if (INSTRUCTIONS.has(p)) return false;
-  return p.startsWith("docs/architecture/") && p.endsWith(".md");
+  return true;
 }
 
 function inScope(files) {

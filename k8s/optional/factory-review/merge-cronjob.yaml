@@ -1,4 +1,4 @@
-# PLT-694 : mergeur déterministe ACTIF, docs/architecture seul (allowedPath). Élargir = PR relue, après la
+# PLT-694 : mergeur déterministe ACTIF, tout chemin non réservé (allowedPath, élargi le 17/12/2026 par décision de Paul). Élargir = PR relue, après la
 # qualification du revert (docs/operations/factory-merge.md). Arrêt : `suspend: true`. Le pod porte la seule clé
 # de l'App smadja-factory-merger (Secret factory-merge-app, hors Git) ; aucun modèle, aucun jeton Kubernetes.
 # Egress : politique de base du namespace, partagée : DNS (noms GitHub), GitHub en 443 et API Kubernetes (sans jeton
