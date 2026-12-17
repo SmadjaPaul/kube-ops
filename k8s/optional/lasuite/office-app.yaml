@@ -16,7 +16,7 @@ spec:
       valuesObject:
         fullnameOverride: personal-office
         image: {repository: docker.io/collabora/code, tag: 26.04.5.2.1, pullPolicy: IfNotPresent}
-        replicaCount: 1
+        replicaCount: 0  # PLT-898 : Collabora coupé (aucun usage réel de La Suite), remettre 1 pour rouvrir l édition
         autoscaling: {enabled: false}
         ingress: {enabled: false}
         collabora:
