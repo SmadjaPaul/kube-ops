@@ -4120,7 +4120,7 @@ breaker_case() {
   printf '%s' "$d"
 }
 
-pif='agentType: "pi", errorMessage: "error_max_turns"'
+pif='agentType: "pi", errorMessage: "error: test failed"'
 f1='h("f1"; "[PLT-777] a"; "failed") + {'"$pif"', completedAt: "2026-01-01T02:00:00.000Z"}'
 f2='h("f2"; "[PLT-778] b"; "failed") + {'"$pif"', completedAt: "2026-01-01T04:00:00.000Z"}'
 s1='(h("s1"; "[PLT-779] c"; "completed") | own(5)) + {agentType: "pi", completedAt: "2026-01-01T03:00:00.000Z"}'
@@ -4162,7 +4162,7 @@ cases=$((cases + 1))
 for mismatch in \
   'map(.id += "-other")' \
   'map(.createdAt = "2026-12-01T23:00:00Z")' \
-  'map(.errorMessage = "error_max_turns")' \
+  'map(.errorMessage = "error: test failed")' \
   'map(.errorMessage |= sub("Exit code: 78"; "Exit code: 1"))' \
   'map(.createdAt = (.createdAt | sub(":04\\."; ":05.")))' \
   'map(.errorMessage |= sub("invalid_gateway_binding"; "other_reason"))' \
