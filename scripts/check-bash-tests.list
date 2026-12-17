@@ -45,6 +45,9 @@ tests/harness/polyfin-pre-bump-backup-retirement-contract-test.sh
 tests/harness/aiostreams-staged-contract-test.sh
 tests/harness/fleet-public-route-contract-test.sh
 tests/harness/fleet-mysql-backup-precheck-test.sh
+# PLT-837 : le digest MySQL 8.4.13 de Fleet reste celui qualifie par la PR
+# kube-ops#2145 ; un digest nouveau doit etre qualifie (fiche) avant merge.
+tests/harness/fleet-mysql-digest-qualification-test.sh
 tests/harness/aiostreams-sqlite-restore-test.sh
 tests/harness/aiostreams-oidc-dormant-contract-test.sh
 tests/harness/aiostreams-egress-global-exclusion-contract-test.sh
