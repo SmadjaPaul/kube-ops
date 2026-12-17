@@ -1335,7 +1335,7 @@ build_resume_candidates() {
    | $c + {name: ($prefix + $c.sha8 + " " + (($done | length) + 1 | tostring) + "]"),
            key: ($c.repo + "#" + ($c.prNumber | tostring) + " " + $c.sha8)}
    | . + (if any($done[]; idle | not) then {skip: "reprise de PR en cours"}
-          elif ([$same[] | select((.errorMessage // "") | test($turns))] | length) >= 2 then
+          elif any($same[]; (.errorMessage // "") | test($turns)) then
             {skip: $turns_reason, blocked: true}
           elif any($same[]; st != "failed") then
             {skip: "PR laissée ouverte après une reprise sur cette tête", blocked: true,
