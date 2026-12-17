@@ -679,11 +679,25 @@ expect_rc 0 weekly-truncated
 expect_contains "- Liste tronquée : la limite de 200 tâches est atteinte" weekly-truncated
 cases=$((cases + 1))
 
-# Les listes de checks restent celles du dispatch.
-for name in OWNER_GATE_CHECKS ADVISORY_CHECKS; do
-  [[ "$(grep "^readonly $name=" "$script")" == "$(grep "^readonly $name=" "$repo_root/scripts/optio/dispatch.sh")" ]] ||
-    fail "reason=check_list_drift name=$name"
-done
+# Les listes de checks ne divergent pas entre le rapport et le dispatch.
+# PLT-915 : le dispatch ne crée plus de tâche de reprise de PR, il ne classe donc
+# plus un check rouge en porte du propriétaire : il ne porte plus que la liste
+# indicative, celle-ci reste partagée. La porte propriétaire est celle du rapport.
+report_advisory="$(grep "^readonly ADVISORY_CHECKS=" "$script" || true)"
+dispatch_advisory="$(grep "^readonly ADVISORY_CHECKS=" "$repo_root/scripts/optio/dispatch.sh" || true)"
+[[ -n "$report_advisory" && -n "$dispatch_advisory" ]] ||
+  fail "reason=check_list_missing name=ADVISORY_CHECKS"
+[[ "$report_advisory" == "$dispatch_advisory" ]] ||
+  fail "reason=check_list_drift name=ADVISORY_CHECKS"
+# La porte propriétaire n'est plus partagée avec le dispatch : sa valeur est
+# figée ici, un changement passe par une décision explicite. Si le dispatch la
+# réintroduisait, les deux listes devraient rester identiques.
+report_owner_gate="$(grep "^readonly OWNER_GATE_CHECKS=" "$script" || true)"
+[[ "$report_owner_gate" == "readonly OWNER_GATE_CHECKS='[\"policy-check\", \"pr-scope-check\"]'" ]] ||
+  fail "reason=owner_gate_checks_changed"
+dispatch_owner_gate="$(grep "^readonly OWNER_GATE_CHECKS=" "$repo_root/scripts/optio/dispatch.sh" || true)"
+[[ -z "$dispatch_owner_gate" || "$dispatch_owner_gate" == "$report_owner_gate" ]] ||
+  fail "reason=check_list_drift name=OWNER_GATE_CHECKS"
 cases=$((cases + 1))
 
 # --- PLT-773 : observation des reprises natives (faux curl, aucun réseau) -----

@@ -199,9 +199,10 @@ Coupe-circuit, deux variables distinctes :
   pas non plus la reprise au dispatch. Pour arrêter les nouvelles reprises natives : vider la première variable.
 
 Après plafond : `needs_attention`, reprise manuelle (un Resume de Paul rend 3 reprises de plus). La reprise
-native n'applique ni `quota.jq` ni `owner_gate_verdict` : le quota passerelle/abonnement n'est pas refroidi
-après 429 et une porte propriétaire rouge peut provoquer jusqu'à 3 reprises inutiles. Le dispatch conserve
-ces gardes pour ses relances de ticket. Ces limites justifient le périmètre Pi seulement ; tout travail dépendant
+native n'applique ni `quota.jq` ni la porte propriétaire : le quota passerelle/abonnement n'est pas refroidi
+après 429 et une porte propriétaire rouge peut provoquer jusqu'à 3 reprises inutiles. Le dispatch garde le quota
+pour ses relances de ticket et ne crée plus de tâche de reprise de PR (PLT-915) : une porte propriétaire rouge
+ne le relance plus. Ces limites justifient le périmètre Pi seulement ; tout travail dépendant
 de l'abonnement Claude reste en attente ou est transféré explicitement vers Pi/MiniMax avant sa prise.
 
 **Release versionnée.** La release du travail planifié est

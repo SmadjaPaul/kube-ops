@@ -123,7 +123,8 @@ Une tâche dont la PR est mergée n'est pas un blocage. Quand la liste atteint 2
 que la période peut être incomplète.
 
 `attente humaine` : PR non mergée dont les seuls checks rouges sont `policy-check` ou `pr-scope-check`
-(même définition que `dispatch.sh`). Elle n'est jamais récurrente. L'API Optio ne donne pas le nom des
+(cette liste est celle du rapport : le dispatch ne classe plus un check rouge en porte du propriétaire
+depuis PLT-915). Elle n'est jamais récurrente. L'API Optio ne donne pas le nom des
 checks : `--weekly` les lit sur GitHub, avec `TRIAGE_GITHUB_READ_TOKEN` s'il est défini, sinon sans jeton
 (dépôts publics seulement, 60 requêtes par heure). Une PR illisible reste `PR bloquée` et le résumé en
 donne le nombre.
