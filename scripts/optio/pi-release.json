@@ -51,7 +51,7 @@
     }
   ],
   "pi": {
-    "image": "ghcr.io/smadjapaul/factory-optio-pi@sha256:4844736b3ad009bf3aff9f75fb964b8c05e4efe44658ad946f993d2979ff158a",
+    "image": "ghcr.io/smadjapaul/factory-optio-pi@sha256:2c72c2f5cd70d774dcb01740ed0620356afa7b131215b51cd17e481cec0f6dbd",
     "bundles": {
       "harness": "ghcr.io/smadjapaul/factory-bundles@sha256:24c2f88a67f72dad82ab948046ce772fcf242846f7b8308ebcde709f7dd03b3d",
       "atlas": "ghcr.io/smadjapaul/factory-bundles@sha256:24c2f88a67f72dad82ab948046ce772fcf242846f7b8308ebcde709f7dd03b3d",
