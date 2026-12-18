@@ -14,3 +14,11 @@ repos:
         language: system
         pass_filenames: false
         always_run: true
+      - id: pr-size-warning
+        name: taille de PR (avertissement, non bloquant)
+        entry: bash scripts/pr-size-warning.sh
+        language: system
+        pass_filenames: false
+        always_run: true
+        verbose: true
+        stages: [pre-commit, pre-push]
