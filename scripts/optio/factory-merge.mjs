@@ -117,13 +117,21 @@ async function postMerge(api, { root }, number, mergeSha) {
 // par sa PR (fusionnée, `merge_commit_sha` identique). Sinon, ou si la PR est illisible : circuit_open, aucun merge.
 // Un post_merge en échec ne défait pas le merge ; la levée est un fichier versionné (factory-merge-lifts.json).
 async function circuitOpen(api, { root, policy }, lifts) {
-  const commits = await api(`${root}/commits?sha=${policy.base}&per_page=100`);
-  const last = commits.find((c) => /^Merged-By-Agent: factory-merge$/m.test(c.commit?.message ?? ""));
-  if (!last || lifts.has(`${policy.repo.toLowerCase()}@${last.sha}`)) return false;
+  // Jusqu'à 5 pages de 100 commits. Une page courte clôt l'historique (aucun merge du mergeur : fermé) ; 5 pages
+  // pleines sans trailer ne prouvent rien : fermé par défaut interdit, refus explicite (commit_history_unbounded).
+  let last;
+  let exhausted = false;
+  for (let page = 1; page <= 5 && !last && !exhausted; page += 1) {
+    const commits = await api(`${root}/commits?sha=${policy.base}&per_page=100&page=${page}`);
+    last = commits.find((c) => /^Merged-By-Agent: factory-merge$/m.test(c.commit?.message ?? ""));
+    exhausted = commits.length < 100;
+  }
+  if (!last) return exhausted ? null : "commit_history_unbounded";
+  if (lifts.has(`${policy.repo.toLowerCase()}@${last.sha}`)) return null;
   const ref = String(last.commit.message).match(/^PR: ([\w.-]+\/[\w.-]+)#(\d+)$/m);
-  if (!SHA.test(last.sha ?? "") || !ref || ref[1].toLowerCase() !== policy.repo.toLowerCase()) return true;
+  if (!SHA.test(last.sha ?? "") || !ref || ref[1].toLowerCase() !== policy.repo.toLowerCase()) return "circuit_open";
   const pull = await api(`${root}/pulls/${ref[2]}`);
-  return !(pull.merged === true && pull.merge_commit_sha === last.sha);
+  return pull.merged === true && pull.merge_commit_sha === last.sha ? null : "circuit_open";
 }
 
 // Une App, un jeton limité au dépôt, une passe sur ses PR. Retourne { done, merged } (merged : une PR mergée, stop).
@@ -155,7 +163,8 @@ async function passOn(policy, { mode, appId, asApp, fetchImpl, mergeTreeImpl, li
   });
   const api = client(token, fetchImpl);
   const done = [];
-  if (await circuitOpen(api, ctx, lifts)) return { done: [trace(policy, null, null, { decision: "refuse", reasons: ["circuit_open"] })] };
+  const circuit = await circuitOpen(api, ctx, lifts);
+  if (circuit) return { done: [trace(policy, null, null, { decision: "refuse", reasons: [circuit] })] };
   const open = await pages(api, `${root}/pulls?state=open&base=${policy.base}&sort=created&direction=asc`);
   for (const { number, user, head, draft } of open) {
     let attempted = false;
@@ -231,7 +240,7 @@ export async function run({ mode, appId, pem, fetchImpl = fetch, mergeTreeImpl =
 
 // Sortie non nulle : post-merge en échec, erreur fatale d'un dépôt, ou App absente d'un dépôt activé (ancien http_404).
 export const failedLine = (line) => line.post_merge === "FAIL" || (line.decision === "error" && line.pr === null) || line.reasons?.includes("app_not_installed") === true ||
-  line.reasons?.includes("circuit_open") === true || line.reasons?.includes("repo_private_anonymous_read") === true;
+  line.reasons?.includes("circuit_open") === true || line.reasons?.includes("commit_history_unbounded") === true || line.reasons?.includes("repo_private_anonymous_read") === true;
 
 if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {

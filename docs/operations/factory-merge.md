@@ -121,12 +121,12 @@ séparée par des virgules) restreint les dépôts demandés ; un dépôt demand
 ### Disjoncteur et dépôts privés (PLT-639)
 
 **Disjoncteur après `post_merge` en échec.** Sans état dans le cluster : à chaque passage et pour chaque dépôt, après
-le jeton et avant de lister les PR, le moteur lit les 100 derniers commits de la base, retient le plus récent portant
+le jeton et avant de lister les PR, le moteur lit les commits de la base (jusqu'à 5 pages de 100), retient le plus récent portant
 `Merged-By-Agent: factory-merge`, relit sa PR (trailer `PR: dépôt#n`) et exige `merged: true` et `merge_commit_sha`
 égal à ce commit. Sinon (ou trailer illisible, ou dépôt du trailer différent) : ligne `refuse` avec `circuit_open`,
 aucun jugement ni merge, sortie non nulle du Job (alerte). Le merge n'est jamais défait. Une relecture qui échoue
 (erreur GitHub) lève une erreur : même arrêt, sortie non nulle. Un échec transitoire se referme seul au passage suivant ;
-un échec réel reste ouvert. Levée après contrôle manuel : ajouter `{"repo", "merge_sha", "at", "by"}` à
+un échec réel reste ouvert. Si 5 pages pleines (500 commits) ne contiennent aucun merge du mergeur, rien n'est prouvé : refus `commit_history_unbounded`, sortie non nulle (fail-closed ; seule une page courte prouve l'absence de merge). Levée après contrôle manuel : ajouter `{"repo", "merge_sha", "at", "by"}` à
 `scripts/optio/factory-merge-lifts.json` (fichier réservé : une PR relue, Paul merge). Limite : un `merge_failed`
 sans commit sur la base n'est pas visible par ce mécanisme (le passage s'arrête déjà après tout PUT).
 
@@ -134,7 +134,7 @@ sans commit sur la base n'est pas visible par ce mécanisme (le passage s'arrêt
 et avant tout jeton. 404 (privé ou absent) ou `private` différent de `false` : ligne `repo_not_qualified` avec la raison
 `repo_private_anonymous_read`, aucun autre appel, sortie non nulle ; autre erreur : `error`. Le registre accepte le
 champ optionnel `visibility` (`public` ou `private`, déclaré à l'admission) ; une entrée `enabled: true` déclarée
-`private` (ou `private: true`) est refusée (`policy_invalid`). kube-ops (public) est inchangé. Remplace l’ancienne limite
+`private` (ou `private: true`) est refusée (`policy_invalid`). kube-ops (public) est inchangé. Limite anonyme : 60 appels/h par IP ; à `*/10`, 6 appels/h par dépôt activé, soit environ 10 dépôts au plus avec ce seul appel. Un 403 ou 429 (limite atteinte) finit en ligne `error` fail-closed (sortie non nulle, aucun merge). Remplace l’ancienne limite
 (dépôt privé : `git_failed`).
 
 Admission d'un dépôt, une PR relue par dépôt (le fichier est réservé : Paul merge) :
