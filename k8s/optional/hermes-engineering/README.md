@@ -12,7 +12,7 @@ Disponibles, preuve RUNTIME :
 
 - Conversation réelle par la voie administrateur : `hermes chat -q "<demande>" -Q` dans le pod, PASS. La recette par l'interface web avec la session de Paul reste NOT_TESTED.
 - Serveur MCP « engineering » : 19 outils.
-  - Linear : 4 lectures ; écriture bornée `save_issue` (création dans Platform et Products ; mise à jour par id, voir « Écarts au 14/12 ») et `save_comment` (ajout). Le schéma générique `save_issue` n'est pas une permission : suppression, administration, portes humaines, assignee et delegate sont refusés.
+  - Linear : 4 lectures ; écriture bornée `save_issue` (création dans Platform et Products ; mise à jour par id, voir « Écarts au 14/12 ») et `save_comment` (ajout). Retrait de label par nom : wip:optio, exec:*, agent:*, Différé, Intake et Needs-operator (PLT-746, conditions dans FACTORY-SUIVI.md) ; jamais Attend:*. Le schéma générique `save_issue` n'est pas une permission : suppression, administration, portes humaines, assignee et delegate sont refusés.
   - Argo CD : `list_applications` et `get_application` (#2648).
   - GitHub : 8 lectures, App `smadja-engineering-read` (#2644, inventaire Atlas `docs/github-apps.md`).
   - Optio : `optio_list_work`, `optio_get_work`, `optio_list_runs`.
@@ -85,7 +85,7 @@ Rollback: the root registers an Argo Application, not its workloads; do not invo
 
 Le 15/12 la recréation du PVC `hermes-data` a fait perdre les deux fichiers du job, présents seulement sur le volume.
 
-Mécanisme : `render_application.py` génère le ConfigMap `hermes-factory-suivi` à partir des seules sources Git, `factory_monitor.py` et la section « Consigne » de `FACTORY-SUIVI.md` (`render_application.py --print-prompt`, 5333 octets). Le Deployment monte les deux clés en lecture seule (`subPath`) sur `/opt/data/hermes-home/scripts/factory_monitor.py` et `/opt/data/hermes-home/scripts/factory-suivi-prompt.txt`. Un changement de source modifie l'annotation `checksum/hermes-factory-suivi` et redémarre le pod. Aucun droit ajouté : ni RBAC, ni jeton Kubernetes, ni egress, ni outil MCP. La dérive est détectée par `test_render_application.py` (Application versionnée comparée au rendu, ConfigMap comparé aux sources).
+Mécanisme : `render_application.py` génère le ConfigMap `hermes-factory-suivi` à partir des seules sources Git, `factory_monitor.py` et la section « Consigne » de `FACTORY-SUIVI.md` (`render_application.py --print-prompt`, 6220 octets). Le Deployment monte les deux clés en lecture seule (`subPath`) sur `/opt/data/hermes-home/scripts/factory_monitor.py` et `/opt/data/hermes-home/scripts/factory-suivi-prompt.txt`. Un changement de source modifie l'annotation `checksum/hermes-factory-suivi` et redémarre le pod. Aucun droit ajouté : ni RBAC, ni jeton Kubernetes, ni egress, ni outil MCP. La dérive est détectée par `test_render_application.py` (Application versionnée comparée au rendu, ConfigMap comparé aux sources).
 
 Limite : l'état du job (identifiant, prochaine échéance, historique) est dans le PVC et n'est pas dans Git ; le job est donc recréé à la main après une recréation du PVC. Ne pas modifier les deux fichiers dans le pod : le montage est en lecture seule, la source est ce dossier.
 

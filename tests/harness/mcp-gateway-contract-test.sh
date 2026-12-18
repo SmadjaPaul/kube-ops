@@ -197,7 +197,7 @@ for route in routes:
     processors = (pol.get("mcpGuardrails") or {}).get("processors") or []
     engineering_guards = [
         "mcp.params.name.endsWith(\"save_issue\") && !(has(mcp.params.arguments) && ((has(mcp.params.arguments.team) && mcp.params.arguments.team in [\"Platform\", \"Products\", \"PLT\", \"PRD\"] && has(mcp.params.arguments.title) && has(mcp.params.arguments.description) && mcp.params.arguments.all(k, k in [\"team\", \"title\", \"description\", \"priority\"])) || (has(mcp.params.arguments.id) && mcp.params.arguments.id.matches(r\"^(PLT|PRD)-[0-9]+$\") && mcp.params.arguments.all(k, k in [\"id\", \"state\", \"priority\", \"milestone\", \"project\", \"dueDate\", \"addLabels\", \"removeLabels\", \"blocks\", \"blockedBy\", \"removeBlocks\", \"removeBlockedBy\", \"patch\"]))))",
-        "mcp.params.name.endsWith(\"save_issue\") && has(mcp.params.arguments) && has(mcp.params.arguments.removeLabels) && (type(mcp.params.arguments.removeLabels) != list || !mcp.params.arguments.removeLabels.all(l, l.matches(r\"(?i)^(wip:optio|exec:(local|cloud)|agent:(opus|sonnet|haiku|claude|codex)|différé|intake)$\")))",
+        "mcp.params.name.endsWith(\"save_issue\") && has(mcp.params.arguments) && has(mcp.params.arguments.removeLabels) && (type(mcp.params.arguments.removeLabels) != list || !mcp.params.arguments.removeLabels.all(l, l.matches(r\"(?i)^(wip:optio|exec:(local|cloud)|agent:(opus|sonnet|haiku|claude|codex)|différé|intake|needs-operator)$\")))",
         "mcp.params.name.endsWith(\"save_issue\") && has(mcp.params.arguments) && has(mcp.params.arguments.patch) && !mcp.params.arguments.patch.all(p, p.op == \"append\")",
         "mcp.params.name.endsWith(\"save_comment\") && !(has(mcp.params.arguments) && has(mcp.params.arguments.issueId) && has(mcp.params.arguments.body) && mcp.params.arguments.all(k, k in [\"issueId\", \"body\"]) && size(mcp.params.arguments.body) > 0 && size(mcp.params.arguments.body) <= 4000)",
         "mcp.params.name.endsWith(\"save_comment\") && has(mcp.params.arguments) && has(mcp.params.arguments.body) && mcp.params.arguments.body.matches(r\"(?i)(optio-|reste\\s*:\\s*preuve|[\\\\&<\\[])\")",
@@ -235,6 +235,7 @@ for route in routes:
                     {"id": "PLT-1", "addLabels": ["wip:optio"]}, {"id": "PLT-1", "removeLabels": ["exec:local"]},
                     {"id": "PLT-1", "removeLabels": ["wip:optio", "Différé", "agent:opus", "Intake"]},
                     {"id": "PLT-1", "addLabels": ["Needs-operator"]},
+                    {"id": "PLT-1", "removeLabels": ["Needs-operator"]},
                     {"id": "PLT-1", "blockedBy": ["PLT-2"], "removeBlocks": ["PLT-3"]},
                     {"id": "PLT-1", "patch": [{"op": "append", "text": "Depot: kube-ops"}]}]
         rejected = [{}, {"id": "OPS-1", "priority": 2}, {**new, "team": "Other"}, {"team": "Platform", "title": "t"},
@@ -243,7 +244,7 @@ for route in routes:
                     {"id": "PLT-1", "team": "Products"}, {"id": "PLT-1", "title": "t"},
                     {"id": "PLT-1", "description": "d"}, {"id": "PLT-1", "duplicateOf": "PLT-2"},
                     {"id": "PLT-1", "parentId": "PLT-2"}, {"id": "PLT-1", "cycle": "1"},
-                    {"id": "PLT-1", "removeLabels": ["Needs-operator"]},
+                    {"id": "PLT-1", "removeLabels": ["Needs-operator", "Attend:décision"]},
                     {"id": "PLT-1", "removeLabels": ["exec:local", "needs operator"]},
                     {"id": "PLT-1", "removeLabels": ["ATTEND:décision"]},
                     {"id": "PLT-1", "removeLabels": ["cc3f7eef-9d19-4dd9-9537-d9579e3d7b06"]},
