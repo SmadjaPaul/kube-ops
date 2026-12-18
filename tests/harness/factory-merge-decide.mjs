@@ -48,6 +48,15 @@ test("positif : mergeable, et une relance verte dans la même suite remplace un 
   assert.deepEqual(evaluate(w), []);
 });
 
+test("retard sur main avec recouvrement : accepté tant que le merge est sans conflit ; un conflit refuse", () => {
+  const w = world();
+  w.merge.overlap = true;
+  assert.deepEqual(evaluate(w), []);
+  delete w.merge.overlap;
+  assert.deepEqual(evaluate(w), []);
+  w.merge = null;
+  assert.ok(evaluate(w).includes("merge_conflict"));
+});
 test("recommandation ne réserve rien ; un run annulé puis rejoué vert ne juge rien", () => {
   const w = world();
   w.pull.body = "Recommandation validée.";
@@ -109,7 +118,6 @@ const refused = {
   // Un succès de la voie locale n'est pas un verdict du modèle : le mergeur factory ne le merge pas.
   verdict_not_pass: [(w) => { verdict(w).output.title = "factory-review: verdict_not_approve"; },
     (w) => { Object.assign(verdict(w), { external_id: "local-review", output: { title: "factory-review: local_review_accepted" } }); }],
-  base_overlap: [(w) => { w.merge.overlap = true; }, (w) => { delete w.merge.overlap; }],
   // Suite d'une PR leurre sur le même SHA : son vert, plus récent, ne masque pas l'échec.
   "check_not_green:docs-required": [(w) => {
     required(w, "docs-required").conclusion = "failure";
