@@ -1,8 +1,10 @@
 // PLT-694 : lecture et écriture du mergeur, API GitHub simulée (aucun dépôt réel touché).
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { POLICY, run } from "../../scripts/optio/factory-merge.mjs";
+import { loadRegistry } from "../../scripts/optio/factory-merge-decide.mjs";
+import { failedLine, POLICY, run } from "../../scripts/optio/factory-merge.mjs";
 
 const pem = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ type: "pkcs8", format: "pem" });
 const HEAD = "a".repeat(40);
@@ -31,13 +33,19 @@ function world() {
   };
 }
 
-async function pass(w, { mode = "enabled", appId = POLICY.mergerAppId, at = {} } = {}) {
+async function pass(w, { mode = "enabled", appId = POLICY.mergerAppId, at = {}, lifts, registry } = {}) {
   const writes = [];
   const grants = [];
   let reads = 0;
   const reply = (body) => new Response(JSON.stringify(body));
+  const calls = [];
   const fetchImpl = async (url, options) => {
     const { pathname, searchParams } = new URL(url);
+    calls.push({ pathname, anonymous: !options.headers.authorization });
+    // Visibilité : lecture anonyme ; un dépôt privé répond 404 sans identité.
+    if (pathname === `/repos/${REPO}`) return w.private ? new Response("{}", { status: 404 }) : reply({ private: false });
+    if (pathname.endsWith("/commits")) { const page = Number(searchParams.get("page") ?? 1); return reply((w.baseCommits ?? []).slice((page - 1) * 100, page * 100)); }
+    if (pathname.endsWith("/pulls/5")) return reply(w.priorPull);
     if (pathname.endsWith("/installation")) return reply({ id: 1, permissions: w.permissions });
     if (pathname.endsWith("/access_tokens")) { grants.push(JSON.parse(options.body)); return reply({ token: "test-token" }); }
     if (options.method !== "GET") {
@@ -70,8 +78,8 @@ async function pass(w, { mode = "enabled", appId = POLICY.mergerAppId, at = {} }
     if (w.merge === "broken") throw new Error("git_failed");
     return w.merge;
   };
-  const done = await run({ mode, appId, pem, fetchImpl, mergeTreeImpl });
-  return { done, writes, grants };
+  const done = await run({ mode, appId, pem, fetchImpl, mergeTreeImpl, lifts, registry });
+  return { done, writes, grants, calls };
 }
 
 test("positif : un seul merge, SHA attendu, message fixé, jeton borné au dépôt", async () => {
@@ -174,4 +182,60 @@ test("autre App ou App élargie : arrêt avant tout jeton", async () => {
   const { done, writes, grants } = await pass(w);
   assert.deepEqual(done.map((d) => [d.decision, d.reasons.join()]), [["error", "merger_permissions_refused"]]);
   assert.deepEqual([writes.length, grants.length], [0, 0]);
+});
+
+// PLT-639 : disjoncteur. Le dernier merge du mergeur sur la base doit être confirmé par sa PR, sinon circuit_open.
+const MERGE = "e".repeat(40);
+const mergedBy = (sha) => ({ sha, commit: { message: `PR #5, tête ${HEAD}.\n\nMerged-By-Agent: factory-merge\nWorker: ${POLICY.worker.login}\nPR: ${REPO}#5\nHead: ${HEAD}` } });
+const human = { sha: "f".repeat(40), commit: { message: "chore: autre commit" } };
+
+test("disjoncteur : dernier merge non confirmé (PR non fusionnée ou autre commit) = circuit_open, aucun merge, sortie non nulle", async () => {
+  for (const priorPull of [{ merged: false, merge_commit_sha: MERGE }, { merged: true, merge_commit_sha: "d".repeat(40) }]) {
+    const w = world();
+    Object.assign(w, { baseCommits: [human, mergedBy(MERGE)], priorPull });
+    const { done, writes } = await pass(w);
+    assert.deepEqual([done.map((d) => d.reasons), writes.length, failedLine(done[0])], [[["circuit_open"]], 0, true]);
+  }
+});
+test("disjoncteur : dernier merge confirmé, ou aucun merge du mergeur, ou levée versionnée : le passage continue", async () => {
+  const ok = world();
+  Object.assign(ok, { baseCommits: [mergedBy(MERGE)], priorPull: { merged: true, merge_commit_sha: MERGE } });
+  assert.equal((await pass(ok)).done[0].decision, "merged");
+  const none = world();
+  none.baseCommits = [human];
+  assert.equal((await pass(none)).done[0].decision, "merged");
+  const lifted = world();
+  Object.assign(lifted, { baseCommits: [mergedBy(MERGE)], priorPull: { merged: false } });
+  const lifts = new Set([`${REPO.toLowerCase()}@${MERGE}`]);
+  assert.equal((await pass(lifted, { lifts })).done[0].decision, "merged");
+});
+test("dépôt privé (404 anonyme) : repo_not_qualified, aucun jeton ni autre appel, sortie non nulle", async () => {
+  const w = world();
+  w.private = true;
+  const { done, grants, calls, writes } = await pass(w);
+  assert.deepEqual(done.map((d) => d.reasons), [["repo_not_qualified", "repo_private_anonymous_read"]]);
+  assert.deepEqual([calls.map((c) => c.pathname), calls[0].anonymous, grants.length, writes.length, failedLine(done[0])], [[`/repos/${REPO}`], true, 0, 0, true]);
+});
+
+test("disjoncteur : merge non confirmé enfoui sous 100 ou 500 commits sans trailer = circuit_open (pagination, 5 pages)", async () => {
+  const filler = (n) => Array.from({ length: n }, (_, i) => ({ sha: i.toString(16).padStart(40, "0"), commit: { message: `chore: ${i}` } }));
+  for (const depth of [100, 399]) {
+    const buried = world();
+    Object.assign(buried, { baseCommits: [...filler(depth), mergedBy(MERGE)], priorPull: { merged: false, merge_commit_sha: MERGE } });
+    const a = await pass(buried);
+    assert.deepEqual([a.done.map((d) => d.reasons), a.writes.length, failedLine(a.done[0])], [[["circuit_open"]], 0, true]);
+  }
+});
+test("disjoncteur : 500 commits sans trailer = circuit_open, sauf first_merge_pending (fermé + ligne info)", async () => {
+  const filler = Array.from({ length: 500 }, (_, i) => ({ sha: i.toString(16).padStart(40, "0"), commit: { message: `chore: ${i}` } }));
+  const closed = world();
+  closed.baseCommits = filler;
+  const a = await pass(closed);
+  assert.deepEqual([a.done.map((d) => d.reasons), a.writes.length, failedLine(a.done[0])], [[["circuit_open"]], 0, true]);
+  const pending = world();
+  pending.baseCommits = filler;
+  const registry = loadRegistry({ ...JSON.parse(readFileSync(new URL("../../scripts/optio/factory-merge-policy.json", import.meta.url), "utf8")) });
+  registry.entries.set(REPO.toLowerCase(), Object.freeze({ ...registry.entries.get(REPO.toLowerCase()), first_merge_pending: true }));
+  const b = await pass(pending, { registry });
+  assert.deepEqual([b.done.map((d) => d.decision), b.done[0].reasons, failedLine(b.done[0]), b.writes.length], [["info", "merged"], ["circuit_history_bounded"], false, 1]);
 });

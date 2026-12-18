@@ -118,8 +118,26 @@ sont conservées et la sortie est non nulle. Après toute tentative de PUT de me
 passage s'arrête : jamais deux PUT. `FACTORY_MERGE_REPOS` (liste
 séparée par des virgules) restreint les dépôts demandés ; un dépôt demandé non qualifié est journalisé.
 
-Limite : la lecture du merge réel (`git merge-tree`) est anonyme ; un dépôt privé échoue (`git_failed`) tant que ce
-point n'est pas traité à l'admission.
+### Disjoncteur et dépôts privés (PLT-639)
+
+**Code fusionné, NON actif tant que `MERGE_COMMIT` (`k8s/optional/factory-review/merge-cronjob.yaml`) n'est pas avancé par une PR de pin séparée.**
+
+**Disjoncteur après `post_merge` en échec.** Sans état dans le cluster : à chaque passage et pour chaque dépôt, après
+le jeton et avant de lister les PR, le moteur lit les commits de la base (jusqu'à 5 pages de 100), retient le plus récent portant
+`Merged-By-Agent: factory-merge`, relit sa PR (trailer `PR: dépôt#n`) et exige `merged: true` et `merge_commit_sha`
+égal à ce commit. Sinon (ou trailer illisible, ou dépôt du trailer différent) : ligne `refuse` avec `circuit_open`,
+aucun jugement ni merge, sortie non nulle du Job (alerte). Le merge n'est jamais défait. Une relecture qui échoue
+(erreur GitHub) lève une erreur : même arrêt, sortie non nulle. Un échec transitoire se referme seul au passage suivant ;
+un échec réel reste ouvert. Borne : 5 pages (500 commits). Si elles ne contiennent aucun merge du mergeur, le circuit s'ouvre (`circuit_open`, fail-closed, sortie non nulle), car un échec plus ancien pourrait être masqué. Seule exception : l'entrée du registre porte `first_merge_pending: true` (booléen strict, défaut false ; dépôt neuf sans aucun merge du moteur ; posé par une PR relue à l'admission, retiré après le premier merge). Le circuit est alors fermé et le passage écrit une ligne `info` `circuit_history_bounded`. Aucune entrée existante (kube-ops compris) ne porte ce champ. Levée après contrôle manuel : ajouter `{"repo", "merge_sha", "at", "by"}` à
+`scripts/optio/factory-merge-lifts.json` (fichier réservé : une PR relue, Paul merge). Limite : un `merge_failed`
+sans commit sur la base n'est pas visible par ce mécanisme (le passage s'arrête déjà après tout PUT).
+
+**Dépôt privé refusé en amont.** Première lecture d'un dépôt : `GET /repos/{repo}` sans identité, avant `/installation`
+et avant tout jeton. 404 (privé ou absent) ou `private` différent de `false` : ligne `repo_not_qualified` avec la raison
+`repo_private_anonymous_read`, aucun autre appel, sortie non nulle ; autre erreur : `error`. Le registre accepte le
+champ optionnel `visibility` (`public` ou `private`, déclaré à l'admission) ; une entrée `enabled: true` déclarée
+`private` (ou `private: true`) est refusée (`policy_invalid`). kube-ops (public) est inchangé. Limite anonyme : 60 appels/h par IP ; à `*/10`, 6 appels/h par dépôt activé, soit environ 10 dépôts au plus avec ce seul appel. Un 403 ou 429 (limite atteinte) finit en ligne `error` fail-closed (sortie non nulle, aucun merge). Remplace l’ancienne limite
+(dépôt privé : `git_failed`).
 
 Admission d'un dépôt, une PR relue par dépôt (le fichier est réservé : Paul merge) :
 

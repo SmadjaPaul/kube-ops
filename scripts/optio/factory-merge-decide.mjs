@@ -17,7 +17,12 @@ export function loadRegistry(source = JSON.parse(fs.readFileSync(fileURLToPath(n
   const entries = new Map();
   for (const entry of source.repos ?? []) {
     if (!/^[\w.-]+\/[\w.-]+$/.test(entry.repo ?? "") || entries.has(entry.repo.toLowerCase())) throw new Error("policy_invalid");
+    // `visibility` (optionnel) : « public » ou « private », déclaré par l'admission. Un dépôt activé déclaré privé est refusé.
+    if (entry.visibility !== undefined && !["public", "private"].includes(entry.visibility)) throw new Error("policy_invalid");
+    // `first_merge_pending` (optionnel, défaut false) : booléen strict ; voir le disjoncteur de factory-merge.mjs.
+    if (entry.first_merge_pending !== undefined && typeof entry.first_merge_pending !== "boolean") throw new Error("policy_invalid");
     if (entry.enabled === true) {
+      if (entry.visibility === "private" || entry.private === true) throw new Error("policy_invalid");
       const paths = entry.paths ?? {};
       const complete = positive(source.mergerAppId) && entry.base && entry.prefix && entry.worker?.login && positive(entry.worker.id) &&
         positive(entry.checks?.["factory-review"]) && Object.values(entry.checks).every(positive) &&
@@ -31,6 +36,17 @@ export function loadRegistry(source = JSON.parse(fs.readFileSync(fileURLToPath(n
 }
 
 export const REGISTRY = loadRegistry();
+
+// Levées du disjoncteur (factory-merge-lifts.json) : un commit de merge dont le post-merge a été contrôlé à la main.
+export function loadLifts(source = JSON.parse(fs.readFileSync(fileURLToPath(new URL("./factory-merge-lifts.json", import.meta.url)), "utf8"))) {
+  const set = new Set();
+  for (const lift of source.lifts ?? []) {
+    if (!/^[\w.-]+\/[\w.-]+$/.test(lift.repo ?? "") || !/^[0-9a-f]{40}$/.test(lift.merge_sha ?? "")) throw new Error("lifts_invalid");
+    set.add(`${lift.repo.toLowerCase()}@${lift.merge_sha}`);
+  }
+  return set;
+}
+export const LIFTS = loadLifts();
 // Politique d'un dépôt qualifié ; null (absent ou non activé) = repo_not_qualified.
 export const policyFor = (repo, registry = REGISTRY) => {
   const entry = registry.entries.get(String(repo).toLowerCase());
