@@ -204,6 +204,7 @@ test("exécutable déjà exécutable dans main : accepté ; ajouté ou rendu ex�
   assert.equal(kept.refused, false);
   assert.equal(judge(({ write }) => write("scripts/plain.sh", "echo 2\n", 0o755)).refused, true); // rendu exécutable
   assert.equal(judge(({ write }) => write("scripts/new.sh", "echo 2\n", 0o755)).refused, true); // nouvel exécutable
+  assert.equal(judge(({ git }) => git("mv", "scripts/run.sh", "scripts/moved.sh")).refused, true); // renommage = ajout
 });
 test("conflit : aucun résultat ; binaire signalé", (t) => {
   assert.equal(mergeTree(repository(t, { change: edit, moved: ({ write }) => write("docs/a.md", "main\n") })), null);
