@@ -115,7 +115,7 @@ Jugement des chemins, `paths.mode` :
 - `kube-ops-scope` : règles de ce dépôt (consignes d'agents, `pr-scope-check.sh`) ; réservé à kube-ops ;
 - `reserved-list` : `reserved` (liste, vide permise : le socle reste), `maxFiles`, `maxLines`. Une entrée, avec ou sans « / » final, protège le
   fichier ET le répertoire de ce nom (`infra` interdit `infra` et `infra/main.tf` ; `tofu/` interdit `tofu` et `tofu/x`).
-  Joker repris des listes existantes : `*` = un segment, `**` = plusieurs (`plugins/*/hooks/`, `renovate.json*`) ; une
+  Joker repris des listes existantes (comparateur écrit à la main, sans expression régulière construite) : `*` reste dans un segment, `**` (segment entier) couvre zéro ou plusieurs segments (`plugins/*/hooks/`, `renovate.json*`, `**/package.json`) ; une
   entrée faite seulement de `/` et `*` est refusée.
   Socle réservé obligatoire, que le registre ne peut pas retirer : `CODEOWNERS` (racine, `.github/`, `docs/`), `.github/`,
   `scripts/optio/factory-merge*`, `AGENTS*`, `CLAUDE*`, `docs/decisions*`. Sont aussi refusés les chemins non ASCII,
@@ -156,7 +156,7 @@ la tête jugée, chemins réservés du dépôt et socle, une PR par passage, tra
 | agent-harness | privé | `validate`, `gitleaks`, `semgrep`, `osv-scanner`, `harness-score`, `policy-check` | liste de `policy.yml` ; `policy-check` rouge (approbation de Paul absente) = refus |
 | website | privé | `validate` | `apps/partner/`, `apps/partner-studio/`, `design-systems/partner/`, `content/partner/` (AGENTS.md : changement visuel Partner = accord de Maureen) |
 | homelab-infra | privé | `Markdown links and hygiene` | `terraform/github/`, `scripts/verify-main-protection.py` (règles de merge = Paul) |
-| mes-mots | privé | `check`, `browser`, `scan` | `CODEOWNERS` : `wrangler.jsonc`, `package.json`, `package-lock.json` |
+| mes-mots | privé | `check`, `browser`, `scan` | `CODEOWNERS` étendu aux occurrences imbriquées : `**/wrangler.jsonc`, `**/wrangler.toml`, `**/package.json`, `**/package-lock.json` |
 | ha-config | privé | `yamllint`, `shell-and-bootstrap`, `check-config (2026.11.2)`, `template-tests (2026.11.2)` | aucun (socle) ; renommer ces deux checks à chaque montée de HA |
 | terraform-provider-polyfin | public | `provider-go-tests`, `workflow-integrity` | aucun (socle) |
 | terraform-provider-aiostreams | public | `provider-go-tests`, `workflow-integrity` | aucun (socle) ; protection classique stricte : une PR en retard est `not_mergeable` |

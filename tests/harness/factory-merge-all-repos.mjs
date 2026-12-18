@@ -7,7 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { allowedPath, evaluate, loadRegistry, policyFor, REGISTRY } from "../../scripts/optio/factory-merge-decide.mjs";
+import { allowedPath, evaluate, loadRegistry, policyFor, REGISTRY, reservedBy } from "../../scripts/optio/factory-merge-decide.mjs";
 import { gitEnv, mergeTree } from "../../scripts/optio/factory-merge-git.mjs";
 import { run } from "../../scripts/optio/factory-merge.mjs";
 
@@ -118,7 +118,11 @@ test("chemins réservés du dépôt : refus path_outside_mandate ; policy-check 
   }
   assert.equal(allowedPath("terraform/github/kube-ops-main-ruleset.tf", policyFor("SmadjaPaul/homelab-infra").paths), false);
   assert.equal(allowedPath("apps/partner/app/page.tsx", policyFor("SmadjaPaul/website").paths), false);
-  assert.equal(allowedPath("package.json", policyFor("SmadjaPaul/mes-mots").paths), false);
+  // R2 : manifestes de mes-mots réservés à la racine ET imbriqués.
+  const mots = policyFor("SmadjaPaul/mes-mots").paths;
+  for (const f of ["package.json", "apps/web/package.json", "package-lock.json", "a/b/package-lock.json", "wrangler.jsonc",
+    "workers/api/wrangler.jsonc", "wrangler.toml", "x/wrangler.toml"]) assert.equal(allowedPath(f, mots), false, f);
+  for (const f of ["package.json.md", "docs/package.md", "src/wrangler.ts"]) assert.equal(allowedPath(f, mots), true, f);
   const hook = { ...doc, filename: "plugins/harness-core/hooks/secret-output-guard.py" };
   const { done, writes } = await pass([world("SmadjaPaul/agent-harness", { files: [hook] })], { repos: ["SmadjaPaul/agent-harness"] });
   assert.deepEqual([done[0].decision, done[0].reasons.includes("path_outside_mandate")], ["refuse", true]);
@@ -127,6 +131,26 @@ test("chemins réservés du dépôt : refus path_outside_mandate ; policy-check 
   const w = world("SmadjaPaul/agent-harness");
   w.checks.find((c) => c.name === "policy-check").conclusion = "failure";
   assert.ok((await pass([w], { repos: ["SmadjaPaul/agent-harness"] })).done[0].reasons.includes("check_not_green:policy-check"));
+});
+
+test("jokers sans RegExp construite : `*` reste dans un segment, `**` traverse, préfixe de répertoire, casse, vide", () => {
+  const yes = [["plugins/*/hooks/", "plugins/a/hooks/x.py"], ["plugins/*/hooks", "plugins/a/hooks"], ["renovate.json*", "renovate.json"],
+    ["renovate.json*", "renovate.json5"], ["**/package.json", "package.json"], ["**/package.json", "a/b/c/package.json"],
+    ["a/**/z", "a/z"], ["a/**/z", "a/b/c/z/d"], ["*.md", "x.md"], ["a*b*c", "abc"], ["a*b*c", "axxbyyc"], ["infra", "infra/main.tf"],
+    ["/infra/", "infra"], ["**", "x"]];
+  const no = [["plugins/*/hooks/", "plugins/a/b/hooks/x.py"], ["*.md", "docs/x.md"], ["renovate.json*", "x/renovate.json"],
+    ["**/package.json", "package.json5"], ["a/**/z", "a/b/zz"], ["a*b*c", "acb"], ["infra", "infrastructure.md"],
+    ["Infra", "infra"], ["infra", ""], ["", "infra"], ["/", "infra"], ["*", ""]];
+  for (const [pattern, file] of yes) assert.equal(reservedBy(pattern, file), true, `${pattern} ${file}`);
+  for (const [pattern, file] of no) assert.equal(reservedBy(pattern, file), false, `${pattern} ${file}`);
+  // Casse : allowedPath compare en minuscules des deux côtés.
+  assert.equal(allowedPath("Plugins/A/Hooks/x.py", { mode: "reserved-list", reserved: ["plugins/*/HOOKS/"], maxFiles: 1, maxLines: 1 }), false);
+  // Pas d'explosion sur un motif à plusieurs `*` et `**` (mémoïsation, glouton linéaire).
+  const long = `${"a/".repeat(40)}b`;
+  const started = Date.now();
+  assert.equal(reservedBy("**/a/**/a/**/a/**/c", long), false);
+  assert.equal(reservedBy("*a*a*a*a*a*c", "a".repeat(5000)), false);
+  assert.ok(Date.now() - started < 1000);
 });
 
 test("workers : Claude Code admis sur claude/, refusé sur optio/ ; Optio refusé sur claude/ ; inconnu écarté", async () => {

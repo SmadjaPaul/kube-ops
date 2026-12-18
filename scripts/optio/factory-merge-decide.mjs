@@ -76,21 +76,54 @@ function baseReserved(p) {
   return ["codeowners", ".github/codeowners", "docs/codeowners"].includes(p) || p === ".github" || p.startsWith(".github/") ||
     p.startsWith("scripts/optio/factory-merge") || /^(agents|claude)/.test(base) || p.startsWith("docs/decisions");
 }
+// Un segment contre un motif de segment : `*` = toute suite de caractères (jamais « / », absent d'un segment).
+// Algorithme glouton linéaire avec retour au dernier `*`, sans expression régulière construite.
+function segmentMatches(pattern, text) {
+  let p = 0;
+  let t = 0;
+  let star = -1;
+  let mark = 0;
+  while (t < text.length) {
+    if (p < pattern.length && pattern[p] !== "*" && pattern[p] === text[t]) { p += 1; t += 1; }
+    else if (p < pattern.length && pattern[p] === "*") { star = p; mark = t; p += 1; }
+    else if (star !== -1) { p = star + 1; mark += 1; t = mark; }
+    else return false;
+  }
+  while (p < pattern.length && pattern[p] === "*") p += 1;
+  return p === pattern.length;
+}
+
+// Chemin réservé par un motif. Segments séparés par « / » ; `*` reste dans un segment, `**` (segment entier) couvre
+// zéro ou plusieurs segments ; un motif qui couvre un préfixe de segments réserve tout ce qui est dessous (répertoire).
+// Casse : appelant en minuscules. Chemin ou motif vide : jamais réservé ici (le registre refuse un motif vide).
+export function reservedBy(pattern, file) {
+  const pat = String(pattern).replace(/^\/+|\/+$/g, "").split("/");
+  const segs = String(file).split("/");
+  if (pat.join("") === "" || segs.join("") === "") return false;
+  const seen = new Map();
+  const walk = (i, j) => {
+    const key = i * (segs.length + 1) + j;
+    if (seen.has(key)) return seen.get(key);
+    let ok;
+    if (i === pat.length) ok = j > 0;
+    else if (pat[i] === "**") {
+      ok = false;
+      for (let k = j; k <= segs.length && !ok; k += 1) ok = walk(i + 1, k);
+    } else ok = j < segs.length && segmentMatches(pat[i], segs[j]) && walk(i + 1, j + 1);
+    seen.set(key, ok);
+    return ok;
+  };
+  return walk(0, 0);
+}
+
 export function allowedPath(file, paths = { mode: "kube-ops-scope" }) {
   // ASCII, jugé avant toLowerCase : APFS confond « ſecrets.md » et « secrets.md ».
   if (!/^[A-Za-z0-9._/-]+$/.test(String(file))) return false;
   const p = String(file).toLowerCase();
   if (`/${p}`.includes("/.") || p.includes("mandat") || /^(agents|claude).*\.md$/.test(path.basename(p))) return false;
-  if (paths.mode === "reserved-list") return !baseReserved(p) && !paths.reserved.some((r) => {
-    // « infra » et « infra/ » protègent tous deux le fichier et le répertoire de ce nom. Joker (repris des listes
-    // existantes, ex. policy.yml d'agent-harness) : `*` = un segment, `**` = plusieurs.
-    const name = r.toLowerCase().replace(/\/+$/, "");
-    if (name.includes("*")) {
-      const glob = name.split(/(\*\*|\*)/).map((s) => (s === "**" ? ".*" : s === "*" ? "[^/]*" : s.replace(/[.+?^${}()|[\]\\]/g, "\\$&"))).join("");
-      return new RegExp(`^${glob}(?:/.*)?$`).test(p);
-    }
-    return name !== "" && (p === name || p.startsWith(`${name}/`));
-  });
+  // « infra » et « infra/ » protègent tous deux le fichier et le répertoire de ce nom. Jokers (repris des listes
+  // existantes, ex. policy.yml d'agent-harness) : reservedBy.
+  if (paths.mode === "reserved-list") return !baseReserved(p) && !paths.reserved.some((r) => reservedBy(r.toLowerCase(), p));
   if (paths.mode !== "kube-ops-scope") return false;
   if (INSTRUCTIONS.has(p)) return false;
   return true;
