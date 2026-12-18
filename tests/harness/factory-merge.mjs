@@ -215,7 +215,7 @@ test("dépôt privé (404 anonyme) : repo_not_qualified, aucun jeton ni autre ap
   assert.deepEqual([calls.map((c) => c.pathname), calls[0].anonymous, grants.length, writes.length, failedLine(done[0])], [[`/repos/${REPO}`], true, 0, 0, true]);
 });
 
-test("disjoncteur : merge non confirmé enfoui sous 100 commits sans trailer = circuit_open (pagination) ; historique trop long sans trailer = refus explicite", async () => {
+test("disjoncteur : merge non confirmé enfoui sous 100 commits sans trailer = circuit_open (pagination) ; 500 commits sans trailer = circuit fermé avec ligne info", async () => {
   const filler = (n) => Array.from({ length: n }, (_, i) => ({ sha: i.toString(16).padStart(40, "0"), commit: { message: `chore: ${i}` } }));
   const buried = world();
   Object.assign(buried, { baseCommits: [...filler(100), mergedBy(MERGE)], priorPull: { merged: false, merge_commit_sha: MERGE } });
@@ -224,5 +224,5 @@ test("disjoncteur : merge non confirmé enfoui sous 100 commits sans trailer = c
   const unbounded = world();
   unbounded.baseCommits = filler(500);
   const b = await pass(unbounded);
-  assert.deepEqual([b.done.map((d) => d.reasons), b.writes.length, failedLine(b.done[0])], [[["commit_history_unbounded"]], 0, true]);
+  assert.deepEqual([b.done.map((d) => d.decision), b.done[0].reasons, failedLine(b.done[0]), b.writes.length], [["info", "merged"], ["circuit_history_bounded"], false, 1]);
 });

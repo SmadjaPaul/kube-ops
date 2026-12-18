@@ -126,7 +126,7 @@ le jeton et avant de lister les PR, le moteur lit les commits de la base (jusqu'
 égal à ce commit. Sinon (ou trailer illisible, ou dépôt du trailer différent) : ligne `refuse` avec `circuit_open`,
 aucun jugement ni merge, sortie non nulle du Job (alerte). Le merge n'est jamais défait. Une relecture qui échoue
 (erreur GitHub) lève une erreur : même arrêt, sortie non nulle. Un échec transitoire se referme seul au passage suivant ;
-un échec réel reste ouvert. Si 5 pages pleines (500 commits) ne contiennent aucun merge du mergeur, rien n'est prouvé : refus `commit_history_unbounded`, sortie non nulle (fail-closed ; seule une page courte prouve l'absence de merge). Levée après contrôle manuel : ajouter `{"repo", "merge_sha", "at", "by"}` à
+un échec réel reste ouvert. Borne : 5 pages (500 commits). Si elles ne contiennent aucun merge du mergeur, le circuit est fermé (un échec plus ancien a déjà alerté à son passage) et le passage écrit une ligne `info` `circuit_history_bounded` ; un merge non confirmé hors de cette fenêtre n'est donc plus détecté. Levée après contrôle manuel : ajouter `{"repo", "merge_sha", "at", "by"}` à
 `scripts/optio/factory-merge-lifts.json` (fichier réservé : une PR relue, Paul merge). Limite : un `merge_failed`
 sans commit sur la base n'est pas visible par ce mécanisme (le passage s'arrête déjà après tout PUT).
 
