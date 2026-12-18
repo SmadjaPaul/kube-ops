@@ -98,7 +98,11 @@ const refused = {
     (w) => file(w, "docs/operations/factory-merge.md"), (w) => file(w, ".github/x.md"),
     (w) => file(w, "docs/architecture/\u017Fecrets-migration-spec.md"), (w) => file(w, "docs/architecture/\u212Aey.md")],
   out_of_scope: [(w) => file(w, "docs/architecture/a.md", { additions: 401 })],
-  file_mode: [(w) => file(w, "docs/architecture/a.md", { mode: "120000" })],
+  file_mode: [(w) => file(w, "docs/architecture/a.md", { mode: "120000" }),
+    (w) => file(w, "scripts/x.sh", { mode: "100755", baseMode: "000000" }), // nouvel exécutable
+    (w) => file(w, "scripts/x.sh", { mode: "100755", baseMode: "100644" }), // rendu exécutable
+    (w) => file(w, "scripts/x.sh", { mode: "100755" }), // mode d'origine inconnu
+    (w) => file(w, "scripts/x.sh", { mode: "120000", baseMode: "100755" })],
   binary_file: [(w) => file(w, "docs/architecture/a.md", { binary: true })],
   files_missing: [(w) => { w.merge.files = []; }],
   changes_requested: [
@@ -168,10 +172,14 @@ function repository(t, { change, moved, seed }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "merge-git-test-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const git = (...args) => execFileSync("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { encoding: "utf8" }).trim();
-  const write = (name, text) => { fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true }); fs.writeFileSync(path.join(dir, name), text); };
+  const write = (name, text, mode = 0o644) => {
+    fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
+    fs.writeFileSync(path.join(dir, name), text);
+    fs.chmodSync(path.join(dir, name), mode);
+  };
   const commit = (apply) => { apply({ git, write }); git("add", "-A"); git("commit", "-qm", "c"); return git("rev-parse", "HEAD"); };
   git("init", "-q", "-b", "main");
-  const base = commit(() => { write("docs/a.md", "1\n2\n3\n4\n5\n6\n7\n8\n"); for (const [name, text] of Object.entries(seed ?? {})) write(name, text); });
+  const base = commit(() => { write("docs/a.md", "1\n2\n3\n4\n5\n6\n7\n8\n"); for (const [name, text] of Object.entries(seed ?? {})) write(name, ...[text].flat()); });
   git("switch", "-qc", "pr");
   const head = commit(change);
   git("switch", "-q", "main");
@@ -184,6 +192,19 @@ test("renommage sur main : l'édition suit le fichier hors mandat et la PR est r
   const merge = mergeTree(repo);
   assert.deepEqual(merge.files.map((f) => [f.filename, f.mode]), [["docs/runbooks/AGENTS.md", "100644"]]);
   assert.ok(evaluate({ ...world(), merge }).includes("path_outside_mandate"));
+});
+test("exécutable déjà exécutable dans main : accepté ; ajouté ou rendu exécutable : refusé (PLT-919)", (t) => {
+  const seed = { "scripts/plain.sh": "echo 1\n", "scripts/run.sh": ["echo 1\n", 0o755] };
+  const judge = (change) => {
+    const merge = mergeTree(repository(t, { seed, change }));
+    return { merge, refused: evaluate({ ...world(), merge }).includes("file_mode") };
+  };
+  const kept = judge(({ write }) => write("scripts/run.sh", "echo 2\n", 0o755));
+  assert.deepEqual(kept.merge.files.map((f) => [f.filename, f.baseMode, f.mode]), [["scripts/run.sh", "100755", "100755"]]);
+  assert.equal(kept.refused, false);
+  assert.equal(judge(({ write }) => write("scripts/plain.sh", "echo 2\n", 0o755)).refused, true); // rendu exécutable
+  assert.equal(judge(({ write }) => write("scripts/new.sh", "echo 2\n", 0o755)).refused, true); // nouvel exécutable
+  assert.equal(judge(({ git }) => git("mv", "scripts/run.sh", "scripts/moved.sh")).refused, true); // renommage = ajout
 });
 test("conflit : aucun résultat ; binaire signalé", (t) => {
   assert.equal(mergeTree(repository(t, { change: edit, moved: ({ write }) => write("docs/a.md", "main\n") })), null);

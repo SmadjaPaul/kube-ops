@@ -63,6 +63,10 @@ Dépôt kube-ops seul ; une PR par passage ; squash avec `sha` = tête jugée et
 - fichiers jugés = résultat réel du merge, calculé dans le pod : `git merge-tree --write-tree <main> <tête>` puis
   diff avec `main` (chemins, modes, tailles ; un renommage compte comme suppression et ajout ; conflit ou binaire =
   refus). Ni `pulls/N/files`, ni le commit de test de GitHub, périmé dès que `main` avance ;
+- modes (`file_mode`) : `100644`, ou `100755` seulement si le fichier l'était déjà dans `main` (PLT-919, 18/12/2026 :
+  modifier un script exécutable existant). Refus : nouveau fichier exécutable, `100644` rendu exécutable, lien
+  symbolique, sous-module, renommage d'un exécutable (compte comme ajout). Limite : le contenu de ces scripts reste
+  dans le mandat (chemins non réservés de `pr-scope-check.sh`), qui seul borne ce que le worker peut faire exécuter ;
 - ce calcul : dépôt nu neuf sous `/tmp`, sans gabarit ni hook, lecture anonyme, aucune configuration système ou
   utilisateur (un `.gitattributes` de la PR ne peut donc nommer aucun programme). Git >= 2.38 exigé : l'image
   (Ubuntu 24.04) porte 2.43, lu dans le Dockerfile amont, NOT_TESTED dans le pod ; plus ancien = refus ;
