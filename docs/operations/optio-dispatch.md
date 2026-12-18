@@ -181,12 +181,15 @@ tâches sur Claude sans conversion des tâches existantes. Pour rendre au dépô
 fois ses tâches Pi terminées : revert de la politique `pi-image.yaml`, puis suppression du pod inactif par
 Optio. Aucun preset ou réglage du travail planifié n'est changé par ce raccord.
 
-Reprise native bornée (PLT-773) : seules les tâches Pi de ticket d'agent-harness (jamais une REPRISE, revue,
-correction ou tâche Claude Code créée par le dispatch) sont créées avec `autoResume: true`. Optio les reprend
-seul sur conflit, CI rouge ou demande de changement, 3 fois au plus. Les tâches Claude restent sous le garde
-quota du dispatch. Le dispatch ne crée aucune `[REPRISE …]` sur une tâche portant déjà `autoResume=true`, même
-si la liste des dépôts natifs est vidée ; il garde la reprise d'une PR verte (PLT-639), les relances et le claim ;
-`autoMerge` reste `false`.
+Reprise native bornée (PLT-773) : les tâches Pi de ticket d'agent-harness (jamais une REPRISE, revue ou
+correction) et, depuis PLT-915, les tâches Claude Code de ticket d'un dépôt qui n'est pas le dépôt principal
+(jamais une REPRISE, une revue ni une correction) sont créées avec `autoResume: true`. Optio les reprend
+seul sur conflit, CI rouge ou demande de changement, 3 fois au plus. Les tâches Claude du dépôt principal
+restent sous le garde quota du dispatch : leurs PR ont la voie de correction du dispatch (`[CORRIGE PR-N]`),
+que la reprise native doublerait. Le dispatch ne crée aucune `[REPRISE …]` sur une tâche portant déjà
+`autoResume=true`, même si la liste des dépôts natifs est vidée ; il garde la reprise d'une PR verte (PLT-639),
+la reprise d'une PR rouge ou en conflit d'une tâche qui n'a pas le drapeau (créée avant lui), les relances et
+le claim ; `autoMerge` reste `false`.
 
 Coupe-circuit, deux variables distinctes :
 
@@ -434,7 +437,8 @@ passent à `cancelled` (exemple : `[REVUE PR-2325 9ba9f01b]` a mergé kube-ops#2
 Cause exacte (Optio 0.26.9, `apps/api/src/workers/task-worker.ts`, `shouldEscalateNoPr`) : toute tâche de dépôt
 de type `coding` qui finit en succès sans PR nouvellement détectée passe `running -> needs_attention`
 (déclencheur `completed_without_pr`). Seules les tâches `taskType: "review"` (sous-tâches internes d'Optio) y
-échappent. `then: exits` ne change rien : c'est `autoResume: false`, posé par le dispatch hors agent-harness. Optio n'a aucune
+échappent. `then: exits` ne change rien : c'est `autoResume: false`, posé par le dispatch hors des tâches de
+ticket natives. Optio n'a aucune
 transition `needs_attention -> completed` : la seule sortie est l'annulation. Le dispatch annule donc ces
 tâches sans objet au passage suivant (étape 4 ci-dessus, `requires_state: needs_attention`) ; elles ne prennent
 aucune place (`needs_attention` n'est pas compté). Le délai de 20 min à 2 h 30 mesuré est la durée de la tâche
@@ -657,4 +661,6 @@ vert. Aucun appel réseau, aucun accès cluster, aucun travail Optio créé par 
 - Un `error_max_turns` repart une fois à neuf ; au second, le ticket est à découper. Il ne compte plus dans le
   breaker Pi : sorte neutre `budget`.
 - La reprise native d'Optio (`autoResume`) couvre tous les dépôts de `pi-release.json` par défaut
-  (`OPTIO_NATIVE_RESUME_REPOS`). Le plafond de tours se règle dans Optio (`maxTurnsCoding`, réglage du dépôt).
+  (`OPTIO_NATIVE_RESUME_REPOS`), et depuis PLT-915 les tâches Claude Code de ticket des dépôts qui n'en font
+  pas partie (jamais celle du dépôt principal). Le plafond de tours se règle dans Optio (`maxTurnsCoding`,
+  réglage du dépôt).

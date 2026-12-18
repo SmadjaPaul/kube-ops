@@ -1027,6 +1027,36 @@ done
 grep -Fq "Ne merge pas." <<<"$body" && fail "reason=kube_ops_consigne case=other-repo"
 cases=$((cases + 1))
 
+# PLT-915 : le dispatch ne crée plus de tâche de reprise de PR (PLT-915). La reprise d'une PR
+# d'un autre dépôt est celle d'Optio (autoResume) : la tâche qui l'ouvre doit donc porter le
+# drapeau, sans quoi sa PR resterait ouverte en CI rouge ou en conflit. La tâche du dépôt
+# principal garde autoResume à false : sa PR a la voie de correction du dispatch.
+dir="$(setup_case native-foreign-claude linear-one-ticket.json optio-tasks-empty.json github-pulls-empty.json)"
+set_repo "$dir" agent-harness
+run_dispatch "$dir" --apply
+expect_rc "$dir" 0 native-foreign-claude
+expect_counter "$dir" created 1 native-foreign-claude
+jq -e '.agentType == "claude-code" and .autoResume == true' \
+  <<<"$(body_of "$dir" "/api/tasks")" >/dev/null ||
+  fail "reason=foreign_claude_task_not_native case=native-foreign-claude body=$(body_of "$dir" "/api/tasks")"
+cases=$((cases + 1))
+dir="$(setup_case native-main-claude linear-one-ticket.json optio-tasks-empty.json github-pulls-empty.json)"
+run_dispatch "$dir" --apply
+expect_rc "$dir" 0 native-main-claude
+expect_counter "$dir" created 1 native-main-claude
+jq -e '.autoResume == false' <<<"$(body_of "$dir" "/api/tasks")" >/dev/null ||
+  fail "reason=main_claude_task_native case=native-main-claude body=$(body_of "$dir" "/api/tasks")"
+cases=$((cases + 1))
+# Un dépôt hors de la liste de reprise native n'a pas de reprise : la tâche n'est pas native.
+dir="$(setup_case native-outside-list linear-one-ticket.json optio-tasks-empty.json github-pulls-empty.json)"
+set_repo "$dir" agent-harness
+OPTIO_NATIVE_RESUME_REPOS="kube-ops" run_dispatch "$dir" --apply
+expect_rc "$dir" 0 native-outside-list
+expect_counter "$dir" created 1 native-outside-list
+jq -e '.autoResume == false' <<<"$(body_of "$dir" "/api/tasks")" >/dev/null ||
+  fail "reason=outside_list_task_native case=native-outside-list body=$(body_of "$dir" "/api/tasks")"
+cases=$((cases + 1))
+
 # Le fichier de release reprend la forme de ticket_context.py --factory-repos.
 pi_release_fixture() {
   jq -n --arg image "ghcr.io/test/worker@sha256:$(printf '%064d' 1)" \
