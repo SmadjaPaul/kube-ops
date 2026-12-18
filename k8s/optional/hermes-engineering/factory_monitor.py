@@ -24,7 +24,8 @@ def active_queue(tickets):
     """
     return sum(1 for status, labels in tickets
                if status not in ("Done", "Canceled", "Cancelled", "Duplicate")
-               and "wip:optio" in labels and "Needs-operator" not in labels)
+               and "wip:optio" in labels
+               and "needs-operator" not in {label.lower() for label in labels})
 
 
 def main():
