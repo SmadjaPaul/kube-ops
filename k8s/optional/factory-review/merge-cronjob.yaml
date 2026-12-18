@@ -57,7 +57,7 @@ spec:
                   test "$(git rev-parse HEAD)" = "$MERGE_COMMIT"
               env:
                 - {name: HOME, value: /tmp}
-                - {name: MERGE_COMMIT, value: "e4b6b3052332df22d2a88e41f964c9130935bc88"}
+                - {name: MERGE_COMMIT, value: "a8ece6fdc0e50f559f3d15c04abe4d58be7b20e6"}
               securityContext: &csc
                 allowPrivilegeEscalation: false
                 readOnlyRootFilesystem: true
