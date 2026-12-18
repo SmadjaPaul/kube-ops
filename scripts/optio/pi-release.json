@@ -44,6 +44,12 @@
       "factory_merge": "policy"
     },
     {
+      "name": "content-factory",
+      "entrypoint": "AGENTS.md",
+      "factory_profile": "content",
+      "factory_merge": "pr-only"
+    },
+    {
       "name": "Atlas",
       "entrypoint": "AGENTS.md",
       "factory_profile": "atlas",
