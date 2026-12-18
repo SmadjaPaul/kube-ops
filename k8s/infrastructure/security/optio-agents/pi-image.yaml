@@ -60,6 +60,7 @@ spec:
             - https___github.com_smadjapaul_terraform-provider-aiostreams
             - https___github.com_smadjapaul_agent-harness
             - https___github.com_smadjapaul_website
+            - https___github.com_smadjapaul_kube-ops
 
 ---
 apiVersion: admissionregistration.k8s.io/v1
@@ -101,3 +102,4 @@ spec:
             - https___github.com_smadjapaul_terraform-provider-aiostreams
             - https___github.com_smadjapaul_agent-harness
             - https___github.com_smadjapaul_website
+            - https___github.com_smadjapaul_kube-ops

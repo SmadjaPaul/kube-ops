@@ -81,6 +81,8 @@ Atlas n'y figure pas : sans CI hébergée, aucune PR n'y est verte pour un merge
   consigne enregistrée, qui peut ordonner un merge. Le ticket est prévenu ; le triage le remet en Todo et une tâche
   neuve reçoit la consigne actuelle.
 * Un dépôt principal (`--repo-url`) sans merge LLM ne reçoit ni revue ni relance de revue : la consigne REVUE merge.
+  Depuis l'admission de kube-ops (PLT-639), c'est le cas de kube-ops lui-même : le merge de ses PR revient au
+  moteur `factory-merge` et à Paul pour les chemins réservés, plus à la consigne REVUE.
 * Dépendance : la règle n'existe que si le passage lit la release. Le travail planifié « Orchestrateur sans LLM »
   (Optio, ae417dc8) télécharge `pi-release.json` depuis `main` et s'arrête si le téléchargement échoue
   (`curl -f … || exit 1`), puis lance `dispatch.sh --apply --pi-release`. Sans `--pi-release`, ou avec `pi.admit`
