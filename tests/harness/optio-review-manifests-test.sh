@@ -284,7 +284,7 @@ has '[.[] | select(.kind == "ExternalSecret" and .spec.target.name == "factory-r
 # PLT-694 : mergeur actif sur la documentation seule, code épinglé ; sa clé n'est montée que dans son pod.
 merge='.[] | select(.kind == "CronJob" and .metadata.name == "factory-merge") | .spec.jobTemplate.spec.template.spec'
 has "[$merge | .containers[].env[] | select(.name == \"FACTORY_MERGE\") | .value] == [\"enabled\"]" merge-enabled
-has "[$merge | .initContainers[].env[] | select(.name == \"MERGE_COMMIT\") | .value] == [\"749223ffcdbe7f7e4d22c402e03e78a8cdde70b9\"]" merge-commit
+has "[$merge | .initContainers[].env[] | select(.name == \"MERGE_COMMIT\") | .value] == [\"141ae30c96f4134f3cb2a36aaf6f315193d8e1f8\"]" merge-commit
 has "[$merge | .containers[].command] == [[\"node\", \"/work/kube-ops/scripts/optio/factory-merge.mjs\"]]" merge-command
 # Le pod clone le dépôt sous /tmp : trop petit, une grosse PR le fait évincer à chaque passage.
 has "[$merge | .volumes[] | select(.name == \"tmp\") | .emptyDir.sizeLimit] == [\"1Gi\"]" merge-tmp
