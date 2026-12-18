@@ -98,7 +98,9 @@ readonly SENSITIVE_RULES=(
 # Une entrée qui finit par « / » couvre le répertoire et tout son contenu ; une entrée
 # qui finit par « * » couvre les chemins qui commencent par son préfixe ; un « * » au
 # milieu (k8s/clusters/*/bootstrap/) vaut un nom de cluster quelconque ; sinon l'entrée
-# est le chemin exact, à la racine du dépôt.
+# est le chemin exact, à la racine du dépôt. Une entrée à « * » au milieu qui ne finit ni par
+# « / » ni par « * » (k8s/applications/*/kustomization.yaml) exige la même profondeur que
+# l'entrée : « * » ne traverse pas de « / ». La casse est ignorée.
 readonly RESERVED_PATHS=(
   # Workflows GitHub (D-2026-11-30-06) et configuration de Renovate (merge sans revue).
   '.github/'
@@ -166,18 +168,36 @@ readonly RESERVED_PATHS=(
   'k8s/applications/platform/optio/networkpolicy.yaml'
   'k8s/applications/platform/optio/argocd-app.yaml'
   'k8s/applications/platform/optio/values.yaml'
+  # Durcissement PLT-639 (revue adverse de l'admission de kube-ops à Pi) : sécurité, réseau,
+  # contrôleurs et previews en entier ; exposition publique, base et ARC par cluster ;
+  # câblage des applications (kustomization de catégorie ; les manifestes d'une application
+  # restent hors liste, ce sont les changements ordinaires des workers) ; runners ARC.
+  'k8s/infrastructure/security/'
+  'k8s/infrastructure/network/'
+  'k8s/infrastructure/controllers/'
+  'k8s/infrastructure/previews/'
+  'k8s/clusters/*/cloudflared/'
+  'k8s/clusters/*/baseline/'
+  'k8s/applications/kustomization.yaml'
+  'k8s/applications/*/kustomization.yaml'
+  'k8s/clusters/*/kustomization.yaml'
+  'k8s/optional/github-actions-arc*/'
+  'k8s/clusters/*/arc-*/'
 )
 
 # Même consigne REVUE, dernière entrée : « any rbac, role, rolebinding or secret store file ».
 # Ces catégories n'ont pas de chemin fixe : le seul signal déterministe dans ce dépôt est
 # le nom du fichier. Les motifs ci-dessous sont donc des sous-chaînes du nom de fichier,
 # appliquées aux manifestes Kubernetes (.yaml, .yml), seuls fichiers qui portent ces objets.
-# « role » couvre Role, ClusterRole, RoleBinding et ClusterRoleBinding.
+# « role » couvre Role, ClusterRole, RoleBinding et ClusterRoleBinding. La casse est ignorée
+# (Role.yaml, SecretStore.yaml) ; ExternalSecret et ses variantes s'ajoutent (PLT-639).
 readonly RESERVED_FILE_PATTERNS=(
   'rbac'
   'role'
   'secretstore'
   'secret-store'
+  'externalsecret'
+  'external-secret'
 )
 
 usage() {
@@ -189,25 +209,38 @@ die() {
   exit 2
 }
 
+# Entrées en minuscules, calculées une fois (la casse du chemin est ignorée).
+RESERVED_LOWER=()
+for _entry in "${RESERVED_PATHS[@]}"; do
+  RESERVED_LOWER+=("$(printf '%s' "$_entry" | tr '[:upper:]' '[:lower:]')")
+done
+unset _entry
+
 # Entrée réservée trouvée : écrit l'entrée correspondante, sinon code 1.
 reserved_path_rule() {
-  local path=$1
-  local entry
+  local path=$1 lpath entry lentry i=0
+  lpath=$(printf '%s' "$path" | tr '[:upper:]' '[:lower:]')
   for entry in "${RESERVED_PATHS[@]}"; do
+    lentry=${RESERVED_LOWER[$i]}
+    i=$((i + 1))
     # « * » dans une entrée vaut un segment ou un suffixe quelconque (motif bash non cité).
-    if [[ "$entry" == */ ]]; then
+    if [[ "$lentry" == */ ]]; then
       # shellcheck disable=SC2053
-      if [[ "$path" == ${entry}* ]]; then
+      if [[ "$lpath" == ${lentry}* ]]; then
         printf '%s\n' "$entry"
         return 0
       fi
-    elif [[ "$entry" == *'*'* ]]; then
+    elif [[ "$lentry" == *'*'* ]]; then
       # shellcheck disable=SC2053
-      if [[ "$path" == ${entry} ]]; then
-        printf '%s\n' "$entry"
-        return 0
+      if [[ "$lpath" == ${lentry} ]]; then
+        # Sans « * » final, « * » ne traverse pas de « / » : même nombre de segments.
+        if [[ "$lentry" == *'*' ]] ||
+          [[ "${lpath//[!\/]/}" == "${lentry//[!\/]/}" ]]; then
+          printf '%s\n' "$entry"
+          return 0
+        fi
       fi
-    elif [[ "$path" == "$entry" ]]; then
+    elif [[ "$lpath" == "$lentry" ]]; then
       printf '%s\n' "$entry"
       return 0
     fi
@@ -220,6 +253,7 @@ reserved_file_rule() {
   local path=$1
   local base=${path##*/}
   local pattern
+  base=$(printf '%s' "$base" | tr '[:upper:]' '[:lower:]')
   case "$base" in
     *.yaml | *.yml) ;;
     *) return 1 ;;
