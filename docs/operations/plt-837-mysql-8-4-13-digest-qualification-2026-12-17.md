@@ -5,9 +5,9 @@ Statut : **digest qualifié sur `main`** — la tête qualifiée est le commit `
 La PR Renovate `renovate/mysql-8.4.13` (kube-ops#2145) remplace le digest de l'image
 `mysql:8.4.13` du StatefulSet `fleet-mysql-fast` (namespace `fleet`,
 `k8s/optional/fleet/mysql.yaml`, rendu par l'Application Argo `apps-platform`).
-Cette fiche est la qualification de ce changement : elle fige la tête qualifiée,
-les checks de la PR et ceux de la fusion, la voie de merge, la fenêtre de
-redémarrage et le reste à prouver.
+Cette fiche est la qualification de ce changement : elle fige la phase, la tête
+qualifiée, les preuves CI, la voie de merge, la fenêtre de redémarrage et le
+reste à prouver.
 
 ## Périmètre
 
@@ -19,63 +19,68 @@ redémarrage et le reste à prouver.
 | Ligne | 8.4.13 (LTS 8.4 ; `renovate.json` n'admet que les lignes MySQL 8.4 et 9.7) |
 | Diff | 1 fichier, 1 ligne : l'image seule |
 
-Valeurs de référence de la qualification, relues par
-`tests/harness/fleet-mysql-digest-qualification-test.sh` :
+## Valeurs de référence
+
+Valeurs relues par `tests/harness/fleet-mysql-digest-qualification-test.sh` :
 
 - `digest_qualifie` : `mysql:8.4.13@sha256:32e5836cf9530d670b55a27114f647c7d6bca27efacb87b47f83b41e7362c378`
 - `pr_qualifiee` : `2145`
+- `tete_pr` : `ae3a2c9564c71e53cb10e07b26ce02cc2e96e946`
 - `tete_qualifiee` : `e438a1be61c3ee6e079fe7219abf4d336977a552`
+- `phase` : `sur-main`
 
-`tete_qualifiee` est l'état qualifié sur `main` : le commit qui porte le digest
-qualifié, c'est-à-dire la fusion squash de la PR `kube-ops#2145`. C'est une
-valeur durable (un commit de `main`), donc contrôlable par le contrat : existence,
-ancêtre de la branche de base, diff limité à la ligne de l'image, message citant
-la PR qualifiée, horodatage hors de la fenêtre protégée.
+### Les deux phases de la qualification
 
-## Qualification
+La phase est l'état de la qualification. Le contrat la **déduit de
+l'historique**, il ne se contente pas de lire une valeur déclarée : la phase
+déclarée doit correspondre à ce que Git montre.
 
-| Point | Verdict | Fait | Source |
+| Phase | Quand | Tête qualifiée | Contrôle |
 |---|---|---|---|
-| Tête qualifiée | PASS | `e438a1be61c3ee6e079fe7219abf4d336977a552`, créée par la fusion squash de `kube-ops#2145` le 2026-12-17T07:41:14Z (parent unique `18ea561e4bb09d9641ff1c998f260b02b92d41eb`, main du 2026-12-17T07:41:09Z) : c'est le commit de `main` qui porte le digest `sha256:32e5836...`, et son diff porte 1 fichier et 1 ligne, l'image seule | `git show e438a1be6` |
-| Tête de la PR et changements concurrents | PASS | la fusion est un **squash** : la tête de la PR `ae3a2c9564c71e53cb10e07b26ce02cc2e96e946` (parent `108caaefdbcaaaa718467c8ba68420af4875bda0`, main du 2026-12-11T19:41:40Z) n'est donc pas dans l'historique de `main` ; elle reste dans la PR `kube-ops#2145` et la branche `renovate/mysql-8.4.13` a été supprimée après la fusion (l'API GitHub renvoie 404 sur cette branche) | API GitHub (PR #2145), `git show e438a1be6` |
-| Checks de la PR | PASS | `docs-required`, `pr-scope-check`, `workflow-integrity`, `factory-review` et `v1-contract` au succès sur la tête de PR `ae3a2c95...` (2026-12-11T19:45Z, `factory-review` à 19:55Z ; `pr-scope-check` rejoué les 12 et 13/12) | check-runs GitHub de la tête de PR |
-| Checks de la fusion | PASS | `v1-contract`, `gitleaks`, `osv-scanner` et `semgrep` au succès sur la tête qualifiée `e438a1be6...` (2026-12-17T07:41Z) | check-runs GitHub de la tête qualifiée |
-| Revue requise | PASS | `factory-review` au succès le 2026-12-11T19:55:41Z ; aucune demande de changement | check-runs GitHub de la tête de PR |
-| Voie de merge protégée | PASS | fusion par l'agent admin du Mac (D-2026-12-08-03) le 2026-12-17T07:41:15Z ; `scripts/optio/pr-gate.sh` : OK, aucun chemin réservé ; `pr-scope-check` vert | commentaire de merge de kube-ops#2145 |
-| Fenêtre de redémarrage | PASS | fusion à 07:41:14Z, **hors** de la fenêtre 01:00–06:00 UTC qui protège les redémarrages de bases et de caches à volume | horodatage du commit de fusion |
-| Âge du digest | PASS | l'image a été construite le 2026-12-07T23:11:39Z et publiée le 08/12 UTC : 9 jours au moment de la fusion, au-delà du `minimumReleaseAge` global de 3 jours de `renovate.json` | registre Docker Hub, API des manifests |
+| `avant-merge` | le digest n'est pas encore sur la branche de base | la tête de la PR qualifiée | elle existe dans le clone, elle n'est pas encore sur la branche de base, son diff ne porte que le digest, son message cite la PR |
+| `sur-main` | le digest est sur la branche de base | le commit de la branche de base qui a introduit le digest | c'est un commit durable de la base, son diff ne porte que le digest, son message cite la PR, la fusion est hors de la fenêtre protégée |
 
-### La tête de la PR est une preuve citée, pas une valeur du contrat
+Un digest Renovate nouveau se qualifie donc **avant** son merge, en phase
+`avant-merge` ; la fiche passe en `sur-main` quand la fusion est faite. À
+l'inverse, un commit de branche ne peut pas se faire passer pour une fusion :
+en phase `sur-main`, la tête qualifiée est nécessairement le commit que la
+branche de base désigne.
 
-La tête de la PR `ae3a2c9564c71e53cb10e07b26ce02cc2e96e946` est citée comme
-preuve (c'est elle que la revue a regardée), mais elle n'est pas une valeur que le
-contrat contrôle : la branche `renovate/mysql-8.4.13` a été supprimée après la
-fusion, l'objet n'existe donc dans aucun clone et un contrat statique, hors ligne,
-ne peut pas exiger son existence — il ferait échouer la CI de `main` dès la
-suppression de la branche. L'ancrage contrôlable est la tête qualifiée, un commit
-de `main`, et c'est à elle que le contrat rattache les résultats des checks.
+La tête de PR `ae3a2c95...` reste une **preuve citée** : la branche
+`renovate/mysql-8.4.13` a été supprimée après la fusion (l'API GitHub renvoie
+404 sur cette branche), l'objet n'existe donc dans aucun clone et un contrat
+statique, hors ligne, ne peut pas en exiger l'existence. L'ancrage durable,
+c'est le commit de la branche de base.
 
-### Checks de la PR `kube-ops#2145`
+## Preuves CI
 
-| Check | Cible | Verdict | Fait le |
-|---|---|---|---|
-| `docs-required` | `kube-ops#2145` | PASS | 2026-12-11T19:45Z |
-| `pr-scope-check` | `kube-ops#2145` | PASS | 2026-12-11T19:45Z |
-| `workflow-integrity` | `kube-ops#2145` | PASS | 2026-12-11T19:45Z |
-| `factory-review` | `kube-ops#2145` | PASS | 2026-12-11T19:55Z |
-| `v1-contract` | `kube-ops#2145` | PASS | 2026-12-11T19:45Z |
+Chaque check requis est cité avec la SHA exacte sur laquelle il a tourné, sa
+conclusion, son horodatage et son URL de run. Le contrat recoupe ces entrées
+avec Git : la cible annoncée doit être la tête attendue, la conclusion doit
+être `success`, l'horodatage doit être cohérent avec les dates de commit. Une
+mention « PASS » en prose ne suffit pas et serait refusée.
 
-### Checks de la fusion sur `main`
+```json
+[
+  {"check": "docs-required", "head_sha": "ae3a2c9564c71e53cb10e07b26ce02cc2e96e946", "conclusion": "success", "completed_at": "2026-12-11T19:45:21Z", "run_url": "https://github.com/SmadjaPaul/kube-ops/actions/runs/48861514121/job/150253387341"},
+  {"check": "pr-scope-check", "head_sha": "ae3a2c9564c71e53cb10e07b26ce02cc2e96e946", "conclusion": "success", "completed_at": "2026-12-11T19:45:17Z", "run_url": "https://github.com/SmadjaPaul/kube-ops/actions/runs/48861509221/job/150253370424"},
+  {"check": "workflow-integrity", "head_sha": "ae3a2c9564c71e53cb10e07b26ce02cc2e96e946", "conclusion": "success", "completed_at": "2026-12-11T19:45:20Z", "run_url": "https://github.com/SmadjaPaul/kube-ops/actions/runs/48861509265/job/150253368785"},
+  {"check": "factory-review", "head_sha": "ae3a2c9564c71e53cb10e07b26ce02cc2e96e946", "conclusion": "success", "completed_at": "2026-12-11T19:55:42Z", "run_url": "https://github.com/SmadjaPaul/kube-ops/runs/150259952172"},
+  {"check": "v1-contract", "head_sha": "ae3a2c9564c71e53cb10e07b26ce02cc2e96e946", "conclusion": "success", "completed_at": "2026-12-11T19:55:32Z", "run_url": "https://github.com/SmadjaPaul/kube-ops/actions/runs/48861514115/job/150253386294"},
+  {"check": "v1-contract", "head_sha": "e438a1be61c3ee6e079fe7219abf4d336977a552", "conclusion": "success", "completed_at": "2026-12-17T07:49:26Z", "run_url": "https://github.com/SmadjaPaul/kube-ops/actions/runs/50002939848/job/154133389659"}
+]
+```
 
-| Check | Cible | Verdict | Fait le |
-|---|---|---|---|
-| `v1-contract` | `e438a1be61c3ee6e079fe7219abf4d336977a552` | PASS | 2026-12-17T07:49Z |
-| `gitleaks` | `e438a1be61c3ee6e079fe7219abf4d336977a552` | PASS | 2026-12-17T07:41Z |
-| `osv-scanner` | `e438a1be61c3ee6e079fe7219abf4d336977a552` | PASS | 2026-12-17T07:41Z |
-| `semgrep` | `e438a1be61c3ee6e079fe7219abf4d336977a552` | PASS | 2026-12-17T07:42Z |
+Les cinq checks de la PR `kube-ops#2145` (tête `ae3a2c95...`) : `docs-required`,
+`pr-scope-check`, `workflow-integrity` (2026-12-11T19:45Z), `factory-review`
+(19:55Z, la revue qui a regardé cette tête) et `v1-contract` (19:55Z). Le check de
+la fusion sur `main` (tête qualifiée `e438a1be6...`) : `v1-contract`
+(2026-12-17T07:49Z), complété sur cette même tête par `gitleaks` (07:41Z),
+`osv-scanner` (07:41Z) et `semgrep` (07:42Z), qui ne sont pas des checks requis
+du contrat.
 
 `CodeRabbit` (sans siège) et `factory-review-attempt` (`neutral`) ne sont pas des
-checks requis : ils ne figurent pas dans ces tables.
+checks requis : ils ne figurent pas dans le bloc.
 
 ### Le check `renovate/stability-days`
 
@@ -86,6 +91,30 @@ Paul a mergé en acceptant ce statut explicitement (commentaires du 13/12 et du
 17/12 sur kube-ops#2145). La fusion n'a donc pas assoupli le garde-fou : le
 digest mergé était plus ancien que le minimum, et c'est l'inférence de Renovate,
 pas l'âge réel, qui bloquait.
+
+## Qualification
+
+Les points de ce tableau sont ceux que le contrat vérifie.
+
+| Point | Verdict | Fait | Source |
+|---|---|---|---|
+| Phase | PASS | `sur-main` : le digest est sur `main`, au commit `e438a1be6...` qui l'a introduit (le seul de la branche de base à porter ce digest) | `git log -S… refs/remotes/origin/main` |
+| Tête qualifiée | PASS | `e438a1be61c3ee6e079fe7219abf4d336977a552`, créée par la fusion squash de `kube-ops#2145` le 2026-12-17T07:41:14Z (parent unique `18ea561e4bb09d9641ff1c998f260b02b92d41eb`, main du 2026-12-17T07:41:09Z) : c'est le commit de `main` qui porte le digest `sha256:32e5836...`, et son diff porte 1 fichier et 1 ligne, l'image seule | `git show e438a1be6` |
+| Preuves CI | PASS | les cinq checks requis sont cités avec leur cible, leur conclusion et leur horodatage, et recoupés avec les dates de commit | bloc « Preuves CI », check-runs GitHub |
+| Revue requise | PASS | `factory-review` au succès le 2026-12-11T19:55:42Z sur la tête de PR `ae3a2c95...` ; aucune demande de changement | check-runs GitHub de la tête de PR |
+| Fenêtre de redémarrage | PASS | fusion à 07:41:14Z, **hors** de la fenêtre 01:00–06:00 UTC qui protège les redémarrages de bases et de caches à volume | horodatage du commit de fusion |
+
+## Constats (hors contrat)
+
+Ces éléments sont des **observations sourcées**, pas des preuves contrôlées par
+le contrat : il ne sait pas les vérifier hors ligne, ils ne relèvent donc pas
+du niveau STATIC.
+
+| Constat | Valeur | Source |
+|---|---|---|
+| Tête de la PR et changements concurrents | la fusion est un **squash** : la tête de la PR `ae3a2c9564c71e53cb10e07b26ce02cc2e96e946` (parent `108caaefdbcaaaa718467c8ba68420af4875bda0`, main du 2026-12-11T19:41:40Z) n'est donc pas dans l'historique de `main` ; elle reste dans la PR `kube-ops#2145` et la branche `renovate/mysql-8.4.13` a été supprimée après la fusion (l'API GitHub renvoie 404 sur cette branche) | API GitHub (PR #2145), `git show e438a1be6` |
+| Voie de merge protégée | fusion par l'agent admin du Mac (D-2026-12-08-03) le 2026-12-17T07:41:15Z ; `scripts/optio/pr-gate.sh` : OK, aucun chemin réservé ; `pr-scope-check` vert | commentaire de merge de kube-ops#2145 |
+| Publication de l'image | l'image a été construite le 2026-12-07T23:11:39Z et publiée le 08/12 UTC : 9 jours au moment de la fusion, au-delà du `minimumReleaseAge` global de 3 jours de `renovate.json` | registre Docker Hub, API des manifests |
 
 ## L'image publiée
 
@@ -118,18 +147,21 @@ place est déjà le digest qualifié.
 La qualification ne vaut pas pour un digest différent. Le contrat
 `tests/harness/fleet-mysql-digest-qualification-test.sh` échoue si le desired
 state et cette fiche divergent : une nouvelle PR Renovate (le digest
-`sha256:2eefa371...`) exige une qualification refaite et cette fiche mise à
-jour avant merge.
+`sha256:2eefa371...`) exige une qualification refaite — en phase `avant-merge`,
+tant que le digest n'est pas sur `main` — et cette fiche mise à jour avant
+merge.
 
 ## Niveaux de preuve
 
-- **STATIC** : digest, tête qualifiée, fenêtre, âge du digest — `PASS`
-  (contrat `tests/harness/fleet-mysql-digest-qualification-test.sh`).
-- **CI** : la porte de la PR rejoue ce contrat (`v1-contract`) — `PASS` ; la CI de
-  `main` était verte sur la tête qualifiée `e438a1be6...` (`v1-contract` PASS le
-  2026-12-17T07:49Z).
-- **RECONCILED** : Argo `apps-platform` Synced/Healthy sur `e438a1be6` — `NOT_EXERCISED`
-  (aucun accès cluster dans cette mission).
+- **STATIC** : digest, phase, tête qualifiée (existence, ascendance, diff limité
+  à la ligne de l'image, message citant la PR, horodatage hors fenêtre) et
+  preuves CI recoupées (cible, conclusion, horodatage) — `PASS` (contrat
+  `tests/harness/fleet-mysql-digest-qualification-test.sh`).
+- **CI** : la CI de `main` était verte sur la tête qualifiée `e438a1be6...`
+  (`v1-contract` PASS le 2026-12-17T07:49Z) ; la porte de la PR rejoue ce
+  contrat (`v1-contract`) — `PASS`.
+- **RECONCILED** : Argo `apps-platform` Synced/Healthy sur `e438a1be6` —
+  `NOT_EXERCISED` (aucun accès cluster dans cette mission).
 - **RUNTIME** : redémarrage du pod `fleet-mysql-fast-0` avec le digest qualifié,
   mysqld qui accepte les connexions, absence de `.frm` orphelin, Backup Velero du
   jour `Completed` — `NOT_EXERCISED` (aucun accès cluster, aucun apply).

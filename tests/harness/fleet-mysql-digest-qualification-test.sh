@@ -1,35 +1,36 @@
 #!/usr/bin/env bash
 # PLT-837 : contrat de qualification du digest MySQL 8.4.13 de Fleet.
 #
-# Le digest `mysql:8.4.13@sha256:32e5836...` du StatefulSet `fleet-mysql-fast`
-# (k8s/optional/fleet/mysql.yaml) a ete qualifie par la PR Renovate
-# `renovate/mysql-8.4.13` (kube-ops#2145), fusionnee sur `main` par le commit
-# `e438a1be6...`. La fiche
-# docs/operations/plt-837-mysql-8-4-13-digest-qualification-2026-12-17.md porte
-# la qualification (tete qualifiee, checks de la PR et de la fusion, voie de
-# merge, fenetre de redemarrage).
+# La fiche docs/operations/plt-837-mysql-8-4-13-digest-qualification-2026-12-17.md
+# qualifie le digest `mysql:8.4.13@sha256:32e5836...` du StatefulSet
+# `fleet-mysql-fast` (k8s/optional/fleet/mysql.yaml), change par la PR Renovate
+# kube-ops#2145.
 #
-# Ce contrat relie la fiche au desired state, a l'historique Git et aux preuves :
+# Le contrat relie la fiche au desired state, a l historique Git et aux preuves
+# CI citees :
 #   - le digest qualifie de la fiche est celui du desired state, et lui seul ;
-#   - la tete qualifiee (l etat qualifie sur `main`) existe, est un ancetre de
-#     la branche de base, n est pas la tete de la branche de la PR, ne touche
-#     que la ligne de l image et porte le digest qualifie ;
-#   - le message de cette tete qualifiee cite la PR qualifiee ;
+#   - la phase de la qualification est deduite de l historique, pas declaree ;
+#   - la tete qualifiee existe, porte le digest seul, cite la PR qualifiee et,
+#     selon la phase, est soit le commit de la branche de base qui a introduit
+#     le digest, soit la tete de la PR qualifiee encore absente de la base ;
 #   - la fusion a eu lieu hors de la fenetre protegee 01:00-06:00 UTC ;
-#   - la fiche donne, pour chaque check requis, un resultat et sa cible (la PR
-#     qualifiee ou la tete qualifiee).
+#   - chaque check requis a une preuve CI machine lisible (SHA exacte,
+#     conclusion, horodatage, URL de run) recoupee avec l historique.
 #
-# Pourquoi la tete de la PR (`ae3a2c95...`) n est pas une valeur du contrat :
-# la branche `renovate/mysql-8.4.13` a ete supprimee apres la fusion (l API
-# GitHub renvoie 404 sur cette branche), l objet n est donc plus dans aucun
-# clone et un contrat statique, hors ligne, ne peut pas exiger son existence :
-# la porte de `main` echouerait des la suppression de la branche. L ancrage
-# verifiable est la tete qualifiee, un commit de `main` ; la tete de la PR reste
-# une preuve citee dans la fiche.
+# Deux phases, parce que la qualification precede le merge :
+#   - avant-merge : le digest n est pas encore sur la branche de base, la tete
+#     qualifiee est la tete de la PR qualifiee. Un digest Renovate nouveau se
+#     qualifie donc avant son merge, et la fiche passe en sur-main apres.
+#   - sur-main : le digest est sur la branche de base, la tete qualifiee est le
+#     commit de la base qui l a introduit. C est une valeur durable, controlee
+#     par git : la branche de la PR peut disparaitre, la preuve reste.
 #
-# Un digest nouveau (Renovate) fait echouer le contrat : la qualification doit
-# etre refaite (fiche mise a jour) avant qu un digest non qualifie n atteigne le
-# cluster.
+# Un commit de branche ne peut donc pas se faire passer pour une fusion : la
+# phase est deduite de la presence du digest sur la branche de base, et la tete
+# qualifiee doit etre le commit que cette deduplication designe.
+#
+# Les preuves CI sont un bloc JSON : le contrat ne se contente pas d une mention
+# "PASS" en prose, il recoupe la cible, la conclusion et l horodatage avec git.
 #
 # Statique : aucun cluster, aucun secret, aucun reseau, aucune ecriture dans le
 # depot (mktemp seulement).
@@ -37,6 +38,7 @@ set -euo pipefail
 
 command -v yq >/dev/null 2>&1 || { echo "ERROR: yq required" >&2; exit 2; }
 command -v git >/dev/null 2>&1 || { echo "ERROR: git required" >&2; exit 2; }
+command -v jq >/dev/null 2>&1 || { echo "ERROR: jq required" >&2; exit 2; }
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 record_rel="docs/operations/plt-837-mysql-8-4-13-digest-qualification-2026-12-17.md"
@@ -48,9 +50,9 @@ trap 'rm -rf "$tmp"' EXIT
 
 fail() { echo "FLEET_MYSQL_DIGEST_QUALIFICATION=FAIL $*" >&2; exit 1; }
 
-# Checks exiges par la porte de merge (sur la PR qualifiee) et par la porte du
-# depot (sur la tete qualifiee).
-merge_gate_checks=(docs-required pr-scope-check workflow-integrity factory-review)
+# Checks exiges par la porte de merge (sur la tete de la PR qualifiee) et par la
+# porte du depot (sur la tete qualifiee).
+pr_gate_checks=(docs-required pr-scope-check workflow-integrity factory-review)
 head_gate_checks=(v1-contract)
 
 # --- helpers -------------------------------------------------------------------
@@ -66,7 +68,7 @@ record_value() {
     }' "$2"
 }
 
-# manifest_image <manifeste> : l'image du conteneur `mysql` du StatefulSet Fleet.
+# manifest_image <manifeste> : l image du conteneur `mysql` du StatefulSet Fleet.
 manifest_image() {
   yq -r 'select(.kind == "StatefulSet" and .metadata.name == "fleet-mysql-fast")
     | .spec.template.spec.containers[] | select(.name == "mysql") | .image' "$1"
@@ -86,21 +88,33 @@ base_ref() {
   return 1
 }
 
-# table_rows <fiche> : les lignes de tableau de checks, "check|cible|verdict".
-# Seules les lignes dont la premiere cellule est un nom de check sont retenues.
-table_rows() {
-  awk -F'|' '
-    /^\|/ {
-      if (NF < 5) next;
-      check = $2; cible = $3; verdict = $4;
-      gsub(/^[[:space:]]+|[[:space:]]+$/, "", check);
-      gsub(/^[[:space:]]+|[[:space:]]+$/, "", cible);
-      gsub(/^[[:space:]]+|[[:space:]]+$/, "", verdict);
-      if (check !~ /^`[a-z0-9][a-z0-9-]*`$/) next;
-      gsub(/`/, "", check);
-      gsub(/`/, "", cible);
-      print check "|" cible "|" verdict;
-    }' "$1"
+# ci_evidence <fiche> : le bloc JSON de la section "Preuves CI".
+ci_evidence() {
+  awk '
+    /^##[[:space:]]+Preuves CI/ { section = 1; next }
+    section && /^##[[:space:]]/ { exit }
+    section && /^```json[[:space:]]*$/ { block = 1; next }
+    block && /^```/ { exit }
+    block { print }
+  ' "$1"
+}
+
+# evidence_entry <json> <check> <sha> : l entree du check sur cette tete, si
+# elle est unique.
+evidence_entry() {
+  jq -c --arg c "$2" --arg s "$3" \
+    '[.[] | select(.check == $c and .head_sha == $s)] | if length == 1 then .[0] else empty end' <<<"$1"
+}
+
+# is_required_check <nom> : le nom est un check exige par le contrat.
+is_required_check() {
+  local candidate="$1" required
+  for required in "${pr_gate_checks[@]}" "${head_gate_checks[@]}"; do
+    if [[ "$candidate" == "$required" ]]; then
+      return 0
+    fi
+  done
+  return 1
 }
 
 # status_paragraph <fiche> : le paragraphe "Statut : ..." de la fiche.
@@ -108,11 +122,46 @@ status_paragraph() {
   awk '/^Statut[ ]*:/{flag=1} flag && /^$/{exit} flag{print}' "$1"
 }
 
+# static_level <fiche> : la ligne "- **STATIC** : ..." des niveaux de preuve.
+static_level() {
+  awk '/^-[[:space:]]*\*\*STATIC\*\*/{print; exit}' "$1"
+}
+
+# check_evidence <entree json> <sha attendue> <libelle> : 0 = conforme.
+# Une preuve CI est une entree structurée : la SHA sur laquelle le check a
+# tourne, sa conclusion, son horodatage et son URL de run.
+check_evidence() {
+  local entry="$1" expected="$2" label="$3" rc=0
+  local head_sha conclusion completed_at run_url
+  head_sha="$(jq -r '.head_sha // ""' <<<"$entry")"
+  conclusion="$(jq -r '.conclusion // ""' <<<"$entry")"
+  completed_at="$(jq -r '.completed_at // ""' <<<"$entry")"
+  run_url="$(jq -r '.run_url // ""' <<<"$entry")"
+  if [[ "$head_sha" != "$expected" ]]; then
+    echo "preuve CI ciblee sur une autre tete : $head_sha (attendu $expected, $label)"
+    rc=1
+  fi
+  if [[ "$conclusion" != "success" ]]; then
+    echo "preuve CI sans reussite : conclusion=$conclusion"
+    rc=1
+  fi
+  if [[ ! "$completed_at" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]]; then
+    echo "preuve CI sans horodatage exploitable : completed_at=$completed_at"
+    rc=1
+  fi
+  if [[ ! "$run_url" =~ ^https://github\.com/SmadjaPaul/kube-ops/(actions/)?runs/[0-9]+(/job/[0-9]+)?$ ]]; then
+    echo "preuve CI sans URL de run du depot : run_url=$run_url"
+    rc=1
+  fi
+  return "$rc"
+}
+
 # --- 1. la fiche et le desired state -------------------------------------------
 
 # check_record <fiche> <manifeste> : 0 = conforme, 1 = ecart (raisons sur stdout).
 check_record() {
-  local record_file="$1" manifest_file="$2" rc=0 declared image pr head status rows verdict check cible
+  local record_file="$1" manifest_file="$2" rc=0
+  local declared image pr head pr_head phase status evidence entry check_name target conclusion
   if [[ ! -f "$record_file" ]]; then
     echo "fiche de qualification absente : $record_file"
     return 1
@@ -149,33 +198,69 @@ check_record() {
     echo "tete qualifiee illisible dans la fiche : '$head'"
     rc=1
   fi
+  pr_head="$(record_value tete_pr "$record_file")"
+  if [[ ! "$pr_head" =~ ^[0-9a-f]{40}$ ]]; then
+    echo "tete de PR illisible dans la fiche : '$pr_head'"
+    rc=1
+  fi
+  phase="$(record_value phase "$record_file")"
+  case "$phase" in
+    sur-main|avant-merge) ;;
+    *)
+      echo "phase illisible dans la fiche : '$phase' (sur-main ou avant-merge)"
+      rc=1
+      ;;
+  esac
 
-  # Chaque check requis porte un resultat PASS et une cible : la PR qualifiee
-  # pour la porte de merge, la tete qualifiee pour la porte du depot.
-  rows="$(table_rows "$record_file")"
-  for required_check in "${merge_gate_checks[@]}"; do
-    verdict="$(awk -F'|' -v c="$required_check" -v p="kube-ops#$pr" '$1==c && $2==p {print $3; exit}' <<<"$rows")"
-    if [[ "$verdict" != "PASS" ]]; then
-      echo "check requis sans resultat PASS a la cible de la PR qualifiee : $required_check"
-      rc=1
-    fi
-  done
-  for required_check in "${head_gate_checks[@]}"; do
-    verdict="$(awk -F'|' -v c="$required_check" -v h="$head" '$1==c && $2==h {print $3; exit}' <<<"$rows")"
-    if [[ "$verdict" != "PASS" ]]; then
-      echo "check requis sans resultat PASS a la tete qualifiee : $required_check"
-      rc=1
-    fi
-  done
-  # Aucun check requis ne porte un autre verdict que PASS.
-  while IFS='|' read -r check cible verdict; do
-    for required_check in "${merge_gate_checks[@]}" "${head_gate_checks[@]}"; do
-      if [[ "$check" == "$required_check" && "$verdict" != "PASS" ]]; then
-        echo "verdict non PASS pour un check requis : $check ($verdict)"
+  # Les preuves CI : un bloc JSON, une entree par check et par tete.
+  evidence="$(ci_evidence "$record_file")"
+  if [[ -z "$evidence" ]]; then
+    echo "bloc de preuves CI absent de la fiche"
+    rc=1
+    evidence=""
+  elif ! jq -e 'type == "array" and length > 0' >/dev/null 2>&1 <<<"$evidence"; then
+    echo "le bloc de preuves CI n est pas un tableau JSON d entrees"
+    rc=1
+    evidence=""
+  fi
+
+  if [[ -n "$evidence" ]]; then
+    # Chaque check requis a une preuve sur la tete attendue, reussie.
+    for required_check in "${pr_gate_checks[@]}"; do
+      entry="$(evidence_entry "$evidence" "$required_check" "$pr_head")"
+      if [[ -z "$entry" ]]; then
+        echo "check requis sans preuve CI sur la tete de la PR qualifiee : $required_check"
         rc=1
+        continue
       fi
+      check_evidence "$entry" "$pr_head" "la tete de la PR qualifiee" || rc=1
     done
-  done <<<"$rows"
+    for required_check in "${head_gate_checks[@]}"; do
+      entry="$(evidence_entry "$evidence" "$required_check" "$head")"
+      if [[ -z "$entry" ]]; then
+        echo "check requis sans preuve CI sur la tete qualifiee : $required_check"
+        rc=1
+        continue
+      fi
+      check_evidence "$entry" "$head" "la tete qualifiee" || rc=1
+    done
+    # Aucun check requis ne porte une autre conclusion, ni une cible inconnue.
+    while IFS= read -r entry; do
+      check_name="$(jq -r '.check // ""' <<<"$entry")"
+      conclusion="$(jq -r '.conclusion // ""' <<<"$entry")"
+      target="$(jq -r '.head_sha // ""' <<<"$entry")"
+      if is_required_check "$check_name"; then
+        if [[ "$conclusion" != "success" ]]; then
+          echo "preuve CI sans reussite : $check_name ($conclusion)"
+          rc=1
+        fi
+        if [[ "$target" != "$pr_head" && "$target" != "$head" ]]; then
+          echo "preuve CI ciblee sur une tete inconnue : $check_name ($target)"
+          rc=1
+        fi
+      fi
+    done < <(jq -c '.[]' <<<"$evidence")
+  fi
 
   # Le statut annonce un resultat de CI rattache a la tete qualifiee.
   status="$(status_paragraph "$record_file")"
@@ -186,6 +271,21 @@ check_record() {
   if [[ "$status" != *PASS* ]]; then
     echo "le statut de la fiche n annonce aucun resultat de CI"
     rc=1
+  fi
+
+  # Le niveau STATIC n annonce que ce que le contrat verifie : l age du digest
+  # vient du registre, le contrat ne le verifie pas.
+  local static_line folded
+  static_line="$(static_level "$record_file")"
+  if [[ -z "$static_line" ]]; then
+    echo "niveau STATIC absent des niveaux de preuve"
+    rc=1
+  else
+    folded="$(printf '%s' "$static_line" | tr '\303\242\303\202' 'aA')"
+    if grep -qiE '(^|[^a-zA-Z])age([^a-zA-Z]|$)' <<<"$folded"; then
+      echo "le niveau STATIC annonce l age du digest : le contrat ne verifie pas la publication de l image, c est un constat hors contrat"
+      rc=1
+    fi
   fi
 
   for marker in '01:00' '06:00'; do
@@ -205,95 +305,171 @@ check_record() {
   return "$rc"
 }
 
-# --- 2. la fiche et l'historique Git -------------------------------------------
+# --- 2. la fiche et l historique Git -------------------------------------------
 
 # check_history <racine git> <fiche> <chemin du manifeste> : 0 = conforme, 1 = ecart.
 check_history() {
   local repo="$1" record_file="$2" manifest_path="$3" rc=0
-  local head head_full digest digest_hex pr base touched added removed path
-  local removed_lines added_lines epoch minutes message
+  local head head_full pr pr_head digest digest_hex base phase derived merge_commit
+  local touched added removed path removed_lines added_lines epoch minutes message
+  local evidence entry required_check completed ts head_epoch pr_epoch
 
   head="$(record_value tete_qualifiee "$record_file")"
+  pr_head="$(record_value tete_pr "$record_file")"
   digest="$(record_value digest_qualifie "$record_file")"
   pr="$(record_value pr_qualifiee "$record_file")"
+  phase="$(record_value phase "$record_file")"
   digest_hex="${digest##*sha256:}"
 
   if [[ ! "$head" =~ ^[0-9a-f]{40}$ ]]; then
     echo "tete qualifiee illisible dans la fiche : '$head'"
     return 1
   fi
+  if [[ ! "$pr_head" =~ ^[0-9a-f]{40}$ ]]; then
+    echo "tete de PR illisible dans la fiche : '$pr_head'"
+    return 1
+  fi
   if [[ ! "$pr" =~ ^[0-9]+$ ]]; then
     echo "PR qualifiee illisible dans la fiche : '$pr'"
     return 1
   fi
-  if ! git -C "$repo" cat-file -e "${head}^{commit}" 2>/dev/null; then
-    echo "tete qualifiee absente de l historique : $head"
-    return 1
-  fi
-  head_full="$(git -C "$repo" rev-parse "${head}^{commit}")"
-
-  # La tete qualifiee n est pas la tete de la branche : une PR ne se qualifie
-  # pas elle-meme.
-  if [[ "$head_full" == "$(git -C "$repo" rev-parse HEAD)" ]]; then
-    echo "la tete qualifiee est la tete de la branche : $head"
-    rc=1
-  fi
-
-  # La tete qualifiee est sur la branche de base : un commit de branche de PR
-  # n y est pas. L ancetre de HEAD ne suffit pas (HEAD est la branche de la PR).
   if ! base="$(base_ref "$repo")"; then
     echo "branche de base introuvable dans le depot"
     return 1
   fi
-  if ! git -C "$repo" merge-base --is-ancestor "$head_full" "$base"; then
-    echo "tete qualifiee absente de la branche de base $base : $head"
-    rc=1
+
+  # La phase est deduite de l historique : le digest est-il sur la branche de
+  # base, et quel commit l y a introduit ?
+  merge_commit="$(git -C "$repo" log --format=%H --max-count=1 -S"$digest_hex" "$base" -- "$manifest_path")"
+  if [[ -n "$merge_commit" ]]; then
+    derived="sur-main"
+  else
+    derived="avant-merge"
   fi
-  if ! git -C "$repo" merge-base --is-ancestor "$head_full" HEAD; then
-    echo "la tete qualifiee n est pas un ancetre de HEAD : $head"
+  if [[ "$phase" != "$derived" ]]; then
+    echo "phase declaree dans la fiche ($phase) et phase deduite de l historique ($derived)"
     rc=1
   fi
 
-  # La fusion porte le digest seul : un fichier, une ligne ajoutee, une retiree.
+  if ! git -C "$repo" cat-file -e "${head}^{commit}" 2>/dev/null; then
+    if [[ "$derived" == "avant-merge" ]]; then
+      echo "la tete de la PR qualifiee est absente du clone : $head (branche supprimee ? la qualification doit passer en phase sur-main)"
+    else
+      echo "tete qualifiee absente de l historique : $head"
+    fi
+    return 1
+  fi
+  head_full="$(git -C "$repo" rev-parse "${head}^{commit}")"
+
+  if [[ "$derived" == "sur-main" ]]; then
+    # La tete qualifiee est le commit de la branche de base qui porte le digest.
+    if [[ "$head_full" != "$merge_commit" ]]; then
+      echo "la tete qualifiee n est pas le commit de la branche de base qui porte le digest : $head (attendu $merge_commit)"
+      rc=1
+    fi
+    if ! git -C "$repo" merge-base --is-ancestor "$head_full" "$base"; then
+      echo "tete qualifiee absente de la branche de base $base : $head"
+      rc=1
+    fi
+  else
+    # Avant merge : la tete qualifiee est la tete de la PR qualifiee, encore
+    # absente de la branche de base.
+    if [[ "$head" != "$pr_head" ]]; then
+      echo "en phase avant-merge, la tete qualifiee doit etre la tete de la PR qualifiee : $head (PR : $pr_head)"
+      rc=1
+    fi
+    if git -C "$repo" merge-base --is-ancestor "$head_full" "$base"; then
+      echo "la tete qualifiee est deja sur la branche de base : la phase doit etre sur-main"
+      rc=1
+    fi
+  fi
+
+  # Le commit qualifie porte le digest seul : un fichier, une ligne ajoutee, une
+  # retiree.
   touched="$(git -C "$repo" show --numstat --format='' "$head_full" | sed '/^$/d' | wc -l | tr -d ' ')"
   read -r added removed path <<<"$(git -C "$repo" show --numstat --format='' "$head_full" | sed '/^$/d')"
   if [[ "$touched" != "1" || "$added" != "1" || "$removed" != "1" || "$path" != "$manifest_path" ]]; then
-    echo "la fusion ne porte pas le digest seul : $touched fichier(s), $added ajout(s), $removed retrait(s), $path"
+    echo "le commit qualifie ne porte pas le digest seul : $touched fichier(s), $added ajout(s), $removed retrait(s), $path"
     rc=1
   fi
   removed_lines="$(git -C "$repo" show --format='' --unified=0 "$head_full" -- "$manifest_path" | grep -c '^-[^-]' || true)"
   added_lines="$(git -C "$repo" show --format='' --unified=0 "$head_full" -- "$manifest_path" | grep -c '^+[^+]' || true)"
   if [[ "$removed_lines" != "1" || "$added_lines" != "1" ]]; then
-    echo "la fusion change autre chose que la ligne de l image : $removed_lines retrait(s), $added_lines ajout(s)"
+    echo "le commit qualifie change autre chose que la ligne de l image : $removed_lines retrait(s), $added_lines ajout(s)"
     rc=1
   fi
-  if ! git -C "$repo" show --format='' --unified=0 "$head_full" -- "$manifest_path" |
-    grep -q "^+.*image: mysql:8\.4\.13@sha256:${digest_hex}$"; then
+  diff_lines="$(git -C "$repo" show --format='' --unified=0 "$head_full" -- "$manifest_path")"
+  if ! grep -q "^+.*image: mysql:8\.4\.13@sha256:${digest_hex}$" <<<"$diff_lines"; then
     echo "la ligne ajoutee ne porte pas le digest qualifie : $digest"
     rc=1
   fi
-  if ! git -C "$repo" show "${head_full}:${manifest_path}" | grep -qF "sha256:${digest_hex}"; then
-    echo "le commit de fusion ne porte pas le digest qualifie : $digest"
+  head_content="$(git -C "$repo" show "${head_full}:${manifest_path}")"
+  if ! grep -qF "sha256:${digest_hex}" <<<"$head_content"; then
+    echo "le commit qualifie ne porte pas le digest qualifie : $digest"
     rc=1
   fi
-  if git -C "$repo" show "${head_full}^:${manifest_path}" | grep -qF "sha256:${digest_hex}"; then
-    echo "le parent du commit de fusion porte deja le digest qualifie"
+  parent_content="$(git -C "$repo" show "${head_full}^:${manifest_path}")"
+  if grep -qF "sha256:${digest_hex}" <<<"$parent_content"; then
+    echo "le parent du commit qualifie porte deja le digest qualifie"
     rc=1
   fi
 
-  # La fusion cite la PR qualifiee : le message relie la fiche a la PR.
+  # Le commit qualifie cite la PR qualifiee : le message relie la fiche a la PR.
   message="$(git -C "$repo" show -s --format=%B "$head_full")"
   if ! grep -q "(#$pr)" <<<"$message"; then
     echo "le message de la tete qualifiee ne cite pas la PR qualifiee (#$pr)"
     rc=1
   fi
 
-  # Fenetre protegee : pas de fusion d un digest entre 01:00 et 06:00 UTC.
-  epoch="$(git -C "$repo" show -s --format=%ct "$head_full")"
-  minutes=$(((epoch % 86400) / 60))
-  if ((minutes >= 60 && minutes < 360)); then
-    echo "fusion dans la fenetre protegee 01:00-06:00 UTC : ${minutes} minutes"
-    rc=1
+  # Fenetre protegee : pas de fusion d un digest entre 01:00 et 06:00 UTC. Elle
+  # ne concerne que la fusion, pas le commit d une PR encore ouverte.
+  if [[ "$derived" == "sur-main" ]]; then
+    epoch="$(git -C "$repo" show -s --format=%ct "$head_full")"
+    minutes=$(((epoch % 86400) / 60))
+    if ((minutes >= 60 && minutes < 360)); then
+      echo "fusion dans la fenetre protegee 01:00-06:00 UTC : ${minutes} minutes"
+      rc=1
+    fi
+  fi
+
+  # Chronologie des preuves CI : les checks de la tete qualifiee sont posterieurs
+  # a son commit ; ceux de la PR qualifiee lui sont anterieurs (la revue precede
+  # la fusion), ou posterieurs a son commit quand la tete de PR est encore dans
+  # le clone.
+  evidence="$(ci_evidence "$record_file")"
+  if [[ -n "$evidence" ]]; then
+    head_epoch="$(git -C "$repo" show -s --format=%ct "$head_full")"
+    pr_epoch=""
+    if git -C "$repo" cat-file -e "${pr_head}^{commit}" 2>/dev/null; then
+      pr_epoch="$(git -C "$repo" show -s --format=%ct "${pr_head}^{commit}")"
+    fi
+    for required_check in "${head_gate_checks[@]}"; do
+      entry="$(evidence_entry "$evidence" "$required_check" "$head")"
+      [[ -n "$entry" ]] || continue
+      completed="$(jq -r '.completed_at // ""' <<<"$entry")"
+      ts="$(date -u -d "$completed" +%s 2>/dev/null || echo "")"
+      [[ -n "$ts" ]] || continue
+      if ((ts < head_epoch)); then
+        echo "preuve CI anterieure au commit qualifie : $required_check ($completed)"
+        rc=1
+      fi
+    done
+    for required_check in "${pr_gate_checks[@]}"; do
+      entry="$(evidence_entry "$evidence" "$required_check" "$pr_head")"
+      [[ -n "$entry" ]] || continue
+      completed="$(jq -r '.completed_at // ""' <<<"$entry")"
+      ts="$(date -u -d "$completed" +%s 2>/dev/null || echo "")"
+      [[ -n "$ts" ]] || continue
+      if [[ -n "$pr_epoch" ]]; then
+        if ((ts < pr_epoch)); then
+          echo "preuve CI anterieure au commit de la PR qualifiee : $required_check ($completed)"
+          rc=1
+        fi
+      elif ((ts > head_epoch)); then
+        echo "preuve CI posterieure a la fusion : $required_check ($completed)"
+        rc=1
+      fi
+    done
   fi
   return "$rc"
 }
@@ -313,43 +489,109 @@ digest="$(record_value digest_qualifie "$record")"
 digest_hex="${digest##*sha256:}"
 head_sha="$(record_value tete_qualifiee "$record")"
 pr_number="$(record_value pr_qualifiee "$record")"
+phase="$(record_value phase "$record")"
 
-# --- 4. fixtures negatives -----------------------------------------------------
+# --- 4. fixtures ----------------------------------------------------------------
+
+# expect_refusal <nom> <commande...> : le contrat doit refuser ce cas.
+expect_refusal() {
+  local label="$1"
+  shift
+  if "$@" >"$tmp/$label.out" 2>&1; then
+    fail "le contrat accepte un cas invalide : $label"
+  fi
+}
+
+# set_ref <fichier> <cle> <valeur> : remplace une valeur de reference de la
+# fiche, sur place.
+set_ref() {
+  local file="$1" key="$2" value="$3"
+  sed -i "s#^- \`$key\` : \`[^\`]*\`#- \`$key\` : \`$value\`#" "$file"
+}
+
+# record_with_evidence <sortie> <fichier json> : copie de la fiche dont le
+# bloc de preuves CI est remplace.
+record_with_evidence() {
+  local out="$1"
+  awk -v blockfile="$2" '
+    /^```json[[:space:]]*$/ && !seen { print; while ((getline line < blockfile) > 0) print line; seen = 1; inblock = 1; next }
+    inblock && /^```/ { inblock = 0; print; next }
+    inblock { next }
+    { print }
+  ' "$record" >"$out"
+}
 
 # Un desired state dont le digest n est pas qualifie : refuse.
 cp "$manifest" "$tmp/manifest.yaml"
 sed -i "s/sha256:${digest_hex}/sha256:1111111111111111111111111111111111111111111111111111111111111111/" "$tmp/manifest.yaml"
-if check_record "$record" "$tmp/manifest.yaml" >"$tmp/unqualified.out" 2>&1; then
-  fail "le contrat accepte un desired state dont le digest n est pas qualifie"
-fi
+expect_refusal unqualified check_record "$record" "$tmp/manifest.yaml"
 grep -q 'ecart de digest' "$tmp/unqualified.out" ||
   fail "l ecart de digest n est pas signale : $(tr '\n' ' ' <"$tmp/unqualified.out")"
 
 # Une fiche qui decrit un autre digest : refuse.
 sed "s#^- \`digest_qualifie\` : \`[^\`]*\`#- \`digest_qualifie\` : \`mysql:8.4.13@sha256:2222222222222222222222222222222222222222222222222222222222222222\`#" \
   "$record" >"$tmp/other-digest.md"
-if check_record "$tmp/other-digest.md" "$manifest" >"$tmp/other-digest.out" 2>&1; then
-  fail "le contrat accepte une fiche qui qualifie un autre digest"
-fi
+expect_refusal other-digest check_record "$tmp/other-digest.md" "$manifest"
 grep -q 'ecart de digest' "$tmp/other-digest.out" ||
   fail "l ecart de digest n est pas signale : $(tr '\n' ' ' <"$tmp/other-digest.out")"
 
 # Une fiche absente : refuse.
-if check_record "$tmp/absent.md" "$manifest" >"$tmp/absent.out" 2>&1; then
-  fail "le contrat accepte une fiche de qualification absente"
-fi
+expect_refusal absent check_record "$tmp/absent.md" "$manifest"
 
 # Une tete qualifiee inconnue : l historique ne peut pas etre relie.
-sed "s#^- \`tete_qualifiee\` : \`[^\`]*\`#- \`tete_qualifiee\` : \`0000000000000000000000000000000000000000\`#" \
-  "$record" >"$tmp/unknown-head.md"
-if check_history "$repo_root" "$tmp/unknown-head.md" "$manifest_rel" >"$tmp/unknown-head.out" 2>&1; then
-  fail "le contrat accepte une tete qualifiee inconnue"
-fi
-grep -q 'absente de l.historique' "$tmp/unknown-head.out" ||
+cp "$record" "$tmp/unknown-head.md"
+set_ref "$tmp/unknown-head.md" tete_qualifiee "0000000000000000000000000000000000000000"
+expect_refusal unknown-head check_history "$repo_root" "$tmp/unknown-head.md" "$manifest_rel"
+grep -qE 'commit de la branche de base|absente de l historique' "$tmp/unknown-head.out" ||
   fail "la tete qualifiee inconnue n est pas signalee : $(tr '\n' ' ' <"$tmp/unknown-head.out")"
 
-# Une PR qui se qualifie elle-meme : son commit de branche n est pas sur la
-# branche de base, l ancetre de HEAD ne suffit pas.
+# Un check requis sans reussite : refuse.
+jq 'map(if .check == "factory-review" then .conclusion = "pending" else . end)' \
+  <<<"$(ci_evidence "$record")" >"$tmp/pending-evidence.json"
+record_with_evidence "$tmp/pending-check.md" "$tmp/pending-evidence.json"
+if cmp -s "$record" "$tmp/pending-check.md"; then
+  fail "la fixture du check pending n a pas modifie la fiche"
+fi
+expect_refusal pending-check check_record "$tmp/pending-check.md" "$manifest"
+grep -qE 'sans reussite' "$tmp/pending-check.out" ||
+  fail "l absence de reussite n est pas signalee : $(tr '\n' ' ' <"$tmp/pending-check.out")"
+
+# Une preuve CI ciblee sur une autre tete que celle annoncee : refuse.
+jq 'map(if .check == "factory-review" then .head_sha = "1111111111111111111111111111111111111111" else . end)' \
+  <<<"$(ci_evidence "$record")" >"$tmp/retargeted-evidence.json"
+record_with_evidence "$tmp/retargeted.md" "$tmp/retargeted-evidence.json"
+if cmp -s "$record" "$tmp/retargeted.md"; then
+  fail "la fixture du check retargete n a pas modifie la fiche"
+fi
+expect_refusal retargeted check_record "$tmp/retargeted.md" "$manifest"
+grep -qE 'ciblee sur une autre tete|ciblee sur une tete inconnue' "$tmp/retargeted.out" ||
+  fail "la preuve retargetee n est pas signalee : $(tr '\n' ' ' <"$tmp/retargeted.out")"
+
+# Un statut qui ne cite pas la tete qualifiee : refuse (le resultat de CI
+# annonce ne serait rattache a aucun commit).
+awk '/^Statut[ ]*:/{print "Statut : **digest qualifie sur main** ; runtime non exerce (2026-12-17)."; next} {print}' \
+  "$record" >"$tmp/no-head-status.md"
+if cmp -s "$record" "$tmp/no-head-status.md"; then
+  fail "la fixture du statut sans tete n a pas modifie la fiche"
+fi
+expect_refusal no-head-status check_record "$tmp/no-head-status.md" "$manifest"
+grep -q 'ne cite pas la tete qualifiee' "$tmp/no-head-status.out" ||
+  fail "le statut sans tete n est pas signale : $(tr '\n' ' ' <"$tmp/no-head-status.out")"
+
+# Un niveau STATIC qui annonce l age du digest : refuse (le contrat ne
+# verifie pas la publication de l image).
+awk '{ if ($0 ~ /^-[[:space:]]*\*\*STATIC\*\*/) print "- **STATIC** : digest, age du digest, tete qualifiee ; runtime non exerce."; else print }' \
+  "$record" >"$tmp/static-age.md"
+if cmp -s "$record" "$tmp/static-age.md"; then
+  fail "la fixture du niveau STATIC n a pas modifie la fiche"
+fi
+expect_refusal static-age check_record "$tmp/static-age.md" "$manifest"
+grep -q 'age du digest' "$tmp/static-age.out" ||
+  fail "l age annonce en STATIC n est pas signale : $(tr '\n' ' ' <"$tmp/static-age.out")"
+
+# --- 5. un digest qualifie avant son merge --------------------------------------
+
+# Depot de reference : `main` sans le digest, une branche de PR qui le porte.
 fixture_repo="$tmp/pr-branch"
 mkdir -p "$fixture_repo/$(dirname "$manifest_rel")"
 git -C "$fixture_repo" init -q -b main
@@ -376,37 +618,41 @@ sed -i "s/sha256:111111111111111111111111111111111111111111111111111111111111111
 GIT_AUTHOR_DATE="2026-12-17T07:41:14Z" GIT_COMMITTER_DATE="2026-12-17T07:41:14Z" \
   git -C "$fixture_repo" commit -qam "chore(deps): update mysql:8.4.13 docker digest to 32e5836 (#${pr_number})"
 branch_head="$(git -C "$fixture_repo" rev-parse HEAD)"
-sed "s#^- \`tete_qualifiee\` : \`[^\`]*\`#- \`tete_qualifiee\` : \`${branch_head}\`#" \
-  "$record" >"$tmp/branch-head.md"
-if check_history "$fixture_repo" "$tmp/branch-head.md" "$manifest_rel" >"$tmp/branch-head.out" 2>&1; then
-  fail "le contrat accepte un commit de branche comme tete qualifiee"
-fi
-grep -q 'absente de la branche de base' "$tmp/branch-head.out" ||
-  fail "le commit de branche n est pas signale : $(tr '\n' ' ' <"$tmp/branch-head.out")"
 
-# Un check requis sans resultat PASS : refuse.
-sed "s%| \`factory-review\` | \`kube-ops#${pr_number}\` | PASS |%| \`factory-review\` | \`kube-ops#${pr_number}\` | pending |%" \
-  "$record" >"$tmp/pending-check.md"
-if cmp -s "$record" "$tmp/pending-check.md"; then
-  fail "la fixture du check pending n a pas modifie la fiche"
+# La fiche de qualification avant merge : phase avant-merge, tete qualifiee =
+# tete de la PR, preuves CI sur cette tete.
+jq --arg sha "$branch_head" --arg ts "2026-12-17T08:00:00Z" \
+  'map(.head_sha = $sha | .completed_at = $ts) | unique_by(.check)' \
+  <<<"$(ci_evidence "$record")" >"$tmp/pre-merge-evidence.json"
+record_with_evidence "$tmp/pre-merge.md" "$tmp/pre-merge-evidence.json"
+set_ref "$tmp/pre-merge.md" tete_qualifiee "$branch_head"
+set_ref "$tmp/pre-merge.md" tete_pr "$branch_head"
+set_ref "$tmp/pre-merge.md" phase "avant-merge"
+sed -i "s/$head_sha/$branch_head/g" "$tmp/pre-merge.md"
+if ! check_record "$tmp/pre-merge.md" "$fixture_repo/$manifest_rel" >"$tmp/pre-merge-record.out" 2>&1; then
+  cat "$tmp/pre-merge-record.out" >&2
+  fail "le contrat refuse une qualification avant merge"
 fi
-if check_record "$tmp/pending-check.md" "$manifest" >"$tmp/pending-check.out" 2>&1; then
-  fail "le contrat accepte un check requis sans resultat PASS"
+if ! check_history "$fixture_repo" "$tmp/pre-merge.md" "$manifest_rel" >"$tmp/pre-merge-history.out" 2>&1; then
+  cat "$tmp/pre-merge-history.out" >&2
+  fail "le contrat refuse l historique d une qualification avant merge"
 fi
-grep -q 'sans resultat PASS' "$tmp/pending-check.out" ||
-  fail "l absence de resultat n est pas signalee : $(tr '\n' ' ' <"$tmp/pending-check.out")"
 
-# Un statut qui ne cite pas la tete qualifiee : refuse (le resultat de CI
-# annonce ne serait rattache a aucun commit).
-awk '/^Statut[ ]*:/{print "Statut : **digest qualifie sur main** ; runtime non exerce (2026-12-17)."; next} {print}' \
-  "$record" >"$tmp/no-head-status.md"
-if cmp -s "$record" "$tmp/no-head-status.md"; then
-  fail "la fixture du statut sans tete n a pas modifie la fiche"
-fi
-if check_record "$tmp/no-head-status.md" "$manifest" >"$tmp/no-head-status.out" 2>&1; then
-  fail "le contrat accepte un statut qui ne cite pas la tete qualifiee"
-fi
-grep -q 'ne cite pas la tete qualifiee' "$tmp/no-head-status.out" ||
-  fail "le statut sans tete n est pas signale : $(tr '\n' ' ' <"$tmp/no-head-status.out")"
+# La meme fiche en phase sur-main alors que le digest n est pas sur la branche de
+# base : refuse (un commit de branche ne se fait pas passer pour une fusion).
+cp "$record" "$tmp/branch-as-merge.md"
+set_ref "$tmp/branch-as-merge.md" tete_qualifiee "$branch_head"
+set_ref "$tmp/branch-as-merge.md" phase "sur-main"
+expect_refusal branch-as-merge check_history "$fixture_repo" "$tmp/branch-as-merge.md" "$manifest_rel"
+grep -qE 'phase deduite|n est pas le commit de la branche de base' "$tmp/branch-as-merge.out" ||
+  fail "le commit de branche presente comme fusion n est pas signale : $(tr '\n' ' ' <"$tmp/branch-as-merge.out")"
 
-echo "FLEET_MYSQL_DIGEST_QUALIFICATION=PASS digest=${digest_hex} tete=${head_sha:0:8} pr=${pr_number}"
+# Une fiche en phase avant-merge dont la tete qualifiee n est pas la tete de la
+# PR qualifiee : refuse.
+cp "$tmp/pre-merge.md" "$tmp/wrong-pre-merge.md"
+set_ref "$tmp/wrong-pre-merge.md" tete_pr "$(git -C "$fixture_repo" rev-parse main)"
+expect_refusal wrong-pre-merge check_history "$fixture_repo" "$tmp/wrong-pre-merge.md" "$manifest_rel"
+grep -q 'doit etre la tete de la PR qualifiee' "$tmp/wrong-pre-merge.out" ||
+  fail "la tete de PR incoherente n est pas signalee : $(tr '\n' ' ' <"$tmp/wrong-pre-merge.out")"
+
+echo "FLEET_MYSQL_DIGEST_QUALIFICATION=PASS digest=${digest_hex} tete=${head_sha:0:8} pr=${pr_number} phase=${phase}"
