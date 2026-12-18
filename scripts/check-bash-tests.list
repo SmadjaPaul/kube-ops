@@ -260,3 +260,5 @@ tests/harness/netbird-homelab-router-contract-test.sh
 tests/harness/token-deadlines-test.sh
 # PRD-204 : registre secret-free des jetons du chantier Maison (dates declarees ou relues, sans valeur).
 tests/harness/maison-token-registry-test.sh
+# Avertissement de taille de PR non bloquant (hook pre-commit).
+tests/harness/pr-size-warning-test.sh
