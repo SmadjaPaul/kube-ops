@@ -170,12 +170,15 @@ readonly RESERVED_PATHS=(
   'k8s/applications/platform/optio/values.yaml'
   # Durcissement PLT-639 (revue adverse de l'admission de kube-ops à Pi) : sécurité, réseau,
   # contrôleurs et previews en entier ; exposition publique, base et ARC par cluster ;
-  # câblage des applications (kustomization de catégorie ; les manifestes d'une application
-  # restent hors liste, ce sont les changements ordinaires des workers) ; runners ARC.
+  # câblage des applications : l ENREGISTREMENT d une nouvelle application dans la kustomization
+  # de catégorie est réservé (ajout d une application = accord de Paul) ; ses manifestes et les
+  # bumps d'image restent libres (changements ordinaires des workers) ; runners ARC.
   'k8s/infrastructure/security/'
   'k8s/infrastructure/network/'
   'k8s/infrastructure/controllers/'
   'k8s/infrastructure/previews/'
+  'k8s/previews/'
+  'k8s/optional/lasuite*/'
   'k8s/clusters/*/cloudflared/'
   'k8s/clusters/*/baseline/'
   'k8s/applications/kustomization.yaml'
@@ -188,7 +191,7 @@ readonly RESERVED_PATHS=(
 # Même consigne REVUE, dernière entrée : « any rbac, role, rolebinding or secret store file ».
 # Ces catégories n'ont pas de chemin fixe : le seul signal déterministe dans ce dépôt est
 # le nom du fichier. Les motifs ci-dessous sont donc des sous-chaînes du nom de fichier,
-# appliquées aux manifestes Kubernetes (.yaml, .yml), seuls fichiers qui portent ces objets.
+# appliquées aux manifestes Kubernetes (.yaml, .yml) et aux .json (roles.json...).
 # « role » couvre Role, ClusterRole, RoleBinding et ClusterRoleBinding. La casse est ignorée
 # (Role.yaml, SecretStore.yaml) ; ExternalSecret et ses variantes s'ajoutent (PLT-639).
 readonly RESERVED_FILE_PATTERNS=(
@@ -220,6 +223,8 @@ unset _entry
 reserved_path_rule() {
   local path=$1 lpath entry lentry i=0
   lpath=$(printf '%s' "$path" | tr '[:upper:]' '[:lower:]')
+  # kustomization.yml est lu par kustomize comme kustomization.yaml : même entrée réservée.
+  [[ "${lpath##*/}" == kustomization.yml ]] && lpath="${lpath%.yml}.yaml"
   for entry in "${RESERVED_PATHS[@]}"; do
     lentry=${RESERVED_LOWER[$i]}
     i=$((i + 1))
@@ -255,7 +260,7 @@ reserved_file_rule() {
   local pattern
   base=$(printf '%s' "$base" | tr '[:upper:]' '[:lower:]')
   case "$base" in
-    *.yaml | *.yml) ;;
+    *.yaml | *.yml | *.json) ;;
     *) return 1 ;;
   esac
   for pattern in "${RESERVED_FILE_PATTERNS[@]}"; do
