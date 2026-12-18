@@ -13,7 +13,7 @@
 // laisse la tête sans revue (checks_missing) : les règles interdisent déjà son merge. Illisible : aucune revue.
 // Voie locale (local-review.mjs, D-2026-12-08-02), fermée sans clé publique épinglée : une attestation signée admise
 // publie `success` sans modèle, y compris après un refus du modèle sur la même tête (les refus restent). Sinon la
-// PR suit la revue ordinaire. Révocations (local_review_stale, base_overlap) : docs/operations/optio-pi-merge.md.
+// PR suit la revue ordinaire. Révocations (local_review_stale ; plus de base_overlap depuis le 18/12/2026) : docs/operations/optio-pi-merge.md.
 // La clé de l'App et la clé du modèle ne quittent pas ce pod ; le reviewer n'a aucun outil et son
 // processus ne reçoit pas la clé de l'App. Aucun verdict : aucun check `factory-review` (le check absent
 // bloque) et le passage suivant réessaie, trois essais par tête, par fenêtre de 6 heures et par révision
@@ -33,7 +33,6 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { main as runReview } from "./factory-review-run.mjs";
-import { overlaps } from "./factory-merge-git.mjs";
 import { GATE_CHECK, publish } from "./factory-review-publish.mjs";
 import { LOCAL_REVIEW_KEYS, localReview, STATUS_CONTEXT } from "./local-review.mjs";
 
@@ -77,7 +76,7 @@ export function fetchGit(dir, repo, shas, timeout = 120_000) {
 }
 
 export async function gate({ repo, appId, pem, env, tmp, max = 3, fetchImpl = fetch, review = runReview, git = fetchGit,
-  localKeys = LOCAL_REVIEW_KEYS, overlapping }) {
+  localKeys = LOCAL_REVIEW_KEYS }) {
   if (!Number.isSafeInteger(appId) || appId < 1 || FORBIDDEN_APPS.includes(appId)) throw new Error("reviewer_app_refused");
   const api = async (url, token, body, method = body ? "POST" : "GET") => {
     const response = await fetchImpl(`https://api.github.com${url}`, {
@@ -158,11 +157,6 @@ export async function gate({ repo, appId, pem, env, tmp, max = 3, fetchImpl = fe
     git(dir, repo, refs);
     return dir;
   };
-  const baseOverlaps = overlapping ?? ((pull) => {
-    const dir = fetched(pull.head.sha, `+refs/heads/${pull.base.ref}:refs/gate/base`);
-    const run = (...args) => execFileSync("git", ["-C", dir, ...args], { encoding: "utf8", maxBuffer: 16_000_000, stdio: ["ignore", "pipe", "ignore"] });
-    return overlaps(run, "refs/gate/base", pull.head.sha);
-  });
   // `subjectOnly` : seul un contrôle terminé en échec compte. localReview rend ses codes de CI avant la signature :
   // un contrôle en cours ou absent masquerait un refus.
   const onlyFailed = {
@@ -258,25 +252,6 @@ export async function gate({ repo, appId, pem, env, tmp, max = 3, fetchImpl = fe
       if (!green && model.some((check) => check.conclusion !== "failure")) continue;
       // Avant le recouvrement : une attestation échue est révoquée même si git est en panne.
       if (green && latest.external_id === STATUS_CONTEXT && (await revalidate(head))) continue;
-      let overlap;
-      try {
-        overlap = baseOverlaps(pull);
-      } catch (error) {
-        skipped(pull, "overlap_unreadable", { error: errorCode(error) });
-        continue;
-      }
-      if (overlap) {
-        if (!green) {
-          skipped(pull, "base_overlap");
-          continue;
-        }
-        // Relue : une PR mergée depuis la liste recouvre sa propre base et ne doit pas être touchée.
-        const current = await api(`/repos/${repo}/pulls/${pull.number}`, token);
-        if (current.state === "open" && current.head.sha === head) {
-          await refuse(pull, OVERLAP, "base_overlap", "la base a modifié un fichier que la PR modifie ; mettre la branche à jour");
-        }
-        continue;
-      }
       if (green) continue;
       if (localKeys.length && (await attested(pull))) continue;
       // Liste de rechecks illisible : une première revue seulement.
@@ -319,11 +294,6 @@ export async function gate({ repo, appId, pem, env, tmp, max = 3, fetchImpl = fe
         continue;
       }
       if (!(await ciAdmits(pull))) continue;
-      // La base a pu avancer pendant la revue précédente.
-      if (baseOverlaps(pull)) {
-        skipped(pull, "base_overlap");
-        continue;
-      }
       spent += 1;
       const mark = await api(`/repos/${repo}/check-runs`, token, { name: ATTEMPT_CHECK, head_sha: head, external_id: key,
         status: "completed", conclusion: "neutral", output: output(head, "attempt") });
@@ -356,7 +326,7 @@ export async function gate({ repo, appId, pem, env, tmp, max = 3, fetchImpl = fe
 }
 
 // Passage en erreur visible (code de sortie non nul), après toutes les PR.
-export const passFailed = (lines) => lines.some((line) => ["pull_failed", "checks_unreadable", "local_review_unreadable", "overlap_unreadable"].includes(line.reason));
+export const passFailed = (lines) => lines.some((line) => ["pull_failed", "checks_unreadable", "local_review_unreadable"].includes(line.reason));
 
 async function main(env) {
   if (env.FACTORY_REVIEW_PUBLISH !== "enabled") return [{ reason: "disabled" }];

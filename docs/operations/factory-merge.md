@@ -66,8 +66,9 @@ Dépôt kube-ops seul ; une PR par passage ; squash avec `sha` = tête jugée et
 - ce calcul : dépôt nu neuf sous `/tmp`, sans gabarit ni hook, lecture anonyme, aucune configuration système ou
   utilisateur (un `.gitattributes` de la PR ne peut donc nommer aucun programme). Git >= 2.38 exigé : l'image
   (Ubuntu 24.04) porte 2.43, lu dans le Dockerfile amont, NOT_TESTED dans le pod ; plus ancien = refus ;
-- aucun recouvrement (`base_overlap`) : `main` n'a modifié, depuis la base de fusion, aucun fichier que la PR modifie
-  (règle et exception des listes de tests : « Révocation » dans `optio-pi-merge.md`) ;
+- retard sur `main` toléré (décision de Paul, 18/12/2026) : plus de refus `base_overlap` ; seul un conflit réel
+  (`merge_conflict`) bloque. Les contrôles ont tourné sans les changements de `main` : un résultat qui compile mal
+  sans conflit textuel est un risque accepté, à corriger après coup ;
 - base jamais changée (timeline) : sinon les checks exigés n'ont pas tourné contre `main` ;
 - aucune demande de changement sur une autre PR, ouverte ou fermée, portant la même tête (recherche GitHub) ;
 - mandat (élargi le 17/12/2026, décision de Paul, mode autonome) : tout chemin non réservé, hors fichiers cachés, `MANDAT`, `AGENTS.md`, `CLAUDE.md` et documents qu'ils citent ;

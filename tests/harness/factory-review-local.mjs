@@ -283,8 +283,7 @@ test("panne de lecture : rien n'est publié, le passage est en erreur", async ()
   const broken = () => { throw new Error("fetch"); };
   const down = await pass({ existing: [published], git: broken });
   assert.deepEqual([down.writes.length, down.done.map((line) => line.reason), passFailed(down.done)],
-    [0, ["local_review_unreadable", "overlap_unreadable"], true]);
-  unreadable(await pass({ existing: [{ ...published, external_id: "r1" }], git: broken }), "overlap_unreadable");
+    [0, ["local_review_unreadable"], true]);
 });
 test("git en panne : l'attestation échue est révoquée quand même", async () => {
   revoked(await pass({ existing: [published], statuses: expired(), git: () => { throw new Error("fetch"); } }), "no_attestation");
@@ -339,25 +338,9 @@ test("un succès du modèle n'est pas revérifié ; une course avec la liste des
   untouched(await pass({ existing: [{ ...published, external_id: "r1" }], statuses: expired() }));
   for (const now of [{ head: { ...pull.head, sha: BASE } }, { state: "closed" }, { draft: true }]) untouched(await pass({ existing: [published], now }));
 });
-test("recouvrement : succès local ou du modèle remplacé, ni revue ni acceptation ensuite ; sans recouvrement rien ne change", async () => {
+test("recouvrement avec main : plus de révocation ni de blocage (retard toléré, seul un conflit bloque le mergeur)", async () => {
   const model = { id: 10, status: "completed", conclusion: "success", external_id: "r1" };
-  await moveMain(commit(BASE, "other.md", "o\n"), async () => {
-    for (const check of [published, model]) untouched(await pass({ existing: [check] }));
-    accepted(await pass());
-  });
   await moveMain(commit(BASE, "a.md", "main\n"), async () => {
-    for (const check of [published, model]) {
-      const result = await pass({ existing: [check] });
-      revoked(result, null, "base_overlap");
-      assert.equal(result.verdicts[0].external_id, "base-overlap");
-      const next = await pass({ existing: then([check], result) });
-      assert.deepEqual([next.writes.length, next.reviews], [0, 0]);
-    }
-    for (const existing of [[], [refusedByModel]]) {
-      const result = await pass({ existing });
-      assert.deepEqual([result.writes.length, result.reviews, result.done.map((line) => line.reason)], [0, 0, ["base_overlap"]]);
-    }
-    // PR mergée ou fermée depuis la liste : jamais touchée. PR déjà fermée : hors de la liste des PR ouvertes.
-    untouched(await pass({ existing: [model], now: { state: "closed", merged: true } }));
+    for (const check of [published, model]) untouched(await pass({ existing: [check] }));
   });
 });

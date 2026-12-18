@@ -315,13 +315,8 @@ Révocation (le check le plus récent fait foi, les anciens restent) :
   l'échéance se juge sans git, donc même si git est en panne.
 - Ensuite la PR se re-signe, ou le modèle la relit si aucun de ses verdicts ne l'a déjà jugée. Un refus antérieur du
   modèle continue de bloquer. Une tête partagée par deux PR prêtes exige une attestation par PR.
-- Recouvrement : si `main` a modifié, depuis la base de fusion, un fichier que la PR modifie (les deux chemins d'un
-  renommage), la porte remplace le `success`, local ou du modèle, par `failure` `base_overlap`, sans revue ni
-  acceptation tant que cela dure. Mettre la branche à jour (nouvelle tête). Un `success` du modèle révoqué ne revient
-  pas sans nouvelle tête, même si le recouvrement disparaît. Exception : `scripts/check-bash-tests.list` et
-  `scripts/check-bash-tests-ci.list`, quand la PR et `main` n'y ont qu'ajouté des lignes. Une PR mergée ou fermée n'est
-  pas touchée.
-  Le mergeur factory refuse aussi `base_overlap` au moment du merge.
+- Recouvrement : supprimé le 18/12/2026 (décision de Paul). La porte ne révoque plus pour `base_overlap` et le mergeur
+  ne le refuse plus ; seul un conflit réel bloque.
 
 Limites : la révocation attend le passage suivant (5 min ; jusqu'à 30 min si le passage en cours fait des revues), et
 ces règles ne valent qu'une fois le commit épinglé avancé (`GATE_COMMIT`, `MERGE_COMMIT`). CronJob arrêté : les
