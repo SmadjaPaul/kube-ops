@@ -15,7 +15,8 @@
 # une tâche sans PR détectée dont la PR est mergée est annulée et son ticket
 # reçoit la preuve ; une panne de pod est reprise plus tard.
 # PLT-915 : la reprise d'une PR d'un autre dépôt est celle d'Optio (autoResume) ;
-# le dispatch n'en crée aucune.
+# le dispatch n'en crée aucune. La tâche qui ouvre cette PR porte le drapeau, sinon
+# sa PR resterait ouverte en CI rouge ou en conflit.
 #
 # PLT-580 : un ticket dont la PR est mergée et qui porte le commentaire « Reste : preuve
 # RUNTIME » reçoit UNE tâche « [PLT-n] vérification RUNTIME » (lecture seule, sans PR) ;
@@ -146,7 +147,9 @@ readonly NO_MERGE_REPOS=(website atlas)
 # PLT-773 : périmètre borné de la reprise native d'Optio. Les tâches Pi de code de ces dépôts sont
 # créées avec autoResume : Optio les reprend seul sur conflit, CI rouge ou demande de changement,
 # 3 fois au plus (OPTIO_MAX_AUTO_RESUMES). PLT-915 : le dispatch ne reprend plus de PR ; la reprise
-# native d'Optio est la seule, même quand le coupe-circuit est actif.
+# native d'Optio est la seule, même quand le coupe-circuit est actif. Une tâche Claude Code d'un
+# dépôt qui n'est pas le dépôt principal est native aussi : le dispatch n'en crée pas d'autre et
+# sa PR n'a pas la voie de correction du dépôt principal.
 # Coupe-circuit sans merge : OPTIO_NATIVE_RESUME_REPOS="" dans le job dispatch empêche les nouvelles
 # tâches natives. Les tâches existantes continuent côté Optio.
 # OPTIO_MAX_AUTO_RESUMES (déploiement Optio) n'est qu'un plafond par défaut, surchargé par dépôt.
@@ -301,6 +304,19 @@ is_native_resume_repo() {
     *" $name "*) return 0 ;;
   esac
   return 1
+}
+
+# L'URL d'un dépôt comparée sans casse, sans « .git » ni barre finale : deux écritures
+# du même dépôt sont le même dépôt.
+repo_slug() {
+  printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | sed -e 's#/*$##' -e 's#\.git$##' -e 's#/*$##'
+}
+
+# Le dépôt principal garde --repo-url : ses PR ont la voie de correction du dispatch
+# ([CORRIGE PR-N]). Les PR d'un autre dépôt n'en ont pas.
+is_main_repo() {
+  [ -n "${1:-}" ] || return 0
+  [ "$(repo_slug "$1")" = "$(repo_slug "$repo_url")" ]
 }
 
 # La même liste, en minuscules, pour jq.
@@ -2966,9 +2982,15 @@ retry_blocked_reason() {
 
 create_task() {
   local name=$1 prompt=$2 model=$3 repo=$4 agent_type=$5 native=false
-  # PLT-773 : seules les tâches Pi de ticket sont natives ; les tâches Claude restent soumises
-  # au garde quota du dispatch. Une revue ou une correction n'est jamais native.
-  if [ "${6:-}" = tasks ] && [ "$agent_type" = pi ] && is_native_resume_repo "$repo"; then native=true; fi
+  # PLT-773 : les tâches Pi de ticket sont natives ; une revue ou une correction ne l'est
+  # jamais. PLT-915 : le dispatch ne reprend plus de PR, la reprise d'une PR est celle
+  # d'Optio. Une tâche Claude Code d'un dépôt qui n'est pas le dépôt principal est donc
+  # native aussi : sa PR n'a pas d'autre reprise, le dispatch n'en créant plus (sinon elle
+  # resterait ouverte en CI rouge ou en conflit). Celle du dépôt principal ne l'est pas :
+  # sa PR a la voie de correction du dispatch ([CORRIGE PR-N]), et la reprise native
+  # double ce travail.
+  if [ "${6:-}" = tasks ] && is_native_resume_repo "$repo" &&
+    { [ "$agent_type" = pi ] || ! is_main_repo "$repo"; }; then native=true; fi
   jq -n --arg title "$name" --arg prompt "$prompt" --arg repo "$repo" \
     --arg model "$model" --arg agent "$agent_type" --arg credential "$pi_credential_id" \
     --argjson native "$native" \

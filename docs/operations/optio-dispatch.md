@@ -59,8 +59,8 @@ Ordre de prise (PLT-562, comme Atlas `priorities.yaml`) : priorité Linear, puis
 ouverts débloqués, puis ancienneté. Une relation bloquante entrante se lit dans `inverseRelations.issue`.
 
 Les revues et corrections ne concernent que les PR de `--repo-url` (kube-ops). Les PR des autres dépôts ne donnent
-ni revue ni correction : leur reprise est celle d'Optio (`autoResume`, PLT-915) et les clôtures sont décrites
-plus bas. Leur tâche de code reçoit la consigne AUTRE-DEPOT
+ni revue ni correction : leur reprise est celle d'Optio (`autoResume`, PLT-915) — la tâche qui les ouvre est
+créée native — et les clôtures sont décrites plus bas. Leur tâche de code reçoit la consigne AUTRE-DEPOT
 ([optio-intake.md](optio-intake.md)) : l'agent merge lui-même sa PR, sauf les exceptions qu'elle liste. Cette
 règle n'est portée que par la consigne : le script ne contrôle ni le diff ni le merge.
 
@@ -97,7 +97,8 @@ protection (plan gratuit). Les règles ci-dessus sont une consigne et une sélec
 * la tâche de ticket reçoit la consigne SANS-MERGE ([optio-intake.md](optio-intake.md)) au lieu de la consigne
   AUTRE-DEPOT ;
 * le dispatch ne crée plus de tâche de reprise de PR (PLT-915) : ni pour corriger la CI ou un conflit, ni pour
-  merger une PR verte. La reprise d'une PR est celle d'Optio (`autoResume`), sur les dépôts qui l'ont ;
+  merger une PR verte. La reprise d'une PR est celle d'Optio (`autoResume`), sur les dépôts qui l'ont : la tâche
+  qui ouvre la PR est créée native (une tâche Claude Code d'un dépôt qui n'est pas le dépôt principal aussi) ;
 * une PR verte et sans conflit ne fait donc plus l'objet d'un commentaire « PR prête, merge attendu » sur le
   ticket : ce commentaire naissait de la reprise custom, retirée avec elle. Le ticket n'est pas changé d'état : la
   fusion GitHub de Linear le ferme au merge, comme pour les autres dépôts.
@@ -182,11 +183,16 @@ tâches sur Claude sans conversion des tâches existantes. Pour rendre au dépô
 fois ses tâches Pi terminées : revert de la politique `pi-image.yaml`, puis suppression du pod inactif par
 Optio. Aucun preset ou réglage du travail planifié n'est changé par ce raccord.
 
-Reprise native bornée (PLT-773) : seules les tâches Pi de ticket d'agent-harness (jamais une revue, correction ou
-tâche Claude Code créée par le dispatch) sont créées avec `autoResume: true`. Optio les reprend
-seul sur conflit, CI rouge ou demande de changement, 3 fois au plus. Les tâches Claude restent sous le garde
-quota du dispatch. Le dispatch ne crée plus de tâche de reprise de PR (PLT-915) : il garde les relances de ticket
+Reprise native bornée (PLT-773) : les tâches Pi de ticket d'agent-harness (jamais une revue ni une correction) et,
+depuis PLT-915, les tâches Claude Code de ticket d'un dépôt qui n'est pas le dépôt principal (jamais une revue, une
+correction ni une tâche de vérification) sont créées avec `autoResume: true`. Optio les reprend
+seul sur conflit, CI rouge ou demande de changement, 3 fois au plus. Les tâches Claude du dépôt principal restent
+sous le garde quota du dispatch : leurs PR ont la voie de correction du dispatch (`[CORRIGE PR-N]`), que la reprise
+native doublerait. Le dispatch ne crée plus de tâche de reprise de PR (PLT-915) : il garde les relances de ticket
 et le claim ; `autoMerge` reste `false`.
+
+Une tâche créée avant ce correctif garde son drapeau : elle n'est reprise par Optio que si le drapeau y est posé
+(interface d'Optio). Le dispatch ne l'écrit pas après coup.
 
 Coupe-circuit, deux variables distinctes :
 
@@ -337,8 +343,8 @@ lus ni retenus. La garde ne couvre ni les tâches créées à la main ni le tria
    (`GET /api/tasks/:id/events`) : Optio v0.26.4 n'incrémente pas `retryCount` pour une tâche de dépôt. Sans
    historique lisible, aucune reprise. L'état de la tâche et des PR est relu avant la reprise.
    **Pas de reprise de PR (PLT-915)** — le dispatch ne crée plus de tâche `[REPRISE …]` : la reprise d'une PR est
-   celle d'Optio (`autoResume`). Une tâche dont la PR est ouverte n'est ni relancée ni annulée par le dispatch ;
-   elle reste attachée à sa PR.
+   celle d'Optio (`autoResume`), et la tâche qui ouvre la PR est créée native. Une tâche dont la PR est ouverte
+   n'est ni relancée ni annulée par le dispatch ; elle reste attachée à sa PR.
    **Reprise bornée (PLT-533)** — une tâche de ticket finie sans PR que cette règle ne reprend pas
    (`needs_attention`, ou `failed` d'un agent Pi) n'enterre plus le ticket : quand toutes ses tâches `[ID]…` sont
    dans ce cas, sans reprise en attente ni tâche de vérification, le sélecteur crée `[ID] <titre> (tentative N)`.
@@ -384,6 +390,9 @@ mêmes exceptions que la consigne AUTRE-DEPOT. Cette tâche faisait doublon avec
 (`autoResume`, PLT-773) : elle est retirée, avec le code qui ne servait qu'à elle. La reprise d'une PR est celle
 d'Optio, qui la crée sur conflit, CI rouge ou demande de changement, 3 fois au plus.
 
+* Pour que cette reprise existe, la tâche qui ouvre la PR doit porter le drapeau : une tâche Claude Code d'un
+  dépôt qui n'est pas le dépôt principal est donc créée native (`autoResume: true`), comme les tâches Pi. Sans
+  cela, sa PR resterait ouverte en CI rouge ou en conflit, sans rien pour la reprendre.
 * Ce qui reste : une PR ouverte appartient à sa tâche. Le dispatch ne la relance pas et ne l'annule pas, et il
   n'écrit plus l'avis « PR prête, merge attendu » sur le ticket.
 * Une tâche `needs_attention` d'un autre dépôt dont la PR est mergée ou fermée est toujours annulée (D4, 10
@@ -647,4 +656,6 @@ vert. Aucun appel réseau, aucun accès cluster, aucun travail Optio créé par 
 - La reprise native d'Optio (`autoResume`) couvre tous les dépôts de `pi-release.json` par défaut
   (`OPTIO_NATIVE_RESUME_REPOS`). Le plafond de tours se règle dans Optio (`maxTurnsCoding`, réglage du dépôt).
 - La reprise d'une PR est celle d'Optio : le dispatch ne crée plus de tâche `[REPRISE …]` (PLT-915). La reprise
-  native reste bornée aux tâches Pi des dépôts admis ; une tâche Claude Code n'est pas reprise par Optio.
+  native reste bornée aux tâches Pi des dépôts admis et aux tâches Claude Code des dépôts qui ne sont pas le dépôt
+  principal ; une tâche Claude Code du dépôt principal n'est pas reprise par Optio, sa PR a la voie de correction
+  du dispatch.
