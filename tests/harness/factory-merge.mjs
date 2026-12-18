@@ -78,7 +78,7 @@ test("positif : un seul merge, SHA attendu, message fixé, jeton borné au dép�
   const { done, writes, grants } = await pass(world());
   assert.equal(done[0].decision, "merged", JSON.stringify(done));
   assert.deepEqual(writes, [{ method: "PUT", pathname: `/repos/${REPO}/pulls/7/merge`, body: { sha: HEAD, merge_method: "squash",
-    commit_title: "docs(factory): PR #7 mergée par factory-merge (PLT-694)", commit_message: `PR #7, tête ${HEAD}.` } }]);
+    commit_title: "docs(factory): PR #7 mergée par factory-merge (PLT-694)", commit_message: `PR #7, tête ${HEAD}.\n\nMerged-By-Agent: factory-merge\nWorker: ${POLICY.worker.login}\nPR: ${REPO}#7\nHead: ${HEAD}` } }]);
   assert.deepEqual(grants[0], { repositories: ["kube-ops"], permissions: { checks: "read", contents: "write", pull_requests: "write" } });
 });
 test("base changée pendant la lecture des fichiers : le contenu face à main est jugé", async () => {
