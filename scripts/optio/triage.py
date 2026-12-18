@@ -337,10 +337,13 @@ def verdict_of(marker):
 
 
 def counted(markers):
-    """Markers that count in the cap: a « seen » followed by a verdict is the same judgement (PLT-533)."""
+    """Markers that count in the cap: a « seen » followed by a verdict is the same judgement (PLT-533).
+    A tagged marker without verdict (« PR contradictoire », « orphelin », « reprise ») is a note, not a judgement
+    (PLT-639): PRs of another ticket citing this one must not freeze it."""
     return [m for i, m in enumerate(markers)
-            if verdict_of(m) != "seen"
-            or not any(verdict_of(n) not in (None, "", "seen") for n in markers[i + 1:])]
+            if verdict_of(m) != ""
+            and (verdict_of(m) != "seen"
+                 or not any(verdict_of(n) not in (None, "", "seen") for n in markers[i + 1:]))]
 
 
 def rejudgeable(issue, now):

@@ -121,7 +121,7 @@ Un ticket est rejugé :
   a changé, ou que 7 jours se sont écoulés ;
 - jamais par l'âge après `take` ou `split` (retirer `wip:optio` d'un ticket pris le retire de la factory).
 
-Plafond : 3 jugements par ticket sur 21 jours. Les anciens commentaires sans le tuple suivent seulement les deux
+Plafond : 3 jugements par ticket sur 21 jours ; les marqueurs sans verdict (« PR contradictoire », « orphelin », « reprise ») ne comptent pas (PLT-639). Les anciens commentaires sans le tuple suivent seulement les deux
 premières règles. Pour forcer un nouveau jugement : modifier la description.
 
 ## Configuration du travail (interface Optio)
@@ -178,7 +178,7 @@ Désactiver le travail (`enabled` à faux) ou sa planification dans Optio. Le di
 ## Limites
 
 - Le script merge-able par la factory agit avec la clé Linear et le jeton Optio de ce pod.
-- Le dispatch écarte un ticket qui cite Proxmox ou Talos avec un apply, OpenTofu ou Terraform, même en passant. Le
+- Le dispatch écarte un ticket qui cite Proxmox ou Talos avec un apply, OpenTofu ou Terraform, même en passant (adresses et jetons `outil@version` exclus, PLT-639). Le
   triage ne reformule jamais un ticket pour contourner ce filtre.
 - Dépôt privé (lecture anonyme en 404, et l'API Optio 0.26.4 ne rend pas le corps d'une PR mergée) : le triage ne
   ferme pas le ticket sur un lien « closes ». Le dispatch ne clôt aucun ticket sur un merge (PLT-533) ;
