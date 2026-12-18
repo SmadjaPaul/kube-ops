@@ -10,13 +10,19 @@
 #   - la lecture seule : seuls des `get` passent par kubectl-ro, jamais d'ecriture ;
 #   - hors fenetre de sauvegarde et sans trafic : les deux workloads KEDA sont a zero (PASS) ;
 #   - dans la fenetre de sauvegarde : le workload qui monte un volume reste leve (PASS) ;
+#   - fenetre ouverte et aucun trafic : le workload qui monte un volume doit rester leve (FAIL
+#     s'il dort, la fenetre l'emporte sur Active=False) ;
+#   - un replica present mais pas pret : FAIL (un pod Pending ne vaut pas un poste tenu) ;
 #   - un workload leve alors que rien ne le demande : FAIL ;
 #   - un ScaledObject non Ready, un contrat faux (minReplicaCount, cooldown) : FAIL ;
 #   - une fenetre de sauvegarde hors UTC : FAIL (le script ne lit que l'UTC) ;
 #   - aucun ScaledObject dans le namespace : FAIL ;
 #   - acces cluster refuse : BLOCKED (absence de preuve n'est pas un defaut) ;
-#   - le reveil sur la premiere requete : HTTP accepte et passage de 0 a >= 1 replica (PASS) ;
-#   - un HTTP refuse au reveil : FAIL.
+#   - sans --wake-url : le reveil n'est pas prouve, le verdict global est BLOCKED, jamais PASS ;
+#   - le reveil sur la premiere requete : HTTP accepte et passage de 0 a >= 1 replica prete
+#     (PASS) ;
+#   - un HTTP refuse au reveil : FAIL ;
+#   - une lecture Kubernetes en echec pendant le reveil : BLOCKED (pas FAIL).
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -75,6 +81,12 @@ case "$res" in
     [[ -f "${FAKE_FIXTURES}/scaledobjects.json" ]] || exit 2
     cat "${FAKE_FIXTURES}/scaledobjects.json" ;;
   deployment)
+    # Scenario depfail : la lecture du Deployment echoue une fois la requete de reveil
+    # partie (le fichier `woke` existe) : le reveil n'est pas observable.
+    if [[ "${FAKE_SCENARIO:-}" == "depfail" && -f "${FAKE_FIXTURES}/woke" ]]; then
+      echo "kubectl-ro: lecture du Deployment refusee (fixture)" >&2
+      exit 2
+    fi
     if [[ -f "${FAKE_FIXTURES}/woke" && -f "${FAKE_FIXTURES}/deployment-${name}-up.json" ]]; then
       cat "${FAKE_FIXTURES}/deployment-${name}-up.json"
     else
@@ -124,12 +136,12 @@ write_sos() { # <ready_backend> <active_backend> <ready_frontend> <active_fronte
 JSON
 }
 
-deployment() { # <name> <spec_replicas> <status_replicas> [suffix]
-  local name=$1 spec=$2 status=$3 suffix=${4:-} file
+deployment() { # <name> <spec_replicas> <status_replicas> [suffix] [ready_replicas]
+  local name=$1 spec=$2 status=$3 suffix=${4:-} ready=${5:-$3} file
   if [[ -n "$suffix" ]]; then file="$fixtures/deployment-$name-$suffix.json"; else file="$fixtures/deployment-$name.json"; fi
   cat >"$file" <<JSON
 {"apiVersion":"apps/v1","kind":"Deployment","metadata":{"name":"$name","namespace":"gpt-researcher"},
- "spec":{"replicas":$spec},"status":{"replicas":$status,"readyReplicas":$status}}
+ "spec":{"replicas":$spec},"status":{"replicas":$status,"readyReplicas":$ready}}
 JSON
 }
 
@@ -155,7 +167,6 @@ run() { # <scenario> <now> [args...]
 
 # --- 1. Hors fenetre, sans trafic : les deux workloads sont a zero -------------------
 run idle 2026-12-17T12:00:00Z
-expect_rc 0 "hors fenetre, sans trafic"
 expect_check keda-so-present PASS
 expect_check keda-so-ready-gpt-researcher PASS
 expect_check keda-so-ready-gptr-nextjs PASS
@@ -164,22 +175,48 @@ expect_check keda-so-contract-gptr-nextjs PASS
 expect_check keda-window-gpt-researcher PASS
 expect_check keda-zero-gpt-researcher PASS
 expect_check keda-zero-gptr-nextjs PASS
-expect_verdict PASS
 # Le frontend ne porte pas de fenetre : aucune ligne de fenetre pour lui.
 expect_no_check keda-window-gptr-nextjs
+# Sans --wake-url le reveil n'est pas prouve : le verdict global est BLOCKED, jamais PASS.
+expect_check keda-wake BLOCKED
+expect_rc 2 "hors fenetre, sans trafic, reveil non prouve"
+expect_verdict BLOCKED
 
 # --- 2. Dans la fenetre de sauvegarde : le backend reste leve -----------------------
 write_sos True True True False
 deployment gpt-researcher 1 1
 deployment gptr-nextjs 0 0
 run window 2026-12-17T03:00:00Z
-expect_rc 0 "dans la fenetre de sauvegarde"
 expect_check keda-window-gpt-researcher PASS
 expect_check keda-zero-gpt-researcher PASS
 expect_check keda-zero-gptr-nextjs PASS
-expect_verdict PASS
+expect_rc 2 "dans la fenetre de sauvegarde, reveil non prouve"
+expect_verdict BLOCKED
 
-# --- 3. Un workload leve alors que rien ne le demande : FAIL -------------------------
+# --- 3. Fenetre ouverte, aucun trafic, backend a zero : FAIL -----------------------
+# La fenetre de sauvegarde l'emporte sur Active=False : sans pod, la sauvegarde ne copie
+# pas le volume (PLT-601, PLT-187).
+write_sos True False True False
+deployment gpt-researcher 0 0
+deployment gptr-nextjs 0 0
+run window 2026-12-17T03:00:00Z
+expect_check keda-window-gpt-researcher PASS
+expect_check keda-zero-gpt-researcher FAIL
+expect_rc 1 "fenetre ouverte et workload a zero"
+expect_verdict FAIL
+
+# --- 4. Un replica present mais pas pret : FAIL ------------------------------------
+# status.replicas compte un pod Pending : le poste n'est pas tenu.
+write_sos True True True False
+deployment gpt-researcher 1 1 "" 0
+deployment gptr-nextjs 0 0
+run window 2026-12-17T03:00:00Z
+expect_check keda-zero-gpt-researcher FAIL
+expect_rc 1 "replica pending"
+expect_verdict FAIL
+deployment gpt-researcher 0 0
+
+# --- 5. Un workload leve alors que rien ne le demande : FAIL -------------------------
 write_sos True False True False
 deployment gpt-researcher 1 1
 deployment gptr-nextjs 0 0
@@ -189,7 +226,7 @@ expect_check keda-zero-gpt-researcher FAIL
 expect_check keda-zero-gptr-nextjs PASS
 expect_verdict FAIL
 
-# --- 4. Un ScaledObject non Ready : FAIL --------------------------------------------
+# --- 6. Un ScaledObject non Ready : FAIL --------------------------------------------
 write_sos False False True False
 deployment gpt-researcher 0 0
 deployment gptr-nextjs 0 0
@@ -198,7 +235,7 @@ expect_rc 1 "ScaledObject non Ready"
 expect_check keda-so-ready-gpt-researcher FAIL
 expect_verdict FAIL
 
-# --- 5. Un contrat faux (minReplicaCount) : FAIL -------------------------------------
+# --- 7. Un contrat faux (minReplicaCount) : FAIL -------------------------------------
 write_sos True False True False 1
 deployment gpt-researcher 0 0
 deployment gptr-nextjs 0 0
@@ -207,7 +244,7 @@ expect_rc 1 "minReplicaCount faux"
 expect_check keda-so-contract-gpt-researcher FAIL
 expect_verdict FAIL
 
-# --- 6. Une fenetre de sauvegarde hors UTC : FAIL (le script ne lit que l'UTC) --------
+# --- 8. Une fenetre de sauvegarde hors UTC : FAIL (le script ne lit que l'UTC) --------
 cat >"$fixtures/scaledobjects.json" <<'JSON'
 {"items":[
  {"apiVersion":"keda.sh/v1alpha1","kind":"ScaledObject","metadata":{"name":"gpt-researcher","namespace":"gpt-researcher"},
@@ -225,7 +262,7 @@ expect_check keda-window-gpt-researcher FAIL
 expect_verdict FAIL
 write_sos True False True False
 
-# --- 7. Aucun ScaledObject dans le namespace : FAIL ---------------------------------
+# --- 9. Aucun ScaledObject dans le namespace : FAIL ---------------------------------
 echo '{"items":[]}' >"$fixtures/scaledobjects.json"
 run idle 2026-12-17T12:00:00Z
 expect_rc 1 "aucun ScaledObject"
@@ -233,12 +270,12 @@ expect_check keda-so-present FAIL
 expect_verdict FAIL
 write_sos True False True False
 
-# --- 8. Acces cluster refuse : BLOCKED ----------------------------------------------
+# --- 10. Acces cluster refuse : BLOCKED ----------------------------------------------
 run broken 2026-12-17T12:00:00Z
 expect_rc 2 "acces refuse"
 expect_verdict BLOCKED
 
-# --- 9. Reveil sur la premiere requete : le workload passe de 0 a 1 -------------------
+# --- 11. Reveil sur la premiere requete : le workload passe de 0 a 1 prete -----------
 write_sos True False True False
 deployment gpt-researcher 0 0
 deployment gptr-nextjs 0 0
@@ -248,7 +285,7 @@ expect_rc 0 "reveil sur la premiere requete"
 expect_check keda-wake PASS
 expect_verdict PASS
 
-# --- 10. Reveil refuse (HTTP 000) : FAIL --------------------------------------------
+# --- 12. Reveil refuse (HTTP 000) : FAIL --------------------------------------------
 CURL_MODE=refused
 run idle 2026-12-17T12:00:00Z --wake-url https://research.smadja.dev/ --wake-timeout 1
 expect_rc 1 "reveil refuse"
@@ -256,7 +293,17 @@ expect_check keda-wake FAIL
 expect_verdict FAIL
 CURL_MODE=ok
 
-# --- 11. Lecture seule : que des `get` ----------------------------------------------
+# --- 13. Lecture Kubernetes en echec pendant le reveil : BLOCKED ---------------------
+# Une lecture en echec n'est pas une preuve d'absence de reveil : c'est un acces refuse.
+write_sos True False True False
+deployment gpt-researcher 0 0
+deployment gptr-nextjs 0 0
+run depfail 2026-12-17T12:00:00Z --wake-url https://research.smadja.dev/ --wake-timeout 1
+expect_rc 2 "lecture en echec pendant le reveil"
+expect_check keda-wake BLOCKED
+expect_verdict BLOCKED
+
+# --- 14. Lecture seule : que des `get` ----------------------------------------------
 run idle 2026-12-17T12:00:00Z
 grep -Ev '^(get |curl )' "$tmp/ro.log" >"$tmp/ro.other" || true
 if [[ -s "$tmp/ro.other" ]]; then
@@ -265,7 +312,7 @@ fi
 grep -q 'get scaledobjects.keda.sh' "$tmp/ro.log" || fail "ScaledObjects jamais demandes"
 grep -q 'get deployment' "$tmp/ro.log" || fail "Deployments cibles jamais demandes"
 
-# --- 12. Usage invalide refuse avant tout appel -------------------------------------
+# --- 15. Usage invalide refuse avant tout appel -------------------------------------
 : >"$tmp/ro.log"
 set +e
 PATH="$tmp:$PATH" FAKE_LOG="$tmp/ro.log" FAKE_FIXTURES="$fixtures" KUBECTL_RO_SCRIPT="$tmp/kubectl-ro.sh" \
@@ -275,4 +322,4 @@ set -e
 expect_rc 2 "usage invalide"
 [[ ! -s "$tmp/ro.log" ]] || fail "usage invalide a atteint kubectl-ro"
 
-echo "KEDA_SCALE_TO_ZERO_PROOF_TEST=PASS scenarios idle/window/leve/non-ready/contrat/hors-utc/absent/refus/reveil"
+echo "KEDA_SCALE_TO_ZERO_PROOF_TEST=PASS scenarios idle/window/fenetre-zero/pending/leve/non-ready/contrat/hors-utc/absent/refus/reveil/reveil-lecture-refusee"

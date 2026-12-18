@@ -10,11 +10,12 @@
 #   - les Deployments cibles : replicas voulues et observees.
 #
 # L'etat attendu est deduit de l'etat observe, jamais suppose :
-#   - un ScaledObject Active (trafic en cours) doit tenir au moins un replica ;
+#   - un ScaledObject Active (trafic en cours) doit tenir au moins un replica pret ;
 #   - un ScaledObject dont la fenetre de sauvegarde est ouverte (declencheur `cron`) doit
-#     lui aussi tenir au moins un replica : Velero et Longhorn ne copient pas un volume
-#     sans pod (PLT-601, PLT-187) ;
-#   - sinon le workload doit etre a zero.
+#     lui aussi tenir au moins un replica pret : Velero et Longhorn ne copient pas un volume
+#     sans pod (PLT-601, PLT-187) ; la fenetre ouverte l'emporte sur `Active=False` ;
+#   - sinon le workload doit etre a zero (aucun pod du tout).
+# Un replica compte mais pas pret (pod Pending) ne tient pas le poste : c'est un echec.
 # La fenetre est lue dans le ScaledObject lui-meme (declencheur `cron`), en UTC only : une
 # fenetre dans un autre fuseau est un echec, pas une fenetre illisible.
 #
@@ -22,6 +23,8 @@
 # verifie ensuite que le workload qui dormait est releve. Une URL ne reveille que les
 # workloads dont le chemin passe par leur InterceptorRoute : `/` reveille le frontend,
 # `/api` reveille l'API. Lancer la preuve une fois par chemin pour couvrir les deux.
+# Sans `--wake-url`, le reveil sur la premiere requete n'est pas prouve : le verdict global
+# est alors BLOCKED, jamais PASS (un controle non lance n'est pas un PASS).
 #
 # Sortie : CHECK keda-<id> PASS|FAIL|BLOCKED <raison> puis
 # KEDA_SCALE_TO_ZERO_PROOF=PASS|FAIL|BLOCKED (code 0, 1, 2).
@@ -122,21 +125,24 @@ else
 fi
 
 # --- un Deployment cible : replicas voulues et observees ------------------------------
-target_replicas() { # <nom du Deployment> : "<voulu> <observe>"
-  local target=$1 dep wanted observed
+target_replicas() { # <nom du Deployment> : "<voulu> <pods observes> <replicas pretes>"
+  # `status.replicas` compte les pods non termines, y compris un pod Pending : le poste
+  # n'est tenu que si un replica est pret (`status.readyReplicas`).
+  local target=$1 dep wanted observed ready
   if ! dep="$(kro get deployment "$target" -n "$namespace" -o json 2>"$work/dep.err")"; then
     echo "ERR $(head -1 "$work/dep.err" | sanitize_line)"
     return 1
   fi
   wanted="$(jq -r '.spec.replicas // 0' <<<"$dep")"
   observed="$(jq -r '.status.replicas // 0' <<<"$dep")"
-  echo "$wanted $observed"
+  ready="$(jq -r '.status.readyReplicas // 0' <<<"$dep")"
+  echo "$wanted $observed $ready"
 }
 
 # --- boucle sur les ScaledObjects -----------------------------------------------------
 so_names="$(jq -r '.items[].metadata.name' <<<"$so_json" | sort)"
 targets=()
-targets_observed=()
+targets_total=()
 for name in $so_names; do
   so="$(jq -c --arg n "$name" '.items[] | select(.metadata.name == $n)' <<<"$so_json")"
   target="$(jq -r '.spec.scaleTargetRef.name // ""' <<<"$so")"
@@ -201,9 +207,11 @@ for name in $so_names; do
     continue
   fi
   wanted="${replicas_line%% *}"
-  observed="${replicas_line##* }"
+  observed="${replicas_line#* }"
+  observed="${observed%% *}"
+  ready="${replicas_line##* }"
   targets+=("$target")
-  targets_observed+=("$observed")
+  targets_total+=("$observed")
 
   expected=unknown
   why="Active=${active}"
@@ -214,16 +222,25 @@ for name in $so_names; do
     expected=down
     why="aucun trafic (Active=False)"
   fi
-  if [[ "$expected" == "unknown" && "$in_window" == "true" ]]; then
+  # La fenetre de sauvegarde ouverte l'emporte : Active=False dit que le trafic s'est arrete,
+  # pas que la fenetre est fermee ; sans pod, ni Velero ni Longhorn ne copient le volume
+  # (PLT-601, PLT-187).
+  if [[ "$in_window" == "true" ]]; then
     expected=up
-    why="fenetre de sauvegarde ouverte"
+    if [[ "$active" == "True" ]]; then
+      why="trafic en cours (Active=True) et fenetre de sauvegarde ouverte"
+    else
+      why="fenetre de sauvegarde ouverte"
+    fi
   fi
 
   if [[ "$expected" == "unknown" ]]; then
     check "keda-zero-$name" BLOCKED "$why : etat attendu indetermine (le workload ne peut etre ni juge leve ni juge a zero)"
   elif [[ "$expected" == "up" ]]; then
-    if ((observed >= 1)); then
-      check "keda-zero-$name" PASS "$observed replica(s) (voulu $wanted) - $why"
+    if ((ready >= 1)); then
+      check "keda-zero-$name" PASS "$ready replica(s) prete(s) sur $observed (voulu $wanted) - $why"
+    elif ((observed >= 1)); then
+      check "keda-zero-$name" FAIL "$observed replica(s) mais 0 prete : le workload ne tient pas le poste - $why"
     else
       check "keda-zero-$name" FAIL "0 replica alors que $why : le workload ne tient pas le poste"
     fi
@@ -237,10 +254,14 @@ for name in $so_names; do
 done
 
 # --- le reveil sur la premiere requete ------------------------------------------------
-if [[ -n "$wake_url" ]]; then
+if [[ -z "$wake_url" ]]; then
+  # Sans URL, le reveil sur la premiere requete n'est pas observe : le verdict global ne
+  # peut pas etre PASS (un controle non lance n'est jamais un PASS).
+  check keda-wake BLOCKED "--wake-url absent : le reveil sur la premiere requete n'est pas prouve"
+else
   asleep=()
   for i in "${!targets[@]}"; do
-    if ((${targets_observed[$i]} == 0)); then asleep+=("$i"); fi
+    if ((${targets_total[$i]} == 0)); then asleep+=("$i"); fi
   done
   if ((${#asleep[@]} == 0)); then
     check keda-wake BLOCKED "aucun workload ne dormait : le reveil n'est pas prouve"
@@ -250,19 +271,28 @@ if [[ -n "$wake_url" ]]; then
     [[ "$code" =~ ^[0-9]{3}$ ]] || code=000
     deadline=$(( $(date +%s) + wake_timeout ))
     woke=""
+    wake_error=""
     while :; do
       woke=""
       for i in "${asleep[@]}"; do
-        line="$(target_replicas "${targets[$i]}" || true)"
-        obs="${line##* }"
-        if [[ "$obs" =~ ^[0-9]+$ ]] && ((obs >= 1)); then woke="$woke ${targets[$i]}"; fi
+        if ! line="$(target_replicas "${targets[$i]}")"; then
+          # Une lecture en echec n'est pas une preuve d'absence de reveil : c'est un acces
+          # refuse, donc un BLOCKED et non un FAIL.
+          wake_error="${line#ERR }"
+          break
+        fi
+        ready_now="${line##* }"
+        if [[ "$ready_now" =~ ^[0-9]+$ ]] && ((ready_now >= 1)); then woke="$woke ${targets[$i]}"; fi
       done
+      if [[ -n "$wake_error" ]]; then break; fi
       if [[ -n "$woke" ]]; then break; fi
       if (( $(date +%s) >= deadline )); then break; fi
       sleep "${KEDA_PROOF_WAKE_RETRY_DELAY_SECONDS:-5}"
     done
     woke="$(echo "$woke" | xargs || true)"
-    if [[ "$code" =~ ^(200|204|301|302|401|403)$ && -n "$woke" ]]; then
+    if [[ -n "$wake_error" ]]; then
+      check keda-wake BLOCKED "lecture du Deployment impossible pendant le reveil : $wake_error"
+    elif [[ "$code" =~ ^(200|204|301|302|401|403)$ && -n "$woke" ]]; then
       check keda-wake PASS "http=$code reveil :$woke"
     elif [[ ! "$code" =~ ^(200|204|301|302|401|403)$ ]]; then
       check keda-wake FAIL "http=$code sur $wake_url : la requete n'a pas abouti"

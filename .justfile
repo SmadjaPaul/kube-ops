@@ -65,7 +65,7 @@ runtime-smoke OUTPUT="summary":
 investigate APP CLUSTER="homelab" OUTPUT="summary":
     bash scripts/investigate.sh app "{{APP}}" --cluster "{{CLUSTER}}" "{{OUTPUT}}"
 
-[doc('Prove the KEDA scale-to-zero contract at runtime (read-only); NAMESPACE, ARGS: --cluster, --wake-url, --wake-timeout')]
+[doc('Prove the KEDA scale-to-zero contract at runtime (read-only); NAMESPACE, ARGS: --cluster, --wake-url, --wake-timeout (--wake-url is required for a PASS: without it the wake is not proven)')]
 keda-scale-to-zero-proof NAMESPACE *ARGS:
     bash scripts/keda-scale-to-zero-proof.sh --namespace "{{NAMESPACE}}" {{ARGS}}
 
