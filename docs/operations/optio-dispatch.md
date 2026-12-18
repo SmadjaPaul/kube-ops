@@ -2,7 +2,7 @@
 
 Le travail planifié décrit dans [optio-intake.md](optio-intake.md) devient un script déterministe,
 `scripts/optio/dispatch.sh`. Les règles du passage — quels tickets, quelles revues, quelles corrections,
-quelles relances de ticket — ne dépendent plus d'un modèle : elles sont écrites en bash et en jq, et testées hors
+quelles reprises — ne dépendent plus d'un modèle : elles sont écrites en bash et en jq, et testées hors
 réseau. Le modèle n'intervient plus que dans le travail de code, de revue et de correction que le script
 crée. La consigne du travail planifié ([optio-intake.md](optio-intake.md), point 7) et ce script portent
 la même règle : une PR ouverte d'une tâche de ticket donne une revue, une correction, ou rien.
@@ -59,8 +59,7 @@ Ordre de prise (PLT-562, comme Atlas `priorities.yaml`) : priorité Linear, puis
 ouverts débloqués, puis ancienneté. Une relation bloquante entrante se lit dans `inverseRelations.issue`.
 
 Les revues et corrections ne concernent que les PR de `--repo-url` (kube-ops). Les PR des autres dépôts ne donnent
-ni revue ni correction : leur reprise est celle d'Optio (`autoResume`, PLT-915) — la tâche qui les ouvre est
-créée native — et les clôtures sont décrites plus bas. Leur tâche de code reçoit la consigne AUTRE-DEPOT
+ni revue ni correction : elles ont les reprises et les clôtures décrites plus bas. Leur tâche de code reçoit la consigne AUTRE-DEPOT
 ([optio-intake.md](optio-intake.md)) : l'agent merge lui-même sa PR, sauf les exceptions qu'elle liste. Cette
 règle n'est portée que par la consigne : le script ne contrôle ni le diff ni le merge.
 
@@ -71,12 +70,11 @@ même sans fichier de release. L'agent ouvre la PR et fournit les preuves requis
 
 **Dépôts admis sur Pi et classe faible risque (PLT-639, D-2026-12-01-01).** Les dépôts de `pi.admit` dans
 `pi-release.json` rejoignent cette liste dès la lecture de la release : aucune tâche LLM ne reçoit la consigne
-AUTRE-DEPOT qui merge. Pour un dépôt
+AUTRE-DEPOT ou REPRISE qui merge. Pour un dépôt
 de `LOW_RISK_JSON` (aujourd'hui agent-harness : cinq comptes rendus et notices d'outils de `docs/`, cités un par un ;
 `README.md`, les politiques et tout nouveau fichier sont sensibles), la consigne FAIBLE-RISQUE ([optio-intake.md](optio-intake.md)) s'ajoute : une PR verte dont tous
-les fichiers sont dans la liste est mergée par la tâche, avec un commentaire de trace ; toute autre PR
-est sensible et reçoit « Merge réservé à Paul ». Le dispatch ne reprend plus une PR verte pour la merger
-(PLT-915) : cette reprise est celle d'Optio (`autoResume`).
+les fichiers sont dans la liste est mergée par la tâche ou sa reprise, avec un commentaire de trace ; toute autre PR
+est sensible et reçoit « Merge réservé à Paul ». Une PR verte de ce dépôt est donc reprise une fois par tête.
 Atlas n'y figure pas : sans CI hébergée, aucune PR n'y est verte pour un merge de la factory.
 
 * Une tâche de ticket Claude Code d'un dépôt de `pi.admit` n'est jamais relancée par `/retry` : Optio rejouerait la
@@ -86,7 +84,7 @@ Atlas n'y figure pas : sans CI hébergée, aucune PR n'y est verte pour un merge
 * Dépendance : la règle n'existe que si le passage lit la release. Le travail planifié « Orchestrateur sans LLM »
   (Optio, ae417dc8) télécharge `pi-release.json` depuis `main` et s'arrête si le téléchargement échoue
   (`curl -f … || exit 1`), puis lance `dispatch.sh --apply --pi-release`. Sans `--pi-release`, ou avec `pi.admit`
-  vide, agent-harness retombe sur la consigne AUTRE-DEPOT (merge par la tâche, sauf exceptions).
+  vide, agent-harness retombe sur les consignes AUTRE-DEPOT et REPRISE (merge par la tâche, sauf exceptions).
   « Admission retirée » désigne seulement le retrait pour un passage par `dispatch.sh` (preuve, credential).
 
 **Risque temporairement accepté, pas une sécurité validée** (D-2026-12-01-01, durcissement PLT-694). Le jeton
@@ -96,12 +94,12 @@ protection (plan gratuit). Les règles ci-dessus sont une consigne et une sélec
 
 * la tâche de ticket reçoit la consigne SANS-MERGE ([optio-intake.md](optio-intake.md)) au lieu de la consigne
   AUTRE-DEPOT ;
-* le dispatch ne crée plus de tâche de reprise de PR (PLT-915) : ni pour corriger la CI ou un conflit, ni pour
-  merger une PR verte. La reprise d'une PR est celle d'Optio (`autoResume`), sur les dépôts qui l'ont : la tâche
-  qui ouvre la PR est créée native (une tâche Claude Code d'un dépôt qui n'est pas le dépôt principal aussi) ;
-* une PR verte et sans conflit ne fait donc plus l'objet d'un commentaire « PR prête, merge attendu » sur le
-  ticket : ce commentaire naissait de la reprise custom, retirée avec elle. Le ticket n'est pas changé d'état : la
-  fusion GitHub de Linear le ferme au merge, comme pour les autres dépôts.
+* une PR n'est reprise que pour corriger la CI ou un conflit (consigne REPRISE-SANS-MERGE) ; une PR verte n'est
+  jamais reprise pour être mergée ;
+* une PR verte et sans conflit fait l'objet d'un seul commentaire sur le ticket, « PR prête, merge attendu », avec
+  le lien de la PR. Le commentaire porte la marque `optio-dispatch, PR prête, merge attendu : <dépôt>#<n>` : le
+  passage suivant relit les commentaires du ticket et se tait. Le ticket n'est pas changé d'état : la fusion
+  GitHub de Linear le ferme au merge, comme pour les autres dépôts.
 
 Une consigne absente des instructions (fichier de `docs/operations/optio-intake.md` trop ancien) fait échouer le
 passage : aucune tâche d'un dépôt sans merge n'est créée, l'erreur est comptée.
@@ -175,7 +173,7 @@ L'export Atlas peut ajouter des exceptions de merge humain, y compris pour les t
    retirer le dépôt de `pi.admit` par PR
    réservée ; le coupe-circuit continue à suspendre automatiquement une admission en cas d'échec qualifié.
 
-Les nouvelles revues restent sur Claude. Les corrections CI d'un dépôt admis en Pi partent en Pi
+Les nouvelles revues et reprises de PR restent sur Claude. Les corrections CI d'un dépôt admis en Pi partent en Pi
 (PLT-682). Les tâches Pi en échec sont reprises sous les mêmes plafonds que les tâches Claude Code (PLT-681) : le
 bridge accepte `--session-id` et conserve la session Pi dans le répertoire Git administratif du worktree. Les reprises d'une tâche Claude
 consomment le même ID d'Optio. Vider `pi.admit` ou retirer `--pi-release` remet les nouvelles
@@ -183,16 +181,12 @@ tâches sur Claude sans conversion des tâches existantes. Pour rendre au dépô
 fois ses tâches Pi terminées : revert de la politique `pi-image.yaml`, puis suppression du pod inactif par
 Optio. Aucun preset ou réglage du travail planifié n'est changé par ce raccord.
 
-Reprise native bornée (PLT-773) : les tâches Pi de ticket d'agent-harness (jamais une revue ni une correction) et,
-depuis PLT-915, les tâches Claude Code de ticket d'un dépôt qui n'est pas le dépôt principal (jamais une revue, une
-correction ni une tâche de vérification) sont créées avec `autoResume: true`. Optio les reprend
-seul sur conflit, CI rouge ou demande de changement, 3 fois au plus. Les tâches Claude du dépôt principal restent
-sous le garde quota du dispatch : leurs PR ont la voie de correction du dispatch (`[CORRIGE PR-N]`), que la reprise
-native doublerait. Le dispatch ne crée plus de tâche de reprise de PR (PLT-915) : il garde les relances de ticket
-et le claim ; `autoMerge` reste `false`.
-
-Une tâche créée avant ce correctif garde son drapeau : elle n'est reprise par Optio que si le drapeau y est posé
-(interface d'Optio). Le dispatch ne l'écrit pas après coup.
+Reprise native bornée (PLT-773) : seules les tâches Pi de ticket d'agent-harness (jamais une REPRISE, revue,
+correction ou tâche Claude Code créée par le dispatch) sont créées avec `autoResume: true`. Optio les reprend
+seul sur conflit, CI rouge ou demande de changement, 3 fois au plus. Les tâches Claude restent sous le garde
+quota du dispatch. Le dispatch ne crée aucune `[REPRISE …]` sur une tâche portant déjà `autoResume=true`, même
+si la liste des dépôts natifs est vidée ; il garde la reprise d'une PR verte (PLT-639), les relances et le claim ;
+`autoMerge` reste `false`.
 
 Coupe-circuit, deux variables distinctes :
 
@@ -202,13 +196,12 @@ Coupe-circuit, deux variables distinctes :
 - `OPTIO_MAX_AUTO_RESUMES` (déploiement Optio) : plafond par défaut, surchargé par le plafond du dépôt dans Optio
   (`maxAutoResumes`). L'UI du dépôt agent-harness n'expose pas cette valeur : plafond effectif 3 NOT_PROVEN tant
   qu'il n'est pas confirmé dans une vue qui la montre. `0` ne coupe pas un dépôt qui a sa valeur ; il ne rend
-  pas non plus la reprise au dispatch. Pour arrêter les nouvelles reprises natives : vider la première variable.
+  pas non plus les REPRISE au dispatch. Pour arrêter les nouvelles reprises natives : vider la première variable.
 
 Après plafond : `needs_attention`, reprise manuelle (un Resume de Paul rend 3 reprises de plus). La reprise
-native n'applique ni `quota.jq` ni la porte propriétaire : le quota passerelle/abonnement n'est pas refroidi
-après 429 et une porte propriétaire rouge peut provoquer jusqu'à 3 reprises inutiles. Le dispatch garde le quota
-pour ses relances de ticket et ne crée plus de tâche de reprise de PR (PLT-915) : une porte propriétaire rouge
-ne le relance plus. Ces limites justifient le périmètre Pi seulement ; tout travail dépendant
+native n'applique ni `quota.jq` ni `owner_gate_verdict` : le quota passerelle/abonnement n'est pas refroidi
+après 429 et une porte propriétaire rouge peut provoquer jusqu'à 3 reprises inutiles. Le dispatch conserve
+ces gardes pour ses propres reprises. Ces limites justifient le périmètre Pi seulement ; tout travail dépendant
 de l'abonnement Claude reste en attente ou est transféré explicitement vers Pi/MiniMax avant sa prise.
 
 **Release versionnée.** La release du travail planifié est
@@ -225,8 +218,8 @@ retour complet : retirer `--pi-release` de la commande du travail planifié.
 
 Seuls les travaux qui consomment un agent comptent : `pending`, `queued`, `provisioning`, `running` et tout état
 inconnu. `pr_opened`, `needs_attention`, `waiting_on_deps` et les états terminés ne prennent aucune place. Les
-places libres sont servies dans cet ordre : reprises de revue et de correction, nouvelles revues, nouvelles
-corrections, reprises de ticket, nouveaux tickets.
+places libres sont servies dans cet ordre : reprises de revue et de correction, reprises de PR d'autres dépôts,
+nouvelles revues, nouvelles corrections, reprises de ticket, nouveaux tickets.
 
 ## Tâche figée (PLT-651)
 
@@ -253,7 +246,7 @@ Limite : un outil long qui n'écrit aucun événement pendant 3 h rend la tâche
 | D1 conflit masqué | une PR de ce dépôt que l'API Optio dit `mergeable=false` est en conflit, même avec un verdict de checks « cleared » : correction (3 au plus, puis un avis), aucune revue. `mergeable` inconnu : rien |
 | D2 revues en double | aucune revue créée ni reprise tant qu'une revue ou une correction de la PR est active |
 | D3 vérification impossible | pas de tâche de vérification quand le ticket « exige / depuis / sur le Mac » (casse ignorée), ni avant la fin d'un délai « N h après » ou « N jours après », compté depuis le commentaire du triage. Le ticket reste en Todo et reçoit un avis « pas de tâche (raison) », une fois par raison. La lecture est textuelle : une autre formulation n'est pas reconnue |
-| D4 tâches périmées | hors dépôt principal, une tâche `needs_attention` dont la PR est mergée ou fermée est annulée (10 lectures au plus par passage). La reprise d'une PR n'est plus celle du dispatch (PLT-915) : c'est celle d'Optio (`autoResume`) |
+| D4 tâches périmées | hors dépôt principal, une tâche `needs_attention` dont la PR est mergée ou fermée est annulée (10 lectures au plus par passage). Une reprise finie sur la tête ne bloque plus un conflit apparu ensuite : nouvelle reprise après 1 h, 3 au plus, jamais sur un brouillon |
 | D5 check indicatif | un échec de `stateful-plan` seul (non requis, `continue-on-error`) ne lance aucune correction (`ADVISORY_CHECKS`). Les autres checks, requis ou non, sont corrigés. La consigne de merge ne change pas : un check rouge interdit toujours le merge |
 
 ## Garde quota (PLT-603)
@@ -342,9 +335,6 @@ lus ni retenus. La garde ne couvre ni les tâches créées à la main ni le tria
    son ticket reçoit un commentaire, une seule fois. Le nombre de reprises est le plus grand de `retryCount` et du nombre d'événements `user_retry`
    (`GET /api/tasks/:id/events`) : Optio v0.26.4 n'incrémente pas `retryCount` pour une tâche de dépôt. Sans
    historique lisible, aucune reprise. L'état de la tâche et des PR est relu avant la reprise.
-   **Pas de reprise de PR (PLT-915)** — le dispatch ne crée plus de tâche `[REPRISE …]` : la reprise d'une PR est
-   celle d'Optio (`autoResume`), et la tâche qui ouvre la PR est créée native. Une tâche dont la PR est ouverte
-   n'est ni relancée ni annulée par le dispatch ; elle reste attachée à sa PR.
    **Reprise bornée (PLT-533)** — une tâche de ticket finie sans PR que cette règle ne reprend pas
    (`needs_attention`, ou `failed` d'un agent Pi) n'enterre plus le ticket : quand toutes ses tâches `[ID]…` sont
    dans ce cas, sans reprise en attente ni tâche de vérification, le sélecteur crée `[ID] <titre> (tentative N)`.
@@ -356,10 +346,9 @@ lus ni retenus. La garde ne couvre ni les tâches créées à la main ni le tria
    ([optio-triage.md](optio-triage.md)).
 7. **Les consignes** — recopiées mot pour mot depuis `docs/operations/optio-intake.md` : la consigne de code
    (avec `(IDENTIFIANT)` remplacé par l'identifiant du ticket), la consigne REVUE, la consigne CORRECTION, la
-   consigne AUTRE-DEPOT, la consigne SANS-MERGE, la consigne VERIFICATION, la consigne FAIBLE-RISQUE et la
-   phrase de fin. La consigne dépend du dépôt : un dépôt sans merge reçoit SANS-MERGE au lieu d'AUTRE-DEPOT.
-   Les consignes REPRISE et REPRISE-SANS-MERGE restent dans le fichier d'intake mais ne sont plus utilisées par
-   le dispatch (PLT-915). Le fichier est lu quand `--instructions` le donne,
+   consigne AUTRE-DEPOT, la consigne REPRISE, la consigne SANS-MERGE, la consigne REPRISE-SANS-MERGE et la
+   phrase de fin. La consigne dépend du dépôt : un dépôt sans merge reçoit SANS-MERGE (ou REPRISE-SANS-MERGE)
+   au lieu d'AUTRE-DEPOT (ou REPRISE). Le fichier est lu quand `--instructions` le donne,
    sinon téléchargé depuis `main` par `raw.githubusercontent.com` (hors quota de l'API GitHub) ; il n'est
    téléchargé que s'il y a au moins une création à faire.
 8. **Le modèle et le propriétaire** — par défaut `text/strong` (MiniMax par la passerelle), tâche de Paul
@@ -374,35 +363,52 @@ lus ni retenus. La garde ne couvre ni les tâches créées à la main ni le tria
    délai du forfait ; aucun repli vers une clé payante. Une ancienne tâche `code/frontier` (clé payante
    `optio-frontier`) n'est jamais reprise ; `OPTIO_FRONTIER_CREDENTIAL_ID` n'est plus lu.
 9. **Le compte rendu** — la dernière ligne est un JSON : `{"tickets_read":n,"created":n,"reviews":n,
-   "fixes":n,"retried":n,"cancelled":n,"skipped":n,"errors":n,"closed":n,"notices":n,"verified":n}`. Une erreur d'API donne un code de retour non
+   "fixes":n,"retried":n,"cancelled":n,"skipped":n,"errors":n,"resumed":n,"closed":n,"notices":n}`. Une erreur d'API donne un code de retour non
    nul et n'est jamais passée en silence : le compte rendu des actions est alors affiché avec `errors` à 1.
 
-## PR d'autres dépôts restées ouvertes (PLT-560, PLT-915)
+## PR d'autres dépôts restées ouvertes (PLT-560)
 
 Une tâche de ticket d'un autre dépôt dont l'agent a fini (`pr_opened`, `needs_attention`, `failed`, `completed` ;
 jamais `cancelled`), sans autre travail actif pour le ticket, garde parfois une PR ouverte : la CI a fini après
 l'agent, un check a échoué ou la branche est en conflit. La PR est la sienne (`prUrl`) ou, si la tâche n'a rien
 enregistré, une PR dont le titre porte `(IDENTIFIANT)` ou `[IDENTIFIANT]`, créée pendant son exécution.
 
-**Le dispatch ne reprend plus ces PR (PLT-915).** Il relisait la CI, les commentaires et le verdict de la PR,
-puis créait `[REPRISE <dépôt>#N <sha8> k]` : corriger sur la branche, ou merger quand tout est vert, avec les
-mêmes exceptions que la consigne AUTRE-DEPOT. Cette tâche faisait doublon avec la reprise native d'Optio
-(`autoResume`, PLT-773) : elle est retirée, avec le code qui ne servait qu'à elle. La reprise d'une PR est celle
-d'Optio, qui la crée sur conflit, CI rouge ou demande de changement, 3 fois au plus.
-
-* Pour que cette reprise existe, la tâche qui ouvre la PR doit porter le drapeau : une tâche Claude Code d'un
-  dépôt qui n'est pas le dépôt principal est donc créée native (`autoResume: true`), comme les tâches Pi. Sans
-  cela, sa PR resterait ouverte en CI rouge ou en conflit, sans rien pour la reprendre.
-* Ce qui reste : une PR ouverte appartient à sa tâche. Le dispatch ne la relance pas et ne l'annule pas, et il
-  n'écrit plus l'avis « PR prête, merge attendu » sur le ticket.
-* Une tâche `needs_attention` d'un autre dépôt dont la PR est mergée ou fermée est toujours annulée (D4, 10
-  lectures au plus par passage).
-* Les lectures qui ne servaient qu'à la reprise custom sont retirées : l'état GitHub d'une PR d'un autre dépôt
-  (check-runs, `TRIAGE_GITHUB_READ_TOKEN`), les commentaires d'une PR d'un autre dépôt (`GET /api/pr-inbox`), le
-  plafond de 3 reprises par PR et par tête, et la consigne REPRISE elle-même.
-* Les règles de confiance restent, mais pour kube-ops seulement : auteurs de confiance (`SmadjaPaul`,
-  `homelab-optio-factory[bot]`), demande de changement d'un tiers, avis « [MERGE RÉSERVÉ À PAUL] », refus
-  antérieur à la tête. La revue et la correction de kube-ops restent au dispatch.
+* `GET /api/pull-requests/status` relit la CI. Checks en attente (ou aucun check depuis moins de 15 min) : rien.
+  PR en brouillon : rien.
+* Sinon le script crée `[REPRISE <dépôt>#N <sha8> k]` avec la consigne REPRISE : corriger sur la branche, ou
+  merger quand tout est vert, avec les mêmes exceptions que la consigne AUTRE-DEPOT. Un dépôt sans merge
+  (`website`) n'est pas repris pour être mergé : une PR verte et sans conflit n'y donne aucune reprise, elle
+  donne un commentaire sur le ticket (« PR prête, merge attendu »). De même (PLT-603) pour une PR verte d'un
+  autre dépôt dont la description porte une ligne « Merge réservé à Paul : … » : les consignes AUTRE-DEPOT et
+  REPRISE la demandent pour toute exception de merge. Le diff d'un dépôt privé n'est pas lu : sans cette ligne,
+  la reprise part comme avant. Un conflit ou une demande de changement (`reviewStatus` de l'API Optio) est toujours
+  repris, dépôts sans merge compris, dans la limite des 3 reprises. Un échec de CI aussi, sauf sur une PR réservée
+  (PLT-659) : ses check-runs sont lus sur GitHub (`TRIAGE_GITHUB_READ_TOKEN` s'il est valide, sinon sans jeton pour un
+  dépôt public). Seule une porte d'approbation de Paul en échec (`policy-check` sans approbation,
+  `pr-scope-check`) : aucune reprise, avis « merge attendu » qui le dit. Un autre check rouge : reprise. Checks
+  illisibles (dépôt privé sans jeton, le cas du Job actuel) : aucune reprise, l'avis le dit. Avant, agent-harness#154,
+  #116, homelab-infra#868, #858 recevaient 3 reprises chacune pendant qu'elles attendaient Paul.
+* Brouillon d'un autre dépôt : repris seulement sur une demande de changement d'un autre que Paul (auteurs lus par
+  `GET /api/pr-inbox`). Refus écrit en commentaire : lu sur les dépôts publics (`terraform-provider-*`, anonyme) pour
+  une PR verte réservée ; l'API Optio ne rend pas le texte des commentaires, donc sur un dépôt privé il n'est pas
+  détecté, et l'avis « merge attendu » le dit.
+* Demande de changement (PLT-603) : sur un dépôt public, seuls la factory et Paul comptent (auteurs lus par
+  `GET /api/pr-inbox`) ; un tiers ne donne ni correction ni revue, seulement un avis. Auteurs illisibles : ni revue
+  ni correction pour la demande. Une demande antérieure à la tête, déjà suivie d'une correction ou d'une reprise,
+  n'en lance pas d'autre : le relecteur doit revoir. Dans ces trois cas, un check rouge ou un conflit reste corrigé. Sur kube-ops, une demande écartée (tiers,
+  auteurs illisibles) ne masque pas un refus en commentaire de la factory ou de Paul sur une tête déjà revue.
+* Auteurs de confiance : `SmadjaPaul` et `homelab-optio-factory[bot]`, noms exacts. Le panneau Optio rend l'App sans
+  « [bot] » ni type : ce nom nu ne dicte rien, il fait seulement lire les commentaires.
+* Un avis « [MERGE RÉSERVÉ À PAUL] » sans « sans défaut bloquant » ne refuse que s'il cite un défaut, hors des
+  formules « aucun défaut ».
+* Commentaires (PLT-603) : par passage, 2 lectures anonymes au plus pour kube-ops et 1 pour les autres dépôts
+  publics, chaque PR en tête à son tour (kube-ops : puis les avis de moins de 30 min) ; aucune lecture quand le
+  panneau Optio ne montre aucun avis de la factory ou de Paul. Un avis pas lu ne vaut jamais « aucun refus ». Un
+  refus antérieur à la tête : corrigé sur kube-ops si une revue de la tête a fini sans avis plus récent ; ailleurs,
+  signalé sans reprise.
+* Plafond : 3 reprises par PR et une seule par tête (une reprise en échec est retentée après 60 min). Au plafond, ou
+  quand une reprise a laissé la PR ouverte sur la même tête, le ticket reçoit un commentaire, une seule fois.
+* Une reprise terminée sans PR est annulée : elle ne reste pas dans « Needs you ».
 
 ## Tâches mergées sans PR détectée (PLT-560)
 
@@ -418,10 +424,9 @@ tâche (branche `optio/task-<id>` du même dépôt, auteur `homelab-optio-factor
 illisible, le ticket reste ouvert avec `wip:optio` et la clôture est un geste humain. Si l'écriture Linear échoue,
 la tâche n'est pas annulée.
 
-## Revues et corrections « sans PR » puis annulées (PLT-659)
+## Revues, corrections et reprises « sans PR » puis annulées (PLT-659)
 
-Constat (72 h au 02/12) : environ 50 tâches réussies (`[CORRIGE PR-N k]`, `[REVUE PR-N sha]`, et à l'époque
-aussi les `[REPRISE ...]`, retirées depuis par PLT-915)
+Constat (72 h au 02/12) : environ 50 tâches réussies (`[REPRISE ...]`, `[CORRIGE PR-N k]`, `[REVUE PR-N sha]`)
 finissent en `needs_attention` avec « Agent completed successfully but did not open a pull request », puis
 passent à `cancelled` (exemple : `[REVUE PR-2325 9ba9f01b]` a mergé kube-ops#2325 à 11:23:46, `needs_attention`
 à 11:24:48, annulée par le passage de 11:30).
@@ -459,14 +464,14 @@ deux relances.
   dès le premier commit, `gh pr ready` quand le travail est vérifié, 2 sous-agents au plus. C'est une consigne : le
   script ne compte pas les requêtes. Les consignes de revue, correction, reprise et vérification ne changent pas.
 * **Pas de relance à neuf** : une tâche de ticket en échec `error_max_turns` n'est pas reprise ; le ticket reçoit un
-  commentaire, une fois. Les corrections (3 au plus) et les vérifications (3 au plus) gardent leur règle. La reprise
-  bornée d’un ticket (PLT-533) suit la même règle : aucune tentative neuve après `error_max_turns`. La reprise d'une
-  PR est celle d'Optio (`autoResume`), hors de ce garde-fou (PLT-915).
+  commentaire, une fois. Une reprise de PR (`[REPRISE …]`) arrêtée de même n'est pas recréée sur la même tête. Les
+  corrections (3 au plus) et les vérifications (3 au plus) gardent leur règle. La reprise bornée d’un ticket (PLT-533) suit la même
+  règle : aucune tentative neuve après `error_max_turns`.
 * **Revue** (PLT-603) : la consigne REVUE vise 30 requêtes, lit la PR par `gh pr view/diff/checks`, sans clone,
   test ni skill de tâche ; ce qu'elle ne peut pas juger est un défaut. C'est une consigne, pas un plafond.
 * **Brouillon** : une PR en brouillon n'est jamais relue. Quand plus aucun travail du ticket n'est actif, le ticket
   reçoit un commentaire, une fois (kube-ops : pas de revue `[REVUE PR-N …]` existante ; autres dépôts : la PR n'est
-  pas reprise par le dispatch, sa reprise est celle d'Optio). La suite est un geste humain.
+  pas reprise). La suite est un geste humain.
 * **Limite connue** : Optio v0.26.4 passe en `pr_opened`, sans message d'erreur, toute tâche en échec qui a une PR.
   Une tâche coupée (429, budget) après l'ouverture du brouillon n'est donc pas reprise : elle donne ce commentaire.
 
@@ -492,12 +497,12 @@ checks et les statuts de la tête sur GitHub, sans jeton.
 
 | Tête | Effet |
 |---|---|
-| seul `pr-scope-check` est en échec, même avec un conflit | ni correction, ni revue ; un commentaire sur le ticket |
+| seul `pr-scope-check` est en échec, même avec un conflit | ni correction, ni revue, ni reprise ; un commentaire sur le ticket |
 | il tourne encore, ou il est redevenu vert pendant que d'autres checks tournent | rien à ce passage |
 | il est redevenu vert (description corrigée), l'ancien échec reste | la PR est traitée comme verte : revue |
 | un autre check ou statut est en échec, ou le check est absent | règles habituelles |
 | lecture impossible (quota anonyme : 60 appels par heure) | rien pour cette PR à ce passage, avertissement |
-| brouillon que `SmadjaPaul` a revu (approbation, demande de changement, revue écartée) | ni correction, ni revue ; les revues ne sont lues (un appel) que si le verdict autoriserait une correction ou une revue |
+| brouillon que `SmadjaPaul` a revu (approbation, demande de changement, revue écartée) | ni correction, ni revue, ni reprise ; les revues ne sont lues (un appel) que si le verdict autoriserait une correction ou une revue |
 | PR prête (hors brouillon) que l'API Optio dit ouverte, sans conflit, sans demande de changement et verte sur la même tête | aucune correction, même si la tâche dit « failing » (état ancien) ; la revue part si elle manque ; aucun appel GitHub anonyme |
 | PR prête, sans conflit ni demande de changement, que l'API Optio dit « failing » alors que GitHub ne montre rien de rouge ni en cours (check annulé puis rejoué) | traitée comme verte : aucune correction |
 | brouillon passé par une revue, correction arrêtée par le quota ou une panne de pod | la correction est reprise, même avec des checks verts |
@@ -509,9 +514,8 @@ checks et les statuts de la tête sur GitHub, sans jeton.
 Une réponse 200 vide de GitHub compte comme une lecture impossible. Une PR refusée par le seul périmètre donne son
 commentaire sans lecture des revues, donc aussi quand `SmadjaPaul` l'a déjà revue.
 
-Les reprises `[REPRISE …]` sont retirées (PLT-915) : ce check ne concernait que les autres dépôts, par la reprise
-custom. Après la correction de la description, la revue part au passage suivant. Une PR refusée et laissée en
-brouillon n'est pas relue.
+Les reprises `[REPRISE …]` ne concernent que les autres dépôts, qui n'ont pas ce check. Après la correction de la
+description, la revue part au passage suivant. Une PR refusée et laissée en brouillon n'est pas relue.
 PR sur un chemin réservé : le merge est réservé à Paul ([optio-review.md](optio-review.md)). Après son approbation et
 « Ready for review », une revue peut partir ; sa consigne lui interdit de merger ou de remettre la PR en brouillon.
 
@@ -564,8 +568,8 @@ ticket qui porte déjà « Reste : preuve RUNTIME » : s'il passe avant le dispa
 Deux lignes JSON, la dernière est le compte rendu :
 
 ```json
-{"mode":"dry-run","apply":false,"tasks":[],"reviews":[],"fixes":[],"verifications":[],"verdicts":[],"closures":[],"notices":[],"retries":[],"cancellations":[],"skipped":[]}
-{"tickets_read":1,"created":0,"reviews":0,"fixes":0,"retried":0,"cancelled":0,"skipped":0,"errors":0,"closed":0,"notices":0,"verified":0}
+{"mode":"dry-run","apply":false,"tasks":[],"reviews":[],"fixes":[],"resumes":[],"verifications":[],"verdicts":[],"closures":[],"notices":[],"retries":[],"cancellations":[],"skipped":[]}
+{"tickets_read":1,"created":0,"reviews":0,"fixes":0,"retried":0,"cancelled":0,"skipped":0,"errors":0,"resumed":0,"closed":0,"notices":0,"verified":0}
 ```
 
 En mode `--apply`, la première ligne décrit les actions **effectuées** ; en mode essai, les actions
@@ -586,7 +590,7 @@ En mode `--apply`, la première ligne décrit les actions **effectuées** ; en m
 | API Optio (`GET /api/tasks?limit=1000`) | 1 au début, puis 1 avant chaque création, reprise ou clôture | jeton, en-tête |
 | API Optio (`GET /api/repos`) | 1 par passage | jeton, en-tête |
 | API Optio (`GET /api/pull-requests`) | 1 par passage, 1 de plus avant les écritures | jeton, en-tête |
-| API Optio (`GET /api/pull-requests/status`) | 1 par PR à clore, à vérifier ou à relire avant une relance | jeton, en-tête |
+| API Optio (`GET /api/pull-requests/status`) | 1 par PR à reprendre ou à clore | jeton, en-tête |
 | API Optio (`GET /api/tasks/:id/events`) | 1 par tâche en échec candidate | jeton, en-tête |
 | API Optio (`POST /api/tasks`, `/retry`, `/cancel`) | 1 par action | jeton, en-tête |
 | `raw.githubusercontent.com` (consignes, sélecteur) | 0 à 2 par passage | aucune, hors quota API |
@@ -605,12 +609,11 @@ doublon, PR fermée ou mergée (aucune revue, aucune correction, annulation des 
 tête de PR (nouvelle revue), tâche échouée (une reprise, puis le plafond), état de la tâche changé entre deux
 lectures, erreur d'API (code de retour non nul, erreur comptée dans le compte rendu), consignes recopiées,
 secret jamais dans la sortie ni dans la ligne de commande, un seul passage à la fois, la compatibilité
-jq 1.6 et, pour PLT-560, les clôtures (preuve postée, aucun
+jq 1.6 et, pour PLT-560, les reprises de PR (plafond, tête, CI en attente), les clôtures (preuve postée, aucun
 changement d'état du ticket, écriture Linear refusée), les pannes de pod et le repli GitHub. Pour PLT-573 : la consigne d'un dépôt sans merge
-(« tu ne merges pas », jamais `gh pr merge`). Pour PLT-915 : aucune tâche `[REPRISE …]` n'est créée (ni sur une PR
-verte, ni sur une CI en échec, ni sur un conflit), aucun avis « PR prête, merge attendu » n'est écrit, et une
-tâche dont la PR est ouverte n'est ni relancée ni annulée. Le refus de créer une tâche quand la consigne manque
-dans les instructions reste. Pour PLT-651 : une tâche
+(« tu ne merges pas », jamais `gh pr merge`), l'absence de reprise sur une PR verte, le commentaire unique
+« PR prête, merge attendu » (et son absence au passage suivant), la reprise sur CI en échec ou conflit, et le
+refus de créer une tâche ou une reprise quand la consigne manque dans les instructions. Pour PLT-651 : une tâche
 `running` sans activité rend sa place et son ticket reçoit un avis par tâche ; une tâche active ancienne mais vivante,
 `pending`, `queued`, `provisioning`, locale ou sans date lisible garde sa place ; dix passages avec des tâches figées
 ne dépassent pas places + 2 ; le dispatch n'annule ni ne relance la tâche.
@@ -655,7 +658,3 @@ vert. Aucun appel réseau, aucun accès cluster, aucun travail Optio créé par 
   breaker Pi : sorte neutre `budget`.
 - La reprise native d'Optio (`autoResume`) couvre tous les dépôts de `pi-release.json` par défaut
   (`OPTIO_NATIVE_RESUME_REPOS`). Le plafond de tours se règle dans Optio (`maxTurnsCoding`, réglage du dépôt).
-- La reprise d'une PR est celle d'Optio : le dispatch ne crée plus de tâche `[REPRISE …]` (PLT-915). La reprise
-  native reste bornée aux tâches Pi des dépôts admis et aux tâches Claude Code des dépôts qui ne sont pas le dépôt
-  principal ; une tâche Claude Code du dépôt principal n'est pas reprise par Optio, sa PR a la voie de correction
-  du dispatch.
