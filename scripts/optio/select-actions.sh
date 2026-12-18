@@ -105,6 +105,7 @@ readonly ALLOWED_REPOS=(
   ha-config
   terraform-provider-polyfin
   terraform-provider-aiostreams
+  content-factory
 )
 
 # PLT-651 : seuil d'inactivité et nombre maximal de places rendues par des tâches figées.
