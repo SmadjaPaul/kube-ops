@@ -452,10 +452,10 @@ expect_output_shape() {
   lines="$(wc -l <"$dir/out" | tr -d ' ')"
   [[ "$lines" == "2" ]] ||
     fail "reason=unexpected_output_lines case=$name want=2 got=$lines"
-  jq -e 'keys == ["cancelled", "closed", "created", "errors", "fixes", "notices", "retried", "reviews", "skipped", "tickets_read", "verified"]' \
+  jq -e 'keys == ["cancelled", "closed", "created", "errors", "fixes", "notices", "resumed", "retried", "reviews", "skipped", "tickets_read", "verified"]' \
     <<<"$(summary_of "$dir")" >/dev/null ||
     fail "reason=unexpected_summary_keys case=$name summary=$(summary_of "$dir")"
-  jq -e 'has("tasks") and has("reviews") and has("fixes") and has("retries") and has("closures") and has("notices") and has("cancellations") and has("skipped") and has("verifications") and has("verdicts")' \
+  jq -e 'has("tasks") and has("reviews") and has("fixes") and has("retries") and has("resumes") and has("closures") and has("notices") and has("cancellations") and has("skipped") and has("verifications") and has("verdicts")' \
     <<<"$(actions_of "$dir")" >/dev/null ||
     fail "reason=unexpected_actions_keys case=$name actions=$(actions_of "$dir")"
 }
@@ -1805,30 +1805,41 @@ new_case() {
 
 pr98='[h("o1"; "[PLT-552] travail"; "pr_opened") | own(98)]'
 
-# PLT-915 : la reprise native d'Optio (autoResume) remplace la reprise de PR custom.
-# Une PR d'un autre dépôt restée ouverte ne reçoit plus de tâche [REPRISE …].
-dir="$(new_case no-resume)"
+# PR verte restée ouverte : une tâche de reprise, dans le dépôt de la PR.
+dir="$(new_case resume)"
 harness_tasks "$dir" "$pr98"
 open_pr "$dir" 98 "feat: travail (PLT-552)" false
 status_of "$dir" 98 open passing
 run_dispatch "$dir"
-expect_rc "$dir" 0 no-resume-dry
-expect_posts "$dir" "/api/tasks" 0 no-resume-dry
-jq -e 'has("resumes") | not' <<<"$(actions_of "$dir")" >/dev/null ||
-  fail "reason=resume_section_planned actions=$(actions_of "$dir")"
+expect_rc "$dir" 0 resume-dry
+expect_posts "$dir" "/api/tasks" 0 resume-dry
+jq -e '.resumes[0].name == "[REPRISE agent-harness#98 cccc3333 1]"' <<<"$(actions_of "$dir")" >/dev/null ||
+  fail "reason=missing_planned_resume actions=$(actions_of "$dir")"
 run_dispatch "$dir" --apply
-expect_rc "$dir" 0 no-resume
-expect_output_shape "$dir" no-resume
-expect_posts "$dir" "/api/tasks" 0 no-resume
-if grep -q "REPRISE" "$dir"/body.[0-9]* 2>/dev/null; then
-  fail "reason=resume_task_created case=no-resume"
-fi
+expect_rc "$dir" 0 resume
+expect_output_shape "$dir" resume
+expect_counter "$dir" resumed 1 resume
+expect_posts "$dir" "/api/tasks" 1 resume
+body="$(body_of "$dir" "/api/tasks")"
+jq -e --arg repo "$HARNESS" '.repoUrl == $repo' <<<"$body" >/dev/null ||
+  fail "reason=unexpected_resume_repo body=$body"
+grep -Fq "la PR #98 du dépôt agent-harness (ticket PLT-552)" <<<"$body" ||
+  fail "reason=missing_resume_consigne body=$body"
+grep -Fq "gh pr merge 98 --squash" <<<"$body" || fail "reason=missing_resume_merge body=$body"
+grep -Fq "gh pr view 98 --json" <<<"$body" || fail "reason=missing_resume_view body=$body"
+for kept in "N'utilise jamais --admin" "N'ouvre aucune autre PR"; do
+  grep -Fq "$kept" <<<"$body" || fail "reason=mangled_resume_consigne text=$kept"
+done
+grep -Eq 'IDENTIFIANT|REPO|PR #N' <<<"$body" && fail "reason=unreplaced_placeholder case=resume"
+run_dispatch "$dir" --apply
+expect_counter "$dir" resumed 0 resume-active
+expect_posts "$dir" "/api/tasks" 1 resume-active
 cases=$((cases + 1))
 
-# PLT-639 (D-2026-12-01-01) : dans un dépôt admis sur Pi, la tâche reçoit la consigne sans merge
-# et la clause faible risque : merge seulement d'une PR verte dont tous les fichiers sont dans la
-# liste d'autorisation, avec une trace ; sinon « Merge réservé ».
-# PLT-915 : la reprise de PR custom disparaît ; la clause faible risque reste sur la tâche.
+# PLT-639 (D-2026-12-01-01) : dans un dépôt admis sur Pi, aucune tâche LLM ne reçoit la consigne
+# REPRISE qui merge, même si l'admission est retirée pour ce passage (preuve absente). La reprise
+# reçoit la consigne sans merge et la clause faible risque : merge seulement d'une PR verte dont
+# tous les fichiers sont dans la liste d'autorisation, avec une trace ; sinon « Merge réservé ».
 pi_harness_release() {
   jq -n --arg image "ghcr.io/test/worker@sha256:$(printf '%064d' 1)" \
     --arg bundle "ghcr.io/test/bundle@sha256:$(printf '%064d' 2)" --arg admit "${2:-agent-harness}" \
@@ -1838,26 +1849,43 @@ pi_harness_release() {
       {name: "kube-ops", factory_profile: "harness", factory_merge: "policy", entrypoint: "AGENTS.md"}
     ], pi: {image: $image, bundles: {harness: $bundle}, admit: [$admit], roles: $roles}}' >"$1/release.json"
 }
-dir="$(setup_case pi-task-low-risk linear-one-ticket.json optio-tasks-empty.json github-pulls-empty.json)"
-set_repo "$dir" agent-harness
+low_risk_prompt='(.prompt | contains("tu ne merges pas")) and (.prompt | contains("Exception faible risque"))
+  and (.prompt | contains("docs/factory-usage-report.md")) and (.prompt | contains("docs/factory-dora.md") | not) and (.prompt | contains("docs/**") | not)
+  and (.prompt | contains("README.md compris")) and (.prompt | contains("CHEMINS-") | not)
+  and (.prompt | contains("gh api --paginate repos/SmadjaPaul/agent-harness/pulls/98/files"))
+  and (.prompt | contains(".previous_filename")) and (.prompt | contains("ni added ni modified"))
+  and (.prompt | contains("si sa description porte"))
+  and (.prompt | contains("aucun check publié"))
+  and (.prompt | contains("gh pr merge 98 --squash --match-head-commit"))
+  and (.prompt | contains("Merge réservé à Paul : changement sensible"))
+  and (.prompt | contains("gh pr merge 98 --squash --match-head-commit (tête relue)") | not)'
+dir="$(new_case resume-pi-green)"
+harness_tasks "$dir" "$pr98"
+open_pr "$dir" 98 "feat: travail (PLT-552)" false
+status_of "$dir" 98 open passing
 pi_harness_release "$dir"
 run_dispatch "$dir" --pi-release "$dir/release.json"
-expect_rc "$dir" 0 pi-task-low-risk
-jq -e '.tasks | length == 1' <<<"$(actions_of "$dir")" >/dev/null ||
-  fail "reason=no_pi_task actions=$(actions_of "$dir")"
-prompt="$(jq -r '.tasks[0].prompt' <<<"$(actions_of "$dir")")"
-grep -Fq "tu ne merges pas" <<<"$prompt" ||
-  fail "reason=missing_no_merge_consigne case=pi-task-low-risk"
-grep -Fq "Exception faible risque" <<<"$prompt" ||
-  fail "reason=missing_low_risk_clause case=pi-task-low-risk"
-grep -Fq "docs/factory-usage-report.md" <<<"$prompt" ||
-  fail "reason=missing_low_risk_paths case=pi-task-low-risk"
-grep -Fq "docs/factory-dora.md" <<<"$prompt" &&
-  fail "reason=low_risk_path_not_allowed case=pi-task-low-risk"
-grep -Fq "CHEMINS-AUTORISES" <<<"$prompt" &&
-  fail "reason=low_risk_placeholder_left case=pi-task-low-risk"
-grep -Fq "repos/SmadjaPaul/agent-harness/pulls/" <<<"$prompt" ||
-  fail "reason=low_risk_repo_not_substituted case=pi-task-low-risk"
+expect_rc "$dir" 0 resume-pi-green
+jq -e ".resumes[0].name == \"[REPRISE agent-harness#98 cccc3333 1]\" and (.resumes[0] | $low_risk_prompt)" \
+  <<<"$(actions_of "$dir")" >/dev/null ||
+  fail "reason=pi_green_not_low_risk actions=$(actions_of "$dir")"
+# Même PR, réservée par sa description : aucune reprise.
+jq '.pullRequests[0].body = "Merge réservé à Paul : changement sensible"' "$dir/optio-prs.json" >"$dir/optio-prs.tmp"
+mv "$dir/optio-prs.tmp" "$dir/optio-prs.json"
+run_dispatch "$dir" --pi-release "$dir/release.json"
+jq -e '.resumes == []' <<<"$(actions_of "$dir")" >/dev/null ||
+  fail "reason=pi_reserved_resumed actions=$(actions_of "$dir")"
+cases=$((cases + 1))
+dir="$(new_case resume-pi-red)"
+harness_tasks "$dir" "$pr98"
+open_pr "$dir" 98 "feat: travail (PLT-552)" false
+status_of "$dir" 98 open failing
+pi_harness_release "$dir"
+run_dispatch "$dir" --pi-release "$dir/release.json"
+expect_rc "$dir" 0 resume-pi-red
+jq -e ".resumes[0].name == \"[REPRISE agent-harness#98 cccc3333 1]\" and (.resumes[0] | $low_risk_prompt)" \
+  <<<"$(actions_of "$dir")" >/dev/null ||
+  fail "reason=pi_resume_may_merge actions=$(actions_of "$dir")"
 cases=$((cases + 1))
 # /retry rejoue la consigne enregistrée : une tâche de ticket Claude Code d'un dépôt admis sur Pi
 # n'est jamais relancée, en essai comme en écriture (admission retirée faute de preuve), et
@@ -1891,59 +1919,140 @@ jq -e '[.retries[] | select(.kind == "review")] == []' <<<"$(actions_of "$dir")"
   fail "reason=no_merge_main_review_retried actions=$(actions_of "$dir")"
 cases=$((cases + 1))
 
-# PLT-915 : une PR d'un autre dépôt, quelle que soit sa CI, ne reçoit plus de tâche de reprise.
-for variant in "failing true" "pending false" "passing true"; do
-  read -r checks mergeable <<<"$variant"
-  dir="$(new_case "no-resume-$checks-$mergeable")"
+# Checks en échec ou conflit : reprise. Checks en attente ou brouillon : rien.
+for variant in "failing true 1" "pending false 1" "pending true 0"; do
+  read -r checks mergeable want <<<"$variant"
+  dir="$(new_case "resume-$checks-$mergeable")"
   harness_tasks "$dir" "$pr98"
   open_pr "$dir" 98 "feat: travail (PLT-552)" false
   status_of "$dir" 98 open "$checks" "$mergeable"
   run_dispatch "$dir" --apply
-  expect_rc "$dir" 0 "no-resume-$checks-$mergeable"
-  expect_posts "$dir" "/api/tasks" 0 "no-resume-$checks-$mergeable"
+  expect_counter "$dir" resumed "$want" "resume-$checks-$mergeable"
 done
-# PLT-773 : une tâche native (autoResume) appartient à Optio : le dispatch ne la reprend pas.
-for variant in "failing true" "pending false" "passing true"; do
-  read -r checks mergeable <<<"$variant"
+# PLT-773 : tâche autoResume. Optio reprend seul la CI rouge et le conflit (aucune REPRISE) ;
+# une PR verte garde la reprise du dispatch (PLT-639).
+for variant in "failing true 0" "pending false 0" "passing true 1"; do
+  read -r checks mergeable want <<<"$variant"
   dir="$(new_case "native-$checks-$mergeable")"
   harness_tasks "$dir" '[h("o1"; "[PLT-552] travail"; "pr_opened") | own(98) | .autoResume = true]'
   open_pr "$dir" 98 "feat: travail (PLT-552)" false
   status_of "$dir" 98 open "$checks" "$mergeable"
   run_dispatch "$dir" --apply
-  expect_rc "$dir" 0 "native-$checks-$mergeable"
-  expect_posts "$dir" "/api/tasks" 0 "native-$checks-$mergeable"
+  expect_counter "$dir" resumed "$want" "native-$checks-$mergeable"
+  if [ "$want" = 0 ]; then
+    jq -e 'any(.skipped[]; .reason | contains("reprise native Optio"))' <<<"$(actions_of "$dir")" \
+      >/dev/null || fail "reason=missing_native_skip case=native-$checks-$mergeable"
+  fi
+  # M3 : la REPRISE créée par le dispatch n'est jamais autoResume.
+  if [ "$want" = 1 ]; then
+    jq -e '.autoResume == false' <<<"$(body_of "$dir" "/api/tasks")" >/dev/null ||
+      fail "reason=resume_task_is_native"
+  fi
 done
-# Demande de changement sur tâche native : Optio reprend, le dispatch non plus.
+# Demande de changement sur tâche native : Optio reprend, aucune REPRISE.
 dir="$(new_case native-changes-requested)"
 harness_tasks "$dir" '[h("o1"; "[PLT-552] travail"; "pr_opened") | own(98) | .autoResume = true]'
 open_pr "$dir" 98 "feat: travail (PLT-552)" false
 status_of "$dir" 98 open passing true
 jq '.reviewStatus = "changes_requested"' "$dir/status-98.json" >"$dir/s.tmp" && mv "$dir/s.tmp" "$dir/status-98.json"
 run_dispatch "$dir" --apply
-expect_posts "$dir" "/api/tasks" 0 native-changes-requested
-# Coupe-circuit du job vidé : une tâche autoResume déjà créée reste réservée à Optio.
+expect_counter "$dir" resumed 0 native-changes-requested
+# Coupe-circuit du job vidé : une tâche autoResume déjà créée reste réservée à Optio ; aucune reprise concurrente.
 dir="$(new_case native-breaker-resume)"
 harness_tasks "$dir" '[h("o1"; "[PLT-552] travail"; "pr_opened") | own(98) | .autoResume = true]'
 open_pr "$dir" 98 "feat: travail (PLT-552)" false
 status_of "$dir" 98 open failing true
 OPTIO_NATIVE_RESUME_REPOS="" run_dispatch "$dir" --apply
-expect_posts "$dir" "/api/tasks" 0 native-breaker-resume
+expect_counter "$dir" resumed 0 native-breaker-resume
+jq -e 'any(.skipped[]; .reason | contains("reprise native Optio"))' <<<"$(actions_of "$dir")" \
+  >/dev/null || fail "reason=missing_native_owner_after_breaker"
+# Dépôt non natif (tâche sans autoResume) : la REPRISE sur CI rouge est conservée (cas resume-failing-true).
+cases=$((cases + 1))
+dir="$(new_case resume-draft)"
+harness_tasks "$dir" "$pr98"
+open_pr "$dir" 98 "feat: travail (PLT-552)" true
+run_dispatch "$dir" --apply
+expect_counter "$dir" resumed 0 resume-draft
+dir="$(new_case resume-ticket-running)"
+harness_tasks "$dir" "$pr98 + [h(\"o2\"; \"[PLT-552] travail\"; \"running\")]"
+open_pr "$dir" 98 "feat: travail (PLT-552)" false
+run_dispatch "$dir" --apply
+expect_counter "$dir" resumed 0 resume-ticket-running
+dir="$(new_case resume-no-place)"
+harness_tasks "$dir" "$pr98"
+open_pr "$dir" 98 "feat: travail (PLT-552)" false
+status_of "$dir" 98 open passing
+run_dispatch "$dir" --apply --slots 0
+expect_counter "$dir" resumed 0 resume-no-place
 cases=$((cases + 1))
 
-# PLT-915 : une PR ouverte appartient à sa tâche : le travail est dans la PR, la tâche n'est
-# pas relancée. Une PR créée avant la tâche ne lui appartient pas : la tâche est relancée.
-for variant in "inside 2026-01-01T01:30:00.000Z 0" "outside 2026-01-01T00:00:00.000Z 1"; do
+# Une reprise terminée sur la même tête : PR laissée ouverte, signalée une fois.
+tried="$pr98 + [h(\"p1\"; \"[REPRISE agent-harness#98 cccc3333 1]\"; \"cancelled\")]"
+dir="$(new_case resume-same-head)"
+harness_tasks "$dir" "$tried"
+open_pr "$dir" 98 "feat: travail (PLT-552)" false
+followup "$dir" started closes
+run_dispatch "$dir" --apply
+expect_rc "$dir" 0 resume-same-head
+expect_counter "$dir" resumed 0 resume-same-head
+expect_counter "$dir" notices 1 resume-same-head
+expect_writes "$dir" 1 0 resume-same-head
+dir="$(new_case resume-noticed)"
+harness_tasks "$dir" "$tried"
+open_pr "$dir" 98 "feat: travail (PLT-552)" false
+followup "$dir" started closes "optio-dispatch, blocage agent-harness#98 cccc3333 : déjà dit"
+run_dispatch "$dir" --apply
+expect_counter "$dir" notices 0 resume-noticed
+expect_writes "$dir" 0 0 resume-noticed
+cases=$((cases + 1))
+
+# Nouvelle tête : deuxième reprise ; trois reprises : plafond.
+dir="$(new_case resume-new-head)"
+harness_tasks "$dir" "$pr98 + [h(\"p1\"; \"[REPRISE agent-harness#98 aaaa1111 1]\"; \"cancelled\")]"
+open_pr "$dir" 98 "feat: travail (PLT-552)" false
+status_of "$dir" 98 open passing
+run_dispatch "$dir" --apply
+jq -e '.resumes[0].name == "[REPRISE agent-harness#98 cccc3333 2]"' <<<"$(actions_of "$dir")" >/dev/null ||
+  fail "reason=missing_second_resume actions=$(actions_of "$dir")"
+dir="$(new_case resume-ceiling)"
+harness_tasks "$dir" "$pr98 + [range(1; 4) as \$k
+  | h(\"p\\(\$k)\"; \"[REPRISE agent-harness#98 aaaa111\\(\$k) \\(\$k)]\"; \"cancelled\")]"
+open_pr "$dir" 98 "feat: travail (PLT-552)" false
+followup "$dir" started closes
+run_dispatch "$dir" --apply
+expect_counter "$dir" resumed 0 resume-ceiling
+expect_counter "$dir" notices 1 resume-ceiling
+jq -e 'any(.skipped[]; .reason | test("plafond"))' <<<"$(actions_of "$dir")" >/dev/null ||
+  fail "reason=missing_resume_ceiling actions=$(actions_of "$dir")"
+# Reprise terminée sans PR : elle quitte la file des interventions.
+dir="$(new_case resume-done)"
+harness_tasks "$dir" '[h("p1"; "[REPRISE agent-harness#98 cccc3333 1]"; "needs_attention") | nopr]'
+run_dispatch "$dir" --apply
+expect_counter "$dir" cancelled 1 resume-done
+cases=$((cases + 1))
+
+# PR non enregistrée par la tâche : reconnue par le ticket et la date.
+for variant in "inside 2026-01-01T01:30:00.000Z 1" "outside 2026-01-01T00:00:00.000Z 0"; do
   read -r label end want <<<"$variant"
-  dir="$(new_case "open-pr-task-$label")"
-  harness_tasks "$dir" "[h(\"o1\"; \"[PLT-552] travail\"; \"failed\") | nopr
+  dir="$(new_case "resume-title-$label")"
+  harness_tasks "$dir" "[h(\"o1\"; \"[PLT-552] travail\"; \"needs_attention\") | nopr
     | .createdAt = \"2026-01-01T00:00:00.000Z\" | .completedAt = \"$end\"]"
   open_pr "$dir" 98 "[PLT-552] travail" false
   status_of "$dir" 98 open passing
   run_dispatch "$dir" --apply
-  expect_rc "$dir" 0 "open-pr-task-$label"
-  expect_counter "$dir" retried "$want" "open-pr-task-$label"
-  expect_posts "$dir" "/api/tasks" 0 "open-pr-task-$label"
+  expect_counter "$dir" resumed "$want" "resume-title-$label"
 done
+cases=$((cases + 1))
+
+# Consigne REPRISE absente : aucune reprise, erreur comptée.
+dir="$(new_case resume-no-consigne)"
+harness_tasks "$dir" "$pr98"
+open_pr "$dir" 98 "feat: travail (PLT-552)" false
+status_of "$dir" 98 open passing
+sed 's/^Consigne REPRISE :$/Consigne ABSENTE :/' "$intake" >"$dir/intake-old.md"
+run_dispatch "$dir" --apply --instructions "$dir/intake-old.md"
+expect_rc "$dir" 1 resume-no-consigne
+expect_posts "$dir" "/api/tasks" 0 resume-no-consigne
 cases=$((cases + 1))
 
 # PR mergée, aucune PR détectée : preuve puis annulation ; le triage seul clôt (PLT-533).
@@ -2079,15 +2188,14 @@ dir="$(setup_case pod-review linear-empty.json optio-tasks-empty.json github-pul
 write_tasks "$dir" "$failed_review | .[1].errorMessage = \"Timed out waiting for pod abc\""
 run_dispatch "$dir" --apply
 expect_counter "$dir" retried 1 pod-review
-# Une tâche en échec avec une PR ouverte : le travail est dans la PR, la tâche n'est pas
-# relancée et aucune reprise de PR n'est créée.
+# Une tâche en échec avec une PR ouverte : la PR est reprise, pas la tâche.
 dir="$(new_case pod-with-pr)"
 harness_tasks "$dir" "$pod"
 open_pr "$dir" 98 "[PLT-552] travail" false
 status_of "$dir" 98 open passing
 run_dispatch "$dir" --apply
 expect_counter "$dir" retried 0 pod-with-pr
-expect_posts "$dir" "/api/tasks" 0 pod-with-pr
+expect_counter "$dir" resumed 1 pod-with-pr
 cases=$((cases + 1))
 
 # La liste d'Optio fait foi pour kube-ops : aucun appel à l'API GitHub.
@@ -2178,21 +2286,70 @@ grep -Fq "gh pr merge" <<<"$body" &&
   fail "reason=merge_consigne case=website-ticket"
 cases=$((cases + 1))
 
-# PLT-915 : une PR du dépôt website, verte, rouge ou en conflit, ne reçoit plus de tâche de
-# reprise : la reprise native d'Optio (autoResume) prend le relais.
-for variant in "passing true" "failing true" "passing false"; do
-  read -r checks mergeable <<<"$variant"
-  dir="$(new_case "website-no-resume-$checks-$mergeable")"
-  website_tasks "$dir" '[task("w98"; "[PLT-552] travail"; "pr_opened") | own(98)]'
-  open_website_pr "$dir" 98 "feat: travail (PLT-552)" false
-  website_status "$dir" 98 open "$checks" "$mergeable"
-  followup "$dir" started none
-  run_dispatch "$dir" --apply
-  expect_rc "$dir" 0 "website-no-resume-$checks-$mergeable"
-  expect_posts "$dir" "/api/tasks" 0 "website-no-resume-$checks-$mergeable"
-  expect_counter "$dir" notices 0 "website-no-resume-$checks-$mergeable"
-done
-# Consigne sans merge absente : aucune tâche, erreur comptée.
+# Une PR verte du dépôt website n'est pas reprise : le ticket attend le merge
+# d'un humain, et un seul commentaire le dit.
+dir="$(new_case website-green)"
+website_tasks "$dir" '[task("w98"; "[PLT-552] travail"; "pr_opened") | own(98)]'
+open_website_pr "$dir" 98 "feat: travail (PLT-552)" false
+website_status "$dir" 98 open passing
+followup "$dir" started none
+run_dispatch "$dir" --apply
+expect_rc "$dir" 0 website-green
+expect_counter "$dir" resumed 0 website-green
+expect_counter "$dir" notices 1 website-green
+expect_posts "$dir" "/api/tasks" 0 website-green
+expect_writes "$dir" 1 0 website-green
+grep -l 'mutation OptioNote' "$dir"/body.[0-9]* | xargs grep -Fq "PR prête, merge attendu" ||
+  fail "reason=missing_ready_comment case=website-green"
+grep -l 'mutation OptioNote' "$dir"/body.[0-9]* | xargs grep -Fq "website/pull/98" ||
+  fail "reason=missing_ready_link case=website-green"
+# Le passage en essai dit pourquoi la PR n'est pas reprise.
+jq -e 'any(.skipped[]; .reason | test("merge attend Paul ou le script de merge"))' <<<"$(actions_of "$dir")" >/dev/null ||
+  fail "reason=missing_ready_skip case=website-green actions=$(actions_of "$dir")"
+cases=$((cases + 1))
+
+# Le commentaire n'est écrit qu'une fois : le passage suivant se tait.
+dir="$(new_case website-green-once)"
+website_tasks "$dir" '[task("w98"; "[PLT-552] travail"; "pr_opened") | own(98)]'
+open_website_pr "$dir" 98 "feat: travail (PLT-552)" false
+website_status "$dir" 98 open passing
+followup "$dir" started none "optio-dispatch, PR prête, merge attendu : website#98"
+run_dispatch "$dir" --apply
+expect_rc "$dir" 0 website-green-once
+expect_counter "$dir" notices 0 website-green-once
+expect_writes "$dir" 0 0 website-green-once
+cases=$((cases + 1))
+
+# CI en échec : une reprise, dont la consigne ne merge pas.
+dir="$(new_case website-red)"
+website_tasks "$dir" '[task("w98"; "[PLT-552] travail"; "pr_opened") | own(98)]'
+open_website_pr "$dir" 98 "feat: travail (PLT-552)" false
+website_status "$dir" 98 open failing
+followup "$dir" started none
+run_dispatch "$dir" --apply
+expect_rc "$dir" 0 website-red
+expect_counter "$dir" resumed 1 website-red
+expect_counter "$dir" notices 0 website-red
+body="$(body_of "$dir" "/api/tasks")"
+grep -Fq "tu ne merges pas" <<<"$body" ||
+  fail "reason=missing_no_merge_resume case=website-red"
+grep -Fq "gh pr merge" <<<"$body" &&
+  fail "reason=merge_consigne case=website-red"
+cases=$((cases + 1))
+
+# Conflit : une reprise, elle aussi sans merge.
+dir="$(new_case website-conflict)"
+website_tasks "$dir" '[task("w98"; "[PLT-552] travail"; "pr_opened") | own(98)]'
+open_website_pr "$dir" 98 "feat: travail (PLT-552)" false
+website_status "$dir" 98 open passing false
+followup "$dir" started none
+run_dispatch "$dir" --apply
+expect_rc "$dir" 0 website-conflict
+expect_counter "$dir" resumed 1 website-conflict
+expect_counter "$dir" notices 0 website-conflict
+cases=$((cases + 1))
+
+# Consigne sans merge absente : aucune tâche, aucune reprise, erreur comptée.
 dir="$(setup_case website-no-consigne linear-one-ticket.json optio-tasks-empty.json github-pulls-empty.json)"
 set_repo "$dir" website
 website_repos "$dir"
@@ -2200,6 +2357,18 @@ sed 's/^Consigne SANS-MERGE :$/Consigne ABSENTE :/' "$intake" >"$dir/intake-old.
 run_dispatch "$dir" --apply --instructions "$dir/intake-old.md"
 expect_rc "$dir" 1 website-no-consigne
 expect_posts "$dir" "/api/tasks" 0 website-no-consigne
+cases=$((cases + 1))
+
+# Consigne de reprise sans merge absente : la reprise est écartée.
+dir="$(new_case website-no-resume-consigne)"
+website_tasks "$dir" '[task("w98"; "[PLT-552] travail"; "pr_opened") | own(98)]'
+open_website_pr "$dir" 98 "feat: travail (PLT-552)" false
+website_status "$dir" 98 open failing
+followup "$dir" started none
+sed 's/^Consigne REPRISE-SANS-MERGE :$/Consigne ABSENTE :/' "$intake" >"$dir/intake-old.md"
+run_dispatch "$dir" --apply --instructions "$dir/intake-old.md"
+expect_rc "$dir" 1 website-no-resume-consigne
+expect_posts "$dir" "/api/tasks" 0 website-no-resume-consigne
 cases=$((cases + 1))
 
 # --- 19b. PLT-542 : le rejet d'un ticket est visible dans Linear --------------
@@ -2321,6 +2490,29 @@ expect_counter "$dir" retried 0 turns-noticed
 expect_counter "$dir" notices 0 turns-noticed
 cases=$((cases + 1))
 
+# Une reprise de PR arrêtée par le budget n'est pas recréée sur la même tête.
+dir="$(new_case turns-resume)"
+harness_tasks "$dir" "$pr98 + [h(\"p1\"; \"[REPRISE agent-harness#98 cccc3333 1]\"; \"failed\")
+  + {errorMessage: \"$MAX_TURNS\"}]"
+open_pr "$dir" 98 "feat: travail (PLT-552)" false
+followup "$dir" started closes
+run_dispatch "$dir" --apply
+expect_counter "$dir" resumed 0 turns-resume
+expect_posts "$dir" "/api/tasks" 0 turns-resume
+expect_counter "$dir" notices 1 turns-resume
+cases=$((cases + 1))
+
+# PR d'un autre dépôt laissée en brouillon : ni reprise ni silence.
+dir="$(new_case draft-other-repo)"
+harness_tasks "$dir" "$pr98"
+open_pr "$dir" 98 "feat: travail (PLT-552)" true
+followup "$dir" started closes
+run_dispatch "$dir" --apply
+expect_counter "$dir" resumed 0 draft-other-repo
+expect_counter "$dir" notices 1 draft-other-repo
+grep -Fq "PR en brouillon" <<<"$(note_of "$dir")" || fail "reason=missing_draft_note"
+cases=$((cases + 1))
+
 # PR kube-ops en brouillon, checks verts : aucune revue ; ticket prévenu une fois
 # quand la tâche est finie, silence tant qu'elle travaille ou après une revue.
 main_pr='task("d1"; "[PLT-552] travail"; "pr_opened") + {prNumber: 42,
@@ -2357,7 +2549,8 @@ for case_ in '/puis :/,/ouvre pas de PR\./|ouvre la PR. Son merge est réservé 
   '/^ *Consigne REVUE :/,/^ *>>>/|carries a MANDAT' \
   '/^ *Consigne REVUE :/,/^ *>>>/|its merge is reserved for Paul, whatever the checks say: never merge it' \
   '/^ *Consigne CORRECTION :/,/^ *>>>/|never run gh pr ready or gh pr merge' \
-  '/^Consigne AUTRE-DEPOT :/,/^>>>/|un garde-fou d'"'"'agent ou un MANDAT'; do
+  '/^Consigne AUTRE-DEPOT :/,/^>>>/|un garde-fou d'"'"'agent ou un MANDAT' \
+  '/^Consigne REPRISE :/,/^>>>/|un garde-fou d'"'"'agent ou un MANDAT'; do
   text="$(sed -n "${case_%%|*}p" "$intake" | tr '\n' ' ' | tr -s ' ')"
   grep -Fq "${case_#*|}" <<<"$text" || fail "reason=missing_owner_merge_consigne passage=${case_%%|*}"
 done
@@ -3076,6 +3269,63 @@ for file in github-reviews.json github-check-runs.json github-status.json; do
   cases=$((cases + 1))
 done
 
+# Merge réservé à Paul (ligne de la description) : une PR verte n'est pas reprise, son ticket est
+# prévenu ; un conflit est repris. Texte long, vide ou absent : reprise. PLT-659 : un check rouge
+# d'une PR réservée dont les noms sont illisibles (dépôt privé, aucun jeton) n'est plus repris ;
+# le ticket est prévenu (avant : reprise, jusqu'à 3 par PR sur une PR qui attendait Paul).
+long='("Texte sans la ligne attendue. Merge réservé à Paul : cité en cours de ligne. " * 4000) + ("\nligne" * 4000)'
+for variant in 'passing true "Fait.\n**Merge réservé à Paul** : racine OpenTofu\nSuite"|0 1' \
+  'passing true "Merge réservé à Paul : .justfile\r\n"|0 1' \
+  "passing true $long + \"\\nMerge réservé à Paul : MANDAT\"|0 1" \
+  'failing true "Merge réservé à Paul : .justfile"|0 1' \
+  'passing false "Merge réservé à Paul : .justfile"|1 0' \
+  "passing true $long|1 0" 'passing true ""|1 0' 'passing true null|1 0'; do
+  read -r checks mergeable body <<<"${variant%|*}"
+  read -r want notes <<<"${variant##*|}"
+  dir="$(new_case "resume-reserved-$cases")"
+  harness_tasks "$dir" "$pr98"
+  open_pr "$dir" 98 "feat: travail (PLT-552)" false
+  jq ".pullRequests[0].body = ($body)" "$dir/optio-prs.json" >"$dir/optio-prs.tmp"
+  mv "$dir/optio-prs.tmp" "$dir/optio-prs.json"
+  status_of "$dir" 98 open "$checks" "$mergeable"
+  followup "$dir" started closes "" 98
+  run_dispatch "$dir" --apply
+  expect_rc "$dir" 0 "resume-reserved $cases"
+  expect_counter "$dir" resumed "$want" "resume-reserved $cases"
+  expect_counter "$dir" notices "$notes" "resume-reserved $cases"
+  cases=$((cases + 1))
+done
+
+# PLT-659 : PR réservée, check rouge, checks lus avec le jeton de lecture. Seule une porte
+# d'approbation de Paul (policy-check : approbation de Paul absente) en échec : aucune reprise,
+# le ticket est prévenu. Un autre check rouge (semgrep) : la reprise corrige la PR.
+for variant in '[run(1; "policy-check"; "failure"), run(2; "tests"; "success")]|0|1|owner' \
+  '[run(1; "policy-check"; "failure"), run(2; "semgrep"; "failure")]|1|0|real' \
+  '[run(1; "pr-scope-check"; "failure"), run(2; "policy-check"; "failure")]|0|1|both-gates'; do
+  IFS='|' read -r runs want notes label <<<"$variant"
+  dir="$(new_case "resume-gate-$label")"
+  harness_tasks "$dir" "$pr98"
+  open_pr "$dir" 98 "feat: travail (PLT-552)" false
+  jq '.pullRequests[0].body = "Merge réservé à Paul : hooks"' "$dir/optio-prs.json" >"$dir/optio-prs.tmp"
+  mv "$dir/optio-prs.tmp" "$dir/optio-prs.json"
+  printf '{"prState":"open","checksStatus":"failing","mergeable":true,"headSha":"%s"}\n' \
+    "$(printf 'c%.0s' {1..40})" >"$dir/status-98.json"
+  add_route "$dir" "agent-harness%2Fpull%2F98" "status-98.json"
+  check_runs "$dir" "$runs"
+  followup "$dir" started closes "" 98
+  TRIAGE_GITHUB_READ_TOKEN='read-token-659' run_dispatch "$dir" --apply
+  expect_rc "$dir" 0 "resume-gate-$label"
+  expect_counter "$dir" resumed "$want" "resume-gate-$label"
+  expect_counter "$dir" notices "$notes" "resume-gate-$label"
+  grep -q "agent-harness/commits/$(printf 'c%.0s' {1..40})/check-runs" "$dir/calls.log" ||
+    fail "reason=gate_checks_not_read case=resume-gate-$label"
+  if [ "$notes" = 1 ]; then
+    grep -l 'mutation OptioNote' "$dir"/body.[0-9]* | xargs grep -Fq "approbation de Paul" ||
+      fail "reason=missing_owner_gate_notice case=resume-gate-$label"
+  fi
+  cases=$((cases + 1))
+done
+
 # --- 19 quater. PLT-603 : revue bloquante sur PR verte --------------------------
 gate_case_begin "19 quater. PLT-603 : revue bloquante sur PR verte"
 
@@ -3187,6 +3437,33 @@ done
 blocking_case review-quiet-red false failing - '[run(2; "v1-contract"; "failure")]' "$done_review"
 expect_counter "$dir" notices 0 review-quiet-red
 
+# Autres dépôts : PR verte avec demande de changement, merge réservé compris : reprise.
+dir="$(new_case resume-changes-reserved)"
+harness_tasks "$dir" "$pr98"
+open_pr "$dir" 98 "feat: travail (PLT-552)" false
+jq '.pullRequests[0].body = "Merge réservé à Paul : hooks"' "$dir/optio-prs.json" >"$dir/optio-prs.tmp"
+mv "$dir/optio-prs.tmp" "$dir/optio-prs.json"
+status_of "$dir" 98 open passing
+jq "$changes" "$dir/status-98.json" >"$dir/status.tmp" && mv "$dir/status.tmp" "$dir/status-98.json"
+run_dispatch "$dir" --apply
+expect_counter "$dir" resumed 1 resume-changes-reserved
+grep -Fq "conflit ou revue bloquante" <<<"$(body_of "$dir" "/api/tasks")" ||
+  fail "reason=missing_blocking_resume case=resume-changes-reserved"
+cases=$((cases + 1))
+dir="$(new_case website-changes)"
+website_repos "$dir"
+website_tasks "$dir" '[task("w98"; "[PLT-552] travail"; "pr_opened") | own(98)]'
+open_website_pr "$dir" 98 "feat: travail (PLT-552)" false
+website_status "$dir" 98 open passing
+jq "$changes" "$dir/status-website-98.json" >"$dir/status.tmp" &&
+  mv "$dir/status.tmp" "$dir/status-website-98.json"
+run_dispatch "$dir" --apply
+expect_counter "$dir" resumed 1 website-changes
+body="$(body_of "$dir" "/api/tasks")"
+grep -Fq "tu ne merges pas" <<<"$body" || fail "reason=missing_no_merge_resume case=website-changes"
+grep -Fq "revue bloquante" <<<"$body" || fail "reason=missing_blocking_resume case=website-changes"
+cases=$((cases + 1))
+
 # --- 19 quinquies. PLT-603 : aucun refus sans suite ----------------------------
 gate_case_begin "19 quinquies. PLT-603 : aucun refus sans suite"
 
@@ -3256,9 +3533,57 @@ run_dispatch "$dir" --apply
 expect_counter "$dir" notices 0 unread-retries
 cases=$((cases + 1))
 
-# PLT-915 : la reprise custom de PR disparaît. Une PR d'un autre dépôt reste à la reprise
-# native d'Optio (autoResume) : le dispatch ne la reprend plus, ne lit plus ses commentaires
-# et ne prévient plus le ticket d'une PR prête à merger.
+# Autre dépôt, brouillon : repris sur la demande d'un autre que Paul seulement.
+inbox() {
+  jq -n --arg author "$2" '{items: [{facts: {url: "https://github.com/SmadjaPaul/agent-harness/pull/98",
+    reviews: [{author: $author, state: "changes_requested"}]}}]}' >"$1/inbox.json"
+  add_route "$1" /api/pr-inbox inbox.json
+}
+for variant in 'relecteur 1' 'SmadjaPaul 0' '- 0'; do
+  read -r author want <<<"$variant"
+  dir="$(new_case "draft-changes-$cases")"
+  harness_tasks "$dir" "$pr98"
+  open_pr "$dir" 98 "feat: travail (PLT-552)" true
+  status_of "$dir" 98 open passing
+  jq "$changes" "$dir/status-98.json" >"$dir/status.tmp" && mv "$dir/status.tmp" "$dir/status-98.json"
+  [ "$author" = - ] || inbox "$dir" "$author"
+  run_dispatch "$dir" --apply
+  expect_counter "$dir" resumed "$want" "draft-changes $author"
+  expect_counter "$dir" errors 0 "draft-changes $author"
+  cases=$((cases + 1))
+done
+
+# PR verte réservée : le verdict en commentaire d'un dépôt public est repris ; sur un dépôt
+# privé il n'est pas lu, et l'avis le dit.
+dir="$(new_case ready-unread)"
+website_repos "$dir"
+website_tasks "$dir" '[task("w98"; "[PLT-552] travail"; "pr_opened") | own(98)]'
+open_website_pr "$dir" 98 "feat: travail (PLT-552)" false
+website_status "$dir" 98 open passing
+followup "$dir" started none
+run_dispatch "$dir" --apply
+grep -hq 'Commentaires de la PR non lus' "$dir"/body.* || fail "reason=missing_unread_warning"
+grep -q '/issues/' "$dir/calls.log" && fail "reason=private_comment_read"
+cases=$((cases + 1))
+provider=https://github.com/smadjapaul/terraform-provider-polyfin
+for variant in '**[CHANGES REQUESTED]** 1' '**[APPROVED]** 0'; do
+  want="${variant##* }"
+  mark="${variant% *}"
+  dir="$(new_case "public-verdict-$cases")"
+  write_tasks "$dir" "[task(\"p\"; \"[PLT-552] travail\"; \"pr_opened\") + {repoUrl: \"$provider\", prNumber: 98,
+    prUrl: \"$provider/pull/98\", createdAt: \"2026-01-01T01:00:00.000Z\"}]"
+  jq --arg repo "$provider" '.pullRequests += [{number: 98, title: "t (PLT-552)", draft: false,
+    url: ($repo + "/pull/98"), headSha: "cccc3333dddd", createdAt: "2026-01-01T01:10:00Z",
+    body: "Merge réservé à Paul : MANDAT", repo: {repoUrl: $repo}}]' "$dir/optio-prs.json" >"$dir/prs.tmp"
+  mv "$dir/prs.tmp" "$dir/optio-prs.json"
+  jq -n '{prState: "open", checksStatus: "passing", mergeable: true, headSha: "cccc3333dddd"}' >"$dir/tf.json"
+  add_route "$dir" "terraform-provider-polyfin%2Fpull%2F98" tf.json
+  verdict "$dir" SmadjaPaul "$mark"
+  followup "$dir" started none "" 98
+  run_dispatch "$dir" --apply
+  expect_counter "$dir" resumed "$want" "public-verdict $mark"
+  cases=$((cases + 1))
+done
 
 # --- 19 sexies. PLT-603 : auteurs, demandes dépassées et lectures bornées -------
 gate_case_begin "19 sexies. PLT-603 : auteurs, demandes dépassées et lectures bornées"
@@ -3349,9 +3674,42 @@ expect_rc "$dir" 0 comment-budget
 expect_posts "$dir" "/api/tasks" 0 comment-budget
 cases=$((cases + 1))
 
-# PLT-915 : les PR d'un autre dépôt ne sont plus lues pour une reprise : ni le verdict des
-# commentaires, ni le verdict des checks rouges d'une tête réservée. Ces lectures ne servaient
-# qu'à la reprise custom, remplacée par la reprise native d'Optio.
+# Dépôt public, PR verte réservée : refus antérieur à la tête signalé sans reprise ; illisible :
+# ni reprise ni avis ; demande d un tiers : avis, aucune reprise.
+provider_case() {
+  dir="$(new_case "$1")"
+  write_tasks "$dir" "[task(\"p\"; \"[PLT-552] travail\"; \"pr_opened\") + {repoUrl: \"$provider\", prNumber: 98,
+    prUrl: \"$provider/pull/98\", createdAt: \"2026-01-01T01:00:00.000Z\"}]"
+  jq --arg repo "$provider" '.pullRequests += [{number: 98, title: "t (PLT-552)", draft: false,
+    url: ($repo + "/pull/98"), headSha: "cccc3333dddd", createdAt: "2026-01-01T01:10:00Z",
+    body: "Merge réservé à Paul : MANDAT", repo: {repoUrl: $repo}}]' "$dir/optio-prs.json" >"$dir/prs.tmp"
+  mv "$dir/prs.tmp" "$dir/optio-prs.json"
+  jq -n "{prState: \"open\", checksStatus: \"passing\", mergeable: true, headSha: \"cccc3333dddd\"} | $2" >"$dir/tf.json"
+  add_route "$dir" "terraform-provider-polyfin%2Fpull%2F98" tf.json
+  followup "$dir" started none "" 98
+}
+provider_case provider-stale .
+panel "$dir" 98 terraform-provider-polyfin '.comments = [{author: "SmadjaPaul", at: "2026-11-30T04:00:00Z"}]'
+printf '[{"user":{"login":"SmadjaPaul"},"body":"**[CHANGES REQUESTED]** x","created_at":"2026-11-30T04:00:00Z"}]\n' \
+  >"$dir/github-comments.json"
+run_dispatch "$dir" --apply
+expect_counter "$dir" resumed 0 provider-stale
+expect_counter "$dir" notices 1 provider-stale
+grep -hq 'précède la tête actuelle' "$dir"/body.* || fail "reason=missing_stale_warning"
+cases=$((cases + 1))
+provider_case provider-unreadable .
+printf '403\n' >"$dir/github-comments.json.status"
+run_dispatch "$dir" --apply
+expect_counter "$dir" resumed 0 provider-unreadable
+expect_counter "$dir" notices 0 provider-unreadable
+cases=$((cases + 1))
+provider_case provider-foreign "$changes"
+panel "$dir" 98 terraform-provider-polyfin "$(asked intrus 06:00)"
+run_dispatch "$dir" --apply
+expect_counter "$dir" resumed 0 provider-foreign
+expect_counter "$dir" notices 1 provider-foreign
+grep -hq 'Un tiers demande un changement' "$dir"/body.* || fail "reason=missing_foreign_warning"
+cases=$((cases + 1))
 
 # L1 : le panneau Optio rend l'App sans « [bot] » ni type. Ce nom nu ne dicte rien, mais il
 # fait lire les commentaires : GitHub y donne le nom exact, avec « [bot] ».
@@ -3366,10 +3724,6 @@ cases=$((cases + 1))
 gate_case_begin "19 septies. PLT-603 : ni famine ni correction perdue"
 
 # Trois PR de fournisseur réservées et un refus en commentaire sur kube-ops : la correction part.
-# PLT-915 : les PR d'un autre dépôt ne sont plus lues (reprise custom retirée) : le refus de
-# kube-ops n'a plus de concurrent à feared, et la lecture des commentaires d'un autre dépôt
-# n'a plus lieu.
-provider=https://github.com/smadjapaul/terraform-provider-polyfin
 reviewed_case starved
 verdict "$dir" SmadjaPaul '**[CHANGES REQUESTED]**'
 write_tasks "$dir" "[task(\"s1\"; \"[PLT-552] travail\"; \"pr_opened\") | with_pr(42) $done_review]
@@ -3388,8 +3742,8 @@ done
 run_dispatch "$dir" --apply
 expect_rc "$dir" 0 starved
 expect_counter "$dir" fixes 1 starved
-[[ "$(grep -c 'terraform-provider-polyfin/issues/.*/comments' "$dir/calls.log")" == 0 ]] ||
-  fail "reason=provider_read case=starved"
+[[ "$(grep -c 'terraform-provider-polyfin/issues/.*/comments' "$dir/calls.log")" == 1 ]] ||
+  fail "reason=provider_budget case=starved"
 cases=$((cases + 1))
 
 # Demande écartée (tiers, dépassée, auteurs illisibles) : check rouge et conflit restent corrigés ;
@@ -3417,6 +3771,17 @@ for who in 'intrus|04:00|' "SmadjaPaul|04:00|$fix_after" '-|-|'; do
   done
 done
 
+# Auteurs illisibles sur un autre dépôt public, PR verte : la demande ne dicte aucune reprise.
+provider_case provider-unknown "$changes"
+run_dispatch "$dir" --apply
+expect_rc "$dir" 0 provider-unknown
+expect_counter "$dir" resumed 0 provider-unknown
+cases=$((cases + 1))
+# Même demande, check rouge : la correction n'est pas perdue.
+provider_case provider-unknown-red "$changes | .checksStatus = \"failing\""
+run_dispatch "$dir" --apply
+expect_counter "$dir" resumed 1 provider-unknown-red
+cases=$((cases + 1))
 # Une demande d'un tiers ne masque pas le refus en commentaire de Paul sur une tête revue.
 reviewed_case foreign-and-refusal
 panel "$dir" 42 kube-ops "$(asked intrus 06:00)"' | .comments = [{author: "SmadjaPaul", at: "2026-11-30T06:00:00Z"}]'
@@ -3443,6 +3808,16 @@ printf '[{"user":{"login":"SmadjaPaul"},"body":"**[CHANGES REQUESTED]** x","crea
   >"$dir/github-comments.json"
 run_dispatch "$dir" --apply
 expect_counter "$dir" fixes 1 old-refusal
+cases=$((cases + 1))
+
+# Un premier avis « merge attendu » ne masque pas l'avertissement suivant.
+provider_case warning-after-ready .
+followup "$dir" started none "optio-dispatch, PR prête, merge attendu : terraform-provider-polyfin#98 : déjà dit" 98
+panel "$dir" 98 terraform-provider-polyfin '.comments = [{author: "SmadjaPaul", at: "2026-11-30T04:00:00Z"}]'
+printf '[{"user":{"login":"SmadjaPaul"},"body":"**[CHANGES REQUESTED]** x","created_at":"2026-11-30T04:00:00Z"}]\n' \
+  >"$dir/github-comments.json"
+run_dispatch "$dir" --apply
+expect_counter "$dir" notices 1 warning-after-ready
 cases=$((cases + 1))
 
 # --- 23. PLT-651 : une tâche figée libère sa place et laisse un avis -----------
@@ -3722,10 +4097,34 @@ for variant in merged:1 closed:1 open:0 unreadable:0; do
   cases=$((cases + 1))
 done
 
-# PLT-915 : la reprise custom d'une PR d'un autre dépôt disparaît ; la reprise native
-# d'Optio (autoResume) en tient lieu.
+# D4b : une reprise a fini sur cette tête, puis la base a avancé : le conflit est repris,
+# après le délai et dans la limite de 3 reprises. PR verte : toujours pas.
+for variant in conflict-old:false:old:1 clean-old:true:old:0 conflict-recent:false:recent:0; do
+  IFS=: read -r name mergeable when want <<<"$variant"
+  dir="$(new_case "d4b-$name")"
+  if [ "$when" = recent ]; then stamp="$(date -u +%Y-%m-%dT%H:%M:%S.000Z)"; else stamp=2026-01-01T03:00:00.000Z; fi
+  harness_tasks "$dir" '[(h("h98"; "[PLT-552] travail"; "pr_opened") | own(98)),
+    (h("r1"; "[REPRISE agent-harness#98 cccc3333 1]"; "completed") + {completedAt: "'"$stamp"'"})]'
+  open_pr "$dir" 98 "feat: travail (PLT-552)" false
+  status_of "$dir" 98 open passing "$mergeable"
+  followup "$dir" started none
+  run_dispatch "$dir" --apply
+  expect_rc "$dir" 0 "d4b-$name"
+  expect_counter "$dir" resumed "$want" "d4b-$name"
+  cases=$((cases + 1))
+done
 
 # D4b : un brouillon en conflit n est jamais repris par cette règle (il peut être au propriétaire).
+dir="$(new_case d4b-draft)"
+harness_tasks "$dir" '[(h("h98"; "[PLT-552] travail"; "pr_opened") | own(98)),
+  (h("r1"; "[REPRISE agent-harness#98 cccc3333 1]"; "completed") + {completedAt: "2026-01-01T03:00:00.000Z"})]'
+open_pr "$dir" 98 "feat: travail (PLT-552)" true
+status_of "$dir" 98 open passing false
+followup "$dir" started none
+run_dispatch "$dir" --apply
+expect_rc "$dir" 0 d4b-draft
+expect_counter "$dir" resumed 0 d4b-draft
+cases=$((cases + 1))
 
 # --- 19 ter. coupe-circuit Pi, décision de merge en essai, vérification sur Pi ----------
 gate_case_begin "19 ter. coupe-circuit Pi, décision de merge en essai, vérification sur Pi"
