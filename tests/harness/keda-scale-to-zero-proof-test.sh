@@ -25,7 +25,14 @@
 #   - une URL par chemin (option repeatable) : le reveil couvre tous les workloads (PASS) ;
 #   - un curl expire alors que le reveil est observe : le reveil reste prouve (PASS) ;
 #   - une requete qui n'atteint pas l'app (connexion refusee) : FAIL ;
-#   - une lecture Kubernetes en echec pendant le reveil : BLOCKED (pas FAIL).
+#   - une lecture Kubernetes en echec pendant le reveil : BLOCKED (pas FAIL) ;
+#   - un cooldown en cours (Active=False, replica levee, transition Active recente) : PASS,
+#     le cluster est sain, la remise a zero est encore en attente ;
+#   - un cooldown ecoule (transition Active plus ancienne que le cooldownPeriod) : FAIL ;
+#   - un pod en cours de terminaison pendant le cooldown : PASS (status.replicas le compte
+#     encore, il n'est pas pret) ;
+#   - une URL de reveil qui porte un jeton (query ou fragment) : le jeton ne sort jamais,
+#     ni dans la sortie, ni dans le message d'usage invalide.
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -45,6 +52,11 @@ expect_check() { grep -q "^CHECK $1 $2" "$tmp/out" || fail "check $1 $2 absent :
 expect_verdict() { grep -q "^KEDA_SCALE_TO_ZERO_PROOF=$1$" "$tmp/out" || fail "verdict $1 absent : $(cat "$tmp/out")"; }
 expect_no_check() {
   if grep -q "^CHECK $1 " "$tmp/out"; then fail "check $1 annonce a tort : $(cat "$tmp/out")"; fi
+}
+expect_no_secret() { # <marqueur> : le marqueur ne doit apparaitre ni dans out ni dans err
+  local hits
+  hits="$(grep -h "$1" "$tmp/out" "$tmp/err" 2>/dev/null | sed -E "s/$1/<marqueur>/g" || true)"
+  [[ -z "$hits" ]] || fail "jeton recopie dans la sortie : $hits"
 }
 
 [[ -f "$script" ]] || fail "script absent : scripts/keda-scale-to-zero-proof.sh"
@@ -133,8 +145,20 @@ chmod +x "$tmp/curl"
 # --- fixtures ----------------------------------------------------------------------
 # Les deux ScaledObjects de gpt-researcher : le backend (qui monte des volumes) porte la
 # fenetre de sauvegarde, le frontend n'en porte pas.
-write_sos() { # <ready_backend> <active_backend> <ready_frontend> <active_frontend> [min] [cooldown]
-  local min=${5:-0} cooldown=${6:-300}
+active_condition() { # <status> [lastTransitionTime]
+  local status=$1 ts=${2:-}
+  if [[ -n "$ts" ]]; then
+    printf '{"type":"Active","status":"%s","lastTransitionTime":"%s"}' "$status" "$ts"
+  else
+    printf '{"type":"Active","status":"%s"}' "$status"
+  fi
+}
+
+write_sos() { # <ready_backend> <active_backend> <ready_frontend> <active_frontend> [min] [cooldown] [ts_backend] [ts_frontend]
+  local min=${5:-0} cooldown=${6:-300} ts_backend=${7:-} ts_frontend=${8:-}
+  local cond_backend cond_frontend
+  cond_backend="$(active_condition "$2" "$ts_backend")"
+  cond_frontend="$(active_condition "$4" "$ts_frontend")"
   cat >"$fixtures/scaledobjects.json" <<JSON
 {"items":[
  {"apiVersion":"keda.sh/v1alpha1","kind":"ScaledObject","metadata":{"name":"gpt-researcher","namespace":"gpt-researcher"},
@@ -142,12 +166,12 @@ write_sos() { # <ready_backend> <active_backend> <ready_frontend> <active_fronte
           "minReplicaCount":$min,"maxReplicaCount":1,"cooldownPeriod":$cooldown,
           "triggers":[{"type":"external-push","metadata":{"scalerAddress":"keda-add-ons-http-external-scaler.keda:9090","interceptorRoute":"gpt-researcher"}},
                       {"type":"cron","metadata":{"timezone":"Etc/UTC","start":"50 1 * * *","end":"45 5 * * *","desiredReplicas":"1"}}]},
-  "status":{"conditions":[{"type":"Ready","status":"$1"},{"type":"Active","status":"$2"}]}},
+  "status":{"conditions":[{"type":"Ready","status":"$1"},$cond_backend]}},
  {"apiVersion":"keda.sh/v1alpha1","kind":"ScaledObject","metadata":{"name":"gptr-nextjs","namespace":"gpt-researcher"},
   "spec":{"scaleTargetRef":{"apiVersion":"apps/v1","kind":"Deployment","name":"gptr-nextjs"},
           "minReplicaCount":$min,"maxReplicaCount":1,"cooldownPeriod":$cooldown,
           "triggers":[{"type":"external-push","metadata":{"scalerAddress":"keda-add-ons-http-external-scaler.keda:9090","interceptorRoute":"gptr-nextjs"}}]},
-  "status":{"conditions":[{"type":"Ready","status":"$3"},{"type":"Active","status":"$4"}]}}
+  "status":{"conditions":[{"type":"Ready","status":"$3"},$cond_frontend]}}
 ]}
 JSON
 }
@@ -383,4 +407,63 @@ set -e
 expect_rc 2 "usage invalide"
 [[ ! -s "$tmp/ro.log" ]] || fail "usage invalide a atteint kubectl-ro"
 
-echo "KEDA_SCALE_TO_ZERO_PROOF_TEST=PASS scenarios idle/window/fenetre-zero/pending/leve/non-ready/contrat/hors-utc/absent/refus/reveil/reveil-partiel/reveil-url-par-chemin/reveil-curl-expire/reveil-lecture-refusee"
+# --- 19. Cooldown en cours : Active=False, mais le cooldown n'est pas ecoule ---------
+# Pendant le cooldownPeriod, Active est deja False alors que le Deployment garde
+# legitimement son replica : c'est un cluster sain, pas un retard de mise a zero.
+write_sos True False True False 0 300 "2026-12-17T11:59:30Z" "2026-12-17T11:59:30Z"
+deployment gpt-researcher 1 1
+deployment gptr-nextjs 0 0
+run idle 2026-12-17T12:00:00Z
+expect_check keda-zero-gpt-researcher PASS
+expect_check keda-zero-gptr-nextjs PASS
+expect_rc 2 "cooldown en cours, reveil non prouve"
+expect_verdict BLOCKED
+
+# --- 20. Cooldown ecoule : la remise a zero est due, le replica restant est un echec --
+write_sos True False True False 0 300 "2026-12-17T11:50:00Z" "2026-12-17T11:59:30Z"
+deployment gpt-researcher 1 1
+deployment gptr-nextjs 0 0
+run idle 2026-12-17T12:00:00Z
+expect_check keda-zero-gpt-researcher FAIL
+expect_check keda-zero-gptr-nextjs PASS
+expect_rc 1 "cooldown ecoule"
+expect_verdict FAIL
+
+# --- 21. Pod en cours de terminaison pendant le cooldown ----------------------------
+# status.replicas compte encore un pod qui se termine, il n'est pas pret : pendant le
+# cooldown, ce n'est pas un echec du contrat scale-to-zero.
+write_sos True False True False 0 300 "2026-12-17T11:59:30Z"
+deployment gpt-researcher 1 1 "" 0
+deployment gptr-nextjs 0 0
+run idle 2026-12-17T12:00:00Z
+expect_check keda-zero-gpt-researcher PASS
+expect_rc 2 "pod en terminaison pendant le cooldown, reveil non prouve"
+expect_verdict BLOCKED
+
+# --- 22. Une URL qui porte un jeton ne sort jamais ----------------------------------
+# Ni le fragment ni la query ne doivent apparaitre dans la sortie du controle : un
+# jeton recopie atterrit dans les journaux, puis dans un commentaire de PR.
+write_sos True False True False
+deployment gpt-researcher 0 0
+deployment gptr-nextjs 0 0
+clear_up
+deployment gpt-researcher 1 1 up
+deployment gptr-nextjs 1 1 up
+run idle 2026-12-17T12:00:00Z --wake-url 'https://research.smadja.dev/#access_token=SECRETVALUE' --wake-timeout 1
+expect_check keda-wake PASS
+expect_no_secret SECRETVALUE
+
+# --- 23. Idem avec le jeton dans la query -------------------------------------------
+run idle 2026-12-17T12:00:00Z --wake-url 'https://research.smadja.dev/?access_token=SECRETVALUE' --wake-timeout 1
+expect_check keda-wake PASS
+expect_no_secret SECRETVALUE
+
+# --- 24. Une URL invalide qui porte un jeton n'est pas recopiée non plus ------------
+run idle 2026-12-17T12:00:00Z --wake-url 'ftp://research.smadja.dev/#access_token=SECRETVALUE'
+expect_rc 2 "wake-url invalide"
+expect_no_secret SECRETVALUE
+run idle 2026-12-17T12:00:00Z --wake-url 'ftp://research.smadja.dev/?access_token=SECRETVALUE'
+expect_rc 2 "wake-url invalide"
+expect_no_secret SECRETVALUE
+
+echo "KEDA_SCALE_TO_ZERO_PROOF_TEST=PASS scenarios idle/window/fenetre-zero/pending/leve/non-ready/contrat/hors-utc/absent/refus/reveil/reveil-partiel/reveil-url-par-chemin/reveil-curl-expire/reveil-lecture-refusee/cooldown-en-cours/cooldown-ecoule/pod-en-terminaison/url-sans-jeton"

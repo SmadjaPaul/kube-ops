@@ -18,6 +18,11 @@
 # Un replica compte mais pas pret (pod Pending) ne tient pas le poste : c'est un echec.
 # La fenetre est lue dans le ScaledObject lui-meme (declencheur `cron`), en UTC only : une
 # fenetre dans un autre fuseau est un echec, pas une fenetre illisible.
+# Le cooldownPeriod est le delai que KEDA attend, apres le dernier declenchement actif,
+# avant de ramener la charge a zero : pendant cette fenetre `Active` est deja False alors
+# que le Deployment garde legitimement son replica. L'etat observe est donc compare au
+# cooldown (transition Active lue dans le ScaledObject), pas a `Active` seul : sans cela,
+# un cluster sain serait declare en echec.
 #
 # `--wake-url` : apres les controles, une requete HTTP par URL publique de l'app ; le script
 # verifie ensuite que TOUS les workloads qui dormaient sont releves et prets. Une URL ne
@@ -31,6 +36,8 @@
 # requete qui n'atteint pas l'app (connexion refusee) ne prouve aucun reveil.
 # Sans `--wake-url`, le reveil sur la premiere requete n'est pas prouve : le verdict global
 # est alors BLOCKED, jamais PASS (un controle non lance n'est pas un PASS).
+# Une URL de reveil qui porte un jeton (query ou fragment) ne sort jamais brute : seul le
+# libelle sans query ni fragment est journalise, et il passe par le redacteur.
 #
 # Sortie : CHECK keda-<id> PASS|FAIL|BLOCKED <raison> puis
 # KEDA_SCALE_TO_ZERO_PROOF=PASS|FAIL|BLOCKED (code 0, 1, 2).
@@ -59,13 +66,22 @@ die() { # <raison> : BLOQUE, jamais un FAIL
   exit 2
 }
 
+# Le libelle d'une URL de reveil ne sort jamais brute : ni la query ni le fragment (un
+# jeton peut y etre porte), et le reste passe par le redacteur du depot.
+url_label() { # <url> : sans la query ni le fragment, rien de signe dans la sortie
+  local u=$1
+  u="${u%%\?*}" # sans la query
+  u="${u%%#*}" # sans le fragment
+  printf '%s' "$u" | sanitize_line
+}
+
 while (($#)); do
   case "$1" in
     --namespace) [[ $# -ge 2 ]] || usage; namespace=$2; shift 2 ;;
     --cluster) [[ $# -ge 2 ]] || usage; cluster=$2; shift 2 ;;
     --wake-url)
       [[ $# -ge 2 ]] || usage
-      [[ "$2" == http://* || "$2" == https://* ]] || die "--wake-url invalide: $2"
+      [[ "$2" == http://* || "$2" == https://* ]] || die "--wake-url invalide: $(url_label "$2")"
       wake_urls+=("$2")
       shift 2 ;;
     --wake-timeout) [[ $# -ge 2 ]] || usage; wake_timeout=$2; shift 2 ;;
@@ -92,6 +108,20 @@ check() { # <id> <PASS|FAIL|BLOCKED> <raison>
     FAIL) failures=$((failures + 1)) ;;
     BLOCKED) blocked=$((blocked + 1)) ;;
   esac
+}
+
+# Un horodatage RFC3339 en secondes UTC ; vide si l'horodatage est illisible (absent du
+# ScaledObject, ou horloge illisible dans le bac a sable).
+to_epoch() { # <rfc3339> : epoch UTC, ou vide
+  local t=$1 e
+  [[ -n "$t" ]] || return 0
+  t="${t%%.*}" # sans la fraction de seconde
+  e="$(date -u -d "$t" +%s 2>/dev/null || true)"
+  if [[ ! "$e" =~ ^[0-9]+$ ]]; then
+    e="$(date -u -j -f '%Y-%m-%dT%H:%M:%SZ' "$t" +%s 2>/dev/null || true)"
+  fi
+  [[ "$e" =~ ^[0-9]+$ ]] || e=""
+  printf '%s' "$e"
 }
 
 work="$(mktemp -d "${TMPDIR:-/tmp}/keda-scale-to-zero-proof.XXXXXX")"
@@ -131,6 +161,12 @@ else
   now_hm=$((10#${now_clock:0:2} * 60 + 10#${now_clock:3:2}))
   now_label="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 fi
+# La meme horloge en secondes : le cooldown est une duree, il se compare a une duree.
+if [[ -n "$now_text" ]]; then
+  now_epoch="$(to_epoch "$now_text")"
+else
+  now_epoch="$(date -u +%s)"
+fi
 
 # --- un Deployment cible : replicas voulues et observees ------------------------------
 target_replicas() { # <nom du Deployment> : "<voulu> <pods observes> <replicas pretes>"
@@ -156,6 +192,7 @@ for name in $so_names; do
   target="$(jq -r '.spec.scaleTargetRef.name // ""' <<<"$so")"
   ready="$(jq -r '[.status.conditions[]? | select(.type == "Ready") | .status] | first // "Unknown"' <<<"$so")"
   active="$(jq -r '[.status.conditions[]? | select(.type == "Active") | .status] | first // "Unknown"' <<<"$so")"
+  active_transition="$(jq -r '[.status.conditions[]? | select(.type == "Active") | (.lastTransitionTime // "")] | first // ""' <<<"$so")"
   min_replicas="$(jq -r '.spec.minReplicaCount // 0' <<<"$so")"
   cooldown="$(jq -r '.spec.cooldownPeriod // 0' <<<"$so")"
   cron_start="$(jq -r '[.spec.triggers[]? | select(.type == "cron") | .metadata.start] | first // ""' <<<"$so")"
@@ -223,12 +260,29 @@ for name in $so_names; do
 
   expected=unknown
   why="Active=${active}"
+  cooldown_left=0 # secondes restantes de cooldown ; 0 si la fenetre est ecoulee
   if [[ "$active" == "True" ]]; then
     expected=up
     why="trafic en cours (Active=True)"
   elif [[ "$active" == "False" ]]; then
     expected=down
     why="aucun trafic (Active=False)"
+    # Le cooldownPeriod est le delai que KEDA attend, apres le dernier declenchement
+    # actif, avant de ramener la charge a zero : pendant cette fenetre `Active` est deja
+    # False alors que le Deployment garde legitimement son replica. L'etat observe se
+    # compare donc au cooldown (transition Active lue dans le ScaledObject), pas a
+    # `Active` seul : sinon un cluster sain serait declare en echec.
+    if ((cooldown > 0)) && [[ -n "$active_transition" && -n "$now_epoch" ]]; then
+      transition_epoch="$(to_epoch "$active_transition")"
+      if [[ -n "$transition_epoch" ]]; then
+        elapsed=$((now_epoch - transition_epoch))
+        if ((elapsed < 0)); then elapsed=0; fi
+        if ((elapsed < cooldown)); then
+          cooldown_left=$((cooldown - elapsed))
+          why="aucun trafic (Active=False) mais cooldownPeriod=${cooldown}s en cours (${elapsed}s ecoules)"
+        fi
+      fi
+    fi
   fi
   # La fenetre de sauvegarde ouverte l'emporte : Active=False dit que le trafic s'est arrete,
   # pas que la fenetre est fermee ; sans pod, ni Velero ni Longhorn ne copient le volume
@@ -255,6 +309,12 @@ for name in $so_names; do
   else
     if ((observed == 0)); then
       check "keda-zero-$name" PASS "0 replica (voulu $wanted) - $why"
+    elif ((cooldown_left > 0)); then
+      # Le cooldown n'est pas ecoule : KEDA attend encore avant de ramener a zero, le
+      # replica observe est legitime (y compris un pod en cours de terminaison, encore
+      # compte par status.replicas). Ce n'est pas un retard, ce n'est pas un echec.
+      check "keda-zero-$name" PASS \
+        "$observed replica(s) encore levee(s), $ready prete(s) - $why (remise a zero dans ${cooldown_left}s)"
     else
       check "keda-zero-$name" FAIL "$observed replica(s) alors que $why : le workload dort trop tard"
     fi
@@ -262,11 +322,6 @@ for name in $so_names; do
 done
 
 # --- le reveil sur la premiere requete ------------------------------------------------
-url_label() { # <url> : sans la query ni le fragment, rien de signe dans la sortie
-  local u=$1
-  printf '%s' "${u%%\?*}"
-}
-
 if ((${#wake_urls[@]} == 0)); then
   # Sans URL, le reveil sur la premiere requete n'est pas observe : le verdict global ne
   # peut pas etre PASS (un controle non lance n'est jamais un PASS).
