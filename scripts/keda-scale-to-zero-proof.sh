@@ -19,10 +19,16 @@
 # La fenetre est lue dans le ScaledObject lui-meme (declencheur `cron`), en UTC only : une
 # fenetre dans un autre fuseau est un echec, pas une fenetre illisible.
 #
-# `--wake-url` : apres les controles, une requete HTTP sur l'URL public de l'app ; le script
-# verifie ensuite que le workload qui dormait est releve. Une URL ne reveille que les
-# workloads dont le chemin passe par leur InterceptorRoute : `/` reveille le frontend,
-# `/api` reveille l'API. Lancer la preuve une fois par chemin pour couvrir les deux.
+# `--wake-url` : apres les controles, une requete HTTP par URL publique de l'app ; le script
+# verifie ensuite que TOUS les workloads qui dormaient sont releves et prets. Une URL ne
+# reveille que les workloads dont le chemin passe par leur InterceptorRoute : `/` reveille le
+# frontend, `/api` reveille l'API. L'option est donc repeatable : une URL par chemin pour
+# couvrir tous les workloads. Un reveil partiel (un workload dort encore) ne prouve pas le
+# contrat : FAIL, jamais PASS.
+# La reponse HTTP est une preuve accessoire : le proxy KEDA tient la requete jusqu'a ce que
+# la cible soit prete, donc une reponse peut expirer alors que le reveil, lui, a bien eu
+# lieu. Un curl expire (rc 28) n'ecrase donc pas un reveil observe ; en revanche une
+# requete qui n'atteint pas l'app (connexion refusee) ne prouve aucun reveil.
 # Sans `--wake-url`, le reveil sur la premiere requete n'est pas prouve : le verdict global
 # est alors BLOCKED, jamais PASS (un controle non lance n'est pas un PASS).
 #
@@ -40,11 +46,11 @@ source "$HERE/lib/output-mode.sh"
 
 namespace=""
 cluster=""
-wake_url=""
+wake_urls=()
 wake_timeout=600
 
 usage() {
-  echo "usage: keda-scale-to-zero-proof.sh --namespace NS [--cluster homelab|oracle-a1] [--wake-url URL] [--wake-timeout S]" >&2
+  echo "usage: keda-scale-to-zero-proof.sh --namespace NS [--cluster homelab|oracle-a1] [--wake-url URL]... [--wake-timeout S]" >&2
   exit 2
 }
 die() { # <raison> : BLOQUE, jamais un FAIL
@@ -57,7 +63,11 @@ while (($#)); do
   case "$1" in
     --namespace) [[ $# -ge 2 ]] || usage; namespace=$2; shift 2 ;;
     --cluster) [[ $# -ge 2 ]] || usage; cluster=$2; shift 2 ;;
-    --wake-url) [[ $# -ge 2 ]] || usage; wake_url=$2; shift 2 ;;
+    --wake-url)
+      [[ $# -ge 2 ]] || usage
+      [[ "$2" == http://* || "$2" == https://* ]] || die "--wake-url invalide: $2"
+      wake_urls+=("$2")
+      shift 2 ;;
     --wake-timeout) [[ $# -ge 2 ]] || usage; wake_timeout=$2; shift 2 ;;
     *) usage ;;
   esac
@@ -72,8 +82,6 @@ case "$cluster" in
 esac
 [[ "$wake_timeout" =~ ^[0-9]+$ ]] || die "--wake-timeout invalide: $wake_timeout"
 if ((wake_timeout < 1 || wake_timeout > 3600)); then die "--wake-timeout hors bornes: $wake_timeout"; fi
-[[ -z "$wake_url" || "$wake_url" == http://* || "$wake_url" == https://* ]] ||
-  die "--wake-url invalide: $wake_url"
 command -v jq >/dev/null || die "jq absent"
 
 failures=0
@@ -254,7 +262,12 @@ for name in $so_names; do
 done
 
 # --- le reveil sur la premiere requete ------------------------------------------------
-if [[ -z "$wake_url" ]]; then
+url_label() { # <url> : sans la query ni le fragment, rien de signe dans la sortie
+  local u=$1
+  printf '%s' "${u%%\?*}"
+}
+
+if ((${#wake_urls[@]} == 0)); then
   # Sans URL, le reveil sur la premiere requete n'est pas observe : le verdict global ne
   # peut pas etre PASS (un controle non lance n'est jamais un PASS).
   check keda-wake BLOCKED "--wake-url absent : le reveil sur la premiere requete n'est pas prouve"
@@ -266,14 +279,29 @@ else
   if ((${#asleep[@]} == 0)); then
     check keda-wake BLOCKED "aucun workload ne dormait : le reveil n'est pas prouve"
   else
-    code="$(curl --silent --show-error --output /dev/null --max-time "$wake_timeout" \
-      --write-out '%{http_code}' "$wake_url" 2>/dev/null || echo 000)"
-    [[ "$code" =~ ^[0-9]{3}$ ]] || code=000
+    # Les requetes partent en parallele : chacune vise un chemin, donc un InterceptorRoute
+    # et un workload. Le proxy KEDA tient la requete jusqu'a ce que la cible soit prete,
+    # donc la reponse peut expirer alors que le reveil, lui, a bien eu lieu.
     deadline=$(( $(date +%s) + wake_timeout ))
+    for i in "${!wake_urls[@]}"; do
+      (
+        rc=0
+        code="$(curl --silent --show-error --output /dev/null --max-time "$wake_timeout" \
+          --write-out '%{http_code}' "${wake_urls[$i]}" 2>/dev/null)" || rc=$?
+        [[ "$code" =~ ^[0-9]{3}$ ]] || code=000
+        printf '%s %s\n' "$rc" "$code" >"$work/curl-$i"
+      ) &
+    done
+
+    # Le reveil se juge sur l'etat observe des workloads : chacun de ceux qui dormaient
+    # doit etre pret. Un seul reveille sur deux ne prouve pas le contrat des deux.
     woke=""
+    missing=""
     wake_error=""
     while :; do
       woke=""
+      missing=""
+      wake_error=""
       for i in "${asleep[@]}"; do
         if ! line="$(target_replicas "${targets[$i]}")"; then
           # Une lecture en echec n'est pas une preuve d'absence de reveil : c'est un acces
@@ -282,22 +310,52 @@ else
           break
         fi
         ready_now="${line##* }"
-        if [[ "$ready_now" =~ ^[0-9]+$ ]] && ((ready_now >= 1)); then woke="$woke ${targets[$i]}"; fi
+        if [[ "$ready_now" =~ ^[0-9]+$ ]] && ((ready_now >= 1)); then
+          woke="$woke ${targets[$i]}"
+        else
+          missing="$missing ${targets[$i]}"
+        fi
       done
       if [[ -n "$wake_error" ]]; then break; fi
-      if [[ -n "$woke" ]]; then break; fi
+      if [[ -z "$missing" ]]; then break; fi
       if (( $(date +%s) >= deadline )); then break; fi
       sleep "${KEDA_PROOF_WAKE_RETRY_DELAY_SECONDS:-5}"
     done
-    woke="$(echo "$woke" | xargs || true)"
+    wait || true
+    woke="${woke# }"
+
+    # Les reponses HTTP : une preuve accessoire. Un curl expire (rc 28) ne dit rien du
+    # reveil, l'etat observe fait foi ; une requete qui n'a pas atteint l'app (rc de
+    # connexion) ne prouve aucun reveil.
+    http_summary=""
+    request_failed=""
+    expired=""
+    for i in "${!wake_urls[@]}"; do
+      rc=1
+      code=000
+      if [[ -f "$work/curl-$i" ]]; then
+        read -r rc code <"$work/curl-$i" || true
+      fi
+      [[ "$code" =~ ^[0-9]{3}$ ]] || code=000
+      http_summary="${http_summary:+${http_summary}, }$(url_label "${wake_urls[$i]}")=$code"
+      if [[ "$rc" != 0 && "$rc" != 28 ]]; then
+        request_failed="curl($rc) sur $(url_label "${wake_urls[$i]}") : la requete n'a pas abouti"
+      elif [[ "$rc" == 28 ]]; then
+        expired="${expired:+${expired}, }curl expire sur $(url_label "${wake_urls[$i]}") (rc=28)"
+      elif [[ ! "$code" =~ ^(200|204|301|302|401|403)$ ]]; then
+        request_failed="http=$code sur $(url_label "${wake_urls[$i]}") : la requete n'a pas abouti"
+      fi
+    done
+
     if [[ -n "$wake_error" ]]; then
       check keda-wake BLOCKED "lecture du Deployment impossible pendant le reveil : $wake_error"
-    elif [[ "$code" =~ ^(200|204|301|302|401|403)$ && -n "$woke" ]]; then
-      check keda-wake PASS "http=$code reveil :$woke"
-    elif [[ ! "$code" =~ ^(200|204|301|302|401|403)$ ]]; then
-      check keda-wake FAIL "http=$code sur $wake_url : la requete n'a pas abouti"
+    elif [[ -n "$request_failed" ]]; then
+      check keda-wake FAIL "$request_failed"
+    elif [[ -n "$missing" ]]; then
+      check keda-wake FAIL \
+        "reveil incomplet :$missing toujours a zero ; une URL par chemin (InterceptorRoute) est necessaire pour les couvrir${expired:+ ; $expired}"
     else
-      check keda-wake FAIL "http=$code mais aucun reveil observe (delai ${wake_timeout}s)"
+      check keda-wake PASS "reveil :$woke ; http=$http_summary${expired:+ ; $expired}"
     fi
   fi
 fi

@@ -19,9 +19,12 @@
 #   - aucun ScaledObject dans le namespace : FAIL ;
 #   - acces cluster refuse : BLOCKED (absence de preuve n'est pas un defaut) ;
 #   - sans --wake-url : le reveil n'est pas prouve, le verdict global est BLOCKED, jamais PASS ;
-#   - le reveil sur la premiere requete : HTTP accepte et passage de 0 a >= 1 replica prete
-#     (PASS) ;
-#   - un HTTP refuse au reveil : FAIL ;
+#   - le reveil sur la premiere requete : tous les workloads qui dormaient passent a >= 1
+#     replica prete (PASS) ;
+#   - un reveil partiel (un workload dort encore) : FAIL, le contrat n'est pas prouve ;
+#   - une URL par chemin (option repeatable) : le reveil couvre tous les workloads (PASS) ;
+#   - un curl expire alors que le reveil est observe : le reveil reste prouve (PASS) ;
+#   - une requete qui n'atteint pas l'app (connexion refusee) : FAIL ;
 #   - une lecture Kubernetes en echec pendant le reveil : BLOCKED (pas FAIL).
 set -euo pipefail
 
@@ -99,6 +102,7 @@ SH
 chmod +x "$tmp/kubectl-ro.sh"
 
 # --- faux curl : repond un code HTTP et marque le reveil ----------------------------
+# Le mode decrit ce que fait la cible : la requete part-elle, et quelle reponse revient.
 cat >"$tmp/curl" <<'SH'
 #!/usr/bin/env bash
 echo "curl $*" >>"${FAKE_LOG:?}"
@@ -106,10 +110,22 @@ case "${FAKE_CURL_MODE:-ok}" in
   ok)
     : >"${FAKE_CURL_TOUCH:?}"
     printf '200' ;;
+  expire)
+    # La requete est partiee (le reveil est declenche) mais le proxy KEDA n'a pas repondu
+    # dans le delai : curl sort en 28 et le code HTTP vaut 000.
+    : >"${FAKE_CURL_TOUCH:?}"
+    printf '000'
+    exit 28 ;;
   refused)
-    printf '000' ;;
+    # La requete n'est jamais partiee : connexion refusee (curl 7).
+    printf '000'
+    exit 7 ;;
+  error)
+    : >"${FAKE_CURL_TOUCH:?}"
+    printf '500' ;;
   *)
-    printf '000' ;;
+    printf '000'
+    exit 7 ;;
 esac
 SH
 chmod +x "$tmp/curl"
@@ -151,6 +167,8 @@ deployment gptr-nextjs 0 0
 
 RC=0
 CURL_MODE=ok
+RETRY_DELAY=0
+clear_up() { rm -f "$fixtures"/deployment-*-up.json; }
 run() { # <scenario> <now> [args...]
   local scen=$1 now=$2
   shift 2
@@ -159,7 +177,7 @@ run() { # <scenario> <now> [args...]
   set +e
   PATH="$tmp:$PATH" FAKE_SCENARIO="$scen" FAKE_LOG="$tmp/ro.log" FAKE_FIXTURES="$fixtures" \
     FAKE_CURL_MODE="$CURL_MODE" FAKE_CURL_TOUCH="$fixtures/woke" KUBECTL_RO_SCRIPT="$tmp/kubectl-ro.sh" \
-    KEDA_PROOF_NOW="$now" KEDA_PROOF_WAKE_RETRY_DELAY_SECONDS=0 \
+    KEDA_PROOF_NOW="$now" KEDA_PROOF_WAKE_RETRY_DELAY_SECONDS="$RETRY_DELAY" \
     bash "$script" --namespace gpt-researcher "$@" >"$tmp/out" 2>"$tmp/err"
   RC=$?
   set -e
@@ -275,25 +293,68 @@ run broken 2026-12-17T12:00:00Z
 expect_rc 2 "acces refuse"
 expect_verdict BLOCKED
 
-# --- 11. Reveil sur la premiere requete : le workload passe de 0 a 1 prete -----------
+# --- 11. Reveil sur la premiere requete : tous les workloads dormants se reveilent ---
+# Une URL ne touche qu'un chemin : le reveil n'est complet que si TOUS les workloads qui
+# dormaient sont prets apres la requete.
 write_sos True False True False
 deployment gpt-researcher 0 0
 deployment gptr-nextjs 0 0
+clear_up
+deployment gpt-researcher 1 1 up
 deployment gptr-nextjs 1 1 up
 run idle 2026-12-17T12:00:00Z --wake-url https://research.smadja.dev/ --wake-timeout 1
 expect_rc 0 "reveil sur la premiere requete"
 expect_check keda-wake PASS
 expect_verdict PASS
 
-# --- 12. Reveil refuse (HTTP 000) : FAIL --------------------------------------------
+# --- 12. Reveil partiel : un workload reste a zero : FAIL --------------------------
+# '/' ne reveille que le frontend (InterceptorRoute `/`) : l'API n'est pas prouvee, le
+# verdict global ne peut pas etre PASS.
+clear_up
+deployment gptr-nextjs 1 1 up
+RETRY_DELAY=1
+run idle 2026-12-17T12:00:00Z --wake-url https://research.smadja.dev/ --wake-timeout 1
+expect_rc 1 "reveil partiel"
+expect_check keda-wake FAIL
+expect_verdict FAIL
+RETRY_DELAY=0
+
+# --- 13. Une URL par chemin (option repeatable) : le reveil couvre les deux ---------
+clear_up
+deployment gpt-researcher 1 1 up
+deployment gptr-nextjs 1 1 up
+run idle 2026-12-17T12:00:00Z --wake-url https://research.smadja.dev/ \
+  --wake-url https://research.smadja.dev/docs --wake-timeout 1
+expect_rc 0 "reveil complet avec une URL par chemin"
+expect_check keda-wake PASS
+expect_verdict PASS
+
+# --- 14. Curl expire alors que le reveil est observe : le reveil reste prouve ------
+# Le proxy KEDA tient la requete jusqu'a ce que la cible soit prete : la reponse peut
+# expirer alors que le workload, lui, s'est bien revele. HTTP 000 ne doit pas ecraser
+# l'observation du reveil.
+CURL_MODE=expire
+clear_up
+deployment gpt-researcher 1 1 up
+deployment gptr-nextjs 1 1 up
+run idle 2026-12-17T12:00:00Z --wake-url https://research.smadja.dev/ --wake-timeout 1
+expect_rc 0 "curl expire mais reveil observe"
+expect_check keda-wake PASS
+expect_verdict PASS
+CURL_MODE=ok
+
+# --- 15. Requete qui n'atteint pas l'app (connexion refusee) : FAIL -----------------
 CURL_MODE=refused
+clear_up
+RETRY_DELAY=1
 run idle 2026-12-17T12:00:00Z --wake-url https://research.smadja.dev/ --wake-timeout 1
 expect_rc 1 "reveil refuse"
 expect_check keda-wake FAIL
 expect_verdict FAIL
+RETRY_DELAY=0
 CURL_MODE=ok
 
-# --- 13. Lecture Kubernetes en echec pendant le reveil : BLOCKED ---------------------
+# --- 16. Lecture Kubernetes en echec pendant le reveil : BLOCKED ---------------------
 # Une lecture en echec n'est pas une preuve d'absence de reveil : c'est un acces refuse.
 write_sos True False True False
 deployment gpt-researcher 0 0
@@ -303,7 +364,7 @@ expect_rc 2 "lecture en echec pendant le reveil"
 expect_check keda-wake BLOCKED
 expect_verdict BLOCKED
 
-# --- 14. Lecture seule : que des `get` ----------------------------------------------
+# --- 17. Lecture seule : que des `get` ----------------------------------------------
 run idle 2026-12-17T12:00:00Z
 grep -Ev '^(get |curl )' "$tmp/ro.log" >"$tmp/ro.other" || true
 if [[ -s "$tmp/ro.other" ]]; then
@@ -312,7 +373,7 @@ fi
 grep -q 'get scaledobjects.keda.sh' "$tmp/ro.log" || fail "ScaledObjects jamais demandes"
 grep -q 'get deployment' "$tmp/ro.log" || fail "Deployments cibles jamais demandes"
 
-# --- 15. Usage invalide refuse avant tout appel -------------------------------------
+# --- 18. Usage invalide refuse avant tout appel -------------------------------------
 : >"$tmp/ro.log"
 set +e
 PATH="$tmp:$PATH" FAKE_LOG="$tmp/ro.log" FAKE_FIXTURES="$fixtures" KUBECTL_RO_SCRIPT="$tmp/kubectl-ro.sh" \
@@ -322,4 +383,4 @@ set -e
 expect_rc 2 "usage invalide"
 [[ ! -s "$tmp/ro.log" ]] || fail "usage invalide a atteint kubectl-ro"
 
-echo "KEDA_SCALE_TO_ZERO_PROOF_TEST=PASS scenarios idle/window/fenetre-zero/pending/leve/non-ready/contrat/hors-utc/absent/refus/reveil/reveil-lecture-refusee"
+echo "KEDA_SCALE_TO_ZERO_PROOF_TEST=PASS scenarios idle/window/fenetre-zero/pending/leve/non-ready/contrat/hors-utc/absent/refus/reveil/reveil-partiel/reveil-url-par-chemin/reveil-curl-expire/reveil-lecture-refusee"
