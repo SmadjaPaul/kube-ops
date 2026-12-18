@@ -77,10 +77,8 @@ readonly TASK_LIMIT=200
 # PLT-642 : le seuil de récurrence est celui d'optio-triage (RECURRING_MIN) :
 # une cause vue ce nombre de fois sur sept jours va dans un ticket unique.
 readonly RECURRING_MIN=3
-# PLT-642 : une PR dont seuls les checks d'approbation sont rouges attend Paul :
-# ce n'est pas une PR bloquée. PLT-915 : le dispatch ne classe plus un check
-# rouge en porte du propriétaire, cette liste est celle du rapport ; la liste
-# indicative reste partagée avec le dispatch.
+# PLT-642 : mêmes listes que dispatch.sh. Une PR dont seuls les checks
+# d'approbation sont rouges attend Paul : ce n'est pas une PR bloquée.
 readonly OWNER_GATE_CHECKS='["policy-check", "pr-scope-check"]'
 readonly ADVISORY_CHECKS='["stateful-plan"]'
 readonly SUMMARY_MAX=120
@@ -322,8 +320,7 @@ fetch_owner_gates() {
       sha="$(jq -r '.head.sha // ""' "$work_dir/pr.json")" &&
       [[ "$sha" =~ ^[0-9a-f]{7,40}$ ]] &&
       github_get "$base/commits/$sha/check-runs?per_page=100" "$work_dir/checks.json"; then
-      # Porte propriétaire : le dispatch ne classe plus un check rouge en porte
-      # du propriétaire (PLT-915), ce verdict est propre au rapport.
+      # Le même verdict que owner_gate_verdict de dispatch.sh.
       verdict="$(jq -r --argjson gates "$OWNER_GATE_CHECKS" --argjson advisory "$ADVISORY_CHECKS" '
         def red: .conclusion as $c
           | ["failure", "timed_out", "cancelled", "action_required", "startup_failure", "stale"] | index($c) != null;
