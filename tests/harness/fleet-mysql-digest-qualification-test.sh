@@ -10,9 +10,11 @@
 # CI citees :
 #   - le digest qualifie de la fiche est celui du desired state, et lui seul ;
 #   - la phase de la qualification est deduite de l historique, pas declaree ;
-#   - la tete qualifiee existe, porte le digest seul et, selon la phase, est
-#     soit le commit de la branche de base qui a introduit le digest, soit la
-#     tete de la PR qualifiee encore absente de la base ;
+#   - la tete qualifiee existe, porte le digest (et lui seul dans le manifeste :
+#     une ligne ajoutee, une retiree ; elle peut porter la fiche de qualification
+#     avec lui, aucun autre fichier) et, selon la phase, est soit le commit de
+#     la branche de base qui a introduit le digest, soit la tete de la PR
+#     qualifiee encore absente de la base ;
 #   - le message du commit qualifie est relie a la PR qualifiee : en phase
 #     sur-main il cite (#<PR>), comme le squash cree par GitHub a la fusion ;
 #     en phase avant-merge il ne cite aucune autre PR, un commit de branche
@@ -35,6 +37,12 @@
 #
 # Les preuves CI sont un bloc JSON : le contrat ne se contente pas d une mention
 # "PASS" en prose, il recoupe la cible, la conclusion et l horodatage avec git.
+# Le contrat est statique et hors ligne : il ne peut pas authentifier un
+# check-run distant. Il verifie la structure des citations (cible, conclusion,
+# horodatage, URL de run du depot, un run par check) et leur chronologie avec
+# git. L authenticite d un check-run est un fait de niveau CI (le check-run
+# publie par la CI sur la commit) et de revue (recoupement avec les check-runs
+# reels) : le contrat ne pretend pas etre cette preuve.
 #
 # Statique : aucun cluster, aucun secret, aucun reseau, aucune ecriture dans le
 # depot (mktemp seulement).
@@ -165,7 +173,7 @@ check_evidence() {
 # check_record <fiche> <manifeste> : 0 = conforme, 1 = ecart (raisons sur stdout).
 check_record() {
   local record_file="$1" manifest_file="$2" rc=0
-  local declared image pr head pr_head phase status evidence entry check_name target conclusion
+  local declared image pr head pr_head phase status evidence entry check_name target conclusion run_url
   if [[ ! -f "$record_file" ]]; then
     echo "fiche de qualification absente : $record_file"
     return 1
@@ -264,6 +272,23 @@ check_record() {
         fi
       fi
     done < <(jq -c '.[]' <<<"$evidence")
+
+    # Un run unique ne prouve pas deux controles distincts : chaque check
+    # requis cite son propre run.
+    local -A seen_runs=()
+    while IFS= read -r entry; do
+      check_name="$(jq -r '.check // ""' <<<"$entry")"
+      is_required_check "$check_name" || continue
+      target="$(jq -r '.head_sha // ""' <<<"$entry")"
+      [[ "$target" == "$pr_head" || "$target" == "$head" ]] || continue
+      run_url="$(jq -r '.run_url // ""' <<<"$entry")"
+      [[ -n "$run_url" ]] || continue
+      if [[ -n "${seen_runs["$run_url"]:-}" ]]; then
+        echo "deux checks requis citent le meme run CI : $check_name et ${seen_runs["$run_url"]} ($run_url)"
+        rc=1
+      fi
+      seen_runs["$run_url"]="$check_name"
+    done < <(jq -c '.[]' <<<"$evidence")
   fi
 
   # Le statut annonce un resultat de CI rattache a la tete qualifiee.
@@ -321,7 +346,8 @@ check_record() {
 check_history() {
   local repo="$1" record_file="$2" manifest_path="$3" rc=0
   local head head_full pr pr_head digest digest_hex base phase derived merge_commit
-  local touched added removed path removed_lines added_lines epoch minutes message
+  local added removed removed_lines added_lines epoch minutes message
+  local numstat manifest_numstat
   local evidence entry required_check completed ts head_epoch pr_epoch
 
   head="$(record_value tete_qualifiee "$record_file")"
@@ -394,13 +420,29 @@ check_history() {
     fi
   fi
 
-  # Le commit qualifie porte le digest seul : un fichier, une ligne ajoutee, une
-  # retiree.
-  touched="$(git -C "$repo" show --numstat --format='' "$head_full" | sed '/^$/d' | wc -l | tr -d ' ')"
-  read -r added removed path <<<"$(git -C "$repo" show --numstat --format='' "$head_full" | sed '/^$/d')"
-  if [[ "$touched" != "1" || "$added" != "1" || "$removed" != "1" || "$path" != "$manifest_path" ]]; then
-    echo "le commit qualifie ne porte pas le digest seul : $touched fichier(s), $added ajout(s), $removed retrait(s), $path"
+  # Le commit qualifie porte le digest, et lui seul dans le manifeste : une
+  # ligne ajoutee, une retiree. Il peut aussi porter la fiche de qualification
+  # elle-meme : une PR qui met a jour la fiche et le digest produit un commit a
+  # deux fichiers, et la fusion squash de GitHub conserve les deux. Aucun autre
+  # fichier n est tolere.
+  numstat="$(git -C "$repo" show --numstat --format='' "$head_full" | sed '/^$/d')"
+  while IFS=$'\t' read -r _ _ file_path; do
+    [[ -n "$file_path" ]] || continue
+    if [[ "$file_path" != "$manifest_path" && "$file_path" != "$record_rel" ]]; then
+      echo "le commit qualifie touche un fichier hors du digest et de la fiche : $file_path"
+      rc=1
+    fi
+  done <<<"$numstat"
+  manifest_numstat="$(awk -F'\t' -v p="$manifest_path" '$3 == p { print $1 " " $2; exit }' <<<"$numstat")"
+  if [[ -z "$manifest_numstat" ]]; then
+    echo "le commit qualifie ne touche pas le manifeste : $manifest_path"
     rc=1
+  else
+    read -r added removed <<<"$manifest_numstat"
+    if [[ "$added" != "1" || "$removed" != "1" ]]; then
+      echo "le commit qualifie ne porte pas le digest seul dans le manifeste : $added ajout(s), $removed retrait(s)"
+      rc=1
+    fi
   fi
   removed_lines="$(git -C "$repo" show --format='' --unified=0 "$head_full" -- "$manifest_path" | grep -c '^-[^-]' || true)"
   added_lines="$(git -C "$repo" show --format='' --unified=0 "$head_full" -- "$manifest_path" | grep -c '^+[^+]' || true)"
@@ -598,6 +640,21 @@ expect_refusal retargeted check_record "$tmp/retargeted.md" "$manifest"
 grep -qE 'ciblee sur une autre tete|ciblee sur une tete inconnue' "$tmp/retargeted.out" ||
   fail "la preuve retargetee n est pas signalee : $(tr '\n' ' ' <"$tmp/retargeted.out")"
 
+# Deux checks requis qui citent le meme run : refuse (un run unique ne prouve
+# pas deux controles distincts).
+jq --arg head "$head_sha" \
+  'map(if .check == "v1-contract" and .head_sha == $head
+        then .run_url = "https://github.com/SmadjaPaul/kube-ops/actions/runs/48861514121/job/150253387341"
+        else . end)' \
+  <<<"$(ci_evidence "$record")" >"$tmp/same-run-evidence.json"
+record_with_evidence "$tmp/same-run.md" "$tmp/same-run-evidence.json"
+if cmp -s "$record" "$tmp/same-run.md"; then
+  fail "la fixture du run partage n a pas modifie la fiche"
+fi
+expect_refusal same-run check_record "$tmp/same-run.md" "$manifest"
+grep -q 'meme run CI' "$tmp/same-run.out" ||
+  fail "la reutilisation d un run CI n est pas signalee : $(tr '\n' ' ' <"$tmp/same-run.out")"
+
 # Un statut qui ne cite pas la tete qualifiee : refuse (le resultat de CI
 # annonce ne serait rattache a aucun commit).
 awk '/^Statut[ ]*:/{print "Statut : **digest qualifie sur main** ; runtime non exerce (2026-12-17)."; next} {print}' \
@@ -763,5 +820,59 @@ sed -i "s/$head_sha/$merged_head/g" "$tmp/merged.md"
 expect_refusal merged-without-pr check_history "$merged_repo" "$tmp/merged.md" "$manifest_rel"
 grep -q 'ne cite pas la PR qualifiee' "$tmp/merged-without-pr.out" ||
   fail "le commit de fusion sans numero de PR n est pas signale : $(tr '\n' ' ' <"$tmp/merged-without-pr.out")"
+
+# --- 7. un commit qualifie qui porte la fiche avec le digest ---------------------
+
+# Une PR qui met a jour la fiche et le digest produit un commit a deux fichiers,
+# et la fusion squash de GitHub conserve les deux : le commit qualifie peut
+# porter la fiche de qualification avec le digest, pas seulement le digest.
+qualified_repo="$tmp/qualified"
+cp -R "$fixture_repo" "$qualified_repo"
+git -C "$qualified_repo" switch -q main
+sed -i "s/sha256:1111111111111111111111111111111111111111111111111111111111111111/sha256:${digest_hex}/" \
+  "$qualified_repo/$manifest_rel"
+mkdir -p "$qualified_repo/$(dirname "$record_rel")"
+cp "$record" "$qualified_repo/$record_rel"
+GIT_AUTHOR_DATE="2026-12-17T07:41:14Z" GIT_COMMITTER_DATE="2026-12-17T07:41:14Z" \
+  git -C "$qualified_repo" add -A
+GIT_AUTHOR_DATE="2026-12-17T07:41:14Z" GIT_COMMITTER_DATE="2026-12-17T07:41:14Z" \
+  git -C "$qualified_repo" commit -qm "chore(deps): update mysql:8.4.13 docker digest to 32e5836 (#${pr_number})"
+qualified_head="$(git -C "$qualified_repo" rev-parse HEAD)"
+jq --arg sha "$qualified_head" --arg old "$head_sha" \
+  'map(if .check == "v1-contract" and .head_sha == $old then .head_sha = $sha else . end)' \
+  <<<"$(ci_evidence "$record")" >"$tmp/qualified-evidence.json"
+record_with_evidence "$tmp/qualified.md" "$tmp/qualified-evidence.json"
+set_ref "$tmp/qualified.md" tete_qualifiee "$qualified_head"
+set_ref "$tmp/qualified.md" phase "sur-main"
+sed -i "s/$head_sha/$qualified_head/g" "$tmp/qualified.md"
+if ! check_history "$qualified_repo" "$tmp/qualified.md" "$manifest_rel" >"$tmp/qualified.out" 2>&1; then
+  cat "$tmp/qualified.out" >&2
+  fail "le contrat refuse un commit qualifie qui porte la fiche avec le digest"
+fi
+
+# Un commit qualifie qui touche un troisieme fichier : refuse.
+third_repo="$tmp/third"
+cp -R "$fixture_repo" "$third_repo"
+git -C "$third_repo" switch -q main
+sed -i "s/sha256:1111111111111111111111111111111111111111111111111111111111111111/sha256:${digest_hex}/" \
+  "$third_repo/$manifest_rel"
+mkdir -p "$third_repo/$(dirname "$record_rel")"
+cp "$record" "$third_repo/$record_rel"
+printf 'constat hors contrat\n' >"$third_repo/docs/operations/autre-constat.md"
+GIT_AUTHOR_DATE="2026-12-17T07:41:14Z" GIT_COMMITTER_DATE="2026-12-17T07:41:14Z" \
+  git -C "$third_repo" add -A
+GIT_AUTHOR_DATE="2026-12-17T07:41:14Z" GIT_COMMITTER_DATE="2026-12-17T07:41:14Z" \
+  git -C "$third_repo" commit -qm "chore(deps): update mysql:8.4.13 docker digest to 32e5836 (#${pr_number})"
+third_head="$(git -C "$third_repo" rev-parse HEAD)"
+jq --arg sha "$third_head" --arg old "$head_sha" \
+  'map(if .check == "v1-contract" and .head_sha == $old then .head_sha = $sha else . end)' \
+  <<<"$(ci_evidence "$record")" >"$tmp/third-evidence.json"
+record_with_evidence "$tmp/third.md" "$tmp/third-evidence.json"
+set_ref "$tmp/third.md" tete_qualifiee "$third_head"
+set_ref "$tmp/third.md" phase "sur-main"
+sed -i "s/$head_sha/$third_head/g" "$tmp/third.md"
+expect_refusal third-file check_history "$third_repo" "$tmp/third.md" "$manifest_rel"
+grep -q 'hors du digest et de la fiche' "$tmp/third-file.out" ||
+  fail "le fichier tiers du commit qualifie n est pas signale : $(tr '\n' ' ' <"$tmp/third-file.out")"
 
 echo "FLEET_MYSQL_DIGEST_QUALIFICATION=PASS digest=${digest_hex} tete=${head_sha:0:8} pr=${pr_number} phase=${phase}"

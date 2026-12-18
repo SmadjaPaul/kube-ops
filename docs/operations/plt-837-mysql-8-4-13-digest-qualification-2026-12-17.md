@@ -37,8 +37,14 @@ déclarée doit correspondre à ce que Git montre.
 
 | Phase | Quand | Tête qualifiée | Contrôle |
 |---|---|---|---|
-| `avant-merge` | le digest n'est pas encore sur la branche de base | la tête de la PR qualifiée | elle existe dans le clone, elle n'est pas encore sur la branche de base, son diff ne porte que le digest, son message ne cite pas une autre PR |
-| `sur-main` | le digest est sur la branche de base | le commit de la branche de base qui a introduit le digest | c'est un commit durable de la base, son diff ne porte que le digest, son message cite la PR, la fusion est hors de la fenêtre protégée |
+| `avant-merge` | le digest n'est pas encore sur la branche de base | la tête de la PR qualifiée | elle existe dans le clone, elle n'est pas encore sur la branche de base, son diff porte le digest seul dans le manifeste, son message ne cite pas une autre PR |
+| `sur-main` | le digest est sur la branche de base | le commit de la branche de base qui a introduit le digest | c'est un commit durable de la base, son diff porte le digest seul dans le manifeste, son message cite la PR, la fusion est hors de la fenêtre protégée |
+
+Le commit qualifié peut porter la **fiche** avec le digest : une PR qui met à
+jour la fiche et le digest produit un commit à deux fichiers, et la fusion
+squash de GitHub conserve les deux. Dans le manifeste, le commit ne porte que
+la ligne de l'image (un ajout, un retrait) ; hors du manifeste, il ne peut
+toucher que la fiche — aucun autre fichier n'est accepté.
 
 Le message du commit qualifié n'est relié à la PR que par la **fusion squash** de
 GitHub, qui ajoute le numéro de PR (`(#2145)`) au message du commit qu'elle
@@ -65,8 +71,16 @@ c'est le commit de la branche de base.
 Chaque check requis est cité avec la SHA exacte sur laquelle il a tourné, sa
 conclusion, son horodatage et son URL de run. Le contrat recoupe ces entrées
 avec Git : la cible annoncée doit être la tête attendue, la conclusion doit
-être `success`, l'horodatage doit être cohérent avec les dates de commit. Une
-mention « PASS » en prose ne suffit pas et serait refusée.
+être `success`, l'horodatage doit être cohérent avec les dates de commit, et
+deux checks distincts ne peuvent pas citer le même run. Une mention « PASS »
+en prose ne suffit pas et serait refusée.
+
+Le contrat statique ne peut pas **authentifier** un check-run distant (aucun
+réseau, aucun cluster) : il vérifie la **structure** des citations et leur
+**chronologie** avec Git. L'**authenticité** d'un check-run est un fait de
+niveau CI : elle est établie par le check-run publié par la CI sur la commit,
+et par la revue, qui recoupe les citations avec les check-runs réels. Le
+contrat ne prétend pas être cette preuve.
 
 ```json
 [
@@ -108,7 +122,7 @@ Les points de ce tableau sont ceux que le contrat vérifie.
 |---|---|---|---|
 | Phase | PASS | `sur-main` : le digest est sur `main`, au commit `e438a1be6...` qui l'a introduit (le seul de la branche de base à porter ce digest) | `git log -S… refs/remotes/origin/main` |
 | Tête qualifiée | PASS | `e438a1be61c3ee6e079fe7219abf4d336977a552`, créée par la fusion squash de `kube-ops#2145` le 2026-12-17T07:41:14Z (parent unique `18ea561e4bb09d9641ff1c998f260b02b92d41eb`, main du 2026-12-17T07:41:09Z) : c'est le commit de `main` qui porte le digest `sha256:32e5836...`, et son diff porte 1 fichier et 1 ligne, l'image seule | `git show e438a1be6` |
-| Preuves CI | PASS | les cinq checks requis sont cités avec leur cible, leur conclusion et leur horodatage, et recoupés avec les dates de commit | bloc « Preuves CI », check-runs GitHub |
+| Preuves CI | PASS | les cinq checks requis sont cités avec leur cible, leur conclusion, leur horodatage et leur URL de run, un run par check, et recoupés avec les dates de commit | bloc « Preuves CI », check-runs GitHub |
 | Revue requise | PASS | `factory-review` au succès le 2026-12-11T19:55:42Z sur la tête de PR `ae3a2c95...` ; aucune demande de changement | check-runs GitHub de la tête de PR |
 | Fenêtre de redémarrage | PASS | fusion à 07:41:14Z, **hors** de la fenêtre 01:00–06:00 UTC qui protège les redémarrages de bases et de caches à volume | horodatage du commit de fusion |
 
@@ -162,12 +176,15 @@ merge.
 ## Niveaux de preuve
 
 - **STATIC** : digest, phase, tête qualifiée (existence, ascendance, diff limité
-  à la ligne de l'image, message relié à la PR selon la phase, horodatage hors
-  fenêtre) et preuves CI recoupées (cible, conclusion, horodatage) — `PASS`
-  (contrat `tests/harness/fleet-mysql-digest-qualification-test.sh`).
+  à la ligne de l'image dans le manifeste, message relié à la PR selon la phase,
+  horodatage hors fenêtre) et preuves CI recoupées (cible, conclusion,
+  horodatage, un run par check) — `PASS` (contrat
+  `tests/harness/fleet-mysql-digest-qualification-test.sh`).
 - **CI** : la CI de `main` était verte sur la tête qualifiée `e438a1be6...`
   (`v1-contract` PASS le 2026-12-17T07:49Z) ; la porte de la PR rejoue ce
-  contrat (`v1-contract`) — `PASS`.
+  contrat (`v1-contract`) — `PASS`. L'authenticité des check-runs cités est
+  établie à ce niveau : ils sont publiés par la CI sur la commit et recoupés
+  par la revue.
 - **RECONCILED** : Argo `apps-platform` Synced/Healthy sur `e438a1be6` —
   `NOT_EXERCISED` (aucun accès cluster dans cette mission).
 - **RUNTIME** : redémarrage du pod `fleet-mysql-fast-0` avec le digest qualifié,
