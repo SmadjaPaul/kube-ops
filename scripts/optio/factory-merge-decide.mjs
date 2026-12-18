@@ -13,19 +13,32 @@ import { fileURLToPath } from "node:url";
 // ruleset est affaibli ; les règles peuvent en ajouter, jamais en retirer.
 // Identifiants GitHub (App, worker, checks) : entiers strictement positifs ; 0, négatif ou flottant = policy_invalid.
 const positive = (n) => Number.isInteger(n) && n > 0;
+// PLT-639 (18/12/2026, décision de Paul) : extension aux autres dépôts. Champs propres à une entrée :
+// - `workers` : auteurs admis, chacun avec son préfixe de branche ; à défaut `worker` + `prefix` (forme historique) ;
+// - `protection` : `rulesets` (défaut, verrou `update` et rulesets lus) ou `none` (dépôt privé d'un compte gratuit ou
+//   public sans ruleset : rien n'est lu, seul le plancher `checks` compte ; perte du verrou atomique, voir la doc) ;
+// - `review` : `factory-review` (défaut, check de la porte exigé) ou `none` (la porte ne juge pas ce dépôt).
+// `none` n'est jamais implicite : une entrée sans `factory-review` ni `review: "none"` est refusée.
 export function loadRegistry(source = JSON.parse(fs.readFileSync(fileURLToPath(new URL("./factory-merge-policy.json", import.meta.url)), "utf8"))) {
   const entries = new Map();
   for (const entry of source.repos ?? []) {
     if (!/^[\w.-]+\/[\w.-]+$/.test(entry.repo ?? "") || entries.has(entry.repo.toLowerCase())) throw new Error("policy_invalid");
+    const workers = entry.workers ?? (entry.worker ? [{ ...entry.worker, prefix: entry.prefix }] : []);
     if (entry.enabled === true) {
       const paths = entry.paths ?? {};
-      const complete = positive(source.mergerAppId) && entry.base && entry.prefix && entry.worker?.login && positive(entry.worker.id) &&
-        positive(entry.checks?.["factory-review"]) && Object.values(entry.checks).every(positive) &&
-        (paths.mode === "kube-ops-scope" || (paths.mode === "reserved-list" && Array.isArray(paths.reserved) && paths.reserved.length &&
+      const review = entry.review ?? "factory-review";
+      const checks = Object.entries(entry.checks ?? {});
+      const complete = positive(source.mergerAppId) && entry.base && Array.isArray(workers) && workers.length &&
+        workers.every((w) => w?.login && positive(w.id) && typeof w.prefix === "string" && w.prefix.length > 1 && w.prefix.endsWith("/")) &&
+        ["rulesets", "none"].includes(entry.protection ?? "rulesets") && ["factory-review", "none"].includes(review) &&
+        checks.length && checks.every(([, id]) => positive(id)) &&
+        (review === "none" ? !("factory-review" in entry.checks) : positive(entry.checks["factory-review"])) &&
+        (paths.mode === "kube-ops-scope" || (paths.mode === "reserved-list" && Array.isArray(paths.reserved) &&
+          paths.reserved.every((r) => typeof r === "string" && r.replace(/[/*]+/g, "") !== "") &&
           Number.isInteger(paths.maxFiles) && Number.isInteger(paths.maxLines)));
       if (!complete) throw new Error("policy_invalid");
     }
-    entries.set(entry.repo.toLowerCase(), Object.freeze({ ...entry, mergerAppId: source.mergerAppId }));
+    entries.set(entry.repo.toLowerCase(), Object.freeze({ ...entry, workers, protection: entry.protection ?? "rulesets", mergerAppId: source.mergerAppId }));
   }
   return { mergerAppId: source.mergerAppId, reference: source.reference, entries };
 }
@@ -63,16 +76,54 @@ function baseReserved(p) {
   return ["codeowners", ".github/codeowners", "docs/codeowners"].includes(p) || p === ".github" || p.startsWith(".github/") ||
     p.startsWith("scripts/optio/factory-merge") || /^(agents|claude)/.test(base) || p.startsWith("docs/decisions");
 }
+// Un segment contre un motif de segment : `*` = toute suite de caractères (jamais « / », absent d'un segment).
+// Algorithme glouton linéaire avec retour au dernier `*`, sans expression régulière construite.
+function segmentMatches(pattern, text) {
+  let p = 0;
+  let t = 0;
+  let star = -1;
+  let mark = 0;
+  while (t < text.length) {
+    if (p < pattern.length && pattern[p] !== "*" && pattern[p] === text[t]) { p += 1; t += 1; }
+    else if (p < pattern.length && pattern[p] === "*") { star = p; mark = t; p += 1; }
+    else if (star !== -1) { p = star + 1; mark += 1; t = mark; }
+    else return false;
+  }
+  while (p < pattern.length && pattern[p] === "*") p += 1;
+  return p === pattern.length;
+}
+
+// Chemin réservé par un motif. Segments séparés par « / » ; `*` reste dans un segment, `**` (segment entier) couvre
+// zéro ou plusieurs segments ; un motif qui couvre un préfixe de segments réserve tout ce qui est dessous (répertoire).
+// Casse : appelant en minuscules. Chemin ou motif vide : jamais réservé ici (le registre refuse un motif vide).
+export function reservedBy(pattern, file) {
+  const pat = String(pattern).replace(/^\/+|\/+$/g, "").split("/");
+  const segs = String(file).split("/");
+  if (pat.join("") === "" || segs.join("") === "") return false;
+  const seen = new Map();
+  const walk = (i, j) => {
+    const key = i * (segs.length + 1) + j;
+    if (seen.has(key)) return seen.get(key);
+    let ok;
+    if (i === pat.length) ok = j > 0;
+    else if (pat[i] === "**") {
+      ok = false;
+      for (let k = j; k <= segs.length && !ok; k += 1) ok = walk(i + 1, k);
+    } else ok = j < segs.length && segmentMatches(pat[i], segs[j]) && walk(i + 1, j + 1);
+    seen.set(key, ok);
+    return ok;
+  };
+  return walk(0, 0);
+}
+
 export function allowedPath(file, paths = { mode: "kube-ops-scope" }) {
   // ASCII, jugé avant toLowerCase : APFS confond « ſecrets.md » et « secrets.md ».
   if (!/^[A-Za-z0-9._/-]+$/.test(String(file))) return false;
   const p = String(file).toLowerCase();
   if (`/${p}`.includes("/.") || p.includes("mandat") || /^(agents|claude).*\.md$/.test(path.basename(p))) return false;
-  if (paths.mode === "reserved-list") return !baseReserved(p) && !paths.reserved.some((r) => {
-    // « infra » et « infra/ » protègent tous deux le fichier et le répertoire de ce nom.
-    const name = r.toLowerCase().replace(/\/+$/, "");
-    return name !== "" && (p === name || p.startsWith(`${name}/`));
-  });
+  // « infra » et « infra/ » protègent tous deux le fichier et le répertoire de ce nom. Jokers (repris des listes
+  // existantes, ex. policy.yml d'agent-harness) : reservedBy.
+  if (paths.mode === "reserved-list") return !baseReserved(p) && !paths.reserved.some((r) => reservedBy(r.toLowerCase(), p));
   if (paths.mode !== "kube-ops-scope") return false;
   if (INSTRUCTIONS.has(p)) return false;
   return true;
@@ -94,6 +145,8 @@ function inScope(files, paths) {
 
 // Protections serveur vues par le jeton du mergeur. `rulesets` : détail de chaque ruleset cité par les règles.
 function protections(rules, rulesets, policy) {
+  // `protection: none` : aucun ruleset lisible (privé gratuit : 403) ni exigé ; seul le plancher du registre juge.
+  if (policy.protection === "none") return { reasons: [], required: [] };
   const reasons = [];
   const lock = new Set(rules.filter((r) => r.type === "update").map((r) => r.ruleset_id));
   if (!lock.size) reasons.push("merge_lock_missing");
@@ -148,13 +201,14 @@ export function evaluate(snapshot, policy = POLICY) {
   if (pull.draft !== false) no("draft");
   if (pull.base?.ref !== policy.base || !same(pull.base?.repo?.full_name, policy.repo)) no("wrong_base");
   if (!same(pull.head?.repo?.full_name, policy.repo)) no("fork");
-  if (!pull.head?.ref?.startsWith(policy.prefix)) no("not_factory_branch");
-  if (pull.user?.login !== policy.worker.login || pull.user?.id !== policy.worker.id) no("not_factory_author");
+  // Auteur admis (login et id) et branche au préfixe de CET auteur : un humain sur `optio/` n'est pas un worker.
+  if (!policy.workers.some((w) => w.login === pull.user?.login && pull.head?.ref?.startsWith(w.prefix))) no("not_factory_branch");
+  if (!policy.workers.some((w) => w.login === pull.user?.login && w.id === pull.user?.id)) no("not_factory_author");
   // Début de mot seulement : « recommandation » ne réserve rien.
   if (/(?<!\p{L})mandat/iu.test(`${pull.title}\n${pull.body ?? ""}`)) no("owner_reserved");
   // « blocked » est attendu : le verrou `update` s'affiche ainsi ; GitHub applique les autres règles au merge.
   if (pull.mergeable !== true || !["clean", "blocked"].includes(pull.mergeable_state)) no("not_mergeable");
-  const strict = rules.some((r) => r.parameters?.strict_required_status_checks_policy === true);
+  const strict = (rules ?? []).some((r) => r.parameters?.strict_required_status_checks_policy === true);
   if (strict && compare.behind_by !== 0) no("base_behind");
 
   if (!/^[0-9a-f]{40}$/.test(main ?? "") || !["ahead", "diverged"].includes(compare.status)) no("compare_unexpected");
@@ -195,8 +249,9 @@ export function evaluate(snapshot, policy = POLICY) {
     if (!mine.length || mine.some((r) => r.status !== "completed" || r.conclusion !== "success")) no(`check_not_green:${context}`);
   }
   // Le publieur ne titre « pass » que sur un verdict approve valide (factory-review-publish.mjs).
+  // `review: none` : pas de check `factory-review` au plancher, donc aucun verdict à lire.
   const verdicts = runs.filter((r) => r.name === "factory-review" && r.app?.id === policy.checks["factory-review"]);
-  if (verdicts.some((r) => r.output?.title !== "factory-review: pass")) no("verdict_not_pass");
+  if (policy.checks["factory-review"] && verdicts.some((r) => r.output?.title !== "factory-review: pass")) no("verdict_not_pass");
   if (runs.some((r) => r.status !== "completed" || !["success", "neutral", "skipped"].includes(r.conclusion))) no("check_failed_or_pending");
   return [...new Set(reasons)];
 }

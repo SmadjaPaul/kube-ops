@@ -45,8 +45,9 @@ const mainSha = async (api, { root, policy }) => (await api(`${root}/git/ref/hea
 export const ticketOf = (...texts) => texts.map((t) => String(t ?? "").match(/(?<![A-Za-z0-9])(?:PLT|PRD)-\d+(?!\d)/)?.[0]).find(Boolean) ?? null;
 
 // Message de merge fixé : champs de trace en trailers, aucun texte du worker.
-export function mergeMessage(policy, number, sha, ticket) {
-  const trailers = ["Merged-By-Agent: factory-merge", `Worker: ${policy.worker.login}`, `PR: ${policy.repo}#${number}`, `Head: ${sha}`, ...(ticket ? [`Ticket: ${ticket}`] : [])];
+// `worker` : login de l'auteur admis (déjà vérifié par evaluate), par défaut le premier worker du dépôt.
+export function mergeMessage(policy, number, sha, ticket, worker = policy.workers[0].login) {
+  const trailers = ["Merged-By-Agent: factory-merge", `Worker: ${worker}`, `PR: ${policy.repo}#${number}`, `Head: ${sha}`, ...(ticket ? [`Ticket: ${ticket}`] : [])];
   return `PR #${number}, tête ${sha}.\n\n${trailers.join("\n")}`;
 }
 
@@ -70,7 +71,8 @@ async function snapshot(api, ctx, number, mergeTreeImpl) {
   const head = pull.head.sha;
   const main = await mainSha(api, ctx);
   if (!SHA.test(head) || !SHA.test(main)) throw new Error("head_unreadable");
-  const rules = await pages(api, `${root}/rules/branches/${policy.base}`);
+  // `protection: none` : rien à lire (un dépôt privé d'un compte gratuit répond 403) ; le plancher seul juge.
+  const rules = policy.protection === "none" ? [] : await pages(api, `${root}/rules/branches/${policy.base}`);
   const rulesets = {};
   for (const id of new Set(rules.map((r) => r.ruleset_id))) rulesets[id] = await api(`${root}/rulesets/${id}`);
   // SHA épinglés : changer la base de la PR ne change pas ce qui est jugé.
@@ -79,8 +81,10 @@ async function snapshot(api, ctx, number, mergeTreeImpl) {
   compare.commits = await pages(api, range, "commits", "total_commits");
   return {
     pull, main, rules, rulesets, compare,
-    // Dépôt public : git lit sans jeton.
-    merge: mergeTreeImpl({ remote: `https://github.com/${policy.repo}.git`, main, head }),
+    // Dépôt public : git lit sans jeton. Dépôt privé (selon l'API, jamais le registre) : jeton d'installation du
+    // dépôt, passé à git par l'environnement seulement (factory-merge-git.mjs), jamais journalisé.
+    merge: mergeTreeImpl({ remote: `https://github.com/${policy.repo}.git`, main, head,
+      ...(pull.base?.repo?.private === true ? { token: ctx.token } : {}) }),
     others: await elsewhere(api, ctx, number, head),
     reviews: await pages(api, `${root}/pulls/${number}/reviews`),
     events: await pages(api, `${root}/issues/${number}/timeline`),
@@ -132,11 +136,12 @@ async function passOn(policy, { mode, appId, asApp, fetchImpl, mergeTreeImpl }) 
     repositories: [policy.repo.split("/")[1]], permissions: { checks: "read", contents: write, pull_requests: write },
   });
   const api = client(token, fetchImpl);
+  ctx.token = token;
   const done = [];
   const open = await pages(api, `${root}/pulls?state=open&base=${policy.base}&sort=created&direction=asc`);
   for (const { number, user, head, draft } of open) {
     let attempted = false;
-    if (user?.login !== policy.worker.login || draft || !head?.ref?.startsWith(policy.prefix)) continue;
+    if (draft || !policy.workers.some((w) => w.login === user?.login && head?.ref?.startsWith(w.prefix))) continue;
     let judged;
     try {
       judged = await snapshot(api, ctx, number, mergeTreeImpl);
@@ -157,7 +162,7 @@ async function passOn(policy, { mode, appId, asApp, fetchImpl, mergeTreeImpl }) 
       const ticket = ticketOf(judged.pull.head.ref, judged.pull.title);
       attempted = true;
       const merged = await api(`${root}/pulls/${number}/merge`, "PUT", { sha, merge_method: "squash",
-        commit_title: `docs(factory): PR #${number} mergée par factory-merge (PLT-694)`, commit_message: mergeMessage(policy, number, sha, ticket) });
+        commit_title: `docs(factory): PR #${number} mergée par factory-merge (PLT-694)`, commit_message: mergeMessage(policy, number, sha, ticket, judged.pull.user.login) });
       const mergeSha = SHA.test(merged.sha ?? "") ? merged.sha : null;
       done.push(trace(policy, number, judged.pull, { decision: merged.merged === true ? "merged" : "merge_failed", reasons: [],
         merge_sha: mergeSha, post_merge: merged.merged === true ? await postMerge(api, ctx, number, mergeSha) : "FAIL" }));
