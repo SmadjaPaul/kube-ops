@@ -8,12 +8,36 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-export const POLICY = {
-  repo: "SmadjaPaul/kube-ops", base: "main", prefix: "optio/", mergerAppId: 6107916,
-  worker: { login: "homelab-optio-factory[bot]", id: 361336813 },
-  // Plancher : exigé même si un ruleset est affaibli. Les règles peuvent en ajouter, jamais en retirer.
-  checks: { "factory-review": 6102460, "docs-required": 15368, "pr-scope-check": 15368, "v1-contract": 15368, "workflow-integrity": 15368 },
+// Registre des politiques (PLT-639) : une entrée par dépôt, en données (factory-merge-policy.json). Seule une entrée
+// `enabled: true` et complète qualifie un dépôt ; le reste est refusé. `checks` est le plancher : exigé même si un
+// ruleset est affaibli ; les règles peuvent en ajouter, jamais en retirer.
+// Identifiants GitHub (App, worker, checks) : entiers strictement positifs ; 0, négatif ou flottant = policy_invalid.
+const positive = (n) => Number.isInteger(n) && n > 0;
+export function loadRegistry(source = JSON.parse(fs.readFileSync(fileURLToPath(new URL("./factory-merge-policy.json", import.meta.url)), "utf8"))) {
+  const entries = new Map();
+  for (const entry of source.repos ?? []) {
+    if (!/^[\w.-]+\/[\w.-]+$/.test(entry.repo ?? "") || entries.has(entry.repo.toLowerCase())) throw new Error("policy_invalid");
+    if (entry.enabled === true) {
+      const paths = entry.paths ?? {};
+      const complete = positive(source.mergerAppId) && entry.base && entry.prefix && entry.worker?.login && positive(entry.worker.id) &&
+        positive(entry.checks?.["factory-review"]) && Object.values(entry.checks).every(positive) &&
+        (paths.mode === "kube-ops-scope" || (paths.mode === "reserved-list" && Array.isArray(paths.reserved) && paths.reserved.length &&
+          Number.isInteger(paths.maxFiles) && Number.isInteger(paths.maxLines)));
+      if (!complete) throw new Error("policy_invalid");
+    }
+    entries.set(entry.repo.toLowerCase(), Object.freeze({ ...entry, mergerAppId: source.mergerAppId }));
+  }
+  return { mergerAppId: source.mergerAppId, reference: source.reference, entries };
+}
+
+export const REGISTRY = loadRegistry();
+// Politique d'un dépôt qualifié ; null (absent ou non activé) = repo_not_qualified.
+export const policyFor = (repo, registry = REGISTRY) => {
+  const entry = registry.entries.get(String(repo).toLowerCase());
+  return entry?.enabled === true ? entry : null;
 };
+// Politique de référence, exportée sous ce nom pour les tests historiques.
+export const POLICY = policyFor(REGISTRY.reference);
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const SCOPE = path.join(ROOT, "scripts/optio/pr-scope-check.sh");
 const same = (a, b) => String(a).toLowerCase() === String(b).toLowerCase();
@@ -30,16 +54,34 @@ const INSTRUCTIONS = instructionDocs();
 // Mandat élargi (décision de Paul du 17/12/2026, mode autonome) : tout chemin non réservé. Les chemins réservés sont
 // refusés par pr-scope-check.sh --strict (inScope) ; restent exclus ici : chemins non ASCII, fichiers cachés, MANDAT,
 // consignes d'agents (AGENTS.md, CLAUDE.md et documents qu'ils citent).
-export function allowedPath(file) {
+// `paths` : jugement des chemins de la politique du dépôt. kube-ops-scope : règles de ce dépôt (consignes d'agents,
+// pr-scope-check.sh). reserved-list : tout chemin hors liste de chemins réservés (préfixe si « / » final, sinon nom exact).
+// Socle réservé de tout mode reserved-list, non retirable par le registre : propriété du code, consignes d'agents,
+// décisions, workflows et le mergeur lui-même.
+function baseReserved(p) {
+  const base = path.basename(p);
+  return ["codeowners", ".github/codeowners", "docs/codeowners"].includes(p) || p === ".github" || p.startsWith(".github/") ||
+    p.startsWith("scripts/optio/factory-merge") || /^(agents|claude)/.test(base) || p.startsWith("docs/decisions");
+}
+export function allowedPath(file, paths = { mode: "kube-ops-scope" }) {
   // ASCII, jugé avant toLowerCase : APFS confond « ſecrets.md » et « secrets.md ».
   if (!/^[A-Za-z0-9._/-]+$/.test(String(file))) return false;
   const p = String(file).toLowerCase();
   if (`/${p}`.includes("/.") || p.includes("mandat") || /^(agents|claude).*\.md$/.test(path.basename(p))) return false;
+  if (paths.mode === "reserved-list") return !baseReserved(p) && !paths.reserved.some((r) => {
+    // « infra » et « infra/ » protègent tous deux le fichier et le répertoire de ce nom.
+    const name = r.toLowerCase().replace(/\/+$/, "");
+    return name !== "" && (p === name || p.startsWith(`${name}/`));
+  });
+  if (paths.mode !== "kube-ops-scope") return false;
   if (INSTRUCTIONS.has(p)) return false;
   return true;
 }
 
-function inScope(files) {
+function inScope(files, paths) {
+  if (paths.mode === "reserved-list") {
+    return files.length <= paths.maxFiles && files.reduce((n, f) => n + f.additions + f.deletions, 0) <= paths.maxLines;
+  }
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "factory-merge-"));
   try {
     const list = files.map((f) => ({ path: f.filename, additions: f.additions, deletions: f.deletions }));
@@ -51,7 +93,7 @@ function inScope(files) {
 }
 
 // Protections serveur vues par le jeton du mergeur. `rulesets` : détail de chaque ruleset cité par les règles.
-function protections(rules, rulesets) {
+function protections(rules, rulesets, policy) {
   const reasons = [];
   const lock = new Set(rules.filter((r) => r.type === "update").map((r) => r.ruleset_id));
   if (!lock.size) reasons.push("merge_lock_missing");
@@ -66,7 +108,7 @@ function protections(rules, rulesets) {
     if (!firm.some((r) => r.type === type)) reasons.push(`rule_missing:${type}`);
   }
   const required = firm.filter((r) => r.type === "required_status_checks").flatMap((r) => r.parameters.required_status_checks);
-  for (const [context, app] of Object.entries(POLICY.checks)) {
+  for (const [context, app] of Object.entries(policy.checks)) {
     if (!required.some((c) => c.context === context && c.integration_id === app)) reasons.push(`rule_missing:${context}`);
   }
   return { reasons, required };
@@ -98,16 +140,16 @@ function history({ compare }) {
   return reasons;
 }
 
-export function evaluate(snapshot) {
+export function evaluate(snapshot, policy = POLICY) {
   const { pull, main, compare, merge, reviews, events, others, checks, rules, rulesets } = snapshot;
-  const { reasons, required } = protections(rules, rulesets);
+  const { reasons, required } = protections(rules, rulesets, policy);
   const no = (code) => reasons.push(code);
   if (pull.state !== "open" || pull.merged !== false) no("not_open");
   if (pull.draft !== false) no("draft");
-  if (pull.base?.ref !== POLICY.base || !same(pull.base?.repo?.full_name, POLICY.repo)) no("wrong_base");
-  if (!same(pull.head?.repo?.full_name, POLICY.repo)) no("fork");
-  if (!pull.head?.ref?.startsWith(POLICY.prefix)) no("not_factory_branch");
-  if (pull.user?.login !== POLICY.worker.login || pull.user?.id !== POLICY.worker.id) no("not_factory_author");
+  if (pull.base?.ref !== policy.base || !same(pull.base?.repo?.full_name, policy.repo)) no("wrong_base");
+  if (!same(pull.head?.repo?.full_name, policy.repo)) no("fork");
+  if (!pull.head?.ref?.startsWith(policy.prefix)) no("not_factory_branch");
+  if (pull.user?.login !== policy.worker.login || pull.user?.id !== policy.worker.id) no("not_factory_author");
   // Début de mot seulement : « recommandation » ne réserve rien.
   if (/(?<!\p{L})mandat/iu.test(`${pull.title}\n${pull.body ?? ""}`)) no("owner_reserved");
   // « blocked » est attendu : le verrou `update` s'affiche ainsi ; GitHub applique les autres règles au merge.
@@ -122,12 +164,12 @@ export function evaluate(snapshot) {
   // applique la PR sur main. Les contrôles de la tête ont tourné sans les changements de main : risque accepté.
   const files = merge?.files ?? [];
   if (!files.length) no("files_missing");
-  if (files.some((f) => !allowedPath(f.filename))) no("path_outside_mandate");
+  if (files.some((f) => !allowedPath(f.filename, policy.paths))) no("path_outside_mandate");
   if (files.some((f) => f.binary !== false)) no("binary_file");
   // Exécutable accepté seulement s'il l'était déjà dans main (PLT-919) : la PR ne crée ni ne rend aucun fichier
   // exécutable. Liens symboliques et sous-modules restent refusés.
   if (files.some((f) => !f.removed && f.mode !== "100644" && !(f.mode === "100755" && f.baseMode === "100755"))) no("file_mode");
-  if (files.length && !inScope(files)) no("out_of_scope");
+  if (files.length && !inScope(files, policy.paths)) no("out_of_scope");
 
   if (changesRequested(reviews, events)) no("changes_requested");
   // Fermer la PR refusée et rouvrir la même tête ne lève pas la demande.
@@ -147,13 +189,13 @@ export function evaluate(snapshot) {
   const all = [...latest.values()];
   const runs = all.filter((r) => r.conclusion !== "cancelled" || others?.length !== 0 || !all.some((o) => o.id > r.id && o.name === r.name
     && o.app?.id === r.app?.id && o.status === "completed" && o.conclusion === "success"));
-  const floor = Object.entries(POLICY.checks).map(([context, app]) => ({ context, integration_id: app }));
+  const floor = Object.entries(policy.checks).map(([context, app]) => ({ context, integration_id: app }));
   for (const { context, integration_id: app } of [...floor, ...required]) {
     const mine = runs.filter((r) => r.name === context && (!app || r.app?.id === app));
     if (!mine.length || mine.some((r) => r.status !== "completed" || r.conclusion !== "success")) no(`check_not_green:${context}`);
   }
   // Le publieur ne titre « pass » que sur un verdict approve valide (factory-review-publish.mjs).
-  const verdicts = runs.filter((r) => r.name === "factory-review" && r.app?.id === POLICY.checks["factory-review"]);
+  const verdicts = runs.filter((r) => r.name === "factory-review" && r.app?.id === policy.checks["factory-review"]);
   if (verdicts.some((r) => r.output?.title !== "factory-review: pass")) no("verdict_not_pass");
   if (runs.some((r) => r.status !== "completed" || !["success", "neutral", "skipped"].includes(r.conclusion))) no("check_failed_or_pending");
   return [...new Set(reasons)];

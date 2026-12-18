@@ -78,7 +78,7 @@ test("positif : un seul merge, SHA attendu, message fixé, jeton borné au dép�
   const { done, writes, grants } = await pass(world());
   assert.equal(done[0].decision, "merged", JSON.stringify(done));
   assert.deepEqual(writes, [{ method: "PUT", pathname: `/repos/${REPO}/pulls/7/merge`, body: { sha: HEAD, merge_method: "squash",
-    commit_title: "docs(factory): PR #7 mergée par factory-merge (PLT-694)", commit_message: `PR #7, tête ${HEAD}.` } }]);
+    commit_title: "docs(factory): PR #7 mergée par factory-merge (PLT-694)", commit_message: `PR #7, tête ${HEAD}.\n\nMerged-By-Agent: factory-merge\nWorker: ${POLICY.worker.login}\nPR: ${REPO}#7\nHead: ${HEAD}` } }]);
   assert.deepEqual(grants[0], { repositories: ["kube-ops"], permissions: { checks: "read", contents: "write", pull_requests: "write" } });
 });
 test("base changée pendant la lecture des fichiers : le contenu face à main est jugé", async () => {
@@ -170,5 +170,8 @@ test("autre App ou App élargie : arrêt avant tout jeton", async () => {
   await assert.rejects(pass(world(), { appId: 5928991 }), /merger_app_refused/);
   const w = world();
   w.permissions.administration = "write";
-  await assert.rejects(pass(w), /merger_permissions_refused/);
+  // m1 (PLT-639) : l'erreur d'un dépôt est journalisée en ligne `error` (au lieu de lever), toujours sans jeton ni écriture.
+  const { done, writes, grants } = await pass(w);
+  assert.deepEqual(done.map((d) => [d.decision, d.reasons.join()]), [["error", "merger_permissions_refused"]]);
+  assert.deepEqual([writes.length, grants.length], [0, 0]);
 });
