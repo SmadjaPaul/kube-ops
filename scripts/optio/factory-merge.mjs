@@ -117,10 +117,10 @@ async function postMerge(api, { root }, number, mergeSha) {
 // par sa PR (fusionnée, `merge_commit_sha` identique). Sinon, ou si la PR est illisible : circuit_open, aucun merge.
 // Un post_merge en échec ne défait pas le merge ; la levée est un fichier versionné (factory-merge-lifts.json).
 async function circuitOpen(api, { root, policy }, lifts) {
-  // Jusqu'à 5 pages de 100 commits. Une page courte clôt l'historique (aucun merge du mergeur : fermé) ; 5 pages
-  // pleines sans trailer : aucun merge du mergeur à contrôler dans la fenêtre (un échec plus ancien a alerté à son passage),
-  // circuit fermé avec une ligne info `circuit_history_bounded`, pas un refus (sinon un dépôt neuf à long historique ne
-  // pourrait jamais recevoir son premier merge).
+  // Jusqu'à 5 pages de 100 commits. Une page courte clôt l'historique (aucun merge du mergeur : fermé). 5 pages pleines
+  // sans trailer ne prouvent rien : circuit_open (fail-closed), sauf `first_merge_pending: true` dans le registre (dépôt
+  // neuf sans aucun merge du moteur, posé à l'admission et retiré après le premier merge) : fermé, ligne info
+  // `circuit_history_bounded`.
   let last;
   let exhausted = false;
   for (let page = 1; page <= 5 && !last && !exhausted; page += 1) {
@@ -128,7 +128,7 @@ async function circuitOpen(api, { root, policy }, lifts) {
     last = commits.find((c) => /^Merged-By-Agent: factory-merge$/m.test(c.commit?.message ?? ""));
     exhausted = commits.length < 100;
   }
-  if (!last) return exhausted ? null : "circuit_history_bounded";
+  if (!last) return exhausted ? null : policy.first_merge_pending === true ? "circuit_history_bounded" : "circuit_open";
   if (lifts.has(`${policy.repo.toLowerCase()}@${last.sha}`)) return null;
   const ref = String(last.commit.message).match(/^PR: ([\w.-]+\/[\w.-]+)#(\d+)$/m);
   if (!SHA.test(last.sha ?? "") || !ref || ref[1].toLowerCase() !== policy.repo.toLowerCase()) return "circuit_open";

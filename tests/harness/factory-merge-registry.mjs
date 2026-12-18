@@ -214,3 +214,11 @@ test("PLT-639 : visibilité déclarée privée sur une entrée activée = policy
   loadRegistry({ mergerAppId: 6107916, repos: [{ ...JSON.parse(JSON.stringify(other)), visibility: "public" }] });
   loadRegistry({ mergerAppId: 6107916, repos: [{ repo: "acme/off", enabled: false, visibility: "private", reason: "test" }] });
 });
+
+test("PLT-639 : first_merge_pending doit être un booléen (défaut false) ; aucune entrée existante ne le porte", () => {
+  for (const bad of ["true", 1, null, "yes"]) {
+    assert.throws(() => loadRegistry({ mergerAppId: 6107916, repos: [{ ...JSON.parse(JSON.stringify(other)), first_merge_pending: bad }] }), /policy_invalid/);
+  }
+  for (const ok of [true, false]) loadRegistry({ mergerAppId: 6107916, repos: [{ ...JSON.parse(JSON.stringify(other)), first_merge_pending: ok }] });
+  assert.ok([...REGISTRY.entries.values()].every((e) => e.first_merge_pending === undefined));
+});

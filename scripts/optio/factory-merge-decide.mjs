@@ -19,6 +19,8 @@ export function loadRegistry(source = JSON.parse(fs.readFileSync(fileURLToPath(n
     if (!/^[\w.-]+\/[\w.-]+$/.test(entry.repo ?? "") || entries.has(entry.repo.toLowerCase())) throw new Error("policy_invalid");
     // `visibility` (optionnel) : « public » ou « private », déclaré par l'admission. Un dépôt activé déclaré privé est refusé.
     if (entry.visibility !== undefined && !["public", "private"].includes(entry.visibility)) throw new Error("policy_invalid");
+    // `first_merge_pending` (optionnel, défaut false) : booléen strict ; voir le disjoncteur de factory-merge.mjs.
+    if (entry.first_merge_pending !== undefined && typeof entry.first_merge_pending !== "boolean") throw new Error("policy_invalid");
     if (entry.enabled === true) {
       if (entry.visibility === "private" || entry.private === true) throw new Error("policy_invalid");
       const paths = entry.paths ?? {};

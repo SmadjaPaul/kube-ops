@@ -120,13 +120,15 @@ séparée par des virgules) restreint les dépôts demandés ; un dépôt demand
 
 ### Disjoncteur et dépôts privés (PLT-639)
 
+**Code fusionné, NON actif tant que `MERGE_COMMIT` (`k8s/optional/factory-review/merge-cronjob.yaml`) n'est pas avancé par une PR de pin séparée.**
+
 **Disjoncteur après `post_merge` en échec.** Sans état dans le cluster : à chaque passage et pour chaque dépôt, après
 le jeton et avant de lister les PR, le moteur lit les commits de la base (jusqu'à 5 pages de 100), retient le plus récent portant
 `Merged-By-Agent: factory-merge`, relit sa PR (trailer `PR: dépôt#n`) et exige `merged: true` et `merge_commit_sha`
 égal à ce commit. Sinon (ou trailer illisible, ou dépôt du trailer différent) : ligne `refuse` avec `circuit_open`,
 aucun jugement ni merge, sortie non nulle du Job (alerte). Le merge n'est jamais défait. Une relecture qui échoue
 (erreur GitHub) lève une erreur : même arrêt, sortie non nulle. Un échec transitoire se referme seul au passage suivant ;
-un échec réel reste ouvert. Borne : 5 pages (500 commits). Si elles ne contiennent aucun merge du mergeur, le circuit est fermé (un échec plus ancien a déjà alerté à son passage) et le passage écrit une ligne `info` `circuit_history_bounded` ; un merge non confirmé hors de cette fenêtre n'est donc plus détecté. Levée après contrôle manuel : ajouter `{"repo", "merge_sha", "at", "by"}` à
+un échec réel reste ouvert. Borne : 5 pages (500 commits). Si elles ne contiennent aucun merge du mergeur, le circuit s'ouvre (`circuit_open`, fail-closed, sortie non nulle), car un échec plus ancien pourrait être masqué. Seule exception : l'entrée du registre porte `first_merge_pending: true` (booléen strict, défaut false ; dépôt neuf sans aucun merge du moteur ; posé par une PR relue à l'admission, retiré après le premier merge). Le circuit est alors fermé et le passage écrit une ligne `info` `circuit_history_bounded`. Aucune entrée existante (kube-ops compris) ne porte ce champ. Levée après contrôle manuel : ajouter `{"repo", "merge_sha", "at", "by"}` à
 `scripts/optio/factory-merge-lifts.json` (fichier réservé : une PR relue, Paul merge). Limite : un `merge_failed`
 sans commit sur la base n'est pas visible par ce mécanisme (le passage s'arrête déjà après tout PUT).
 
