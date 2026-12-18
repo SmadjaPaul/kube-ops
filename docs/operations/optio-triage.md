@@ -178,7 +178,7 @@ Désactiver le travail (`enabled` à faux) ou sa planification dans Optio. Le di
 ## Limites
 
 - Le script merge-able par la factory agit avec la clé Linear et le jeton Optio de ce pod.
-- Le dispatch écarte un ticket qui cite Proxmox ou Talos à moins de 40 caractères d'un apply ou de Terraform (PLT-639 : pas une simple version). Le
+- Le dispatch écarte un ticket qui cite Proxmox ou Talos avec un apply, OpenTofu ou Terraform, même en passant (adresses et jetons `outil@version` exclus, PLT-639). Le
   triage ne reformule jamais un ticket pour contourner ce filtre.
 - Dépôt privé (lecture anonyme en 404, et l'API Optio 0.26.4 ne rend pas le corps d'une PR mergée) : le triage ne
   ferme pas le ticket sur un lien « closes ». Le dispatch ne clôt aucun ticket sur un merge (PLT-533) ;
