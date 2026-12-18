@@ -70,7 +70,8 @@ async function pass(w, { mode = "enabled", appId = POLICY.mergerAppId, at = {} }
     if (w.merge === "broken") throw new Error("git_failed");
     return w.merge;
   };
-  const done = await run({ mode, appId, pem, fetchImpl, mergeTreeImpl });
+  // kube-ops seul : les autres dépôts activés (PLT-639) ont leurs tests dans factory-merge-all-repos.mjs.
+  const done = await run({ mode, appId, pem, fetchImpl, mergeTreeImpl, repos: [REPO] });
   return { done, writes, grants };
 }
 

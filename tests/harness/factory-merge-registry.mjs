@@ -13,7 +13,7 @@ const OTHER = "acme/other";
 const other = { repo: OTHER, base: "main", prefix: "pi/", enabled: true, worker: { login: "pi[bot]", id: 42 },
   checks: { "factory-review": 111, "ci-other": 222 }, paths: { mode: "reserved-list", reserved: [".github/", "secrets.md"], maxFiles: 15, maxLines: 400 } };
 const registry = () => loadRegistry({ mergerAppId: 6107916, reference: "SmadjaPaul/kube-ops", repos: [
-  ...JSON.parse(JSON.stringify([...REGISTRY.entries.values()].filter((e) => e.enabled))), other,
+  ...JSON.parse(JSON.stringify([REGISTRY.entries.get("smadjapaul/kube-ops")])), other,
   { repo: "acme/off", enabled: false, reason: "test" }] });
 
 const doc = { filename: "docs/note.md", removed: false, mode: "100644", binary: false, additions: 2, deletions: 1 };
@@ -61,23 +61,24 @@ async function pass(worlds, { repos, mode = "enabled", missing = [], elevated = 
   return { done, calls, writes: calls.filter((c) => c.method !== "GET" && !c.pathname.endsWith("/access_tokens")) };
 }
 
-test("registre : seul kube-ops est activé, les autres dépôts inscrits sont refusés avec leur raison", () => {
-  const enabled = [...REGISTRY.entries.values()].filter((e) => e.enabled).map((e) => e.repo);
-  assert.deepEqual(enabled, ["SmadjaPaul/kube-ops"]);
+test("registre : kube-ops est la référence, les dépôts non activés sont refusés avec leur raison", () => {
+  // PLT-639 (18/12/2026) : extension aux autres dépôts, détail dans factory-merge-all-repos.mjs.
+  const disabled = [...REGISTRY.entries.values()].filter((e) => !e.enabled).map((e) => e.repo);
+  assert.deepEqual(disabled, ["SmadjaPaul/Atlas"]);
   assert.equal(REGISTRY.entries.size, 9);
   assert.ok([...REGISTRY.entries.values()].filter((e) => !e.enabled).every((e) => e.reason?.length > 20));
   assert.equal(policyFor("smadjapaul/KUBE-OPS"), POLICY);
 });
 
 test("dépôt inconnu, non activé ou demandé en double casse : repo_not_qualified, aucun appel", async () => {
-  const { done, calls } = await pass([], { repos: ["SmadjaPaul/website", "acme/off", "acme/inconnu"] });
-  assert.deepEqual(done.map((d) => [d.repo, d.decision, d.reasons.join()]), [["SmadjaPaul/website", "refuse", "repo_not_qualified"],
+  const { done, calls } = await pass([], { repos: ["SmadjaPaul/Atlas", "acme/off", "acme/inconnu"] });
+  assert.deepEqual(done.map((d) => [d.repo, d.decision, d.reasons.join()]), [["SmadjaPaul/Atlas", "refuse", "repo_not_qualified"],
     ["acme/off", "refuse", "repo_not_qualified"], ["acme/inconnu", "refuse", "repo_not_qualified"]]);
   assert.equal(calls.length, 0);
 });
 
 test("entrée activée incomplète : registre refusé", () => {
-  for (const mutate of [(e) => delete e.worker, (e) => { e.checks = {}; }, (e) => { e.prefix = ""; }, (e) => { e.paths = { mode: "reserved-list", reserved: [], maxFiles: 1, maxLines: 1 }; },
+  for (const mutate of [(e) => delete e.worker, (e) => { e.checks = {}; }, (e) => { e.prefix = ""; }, (e) => { e.paths = { mode: "reserved-list", reserved: ["/"], maxFiles: 1, maxLines: 1 }; },
     (e) => { e.checks = { "docs-required": 1 }; }]) {
     const entry = JSON.parse(JSON.stringify(other));
     mutate(entry);

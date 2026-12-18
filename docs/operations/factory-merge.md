@@ -1,6 +1,10 @@
 # Mergeur déterministe des PR factory (PLT-694)
 
 État : **`enabled`, tout chemin non réservé** (17/12/2026, mode autonome décidé par Paul ; avant : `docs/architecture/` seul) (décision de Paul, homelab-infra D-2026-12-08-05), mergeur épinglé sur `e4b6b305` (#2776, moteur multi-dépôts, seul kube-ops activé), porte sur `749223ff`.
+Extension aux autres dépôts (18/12/2026, décision de Paul, sans les durcissements reportés à PLT-921) : registre activé
+pour agent-harness, website, homelab-infra, mes-mots, ha-config et les deux providers ; Atlas refusé (aucun check).
+Effective après l'épinglage de `MERGE_COMMIT` (PR séparée) et l'installation de l'App sur chaque dépôt ; d'ici là
+chaque dépôt sans App journalise `app_not_installed` (section « Extension aux autres dépôts »).
 Preuves 1 à 4 et 6 (kube-ops#2546) : PASS ; preuve 5 (revert) : NOT_PROVEN ; revert manuel d'un document et script de revert répétés en simulation, STATIC (PLT-694).
 
 `scripts/optio/factory-merge.mjs`, `factory-merge-decide.mjs`, `factory-merge-git.mjs`, registre `factory-merge-policy.json` (PLT-639), CronJob `factory-merge` (`factory-review-control`), App `smadja-factory-merger`
@@ -55,7 +59,7 @@ Consigner dans la PR le SHA, les cinq checks et, le cas échéant, l'accord de P
 
 ## Ce qu'il merge
 
-Un seul moteur pour tous les dépôts du registre (section suivante) ; aujourd'hui kube-ops seul est activé. Une PR par passage, tous dépôts confondus ; squash avec `sha` = tête jugée et message fixé (jamais celui du worker). Toutes les conditions, sinon refus :
+Un seul moteur pour tous les dépôts du registre (section suivante). Une PR par passage, tous dépôts confondus ; squash avec `sha` = tête jugée et message fixé (jamais celui du worker). Conditions de kube-ops ci-dessous ; les autres dépôts en diffèrent comme indiqué dans « Extension aux autres dépôts ». Toutes les conditions, sinon refus :
 
 - auteur `homelab-optio-factory[bot]`, branche `optio/`, du dépôt, base `main`, prête, sans conflit, sans `MANDAT` ;
 - historique linéaire : un commit de `main..tête` à plusieurs parents = refus (un commit de merge fabriqué annule
@@ -96,15 +100,23 @@ sans aucun appel à GitHub.
 |---|---|
 | `repo`, `base`, `prefix` | dépôt, branche de base, préfixe des branches du worker |
 | `worker` | login et id de l'auteur admis |
-| `checks` | plancher : contexte vers id de l'App ; exigé même si un ruleset est affaibli ; `factory-review` obligatoire |
+| `workers` | à la place de `worker` + `prefix` : auteurs admis, chacun `login`, `id`, `prefix` (finissant par `/`) ; la branche doit porter le préfixe de SON auteur |
+| `protection` | `rulesets` (défaut : verrou `update` et rulesets lus, voir plus bas) ou `none` (rien n'est lu, plancher seul) |
+| `review` | `factory-review` (défaut : check de la porte exigé, titre `factory-review: pass`) ou `none` (la porte ne juge pas ce dépôt ; `factory-review` interdit dans `checks`) |
+| `checks` | plancher non vide : contexte vers id de l'App ; exigé même si un ruleset est affaibli |
 | `paths` | jugement des chemins (ci-dessous) |
 | `enabled`, `reason` | admission ; `reason` obligatoire en pratique pour un refus par défaut |
+
+`protection: none` et `review: none` ne sont jamais implicites : une entrée sans `factory-review` ni `review: "none"`
+est refusée (`policy_invalid`).
 
 Jugement des chemins, `paths.mode` :
 
 - `kube-ops-scope` : règles de ce dépôt (consignes d'agents, `pr-scope-check.sh`) ; réservé à kube-ops ;
-- `reserved-list` : `reserved` (non vide), `maxFiles`, `maxLines`. Une entrée, avec ou sans « / » final, protège le
+- `reserved-list` : `reserved` (liste, vide permise : le socle reste), `maxFiles`, `maxLines`. Une entrée, avec ou sans « / » final, protège le
   fichier ET le répertoire de ce nom (`infra` interdit `infra` et `infra/main.tf` ; `tofu/` interdit `tofu` et `tofu/x`).
+  Joker repris des listes existantes : `*` = un segment, `**` = plusieurs (`plugins/*/hooks/`, `renovate.json*`) ; une
+  entrée faite seulement de `/` et `*` est refusée.
   Socle réservé obligatoire, que le registre ne peut pas retirer : `CODEOWNERS` (racine, `.github/`, `docs/`), `.github/`,
   `scripts/optio/factory-merge*`, `AGENTS*`, `CLAUDE*`, `docs/decisions*`. Sont aussi refusés les chemins non ASCII,
   cachés et `MANDAT`. Liste vide ou mode inconnu : le registre est refusé (`policy_invalid`) ou le chemin est refusé.
@@ -118,10 +130,13 @@ sont conservées et la sortie est non nulle. Après toute tentative de PUT de me
 passage s'arrête : jamais deux PUT. `FACTORY_MERGE_REPOS` (liste
 séparée par des virgules) restreint les dépôts demandés ; un dépôt demandé non qualifié est journalisé.
 
-Limite : la lecture du merge réel (`git merge-tree`) est anonyme ; un dépôt privé échoue (`git_failed`) tant que ce
-point n'est pas traité à l'admission.
+Lecture du merge réel (`git merge-tree`) : anonyme pour un dépôt public ; pour un dépôt privé (champ `private` de la
+PR lue par l'API, pas le registre), jeton d'installation du passage, limité à ce dépôt, passé à git par l'environnement
+(`GIT_CONFIG_*` : en-tête limité à `https://github.com/`, sans redirection ni assistant d'identifiants), jamais en
+argument ni dans la trace ; un échec ne rend que `git_failed`. En mode `enabled` ce jeton a aussi l'écriture : git ne
+fait que `fetch`.
 
-Admission d'un dépôt, une PR relue par dépôt (le fichier est réservé : Paul merge) :
+Admission d'un dépôt d'origine (avant le 18/12/2026), une PR relue par dépôt (le fichier est réservé : Paul merge) :
 
 1. App `smadja-factory-merger` installée sur ce seul dépôt, mêmes permissions exactes ; rulesets vérifiés
    (verrou `update` isolé, `pull_request`, `non_fast_forward`, checks du plancher).
@@ -129,6 +144,43 @@ Admission d'un dépôt, une PR relue par dépôt (le fichier est réservé : Pau
 3. Revue contradictoire de la politique, puis `dry-run` : refus attendus sur chemin réservé, check absent, mauvais
    auteur. Preuve consignée dans le ticket.
 4. Un dépôt qualifié par ailleurs (ex. Pi admis) reste refusé tant que ces étapes ne sont pas faites.
+
+## Extension aux autres dépôts (PLT-639, 18/12/2026)
+
+Décision de Paul : étendre tout de suite le merge autonome, sans attendre les durcissements (PLT-921). Remplace, pour
+ces dépôts, les étapes 1 (rulesets) et 3 (`dry-run` préalable) ci-dessus. Garde-fous gardés : plancher de checks verts à
+la tête jugée, chemins réservés du dépôt et socle, une PR par passage, trace JSON et trailers `Merged-By-Agent`.
+
+| Dépôt | Visibilité | Plancher `checks` (App 15368) | Chemins réservés (en plus du socle) |
+|---|---|---|---|
+| agent-harness | privé | `validate`, `gitleaks`, `semgrep`, `osv-scanner`, `harness-score`, `policy-check` | liste de `policy.yml` ; `policy-check` rouge (approbation de Paul absente) = refus |
+| website | privé | `validate` | `apps/partner/`, `apps/partner-studio/`, `design-systems/partner/`, `content/partner/` (AGENTS.md : changement visuel Partner = accord de Maureen) |
+| homelab-infra | privé | `Markdown links and hygiene` | `terraform/github/`, `scripts/verify-main-protection.py` (règles de merge = Paul) |
+| mes-mots | privé | `check`, `browser`, `scan` | `CODEOWNERS` : `wrangler.jsonc`, `package.json`, `package-lock.json` |
+| ha-config | privé | `yamllint`, `shell-and-bootstrap`, `check-config (2026.11.2)`, `template-tests (2026.11.2)` | aucun (socle) ; renommer ces deux checks à chaque montée de HA |
+| terraform-provider-polyfin | public | `provider-go-tests`, `workflow-integrity` | aucun (socle) |
+| terraform-provider-aiostreams | public | `provider-go-tests`, `workflow-integrity` | aucun (socle) ; protection classique stricte : une PR en retard est `not_mergeable` |
+| Atlas | privé | aucun check (CI suspendue) | refusé (`repo_not_qualified`) jusqu'à la reprise de la CI |
+
+Différences avec kube-ops : `protection: none`, `review: none`, auteurs `homelab-optio-factory[bot]` sur `optio/` et
+`SmadjaPaul` (Claude Code) sur `claude/` ; `maxFiles` 100, `maxLines` 4000. Tout autre check de la tête doit aussi être
+terminé et vert (`check_failed_or_pending`), y compris les checks conditionnels (chemins).
+
+Prérequis par dépôt, hors code : App `smadja-factory-merger` (6107916) installée avec ses permissions exactes
+(Contents et Pull requests en écriture, Checks et Metadata en lecture). Sans elle : `app_not_installed`, sortie non nulle
+du Job. Puis la PR de pin de `MERGE_COMMIT`.
+
+### Perte de garantie sans verrou `update`
+
+Un dépôt privé d'un compte gratuit n'a ni ruleset ni protection de branche (l'API répond 403) ; les deux providers
+publics n'ont pas de ruleset. Conséquences, acceptées par Paul :
+
+- aucun verrou atomique : entre la dernière lecture et le PUT, seul `sha` (tête attendue) protège ; `main` peut avancer
+  (risque déjà accepté de la base en retard) ;
+- GitHub n'exige aucun check au merge : seul le plancher du registre, lu par le mergeur, le fait. Un check conditionnel
+  pas encore créé au moment de la lecture n'est pas vu ;
+- le worker, l'App Optio et Paul peuvent aussi merger ou pousser sur `main` sans passer par le mergeur : le mergeur
+  n'est pas une barrière, il est la voie autonome. Les durcissements (rulesets payants, verrou, Pro) : PLT-921.
 
 ## Trace d'un merge
 
@@ -216,7 +268,7 @@ npm run check:documentation && node scripts/check-documentation-integrity.mjs --
 ```
 
 Puis une PR ordinaire. Un conflit, ou un diff non vide : `main` a changé ces fichiers depuis ; corriger à la main.
-Le mergeur ne merge jamais la PR d'un agent local (elle est écartée avant évaluation) : elle suit « Qui merge quoi »
+Sur kube-ops, le mergeur ne merge jamais la PR d'un agent local (elle est écartée avant évaluation) : elle suit « Qui merge quoi »
 (agent admin du Mac après revue indépendante et checks verts, ou Paul). Un revert ouvert par un worker Optio (branche
 `optio/`) est une PR factory comme une autre : le mergeur peut le merger si toutes ses conditions sont réunies. Si la
 cause est le mergeur lui-même, poser d'abord `suspend: true`.

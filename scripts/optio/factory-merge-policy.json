@@ -9,13 +9,56 @@
       "checks": { "factory-review": 6102460, "docs-required": 15368, "pr-scope-check": 15368, "v1-contract": 15368, "workflow-integrity": 15368 },
       "paths": { "mode": "kube-ops-scope" }
     },
-    { "repo": "SmadjaPaul/agent-harness", "enabled": false, "reason": "politique de checks, identité du worker et chemins réservés non déclarés ; App non vérifiée sur ce dépôt" },
-    { "repo": "SmadjaPaul/website", "enabled": false, "reason": "politique de checks, identité du worker et chemins réservés non déclarés ; App non vérifiée sur ce dépôt" },
-    { "repo": "SmadjaPaul/homelab-infra", "enabled": false, "reason": "dépôt d'infrastructure et de décisions : chemins réservés (OpenTofu, docs/decisions.md) à déclarer et ruleset à vérifier avant toute admission" },
-    { "repo": "SmadjaPaul/Atlas", "enabled": false, "reason": "CI hébergée suspendue (checks absents) : aucun plancher de checks déclarable" },
-    { "repo": "SmadjaPaul/mes-mots", "enabled": false, "reason": "politique de checks, identité du worker et chemins réservés non déclarés ; App non vérifiée sur ce dépôt" },
-    { "repo": "SmadjaPaul/ha-config", "enabled": false, "reason": "configuration de la maison : validation check_config requise comme check plancher, non déclarée" },
-    { "repo": "SmadjaPaul/terraform-provider-polyfin", "enabled": false, "reason": "politique de checks, identité du worker et chemins réservés non déclarés ; App non vérifiée sur ce dépôt" },
-    { "repo": "SmadjaPaul/terraform-provider-aiostreams", "enabled": false, "reason": "politique de checks, identité du worker et chemins réservés non déclarés ; App non vérifiée sur ce dépôt" }
+    {
+      "repo": "SmadjaPaul/agent-harness", "base": "main", "enabled": true, "protection": "none", "review": "none",
+      "workers": [{ "login": "homelab-optio-factory[bot]", "id": 361336813, "prefix": "optio/" }, { "login": "SmadjaPaul", "id": 42036416, "prefix": "claude/" }],
+      "checks": { "validate": 15368, "gitleaks": 15368, "semgrep": 15368, "osv-scanner": 15368, "harness-score": 15368, "policy-check": 15368 },
+      "paths": { "mode": "reserved-list", "maxFiles": 100, "maxLines": 4000, "reserved": [
+        "plugins/*/hooks/", "plugins/harness-core/bin/agent-auth-guard.sh", "bin/agent-env", "plugins/*/bin/mcp-secret.py",
+        "renovate.json*", "policy.yml", "scripts/policy_check.py", "scripts/budget.py",
+        "factory/harnesses/pi/extensions/bash-and-path-guard.mjs", "factory/harnesses/pi/extensions/deny-all-tools.mjs",
+        "factory/harnesses/pi/extensions/git-command-guard.mjs", "factory/harnesses/pi/extensions/loop-and-budget-guard.mjs",
+        "factory/harnesses/pi/extensions/secret-output-guard.mjs", "factory/harnesses/pi/review-verdict.mjs",
+        "factory/harnesses/pi/role-envelope.mjs", "factory/contracts/"] }
+    },
+    {
+      "repo": "SmadjaPaul/website", "base": "main", "enabled": true, "protection": "none", "review": "none",
+      "workers": [{ "login": "homelab-optio-factory[bot]", "id": 361336813, "prefix": "optio/" }, { "login": "SmadjaPaul", "id": 42036416, "prefix": "claude/" }],
+      "checks": { "validate": 15368 },
+      "paths": { "mode": "reserved-list", "maxFiles": 100, "maxLines": 4000, "reserved": [
+        "apps/partner/", "apps/partner-studio/", "design-systems/partner/", "content/partner/"] }
+    },
+    {
+      "repo": "SmadjaPaul/homelab-infra", "base": "main", "enabled": true, "protection": "none", "review": "none",
+      "workers": [{ "login": "homelab-optio-factory[bot]", "id": 361336813, "prefix": "optio/" }, { "login": "SmadjaPaul", "id": 42036416, "prefix": "claude/" }],
+      "checks": { "Markdown links and hygiene": 15368 },
+      "paths": { "mode": "reserved-list", "maxFiles": 100, "maxLines": 4000, "reserved": [
+        "terraform/github/", "scripts/verify-main-protection.py"] }
+    },
+    { "repo": "SmadjaPaul/Atlas", "enabled": false, "reason": "CI hébergée suspendue (décision de Paul, 23/11/2026) : aucun check sur les PR, donc aucun plancher « checks requis verts » déclarable ; activer après la reprise de la CI" },
+    {
+      "repo": "SmadjaPaul/mes-mots", "base": "main", "enabled": true, "protection": "none", "review": "none",
+      "workers": [{ "login": "homelab-optio-factory[bot]", "id": 361336813, "prefix": "optio/" }, { "login": "SmadjaPaul", "id": 42036416, "prefix": "claude/" }],
+      "checks": { "check": 15368, "browser": 15368, "scan": 15368 },
+      "paths": { "mode": "reserved-list", "maxFiles": 100, "maxLines": 4000, "reserved": ["wrangler.jsonc", "package.json", "package-lock.json"] }
+    },
+    {
+      "repo": "SmadjaPaul/ha-config", "base": "main", "enabled": true, "protection": "none", "review": "none",
+      "workers": [{ "login": "homelab-optio-factory[bot]", "id": 361336813, "prefix": "optio/" }, { "login": "SmadjaPaul", "id": 42036416, "prefix": "claude/" }],
+      "checks": { "yamllint": 15368, "shell-and-bootstrap": 15368, "check-config (2026.11.2)": 15368, "template-tests (2026.11.2)": 15368 },
+      "paths": { "mode": "reserved-list", "maxFiles": 100, "maxLines": 4000, "reserved": [] }
+    },
+    {
+      "repo": "SmadjaPaul/terraform-provider-polyfin", "base": "main", "enabled": true, "protection": "none", "review": "none",
+      "workers": [{ "login": "homelab-optio-factory[bot]", "id": 361336813, "prefix": "optio/" }, { "login": "SmadjaPaul", "id": 42036416, "prefix": "claude/" }],
+      "checks": { "provider-go-tests": 15368, "workflow-integrity": 15368 },
+      "paths": { "mode": "reserved-list", "maxFiles": 100, "maxLines": 4000, "reserved": [] }
+    },
+    {
+      "repo": "SmadjaPaul/terraform-provider-aiostreams", "base": "main", "enabled": true, "protection": "none", "review": "none",
+      "workers": [{ "login": "homelab-optio-factory[bot]", "id": 361336813, "prefix": "optio/" }, { "login": "SmadjaPaul", "id": 42036416, "prefix": "claude/" }],
+      "checks": { "provider-go-tests": 15368, "workflow-integrity": 15368 },
+      "paths": { "mode": "reserved-list", "maxFiles": 100, "maxLines": 4000, "reserved": [] }
+    }
   ]
 }

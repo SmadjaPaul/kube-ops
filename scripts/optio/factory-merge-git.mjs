@@ -1,5 +1,5 @@
 // PLT-694 : résultat réel du merge, calculé dans le pod (git >= 2.38) au lieu du commit de test de GitHub, périmé
-// dès que main avance. Dépôt nu neuf, sans gabarit ni hook, lecture anonyme (aucun jeton donné à git), aucune
+// dès que main avance. Dépôt nu neuf, sans gabarit ni hook, lecture anonyme sauf dépôt privé (gitEnv), aucune
 // configuration système ou utilisateur : sans elle, un .gitattributes de la PR ne peut nommer aucun programme.
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -25,13 +25,26 @@ export function overlaps(git, main, head) {
   });
 }
 
+// Environnement de git. `token` (dépôt privé, PLT-639) : jeton d'installation du dépôt, en en-tête limité à
+// https://github.com/ et passé par GIT_CONFIG_* (jamais en argument : visible dans la liste des processus), sans
+// suivre de redirection. Aucun assistant d'identifiants ; un échec ne rend que `git_failed`.
+export function gitEnv(home, token) {
+  const env = { PATH: process.env.PATH, HOME: home, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null",
+    GIT_ATTR_NOSYSTEM: "1", GIT_TERMINAL_PROMPT: "0" };
+  if (token === undefined) return env;
+  if (!/^[\w.-]+$/.test(String(token))) throw new Error("token_invalid");
+  const basic = Buffer.from(`x-access-token:${token}`).toString("base64");
+  return { ...env, GIT_CONFIG_COUNT: "3", GIT_CONFIG_KEY_0: "http.https://github.com/.extraheader",
+    GIT_CONFIG_VALUE_0: `AUTHORIZATION: basic ${basic}`, GIT_CONFIG_KEY_1: "http.followRedirects", GIT_CONFIG_VALUE_1: "false",
+    GIT_CONFIG_KEY_2: "credential.helper", GIT_CONFIG_VALUE_2: "" };
+}
+
 // null = conflit. Sinon les fichiers que le merge change dans main. `--no-renames` : un renommage apparaît comme
 // suppression et ajout, donc les deux chemins sont jugés.
-export function mergeTree({ remote, main, head }) {
+export function mergeTree({ remote, main, head, token }) {
   if (!SHA.test(main) || !SHA.test(head)) throw new Error("head_unreadable");
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "factory-merge-git-"));
-  const env = { PATH: process.env.PATH, HOME: dir, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null",
-    GIT_ATTR_NOSYSTEM: "1", GIT_TERMINAL_PROMPT: "0" };
+  const env = gitEnv(dir, token);
   const git = (...args) => spawnSync("git", ["--git-dir", path.join(dir, "repo"), "-c", "core.hooksPath=/dev/null", ...args],
     { env, encoding: "utf8", timeout: 60_000, maxBuffer: 16 * 1024 * 1024 });
   const read = (result) => {
