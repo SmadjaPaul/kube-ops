@@ -1,6 +1,6 @@
 # Mergeur déterministe des PR factory (PLT-694)
 
-État : **`enabled`, tout chemin non réservé** (17/12/2026, mode autonome décidé par Paul ; avant : `docs/architecture/` seul) (décision de Paul, homelab-infra D-2026-12-08-05), code épinglé sur `297526c8` (#2765).
+État : **`enabled`, tout chemin non réservé** (17/12/2026, mode autonome décidé par Paul ; avant : `docs/architecture/` seul) (décision de Paul, homelab-infra D-2026-12-08-05), code épinglé sur `141ae30c` (mergeur) et `749223ff` (porte).
 Preuves 1 à 4 et 6 (kube-ops#2546) : PASS ; preuve 5 (revert) : NOT_PROVEN ; revert manuel d'un document et script de revert répétés en simulation, STATIC (PLT-694).
 
 `scripts/optio/factory-merge.mjs`, `factory-merge-decide.mjs`, `factory-merge-git.mjs`, registre `factory-merge-policy.json` (PLT-639), CronJob `factory-merge` (`factory-review-control`), App `smadja-factory-merger`
@@ -103,13 +103,19 @@ sans aucun appel à GitHub.
 Jugement des chemins, `paths.mode` :
 
 - `kube-ops-scope` : règles de ce dépôt (consignes d'agents, `pr-scope-check.sh`) ; réservé à kube-ops ;
-- `reserved-list` : `reserved` (non vide ; « / » final = préfixe, sinon nom exact), `maxFiles`, `maxLines`. Tout chemin
-  réservé est refusé, ainsi que les chemins non ASCII, cachés, `MANDAT`, `AGENTS.md` et `CLAUDE.md`. Liste vide ou
-  mode inconnu : le registre est refusé (`policy_invalid`) ou le chemin est refusé.
+- `reserved-list` : `reserved` (non vide), `maxFiles`, `maxLines`. Une entrée, avec ou sans « / » final, protège le
+  fichier ET le répertoire de ce nom (`infra` interdit `infra` et `infra/main.tf` ; `tofu/` interdit `tofu` et `tofu/x`).
+  Socle réservé obligatoire, que le registre ne peut pas retirer : `CODEOWNERS` (racine, `.github/`, `docs/`), `.github/`,
+  `scripts/optio/factory-merge*`, `AGENTS*`, `CLAUDE*`, `docs/decisions*`. Sont aussi refusés les chemins non ASCII,
+  cachés et `MANDAT`. Liste vide ou mode inconnu : le registre est refusé (`policy_invalid`) ou le chemin est refusé.
+  Les identifiants (App, worker, checks) sont des entiers strictement positifs, sinon `policy_invalid`.
 
 Par passage : pour chaque dépôt activé, installation de l'App du dépôt (`/repos/{repo}/installation` ; 404 =
-`app_not_installed`, sans écriture), mêmes permissions exactes, jeton limité à ce dépôt, `main` et URL de clone du
-dépôt. Une permission élargie arrête tout le passage (`merger_permissions_refused`). `FACTORY_MERGE_REPOS` (liste
+`app_not_installed`, sans écriture, ligne journalisée et sortie non nulle), mêmes permissions exactes, jeton limité à ce
+dépôt, `main` et URL de clone du dépôt. Une erreur fatale d'un dépôt (dont une permission élargie,
+`merger_permissions_refused`) est journalisée en ligne `error` ; les autres dépôts continuent, les lignes déjà produites
+sont conservées et la sortie est non nulle. Après toute tentative de PUT de merge (réussie, en erreur ou en délai), le
+passage s'arrête : jamais deux PUT. `FACTORY_MERGE_REPOS` (liste
 séparée par des virgules) restreint les dépôts demandés ; un dépôt demandé non qualifié est journalisé.
 
 Limite : la lecture du merge réel (`git merge-tree`) est anonyme ; un dépôt privé échoue (`git_failed`) tant que ce
@@ -230,3 +236,9 @@ Une PR par étape, merge par Paul (`k8s/optional/factory-review/` est réservé)
 
 Arrêt : `suspend: true`. Retour complet : désactiver aussi le ruleset `update` (le worker pourra de nouveau merger
 une PR verte et approuvée). Journal : une ligne JSON par PR (section « Trace d'un merge »).
+
+## Risque accepté (M1)
+
+Les trailers du message de merge (`Merged-By-Agent`, `Worker`, `PR`, `Head`, `Ticket`) sont voulus : ils tracent le
+merge. Branche, worker et titre servent à refuser (jamais à élargir) ; ils n'entrent pas dans le message, qui ne reprend
+que le motif de ticket.

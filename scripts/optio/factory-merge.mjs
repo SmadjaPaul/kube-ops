@@ -135,6 +135,7 @@ async function passOn(policy, { mode, appId, asApp, fetchImpl, mergeTreeImpl }) 
   const done = [];
   const open = await pages(api, `${root}/pulls?state=open&base=${policy.base}&sort=created&direction=asc`);
   for (const { number, user, head, draft } of open) {
+    let attempted = false;
     if (user?.login !== policy.worker.login || draft || !head?.ref?.startsWith(policy.prefix)) continue;
     let judged;
     try {
@@ -154,6 +155,7 @@ async function passOn(policy, { mode, appId, asApp, fetchImpl, mergeTreeImpl }) 
       // `sha` : GitHub refuse (409) si la tête a bougé. Titre et message fixés : le texte et les commits du worker
       // (trailers, [skip ci]) n'entrent pas dans main.
       const ticket = ticketOf(judged.pull.head.ref, judged.pull.title);
+      attempted = true;
       const merged = await api(`${root}/pulls/${number}/merge`, "PUT", { sha, merge_method: "squash",
         commit_title: `docs(factory): PR #${number} mergée par factory-merge (PLT-694)`, commit_message: mergeMessage(policy, number, sha, ticket) });
       const mergeSha = SHA.test(merged.sha ?? "") ? merged.sha : null;
@@ -163,6 +165,8 @@ async function passOn(policy, { mode, appId, asApp, fetchImpl, mergeTreeImpl }) 
       return { done, merged: true };
     } catch (error) {
       done.push(trace(policy, number, judged?.pull, { decision: "error", reasons: [/^[a-z0-9_]+$/.test(error.message) ? error.message : "read_failed"] }));
+      // Un PUT de merge tenté (échec, exception ou délai) : l'état de la base est incertain, jamais deux PUT par passage.
+      if (attempted) return { done, merged: true };
     }
   }
   return { done };
@@ -188,12 +192,22 @@ export async function run({ mode, appId, pem, fetchImpl = fetch, mergeTreeImpl =
   const data = `${header}.${claims}`;
   const asApp = client(`${data}.${b64u(crypto.sign("sha256", Buffer.from(data), pem))}`, fetchImpl);
   for (const policy of targets) {
-    const result = await passOn(policy, { mode, appId, asApp, fetchImpl, mergeTreeImpl });
+    let result;
+    try {
+      result = await passOn(policy, { mode, appId, asApp, fetchImpl, mergeTreeImpl });
+    } catch (error) {
+      // Erreur fatale d'un dépôt : journalisée, les autres dépôts continuent, les lignes déjà produites sont conservées.
+      done.push(trace(policy, null, null, { decision: "error", reasons: [/^[a-z0-9_]+$/.test(error.message) ? error.message : "repo_pass_failed"] }));
+      continue;
+    }
     done.push(...result.done);
     if (result.merged) break;
   }
   return done;
 }
+
+// Sortie non nulle : post-merge en échec, erreur fatale d'un dépôt, ou App absente d'un dépôt activé (ancien http_404).
+export const failedLine = (line) => line.post_merge === "FAIL" || (line.decision === "error" && line.pr === null) || line.reasons?.includes("app_not_installed") === true;
 
 if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
@@ -204,7 +218,7 @@ if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import
     const repos = process.env.FACTORY_MERGE_REPOS ? process.env.FACTORY_MERGE_REPOS.split(",").map((r) => r.trim()).filter(Boolean) : undefined;
     for (const line of await run({ mode, appId: Number(read("app-id")), pem: read("private-key.pem"), repos })) {
       console.log(JSON.stringify(line));
-      if (line.post_merge === "FAIL") process.exitCode = 1;
+      if (failedLine(line)) process.exitCode = 1;
     }
   } catch (error) {
     // Code court seulement : jamais le jeton, la clé ni le corps d'une réponse.

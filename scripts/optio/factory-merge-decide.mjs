@@ -11,14 +11,16 @@ import { fileURLToPath } from "node:url";
 // Registre des politiques (PLT-639) : une entrée par dépôt, en données (factory-merge-policy.json). Seule une entrée
 // `enabled: true` et complète qualifie un dépôt ; le reste est refusé. `checks` est le plancher : exigé même si un
 // ruleset est affaibli ; les règles peuvent en ajouter, jamais en retirer.
+// Identifiants GitHub (App, worker, checks) : entiers strictement positifs ; 0, négatif ou flottant = policy_invalid.
+const positive = (n) => Number.isInteger(n) && n > 0;
 export function loadRegistry(source = JSON.parse(fs.readFileSync(fileURLToPath(new URL("./factory-merge-policy.json", import.meta.url)), "utf8"))) {
   const entries = new Map();
   for (const entry of source.repos ?? []) {
     if (!/^[\w.-]+\/[\w.-]+$/.test(entry.repo ?? "") || entries.has(entry.repo.toLowerCase())) throw new Error("policy_invalid");
     if (entry.enabled === true) {
       const paths = entry.paths ?? {};
-      const complete = Number.isInteger(source.mergerAppId) && entry.base && entry.prefix && entry.worker?.login && Number.isInteger(entry.worker.id) &&
-        Number.isInteger(entry.checks?.["factory-review"]) && Object.values(entry.checks).every(Number.isInteger) &&
+      const complete = positive(source.mergerAppId) && entry.base && entry.prefix && entry.worker?.login && positive(entry.worker.id) &&
+        positive(entry.checks?.["factory-review"]) && Object.values(entry.checks).every(positive) &&
         (paths.mode === "kube-ops-scope" || (paths.mode === "reserved-list" && Array.isArray(paths.reserved) && paths.reserved.length &&
           Number.isInteger(paths.maxFiles) && Number.isInteger(paths.maxLines)));
       if (!complete) throw new Error("policy_invalid");
@@ -54,12 +56,23 @@ const INSTRUCTIONS = instructionDocs();
 // consignes d'agents (AGENTS.md, CLAUDE.md et documents qu'ils citent).
 // `paths` : jugement des chemins de la politique du dépôt. kube-ops-scope : règles de ce dépôt (consignes d'agents,
 // pr-scope-check.sh). reserved-list : tout chemin hors liste de chemins réservés (préfixe si « / » final, sinon nom exact).
+// Socle réservé de tout mode reserved-list, non retirable par le registre : propriété du code, consignes d'agents,
+// décisions, workflows et le mergeur lui-même.
+function baseReserved(p) {
+  const base = path.basename(p);
+  return ["codeowners", ".github/codeowners", "docs/codeowners"].includes(p) || p === ".github" || p.startsWith(".github/") ||
+    p.startsWith("scripts/optio/factory-merge") || /^(agents|claude)/.test(base) || p.startsWith("docs/decisions");
+}
 export function allowedPath(file, paths = { mode: "kube-ops-scope" }) {
   // ASCII, jugé avant toLowerCase : APFS confond « ſecrets.md » et « secrets.md ».
   if (!/^[A-Za-z0-9._/-]+$/.test(String(file))) return false;
   const p = String(file).toLowerCase();
   if (`/${p}`.includes("/.") || p.includes("mandat") || /^(agents|claude).*\.md$/.test(path.basename(p))) return false;
-  if (paths.mode === "reserved-list") return !paths.reserved.some((r) => (r.endsWith("/") ? p.startsWith(r.toLowerCase()) : p === r.toLowerCase()));
+  if (paths.mode === "reserved-list") return !baseReserved(p) && !paths.reserved.some((r) => {
+    // « infra » et « infra/ » protègent tous deux le fichier et le répertoire de ce nom.
+    const name = r.toLowerCase().replace(/\/+$/, "");
+    return name !== "" && (p === name || p.startsWith(`${name}/`));
+  });
   if (paths.mode !== "kube-ops-scope") return false;
   if (INSTRUCTIONS.has(p)) return false;
   return true;

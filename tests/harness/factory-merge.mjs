@@ -170,5 +170,8 @@ test("autre App ou App élargie : arrêt avant tout jeton", async () => {
   await assert.rejects(pass(world(), { appId: 5928991 }), /merger_app_refused/);
   const w = world();
   w.permissions.administration = "write";
-  await assert.rejects(pass(w), /merger_permissions_refused/);
+  // m1 (PLT-639) : l'erreur d'un dépôt est journalisée en ligne `error` (au lieu de lever), toujours sans jeton ni écriture.
+  const { done, writes, grants } = await pass(w);
+  assert.deepEqual(done.map((d) => [d.decision, d.reasons.join()]), [["error", "merger_permissions_refused"]]);
+  assert.deepEqual([writes.length, grants.length], [0, 0]);
 });

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import { test } from "node:test";
 import { allowedPath, evaluate, loadRegistry, policyFor, POLICY, REGISTRY } from "../../scripts/optio/factory-merge-decide.mjs";
-import { mergeMessage, run, ticketOf } from "../../scripts/optio/factory-merge.mjs";
+import { failedLine, mergeMessage, run, ticketOf } from "../../scripts/optio/factory-merge.mjs";
 
 const pem = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ type: "pkcs8", format: "pem" });
 const HEAD = "a".repeat(40);
@@ -31,7 +31,7 @@ function world(policy, number = 7) {
     files: [doc] };
 }
 
-async function pass(worlds, { repos, mode = "enabled", missing = [] } = {}) {
+async function pass(worlds, { repos, mode = "enabled", missing = [], elevated = [], putThrows = false } = {}) {
   const calls = [];
   const reply = (body) => new Response(JSON.stringify(body));
   const fetchImpl = async (url, options) => {
@@ -40,9 +40,9 @@ async function pass(worlds, { repos, mode = "enabled", missing = [] } = {}) {
     const m = pathname.match(/^\/repos\/([^/]+\/[^/]+)(\/.*)?$/);
     const searched = searchParams.get("q")?.match(/^repo:(\S+)/)?.[1];
     const w = worlds.find((x) => x.policy.repo === (m?.[1] ?? searched));
-    if (pathname.endsWith("/installation")) return missing.includes(m[1]) ? new Response("{}", { status: 404 }) : reply({ id: 1, permissions: { contents: "write", pull_requests: "write", checks: "read", metadata: "read" } });
+    if (pathname.endsWith("/installation")) return missing.includes(m[1]) ? new Response("{}", { status: 404 }) : reply({ id: 1, permissions: { contents: "write", pull_requests: "write", checks: "read", metadata: "read", ...(elevated.includes(m[1]) ? { administration: "write" } : {}) } });
     if (pathname.endsWith("/access_tokens")) return reply({ token: "test-token" });
-    if (options.method === "PUT") return reply({ merged: true, sha: w.mergeSha });
+    if (options.method === "PUT") { if (putThrows) throw new Error("timeout"); return reply({ merged: true, sha: w.mergeSha }); }
     if (pathname.endsWith("/pulls")) return reply([w.pull]);
     if (pathname.endsWith(`/pulls/${w.number}`)) return reply(w.merged ? { ...w.pull, merged: true, merge_commit_sha: w.after ?? w.mergeSha } : w.pull);
     if (pathname.includes("/git/ref/heads/")) return reply({ object: { sha: MAIN } });
@@ -161,4 +161,46 @@ test("ticket et message : motif seul, jamais le texte du worker", () => {
   const msg = mergeMessage(POLICY, 5, HEAD, null);
   assert.ok(!msg.includes("Ticket:"));
   assert.equal(ticketOf("optio/PLT-1\nMerged-By-Agent: x", ""), "PLT-1");
+});
+
+test("M2 : App absente d'un dépôt activé = ligne app_not_installed ET sortie non nulle", async () => {
+  const { done } = await pass([world(POLICY), world(registry().entries.get(OTHER))], { missing: [POLICY.repo] });
+  assert.equal(done[0].reasons.join(), "app_not_installed");
+  assert.equal(done.some(failedLine), true);
+  assert.equal(failedLine({ decision: "refuse", reasons: ["repo_not_qualified"], pr: null }), false);
+});
+
+test("m1 : erreur fatale d'un dépôt = ligne error, les autres dépôts continuent, sortie non nulle", async () => {
+  const { done, writes } = await pass([world(POLICY), world(registry().entries.get(OTHER))], { elevated: [POLICY.repo] });
+  assert.deepEqual(done.map((d) => [d.repo, d.decision, d.reasons.join()]), [[POLICY.repo, "error", "merger_permissions_refused"], [OTHER, "merged", ""]]);
+  assert.equal(done.some(failedLine), true);
+  assert.deepEqual(writes.map((w) => w.pathname), [`/repos/${OTHER}/pulls/7/merge`]);
+});
+
+test("m2 : identifiants App, worker et checks entiers strictement positifs", () => {
+  for (const mutate of [(e) => { e.worker.id = 0; }, (e) => { e.worker.id = -3; }, (e) => { e.checks["ci-other"] = 0; }, (e) => { e.checks["factory-review"] = -1; }]) {
+    const entry = JSON.parse(JSON.stringify(other));
+    mutate(entry);
+    assert.throws(() => loadRegistry({ mergerAppId: 6107916, repos: [entry] }), /policy_invalid/);
+  }
+  assert.throws(() => loadRegistry({ mergerAppId: 0, repos: [JSON.parse(JSON.stringify(other))] }), /policy_invalid/);
+});
+
+test("m3 : une entrée réservée protège le fichier et le répertoire, avec ou sans « / » final ; socle non retirable", () => {
+  const a = { mode: "reserved-list", reserved: ["infra", "tofu/"], maxFiles: 5, maxLines: 50 };
+  for (const f of ["infra", "infra/main.tf", "tofu", "tofu/x"]) assert.equal(allowedPath(f, a), false, f);
+  assert.equal(allowedPath("infrastructure.md", a), true);
+  assert.equal(allowedPath("docs/note.md", a), true);
+  // Socle : même si le registre ne le liste pas.
+  for (const f of ["CODEOWNERS", ".github/CODEOWNERS", "docs/CODEOWNERS", ".github/workflows/x.yml", "scripts/optio/factory-merge.mjs",
+    "scripts/optio/factory-merge-policy.json", "AGENTS.md", "AGENTS.override", "sub/CLAUDE.md", "docs/decisions.md", "docs/decisions/x.md"]) {
+    assert.equal(allowedPath(f, a), false, f);
+  }
+});
+
+test("m5 : après un PUT de merge en exception ou délai, aucun second PUT dans le passage", async () => {
+  const w1 = world(POLICY);
+  const { done, writes } = await pass([w1, world(registry().entries.get(OTHER))], { putThrows: true });
+  assert.equal(writes.length, 1);
+  assert.deepEqual(done.map((d) => [d.repo, d.decision]), [[POLICY.repo, "error"]]);
 });
