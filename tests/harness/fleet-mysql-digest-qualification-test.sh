@@ -10,9 +10,13 @@
 # CI citees :
 #   - le digest qualifie de la fiche est celui du desired state, et lui seul ;
 #   - la phase de la qualification est deduite de l historique, pas declaree ;
-#   - la tete qualifiee existe, porte le digest seul, cite la PR qualifiee et,
-#     selon la phase, est soit le commit de la branche de base qui a introduit
-#     le digest, soit la tete de la PR qualifiee encore absente de la base ;
+#   - la tete qualifiee existe, porte le digest seul et, selon la phase, est
+#     soit le commit de la branche de base qui a introduit le digest, soit la
+#     tete de la PR qualifiee encore absente de la base ;
+#   - le message du commit qualifie est relie a la PR qualifiee : en phase
+#     sur-main il cite (#<PR>), comme le squash cree par GitHub a la fusion ;
+#     en phase avant-merge il ne cite aucune autre PR, un commit de branche
+#     Renovate ne portant pas de numero de PR ;
 #   - la fusion a eu lieu hors de la fenetre protegee 01:00-06:00 UTC ;
 #   - chaque check requis a une preuve CI machine lisible (SHA exacte,
 #     conclusion, horodatage, URL de run) recoupee avec l historique.
@@ -281,7 +285,13 @@ check_record() {
     echo "niveau STATIC absent des niveaux de preuve"
     rc=1
   else
-    folded="$(printf '%s' "$static_line" | tr '\303\242\303\202' 'aA')"
+    # Pliage des accents : le "a" accentue (deux octets UTF-8) doit devenir un
+    # seul "a". `tr` joue octet par octet : il ne sait pas replier une
+    # sequence de deux octets en un caractere, il en fait deux (le mot accentue
+    # passe alors entre les mailles de la detection). La substitution de bash
+    # replie la sequence entiere.
+    folded="${static_line//$'\303\242'/a}"
+    folded="${folded//$'\303\202'/A}"
     if grep -qiE '(^|[^a-zA-Z])age([^a-zA-Z]|$)' <<<"$folded"; then
       echo "le niveau STATIC annonce l age du digest : le contrat ne verifie pas la publication de l image, c est un constat hors contrat"
       rc=1
@@ -414,11 +424,32 @@ check_history() {
     rc=1
   fi
 
-  # Le commit qualifie cite la PR qualifiee : le message relie la fiche a la PR.
+  # Le message du commit qualifie est relie a la PR qualifiee, selon la phase.
+  #
+  # En phase sur-main, la tete qualifiee est le commit de squash que GitHub
+  # cree a la fusion : son message porte le numero de PR (#<PR>), c est le lien
+  # direct entre la fiche et la PR.
+  #
+  # En phase avant-merge, la tete qualifiee est la tete de la PR qualifiee : un
+  # commit de branche Renovate ne porte pas de numero de PR, car ce numero
+  # n existe pas au moment du commit de branche (seul le squash de GitHub
+  # l ajoute). Le lien est alors l identite de la tete (tete_qualifiee =
+  # tete_pr) et la cible des preuves CI ; le message ne doit alors pas citer
+  # une autre PR.
   message="$(git -C "$repo" show -s --format=%B "$head_full")"
-  if ! grep -q "(#$pr)" <<<"$message"; then
-    echo "le message de la tete qualifiee ne cite pas la PR qualifiee (#$pr)"
-    rc=1
+  if [[ "$derived" == "sur-main" ]]; then
+    if ! grep -q "(#$pr)" <<<"$message"; then
+      echo "le message de la tete qualifiee ne cite pas la PR qualifiee (#$pr)"
+      rc=1
+    fi
+  else
+    while IFS= read -r cited_pr; do
+      [[ -n "$cited_pr" ]] || continue
+      if [[ "$cited_pr" != "(#$pr)" ]]; then
+        echo "le message de la tete qualifiee cite une autre PR que la PR qualifiee (#$pr) : $cited_pr"
+        rc=1
+      fi
+    done < <(grep -oE '\(#[0-9]+\)' <<<"$message" || true)
   fi
 
   # Fenetre protegee : pas de fusion d un digest entre 01:00 et 06:00 UTC. Elle
@@ -589,9 +620,24 @@ expect_refusal static-age check_record "$tmp/static-age.md" "$manifest"
 grep -q 'age du digest' "$tmp/static-age.out" ||
   fail "l age annonce en STATIC n est pas signale : $(tr '\n' ' ' <"$tmp/static-age.out")"
 
+# Le meme constat accentue ("l age du digest", avec la cedille du a accentue) :
+# refuse aussi. Le pliage des accents doit replier les deux octets de "a
+# accentue" en un seul "a", sinon le mot accentue passe entre les mailles de la
+# detection.
+static_age_line="$(printf -- "- **STATIC** : digest, l'\303\242ge du digest, tete qualifiee ; runtime non exerce.")"
+awk -v line="$static_age_line" \
+  '{ if ($0 ~ /^-[[:space:]]*\*\*STATIC\*\*/) print line; else print }' \
+  "$record" >"$tmp/static-age-accent.md"
+if cmp -s "$record" "$tmp/static-age-accent.md"; then
+  fail "la fixture du niveau STATIC accentue n a pas modifie la fiche"
+fi
+expect_refusal static-age-accent check_record "$tmp/static-age-accent.md" "$manifest"
+grep -q 'age du digest' "$tmp/static-age-accent.out" ||
+  fail "l age accentue annonce en STATIC n est pas signale : $(tr '\n' ' ' <"$tmp/static-age-accent.out")"
+
 # --- 5. un digest qualifie avant son merge --------------------------------------
 
-# Depot de reference : `main` sans le digest, une branche de PR qui le porte.
+# Depot de reference : `main` sans le digest, des branches de PR qui le portent.
 fixture_repo="$tmp/pr-branch"
 mkdir -p "$fixture_repo/$(dirname "$manifest_rel")"
 git -C "$fixture_repo" init -q -b main
@@ -612,23 +658,43 @@ YAML
 git -C "$fixture_repo" add -A
 GIT_AUTHOR_DATE="2026-12-11T19:45:00Z" GIT_COMMITTER_DATE="2026-12-11T19:45:00Z" \
   git -C "$fixture_repo" commit -qm "base"
-git -C "$fixture_repo" switch -q -c renovate/mysql-8.4.13
-sed -i "s/sha256:1111111111111111111111111111111111111111111111111111111111111111/sha256:${digest_hex}/" \
-  "$fixture_repo/$manifest_rel"
-GIT_AUTHOR_DATE="2026-12-17T07:41:14Z" GIT_COMMITTER_DATE="2026-12-17T07:41:14Z" \
-  git -C "$fixture_repo" commit -qam "chore(deps): update mysql:8.4.13 docker digest to 32e5836 (#${pr_number})"
-branch_head="$(git -C "$fixture_repo" rev-parse HEAD)"
+
+# pr_branch <nom> <message> : une branche de PR qui porte le digest seul, avec
+# le message demande. Le message d une branche Renovate ne porte pas de numero
+# de PR : ce numero n existe pas au moment du commit de branche, seul le squash
+# de GitHub a la fusion l ajoute.
+pr_branch() {
+  local name="$1" message="$2"
+  git -C "$fixture_repo" switch -q -c "$name" main
+  sed -i "s/sha256:1111111111111111111111111111111111111111111111111111111111111111/sha256:${digest_hex}/" \
+    "$fixture_repo/$manifest_rel"
+  GIT_AUTHOR_DATE="2026-12-17T07:41:14Z" GIT_COMMITTER_DATE="2026-12-17T07:41:14Z" \
+    git -C "$fixture_repo" commit -qam "$message"
+  git -C "$fixture_repo" rev-parse HEAD
+}
+
+# pre_merge_record <sortie> <tete de PR> : la fiche de qualification en phase
+# avant-merge, tete qualifiee = tete de la PR, preuves CI sur cette tete.
+pre_merge_record() {
+  local out="$1" pr_head_sha="$2"
+  jq --arg sha "$pr_head_sha" --arg ts "2026-12-17T08:00:00Z" \
+    'map(.head_sha = $sha | .completed_at = $ts) | unique_by(.check)' \
+    <<<"$(ci_evidence "$record")" >"$tmp/pre-merge-evidence.json"
+  record_with_evidence "$out" "$tmp/pre-merge-evidence.json"
+  set_ref "$out" tete_qualifiee "$pr_head_sha"
+  set_ref "$out" tete_pr "$pr_head_sha"
+  set_ref "$out" phase "avant-merge"
+  sed -i "s/$head_sha/$pr_head_sha/g" "$out"
+}
+
+# La forme reelle d une branche Renovate : le message ne porte pas de numero de
+# PR. C est la forme que le contrat doit accepter en phase avant-merge.
+branch_head="$(pr_branch "renovate/mysql-8.4.13" \
+  "chore(deps): update mysql:8.4.13 docker digest to 32e5836")"
 
 # La fiche de qualification avant merge : phase avant-merge, tete qualifiee =
 # tete de la PR, preuves CI sur cette tete.
-jq --arg sha "$branch_head" --arg ts "2026-12-17T08:00:00Z" \
-  'map(.head_sha = $sha | .completed_at = $ts) | unique_by(.check)' \
-  <<<"$(ci_evidence "$record")" >"$tmp/pre-merge-evidence.json"
-record_with_evidence "$tmp/pre-merge.md" "$tmp/pre-merge-evidence.json"
-set_ref "$tmp/pre-merge.md" tete_qualifiee "$branch_head"
-set_ref "$tmp/pre-merge.md" tete_pr "$branch_head"
-set_ref "$tmp/pre-merge.md" phase "avant-merge"
-sed -i "s/$head_sha/$branch_head/g" "$tmp/pre-merge.md"
+pre_merge_record "$tmp/pre-merge.md" "$branch_head"
 if ! check_record "$tmp/pre-merge.md" "$fixture_repo/$manifest_rel" >"$tmp/pre-merge-record.out" 2>&1; then
   cat "$tmp/pre-merge-record.out" >&2
   fail "le contrat refuse une qualification avant merge"
@@ -637,6 +703,25 @@ if ! check_history "$fixture_repo" "$tmp/pre-merge.md" "$manifest_rel" >"$tmp/pr
   cat "$tmp/pre-merge-history.out" >&2
   fail "le contrat refuse l historique d une qualification avant merge"
 fi
+
+# Un message de branche qui cite la PR qualifiee est accepte aussi : en phase
+# avant-merge, les deux formes sont valides.
+cited_head="$(pr_branch "renovate/mysql-8.4.13-citee" \
+  "chore(deps): update mysql:8.4.13 docker digest to 32e5836 (#${pr_number})")"
+pre_merge_record "$tmp/cited-pr.md" "$cited_head"
+if ! check_history "$fixture_repo" "$tmp/cited-pr.md" "$manifest_rel" >"$tmp/cited-pr.out" 2>&1; then
+  cat "$tmp/cited-pr.out" >&2
+  fail "le contrat refuse un message de branche qui cite la PR qualifiee"
+fi
+
+# Un message qui cite une autre PR que la PR qualifiee : refuse (le lien
+# entre la fiche et la PR ne doit pas pointer ailleurs).
+other_pr_head="$(pr_branch "renovate/mysql-8.4.13-autre-pr" \
+  "chore(deps): update mysql:8.4.13 docker digest to 32e5836 (#9999)")"
+pre_merge_record "$tmp/other-pr.md" "$other_pr_head"
+expect_refusal other-pr check_history "$fixture_repo" "$tmp/other-pr.md" "$manifest_rel"
+grep -q 'cite une autre PR que la PR qualifiee' "$tmp/other-pr.out" ||
+  fail "la citation d une autre PR n est pas signalee : $(tr '\n' ' ' <"$tmp/other-pr.out")"
 
 # La meme fiche en phase sur-main alors que le digest n est pas sur la branche de
 # base : refuse (un commit de branche ne se fait pas passer pour une fusion).
@@ -654,5 +739,29 @@ set_ref "$tmp/wrong-pre-merge.md" tete_pr "$(git -C "$fixture_repo" rev-parse ma
 expect_refusal wrong-pre-merge check_history "$fixture_repo" "$tmp/wrong-pre-merge.md" "$manifest_rel"
 grep -q 'doit etre la tete de la PR qualifiee' "$tmp/wrong-pre-merge.out" ||
   fail "la tete de PR incoherente n est pas signalee : $(tr '\n' ' ' <"$tmp/wrong-pre-merge.out")"
+
+# --- 6. un digest fusionne dont le commit de fusion ne cite pas la PR -------------
+
+# En phase sur-main, la tete qualifiee est le commit de squash que GitHub cree
+# a la fusion : son message porte le numero de PR, c est le lien entre la fiche
+# et la PR. Un commit de fusion qui ne le porte pas : refuse.
+merged_repo="$tmp/merged"
+cp -R "$fixture_repo" "$merged_repo"
+git -C "$merged_repo" switch -q main
+sed -i "s/sha256:1111111111111111111111111111111111111111111111111111111111111111/sha256:${digest_hex}/" \
+  "$merged_repo/$manifest_rel"
+GIT_AUTHOR_DATE="2026-12-17T07:41:14Z" GIT_COMMITTER_DATE="2026-12-17T07:41:14Z" \
+  git -C "$merged_repo" commit -qam "chore(deps): update mysql:8.4.13 docker digest to 32e5836"
+merged_head="$(git -C "$merged_repo" rev-parse HEAD)"
+jq --arg sha "$merged_head" --arg old "$head_sha" \
+  'map(if .check == "v1-contract" and .head_sha == $old then .head_sha = $sha else . end)' \
+  <<<"$(ci_evidence "$record")" >"$tmp/merged-evidence.json"
+record_with_evidence "$tmp/merged.md" "$tmp/merged-evidence.json"
+set_ref "$tmp/merged.md" tete_qualifiee "$merged_head"
+set_ref "$tmp/merged.md" phase "sur-main"
+sed -i "s/$head_sha/$merged_head/g" "$tmp/merged.md"
+expect_refusal merged-without-pr check_history "$merged_repo" "$tmp/merged.md" "$manifest_rel"
+grep -q 'ne cite pas la PR qualifiee' "$tmp/merged-without-pr.out" ||
+  fail "le commit de fusion sans numero de PR n est pas signale : $(tr '\n' ' ' <"$tmp/merged-without-pr.out")"
 
 echo "FLEET_MYSQL_DIGEST_QUALIFICATION=PASS digest=${digest_hex} tete=${head_sha:0:8} pr=${pr_number} phase=${phase}"

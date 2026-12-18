@@ -37,8 +37,16 @@ déclarée doit correspondre à ce que Git montre.
 
 | Phase | Quand | Tête qualifiée | Contrôle |
 |---|---|---|---|
-| `avant-merge` | le digest n'est pas encore sur la branche de base | la tête de la PR qualifiée | elle existe dans le clone, elle n'est pas encore sur la branche de base, son diff ne porte que le digest, son message cite la PR |
+| `avant-merge` | le digest n'est pas encore sur la branche de base | la tête de la PR qualifiée | elle existe dans le clone, elle n'est pas encore sur la branche de base, son diff ne porte que le digest, son message ne cite pas une autre PR |
 | `sur-main` | le digest est sur la branche de base | le commit de la branche de base qui a introduit le digest | c'est un commit durable de la base, son diff ne porte que le digest, son message cite la PR, la fusion est hors de la fenêtre protégée |
+
+Le message du commit qualifié n'est relié à la PR que par la **fusion squash** de
+GitHub, qui ajoute le numéro de PR (`(#2145)`) au message du commit qu'elle
+crée sur la branche de base. Un commit de branche Renovate ne le porte pas : ce
+numéro n'existe pas au moment du commit de branche. En phase `avant-merge`, le
+lien entre la fiche et la PR est donc l'**identité de la tête**
+(`tete_qualifiee` = `tete_pr`) et la **cible des preuves CI** ; le contrat y
+exige seulement que le message ne cite pas une autre PR.
 
 Un digest Renovate nouveau se qualifie donc **avant** son merge, en phase
 `avant-merge` ; la fiche passe en `sur-main` quand la fusion est faite. À
@@ -154,9 +162,9 @@ merge.
 ## Niveaux de preuve
 
 - **STATIC** : digest, phase, tête qualifiée (existence, ascendance, diff limité
-  à la ligne de l'image, message citant la PR, horodatage hors fenêtre) et
-  preuves CI recoupées (cible, conclusion, horodatage) — `PASS` (contrat
-  `tests/harness/fleet-mysql-digest-qualification-test.sh`).
+  à la ligne de l'image, message relié à la PR selon la phase, horodatage hors
+  fenêtre) et preuves CI recoupées (cible, conclusion, horodatage) — `PASS`
+  (contrat `tests/harness/fleet-mysql-digest-qualification-test.sh`).
 - **CI** : la CI de `main` était verte sur la tête qualifiée `e438a1be6...`
   (`v1-contract` PASS le 2026-12-17T07:49Z) ; la porte de la PR rejoue ce
   contrat (`v1-contract`) — `PASS`.
