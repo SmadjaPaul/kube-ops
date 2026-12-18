@@ -399,16 +399,19 @@ binds:
                         mcp.params.arguments.id.matches(r"^(PLT|PRD)-[0-9]+$") &&
                         mcp.params.arguments.all(k, k in ["id", "state", "priority", "milestone", "project", "dueDate", "addLabels", "removeLabels", "blocks", "blockedBy", "removeBlocks", "removeBlockedBy", "patch"]))))
                     reject: create in Platform or Products, or update by id the state, priority, milestone, project, due date, labels (add or remove), blocking relations or appended description
-                  # Only admission labels can be removed, by name. Human gates (Needs-operator, Attend:*),
-                  # other agents' claims, label ids and any future label are refused by construction.
+                  # Only admission labels can be removed, by name. Needs-operator is removable since PLT-746
+                  # (decision of Paul, 2026-12-18); the gateway cannot read who set it or the PR state, so
+                  # the conditions (set by the automaton, PR merged, never Attend:* nor a secret deletion)
+                  # live in the job prompt and in the proof comment. The human gate Attend:*, other
+                  # agents' claims, label ids and any future label are refused by construction.
                   - kind: expression
                     methods: {"tools/call": request}
                     condition: >-
                       mcp.params.name.endsWith("save_issue") && has(mcp.params.arguments) &&
                       has(mcp.params.arguments.removeLabels) &&
                       (type(mcp.params.arguments.removeLabels) != list ||
-                       !mcp.params.arguments.removeLabels.all(l, l.matches(r"(?i)^(wip:optio|exec:(local|cloud)|agent:(opus|sonnet|haiku|claude|codex)|différé|intake)$")))
-                    reject: 'remove by name only wip:optio, exec:local, exec:cloud, agent labels, Différé or Intake'
+                       !mcp.params.arguments.removeLabels.all(l, l.matches(r"(?i)^(wip:optio|exec:(local|cloud)|agent:(opus|sonnet|haiku|claude|codex)|différé|intake|needs-operator)$")))
+                    reject: 'remove by name only wip:optio, exec:local, exec:cloud, agent labels, Différé, Intake or Needs-operator'
                   - kind: expression
                     methods: {"tools/call": request}
                     condition: >-
