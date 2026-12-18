@@ -7,17 +7,17 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { evaluate, policyFor, POLICY, REGISTRY } from "./factory-merge-decide.mjs";
+import { evaluate, loadLifts, policyFor, POLICY, REGISTRY, LIFTS } from "./factory-merge-decide.mjs";
 import { mergeTree } from "./factory-merge-git.mjs";
 
-export { POLICY };
+export { POLICY, loadLifts };
 const SHA = /^[0-9a-f]{40}$/;
 
 function client(token, fetchImpl) {
   return async (url, method = "GET", body) => {
     const response = await fetchImpl(`https://api.github.com${url}`, {
       method, body: body && JSON.stringify(body), redirect: "error", signal: AbortSignal.timeout(30_000),
-      headers: { authorization: `Bearer ${token}`, accept: "application/vnd.github+json", "x-github-api-version": "2022-11-28" },
+      headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), accept: "application/vnd.github+json", "x-github-api-version": "2022-11-28" },
     });
     if (!response.ok) throw new Error(`http_${response.status}`);
     return response.json();
@@ -113,10 +113,32 @@ async function postMerge(api, { root }, number, mergeSha) {
   }
 }
 
+// Disjoncteur (PLT-639), sans état hors de GitHub : le dernier commit de merge du mergeur sur la base doit être confirmé
+// par sa PR (fusionnée, `merge_commit_sha` identique). Sinon, ou si la PR est illisible : circuit_open, aucun merge.
+// Un post_merge en échec ne défait pas le merge ; la levée est un fichier versionné (factory-merge-lifts.json).
+async function circuitOpen(api, { root, policy }, lifts) {
+  const commits = await api(`${root}/commits?sha=${policy.base}&per_page=100`);
+  const last = commits.find((c) => /^Merged-By-Agent: factory-merge$/m.test(c.commit?.message ?? ""));
+  if (!last || lifts.has(`${policy.repo.toLowerCase()}@${last.sha}`)) return false;
+  const ref = String(last.commit.message).match(/^PR: ([\w.-]+\/[\w.-]+)#(\d+)$/m);
+  if (!SHA.test(last.sha ?? "") || !ref || ref[1].toLowerCase() !== policy.repo.toLowerCase()) return true;
+  const pull = await api(`${root}/pulls/${ref[2]}`);
+  return !(pull.merged === true && pull.merge_commit_sha === last.sha);
+}
+
 // Une App, un jeton limité au dépôt, une passe sur ses PR. Retourne { done, merged } (merged : une PR mergée, stop).
-async function passOn(policy, { mode, appId, asApp, fetchImpl, mergeTreeImpl }) {
+async function passOn(policy, { mode, appId, asApp, fetchImpl, mergeTreeImpl, lifts }) {
   const ctx = { policy, root: `/repos/${policy.repo}` };
   const { root } = ctx;
+  // Visibilité lue sans identité, avant tout jeton : un dépôt privé n'est pas admissible (lecture anonyme du merge,
+  // pas de verrou prouvé). 404 anonyme = privé ou absent ; aucun autre appel.
+  let visible;
+  try {
+    visible = await client("", fetchImpl)(root);
+  } catch (error) {
+    if (error.message !== "http_404") throw error;
+  }
+  if (!visible || visible.private !== false) return { done: [trace(policy, null, null, { decision: "refuse", reasons: ["repo_not_qualified", "repo_private_anonymous_read"] })] };
   let installation;
   try {
     installation = await asApp(`${root}/installation`);
@@ -133,6 +155,7 @@ async function passOn(policy, { mode, appId, asApp, fetchImpl, mergeTreeImpl }) 
   });
   const api = client(token, fetchImpl);
   const done = [];
+  if (await circuitOpen(api, ctx, lifts)) return { done: [trace(policy, null, null, { decision: "refuse", reasons: ["circuit_open"] })] };
   const open = await pages(api, `${root}/pulls?state=open&base=${policy.base}&sort=created&direction=asc`);
   for (const { number, user, head, draft } of open) {
     let attempted = false;
@@ -174,7 +197,7 @@ async function passOn(policy, { mode, appId, asApp, fetchImpl, mergeTreeImpl }) 
 
 // `repos` : dépôts demandés (sinon tous les dépôts activés). Un dépôt absent du registre ou non activé est refusé
 // sans aucun appel. Au plus une PR mergée par passage, tous dépôts confondus.
-export async function run({ mode, appId, pem, fetchImpl = fetch, mergeTreeImpl = mergeTree, registry = REGISTRY, repos }) {
+export async function run({ mode, appId, pem, fetchImpl = fetch, mergeTreeImpl = mergeTree, registry = REGISTRY, repos, lifts = LIFTS }) {
   if (!["dry-run", "enabled"].includes(mode)) return [{ reason: "disabled" }];
   if (appId !== registry.mergerAppId) throw new Error("merger_app_refused");
   const done = [];
@@ -194,7 +217,7 @@ export async function run({ mode, appId, pem, fetchImpl = fetch, mergeTreeImpl =
   for (const policy of targets) {
     let result;
     try {
-      result = await passOn(policy, { mode, appId, asApp, fetchImpl, mergeTreeImpl });
+      result = await passOn(policy, { mode, appId, asApp, fetchImpl, mergeTreeImpl, lifts });
     } catch (error) {
       // Erreur fatale d'un dépôt : journalisée, les autres dépôts continuent, les lignes déjà produites sont conservées.
       done.push(trace(policy, null, null, { decision: "error", reasons: [/^[a-z0-9_]+$/.test(error.message) ? error.message : "repo_pass_failed"] }));
@@ -207,7 +230,8 @@ export async function run({ mode, appId, pem, fetchImpl = fetch, mergeTreeImpl =
 }
 
 // Sortie non nulle : post-merge en échec, erreur fatale d'un dépôt, ou App absente d'un dépôt activé (ancien http_404).
-export const failedLine = (line) => line.post_merge === "FAIL" || (line.decision === "error" && line.pr === null) || line.reasons?.includes("app_not_installed") === true;
+export const failedLine = (line) => line.post_merge === "FAIL" || (line.decision === "error" && line.pr === null) || line.reasons?.includes("app_not_installed") === true ||
+  line.reasons?.includes("circuit_open") === true || line.reasons?.includes("repo_private_anonymous_read") === true;
 
 if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {

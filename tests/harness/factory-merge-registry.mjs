@@ -40,6 +40,8 @@ async function pass(worlds, { repos, mode = "enabled", missing = [], elevated = 
     const m = pathname.match(/^\/repos\/([^/]+\/[^/]+)(\/.*)?$/);
     const searched = searchParams.get("q")?.match(/^repo:(\S+)/)?.[1];
     const w = worlds.find((x) => x.policy.repo === (m?.[1] ?? searched));
+    if (m && !m[2]) return reply({ private: false });
+    if (pathname.endsWith("/commits")) return reply([]);
     if (pathname.endsWith("/installation")) return missing.includes(m[1]) ? new Response("{}", { status: 404 }) : reply({ id: 1, permissions: { contents: "write", pull_requests: "write", checks: "read", metadata: "read", ...(elevated.includes(m[1]) ? { administration: "write" } : {}) } });
     if (pathname.endsWith("/access_tokens")) return reply({ token: "test-token" });
     if (options.method === "PUT") { if (putThrows) throw new Error("timeout"); return reply({ merged: true, sha: w.mergeSha }); }
@@ -203,4 +205,12 @@ test("m5 : après un PUT de merge en exception ou délai, aucun second PUT dans 
   const { done, writes } = await pass([w1, world(registry().entries.get(OTHER))], { putThrows: true });
   assert.equal(writes.length, 1);
   assert.deepEqual(done.map((d) => [d.repo, d.decision]), [[POLICY.repo, "error"]]);
+});
+
+test("PLT-639 : visibilité déclarée privée sur une entrée activée = policy_invalid ; public ou absent accepté ; valeur inconnue refusée", () => {
+  for (const bad of [{ visibility: "private" }, { private: true }, { visibility: "secret" }]) {
+    assert.throws(() => loadRegistry({ mergerAppId: 6107916, repos: [{ ...JSON.parse(JSON.stringify(other)), ...bad }] }), /policy_invalid/);
+  }
+  loadRegistry({ mergerAppId: 6107916, repos: [{ ...JSON.parse(JSON.stringify(other)), visibility: "public" }] });
+  loadRegistry({ mergerAppId: 6107916, repos: [{ repo: "acme/off", enabled: false, visibility: "private", reason: "test" }] });
 });
