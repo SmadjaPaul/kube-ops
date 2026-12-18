@@ -57,10 +57,11 @@ export function mergeTree({ remote, main, head }) {
     const raw = diff("--raw"); // paires « :ancien nouveau oid oid statut », chemin
     const files = [];
     for (let i = 0; i < raw.length; i += 2) {
-      const [, mode, , , status] = raw[i].split(" ");
+      // `baseMode` : mode du fichier dans main (000000 si ajouté).
+      const [base, mode, , , status] = raw[i].split(" ");
       const filename = raw[i + 1];
       const { additions, deletions } = sizes.get(filename);
-      files.push({ filename, removed: status === "D", mode, binary: additions === "-",
+      files.push({ filename, removed: status === "D", mode, baseMode: base.slice(1), binary: additions === "-",
         additions: Number(additions) || 0, deletions: Number(deletions) || 0 });
     }
     return { files, overlap: overlaps((...args) => read(git(...args)), main, head) };

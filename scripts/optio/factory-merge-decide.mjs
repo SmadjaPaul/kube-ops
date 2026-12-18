@@ -124,7 +124,9 @@ export function evaluate(snapshot) {
   if (!files.length) no("files_missing");
   if (files.some((f) => !allowedPath(f.filename))) no("path_outside_mandate");
   if (files.some((f) => f.binary !== false)) no("binary_file");
-  if (files.some((f) => !f.removed && f.mode !== "100644")) no("file_mode");
+  // Exécutable accepté seulement s'il l'était déjà dans main (PLT-919) : la PR ne crée ni ne rend aucun fichier
+  // exécutable. Liens symboliques et sous-modules restent refusés.
+  if (files.some((f) => !f.removed && f.mode !== "100644" && !(f.mode === "100755" && f.baseMode === "100755"))) no("file_mode");
   if (files.length && !inScope(files)) no("out_of_scope");
 
   if (changesRequested(reviews, events)) no("changes_requested");
