@@ -82,10 +82,12 @@ set -euo pipefail
 # Seule exclusion par le texte (décision de Paul du 30/11) : un ticket qui demande un apply
 # OpenTofu ou Terraform sur le serveur (Proxmox ou Talos). Chaque motif est une expression
 # régulière insensible à la casse, cherchée dans le titre et la description ; tous doivent
-# correspondre. Pas de « (?=…) » : sur un long texte, jq échoue (retry-limit-in-match) et
+# correspondre. PLT-639 : l'action (apply, appliquer, terraform, tofu) et la zone doivent se toucher (40 caractères, même
+# ligne) ; une version `terraform@1.17.3` ou un mot éloigné ne suffit pas (PLT-442).
+# Pas de « (?=…) » : sur un long texte, jq échoue (retry-limit-in-match) et
 # tout le passage tombe.
 readonly FORBIDDEN_ZONES='[{"term": "apply Proxmox ou Talos",
-  "patterns": ["proxmox|talos", "\\bapply\\b|terraform|opentofu|\\btofu\\b"]}]'
+  "patterns": ["(proxmox|\\btalos\\b).{0,40}(\\b(apply|appliquer)\\b|\\b(terraform|opentofu|tofu) )|(\\b(apply|appliquer)\\b|\\b(terraform|opentofu|tofu) ).{0,40}(proxmox|\\btalos\\b)"]}]'
 
 # Dépôts qu'un ticket peut désigner par sa ligne « Dépôt: <nom> ».
 # PLT-533 : tentatives d'un ticket dont les tâches finissent sans PR.

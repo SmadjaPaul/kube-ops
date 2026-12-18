@@ -316,10 +316,11 @@ jq -n '{data: {issues: {nodes: [
   {identifier: "PLT-970", title: "Nœuds", description: "Lancer tofu apply sur la racine Proxmox\nDépôt: homelab-infra\n", priority: 1},
   {identifier: "PLT-971", title: "Apply Talos", description: "Dépôt: homelab-infra\n", priority: 1},
   {identifier: "PLT-973", title: "Garde de secrets", description: "Décision, AGENTS.md, UniFi, .github/workflows, doc Talos\nDépôt: kube-ops\n", priority: 1},
+  {identifier: "PLT-974", title: "CI ARC sans jeton", description: "Dérive terraform@1.17.3, talosctl@1.14.7. Reprendre l'"'"'artifact existant.\nStatut : Proxmox STATIC vert mais plan ARC SKIPPED, ne pas merger sans plan VM101 non destructif (plan apply plan).\nDépôt: kube-ops\n", priority: 2},
   {identifier: "PLT-972", title: "Pris", description: "Dépôt: kube-ops\n", priority: 1, assignee: {name: "Paul"}}
 ]}}}' >"$tmp/zone-linear.json"
 bash "$script" --linear "$tmp/zone-linear.json" --work "$tmp/repos-work.json" >"$tmp/zone-out.json"
-jq -e '[.create_tasks[].identifier] == ["PLT-973"]
+jq -e '[.create_tasks[].identifier] == ["PLT-973", "PLT-974"]
   and .skipped == [
     {id: "PLT-970", reason: "zone interdite citée : apply Proxmox ou Talos", rule: "zone interdite", motif: "apply Proxmox ou Talos"},
     {id: "PLT-971", reason: "zone interdite citée : apply Proxmox ou Talos", rule: "zone interdite", motif: "apply Proxmox ou Talos"},
