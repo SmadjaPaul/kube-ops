@@ -29,6 +29,14 @@ Recommandation : A.
 - `images/arc-ci-runner/Dockerfile` : télécharge dev-toolchain au SHA `086a9c38d801d69ea6220951b2a330f2006891dc` (`DEV_TOOLCHAIN_SHA`), puis `mise install --locked` des modules `base kube iac python node ci` dans le dossier partagé. Aucune version recopiée. La liste historique de `mise.toml` (multi-versions, pilotée par `drift.py`) reste le cache des dépôts non migrés ; elle se vide à mesure que chaque dépôt inclut les modules.
 - dev-toolchain (PR #5 mergée) : module `ci` (terraform, yamllint, markdownlint-cli2, zizmor, kyverno, vale, prek, ruby).
 
+## Limites connues (revue adverse du 2026-12-19, PASS conditionnel)
+
+- Les liens `/usr/local/bin` de l'image viennent encore de `images/arc-ci-runner/mise.toml`. Les versions de dev-toolchain s'ajoutent dans le dossier partagé ; un dépôt qui inclut les modules (`include` au même SHA, `mise install --locked`) les trouve sans téléchargement. La taille de l'image grossit ; elle n'est pas encore mesurée.
+- `check-pins.sh` et `drift.py` lisent `mise.toml` et `mise.lock` de l'image, pas ceux de dev-toolchain. Un suivi est à ouvrir : sans lui, une fausse alerte de dérive est possible.
+- `DEV_TOOLCHAIN_SHA` n'est suivi par aucun Renovate : il change par PR manuelle.
+- Le tarball codeload n'a pas de somme de contrôle : le SHA complet fixe le contenu, et le lock vérifie les téléchargements d'outils. Exceptions sans somme de plateforme : yamllint (pipx) et markdownlint-cli2 (npm).
+- L'amendement de D-2026-12-18-02 (dépôt public) n'est pas écrit dans `homelab-infra/docs/decisions.md` : merge de Paul seul. Ne pas clore PLT-925 sans lui.
+
 ## Écarts de versions à trancher avant la bascule
 
 kube-ops épingle kubectl 1.37.4, Python 3.15.3, yq 4.54.3, gh 2.106.x, shfmt 3.10 ; `dev-toolchain` donne kubectl 1.38.0, Python 3.12, yq 4.55.1, gh 2.108.0, shfmt 3.15.0. L'image ARC garde plusieurs versions par outil pour les cinq dépôts ; les modules n'en portent qu'une.
