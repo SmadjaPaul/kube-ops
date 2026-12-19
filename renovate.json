@@ -55,7 +55,8 @@
         "/Dockerfile\\..*$/"
       ],
       "matchStrings": [
-        "ARG\\s+\\w+=(?<currentValue>[\\w+\\.\\-]*)['\\\"]?\\s*#\\s?renovate: (?<datasource>\\S+)=(?<depName>\\S+)\\s?(versioning=(?<versioning>\\S+))?"
+        "ARG\\s+\\w+=(?<currentValue>[\\w+\\.\\-]*)['\\\"]?\\s*#\\s?renovate:\\s+datasource=(?<datasource>\\S+)\\s+depName=(?<depName>\\S+)(?:\\s+versioning=(?<versioning>\\S+))?",
+        "ARG\\s+\\w+=(?<currentValue>[\\w+\\.\\-]*)['\\\"]?\\s*#\\s?renovate:\\s+(?<datasource>[\\w-]+)=(?<depName>[^\\s=]+)(?:\\s+versioning=(?<versioning>\\S+))?\\s*$"
       ]
     }
   ],
@@ -290,6 +291,13 @@
       "matchPackageNames": [
         "ghcr.io/smadjapaul/factory-optio-pi",
         "ghcr.io/smadjapaul/factory-bundles"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "Agent Sandbox : le digest du controleur (images: de k8s/infrastructure/controllers/agent-sandbox/kustomization.yaml, sans tag) suit la release amont v1.0.x du manifeste et la somme de controle du README, pas latest. Renovate ne cherche pas de digest sans tag : bump manuel avec la release.",
+      "matchPackageNames": [
+        "registry.k8s.io/agent-sandbox/agent-sandbox-controller"
       ],
       "enabled": false
     },
