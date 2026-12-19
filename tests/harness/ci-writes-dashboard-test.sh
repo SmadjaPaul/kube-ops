@@ -101,6 +101,18 @@ for family in container_fs_writes_bytes_total \
     "$rules_json" >/dev/null || fail "reason=missing_metric_family family=$family"
 done
 
+# Les deux formes de scale set doivent être attribuées : le scale set
+# `homelab-infra-ci-arc` se termine aussi par `-ci-arc` comme chaîne, une
+# seule forme ne l'attribuerait jamais et son workload resterait sans série.
+jq -e '
+  [.[0].spec.groups[].rules[]
+    | select(.record != null and (.expr | contains("label_replace"))) | .expr]
+  | length == 3 and all(
+      contains("^(homelab-infra-ci)-arc-.+$") and
+      contains("^(website|agent-harness|kube-ops-pr|kube-ops)-ci-arc-.+$")
+    )
+' "$rules_json" >/dev/null || fail "reason=missing_scale_set_attribution"
+
 # --- La correspondance workload -> scale set -> namespace ------------------
 # Les écritures sont attribuées par workload : la mesure ne vaut que si les
 # scale sets mesurés sont bien ceux des Applications ARC du dépôt.
