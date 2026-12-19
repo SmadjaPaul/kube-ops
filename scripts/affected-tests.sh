@@ -39,7 +39,7 @@ critical=no
 for file in "${changed_files[@]:-}"; do
   classified=no
   case "$file" in
-    k8s/infrastructure/*|k8s/bootstrap/*|scripts/*|tests/*|.justfile|package.json|.github/workflows/*|.agents/*|AGENTS.md|README.md)
+    k8s/infrastructure/*|k8s/bootstrap/*|scripts/*|tests/*|.justfile|mise.toml|package.json|.github/workflows/*|.agents/*|AGENTS.md|README.md)
       classified=yes
       critical=yes
       add_all;;
