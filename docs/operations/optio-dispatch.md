@@ -44,7 +44,7 @@ kube-ops, agent-harness, website, homelab-infra, Atlas, ha-config, terraform-pro
 terraform-provider-aiostreams, content-factory. Deux dépôts différents dans un ticket l'écartent. La tâche n'est créée que si le
 dépôt figure dans `GET /api/repos` (`{"repos":[{"repoUrl":…}]}`), sous le même propriétaire que `--repo-url` ;
 si cette liste est illisible, aucun ticket n'est pris et l'erreur est comptée. Une seule exclusion par le
-texte (décision de Paul du 30/11) : le ticket cite Proxmox ou Talos et aussi un apply, OpenTofu ou Terraform. Un
+texte (décision de Paul du 30/11) : le ticket cite Proxmox ou Talos et aussi un apply, OpenTofu ou Terraform ; les adresses http(s) et les jetons `outil@version` (`terraform@1.17.3`) sont retirés avant la recherche (PLT-639). Un
 chemin réservé n'écarte pas le ticket : le merge de sa PR est réservé à Paul, contrôlé par `pr-scope-check`.
 
 ### Rejet visible dans Linear (PLT-542)
