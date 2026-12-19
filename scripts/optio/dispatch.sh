@@ -15,10 +15,10 @@
 # une PR d'un autre dépôt restée ouverte après la tâche reçoit une tâche de
 # REPRISE bornée ; une tâche sans PR détectée dont la PR est mergée est annulée
 # et son ticket reçoit la preuve ; une panne de pod est reprise plus tard.
-# PLT-915 : la reprise d'une PR rouge ou en conflit est celle d'Optio quand la
-# tâche qui l'a ouverte porte autoResume : le dispatch n'y crée pas de REPRISE,
-# il ferait doublon. Il garde la reprise pour ce que la reprise native ne couvre
-# pas : l'état vert (merge ou avis) et les tâches créées avant le drapeau.
+# PLT-915 : plus de REVUE ni de CORRIGE, et la reprise d'une PR rouge ou en conflit est celle
+# d'Optio (autoResume) pour les tâches de ticket des dépôts natifs, kube-ops compris. La revue
+# est la porte factory-review, le merge celui de factory-merge. Le dispatch ne garde la reprise
+# que pour l'état vert d'un dépôt non natif et les tâches créées avant le drapeau.
 #
 # PLT-580 : un ticket dont la PR est mergée et qui porte le commentaire « Reste : preuve
 # RUNTIME » reçoit UNE tâche « [PLT-n] vérification RUNTIME » (lecture seule, sans PR) ;
@@ -155,8 +155,8 @@ readonly NO_MERGE_REPOS=(website atlas)
 # 3 fois au plus (OPTIO_MAX_AUTO_RESUMES). Le dispatch ne crée aucune REPRISE sur une tâche qui porte
 # déjà autoResume, même quand le coupe-circuit est actif : Optio reste son seul propriétaire jusqu'à
 # ce que la tâche soit explicitement remise à autoResume=false. PLT-915 : les tâches Claude Code de
-# ticket d'un dépôt qui n'est pas le dépôt principal sont natives aussi : Optio reprend seul leur PR
-# rouge ou en conflit, le dispatch n'y crée pas de REPRISE.
+# ticket sont natives aussi, dépôt principal compris : Optio reprend seul leur PR rouge ou en
+# conflit, le dispatch n'y crée pas de REPRISE.
 # Coupe-circuit sans merge : OPTIO_NATIVE_RESUME_REPOS="" dans le job dispatch empêche les nouvelles
 # tâches natives. Les tâches existantes continuent côté Optio ; le dispatch ne les reprend pas.
 # OPTIO_MAX_AUTO_RESUMES (déploiement Optio) n'est qu'un plafond par défaut, surchargé par dépôt.
@@ -2904,7 +2904,8 @@ def open_pr($P; $n):
 def sha8($s):
   (($s // "") | split("") | .[0:8] | join(""));
 
-($decision[0]) as $d
+# PLT-915 : plus de REVUE ni de CORRIGE (factory-review relit, factory-merge merge).
+($decision[0] | .create_reviews = [] | .create_fixes = []) as $d
 | ($linear[0].data.issues.nodes // []) as $issues
 | ($tasks[0]) as $T
 | ($pulls[0]) as $P
@@ -3291,14 +3292,10 @@ retry_blocked_reason() {
 
 create_task() {
   local name=$1 prompt=$2 model=$3 repo=$4 agent_type=$5 native=false
-  # PLT-773 : les tâches Pi de ticket sont natives ; une revue ou une correction ne l'est
-  # jamais. PLT-915 : une tâche Claude Code de ticket d'un dépôt qui n'est pas le dépôt
-  # principal est native aussi : Optio reprend seul sa PR rouge ou en conflit, le dispatch
-  # n'y crée pas de REPRISE (il ferait doublon). Celle du dépôt principal ne l'est pas :
-  # sa PR a la voie de correction du dispatch ([CORRIGE PR-N]), que la reprise native
-  # doublerait.
-  if [ "${6:-}" = tasks ] && is_native_resume_repo "$repo" &&
-    { [ "$agent_type" = pi ] || ! is_main_repo "$repo"; }; then native=true; fi
+  # PLT-773, PLT-915 : toute tâche de ticket d'un dépôt natif (dépôt principal compris) est
+  # reprise par Optio sur sa PR rouge ou en conflit ; le dispatch n'y crée ni REPRISE ni
+  # CORRIGE (la porte factory-review relit, factory-merge merge).
+  if [ "${6:-}" = tasks ] && is_native_resume_repo "$repo"; then native=true; fi
   jq -n --arg title "$name" --arg prompt "$prompt" --arg repo "$repo" \
     --arg model "$model" --arg agent "$agent_type" --arg credential "$pi_credential_id" \
     --argjson native "$native" \
@@ -3948,7 +3945,6 @@ main() {
     return 1
   fi
   drop_scope_refusals
-  add_review_blocks
   count_places
   mark_next_tranches
   if ! run_decision; then
