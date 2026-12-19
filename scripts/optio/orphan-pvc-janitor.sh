@@ -1,0 +1,100 @@
+#!/usr/bin/env bash
+# PLT-942 : libérer les PVC d'agents Optio dont le StatefulSet n'existe plus (PLT-661, whenDeleted: Retain).
+#
+# Un PVC `home-<sts>-<n>` ou `workspace-<sts>-<n>` dont `<sts>` n'est plus un StatefulSet est orphelin.
+# Le script ne supprime un orphelin que si TOUTES les gardes passent :
+#   1. âge : le plus récent de ses PVC a au moins MIN_AGE_HOURS heures (défaut 48) ;
+#   2. aucun pod ne monte l'un de ses PVC ;
+#   3. aucun travail non poussé : ORPHAN_SCAN_CMD <sts> doit afficher `SCAN=CLEAN`
+#      (défaut scripts/optio/orphan-pvc-scan.sh : worktrees lus en lecture seule) ;
+#   4. relecture juste avant la suppression : le StatefulSet n'a pas été recréé et aucun pod
+#      ne monte le volume entre-temps (Optio recrée un StatefulSet au même nom, 19/12/2026).
+# Échec fermé : une garde illisible ou inconnue bloque la suppression.
+#
+# Par défaut : simulation (aucune suppression). `--apply` supprime.
+# Ce script ne lit ni ne modifie jamais un ResourceQuota : le quota ne se relève pas pour masquer une fuite.
+#
+# Sortie : une ligne `ORPHAN_PVC=DELETED|WOULD_DELETE|SKIP sts=<nom> reason=<raison>` par orphelin,
+# puis `ORPHAN_JANITOR=PASS|FAIL deleted=<n> skipped=<n> mode=dry-run|apply`.
+# Variables : OPTIO_NS (optio), KUBECTL (kubectl), MIN_AGE_HOURS (48), NOW_EPOCH, ORPHAN_SCAN_CMD.
+set -euo pipefail
+
+ns="${OPTIO_NS:-optio}"
+kubectl_bin="${KUBECTL:-kubectl}"
+min_age_hours="${MIN_AGE_HOURS:-48}"
+now="${NOW_EPOCH:-$(date +%s)}"
+scan_cmd="${ORPHAN_SCAN_CMD:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/orphan-pvc-scan.sh}"
+apply=0
+case "${1:-}" in
+  --apply) apply=1 ;;
+  "") ;;
+  *) echo "usage: $0 [--apply]" >&2; exit 64 ;;
+esac
+mode=dry-run
+((apply)) && mode=apply
+
+k() { "$kubectl_bin" "$@"; }
+
+fail() {
+  echo "ORPHAN_JANITOR=FAIL reason=$*" >&2
+  exit 1
+}
+
+# StatefulSets vivants (noms, un par ligne), relus à chaque appel.
+live_statefulsets() {
+  k get statefulset -n "$ns" -l managed-by=optio -o json | jq -r '.items[].metadata.name'
+}
+
+# PVC montés par un pod (noms, un par ligne), relus à chaque appel.
+mounted_claims() {
+  k get pods -n "$ns" -o json | jq -r '.items[].spec.volumes[]? | .persistentVolumeClaim.claimName // empty'
+}
+
+pvc_json="$(k get pvc -n "$ns" -l managed-by=optio -o json)" || fail "lecture des PVC impossible"
+live="$(live_statefulsets)" || fail "lecture des StatefulSets impossible"
+
+# instance<TAB>nom du PVC<TAB>epoch de création<TAB>suppression en cours (true/false)
+rows="$(jq -r '.items[] | [(.metadata.labels["app.kubernetes.io/instance"] // ""), .metadata.name, (.metadata.creationTimestamp | fromdateiso8601), (.metadata.deletionTimestamp != null)] | @tsv' <<<"$pvc_json")"
+
+deleted=0
+skipped=0
+instances="$(cut -f1 <<<"$rows" | sort -u)"
+
+while IFS= read -r sts; do
+  [[ -n "$sts" ]] || continue
+  if grep -qxF "$sts" <<<"$live"; then
+    continue # volume d'un StatefulSet vivant : jamais orphelin
+  fi
+  claims="$(awk -F '\t' -v s="$sts" '$1 == s { print $2 }' <<<"$rows")"
+  newest="$(awk -F '\t' -v s="$sts" '$1 == s && $3 > m { m = $3 } END { print m + 0 }' <<<"$rows")"
+  already_deleting="$(awk -F '\t' -v s="$sts" '$1 == s && $4 == "true" { n++ } END { print n + 0 }' <<<"$rows")"
+
+  skip() {
+    echo "ORPHAN_PVC=SKIP sts=$sts reason=$1"
+    skipped=$((skipped + 1))
+  }
+
+  if ((already_deleting > 0)); then skip deletion_in_progress; continue; fi
+  if ((now - newest < min_age_hours * 3600)); then skip too_recent; continue; fi
+  if [[ "$(mounted_claims | grep -cFx -f <(printf '%s\n' "$claims") || true)" != 0 ]]; then skip mounted_by_pod; continue; fi
+
+  verdict="$("$scan_cmd" "$sts" 2>/dev/null | grep -E '^SCAN=' | tail -n 1 || true)"
+  if [[ "$verdict" != "SCAN=CLEAN" ]]; then skip "unpushed_work_or_unreadable(${verdict:-no_verdict})"; continue; fi
+
+  # Relecture juste avant la suppression : l'état d'il y a quelques minutes ne vaut pas garde.
+  live_now="$(live_statefulsets)" || { skip recheck_unreadable; continue; }
+  if grep -qxF "$sts" <<<"$live_now"; then skip statefulset_recreated; continue; fi
+  if [[ "$(mounted_claims | grep -cFx -f <(printf '%s\n' "$claims") || true)" != 0 ]]; then skip mounted_by_pod_recheck; continue; fi
+
+  if ((apply)); then
+    # shellcheck disable=SC2086 # $claims : noms de PVC sans espace, un par ligne
+    k delete pvc -n "$ns" $claims --wait=false >/dev/null
+    echo "ORPHAN_PVC=DELETED sts=$sts reason=clean_orphan"
+    deleted=$((deleted + 1))
+  else
+    echo "ORPHAN_PVC=WOULD_DELETE sts=$sts reason=clean_orphan"
+    deleted=$((deleted + 1))
+  fi
+done <<<"$instances"
+
+echo "ORPHAN_JANITOR=PASS deleted=$deleted skipped=$skipped mode=$mode"

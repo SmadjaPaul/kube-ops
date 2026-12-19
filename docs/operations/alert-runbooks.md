@@ -285,7 +285,12 @@ PLT-664 (top 5 du bruit d'alertes, 30/11/2026) : `ArgoCDOrphanedResourcesPresent
 ### OptioAgentVolumesNearlyFull
 - **Signal** : au moins 75 % des PVC du quota de volumes du namespace `optio` sont pris depuis 30 min : un nouvel agent ne pourra plus démarrer.
 - **Première vérification** : `get resourcequota optio-agents -n optio -o yaml` (`used`/`hard`), puis `get pvc -n optio` et `get statefulsets -n optio -l managed-by=optio`.
-- **Action** : libérer les volumes des agents inactifs (janitor de la maintenance Optio), ou augmenter le quota dans Git. Détail : [optio-alerts.md](optio-alerts.md).
+- **Action** : libérer les volumes des agents inactifs (PVC orphelins : `scripts/optio/orphan-pvc-janitor.sh`, voir [optio-entretien.md](optio-entretien.md)). Ne pas relever le quota pour masquer une fuite. Détail : [optio-alerts.md](optio-alerts.md).
+
+### OptioOrphanAgentVolumes
+- **Signal** : au moins un PVC `home-` ou `workspace-optio-repo-<hash>-0` du namespace `optio` n'a plus de StatefulSet depuis 48 h (PLT-661 : les volumes survivent à leur StatefulSet). Distinct du niveau du quota : il compte la fuite.
+- **Première vérification** : `bash scripts/optio/orphan-pvc-janitor.sh` (simulation, lecture seule : liste chaque orphelin avec `WOULD_DELETE` ou `SKIP reason=…`).
+- **Action** : `SKIP unpushed_work_or_unreadable` = du travail non poussé est sur le volume : le récupérer d'abord (voir [optio-entretien.md](optio-entretien.md)). Sinon `bash scripts/optio/orphan-pvc-janitor.sh --apply` avec une identité admin (D-2026-12-07-06). Ne pas relever le quota. Détail : [optio-alerts.md](optio-alerts.md).
 
 ### OptioAgentSlotsStuck
 - **Signal** : les 12 places du quota de pods de `optio` sont prises depuis 3 h : plus aucun agent ne démarre, Optio ne prend plus de ticket.

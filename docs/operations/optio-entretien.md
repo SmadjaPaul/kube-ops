@@ -57,8 +57,19 @@ Nettoyage, quand l'alerte `OptioAgentVolumesNearlyFull` sonne ou avant qu'elle s
 3. Supprimer le PVC orphelin : `kubectl delete pvc <nom> -n optio` (le volume Longhorn suit : `Delete`).
 4. Revérifier le quota : `kubectl get resourcequota optio-agents -n optio -o yaml` (`used`/`hard`).
 
-Le StatefulSet qu'Optio recrée pour le dépôt adopte ses volumes : un PVC ne doit pas être supprimé
-tant que le dépôt peut revenir.
+Outil (PLT-942) : `bash scripts/optio/orphan-pvc-janitor.sh` (simulation) puis `… --apply`, avec une
+identité admin. Il refuse tout volume trop récent (48 h), monté par un pod, portant du travail non poussé
+(`scripts/optio/orphan-pvc-scan.sh` : lecture seule, échec fermé) ou dont le StatefulSet a été recréé
+entre le scan et la suppression (relecture juste avant). Il ne touche jamais au quota.
+
+Le nom `optio-repo-<hash>` est `sha256(JSON.stringify([repoUrl, clé d'isolation]))` tronqué à 24
+caractères (Optio 0.26.12, `apps/api/src/services/pod-isolation.ts`) ; la clé d'isolation (label de pod
+`optio.isolation`) dérive du workspace, du propriétaire, de la finalité (travail ou revue) et du profil
+d'identifiants de la tâche (réglages, secrets de pod, options d'agent). Un même dépôt a donc plusieurs
+StatefulSets si ces valeurs changent, chacun avec ses 2 PVC. Le StatefulSet qu'Optio recrée avec les
+mêmes valeurs adopte ses volumes (19/12/2026 : `optio-repo-1c26f288…` recréé 12 jours après sa création) ;
+avec d'autres valeurs il en crée de nouveaux et l'ancien volume reste orphelin. Un PVC ne doit pas être
+supprimé tant que son StatefulSet peut revenir : la relecture du janitor le vérifie.
 
 ## Vérifier le dernier passage
 
