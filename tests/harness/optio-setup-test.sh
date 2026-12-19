@@ -56,6 +56,7 @@ case "\$1" in
     [ "\${2:-}" = "--locked" ] || exit 2 ;;
   bin-paths) echo "$fx/installs/jq/bin"; echo "$fx/installs/python/bin" ;;
   ls)
+    [ -n "\${FAKE_MISE_LS_EMPTY:-}" ] && exit 0
     if [ -n "\${FAKE_MISE_INSTALL_FAILS:-}" ]; then
       printf 'jq  1.8.2  mise.toml  1.8.2\nkubectl  1.38.0 (missing)  mise.toml  1.38.0\n'
     else
@@ -158,6 +159,11 @@ fi
 : >"$tmp/curl.log"
 run_setup bin-ok >/dev/null
 if grep -q "jdx/mise" "$tmp/curl.log"; then fail "reason=mise_downloaded_again"; fi
+
+# Installation sans erreur mais liste d'outils vide : signale, ne tait pas.
+output="$(run_setup bin-empty FAKE_MISE_LS_EMPTY=1)"
+assert_contains "$output" "SETUP_WARN reason=empty_tool_listing"
+assert_contains "$output" "SETUP_TOOL=ABSENT tool=dev-toolchain"
 
 # Systeme non Linux.
 output="$(run_setup bin-os OPTIO_SETUP_OS=Darwin)"

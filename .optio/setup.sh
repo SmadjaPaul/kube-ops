@@ -83,6 +83,16 @@ bounded() { # commande...
   if command -v timeout >/dev/null 2>&1; then
     timeout --kill-after=5 $((left - 15)) "$@"
   else
+    log "SETUP_WARN reason=no_timeout_binary command=$1"
+    "$@"
+  fi
+}
+
+# Lecture courte de mise (liste, chemins) : 10 s au plus, sans le budget d'installation.
+quick() { # commande...
+  if command -v timeout >/dev/null 2>&1; then
+    timeout --kill-after=2 10 "$@"
+  else
     "$@"
   fi
 }
@@ -206,9 +216,9 @@ main() {
       [ "$name" = mise ] && continue
       ln -sf "$file" "$BIN_DIR/$name"
     done
-  done < <(cd "$toolchain_dir" && "$BIN_DIR/mise" bin-paths 2>/dev/null)
+  done < <(cd "$toolchain_dir" && quick "$BIN_DIR/mise" bin-paths 2>/dev/null)
 
-  listing="$(cd "$toolchain_dir" && "$BIN_DIR/mise" ls --current 2>/dev/null | awk '{ s = ($3 == "(missing)") ? "missing" : "ok"; print $1 "\t" $2 "\t" s }')"
+  listing="$(cd "$toolchain_dir" && quick "$BIN_DIR/mise" ls --current 2>/dev/null | awk '{ s = ($3 == "(missing)") ? "missing" : "ok"; print $1 "\t" $2 "\t" s }')"
   while IFS=$'\t' read -r tool version state; do
     [ -n "$tool" ] || continue
     if [ "$state" = ok ]; then
@@ -221,6 +231,11 @@ main() {
   done <<<"$listing"
   if [ -n "$install_reason" ] && [ "$absent" -eq 0 ]; then
     report_absent dev-toolchain "$DEV_TOOLCHAIN_SHA" "$install_reason"
+    absent=$((absent + 1))
+  elif [ -z "$listing" ]; then
+    # Installation sans erreur mais aucune liste d'outils : signale-le, ne le tais pas.
+    log "SETUP_WARN reason=empty_tool_listing"
+    report_absent dev-toolchain "$DEV_TOOLCHAIN_SHA" empty_tool_listing
     absent=$((absent + 1))
   fi
 
