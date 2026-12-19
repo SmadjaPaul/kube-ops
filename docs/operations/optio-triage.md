@@ -100,10 +100,12 @@ supprime rien, ne merge rien et n'écrit rien dans Optio (requêtes `GET` seulem
      type inattendu dans la réponse est ignoré. Les sous-tickets du
      superviseur ne reçoivent jamais `wip:optio` : le triage les juge comme tout ticket. Les marqueurs sont lus
      au-delà des 30 premiers commentaires (50 commentaires `optio-` au plus).
-   - Causes récurrentes : tâches Optio en échec ou finies sans PR sur 7 jours, classées par catégorie (jamais
-     d'extrait de journal) ; une cause vue 3 fois au moins va dans UN ticket `Factory Optio : causes d'échec
+   - Causes récurrentes : tâches Optio en échec, annulées (cause `tâche annulée`) ou finies sans PR sur 7 jours,
+     classées par catégorie (jamais d'extrait de journal) ; le coût estimé (`costUsd`) des causes du tableau est
+     écrit sous celui-ci (PLT-957) ; une cause vue 3 fois au moins va dans UN ticket `Factory Optio : causes d'échec
      récurrentes` (équipe PLT, `Needs-operator`), créé une fois puis mis à jour seulement quand le tableau change.
      Fermé par Paul, il n'est recréé qu'après un échec postérieur à la fermeture ou une cause absente de son tableau.
+   - Critère impossible dans un pod (PLT-957) : un verdict `take` devient un blocage `paul` (`Needs-operator`, raison et geste écrits) quand une section « Critère de fin » (jusqu'au titre Markdown ou à la ligne d'étiquette suivante ; toutes les sections sont lues ; sans section, aucun blocage) exige, sur une ligne sans négation (« pas », « non », « sans », « ne »…) : `just check` ou `mise run check` sans sous-commande (ou « suite complète »), une commande en arrière-plan, ou une observation runtime du cluster (kubectl, Prometheus, Argo, Grafana, Loki avec `Niveau: RUNTIME` ou `USER`, ou `kubectl get|logs|describe`, « Synced/Healthy », PromQL). Une simple mention ou un artefact statique ne bloque pas. Un découpage dont un sous-ticket porte un tel critère est refusé. Les revues, corrections et vérifications annulées ne comptent pas dans le relevé.
    - Coût : 2 appels de modèle par passage au plus (triage, superviseur) ; un troisième est refusé par le script.
 7. **Bilan** — une ligne par ticket touché, puis un JSON de compteurs (dont les jetons) dans le journal du travail.
 
