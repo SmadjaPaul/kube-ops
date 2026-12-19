@@ -57,6 +57,9 @@
                 "type": "deployment"
               },
               "replicaCount": 1,
+              "tests": {
+                "enabled": false
+              },
               "command": [
                 "/bin/sh",
                 "-c"
@@ -67,9 +70,6 @@
               "bootstrap": {
                 "enabled": false,
                 "overwrite": false
-              },
-              "tests": {
-                "enabled": false
               },
               "config": {},
               "dashboard": {
