@@ -285,6 +285,11 @@ HYPOTHÈSES (non prouvées) :
   dans le même cas ; `longhorn_volume_write_throughput` est cohérent (0,92
   MB/s au total).
 - `node_hwmon_power_*` mesure le socket (capteur du GPU intégré), pas la prise.
+- PLT-935 a repris le suivi des écritures des runners CI depuis Prometheus,
+  workload par workload, avec les bases de 134 et 290 Go/jour : tableau de bord
+  `CI Writes & Stability` et script `scripts/ci-write-measurement.sh`. Cette
+  mesure remplace la ligne « Runners ARC » ci-dessus pour le suivi courant ; le
+  présent document reste la mesure du 2026-11-12 : [ci-writes.md](ci-writes.md).
 
 ## Plan d'optimisation priorisé
 
