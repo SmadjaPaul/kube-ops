@@ -54,6 +54,7 @@ class World:
         self.closed = list(closed)  # closed tickets returned by the OptioRecurring query
         self.writes, self.calls = [], []
         self.github_auth, self.auth_leaks = [], []
+        self.prom = None  # PLT-962 : samples of the Prometheus result ; int = HTTP status of a failed read
 
     def http(self, method, url, headers, body=None):
         self.calls.append((method, url))
@@ -62,6 +63,11 @@ class World:
             self.github_auth.append(auth)
         elif "SECRET-github" in auth:
             self.auth_leaks.append(url)
+        if "/api/v1/query" in url:
+            assert method == "GET" and "SECRET" not in url
+            if isinstance(self.prom, int):
+                return self.prom, "{}"
+            return 200, json.dumps({"status": "success", "data": {"result": self.prom or []}})
         if url == triage.LINEAR_URL:
             request = json.loads(body)
             query = request["query"]
@@ -175,6 +181,92 @@ class TriageTest(unittest.TestCase):
         self.run_pass(world, [{"id": "PLT-1", "verdict": "take", "repo": "kube-ops"}], apply=False)
         self.assertEqual([], world.writes)
         self.assertEqual(1, self.summary["taken"])
+
+    # --- PLT-962 : garde de quota MiniMax, même sémantique que dispatch.sh (PLT-950) ---
+
+    def quota_samples(self, five=(1, "10%"), weekly=(1, "10%"), api=0, end_ms=1797811200000):
+        """Samples of the minimax-quota-exporter : (status, used_percent) per window."""
+        def sample(name, window, value, **labels):
+            metric = {"__name__": name, "model": "general", **({"window": window} if window else {}), **labels}
+            return {"metric": metric, "value": [0, str(value)]}
+        out = [sample("minimax_quota_api_status_code", None, api)]
+        for window, (status, used) in (("5h", five), ("weekly", weekly)):
+            out.append(sample("minimax_quota_status", window, status))
+            out.append(sample("minimax_quota_end_time_ms", window, end_ms))
+            out.append(sample("minimax_quota_usage_info", window, 0, used_percent=used))
+        return out
+
+    def test_exhausted_quota_skips_every_model_call_and_succeeds(self):
+        for apply in (True, False):
+            world = World([issue("PLT-1")])
+            world.prom = self.quota_samples(weekly=(2, "100%"))
+            self.assertEqual(0, self.run_pass(world, [{"id": "PLT-1", "verdict": "take", "repo": "kube-ops"}], apply=apply))
+            self.assertIn("triage : quota MiniMax weekly épuisé jusqu'à 2026-12-21T00:00:00Z, appels modèle sautés",
+                          self.output)
+            self.assertEqual((0, 0, 0), (self.summary["model_calls"], self.summary["errors"], self.summary["taken"]))
+            self.assertEqual(1, self.summary["quota_skipped"])
+            self.assertEqual([], world.writes)  # no « seen » marker either
+            self.assertFalse((self.dir / "argv").exists())
+
+    def test_exhausted_quota_keeps_the_work_without_model(self):
+        recurring = {"identifier": "PLT-500", "title": "x", "url": "u", "completedAt": OLD}
+        world = World([issue("PLT-1")], closed=[recurring])
+        world.prom = self.quota_samples(five=(2, "100%"))
+        self.assertEqual(0, self.run_pass(world))
+        self.assertIn("5h épuisé", self.output)
+        self.assertEqual(0, self.summary["model_calls"])
+
+    def test_both_windows_exhausted_name_the_latest_reset(self):
+        world = World([issue("PLT-1")])
+        world.prom = self.quota_samples(five=(2, "100%"), weekly=(2, "100%"))
+        world.prom[2]["value"][1] = "1797724800000"  # 5h reset, a day before the weekly one
+        self.assertEqual(0, self.run_pass(world))
+        self.assertIn("weekly épuisé jusqu'à 2026-12-21T00:00:00Z", self.output)
+
+    def test_available_quota_leaves_the_pass_unchanged(self):
+        world = World([issue("PLT-1")])
+        world.prom = self.quota_samples(five=(1, "85%"), weekly=(3, ""))
+        self.assertEqual(0, self.run_pass(world, [{"id": "PLT-1", "verdict": "take", "repo": "kube-ops"}]))
+        self.assertEqual((1, 1, 0), (self.summary["model_calls"], self.summary["taken"], self.summary["quota_skipped"]))
+
+    def test_absent_or_unreadable_quota_measure_leaves_the_pass_unchanged(self):
+        stale = [s for s in self.quota_samples(weekly=(2, "100%")) if s["metric"].get("window") != "weekly"]
+        failed_api = self.quota_samples(weekly=(2, "100%"), api=1)
+        no_end = [s for s in self.quota_samples(weekly=(2, "100%")) if s["metric"]["__name__"] != "minimax_quota_end_time_ms"]
+        for prom in (None, [], stale, failed_api, no_end, 503):
+            world = World([issue("PLT-1")])
+            world.prom = prom
+            verdict = [{"id": "PLT-1", "verdict": "take", "repo": "kube-ops"}]
+            self.assertEqual(0, self.run_pass(world, verdict), prom)
+            self.assertEqual((1, 1, 0), (self.summary["model_calls"], self.summary["taken"], self.summary["quota_skipped"]), prom)
+            self.assertNotIn("appels modèle sautés", self.output)
+
+    def test_429_during_the_pass_is_counted_apart_and_does_not_fail(self):
+        world = World([issue("PLT-1")])
+        self.run_pass(world)
+        (self.dir / "reply").write_text(json.dumps({
+            "is_error": True, "result": "API Error: Request rejected (429) · The Token Plan usage limit has been reached"}))
+        argv = ["--select-actions", str(ROOT / "scripts/optio/select-actions.sh"),
+                "--instructions", str(ROOT / "docs/operations/optio-triage.md"), "--apply"]
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            status = triage.main(argv, self.env, World([issue("PLT-2")]).http, NOW)
+        summary = json.loads(out.getvalue().strip().splitlines()[-1])
+        self.assertEqual(0, status)
+        self.assertEqual((1, 0), (summary["quota_skipped"], summary["errors"]))
+        self.assertIn("quota MiniMax épuisé en cours de passage", out.getvalue())
+
+    def test_other_model_errors_still_fail_the_pass(self):
+        world = World([issue("PLT-1")])
+        self.run_pass(world)
+        (self.dir / "reply").write_text(json.dumps({"is_error": True, "result": "API Error: 500 internal"}))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            status = triage.main(["--select-actions", str(ROOT / "scripts/optio/select-actions.sh"),
+                                  "--instructions", str(ROOT / "docs/operations/optio-triage.md"), "--apply"],
+                                 self.env, World([issue("PLT-2")]).http, NOW)
+        self.assertEqual(1, status)
+        self.assertEqual(0, json.loads(out.getvalue().strip().splitlines()[-1])["quota_skipped"])
 
     def test_ineligible_tickets_never_reach_the_model(self):
         blocker = {"type": "blocks", "issue": {"identifier": "PLT-9", "state": {"type": "started"}}}
