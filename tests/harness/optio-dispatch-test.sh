@@ -374,7 +374,9 @@ repo_snapshot() {
   } | sha256sum | cut -d" " -f1
 }
 
-snapshot_before="$(repo_snapshot)"
+# PLT-868 : l'empreinte est relevee avant les tranches par le compilateur, qui
+# la transmet ici ; une tranche ne la calcule pas (elle ne lcompare a rien).
+snapshot_before="${OPTIO_DISPATCH_SNAPSHOT_BEFORE:-$(repo_snapshot)}"
 
 RC=0
 run_dispatch() {
@@ -461,6 +463,39 @@ expect_output_shape() {
 }
 
 cases=0
+
+# PLT-868 : les cas sont joues en parallele, le fichier reste la source unique.
+#
+# Le nombre de cas est un contrat : le passage parallele doit en jouer
+# exactement autant que le passage serie. La valeur est le compte du passage
+# serie ; un cas perdu ou joue deux fois fait echouer le test.
+DISPATCH_CASE_BASELINE=379
+
+# Un cas appartient a la tranche qui le porte. Les declarations (fonctions,
+# constantes) restent jouees par toutes les tranches : un cas ne perd pas le
+# contexte pose par un autre.
+__dispatch_owned() {
+  case ",${OPTIO_DISPATCH_OWNED:-}," in
+    *",$1,"*) return 0 ;;
+  esac
+  return 1
+}
+
+__dispatch_check_total() {
+  local got=$1
+  [[ "$got" == "$DISPATCH_CASE_BASELINE" ]] ||
+    fail "reason=case_count_changed want=$DISPATCH_CASE_BASELINE got=$got"
+}
+
+# Le compilateur decoupe ce fichier en regions (une par marqueur de fin de cas),
+# les repartit entre des tranches et les joue en parallele. Le total des cas,
+# la ligne de sortie et les controles du test restent identiques.
+if [[ "${OPTIO_DISPATCH_ORCHESTRATED:-0}" != "1" ]]; then
+  command -v python3 >/dev/null || fail "reason=python3_required"
+  exec python3 "$repo_root/tests/harness/optio-dispatch-shards.py" "$test_file"
+fi
+
+# --- cas PLT-868 debut ---
 
 # --- 1. file vide : aucune écriture ------------------------------------------
 gate_case_begin "1. file vide : aucune écriture"
@@ -3494,6 +3529,8 @@ expect_posts "$dir" "/api/tasks" 0 tranche-attachment-read-failure
 grep -Fq "/repos/smadjapaul/kube-ops/pulls/441" "$dir/calls.log" ||
   fail "reason=attachment_read_failure_not_exercised"
 cases=$((cases + 1))
+
+# --- cas PLT-868 fin ---
 
 # --- 20. le script n'écrit pas dans le dépôt ----------------------------------
 gate_case_begin "20. le script n'écrit pas dans le dépôt"
