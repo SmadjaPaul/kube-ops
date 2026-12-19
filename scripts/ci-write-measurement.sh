@@ -112,7 +112,10 @@ command -v jq >/dev/null || {
 # --- Sélecteurs -----------------------------------------------------------
 # Le nom du pod runner porte le nom du scale set ARC, qui est le releaseName
 # de l'Application (`<workload>-arc` ou `<workload>-ci-arc` selon le dépôt).
-# Deux formes de suffixe, donc deux label_replace enchaînés.
+# Deux formes de suffixe, donc deux label_replace enchaînés. La forme se
+# déduit du scale set par rapport au workload : `homelab-infra-ci-arc` se
+# termine aussi par `-ci-arc` comme chaîne, c'est sa forme relative au
+# workload qui compte.
 ns_regex=''
 pod_regex=''
 arc_workloads=''
@@ -120,17 +123,24 @@ ci_workloads=''
 for entry in "${WORKLOADS[@]}"; do
   IFS='|' read -r workload scale_set namespace <<<"$entry"
   ns_regex+="${ns_regex:+|}${namespace}"
-  pod_regex+="${pod_regex:+|}${scale_set}-.+"
-  if [[ "$scale_set" == *-ci-arc ]]; then
+  pod_regex+="${pod_regex:+|}${scale_set}"
+  if [[ "$scale_set" == "${workload}-ci-arc" ]]; then
     ci_workloads+="${ci_workloads:+|}${workload}"
-  else
+  elif [[ "$scale_set" == "${workload}-arc" ]]; then
     arc_workloads+="${arc_workloads:+|}${workload}"
+  else
+    echo "ci-write-measurement: forme de scale set inconnue pour $workload ($scale_set)" >&2
+    exit 1
   fi
 done
 
 # label_replace <vecteur> : ajoute le label workload à partir du nom du pod.
+# Les deux `local` sont séparés : sur une seule ligne, bash expanse `$vector`
+# avant d'avoir affecté la variable, et `set -u` transforme l'attribution par
+# workload en requête vide.
 attribute_workload() { # attribute_workload <vecteur>
-  local vector="$1" out="$vector"
+  local vector="$1"
+  local out="$vector"
   if [[ -n "$arc_workloads" ]]; then
     out="label_replace(${out}, \"workload\", \"\$1\", \"pod\", \"^(${arc_workloads})-arc-.+\$\")"
   fi
@@ -140,9 +150,9 @@ attribute_workload() { # attribute_workload <vecteur>
   printf '%s' "$out"
 }
 
-writes_vector="increase(container_fs_writes_bytes_total{namespace=~\"${ns_regex}\",pod=~\"(${pod_regex})\",container!=\"\",container!=\"POD\"}[${days}d])"
-oom_vector="max_over_time(kube_pod_container_status_last_terminated_reason{reason=\"OOMKilled\",namespace=~\"${ns_regex}\",pod=~\"(${pod_regex})\"}[${days}d])"
-evictions_vector="max_over_time(kube_pod_status_reason{reason=\"Evicted\",namespace=~\"${ns_regex}\",pod=~\"(${pod_regex})\"}[${days}d])"
+writes_vector="increase(container_fs_writes_bytes_total{namespace=~\"${ns_regex}\",pod=~\"(${pod_regex})-.+\",container!=\"\",container!=\"POD\"}[${days}d])"
+oom_vector="max_over_time(kube_pod_container_status_last_terminated_reason{reason=\"OOMKilled\",namespace=~\"${ns_regex}\",pod=~\"(${pod_regex})-.+\"}[${days}d])"
+evictions_vector="max_over_time(kube_pod_status_reason{reason=\"Evicted\",namespace=~\"${ns_regex}\",pod=~\"(${pod_regex})-.+\"}[${days}d])"
 
 query_writes_workload="sum by (workload) ($(attribute_workload "$writes_vector"))"
 query_writes_namespace="sum by (namespace) (increase(container_fs_writes_bytes_total{namespace=~\"${ns_regex}\",container!=\"\",container!=\"POD\"}[${days}d]))"
@@ -207,6 +217,13 @@ count_for() { # count_for <famille> <workload> -> entier
   fi
 }
 
+namespace_bytes() { # namespace_bytes <namespace> -> octets écrits
+  jq -r --arg ns "$1" '
+    [ (.data.result // [])[] | select(.metric.namespace == $ns) | .value[1] ]
+    | if length == 0 then 0 else (.[0] | tonumber) end
+  ' "$WORK/writes_namespace.json"
+}
+
 go_format() { # go_format <octets> -> "12,34"
   awk -v bytes="${1:-0}" 'BEGIN { printf "%.2f", bytes / 1000000000 }' | tr '.' ','
 }
@@ -231,20 +248,33 @@ done
 reference_bytes=$((BASE_REFERENCE_GO * GO_BYTES))
 ceiling_bytes=$((BASE_CEILING_GO * GO_BYTES))
 
-# Contrôle de l'attribution : la somme par workload doit couvrir le volume des
-# namespaces dédiés. Un écart signale une attribution non établie (le nom des
-# pods ne porte pas le scale set) : le rapport le dit, il ne le cache pas.
+# Contrôle de l'attribution : chaque workload mesuré doit tenir dans son
+# namespace. L'écart en sens inverse est attendu : des scale sets qui ne font
+# pas partie des cinq workloads logent dans les mêmes namespaces
+# (`homelab-iac-pilot-arc` dans `arc-runners`, `agent-harness-agents-arc` dans
+# `arc-runners-agent-harness`), donc le total par namespace dépasse le total
+# par workload. L'attribution n'est PAS établie quand un workload dépasse son
+# propre namespace, ni quand aucun workload n'est attribué alors que les
+# namespaces écrivent (le nom du pod ne porte pas le scale set).
 namespace_total=0
+attribution_ok='établie'
 for entry in "${WORKLOADS[@]}"; do
   IFS='|' read -r workload scale_set namespace <<<"$entry"
-  raw="$(jq -r --arg ns "$namespace" '
-    [ (.data.result // [])[] | select(.metric.namespace == $ns) | .value[1] ]
-    | if length == 0 then 0 else (.[0] | tonumber) end
-  ' "$WORK/writes_namespace.json")"
-  namespace_total="$(awk -v a="$namespace_total" -v b="$raw" 'BEGIN { printf "%.0f", a + b }')"
+  ns_bytes="$(namespace_bytes "$namespace")"
+  namespace_total="$(awk -v a="$namespace_total" -v b="$ns_bytes" 'BEGIN { printf "%.0f", a + b }')"
+  workload_bytes="${WRITES[$workload]:-}"
+  if [[ -n "$workload_bytes" ]] &&
+    awk -v a="$workload_bytes" -v b="$ns_bytes" 'BEGIN { exit !(a > b * 1.01) }'; then
+    attribution_ok='non établie'
+  fi
 done
-attribution_ok='établie'
-awk -v a="$total_bytes" -v b="$namespace_total" 'BEGIN { exit !(a > 0 && b > 0 && a >= b * 0.95) }' || attribution_ok='non établie'
+if [[ "$attribution_ok" == 'établie' ]]; then
+  if awk -v a="$total_bytes" -v b="$namespace_total" 'BEGIN { exit !(a == 0 && b > 0) }'; then
+    attribution_ok='non établie'
+  elif awk -v a="$total_bytes" -v b="$namespace_total" 'BEGIN { exit !(a == 0 && b == 0) }'; then
+    attribution_ok='aucune mesure'
+  fi
+fi
 
 now="$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
 
@@ -290,18 +320,16 @@ EOF
 EOF
   for entry in "${WORKLOADS[@]}"; do
     IFS='|' read -r workload scale_set namespace <<<"$entry"
-    raw="$(jq -r --arg ns "$namespace" '
-      [ (.data.result // [])[] | select(.metric.namespace == $ns) | .value[1] ]
-      | if length == 0 then 0 else (.[0] | tonumber) end
-    ' "$WORK/writes_namespace.json")"
-    printf '| `%s` | %s |\n' "$namespace" "$(go_format "$raw")"
+    printf '| `%s` | %s |\n' "$namespace" "$(go_format "$(namespace_bytes "$namespace")")"
   done
   cat <<EOF
 
-Attribution par workload : $attribution_ok. Le namespace \`arc-runners\` héberge aussi le scale set
-\`homelab-iac-pilot-arc\*, qui n'est pas l'un des cinq workloads mesurés : l'écart entre le total par
-workload et le total par namespace est attendu. Un écart plus large signale une attribution non
-établie (le nom du pod ne porte pas le scale set) : les valeurs par namespace font alors foi.
+Attribution par workload : $attribution_ok. Les namespaces \`arc-runners\` et
+\`arc-runners-agent-harness\` hébergent aussi des scale sets qui ne sont pas l'un des cinq workloads
+mesurés (\`homelab-iac-pilot-arc\`, \`agent-harness-agents-arc\`) : le total par namespace dépasse
+donc le total par workload, c'est attendu. L'attribution n'est pas établie quand un workload
+dépasse son propre namespace, ni quand aucun workload n'est attribué alors que les namespaces
+écrivent (le nom du pod ne porte pas le scale set) : les valeurs par namespace font alors foi.
 
 Un « aucune série » est l'absence de série sur la fenêtre, pas un zéro mesuré. Un zéro est un zéro
 observé.

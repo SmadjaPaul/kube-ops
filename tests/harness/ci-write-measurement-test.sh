@@ -73,6 +73,77 @@ grep -qF '18,40 Go/jour' "$report" || fail "reason=missing_total"
 grep -qF '134 Go/jour' "$report" || fail "reason=missing_reference"
 grep -qF '290 Go/jour' "$report" || fail "reason=missing_ceiling"
 
+# Les requêtes du rapport portent l'attribution par workload : sans elle, la
+# mesure par workload n'existe pas et les valeurs ne sont pas par workload.
+queries="$(awk '/^## Requêtes/{inside=1} inside && /^```/{fence++; next} inside && fence==1 {print}' "$report")"
+[[ "$(printf '%s\n' "$queries" | wc -l)" -eq 4 ]] || fail "reason=query_count"
+printf '%s\n' "$queries" | grep -qF 'container_fs_writes_bytes_total' ||
+  fail "reason=query_missing_writes"
+printf '%s\n' "$queries" | grep -qF 'kube_pod_container_status_last_terminated_reason' ||
+  fail "reason=query_missing_oom"
+printf '%s\n' "$queries" | grep -qF 'kube_pod_status_reason' ||
+  fail "reason=query_missing_evictions"
+printf '%s\n' "$queries" | grep -q 'sum by (workload) (label_replace' ||
+  fail "reason=no_workload_attribution"
+printf '%s\n' "$queries" | grep -q 'count by (workload) (label_replace' ||
+  fail "reason=no_workload_attribution_events"
+printf '%s\n' "$queries" |
+  grep -qF 'pod=~"(homelab-infra-ci-arc|website-ci-arc|agent-harness-ci-arc|kube-ops-pr-ci-arc|kube-ops-ci-arc)-.+' ||
+  fail "reason=query_missing_scale_sets"
+# Les deux formes de scale set sont attribuées : `homelab-infra-ci-arc` se
+# termine aussi par `-ci-arc` comme chaîne, une seule forme ne l'attribuerait
+# jamais.
+printf '%s\n' "$queries" | grep -qF '^(homelab-infra-ci)-arc-.+$' ||
+  fail "reason=no_arc_scale_set_attribution"
+printf '%s\n' "$queries" | grep -qF '^(website|agent-harness|kube-ops-pr|kube-ops)-ci-arc-.+$' ||
+  fail "reason=no_ci_arc_scale_set_attribution"
+# Aucune requête vide : une requête sans sélecteur ne renvoie rien.
+if printf '%s\n' "$queries" | grep -qE '\([[:space:]]*\)'; then
+  fail "reason=empty_query"
+fi
+
+# L'attribution par workload tient dans son namespace ; les namespaces
+# mesurés peuvent écrire davantage, des scale sets non mesurés y logent
+# (homelab-iac-pilot-arc dans arc-runners, agent-harness-agents-arc dans
+# arc-runners-agent-harness).
+grep -qF 'Attribution par workload : établie.' "$report" ||
+  fail "reason=attribution_unestablished detail=$(grep -o 'Attribution par workload : [^.]*' "$report" | head -1)"
+
+# Aucun workload attribué alors que les namespaces écrivent : l'attribution
+# n'est pas établie (le nom du pod ne porte pas le scale set).
+cat >"$work/no-attribution.json" <<'JSON'
+{
+  "writes": {"status":"success","data":{"resultType":"vector","result":[]}},
+  "writes_namespace": {"status":"success","data":{"resultType":"vector","result":[
+    {"metric":{"namespace":"arc-runners"},"value":[1734600000,"20000000000"]}
+  ]}},
+  "oom": {"status":"success","data":{"resultType":"vector","result":[]}},
+  "evictions": {"status":"success","data":{"resultType":"vector","result":[]}}
+}
+JSON
+bash "$script" --input "$work/no-attribution.json" --sortie "$work/no-attribution.md" >/dev/null 2>&1 ||
+  fail "reason=no_attribution_script_failed"
+grep -qF 'Attribution par workload : non établie.' "$work/no-attribution.md" ||
+  fail "reason=missing_unestablished_attribution"
+
+# Un workload qui écrit plus que son namespace : l'attribution est fausse.
+cat >"$work/over.json" <<'JSON'
+{
+  "writes": {"status":"success","data":{"resultType":"vector","result":[
+    {"metric":{"workload":"website"},"value":[1734600000,"5000000000"]}
+  ]}},
+  "writes_namespace": {"status":"success","data":{"resultType":"vector","result":[
+    {"metric":{"namespace":"arc-runners-website"},"value":[1734600000,"2000000000"]}
+  ]}},
+  "oom": {"status":"success","data":{"resultType":"vector","result":[]}},
+  "evictions": {"status":"success","data":{"resultType":"vector","result":[]}}
+}
+JSON
+bash "$script" --input "$work/over.json" --sortie "$work/over.md" >/dev/null 2>&1 ||
+  fail "reason=over_script_failed"
+grep -qF 'Attribution par workload : non établie.' "$work/over.md" ||
+  fail "reason=missing_false_attribution"
+
 # La source : Prometheus, jamais l'hôte.
 grep -q 'Prometheus' "$report" || fail "reason=missing_source"
 grep -qiE 'smartctl|iostat|zpool|nvme ' "$report" && fail "reason=host_measurement"
