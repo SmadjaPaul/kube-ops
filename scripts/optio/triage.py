@@ -124,6 +124,19 @@ REJUDGE_MIN = dt.timedelta(hours=24)  # an empty queue judges a put-aside ticket
 RECURRING_TITLE = "Factory Optio : causes d'échec récurrentes"
 RECURRING_WINDOW = dt.timedelta(days=7)
 RECURRING_MIN = 3  # occurrences of one cause in the window
+CANCELLED_CAUSE = "tâche annulée"  # PLT-957: a cancelled task is a cost too, with or without a pull request
+# PLT-957: a criterion that a pod cannot meet is not given to Optio (the task brief forbids all of these).
+# Read from the « Critère de fin » section when the ticket has one, from the whole text otherwise.
+CRITERION_HEAD = re.compile(r"^[ \t#>*-]*crit[èe]re de fin\b.*$", re.I | re.M)
+POD_IMPOSSIBLE = (
+    ("suite complète (just check ou mise run check complet)",
+     re.compile(r"(?:\b(?:just|mise run) check\b(?![-:\w])[^\n]*\b(?:complet|compl[èe]te|entier|full)\b"
+                r"|\bsuite compl[èe]te\b|\bcomplete suite\b|\bfull suite\b)", re.I)),
+    ("commande en arrière-plan", re.compile(r"\b(?:en arri[èe]re-plan|in the background|run_in_background|nohup)\b", re.I)),
+    ("Prometheus", re.compile(r"\bprometheus\b", re.I)),
+    ("Argo", re.compile(r"\bargo(?:[ _-]?cd)?\b", re.I)),
+    ("kubectl", re.compile(r"\bkubectl\b", re.I)),
+)
 
 ISSUES_QUERY = """query OptioTriage($after: String) {
   issues(first: 25, after: $after, filter: { team: { key: { in: ["PLT", "PRD"] } },
@@ -300,6 +313,22 @@ def no_pr_expected(task):
     title = task.get("title") or ""
     return ((task.get("state") or "").lower() == "needs_attention"
             and (title.startswith(("[REVUE PR-", "[CORRIGE PR-")) or VERIFY_SUFFIX in title))
+
+
+def pod_impossible(text):
+    """PLT-957: the first thing the criterion of a ticket asks that a pod cannot do, or None."""
+    text = text or ""
+    head = CRITERION_HEAD.search(text)
+    text = text[head.start():] if head else text
+    return next((name for name, pattern in POD_IMPOSSIBLE if pattern.search(text)), None)
+
+
+def task_cost(task):
+    try:
+        cost = float(task.get("costUsd") or 0)
+    except (TypeError, ValueError):
+        return 0.0
+    return cost if cost > 0 else 0.0
 
 
 def dead_task(task):
@@ -1297,6 +1326,9 @@ class Triage:
             if VERIFY_TITLE.search(title):
                 self.reject(identifier, "sous-ticket de simple vérification interdit", issue)
                 return 0
+            if pod_impossible(body):
+                self.reject(identifier, f"sous-ticket dont le critère exige : {pod_impossible(body)}", issue)
+                return 0
             drafts.append({
                 "identifier": f"NEW-{index}", "title": title, "priority": issue.get("priority") or 3,
                 "description": f"Découpé de {identifier} par optio-triage.\n\n{body}\n\nDépôt: {repo}",
@@ -1347,7 +1379,13 @@ class Triage:
                 continue
             kind = verdict.get("verdict")
             try:
-                if kind == "take":
+                impossible = pod_impossible(issue.get("description")) if kind == "take" else None
+                if impossible:
+                    self.block(issue, {"category": "paul", "reason": (
+                        f"le critère de fin exige : {impossible}, impossible dans un pod Optio."),
+                        "action": "Faire cette vérification hors Optio (agent local ou Paul), ou réécrire le "
+                                  "critère avec une vérification bornée ; puis retirer Needs-operator."})
+                elif kind == "take":
                     if room <= 0:
                         self.log(issue["identifier"], "prenable, file pleine : repris plus tard")
                     elif self.take(issue, verdict, zones):
@@ -1463,25 +1501,29 @@ class Triage:
 
     def recurring(self):
         """Causes seen at least 3 times in 7 days, in ONE Linear ticket created once then updated (no model)."""
-        counts, last, ends = {}, {}, []
+        counts, last, ends, costs = {}, {}, [], {}
         for task in self.tasks:
-            if not (dead_task(task) or (task.get("state") or "").lower() == "failed"):
+            cancelled = (task.get("state") or "").lower() in ("cancelled", "canceled")
+            if not (cancelled or dead_task(task) or (task.get("state") or "").lower() == "failed"):
                 continue
             ended = parse_time(task.get("completedAt") or task.get("updatedAt"))
             if not ended or self.now - ended > RECURRING_WINDOW:
                 continue
-            cause = failure_cause(task)
+            cause = CANCELLED_CAUSE if cancelled else failure_cause(task)
             if cause == NO_PR_CAUSE and no_pr_expected(task):
                 continue  # a review, a correction or a verification opens no pull request: not a failure
             ends.append(ended)
             counts[cause] = counts.get(cause, 0) + 1
+            costs[cause] = costs.get(cause, 0.0) + task_cost(task)
             last[cause] = max(last.get(cause, ""), ended.strftime("%Y-%m-%d %H:%M UTC"))
         rows = sorted((c for c in counts if counts[c] >= RECURRING_MIN), key=lambda c: (-counts[c], c))
         existing = next((i for i in self.issues if i["title"] == RECURRING_TITLE), None)
         if not rows:
             return
         table = "\n".join(f"| {c} | {counts[c]} | {last[c]} |" for c in rows)
-        key = hashlib.sha256(table.encode()).hexdigest()[:12]
+        spent = ", ".join(f"{c} {costs[c]:.2f} $" for c in rows if costs.get(c))
+        spent = f"Coût estimé (costUsd des tâches) : {spent}.\n\n" if spent else ""
+        key = hashlib.sha256((table + spent).encode()).hexdigest()[:12]
         if not existing:
             # A ticket Paul closed is not created again while the table is the one it holds.
             # A ticket Paul closed comes back only after a failure later than its closing, or a new cause.
@@ -1500,9 +1542,9 @@ class Triage:
             return
         description = (
             f"Tenu par optio-triage (PLT-533) : un seul ticket, mis à jour à chaque changement. Relevé du "
-            f"{self.now.strftime('%Y-%m-%d %H:%M UTC')}, tâches Optio finies en échec ou sans PR sur 7 jours, "
+            f"{self.now.strftime('%Y-%m-%d %H:%M UTC')}, tâches Optio en échec, annulées ou finies sans PR sur 7 jours, "
             f"causes vues {RECURRING_MIN} fois au moins (catégories, jamais d'extrait de journal).\n\n"
-            f"| Cause | Tâches | Dernière |\n|---|---|---|\n{table}\n\n"
+            f"| Cause | Tâches | Dernière |\n|---|---|---|\n{table}\n\n{spent}"
             "Geste attendu : traiter la cause la plus fréquente (quota, budget de requêtes, pod, consigne), "
             f"puis fermer ce ticket ; il sera recréé si une cause revient.\n\n<!-- optio-recurrent:{key} -->")
         if existing:

@@ -517,6 +517,47 @@ class TriageTest(unittest.TestCase):
         self.assertEqual(["issueUpdate"], self.names(more))
         self.assertIn("| 4 |", more.writes[0][1]["input"]["description"])
 
+    def test_cancelled_tasks_and_their_cost_are_in_the_recurring_table(self):
+        def cancelled(n, cost):
+            return {"id": f"c{n}", "title": f"[PLT-{n}] x", "state": "cancelled", "agentType": "pi",
+                    "costUsd": cost, "completedAt": "2026-11-27T10:00:00.000Z"}
+        world = World([], tasks=[cancelled(1, 2.5), cancelled(2, "3.25"), cancelled(3, None)])
+        self.run_pass(world)
+        created = world.writes[0][1]["input"]["description"]
+        self.assertIn("| tâche annulée | 3 | 2026-11-27 10:00 UTC |", created)
+        self.assertIn("Coût estimé (costUsd des tâches) : tâche annulée 5.75 $.", created)
+        few = World([], tasks=[cancelled(1, 2.5), cancelled(2, 1)])
+        self.run_pass(few)
+        self.assertEqual([], few.writes)
+
+    def test_pod_impossible_criteria_are_blocked_not_taken(self):
+        cases = {
+            "PLT-1": "Critère de fin : `just check` complet vert.",
+            "PLT-2": "Corriger.\n\n## Critère de fin\nLe test long tourne en arrière-plan.",
+            "PLT-3": "Critère de fin : la métrique Prometheus remonte.",
+            "PLT-4": "Critère de fin : application Argo Synced.",
+            "PLT-5": "Critère de fin : `kubectl get pod` Ready.",
+            "PLT-6": "Critère de fin : `mise run check` complet.",
+        }
+        issues = [issue(k, description=v) for k, v in cases.items()]
+        world = World(issues)
+        self.run_pass(world, [{"id": k, "verdict": "take", "repo": "kube-ops"} for k in cases])
+        self.assertEqual(sorted("id-" + k for k in cases), sorted(i for i, _ in self.labelled(world) if _ == "l-Needs-operator"))
+        self.assertNotIn("l-wip:optio", [label for _, label in self.labelled(world)])
+        body = next(v["input"]["body"] for n, v in world.writes if n == "commentCreate")
+        self.assertIn("impossible dans un pod Optio", body)
+
+    def test_pod_possible_criteria_are_still_taken(self):
+        world = World([issue("PLT-1", description="Contexte : Argo applique ensuite.\n\n## Critère de fin\n"
+                                                    "`just check-fast` vert, puis un test borné.")])
+        self.run_pass(world, [{"id": "PLT-1", "verdict": "take", "repo": "kube-ops"}])
+        self.assertIn(("id-PLT-1", "l-wip:optio"), self.labelled(world))
+
+    def test_pod_impossible_reads_the_criterion_section_only(self):
+        self.assertEqual("kubectl", triage.pod_impossible("Critère de fin : kubectl get"))
+        self.assertIsNone(triage.pod_impossible("Critère de fin : tests ciblés verts. cargo test"))
+        self.assertIsNone(triage.pod_impossible("Contexte Argo\n## Critère de fin\nPR mergée"))
+
     def test_successful_tasks_without_pull_request_are_not_recurring_failures(self):
         titles = ("[REVUE PR-2217 c198bfbd]", "[CORRIGE PR-2208 1]", "[PLT-9] vérification RUNTIME")
         tasks = [{"id": f"t{n}", "title": title, "state": "needs_attention", "agentType": "pi",
