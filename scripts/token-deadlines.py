@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """PRD-205 : releve des echeances et des rappels des jetons HA / MA.
 
-Registre `token-deadlines.json` (source de verite) et regles Prometheus du meme root ; statuts,
-codes de sortie et format des lignes : cf. docs/runbooks/music-assistant-reconcile.md.
+Registre `token-deadlines.json` (source de verite) et regles Prometheus deployees par la
+kustomization du meme root ; statuts, codes de sortie et format des lignes :
+cf. docs/runbooks/music-assistant-reconcile.md.
 """
 
 import argparse
@@ -40,22 +41,33 @@ def load_registry(path):
     return instances
 
 
-def armed_alerts(root):
-    """-> {alerte: (epoch, jours)} des regles de rappel du root."""
-    alerts = {}
+def armed_alerts(root, expected):
+    """-> (regles armees, regles invalides) : seules les ressources declarees par la
+    kustomization sont deployees par Argo, et une regle attendue mais non conforme est
+    signalee au lieu d'etre ignoree en silence."""
+    armed, invalid = {}, set()
+    with open(os.path.join(root, "kustomization.yaml"), encoding="utf-8") as handle:
+        kustomization = handle.read()
     for item in sorted(os.scandir(root), key=lambda entry: entry.name):
         if not item.name.endswith((".yaml", ".yml")) or not item.is_file():
+            continue
+        if not re.search(rf"^\s*-\s+{re.escape(item.name)}\s*$", kustomization, re.MULTILINE):
             continue
         with open(item.path, encoding="utf-8") as handle:
             text = handle.read()
         for chunk in text.split("- alert:")[1:]:
             match, rule = ALERT_RE.match(chunk), RULE_RE.search(chunk)
-            if match and rule:
-                alerts.setdefault(match.group(1), (int(rule.group(1)), int(rule.group(2))))
-    return alerts
+            if not match:
+                continue
+            name = match.group(1)
+            if rule:
+                armed.setdefault(name, (int(rule.group(1)), int(rule.group(2))))
+            elif name in expected:
+                invalid.add(name)
+    return armed, invalid
 
 
-def releve(instances, alerts):
+def releve(instances, alerts, invalid):
     """-> (lignes, ecarts, echeances, rappels)."""
     lines, ecarts, deadlines, reminders = [], 0, 0, 0
     for item in instances:
@@ -66,8 +78,12 @@ def releve(instances, alerts):
         deadlines += 1
         day = datetime.date.fromisoformat(item["expires_at"])
         armed = alerts.get(item.get("alert"))
-        status = "REMINDER_MISSING" if not armed else (
-            "REMINDER_SET" if armed == (epoch(day), days) else "REMINDER_DRIFT")
+        if item.get("alert") in invalid:
+            status = "REMINDER_INVALID"
+        elif not armed:
+            status = "REMINDER_MISSING"
+        else:
+            status = "REMINDER_SET" if armed == (epoch(day), days) else "REMINDER_DRIFT"
         reminders += status == "REMINDER_SET"
         ecarts += status != "REMINDER_SET"
         reminder = day - datetime.timedelta(days=days)
@@ -79,11 +95,12 @@ def releve_cli(args):
     """Releve des echeances et des rappels ; sort le verdict TOKEN_DEADLINES."""
     try:
         instances = load_registry(os.path.join(args.root, "token-deadlines.json"))
-        alerts = armed_alerts(args.root)
-    except (OSError, ValueError, TypeError, KeyError) as error:
+        expected = {item.get("alert") for item in instances if item.get("alert")}
+        alerts, invalid = armed_alerts(args.root, expected)
+    except (AttributeError, OSError, ValueError, TypeError, KeyError) as error:
         print(f"TOKEN_DEADLINES=ERROR reason={type(error).__name__}")
         return EXIT["ERROR"]
-    lines, ecarts, deadlines, reminders = releve(instances, alerts)
+    lines, ecarts, deadlines, reminders = releve(instances, alerts, invalid)
     for line in lines:
         print(line)
     verdict = "OK" if not ecarts else "FAIL"
