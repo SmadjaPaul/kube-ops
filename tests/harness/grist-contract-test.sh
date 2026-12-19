@@ -40,11 +40,33 @@ for g in 'client_type: confidential' 'grant_types: [authorization_code]' 'client
   grep -Fq "$g" "$bp" || fail "reason=blueprint_missing pattern=$g"
 done
 if grep -Eq 'client_secret' "$bp"; then fail "reason=client_secret_literal"; fi
-# PRD-188 : compte agent en lecture, membre de grist-agents seul, sans mot de passe ni superuser.
-for g in 'username: agent-freelance' 'state: created' 'name: grist-agents' 'group: !KeyOf grist_agents'; do
-  grep -Fq "$g" "$bp" || fail "reason=agent_account_missing pattern=$g"
-done
-if grep -Eq 'password|is_superuser: true' "$bp"; then fail "reason=agent_account_privilege"; fi
+# PRD-188 : compte agent en lecture : membre de grist-agents seul, sans mot de passe ni e-mail,
+# groupe non superuser lie a la seule application Grist.
+python3 - "$bp" "$repo/k8s/infrastructure/auth/authentik/extra/blueprints" <<'PY' || fail "reason=agent_account_contract"
+import os, sys, yaml
+class L(yaml.SafeLoader):
+    pass
+L.add_multi_constructor("!", lambda l, s, n: ["!" + s, l.construct_sequence(n, deep=True) if isinstance(n, yaml.SequenceNode) else l.construct_scalar(n) if isinstance(n, yaml.ScalarNode) else l.construct_mapping(n, deep=True)])
+entries = yaml.load(open(sys.argv[1], encoding="utf-8"), Loader=L)["entries"]
+users = [e for e in entries if e.get("model") == "authentik_core.user"]
+assert len(users) == 1 and users[0]["identifiers"] == {"username": "agent-freelance"}, "un seul compte attendu : agent-freelance"
+u = users[0]
+attrs = u["attrs"]
+assert u.get("state") == "created", "state: created exige"
+assert attrs.get("type") == "internal", "type internal exige"
+assert "password" not in attrs and "email" not in attrs, "ni mot de passe ni e-mail dans Git"
+assert attrs.get("groups") == [["!KeyOf", "grist_agents"]], "grist-agents doit etre le seul groupe"
+group = [e for e in entries if e.get("id") == "grist_agents"][0]
+assert group["attrs"].get("is_superuser") is False, "grist-agents non superuser"
+# Le groupe n'est lie a aucune autre application, dans aucun blueprint.
+for name in os.listdir(sys.argv[2]):
+    if not name.endswith(".yaml") or name == "apps-grist.yaml":
+        continue
+    assert "grist-agents" not in open(os.path.join(sys.argv[2], name), encoding="utf-8").read(), f"grist-agents reference dans {name}"
+binds = [e for e in entries if e.get("model") == "authentik_policies.policybinding"
+         and e["identifiers"].get("group") == ["!KeyOf", "grist_agents"]]
+assert len(binds) == 1 and binds[0]["identifiers"]["target"] == ["!KeyOf", "grist_application"], "liaison unique vers Grist"
+PY
 
 python3 - "$app" <<'PY' || exit 1
 import pathlib, re, sys, yaml

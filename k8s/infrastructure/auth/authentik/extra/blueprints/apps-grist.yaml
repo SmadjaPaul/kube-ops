@@ -54,8 +54,8 @@ entries:
   # de service : une cle d'API porte les droits de son compte. Ce compte n'est donc membre que de
   # grist-agents (acces a Grist seul) et Paul ne lui partage que ce document, en Viewer.
   # state: created, sans mot de passe dans Git : Paul le definit par un lien de recuperation
-  # cree depuis l'admin (docs/operations/authentik-human-accounts.md). Adresse synthetique,
-  # aucune boite : aucun e-mail n'y est envoye.
+  # cree depuis l admin (docs/operations/authentik-human-accounts.md). Aucun e-mail dans Git :
+  # Paul saisit une adresse qu il controle dans Authentik (runtime) avant la premiere connexion.
   - id: grist_agents
     model: authentik_core.group
     state: present
@@ -70,7 +70,6 @@ entries:
     attrs:
       username: agent-freelance
       name: Agent freelance (lecture Grist)
-      email: agent-freelance@smadja.dev
       type: internal
       is_active: true
       groups:
