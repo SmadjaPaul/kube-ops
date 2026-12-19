@@ -533,30 +533,52 @@ class TriageTest(unittest.TestCase):
     def test_pod_impossible_criteria_are_blocked_not_taken(self):
         cases = {
             "PLT-1": "Critère de fin : `just check` complet vert.",
-            "PLT-2": "Corriger.\n\n## Critère de fin\nLe test long tourne en arrière-plan.",
-            "PLT-3": "Critère de fin : la métrique Prometheus remonte.",
-            "PLT-4": "Critère de fin : application Argo Synced.",
-            "PLT-5": "Critère de fin : `kubectl get pod` Ready.",
-            "PLT-6": "Critère de fin : `mise run check` complet.",
+            "PLT-2": "Corriger.\n\n## Critère de fin\n`just check` : tous les tests verts.",
+            "PLT-3": "## Critère de fin\nLe test long tourne en arrière-plan.",
+            "PLT-4": "## Critère de fin\nApplication Synced/Healthy observée dans Argo.",
+            "PLT-5": "## Critère de fin\n`kubectl get pod` Ready.",
+            "PLT-6": "## Critère de fin\n`mise run check` vert.",
+            "PLT-7": "## Critère de fin\nPrometheus remonte la série. Niveau: RUNTIME.",
+            "PLT-8": "Critère de fin : rien.\n\n## Critère de fin\nArgo Synced.",
         }
         issues = [issue(k, description=v) for k, v in cases.items()]
         world = World(issues)
         self.run_pass(world, [{"id": k, "verdict": "take", "repo": "kube-ops"} for k in cases])
-        self.assertEqual(sorted("id-" + k for k in cases), sorted(i for i, _ in self.labelled(world) if _ == "l-Needs-operator"))
+        self.assertEqual(sorted("id-" + k for k in cases),
+                         sorted(i for i, label in self.labelled(world) if label == "l-Needs-operator"))
         self.assertNotIn("l-wip:optio", [label for _, label in self.labelled(world)])
         body = next(v["input"]["body"] for n, v in world.writes if n == "commentCreate")
         self.assertIn("impossible dans un pod Optio", body)
 
     def test_pod_possible_criteria_are_still_taken(self):
-        world = World([issue("PLT-1", description="Contexte : Argo applique ensuite.\n\n## Critère de fin\n"
-                                                    "`just check-fast` vert, puis un test borné.")])
-        self.run_pass(world, [{"id": "PLT-1", "verdict": "take", "repo": "kube-ops"}])
-        self.assertIn(("id-PLT-1", "l-wip:optio"), self.labelled(world))
+        cases = {
+            "PLT-1": "Contexte : Argo applique ensuite.\n\n## Critère de fin\n`just check-fast` vert.",
+            "PLT-2": "## Critère de fin\nTests verts.\n\n## Contexte\nVérifier avec kubectl get pod.",
+            "PLT-3": "## Critère de fin\nLe script n'appelle plus kubectl.",
+            "PLT-4": "## Critère de fin\nLe test kubectl-ro passe.",
+            "PLT-5": "## Critère de fin\nRègle Prometheus présente dans le YAML (promtool test).",
+            "PLT-6": "## Critère de fin\nDocs argo-rollouts à jour.",
+            "PLT-7": "## Critère de fin\nSuite complète non requise ; `just check-all` hors sujet.",
+            "PLT-8": "Corriger le script. Argo et kubectl en contexte, sans section de critère.",
+            "PLT-9": "Critère de fin : tests verts.\nNotes : kubectl get pod, Niveau: RUNTIME ailleurs.",
+        }
+        world = World([issue(k, description=v + "\nDépôt: kube-ops") for k, v in cases.items()])
+        self.run_pass(world, [{"id": k, "verdict": "take", "repo": "kube-ops"} for k in cases])
+        taken = sorted(i for i, label in self.labelled(world) if label == "l-wip:optio")
+        self.assertEqual(sorted("id-" + k for k in cases), taken)
 
     def test_pod_impossible_reads_the_criterion_section_only(self):
-        self.assertEqual("kubectl", triage.pod_impossible("Critère de fin : kubectl get"))
-        self.assertIsNone(triage.pod_impossible("Critère de fin : tests ciblés verts. cargo test"))
+        self.assertIsNone(triage.pod_impossible("kubectl get pod, Synced"))
         self.assertIsNone(triage.pod_impossible("Contexte Argo\n## Critère de fin\nPR mergée"))
+        self.assertIsNone(triage.pod_impossible("## Critère de fin\nPR.\nNotes : just check complet"))
+        self.assertIsNotNone(triage.pod_impossible("## Critère de fin\nPR.\n## Autre\n## Critère de fin\njust check"))
+
+    def test_cancelled_review_tasks_are_not_counted(self):
+        tasks = [{"id": f"r{n}", "title": f"[REVUE PR-{n} x]", "state": "cancelled",
+                  "completedAt": "2026-11-27T10:00:00.000Z"} for n in range(4)]
+        world = World([], tasks=tasks)
+        self.run_pass(world)
+        self.assertEqual([], world.writes)
 
     def test_successful_tasks_without_pull_request_are_not_recurring_failures(self):
         titles = ("[REVUE PR-2217 c198bfbd]", "[CORRIGE PR-2208 1]", "[PLT-9] vérification RUNTIME")

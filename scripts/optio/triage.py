@@ -126,17 +126,16 @@ RECURRING_WINDOW = dt.timedelta(days=7)
 RECURRING_MIN = 3  # occurrences of one cause in the window
 CANCELLED_CAUSE = "tâche annulée"  # PLT-957: a cancelled task is a cost too, with or without a pull request
 # PLT-957: a criterion that a pod cannot meet is not given to Optio (the task brief forbids all of these).
-# Read from the « Critère de fin » section when the ticket has one, from the whole text otherwise.
-CRITERION_HEAD = re.compile(r"^[ \t#>*-]*crit[èe]re de fin\b.*$", re.I | re.M)
-POD_IMPOSSIBLE = (
-    ("suite complète (just check ou mise run check complet)",
-     re.compile(r"(?:\b(?:just|mise run) check\b(?![-:\w])[^\n]*\b(?:complet|compl[èe]te|entier|full)\b"
-                r"|\bsuite compl[èe]te\b|\bcomplete suite\b|\bfull suite\b)", re.I)),
-    ("commande en arrière-plan", re.compile(r"\b(?:en arri[èe]re-plan|in the background|run_in_background|nohup)\b", re.I)),
-    ("Prometheus", re.compile(r"\bprometheus\b", re.I)),
-    ("Argo", re.compile(r"\bargo(?:[ _-]?cd)?\b", re.I)),
-    ("kubectl", re.compile(r"\bkubectl\b", re.I)),
-)
+# Only the « Critère de fin » sections are read, each up to the next Markdown heading or label line; a ticket
+# without one is never blocked, and neither is a line that negates the requirement (when in doubt, no block).
+CRITERION_HEAD = re.compile(r"^[ \t#>*-]*crit[èe]re de fin\b", re.I)
+SECTION_END = re.compile(r"^(?:#{1,6}\s|[ \t]*(?!niveau\b)\w[\w ]*\s?:)", re.I)
+NEGATED = re.compile(r"\b(?:pas|non|sans|plus|jamais|not|no|never|ne)\b|\bn'", re.I)
+FULL_SUITE = re.compile(r"\b(?:just|mise run) check\b(?![-:\w])|\bsuite compl[èe]te\b|\b(?:full|complete) suite\b", re.I)
+BACKGROUND = re.compile(r"\b(?:en arri[èe]re-plan|in the background|run_in_background|nohup)\b", re.I)
+CLUSTER_TOOL = re.compile(r"\b(?:kubectl|prometheus|argo(?:[ _]?cd)?|grafana|loki)\b(?!-)", re.I)
+RUNTIME_LEVEL = re.compile(r"\bniveau\s*:\s*(?:\*\*)?\s*(?:runtime|user)\b", re.I)
+LIVE_OBSERVATION = re.compile(r"\bkubectl\s+(?:get|logs|describe)\b|\b(?:synced|healthy)\b|\bpromql\b|\bquery_prometheus\b", re.I)
 
 ISSUES_QUERY = """query OptioTriage($after: String) {
   issues(first: 25, after: $after, filter: { team: { key: { in: ["PLT", "PRD"] } },
@@ -308,19 +307,42 @@ def failure_cause(task):
     return next((name for name, pattern in CAUSES if pattern.search(message)), "autre : lire la session Optio")
 
 
+def no_pr_title(task):
+    title = task.get("title") or ""
+    return title.startswith(("[REVUE PR-", "[CORRIGE PR-")) or VERIFY_SUFFIX in title
+
+
 def no_pr_expected(task):
     """Optio reports these tasks « needs_attention, did not open a pull request » when they succeed."""
-    title = task.get("title") or ""
-    return ((task.get("state") or "").lower() == "needs_attention"
-            and (title.startswith(("[REVUE PR-", "[CORRIGE PR-")) or VERIFY_SUFFIX in title))
+    return (task.get("state") or "").lower() == "needs_attention" and no_pr_title(task)
+
+
+def criterion_sections(text):
+    """The lines of every « Critère de fin » section (head line included), each up to the next heading or label."""
+    sections, current = [], None
+    for line in (text or "").splitlines():
+        if CRITERION_HEAD.search(line):
+            current = [line]
+            sections.append(current)
+        elif current is not None and SECTION_END.search(line):
+            current = None
+        elif current is not None:
+            current.append(line)
+    return sections
 
 
 def pod_impossible(text):
-    """PLT-957: the first thing the criterion of a ticket asks that a pod cannot do, or None."""
-    text = text or ""
-    head = CRITERION_HEAD.search(text)
-    text = text[head.start():] if head else text
-    return next((name for name, pattern in POD_IMPOSSIBLE if pattern.search(text)), None)
+    """PLT-957: what the criterion of a ticket asks that a pod cannot do, or None (no section, no doubt, no block)."""
+    for lines in criterion_sections(text):
+        required = [line for line in lines if not NEGATED.search(line)]
+        body = "\n".join(required)
+        if any(FULL_SUITE.search(line) for line in required):
+            return "suite complète (just check ou mise run check sans sous-commande)"
+        if BACKGROUND.search(body):
+            return "commande en arrière-plan"
+        if CLUSTER_TOOL.search(body) and (RUNTIME_LEVEL.search("\n".join(lines)) or LIVE_OBSERVATION.search(body)):
+            return "observation runtime du cluster (kubectl, Prometheus, Argo)"
+    return None
 
 
 def task_cost(task):
@@ -1509,6 +1531,8 @@ class Triage:
             ended = parse_time(task.get("completedAt") or task.get("updatedAt"))
             if not ended or self.now - ended > RECURRING_WINDOW:
                 continue
+            if cancelled and no_pr_title(task):
+                continue  # a review, a correction or a verification cancelled on purpose is not a failure
             cause = CANCELLED_CAUSE if cancelled else failure_cause(task)
             if cause == NO_PR_CAUSE and no_pr_expected(task):
                 continue  # a review, a correction or a verification opens no pull request: not a failure
