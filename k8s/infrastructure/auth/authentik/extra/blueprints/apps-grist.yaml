@@ -50,3 +50,30 @@ entries:
   - model: authentik_policies.policybinding
     identifiers: {target: !KeyOf grist_application, group: !Find [authentik_core.group, [name, "authentik-admins"]]}
     attrs: {order: 100}
+  # PRD-188 : compte non humain en lecture du document Freelance. Grist 1.7.23 n'a pas de compte
+  # de service : une cle d'API porte les droits de son compte. Ce compte n'est donc membre que de
+  # grist-agents (acces a Grist seul) et Paul ne lui partage que ce document, en Viewer.
+  # state: created, sans mot de passe dans Git : Paul le definit par un lien de recuperation
+  # cree depuis l admin (docs/operations/authentik-human-accounts.md). Aucun e-mail dans Git :
+  # Paul saisit une adresse qu il controle dans Authentik (runtime) avant la premiere connexion.
+  - id: grist_agents
+    model: authentik_core.group
+    state: present
+    identifiers: {name: grist-agents}
+    attrs:
+      name: grist-agents
+      is_superuser: false
+  - id: agent_freelance
+    model: authentik_core.user
+    state: created
+    identifiers: {username: agent-freelance}
+    attrs:
+      username: agent-freelance
+      name: Agent freelance (lecture Grist)
+      type: internal
+      is_active: true
+      groups:
+        - !KeyOf grist_agents
+  - model: authentik_policies.policybinding
+    identifiers: {target: !KeyOf grist_application, group: !KeyOf grist_agents}
+    attrs: {order: 30}

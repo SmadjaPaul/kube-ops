@@ -16,6 +16,8 @@ Les comptes humains déclarés dans Git sont dans `k8s/infrastructure/auth/authe
 | `corinne.smadja`, `philippe.smadja`, `theo.smadja`, `manon.smadja` (boîte smadja.dev) | `family` |
 | `jocelyne`, `mamie` (sans boîte, e-mail saisi dans Authentik) | `family` |
 
+Compte non humain, hors famille : `agent-freelance`, déclaré dans `apps-grist.yaml` (PRD-188), membre du seul groupe `grist-agents` (accès à Grist seul). Mêmes règles : `state: created`, ni mot de passe ni e-mail dans Git. Paul saisit une adresse qu'il contrôle dans Authentik, puis définit le mot de passe par « Create recovery link » (lien copié, pas d'envoi par e-mail). Contrôle : `tests/harness/grist-contract-test.sh`. Retrait : entrée `state: absent` sur ce compte, pas un simple revert.
+
 Renommer un login : `state: created` ne modifie jamais un compte. Pour un compte jamais utilisé, déclarer le nouveau login et retirer l'ancien par une entrée `state: absent` (identifiants seuls), puis la supprimer une fois appliquée. L'e-mail saisi dans Authentik sur l'ancien compte est perdu : le ressaisir.
 
 ## Lien de définition du mot de passe
