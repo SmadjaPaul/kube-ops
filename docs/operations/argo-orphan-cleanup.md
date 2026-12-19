@@ -69,8 +69,8 @@ changed, and no new global `resource.exclusions` rule was added.
 ## Read-only inventory and comparison
 
 ```bash
-just argo-orphan-inventory /tmp/argo-orphans.json
-just argo-orphan-compare docs/operations/argo-orphan-baseline-2026-10-09.json /tmp/argo-orphans-compared.json
+mise run argo-orphan-inventory /tmp/argo-orphans.json
+mise run argo-orphan-compare docs/operations/argo-orphan-baseline-2026-10-09.json /tmp/argo-orphans-compared.json
 ```
 
 The comparison keys by UID when available and falls back to GVK/namespace/name

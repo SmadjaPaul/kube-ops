@@ -120,7 +120,7 @@ fi
 if [[ $mode == update ]]; then
   {
     echo "# Baseline du cliquet Kyverno (scripts/policy-check.sh). Une ligne = une violation existante : <politique><TAB><ns>/<Kind>/<nom>."
-    echo "# Ne jamais ajouter de ligne a la main pour faire passer une PR : corriger le manifeste. Resserrer avec : just policy-baseline-update."
+    echo "# Ne jamais ajouter de ligne a la main pour faire passer une PR : corriger le manifeste. Resserrer avec : mise run policy-baseline-update."
     cat "$work/current.tsv"
   } >"$BASELINE"
   echo "POLICY_BASELINE=UPDATED violations=$(wc -l <"$work/current.tsv" | tr -d ' ')"
@@ -133,7 +133,7 @@ comm -23 "$work/baseline.tsv" "$work/current.tsv" >"$work/gone.tsv"
 
 if [[ $requested == all ]]; then
   if [[ -s "$work/gone.tsv" ]]; then
-    echo "POLICY_RATCHET=TIGHTEN gone=$(wc -l <"$work/gone.tsv" | tr -d ' ') (violations corrigees : lancer just policy-baseline-update)"
+    echo "POLICY_RATCHET=TIGHTEN gone=$(wc -l <"$work/gone.tsv" | tr -d ' ') (violations corrigees : lancer mise run policy-baseline-update)"
     sed 's/^/  gone: /' "$work/gone.tsv" | head -20
   fi
 else

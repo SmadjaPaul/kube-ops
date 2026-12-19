@@ -37,7 +37,7 @@ context; it does not assert that every runtime probe passed, and it is not a
 new authorization to mutate the cluster or rerun a production migration.
 
 1. **Static:** run `kustomize build k8s/applications/media/bookorbit`, the
-   staged contract, and `just check`. Confirm that the Media root
+   staged contract, and `mise run check`. Confirm that the Media root
    imports `bookorbit`, the route matches the exposure contract above, and
    `backup.yaml` uses the R2 contract (`R2_CNPG_WRITER_ACCESS_KEY_ID`,
    `R2_CNPG_WRITER_SECRET_ACCESS_KEY`, `R2_S3_ENDPOINT`) with no Hetzner

@@ -1,5 +1,5 @@
 # Baseline du cliquet Kyverno (scripts/policy-check.sh). Une ligne = une violation existante : <politique><TAB><ns>/<Kind>/<nom>.
-# Ne jamais ajouter de ligne a la main pour faire passer une PR : corriger le manifeste. Resserrer avec : just policy-baseline-update.
+# Ne jamais ajouter de ligne a la main pour faire passer une PR : corriger le manifeste. Resserrer avec : mise run policy-baseline-update.
 platform-baseline-drop-all-capabilities	agent-sandbox-system/Deployment/agent-sandbox-controller
 platform-baseline-drop-all-capabilities	external-dns-private/Deployment/external-dns-private
 platform-baseline-drop-all-capabilities	falco/DaemonSet/falco
