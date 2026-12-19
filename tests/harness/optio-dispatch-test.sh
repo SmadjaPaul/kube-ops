@@ -934,13 +934,13 @@ run_dispatch "$dir" --apply
 expect_counter "$dir" created 0 bounded-retry-had-pr
 cases=$((cases + 1))
 
-# Une seule place libre : le sélecteur la réserve encore à une revue que le dispatch ignore (PLT-915, la PR du sélecteur la rend au ticket).
+# Une seule place libre et une PR ouverte : le ticket est créé (PLT-915, plus de place réservée à une revue).
 dir="$(setup_case one-place linear-one-ticket.json optio-tasks-empty.json github-pulls-new-head.json)"
 write_tasks "$dir" '[range(1; 3) as $i | task("r\($i)"; "[PLT-\(800 + $i)] travail"; "running")]
   + [task("w42"; "[PLT-842] travail"; "pr_opened") | with_pr(42)]'
 run_dispatch "$dir" --apply
 expect_rc "$dir" 0 one-place
-expect_counter "$dir" created 0 one-place
+expect_counter "$dir" created 1 one-place
 cases=$((cases + 1))
 
 # Un ticket d'un autre dépôt : son URL et la consigne de merge.
@@ -2787,6 +2787,64 @@ expect_rc "$dir" 1 retry-linear-error
 expect_counter "$dir" retried 0 retry-linear-error
 expect_posts "$dir" "/retry" 0 retry-linear-error
 cases=$((cases + 1))
+
+
+# Le filtre Linear croise équipe et numéro (« and ») : plus de 50 tickets dans
+# l'équipe, deux équipes, un ticket demandé non rendu.
+universe_ticket='def ticket($id): {identifier: $id, state: {type: "started", name: "In Progress"},
+  labels: {nodes: [{name: "wip:optio"}]}, assignee: null};'
+
+skipped_unread() {
+  jq -e --arg id "$2" 'any(.skipped[]; .id == $id
+    and .reason == "ticket absent du résultat Linear : pas de reprise")' \
+    <<<"$(actions_of "$1")" >/dev/null
+}
+
+dir="$(setup_case retry-two-teams linear-empty.json optio-tasks-empty.json github-pulls-empty.json)"
+write_tasks "$dir" '[("PLT-483", "PLT-600", "PRD-483", "PLT-999") as $id
+  | task($id; "[" + $id + "] reproduction"; "failed")]'
+jq -n "$universe_ticket"' [ticket("PLT-483"), ticket("PRD-483"), ticket("PRD-600"),
+  (range(556; 607) | ticket("PLT-\(.)"))]' >"$dir/linear-universe.json"
+run_dispatch "$dir" --apply --slots 10
+expect_rc "$dir" 0 retry-two-teams
+for id in PLT-483 PLT-600 PRD-483; do
+  grep -q "/api/tasks/$id/retry" "$dir/calls.log" ||
+    fail "reason=missing_retry case=retry-two-teams id=$id actions=$(actions_of "$dir")"
+done
+expect_posts "$dir" "/retry" 3 retry-two-teams
+skipped_unread "$dir" "[PLT-999] reproduction" ||
+  fail "reason=missing_unread_skip case=retry-two-teams actions=$(actions_of "$dir")"
+cases=$((cases + 1))
+
+# Deux lots (51 tickets). PLT-1050, demandé par le second, n'est pas rendu par lui ;
+# le premier le rend sans l'avoir demandé : cette réponse n'autorise aucune reprise.
+dir="$(setup_case retry-unrequested linear-empty.json optio-tasks-empty.json github-pulls-empty.json)"
+write_tasks "$dir" '[range(1000; 1051) | task("t\(.)"; "[PLT-\(.)] reproduction"; "failed")]'
+jq -n "$universe_ticket"' [range(1000; 1050) | ticket("PLT-\(.)")]' >"$dir/linear-universe.json"
+jq -n "$universe_ticket"' [ticket("PLT-1050")]' >"$dir/linear-leak.json"
+run_dispatch "$dir" --apply --slots 60
+expect_rc "$dir" 0 retry-unrequested
+[[ "$(count_bodies "$dir" 'query OptioRetry')" == 2 ]] ||
+  fail "reason=unexpected_batches case=retry-unrequested"
+expect_posts "$dir" "/retry" 50 retry-unrequested
+grep -q "/api/tasks/t1050/retry" "$dir/calls.log" &&
+  fail "reason=unrequested_ticket_authorized_retry case=retry-unrequested"
+skipped_unread "$dir" "[PLT-1050] reproduction" ||
+  fail "reason=missing_unread_skip case=retry-unrequested actions=$(actions_of "$dir")"
+cases=$((cases + 1))
+
+# Checks ou statuts GitHub illisibles (quota anonyme, 403) ou réponse 200 vide : une PR ouverte
+# ne crée aucune tâche (ni REVUE ni CORRIGE, PLT-915) et le dispatch ne tombe pas en erreur.
+for variant in 'github-check-runs.json|403' 'github-status.json|403' \
+  'github-check-runs.json|empty' 'github-status.json|empty'; do
+  file="${variant%|*}"; mode="${variant#*|}"
+  dir="$(setup_case "scope-unreadable-$file-$mode" linear-empty.json optio-tasks-pr-failing.json github-pulls-new-head.json)"
+  if [ "$mode" = 403 ]; then printf '403\n' >"$dir/$file.status"; else : >"$dir/$file"; fi
+  run_dispatch "$dir" --apply
+  expect_rc "$dir" 0 "scope-unreadable-$file-$mode"
+  expect_posts "$dir" "/api/tasks" 0 "scope-unreadable-$file-$mode"
+  cases=$((cases + 1))
+done
 
 # --- 23. PLT-651 : une tâche figée libère sa place et laisse un avis -----------
 gate_case_begin "23. PLT-651 : une tâche figée libère sa place et laisse un avis"

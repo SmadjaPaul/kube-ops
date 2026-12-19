@@ -530,7 +530,7 @@ def quota_failure:
 
 # --- étape 5 : tickets sur les places restantes ------------------------------
 
-| ($free_slots - ($chosen | length)) as $remaining
+| $free_slots as $remaining  # PLT-915 : revues et corrections ne prennent plus de place (le dispatch les ignore)
 | ([$decided[] | select(.skip_reason == null)]) as $eligible
 | ($eligible | sort_by([(.priority | prio_rank), (.labels | palier_rank), (- .unblocks),
                         .createdAt, .identifier])) as $ordered

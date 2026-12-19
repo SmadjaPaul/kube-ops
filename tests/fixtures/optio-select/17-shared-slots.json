@@ -64,7 +64,18 @@
     ]
   },
   "expected": {
-    "create_tasks": [],
+    "create_tasks": [
+      {
+        "identifier": "PLT-610",
+        "name": "[PLT-610] Reprise du graphique de latence",
+        "title": "Reprise du graphique de latence",
+        "repo": "kube-ops",
+        "url": "https://linear.app/boule/issue/PLT-610/reprise-du-graphique-de-latence",
+        "priority": 1,
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "description": "Reprise du graphique de latence.\n\nDépôt: kube-ops\n"
+      }
+    ],
     "create_reviews": [
       {
         "prNumber": 601,
