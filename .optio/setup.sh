@@ -10,8 +10,8 @@
 #
 # Amorce de mise : binaire de la release officielle, somme de controle ecrite ici
 # (meme valeur que MISE_SHA256 de la CI de dev-toolchain). Un binaire mise deja
-# present n'est reutilise que s'il annonce la version voulue ; jamais de repli sur
-# un binaire de cache sans verification.
+# present n'est reutilise que si sa somme est celle de la release ; jamais de repli
+# sur un binaire de cache sans verification.
 #
 # Contrat de sortie (inchange) : une ligne par outil (`SETUP_TOOL=OK ...` ou
 # `SETUP_TOOL=ABSENT ...`), puis `SETUP_SUMMARY=...`, et un code de retour toujours
@@ -74,6 +74,19 @@ blocked() { # raison [detail]
   exit 0
 }
 
+# Commande bornee par le budget restant (marge de 15 s pour la fin du script).
+# Rend 124 si la borne est atteinte, 125 s'il ne reste pas assez de temps.
+bounded() { # commande...
+  local left
+  left="$(remaining_seconds)"
+  [ "$left" -gt 20 ] || return 125
+  if command -v timeout >/dev/null 2>&1; then
+    timeout --kill-after=5 $((left - 15)) "$@"
+  else
+    "$@"
+  fi
+}
+
 # Telechargement borne par le budget restant.
 download() { # url destination
   local timeout=$DOWNLOAD_TIMEOUT_SECONDS left
@@ -83,13 +96,13 @@ download() { # url destination
   curl -fsSL --max-time "$timeout" -o "$2" "$1"
 }
 
-# Amorce de mise : binaire de la release, somme de controle verifiee avant usage.
+# Amorce de mise : binaire de la release, somme de controle verifiee avant usage
+# (un mise deja present est reutilise seulement si sa somme est celle de la release).
 # Rend 0 (pret), 1 (indisponible) ou 2 (somme de controle differente).
 ensure_mise() { # plateforme sha256
-  local platform=$1 expected=$2 asset url binary="$BIN_DIR/mise" staged current
-  if [ -x "$binary" ]; then
-    current="$("$binary" --version 2>/dev/null || true)"
-    case "$current" in "$MISE_VERSION "*) return 0 ;; esac
+  local platform=$1 expected=$2 asset url binary="$BIN_DIR/mise" staged
+  if [ -x "$binary" ] && [ "$(sha256_of "$binary")" = "$expected" ]; then
+    return 0
   fi
   asset="mise-v${MISE_VERSION}-${platform}"
   url="https://github.com/jdx/mise/releases/download/v${MISE_VERSION}/${asset}"
@@ -127,12 +140,12 @@ install_pyyaml() {
     report_absent "$PYYAML_PACKAGE" "$PYYAML_VERSION" python_unavailable
     return 1
   fi
-  if [ "$(remaining_seconds)" -le 10 ]; then
+  if [ "$(remaining_seconds)" -le 20 ]; then
     report_absent "$PYYAML_PACKAGE" "$PYYAML_VERSION" deadline_exceeded
     return 1
   fi
   log_file="$TMP_ROOT/pyyaml.pip.log"
-  if ! "$python" -m pip install --quiet --no-cache-dir --disable-pip-version-check \
+  if ! bounded "$python" -m pip install --quiet --no-cache-dir --disable-pip-version-check \
     --only-binary=:all: "$PYYAML_PACKAGE==$PYYAML_VERSION" >"$log_file" 2>&1; then
     report_absent "$PYYAML_PACKAGE" "$PYYAML_VERSION" install_failed
     return 1
@@ -147,7 +160,7 @@ install_pyyaml() {
 }
 
 main() {
-  local platform sha toolchain_dir installed=0 absent=0 dir file name tool version listing status
+  local platform sha toolchain_dir installed=0 absent=0 dir file name tool version state listing status install_reason
 
   [ "${OPTIO_SETUP_OS:-$(uname -s)}" = Linux ] || blocked unsupported_os "os=${OPTIO_SETUP_OS:-$(uname -s)}"
   case "$(uname -m)" in
@@ -170,8 +183,18 @@ main() {
   fetch_toolchain "$toolchain_dir" || blocked toolchain_unavailable "sha=$DEV_TOOLCHAIN_SHA"
 
   export MISE_YES=1 MISE_AUTO_UPDATE=false MISE_AUTO_INSTALL=false MISE_TRUSTED_CONFIG_PATHS="$toolchain_dir"
-  if ! (cd "$toolchain_dir" && "$BIN_DIR/mise" install --locked >"$TMP_ROOT/mise.log" 2>&1); then
-    blocked mise_install_failed "sha=$DEV_TOOLCHAIN_SHA log_tail=$(tail -n 3 "$TMP_ROOT/mise.log" | tr '\n' ' ')"
+  # Un echec d'installation n'est pas fatal : les outils deja presents sont lies et
+  # chaque outil manquant est signale ABSENT (comme avant PLT-925).
+  install_reason=""
+  (cd "$toolchain_dir" && bounded "$BIN_DIR/mise" install --locked >"$TMP_ROOT/mise.log" 2>&1)
+  case $? in
+    0) ;;
+    124 | 137) install_reason="mise_install_timeout" ;;
+    125) install_reason="deadline_exceeded" ;;
+    *) install_reason="mise_install_failed" ;;
+  esac
+  if [ -n "$install_reason" ]; then
+    log "SETUP_WARN reason=$install_reason log_tail=$(tail -n 3 "$TMP_ROOT/mise.log" 2>/dev/null | tr '\n' ' ')"
   fi
 
   # Executables de chaque outil installe, liens dans BIN_DIR (en tete du PATH des taches).
@@ -185,12 +208,21 @@ main() {
     done
   done < <(cd "$toolchain_dir" && "$BIN_DIR/mise" bin-paths 2>/dev/null)
 
-  listing="$(cd "$toolchain_dir" && "$BIN_DIR/mise" ls --current 2>/dev/null | awk '{print $1 "\t" $2}')"
-  while IFS=$'\t' read -r tool version; do
+  listing="$(cd "$toolchain_dir" && "$BIN_DIR/mise" ls --current 2>/dev/null | awk '{ s = ($3 == "(missing)") ? "missing" : "ok"; print $1 "\t" $2 "\t" s }')"
+  while IFS=$'\t' read -r tool version state; do
     [ -n "$tool" ] || continue
-    report_ok "$tool" "$version" installed
-    installed=$((installed + 1))
+    if [ "$state" = ok ]; then
+      report_ok "$tool" "$version" installed
+      installed=$((installed + 1))
+    else
+      report_absent "$tool" "$version" "${install_reason:-not_installed}"
+      absent=$((absent + 1))
+    fi
   done <<<"$listing"
+  if [ -n "$install_reason" ] && [ "$absent" -eq 0 ]; then
+    report_absent dev-toolchain "$DEV_TOOLCHAIN_SHA" "$install_reason"
+    absent=$((absent + 1))
+  fi
 
   if install_pyyaml; then
     installed=$((installed + 1))

@@ -19,6 +19,12 @@ lui-même vient de la release officielle (version et sommes de contrôle écrite
 dont la somme diffère est refusé (`SETUP_SUMMARY=BLOCKED reason=mise_checksum_mismatch`), sans repli sur un
 binaire non vérifié. Changer de version d'outil = changer le SHA, par PR.
 
+Limites connues (revue adverse, PLT-925) : le tarball codeload de dev-toolchain n'a pas de somme propre, le SHA de
+commit complet fixe son contenu et `mise.lock` protège chaque outil ; `scripts/optio/preflight.sh` lit encore le
+`mise.toml` et le `mise.lock` du dépôt, pas ceux de dev-toolchain (suivi à ouvrir). `mise install` et `pip` sont
+bornés par le budget restant (`timeout`) : au-delà, `SETUP_WARN reason=mise_install_timeout`, les outils déjà
+installés sont liés et les autres signalés ABSENT.
+
 ## Ce que fait `.optio/setup.sh`
 
 - **Sans privilège** : tout est écrit dans `$HOME/.local/bin`, déjà en tête du PATH des execs de tâche

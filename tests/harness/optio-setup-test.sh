@@ -47,9 +47,20 @@ cat >"$fx/mise" <<EOF
 #!/usr/bin/env bash
 case "\$1" in
   --version) echo "2026.12.2 linux-x64 (test)" ;;
-  install) if [ -n "\${FAKE_MISE_INSTALL_FAILS:-}" ]; then echo boom >&2; exit 1; fi; [ "\${2:-}" = "--locked" ] || exit 2 ;;
+  install)
+    # Le mise.toml genere doit inclure les cinq modules ; sinon l'installation echoue.
+    for m in base kube python node ci; do grep -q "modules/\$m.toml" mise.toml || { echo "module \$m absent" >&2; exit 4; }; done
+    grep -q '^include = \[' mise.toml || exit 4
+    [ -n "\${FAKE_MISE_SLEEPS:-}" ] && sleep 30
+    if [ -n "\${FAKE_MISE_INSTALL_FAILS:-}" ]; then echo boom >&2; exit 1; fi
+    [ "\${2:-}" = "--locked" ] || exit 2 ;;
   bin-paths) echo "$fx/installs/jq/bin"; echo "$fx/installs/python/bin" ;;
-  ls) printf 'jq  1.8.2  mise.toml  1.8.2\npython  3.12.13  mise.toml  3.12\n' ;;
+  ls)
+    if [ -n "\${FAKE_MISE_INSTALL_FAILS:-}" ]; then
+      printf 'jq  1.8.2  mise.toml  1.8.2\nkubectl  1.38.0 (missing)  mise.toml  1.38.0\n'
+    else
+      printf 'jq  1.8.2  mise.toml  1.8.2\npython  3.12.13  mise.toml  3.12\n'
+    fi ;;
   *) exit 3 ;;
 esac
 EOF
@@ -123,11 +134,30 @@ code=$?
 [ "$code" -eq 0 ] || fail "reason=nonzero_exit_on_download_failure code=$code"
 assert_contains "$output" "SETUP_SUMMARY=BLOCKED reason=toolchain_unavailable"
 
-# Echec de mise install : signale, jamais fatal.
+# Echec de mise install : signale outil par outil, les outils presents sont lies, jamais fatal.
 output="$(run_setup bin-fail FAKE_MISE_INSTALL_FAILS=1)"
 code=$?
 [ "$code" -eq 0 ] || fail "reason=nonzero_exit_on_install_failure code=$code"
-assert_contains "$output" "SETUP_SUMMARY=BLOCKED reason=mise_install_failed"
+assert_contains "$output" "SETUP_WARN reason=mise_install_failed"
+assert_contains "$output" "SETUP_TOOL=OK tool=jq version=1.8.2 state=installed"
+assert_contains "$output" "SETUP_TOOL=ABSENT tool=kubectl version=1.38.0 reason=mise_install_failed"
+assert_contains "$output" "SETUP_SUMMARY=DONE"
+[ "$("$tmp/bin-fail/jq")" = "jq-1.8.2" ] || fail "reason=present_tool_not_linked_after_failure"
+
+# mise bloque : la borne de duree l'interrompt, le pod demarre.
+if command -v timeout >/dev/null 2>&1; then
+  start=$(date +%s)
+  output="$(run_setup bin-slow FAKE_MISE_SLEEPS=1 OPTIO_SETUP_DEADLINE=25)"
+  code=$?
+  [ "$code" -eq 0 ] || fail "reason=nonzero_exit_on_timeout code=$code"
+  [ $(($(date +%s) - start)) -lt 25 ] || fail "reason=install_not_bounded"
+  assert_contains "$output" "reason=mise_install_timeout"
+fi
+
+# mise deja present avec la bonne somme : pas de nouveau telechargement.
+: >"$tmp/curl.log"
+run_setup bin-ok >/dev/null
+if grep -q "jdx/mise" "$tmp/curl.log"; then fail "reason=mise_downloaded_again"; fi
 
 # Systeme non Linux.
 output="$(run_setup bin-os OPTIO_SETUP_OS=Darwin)"
