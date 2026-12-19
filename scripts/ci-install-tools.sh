@@ -34,7 +34,7 @@ fetch() { # URL SHA256 DEST
 need() { command -v "$1" >/dev/null 2>&1 && [[ ${CI_TOOLS_FORCE:-} != 1 ]]; }
 need kubectl || { fetch https://dl.k8s.io/release/v1.36.3/bin/linux/$arch/kubectl $sha_kubectl "$bin/kubectl"; chmod +x "$bin/kubectl"; }
 need jq || { fetch https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-linux-$arch $sha_jq "$bin/jq"; chmod +x "$bin/jq"; }
-need yq || { fetch https://github.com/mikefarah/yq/releases/download/v4.55.1/yq_linux_$arch $sha_yq "$bin/yq"; chmod +x "$bin/yq"; }
+need yq || { fetch "https://github.com/mikefarah/yq/releases/download/v4.55.1/yq_linux_${arch}" "$sha_yq" "$bin/yq"; chmod +x "$bin/yq"; }
 need just || {
   fetch https://github.com/casey/just/releases/download/1.59.0/just-1.59.0-$just_arch-unknown-linux-musl.tar.gz $sha_just "$tmp/just.tgz"
   tar -xzf "$tmp/just.tgz" -C "$tmp" just && install -m 0755 "$tmp/just" "$bin/just"
