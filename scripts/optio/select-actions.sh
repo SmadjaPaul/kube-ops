@@ -82,10 +82,12 @@ set -euo pipefail
 # Seule exclusion par le texte (décision de Paul du 30/11) : un ticket qui demande un apply
 # OpenTofu ou Terraform sur le serveur (Proxmox ou Talos). Chaque motif est une expression
 # régulière insensible à la casse, cherchée dans le titre et la description ; tous doivent
-# correspondre. Pas de « (?=…) » : sur un long texte, jq échoue (retry-limit-in-match) et
+# correspondre. PLT-639 : avant la recherche, on retire les adresses linear.app et github.com (leur slug cite
+# « apply ») et les jetons d'épinglage `outil@version` des seuls outils connus (`terraform@1.17.3`, jamais `talos@`), faux positifs de PLT-442.
+# Pas de « (?=…) » : sur un long texte, jq échoue (retry-limit-in-match) et
 # tout le passage tombe.
 readonly FORBIDDEN_ZONES='[{"term": "apply Proxmox ou Talos",
-  "patterns": ["proxmox|talos", "\\bapply\\b|terraform|opentofu|\\btofu\\b"]}]'
+  "patterns": ["proxmox|talos", "apply|applie|appliqu|terraform|opentofu|\\btofu\\b"]}]'
 
 # Dépôts qu'un ticket peut désigner par sa ligne « Dépôt: <nom> ».
 # PLT-533 : tentatives d'un ticket dont les tâches finissent sans PR.
@@ -420,7 +422,9 @@ def quota_failure:
 
 | [$issues[]
    | . as $i
-   | ($i.title + "\n" + $i.description) as $text
+   | (($i.title + "\n" + $i.description)
+      | gsub("https?://(linear\\.app|github\\.com)/[^ )\"\n>]+"; " ")
+      | gsub("\\b(terraform|opentofu|tofu|node|python|talosctl|kubectl|helm|kustomize|gitleaks|semgrep|osv-scanner)@[0-9][A-Za-z0-9._+-]*"; " ")) as $text
    | ([$forbidden[] | select(all(.patterns[]; . as $p | $text | test($p; "i"))) | .term]) as $zones
    | ([$works[] | select((.name | startswith("[" + $i.identifier + "]")))]) as $own
    | ($own | map(select(.name | startswith("[" + $i.identifier + "] vérification RUNTIME")) | not)) as $code

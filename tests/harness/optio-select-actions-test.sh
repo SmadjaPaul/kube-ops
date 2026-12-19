@@ -327,6 +327,33 @@ jq -e '[.create_tasks[].identifier] == ["PLT-973"]
   "$tmp/zone-out.json" >/dev/null ||
   fail "reason=unexpected_zone_rejections out=$(cat "$tmp/zone-out.json")"
 
+# PLT-639 : PLT-442 cite Proxmox, des épinglages de version et une adresse dont le slug contient
+# « plan-apply-plan » : il passe. Chaque formulation d'un apply sur Proxmox ou Talos reste écartée.
+jq -n '{data: {issues: {nodes: [
+  {identifier: "PLT-990", title: "CI ARC : scale set kube-ops sans jeton pour les jobs hébergés, et branchement de drift.py --local", description: "Dérive supplémentaire node@26.14.0, python@3.15.3, talosctl@1.14.7, terraform@1.17.3 : reprendre artifact existant, pas de branche doublon.\n#975 Proxmox STATIC vert mais plan ARC SKIPPED, ne pas merger sans plan VM101 non destructif.\nporteur du besoin « runner à identité minimale » des tickets ARC <issue id=\"ee488fb9\" label=\"PLT-294\" href=\"https://linear.app/boule/issue/PLT-294/arc-stripe-profil-dauth-jeton-doppler-dedie-admission-plan-apply-plan\" /> et <issue id=\"8fd3dc03\" label=\"PLT-295\" href=\"https://linear.app/boule/issue/PLT-295/arc-google-cloud-build-identite-gcp-pour-arc-wif-admission-plan-plan\" />.\nDépôt: kube-ops\n", priority: 2},
+  {identifier: "PLT-960", title: "Hôte", description: "tofu apply sur https://pve.proxmox.lan:8006\nDépôt: kube-ops\n", priority: 1},
+  {identifier: "PLT-961", title: "Hôte", description: "Lancer terraform apply sur https://talos-node-3.lan\nDépôt: kube-ops\n", priority: 1},
+  {identifier: "PLT-962", title: "Hôte", description: "tofu apply https://talos.lan/x\nDépôt: kube-ops\n", priority: 1},
+  {identifier: "PLT-963", title: "Jeton", description: "talos@1.9 apply\nDépôt: kube-ops\n", priority: 1},
+  {identifier: "PLT-964", title: "Jeton", description: "tofu apply talos@1.9.0 node\nDépôt: kube-ops\n", priority: 1},
+  {identifier: "PLT-991", title: "Talos : mise à jour du nœud 3", description: "Appliquer la config machine\nDépôt: kube-ops\n", priority: 1},
+  {identifier: "PLT-992", title: "Config", description: "talosctl apply-config --insecure -n 10.0.0.5\nDépôt: kube-ops\n", priority: 1},
+  {identifier: "PLT-993", title: "Racine", description: "Lancer tofu apply sur la racine, puis redémarrer le contrôleur sur le cluster Proxmox\nDépôt: kube-ops\n", priority: 1},
+  {identifier: "PLT-994", title: "Cluster", description: "Proxmox : lancer tofu\napply\nDépôt: kube-ops\n", priority: 1},
+  {identifier: "PLT-995", title: "Outil", description: "Proxmox avec tofu.\nDépôt: kube-ops\n", priority: 1},
+  {identifier: "PLT-996", title: "Outil", description: "Proxmox (tofu)\nDépôt: kube-ops\n", priority: 1},
+  {identifier: "PLT-997", title: "Outil", description: "Talos puis terraform\nDépôt: kube-ops\n", priority: 1},
+  {identifier: "PLT-998", title: "Ressource", description: "talos_machine_configuration_apply\nDépôt: kube-ops\n", priority: 1},
+  {identifier: "PLT-999", title: "Forme", description: "Proxmox : applies, applied, applique, appliqué\nDépôt: kube-ops\n", priority: 1},
+  {identifier: "PLT-989", title: "Ticket sain", description: "Talos sans autre mot\nDépôt: kube-ops\n", priority: 1}
+]}}}' >"$tmp/zone2-linear.json"
+bash "$script" --linear "$tmp/zone2-linear.json" --work "$tmp/repos-work.json" >"$tmp/zone2-out.json"
+jq -e '([.create_tasks[].identifier] | sort) == ["PLT-989", "PLT-990"]
+  and ([.skipped[] | select(.rule == "zone interdite") | .id] | sort)
+      == ["PLT-960", "PLT-961", "PLT-962", "PLT-963", "PLT-964", "PLT-991", "PLT-992", "PLT-993", "PLT-994", "PLT-995", "PLT-996", "PLT-997", "PLT-998", "PLT-999"]' \
+  "$tmp/zone2-out.json" >/dev/null ||
+  fail "reason=unexpected_zone_pinning out=$(cat "$tmp/zone2-out.json")"
+
 # Un long ticket qui ne correspond qu'à un motif ne fait pas échouer le passage.
 jq -n '{data: {issues: {nodes: [
   {identifier: "PLT-980", title: "Long", description: (("Texte de ticket sans rapport. " * 4000) + "\nDépôt: kube-ops\n"), priority: 1},

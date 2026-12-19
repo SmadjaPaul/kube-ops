@@ -1393,6 +1393,29 @@ class RejudgeTest(unittest.TestCase):
             "body": f"optio-triage [{triage.content_hash(base)}] écarté", "createdAt": "2026-10-01T00:00:00Z"}]})
         self.assertTrue(self.judged(old))
 
+    def test_notes_without_verdict_do_not_count_in_the_cap(self):
+        # PLT-639: « PR contradictoire » and « orphelin » notes never freeze a ticket (PLT-806, PLT-834).
+        ticket = self.marked("later", 8)
+        marker = ticket["comments"]["nodes"][0]
+        note = lambda text, d: dict(marker, body=marker["body"].replace("|later)", "|)").replace("texte", text),
+                                    createdAt=(NOW - dt.timedelta(days=d)).isoformat())
+        notes = [note("PR contradictoire https://github.com/o/r/pull/1 : x", 1),
+                 note("orphelin depuis hier", 2), note("PR contradictoire https://github.com/o/r/pull/2 : x", 3)]
+        self.assertEqual([], triage.counted(notes))
+        stale = [dict(n, body=n["body"].replace(triage.content_hash(issue("PLT-1", labels=("J5",), priority=3)), "00")) for n in notes]
+        self.assertFalse(self.judged(dict(ticket, comments={"nodes": stale})))
+
+    def test_five_orphan_notes_do_not_freeze_but_three_judgements_still_do(self):
+        # PLT-639: 5 « orphelin » notes plus 2 judgements stay under the cap; a third judgement freezes.
+        ticket = self.marked("later", 8)
+        marker = ticket["comments"]["nodes"][0]
+        at = lambda d, body=None: dict(marker, body=body or marker["body"],
+                                       createdAt=(NOW - dt.timedelta(days=d)).isoformat())
+        orphan = marker["body"].replace("|later)", "|)").replace("texte", "orphelin depuis hier")
+        notes = [at(d, orphan) for d in (11, 12, 13, 14, 15)]
+        self.assertFalse(self.judged(dict(ticket, comments={"nodes": notes + [at(9), at(10)]})))
+        self.assertTrue(self.judged(dict(ticket, comments={"nodes": notes + [at(8), at(9), at(10)]})))
+
     def test_three_judgements_in_21_days_freeze_the_ticket(self):
         ticket = self.marked("later", 8)
         marker = ticket["comments"]["nodes"][0]
