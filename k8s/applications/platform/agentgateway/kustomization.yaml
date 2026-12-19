@@ -11,3 +11,4 @@ resources:
   - optio-key.yaml
   - optio-pi-key.yaml
   - review-llm-key.yaml
+  - minimax-quota-exporter.yaml

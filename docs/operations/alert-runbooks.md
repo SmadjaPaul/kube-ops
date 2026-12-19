@@ -306,3 +306,18 @@ PLT-664 (top 5 du bruit d'alertes, 30/11/2026) : `ArgoCDOrphanedResourcesPresent
 - **Signal** : la veille du triage (`optio-triage-watch`) n'a aucun succès visible depuis 30 minutes : le triage n'est pas surveillé. Propriétaire : Paul.
 - **Première vérification** : `get cronjob,jobs -n optio`, puis `logs job/<job optio-triage-watch> -n optio`.
 - **Action** : corriger la cause (base, politique réseau, image) dans `k8s/applications/platform/optio/triage-watch.yaml`.
+
+### MiniMaxQuotaWindowExhausted
+- **Signal** : l'API officielle du forfait MiniMax Token Plan donne le statut 2 (épuisé) pour la fenêtre `window` (`5h` ou `weekly`) de la clé partagée de la Factory. L'heure de reset est dans l'annotation.
+- **Première vérification** : [docs/operations/minimax-quota.md](minimax-quota.md) ; `minimax_quota_status`, `minimax_quota_end_time_ms` et `minimax_quota_usage_info` dans Prometheus.
+- **Action** : aucune côté cluster. Fenêtre `5h` : les 429 `Token Plan usage limit has been reached` cessent au reset. Fenêtre `weekly` : réduire la consommation (voir PLT-603) ou attendre le reset hebdomadaire.
+
+### MiniMaxQuotaWeeklyHigh
+- **Signal** : la fenêtre hebdomadaire du forfait MiniMax est à 80 % ou plus (étiquette `used_percent`).
+- **Première vérification** : [docs/operations/minimax-quota.md](minimax-quota.md) ; consommation par clé dans le tableau de bord Agentgateway.
+- **Action** : lever le pied sur les lanes les plus gourmandes avant l'épuisement ; sinon rien.
+
+### MiniMaxQuotaExporterDown
+- **Signal** : `json_exporter` ne lit plus l'API `remains_percent` (scrape en échec 15 min, ou `base_resp.status_code` différent de 0 : 1016 clé invalide, 1003 refus).
+- **Première vérification** : `bash scripts/kubectl-ro.sh -n agentgateway logs deploy/minimax-quota-exporter` ; la clé est `MINIMAX_API_KEY` du Secret `agentgateway-runtime` (ne jamais l'afficher).
+- **Action** : 1016 : la clé Doppler `APP_MINIMAX_TOKEN_PLAN_API_KEY` est invalide, geste de Paul. Sinon vérifier la politique Cilium `minimax-quota-exporter` (egress `api.minimax.io:443`).
