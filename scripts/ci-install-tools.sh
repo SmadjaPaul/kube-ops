@@ -9,7 +9,7 @@ case "$(uname -m)" in
   x86_64) arch=amd64; just_arch=x86_64
     sha_kubectl=ebbd080e7c2e275093b55915722043257eb24004363e20acb3c4d71919f88336
     sha_jq=b1c22172dd303f3be49e935aa56aa48a8b7a46e0bc838b4997d3bb451495870f
-    sha_yq=129534601871538efe0ba4c5e62a34fb1d5f469bcb975c4fddeb467d82974973
+    sha_yq=6e92be74575f4a03255b0aff9f7fcba37071a26c955387d4f62ca21ed4e190e9
     sha_just=409044617b6f06517c1035e55ca38c8c856ff8b650e41bc2aa1ef82d5903a23e
     sha_kustomize=029a7f0f4e1932c52a0476cf02a0fd855c0bb85694b82c338fc648dcb53a819d
     sha_helm=86584a54def73570558f66f5111cc53dfed56689637ae32c1201205d494f54fb
@@ -17,7 +17,7 @@ case "$(uname -m)" in
   aarch64|arm64) arch=arm64; just_arch=aarch64
     sha_kubectl=3d86f24401c41ae5a46ac50eef8865fe891d3647d324a0836f6c63757a126e62
     sha_jq=8b85c817833814ddca00a144c33705546355afccf0cf39b188f3cdb48b852309
-    sha_yq=89f69310b61b68d1245065a1241d1fc843f7a36cd6103ffd77ad987613bd1b67
+    sha_yq=69d0349df0e6b6bcedc7261d4672c09169505fbbbce277e4a20dcec8ee7580e9
     sha_just=23871b1702bfd550fb5f901778fd4290ecf2ee034a45a889fbe96d89b188086d
     sha_kustomize=0953ea3e476f66d6ddfcd911d750f5167b9365aa9491b2326398e289fef2c142
     sha_helm=31c5794dd55c66a51e6b7d2e2ac7a114ae8b1de41ff1d9ba51748ac973b06a08
@@ -34,7 +34,7 @@ fetch() { # URL SHA256 DEST
 need() { command -v "$1" >/dev/null 2>&1 && [[ ${CI_TOOLS_FORCE:-} != 1 ]]; }
 need kubectl || { fetch https://dl.k8s.io/release/v1.36.3/bin/linux/$arch/kubectl $sha_kubectl "$bin/kubectl"; chmod +x "$bin/kubectl"; }
 need jq || { fetch https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-linux-$arch $sha_jq "$bin/jq"; chmod +x "$bin/jq"; }
-need yq || { fetch https://github.com/mikefarah/yq/releases/download/v4.54.3/yq_linux_$arch $sha_yq "$bin/yq"; chmod +x "$bin/yq"; }
+need yq || { fetch https://github.com/mikefarah/yq/releases/download/v4.55.1/yq_linux_$arch $sha_yq "$bin/yq"; chmod +x "$bin/yq"; }
 need just || {
   fetch https://github.com/casey/just/releases/download/1.59.0/just-1.59.0-$just_arch-unknown-linux-musl.tar.gz $sha_just "$tmp/just.tgz"
   tar -xzf "$tmp/just.tgz" -C "$tmp" just && install -m 0755 "$tmp/just" "$bin/just"
