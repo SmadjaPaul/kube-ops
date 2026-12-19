@@ -1,4 +1,5 @@
-# PLT-542: the Pi image, for the agent pods of the admitted repositories only. Optio 0.26.9 has no image
+# PLT-542: the Pi image, for the agent pods of the admitted repositories only (exactly `pi.admit` of
+# scripts/optio/pi-release.json, checked by tests/harness/optio-pi-image-test.sh; PLT-960). Optio 0.26.9 has no image
 # per repository (the task worker passes the preset alone, and every preset shares one prefix and one
 # tag), and it cannot set imagePullSecrets on the pods it creates. This policy changes, at pod
 # creation, the image of the main container and adds the pull secret `optio-ghcr-pull`. The other
@@ -57,9 +58,10 @@ spec:
         - key: optio.repo-url
           operator: In
           values:
-            - https___github.com_smadjapaul_terraform-provider-aiostreams
             - https___github.com_smadjapaul_agent-harness
             - https___github.com_smadjapaul_website
+            - https___github.com_smadjapaul_kube-ops
+            - https___github.com_smadjapaul_atlas
 
 ---
 apiVersion: admissionregistration.k8s.io/v1
@@ -98,6 +100,7 @@ spec:
         - key: optio.repo-url
           operator: In
           values:
-            - https___github.com_smadjapaul_terraform-provider-aiostreams
             - https___github.com_smadjapaul_agent-harness
             - https___github.com_smadjapaul_website
+            - https___github.com_smadjapaul_kube-ops
+            - https___github.com_smadjapaul_atlas
