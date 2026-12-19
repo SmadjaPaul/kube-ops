@@ -262,3 +262,5 @@ tests/harness/token-deadlines-test.sh
 tests/harness/maison-token-registry-test.sh
 # Avertissement de taille de PR non bloquant (hook pre-commit).
 tests/harness/pr-size-warning-test.sh
+# PLT-942 : le janitor de PVC orphelins Optio ne supprime que l'orphelin propre (gardes, relecture, aucun quota).
+tests/harness/optio-orphan-pvc-janitor-test.sh
