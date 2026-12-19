@@ -18,7 +18,7 @@ Contributions are welcome. This repository is the canonical GitOps desired state
 
 Before opening a pull request, run the checks relevant to the files you changed:
 
-- **Repository checks:** `mise exec -- just check`.
+- **Repository checks:** `mise run check`.
 - **Kubernetes manifests:** render the modified Kustomize tree and verify schemas.
 - **Website/docs:** from `website/`, run `npm install`, `npm run typecheck`, and the configured lint checks.
 - **Docker images:** validate or build only the image definitions you changed.
