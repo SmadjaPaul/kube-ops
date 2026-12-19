@@ -1,0 +1,1283 @@
+diff --git a/tests/harness/optio-dispatch-test.sh b/tests/harness/optio-dispatch-test.sh
+index 9ca1f2123..d7b9ec1de 100755
+--- a/tests/harness/optio-dispatch-test.sh
++++ b/tests/harness/optio-dispatch-test.sh
+@@ -457,6 +457,440 @@ expect_output_shape() {
+ 
+ cases=0
+ 
++test_file="$repo_root/tests/harness/optio-dispatch-test.sh"
++fixture_dir="$repo_root/tests/fixtures/optio-dispatch"
++bash_list="$repo_root/scripts/check-bash-tests.list"
++intake="$repo_root/docs/operations/optio-intake.md"
++case_group_1() {
++
++command -v jq >/dev/null || { echo "OPTIO_DISPATCH=BLOCKED reason=jq_required"; exit 2; }
++
++tmp="$(mktemp -d)"
++trap 'rm -rf "$tmp"' EXIT
++# Horloge fixe : le même instant de référence donne le libellé du reset et sa date
++# UTC, attendues au même moment dans les motifs.
++}
++weekly_reset="$(python3 -c 'from datetime import datetime, timedelta, timezone; d=datetime.now(timezone.utc)+timedelta(days=1); m=("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"); print(f"{m[d.month-1]} {d.day}, 5am|{d.year:04d}-{d.month:02d}-{d.day:02d} 05:00 UTC")')"
++weekly_reset_label="${weekly_reset%%|*}"
++weekly_reset_utc="${weekly_reset#*|}"
++weekly_stale_reset_label="$(python3 -c 'from datetime import datetime, timedelta, timezone; d=datetime.now(timezone.utc)+timedelta(days=1)-timedelta(days=7); m=("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"); print(f"{m[d.month-1]} {d.day}, 5am")')"
++weekly_post_reset_probe="$(python3 -c 'from datetime import datetime, timedelta, timezone; n=datetime.now(timezone.utc); r=n.replace(minute=0, second=0, microsecond=0); f=r-timedelta(hours=7); m=("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"); hour=r.hour % 12 or 12; period="am" if r.hour < 12 else "pm"; failed=f.strftime("%Y-%m-%dT%H:%M:%SZ"); print(f"{m[r.month-1]} {r.day}, {hour}{period}|{failed}")')"
++weekly_post_reset_probe_label="${weekly_post_reset_probe%%|*}"
++weekly_post_reset_probe_failure="${weekly_post_reset_probe#*|}"
++weekly_reset_error="You've hit your weekly limit · resets $weekly_reset_label (UTC)"
++case_group_2() {
++
++fail() {
++  echo "OPTIO_DISPATCH=FAIL $*" >&2
++  exit 1
++}
++
++[[ -f "$script" ]] || fail "reason=missing_script path=$script"
++[[ -r "$intake" ]] || fail "reason=missing_intake path=$intake"
++
++# Le test doit tourner dans la porte locale canonique.
++grep -qx 'tests/harness/optio-dispatch-test.sh' "$bash_list" ||
++  fail "reason=not_listed file=scripts/check-bash-tests.list"
++
++# Le travail de commande n'a ni dépôt cloné ni authentification GitHub : le
++# script ne doit appeler que curl, jamais gh, wget ni un shell réseau.
++source_text=$(cat -- "$script") || fail "reason=script_read_failed"
++forbidden_client=0
++while IFS= read -r source_line; do
++  [[ "$source_line" =~ ^[[:space:]]*# ]] && continue
++  if [[ "$source_line" =~ (^|[^[:alnum:]_])(gh|wget|nc|ncat|ssh|scp)([^[:alnum:]_]|$) ]]; then
++    forbidden_client=1
++    break
++  fi
++done <<<"$source_text"
++if ((forbidden_client)); then
++  fail "reason=forbidden_client_detected"
++fi
++
++# jq 1.6 lève une erreur « capture requires a match » quand l'entrée ne
++# correspond pas à l'expression régulière ; jq 1.7 renvoie un résultat vide.
++# Ce shim rejoue le comportement de jq 1.6 : la décision du script doit être
++# la même avec les deux versions.
++real_jq="$(command -v jq)"
++}
++jq16_bin="$tmp/jq16"
++case_group_3() {
++mkdir -p "$jq16_bin"
++cat >"$jq16_bin/jq" <<SHIM
++#!/usr/bin/env bash
++# Émulateur de jq 1.6 : capture/1 échoue quand l'entrée ne correspond pas et
++# expose les captures nommées sous .namedCaptures.
++set -euo pipefail
++override='def capture(\$re): ([match(\$re)] | if length == 0 then error("capture requires a match") else .[0] | {captures: .captures, namedCaptures: (.captures | map({key: .name, value: .string}) | from_entries)} end); '
++args=("\$@")
++main=0
++for arg in "\${args[@]}"; do
++  if [ "\$arg" = "--slurpfile" ]; then
++    main=1
++  fi
++done
++if ((main)); then
++  last=\$((\${#args[@]} - 1))
++  args[\$last]="\$override\${args[\$last]}"
++fi
++exec "$real_jq" "\${args[@]}"
++SHIM
++chmod +x "$jq16_bin/jq"
++
++# --- faux curl ---------------------------------------------------------------
++
++# Le faux curl sert des fixtures locales : routes.tsv associe une méthode, un
++# fragment d'URL et un fichier de réponse. Il journalise les requêtes
++# (calls.log), les corps envoyés (body.N) et les en-têtes sous forme d'empreinte
++# (headers.log) : le test vérifie ainsi qu'aucun secret ne passe en argument.
++make_fake_curl() {
++  local bin_dir=$1
++  mkdir -p "$bin_dir"
++  cat >"$bin_dir/curl" <<'FAKE'
++#!/usr/bin/env bash
++set -uo pipefail
++dir="${OPTIO_DISPATCH_FAKE_DIR:?fake dir}"
++printf '%s\n' "$*" >>"$dir/argv.log"
++
++method=GET
++out=""
++writeout=""
++body=""
++url=""
++args=("$@")
++i=0
++while [ "$i" -lt "${#args[@]}" ]; do
++  a="${args[$i]}"
++  case "$a" in
++    -o) out="${args[$((i + 1))]:-}"; i=$((i + 2));;
++    -w) writeout="${args[$((i + 1))]:-}"; i=$((i + 2));;
++    -X) method="${args[$((i + 1))]:-}"; i=$((i + 2));;
++    -H)
++      h="${args[$((i + 1))]:-}"
++      case "$h" in
++        @*)
++          hfile="${h#@}"
++          # Comme curl : un fichier d'en-têtes illisible fait échouer l'appel.
++          if [ ! -r "$hfile" ]; then
++            echo "curl: option -H: error encountered when reading a file" >&2
++            exit 26
++          fi
++          if [ -r "$hfile" ]; then
++            while IFS= read -r line; do
++              [ -n "$line" ] || continue
++              hname="${line%%:*}"
++              hval="${line#*:}"
++              hval="${hval# }"
++              printf '%s\t%s\n' "$hname" \
++                "$(printf '%s' "$hval" | sha256sum | cut -d' ' -f1)" >>"$dir/headers.log"
++            done <"$hfile"
++          fi
++          ;;
++        *)
++          printf '%s\t%s\n' "${h%%:*}" \
++            "$(printf '%s' "${h#*:}" | sha256sum | cut -d' ' -f1)" >>"$dir/headers.log"
++          ;;
++      esac
++      i=$((i + 2));;
++    --data-binary | --data | -d) body="${args[$((i + 1))]:-}"; i=$((i + 2));;
++    -*) i=$((i + 1));;
++    *) url="$a"; i=$((i + 1));;
++  esac
++done
++
++body_content=""
++if [ -n "$body" ]; then
++  case "$body" in
++    @*) [ -r "${body#@}" ] && body_content="$(cat "${body#@}")";;
++    *) body_content="$body";;
++  esac
++fi
++
++body_index=$(( $(cat "$dir/body.count" 2>/dev/null || echo 0) + 1 ))
++printf '%s' "$body_index" >"$dir/body.count"
++[ -n "$body_content" ] && printf '%s' "$body_content" >"$dir/body.$body_index"
++printf '%s\t%s\t%s\n' "$method" "$url" "$body_index" >>"$dir/calls.log"
++
++# Une route peut porter un quatrième champ : le fichier servi à partir de la
++# deuxième lecture. L'état du travail change ainsi entre deux lectures.
++reads=0
++if [ "$method" = "GET" ]; then
++  case "$url" in
++    *"/api/tasks?"*)
++      reads="$(cat "$dir/tasks.reads" 2>/dev/null || echo 0)"
++      reads=$((reads + 1))
++      printf '%s' "$reads" >"$dir/tasks.reads"
++      ;;
++  esac
++fi
++
++response=""
++next_response=""
++status=200
++while read -r rmethod rneedle rfile rnext; do
++  [ -n "${rmethod:-}" ] || continue
++  case "$rmethod" in \#*) continue;; esac
++  [ "$rmethod" = "$method" ] || continue
++  case "$url" in
++    *"$rneedle"*) response="$rfile"; next_response="$rnext"; break;;
++  esac
++done <"$dir/routes.tsv"
++
++# Les requêtes Linear partagent une URL : le nom de l'opération les distingue.
++case "$body_content" in
++  *OptioFollowUp*) response="linear-followup.json" ;;
++  *OptioVerify*) response="linear-verify.json" ;;
++  *OptioStale*) response="linear-stale.json" ;;
++  *OptioTranche*) response="linear-tranche.json" ;;
++  *OptioCanceled*)
++    response="linear-canceled.json"
++    reads="$(cat "$dir/canceled.reads" 2>/dev/null || echo 0)"
++    reads=$((reads + 1))
++    printf '%s' "$reads" >"$dir/canceled.reads"
++    next_response="linear-canceled-latest.json" ;;
++
++  *OptioRetry*)
++    response="linear-retry.json"
++    # Sans fixture, chaque ticket demandé est encore à travailler.
++    if [ ! -f "$dir/$response" ]; then
++      response="linear-retry-default.json"
++      printf '%s' "$body_content" | jq '{data: {issues: {nodes: [
++        .variables.filter.or[] | (if has("and") then (.and | add) else . end)
++        | .team.key.eq as $k | .number.in[]
++        | {identifier: "\($k)-\(.)", state: {type: "started", name: "In Progress"},
++           labels: {nodes: [{name: "wip:optio"}]}}]}}}' >"$dir/$response"
++    fi
++    # Un faux Linear applique le filtre à ses tickets, comme observé le 29/11 : dans un
++    # élément de « or », les clés voisines s'additionnent (union) ; seul « and » les
++    # croise. 50 tickets au plus, les plus récents d'abord. linear-leak.json : des
++    # tickets non demandés, ajoutés à la première réponse.
++    if [ -f "$dir/linear-universe.json" ]; then
++      response="linear-retry-universe.json"
++      leak='[]'
++      if [ -f "$dir/linear-leak.json" ] && [ ! -f "$dir/leak.done" ]; then
++        leak="$(cat "$dir/linear-leak.json")"
++        : >"$dir/leak.done"
++      fi
++      printf '%s' "$body_content" | jq --slurpfile all "$dir/linear-universe.json" --argjson leak "$leak" '
++        def leaf($t):
++          to_entries[]
++          | if .key == "team" then ($t.identifier | split("-")[0]) == .value.key.eq
++            elif .key == "number" then
++              (($t.identifier | split("-")[1] | tonumber) as $n | .value.in | index($n)) != null
++            else error("filtre non simulé : " + .key) end;
++        def element($t):
++          if has("and") then all(.and[]; all(leaf($t); .)) else any(leaf($t); .) end;
++        .variables.filter as $f
++        | [$all[0][] | . as $t | select(any($f.or[]; element($t)))]
++        | sort_by(.identifier | split("-")[1] | tonumber) | reverse | .[0:50]
++        | {data: {issues: {nodes: (. + $leak)}}}' >"$dir/$response"
++    fi
++    ;;
++  *OptioNote* | *OptioDone* | *OptioFlag*) response="linear-write.json" ;;
++esac
++
++serve=""
++if [ -n "$response" ] && [ -f "$dir/$response" ]; then
++  serve="$dir/$response"
++  [ -f "$dir/$response.status" ] && status="$(cat "$dir/$response.status")"
++fi
++if [ -n "$next_response" ] && [ "$reads" -gt 1 ] && [ -f "$dir/$next_response" ]; then
++  serve="$dir/$next_response"
++  status=200
++fi
++# La liste des travaux est mutée par les créations : le relecture avant chaque
++# création doit voir la tâche déjà créée.
++if [ "$method" = "GET" ] && [ -f "$dir/state-tasks.json" ]; then
++  case "$url" in
++    */api/tasks\?limit=*) serve="$dir/state-tasks.json";;
++  esac
++fi
++
++if [ -n "$serve" ]; then
++  if [ -n "$out" ]; then cp "$serve" "$out"; else cat "$serve"; fi
++else
++  [ -n "$out" ] && : >"$out"
++  status=404
++fi
++
++if [ "$method" = "POST" ]; then
++  case "$url" in
++    */api/tasks)
++      title="$(printf '%s' "$body_content" | jq -r '.title // empty' 2>/dev/null)"
++      if [ -n "$title" ]; then
++        if [ -f "$dir/state-tasks.json" ]; then
++          jq --arg t "$title" '. + [{id: "gen", title: $t, state: "queued",
++            prUrl: "", prNumber: null, prChecksStatus: "", retryCount: 0}]' \
++            "$dir/state-tasks.json" >"$dir/state-tasks.tmp" &&
++            mv "$dir/state-tasks.tmp" "$dir/state-tasks.json"
++        else
++          jq -n --arg t "$title" '[{id: "gen", title: $t, state: "queued",
++            prUrl: "", prNumber: null, prChecksStatus: "", retryCount: 0}]' \
++            >"$dir/state-tasks.json"
++        fi
++      fi
++      ;;
++  esac
++fi
++
++if [ -n "$writeout" ]; then
++  printf '%s' "$writeout" | sed "s/%{http_code}/$status/g"
++fi
++FAKE
++  chmod +x "$bin_dir/curl"
++}
++
++# --- helpers -----------------------------------------------------------------
++
++# setup_case <nom> <fixture linear> <fixture travaux> <fixture pulls>
++setup_case() {
++  local name=$1 linear_fixture=$2 tasks_fixture=$3 pulls_fixture=$4
++  local next_tasks=${5:-}
++  local dir="$tmp/$name"
++  mkdir -p "$dir/bin"
++  cp "$fixture_dir/$linear_fixture" "$dir/linear.json"
++  cp "$fixture_dir/$tasks_fixture" "$dir/optio-tasks.json"
++  if [ -n "$next_tasks" ]; then
++    cp "$fixture_dir/$next_tasks" "$dir/$next_tasks"
++  fi
++  cp "$fixture_dir/$pulls_fixture" "$dir/github-pulls.json"
++  cp "$fixture_dir/optio-created.json" "$dir/optio-created.json"
++  cp "$fixture_dir/optio-retry.json" "$dir/optio-retry.json"
++  cp "$fixture_dir/optio-cancel.json" "$dir/optio-cancel.json"
++  cp "$fixture_dir/api-error.json" "$dir/api-error.json"
++  cp "$fixture_dir/optio-repos.json" "$dir/optio-repos.json"
++  cp "$fixture_dir/optio-events-empty.json" "$dir/optio-events.json"
++  printf '{"total_count":0,"check_runs":[]}\n' >"$dir/github-check-runs.json"
++  printf '{"statuses":[]}\n' >"$dir/github-status.json"
++  printf '[]\n' >"$dir/github-reviews.json"
++  printf '[]\n' >"$dir/github-comments.json"
++  : >"$dir/calls.log"
++  : >"$dir/argv.log"
++  : >"$dir/headers.log"
++  cp "$intake" "$dir/intake.md"
++  # Aucune PR dans la liste d'Optio : le dépôt principal est relu sur GitHub.
++  printf '{"pullRequests":[]}\n' >"$dir/optio-prs.json"
++  printf '{"data":{"issues":{"nodes":[]}}}\n' >"$dir/linear-followup.json"
++  printf '{"data":{"issues":{"nodes":[]}}}\n' >"$dir/linear-verify.json"
++  printf '{"data":{"issues":{"nodes":[]}}}\n' >"$dir/linear-stale.json"
++  printf '{"data":{"issues":{"nodes":[]}}}\n' >"$dir/linear-canceled.json"
++  # Les routes sont ordonnées : /retry et /cancel avant /api/tasks.
++  {
++    printf '%s\n' 'POST https://api.linear.app/graphql linear.json'
++    printf '%s\n' 'GET /reviews?per_page= github-reviews.json'
++    printf '%s\n' 'GET /comments?per_page= github-comments.json'
++    printf '%s\n' 'GET https://api.github.com/repos/smadjapaul/kube-ops/pulls github-pulls.json'
++    printf '%s\n' 'GET /check-runs?per_page= github-check-runs.json'
++    printf '%s\n' 'GET /status?per_page= github-status.json'
++    printf '%s\n' 'GET /main/docs/operations/optio-intake.md intake.md'
++    printf '%s\n' 'GET /api/pull-requests optio-prs.json'
++    printf '%s\n' 'POST /retry optio-retry.json'
++    printf '%s\n' 'POST /cancel optio-cancel.json'
++    printf '%s\n' 'GET /events optio-events.json'
++    printf '%s\n' 'GET /api/repos optio-repos.json'
++    printf 'GET /api/tasks?limit=1000 optio-tasks.json %s\n' "$next_tasks"
++    printf '%s\n' 'POST /api/tasks optio-created.json'
++  } >"$dir/routes.tsv"
++  make_fake_curl "$dir/bin"
++  printf '%s' "$dir"
++}
++
++# Empreinte de l'état du dépôt : le test ne doit rien y écrire.
++repo_snapshot() {
++  {
++    find "$repo_root/scripts/optio" "$repo_root/tests/harness" "$repo_root/tests/fixtures" \
++      "$repo_root/scripts/check-bash-tests.list" -type f -exec sha256sum {} + 2>/dev/null | sort
++  } | sha256sum | cut -d" " -f1
++}
++
++snapshot_before="$(repo_snapshot)"
++
++RC=0
++run_dispatch() {
++  local dir=$1
++  shift
++  local args=()
++  if [ "${1:-}" = "--no-instructions" ]; then
++    shift
++  else
++    args=(--instructions "$intake")
++  fi
++  RC=0
++  PATH="$dir/bin:$PATH" \
++    OPTIO_DISPATCH_FAKE_DIR="$dir" \
++    OPTIO_DISPATCH_LOCK_FILE="$dir/dispatch.lock" \
++    LINEAR_INTAKE_KEY="fake-linear-key" \
++    OPTIO_API_TOKEN="fake-optio-token" \
++    OPTIO_API_URL="http://optio-api.test:4000" \
++    OPTIO_WORKSPACE_ID="fake-workspace" \
++    bash "$script" "${args[@]}" "$@" >"$dir/out" 2>"$dir/err" || RC=$?
++}
++
++expect_rc() {
++  local dir=$1 want=$2 name=$3
++  [[ "$RC" == "$want" ]] ||
++    fail "reason=unexpected_rc case=$name want=$want got=$RC err=$(tr '\n' ' ' <"$dir/err")"
++}
++
++summary_of() {
++  tail -n 1 "$1/out"
++}
++
++actions_of() {
++  head -n 1 "$1/out"
++}
++
++expect_counter() {
++  local dir=$1 key=$2 want=$3 name=$4
++  local got
++  got="$(jq -r --arg key "$key" '.[$key] // "absent"' <<<"$(summary_of "$dir")")"
++  [[ "$got" == "$want" ]] ||
++    fail "reason=unexpected_counter case=$name key=$key want=$want got=$got summary=$(summary_of "$dir")"
++}
++
++# Nombre d'appels POST dont l'URL se termine par le fragment donné : une
++# création (/api/tasks) ne se confond pas avec une annulation
++# (/api/tasks/<id>/cancel).
++count_posts() {
++  local dir=$1 needle=$2
++  awk -v n="$needle" '$1 == "POST" && $2 ~ (n "$") { c++ } END { print c + 0 }' "$dir/calls.log"
++}
++
++expect_posts() {
++  local dir=$1 needle=$2 want=$3 name=$4
++  local got
++  got="$(count_posts "$dir" "$needle")"
++  [[ "$got" == "$want" ]] ||
++    fail "reason=unexpected_posts case=$name needle=$needle want=$want got=$got"
++}
++
++# Corps de la nième requête POST dont l'URL contient le fragment donné.
++body_of() {
++  local dir=$1 needle=$2 occurrence=${3:-1}
++  local index
++  index="$(awk -v n="$needle" -v o="$occurrence" \
++    '$1 == "POST" && $2 ~ (n "$") { c++; if (c == o) { print $3; exit } }' "$dir/calls.log")"
++  [[ -n "$index" && -f "$dir/body.$index" ]] ||
++    fail "reason=missing_body case=$dir needle=$needle occurrence=$occurrence"
++  cat "$dir/body.$index"
++}
++
++expect_output_shape() {
++  local dir=$1 name=$2
++  local lines
++  lines="$(wc -l <"$dir/out" | tr -d ' ')"
++  [[ "$lines" == "2" ]] ||
++    fail "reason=unexpected_output_lines case=$name want=2 got=$lines"
++  jq -e 'keys == ["cancelled", "closed", "created", "errors", "fixes", "notices", "resumed", "retried", "reviews", "skipped", "tickets_read", "verified"]' \
++    <<<"$(summary_of "$dir")" >/dev/null ||
++    fail "reason=unexpected_summary_keys case=$name summary=$(summary_of "$dir")"
++  jq -e 'has("tasks") and has("reviews") and has("fixes") and has("retries") and has("resumes") and has("closures") and has("notices") and has("cancellations") and has("skipped") and has("verifications") and has("verdicts")' \
++    <<<"$(actions_of "$dir")" >/dev/null ||
++    fail "reason=unexpected_actions_keys case=$name actions=$(actions_of "$dir")"
++}
++
++cases=0
++
+ # --- 1. file vide : aucune écriture ------------------------------------------
+ 
+ dir="$(setup_case empty linear-empty.json optio-tasks-empty.json github-pulls-empty.json)"
+@@ -581,6 +1015,8 @@ grep -l 'mutation OptioStart' "$dir"/body.[0-9]* | xargs grep -Fq '"stateId": "s
+ grep -l 'mutation OptioStart' "$dir"/body.[0-9]* | xargs grep -Fq '"id": "uuid-900"' ||
+   fail "reason=start_issue case=start-ticket"
+ cases=$((cases + 1))
++}
++case_group_4() {
+ 
+ dir="$(setup_case start-ticket-dry linear-one-ticket-team.json optio-tasks-empty.json github-pulls-empty.json)"
+ run_dispatch "$dir"
+@@ -654,6 +1090,8 @@ for id in attention-1 attention-4; do
+   grep -q "/api/tasks/$id/cancel" "$dir/calls.log" || fail "reason=missing_cancel case=attention id=$id"
+ done
+ cases=$((cases + 1))
++}
++case_group_5() {
+ 
+ # --- 6 quater. la tâche a repris entre deux lectures : aucune annulation -------
+ 
+@@ -746,6 +1184,8 @@ expect_posts "$dir" "/retry" 0 failed-ceiling
+ jq -e '.skipped[0].reason | test("plafond")' <<<"$(actions_of "$dir")" >/dev/null ||
+   fail "reason=unexpected_skip_reason case=failed-ceiling actions=$(actions_of "$dir")"
+ cases=$((cases + 1))
++}
++case_group_6() {
+ 
+ # --- 11. tâche échouée avec PR : pas de reprise -------------------------------
+ 
+@@ -820,7 +1260,9 @@ run_dispatch "$dir" --apply --select-actions "$dir/absent-select-actions.sh"
+ [[ "$RC" != "0" ]] || fail "reason=unexpected_rc case=selection-download-error got=0"
+ expect_counter "$dir" errors 1 selection-download-error
+ expect_posts "$dir" "/api/tasks" 0 selection-download-error
++}
+ api_errors="$(grep -c 'API error (' "$dir/err" || true)"
++case_group_7() {
+ [[ "$api_errors" == "1" ]] ||
+   fail "reason=unexpected_api_error_count case=selection-download-error want=1 got=$api_errors err=$(tr '\n' ' ' <"$dir/err")"
+ cases=$((cases + 1))
+@@ -852,9 +1294,11 @@ for secret in fake-linear-key fake-optio-token fake-workspace; do
+   fi
+ done
+ # Les secrets sont dans les en-têtes, jamais dans la ligne de commande.
++}
+ linear_hash="$(printf '%s' "fake-linear-key" | sha256sum | cut -d' ' -f1)"
+ optio_hash="$(printf '%s' "Bearer fake-optio-token" | sha256sum | cut -d' ' -f1)"
+ workspace_hash="$(printf '%s' "fake-workspace" | sha256sum | cut -d' ' -f1)"
++case_group_8() {
+ grep -Fq "Authorization	$linear_hash" "$dir/headers.log" ||
+   fail "reason=missing_linear_header case=secrets headers=$(cat "$dir/headers.log")"
+ grep -Fq "Authorization	$optio_hash" "$dir/headers.log" ||
+@@ -911,6 +1355,7 @@ cases=$((cases + 1))
+ # --- 18. PLT-542 : plusieurs dépôts et places ---------------------------------
+ 
+ # Travaux fabriqués pour un cas : write_tasks <dossier> <programme jq>.
++}
+ KUBE="https://github.com/smadjapaul/kube-ops"
+ HARNESS="https://github.com/smadjapaul/agent-harness"
+ write_tasks() {
+@@ -929,6 +1374,7 @@ set_repo() {
+   mv "$1/linear.tmp" "$1/linear.json"
+   grep -Fq "Dépôt: $2" "$1/linear.json" || fail "reason=fixture_without_repo_line case=$1"
+ }
++case_group_9() {
+ 
+ # Dix PR en attente ne prennent aucune place : la revue passe, puis le ticket.
+ dir="$(setup_case waiting-prs linear-one-ticket.json optio-tasks-empty.json github-pulls-new-head.json)"
+@@ -995,6 +1441,7 @@ grep -Fq "Ne merge pas." <<<"$body" && fail "reason=kube_ops_consigne case=other
+ cases=$((cases + 1))
+ 
+ # Le fichier de release reprend la forme de ticket_context.py --factory-repos.
++}
+ pi_release_fixture() {
+   jq -n --arg image "ghcr.io/test/worker@sha256:$(printf '%064d' 1)" \
+     --arg bundle "ghcr.io/test/bundle@sha256:$(printf '%064d' 2)" \
+@@ -1004,6 +1451,7 @@ pi_release_fixture() {
+       {name: "Atlas", factory_profile: "atlas", factory_merge: "pr-only", entrypoint: "AGENTS.md"}
+     ], pi: {image: $image, bundles: {harness: $bundle, atlas: $bundle}, admit: [$repo]}}'
+ }
++case_group_10() {
+ 
+ dir="$(setup_case pi-plan linear-one-ticket.json optio-tasks-empty.json github-pulls-empty.json)"
+ set_repo "$dir" Atlas
+@@ -1027,6 +1475,7 @@ jq -e '.tasks[0] | .model == "sonnet" and (has("agentType") | not) and (.prompt
+   <<<"$(actions_of "$dir")" >/dev/null || fail "reason=claude_label_sent_to_pi actions=$(actions_of "$dir")"
+ cases=$((cases + 1))
+ # Une admission publiée sur le chemin réservé peut traiter un vrai ticket sans canari artificiel par image.
++}
+ expect_claude_fallback() {
+   local dir=$1 name=$2
+   expect_rc "$dir" 1 "$name"
+@@ -1041,6 +1490,7 @@ reset_creations() {
+   rm -f "$1/state-tasks.json"
+   : >"$1/calls.log"
+ }
++case_group_11() {
+ run_dispatch "$dir" --apply --pi-release "$dir/release.json"
+ expect_claude_fallback "$dir" pi-unproven
+ grep -Fq 'requires OPTIO_PI_CREDENTIAL_ID' "$dir/err" || fail "reason=pi_not_blocked"
+@@ -1137,6 +1587,8 @@ jq -e '.agentType == "pi"' <<<"$(body_of "$dir" "/api/tasks")" >/dev/null ||
+ grep -Fq 'Pi runtime evidence is malformed or stale for agent-harness; admission unchanged' "$dir/err" ||
+   fail "reason=stale_evidence_not_reported"
+ cases=$((cases + 1))
++}
++case_group_12() {
+ 
+ # Une observation malformée n'entre jamais dans le contrat d'admission.
+ for malformed_evidence in '42' '["invalid"]' 'true' '{"agent-harness":{"optio":"0.26.12","task":42}}'; do
+@@ -1216,6 +1668,8 @@ jq -e --arg repo "$KUBE" '.repoUrl == $repo' <<<"$body" >/dev/null ||
+ grep -Fq "Ne merge pas." <<<"$body" || fail "reason=missing_no_merge case=kube-consigne"
+ grep -Fq "gh pr merge --squash" <<<"$body" && fail "reason=merge_consigne case=kube-consigne"
+ cases=$((cases + 1))
++}
++case_group_13() {
+ 
+ # Dépôt absent d'Optio : écart, aucune création.
+ dir="$(setup_case unconfigured linear-one-ticket.json optio-tasks-empty.json github-pulls-empty.json)"
+@@ -1256,6 +1710,7 @@ expect_posts "$dir" "/retry" 0 foreign-pr
+ cases=$((cases + 1))
+ 
+ # Revue arrêtée par la limite du forfait : reprise, sous plafond et après délai.
++}
+ failed_review='[task("w42"; "[PLT-842] travail"; "pr_opened") | with_pr(42),
+   task("rv"; "[REVUE PR-42 bbbb2222]"; "failed")
+   + {errorMessage: "API Error: 429 usage limit exceeded", completedAt: "2026-01-01T00:00:00.000Z"}]'
+@@ -1263,6 +1718,7 @@ failed_review='[task("w42"; "[PLT-842] travail"; "pr_opened") | with_pr(42),
+ history() {
+   jq -n --argjson n "$2" '{events: [range(0; $n) | {trigger: "user_retry"}]}' >"$1/optio-events.json"
+ }
++case_group_14() {
+ 
+ dir="$(setup_case review-limit linear-empty.json optio-tasks-empty.json github-pulls-new-head.json)"
+ write_tasks "$dir" "$failed_review"
+@@ -1324,6 +1780,8 @@ run_dispatch "$dir" --apply
+ expect_posts "$dir" "/retry" 0 review-old-sha
+ expect_counter "$dir" reviews 1 review-old-sha
+ cases=$((cases + 1))
++}
++case_group_15() {
+ 
+ # retryCount reste à 0 dans Optio : le plafond vient de l'historique.
+ dir="$(setup_case ticket-history-ceiling linear-empty.json optio-tasks-failed.json github-pulls-empty.json)"
+@@ -1369,6 +1827,7 @@ cases=$((cases + 1))
+ 
+ # quota_case <nom> <âge de l'échec en s> [travaux ajoutés] : un ticket à prendre et une
+ # tâche en échec sur le quota ; l'horodatage est relatif à maintenant.
++}
+ QUOTA_ERROR='API Error: Request rejected (429) · The Token Plan usage limit has been reached.'
+ quota_case() {
+   local d
+@@ -1401,6 +1860,7 @@ no_quota_skip() {
+ 
+ # Échec récent : ni création, ni reprise d'une tâche pourtant éligible.
+ older='task("q0"; "[PLT-800] travail"; "failed") + {errorMessage: "'"$QUOTA_ERROR"'", completedAt: ago(7200)}'
++case_group_16() {
+ dir="$(quota_case quota-empty 300 "$older")"
+ check_quota quota-empty 0 0
+ quota_skip "quota du modèle vide"
+@@ -1580,7 +2040,9 @@ cases=$((cases + 1))
+ # Un grep ou un test qui l'affiche avant un autre échec ne bloque pas la file.
+ # PLT-750 : la reprise reconnaît la même cause que la sélection : l'écho n'est pas
+ # une cause, la tâche est reprise.
++}
+ noise="scripts/optio/dispatch.sh:readonly PI_QUOTA_CAUSE='rate_limited: gateway 429'
++case_group_17() {
+ rate_limited: gateway 429 (usage limit)
+ {\"event\":\"pi_runner_error\",\"message\":\"rate_limited: gateway 429 (usage limit)\"}"
+ for last in 'error: test failed' '{"event":"pi_runner_error","message":"Pi run did not complete"}'; do
+@@ -1673,6 +2135,7 @@ cases=$((cases + 1))
+ # --- 19. PLT-560 : reprises de PR, clôtures, pannes de pod, appels GitHub -----
+ 
+ # add_route <dossier> <fragment> <fichier> : la route passe devant les autres.
++}
+ add_route() {
+   printf 'GET %s %s\n' "$2" "$3" | cat - "$1/routes.tsv" >"$1/routes.tmp"
+   mv "$1/routes.tmp" "$1/routes.tsv"
+@@ -1739,6 +2202,7 @@ new_case() {
+ }
+ 
+ pr98='[h("o1"; "[PLT-552] travail"; "pr_opened") | own(98)]'
++case_group_18() {
+ 
+ # PR verte restée ouverte : une tâche de reprise, dans le dépôt de la PR.
+ dir="$(new_case resume)"
+@@ -1775,6 +2239,7 @@ cases=$((cases + 1))
+ # REPRISE qui merge, même si l'admission est retirée pour ce passage (preuve absente). La reprise
+ # reçoit la consigne sans merge et la clause faible risque : merge seulement d'une PR verte dont
+ # tous les fichiers sont dans la liste d'autorisation, avec une trace ; sinon « Merge réservé ».
++}
+ pi_harness_release() {
+   jq -n --arg image "ghcr.io/test/worker@sha256:$(printf '%064d' 1)" \
+     --arg bundle "ghcr.io/test/bundle@sha256:$(printf '%064d' 2)" --arg admit "${2:-agent-harness}" \
+@@ -1785,6 +2250,7 @@ pi_harness_release() {
+     ], pi: {image: $image, bundles: {harness: $bundle}, admit: [$admit], roles: $roles}}' >"$1/release.json"
+ }
+ low_risk_prompt='(.prompt | contains("tu ne merges pas")) and (.prompt | contains("Exception faible risque"))
++case_group_19() {
+   and (.prompt | contains("docs/factory-usage-report.md")) and (.prompt | contains("docs/factory-dora.md") | not) and (.prompt | contains("docs/**") | not)
+   and (.prompt | contains("README.md compris")) and (.prompt | contains("CHEMINS-") | not)
+   and (.prompt | contains("gh api --paginate repos/SmadjaPaul/agent-harness/pulls/98/files"))
+@@ -1903,6 +2369,8 @@ jq -e 'any(.skipped[]; .reason | contains("reprise native Optio"))' <<<"$(action
+   >/dev/null || fail "reason=missing_native_owner_after_breaker"
+ # Dépôt non natif (tâche sans autoResume) : la REPRISE sur CI rouge est conservée (cas resume-failing-true).
+ cases=$((cases + 1))
++}
++case_group_20() {
+ dir="$(new_case resume-draft)"
+ harness_tasks "$dir" "$pr98"
+ open_pr "$dir" 98 "feat: travail (PLT-552)" true
+@@ -1922,7 +2390,9 @@ expect_counter "$dir" resumed 0 resume-no-place
+ cases=$((cases + 1))
+ 
+ # Une reprise terminée sur la même tête : PR laissée ouverte, signalée une fois.
++}
+ tried="$pr98 + [h(\"p1\"; \"[REPRISE agent-harness#98 cccc3333 1]\"; \"cancelled\")]"
++case_group_21() {
+ dir="$(new_case resume-same-head)"
+ harness_tasks "$dir" "$tried"
+ open_pr "$dir" 98 "feat: travail (PLT-552)" false
+@@ -1991,6 +2461,7 @@ expect_posts "$dir" "/api/tasks" 0 resume-no-consigne
+ cases=$((cases + 1))
+ 
+ # PR mergée, aucune PR détectée : preuve puis annulation ; le triage seul clôt (PLT-533).
++}
+ merged_task='[h("m1"; "[PLT-552] travail"; "needs_attention") | nopr]'
+ merged_case() {
+   local d
+@@ -2000,6 +2471,7 @@ merged_case() {
+   status_of "$d" 99 "${4:-merged}" passing
+   printf '%s' "$d"
+ }
++case_group_22() {
+ dir="$(merged_case closure started closes)"
+ run_dispatch "$dir"
+ expect_writes "$dir" 0 0 closure-dry
+@@ -2023,7 +2495,9 @@ grep -l 'mutation OptioNote' "$dir"/body.[0-9]* | xargs grep -Fq 'agent-harness/
+ cases=$((cases + 1))
+ 
+ # Même ticket, passage suivant du triage : GitHub lie la PR à la tâche annulée, le ticket est clos (PLT-533).
++}
+ PYTHONDONTWRITEBYTECODE=1 python3 - "$repo_root/tests/harness/optio-triage-test.py" "$dir/linear-followup.json" \
++case_group_23() {
+   "$(grep -l 'mutation OptioNote' "$dir"/body.[0-9]*)" <<'PY' || fail "reason=triage_after_dispatch case=closure"
+ import importlib.util, json, sys, unittest
+ 
+@@ -2102,7 +2576,9 @@ expect_posts "$dir" "/cancel" 0 closure-read-error
+ cases=$((cases + 1))
+ 
+ # Panne de pod : reprise différée, plafonnée, signalée au plafond.
++}
+ pod='[h("k1"; "[PLT-552] travail"; "failed") + {errorMessage: "Pod needs recovery; its persistent workspace is retained"}]'
++case_group_24() {
+ for variant in "old 0 1 0" "recent 0 0 0" "wait-timeout 5 1 0" "ceiling 6 0 1"; do
+   read -r label events want noted <<<"$variant"
+   dir="$(new_case "pod-$label")"
+@@ -2164,6 +2640,7 @@ cases=$((cases + 1))
+ 
+ # --- 21. PLT-573 : le dépôt website refuse le merge par un agent -------------
+ 
++}
+ WEBSITE="https://github.com/smadjapaul/website"
+ 
+ # Le dépôt website fait partie des dépôts configurés dans Optio.
+@@ -2201,6 +2678,7 @@ website_status() {
+     >"$1/status-website-$2.json"
+   add_route "$1" "website%2Fpull%2F$2" "status-website-$2.json"
+ }
++case_group_25() {
+ 
+ # Un ticket du dépôt website : la consigne ouvre la PR, la rend verte et ne
+ # merge pas.
+@@ -2304,6 +2782,7 @@ run_dispatch "$dir" --apply --instructions "$dir/intake-old.md"
+ expect_rc "$dir" 1 website-no-resume-consigne
+ expect_posts "$dir" "/api/tasks" 0 website-no-resume-consigne
+ cases=$((cases + 1))
++}
+ 
+ # --- 19b. PLT-542 : le rejet d'un ticket est visible dans Linear --------------
+ 
+@@ -2331,6 +2810,7 @@ note_of() {
+ # est seulement prévu. Exécution : un commentaire, avec la règle et le terme, sans extrait.
+ apply_desc=$'Lancer tofu apply sur Proxmox avec hote.tf.\n\nDépôt: kube-ops\n'
+ marker='optio-dispatch, écarté : zone interdite (apply Proxmox ou Talos)'
++case_group_26() {
+ dir="$(reject_case reject-apply "$apply_desc")"
+ run_dispatch "$dir"
+ expect_rc "$dir" 0 reject-apply-dry
+@@ -2387,8 +2867,10 @@ cases=$((cases + 1))
+ 
+ # --- 22. PLT-603 : budget par tâche --------------------------------------------
+ 
++}
+ MAX_TURNS='Agent reported an error result (error_max_turns)'
+ turns_task='[task("m1"; "[PLT-552] travail"; "failed") + {errorMessage: "'"$MAX_TURNS"'",
++case_group_27() {
+   completedAt: "2026-01-01T01:30:00.000Z"}]'
+ 
+ # Tâche arrêtée par le budget : jamais relancée à neuf, un seul commentaire.
+@@ -2436,7 +2918,9 @@ cases=$((cases + 1))
+ 
+ # PR kube-ops en brouillon, checks verts : aucune revue ; ticket prévenu une fois
+ # quand la tâche est finie, silence tant qu'elle travaille ou après une revue.
++}
+ main_pr='task("d1"; "[PLT-552] travail"; "pr_opened") + {prNumber: 42,
++case_group_28() {
+   prUrl: "https://github.com/SmadjaPaul/kube-ops/pull/42", prChecksStatus: "passing"}'
+ draft_case() {
+   local d
+@@ -2478,7 +2962,9 @@ done
+ cases=$((cases + 1))
+ 
+ # Aucune phrase de la consigne de code ne demande « gh pr ready » sans l'exception réservée.
++}
+ ready_sentences="$(awk '/puis :$/ && !seen { on = 1; seen = 1 } on { print } on && /ouvre pas de PR\./ { exit }' "$intake" |
++case_group_29() {
+   tr '\n' ' ' | tr -s ' ' |
+   sed 's/\. /.\n/g' | grep -F 'gh pr ready' | grep -vF 'sans gh pr ready' || true)"
+ [[ -n "$ready_sentences" ]] || fail "reason=ready_sentence_not_found"
+@@ -2504,6 +2990,7 @@ cases=$((cases + 1))
+ 
+ # --- 19 bis. vérification RUNTIME (PLT-580) ------------------------------------
+ 
++}
+ PR2100="https://github.com/SmadjaPaul/kube-ops/pull/2100"
+ RESTE="optio-triage [abc] (J3|2|started|) merge à vérifier $PR2100 : PR mergée (tête 1234abcd). Reste : preuve RUNTIME du critère de fin (la PR est « Part of »). Ticket remis en Todo pour jugement."
+ 
+@@ -2530,6 +3017,7 @@ merged_pr() {
+   printf '{"prState":"%s","checksStatus":"passing","mergeable":true,"headSha":"1234abcd5678"}\n' "$2" >"$1/status-2100.json"
+   add_route "$1" "kube-ops%2Fpull%2F2100" "status-2100.json"
+ }
++case_group_30() {
+ 
+ # Création : une tâche au nom distinct, la consigne et le ticket dans le prompt, pas de seconde tâche.
+ dir="$(new_case verify-create)"
+@@ -2583,11 +3071,13 @@ expect_counter "$dir" verified 0 verify-no-remainder
+ cases=$((cases + 1))
+ 
+ # Idempotence : active, terminée depuis moins de 24 h, ou 3 tâches déjà faites ; une tâche ancienne n'empêche pas la suivante.
++}
+ vtasks() {
+   write_tasks "$1" 'def v($id; $state; $done): task($id; "[PLT-560] vérification RUNTIME"; $state)
+     + {createdAt: "2026-01-01T01:00:00.000Z", completedAt: $done};
+     '"$2"
+ }
++case_group_31() {
+ old="2026-01-01T02:00:00.000Z"
+ for variant in 'running||0' 'completed|now|0' 'needs_attention|now|0' 'completed|old|1' 'cancelled|old|1'; do
+   IFS='|' read -r state when want <<<"$variant"
+@@ -2614,6 +3104,7 @@ expect_counter "$dir" verified 0 verify-other-active
+ cases=$((cases + 1))
+ 
+ # Verdict : la ligne OPTIO_VERIF des journaux est postée dans Linear, une seule fois.
++}
+ verdict_case() {
+   local name=$1 content=$2 state=${3:-completed}
+   local dir
+@@ -2626,6 +3117,7 @@ verdict_case() {
+   printf '%s' "$dir"
+ }
+ note_text() { body_of "$1" "/graphql" 1 >/dev/null 2>&1 || true; grep -l 'mutation OptioNote' "$1"/body.[0-9]* | head -1 | xargs cat; }
++case_group_32() {
+ 
+ dir="$(verdict_case verdict-proven 'OPTIO_VERIF={"verdict":"proven","comment":"Première requête à froid 3,2 s, RAM libérée 410 Mi."}')"
+ run_dispatch "$dir" --apply
+@@ -2698,6 +3190,8 @@ run_dispatch "$dir" --apply
+ expect_writes "$dir" 1 1 verdict-attention
+ expect_posts "$dir" "/cancel" 1 verdict-attention
+ cases=$((cases + 1))
++}
++case_group_33() {
+ 
+ # PLT-659 : un vérificateur sans accès ne pose ni Needs-operator ni Done, et n'est pas relancé.
+ dir="$(verdict_case verdict-no-access 'OPTIO_VERIF={"verdict":"no_access","comment":"homelab-infra en 404 depuis le pod."}')"
+@@ -2751,6 +3245,7 @@ cases=$((cases + 1))
+ 
+ # PLT-659 (PLT-706) : un ticket annulé ou doublon arrête sa tâche active, sans PR enregistrée. Ticket Done ou
+ # ouvert, tâche créée après l'annulation, tâche en attente ou locale : rien.
++}
+ canceled_case() { # <nom> <type d'état> <canceledAt JSON> <état de la tâche> <annulations attendues> [modif jq de la tâche]
+   local dir
+   dir="$(new_case "$1")"
+@@ -2773,6 +3268,7 @@ canceled_case() { # <nom> <type d'état> <canceledAt JSON> <état de la tâche>
+   expect_posts "$dir" "/cancel" "$5" "$1"
+ }
+ at='"2026-12-02T15:29:44.566Z"'
++case_group_34() {
+ canceled_case canceled-running canceled "$at" running 1
+ canceled_case canceled-duplicate duplicate "$at" queued 1
+ canceled_case canceled-done completed null running 0
+@@ -2805,6 +3301,7 @@ cases=$((cases + 1))
+ # --- reprise d'une tâche de ticket : le ticket doit rester à travailler ---------
+ 
+ # retry_case <nom> <titre de la tâche> <expression jq appliquée au ticket PLT-900>
++}
+ retry_case() {
+   local dir
+   dir="$(setup_case "$1" linear-empty.json optio-tasks-failed.json github-pulls-empty.json)"
+@@ -2838,6 +3335,7 @@ code='[PLT-900] reproduction'
+ verify='[PLT-900] vérification RUNTIME'
+ todo='.state = {type: "unstarted", name: "Todo"}'
+ blocked='.inverseRelations = {nodes: [{type: "blocks", issue: {identifier: "PLT-901", state: {type: "unstarted"}}}]}'
++case_group_35() {
+ 
+ check_retry retry-in-progress "$(retry_case retry-in-progress "$code" '.')" 1
+ check_retry retry-todo "$(retry_case retry-todo "$code" "$todo")" 1
+@@ -2892,6 +3390,7 @@ cases=$((cases + 1))
+ # --- 19 bis. PLT-580 : refus du seul check pr-scope-check ---------------------
+ 
+ # check_runs <dossier> <programme jq> : les checks de la tête de la PR 42.
++}
+ check_runs() {
+   jq -n 'def run($id; $name; $conclusion): {id: $id, name: $name, conclusion: $conclusion,
+       status: (if $conclusion == null then "in_progress" else "completed" end)};
+@@ -2916,6 +3415,7 @@ scope_case() {
+   expect_posts "$dir" "/api/tasks" "$(($3 + $4))" "$name"
+   cases=$((cases + 1))
+ }
++case_group_36() {
+ 
+ scope_case scope-only "[$scope_red, run(2; \"v1-contract\"; \"success\")]" 0 0 1
+ grep -hq 'pr-scope-check refusé' "$dir"/body.* || fail "reason=missing_scope_notice"
+@@ -2926,7 +3426,9 @@ scope_case scope-and-other "[$scope_red, run(2; \"v1-contract\"; \"failure\")]"
+ scope_case scope-absent '[run(2; "v1-contract"; "failure")]' 1 0 0
+ # Un contrôle annulé puis rejoué ne masque pas le refus de périmètre ; un dernier
+ # passage annulé, ou un échec suivi d'un succès, reste « other ».
++}
+ wi() { printf 'run(%s; "workflow-integrity"; "%s")' "$1" "$2"; }
++case_group_37() {
+ scope_case scope-cancelled-rerun "[$scope_red, $(wi 2 cancelled), $(wi 3 success)]" 0 0 1
+ scope_case scope-cancelled-last "[$scope_red, $(wi 2 success), $(wi 3 cancelled)]" 1 0 0
+ scope_case scope-failure-kept "[$scope_red, $(wi 2 failure), $(wi 3 success)]" 1 0 0
+@@ -2985,6 +3487,7 @@ cases=$((cases + 1))
+ 
+ # PLT-542 : une PR mise en brouillon par la revue de sa tête actuelle reçoit une correction.
+ # refused_case <nom> <checks> <corrections> <brouillon> [tâches en plus] [tête relue]
++}
+ refused_case() {
+   local name=$1
+   dir="$(setup_case "$name" linear-empty.json optio-tasks-empty.json github-pulls-new-head.json)"
+@@ -3004,6 +3507,7 @@ refused_case() {
+ }
+ 
+ green='[run(1; "pr-scope-check"; "success"), run(2; "v1-contract"; "success")]'
++case_group_38() {
+ # fix_at <numéro> <heure> : une correction terminée, créée à cette heure.
+ fix_at() {
+   printf ', task("c%s"; "[CORRIGE PR-42 %s]"; "completed") + {createdAt: "2026-11-30T%s:00.000Z"}' \
+@@ -3022,6 +3526,7 @@ refused_case refused-stale-head "$green" 0 true "" cccc3333
+ # PR retirée par Paul (brouillon qu'il a revu) : aucune correction, même avec la revue finie,
+ # un autre check en échec ou le check de périmètre pas encore rejoué.
+ # owner_case <nom> <revues JSON ou « 403 »> <checks> <corrections>
++}
+ owner_case() {
+   local name=$1
+   dir="$(setup_case "$name" linear-empty.json optio-tasks-empty.json github-pulls-new-head.json)"
+@@ -3046,6 +3551,7 @@ owner_case() {
+ }
+ paul() { printf '[{"user":{"login":"SmadjaPaul"},"state":"%s"}]' "$1"; }
+ other_red='[run(1; "pr-scope-check"; "success"), run(2; "v1-contract"; "failure")]'
++case_group_39() {
+ owner_case owner-changes-green "$(paul CHANGES_REQUESTED)" "$green" 0
+ owner_case owner-changes-other-red "$(paul CHANGES_REQUESTED)" "$other_red" 0
+ owner_case owner-approved-draft "$(paul APPROVED)" "$other_red" 0
+@@ -3056,7 +3562,9 @@ owner_case other-reviewer '[{"user":{"login":"someone"},"state":"CHANGES_REQUEST
+ 
+ # Le filtre Linear croise équipe et numéro (« and ») : plus de 50 tickets dans
+ # l'équipe, deux équipes, un ticket demandé non rendu.
++}
+ universe_ticket='def ticket($id): {identifier: $id, state: {type: "started", name: "In Progress"},
++case_group_40() {
+   labels: {nodes: [{name: "wip:optio"}]}, assignee: null};'
+ 
+ skipped_unread() {
+@@ -3100,6 +3608,7 @@ cases=$((cases + 1))
+ 
+ # --- 19 ter. PLT-603 : aucune tâche sans issue ----------------------------------
+ 
++}
+ kube_sha=bbbb222233334444555566667777888899990000
+ # live <dossier> <programme jq> : l'état en direct de la PR 42 selon l'API Optio.
+ live() {
+@@ -3117,6 +3626,7 @@ pr42() {
+ new_pr42() {
+   setup_case "$1" linear-empty.json optio-tasks-empty.json github-pulls-new-head.json
+ }
++case_group_41() {
+ 
+ # « failing » ancien sur une PR verte : pas de correction, la revue part, aucun appel anonyme.
+ dir="$(new_pr42 live-green)"
+@@ -3188,7 +3698,9 @@ done
+ # prévenu ; un conflit est repris. Texte long, vide ou absent : reprise. PLT-659 : un check rouge
+ # d'une PR réservée dont les noms sont illisibles (dépôt privé, aucun jeton) n'est plus repris ;
+ # le ticket est prévenu (avant : reprise, jusqu'à 3 par PR sur une PR qui attendait Paul).
++}
+ long='("Texte sans la ligne attendue. Merge réservé à Paul : cité en cours de ligne. " * 4000) + ("\nligne" * 4000)'
++case_group_42() {
+ for variant in 'passing true "Fait.\n**Merge réservé à Paul** : racine OpenTofu\nSuite"|0 1' \
+   'passing true "Merge réservé à Paul : .justfile\r\n"|0 1' \
+   "passing true $long + \"\\nMerge réservé à Paul : MANDAT\"|0 1" \
+@@ -3243,6 +3755,7 @@ done
+ 
+ # --- 19 quater. PLT-603 : revue bloquante sur PR verte --------------------------
+ 
++}
+ green_runs='[run(1; "pr-scope-check"; "success"), run(2; "v1-contract"; "success")]'
+ rerun_runs="[run(1; \"pr-scope-check\"; \"success\"), $(wi 2 cancelled), $(wi 3 success)]"
+ quota_fix=', task("c1"; "[CORRIGE PR-42 1]"; "failed")
+@@ -3270,6 +3783,7 @@ blocking_case() {
+   expect_rc "$dir" 0 "$1"
+   cases=$((cases + 1))
+ }
++case_group_43() {
+ 
+ # Brouillon refusé par sa revue, checks verts : la correction part, sa consigne ne s'arrête pas au vert.
+ blocking_case blocked-draft true passing . "$green_runs" "$done_review"
+@@ -3305,7 +3819,9 @@ expect_posts "$dir" "/retry" 0 blocked-draft-owner
+ expect_posts "$dir" "/api/tasks" 0 blocked-draft-owner
+ cases=$((cases + 1))
+ # PR prête, verte, revue « request changes » : ni la correction ni sa reprise ne sont retirées.
++}
+ changes='.reviewStatus = "changes_requested"'
++case_group_44() {
+ blocking_case blocked-ready false failing "$changes" "$green_runs" ""
+ expect_counter "$dir" fixes 1 blocked-ready
+ blocking_case blocked-ready-retry false failing "$changes" "$green_runs" "$quota_fix"
+@@ -3336,7 +3852,9 @@ grep -hq 'revue terminée sur la tête actuelle sans merge' "$dir"/body.* || fai
+ followup "$dir" started none "optio-dispatch, blocage PLT-552 revue #42 bbbb2222 : déjà dit" 42
+ run_dispatch "$dir" --apply
+ expect_counter "$dir" notices 0 review-stuck-once
++}
+ turns=', task("sr"; "[REVUE PR-42 bbbb2222]"; "failed") + {errorMessage: "error_max_turns"}'
++case_group_45() {
+ blocking_case review-turns false passing - "$green_runs" "$turns"
+ expect_counter "$dir" notices 1 review-turns
+ # Reprise de la revue attendue, revue ou correction en cours, autre tête, checks rouges : aucun avis.
+@@ -3380,11 +3898,13 @@ cases=$((cases + 1))
+ 
+ # --- 19 quinquies. PLT-603 : aucun refus sans suite ----------------------------
+ 
++}
+ verdict() { printf '[{"user":{"login":"%s"},"body":"%s défaut"}]\n' "$2" "$3" >"$1/github-comments.json"
+   add_route "$1" '/comments?per_page=' github-comments.json; }
+ done_fix() { printf ', task("c%s"; "[CORRIGE PR-42 %s]"; "completed")' "$1" "$1"; }
+ three_fixes="$(done_fix 1)$(done_fix 2)$(done_fix 3)"
+ turns_fix=', task("c1"; "[CORRIGE PR-42 1]"; "failed") + {errorMessage: "error_max_turns"}'
++case_group_46() {
+ 
+ # Brouillon refusé, correction finie sans résultat : la suivante ; au plafond, un seul avis.
+ blocking_case again-turns true passing - "$green_runs" "$done_review $turns_fix"
+@@ -3404,11 +3924,15 @@ expect_counter "$dir" fixes 0 again-stuck
+ expect_counter "$dir" notices 1 again-stuck
+ 
+ # Demande de changement sur une PR prête dite verte : correction, aucune revue ni reprise de revue.
++}
+ trusted_panel='panel "$dir" 42 kube-ops "$(asked SmadjaPaul 06:00)"'
++case_group_47() {
+ blocking_case changes-passing false passing "$changes" "$green_runs" "" "$trusted_panel"
+ expect_counter "$dir" fixes 1 changes-passing
+ expect_counter "$dir" reviews 0 changes-passing
++}
+ quota_review=', task("sr"; "[REVUE PR-42 bbbb2222]"; "failed")
++case_group_48() {
+   + {errorMessage: "API Error: 429 usage limit exceeded", completedAt: "2026-01-01T00:00:00.000Z"}'
+ blocking_case changes-review-retry false passing "$changes" "$green_runs" "$quota_review" "$trusted_panel"
+ expect_posts "$dir" "/retry" 0 changes-review-retry
+@@ -3447,11 +3971,13 @@ expect_counter "$dir" notices 0 unread-retries
+ cases=$((cases + 1))
+ 
+ # Autre dépôt, brouillon : repris sur la demande d'un autre que Paul seulement.
++}
+ inbox() {
+   jq -n --arg author "$2" '{items: [{facts: {url: "https://github.com/SmadjaPaul/agent-harness/pull/98",
+     reviews: [{author: $author, state: "changes_requested"}]}}]}' >"$1/inbox.json"
+   add_route "$1" /api/pr-inbox inbox.json
+ }
++case_group_49() {
+ for variant in 'relecteur 1' 'SmadjaPaul 0' '- 0'; do
+   read -r author want <<<"$variant"
+   dir="$(new_case "draft-changes-$cases")"
+@@ -3478,7 +4004,9 @@ run_dispatch "$dir" --apply
+ grep -hq 'Commentaires de la PR non lus' "$dir"/body.* || fail "reason=missing_unread_warning"
+ grep -q '/issues/' "$dir/calls.log" && fail "reason=private_comment_read"
+ cases=$((cases + 1))
++}
+ provider=https://github.com/smadjapaul/terraform-provider-polyfin
++case_group_50() {
+ for variant in '**[CHANGES REQUESTED]** 1' '**[APPROVED]** 0'; do
+   want="${variant##* }"
+   mark="${variant% *}"
+@@ -3500,7 +4028,9 @@ done
+ 
+ # --- 19 sexies. PLT-603 : auteurs, demandes dépassées et lectures bornées -------
+ 
++}
+ fix_after=', task("c1"; "[CORRIGE PR-42 1]"; "completed") + {createdAt: "2026-11-30T04:30:00.000Z"}'
++case_group_51() {
+ 
+ # nom | auteur | heure de la demande | tâches | corrections | avis | texte de l'avis
+ for variant in "foreign|intrus|06:00||0|1|d un tiers" \
+@@ -3526,6 +4056,7 @@ for variant in "foreign|intrus|06:00||0|1|d un tiers" \
+ done
+ 
+ # Ancien avis réservé avec défaut, refus dépassé, verdict illisible, panneau sans avis.
++}
+ reviewed_case() {
+   dir="$(new_pr42 "$1")"
+   pr42 "$dir" false "| .prChecksStatus = \"passing\" $done_review"
+@@ -3533,6 +4064,7 @@ reviewed_case() {
+   live "$dir" .
+   followup "$dir" started none "" 42
+ }
++case_group_52() {
+ old='[{"user":{"login":"SmadjaPaul"},"body":"**[MERGE RÉSERVÉ À PAUL]**\nDéfaut : x","created_at":"2026-11-30T06:00:00Z"}]'
+ reviewed_case old-reserved
+ printf '%s\n' "$old" >"$dir/github-comments.json"
+@@ -3588,6 +4120,7 @@ cases=$((cases + 1))
+ 
+ # Dépôt public, PR verte réservée : refus antérieur à la tête signalé sans reprise ; illisible :
+ # ni reprise ni avis ; demande d un tiers : avis, aucune reprise.
++}
+ provider_case() {
+   dir="$(new_case "$1")"
+   write_tasks "$dir" "[task(\"p\"; \"[PLT-552] travail\"; \"pr_opened\") + {repoUrl: \"$provider\", prNumber: 98,
+@@ -3600,6 +4133,7 @@ provider_case() {
+   add_route "$dir" "terraform-provider-polyfin%2Fpull%2F98" tf.json
+   followup "$dir" started none "" 98
+ }
++case_group_53() {
+ provider_case provider-stale .
+ panel "$dir" 98 terraform-provider-polyfin '.comments = [{author: "SmadjaPaul", at: "2026-11-30T04:00:00Z"}]'
+ printf '[{"user":{"login":"SmadjaPaul"},"body":"**[CHANGES REQUESTED]** x","created_at":"2026-11-30T04:00:00Z"}]\n' \
+@@ -3659,7 +4193,9 @@ cases=$((cases + 1))
+ 
+ # Demande écartée (tiers, dépassée, auteurs illisibles) : check rouge et conflit restent corrigés ;
+ # PR verte : aucune revue.
++}
+ red_runs='[run(1; "pr-scope-check"; "success"), run(2; "v1-contract"; "failure")]'
++case_group_54() {
+ for who in 'intrus|04:00|' "SmadjaPaul|04:00|$fix_after" '-|-|'; do
+   IFS='|' read -r author at extra <<<"$(tr '\n' ' ' <<<"$who")"
+   for state in 'failing|red|1' 'conflict|green|1' 'passing|green|0'; do
+@@ -3730,6 +4266,8 @@ printf '[{"user":{"login":"SmadjaPaul"},"body":"**[CHANGES REQUESTED]** x","crea
+ run_dispatch "$dir" --apply
+ expect_counter "$dir" notices 1 warning-after-ready
+ cases=$((cases + 1))
++}
++case_group_55() {
+ 
+ # --- 23. PLT-651 : une tâche figée libère sa place et laisse un avis -----------
+ 
+@@ -3899,12 +4437,14 @@ expect_rc "$dir" 0 stale-undated
+ expect_counter "$dir" created 0 stale-undated
+ expect_counter "$dir" notices 0 stale-undated
+ cases=$((cases + 1))
++}
+ 
+ # --- 24. défauts du 01/12 (D1 à D5) -------------------------------------------
+ 
+ # D1 : GitHub dit mergeable=false. Un check annulé puis vert (« cleared ») ou une PR verte déjà
+ # revue ne doit pas masquer le conflit : la correction part, aucune revue.
+ cleared_runs='[run(1; "pr-scope-check"; "failure"), run(2; "pr-scope-check"; "success"), run(3; "v1-contract"; "success")]'
++case_group_56() {
+ for variant in "cleared|failing|$cleared_runs" "reviewed|passing|$green_runs"; do
+   IFS='|' read -r name checks runs <<<"$variant"
+   dir="$(new_pr42 "conflict-$name")"
+@@ -3940,7 +4480,9 @@ expect_counter "$dir" reviews 0 retry-review-busy
+ cases=$((cases + 1))
+ 
+ # D5 : seul un check non requis (stateful-plan, indicatif) est rouge : aucune correction.
++}
+ advisory_runs='[run(1; "pr-scope-check"; "success"), run(2; "stateful-plan"; "failure"), run(3; "v1-contract"; "success")]'
++case_group_57() {
+ for variant in "advisory|0|$advisory_runs" \
+   "required|1|[run(1; \"pr-scope-check\"; \"success\"), run(2; \"stateful-plan\"; \"failure\"), run(3; \"v1-contract\"; \"failure\")]" \
+   "security|1|[run(1; \"pr-scope-check\"; \"success\"), run(2; \"gitleaks\"; \"failure\")]"; do
+@@ -4041,6 +4583,7 @@ cases=$((cases + 1))
+ # sans --apply ; PLT-684 : la vérification RUNTIME d'une PR d'un dépôt admis tourne sur Pi.
+ 
+ # breaker_dir <dossier> <levées JSON> : une copie du coupe-circuit avec ces levées.
++}
+ breaker_dir() {
+   mkdir -p "$1/breaker"
+   cp "$repo_root/scripts/optio/pi-breaker.sh" "$repo_root/scripts/optio/pi-breaker-policy.json" "$1/breaker/"
+@@ -4076,6 +4619,7 @@ expect_suspended() { # <dossier> <nom> <règle|none>
+       fail "reason=suspended_repo_still_on_pi case=$2 actions=$(actions_of "$1")"
+   fi
+ }
++case_group_58() {
+ 
+ dir="$(breaker_case breaker-consecutive "[$f1, $f2]")"
+ run_dispatch "$dir" --pi-release "$dir/release.json" --pi-breaker-dir "$dir/breaker"
+@@ -4084,11 +4628,13 @@ expect_suspended "$dir" breaker-consecutive consecutive
+ cases=$((cases + 1))
+ 
+ # Seuls les rejets historiques approuvés par dépôt, tâche et date de création sont neutres.
++}
+ rejection='def reject($id; $created; $finished):
+   h($id; "[PLT-685] admission Pi"; "failed")
+   + {agentType: "pi", createdAt: $created, completedAt: $finished,
+      errorMessage: "Exit code: 78\n\nAgent stderr (last 8 KB):\n{\"type\":\"factory_pi_rejected\",\"reason\":\"invalid_gateway_binding\"}"};'
+ historical="$rejection"'[
++case_group_59() {
+   reject("6f3d9628-700c-480e-9689-a9be0b3f82cf"; "2026-12-01T23:22:04.729Z"; "2026-12-01T23:22:47.907Z"),
+   reject("ebb3d47b-8473-48f3-9a17-64d52bcf22d9"; "2026-12-01T23:24:04.584Z"; "2026-12-01T23:24:07.073Z")]'
+ dir="$(breaker_case breaker-admission-rejected "$historical")"
+@@ -4186,6 +4732,8 @@ for bad in "2026-06-01T00:00:00Z someone-else" "2999-01-01T00:00:00Z SmadjaPaul"
+   expect_suspended "$dir" "breaker-lift-refused($bad)" consecutive
+ done
+ cases=$((cases + 1))
++}
++case_group_60() {
+ 
+ # Échec fermé : politique cassée ou levées absentes, Pi est désactivé pour le passage et l'erreur comptée.
+ dir="$(breaker_case breaker-bad-policy "[$f1]")"
+@@ -4209,6 +4757,7 @@ cases=$((cases + 1))
+ 
+ # --- décision de merge Pi : essai seul, registre, jeton de lecture --------------------
+ 
++}
+ SECRET_TOKEN='SECRET-READ-TOKEN-abc123'
+ HEAD40=$(printf 'a%.0s' {1..40})
+ OTHER40=$(printf 'b%.0s' {1..40})
+@@ -4227,6 +4776,7 @@ no_secret_leak() {
+     fail "reason=secret_leaked case=$2"
+   fi
+ }
++case_group_61() {
+ 
+ # Sans jeton : aucune décision, et le journal le dit.
+ dir="$(breaker_case merge-no-token "[]")"
+@@ -4290,12 +4840,16 @@ add_route "$dir" "/repos/smadjapaul/agent-harness/pulls/5/reviews" github-review
+ add_route "$dir" "/commits/$HEAD40/check-runs" m-checks.json
+ add_route "$dir" "/rules/branches/main" m-rules.json
+ add_route "$dir" "/git/trees/$HEAD40" m-tree.json
++}
+ optio_copy="$dir/optio-copy"
++case_group_62() {
+ mkdir -p "$optio_copy"
+ cp "$repo_root"/scripts/optio/* "$optio_copy/"
+ cp "$optio_copy/pi-merge.sh" "$optio_copy/pi-merge-real.sh"
+ printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >>"%s/merge-args.log"\nexec bash "$(dirname "$0")/pi-merge-real.sh" "$@"\n' "$dir" >"$optio_copy/pi-merge.sh"
++}
+ real_script=$script
++case_group_63() {
+ script="$optio_copy/dispatch.sh"
+ merge_run "$dir"
+ script=$real_script
+@@ -4310,7 +4864,9 @@ cases=$((cases + 1))
+ 
+ # --- vérification RUNTIME sur Pi (PLT-684) ---------------------------------------------
+ 
++}
+ PR12="https://github.com/SmadjaPaul/agent-harness/pull/12"
++case_group_64() {
+ dir="$(breaker_case verify-pi "[]")"
+ pi_harness_release "$dir" agent-harness '["post-merge-verifier"]'
+ verify_issue "$dir" '["exec:local"]' "optio-triage [abc] (J3|2|started|) merge à vérifier $PR12 : PR mergée (tête 1234abcd). Reste : preuve RUNTIME du critère de fin."
+@@ -4354,6 +4910,7 @@ cases=$((cases + 1))
+ # --- PLT-642 : tranche suivante après une PR mergée « Part of » avec « Reste : » ---
+ 
+ # tranche_case <nom> <corps de la PR> <mergée> [état Linear] [label] [PR jointe en plus] [label relu] [assigné relu] [page suivante]
++}
+ tranche_case() {
+   local dir fresh_label fresh_assignee fresh_more extra_repo
+   fresh_label="${7:-wip:optio}"
+@@ -4380,6 +4937,7 @@ tranche_case() {
+ }
+ 
+ partial=$'Part of PLT-642\n\n## Reste\n\n- Reste : la suite'
++case_group_65() {
+ dir="$(tranche_case tranche "$partial" true)"
+ run_dispatch "$dir" --apply
+ expect_rc "$dir" 0 tranche
+@@ -4433,6 +4991,66 @@ grep -Fq "/repos/smadjapaul/kube-ops/pulls/441" "$dir/calls.log" ||
+   fail "reason=attachment_read_failure_not_exercised"
+ cases=$((cases + 1))
+ 
++}
++
++# --- execution des groupes de cas -------------------------------------------
++#
++# Par defaut (OPTIO_DISPATCH_JOBS=1) les groupes sont joues en serie, dans
++# l'ordre du fichier : la suite des cas et leur nombre (379) sont ceux
++# d'avant. OPTIO_DISPATCH_JOBS=N joue N groupes a la fois : chaque groupe a
++# son propre dossier temporaire et compte ses cas, la somme est le total -
++# le nombre de cas execute ne change pas, seul le temps. Le test n'ecrit
++# pas dans le depot : les groupes peuvent partager la machine sans se gener.
++group_count=65
++
++run_group_worker() { # <index> : prend les groupes libres, un par un
++  local index=$1 root=$tmp n
++  for ((n = 1; n <= group_count; n++)); do
++    mkdir "$root/claim.$n" 2>/dev/null || continue
++    mkdir -p "$root/$n"
++    tmp="$root/$n"
++    "case_group_$n"
++    printf '%s\n' "$cases" >>"$root/worker-$index.count"
++    cases=0
++  done
++}
++
++run_case_groups() { # <n> : joue les groupes en lots de n
++  local jobs="${OPTIO_DISPATCH_JOBS:-1}" i rc failed=0 total=0 n c
++  case "$jobs" in
++    ''|*[!0-9]*) echo "OPTIO_DISPATCH=BLOCKED reason=invalid_jobs value=$jobs" >&2; exit 2 ;;
++  esac
++  [ "$jobs" -ge 1 ] || { echo "OPTIO_DISPATCH=BLOCKED reason=invalid_jobs value=$jobs" >&2; exit 2; }
++  if [ "$jobs" -eq 1 ]; then
++    for ((n = 1; n <= group_count; n++)); do "case_group_$n"; done
++    return 0
++  fi
++  local -a pids=()
++  for ((i = 0; i < jobs && i < group_count; i++)); do
++    ( run_group_worker "$i" ) >"$tmp/worker-$i.log" 2>&1 &
++    pids+=("$!")
++  done
++  for i in "${!pids[@]}"; do
++    rc=0
++    wait "${pids[$i]}" || rc=$?
++    if [ "$rc" -ne 0 ]; then
++      failed=1
++      echo "OPTIO_DISPATCH=FAIL worker=$i rc=$rc" >&2
++      cat "$tmp/worker-$i.log" >&2
++    fi
++    if [ -f "$tmp/worker-$i.count" ]; then
++      while read -r c; do
++        [ -n "$c" ] || continue
++        total=$((total + c))
++      done <"$tmp/worker-$i.count"
++    fi
++  done
++  cases="$total"
++  [ "$failed" -eq 0 ]
++}
++
++run_case_groups
++
+ # --- 20. le script n'écrit pas dans le dépôt ----------------------------------
+ 
+ snapshot_after="$(repo_snapshot)"
