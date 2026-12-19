@@ -52,8 +52,8 @@
 #     ligne, et deux dépôts différents écartent le ticket ;
 #   - un ticket éligible mais sans place libre n'est ni créé ni écarté : il sera
 #     repris au passage suivant ;
-#   - les places libres se partagent : d'abord les revues et corrections
-#     (étape 7), puis les tâches (étape 5) sur les places restantes ;
+#   - PLT-915 : les revues et corrections ne prennent plus de place : toutes les
+#     places libres vont aux tâches (étape 5) ; le dispatch ignore ces actions ;
 #   - une PR en conflit passe en correction même si ses checks passent : une
 #     PR en conflit ne peut pas être mergée ;
 #   - PLT-533, reprise bornée : un ticket dont toutes les tâches « [ID]… » sont
