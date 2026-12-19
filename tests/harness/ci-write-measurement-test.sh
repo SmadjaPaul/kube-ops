@@ -1,0 +1,126 @@
+#!/usr/bin/env bash
+# PLT-935 : contrat du rapport de mesure des écritures CI
+# (scripts/ci-write-measurement.sh).
+#
+# Le rapport doit : une ligne par workload avec la valeur mesurée, le total
+# comparé aux bases de 134 et 290 Go/jour, les OOM et les évictions de la
+# fenêtre, et la source (Prometheus). Sans accès à Prometheus, le script doit
+# échouer et ne rien inventer.
+#
+# Hors ligne : fixture Prometheus et faux wrapper de lecture, aucune écriture
+# dans le dépôt, aucun port fixe.
+set -euo pipefail
+
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+cd "$repo_root"
+
+script='scripts/ci-write-measurement.sh'
+fail() {
+  echo "CI_WRITE_MEASUREMENT=FAIL $*" >&2
+  exit 1
+}
+
+[[ -f "$script" ]] || fail "reason=missing_script file=$script"
+command -v jq >/dev/null || fail "reason=jq_required"
+
+work="$(mktemp -d "${TMPDIR:-/tmp}/ci-write-measurement-test.XXXXXX")"
+trap 'rm -rf "$work"' EXIT
+
+cat >"$work/fixture.json" <<'JSON'
+{
+  "writes": {"status":"success","data":{"resultType":"vector","result":[
+    {"metric":{"workload":"homelab-infra-ci"},"value":[1734600000,"13400000000"]},
+    {"metric":{"workload":"website"},"value":[1734600000,"2000000000"]},
+    {"metric":{"workload":"agent-harness"},"value":[1734600000,"1000000000"]},
+    {"metric":{"workload":"kube-ops-pr"},"value":[1734600000,"500000000"]},
+    {"metric":{"workload":"kube-ops"},"value":[1734600000,"1500000000"]}
+  ]}},
+  "writes_namespace": {"status":"success","data":{"resultType":"vector","result":[
+    {"metric":{"namespace":"arc-runners"},"value":[1734600000,"20000000000"]},
+    {"metric":{"namespace":"arc-runners-website"},"value":[1734600000,"2000000000"]},
+    {"metric":{"namespace":"arc-runners-agent-harness"},"value":[1734600000,"1000000000"]},
+    {"metric":{"namespace":"arc-runners-kube-ops-pr"},"value":[1734600000,"500000000"]},
+    {"metric":{"namespace":"arc-runners-kube-ops"},"value":[1734600000,"1500000000"]}
+  ]}},
+  "oom": {"status":"success","data":{"resultType":"vector","result":[
+    {"metric":{"workload":"website"},"value":[1734600000,"1"]}
+  ]}},
+  "evictions": {"status":"success","data":{"resultType":"vector","result":[
+    {"metric":{"workload":"kube-ops-pr"},"value":[1734600000,"2"]}
+  ]}}
+}
+JSON
+
+report="$work/report.md"
+bash "$script" --input "$work/fixture.json" --sortie "$report" >/dev/null 2>"$work/err" ||
+  fail "reason=script_failed detail=$(tr -d '\n' <"$work/err" | cut -c1-200)"
+[[ -s "$report" ]] || fail "reason=empty_report"
+
+# Une ligne par workload, avec la valeur mesurée, les OOM et les évictions.
+grep -qF '| homelab-infra-ci | `homelab-infra-ci-arc` | `arc-runners` | 13,40 | 0 | 0 |' "$report" ||
+  fail "reason=row_homelab-infra-ci"
+grep -qF '| website | `website-ci-arc` | `arc-runners-website` | 2,00 | 1 | 0 |' "$report" ||
+  fail "reason=row_website"
+grep -qF '| agent-harness | `agent-harness-ci-arc` | `arc-runners-agent-harness` | 1,00 | 0 | 0 |' "$report" ||
+  fail "reason=row_agent-harness"
+grep -qF '| kube-ops-pr | `kube-ops-pr-ci-arc` | `arc-runners-kube-ops-pr` | 0,50 | 0 | 2 |' "$report" ||
+  fail "reason=row_kube-ops-pr"
+grep -qF '| kube-ops | `kube-ops-ci-arc` | `arc-runners-kube-ops` | 1,50 | 0 | 0 |' "$report" ||
+  fail "reason=row_kube-ops"
+
+# Le total et les bases.
+grep -qF '18,40 Go/jour' "$report" || fail "reason=missing_total"
+grep -qF '134 Go/jour' "$report" || fail "reason=missing_reference"
+grep -qF '290 Go/jour' "$report" || fail "reason=missing_ceiling"
+
+# La source : Prometheus, jamais l'hôte.
+grep -q 'Prometheus' "$report" || fail "reason=missing_source"
+grep -qiE 'smartctl|iostat|zpool|nvme ' "$report" && fail "reason=host_measurement"
+
+# La mesure ne doit pas dépendre d'un outil de mesure physique de l'hôte.
+if grep -Eqi 'smartctl|iostat|zpool|dmesg' "$script"; then
+  fail "reason=host_measurement_in_script"
+fi
+
+# Un workload sans série est annoncé, pas remplacé par un zéro.
+cat >"$work/partial.json" <<'JSON'
+{
+  "writes": {"status":"success","data":{"resultType":"vector","result":[
+    {"metric":{"workload":"website"},"value":[1734600000,"2000000000"]}
+  ]}},
+  "writes_namespace": {"status":"success","data":{"resultType":"vector","result":[
+    {"metric":{"namespace":"arc-runners-website"},"value":[1734600000,"2000000000"]}
+  ]}},
+  "oom": {"status":"success","data":{"resultType":"vector","result":[]}},
+  "evictions": {"status":"success","data":{"resultType":"vector","result":[]}}
+}
+JSON
+bash "$script" --input "$work/partial.json" --sortie "$work/partial.md" >/dev/null 2>&1 ||
+  fail "reason=partial_script_failed"
+grep -qF '| homelab-infra-ci | `homelab-infra-ci-arc` | `arc-runners` | aucune série |' "$work/partial.md" ||
+  fail "reason=missing_no_series"
+
+# Sans accès à Prometheus, le script échoue et n'invente aucune valeur.
+cat >"$work/fake-kubectl-ro.sh" <<'SH'
+#!/usr/bin/env bash
+echo "fake: no cluster" >&2
+exit 1
+SH
+chmod +x "$work/fake-kubectl-ro.sh"
+set +e
+KUBECTL_RO_SCRIPT="$work/fake-kubectl-ro.sh" bash "$script" --sortie "$work/never.md" \
+  >/dev/null 2>"$work/err2"
+rc=$?
+set -e
+[[ "$rc" -eq 2 ]] || fail "reason=unexpected_exit_code rc=$rc"
+grep -q 'Prometheus inaccessible' "$work/err2" || fail "reason=missing_reason detail=$(tr -d '\n' <"$work/err2" | cut -c1-200)"
+[[ -s "$work/never.md" ]] && fail "reason=report_written_without_access"
+
+# Un usage invalide est refusé.
+set +e
+bash "$script" --days 0 >/dev/null 2>&1
+rc=$?
+set -e
+[[ "$rc" -eq 1 ]] || fail "reason=usage_not_rejected rc=$rc"
+
+echo 'CI_WRITE_MEASUREMENT=PASS (rapport rendu, bases, OOM, evictions, echec sans acces)'
