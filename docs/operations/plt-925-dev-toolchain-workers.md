@@ -25,7 +25,7 @@ Recommandation : A.
 
 ## Contenu STATIC prêt
 
-- `bin/mise` : script d'amorçage (`mise generate install-script`), mise 2026.11.7 (version de l'image ARC), somme de contrôle vérifiée par le script.
+- `bin/mise` : script d'amorçage (`mise generate install-script`), mise 2026.12.2 (version de l'image ARC ; le lock de dev-toolchain est au format 5, illisible par 2026.11.7), somme de contrôle vérifiée par le script.
 - `images/arc-ci-runner/Dockerfile` : télécharge dev-toolchain au SHA `086a9c38d801d69ea6220951b2a330f2006891dc` (`DEV_TOOLCHAIN_SHA`), puis `mise install --locked` des modules `base kube iac python node ci` dans le dossier partagé. Aucune version recopiée. La liste historique de `mise.toml` (multi-versions, pilotée par `drift.py`) reste le cache des dépôts non migrés ; elle se vide à mesure que chaque dépôt inclut les modules.
 - dev-toolchain (PR #5 mergée) : module `ci` (terraform, yamllint, markdownlint-cli2, zizmor, kyverno, vale, prek, ruby).
 
