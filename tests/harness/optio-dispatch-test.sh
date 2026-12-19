@@ -1576,6 +1576,89 @@ expect_counter "$dir" created 0 quota-pool-both
 expect_posts "$dir" "/api/tasks" 0 quota-pool-both
 cases=$((cases + 1))
 
+# --- 18 ter. PLT-950 : quota MiniMax lu dans Prometheus -------------------------
+gate_case_begin "18 ter. PLT-950 : quota MiniMax lu dans Prometheus"
+
+# prom_case <nom> <api_status_code, "-" ou none> <statut 5h> <% 5h> <statut hebdo> <% hebdo> [recent] :
+# un ticket à prendre ; Prometheus (faux) sert les métriques ; "-" retire la métrique
+# api_status_code, "none" sert une réponse vide. "recent" ajoute un échec de quota vieux de 300 s :
+# la déduction PLT-603 le retiendrait, la mesure doit le primer.
+prom_case() {
+  local name=$1 api=$2 d
+  if [ "${7:-}" = "recent" ]; then
+    d="$(quota_case "$name" 300)"
+  else
+    d="$(setup_case "$name" linear-one-ticket.json optio-tasks-empty.json github-pulls-empty.json)"
+  fi
+  jq -n --arg api "$api" --arg s5 "$3" --arg u5 "$4" --arg sw "$5" --arg uw "$6" '
+    def m($n; $w; $v; $extra): {metric: ({__name__: $n, model: "general"} + (if $w == "" then {} else {window: $w} end) + $extra),
+                              value: [1, $v]};
+    {status: "success", data: {resultType: "vector", result:
+      (if $api == "none" then [] else
+        ([if $api == "-" then empty else m("minimax_quota_api_status_code"; ""; $api; {}) end]
+         + [m("minimax_quota_status"; "5h"; $s5; {}), m("minimax_quota_status"; "weekly"; $sw; {}),
+            m("minimax_quota_end_time_ms"; "5h"; "1797724800000"; {}),
+            m("minimax_quota_end_time_ms"; "weekly"; "1797811200000"; {}),
+            m("minimax_quota_usage_info"; "5h"; "1"; {used_percent: ($u5 + "%")}),
+            m("minimax_quota_usage_info"; "weekly"; "1"; {used_percent: ($uw + "%")})]) end)}}' >"$d/prom.json"
+  printf '%s\n' 'GET /api/v1/query prom.json' >>"$d/routes.tsv"
+  printf '%s' "$d"
+}
+
+# Tout actif : une création, même avec un échec de quota récent (la mesure remplace la déduction).
+dir="$(prom_case prom-active 0 1 57 1 40 recent)"
+check_quota prom-active 1 0
+no_quota_skip
+if grep -q "une seule place" "$dir/err"; then fail "reason=unexpected_single_slot case=prom-active"; fi
+cases=$((cases + 1))
+
+# Fenêtre 5 h épuisée : aucun lancement, reset publié dans le journal.
+dir="$(prom_case prom-5h-out 0 2 100 1 40)"
+check_quota prom-5h-out 0 0
+quota_skip "quota MiniMax 5h épuisé jusqu'à 2026-12-20T00:00:00Z"
+grep -q "quota MiniMax 5h épuisé" "$dir/err" || fail "reason=missing_journal_line case=prom-5h-out"
+cases=$((cases + 1))
+
+# Fenêtre hebdomadaire épuisée : aucun lancement.
+dir="$(prom_case prom-weekly-out 0 1 57 2 100)"
+check_quota prom-weekly-out 0 0
+quota_skip "quota MiniMax weekly épuisé jusqu'à 2026-12-21T00:00:00Z"
+cases=$((cases + 1))
+
+# Places : 5 h à 85 % ou hebdomadaire à 95 % : une seule place ; 79 % et 89 % : inchangé.
+dir="$(prom_case prom-5h-high 0 1 85 1 40)"
+check_quota prom-5h-high 1 0
+grep -q "une seule place" "$dir/err" || fail "reason=missing_single_slot case=prom-5h-high"
+dir="$(prom_case prom-weekly-high 0 1 40 1 95)"
+check_quota prom-weekly-high 1 0
+grep -q "une seule place" "$dir/err" || fail "reason=missing_single_slot case=prom-weekly-high"
+dir="$(prom_case prom-below 0 1 79 1 89)"
+check_quota prom-below 1 0
+if grep -q "une seule place" "$dir/err"; then fail "reason=unexpected_single_slot case=prom-below"; fi
+cases=$((cases + 1))
+
+# api_status_code non nul : mesure écartée, repli sur la déduction (échec récent : aucun lancement).
+dir="$(prom_case prom-api-error 1016 1 57 1 40 recent)"
+check_quota prom-api-error 0 0
+quota_skip "quota du modèle vide"
+cases=$((cases + 1))
+
+# Métrique absente (réponse vide, ou api_status_code manquant) : même repli.
+dir="$(prom_case prom-absent none 1 57 1 40 recent)"
+check_quota prom-absent 0 0
+quota_skip "quota du modèle vide"
+dir="$(prom_case prom-no-api - 1 57 1 40 recent)"
+check_quota prom-no-api 0 0
+quota_skip "quota du modèle vide"
+cases=$((cases + 1))
+
+# Prometheus injoignable (404 du faux) : repli, sans erreur du passage.
+dir="$(quota_case prom-down 300)"
+check_quota prom-down 0 0
+quota_skip "quota du modèle vide"
+expect_counter "$dir" errors 0 prom-down
+cases=$((cases + 1))
+
 # --- 19. PLT-560 : reprises de PR, clôtures, pannes de pod, appels GitHub -----
 gate_case_begin "19. PLT-560 : reprises de PR, clôtures, pannes de pod, appels GitHub"
 
