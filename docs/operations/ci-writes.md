@@ -19,9 +19,12 @@ et son namespace est celui des pods runner.
 | `kube-ops-pr` | `kube-ops-pr-ci-arc` | `arc-runners-kube-ops-pr` |
 | `kube-ops` | `kube-ops-ci-arc` | `arc-runners-kube-ops` |
 
-Le namespace `arc-runners` héberge aussi le scale set `homelab-iac-pilot-arc`,
-qui n'est pas l'un des cinq workloads : le rapport le montre par namespace, il
-ne l'attribue pas à `homelab-infra-ci`.
+Le namespace `arc-runners` héberge aussi le scale set `homelab-iac-pilot-arc`
+et le namespace `arc-runners-agent-harness` le scale set
+`agent-harness-agents-arc` : aucun des deux n'est l'un des cinq workloads
+mesurés. Le rapport les montre par namespace, il ne les attribue pas à un
+workload : le total par namespace dépasse donc le total par workload, c'est
+attendu.
 
 ## Les deux bases
 
@@ -86,10 +89,13 @@ l'étiquette de la série.
 
 - Une série absente sur la fenêtre s'affiche « aucune série » : c'est une
   absence, pas un zéro mesuré. Un zéro est un zéro observé.
-- L'attribution par workload repose sur la convention de nom du pod runner. Le
-  rapport compare le total par workload au total par namespace et annonce
-  « attribution non établie » si l'écart est trop large : les valeurs par
-  namespace font alors foi.
+- L'attribution par workload repose sur la convention de nom du pod runner
+  (`<scale-set>-...`). Le rapport vérifie que chaque workload tient dans son
+  namespace : il annonce « attribution non établie » si un workload dépasse
+  son propre namespace, ou si aucun workload n'est attribué alors que les
+  namespaces écrivent (le nom du pod ne porte pas le scale set) ; les valeurs
+  par namespace font alors foi. Une fenêtre sans aucune écriture s'annonce
+  « aucune mesure ».
 - La fenêtre par défaut est 24 h, celle des bases de PLT-885.
 
 ## Preuve
