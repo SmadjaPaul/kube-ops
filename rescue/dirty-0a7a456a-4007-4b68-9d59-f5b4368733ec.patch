@@ -1,0 +1,126 @@
+diff --git a/tests/harness/maison-token-registry-test.sh b/tests/harness/maison-token-registry-test.sh
+index 20c9abb1d..413bad142 100644
+--- a/tests/harness/maison-token-registry-test.sh
++++ b/tests/harness/maison-token-registry-test.sh
+@@ -1,8 +1,7 @@
+ #!/usr/bin/env bash
+ # PRD-204 : registre secret-free des jetons du chantier Maison.
+ #
+-# Le registre (docs/operations/maison-token-registry.md) recense chaque jeton du
+-# chantier : echeance declaree, regle de duree, echeance relue, renouvellement.
++# Le registre (docs/operations/maison-token-registry.md) recense chaque jeton.
+ #
+ # Le contrat refuse : une entree incomplete ; une date relue sans sa date de
+ # relecture ; une valeur qui ressemble a un secret ; une echeance declaree
+@@ -46,6 +45,9 @@ readonly EXCLUDED_IDENTIFIERS=(
+ # Mots usuels d'un mot de passe : le contrat refuse leur concatenation.
+ readonly MOTS_USUELS='changeme|qwerty|azerty|azertyuiop|qwertyuiop|letmein|welcome|iloveyou|passw0rd|password|motdepasse|admin|secret|soleil|dragon|monkey|shadow|master|football|baseball|superman|batman|bonjour'
+ 
++# Materiaux connus, refuses dans une cellule : mawk ne porte pas {20,}, on ecrit {20}*.
++readonly MATERIAUX='-----BEGIN [A-Z ]*PRIVATE KEY-----|(ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20}[A-Za-z0-9]*|github_pat_[A-Za-z0-9_]{20}[A-Za-z0-9_]*|glpat-[A-Za-z0-9_-]{20}[A-Za-z0-9_-]*|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{35}|eyJ[A-Za-z0-9_-]{10}[A-Za-z0-9_-]*[.][A-Za-z0-9_-]{10}[A-Za-z0-9_-]*[.]|xox[baprs]-[A-Za-z0-9-]{10}[A-Za-z0-9-]*'
++
+ # Formes de credential declarees par un manifest : cle Doppler, cle de Secret, Secret cible, monte, projete, reference, tire.
+ readonly YQ_IDENTIFIERS='(.spec.data[]?.remoteRef.key, (. as $doc | .spec.data[]? | (($doc.spec.target.name? // $doc.metadata.name? // "") + "::" + (.secretKey? // ""))), (. as $doc | (($doc.spec.target.template.data // {}) | keys)[] | (($doc.spec.target.name? // $doc.metadata.name? // "") + "::" + .)), .spec.target.name? // "", .. | select(tag == "!!map") | select(has("secretName")) | .secretName, .. | select(tag == "!!map") | select(has("secret")) | .secret.secretName? // "", .. | select(tag == "!!map") | select(has("secretKeyRef")) | ((.secretKeyRef.name? // "") + "::" + (.secretKeyRef.key? // "")), .. | select(tag == "!!map") | select(has("secretRef")) | ((.secretRef.name? // "") + "::" + (.secretRef.key? // "")), .. | select(tag == "!!map") | select(has("imagePullSecrets")) | .imagePullSecrets[]?.name? // "", .. | select(tag == "!!map") | select(has("projected")) | .projected.sources[]?.secret.name? // "", .. | select(tag == "!!map") | select(has("nodePublishSecretRef")) | .nodePublishSecretRef.name? // "", .spec.dataFrom[]?.extract.key? // "")'
+ 
+@@ -61,9 +63,10 @@ done
+ # add <raison> : ajoute une raison au refus courant.
+ add() { out+="$1"$'\n'; }
+ 
+-# cells <ligne> : cellules d'une ligne de tableau, une par ligne.
++# cells <ligne> : cellules d'une ligne de tableau, une par ligne. Separateur
++# " | " : un tube seul dans une cellule ne decale pas l'index des colonnes.
+ cells() {
+-  printf '%s\n' "$1" | awk -F'|' '{for (i = 2; i < NF; i++) { c = $i; gsub(/^[ \t]+|[ \t]+$/, "", c); print c }}'
++  printf '%s\n' "$1" | awk -F' \| ' '{for (i = 1; i <= NF; i++) { c = $i; sub(/^\| ?/, "", c); sub(/ \|$/, "", c); gsub(/^[ \t]+|[ \t]+$/, "", c); print c }}'
+ }
+ 
+ # table_lines <registre> : lignes du tableau de la section « Registre ».
+@@ -115,7 +118,7 @@ registry_problems() {
+     add "entete de tableau inattendu"
+ 
+   # 3. Lignes : une entree complete, des dates lisibles, une relecture declaree.
+-  out+="$(table_rows "$registry" | awk -F'|' -v usuels="$MOTS_USUELS" -f "$tmp/rows.awk")"
++  out+="$(table_rows "$registry" | awk -F' \| ' -v usuels="$MOTS_USUELS" -v mat="$MATERIAUX" -f "$tmp/rows.awk")"
+ 
+   # 4. Couverture : chaque credential a une ligne qui nomme le Secret et la cle.
+   ids="$(maison_identifiers "$base" "$@")"
+@@ -128,7 +131,7 @@ registry_problems() {
+   done
+ 
+   # 5. Exactitude : le cablage cite par le registre existe dans les manifestes.
+-  pairs="$(awk -F'|' '{ n = split($9, tok, "`"); for (i = 2; i <= n; i += 2) if (tok[i] ~ /::/) print tok[i] }' "$registry" | LC_ALL=C sort -u)"
++  pairs="$(awk -F' \| ' '{ n = split($8, tok, "`"); for (i = 2; i <= n; i += 2) if (tok[i] ~ /::/) print tok[i] }' "$registry" | LC_ALL=C sort -u)"
+   for pair in $pairs; do
+     grep -qxF -- "$pair" <<<"$ids" || add "cableage cite absent des manifestes : $pair"
+   done
+@@ -147,7 +150,7 @@ registry_problems() {
+     add "la regle d'alerte ne porte pas d'echeance chiffree"
+   else
+     rule_date="$(date -u -d "@$epoch" +%F 2>/dev/null || echo '')"
+-    registry_date="$(awk -F'|' '$2 ~ /reconciler/ { c = $5; gsub(/^[ \t]+|[ \t]+$/, "", c); print c }' "$registry")"
++    registry_date="$(table_rows "$registry" | awk -F' \| ' '$1 ~ /reconciler/ { c = $4; gsub(/^[ \t]+|[ \t]+$/, "", c); print c }')"
+     [[ -n "$rule_date" && "$registry_date" != "$rule_date" ]] &&
+       add "echeance declaree du jeton reconciler ($registry_date) differte de la regle d'alerte ($rule_date)"
+     [[ -n "$rule_date" ]] && ! grep -qF "expires on $rule_date" "$rule" &&
+@@ -160,7 +163,7 @@ registry_problems() {
+   fi
+ 
+   # 8. Aucune valeur : les materiaux de secret connus sont refuses, partout.
+-  if grep -Eq -- '-----BEGIN [A-Z ]*PRIVATE KEY-----|(ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{35}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.|xox[baprs]-[A-Za-z0-9-]{10,}' "$registry"; then
++  if grep -Eq -- "$MATERIAUX" "$registry"; then
+     add "le registre porte une valeur qui ressemble a un secret"
+   fi
+ 
+@@ -173,7 +176,7 @@ registry_problems() {
+ 
+ # --- lignes et valeurs : le mode « valeur » teste une chaine seule.
+ cat >"$tmp/rows.awk" <<'ROWS_AWK'
+-function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
++function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); sub(/^\| ?/, "", s); sub(/ \|$/, "", s); return s }
+ function iso(s) { return s ~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]$/ }
+ function duree(s) { return s ~ /^[0-9]+ (j|an|mois)( |$)/ }
+ 
+@@ -186,7 +189,7 @@ function mot(s,   np, parts, i, p) {
+ 
+ # valeur <chaine> : 1 si la chaine ressemble a une valeur de secret (mots usuels).
+ function valeur(s,   n, u) {
+-  gsub(/`/, "", s); s = trim(s); gsub(/^[),;:!?]+/, "", s); gsub(/[),;:!?]+$/, "", s)
++  gsub(/`/, "", s); s = trim(s); gsub(/^[),;:!?]+/, "", s); gsub(/[),;:!?]+$/, "", s); if (s ~ mat) return 1
+   n = length(s)
+   u = s; gsub(/[^A-Za-z0-9]/, "", u); u = tolower(u)
+   if (n >= 8 && s !~ /[.\/]/ && s ~ /[A-Z]/ && s ~ /[a-z]/ && s ~ /[0-9]/) return 1
+@@ -204,9 +207,9 @@ function valeur(s,   n, u) {
+ mode == "valeur" { if (valeur($0)) print "valeur"; next }
+ 
+ {
+-  n = NF - 2
++  n = NF
+   if (n != 10) { print "ligne " NR " : " n " colonnes, 10 attendues"; next }
+-  for (i = 2; i < NF; i++) c[i-1] = trim($i)
++  for (i = 1; i <= 10; i++) c[i] = trim($i)
+   for (i = 1; i <= 10; i++) if (c[i] == "") print "ligne " NR " : cellule " i " vide"
+   if (!iso(c[4]) && c[4] != "aucune") print "ligne " NR " : echeance declaree illisible (" c[4] ")"
+   if (c[5] != "aucune" && !duree(c[5])) print "ligne " NR " : regle d'echeance illisible (" c[5] ")"
+@@ -215,8 +218,8 @@ mode == "valeur" { if (valeur($0)) print "valeur"; next }
+   if (!iso(c[7]) && c[7] != "non relue") print "ligne " NR " : date de relecture illisible (" c[7] ")"
+   if (iso(c[6]) != iso(c[7])) print "ligne " NR " : echeance relue et date de relecture doivent aller ensemble"
+   for (i = 1; i <= 10; i++) {
+-    m = split(c[i], tok, " ")
+-    for (t = 1; t <= m; t++) if (valeur(tok[t])) print "ligne " NR " : cellule " i " porte une valeur qui ressemble a un secret"
++    m = split(c[i], tok, " "); v = c[i] ~ mat
++    for (t = 1; t <= m; t++) if (valeur(tok[t]) || v) print "ligne " NR " : cellule " i " porte une valeur qui ressemble a un secret"
+   }
+ }
+ ROWS_AWK
+@@ -287,9 +290,9 @@ grep -qF -- "identifiant absent du registre : fake-mounted-secret" <<<"$out" ||
+ [[ "$(table_rows "$tmp/deux.md" | wc -l)" == "9" ]] || fail "self-test : une seconde table change les entrees du registre"
+ 
+ # --- fixtures de valeur : la heuristique du registre, pas gitleaks (le filet).
+-refuses=("a3f9c2b1d4e5f60718293a4b5c6d7e8f" "x7f3k9m2p/q4w8z1n5v6c0b3h7" "aBcD-1234-eFgH-5678-XyZa" "abcd1234efgh5678ijkl" "3f8a1b2c-4d5e-6f70-8192-a3b4c5d6e7f" "Passw0rd" "changeme" "password123" "motdepasse2024" "soleilsoleil" "soleil8f3k9m2p" "azertyuiop")
++refuses=("a3f9c2b1d4e5f60718293a4b5c6d7e8f" "x7f3k9m2p/q4w8z1n5v6c0b3h7" "aBcD-1234-eFgH-5678-XyZa" "abcd1234efgh5678ijkl" "3f8a1b2c-4d5e-6f70-8192-a3b4c5d6e7f" "Passw0rd" "changeme" "password123" "motdepasse2024" "soleilsoleil" "soleil8f3k9m2p" "azertyuiop" "ghp_0123456789abcdefghij" "eyJhbGciOiJIUzI1NiIsI.eyJzdWIiOiIxIn0.abcdefghij" "$(printf -- '-----BEGIN %s PRIVATE KEY-----' RSA)")
+ for i in "${!refuses[@]}"; do
+-  out="$(printf '%s\n' "${refuses[$i]}" | awk -f "$tmp/rows.awk" -v mode=valeur -v usuels="$MOTS_USUELS")"
++  out="$(printf '%s\n' "${refuses[$i]}" | awk -f "$tmp/rows.awk" -v mode=valeur -v usuels="$MOTS_USUELS" -v mat="$MATERIAUX")"
+   [[ -n "$out" ]] || fail "self-test : la fixture de valeur #$i n'a pas ete refusee"
+ done
+ 
