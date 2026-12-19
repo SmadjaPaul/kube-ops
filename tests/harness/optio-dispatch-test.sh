@@ -3026,6 +3026,10 @@ for variant in "mac|0|RUNTIME, qui exige le Mac (kubectl-ro.sh).|2026-11-29T15:0
   "upper|0|Exige le MAC d administration.|2026-11-29T15:00:00.000Z" \
   "sentence|0|Depuis le Mac, relever la valeur.|$recent" \
   "window-due|1|Mesure 24 h après la synchronisation Argo.|2026-11-29T15:00:00.000Z" \
+  "user-level|0|Niveau: USER.|2026-11-29T15:00:00.000Z" \
+  "user-par-paul|0|RUNTIME sur profil jetable, puis USER par Paul.|2026-11-29T15:00:00.000Z" \
+  "geste-paul|0|Geste de Paul requis.|2026-11-29T15:00:00.000Z" \
+  "runtime-level|1|Niveau: RUNTIME.|2026-11-29T15:00:00.000Z" \
   "no-constraint|1|Adresse MAC vue dans le journal.|$recent"; do
   IFS='|' read -r name want text at <<<"$variant"
   dir="$(new_case "d3-$name")"
@@ -3039,6 +3043,14 @@ for variant in "mac|0|RUNTIME, qui exige le Mac (kubectl-ro.sh).|2026-11-29T15:0
   expect_counter "$dir" notices "$((1 - want))" "d3-$name"
   cases=$((cases + 1))
 done
+# PLT-951 : le label Needs-operator écarte aussi, avec un avis.
+dir="$(new_case d3-needs-operator)"
+verify_issue "$dir" '["exec:local","Needs-operator"]' "$RESTE"
+merged_pr "$dir" merged
+run_dispatch "$dir" --apply
+expect_counter "$dir" verified 0 d3-needs-operator
+expect_counter "$dir" notices 1 d3-needs-operator
+cases=$((cases + 1))
 # L avis n est posté qu une fois.
 dir="$(new_case d3-once)"
 verify_issue "$dir" '["exec:local"]' "$RESTE" "optio-dispatch, preuve RUNTIME : pas de tâche (exige le Mac). déjà dit"
