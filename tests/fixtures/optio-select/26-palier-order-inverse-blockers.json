@@ -182,8 +182,6 @@
         "description": "Faire.\n\nDépôt: kube-ops\n"
       }
     ],
-    "create_reviews": [],
-    "create_fixes": [],
     "skipped": [
       {
         "id": "PLT-205",

@@ -11,19 +11,34 @@
             "priority": 2,
             "createdAt": "2026-01-05T10:00:00.000Z",
             "url": "https://linear.app/boule/issue/PLT-101/reprise-du-graphique-de-latence",
-            "labels": { "nodes": [{ "name": "wip:optio" }] },
-            "assignee": { "name": "Paul Smadja" },
-            "relations": { "nodes": [] }
+            "labels": {
+              "nodes": [
+                {
+                  "name": "wip:optio"
+                }
+              ]
+            },
+            "assignee": {
+              "name": "Paul Smadja"
+            },
+            "relations": {
+              "nodes": []
+            }
           }
         ]
       }
     }
   },
-  "work": { "works": [] },
+  "work": {
+    "works": []
+  },
   "expected": {
     "create_tasks": [],
-    "create_reviews": [],
-    "create_fixes": [],
-    "skipped": [{ "id": "PLT-101", "reason": "assigné" }]
+    "skipped": [
+      {
+        "id": "PLT-101",
+        "reason": "assigné"
+      }
+    ]
   }
 }

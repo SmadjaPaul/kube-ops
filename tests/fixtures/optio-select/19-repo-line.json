@@ -11,9 +11,17 @@
             "priority": 2,
             "createdAt": "2026-01-21T00:00:00.000Z",
             "url": "https://linear.app/boule/issue/PLT-702/reprise-du-graphique-de-latence",
-            "labels": { "nodes": [{ "name": "wip:optio" }] },
+            "labels": {
+              "nodes": [
+                {
+                  "name": "wip:optio"
+                }
+              ]
+            },
             "assignee": null,
-            "relations": { "nodes": [] }
+            "relations": {
+              "nodes": []
+            }
           },
           {
             "identifier": "PLT-703",
@@ -22,9 +30,17 @@
             "priority": 2,
             "createdAt": "2026-01-22T00:00:00.000Z",
             "url": "https://linear.app/boule/issue/PLT-703/reprise-du-graphique-de-latence",
-            "labels": { "nodes": [{ "name": "wip:optio" }] },
+            "labels": {
+              "nodes": [
+                {
+                  "name": "wip:optio"
+                }
+              ]
+            },
             "assignee": null,
-            "relations": { "nodes": [] }
+            "relations": {
+              "nodes": []
+            }
           },
           {
             "identifier": "PLT-704",
@@ -33,15 +49,25 @@
             "priority": 2,
             "createdAt": "2026-01-23T00:00:00.000Z",
             "url": "https://linear.app/boule/issue/PLT-704/reprise-du-graphique-de-latence",
-            "labels": { "nodes": [{ "name": "wip:optio" }] },
+            "labels": {
+              "nodes": [
+                {
+                  "name": "wip:optio"
+                }
+              ]
+            },
             "assignee": null,
-            "relations": { "nodes": [] }
+            "relations": {
+              "nodes": []
+            }
           }
         ]
       }
     }
   },
-  "work": { "works": [] },
+  "work": {
+    "works": []
+  },
   "expected": {
     "create_tasks": [
       {
@@ -55,11 +81,19 @@
         "description": "Reprise du graphique de latence.\n\nDépôt: kube-ops\n"
       }
     ],
-    "create_reviews": [],
-    "create_fixes": [],
     "skipped": [
-      { "id": "PLT-703", "reason": "description sans ligne Dépôt reconnue", "rule": "dépôt absent", "motif": "" },
-      { "id": "PLT-704", "reason": "description sans ligne Dépôt reconnue", "rule": "dépôt absent", "motif": "" }
+      {
+        "id": "PLT-703",
+        "reason": "description sans ligne Dépôt reconnue",
+        "rule": "dépôt absent",
+        "motif": ""
+      },
+      {
+        "id": "PLT-704",
+        "reason": "description sans ligne Dépôt reconnue",
+        "rule": "dépôt absent",
+        "motif": ""
+      }
     ]
   }
 }

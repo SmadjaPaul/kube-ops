@@ -11,9 +11,17 @@
             "priority": 2,
             "createdAt": "2026-01-20T00:00:00.000Z",
             "url": "https://linear.app/boule/issue/PLT-701/reprendre-la-configuration-talos-du-cluster",
-            "labels": { "nodes": [{ "name": "wip:optio" }] },
+            "labels": {
+              "nodes": [
+                {
+                  "name": "wip:optio"
+                }
+              ]
+            },
             "assignee": null,
-            "relations": { "nodes": [] }
+            "relations": {
+              "nodes": []
+            }
           }
         ]
       }
@@ -33,10 +41,13 @@
   },
   "expected": {
     "create_tasks": [],
-    "create_reviews": [],
-    "create_fixes": [],
     "skipped": [
-      { "id": "PLT-701", "reason": "zone interdite citée : apply Proxmox ou Talos", "rule": "zone interdite", "motif": "apply Proxmox ou Talos" }
+      {
+        "id": "PLT-701",
+        "reason": "zone interdite citée : apply Proxmox ou Talos",
+        "rule": "zone interdite",
+        "motif": "apply Proxmox ou Talos"
+      }
     ]
   }
 }

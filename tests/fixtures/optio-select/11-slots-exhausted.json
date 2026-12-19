@@ -11,9 +11,17 @@
             "priority": 1,
             "createdAt": "2026-01-16T00:00:00.000Z",
             "url": "https://linear.app/boule/issue/PLT-601/reprise-du-graphique-de-latence",
-            "labels": { "nodes": [{ "name": "wip:optio" }] },
+            "labels": {
+              "nodes": [
+                {
+                  "name": "wip:optio"
+                }
+              ]
+            },
             "assignee": null,
-            "relations": { "nodes": [] }
+            "relations": {
+              "nodes": []
+            }
           },
           {
             "identifier": "PLT-602",
@@ -22,9 +30,19 @@
             "priority": 1,
             "createdAt": "2026-01-17T00:00:00.000Z",
             "url": "https://linear.app/boule/issue/PLT-602/reprise-du-graphique-de-latence",
-            "labels": { "nodes": [{ "name": "wip:optio" }] },
-            "assignee": { "name": "Paul Smadja" },
-            "relations": { "nodes": [] }
+            "labels": {
+              "nodes": [
+                {
+                  "name": "wip:optio"
+                }
+              ]
+            },
+            "assignee": {
+              "name": "Paul Smadja"
+            },
+            "relations": {
+              "nodes": []
+            }
           }
         ]
       }
@@ -44,8 +62,11 @@
   },
   "expected": {
     "create_tasks": [],
-    "create_reviews": [],
-    "create_fixes": [],
-    "skipped": [{ "id": "PLT-602", "reason": "assigné" }]
+    "skipped": [
+      {
+        "id": "PLT-602",
+        "reason": "assigné"
+      }
+    ]
   }
 }

@@ -273,32 +273,42 @@
         "description": "Texte.\n\ndépôt : ATLAS\n"
       }
     ],
-    "create_reviews": [],
-    "create_fixes": [],
     "skipped": [
       {
         "id": "PLT-920",
-        "reason": "description sans ligne Dépôt reconnue", "rule": "dépôt absent", "motif": ""
+        "reason": "description sans ligne Dépôt reconnue",
+        "rule": "dépôt absent",
+        "motif": ""
       },
       {
         "id": "PLT-921",
-        "reason": "plusieurs dépôts désignés : Atlas, website", "rule": "dépôt ambigu", "motif": "Atlas, website"
+        "reason": "plusieurs dépôts désignés : Atlas, website",
+        "rule": "dépôt ambigu",
+        "motif": "Atlas, website"
       },
       {
         "id": "PLT-922",
-        "reason": "description sans ligne Dépôt reconnue", "rule": "dépôt absent", "motif": ""
+        "reason": "description sans ligne Dépôt reconnue",
+        "rule": "dépôt absent",
+        "motif": ""
       },
       {
         "id": "PLT-923",
-        "reason": "zone interdite citée : apply Proxmox ou Talos", "rule": "zone interdite", "motif": "apply Proxmox ou Talos"
+        "reason": "zone interdite citée : apply Proxmox ou Talos",
+        "rule": "zone interdite",
+        "motif": "apply Proxmox ou Talos"
       },
       {
         "id": "PLT-924",
-        "reason": "zone interdite citée : apply Proxmox ou Talos", "rule": "zone interdite", "motif": "apply Proxmox ou Talos"
+        "reason": "zone interdite citée : apply Proxmox ou Talos",
+        "rule": "zone interdite",
+        "motif": "apply Proxmox ou Talos"
       },
       {
         "id": "PLT-925",
-        "reason": "zone interdite citée : apply Proxmox ou Talos", "rule": "zone interdite", "motif": "apply Proxmox ou Talos"
+        "reason": "zone interdite citée : apply Proxmox ou Talos",
+        "rule": "zone interdite",
+        "motif": "apply Proxmox ou Talos"
       }
     ]
   }
