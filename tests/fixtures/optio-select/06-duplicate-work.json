@@ -11,9 +11,17 @@
             "priority": 2,
             "createdAt": "2026-01-09T10:00:00.000Z",
             "url": "https://linear.app/boule/issue/PLT-105/reprise-du-graphique-de-latence",
-            "labels": { "nodes": [{ "name": "wip:optio" }] },
+            "labels": {
+              "nodes": [
+                {
+                  "name": "wip:optio"
+                }
+              ]
+            },
             "assignee": null,
-            "relations": { "nodes": [] }
+            "relations": {
+              "nodes": []
+            }
           }
         ]
       }
@@ -33,8 +41,6 @@
   },
   "expected": {
     "create_tasks": [],
-    "create_reviews": [],
-    "create_fixes": [],
     "skipped": [
       {
         "id": "PLT-105",

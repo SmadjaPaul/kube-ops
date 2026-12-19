@@ -97,8 +97,6 @@
         "description": "Reprise du graphique de latence.\n\nDépôt: kube-ops\n"
       }
     ],
-    "create_reviews": [],
-    "create_fixes": [],
     "skipped": []
   }
 }

@@ -53,14 +53,6 @@
   },
   "expected": {
     "create_tasks": [],
-    "create_reviews": [
-      {
-        "prNumber": 45,
-        "prUrl": "https://github.com/smadjapaul/kube-ops/pull/45",
-        "name": "[REVUE PR-45]"
-      }
-    ],
-    "create_fixes": [],
     "skipped": []
   }
 }

@@ -11,9 +11,17 @@
             "priority": 2,
             "createdAt": "2026-01-10T00:00:00.000Z",
             "url": "https://linear.app/boule/issue/PLT-401/reprendre-la-configuration-talos-du-cluster",
-            "labels": { "nodes": [{ "name": "wip:optio" }] },
+            "labels": {
+              "nodes": [
+                {
+                  "name": "wip:optio"
+                }
+              ]
+            },
             "assignee": null,
-            "relations": { "nodes": [] }
+            "relations": {
+              "nodes": []
+            }
           },
           {
             "identifier": "PLT-402",
@@ -22,9 +30,17 @@
             "priority": 2,
             "createdAt": "2026-01-11T00:00:00.000Z",
             "url": "https://linear.app/boule/issue/PLT-402/ajouter-une-etape-de-publication",
-            "labels": { "nodes": [{ "name": "wip:optio" }] },
+            "labels": {
+              "nodes": [
+                {
+                  "name": "wip:optio"
+                }
+              ]
+            },
             "assignee": null,
-            "relations": { "nodes": [] }
+            "relations": {
+              "nodes": []
+            }
           },
           {
             "identifier": "PLT-403",
@@ -33,15 +49,25 @@
             "priority": 2,
             "createdAt": "2026-01-12T00:00:00.000Z",
             "url": "https://linear.app/boule/issue/PLT-403/ajouter-une-alerte-de-latence",
-            "labels": { "nodes": [{ "name": "wip:optio" }] },
+            "labels": {
+              "nodes": [
+                {
+                  "name": "wip:optio"
+                }
+              ]
+            },
             "assignee": null,
-            "relations": { "nodes": [] }
+            "relations": {
+              "nodes": []
+            }
           }
         ]
       }
     }
   },
-  "work": { "works": [] },
+  "work": {
+    "works": []
+  },
   "expected": {
     "create_tasks": [
       {
@@ -55,11 +81,19 @@
         "description": "Ajouter une alerte de latence dans le tableau de bord.\n\nDépôt: kube-ops\n"
       }
     ],
-    "create_reviews": [],
-    "create_fixes": [],
     "skipped": [
-      { "id": "PLT-401", "reason": "zone interdite citée : apply Proxmox ou Talos", "rule": "zone interdite", "motif": "apply Proxmox ou Talos" },
-      { "id": "PLT-402", "reason": "zone interdite citée : apply Proxmox ou Talos", "rule": "zone interdite", "motif": "apply Proxmox ou Talos" }
+      {
+        "id": "PLT-401",
+        "reason": "zone interdite citée : apply Proxmox ou Talos",
+        "rule": "zone interdite",
+        "motif": "apply Proxmox ou Talos"
+      },
+      {
+        "id": "PLT-402",
+        "reason": "zone interdite citée : apply Proxmox ou Talos",
+        "rule": "zone interdite",
+        "motif": "apply Proxmox ou Talos"
+      }
     ]
   }
 }

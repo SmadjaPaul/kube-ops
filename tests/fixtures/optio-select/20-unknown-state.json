@@ -11,9 +11,17 @@
             "priority": 1,
             "createdAt": "2026-01-24T00:00:00.000Z",
             "url": "https://linear.app/boule/issue/PLT-712/reprise-du-graphique-de-latence",
-            "labels": { "nodes": [{ "name": "wip:optio" }] },
+            "labels": {
+              "nodes": [
+                {
+                  "name": "wip:optio"
+                }
+              ]
+            },
             "assignee": null,
-            "relations": { "nodes": [] }
+            "relations": {
+              "nodes": []
+            }
           },
           {
             "identifier": "PLT-713",
@@ -22,9 +30,17 @@
             "priority": 2,
             "createdAt": "2026-01-25T00:00:00.000Z",
             "url": "https://linear.app/boule/issue/PLT-713/reprise-du-tableau-de-bord",
-            "labels": { "nodes": [{ "name": "wip:optio" }] },
+            "labels": {
+              "nodes": [
+                {
+                  "name": "wip:optio"
+                }
+              ]
+            },
             "assignee": null,
-            "relations": { "nodes": [] }
+            "relations": {
+              "nodes": []
+            }
           }
         ]
       }
@@ -43,8 +59,6 @@
   },
   "expected": {
     "create_tasks": [],
-    "create_reviews": [],
-    "create_fixes": [],
     "skipped": []
   }
 }

@@ -12,22 +12,34 @@
             "createdAt": "2026-01-07T10:00:00.000Z",
             "url": "https://linear.app/boule/issue/PLT-103/reprise-du-graphique-de-latence",
             "labels": {
-              "nodes": [{ "name": "wip:optio" }, { "name": "Attend: revue du patch" }]
+              "nodes": [
+                {
+                  "name": "wip:optio"
+                },
+                {
+                  "name": "Attend: revue du patch"
+                }
+              ]
             },
             "assignee": null,
-            "relations": { "nodes": [] }
+            "relations": {
+              "nodes": []
+            }
           }
         ]
       }
     }
   },
-  "work": { "works": [] },
+  "work": {
+    "works": []
+  },
   "expected": {
     "create_tasks": [],
-    "create_reviews": [],
-    "create_fixes": [],
     "skipped": [
-      { "id": "PLT-103", "reason": "label interdit : Attend: revue du patch" }
+      {
+        "id": "PLT-103",
+        "reason": "label interdit : Attend: revue du patch"
+      }
     ]
   }
 }

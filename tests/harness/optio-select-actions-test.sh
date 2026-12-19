@@ -104,7 +104,7 @@ run_case() {
   ((rc == 0)) || fail "reason=script_failed case=$name rc=$rc detail=$(tr '\n' ' ' <"$case_dir/err")"
 
   # La sortie n'expose que les quatre clés du contrat.
-  jq -e 'keys == ["create_fixes", "create_reviews", "create_tasks", "skipped"]' \
+  jq -e 'keys == ["create_tasks", "skipped"]' \
     "$case_dir/out.json" >/dev/null ||
     fail "reason=unexpected_output_keys case=$name"
 
@@ -232,26 +232,30 @@ done
 jq -e '.works | length == 5' "$passes/work.json" >/dev/null ||
   fail "reason=unbounded_active_tasks total=$(jq '.works | length' "$passes/work.json")"
 
-# D2 : aucune revue tant qu'une correction ou une revue de la PR est active.
-role_case() { # <nom> <tâche active ou finie> <état> <revues attendues>
-  local case_dir="$tmp/role-$1"
+# PLT-915 : jamais plus d'actions que de places libres. Une PR verte ouverte ne réserve
+# aucune place (ni revue ni correction) : les places libres vont toutes aux tickets.
+open_pr_case() { # <places> <créations attendues>
+  local case_dir="$tmp/open-pr-$1"
   mkdir -p "$case_dir"
-  printf '{"data":{"issues":{"nodes":[]}}}\n' >"$case_dir/linear.json"
-  jq -n --arg name "$2" --arg state "$3" '{works: [
+  jq -n '{data: {issues: {nodes: [range(1; 5) | {identifier: "PLT-\(300 + .)", title: "Travail \(.)",
+    description: "Texte.\n\nDépôt: kube-ops\n", priority: 3, createdAt: "2026-01-01T00:00:00.000Z",
+    url: "https://linear.app/boule/issue/PLT-\(300 + .)/travail", labels: {nodes: [{name: "wip:optio"}]},
+    assignee: null, relations: {nodes: []}}]}}}' >"$case_dir/linear.json"
+  jq -n '{works: [
     {name: "[PLT-1] travail", state: "pr_opened", repoUrl: "", prNumber: 42,
      prUrl: "https://github.com/SmadjaPaul/kube-ops/pull/42", prChecksStatus: "passing", headSha8: "bbbb2222"},
-    {name: $name, state: $state, repoUrl: ""}]}' >"$case_dir/work.json"
-  bash "$script" --linear "$case_dir/linear.json" --work "$case_dir/work.json" >"$case_dir/out.json" ||
-    fail "reason=script_failed case=role-$1"
-  jq -e --argjson n "$4" '(.create_reviews | length) == $n' "$case_dir/out.json" >/dev/null ||
-    fail "reason=unexpected_reviews case=role-$1 out=$(cat "$case_dir/out.json")"
+    {name: "[PLT-2] travail", state: "running", repoUrl: ""}]}' >"$case_dir/work.json"
+  bash "$script" --linear "$case_dir/linear.json" --work "$case_dir/work.json" --slots "$1" \
+    >"$case_dir/out.json" || fail "reason=script_failed case=open-pr-$1"
+  jq -e --argjson n "$2" 'keys == ["create_tasks", "skipped"] and (.create_tasks | length) == $n' \
+    "$case_dir/out.json" >/dev/null ||
+    fail "reason=actions_exceed_free_slots case=open-pr-$1 out=$(cat "$case_dir/out.json")"
 }
-role_case fix-running "[CORRIGE PR-42 1]" running 0
-role_case review-old-head "[REVUE PR-42 aaaa1111]" running 0
-role_case review-queued "[REVUE PR-42 aaaa1111]" queued 0
-role_case fix-done "[CORRIGE PR-42 1]" completed 1
-role_case fix-waiting "[CORRIGE PR-42 1]" needs_attention 1
-role_case other-pr "[CORRIGE PR-421 1]" running 1
+open_pr_case 0 0
+open_pr_case 1 0
+open_pr_case 2 1
+open_pr_case 3 2
+open_pr_case 9 4
 
 # PLT-680 / PLT-603 : deux erreurs de quota restent hors du compte de tentatives.
 pi_echo() { # <dernière ligne de stderr> <tickets attendus> [préfixe du message]

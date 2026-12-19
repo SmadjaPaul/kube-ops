@@ -9,13 +9,20 @@
         "priority": "2",
         "createdAt": "2026-01-01T00:00:00.000Z",
         "url": "https://linear.app/boule/issue/PLT-901/reprise-du-graphique-de-latence",
-        "labels": ["wip:optio"],
+        "labels": [
+          "wip:optio"
+        ],
         "assignee": "Paul Smadja",
         "inverseRelations": {
           "nodes": [
             {
               "type": "blocks",
-              "relatedIssue": { "identifier": "PLT-900", "state": { "type": "started" } }
+              "relatedIssue": {
+                "identifier": "PLT-900",
+                "state": {
+                  "type": "started"
+                }
+              }
             }
           ]
         }
@@ -27,13 +34,24 @@
         "priority": 2,
         "createdAt": "2026-01-02T00:00:00.000Z",
         "url": "https://linear.app/boule/issue/PLT-902/reprise-du-graphique-de-latence",
-        "labels": { "nodes": [{ "name": "wip:optio" }] },
+        "labels": {
+          "nodes": [
+            {
+              "name": "wip:optio"
+            }
+          ]
+        },
         "assignee": null,
         "inverseRelations": {
           "nodes": [
             {
               "type": "blocks",
-              "relatedIssue": { "identifier": "PLT-900", "state": { "type": "started" } }
+              "relatedIssue": {
+                "identifier": "PLT-900",
+                "state": {
+                  "type": "started"
+                }
+              }
             }
           ]
         }
@@ -45,7 +63,9 @@
         "priority": "1",
         "createdAt": "2026-01-03T00:00:00.000Z",
         "url": "https://linear.app/boule/issue/PLT-904/reprise-du-graphique-de-latence",
-        "labels": ["wip:optio"],
+        "labels": [
+          "wip:optio"
+        ],
         "assignee": null
       }
     ]
@@ -71,17 +91,15 @@
         "description": "Reprise du graphique de latence.\n\nDépôt: kube-ops\n"
       }
     ],
-    "create_reviews": [
-      {
-        "prNumber": 4242,
-        "prUrl": "https://github.com/SmadjaPaul/kube-ops/pull/4242",
-        "name": "[REVUE PR-4242]"
-      }
-    ],
-    "create_fixes": [],
     "skipped": [
-      { "id": "PLT-901", "reason": "assigné" },
-      { "id": "PLT-902", "reason": "bloqué par un ticket non terminé : PLT-900" }
+      {
+        "id": "PLT-901",
+        "reason": "assigné"
+      },
+      {
+        "id": "PLT-902",
+        "reason": "bloqué par un ticket non terminé : PLT-900"
+      }
     ]
   }
 }
