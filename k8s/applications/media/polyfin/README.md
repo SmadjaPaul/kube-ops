@@ -394,7 +394,7 @@ Start URL for an SSO sign-in to the admin site: `https://tv.smadja.dev/admin/api
    (`polyfin-r2-store`) and test a restore. Check CIDR/pod labels, supported PostgreSQL version
    and pinned image policy before admitting the root.
 4. Confirm `kustomize build k8s/applications/media/polyfin` and repository
-   `just check`. Add `- polyfin` to the parent Kustomization in a separate
+   `mise run check`. Add `- polyfin` to the parent Kustomization in a separate
    reviewed activation PR. No manual kubectl apply or imperative resources.
 5. Verify Argo `app-polyfin` Synced/Healthy, `/healthz`, `/readyz`,
    Endpoints and internal TLS. Set the upstream **Known proxies** option

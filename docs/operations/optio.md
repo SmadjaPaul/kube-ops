@@ -58,7 +58,7 @@ RPO objectif 5 min — **NON VÉRIFIÉ** (drill : `docs/operations/pg-shared-app
 ## Retour arrière
 
 Argo CD avec `selfHeal`. Modifier `values.yaml` ou `kustomization.yaml` sur une branche `claude/`,
-`just check` → PR → merge → Argo réconcilie. Vérifier : `just verify-delivery homelab optio`.
+`mise run check` → PR → merge → Argo réconcilie. Vérifier : `just verify-delivery homelab optio`.
 Effet de `rbac.clusterRole.create: false` sur les pages de vue d'ensemble du cluster : **NON VÉRIFIÉ**.
 
 ## Version 0.26.12 (0.26.9 → 0.26.12, PLT-773)

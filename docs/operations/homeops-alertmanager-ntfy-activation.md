@@ -27,7 +27,7 @@ OpenTofu (homelab-infra `terraform/grafana-cloud`) creates the check and writes 
 
 ## Later activation and rollout sequence
 
-- CI/just check must pass on PR HEAD, and pinned chart `88.3.0` must render.
+- CI/mise run check must pass on PR HEAD, and pinned chart `88.3.0` must render.
 - Before a **separate activation PR**, the scoped token must exist in Doppler. There is no permission to relax ntfy auth or expose a public topic.
 - Activate `alertmanager-ntfy-secret.dormant.yaml` by adding it to the monitoring Kustomization resources, and integrate the reviewed receiver block from `docs/operations/alertmanager-ntfy-values.dormant.yaml` into active `values.yaml` only after reviewing effective current config. After Argo reconciliation, verify ExternalSecret **Ready** and Secret `alertmanager-ntfy-publisher` has key `token`, **without printing its value**. Alertmanager Operator then mounts the Secret at `/etc/alertmanager/secrets/alertmanager-ntfy-publisher/token`.
 - Confirm Alertmanager pods Ready, config reload successful, and `alertmanager_config_last_reload_successful=1` (if exposed) or equivalent loaded-config check with credentials redacted. Verify the `ntfy-critical` webhook is present. Verify default receiver remains `null`.

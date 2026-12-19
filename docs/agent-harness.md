@@ -6,7 +6,7 @@ The harness makes repository navigation and runtime evidence deterministic enoug
 
 Subagents come from the `harness-core` plugin of `SmadjaPaul/agent-harness` (enabled in `.claude/settings.json`), each with an explicit model: `mechanic` (haiku), `investigator`, `implementer`, `reviewer` (sonnet), `architect` (opus). Choice rule: haiku for decision-free steps, sonnet by default, opus for design, delicate security or opaque bugs. Never set `CLAUDE_CODE_SUBAGENT_MODEL`: it overrides the per-task model.
 
-kube-ops conventions the plugin agents must follow: `implementer` runs `just check`, works on its own `claude/` branch, and reports in STE80 form (`Objective`, `Status`, `Changes`, `Evidence`, `Blockers`, `NextAction`); `investigator` stays read-only (`scripts/kubectl-ro.sh`, never Secret values; Git manifests are not proof of what is deployed). Replaces the former `.claude/agents/implementer` and `repo-researcher`.
+kube-ops conventions the plugin agents must follow: `implementer` runs `mise run check`, works on its own `claude/` branch, and reports in STE80 form (`Objective`, `Status`, `Changes`, `Evidence`, `Blockers`, `NextAction`); `investigator` stays read-only (`scripts/kubectl-ro.sh`, never Secret values; Git manifests are not proof of what is deployed). Replaces the former `.claude/agents/implementer` and `repo-researcher`.
 
 ## Per-run test result contract
 
@@ -17,10 +17,10 @@ Retired (PLT-493). The `agent-test-result/v1` schema served only the frozen Fact
 ```
 AGENTS.md                         routing/safety
 .agents/skills/*                 progressive disclosure
-just inventory/check             STATIC evidence
-just runtime-inventory           RECONCILED/runtime inventory
-just runtime-smoke               Gateway/DNS/TLS/backend evidence
-just backup-audit                persistence protection evidence
+mise run inventory/check             STATIC evidence
+mise run runtime-inventory           RECONCILED/runtime inventory
+mise run runtime-smoke               Gateway/DNS/TLS/backend evidence
+mise run backup-audit                persistence protection evidence
 tests/e2e                        curated USER journeys
 ```
 
@@ -94,14 +94,14 @@ Kyverno Chainsaw is the preferred disposable-cluster scenario runner when apply/
 
 ## Acceptance
 
-- STATIC: `just check`
+- STATIC: `mise run check`
 - RECONCILED: Argo desired revision + controller status
 - RUNTIME: runtime smoke/app diagnostics/backup audit
 - USER: Playwright or documented manual journey
 
 Never promote lower-level evidence to a higher level.
 
-`just backup-audit` reports separate persistence signals rather than treating
+`mise run backup-audit` reports separate persistence signals rather than treating
 every non-covered PVC as a production backup failure:
 
 - `PRODUCTION_PVC_COVERAGE` requires a Bound PVC/PV and an exact off-site

@@ -11,7 +11,7 @@
 # Access comes from scripts/lib/kube-preflight.sh (Doppler bootstrap, SHA-256,
 # TLS, API auth): the verified kubeconfig lives in a 0600 temp dir for this
 # process only and is removed on exit. It is never copied elsewhere.
-# Prefer `just status-app`, `just diagnose-app`, `just runtime-inventory` for
+# Prefer `mise run status-app`, `mise run diagnose-app`, `mise run runtime-inventory` for
 # Argo evidence; use this wrapper for anything they do not cover.
 #
 # --cluster oracle-a1 (PLT-257) reads OKE through NetBird or the bastion (private API of the VCN, server taken from the Doppler kubeconfig, no fixed IP) with

@@ -1,5 +1,5 @@
 # Regles du depot qui n'ont pas de sens a l'admission (les operateurs et charts creent legitimement
-# des Secret et des NetworkPolicy dans le cluster) : appliquees uniquement par `just check`
+# des Secret et des NetworkPolicy dans le cluster) : appliquees uniquement par `mise run check`
 # (scripts/policy-check.sh) sur le rendu Kustomize. Ne pas deployer ce fichier via Argo CD.
 # Meme dialecte que k8s/infrastructure/security/policies/platform-baseline.yaml.
 ---

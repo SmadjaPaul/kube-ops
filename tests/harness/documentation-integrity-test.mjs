@@ -34,6 +34,21 @@ test('broken agent-router paths fail closed', () => {
   assert.ok(errors.some(error => error.includes('unknown just recipe')));
 });
 
+test('unknown mise tasks fail closed and known ones pass', () => {
+  const run = text => validateAgentText(
+    process.cwd(),
+    'AGENTS.md',
+    text,
+    new Set(['AGENTS.md']),
+    new Set(['kubectl']),
+    new Set(),
+    new Set(),
+    new Set(['check']),
+  );
+  assert.ok(run('Run `mise run missing-task`.').some(error => error.includes('unknown mise task')));
+  assert.deepEqual(run('Run `mise run check` and `just kubectl get pods`.'), []);
+});
+
 test('tracked wildcard paths resolve to at least one tracked file', () => {
   const errors = validateAgentText(
     process.cwd(),
