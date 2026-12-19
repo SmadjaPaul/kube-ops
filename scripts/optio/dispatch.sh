@@ -2136,7 +2136,7 @@ build_verify_candidates() {
        | . as $i
        | ([($i.labels.nodes // [])[] | (.name // "") | ascii_downcase]) as $labels
        | select(($i.assignee // null) == null)
-       | select(any($labels[]; . == "needs-operator" or . == "différé"
+       | select(any($labels[]; . == "différé"
                     or startswith("attend:") or startswith("wip:")) | not)
        | ("[" + $i.identifier + "]" + $suffix) as $name
        | ([$T[] | select((.title // "") | startswith($name) and (ltrimstr($name) | test("^( [0-9]+)?$")))]) as $mine
@@ -2164,7 +2164,12 @@ build_verify_candidates() {
        | select(([($i.comments.nodes // [])[]
                   | select((.body // "") | test("^optio-dispatch, preuve RUNTIME [^ ]+ : Vérificateur sans accès"))
                   | (.createdAt // "") | epoch | select(. == null or $since == null or . >= $since)] | length) < 2)
-       | (if ($criterion | test("(exige|depuis|sur) (le|un) Mac([^A-Za-z]|$)"; "i")) then "exige le Mac"
+       # PLT-951 : un ticket Needs-operator, ou dont le critère exige une preuve USER (ligne « Niveau: ... USER »,
+       # « USER par Paul », « geste de Paul »), est l affaire de Paul : aucune tâche, un avis.
+       | (if any($labels[]; . == "needs-operator") then "label Needs-operator"
+          elif ($criterion | gsub("[\u00a0\u202f]"; " ")
+                | test("niveau[ \t*]*:[^\n]*\\bUSER\\b|USER par Paul|geste de Paul"; "i")) then "exige une preuve USER"
+          elif ($criterion | test("(exige|depuis|sur) (le|un) Mac([^A-Za-z]|$)"; "i")) then "exige le Mac"
           elif $wait == 0 or ($since != null and now - $since >= $wait) then null
           else "délai non échu" end) as $held
        # PLT-659 : un critère de niveau STATIC ou CI (seul sur sa ligne) se lit dans la PR ; la tâche tourne
@@ -2191,7 +2196,7 @@ build_verify_candidates() {
        notices: [$all[] | select(.held != null and (.noted | not))
          | {identifier, issueId, key: .identifier,
             body: ("optio-dispatch, preuve RUNTIME : pas de tâche (" + .held + "). "
-              + (if .held == "exige le Mac" then "Mesure à faire sur la voie locale, le ticket reste en Todo."
+              + (if (.held | IN("exige le Mac", "exige une preuve USER", "label Needs-operator")) then "Mesure à faire sur la voie locale, le ticket reste en Todo."
                  else "La tâche sera créée à la fin du délai cité par le ticket." end))}]}' \
     >"$work_dir/verify-selection.json" || return 1
   jq '.candidates' "$work_dir/verify-selection.json" >"$work_dir/verify-candidates.json"
