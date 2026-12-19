@@ -28,6 +28,9 @@ FROM ghcr.io/actions/actions-runner:2.338.0@sha256:4ffadc0002b2581327e06101fc8c0
 
 ARG IMAGE_VERSION=tools1
 ARG MISE_VERSION=2026.11.7 # renovate: datasource=github-releases depName=jdx/mise
+# PLT-925 : SHA complet de SmadjaPaul/dev-toolchain (source unique des outils, comme sur le Mac).
+ARG DEV_TOOLCHAIN_SHA=086a9c38d801d69ea6220951b2a330f2006891dc
+ARG DEV_TOOLCHAIN_MODULES="base kube iac python node ci"
 # Fourni par BuildKit (amd64 ou arm64) ; vide avec le builder classique, d'ou le
 # repli sur dpkg --print-architecture.
 ARG TARGETARCH
@@ -71,6 +74,16 @@ RUN set -eux; \
     cd /opt/ci-build; \
     export MISE_DATA_DIR=/usr/local/share/mise MISE_TRUSTED_CONFIG_PATHS=/opt/ci-build; \
     mise install --locked; \
+    # PLT-925 : modules et lock de dev-toolchain au SHA epingle (meme source que le Mac).
+    # Aucune version recopiee ici : le lock du SHA fait foi. Le depot est public.
+    mkdir -p /opt/dev-toolchain; \
+    curl -fsSL "https://codeload.github.com/SmadjaPaul/dev-toolchain/tar.gz/${DEV_TOOLCHAIN_SHA}" \
+        | tar -xz -C /opt/dev-toolchain --strip-components=1; \
+    cd /opt/dev-toolchain; \
+    { echo 'include = ['; for m in ${DEV_TOOLCHAIN_MODULES}; do echo "  \"modules/${m}.toml\","; done; echo ']'; \
+      printf '[settings]\nlockfile = true\n[settings.ruby]\ncompile = false\nprecompiled_url = "jdx/ruby"\nruby_build_repo = "https://github.com/rbenv/ruby-build.git"\nruby_install = false\n'; } > mise.toml; \
+    MISE_TRUSTED_CONFIG_PATHS=/opt/dev-toolchain mise install --locked; \
+    cd /opt/ci-build; \
     PLAYWRIGHT_VERSION="$(python3 -c 'import tomllib; print(tomllib.load(open("mise.toml", "rb"))["env"]["PLAYWRIGHT_VERSION"])')"; \
     export PLAYWRIGHT_VERSION; \
     for t in shellcheck shfmt jq yq gh gitleaks tofu terraform tflint terraform-docs \
@@ -117,6 +130,7 @@ RUN set -eux; \
     export HOME="$(mktemp -d)"; \
     cd /opt/ci-build; \
     MISE_OFFLINE=1 MISE_TRUSTED_CONFIG_PATHS=/opt/ci-build mise install --locked; \
+    (cd /opt/dev-toolchain && MISE_OFFLINE=1 MISE_TRUSTED_CONFIG_PATHS=/opt/dev-toolchain mise install --locked); \
     shellcheck --version | grep -q 0.11.0; \
     node --version | grep -q '^v24\.22\.3$'; \
     test -s /etc/arc-ci-runner/tools.json; \

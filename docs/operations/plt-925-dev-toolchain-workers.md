@@ -2,11 +2,11 @@
 
 Objective : les workers ARC (image `arc-ci-runner`) et les pods Optio utilisent les modules et le `mise.lock` de `SmadjaPaul/dev-toolchain` au SHA épinglé, comme le Mac.
 
-Status : NOT_PROVEN. Niveau atteint : STATIC.
+Status : NOT_PROVEN. Niveau atteint : STATIC. Accès : résolu (dépôt public, `include` git sans identifiant).
 
 ## Blocage d'accès
 
-`dev-toolchain` est privé. Constats du 2026-12-19 :
+`dev-toolchain` était privé ; Paul l'a rendu public le 2026-12-19 (option A). Constats avant le changement :
 
 - Réglage d'accès Actions du dépôt : `none`. Le `GITHUB_TOKEN` du build d'`arc-ci-runner` ne peut pas le lire.
 - Le dépôt est absent de la liste des dépôts Optio. Un pod n'a aucun identifiant pour `include = git::…`.
@@ -26,7 +26,8 @@ Recommandation : A.
 ## Contenu STATIC prêt
 
 - `bin/mise` : script d'amorçage (`mise generate install-script`), mise 2026.11.7 (version de l'image ARC), somme de contrôle vérifiée par le script.
-- dev-toolchain : module `ci` (terraform, yamllint, markdownlint-cli2, zizmor, kyverno, vale, prek, ruby).
+- `images/arc-ci-runner/Dockerfile` : télécharge dev-toolchain au SHA `086a9c38d801d69ea6220951b2a330f2006891dc` (`DEV_TOOLCHAIN_SHA`), puis `mise install --locked` des modules `base kube iac python node ci` dans le dossier partagé. Aucune version recopiée. La liste historique de `mise.toml` (multi-versions, pilotée par `drift.py`) reste le cache des dépôts non migrés ; elle se vide à mesure que chaque dépôt inclut les modules.
+- dev-toolchain (PR #5 mergée) : module `ci` (terraform, yamllint, markdownlint-cli2, zizmor, kyverno, vale, prek, ruby).
 
 ## Écarts de versions à trancher avant la bascule
 
