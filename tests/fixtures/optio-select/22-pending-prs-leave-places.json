@@ -76,19 +76,6 @@
         "description": "Texte.\n\nDépôt: kube-ops\n"
       }
     ],
-    "create_reviews": [
-      {
-        "prNumber": 1,
-        "prUrl": "https://github.com/smadjapaul/kube-ops/pull/1",
-        "name": "[REVUE PR-1]"
-      },
-      {
-        "prNumber": 2,
-        "prUrl": "https://github.com/smadjapaul/kube-ops/pull/2",
-        "name": "[REVUE PR-2]"
-      }
-    ],
-    "create_fixes": [],
     "skipped": []
   }
 }

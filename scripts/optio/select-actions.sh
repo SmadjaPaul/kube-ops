@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # PLT-522 : sélection déterministe des actions de l'orchestrateur Optio.
 #
-# Ce script est la version testable des étapes 2 à 7 de
+# Ce script est la version testable des étapes 2 à 5 de
 # docs/operations/optio-intake.md. Il ne crée rien : il lit une réponse
 # GraphQL Linear, la liste des travaux Optio et un nombre de places, puis écrit
 # sur stdout le JSON des actions à prendre. Aucun appel réseau, aucun accès
@@ -37,7 +37,7 @@
 #                  sans repoUrl est rattaché à ce dépôt.
 #
 # Sortie (stdout, une ligne JSON) :
-#   {"create_tasks":[...],"create_reviews":[...],"create_fixes":[...],
+#   {"create_tasks":[...],
 #    "skipped":[{"id","reason"[,"rule","motif"]}]}
 #   "rule" et "motif" (PLT-542) n'existent que pour un rejet que le dispatcher
 #   signale dans Linear : zone interdite, dépôt absent, ambigu ou non admis. Le
@@ -52,10 +52,8 @@
 #     ligne, et deux dépôts différents écartent le ticket ;
 #   - un ticket éligible mais sans place libre n'est ni créé ni écarté : il sera
 #     repris au passage suivant ;
-#   - PLT-915 : les revues et corrections ne prennent plus de place : toutes les
-#     places libres vont aux tâches (étape 5) ; le dispatch ignore ces actions ;
-#   - une PR en conflit passe en correction même si ses checks passent : une
-#     PR en conflit ne peut pas être mergée ;
+#   - PLT-915 : aucune revue ni correction n'est créée (factory-review relit, factory-merge
+#     merge, Optio reprend nativement) : les places libres vont toutes aux tâches (étape 5) ;
 #   - PLT-533, reprise bornée : un ticket dont toutes les tâches « [ID]… » sont
 #     finies sans PR (needs_attention, ou failed d'un agent Pi, que le dispatch ne
 #     reprend pas lui-même), sans reprise en attente, reçoit une nouvelle tâche
@@ -489,52 +487,9 @@ def quota_failure:
 | ($slots - $busy_count) as $free_raw
 | (if $free_raw < 0 then 0 else $free_raw end) as $free_slots
 
-# --- étape 7 : revue et correction, servies en premier -----------------------
-
-| ([$works[] | select(.main)]) as $main_works
-| ([$main_works[]
-    | select(.prNumber != null)
-    | select((.name | startswith("[REVUE")) | not)
-    | select((.name | startswith("[CORRIGE")) | not)]
-   | group_by(.prNumber)
-   | map(([.[] | select(.conflicts or .checks == "failing")]
-          + [.[] | select(.checks == "passing")] + .) | .[0])) as $pr_works
-| ([$pr_works[]
-    | . as $w
-    | ($w.prNumber | tostring) as $n
-    | ([$main_works[]
-        | select(.name == ("[REVUE PR-" + $n + "]")
-                 or ($w.headSha8 != ""
-                     and .name == ("[REVUE PR-" + $n + " " + $w.headSha8 + "]")))]
-       | length) as $reviews
-    | ([$main_works[] | select((.name | startswith("[CORRIGE PR-" + $n + " ")))]) as $corrections
-    | ($corrections | length) as $corr_count
-    # D2 : aucune revue tant qu une correction ou une revue de la PR est active.
-    | ([$main_works[]
-        | select((.name | startswith("[REVUE PR-" + $n + " ")) or .name == ("[REVUE PR-" + $n + "]")
-                 or (.name | startswith("[CORRIGE PR-" + $n + " ")))
-        | select((.state | agent_state) or .retryPending)] | length) as $role_active
-    | ([$corrections[] | select((.state | active_state) or .retryPending)] | length) as $corr_active
-    | (if $w.scopeHold then empty
-       elif ($w.conflicts or $w.checks == "failing") then
-         (if ($corr_count < 3 and $corr_active == 0) then
-            {kind: "fix", prNumber: $w.prNumber, prUrl: $w.prUrl,
-             name: ("[CORRIGE PR-" + $n + " " + (($corr_count + 1) | tostring) + "]"),
-             attempt: ($corr_count + 1)}
-          else empty end)
-       elif $w.checks == "passing" and ($w.draft | not) then
-         (if $reviews == 0 and $role_active == 0 then
-            {kind: "review", prNumber: $w.prNumber, prUrl: $w.prUrl,
-             name: ("[REVUE PR-" + $n + "]")}
-          else empty end)
-       else empty end)]) as $actions
-| ($actions | sort_by([.prNumber, .kind])) as $ordered_actions
-| ($ordered_actions[0:5]) as $capped_actions
-| ($capped_actions[0:$free_slots]) as $chosen
-
 # --- étape 5 : tickets sur les places restantes ------------------------------
 
-| $free_slots as $remaining  # PLT-915 : revues et corrections ne prennent plus de place (le dispatch les ignore)
+| $free_slots as $remaining
 | ([$decided[] | select(.skip_reason == null)]) as $eligible
 | ($eligible | sort_by([(.priority | prio_rank), (.labels | palier_rank), (- .unblocks),
                         .createdAt, .identifier])) as $ordered
@@ -557,12 +512,6 @@ def quota_failure:
                        description: (.description
                          + (if .tranche != null then "\n\nTranche suivante : déjà mergé dans " + (.nextTranche | join(", "))
                               + ". Livre seulement ce qui reste (ligne « Reste : » de ces PR)." else "" end))}]),
-    create_reviews: ([$chosen[]
-                      | select(.kind == "review")
-                      | {prNumber: .prNumber, prUrl: .prUrl, name: .name}]),
-    create_fixes: ([$chosen[]
-                    | select(.kind == "fix")
-                    | {prNumber: .prNumber, prUrl: .prUrl, name: .name, attempt: .attempt}]),
     skipped: ([$decided[]
                | select(.skip_reason != null)
                | {id: .identifier, reason: .skip_reason}

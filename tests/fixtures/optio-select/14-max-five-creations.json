@@ -11,9 +11,17 @@
             "priority": 2,
             "createdAt": "2026-02-01T00:00:00.000Z",
             "url": "https://linear.app/boule/issue/PLT-801/tache-1",
-            "labels": { "nodes": [{ "name": "wip:optio" }] },
+            "labels": {
+              "nodes": [
+                {
+                  "name": "wip:optio"
+                }
+              ]
+            },
             "assignee": null,
-            "relations": { "nodes": [] }
+            "relations": {
+              "nodes": []
+            }
           },
           {
             "identifier": "PLT-802",
@@ -22,9 +30,17 @@
             "priority": 2,
             "createdAt": "2026-02-02T00:00:00.000Z",
             "url": "https://linear.app/boule/issue/PLT-802/tache-2",
-            "labels": { "nodes": [{ "name": "wip:optio" }] },
+            "labels": {
+              "nodes": [
+                {
+                  "name": "wip:optio"
+                }
+              ]
+            },
             "assignee": null,
-            "relations": { "nodes": [] }
+            "relations": {
+              "nodes": []
+            }
           },
           {
             "identifier": "PLT-803",
@@ -33,9 +49,17 @@
             "priority": 2,
             "createdAt": "2026-02-03T00:00:00.000Z",
             "url": "https://linear.app/boule/issue/PLT-803/tache-3",
-            "labels": { "nodes": [{ "name": "wip:optio" }] },
+            "labels": {
+              "nodes": [
+                {
+                  "name": "wip:optio"
+                }
+              ]
+            },
             "assignee": null,
-            "relations": { "nodes": [] }
+            "relations": {
+              "nodes": []
+            }
           },
           {
             "identifier": "PLT-804",
@@ -44,9 +68,17 @@
             "priority": 2,
             "createdAt": "2026-02-04T00:00:00.000Z",
             "url": "https://linear.app/boule/issue/PLT-804/tache-4",
-            "labels": { "nodes": [{ "name": "wip:optio" }] },
+            "labels": {
+              "nodes": [
+                {
+                  "name": "wip:optio"
+                }
+              ]
+            },
             "assignee": null,
-            "relations": { "nodes": [] }
+            "relations": {
+              "nodes": []
+            }
           },
           {
             "identifier": "PLT-805",
@@ -55,9 +87,17 @@
             "priority": 2,
             "createdAt": "2026-02-05T00:00:00.000Z",
             "url": "https://linear.app/boule/issue/PLT-805/tache-5",
-            "labels": { "nodes": [{ "name": "wip:optio" }] },
+            "labels": {
+              "nodes": [
+                {
+                  "name": "wip:optio"
+                }
+              ]
+            },
             "assignee": null,
-            "relations": { "nodes": [] }
+            "relations": {
+              "nodes": []
+            }
           },
           {
             "identifier": "PLT-806",
@@ -66,9 +106,17 @@
             "priority": 2,
             "createdAt": "2026-02-06T00:00:00.000Z",
             "url": "https://linear.app/boule/issue/PLT-806/tache-6",
-            "labels": { "nodes": [{ "name": "wip:optio" }] },
+            "labels": {
+              "nodes": [
+                {
+                  "name": "wip:optio"
+                }
+              ]
+            },
             "assignee": null,
-            "relations": { "nodes": [] }
+            "relations": {
+              "nodes": []
+            }
           },
           {
             "identifier": "PLT-807",
@@ -77,15 +125,25 @@
             "priority": 2,
             "createdAt": "2026-02-07T00:00:00.000Z",
             "url": "https://linear.app/boule/issue/PLT-807/tache-7",
-            "labels": { "nodes": [{ "name": "wip:optio" }] },
+            "labels": {
+              "nodes": [
+                {
+                  "name": "wip:optio"
+                }
+              ]
+            },
             "assignee": null,
-            "relations": { "nodes": [] }
+            "relations": {
+              "nodes": []
+            }
           }
         ]
       }
     }
   },
-  "work": { "works": [] },
+  "work": {
+    "works": []
+  },
   "expected": {
     "create_tasks": [
       {
@@ -139,8 +197,6 @@
         "description": "Reprise du graphique de latence.\n\nDépôt: kube-ops\n"
       }
     ],
-    "create_reviews": [],
-    "create_fixes": [],
     "skipped": []
   }
 }

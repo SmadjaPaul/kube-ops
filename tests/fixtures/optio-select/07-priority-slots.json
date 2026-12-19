@@ -11,9 +11,17 @@
             "priority": 3,
             "createdAt": "2026-01-01T00:00:00.000Z",
             "url": "https://linear.app/boule/issue/PLT-201/priorite-3-ancienne",
-            "labels": { "nodes": [{ "name": "wip:optio" }] },
+            "labels": {
+              "nodes": [
+                {
+                  "name": "wip:optio"
+                }
+              ]
+            },
             "assignee": null,
-            "relations": { "nodes": [] }
+            "relations": {
+              "nodes": []
+            }
           },
           {
             "identifier": "PLT-202",
@@ -22,9 +30,17 @@
             "priority": 1,
             "createdAt": "2026-06-01T00:00:00.000Z",
             "url": "https://linear.app/boule/issue/PLT-202/priorite-1-recente",
-            "labels": { "nodes": [{ "name": "wip:optio" }] },
+            "labels": {
+              "nodes": [
+                {
+                  "name": "wip:optio"
+                }
+              ]
+            },
             "assignee": null,
-            "relations": { "nodes": [] }
+            "relations": {
+              "nodes": []
+            }
           },
           {
             "identifier": "PLT-203",
@@ -33,9 +49,17 @@
             "priority": 1,
             "createdAt": "2026-02-01T00:00:00.000Z",
             "url": "https://linear.app/boule/issue/PLT-203/priorite-1-ancienne",
-            "labels": { "nodes": [{ "name": "wip:optio" }] },
+            "labels": {
+              "nodes": [
+                {
+                  "name": "wip:optio"
+                }
+              ]
+            },
             "assignee": null,
-            "relations": { "nodes": [] }
+            "relations": {
+              "nodes": []
+            }
           },
           {
             "identifier": "PLT-204",
@@ -44,9 +68,17 @@
             "priority": 0,
             "createdAt": "2026-01-01T00:00:00.000Z",
             "url": "https://linear.app/boule/issue/PLT-204/priorite-0-sans-priorite",
-            "labels": { "nodes": [{ "name": "wip:optio" }] },
+            "labels": {
+              "nodes": [
+                {
+                  "name": "wip:optio"
+                }
+              ]
+            },
             "assignee": null,
-            "relations": { "nodes": [] }
+            "relations": {
+              "nodes": []
+            }
           },
           {
             "identifier": "PLT-205",
@@ -55,9 +87,17 @@
             "priority": 2,
             "createdAt": "2026-03-01T00:00:00.000Z",
             "url": "https://linear.app/boule/issue/PLT-205/priorite-2-moyenne",
-            "labels": { "nodes": [{ "name": "wip:optio" }] },
+            "labels": {
+              "nodes": [
+                {
+                  "name": "wip:optio"
+                }
+              ]
+            },
             "assignee": null,
-            "relations": { "nodes": [] }
+            "relations": {
+              "nodes": []
+            }
           },
           {
             "identifier": "PLT-206",
@@ -66,15 +106,25 @@
             "priority": 4,
             "createdAt": "2026-01-01T00:00:00.000Z",
             "url": "https://linear.app/boule/issue/PLT-206/priorite-4-faible",
-            "labels": { "nodes": [{ "name": "wip:optio" }] },
+            "labels": {
+              "nodes": [
+                {
+                  "name": "wip:optio"
+                }
+              ]
+            },
             "assignee": null,
-            "relations": { "nodes": [] }
+            "relations": {
+              "nodes": []
+            }
           }
         ]
       }
     }
   },
-  "work": { "works": [] },
+  "work": {
+    "works": []
+  },
   "expected": {
     "create_tasks": [
       {
@@ -108,8 +158,6 @@
         "description": "Reprise du graphique de latence.\n\nDépôt: kube-ops\n"
       }
     ],
-    "create_reviews": [],
-    "create_fixes": [],
     "skipped": []
   }
 }

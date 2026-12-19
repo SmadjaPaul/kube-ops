@@ -12,10 +12,19 @@
             "createdAt": "2026-01-13T00:00:00.000Z",
             "url": "https://linear.app/boule/issue/PLT-501/reprise-du-graphique-de-latence",
             "labels": {
-              "nodes": [{ "name": "wip:optio" }, { "name": "Needs-operator" }]
+              "nodes": [
+                {
+                  "name": "wip:optio"
+                },
+                {
+                  "name": "Needs-operator"
+                }
+              ]
             },
             "assignee": null,
-            "relations": { "nodes": [] }
+            "relations": {
+              "nodes": []
+            }
           },
           {
             "identifier": "PLT-502",
@@ -25,10 +34,19 @@
             "createdAt": "2026-01-14T00:00:00.000Z",
             "url": "https://linear.app/boule/issue/PLT-502/reprise-du-graphique-de-latence",
             "labels": {
-              "nodes": [{ "name": "wip:optio" }, { "name": "Différé" }]
+              "nodes": [
+                {
+                  "name": "wip:optio"
+                },
+                {
+                  "name": "Différé"
+                }
+              ]
             },
             "assignee": null,
-            "relations": { "nodes": [] }
+            "relations": {
+              "nodes": []
+            }
           },
           {
             "identifier": "PLT-503",
@@ -37,15 +55,25 @@
             "priority": 2,
             "createdAt": "2026-01-15T00:00:00.000Z",
             "url": "https://linear.app/boule/issue/PLT-503/reprise-du-graphique-de-latence",
-            "labels": { "nodes": [{ "name": "wip:optio" }] },
+            "labels": {
+              "nodes": [
+                {
+                  "name": "wip:optio"
+                }
+              ]
+            },
             "assignee": null,
-            "relations": { "nodes": [] }
+            "relations": {
+              "nodes": []
+            }
           }
         ]
       }
     }
   },
-  "work": { "works": [] },
+  "work": {
+    "works": []
+  },
   "expected": {
     "create_tasks": [
       {
@@ -59,11 +87,15 @@
         "description": "Reprise du graphique de latence.\n\nDépôt: kube-ops\n"
       }
     ],
-    "create_reviews": [],
-    "create_fixes": [],
     "skipped": [
-      { "id": "PLT-501", "reason": "label interdit : Needs-operator" },
-      { "id": "PLT-502", "reason": "label interdit : Différé" }
+      {
+        "id": "PLT-501",
+        "reason": "label interdit : Needs-operator"
+      },
+      {
+        "id": "PLT-502",
+        "reason": "label interdit : Différé"
+      }
     ]
   }
 }

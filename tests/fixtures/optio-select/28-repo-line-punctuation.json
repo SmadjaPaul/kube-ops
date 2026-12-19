@@ -90,8 +90,6 @@
         "description": "Corriger le graphique.\n\nDépôt : Atlas ;\n"
       }
     ],
-    "create_reviews": [],
-    "create_fixes": [],
     "skipped": [
       {
         "id": "PLT-707",
