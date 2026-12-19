@@ -28,7 +28,7 @@ Only internal secrets: database role passwords (T1), OIDC client secrets (T3), s
 2. In the Role `eso-k8s-<ns>-reader` of that folder, add the source name to `resourceNames`. Keep the sentinel.
 3. In the app namespace, add an ExternalSecret form (B): `secretStoreRef: {kind: ClusterSecretStore, name: k8s-auth}`, `refreshInterval: 1h`, `target.creationPolicy: Owner`, `data[].remoteRef.key: oidc-<app namespace>`. No `dataFrom`. Non-secret values (OIDC client id, user name) are literals in `target.template.data`.
 4. Consumers reload with `secret.reloader.stakater.com/reload: <copy name>`. A consumer that cannot start without the Secret (Authentik `envFrom`) references it with `optional: true`.
-5. `just check`, then `kustomize build --enable-helm` on each touched root.
+5. `mise run check`, then `kustomize build --enable-helm` on each touched root.
 
 Adding a key to an existing `CreatedOnce` source does nothing (no refresh): use a new source, or rotate by renaming.
 

@@ -53,7 +53,7 @@ tiers:
     budget: 600
     checks:
       - name: local-gate
-        run: "just check"
-        requires: [bash, node, npm, just, kustomize, helm, jq, python3]
+        run: "mise run check"
+        requires: [bash, node, npm, mise, kustomize, helm, jq, python3]
         budget: 600
         timeout: 1800

@@ -66,7 +66,7 @@ Condition : D0 consigné `PASS` (ou `FAIL` expliqué) dans la section lot 0 de `
 4. Retirer la destination `eso-drill` de `k8s/bootstrap/argocd-root/infrastructure-project.yaml` (sauf si D1 est actif).
 5. (L'exemption `kube-ops.io/drill-expect-forbidden` du test a déjà été retirée par la PR de correctif.)
 6. `git grep -nE 'eso-drill|oidc-eso-drill' -- k8s` ne doit plus rien renvoyer (hors exemption du test).
-7. `just check`, `kustomize build --enable-helm k8s/infrastructure/controllers`, `kustomize build --enable-helm k8s/infrastructure/auth`.
+7. `mise run check`, `kustomize build --enable-helm k8s/infrastructure/controllers`, `kustomize build --enable-helm k8s/infrastructure/auth`.
 
 Effet au merge : Argo élague (`prune`) le namespace `eso-drill` et ses objets ; les ExternalSecret `oidc-eso-drill` et le Password sont élagués dans `auth`. Le Secret `oidc-eso-drill` (source, `Orphan`) **survit** à la suppression de son ExternalSecret : sa suppression est hors de `scripts/kubectl-rw.sh` (politique `agent-operator-guard`), donc **MANDAT** de l'opérateur : `kubectl delete secret -n auth oidc-eso-drill` (et `oidc-eso-drill--r2` n'existe pas comme Secret : le `target.name` est resté `oidc-eso-drill`). À consigner. Vérifier ensuite avec `kubectl-ro get ns eso-drill` (`NotFound`) et `get externalsecret -A | grep eso-drill` (vide).
 
