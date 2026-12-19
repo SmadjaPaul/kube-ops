@@ -121,9 +121,12 @@ def problems(docs, corefile_override=None, service_ip=None, cnp_mutator=None, de
             bad.append(f"{n}: apex or outside smadja.dev")
         if "*" in n:
             bad.append(f"{n}: wildcard")
-    for required in ("media.smadja.dev", "auth.smadja.dev", "matrix.smadja.dev", "tv.smadja.dev"):
+    for required in ("auth.smadja.dev", "matrix.smadja.dev", "tv.smadja.dev"):
         if required not in names:
             bad.append(f"{required}: required name missing")
+    # PLT-939: media.smadja.dev is retired, it must not resolve to the Gateway.
+    if "media.smadja.dev" in names:
+        bad.append("media.smadja.dev: retired name is still listed in the resolver")
 
     # NODATA contract: AAAA/HTTPS/SVCB answer NOERROR with no record; A is the VIP only.
     a_answer = blocks.get("A", (None, None, None, None))[1]
@@ -141,7 +144,7 @@ def problems(docs, corefile_override=None, service_ip=None, cnp_mutator=None, de
         order = re.findall(r"template (?:IN|ANY) (\w+) smadja\.dev", text)
         if order != list(BLOCKS):
             bad.append(f"template block order must be {BLOCKS}, got {order}")
-        for n in (names[0], "media.smadja.dev"):
+        for n in (names[0], "tv.smadja.dev"):
             q = n + "."
             if simulate(blocks, q, "A") != "A:" + VIP:
                 bad.append(f"{n} A must answer the VIP")
@@ -155,7 +158,7 @@ def problems(docs, corefile_override=None, service_ip=None, cnp_mutator=None, de
             for t in TYPES + ("TXT",):
                 if simulate(blocks, "x.y." + q, t) != "NODATA":
                     bad.append(f"x.y.{n} {t} must be NODATA, never forwarded")
-        for n in ("tv-pilot.smadja.dev.", "xtv.smadja.dev.", "smadja.dev.", "xmedia.smadja.dev.", "mediaXsmadja.dev.", "example.com."):
+        for n in ("tv-pilot.smadja.dev.", "xtv.smadja.dev.", "smadja.dev.", "tvXsmadja.dev.", "example.com."):
             for t in TYPES + ("TXT", "MX"):
                 if simulate(blocks, n, t) != "forward":
                     bad.append(f"{n} {t} must be forwarded to UniFi (got {simulate(blocks, n, t)})")

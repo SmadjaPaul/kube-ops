@@ -8,7 +8,8 @@ Polyfin since PLT-392, backend `polyfin:80`) attaches to the `external` and
 `external` Gateway. There is **no Cloudflare Access** in front of
 `tv.smadja.dev`: protection is Polyfin's own authentication only (native
 accounts, Quick Connect, Authentik OIDC with `create_accounts = false`).
-`media.smadja.dev` (`polyfin-media-route.yaml`) stays internal. No other host,
+`media.smadja.dev` is retired (PLT-939): no route, no DNS entry and no OIDC
+callback carry it any more, `tv.smadja.dev` is the single name. No other host,
 route kind, Ingress or LoadBalancer/NodePort Service is admitted; the contract
 test pins the exact `name|hosts|namespace/parent[#sectionName]|backends` list
 and refuses any `RequestMirror` filter.
@@ -304,7 +305,7 @@ same issue arises repeatedly across workloads.
 ## Intended topology
 
 - `tv.smadja.dev` is served by `tv-http-route.yaml` (Polyfin, backend `polyfin:80`);
-  `media.smadja.dev` by `polyfin-media-route.yaml`.
+  it is the only admitted name (PLT-939 retired the former internal alias).
 - App: one Pod (nonroot UID 65532, readonly rootfs), `/data` on Longhorn.
 - Database: separate single-instance CNPG `polyfin-db`, with app credentials
   auto-generated in Secret `polyfin-db-app` (field `uri`).
@@ -534,9 +535,9 @@ was pinned in an `optional/polyfin-v059` overlay, since removed. It is
 superseded by the official 0.61.1 image and its new digest-specific T2
 admission. The old downstream evidence remains historical and is not reused.
 
-`media.smadja.dev` is the future private Polyfin hostname. The former
-staged `http-route.yaml` duplicate was removed (PLT-392); `tv.smadja.dev` is
-the single `tv-http-route.yaml`.
+The former internal alias is retired (PLT-939). The former staged
+`http-route.yaml` duplicate was removed (PLT-392); `tv.smadja.dev` is the
+single `tv-http-route.yaml`.
 
 Promotion prerequisites: sign/verify the exact image and provenance,
 Trivy scan linux/amd64 including unfixed findings, review any CVEs without

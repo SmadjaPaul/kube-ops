@@ -9,8 +9,9 @@
 
 Le nom public et le tunnel ne changent pas. Aucun Cloudflare Access sur `tv` :
 Polyfin authentifie (comptes locaux, Quick Connect, OIDC Authentik).
-`media.smadja.dev` reste interne (404 au bord Cloudflare). Le changement DNS ne
-touche ni Polyfin ni le chemin vidéo (302 vers le CDN quand le client le permet).
+`tv.smadja.dev` est le seul nom servi (PLT-939 : l'ancien alias interne est
+retiré). Le changement DNS ne touche ni Polyfin ni le chemin vidéo (302 vers le
+CDN quand le client le permet).
 
 ## État mesuré avant changement (2026-12-14, 21:10 UTC)
 
@@ -47,7 +48,7 @@ Lecture des limites :
   `/System/Info` 401 ; `/Users/Public` liste vide ; `/QuickConnect/Enabled`
   `true` ; `/admin/api/provider/start` 303 vers `auth.smadja.dev`.
 - `tv` n'est pas encore délégué : `plt149-probe.tv.smadja.dev` rend le wildcard
-  public. Le même sous-nom de `media` rend NODATA.
+  public. Un sous-nom d'un nom déjà délégué rend NODATA.
 
 ## Commandes (lecture seule)
 

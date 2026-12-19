@@ -184,6 +184,9 @@ def assert_oidc(filename, provider_id, required_uri):
 
 assert_oidc("apps-cloudflare.yaml", "cloudflare_provider", "https://smadja.cloudflareaccess.com/cdn-cgi/access/callback")
 assert_oidc("apps-home-assistant.yaml", "provider-homeassistant", "https://hassio.smadja.dev/auth/openid/callback")
-assert_oidc("apps-polyfin.yaml", "polyfin_provider", "https://media.smadja.dev/admin/api/provider/callback")
+assert_oidc("apps-polyfin.yaml", "polyfin_provider", "https://tv.smadja.dev/admin/api/provider/callback")
+# PLT-939: media.smadja.dev is retired. Polyfin keeps exactly one callback.
+polyfin_uris = [u.get("url") for u in ((next(e for e in entries("apps-polyfin.yaml") if e.get("id") == "polyfin_provider").get("attrs") or {}).get("redirect_uris") or [])]
+assert polyfin_uris == ["https://tv.smadja.dev/admin/api/provider/callback"], f"unexpected Polyfin redirect URIs: {polyfin_uris}"
 print("AUTHENTIK_POPULATIONS=PASS STATIC")
 PY
