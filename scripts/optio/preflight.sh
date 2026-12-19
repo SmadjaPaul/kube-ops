@@ -47,7 +47,7 @@ readonly REQUIRED_TOOLS=(jq yq kustomize shellcheck just yaml)
 # PLT-655 : get.helm.sh, dl.k8s.io et nodejs.org sont les hotes officiels de helm,
 # kubectl et node ; la regle reseau des pods d'agents ouvre le 443 public (PLT-541),
 # ils sont donc joignables et ces outils ne sont plus signales ABSENT. La meme liste
-# est reprise dans `.optio/setup.sh` : les deux scripts doivent dire la meme chose.
+# n'est plus reprise dans `.optio/setup.sh` depuis PLT-925 : le setup suit dev-toolchain (443 public).
 readonly ALLOWED_HOSTS=(
   github.com
   objects.githubusercontent.com
