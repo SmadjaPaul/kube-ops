@@ -81,12 +81,12 @@ and SVCB parity is checked by `scripts/plt149/check_resolver_nodata.py`.
 
 1. Merge this root and let it reconcile. Prove the resolver directly on its IP,
    with TYPE65 and TYPE64 queries (macOS dig 9.10 does not query them correctly):
-   `dig @10.0.20.194 -t A media.smadja.dev +short` -> `10.0.20.192`
-   `dig @10.0.20.194 -t AAAA media.smadja.dev` -> NOERROR, no answer
-   `dig @10.0.20.194 -t TYPE65 media.smadja.dev` -> NOERROR, no answer
-   `dig @10.0.20.194 -t TYPE64 media.smadja.dev` -> NOERROR, no answer
+   `dig @10.0.20.194 -t A tv.smadja.dev +short` -> `10.0.20.192`
+   `dig @10.0.20.194 -t AAAA tv.smadja.dev` -> NOERROR, no answer
+   `dig @10.0.20.194 -t TYPE65 tv.smadja.dev` -> NOERROR, no answer
+   `dig @10.0.20.194 -t TYPE64 tv.smadja.dev` -> NOERROR, no answer
    `dig @10.0.20.194 -t A example.com +short` -> a non-empty public answer
-2. Only then set `enabled = true` for `media.smadja.dev` in `homelab-infra#642`.
+2. Only then set `enabled = true` for `tv.smadja.dev` in `homelab-infra#642`.
 3. Check `scripts/plt149/check_expected_records.py target` from LAN and VPN,
    Brave with DoH, and a WAN-down test.
 

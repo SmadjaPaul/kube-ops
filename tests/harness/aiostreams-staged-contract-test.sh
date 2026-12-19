@@ -52,13 +52,17 @@ yq -e '.spec.rules[0].backendRefs[0].name == "polyfin" and .spec.rules[0].backen
 yq -e '.spec.rules[0].filters == null' "$family" >/dev/null
 grep -Fq -- 'name: polyfin' "$root/polyfin/service.yaml"
 grep -Fq -- 'port: 80' "$root/polyfin/service.yaml"
-# Keep the previous Polyfin media alias and AIOStreams internal control route.
-[[ "$(yq -r '.spec.hostnames | join(",")' "$root/polyfin/polyfin-media-route.yaml")" == "media.smadja.dev" ]]
-[[ "$(yq -r '.spec.parentRefs[].name' "$root/polyfin/polyfin-media-route.yaml")" == "internal" ]]
+# PLT-939: the Polyfin media alias is retired; AIOStreams keeps its own
+# internal control route.
+[[ ! -e "$root/polyfin/polyfin-media-route.yaml" ]]
+if grep -Eq '^[[:space:]]*-[[:space:]]+polyfin-media-route\.yaml[[:space:]]*$' "$root/polyfin/kustomization.yaml"; then
+  echo "AIOSTREAMS_STAGE=FAIL: retired polyfin-media-route.yaml must stay out of the kustomization" >&2
+  exit 1
+fi
 [[ "$(yq -r '.spec.hostnames | join(",")' "$pkg/http-route.yaml")" == "aiostreams.smadja.dev" ]]
-# Strict dual callbacks, without an OIDC client secret in Git.
+# Strict single callback on the surviving name, without an OIDC client secret in Git.
 auth=k8s/infrastructure/auth/authentik/extra/blueprints/apps-polyfin.yaml
-[[ "$(yq -r '.entries[] | select(.id == "polyfin_provider") | .attrs.redirect_uris[].url' "$auth" | LC_ALL=C sort | tr '\n' ',')" == "https://media.smadja.dev/admin/api/provider/callback,https://tv.smadja.dev/admin/api/provider/callback," ]]
+[[ "$(yq -r '.entries[] | select(.id == "polyfin_provider") | .attrs.redirect_uris[].url' "$auth" | LC_ALL=C sort | tr '\n' ',')" == "https://tv.smadja.dev/admin/api/provider/callback," ]]
 [[ "$(yq -r '.entries[] | select(.id == "polyfin_provider") | .attrs.redirect_uris[].matching_mode' "$auth" | LC_ALL=C sort -u)" == "strict" ]]
 [[ "$(yq -r '.entries[] | select(.id == "polyfin_application") | .attrs.meta_launch_url' "$auth")" == "https://tv.smadja.dev" ]]
 grep -Fq 'client_secret: !Env POLYFIN_OIDC_CLIENT_SECRET' "$auth"

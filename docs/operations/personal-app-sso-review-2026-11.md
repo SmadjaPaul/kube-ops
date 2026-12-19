@@ -11,7 +11,7 @@ from Doppler on both sides. Never print the secrets or hand-write one in Git.
 
 | App | Authentik slug / expected client ID | Browser redirect registered at Authentik | App configuration |
 | --- | --- | --- | --- |
-| Polyfin 0.59 | `polyfin` / `polyfin` | `https://media.smadja.dev/admin/api/provider/callback` | Admin Settings > Notifications: Public address; Security: Identity provider, issuer/client/secret and claim/group; stored in PG |
+| Polyfin 0.59 | `polyfin` / `polyfin` | `https://tv.smadja.dev/admin/api/provider/callback` | Admin Settings > Notifications: Public address; Security: Identity provider, issuer/client/secret and claim/group; stored in PG |
 | BookOrbit 3.6 | `bookorbit` / `bookorbit` | `https://book.smadja.dev/oauth2-callback` and `bookorbit://oauth2-callback` (iOS) | Settings > OIDC / SSO: discover, test, set group mapping and local-account linking |
 | RustiCal 0.18 | `rustical` / `rustical` | `https://calendar.smadja.dev/frontend/login/oidc/callback` | `RUSTICAL_OIDC__*` env; web login OIDC; DAV clients use personal app tokens |
 | SparkyFitness 1.11 | `sparkyfitness` / `sparkyfitness` | `https://fitness.smadja.dev/api/auth/sso/callback/authentik` | Helm env-backed Better Auth; group `authentik-admins`, NO auto-registration while global signup is disabled |
@@ -60,8 +60,8 @@ https://github.com/CollaboraOnline/online/blob/main/kubernetes/helm/collabora-on
 
 - **Polyfin:** new image digest verified, Trivy and signed provenance, DB
   pre-migration backup/restore, official web client + Jellyfin app, no proxying
-  CDN media without an explicit user playback need. `media.smadja.dev`
-  does not replace AIOStreams at `tv.smadja.dev`.
+  CDN media without an explicit user playback need. `tv.smadja.dev`
+  does not replace AIOStreams at `aiostreams.smadja.dev`.
 - **BookOrbit:** dedicated scoped S3 credentials, CNPG and Velero restore,
   local filesystem contract on Longhorn, protected Decypharr categories,
   real iOS login and stable data.
