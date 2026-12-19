@@ -11,13 +11,13 @@ Exploitation générale : [optio.md](optio.md) — règles de revue : [optio-rev
 
 ## Le contrat d'outils
 
-| Source | Rôle |
-|---|---|
-| `mise.toml` | versions exactes des outils (section `[tools]`) |
-| `mise.lock` | URL de l'artefact et somme de contrôle sha256, par plateforme (`linux-x64`, `linux-arm64`) |
-
-Les deux fichiers sont lus au moment de l'installation : une version, une URL ou une somme qui change dans
-le dépôt change l'installation, sans retoucher le script.
+Depuis PLT-925, la source unique des outils est le dépôt public `SmadjaPaul/dev-toolchain`, au SHA complet
+écrit dans `.optio/setup.sh` (`DEV_TOOLCHAIN_SHA`, modules `base kube python node ci`). Le script télécharge
+ce SHA, puis lance `mise install --locked` : le `mise.lock` du SHA donne URL et somme sha256 de chaque outil,
+par plateforme (`linux-x64`, `linux-arm64`). Aucune version n'est recopiée dans `.optio/setup.sh`. mise
+lui-même vient de la release officielle (version et sommes de contrôle écrites dans le script) ; un binaire
+dont la somme diffère est refusé (`SETUP_SUMMARY=BLOCKED reason=mise_checksum_mismatch`), sans repli sur un
+binaire non vérifié. Changer de version d'outil = changer le SHA, par PR.
 
 ## Ce que fait `.optio/setup.sh`
 
