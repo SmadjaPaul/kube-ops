@@ -134,10 +134,36 @@
       "matchFileNames": [
         "images/arc-ci-runner/**"
       ],
+      "matchPackageNames": [
+        "!vale",
+        "!yq"
+      ],
       "groupName": "outils de l'image runner ARC",
       "schedule": [
         "before 6am on monday"
       ]
+    },
+    {
+      "description": "PLT-929 : la version de vale bouge d un bloc (pin mise du depot, copie de l image runner ARC, hook pre-commit). Separe, le depot et l image divergent (v1-contract) et le hook diverge du pin du depot (factory-review) : la PR attend alors une seconde PR.",
+      "matchManagers": [
+        "mise",
+        "pre-commit"
+      ],
+      "matchPackageNames": [
+        "vale",
+        "errata-ai/vale"
+      ],
+      "groupName": "Outils de la chaine : vale"
+    },
+    {
+      "description": "PLT-929 : la version de yq bouge d un bloc (pin mise du depot, copie de l image runner ARC). Separe, la PR du depot est rouge sur v1-contract tant que l image n a pas la version.",
+      "matchManagers": [
+        "mise"
+      ],
+      "matchPackageNames": [
+        "yq"
+      ],
+      "groupName": "Outils de la chaine : yq"
     },
     {
       "description": "Image runner ARC : pnpm suit packageManager de website (source de verite par depot), pas Renovate ; arc-ci-runner-drift ajoute la version d'un depot qui change (PLT-484)",
