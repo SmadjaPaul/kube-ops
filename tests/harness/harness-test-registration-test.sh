@@ -6,7 +6,7 @@
 # qui n'est inscrit par aucun point d'entree du depot.
 #
 # Inscriptions acceptees :
-#   - scripts/check-bash-tests.list : tests bash joues par `just check` (check:local) ;
+#   - scripts/check-bash-tests.list : tests bash joues par `mise run check` (check:local) ;
 #   - package.json : sous-checks npm joues par `npm run check` (CI) ;
 #   - un script du depot (scripts/, tests/, .justfile, mise.toml) ;
 #   - un workflow de la CI (.github/) ;

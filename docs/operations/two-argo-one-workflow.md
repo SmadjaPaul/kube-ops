@@ -4,7 +4,7 @@ Status: ACTÉE (homelab-infra `docs/decisions.md` D-2026-11-15-01). Date: 2026-1
 
 ## Decision
 
-Keep two independent Argo CD instances: one on the homelab Talos cluster, one on OKE (`oracle-a1`, pull mode, one node of 2 OCPU / 12 GB). Both reconcile the same repository, `kube-ops` `main`. One workflow serves both: branch, `just check`, PR, merge, `just verify-delivery CLUSTER APP`. No central Argo CD. No Argo CD Agent.
+Keep two independent Argo CD instances: one on the homelab Talos cluster, one on OKE (`oracle-a1`, pull mode, one node of 2 OCPU / 12 GB). Both reconcile the same repository, `kube-ops` `main`. One workflow serves both: branch, `mise run check`, PR, merge, `just verify-delivery CLUSTER APP`. No central Argo CD. No Argo CD Agent.
 
 ## Comparison
 

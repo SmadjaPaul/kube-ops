@@ -37,7 +37,7 @@ Garde-fous (PLT-395, défense en profondeur) :
 - Politique Kyverno `preview-namespace-guard` : `Deny`, `failurePolicy: Fail`, limitée par `namespaceSelector` aux namespaces `smadja.dev/preview=true` (label posé par l'ApplicationSet, une PR ne peut pas le changer). Une panne de Kyverno bloque les admissions des previews seulement, jamais le reste du cluster.
 - ClusterSecretStores `doppler-cluster`, `k8s-auth`, `k8s-databases` : `spec.conditions` excluant les namespaces `smadja.dev/preview=true` (même si Kyverno est indisponible, ESO ne sert aucun secret de prod à une preview).
 - `Gateway/external` : `allowedRoutes.namespaces.from: Selector`, namespaces `smadja.dev/preview` `NotIn` `true`. Une route de preview ne peut s'y attacher ni par le patch ni par un manifeste de la PR. `Gateway/internal` reste ouverte (parent imposé par le patch).
-- Tests statiques : `tests/harness/preview-isolation-contract-test.sh` et `tests/harness/previews-appset-descriptors-test.sh` (découverte par descripteur ; dans `just check`) ; Kyverno : `tests/policies/namespace-guard` (cas `fail` : ExternalSecret avec store, Database, SecretStore, LoadBalancer).
+- Tests statiques : `tests/harness/preview-isolation-contract-test.sh` et `tests/harness/previews-appset-descriptors-test.sh` (découverte par descripteur ; dans `mise run check`) ; Kyverno : `tests/policies/namespace-guard` (cas `fail` : ExternalSecret avec store, Database, SecretStore, LoadBalancer).
 
 ## Limites connues
 

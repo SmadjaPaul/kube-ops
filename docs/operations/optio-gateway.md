@@ -75,7 +75,7 @@ Ne jamais écrire, afficher ni committer une valeur de secret (clé, jeton, en-t
 
 ## Retour arrière
 
-1. Revenir sur le commit qui a introduit les lignes privées (PR de branche `claude/`, `just check`,
+1. Revenir sur le commit qui a introduit les lignes privées (PR de branche `claude/`, `mise run check`,
    fusion, Argo).
 2. Supprimer ensuite les trois lignes privées (`OPTIO_GATEWAY_URL`, `OPTIO_GATEWAY_KEY`,
    `CLAUDE_AUTH_MODE`) de l'utilisateur et désactiver la connexion privée.

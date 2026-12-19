@@ -176,7 +176,7 @@ spec:
             capabilities: {drop: [ALL]}
 ```
 
-Avant d'ouvrir la PR : `just check` (la règle « namespace avec workload sans CiliumNetworkPolicy » et les règles Kyverno de base valent aussi pour `eso-drill`), `kustomize build --enable-helm` sur la racine concernée.
+Avant d'ouvrir la PR : `mise run check` (la règle « namespace avec workload sans CiliumNetworkPolicy » et les règles Kyverno de base valent aussi pour `eso-drill`), `kustomize build --enable-helm` sur la racine concernée.
 
 ## Déroulement (lecture seule : `bash scripts/kubectl-ro.sh`, `KUBECTL_RO_IDENTITY=agent` si utile)
 

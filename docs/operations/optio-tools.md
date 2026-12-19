@@ -70,7 +70,7 @@ d'un autre hôte est signalé ABSENT, pas installé.
 | `helm` | 4.3.2 | get.helm.sh | installé |
 | `kubectl` | 1.37.2 | dl.k8s.io | installé |
 
-`gitleaks` sert au hook pre-commit et à `just check` : `scripts/gitleaks-scan.sh` scanne l'index Git avec
+`gitleaks` sert au hook pre-commit et à `mise run check` : `scripts/gitleaks-scan.sh` scanne l'index Git avec
 `.gitleaks.toml` et échoue si le binaire manque. La CI hébergée ne l'exécute pas encore (PLT-583).
 
 ## Ce que PLT-655 change

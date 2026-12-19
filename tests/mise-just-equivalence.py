@@ -35,7 +35,6 @@ def normalize(line):
     line = re.sub(r'"\$\{usage_\w+\}"|"\$1"', '"ARG"', line)
     line = re.sub(r"\$\{usage_\w+\}|\$1\b", "ARG", line)
     line = line.replace(' "$@"', "")
-    line = line.replace("just check", "mise run check")
     return re.sub(r"\s+", " ", line)
 
 

@@ -95,7 +95,7 @@ mémoire partagée, même quand tu t'arrêtes sans travail. Un passage ne modifi
      Cela vaut aussi pour .github/, workflows compris (D-2026-11-30-06). Si le push d'un workflow est refusé
      (permission workflows pas encore donnée à l'App), dis-le dans la PR ou ton compte rendu.
      Contrôles : seulement ceux des fichiers modifiés (just check-affected et les tests que tu touches).
-     Ne lance jamais la suite complète (just check, npm run check:local), même pour comparer avec main :
+     Ne lance jamais la suite complète (mise run check, npm run check:local), même pour comparer avec main :
      la CI de la PR fait foi. Un outil absent du pod n'est pas à installer : signale-le dans la PR.
      Aucune commande en arrière-plan.
      Avant chaque git push et gh pr create, exécute ce préflight hors réseau dans le clone cible :
