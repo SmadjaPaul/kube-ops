@@ -57,9 +57,26 @@ def mise_commands(task):
     return out
 
 
+SHELL = "bash -euo pipefail -c"  # `set shell` of the justfile: tasks must run in the same shell.
+
+
+def just_parameters(recipe):
+    return [(p["name"].lower(), p.get("default")) for p in recipe.get("parameters", [])]
+
+
+def mise_parameters(task):
+    out = []
+    for match in re.finditer(r'arg "[<\[]([\w-]+)[>\]]"(?: default="([^"]*)")?', task.get("usage") or ""):
+        out.append((match.group(1).replace("-", "_"), match.group(2)))
+    return out
+
+
 def main():
     just = shutil.which("just")
-    mise = shutil.which("mise") or os.path.join(ROOT, "bin", "mise")
+    # The pinned bootstrap first: argument handling depends on the mise version.
+    mise = os.path.join(ROOT, "bin", "mise")
+    if not os.access(mise, os.X_OK):
+        mise = shutil.which("mise")
     if not just:
         print("MISE_JUST_EQUIVALENCE=SKIPPED (just absent)")
         return 0
@@ -77,6 +94,11 @@ def main():
         if task is None:
             errors.append(f"{name}: no mise task with the same name")
             continue
+        if task.get("shell") != SHELL:
+            errors.append(f"{name}: the task must run in `{SHELL}` like the justfile")
+        named = [p for p in recipe.get("parameters", []) if p["kind"] == "singular"]
+        if [(p["name"].lower(), p.get("default")) for p in named] != mise_parameters(task):
+            errors.append(f"{name}: arguments (names, order, defaults) differ between the justfile and the mise task")
         if just_commands(recipe) != mise_commands(task):
             errors.append(f"{name}: commands differ between the justfile and the mise task")
     if errors:
