@@ -1,0 +1,26 @@
+# PLT-949: scrape de json_exporter (namespace agentgateway) sur /probe : l'exporteur interroge l'API
+# officielle du forfait MiniMax Token Plan (remains_percent) et rend le statut, le reset et le
+# pourcentage de chaque fenetre (5 h, hebdomadaire). La cle reste dans le pod de l'exporteur.
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: minimax-quota-exporter
+  namespace: monitoring
+  labels:
+    release: kube-prometheus-stack
+    app.kubernetes.io/name: minimax-quota-exporter
+spec:
+  namespaceSelector:
+    matchNames: [agentgateway]
+  selector:
+    matchLabels:
+      app: minimax-quota-exporter
+  endpoints:
+    - port: http
+      path: /probe
+      scheme: http
+      interval: 60s
+      scrapeTimeout: 20s
+      params:
+        module: [minimax]
+        target: [https://api.minimax.io/backend/account/token_plan/remains_percent]

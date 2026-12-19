@@ -262,10 +262,23 @@ check_no_invented_label() { # <dashboard json> <metric prefix> <dashboard name> 
         exit 1
       }
     done
-  done <<<"$(jq -r '[.panels[].targets[]?.expr] | .[]' "$dashboard")"
+  done <<<"$(jq -r '[.panels[].targets[]?.expr | select(test("^minimax_quota_") | not)] | .[]' "$dashboard")"
 }
 
 check_no_invented_label "$factory_dashboard_json" 'optio_' 'Factory Optio' 'Optio 0.26.4'
+
+# PLT-949: the MiniMax quota panels read json_exporter series. Each one must exist in the exporter
+# configuration (metric name, or metric name followed by the key of its `values`).
+minimax_exporter="k8s/applications/platform/agentgateway/minimax-quota-exporter.yaml"
+minimax_config="$(yq -r 'select(.kind == "ConfigMap") | .data."config.yml"' "$minimax_exporter")"
+minimax_series="$(printf '%s\n' "$minimax_config" | yq -r '.modules.minimax.metrics[] | .name as $n | ((.values // {}) | keys | .[] | $n + "_" + .), $n')"
+while IFS= read -r series; do
+  [[ -n "$series" ]] || continue
+  grep -qxF "$series" <<<"$minimax_series" || {
+    echo "the Factory Optio dashboard queries $series, which the MiniMax exporter configuration does not emit" >&2
+    exit 1
+  }
+done < <(jq -r '[.panels[].targets[]?.expr | select(test("^minimax_quota_")) | capture("^(?<m>minimax_quota_[a-z_0-9]+)").m] | unique | .[]' "$factory_dashboard_json")
 
 # --- Agentgateway (PLT-536) --------------------------------------------------
 # The dashboard reads the Prometheus metrics of the gateway itself

@@ -11,3 +11,5 @@ resources:
   - mcp-gateway-podmonitor.yaml
   # PLT-536: metriques du gateway Agentgateway (jetons par cle, par modele).
   - agentgateway-podmonitor.yaml
+  # PLT-949: etat officiel des fenetres du forfait MiniMax (json_exporter dans le namespace agentgateway).
+  - minimax-quota-servicemonitor.yaml

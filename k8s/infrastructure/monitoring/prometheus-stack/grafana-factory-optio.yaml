@@ -374,6 +374,60 @@ data:
               ]
             }
           }
+        },
+        {
+          "id": 9,
+          "type": "stat",
+          "title": "MiniMax windows: status",
+          "description": "Official state of the 5 h and weekly windows of the shared MiniMax key (json_exporter, PLT-949). 1 active, 2 exhausted, 3 unlimited.",
+          "gridPos": {"x": 0, "y": 28, "w": 8, "h": 5},
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "targets": [
+            {"refId": "A", "expr": "minimax_quota_status", "legendFormat": "{{window}}"}
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "noValue": "No data",
+              "unit": "short",
+              "mappings": [
+                {"type": "value", "options": {"1": {"text": "Active", "color": "green"}, "2": {"text": "Exhausted", "color": "red"}, "3": {"text": "Unlimited", "color": "blue"}}}
+              ]
+            },
+            "overrides": []
+          },
+          "options": {"colorMode": "background", "textMode": "value_and_name", "reduceOptions": {"calcs": ["lastNotNull"]}}
+        },
+        {
+          "id": 10,
+          "type": "stat",
+          "title": "MiniMax windows: reset time",
+          "description": "End of the current 5 h and weekly windows (end_time of the MiniMax API).",
+          "gridPos": {"x": 8, "y": 28, "w": 8, "h": 5},
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "targets": [
+            {"refId": "A", "expr": "minimax_quota_end_time_ms", "legendFormat": "{{window}}"}
+          ],
+          "fieldConfig": {
+            "defaults": {"unit": "dateTimeAsLocal", "noValue": "No data"},
+            "overrides": []
+          },
+          "options": {"textMode": "value_and_name", "reduceOptions": {"calcs": ["lastNotNull"]}}
+        },
+        {
+          "id": 11,
+          "type": "table",
+          "title": "MiniMax windows: used percentage",
+          "description": "Used percentage reported by the MiniMax API (a string, hence a label: the API gives no number).",
+          "gridPos": {"x": 16, "y": 28, "w": 8, "h": 5},
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "targets": [
+            {"refId": "A", "expr": "minimax_quota_usage_info", "instant": true, "format": "table"}
+          ],
+          "transformations": [
+            {"id": "organize", "options": {"excludeByName": {"Time": true, "Value": true, "__name__": true, "namespace": true, "job": true, "instance": true, "pod": true, "service": true, "endpoint": true, "container": true}}}
+          ],
+          "fieldConfig": {"defaults": {"unit": "short", "noValue": "No data"}, "overrides": []},
+          "options": {"showHeader": true}
         }
       ]
     }
