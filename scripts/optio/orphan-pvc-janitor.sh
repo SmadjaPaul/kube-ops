@@ -87,8 +87,9 @@ while IFS= read -r sts; do
   if [[ "$(mounted_claims | grep -cFx -f <(printf '%s\n' "$claims") || true)" != 0 ]]; then skip mounted_by_pod_recheck; continue; fi
 
   if ((apply)); then
-    # shellcheck disable=SC2086 # $claims : noms de PVC sans espace, un par ligne
-    k delete pvc -n "$ns" $claims --wait=false >/dev/null
+    claim_list=()
+    while IFS= read -r claim; do claim_list+=("$claim"); done <<<"$claims"
+    k delete pvc -n "$ns" "${claim_list[@]}" --wait=false >/dev/null
     echo "ORPHAN_PVC=DELETED sts=$sts reason=clean_orphan"
     deleted=$((deleted + 1))
   else
