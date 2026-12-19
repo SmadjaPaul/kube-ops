@@ -40,6 +40,11 @@ for g in 'client_type: confidential' 'grant_types: [authorization_code]' 'client
   grep -Fq "$g" "$bp" || fail "reason=blueprint_missing pattern=$g"
 done
 if grep -Eq 'client_secret' "$bp"; then fail "reason=client_secret_literal"; fi
+# PRD-188 : compte agent en lecture, membre de grist-agents seul, sans mot de passe ni superuser.
+for g in 'username: agent-freelance' 'state: created' 'name: grist-agents' 'group: !KeyOf grist_agents'; do
+  grep -Fq "$g" "$bp" || fail "reason=agent_account_missing pattern=$g"
+done
+if grep -Eq 'password|is_superuser: true' "$bp"; then fail "reason=agent_account_privilege"; fi
 
 python3 - "$app" <<'PY' || exit 1
 import pathlib, re, sys, yaml
