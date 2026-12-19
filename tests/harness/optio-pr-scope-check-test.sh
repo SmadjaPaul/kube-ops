@@ -439,7 +439,7 @@ cmp -s "$tmp/stable/out" "$tmp/stable/out2" || fail "reason=unstable_output case
 [[ "$first_rc" == "1" ]] || fail "reason=unexpected_rc case=stable want=1 got=$first_rc"
 cases=$((cases + 1))
 
-# 14. La liste des chemins réservés du script est celle de la consigne REVUE
+# 14. La liste des chemins réservés du script est celle de l'étape 7
 #     (docs/operations/optio-intake.md, étape 7). Les deux listes doivent rester
 #     identiques : le test échoue si l'une change sans l'autre.
 reserved_block="$(awk '
@@ -464,20 +464,8 @@ if ! diff -u <(printf '%s\n' "$doc_paths" | sort) <(printf '%s\n' "$script_paths
   cat "$tmp/reserved.diff" >&2
   fail "reason=reserved_list_out_of_sync file=docs/operations/optio-intake.md"
 fi
-# La consigne CORRECTION interdit la même liste que celle de la consigne REVUE.
-correction_list="$(awk '
-  /^ *Consigne CORRECTION :/ { section = 1 }
-  section && index($0, "(.github/") { started = 1 }
-  started { print }
-  started && index($0, "secret store file)") { exit }
-' "$intake" | tr '\n' ' ' | tr -s ' ')"
-correction_paths="$(printf '%s' "${correction_list%%any *}" | tr ',' '\n' |
-  sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | sed '1s/^(//' | grep -v '^$' || true)"
-if ! diff -u <(printf '%s\n' "$correction_paths" | sort) <(printf '%s\n' "$script_paths" | sort) \
-  >"$tmp/reserved.diff" 2>&1; then
-  cat "$tmp/reserved.diff" >&2
-  fail "reason=correction_list_out_of_sync file=docs/operations/optio-intake.md"
-fi
+# PLT-915 : la consigne CORRECTION (seconde copie de la liste) est retirée avec les tâches
+# [CORRIGE] ; la liste de l'étape 7 reste la seule copie vérifiée.
 for keyword in rbac role rolebinding 'secret store'; do
   grep -Fq -- "$keyword" <<<"$tail_part" ||
     fail "reason=consigne_category_missing keyword=$keyword"

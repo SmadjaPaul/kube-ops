@@ -3,9 +3,12 @@
 Le travail planifié décrit dans [optio-intake.md](optio-intake.md) devient un script déterministe,
 `scripts/optio/dispatch.sh`. Les règles du passage — quels tickets, quelles revues, quelles corrections,
 quelles reprises — ne dépendent plus d'un modèle : elles sont écrites en bash et en jq, et testées hors
-réseau. Le modèle n'intervient plus que dans le travail de code, de revue et de correction que le script
-crée. La consigne du travail planifié ([optio-intake.md](optio-intake.md), point 7) et ce script portent
-la même règle : une PR ouverte d'une tâche de ticket donne une revue, une correction, ou rien.
+réseau. Le modèle n'intervient que dans le travail de code et dans les reprises de PR d'autres dépôts.
+PLT-915 : pour kube-ops, le dispatch ne crée plus de `[REVUE PR-N …]`, de `[CORRIGE PR-N k]` ni de
+`[REPRISE …]`, et ne pose ni avis « geste humain » ni `Needs-operator` pour une PR ouverte : la porte
+`factory-review` relit, `factory-merge` merge, et la reprise native d'Optio (`autoResume`) corrige une PR
+rouge ou en conflit. Les sections ci-dessous sur les revues et corrections du dépôt principal décrivent
+l'ancien comportement, retiré par PLT-915 : lecture historique seulement.
 
 ## Mode essai par défaut
 
@@ -181,11 +184,10 @@ tâches sur Claude sans conversion des tâches existantes. Pour rendre au dépô
 fois ses tâches Pi terminées : revert de la politique `pi-image.yaml`, puis suppression du pod inactif par
 Optio. Aucun preset ou réglage du travail planifié n'est changé par ce raccord.
 
-Reprise native bornée (PLT-773) : les tâches Pi de ticket d'agent-harness (jamais une REPRISE, revue ou
-correction) et, depuis PLT-915, les tâches Claude Code de ticket d'un dépôt qui n'est pas le dépôt principal
-(jamais une REPRISE, une revue ni une correction) sont créées avec `autoResume: true`. Optio les reprend
-seul sur conflit, CI rouge ou demande de changement, 3 fois au plus. Les tâches Claude du dépôt principal
-restent sous le garde quota du dispatch : leurs PR ont la voie de correction du dispatch (`[CORRIGE PR-N]`),
+Reprise native bornée (PLT-773, PLT-915) : les tâches de ticket (Pi ou Claude Code) de tout dépôt de la liste native, dépôt
+principal kube-ops compris, sont créées avec `autoResume: true`. Optio les reprend
+seul sur conflit, CI rouge ou demande de changement, 3 fois au plus ; le dispatch ne crée ni `[CORRIGE PR-N]` ni
+`[REVUE PR-N]` pour elles.
 que la reprise native doublerait. Le dispatch ne crée aucune `[REPRISE …]` sur une tâche portant déjà
 `autoResume=true`, même si la liste des dépôts natifs est vidée ; il garde la reprise d'une PR verte (PLT-639),
 la reprise d'une PR rouge ou en conflit d'une tâche qui n'a pas le drapeau (créée avant lui), les relances et
@@ -221,8 +223,7 @@ retour complet : retirer `--pi-release` de la commande du travail planifié.
 
 Seuls les travaux qui consomment un agent comptent : `pending`, `queued`, `provisioning`, `running` et tout état
 inconnu. `pr_opened`, `needs_attention`, `waiting_on_deps` et les états terminés ne prennent aucune place. Les
-places libres sont servies dans cet ordre : reprises de revue et de correction, reprises de PR d'autres dépôts,
-nouvelles revues, nouvelles corrections, reprises de ticket, nouveaux tickets.
+places libres sont servies dans cet ordre : reprises de PR d'autres dépôts, reprises de ticket, nouveaux tickets.
 
 ## Tâche figée (PLT-651)
 

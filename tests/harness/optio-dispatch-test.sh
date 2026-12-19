@@ -452,10 +452,10 @@ expect_output_shape() {
   lines="$(wc -l <"$dir/out" | tr -d ' ')"
   [[ "$lines" == "2" ]] ||
     fail "reason=unexpected_output_lines case=$name want=2 got=$lines"
-  jq -e 'keys == ["cancelled", "closed", "created", "errors", "fixes", "notices", "resumed", "retried", "reviews", "skipped", "tickets_read", "verified"]' \
+  jq -e 'keys == ["cancelled", "closed", "created", "errors", "notices", "resumed", "retried", "skipped", "tickets_read", "verified"]' \
     <<<"$(summary_of "$dir")" >/dev/null ||
     fail "reason=unexpected_summary_keys case=$name summary=$(summary_of "$dir")"
-  jq -e 'has("tasks") and has("reviews") and has("fixes") and has("retries") and has("resumes") and has("closures") and has("notices") and has("cancellations") and has("skipped") and has("verifications") and has("verdicts")' \
+  jq -e 'has("tasks") and (has("reviews") | not) and (has("fixes") | not) and has("retries") and has("resumes") and has("closures") and has("notices") and has("cancellations") and has("skipped") and has("verifications") and has("verdicts")' \
     <<<"$(actions_of "$dir")" >/dev/null ||
     fail "reason=unexpected_actions_keys case=$name actions=$(actions_of "$dir")"
 }
@@ -2352,19 +2352,12 @@ grep -Fq "PR laissée en brouillon" <<<"$(note_of "$dir")" || fail "reason=missi
 dir="$(draft_case draft-running "[$main_pr + {state: \"running\"}]")"
 run_dispatch "$dir" --apply
 expect_counter "$dir" notices 0 draft-running
-dir="$(draft_case draft-reviewed "[$main_pr, task(\"r1\"; \"[REVUE PR-42 aaaa1111]\"; \"completed\")]")"
-run_dispatch "$dir" --apply
-expect_counter "$dir" notices 0 draft-reviewed
 cases=$((cases + 1))
 
 # D-2026-11-30-05 : les consignes qui peuvent merger réservent le merge à Paul ; la
 # consigne de code ouvre la PR sur un chemin réservé et la laisse en brouillon.
 for case_ in '/puis :/,/ouvre pas de PR\./|ouvre la PR. Son merge est réservé à Paul' \
   '/puis :/,/ouvre pas de PR\./|la PR reste en brouillon à la fin, sans gh pr ready' \
-  '/^ *Consigne REVUE :/,/^ *>>>/|changes an agent guard rail' \
-  '/^ *Consigne REVUE :/,/^ *>>>/|carries a MANDAT' \
-  '/^ *Consigne REVUE :/,/^ *>>>/|its merge is reserved for Paul, whatever the checks say: never merge it' \
-  '/^ *Consigne CORRECTION :/,/^ *>>>/|never run gh pr ready or gh pr merge' \
   '/^Consigne AUTRE-DEPOT :/,/^>>>/|un garde-fou d'"'"'agent ou un MANDAT' \
   '/^Consigne REPRISE :/,/^>>>/|un garde-fou d'"'"'agent ou un MANDAT'; do
   text="$(sed -n "${case_%%|*}p" "$intake" | tr '\n' ' ' | tr -s ' ')"
