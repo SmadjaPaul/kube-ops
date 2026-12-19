@@ -64,6 +64,6 @@
       "gitops": "ghcr.io/smadjapaul/factory-bundles@sha256:24c2f88a67f72dad82ab948046ce772fcf242846f7b8308ebcde709f7dd03b3d",
       "web": "ghcr.io/smadjapaul/factory-bundles@sha256:24c2f88a67f72dad82ab948046ce772fcf242846f7b8308ebcde709f7dd03b3d"
     },
-    "admit": ["agent-harness", "website"]
+    "admit": ["agent-harness", "website", "kube-ops", "Atlas"]
   }
 }

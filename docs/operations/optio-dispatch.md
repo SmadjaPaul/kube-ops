@@ -215,6 +215,13 @@ les dépôts admis, et aucun secret. Le travail planifié la télécharge depuis
 `OPTIO_PI_CREDENTIAL_ID` (UUID du credential, pas sa valeur) dans sa commande. `tests/harness/optio-pi-release-test.sh`
 vérifie la forme, les épinglages, l'égalité avec l'image de `pi-image.yaml` et le bundle du profil admis.
 Ajouter un dépôt ou changer une image : PR réservée avec les références épinglées ; pas de canari artificiel.
+Correspondance dépôt → profil → bundle : le champ `factory_profile` de `repos` (export Atlas) choisit la clé de `pi.bundles`.
+Admis (PLT-960, décision de Paul du 19/12 : tous les dépôts du catalogue, durcissement ensuite) : `agent-harness` (profil
+`harness`), `website` (`web`), `kube-ops` (`gitops`), `Atlas` (`atlas`), tous quatre avec un bundle publié. La liste du
+sélecteur de `pi-image.yaml` est exactement `pi.admit` (mutation et garde), vérifiée par `optio-pi-image-test.sh`.
+Pas encore admis, faute de bundle publié : `homelab-infra` (`iac`), `ha-config` (`home-assistant`),
+`terraform-provider-polyfin` et `terraform-provider-aiostreams` (`go-provider`), `content-factory` (`content`). Un dépôt
+du catalogue sans `factory_profile` (Orilue, mes-mots, dev-toolchain) n'est pas rattachable.
 Une admission absente du manifeste reste sur Claude Code. Retour arrière : vider `pi.admit` dans ce fichier
 (effet au passage suivant) ;
 retour complet : retirer `--pi-release` de la commande du travail planifié.
