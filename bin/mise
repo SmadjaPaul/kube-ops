@@ -10,19 +10,12 @@ __mise_bootstrap() {
       "~") mise_data_dir=$HOME ;;
       "~/"*) mise_data_dir=$HOME/${mise_data_dir#\~/} ;;
     esac
-    local cache_home="${XDG_CACHE_HOME:-$HOME/.cache}/mise"
     local mise_version="${MISE_VERSION:-2026.12.2}"
     mise_version="${mise_version#v}"
-    # Only a defaulted path may fall back: an explicit MISE_INSTALL_PATH wins even while its file
-    # does not exist yet.
+    # PLT-941: no fallback to a binary left in the cache dir: it carries no checksum. An explicit
+    # MISE_INSTALL_PATH wins; otherwise only the pinned, checksum-verified download is run.
     if [ -z "${MISE_INSTALL_PATH:-}" ]; then
       export MISE_INSTALL_PATH="$mise_data_dir/bootstrap/mise-$mise_version"
-      # Wrappers generated before the data-dir default put the binary in the cache dir; run that
-      # one instead of re-downloading it. -x so a non-executable leftover reinstalls rather than
-      # dying at exec.
-      if [ ! -f "$MISE_INSTALL_PATH" ] && [ -x "$cache_home/mise-$mise_version" ]; then
-        MISE_INSTALL_PATH="$cache_home/mise-$mise_version"
-      fi
     fi
     install() {
         local initial_working_dir="$PWD"

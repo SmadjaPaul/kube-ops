@@ -83,6 +83,9 @@ def main():
     recipes = json.loads(run([just, "--justfile", ".justfile", "--dump", "--dump-format", "json"]))["recipes"]
     tasks = {t["name"]: t for t in json.loads(run([mise, "tasks", "ls", "--json"]))}
     errors = []
+    with open(os.path.join(ROOT, "bin", "mise"), encoding="utf-8") as handle:
+        if "cache_home" in handle.read():
+            errors.append("bin/mise: no fallback to a cached binary without checksum (PLT-941, factory-review)")
     for name, recipe in sorted(recipes.items()):
         if name in JUST_PRIVATE:
             continue
