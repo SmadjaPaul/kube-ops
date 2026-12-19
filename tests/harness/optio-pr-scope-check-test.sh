@@ -132,13 +132,12 @@ for guard in scripts/optio/pr-gate.sh scripts/optio/pr-scope-check.sh scripts/op
 done
 
 # 1 ter. Verrou étroit (PLT-609) : chemins réservés avant le 02/12, désormais libres.
+#     PLT-639 retire de cette liste security/, network/ et controllers/ (de nouveau réservés, voir 4 ter).
 for open_path in scripts/optio/dispatch.sh scripts/optio/triage.py scripts/optio/select-actions.sh \
   docs/operations/optio-intake.md docs/operations/optio-dispatch.md tests/harness/optio-pr-gate-test.sh \
   tests/fixtures/optio-select/x.json .claude/skills/x/SKILL.md .justfile scripts/plan/x.sh docs/AGENTS.md \
   CODEOWNERS policy/baseline.tsv policies/x.yaml golden-paths/x.md docs/decisions.md \
   k8s/clusters/oracle-a1/media/x.yaml k8s/clusters/oracle-a1/README.md k8s/charts/platform-app/values.yaml \
-  k8s/infrastructure/security/kyverno/x.yaml k8s/infrastructure/security/policies/platform-baseline.yaml \
-  k8s/infrastructure/network/x.yaml k8s/infrastructure/controllers/keda/kustomization.yaml \
   k8s/applications/ai/opencode/policy-exception.yaml; do
   run_case "open-${open_path//\//-}" "[{\"path\":\"$open_path\",\"additions\":1,\"deletions\":0}]"
   expect_rc 0 "open-${open_path//\//-}"
@@ -164,6 +163,56 @@ expect_rc 1 reserved-auth
 expect_out "k8s/infrastructure/auth/" reserved-auth
 expect_out "k8s/infrastructure/auth/authentik/values.yaml" reserved-auth
 cases=$((cases + 1))
+
+# 4 ter. PLT-639 : durcissement des chemins réservés. Casse ignorée, sécurité/réseau/previews/
+#     ExternalSecret refusés en --strict ; un manifeste d'application ordinaire reste accepté.
+# Chaque cas « chemin|motif » doit être refusé PAR le motif attendu (entrée de RESERVED_PATHS
+# ou motif de nom), pas seulement refusé.
+for pair in 'Role.yaml|role' 'ClusterRole.yaml|role' 'RBAC.yaml|rbac' 'SecretStore.yaml|secretstore' \
+  'k8s/infrastructure/previews/sweeper.yaml|k8s/infrastructure/previews/' \
+  'k8s/infrastructure/security/kyverno/values.yaml|k8s/infrastructure/security/' \
+  'k8s/infrastructure/network/policies/default-deny-audit.yaml|k8s/infrastructure/network/' \
+  'k8s/infrastructure/controllers/cert-manager/values.yaml|k8s/infrastructure/controllers/' \
+  'k8s/infrastructure/security/policies/platform-baseline.yaml|k8s/infrastructure/security/' \
+  'k8s/infrastructure/network/x.yaml|k8s/infrastructure/network/' \
+  'k8s/infrastructure/controllers/keda/kustomization.yaml|k8s/infrastructure/controllers/' \
+  'k8s/applications/foo/externalsecret.yaml|externalsecret' 'k8s/applications/foo/external-secret.yml|external-secret' \
+  'k8s/applications/foo/ExternalSecret.yaml|externalsecret' \
+  'k8s/applications/kustomization.yaml|k8s/applications/kustomization.yaml' \
+  'k8s/applications/kustomization.yml|k8s/applications/kustomization.yaml' \
+  'k8s/applications/web/kustomization.yaml|k8s/applications/*/kustomization.yaml' \
+  'k8s/applications/web/kustomization.yml|k8s/applications/*/kustomization.yaml' \
+  'k8s/applications/web/Kustomization.YML|k8s/applications/*/kustomization.yaml' \
+  'k8s/clusters/oracle-a1/kustomization.yaml|k8s/clusters/*/kustomization.yaml' \
+  'k8s/clusters/oracle-a1/kustomization.yml|k8s/clusters/*/kustomization.yaml' \
+  'k8s/clusters/oracle-a1/cloudflared/config.yaml|k8s/clusters/*/cloudflared/' \
+  'k8s/clusters/oracle-a1/baseline/x.yaml|k8s/clusters/*/baseline/' \
+  'k8s/clusters/oracle-a1/arc-runner/x.yaml|k8s/clusters/*/arc-*/' \
+  'k8s/optional/github-actions-arc-kube-ops/x.yaml|k8s/optional/github-actions-arc*/' \
+  'k8s/previews/guardrails/resourcequota.yaml|k8s/previews/' \
+  'k8s/optional/lasuite/apps.yaml|k8s/optional/lasuite*/' \
+  'k8s/optional/lasuite-e2e/x.yaml|k8s/optional/lasuite*/' \
+  'k8s/applications/x/roles.json|role' 'k8s/applications/x/RBAC.json|rbac' \
+  'k8s/applications/x/secretstore.json|secretstore' 'k8s/applications/x/externalsecret.json|externalsecret'; do
+  hard=${pair%%|*}
+  motif=${pair#*|}
+  run_case "hard-${hard//\//_}" "[{\"path\":\"$hard\",\"additions\":1,\"deletions\":0}]" --strict
+  expect_rc 1 "hard-${hard//\//_}"
+  expect_out "réservé" "hard-${hard//\//_}"
+  expect_out "($motif)" "hard-${hard//\//_}"
+  cases=$((cases + 1))
+done
+for ok in k8s/applications/foo/deployment.yaml k8s/applications/web/foo/kustomization.yaml \
+  k8s/applications/web/foo/kustomization.yml k8s/clusters/x/y/kustomization.yaml \
+  k8s/clusters/x/y/kustomization.yml k8s/applications/web/foo/values.yaml \
+  k8s/clusters/oracle-a1/cnpg-operator/kustomization.yaml \
+  k8s/optional/rustical/deployment.yaml docs/operations/notes.md; do
+  run_case "soft-${ok//\//_}" "[{\"path\":\"$ok\",\"additions\":1,\"deletions\":0}]" --strict
+  expect_rc 0 "soft-${ok//\//_}"
+  expect_no_out "FAIL: chemin réservé" "soft-${ok//\//_}"
+  expect_no_out "FAIL: fichier réservé" "soft-${ok//\//_}"
+  cases=$((cases + 1))
+done
 
 # 4 bis. RBAC hors préfixe réservé : refus par le motif de nom (Role, ClusterRole, bindings).
 for rbac in k8s/applications/platform/example/rbac.yaml k8s/applications/platform/example/rolebindings.yaml \
@@ -311,7 +360,7 @@ cases=$((cases + 3))
 # 7 quinquies. Changement sensible à faible volume : signalé (revue renforcée), sans refus.
 for sensitive in "k8s/applications/x/networkpolicy-db.yaml:réseau" "k8s/applications/x/backup-schedule.yaml:sauvegardes" \
   "k8s/applications/x/pvc-data.yaml:stockage" "k8s/applications/x/serviceaccount.yaml:permissions" \
-  "k8s/infrastructure/security/kyverno/x.yaml:sécurité" "k8s/applications/x/oidc-client.yaml:identité"; do
+  "k8s/applications/x/kyverno-exception.yaml:sécurité" "k8s/applications/x/oidc-client.yaml:identité"; do
   path=${sensitive%%:*}
   category=${sensitive##*:}
   run_case "sensitive-${path##*/}" "[{\"path\":\"$path\",\"additions\":2,\"deletions\":1}]"
@@ -478,11 +527,19 @@ if ! diff -u <(printf '%s\n' "$correction_paths" | sort) <(printf '%s\n' "$scrip
   cat "$tmp/reserved.diff" >&2
   fail "reason=correction_list_out_of_sync file=docs/operations/optio-intake.md"
 fi
+# Chaque entrée de RESERVED_PATHS est citée dans la consigne REVUE et dans la consigne CORRECTION.
+while IFS= read -r entry; do
+  [[ -n "$entry" ]] || continue
+  grep -Fq -- "$entry" <<<"$normalized" ||
+    fail "reason=entry_missing_in_review_doc entry=$entry"
+  grep -Fq -- "$entry" <<<"$correction_list" ||
+    fail "reason=entry_missing_in_correction_doc entry=$entry"
+done <<<"$script_paths"
 for keyword in rbac role rolebinding 'secret store'; do
   grep -Fq -- "$keyword" <<<"$tail_part" ||
     fail "reason=consigne_category_missing keyword=$keyword"
 done
-for pattern in rbac role secretstore secret-store; do
+for pattern in rbac role secretstore secret-store externalsecret external-secret; do
   grep -Fq -- "'$pattern'" "$script" ||
     fail "reason=reserved_file_pattern_missing pattern=$pattern"
 done

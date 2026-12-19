@@ -88,6 +88,32 @@ ordinaire, qui bloque toujours un affaiblissement d'un contrôle de sécurité o
 exempté que si chaque commit est signé, vérifié par GitHub et a `renovate[bot]` pour committer. Une liste de fichiers plus courte que
 `changed_files` (plafond de l'API) refuse la PR. Un `MANDAT` reste réservé à Paul par les consignes : le check ne le
 détecte pas.
+Durcissement PLT-639 : sécurité, réseau, contrôleurs et previews (`k8s/infrastructure/{security,network,controllers,previews}/`,
+`k8s/previews/`), `k8s/optional/lasuite*/`, ARC, exposition publique et base par cluster sont réservés en entier. Les
+kustomizations de catégorie (`k8s/applications/kustomization.yaml`, `k8s/applications/*/kustomization.yaml`,
+`k8s/clusters/*/kustomization.yaml`, extension `.yaml` ou `.yml`) restent réservées : l'**enregistrement** d'une nouvelle
+application dans la kustomization de catégorie demande l'accord de Paul, alors que les manifestes de l'application et les
+bumps d'image restent libres. Les noms `rbac`, `role`, `secretstore`, `externalsecret` (et variantes) sont inspectés
+sur les `.yaml`, `.yml` et `.json`. Un `kustomization.yaml` plus profond (`k8s/clusters/x/y/`) reste libre.
+
+### Limites connues du contrôle par nom
+
+Le contrôle ne lit que le chemin : la revue adverse a trouvé libres les objets sensibles suivants, à nom neutre.
+
+- `Role` / `RoleBinding` dans `k8s/applications/platform/agent-operator-access/cronjob-run.yaml`.
+- `ExternalSecret` à nom neutre : `agentgateway/*-key.yaml`, `secrets.yaml`, `runtime.yaml`, `database-r2.yaml`,
+  `backup-r2.yaml`, `longhorn/backup-credentials*`, `monitoring/prometheus-stack/*-secret*`,
+  `database/pg-shared-homelab/*`.
+- `k8s/previews/guardrails/{resourcequota,limitrange}.yaml` : couverts désormais par `k8s/previews/` (réservé).
+- `k8s/optional/lasuite*/apps*.yaml` (kind `Application`) : couverts désormais par `k8s/optional/lasuite*/`.
+- `NetworkPolicy` applicatives : seulement signalées par la revue, pas refusées.
+- `argocd-app*.yaml` hors Optio.
+
+Mitigation prévue : refus fondé sur le `kind:` du diff dans `factory-merge-decide.mjs` (PR suivante, PLT-639). Réserver
+`k8s/previews/` (un seul commit depuis le 2026-11-01, aucun bump Renovate) et `k8s/optional/lasuite*/` (29 commits depuis
+le 2026-11-01, tous d'agents ou de Paul, aucun de Renovate) est donc sans effet sur le flux Renovate ; le coût est que
+les changements lasuite de la Factory passent par Paul.
+
 Un brouillon n'est jamais relu et une PR refusée par ce seul check ne reçoit ni revue ni correction. Gestes de Paul :
 
 1. relire le diff, puis **Approve** sur la tête actuelle ;
