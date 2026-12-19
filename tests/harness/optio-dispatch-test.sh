@@ -26,7 +26,7 @@
 # shellcheck disable=SC2016
 set -euo pipefail
 
-repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+repo_root="${OPTIO_DISPATCH_REPO_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
 script="$repo_root/scripts/optio/dispatch.sh"
 test_file="$repo_root/tests/harness/optio-dispatch-test.sh"
 fixture_dir="$repo_root/tests/fixtures/optio-dispatch"
@@ -461,6 +461,27 @@ expect_output_shape() {
 }
 
 cases=0
+
+# Nombre de cas du fichier. La porte le compare à la somme des compteurs des
+# tranches jouées en parallèle : un cas perdu, joué deux fois ou une tranche
+# morte fait échouer le test. À mettre à jour quand un cas est ajouté.
+expected_case_count=379
+
+# PLT-868 : les cas sont joués en tranches parallèles (scripts/optio/
+# dispatch-parallel.sh). Ce fichier est le chef d'orchestre : il découpe le
+# fichier source en tranches, les joue en parallèle et vérifie leur compte.
+# Une tranche est une copie du fichier qui ne joue qu'une partie des cas.
+if [[ -z "${OPTIO_DISPATCH_SHARD:-}" ]]; then
+  parallel_out="$(bash "$repo_root/scripts/optio/dispatch-parallel.sh" "$test_file")" || {
+    printf '%s\n' "$parallel_out" >&2
+    fail "reason=parallel_run_failed"
+  }
+  parallel_cases="$(sed -n 's/.*cases=\([0-9][0-9]*\).*/\1/p' <<<"$parallel_out" | tail -n 1)"
+  [[ "$parallel_cases" == "$expected_case_count" ]] ||
+    fail "reason=case_count_mismatch want=$expected_case_count got=$parallel_cases"
+  echo "OPTIO_DISPATCH=PASS cases=$parallel_cases"
+  exit 0
+fi
 
 # --- 1. file vide : aucune écriture ------------------------------------------
 gate_case_begin "1. file vide : aucune écriture"
