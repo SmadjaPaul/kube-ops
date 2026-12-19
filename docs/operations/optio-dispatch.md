@@ -253,7 +253,29 @@ Limite : un outil long qui n'écrit aucun événement pendant 3 h rend la tâche
 | D4 tâches périmées | hors dépôt principal, une tâche `needs_attention` dont la PR est mergée ou fermée est annulée (10 lectures au plus par passage). Une reprise finie sur la tête ne bloque plus un conflit apparu ensuite : nouvelle reprise après 1 h, 3 au plus, jamais sur un brouillon |
 | D5 check indicatif | un échec de `stateful-plan` seul (non requis, `continue-on-error`) ne lance aucune correction (`ADVISORY_CHECKS`). Les autres checks, requis ou non, sont corrigés. La consigne de merge ne change pas : un check rouge interdit toujours le merge |
 
+## Quota MiniMax mesuré (PLT-950)
+
+En tête de passage (avant le calcul des places), le dispatch lit l'état réel du quota MiniMax dans le Prometheus du
+cluster (`PROMETHEUS_URL`, défaut `http://kube-prometheus-stack-prometheus.monitoring.svc.cluster.local:9090`, une
+requête `GET /api/v1/query`) : `minimax_quota_status`, `minimax_quota_end_time_ms` et l'étiquette `used_percent` de
+`minimax_quota_usage_info`, modèle `general`, fenêtres `5h` et `weekly`, plus `minimax_quota_api_status_code`
+([minimax-quota.md](minimax-quota.md)). Le flux est ouvert par la politique `optio-agents` (egress vers les pods
+`prometheus` du namespace `monitoring`, port 9090 seul).
+
+| Mesure | Effet sur la réserve « passerelle » (MiniMax, Pi) |
+|---|---|
+| une fenêtre au statut 2 (épuisée) | aucun lancement ni reprise ; ligne `quota MiniMax <fenêtre> épuisé jusqu'à <reset ISO>` dans le journal et dans `skipped` ; reprise au premier passage après le reset |
+| fenêtres au statut 1 ou 3 | la déduction par échecs n'est plus lue pour cette réserve (un échec récent ne bloque plus) |
+| 5 h utilisée à 80 % ou plus, ou hebdomadaire à 90 % ou plus (statut 1) | une seule place (les autres cas gardent `--slots`, 3 par défaut) |
+
+**Échec fermé.** Réponse illisible, métrique absente ou périmée (Prometheus ne sert plus un échantillon de plus de
+5 min), `api_status_code` absent ou non nul, pourcentage illisible : aucune mesure, la garde PLT-603 ci-dessus reste en
+vigueur à l'identique (et les places par défaut). La réserve « abonnement » (Claude Code) n'a pas de métrique : elle
+garde la déduction par échecs dans tous les cas.
+
 ## Garde quota (PLT-603)
+
+Repli depuis PLT-950 pour la réserve passerelle (mesure absente), et garde permanente de l'abonnement Claude.
 
 Quota vide, un lancement ne produit que des 429 : 430 réponses 429 relevées le 29/11, et une relance de PLT-483 sur
 un quota vide. Le dispatch déduit l'état du quota de `GET /api/tasks`, sans appel au modèle, sans clé et sans appel

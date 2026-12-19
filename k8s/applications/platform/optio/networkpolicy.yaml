@@ -50,6 +50,12 @@ spec:
         - matchLabels: {k8s:io.kubernetes.pod.namespace: monitoring}
       toPorts:
         - ports: [{port: "4318", protocol: TCP}]
+    # PLT-950: the dispatcher job reads the MiniMax quota state (minimax_quota_*) from the
+    # Prometheus API, read-only, on its query port only.
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: monitoring, k8s:app.kubernetes.io/name: prometheus}
+      toPorts:
+        - ports: [{port: "9090", protocol: TCP}]
     - toFQDNs:
         # Claude Code with the subscription token (workspace "abonnement").
         - matchName: api.anthropic.com

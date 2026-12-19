@@ -144,6 +144,13 @@ def task_pool:
   elif ((.metadata.agentOptions.claudeModel // "") | IN("sonnet", "opus")) then "abonnement"
   else "passerelle" end;
 '
+# PLT-950 : l'état du quota MiniMax (réserve « passerelle ») est lu dans Prometheus en tête de
+# passage ; la déduction ci-dessous ne sert plus que de repli (mesure absente) et à l'abonnement.
+readonly DEFAULT_PROMETHEUS_URL="http://kube-prometheus-stack-prometheus.monitoring.svc.cluster.local:9090"
+readonly QUOTA_PROM_QUERY='{__name__=~"minimax_quota_(status|end_time_ms|usage_info)",model="general"} or minimax_quota_api_status_code'
+# Places réduites à une quand la fenêtre 5 h est utilisée à 80 % ou plus, ou l'hebdomadaire à 90 %.
+readonly QUOTA_5H_LOW_PERCENT=80
+readonly QUOTA_WEEKLY_LOW_PERCENT=90
 readonly QUOTA_COOLDOWN=1800
 readonly QUOTA_PROBE_PROOF=900
 readonly QUOTA_MEMORY=21600
@@ -267,6 +274,8 @@ configured_repos=""
 free_places=0
 quota_reason=""
 quota_caps='{}'
+# PLT-950 : verdict de la mesure Prometheus (vide : mesure absente, repli sur la déduction).
+quota_measured=""
 applied=0
 # PLT-750 : le module jq partagé (reconnaissance d'un quota épuisé) et son contenu.
 quota_module_path=""
@@ -1486,13 +1495,59 @@ count_places() {
 
 # Le message d'Optio porte ensuite la fin de stderr, qui n'est pas lue. Une date
 # illisible ou future n'est pas retenue, une erreur de lecture n'arrête rien.
+# PLT-950 : état réel du quota MiniMax (modèle « general », celui de la Factory), lu dans
+# Prometheus (minimax-quota-exporter). Échec fermé : réponse illisible, métrique absente ou
+# périmée (Prometheus ne sert plus un échantillon de plus de 5 min), api_status_code différent
+# de 0 ou pourcentage illisible : aucune mesure, la déduction PLT-603 reste en vigueur.
+# Avec mesure : fenêtre épuisée (statut 2) = aucun lancement ni reprise de la réserve passerelle
+# jusqu'au reset ; fenêtre 5 h >= 80 % ou hebdomadaire >= 90 % : une seule place.
+fetch_quota_metrics() {
+  quota_measured=""
+  local prom_url="${PROMETHEUS_URL:-$DEFAULT_PROMETHEUS_URL}" encoded
+  encoded="$(jq -rn --arg q "$QUOTA_PROM_QUERY" '$q | @uri')"
+  if ! http_request GET "$prom_url/api/v1/query?query=$encoded"; then
+    warn "quota MiniMax : mesure illisible ($HTTP_ERROR), repli sur la déduction des échecs"
+    return 0
+  fi
+  local verdict
+  verdict="$(jq -c '
+    def pct: (.metric.used_percent // "" | capture("^(?<n>[0-9]+(\\.[0-9]+)?)%$").n | tonumber);
+    def val: (.value[1] | tonumber);
+    if .status != "success" then null else
+      .data.result as $r
+      | ([$r[] | select(.metric.__name__ == "minimax_quota_api_status_code")] | first) as $api
+      | ([("5h", "weekly") as $w | {w: $w,
+          status: ([$r[] | select(.metric.__name__ == "minimax_quota_status" and .metric.window == $w) | val] | first),
+          end: ([$r[] | select(.metric.__name__ == "minimax_quota_end_time_ms" and .metric.window == $w) | val] | first),
+          used: ([$r[] | select(.metric.__name__ == "minimax_quota_usage_info" and .metric.window == $w) | pct] | first)}]) as $win
+      | if $api == null or ($api | val) != 0 then null
+        elif any($win[]; .status == null or (.status != 3 and .used == null)
+                         or (.status == 2 and .end == null)) then null
+        else {windows: $win} end
+    end' "$HTTP_BODY" 2>/dev/null)" || verdict=""
+  if [ -z "$verdict" ] || [ "$verdict" = "null" ]; then
+    warn "quota MiniMax : mesure absente, périmée ou api_status_code non nul, repli sur la déduction des échecs"
+    return 0
+  fi
+  quota_measured="$verdict"
+  local low
+  low="$(jq -r --argjson l5 "$QUOTA_5H_LOW_PERCENT" --argjson lw "$QUOTA_WEEKLY_LOW_PERCENT" '
+    [.windows[] | select(.status == 1 and ((.w == "5h" and .used >= $l5) or (.w == "weekly" and .used >= $lw)))]
+    | length > 0' <<<"$quota_measured")"
+  if [ "$low" = "true" ] && [ "$slots" -gt 1 ]; then
+    warn "quota MiniMax : fenêtre presque épuisée, une seule place au lieu de $slots"
+    slots=1
+  fi
+}
+
 # PLT-659 : la garde est tenue par réserve de quota (JQ_QUOTA_POOL) : l'abonnement Claude
 # (agent:claude, agent:opus) et la passerelle (MiniMax text/strong de Claude Code, et Pi, qui
 # passe par la même passerelle et le même fournisseur). Un quota vide ne retient que les
 # lancements de sa réserve ; aucune tâche ne change de réserve (ni vers le payant, ni vers
 # MiniMax). quota_caps garde les plafonds, appliqués au plan par apply_quota_caps.
 apply_quota_guard() {
-  local guard
+  local guard guard_pools='["abonnement", "passerelle"]'
+  [ -z "$quota_measured" ] || guard_pools='["abonnement"]'
   if ! guard="$(jq -c \
     --argjson cooldown "$QUOTA_COOLDOWN" --argjson proof "$QUOTA_PROBE_PROOF" \
     --argjson memory "$QUOTA_MEMORY" --argjson weekly_unknown_delay "$WEEKLY_LIMIT_UNKNOWN_DELAY" \
@@ -1545,9 +1600,19 @@ apply_quota_guard() {
     . as $all
     | [$pools[] as $p | ([$all[] | select(task_pool == $p)] | guard) as $g
        | select($g != null) | {key: $p, value: $g}] | from_entries' \
-    --argjson pools '["abonnement", "passerelle"]' "$work_dir/tasks.json")"; then
+    --argjson pools "$guard_pools" "$work_dir/tasks.json")"; then
     warn "the model quota state could not be read: the quota guard is skipped"
     return 0
+  fi
+  # PLT-950 : réserve passerelle (MiniMax) mesurée : la mesure remplace la déduction.
+  if [ -n "$quota_measured" ]; then
+    local measured_cap
+    measured_cap="$(jq -c '
+      [.windows[] | select(.status == 2)] as $out
+      | if ($out | length) == 0 then {}
+        else {passerelle: {cap: 0, reason: ($out | map("quota MiniMax " + .w + " épuisé jusqu\u0027à "
+              + ((.end / 1000) | floor | todate)) | join(" ; "))}} end' <<<"$quota_measured")"
+    guard="$(jq -c --argjson m "$measured_cap" '. + $m' <<<"$guard")"
   fi
   quota_caps="$guard"
   [ "$quota_caps" != '{}' ] || return 0
@@ -3413,6 +3478,7 @@ main() {
     emit_output
     return 1
   fi
+  fetch_quota_metrics
   count_places
   mark_next_tranches
   if ! run_decision; then
