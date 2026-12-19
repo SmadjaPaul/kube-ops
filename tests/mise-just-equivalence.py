@@ -84,8 +84,12 @@ def main():
     tasks = {t["name"]: t for t in json.loads(run([mise, "tasks", "ls", "--json"]))}
     errors = []
     with open(os.path.join(ROOT, "bin", "mise"), encoding="utf-8") as handle:
-        if "cache_home" in handle.read():
-            errors.append("bin/mise: no fallback to a cached binary without checksum (PLT-941, factory-review)")
+        bootstrap = handle.read()
+    if "cache_home" in bootstrap:
+        errors.append("bin/mise: no fallback to a cached binary without checksum (PLT-941, factory-review)")
+    for guard in ("must be an absolute path", "refusing to run", "does not report the pinned version"):
+        if guard not in bootstrap:
+            errors.append(f"bin/mise: guard missing before exec: {guard}")
     for name, recipe in sorted(recipes.items()):
         if name in JUST_PRIVATE:
             continue

@@ -17,6 +17,15 @@ __mise_bootstrap() {
     if [ -z "${MISE_INSTALL_PATH:-}" ]; then
       export MISE_INSTALL_PATH="$mise_data_dir/bootstrap/mise-$mise_version"
     fi
+    # PLT-941 (factory-review): the installer runs from a temporary directory, so a relative path
+    # would be installed there, deleted, then looked up from the initial directory.
+    case "$MISE_INSTALL_PATH" in
+      /*) ;;
+      *)
+        echo "mise: MISE_INSTALL_PATH must be an absolute path: $MISE_INSTALL_PATH" >&2
+        exit 1
+        ;;
+    esac
     install() {
         local initial_working_dir="$PWD"
         #!/bin/sh
@@ -543,6 +552,20 @@ __mise_bootstrap() {
     # The installer resolves its own version and would otherwise write whatever release it picks
     # under the pinned name. A prefix assignment is visible to the installer and gone after it.
     test -f "$MISE_INSTALL_PATH" || MISE_VERSION="v$mise_version" install
+    # PLT-941 (factory-review): a binary that was not just verified by the installer is run only if it
+    # belongs to the current user, is not writable by others and reports the pinned version.
+    if [ ! -x "$MISE_INSTALL_PATH" ] ||
+      [ -n "$(find "$MISE_INSTALL_PATH" \( -perm -020 -o -perm -002 -o ! -user "$(id -un)" \) -print 2>/dev/null)" ]; then
+      echo "mise: refusing to run $MISE_INSTALL_PATH (not executable, not owned by $(id -un) or writable by others)" >&2
+      exit 1
+    fi
+    case "$("$MISE_INSTALL_PATH" --version 2>/dev/null)" in
+      "$mise_version "*) ;;
+      *)
+        echo "mise: $MISE_INSTALL_PATH does not report the pinned version $mise_version" >&2
+        exit 1
+        ;;
+    esac
 }
 __mise_bootstrap
 exec -a "$0" "$MISE_INSTALL_PATH" "$@"
