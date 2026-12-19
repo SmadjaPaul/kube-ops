@@ -25,7 +25,9 @@ data:
             help: base_resp.status_code of the MiniMax remains_percent API (0 ok, 1016 invalid key, 1003 refused).
             path: '{.base_resp.status_code}'
           - name: minimax_quota
-            help: Official state of the 5 h window (status 1 active, 2 exhausted, 3 unlimited; times in ms).
+            # Meme nom et meme help pour les deux fenetres : client_golang refuse deux descripteurs de meme nom
+            # dont le help differe, et le /probe echouerait.
+            help: Official state of a MiniMax Token Plan window, label window=5h|weekly (status 1 active, 2 exhausted, 3 unlimited; times in ms).
             type: object
             path: '{.model_remains[*]}'
             labels:
@@ -36,7 +38,7 @@ data:
               end_time_ms: '{.end_time}'
               remains_time_ms: '{.remains_time}'
           - name: minimax_quota
-            help: Official state of the weekly window (status 1 active, 2 exhausted, 3 unlimited; times in ms).
+            help: Official state of a MiniMax Token Plan window, label window=5h|weekly (status 1 active, 2 exhausted, 3 unlimited; times in ms).
             type: object
             path: '{.model_remains[*]}'
             labels:
@@ -47,7 +49,7 @@ data:
               end_time_ms: '{.weekly_end_time}'
               remains_time_ms: '{.weekly_remains_time}'
           - name: minimax_quota_usage
-            help: Used percentage of the 5 h window, as the label used_percent (string such as "8%").
+            help: Used percentage of a MiniMax Token Plan window, as the label used_percent (string such as "8%").
             type: object
             path: '{.model_remains[*]}'
             labels:
@@ -58,7 +60,7 @@ data:
             values:
               info: '1'
           - name: minimax_quota_usage
-            help: Used percentage of the weekly window, as the label used_percent (string such as "8%").
+            help: Used percentage of a MiniMax Token Plan window, as the label used_percent (string such as "8%").
             type: object
             path: '{.model_remains[*]}'
             labels:
