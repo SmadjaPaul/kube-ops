@@ -47,6 +47,7 @@ check-affected:
     bash tests/harness/d-recovery-contract-test.sh
     npm run check:agent-harness
     bash scripts/affected-tests.sh
+    python3 -I tests/mise-just-equivalence.py
 
 [doc('Validate canonical operator Kubernetes access; auto-bootstrap from Doppler, never from ~/.kube')]
 kube-access-check:
