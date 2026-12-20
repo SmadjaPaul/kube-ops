@@ -1,0 +1,10 @@
+apiVersion: optio/v1
+kind: Repo
+metadata:
+  name: agent-harness
+spec:
+  url: https://github.com/smadjapaul/agent-harness
+  reviewEnabled: false
+  reviewTrigger: on_ci_pass
+  cautiousMode: false
+  maxAutoResumes: null

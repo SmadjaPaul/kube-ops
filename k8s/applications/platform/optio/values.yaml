@@ -130,3 +130,14 @@ metrics:
   # ServiceMonitor is disabled, two ServiceMonitors on the same Service double the series.
   serviceMonitor:
     enabled: false
+
+# PLT-963: config as code (Optio docs/config-as-code.md). The manifests of config/*.yaml are served
+# as the ConfigMap optio-manifests (kustomization.yaml, configMapGenerator) and read every minute
+# by the API. prune: false: a manifest that disappears deletes nothing (the chart default is true).
+# workspace is left empty = the oldest workspace, the organization's (PLT-963: slug to confirm in
+# Settings > Config as code, then set it here). Rollback: enabled: false.
+configAsCode:
+  enabled: true
+  configMap: optio-manifests
+  workspace: ""
+  prune: false

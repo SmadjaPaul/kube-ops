@@ -17,4 +17,5 @@ Guides d'exploitation d'Optio dans `docs/operations/`, un par sujet :
 - [optio-review.md](optio-review.md) — revue et merge automatiques, ce qui bloque un merge, retour arrière.
 - [optio-pi-merge.md](optio-pi-merge.md) — merge sans modèle d'une PR de la factory : conditions, format du verdict, indépendance du relecteur.
 - [optio-pi-isolation.md](optio-pi-isolation.md) — isolation des revues Pi : constats Optio 0.26.4, options, preuve RUNTIME.
+- [optio-config-as-code.md](optio-config-as-code.md) — réglages des Repo Optio en Git (`configAsCode`), où changer, retour arrière (PLT-963).
 - [optio-credential-secret.md](optio-credential-secret.md) — la clé `OPTIO_CREDENTIAL_SECRET` lisible dans la spécification des pods : qui lit, ce que kube-ops ferme, rotation.

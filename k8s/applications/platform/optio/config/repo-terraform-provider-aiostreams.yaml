@@ -1,0 +1,10 @@
+apiVersion: optio/v1
+kind: Repo
+metadata:
+  name: terraform-provider-aiostreams
+spec:
+  url: https://github.com/smadjapaul/terraform-provider-aiostreams
+  reviewEnabled: false
+  reviewTrigger: on_ci_pass
+  cautiousMode: false
+  maxAutoResumes: null
