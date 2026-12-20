@@ -237,11 +237,11 @@ check('ARGOCD_AUTH_TOKEN' not in open(LIVE, encoding='utf-8').read() and 'rhdh-p
 check(live.get('serviceAccount', {}).get('name') == 'rhdh-poc-k8s-readonly' and live['serviceAccount'].get('create') is True, 'live: ServiceAccount dédié attendu')
 # Droits : un ClusterRole lu seulement par des RoleBindings dans une liste fermée ; aucun ClusterRoleBinding.
 ALLOWED_NAMESPACES = {'rhdh-poc', 'home-assistant'}
-rbac_docs = [d for d in load('k8s/infrastructure/security/rhdh-readonly/rbac.yaml') if d]
+rbac_docs = [d for d in load('k8s/infrastructure/security/rhdh-readonly/rbac.yaml') + load('k8s/applications/platform/rhdh-poc/rolebinding.yaml') if d]
 cluster_role = next((d for d in rbac_docs if d.get('kind') == 'ClusterRole'), {})
 bindings = [d for d in rbac_docs if d.get('kind') == 'RoleBinding']
 check(not any(d.get('kind') == 'ClusterRoleBinding' for d in rbac_docs), 'live: ClusterRoleBinding interdit')
-check(len(bindings) + 1 == len(rbac_docs), 'live: rbac.yaml ne doit contenir qu un ClusterRole et des RoleBindings')
+check(len(bindings) + 1 == len(rbac_docs), 'live: rbac.yaml et rolebinding.yaml ne contiennent qu un ClusterRole et des RoleBindings')
 check({b['metadata']['namespace'] for b in bindings} == ALLOWED_NAMESPACES and len(bindings) == len(ALLOWED_NAMESPACES), f'live: RoleBindings hors liste fermée {sorted(ALLOWED_NAMESPACES)}')
 for b in bindings:
     check(b.get('subjects') == [{'kind': 'ServiceAccount', 'name': 'rhdh-poc-k8s-readonly', 'namespace': 'rhdh-poc'}], 'live: sujet de la liaison inattendu')

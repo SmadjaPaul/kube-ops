@@ -13,6 +13,7 @@ namespace: rhdh-poc
 resources:
   - namespace.yaml
   - networkpolicy.yaml
+  - rolebinding.yaml
   - http-route.yaml
   - smoke.yaml
   - oidc-externalsecret.yaml

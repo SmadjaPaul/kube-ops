@@ -8,7 +8,7 @@ Statut : configuration **STATIC** et contrat **CI** ; fonctionnement dans le por
 |---|---|---|
 | Cluster Kubernetes `homelab` | `k8s/applications/platform/rhdh-poc/values.yaml` (`appConfig.kubernetes`) | `https://kubernetes.default.svc`, `authProvider: serviceAccount`, CA du pod, `skipTLSVerify: false`. Sans `serviceAccountToken`, le plugin relit le jeton projeté du pod. |
 | ServiceAccount dédié | même fichier (`serviceAccount`) | `rhdh-poc-k8s-readonly`, jeton projeté monté. Aucun secret Kubernetes ni Doppler. |
-| Droits | `k8s/infrastructure/security/rhdh-readonly/rbac.yaml` | ClusterRole `rhdh-poc-readonly` lié par des RoleBindings dans une liste fermée de namespaces. Aucun ClusterRoleBinding. |
+| Droits | `k8s/infrastructure/security/rhdh-readonly/rbac.yaml` | ClusterRole `rhdh-poc-readonly` lié par des RoleBindings dans une liste fermée de namespaces (celui de `rhdh-poc` est dans `k8s/applications/platform/rhdh-poc/rolebinding.yaml` : le projet Argo `infrastructure` n'a pas ce namespace pour destination). Aucun ClusterRoleBinding. |
 | Argo CD | `appConfig.argocd` | Plugin activé, **aucune instance**. |
 
 ## Droits Kubernetes accordés
