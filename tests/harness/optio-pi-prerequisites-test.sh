@@ -85,4 +85,13 @@ out="$(run_case "" "")"
 refuse "$out" "OPENAI_API_KEY"
 expect "$out" "JANITOR_STATUS=PASS"
 
+# PLT-963: failed and cancelled are released natively (retention env of the API); the janitor keeps
+# only the states Optio does not cover. Both halves are asserted so neither can drift alone.
+grep -qE "state in \('needs_attention', 'pr_opened'\)" "$tmp/sync.js" || fail "le concierge doit se limiter a needs_attention et pr_opened"
+if grep -qE "state in \([^)]*'(failed|cancelled)'" "$tmp/sync.js"; then
+  fail "failed et cancelled relevent de OPTIO_PRESERVED_WORKTREE_RETENTION_MS, pas du concierge"
+fi
+grep -qF 'OPTIO_PRESERVED_WORKTREE_RETENTION_MS, value: "7200000"' "$optio/kustomization.yaml" \
+  || fail "OPTIO_PRESERVED_WORKTREE_RETENTION_MS=7200000 absent de la kustomization optio"
+
 echo "OPTIO_PI_PREREQUISITES=PASS"
