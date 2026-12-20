@@ -29,9 +29,30 @@ Ce test est élargi, pas affaibli : les autres routes sont contrôlées comme av
   `pull_request_read`, `list_issues`, `issue_read`, `search_repositories`, `search_code`.
 - Linear (point d'accès `readonly`) : `list_issues`, `get_issue`, `list_projects`, `get_project`,
   `list_comments` (limite 1 à 10), `list_milestones`, `get_milestone`.
+- RHDH (catalogue et TechDocs, cible `rhdh`, PLT-781) : `software-catalog-mcp-extras.query-catalog-entities`,
+  `techdocs-mcp-extras.fetch-techdocs`, `techdocs-mcp-extras.retrieve-techdocs-content`,
+  `techdocs-mcp-extras.analyze-techdocs-coverage`, `search.query`. Les tools servis en plus par RHDH
+  (`catalog.*`) sont refusés par la passerelle et exclus du jeton côté RHDH (PLT-731).
 - Aucune écriture : un outil absent de la liste est refusé et caché.
 
-Les credentials amont sont ceux, en lecture seule, de la route `engineering` (déjà montés).
+Les credentials amont GitHub et Linear sont ceux, en lecture seule, de la route `engineering` (déjà montés).
+
+## RHDH : accès aux connaissances (PLT-781)
+
+La cible `rhdh` pointe le service interne `rhdh-poc-developer-hub.rhdh-poc.svc.cluster.local:7007`
+(`/api/mcp-actions/v1`). La passerelle porte le jeton d'agent de RHDH (`agent-headless`, déjà restreint aux
+plugins de lecture dans `rhdh-poc/values.yaml`) : un pod Optio ne le voit jamais, il ne connaît que sa clé de
+route. La même cible et la même liste d'outils sont sur la route `engineering` (Hermes).
+
+| Élément | Où |
+|---|---|
+| Jeton | Secret généré `rhdh-poc-mcp-token` (clé `MCP_TOKEN`), copié par l'ExternalSecret `mcp-gateway-rhdh` via le store `k8s-rhdh-poc` (lecture du seul Secret nommé, namespace `mcp-gateway` seulement) ; aucune valeur dans Git ni Doppler |
+| Réseau | sortie `mcp-gateway` vers `rhdh-poc` (`app.kubernetes.io/name: developer-hub`) port 7007 ; entrée de `rhdh-poc-backend` depuis `mcp-gateway` port 7007 |
+| Garde | `eso-k8s-store-guard` et `repo-contract-eso-k8s-store-own-namespace` : ce store ne lit que `rhdh-poc-mcp-token` depuis `mcp-gateway` |
+
+Les noms d'outils sont ceux relevés sur RHDH 2.1 (`<plugin>.<action>`, `docs/poc/backstage-rhdh-2026-12.md` d'Atlas).
+Un client qui refuse le point dans un nom d'outil préfixé (`rhdh_techdocs-mcp-extras.fetch-techdocs`) ne verra pas ces
+outils : à constater à la preuve RUNTIME.
 
 ## Portée GitHub
 
@@ -86,6 +107,8 @@ propriétaires) :
 > Pour lire un autre dépôt SmadjaPaul ou un ticket Linear, utilise le MCP en lecture : le serveur MCP `passerelle-lecture` (déjà dans `.mcp.json`), outils `get_file_contents`, `get_issue`, `list_comments` ; n'utilise pas `gh` pour les autres dépôts privés.
 
 ## Preuve (reste)
+
+`NOT_TESTED` (RHDH) : ExternalSecret `mcp-gateway-rhdh` Ready, `tools/list` de la route `optio` avec les cinq outils `rhdh_*`, un appel `query-catalog-entities` et un `retrieve-techdocs-content` depuis un pod, puis le refus d'un outil `catalog.*`. Le volume `rhdh` est obligatoire : l'ExternalSecret doit être Ready avant le déploiement de la passerelle (sinon l'ancien pod continue de servir).
 
 `NOT_TESTED` : téléchargement du pont par `curl` et `sha256sum` dans l'image d'un pod, écriture de la copie `user` par le CronJob, puis lecture réelle depuis une tâche Optio d'un fichier d'un autre dépôt privé et d'un ticket Linear.
 Aussi `NOT_TESTED` : `agentgateway --validate-only` sur la config (image non lancée sur le Mac) ; le champ

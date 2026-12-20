@@ -40,7 +40,8 @@ import sys
 SENTINEL = "eso-k8s-sentinel-none"
 STORES = {"k8s-auth": ("auth", "oidc-", r"^oidc-[a-z0-9-]+$"), "k8s-databases": ("databases", "pg-", r"^pg-[a-z0-9-]+$"),
           "k8s-agentgateway": ("agentgateway", "llm-", r"^llm-[a-z0-9-]+$"),
-          "k8s-home-assistant": ("home-assistant", "ha-", r"^ha-mcp-token$")}
+          "k8s-home-assistant": ("home-assistant", "ha-", r"^ha-mcp-token$"),
+          "k8s-rhdh-poc": ("rhdh-poc", "rhdh-", r"^rhdh-poc-mcp-token$")}
 ROTATED_SOURCES = {"home-assistant": {"ha-mcp-token"}}
 GEN_NS = {"auth", "databases", "agentgateway"}
 T6 = re.compile(r"ENCRYPT|KEY_BASE|APP_KEY|MASTER_KEY|RESTIC|REPOSITORY_PASSWORD|SECRET_KEY")
@@ -273,6 +274,11 @@ def world():
         "role-ha": role("k8s-home-assistant", "home-assistant", ["ha-mcp-token"]),
         "rb-ha": binding("k8s-home-assistant", "home-assistant"),
         "copy-ha": copy_es("mcp-gateway-ha", "mcp-gateway", "k8s-home-assistant", "ha-mcp-token"),
+        "store-rhdh": store("k8s-rhdh-poc", "rhdh-poc"),
+        "role-rhdh": role("k8s-rhdh-poc", "rhdh-poc", ["rhdh-poc-mcp-token"]),
+        "rb-rhdh": binding("k8s-rhdh-poc", "rhdh-poc"),
+        "src-rhdh": source("rhdh-poc-mcp-token", "rhdh-poc", "T5", "MCP_TOKEN"),
+        "copy-rhdh": copy_es("mcp-gateway-rhdh", "mcp-gateway", "k8s-rhdh-poc", "rhdh-poc-mcp-token"),
         "role-auth": role("k8s-auth", "auth", ["oidc-app"]), "role-db": role("k8s-databases", "databases", ["pg-app"]),
         "rb-auth": binding("k8s-auth", "auth"), "rb-db": binding("k8s-databases", "databases"),
         "src-auth": source("oidc-app", "auth", "T3", "APP_OIDC_CLIENT_SECRET"),
@@ -310,6 +316,7 @@ add("good-owner-outside-auth-databases", None, lambda w: w["grafana"]["spec"]["t
 
 
 add("bad-ha-other-secret", "role-name-not-allowed", lambda w: w["role-ha"]["rules"][0]["resourceNames"].append("home-assistant-secrets"))
+add("bad-rhdh-other-secret", "role-name-not-allowed", lambda w: w["role-rhdh"]["rules"][0]["resourceNames"].append("rhdh-poc-session"))
 # rule 1
 add("bad-generator-periodic", "generator-not-createdonce", lambda w: w["src-auth"]["spec"].update(refreshPolicy="Periodic"))
 add("bad-generator-no-refreshpolicy", "generator-not-createdonce", lambda w: w["grafana"]["spec"].pop("refreshPolicy"))
@@ -478,7 +485,8 @@ python3 -I - "$tmp/real.jsonl" <<'PYEOF' || { echo "ESO_GENERATED_SECRETS_CONTRA
 import json, sys  # PLT-769: store conditions are ORed: exactly one, mcp-gateway only, never a preview.
 wanted = [{"namespaceSelector": {"matchExpressions": [{"key": "kubernetes.io/metadata.name", "operator": "In", "values": ["mcp-gateway"]},
           {"key": "smadja.dev/preview", "operator": "NotIn", "values": ["true"]}]}}]
-found = [d["spec"].get("conditions") for d in map(json.loads, open(sys.argv[1], encoding="utf-8")) if d["kind"] == "ClusterSecretStore" and d["metadata"]["name"] == "k8s-home-assistant"]
-if not found or any(c != wanted for c in found): sys.exit("k8s-home-assistant: the store must be reserved to namespace mcp-gateway")
+for st in ("k8s-home-assistant", "k8s-rhdh-poc"):
+    found = [d["spec"].get("conditions") for d in map(json.loads, open(sys.argv[1], encoding="utf-8")) if d["kind"] == "ClusterSecretStore" and d["metadata"]["name"] == st]
+    if not found or any(c != wanted for c in found): sys.exit(st + ": the store must be reserved to namespace mcp-gateway")
 PYEOF
 echo "ESO_GENERATED_SECRETS_CONTRACT=PASS (self-test ok: $npass compliant, $nfail negative fixtures; pg-shared-homelab template ok; ${#roots[@]} rendered roots)"

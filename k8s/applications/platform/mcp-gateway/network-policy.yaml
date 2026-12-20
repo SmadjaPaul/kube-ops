@@ -86,3 +86,10 @@ spec:
             app: optio-api
       toPorts:
         - ports: [{port: "4000", protocol: TCP}]
+    # RHDH knowledge portal MCP (catalog, TechDocs), read-only tools; the allowlist is in the routes.
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: rhdh-poc
+            app.kubernetes.io/name: developer-hub
+      toPorts:
+        - ports: [{port: "7007", protocol: TCP}]

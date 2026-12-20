@@ -14,7 +14,7 @@ Authentik test accounts (Doppler keys `APP_E2E_*`, `APP_TEST_USERREADY_PASSWORD`
 | CI rules | `policy/static/repo-contract.yaml` (`repo-contract-externalsecret-contract`, `repo-contract-eso-k8s-store-own-namespace`), `tests/harness/eso-generated-secrets-contract-test.sh` | Same rule in CI; generator and Role contract |
 | Metrics and alert | ESO `ServiceMonitor` (`values.yaml`), `prometheusrule.yaml` | `ExternalSecretNotReady`: `externalsecret_status_condition{condition="Ready",status="False"} == 1` for 15 minutes |
 
-`k8s-home-assistant` (PLT-769) is narrower than the table above: only the Secret `ha-mcp-token`, only the namespace `mcp-gateway`, rotated by `hassio/ha-mcp-token-rotate`. A `k8s-*` store is named in `spec.secretStoreRef` only, never per `data[]` or `dataFrom[]` entry.
+`k8s-home-assistant` (PLT-769) is narrower than the table above: only the Secret `ha-mcp-token`, only the namespace `mcp-gateway`, rotated by `hassio/ha-mcp-token-rotate`. `k8s-rhdh-poc` (PLT-781) is as narrow: only the generated Secret `rhdh-poc-mcp-token` (agent token of the knowledge portal), only the namespace `mcp-gateway`, Role next to the source in `applications/platform/rhdh-poc/eso-k8s-reader-rbac.yaml`. A `k8s-*` store is named in `spec.secretStoreRef` only, never per `data[]` or `dataFrom[]` entry.
 
 Three ExternalSecret forms are valid (`repo-contract-externalsecret-contract`): (A) `doppler-cluster`, (B) `k8s-auth` or `k8s-databases`, both `ClusterSecretStore` with `refreshInterval: 1h`, (C) a generated source: no `secretStoreRef`, no `data`, every `dataFrom[]` is a `sourceRef.generatorRef`, `refreshPolicy: CreatedOnce`, `target.creationPolicy: Orphan`.
 
