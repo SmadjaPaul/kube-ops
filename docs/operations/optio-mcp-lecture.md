@@ -47,31 +47,41 @@ dans `repositories` et dans le test `engineering: perimetre GitHub different`.
 
 ## Gestes de Paul
 
-1. Clé : le fichier `~/.claude-worker/optio-mcp-read.key` (mode 600, 64 caractères hexadécimaux, sans saut de
-   ligne) contient la clé dont le SHA-256 est dans `config.yaml`. La copier sans l'afficher
-   (`pbcopy < ~/.claude-worker/optio-mcp-read.key`), la coller dans Optio, puis supprimer le fichier.
-2. Optio, Settings, Connections : créer une connexion privée `passerelle-mcp-lecture`, par défaut, avec deux
-   variables : `OPTIO_MCP_URL` = `http://mcp-gateway.mcp-gateway.svc.cluster.local:3000/optio/mcp` et
-   `OPTIO_MCP_KEY` = la clé (secret). Si le formulaire de serveur MCP d'Optio accepte une URL et un
-   en-tête `Authorization: Bearer`, l'utiliser à la place. Non vérifié : le rattachement n'est pas déclaratif.
-3. Merger, laisser Argo CD synchroniser `mcp-gateway` et `optio`.
+1. Clé : le secret global Optio `OPTIO_MCP_KEY` (créé par Paul le 20/12/2026, valeur = la clé dont le SHA-256
+   est dans `config.yaml`). Rien d'autre à coller.
+2. Merger. La connexion `passerelle-lecture` (`optio/config/connection-passerelle-lecture.yaml`, config as
+   code, PLT-963 lot 2, fournisseur `custom-mcp`) est lue par l'API à la minute suivante ; sans dépôt et avec
+   une affectation sans type d'agent, elle atteint tous les dépôts et tous les agents (lecture). Chaque pod la
+   reçoit dans `.mcp.json` : l'installation récupère `scripts/lib/mcp-http-bridge.py` à un commit épinglé par
+   `gh api` (jeton GitHub du pod), puis `python3 -I` le lance en stdio avec `MCP_BRIDGE_URL`,
+   `MCP_BRIDGE_TOKEN_ENV=OPTIO_MCP_KEY` et la clé. Un échec d'installation n'est qu'un avertissement :
+   le démarrage de la tâche n'en dépend pas.
+3. Pourquoi une connexion et pas un `McpServer` : en 0.26.12, un secret « global » est celui du déploiement et
+   seul l'espace fondateur (`default`) peut le choisir ; `ws-12b02c53` ne l'est pas. Un `McpServer` ne cherche
+   le secret que par le dépôt de la tâche, puis par le déploiement (refusé ici) : la clé ne serait jamais
+   injectée. Une connexion cherche le secret du dépôt de la tâche puis le global, avec la même limite. Le
+   CronJob `optio-secret-sync` copie donc `OPTIO_MCP_KEY` en secret propre à chacun des dépôts de l'espace
+   (`SYNC_STATUS=PASS OPTIO_MCP_KEY repos=9 written=…` dans son journal ; `SKIP` si la clé globale manque).
+   Un dépôt ajouté reçoit sa copie au passage suivant (15 min).
+4. Changer le pont : mettre à jour le SHA complet dans `installCommand` après le merge du changement du fichier.
+   Limite connue : Optio écrit la clé dans `.mcp.json` du pod (exclu de git par Optio, lisible par l'agent).
 
 ## Consigne proposée pour les tâches (non appliquée ici)
 
 À ajouter dans la consigne de tâche (`docs/operations/optio-intake.md`, `scripts/optio/dispatch.sh`, par leurs
 propriétaires) :
 
-> Pour lire un autre dépôt SmadjaPaul ou un ticket Linear, utilise le MCP en lecture : `MCP_BRIDGE_URL=$OPTIO_MCP_URL MCP_BRIDGE_TOKEN_ENV=OPTIO_MCP_KEY python3 -I scripts/lib/mcp-http-bridge.py` (stdio), outils `get_file_contents`, `get_issue`, `list_comments` ; n'utilise pas `gh` pour les autres dépôts privés.
+> Pour lire un autre dépôt SmadjaPaul ou un ticket Linear, utilise le MCP en lecture : le serveur MCP `passerelle-lecture` (déjà dans `.mcp.json`), outils `get_file_contents`, `get_issue`, `list_comments` ; n'utilise pas `gh` pour les autres dépôts privés.
 
 ## Preuve (reste)
 
-`NOT_TESTED` : lecture réelle depuis une tâche Optio d'un fichier d'un autre dépôt privé et d'un ticket Linear.
+`NOT_TESTED` : récupération du pont par `gh api` dans un pod (jeton et image), puis lecture réelle depuis une tâche Optio d'un fichier d'un autre dépôt privé et d'un ticket Linear.
 Aussi `NOT_TESTED` : `agentgateway --validate-only` sur la config (image non lancée sur le Mac) ; le champ
 `keyHash` est celui de la documentation officielle de l'application, version 1.8.1 non vérifiée. Si Argo CD
 signale une config invalide, la passerelle garde l'ancien pod (ConfigMap à hash) : retirer la route `optio`.
 
 ## Rotation et retour arrière
 
-- Rotation : générer une nouvelle clé, remplacer `keyHash`, mettre à jour la connexion Optio.
-- Retour arrière : retirer la route `optio`, la règle d'entrée de `mcp-gateway/network-policy.yaml` et la
-  règle de sortie de `optio/networkpolicy.yaml`, puis la connexion Optio.
+- Rotation : générer une nouvelle clé, remplacer `keyHash`, mettre à jour le secret global `OPTIO_MCP_KEY` (les copies par dépôt suivent en 15 min).
+- Retour arrière : `enabled: false` dans le manifeste `Connection` (retirer le fichier ne supprime rien : `prune: false`), puis si besoin retirer la route `optio`, la règle d'entrée de
+  `mcp-gateway/network-policy.yaml` et la règle de sortie de `optio/networkpolicy.yaml`.

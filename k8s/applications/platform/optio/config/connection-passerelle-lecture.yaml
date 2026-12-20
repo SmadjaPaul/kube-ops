@@ -1,0 +1,31 @@
+# PLT-963 lot 2 : lecture GitHub et Linear par la route `optio` de mcp-gateway (PLT-961).
+# Connexion `custom-mcp` plutot que `McpServer` : en 0.26.12 un McpServer resout `${{NAME}}` par le secret du
+# depot de la tache, puis par les secrets du deploiement seulement pour l'espace fondateur (`default`).
+# Notre espace (ws-12b02c53) ne l'est pas : la cle ne serait jamais injectee. Une connexion cherche aussi le
+# secret du depot de la tache (ecrit par optio-secret-sync, secret-sync.yaml), puis le global.
+# Sans `repo` et avec une affectation sans type d'agent : tous les depots, tous les agents (lecture).
+# Un echec d'installation du pont n'est qu'un avertissement (RUN_WORK_SETUP_COMMANDS d'Optio).
+# Pont epingle au commit bd17ed48d3c052ffa23e747b44f21e5c1342a316 (dernier commit qui touche le fichier),
+# bibliotheque standard Python seulement. La cle n'est jamais ici : secret OPTIO_MCP_KEY.
+apiVersion: optio/v1
+kind: Connection
+metadata:
+  name: passerelle-lecture
+spec:
+  provider: custom-mcp
+  config:
+    command: sh
+    args: |-
+      -c
+      exec python3 -I "$HOME/.optio-mcp/mcp-http-bridge.py"
+    env: |-
+      MCP_BRIDGE_URL=http://mcp-gateway.mcp-gateway.svc.cluster.local:3000/optio/mcp
+      MCP_BRIDGE_TOKEN_ENV=OPTIO_MCP_KEY
+      OPTIO_MCP_KEY=${{OPTIO_MCP_KEY}}
+    installCommand: >-
+      mkdir -p "$HOME/.optio-mcp" &&
+      gh api -H "Accept: application/vnd.github.raw"
+      "repos/SmadjaPaul/kube-ops/contents/scripts/lib/mcp-http-bridge.py?ref=bd17ed48d3c052ffa23e747b44f21e5c1342a316"
+      > "$HOME/.optio-mcp/mcp-http-bridge.py"
+  assignments:
+    - permission: read
