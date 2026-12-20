@@ -76,19 +76,12 @@ dynamicPlugins:
     # OIDC Authentik (plugin fourni par l'index RHDH).
     - package: oci://quay.io/rhdh/backstage-plugin-auth-backend-module-oidc-provider@sha256:9d0bb5e1d9f530fbd3d04643cc81a698c3490e7ec182aef63e4f2f4a7df32ece
       enabled: true
-    # Kubernetes, en lecture, sans cluster déclaré (comme le POC Backstage).
+    # Kubernetes, en lecture seule sur le homelab (cluster déclaré dans appConfig.kubernetes).
     - package: oci://quay.io/rhdh/backstage-plugin-kubernetes@sha256:286f0ceeb42fb687b33ca7a26833a0b31c6e7bfb0ad27f7b5f8d364fc773513a
       enabled: true
     - package: oci://quay.io/rhdh/backstage-plugin-kubernetes-backend@sha256:4ded99eb5fc5f70c469cf9dd5a4e633fc7b02d59b64b64937dec470d890c1572
       enabled: true
-      pluginConfig:
-        kubernetes:
-          serviceLocatorMethod:
-            type: multiTenant
-          clusterLocatorMethods:
-            - type: config
-              clusters: []
-    # Argo CD (overlays communautaires, ghcr.io public), sans instance déclarée.
+    # Argo CD (overlays communautaires, ghcr.io public), sans instance déclarée (appConfig.argocd).
     - package: oci://ghcr.io/redhat-developer/rhdh-plugin-export-overlays/backstage-community-plugin-argocd-backend@sha256:45892e106c48e3089147b15fd1b3e7c4e2b1b2a53f6c7d4aa9585dafde3a6bd5
       enabled: true
     - package: oci://ghcr.io/redhat-developer/rhdh-plugin-export-overlays/backstage-community-plugin-argocd@sha256:e390cd6573e0a9161c36a730ad5ad430c0016626b1b3fb78a561b52a3f54cc7d
@@ -149,6 +142,13 @@ extraEnvFrom:
   - secretRef:
       name: rhdh-poc-github
       optional: true
+
+# ServiceAccount dédié, lecture seule : seul sujet des RoleBindings rhdh-poc-readonly. Le jeton projeté est
+# monté (le défaut du chart le coupait pour le pod) et sert aux seuls appels du plugin Kubernetes.
+serviceAccount:
+  create: true
+  automount: true
+  name: rhdh-poc-k8s-readonly
 
 extraVolumes:
   - name: techdocs-site
@@ -272,16 +272,33 @@ appConfig:
       type: local
       local:
         publishDirectory: /opt/app-root/src/techdocs
+  # Argo CD : plugin activé, aucune instance déclarée. Le compte `role:readonly` d'Argo CD donne aussi les journaux et
+  # les manifestes rendus de toutes les applications : à ne brancher qu'après PLT-731 (RBAC RHDH) et un
+  # `policy.default` resserré (docs/platform/rhdh-kubernetes-argocd-readonly.md).
   argocd:
     appLocatorMethods:
       - type: config
         instances: []
+  # API Kubernetes du homelab avec le jeton projeté du ServiceAccount du pod (rhdh-poc-k8s-readonly). Droits : des
+  # RoleBindings dans une liste fermée de namespaces (k8s/infrastructure/security/rhdh-readonly), pas de droit
+  # cluster. Sans `serviceAccountToken`, le plugin relit le fichier projeté. `objectTypes` exclut configmaps.
   kubernetes:
+    objectTypes: [pods, services, deployments, replicasets, jobs, cronjobs, ingresses, statefulsets, customresources]
     serviceLocatorMethod:
       type: multiTenant
     clusterLocatorMethods:
       - type: config
-        clusters: []
+        clusters:
+          - name: homelab
+            url: https://kubernetes.default.svc
+            authProvider: serviceAccount
+            skipTLSVerify: false
+            skipMetricsLookup: true
+            caFile: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+            customResources:
+              - group: gateway.networking.k8s.io
+                apiVersion: v1
+                plural: httproutes
   scorecard:
     metricProviders:
       filecheck:

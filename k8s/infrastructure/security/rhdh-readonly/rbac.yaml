@@ -1,0 +1,51 @@
+# Lecture seule pour le plugin Kubernetes de RHDH (rhdh-poc). Sujet unique : le ServiceAccount
+# rhdh-poc/rhdh-poc-k8s-readonly, créé par le chart RHDH (values.yaml). Le ClusterRole ne donne rien seul : il
+# n'est lié que par des RoleBindings, dans une liste FERMÉE de namespaces. Aucun ClusterRoleBinding. Le projet Argo
+# `infrastructure` n'a pas rhdh-poc pour destination : sa liaison est dans k8s/applications/platform/rhdh-poc/rolebinding.yaml.
+# Ressources = celles que le plugin affiche (kubernetes.objectTypes de rhdh-poc). Ni events, ni secrets, ni
+# configmaps, ni pods/log, ni pods/exec, ni verbe d'écriture. Les pods exposent leurs variables d'environnement
+# littérales et leurs arguments : tout utilisateur du portail les lit dans ces namespaces (RBAC RHDH inactif, PLT-731).
+# Ajouter un namespace : un composant Atlas avec `runtime` dans repos.yaml, puis un RoleBinding ici (PR
+# réservée à Paul) et la mise à jour de la liste dans tests/harness/rhdh-plugin-overlay-contract-test.sh.
+# Namespaces : rhdh-poc (le portail) ; home-assistant (ha-config, Application app-hassio).
+# Preuve RUNTIME : NOT_PROVEN.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: rhdh-poc-readonly
+  labels:
+    app.kubernetes.io/name: rhdh-poc-readonly
+    app.kubernetes.io/part-of: security
+rules:
+  - apiGroups: [""]
+    resources: [pods, services]
+    verbs: [get, list, watch]
+  - apiGroups: [apps]
+    resources: [deployments, replicasets, statefulsets]
+    verbs: [get, list, watch]
+  - apiGroups: [batch]
+    resources: [jobs, cronjobs]
+    verbs: [get, list, watch]
+  - apiGroups: [networking.k8s.io]
+    resources: [ingresses]
+    verbs: [get, list, watch]
+  - apiGroups: [gateway.networking.k8s.io]
+    resources: [httproutes]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: rhdh-poc-readonly
+  namespace: home-assistant
+  labels:
+    app.kubernetes.io/name: rhdh-poc-readonly
+    app.kubernetes.io/part-of: security
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: rhdh-poc-readonly
+subjects:
+  - kind: ServiceAccount
+    name: rhdh-poc-k8s-readonly
+    namespace: rhdh-poc

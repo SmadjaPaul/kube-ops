@@ -7,5 +7,6 @@ resources:
   - falco
   - policies
   - agent-operator
+  - rhdh-readonly
   - optio-agents
   - monitoring.yaml

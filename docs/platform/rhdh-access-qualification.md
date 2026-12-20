@@ -192,8 +192,8 @@ qualifiés pour SRE. Les agents techniques n'ont pas besoin de groupe Authentik 
 principaux `service`; toutefois, RHDH RBAC 2.3.6 n'accepte pas ce type de principal et le jeton statique
 contourne le refus d'écriture testé. Il faut une voie d'identité agent compatible avec le framework
 avant de leur promettre l'accès lecture seule. Les règles `family`/`rhdh-sre` restent inertes tant que
-le provisioning ne fournit pas les entités `Group`/`User` et appartenances attendues. Kubernetes et
-Argo CD restent sans clusters/instances déclarés.
+le provisioning ne fournit pas les entités `Group`/`User` et appartenances attendues.
+Kubernetes est branché en lecture seule sur des namespaces listés depuis PLT-781 (voir rhdh-kubernetes-argocd-readonly.md), sans filtrage par identité ; Argo CD reste sans instance.
 
 Qualification runtime en lecture seule du 06/12/2026 (cluster homelab, identité `agent-operator`) :
 
