@@ -20,6 +20,7 @@ resources:
   - rhdh-poc-mcp-token-generated-secret.yaml
   - rhdh-poc-postgres-generated-secret.yaml
   - rhdh-poc-session-generated-secret.yaml
+  - eso-k8s-reader-rbac.yaml
 
 helmCharts:
   - name: redhat-developer-hub

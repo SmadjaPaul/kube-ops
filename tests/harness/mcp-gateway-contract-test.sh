@@ -138,7 +138,11 @@ GUARDRAILS = [" ".join(g.split()) for g in (
       (has(mcp.params.arguments.match) ||
       has(mcp.params.arguments.matching_algorithm))""")]
 GUARDRAILS = [g.replace("PLAIN", PLAIN) for g in GUARDRAILS]
-RULE = re.compile(r'^mcp\.tool\.target == "([a-z]+)" && mcp\.tool\.name in \[\s*((?:"[A-Za-z0-9_]+",?\s*)+)\]$')
+# PLT-781: `.` and `-` admitted in a name because RHDH tools are `<plugin>.<action>` with hyphens; the lists stay exact.
+RULE = re.compile(r'^mcp\.tool\.target == "([a-z]+)" && mcp\.tool\.name in \[\s*((?:"[A-Za-z0-9_.-]+",?\s*)+)\]$')
+RHDH_TOOLS = {"software-catalog-mcp-extras.query-catalog-entities", "techdocs-mcp-extras.fetch-techdocs",
+              "techdocs-mcp-extras.retrieve-techdocs-content", "techdocs-mcp-extras.analyze-techdocs-coverage", "search.query"}
+RHDH_TARGET = ("http://rhdh-poc-developer-hub.rhdh-poc.svc.cluster.local:7007/api/mcp-actions/v1", {"file": "/secrets/rhdh/token"})
 REDIRECTS = {
     "mcp-paul-claude-code": [
         {"matching_mode": "strict", "url": "http://localhost:8456/callback"},
@@ -198,17 +202,19 @@ for route in routes:
         if set(rule) != {"allow"} or not match:
             errors.append(f"{name}: seule la forme allow cible && liste d'outils est admise")
             continue
-        allowed.setdefault(match[1], set()).update(re.findall(r'"([A-Za-z0-9_]+)"', match[2]))
+        allowed.setdefault(match[1], set()).update(re.findall(r'"([A-Za-z0-9_.-]+)"', match[2]))
     expected_tools = ({"linear": {"list_issues", "get_issue", "list_projects", "get_project",
                                   "list_comments", "list_milestones", "get_milestone"},
                        "linearwrite": {"save_issue", "save_comment"},
                        "argo": {"list_applications", "get_application"},
                        "github": {"get_file_contents", "list_branches", "list_commits", "list_pull_requests", "pull_request_read", "list_issues", "issue_read", "search_repositories"},
-                       "optio": {"optio_list_work", "optio_get_work", "optio_list_runs"}}
+                       "optio": {"optio_list_work", "optio_get_work", "optio_list_runs"},
+                       "rhdh": RHDH_TOOLS}
                       if name == "engineering" else
                       {"linear": {"list_issues", "get_issue", "list_projects", "get_project",
                                   "list_comments", "list_milestones", "get_milestone"},
-                       "github": {"get_file_contents", "list_branches", "list_commits", "list_pull_requests", "pull_request_read", "list_issues", "issue_read", "search_repositories", "search_code"}}
+                       "github": {"get_file_contents", "list_branches", "list_commits", "list_pull_requests", "pull_request_read", "list_issues", "issue_read", "search_repositories", "search_code"},
+                       "rhdh": RHDH_TOOLS}
                       if name == "optio" else {t: READ[t] | WRITE[t] for t in READ})
     if allowed != expected_tools:
         errors.append(f"{name}: liste d'outils differente de la liste revue")
@@ -311,7 +317,8 @@ for route in routes:
                             "linearwrite": ("https://mcp.linear.app/mcp", "/secrets/engineering-linear-write/api-key"),
                             "argo": ("http://argocd-mcp.agent-observers.svc.cluster.local:3000/mcp", "/secrets/engineering-argo/token"),
                             "github": ("https://api.githubcopilot.com/mcp/", "/secrets/engineering-github/token"),
-                            "optio": ("http://optio-api.optio.svc.cluster.local:4000/api/mcp", "/secrets/engineering-optio/token")}
+                            "optio": ("http://optio-api.optio.svc.cluster.local:4000/api/mcp", "/secrets/engineering-optio/token"),
+                            "rhdh": (RHDH_TARGET[0], RHDH_TARGET[1]["file"])}
         if len(targets) != len(expected_targets) or {t["name"] for t in targets} != set(expected_targets):
             errors.append("engineering: seuls Linear et observateurs lecture (Argo, GitHub, Optio) admis")
         for t in targets:
@@ -330,8 +337,9 @@ for route in routes:
         optio_targets = {t["name"]: (t["mcp"]["host"], t.get("policies", {}).get("backendAuth", {}).get("key", {}).get("value"))
                          for t in targets}
         if optio_targets != {"linear": ("https://mcp.linear.app/mcp/readonly", {"file": "/secrets/engineering-linear/api-key"}),
-                             "github": ("https://api.githubcopilot.com/mcp/", {"file": "/secrets/engineering-github/token"})}:
-            errors.append("optio: seuls Linear lecture et GitHub lecture, credentials amont dedies a la lecture")
+                             "github": ("https://api.githubcopilot.com/mcp/", {"file": "/secrets/engineering-github/token"}),
+                             "rhdh": RHDH_TARGET}:
+            errors.append("optio: seuls Linear lecture, GitHub lecture et RHDH lecture (jeton agent), credentials amont dedies a la lecture")
     for target in targets:
         value = target.get("policies", {}).get("backendAuth", {}).get("key", {}).get("value")
         if not isinstance(value, dict) or set(value) != {"file"}:
