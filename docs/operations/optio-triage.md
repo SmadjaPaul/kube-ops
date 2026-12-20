@@ -165,6 +165,23 @@ Retirer : enlever le nom des secrets de pod, supprimer le secret privé et la cl
 Une PR liée par son seul corps et illisible à ce passage laisse le ticket inchangé : aucune règle
 « orphelin » ne s'applique.
 
+## Quota MiniMax (PLT-962)
+
+Au début de la partie modèle d'un passage (après le relevé et les fermetures déterministes, qui n'appellent pas
+le modèle), le triage lit Prometheus (`PROMETHEUS_URL`, sinon `kube-prometheus-stack-prometheus.monitoring.svc.cluster.local:9090`)
+avec la même mesure que le dispatcher (PLT-950, `fetch_quota_metrics` de `scripts/optio/dispatch.sh`) : métriques
+`minimax_quota_status{model="general",window="5h|weekly"}` (2 = épuisé), `minimax_quota_end_time_ms`,
+`minimax_quota_api_status_code` (0 attendu).
+
+- Une fenêtre épuisée : aucun appel modèle (ni lot de triage, ni superviseur), aucun marqueur `seen` écrit, passage
+  terminé en succès avec la ligne `triage : quota MiniMax <fenêtre> épuisé jusqu'à <ISO>, appels modèle sautés`
+  (le reset le plus tardif si les deux fenêtres sont épuisées) et `quota_skipped` à 1. Valable en lecture seule
+  comme avec `--apply`. `optio-triage-watch` voit alors un passage `completed`, plus `last_run_failed`.
+- Mesure absente, périmée, `api_status_code` non nul ou illisible : comportement inchangé (le triage appelle le modèle).
+- Un 429 reçu malgré tout en cours de passage : compté dans `quota_skipped`, jamais dans `errors`, passage en
+  succès. Le marqueur `seen` du lot est déjà écrit : le ticket est rejugé 7 jours plus tard (3 jugements au plus en 21 jours).
+- Toute autre erreur du modèle reste une erreur (`errors`, sortie 1).
+
 ## Alerte (PLT-759)
 
 Le CronJob `optio-triage-watch` lit les passages du travail toutes les 3 minutes (lecture seule de la base
