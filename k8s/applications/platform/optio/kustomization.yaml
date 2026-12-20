@@ -22,6 +22,8 @@ configMapGenerator:
       disableNameSuffixHash: true
     files:
       - config/connection-passerelle-lecture.yaml
+      - config/work-dispatch-sans-llm.yaml
+      - config/work-triage-tickets.yaml
       - config/repo-agent-harness.yaml
       - config/repo-atlas.yaml
       - config/repo-content-factory.yaml

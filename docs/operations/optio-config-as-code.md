@@ -14,6 +14,7 @@ RUNTIME : NOT_TESTED (aucun diff contre l'instance avant le merge, voir « Preuv
 | Activation | `values.yaml`, clé `configAsCode` : `enabled`, `configMap: optio-manifests`, `prune: false`, `workspace` |
 | ConfigMap | `kustomization.yaml`, `configMapGenerator` (`disableNameSuffixHash: true`) à partir de `config/*.yaml` |
 | Un dépôt | `config/repo-<nom>.yaml`, `kind: Repo`, identité = `spec.url` |
+| Jobs dispatcher et triage | `config/work-*.yaml`, `kind: Work`, désactivés ([optio-jobs-organisation.md](optio-jobs-organisation.md)) |
 | Connexion MCP de lecture | `config/connection-passerelle-lecture.yaml`, `kind: Connection` (`custom-mcp`), tous dépôts, secret `OPTIO_MCP_KEY` (voir [optio-mcp-lecture.md](optio-mcp-lecture.md)) |
 
 Réglages déclarés (seuls ceux-là sont gérés, les autres gardent leur valeur dans l'UI) :

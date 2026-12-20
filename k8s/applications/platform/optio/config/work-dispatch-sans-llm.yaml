@@ -1,0 +1,26 @@
+# PLT-963 lot 3 (decision D1 de Paul) : le job prive « Orchestrateur sans LLM (dispatch.sh) »
+# (ae417dc8-49ec-4325-a030-27a0eb8be39c) en objet de l'organisation. LIVRE DESACTIVE : un second dispatcher
+# en parallele dupliquerait les dispatchs. Ne passer a `enabled: true` qu'apres la procedure de bascule
+# de docs/operations/optio-jobs-organisation.md (desactiver d'abord le job prive). Prompt, planning,
+# priorite, retries et secrets repris tels quels du job prive (lus le 20/12/2026).
+apiVersion: optio/v1
+kind: Work
+metadata:
+  name: dispatch-sans-llm
+  description: "PLT-963 : dispatch.sh (kube-ops docs/operations/optio-dispatch.md), toutes les 10 minutes"
+spec:
+  # Planning volontairement absent (aucun declenchement possible avant la bascule). A ajouter a la bascule :
+  # when:
+  #   schedule: "*/10 * * * *"
+  who:
+    runtime: shell
+  what:
+    prompt: |-
+      set -u; d=$(mktemp -d) && for f in dispatch.sh select-actions.sh pi-release.json; do curl -fsSL -m 30 "https://raw.githubusercontent.com/smadjapaul/kube-ops/main/scripts/optio/$f" -o "$d/$f" || exit 1; done; OPTIO_WORKSPACE_ID=c96f5285-7175-4f7b-87c5-18a9ddbce898 OPTIO_PI_CREDENTIAL_ID=865f3ac9-e7c8-4463-b701-f04b9c6217b1 bash "$d/dispatch.sh" --apply --pi-release "$d/pi-release.json"
+  retries: 0
+  priority: 100
+  secrets:
+    - LINEAR_INTAKE_KEY
+    - OPTIO_API_TOKEN
+    - TRIAGE_GITHUB_READ_TOKEN
+  enabled: false

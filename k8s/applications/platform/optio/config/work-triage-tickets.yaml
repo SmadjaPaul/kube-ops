@@ -1,0 +1,27 @@
+# PLT-963 lot 3 (decision D1 de Paul) : le job prive « Triage des tickets (triage.py) »
+# (6a8d4770-3a85-447e-9433-ab176dc8b063) en objet de l'organisation. LIVRE DESACTIVE, comme
+# work-dispatch-sans-llm.yaml : bascule par docs/operations/optio-jobs-organisation.md. Le nouvel objet a un
+# nouvel id : `TRIAGE_WORK_ID` de triage-watch.yaml doit le suivre (etape 5 de la procedure).
+apiVersion: optio/v1
+kind: Work
+metadata:
+  name: triage-tickets
+  description: "PLT-562 : triage.py (kube-ops docs/operations/optio-triage.md), a la minute 5 de chaque heure"
+spec:
+  # Planning volontairement absent (aucun declenchement possible avant la bascule). A ajouter a la bascule :
+  # when:
+  #   schedule: "5 * * * *"
+  who:
+    runtime: shell
+  what:
+    prompt: |-
+      set -eu; d=$(mktemp -d); curl -fsSL -m 30 https://raw.githubusercontent.com/smadjapaul/kube-ops/main/scripts/optio/triage.py -o "$d/triage.py"; OPTIO_WORKSPACE_ID=c96f5285-7175-4f7b-87c5-18a9ddbce898 python3 -I "$d/triage.py" --apply
+  retries: 0
+  priority: 100
+  secrets:
+    - LINEAR_INTAKE_KEY
+    - OPTIO_API_TOKEN
+    - OPTIO_GATEWAY_URL
+    - OPTIO_GATEWAY_KEY
+    - TRIAGE_GITHUB_READ_TOKEN
+  enabled: false
