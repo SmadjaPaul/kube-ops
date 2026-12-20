@@ -1,0 +1,10 @@
+apiVersion: optio/v1
+kind: Repo
+metadata:
+  name: homelab-infra
+spec:
+  url: https://github.com/smadjapaul/homelab-infra
+  reviewEnabled: false
+  reviewTrigger: on_ci_pass
+  cautiousMode: false
+  maxAutoResumes: null

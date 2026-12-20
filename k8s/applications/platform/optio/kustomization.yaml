@@ -13,6 +13,24 @@ resources:
   - triage-watch.yaml
   - servicemonitor.yaml
 
+# PLT-963: Optio manifests (config as code), mounted by configAsCode.configMap (values.yaml).
+# No name suffix: the chart references the ConfigMap by its fixed name, and a changed ConfigMap
+# is re-read in place without a pod roll.
+configMapGenerator:
+  - name: optio-manifests
+    options:
+      disableNameSuffixHash: true
+    files:
+      - config/repo-agent-harness.yaml
+      - config/repo-atlas.yaml
+      - config/repo-content-factory.yaml
+      - config/repo-ha-config.yaml
+      - config/repo-homelab-infra.yaml
+      - config/repo-kube-ops.yaml
+      - config/repo-terraform-provider-aiostreams.yaml
+      - config/repo-terraform-provider-polyfin.yaml
+      - config/repo-website.yaml
+
 helmCharts:
   - name: optio
     repo: oci://ghcr.io/jonwiggins
