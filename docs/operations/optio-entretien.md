@@ -13,8 +13,9 @@ prise des tickets : [optio-intake.md](optio-intake.md).
    (écrite en dernier), plus `LINEAR_INTAKE_KEY` si la clé Linear est présente. Une valeur déjà à
    jour n'est pas réécrite ; chaque ligne journalisée vaut `SYNC_STATUS=PASS <NOM> unchanged|written`.
 2. **Nettoyage** — une tâche de dépôt (`kind=repo`) arrêtée depuis plus de 2 h sans être `completed`
-   (`needs_attention`, `failed`, `cancelled`, `pr_opened`) et sans `recovery_required` passe
-   `worktree_state = 'removed'` ; une ligne de pod de dépôt en erreur (`pool=repo`), sans pod ni
+   (`needs_attention`, `pr_opened`) et sans `recovery_required` passe
+   `worktree_state = 'removed'` (les tâches `failed` et `cancelled` sont libérées par Optio lui-même
+   après 2 h, `OPTIO_PRESERVED_WORKTREE_RETENTION_MS=7200000`, PLT-963) ; une ligne de pod de dépôt en erreur (`pool=repo`), sans pod ni
    agent actif, de plus de 15 min est supprimée. Optio supprime ensuite le StatefulSet inactif ;
    ses volumes sont **conservés** (PLT-661, `k8s/infrastructure/security/optio-agents/volume-retention.yaml`,
    `whenDeleted: Retain`) : le travail non poussé d'une tâche `needs_attention` reste sur le volume
