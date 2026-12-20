@@ -33,9 +33,12 @@ défaut et les autres champs ne sont pas lisibles par cet outil : ils ne sont pa
 
 - `prune: false` (le défaut du chart est `true`) : un manifeste retiré ne supprime rien, l'orphelin est signalé.
 - Un manifeste adopte l'objet existant de même identité ; il n'en crée pas de doublon.
-- `workspace` est vide : l'API prend le plus ancien espace (celui de l'organisation). Le slug de
-  `c96f5285-7175-4f7b-87c5-18a9ddbce898` n'est lisible par aucun outil MCP : à confirmer dans
-  Optio, Paramètres, Config as code, puis à renseigner.
+- `workspace: ws-12b02c53` (slug de `c96f5285-7175-4f7b-87c5-18a9ddbce898`, lu dans la table
+  `workspaces` le 20/12). Ne jamais le laisser vide : l'API prendrait le plus ancien espace,
+  `default`, et y créerait neuf Repo en double, sans toucher les vrais.
+- Valeurs relevées le 20/12 dans l'espace `ws-12b02c53` : identiques aux neuf manifestes
+  (`reviewEnabled: false`, `reviewTrigger: on_ci_pass`, `cautiousMode: false`, `maxAutoResumes` 3 pour
+  kube-ops, `null` ailleurs). Premier passage attendu : neuf `adopt` sans `update`.
 
 ## Preuve avant le merge
 
