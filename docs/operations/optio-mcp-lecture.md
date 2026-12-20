@@ -33,20 +33,17 @@ Ce test est élargi, pas affaibli : les autres routes sont contrôlées comme av
 
 Les credentials amont sont ceux, en lecture seule, de la route `engineering` (déjà montés).
 
-## Portée GitHub : ce qui manque
+## Portée GitHub
 
 Le jeton de la cible `github` vient de l'App `smadja-engineering-read` (installation 171311133) et sa
-liste `repositories` (`k8s/applications/platform/mcp-gateway/external-secrets.yaml`) couvre 8 dépôts :
-kube-ops, agent-harness, homelab-infra, Atlas, website, ha-config, mes-mots, Orilue.
+liste fermée `repositories` (`k8s/applications/platform/mcp-gateway/external-secrets.yaml`) couvre 13 dépôts :
+kube-ops, agent-harness, homelab-infra, Atlas, website, ha-config, mes-mots, Orilue, content-factory, homelab,
+dev-toolchain, terraform-provider-polyfin, terraform-provider-aiostreams. Paul a étendu l'installation à ces
+cinq derniers le 19/12/2026. `factory-platform`, `home-ops` et `terraform-provider-mastrafactory` sont archivés.
 
-Manquent par rapport au catalogue Atlas (état du 20/12/2026) : `content-factory` (privé), `homelab` (privé),
-`dev-toolchain`, `terraform-provider-polyfin`, `terraform-provider-aiostreams` (publics, lisibles sans jeton
-mais pas par ces outils). `factory-platform`, `home-ops` et `terraform-provider-mastrafactory` sont archivés.
-
-Non modifié ici : ajouter un dépôt que l'installation ne couvre pas fait échouer la création du jeton, donc
-casserait aussi Hermes Engineering. Geste de Paul : GitHub, Settings, Applications, `smadja-engineering-read`,
-vérifier que l'installation couvre ces dépôts (ou « All repositories »). Ensuite, une PR d'une ligne par dépôt
-dans `repositories` (et dans le test, `engineering: perimetre GitHub different`).
+Un dépôt de la liste hors installation fait échouer la création du jeton, donc casserait aussi Hermes
+Engineering : toute extension commence par l'installation (geste de Paul), puis une PR d'une ligne par dépôt
+dans `repositories` et dans le test `engineering: perimetre GitHub different`.
 
 ## Gestes de Paul
 

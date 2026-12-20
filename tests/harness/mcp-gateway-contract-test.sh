@@ -419,7 +419,7 @@ else:
         errors.append("engineering: App GitHub differente de l identite recyclee")
     if spec["permissions"] != {"contents": "read", "pull_requests": "read", "issues": "read", "checks": "read", "actions": "read"}:
         errors.append("engineering: permissions GitHub non read-only")
-    if set(spec["repositories"]) != {"kube-ops", "agent-harness", "homelab-infra", "Atlas", "website", "ha-config", "mes-mots", "Orilue"}:
+    if set(spec["repositories"]) != {"kube-ops", "agent-harness", "homelab-infra", "Atlas", "website", "ha-config", "mes-mots", "Orilue", "content-factory", "homelab", "dev-toolchain", "terraform-provider-polyfin", "terraform-provider-aiostreams"}:
         errors.append("engineering: perimetre GitHub different")
     if spec["auth"]["privateKey"]["secretRef"] != {"name": "mcp-gateway-engineering-github-app", "key": "private-key"}:
         errors.append("engineering: reference App incorrecte")
