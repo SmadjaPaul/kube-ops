@@ -193,7 +193,7 @@ principaux `service`; toutefois, RHDH RBAC 2.3.6 n'accepte pas ce type de princi
 contourne le refus d'écriture testé. Il faut une voie d'identité agent compatible avec le framework
 avant de leur promettre l'accès lecture seule. Les règles `family`/`rhdh-sre` restent inertes tant que
 le provisioning ne fournit pas les entités `Group`/`User` et appartenances attendues. Kubernetes et
-Argo CD restent sans clusters/instances déclarés.
+Argo CD sont branchés en lecture seule depuis PLT-781 (voir rhdh-kubernetes-argocd-readonly.md) ; leur visibilité reste celle du portail.
 
 Qualification runtime en lecture seule du 06/12/2026 (cluster homelab, identité `agent-operator`) :
 

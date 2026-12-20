@@ -76,19 +76,12 @@ dynamicPlugins:
     # OIDC Authentik (plugin fourni par l'index RHDH).
     - package: oci://quay.io/rhdh/backstage-plugin-auth-backend-module-oidc-provider@sha256:9d0bb5e1d9f530fbd3d04643cc81a698c3490e7ec182aef63e4f2f4a7df32ece
       enabled: true
-    # Kubernetes, en lecture, sans cluster déclaré (comme le POC Backstage).
+    # Kubernetes, en lecture seule sur le homelab (cluster déclaré dans appConfig.kubernetes).
     - package: oci://quay.io/rhdh/backstage-plugin-kubernetes@sha256:286f0ceeb42fb687b33ca7a26833a0b31c6e7bfb0ad27f7b5f8d364fc773513a
       enabled: true
     - package: oci://quay.io/rhdh/backstage-plugin-kubernetes-backend@sha256:4ded99eb5fc5f70c469cf9dd5a4e633fc7b02d59b64b64937dec470d890c1572
       enabled: true
-      pluginConfig:
-        kubernetes:
-          serviceLocatorMethod:
-            type: multiTenant
-          clusterLocatorMethods:
-            - type: config
-              clusters: []
-    # Argo CD (overlays communautaires, ghcr.io public), sans instance déclarée.
+    # Argo CD (overlays communautaires, ghcr.io public), lecture seule (instance dans appConfig.argocd).
     - package: oci://ghcr.io/redhat-developer/rhdh-plugin-export-overlays/backstage-community-plugin-argocd-backend@sha256:45892e106c48e3089147b15fd1b3e7c4e2b1b2a53f6c7d4aa9585dafde3a6bd5
       enabled: true
     - package: oci://ghcr.io/redhat-developer/rhdh-plugin-export-overlays/backstage-community-plugin-argocd@sha256:e390cd6573e0a9161c36a730ad5ad430c0016626b1b3fb78a561b52a3f54cc7d
@@ -115,7 +108,7 @@ dynamicPlugins:
 deploymentAnnotations:
   # Reloader redémarre le pod quand un de ces Secrets change. Il ignore une création (reloadOnCreate:
   # false) : un Secret optionnel apparu après le démarrage n'est lu qu'au déploiement suivant.
-  secret.reloader.stakater.com/reload: "rhdh-poc-mcp-token,rhdh-poc-postgres,rhdh-poc-session,rhdh-poc-oidc,rhdh-poc-github"
+  secret.reloader.stakater.com/reload: "rhdh-poc-mcp-token,rhdh-poc-postgres,rhdh-poc-session,rhdh-poc-oidc,rhdh-poc-github,rhdh-poc-argocd"
 
 # Redémarrage déclaratif. Le module OIDC garde en mémoire l'échec de sa découverte Authentik
 # (503 pendant un redémarrage d'Authentik) : /api/auth/oidc/start renvoie 500 jusqu'au prochain pod.
@@ -149,6 +142,17 @@ extraEnvFrom:
   - secretRef:
       name: rhdh-poc-github
       optional: true
+  # Jeton du compte Argo CD `rhdh` (lecture seule), généré dans le cluster, jamais dans Git.
+  - secretRef:
+      name: rhdh-poc-argocd
+      optional: true
+
+# ServiceAccount dédié, lecture seule : seul sujet du ClusterRoleBinding rhdh-poc-readonly. Le jeton projeté est
+# monté (le défaut du chart le coupait pour le pod) et sert aux seuls appels du plugin Kubernetes.
+serviceAccount:
+  create: true
+  automount: true
+  name: rhdh-poc-k8s-readonly
 
 extraVolumes:
   - name: techdocs-site
@@ -272,16 +276,36 @@ appConfig:
       type: local
       local:
         publishDirectory: /opt/app-root/src/techdocs
+  # Argo CD du homelab, compte local `rhdh` en lecture seule. Le jeton est généré dans le cluster (geste de
+  # Paul, docs/platform/rhdh-kubernetes-argocd-readonly.md) et lu dans le Secret optionnel rhdh-poc-argocd.
+  # Valeur de repli non secrète : sans jeton le plugin répond 401 sur Argo CD, le reste du portail démarre.
   argocd:
     appLocatorMethods:
       - type: config
-        instances: []
+        instances:
+          - name: homelab
+            url: http://argocd-server.argocd.svc.cluster.local
+            token: ${ARGOCD_AUTH_TOKEN:-jeton-argocd-absent}
+  # API Kubernetes du homelab avec le jeton projeté du ServiceAccount du pod (rhdh-poc-k8s-readonly, ClusterRole
+  # rhdh-poc-readonly dans k8s/infrastructure/security/rhdh-readonly) : sans `serviceAccountToken`, le plugin relit
+  # le fichier projeté à chaque appel. `objectTypes` exclut configmaps (non accordés) ; metrics-server non utilisé.
   kubernetes:
+    objectTypes: [pods, services, deployments, replicasets, jobs, cronjobs, ingresses, statefulsets, customresources]
     serviceLocatorMethod:
       type: multiTenant
     clusterLocatorMethods:
       - type: config
-        clusters: []
+        clusters:
+          - name: homelab
+            url: https://kubernetes.default.svc
+            authProvider: serviceAccount
+            skipTLSVerify: false
+            skipMetricsLookup: true
+            caFile: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+            customResources:
+              - group: gateway.networking.k8s.io
+                apiVersion: v1
+                plural: httproutes
   scorecard:
     metricProviders:
       filecheck:

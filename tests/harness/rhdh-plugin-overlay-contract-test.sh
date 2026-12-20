@@ -222,8 +222,42 @@ check(live.get('intelligentAssistant', {}).get('enabled') is False, 'live: Intel
 live_app = live.get('appConfig', {})
 live_action_sources = live_app.get('backend', {}).get('actions', {}).get('pluginSources', [])
 check(not any('argocd' in str(source).lower() for source in live_action_sources), f'live: actions Argo CD exposées via MCP: {live_action_sources}')
-check(has_no_targets(live_app.get('kubernetes', {}), 'clusterLocatorMethods', 'clusters'), 'live: cible Kubernetes déclarée dans appConfig')
-check(has_no_targets(live_app.get('argocd', {}), 'appLocatorMethods', 'instances'), 'live: instance Argo CD déclarée dans appConfig')
+# Lecture seule branchée (contrat remplaçant « aucune cible » : les fixtures restent inertes ci-dessus).
+# Un cluster, jeton projeté du ServiceAccount (jamais de jeton ni de CA en ligne), ConfigMaps hors objectTypes ;
+# une instance Argo CD dont le jeton vient d'une variable d'environnement, jamais d'une valeur littérale.
+live_k8s = live_app.get('kubernetes', {})
+live_clusters = [c for loc in live_k8s.get('clusterLocatorMethods', []) for c in loc.get('clusters', [])]
+check(len(live_clusters) == 1 and live_clusters[0].get('name') == 'homelab', f'live: un seul cluster homelab attendu: {live_clusters}')
+for cluster in live_clusters:
+    check(cluster.get('authProvider') == 'serviceAccount', 'live: authProvider Kubernetes autre que serviceAccount')
+    check(cluster.get('skipTLSVerify') is False, 'live: skipTLSVerify doit rester false')
+    check(not {'serviceAccountToken', 'caData', 'token'} & set(cluster), 'live: jeton ou CA en ligne dans la config Kubernetes')
+check('configmaps' not in live_k8s.get('objectTypes', []) and 'objectTypes' in live_k8s, 'live: objectTypes doit exclure configmaps')
+live_argo = [i for loc in live_app.get('argocd', {}).get('appLocatorMethods', []) for i in loc.get('instances', [])]
+check(len(live_argo) == 1 and live_argo[0].get('name') == 'homelab', f'live: une seule instance Argo CD homelab attendue: {live_argo}')
+for instance in live_argo:
+    check(str(instance.get('token', '')).startswith('${ARGOCD_AUTH_TOKEN'), 'live: le jeton Argo CD doit venir de ARGOCD_AUTH_TOKEN')
+check(live.get('serviceAccount', {}).get('name') == 'rhdh-poc-k8s-readonly' and live['serviceAccount'].get('create') is True, 'live: ServiceAccount dédié attendu')
+# ClusterRole et liaison : exactement les ressources du plugin, aucun écrit, aucun secret ni configmap.
+rbac_docs = load('k8s/infrastructure/security/rhdh-readonly/rbac.yaml')
+cluster_role = next((d for d in rbac_docs if d and d.get('kind') == 'ClusterRole'), {})
+binding = next((d for d in rbac_docs if d and d.get('kind') == 'ClusterRoleBinding'), {})
+live_rules = {(tuple(r['apiGroups']), tuple(sorted(r['resources'])), tuple(sorted(r['verbs']))) for r in cluster_role.get('rules', [])}
+read = ('get', 'list', 'watch')
+check(live_rules == {
+    (('',), ('events', 'pods', 'services'), read),
+    (('apps',), ('deployments', 'replicasets', 'statefulsets'), read),
+    (('batch',), ('cronjobs', 'jobs'), read),
+    (('networking.k8s.io',), ('ingresses',), read),
+    (('gateway.networking.k8s.io',), ('httproutes',), read),
+}, f'live: règles du ClusterRole rhdh-poc-readonly inattendues: {live_rules}')
+check(len(cluster_role.get('rules', [])) == 5 and len(rbac_docs) == 2, 'live: rbac.yaml doit contenir un ClusterRole (5 règles) et une liaison')
+check(binding.get('subjects') == [{'kind': 'ServiceAccount', 'name': 'rhdh-poc-k8s-readonly', 'namespace': 'rhdh-poc'}], 'live: sujet de la liaison inattendu')
+check(binding.get('roleRef', {}).get('name') == 'rhdh-poc-readonly', 'live: roleRef inattendu')
+argocd_values = load('k8s/infrastructure/controllers/argocd/values.yaml')[0]
+check(argocd_values['configs']['cm'].get('accounts.rhdh') == 'apiKey', 'live: compte Argo CD rhdh en apiKey seul attendu')
+check('g, rhdh, role:readonly' in argocd_values['configs']['rbac']['policy.csv'], 'live: le compte rhdh doit rester role:readonly')
+check(argocd_values['configs']['rbac']['policy.default'] == 'role:readonly', 'live: policy.default Argo CD modifié')
 live_plugin_entries = live.get('dynamicPlugins', {}).get('plugins', [])
 for plugin in live_plugin_entries:
     plugin_config = plugin.get('pluginConfig', {})
