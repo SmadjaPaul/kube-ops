@@ -59,7 +59,7 @@ for admitted in $admitted_repos; do
   grep -q -- '- name: optio-ghcr-pull' <<<"$out" || fail "secret de tirage non pose ($admitted) : $out"
 done
 
-for other in homelab-infra ha-config terraform-provider-polyfin terraform-provider-aiostreams content-factory; do
+for other in homelab-infra ha-config terraform-provider-polyfin terraform-provider-aiostreams content-factory Orilue mes-mots dev-toolchain; do
   if grep -qxF "$other" <<<"$admitted_repos"; then continue; fi
   out="$(apply repo-pod "$(tr '[:upper:]' '[:lower:]' <<<"$other")" main)"
   grep -q 'pass: 0, fail: 0, warn: 0, error: 0' <<<"$out" || fail "$other ne doit pas changer : $out"
