@@ -132,7 +132,7 @@ mémoire partagée, même quand tu t'arrêtes sans travail. Un passage ne modifi
    scripts/optio/review-runner*, scripts/optio/review-job-render.sh, scripts/optio/review-bundle-render.sh,
    scripts/optio/review-verdict-check.mjs, scripts/optio/role-envelope.mjs, scripts/optio/factory-review-publish.mjs, scripts/optio/factory-review-run.mjs, scripts/optio/factory-review-gate.mjs, scripts/optio/review-rechecks.json, scripts/optio/local-review*, scripts/optio/factory-merge*, docs/operations/factory-merge.md, k8s/optional/factory-review/, docs/operations/optio-review.md, AGENTS.md, CLAUDE.md, k8s/applications/platform/agentgateway/resources.yaml, k8s/applications/platform/agentgateway/kustomization.yaml,
    .claude/settings*, .optio/, k8s/infrastructure/security/optio-agents/,
-   k8s/infrastructure/security/agent-operator/, k8s/clusters/*/agent-operator/,
+   k8s/infrastructure/security/agent-operator/, k8s/infrastructure/security/rhdh-readonly/, k8s/clusters/*/agent-operator/,
    k8s/clusters/*/agent-token-renewer/, k8s/clusters/*/guardrails/,
    k8s/applications/platform/optio/networkpolicy.yaml, k8s/applications/platform/optio/argocd-app.yaml,
    k8s/applications/platform/optio/values.yaml, any rbac, role, rolebinding or secret store file).

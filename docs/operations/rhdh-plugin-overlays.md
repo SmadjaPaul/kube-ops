@@ -62,8 +62,8 @@ restent inactifs tant que les droits runtime associés ne sont pas validés.
 
 ## Vues opérationnelles : préparation en lecture seule
 
-Depuis PLT-781, les plugins Kubernetes et Argo CD ont chacun une cible en lecture seule sur le homelab
-(cluster `homelab`, instance Argo CD `homelab`) ; Topology reste désactivé. Mise en place, droits exacts et
+Depuis PLT-781, le plugin Kubernetes a une cible en lecture seule sur le homelab (cluster `homelab`, droits
+limités à des namespaces listés) ; Argo CD reste sans instance jusqu'à PLT-731 ; Topology reste désactivé. Mise en place, droits exacts et
 preuves : [rhdh-kubernetes-argocd-readonly.md](../platform/rhdh-kubernetes-argocd-readonly.md). Le backend
 Kubernetes utilise le compte de service du portail pour tous ses utilisateurs : la vue n'est donc pas filtrée par
 identité tant que le RBAC (PLT-731) n'est pas actif. Les

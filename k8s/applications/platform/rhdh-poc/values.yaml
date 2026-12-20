@@ -81,7 +81,7 @@ dynamicPlugins:
       enabled: true
     - package: oci://quay.io/rhdh/backstage-plugin-kubernetes-backend@sha256:4ded99eb5fc5f70c469cf9dd5a4e633fc7b02d59b64b64937dec470d890c1572
       enabled: true
-    # Argo CD (overlays communautaires, ghcr.io public), lecture seule (instance dans appConfig.argocd).
+    # Argo CD (overlays communautaires, ghcr.io public), sans instance déclarée (appConfig.argocd).
     - package: oci://ghcr.io/redhat-developer/rhdh-plugin-export-overlays/backstage-community-plugin-argocd-backend@sha256:45892e106c48e3089147b15fd1b3e7c4e2b1b2a53f6c7d4aa9585dafde3a6bd5
       enabled: true
     - package: oci://ghcr.io/redhat-developer/rhdh-plugin-export-overlays/backstage-community-plugin-argocd@sha256:e390cd6573e0a9161c36a730ad5ad430c0016626b1b3fb78a561b52a3f54cc7d
@@ -108,7 +108,7 @@ dynamicPlugins:
 deploymentAnnotations:
   # Reloader redémarre le pod quand un de ces Secrets change. Il ignore une création (reloadOnCreate:
   # false) : un Secret optionnel apparu après le démarrage n'est lu qu'au déploiement suivant.
-  secret.reloader.stakater.com/reload: "rhdh-poc-mcp-token,rhdh-poc-postgres,rhdh-poc-session,rhdh-poc-oidc,rhdh-poc-github,rhdh-poc-argocd"
+  secret.reloader.stakater.com/reload: "rhdh-poc-mcp-token,rhdh-poc-postgres,rhdh-poc-session,rhdh-poc-oidc,rhdh-poc-github"
 
 # Redémarrage déclaratif. Le module OIDC garde en mémoire l'échec de sa découverte Authentik
 # (503 pendant un redémarrage d'Authentik) : /api/auth/oidc/start renvoie 500 jusqu'au prochain pod.
@@ -142,12 +142,8 @@ extraEnvFrom:
   - secretRef:
       name: rhdh-poc-github
       optional: true
-  # Jeton du compte Argo CD `rhdh` (lecture seule), généré dans le cluster, jamais dans Git.
-  - secretRef:
-      name: rhdh-poc-argocd
-      optional: true
 
-# ServiceAccount dédié, lecture seule : seul sujet du ClusterRoleBinding rhdh-poc-readonly. Le jeton projeté est
+# ServiceAccount dédié, lecture seule : seul sujet des RoleBindings rhdh-poc-readonly. Le jeton projeté est
 # monté (le défaut du chart le coupait pour le pod) et sert aux seuls appels du plugin Kubernetes.
 serviceAccount:
   create: true
@@ -276,19 +272,16 @@ appConfig:
       type: local
       local:
         publishDirectory: /opt/app-root/src/techdocs
-  # Argo CD du homelab, compte local `rhdh` en lecture seule. Le jeton est généré dans le cluster (geste de
-  # Paul, docs/platform/rhdh-kubernetes-argocd-readonly.md) et lu dans le Secret optionnel rhdh-poc-argocd.
-  # Valeur de repli non secrète : sans jeton le plugin répond 401 sur Argo CD, le reste du portail démarre.
+  # Argo CD : plugin activé, aucune instance déclarée. Le compte `role:readonly` d'Argo CD donne aussi les journaux et
+  # les manifestes rendus de toutes les applications : à ne brancher qu'après PLT-731 (RBAC RHDH) et un
+  # `policy.default` resserré (docs/platform/rhdh-kubernetes-argocd-readonly.md).
   argocd:
     appLocatorMethods:
       - type: config
-        instances:
-          - name: homelab
-            url: http://argocd-server.argocd.svc.cluster.local
-            token: ${ARGOCD_AUTH_TOKEN:-jeton-argocd-absent}
-  # API Kubernetes du homelab avec le jeton projeté du ServiceAccount du pod (rhdh-poc-k8s-readonly, ClusterRole
-  # rhdh-poc-readonly dans k8s/infrastructure/security/rhdh-readonly) : sans `serviceAccountToken`, le plugin relit
-  # le fichier projeté à chaque appel. `objectTypes` exclut configmaps (non accordés) ; metrics-server non utilisé.
+        instances: []
+  # API Kubernetes du homelab avec le jeton projeté du ServiceAccount du pod (rhdh-poc-k8s-readonly). Droits : des
+  # RoleBindings dans une liste fermée de namespaces (k8s/infrastructure/security/rhdh-readonly), pas de droit
+  # cluster. Sans `serviceAccountToken`, le plugin relit le fichier projeté. `objectTypes` exclut configmaps.
   kubernetes:
     objectTypes: [pods, services, deployments, replicasets, jobs, cronjobs, ingresses, statefulsets, customresources]
     serviceLocatorMethod:

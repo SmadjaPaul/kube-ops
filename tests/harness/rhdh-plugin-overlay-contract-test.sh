@@ -222,9 +222,8 @@ check(live.get('intelligentAssistant', {}).get('enabled') is False, 'live: Intel
 live_app = live.get('appConfig', {})
 live_action_sources = live_app.get('backend', {}).get('actions', {}).get('pluginSources', [])
 check(not any('argocd' in str(source).lower() for source in live_action_sources), f'live: actions Argo CD exposées via MCP: {live_action_sources}')
-# Lecture seule branchée (contrat remplaçant « aucune cible » : les fixtures restent inertes ci-dessus).
-# Un cluster, jeton projeté du ServiceAccount (jamais de jeton ni de CA en ligne), ConfigMaps hors objectTypes ;
-# une instance Argo CD dont le jeton vient d'une variable d'environnement, jamais d'une valeur littérale.
+# Kubernetes branché en lecture seule ; Argo CD sans instance (jusqu'à PLT-731). Les fixtures restent inertes.
+# Un cluster, jeton projeté du ServiceAccount (jamais de jeton ni de CA en ligne), configmaps hors objectTypes.
 live_k8s = live_app.get('kubernetes', {})
 live_clusters = [c for loc in live_k8s.get('clusterLocatorMethods', []) for c in loc.get('clusters', [])]
 check(len(live_clusters) == 1 and live_clusters[0].get('name') == 'homelab', f'live: un seul cluster homelab attendu: {live_clusters}')
@@ -232,32 +231,36 @@ for cluster in live_clusters:
     check(cluster.get('authProvider') == 'serviceAccount', 'live: authProvider Kubernetes autre que serviceAccount')
     check(cluster.get('skipTLSVerify') is False, 'live: skipTLSVerify doit rester false')
     check(not {'serviceAccountToken', 'caData', 'token'} & set(cluster), 'live: jeton ou CA en ligne dans la config Kubernetes')
-check('configmaps' not in live_k8s.get('objectTypes', []) and 'objectTypes' in live_k8s, 'live: objectTypes doit exclure configmaps')
-live_argo = [i for loc in live_app.get('argocd', {}).get('appLocatorMethods', []) for i in loc.get('instances', [])]
-check(len(live_argo) == 1 and live_argo[0].get('name') == 'homelab', f'live: une seule instance Argo CD homelab attendue: {live_argo}')
-for instance in live_argo:
-    check(str(instance.get('token', '')).startswith('${ARGOCD_AUTH_TOKEN'), 'live: le jeton Argo CD doit venir de ARGOCD_AUTH_TOKEN')
+check('objectTypes' in live_k8s and not {'configmaps', 'events'} & set(live_k8s['objectTypes']), 'live: objectTypes doit exclure configmaps')
+check(has_no_targets(live_app.get('argocd', {}), 'appLocatorMethods', 'instances'), 'live: instance Argo CD déclarée (attendre PLT-731)')
+check('ARGOCD_AUTH_TOKEN' not in open(LIVE, encoding='utf-8').read() and 'rhdh-poc-argocd' not in open(LIVE, encoding='utf-8').read(), 'live: référence à un jeton Argo CD')
 check(live.get('serviceAccount', {}).get('name') == 'rhdh-poc-k8s-readonly' and live['serviceAccount'].get('create') is True, 'live: ServiceAccount dédié attendu')
-# ClusterRole et liaison : exactement les ressources du plugin, aucun écrit, aucun secret ni configmap.
-rbac_docs = load('k8s/infrastructure/security/rhdh-readonly/rbac.yaml')
-cluster_role = next((d for d in rbac_docs if d and d.get('kind') == 'ClusterRole'), {})
-binding = next((d for d in rbac_docs if d and d.get('kind') == 'ClusterRoleBinding'), {})
+# Droits : un ClusterRole lu seulement par des RoleBindings dans une liste fermée ; aucun ClusterRoleBinding.
+ALLOWED_NAMESPACES = {'rhdh-poc', 'home-assistant'}
+rbac_docs = [d for d in load('k8s/infrastructure/security/rhdh-readonly/rbac.yaml') if d]
+cluster_role = next((d for d in rbac_docs if d.get('kind') == 'ClusterRole'), {})
+bindings = [d for d in rbac_docs if d.get('kind') == 'RoleBinding']
+check(not any(d.get('kind') == 'ClusterRoleBinding' for d in rbac_docs), 'live: ClusterRoleBinding interdit')
+check(len(bindings) + 1 == len(rbac_docs), 'live: rbac.yaml ne doit contenir qu un ClusterRole et des RoleBindings')
+check({b['metadata']['namespace'] for b in bindings} == ALLOWED_NAMESPACES and len(bindings) == len(ALLOWED_NAMESPACES), f'live: RoleBindings hors liste fermée {sorted(ALLOWED_NAMESPACES)}')
+for b in bindings:
+    check(b.get('subjects') == [{'kind': 'ServiceAccount', 'name': 'rhdh-poc-k8s-readonly', 'namespace': 'rhdh-poc'}], 'live: sujet de la liaison inattendu')
+    check(b.get('roleRef', {}).get('name') == 'rhdh-poc-readonly' and b['roleRef'].get('kind') == 'ClusterRole', 'live: roleRef inattendu')
 live_rules = {(tuple(r['apiGroups']), tuple(sorted(r['resources'])), tuple(sorted(r['verbs']))) for r in cluster_role.get('rules', [])}
 read = ('get', 'list', 'watch')
 check(live_rules == {
-    (('',), ('events', 'pods', 'services'), read),
+    (('',), ('pods', 'services'), read),
     (('apps',), ('deployments', 'replicasets', 'statefulsets'), read),
     (('batch',), ('cronjobs', 'jobs'), read),
     (('networking.k8s.io',), ('ingresses',), read),
     (('gateway.networking.k8s.io',), ('httproutes',), read),
 }, f'live: règles du ClusterRole rhdh-poc-readonly inattendues: {live_rules}')
-check(len(cluster_role.get('rules', [])) == 5 and len(rbac_docs) == 2, 'live: rbac.yaml doit contenir un ClusterRole (5 règles) et une liaison')
-check(binding.get('subjects') == [{'kind': 'ServiceAccount', 'name': 'rhdh-poc-k8s-readonly', 'namespace': 'rhdh-poc'}], 'live: sujet de la liaison inattendu')
-check(binding.get('roleRef', {}).get('name') == 'rhdh-poc-readonly', 'live: roleRef inattendu')
-argocd_values = load('k8s/infrastructure/controllers/argocd/values.yaml')[0]
-check(argocd_values['configs']['cm'].get('accounts.rhdh') == 'apiKey', 'live: compte Argo CD rhdh en apiKey seul attendu')
-check('g, rhdh, role:readonly' in argocd_values['configs']['rbac']['policy.csv'], 'live: le compte rhdh doit rester role:readonly')
-check(argocd_values['configs']['rbac']['policy.default'] == 'role:readonly', 'live: policy.default Argo CD modifié')
+check(len(cluster_role.get('rules', [])) == 5, 'live: 5 règles attendues')
+all_resources = {res for r in cluster_role.get('rules', []) for res in r['resources']}
+check(not {'events', 'pods/log', 'secrets', 'configmaps', 'pods/exec'} & all_resources, 'live: ressource interdite dans le ClusterRole')
+# Argo CD : aucun compte rhdh tant que PLT-731 n'est pas actif.
+argocd_text = open('k8s/infrastructure/controllers/argocd/values.yaml', encoding='utf-8').read()
+check('accounts.rhdh' not in argocd_text and 'g, rhdh,' not in argocd_text, 'live: compte Argo CD rhdh interdit avant PLT-731')
 live_plugin_entries = live.get('dynamicPlugins', {}).get('plugins', [])
 for plugin in live_plugin_entries:
     plugin_config = plugin.get('pluginConfig', {})

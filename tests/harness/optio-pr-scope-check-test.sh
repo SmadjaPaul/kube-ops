@@ -114,7 +114,7 @@ for guard in scripts/optio/pr-gate.sh scripts/optio/pr-scope-check.sh scripts/op
   k8s/applications/platform/optio/argocd-app.yaml k8s/applications/platform/optio/values.yaml \
   scripts/optio/review-job-render.sh scripts/optio/review-bundle-render.sh \
   k8s/applications/platform/optio/networkpolicy.yaml k8s/applications/platform/optio/kustomization.yaml \
-  k8s/infrastructure/security/optio-agents/pi-image.yaml k8s/infrastructure/security/agent-operator/scope.tsv \
+  k8s/infrastructure/security/optio-agents/pi-image.yaml k8s/infrastructure/security/agent-operator/scope.tsv k8s/infrastructure/security/rhdh-readonly/kustomization.yaml \
   k8s/bootstrap/argocd-root/x.yaml k8s/infrastructure/auth/authentik/values.yaml \
   k8s/infrastructure/controllers/external-secrets/x.yaml k8s/infrastructure/controllers/argocd/values.yaml \
   k8s/infrastructure/controllers/argocd/http-route.yaml k8s/clusters/oracle-a1/bootstrap/x.yaml \

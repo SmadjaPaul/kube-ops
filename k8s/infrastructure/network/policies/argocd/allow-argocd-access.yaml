@@ -18,15 +18,6 @@ spec:
     - ports:
       - port: "8080"
         protocol: TCP
-  # Plugin Argo CD de RHDH (compte `rhdh`, lecture seule), appel direct au service.
-  - fromEndpoints:
-    - matchLabels:
-        k8s:io.kubernetes.pod.namespace: rhdh-poc
-        app.kubernetes.io/name: developer-hub
-    toPorts:
-    - ports:
-      - port: "8080"
-        protocol: TCP
   egress:
   - toEndpoints:
     - matchLabels:
