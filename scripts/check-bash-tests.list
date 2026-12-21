@@ -1,4 +1,4 @@
-# Tests bash lances en parallele par `npm run check:local` (just check). Un chemin par ligne.
+# Tests bash lances en parallele par `npm run check:local` (mise run check). Un chemin par ligne.
 # Chaque test doit etre independant : mktemp, pas d'ecriture dans le depot, pas de port fixe.
 tests/harness/grafana-dashboard-contract-test.sh
 tests/harness/node-toolchain-contract-test.sh
@@ -267,3 +267,4 @@ tests/harness/pr-size-warning-test.sh
 tests/harness/ci-writes-dashboard-test.sh
 # PLT-935 : rapport de mesure des ecritures CI rendu par scripts/ci-write-measurement.sh.
 tests/harness/ci-write-measurement-test.sh
+tests/harness/mise-args-no-shell-reinterpretation-test.sh

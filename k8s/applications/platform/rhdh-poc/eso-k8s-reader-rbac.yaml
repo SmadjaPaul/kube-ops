@@ -1,0 +1,28 @@
+# Read access of the store k8s-rhdh-poc: `get` on the named Secret only (agent token of the knowledge portal,
+# copied to mcp-gateway for the read-only RHDH upstream). The sentinel MUST stay (empty = all Secrets).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: eso-k8s-rhdh-poc-reader
+  namespace: rhdh-poc
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [get]
+    resourceNames:
+      - eso-k8s-sentinel-none   # never remove
+      - rhdh-poc-mcp-token   # agent-headless token, consumed by mcp-gateway
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: eso-k8s-rhdh-poc-reader
+  namespace: rhdh-poc
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: eso-k8s-rhdh-poc-reader
+subjects:
+  - kind: ServiceAccount
+    name: eso-k8s-rhdh-poc-reader
+    namespace: external-secrets

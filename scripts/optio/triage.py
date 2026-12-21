@@ -124,6 +124,18 @@ REJUDGE_MIN = dt.timedelta(hours=24)  # an empty queue judges a put-aside ticket
 RECURRING_TITLE = "Factory Optio : causes d'échec récurrentes"
 RECURRING_WINDOW = dt.timedelta(days=7)
 RECURRING_MIN = 3  # occurrences of one cause in the window
+CANCELLED_CAUSE = "tâche annulée"  # PLT-957: a cancelled task is a cost too, with or without a pull request
+# PLT-957: a criterion that a pod cannot meet is not given to Optio (the task brief forbids all of these).
+# Only the « Critère de fin » sections are read, each up to the next Markdown heading or label line; a ticket
+# without one is never blocked, and neither is a line that negates the requirement (when in doubt, no block).
+CRITERION_HEAD = re.compile(r"^[ \t#>*-]*crit[èe]re de fin\b", re.I)
+SECTION_END = re.compile(r"^(?:#{1,6}\s|[ \t]*(?!niveau\b)\w[\w ]*\s?:)", re.I)
+NEGATED = re.compile(r"\b(?:pas|non|sans|plus|jamais|not|no|never|ne)\b|\bn'", re.I)
+FULL_SUITE = re.compile(r"\b(?:just|mise run) check\b(?![-:\w])|\bsuite compl[èe]te\b|\b(?:full|complete) suite\b", re.I)
+BACKGROUND = re.compile(r"\b(?:en arri[èe]re-plan|in the background|run_in_background|nohup)\b", re.I)
+CLUSTER_TOOL = re.compile(r"\b(?:kubectl|prometheus|argo(?:[ _]?cd)?|grafana|loki)\b(?!-)", re.I)
+RUNTIME_LEVEL = re.compile(r"\bniveau\s*:\s*(?:\*\*)?\s*(?:runtime|user)\b", re.I)
+LIVE_OBSERVATION = re.compile(r"\bkubectl\s+(?:get|logs|describe)\b|\b(?:synced|healthy)\b|\bpromql\b|\bquery_prometheus\b", re.I)
 
 ISSUES_QUERY = """query OptioTriage($after: String) {
   issues(first: 25, after: $after, filter: { team: { key: { in: ["PLT", "PRD"] } },
@@ -163,6 +175,56 @@ RECURRING_QUERY = """query OptioRecurring($title: String!) {
 
 class TriageError(Exception):
     pass
+
+
+class QuotaSkipped(TriageError):
+    """The model answered 429 (quota empty) : counted apart (quota_skipped), never an error (PLT-962)."""
+
+
+# PLT-962 : même lecture du quota MiniMax que scripts/optio/dispatch.sh (fetch_quota_metrics, PLT-950).
+DEFAULT_PROMETHEUS_URL = "http://kube-prometheus-stack-prometheus.monitoring.svc.cluster.local:9090"
+QUOTA_PROM_QUERY = ('{__name__=~"minimax_quota_(status|end_time_ms|usage_info)",model="general"}'
+                    ' or minimax_quota_api_status_code')
+QUOTA_WINDOWS = ("5h", "weekly")
+USED_PERCENT = re.compile(r"^[0-9]+(?:\.[0-9]+)?%$")
+
+
+def quota_hold(result):
+    """Verdict of a Prometheus instant-query result, as dispatch.sh : (window, reset ISO) when a
+    `general` window is exhausted (status 2), None otherwise. Fail open here (unlike the dispatcher's
+    fail closed on admission) : any missing, stale or unreadable measure leaves the triage unchanged."""
+    def value(sample):
+        return float(sample["value"][1])
+
+    def first(name, window=None):
+        for sample in result:
+            metric = sample.get("metric") or {}
+            if metric.get("__name__") == name and (window is None or metric.get("window") == window):
+                return sample
+        return None
+
+    api = first("minimax_quota_api_status_code")
+    if api is None or value(api) != 0:
+        return None
+    exhausted = []
+    for window in QUOTA_WINDOWS:
+        status = first("minimax_quota_status", window)
+        end = first("minimax_quota_end_time_ms", window)
+        used = first("minimax_quota_usage_info", window)
+        if status is None:
+            return None
+        code = value(status)
+        if code != 3 and (used is None or not USED_PERCENT.match((used.get("metric") or {}).get("used_percent") or "")):
+            return None
+        if code == 2:
+            if end is None:
+                return None
+            exhausted.append((value(end), window))
+    if not exhausted:
+        return None
+    end_ms, window = max(exhausted)
+    stamp = dt.datetime.fromtimestamp(end_ms / 1000, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return window, stamp
 
 
 def http(method, url, headers, body=None):
@@ -295,11 +357,50 @@ def failure_cause(task):
     return next((name for name, pattern in CAUSES if pattern.search(message)), "autre : lire la session Optio")
 
 
+def no_pr_title(task):
+    title = task.get("title") or ""
+    return title.startswith(("[REVUE PR-", "[CORRIGE PR-")) or VERIFY_SUFFIX in title
+
+
 def no_pr_expected(task):
     """Optio reports these tasks « needs_attention, did not open a pull request » when they succeed."""
-    title = task.get("title") or ""
-    return ((task.get("state") or "").lower() == "needs_attention"
-            and (title.startswith(("[REVUE PR-", "[CORRIGE PR-")) or VERIFY_SUFFIX in title))
+    return (task.get("state") or "").lower() == "needs_attention" and no_pr_title(task)
+
+
+def criterion_sections(text):
+    """The lines of every « Critère de fin » section (head line included), each up to the next heading or label."""
+    sections, current = [], None
+    for line in (text or "").splitlines():
+        if CRITERION_HEAD.search(line):
+            current = [line]
+            sections.append(current)
+        elif current is not None and SECTION_END.search(line):
+            current = None
+        elif current is not None:
+            current.append(line)
+    return sections
+
+
+def pod_impossible(text):
+    """PLT-957: what the criterion of a ticket asks that a pod cannot do, or None (no section, no doubt, no block)."""
+    for lines in criterion_sections(text):
+        required = [line for line in lines if not NEGATED.search(line)]
+        body = "\n".join(required)
+        if any(FULL_SUITE.search(line) for line in required):
+            return "suite complète (just check ou mise run check sans sous-commande)"
+        if BACKGROUND.search(body):
+            return "commande en arrière-plan"
+        if CLUSTER_TOOL.search(body) and (RUNTIME_LEVEL.search("\n".join(lines)) or LIVE_OBSERVATION.search(body)):
+            return "observation runtime du cluster (kubectl, Prometheus, Argo)"
+    return None
+
+
+def task_cost(task):
+    try:
+        cost = float(task.get("costUsd") or 0)
+    except (TypeError, ValueError):
+        return 0.0
+    return cost if cost > 0 else 0.0
 
 
 def dead_task(task):
@@ -402,7 +503,8 @@ class Triage:
         self.counts = {key: 0 for key in (
             "tickets_read", "stock_before", "taken", "subtickets", "split", "blocked", "later",
             "closed", "released", "noted", "rejected", "errors", "started", "review", "model_calls",
-            "input_tokens", "output_tokens")}
+            "quota_skipped", "input_tokens", "output_tokens")}
+        self.quota_hold = None
         self.touched = set()
         self.token_refused = False
         self.bodies, self.body_reads = {}, 0
@@ -411,6 +513,20 @@ class Triage:
         self.journal.append(f"{identifier} : {text}")
 
     # --- reads ---------------------------------------------------------------
+
+    def read_quota(self):
+        """PLT-962 : (window, ISO reset) when MiniMax `general` is exhausted, else None. No measure, no change."""
+        url = (self.env.get("PROMETHEUS_URL") or DEFAULT_PROMETHEUS_URL).rstrip("/")
+        query = urllib.parse.quote(QUOTA_PROM_QUERY, safe="")
+        try:
+            status, text = self.http("GET", f"{url}/api/v1/query?query={query}", {})
+            payload = json.loads(text) if status == 200 else None
+            if not isinstance(payload, dict) or payload.get("status") != "success":
+                raise ValueError("no measure")
+            return quota_hold(payload["data"]["result"])
+        except (ValueError, KeyError, TypeError, IndexError, AttributeError):
+            self.journal.append("quota MiniMax : mesure illisible ou absente, passage inchangé")
+            return None
 
     def linear(self, query, variables=None):
         headers = {"Authorization": self.env["LINEAR_INTAKE_KEY"], "Content-Type": "application/json"}
@@ -1195,6 +1311,8 @@ class Triage:
         try:
             reply = json.loads(result.stdout)
         except ValueError:
+            if QUOTA_ERROR.search(clean(result.stderr, 200)):
+                raise QuotaSkipped(f"claude: exit {result.returncode}, {clean(result.stderr, 200)}") from None
             raise TriageError(f"claude: exit {result.returncode}, {clean(result.stderr, 200)}") from None
         usage = reply.get("usage") or {}
         self.counts["input_tokens"] += sum(usage.get(k) or 0 for k in (
@@ -1203,7 +1321,10 @@ class Triage:
         models = ", ".join(sorted((reply.get("modelUsage") or {}).keys())) or "non rapporté"
         self.journal.append(f"modèle : demandé {MODEL}, rapporté {models}")
         if result.returncode != 0 or reply.get("is_error"):
-            raise TriageError("claude: " + clean(reply.get("result") or result.stderr, 200))
+            cause = clean(reply.get("result") or result.stderr, 200)
+            if QUOTA_ERROR.search(cause):  # PLT-962 : quota vide en cours de passage, pas une panne
+                raise QuotaSkipped("claude: " + cause)
+            raise TriageError("claude: " + cause)
         text = reply.get("result") or ""
         start, end = text.find("["), text.rfind("]")
         try:
@@ -1297,6 +1418,9 @@ class Triage:
             if VERIFY_TITLE.search(title):
                 self.reject(identifier, "sous-ticket de simple vérification interdit", issue)
                 return 0
+            if pod_impossible(body):
+                self.reject(identifier, f"sous-ticket dont le critère exige : {pod_impossible(body)}", issue)
+                return 0
             drafts.append({
                 "identifier": f"NEW-{index}", "title": title, "priority": issue.get("priority") or 3,
                 "description": f"Découpé de {identifier} par optio-triage.\n\n{body}\n\nDépôt: {repo}",
@@ -1347,7 +1471,13 @@ class Triage:
                 continue
             kind = verdict.get("verdict")
             try:
-                if kind == "take":
+                impossible = pod_impossible(issue.get("description")) if kind == "take" else None
+                if impossible:
+                    self.block(issue, {"category": "paul", "reason": (
+                        f"le critère de fin exige : {impossible}, impossible dans un pod Optio."),
+                        "action": "Faire cette vérification hors Optio (agent local ou Paul), ou réécrire le "
+                                  "critère avec une vérification bornée ; puis retirer Needs-operator."})
+                elif kind == "take":
                     if room <= 0:
                         self.log(issue["identifier"], "prenable, file pleine : repris plus tard")
                     elif self.take(issue, verdict, zones):
@@ -1436,6 +1566,8 @@ class Triage:
     def supervise(self, instructions, room):
         """One model call for the blocked tickets; the verdicts go through the same checks as the triage."""
         batch = self.blocked_tickets()
+        if self.quota_hold:
+            return
         self.journal.append(f"superviseur : {len(batch)} ticket(s) bloqué(s) envoyé(s) au modèle")
         if not batch:
             return
@@ -1451,6 +1583,10 @@ class Triage:
         extra = {i["identifier"]: {"blocage": clean(blocking_comment(i).get("body"), 600)} for i in batch}
         try:
             replies = self.ask_model(instructions, batch, zones, 0, extra)
+        except QuotaSkipped as error:
+            self.counts["quota_skipped"] += 1
+            self.journal.append(f"superviseur : quota MiniMax épuisé en cours de passage, appel sauté : {error}")
+            replies = []
         except TriageError as error:
             self.counts["errors"] += 1
             self.journal.append(f"superviseur : erreur : {error}")
@@ -1463,25 +1599,31 @@ class Triage:
 
     def recurring(self):
         """Causes seen at least 3 times in 7 days, in ONE Linear ticket created once then updated (no model)."""
-        counts, last, ends = {}, {}, []
+        counts, last, ends, costs = {}, {}, [], {}
         for task in self.tasks:
-            if not (dead_task(task) or (task.get("state") or "").lower() == "failed"):
+            cancelled = (task.get("state") or "").lower() in ("cancelled", "canceled")
+            if not (cancelled or dead_task(task) or (task.get("state") or "").lower() == "failed"):
                 continue
             ended = parse_time(task.get("completedAt") or task.get("updatedAt"))
             if not ended or self.now - ended > RECURRING_WINDOW:
                 continue
-            cause = failure_cause(task)
+            if cancelled and no_pr_title(task):
+                continue  # a review, a correction or a verification cancelled on purpose is not a failure
+            cause = CANCELLED_CAUSE if cancelled else failure_cause(task)
             if cause == NO_PR_CAUSE and no_pr_expected(task):
                 continue  # a review, a correction or a verification opens no pull request: not a failure
             ends.append(ended)
             counts[cause] = counts.get(cause, 0) + 1
+            costs[cause] = costs.get(cause, 0.0) + task_cost(task)
             last[cause] = max(last.get(cause, ""), ended.strftime("%Y-%m-%d %H:%M UTC"))
         rows = sorted((c for c in counts if counts[c] >= RECURRING_MIN), key=lambda c: (-counts[c], c))
         existing = next((i for i in self.issues if i["title"] == RECURRING_TITLE), None)
         if not rows:
             return
         table = "\n".join(f"| {c} | {counts[c]} | {last[c]} |" for c in rows)
-        key = hashlib.sha256(table.encode()).hexdigest()[:12]
+        spent = ", ".join(f"{c} {costs[c]:.2f} $" for c in rows if costs.get(c))
+        spent = f"Coût estimé (costUsd des tâches) : {spent}.\n\n" if spent else ""
+        key = hashlib.sha256((table + spent).encode()).hexdigest()[:12]
         if not existing:
             # A ticket Paul closed is not created again while the table is the one it holds.
             # A ticket Paul closed comes back only after a failure later than its closing, or a new cause.
@@ -1500,9 +1642,9 @@ class Triage:
             return
         description = (
             f"Tenu par optio-triage (PLT-533) : un seul ticket, mis à jour à chaque changement. Relevé du "
-            f"{self.now.strftime('%Y-%m-%d %H:%M UTC')}, tâches Optio finies en échec ou sans PR sur 7 jours, "
+            f"{self.now.strftime('%Y-%m-%d %H:%M UTC')}, tâches Optio en échec, annulées ou finies sans PR sur 7 jours, "
             f"causes vues {RECURRING_MIN} fois au moins (catégories, jamais d'extrait de journal).\n\n"
-            f"| Cause | Tâches | Dernière |\n|---|---|---|\n{table}\n\n"
+            f"| Cause | Tâches | Dernière |\n|---|---|---|\n{table}\n\n{spent}"
             "Geste attendu : traiter la cause la plus fréquente (quota, budget de requêtes, pod, consigne), "
             f"puis fermer ce ticket ; il sera recréé si une cause revient.\n\n<!-- optio-recurrent:{key} -->")
         if existing:
@@ -1558,6 +1700,11 @@ class Triage:
         self.fetch()
         self.finished_parents()
         self.reconcile()
+        self.quota_hold = self.read_quota()
+        if self.quota_hold:  # PLT-962 : le travail sans modèle (relevé, fermetures) est déjà fait ci-dessus
+            self.journal.append(f"triage : quota MiniMax {self.quota_hold[0]} épuisé jusqu'à "
+                                f"{self.quota_hold[1]}, appels modèle sautés")
+            self.counts["quota_skipped"] += 1
         stock = self.counts["stock_before"] = self.stock()
         room = max(0, self.args.stock - stock)
         pool, rejudge = self.candidates(), False
@@ -1566,7 +1713,7 @@ class Triage:
             pool = self.candidates(rejudge=True)  # PLT-533: an empty queue judges put-aside tickets again
             if pool:
                 self.journal.append(f"file vide : {len(pool)} ticket(s) écarté(s) rejugé(s)")
-        batch = pool[:self.args.batch] if room else []
+        batch = pool[:self.args.batch] if room and not self.quota_hold else []
         self.journal.append(f"file : {stock} ticket(s) en attente, {room} place(s), "
                             f"{len(pool)} candidat(s) non jugé(s), {len(batch)} envoyé(s) au modèle")
         if batch and rejudge:
@@ -1576,6 +1723,9 @@ class Triage:
             try:
                 verdicts = self.ask_model(block.group(1), batch, zones, room)
                 self.apply_verdicts(verdicts, batch, zones, room)
+            except QuotaSkipped as error:
+                self.counts["quota_skipped"] += 1
+                self.journal.append(f"triage : quota MiniMax épuisé en cours de passage, appel sauté : {error}")
             except TriageError as error:  # the supervisor and the recurring causes still run
                 self.counts["errors"] += 1
                 self.journal.append(f"triage : erreur : {error}")

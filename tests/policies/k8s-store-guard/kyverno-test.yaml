@@ -84,6 +84,24 @@ results:
   kind: ExternalSecret
   policy: eso-k8s-store-guard
   resources:
+  - rhdh-gateway-token
+  result: pass
+- isValidatingPolicy: true
+  kind: ExternalSecret
+  policy: eso-k8s-store-guard
+  resources:
+  - rhdh-token-other-namespace
+  result: fail
+- isValidatingPolicy: true
+  kind: ExternalSecret
+  policy: eso-k8s-store-guard
+  resources:
+  - rhdh-other-secret
+  result: fail
+- isValidatingPolicy: true
+  kind: ExternalSecret
+  policy: eso-k8s-store-guard
+  resources:
   - oidc-other-namespace
   result: fail
 - isValidatingPolicy: true

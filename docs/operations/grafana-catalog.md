@@ -85,7 +85,7 @@ catalogue now holds ten:
 | 40 — Software Factory | CI Writes & Stability | `ci-writes-stability` | later addition (PLT-935): read-only view of the CI runner writes (Go/day per workload and per namespace), OOM kills and evictions, measured from Prometheus against the 134 and 290 Go/day baselines |
 | 90 — Advanced Diagnostics | Prometheus & Scrape Diagnostics | `9fa0d141-d019-4ad7-8bc5-42196ee308bd` | preserve useful Prometheus Overview URL |
 
-The first eight are the operational target. The ninth is intentionally an
+The first nine are the operational target. The tenth is intentionally an
 advanced diagnostic view, not another landing page.
 
 ## Keep / merge / advanced / disable matrix

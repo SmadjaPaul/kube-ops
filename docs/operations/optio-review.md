@@ -44,7 +44,7 @@ sept tests des gardes d'accès des agents (`kubectl-rw-exec`, `investigation-rea
 seulement les sous-checks npm.
 
 Le contrôle `scripts/check-bash-tests-ci-contract.sh` refuse une entrée de cette liste absente de
-`scripts/check-bash-tests.list` (la porte locale, `just check`) ou inexistante : la CI ne peut pas jouer un
+`scripts/check-bash-tests.list` (la porte locale, `mise run check`) ou inexistante : la CI ne peut pas jouer un
 test que la porte locale ignore, ni un fichier absent du dépôt. Le test
 `tests/harness/check-bash-tests-ci-contract-test.sh` refuse de même qu'un des quatre groupes ci-dessus
 disparaisse de la liste CI.

@@ -39,6 +39,8 @@ class TenantContractTest(unittest.TestCase):
         self.assertEqual(source["chart"], "hermes-agent")
         self.assertEqual(source["targetRevision"], "1.31.0")
         values = values_from(document)
+        # PLT-952: le chart rend sinon un Job de test PostSync (hermes-test) qui échoue (config.yaml absent).
+        self.assertEqual(values["tests"], {"enabled": False})
         self.assertEqual(values["image"]["repository"], "nousresearch/hermes-agent")
         self.assertEqual(values["image"]["tag"],
                          "v0.23.6@sha256:0baca7f8fc79c3cac0b06d3537e8d2e98b5ee1283f2d7d73a763d42cabfa579b")

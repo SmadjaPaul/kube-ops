@@ -54,6 +54,7 @@ class World:
         self.closed = list(closed)  # closed tickets returned by the OptioRecurring query
         self.writes, self.calls = [], []
         self.github_auth, self.auth_leaks = [], []
+        self.prom = None  # PLT-962 : samples of the Prometheus result ; int = HTTP status of a failed read
 
     def http(self, method, url, headers, body=None):
         self.calls.append((method, url))
@@ -62,6 +63,11 @@ class World:
             self.github_auth.append(auth)
         elif "SECRET-github" in auth:
             self.auth_leaks.append(url)
+        if "/api/v1/query" in url:
+            assert method == "GET" and "SECRET" not in url
+            if isinstance(self.prom, int):
+                return self.prom, "{}"
+            return 200, json.dumps({"status": "success", "data": {"result": self.prom or []}})
         if url == triage.LINEAR_URL:
             request = json.loads(body)
             query = request["query"]
@@ -175,6 +181,92 @@ class TriageTest(unittest.TestCase):
         self.run_pass(world, [{"id": "PLT-1", "verdict": "take", "repo": "kube-ops"}], apply=False)
         self.assertEqual([], world.writes)
         self.assertEqual(1, self.summary["taken"])
+
+    # --- PLT-962 : garde de quota MiniMax, même sémantique que dispatch.sh (PLT-950) ---
+
+    def quota_samples(self, five=(1, "10%"), weekly=(1, "10%"), api=0, end_ms=1797811200000):
+        """Samples of the minimax-quota-exporter : (status, used_percent) per window."""
+        def sample(name, window, value, **labels):
+            metric = {"__name__": name, "model": "general", **({"window": window} if window else {}), **labels}
+            return {"metric": metric, "value": [0, str(value)]}
+        out = [sample("minimax_quota_api_status_code", None, api)]
+        for window, (status, used) in (("5h", five), ("weekly", weekly)):
+            out.append(sample("minimax_quota_status", window, status))
+            out.append(sample("minimax_quota_end_time_ms", window, end_ms))
+            out.append(sample("minimax_quota_usage_info", window, 0, used_percent=used))
+        return out
+
+    def test_exhausted_quota_skips_every_model_call_and_succeeds(self):
+        for apply in (True, False):
+            world = World([issue("PLT-1")])
+            world.prom = self.quota_samples(weekly=(2, "100%"))
+            self.assertEqual(0, self.run_pass(world, [{"id": "PLT-1", "verdict": "take", "repo": "kube-ops"}], apply=apply))
+            self.assertIn("triage : quota MiniMax weekly épuisé jusqu'à 2026-12-21T00:00:00Z, appels modèle sautés",
+                          self.output)
+            self.assertEqual((0, 0, 0), (self.summary["model_calls"], self.summary["errors"], self.summary["taken"]))
+            self.assertEqual(1, self.summary["quota_skipped"])
+            self.assertEqual([], world.writes)  # no « seen » marker either
+            self.assertFalse((self.dir / "argv").exists())
+
+    def test_exhausted_quota_keeps_the_work_without_model(self):
+        recurring = {"identifier": "PLT-500", "title": "x", "url": "u", "completedAt": OLD}
+        world = World([issue("PLT-1")], closed=[recurring])
+        world.prom = self.quota_samples(five=(2, "100%"))
+        self.assertEqual(0, self.run_pass(world))
+        self.assertIn("5h épuisé", self.output)
+        self.assertEqual(0, self.summary["model_calls"])
+
+    def test_both_windows_exhausted_name_the_latest_reset(self):
+        world = World([issue("PLT-1")])
+        world.prom = self.quota_samples(five=(2, "100%"), weekly=(2, "100%"))
+        world.prom[2]["value"][1] = "1797724800000"  # 5h reset, a day before the weekly one
+        self.assertEqual(0, self.run_pass(world))
+        self.assertIn("weekly épuisé jusqu'à 2026-12-21T00:00:00Z", self.output)
+
+    def test_available_quota_leaves_the_pass_unchanged(self):
+        world = World([issue("PLT-1")])
+        world.prom = self.quota_samples(five=(1, "85%"), weekly=(3, ""))
+        self.assertEqual(0, self.run_pass(world, [{"id": "PLT-1", "verdict": "take", "repo": "kube-ops"}]))
+        self.assertEqual((1, 1, 0), (self.summary["model_calls"], self.summary["taken"], self.summary["quota_skipped"]))
+
+    def test_absent_or_unreadable_quota_measure_leaves_the_pass_unchanged(self):
+        stale = [s for s in self.quota_samples(weekly=(2, "100%")) if s["metric"].get("window") != "weekly"]
+        failed_api = self.quota_samples(weekly=(2, "100%"), api=1)
+        no_end = [s for s in self.quota_samples(weekly=(2, "100%")) if s["metric"]["__name__"] != "minimax_quota_end_time_ms"]
+        for prom in (None, [], stale, failed_api, no_end, 503):
+            world = World([issue("PLT-1")])
+            world.prom = prom
+            verdict = [{"id": "PLT-1", "verdict": "take", "repo": "kube-ops"}]
+            self.assertEqual(0, self.run_pass(world, verdict), prom)
+            self.assertEqual((1, 1, 0), (self.summary["model_calls"], self.summary["taken"], self.summary["quota_skipped"]), prom)
+            self.assertNotIn("appels modèle sautés", self.output)
+
+    def test_429_during_the_pass_is_counted_apart_and_does_not_fail(self):
+        world = World([issue("PLT-1")])
+        self.run_pass(world)
+        (self.dir / "reply").write_text(json.dumps({
+            "is_error": True, "result": "API Error: Request rejected (429) · The Token Plan usage limit has been reached"}))
+        argv = ["--select-actions", str(ROOT / "scripts/optio/select-actions.sh"),
+                "--instructions", str(ROOT / "docs/operations/optio-triage.md"), "--apply"]
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            status = triage.main(argv, self.env, World([issue("PLT-2")]).http, NOW)
+        summary = json.loads(out.getvalue().strip().splitlines()[-1])
+        self.assertEqual(0, status)
+        self.assertEqual((1, 0), (summary["quota_skipped"], summary["errors"]))
+        self.assertIn("quota MiniMax épuisé en cours de passage", out.getvalue())
+
+    def test_other_model_errors_still_fail_the_pass(self):
+        world = World([issue("PLT-1")])
+        self.run_pass(world)
+        (self.dir / "reply").write_text(json.dumps({"is_error": True, "result": "API Error: 500 internal"}))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            status = triage.main(["--select-actions", str(ROOT / "scripts/optio/select-actions.sh"),
+                                  "--instructions", str(ROOT / "docs/operations/optio-triage.md"), "--apply"],
+                                 self.env, World([issue("PLT-2")]).http, NOW)
+        self.assertEqual(1, status)
+        self.assertEqual(0, json.loads(out.getvalue().strip().splitlines()[-1])["quota_skipped"])
 
     def test_ineligible_tickets_never_reach_the_model(self):
         blocker = {"type": "blocks", "issue": {"identifier": "PLT-9", "state": {"type": "started"}}}
@@ -516,6 +608,69 @@ class TriageTest(unittest.TestCase):
         self.run_pass(more)
         self.assertEqual(["issueUpdate"], self.names(more))
         self.assertIn("| 4 |", more.writes[0][1]["input"]["description"])
+
+    def test_cancelled_tasks_and_their_cost_are_in_the_recurring_table(self):
+        def cancelled(n, cost):
+            return {"id": f"c{n}", "title": f"[PLT-{n}] x", "state": "cancelled", "agentType": "pi",
+                    "costUsd": cost, "completedAt": "2026-11-27T10:00:00.000Z"}
+        world = World([], tasks=[cancelled(1, 2.5), cancelled(2, "3.25"), cancelled(3, None)])
+        self.run_pass(world)
+        created = world.writes[0][1]["input"]["description"]
+        self.assertIn("| tâche annulée | 3 | 2026-11-27 10:00 UTC |", created)
+        self.assertIn("Coût estimé (costUsd des tâches) : tâche annulée 5.75 $.", created)
+        few = World([], tasks=[cancelled(1, 2.5), cancelled(2, 1)])
+        self.run_pass(few)
+        self.assertEqual([], few.writes)
+
+    def test_pod_impossible_criteria_are_blocked_not_taken(self):
+        cases = {
+            "PLT-1": "Critère de fin : `just check` complet vert.",
+            "PLT-2": "Corriger.\n\n## Critère de fin\n`just check` : tous les tests verts.",
+            "PLT-3": "## Critère de fin\nLe test long tourne en arrière-plan.",
+            "PLT-4": "## Critère de fin\nApplication Synced/Healthy observée dans Argo.",
+            "PLT-5": "## Critère de fin\n`kubectl get pod` Ready.",
+            "PLT-6": "## Critère de fin\n`mise run check` vert.",
+            "PLT-7": "## Critère de fin\nPrometheus remonte la série. Niveau: RUNTIME.",
+            "PLT-8": "Critère de fin : rien.\n\n## Critère de fin\nArgo Synced.",
+        }
+        issues = [issue(k, description=v) for k, v in cases.items()]
+        world = World(issues)
+        self.run_pass(world, [{"id": k, "verdict": "take", "repo": "kube-ops"} for k in cases])
+        self.assertEqual(sorted("id-" + k for k in cases),
+                         sorted(i for i, label in self.labelled(world) if label == "l-Needs-operator"))
+        self.assertNotIn("l-wip:optio", [label for _, label in self.labelled(world)])
+        body = next(v["input"]["body"] for n, v in world.writes if n == "commentCreate")
+        self.assertIn("impossible dans un pod Optio", body)
+
+    def test_pod_possible_criteria_are_still_taken(self):
+        cases = {
+            "PLT-1": "Contexte : Argo applique ensuite.\n\n## Critère de fin\n`just check-fast` vert.",
+            "PLT-2": "## Critère de fin\nTests verts.\n\n## Contexte\nVérifier avec kubectl get pod.",
+            "PLT-3": "## Critère de fin\nLe script n'appelle plus kubectl.",
+            "PLT-4": "## Critère de fin\nLe test kubectl-ro passe.",
+            "PLT-5": "## Critère de fin\nRègle Prometheus présente dans le YAML (promtool test).",
+            "PLT-6": "## Critère de fin\nDocs argo-rollouts à jour.",
+            "PLT-7": "## Critère de fin\nSuite complète non requise ; `just check-all` hors sujet.",
+            "PLT-8": "Corriger le script. Argo et kubectl en contexte, sans section de critère.",
+            "PLT-9": "Critère de fin : tests verts.\nNotes : kubectl get pod, Niveau: RUNTIME ailleurs.",
+        }
+        world = World([issue(k, description=v + "\nDépôt: kube-ops") for k, v in cases.items()])
+        self.run_pass(world, [{"id": k, "verdict": "take", "repo": "kube-ops"} for k in cases])
+        taken = sorted(i for i, label in self.labelled(world) if label == "l-wip:optio")
+        self.assertEqual(sorted("id-" + k for k in cases), taken)
+
+    def test_pod_impossible_reads_the_criterion_section_only(self):
+        self.assertIsNone(triage.pod_impossible("kubectl get pod, Synced"))
+        self.assertIsNone(triage.pod_impossible("Contexte Argo\n## Critère de fin\nPR mergée"))
+        self.assertIsNone(triage.pod_impossible("## Critère de fin\nPR.\nNotes : just check complet"))
+        self.assertIsNotNone(triage.pod_impossible("## Critère de fin\nPR.\n## Autre\n## Critère de fin\njust check"))
+
+    def test_cancelled_review_tasks_are_not_counted(self):
+        tasks = [{"id": f"r{n}", "title": f"[REVUE PR-{n} x]", "state": "cancelled",
+                  "completedAt": "2026-11-27T10:00:00.000Z"} for n in range(4)]
+        world = World([], tasks=tasks)
+        self.run_pass(world)
+        self.assertEqual([], world.writes)
 
     def test_successful_tasks_without_pull_request_are_not_recurring_failures(self):
         titles = ("[REVUE PR-2217 c198bfbd]", "[CORRIGE PR-2208 1]", "[PLT-9] vérification RUNTIME")

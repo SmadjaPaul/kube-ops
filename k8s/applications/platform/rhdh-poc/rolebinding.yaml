@@ -1,0 +1,18 @@
+# Lecture du plugin Kubernetes de RHDH dans son propre namespace. ClusterRole rhdh-poc-readonly et liste fermée des
+# autres namespaces : k8s/infrastructure/security/rhdh-readonly/rbac.yaml. Aucun ClusterRoleBinding.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: rhdh-poc-readonly
+  namespace: rhdh-poc
+  labels:
+    app.kubernetes.io/name: rhdh-poc-readonly
+    app.kubernetes.io/part-of: security
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: rhdh-poc-readonly
+subjects:
+  - kind: ServiceAccount
+    name: rhdh-poc-k8s-readonly
+    namespace: rhdh-poc

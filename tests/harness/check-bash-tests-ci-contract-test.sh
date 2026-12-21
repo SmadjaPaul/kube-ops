@@ -62,7 +62,7 @@ for entry in "${optio_tests[@]}"; do
 done
 
 # --- la liste CI declare les tests de verification apres merge et de livraison -----------
-# PLT-631 : ces contrats n'etaient joues que par la porte locale (`just check`) : la CI
+# PLT-631 : ces contrats n'etaient joues que par la porte locale (`mise run check`) : la CI
 # pouvait etre verte sans jamais avoir joue la verification apres merge ni la livraison.
 delivery_tests=(
   tests/harness/affected-tests-test.sh
@@ -80,7 +80,7 @@ for entry in "${delivery_tests[@]}"; do
 done
 
 # --- la liste CI declare les contrats de sauvegarde, de stockage et de scale-to-zero -----
-# PLT-632 : ces contrats n'etaient joues que par la porte locale (`just check`) : la CI
+# PLT-632 : ces contrats n'etaient joues que par la porte locale (`mise run check`) : la CI
 # pouvait etre verte sans les jouer. La liste CI les declare desormais.
 backup_storage_scale_tests=(
   tests/harness/keda-backup-window-contract-test.sh
@@ -104,7 +104,7 @@ done
 # --- la liste CI declare les tests des gardes d'acces des agents -------------------------
 # PLT-633 : les gardes d'acces des agents (lecture seule, ecritures bornees, session
 # partagee, mode in-cluster, memoire, e2e, couverture de sauvegarde) n'etaient joues que
-# par la porte locale (`just check`) : la CI pouvait etre verte sans jamais les jouer.
+# par la porte locale (`mise run check`) : la CI pouvait etre verte sans jamais les jouer.
 agent_guard_tests=(
   tests/agent-guard/kubectl-rw-exec-test.sh
   tests/agent-guard/investigation-read-path-test.sh

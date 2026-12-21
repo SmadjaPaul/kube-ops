@@ -208,3 +208,4 @@ tests/harness/pr-size-warning-test.sh
 # ecritures CI.
 tests/harness/ci-writes-dashboard-test.sh
 tests/harness/ci-write-measurement-test.sh
+tests/harness/mise-args-no-shell-reinterpretation-test.sh

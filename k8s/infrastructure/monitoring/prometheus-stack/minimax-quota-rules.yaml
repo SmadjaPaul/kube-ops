@@ -1,0 +1,48 @@
+# PLT-949: alertes sur l'etat officiel des fenetres du forfait MiniMax Token Plan (metriques de
+# json_exporter, namespace agentgateway). Statuts : 1 actif, 2 epuise, 3 sans limite.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: minimax-quota
+  namespace: monitoring
+  labels:
+    release: kube-prometheus-stack
+spec:
+  groups:
+    - name: minimax-quota
+      rules:
+        - alert: MiniMaxQuotaWindowExhausted
+          expr: minimax_quota_status == 2
+          for: 2m
+          labels:
+            severity: warning
+          annotations:
+            runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#minimaxquotawindowexhausted
+            summary: MiniMax Token Plan window {{ $labels.window }} is exhausted.
+            description: >-
+              The {{ $labels.window }} window of the shared MiniMax key ({{ $labels.model }}) is exhausted.
+              Reset at {{ with printf "minimax_quota_end_time_ms{window=%q,model=%q} / 1000" $labels.window $labels.model | query }}{{ . | first | value | humanizeTimestamp }}{{ end }} UTC.
+        - alert: MiniMaxQuotaWeeklyHigh
+          expr: minimax_quota_usage_info{window="weekly", used_percent=~"(8[0-9]|9[0-9]|100)(\\.[0-9]+)?%"}
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#minimaxquotaweeklyhigh
+            summary: MiniMax weekly window at {{ $labels.used_percent }}.
+            description: >-
+              The weekly window of the shared MiniMax key ({{ $labels.model }}) is at {{ $labels.used_percent }}.
+              Reset at {{ with printf "minimax_quota_end_time_ms{window=%q,model=%q} / 1000" $labels.window $labels.model | query }}{{ . | first | value | humanizeTimestamp }}{{ end }} UTC.
+        - alert: MiniMaxQuotaExporterDown
+          expr: |-
+            up{namespace="agentgateway", service="minimax-quota-exporter"} == 0
+            or minimax_quota_api_status_code != 0
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#minimaxquotaexporterdown
+            summary: The MiniMax quota state is no longer readable.
+            description: >-
+              The scrape of the MiniMax remains_percent API fails, or the API answers a non-zero base_resp.status_code
+              (1016 invalid key, 1003 refused). The window metrics are stale or missing.

@@ -348,6 +348,75 @@ binds:
           # enforced by Authentik at token issuance (application policy binding); this gateway then
           # requires exp, sub, aud=mcp-engineering and iss on every call (strict mode).
           # First slice: provider read-only endpoint AND an explicit tool allowlist. offline_access is kept on purpose (refresh for a permanent agent, same contract as mcp-paul-hermes); it grants no write: the Linear key is read-scoped.
+          # PLT-961 (Paul, 19/12): read-only route for the Optio agent pods, the 13 repositories listed
+          # in the engineering-github-read generator (external-secrets.yaml) and Linear. Own identity, never the Hermes one: a static key that Paul
+          # stores in Optio. Only its SHA-256 is here (a 256-bit random key cannot be recovered from it),
+          # so this route needs no Doppler key, no ExternalSecret and no mount. The key is checked before
+          # any tool call; the route has no write tool and no OAuth discovery path. Hardening later: one
+          # key per pool, a rotation date, per-repository scope (PLT-961 follow-up).
+          - name: optio
+            matches:
+              - path: {exact: /optio/mcp}
+            policies:
+              apiKey:
+                mode: strict
+                keys:
+                  - keyHash: "sha256:4ad0af3b0e3d1336b46a93fd61b9455ab8e6d505ec95c91cce49c5fa4f316571"
+                    metadata: {name: optio-agents, owner: optio}
+              mcpAuthorization:
+                rules:
+                  - allow: >-
+                      mcp.tool.target == "linear" && mcp.tool.name in ["list_issues", "get_issue", "list_projects", "get_project", "list_comments", "list_milestones", "get_milestone"]
+                  - allow: >-
+                      mcp.tool.target == "github" && mcp.tool.name in ["get_file_contents", "list_branches", "list_commits", "list_pull_requests", "pull_request_read", "list_issues", "issue_read", "search_repositories", "search_code"]
+                  - allow: >-
+                      mcp.tool.target == "rhdh" && mcp.tool.name in ["software-catalog-mcp-extras.query-catalog-entities", "techdocs-mcp-extras.fetch-techdocs", "techdocs-mcp-extras.retrieve-techdocs-content", "techdocs-mcp-extras.analyze-techdocs-coverage", "search.query"]
+              mcpGuardrails:
+                processors:
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      mcp.params.name.endsWith("list_comments") &&
+                      !(has(mcp.params.arguments) && has(mcp.params.arguments.limit) &&
+                        int(mcp.params.arguments.limit) >= 1 && int(mcp.params.arguments.limit) <= 10)
+                    reject: list_comments needs a limit between 1 and 10
+              localRateLimit: *limits
+              requestHeaderModifier: *headers
+              timeout: *timeouts
+            backends:
+              - mcp:
+                  statefulMode: stateless
+                  prefixMode: always
+                  targets:
+                    # Same read-scoped upstream credentials as the engineering route (mounted once).
+                    - name: linear
+                      mcp:
+                        host: https://mcp.linear.app/mcp/readonly
+                      policies:
+                        backendAuth:
+                          key:
+                            value: {file: /secrets/engineering-linear/api-key}
+                        http:
+                          requestTimeout: 30s
+                    - name: github
+                      mcp:
+                        host: https://api.githubcopilot.com/mcp/
+                      policies:
+                        backendAuth:
+                          key:
+                            value: {file: /secrets/engineering-github/token}
+                        http:
+                          requestTimeout: 30s
+                    # Knowledge portal (catalog, TechDocs): agent-headless token, read plugins only on the RHDH side.
+                    - name: rhdh
+                      mcp:
+                        host: http://rhdh-poc-developer-hub.rhdh-poc.svc.cluster.local:7007/api/mcp-actions/v1
+                      policies:
+                        backendAuth:
+                          key:
+                            value: {file: /secrets/rhdh/token}
+                        http:
+                          requestTimeout: 30s
           - name: engineering
             matches:
               - path: {exact: /engineering/mcp}
@@ -378,6 +447,8 @@ binds:
                       mcp.tool.target == "github" && mcp.tool.name in ["get_file_contents", "list_branches", "list_commits", "list_pull_requests", "pull_request_read", "list_issues", "issue_read", "search_repositories"]
                   - allow: >-
                       mcp.tool.target == "optio" && mcp.tool.name in ["optio_list_work", "optio_get_work", "optio_list_runs"]
+                  - allow: >-
+                      mcp.tool.target == "rhdh" && mcp.tool.name in ["software-catalog-mcp-extras.query-catalog-entities", "techdocs-mcp-extras.fetch-techdocs", "techdocs-mcp-extras.retrieve-techdocs-content", "techdocs-mcp-extras.analyze-techdocs-coverage", "search.query"]
               # Paul, 14/12: Hermes manages deliveries and the roadmap on existing tickets. Refused:
               # delete and archive (no such tool), administration, removal of the human gates, and the
               # factory markers in comments. The write key is wider than these rules: they are the only
@@ -509,5 +580,15 @@ binds:
                         backendAuth:
                           key:
                             value: {file: /secrets/engineering-optio/token}
+                        http:
+                          requestTimeout: 30s
+                    # Knowledge portal (catalog, TechDocs): agent-headless token, read plugins only on the RHDH side.
+                    - name: rhdh
+                      mcp:
+                        host: http://rhdh-poc-developer-hub.rhdh-poc.svc.cluster.local:7007/api/mcp-actions/v1
+                      policies:
+                        backendAuth:
+                          key:
+                            value: {file: /secrets/rhdh/token}
                         http:
                           requestTimeout: 30s

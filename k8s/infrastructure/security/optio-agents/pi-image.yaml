@@ -1,4 +1,5 @@
-# PLT-542: the Pi image, for the agent pods of the admitted repositories only. Optio 0.26.9 has no image
+# PLT-542: the Pi image, for the agent pods of the admitted repositories only (exactly `pi.admit` of
+# scripts/optio/pi-release.json, checked by tests/harness/optio-pi-image-test.sh; PLT-960). Optio 0.26.9 has no image
 # per repository (the task worker passes the preset alone, and every preset shares one prefix and one
 # tag), and it cannot set imagePullSecrets on the pods it creates. This policy changes, at pod
 # creation, the image of the main container and adds the pull secret `optio-ghcr-pull`. The other
@@ -31,7 +32,7 @@ spec:
           [
             JSONPatch{op: "test", path: "/spec/containers/0/name", value: "main"},
             JSONPatch{op: "replace", path: "/spec/containers/0/image",
-              value: "ghcr.io/smadjapaul/factory-optio-pi@sha256:2c72c2f5cd70d774dcb01740ed0620356afa7b131215b51cd17e481cec0f6dbd"},
+              value: "ghcr.io/smadjapaul/factory-optio-pi@sha256:cef59acf9a9fbd9c85b9d7ccb5cb7f38b3e60bed2f00e3457b0e5ae358362f11"},
             JSONPatch{op: "add", path: "/spec/imagePullSecrets",
               value: [{"name": "optio-ghcr-pull"}]}
           ]
@@ -57,9 +58,15 @@ spec:
         - key: optio.repo-url
           operator: In
           values:
-            - https___github.com_smadjapaul_terraform-provider-aiostreams
             - https___github.com_smadjapaul_agent-harness
             - https___github.com_smadjapaul_website
+            - https___github.com_smadjapaul_kube-ops
+            - https___github.com_smadjapaul_atlas
+            - https___github.com_smadjapaul_homelab-infra
+            - https___github.com_smadjapaul_ha-config
+            - https___github.com_smadjapaul_terraform-provider-polyfin
+            - https___github.com_smadjapaul_terraform-provider-aiostreams
+            - https___github.com_smadjapaul_content-factory
 
 ---
 apiVersion: admissionregistration.k8s.io/v1
@@ -98,6 +105,12 @@ spec:
         - key: optio.repo-url
           operator: In
           values:
-            - https___github.com_smadjapaul_terraform-provider-aiostreams
             - https___github.com_smadjapaul_agent-harness
             - https___github.com_smadjapaul_website
+            - https___github.com_smadjapaul_kube-ops
+            - https___github.com_smadjapaul_atlas
+            - https___github.com_smadjapaul_homelab-infra
+            - https___github.com_smadjapaul_ha-config
+            - https___github.com_smadjapaul_terraform-provider-polyfin
+            - https___github.com_smadjapaul_terraform-provider-aiostreams
+            - https___github.com_smadjapaul_content-factory

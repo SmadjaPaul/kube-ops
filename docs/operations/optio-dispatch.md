@@ -215,6 +215,13 @@ les dépôts admis, et aucun secret. Le travail planifié la télécharge depuis
 `OPTIO_PI_CREDENTIAL_ID` (UUID du credential, pas sa valeur) dans sa commande. `tests/harness/optio-pi-release-test.sh`
 vérifie la forme, les épinglages, l'égalité avec l'image de `pi-image.yaml` et le bundle du profil admis.
 Ajouter un dépôt ou changer une image : PR réservée avec les références épinglées ; pas de canari artificiel.
+Correspondance dépôt → profil → bundle : le champ `factory_profile` de `repos` (export Atlas) choisit la clé de `pi.bundles`.
+Admis (PLT-960, décision de Paul du 19/12 : tous les dépôts du catalogue, durcissement ensuite) : `agent-harness` (profil
+`harness`), `website` (`web`), `kube-ops` (`gitops`), `Atlas` (`atlas`), `homelab-infra` (`iac`), `ha-config` (`home-assistant`), `terraform-provider-polyfin` et
+`terraform-provider-aiostreams` (`go-provider`), `content-factory` (`content`), tous avec un bundle publié (agent-harness#294).
+Risque connu : le durcissement (kube-ops#2781, #2779) n'est pas fait, et yamllint est absent du profil `home-assistant` (NOT_PROVEN). La liste du
+sélecteur de `pi-image.yaml` est exactement `pi.admit` (mutation et garde), vérifiée par `optio-pi-image-test.sh`.
+Aucun dépôt rattachable du catalogue n'est hors admission. Un dépôt du catalogue sans `factory_profile` (Orilue, mes-mots, dev-toolchain) n'est pas rattachable.
 Une admission absente du manifeste reste sur Claude Code. Retour arrière : vider `pi.admit` dans ce fichier
 (effet au passage suivant) ;
 retour complet : retirer `--pi-release` de la commande du travail planifié.
@@ -249,11 +256,33 @@ Limite : un outil long qui n'écrit aucun événement pendant 3 h rend la tâche
 |---|---|
 | D1 conflit masqué | une PR de ce dépôt que l'API Optio dit `mergeable=false` est en conflit, même avec un verdict de checks « cleared » : correction (3 au plus, puis un avis), aucune revue. `mergeable` inconnu : rien |
 | D2 revues en double | aucune revue créée ni reprise tant qu'une revue ou une correction de la PR est active |
-| D3 vérification impossible | pas de tâche de vérification quand le ticket « exige / depuis / sur le Mac » (casse ignorée), ni avant la fin d'un délai « N h après » ou « N jours après », compté depuis le commentaire du triage. Le ticket reste en Todo et reçoit un avis « pas de tâche (raison) », une fois par raison. La lecture est textuelle : une autre formulation n'est pas reconnue |
+| D3 vérification impossible | pas de tâche de vérification quand le ticket « exige / depuis / sur le Mac » (casse ignorée), quand son critère exige une preuve USER (ligne « Niveau: … USER », « USER par Paul » ou « geste de Paul », PLT-951) ou qu'il porte `Needs-operator` (avis « exige une preuve USER » ou « label Needs-operator »), ni avant la fin d'un délai « N h après » ou « N jours après », compté depuis le commentaire du triage. Le ticket reste en Todo et reçoit un avis « pas de tâche (raison) », une fois par raison. La lecture est textuelle : une autre formulation n'est pas reconnue |
 | D4 tâches périmées | hors dépôt principal, une tâche `needs_attention` dont la PR est mergée ou fermée est annulée (10 lectures au plus par passage). Une reprise finie sur la tête ne bloque plus un conflit apparu ensuite : nouvelle reprise après 1 h, 3 au plus, jamais sur un brouillon |
 | D5 check indicatif | un échec de `stateful-plan` seul (non requis, `continue-on-error`) ne lance aucune correction (`ADVISORY_CHECKS`). Les autres checks, requis ou non, sont corrigés. La consigne de merge ne change pas : un check rouge interdit toujours le merge |
 
+## Quota MiniMax mesuré (PLT-950)
+
+En tête de passage (avant le calcul des places), le dispatch lit l'état réel du quota MiniMax dans le Prometheus du
+cluster (`PROMETHEUS_URL`, défaut `http://kube-prometheus-stack-prometheus.monitoring.svc.cluster.local:9090`, une
+requête `GET /api/v1/query`) : `minimax_quota_status`, `minimax_quota_end_time_ms` et l'étiquette `used_percent` de
+`minimax_quota_usage_info`, modèle `general`, fenêtres `5h` et `weekly`, plus `minimax_quota_api_status_code`
+([minimax-quota.md](minimax-quota.md)). Le flux est ouvert par la politique `optio-agents` (egress vers les pods
+`prometheus` du namespace `monitoring`, port 9090 seul).
+
+| Mesure | Effet sur la réserve « passerelle » (MiniMax, Pi) |
+|---|---|
+| une fenêtre au statut 2 (épuisée) | aucun lancement ni reprise ; ligne `quota MiniMax <fenêtre> épuisé jusqu'à <reset ISO>` dans le journal et dans `skipped` ; reprise au premier passage après le reset |
+| fenêtres au statut 1 ou 3 | la déduction par échecs n'est plus lue pour cette réserve (un échec récent ne bloque plus) |
+| 5 h utilisée à 80 % ou plus, ou hebdomadaire à 90 % ou plus (statut 1) | une seule place (les autres cas gardent `--slots`, 3 par défaut) |
+
+**Échec fermé.** Réponse illisible, métrique absente ou périmée (Prometheus ne sert plus un échantillon de plus de
+5 min), `api_status_code` absent ou non nul, pourcentage illisible : aucune mesure, la garde PLT-603 ci-dessus reste en
+vigueur à l'identique (et les places par défaut). La réserve « abonnement » (Claude Code) n'a pas de métrique : elle
+garde la déduction par échecs dans tous les cas.
+
 ## Garde quota (PLT-603)
+
+Repli depuis PLT-950 pour la réserve passerelle (mesure absente), et garde permanente de l'abonnement Claude.
 
 Quota vide, un lancement ne produit que des 429 : 430 réponses 429 relevées le 29/11, et une relance de PLT-483 sur
 un quota vide. Le dispatch déduit l'état du quota de `GET /api/tasks`, sans appel au modèle, sans clé et sans appel
@@ -539,7 +568,7 @@ prouvée, avec le commentaire « Reste : preuve RUNTIME ». Le dispatch ne le pr
 `OptioVerify`, lit les tickets Backlog ou Todo qui portent ce commentaire.
 
 * Création : une tâche `[PLT-n] vérification RUNTIME` quand la PR citée par le commentaire (`merge à vérifier
-  <url>`) est mergée (état lu par l'API Optio), sans assigné ni label `Needs-operator`, `Différé`, `Attend:*`,
+  <url>`) est mergée (état lu par l'API Optio), sans assigné ni label `Différé`, `Attend:*`, (`Needs-operator` et critère USER : avis sans tâche, PLT-951)
   `wip:*`, et sans autre tâche active du ticket. Idempotence : aucune seconde tâche tant qu'une tâche de ce nom est
   active ou terminée depuis moins de 24 h ; 3 tâches de vérification au plus par ticket. Elle prend une place
   d'agent, avant les tâches de code, et ne fait pas partie du plafond de 5 créations. Consigne VERIFICATION

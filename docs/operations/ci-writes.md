@@ -87,8 +87,8 @@ l'étiquette de la série.
 
 ## Limites connues
 
-- Une série absente sur la fenêtre s'affiche « aucune série » : c'est une
-  absence, pas un zéro mesuré. Un zéro est un zéro observé.
+- Une série absente sur la fenêtre (workload ou namespace) s'affiche « aucune
+  série » : c'est une absence, pas un zéro mesuré. Un zéro est un zéro observé.
 - L'attribution par workload repose sur la convention de nom du pod runner
   (`<scale-set>-...`). Le rapport vérifie que chaque workload tient dans son
   namespace : il annonce « attribution non établie » si un workload dépasse
@@ -96,7 +96,11 @@ l'étiquette de la série.
   namespaces écrivent (le nom du pod ne porte pas le scale set) ; les valeurs
   par namespace font alors foi. Une fenêtre sans aucune écriture s'annonce
   « aucune mesure ».
-- La fenêtre par défaut est 24 h, celle des bases de PLT-885.
+- La fenêtre par défaut est 24 h, celle des bases de PLT-885. Avec `--days N`,
+  les Go/jour affichés et comparés aux bases sont le volume de la fenêtre
+  divisé par N ; le total de la fenêtre reste affiché à côté.
+- Avec `--input`, le rapport annonce le fichier comme source et précise qu'il
+  ne prouve rien au niveau RUNTIME : seule une lecture du cluster en fait foi.
 
 ## Preuve
 

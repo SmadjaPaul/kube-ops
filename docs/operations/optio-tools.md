@@ -11,13 +11,19 @@ Exploitation générale : [optio.md](optio.md) — règles de revue : [optio-rev
 
 ## Le contrat d'outils
 
-| Source | Rôle |
-|---|---|
-| `mise.toml` | versions exactes des outils (section `[tools]`) |
-| `mise.lock` | URL de l'artefact et somme de contrôle sha256, par plateforme (`linux-x64`, `linux-arm64`) |
+Depuis PLT-925, la source unique des outils est le dépôt public `SmadjaPaul/dev-toolchain`, au SHA complet
+écrit dans `.optio/setup.sh` (`DEV_TOOLCHAIN_SHA`, modules `base kube python node ci`). Le script télécharge
+ce SHA, puis lance `mise install --locked` : le `mise.lock` du SHA donne URL et somme sha256 de chaque outil,
+par plateforme (`linux-x64`, `linux-arm64`). Aucune version n'est recopiée dans `.optio/setup.sh`. mise
+lui-même vient de la release officielle (version et sommes de contrôle écrites dans le script) ; un binaire
+dont la somme diffère est refusé (`SETUP_SUMMARY=BLOCKED reason=mise_checksum_mismatch`), sans repli sur un
+binaire non vérifié. Changer de version d'outil = changer le SHA, par PR.
 
-Les deux fichiers sont lus au moment de l'installation : une version, une URL ou une somme qui change dans
-le dépôt change l'installation, sans retoucher le script.
+Limites connues (revue adverse, PLT-925) : le tarball codeload de dev-toolchain n'a pas de somme propre, le SHA de
+commit complet fixe son contenu et `mise.lock` protège chaque outil ; `scripts/optio/preflight.sh` lit encore le
+`mise.toml` et le `mise.lock` du dépôt, pas ceux de dev-toolchain (suivi à ouvrir). `mise install` et `pip` sont
+bornés par le budget restant (`timeout`) : au-delà, `SETUP_WARN reason=mise_install_timeout`, les outils déjà
+installés sont liés et les autres signalés ABSENT.
 
 ## Ce que fait `.optio/setup.sh`
 
@@ -64,7 +70,7 @@ d'un autre hôte est signalé ABSENT, pas installé.
 | `helm` | 4.3.2 | get.helm.sh | installé |
 | `kubectl` | 1.37.2 | dl.k8s.io | installé |
 
-`gitleaks` sert au hook pre-commit et à `just check` : `scripts/gitleaks-scan.sh` scanne l'index Git avec
+`gitleaks` sert au hook pre-commit et à `mise run check` : `scripts/gitleaks-scan.sh` scanne l'index Git avec
 `.gitleaks.toml` et échoue si le binaire manque. La CI hébergée ne l'exécute pas encore (PLT-583).
 
 ## Ce que PLT-655 change

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # PLT-555 : le lanceur scripts/run-checks-parallel.mjs decide du resultat de la
-# porte locale du depot (`just check` = `npm run check:local`). Aucun test ne le
+# porte locale du depot (`mise run check` = `npm run check:local`). Aucun test ne le
 # couvrait : une regression du lanceur (code de sortie, liste des sous-checks,
 # ordre de restitution) passerait la porte verte sans que personne ne le voie.
 #

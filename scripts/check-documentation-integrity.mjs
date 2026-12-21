@@ -89,6 +89,13 @@ function justRecipes(root) {
   return new Set([...text.matchAll(/^([A-Za-z][\w-]*)(?:\s+[^:]*)?:\s*(?:#.*)?$/gm)].map(([, name]) => name));
 }
 
+function miseTasks(root) {
+  const path = resolve(root, 'mise.toml');
+  if (!existsSync(path)) return new Set();
+  const text = readFileSync(path, 'utf8');
+  return new Set([...text.matchAll(/^\[tasks\.("?)([A-Za-z][\w:-]*)\1\]\s*$/gm)].map(([, , name]) => name));
+}
+
 function packageScripts(root, path) {
   const packagePath = resolve(root, path);
   if (!existsSync(packagePath)) return new Set();
@@ -115,6 +122,7 @@ export function checkAgentDocs(root = ROOT) {
   if (agents.length === 0) return ['no tracked AGENTS.md router found'];
 
   const recipes = justRecipes(root);
+  const tasks = miseTasks(root);
   const rootScripts = packageScripts(root, 'package.json');
   const websiteScripts = packageScripts(root, 'website/package.json');
   for (const name of agents) {
@@ -126,12 +134,13 @@ export function checkAgentDocs(root = ROOT) {
       recipes,
       rootScripts,
       websiteScripts,
+      tasks,
     ));
   }
   return errors;
 }
 
-export function validateAgentText(root, name, source, tracked, recipes, rootScripts, websiteScripts) {
+export function validateAgentText(root, name, source, tracked, recipes, rootScripts, websiteScripts, tasks = new Set()) {
   const errors = [];
   const agentPath = resolve(root, name);
   for (const ref of [...referencedPaths(source)].sort()) {
@@ -145,6 +154,9 @@ export function validateAgentText(root, name, source, tracked, recipes, rootScri
   }
   for (const recipe of [...source.matchAll(/`just ([a-z][\w-]*)/g)].map(([, value]) => value)) {
     if (!recipes.has(recipe) && !CROSS_REPOSITORY_RECIPES.has(recipe)) errors.push(`${name}: unknown just recipe ${recipe}`);
+  }
+  for (const task of [...source.matchAll(/`(?:\.\/bin\/)?mise run ([a-z][\w:-]*)/g)].map(([, value]) => value)) {
+    if (!tasks.has(task)) errors.push(`${name}: unknown mise task ${task}`);
   }
   for (const script of [...source.matchAll(/`npm run ([a-z][\w:-]*)/g)].map(([, value]) => value)) {
     if (!rootScripts.has(script) && !websiteScripts.has(script)) errors.push(`${name}: unknown npm script ${script}`);

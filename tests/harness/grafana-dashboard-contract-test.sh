@@ -274,10 +274,23 @@ check_no_invented_label() { # <dashboard json> <metric prefix> <dashboard name> 
         exit 1
       }
     done
-  done <<<"$(jq -r '[.panels[].targets[]?.expr] | .[]' "$dashboard")"
+  done <<<"$(jq -r '[.panels[].targets[]?.expr | select(test("^minimax_quota_") | not)] | .[]' "$dashboard")"
 }
 
 check_no_invented_label "$factory_dashboard_json" 'optio_' 'Factory Optio' 'Optio 0.26.4'
+
+# PLT-949: the MiniMax quota panels read json_exporter series. Each one must exist in the exporter
+# configuration (metric name, or metric name followed by the key of its `values`).
+minimax_exporter="k8s/applications/platform/agentgateway/minimax-quota-exporter.yaml"
+minimax_config="$(yq -r 'select(.kind == "ConfigMap") | .data."config.yml"' "$minimax_exporter")"
+minimax_series="$(printf '%s\n' "$minimax_config" | yq -r '.modules.minimax.metrics[] | .name as $n | ((.values // {}) | keys | .[] | $n + "_" + .), $n')"
+while IFS= read -r series; do
+  [[ -n "$series" ]] || continue
+  grep -qxF "$series" <<<"$minimax_series" || {
+    echo "the Factory Optio dashboard queries $series, which the MiniMax exporter configuration does not emit" >&2
+    exit 1
+  }
+done < <(jq -r '[.panels[].targets[]?.expr | select(test("^minimax_quota_")) | capture("^(?<m>minimax_quota_[a-z_0-9]+)").m] | unique | .[]' "$factory_dashboard_json")
 
 # --- Agentgateway (PLT-536) --------------------------------------------------
 # The dashboard reads the Prometheus metrics of the gateway itself
@@ -451,6 +464,15 @@ jq -e '
 if rg -n -i 'nodes-aix|nodes-darwin|loki-dashboards|bloom-build|bloom-gateway|defaultDashboardsEnabled: true' \
   k8s/infrastructure/monitoring/prometheus-stack/grafana-catalog.yaml; then
   echo "disabled upstream catalogue leaked into curated catalogue" >&2
+  exit 1
+fi
+
+# The catalogue page counts the dashboards in words: keep it in step with the
+# total (ten: nine operational, the tenth the advanced diagnostic view).
+catalog_doc="docs/operations/grafana-catalog.md"
+if ! grep -qF 'catalogue now holds ten:' "$catalog_doc" ||
+  ! grep -qF 'The first nine are the operational target. The tenth is intentionally an' "$catalog_doc"; then
+  echo "$catalog_doc must count ten dashboards (nine operational, the tenth advanced)" >&2
   exit 1
 fi
 

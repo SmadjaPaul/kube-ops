@@ -13,6 +13,11 @@ spec:
         - matchLabels: {app.kubernetes.io/name: rhdh-poc-smoke}
       toPorts:
         - ports: [{protocol: TCP, port: "7007"}]
+    # mcp-gateway: read-only MCP tools of the agents (Optio route, Hermes Engineering route).
+    - fromEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: mcp-gateway, app: mcp-gateway}
+      toPorts:
+        - ports: [{protocol: TCP, port: "7007"}]
     - fromEndpoints:
         - matchLabels: {k8s:io.kubernetes.pod.namespace: monitoring}
       toPorts:

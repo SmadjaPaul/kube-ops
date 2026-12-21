@@ -171,6 +171,64 @@ bash "$script" --input "$work/partial.json" --sortie "$work/partial.md" >/dev/nu
 grep -qF '| homelab-infra-ci | `homelab-infra-ci-arc` | `arc-runners` | aucune série |' "$work/partial.md" ||
   fail "reason=missing_no_series"
 
+# Un namespace sans série est annoncé, pas remplacé par 0,00 Go/jour.
+grep -qF '| `arc-runners` | aucune série |' "$work/partial.md" ||
+  fail "reason=namespace_missing_no_series"
+grep -qF '| `arc-runners-website` | 2,00 |' "$work/partial.md" ||
+  fail "reason=namespace_row_website"
+grep -qF '| `arc-runners` | 0,00 |' "$work/partial.md" && fail "reason=namespace_absent_as_zero"
+# Un workload mesuré dont le namespace n'a aucune série : attribution non établie.
+cat >"$work/ns-missing.json" <<'JSON'
+{
+  "writes": {"status":"success","data":{"resultType":"vector","result":[
+    {"metric":{"workload":"website"},"value":[1734600000,"2000000000"]}
+  ]}},
+  "writes_namespace": {"status":"success","data":{"resultType":"vector","result":[]}},
+  "oom": {"status":"success","data":{"resultType":"vector","result":[]}},
+  "evictions": {"status":"success","data":{"resultType":"vector","result":[]}}
+}
+JSON
+bash "$script" --input "$work/ns-missing.json" --sortie "$work/ns-missing.md" >/dev/null 2>&1 ||
+  fail "reason=ns_missing_script_failed"
+grep -qF 'Attribution par workload : non établie.' "$work/ns-missing.md" ||
+  fail "reason=ns_missing_attribution_established"
+
+# Fenêtre de 7 jours : increase compte les 7 jours, le rapport divise par 7
+# avant d'afficher des Go/jour et de comparer aux bases d'un jour.
+bash "$script" --days 7 --input "$work/fixture.json" --sortie "$work/week.md" >/dev/null 2>&1 ||
+  fail "reason=week_script_failed"
+grep -qF '| homelab-infra-ci | `homelab-infra-ci-arc` | `arc-runners` | 1,91 | 0 | 0 |' "$work/week.md" ||
+  fail "reason=week_row_not_per_day"
+grep -qF 'Total CI (5 workloads) : 2,63 Go/jour** (18,40 Go sur la fenêtre)' "$work/week.md" ||
+  fail "reason=week_total_not_per_day"
+grep -qF '| `arc-runners` | 2,86 |' "$work/week.md" || fail "reason=week_namespace_not_per_day"
+grep -qF '| Référence | 134 Go/jour | -98,0 % | sous la référence |' "$work/week.md" ||
+  fail "reason=week_reference_not_per_day"
+
+# Provenance : un fichier --input n'est jamais présenté comme une lecture du
+# cluster (une fixture ne vaut pas preuve RUNTIME).
+grep -qF 'Source : fichier local `fixture.json`' "$report" || fail "reason=input_provenance_missing"
+grep -qF 'via le proxy de lecture' "$report" && fail "reason=input_claims_cluster_read"
+grep -qF 'les valeurs viennent des métriques du cluster' "$report" &&
+  fail "reason=input_claims_cluster_metrics"
+
+# Lecture du cluster (faux wrapper qui répond) : la source annoncée est
+# Prometheus via kubectl-ro.
+cat >"$work/ok-kubectl-ro.sh" <<'SH'
+#!/usr/bin/env bash
+cat <<'JSON'
+{"status":"success","data":{"resultType":"vector","result":[
+  {"metric":{"workload":"website","namespace":"arc-runners-website"},"value":[1734600000,"1000000000"]}
+]}}
+JSON
+SH
+chmod +x "$work/ok-kubectl-ro.sh"
+KUBECTL_RO_SCRIPT="$work/ok-kubectl-ro.sh" bash "$script" --sortie "$work/live.md" >/dev/null 2>"$work/err-live" ||
+  fail "reason=live_script_failed detail=$(tr -d '\n' <"$work/err-live" | cut -c1-200)"
+grep -qF 'via le proxy de lecture `scripts/kubectl-ro.sh`' "$work/live.md" ||
+  fail "reason=live_provenance_missing"
+grep -qF 'fichier local' "$work/live.md" && fail "reason=live_claims_file"
+
 # Sans accès à Prometheus, le script échoue et n'invente aucune valeur.
 cat >"$work/fake-kubectl-ro.sh" <<'SH'
 #!/usr/bin/env bash

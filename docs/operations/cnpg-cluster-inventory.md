@@ -2,7 +2,7 @@
 
 Règle (D-2026-11-13-02, jalon J4 Atlas ; texte dans `homelab-infra/docs/decisions.md`) : toute nouvelle base PostgreSQL va dans un cluster CNPG partagé (`pg-shared`). Quatre exceptions écrites au maximum : Authentik, Immich, Matrix, Factory (retirée, PLT-478 : plus aucun cluster). Une 5e exception exige une décision de Paul.
 
-La garde `tests/harness/cnpg-cluster-allowlist-test.sh` (lancée par `just check`) refuse tout `Cluster` `postgresql.cnpg.io` absent de la table ci-dessous. Ajouter une ligne ici n'est donc pas un contournement : une ligne `à consolider` ou `partagé` créée après le 13/11/2026 est refusée en revue. Seule une ligne d'exception existante peut couvrir un cluster supplémentaire de la même application.
+La garde `tests/harness/cnpg-cluster-allowlist-test.sh` (lancée par `mise run check`) refuse tout `Cluster` `postgresql.cnpg.io` absent de la table ci-dessous. Ajouter une ligne ici n'est donc pas un contournement : une ligne `à consolider` ou `partagé` créée après le 13/11/2026 est refusée en revue. Seule une ligne d'exception existante peut couvrir un cluster supplémentaire de la même application.
 
 La consolidation se fait au fil de l'eau, une base à la fois, avec restauration prouvée (PLT-221) avant de retirer l'ancien cluster. Aucune migration de masse (PLT-169).
 

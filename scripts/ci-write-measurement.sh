@@ -23,12 +23,14 @@
 #                                         [--input FICHIER] [--sortie FICHIER]
 #
 # Options :
-#   --days N        fenêtre de mesure, en jours (1 par défaut).
+#   --days N        fenêtre de mesure, en jours (1 par défaut) ; les Go/jour
+#                   sont le volume de la fenêtre divisé par N.
 #   --cluster C     cluster lu (homelab par défaut, oracle-a1 possible).
 #   --input F       réponses Prometheus locales (JSON) au lieu du cluster : le
 #                   fichier contient les clés writes, writes_namespace, oom et
 #                   evictions (une réponse vector Prometheus par clé). Mode
-#                   hors ligne, utilisé par les tests.
+#                   hors ligne, utilisé par les tests ; le rapport annonce alors
+#                   le fichier comme source, jamais le cluster.
 #   --sortie F      rapport écrit dans F (stdout par défaut).
 #
 # Codes de sortie : 0 (rapport rendu), 1 (usage), 2 (Prometheus inaccessible :
@@ -217,15 +219,30 @@ count_for() { # count_for <famille> <workload> -> entier
   fi
 }
 
-namespace_bytes() { # namespace_bytes <namespace> -> octets écrits
+# Vide si la série du namespace est absente : une absence n'est pas un zéro.
+namespace_bytes() { # namespace_bytes <namespace> -> octets écrits, ou vide
   jq -r --arg ns "$1" '
     [ (.data.result // [])[] | select(.metric.namespace == $ns) | .value[1] ]
-    | if length == 0 then 0 else (.[0] | tonumber) end
+    | if length == 0 then "" else (.[0] | tonumber) end
   ' "$WORK/writes_namespace.json"
+}
+
+# increase(...[Nd]) compte toute la fenêtre : les valeurs affichées en Go/jour
+# et comparées aux bases d'un jour sont divisées par le nombre de jours.
+per_day() { # per_day <octets sur la fenêtre> -> octets par jour
+  awk -v bytes="${1:-0}" -v d="$days" 'BEGIN { printf "%.0f", bytes / d }'
 }
 
 go_format() { # go_format <octets> -> "12,34"
   awk -v bytes="${1:-0}" 'BEGIN { printf "%.2f", bytes / 1000000000 }' | tr '.' ','
+}
+
+go_day_cell() { # go_day_cell <octets sur la fenêtre, ou vide> -> "12,34" ou "aucune série"
+  if [[ -z "$1" ]]; then
+    printf 'aucune série'
+  else
+    go_format "$(per_day "$1")"
+  fi
 }
 
 percent_of() { # percent_of <valeur> <base> -> "+8,7" ou "-49,8"
@@ -261,8 +278,13 @@ attribution_ok='établie'
 for entry in "${WORKLOADS[@]}"; do
   IFS='|' read -r workload scale_set namespace <<<"$entry"
   ns_bytes="$(namespace_bytes "$namespace")"
-  namespace_total="$(awk -v a="$namespace_total" -v b="$ns_bytes" 'BEGIN { printf "%.0f", a + b }')"
   workload_bytes="${WRITES[$workload]:-}"
+  if [[ -z "$ns_bytes" ]]; then
+    # Un workload mesuré dont le namespace n'a aucune série : incohérent.
+    [[ -n "$workload_bytes" ]] && attribution_ok='non établie'
+    continue
+  fi
+  namespace_total="$(awk -v a="$namespace_total" -v b="$ns_bytes" 'BEGIN { printf "%.0f", a + b }')"
   if [[ -n "$workload_bytes" ]] &&
     awk -v a="$workload_bytes" -v b="$ns_bytes" 'BEGIN { exit !(a > b * 1.01) }'; then
     attribution_ok='non établie'
@@ -277,15 +299,26 @@ if [[ "$attribution_ok" == 'établie' ]]; then
 fi
 
 now="$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+total_day_bytes="$(per_day "$total_bytes")"
+
+# La provenance suit la source réelle : un fichier --input n'est pas une
+# lecture du cluster et ne vaut pas preuve RUNTIME.
+if [[ -n "$input" ]]; then
+  source_line="- Source : fichier local \`$(basename "$input")\` (réponses Prometheus enregistrées, mode hors ligne \`--input\`). Ce n'est pas une lecture du cluster : ce rapport ne prouve rien au niveau RUNTIME."
+  origin_line="- Valeurs non relues sur le cluster \`$cluster\` : elles valent ce que vaut le fichier."
+else
+  source_line="- Source : Prometheus (cAdvisor \`container_fs_writes_bytes_total\`, kube-state-metrics \`kube_pod_container_status_last_terminated_reason\` et \`kube_pod_status_reason\`), cluster \`$cluster\`, via le proxy de lecture \`scripts/kubectl-ro.sh\`."
+  origin_line="- Aucune mesure physique de l'hôte : les valeurs viennent des métriques du cluster."
+fi
 
 render() {
   cat <<EOF
 # Écritures CI, OOM et évictions — mesure PLT-935
 
 - Fenêtre : $days jour(s) se terminant le $now
-- Source : Prometheus (cAdvisor \`container_fs_writes_bytes_total\`, kube-state-metrics \`kube_pod_container_status_last_terminated_reason\` et \`kube_pod_status_reason\`), cluster \`$cluster\`, via le proxy de lecture \`scripts/kubectl-ro.sh\`.
-- Aucune mesure physique de l'hôte : les valeurs viennent des métriques du cluster.
-- 1 Go = 10^9 octets.
+$source_line
+$origin_line
+- Écritures en Go/jour : volume de la fenêtre divisé par $days jour(s). 1 Go = 10^9 octets.
 
 ## Écritures, OOM et évictions par workload
 
@@ -294,24 +327,20 @@ render() {
 EOF
   for entry in "${WORKLOADS[@]}"; do
     IFS='|' read -r workload scale_set namespace <<<"$entry"
-    raw="${WRITES[$workload]}"
-    if [[ -z "$raw" ]]; then
-      cell='aucune série'
-    else
-      cell="$(go_format "$raw")"
-    fi
+    cell="$(go_day_cell "${WRITES[$workload]}")"
     printf '| %s | `%s` | `%s` | %s | %s | %s |\n' \
       "$workload" "$scale_set" "$namespace" "$cell" "${OOM[$workload]}" "${EVICTIONS[$workload]}"
   done
-  printf '\n**Total CI (5 workloads) : %s Go/jour**\n\n' "$(go_format "$total_bytes")"
+  printf '\n**Total CI (5 workloads) : %s Go/jour** (%s Go sur la fenêtre)\n\n' \
+    "$(go_format "$total_day_bytes")" "$(go_format "$total_bytes")"
 
   cat <<EOF
 ## Rappel des bases (PLT-885, reprises par PLT-935)
 
 | Base | Valeur | Écart du total CI | Verdict |
 | --- | --- | --- | --- |
-| Référence | $BASE_REFERENCE_GO Go/jour | $(percent_of "$total_bytes" "$reference_bytes") % | $(awk -v a="$total_bytes" -v b="$reference_bytes" 'BEGIN { print (a > b) ? "au-dessus de la référence" : "sous la référence" }') |
-| Plafond | $BASE_CEILING_GO Go/jour | $(percent_of "$total_bytes" "$ceiling_bytes") % | $(awk -v a="$total_bytes" -v b="$ceiling_bytes" 'BEGIN { print (a > b) ? "au-dessus du plafond" : "sous le plafond" }') |
+| Référence | $BASE_REFERENCE_GO Go/jour | $(percent_of "$total_day_bytes" "$reference_bytes") % | $(awk -v a="$total_day_bytes" -v b="$reference_bytes" 'BEGIN { print (a > b) ? "au-dessus de la référence" : "sous la référence" }') |
+| Plafond | $BASE_CEILING_GO Go/jour | $(percent_of "$total_day_bytes" "$ceiling_bytes") % | $(awk -v a="$total_day_bytes" -v b="$ceiling_bytes" 'BEGIN { print (a > b) ? "au-dessus du plafond" : "sous le plafond" }') |
 
 ## Contrôle des namespaces (référence)
 
@@ -320,7 +349,7 @@ EOF
 EOF
   for entry in "${WORKLOADS[@]}"; do
     IFS='|' read -r workload scale_set namespace <<<"$entry"
-    printf '| `%s` | %s |\n' "$namespace" "$(go_format "$(namespace_bytes "$namespace")")"
+    printf '| `%s` | %s |\n' "$namespace" "$(go_day_cell "$(namespace_bytes "$namespace")")"
   done
   cat <<EOF
 
@@ -331,7 +360,7 @@ donc le total par workload, c'est attendu. L'attribution n'est pas établie quan
 dépasse son propre namespace, ni quand aucun workload n'est attribué alors que les namespaces
 écrivent (le nom du pod ne porte pas le scale set) : les valeurs par namespace font alors foi.
 
-Un « aucune série » est l'absence de série sur la fenêtre, pas un zéro mesuré. Un zéro est un zéro
+Un « aucune série » (workload ou namespace) est l'absence de série sur la fenêtre, pas un zéro mesuré. Un zéro est un zéro
 observé.
 
 ## Requêtes
