@@ -22,6 +22,23 @@ Règles : jamais de suppression sans `--prune` et sans que le domaine soit list�
 
 Noms de commandes et de clés vérifiés dans le code de MA 2.11.1 (PRD-83) : liste `config/providers` avec `include_values` (`config/providers/get` exige `instance_id`, d'où le HTTP 500 du premier plan), clé `manual_discovery_ip_addresses` (liste) pour Sonos et Chromecast, création via `config/providers/setup` puis `config/flows/submit` (un fournisseur sans flux est créé vide puis complété par `config/providers/save`). Limite connue : le fournisseur `jellyfin` ne déclare aucune entrée de configuration (`get_config_entries()` vide), donc `config/providers` ne renvoie pas `url` ni `username` stockés ; le plan les marque « non lisibles » et ne les compare pas (le mot de passe n'est jamais lu). Changer `url` ou `username` dans `desired.json` n'est donc pas détecté : supprimer l'instance (`prune`) ou la modifier à la main. À contrôler au premier `plan` réel ; en cas d'écart, `/api-docs/commands.json` de l'instance fait foi. Les jetons longue durée MA expirent après un an. Repli : sauvegarde Velero de `/data`.
 
+### Preuve de compatibilité avec MA 2.11.1
+
+Niveau STATIC : lecture des sources du tag `2.11.1` de `music-assistant/server` (noms de commande et paramètres utilisés par `ma_reconcile.py`). Aucune de ces commandes n'est rejouée sur une instance 2.11.1 : RUNTIME NOT_TESTED jusqu'au premier `ma-reconcile-plan` et `ma-sync` après le merge. Chemins relatifs à `music_assistant/`.
+
+| Commande et paramètres utilisés | Déclaration amont |
+|---|---|
+| `config/core/get(domain)`, `config/core/save(domain, values)` | `controllers/config/core.py` |
+| `config/providers(include_values)`, `config/providers/save(provider_domain, values, instance_id)`, `config/providers/remove(instance_id)` | `controllers/config/providers.py` |
+| `config/providers/setup(provider_domain)`, `config/flows/submit(flow_id, values)`, `config/flows/get(flow_id)` | `controllers/config/flows.py` |
+| `config/players(include_values)`, `config/players/save(player_id, values)` | `controllers/config/players.py` |
+| `auth/users`, `auth/user/create(username, password, role)`, `auth/user/update(user_id, role)`, `auth/tokens`, `auth/token/create(name, user_id)` | `controllers/webserver/auth.py` |
+| `music/sync`, `music/item_by_uri` | `controllers/music/controller.py` |
+| `music/tracks/count` (enregistrée par `music/{type}s/count`) | `controllers/music/media/base.py` |
+| `tasks/get(task_id)` | `controllers/tasks/controller.py` |
+| clé `manual_discovery_ip_addresses` | `constants.py`, `providers/sonos`, `providers/chromecast` |
+| `get_config_entries()` vide pour `jellyfin` | `providers/jellyfin/__init__.py` |
+
 ## Synchronisation de la bibliothèque (PRD-82)
 
 `music/sync` exige le scope `library.manage` : seul le jeton admin de `svc-ma-reconcile` (Secret natif `ma-reconcile-token`, qui ne quitte pas le cluster) le porte. Le CronJob suspendu `ma-sync` lance `ma_reconcile.py --sync` : `music/tracks/count`, `music/sync` (tous les fournisseurs dont la synchro est activée), attente des tâches (`tasks/get`, au plus 8 min ; l'identifiant lu dans chaque `BackgroundTask` est `id`, `task_id` en repli ; une réponse non vide sans identifiant fait sortir en erreur au lieu d'afficher « 0 tâche »), puis `music/tracks/count` à nouveau. Sortie 1 si une tâche échoue ou dépasse le délai. Lancement par l'identité agent-operator :

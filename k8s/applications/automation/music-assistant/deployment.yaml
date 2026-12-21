@@ -32,7 +32,7 @@ spec:
       containers:
         - name: music-assistant
           # Serveur seul (HA est un conteneur, pas d'add-on Supervisor). Digest = index multi-arch 2.11.1.
-          # 2.11.1 : l'API MA ne rend plus la cle d'acces Polyfin (api_key) dans provider_mappings[].url.
+          # 2.11.1 : MA n'ecrit plus la cle Polyfin (api_key) dans les nouveaux provider_mappings[].url.
           image: ghcr.io/music-assistant/server:2.11.1@sha256:bc5fc89e943cd4821ee8af1c810a426c95121d9021cc4d8c7fd1105463bf84cc # renovate: datasource=docker depName=ghcr.io/music-assistant/server
           imagePullPolicy: IfNotPresent
           env:
