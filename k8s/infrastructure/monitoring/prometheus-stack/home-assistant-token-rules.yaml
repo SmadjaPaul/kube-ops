@@ -27,6 +27,7 @@ spec:
             vector(1803168000 - time()) <= 30 * 86400
           labels:
             severity: warning
+            automation: runbook:ha-token-rotate
           annotations:
             runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#hareconcilertokenexpiring
             summary: The Home Assistant token of user reconciler expires in less than 30 days.

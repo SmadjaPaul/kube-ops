@@ -57,16 +57,18 @@ tests:
         exp_alerts:
           - exp_labels:
               severity: none
+              automation: investigate
       - eval_time: 24h
         alertname: Watchdog
         exp_alerts:
           - exp_labels:
               severity: none
+              automation: investigate
     promql_expr_test:
       - expr: ALERTS{alertname="Watchdog"}
         eval_time: 1h
         exp_samples:
-          - labels: ALERTS{alertname="Watchdog", alertstate="firing", severity="none"}
+          - labels: ALERTS{alertname="Watchdog", alertstate="firing", automation="investigate", severity="none"}
             value: 1
 YAML
 

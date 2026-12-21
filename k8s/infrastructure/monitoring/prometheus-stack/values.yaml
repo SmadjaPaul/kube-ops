@@ -74,6 +74,11 @@ kubeProxy:
 # criteria: rule evaluation > 30s, working set > 1.6Gi or PVC reads > 50 MB/s
 # -> set kubeApiserverBurnrate back to false.
 defaultRules:
+  # PLT-992: the chart rules carry the same `automation` label as the local ones
+  # (levels: docs/operations/alert-runbooks.md). Watchdog also gets it; its severity
+  # `none` keeps it out of the relay to Grafana (severity=critical only).
+  additionalRuleLabels:
+    automation: investigate
   # PLT-470: KubeQuotaFullyUsed is replaced by quota-rules.yaml (same expression,
   # arc-runners* excluded: a runner quota at 100% is the concurrency bound working).
   # PLT-664: KubeJobFailed, KubeJobNotCompleted and KubePdbNotEnoughHealthyPods

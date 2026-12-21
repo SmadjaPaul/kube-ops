@@ -16,10 +16,13 @@
 #   3. chaque `runbook_url` vers docs/operations/alert-runbooks.md vise une ancre
 #      qui existe dans ce document ;
 #   4. chaque metrique lue par les regles concernees survit aux relabelings qui
-#      les suppriment (PodMonitor cnpg-instances, kube-state-metrics).
+#      les suppriment (PodMonitor cnpg-instances, kube-state-metrics) ;
+#   5. chaque alerte de k8s/, chemins reserves et values Helm compris, porte un label
+#      `automation` valide (PLT-992, D-2026-12-21-02), et les regles du chart aussi ;
+#      une alerte de sauvegarde reste `human`.
 #
 # Exemptions : k8s/infrastructure/auth/ et k8s/infrastructure/security/ sont des
-# chemins reserves (scripts/optio/pr-scope-check.sh), hors perimetre PLT-630.
+# chemins reserves (scripts/optio/pr-scope-check.sh), hors perimetre PLT-630 (controles 1 a 4).
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -45,9 +48,31 @@ readonly CHECKED_METRIC_RULES=(
   "k8s/infrastructure/monitoring/prometheus-stack/optio-rules.yaml"
 )
 
+# check_automation <racine> : controle 5, sur tout fichier YAML qui declare une alerte.
+check_automation() {
+  local root="$1" file bad failed=0
+  while IFS= read -r file; do
+    if git -C "$root" check-ignore -q "$file" 2>/dev/null; then continue; fi
+    bad="$(yq -o=json -I=0 '.' "$file" | jq -r '
+      .. | objects | select(has("alert") and has("expr"))
+      | (.labels.automation // "absent") as $level
+      | if ($level | test("^(reflex|investigate|human|runbook:[a-z0-9-]+)$") | not)
+        then "alerte \(.alert) : label automation invalide (\($level))"
+        elif (.alert | test("^(Velero|CNPGPluginBackup|PgSharedHomelabDump|LonghornBackup)")) and $level != "human"
+        then "alerte \(.alert) : une sauvegarde reste human"
+        else empty end')" || { echo "yq n'a pas pu lire ${file#"$root"/}" >&2; return 1; }
+    [ -z "$bad" ] || { printf '%s\n' "$bad" >&2; failed=1; }
+  done < <(grep -rlE --include='*.yaml' --include='*.yml' '^[[:space:]]*- alert:' "$root/k8s" | sort)
+  yq -e '.defaultRules.additionalRuleLabels.automation == "investigate"' \
+    "$root/k8s/infrastructure/monitoring/prometheus-stack/values.yaml" >/dev/null 2>&1 ||
+    { echo "regles du chart : defaultRules.additionalRuleLabels.automation absent" >&2; failed=1; }
+  return "$failed"
+}
+
 # check_root <racine> : controle les regles d'une racine (depot ou fixture).
 check_root() {
   local root="$1" rel file skip reserved
+  check_automation "$root" || return 1
   local docs="$work/docs.jsonl"
   : >"$docs"
   while IFS= read -r file; do
@@ -218,7 +243,7 @@ PY
 
 # --- le depot reel ---------------------------------------------------------------
 if ! check_root "$repo_root"; then
-  echo "PROMETHEUS_RULE_CONTRACT=FAIL: une regle n'est pas chargee, n'a pas de runbook, ou lit une metrique retiree" >&2
+  echo "PROMETHEUS_RULE_CONTRACT=FAIL: une regle n'est pas chargee, n'a pas de runbook ou de label automation, ou lit une metrique retiree" >&2
   exit 1
 fi
 
@@ -238,6 +263,7 @@ spec:
     - name: cnp-default.rules
       rules:
         - alert: CNPGPluginBackupStale
+          labels: {automation: human}
           annotations: {runbook_url: "https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#cnpgpluginbackupstale"}
           expr: "(time() - max by (namespace, cluster) (barman_cloud_cloudnative_pg_io_last_available_backup_timestamp > 0)) > 8 * 86400"
 YAML
@@ -252,6 +278,7 @@ spec:
     - name: reserved.rules
       rules:
         - alert: ReservedAuthAlert
+          labels: {automation: investigate}
           annotations: {summary: Regle d'un chemin reserve, hors perimetre du test.}
           expr: "kube_job_status_failed{namespace=\"auth\"} > 0"
 YAML
@@ -286,6 +313,15 @@ expect_failure 'label release=kube-prometheus-stack absent' "un label release re
 cp "$work/fixture-rules.yaml" "$rules"
 sed -i.bak 's|#cnpgpluginbackupstale|#cnpgpluginbackupstale-inexistant|' "$rules"
 expect_failure 'ancre #cnpgpluginbackupstale-inexistant absente' "une ancre absente"
+cp "$work/fixture-rules.yaml" "$rules"
+sed -i.bak '/labels: {automation: human}/d' "$rules"
+expect_failure 'CNPGPluginBackupStale : label automation invalide (absent)' "un label automation absent"
+cp "$work/fixture-rules.yaml" "$rules"
+sed -i.bak 's/automation: human/automation: reflex/' "$rules"
+expect_failure 'CNPGPluginBackupStale : une sauvegarde reste human' "une sauvegarde automatisee"
+cp "$work/fixture-rules.yaml" "$rules"
+sed -i.bak 's/automation: investigate/automation: auto/' "$fixture/k8s/infrastructure/auth/reserved.yaml"
+expect_failure 'ReservedAuthAlert : label automation invalide (auto)' "un niveau inconnu"
 
 files="$(grep -rl --include='*.yaml' --include='*.yml' 'kind: PrometheusRule' "$repo_root/k8s" | wc -l | tr -d ' ')"
 echo "PROMETHEUS_RULE_CONTRACT=PASS files=$files"

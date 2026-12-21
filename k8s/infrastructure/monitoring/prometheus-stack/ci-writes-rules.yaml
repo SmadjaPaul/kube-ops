@@ -64,6 +64,7 @@ spec:
           for: 30m
           labels:
             severity: warning
+            automation: investigate
           annotations:
             summary: "CI writes above the 134 Go/day reference"
             description: >-
@@ -77,6 +78,7 @@ spec:
           for: 30m
           labels:
             severity: critical
+            automation: investigate
           annotations:
             summary: "CI writes above the 290 Go/day ceiling"
             description: >-
@@ -106,6 +108,7 @@ spec:
           for: 30m
           labels:
             severity: warning
+            automation: investigate
           annotations:
             summary: "CI writes not attributed to their workload"
             description: >-
@@ -120,6 +123,7 @@ spec:
           for: 15m
           labels:
             severity: warning
+            automation: investigate
           annotations:
             summary: "A CI runner container was OOMKilled"
             description: >-
@@ -132,6 +136,7 @@ spec:
           for: 15m
           labels:
             severity: warning
+            automation: investigate
           annotations:
             summary: "A CI runner pod was evicted"
             description: >-
