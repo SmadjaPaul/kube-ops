@@ -1,0 +1,36 @@
+# PLT-963 lot 2 : lecture GitHub et Linear par la route `optio` de mcp-gateway (PLT-961).
+# Connexion `custom-mcp` plutot que `McpServer` : en 0.26.12 un McpServer resout `${{NAME}}` par le secret du
+# depot de la tache, puis par les secrets du deploiement seulement pour l'espace fondateur (`default`).
+# Notre espace (ws-12b02c53) ne l'est pas. Une connexion lit d'abord le secret du proprietaire du travail
+# (portee `user`, copie unique ecrite par optio-secret-sync) ; un pod qui lit une entree non fiable
+# (`connectionSecrets: false`) ne recoit aucun secret de connexion.
+# Sans `repo` et avec une affectation sans type d'agent : tous les depots, tous les agents (lecture).
+# Un echec d'installation du pont n'est qu'un avertissement (RUN_WORK_SETUP_COMMANDS d'Optio) : le pont
+# est telecharge sans jeton (depot public), controle par SHA-256, puis place atomiquement.
+# Pont epingle au commit ffa4e32947091c0815442bfa1a9ecf376f970611 (meme contenu que le dernier commit qui le
+# modifie), SHA-256 c30e7165adf0defaffa3d09918c386c3d0f7fb832335ac5cc77361a43a32025d, bibliotheque standard
+# Python seulement. A changer ensemble : SHA du commit et SHA-256. La cle n'est jamais ici : secret OPTIO_MCP_KEY.
+apiVersion: optio/v1
+kind: Connection
+metadata:
+  name: passerelle-lecture
+spec:
+  provider: custom-mcp
+  config:
+    command: sh
+    args: |-
+      -c
+      exec python3 -I "$HOME/.optio-mcp/mcp-http-bridge.py"
+    env: |-
+      MCP_BRIDGE_URL=http://mcp-gateway.mcp-gateway.svc.cluster.local:3000/optio/mcp
+      MCP_BRIDGE_TOKEN_ENV=OPTIO_MCP_KEY
+      OPTIO_MCP_KEY=${{OPTIO_MCP_KEY}}
+    installCommand: >-
+      d="$HOME/.optio-mcp" && mkdir -p "$d" && t=$(mktemp "$d/bridge.XXXXXX") &&
+      curl -fsSL -m 30
+      "https://raw.githubusercontent.com/SmadjaPaul/kube-ops/ffa4e32947091c0815442bfa1a9ecf376f970611/scripts/lib/mcp-http-bridge.py"
+      -o "$t" &&
+      echo "c30e7165adf0defaffa3d09918c386c3d0f7fb832335ac5cc77361a43a32025d  $t" | sha256sum -c - &&
+      mv "$t" "$d/mcp-http-bridge.py"
+  assignments:
+    - permission: read

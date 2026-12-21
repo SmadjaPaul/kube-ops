@@ -503,6 +503,28 @@ repo_versions = {
     for item in (entries if isinstance(entries, list) else [entries])
     if isinstance(item, dict) and "version" in item
 }
+# PLT-929 : l image runner ARC doit installer les versions que le depot declare.
+# La couverture des locks ne le voit pas : le lock de l image peut porter une
+# version que son mise.toml ne declare pas, et l outil manque alors sur le runner.
+image_declared = tomllib.loads((root / "images/arc-ci-runner/mise.toml").read_text())["tools"]
+repo_declared = tomllib.loads((root / "mise.toml").read_text())["tools"]
+for tool, versions in repo_declared.items():
+    if tool not in image_declared:
+        continue
+    wanted = versions if isinstance(versions, list) else [versions]
+    have = image_declared[tool]
+    have = have if isinstance(have, list) else [have]
+    missing = [version for version in wanted if version not in have]
+    assert not missing, (tool, missing, have)
+# PLT-929 : le hook pre-commit vale et le pin mise du depot avancent ensemble.
+# Le hook lit une version que le depot n execute pas : meme outil, deux versions.
+precommit = (root / ".pre-commit-config.yaml").read_text()
+hook = re.search(r"(?m)- repo: https://github\.com/errata-ai/vale\n\s*rev:\s*v?([0-9][0-9.]*)", precommit)
+assert hook, "hook vale absent de .pre-commit-config.yaml"
+vale_pin = repo_declared.get("vale")
+assert vale_pin, "vale absent du mise.toml du depot"
+vale_pin = vale_pin if isinstance(vale_pin, list) else [vale_pin]
+assert hook.group(1) in vale_pin, (hook.group(1), vale_pin)
 assert repo_versions <= image_versions, sorted(repo_versions - image_versions)
 print(f"IMAGE_LOCK_COVERAGE=PASS kube_ops={len(repo_versions)} image={len(image_versions)}")
 node_versions = [item["version"] for item in lock["tools"]["node"]]

@@ -16,6 +16,9 @@ resources:
   - grafana-factory-optio.yaml
   # PLT-536: tableau de bord de la passerelle Agentgateway (jetons, cout estime, 429).
   - grafana-agentgateway.yaml
+  # PLT-935: tableau de bord des ecritures CI, des OOM et des evictions (mesures Prometheus).
+  - grafana-ci-writes.yaml
+  - ci-writes-rules.yaml
   - nvme-endurance-rules.yaml
   - proxmox-updates-rules.yaml
   - ups-thermal-rules.yaml
@@ -27,6 +30,7 @@ resources:
   # remplacent les regles du chart (fenetre utile au lieu d'un etat permanent).
   - batch-pdb-rules.yaml
   - optio-rules.yaml
+  - minimax-quota-rules.yaml
   # PRD-137 : echeance du jeton Home Assistant de l'utilisateur `reconciler`.
   - home-assistant-token-rules.yaml
   # PRD-205 : rappels des echeances declarees (source de verite : token-deadlines.json).

@@ -100,10 +100,12 @@ supprime rien, ne merge rien et n'écrit rien dans Optio (requêtes `GET` seulem
      type inattendu dans la réponse est ignoré. Les sous-tickets du
      superviseur ne reçoivent jamais `wip:optio` : le triage les juge comme tout ticket. Les marqueurs sont lus
      au-delà des 30 premiers commentaires (50 commentaires `optio-` au plus).
-   - Causes récurrentes : tâches Optio en échec ou finies sans PR sur 7 jours, classées par catégorie (jamais
-     d'extrait de journal) ; une cause vue 3 fois au moins va dans UN ticket `Factory Optio : causes d'échec
+   - Causes récurrentes : tâches Optio en échec, annulées (cause `tâche annulée`) ou finies sans PR sur 7 jours,
+     classées par catégorie (jamais d'extrait de journal) ; le coût estimé (`costUsd`) des causes du tableau est
+     écrit sous celui-ci (PLT-957) ; une cause vue 3 fois au moins va dans UN ticket `Factory Optio : causes d'échec
      récurrentes` (équipe PLT, `Needs-operator`), créé une fois puis mis à jour seulement quand le tableau change.
      Fermé par Paul, il n'est recréé qu'après un échec postérieur à la fermeture ou une cause absente de son tableau.
+   - Critère impossible dans un pod (PLT-957) : un verdict `take` devient un blocage `paul` (`Needs-operator`, raison et geste écrits) quand une section « Critère de fin » (jusqu'au titre Markdown ou à la ligne d'étiquette suivante ; toutes les sections sont lues ; sans section, aucun blocage) exige, sur une ligne sans négation (« pas », « non », « sans », « ne »…) : `just check` ou `mise run check` sans sous-commande (ou « suite complète »), une commande en arrière-plan, ou une observation runtime du cluster (kubectl, Prometheus, Argo, Grafana, Loki avec `Niveau: RUNTIME` ou `USER`, ou `kubectl get|logs|describe`, « Synced/Healthy », PromQL). Une simple mention ou un artefact statique ne bloque pas. Un découpage dont un sous-ticket porte un tel critère est refusé. Les revues, corrections et vérifications annulées ne comptent pas dans le relevé.
    - Coût : 2 appels de modèle par passage au plus (triage, superviseur) ; un troisième est refusé par le script.
 7. **Bilan** — une ligne par ticket touché, puis un JSON de compteurs (dont les jetons) dans le journal du travail.
 
@@ -162,6 +164,23 @@ Retirer : enlever le nom des secrets de pod, supprimer le secret privé et la cl
 
 Une PR liée par son seul corps et illisible à ce passage laisse le ticket inchangé : aucune règle
 « orphelin » ne s'applique.
+
+## Quota MiniMax (PLT-962)
+
+Au début de la partie modèle d'un passage (après le relevé et les fermetures déterministes, qui n'appellent pas
+le modèle), le triage lit Prometheus (`PROMETHEUS_URL`, sinon `kube-prometheus-stack-prometheus.monitoring.svc.cluster.local:9090`)
+avec la même mesure que le dispatcher (PLT-950, `fetch_quota_metrics` de `scripts/optio/dispatch.sh`) : métriques
+`minimax_quota_status{model="general",window="5h|weekly"}` (2 = épuisé), `minimax_quota_end_time_ms`,
+`minimax_quota_api_status_code` (0 attendu).
+
+- Une fenêtre épuisée : aucun appel modèle (ni lot de triage, ni superviseur), aucun marqueur `seen` écrit, passage
+  terminé en succès avec la ligne `triage : quota MiniMax <fenêtre> épuisé jusqu'à <ISO>, appels modèle sautés`
+  (le reset le plus tardif si les deux fenêtres sont épuisées) et `quota_skipped` à 1. Valable en lecture seule
+  comme avec `--apply`. `optio-triage-watch` voit alors un passage `completed`, plus `last_run_failed`.
+- Mesure absente, périmée, `api_status_code` non nul ou illisible : comportement inchangé (le triage appelle le modèle).
+- Un 429 reçu malgré tout en cours de passage : compté dans `quota_skipped`, jamais dans `errors`, passage en
+  succès. Le marqueur `seen` du lot est déjà écrit : le ticket est rejugé 7 jours plus tard (3 jugements au plus en 21 jours).
+- Toute autre erreur du modèle reste une erreur (`errors`, sortie 1).
 
 ## Alerte (PLT-759)
 

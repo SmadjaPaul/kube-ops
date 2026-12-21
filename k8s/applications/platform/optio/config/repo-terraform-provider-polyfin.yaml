@@ -1,0 +1,10 @@
+apiVersion: optio/v1
+kind: Repo
+metadata:
+  name: terraform-provider-polyfin
+spec:
+  url: https://github.com/smadjapaul/terraform-provider-polyfin
+  reviewEnabled: false
+  reviewTrigger: on_ci_pass
+  cautiousMode: false
+  maxAutoResumes: null

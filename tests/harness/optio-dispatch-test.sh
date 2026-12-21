@@ -1576,6 +1576,89 @@ expect_counter "$dir" created 0 quota-pool-both
 expect_posts "$dir" "/api/tasks" 0 quota-pool-both
 cases=$((cases + 1))
 
+# --- 18 ter. PLT-950 : quota MiniMax lu dans Prometheus -------------------------
+gate_case_begin "18 ter. PLT-950 : quota MiniMax lu dans Prometheus"
+
+# prom_case <nom> <api_status_code, "-" ou none> <statut 5h> <% 5h> <statut hebdo> <% hebdo> [recent] :
+# un ticket à prendre ; Prometheus (faux) sert les métriques ; "-" retire la métrique
+# api_status_code, "none" sert une réponse vide. "recent" ajoute un échec de quota vieux de 300 s :
+# la déduction PLT-603 le retiendrait, la mesure doit le primer.
+prom_case() {
+  local name=$1 api=$2 d
+  if [ "${7:-}" = "recent" ]; then
+    d="$(quota_case "$name" 300)"
+  else
+    d="$(setup_case "$name" linear-one-ticket.json optio-tasks-empty.json github-pulls-empty.json)"
+  fi
+  jq -n --arg api "$api" --arg s5 "$3" --arg u5 "$4" --arg sw "$5" --arg uw "$6" '
+    def m($n; $w; $v; $extra): {metric: ({__name__: $n, model: "general"} + (if $w == "" then {} else {window: $w} end) + $extra),
+                              value: [1, $v]};
+    {status: "success", data: {resultType: "vector", result:
+      (if $api == "none" then [] else
+        ([if $api == "-" then empty else m("minimax_quota_api_status_code"; ""; $api; {}) end]
+         + [m("minimax_quota_status"; "5h"; $s5; {}), m("minimax_quota_status"; "weekly"; $sw; {}),
+            m("minimax_quota_end_time_ms"; "5h"; "1797724800000"; {}),
+            m("minimax_quota_end_time_ms"; "weekly"; "1797811200000"; {}),
+            m("minimax_quota_usage_info"; "5h"; "1"; {used_percent: ($u5 + "%")}),
+            m("minimax_quota_usage_info"; "weekly"; "1"; {used_percent: ($uw + "%")})]) end)}}' >"$d/prom.json"
+  printf '%s\n' 'GET /api/v1/query prom.json' >>"$d/routes.tsv"
+  printf '%s' "$d"
+}
+
+# Tout actif : une création, même avec un échec de quota récent (la mesure remplace la déduction).
+dir="$(prom_case prom-active 0 1 57 1 40 recent)"
+check_quota prom-active 1 0
+no_quota_skip
+if grep -q "une seule place" "$dir/err"; then fail "reason=unexpected_single_slot case=prom-active"; fi
+cases=$((cases + 1))
+
+# Fenêtre 5 h épuisée : aucun lancement, reset publié dans le journal.
+dir="$(prom_case prom-5h-out 0 2 100 1 40)"
+check_quota prom-5h-out 0 0
+quota_skip "quota MiniMax 5h épuisé jusqu'à 2026-12-20T00:00:00Z"
+grep -q "quota MiniMax 5h épuisé" "$dir/err" || fail "reason=missing_journal_line case=prom-5h-out"
+cases=$((cases + 1))
+
+# Fenêtre hebdomadaire épuisée : aucun lancement.
+dir="$(prom_case prom-weekly-out 0 1 57 2 100)"
+check_quota prom-weekly-out 0 0
+quota_skip "quota MiniMax weekly épuisé jusqu'à 2026-12-21T00:00:00Z"
+cases=$((cases + 1))
+
+# Places : 5 h à 85 % ou hebdomadaire à 95 % : une seule place ; 79 % et 89 % : inchangé.
+dir="$(prom_case prom-5h-high 0 1 85 1 40)"
+check_quota prom-5h-high 1 0
+grep -q "une seule place" "$dir/err" || fail "reason=missing_single_slot case=prom-5h-high"
+dir="$(prom_case prom-weekly-high 0 1 40 1 95)"
+check_quota prom-weekly-high 1 0
+grep -q "une seule place" "$dir/err" || fail "reason=missing_single_slot case=prom-weekly-high"
+dir="$(prom_case prom-below 0 1 79 1 89)"
+check_quota prom-below 1 0
+if grep -q "une seule place" "$dir/err"; then fail "reason=unexpected_single_slot case=prom-below"; fi
+cases=$((cases + 1))
+
+# api_status_code non nul : mesure écartée, repli sur la déduction (échec récent : aucun lancement).
+dir="$(prom_case prom-api-error 1016 1 57 1 40 recent)"
+check_quota prom-api-error 0 0
+quota_skip "quota du modèle vide"
+cases=$((cases + 1))
+
+# Métrique absente (réponse vide, ou api_status_code manquant) : même repli.
+dir="$(prom_case prom-absent none 1 57 1 40 recent)"
+check_quota prom-absent 0 0
+quota_skip "quota du modèle vide"
+dir="$(prom_case prom-no-api - 1 57 1 40 recent)"
+check_quota prom-no-api 0 0
+quota_skip "quota du modèle vide"
+cases=$((cases + 1))
+
+# Prometheus injoignable (404 du faux) : repli, sans erreur du passage.
+dir="$(quota_case prom-down 300)"
+check_quota prom-down 0 0
+quota_skip "quota du modèle vide"
+expect_counter "$dir" errors 0 prom-down
+cases=$((cases + 1))
+
 # --- 19. PLT-560 : reprises de PR, clôtures, pannes de pod, appels GitHub -----
 gate_case_begin "19. PLT-560 : reprises de PR, clôtures, pannes de pod, appels GitHub"
 
@@ -2378,7 +2461,7 @@ cases=$((cases + 1))
 # Chaque consigne de code porte le budget, la PR brouillon et la limite de sous-agents.
 for passage in '/puis :/,/ouvre pas de PR\./' '/^Consigne AUTRE-DEPOT :/,/^>>>/' '/^Consigne SANS-MERGE :/,/^>>>/'; do
   text="$(sed -n "${passage}p" "$intake" | tr '\n' ' ' | tr -s ' ')"
-  for wanted in "400 requêtes au modèle au plus" "gh pr create --draft" "gh pr ready" "Sous-agents : 2 au plus"; do
+  for wanted in "150 requêtes au modèle au plus" "Vers la 125e requête" "gh pr create --draft" "gh pr ready" "Sous-agents : 2 au plus"; do
     grep -Fq "$wanted" <<<"$text" || fail "reason=missing_budget_consigne passage=$passage text=$wanted"
   done
   grep -Fq 'pr_scope_preflight && git push' <<<"$text" || fail "reason=missing_preflight_push passage=$passage"
@@ -3026,6 +3109,10 @@ for variant in "mac|0|RUNTIME, qui exige le Mac (kubectl-ro.sh).|2026-11-29T15:0
   "upper|0|Exige le MAC d administration.|2026-11-29T15:00:00.000Z" \
   "sentence|0|Depuis le Mac, relever la valeur.|$recent" \
   "window-due|1|Mesure 24 h après la synchronisation Argo.|2026-11-29T15:00:00.000Z" \
+  "user-level|0|Niveau: USER.|2026-11-29T15:00:00.000Z" \
+  "user-par-paul|0|RUNTIME sur profil jetable, puis USER par Paul.|2026-11-29T15:00:00.000Z" \
+  "geste-paul|0|Geste de Paul requis.|2026-11-29T15:00:00.000Z" \
+  "runtime-level|1|Niveau: RUNTIME.|2026-11-29T15:00:00.000Z" \
   "no-constraint|1|Adresse MAC vue dans le journal.|$recent"; do
   IFS='|' read -r name want text at <<<"$variant"
   dir="$(new_case "d3-$name")"
@@ -3039,6 +3126,14 @@ for variant in "mac|0|RUNTIME, qui exige le Mac (kubectl-ro.sh).|2026-11-29T15:0
   expect_counter "$dir" notices "$((1 - want))" "d3-$name"
   cases=$((cases + 1))
 done
+# PLT-951 : le label Needs-operator écarte aussi, avec un avis.
+dir="$(new_case d3-needs-operator)"
+verify_issue "$dir" '["exec:local","Needs-operator"]' "$RESTE"
+merged_pr "$dir" merged
+run_dispatch "$dir" --apply
+expect_counter "$dir" verified 0 d3-needs-operator
+expect_counter "$dir" notices 1 d3-needs-operator
+cases=$((cases + 1))
 # L avis n est posté qu une fois.
 dir="$(new_case d3-once)"
 verify_issue "$dir" '["exec:local"]' "$RESTE" "optio-dispatch, preuve RUNTIME : pas de tâche (exige le Mac). déjà dit"

@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Static gate for the admitted Polyfin family pilot. Perimeter: public on
 # tv.smadja.dev through the Cloudflare Tunnel with application auth only
-# (owner decision 2026-12-06, perimeter.mode public-tunnel-app-auth);
-# media.smadja.dev stays internal. Every other exposure fails closed.
+# (owner decision 2026-12-06, perimeter.mode public-tunnel-app-auth).
+# PLT-939: media.smadja.dev is retired, tv.smadja.dev is the only name.
+# Every other exposure fails closed.
 set -euo pipefail
 root=k8s/applications/media/polyfin
 global=k8s/infrastructure/network/policies/applications/media/media/allow-media-access.yaml
@@ -98,7 +99,7 @@ fi
 # Exact allowlist of rendered HTTPRoutes
 # (name|hosts|namespace/parent[#sectionName]|[namespace/]backend:port),
 # pinned here AND in the admission JSON; both must agree with the render.
-want_routes=$'aiostreams-family|tv.smadja.dev|gateway/external,gateway/internal|polyfin:80\npolyfin-media|media.smadja.dev|gateway/internal|polyfin:80'
+want_routes=$'aiostreams-family|tv.smadja.dev|gateway/external,gateway/internal|polyfin:80'
 policy_routes="$(jq -r '.perimeter.allowedRoutes[]' .github/polyfin/private-pilot-admission.json | LC_ALL=C sort)"
 [[ "$policy_routes" == "$want_routes" ]] || {
   echo "POLYFIN_STATIC=FAIL admission allowedRoutes drifted: ${policy_routes//$'\n'/;}" >&2; exit 1
@@ -109,6 +110,14 @@ routes="$(grep -v '^---$' <<< "$routes_raw" | LC_ALL=C sort || true)"
 if [[ "$routes" != "$want_routes" ]]; then
   echo "POLYFIN_STATIC=FAIL unexpected rendered HTTPRoutes (name|hosts|parents|backends): ${routes//$'\n'/;}" >&2
   exit 1
+fi
+# PLT-939: the retired media.smadja.dev name must not come back, neither in a
+# rendered route nor in the admission policy that pins them.
+if grep -Fq 'media.smadja.dev' "$rendered_manifest"; then
+  echo 'POLYFIN_STATIC=FAIL retired media.smadja.dev is back in the rendered manifest' >&2; exit 1
+fi
+if grep -Fq 'media.smadja.dev' .github/polyfin/private-pilot-admission.json; then
+  echo 'POLYFIN_STATIC=FAIL retired media.smadja.dev is back in the admission policy' >&2; exit 1
 fi
 mirror_raw="$(yq -r 'select(.kind == "HTTPRoute") | select(([(.spec.rules // [])[] | (.filters // [])[]] + [(.spec.rules // [])[] | (.backendRefs // [])[] | (.filters // [])[]]) | map(select(.type == "RequestMirror")) | length > 0) | .metadata.name' "$rendered_manifest")"
 mirrors="$(grep -v -e '^---$' -e '^$' <<< "$mirror_raw" || true)"

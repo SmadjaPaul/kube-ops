@@ -138,7 +138,11 @@ GUARDRAILS = [" ".join(g.split()) for g in (
       (has(mcp.params.arguments.match) ||
       has(mcp.params.arguments.matching_algorithm))""")]
 GUARDRAILS = [g.replace("PLAIN", PLAIN) for g in GUARDRAILS]
-RULE = re.compile(r'^mcp\.tool\.target == "([a-z]+)" && mcp\.tool\.name in \[\s*((?:"[A-Za-z0-9_]+",?\s*)+)\]$')
+# PLT-781: `.` and `-` admitted in a name because RHDH tools are `<plugin>.<action>` with hyphens; the lists stay exact.
+RULE = re.compile(r'^mcp\.tool\.target == "([a-z]+)" && mcp\.tool\.name in \[\s*((?:"[A-Za-z0-9_.-]+",?\s*)+)\]$')
+RHDH_TOOLS = {"software-catalog-mcp-extras.query-catalog-entities", "techdocs-mcp-extras.fetch-techdocs",
+              "techdocs-mcp-extras.retrieve-techdocs-content", "techdocs-mcp-extras.analyze-techdocs-coverage", "search.query"}
+RHDH_TARGET = ("http://rhdh-poc-developer-hub.rhdh-poc.svc.cluster.local:7007/api/mcp-actions/v1", {"file": "/secrets/rhdh/token"})
 REDIRECTS = {
     "mcp-paul-claude-code": [
         {"matching_mode": "strict", "url": "http://localhost:8456/callback"},
@@ -159,19 +163,33 @@ logged = config["frontendPolicies"]["accessLog"]["add"]
 if not {"write_tool", "write_ticket", "write_fields"} <= set(logged):
     errors.append("journal des ecritures Linear (outil, ticket, champs) absent")
 routes = [r for b in config["binds"] for l in b["listeners"] for r in l["routes"]]
-if {f"mcp-{r['name']}" for r in routes} != set(REDIRECTS):
+# PLT-961: `optio` is the one route without an Authentik client (static key, checked below).
+STATIC_KEY_ROUTES = {"optio"}
+if {f"mcp-{r['name']}" for r in routes if r["name"] not in STATIC_KEY_ROUTES} != set(REDIRECTS):
     errors.append("profils MCP differents des clients OAuth declares")
 audiences = []
 for route in routes:
     name, pol = route["name"], route["policies"]
     auth = pol.get("mcpAuthentication") or {}
-    if auth.get("mode") != "strict":
-        errors.append(f"{name}: authentification stricte absente")
-    aud = auth.get("audiences") or []
-    if aud != [f"mcp-{name}"] or auth.get("clientId") != f"mcp-{name}" \
-            or auth.get("issuer") != f"https://auth.smadja.dev/application/o/mcp-{name}/":
-        errors.append(f"{name}: audience, client ou issuer ne designent pas le profil")
-    audiences += aud
+    if name in STATIC_KEY_ROUTES:
+        # Cle statique : seul le SHA-256 est dans Git, jamais la cle ; pas de melange avec OAuth.
+        api_key = pol.get("apiKey") or {}
+        keys = api_key.get("keys") or []
+        if api_key.get("mode") != "strict" or auth or len(keys) != 1 \
+                or set(keys[0]) != {"keyHash", "metadata"} \
+                or not re.fullmatch(r"sha256:[0-9a-f]{64}", str(keys[0].get("keyHash"))) \
+                or keys[0]["metadata"].get("name") != "optio-agents":
+            errors.append(f"{name}: cle statique stricte (keyHash sha256 seul, identite optio-agents) exigee")
+        if [m.get("path") for m in route["matches"]] != [{"exact": "/optio/mcp"}]:
+            errors.append(f"{name}: un seul chemin /optio/mcp, sans decouverte OAuth")
+    else:
+        if auth.get("mode") != "strict":
+            errors.append(f"{name}: authentification stricte absente")
+        aud = auth.get("audiences") or []
+        if aud != [f"mcp-{name}"] or auth.get("clientId") != f"mcp-{name}" \
+                or auth.get("issuer") != f"https://auth.smadja.dev/application/o/mcp-{name}/":
+            errors.append(f"{name}: audience, client ou issuer ne designent pas le profil")
+        audiences += aud
     claims = (auth.get("jwtValidationOptions") or {}).get("requiredClaims") or []
     if name == "engineering" and not {"exp", "sub", "aud", "iss"} <= set(claims):
         errors.append("engineering: claims exp, sub, aud et iss exiges sur chaque appel")
@@ -184,14 +202,20 @@ for route in routes:
         if set(rule) != {"allow"} or not match:
             errors.append(f"{name}: seule la forme allow cible && liste d'outils est admise")
             continue
-        allowed.setdefault(match[1], set()).update(re.findall(r'"([A-Za-z0-9_]+)"', match[2]))
+        allowed.setdefault(match[1], set()).update(re.findall(r'"([A-Za-z0-9_.-]+)"', match[2]))
     expected_tools = ({"linear": {"list_issues", "get_issue", "list_projects", "get_project",
                                   "list_comments", "list_milestones", "get_milestone"},
                        "linearwrite": {"save_issue", "save_comment"},
                        "argo": {"list_applications", "get_application"},
                        "github": {"get_file_contents", "list_branches", "list_commits", "list_pull_requests", "pull_request_read", "list_issues", "issue_read", "search_repositories"},
-                       "optio": {"optio_list_work", "optio_get_work", "optio_list_runs"}}
-                      if name == "engineering" else {t: READ[t] | WRITE[t] for t in READ})
+                       "optio": {"optio_list_work", "optio_get_work", "optio_list_runs"},
+                       "rhdh": RHDH_TOOLS}
+                      if name == "engineering" else
+                      {"linear": {"list_issues", "get_issue", "list_projects", "get_project",
+                                  "list_comments", "list_milestones", "get_milestone"},
+                       "github": {"get_file_contents", "list_branches", "list_commits", "list_pull_requests", "pull_request_read", "list_issues", "issue_read", "search_repositories", "search_code"},
+                       "rhdh": RHDH_TOOLS}
+                      if name == "optio" else {t: READ[t] | WRITE[t] for t in READ})
     if allowed != expected_tools:
         errors.append(f"{name}: liste d'outils differente de la liste revue")
     processors = (pol.get("mcpGuardrails") or {}).get("processors") or []
@@ -204,7 +228,8 @@ for route in routes:
         "mcp.params.name.endsWith(\"list_applications\") && !(has(mcp.params.arguments) && has(mcp.params.arguments.limit) && int(mcp.params.arguments.limit) >= 1 && int(mcp.params.arguments.limit) <= 10)",
         "mcp.params.name.endsWith(\"list_comments\") && !(has(mcp.params.arguments) && has(mcp.params.arguments.limit) && int(mcp.params.arguments.limit) >= 1 && int(mcp.params.arguments.limit) <= 10)",
     ]
-    expected_guards = engineering_guards if name == "engineering" else GUARDRAILS
+    expected_guards = (engineering_guards if name == "engineering"
+                       else [engineering_guards[-1]] if name == "optio" else GUARDRAILS)
     if [" ".join(g.get("condition", "").split()) for g in processors] != expected_guards \
             or any(g.get("kind") != "expression" or g.get("methods") != {"tools/call": "request"} or not g.get("reject")
                    for g in processors):
@@ -292,7 +317,8 @@ for route in routes:
                             "linearwrite": ("https://mcp.linear.app/mcp", "/secrets/engineering-linear-write/api-key"),
                             "argo": ("http://argocd-mcp.agent-observers.svc.cluster.local:3000/mcp", "/secrets/engineering-argo/token"),
                             "github": ("https://api.githubcopilot.com/mcp/", "/secrets/engineering-github/token"),
-                            "optio": ("http://optio-api.optio.svc.cluster.local:4000/api/mcp", "/secrets/engineering-optio/token")}
+                            "optio": ("http://optio-api.optio.svc.cluster.local:4000/api/mcp", "/secrets/engineering-optio/token"),
+                            "rhdh": (RHDH_TARGET[0], RHDH_TARGET[1]["file"])}
         if len(targets) != len(expected_targets) or {t["name"] for t in targets} != set(expected_targets):
             errors.append("engineering: seuls Linear et observateurs lecture (Argo, GitHub, Optio) admis")
         for t in targets:
@@ -306,6 +332,14 @@ for route in routes:
                 or set(github_policies.get("backendAuth", {})) != {"key"}
                 or github_policies.get("http") != {"requestTimeout": "30s"}):
             errors.append("engineering: backendAuth et http doivent rester des politiques sœurs pour GitHub")
+    if name == "optio":
+        # Lecture seule : memes credentials amont lecture que l'ingenierie (deja montes), aucun autre.
+        optio_targets = {t["name"]: (t["mcp"]["host"], t.get("policies", {}).get("backendAuth", {}).get("key", {}).get("value"))
+                         for t in targets}
+        if optio_targets != {"linear": ("https://mcp.linear.app/mcp/readonly", {"file": "/secrets/engineering-linear/api-key"}),
+                             "github": ("https://api.githubcopilot.com/mcp/", {"file": "/secrets/engineering-github/token"}),
+                             "rhdh": RHDH_TARGET}:
+            errors.append("optio: seuls Linear lecture, GitHub lecture et RHDH lecture (jeton agent), credentials amont dedies a la lecture")
     for target in targets:
         value = target.get("policies", {}).get("backendAuth", {}).get("key", {}).get("value")
         if not isinstance(value, dict) or set(value) != {"file"}:
@@ -315,6 +349,8 @@ if len(audiences) != len(set(audiences)):
 
 entries = blueprint["entries"]
 for route in routes:
+    if route["name"] in STATIC_KEY_ROUTES:
+        continue
     client = f"mcp-{route['name']}"
     providers = [e for e in entries if e["model"].endswith("oauth2provider") and e["attrs"].get("client_id") == client]
     apps = [e for e in entries if e["model"] == "authentik_core.application" and e["identifiers"].get("slug") == client]
@@ -391,7 +427,7 @@ else:
         errors.append("engineering: App GitHub differente de l identite recyclee")
     if spec["permissions"] != {"contents": "read", "pull_requests": "read", "issues": "read", "checks": "read", "actions": "read"}:
         errors.append("engineering: permissions GitHub non read-only")
-    if set(spec["repositories"]) != {"kube-ops", "agent-harness", "homelab-infra", "Atlas", "website", "ha-config", "mes-mots", "Orilue"}:
+    if set(spec["repositories"]) != {"kube-ops", "agent-harness", "homelab-infra", "Atlas", "website", "ha-config", "mes-mots", "Orilue", "content-factory", "homelab", "dev-toolchain", "terraform-provider-polyfin", "terraform-provider-aiostreams"}:
         errors.append("engineering: perimetre GitHub different")
     if spec["auth"]["privateKey"]["secretRef"] != {"name": "mcp-gateway-engineering-github-app", "key": "private-key"}:
         errors.append("engineering: reference App incorrecte")
@@ -420,6 +456,14 @@ if {"toEndpoints": [{"matchLabels": {"k8s:io.kubernetes.pod.namespace": "optio",
     errors.append("engineering: egress Optio exact absent")
 if {"fromEndpoints": [{"matchLabels": {"k8s:io.kubernetes.pod.namespace": "mcp-gateway", "app": "mcp-gateway"}}], "toPorts": [{"ports": [{"port": "4000", "protocol": "TCP"}]}]} not in optio_ingress:
     errors.append("engineering: ingress Optio exact absent")
+
+# PLT-961: Optio agent pods reach the gateway on its service port only, both ways.
+optio_agents = next(d["spec"]["egress"] for d in load("k8s/applications/platform/optio/networkpolicy.yaml") if d["metadata"]["name"] == "optio-agents")
+if {"toEndpoints": [{"matchLabels": {"k8s:io.kubernetes.pod.namespace": "mcp-gateway", "app": "mcp-gateway"}}], "toPorts": [{"ports": [{"port": "3000", "protocol": "TCP"}]}]} not in optio_agents:
+    errors.append("optio: sortie des pods d'agent vers mcp-gateway:3000 absente")
+gateway_ingress = load(f"{app}/network-policy.yaml")[0]["spec"]["ingress"]
+if {"fromEndpoints": [{"matchLabels": {"k8s:io.kubernetes.pod.namespace": "optio", "managed-by": "optio"}}], "toPorts": [{"ports": [{"port": "3000", "protocol": "TCP"}]}]} not in gateway_ingress:
+    errors.append("optio: entree de la passerelle depuis les pods d'agent absente")
 
 http_route = load(f"{app}/http-route.yaml")
 parents = [(p.get("name"), p.get("namespace")) for d in http_route for p in d["spec"]["parentRefs"]]

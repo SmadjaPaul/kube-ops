@@ -5,6 +5,7 @@ set -euo pipefail
 catalog="k8s/infrastructure/monitoring/prometheus-stack/grafana-catalog.yaml"
 factory_optio="k8s/infrastructure/monitoring/prometheus-stack/grafana-factory-optio.yaml"
 agentgateway="k8s/infrastructure/monitoring/prometheus-stack/grafana-agentgateway.yaml"
+ci_writes="k8s/infrastructure/monitoring/prometheus-stack/grafana-ci-writes.yaml"
 agentgateway_app="k8s/applications/platform/agentgateway/resources.yaml"
 agentgateway_scrape="k8s/infrastructure/monitoring/scrape-targets/agentgateway-podmonitor.yaml"
 values="k8s/infrastructure/monitoring/prometheus-stack/values.yaml"
@@ -25,11 +26,13 @@ expected_titles=(
   'Telemetry Pipeline'
   'Factory Optio'
   'Agentgateway'
+  'CI Writes & Stability'
 )
 
 [[ -f "$catalog" ]] || { echo "missing $catalog" >&2; exit 1; }
 [[ -f "$factory_optio" ]] || { echo "missing $factory_optio" >&2; exit 1; }
 [[ -f "$agentgateway" ]] || { echo "missing $agentgateway" >&2; exit 1; }
+[[ -f "$ci_writes" ]] || { echo "missing $ci_writes" >&2; exit 1; }
 [[ -f "$agentgateway_app" ]] || { echo "missing $agentgateway_app" >&2; exit 1; }
 [[ -f "$agentgateway_scrape" ]] || { echo "missing $agentgateway_scrape" >&2; exit 1; }
 [[ -f "$values" ]] || { echo "missing $values" >&2; exit 1; }
@@ -48,22 +51,25 @@ command -v jq >/dev/null || { echo "jq is required" >&2; exit 1; }
 catalog_json="$(mktemp)"
 factory_json="$(mktemp)"
 agentgateway_json="$(mktemp)"
+ci_writes_json="$(mktemp)"
 dashboards_json="$(mktemp)"
 factory_dashboard_json="$(mktemp)"
 agentgateway_dashboard_json="$(mktemp)"
 agentgateway_app_json="$(mktemp)"
 agentgateway_config_yaml="$(mktemp)"
 agentgateway_podmonitor_json="$(mktemp)"
-trap 'rm -f "$catalog_json" "$factory_json" "$agentgateway_json" "$dashboards_json" \
+trap 'rm -f "$catalog_json" "$factory_json" "$agentgateway_json" "$ci_writes_json" "$dashboards_json" \
   "$factory_dashboard_json" "$agentgateway_dashboard_json" "$agentgateway_app_json" \
   "$agentgateway_config_yaml" "$agentgateway_podmonitor_json"' EXIT
 
 yq -o=json eval-all '[select(.kind == "ConfigMap")]' "$catalog" >"$catalog_json"
 yq -o=json eval-all '[select(.kind == "ConfigMap")]' "$factory_optio" >"$factory_json"
 yq -o=json eval-all '[select(.kind == "ConfigMap")]' "$agentgateway" >"$agentgateway_json"
-# The whole catalogue: the curated ConfigMaps plus the Factory Optio and the
-# Agentgateway ones.
-jq -s '.[0] + .[1] + .[2]' "$catalog_json" "$factory_json" "$agentgateway_json" >"$dashboards_json"
+yq -o=json eval-all '[select(.kind == "ConfigMap")]' "$ci_writes" >"$ci_writes_json"
+# The whole catalogue: the curated ConfigMaps plus the Factory Optio, the
+# Agentgateway and the CI Writes ones.
+jq -s '.[0] + .[1] + .[2] + .[3]' "$catalog_json" "$factory_json" "$agentgateway_json" \
+  "$ci_writes_json" >"$dashboards_json"
 
 count="$(jq 'length' "$catalog_json")"
 [[ "$count" -eq 7 ]] || { echo "expected 7 curated dashboards, got $count" >&2; exit 1; }
@@ -80,8 +86,14 @@ agentgateway_count="$(jq 'length' "$agentgateway_json")"
   exit 1
 }
 
+ci_writes_count="$(jq 'length' "$ci_writes_json")"
+[[ "$ci_writes_count" -eq 1 ]] || {
+  echo "expected 1 CI Writes dashboard, got $ci_writes_count" >&2
+  exit 1
+}
+
 total="$(jq 'length' "$dashboards_json")"
-[[ "$total" -eq 9 ]] || { echo "expected 9 dashboards in the catalogue, got $total" >&2; exit 1; }
+[[ "$total" -eq 10 ]] || { echo "expected 10 dashboards in the catalogue, got $total" >&2; exit 1; }
 
 jq -e '
   (map(.metadata.labels.grafana_dashboard == "1") | all) and
@@ -262,10 +274,23 @@ check_no_invented_label() { # <dashboard json> <metric prefix> <dashboard name> 
         exit 1
       }
     done
-  done <<<"$(jq -r '[.panels[].targets[]?.expr] | .[]' "$dashboard")"
+  done <<<"$(jq -r '[.panels[].targets[]?.expr | select(test("^minimax_quota_") | not)] | .[]' "$dashboard")"
 }
 
 check_no_invented_label "$factory_dashboard_json" 'optio_' 'Factory Optio' 'Optio 0.26.4'
+
+# PLT-949: the MiniMax quota panels read json_exporter series. Each one must exist in the exporter
+# configuration (metric name, or metric name followed by the key of its `values`).
+minimax_exporter="k8s/applications/platform/agentgateway/minimax-quota-exporter.yaml"
+minimax_config="$(yq -r 'select(.kind == "ConfigMap") | .data."config.yml"' "$minimax_exporter")"
+minimax_series="$(printf '%s\n' "$minimax_config" | yq -r '.modules.minimax.metrics[] | .name as $n | ((.values // {}) | keys | .[] | $n + "_" + .), $n')"
+while IFS= read -r series; do
+  [[ -n "$series" ]] || continue
+  grep -qxF "$series" <<<"$minimax_series" || {
+    echo "the Factory Optio dashboard queries $series, which the MiniMax exporter configuration does not emit" >&2
+    exit 1
+  }
+done < <(jq -r '[.panels[].targets[]?.expr | select(test("^minimax_quota_")) | capture("^(?<m>minimax_quota_[a-z_0-9]+)").m] | unique | .[]' "$factory_dashboard_json")
 
 # --- Agentgateway (PLT-536) --------------------------------------------------
 # The dashboard reads the Prometheus metrics of the gateway itself
@@ -441,5 +466,17 @@ if rg -n -i 'nodes-aix|nodes-darwin|loki-dashboards|bloom-build|bloom-gateway|de
   echo "disabled upstream catalogue leaked into curated catalogue" >&2
   exit 1
 fi
+
+# The catalogue page counts the dashboards in words: keep it in step with the
+# total (ten: nine operational, the tenth the advanced diagnostic view).
+catalog_doc="docs/operations/grafana-catalog.md"
+for phrase in 'catalogue now holds ten:' \
+  'The first nine are the operational target. The tenth is intentionally an'; do
+  if grep -qF "$phrase" "$catalog_doc"; then
+    continue
+  fi
+  echo "$catalog_doc must count ten dashboards (nine operational, the tenth advanced): missing '$phrase'" >&2
+  exit 1
+done
 
 echo "grafana dashboard contract: PASS ($total dashboards, stable UIDs, required folders and metadata)"

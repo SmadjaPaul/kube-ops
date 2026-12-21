@@ -1,0 +1,10 @@
+apiVersion: optio/v1
+kind: Repo
+metadata:
+  name: ha-config
+spec:
+  url: https://github.com/smadjapaul/ha-config
+  reviewEnabled: false
+  reviewTrigger: on_ci_pass
+  cautiousMode: false
+  maxAutoResumes: null

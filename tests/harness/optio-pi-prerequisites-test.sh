@@ -43,25 +43,41 @@ cat >"$tmp/run.js" <<'JS'
 const fs = require("node:fs");
 const store = new Map();
 const initial = process.env.CASE_EXISTING;
-if (initial) store.set("OPENAI_API_KEY", initial);
+if (initial) store.set("OPENAI_API_KEY|user", initial);
+if (process.env.CASE_MCP_GLOBAL) store.set("OPTIO_MCP_KEY|global", process.env.CASE_MCP_GLOBAL);
+if (process.env.CASE_MCP_USER) store.set("OPTIO_MCP_KEY|user", process.env.CASE_MCP_USER);
 globalThis.fakeSecrets = {
-  retrieveSecret: async (name) => { if (!store.has(name)) throw new Error("none"); return store.get(name); },
-  storeSecret: async (name, value, scope) => {
-    if (scope !== "user") throw new Error("scope");
-    store.set(name, value);
+  retrieveSecret: async (name, scope) => {
+    if (process.env.CASE_MCP_BROKEN && name === "OPTIO_MCP_KEY" && scope === "global") throw new Error("decrypt");
+    const key = `${name}|${scope}`;
+    if (!store.has(key)) throw new Error("none");
+    return store.get(key);
+  },
+  storeSecret: async (name, value, scope, workspace, userId) => {
+    if (scope !== "user" || workspace !== null || userId !== "user") throw new Error("scope");
+    store.set(`${name}|${scope}`, value);
     process.stdout.write(`STORE ${name}\n`);
+  },
+  deleteSecret: async (name, scope, workspace, userId) => {
+    if (scope !== "user" || userId !== "user") throw new Error("scope");
+    store.delete(`${name}|${scope}`);
+    process.stdout.write(`DELETE ${name}\n`);
   },
 };
 globalThis.fakeOrm = { sql: (strings) => strings.join("?") };
 globalThis.fakeDb = { db: { execute: async (query) =>
-  query.includes("select id from secrets") && store.has("OPENAI_API_KEY") ? [{ id: "row-uuid" }] : [] } };
+  query.includes("select id from secrets") && store.has("OPENAI_API_KEY|user") ? [{ id: "row-uuid" }] : [] } };
 eval(fs.readFileSync(process.argv[2], "utf8"));
 JS
 
 new_key="$(printf 'a%.0s' {1..48})"
 old_key="$(printf 'b%.0s' {1..48})"
+# Cle MCP globale presente par defaut ; CASE_MCP_GLOBAL, CASE_MCP_USER, CASE_MCP_BROKEN la modifient.
+# Un echec de la copie MCP termine le Job en erreur (apres le nettoyage) : le code est ignore ici, il est
+# verifie par mcp_case.
 run_case() { # existing pi_key
-  CASE_EXISTING="$1" PI_GATEWAY_KEY="$2" OPTIO_GATEWAY_USER_ID=user GATEWAY_KEY=gatewayvalue \
+  CASE_MCP_GLOBAL="${CASE_MCP_GLOBAL-mcp-global-value}" CASE_EXISTING="$1" PI_GATEWAY_KEY="$2" \
+    OPTIO_GATEWAY_USER_ID=user GATEWAY_KEY=gatewayvalue \
     GATEWAY_URL=http://gateway node "$tmp/run.js" "$tmp/sync.js" 2>&1
 }
 expect() { grep -qF -- "$2" <<<"$1" || fail "attendu '$2' dans : $1"; }
@@ -84,5 +100,31 @@ refuse "$out" "sk-proj-person-owned"
 out="$(run_case "" "")"
 refuse "$out" "OPENAI_API_KEY"
 expect "$out" "JANITOR_STATUS=PASS"
+
+# PLT-963 lot 2 : cle MCP de lecture. Copie unique de portee user (jamais de portee depot), supprimee si la
+# cle globale manque ou ne se dechiffre plus, Job en echec visible apres le nettoyage.
+out="$(run_case "" "")"
+expect "$out" "SYNC_STATUS=PASS OPTIO_MCP_KEY written"
+expect "$out" "STORE OPTIO_MCP_KEY"
+refuse "$out" "mcp-global-value"
+out="$(CASE_MCP_USER=mcp-global-value run_case "" "")"
+expect "$out" "SYNC_STATUS=PASS OPTIO_MCP_KEY unchanged"
+refuse "$out" "STORE OPTIO_MCP_KEY"
+if CASE_MCP_GLOBAL="" CASE_MCP_USER=old run_case "" "" >"$tmp/gone.out" 2>&1; then fail "cle globale absente : le Job doit echouer"; fi
+expect "$(cat "$tmp/gone.out")" "SYNC_STATUS=FAIL OPTIO_MCP_KEY global key unreadable"
+expect "$(cat "$tmp/gone.out")" "DELETE OPTIO_MCP_KEY"
+expect "$(cat "$tmp/gone.out")" "JANITOR_STATUS=PASS"
+if CASE_MCP_BROKEN=1 CASE_MCP_USER=old run_case "" "" >"$tmp/broken.out" 2>&1; then fail "cle globale illisible : le Job doit echouer"; fi
+expect "$(cat "$tmp/broken.out")" "DELETE OPTIO_MCP_KEY"
+if grep -q "scope-depot\|repo_url" "$tmp/sync.js"; then fail "la cle MCP ne doit jamais etre copiee par depot"; fi
+
+# PLT-963: failed and cancelled are released natively (retention env of the API); the janitor keeps
+# only the states Optio does not cover. Both halves are asserted so neither can drift alone.
+grep -qE "state in \('needs_attention', 'pr_opened'\)" "$tmp/sync.js" || fail "le concierge doit se limiter a needs_attention et pr_opened"
+if grep -qE "state in \([^)]*'(failed|cancelled)'" "$tmp/sync.js"; then
+  fail "failed et cancelled relevent de OPTIO_PRESERVED_WORKTREE_RETENTION_MS, pas du concierge"
+fi
+grep -qF 'OPTIO_PRESERVED_WORKTREE_RETENTION_MS, value: "7200000"' "$optio/kustomization.yaml" \
+  || fail "OPTIO_PRESERVED_WORKTREE_RETENTION_MS=7200000 absent de la kustomization optio"
 
 echo "OPTIO_PI_PREREQUISITES=PASS"
