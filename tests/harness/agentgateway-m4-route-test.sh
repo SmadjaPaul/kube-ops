@@ -16,6 +16,8 @@
 #   - une route M4 admise par une autre cle que celle d Optio : ni Pi (suspendu), ni les
 #     autres consommateurs, et aucun changement de modele par defaut (le dispatch et les
 #     autres clients ne citent pas le nouvel alias) ;
+#   - (PLT-909) un alias worker `code/strong` hors M4, servi autrement qu en `completions`, ou
+#     admis par une autre cle qu `optio-pi` (seul usage de M4 par Pi) ;
 #   - (PLT-768) un alias de revue `review/default` absent, hors M4, servi autrement qu en
 #     `completions`, avec un repli, ou admis par une autre cle que `review-gate` ; une cle
 #     `review-gate` qui admet autre chose que text/strong et review/default, ou dont le budget change ;
@@ -42,6 +44,8 @@ personal_alias="personal/default"
 review_alias="review/default"
 engineering_alias="engineering/default"
 chat_alias="chat/strong"
+# PLT-909 : alias worker des tickets difficiles, admis par la seule cle optio-pi.
+code_alias="code/strong"
 model_name="MiniMax-M4"
 personal_budget="$(jq -r '.[] | select(.id == "t-6e91c2a8") | .dailyTokenBudget' "$tenant_registry")"
 [[ "$personal_budget" =~ ^[0-9]+$ ]] || { echo "Hermes tenant token budget is missing or invalid" >&2; exit 1; }
@@ -86,7 +90,7 @@ jq -rn \
   --arg personal_alias "$personal_alias" \
   --arg review_alias "$review_alias" \
   --arg engineering_alias "$engineering_alias" \
-  --arg chat_alias "$chat_alias" \
+  --arg chat_alias "$chat_alias" --arg code_alias "$code_alias" \
   --arg model "$model_name" \
   --argjson personal_budget "$personal_budget" \
   --slurpfile models "$work/models.json" \
@@ -106,8 +110,12 @@ jq -rn \
   | [ $cat[] | select(.model == $model) ] as $tariff
 
   # 1. The existing Factory alias stays; one Personal alias and one review alias are added.
-  | [ check(([ $routed[] | .name ] | sort) != ([$alias, $personal_alias, $review_alias, $engineering_alias, $chat_alias] | sort);
-            "MiniMax-M4 must be exposed only as the Factory, Personal, review, Engineering and chat aliases"),
+  | [ check(([ $routed[] | .name ] | sort) != ([$alias, $personal_alias, $review_alias, $engineering_alias, $chat_alias, $code_alias] | sort);
+            "MiniMax-M4 must be exposed only as the Factory, Personal, review, Engineering, chat and code aliases"),
+      check(([ $keys[] | select(((.allowedModels // []) | index($code_alias)) != null) | .metadata.name ]) != ["optio-pi"];
+            "the worker alias \($code_alias) must be admitted only by the optio-pi key"),
+      check(([ $routed[] | select(.name == $code_alias) | .provider.custom.formats[]? | .type ]) != ["completions"];
+            "the worker alias \($code_alias) does not serve OpenAI completions only"),
       check(([ $keys[] | select(((.allowedModels // []) | index($chat_alias)) != null) | .metadata.name ]) != ["librechat"];
             "the chat alias \($chat_alias) must be admitted only by the librechat key"),
       check(([ $models[] | select(.name == $alias and .params.model == $model) ] | length) != 1;

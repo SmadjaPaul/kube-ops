@@ -241,6 +241,7 @@ pi_breaker_path=""
 pi_breaker_suspended='{}'
 pi_breaker_ok=false
 pi_roles='[]'
+pi_models='[]'
 pi_merge_registry=""
 pi_merge_decisions='[]'
 main_reads=0
@@ -439,6 +440,8 @@ load_pi_release() {
         # son admission est retirée pour ce passage ; sa PR verte n est pas reprise.
         prOnly: ([.repos[] | select(.factory_merge == "pr-only") | .name | ascii_downcase] + $admit),
         admit: $admit,
+        # PLT-909 : alias que l image Pi épinglée admet ; absent = text/strong seul.
+        models: ((.pi.models // []) | if type == "array" then map(select(type == "string")) else [] end),
         roles: ((.pi.roles // []) | if type == "array" then map(select(type == "string"))
                 elif type == "object" then keys else [] end),
         evidencePresent: (.pi.evidence != null and .pi.evidence != {}),
@@ -458,6 +461,7 @@ load_pi_release() {
   pi_admissions="$(jq -c '.admissions' <<<"$release")"
   pi_admit_json="$(jq -c '.admit' <<<"$release")"
   pi_roles="$(jq -c '.roles' <<<"$release")"
+  pi_models="$(jq -c '.models' <<<"$release")"
   pi_proofs="$(jq -c '.proofs' <<<"$release")"
   pi_evidence_present="$(jq -r '.evidencePresent' <<<"$release")"
   if [ "$pi_evidence_present" = true ]; then
@@ -2542,7 +2546,9 @@ def sha8($s):
        # workspace, Opus ou Sonnet) ; le défaut reste MiniMax text/strong (passerelle).
        model: (if ($labels | index("agent:opus")) != null then "opus"
                elif ($labels | index("agent:claude")) != null then "sonnet"
-               else "text/strong" end)}]) as $cand_tasks
+               else "text/strong" end)}
+     # PLT-909 : le label agent:strong marque un ticket difficile (code/strong sur Pi).
+     + (if ($labels | index("agent:strong")) != null then {strong: true} else {} end)]) as $cand_tasks
 # PLT-542 : un ticket wip:optio écarté par une règle de dépôt ou de zone reçoit UN
 # commentaire Linear, avec le nom de la règle et son motif (un terme de la liste
 # des règles ou un nom de dépôt, jamais un extrait du ticket). Le marqueur lu
@@ -2678,6 +2684,7 @@ build_prompts() {
     --argjson pi_admissions "$pi_admissions" \
     --arg repo_base "${repo_url%/*}" \
     --argjson pi_roles "$pi_roles" \
+    --argjson pi_models "$pi_models" \
     --argjson low "$LOW_RISK_JSON" \
     --arg lowc "$lowrisk_consigne" \
     --argjson no_merge "$no_merge_json" '
@@ -2720,7 +2727,14 @@ build_prompts() {
       | (if $pr_only then $nomerge
          elif $t.main then $code
          else $other end) as $consigne
-      | . + (if $pi == null then {} else {agentType: "pi", pi: $pi} end)
+      # PLT-909 : sur Pi, code/standard par défaut et code/strong pour un ticket difficile, seulement
+      # si l image épinglée admet l alias (pi.models). Claude Code garde text/strong (code/standard
+      # ne sert que le format completions).
+      | (if ($t.strong // false) then "code/strong" else "code/standard" end) as $wanted
+      | . + (if $pi == null then {}
+             else {agentType: "pi", pi: $pi,
+                   model: (if ($pi_models | index($wanted)) != null then $wanted else "text/strong" end)} end)
+      | del(.strong)
       | .prompt = ($t.identifier + "\n" + ($t.url // "") + "\n\n<ticket>\n"
                    + ($t.description // "") + "\n</ticket>\n\n"
                    + (if $t.main and ($pr_only | not)

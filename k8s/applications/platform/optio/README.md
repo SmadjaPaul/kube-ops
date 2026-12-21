@@ -31,6 +31,8 @@ Exploitation générale : `docs/operations/optio.md`.
 |---|---|---|
 | `text/strong` | MiniMax-M3 (format Anthropic Messages) | tickets mécaniques, repli du builder |
 | `text/strongest` | MiniMax-M4 (même abonnement MiniMax) | route qualifiée (PLT-739) : admise, jamais choisie par défaut |
+| `code/standard` | DeepSeek-Flash (même abonnement MiniMax) | tâches de ticket Pi, par défaut (PLT-909), clé `optio-pi` |
+| `code/strong` | MiniMax-M4 (même abonnement MiniMax) | tâches de ticket Pi avec le label `agent:strong`, clé `optio-pi` |
 | `text/fast` | MiniMax-M3.1-Flash (même abonnement MiniMax) | boucle hebdomadaire SkillOpt-Sleep (PLT-699) |
 | `code/frontier` | API Claude (Anthropic) | revue de PR, tickets `model:frontier` |
 

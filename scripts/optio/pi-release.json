@@ -68,6 +68,10 @@
       "go-provider": "ghcr.io/smadjapaul/factory-bundles@sha256:664a820d48de42f14411172601b146dc5f244e1d3dc560ec8aaddb906f8488a1",
       "content": "ghcr.io/smadjapaul/factory-bundles@sha256:664a820d48de42f14411172601b146dc5f244e1d3dc560ec8aaddb906f8488a1"
     },
+    "models": [
+      "text/strong",
+      "code/standard"
+    ],
     "admit": ["agent-harness", "website", "kube-ops", "Atlas", "homelab-infra", "ha-config", "terraform-provider-polyfin", "terraform-provider-aiostreams", "content-factory"]
   }
 }
