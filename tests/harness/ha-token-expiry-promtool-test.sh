@@ -69,19 +69,19 @@ tests:
         exp_alerts:
           - exp_labels:
               severity: warning
-              automation: runbook:ha-token-rotate
+              automation: human
       - eval_time: 51d
         alertname: HaReconcilerTokenExpiring
         exp_alerts:
           - exp_labels:
               severity: warning
-              automation: runbook:ha-token-rotate
+              automation: human
       - eval_time: 81d
         alertname: HaReconcilerTokenExpiring
         exp_alerts:
           - exp_labels:
               severity: warning
-              automation: runbook:ha-token-rotate
+              automation: human
 YAML
 
 (cd "$work" && "$promtool" test rules ha-token.test.yaml) || fail "la regle ne tire pas comme attendu"

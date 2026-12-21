@@ -58,14 +58,18 @@ check_automation() {
       | (.labels.automation // "absent") as $level
       | if ($level | test("^(reflex|investigate|human|runbook:[a-z0-9-]+)$") | not)
         then "alerte \(.alert) : label automation invalide (\($level))"
-        elif (.alert | test("^(Velero|CNPGPluginBackup|PgSharedHomelabDump|LonghornBackup)")) and $level != "human"
+        elif (.alert | test("velero|backup|dump|archivetime"; "i")) and $level != "human"
         then "alerte \(.alert) : une sauvegarde reste human"
         else empty end')" || { echo "yq n'a pas pu lire ${file#"$root"/}" >&2; return 1; }
     [ -z "$bad" ] || { printf '%s\n' "$bad" >&2; failed=1; }
-  done < <(grep -rlE --include='*.yaml' --include='*.yml' '^[[:space:]]*- alert:' "$root/k8s" | sort)
-  yq -e '.defaultRules.additionalRuleLabels.automation == "investigate"' \
-    "$root/k8s/infrastructure/monitoring/prometheus-stack/values.yaml" >/dev/null 2>&1 ||
-    { echo "regles du chart : defaultRules.additionalRuleLabels.automation absent" >&2; failed=1; }
+  done < <(grep -rlE --include='*.yaml' --include='*.yml' '(^|[[:space:]{,"])alert"?:[[:space:]]' "$root/k8s" | sort)
+  # Regles du chart : le rendu est controle par alertmanager-watchdog-promtool-test.sh. Ici, seul
+  # le piege connu : additionalRuleLabels etiquette aussi les recording rules et vide des series.
+  if yq -e '.defaultRules | has("additionalRuleLabels")' \
+    "$root/k8s/infrastructure/monitoring/prometheus-stack/values.yaml" >/dev/null 2>&1; then
+    echo "regles du chart : additionalRuleLabels interdit, utiliser additionalRuleGroupLabels" >&2
+    failed=1
+  fi
   return "$failed"
 }
 
@@ -322,6 +326,13 @@ expect_failure 'CNPGPluginBackupStale : une sauvegarde reste human' "une sauvega
 cp "$work/fixture-rules.yaml" "$rules"
 sed -i.bak 's/automation: investigate/automation: auto/' "$fixture/k8s/infrastructure/auth/reserved.yaml"
 expect_failure 'ReservedAuthAlert : label automation invalide (auto)' "un niveau inconnu"
+sed -i.bak 's/automation: auto/automation: investigate/' "$fixture/k8s/infrastructure/auth/reserved.yaml"
+printf 'groups: [{name: g, rules: [{expr: up == 0, alert: CompactAlert}]}]\n' >"$fixture/k8s/compact.yaml"
+expect_failure 'CompactAlert : label automation invalide (absent)' "une alerte en forme compacte"
+rm "$fixture/k8s/compact.yaml"
+values="$fixture/k8s/infrastructure/monitoring/prometheus-stack/values.yaml"
+yq -i '.defaultRules.additionalRuleLabels.automation = "investigate"' "$values"
+expect_failure 'additionalRuleLabels interdit' "un label pose sur les recording rules"
 
 files="$(grep -rl --include='*.yaml' --include='*.yml' 'kind: PrometheusRule' "$repo_root/k8s" | wc -l | tr -d ' ')"
 echo "PROMETHEUS_RULE_CONTRACT=PASS files=$files"

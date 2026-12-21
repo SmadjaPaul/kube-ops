@@ -34,6 +34,14 @@ trap 'rm -rf "$work"' EXIT
 
 rendered="$(render_root k8s/infrastructure/monitoring/prometheus-stack)" || fail "rendu kustomize impossible"
 
+# PLT-992 : toute alerte rendue porte `automation`, aucune recording rule ne le porte (un label
+# sur une serie enregistree casse les jointures du chart).
+bad="$(yq -o=json -I=0 'select(.kind == "PrometheusRule")' "$rendered" | jq -r '
+  .spec.groups[].rules[]
+  | if .alert then select(.labels.automation == null) | "alerte sans label : " + .alert
+    else select(.labels.automation != null) | "recording rule etiquetee : " + .record end')"
+[[ -z "$bad" ]] || fail "$bad"
+
 # Toutes les regles rendues nommees Watchdog, sans leurs annotations (texte
 # amont, hors contrat).
 yq eval-all '

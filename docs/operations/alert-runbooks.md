@@ -10,8 +10,8 @@ Niveau d'automatisation (PLT-992, D-2026-12-21-02 de homelab-infra) : chaque ale
 |---|---|
 | `reflex` | une action fixe et réversible, sans LLM (ex. garde quota du dispatch pour `MiniMaxQuotaWindowExhausted`) |
 | `investigate` | une investigation Grafana Assistant en lecture seule, puis un ticket ; niveau par défaut des règles du chart |
-| `runbook:<nom>` | un correctif connu, par PR ou par une skill existante (`ha-token-rotate`) |
-| `human` | Paul : geste physique, achat, suppression ou décision. Une sauvegarde en échec n'est jamais relancée automatiquement |
+| `runbook:<nom>` | un correctif connu, par PR ou par une skill existante ; aucune alerte aujourd'hui (rotation des jetons : PLT-994) |
+| `human` | Paul : geste physique, jeton à recréer, achat, suppression ou décision. Une sauvegarde en échec n'est jamais relancée automatiquement |
 
 Le label décrit le niveau voulu ; il ne déclenche rien par lui-même. Vers Grafana : Alloy exporte déjà `ALERTS{alertstate="firing"}` avec tous les labels. Une seule règle Grafana Cloud relira les alertes `severity="critical"` et `automation="investigate"` (homelab-infra `terraform/grafana-cloud`, PLT-975). Aucun récepteur Alertmanager n'est ajouté.
 
