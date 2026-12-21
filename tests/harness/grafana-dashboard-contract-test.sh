@@ -470,10 +470,13 @@ fi
 # The catalogue page counts the dashboards in words: keep it in step with the
 # total (ten: nine operational, the tenth the advanced diagnostic view).
 catalog_doc="docs/operations/grafana-catalog.md"
-if ! grep -qF 'catalogue now holds ten:' "$catalog_doc" ||
-  ! grep -qF 'The first nine are the operational target. The tenth is intentionally an' "$catalog_doc"; then
-  echo "$catalog_doc must count ten dashboards (nine operational, the tenth advanced)" >&2
+for phrase in 'catalogue now holds ten:' \
+  'The first nine are the operational target. The tenth is intentionally an'; do
+  if grep -qF "$phrase" "$catalog_doc"; then
+    continue
+  fi
+  echo "$catalog_doc must count ten dashboards (nine operational, the tenth advanced): missing '$phrase'" >&2
   exit 1
-fi
+done
 
 echo "grafana dashboard contract: PASS ($total dashboards, stable UIDs, required folders and metadata)"
