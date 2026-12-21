@@ -144,7 +144,7 @@
       ]
     },
     {
-      "description": "PLT-929 : la version de vale bouge d un bloc (pin mise du depot, copie de l image runner ARC, hook pre-commit). Separe, le depot et l image divergent (v1-contract) et le hook diverge du pin du depot (factory-review) : la PR attend alors une seconde PR.",
+      "description": "PLT-929 : la version de vale bouge d un bloc (pin mise du depot, copie de l image runner ARC, hook pre-commit). Separe, le depot et l image divergent (v1-contract) et le hook diverge du pin du depot (relecture refusee) : la PR attend alors une seconde PR.",
       "matchManagers": [
         "mise",
         "pre-commit"
