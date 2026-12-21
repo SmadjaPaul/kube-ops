@@ -17,6 +17,8 @@ spec:
     spec:
       automountServiceAccountToken: false
       enableServiceLinks: false
+      # Nom absolu d'abord : la politique DNS refuse les noms completes par les domaines de recherche.
+      dnsConfig: {options: [{name: ndots, value: "1"}]}
       hostNetwork: false
       hostPID: false
       hostIPC: false

@@ -75,6 +75,10 @@ Première PR, base de données :
 4. Passer les migrations.
 5. Ajouter ensuite `inRoles: [orilue_runtime]` à `orilue_api`. La migration `0001` refuse cette appartenance si elle existe déjà.
 
+6. Ajouter `orilue-api` à la liste `app.kubernetes.io/name` exclue par `clusterwide-dns-kubeapi`
+   (`k8s/infrastructure/network/policies/clusterwide/allow-cluster-essentials.yaml`). Les politiques Cilium s'additionnent :
+   sans cette exclusion, l'API garde le DNS ouvert à tout nom. Le contrat la refuse.
+
 Le contrat traite l'étape 1 comme un import : l'image doit donc déjà avoir son digest dans `deployment.yaml`.
 
 Seconde PR, client et API :

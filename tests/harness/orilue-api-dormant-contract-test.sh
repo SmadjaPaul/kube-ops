@@ -14,6 +14,7 @@ done
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/orilue-api.XXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
 api=k8s/optional/orilue-api
+clusterwide=k8s/infrastructure/network/policies/clusterwide/allow-cluster-essentials.yaml
 loaded=k8s/infrastructure/auth/authentik/extra/blueprints/apps-orilue-api.yaml
 
 violation() { echo "VIOLATION $1" >>"$tmp/violations.txt"; }
@@ -45,6 +46,10 @@ analyze() { # <racine>
     [ "$wired" = 0 ] || violation wired-without-digest
     check replicas-without-digest '.spec.replicas == 0' "$tmp/deployment.yaml"
   fi
+  # Les politiques Cilium s'additionnent : sans cette exclusion, DNS "*" reste ouvert malgre la liste ci-dessous.
+  if [ "$wired" = 1 ]; then
+    check clusterwide-dns 'select(.metadata.name == "clusterwide-dns-kubeapi") | [.spec.endpointSelector.matchExpressions[] | select(.key == "k8s:app.kubernetes.io/name" and .operator == "NotIn") | .values[] | select(. == "orilue-api")] | length == 1' "$root/$clusterwide"
+  fi
   state="wired=$wired replicas=$(yq -r '.spec.replicas' "$tmp/deployment.yaml")"
 
   # Pod : non root, durci, borne ; un seul conteneur.
@@ -60,6 +65,10 @@ analyze() { # <racine>
   check ingress-open '(.spec.ingress | length) == 1 and (.spec.ingress[0].fromEntities | join(",")) == "host" and .spec.ingress[0].fromEndpoints == null and .spec.ingress[0].fromCIDRSet == null' "$tmp/cnp.yaml"
   check egress-open '(.spec.egress | length) == 4 and ([.spec.egress[] | select(.toEntities != null or .toFQDNs != null or .toCIDR != null or .toPorts == null)] | length) == 0 and ([.spec.egress[].toCIDRSet[]?.cidr] | join(",")) == "10.0.20.192/32" and ([.spec.egress[].toEndpoints[]?.matchLabels."k8s:io.kubernetes.pod.namespace"] | join(",")) == "kube-system,databases,auth"' "$tmp/cnp.yaml"
   check no-egress-deny '([.spec.egressDeny[].toEntities[]?] | join(",")) == "kube-apiserver" and ([.spec.egressDeny[].toCIDRSet[]? | .cidr + "-" + (.except | join(","))] | join(";")) == "10.0.0.0/8-10.0.20.192/32"' "$tmp/cnp.yaml"
+  check dns-open '([.spec.egress[].toPorts[].rules.dns[]? | (.matchName // "pattern")] | join(",")) == "pg-shared-homelab-rw.databases.svc.cluster.local,auth.smadja.dev"' "$tmp/cnp.yaml"
+  check dns-search-list '[.spec.template.spec.dnsConfig.options[] | select(.name == "ndots" and .value == "1")] | length == 1' "$tmp/deployment.yaml"
+  # Cote base : une seule source (les pods de l'API), un seul cluster, le seul port PostgreSQL.
+  check database-policy 'select(.kind == "CiliumNetworkPolicy") | (.metadata.namespace == "databases" and (.spec | keys | join(",")) == "endpointSelector,ingress" and (.spec.endpointSelector | to_json(0)) == "{\"matchLabels\":{\"cnpg.io/cluster\":\"pg-shared-homelab\"}}" and (.spec.ingress | to_json(0)) == "[{\"fromEndpoints\":[{\"matchLabels\":{\"app.kubernetes.io/name\":\"orilue-api\",\"k8s:io.kubernetes.pod.namespace\":\"orilue\"}}],\"toPorts\":[{\"ports\":[{\"port\":\"5432\",\"protocol\":\"TCP\"}]}]}]")' "$tmp/db.yaml"
 
   # Authentik <-> API : les controles du verificateur d'Orilue (iss, aud, azp, scope, RS256).
   yq '.entries[] | select(.model == "authentik_providers_oauth2.oauth2provider") | .attrs' "$blueprint" >"$tmp/provider.yaml"
@@ -123,6 +132,12 @@ expect_refused wrong-login "$api/externalsecret.yaml" 's/PGUSER: orilue_api/PGUS
 expect_refused ingress-open "$cnp" 's/fromEntities: \[host\]/fromEntities: [host, ingress]/'
 expect_refused egress-open "$cnp" 's|toCIDRSet: \[{cidr: 10.0.20.192/32}\]|toCIDRSet: [{cidr: 0.0.0.0/0}]|'
 expect_refused no-egress-deny "$cnp" 's/\[kube-apiserver\]/[health]/'
+expect_refused clusterwide-dns k8s/applications/platform/orilue/kustomization.yaml 'resources: [../../../optional/orilue-api]'
+expect_refused dns-open "$cnp" 's/{matchName: auth.smadja.dev}/{matchPattern: "*"}/'
+expect_refused dns-search-list "$deploy" 's/value: "1"}\]/value: "5"}]/'
+expect_refused database-policy "$api/database/networkpolicy.yaml" 's/cluster: pg-shared-homelab/cluster: autre/'
+expect_refused database-policy "$api/database/networkpolicy.yaml" 's/, app.kubernetes.io\/name: orilue-api//'
+expect_refused database-policy "$api/database/networkpolicy.yaml" 's/"5432"/"8000"/'
 expect_refused issuer-mismatch "$bp" 's/slug: orilue-api/slug: orilue/'
 expect_refused audience-mismatch "$bp" 's/client_id: orilue-api/client_id: autre/'
 expect_refused azp-mismatch "$deploy" 's/AUTHORIZED_PARTIES, value: orilue-api/AUTHORIZED_PARTIES, value: autre/'
