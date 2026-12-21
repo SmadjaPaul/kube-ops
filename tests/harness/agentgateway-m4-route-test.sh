@@ -41,6 +41,7 @@ alias_name="text/strongest"
 personal_alias="personal/default"
 review_alias="review/default"
 engineering_alias="engineering/default"
+chat_alias="chat/strong"
 model_name="MiniMax-M4"
 personal_budget="$(jq -r '.[] | select(.id == "t-6e91c2a8") | .dailyTokenBudget' "$tenant_registry")"
 [[ "$personal_budget" =~ ^[0-9]+$ ]] || { echo "Hermes tenant token budget is missing or invalid" >&2; exit 1; }
@@ -85,6 +86,7 @@ jq -rn \
   --arg personal_alias "$personal_alias" \
   --arg review_alias "$review_alias" \
   --arg engineering_alias "$engineering_alias" \
+  --arg chat_alias "$chat_alias" \
   --arg model "$model_name" \
   --argjson personal_budget "$personal_budget" \
   --slurpfile models "$work/models.json" \
@@ -104,8 +106,10 @@ jq -rn \
   | [ $cat[] | select(.model == $model) ] as $tariff
 
   # 1. The existing Factory alias stays; one Personal alias and one review alias are added.
-  | [ check(([ $routed[] | .name ] | sort) != ([$alias, $personal_alias, $review_alias, $engineering_alias] | sort);
-            "MiniMax-M4 must be exposed only as the Factory, Personal, review and Engineering aliases"),
+  | [ check(([ $routed[] | .name ] | sort) != ([$alias, $personal_alias, $review_alias, $engineering_alias, $chat_alias] | sort);
+            "MiniMax-M4 must be exposed only as the Factory, Personal, review, Engineering and chat aliases"),
+      check(([ $keys[] | select(((.allowedModels // []) | index($chat_alias)) != null) | .metadata.name ]) != ["librechat"];
+            "the chat alias \($chat_alias) must be admitted only by the librechat key"),
       check(([ $models[] | select(.name == $alias and .params.model == $model) ] | length) != 1;
             "the existing alias \($alias) no longer points at \($model)"),
       check(([ $models[] | select(.name == $personal_alias and .params.model == $model) ] | length) != 1;
