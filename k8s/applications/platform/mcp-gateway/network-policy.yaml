@@ -15,6 +15,13 @@ spec:
             k8s:io.kubernetes.pod.namespace: monitoring
       toPorts:
         - ports: [{port: "15020", protocol: TCP}]
+    # PLT-961: Optio agent pods, route `optio` only (read-only tools, static key checked by the route).
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: optio
+            managed-by: optio
+      toPorts:
+        - ports: [{port: "3000", protocol: TCP}]
   egress:
     - toEndpoints:
         - matchLabels: {k8s:io.kubernetes.pod.namespace: kube-system, k8s:k8s-app: kube-dns}
@@ -79,3 +86,10 @@ spec:
             app: optio-api
       toPorts:
         - ports: [{port: "4000", protocol: TCP}]
+    # RHDH knowledge portal MCP (catalog, TechDocs), read-only tools; the allowlist is in the routes.
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: rhdh-poc
+            app.kubernetes.io/name: developer-hub
+      toPorts:
+        - ports: [{port: "7007", protocol: TCP}]

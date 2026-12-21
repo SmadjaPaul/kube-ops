@@ -13,7 +13,7 @@ Mot de passe : homelab-infra D-2026-11-15-10 et
   L'activation est une PR d'une ligne par application, mergée seulement après
   les préalables ci-dessous (clés R2 d'écriture présentes par nom).
 - Contrat testé : `bash tests/harness/restic-backup-contract-test.sh`
-  (inclus dans `just check`).
+  (inclus dans `mise run check`).
 - Test négatif avec le vrai binaire restic : `bash tests/harness/restic-negative-real-test.sh`
   (dépôt local jetable ; un `pg_dump` en échec ne laisse aucun snapshot, un
   `pg_dump` réussi en laisse un ; ignoré si restic est absent).
@@ -70,7 +70,7 @@ Mot de passe : homelab-infra D-2026-11-15-10 et
 ## Activation et preuves
 
 1. PR : `- restic-backup` dans `k8s/applications/media/immich/kustomization.yaml`
-   et `k8s/applications/catalog/paperless/kustomization.yaml` ; `just check`.
+   et `k8s/applications/catalog/paperless/kustomization.yaml` ; `mise run check`.
 2. RECONCILED : `just verify-delivery homelab immich` et `paperless` ;
    ExternalSecret `restic-backup` `SecretSynced`.
 3. RUNTIME : `kubectl-rw.sh` crée un Job depuis chaque CronJob

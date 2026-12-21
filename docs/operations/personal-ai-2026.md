@@ -51,7 +51,7 @@ the verified amd64 manifests in Git.
 ## Provisioning before activation
 
 1. Verify all **OCI image and Helm chart digests**, architectures, upstream helm
-   templates, CRDs and exact `just check` results. Tags are immutable *names*
+   templates, CRDs and exact `mise run check` results. Tags are immutable *names*
    here, not digest-verified supply-chain proofs. Ensure Argo can fetch OCI charts.
 2. Create fresh Doppler keys (names in each ExternalSecret). Never reuse Factory
    credentials. Verify ESO Ready; no raw secrets in code or logs.
@@ -190,7 +190,7 @@ underlying controller condition is separately repaired.
 
 - Protected tests/workflow edits need a separate exact-base owner admission PR.
 - `kustomize build k8s/optional/personal-ai-2026`
-- `just check` (when the repository's toolchain and secrets are available)
+- `mise run check` (when the repository's toolchain and secrets are available)
 - The one-time Doppler apply was performed only through the homelab-infra
   wrapper and is documented above; no Kubernetes `apply`, Helm install, manual
   Argo sync, secret-value read, prune or delete was used for activation.

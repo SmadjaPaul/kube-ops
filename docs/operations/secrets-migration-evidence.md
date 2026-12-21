@@ -15,7 +15,7 @@ Procedure and temporary manifests: `docs/operations/secrets-drill-d0-createdonce
 | 4 | `CreatedOnce` stable after a forced sync (F1) | RECONCILED: FP#1 = FP#2 = `6ff2efa1dedc` after reconciliation of the copy (18:49:58Z); source `refreshTime` unchanged (CreatedOnce behaviour: an already created source is not resynchronised) | PASS with reservation |
 | 5 | Rotation by rename changes the value (F3c), PR `claude/secrets-d0-rotation-rename` | RECONCILED, 2026-11-20 19:05 UTC: FP#3 = `41cf5cc63ed2` != FP#1 = `6ff2efa1dedc` (source `oidc-eso-drill--r2`) | PASS |
 | 6 | Alert `ExternalSecretNotReady` firing for `eso-drill-forbidden` | RECONCILED, 2026-11-20 ~18:25 UTC | PASS |
-| 7 | Kyverno negative layer (static `kyverno test` only; optional runtime `--dry-run=server` by Paul: MANDAT) | STATIC, via `just check` (`kyverno test tests/policies`) | PASS (static; runtime refusal not taken) |
+| 7 | Kyverno negative layer (static `kyverno test` only; optional runtime `--dry-run=server` by Paul: MANDAT) | STATIC, via `mise run check` (`kyverno test tests/policies`) | PASS (static; runtime refusal not taken) |
 
 Drill D0 CLOSED, 2026-11-20: proofs 0 to 7 recorded above (4 PASS with reservation, 7 static only). Cleanup PR `claude/secrets-d0-cleanup` removes the manifests, the `resourceNames` entries `oidc-eso-drill` and `oidc-eso-drill--r2` and the `eso-drill` destination. The Secrets `auth/oidc-eso-drill` and `auth/oidc-eso-drill--r2` survive (Orphan): deletion is an operator gesture after the merge.
 
@@ -69,7 +69,7 @@ bash scripts/kubectl-ro.sh get --raw '/api/v1/namespaces/monitoring/services/kub
 ```
 PASS: a result with `alertstate="firing"` (at least 15 minutes after the sync) for `eso-drill-forbidden`. FAIL: empty result after 30 minutes while proof 3 is PASS (metric label names to check against `externalsecret_status_condition`). BLOCKED: Prometheus API not reachable through `kubectl-ro`.
 
-Proof 7: `bash scripts/policy-check.sh --tests` (`kyverno test tests/policies`, STATIC, also run by `just check` and CI). Runtime refusal: MANDAT (Paul, `kubectl apply --dry-run=server` of a copy that reads another namespace).
+Proof 7: `bash scripts/policy-check.sh --tests` (`kyverno test tests/policies`, STATIC, also run by `mise run check` and CI). Runtime refusal: MANDAT (Paul, `kubectl apply --dry-run=server` of a copy that reads another namespace).
 
 Verdict D0: PASS only if 1 to 6 are PASS. A merged PR proves no runtime level; update this table with the evidence level (`RECONCILED` or `RUNTIME`) when each proof is read.
 

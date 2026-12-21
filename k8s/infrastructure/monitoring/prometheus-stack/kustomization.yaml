@@ -27,6 +27,7 @@ resources:
   # remplacent les regles du chart (fenetre utile au lieu d'un etat permanent).
   - batch-pdb-rules.yaml
   - optio-rules.yaml
+  - minimax-quota-rules.yaml
   # PRD-137 : echeance du jeton Home Assistant de l'utilisateur `reconciler`.
   - home-assistant-token-rules.yaml
   # PRD-205 : rappels des echeances declarees (source de verite : token-deadlines.json).
@@ -64,7 +65,7 @@ patches:
 helmCharts:
   - name: kube-prometheus-stack
     repo: https://prometheus-community.github.io/helm-charts
-    version: 94.5.0 # renovate: datasource=helm depName=prometheus-community/kube-prometheus-stack
+    version: 94.5.0
     releaseName: kube-prometheus-stack
     namespace: monitoring
     valuesFile: values.yaml

@@ -468,7 +468,7 @@ def main():
     lines = [
         '# Couverture statique des sauvegardes PVC (PLT-222)',
         '',
-        'Généré par `just backup-coverage-static` (`scripts/backup-coverage-static.py`). Ne pas éditer à la main.',
+        'Généré par `mise run backup-coverage-static` (`scripts/backup-coverage-static.py`). Ne pas éditer à la main.',
         'Niveau de preuve : `STATIC`. Le rendu Git ne prouve ni un volume attaché, ni une sauvegarde `Completed` sur R2.',
         '',
         'Règles : Velero couvre un PVC si un pod qui le monte est sélectionné par un Schedule actif (namespace, labels, `defaultVolumesToFsBackup`). '

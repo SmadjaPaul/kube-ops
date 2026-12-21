@@ -64,7 +64,7 @@ they are not reconstructed from Agentgateway counters or percentages.
 
 ## Validation and rollback
 
-Use the repository's existing `just check` and affected-component checks. No
+Use the repository's existing `mise run check` and affected-component checks. No
 new adaptive controller or quota test harness is retained. The candidate is
 reviewed as one atomic GitOps change. Rollback is a Git revert followed by the
 normal Argo reconciliation; it does not modify credentials, provider state, or

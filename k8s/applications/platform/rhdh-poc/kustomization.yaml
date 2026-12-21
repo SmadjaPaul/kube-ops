@@ -13,6 +13,7 @@ namespace: rhdh-poc
 resources:
   - namespace.yaml
   - networkpolicy.yaml
+  - rolebinding.yaml
   - http-route.yaml
   - smoke.yaml
   - oidc-externalsecret.yaml
@@ -20,6 +21,7 @@ resources:
   - rhdh-poc-mcp-token-generated-secret.yaml
   - rhdh-poc-postgres-generated-secret.yaml
   - rhdh-poc-session-generated-secret.yaml
+  - eso-k8s-reader-rbac.yaml
 
 helmCharts:
   - name: redhat-developer-hub

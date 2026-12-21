@@ -8,7 +8,7 @@ const dockerfileManager = config.customManagers.find((manager) => manager.manage
 
 function extract(manager, text) {
   for (const source of manager.matchStrings) {
-    const match = new RegExp(source).exec(text);
+    const match = new RegExp(source, 'm').exec(text);
     if (match?.groups) return match.groups;
   }
   return undefined;
@@ -36,15 +36,52 @@ test('digest-pinned Docker annotation keeps the release tag discoverable', () =>
   );
 });
 
-test('canonical Helm annotation keeps datasource and depName separate', () => {
+test('canonical Helm annotation carries the chart name and registry= (not registryUrl=)', () => {
   const groups = extract(
     yamlManager,
-    'version: 88.3.0 # renovate: datasource=helm depName=prometheus-community/kube-prometheus-stack',
+    'cilium_baseline=1.20.5 # renovate: datasource=helm depName=cilium registry=https://helm.cilium.io',
   );
   assert.deepEqual(
-    { datasource: groups?.datasource, depName: groups?.depName, currentValue: groups?.currentValue },
-    { datasource: 'helm', depName: 'prometheus-community/kube-prometheus-stack', currentValue: '88.3.0' },
+    { datasource: groups?.datasource, depName: groups?.depName, currentValue: groups?.currentValue, registryUrl: groups?.registryUrl },
+    { datasource: 'helm', depName: 'cilium', currentValue: '1.20.5', registryUrl: 'https://helm.cilium.io' },
   );
+});
+
+test('canonical Dockerfile annotation (datasource= depName=) is not read as datasource "datasource"', () => {
+  const line = 'ARG MISE_VERSION=2026.11.7 # renovate: datasource=github-releases depName=jdx/mise';
+  const groups = extract(dockerfileManager, line);
+  assert.deepEqual(
+    { datasource: groups?.datasource, depName: groups?.depName, currentValue: groups?.currentValue },
+    { datasource: 'github-releases', depName: 'jdx/mise', currentValue: '2026.11.7' },
+  );
+  for (const source of dockerfileManager.matchStrings) {
+    const match = new RegExp(source, 'm').exec(line);
+    assert.notEqual(match?.groups?.datasource, 'datasource');
+  }
+});
+
+test('every renovate annotation in the repo is read by a manager with a known datasource', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const root = new URL('..', import.meta.url).pathname;
+  const files = execFileSync('git', ['-C', root, 'ls-files'], { encoding: 'utf8' }).split('\n').filter(Boolean);
+  const managers = config.customManagers.filter((m) => m.managerFilePatterns.some((p) => p.startsWith('/')));
+  for (const file of files) {
+    if (file === 'renovate.json' || file.startsWith('tests/')) continue;
+    const text = await readFile(new URL(`../${file}`, import.meta.url), 'utf8').catch(() => '');
+    for (const line of text.split('\n')) {
+      if (!/#\s?renovate:/.test(line)) continue;
+      const applicable = managers.filter((m) => m.managerFilePatterns.some((p) => new RegExp(p.slice(1, -1)).test(file)));
+      for (const manager of applicable) {
+        for (const source of manager.matchStrings) {
+          const g = new RegExp(source, 'm').exec(line)?.groups;
+          if (!g?.datasource) continue;
+          assert.notEqual(g.datasource, 'datasource', `${file}: ${line}`);
+          assert.ok(['docker', 'helm', 'github-releases', 'github-tags'].includes(g.datasource), `${file}: ${line}`);
+          assert.ok(!/\s/.test(g.depName ?? ''), `${file}: ${line}`);
+        }
+      }
+    }
+  }
 });
 
 test('legacy docker= annotation remains supported', () => {

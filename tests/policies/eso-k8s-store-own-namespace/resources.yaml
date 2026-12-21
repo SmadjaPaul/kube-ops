@@ -232,6 +232,60 @@ spec:
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
 metadata:
+  name: rhdh-gateway-token
+  namespace: mcp-gateway
+spec:
+  data:
+  - remoteRef:
+      key: rhdh-poc-mcp-token
+      property: P
+    secretKey: K0
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: k8s-rhdh-poc
+  target:
+    name: x
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: rhdh-token-other-namespace
+  namespace: app
+spec:
+  data:
+  - remoteRef:
+      key: rhdh-poc-mcp-token
+      property: P
+    secretKey: K0
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: k8s-rhdh-poc
+  target:
+    name: x
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: rhdh-other-secret
+  namespace: mcp-gateway
+spec:
+  data:
+  - remoteRef:
+      key: rhdh-poc-session
+      property: P
+    secretKey: K0
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: k8s-rhdh-poc
+  target:
+    name: x
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
   name: oidc-other-namespace
   namespace: app
 spec:

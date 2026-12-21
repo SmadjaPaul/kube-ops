@@ -55,7 +55,7 @@ du PVC home : elle ne change pas le nombre de pods d'agents que le quota autoris
    refuse le pod (`Forbidden: exceeded quota`) et Optio cesse de prendre du travail en silence.
 2. `OPTIO_MAX_CONCURRENT` et `OPTIO_MAX_AUTO_RESUMES` dans `k8s/applications/platform/optio/kustomization.yaml`.
 3. Les réglages par dépôt (tâches en file, agents par pod) sont dans l'interface Optio : hors de la boucle Git → Argo.
-4. `just check` → PR → merge → Argo réconcilie ; retour arrière : revert du commit.
+4. `mise run check` → PR → merge → Argo réconcilie ; retour arrière : revert du commit.
 
 Les volumes d'agents sont conservés avec leur StatefulSet (PLT-661,
 `k8s/infrastructure/security/optio-agents/volume-retention.yaml`) : le travail non poussé d'une tâche

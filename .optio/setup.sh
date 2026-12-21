@@ -1,66 +1,42 @@
 #!/usr/bin/env bash
-# PLT-535 : outils de controle du depot dans le pod d'agent Optio.
+# PLT-925 : outils du pod d'agent Optio, depuis dev-toolchain (meme source que le Mac).
 #
-# Pourquoi : le 26/11, le pod d'agent n'avait ni shellcheck, ni helm, ni kubectl, ni
-# module Python `yaml`, ni `jq` a la version du depot ; les controles du depot
-# echouaient et une tache s'est bloquee. Optio 0.26.4 execute `.optio/setup.sh` a la
-# preparation du pod d'agent (scripts/repo-init.sh de l'API : `cd /workspace/repo &&
-# ./.optio/setup.sh`), avant tout agent.
+# Historique : PLT-535 puis PLT-655 installaient chaque outil a la main d'apres le
+# mise.lock de ce depot. Depuis PLT-925, le pod suit la source unique des outils :
+# les modules et le mise.lock de SmadjaPaul/dev-toolchain (depot public) au SHA
+# complet ci-dessous, installes par `mise install --locked`. Aucune version n'est
+# recopiee ici. Optio 0.26.4 execute ce script a la preparation du pod
+# (`cd /workspace/repo && ./.optio/setup.sh`), avant tout agent.
 #
-# Ce que fait ce script : sans privilege, dans $HOME/.local/bin (deja en tete du PATH
-# des execs de tache et de l'image agent), il installe les outils de `mise.toml` dont
-# l'artefact est telechargeable depuis un hote deja autorise au pod, aux versions
-# exactes de `mise.toml` et avec la somme de controle de `mise.lock` ; il installe
-# aussi le module Python PyYAML epingle (6.0.2, meme epinglage que
-# scripts/policy-check.sh).
+# Amorce de mise : binaire de la release officielle, somme de controle ecrite ici
+# (meme valeur que MISE_SHA256 de la CI de dev-toolchain). Un binaire mise deja
+# present n'est reutilise que si sa somme est celle de la release ; jamais de repli
+# sur un binaire de cache sans verification.
 #
-# PLT-655 : depuis PLT-541 (26/11), les pods d'agents sortent en 443 public. Les hotes
-# officiels de helm (get.helm.sh), de kubectl (dl.k8s.io) et de node (nodejs.org) sont
-# donc joignables : ces trois outils s'installent comme les autres, a la version de
-# `mise.toml` et avec la somme de controle de `mise.lock`.
-#
-# Ce qu'il ne fait pas : aucune regle reseau n'est touchee. Un hote non autorise reste
-# inaccessible : l'outil correspondant est signale ABSENT, pas installe. Aucun privilege
-# n'est demande : tout se passe dans $HOME.
-#
-# Contrat de sortie : une ligne par outil (`SETUP_TOOL=OK ...` ou
-# `SETUP_TOOL=ABSENT ...`), puis une ligne `SETUP_SUMMARY=...`, et un code de retour
-# toujours nul. Une installation impossible est signalee, jamais fatale : le pod doit
-# demarrer meme si un outil manque (repo-init.sh est en `set -e`).
+# Contrat de sortie (inchange) : une ligne par outil (`SETUP_TOOL=OK ...` ou
+# `SETUP_TOOL=ABSENT ...`), puis `SETUP_SUMMARY=...`, et un code de retour toujours
+# nul : le pod doit demarrer meme si un outil manque (repo-init.sh est en `set -e`).
 #
 # Variables d'environnement (utilisees par les tests) :
 #   OPTIO_SETUP_BIN_DIR   repertoire d'installation (defaut : $HOME/.local/bin)
 #   OPTIO_SETUP_DEADLINE  budget total en secondes (defaut : 240 ; la tache en impose 300)
+#   OPTIO_SETUP_OS        systeme annonce (defaut : uname -s ; seul Linux est pris en charge)
 set -uo pipefail
 
-SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="$(dirname -- "$SCRIPT_DIR")"
-MISE_LOCK="$REPO_ROOT/mise.lock"
+# Source unique des outils : SHA complet de dev-toolchain, jamais une branche.
+readonly DEV_TOOLCHAIN_SHA="086a9c38d801d69ea6220951b2a330f2006891dc"
+readonly DEV_TOOLCHAIN_MODULES=(base kube python node ci)
+
+# mise : version et sommes de controle de la release (SHASUMS256.txt de la release).
+readonly MISE_VERSION="2026.12.2"
+readonly MISE_SHA256_LINUX_X64="dac16fb5eb713f043378f016d1c0b62119e19023e6a469e56504f0f10cb1bab5"
+readonly MISE_SHA256_LINUX_ARM64="66c361edebb8c9d348db2772b6d585fbe1d8aaf28bf35786773a5fbe012420f7"
 
 # PyYAML : meme version que scripts/policy-check.sh et .github/workflows/stateful-plan.yaml.
 readonly PYYAML_PACKAGE="pyyaml"
 readonly PYYAML_VERSION="6.0.2"
 
-# Hotes deja autorises au pod d'agent (CiliumNetworkPolicy optio-agents,
-# k8s/applications/platform/optio/networkpolicy.yaml). Cette liste ne sert qu'a
-# decide : un outil dont l'artefact vient d'un autre hote est signale, pas installe.
-# PLT-655 : get.helm.sh, dl.k8s.io et nodejs.org sont les hotes officiels de helm,
-# kubectl et node ; la regle reseau des pods d'agents ouvre le 443 public (PLT-541),
-# ils sont donc joignables. La meme liste est reprise dans
-# scripts/optio/preflight.sh : les deux scripts doivent dire la meme chose.
-readonly ALLOWED_HOSTS=(
-  github.com
-  objects.githubusercontent.com
-  pypi.org
-  files.pythonhosted.org
-  registry.npmjs.org
-  get.helm.sh
-  dl.k8s.io
-  nodejs.org
-)
-
 BIN_DIR="${OPTIO_SETUP_BIN_DIR:-$HOME/.local/bin}"
-PREFIX_DIR="$(dirname -- "$BIN_DIR")"
 DEADLINE_SECONDS="${OPTIO_SETUP_DEADLINE:-240}"
 DOWNLOAD_TIMEOUT_SECONDS="${OPTIO_SETUP_DOWNLOAD_TIMEOUT:-120}"
 
@@ -68,28 +44,6 @@ STARTED_AT="$(date +%s)"
 TMP_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/optio-setup.XXXXXX" 2>/dev/null || printf '%s' "${TMPDIR:-/tmp}/optio-setup.$$")"
 mkdir -p "$TMP_ROOT" 2>/dev/null || true
 trap 'rm -rf "$TMP_ROOT"' EXIT
-
-# Outils de `mise.toml`, dans l'ordre d'importance pour les controles du depot :
-# helm et kubectl viennent avec kustomize, dont le rendu `--enable-helm` a besoin ;
-# le module yaml (qui depend de python) passe avant les outils secondaires.
-# Format : nom|binaire installe|genre d'installation (binary, tar, prefix).
-readonly TOOL_RECIPES=(
-  'jq|jq|binary'
-  'yq|yq|binary'
-  'just|just|tar'
-  'kustomize|kustomize|tar'
-  'helm|helm|tar'
-  'kubectl|kubectl|binary'
-  'shellcheck|shellcheck|tar'
-  'python|python3|prefix'
-  'kubeconform|kubeconform|tar'
-  'ripgrep|rg|tar'
-  'prek|prek|tar'
-  'gitleaks|gitleaks|tar'
-  'vale|vale|tar'
-  'kyverno|kyverno|tar'
-  'node|node|tar'
-)
 
 log() { printf '%s\n' "$*"; }
 
@@ -115,244 +69,78 @@ sha256_of() {
   fi
 }
 
-url_host() {
-  local host
-  host="${1#*://}"
-  host="${host%%/*}"
-  printf '%s' "${host%%:*}"
+blocked() { # raison [detail]
+  log "SETUP_SUMMARY=BLOCKED reason=$1${2:+ $2}"
+  exit 0
 }
 
-host_allowed() {
-  local candidate=$1 allowed
-  for allowed in "${ALLOWED_HOSTS[@]}"; do
-    [ "$candidate" = "$allowed" ] && return 0
-  done
-  return 1
+# Commande bornee par le budget restant (marge de 15 s pour la fin du script).
+# Rend 124 si la borne est atteinte, 125 s'il ne reste pas assez de temps.
+bounded() { # commande...
+  local left
+  left="$(remaining_seconds)"
+  [ "$left" -gt 20 ] || return 125
+  if command -v timeout >/dev/null 2>&1; then
+    timeout --kill-after=5 $((left - 15)) "$@"
+  else
+    log "SETUP_WARN reason=no_timeout_binary command=$1"
+    "$@"
+  fi
 }
 
-# Commande qui affiche la version d'un outil. Chaque outil a la sienne : yq et
-# ShellCheck ont une premiere ligne de presentation, kubectl annonce aussi la
-# version de kustomize embarquee.
-version_command() {
-  case "$1" in
-    kubeconform) printf '%s' '-v' ;;
-    kustomize | kyverno) printf '%s' 'version' ;;
-    kubectl) printf '%s' 'version --client' ;;
-    helm) printf '%s' 'version --short' ;;
-    *) printf '%s' '--version' ;;
-  esac
+# Lecture courte de mise (liste, chemins) : 10 s au plus, sans le budget d'installation.
+quick() { # commande...
+  if command -v timeout >/dev/null 2>&1; then
+    timeout --kill-after=2 10 "$@"
+  else
+    "$@"
+  fi
 }
 
-# Version trouvee : premiere version semantique annoncee par l'outil.
-detect_version() { # outil binaire
-  local tool=$1 binary=$2 out
-  local -a command=()
-  [ -x "$binary" ] || return 0
-  read -r -a command <<<"$(version_command "$tool")"
-  out="$("$binary" "${command[@]}" 2>&1 || true)"
-  printf '%s\n' "$out" | grep -oE '[0-9]+\.[0-9]+(\.[0-9]+)?' | head -1 || true
+# Telechargement borne par le budget restant.
+download() { # url destination
+  local timeout=$DOWNLOAD_TIMEOUT_SECONDS left
+  left="$(remaining_seconds)"
+  [ "$left" -gt 5 ] || return 1
+  [ "$left" -lt "$timeout" ] && timeout=$left
+  curl -fsSL --max-time "$timeout" -o "$2" "$1"
 }
 
-# Decompression d'une archive tar (gz, xz ou sans compression). Sans binaire xz,
-# GNU tar ne lit pas un .tar.xz : le module lzma de python prend le relais.
-extract_tar() {
-  local archive=$1 dest=$2 plain
-  tar -xf "$archive" -C "$dest" 2>/dev/null && return 0
-  case "$archive" in
-    *.xz)
-      plain="$archive.tar"
-      python3 -c 'import lzma,shutil,sys
-with lzma.open(sys.argv[1],"rb") as src, open(sys.argv[2],"wb") as dst:
-    shutil.copyfileobj(src,dst)' "$archive" "$plain" 2>/dev/null || return 1
-      tar -xf "$plain" -C "$dest" 2>/dev/null || return 1
-      rm -f "$plain"
-      return 0
-      ;;
-  esac
-  return 1
-}
-
-# Lit mise.lock pour la plateforme courante : une ligne par outil
-# `outil<TAB>version<TAB>url<TAB>sha256` (url et sha vides si la plateforme
-# n'est pas lockee).
-read_mise_lock() {
-  local platform=$1
-  [ -r "$MISE_LOCK" ] || return 1
-  awk -v plat="$platform" '
-    /^\[\[tools\.[A-Za-z0-9._-]+\]\]$/ {
-      name = $0
-      sub(/^\[\[tools\./, "", name)
-      sub(/\]\]$/, "", name)
-      current = name
-      order[++count] = name
-      next
-    }
-    /^version = "/ {
-      value = $0
-      sub(/^version = "/, "", value)
-      sub(/"$/, "", value)
-      version[current] = value
-      next
-    }
-    /^\[tools\..*"platforms\.[^"]+"\]$/ {
-      section = $0
-      platform_name = section
-      sub(/^.*"platforms\./, "", platform_name)
-      sub(/"\].*$/, "", platform_name)
-      in_platform = (platform_name == plat) ? 1 : 0
-      next
-    }
-    in_platform && /^checksum = "/ {
-      value = $0
-      sub(/^checksum = "/, "", value)
-      sub(/"$/, "", value)
-      sub(/^sha256:/, "", value)
-      checksum[current] = value
-      next
-    }
-    in_platform && /^url = "/ {
-      value = $0
-      sub(/^url = "/, "", value)
-      sub(/"$/, "", value)
-      url[current] = value
-      next
-    }
-    END {
-      for (position = 1; position <= count; position++) {
-        tool = order[position]
-        printf "%s\t%s\t%s\t%s\n", tool, version[tool], ((tool in url) ? url[tool] : ""), ((tool in checksum) ? checksum[tool] : "")
-      }
-    }
-  ' "$MISE_LOCK"
-}
-
-# Un outil est-il deja a la bonne version ? Le repertoire d'installation d'abord
-# (c'est lui qui gagne dans le PATH), puis le binaire deja dans le PATH.
-already_installed() { # binaire version
-  local binary=$1 version=$2 found
-  if [ -x "$BIN_DIR/$binary" ] && [ "$(detect_version "$binary" "$BIN_DIR/$binary")" = "$version" ]; then
-    printf '%s' "$BIN_DIR/$binary"
+# Amorce de mise : binaire de la release, somme de controle verifiee avant usage
+# (un mise deja present est reutilise seulement si sa somme est celle de la release).
+# Rend 0 (pret), 1 (indisponible) ou 2 (somme de controle differente).
+ensure_mise() { # plateforme sha256
+  local platform=$1 expected=$2 asset url binary="$BIN_DIR/mise" staged
+  if [ -x "$binary" ] && [ "$(sha256_of "$binary")" = "$expected" ]; then
     return 0
   fi
-  found="$(command -v "$binary" 2>/dev/null || true)"
-  if [ -n "$found" ] && [ "$(detect_version "$binary" "$found")" = "$version" ]; then
-    printf '%s' "$found"
-    return 0
-  fi
-  return 1
+  asset="mise-v${MISE_VERSION}-${platform}"
+  url="https://github.com/jdx/mise/releases/download/v${MISE_VERSION}/${asset}"
+  staged="$TMP_ROOT/$asset"
+  download "$url" "$staged" || return 1
+  [ "$(sha256_of "$staged")" = "$expected" ] || return 2
+  # Ecrit a cote puis renomme : un binaire en cours d'execution ne s'ecrase pas.
+  cp "$staged" "$binary.new" && chmod 0755 "$binary.new" && mv -f "$binary.new" "$binary"
 }
 
-# Pose un binaire dans le repertoire d'installation. Le fichier est ecrit a cote
-# puis renomme : un binaire deja en cours d'execution ne peut pas etre ecrase
-# ("Text file busy"), un renommage si.
-install_binary() { # source destination
-  local source=$1 destination=$2 staging="$2.new"
-  cp "$source" "$staging" && chmod 0755 "$staging" && mv -f "$staging" "$destination"
+# Modules et lock de dev-toolchain au SHA, sans git (le depot est public).
+fetch_toolchain() { # repertoire
+  local dest=$1 archive="$TMP_ROOT/dev-toolchain.tar.gz" m
+  mkdir -p "$dest" || return 1
+  download "https://codeload.github.com/SmadjaPaul/dev-toolchain/tar.gz/${DEV_TOOLCHAIN_SHA}" "$archive" || return 1
+  tar -xzf "$archive" -C "$dest" --strip-components=1 || return 1
+  # `include` refuse [settings] : le consommateur porte les siens (ruby precompile).
+  {
+    echo 'include = ['
+    for m in "${DEV_TOOLCHAIN_MODULES[@]}"; do echo "  \"modules/${m}.toml\","; done
+    echo ']'
+    printf '[settings]\nlockfile = true\n[settings.ruby]\ncompile = false\nprecompiled_url = "jdx/ruby"\nruby_build_repo = "https://github.com/rbenv/ruby-build.git"\nruby_install = false\n'
+  } >"$dest/mise.toml"
 }
 
-# Installe un outil. Rend 0 si l'outil est a la version voulue, 1 s'il reste absent.
-install_tool() { # outil binaire genre version url sha256
-  local tool=$1 binary=$2 kind=$3 version=$4 url=$5 sha=$6
-  local host timeout archive extracted source installed
-
-  if already_installed "$binary" "$version" >/dev/null; then
-    report_ok "$tool" "$version" already_present
-    return 0
-  fi
-
-  if [ -z "$url" ] || [ -z "$sha" ]; then
-    report_absent "$tool" "$version" platform_not_locked
-    return 1
-  fi
-
-  host="$(url_host "$url")"
-  if ! host_allowed "$host"; then
-    report_absent "$tool" "$version" host_not_allowed "host=$host"
-    return 1
-  fi
-
-  if [ "$(remaining_seconds)" -le 5 ]; then
-    report_absent "$tool" "$version" deadline_exceeded
-    return 1
-  fi
-
-  timeout="$DOWNLOAD_TIMEOUT_SECONDS"
-  if [ "$(remaining_seconds)" -lt "$timeout" ]; then
-    timeout="$(remaining_seconds)"
-  fi
-
-  archive="$TMP_ROOT/$tool.download"
-  if ! curl -fsSL --retry 2 --retry-delay 2 --connect-timeout 15 --max-time "$timeout" \
-    -o "$archive" "$url" 2>"$TMP_ROOT/$tool.curl.log"; then
-    report_absent "$tool" "$version" download_failed "host=$(url_host "$url")"
-    return 1
-  fi
-
-  if [ "$(sha256_of "$archive")" != "$sha" ]; then
-    rm -f "$archive"
-    report_absent "$tool" "$version" checksum_mismatch
-    return 1
-  fi
-
-  case "$kind" in
-    binary)
-      if ! install_binary "$archive" "$BIN_DIR/$binary"; then
-        rm -f "$archive"
-        report_absent "$tool" "$version" install_failed
-        return 1
-      fi
-      ;;
-    tar)
-      extracted="$TMP_ROOT/$tool.extract"
-      mkdir -p "$extracted"
-      if ! extract_tar "$archive" "$extracted"; then
-        rm -f "$archive"
-        report_absent "$tool" "$version" install_failed
-        return 1
-      fi
-      source="$(find "$extracted" -type f -name "$binary" -perm -u+x 2>/dev/null | head -1)"
-      if [ -z "$source" ] || ! install_binary "$source" "$BIN_DIR/$binary"; then
-        rm -f "$archive"
-        report_absent "$tool" "$version" install_failed
-        return 1
-      fi
-      ;;
-    prefix)
-      # Archive « install_only » : le repertoire de premier niveau (python/) est
-      # deploye dans le prefixe, les binaires sont lies dans le repertoire d'installation.
-      if ! extract_tar "$archive" "$PREFIX_DIR" || [ ! -x "$PREFIX_DIR/python/bin/python3" ]; then
-        rm -f "$archive"
-        report_absent "$tool" "$version" install_failed
-        return 1
-      fi
-      ln -sfn ../python/bin/python3 "$BIN_DIR/$binary"
-      if [ -x "$PREFIX_DIR/python/bin/python3.12" ]; then
-        ln -sfn ../python/bin/python3.12 "$BIN_DIR/python3.12"
-      fi
-      ;;
-    *)
-      rm -f "$archive"
-      report_absent "$tool" "$version" unknown_archive_kind
-      return 1
-      ;;
-  esac
-  rm -f "$archive"
-
-  installed="$(detect_version "$tool" "$BIN_DIR/$binary")"
-  if [ "$installed" != "$version" ]; then
-    report_absent "$tool" "$version" version_mismatch "found=${installed:-none}"
-    return 1
-  fi
-  report_ok "$tool" "$version" installed
-  return 0
-}
-
-# PyYAML : installe dans le python epingle (son site-packages), pas dans le site
-# utilisateur : les controles du depot lisent le module avec `python3 -I`, mode
-# isole qui ignore le site utilisateur.
+# PyYAML pour les controles du depot, dans le Python de mise (wheel seulement).
 install_pyyaml() {
   local python="$BIN_DIR/python3" found log_file
-
   found="$("$python" -I -c 'import yaml; print(yaml.__version__)' 2>/dev/null || true)"
   if [ "$found" = "$PYYAML_VERSION" ]; then
     report_ok "$PYYAML_PACKAGE" "$PYYAML_VERSION" already_present
@@ -362,23 +150,16 @@ install_pyyaml() {
     report_absent "$PYYAML_PACKAGE" "$PYYAML_VERSION" python_unavailable
     return 1
   fi
-  if [ "$(remaining_seconds)" -le 10 ]; then
+  if [ "$(remaining_seconds)" -le 20 ]; then
     report_absent "$PYYAML_PACKAGE" "$PYYAML_VERSION" deadline_exceeded
     return 1
   fi
-
   log_file="$TMP_ROOT/pyyaml.pip.log"
-  if ! "$python" -m pip install --quiet --no-cache-dir --disable-pip-version-check \
+  if ! bounded "$python" -m pip install --quiet --no-cache-dir --disable-pip-version-check \
     --only-binary=:all: "$PYYAML_PACKAGE==$PYYAML_VERSION" >"$log_file" 2>&1; then
-    # Pas de roue pour cette plateforme : on tente la source, qui construit le
-    # module en Python pur quand le compilateur manque.
-    if ! "$python" -m pip install --quiet --no-cache-dir --disable-pip-version-check \
-      "$PYYAML_PACKAGE==$PYYAML_VERSION" >>"$log_file" 2>&1; then
-      report_absent "$PYYAML_PACKAGE" "$PYYAML_VERSION" install_failed
-      return 1
-    fi
+    report_absent "$PYYAML_PACKAGE" "$PYYAML_VERSION" install_failed
+    return 1
   fi
-
   found="$("$python" -I -c 'import yaml; print(yaml.__version__)' 2>/dev/null || true)"
   if [ "$found" != "$PYYAML_VERSION" ]; then
     report_absent "$PYYAML_PACKAGE" "$PYYAML_VERSION" version_mismatch "found=${found:-none}"
@@ -389,59 +170,74 @@ install_pyyaml() {
 }
 
 main() {
-  local platform tool binary kind version url sha entry lock_output found
-  local installed=0 absent=0
-  local -a lock_entries=()
-  declare -A LOCK_VERSION=() LOCK_URL=() LOCK_SHA=()
+  local platform sha toolchain_dir installed=0 absent=0 dir file name tool version state listing status install_reason
 
+  [ "${OPTIO_SETUP_OS:-$(uname -s)}" = Linux ] || blocked unsupported_os "os=${OPTIO_SETUP_OS:-$(uname -s)}"
   case "$(uname -m)" in
-    x86_64) platform="linux-x64" ;;
-    aarch64 | arm64) platform="linux-arm64" ;;
-    *)
-      log "SETUP_SUMMARY=BLOCKED reason=unsupported_arch arch=$(uname -m)"
-      exit 0
-      ;;
+    x86_64) platform="linux-x64"; sha="$MISE_SHA256_LINUX_X64" ;;
+    aarch64 | arm64) platform="linux-arm64"; sha="$MISE_SHA256_LINUX_ARM64" ;;
+    *) blocked unsupported_arch "arch=$(uname -m)" ;;
   esac
 
   mkdir -p "$BIN_DIR" 2>/dev/null || true
 
-  lock_output="$(read_mise_lock "$platform")" || lock_output=""
-  if [ -z "$lock_output" ]; then
-    for entry in "${TOOL_RECIPES[@]}"; do
-      tool="${entry%%|*}"
-      report_absent "$tool" unknown lock_unreadable
-      absent=$((absent + 1))
-    done
-    report_absent "$PYYAML_PACKAGE" "$PYYAML_VERSION" lock_unreadable
-    absent=$((absent + 1))
-    log "SETUP_SUMMARY=BLOCKED reason=lock_unreadable file=$MISE_LOCK absent=$absent"
-    exit 0
-  fi
-  mapfile -t lock_entries <<<"$lock_output"
-  for entry in "${lock_entries[@]}"; do
-    tool="${entry%%$'\t'*}"
-    version="$(printf '%s' "$entry" | cut -f2)"
-    url="$(printf '%s' "$entry" | cut -f3)"
-    sha="$(printf '%s' "$entry" | cut -f4)"
-    LOCK_VERSION["$tool"]="$version"
-    LOCK_URL["$tool"]="$url"
-    LOCK_SHA["$tool"]="$sha"
-  done
+  ensure_mise "$platform" "$sha"
+  status=$?
+  case "$status" in
+    0) ;;
+    2) blocked mise_checksum_mismatch "version=$MISE_VERSION" ;;
+    *) blocked mise_unavailable "version=$MISE_VERSION" ;;
+  esac
 
-  for entry in "${TOOL_RECIPES[@]}"; do
-    IFS='|' read -r tool binary kind <<<"$entry"
-    version="${LOCK_VERSION[$tool]:-}"
-    if [ -z "$version" ]; then
-      report_absent "$tool" unknown not_in_mise_lock
-      absent=$((absent + 1))
-      continue
-    fi
-    if install_tool "$tool" "$binary" "$kind" "$version" "${LOCK_URL[$tool]}" "${LOCK_SHA[$tool]}"; then
+  toolchain_dir="$TMP_ROOT/dev-toolchain"
+  fetch_toolchain "$toolchain_dir" || blocked toolchain_unavailable "sha=$DEV_TOOLCHAIN_SHA"
+
+  export MISE_YES=1 MISE_AUTO_UPDATE=false MISE_AUTO_INSTALL=false MISE_TRUSTED_CONFIG_PATHS="$toolchain_dir"
+  # Un echec d'installation n'est pas fatal : les outils deja presents sont lies et
+  # chaque outil manquant est signale ABSENT (comme avant PLT-925).
+  install_reason=""
+  (cd "$toolchain_dir" && bounded "$BIN_DIR/mise" install --locked >"$TMP_ROOT/mise.log" 2>&1)
+  case $? in
+    0) ;;
+    124 | 137) install_reason="mise_install_timeout" ;;
+    125) install_reason="deadline_exceeded" ;;
+    *) install_reason="mise_install_failed" ;;
+  esac
+  if [ -n "$install_reason" ]; then
+    log "SETUP_WARN reason=$install_reason log_tail=$(tail -n 3 "$TMP_ROOT/mise.log" 2>/dev/null | tr '\n' ' ')"
+  fi
+
+  # Executables de chaque outil installe, liens dans BIN_DIR (en tete du PATH des taches).
+  while IFS= read -r dir; do
+    [ -d "$dir" ] || continue
+    for file in "$dir"/*; do
+      [ -f "$file" ] && [ -x "$file" ] || continue
+      name="$(basename "$file")"
+      [ "$name" = mise ] && continue
+      ln -sf "$file" "$BIN_DIR/$name"
+    done
+  done < <(cd "$toolchain_dir" && quick "$BIN_DIR/mise" bin-paths 2>/dev/null)
+
+  listing="$(cd "$toolchain_dir" && quick "$BIN_DIR/mise" ls --current 2>/dev/null | awk '{ s = ($3 == "(missing)") ? "missing" : "ok"; print $1 "\t" $2 "\t" s }')"
+  while IFS=$'\t' read -r tool version state; do
+    [ -n "$tool" ] || continue
+    if [ "$state" = ok ]; then
+      report_ok "$tool" "$version" installed
       installed=$((installed + 1))
     else
+      report_absent "$tool" "$version" "${install_reason:-not_installed}"
       absent=$((absent + 1))
     fi
-  done
+  done <<<"$listing"
+  if [ -n "$install_reason" ] && [ "$absent" -eq 0 ]; then
+    report_absent dev-toolchain "$DEV_TOOLCHAIN_SHA" "$install_reason"
+    absent=$((absent + 1))
+  elif [ -z "$listing" ]; then
+    # Installation sans erreur mais aucune liste d'outils : signale-le, ne le tais pas.
+    log "SETUP_WARN reason=empty_tool_listing"
+    report_absent dev-toolchain "$DEV_TOOLCHAIN_SHA" empty_tool_listing
+    absent=$((absent + 1))
+  fi
 
   if install_pyyaml; then
     installed=$((installed + 1))
@@ -449,7 +245,7 @@ main() {
     absent=$((absent + 1))
   fi
 
-  log "SETUP_SUMMARY=DONE tools=$((installed + absent)) installed=$installed absent=$absent duration_seconds=$(($(date +%s) - STARTED_AT)) deadline_seconds=$DEADLINE_SECONDS"
+  log "SETUP_SUMMARY=DONE tools=$((installed + absent)) installed=$installed absent=$absent source=dev-toolchain sha=$DEV_TOOLCHAIN_SHA duration_seconds=$(($(date +%s) - STARTED_AT)) deadline_seconds=$DEADLINE_SECONDS"
   exit 0
 }
 

@@ -2,7 +2,7 @@
 # Exact versions, locked in mise.lock for macos-arm64, linux-x64 and linux-arm64
 # (`mise lock --platform macos-arm64,linux-x64,linux-arm64`); install with `mise install --locked`.
 # Versions match images/arc-ci-runner/mise.lock (the CI runner) and the repo's own pins
-# (.nvmrc, package.json engines, .pre-commit-config.yaml). Recipes stay in .justfile.
+# (.nvmrc, package.json engines, .pre-commit-config.yaml). Recipes are mise tasks below (PLT-941); the .justfile mirror stays until the switch.
 # No secrets here: [env] only carries non-sensitive tool settings.
 [env]
 MISE_AUTO_UPDATE = "false"
@@ -26,3 +26,152 @@ gitleaks = "8.30.1"     # scripts/gitleaks-scan.sh (hook pre-commit)
 
 [settings]
 lockfile = true
+
+# --- PLT-941: mirror of the .justfile recipes, same names -----------------------------
+# Entry point: ./bin/mise run <task> (bash bootstrap, mise pinned inside; no prerequisite).
+# Stay in .justfile on purpose: app-test, verify-delivery, oke-bootstrap, post-merge-verify.
+# They relay free-form arguments and flags (--phase, --dry-run, --kubeconfig...): mise reads `:::`
+# (chains another task) and options before the task runs, so no guard inside a task can stop it;
+# `just` passes them through literally (adversarial review, homelab-infra#1072).
+# Tasks with named arguments get them as parameters ("${usage_x}"), never re-parsed
+# (tests/mise-args-no-shell-reinterpretation.sh). Pass them after `--` anyway.
+
+[tasks.context]
+shell = "bash -euo pipefail -c"
+description = "Show concise repository authority and runtime boundary"
+quiet = true
+run = '''
+echo "Repo: kube-ops (Kubernetes desired state)"
+echo "External substrate: SmadjaPaul/homelab-infra"
+echo "Path: Git -> Argo CD -> Kubernetes -> Gateway API"
+echo "Private app DNS: HTTPRoute -> ExternalDNS -> UniFi"
+echo "Runtime kube access: auto-bootstrap from Doppler infrastructure/prd; never ask for a manual KUBECONFIG"
+'''
+
+[tasks.inventory]
+shell = "bash -euo pipefail -c"
+description = "Print compact active desired-state roots and routes"
+run = "node scripts/inventory.mjs"
+
+[tasks.check]
+shell = "bash -euo pipefail -c"
+description = "Run deterministic clusterless V1 + backup validation"
+run = [
+  "python3 -c 'import yaml' 2>/dev/null || { echo 'CHECK=BLOCKED missing_python_module=yaml : voir docs/runbooks/agent-tooling-notes.md (PyYAML)' >&2; exit 2; }",
+  "npm run check:local",
+]
+
+[tasks.policy-check]
+shell = "bash -euo pipefail -c"
+description = "Kyverno static gate: render roots, apply ValidatingPolicy, ratchet against policy/baseline.tsv"
+run = ["bash scripts/policy-check.sh", "bash scripts/policy-check.sh --tests"]
+
+[tasks.policy-baseline-update]
+shell = "bash -euo pipefail -c"
+description = "Tighten policy/baseline.tsv after fixing violations (full render only)"
+run = "bash scripts/policy-check.sh --update"
+
+[tasks.check-affected]
+shell = "bash -euo pipefail -c"
+description = "Run validators only for Git-diff affected Kustomize components"
+run = [
+  "bash -n scripts/check-agent-harness-contract.sh scripts/check-v1-active-contract.sh scripts/backup-static-contract.sh",
+  "bash tests/harness/argo-orphan-contract-test.sh",
+  "bash tests/harness/runtime-smoke-test.sh",
+  "bash tests/harness/argo-terminate-stuck-sync-test.sh",
+  "bash tests/harness/invoice-restore-isolation-test.sh",
+  "bash tests/harness/velero-storage-tier-test.sh",
+  "bash tests/harness/longhorn-servicemonitor-contract-test.sh",
+  "bash tests/harness/longhorn-tier-restore-runbook-test.sh",
+  "bash tests/harness/d-recovery-contract-test.sh",
+  "npm run check:agent-harness",
+  "bash scripts/affected-tests.sh",
+  "python3 -I tests/mise-just-equivalence.py",
+]
+
+[tasks.kube-access-check]
+shell = "bash -euo pipefail -c"
+description = "Validate canonical operator Kubernetes access; auto-bootstrap from Doppler, never from ~/.kube"
+run = "bash -c 'source scripts/lib/kube-preflight.sh; require_kube_access'"
+
+[tasks.runtime-inventory]
+shell = "bash -euo pipefail -c"
+description = "Read-only Argo/Gateway/workload runtime inventory"
+run = "bash scripts/runtime-inventory.sh"
+
+[tasks.runtime-smoke]
+shell = "bash -euo pipefail -c"
+description = "Probe every discovered internal HTTPRoute; OUTPUT=summary|errors|full"
+usage = 'arg "[output]" default="summary"'
+run = [
+  'OUTPUT="${usage_output}" bash scripts/runtime-smoke.sh',
+  'if [ "${usage_output}" = full ]; then bash scripts/github-queued-runs-check.sh; else bash scripts/github-queued-runs-check.sh | sed -n 1p; fi',
+]
+
+[tasks.investigate]
+shell = "bash -euo pipefail -c"
+description = "Investigate one app in one call: Argo state, pods/events, metrics (read-only); CLUSTER=homelab|oracle-a1, OUTPUT=summary|errors|full"
+usage = '''
+arg "<app>"
+arg "[cluster]" default="homelab"
+arg "[output]" default="summary"
+'''
+run = 'bash scripts/investigate.sh app "${usage_app}" --cluster "${usage_cluster}" "${usage_output}"'
+
+[tasks.status-app]
+shell = "bash -euo pipefail -c"
+description = "Show bounded read-only status for one Argo Application; OUTPUT=summary|errors|full"
+usage = '''
+arg "<app>"
+arg "[output]" default="summary"
+'''
+run = 'bash scripts/status-app.sh "${usage_app}" "${usage_output}"'
+
+[tasks.diagnose-app]
+shell = "bash -euo pipefail -c"
+description = "Collect bounded downstream diagnostics for one Argo Application; OUTPUT=summary|errors|full"
+usage = '''
+arg "<app>"
+arg "[output]" default="summary"
+'''
+run = 'bash scripts/diagnose-app.sh "${usage_app}" "${usage_output}"'
+
+[tasks.backup-audit]
+shell = "bash -euo pipefail -c"
+description = "Audit runtime PVC/CNPG coverage by Velero/Barman"
+run = "bash scripts/backup-audit.sh"
+
+[tasks.backup-coverage-static]
+shell = "bash -euo pipefail -c"
+description = "Regenerate the Git-only PVC backup coverage table (needs kustomize and helm)"
+run = "python3 scripts/backup-coverage-static.py --output docs/operations/backup-coverage-static.md"
+
+[tasks.argo-orphan-inventory]
+shell = "bash -euo pipefail -c"
+description = "Capture a metadata-only Argo orphan inventory; never mutates the cluster"
+usage = 'arg "<output>"'
+run = 'bash scripts/argo-orphan-inventory.sh --output "${usage_output}"'
+
+[tasks.argo-orphan-compare]
+shell = "bash -euo pipefail -c"
+description = "Compare a fresh metadata-only Argo orphan inventory with a baseline"
+usage = '''
+arg "<baseline>"
+arg "<output>"
+'''
+run = 'bash scripts/argo-orphan-inventory.sh --compare "${usage_baseline}" --output "${usage_output}"'
+
+[tasks.e2e-list]
+shell = "bash -euo pipefail -c"
+description = "List curated browser USER-level tests"
+run = "cd tests/e2e && npm run list"
+
+[tasks.docs-check]
+shell = "bash -euo pipefail -c"
+description = "Run offline documentation integrity checks and negative fixtures"
+run = ["node scripts/check-documentation-integrity.mjs", "node --test tests/harness/documentation-integrity-test.mjs"]
+
+[tasks.docs-build]
+shell = "bash -euo pipefail -c"
+description = "Build the Docusaurus site with broken links rejected by configuration"
+run = "cd website && npm run build"

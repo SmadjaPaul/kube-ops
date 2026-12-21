@@ -13,6 +13,25 @@ resources:
   - triage-watch.yaml
   - servicemonitor.yaml
 
+# PLT-963: Optio manifests (config as code), mounted by configAsCode.configMap (values.yaml).
+# No name suffix: the chart references the ConfigMap by its fixed name, and a changed ConfigMap
+# is re-read in place without a pod roll.
+configMapGenerator:
+  - name: optio-manifests
+    options:
+      disableNameSuffixHash: true
+    files:
+      - config/connection-passerelle-lecture.yaml
+      - config/repo-agent-harness.yaml
+      - config/repo-atlas.yaml
+      - config/repo-content-factory.yaml
+      - config/repo-ha-config.yaml
+      - config/repo-homelab-infra.yaml
+      - config/repo-kube-ops.yaml
+      - config/repo-terraform-provider-aiostreams.yaml
+      - config/repo-terraform-provider-polyfin.yaml
+      - config/repo-website.yaml
+
 helmCharts:
   - name: optio
     repo: oci://ghcr.io/jonwiggins
@@ -83,6 +102,11 @@ patches:
                   # PLT-515: 15 min (upstream default 5). A long test command prints nothing and
                   # was killed as stalled on 26/11. The per-repository column has no API.
                   - {name: OPTIO_STALL_THRESHOLD_MS, value: "900000"}
+                  # PLT-963: a cancelled or failed task releases its preserved worktree (and repo pod)
+                  # 2 h after its last update, natively (services/preserved-worktree-retention.ts,
+                  # accepted: 60000 to ten years, whole milliseconds). Same delay as the
+                  # PLT-516 janitor (secret-sync.yaml), which keeps needs_attention and pr_opened.
+                  - {name: OPTIO_PRESERVED_WORKTREE_RETENTION_MS, value: "7200000"}
   # Redis: RuntimeDefault seccomp and probes.
   - target: {group: apps, version: v1, kind: Deployment, name: optio-redis}
     patch: |-

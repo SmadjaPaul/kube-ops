@@ -235,6 +235,10 @@ FORBIDDEN_JUST_RECIPES = {
     "app-test", "status-app", "diagnose-app", "backup-audit", "verify-delivery",
     "oke-bootstrap", "post-merge-verify", "argo-orphan-inventory",
 }
+# Taches mise admises dans un palier (PLT-941) : liste blanche, revue explicite a chaque ajout.
+# mise.toml compte plus de taches que l'ancien justfile (argo-orphan-compare, policy-baseline-update...) :
+# une liste d'interdits laisserait passer toute tache nouvelle.
+STATIC_MISE_TASKS = {"check", "policy-check", "docs-check"}
 # Sous-chaines refusees dans une commande de palier statique.
 FORBIDDEN_FRAGMENTS = ("git push", "git commit", "rm -rf /", "curl ", "wget ")
 PATH_RE = re.compile(r"^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*\.(sh|mjs|py|json|ya?ml)$")
@@ -290,6 +294,23 @@ def check_command(command, tier_id, step_id, repo):
                 error("missing_just_recipe", tier=tier_id, step=step_id, recipe=recipe)
             if recipe in FORBIDDEN_JUST_RECIPES:
                 error("forbidden_just_recipe", tier=tier_id, step=step_id, recipe=recipe)
+            continue
+        if token in ("mise", "./bin/mise"):
+            # PLT-941 : seule forme admise `mise run <tache>`, sans argument. Un autre verbe (`exec`, `x`,
+            # `shell`, `tasks run`) lancerait une commande arbitraire hors de la liste blanche.
+            verb = parts[index] if index < len(parts) else ""
+            task = parts[index + 1] if index + 1 < len(parts) else ""
+            index += 2
+            if verb != "run":
+                error("mise_verb_not_allowed", tier=tier_id, step=step_id, verb=verb)
+                continue
+            if index < len(parts) and parts[index] not in ("&&", "||", ";", "|"):
+                error("mise_task_arguments", tier=tier_id, step=step_id, task=task)
+            mise_toml = open(os.path.join(repo, "mise.toml"), encoding="utf-8").read()
+            if not re.search(r"(?m)^\[tasks\." + re.escape(task) + r"\]\s*$", mise_toml):
+                error("missing_mise_task", tier=tier_id, step=step_id, task=task)
+            if task not in STATIC_MISE_TASKS:
+                error("mise_task_not_allowed", tier=tier_id, step=step_id, task=task)
             continue
         if not is_repo_path(token):
             continue
@@ -436,6 +457,11 @@ dump("not_increasing", lambda broken: broken["tiers"]["p2"].update(budget=15))
 dump("over_contract", lambda broken: broken["tiers"]["p1"].update(budget=16))
 dump("legacy_shape", lambda broken: broken.update(tiers=list(broken["tiers"].values())))
 dump("unknown_check_key", lambda broken: broken["tiers"]["p1"]["checks"][0].update(budget_seconds=5))
+dump("mise_exec", lambda broken: broken["tiers"]["p1"]["checks"][0].update(run="mise exec -- kubectl get pods"))
+dump("mise_unknown_task", lambda broken: broken["tiers"]["p1"]["checks"][0].update(run="mise run does-not-exist"))
+dump("mise_cluster_task", lambda broken: broken["tiers"]["p1"]["checks"][0].update(run="mise run kube-access-check"))
+dump("mise_unlisted_task", lambda broken: broken["tiers"]["p1"]["checks"][0].update(run="mise run argo-orphan-compare"))
+dump("mise_arguments", lambda broken: broken["tiers"]["p1"]["checks"][0].update(run="mise run check -- --anything"))
 dump("multi_file_syntax", lambda broken: broken["tiers"]["p1"]["checks"][0].update(run="bash -n scripts/check-agent-harness-contract.sh scripts/check-v1-active-contract.sh"))
 PY
 
@@ -454,6 +480,11 @@ expect_failure cluster_access forbidden_program
 expect_failure missing_tier unexpected_tiers
 expect_failure chained_script script_not_allowed
 expect_failure multi_file_syntax multiple_files_syntax_check
+expect_failure mise_exec mise_verb_not_allowed
+expect_failure mise_unknown_task missing_mise_task
+expect_failure mise_cluster_task mise_task_not_allowed
+expect_failure mise_unlisted_task mise_task_not_allowed
+expect_failure mise_arguments mise_task_arguments
 expect_failure legacy_shape missing_tiers
 expect_failure unknown_check_key unknown_check_keys
 expect_failure not_increasing budget_not_increasing

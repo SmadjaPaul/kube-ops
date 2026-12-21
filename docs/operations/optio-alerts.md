@@ -37,7 +37,7 @@ alertes Optio vers le receiver ntfy existant :
 
 Supprimer la sous-route `alertname =~ "Optio.*"` de
 `k8s/infrastructure/monitoring/prometheus-stack/values.yaml` (`alertmanager.config.route.routes`), puis
-`just check` → PR → merge : Argo réconcilie et les trois alertes redeviennent muettes (receiver `null`),
+`mise run check` → PR → merge : Argo réconcilie et les trois alertes redeviennent muettes (receiver `null`),
 sans autre effet de bord. Retour arrière : revert de la PR (ni receiver, ni URL, ni inhibition ajoutés).
 
 ## OptioAgentVolumesNearlyFull

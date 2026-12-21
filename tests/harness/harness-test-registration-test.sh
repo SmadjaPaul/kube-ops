@@ -6,9 +6,9 @@
 # qui n'est inscrit par aucun point d'entree du depot.
 #
 # Inscriptions acceptees :
-#   - scripts/check-bash-tests.list : tests bash joues par `just check` (check:local) ;
+#   - scripts/check-bash-tests.list : tests bash joues par `mise run check` (check:local) ;
 #   - package.json : sous-checks npm joues par `npm run check` (CI) ;
-#   - un script du depot (scripts/, tests/, .justfile) ;
+#   - un script du depot (scripts/, tests/, .justfile, mise.toml) ;
 #   - un workflow de la CI (.github/) ;
 #   - scripts/check-bash-tests.exemptions.tsv : exemption, raison obligatoire.
 #
@@ -50,7 +50,7 @@ is_text_source() {
 build_corpus() {
   local root="$1" out="$2" dir file rel
   : >"$out"
-  for rel in package.json .justfile; do
+  for rel in package.json .justfile mise.toml; do
     if [[ -f "$root/$rel" ]]; then
       {
         printf '%s%s\n' "$marker" "$rel"

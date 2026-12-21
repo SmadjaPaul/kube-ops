@@ -2,7 +2,7 @@
 
 ## Préconditions
 
-1. La PR est mergée après revue de Paul. `just check` doit être vert.
+1. La PR est mergée après revue de Paul. `mise run check` doit être vert.
 2. Aucun secret n'est à créer dans Doppler (D-2026-11-20-04) : le secret client naît dans le cluster. Argo a réconcilié la source `oidc-miniflux` (ExternalSecret + générateur `Password`, namespace `auth`) et la copie `miniflux-oidc` (namespace `miniflux`, store `k8s-auth`). Les deux sont `SecretSynced`. Vérifier uniquement les états et les noms, jamais les données des Secrets. L'identifiant client `miniflux` est un littéral Git.
 
 ## Activation par Git
