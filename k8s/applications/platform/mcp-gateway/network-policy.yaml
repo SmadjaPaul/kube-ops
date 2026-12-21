@@ -22,6 +22,14 @@ spec:
             managed-by: optio
       toPorts:
         - ports: [{port: "3000", protocol: TCP}]
+    # Cloudflare MCP portal: the homelab tunnel pods, for the route `claude-cloud`. Every route of
+    # this gateway still checks its own authentication.
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: cloudflared
+            app: cloudflared
+      toPorts:
+        - ports: [{port: "3000", protocol: TCP}]
   egress:
     - toEndpoints:
         - matchLabels: {k8s:io.kubernetes.pod.namespace: kube-system, k8s:k8s-app: kube-dns}
