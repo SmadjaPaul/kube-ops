@@ -1,6 +1,6 @@
 # Music Assistant et Polyfin : diagnostic « No playable items found » (PRD-77)
 
-**Conclusion** : « No playable items found » vient presque toujours d'un titre `available=false` dans Music Assistant (MA 2.11.1) parce que Polyfin renvoie `CanDownload=false` pour l'audio. Le contournement est un patch monté sur `parsers.py`. Si le titre est disponible et que la lecture échoue, la cause suivante est le réseau (Cilium, hôtes du CDN TorBox). Chaîne prouvée de bout en bout : Home Assistant, Music Assistant, Polyfin, Sonos Salon et Bureau (RUNTIME : `play_media` 200, état `playing` ; USER : Paul entend).
+**Conclusion** : « No playable items found » vient presque toujours d'un titre `available=false` dans Music Assistant (MA 2.11.1) parce que Polyfin renvoie `CanDownload=false` pour l'audio. Le contournement est un patch monté sur `parsers.py`. Si le titre est disponible et que la lecture échoue, la cause suivante est le réseau (Cilium, hôtes du CDN TorBox). Chaîne prouvée de bout en bout **sur la version précédente (2.10.8)** : Home Assistant, Music Assistant, Polyfin, Sonos Salon et Bureau (RUNTIME : `play_media` 200, état `playing` ; USER : Paul entend) ; cette preuve n'est pas rejouée sur 2.11.1, elle est à établir après le bump (PR PRD-98).
 
 Réconciliation, jeton et `--sync` : [music-assistant-reconcile.md](music-assistant-reconcile.md). Politiques Cilium : `.agents/skills/cilium-hubble`.
 
@@ -130,11 +130,11 @@ Garde : `tests/harness/ma-spotify-covers-policy-contract-test.sh`.
 
 ## Fuite de la clé Polyfin (`api_key`)
 
-L'API de MA rendait la clé d'accès du compte `svc-music-assistant` dans `provider_mappings[].url` : l'URL de flux du titre portait le paramètre `api_key`. MA 2.11.1 ne le fait plus (le mapping porte l'URL de fiche, le jeton est centralisé dans `set_api_key()`).
+L'API de MA rendait la clé d'accès du compte `svc-music-assistant` dans `provider_mappings[].url` : l'URL de flux du titre portait le paramètre `api_key`. MA 2.11.1 ne le fait plus (le mapping porte l'URL de fiche, le jeton est centralisé dans `set_api_key()`). Corriger la fuite **n'annule pas l'exposition passée** : la clé reste valide et opérante tant qu'elle n'est pas renouvelée.
 
 - Version minimale : `tests/harness/ma-stable-version-contract-test.sh` refuse toute version stable inférieure à 2.11.1 et refuse toute pré-version.
 - Lecture contrôlée (la valeur n'est jamais copiée) : `scripts/ma-polyfin-availability.py --url https://music.smadja.dev --uri <uri> --instance <instance>` rend `MA_POLYFIN_AVAILABILITY=API_KEY_LEAK reason=api_key_dans_provider_mapping` si une URL de mapping porte encore `api_key`/`apiKey`, sinon `AVAILABLE` ou `UNAVAILABLE`. Sortie non nulle : fuite ou titre indisponible.
-- Clé lue par un tiers ? Le compte Polyfin `svc-music-assistant` n'est pas administrateur, mais la rotation du mot de passe reste une décision de Paul (homelab-infra).
+- Exposition passée (constat, pas déduction) : tant que la version 2.10.x était déployée, la clé figurait dans l'API MA (`provider_mappings[].url`) et dans les journaux du pod (URL de flux, d'où le masquage `apiKey` de ce runbook). Surface d'exposition : l'API interne derrière le Gateway (non publique), qui exigeait un jeton MA valide ; le compte Polyfin `svc-music-assistant` n'est pas administrateur. Ce que le constat **ne** dit pas : qui a effectivement lu la clé, ni sur quelle fenêtre. Le seul contrôle qui ferme l'exposition est le renouvellement de la clé — décision de Paul (homelab-infra), non fait dans la PR du bump.
 
 ## Entrée Home Assistant `music_assistant`
 
