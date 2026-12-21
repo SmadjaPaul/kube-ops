@@ -637,6 +637,21 @@ L'API GitHub non authentifiée est limitée à 60 requêtes par heure et par adr
 réseau : deux passages sur 59 ont échoué en HTTP 403 le 26/11. Un passage normal n'y fait plus aucun appel. Le
 script n'écrit pas sur GitHub.
 
+### Plafonds : proposition d'une source unique (PLT-981)
+
+L'inventaire du 21/12 compte quatre budgets disjoints : `budget.py` (agent-harness), le budget du lanceur
+`launcher.py` (agent-harness), les plafonds de SkillOpt (agent-harness) et `scripts/optio/quota.jq` ici, qui
+ne porte aucun plafond mais la seule reconnaissance d'un quota épuisé (PLT-750). Kube-ops écrit ses propres
+plafonds à deux endroits : les budgets des clés Agentgateway (`budgets`, `onBudgetExceeded: Block`, dans
+`k8s/applications/platform/agentgateway/resources.yaml`) et les bornes de ce dispatcher (150 requêtes par
+tâche, repli à la 125e, `TURNS_REASON`).
+
+Proposition : un seul fichier déclare les plafonds numériques (requêtes par tâche, reprises, jetons et
+dollars par 24 h) et chaque consommateur le lit, sans recopie. Kube-ops garderait les budgets de ses propres
+clés passerelle, lus par le générateur de leur configuration ; `quota.jq` resterait un module de
+reconnaissance sans plafond. Aucune décision n'est prise ici : elle relève de `docs/decisions-active.md`
+(homelab-infra).
+
 ## Tests
 
 `tests/harness/optio-dispatch-test.sh` (hors réseau : un faux `curl` sert des fixtures locales, dans
