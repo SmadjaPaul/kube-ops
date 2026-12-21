@@ -25,6 +25,10 @@ modifie aucun fichier Git.
 | de suite | 2 échecs fonctionnels (`no_pr`, `functional_failure`) de suite |
 | fenêtre | 5 échecs fonctionnels parmi les 10 derniers événements non neutres |
 
+Borne d'âge (`max_age_days`, 7 jours, PLT-958) : les règles de suite et de fenêtre ignorent une tâche finie (`finished_at`)
+plus de 7 jours avant le passage, même constatée tard. Une sorte immédiate compte quel que soit son âge. Cause : le
+21/12, deux échecs du 28/11 ont suspendu terraform-provider-aiostreams sans tâche récente. Sans le champ, aucune borne.
+
 Les sortes neutres (`quota` reconnu par la garde, `infra`, `cancelled`, `admission_rejected`) ne comptent ni comme échec ni comme
 succès. Un `success` ne compte que s'il vient d'une source de `success_sources` (`pi-merge`, `owner-merge` :
 merge prouvé) ; un succès déclaré ailleurs est ignoré et ne coupe pas une série. Une exécution est le
