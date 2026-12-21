@@ -181,6 +181,17 @@ SQL
   grant_source
 }
 
+as_orilue() { # <sql> : connexion du job (variables de l'ExternalSecret)
+  docker exec "${job_env[@]}" "$container" psql -v ON_ERROR_STOP=1 -qtA -c "$1" 2>&1
+}
+denied_as_source() { # <sql> <erreur attendue> : connexion directe du role source
+  local out
+  out="$(docker exec -e PGPASSWORD="$src_password" "$container" \
+    psql "host=$pg_host hostaddr=127.0.0.1 dbname=miniflux user=orilue_src_miniflux sslmode=require" \
+    -v ON_ERROR_STOP=1 -qtA -c "$1" 2>&1)" && fail "accepte pour le role source : $1"
+  grep -q "$2" <<<"$out" || fail "refus inattendu ($1) : $out"
+}
+
 suite() {
   case_id=chargement
   reset_databases
@@ -280,17 +291,6 @@ SQL
   out="$(as_orilue 'SELECT username FROM fdw.interdit_table;')" && fail "table users lue : $out"
   grep -q 'permission denied for table users' <<<"$out" || fail "refus inattendu (table) : $out"
   ok
-}
-
-as_orilue() { # <sql> : connexion du job (variables de l'ExternalSecret)
-  docker exec "${job_env[@]}" "$container" psql -v ON_ERROR_STOP=1 -qtA -c "$1" 2>&1
-}
-denied_as_source() { # <sql> <erreur attendue> : connexion directe du role source
-  local out
-  out="$(docker exec -e PGPASSWORD="$src_password" "$container" \
-    psql "host=$pg_host hostaddr=127.0.0.1 dbname=miniflux user=orilue_src_miniflux sslmode=require" \
-    -v ON_ERROR_STOP=1 -qtA -c "$1" 2>&1)" && fail "accepte pour le role source : $1"
-  grep -q "$2" <<<"$out" || fail "refus inattendu ($1) : $out"
 }
 
 use_delivered_sql() {
