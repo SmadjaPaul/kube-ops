@@ -20,7 +20,24 @@ kubectl -n music-assistant logs job/<nom>
 
 Règles : jamais de suppression sans `--prune` et sans que le domaine soit listé dans `prune_domains` ; un champ secret n'est envoyé qu'à la création d'un fournisseur (MA ne le relit pas) ; aucun secret dans les sorties. Un utilisateur absent sans `password_env` ni `password_generated` bloque le plan (création manuelle ; reste le cas de `svc-ma-reconcile`, l'amorce).
 
-Noms de commandes et de clés vérifiés dans le code de MA 2.10.8 (PRD-83) : liste `config/providers` avec `include_values` (`config/providers/get` exige `instance_id`, d'où le HTTP 500 du premier plan), clé `manual_discovery_ip_addresses` (liste) pour Sonos et Chromecast, création via `config/providers/setup` puis `config/flows/submit` (un fournisseur sans flux est créé vide puis complété par `config/providers/save`). Limite connue : le fournisseur `jellyfin` ne déclare aucune entrée de configuration (`get_config_entries()` vide), donc `config/providers` ne renvoie pas `url` ni `username` stockés ; le plan les marque « non lisibles » et ne les compare pas (le mot de passe n'est jamais lu). Changer `url` ou `username` dans `desired.json` n'est donc pas détecté : supprimer l'instance (`prune`) ou la modifier à la main. À contrôler au premier `plan` réel ; en cas d'écart, `/api-docs/commands.json` de l'instance fait foi. Les jetons longue durée MA expirent après un an. Repli : sauvegarde Velero de `/data`.
+Noms de commandes et de clés vérifiés dans le code de MA 2.11.1 (PRD-83) : liste `config/providers` avec `include_values` (`config/providers/get` exige `instance_id`, d'où le HTTP 500 du premier plan), clé `manual_discovery_ip_addresses` (liste) pour Sonos et Chromecast, création via `config/providers/setup` puis `config/flows/submit` (un fournisseur sans flux est créé vide puis complété par `config/providers/save`). Limite connue : le fournisseur `jellyfin` ne déclare aucune entrée de configuration (`get_config_entries()` vide), donc `config/providers` ne renvoie pas `url` ni `username` stockés ; le plan les marque « non lisibles » et ne les compare pas (le mot de passe n'est jamais lu). Changer `url` ou `username` dans `desired.json` n'est donc pas détecté : supprimer l'instance (`prune`) ou la modifier à la main. À contrôler au premier `plan` réel ; en cas d'écart, `/api-docs/commands.json` de l'instance fait foi. Les jetons longue durée MA expirent après un an. Repli : sauvegarde Velero de `/data`.
+
+### Preuve de compatibilité avec MA 2.11.1
+
+Niveau STATIC : lecture des sources du tag `2.11.1` de `music-assistant/server` (noms de commande et paramètres utilisés par `ma_reconcile.py`). Aucune de ces commandes n'est rejouée sur une instance 2.11.1 : RUNTIME NOT_TESTED jusqu'au premier `ma-reconcile-plan` et `ma-sync` après le merge. Chemins relatifs à `music_assistant/`.
+
+| Commande et paramètres utilisés | Déclaration amont |
+|---|---|
+| `config/core/get(domain)`, `config/core/save(domain, values)` | `controllers/config/core.py` |
+| `config/providers(include_values)`, `config/providers/save(provider_domain, values, instance_id)`, `config/providers/remove(instance_id)` | `controllers/config/providers.py` |
+| `config/providers/setup(provider_domain)`, `config/flows/submit(flow_id, values)`, `config/flows/get(flow_id)` | `controllers/config/flows.py` |
+| `config/players(include_values)`, `config/players/save(player_id, values)` | `controllers/config/players.py` |
+| `auth/users`, `auth/user/create(username, password, role)`, `auth/user/update(user_id, role)`, `auth/tokens`, `auth/token/create(name, user_id)` | `controllers/webserver/auth.py` |
+| `music/sync`, `music/item_by_uri` | `controllers/music/controller.py` |
+| `music/tracks/count` (enregistrée par `music/{type}s/count`) | `controllers/music/media/base.py` |
+| `tasks/get(task_id)` | `controllers/tasks/controller.py` |
+| clé `manual_discovery_ip_addresses` | `constants.py`, `providers/sonos`, `providers/chromecast` |
+| `get_config_entries()` vide pour `jellyfin` | `providers/jellyfin/__init__.py` |
 
 ## Synchronisation de la bibliothèque (PRD-82)
 
@@ -31,13 +48,13 @@ bash scripts/kubectl-rw.sh run-cronjob music-assistant cronjob/ma-sync
 bash scripts/kubectl-ro.sh logs -n music-assistant job/<nom>
 ```
 
-Commandes vérifiées dans MA 2.10.8 (`controllers/music/controller.py`, `controllers/tasks`) : `music/sync(media_types?, providers?)`, `tasks/get(task_id)`, `music/tracks/count(favorite_only?)`. Une bibliothèque qui reste vide après la synchro s'explique d'abord côté fournisseur (pistes `available=false`), pas par ce job.
+Commandes vérifiées dans MA 2.11.1 (`controllers/music/controller.py`, `controllers/tasks`) : `music/sync(media_types?, providers?)`, `tasks/get(task_id)`, `music/tracks/count(favorite_only?)`. Une bibliothèque qui reste vide après la synchro s'explique d'abord côté fournisseur (pistes `available=false`), pas par ce job.
 
 ## Jeton de `svc-home-assistant` (PRD-84, sans geste manuel)
 
 Cible : l'intégration `music_assistant` de Home Assistant (PRD-82) s'authentifie par un jeton longue durée du compte `svc-home-assistant` (rôle `service`).
 
-Ce que fait `ma-reconcile-apply` (API vérifiée dans MA 2.10.8, `webserver/auth.py`) :
+Ce que fait `ma-reconcile-apply` (API vérifiée dans MA 2.11.1, `webserver/auth.py`) :
 
 1. Crée `svc-home-assistant` (`auth/user/create`) avec un mot de passe aléatoire généré dans le job, jamais stocké ni affiché : le compte ne sert qu'avec son jeton (`password_generated` dans `desired.json`).
 2. Émet le jeton avec `auth/token/create(name="home-assistant", user_id=…)`. Un admin (`users.manage`, donc `svc-ma-reconcile`) peut l'émettre pour un autre utilisateur : aucune connexion par mot de passe. Jeton longue durée : 1 an, sans renouvellement.

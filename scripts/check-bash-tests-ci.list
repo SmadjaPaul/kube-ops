@@ -110,6 +110,12 @@ tests/harness/ma-spotify-covers-policy-contract-test.sh
 # PRD-158 : diagnostic de disponibilite Polyfin/Jellyfin (instance qualifiee, champ `available`).
 
 tests/harness/ma-polyfin-availability-test.sh
+# PRD-98 : le plancher de version stable de Music Assistant (2.11.1, ferme la fuite
+# de l'api_key Polyfin) est joue par la CI.
+tests/harness/ma-stable-version-contract-test.sh
+# PRD-98 : l'url de correspondance construite par le parsers.py deploye ne porte pas
+# l'api_key Polyfin (execution du code deploye, temoin negatif 2.10.8).
+tests/harness/ma-api-key-leak-test.sh
 tests/harness/optio-pi-breaker-test.sh
 tests/harness/optio-pi-merge-test.sh
 # PLT-768 : publieur strict du check factory-review.

@@ -31,8 +31,9 @@ spec:
           type: RuntimeDefault
       containers:
         - name: music-assistant
-          # Serveur seul (HA est un conteneur, pas d'add-on Supervisor). Digest = index multi-arch 2.10.8.
-          image: ghcr.io/music-assistant/server:2.10.8@sha256:661e88bea76a9e79f38feca791f6c7373376ab60766ee01f56b66418ca243b68 # renovate: datasource=docker depName=ghcr.io/music-assistant/server
+          # Serveur seul (HA est un conteneur, pas d'add-on Supervisor). Digest = index multi-arch 2.11.1.
+          # 2.11.1 : MA n'ecrit plus la cle Polyfin (api_key) dans les nouveaux provider_mappings[].url.
+          image: ghcr.io/music-assistant/server:2.11.1@sha256:bc5fc89e943cd4821ee8af1c810a426c95121d9021cc4d8c7fd1105463bf84cc # renovate: datasource=docker depName=ghcr.io/music-assistant/server
           imagePullPolicy: IfNotPresent
           env:
             - name: TZ
@@ -86,8 +87,8 @@ spec:
               mountPath: /data
             - name: tmp
               mountPath: /tmp
-            # Contournement Polyfin (CanDownload=false sur l'audio) : parsers.py 2.10.8 avec une ligne changee.
-            # Retirer ce montage apres correctif amont ou MA > 2.10.8 (garde : tests/harness/ma-jellyfin-patch-test.sh).
+            # Contournement Polyfin (CanDownload=false sur l'audio) : parsers.py 2.11.1 avec une ligne changee.
+            # Retirer ce montage apres correctif amont ou MA > 2.11.1 (garde : tests/harness/ma-jellyfin-patch-test.sh).
             - name: jellyfin-parsers-patch
               mountPath: /app/venv/lib/python3.14/site-packages/music_assistant/providers/jellyfin/parsers.py
               subPath: parsers.py

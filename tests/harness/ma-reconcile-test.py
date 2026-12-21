@@ -35,7 +35,7 @@ def fixture(name):
         return json.load(f)
 
 
-# Signatures REELLES de MA 2.10.8 (music_assistant/controllers/config/*.py, webserver/auth.py) :
+# Signatures REELLES de MA 2.11.1 (music_assistant/controllers/config/*.py, webserver/auth.py) :
 # commande -> (arguments obligatoires, arguments facultatifs). Un argument manquant ou inconnu
 # donne un HTTP 500 comme sur la vraie instance ; une commande inconnue un HTTP 400.
 SIGNATURES = {
@@ -59,7 +59,7 @@ SIGNATURES = {
     "music/tracks/count": ((), ("favorite_only",)),
     "tasks/get": (("task_id",), ()),
 }
-# MA 2.10.8 : le fournisseur jellyfin ne declare aucune entree (get_config_entries() == ()), donc
+# MA 2.11.1 : le fournisseur jellyfin ne declare aucune entree (get_config_entries() == ()), donc
 # config/providers(include_values) ne renvoie pas ses valeurs stockees (url, username, password).
 UNEXPOSED = {"jellyfin"}
 FORM_ENTRIES = {
