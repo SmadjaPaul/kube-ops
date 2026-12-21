@@ -148,4 +148,4 @@ Vérification : `ha.py` en lecture (entrées de configuration, `media_player.*` 
 
 ## Suivi long terme
 
-Passer à MA 2.11 stable (fuite d'`api_key` dans les journaux corrigée) ; retirer le patch dès que la cause amont est levée.
+MA 2.11.1 stable est déployé : la fuite d'`api_key` ne rend plus dans `provider_mappings[].url`. Reste : retirer le patch Jellyfin dès que la cause amont est levée (moodiness/polyfin#1504 ou MA > 2.11.1).
