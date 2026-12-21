@@ -128,6 +128,14 @@ Garde : `tests/harness/ma-spotify-covers-policy-contract-test.sh`.
 - Retrait, quand moodiness/polyfin#1504 est corrigé ou que MA dépasse 2.11.1 : vérifier que `available` suit `CanDownload` correctement, supprimer le montage et le volume du `deployment.yaml`, le `configMapGenerator`, le dossier `patches/` et le test (retrait du test : à dire dans la PR). Contrôle : `scripts/ma-polyfin-availability.py` sur le titre concerné — `UNAVAILABLE` (comportement amont, `available=false`) sans le patch, `AVAILABLE` avec le patch — et une lecture sur enceinte.
 - Si MA change de version sans correctif : régénérer le `.py` et le `.diff` sur la nouvelle version, puis mettre à jour `PATCHED_FOR` et `UPSTREAM_SHA256` du test.
 
+## Fuite de la clé Polyfin (`api_key`)
+
+L'API de MA rendait la clé d'accès du compte `svc-music-assistant` dans `provider_mappings[].url` : l'URL de flux du titre portait le paramètre `api_key`. MA 2.11.1 ne le fait plus (le mapping porte l'URL de fiche, le jeton est centralisé dans `set_api_key()`).
+
+- Version minimale : `tests/harness/ma-stable-version-contract-test.sh` refuse toute version stable inférieure à 2.11.1 et refuse toute pré-version.
+- Lecture contrôlée (la valeur n'est jamais copiée) : `scripts/ma-polyfin-availability.py --url https://music.smadja.dev --uri <uri> --instance <instance>` rend `MA_POLYFIN_AVAILABILITY=API_KEY_LEAK reason=api_key_dans_provider_mapping` si une URL de mapping porte encore `api_key`/`apiKey`, sinon `AVAILABLE` ou `UNAVAILABLE`. Sortie non nulle : fuite ou titre indisponible.
+- Clé lue par un tiers ? Le compte Polyfin `svc-music-assistant` n'est pas administrateur, mais la rotation du mot de passe reste une décision de Paul (homelab-infra).
+
 ## Entrée Home Assistant `music_assistant`
 
 L'intégration ne se crée pas par OpenTofu : son flux de configuration a une étape `auth` externe. Procédure retenue (homelab-infra#791) :
