@@ -7,7 +7,7 @@ metadata:
   name: rakazo-web
   namespace: rakazo
   annotations:
-    secret.reloader.stakater.com/reload: "rakazo-secrets"
+    secret.reloader.stakater.com/reload: "rakazo-screen-proxy"
 spec:
   replicas: 1
   selector:
@@ -37,7 +37,7 @@ spec:
           envFrom:
             - configMapRef: {name: rakazo-config}
           env:
-            - {name: SCREEN_PROXY_SECRET, valueFrom: {secretKeyRef: {name: rakazo-secrets, key: SCREEN_PROXY_SECRET}}}
+            - {name: SCREEN_PROXY_SECRET, valueFrom: {secretKeyRef: {name: rakazo-screen-proxy, key: SCREEN_PROXY_SECRET}}}
           ports:
             - {name: http, containerPort: 5173}
           startupProbe:

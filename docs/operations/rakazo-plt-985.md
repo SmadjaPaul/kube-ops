@@ -28,26 +28,23 @@ dans les migrations).
 
 ## Gestes de Paul (secrets et mandat)
 
-1. Secrets (Doppler `infrastructure/prd`, valeurs jamais affichées ; à lancer par Paul dans son terminal) :
-
-```bash
-cd kube-ops
-for k in ENCRYPTION_KEY BETTER_AUTH_SECRET SCREEN_PROXY_SECRET; do
-  openssl rand -hex 32 | bash scripts/doppler-safe.sh set "APP_RAKAZO_$k" || break
-done
-openssl rand -hex 24 | bash scripts/doppler-safe.sh set APP_RAKAZO_OWNER_PASSWORD
-```
-
-2. **ENCRYPTION_KEY hors base** : une restauration PostgreSQL seule ne rend pas les identifiants et contenus chiffrés.
-   La clé vit dans Doppler (pas dans les dumps ni dans la base) ; Paul en garde une copie dans son gestionnaire de mots
-   de passe avant tout vrai usage. Les Secrets Kubernetes ne sont pas une sauvegarde de cette clé.
+1. Cles de donnees `APP_RAKAZO_ENCRYPTION_KEY` et `APP_RAKAZO_BETTER_AUTH_SECRET` : creees le 21/12/2026 dans
+   Doppler `cluster/prd` (store `doppler-cluster`), valeurs jamais affichees. Ne jamais les regenerer : les donnees
+   chiffrees seraient perdues. `SCREEN_PROXY_SECRET` et le mot de passe du proprietaire sont generes dans le
+   cluster (ESO, `CreatedOnce`) : aucun geste.
+2. **ENCRYPTION_KEY hors base** : une restauration PostgreSQL seule ne rend pas les identifiants et contenus
+   chiffres. La cle vit dans Doppler (pas dans les dumps ni dans la base) ; Paul en garde une copie dans son
+   gestionnaire de mots de passe avant tout vrai usage.
 3. Mandat d'exposition publique : voir ci-dessous.
 
 ## Premier administrateur (sans configuration métier manuelle)
 
 `SIGNUPS_ENABLED=false`. Le Job PostSync `rakazo-bootstrap` crée le compte `OWNER_EMAIL` avec `OWNER_PASSWORD`
-(Doppler) sans jamais ouvrir les inscriptions. Connexion : `https://ai.smadja.dev` depuis le LAN ou NetBird (route
-interne). Le mot de passe se lit dans Doppler par Paul. Ensuite seulement : OIDC Authentik natif (blueprint, client
+(Secret `rakazo-owner`) sans jamais ouvrir les inscriptions. Connexion : `https://ai.smadja.dev` depuis le LAN ou NetBird (route
+interne). Paul lit le mot de passe depuis homelab-infra :
+`just kubectl -n rakazo get secret rakazo-owner -o jsonpath='{.data.OWNER_PASSWORD}' | base64 -d | pbcopy`.
+Ce secret n'est pas sauvegarde : apres une reconstruction, il ne correspond plus au compte restaure (SSO ou
+reinitialisation). Ensuite seulement : OIDC Authentik natif (blueprint, client
 confidentiel, groupe `authentik-admins`), puis retrait du mot de passe local. Tout objet métier ultérieur passe par
 Terraform/OpenTofu (PLT-986 et suivants), jamais par PostgreSQL.
 
