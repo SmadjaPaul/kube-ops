@@ -3,7 +3,9 @@
 # kubectl est un faux (états JSON dans un répertoire temporaire) : aucun accès au cluster.
 # Cas : orphelin propre (supprimé) ; orphelin avec travail non poussé, sans verdict, trop récent,
 # monté par un pod, StatefulSet recréé entre le scan et la suppression (tous conservés) ; volume
-# d'un StatefulSet vivant (conservé) ; simulation sans --apply (rien supprimé) ; aucun appel au quota.
+# d'un StatefulSet vivant (conservé) ; simulation sans --apply (rien supprimé) ; aucun appel au quota ;
+# pod de scan en Terminating ignoré ; lecture des pods en échec (rien supprimé) ; scan fermé à l'échec
+# (dépôt principal absent, git en échec, `kubectl exec` en échec), avec de vrais dépôts git.
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -42,7 +44,11 @@ pvc() { # sts date -> deux PVC (home, workspace)
 sts_json() { jq -n --argjson names "$(printf '%s\n' "$@" | jq -R . | jq -s .)" '{items: [$names[] | {metadata:{name:.}}]}'; }
 sts_json "$live" >"$work/sts.json"
 sts_json "$live" "$back" >"$work/sts-after.json" # StatefulSet recréé à partir du 2e appel
-jq -n --arg c "workspace-$used-0" '{items:[{spec:{volumes:[{persistentVolumeClaim:{claimName:$c}}]}}]}' >"$work/pods.json"
+# Un pod d'agent monte $used ; le pod de scan de $clean, en Terminating, ne compte pas.
+jq -n --arg c "workspace-$used-0" --arg s "workspace-$clean-0" --arg p "orphan-scan-${clean#optio-repo-}" '{items:[
+  {metadata:{name:"agent-0"}, spec:{volumes:[{persistentVolumeClaim:{claimName:$c}}]}},
+  {metadata:{name:$p, labels:{app:"orphan-pvc-scan"}, deletionTimestamp:"2026-12-19T14:00:00Z"},
+   spec:{volumes:[{persistentVolumeClaim:{claimName:$s, readOnly:true}}]}}]}' >"$work/pods.json"
 
 cat >"$work/bin/kubectl" <<'EOF'
 #!/usr/bin/env bash
@@ -53,7 +59,7 @@ case "$1 $2" in
   "get statefulset")
     n=$(( $(cat "$FIX/sts.count" 2>/dev/null || echo 0) + 1 )); echo "$n" >"$FIX/sts.count"
     if [ "$n" -ge 2 ]; then cat "$FIX/sts-after.json"; else cat "$FIX/sts.json"; fi ;;
-  "get pods") cat "$FIX/pods.json" ;;
+  "get pods") [ ! -e "$FIX/pods.fail" ] || exit 1; cat "$FIX/pods.json" ;;
   "delete pvc") echo "$*" >>"$FIX/deleted.log" ;;
   *) echo "appel inattendu: $*" >>"$FIX/unexpected.log" ;;
 esac
@@ -112,4 +118,55 @@ if grep -qi 'quota' <<<"$code_only"; then fail "le janitor référence un Resour
 # 4. Argument inconnu : refusé.
 if KUBECTL="$work/bin/kubectl" bash "$janitor" --force >/dev/null 2>&1; then fail "argument inconnu accepté"; fi
 
-echo "ORPHAN_JANITOR_TEST=PASS cas=8 propre=supprimé non_poussé=gardé sans_verdict=gardé récent=gardé monté=gardé recréé=gardé vivant=gardé"
+# 5. Lecture des pods en échec : échec fermé, aucun volume supprimé.
+touch "$work/pods.fail"
+out="$(run --apply)"
+rm -f "$work/pods.fail"
+for s in "$clean" "$dirty" "$back" "$used" "$blind"; do expect "ORPHAN_PVC=SKIP sts=$s reason=pods_unreadable"; done
+expect "ORPHAN_JANITOR=PASS deleted=0 skipped=6 mode=apply"
+[[ ! -e "$work/deleted.log" ]] || fail "suppression malgré des pods illisibles : $(cat "$work/deleted.log")"
+
+# 6. Scan : fermé à l'échec. Faux kubectl qui exécute le script du pod en local, /ws réécrit vers $WS.
+scanner="$repo_root/scripts/optio/orphan-pvc-scan.sh"
+command -v git >/dev/null 2>&1 || { echo "ORPHAN_JANITOR_TEST=BLOCKED missing_tool=git" >&2; exit 2; }
+cat >"$work/bin/kubectl-scan" <<'EOF'
+#!/usr/bin/env bash
+case "$1" in
+  apply) cat >/dev/null ;;
+  wait | delete) ;;
+  exec)
+    [ ! -e "$FIX/exec.fail" ] || { echo "SCAN=CLEAN"; exit 1; }
+    while [ "$#" -gt 0 ] && [ "$1" != "-c" ]; do shift; done
+    script="${2//\/ws\//$WS/}"
+    exec sh -c "$script" ;;
+  *) exit 1 ;;
+esac
+EOF
+chmod +x "$work/bin/kubectl-scan"
+g() { git -c user.name=t -c user.email=t@example.invalid -c init.defaultBranch=main "$@"; }
+mkws() { # $1 = répertoire : dépôt principal poussé + un worktree propre, au format Optio (/workspace)
+  mkdir -p "$1/tasks"
+  g init -q "$1/repo" && g -C "$1/repo" commit -q --allow-empty -m init
+  g -C "$1/repo" update-ref refs/remotes/origin/main HEAD
+  g -C "$1/repo" worktree add -q "$1/tasks/t1" -b t1 >/dev/null 2>&1
+  echo "gitdir: /workspace/repo/.git/worktrees/t1" >"$1/tasks/t1/.git"
+}
+scan() { KUBECTL="$work/bin/kubectl-scan" WS="$1" bash "$scanner" "$clean" | tail -n 1; }
+
+mkws "$work/ws-ok"
+[[ "$(scan "$work/ws-ok")" == "SCAN=CLEAN" ]] || fail "volume propre non CLEAN : $(scan "$work/ws-ok")"
+
+mkws "$work/ws-dirty"; echo x >"$work/ws-dirty/tasks/t1/f"
+[[ "$(scan "$work/ws-dirty")" == "SCAN=BLOCKED reason=dirty=t1" ]] || fail "worktree modifié : $(scan "$work/ws-dirty")"
+
+mkdir -p "$work/ws-empty/tasks"
+[[ "$(scan "$work/ws-empty")" == "SCAN=BLOCKED reason=no_main_repo" ]] || fail "dépôt principal absent : $(scan "$work/ws-empty")"
+
+mkws "$work/ws-broken"; echo "gitdir: /workspace/repo/.git/worktrees/absent" >"$work/ws-broken/tasks/t1/.git"
+[[ "$(scan "$work/ws-broken")" == "SCAN=BLOCKED reason=git_failed=t1" ]] || fail "git en échec : $(scan "$work/ws-broken")"
+
+touch "$work/exec.fail"
+[[ "$(scan "$work/ws-ok")" == "SCAN=BLOCKED reason=exec_failed" ]] || fail "exec en échec : $(scan "$work/ws-ok")"
+rm -f "$work/exec.fail"
+
+echo "ORPHAN_JANITOR_TEST=PASS cas=14 propre=supprimé non_poussé=gardé sans_verdict=gardé récent=gardé monté=gardé recréé=gardé vivant=gardé scan_terminating=ignoré pods_illisibles=gardé scan_propre=CLEAN scan_modifié=BLOCKED scan_sans_depot=BLOCKED scan_git_echec=BLOCKED scan_exec_echec=BLOCKED"

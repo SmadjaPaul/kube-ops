@@ -45,9 +45,14 @@ live_statefulsets() {
   k get statefulset -n "$ns" -l managed-by=optio -o json | jq -r '.items[].metadata.name'
 }
 
-# PVC montés par un pod (noms, un par ligne), relus à chaque appel.
+# PVC montés par un pod (noms, un par ligne), relus à chaque appel. Échoue si la lecture échoue.
+# Les pods de scan (orphan-pvc-scan.sh : nom `orphan-scan-*` ET label app=orphan-pvc-scan, montage en
+# lecture seule) sont exclus, y compris en Terminating. Tout autre pod compte, même en Terminating :
+# il peut encore écrire sur le volume.
 mounted_claims() {
-  k get pods -n "$ns" -o json | jq -r '.items[].spec.volumes[]? | .persistentVolumeClaim.claimName // empty'
+  k get pods -n "$ns" -o json | jq -r '.items[]
+    | select(((.metadata.name // "") | startswith("orphan-scan-")) and (.metadata.labels.app // "") == "orphan-pvc-scan" | not)
+    | .spec.volumes[]? | .persistentVolumeClaim.claimName // empty'
 }
 
 pvc_json="$(k get pvc -n "$ns" -l managed-by=optio -o json)" || fail "lecture des PVC impossible"
@@ -76,7 +81,9 @@ while IFS= read -r sts; do
 
   if ((already_deleting > 0)); then skip deletion_in_progress; continue; fi
   if ((now - newest < min_age_hours * 3600)); then skip too_recent; continue; fi
-  if [[ "$(mounted_claims | grep -cFx -f <(printf '%s\n' "$claims") || true)" != 0 ]]; then skip mounted_by_pod; continue; fi
+  # Lecture des pods séparée du filtre : une lecture en échec bloque (échec fermé), elle ne vaut pas « non monté ».
+  if ! mounted="$(mounted_claims)"; then skip pods_unreadable; continue; fi
+  if grep -qFx -f <(printf '%s\n' "$claims") <<<"$mounted"; then skip mounted_by_pod; continue; fi
 
   verdict="$("$scan_cmd" "$sts" 2>/dev/null | grep -E '^SCAN=' | tail -n 1 || true)"
   if [[ "$verdict" != "SCAN=CLEAN" ]]; then skip "unpushed_work_or_unreadable(${verdict:-no_verdict})"; continue; fi
@@ -84,7 +91,8 @@ while IFS= read -r sts; do
   # Relecture juste avant la suppression : l'état d'il y a quelques minutes ne vaut pas garde.
   live_now="$(live_statefulsets)" || { skip recheck_unreadable; continue; }
   if grep -qxF "$sts" <<<"$live_now"; then skip statefulset_recreated; continue; fi
-  if [[ "$(mounted_claims | grep -cFx -f <(printf '%s\n' "$claims") || true)" != 0 ]]; then skip mounted_by_pod_recheck; continue; fi
+  if ! mounted="$(mounted_claims)"; then skip pods_unreadable_recheck; continue; fi
+  if grep -qFx -f <(printf '%s\n' "$claims") <<<"$mounted"; then skip mounted_by_pod_recheck; continue; fi
 
   if ((apply)); then
     claim_list=()
