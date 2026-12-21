@@ -3195,7 +3195,10 @@ gate_case_begin "19 ter. coupe-circuit Pi, décision de merge en essai, vérific
 # breaker_dir <dossier> <levées JSON> : une copie du coupe-circuit avec ces levées.
 breaker_dir() {
   mkdir -p "$1/breaker"
-  cp "$repo_root/scripts/optio/pi-breaker.sh" "$repo_root/scripts/optio/pi-breaker-policy.json" "$1/breaker/"
+  cp "$repo_root/scripts/optio/pi-breaker.sh" "$1/breaker/"
+  # Fixtures datées (2026-01-01) et --now réel : la borne d'âge (max_age_days) les écarterait.
+  # Elle est couverte par tests/harness/optio-pi-breaker-test.sh ; ici on teste le câblage du dispatcher.
+  jq 'del(.max_age_days)' "$repo_root/scripts/optio/pi-breaker-policy.json" >"$1/breaker/pi-breaker-policy.json"
   printf '%s\n' "$2" >"$1/breaker/pi-breaker-lifts.json"
 }
 

@@ -6,6 +6,7 @@
   "success": ["success"],
   "success_sources": ["pi-merge", "owner-merge", "optio-merged"],
   "consecutive_failures": 2,
+  "max_age_days": 7,
   "window": { "size": 10, "max_failures": 5 },
   "lift_by": ["SmadjaPaul"],
   "admission_rejections": [

@@ -25,7 +25,7 @@ jq -e '. == {schema: 1,
   immediate: ["security_violation", "quota_unrecognized", "quality_regression"],
   functional: ["no_pr", "functional_failure"], neutral: ["quota", "infra", "cancelled", "admission_rejected", "budget"],
   success: ["success"], success_sources: ["pi-merge", "owner-merge", "optio-merged"],
-  consecutive_failures: 2, window: {size: 10, max_failures: 5}, lift_by: ["SmadjaPaul"],
+  consecutive_failures: 2, max_age_days: 7, window: {size: 10, max_failures: 5}, lift_by: ["SmadjaPaul"],
   admission_rejections: [
     {repo: "agent-harness", task_id: "6f3d9628-700c-480e-9689-a9be0b3f82cf", created_at: "2026-12-01T23:22:04Z"},
     {repo: "agent-harness", task_id: "ebb3d47b-8473-48f3-9a17-64d52bcf22d9", created_at: "2026-12-01T23:24:04Z"}
@@ -218,6 +218,29 @@ printf '{' >"$tmp/state.json"; evaluate bad-state 2 --state "$tmp/state.json"
 printf '{' >"$tmp/lifts.json"; evaluate bad-lifts 2 --lifts "$tmp/lifts.json"
 evaluate missing-state-file 2 --state "$tmp/absent.json"
 jq '.functional += ["success"]' "$policy" >"$tmp/policy.json"; evaluate overlapping-policy 2 --policy "$tmp/policy.json"
+# PLT-958 : borne d'âge (max_age_days = 7). Deux échecs d'une tâche du 20/11 ne suspendent plus le 30/11
+# (cas terraform-provider-aiostreams du 21/12 : tâches du 28/11) ; un échec ancien ne prolonge pas une série récente ;
+# une sorte immédiate ancienne suspend toujours.
+old() { jq -cn --arg r "$1" --arg t "$2" --arg k "$3" '{repo: $r, task_id: $t, finished_at: "2026-11-20T10:00:00Z", kind: $k, source: "optio"}'; }
+events "$(old aiostreams o1 no_pr)" "$(old aiostreams o2 functional_failure)"
+evaluate old-consecutive 0
+suspended aiostreams && fail "case=old-consecutive out=$(cat "$tmp/out")"
+events "$(old aiostreams o1 no_pr)" "$(ev aiostreams r1 10 no_pr)"
+evaluate old-plus-recent 0
+suspended aiostreams && fail "case=old-plus-recent out=$(cat "$tmp/out")"
+events "$(old aiostreams o1 no_pr)" "$(ev aiostreams r1 10 no_pr)" "$(ev aiostreams r2 11 no_pr)"
+evaluate recent-consecutive 0
+rule_is aiostreams consecutive || fail "case=recent-consecutive out=$(cat "$tmp/out")"
+jq -e '.suspended.aiostreams.tasks == ["r1", "r2"]' "$tmp/out" >/dev/null || fail "case=recent-consecutive-tasks out=$(cat "$tmp/out")"
+events "$(old aiostreams o1 security_violation)"
+evaluate old-immediate 0
+rule_is aiostreams immediate || fail "case=old-immediate out=$(cat "$tmp/out")"
+jq 'del(.max_age_days)' "$policy" >"$tmp/policy.json"
+events "$(old aiostreams o1 no_pr)" "$(old aiostreams o2 no_pr)"
+evaluate no-age-bound 0 --policy "$tmp/policy.json"
+rule_is aiostreams consecutive || fail "case=no-age-bound out=$(cat "$tmp/out")"
+jq '.max_age_days = 0' "$policy" >"$tmp/policy.json"; evaluate zero-age 2 --policy "$tmp/policy.json"
+jq '.max_age_days = "7"' "$policy" >"$tmp/policy.json"; evaluate string-age 2 --policy "$tmp/policy.json"
 jq '.consecutive_failures = 0' "$policy" >"$tmp/policy.json"; evaluate zero-threshold 2 --policy "$tmp/policy.json"
 rc=0; bash "$script" evaluate --events "$tmp/events.json" --now 'demain' --state "$tmp/empty-state.json" >/dev/null 2>&1 || rc=$?
 [ "$rc" -eq 2 ] || fail "case=bad-now rc=$rc"; cases=$((cases + 1))
