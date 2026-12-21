@@ -9,6 +9,19 @@ export function reviewJobName(repo, number, head) {
   return `review-${number}-${String(head).slice(0, 12)}-${sha256(String(repo).toLowerCase()).slice(0, 8)}`;
 }
 
+// Checks verts avant une revue. Même exception que factory-merge : un run annulé (concurrence) ne juge rien
+// si un run plus récent du même nom, de la même App, sur la même tête, a réussi. Un annulé seul, un échec ou
+// un run en cours bloquent ; une liste vide ou incomplète aussi.
+export function checksGreen(checks, head) {
+  const runs = checks?.check_runs;
+  if (!Array.isArray(runs) || runs.length === 0 || checks.total_count !== runs.length) return false;
+  const superseded = (run) => run.status === "completed" && run.conclusion === "cancelled" && run.app?.id != null &&
+    runs.some((other) => other.id > run.id && other.name === run.name && other.app?.id === run.app.id &&
+      other.head_sha === head && other.status === "completed" && other.conclusion === "success");
+  return runs.every((run) => (run.status === "completed" && ["success", "neutral", "skipped"].includes(run.conclusion)) ||
+    superseded(run));
+}
+
 // Auteurs et préfixes de branche admis à la revue : les workers de la Factory (branche branch_prefix), plus la
 // liste explicite `review_scope` de la politique (qualification du relecteur sur des PR existantes). La liste
 // n'élargit que la revue : pi-merge.sh continue d'exiger un worker pour tout merge.

@@ -238,4 +238,35 @@ done
 printf '{' >"$tmp/in.json"; rc=0; node "$runner" publish --input "$tmp/in.json" >/dev/null 2>&1 || rc=$?
 [ "$rc" -eq 2 ] || fail "case=bad-input rc=$rc"; cases=$((cases + 1))
 
+# PLT-909 : un run annulé ne bloque la revue que s'il n'est pas remplacé par un succès plus récent.
+cat >"$tmp/green.mjs" <<'EOF'
+const { checksGreen } = await import(process.argv[2]);
+const head = "a".repeat(40);
+const run = (id, conclusion, extra = {}) => ({ id, name: "lint", app: { id: 1 }, head_sha: head, status: "completed", conclusion, ...extra });
+const list = (...runs) => ({ total_count: runs.length, check_runs: runs });
+const cases = [
+  ["all-success", list(run(1, "success"), run(2, "skipped", { name: "x" }), run(3, "neutral", { name: "y" })), true],
+  ["cancelled-then-success", list(run(1, "cancelled"), run(2, "success")), true],
+  ["cancelled-alone", list(run(1, "cancelled")), false],
+  ["success-then-cancelled", list(run(1, "success"), run(2, "cancelled")), false],
+  ["cancelled-other-name", list(run(1, "cancelled"), run(2, "success", { name: "test" })), false],
+  ["cancelled-other-app", list(run(1, "cancelled"), run(2, "success", { app: { id: 2 } })), false],
+  ["cancelled-no-app", list(run(1, "cancelled", { app: undefined }), run(2, "success", { app: undefined })), false],
+  ["cancelled-other-head", list(run(1, "cancelled"), run(2, "success", { head_sha: "b".repeat(40) })), false],
+  ["cancelled-then-skipped", list(run(1, "cancelled"), run(2, "skipped")), false],
+  ["cancelled-then-running", list(run(1, "cancelled"), run(2, null, { status: "in_progress" })), false],
+  ["failure-then-success", list(run(1, "failure"), run(2, "success")), false],
+  ["timed-out-then-success", list(run(1, "timed_out"), run(2, "success")), false],
+  ["running", list(run(1, "success"), run(2, null, { status: "queued" })), false],
+  ["empty", list(), false],
+  ["truncated", { total_count: 2, check_runs: [run(1, "success")] }, false],
+];
+for (const [name, checks, want] of cases) {
+  if (checksGreen(checks, head) !== want) { console.log(name); process.exit(1); }
+}
+console.log(cases.length);
+EOF
+green="$(node "$tmp/green.mjs" "$(dirname "$runner")/review-runner-lib.mjs")" || fail "case=checks-green $green"
+cases=$((cases + green))
+
 echo "OPTIO_REVIEW_RUNNER=PASS cases=$cases"

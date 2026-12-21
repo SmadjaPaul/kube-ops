@@ -15,7 +15,7 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { signEnvelope } from "./role-envelope.mjs";
-import { mergeRegistry, reviewScope, reviewableRepos } from "./review-runner-lib.mjs";
+import { checksGreen, mergeRegistry, reviewScope, reviewableRepos } from "./review-runner-lib.mjs";
 
 export class MissingSecret extends Error {}
 
@@ -174,8 +174,7 @@ export function buildDeps(env = process.env) {
     const t = await readToken(repo);
     const pr = await gh("GET", `/repos/${repo}/pulls/${number}`, t);
     const checks = await gh("GET", `/repos/${repo}/commits/${pr.head.sha}/check-runs?per_page=100`, t);
-    const green = checks.total_count === checks.check_runs.length && checks.total_count > 0 &&
-      checks.check_runs.every((run) => run.status === "completed" && ["success", "neutral", "skipped"].includes(run.conclusion));
+    const green = checksGreen(checks, pr.head.sha);
     const compare = await gh("GET", `/repos/${repo}/compare/${pr.base.sha}...${pr.head.sha}`, t);
     return { repo, number, author: pr.user?.login, head_ref: pr.head.ref, head_repo: pr.head.repo?.full_name, state: pr.state,
       base_ref: pr.base.ref, draft: pr.draft, head_sha: pr.head.sha, merge_base: compare.merge_base_commit?.sha, checks_green: green };
