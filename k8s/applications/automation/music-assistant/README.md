@@ -1,6 +1,6 @@
 # Music Assistant (namespace `music-assistant`)
 
-Music Assistant (MA 2.11.1) joue la médiathèque Polyfin sur les enceintes Sonos, pilotée par Home Assistant. Chaîne : Home Assistant (entrée `music_assistant`) → MA → Polyfin (fournisseur Jellyfin, compte `svc-music-assistant`) → Sonos Salon, Bureau, Chambre principale, Salle de sport.
+Music Assistant (MA 2.11.1, version épinglée dans ce dépôt ; déploiement runtime à établir après le merge, voir le runbook) joue la médiathèque Polyfin sur les enceintes Sonos, pilotée par Home Assistant. Chaîne : Home Assistant (entrée `music_assistant`) → MA → Polyfin (fournisseur Jellyfin, compte `svc-music-assistant`) → Sonos Salon, Bureau, Chambre principale, Salle de sport.
 
 ## Qui possède quoi
 

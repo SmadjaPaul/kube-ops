@@ -130,11 +130,12 @@ Garde : `tests/harness/ma-spotify-covers-policy-contract-test.sh`.
 
 ## Fuite de la clé Polyfin (`api_key`)
 
-L'API de MA rendait la clé d'accès du compte `svc-music-assistant` dans `provider_mappings[].url` : l'URL de flux du titre portait le paramètre `api_key`. MA 2.11.1 ne le fait plus (le mapping porte l'URL de fiche, le jeton est centralisé dans `set_api_key()`). Corriger la fuite **n'annule pas l'exposition passée** : la clé reste valide et opérante tant qu'elle n'est pas renouvelée.
+L'API de MA rendait la clé d'accès du compte `svc-music-assistant` dans `provider_mappings[].url` : l'URL de flux du titre portait le paramètre `api_key`. MA 2.11.1 ne le fait plus (le mapping porte l'URL de fiche, le jeton est centralisé dans `set_api_key()`). Corriger la fuite **n'annule pas l'exposition passée** : la clé reste valide et opérante tant qu'elle n'est pas renouvelée. Le renouvellement est le contrôle qui ferme cette exposition ; il est qualifié séparément ci-dessous, et ce n'est pas une protection déjà acquise.
 
 - Version minimale : `tests/harness/ma-stable-version-contract-test.sh` refuse toute version stable inférieure à 2.11.1 et refuse toute pré-version.
 - Lecture contrôlée (la valeur n'est jamais copiée) : `scripts/ma-polyfin-availability.py --url https://music.smadja.dev --uri <uri> --instance <instance>` rend `MA_POLYFIN_AVAILABILITY=API_KEY_LEAK reason=api_key_dans_provider_mapping` si une URL de mapping porte encore `api_key`/`apiKey`, sinon `AVAILABLE` ou `UNAVAILABLE`. Sortie non nulle : fuite ou titre indisponible.
-- Exposition passée (constat, pas déduction) : tant que la version 2.10.x était déployée, la clé figurait dans l'API MA (`provider_mappings[].url`) et dans les journaux du pod (URL de flux, d'où le masquage `apiKey` de ce runbook). Surface d'exposition : l'API interne derrière le Gateway (non publique), qui exigeait un jeton MA valide ; le compte Polyfin `svc-music-assistant` n'est pas administrateur. Ce que le constat **ne** dit pas : qui a effectivement lu la clé, ni sur quelle fenêtre. Le seul contrôle qui ferme l'exposition est le renouvellement de la clé — décision de Paul (homelab-infra), non fait dans la PR du bump.
+- Exposition passée (constat, pas déduction) : tant que la version 2.10.x était déployée, la clé figurait dans l'API MA (`provider_mappings[].url`) et dans les journaux du pod (URL de flux, d'où le masquage `apiKey` de ce runbook). Surface d'exposition : l'API interne derrière le Gateway (non publique), qui exigeait un jeton MA valide ; le compte Polyfin `svc-music-assistant` n'est pas administrateur. Ce que le constat **ne** dit pas : qui a effectivement lu la clé, ni sur quelle fenêtre.
+- Renouvellement de la clé (qualifié séparément de l'exposition) : c'est le contrôle qui ferme l'exposition, ce n'est pas une protection déjà acquise. Il porte sur le compte Polyfin `svc-music-assistant` (racine `polyfin` dans homelab-infra, secret `APP_MA_POLYFIN_PASSWORD` dans Doppler `cluster/prd`), donc hors de ce dépôt ; il n'est pas fait dans la PR du bump et son effet n'y est pas établi — un mot de passe renouvelé ne révoque pas à lui seul les jetons déjà émis. Tant que le renouvellement n'est pas **prouvé** (RUNTIME : nouvelle clé acceptée par Polyfin, ancienne clé refusée), la protection reste ouverte : cette version ferme l'affichage de la clé dans l'API, pas l'exposition.
 
 ## Entrée Home Assistant `music_assistant`
 
@@ -148,4 +149,4 @@ Vérification : `ha.py` en lecture (entrées de configuration, `media_player.*` 
 
 ## Suivi long terme
 
-MA 2.11.1 stable est déployé : la fuite d'`api_key` ne rend plus dans `provider_mappings[].url`. Reste : retirer le patch Jellyfin dès que la cause amont est levée (moodiness/polyfin#1504 ou MA > 2.11.1).
+MA 2.11.1 stable est la version épinglée dans ce dépôt (preuve STATIC : Git ; ni RECONCILED ni RUNTIME tant que le merge n'est pas passé et qu'Argo n'a pas synchronisé). À cette version, la fuite d'`api_key` ne rend plus dans `provider_mappings[].url`. Reste : retirer le patch Jellyfin dès que la cause amont est levée (moodiness/polyfin#1504 ou MA > 2.11.1).
