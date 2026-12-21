@@ -17,7 +17,7 @@ RUN git init -q . \
     && mvn -B -ntp -DskipTests package \
     && mkdir /tmp/webapp && cd /tmp/webapp && jar xf /src/server/target/launcher.war
 
-FROM tomcat:9.0-jdk11-temurin-noble@sha256:837241de2eb6fb70af388f8a57fbe75caa87a92974e1784164a9748ae9abc672
+FROM tomcat:10.1-jdk11-temurin-noble@sha256:02ee42664c481220892e452eb3d82f5e5d59c43c71aa60a40ebd0a0d6769bd1d
 ARG IMAGE_VERSION=5.41.4
 # aapt lit le nom de paquet et la version des APK déposés dans la console.
 RUN apt-get update && apt-get install -y --no-install-recommends aapt curl \
