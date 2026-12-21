@@ -16,6 +16,9 @@ resources:
   - grafana-factory-optio.yaml
   # PLT-536: tableau de bord de la passerelle Agentgateway (jetons, cout estime, 429).
   - grafana-agentgateway.yaml
+  # PLT-935: tableau de bord des ecritures CI, des OOM et des evictions (mesures Prometheus).
+  - grafana-ci-writes.yaml
+  - ci-writes-rules.yaml
   - nvme-endurance-rules.yaml
   - proxmox-updates-rules.yaml
   - ups-thermal-rules.yaml

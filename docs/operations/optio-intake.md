@@ -105,12 +105,12 @@ mémoire partagée, même quand tu t'arrêtes sans travail. Un passage ne modifi
      Au-dessus de 400 lignes ou 15 fichiers, le préflight avertit (PR_SCOPE=WARN) sans bloquer : découpe si possible, sinon
      ajoute "Taille justifiée : <explication>" à la description. Au-dessus de 1500 lignes ou 50 fichiers, ou de 4500 lignes exclues (PR_SCOPE=FAIL), ne lance
      pas l'opération. Toute stat non chiffrée (fichier binaire ou diff non calculable) échoue fermé.
-     Budget : 400 requêtes au modèle au plus pour toute la tâche, sous-agents compris (environ une par appel
+     Budget : 150 requêtes au modèle au plus pour toute la tâche, sous-agents compris (environ une par appel
      d'outil). Traite d'abord la plus petite tranche utile, un commit par étape. Pousse uniquement après le préflight
      obligatoire. Ouvre la PR en brouillon après une tranche cohérente testée. Sous-agents : 2 au plus
      sur toute la tâche, un à la fois, avec une demande courte et bornée, jamais pour un fichier que tu peux lire.
      Travail fini et vérifié : passe la PR en prête (gh pr ready) avant de t'arrêter, sauf chemin réservé, garde-fou
-     d'agent ou MANDAT : laisse alors la PR en brouillon. Vers la 350e requête sans fin
+     d'agent ou MANDAT : laisse alors la PR en brouillon. Vers la 125e requête sans fin
      proche : n'élargis plus, pousse, écris dans la PR « Fait » et « Reste à faire », mets la ligne Part of
      IDENTIFIANT et une ligne "Reste : <ce qui manque>" à la place de la ligne Fixes, laisse la PR en brouillon
      et arrête-toi.
@@ -164,11 +164,11 @@ N'invoque ces opérations que sous la forme `pr_scope_preflight && git push ...`
 Au-dessus de 400 lignes ou 15 fichiers, le préflight avertit (PR_SCOPE=WARN) sans bloquer : découpe si possible, sinon
 ajoute "Taille justifiée : <explication>" à la description. Au-dessus de 1500 lignes ou 50 fichiers, ou de 4500 lignes exclues (PR_SCOPE=FAIL), ne lance
 pas l'opération. Toute stat non chiffrée (fichier binaire ou diff non calculable) échoue fermé.
-Budget : 400 requêtes au modèle au plus pour toute la tâche, sous-agents compris (environ une par appel d'outil).
+Budget : 150 requêtes au modèle au plus pour toute la tâche, sous-agents compris (environ une par appel d'outil).
 Traite d'abord la plus petite tranche utile, un commit par étape. Pousse uniquement après le préflight obligatoire.
 Ouvre la PR en brouillon après une tranche cohérente testée. Sous-agents : 2 au plus sur toute la tâche, un
 à la fois, avec une demande courte et bornée, jamais pour un fichier que tu peux lire. Travail fini et vérifié : passe
-la PR en prête (gh pr ready) avant la suite. Vers la 350e requête sans fin proche : n'élargis plus, pousse, écris dans
+la PR en prête (gh pr ready) avant la suite. Vers la 125e requête sans fin proche : n'élargis plus, pousse, écris dans
 la PR « Fait » et « Reste à faire », mets la ligne Part of IDENTIFIANT et une ligne "Reste : <ce qui manque>" à la
 place de la ligne Fixes, laisse la PR en
 brouillon, ne la merge pas et arrête-toi.
@@ -213,11 +213,11 @@ N'invoque ces opérations que sous la forme `pr_scope_preflight && git push ...`
 Au-dessus de 400 lignes ou 15 fichiers, le préflight avertit (PR_SCOPE=WARN) sans bloquer : découpe si possible, sinon
 ajoute "Taille justifiée : <explication>" à la description. Au-dessus de 1500 lignes ou 50 fichiers, ou de 4500 lignes exclues (PR_SCOPE=FAIL), ne lance
 pas l'opération. Toute stat non chiffrée (fichier binaire ou diff non calculable) échoue fermé.
-Budget : 400 requêtes au modèle au plus pour toute la tâche, sous-agents compris (environ une par appel d'outil).
+Budget : 150 requêtes au modèle au plus pour toute la tâche, sous-agents compris (environ une par appel d'outil).
 Traite d'abord la plus petite tranche utile, un commit par étape. Pousse uniquement après le préflight obligatoire.
 Ouvre la PR en brouillon après une tranche cohérente testée. Sous-agents : 2 au plus sur toute la tâche, un
 à la fois, avec une demande courte et bornée, jamais pour un fichier que tu peux lire. Travail fini et vérifié : passe
-la PR en prête (gh pr ready) avant la suite. Vers la 350e requête sans fin proche : n'élargis plus, pousse, écris dans
+la PR en prête (gh pr ready) avant la suite. Vers la 125e requête sans fin proche : n'élargis plus, pousse, écris dans
 la PR « Fait » et « Reste à faire », mets la ligne Part of IDENTIFIANT et une ligne "Reste : <ce qui manque>" à la
 place de la ligne Fixes, laisse la PR en
 brouillon, ne la merge pas et arrête-toi.

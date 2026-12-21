@@ -9,6 +9,9 @@ metadata:
     qa.smadja.dev/expected-status: "200"
 spec:
   parentRefs:
+    # PLT-176 (MANDAT 52) : Internet derriere Cloudflare Access family-librechat (homelab-infra),
+    # applique avant cette route. Retour arriere : retirer external ici d'abord.
+    - {name: external, namespace: gateway}
     - {name: internal, namespace: gateway}
   hostnames: [librechat.smadja.dev]
   rules:

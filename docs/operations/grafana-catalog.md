@@ -70,7 +70,7 @@ Loki, Tempo and Alloy metrics, ServiceMonitors, recording rules and alerts stay
 enabled. Thirteen versioned ConfigMaps became the GitOps catalogue. PLT-478
 removed the four dashboards that read only the retired Factory exporter (Factory
 Operations, Factory Performance, dbt V2 Operations, Data Quality), so the
-catalogue now holds nine:
+catalogue now holds ten:
 
 | Folder | Dashboard | UID | Decision |
 | --- | --- | --- | --- |
@@ -82,9 +82,10 @@ catalogue now holds nine:
 | 30 — Observability | Telemetry Pipeline | `homeops-logs-efficiency` | merge Prometheus/Loki/Tempo/Alloy operations |
 | 40 — Software Factory | Factory Optio | `factory-optio` | later addition (PLT-528): read-only view of the Optio API metrics (queue, tasks, duration, tokens, estimated cost) |
 | 40 — Software Factory | Agentgateway | `agentgateway` | later addition (PLT-536): read-only view of the model consumption through the gateway (tokens per API key and per day, tokens per model, estimated cost, rate of 429) |
+| 40 — Software Factory | CI Writes & Stability | `ci-writes-stability` | later addition (PLT-935): read-only view of the CI runner writes (Go/day per workload and per namespace), OOM kills and evictions, measured from Prometheus against the 134 and 290 Go/day baselines |
 | 90 — Advanced Diagnostics | Prometheus & Scrape Diagnostics | `9fa0d141-d019-4ad7-8bc5-42196ee308bd` | preserve useful Prometheus Overview URL |
 
-The first eight are the operational target. The ninth is intentionally an
+The first nine are the operational target. The tenth is intentionally an
 advanced diagnostic view, not another landing page.
 
 ## Keep / merge / advanced / disable matrix

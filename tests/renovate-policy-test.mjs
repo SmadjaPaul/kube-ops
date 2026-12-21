@@ -156,3 +156,28 @@ test('Velero : core borne a la ligne 1.18.x, sans digest (barriere du drill HA)'
   assert.ok(allowed(r, tag), `core ${tag} hors borne Renovate`);
   assert.doesNotMatch(values, /^\s*digest:\s*sha256:/m, 'le core Velero ne doit pas etre epingle par digest');
 });
+
+// PLT-929 : la version d un outil de la chaine monte d un bloc (pin du depot, copie
+// de l image runner ARC, hook pre-commit). Separe, le depot et l image divergent
+// (v1-contract) et le hook diverge du pin du depot (factory-review) : la PR attend
+// alors une seconde PR qui n arrive pas.
+test('chaine d outils : vale et yq montent d un bloc', () => {
+  const vale = cfg.packageRules.find((r) => r.groupName === 'Outils de la chaine : vale');
+  assert.ok(vale, 'renovate.json doit regrouper vale (pin du depot, image runner ARC, hook pre-commit)');
+  assert.deepEqual(vale.matchManagers, ['mise', 'pre-commit']);
+  assert.deepEqual(vale.matchPackageNames, ['vale', 'errata-ai/vale']);
+  const yq = cfg.packageRules.find((r) => r.groupName === 'Outils de la chaine : yq');
+  assert.ok(yq, 'renovate.json doit regrouper yq (pin du depot, image runner ARC)');
+  assert.deepEqual(yq.matchManagers, ['mise']);
+  assert.deepEqual(yq.matchPackageNames, ['yq']);
+  // Le lot hebdomadaire de l image runner ARC ne capte plus ces deux outils : ils
+  // suivent le pin du depot dans la meme PR, sans attendre le lot du lundi.
+  const arc = cfg.packageRules.find((r) => r.groupName === 'outils de l\'image runner ARC');
+  assert.ok(arc);
+  assert.deepEqual(arc.matchPackageNames, ['!vale', '!yq']);
+  // Les montees majeures restent en PR individuelles : la regle Majeures passe apres ces lots.
+  const majeurs = cfg.packageRules.findIndex((r) => r.description?.startsWith('Majeures : PR individuelles'));
+  assert.ok(majeurs > 0);
+  assert.ok(cfg.packageRules.indexOf(vale) < majeurs);
+  assert.ok(cfg.packageRules.indexOf(yq) < majeurs);
+});

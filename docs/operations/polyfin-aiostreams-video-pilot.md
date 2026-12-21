@@ -1,7 +1,7 @@
 # Polyfin 0.60 — AIOStreams in-cluster Stremio integration (PLT-134)
 
 **Status: prepared, not installed.** This is a gated native addon install
-for the existing Polyfin at `media.smadja.dev`. It keeps AIOStreams as the
+for the existing Polyfin at `tv.smadja.dev`. It keeps AIOStreams as the
 **sole video aggregator**, with no duplicate Comet/Meteor/TMDB/addon installs.
 Nebula/Eclipse music and the existing family AIOStreams configuration are
 untouched.
@@ -9,7 +9,7 @@ untouched.
 ## Private architecture
 
 ```text
-Jellyfin-compatible client -> Polyfin (media.smadja.dev)
+Jellyfin-compatible client -> Polyfin (tv.smadja.dev)
                               |
                               | Stremio manifest, catalogs, metadata, streams
                               v

@@ -1,7 +1,7 @@
 # Optio : alertes de capacité (PLT-517)
 
 Règles : `k8s/infrastructure/monitoring/prometheus-stack/optio-rules.yaml` (PrometheusRule `optio-capacity`,
-namespace `monitoring`). Les trois sont `severity: warning` : visibles dans Prometheus et Alertmanager, et
+namespace `monitoring`). Les quatre sont `severity: warning` : visibles dans Prometheus et Alertmanager, et
 notifiées sur ntfy par une sous-route dédiée (PLT-526, voir « Notification » plus bas).
 
 Repères du namespace `optio` (`k8s/applications/platform/optio/quota.yaml`) : 24 PVC (240 Gi) et 12 pods
@@ -53,6 +53,13 @@ sans autre effet de bord. Retour arrière : revert de la PR (ni receiver, ni URL
   `get statefulsets -n optio -l managed-by=optio` (les agents qui les tiennent). Les PVC orphelins
   sont ceux dont le StatefulSet n'existe plus : leur nettoyage est décrit dans
   [optio-entretien.md](optio-entretien.md), section « Les PVC orphelins (PLT-661) ».
+
+## OptioOrphanAgentVolumes (PLT-942)
+
+- **Sens** : au moins un PVC `home-` ou `workspace-optio-repo-<hash>-0` n'a plus de StatefulSet depuis 48 h.
+  L'alerte compte la fuite elle-même, avant que le quota (`OptioAgentVolumesNearlyFull`) ne soit atteint.
+- **Première vérification** : `bash scripts/optio/orphan-pvc-janitor.sh` (simulation, lecture seule), puis la
+  section « Les PVC orphelins (PLT-661) » de [optio-entretien.md](optio-entretien.md). Ne pas relever le quota.
 
 ## OptioAgentSlotsStuck
 
