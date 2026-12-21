@@ -53,6 +53,9 @@ CASES = [
     ("status absent", {"providers": [provider(status=None)], "item": {}}, INSTANCE, "PROVIDER_NOT_LOADED", "statut_non_prouve"),
     ("deux jellyfin", {"providers": [provider(), provider(instance=OTHER)], "item": {"provider_mappings": [mapping()]}}, INSTANCE, "AVAILABLE", "available_true"),
     ("fuite api_key", {"providers": [provider()], "item": {"provider_mappings": [mapping(leaked=True)]}}, INSTANCE, "API_KEY_LEAK", "api_key_dans_provider_mapping"),
+    ("fuite api_key, fournisseur en erreur", {"providers": [provider(last_error="echec de chargement")], "item": {"provider_mappings": [mapping(leaked=True)]}}, INSTANCE, "API_KEY_LEAK", "api_key_dans_provider_mapping"),
+    ("fuite api_key, statut non prouve", {"providers": [provider(status="failed")], "item": {"provider_mappings": [mapping(leaked=True)]}}, INSTANCE, "API_KEY_LEAK", "api_key_dans_provider_mapping"),
+    ("fuite api_key, fournisseur absent", {"providers": [], "item": {"provider_mappings": [mapping(leaked=True)]}}, INSTANCE, "API_KEY_LEAK", "api_key_dans_provider_mapping"),
     ("instance ambigue", {"providers": [provider(), provider()], "item": {"provider_mappings": [mapping()]}}, INSTANCE, "AMBIGUOUS", "instance_ambigue"),
     ("acces refuse", {"error": {"status": 401}}, INSTANCE, "ACCESS_DENIED", "acces_refuse"),
 ]
@@ -127,6 +130,15 @@ class DiagnosticTest(unittest.TestCase):
         self.assertEqual(leak.returncode, 1, leak.stdout + leak.stderr)
         self.assertIn("reason=api_key_dans_provider_mapping", leak.stdout)
         self.assertNoSecret(leak)
+        # PRD-98 : l'etat du fournisseur (erreur, statut non prouve, fournisseur absent)
+        # ne doit pas masquer une fuite presente dans son mapping.
+        for masked_doc in ({"providers": [provider(last_error="echec de chargement")], "item": {"provider_mappings": [mapping(leaked=True)]}},
+                           {"providers": [provider(status="failed")], "item": {"provider_mappings": [mapping(leaked=True)]}},
+                           {"providers": [], "item": {"provider_mappings": [mapping(leaked=True)]}}):
+            masked = self.run_input(masked_doc)
+            self.assertEqual(masked.returncode, 1, masked.stdout + masked.stderr)
+            self.assertIn("reason=api_key_dans_provider_mapping", masked.stdout)
+            self.assertNoSecret(masked)
         proc = self.run_input({"providers": [provider()], "item": {"provider_mappings": [mapping()]}}, instance=OTHER)
         self.assertEqual((proc.returncode, "reason=instance_non_attendue" in proc.stdout), (1, True))
         proc = self.run_cli(["--input", "/dev/null", "--instance", INSTANCE], expected=None)

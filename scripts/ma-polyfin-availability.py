@@ -8,6 +8,8 @@ identifiant borne non secret) : ni uri, ni item_id, ni instance lue dans l'API, 
 MA n'expose pas les valeurs stockees : instance <-> Polyfin est une attente Git, pas une preuve.
 Verdict API_KEY_LEAK : le mapping porte un jeton Jellyfin (`api_key`/`apiKey`) dans son URL ;
 MA 2.10.x le rendait ainsi, MA 2.11.1 non (PRD-98). La valeur n'est jamais lue ni reemise.
+Ce verdict passe avant l'etat du fournisseur : une erreur de chargement, un statut non
+prouve ou un fournisseur absent ne masquent pas une fuite.
 Sortie : MA_POLYFIN_AVAILABILITY=<verdict> reason=<categorie> instance=<id>.
 """
 
@@ -46,6 +48,20 @@ def carries_api_key(url):
     return any(key.lower() in ("api_key", "apikey") for key, _ in urllib.parse.parse_qsl(query, keep_blank_values=True))
 
 
+def leaked_mapping(doc, instance):
+    """Vrai si un mapping de l'instance attendue porte un jeton dans son URL (valeur jamais lue)."""
+    item = doc.get("item")
+    if not isinstance(item, dict):
+        return False
+    mappings = item.get("provider_mappings")
+    if not isinstance(mappings, list):
+        return False
+    return any(isinstance(m, dict) and m.get("provider_domain") == DOMAIN
+               and field_of(m, ("provider_instance", "provider_instance_id")) == instance
+               and carries_api_key(m.get("url"))
+               for m in mappings)
+
+
 class SameOriginRedirect(urllib.request.HTTPRedirectHandler):
     """N'autorise que les redirections de meme origine (le Bearer ne suit pas)."""
 
@@ -68,6 +84,10 @@ def classify(doc, instance):
         return "ERROR", "providers_absents"
     matching = [p for p in providers if isinstance(p, dict) and p.get("domain") == DOMAIN
                 and field_of(p, ("instance_id", "provider_instance")) == instance]
+    # PRD-98 : la fuite passe avant l'etat du fournisseur. Une erreur de chargement ou
+    # un statut non prouve ne doit pas masquer un jeton present dans le mapping.
+    if leaked_mapping(doc, instance):
+        return "API_KEY_LEAK", "api_key_dans_provider_mapping"
     if not matching:
         return "PROVIDER_NOT_LOADED", "instance_absente"
     if len(matching) > 1:
@@ -94,9 +114,6 @@ def classify(doc, instance):
         return "ABSENT", "aucun_mapping_attendu"
     if len(exact) > 1:
         return "AMBIGUOUS", "plusieurs_mappings"
-    if carries_api_key(exact[0].get("url")):
-        # MA 2.10.x rendait le jeton Polyfin dans l'URL du mapping ; il ne doit plus y etre
-        return "API_KEY_LEAK", "api_key_dans_provider_mapping"
     value = exact[0].get("available")
     if not isinstance(value, bool):
         return "AMBIGUOUS", "available_absent" if value is None else "available_non_booleen"
