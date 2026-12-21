@@ -31,12 +31,14 @@ if [[ "${1:-}" == "--self-test" ]]; then
   # public-tunnel-app-auth: one positive, then each bound removed in turn.
   jq '.perimeter += {mode: "public-tunnel-app-auth", publicExposure: true, externalRoute: true, hostname: "tv.smadja.dev", cloudflareAccess: false,
         publicDecision: {decidedBy: "owner", decidedAt: "2026-11-04", quote: "public via tunnel", expiry: "none"},
-        allowedRoutes: ["aiostreams-family|tv.smadja.dev|gateway/external,gateway/internal|polyfin:80", "polyfin-media|media.smadja.dev|gateway/internal|polyfin:80"]}
+        allowedRoutes: ["aiostreams-family|tv.smadja.dev|gateway/external,gateway/internal|polyfin:80"]}
       | del(.approval.expiresAt, .admission.expiresAt)
       | (.riskRegister[]?, .acceptedFindings[]?, .t2ResidualFindings[]?) |= (if .controls then .controls |= map(select(test("Private LAN/VPN|No public route|No world:443|Cilium egress allowlist|Internal Gateway only") | not)) else . end)
       | (.riskRegister[]?, .acceptedFindings[]?, .t2ResidualFindings[]?) |= (if .rationale then .rationale |= gsub("(?i)(for|only for) the private (non-root )?pilot"; "for a private perimeter, not re-triaged for public exposure") else . end)' \
     "$policy" >"$tmpdir/public.json"
   POLYFIN_ADMISSION_NOW=2030-01-01T12:00:00Z "$checker" --image "$image" --findings "$tmpdir/findings.tsv" --policy "$tmpdir/public.json" >/dev/null
+  # PLT-939: media.smadja.dev is retired. It stays in this list on purpose: the
+  # retired name must be refused as a perimeter hostname and as an admitted route.
   public_negatives=(
     '.perimeter.hostname = "media.smadja.dev"'
     '.perimeter.publicExposure = false'
@@ -50,6 +52,7 @@ if [[ "${1:-}" == "--self-test" ]]; then
     '.admission.expiresAt = "2027-01-01T00:00:00Z"'
     '.securityTier = "T3"'
     '.admission.mode = "strict"'
+    '.perimeter.allowedRoutes += ["polyfin-media|media.smadja.dev|gateway/internal|polyfin:80"]'
     '.perimeter.allowedRoutes += ["polyfin-media|media.smadja.dev|gateway/external,gateway/internal|polyfin:80"]'
     '.perimeter.allowedRoutes += ["x|x.smadja.dev|gateway/external#https|polyfin:80"]'
     '.perimeter.publicDecision.decidedAt = "2027-06-01"'
@@ -193,7 +196,7 @@ if [[ "$admission_mode" == "risk-accepted" ]]; then
         .perimeter.publicDecision.expiry == "none" and
         (.approval.expiresAt == null) and (.admission.expiresAt == null) and
         (.perimeter.allowedRoutes | type == "array" and length >= 1) and
-        ([.perimeter.allowedRoutes[] | select(split("|")[1] != "tv.smadja.dev" and (split("|")[2] | split(",") | map(split("/")[-1] | split("#")[0]) | index("external")))] | length == 0)
+        ([.perimeter.allowedRoutes[] | select(split("|")[1] != "tv.smadja.dev")] | length == 0)
       ' "$policy" >/dev/null || {
         echo 'POLYFIN_ADMISSION=FAIL public-tunnel-app-auth perimeter is not bounded (hostname, dated owner decision, expiry "none" without any expiresAt, allowedRoutes)' >&2
         exit 1
