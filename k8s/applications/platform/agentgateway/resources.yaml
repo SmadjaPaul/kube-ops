@@ -116,13 +116,16 @@ data:
               metadata:
                 name: librechat
                 owner: librechat
+              # chat/fast (DeepSeek-Flash, default) and chat/strong (MiniMax-M4), same subscription. A web search
+              # answer reads several pages, hence the larger daily cap.
               allowedModels:
-                - text/fast
+                - chat/fast
+                - chat/strong
               budgets:
                 - name: librechat-daily-tokens
                   limit:
                     unit: Tokens
-                    amount: 200000
+                    amount: 2000000
                   window:
                     rolling: 24h
                   onBudgetExceeded: Block
@@ -240,6 +243,16 @@ data:
             baseUrl: https://api.minimax.io/v1
             model: MiniMax-M3.1-Flash
             apiKey: "$MINIMAX_API_KEY"
+        # LibreChat only: same MiniMax-M4 route and credential as the other M4 aliases.
+        - name: chat/strong
+          provider:
+            custom:
+              formats:
+                - type: completions
+          params:
+            baseUrl: https://api.minimax.io/v1
+            model: MiniMax-M4
+            apiKey: "$MINIMAX_API_KEY"
         - name: text/strong
           provider:
             custom:
@@ -322,6 +335,16 @@ data:
         # one for this model: platform.minimax.io text-openai-api); no `messages` format, the
         # Anthropic-compatible page does not list it. Thinking stays off unless the caller asks.
         - name: code/standard
+          provider:
+            custom:
+              formats:
+                - type: completions
+          params:
+            baseUrl: https://api.minimax.io/v1
+            model: DeepSeek-Flash
+            apiKey: "$MINIMAX_API_KEY"
+        # LibreChat only: same DeepSeek V4.1 Flash route and credential as code/standard.
+        - name: chat/fast
           provider:
             custom:
               formats:

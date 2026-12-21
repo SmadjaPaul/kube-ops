@@ -51,6 +51,11 @@ spec:
         - matchName: auth.smadja.dev
       toPorts:
         - ports: [{port: "443", protocol: TCP}]
+    # Web search and page extraction (Tavily). No other internet egress.
+    - toFQDNs:
+        - matchName: api.tavily.com
+      toPorts:
+        - ports: [{port: "443", protocol: TCP}]
     # auth.smadja.dev resolves to Gateway/internal on the cluster DNS view
     # (same pattern as rustical): VIP 443 plus the Authentik server backend.
     - toCIDRSet:

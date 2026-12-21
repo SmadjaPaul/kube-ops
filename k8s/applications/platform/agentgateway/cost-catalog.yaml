@@ -74,6 +74,7 @@ catalog:
       - personal/default
       - review/default
       - engineering/default
+      - chat/strong
     usd_per_million_tokens:
       input: "0.80"
       output: "3.10"
@@ -88,6 +89,7 @@ catalog:
   - model: DeepSeek-Flash
     aliases:
       - code/standard
+      - chat/fast
     usd_per_million_tokens:
       input: "0.30"
       output: "1.20"
