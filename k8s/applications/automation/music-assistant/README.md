@@ -1,6 +1,8 @@
 # Music Assistant (namespace `music-assistant`)
 
-Music Assistant (MA 2.10.8) joue la médiathèque Polyfin sur les enceintes Sonos, pilotée par Home Assistant. Chaîne : Home Assistant (entrée `music_assistant`) → MA → Polyfin (fournisseur Jellyfin, compte `svc-music-assistant`) → Sonos Salon, Bureau, Chambre principale, Salle de sport.
+Music Assistant (MA 2.11.1) joue la médiathèque Polyfin sur les enceintes Sonos, pilotée par Home Assistant. Chaîne : Home Assistant (entrée `music_assistant`) → MA → Polyfin (fournisseur Jellyfin, compte `svc-music-assistant`) → Sonos Salon, Bureau, Chambre principale, Salle de sport.
+
+MA 2.11 ferme la fuite de la clé d'accès Polyfin : avant, l'API MA renvoyait la clé `api_key` dans `provider_mappings[].url`, lisible par quiconque pouvait lire l'API. En 2.11.1 l'url de correspondance est un lien de détail sans jeton et les paramètres `api_key`/`apiKey` sont retirés des url de flux (amont `music-assistant/server#7164`). Garde : `tests/harness/ma-api-key-leak-test.sh`.
 
 ## Qui possède quoi
 
@@ -11,7 +13,7 @@ Music Assistant (MA 2.10.8) joue la médiathèque Polyfin sur les enceintes Sono
 | Compte Polyfin `svc-music-assistant` | homelab-infra, racine `polyfin` ; mot de passe dans Doppler `cluster/prd` (`APP_MA_POLYFIN_PASSWORD`) | non administrateur, masqué ; pas d'OIDC ni de Quick Connect côté MA |
 | Jetons MA | Secrets natifs `ma-reconcile-token`, `ma-home-assistant-token` | aucun jeton dans Git ni dans Doppler ; registre sans valeur : `docs/operations/maison-token-registry.md` |
 | Entrée HA `music_assistant` | Home Assistant, hors OpenTofu | HA garde son propre jeton MA : ne pas révoquer le jeton « Home Assistant » dans MA |
-| Patch Jellyfin (`CanDownload`) | `patches/jellyfin-parsers.py` | garde `tests/harness/ma-jellyfin-patch-test.sh` |
+| Patch Jellyfin (`CanDownload`) | `patches/jellyfin-parsers.py` | garde `tests/harness/ma-jellyfin-patch-test.sh` ; MA 2.11.1 lit toujours `CanDownload` en amont, le contournement reste nécessaire |
 
 ## Runbooks
 

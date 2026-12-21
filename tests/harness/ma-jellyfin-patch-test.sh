@@ -4,8 +4,8 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 APP="$ROOT/k8s/applications/automation/music-assistant"
-PATCHED_FOR="2.10.8"
-UPSTREAM_SHA256="9e185dbce19c489e40e8bd0567a7dc6732feb20406d42c0658c6dc473a2381e5"
+PATCHED_FOR="2.11.1"
+UPSTREAM_SHA256="42cc43f08ee34b79f44738251d5c9dfa7a79e217e1e80bf9099c8ce8134f6b6c"
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
 

@@ -1,6 +1,6 @@
 # Music Assistant et Polyfin : diagnostic « No playable items found » (PRD-77)
 
-**Conclusion** : « No playable items found » vient presque toujours d'un titre `available=false` dans Music Assistant (MA 2.10.8) parce que Polyfin renvoie `CanDownload=false` pour l'audio. Le contournement est un patch monté sur `parsers.py`. Si le titre est disponible et que la lecture échoue, la cause suivante est le réseau (Cilium, hôtes du CDN TorBox). Chaîne prouvée de bout en bout : Home Assistant, Music Assistant, Polyfin, Sonos Salon et Bureau (RUNTIME : `play_media` 200, état `playing` ; USER : Paul entend).
+**Conclusion** : « No playable items found » vient presque toujours d'un titre `available=false` dans Music Assistant (MA 2.11.1) parce que Polyfin renvoie `CanDownload=false` pour l'audio. Le contournement est un patch monté sur `parsers.py`. Si le titre est disponible et que la lecture échoue, la cause suivante est le réseau (Cilium, hôtes du CDN TorBox). Chaîne prouvée de bout en bout : Home Assistant, Music Assistant, Polyfin, Sonos Salon et Bureau (RUNTIME : `play_media` 200, état `playing` ; USER : Paul entend).
 
 Réconciliation, jeton et `--sync` : [music-assistant-reconcile.md](music-assistant-reconcile.md). Politiques Cilium : `.agents/skills/cilium-hubble`.
 
@@ -124,9 +124,17 @@ Garde : `tests/harness/ma-spotify-covers-policy-contract-test.sh`.
 
 - Fichiers : `k8s/applications/automation/music-assistant/patches/jellyfin-parsers.py` (parsers.py complet patché) et `jellyfin-parsers.diff` (une ligne : `available = True`).
 - Montage : ConfigMap générée `ma-jellyfin-parsers-patch`, montée en `subPath` lecture seule sur `/app/venv/lib/python3.14/site-packages/music_assistant/providers/jellyfin/parsers.py` ; l'annotation Reloader relance le pod à chaque changement.
-- Garde : `tests/harness/ma-jellyfin-patch-test.sh` échoue si l'image n'est plus `PATCHED_FOR` (2.10.8) ou si le fichier s'écarte de `parsers.py` amont plus le diff. Un bump de MA (Renovate) casse donc la CI et force la décision.
-- Retrait, quand moodiness/polyfin#1504 est corrigé ou que MA dépasse 2.10.8 : vérifier que `available` suit `CanDownload` correctement, supprimer le montage et le volume du `deployment.yaml`, le `configMapGenerator`, le dossier `patches/` et le test (retrait du test : à dire dans la PR). Contrôle : `scripts/ma-polyfin-availability.py` sur le titre concerné — `UNAVAILABLE` (comportement amont, `available=false`) sans le patch, `AVAILABLE` avec le patch — et une lecture sur enceinte.
+- Garde : `tests/harness/ma-jellyfin-patch-test.sh` échoue si l'image n'est plus `PATCHED_FOR` (2.11.1) ou si le fichier s'écarte de `parsers.py` amont plus le diff. Un bump de MA (Renovate) casse donc la CI et force la décision.
+- Retrait, quand moodiness/polyfin#1504 est corrigé ou que MA dépasse 2.11.1 : vérifier que `available` suit `CanDownload` correctement, supprimer le montage et le volume du `deployment.yaml`, le `configMapGenerator`, le dossier `patches/` et le test (retrait du test : à dire dans la PR). Contrôle : `scripts/ma-polyfin-availability.py` sur le titre concerné — `UNAVAILABLE` (comportement amont, `available=false`) sans le patch, `AVAILABLE` avec le patch — et une lecture sur enceinte.
 - Si MA change de version sans correctif : régénérer le `.py` et le `.diff` sur la nouvelle version, puis mettre à jour `PATCHED_FOR` et `UPSTREAM_SHA256` du test.
+
+## Fuite de la clé `api_key` Polyfin vers l'API MA (PRD-98)
+
+- Constat : jusqu'à MA 2.10.x, `config/providers` renvoyait l'url de correspondance de piste (`provider_mappings[].url`) construite avec `client.audio_url(...)`, qui porte le jeton d'accès Polyfin dans la chaîne de requête (`?api_key=...`). Tout client capable de lire l'API MA lisait donc la clé. Risque borné : l'API MA n'est pas publique et le compte Polyfin `svc-music-assistant` n'est pas administrateur.
+- Correctif amont : `music-assistant/server#7164` (« Stop exposing the Jellyfin access token to API clients »), livré en MA 2.11. L'url de correspondance devient un lien de détail sans jeton (`{base_url}/web/#/details?id=...`) et `set_api_key` retire les paramètres `api_key`/`apiKey` des url de flux. Version épinglée : MA 2.11.1 (`sha256:bc5fc89e943cd4821ee8af1c810a426c95121d9021cc4d8c7fd1105463bf84cc`).
+- Ce que MA 2.11 ne corrige pas : le contournement `CanDownload` reste nécessaire, l'amont 2.11.1 lit toujours `jellyfin_track[ITEM_KEY_CAN_DOWNLOAD]`. Le patch local est régénéré sur 2.11.1, avec le même diff d'une ligne.
+- Garde : `tests/harness/ma-api-key-leak-test.sh` reconstruit le `parsers.py` amont de la version épinglée (patch local inversé) et échoue si l'amont construit encore l'url avec `client.audio_url(...)`, s'il ne neutralise plus le paramètre `api_key`, ou si le fichier déployé réintroduit la fuite.
+- À confirmer après livraison (PREUVE MANQUANTE, pas une preuve acquise) : lire `config/providers` sur l'instance et confirmer qu'aucune url ne contient `api_key` ni `apikey`. Ce contrôle est runtime, il n'est pas fait par la CI.
 
 ## Entrée Home Assistant `music_assistant`
 

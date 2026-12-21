@@ -102,6 +102,10 @@ tests/harness/verify-tiers-contract-test.sh
 # PRD-125 : la preuve des flux Music Assistant -> enceintes Chromecast / Android TV
 # et le contrat de la politique qui les admet sont joues par la CI.
 tests/harness/ma-speaker-flow-proof-test.sh
+# PRD-98 : la fuite de la cle api_key Polyfin vers les clients de l'API MA est
+# jouee par la CI : la version epinglee ne construit plus d'url de correspondance
+# avec le jeton (amont #7164, livre en 2.11).
+tests/harness/ma-api-key-leak-test.sh
 # PRD-101 : classement des deux constats reseau hors perimetre (pochettes Spotify
 # i.scdn.co, SYN sans reponse vers 10.0.35.241:8443) et contrat de la politique.
 tests/harness/ma-spotify-covers-policy-contract-test.sh

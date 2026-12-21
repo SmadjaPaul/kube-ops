@@ -20,6 +20,9 @@ tests/harness/mealie-agentgateway-openapi-fixture-test.sh
 tests/harness/miniflux-authentik-blueprint-contract-test.sh
 tests/harness/keda-scale-to-zero-contract-test.sh
 tests/harness/ma-jellyfin-patch-test.sh
+# PRD-98 : la version MA epinglee ne doit plus exposer la cle api_key Polyfin dans
+# l'url des correspondances de piste renvoyee par l'API MA (amont #7164).
+tests/harness/ma-api-key-leak-test.sh
 # PRD-125 : preuve des flux Music Assistant -> enceintes Chromecast / Android TV
 # (ports de controle Cast) et contrat de la politique qui les admet.
 tests/harness/ma-speaker-flow-proof-test.sh
