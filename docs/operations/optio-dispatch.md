@@ -494,7 +494,7 @@ pas d'état `started` ou si Linear refuse l'écriture, un avertissement est écr
 Mesure du 29/11 : médiane 64 requêtes par tâche, p90 163 ; PLT-483 a fait 396 requêtes, `error_max_turns`, puis
 deux relances.
 
-* **Consigne** (code, AUTRE-DEPOT, SANS-MERGE) : 400 requêtes au plus, plus petite tranche d'abord, PR en brouillon
+* **Consigne** (code, AUTRE-DEPOT, SANS-MERGE) : 150 requêtes au plus (budget Pi `repo-worker`, PLT-958), repli vers la 125e, plus petite tranche d'abord, PR en brouillon
   dès le premier commit, `gh pr ready` quand le travail est vérifié, 2 sous-agents au plus. C'est une consigne : le
   script ne compte pas les requêtes. Les consignes de revue, correction, reprise et vérification ne changent pas.
 * **Pas de relance à neuf** : une tâche de ticket en échec `error_max_turns` n'est pas reprise ; le ticket reçoit un
