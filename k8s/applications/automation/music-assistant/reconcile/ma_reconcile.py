@@ -12,7 +12,7 @@ MA ne relit pas ses secrets : un champ secret n'est envoye qu'a la creation d'un
 Codes de sortie : 0 aucun ecart, 2 ecarts (plan) , 1 erreur, refus ou ecart residuel apres apply.
 
 API : POST {ma_url}/api {"command": ..., "args": {...}}, Bearer APP_MA_RECONCILE_TOKEN.
-Commandes verifiees dans le code de MA 2.10.8 (controllers/config/{core,providers,flows,players}.py,
+Commandes verifiees dans le code de MA 2.11.1 (controllers/config/{core,providers,flows,players}.py,
 controllers/webserver/auth.py) :
   config/core/get(domain), config/core/save(domain, values)
   config/providers(include_values=True) -> liste ; config/providers/get exige instance_id (sinon HTTP 500)
@@ -187,7 +187,7 @@ def diff_values(desired, current):
 
 
 def unreadable(desired, current):
-    """Cles non secretes absentes de la lecture MA : le fournisseur ne declare pas ces entrees (ex. jellyfin 2.10.8,
+    """Cles non secretes absentes de la lecture MA : le fournisseur ne declare pas ces entrees (ex. jellyfin 2.11.1,
     get_config_entries() == ()), donc config/providers ne renvoie pas leurs valeurs stockees. Non verifiables."""
     return sorted(k for k, w in desired.items() if not (isinstance(w, dict) and "secret" in w) and k not in current)
 

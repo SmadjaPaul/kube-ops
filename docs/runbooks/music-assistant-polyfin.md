@@ -1,6 +1,6 @@
 # Music Assistant et Polyfin : diagnostic « No playable items found » (PRD-77)
 
-**Conclusion** : « No playable items found » vient presque toujours d'un titre `available=false` dans Music Assistant (MA 2.10.8) parce que Polyfin renvoie `CanDownload=false` pour l'audio. Le contournement est un patch monté sur `parsers.py`. Si le titre est disponible et que la lecture échoue, la cause suivante est le réseau (Cilium, hôtes du CDN TorBox). Chaîne prouvée de bout en bout : Home Assistant, Music Assistant, Polyfin, Sonos Salon et Bureau (RUNTIME : `play_media` 200, état `playing` ; USER : Paul entend).
+**Conclusion** : « No playable items found » vient presque toujours d'un titre `available=false` dans Music Assistant (MA 2.11.1) parce que Polyfin renvoie `CanDownload=false` pour l'audio. Le contournement est un patch monté sur `parsers.py`. Si le titre est disponible et que la lecture échoue, la cause suivante est le réseau (Cilium, hôtes du CDN TorBox). Chaîne prouvée de bout en bout : Home Assistant, Music Assistant, Polyfin, Sonos Salon et Bureau (RUNTIME : `play_media` 200, état `playing` ; USER : Paul entend).
 
 Réconciliation, jeton et `--sync` : [music-assistant-reconcile.md](music-assistant-reconcile.md). Politiques Cilium : `.agents/skills/cilium-hubble`.
 
@@ -124,8 +124,8 @@ Garde : `tests/harness/ma-spotify-covers-policy-contract-test.sh`.
 
 - Fichiers : `k8s/applications/automation/music-assistant/patches/jellyfin-parsers.py` (parsers.py complet patché) et `jellyfin-parsers.diff` (une ligne : `available = True`).
 - Montage : ConfigMap générée `ma-jellyfin-parsers-patch`, montée en `subPath` lecture seule sur `/app/venv/lib/python3.14/site-packages/music_assistant/providers/jellyfin/parsers.py` ; l'annotation Reloader relance le pod à chaque changement.
-- Garde : `tests/harness/ma-jellyfin-patch-test.sh` échoue si l'image n'est plus `PATCHED_FOR` (2.10.8) ou si le fichier s'écarte de `parsers.py` amont plus le diff. Un bump de MA (Renovate) casse donc la CI et force la décision.
-- Retrait, quand moodiness/polyfin#1504 est corrigé ou que MA dépasse 2.10.8 : vérifier que `available` suit `CanDownload` correctement, supprimer le montage et le volume du `deployment.yaml`, le `configMapGenerator`, le dossier `patches/` et le test (retrait du test : à dire dans la PR). Contrôle : `scripts/ma-polyfin-availability.py` sur le titre concerné — `UNAVAILABLE` (comportement amont, `available=false`) sans le patch, `AVAILABLE` avec le patch — et une lecture sur enceinte.
+- Garde : `tests/harness/ma-jellyfin-patch-test.sh` échoue si l'image n'est plus `PATCHED_FOR` (2.11.1) ou si le fichier s'écarte de `parsers.py` amont plus le diff. Un bump de MA (Renovate) casse donc la CI et force la décision.
+- Retrait, quand moodiness/polyfin#1504 est corrigé ou que MA dépasse 2.11.1 : vérifier que `available` suit `CanDownload` correctement, supprimer le montage et le volume du `deployment.yaml`, le `configMapGenerator`, le dossier `patches/` et le test (retrait du test : à dire dans la PR). Contrôle : `scripts/ma-polyfin-availability.py` sur le titre concerné — `UNAVAILABLE` (comportement amont, `available=false`) sans le patch, `AVAILABLE` avec le patch — et une lecture sur enceinte.
 - Si MA change de version sans correctif : régénérer le `.py` et le `.diff` sur la nouvelle version, puis mettre à jour `PATCHED_FOR` et `UPSTREAM_SHA256` du test.
 
 ## Entrée Home Assistant `music_assistant`
