@@ -31,8 +31,9 @@ replica tant que l'image n'a pas de digest. Il compare aussi les réglages de l'
 `algorithms` (RS256) et `leeway_seconds` (0) gardent leur valeur par défaut. Le jeton d'accès dure 5 minutes,
 sans refresh token. L'ADR 0011 accepte 10 minutes au plus.
 
-**NOT_PROVEN** : la documentation d'Authentik ne décrit ni `azp`, ni `scope`, ni `typ` dans ses jetons
-d'accès. Si `azp` manque, l'API refuse chaque jeton (401). PLT-1022 le vérifie en premier.
+**À confirmer dans PLT-1022, en premier** : le code source actuel d'Authentik ajoute `azp` au jeton d'accès, avec
+l'identifiant du client (`IDToken.to_access_token`, lu pendant la relecture de la PR). Sa documentation n'en parle pas,
+et la version installée n'est pas vérifiée. Si `azp` manque, l'API refuse chaque jeton (401).
 
 ## Pourquoi un service permanent, et son coût
 
