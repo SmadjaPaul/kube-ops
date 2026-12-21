@@ -1,0 +1,65 @@
+# PLT-1013 : job `orilue-pipeline` en echec ou donnees vieillissantes. Metriques
+# kube-state-metrics seulement (PLT-828 : pas d'exporteur permanent). Les deux
+# alertes se taisent tant que le CronJob est suspendu.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: orilue-pipeline-alerts
+  namespace: orilue
+  labels:
+    release: kube-prometheus-stack
+    app.kubernetes.io/name: orilue
+spec:
+  groups:
+    - name: orilue-pipeline.rules
+      rules:
+        # 26 h : cadence quotidienne plus 2 h de marge. `max_over_time` exige 26 h
+        # sans suspension, sinon la reactivation alerterait avant le premier passage.
+        - alert: OriluePipelineStale
+          expr: |-
+            (
+              time() - max by (namespace, cronjob) (kube_cronjob_status_last_successful_time{job="kube-state-metrics", namespace="orilue", cronjob="orilue-pipeline"}) > 26 * 3600
+              or
+              (
+                time() - max by (namespace, cronjob) (kube_cronjob_created{job="kube-state-metrics", namespace="orilue", cronjob="orilue-pipeline"}) > 26 * 3600
+                unless on (namespace, cronjob)
+                kube_cronjob_status_last_successful_time{job="kube-state-metrics", namespace="orilue", cronjob="orilue-pipeline"}
+              )
+            )
+            and on (namespace, cronjob)
+            max by (namespace, cronjob) (max_over_time(kube_cronjob_spec_suspend{job="kube-state-metrics", namespace="orilue", cronjob="orilue-pipeline"}[26h])) == 0
+          for: 15m
+          labels:
+            severity: warning
+            automation: investigate
+          annotations:
+            runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/orilue-pipeline-alerts.md#oriluepipelinestale
+            summary: "Orilue : aucun succes du pipeline depuis plus de 26 h"
+            description: "CronJob {{ $labels.namespace }}/{{ $labels.cronjob }} actif, sans succes depuis plus de 26 h : les donnees vieillissent."
+        # Echec plus recent que le dernier succes : `failedJobsHistoryLimit: 1`
+        # garde un Job en echec apres un succes ulterieur, il ne compte plus.
+        - alert: OriluePipelineJobFailed
+          expr: |-
+            max by (namespace, job_name) (kube_job_failed{job="kube-state-metrics", namespace="orilue", job_name=~"orilue-pipeline-.*", condition="true"}) > 0
+            and on (namespace, job_name)
+            (
+              max by (namespace, job_name) (kube_job_status_start_time{job="kube-state-metrics", namespace="orilue", job_name=~"orilue-pipeline-.*"})
+              > on (namespace) group_left
+              max by (namespace) (kube_cronjob_status_last_successful_time{job="kube-state-metrics", namespace="orilue", cronjob="orilue-pipeline"})
+              or
+              (
+                max by (namespace, job_name) (kube_job_status_start_time{job="kube-state-metrics", namespace="orilue", job_name=~"orilue-pipeline-.*"})
+                unless on (namespace)
+                kube_cronjob_status_last_successful_time{job="kube-state-metrics", namespace="orilue", cronjob="orilue-pipeline"}
+              )
+            )
+            and on (namespace)
+            max by (namespace) (kube_cronjob_spec_suspend{job="kube-state-metrics", namespace="orilue", cronjob="orilue-pipeline"}) == 0
+          for: 5m
+          labels:
+            severity: warning
+            automation: investigate
+          annotations:
+            runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/orilue-pipeline-alerts.md#oriluepipelinejobfailed
+            summary: "Orilue : le dernier Job du pipeline est en echec"
+            description: "Job {{ $labels.namespace }}/{{ $labels.job_name }} en echec, sans succes plus recent."

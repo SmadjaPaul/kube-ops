@@ -6,6 +6,10 @@ brut, aucun contenu de bibliotheque, aucun secret affiche. La sortie ne porte qu
 categories constantes et l'identifiant d'instance qualifie par l'operateur (`--instance`,
 identifiant borne non secret) : ni uri, ni item_id, ni instance lue dans l'API, ni code HTTP.
 MA n'expose pas les valeurs stockees : instance <-> Polyfin est une attente Git, pas une preuve.
+Verdict API_KEY_LEAK : le mapping porte un jeton Jellyfin (`api_key`/`apiKey`) dans son URL ;
+MA 2.10.x le rendait ainsi, MA 2.11.1 non (PRD-98). La valeur n'est jamais lue ni reemise.
+Ce verdict passe avant l'etat du fournisseur : une erreur de chargement, un statut non
+prouve ou un fournisseur absent ne masquent pas une fuite.
 Sortie : MA_POLYFIN_AVAILABILITY=<verdict> reason=<categorie> instance=<id>.
 """
 
@@ -24,7 +28,7 @@ INSTANCE_RE = re.compile(r"\A[A-Za-z0-9][A-Za-z0-9._-]{0,63}\Z")  # identifiant 
 ALLOWED_HOST = "music.smadja.dev"  # route Music Assistant (Gateway interne, TLS)
 LOOPBACK = ("127.0.0.1", "::1", "localhost")  # mode hors ligne : faux serveur local
 DEFAULT_DESIRED = os.path.join(os.path.dirname(__file__), "..", "k8s", "applications", "automation", "music-assistant", "reconcile", "desired.json")
-EXIT = {"AVAILABLE": 0, "UNAVAILABLE": 1, "ABSENT": 1, "AMBIGUOUS": 1, "PROVIDER_NOT_LOADED": 2, "ACCESS_DENIED": 2, "ERROR": 2}
+EXIT = {"AVAILABLE": 0, "UNAVAILABLE": 1, "ABSENT": 1, "AMBIGUOUS": 1, "API_KEY_LEAK": 1, "PROVIDER_NOT_LOADED": 2, "ACCESS_DENIED": 2, "ERROR": 2}
 
 
 class RedirectRefused(Exception):
@@ -34,6 +38,28 @@ class RedirectRefused(Exception):
 def field_of(entry, keys):
     """Premier champ texte non vide parmi `keys` (le nom du champ change selon les versions de MA)."""
     return next((entry[key] for key in keys if isinstance(entry.get(key), str) and entry[key]), None)
+
+
+def carries_api_key(url):
+    """Vrai si l'URL porte un jeton Jellyfin (`api_key`/`apiKey`) : seule sa presence est lue."""
+    if not isinstance(url, str):
+        return False
+    query = urllib.parse.urlsplit(url).query
+    return any(key.lower() in ("api_key", "apikey") for key, _ in urllib.parse.parse_qsl(query, keep_blank_values=True))
+
+
+def leaked_mapping(doc, instance):
+    """Vrai si un mapping de l'instance attendue porte un jeton dans son URL (valeur jamais lue)."""
+    item = doc.get("item")
+    if not isinstance(item, dict):
+        return False
+    mappings = item.get("provider_mappings")
+    if not isinstance(mappings, list):
+        return False
+    return any(isinstance(m, dict) and m.get("provider_domain") == DOMAIN
+               and field_of(m, ("provider_instance", "provider_instance_id")) == instance
+               and carries_api_key(m.get("url"))
+               for m in mappings)
 
 
 class SameOriginRedirect(urllib.request.HTTPRedirectHandler):
@@ -58,6 +84,10 @@ def classify(doc, instance):
         return "ERROR", "providers_absents"
     matching = [p for p in providers if isinstance(p, dict) and p.get("domain") == DOMAIN
                 and field_of(p, ("instance_id", "provider_instance")) == instance]
+    # PRD-98 : la fuite passe avant l'etat du fournisseur. Une erreur de chargement ou
+    # un statut non prouve ne doit pas masquer un jeton present dans le mapping.
+    if leaked_mapping(doc, instance):
+        return "API_KEY_LEAK", "api_key_dans_provider_mapping"
     if not matching:
         return "PROVIDER_NOT_LOADED", "instance_absente"
     if len(matching) > 1:

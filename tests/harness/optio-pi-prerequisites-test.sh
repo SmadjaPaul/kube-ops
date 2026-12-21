@@ -22,7 +22,7 @@ key='.llm.policies.apiKey.keys[] | select(.metadata.name == "optio-pi")'
 [ "$(yq -r "$key | .allowedModels | join(\",\")" "$tmp/config.yaml")" = "text/strong,code/standard,code/strong" ] ||
   fail "optio-pi doit admettre exactement text/strong, code/standard et code/strong (PLT-909)"
 [ "$(yq -r "$key | .budgets[] | .limit.unit + \" \" + (.limit.amount | tostring) + \" \" + .onBudgetExceeded" "$tmp/config.yaml")" \
-  = "Tokens 60000000 Block" ] || fail "budget optio-pi inattendu"
+  = "Tokens 80000000 Block" ] || fail "budget optio-pi inattendu"
 grep -q 'secretRef: {name: llm-optio--pi}' "$gateway/resources.yaml" || fail "envFrom llm-optio--pi absent"
 grep -qE '^      - llm-optio--pi( |$)' "$gateway/eso-k8s-reader-rbac.yaml" || fail "Role sans llm-optio--pi"
 grep -qxF '  - optio-pi-key.yaml' "$gateway/kustomization.yaml" || fail "optio-pi-key.yaml hors kustomization"

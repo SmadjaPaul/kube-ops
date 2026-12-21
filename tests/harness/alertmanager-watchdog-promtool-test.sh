@@ -92,3 +92,7 @@ PROMTOOL="$promtool" bash tests/harness/ha-token-expiry-promtool-test.sh
 # PLT-666 : meme raison : le test promtool de l'alerte VeleroBackupWithoutPodVolumes
 # n'a pas d'autre etape CI ou promtool est installe.
 PROMTOOL="$promtool" bash tests/harness/velero-backup-without-pod-volumes-promtool-test.sh
+
+# PLT-1013 : meme raison : le test promtool des alertes du pipeline Orilue n'a
+# pas d'autre etape CI ou promtool est installe.
+PROMTOOL="$promtool" bash tests/harness/orilue-pipeline-alerts-promtool-test.sh

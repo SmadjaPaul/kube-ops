@@ -32,11 +32,12 @@ def provider(instance=INSTANCE, **overrides):
     return {key: value for key, value in entry.items() if value is not None}
 
 
-def mapping(instance=INSTANCE, **overrides):
-    """Mapping de titre : il porte l'URL de flux (apiKey) qui ne doit jamais ressortir."""
+def mapping(instance=INSTANCE, leaked=False, **overrides):
+    """Mapping de titre : depuis MA 2.11.1 l'URL ne porte plus de jeton ; `leaked` reproduit la fuite."""
+    url = (f"http://polyfin.media.svc.cluster.local/Audio/1b2c/stream?apiKey={SECRET}" if leaked
+           else "http://polyfin.media.svc.cluster.local/web/#/details?id=1b2c")
     entry = {"item_id": "1b2c", "provider_domain": "jellyfin", "available": True,
-             "provider_instance": instance,
-             "url": f"http://polyfin.media.svc.cluster.local/Audio/1b2c/stream?apiKey={SECRET}", **overrides}
+             "provider_instance": instance, "url": url, **overrides}
     return {key: value for key, value in entry.items() if value is not None}
 
 
@@ -51,6 +52,10 @@ CASES = [
     ("provider absent", {"providers": [], "item": {"provider_mappings": [mapping()]}}, INSTANCE, "PROVIDER_NOT_LOADED", "instance_absente"),
     ("status absent", {"providers": [provider(status=None)], "item": {}}, INSTANCE, "PROVIDER_NOT_LOADED", "statut_non_prouve"),
     ("deux jellyfin", {"providers": [provider(), provider(instance=OTHER)], "item": {"provider_mappings": [mapping()]}}, INSTANCE, "AVAILABLE", "available_true"),
+    ("fuite api_key", {"providers": [provider()], "item": {"provider_mappings": [mapping(leaked=True)]}}, INSTANCE, "API_KEY_LEAK", "api_key_dans_provider_mapping"),
+    ("fuite api_key, fournisseur en erreur", {"providers": [provider(last_error="echec de chargement")], "item": {"provider_mappings": [mapping(leaked=True)]}}, INSTANCE, "API_KEY_LEAK", "api_key_dans_provider_mapping"),
+    ("fuite api_key, statut non prouve", {"providers": [provider(status="failed")], "item": {"provider_mappings": [mapping(leaked=True)]}}, INSTANCE, "API_KEY_LEAK", "api_key_dans_provider_mapping"),
+    ("fuite api_key, fournisseur absent", {"providers": [], "item": {"provider_mappings": [mapping(leaked=True)]}}, INSTANCE, "API_KEY_LEAK", "api_key_dans_provider_mapping"),
     ("instance ambigue", {"providers": [provider(), provider()], "item": {"provider_mappings": [mapping()]}}, INSTANCE, "AMBIGUOUS", "instance_ambigue"),
     ("acces refuse", {"error": {"status": 401}}, INSTANCE, "ACCESS_DENIED", "acces_refuse"),
 ]
@@ -120,6 +125,20 @@ class DiagnosticTest(unittest.TestCase):
         proc = self.run_input({"providers": [provider()], "item": {"provider_mappings": [mapping()]}})
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         self.assertRegex(proc.stdout.strip(), OUTPUT_RE)
+        # PRD-98 : une URL de mapping qui porte un jeton est signalee sans que la valeur sorte.
+        leak = self.run_input({"providers": [provider()], "item": {"provider_mappings": [mapping(leaked=True)]}})
+        self.assertEqual(leak.returncode, 1, leak.stdout + leak.stderr)
+        self.assertIn("reason=api_key_dans_provider_mapping", leak.stdout)
+        self.assertNoSecret(leak)
+        # PRD-98 : l'etat du fournisseur (erreur, statut non prouve, fournisseur absent)
+        # ne doit pas masquer une fuite presente dans son mapping.
+        for masked_doc in ({"providers": [provider(last_error="echec de chargement")], "item": {"provider_mappings": [mapping(leaked=True)]}},
+                           {"providers": [provider(status="failed")], "item": {"provider_mappings": [mapping(leaked=True)]}},
+                           {"providers": [], "item": {"provider_mappings": [mapping(leaked=True)]}}):
+            masked = self.run_input(masked_doc)
+            self.assertEqual(masked.returncode, 1, masked.stdout + masked.stderr)
+            self.assertIn("reason=api_key_dans_provider_mapping", masked.stdout)
+            self.assertNoSecret(masked)
         proc = self.run_input({"providers": [provider()], "item": {"provider_mappings": [mapping()]}}, instance=OTHER)
         self.assertEqual((proc.returncode, "reason=instance_non_attendue" in proc.stdout), (1, True))
         proc = self.run_cli(["--input", "/dev/null", "--instance", INSTANCE], expected=None)
