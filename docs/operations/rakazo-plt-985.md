@@ -1,0 +1,118 @@
+# PLT-985 — Rakazo : instance isolée (ai.smadja.dev)
+
+**Conclusion : Rakazo v0.39.0 est déclaré en phase 1 (API, worker, web, PostgreSQL, Gateway interne, computers
+désactivés). Niveau de preuve : STATIC.** Rien n'est prouvé en RUNTIME ; la route publique, les computers et OIDC
+sont volontairement hors de cette PR.
+
+## Voie Kubernetes amont
+
+Rakazo maintient un guide et un exemple Kubernetes (`docs/self-host-kubernetes.md`, `docs/examples/kubernetes/`,
+commit 82fea02f) : **k3s mono-nœud**, `local-path`, Traefik, PostgreSQL en Deployment, une réplique par processus.
+Ce n'est pas un chart HA ni un overlay pour un cluster existant. Plus petit assemblage retenu, à partir de l'image
+officielle unique `ghcr.io/elie222/rakazo/app` (API, worker, web, migration et bootstrap = cinq commandes de la même
+image) :
+
+| Composant | Ici | Écart avec l'exemple amont |
+|---|---|---|
+| PostgreSQL | base `rakazo` de `pg-shared-homelab` (CNPG, barman R2, dump quotidien) | pas de Deployment PostgreSQL ; deux logins (propriétaire `rakazo`, exécution `rakazo_runtime` dans le groupe `rakazo_app`) créés par CNPG car le rôle de migration n'a pas CREATEROLE |
+| Stockage | PVC `rakazo-data` Longhorn `longhorn-fast`, sauvegarde Longhorn vers R2 (groupe offsite) | `local-path` |
+| Réseau | CiliumNetworkPolicy default deny, exclusion de `clusterwide-dns-kubeapi` | NetworkPolicy standard + Traefik |
+| Web | `vite preview` (commande amont), `asset-archive` en emptyDir | PVC `rakazo-web-assets` |
+| Racine en lecture seule | `readOnlyRootFilesystem: true` + `/tmp` emptyDir (règle du dépôt) | non posé en amont : NOT_PROVEN |
+
+Images (tag ET digest d'index, résolus sur ghcr.io le 2026-12-21, linux/amd64 et arm64) :
+`app:v0.39.0@sha256:29e58cf3393939f650f9c848f3372e81c9795f28a5e20bbbc2b59cb727f32adc`.
+Computer (phase 2) : `computer:v0.39.0@sha256:684c2f7044ae3e889584c58b68e29fa808d5f7bdd60a51e659cd2fd1a3114ea4`.
+Amont exige une paire app/computer de la même release. Aucune extension PostgreSQL requise (aucun `CREATE EXTENSION`
+dans les migrations).
+
+## Gestes de Paul (secrets et mandat)
+
+1. Secrets (Doppler `infrastructure/prd`, valeurs jamais affichées ; à lancer par Paul dans son terminal) :
+
+```bash
+cd kube-ops
+for k in ENCRYPTION_KEY BETTER_AUTH_SECRET SCREEN_PROXY_SECRET; do
+  openssl rand -hex 32 | bash scripts/doppler-safe.sh set "APP_RAKAZO_$k" || break
+done
+openssl rand -hex 24 | bash scripts/doppler-safe.sh set APP_RAKAZO_OWNER_PASSWORD
+```
+
+2. **ENCRYPTION_KEY hors base** : une restauration PostgreSQL seule ne rend pas les identifiants et contenus chiffrés.
+   La clé vit dans Doppler (pas dans les dumps ni dans la base) ; Paul en garde une copie dans son gestionnaire de mots
+   de passe avant tout vrai usage. Les Secrets Kubernetes ne sont pas une sauvegarde de cette clé.
+3. Mandat d'exposition publique : voir ci-dessous.
+
+## Premier administrateur (sans configuration métier manuelle)
+
+`SIGNUPS_ENABLED=false`. Le Job PostSync `rakazo-bootstrap` crée le compte `OWNER_EMAIL` avec `OWNER_PASSWORD`
+(Doppler) sans jamais ouvrir les inscriptions. Connexion : `https://ai.smadja.dev` depuis le LAN ou NetBird (route
+interne). Le mot de passe se lit dans Doppler par Paul. Ensuite seulement : OIDC Authentik natif (blueprint, client
+confidentiel, groupe `authentik-admins`), puis retrait du mot de passe local. Tout objet métier ultérieur passe par
+Terraform/OpenTofu (PLT-986 et suivants), jamais par PostgreSQL.
+
+## Exposition publique : MANDAT requis (non fait ici)
+
+La route de cette PR est sur `Gateway/internal` uniquement. Un wildcard `*.smadja.dev` pointe vers `external` : une
+route externe serait publique dès le merge. Ordre à suivre, une PR par étape :
+
+1. homelab-infra (OpenTofu) : application Cloudflare Access sur `ai.smadja.dev` restreinte à `authentik-admins`,
+   avec un chemin `/novnc/session/*` hors écran de login seulement quand les computers existent ;
+2. preuve que l'accès anonyme est refusé (RUNTIME) ;
+3. PR kube-ops : lister `http-route-external.dormant.yaml` (renommé) ; **MANDAT de Paul**, inventaire des routes
+   publiques de homelab-infra à jour (`harness-core:inventory-guard`).
+
+## Computers : BLOCKED en phase 1
+
+Le fournisseur `kubernetes` n'exige ni socket Docker ni privilège hôte. Il exige en revanche : un jeton
+ServiceAccount dans l'API et le worker (create/get/delete `pods`, create/get `pods/exec` dans `rakazo-sandboxes`
+seulement), des pods en Pod Security `baseline`, une `ValidatingAdmissionPolicy` (Kubernetes 1.35+, version du
+cluster non vérifiée) qui borne image, volumes, contexte de sécurité et ServiceAccount, et un egress des computers
+limité à DNS plus HTTP/HTTPS publics. Raison du blocage : l'isolation n'est pas prouvée, et l'API Kubernetes devient
+joignable par les pods de contrôle. Conditions de la phase 2 :
+
+- `rakazo-sandboxes` est déjà exclu de `clusterwide-dns-kubeapi` (cette PR) : sans cela, la politique
+  clusterwide (audit-baseline) ouvre `10.0.0.0/8` et `kube-apiserver` à tout namespace non exclu. Garde :
+  `tests/harness/optio-clusterwide-exclusion-test.sh`.
+- CiliumNetworkPolicy du namespace sur le modèle de `optio/networkpolicy.yaml` : ingress depuis `rakazo/rakazo-api`,
+  `rakazo-worker`, `rakazo-web` sur 6080 et 6100-6199 ; egress DNS puis HTTPS/HTTP public hors 10/8, 100.64/10,
+  169.254/16, 172.16/12, 192.168/16, sans entité `kube-apiserver` ;
+- `rakazo` reçoit alors UNE règle `toEntities: [kube-apiserver]` sur 6443 seulement (pas de règle sans port : l'API
+  Talos partage l'identité hôte), `automountServiceAccountToken: true` sur API et worker uniquement, ResourceQuota
+  (2 pods, 4 CPU, 8 Gi) et LimitRange ;
+- preuve de blocage depuis un pod computer (API server, LAN, métadonnées), donc RUNTIME.
+
+Mode Cilium : `k8s/infrastructure/network/policies/README.md` annonce `policyAuditMode: true`, mais
+`k8s/infrastructure/network/cilium/values.yaml` ne contient aucun réglage `policyAuditMode`. L'état réel du
+cluster n'a pas pu être lu (`KUBE_ACCESS=BLOCKED agent_token_expired`) : NOT_PROVEN. Les CiliumNetworkPolicy de
+cette PR sont écrites pour être valides en mode enforce.
+
+## Prérequis et preuves restantes
+
+- `pg-shared-homelab` : le drill D1b (restauration Barman, `docs/operations/pg-shared-app-restore-drill.md`) est
+  `NOT_TESTED` ; le gabarit interdit de vraies données avant PASS. Rakazo stocke la mémoire de l'agent : ne pas
+  y mettre de données réelles avant ce drill, puis un drill propre à Rakazo (base + volume `rakazo-data` + clé).
+- Capacité : `pg-shared-homelab` a 20 Gi, une instance.
+- À prouver au premier passage (RUNTIME) : rootfs en lecture seule (écritures hors `/tmp` et `/data`), `/health` et
+  `/ready`, `TRUSTED_PROXIES` derrière la Gateway Cilium (laissé au défaut amont `local-networks`), idempotence du
+  Job bootstrap, migration sous un rôle sans CREATEROLE.
+
+## Points de l'audit amont (PLT-984), état dans cette PR
+
+- Version : tag de release `v0.39.0`, images `app` (et `computer`, phase 2) du même tag, par digest. L'exemple amont
+  reste sur v0.32.0 ; il sert de modèle de structure, pas de pin.
+- Configuration d'instance : ConfigMap `rakazo-config` et ExternalSecrets seulement ; `SIGNUPS_ENABLED=false` est relu à
+  chaque démarrage. Aucun réglage par l'interface comme source de vérité.
+- Versions : PostgreSQL 18.4 (`pg-shared-homelab`, conforme au 18 amont). Version Kubernetes et CNPG du cluster non lues
+  (jeton agent expiré) : NOT_PROVEN ; seule la phase 2 (`ValidatingAdmissionPolicy`, Kubernetes 1.35+) en dépend.
+- Rôles PostgreSQL : trois rôles CNPG (`rakazo`, `rakazo_app` NOLOGIN sans BYPASSRLS, `rakazo_runtime`). Le contrôle
+  de la sécurité par ligne se prouve en RUNTIME (Reste).
+- `DATA_DIR` partagé : API et worker sur un seul nœud (affinité requise du worker, volume RWO, une réplique chacun).
+- Migrations : vers l'avant seulement ; `RAKAZO_DEPLOYED_MIGRATIONS` (jobs.yaml) est vide pour l'installation neuve et
+  doit suivre la dernière release déployée à chaque mise à jour, dans la même PR que le digest (le hook Argo CD
+  `BeforeHookCreation` recrée le Job). Pas de retour arrière du schéma : le rollback passe par la restauration.
+- OIDC Authentik (étape suivante) : issuer avec `/` final, `OIDC_DISCOVERY_URL` si besoin, redirect URI exacte
+  `https://ai.smadja.dev/api/auth/callback/oidc`, `matching_mode: strict`, client confidentiel.
+- `POST /api/v1/plugin-submissions` écrit en base sans authentification amont : la route de cette PR est interne
+  (LAN/NetBird). Avant toute route externe, Cloudflare Access doit couvrir tout le nom d'hôte, ou ce chemin doit être
+  bloqué à la Gateway ; condition du MANDAT.

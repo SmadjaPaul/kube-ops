@@ -1,0 +1,7 @@
+# PLT-985 : Rakazo (qualification). Route interne uniquement ; connexion locale du proprietaire
+# (inscriptions fermees), OIDC Authentik natif et route externe protegee sont des etapes ulterieures
+# (docs/operations/rakazo-plt-985.md).
+admin: true
+exceptions:
+  observability: "Rakazo n'expose pas de /metrics documente ; couverture generique kube-prometheus-stack (KubePodCrashLooping, KubePodNotReady)"
+  selfheal: "worker sans liveness : amont (docs/examples/kubernetes) la refuse car le controle echoue aussi quand PostgreSQL est coupe et le worker sort seul si son runner reste coupe ; readiness exec en place"

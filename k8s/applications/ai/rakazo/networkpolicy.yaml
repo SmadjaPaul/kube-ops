@@ -1,0 +1,110 @@
+# PLT-985 : CiliumNetworkPolicy du namespace rakazo (default deny ingress et egress). Le namespace est
+# exclu de clusterwide-dns-kubeapi (allow-cluster-essentials.yaml) : il n'herite NI du LAN 10.0.0.0/8
+# NI de l'API Kubernetes. Aucun pod ne joint kube-apiserver tant que les computers sont desactives.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: rakazo-baseline, namespace: rakazo}
+spec:
+  # Deny par defaut (une regle qui selectionne un pod fixe la direction). Autorise ici : sondes kubelet
+  # (entite host) et DNS du cluster pour tous les pods ; les flux par role suivent (politiques additives).
+  endpointSelector: {}
+  ingress:
+    - fromEntities: [host]
+  egress:
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: kube-system, k8s:k8s-app: kube-dns}
+      toPorts:
+        - ports:
+            - {protocol: UDP, port: "53"}
+            - {protocol: TCP, port: "53"}
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: rakazo-web, namespace: rakazo}
+spec:
+  endpointSelector:
+    matchLabels: {app: rakazo-web}
+  ingress:
+    # Gateway interne (Cilium Gateway API, identite ingress) et noeud.
+    - fromEntities: [host, remote-node, ingress]
+      toPorts:
+        - ports:
+            - {protocol: TCP, port: "5173"}
+  egress:
+    - toEndpoints:
+        - matchLabels: {app: rakazo-api}
+      toPorts:
+        - ports:
+            - {protocol: TCP, port: "3100"}
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: rakazo-api, namespace: rakazo}
+spec:
+  endpointSelector:
+    matchLabels: {app: rakazo-api}
+  ingress:
+    - fromEndpoints:
+        - matchLabels: {app: rakazo-web}
+        - matchLabels: {app: rakazo-worker}
+      toPorts:
+        - ports:
+            - {protocol: TCP, port: "3100"}
+  egress:
+    - toEndpoints:
+        - matchLabels: {app: rakazo-api}
+      toPorts:
+        - ports:
+            - {protocol: TCP, port: "3100"}
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: databases, cnpg.io/cluster: pg-shared-homelab}
+      toPorts:
+        - ports:
+            - {protocol: TCP, port: "5432"}
+    # Fournisseurs de modeles et serveurs MCP publics : HTTPS public seulement. LAN, CGNAT, lien local
+    # et multicast restent refuses (SSRF vers le LAN ou le cluster).
+    - toCIDRSet:
+        - cidr: 0.0.0.0/0
+          except: [10.0.0.0/8, 100.64.0.0/10, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/4]
+      toPorts:
+        - ports:
+            - {protocol: TCP, port: "443"}
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: rakazo-worker, namespace: rakazo}
+spec:
+  endpointSelector:
+    matchLabels: {app: rakazo-worker}
+  egress:
+    - toEndpoints:
+        - matchLabels: {app: rakazo-api}
+      toPorts:
+        - ports:
+            - {protocol: TCP, port: "3100"}
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: databases, cnpg.io/cluster: pg-shared-homelab}
+      toPorts:
+        - ports:
+            - {protocol: TCP, port: "5432"}
+    - toCIDRSet:
+        - cidr: 0.0.0.0/0
+          except: [10.0.0.0/8, 100.64.0.0/10, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/4]
+      toPorts:
+        - ports:
+            - {protocol: TCP, port: "443"}
+---
+# Jobs de migration et de creation du proprietaire : PostgreSQL seulement.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: rakazo-jobs, namespace: rakazo}
+spec:
+  endpointSelector:
+    matchExpressions:
+      - {key: app, operator: In, values: [rakazo-migrate, rakazo-bootstrap]}
+  egress:
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: databases, cnpg.io/cluster: pg-shared-homelab}
+      toPorts:
+        - ports:
+            - {protocol: TCP, port: "5432"}
