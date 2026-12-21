@@ -268,3 +268,5 @@ tests/harness/ci-writes-dashboard-test.sh
 # PLT-935 : rapport de mesure des ecritures CI rendu par scripts/ci-write-measurement.sh.
 tests/harness/ci-write-measurement-test.sh
 tests/harness/mise-args-no-shell-reinterpretation-test.sh
+# PLT-942 : le janitor de PVC orphelins Optio ne supprime que l'orphelin propre (gardes, relecture, aucun quota).
+tests/harness/optio-orphan-pvc-janitor-test.sh
