@@ -1,0 +1,42 @@
+# PLT-1021 : zero replica et image volontairement invalide. Orilue ne publie encore aucune image de
+# l'API : le contrat refuse tout replica et tout import par Argo CD tant que l'image n'a pas de digest.
+# Pas de Service : aucun client dans le cluster. La preuve PLT-1022 passe par un port-forward.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: orilue-api
+  namespace: orilue
+  labels: {app.kubernetes.io/name: orilue-api, app.kubernetes.io/part-of: orilue}
+  annotations: {secret.reloader.stakater.com/reload: orilue-api-db}
+spec:
+  replicas: 0
+  revisionHistoryLimit: 2
+  selector: {matchLabels: {app.kubernetes.io/name: orilue-api}}
+  template:
+    metadata: {labels: {app.kubernetes.io/name: orilue-api, app.kubernetes.io/part-of: orilue}}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      hostNetwork: false
+      hostPID: false
+      hostIPC: false
+      securityContext: {runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, fsGroup: 10001, fsGroupChangePolicy: OnRootMismatch, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: api
+          image: ghcr.io/smadjapaul/orilue-api:image-non-publiee
+          ports: [{name: http, containerPort: 8080, protocol: TCP}]
+          # Un nom par argument de create_app (src/orilue/entrypoints/api/app.py). Ces noms sont proposes :
+          # Orilue ne lit encore aucune variable. PG* (Secret) sont les variables standard de libpq.
+          env:
+            - {name: ORILUE_OIDC_ISSUER, value: "https://auth.smadja.dev/application/o/orilue-api/"}
+            - {name: ORILUE_OIDC_AUDIENCE, value: orilue-api}
+            - {name: ORILUE_OIDC_JWKS_URL, value: "https://auth.smadja.dev/application/o/orilue-api/jwks/"}
+            - {name: ORILUE_OIDC_AUTHORIZED_PARTIES, value: orilue-api}
+            - {name: ORILUE_READ_SCOPE, value: orilue.read}
+            - {name: PYTHONDONTWRITEBYTECODE, value: "1"}
+          envFrom: [{secretRef: {name: orilue-api-db}}]
+          # La seule route exige un jeton (401 sans jeton) : les sondes testent le port, pas la route.
+          readinessProbe: {tcpSocket: {port: http}, periodSeconds: 10, timeoutSeconds: 3}
+          livenessProbe: {tcpSocket: {port: http}, periodSeconds: 30, timeoutSeconds: 3}
+          resources: {requests: {cpu: 10m, memory: 96Mi}, limits: {cpu: "1", memory: 256Mi}}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}

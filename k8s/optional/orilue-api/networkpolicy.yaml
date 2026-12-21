@@ -1,0 +1,23 @@
+# PLT-1021 : entree limitee aux sondes du noeud ; aucun pod, aucune Gateway. Sortie : DNS, PostgreSQL et
+# JWKS d'Authentik (VIP de la Gateway interne, puis serveur Authentik). egressDeny ferme l'API Kubernetes
+# et 10.0.0.0/8, qu'ouvre clusterwide-dns-kubeapi (modele grist).
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: orilue-api, namespace: orilue}
+spec:
+  endpointSelector: {matchLabels: {app.kubernetes.io/name: orilue-api}}
+  ingress:
+    - fromEntities: [host]
+      toPorts: [{ports: [{port: "8080", protocol: TCP}]}]
+  egress:
+    - toEndpoints: [{matchLabels: {k8s:io.kubernetes.pod.namespace: kube-system, k8s:k8s-app: kube-dns}}]
+      toPorts: [{ports: [{port: "53", protocol: UDP}, {port: "53", protocol: TCP}], rules: {dns: [{matchPattern: "*"}]}}]
+    - toEndpoints: [{matchLabels: {k8s:io.kubernetes.pod.namespace: databases, cnpg.io/cluster: pg-shared-homelab}}]
+      toPorts: [{ports: [{port: "5432", protocol: TCP}]}]
+    - toCIDRSet: [{cidr: 10.0.20.192/32}]
+      toPorts: [{ports: [{port: "443", protocol: TCP}]}]
+    - toEndpoints: [{matchLabels: {k8s:io.kubernetes.pod.namespace: auth, app.kubernetes.io/name: authentik}}]
+      toPorts: [{ports: [{port: "9000", protocol: TCP}]}]
+  egressDeny:
+    - toEntities: [kube-apiserver]
+    - toCIDRSet: [{cidr: 10.0.0.0/8, except: [10.0.20.192/32]}]

@@ -215,3 +215,5 @@ tests/harness/pr-size-warning-test.sh
 tests/harness/ci-writes-dashboard-test.sh
 tests/harness/ci-write-measurement-test.sh
 tests/harness/mise-args-no-shell-reinterpretation-test.sh
+# PLT-1021 : la CI rend l'API de lecture Orilue et refuse tout import sans image epinglee par digest.
+tests/harness/orilue-api-dormant-contract-test.sh
