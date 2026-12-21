@@ -54,8 +54,10 @@ Les quatre règles d'enregistrement lues par le tableau de bord :
 | `kubeops:ci_oom_kills:1d` | conteneurs runner OOMKilled par workload |
 | `kubeops:ci_evictions:1d` | pods runner évincés par workload |
 
-Les quatre alertes : `CIRunnerWritesAboveReference` (warning, 134 Go/jour),
-`CIRunnerWritesAboveCeiling` (critical, 290 Go/jour), `CIRunnerOOMKilled`,
+Les cinq alertes : `CIRunnerWritesAboveReference` (warning, 134 Go/jour),
+`CIRunnerWritesAboveCeiling` (critical, 290 Go/jour), `CIRunnerWritesUnattributed`
+(warning : un namespace écrit alors que son workload n'a aucune série attribuée, les
+deux alertes de volume sous-estiment alors le total), `CIRunnerOOMKilled`,
 `CIRunnerEvicted`.
 
 ## Produire le rapport versionné
@@ -96,6 +98,10 @@ l'étiquette de la série.
   namespaces écrivent (le nom du pod ne porte pas le scale set) ; les valeurs
   par namespace font alors foi. Une fenêtre sans aucune écriture s'annonce
   « aucune mesure ».
+- Le total ne somme que les workloads qui ont une série. Avec moins de cinq, il
+  s'affiche « Total CI partiel (k/5) » et un verdict « sous » une base est non
+  conclusif ; sans aucune série, ni total ni verdict (« non mesuré »). Une réponse
+  Prometheus en erreur, du cluster ou d'un fichier `--input`, sort en 3.
 - La fenêtre par défaut est 24 h, celle des bases de PLT-885. Avec `--days N`,
   les Go/jour affichés et comparés aux bases sont le volume de la fenêtre
   divisé par N ; le total de la fenêtre reste affiché à côté.
@@ -104,12 +110,16 @@ l'étiquette de la série.
 
 ## Preuve
 
-| Niveau | Ce qui est établi | Comment |
+| Niveau | Ce que ce niveau établit | Comment |
 | --- | --- | --- |
 | STATIC | les règles, le tableau de bord, le script et leurs contrats | `tests/harness/ci-writes-dashboard-test.sh`, `tests/harness/ci-write-measurement-test.sh` |
 | RECONCILED | Argo a appliqué les règles et le tableau de bord | `just verify-delivery homelab infra-monitoring-prometheus-stack` |
 | RUNTIME | les valeurs réelles par workload | `bash scripts/ci-write-measurement.sh` (lecture Prometheus) |
 | USER | — | sans objet : aucune action utilisateur dans ce ticket |
+
+État à la livraison de la PR : STATIC seulement (tests ci-dessus). RECONCILED et RUNTIME
+restent à produire après le merge, par les commandes du tableau ; ce document ne les
+affirme pas.
 
 La mesure d'écriture du 2026-11-12 (runners ARC, 391 Go/jour tous scale sets
 confondus) reste la référence d'avant PLT-214 et PLT-417, qui ont déplacé les

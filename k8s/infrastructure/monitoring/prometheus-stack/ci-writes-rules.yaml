@@ -86,6 +86,35 @@ spec:
               on the storage budget: find the writer before the next merge
               window.
             runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/ci-writes.md
+        # Les deux alertes de volume ne somment que les workloads attribués : un
+        # workload qui écrit sans série attribuée (nom de pod changé) les ferait
+        # sous-estimer. Cette alerte le signale : le namespace d'un workload
+        # écrit plus de 1 Go en 24 h hors des scale sets connus non mesurés
+        # (`homelab-iac-pilot-arc`, `agent-harness-agents-arc`) alors que le
+        # workload n'a aucune série. Les alertes de volume sont alors à relire
+        # sur le tableau par namespace.
+        - alert: CIRunnerWritesUnattributed
+          expr: |
+            label_replace(
+              label_replace(
+                sum by (namespace) (
+                  increase(container_fs_writes_bytes_total{namespace=~"arc-runners|arc-runners-website|arc-runners-agent-harness|arc-runners-kube-ops-pr|arc-runners-kube-ops",pod!~"(homelab-iac-pilot-arc|agent-harness-agents-arc)-.+",container!="",container!="POD"}[1d])
+                ) > 1000000000,
+                "workload", "homelab-infra-ci", "namespace", "arc-runners"),
+              "workload", "$1", "namespace", "arc-runners-(website|agent-harness|kube-ops-pr|kube-ops)")
+            unless on (workload) kubeops:ci_writes_bytes:1d
+          for: 30m
+          labels:
+            severity: warning
+          annotations:
+            summary: "CI writes not attributed to their workload"
+            description: >-
+              Namespace {{ $labels.namespace }} wrote {{ $value | humanize }}B in
+              24 h but the workload {{ $labels.workload }} has no attributed
+              series: the runner pod name no longer carries the scale set. The
+              134 and 290 Go/day alerts undercount until the attribution is
+              fixed; read the per-namespace panel.
+            runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/ci-writes.md
         - alert: CIRunnerOOMKilled
           expr: sum(kubeops:ci_oom_kills:1d) > 0
           for: 15m

@@ -80,11 +80,18 @@ for record in 'kubeops:ci_writes_bytes:1d' 'kubeops:ci_writes_bytes_namespace:1d
     "$rules_json" >/dev/null || fail "reason=missing_record record=$record"
 done
 
-for alert in CIRunnerWritesAboveReference CIRunnerWritesAboveCeiling CIRunnerOOMKilled CIRunnerEvicted; do
+for alert in CIRunnerWritesAboveReference CIRunnerWritesAboveCeiling CIRunnerWritesUnattributed \
+  CIRunnerOOMKilled CIRunnerEvicted; do
   jq -e --arg alert "$alert" \
     '[.[0].spec.groups[].rules[] | select(.alert == $alert) | .labels.severity] | length == 1' \
     "$rules_json" >/dev/null || fail "reason=missing_alert alert=$alert"
 done
+
+# Une écriture de namespace sans série attribuée au workload alerte : sans
+# elle, les alertes de volume sous-estimeraient le total en silence.
+jq -e '[.[0].spec.groups[].rules[] | select(.alert == "CIRunnerWritesUnattributed") | .expr]
+  | length == 1 and (.[0] | contains("unless on (workload) kubeops:ci_writes_bytes:1d"))' \
+  "$rules_json" >/dev/null || fail "reason=unattributed_alert_without_workload_guard"
 
 # Les bases de PLT-885 dans les expressions d'alerte.
 for base in 134000000000 290000000000; do

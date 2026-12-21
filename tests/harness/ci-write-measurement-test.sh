@@ -171,6 +171,40 @@ bash "$script" --input "$work/partial.json" --sortie "$work/partial.md" >/dev/nu
 grep -qF '| homelab-infra-ci | `homelab-infra-ci-arc` | `arc-runners` | aucune série |' "$work/partial.md" ||
   fail "reason=missing_no_series"
 
+# Total partiel : il ne conclut pas « sous » une base pour les cinq workloads.
+grep -qF 'Total CI partiel (1/5 workloads avec série) : 2,00 Go/jour' "$work/partial.md" ||
+  fail "reason=partial_total_not_flagged"
+grep -qF '| Plafond | 290 Go/jour | -99,3 % | sous le plafond pour 1/5 workloads, non conclusif (les autres sans série) |' \
+  "$work/partial.md" || fail "reason=partial_verdict_conclusive"
+grep -qF 'Total CI (5 workloads)' "$work/partial.md" && fail "reason=partial_total_claims_five"
+
+# Aucune série : aucun total chiffré ni verdict.
+cat >"$work/empty.json" <<'JSON'
+{
+  "writes": {"status":"success","data":{"resultType":"vector","result":[]}},
+  "writes_namespace": {"status":"success","data":{"resultType":"vector","result":[]}},
+  "oom": {"status":"success","data":{"resultType":"vector","result":[]}},
+  "evictions": {"status":"success","data":{"resultType":"vector","result":[]}}
+}
+JSON
+bash "$script" --input "$work/empty.json" --sortie "$work/empty.md" >/dev/null 2>&1 ||
+  fail "reason=empty_script_failed"
+grep -qF "**Total CI : non mesuré** (aucun des 5 workloads n'a de série sur la fenêtre)" "$work/empty.md" ||
+  fail "reason=empty_total_not_unmeasured"
+grep -qF '| Référence | 134 Go/jour | -100,0 % | non mesuré (aucune série) |' "$work/empty.md" ||
+  fail "reason=empty_verdict_conclusive"
+grep -qF 'sous la référence' "$work/empty.md" && fail "reason=empty_claims_below"
+
+# Une réponse locale en erreur échoue (code 3), elle n'est pas une absence de série.
+jq '.writes = {"status":"error","errorType":"bad_data","error":"parse error"}' "$work/fixture.json" \
+  >"$work/error.json"
+set +e
+bash "$script" --input "$work/error.json" --sortie "$work/error.md" >/dev/null 2>&1
+rc=$?
+set -e
+[[ "$rc" -eq 3 ]] || fail "reason=input_error_accepted rc=$rc"
+[[ -s "$work/error.md" ]] && fail "reason=report_written_from_error"
+
 # Un namespace sans série est annoncé, pas remplacé par 0,00 Go/jour.
 grep -qF '| `arc-runners` | aucune série |' "$work/partial.md" ||
   fail "reason=namespace_missing_no_series"

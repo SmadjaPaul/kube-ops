@@ -177,6 +177,12 @@ read_prom() { # read_prom <clé> <promql> -> fichier JSON de la réponse
       echo "ci-write-measurement: la famille $key de $input est illisible" >&2
       exit 3
     }
+    # Même contrôle que pour le cluster : une réponse en erreur n'est pas une
+    # absence de série.
+    jq -e '.status == "success"' "$out" >/dev/null 2>&1 || {
+      echo "ci-write-measurement: réponse Prometheus illisible pour $key ($input)" >&2
+      exit 3
+    }
     return 0
   fi
   # shellcheck source=scripts/lib/kube-read.sh
@@ -250,6 +256,7 @@ percent_of() { # percent_of <valeur> <base> -> "+8,7" ou "-49,8"
 }
 
 total_bytes=0
+measured=0
 declare -A WRITES OOM EVICTIONS
 for entry in "${WORKLOADS[@]}"; do
   IFS='|' read -r workload scale_set namespace <<<"$entry"
@@ -259,8 +266,25 @@ for entry in "${WORKLOADS[@]}"; do
   EVICTIONS["$workload"]="$(count_for evictions "$workload")"
   if [[ -n "$raw" ]]; then
     total_bytes="$(awk -v a="$total_bytes" -v b="$raw" 'BEGIN { printf "%.0f", a + b }')"
+    measured=$((measured + 1))
   fi
 done
+workload_count=${#WORKLOADS[@]}
+
+# Le total ne somme que les workloads qui ont une série : il n'est complet
+# qu'avec les cinq. Un total partiel ne conclut « sous » une base que pour les
+# workloads mesurés ; aucun workload mesuré = aucun verdict.
+base_verdict() { # base_verdict <octets/jour> <base en octets> <au-dessus> <sous>
+  if [[ "$measured" -eq 0 ]]; then
+    printf 'non mesuré (aucune série)'
+  elif awk -v a="$1" -v b="$2" 'BEGIN { exit !(a > b) }'; then
+    printf '%s' "$3"
+  elif [[ "$measured" -lt "$workload_count" ]]; then
+    printf '%s pour %s/%s workloads, non conclusif (les autres sans série)' "$4" "$measured" "$workload_count"
+  else
+    printf '%s' "$4"
+  fi
+}
 
 reference_bytes=$((BASE_REFERENCE_GO * GO_BYTES))
 ceiling_bytes=$((BASE_CEILING_GO * GO_BYTES))
@@ -331,16 +355,23 @@ EOF
     printf '| %s | `%s` | `%s` | %s | %s | %s |\n' \
       "$workload" "$scale_set" "$namespace" "$cell" "${OOM[$workload]}" "${EVICTIONS[$workload]}"
   done
-  printf '\n**Total CI (5 workloads) : %s Go/jour** (%s Go sur la fenêtre)\n\n' \
-    "$(go_format "$total_day_bytes")" "$(go_format "$total_bytes")"
+  if [[ "$measured" -eq 0 ]]; then
+    printf '\n**Total CI : non mesuré** (aucun des %s workloads n\x27a de série sur la fenêtre)\n\n' "$workload_count"
+  elif [[ "$measured" -lt "$workload_count" ]]; then
+    printf '\n**Total CI partiel (%s/%s workloads avec série) : %s Go/jour** (%s Go sur la fenêtre)\n\n' \
+      "$measured" "$workload_count" "$(go_format "$total_day_bytes")" "$(go_format "$total_bytes")"
+  else
+    printf '\n**Total CI (%s workloads) : %s Go/jour** (%s Go sur la fenêtre)\n\n' \
+      "$workload_count" "$(go_format "$total_day_bytes")" "$(go_format "$total_bytes")"
+  fi
 
   cat <<EOF
 ## Rappel des bases (PLT-885, reprises par PLT-935)
 
 | Base | Valeur | Écart du total CI | Verdict |
 | --- | --- | --- | --- |
-| Référence | $BASE_REFERENCE_GO Go/jour | $(percent_of "$total_day_bytes" "$reference_bytes") % | $(awk -v a="$total_day_bytes" -v b="$reference_bytes" 'BEGIN { print (a > b) ? "au-dessus de la référence" : "sous la référence" }') |
-| Plafond | $BASE_CEILING_GO Go/jour | $(percent_of "$total_day_bytes" "$ceiling_bytes") % | $(awk -v a="$total_day_bytes" -v b="$ceiling_bytes" 'BEGIN { print (a > b) ? "au-dessus du plafond" : "sous le plafond" }') |
+| Référence | $BASE_REFERENCE_GO Go/jour | $(percent_of "$total_day_bytes" "$reference_bytes") % | $(base_verdict "$total_day_bytes" "$reference_bytes" 'au-dessus de la référence' 'sous la référence') |
+| Plafond | $BASE_CEILING_GO Go/jour | $(percent_of "$total_day_bytes" "$ceiling_bytes") % | $(base_verdict "$total_day_bytes" "$ceiling_bytes" 'au-dessus du plafond' 'sous le plafond') |
 
 ## Contrôle des namespaces (référence)
 
