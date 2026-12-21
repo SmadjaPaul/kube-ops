@@ -75,7 +75,7 @@ spec:
                   apiKey: "${AGENTGATEWAY_API_KEY}"
                   baseURL: http://agentgateway.agentgateway.svc.cluster.local:4000/v1
                   models:
-                    default: [text/fast, chat/strong]
+                    default: [text/fast, chat/strong, chat/deepseek]
                     fetch: false
                   titleConvo: true
                   titleModel: text/fast

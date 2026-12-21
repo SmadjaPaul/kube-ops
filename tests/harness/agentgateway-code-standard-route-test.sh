@@ -56,4 +56,7 @@ if ((${#errors[@]})); then
   printf '  - %s\n' "${errors[@]}" >&2
   exit 1
 fi
+# LibreChat reaches the same model through its own alias: code/standard stays a worker alias.
+[[ "$(jq -r '[.policies.apiKey.keys[] | select(.allowedModels | index("chat/deepseek")) | .metadata.name] | join(",")' "$work/llm.json")" == "librechat" ]] \
+  || { echo "agentgateway code/standard route contract: FAIL - chat/deepseek must be admitted by librechat only" >&2; exit 1; }
 echo "agentgateway code/standard route contract: PASS (code/standard -> DeepSeek-Flash, completions, optio-pi only, defaults unchanged)"

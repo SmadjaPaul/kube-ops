@@ -89,6 +89,7 @@ catalog:
   - model: DeepSeek-Flash
     aliases:
       - code/standard
+      - chat/deepseek
     usd_per_million_tokens:
       input: "0.30"
       output: "1.20"
