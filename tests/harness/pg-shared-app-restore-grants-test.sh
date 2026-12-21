@@ -119,6 +119,7 @@ bash "$work/start-server.sh" "$work/source"
 src() { "$bindir/psql" -X -q -v ON_ERROR_STOP=1 -h "$work/source/sock" "$@"; }
 src -U postgres -c 'create role miniflux login' \
   -c 'create role orilue_src_miniflux nologin' -c 'create role rapport_lecture nologin' \
+  -c 'create role politique_seule nologin' \
   -c 'create database miniflux owner miniflux' -c 'create database temoin owner miniflux'
 src -U miniflux -d miniflux <<'SQL'
 create table entries (id bigint primary key, feed_id bigint, published_at timestamptz, title text, url text, content text);
@@ -128,6 +129,9 @@ create table feeds (id bigint primary key);
 grant usage on schema public to orilue_src_miniflux;
 grant select (id, feed_id, published_at, title, url) on table entries to orilue_src_miniflux;
 grant select on table feeds to rapport_lecture;
+-- politique_seule n'a aucun GRANT : seule la politique RLS la cite.
+alter table feeds enable row level security;
+create policy lecture_fictive on feeds for select to politique_seule using (true);
 SQL
 
 # run_case <nom> <1 = ignorer postInitSQL> : joue le drill, sortie dans $work/<nom>/out
@@ -165,12 +169,14 @@ eq() {
 }
 eq data "select string_agg(id || ':' || title, ',' order by id) from entries" \
   "1:titre fictif 1,2:titre fictif 2,3:titre fictif 3"
-eq roles_nologin "select string_agg(rolname || ':' || rolcanlogin::text, ',' order by rolname) from pg_roles where rolname in ('orilue_src_miniflux','rapport_lecture')" \
-  "orilue_src_miniflux:false,rapport_lecture:false"
+eq roles_nologin "select string_agg(rolname || ':' || rolcanlogin::text, ',' order by rolname) from pg_roles where rolname in ('orilue_src_miniflux','politique_seule','rapport_lecture')" \
+  "orilue_src_miniflux:false,politique_seule:false,rapport_lecture:false"
 eq schema_usage "select count(*) from pg_namespace n, aclexplode(n.nspacl) a where n.nspname = 'public' and a.grantee = 'orilue_src_miniflux'::regrole and a.privilege_type = 'USAGE'" 1
 eq columns "select string_agg(attname, ',' order by attname) from pg_attribute where attrelid = 'entries'::regclass and attnum > 0 and has_column_privilege('orilue_src_miniflux', attrelid, attnum, 'select')" \
   "feed_id,id,published_at,title,url"
 eq no_table_select "select has_table_privilege('orilue_src_miniflux', 'entries', 'select') or has_table_privilege('orilue_src_miniflux', 'feeds', 'select')" f
 eq second_role "select has_table_privilege('rapport_lecture', 'feeds', 'select')" t
+
+eq rls_policy "select array_to_string(roles, ',') from pg_policies where tablename = 'feeds' and policyname = 'lecture_fictive'" politique_seule
 
 echo "PG_SHARED_RESTORE_GRANTS=PASS server=$("$bindir/postgres" --version | awk '{print $3}')"
