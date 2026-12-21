@@ -116,12 +116,11 @@ data:
               metadata:
                 name: librechat
                 owner: librechat
-              # chat/strong (MiniMax-M4) and chat/deepseek (DeepSeek-Flash), same subscription: choices in the chat UI. A web search
+              # chat/fast (DeepSeek-Flash, default) and chat/strong (MiniMax-M4), same subscription. A web search
               # answer reads several pages, hence the larger daily cap.
               allowedModels:
-                - text/fast
+                - chat/fast
                 - chat/strong
-                - chat/deepseek
               budgets:
                 - name: librechat-daily-tokens
                   limit:
@@ -345,7 +344,7 @@ data:
             model: DeepSeek-Flash
             apiKey: "$MINIMAX_API_KEY"
         # LibreChat only: same DeepSeek V4.1 Flash route and credential as code/standard.
-        - name: chat/deepseek
+        - name: chat/fast
           provider:
             custom:
               formats:
