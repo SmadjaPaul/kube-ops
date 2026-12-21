@@ -97,7 +97,18 @@ const refused = {
   path_outside_mandate: [(w) => { w.merge.files.push({ ...w.merge.files[0], filename: "AGENTS.md", removed: true }); },
     (w) => file(w, "docs/operations/factory-merge.md"), (w) => file(w, ".github/x.md"),
     (w) => file(w, "docs/architecture/\u017Fecrets-migration-spec.md"), (w) => file(w, "docs/architecture/\u212Aey.md")],
-  out_of_scope: [(w) => file(w, "docs/architecture/a.md", { additions: 401 })],
+  // PLT-982 : une PR d'improver factice qui touche un juge, le test d'un juge, ou une skill avec
+  // son test dans le même diff n'est pas mergée par script (merge humain).
+  out_of_scope: [(w) => file(w, "docs/architecture/a.md", { additions: 401 }),
+    (w) => file(w, "scripts/optio/factory-review-publish.mjs"), // juge
+    (w) => file(w, "tests/harness/factory-review-publish-test.sh")], // test du juge
+  // PLT-982 : une skill et son test dans le même diff : le test qui garde la skill peut être
+  // affaibli avant son adoption par l'improver : pas de merge automatique.
+  skill_and_test: [
+    (w) => { w.merge.files = [{ ...w.merge.files[0], filename: ".agents/skills/repo-navigation/SKILL.md" },
+      { ...w.merge.files[0], filename: "tests/harness/notes-test.sh" }]; },
+    (w) => { w.merge.files = [{ ...w.merge.files[0], filename: "plugins/harness-core/skills/etat/SKILL.md" },
+      { ...w.merge.files[0], filename: "tests/x.sh" }]; }],
   file_mode: [(w) => file(w, "docs/architecture/a.md", { mode: "120000" }),
     (w) => file(w, "scripts/x.sh", { mode: "100755", baseMode: "000000" }), // nouvel exécutable
     (w) => file(w, "scripts/x.sh", { mode: "100755", baseMode: "100644" }), // rendu exécutable
@@ -192,6 +203,14 @@ test("renommage sur main : l'édition suit le fichier hors mandat et la PR est r
   const merge = mergeTree(repo);
   assert.deepEqual(merge.files.map((f) => [f.filename, f.mode]), [["docs/runbooks/AGENTS.md", "100644"]]);
   assert.ok(evaluate({ ...world(), merge }).includes("path_outside_mandate"));
+});
+test("garde-fou de l'improver : la skill seule ou le test seul n'active pas skill_and_test", () => {
+  const skillOnly = world();
+  file(skillOnly, "plugins/harness-core/skills/etat/SKILL.md");
+  assert.equal(evaluate(skillOnly).includes("skill_and_test"), false);
+  const testOnly = world();
+  file(testOnly, "tests/harness/notes-test.sh");
+  assert.equal(evaluate(testOnly).includes("skill_and_test"), false);
 });
 test("exécutable déjà exécutable dans main : accepté ; ajouté ou rendu exécutable : refusé (PLT-919)", (t) => {
   const seed = { "scripts/plain.sh": "echo 1\n", "scripts/run.sh": ["echo 1\n", 0o755] };

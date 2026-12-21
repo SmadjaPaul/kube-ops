@@ -124,7 +124,10 @@ for guard in scripts/optio/pr-gate.sh scripts/optio/pr-scope-check.sh scripts/op
   k8s/infrastructure/kustomization.yaml k8s/infrastructure/controllers/kustomization.yaml \
   k8s/infrastructure/security/kustomization.yaml k8s/infrastructure/security/policies/kustomization.yaml \
   AGENTS.md CLAUDE.md k8s/applications/platform/agentgateway/resources.yaml \
-  k8s/applications/platform/agentgateway/kustomization.yaml; do
+  k8s/applications/platform/agentgateway/kustomization.yaml \
+  tests/harness/factory-review-publish-test.sh tests/harness/factory-merge-decide.mjs \
+  tests/harness/optio-pr-scope-check-test.sh tests/harness/local-review-sign-test.sh \
+  tests/agent-guard/secret-helpers-test.sh; do
   run_case "guard-${guard##*/}" "[{\"path\":\"$guard\",\"additions\":1,\"deletions\":0}]"
   expect_rc 1 "guard-${guard##*/}"
   expect_out "chemin réservé" "guard-${guard##*/}"

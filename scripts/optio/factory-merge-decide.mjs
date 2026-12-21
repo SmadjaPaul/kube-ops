@@ -64,6 +64,13 @@ function instructionDocs() {
 }
 const INSTRUCTIONS = instructionDocs();
 
+// PLT-982 : garde-fou de l'improver. Une PR qui modifie une skill ET un test dans le même diff
+// peut affaiblir le test qui garde la skill avant son adoption par la boucle d'amélioration :
+// merge humain obligatoire. Chemins de skill (`.agents/skills/`, `plugins/*/skills/`) contre
+// chemins de test (`tests/`, `test/`).
+const SKILL_FILE = /(^|\/)skills\//;
+const TEST_FILE = /(^|\/)tests?\//;
+
 // Mandat élargi (décision de Paul du 17/12/2026, mode autonome) : tout chemin non réservé. Les chemins réservés sont
 // refusés par pr-scope-check.sh --strict (inScope) ; restent exclus ici : chemins non ASCII, fichiers cachés, MANDAT,
 // consignes d'agents (AGENTS.md, CLAUDE.md et documents qu'ils citent).
@@ -224,6 +231,7 @@ export function evaluate(snapshot, policy = POLICY) {
   // exécutable. Liens symboliques et sous-modules restent refusés.
   if (files.some((f) => !f.removed && f.mode !== "100644" && !(f.mode === "100755" && f.baseMode === "100755"))) no("file_mode");
   if (files.length && !inScope(files, policy.paths)) no("out_of_scope");
+  if (files.some((f) => SKILL_FILE.test(f.filename)) && files.some((f) => TEST_FILE.test(f.filename))) no("skill_and_test");
 
   if (changesRequested(reviews, events)) no("changes_requested");
   // Fermer la PR refusée et rouvrir la même tête ne lève pas la demande.
