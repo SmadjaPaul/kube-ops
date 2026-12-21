@@ -192,6 +192,11 @@ denied_as_source() { # <sql> <erreur attendue> : connexion directe du role sourc
   grep -q "$2" <<<"$out" || fail "refus inattendu ($1) : $out"
 }
 
+use_delivered_sql() {
+  cp "$tmp/delivered/"*.sql "$tmp/sql/"
+  chmod 644 "$tmp/sql/"*.sql
+}
+
 suite() {
   case_id=chargement
   reset_databases
@@ -291,11 +296,6 @@ SQL
   out="$(as_orilue 'SELECT username FROM fdw.interdit_table;')" && fail "table users lue : $out"
   grep -q 'permission denied for table users' <<<"$out" || fail "refus inattendu (table) : $out"
   ok
-}
-
-use_delivered_sql() {
-  cp "$tmp/delivered/"*.sql "$tmp/sql/"
-  chmod 644 "$tmp/sql/"*.sql
 }
 
 # --- SQL livre -------------------------------------------------------------------------------------
