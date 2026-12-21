@@ -228,7 +228,7 @@ data:
                 - name: optio-pi-daily-tokens
                   limit:
                     unit: Tokens
-                    amount: 60000000
+                    amount: 80000000
                   window:
                     rolling: 24h
                   onBudgetExceeded: Block
