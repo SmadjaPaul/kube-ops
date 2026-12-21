@@ -1073,6 +1073,38 @@ expect_counter "$dir" retried 1 pi-admitted-retry
 expect_posts "$dir" "/retry" 1 pi-admitted-retry
 cases=$((cases + 1))
 
+# PLT-909 : sur Pi, code/standard par défaut et code/strong pour agent:strong, seulement si
+# l image épinglée admet l alias (pi.models) ; sinon text/strong. Claude Code ne change pas.
+for setup in \
+  '-|["text/strong","code/standard"]|code/standard' \
+  'agent:strong|["text/strong","code/standard","code/strong"]|code/strong' \
+  'agent:strong|["text/strong","code/standard"]|text/strong' \
+  '-|["text/strong"]|text/strong'; do
+  IFS='|' read -r label models wanted <<<"$setup"
+  dir="$(setup_case "pi-model-$cases" linear-one-ticket.json optio-tasks-empty.json github-pulls-empty.json)"
+  set_repo "$dir" agent-harness
+  if [ "$label" != - ]; then
+    jq --arg l "$label" '.data.issues.nodes[0].labels.nodes += [{name: $l}]' \
+      "$dir/linear.json" >"$dir/linear.tmp" && mv "$dir/linear.tmp" "$dir/linear.json"
+  fi
+  pi_release_fixture agent-harness | jq --argjson m "$models" '.pi.models = $m' >"$dir/release.json"
+  OPTIO_PI_CREDENTIAL_ID=00000000-0000-4000-8000-000000000002 \
+    run_dispatch "$dir" --apply --pi-release "$dir/release.json"
+  expect_rc "$dir" 0 "pi-model-$wanted"
+  jq -e --arg w "$wanted" '.agentType == "pi" and .metadata.agentOptions.piModel == $w' \
+    <<<"$(body_of "$dir" "/api/tasks")" >/dev/null ||
+    fail "reason=wrong_pi_model label=$label models=$models body=$(body_of "$dir" "/api/tasks")"
+  cases=$((cases + 1))
+done
+# Hors Pi (aucune release), agent:strong reste sur Claude Code avec text/strong.
+dir="$(setup_case strong-without-pi linear-one-ticket.json optio-tasks-empty.json github-pulls-empty.json)"
+jq '.data.issues.nodes[0].labels.nodes += [{name: "agent:strong"}]' \
+  "$dir/linear.json" >"$dir/linear.tmp" && mv "$dir/linear.tmp" "$dir/linear.json"
+run_dispatch "$dir" --apply
+jq -e '.agentType == "claude-code" and .metadata.agentOptions.claudeModel == "text/strong"' \
+  <<<"$(body_of "$dir" "/api/tasks")" >/dev/null || fail "reason=strong_changed_claude_code"
+cases=$((cases + 1))
+
 # PLT-671 : admission initiale bornée sans canari ; la première preuve vient d'une tâche réelle.
 dir="$(setup_case pi-initial-admission linear-one-ticket.json optio-tasks-empty.json github-pulls-empty.json)"
 set_repo "$dir" agent-harness
@@ -3195,7 +3227,10 @@ gate_case_begin "19 ter. coupe-circuit Pi, décision de merge en essai, vérific
 # breaker_dir <dossier> <levées JSON> : une copie du coupe-circuit avec ces levées.
 breaker_dir() {
   mkdir -p "$1/breaker"
-  cp "$repo_root/scripts/optio/pi-breaker.sh" "$repo_root/scripts/optio/pi-breaker-policy.json" "$1/breaker/"
+  cp "$repo_root/scripts/optio/pi-breaker.sh" "$1/breaker/"
+  # Fixtures datées (2026-01-01) et --now réel : la borne d'âge (max_age_days) les écarterait.
+  # Elle est couverte par tests/harness/optio-pi-breaker-test.sh ; ici on teste le câblage du dispatcher.
+  jq 'del(.max_age_days)' "$repo_root/scripts/optio/pi-breaker-policy.json" >"$1/breaker/pi-breaker-policy.json"
   printf '%s\n' "$2" >"$1/breaker/pi-breaker-lifts.json"
 }
 

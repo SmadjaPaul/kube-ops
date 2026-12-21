@@ -111,6 +111,8 @@ jq -e --arg ts "$TS_JQ" --arg repo "$REPO_JQ" '
   and (.success | kinds) and (.lift_by | kinds) and (.success_sources | kinds)
   and (.consecutive_failures | posint) and (.window.size | posint) and (.window.max_failures | posint)
   and (.window.max_failures <= .window.size)
+  # PLT-958 : âge maximal (jours) d une tâche pour les règles de suite et de fenêtre ; facultatif.
+  and (if has("max_age_days") then (.max_age_days | posint) else true end)
   and ((.immediate + .functional + .neutral + .success) | length == (unique | length))
   and (if has("admission_rejections") then
     (.neutral | index("admission_rejected") != null)
@@ -147,6 +149,8 @@ jq -S --arg now "$now" --slurpfile p "$work/policy.json" --slurpfile s "$work/st
   --slurpfile l "$work/lifts.json" '
   $p[0] as $pol | $s[0].suspended as $prev
   | (map(.repo |= ascii_downcase | .seen = ([.finished_at, (.observed_at // .finished_at)] | max))) as $events
+  # PLT-958 : borne d âge des règles de suite et de fenêtre (finie avant : ignorée) ; absente : aucune borne.
+  | (if $pol | has("max_age_days") then ($now | fromdateiso8601) - $pol.max_age_days * 86400 | todateiso8601 else "" end) as $cutoff
   # Dernière levée valide par dépôt : signée par un login autorisé, jamais dans le futur.
   | ([$l[0].lifts[] | select(.by as $b | $pol.lift_by | index($b) != null) | select(.at <= $now)
       | .repo |= ascii_downcase] | group_by(.repo) | map({key: .[0].repo, value: (map(.at) | max)})
@@ -158,6 +162,8 @@ jq -S --arg now "$now" --slurpfile p "$work/policy.json" --slurpfile s "$work/st
       # constatée après la levée compte, même si la tâche avait une entrée plus ancienne.
       | [$events[] | select(.repo == $repo and .seen > $base)
          | select(.kind as $k | $pol.neutral | index($k) == null)
+         # Une tâche finie avant la borne d âge ne compte plus, sauf une sorte immédiate (violation, quota inconnu).
+         | select(.finished_at >= $cutoff or (.kind as $k | $pol.immediate | index($k) != null))
          # Un succès ne compte que venu d une source de confiance (merge prouvé) ; sinon ignoré.
          | select((.kind as $k | $pol.success | index($k) == null)
                   or (.source as $s | $pol.success_sources | index($s) != null))

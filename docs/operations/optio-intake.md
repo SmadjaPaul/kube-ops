@@ -98,6 +98,10 @@ mémoire partagée, même quand tu t'arrêtes sans travail. Un passage ne modifi
      Ne lance jamais la suite complète (mise run check, npm run check:local), même pour comparer avec main :
      la CI de la PR fait foi. Un outil absent du pod n'est pas à installer : signale-le dans la PR.
      Aucune commande en arrière-plan.
+     Revue (dépôt kube-ops) : factory-review relit ta PR après toi. Quand les autres checks sont verts, arrête-toi : ne l'attends
+     pas, ne le relance pas, ne pousse aucun commit pour lui. Un run annulé puis rejoué vert sous le même nom ne demande rien.
+     Si la tâche reprend sur un échec de factory-review, lis ses constats dans output.summary et output.text du check run, corrige
+     seulement ceux-là ; après deux corrections, ne pousse plus : écris ce qui reste dans un commentaire de la PR et arrête-toi.
      Avant chaque git push et gh pr create, exécute ce préflight hors réseau dans le clone cible :
      `pr_scope_preflight() { set -o pipefail; local base=origin/main mb stats lines files excl; git rev-parse --verify "$base" >/dev/null 2>&1 || { echo 'PR_SCOPE=BLOCKED reason=missing_origin_main'; return 2; }; mb=$(git merge-base "$base" HEAD) || return 2; stats=$(git diff --numstat --find-renames "$mb" HEAD | awk -F '\t' '$1 == "-" || $2 == "-" { bad=1; next } $3 ~ /(^|\/)(package-lock\.json|pnpm-lock\.yaml|yarn\.lock|go\.sum|Cargo\.lock|poetry\.lock|uv\.lock|Pipfile\.lock|mise\.lock)$|\.snap$|__snapshots__\/|^tests\/(.*\/)?(fixtures|testdata)\// { x += $1 + $2; next } $3 ~ /^[^\/]+\.md$|^docs\/(.*\/)?[^\/]+\.md$/ { x += $1 + $2; next } { a += $1; d += $2; f++ } END { if (bad) exit 2; print a+d, f+0, x+0 }') || { echo 'PR_SCOPE=FAIL reason=unmergeable_diff action=not_run'; return 2; }; read -r lines files excl <<<"$stats"; if (( excl > 4500 )); then echo "PR_SCOPE=FAIL excluded=$excl hard_max_excluded=4500 action=not_run"; return 1; fi; if (( lines > 1500 || files > 50 )); then echo "PR_SCOPE=FAIL lines=$lines files=$files hard_max=1500/50 action=not_run"; return 1; fi; if (( lines > 400 || files > 15 )); then echo "PR_SCOPE=WARN lines=$lines files=$files excluded_generated=$excl action=split_if_possible_else_add_taille_justifiee_line"; return 0; fi; echo "PR_SCOPE=PASS lines=$lines files=$files excluded_generated=$excl"; }`
      N'invoque ces opérations que sous la forme `pr_scope_preflight && git push ...` ou
@@ -183,6 +187,10 @@ la maison) ; dans agent-harness, dès que le diff touche un chemin reserved de s
 dès que le diff touche .github/, un garde-fou d'agent ou un MANDAT. Quand une de ces exceptions retient la PR,
 écris dans la description une ligne seule « Merge réservé à Paul : <raison> » : sans elle, la PR est reprise pour rien.
 En cas de doute, ne merge pas.
+Revue (dépôt kube-ops) : factory-review relit ta PR après toi. Quand les autres checks sont verts, arrête-toi : ne l'attends
+pas, ne le relance pas, ne pousse aucun commit pour lui. Un run annulé puis rejoué vert sous le même nom ne demande rien.
+Si la tâche reprend sur un échec de factory-review, lis ses constats dans output.summary et output.text du check run, corrige
+seulement ceux-là ; après deux corrections, ne pousse plus : écris ce qui reste dans un commentaire de la PR et arrête-toi.
 Ne lance jamais un apply OpenTofu ou Terraform, ni un workflow d'apply, sur Proxmox ou Talos.
 Si la demande sort du dépôt REPO, explique-le et n'ouvre pas de PR.
 >>>
@@ -223,7 +231,11 @@ place de la ligne Fixes, laisse la PR en
 brouillon, ne la merge pas et arrête-toi.
 Merge : tu ne merges pas. Ouvre la PR, rends-la verte si le dépôt dispose d'une CI puis arrête-toi : le merge
 est attendu de Paul ou du script de merge. Si la CI est suspendue, indique les preuves locales requises par le dépôt dans la PR.
-Un check en échec, annulé ou en attente se corrige à la place : corrige-le, pousse sur ta branche et laisse la CI repasser. N'utilise jamais
+Revue (dépôt kube-ops) : factory-review relit ta PR après toi. Quand les autres checks sont verts, arrête-toi : ne l'attends
+pas, ne le relance pas, ne pousse aucun commit pour lui. Un run annulé puis rejoué vert sous le même nom ne demande rien.
+Si la tâche reprend sur un échec de factory-review, lis ses constats dans output.summary et output.text du check run, corrige
+seulement ceux-là ; après deux corrections, ne pousse plus : écris ce qui reste dans un commentaire de la PR et arrête-toi.
+Un autre check en échec, annulé ou en attente se corrige à la place : corrige-le, pousse sur ta branche et laisse la CI repasser. N'utilise jamais
 --admin ni --auto et ne contourne aucun contrôle ni refus.
 Si la demande sort du dépôt REPO, explique-le et n'ouvre pas de PR.
 >>>

@@ -384,8 +384,11 @@ lus ni retenus. La garde ne couvre ni les tâches créées à la main ni le tria
    au lieu d'AUTRE-DEPOT (ou REPRISE). Le fichier est lu quand `--instructions` le donne,
    sinon téléchargé depuis `main` par `raw.githubusercontent.com` (hors quota de l'API GitHub) ; il n'est
    téléchargé que s'il y a au moins une création à faire.
-8. **Le modèle et le propriétaire** — par défaut `text/strong` (MiniMax par la passerelle), tâche de Paul
-   (`owner: me`). PLT-607 : le label `agent:claude` donne Sonnet, le label `agent:opus` donne Opus, sur
+8. **Le modèle et le propriétaire** — tâche de Paul (`owner: me`) sur la passerelle. PLT-909 : une tâche de
+   ticket qui part sur Pi demande `code/standard` (DeepSeek-Flash) ; avec le label `agent:strong` (ticket
+   difficile), `code/strong` (MiniMax-M4). Un alias absent de `pi.models` (`pi-release.json`, ce que
+   l'image épinglée admet) donne `text/strong`. Claude Code, la reprise d'un dépôt non natif et la
+   vérification après merge gardent `text/strong`. Aucun repli automatique entre modèles. PLT-607 : le label `agent:claude` donne Sonnet, le label `agent:opus` donne Opus, sur
    l'**abonnement Claude** : tâche de l'organisation (`owner: workspace`), `claudeModel` `sonnet` ou `opus`,
    fenêtre `200k`, sans credential. Une tâche de l'organisation ne reçoit ni la connexion privée de la
    passerelle ni les secrets de Paul ; Optio y injecte `CLAUDE_CODE_OAUTH_TOKEN` (`CLAUDE_AUTH_MODE` global

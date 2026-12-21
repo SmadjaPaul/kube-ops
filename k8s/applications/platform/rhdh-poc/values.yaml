@@ -131,6 +131,12 @@ metrics:
   serviceMonitor:
     enabled: true
 
+# Le plugin Kubernetes, en jeton de ServiceAccount, ignore caFile et appelle l’API par son IP : Node doit
+# connaître l’autorité du cluster.
+extraEnv:
+  - name: NODE_EXTRA_CA_CERTS
+    value: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+
 extraEnvFrom:
   - secretRef:
       name: rhdh-poc-mcp-token

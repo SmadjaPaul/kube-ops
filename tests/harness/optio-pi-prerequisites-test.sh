@@ -19,8 +19,8 @@ yq -r 'select(.kind == "ConfigMap" and .metadata.name == "agentgateway-config") 
 key='.llm.policies.apiKey.keys[] | select(.metadata.name == "optio-pi")'
 # shellcheck disable=SC2016 # litteral attendu dans la configuration
 [ "$(yq -r "$key | .key" "$tmp/config.yaml")" = '$OPTIO_PI_AGENTGATEWAY_KEY' ] || fail "cle optio-pi absente"
-[ "$(yq -r "$key | .allowedModels | join(\",\")" "$tmp/config.yaml")" = "text/strong,code/standard" ] ||
-  fail "optio-pi doit admettre exactement text/strong et code/standard (PLT-909)"
+[ "$(yq -r "$key | .allowedModels | join(\",\")" "$tmp/config.yaml")" = "text/strong,code/standard,code/strong" ] ||
+  fail "optio-pi doit admettre exactement text/strong, code/standard et code/strong (PLT-909)"
 [ "$(yq -r "$key | .budgets[] | .limit.unit + \" \" + (.limit.amount | tostring) + \" \" + .onBudgetExceeded" "$tmp/config.yaml")" \
   = "Tokens 60000000 Block" ] || fail "budget optio-pi inattendu"
 grep -q 'secretRef: {name: llm-optio--pi}' "$gateway/resources.yaml" || fail "envFrom llm-optio--pi absent"

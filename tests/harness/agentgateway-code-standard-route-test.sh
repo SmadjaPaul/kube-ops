@@ -45,8 +45,8 @@ route="$(jq -c --arg a "$alias_name" '.models[] | select(.name == $a)' "$work/ll
 
 admitted="$(jq -r --arg a "$alias_name" '[.policies.apiKey.keys[] | select(.allowedModels | index($a)) | .metadata.name] | join(",")' "$work/llm.json")"
 [[ "$admitted" == "optio-pi" ]] || fail "$alias_name must be admitted by optio-pi only (found: ${admitted:-none})"
-[[ "$(jq -c '.policies.apiKey.keys[] | select(.metadata.name == "optio-pi") | .allowedModels' "$work/llm.json")" == '["text/strong","code/standard"]' ]] \
-  || fail "optio-pi must admit exactly text/strong and code/standard"
+[[ "$(jq -c '.policies.apiKey.keys[] | select(.metadata.name == "optio-pi") | .allowedModels' "$work/llm.json")" == '["text/strong","code/standard","code/strong"]' ]] \
+  || fail "optio-pi must admit exactly text/strong, code/standard and code/strong"
 [[ "$(jq -r '.policies.apiKey.keys[] | select(.metadata.name == "optio-pi") | .budgets[0].limit.amount' "$work/llm.json")" == 60000000 ]] \
   || fail "optio-pi token budget must stay unchanged"
 [[ "$(jq -r '.models[] | select(.name == "text/strong") | .params.model' "$work/llm.json")" == MiniMax-M3 ]] || fail "text/strong must stay MiniMax-M3"
@@ -56,4 +56,7 @@ if ((${#errors[@]})); then
   printf '  - %s\n' "${errors[@]}" >&2
   exit 1
 fi
+# LibreChat reaches the same model through its own alias: code/standard stays a worker alias.
+[[ "$(jq -r '[.policies.apiKey.keys[] | select(.allowedModels | index("chat/fast")) | .metadata.name] | join(",")' "$work/llm.json")" == "librechat" ]] \
+  || { echo "agentgateway code/standard route contract: FAIL - chat/fast must be admitted by librechat only" >&2; exit 1; }
 echo "agentgateway code/standard route contract: PASS (code/standard -> DeepSeek-Flash, completions, optio-pi only, defaults unchanged)"

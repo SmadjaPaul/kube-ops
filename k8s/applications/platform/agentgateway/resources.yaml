@@ -116,13 +116,16 @@ data:
               metadata:
                 name: librechat
                 owner: librechat
+              # chat/fast (DeepSeek-Flash, default) and chat/strong (MiniMax-M4), same subscription. A web search
+              # answer reads several pages, hence the larger daily cap.
               allowedModels:
-                - text/fast
+                - chat/fast
+                - chat/strong
               budgets:
                 - name: librechat-daily-tokens
                   limit:
                     unit: Tokens
-                    amount: 200000
+                    amount: 2000000
                   window:
                     rolling: 24h
                   onBudgetExceeded: Block
@@ -220,6 +223,7 @@ data:
               allowedModels:
                 - text/strong
                 - code/standard
+                - code/strong
               budgets:
                 - name: optio-pi-daily-tokens
                   limit:
@@ -239,6 +243,16 @@ data:
           params:
             baseUrl: https://api.minimax.io/v1
             model: MiniMax-M3.1-Flash
+            apiKey: "$MINIMAX_API_KEY"
+        # LibreChat only: same MiniMax-M4 route and credential as the other M4 aliases.
+        - name: chat/strong
+          provider:
+            custom:
+              formats:
+                - type: completions
+          params:
+            baseUrl: https://api.minimax.io/v1
+            model: MiniMax-M4
             apiKey: "$MINIMAX_API_KEY"
         - name: text/strong
           provider:
@@ -270,6 +284,18 @@ data:
                 - type: completions
                 - type: messages
                   path: /anthropic/v1/messages
+          params:
+            baseUrl: https://api.minimax.io/v1
+            model: MiniMax-M4
+            apiKey: "$MINIMAX_API_KEY"
+        # PLT-909: worker capability for difficult tickets (label agent:strong). Same MiniMax-M4
+        # route and subscription credential as above, admitted by optio-pi only, no fallback.
+        # Completions only: the consumer is Pi.
+        - name: code/strong
+          provider:
+            custom:
+              formats:
+                - type: completions
           params:
             baseUrl: https://api.minimax.io/v1
             model: MiniMax-M4
@@ -330,6 +356,16 @@ data:
             baseUrl: https://api.minimax.io/v1
             model: DeepSeek-Flash
             apiKey: "$MINIMAX_API_KEY"
+        # LibreChat only: same DeepSeek V4.1 Flash route and credential as code/standard.
+        - name: chat/fast
+          provider:
+            custom:
+              formats:
+                - type: completions
+          params:
+            baseUrl: https://api.minimax.io/v1
+            model: DeepSeek-Flash
+            apiKey: "$MINIMAX_API_KEY"
         - name: text/research
           provider:
             custom:
@@ -360,7 +396,7 @@ spec:
       # Bump when the config or envFrom secret contract changes so the
       # process starts with the current runtime configuration.
       annotations:
-        checksum/agentgateway-runtime: plt-775-personal-default-m4-v1-review-gate-key-v1-plt-768-review-default-v1-plt-746-engineering-default-v1
+        checksum/agentgateway-runtime: plt-775-personal-default-m4-v1-review-gate-key-v1-plt-768-review-default-v1-plt-746-engineering-default-v1-plt-909-code-strong-v1
     spec:
       automountServiceAccountToken: false
       securityContext:

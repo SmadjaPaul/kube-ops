@@ -28,12 +28,20 @@ spec:
                   secretKeyRef:
                     name: librechat-credentials-env
                     key: OPENID_SESSION_SECRET
+              # Web search (Tavily). Optional: LibreChat starts without the key.
+              - name: TAVILY_API_KEY
+                valueFrom:
+                  secretKeyRef:
+                    name: librechat-websearch-env
+                    key: TAVILY_API_KEY
+                    optional: true
         librechat:
           configEnv:
             # PLT-496: only the custom endpoint "Personal Agentgateway" is offered. The secret is no longer
             # named OPENAI_API_KEY, which enabled LibreChat's built-in OpenAI endpoint (api.openai.com,
             # blocked by egress: model fetch and title generation timed out).
-            ENDPOINTS: custom
+            # `agents` carries the web search tool; capabilities below allow that tool only.
+            ENDPOINTS: custom,agents
             ALLOW_REGISTRATION: "false"
             ALLOW_EMAIL_LOGIN: "false"
             ALLOW_EMAIL_LOGIN_OVERRIDE: "false"
@@ -54,16 +62,55 @@ spec:
             OPENID_USE_END_SESSION_ENDPOINT: "true"
           configYamlContent: |
             version: 1.0.8
+            webSearch:
+              tavilyApiKey: "${TAVILY_API_KEY}"
+              searchProvider: tavily
+              scraperProvider: tavily
+              rerankerType: none
+            modelSpecs:
+              prioritize: true
+              list:
+                - name: rapide
+                  label: "Rapide (DeepSeek V4.1 Flash)"
+                  default: true
+                  webSearch: true
+                  preset:
+                    endpoint: Personal Agentgateway
+                    model: chat/fast
+                    promptPrefix: |
+                      Tu es l'assistant privé de la famille (LibreChat, librechat.smadja.dev). Ton modèle est DeepSeek V4.1 Flash, servi par
+                      MiniMax. Tu n'es ni Claude ni ChatGPT.
+                      Date du jour : {{current_date}}. Personne connectée : {{current_user}}.
+                      Réponds en français sauf demande contraire, de façon courte et directe.
+                      Ton seul outil est la recherche web : utilise-la pour l'actualité et tout fait récent ou incertain, et cite
+                      tes sources. Tu n'as accès ni aux fichiers de l'appareil, ni à la maison, ni aux e-mails, et tu ne gardes
+                      aucune mémoire d'une conversation à l'autre : dis-le simplement si on te le demande.
+                - name: approfondi
+                  label: "Approfondi (MiniMax M4)"
+                  webSearch: true
+                  preset:
+                    endpoint: Personal Agentgateway
+                    model: chat/strong
+                    promptPrefix: |
+                      Tu es l'assistant privé de la famille (LibreChat, librechat.smadja.dev). Ton modèle est MiniMax M4, servi par
+                      MiniMax. Tu n'es ni Claude ni ChatGPT.
+                      Date du jour : {{current_date}}. Personne connectée : {{current_user}}.
+                      Réponds en français sauf demande contraire, de façon courte et directe.
+                      Ton seul outil est la recherche web : utilise-la pour l'actualité et tout fait récent ou incertain, et cite
+                      tes sources. Tu n'as accès ni aux fichiers de l'appareil, ni à la maison, ni aux e-mails, et tu ne gardes
+                      aucune mémoire d'une conversation à l'autre : dis-le simplement si on te le demande.
             endpoints:
+              agents:
+                capabilities: [web_search]
               custom:
                 - name: Personal Agentgateway
                   apiKey: "${AGENTGATEWAY_API_KEY}"
                   baseURL: http://agentgateway.agentgateway.svc.cluster.local:4000/v1
                   models:
-                    default: [text/fast]
+                    default: [chat/fast, chat/strong]
                     fetch: false
                   titleConvo: true
-                  titleModel: text/fast
+                  titleModel: chat/fast
                   summarize: false
                   modelDisplayLabel: Personal Agentgateway
           imageVolume:
