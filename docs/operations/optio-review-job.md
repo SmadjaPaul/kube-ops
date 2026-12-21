@@ -202,6 +202,30 @@ Les lectures et créations de Secrets ci-dessous s'exécutent depuis `homelab-in
    Vérifier que le verdict est lié au SHA exact, publié par `homelab-optio-reviewer[bot]` et lisible par `pr-gate.sh`. Aucun commit ni push du runner. Tant qu'aucun canari n'a été relu, le runner reste suspendu.
 7. **Activer** (lot 5d, PR distincte, non préparée ici) : ne définir `suspend: false` qu'après le canari relu et la décision de poursuivre. `"apply": false` reste en place dans `pi-merge-policy.json` jusqu'à une preuve RUNTIME complète et un changement distinct par Paul. Le runner ne doit pas être activé si l'App, un des Secrets ou la preuve du canari manque.
 
+## Déclencheur dormant : suppression en attente du registre (PLT-981)
+
+`review-runner` est le seul déclencheur périodique de la revue Pi dans ce dépôt. `suspend: true` depuis le
+lot 2b, il ne déclenche rien : le planificateur ne crée aucun Job, et le lancement manuel `run-cronjob` reste
+le seul chemin. PLT-981 retire les déclencheurs dormants. Supprimer ce CronJob est une suppression : elle
+demande une entrée dans le registre des opérations d'Atlas (`docs/registre-operations.md`) et l'accord de Paul.
+
+**Registre illisible** le 21/12 depuis le pod Optio : Atlas est privé, `docs/registre-operations.md` n'est pas
+lisible (réponse HTTP 404). Aucune suppression n'est faite par la PR PLT-981 de ce dépôt. Ligne à inscrire au
+registre avant la suppression :
+
+| Date | Ticket | Dépôt | Opération | Preuve avant | Preuve après |
+|---|---|---|---|---|---|
+| 2026-12-21 | PLT-981 | kube-ops | supprimer le CronJob `factory-review-control/review-runner` (`suspend: true`, aucun passage) | STATIC : `suspend: true` dans `k8s/optional/factory-review/review-runner-cronjob.yaml` | RUNTIME : Argo `Synced` à la révision, CronJob absent du cluster, ligne retirée de `cronjob-run.tsv` |
+
+Ce que la suppression emporte, pour la décision de Paul : `review-runner-cronjob.yaml` (109 lignes) et
+`review-runner-rbac.yaml` (67 lignes), le compte `review-runner` de `serviceaccounts.yaml`, leur entrée dans
+`kustomization.yaml`, la ligne `factory-review-control/review-runner` de
+`k8s/infrastructure/security/agent-operator/cronjob-run.tsv` et l'entrée correspondante de la VAP
+`agent-operator-cronjob-run`, les assertions de `tests/harness/optio-review-manifests-test.sh`, puis le code du
+runner (`scripts/optio/review-runner*.mjs`, `scripts/optio/factory-review-run.mjs`) et ses tests. Sans CronJob
+de référence, `run-cronjob` n'a plus de pod template admis : la revue Pi n'a plus de chemin de lancement dans
+ce dépôt. Les sondes Optio de PLT-739 et PLT-699 ne sont pas dans Git (interface Optio) : aucune ligne ici.
+
 ## Retour arrière
 
 Lots 1 à 3 : retirer les fichiers, rien ne tourne. Après activation : retirer le chemin de l'ApplicationSet,
