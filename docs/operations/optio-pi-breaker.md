@@ -40,7 +40,8 @@ passage à l'autre, jamais antérieure à `finished_at`, obligatoire quand le co
 
 ## Levée : Paul seul
 
-Une suspension ne tombe que par une levée valide : login dans `lift_by`, date postérieure au début de la
+Une suspension due à une sorte immédiate ne tombe que par une levée valide ; une suspension « de suite » ou
+« fenêtre » tombe aussi d'elle-même quand ses échecs dépassent la borne d'âge (7 jours, voir Règles). Levée valide : login dans `lift_by`, date postérieure au début de la
 suspension et non future. Après une levée, seuls les événements finis ou constatés après elle comptent
 (`observed_at`, à défaut `finished_at`) : une violation découverte après la levée suspend de nouveau. Effacer l'état ne
 lève rien : la suspension est recalculée depuis les événements postérieurs à la dernière levée. Une levée
