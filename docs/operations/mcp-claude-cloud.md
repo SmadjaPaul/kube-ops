@@ -18,9 +18,10 @@ pour le chemin réseau (Gateway, tunnel, Service) ; la liste d'outils par le por
 | Identifiants amont | ceux en lecture déjà montés pour la route `engineering`, et le jeton RHDH |
 | Listes vides | `prompts/list`, `resources/list` et `resources/templates/list` répondent une liste vide (voir ci-dessous) |
 
-agentgateway 1.8.1 annonce toujours `prompts` et `resources`, même si aucun amont n'en a. Le portail demande
-donc `prompts/list` ; la passerelle relaie l'erreur `-32601` d'un amont, et la synchronisation échoue avec
-0 outil (relevé le 22/12/2026). `failureMode: failOpen` ne suffit pas : si tous les amonts refusent, l'erreur
+agentgateway 1.8.1 annonce toujours `prompts` et `resources`, même si aucun amont n'en a. La synchronisation du
+portail échouait avec 0 outil (relevé le 22/12/2026). Déduction, non observée dans une trace du portail : il demande
+`prompts/list` parce que `prompts` est annoncé, et la passerelle lui relaie l'erreur `-32601` d'un amont.
+`failureMode: failOpen` ne suffit pas : si tous les amonts refusent, l'erreur
 reste. Une transformation de la seule route `claude-cloud` remplace cette erreur par une liste vide.
 
 GitHub et Linear sont absents : une session cloud a déjà ses propres accès.

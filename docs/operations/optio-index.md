@@ -11,7 +11,7 @@ Guides d'exploitation d'Optio dans `docs/operations/`, un par sujet :
 - [optio-gateway.md](optio-gateway.md) — travail privé par Agentgateway, vérification des journaux, retour arrière.
 - [optio-mcp-lecture.md](optio-mcp-lecture.md) — lecture GitHub et Linear par la route MCP `optio` (PLT-961), clé, gestes de Paul.
 - [optio-pi-breaker.md](optio-pi-breaker.md) — coupe-circuit de l'admission Pi : règles, levée par Paul seul, échec fermé.
-- [optio-review-job.md](optio-review-job.md) — Job Kubernetes de revue Pi hors d'Optio : lots, rendu du Job, gestes du propriétaire.
+- [optio-review-job.md](optio-review-job.md) — Job Kubernetes de revue Pi hors d'Optio : état réel (aucun lanceur), rendu et admission du Job, reste du retrait.
 - [optio-intake.md](optio-intake.md) — prise des tickets Linear par l'orchestrateur, configuration et limites.
 - [optio-triage.md](optio-triage.md) — le triage planifié : tickets rendus prenables, découpés, bloqués, soldés.
 - [optio-review.md](optio-review.md) — revue et merge automatiques, ce qui bloque un merge, retour arrière.
