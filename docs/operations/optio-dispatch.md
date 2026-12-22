@@ -75,7 +75,7 @@ même sans fichier de release. L'agent ouvre la PR et fournit les preuves requis
 `pi-release.json` rejoignent cette liste dès la lecture de la release : aucune tâche LLM ne reçoit la consigne
 AUTRE-DEPOT ou REPRISE. Aucune consigne ne demande de merge ni de passage en prête
 (PLT-1027). Pour un dépôt
-de `LOW_RISK_JSON` (aujourd'hui agent-harness : cinq comptes rendus et notices d'outils de `docs/`, cités un par un ;
+de `LOW_RISK_JSON` (aujourd'hui agent-harness : trois comptes rendus et notices d'outils de `docs/`, cités un par un ;
 `README.md`, les politiques et tout nouveau fichier sont sensibles), la consigne FAIBLE-RISQUE ([optio-intake.md](optio-intake.md)) s'ajoute encore. Son merge est suspendu (PLT-1027, restriction
 de D-2026-12-01-01) : la reprise d'une PR verte, créée une fois par tête, s'arrête sans écriture. Retrait du code :
 suite séparée.
