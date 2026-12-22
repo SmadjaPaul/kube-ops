@@ -34,7 +34,11 @@ runner_ns = set(sets.values())
 CIDR = {("homelab-infra-ci-arc", "10.0.20.51/32", "8006"), ("homelab-infra-ci-arc", "10.0.20.1/32", "443")}
 ENTITY = {("homelab-infra-ci-arc", "host", "8123"), ("homelab-infra-ci-arc", "remote-node", "8123"),
           ("homelab-iac-pilot-arc", "host", "8123"), ("homelab-iac-pilot-arc", "remote-node", "8123"),
-          ("kube-ops-ci-arc", "kube-apiserver", "*"), ("agent-harness-sentinel-arc", "kube-apiserver", "*")}
+          ("kube-ops-ci-arc", "kube-apiserver", "6443"), ("agent-harness-sentinel-arc", "kube-apiserver", "6443")}
+APP = {("homelab-infra-ci-arc", "polyfin", "80"), ("homelab-iac-pilot-arc", "polyfin", "80"),
+       ("homelab-iac-pilot-arc", "polyfin", "8096"), ("homelab-iac-pilot-arc", "aiostreams", "3000")}
+# Tout acces declare ci-dessus est aussi obligatoire : sans lui, des jobs echouent.
+REQUIRED = CIDR | ENTITY | APP
 
 def targets(policy):
     labels = (policy["spec"].get("endpointSelector") or {}).get("matchLabels") or {}
@@ -54,7 +58,7 @@ def errors(base, policies, clusterwide, rollback):
                 or e["operator"] == "In" and not runner_ns & set(e["values"]) for e in sel.get("matchExpressions") or []):
             continue
         out += [f"{p['metadata']['name']} opens egress to every endpoint" for r in p["spec"].get("egress") or [] if r]
-    dns = set()
+    dns, seen = set(), set()
     for p in policies:
         if p["metadata"]["namespace"] not in runner_ns:
             continue
@@ -67,15 +71,14 @@ def errors(base, policies, clusterwide, rollback):
                 nets = list(rule.get("toCIDR") or []) + [c["cidr"] for c in rule.get("toCIDRSet") or []]
                 private = [c for c in nets if any(ipaddress.ip_network(c).overlaps(ipaddress.ip_network(n))
                            for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))]
+                apps = [e["matchLabels"].get("k8s:app.kubernetes.io/name") for e in rule.get("toEndpoints") or [] if e.get("matchLabels")]
+                seen |= {(s, v, port) for v in nets + (rule.get("toEntities") or []) + apps for port in ports}
                 for kind, values, allowed in (("cidr", private, CIDR), ("entity", rule.get("toEntities") or [], ENTITY)):
                     out += [f"{p['metadata']['name']}: undeclared {kind} {v} port {port} for {s}"
                             for v in values for port in ports if (s, v, port) not in allowed]
                 if not any(k.startswith("to") and k != "toPorts" for k in rule):
                     out.append(f"{p['metadata']['name']}: egress rule without destination")
-    # Seul acces prive sans autre garde : les jobs Home Assistant en dependent.
-    if not any("homelab-iac-pilot-arc" in targets(p) and "host" in (r.get("toEntities") or []) and "8123" in str(r.get("toPorts"))
-               for p in policies for r in p["spec"].get("egress") or []):
-        out.append("homelab-iac-pilot-arc: Home Assistant rule missing")
+    out += [f"{s}: required access to {v} port {port} missing" for s, v, port in sorted(REQUIRED - seen)]
     out += [f"{s}: no DNS rule with the DNS proxy" for s in sorted(set(sets) - dns)]
     back = set(rollback["spec"]["endpointSelector"]["matchExpressions"][0]["values"])
     if back != runner_ns:
@@ -100,12 +103,26 @@ def anywhere(b, p, c, r): p[-1]["spec"]["egress"].append({"toPorts": [{"ports": 
 def node(b, p, c, r): p[-1]["spec"]["egress"].append({"toEntities": ["host"]})
 def no_dns(b, p, c, r):
     for x in p: x["spec"]["egress"] = [e for e in x["spec"]["egress"] if "53" not in str(e.get("toPorts"))]
-def no_ha(b, p, c, r): p[:] = [x for x in p if x["metadata"]["name"] != "arc-runners-homelab-iac-pilot-home-assistant"]
+def without(name, port):
+    def drop(b, p, c, r):
+        for x in p:
+            if x["metadata"]["name"] == name: x["spec"]["egress"] = [e for e in x["spec"]["egress"] if f"'{port}'" not in str(e.get("toPorts"))]
+    drop.__name__ = f"without {name} {port}"
+    return drop
+LOST = [without("arc-runners-homelab-iac-pilot-home-assistant", 8123), without("arc-runners-homelab-infra-home-assistant", 8123),
+        without("arc-runners-homelab-infra-proxmox-api", 8006), without("arc-runners-homelab-infra-unifi-api", 443),
+        without("arc-runners-homelab-infra-polyfin-api", 80), without("arc-runners-homelab-iac-pilot-egress", 8096),
+        without("arc-runners-homelab-iac-pilot-egress", 3000), without("incident-sentinel-egress", 6443)]
+def any_port(b, p, c, r):
+    for x in p:
+        for e in x["spec"]["egress"]:
+            if "kube-apiserver" in (e.get("toEntities") or []): e.pop("toPorts", None)
 def other_global(b, p, c, r): c.append({"kind": b["kind"], "metadata": {"name": "x"}, "spec": {"endpointSelector": {}, "egress": [{"toEntities": ["all"]}]}})
 def stale_rollback(b, p, c, r): r["spec"]["endpointSelector"]["matchExpressions"][0]["values"].pop()
-for m in (no_exclusion, wide, anywhere, node, no_dns, no_ha, other_global, stale_rollback):
+MUTATIONS = [no_exclusion, wide, anywhere, node, no_dns, any_port, other_global, stale_rollback, *LOST]
+for m in MUTATIONS:
     assert mutate(m), f"self-test: {m.__name__} accepted"
-print(f"ARC_RUNNERS_NETWORK=PASS scale_sets={len(sets)} namespaces={len(runner_ns)} mutations=8")
+print(f"ARC_RUNNERS_NETWORK=PASS scale_sets={len(sets)} namespaces={len(runner_ns)} mutations={len(MUTATIONS)}")
 PY
 python3 -I "$tmp/check.py"
 

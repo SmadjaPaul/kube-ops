@@ -1,6 +1,6 @@
 # Réseau des runners CI
 
-Les politiques d'un scale set (`k8s/optional/github-actions-arc*/`) sont toute sa sortie réseau, DNS compris. Le test `tests/harness/arc-runners-network-contract-test.sh` liste les accès privés admis ; un nouvel accès s'ajoute dans la politique du scale set et dans ce test.
+Les politiques d'un scale set (`k8s/optional/github-actions-arc*/`) décrivent sa sortie réseau, DNS compris. Le test `tests/harness/arc-runners-network-contract-test.sh` liste les accès privés admis, avec leur port, et exige leur présence ; un nouvel accès s'ajoute dans la politique du scale set et dans ce test.
 
 ## Relevé des flux (lecture seule)
 
@@ -14,18 +14,29 @@ Hubble garde ses événements en mémoire, dans un tampon commun à tout le nœu
 
 Un relevé ne voit que les jobs qui tournent. Il doit couvrir un plan de chaque racine locale : Proxmox, UniFi, Home Assistant, Polyfin et AIOStreams, puis l'export quotidien de Home Assistant.
 
-## API Talos
+Avant de fusionner un retrait d'accès :
 
-Aucune règle n'ouvre l'API Talos (TCP 50000) aux runners. Un `plan` de `terraform/proxmox` ne la contacte pas ; un `apply` qui change la configuration des nœuds ou renouvelle le kubeconfig la contacte. Avant un tel `apply` par la CI, ajouter une règle précise au scale set et la déclarer dans le test.
+- chaque tranche du relevé finit par `FLOW_SURVEY=COMPLETE` ;
+- aucune ligne n'a `clusterwide-dns-kubeapi` seule dans `allowed_by`. Une telle ligne bloque la fusion : ajouter d'abord la règle précise, puis refaire le relevé.
 
-## Retour arrière sans runner ni GitHub
+## Accès fermés : API Talos et SSH Proxmox
+
+Aucune règle n'ouvre l'API Talos (TCP 50000) aux runners. Un `plan` de `terraform/proxmox` ne la contacte pas ; un `apply` qui change la configuration des nœuds ou renouvelle le kubeconfig la contacte. Aucune règle n'ouvre non plus SSH (TCP 22) vers l'hôte Proxmox : le provider peut s'en servir pendant un `apply`, par exemple pour créer un disque de VM depuis une image. Avant un tel `apply` par la CI, ajouter une règle précise au scale set et la déclarer dans le test.
+
+## Retour arrière sans runner
 
 Les politiques Cilium s'additionnent. Un manifeste séparé rend l'ancien accès sans modifier l'objet géré par Argo CD, que `selfHeal` rétablirait. Geste réservé à Paul ou à un agent Mac mandaté :
 
 ```bash
+git fetch origin main   # si GitHub ne répond pas, continuer avec la dernière copie locale
+f=$(mktemp)
+git show origin/main:docs/runbooks/arc-runners-network-rollback.yaml > "$f"
 cd ../homelab-infra
-just kubectl apply -f ../kube-ops/docs/runbooks/arc-runners-network-rollback.yaml
+just kubectl apply --dry-run=server -f "$f"   # doit réussir avant la suite
+just kubectl apply -f "$f"
 ```
+
+L'essai `--dry-run=server` se fait aussi une fois avant la fusion, depuis la branche : il prouve que l'API accepte le manifeste.
 
 Ensuite, revert de la PR dans GitHub. Argo CD lit Git directement, sans runner. Quand le revert est synchronisé, supprimer le manifeste temporaire :
 
