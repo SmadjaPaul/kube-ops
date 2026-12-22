@@ -135,7 +135,7 @@ donne le nombre.
 | `quota` | `usage limit`, `weekly limit`, `429`, `rate limit`, `too many requests`, `quota` |
 | `budget de requêtes` | `error_max_turns`, `budget`, `request limit`, `request budget`, `turn limit` |
 | `pod en panne` | `Timed out waiting for pod`, `Pod needs recovery`, `Pod is recovering`, `pod`, `container`, `crash`, `oom`, `out of memory`, `evict`, `imagepullback`, `terminated` |
-| `model_tool_parse` | `agent arrêté sans PR` avec `]<]minimax[>[` dans le résumé du résultat (`resultSummary`, PLT-955) |
+| `model_tool_parse` | `agent arrêté sans PR` et résumé du résultat (`resultSummary`) qui finit par `]<]minimax[>[</invoke>` (PLT-955) |
 | `outil absent` | `command not found`, `not installed`, `no such file`, `executable not found`, `unknown command` |
 | `agent arrêté sans PR` | `did not open a pull request` |
 | `délai dépassé` | `timed out`, `timeout` |

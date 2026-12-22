@@ -603,14 +603,17 @@ expect_missing "agent arrêté sans PR" weekly-revue
 cases=$((cases + 1))
 
 # PLT-955 : un appel d'outil MiniMax rendu en texte dans le résumé n'est pas « sans PR »,
-# même pour une revue : aucun outil ne s'est exécuté. Données fictives.
+# même pour une revue. Une vérification réussie qui cite le marqueur (p-3) n'est pas un blocage. Données fictives.
 cat >"$tmp/tool-parse.json" <<'JSON'
 [{"id": "p-1", "title": "[PLT-904] x", "state": "needs_attention", "ticketExternalId": "PLT-904",
   "errorMessage": "needs_attention, did not open a pull request",
-  "resultSummary": "Je modifie.\n]<]minimax[>[<invoke name=\"Edit\">", "updatedAt": "2026-11-29T10:00:00.000Z"},
+  "resultSummary": "Je modifie.\n]<]minimax[>[<invoke name=\"Edit\">x]<]minimax[>[</invoke>\n", "updatedAt": "2026-11-29T10:00:00.000Z"},
  {"id": "p-2", "title": "[REVUE PR-2223 4a7a5a56]", "state": "needs_attention", "ticketExternalId": "PLT-905",
   "errorMessage": "needs_attention, did not open a pull request",
-  "resultSummary": "]<]minimax[>[<invoke name=\"Read\">", "updatedAt": "2026-11-29T11:00:00.000Z"}]
+  "resultSummary": "]<]minimax[>[<invoke name=\"Read\">x]<]minimax[>[</invoke>", "updatedAt": "2026-11-29T11:00:00.000Z"},
+ {"id": "p-3", "title": "[PLT-906] vérification RUNTIME", "state": "needs_attention", "ticketExternalId": "PLT-906",
+  "errorMessage": "needs_attention, did not open a pull request",
+  "resultSummary": "Le motif ]<]minimax[>[</invoke> est classé.\nOPTIO_VERIF=PASS", "updatedAt": "2026-11-29T12:00:00.000Z"}]
 JSON
 
 run_report --weekly --input "$tmp/tool-parse.json" --hours 1000000

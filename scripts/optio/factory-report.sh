@@ -424,15 +424,16 @@ def causes:
   [["quota", "usage limit|weekly limit|(^|[^0-9a-z])429([^0-9a-z]|$)|rate limit|too many requests|\\bquota\\b"],
    ["budget de requêtes", "error_max_turns|\\bbudget\\b|request limit|request budget|turn limit"],
    ["pod en panne", "Timed out waiting for pod|Pod needs recovery|Pod is recovering|\\bpod\\b|container|crash|\\boom\\b|out of memory|evict|imagepullback|terminated"],
-   ["model_tool_parse", "model_tool_parse"],
+   ["model_tool_parse", "(?!)"],
    ["outil absent", "command not found|not installed|no such file|executable not found|unknown command"],
    ["agent arrêté sans PR", "did not open a pull request"],
    ["délai dépassé", "timed? ?out|timeout"],
    ["accès refusé", "permission denied|access denied|\\bforbidden\\b|\\bunauthorized\\b|\\b401\\b|\\b403\\b|token expired|refused"],
    ["PR bloquée", "\\bpr\\b|pull request|merge conflict|\\bconflict\\b|checks? failing|ci_failing|ci failing|blocked|scope hold"]];
 
-# PLT-955 : $parse (marqueur d'appel d'outil MiniMax rendu en texte dans resultSummary)
-# remplace la cause « agent arrêté sans PR », et elle seule.
+# PLT-955 : $parse (resultSummary finit par un appel d'outil MiniMax rendu en texte)
+# remplace la cause « agent arrêté sans PR », et elle seule. Dans la table, le motif « (?!) »
+# ne correspond à aucun message : la ligne fixe seulement l'ordre d'affichage.
 def cause_of($reason; $checks; $conflict; $parse):
   (([causes[] | select(.[1] as $p | ($reason | test($p; "i"))) | .[0]] | .[0])
    // (if ($checks == "failing" or $checks == "conflicts" or $conflict)
@@ -494,7 +495,7 @@ def norm_task:
   | (((($t.errorMessage? // "") | norm_text | split("Agent stderr")[0]) // "")
      | one_line | .[0:300]) as $reason
   | (($t.resultSummary? // "") | norm_text | one_line) as $summary
-  | ($summary | contains("]<]minimax[>[")) as $parse
+  | ($summary | endswith("]<]minimax[>[</invoke>")) as $parse
   | (($t | ticket_of) | one_line) as $ticket
   | (($t | pr_of) | one_line) as $pr
   | (($t.agentType? // "") | norm_text | one_line) as $agent

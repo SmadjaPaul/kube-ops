@@ -58,9 +58,11 @@ supprime rien, ne merge rien et n'écrit rien dans Optio (requêtes `GET` seulem
    suivante. Après 2 tentatives hors quota (6 tâches au total) : commentaire `tentatives épuisées <tâche>` avec
    le geste attendu et label `Needs-operator`. Un ticket assigné ou déjà bloqué n'est pas touché ; chaque
    commentaire n'est posté qu'une fois.
-   **Appel d'outil rendu en texte** (PLT-955) — une tâche « sans PR » dont le `resultSummary` contient
-   `]<]minimax[>[` est classée « appel d'outil rendu en texte (model_tool_parse) ». Elle compte comme une
+   **Appel d'outil rendu en texte** (PLT-955) — une tâche « sans PR » dont le `resultSummary` finit par
+   `]<]minimax[>[</invoke>` est classée « appel d'outil rendu en texte (model_tool_parse) ». Elle compte comme une
    tentative : une relance au plus, puis `Needs-operator`. Le texte du résumé n'est jamais recopié.
+   Une revue ou une vérification finie ainsi compte dans les causes d'échec récurrentes ; citer le marqueur
+   dans un résumé normal ne compte pas.
    Après `error_max_turns` (PLT-603), pas de deuxième tentative : le plafond est atteint dès la première.
    **Plafonds du runner Pi** (PLT-667) — le runner nomme le plafond atteint : `max_turns: Pi turn limit reached
    (<n>) (error_max_turns)` et `max_tool_calls: Pi tool call limit reached (<n>)`. Le premier est classé « budget
