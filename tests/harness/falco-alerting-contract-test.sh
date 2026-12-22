@@ -57,7 +57,7 @@ jq -e '
     and $muet != null and $muet < $falco and $r[$muet].receiver == "null"
     and $falco != null and $general != null and $falco < $general
     and $r[$falco].receiver == "ntfy-falco"
-    and ($r[$falco].group_by | sort) == ["alertname", "k8s_ns_name", "rule"]
+    and ($r[$falco].group_by | sort) == ["alertname", "k8s_ns_name", "k8s_pod_name", "rule"]
     and $r[$falco].group_interval == "1h"' "$work/am.json" >/dev/null ||
   fail "route FalcoCritical absente, mal placee ou mal groupee"
 # Receiver : meme fichier d'URL que la route generale, une alerte par message, et aucun autre champ
@@ -201,9 +201,9 @@ YAML
   # Cas negatif : sans les regles locales, la meme capture ne donne pas d'evenement critical.
   echo '[]' >"$work/none.yaml"
   expect stdout-socket demo "Notice|$stdout_rule|true" "$work/none.yaml"
-  echo "FALCO_RULES_FIRE=PASS"
+  falco_run="FALCO_RULES_VALIDATE=PASS FALCO_RULES_FIRE=PASS"
 else
-  echo "FALCO_RULES_VALIDATE=NOT_TESTED FALCO_RULES_FIRE=NOT_TESTED reason=FALCO_BIN_or_FALCO_RULES_unset"
+  falco_run="FALCO_RULES_VALIDATE=NOT_TESTED FALCO_RULES_FIRE=NOT_TESTED reason=FALCO_BIN_or_FALCO_RULES_unset"
 fi
 
-echo "FALCO_ALERTING=PASS"
+echo "FALCO_ALERTING=PASS STATIC; $falco_run"

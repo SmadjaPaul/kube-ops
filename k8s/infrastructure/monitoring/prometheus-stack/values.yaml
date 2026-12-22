@@ -479,10 +479,11 @@ alertmanager:
           matchers: ['alertname = FalcoCritical', 'rule = "Drop and execute new binary in container"', 'k8s_ns_name = ""']
         # PLT-1030: Falco events pushed by falcosidekick (critical and above). The
         # labels carry the event time, so each event is a new alert: group them
-        # by rule and namespace.
+        # by rule, namespace and pod. A second pod gets its own message after
+        # group_wait; a burst in one pod gives one message per hour.
         - receiver: ntfy-falco
           matchers: ['alertname = FalcoCritical']
-          group_by: [alertname, rule, k8s_ns_name]
+          group_by: [alertname, rule, k8s_ns_name, k8s_pod_name]
           group_interval: 1h
           repeat_interval: 12h
         - receiver: ntfy-critical
@@ -514,10 +515,10 @@ alertmanager:
           - url_file: /etc/alertmanager/secrets/alertmanager-ntfy-url/url
             send_resolved: true
             max_alerts: 10
-      # PLT-1030: same ntfy URL. One alert per message keeps a burst under the
-      # ntfy size limit. The payload keeps the Alertmanager webhook shape that
-      # ntfy reads, with the rule, namespace and pod only: the other event fields
-      # (command line, user, connection) stay in Loki. toJson keeps each value a
+      # PLT-1030: same ntfy URL. Only the first alert of a group is sent, which
+      # keeps a burst under the ntfy size limit; a group is one rule in one pod.
+      # The payload keeps the Alertmanager webhook shape that ntfy reads, with the rule,
+      # namespace and pod only: the other event fields (command line, user, connection) stay in Loki. toJson keeps each value a
       # string (Alertmanager parses rendered payload values as YAML).
       - name: ntfy-falco
         webhook_configs:
@@ -536,7 +537,7 @@ alertmanager:
                     instance: '{{ (index .Alerts 0).Labels.k8s_pod_name | toJson }}'
                   annotations:
                     summary: '{{ (index .Alerts 0).Labels.rule | toJson }}'
-                    description: '{{ printf "namespace %s. Un des pods du groupe : %s. Liste complète dans Loki." (index .Alerts 0).Labels.k8s_ns_name (index .Alerts 0).Labels.k8s_pod_name | toJson }}'
+                    description: '{{ printf "namespace %s, pod %s. Tous les événements sont dans Loki." (index .Alerts 0).Labels.k8s_ns_name (index .Alerts 0).Labels.k8s_pod_name | toJson }}'
                   generatorURL: ''
                   startsAt: '{{ (index .Alerts 0).StartsAt.Format "2006-01-02T15:04:05Z07:00" | toJson }}'
     templates:
