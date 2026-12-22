@@ -259,8 +259,22 @@ def main(stage, folder):
         missing = not_removed(proof, retired)
         if missing:
             errors.append(f"not declared absent: {missing}")
-        if any(e.get("state") != "absent" for e in proof):
+        # Le groupe porte les liaisons : les applications partent avant lui.
+        first = {
+            "model": "authentik_blueprints.metaapplyblueprint",
+            "attrs": {"identifiers": {"name": "Apps - Retired"}, "required": True},
+        }
+        if proof[:1] != [first]:
+            errors.append("the first entry must apply « Apps - Retired »")
+        if load("retired.json")["metadata"]["name"] != "Apps - Retired":
+            errors.append("apps-retired.yaml changed its name")
+        if any(e.get("state") != "absent" for e in proof[1:]):
             errors.append("the proof blueprint still declares an object")
+        guard = ["NOR", ["authentik_policies.policybinding", ["group__name", GROUP]]]
+        for entry in proof[1:]:
+            expected = [guard] if entry["model"] == "authentik_core.group" else None
+            if entry.get("conditions") != expected:
+                errors.append(f"conditions of {entry['model']}")
         if deployments:
             errors.append("the API is still imported")
         for name in ROLES:

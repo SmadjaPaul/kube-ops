@@ -2,4 +2,3 @@ name: orilue
 namespace: orilue
 postMerge: notify
 preview: false
-extraPaths: [k8s/optional/orilue-api]

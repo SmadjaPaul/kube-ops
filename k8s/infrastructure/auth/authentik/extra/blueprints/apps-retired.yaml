@@ -176,3 +176,22 @@ entries:
   - model: authentik_providers_oauth2.oauth2provider
     state: absent
     identifiers: {name: "k8s.smadja.dev/services-media/sonarr"}
+  # PLT-1022 : preuve d'isolation d'un jour, retiree.
+  - model: authentik_core.application
+    state: absent
+    identifiers: {slug: orilue-api}
+  - model: authentik_providers_oauth2.oauth2provider
+    state: absent
+    identifiers: {name: "k8s.smadja.dev/platform/orilue-api"}
+  - model: authentik_core.application
+    state: absent
+    identifiers: {slug: orilue-proof-other}
+  - model: authentik_providers_oauth2.oauth2provider
+    state: absent
+    identifiers: {name: "k8s.smadja.dev/platform/orilue-proof-other"}
+  - model: authentik_core.application
+    state: absent
+    identifiers: {slug: orilue-proof-agent}
+  - model: authentik_providers_oauth2.oauth2provider
+    state: absent
+    identifiers: {name: "k8s.smadja.dev/platform/orilue-proof-agent"}

@@ -1,3 +1,3 @@
-# PLT-821 : CronJob suspendu (PLT-822). PLT-1022 : API un jour, sans Service ni route ; couverture generique.
+# PLT-821 : aucun service servi (CronJob suspendu, PLT-822) ; surveillance par la couverture generique.
 exceptions:
-  observability: "aucun Service ni route (CronJob suspendu, PLT-822 ; API d'un jour, PLT-1022) ; couverture generique kube-prometheus-stack"
+  observability: "aucun service servi (CronJob suspendu, PLT-822) ; couverture generique kube-prometheus-stack"
