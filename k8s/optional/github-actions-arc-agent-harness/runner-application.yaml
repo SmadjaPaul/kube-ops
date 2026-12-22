@@ -63,6 +63,13 @@ spec:
                 volumeMounts:
                   - {name: work, mountPath: /home/runner/_work, subPath: work}
                   - {name: work, mountPath: /tmp, subPath: tmp}
+                # PLT-1036: mise, uv and npm write to /home/runner by default, i.e. to the container layer
+                # on the Talos system disk that also holds etcd. Keep them on the pod's HDD volume, in the
+                # same mount as the workspace so that uv can hard-link. Rollback: revert the PR.
+                env:
+                  - {name: MISE_DATA_DIR, value: /home/runner/_work/_cache/mise}
+                  - {name: UV_CACHE_DIR, value: /home/runner/_work/_cache/uv}
+                  - {name: npm_config_cache, value: /home/runner/_work/_cache/npm}
                 # PLT-490: no Agentgateway key here; it lives in the agents scale set only.
                 resources:
                   requests: {cpu: 250m, memory: 512Mi, ephemeral-storage: 512Mi}
