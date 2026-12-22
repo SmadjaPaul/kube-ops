@@ -48,7 +48,7 @@ spec:
               set -uo pipefail
               umask 077
               # Priment sur un ALTER DATABASE ou ROLE restauré qui rétablirait le texte au journal.
-              export PGOPTIONS='-c log_min_error_statement=panic -c log_statement=none'
+              export PGOPTIONS='-c log_min_error_statement=panic -c log_statement=none -c log_min_duration_statement=-1 -c log_min_duration_sample=-1 -c log_transaction_sample_rate=0'
               fail() { echo "ORILUE_RESTORE=FAIL reason=$1"; exit 1; }
               # Toute requête passe ici : aucune erreur SQL n'atteint le journal du Job.
               q() { psql -X -At -v ON_ERROR_STOP=1 -d "$1" -c "$2" 2>/dev/null; }

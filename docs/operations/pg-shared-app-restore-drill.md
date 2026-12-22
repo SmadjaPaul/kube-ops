@@ -216,12 +216,12 @@ Mesure du RTO, en lecture seule : `Cluster.metadata.creationTimestamp` jusqu'à 
 ## Cible orilue préparée (PLT-1018), non activée
 
 Statut : **`NOT_TESTED` sur le cluster.** `k8s/optional/orilue-restore-drill/` n'est référencé par
-aucune Application ni aucun générateur Argo : sa présence dans `main` ne crée rien et ne lit aucune
-sauvegarde.
+aucune Application Argo : sa présence dans `main` ne crée rien et ne lit aucune sauvegarde.
 
 **Activation interdite sans un nouvel accord explicite de Paul.** La voie déclare un `ObjectStore`
-en lecture seule dans le namespace du drill : c'est l'objet de B4, et Paul a refusé B4 le
-22/12/2026 (comme B1 et B2). La portée réelle de la clé `R2_CNPG_RESTORE_RO_*` reste `NOT_PROVEN`.
+en lecture seule dans le namespace du drill : c'est l'objet de B4. Paul a refusé B4 le 22/12/2026
+pour la cible `orilue` (comme B1 et B2) ; le drill Optio existant est antérieur au refus. La portée
+réelle de la clé `R2_CNPG_RESTORE_RO_*` reste `NOT_PROVEN`.
 
 Elle restaure `pg-shared-homelab` depuis R2 dans le namespace `orilue-restore-drill`, puis le Job
 `orilue-restore-verify` fait `pg_dump -Fc` de la copie, `pg_restore` dans la base `orilue_relu` de
@@ -231,19 +231,13 @@ la même copie et compare les comptes par table. La copie active le superutilisa
 
 ### Journaux de la cible
 
-Constat du 22/12/2026 (RUNTIME, labels seulement, aucun contenu lu) : les journaux sont collectés.
-Alloy découvre tous les pods, sans filtre de namespace (`k8s/infrastructure/monitoring/alloy/values.yaml`),
-et les envoie au Loki du cluster, gardé 168 h (`loki/values.yaml`, `retention_period`). Loki porte
-des flux des pods PostgreSQL de `pg-shared-restore-drill` et `pg-shared-oke-drill`, et de Jobs de
-`databases`. La copie vers Grafana Cloud écarte les journaux de pods des namespaces de drill (liste
-blanche) ; les événements Kubernetes y partent, ils ne portent pas la sortie des conteneurs.
-
-La cible coupe la fuite à la source, sans changer la collecte :
+Les journaux des pods sont collectés (Alloy vers Loki, 168 h ; constat du 22/12 dans kube-ops#2868).
+La cible coupe la fuite à la source :
 
 | Journal | Protection |
 | --- | --- |
 | Serveur PostgreSQL restauré (csvlog) | `log_min_error_statement: panic`, `log_statement: none`, durées désactivées |
-| Sessions du Job | `PGOPTIONS` répète les deux premiers réglages : un `ALTER DATABASE` ou `ALTER ROLE … SET` restauré ne les annule pas |
+| Sessions du Job | `PGOPTIONS` répète ces réglages et l'échantillonnage à zéro : un `ALTER DATABASE` ou `ALTER ROLE … SET` restauré ne les annule pas |
 | Job `orilue-restore-verify` | sortie de `psql`, `pg_dump` et `pg_restore` jetée ; seuls les comptes et le verdict sortent |
 
 Les sessions hors du Job restent soumises à un tel réglage restauré. Un échec ne donne que
@@ -253,26 +247,42 @@ fictives. Le mot de passe reste dans le catalogue de la copie et, pendant le Job
 
 ### Activation (après le nouvel accord)
 
-Une seule PR distincte, qui porte tout :
+**PR préalable, réseau.** La politique et le drill appartiennent à deux Applications Argo
+distinctes : l'ordre de synchronisation n'est pas garanti dans une seule PR.
 
-1. `k8s/applications/platform/orilue-restore-drill/` : `kustomization.yaml` avec
-   `resources: [../../../optional/orilue-restore-drill]`, `argocd-app.yaml` et `app-test.yaml`
-   (modèle : `pg-shared-restore-drill`) ; ligne dans `k8s/applications/platform/kustomization.yaml`.
-2. Namespace ajouté aux destinations de `k8s/bootstrap/argocd-root/applications-project.yaml`.
-3. **Réseau** : `orilue-restore-drill` ajouté à la liste `NotIn` de `clusterwide-dns-kubeapi`
+1. `orilue-restore-drill` ajouté à la liste `NotIn` de `clusterwide-dns-kubeapi`
    (`k8s/infrastructure/network/policies/clusterwide/allow-cluster-essentials.yaml`) et à la boucle de
    `tests/harness/optio-clusterwide-exclusion-test.sh`. Sans cela, la copie a l'egress 10.0.0.0/8.
-4. Namespace ajouté au regex d'exclusion de `cnpg-podmonitor.yaml`.
+2. Namespace ajouté au regex d'exclusion de `cnpg-podmonitor.yaml`.
+3. Contrôle « inerte » de `tests/harness/orilue-restore-drill-logs-test.sh` adapté à ces deux fichiers.
+
+Après la fusion, vérifier en lecture seule que la politique appliquée porte l'exclusion. Ensuite
+seulement, **PR de l'Application** :
+
+4. `k8s/applications/platform/orilue-restore-drill/` : `kustomization.yaml` avec
+   `resources: [../../../optional/orilue-restore-drill]`, `argocd-app.yaml` et `app-test.yaml`
+   (modèle : `pg-shared-restore-drill`) ; ligne dans `k8s/applications/platform/kustomization.yaml`.
 5. Dossier ajouté à `active_drill_roots` (`scripts/restore-drill-readonly-contract.sh`). Le volume
    est déjà classé `DRILL` dans `backup-coverage-classes.tsv`.
-6. Date `homelab/expires-at` mise à jour (`namespace.yaml`, `cluster.yaml`) ; contrôle « inerte » de
-   `tests/harness/orilue-restore-drill-logs-test.sh` adapté.
+6. Date `homelab/expires-at` mise à jour (`namespace.yaml`, `cluster.yaml`) ; contrôle « inerte »
+   adapté.
 
 La fusion de cette PR synchronise : lecture de R2, copie de **toutes** les bases de
-`pg-shared-homelab` (volume de 20 Gi), puis Job. Retrait, dès la preuve faite : une PR inverse ; Argo
-supprime la cible. Puis lister en lecture seule, et vérifier qu'il ne reste rien du drill : PVC
-(`get pvc -n orilue-restore-drill`), PV (`get pv`, `claimRef` de ce namespace) et volume Longhorn
-(`get volumes.longhorn.io -n longhorn-system`). La classe `longhorn-drill` est en `Delete`.
+`pg-shared-homelab` (volume de 20 Gi), puis Job.
+
+### Retrait, dès la preuve faite
+
+Supprimer l'Application ne supprime rien : l'ApplicationSet `apps` porte
+`preserveResourcesOnDeletion: true`. Le Cluster, les PVC, les Secrets et le namespace resteraient.
+
+1. **PR 1** : garder `argocd-app.yaml` ; copier `namespace.yaml` dans
+   `k8s/applications/platform/orilue-restore-drill/` et réduire sa `kustomization.yaml` à
+   `resources: [namespace.yaml]`. `prune: true` supprime le reste. Jamais un rendu vide.
+2. Vérifier en lecture seule que le drill a disparu : Cluster et PVC (`get cluster,pvc -n
+   orilue-restore-drill`), PV (`get pv`, aucun `claimRef` de ce namespace) et volume Longhorn
+   (`get volumes.longhorn.io -n longhorn-system`). La classe `longhorn-drill` est en `Delete`.
+3. **PR 2** : retirer le dossier de l'application et sa ligne dans la kustomization `platform`.
+4. Le namespace vide reste ; sa suppression est un geste de Paul.
 
 Verdicts : `PASS` (comptes égaux, copie relue par le rôle `orilue`), `FAIL`, ou `NOT_PROVEN
 reason=no_table` si `orilue` n'a aucune table (attendu tant que le pipeline n'a jamais tourné).

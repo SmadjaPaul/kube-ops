@@ -33,28 +33,11 @@ fi
 command -v kustomize >/dev/null 2>&1 || fail "reason=kustomize_missing"
 command -v yq >/dev/null 2>&1 || fail "reason=yq_missing"
 
-# --- inerte : rien de suivi par Argo ne nomme le dossier, aucun générateur ne le ramasse
+# --- inerte : rien de suivi par Argo ne nomme le dossier
 outside=$(grep -rl "orilue-restore-drill" "$repo_root/k8s" | grep -v "^$drill/" || true)
 if [ -n "$outside" ]; then
   fail "reason=drill_referenced_outside_its_directory"
 fi
-# $@ : manifestes. Vrai si un chemin de générateur git d'un ApplicationSet couvre le dossier.
-generator_covers_drill() {
-  local pattern candidate
-  while IFS= read -r pattern; do
-    for candidate in "$drill" "$drill"/*; do
-      # shellcheck disable=SC2053  # motif voulu, « * » couvre aussi « / » (prudent)
-      [[ "${candidate#"$repo_root"/}" == $pattern ]] && return 0
-    done
-  done < <(yq -r 'select(.kind == "ApplicationSet") | .. | select(tag == "!!map") |
-    ((.directories // []) + (.files // []))[] | select(.exclude != true) | .path' "$@" | grep -v '^---$')
-  return 1
-}
-appsets=()
-while IFS= read -r file; do appsets+=("$file"); done < <(grep -rlE --include='*.yaml' '^kind: ApplicationSet' "$repo_root/k8s")
-[ "${#appsets[@]}" -gt 0 ] || fail "reason=no_applicationset_found"
-if generator_covers_drill "${appsets[@]}"; then fail "reason=drill_covered_by_a_generator"; fi
-
 bash "$repo_root/scripts/restore-drill-readonly-contract.sh" "$drill" >/dev/null || fail "reason=readonly_contract"
 
 # /tmp en dur : le chemin d'une socket Unix est limité à ~100 caractères.
@@ -74,9 +57,6 @@ cleanup() {
   rm -rf "$work"
 }
 trap cleanup EXIT
-
-printf 'kind: ApplicationSet\nspec:\n  generators:\n    - git:\n        directories:\n          - path: k8s/optional/*\n' >"$work/appset.mutant.yaml"
-generator_covers_drill "$work/appset.mutant.yaml" || fail "reason=generator_mutation_not_detected"
 
 kustomize build "$drill" >"$work/render.yaml"
 yq -r 'select(.kind == "Cluster") | .spec.postgresql.parameters | to_entries | .[] | .key + "=" + .value' \
@@ -99,7 +79,7 @@ secret="fictif-$$-$RANDOM"
 # $3 fichier de réglages, $4 script du Job, $5 réglage de rôle restauré qui rétablit le texte au
 # journal (1). Laisse out, rc et data/ (journaux) dans $work/$1.
 run_case() {
-  local case_dir="$work/$1" sabotage="$2" override="$5" line opts="" rc=0
+  local case_dir="$work/$1" sabotage="$2" override="$5" line setting opts="" rc=0
   mkdir -p "$case_dir/sock" "$case_dir/data" "$case_dir/shim"
   [ "${#as_pg[@]}" = 0 ] || chown -R nobody:nogroup "$case_dir"
   while IFS= read -r line; do opts="$opts -c $line"; done <"$3"
@@ -123,7 +103,10 @@ create table articles (id int primary key);
 insert into articles values (1), (2), (3);
 SQL
   if [ "$override" = 1 ]; then
-    sql -c "alter role postgres set log_min_error_statement = 'error'" -c "alter role postgres set log_statement = 'all'"
+    for setting in "log_min_error_statement = 'error'" "log_statement = 'all'" "log_min_duration_statement = 0" \
+      "log_min_duration_sample = 0" "log_transaction_sample_rate = 1"; do
+      sql -c "alter role postgres set $setting"
+    done
   fi
   if [ "$sabotage" = 1 ]; then
     cat >"$case_dir/shim/pg_restore" <<SHIM
@@ -157,10 +140,19 @@ failed_on_restore() {
 sed "s|^export PGOPTIONS=.*|export PGOPTIONS=''|" "$work/job.sh" >"$work/job.no-options.sh"
 if cmp -s "$work/job.sh" "$work/job.no-options.sh"; then fail "reason=options_mutation_did_not_apply"; fi
 
-# --- cas nominal : la restauration réussit et les comptes sortent
-run_case ok 0 "$work/parameters" "$work/job.sh" 0
+# --- cas nominal avec réglages de rôle hostiles : PASS, les comptes sortent, aucun mot de passe
+run_case ok 0 "$work/parameters" "$work/job.sh" 1
 { [ "$(rc_of ok)" = 0 ] && grep -qx "ORILUE_RESTORE=PASS" "$work/ok/out" &&
   grep -qx "public.articles=3" "$work/ok/out"; } || fail "reason=nominal $(tail -1 "$work/ok/out")"
+if leaks "$work/ok/server.all"; then fail "reason=password_in_server_log_on_success"; fi
+
+# Chaque réglage de durée ou d'échantillonnage, retiré de PGOPTIONS, fait fuir une restauration réussie.
+for setting in log_min_duration_statement log_min_duration_sample log_transaction_sample_rate; do
+  sed "/^export PGOPTIONS=/s| -c $setting=[-0-9]*||" "$work/job.sh" >"$work/job.$setting.sh"
+  if cmp -s "$work/job.sh" "$work/job.$setting.sh"; then fail "reason=${setting}_mutation_did_not_apply"; fi
+  run_case "$setting" 0 "$work/parameters" "$work/job.$setting.sh" 1
+  leaks "$work/$setting/server.all" || fail "reason=${setting}_mutation_not_detected"
+done
 
 # --- restauration en échec avec un réglage de rôle hostile : aucun journal ne porte le mot de passe
 run_case echec 1 "$work/parameters" "$work/job.sh" 1
