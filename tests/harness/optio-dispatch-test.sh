@@ -2645,7 +2645,7 @@ for name in code AUTRE-DEPOT SANS-MERGE REPRISE REPRISE-SANS-MERGE VERIFICATION 
   fi
   rest="$text"
   for allowed in "${allowed_mentions[@]}"; do rest="${rest//"$allowed"/ }"; done
-  if grep -Eio '.{0,40}(merg|fusion|en prête|ready for review|markPullRequestReady|pr ready).{0,40}' <<<"$rest" >&2; then
+  if grep -Eio '.{0,40}(merg|fusion|en prête|(^|[^[:alpha:]])rends[^.]{0,20}prête|ready for review|markPullRequestReady|pr ready).{0,40}' <<<"$rest" >&2; then
     fail "reason=merge_or_ready_instruction name=$name"
   fi
   case "$name" in
