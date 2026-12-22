@@ -1,0 +1,35 @@
+# Optio : collecte des enregistrements de run Pi (PLT-980)
+
+Le runner Pi imprime une ligne `FACTORY_PI_RECORD=<json>` à la fin de chaque run, au format
+`factory-event.v1` (contrat : agent-harness, `docs/factory-run-records.md`). Optio la garde dans le journal
+de la tâche. `scripts/optio/pi-run-records.sh` relit ces journaux et rend un NDJSON, sans modèle et en
+lecture seule.
+
+```bash
+bash scripts/optio/pi-run-records.sh > run-record.jsonl              # sept jours
+bash scripts/optio/pi-run-records.sh --hours 24 > run-record.jsonl
+```
+
+Variables : `OPTIO_API_TOKEN`, `OPTIO_API_URL`, `OPTIO_WORKSPACE_ID`, comme
+[optio-factory-report.md](optio-factory-report.md). Le fichier se lit ensuite dans agent-harness avec
+`run_records.py --file` ou `verify_adoption.py --records`. Il nomme des tickets et des dépôts privés : ne
+pas le déposer dans ce dépôt, qui est public.
+
+## Contrôles
+
+- Le journal contient aussi la sortie de l'agent. Seuls les champs du contrat sortent, validés un à un, et
+  `task_id` doit être la tâche lue. Une ligne invalide est comptée (`rejected`), jamais affichée.
+- Un agent peut encore imprimer une ligne valide pour sa propre tâche : ces chiffres servent à la mesure,
+  jamais à une décision de merge ou d'admission.
+- Un run `completed` devient `pr_merged` ou `pr_refused` quand Optio donne la PR de la tâche mergée ou fermée.
+- Un run rejoué porte le même `event_id` : la ligne la plus récente est gardée.
+
+## Limites
+
+- Codes de retour : 0 succès, 1 erreur de lecture, 2 usage, 3 collecte partielle. Le code 3 signale un
+  journal illisible, un journal à 100 lignes ou une liste de 200 tâches qui ne couvre pas la période.
+  Les événements lus sortent quand même ; réduire `--hours` et lancer plus souvent.
+- Zéro enregistrement est normal tant que l'image Pi promue n'émet pas la ligne.
+- Rien n'est planifié ni stocké par ce dépôt : le travail Optio et la destination restent à choisir.
+
+Test, hors réseau : `bash tests/harness/optio-pi-run-records-test.sh`.
