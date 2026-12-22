@@ -1087,6 +1087,12 @@ class Triage:
                 return None
         return stops
 
+    def named_tasks(self, identifier):
+        """Tasks named « [ID]… » : the only ones that spend the turn budget (same rule as dispatch.sh and
+        select-actions.sh). ticket_tasks also returns those that merely cite the ticket."""
+        return [t for t in self.ticket_tasks(identifier)
+                if (t.get("title") or "").upper().startswith(f"[{identifier}]".upper())]
+
     def slice_budget_spent(self, issue, started):
         """D-2026-12-17-01, next slice (PLT-642) : the pull request is merged and does not close the ticket. The
         turn budget is counted on the ticket tasks without a pull request created after its last task with one ;
@@ -1095,7 +1101,7 @@ class Triage:
         identifier = issue["identifier"]
         if "wip:optio" not in label_names(issue):
             return False
-        own = self.ticket_tasks(identifier)
+        own = self.named_tasks(identifier)
         delivered = max((t.get("createdAt") or "" for t in own if t.get("prUrl") or t.get("prNumber")), default="")
         current = [t for t in own if not t.get("prUrl") and not t.get("prNumber")
                    and not (t.get("title") or "").startswith(f"[{identifier}]{VERIFY_SUFFIX}")
@@ -1151,7 +1157,8 @@ class Triage:
         todo = self.state_id(issue, "unstarted", "Todo")
         wrote = False
         # D-2026-12-17-01 : one relaunch after a spent turn budget (dispatch /retry or a new attempt), never two.
-        stops = self.turn_stops(own)
+        named = self.named_tasks(identifier)
+        stops = self.turn_stops([t for t in own if t in named])
         exhausted = attempts >= MAX_TICKET_ATTEMPTS or len(own) >= MAX_TICKET_TASKS
         in_place = 0
         if stops is None:

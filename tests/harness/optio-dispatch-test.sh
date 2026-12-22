@@ -2609,7 +2609,8 @@ done
 # runs <cause>… : historique d'une tâche, une exécution par cause (turns, quota, none), une reprise entre deux.
 runs() {
   jq -n --args '{turns: "max_turns: Pi turn limit reached (150) (error_max_turns)",
-      quota: "rate_limited: gateway 429\n\nAgent stderr (last 8 KB):\ngrep error_max_turns", none: null} as $m
+      quota: "rate_limited: gateway 429\n\nAgent stderr (last 8 KB):\ngrep error_max_turns", none: null,
+      infra: "Timed out waiting for pod"} as $m
     | {events: ([$ARGS.positional[] | [{trigger: "user_retry", toState: "queued"},
         {trigger: "agent_failure", toState: "failed", message: $m[.]}]] | add // [] | .[1:])}' "$@"
 }
@@ -2673,6 +2674,72 @@ for t1 in read unread; do
   expect_counter "$dir" created 0 "turns-sibling-$t1"
   cases=$((cases + 1))
 done
+
+# Deux arrêts sur le budget interdisent toute reprise sur place, quelle que soit la cause du dernier échec ;
+# un seul arrêt laisse la reprise d'une panne de pod ou d'une limite.
+for variant in "turns-turns-infra;turns turns infra;0" "turns-turns-limit;turns turns quota;0" \
+  "turns-infra;turns infra;1" "turns-limit;turns quota;1"; do
+  IFS=';' read -r label causes retried <<<"$variant"
+  dir="$(todo_case "turns-last-$label")"
+  # shellcheck disable=SC2086
+  runs $causes >"$dir/optio-events.json"
+  write_tasks "$dir" "[$pi_turns_task
+    + {errorMessage: $(jq '.events[-1].message' "$dir/optio-events.json")}]"
+  run_dispatch "$dir" --apply
+  expect_rc "$dir" 0 "turns-last-$label"
+  expect_counter "$dir" retried "$retried" "turns-last-$label"
+  expect_counter "$dir" created 0 "turns-last-$label"
+  cases=$((cases + 1))
+done
+
+# Une tâche finie « completed » sans PR garde ses exécutions passées : son historique est lu. Illisible : rien.
+for t0 in read unread; do
+  dir="$(todo_case "turns-completed-$t0")"
+  runs turns turns >"$dir/t0-events.json"
+  [ "$t0" = read ] || printf '500\n' >"$dir/t0-events.json.status"
+  sed -i.bak 's|^GET /events |GET /api/tasks/t0/events t0-events.json\n&|' "$dir/routes.tsv"
+  runs infra >"$dir/optio-events.json"
+  write_tasks "$dir" "[task(\"t0\"; \"[PLT-900] Reprise du graphique de latence\"; \"completed\"),
+    $pi_turns_task + {errorMessage: \"Timed out waiting for pod\"}]"
+  run_dispatch "$dir" --apply
+  expect_rc "$dir" "$([ "$t0" = read ] && echo 0 || echo 1)" "turns-completed-$t0"
+  expect_counter "$dir" retried 0 "turns-completed-$t0"
+  expect_counter "$dir" created 0 "turns-completed-$t0"
+  cases=$((cases + 1))
+done
+
+# La vérification garde son propre compteur : les arrêts du ticket ne la bloquent pas, les siens la bloquent.
+for variant in "own-stops;turns turns infra;0" "ticket-stops;infra;1"; do
+  IFS=';' read -r label causes retried <<<"$variant"
+  dir="$(todo_case "turns-verify-$label")"
+  jq '.data.issues.nodes[0].labels.nodes = []' "$dir/linear-retry.json" >"$dir/linear.tmp"
+  mv "$dir/linear.tmp" "$dir/linear-retry.json"
+  runs turns turns >"$dir/t0-events.json"
+  sed -i.bak 's|^GET /events |GET /api/tasks/t0/events t0-events.json\n&|' "$dir/routes.tsv"
+  # shellcheck disable=SC2086
+  runs $causes >"$dir/optio-events.json"
+  write_tasks "$dir" "[task(\"t0\"; \"[PLT-900] Reprise du graphique de latence\"; \"completed\"),
+    $pi_turns_task + {title: \"[PLT-900] vérification RUNTIME\", errorMessage: \"Timed out waiting for pod\"}]"
+  run_dispatch "$dir" --apply
+  expect_rc "$dir" 0 "turns-verify-$label"
+  expect_counter "$dir" retried "$retried" "turns-verify-$label"
+  cases=$((cases + 1))
+done
+
+# Décision des commentaires en échec : erreur comptée, le passage va au bout.
+dir="$(todo_case turns-settle-failed)"
+runs turns turns >"$dir/optio-events.json"
+write_tasks "$dir" "[$pi_turns_task]"
+# Le faux jq ne casse que le programme de settle_relaunch_blocks, seul à porter cette définition.
+printf '#!/usr/bin/env bash\ncase "$*" in *"def ticket: (.name"*) exit 5 ;; esac\nexec "%s" "$@"\n' \
+  "$real_jq" >"$dir/bin/jq"
+chmod +x "$dir/bin/jq"
+run_dispatch "$dir" --apply
+expect_rc "$dir" 1 turns-settle-failed
+expect_counter "$dir" errors 1 turns-settle-failed
+grep -Fq "the relaunch comments could not be decided" "$dir/err" || fail "reason=settle_branch_not_reached"
+expect_counter "$dir" notices 0 turns-settle-failed
+cases=$((cases + 1))
 
 # PR d'un autre dépôt laissée en brouillon : ni reprise ni silence.
 dir="$(new_case draft-other-repo)"

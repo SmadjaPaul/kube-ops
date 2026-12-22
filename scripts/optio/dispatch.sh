@@ -1377,7 +1377,7 @@ mark_retry_tickets() {
 }
 
 # D-2026-12-17-01 : écrit histories.ndjson, l'historique de chaque tâche à reprendre et des autres tâches sans PR
-# d'un ticket encore à faire : un budget de tours consommé par une exécution passée ne se lit que là (Optio efface
+# d'un ticket encore à faire, quel que soit leur état (sauf jamais démarrée) : un budget de tours consommé par une exécution passée ne se lit que là (Optio efface
 # errorMessage à la reprise). Un historique illisible vaut null.
 read_retry_histories() {
   : >"$work_dir/histories.ndjson"
@@ -1399,7 +1399,7 @@ read_retry_histories() {
     | ([$linear[0].data.issues.nodes[]?.identifier]
        + [$c[] | .name | ltrimstr("[") | split("]")[0] | ascii_upcase]) as $ids
     | [$c[].id] + [$tasks[0][]
-        | select(st == "failed" or st == "needs_attention" or st == "cancelled")
+        | select(st != "pending" and st != "waiting_on_deps")
         | select(((.prUrl // "") == "") and (((.prNumber // 0) | tostring) == "0"))
         | (.title // "") as $title
         | select([$title | match("^\\[([A-Za-z][A-Za-z0-9]*-[0-9]+)\\]")] | .[0].captures[0].string // ""
@@ -1487,7 +1487,8 @@ plan_retries() {
         | ($c.name | ticket_id) as $t
         # Historique d une autre tâche du ticket illisible : le budget est inconnu, rien n est relancé.
         | . + (if any($blind[]; . == $t and $t != "") then {events: -1} else {} end)
-        | . + {again: (.turns and (if .name | verification
+        # Deux arrêts interdisent toute reprise, quelle que soit la cause du dernier échec.
+        | . + {again: ((if .name | verification
                        then ([$all[] | select(.id == $c.id) | .stops] | add // 0)
                        else ([$all[] | select(.id == $c.id or (.counted and .ticket == $t)) | .stops] | add // 0)
                        end) >= 2)}
@@ -2067,13 +2068,13 @@ settle_relaunch_blocks() {
 }
 
 plan_followups() {
+  echo '[]' >"$work_dir/closures.json"
+  echo '[]' >"$work_dir/notices.json"
   settle_relaunch_blocks || {
     warn "the relaunch comments could not be decided"
     errors=$((errors + 1))
     return 0
   }
-  echo '[]' >"$work_dir/closures.json"
-  echo '[]' >"$work_dir/notices.json"
   if ! build_closure_candidates; then
     warn "the merged tasks could not be listed"
     errors=$((errors + 1))

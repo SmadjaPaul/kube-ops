@@ -551,15 +551,18 @@ deux relances.
   pas recréée sur la même tête. Les corrections (3 au plus) et les vérifications (3 au plus) gardent leur
   règle.
   **Par tranche** : une tâche qui a une PR (mergée, ouverte ou fermée) clôt la tranche (PLT-642). Le budget compte les tâches sans PR du ticket créées
-  après sa dernière tâche à PR ; la tranche livrée ne compte pas. Au second arrêt de la tranche suivante, aucune
+  après sa dernière tâche à PR ; la tranche livrée ne compte pas. Seules comptent les tâches nommées `[PLT-n] …`, pas
+  celles qui citent seulement le ticket. Deux arrêts comptés interdisent toute reprise sur place, quelle que soit la
+  cause du dernier échec. Au second arrêt de la tranche suivante, aucune
   relance ni tâche neuve ; quand la PR précédente est mergée, le triage pose `Needs-operator`.
   Le commentaire de plafond d'un arrêt dont la relance reste due est décidé après le sélecteur : posté seulement
-  s'il écarte le ticket (quel que soit le motif, blocage ou retenue compris), différé tant qu'il ne l'écarte pas
-  ou ne le juge pas (ticket en cours).
+  s'il écarte le ticket, différé tant qu'il ne l'écarte pas ou ne le juge pas (ticket en cours, ou retenu par la
+  régulation, qui le retire de l'entrée du sélecteur). Un ticket bloqué ne reçoit aucun commentaire de plafond. Si
+  le triage retire `wip:optio` avant que le sélecteur juge le ticket, le commentaire différé n'est jamais posté.
   **Ce qui compte** : une exécution dont la cause nomme `error_max_turns` avant la fin de stderr. Une panne de
   quota ou de pod ne consomme rien, même après plusieurs reprises. Optio efface `errorMessage` à la reprise : la
   cause des exécutions passées est lue dans le `message` des événements `failed` et `needs_attention` de chaque
-  tâche sans PR du ticket (`GET /api/tasks/:id/events`). Même règle dans `dispatch.sh` et `triage.py`. Cause
+  tâche sans PR du ticket (`GET /api/tasks/:id/events`), quel que soit son état, sauf jamais démarrée. Même règle dans `dispatch.sh` et `triage.py`. Cause
   inconnue : quand la tâche elle-même est arrêtée par ce budget, une exécution passée sans cause enregistrée
   compte aussi (pas de relance). Historique illisible : rien n'est relancé ni créé pour le ticket à ce passage.
   Une reprise manuelle par Paul est une exécution comme une autre : seule sa cause compte. Les plafonds de

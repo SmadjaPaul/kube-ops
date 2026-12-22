@@ -1465,6 +1465,29 @@ class TriageTest(unittest.TestCase):
                     self.run_pass(world)
                     self.assertEqual(waits, ("id-PLT-1", "l-Needs-operator") in self.labelled(world))
 
+    def test_turn_budget_only_counts_tasks_named_after_the_ticket(self):
+        # Same rule as dispatch.sh and select-actions.sh : a task that only cites the ticket neither spends its
+        # turn budget nor closes its slice.
+        delivered = dict(task("PLT-1"), id="t0", createdAt="2026-11-02T00:00:00.000Z")
+        cited = "[REVUE PR-9] relecture (PLT-1)"
+
+        def stopped(number, day, **more):
+            return dict(self.dead("PLT-1", number, "failed", error=self.TURNS),
+                        createdAt=f"2026-11-{day:02d}T00:00:00.000Z", **more)
+
+        later_review = dict(task("PLT-1"), id="t9", title=cited, createdAt="2026-11-05T00:00:00.000Z")
+        cases = {
+            "citing task with a pull request": ([delivered, stopped(2, 3), stopped(3, 4), later_review], True),
+            "citing task stopped on turns": ([delivered, stopped(2, 3), stopped(3, 4, title=cited)], False),
+        }
+        for name, (tasks, waits) in cases.items():
+            with self.subTest(name):
+                ticket = issue("PLT-1", state="unstarted", labels=["wip:optio"],
+                               attachments={"nodes": [pr("PLT-1", kind="contributes")]})
+                world = World([ticket], tasks=tasks, prs={"1": "merged"})
+                self.run_pass(world)
+                self.assertEqual([("id-PLT-1", "l-Needs-operator")] if waits else [], self.labelled(world))
+
     def test_unreadable_history_on_the_next_slice_writes_nothing(self):
         delivered = dict(task("PLT-1"), id="t0", createdAt="2026-11-02T00:00:00.000Z")
         stopped = dict(self.dead("PLT-1", 2, "failed", error=self.TURNS), createdAt="2026-11-03T00:00:00.000Z")
