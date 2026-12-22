@@ -21,6 +21,7 @@ spec:
           for: 0m
           labels:
             severity: warning
+            automation: human
         - alert: VeleroBackupPartialFailure
           annotations:
             runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#velerobackuppartialfailure
@@ -33,6 +34,7 @@ spec:
           for: 0m
           labels:
             severity: warning
+            automation: human
         - alert: VeleroBackupNotRunRecently
           annotations:
             runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#velerobackupnotrunrecently
@@ -51,6 +53,7 @@ spec:
           for: 5m
           labels:
             severity: critical
+            automation: human
         - alert: VeleroScheduleNeverSucceeded
           annotations:
             runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#veleroscheduleneversucceeded
@@ -74,6 +77,7 @@ spec:
           for: 30m
           labels:
             severity: critical
+            automation: human
 ---
 # PLT-506 : alerte sur les volumes sautés (compteur Alloy).
 apiVersion: monitoring.coreos.com/v1
@@ -102,6 +106,7 @@ spec:
           for: 0m
           labels:
             severity: warning
+            automation: human
         - alert: VeleroBackupWithoutPodVolumes
           annotations:
             runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#velerobackupwithoutpodvolumes
@@ -144,3 +149,4 @@ spec:
           for: 15m
           labels:
             severity: warning
+            automation: human

@@ -10,6 +10,13 @@
 #   namespaces d'infrastructure refusés au projet apps, comme velero : cronjob-run-infra.yaml ici).
 # Aucun de ces namespaces n'entre dans scope.tsv : aucune autre écriture n'y est admise.
 #
+# Retirer une ligne : deux PR. D'abord le binding, avec la ligne, `manualRuns` et le Role ; puis, une fois le
+# binding absent du cluster, le CronJob. Les deux sont dans des Applications Argo différentes : une
+# sync-wave ne les ordonne pas. Incident du 22/12/2026 (#2854, une seule PR) : le CronJob `review-runner` a
+# disparu avant son binding `agent-operator-cronjob-run-review-runner` (`parameterNotFoundAction: Deny`).
+# L'API a alors refusé le Job de la porte `factory-review-gate`, 15 fois de 00:55:00 à 00:56:22 UTC, alors que
+# la policy ne vise que l'identité agent-operator. Ce même Job a démarré à 00:57:49 UTC.
+#
 # namespace	cronjob	raison
 home-assistant	ha-mcp-token-rotate	PRD-80 : rotation hors calendrier du jeton HA de ha-mcp
 music-assistant	ma-reconcile-plan	PRD-83 : plan du réconciliateur Music Assistant (CronJob suspendu)

@@ -4,6 +4,17 @@ Chaque alerte d'une règle locale porte un `runbook_url` : ici, sur son ancre, q
 
 Routage : `critical` va sur ntfy (téléphone). `warning` et `info` vont sur le receiver `null` : elles sont visibles dans Prometheus et Alertmanager, pas notifiées, sauf les `warning` `Optio.*` et `LonghornBackupOrphans`, envoyées sur ntfy. `InfoInhibitor` ne notifie jamais : sa règle du chart est désactivée (PLT-664), elle n'a aucune action ; l'inhibition réelle est celle d'Alertmanager (`inhibit_rules`), inchangée.
 
+Niveau d'automatisation (PLT-992, D-2026-12-21-02 de homelab-infra) : chaque alerte porte un label `automation`, contrôlé par `tests/harness/prometheus-rule-contract-test.sh`.
+
+| Niveau | Qui agit |
+|---|---|
+| `reflex` | une action fixe et réversible, sans LLM (ex. garde quota du dispatch pour `MiniMaxQuotaWindowExhausted`) |
+| `investigate` | une investigation Grafana Assistant en lecture seule, puis un ticket ; niveau par défaut des règles du chart |
+| `runbook:<nom>` | un correctif connu, par PR ou par une skill existante ; aucune alerte aujourd'hui (rotation des jetons : PLT-994) |
+| `human` | Paul : geste physique, jeton à recréer, achat, suppression ou décision. Une sauvegarde en échec n'est jamais relancée automatiquement |
+
+Le label décrit le niveau voulu ; il ne déclenche rien par lui-même. Vers Grafana : Alloy exporte déjà `ALERTS{alertstate="firing"}` avec tous les labels. Une seule règle Grafana Cloud relira les alertes `severity="critical"` et `automation="investigate"` (homelab-infra `terraform/grafana-cloud`, PLT-975). Aucun récepteur Alertmanager n'est ajouté.
+
 PLT-664 (top 5 du bruit d'alertes, 30/11/2026) : `ArgoCDOrphanedResourcesPresent` et `InfoInhibitor` sont retirées (état permanent sans action possible). `KubeJobFailed`, `KubeJobNotCompleted` et `KubePdbNotEnoughHealthyPods` sont portées par `k8s/infrastructure/monitoring/prometheus-stack/batch-pdb-rules.yaml` : même métrique, fenêtre utile au lieu d'un état permanent.
 
 ### LonghornBackupOrphans

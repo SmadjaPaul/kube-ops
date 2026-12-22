@@ -59,7 +59,7 @@ tests:
       - eval_time: 49h
         alertname: VeleroBackupNotRunRecently
         exp_alerts: &bloque
-          - exp_labels: {namespace: velero, schedule: bloque, severity: critical}
+          - exp_labels: {namespace: velero, schedule: bloque, severity: critical, automation: human}
       - {eval_time: 73h, alertname: VeleroBackupNotRunRecently, exp_alerts: *bloque}
       - {eval_time: 99h, alertname: VeleroBackupNotRunRecently, exp_alerts: *bloque}
       - {eval_time: 49h, alertname: VeleroScheduleNeverSucceeded, exp_alerts: []}
@@ -86,11 +86,11 @@ tests:
       - eval_time: 55h
         alertname: VeleroBackupNotRunRecently
         exp_alerts:
-          - exp_labels: {namespace: velero, schedule: ancien, severity: critical}
+          - exp_labels: {namespace: velero, schedule: ancien, severity: critical, automation: human}
       - eval_time: 3h
         alertname: VeleroScheduleNeverSucceeded
         exp_alerts:
-          - exp_labels: {namespace: velero, schedule: neuf, severity: critical}
+          - exp_labels: {namespace: velero, schedule: neuf, severity: critical, automation: human}
 YAML
 
 (cd "$work" && "$promtool" test rules velero.test.yaml) || {

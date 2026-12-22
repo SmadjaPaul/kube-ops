@@ -48,7 +48,7 @@ tests:
       - eval_time: 30m
         alertname: VeleroBackupWithoutPodVolumes
         exp_alerts:
-          - exp_labels: {schedule: velero-daily-home-assistant, severity: warning}
+          - exp_labels: {schedule: velero-daily-home-assistant, severity: warning, automation: human}
   # Meme backup, avec un PodVolumeBackup termine (serie nee a 1 par
   # l'observation, forme reelle du node-agent) : aucune alerte.
   - name: backup-avec-podvolumebackup
@@ -75,7 +75,7 @@ tests:
       - eval_time: 3h
         alertname: VeleroBackupWithoutPodVolumes
         exp_alerts:
-          - exp_labels: {schedule: velero-daily-romm, severity: warning}
+          - exp_labels: {schedule: velero-daily-romm, severity: warning, automation: human}
   # Schedule sans volume : exclu, meme sans PodVolumeBackup.
   - name: schedule-sans-volume
     interval: 5m

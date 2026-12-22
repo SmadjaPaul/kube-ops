@@ -16,6 +16,7 @@ spec:
           for: 2m
           labels:
             severity: warning
+            automation: reflex
           annotations:
             runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#minimaxquotawindowexhausted
             summary: MiniMax Token Plan window {{ $labels.window }} is exhausted.
@@ -27,6 +28,7 @@ spec:
           for: 10m
           labels:
             severity: warning
+            automation: human
           annotations:
             runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#minimaxquotaweeklyhigh
             summary: MiniMax weekly window at {{ $labels.used_percent }}.
@@ -40,6 +42,7 @@ spec:
           for: 15m
           labels:
             severity: warning
+            automation: investigate
           annotations:
             runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#minimaxquotaexporterdown
             summary: The MiniMax quota state is no longer readable.

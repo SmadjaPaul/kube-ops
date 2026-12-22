@@ -68,6 +68,7 @@ spec:
           for: 15m
           labels:
             severity: warning
+            automation: investigate
             root_cause_layer: argocd_ownership
           annotations:
             runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#argocdorphanedresourcesgrowing
@@ -95,6 +96,7 @@ spec:
           for: 5m
           labels:
             severity: warning
+            automation: investigate
             root_cause_layer: argocd_application
           annotations:
             runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#argocdapplicationdegraded
@@ -105,6 +107,7 @@ spec:
           for: 15m
           labels:
             severity: warning
+            automation: investigate
             root_cause_layer: argocd_application
           annotations:
             runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#argocdapplicationoutofsync
@@ -115,6 +118,7 @@ spec:
           for: 1m
           labels:
             severity: warning
+            automation: investigate
             root_cause_layer: argocd_application
           annotations:
             runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#argocdapplicationsyncfailed

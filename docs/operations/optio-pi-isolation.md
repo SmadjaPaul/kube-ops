@@ -61,14 +61,16 @@ reste utile tout de suite pour séparer les pods (moins de surface), mais ne lè
 
 ### Option B : Job de revue
 
+Conception d'origine. Le lanceur prévu, le CronJob `review-runner`, est resté suspendu puis a été retiré par PLT-1002 : rien
+ne crée ces Jobs aujourd'hui. La porte `factory-review-gate` (PLT-768) relit dans son propre pod, sans Job. État réel :
+`docs/operations/optio-review-job.md`. « Le runner » désigne ci-dessous ce lanceur retiré.
+
 Deux namespaces, pour qu'un droit de créer des Jobs ne donne accès à aucun secret du runner.
 
-- `factory-review-control` : la porte de revue `factory-review-gate` (PLT-768). Le CronJob `review-runner`,
-  retiré par PLT-1002, y détenait la clé de l'App relecteur et la clé privée Ed25519 des enveloppes (Secrets de
-  ce namespace, jamais ailleurs). Le dispatcher ne signe pas les enveloppes de ce chemin.
-- `factory-review` : uniquement les pods des Jobs de revue. Seul Secret présent : la clé Agentgateway des
-  revues. Le Role du runner y donne `create` sur `jobs` et `configmaps`, `get`/`list` sur `pods` et
-  `get` sur `pods/log` : un Job qu'il crée ne peut monter aucun autre Secret, puisqu'il n'y en a pas.
+- `factory-review-control` : la porte de revue et ses Secrets. La clé de l'App relecteur et la clé privée Ed25519 des
+  enveloppes devaient y rester, jamais ailleurs. Le dispatcher ne signe pas les enveloppes de ce chemin.
+- `factory-review` : uniquement les pods des Jobs de revue. Seul Secret applicatif : la clé Agentgateway des revues. Le Role
+  du runner, retiré lui aussi, y bornait ses droits aux Jobs, aux ConfigMaps et à la lecture des pods.
 
 Remise des données, sans jeton dans le pod de revue :
 
@@ -88,10 +90,6 @@ Remise des données, sans jeton dans le pod de revue :
 Verdict : le runner lit les journaux du pod du Job avec son propre compte. Il vérifie l'enveloppe, le
 verdict et la preuve du Job (ci-dessous), puis publie la revue. Aucun worker ne partage ce pod ni ces
 namespaces.
-
-Gestes de Paul pour B : App relecteur (`pull_requests: write`, `contents: read`), clé Agentgateway des
-revues générée dans le cluster (merge d'une PR), paire Ed25519 du runner, merge des manifestes (chemins
-réservés : RBAC, NetworkPolicy).
 
 ## Preuve RUNTIME
 
