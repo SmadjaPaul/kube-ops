@@ -86,7 +86,8 @@ cette PR sont écrites pour être valides en mode enforce.
 
 ## Premier déploiement
 
-Le Job de migration attend la base et les rôles 10 min au plus. Il n'attend pas les Secrets : si `rakazo-db-owner` ou
+Chaque pod du Job de migration attend la base et les rôles 10 min, deux pods au plus. Il n'attend pas les
+Secrets : si `rakazo-db-owner` ou
 `rakazo-db-runtime` est encore en erreur (source créée par l'Application de la base), la synchronisation s'arrête avant
 lui et finit par épuiser ses 3 reprises. Vérifier que les deux ExternalSecrets sont `Ready`, puis relancer la
 synchronisation de `app-rakazo`. Aucune donnée n'est touchée avant la migration.
@@ -113,8 +114,9 @@ continueraient, et le revert de l'exclusion `clusterwide-dns-kubeapi` leur ouvri
    Attendre la fin réelle de tous les pods (jusqu'à 50 min pour le worker) : l'étape 2 retire leurs politiques réseau, et
    un pod encore vivant aurait alors un réseau ouvert.
 2. Retrait : PR qui ne laisse que `namespace.yaml` et `pvc.yaml` dans la kustomization. Elle supprime aussi
-   `tests/harness/rakazo-route-contract-test.sh` et ses lignes dans `scripts/check-bash-tests.list` et
-   `scripts/check-bash-tests-ci.list` : ce test exige une route.
+   `tests/harness/rakazo-route-contract-test.sh`, `tests/harness/rakazo-sync-order-contract-test.sh` et leurs
+   lignes dans `scripts/check-bash-tests.list` et
+   `scripts/check-bash-tests-ci.list` : ces tests exigent une route, les politiques réseau et le Job.
 3. Ensuite seulement, revert de la fusion par une PR ordinaire. Il entre en conflit sur les fichiers modifiés aux
    étapes 1 et 2 : les résoudre en supprimant ces fichiers.
 

@@ -1,9 +1,10 @@
 # PLT-985 : CiliumNetworkPolicy du namespace rakazo (default deny ingress et egress). Le namespace est
 # exclu de clusterwide-dns-kubeapi (allow-cluster-essentials.yaml) : il n'herite NI du LAN 10.0.0.0/8
 # NI de l'API Kubernetes. Aucun pod ne joint kube-apiserver tant que les computers sont desactives.
+# Ordre de synchronisation : vague -2, avant le Job de migration (vague -1). Garde : tests/harness/rakazo-sync-order-contract-test.sh.
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
-metadata: {name: rakazo-baseline, namespace: rakazo}
+metadata: {name: rakazo-baseline, namespace: rakazo, annotations: {argocd.argoproj.io/sync-wave: "-2"}}
 spec:
   # Deny par defaut (une regle qui selectionne un pod fixe la direction). Autorise ici : DNS du
   # cluster pour tous les pods. Entree : rien (regle vide) ; les flux par role suivent (politiques additives).
@@ -20,7 +21,7 @@ spec:
 ---
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
-metadata: {name: rakazo-web, namespace: rakazo}
+metadata: {name: rakazo-web, namespace: rakazo, annotations: {argocd.argoproj.io/sync-wave: "-2"}}
 spec:
   endpointSelector:
     matchLabels: {app: rakazo-web}
@@ -39,7 +40,7 @@ spec:
 ---
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
-metadata: {name: rakazo-api, namespace: rakazo}
+metadata: {name: rakazo-api, namespace: rakazo, annotations: {argocd.argoproj.io/sync-wave: "-2"}}
 spec:
   endpointSelector:
     matchLabels: {app: rakazo-api}
@@ -77,7 +78,7 @@ spec:
 ---
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
-metadata: {name: rakazo-worker, namespace: rakazo}
+metadata: {name: rakazo-worker, namespace: rakazo, annotations: {argocd.argoproj.io/sync-wave: "-2"}}
 spec:
   endpointSelector:
     matchLabels: {app: rakazo-worker}
@@ -102,7 +103,7 @@ spec:
 # Jobs de migration et de creation du proprietaire : PostgreSQL seulement.
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
-metadata: {name: rakazo-jobs, namespace: rakazo}
+metadata: {name: rakazo-jobs, namespace: rakazo, annotations: {argocd.argoproj.io/sync-wave: "-2"}}
 spec:
   endpointSelector:
     matchExpressions:

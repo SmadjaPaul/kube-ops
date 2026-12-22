@@ -35,7 +35,7 @@ spec:
         fsGroup: 1000
         fsGroupChangePolicy: OnRootMismatch
         seccompProfile: {type: RuntimeDefault}
-      # La base et les roles viennent d'une autre Application : attendre au plus 10 min que le proprietaire se
+      # La base et les roles viennent d'une autre Application : attendre 10 min a l'horloge (par pod) que le proprietaire se
       # connecte et que le login d'execution soit membre de rakazo_app. libpq refuse uselibpqcompat : retire ici.
       initContainers:
         - name: wait-database
@@ -44,9 +44,17 @@ spec:
           args:
             - |
               url="${DATABASE_MIGRATION_URL%&uselibpqcompat=true}"
-              i=0
-              until [ "$(psql "$url" -tA -c "SELECT pg_has_role('rakazo_runtime', 'rakazo_app', 'USAGE')" 2>/dev/null)" = "t" ]; do
-                i=$((i+1)); [ "$i" -ge 60 ] && { echo "database or roles not ready after 10 min" >&2; exit 1; }
+              query="SELECT pg_has_role('rakazo_runtime', 'rakazo_app', 'USAGE')"
+              end=$(( $(date +%s) + 600 ))
+              until [ "$(psql "$url" -tA -c "$query" 2>/dev/null)" = "t" ]; do
+                if [ "$(date +%s)" -ge "$end" ]; then
+                  # Dernier essai, erreur affichee : URL et mot de passe toujours masques.
+                  last="$(psql "$url" -tA -c "$query" 2>&1 || true)"
+                  secret="${url#*://*:}"; secret="${secret%%@*}"
+                  printf 'database or roles not ready after 10 min, last attempt: %s\n' "$last" |
+                    sed -e 's#postgres[a-z]*://[^ "]*#<url>#g' -e "s#${secret}#<password>#g" >&2
+                  exit 1
+                fi
                 sleep 10
               done
           env:
@@ -59,7 +67,7 @@ spec:
             capabilities: {drop: ["ALL"]}
           resources:
             requests: {cpu: 10m, memory: 32Mi, ephemeral-storage: 16Mi}
-            limits: {cpu: 500m, memory: 128Mi, ephemeral-storage: 64Mi}
+            limits: {cpu: "1", memory: 128Mi, ephemeral-storage: 64Mi}
       containers:
         - name: migrate
           image: ghcr.io/elie222/rakazo/app:v0.39.0@sha256:29e58cf3393939f650f9c848f3372e81c9795f28a5e20bbbc2b59cb727f32adc
