@@ -14,6 +14,7 @@ done
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/orilue-api.XXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
 api=k8s/optional/orilue-api
+cluster=k8s/infrastructure/database/pg-shared-homelab/cluster.yaml
 clusterwide=k8s/infrastructure/network/policies/clusterwide/allow-cluster-essentials.yaml
 # 1 = dormante. Seule la PR d'activation decidee par Paul met 0 ; les autres regles restent.
 dormant=1
@@ -48,6 +49,10 @@ analyze() { # <racine>
   if [ "$dormant" = 1 ]; then
     [ "$wired" = 0 ] || violation wired-while-dormant
     check replicas-while-dormant '.spec.replicas == 0' "$tmp/deployment.yaml"
+  fi
+  # Dormante apres PLT-1022 : CNPG ne supprime que les roles declares absent ; retirer l'entree les laisserait.
+  if [ "$dormant" = 1 ]; then
+    check roles-not-absent '[.spec.managed.roles[] | select(.name == "orilue_owner" or .name == "orilue_runtime" or .name == "orilue_ingestion" or .name == "orilue_api") | select(.ensure == "absent")] | length == 4' "$root/$cluster"
   fi
   # Les politiques Cilium s'additionnent : sans cette exclusion, DNS "*" reste ouvert malgre la liste ci-dessous.
   if [ "$wired" = 1 ]; then
@@ -128,6 +133,7 @@ real_state="dormant=$dormant $state"
 dormant=1 # les contre-exemples jugent toujours les regles de dormance
 
 deploy="$api/deployment.yaml" cnp="$api/networkpolicy.yaml" bp="$api/authentik-blueprint.staged.yaml"
+expect_refused roles-not-absent "$cluster" 'spec: {managed: {roles: [{name: orilue_owner, ensure: absent}, {name: orilue_runtime, ensure: absent}, {name: orilue_ingestion, ensure: absent}, {name: orilue_api, ensure: present}]}}'
 expect_refused wired-while-dormant k8s/applications/platform/orilue/kustomization.yaml 'resources: [../../../optional/orilue-api]'
 expect_refused wired-while-dormant k8s/bootstrap/argocd-root/x-applicationset.yaml '- path: k8s/optional/*'
 expect_refused wired-while-dormant k8s/optional/kustomization.yaml '  - orilue-api'
