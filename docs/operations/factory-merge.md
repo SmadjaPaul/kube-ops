@@ -111,8 +111,9 @@ Limites :
 - `metrics/` d'agent-harness n'est pas réservé : des passages automatiques y écrivent leurs mesures ;
 - la revue contradictoire ci-dessous est une règle, aucun contrôle ne la vérifie.
 
-La liste `reserved` d'agent-harness a une jumelle, `policy.yml` de ce dépôt. Tout ajout ici demande une PR jumelle
-là-bas, réservée à Paul elle aussi. Ces règles prennent effet quand `MERGE_COMMIT`
+La liste `reserved` d'agent-harness est volontairement plus large que `policy.yml` de ce dépôt : ce moteur merge sans
+humain, alors que `policy.yml` suit le verrou étroit de PLT-609. `scripts/verify_adoption.py`, par exemple, est réservé
+ici depuis PLT-982 et libre là-bas. Tout chemin réservé là-bas doit l'être ici. Ces règles prennent effet quand `MERGE_COMMIT`
 (`k8s/optional/factory-review/merge-cronjob.yaml`) avance sur un commit qui les porte.
 
 Avant le merge de Paul d'une PR qui touche un garde-fou, une revue contradictoire est exigée : un relecteur
