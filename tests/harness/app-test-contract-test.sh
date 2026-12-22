@@ -358,6 +358,45 @@ asleep 0 other; FAKE_WAKE_AFTER=1 run_rt good; expect "ScaledObject d'une autre 
 asleep; rm "$FAKE_DIR/pods.json"; FAKE_WAKE_AFTER=1 run_rt good; expect "pods illisibles" oidc FAIL 1; once "pods illisibles"
 asleep; FAKE_WAKE_AFTER=1 FAKE_THEN_NODNS=1 APP_TEST_WAKE_INTERVAL=1 APP_TEST_WAKE_MAX=2 run_rt good
 expect "nodns pendant le reveil : le dernier code reste" oidc FAIL 1; grep -q '^CHECK oidc FAIL .* 000 inattendu' "$tmp/out" || fail "nodns ne doit pas remplacer le dernier code"
+# Resolution publique : la vraie sonde avec un curl factice. FAKE_DNS : une reponse par essai du resolveur
+# (la derniere se repete) ; ok = une adresse, none = NOERROR sans adresse, nx = NXDOMAIN, fail = pas de reponse.
+mkdir -p "$tmp/dnsbin"
+cat >"$tmp/dnsbin/curl" <<'FAKE_CURL'
+#!/usr/bin/env bash
+if [[ "$*" != *cloudflare-dns.com/dns-query* ]]; then printf '%s' "${FAKE_PROBE:-401 }"; exit 0; fi
+echo x >>"$FAKE_DIR/dns.log"
+read -ra seq <<<"$FAKE_DNS"; n=$(($(wc -l <"$FAKE_DIR/dns.log") - 1)); ((n < ${#seq[@]})) || n=$((${#seq[@]} - 1))
+case "${seq[n]}" in
+  ok) echo '{"Status":0,"Answer":[{"type":1,"data":"192.0.2.10"}]}' ;;
+  none) echo '{"Status":0}' ;;
+  nx) echo '{"Status":3}' ;;
+  servfail) echo '{"Status":2}' ;;
+  html) echo '<html>502</html>' ;;
+  *) exit 28 ;;
+esac
+FAKE_CURL
+chmod +x "$tmp/dnsbin/curl"
+run_dns() { # run_dns "REPONSES" : app eveillee, resolveur factice
+  rt_setup; rm -f "$FAKE_DIR/dns.log"
+  APP_TEST_PUBLIC_PROBE="" APP_TEST_DNS_INTERVAL=0 FAKE_DNS="$1" PATH="$tmp/dnsbin:$PATH" run_rt good
+}
+dns_reads() { [[ $(wc -l <"$FAKE_DIR/dns.log" | tr -d ' ') == "$2" ]] || fail "$1 : $2 lecture(s) DNS attendue(s) ($(wc -l <"$FAKE_DIR/dns.log"))"; }
+run_dns "ok"; expect "DNS public present" oidc PASS 0; dns_reads "DNS present" 1
+run_dns "fail ok"; expect "resolveur muet une fois" oidc PASS 0; dns_reads "resolveur muet une fois" 2
+run_dns "servfail html ok"; expect "SERVFAIL puis page d'erreur" oidc PASS 0; dns_reads "SERVFAIL puis page d'erreur" 3
+FAKE_PROBE="200 " run_dns "fail ok"; expect "un nouvel essai DNS ne cache pas un defaut" oidc FAIL 1
+run_dns "fail"; expect "resolveur injoignable" oidc BLOCKED 2; dns_reads "resolveur injoignable" 3
+grep -q '^CHECK oidc BLOCKED resolveur DNS public injoignable' "$tmp/out" || fail "le resolveur injoignable doit etre nomme"
+for r in none nx; do
+  run_dns "$r"; expect "adresse absente ($r)" oidc BLOCKED 2; dns_reads "adresse absente ($r)" 1
+  grep -q '^CHECK oidc BLOCKED .* sans DNS public' "$tmp/out" || fail "adresse absente ($r) : message attendu"
+done
+# App admin : sans reponse du resolveur, l'absence d'exposition n'est pas prouvee.
+printf 'admin: true\n' >"$(app good)/app-test.yaml"
+run_dns "fail"; grep -q '^CHECK exposure BLOCKED resolveur DNS public injoignable' "$tmp/out" || fail "app admin, resolveur injoignable : BLOCKED attendu ($(grep '^CHECK exposure' "$tmp/out"))"
+run_dns "nx"; grep -q '^CHECK exposure PASS app admin' "$tmp/out" || fail "app admin sans adresse publique : PASS attendu ($(grep '^CHECK exposure' "$tmp/out"))"
+run_dns "ok"; grep -q '^CHECK exposure FAIL ' "$tmp/out" || fail "app admin qui repond : FAIL attendu ($(grep '^CHECK exposure' "$tmp/out"))"
+rm "$(app good)/app-test.yaml"
 # base CNPG toujours allumee, app a zero : la veille est vue
 mk_app dbapp; printf -- '---\napiVersion: postgresql.cnpg.io/v1\nkind: Cluster\nmetadata: { name: dbapp-db, namespace: dbapp }\nspec: { instances: 1 }\n' >>"$(app dbapp)/app.yaml"
 A=dbapp
