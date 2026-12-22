@@ -302,12 +302,13 @@ split_delivery_targets() { # <dashboard json> -> the dashboard without its admit
       " by \\((?<by>[a-z,]+)\\)( \\* 1000)?$") as $shape |
     def delivery:
       (.expr // "") as $expr |
-      (has("datasource") | not) and ($expr | test($shape)) and
-      ($expr | capture($shape)) as $q |
-      [$q.stages | scan("\\?P<([a-z]+)>") | .[0]] as $read |
-      ($emitted | has($q.metric)) and
-      ($read - $emitted[$q.metric] == []) and
-      (($q.by | split(",")) - $read - ["container"] == []);
+      if has("datasource") or ($expr | test($shape) | not) then false else
+        ($expr | capture($shape)) as $q |
+        [$q.stages | scan("\\?P<([a-z]+)>") | .[0]] as $read |
+        (($emitted | has($q.metric)) and
+          (($read - $emitted[$q.metric]) == []) and
+          ((($q.by | split(",")) - $read - ["container"]) == []))
+      end;
     def loki: tostring | test("loki"; "i");
     ([.templating.list[] | select(.name == "DS_LOKI")] | length == 1 and all(.type == "datasource" and .query == "loki")) as $named |
     .panels |= map(.datasource as $panel | if has("targets") then
