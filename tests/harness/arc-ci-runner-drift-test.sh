@@ -545,7 +545,8 @@ assert 'expected_ruff="$(MISE_OFFLINE=1 MISE_AUTO_INSTALL=false MISE_EXEC_AUTO_I
 assert 'test "$(ruff --version)" = "$expected_ruff"' in dockerfile
 assert 'expected_prek="$(MISE_OFFLINE=1 MISE_AUTO_INSTALL=false MISE_EXEC_AUTO_INSTALL=false mise exec -- prek --version)"' in dockerfile
 assert 'test "$(prek --version)" = "$expected_prek"' in dockerfile
-assert "restore setup-node@v7.1.0 and plain npm commands on ARC" in e2e_workflow
+assert "runs-on: ubuntu-latest" in e2e_workflow and "node-version-file: .nvmrc" in e2e_workflow
+assert "arc" not in "".join(re.findall(r"runs-on:.*", e2e_workflow)) and "secrets." not in e2e_workflow
 
 declared = tomllib.loads((root / "images/arc-ci-runner/mise.toml").read_text())["tools"]["prek"]
 declared_versions = declared if isinstance(declared, list) else [declared]
@@ -619,7 +620,6 @@ assert node_versions == ["26.15.1"], node_versions
 assert (root / ".nvmrc").read_text().strip() == node_versions[0]
 
 arc_node_jobs = (
-    ("e2e-static.yaml", "validate-e2e"),
     ("lasuite-wopi.yaml", "scenarios"),
 )
 for workflow, job in arc_node_jobs:
@@ -666,6 +666,7 @@ for path in sorted(workflow_dir.glob("*.y*ml")):
             print(f"WORKFLOW_SCOPE=INFO workflow={path.name} job={job} runner={runner} selection={source}")
 assert ("v1-contract.yaml", "validate") in hosted_jobs
 assert ("stateful-plan.yaml", "plan") in hosted_jobs
+assert ("e2e-static.yaml", "validate-e2e") in hosted_jobs
 PY
 
 echo 'ARC_CI_RUNNER_DRIFT=PASS'
