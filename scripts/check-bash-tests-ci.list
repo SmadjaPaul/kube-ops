@@ -18,6 +18,8 @@ tests/harness/optio-pr-scope-preflight-test.sh
 # PLT-750 : le verdict de quota partagé entre la sélection et la reprise.
 tests/harness/optio-quota-verdict-test.sh
 tests/harness/optio-select-actions-test.sh
+# PLT-979 : garde de la sortie bornée du passage hebdomadaire /harness-triage.
+tests/harness/optio-harness-triage-guard-test.sh
 tests/harness/optio-ticket-quality-audit-test.sh
 tests/harness/optio-triage-test.sh
 # PLT-658 : le jeton de tache (.optio-run-token) doit rester hors du depot et
