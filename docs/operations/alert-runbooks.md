@@ -352,6 +352,6 @@ PLT-664 (top 5 du bruit d'alertes, 30/11/2026) : `ArgoCDOrphanedResourcesPresent
 - **Action** : rétablir le pod ou sa liaison avec `authentik-server` par Git. Un outpost retiré volontairement se supprime aussi dans la configuration d'Authentik.
 
 ### FailedSystemTasks
-- **Signal** : une tâche Authentik a échoué dans les 30 dernières minutes et déjà dans les 90 minutes d'avant. L'alerte s'éteint 30 min après la dernière erreur. Un échec isolé ne sonne pas.
+- **Signal** : une tâche Authentik a échoué dans les 30 dernières minutes et déjà dans les 90 minutes d'avant. L'alerte s'éteint 30 min après la dernière erreur. Une tâche qui échoue une seule fois ne sonne pas ; une tâche qui échoue à tous ses essais peut sonner brièvement environ 30 min après le premier.
 - **Première vérification** : `bash scripts/kubectl-ro.sh logs -n auth deploy/authentik-worker --since=2h`, en cherchant le nom `actor_name` de l'alerte.
 - **Action** : corriger la cause de l'erreur (blueprint, source distante, envoi d'e-mail) dans Git, puis vérifier que la tâche réussit au passage suivant.

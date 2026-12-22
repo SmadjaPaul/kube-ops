@@ -46,4 +46,4 @@ spec:
           annotations:
             runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#failedsystemtasks
             summary: Tâche Authentik {{ $labels.actor_name }} en échec répété
-            description: La tâche {{ $labels.actor_name }} a échoué dans les 30 dernières minutes et déjà dans les 90 minutes d'avant.
+            description: La tâche {{ $labels.actor_name }} a échoué dans les 30 dernières minutes et déjà dans les 90 minutes d'avant. Une exécution qui échoue à tous ses essais peut suffire, brièvement.
