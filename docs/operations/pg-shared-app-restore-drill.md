@@ -106,12 +106,22 @@ d'abord les rôles cités, sinon `pg_restore` sort en code 1. Pour `miniflux`, e
 CREATE ROLE orilue_src_miniflux NOLOGIN;
 ```
 
-Pour `orilue`, en superutilisateur dans la base `orilue`, puis `pg_restore --no-owner --no-comments` :
+Pour `orilue`, en superutilisateur dans la base `orilue` :
 
 ```sql
 CREATE EXTENSION postgres_fdw;
 GRANT USAGE ON FOREIGN DATA WRAPPER postgres_fdw TO orilue;
 ```
+
+Puis restaurer sous le rôle applicatif, propriétaire de la base cible (ici `orilue`) :
+
+```
+pg_restore --no-owner --no-comments --role=<rôle applicatif> -d <base> <fichier.dump>
+```
+
+Piège : lancé par le superutilisateur sans `--role`, `pg_restore` rend 0, mais les objets
+appartiennent à `postgres` et l'application reçoit `permission denied for schema landing`. Un code 0
+ne suffit donc pas : lire une table avec le rôle applicatif.
 
 Le rôle `orilue_src_miniflux` reste sans connexion tant que la configuration GitOps (`managed.roles` de `cluster.yaml`)
 ne l'a pas repris. Les droits sur la base (`GRANT CONNECT ON DATABASE`) ne sont pas restaurés
@@ -120,9 +130,17 @@ par `pg_restore` sans `--create` : le Job de `orilue-database.yaml` les réappli
 Limite : les `ALTER DEFAULT PRIVILEGES FOR ROLE <autre rôle>` et les droits accordés par un rôle
 autre que le propriétaire ne sont pas couverts par le test.
 
+Limite : le mode `dump` ne gère pas une extension qui dépend d'une autre extension
+(`CREATE EXTENSION` sans `CASCADE`, par ordre alphabétique).
+
+Limite : un dump d'`orilue`, en mode `dump` comme au dump quotidien (`pgdump`, superutilisateur), contient le
+`USER MAPPING` vers `miniflux` avec son mot de passe en clair. Traiter le dump et la cible du drill
+comme sensibles, ne pas afficher leur contenu, et supprimer la cible après la preuve (nettoyage :
+« Garanties du script » ; PVC résiduels : B6).
+
 Test de non-régression : `tests/harness/pg-shared-app-restore-grants-test.sh`. Il joue le script
 en mode `dump` contre des serveurs jetables, sans cluster. Il demande les binaires serveur
-PostgreSQL (`PG_BINDIR` s'ils ne sont pas trouvés), `jq` et `yq`.
+PostgreSQL (`PG_BINDIR` s'ils ne sont pas trouvés), l'extension `postgres_fdw` (contrib), `jq` et `yq`.
 
 ## Résultats attendus et critères
 
