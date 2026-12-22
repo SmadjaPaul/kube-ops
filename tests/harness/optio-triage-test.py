@@ -5,6 +5,7 @@ The real dispatch selector runs, so what the triage labels is what the dispatch 
 """
 import contextlib
 import datetime as dt
+import http.server
 import importlib.util
 import io
 import json
@@ -12,7 +13,9 @@ import os
 import pathlib
 import stat
 import tempfile
+import threading
 import unittest
+import unittest.mock
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 SPEC = importlib.util.spec_from_file_location("triage", ROOT / "scripts/optio/triage.py")
@@ -978,6 +981,49 @@ class TriageTest(unittest.TestCase):
             triage.urllib.request.urlopen = original
         self.assertEqual("Bearer x", sent[0].unredirected_hdrs.get("Authorization"))
         self.assertNotIn("Authorization", sent[0].headers)
+
+    def test_optio_url_is_the_service_or_a_local_port_forward(self):
+        take = [{"id": "PLT-1", "verdict": "take", "repo": "kube-ops"}]
+        for url in (None, "", "http://optio-api:4000", "http://127.0.0.1:4000/", "http://localhost:14000"):
+            self.env.pop("OPTIO_API_URL", None)
+            if url is not None:  # the scheduled job sets no address
+                self.env["OPTIO_API_URL"] = url
+            world = World([issue("PLT-1")])
+            self.assertEqual(0, self.run_pass(world, take), url)
+            self.assertEqual(1, self.summary["taken"], url)
+            base = (url or triage.DEFAULT_API_URL).rstrip("/")
+            self.assertTrue(any(called.startswith(base + "/api/tasks") for _, called in world.calls), url)
+        for url in ("https://api.example.com", "http://optio-api:4000@example.com", "http://optio-api:4000\n",
+                    "http://127.0.0.1.example.com:4000", "http://optio-api.optio.svc.cluster.local:4000.example.com"):
+            world, err = World([issue("PLT-1")]), io.StringIO()
+            with contextlib.redirect_stderr(err):
+                status = triage.main(["--apply"], {**self.env, "OPTIO_API_URL": url}, world.http, NOW)
+            self.assertEqual((2, []), (status, world.calls), url)
+            self.assertNotIn("SECRET", err.getvalue())
+
+    def test_optio_call_ignores_the_proxy(self):
+        seen = {"api": [], "proxy": []}
+
+        def server(name):
+            class Handler(http.server.BaseHTTPRequestHandler):
+                def do_GET(self):
+                    seen[name].append(self.headers.get("Authorization"))
+                    self.send_response(200)
+                    self.end_headers()
+
+                def log_message(self, *args):
+                    pass
+
+            made = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+            threading.Thread(target=made.serve_forever, daemon=True).start()
+            self.addCleanup(made.server_close)
+            self.addCleanup(made.shutdown)
+            return f"http://127.0.0.1:{made.server_port}"
+
+        api, proxy = server("api"), server("proxy")
+        with unittest.mock.patch.dict(os.environ, {"http_proxy": proxy, "no_proxy": "", "NO_PROXY": ""}):
+            self.assertEqual(200, triage.http("GET", api + "/api/tasks", {"Authorization": "Bearer x"})[0])
+        self.assertEqual({"api": ["Bearer x"], "proxy": []}, seen)
 
     def test_unread_link_never_releases_the_ticket_as_an_orphan(self):
         link = pr("PLT-5", number=5, kind=None)
