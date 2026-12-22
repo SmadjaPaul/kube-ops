@@ -5,11 +5,11 @@ apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata: {name: rakazo-baseline, namespace: rakazo}
 spec:
-  # Deny par defaut (une regle qui selectionne un pod fixe la direction). Autorise ici : sondes kubelet
-  # (entite host) et DNS du cluster pour tous les pods ; les flux par role suivent (politiques additives).
+  # Deny par defaut (une regle qui selectionne un pod fixe la direction). Autorise ici : DNS du
+  # cluster pour tous les pods. Entree : rien (regle vide) ; les flux par role suivent (politiques additives).
   endpointSelector: {}
   ingress:
-    - fromEntities: [host]
+    - {}
   egress:
     - toEndpoints:
         - matchLabels: {k8s:io.kubernetes.pod.namespace: kube-system, k8s:k8s-app: kube-dns}
@@ -47,6 +47,11 @@ spec:
     - fromEndpoints:
         - matchLabels: {app: rakazo-web}
         - matchLabels: {app: rakazo-worker}
+      toPorts:
+        - ports:
+            - {protocol: TCP, port: "3100"}
+    # Sondes kubelet : le noeud, sur le port de l'API seulement.
+    - fromEntities: [host]
       toPorts:
         - ports:
             - {protocol: TCP, port: "3100"}

@@ -84,6 +84,13 @@ Mode Cilium : `k8s/infrastructure/network/policies/README.md` annonce `policyAud
 cluster n'a pas pu être lu (`KUBE_ACCESS=BLOCKED agent_token_expired`) : NOT_PROVEN. Les CiliumNetworkPolicy de
 cette PR sont écrites pour être valides en mode enforce.
 
+## Premier déploiement
+
+Le Job de migration attend la base et les rôles 10 min au plus. Il n'attend pas les Secrets : si `rakazo-db-owner` ou
+`rakazo-db-runtime` est encore en erreur (source créée par l'Application de la base), la synchronisation s'arrête avant
+lui et finit par épuiser ses 3 reprises. Vérifier que les deux ExternalSecrets sont `Ready`, puis relancer la
+synchronisation de `app-rakazo`. Aucune donnée n'est touchée avant la migration.
+
 ## Prérequis et preuves restantes
 
 - `pg-shared-homelab` : le drill D1b (restauration Barman, `docs/operations/pg-shared-app-restore-drill.md`) est
@@ -103,8 +110,13 @@ Ne pas commencer par un revert : l'ApplicationSet garde les ressources (`preserv
 continueraient, et le revert de l'exclusion `clusterwide-dns-kubeapi` leur ouvrirait le LAN et l'API Kubernetes.
 
 1. Arrêt, suffisant pour un incident : PR avec `replicas: 0` sur `rakazo-api`, `rakazo-worker` et `rakazo-web`.
-2. Retrait : PR qui ne laisse que `namespace.yaml` et `pvc.yaml` dans la kustomization ; attendre qu'il n'y ait plus aucun pod.
-3. Ensuite seulement, revert de la fusion par une PR ordinaire.
+   Attendre la fin réelle de tous les pods (jusqu'à 50 min pour le worker) : l'étape 2 retire leurs politiques réseau, et
+   un pod encore vivant aurait alors un réseau ouvert.
+2. Retrait : PR qui ne laisse que `namespace.yaml` et `pvc.yaml` dans la kustomization. Elle supprime aussi
+   `tests/harness/rakazo-route-contract-test.sh` et ses lignes dans `scripts/check-bash-tests.list` et
+   `scripts/check-bash-tests-ci.list` : ce test exige une route.
+3. Ensuite seulement, revert de la fusion par une PR ordinaire. Il entre en conflit sur les fichiers modifiés aux
+   étapes 1 et 2 : les résoudre en supprimant ces fichiers.
 
 Le volume `rakazo-data`, la base, les rôles et leurs mots de passe restent. Leur suppression est une décision séparée.
 
