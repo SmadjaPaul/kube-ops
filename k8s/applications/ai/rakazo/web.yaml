@@ -61,10 +61,14 @@ spec:
             limits: {cpu: "1", memory: 768Mi, ephemeral-storage: 2Gi}
           volumeMounts:
             - {name: asset-archive, mountPath: /app/apps/web/asset-archive}
+            # `vite preview` y ecrit sa configuration compilee au demarrage (racine en lecture seule).
+            - {name: vite-temp, mountPath: /app/apps/web/node_modules/.vite-temp}
             - {name: tmp, mountPath: /tmp}
       volumes:
         - name: asset-archive
           emptyDir: {sizeLimit: 1Gi}
+        - name: vite-temp
+          emptyDir: {sizeLimit: 64Mi}
         - name: tmp
           emptyDir: {sizeLimit: 256Mi}
 ---

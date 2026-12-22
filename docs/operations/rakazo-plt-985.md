@@ -45,8 +45,8 @@ interne). Paul lit le mot de passe depuis homelab-infra :
 `just kubectl -n rakazo get secret rakazo-owner -o jsonpath='{.data.OWNER_PASSWORD}' | base64 -d | pbcopy`.
 Ce secret n'est pas sauvegarde : apres une reconstruction, il ne correspond plus au compte restaure (SSO ou
 reinitialisation). Ensuite seulement : OIDC Authentik natif (blueprint, client
-confidentiel, groupe `authentik-admins`), puis retrait du mot de passe local. Tout objet métier ultérieur passe par
-Terraform/OpenTofu (PLT-986 et suivants), jamais par PostgreSQL.
+confidentiel, groupe `authentik-admins`), puis retrait du mot de passe local. Git déclare l'instance seulement : bots
+et routines se créent dans Rakazo (PLT-983), jamais par PostgreSQL.
 
 ## Exposition publique : MANDAT requis (non fait ici)
 
@@ -87,9 +87,12 @@ cette PR sont écrites pour être valides en mode enforce.
 ## Prérequis et preuves restantes
 
 - `pg-shared-homelab` : le drill D1b (restauration Barman, `docs/operations/pg-shared-app-restore-drill.md`) est
-  `NOT_TESTED` ; le gabarit interdit de vraies données avant PASS. Rakazo stocke la mémoire de l'agent : ne pas
+  seulement partiel (RTO mesuré le 22/11 sur une base quasi vide, RPO non mesuré) ; le gabarit interdit de vraies données avant PASS. Rakazo stocke la mémoire de l'agent : ne pas
   y mettre de données réelles avant ce drill, puis un drill propre à Rakazo (base + volume `rakazo-data` + clé).
-- Capacité : `pg-shared-homelab` a 20 Gi, une instance.
+- Capacité : `pg-shared-homelab` a 20 Gi, une instance, `max_connections` au défaut (100). Rakazo ouvre environ 24
+  connexions au repos (mesure locale) : à surveiller.
+- TLS PostgreSQL : connexion chiffrée, autorité CNPG non vérifiée (`uselibpqcompat=true`). Cible : `verify-full` avec le
+  certificat public de l'autorité, sans copier le Secret CA qui contient aussi la clé privée.
 - À prouver au premier passage (RUNTIME) : rootfs en lecture seule (écritures hors `/tmp` et `/data`), `/health` et
   `/ready`, `TRUSTED_PROXIES` derrière la Gateway Cilium (laissé au défaut amont `local-networks`), idempotence du
   Job bootstrap, migration sous un rôle sans CREATEROLE.
@@ -110,8 +113,8 @@ cette PR sont écrites pour être valides en mode enforce.
   `BeforeHookCreation` recrée le Job). Pas de retour arrière du schéma : le rollback passe par la restauration.
 - OIDC Authentik (étape suivante) : issuer avec `/` final, `OIDC_DISCOVERY_URL` si besoin, redirect URI exacte
   `https://ai.smadja.dev/api/auth/callback/oidc`, `matching_mode: strict`, client confidentiel.
-- `/api/v1/plugin-submissions` : route publique amont, inutile ici, qui écrit en base. Tout le préfixe est bloqué à la
-  Gateway, route interne comprise : une règle sans backend répond 500 (`service-route.yaml`, même règle dans la route
-  externe dormante, garde `tests/harness/rakazo-route-contract-test.sh`). Le reste de Rakazo ne change pas.
-- À prouver en RUNTIME avant tout MANDAT externe : ce chemin est refusé, variantes d'écriture comprises (NOT_PROVEN).
-  Une route externe exige en plus Cloudflare Access sur tout le nom d'hôte : le blocage ne le remplace pas.
+- `/api/v1/plugin-submissions` : route publique amont, inutile ici, qui écrit en base. Elle est bloquée à la Gateway,
+  route interne comprise : une règle sans backend répond 500, pour le préfixe et pour ses formes non normalisées
+  (`service-route.yaml`, mêmes règles dans la route externe dormante, garde `tests/harness/rakazo-route-contract-test.sh`).
+- À prouver en RUNTIME avant tout MANDAT externe : ce chemin est refusé, formes non normalisées comprises (NOT_PROVEN sur
+  la Gateway réelle). Une route externe exige en plus Cloudflare Access sur tout le nom d'hôte.
