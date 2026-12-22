@@ -114,6 +114,13 @@ supprime rien, ne merge rien et n'écrit rien dans Optio (requêtes `GET` seulem
    - Coût : 2 appels de modèle par passage au plus (triage, superviseur) ; un troisième est refusé par le script.
 7. **Bilan** — une ligne par ticket touché, puis un JSON de compteurs (dont les jetons) dans le journal du travail.
 
+## Prochain ticket pour un agent externe
+
+`python3 scripts/optio/next-ticket.py [--limit N]` (PLT-1058) lit Linear et rend le prochain ticket libre, dans l'ordre
+du dispatch : il lance `select-actions.sh` et n'a aucun tri à lui. Il n'écrit rien et ne réserve rien : l'agent pose
+ensuite son verrou `wip:` comme d'habitude. Accès : `LINEAR_API_KEY`, une clé Linear avec la seule permission « Read ».
+Il ne lit pas Optio : un ticket confié à Optio est reconnu à son label `wip:optio` seulement.
+
 ## Ne pas reprendre sans fin
 
 Chaque jugement laisse un commentaire `optio-triage [empreinte] (palier|priorité|état|verdict)`. Le triage ne

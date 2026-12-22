@@ -148,6 +148,7 @@ tests/harness/optio-dispatch-verify-test.sh
 tests/harness/optio-quota-verdict-test.sh
 tests/harness/optio-canceled-pagination-test.sh
 tests/harness/optio-triage-test.sh
+tests/harness/optio-next-ticket-test.sh
 tests/harness/optio-factory-report-test.sh
 # PLT-718 : le rapport de l'entonnoir Linear sur fixtures.
 tests/harness/optio-linear-funnel-report-test.sh
