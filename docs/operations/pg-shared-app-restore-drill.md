@@ -20,6 +20,8 @@ Ce drill mesure les deux chemins. Étude de référence : section 4 de
 | `scripts/pg-shared-app-restore-proof.sh` | Drill : dry-run par défaut, exécution gardée, mesure RTO/RPO, nettoyage |
 | `docs/operations/pg-shared-app-restore-drill.md` | Ce runbook |
 | `tests/harness/pg-shared-app-restore-grants-test.sh` | Données et droits restaurés vers un serveur sans les rôles (PLT-1005) ni les extensions (PLT-1018) |
+| `k8s/optional/orilue-restore-drill/` | Cible GitOps préparée pour `orilue`, **non activée** (section « Cible orilue préparée ») |
+| `tests/harness/orilue-restore-drill-logs-test.sh` | La cible reste inerte ; aucun mot de passe dans les deux journaux |
 
 Le `.justfile` n'est pas touché : la commande n'y est
 pas branchée.
@@ -209,6 +211,62 @@ les PVC résiduels éventuels sont listés en lecture seule.
 
 Mesure du RTO, en lecture seule : `Cluster.metadata.creationTimestamp` jusqu'à la condition `Ready`
 (`kubectl-ro.sh get cluster -n pg-shared-restore-drill pg-shared-restore -o json`).
+
+## Cible orilue préparée (PLT-1018), non activée
+
+Statut : **`NOT_TESTED` sur le cluster.** `k8s/optional/orilue-restore-drill/` n'est référencé par
+aucune Application Argo : sa présence dans `main` ne crée rien et ne lit aucune sauvegarde.
+Décision de Paul du 22/12/2026 : non à B1, B2 et B4 ; préparer la voie GitOps.
+
+Elle restaure `pg-shared-homelab` depuis R2 dans le namespace `orilue-restore-drill`, puis le Job
+`orilue-restore-verify` fait `pg_dump -Fc` de la copie, `pg_restore` dans la base `orilue_relu` de
+la même copie et compare les comptes par table. Aucune écriture sur la base vivante ni dans R2 (B1
+et B2 sans objet).
+
+**B4 : accord à donner à l'activation.** La voie déclare un `ObjectStore` avec la clé
+`R2_CNPG_RESTORE_RO_*` dans le namespace du drill. La section « Drill GitOps » le classe « sans
+objet » parce que Git le porte, mais c'est l'objet que décrit B4. Si le « non » à B4 couvre cet
+objet, ne pas activer.
+
+### Journaux de la cible
+
+Constat du 22/12/2026 (RUNTIME, labels seulement, aucun contenu lu) : les journaux sont collectés.
+Alloy découvre tous les pods, sans filtre de namespace (`k8s/infrastructure/monitoring/alloy/values.yaml`),
+et les envoie au Loki du cluster, gardé 168 h (`loki/values.yaml`, `retention_period`). Loki porte
+des flux des pods PostgreSQL de `pg-shared-restore-drill` et `pg-shared-oke-drill`, et de Jobs de
+`databases`. La copie vers Grafana Cloud écarte les journaux de pods des namespaces de drill (liste
+blanche) ; les événements Kubernetes y partent, ils ne portent pas la sortie des conteneurs.
+
+La cible coupe la fuite à la source, sans changer la collecte :
+
+| Journal | Protection |
+| --- | --- |
+| Serveur PostgreSQL restauré | `log_min_error_statement: panic`, `log_statement: none`, durées désactivées, `log_error_verbosity: terse` |
+| Job `orilue-restore-verify` | sortie de `psql`, `pg_dump` et `pg_restore` jetée ; seuls les comptes et le verdict sortent |
+
+Conséquence : un échec ne donne que `ORILUE_RESTORE=FAIL reason=<étape>`. Pour le diagnostic,
+reproduire sur un serveur jetable avec des données fictives. Le mot de passe reste dans le catalogue
+de la copie et, pendant le Job, dans le dump sur `emptyDir` : supprimer la cible après la preuve.
+Cette protection ne couvre pas la voie impérative du script.
+
+### Activation (geste séparé, décision de Paul)
+
+Une PR distincte :
+
+1. `k8s/applications/platform/orilue-restore-drill/` : `kustomization.yaml` avec
+   `resources: [../../../optional/orilue-restore-drill]`, `argocd-app.yaml` et `app-test.yaml`
+   (modèle : `pg-shared-restore-drill`) ; ligne dans `k8s/applications/platform/kustomization.yaml`.
+2. Namespace ajouté aux destinations de `k8s/bootstrap/argocd-root/applications-project.yaml`.
+3. Dossier ajouté à `active_drill_roots` (`scripts/restore-drill-readonly-contract.sh`). Le volume
+   est déjà classé `DRILL` dans `backup-coverage-classes.tsv`.
+4. Mettre à jour le contrôle « inerte » de `tests/harness/orilue-restore-drill-logs-test.sh`.
+
+La fusion de cette PR synchronise : lecture de R2, copie de **toutes** les bases de
+`pg-shared-homelab` (volume de 20 Gi), puis Job. Retrait : une PR inverse ; Argo supprime la cible.
+Lister ensuite les PVC en lecture seule (B6).
+
+Verdicts : `PASS` (comptes égaux, copie relue par le rôle `orilue`), `FAIL`, ou `NOT_PROVEN
+reason=no_table` si `orilue` n'a aucune table (attendu tant que le pipeline n'a jamais tourné).
 
 ## Preuves
 

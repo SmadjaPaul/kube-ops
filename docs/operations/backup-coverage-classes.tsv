@@ -82,6 +82,7 @@ monitoring	prometheus-kube-prometheus-stack-prometheus-db-prometheus-kube-promet
 trivy-system	data-trivy-server-0	REBUILDABLE	Vulnerability database
 pg-shared-restore-drill	pg-shared-restore-1	DRILL	Restore proof copy
 pg-shared-oke-drill	pg-shared-offsite-1	DRILL	Restore proof copy
+orilue-restore-drill	orilue-restore-1	DRILL	Restore proof copy
 authentik-restore-drill	authentik-restore-1	DRILL	Restore proof copy
 authentik-restore-drill	authentik-restore-1-wal	DRILL	Restore proof copy
 hindsight-oke-drill	hindsight-db-offsite-1	DRILL	Restore proof copy
