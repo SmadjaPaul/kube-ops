@@ -719,7 +719,8 @@ reconnaissance sans plafond. Aucune décision n'est prise ici : elle relève de 
 ## Tests
 
 `tests/harness/optio-dispatch-test.sh` (hors réseau : un faux `curl` sert des fixtures locales, dans
-`tests/fixtures/optio-dispatch/`). Les cas couvrent : file vide, un ticket (une création en `--apply`, aucune
+`tests/fixtures/optio-dispatch/`). La porte joue ses trois parties en parallèle (`-test`, `-quota-test`,
+`-verify-test`) ; `bash tests/harness/optio-dispatch-test.sh all` les joue toutes. Les cas couvrent : file vide, un ticket (une création en `--apply`, aucune
 sans), labels `agent:opus` et `agent:claude` (abonnement Claude, `owner: workspace`), ticket assigné (aucun travail), second passage sans
 doublon, PR fermée ou mergée (aucune revue, aucune correction, annulation des travaux encore actifs), nouvelle
 tête de PR (nouvelle revue), tâche échouée (une reprise, puis le plafond), état de la tâche changé entre deux

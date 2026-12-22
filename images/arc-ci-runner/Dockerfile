@@ -29,7 +29,7 @@ FROM ghcr.io/actions/actions-runner:2.338.0@sha256:4ffadc0002b2581327e06101fc8c0
 ARG IMAGE_VERSION=tools1
 ARG MISE_VERSION=2026.12.12 # renovate: datasource=github-releases depName=jdx/mise
 # PLT-925 : SHA complet de SmadjaPaul/dev-toolchain (source unique des outils, comme sur le Mac).
-ARG DEV_TOOLCHAIN_SHA=6cf6e157a130c4e4a56126fc53753b4d95a2c65f
+ARG DEV_TOOLCHAIN_SHA=ac0f0d0e7150b1f3bf262335f88bc839701e03bc
 ARG DEV_TOOLCHAIN_MODULES="base kube iac python node ci"
 # Fourni par BuildKit (amd64 ou arm64) ; vide avec le builder classique, d'ou le
 # repli sur dpkg --print-architecture.

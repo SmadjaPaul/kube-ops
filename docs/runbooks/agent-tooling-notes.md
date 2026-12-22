@@ -30,7 +30,7 @@ Un digest `@sha256:` placé dans un bloc `replacements:` de `kustomization.yaml`
 
 ## Inscription d'un test de tests/harness/
 
-Un test que rien n'appelle n'est jamais joué : il ne prouve rien. `tests/harness/harness-test-registration-test.sh` refuse tout `tests/harness/*-test.sh` qui n'est inscrit ni dans `scripts/check-bash-tests.list`, ni dans `package.json`, ni dans un script du dépôt, ni dans un workflow de la CI. Pour inscrire un test bash : une ligne dans `scripts/check-bash-tests.list` (joué par `mise run check`) ; pour un test `.mjs` : un sous-check npm dans `package.json` (joué par `npm run check` et `npm run check:local`). Une exception se déclare dans `scripts/check-bash-tests.exemptions.tsv` avec sa raison : une exception sans raison, ou devenue inutile parce que le test est désormais inscrit, est refusée.
+Un test que la CI ne joue pas ne prouve rien sur une PR. `tests/harness/harness-test-registration-test.sh` refuse tout test bash de `tests/harness/`, de `tests/agent-guard/` ou de la liste locale que la CI n'appelle pas ; une simple mention ne compte pas. Pour inscrire un test bash : une ligne dans `scripts/check-bash-tests.list` (joué par `mise run check`) et la même dans `scripts/check-bash-tests-ci.list` (joué par la CI) ; pour un test `.mjs` : un sous-check npm dans `package.json` (joué par `npm run check` et `npm run check:local`). Une exception se déclare dans `scripts/check-bash-tests.exemptions.tsv` avec sa raison : une exception sans raison, ou devenue inutile parce que la CI joue désormais le test, est refusée.
 
 ## La porte se mesure : bilan consolidé et manifeste
 

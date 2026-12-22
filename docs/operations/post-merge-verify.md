@@ -17,6 +17,7 @@ Cible PLT-394 : une Application par app (`app-<name>`) declaree par `argocd-app.
 
 | Situation | Decision |
 |---|---|
+| the Kubernetes API of the cluster does not answer within 5 min (a `kube-apiserver` restart lasts about 4), app touched or not | NOT_TESTED `cluster_api_unreachable`: the job fails and `alert` notifies, no revert |
 | no app touched | NONE |
 | revision not proven in 10 min (any verdict) | NOTIFY, no revert |
 | `APP_TEST=PASS` | NONE |
@@ -39,6 +40,8 @@ The revert restores manifests only. It does not restore data or undo a migration
 - The loop guards read through a read-only `GITHUB_TOKEN` (`pull-requests: read`). A failing `gh` is `GUARD_UNKNOWN` and fails safe (treated as already reverted / a revert: ESCALATE). The revert commit itself carries the trailer `Post-merge-revert-of: <sha>`.
 - Files of every commit of the push (`github.event.before..sha`) count, not only the tip (`post-merge-affected.sh SHA BASE`).
 - Job `alert`: ntfy `urgent` when `verify`, `revert` or `announce` failed or was cancelled.
+- `post-merge-notify.sh` retries the read of the ntfy URL for about 4 min. `alert` runs on homelab: if the homelab API stays down longer, the ntfy alert can be missing. The red job on the run page is then the only signal.
+- The API probe needs a cluster: each workflow job passes `--only-cluster`. A local run without `--only-cluster` on a commit that touches no app does not probe the API (`NONE`, `no_app_touched`).
 
 ## Identities and RBAC
 
