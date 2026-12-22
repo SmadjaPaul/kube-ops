@@ -141,7 +141,7 @@ for api in down client-only; do for args in "$pass_sha" "--only-cluster homelab 
   expect "DECISION=NOT_TESTED"; expect "REASON=cluster_api_unreachable"; expect "POST_MERGE=NOT_TESTED"; expect "::error title=Post-merge NOT_TESTED"
   refute "POST_MERGE=PASS"; refute "DECISION=REVERT"; refute "DRY_RUN git switch"; refute "CHECK app-test"
   # The workflow fails the job on a missing decision; `revert` needs decision == REVERT.
-  ! grep -q '^decision=' "$GITHUB_OUTPUT" || { echo "FAIL: NOT_TESTED wrote a decision output (the job would stay green)"; exit 1; }
+  if grep -q '^decision=' "$GITHUB_OUTPUT"; then echo "FAIL: NOT_TESTED wrote a decision output (the job would stay green)"; exit 1; fi
   [[ $(wc -l <"$tmp/api.log") -eq 3 ]] || { echo "FAIL: the API must be tried three times"; exit 1; }
 done; done
 : >"$tmp/api.log"; FX_API=late FX_API_LOG="$tmp/api.log" run 0 --dry-run --only-cluster oracle-a1 "$s3"; expect "CHECK api cluster=oracle-a1 API=PASS"; expect "DECISION=NONE"
