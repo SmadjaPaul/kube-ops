@@ -12,6 +12,7 @@ et ses scripts par PLT-1002 (#2854). La procédure d'activation est dans l'histo
 
 - `factory-review-control` : les CronJobs `factory-review-gate` et `factory-merge`. Leurs pods ne montent aucun jeton
   Kubernetes. La porte lit la clé de son App (`factory-review-gate-app`) et sa clé Agentgateway (`factory-review-gate-llm`).
+  `factory-merge` lit la clé de la sienne (`factory-merge-app`). Les deux tirent leur image avec `factory-review-ghcr-pull`.
 - `factory-review` : réservé aux pods des Jobs de revue. Aucun code du dépôt n'en crée. Restent le compte `review-job`, la
   politique réseau, la clé Agentgateway `factory-review-llm` et l'identifiant de tirage de l'image.
 
