@@ -575,6 +575,7 @@ linear_query='query OptioIntake {
       title
       description
       priority
+      sortOrder
       createdAt
       url
       team { states(first: 20) { nodes { id name type } } }

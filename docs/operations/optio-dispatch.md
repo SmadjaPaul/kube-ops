@@ -41,7 +41,7 @@ ligne de commande, et que les trois en-têtes sont bien présents.
 
 Un ticket est éligible avec une ligne exacte `Dépôt: <nom>` ; noms admis (liste `ALLOWED_REPOS` du sélecteur) :
 kube-ops, agent-harness, website, homelab-infra, Atlas, ha-config, terraform-provider-polyfin,
-terraform-provider-aiostreams, content-factory. Deux dépôts différents dans un ticket l'écartent. La tâche n'est créée que si le
+terraform-provider-aiostreams. Deux dépôts différents dans un ticket l'écartent. La tâche n'est créée que si le
 dépôt figure dans `GET /api/repos` (`{"repos":[{"repoUrl":…}]}`), sous le même propriétaire que `--repo-url` ;
 si cette liste est illisible, aucun ticket n'est pris et l'erreur est comptée. Une seule exclusion par le
 texte (décision de Paul du 30/11) : le ticket cite Proxmox ou Talos et aussi un apply, OpenTofu ou Terraform ; les adresses http(s) et les jetons `outil@version` (`terraform@1.17.3`) sont retirés avant la recherche (PLT-639). Un
@@ -58,8 +58,19 @@ sont pas commentés. Les zones ne sont pas assouplies : le filtre reste une rech
 description, même en simple mention (« garde de secrets », chemin cité en passant), comme dit dans
 [optio-triage.md](optio-triage.md). Reformuler la mention ou traiter le ticket hors Optio est un choix de Paul.
 
-Ordre de prise (PLT-562, comme Atlas `priorities.yaml`) : priorité Linear, puis palier, puis nombre de tickets
-ouverts débloqués, puis ancienneté. Une relation bloquante entrante se lit dans `inverseRelations.issue`.
+Ordre de prise (PLT-1058), dans cet ordre :
+
+1. les tickets Urgent (dommage en cours) ;
+2. les tickets avec le label Linear `Rangé`, dans l'ordre manuel de Linear (`sortOrder`), puis priorité et ancienneté ;
+3. tous les autres : priorité, palier, nombre de tickets ouverts débloqués, ancienneté.
+
+Pour ranger : ouvrir une vue Linear filtrée sur `Rangé` avec le tri « Manual » et glisser les tickets. Poser le label
+fait entrer un ticket dans la liste, le retirer l'en sort. Chaque ticket a une position manuelle, même jamais rangé :
+c'est le label qui dit qu'elle compte. L'ordre manuel est commun à tout l'espace Linear
+([Display options](https://linear.app/docs/display-options)). Un ticket rangé mais bloqué ou réservé est toujours écarté.
+
+Le seul tri est celui de `select-actions.sh` ; `triage.py` le lui demande avec `--order`. Une relation bloquante
+entrante se lit dans `inverseRelations.issue`.
 
 Les revues et corrections ne concernent que les PR de `--repo-url` (kube-ops). Les PR des autres dépôts ne donnent
 ni revue ni correction : elles ont les reprises et les clôtures décrites plus bas. Leur tâche de code reçoit la consigne AUTRE-DEPOT
@@ -133,7 +144,7 @@ Le digest effectivement chargé reste à vérifier par un observateur autorisé 
 `agentType: "pi"`, `metadata.agentOptions.piModel` et
 `metadata.agentOptions.credential: "secret:<id>"` à l'API Optio. `autoMerge` reste à
 `false` (`autoResume` aussi, sauf la reprise native d'agent-harness ci-dessous), et `maxRetries` vaut `0`. La session Pi ouvre une PR sans la fusionner. Pi reçoit les mêmes alias
-Agentgateway `text/strong` et `code/frontier` que les tâches existantes.
+Agentgateway (`text/strong`) que les tâches existantes ; `code/frontier` n'est admis par aucune clé Optio.
 L'export Atlas peut ajouter des exceptions de merge humain, y compris pour les tâches qui restent sur Claude.
 
 **Admission et observation runtime**
@@ -229,7 +240,7 @@ Ajouter un dépôt ou changer une image : PR réservée avec les références é
 Correspondance dépôt → profil → bundle : le champ `factory_profile` de `repos` (export Atlas) choisit la clé de `pi.bundles`.
 Admis (PLT-960, décision de Paul du 19/12 : tous les dépôts du catalogue, durcissement ensuite) : `agent-harness` (profil
 `harness`), `website` (`web`), `kube-ops` (`gitops`), `Atlas` (`atlas`), `homelab-infra` (`iac`), `ha-config` (`home-assistant`), `terraform-provider-polyfin` et
-`terraform-provider-aiostreams` (`go-provider`), `content-factory` (`content`), tous avec un bundle publié (agent-harness#294).
+`terraform-provider-aiostreams` (`go-provider`), tous avec un bundle publié (agent-harness#294). `content-factory` est retiré (D-2026-12-22-05, condition 8).
 Risque connu : le durcissement (kube-ops#2781, #2779) n'est pas fait, et yamllint est absent du profil `home-assistant` (NOT_PROVEN). La liste du
 sélecteur de `pi-image.yaml` est exactement `pi.admit` (mutation et garde), vérifiée par `optio-pi-image-test.sh`.
 Aucun dépôt rattachable du catalogue n'est hors admission. Un dépôt du catalogue sans `factory_profile` (Orilue, mes-mots, dev-toolchain) n'est pas rattachable.

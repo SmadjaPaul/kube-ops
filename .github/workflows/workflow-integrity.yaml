@@ -19,13 +19,14 @@ jobs:
     name: workflow-integrity
     runs-on: ubuntu-latest
     steps:
-      # pull_request_target : base de la PR. merge_group : base de la file (merge_group.base_sha).
+      # pull_request_target : github.sha est la tete de la branche de base, jamais la PR.
+      # merge_group : base de la file (merge_group.base_sha), car github.sha y est la tete de la file.
       # Dans les deux cas le code execute vient d'une revision de base de confiance ; le contenu de
       # la PR / du commit de la file n'est jamais importe ni execute, seulement lu via git diff.
       - name: Check out the base revision only
-        uses: actions/checkout@v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          ref: ${{ github.event.merge_group.base_sha || github.sha }}
           fetch-depth: 0
 
       - name: Verify admission from trusted base revision

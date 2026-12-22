@@ -83,7 +83,7 @@ supprime rien, ne merge rien et n'écrit rien dans Optio (requêtes `GET` seulem
    de Linear (équipe > Workflow > « Parent auto-close ») clôt le parent quand tous ses sous-tickets sont Done.
 3. **Candidats** — Backlog ou Todo, sans assigné, sans `exec:local` ni ligne `Exécutant: agent local` (PLT-659), sans `wip:*`, sans `Needs-operator`, `Différé`, `Attend:*` ni
    `Research`, sans bloqueur ouvert, sans sous-ticket ouvert, sans tâche Optio à son nom, et pas déjà jugé.
-   Ordre : priorité Linear, palier, nombre de tickets débloqués, ancienneté (Atlas `priorities.yaml`).
+   Ordre : celui de la prise, demandé au sélecteur ([optio-dispatch.md](optio-dispatch.md), « Ordre de prise »).
 4. **Modèle** — seulement s'il reste une place dans la file (15 tickets `wip:optio` en attente au plus) et au moins
    un candidat : un appel par passage, 12 tickets au plus. Sinon aucun jeton consommé.
 5. **Écritures** — `take` : ligne `Dépôt:` si elle manque, puis `wip:optio` ; le sélecteur du dispatch doit
@@ -124,8 +124,8 @@ supprime rien, ne merge rien et n'écrit rien dans Optio (requêtes `GET` seulem
 ## Ne pas reprendre sans fin
 
 Chaque jugement laisse un commentaire `optio-triage [empreinte] (palier|priorité|état|verdict)`. Le triage ne
-filtre pas par palier ni par priorité : tous les tickets prenables entrent dans la file, triés par priorité, palier,
-tickets débloqués, ancienneté. Quand les tickets prioritaires sont écartés ou déjà jugés, le lot du passage est donc
+filtre pas par palier ni par priorité : tous les tickets prenables entrent dans la file, triés dans
+l'ordre de prise. Quand les tickets prioritaires sont écartés ou déjà jugés, le lot du passage est donc
 rempli par les paliers et priorités inférieurs.
 
 Un ticket est rejugé :
@@ -194,12 +194,11 @@ avec la même mesure que le dispatcher (PLT-950, `fetch_quota_metrics` de `scrip
   succès. Le marqueur `seen` du lot est déjà écrit : le ticket est rejugé 7 jours plus tard (3 jugements au plus en 21 jours).
 - Toute autre erreur du modèle reste une erreur (`errors`, sortie 1).
 
-## Alerte (PLT-759)
+## Alerte (PLT-759) : arrêtée pour l'essai de janvier 2027
 
-Le CronJob `optio-triage-watch` lit les passages du travail toutes les 3 minutes (lecture seule de la base
-Optio). Il échoue si le dernier passage fini est `failed` ou si aucun passage créé depuis 150 minutes n'a réussi.
-`OptioTriageUnhealthy` (critical, ntfy) suit en moins de 10 minutes ; elle reste active sans répétition
-avant 12 h et se résout au premier passage réussi. Si le travail est recréé, mettre à jour `TRIAGE_WORK_ID`.
+Le triage n'a plus de planification : il se lance à la demande. Le CronJob de veille `optio-triage-watch` est suspendu, et
+les alertes `OptioTriageUnhealthy` et `OptioTriageWatchAbsent` sont retirées avec lui. Un passage à la demande en échec se
+voit dans Optio seulement. Pour remettre un triage planifié : revenir sur ce commit après avoir réactivé la planification.
 
 ## Arrêter
 
