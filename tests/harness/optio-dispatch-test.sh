@@ -974,11 +974,12 @@ expect_counter "$dir" created 1 other-repo
 body="$(body_of "$dir" "/api/tasks")"
 jq -e --arg repo "$HARNESS" '.repoUrl == $repo' <<<"$body" >/dev/null ||
   fail "reason=unexpected_repo_url case=other-repo body=$body"
-for expected in "Livre une seule PR dans le dépôt agent-harness" "(PLT-900)" "gh pr merge --squash" \
+for expected in "Livre une seule PR dans le dépôt agent-harness" "(PLT-900)" "tu ne merges pas" "sans gh pr ready" \
   "Fixes PLT-900" "homelab-infra et ha-config" ".github/"; do
   grep -Fq -- "$expected" <<<"$body" || fail "reason=missing_merge_consigne case=other-repo text=$expected"
 done
 grep -Fq "Ne merge pas." <<<"$body" && fail "reason=kube_ops_consigne case=other-repo"
+grep -Fq "gh pr merge" <<<"$body" && fail "reason=merge_instruction case=other-repo"
 cases=$((cases + 1))
 
 # PLT-915 : le dispatch ne crée plus de tâche de reprise de PR (PLT-915). La reprise d'une PR
@@ -2597,14 +2598,41 @@ for case_ in '/puis :/,/ouvre pas de PR\./|ouvre la PR. Son merge est réservé 
 done
 cases=$((cases + 1))
 
-# Aucune phrase de la consigne de code ne demande « gh pr ready » sans l'exception réservée.
-ready_sentences="$(awk '/puis :$/ && !seen { on = 1; seen = 1 } on { print } on && /ouvre pas de PR\./ { exit }' "$intake" |
-  tr '\n' ' ' | tr -s ' ' |
-  sed 's/\. /.\n/g' | grep -F 'gh pr ready' | grep -vF 'sans gh pr ready' || true)"
-[[ -n "$ready_sentences" ]] || fail "reason=ready_sentence_not_found"
-if grep -vF 'sauf chemin réservé' <<<"$ready_sentences" >&2; then
-  fail "reason=ready_without_reserved_exception"
-fi
+# PLT-1027 : GO obligatoire. Une consigne qui ouvre une PR ne demande ni « gh pr ready » (hors
+# --undo) ni merge ; une reprise ne merge qu'avec un GO sur la tête. Toute nouvelle consigne
+# doit être classée ici.
+intake_section() { sed -n "$1p" "$intake" | tr '\n' ' ' | tr -s ' '; }
+blocks="$(sed -n 's/^Consigne \(.*\) :$/\1/p' "$intake" | tr '\n' ' ')"
+[[ "$blocks" == "AUTRE-DEPOT SANS-MERGE REPRISE REPRISE-SANS-MERGE FAIBLE-RISQUE VERIFICATION " ]] ||
+  fail "reason=unclassified_consigne blocks=$blocks"
+go_condition='commentaire de SmadjaPaul qui écrit GO avec le SHA complet de la tête'
+for name in code AUTRE-DEPOT SANS-MERGE REPRISE REPRISE-SANS-MERGE VERIFICATION FAIBLE-RISQUE; do
+  if [ "$name" = code ]; then passage='/puis :/,/ouvre pas de PR\./'; else passage="/^Consigne $name :/,/^>>>/"; fi
+  text="$(intake_section "$passage")"
+  [ -n "$text" ] || fail "reason=empty_consigne name=$name"
+  rest="$(sed -E -e 's/sans gh pr ready ni merge//g' -e 's/sans gh pr ready//g' \
+    -e 's/gh pr ready (N|<numéro>) --undo//g' <<<"$text")"
+  if grep -Fq 'gh pr ready' <<<"$rest"; then fail "reason=ready_instruction name=$name"; fi
+  if grep -Eiq 'tu merges|puis merge|merge-la|mets? la PR en prête|passe la PR en prête' <<<"$text"; then
+    fail "reason=merge_or_ready_wording name=$name"
+  fi
+  merges="$({ grep -o 'gh pr merge' <<<"$text" || true; } | wc -l | tr -d ' ')"
+  case "$name" in
+    REPRISE | FAIBLE-RISQUE)
+      [ "$merges" = 1 ] || fail "reason=unexpected_merge_count name=$name count=$merges"
+      grep -Fq "$go_condition" <<<"$text" || fail "reason=merge_without_go name=$name"
+      ;;
+    *) [ "$merges" = 0 ] || fail "reason=merge_instruction name=$name" ;;
+  esac
+  case "$name" in
+    code | AUTRE-DEPOT | SANS-MERGE)
+      grep -Eq 'gh pr ready <numéro> --undo avant tout push' <<<"$text" || fail "reason=missing_undo name=$name"
+      ;;
+    REPRISE | REPRISE-SANS-MERGE)
+      grep -Fq 'gh pr ready N --undo avant tout push' <<<"$text" || fail "reason=missing_undo name=$name"
+      ;;
+  esac
+done
 cases=$((cases + 1))
 
 # Chaque consigne de code porte le budget, la PR brouillon et la limite de sous-agents.

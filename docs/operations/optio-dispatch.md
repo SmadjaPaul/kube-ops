@@ -193,11 +193,19 @@ que la reprise native doublerait. Le dispatch ne crée aucune `[REPRISE …]` su
 la reprise d'une PR rouge ou en conflit d'une tâche qui n'a pas le drapeau (créée avant lui), les relances et
 le claim ; `autoMerge` reste `false`.
 
+La reprise native ignore le brouillon (PLT-1027, Optio 0.26.12, `decideFromPrStatus` : conflit, CI rouge, « Request
+changes »). Elle reçoit le prompt amont (sans `gh pr ready` ni merge), puis la consigne d'origine de la tâche : une
+tâche créée avant PLT-1027 garde l'ancienne. Avant de corriger la branche d'une PR en local : `optio_list_work`
+(`kind: run`), puis `optio_control_run` `cancel` sur chaque tâche de ce `prUrl` (et `[REPRISE <dépôt>#N …]`) qui n'est
+ni `completed`, ni `failed`, ni `cancelled`, `pr_opened` compris ; relire la liste. Une tâche `cancelled` n'est plus
+reprise (`reconcile-repo.ts`, `cancelled_no_intent`).
+
 Coupe-circuit, deux variables distinctes :
 
 - `OPTIO_NATIVE_RESUME_REPOS=""` dans le job dispatch : plus de tâche native créée. Les tâches déjà créées
   avec `autoResume=true` restent réservées à Optio et ne sont pas reprises par le dispatch. Le transfert au
-  dispatch n'est sûr qu'après avoir mis explicitement `autoResume=false` sur la tâche Optio.
+  dispatch n'est sûr qu'après avoir annulé la tâche Optio (l'API 0.26.12 ne modifie pas `autoResume` d'une tâche
+  existante).
 - `OPTIO_MAX_AUTO_RESUMES` (déploiement Optio) : plafond par défaut, surchargé par le plafond du dépôt dans Optio
   (`maxAutoResumes`). L'UI du dépôt agent-harness n'expose pas cette valeur : plafond effectif 3 NOT_PROVEN tant
   qu'il n'est pas confirmé dans une vue qui la montre. `0` ne coupe pas un dépôt qui a sa valeur ; il ne rend
@@ -528,7 +536,9 @@ Mesure du 29/11 : médiane 64 requêtes par tâche, p90 163 ; PLT-483 a fait 396
 deux relances.
 
 * **Consigne** (code, AUTRE-DEPOT, SANS-MERGE) : 150 requêtes au plus (budget Pi `repo-worker`, PLT-958), repli vers la 125e, plus petite tranche d'abord, PR en brouillon
-  dès le premier commit, `gh pr ready` quand le travail est vérifié, 2 sous-agents au plus. C'est une consigne : le
+  dès le premier commit, laissée en brouillon sans `gh pr ready` ni merge (GO d'une relecture indépendante
+  obligatoire, PLT-1027), 2 sous-agents au plus. Une reprise repasse une PR prête en brouillon avant tout push, et
+  ne merge qu'avec un commentaire GO de SmadjaPaul sur la tête. C'est une consigne : le
   script ne compte pas les requêtes. Les consignes de revue, correction, reprise et vérification ne changent pas.
 * **Pas de relance à neuf** : une tâche de ticket en échec `error_max_turns` n'est pas reprise ; le ticket reçoit un
   commentaire, une fois. Une reprise de PR (`[REPRISE …]`) arrêtée de même n'est pas recréée sur la même tête. Les
@@ -538,7 +548,8 @@ deux relances.
   test ni skill de tâche ; ce qu'elle ne peut pas juger est un défaut. C'est une consigne, pas un plafond.
 * **Brouillon** : une PR en brouillon n'est jamais relue. Quand plus aucun travail du ticket n'est actif, le ticket
   reçoit un commentaire, une fois (kube-ops : pas de revue `[REVUE PR-N …]` existante ; autres dépôts : la PR n'est
-  pas reprise). La suite est un geste humain.
+  pas reprise). La suite revient à l'orchestrateur local : relecture indépendante, puis
+  « Ready for review » après GO.
 * **Limite connue** : Optio v0.26.4 passe en `pr_opened`, sans message d'erreur, toute tâche en échec qui a une PR.
   Une tâche coupée (429, budget) après l'ouverture du brouillon n'est donc pas reprise : elle donne ce commentaire.
 
