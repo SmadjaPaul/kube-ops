@@ -34,6 +34,8 @@ publiques, exceptions de politique, ressources payantes (règles : `policy/stati
 modifié donne `SENSITIVE_OBJECTS=FAIL` et son nom. Lancer `bash scripts/check-sensitive-objects.sh --update`, commiter
 le registre avec le manifeste, et laisser la PR en brouillon : son merge revient à Paul. Une montée de chart qui change
 des droits suit la même règle. Le retrait d'un volume est jugé par `stateful-plan`.
+Quand le contrôle passe, la CI nomme les objets inscrits par la PR (annotation et résumé du job `npm check`).
+Un nouveau chemin déployé par Argo CD doit être couvert par une racine de `scripts/check-sensitive-objects.sh`.
 
 ## Existing exception (2026-10-21)
 

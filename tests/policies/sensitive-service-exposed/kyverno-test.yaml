@@ -8,21 +8,6 @@ policies:
 resources:
 - resources.yaml
 results:
-- isValidatingPolicy: true
-  kind: Service
-  policy: sensitive-service-exposed
-  resources:
-  - clusterip
-  result: pass
-- isValidatingPolicy: true
-  kind: Service
-  policy: sensitive-service-exposed
-  resources:
-  - loadbalancer
-  result: fail
-- isValidatingPolicy: true
-  kind: Service
-  policy: sensitive-service-exposed
-  resources:
-  - nodeport
-  result: fail
+- {"isValidatingPolicy": true, "kind": "Service", "policy": "sensitive-service-exposed", "resources": ["clusterip"], "result": "pass"}
+- {"isValidatingPolicy": true, "kind": "Service", "policy": "sensitive-service-exposed", "resources": ["loadbalancer"], "result": "fail"}
+- {"isValidatingPolicy": true, "kind": "Service", "policy": "sensitive-service-exposed", "resources": ["nodeport"], "result": "fail"}

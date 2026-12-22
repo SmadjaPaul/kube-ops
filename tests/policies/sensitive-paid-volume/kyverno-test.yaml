@@ -8,15 +8,23 @@ policies:
 resources:
 - resources.yaml
 results:
-- isValidatingPolicy: true
-  kind: PersistentVolumeClaim
-  policy: sensitive-paid-volume
-  resources:
-  - local-class
-  result: pass
-- isValidatingPolicy: true
-  kind: PersistentVolumeClaim
-  policy: sensitive-paid-volume
-  resources:
-  - oci-class
-  result: fail
+- {"isValidatingPolicy": true, "kind": "PersistentVolumeClaim", "policy": "sensitive-paid-volume", "resources": ["local-class"], "result": "pass"}
+- {"isValidatingPolicy": true, "kind": "PersistentVolumeClaim", "policy": "sensitive-paid-volume", "resources": ["static-volume"], "result": "pass"}
+- {"isValidatingPolicy": true, "kind": "PersistentVolumeClaim", "policy": "sensitive-paid-volume", "resources": ["oci-class"], "result": "fail"}
+- {"isValidatingPolicy": true, "kind": "PersistentVolumeClaim", "policy": "sensitive-paid-volume", "resources": ["default-class"], "result": "fail"}
+- {"isValidatingPolicy": true, "kind": "StatefulSet", "policy": "sensitive-paid-volume", "resources": ["statefulset-local"], "result": "pass"}
+- {"isValidatingPolicy": true, "kind": "StatefulSet", "policy": "sensitive-paid-volume", "resources": ["statefulset-claim"], "result": "fail"}
+- {"isValidatingPolicy": true, "kind": "StatefulSet", "policy": "sensitive-paid-volume", "resources": ["statefulset-ephemeral"], "result": "fail"}
+- {"isValidatingPolicy": true, "kind": "Deployment", "policy": "sensitive-paid-volume", "resources": ["deployment-empty-dir"], "result": "pass"}
+- {"isValidatingPolicy": true, "kind": "Deployment", "policy": "sensitive-paid-volume", "resources": ["deployment-ephemeral"], "result": "fail"}
+- {"isValidatingPolicy": true, "kind": "Job", "policy": "sensitive-paid-volume", "resources": ["job-ephemeral"], "result": "fail"}
+- {"isValidatingPolicy": true, "kind": "CronJob", "policy": "sensitive-paid-volume", "resources": ["cronjob-ephemeral"], "result": "fail"}
+- {"isValidatingPolicy": true, "kind": "Pod", "policy": "sensitive-paid-volume", "resources": ["pod-ephemeral"], "result": "fail"}
+- {"isValidatingPolicy": true, "kind": "Cluster", "policy": "sensitive-paid-volume", "resources": ["database-local"], "result": "pass"}
+- {"isValidatingPolicy": true, "kind": "Cluster", "policy": "sensitive-paid-volume", "resources": ["database-oci"], "result": "fail"}
+- {"isValidatingPolicy": true, "kind": "Cluster", "policy": "sensitive-paid-volume", "resources": ["database-wal"], "result": "fail"}
+- {"isValidatingPolicy": true, "kind": "Cluster", "policy": "sensitive-paid-volume", "resources": ["database-default"], "result": "fail"}
+- {"isValidatingPolicy": true, "kind": "Cluster", "policy": "sensitive-paid-volume", "resources": ["database-tablespace"], "result": "fail"}
+- {"isValidatingPolicy": true, "kind": "Prometheus", "policy": "sensitive-paid-volume", "resources": ["prometheus-oci"], "result": "fail"}
+- {"isValidatingPolicy": true, "kind": "StorageClass", "policy": "sensitive-paid-volume", "resources": ["class-longhorn"], "result": "pass"}
+- {"isValidatingPolicy": true, "kind": "StorageClass", "policy": "sensitive-paid-volume", "resources": ["class-other"], "result": "fail"}

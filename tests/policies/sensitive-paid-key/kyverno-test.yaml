@@ -8,27 +8,7 @@ policies:
 resources:
 - resources.yaml
 results:
-- isValidatingPolicy: true
-  kind: ExternalSecret
-  policy: sensitive-paid-key
-  resources:
-  - ordinary-key
-  result: pass
-- isValidatingPolicy: true
-  kind: ExternalSecret
-  policy: sensitive-paid-key
-  resources:
-  - llm-key
-  result: fail
-- isValidatingPolicy: true
-  kind: ExternalSecret
-  policy: sensitive-paid-key
-  resources:
-  - find-by-name
-  result: fail
-- isValidatingPolicy: true
-  kind: ExternalSecret
-  policy: sensitive-paid-key
-  resources:
-  - llm-key-extract
-  result: fail
+- {"isValidatingPolicy": true, "kind": "ExternalSecret", "policy": "sensitive-paid-key", "resources": ["ordinary-key"], "result": "pass"}
+- {"isValidatingPolicy": true, "kind": "ExternalSecret", "policy": "sensitive-paid-key", "resources": ["llm-key"], "result": "fail"}
+- {"isValidatingPolicy": true, "kind": "ExternalSecret", "policy": "sensitive-paid-key", "resources": ["find-by-name"], "result": "fail"}
+- {"isValidatingPolicy": true, "kind": "ExternalSecret", "policy": "sensitive-paid-key", "resources": ["llm-key-extract"], "result": "fail"}

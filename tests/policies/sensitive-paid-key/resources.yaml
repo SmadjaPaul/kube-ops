@@ -1,43 +1,8 @@
 # Généré par tests/policies/gen-tests.py : ne pas éditer à la main.
-apiVersion: external-secrets.io/v1
-kind: ExternalSecret
-metadata:
-  name: ordinary-key
-  namespace: demo
-spec:
-  data:
-  - remoteRef:
-      key: APP_DEMO_PASSWORD
-    secretKey: A
+{"apiVersion": "external-secrets.io/v1", "kind": "ExternalSecret", "metadata": {"name": "ordinary-key", "namespace": "demo"}, "spec": {"data": [{"remoteRef": {"key": "APP_DEMO_PASSWORD"}, "secretKey": "A"}]}}
 ---
-apiVersion: external-secrets.io/v1
-kind: ExternalSecret
-metadata:
-  name: llm-key
-  namespace: demo
-spec:
-  data:
-  - remoteRef:
-      key: APP_DEMO_LLM_KEY
-    secretKey: A
+{"apiVersion": "external-secrets.io/v1", "kind": "ExternalSecret", "metadata": {"name": "llm-key", "namespace": "demo"}, "spec": {"data": [{"remoteRef": {"key": "APP_DEMO_LLM_KEY"}, "secretKey": "A"}]}}
 ---
-apiVersion: external-secrets.io/v1
-kind: ExternalSecret
-metadata:
-  name: find-by-name
-  namespace: demo
-spec:
-  dataFrom:
-  - find:
-      name:
-        regexp: .*
+{"apiVersion": "external-secrets.io/v1", "kind": "ExternalSecret", "metadata": {"name": "find-by-name", "namespace": "demo"}, "spec": {"dataFrom": [{"find": {"name": {"regexp": ".*"}}}]}}
 ---
-apiVersion: external-secrets.io/v1
-kind: ExternalSecret
-metadata:
-  name: llm-key-extract
-  namespace: demo
-spec:
-  dataFrom:
-  - extract:
-      key: llm-demo
+{"apiVersion": "external-secrets.io/v1", "kind": "ExternalSecret", "metadata": {"name": "llm-key-extract", "namespace": "demo"}, "spec": {"dataFrom": [{"extract": {"key": "llm-demo"}}]}}

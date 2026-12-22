@@ -8,15 +8,5 @@ policies:
 resources:
 - resources.yaml
 results:
-- isValidatingPolicy: true
-  kind: RoleBinding
-  policy: sensitive-rbac-binding
-  resources:
-  - rolebinding
-  result: fail
-- isValidatingPolicy: true
-  kind: ClusterRoleBinding
-  policy: sensitive-rbac-binding
-  resources:
-  - clusterrolebinding
-  result: fail
+- {"isValidatingPolicy": true, "kind": "RoleBinding", "policy": "sensitive-rbac-binding", "resources": ["rolebinding"], "result": "fail"}
+- {"isValidatingPolicy": true, "kind": "ClusterRoleBinding", "policy": "sensitive-rbac-binding", "resources": ["clusterrolebinding"], "result": "fail"}

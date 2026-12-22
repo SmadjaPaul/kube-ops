@@ -35,6 +35,7 @@ tests/harness/optio-setup-test.sh
 # sans cause dans le diff.
 tests/harness/render-cache-retry-test.sh
 tests/harness/check-sensitive-objects-test.sh
+tests/harness/check-sensitive-roots-test.sh
 # Tests de verification apres merge et de livraison (PLT-631) : la CI joue desormais ces
 # contrats comme la porte locale, une CI verte les prouve.
 tests/harness/affected-tests-test.sh

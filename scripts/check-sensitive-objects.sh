@@ -6,8 +6,13 @@
 #
 #   scripts/check-sensitive-objects.sh [racine...]   echec sur tout objet hors registre (defaut : toutes les racines)
 #   scripts/check-sensitive-objects.sh --update      reecrit le registre (toutes les racines)
+#   scripts/check-sensitive-objects.sh --roots       liste les racines jugees
 #
-# Les racines hors V1 (clusters, optionnelles, previews ; scripts/plan/roots.txt) sont toujours rendues : la
+# Un objet inscrit depuis la base est nomme dans la sortie et, en CI, dans une annotation et le resume du job : le
+# registre ne contient que des empreintes. Base : HEAD^1 en CI (merge de la PR, ou commit precedent de main), sinon
+# le point de depart de la branche ; SENSITIVE_BASE la remplace dans les tests.
+#
+# Les racines hors V1 (bootstrap, clusters, optionnelles, previews ; scripts/plan/roots.txt et liste ci-dessous) sont toujours rendues : la
 # selection de V1_CONTRACT_ROOTS les ignore.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -18,6 +23,7 @@ REGISTER="${SENSITIVE_REGISTER:-policy/sensitive.tsv}"
 fail() { echo "SENSITIVE_OBJECTS=FAIL $*" >&2; exit 1; }
 for tool in kyverno yq; do command -v "$tool" >/dev/null 2>&1 || { echo "SENSITIVE_OBJECTS=BLOCKED missing_tool=$tool" >&2; exit 2; }; done
 mode=check
+[[ "${1:-}" == --roots ]] && { mode=roots; shift; }
 [[ "${1:-}" == --update ]] && { mode=update; shift; (($# == 0)) || fail "update_needs_all_roots"; }
 
 roots=("$@")
@@ -27,8 +33,13 @@ full=false
   mapfile -t roots < <(awk '/^roots=\(/{f=1;next} f&&/^\)/{exit} f{print $1}' scripts/check-v1-active-contract.sh)
 }
 mapfile -t others < <(grep -E '^k8s/(clusters|optional|infrastructure/previews)' scripts/plan/roots.txt)
+# Applications ecrites a la main, gardes des previews et dossiers qui declarent les Applications : absents de roots.txt,
+# dont le rejeu rend aussi de vieux commits. Couverture verifiee par tests/harness/check-sensitive-roots-test.sh.
+declared=(k8s/bootstrap/argocd-root k8s/bootstrap/infra-root k8s/clusters/oracle-a1/argocd-root k8s/optional k8s/optional/lasuite k8s/previews/guardrails)
 ((${#roots[@]} && ${#others[@]})) || fail "no_root"
-mapfile -t roots < <(printf '%s\n' "${roots[@]}" "${others[@]}" | sort -u)
+mapfile -t roots < <(printf '%s\n' "${roots[@]}" "${others[@]}" "${declared[@]}" | sort -u)
+
+[[ $mode == roots ]] && { printf '%s\n' "${roots[@]}"; exit 0; }
 
 work="$(mktemp -d "${TMPDIR:-/tmp}/sensitive.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
@@ -86,6 +97,28 @@ if [[ -s "$work/new" ]]; then
   awk -F'\t' '{print "  " $2 " " $3 " -> " $4}' "$work/new" >&2
   echo "Changement reserve a Paul : inscrire l'objet avec bash scripts/check-sensitive-objects.sh --update, et laisser la PR en brouillon." >&2
   exit 1
+fi
+
+# Objets inscrits par ce changement : nommes meme quand le controle passe.
+if [[ -n "${SENSITIVE_BASE:-}" ]]; then base=$SENSITIVE_BASE
+elif [[ -n "${GITHUB_ACTIONS:-}" ]]; then base='HEAD^1'
+else base="$(git merge-base origin/main HEAD 2>/dev/null)" || base=HEAD; fi
+git rev-parse -q --verify "$base^{commit}" >/dev/null || fail "base_unreadable base=$base"
+if [[ -n "$(git ls-tree "$base" -- policy/sensitive.tsv)" ]]; then
+  git show "$base:policy/sensitive.tsv" >"$work/base" || fail "base_unreadable base=$base"
+  awk -F'\t' 'FILENAME == ARGV[1] { known[$1]; next } !($1 in known) { print $2 " " $3 " -> " $4 }' "$work/base" "$work/current" >"$work/registered"
+  if [[ -s "$work/registered" ]]; then
+    count="$(wc -l <"$work/registered" | tr -d ' ')"
+    echo "SENSITIVE_REGISTERED=$count (inscrits ou modifies depuis la base)"
+    sed 's/^/  /' "$work/registered"
+    if [[ -n "${GITHUB_ACTIONS:-}" ]]; then
+      echo "::warning title=Objets sensibles inscrits ($count)::$(paste -sd '~' "$work/registered" | sed 's/%/%25/g; s/~/%0A/g')"
+      # shellcheck disable=SC2016
+      [[ -z "${GITHUB_STEP_SUMMARY:-}" ]] || { echo "### Objets sensibles inscrits ($count)"; sed 's/.*/- `&`/' "$work/registered"; } >>"$GITHUB_STEP_SUMMARY"
+    fi
+  fi
+else
+  echo "SENSITIVE_REGISTERED=all (registre absent de la base)"
 fi
 gone=0
 [[ $full == true ]] && gone="$(comm -23 "$work/register" <(cut -f1 "$work/current" | sort -u) | wc -l | tr -d ' ')"

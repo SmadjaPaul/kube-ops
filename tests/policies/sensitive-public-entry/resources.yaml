@@ -1,16 +1,4 @@
 # Généré par tests/policies/gen-tests.py : ne pas éditer à la main.
-apiVersion: gateway.networking.k8s.io/v1
-kind: Gateway
-metadata:
-  name: gateway
-  namespace: demo
-spec:
-  gatewayClassName: cilium
-  listeners: []
+{"apiVersion": "gateway.networking.k8s.io/v1", "kind": "Gateway", "metadata": {"name": "gateway", "namespace": "demo"}, "spec": {"gatewayClassName": "cilium", "listeners": []}}
 ---
-apiVersion: networking.k8s.io/v1
-kind: Ingress
-metadata:
-  name: ingress
-  namespace: demo
-spec: {}
+{"apiVersion": "networking.k8s.io/v1", "kind": "Ingress", "metadata": {"name": "ingress", "namespace": "demo"}, "spec": {}}

@@ -9,7 +9,7 @@ kind: ValidatingPolicy
 metadata:
   name: sensitive-rbac-rule
   annotations:
-    description: "Role ou ClusterRole a droits forts : joker, Secrets, RBAC et admission, execution, charges, agregation."
+    description: "Role ou ClusterRole a droits forts : joker, Secrets, RBAC et admission, execution, charges, namespaces, CRD et API, certificats, PV, routes, agregation."
 spec:
   validationActions: [Audit]
   failurePolicy: Fail
@@ -27,9 +27,9 @@ spec:
     - name: strongResources
       expression: "['*', 'secrets', 'pods/exec', 'pods/attach', 'pods/portforward', 'pods/ephemeralcontainers', 'serviceaccounts/token', 'services/proxy', 'nodes/proxy', 'pods/proxy']"
     - name: strongGroups
-      expression: "['*', 'rbac.authorization.k8s.io', 'admissionregistration.k8s.io', 'policies.kyverno.io', 'kyverno.io', 'external-secrets.io', 'argoproj.io']"
-    - name: workloads
-      expression: "['pods', 'deployments', 'statefulsets', 'daemonsets', 'replicasets', 'jobs', 'cronjobs']"
+      expression: "['*', 'rbac.authorization.k8s.io', 'admissionregistration.k8s.io', 'policies.kyverno.io', 'kyverno.io', 'external-secrets.io', 'argoproj.io', 'apiextensions.k8s.io', 'apiregistration.k8s.io', 'certificates.k8s.io', 'gateway.networking.k8s.io']"
+    - name: writeResources
+      expression: "['namespaces', 'persistentvolumes', 'pods', 'deployments', 'statefulsets', 'daemonsets', 'replicasets', 'jobs', 'cronjobs']"
     - name: writes
       expression: "['create', 'update', 'patch', 'delete', 'deletecollection']"
   validations:
@@ -40,7 +40,7 @@ spec:
         && !(has(r.apiGroups) && r.apiGroups.exists(g, g == '*'))
         && !(r.verbs.exists(v, v in variables.writes) && (
           (has(r.apiGroups) && r.apiGroups.exists(g, g in variables.strongGroups))
-          || (has(r.resources) && r.resources.exists(x, x in variables.workloads)))))
+          || (has(r.resources) && r.resources.exists(x, x in variables.writeResources)))))
       message: "Droits forts : objet a inscrire dans policy/sensitive.tsv. (sensitive-rbac-rule)"
 ---
 apiVersion: policies.kyverno.io/v1
@@ -149,7 +149,7 @@ kind: ValidatingPolicy
 metadata:
   name: sensitive-paid-volume
   annotations:
-    description: "Volume sur une classe de stockage facturee par le fournisseur (oci-*)."
+    description: "Volume hors des classes locales (longhorn-*, proxmox-csi) ou sans classe : le fournisseur peut le facturer."
 spec:
   validationActions: [Audit]
   failurePolicy: Fail
@@ -158,9 +158,53 @@ spec:
       - apiGroups: [""]
         apiVersions: ["v1"]
         operations: [CREATE, UPDATE]
-        resources: [persistentvolumeclaims]
+        resources: [persistentvolumeclaims, pods]
+      - apiGroups: ["apps"]
+        apiVersions: ["*"]
+        operations: [CREATE, UPDATE]
+        resources: [deployments, statefulsets, daemonsets, replicasets]
+      - apiGroups: ["batch"]
+        apiVersions: ["*"]
+        operations: [CREATE, UPDATE]
+        resources: [jobs, cronjobs]
+      - apiGroups: ["postgresql.cnpg.io"]
+        apiVersions: ["*"]
+        operations: [CREATE, UPDATE]
+        resources: [clusters]
+      - apiGroups: ["monitoring.coreos.com"]
+        apiVersions: ["*"]
+        operations: [CREATE, UPDATE]
+        resources: [prometheuses, prometheusagents, alertmanagers, thanosrulers]
+      - apiGroups: ["storage.k8s.io"]
+        apiVersions: ["*"]
+        operations: [CREATE, UPDATE]
+        resources: [storageclasses]
+  variables:
+    - name: pod
+      expression: >-
+        object.kind == 'Pod' ? [object.spec]
+        : object.kind == 'CronJob' ? [object.spec.jobTemplate.spec.template.spec]
+        : object.kind in ['Deployment', 'StatefulSet', 'DaemonSet', 'ReplicaSet', 'Job'] && has(object.spec.template) ? [object.spec.template.spec] : []
+    - name: claims
+      expression: >-
+        (object.kind == 'PersistentVolumeClaim' ? [object.spec] : [])
+        + (object.kind == 'StatefulSet' && has(object.spec.volumeClaimTemplates) ? object.spec.volumeClaimTemplates.map(c, c.spec) : [])
+        + (object.apiVersion.startsWith('monitoring.coreos.com/') && has(object.spec.storage) && has(object.spec.storage.volumeClaimTemplate)
+          ? [object.spec.storage.volumeClaimTemplate.spec] : [])
+        + (variables.pod.size() > 0 && has(variables.pod[0].volumes)
+          ? variables.pod[0].volumes.filter(v, has(v.ephemeral)).map(v, v.ephemeral.volumeClaimTemplate.spec) : [])
+    - name: databases
+      expression: >-
+        object.kind != 'Cluster' ? [] :
+        (has(object.spec.storage) ? [object.spec.storage] : [])
+        + (has(object.spec.walStorage) ? [object.spec.walStorage] : [])
+        + (has(object.spec.tablespaces) ? object.spec.tablespaces.map(t, t.storage) : [])
   validations:
-    - expression: "!(has(object.spec.storageClassName) && object.spec.storageClassName.startsWith('oci'))"
+    - expression: >-
+        variables.claims.all(c, has(c.storageClassName) && c.storageClassName.matches('^(|longhorn-.+|proxmox-csi)$'))
+        && variables.databases.all(d, has(d.storageClass) ? d.storageClass.matches('^(longhorn-.+|proxmox-csi)$')
+          : has(d.pvcTemplate) && has(d.pvcTemplate.storageClassName) && d.pvcTemplate.storageClassName.matches('^(longhorn-.+|proxmox-csi)$'))
+        && (object.kind != 'StorageClass' || object.provisioner in ['driver.longhorn.io', 'csi.proxmox.sinextra.dev'])
       message: "Volume facture : objet a inscrire dans policy/sensitive.tsv. (sensitive-paid-volume)"
 ---
 apiVersion: policies.kyverno.io/v1

@@ -8,15 +8,5 @@ policies:
 resources:
 - resources.yaml
 results:
-- isValidatingPolicy: true
-  kind: Gateway
-  policy: sensitive-public-entry
-  resources:
-  - gateway
-  result: fail
-- isValidatingPolicy: true
-  kind: Ingress
-  policy: sensitive-public-entry
-  resources:
-  - ingress
-  result: fail
+- {"isValidatingPolicy": true, "kind": "Gateway", "policy": "sensitive-public-entry", "resources": ["gateway"], "result": "fail"}
+- {"isValidatingPolicy": true, "kind": "Ingress", "policy": "sensitive-public-entry", "resources": ["ingress"], "result": "fail"}

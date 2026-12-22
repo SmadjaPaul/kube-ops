@@ -8,9 +8,4 @@ policies:
 resources:
 - resources.yaml
 results:
-- isValidatingPolicy: true
-  kind: PolicyException
-  policy: sensitive-policy-exception
-  resources:
-  - exception
-  result: fail
+- {"isValidatingPolicy": true, "kind": "PolicyException", "policy": "sensitive-policy-exception", "resources": ["exception"], "result": "fail"}

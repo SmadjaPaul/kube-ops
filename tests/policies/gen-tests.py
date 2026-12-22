@@ -7,6 +7,7 @@ Chaque règle a au moins un cas fail et un cas pass (ou skip quand la règle ref
 namespaces système. Les ressources sont dérivées d'un objet propre : un cas = une mutation.
 """
 import copy
+import json
 import os
 import sys
 
@@ -485,6 +486,21 @@ def route(*parents, kind="HTTPRoute"):
 
 
 INTERNAL = {"name": "internal", "namespace": "gateway"}
+CNPG = "postgresql.cnpg.io/v1"
+
+
+def claim(name):
+    return {"metadata": {"name": "data"}, "spec": {"storageClassName": name}}
+
+
+def ephemeral(name):
+    return {"name": "work", "ephemeral": {"volumeClaimTemplate": {"spec": claim(name)["spec"]}}}
+
+
+def volumes(items, claims=None):
+    return {"template": {"spec": {"volumes": items}}, **({"volumeClaimTemplates": claims} if claims else {})}
+
+
 # Objets sensibles (PLT-1064) : `fail` = a inscrire au registre policy/sensitive.tsv.
 SENSITIVE_RULES = {
     "rbac-rule": [
@@ -498,6 +514,14 @@ SENSITIVE_RULES = {
         ("wildcard-subresource", F, role([""], ["pods/*"], ["create"])),
         ("write-rbac", F, role(["rbac.authorization.k8s.io"], ["roles"], ["patch"])),
         ("write-workload", F, role(["apps"], ["deployments"], ["patch"])),
+        ("write-namespace", F, role([""], ["namespaces"], ["create"], "ClusterRole")),
+        ("write-volume", F, role([""], ["persistentvolumes"], ["patch"], "ClusterRole")),
+        ("read-namespace", P, role([""], ["namespaces", "persistentvolumes"], ["get", "list"], "ClusterRole")),
+        ("write-crd", F, role(["apiextensions.k8s.io"], ["customresourcedefinitions"], ["update"], "ClusterRole")),
+        ("write-apiservice", F, role(["apiregistration.k8s.io"], ["apiservices"], ["create"], "ClusterRole")),
+        ("approve-csr", F, role(["certificates.k8s.io"], ["certificatesigningrequests/approval"], ["update"], "ClusterRole")),
+        ("write-route", F, role(["gateway.networking.k8s.io"], ["httproutes"], ["patch"])),
+        ("read-route", P, role(["gateway.networking.k8s.io"], ["httproutes"], ["watch"])),
         ("impersonate", F, role([""], ["users"], ["impersonate"])),
         ("aggregation", F, obj(RBAC, "ClusterRole", aggregationRule={"clusterRoleSelectors": []}, rules=[])),
     ],
@@ -528,7 +552,25 @@ SENSITIVE_RULES = {
     ],
     "paid-volume": [
         ("local-class", P, obj("v1", "PersistentVolumeClaim", spec={"storageClassName": "longhorn-fast"})),
+        ("static-volume", P, obj("v1", "PersistentVolumeClaim", spec={"storageClassName": ""})),
         ("oci-class", F, obj("v1", "PersistentVolumeClaim", spec={"storageClassName": "oci-bv"})),
+        ("default-class", F, obj("v1", "PersistentVolumeClaim", spec={"accessModes": ["ReadWriteOnce"]})),
+        ("statefulset-local", P, obj("apps/v1", "StatefulSet", spec=volumes([], [claim("longhorn-bulk")]))),
+        ("statefulset-claim", F, obj("apps/v1", "StatefulSet", spec=volumes([], [claim("longhorn-bulk"), claim("oci-bv")]))),
+        ("statefulset-ephemeral", F, obj("apps/v1", "StatefulSet", spec=volumes([ephemeral("oci-bv")]))),
+        ("deployment-empty-dir", P, obj("apps/v1", "Deployment", spec=volumes([{"name": "tmp", "emptyDir": {}}, ephemeral("longhorn-bulk-scratch")]))),
+        ("deployment-ephemeral", F, obj("apps/v1", "Deployment", spec=volumes([ephemeral("oci-bv")]))),
+        ("job-ephemeral", F, obj("batch/v1", "Job", spec=volumes([ephemeral("oci-bv")]))),
+        ("cronjob-ephemeral", F, obj("batch/v1", "CronJob", spec={"jobTemplate": {"spec": volumes([ephemeral("oci-bv")])}})),
+        ("pod-ephemeral", F, obj("v1", "Pod", spec=volumes([ephemeral("oci-bv")])["template"]["spec"])),
+        ("database-local", P, obj(CNPG, "Cluster", spec={"storage": {"storageClass": "longhorn-fast"}, "walStorage": {"storageClass": "longhorn-fast"}})),
+        ("database-oci", F, obj(CNPG, "Cluster", spec={"storage": {"storageClass": "oci-bv"}})),
+        ("database-wal", F, obj(CNPG, "Cluster", spec={"storage": {"storageClass": "longhorn-fast"}, "walStorage": {"storageClass": "oci-bv"}})),
+        ("database-default", F, obj(CNPG, "Cluster", spec={"storage": {"size": "1Gi"}})),
+        ("database-tablespace", F, obj(CNPG, "Cluster", spec={"storage": {"storageClass": "longhorn-fast"}, "tablespaces": [{"name": "t", "storage": {"storageClass": "oci-bv"}}]})),
+        ("prometheus-oci", F, obj("monitoring.coreos.com/v1", "Prometheus", spec={"storage": {"volumeClaimTemplate": claim("oci-bv")}})),
+        ("class-longhorn", P, obj("storage.k8s.io/v1", "StorageClass", provisioner="driver.longhorn.io")),
+        ("class-other", F, obj("storage.k8s.io/v1", "StorageClass", provisioner="blockvolume.csi.oraclecloud.com")),
     ],
     "paid-key": [
         ("ordinary-key", P, obj("external-secrets.io/v1", "ExternalSecret", spec={"data": [{"secretKey": "A", "remoteRef": {"key": "APP_DEMO_PASSWORD"}}]})),
@@ -556,6 +598,16 @@ def render(rule, cases, policy_file, prefix):
         # excludes every resource and a `fail` case passes vacuously.
         test["values"] = {"namespaceSelector": [{"name": "pr-7-demo", "labels": {"smadja.dev/preview": "true"}}]}
     hdr = "# Généré par tests/policies/gen-tests.py : ne pas éditer à la main.\n"
+    if prefix == "sensitive":
+        # Une ligne par cas : ces regles ont beaucoup de petits cas.
+        # JSON : Kyverno lit ainsi un document qui commence par une accolade.
+        def flow(value):
+            return json.dumps(value, sort_keys=True, ensure_ascii=False) + "\n"
+        rows = test.pop("results")
+        return {
+            "resources.yaml": hdr + "---\n".join(flow(o) for o in res),
+            "kyverno-test.yaml": hdr + yaml.safe_dump(test, sort_keys=True, allow_unicode=True) + "results:\n" + "".join("- " + flow(r) for r in rows),
+        }
     return {
         "resources.yaml": hdr + yaml.safe_dump_all(res, sort_keys=True, allow_unicode=True),
         "kyverno-test.yaml": hdr + yaml.safe_dump(test, sort_keys=True, allow_unicode=True),

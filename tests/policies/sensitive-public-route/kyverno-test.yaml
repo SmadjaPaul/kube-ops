@@ -8,45 +8,10 @@ policies:
 resources:
 - resources.yaml
 results:
-- isValidatingPolicy: true
-  kind: HTTPRoute
-  policy: sensitive-public-route
-  resources:
-  - internal
-  result: pass
-- isValidatingPolicy: true
-  kind: HTTPRoute
-  policy: sensitive-public-route
-  resources:
-  - external
-  result: fail
-- isValidatingPolicy: true
-  kind: HTTPRoute
-  policy: sensitive-public-route
-  resources:
-  - internal-and-external
-  result: fail
-- isValidatingPolicy: true
-  kind: HTTPRoute
-  policy: sensitive-public-route
-  resources:
-  - other-namespace
-  result: fail
-- isValidatingPolicy: true
-  kind: HTTPRoute
-  policy: sensitive-public-route
-  resources:
-  - without-namespace
-  result: fail
-- isValidatingPolicy: true
-  kind: HTTPRoute
-  policy: sensitive-public-route
-  resources:
-  - without-parent
-  result: fail
-- isValidatingPolicy: true
-  kind: GRPCRoute
-  policy: sensitive-public-route
-  resources:
-  - grpc-external
-  result: fail
+- {"isValidatingPolicy": true, "kind": "HTTPRoute", "policy": "sensitive-public-route", "resources": ["internal"], "result": "pass"}
+- {"isValidatingPolicy": true, "kind": "HTTPRoute", "policy": "sensitive-public-route", "resources": ["external"], "result": "fail"}
+- {"isValidatingPolicy": true, "kind": "HTTPRoute", "policy": "sensitive-public-route", "resources": ["internal-and-external"], "result": "fail"}
+- {"isValidatingPolicy": true, "kind": "HTTPRoute", "policy": "sensitive-public-route", "resources": ["other-namespace"], "result": "fail"}
+- {"isValidatingPolicy": true, "kind": "HTTPRoute", "policy": "sensitive-public-route", "resources": ["without-namespace"], "result": "fail"}
+- {"isValidatingPolicy": true, "kind": "HTTPRoute", "policy": "sensitive-public-route", "resources": ["without-parent"], "result": "fail"}
+- {"isValidatingPolicy": true, "kind": "GRPCRoute", "policy": "sensitive-public-route", "resources": ["grpc-external"], "result": "fail"}
