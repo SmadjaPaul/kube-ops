@@ -176,6 +176,13 @@ EMPTY_LISTINGS = {"conditional": [{
         r': string(response.body)')}}]}
 if {f"mcp-{r['name']}" for r in routes if r["name"] not in STATIC_KEY_ROUTES} != set(REDIRECTS):
     errors.append("profils MCP differents des clients OAuth declares")
+def occurrences(node, key):
+    if isinstance(node, dict):
+        return (key in node) + sum(occurrences(v, key) for v in node.values())
+    return sum(occurrences(v, key) for v in node) if isinstance(node, list) else 0
+# Ailleurs que dans les policies d'une route (backends[], targets[], listener...), la boucle ci-dessous ne la verrait pas.
+if occurrences(config, "transformations") != sum("transformations" in r["policies"] for r in routes):
+    errors.append("transformations admise dans les seules policies de route, jamais dans un backend ou un target")
 audiences = []
 for route in routes:
     name, pol = route["name"], route["policies"]
