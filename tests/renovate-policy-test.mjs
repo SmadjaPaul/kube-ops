@@ -28,6 +28,27 @@ test('Polyfin reste en revue manuelle', () => {
   assert.equal(polyfin.automerge, false);
 });
 
+test('ghcr.io et quay.io : lots etales, sans automerge, le reste visible en attente', () => {
+  const noDate = /^(ghcr|quay)\.io\//;
+  const optional = cfg.packageRules.filter((r) => r.minimumReleaseAgeBehaviour === 'timestamp-optional');
+  assert.equal(cfg.minimumReleaseAgeBehaviour, undefined, 'jamais en reglage general');
+  assert.ok(optional.length >= 11);
+  const nights = new Map();
+  for (const r of optional) {
+    for (const name of r.matchPackageNames) assert.match(name.replace(/[\\/^]/g, (c) => (c === '/' ? '/' : '')).replace(/^\//, ''), noDate);
+    assert.ok(!r.matchUpdateTypes?.includes('major') && !r.matchUpdateTypes?.includes('digest'), r.description);
+    assert.notEqual(r.automerge, true);
+    if (!r.description.startsWith('Lot étalé')) continue;
+    assert.equal(r.updateNotScheduled, false);
+    assert.match(r.prBodyNotes.join(), /au moins 3 jours/);
+    nights.set(r.schedule[0], (nights.get(r.schedule[0]) ?? 0) + 1);
+  }
+  for (const [night, count] of nights) assert.ok(count <= 2, night);
+  const waiting = cfg.packageRules.filter((r) => /ghcr et quay à examiner$/.test(r.groupName ?? ''));
+  assert.equal(waiting.length, 2);
+  for (const r of waiting) assert.equal(r.minimumReleaseAgeBehaviour, undefined);
+});
+
 test('composants critiques en PR individuelles, apres les groupes', () => {
   const names = cfg.packageRules.filter((r) => r.description?.startsWith('Composant critique'));
   assert.ok(names.length >= 8);

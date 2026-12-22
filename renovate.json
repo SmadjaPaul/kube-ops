@@ -278,6 +278,257 @@
       ]
     },
     {
+      "description": "ghcr.io et quay.io ne donnent pas de date de publication : `minimumReleaseAge` y retient toute mise à jour sans fin, et un lot mixte la retire sans trace. Ce lot à part, toujours en attente, garde ces mises à jour visibles dans le tableau de bord (« Pending Status Checks »). Les lots nommés ci-dessous en sortent.",
+      "matchPackageNames": [
+        "/^(ghcr|quay)\\.io\\//"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
+      "groupName": "Images ghcr et quay à examiner"
+    },
+    {
+      "description": "ghcr.io et quay.io, digests seuls : en attente et visibles, création depuis le tableau de bord.",
+      "matchPackageNames": [
+        "/^(ghcr|quay)\\.io\\//"
+      ],
+      "matchUpdateTypes": [
+        "digest",
+        "pinDigest",
+        "pin"
+      ],
+      "groupName": "Digests ghcr et quay à examiner"
+    },
+    {
+      "description": "Polyfin : revue manuelle apres audit image, hors lot (la regle du lot Images conteneurs passe apres la premiere regle Polyfin).",
+      "matchPackageNames": [
+        "ghcr.io/moodiness/polyfin"
+      ],
+      "groupName": null,
+      "automerge": false
+    },
+    {
+      "description": "Index des plugins RHDH : monte avec le chart, dans le lot hebdomadaire RHDH.",
+      "matchPackageNames": [
+        "quay.io/rhdh/plugin-catalog-index"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
+      "minimumReleaseAgeBehaviour": "timestamp-optional",
+      "prBodyNotes": [
+        "### Checklist avant merge (image sans date de publication)\n\n- [ ] Version publiée depuis au moins 3 jours (Renovate ne peut pas le vérifier sur ce registre)\n- [ ] Notes de version lues : changements incompatibles, migrations de base\n- [ ] Application à état : sauvegarde récente vérifiée\n- [ ] Retour arrière décrit"
+      ]
+    },
+    {
+      "description": "Lot étalé Immich : au plus deux nouveaux lots ghcr ou quay par nuit, mise à jour de la branche dans la même fenêtre.",
+      "matchPackageNames": [
+        "ghcr.io/immich-app/immich-server",
+        "ghcr.io/immich-app/immich-machine-learning"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
+      "groupName": "Immich",
+      "schedule": [
+        "* 0-5 * * 2"
+      ],
+      "updateNotScheduled": false,
+      "minimumReleaseAgeBehaviour": "timestamp-optional",
+      "automerge": false,
+      "prBodyNotes": [
+        "### Checklist avant merge (image sans date de publication)\n\n- [ ] Version publiée depuis au moins 3 jours (Renovate ne peut pas le vérifier sur ce registre)\n- [ ] Notes de version lues : changements incompatibles, migrations de base\n- [ ] Application à état : sauvegarde récente vérifiée\n- [ ] Retour arrière décrit"
+      ],
+      "prPriority": 5
+    },
+    {
+      "description": "Lot étalé RomM : au plus deux nouveaux lots ghcr ou quay par nuit, mise à jour de la branche dans la même fenêtre.",
+      "matchPackageNames": [
+        "ghcr.io/rommapp/romm"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
+      "groupName": "RomM",
+      "schedule": [
+        "* 0-5 * * 2"
+      ],
+      "updateNotScheduled": false,
+      "minimumReleaseAgeBehaviour": "timestamp-optional",
+      "automerge": false,
+      "prBodyNotes": [
+        "### Checklist avant merge (image sans date de publication)\n\n- [ ] Version publiée depuis au moins 3 jours (Renovate ne peut pas le vérifier sur ce registre)\n- [ ] Notes de version lues : changements incompatibles, migrations de base\n- [ ] Application à état : sauvegarde récente vérifiée\n- [ ] Retour arrière décrit"
+      ]
+    },
+    {
+      "description": "Lot étalé Mealie : au plus deux nouveaux lots ghcr ou quay par nuit, mise à jour de la branche dans la même fenêtre.",
+      "matchPackageNames": [
+        "ghcr.io/mealie-recipes/mealie"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
+      "groupName": "Mealie",
+      "schedule": [
+        "* 0-5 * * 3"
+      ],
+      "updateNotScheduled": false,
+      "minimumReleaseAgeBehaviour": "timestamp-optional",
+      "automerge": false,
+      "prBodyNotes": [
+        "### Checklist avant merge (image sans date de publication)\n\n- [ ] Version publiée depuis au moins 3 jours (Renovate ne peut pas le vérifier sur ce registre)\n- [ ] Notes de version lues : changements incompatibles, migrations de base\n- [ ] Application à état : sauvegarde récente vérifiée\n- [ ] Retour arrière décrit"
+      ]
+    },
+    {
+      "description": "Lot étalé Karakeep : au plus deux nouveaux lots ghcr ou quay par nuit, mise à jour de la branche dans la même fenêtre.",
+      "matchPackageNames": [
+        "ghcr.io/karakeep-app/karakeep"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
+      "groupName": "Karakeep",
+      "schedule": [
+        "* 0-5 * * 3"
+      ],
+      "updateNotScheduled": false,
+      "minimumReleaseAgeBehaviour": "timestamp-optional",
+      "automerge": false,
+      "prBodyNotes": [
+        "### Checklist avant merge (image sans date de publication)\n\n- [ ] Version publiée depuis au moins 3 jours (Renovate ne peut pas le vérifier sur ce registre)\n- [ ] Notes de version lues : changements incompatibles, migrations de base\n- [ ] Application à état : sauvegarde récente vérifiée\n- [ ] Retour arrière décrit"
+      ]
+    },
+    {
+      "description": "Lot étalé Paperless : au plus deux nouveaux lots ghcr ou quay par nuit, mise à jour de la branche dans la même fenêtre.",
+      "matchPackageNames": [
+        "ghcr.io/paperless-ngx/paperless-ngx"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
+      "groupName": "Paperless",
+      "schedule": [
+        "* 0-5 * * 4"
+      ],
+      "updateNotScheduled": false,
+      "minimumReleaseAgeBehaviour": "timestamp-optional",
+      "automerge": false,
+      "prBodyNotes": [
+        "### Checklist avant merge (image sans date de publication)\n\n- [ ] Version publiée depuis au moins 3 jours (Renovate ne peut pas le vérifier sur ce registre)\n- [ ] Notes de version lues : changements incompatibles, migrations de base\n- [ ] Application à état : sauvegarde récente vérifiée\n- [ ] Retour arrière décrit"
+      ]
+    },
+    {
+      "description": "Lot étalé Home Assistant : au plus deux nouveaux lots ghcr ou quay par nuit, mise à jour de la branche dans la même fenêtre.",
+      "matchPackageNames": [
+        "ghcr.io/home-assistant/home-assistant",
+        "ghcr.io/matter-js/matterjs-server"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
+      "groupName": "Home Assistant",
+      "schedule": [
+        "* 0-5 * * 4"
+      ],
+      "updateNotScheduled": false,
+      "minimumReleaseAgeBehaviour": "timestamp-optional",
+      "automerge": false,
+      "prBodyNotes": [
+        "### Checklist avant merge (image sans date de publication)\n\n- [ ] Version publiée depuis au moins 3 jours (Renovate ne peut pas le vérifier sur ce registre)\n- [ ] Notes de version lues : changements incompatibles, migrations de base\n- [ ] Application à état : sauvegarde récente vérifiée\n- [ ] Retour arrière décrit"
+      ]
+    },
+    {
+      "description": "Lot étalé Sure : au plus deux nouveaux lots ghcr ou quay par nuit, mise à jour de la branche dans la même fenêtre.",
+      "matchPackageNames": [
+        "ghcr.io/we-promise/sure"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
+      "groupName": "Sure",
+      "schedule": [
+        "* 0-5 * * 5"
+      ],
+      "updateNotScheduled": false,
+      "minimumReleaseAgeBehaviour": "timestamp-optional",
+      "automerge": false,
+      "prBodyNotes": [
+        "### Checklist avant merge (image sans date de publication)\n\n- [ ] Version publiée depuis au moins 3 jours (Renovate ne peut pas le vérifier sur ce registre)\n- [ ] Notes de version lues : changements incompatibles, migrations de base\n- [ ] Application à état : sauvegarde récente vérifiée\n- [ ] Retour arrière décrit"
+      ]
+    },
+    {
+      "description": "Lot étalé Matrix : au plus deux nouveaux lots ghcr ou quay par nuit, mise à jour de la branche dans la même fenêtre.",
+      "matchPackageNames": [
+        "ghcr.io/element-hq/ess-helm/matrix-stack"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
+      "groupName": "Matrix",
+      "schedule": [
+        "* 0-5 * * 5"
+      ],
+      "updateNotScheduled": false,
+      "minimumReleaseAgeBehaviour": "timestamp-optional",
+      "automerge": false,
+      "prBodyNotes": [
+        "### Checklist avant merge (image sans date de publication)\n\n- [ ] Version publiée depuis au moins 3 jours (Renovate ne peut pas le vérifier sur ce registre)\n- [ ] Notes de version lues : changements incompatibles, migrations de base\n- [ ] Application à état : sauvegarde récente vérifiée\n- [ ] Retour arrière décrit"
+      ]
+    },
+    {
+      "description": "Lot étalé Runners ARC : au plus deux nouveaux lots ghcr ou quay par nuit, mise à jour de la branche dans la même fenêtre.",
+      "matchPackageNames": [
+        "ghcr.io/actions/actions-runner",
+        "/^ghcr\\.io\\/actions\\/actions-runner-controller-charts\\//"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
+      "groupName": "Runners ARC",
+      "schedule": [
+        "* 0-5 * * 0"
+      ],
+      "updateNotScheduled": false,
+      "minimumReleaseAgeBehaviour": "timestamp-optional",
+      "automerge": false,
+      "prBodyNotes": [
+        "### Checklist avant merge (image sans date de publication)\n\n- [ ] Version publiée depuis au moins 3 jours (Renovate ne peut pas le vérifier sur ce registre)\n- [ ] Notes de version lues : changements incompatibles, migrations de base\n- [ ] Application à état : sauvegarde récente vérifiée\n- [ ] Retour arrière décrit"
+      ]
+    },
+    {
+      "description": "Lot étalé Images ghcr et quay sans état : au plus deux nouveaux lots ghcr ou quay par nuit, mise à jour de la branche dans la même fenêtre.",
+      "matchPackageNames": [
+        "ghcr.io/home-operations/external-dns-unifi-webhook",
+        "ghcr.io/viren070/aiostreams",
+        "quay.io/curl/curl"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
+      "groupName": "Images ghcr et quay sans état",
+      "schedule": [
+        "* 0-5 * * 0"
+      ],
+      "updateNotScheduled": false,
+      "minimumReleaseAgeBehaviour": "timestamp-optional",
+      "automerge": false,
+      "prBodyNotes": [
+        "### Checklist avant merge (image sans date de publication)\n\n- [ ] Version publiée depuis au moins 3 jours (Renovate ne peut pas le vérifier sur ce registre)\n- [ ] Notes de version lues : changements incompatibles, migrations de base\n- [ ] Application à état : sauvegarde récente vérifiée\n- [ ] Retour arrière décrit"
+      ]
+    },
+    {
       "description": "Factory (PLT-127, mandat du 02/12) : Optio (chart oci://ghcr.io/jonwiggins/optio, images optio-api, optio-web, optio-agent-base, ou qu elles soient) et Agentgateway, un lot hebdomadaire, sans automerge ; la majeure reste separee (regle Majeures). Remplace le gel du 22/11 (Optio est le moteur de la Factory depuis D-2026-11-25-05).",
       "matchPackageNames": [
         "/^ghcr\\.io\\/jonwiggins\\/optio/",
