@@ -10,12 +10,15 @@ on:
       - 'scripts/plan/**'
       - 'tests/plan/**'
       - '.github/workflows/stateful-plan.yaml'
+  # Rejeu quotidien : les PR qui ne touchent pas l'outil ne le jouent plus (PLT-1037).
+  schedule:
+    - cron: '41 2 * * *'
 
 permissions:
   contents: read
 
 concurrency:
-  group: stateful-plan-${{ github.event.pull_request.number }}
+  group: stateful-plan-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 
 jobs:
@@ -25,7 +28,7 @@ jobs:
     timeout-minutes: 25
     # ADVISORY (semaine 1) : le job reste rouge sans bloquer le merge. Retirer cette ligne
     # pour rendre le garde bloquant ; ce n'est pas un check requis par la protection de branche.
-    continue-on-error: true
+    continue-on-error: ${{ github.event_name == 'pull_request' }}
     env:
       BASE_SHA: ${{ github.event.pull_request.base.sha }}
       HEAD_SHA: ${{ github.event.pull_request.head.sha }}
@@ -61,13 +64,26 @@ jobs:
         run: |
           "$PLAN_PYTHON" -m unittest discover -s tests/plan -p 'test_*.py' -v
 
+      # Un diff illisible lance le rejeu.
+      - name: Select the replay (plan tool touched, or daily run)
+        id: replay
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && git diff --quiet "$BASE_SHA...$HEAD_SHA" -- \
+            scripts/plan tests/plan .github/workflows/stateful-plan.yaml; then
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Replay real commits (b9a307f7 blocks, e63fc72e blocks, 35326c66 passes)
+        if: steps.replay.outputs.run == 'true'
         run: bash tests/plan/replay.sh
 
       - name: Plan base to head
+        if: github.event_name == 'pull_request'
         run: |
           set +e
-          "$PLAN_PYTHON" scripts/plan/plan_diff.py pr --repo . \
+          PLAN_PYTHON_REAL="$PLAN_PYTHON" bash tests/plan/plan-retry.sh scripts/plan/plan_diff.py pr --repo . \
             --base-ref "$BASE_SHA" --head-ref "$HEAD_SHA" \
             --json "$RUNNER_TEMP/plan.json" --md "$RUNNER_TEMP/plan.md"
           rc=$?
@@ -76,7 +92,7 @@ jobs:
           exit "$rc"
 
       - name: Upload plan.v1
-        if: always()
+        if: always() && github.event_name == 'pull_request'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: stateful-plan-v1

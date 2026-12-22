@@ -23,7 +23,9 @@
 #     duree decroissante) ;
 #   - un sous-check qui ne peut pas demarrer ne rend jamais la porte verte ;
 #   - compteur et durees par cas sont lus et publies (bilan, manifeste JSON, GATE_MANIFEST) ;
-#     un compteur incoherent fait rester la porte rouge.
+#     un compteur incoherent fait rester la porte rouge ;
+#   - l'union des parts de la CI est la liste entiere, sans doublon ; une part invalide ou vide est rouge ;
+#   - le check requis `v1-contract` attend tous les jobs et refuse tout resultat autre que success.
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -340,8 +342,56 @@ grep -q 'GATE_CASES_INCONSISTENT' "$RUN_OUT" || fail "reason=inconsistent_counte
 node -e 'const m = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
 if (m.totals.cases_inconsistent !== 4 || m.totals.cases !== 0 || m.checks[0].cases_consistent !== false) throw new Error("incoherence: " + JSON.stringify(m.totals));' "$tmp/manifest-inconsistent.json" || fail "reason=invalid_manifest_on_inconsistent"
 
+# --- parts (CHECK_SHARD) : la vraie liste de `npm run check`, avec des sous-checks factices ---
+real="$tmp/real"
+mkdir -p "$real/scripts"
+cp "$launcher" "$real/scripts/"
+cp "$repo_root/scripts/check-bash-tests-ci.list" "$real/scripts/"
+node -e '
+const [src, dst] = process.argv.slice(1), fs = require("fs");
+const { type, scripts } = JSON.parse(fs.readFileSync(src, "utf8"));
+for (const name of Object.keys(scripts)) if (name !== "check") scripts[name] = "true";
+fs.writeFileSync(dst, JSON.stringify({ type, scripts }));
+' "$repo_root/package.json" "$real/package.json"
+sed 's/^ *//; /^#/d; /^$/d' "$real/scripts/check-bash-tests-ci.list" | while read -r path; do
+  mkdir -p "$real/$(dirname "$path")"
+  : >"$real/$path"
+done
+run_launcher env -u CHECK_SHARD npm --prefix "$real" run check
+expect_rc 0
+group_names | sort >"$tmp/all"
+: >"$tmp/parts"
+workflow="$repo_root/.github/workflows/v1-contract.yaml"
+while read -r part; do
+  run_launcher env CHECK_SHARD="$part" npm --prefix "$real" run check
+  expect_rc 0
+  group_names >>"$tmp/parts"
+done < <(yq -r '.jobs.npm-check.strategy.matrix.part[]' "$workflow")
+[[ "$(wc -l <"$tmp/all")" -gt 100 ]] || fail "reason=real_list_too_short"
+sort "$tmp/parts" | cmp -s - "$tmp/all" || fail "reason=shards_differ_from_full_list"
+for bad in 0/2 3/2 1 a/b 1/2/3; do
+  run_launcher env CHECK_SHARD="$bad" node "$tmp/scripts/run-checks-parallel.mjs" --bash-list checks.list
+  expect_rc 1
+done
+run_launcher env CHECK_SHARD=3/3 node "$tmp/scripts/run-checks-parallel.mjs" --bash-list checks.list
+expect_rc 1
+
+# Le check requis `v1-contract` attend tous les autres jobs et refuse tout resultat autre que success.
+[[ "$(yq -r '.jobs.validate.name, .jobs.validate["if"]' "$workflow")" == $'v1-contract\nalways()' ]] || fail "reason=final_job_conditional"
+[[ "$(yq -r '.jobs.validate.needs[]' "$workflow" | sort)" == "$(yq -r '.jobs | keys | .[] | select(. != "validate")' "$workflow" | sort)" ]] ||
+  fail "reason=final_job_does_not_wait_for_every_job"
+[[ "$(yq '[.jobs[] | select(has("continue-on-error") or (.steps[] | has("continue-on-error")))] | length' <(yq 'explode(.)' "$workflow"))" == 0 ]] ||
+  fail "reason=continue_on_error"
+final="$(yq -r '.jobs.validate.steps[0].run' "$workflow")"
+for a in success failure cancelled skipped ''; do
+  for b in success failure cancelled skipped ''; do
+    run_launcher env NPM_CHECK="$a" CONTRATS="$b" bash -e -c "$final"
+    if [[ "$a$b" == successsuccess ]]; then expect_rc 0; else expect_rc 1; fi
+  done
+done
+
 if command -v shellcheck >/dev/null; then
   shellcheck -s bash "$test_file" || fail "reason=shellcheck_failed"
 fi
 
-echo "RUN_CHECKS_PARALLEL=PASS cases=15"
+echo "RUN_CHECKS_PARALLEL=PASS cases=19"
