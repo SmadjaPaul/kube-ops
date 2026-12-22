@@ -134,6 +134,7 @@ echo w >>k8s/applications/tools/it-tools/d.yaml; commit "fix(tools): newer" >/de
 FX_DEPLOY=FAIL FX_APPTEST=FAIL run 1 --dry-run "$pass_sha";  expect "newer_commit_touches_same_app"; expect "DECISION=ESCALATE"; refute "DRY_RUN git switch"
 FX_DEPLOY=FAIL FX_APPTEST=FAIL run 0 --dry-run "$s3";        expect "no_app_touched"   # platform-only commit: not an app, nothing to revert
 # API unreachable: NOT_TESTED, never a green and never a revert, with or without an app of that cluster.
+export PM_API_MAX_WAIT=1 PM_API_RETRY_DELAY=0.3
 for api in down client-only; do for args in "$pass_sha" "--only-cluster homelab $pass_sha" "--only-cluster oracle-a1 $pass_sha" "--only-cluster oracle-a1 $s3"; do
   : >"$GITHUB_OUTPUT"; : >"$tmp/api.log"
   # shellcheck disable=SC2086
@@ -142,8 +143,11 @@ for api in down client-only; do for args in "$pass_sha" "--only-cluster homelab 
   refute "POST_MERGE=PASS"; refute "DECISION=REVERT"; refute "DRY_RUN git switch"; refute "CHECK app-test"
   # The workflow fails the job on a missing decision; `revert` needs decision == REVERT.
   if grep -q '^decision=' "$GITHUB_OUTPUT"; then echo "FAIL: NOT_TESTED wrote a decision output (the job would stay green)"; exit 1; fi
-  [[ $(wc -l <"$tmp/api.log") -eq 3 ]] || { echo "FAIL: the API must be tried three times"; exit 1; }
+  [[ $(wc -l <"$tmp/api.log") -ge 2 ]] || { echo "FAIL: the API must be retried"; exit 1; }
 done; done
+export PM_API_MAX_WAIT=30 PM_API_RETRY_DELAY=0
+# Without --only-cluster and without an app, no cluster is concerned: the API is not probed.
+: >"$tmp/api.log"; FX_API=down FX_API_LOG="$tmp/api.log" run 0 --dry-run "$s3"; expect "no_app_touched"; [[ ! -s $tmp/api.log ]] || { echo "FAIL: API probed without a cluster"; exit 1; }
 : >"$tmp/api.log"; FX_API=late FX_API_LOG="$tmp/api.log" run 0 --dry-run --only-cluster oracle-a1 "$s3"; expect "CHECK api cluster=oracle-a1 API=PASS"; expect "DECISION=NONE"
 grep -q -- '--cluster oracle-a1 version' "$tmp/api.log" || { echo "FAIL: the API of oracle-a1 was not probed"; exit 1; }
 # The workflow keeps both halves of that contract.

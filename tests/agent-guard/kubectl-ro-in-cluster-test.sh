@@ -28,6 +28,10 @@ cat >"$WORK/bin/kubectl" <<'SH'
 #!/usr/bin/env bash
 echo "kubectl KUBECONFIG=${KUBECONFIG:-unset} $*" >>"$WORK_LOG"
 [[ -n ${KUBECONFIG:-} && -f $KUBECONFIG ]] && cp "$KUBECONFIG" "$WORK_LAST_KCFG"
+if [[ "$*" == *"get secret"* && -n ${FAKE_SECRET_FAILS:-} ]]; then
+  echo x >>"$WORK_LOG.secret"
+  (( $(wc -l <"$WORK_LOG.secret") > FAKE_SECRET_FAILS )) || { echo "${FAKE_SECRET_ERR:-dial tcp: i/o timeout}" >&2; exit 1; }
+fi
 case "$*" in
   *"auth whoami"*) [[ -n ${FAKE_WHOAMI_FAIL:-} ]] && { echo "selfsubjectreviews forbidden" >&2; exit 1; }
                   printf '%s' "${FAKE_WHO:-system:serviceaccount:arc-runners-kube-ops:kube-ops-post-merge}" ;;
@@ -104,6 +108,14 @@ jwt system:serviceaccount:agent-operator:agent-operator >"$WORK/sa/token"
 out=$(FAKE_WHOAMI_FAIL=1 run bash "$WORK/scripts/kubectl-ro.sh" get pods 2>&1); rc=$?
 [[ $rc -ne 0 && $out == *"selfsubjectreviews forbidden"* ]] && ok "fallback: other sub refused, whoami error shown" || ko "fallback other sub (rc=$rc): $out"
 echo faketoken >"$WORK/sa/token"
+# ntfy URL during an API outage: retried, bounded; a refusal is final; the URL is never printed.
+reads() { wc -l <"$WORK_LOG.secret" | tr -d ' '; }
+rm -f "$WORK_LOG.secret"; out=$(PM_NTFY_RETRY_DELAY=0 FAKE_SECRET_FAILS=2 notify bash "$ROOT/scripts/post-merge-notify.sh" "t" high "m" 2>&1); rc=$?
+[[ $rc -eq 0 && $out == *"NOTIFY=SENT"* && $(reads) == 3 && $out != *secret-topic* ]] && ok "ntfy URL retried until the API is back" || ko "ntfy retry (rc=$rc, reads=$(reads)): $out"
+rm -f "$WORK_LOG.secret"; out=$(PM_NTFY_MAX_WAIT=1 PM_NTFY_RETRY_DELAY=0.3 FAKE_SECRET_FAILS=999 notify bash "$ROOT/scripts/post-merge-notify.sh" "t" high "m" 2>&1); rc=$?
+[[ $rc -eq 2 && $out == *"ntfy_secret_unreadable"* && $(reads) -ge 2 ]] && ok "ntfy retry is bounded" || ko "ntfy bounded (rc=$rc, reads=$(reads)): $out"
+rm -f "$WORK_LOG.secret"; out=$(PM_NTFY_RETRY_DELAY=0 FAKE_SECRET_FAILS=999 FAKE_SECRET_ERR='Error from server (Forbidden)' notify bash "$ROOT/scripts/post-merge-notify.sh" "t" high "m" 2>&1); rc=$?
+[[ $rc -eq 2 && $(reads) == 1 ]] && ok "ntfy refusal is final" || ko "ntfy refusal retried (rc=$rc, reads=$(reads)): $out"
 # ntfy: query string (Alertmanager template) stripped; refusal reports HTTP code and ntfy error, never the URL.
 out=$(FAKE_NTFY_QUERY='?template=alertmanager' notify bash "$ROOT/scripts/post-merge-notify.sh" "t" high "m" 2>&1); rc=$?
 [[ $rc -eq 0 ]] && ! grep -q template "$WORK_CURL_STDIN" && ok "ntfy query stripped" || ko "ntfy query (rc=$rc)"

@@ -18,10 +18,11 @@
 # Output: per-app CHECK lines, DECISION=NONE|NOTIFY|REVERT|ESCALATE|NOT_TESTED, REASON=.., then
 #         POST_MERGE=PASS|FAIL|BLOCKED|NOT_TESTED.
 # Exit: 0 nothing to revert (PASS or notified), 1 REVERT or ESCALATE needed, 2 BLOCKED (usage) or NOT_TESTED.
-# NOT_TESTED: the Kubernetes API did not answer, even when no app is touched. Nothing was checked, so there is no
+# NOT_TESTED: the Kubernetes API did not answer within five minutes, even when no app is touched
+# (with --only-cluster; without it and without an app, no cluster is concerned and the API is not probed). Nothing was checked, so there is no
 # revert and no `decision` output: the workflow job fails and its `alert` job notifies (a green would be false).
 # Writes decision/reason/stateful/sha to $GITHUB_OUTPUT when set.
-# Test seams: JUST_BIN, GH_BIN, VERIFY_REVISION_BIN, KUBECTL_RO_SCRIPT, PM_API_RETRY_DELAY, PM_MAIN_REF (default origin/main).
+# Test seams: JUST_BIN, GH_BIN, VERIFY_REVISION_BIN, KUBECTL_RO_SCRIPT, PM_API_MAX_WAIT, PM_API_RETRY_DELAY, PM_MAIN_REF (default origin/main).
 set -uo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 cd "$here/.." || exit 2
@@ -58,13 +59,15 @@ if [[ -n $only ]]; then
 fi
 
 # --- the API must answer. `auth whoami` is no proof: in a pod it falls back to the ServiceAccount token claim.
-api_answers() { # cluster; three tries, a short API outage is not a verdict
-  local i out
-  for i in 1 2 3; do
+# A kube-apiserver restart lasts about four minutes: wait up to five in total (all clusters) before NOT_TESTED.
+api_start=$SECONDS
+api_answers() { # cluster
+  local out
+  while :; do
     out=$(bash "$KRO" --cluster "$1" version -o json --request-timeout=10s 2>/dev/null) && grep -q '"serverVersion"' <<<"$out" && return 0
-    (( i == 3 )) || sleep "${PM_API_RETRY_DELAY:-10}"
+    (( SECONDS - api_start < ${PM_API_MAX_WAIT:-300} )) || return 1
+    sleep "${PM_API_RETRY_DELAY:-10}"
   done
-  return 1
 }
 mapfile -t api_clusters < <(if [[ -n $only ]]; then echo "$only"; else sed -n 's/^AFFECTED_APP .* cluster=\([^ ]*\).*/\1/p' <<<"$aff" | sort -u; fi)
 for c in "${api_clusters[@]}"; do
