@@ -284,7 +284,7 @@ check_no_invented_label() { # <dashboard json> <metric prefix> <dashboard name> 
 # the factory-dora CronJob prints in its own log, read through ${DS_LOKI}, in one
 # fixed query shape. The metrics and the labels below are the ones emitted by
 # scripts/factory_dora.py of agent-harness at the commit pinned by the CronJob.
-# Every other Loki target is refused; every other target keeps the check above.
+# Every other target must name the Prometheus source, and keeps the check above.
 split_delivery_targets() { # <dashboard json> -> the dashboard without its admitted Loki targets
   jq -e '
     {
@@ -309,15 +309,17 @@ split_delivery_targets() { # <dashboard json> -> the dashboard without its admit
           (($read - $emitted[$q.metric]) == []) and
           ((($q.by | split(",")) - $read - ["container"]) == []))
       end;
-    def loki: tostring | test("loki"; "i");
     ([.templating.list[] | select(.name == "DS_LOKI")] | length == 1 and all(.type == "datasource" and .query == "loki")) as $named |
     .panels |= map(.datasource as $panel | if has("targets") then
       .targets |= map(select(($named and $panel == $source and delivery) | not))
     else . end) |
-    [.panels[] | .datasource as $panel | .targets[]? | select((.datasource // $panel) | loki) | .expr] as $refused |
-    if $refused == [] then . else
-      error("the Factory Optio dashboard has a Loki query outside the delivery indicators: " + ($refused | join(" ; ")))
-    end
+    {type: "prometheus", uid: "prometheus"} as $prometheus |
+    [.panels[] | .datasource as $panel | .targets[]? | select((.datasource // $panel) != $prometheus) | .expr] as $refused |
+    if any(.panels[]; has("panels")) then
+      error("the Factory Optio dashboard nests panels in a collapsed row, which this contract does not read")
+    elif $refused != [] then
+      error("the Factory Optio dashboard has a query outside Prometheus and the delivery indicators: " + ($refused | tostring))
+    else . end
   ' "$1"
 }
 
@@ -346,6 +348,11 @@ refuse_delivery 'a metric the job does not emit' '.targets[0].expr |= sub("ci_fi
 refuse_delivery 'a label the metric does not carry' '.targets[0].expr |= sub("by \\(container\\)"; "by (repo)")'
 refuse_delivery 'a raw log query' '.targets[0].expr = "{namespace=\"monitoring\", container=\"factory-dora\"}"'
 refuse_delivery 'a Loki query that names an Optio metric' '.targets[0].expr = "{namespace=\"optio\"} |= \"optio_tasks_total\""'
+refuse_delivery 'an Optio metric on a source without a type' \
+  '.datasource = {uid: "P8E80F9AEF21F6940"} | .targets[0].expr = "{namespace=\"optio\"} |= \"optio_tasks_total\""'
+refuse_delivery 'an Optio metric on a source given by its name' \
+  '.datasource = "Loki" | .targets[0].expr = "{namespace=\"optio\"} |= \"optio_tasks_total\""'
+refuse_delivery 'a query hidden in a collapsed row' '{id, title, type: "row", collapsed: true, panels: [.]}'
 refuse_delivery 'a second query added to an admitted one' '.targets[0].expr += " or vector(0)"'
 
 # PLT-949: the MiniMax quota panels read json_exporter series. Each one must exist in the exporter
