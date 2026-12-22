@@ -67,6 +67,7 @@ spec:
           for: 5m
           labels:
             severity: critical
+            automation: investigate
           annotations:
             runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#kyvernoadmissionnoreadyreplica
             summary: "Kyverno admission controller: aucun pod Ready (les déploiements peuvent être bloqués)"
@@ -76,6 +77,7 @@ spec:
           for: 15m
           labels:
             severity: warning
+            automation: investigate
           annotations:
             runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#kyvernoadmissionreplicasdegraded
             summary: "Kyverno admission controller: moins de 2 réplicas Ready (cible 3, PLT-400)"
@@ -85,6 +87,7 @@ spec:
           for: 10m
           labels:
             severity: warning
+            automation: investigate
           annotations:
             runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#kyvernoadmissionpodrestarting
             summary: "Kyverno: pod {{ $labels.pod }} redémarre plus de 3 fois par heure"
@@ -94,6 +97,7 @@ spec:
           for: 5m
           labels:
             severity: warning
+            automation: investigate
           annotations:
             runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#kyvernowebhookfailopen
             summary: "Webhook Kyverno {{ $labels.name }} en fail-open : les politiques ne sont pas appliquées"
@@ -103,6 +107,7 @@ spec:
           for: 15m
           labels:
             severity: warning
+            automation: investigate
           annotations:
             runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#kyvernowebhooklatencyhigh
             summary: "Webhook Kyverno {{ $labels.name }}: p99 > 2 s (ralentit chaque création de pod)"
@@ -112,6 +117,7 @@ spec:
           for: 5m
           labels:
             severity: warning
+            automation: investigate
           annotations:
             runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#kyvernopolicyrejectionsrising
             summary: "Kyverno refuse plus de 10 requêtes en 30 min"
@@ -121,6 +127,7 @@ spec:
           for: 15m
           labels:
             severity: warning
+            automation: investigate
           annotations:
             runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#kyvernobackgroundcontrollerdown
             summary: "Kyverno {{ $labels.component }}-controller : aucun pod Ready depuis 15 min (rapports et nettoyage à l'arrêt)"

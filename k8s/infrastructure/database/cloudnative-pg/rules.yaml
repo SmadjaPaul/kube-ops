@@ -30,6 +30,7 @@ spec:
           for: 30m
           labels:
             severity: warning
+            automation: human
         - alert: CNPGPluginBackupFailed
           annotations:
             runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#cnpgpluginbackupfailed
@@ -41,6 +42,7 @@ spec:
           for: 30m
           labels:
             severity: warning
+            automation: human
         - alert: PGReplication
           annotations:
             runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#pgreplication
@@ -52,6 +54,7 @@ spec:
           for: 1m
           labels:
             severity: warning
+            automation: investigate
         - alert: LastFailedArchiveTime
           annotations:
             runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#lastfailedarchivetime
@@ -64,6 +67,7 @@ spec:
           for: 1m
           labels:
             severity: warning
+            automation: human
         - alert: ReplicaFailingReplication
           annotations:
             runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#replicafailingreplication
@@ -74,3 +78,4 @@ spec:
           for: 1m
           labels:
             severity: warning
+            automation: investigate

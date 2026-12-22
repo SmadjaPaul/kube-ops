@@ -53,11 +53,16 @@ supprime rien, ne merge rien et n'écrit rien dans Optio (requêtes `GET` seulem
    verrou `wip:claude-*` retirés. Un ticket assigné sans verrou n'est pas touché.
    **Tâches finies sans PR** (PLT-533) — ticket `wip:optio` dont toutes les tâches `[ID]…` sont finies sans PR
    (`needs_attention`, ou `failed` d'un agent Pi) : commentaire `reprise <tâche>` daté avec la catégorie de la
-   cause (quota, budget de requêtes, plafond d'appels d'outils, panne de pod, agent arrêté sans PR, délai, autre),
+   cause (quota, budget de requêtes, plafond d'appels d'outils, panne de pod, agent arrêté sans PR, `model_tool_parse`, délai, autre),
    ticket remis en Todo et verrous `wip:claude-*` retirés, sans attendre 3 h ; le dispatch crée la tentative
    suivante. Après 2 tentatives hors quota (6 tâches au total) : commentaire `tentatives épuisées <tâche>` avec
    le geste attendu et label `Needs-operator`. Un ticket assigné ou déjà bloqué n'est pas touché ; chaque
    commentaire n'est posté qu'une fois.
+   **Appel d'outil rendu en texte** (PLT-955) — une tâche « sans PR » dont le `resultSummary` finit par
+   `]<]minimax[>[</invoke>` est classée « appel d'outil rendu en texte (model_tool_parse) ». Elle compte comme une
+   tentative : une relance au plus, puis `Needs-operator`. Le texte du résumé n'est jamais recopié.
+   Une revue ou une vérification finie ainsi compte dans les causes d'échec récurrentes ; citer le marqueur
+   dans un résumé normal ne compte pas.
    Après `error_max_turns` (PLT-603), pas de deuxième tentative : le plafond est atteint dès la première.
    **Plafonds du runner Pi** (PLT-667) — le runner nomme le plafond atteint : `max_turns: Pi turn limit reached
    (<n>) (error_max_turns)` et `max_tool_calls: Pi tool call limit reached (<n>)`. Le premier est classé « budget

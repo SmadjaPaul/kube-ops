@@ -26,6 +26,9 @@ jq -e '. == {schema: 1,
   functional: ["no_pr", "functional_failure"], neutral: ["quota", "infra", "cancelled", "admission_rejected", "budget"],
   success: ["success"], success_sources: ["pi-merge", "owner-merge", "optio-merged"],
   consecutive_failures: 2, max_age_days: 7, window: {size: 10, max_failures: 5}, lift_by: ["SmadjaPaul"],
+  throttle: {unknown_slots: 1, minimax: {percent_per_task: 10, "5h": [{used: 50, slots: 2}, {used: 65, slots: 1}],
+      weekly: [{used: 80, slots: 1}]}, pi_tokens: {limit: 80000000, per_task: 12000000}, platform_eur: {high_only_from: 16},
+    review: {needs_you_max: 5, in_review_max: 10, proof_title: "^(preuve|prouver|vérification|vérifier)( |$)"}},
   admission_rejections: [
     {repo: "agent-harness", task_id: "6f3d9628-700c-480e-9689-a9be0b3f82cf", created_at: "2026-12-01T23:22:04Z"},
     {repo: "agent-harness", task_id: "ebb3d47b-8473-48f3-9a17-64d52bcf22d9", created_at: "2026-12-01T23:24:04Z"}
@@ -261,5 +264,38 @@ rc=0; out=$(bash "$script" filter --admit "$tmp/admit.json" --state "$tmp/state.
 printf '{' >"$tmp/state.json"
 rc=0; out=$(bash "$script" filter --admit "$tmp/admit.json" --state "$tmp/state.json" 2>/dev/null) || rc=$?
 [ "$rc" -eq 2 ] && [ "$out" = '[]' ] || fail "case=filter-bad-state rc=$rc out=$out"; cases=$((cases + 1))
+
+# throttle (PLT-993) : seuils livrés, plafonds, entrées refusées. Les cas câblés sont dans optio-dispatch-test.sh.
+throttle() { # <nom> <signaux modifiés> <condition jq> [politique]
+  jq -n '{slots: 3, busy: {passerelle: 0, pi: 0}, pi_tokens: 0, platform_eur: null, needs_you: 0, in_review: 0,
+    minimax: {windows: [{w: "5h", status: 1, used: 10}, {w: "weekly", status: 1, used: 10}]}} | '"$2" >"$tmp/signals.json"
+  rc=0
+  bash "$script" throttle --signals "$tmp/signals.json" --policy "${4:-$policy}" >"$tmp/out" 2>/dev/null || rc=$?
+  if [ "$3" = refused ]; then [ "$rc" -eq 2 ] && [ ! -s "$tmp/out" ] || fail "case=$1 rc=$rc"
+  else jq -e "$3" "$tmp/out" >/dev/null || fail "case=$1 rc=$rc out=$(cat "$tmp/out")"; fi
+  cases=$((cases + 1))
+}
+throttle free '.' '.caps == {} and .high_only == null and .hold_dev == null and (.lines | length) == 5'
+throttle tier-49 '.minimax.windows[0].used = 49.9' '.caps == {}'
+throttle tier-64 '.minimax.windows[0].used = 64' '.caps.passerelle.cap == 2'
+throttle tier-65 '.minimax.windows[0].used = 65' '.caps.passerelle.cap == 1'
+throttle tier-91 '.minimax.windows[0].used = 91' '.caps.passerelle.cap == 0'
+throttle in-flight '.minimax.windows[0].used = 69 | .busy.passerelle = 3' '.caps.passerelle.cap == 0'
+throttle unlimited '.minimax.windows |= map({w, status: 3})' '.caps == {}'
+throttle exhausted '.minimax.windows[1] = {w: "weekly", status: 2, end: 1797811200000}' \
+  '.caps.passerelle.cap == 0 and (.caps.passerelle.reason | startswith("quota MiniMax weekly épuisé jusqu'"'"'à 2026-12-21T00:00:00Z"))'
+throttle no-minimax '.minimax = null' '.caps.passerelle.cap == 1'
+throttle tokens-44 '.pi_tokens = 44000000' '.caps == {}'
+throttle tokens-60 '.pi_tokens = 60000000 | .busy.pi = 1' '.caps == {pi: .caps.pi} and .caps.pi.cap == 0'
+throttle tokens-null '.pi_tokens = null' '.caps.pi.cap == 1'
+throttle bad-window '.minimax.windows |= .[0:1]' refused
+throttle bad-count '.needs_you = -1' refused
+throttle missing-key 'del(.pi_tokens)' refused
+jq 'del(.throttle)' "$policy" >"$tmp/policy.json"; throttle no-policy '.' refused "$tmp/policy.json"
+jq '.throttle.review.proof_title = ""' "$policy" >"$tmp/policy.json"; throttle open-title '.' refused "$tmp/policy.json"
+jq '.throttle.minimax.percent_per_task = 0' "$policy" >"$tmp/policy.json"; throttle zero-cost '.' refused "$tmp/policy.json"
+# Le plafond de jetons de la politique est celui que la passerelle applique à la clé optio-pi.
+gateway="$(awk '/name: optio-pi-daily-tokens/ {f = 1} f && /amount:/ {print $2; exit}' "$repo_root/k8s/applications/platform/agentgateway/resources.yaml")"
+[ "$gateway" = "$(jq '.throttle.pi_tokens.limit' "$policy")" ] || fail "case=gateway-budget gateway=$gateway"; cases=$((cases + 1))
 
 echo "OPTIO_PI_BREAKER=PASS cases=$cases"

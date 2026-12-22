@@ -16,4 +16,4 @@ Alertes (`k8s/infrastructure/monitoring/prometheus-stack/minimax-quota-rules.yam
 
 Un 429 `Token Plan usage limit has been reached (2067)` côté passerelle ne dit pas quelle fenêtre est atteinte : le statut 2 de la fenêtre concernée le dit, et `end_time` donne son retour.
 
-Consommateur (PLT-950) : `scripts/optio/dispatch.sh` lit `status`, `end_time_ms`, `used_percent` (modèle `general`) et `api_status_code` en tête de passage ; une fenêtre épuisée arrête les lancements jusqu'au reset, 5 h à 80 % ou hebdomadaire à 90 % ne laisse qu'une place, une mesure absente ou périmée remet la garde par échecs ([optio-dispatch.md](optio-dispatch.md)).
+Consommateur (PLT-950) : `scripts/optio/dispatch.sh` lit `status`, `end_time_ms`, `used_percent` (modèle `general`) et `api_status_code` en tête de passage ; une fenêtre épuisée arrête les lancements jusqu'au reset, les paliers réduisent les places (PLT-993), une mesure absente ou périmée remet la garde par échecs et laisse une tâche au plus ([optio-dispatch.md](optio-dispatch.md)).

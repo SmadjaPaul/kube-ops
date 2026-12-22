@@ -28,7 +28,7 @@ All scale sets run `ghcr.io/smadjapaul/arc-ci-runner` (`images/arc-ci-runner`): 
 
 ## kube-ops PR CI scale set (PLT-442)
 
-`kube-ops-pr-ci-arc` (`k8s/optional/github-actions-arc-kube-ops-pr`, Application `apps-arc-kube-ops-pr-ci`) runs the kube-ops jobs that used GitHub-hosted runners (v1-contract, Documentation integrity, E2E Static), min=0/max=2, in namespace `arc-runners-kube-ops-pr`. No Kubernetes token is mounted (`automountServiceAccountToken: false`, no ServiceAccount, API server not allowed by the Cilium policy), unlike `kube-ops-ci-arc` which keeps its read-only token for post-merge jobs. Egress: DNS, GitHub, ghcr.io, registry.npmjs.org and the Helm chart repositories rendered by v1-contract. Image: `arc-ci-runner`. Rollback of the job switch: set `runs-on: ubuntu-latest` again.
+`kube-ops-pr-ci-arc` (`k8s/optional/github-actions-arc-kube-ops-pr`, Application `apps-arc-kube-ops-pr-ci`) runs the kube-ops jobs that used GitHub-hosted runners (v1-contract, Documentation integrity, E2E Static) and the `local` job of `arc-ci-runner-drift.yaml`, min=0/max=2, in namespace `arc-runners-kube-ops-pr`. No Kubernetes token is mounted (`automountServiceAccountToken: false`, no ServiceAccount, API server not allowed by the Cilium policy), unlike `kube-ops-ci-arc` which keeps its read-only token for post-merge jobs. Egress: DNS, GitHub, ghcr.io, registry.npmjs.org and the Helm chart repositories rendered by v1-contract. Image: `arc-ci-runner`. Rollback of the job switch: set `runs-on: ubuntu-latest` again.
 
 ## agent-harness scale set
 

@@ -19,7 +19,7 @@ Ce drill mesure les deux chemins. Étude de référence : section 4 de
 | --- | --- |
 | `scripts/pg-shared-app-restore-proof.sh` | Drill : dry-run par défaut, exécution gardée, mesure RTO/RPO, nettoyage |
 | `docs/operations/pg-shared-app-restore-drill.md` | Ce runbook |
-| `tests/harness/pg-shared-app-restore-grants-test.sh` | Données et droits restaurés vers un serveur sans les rôles (PLT-1005) |
+| `tests/harness/pg-shared-app-restore-grants-test.sh` | Données et droits restaurés vers un serveur sans les rôles (PLT-1005) ni les extensions (PLT-1018) |
 
 Le `.justfile` n'est pas touché : la commande n'y est
 pas branchée.
@@ -87,6 +87,16 @@ crée en `NOLOGIN` par `bootstrap.initdb.postInitSQL` (`ROLE_NOLOGIN=` dans la s
 droits sont restaurés sans `--no-privileges`. Un nom hors `[a-z_][a-z0-9_]*` arrête le drill
 avant la création du cluster.
 
+Même principe pour les extensions que le rôle applicatif ne peut pas créer (PLT-1018) : la base
+`orilue` utilise `postgres_fdw`, posée en production par la ressource CNPG `Database`. Le script
+relève ces extensions et le droit `USAGE` du rôle sur les foreign data wrappers, puis le cluster
+temporaire les pose par `postInitApplicationSQL` (`EXTENSION_SUPERUSER=` dans la sortie). Une
+extension installée hors du schéma `public` n'est pas couverte.
+
+Les commentaires SQL (`COMMENT ON`) ne sont pas restaurés : `pg_restore` tourne avec
+`--no-comments`, car `COMMENT ON EXTENSION` exige d'être propriétaire de l'extension et ferait
+sortir la commande en code 1. Toute autre erreur de `pg_restore` arrête toujours le drill.
+
 Le mode `pitr` restaure le cluster entier, rôles compris : il n'est pas concerné.
 
 Restauration manuelle d'un dump quotidien (`dump-cronjob.yaml`) vers un serveur neuf : créer
@@ -96,16 +106,43 @@ d'abord les rôles cités, sinon `pg_restore` sort en code 1. Pour `miniflux`, e
 CREATE ROLE orilue_src_miniflux NOLOGIN;
 ```
 
-Le rôle reste sans connexion tant que la configuration GitOps (`managed.roles` de `cluster.yaml`)
+Pour `orilue`, en superutilisateur dans la base `orilue` :
+
+```sql
+CREATE EXTENSION postgres_fdw;
+GRANT USAGE ON FOREIGN DATA WRAPPER postgres_fdw TO orilue;
+```
+
+Puis restaurer sous le rôle applicatif, propriétaire de la base cible (ici `orilue`) :
+
+```
+pg_restore --no-owner --no-comments --role=<rôle applicatif> -d <base> <fichier.dump>
+```
+
+Piège : lancé par le superutilisateur sans `--role`, `pg_restore` rend 0, mais les objets
+appartiennent à `postgres` et l'application reçoit `permission denied for schema landing`. Un code 0
+ne suffit donc pas : lire une table avec le rôle applicatif.
+
+Le rôle `orilue_src_miniflux` reste sans connexion tant que la configuration GitOps (`managed.roles` de `cluster.yaml`)
 ne l'a pas repris. Les droits sur la base (`GRANT CONNECT ON DATABASE`) ne sont pas restaurés
 par `pg_restore` sans `--create` : le Job de `orilue-database.yaml` les réapplique.
 
 Limite : les `ALTER DEFAULT PRIVILEGES FOR ROLE <autre rôle>` et les droits accordés par un rôle
 autre que le propriétaire ne sont pas couverts par le test.
 
+Limite : le mode `dump` ne gère pas une extension qui dépend d'une autre extension
+(`CREATE EXTENSION` sans `CASCADE`, par ordre alphabétique).
+
+Limite : un dump d'`orilue`, en mode `dump` comme au dump quotidien (`pgdump`, superutilisateur), contient le
+`USER MAPPING` vers `miniflux` avec son mot de passe en clair. Traiter le dump et la cible du drill
+comme sensibles, ne pas afficher leur contenu, et supprimer la cible après la preuve (nettoyage :
+« Garanties du script » ; PVC résiduels : B6).
+Une restauration en échec peut recopier cette commande, mot de passe compris, dans le journal du Job :
+ne pas afficher ni copier ce journal.
+
 Test de non-régression : `tests/harness/pg-shared-app-restore-grants-test.sh`. Il joue le script
 en mode `dump` contre des serveurs jetables, sans cluster. Il demande les binaires serveur
-PostgreSQL (`PG_BINDIR` s'ils ne sont pas trouvés), `jq` et `yq`.
+PostgreSQL (`PG_BINDIR` s'ils ne sont pas trouvés), l'extension `postgres_fdw` (contrib), `jq` et `yq`.
 
 ## Résultats attendus et critères
 
