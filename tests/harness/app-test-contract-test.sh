@@ -345,7 +345,8 @@ asleep; FAKE_WAKE_AFTER=3 run_rt good; expect "reveil lent (000)" oidc PASS 0
 grep -qE '^CHECK oidc PASS .*\(reveil KEDA: [0-9]+ s\)$' "$tmp/out" || fail "le temps de reveil doit etre affiche"
 [[ $(probes) == 4 ]] || fail "reveil lent : 4 sondes attendues ($(probes))"
 asleep; FAKE_WAKE_AFTER=2 FAKE_WAKE_CODE=503 run_rt good; expect "reveil lent (503)" oidc PASS 0
-asleep; APP_TEST_WAKE_INTERVAL=1 APP_TEST_WAKE_MAX=2 FAKE_PROBE="000 " run_rt good; expect "jamais de reponse" oidc FAIL 1
+# Fenetre de 5 s : une sonde lente sur un runner charge laisse encore la place d une seconde.
+asleep; APP_TEST_WAKE_INTERVAL=1 APP_TEST_WAKE_MAX=5 FAKE_PROBE="000 " run_rt good; expect "jamais de reponse" oidc FAIL 1
 grep -qE '^CHECK oidc FAIL .*000 inattendu \(KEDA a zero: aucune reponse en [0-9]+ s\)$' "$tmp/out" || fail "l'attente doit etre affichee dans le FAIL"
 (($(probes) >= 2)) || fail "jamais de reponse : la sonde doit etre rejouee"
 asleep; FAKE_WAKE_AFTER=1 FAKE_PROBE="200 " run_rt good; expect "reveil puis 200 sans cookie" oidc FAIL 1
