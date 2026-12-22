@@ -50,7 +50,7 @@ de l'index>` dans son `runner-application.yaml` (ou `values.yaml` sur OKE).
 
 ## Suivi automatique des versions
 
-- Source de vérité : les fichiers de version des dépôts (`.node-version`, `mise.toml`, `.tool-versions`...) ; l'image en porte une copie dans `mise.toml`.
+- Source de vérité : les fichiers de version des dépôts (`.node-version`, `mise.toml`, `.config/mise/config.toml`, `.tool-versions`...) ; un outil déclaré à la racine remplace celui de `.config/mise` ; l'image en porte une copie dans `mise.toml`.
 - Le manifeste `/etc/arc-ci-runner/tools.json` (sortie de `mise ls --installed --json`) liste les versions embarquées ; le label OCI `io.github.smadjapaul.arc-ci-runner.manifest` indique son chemin.
 - Le workflow `arc-ci-runner-drift` (quotidien et au push sur ce dossier, script `drift.py`) compare ces fichiers à `mise.toml` et alerte avec un patch qui ajoute la version manquante, sans retirer celles encore utilisées. Un outil que l'image n'embarque dans aucune version est signalé (`ARC_DRIFT_HORS_IMAGE`) sans être ajouté. Un `terraform_version` avec `engine: opentofu` compte pour OpenTofu.
 - Les jobs hébergés `ubuntu-latest` restent hors de cette preuve ARC : ils utilisent les actions, pins de dépendances et outils système déclarés par leur workflow, ou les versions du runner GitHub. Le contrat CI distingue ces exécutions des jobs ARC.

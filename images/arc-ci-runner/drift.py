@@ -8,7 +8,7 @@
   drift.py --image-toml images/arc-ci-runner/mise.toml --repo-dir DIR [--repo-dir ...] --json
       Liste les (outil, version) demandes par les depots et absentes du lock de l'image.
 
-Sources : fichiers de versions, verrou mise, pins de workflow/script, package.json,
+Sources : fichiers de versions, verrou mise (racine et .config/mise), pins de workflow/script, package.json,
 et scripts/visual/playwright-version.txt. Les environnements d'application créés
 par uv (ex. la version Python de Home Assistant) ne deviennent pas des outils image.
 """
@@ -58,6 +58,59 @@ def without_block_scalars(text):
         out.append(line)
     return "\n".join(out)
 
+def short(tool):
+    name = tool.split(":")[-1]
+    return ALIASES.get(name, name)
+
+def contract(base, names, skip, add):
+    """Projette le contrat mise de `base` (toml et lock) ; rend les outils declares."""
+    lock = os.path.join(base, "mise.lock")
+    has_lock = os.path.isfile(lock)
+    # Keep selectors from mise.toml for pruning: the lock resolves a minor
+    # selector (3.12 -> 3.12.13), but the selector still means that compatible
+    # locked patch versions remain needed by that repository.
+    declared = set()
+    for f in names:
+        p = os.path.join(base, f)
+        if os.path.isfile(p):
+            tools = tomllib.load(open(p, "rb")).get("tools", {})
+            locked = {}
+            if has_lock:
+                lock_tools = tomllib.load(open(lock, "rb")).get("tools", {})
+                # Two keys may share a short name (pnpm, npm:pnpm): merge them.
+                for t, entries in lock_tools.items():
+                    name = t.split(":")[-1]
+                    locked.setdefault(ALIASES.get(name, name), set()).update(
+                        norm(entry.get("version", ""))
+                        for entry in (entries if isinstance(entries, list) else [entries])
+                        if isinstance(entry, dict)
+                    )
+            for t, v in tools.items():
+                name = short(t)
+                declared.add(name)
+                if name in skip:
+                    continue
+                for x in (v if isinstance(v, list) else [v]):
+                    version = x["version"] if isinstance(x, dict) and "version" in x else x
+                    exact = norm(version)
+                    tool = t.split(":")[-1]
+                    # Exact declarations must have an exact lock entry. Minor
+                    # selectors (e.g. python=3.12) intentionally resolve via lock.
+                    if has_lock and exact and exact not in locked.get(ALIASES.get(tool, tool), set()):
+                        raise ValueError(f"mise.toml/lock divergent: {tool} {exact} absent de mise.lock dans {base}")
+                    add(tool, version, include=not has_lock)
+    if has_lock:
+        # mise.lock is the resolved contract. mise.toml may intentionally use
+        # selectors such as python = "3.12", which cannot be compared exactly.
+        tools = tomllib.load(open(lock, "rb")).get("tools", {})
+        for t, entries in tools.items():
+            if short(t) in skip:
+                continue
+            for entry in (entries if isinstance(entries, list) else [entries]):
+                if isinstance(entry, dict) and "version" in entry:
+                    add(t.split(":")[-1], entry["version"])
+    return declared
+
 def wanted(d):
     out = set()
     def add(t, v, include=True):
@@ -79,44 +132,12 @@ def wanted(d):
             parts = line.split("#")[0].split()
             for v in parts[1:2]:
                 add(parts[0], v)
-    lock = os.path.join(d, "mise.lock")
-    has_lock = os.path.isfile(lock)
-    # Keep selectors from mise.toml for pruning: the lock resolves a minor
-    # selector (3.12 -> 3.12.13), but the selector still means that compatible
-    # locked patch versions remain needed by that repository.
-    for f in ("mise.toml", ".mise.toml"):
-        p = os.path.join(d, f)
-        if os.path.isfile(p):
-            tools = tomllib.load(open(p, "rb")).get("tools", {})
-            locked = {}
-            if has_lock:
-                lock_tools = tomllib.load(open(lock, "rb")).get("tools", {})
-                # Two keys may share a short name (pnpm, npm:pnpm): merge them.
-                for t, entries in lock_tools.items():
-                    name = t.split(":")[-1]
-                    locked.setdefault(ALIASES.get(name, name), set()).update(
-                        norm(entry.get("version", ""))
-                        for entry in (entries if isinstance(entries, list) else [entries])
-                        if isinstance(entry, dict)
-                    )
-            for t, v in tools.items():
-                for x in (v if isinstance(v, list) else [v]):
-                    version = x["version"] if isinstance(x, dict) and "version" in x else x
-                    exact = norm(version)
-                    tool = t.split(":")[-1]
-                    # Exact declarations must have an exact lock entry. Minor
-                    # selectors (e.g. python=3.12) intentionally resolve via lock.
-                    if has_lock and exact and exact not in locked.get(ALIASES.get(tool, tool), set()):
-                        raise ValueError(f"mise.toml/lock divergent: {tool} {exact} absent de mise.lock dans {d}")
-                    add(tool, version, include=not has_lock)
-    if has_lock:
-        # mise.lock is the resolved contract. mise.toml may intentionally use
-        # selectors such as python = "3.12", which cannot be compared exactly.
-        tools = tomllib.load(open(lock, "rb")).get("tools", {})
-        for t, entries in tools.items():
-            for entry in (entries if isinstance(entries, list) else [entries]):
-                if isinstance(entry, dict) and "version" in entry:
-                    add(t.split(":")[-1], entry["version"])
+    # The root contract first, then the shared template in .config/mise: mise reads
+    # both, and a tool declared at the root replaces the template's version.
+    shared = os.path.join(d, ".config", "mise")
+    overrides = set()
+    for base, names in ((d, ("mise.toml", ".mise.toml")), (shared, ("config.toml",))):
+        overrides |= contract(base, names, overrides, add)
     p = os.path.join(d, "package.json")
     if os.path.isfile(p):
         pkg = json.load(open(p, encoding="utf-8"))
