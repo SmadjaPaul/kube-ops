@@ -45,6 +45,11 @@ PLT-935 ; la valeur comparée à ces bases vient de Prometheus, pas de l'hôte.
 | Script de rapport | `scripts/ci-write-measurement.sh` |
 | Contrats | `tests/harness/ci-writes-dashboard-test.sh`, `tests/harness/ci-write-measurement-test.sh` |
 
+Ce document ne couvre pas le cache de providers OpenTofu des jobs
+`homelab-infra` (volume `homelab-infra-ci-tf-plugin-cache`) : son alerte de
+remplissage et sa procédure de purge sont dans
+[ci-tf-plugin-cache.md](ci-tf-plugin-cache.md) (PLT-997).
+
 Les quatre règles d'enregistrement lues par le tableau de bord :
 
 | Série | Sens |
