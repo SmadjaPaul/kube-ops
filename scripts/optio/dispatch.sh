@@ -1519,11 +1519,13 @@ plan_retries() {
        pending: (map(select((.ticket == null and (.again | not) and (.noretry | not) and (.events < 0 or .count < .ceiling))
                             or (.turns and .events < 0))
                      | .name) + [$all[] | select(.unread) | .name] | unique),
-       blocked: map(select(.kind == "ticket" and .ticket == null and (.noretry or .again or (.events >= 0 and .count >= .ceiling
-                            # Arrêt sur le budget dont la relance reste due : une tâche neuve peut partir.
-                            and ((.turns and .agentType == "pi") | not))))
+       blocked: map(select(.kind == "ticket" and .ticket == null and (.noretry or .again or (.events >= 0 and .count >= .ceiling)))
                     | ([.name | match("^\\[([A-Za-z][A-Za-z0-9]*-[0-9]+)\\]")] | .[0].captures[0].string) as $i
                     | {identifier: $i, key: ($i + " " + .id), prUrl: "",
+                       # Arrêt Pi sur le budget dont la relance reste due : une tâche neuve peut encore partir. Le
+                       # commentaire n est décidé qu après le sélecteur (settle_relaunch_blocks).
+                       relaunchDue: (.turns and .agentType == "pi" and (.again | not) and (.noretry | not)
+                                     and (.name | verification | not)),
                        reason: (if .noretry then $noretry_reason elif .again then $turns_reason
                                 else "tâche Optio en échec, " + (.count | tostring) + " reprises déjà faites"
                                 end)})}
@@ -2050,7 +2052,26 @@ build_closure_candidates() {
           createdAt: (.createdAt // "")}]' >"$work_dir/closure-candidates.json"
 }
 
+# D-2026-12-17-01 : seul le sélecteur sait si la relance neuve peut partir. Le commentaire de plafond n est gardé
+# que s il écarte le ticket et qu aucune autre relance du ticket n est prévue. Ticket qu il n a pas jugé (en
+# cours, retenu, sans place) : décidé à un passage suivant.
+settle_relaunch_blocks() {
+  jq --slurpfile decision "$work_dir/decision.json" '
+    def ticket: (.name // "" | ltrimstr("[") | split("]")[0] | ascii_upcase);
+    ([$decision[0].skipped[]?.id | ascii_upcase]) as $refused
+    | ([.eligible[] | ticket]) as $retrying
+    | .blocked |= map((.identifier | ascii_upcase) as $i
+        | select((.relaunchDue != true)
+                 or (any($refused[]; . == $i) and (any($retrying[]; . == $i) | not))))' \
+    <"$work_dir/retries.json" >"$work_dir/retries.tmp" && mv "$work_dir/retries.tmp" "$work_dir/retries.json"
+}
+
 plan_followups() {
+  settle_relaunch_blocks || {
+    warn "the relaunch comments could not be decided"
+    errors=$((errors + 1))
+    return 0
+  }
   echo '[]' >"$work_dir/closures.json"
   echo '[]' >"$work_dir/notices.json"
   if ! build_closure_candidates; then

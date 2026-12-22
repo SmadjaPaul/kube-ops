@@ -1021,7 +1021,11 @@ class Triage:
                 self.touched.add(identifier)
                 self.log(identifier, f"Done, {proof}")
                 return True
-            if self.slice_budget_spent(issue, started):
+            spent = self.slice_budget_spent(issue, started)
+            if spent is None:
+                # Unreadable : nothing is written on this ticket at this pass, so the next one can still decide.
+                return wrote
+            if spent:
                 return True
             if verdict in ("blocked", "said", "transient"):
                 return self.unreadable_proof(issue, attachment, verdict, detail) or wrote
@@ -1086,7 +1090,8 @@ class Triage:
     def slice_budget_spent(self, issue, started):
         """D-2026-12-17-01, next slice (PLT-642) : the pull request is merged and does not close the ticket. The
         turn budget is counted on the ticket tasks without a pull request created after its last task with one ;
-        a second stop waits for Paul. True when the ticket was written."""
+        a second stop waits for Paul. True when the ticket was written, False when the budget is not spent,
+        None when a history is unreadable."""
         identifier = issue["identifier"]
         if "wip:optio" not in label_names(issue):
             return False
@@ -1100,7 +1105,7 @@ class Triage:
         if stops is None:
             self.counts["errors"] += 1
             self.log(identifier, "historique des reprises illisible : relu au prochain passage")
-            return False
+            return None
         if sum(stops) < 2:
             return False
         key = f"tentatives épuisées {clean(current[-1].get('id'), 40)}"

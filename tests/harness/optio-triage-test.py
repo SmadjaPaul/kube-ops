@@ -1465,6 +1465,19 @@ class TriageTest(unittest.TestCase):
                     self.run_pass(world)
                     self.assertEqual(waits, ("id-PLT-1", "l-Needs-operator") in self.labelled(world))
 
+    def test_unreadable_history_on_the_next_slice_writes_nothing(self):
+        delivered = dict(task("PLT-1"), id="t0", createdAt="2026-11-02T00:00:00.000Z")
+        stopped = dict(self.dead("PLT-1", 2, "failed", error=self.TURNS), createdAt="2026-11-03T00:00:00.000Z")
+        for state in ("unstarted", "started"):
+            with self.subTest(state=state):
+                ticket = issue("PLT-1", state=state, labels=["wip:optio"],
+                               attachments={"nodes": [pr("PLT-1", kind="contributes")]})
+                world = World([ticket], tasks=[delivered, stopped], prs={"1": "merged"})
+                world.events = {"t2": 500}
+                self.run_pass(world)
+                self.assertEqual([], world.writes)
+                self.assertEqual(1, self.summary["errors"])
+
     def test_unreadable_retry_history_is_an_error_and_writes_nothing(self):
         for name, reply in (("HTTP 500", 500), ("events is not a list", {})):
             with self.subTest(name):

@@ -3976,6 +3976,41 @@ for variant in "first-stop|$delivered, $stopped|turns|1|0" "second-stop|$deliver
   cases=$((cases + 1))
 done
 
+# Plafond sur place atteint après des pannes, puis budget, et aucune tâche neuve possible : le commentaire de
+# plafond reste. Deux cas : tentatives épuisées (deux tâches hors quota), et ticket avec PR sans tranche à suivre.
+dir="$(todo_case turns-ceiling-exhausted)"
+runs quota quota turns >"$dir/optio-events.json"
+write_tasks "$dir" "[task(\"t0\"; \"[PLT-900] Reprise du graphique de latence\"; \"needs_attention\")
+    + {errorMessage: \"no pull request\", completedAt: \"2026-01-01T01:00:00.000Z\"},
+  $pi_turns_task + {id: \"t2\", title: \"[PLT-900] Reprise du graphique de latence (tentative 2)\"}]"
+printf '{"events":[]}\n' >"$dir/t0-events.json"
+sed -i.bak 's|^GET /events |GET /api/tasks/t0/events t0-events.json\n&|' "$dir/routes.tsv"
+followup "$dir" unstarted none
+sed -i.bak 's/PLT-552/PLT-900/g' "$dir/linear-followup.json"
+run_dispatch "$dir" --apply
+expect_rc "$dir" 0 turns-ceiling-exhausted
+expect_counter "$dir" retried 0 turns-ceiling-exhausted
+expect_counter "$dir" created 0 turns-ceiling-exhausted
+expect_counter "$dir" notices 1 turns-ceiling-exhausted
+cases=$((cases + 1))
+
+dir="$(tranche_case turns-ceiling-pr "$partial" false)"
+write_tasks "$dir" "[task(\"t1\"; \"[PLT-642] Suite\"; \"completed\") + {createdAt: \"2026-01-02T00:00:00.000Z\",
+    prNumber: 440, prUrl: \"https://github.com/SmadjaPaul/kube-ops/pull/440\"},
+  $pi_turns_task + {id: \"t2\", title: \"[PLT-642] Suite (tranche 2)\", createdAt: \"2026-01-03T00:00:00.000Z\"}]"
+runs quota quota turns >"$dir/optio-events.json"
+jq '.data.issues.nodes[0] | {data: {issues: {nodes: [{identifier, priority, archivedAt: null, assignee: null,
+  state: {type: "unstarted", name: "Todo"}, labels: {nodes: [{name: "wip:optio"}]}, relations: {nodes: []},
+  inverseRelations: {nodes: []}}]}}}' "$dir/linear.json" >"$dir/linear-retry.json"
+followup "$dir" unstarted none
+sed -i.bak 's/PLT-552/PLT-642/g' "$dir/linear-followup.json"
+run_dispatch "$dir" --apply
+expect_rc "$dir" 0 turns-ceiling-pr
+expect_counter "$dir" retried 0 turns-ceiling-pr
+expect_posts "$dir" "/api/tasks" 0 turns-ceiling-pr
+expect_counter "$dir" notices 1 turns-ceiling-pr
+cases=$((cases + 1))
+
 # Refus : « Fixes », pas de « Reste : », PR non mergée, ticket en cours, autre claim,
 # deuxième PR jointe illisible ou attachments paginés (échec fermé).
 while IFS='|' read -r name body merged state label extra fresh_label fresh_assignee fresh_more; do
