@@ -75,6 +75,9 @@
 set -euo pipefail
 
 readonly DEFAULT_API_URL="http://optio-api.optio.svc.cluster.local:4000"
+# Le jeton Optio ne part que vers le service du cluster (nom complet, ou nom court dans le namespace optio)
+# ou vers un port-forward local.
+readonly API_URL_ALLOWED='^http://(optio-api(\.optio\.svc\.cluster\.local)?:4000|(127\.0\.0\.1|localhost):[0-9]{1,5})$'
 readonly DEFAULT_REPO_URL="https://github.com/smadjapaul/kube-ops"
 readonly LINEAR_GRAPHQL_URL="https://api.linear.app/graphql"
 readonly GITHUB_REPO_API="https://api.github.com/repos/smadjapaul/kube-ops"
@@ -496,6 +499,8 @@ check_environment() {
   [ -n "$optio_token" ] || die_usage "OPTIO_API_TOKEN is required"
   workspace_id="${OPTIO_WORKSPACE_ID:-}"
   api_url="${api_url_override:-${OPTIO_API_URL:-$DEFAULT_API_URL}}"
+  [[ "$api_url" =~ $API_URL_ALLOWED ]] ||
+    die_usage "the API URL must be the in-cluster Optio service or http://127.0.0.1:<port>"
 }
 
 # Un seul passage à la fois : le verrou est local au nœud, flock est facultatif.
@@ -544,6 +549,8 @@ http_request() {
   if [ -n "$body" ]; then args+=(--data-binary "@$body"); fi
   # PLT-993 : un Prometheus muet ne retient pas le passage.
   case "$url" in */api/v1/query\?*) args+=(--max-time 10) ;; esac
+  # API Optio, en http : ni ~/.curlrc (-q, en premier) ni proxy, qui lirait le jeton.
+  case "$url" in "$api_url"/*) args=(-q --noproxy '*' "${args[@]}") ;; esac
   args+=("$url")
   local rc=0
   HTTP_CODE="$(curl "${args[@]}" 2>"$err")" || rc=$?
