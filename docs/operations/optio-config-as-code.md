@@ -2,9 +2,9 @@
 
 ## Conclusion
 
-Les réglages des 9 `Repo` d'Optio vivent dans Git : `k8s/applications/platform/optio/config/repo-*.yaml`,
+Les réglages des 8 `Repo` d'Optio vivent dans Git : `k8s/applications/platform/optio/config/repo-*.yaml`,
 servis par la ConfigMap `optio-manifests` et lus chaque minute par l'API (`configAsCode`, Optio 0.26.12).
-Les manifestes reprennent l'état lu le 20/12/2026, sans changement de comportement. Niveau : STATIC.
+Les manifestes reprennent l'état lu le 20/12/2026, plus `maxConcurrentTasks: 1` (décision du 22/12/2026). Niveau : STATIC.
 RUNTIME : NOT_TESTED (aucun diff contre l'instance avant le merge, voir « Preuve »).
 
 ## Où sont les réglages
@@ -18,7 +18,8 @@ RUNTIME : NOT_TESTED (aucun diff contre l'instance avant le merge, voir « Preuv
 
 Réglages déclarés (seuls ceux-là sont gérés, les autres gardent leur valeur dans l'UI) :
 `reviewEnabled: false`, `reviewTrigger: on_ci_pass`, `cautiousMode: false`, `maxAutoResumes`
-(3 pour kube-ops, `null` pour les huit autres, donc le plafond global `OPTIO_MAX_AUTO_RESUMES=3`).
+(3 pour kube-ops, `null` pour les sept autres, donc le plafond global `OPTIO_MAX_AUTO_RESUMES=3`) et
+`maxConcurrentTasks: 1` (un agent par dépôt, [optio-capacite.md](optio-capacite.md)).
 Valeurs lues par `optio_get_environment` ; `maxTurnsCoding`, `autoResume`, `autoMerge`, le runtime par
 défaut et les autres champs ne sont pas lisibles par cet outil : ils ne sont pas déclarés.
 
@@ -39,12 +40,13 @@ défaut et les autres champs ne sont pas lisibles par cet outil : ils ne sont pa
   `default`, et y créerait neuf Repo en double, sans toucher les vrais.
 - Valeurs relevées le 20/12 dans l'espace `ws-12b02c53` : identiques aux neuf manifestes
   (`reviewEnabled: false`, `reviewTrigger: on_ci_pass`, `cautiousMode: false`, `maxAutoResumes` 3 pour
-  kube-ops, `null` ailleurs). Premier passage attendu : neuf `adopt` sans `update`.
+  kube-ops, `null` ailleurs). Seul `maxConcurrentTasks` change une valeur.
 
 ## Preuve avant le merge
 
 Dry-run : `POST /api/config/source/sync?dryRun=true` (ou « Preview » dans Optio, Paramètres, Config as
-code). Attendu : neuf `adopt` ou `unchanged`, aucun `update`, `replace` ni `delete`. Premier passage
+code). Attendu avec les plafonds : neuf `update` (ou `adopt`) limités à `maxConcurrentTasks`, aucun `replace`
+ni `delete`. Premier passage
 réel : relire le compte rendu de la synchronisation, puis la valeur des réglages non déclarés (inchangés).
 
 ## Retour arrière

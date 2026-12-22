@@ -1,0 +1,39 @@
+# PLT-985: Agentgateway identity of Rakazo, the personal agent. Generated in-cluster, never stored in
+# Doppler or Git. The namespace rakazo copies it through the k8s-agentgateway ClusterSecretStore.
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata:
+  name: llm-rakazo
+  namespace: agentgateway
+  annotations:
+    argocd.argoproj.io/sync-wave: "-6"
+spec:
+  length: 48
+  digits: 10
+  symbols: 0
+  allowRepeat: true
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: llm-rakazo
+  namespace: agentgateway
+  annotations:
+    kube-ops.io/secret-class: T4
+    kube-ops.io/not-data-key: "internal inference bearer credential; encrypts no persisted data"
+    argocd.argoproj.io/sync-wave: "-5"
+spec:
+  refreshPolicy: CreatedOnce
+  target:
+    name: llm-rakazo
+    creationPolicy: Orphan
+    template:
+      engineVersion: v2
+      data:
+        RAKAZO_AGENTGATEWAY_KEY: "{{ .password }}"
+  dataFrom:
+    - sourceRef:
+        generatorRef:
+          apiVersion: generators.external-secrets.io/v1alpha1
+          kind: Password
+          name: llm-rakazo
