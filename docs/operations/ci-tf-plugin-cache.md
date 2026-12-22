@@ -78,9 +78,9 @@ La purge écrit dans le cluster : elle demande l'identité d'administration
 ordinaires. Les commandes ci-dessous supposent cette identité ; avec
 `scripts/kubectl-ro.sh` elles sont refusées, c'est attendu.
 
-1. Vérifier qu'aucun job `homelab-infra` ne tourne (un job qui écrit pendant la
-   purge recharge le cache, sans le corrompre) et que le scale set n'a aucun
-   pod runner en cours :
+1. Vérifier qu'aucun runner `homelab-infra` n'est en cours, sinon attendre : les
+   providers d'un job en cours sont des liens vers ce cache, la purge peut le
+   faire échouer.
 
    ```bash
    bash scripts/kubectl-ro.sh get pods -n arc-runners
@@ -145,10 +145,18 @@ YAML
    (`just kubectl delete pod/tf-plugin-cache-purge -n arc-runners`).
 
 5. Rendre les blocs libérés à Longhorn. `longhorn_volume_actual_size_bytes`
-   compte les blocs alloués : effacer des fichiers ne le fait pas baisser. Dans
-   l'interface Longhorn, lancer « Trim Filesystem » sur le volume pendant qu'un
-   job le monte (l'action exige un volume attaché et monté). L'alerte se résout
-   quand le taux mesuré repasse sous 80 %.
+   compte les blocs alloués : effacer des fichiers ne le fait pas baisser.
+   Vérifier d'abord que le volume n'a aucun snapshot (un snapshot retient ses
+   blocs, le trim ne les rend pas) :
+
+   ```bash
+   bash scripts/kubectl-ro.sh get snapshots.longhorn.io -n longhorn-system \
+     -o custom-columns=NAME:.metadata.name,VOLUME:.spec.volume
+   ```
+
+   Puis, dans l'interface Longhorn, lancer « Trim Filesystem » sur le volume
+   pendant qu'un job le monte (l'action exige un volume attaché et monté).
+   L'alerte se résout quand le taux mesuré repasse sous 80 %.
 
 Ne jamais supprimer le PVC ni le volume Longhorn pour purger le cache :
 `Prune=false,Delete=false` et `Retain` laisseraient un volume orphelin, et
