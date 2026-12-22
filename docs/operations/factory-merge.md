@@ -112,8 +112,8 @@ Limites :
 - la revue contradictoire ci-dessous est une règle, aucun contrôle ne la vérifie.
 
 La liste `reserved` d'agent-harness est volontairement plus large que `policy.yml` de ce dépôt : ce moteur merge sans
-humain, alors que `policy.yml` suit le verrou étroit de PLT-609. Seuls `reviewer.md` et `verify*`, qui rendent un
-verdict, sont à tenir égaux des deux côtés. Ces règles prennent effet quand `MERGE_COMMIT`
+humain, alors que `policy.yml` suit le verrou étroit de PLT-609. `scripts/verify_adoption.py`, par exemple, est réservé
+ici depuis PLT-982 et libre là-bas. Tout chemin réservé là-bas doit l'être ici. Ces règles prennent effet quand `MERGE_COMMIT`
 (`k8s/optional/factory-review/merge-cronjob.yaml`) avance sur un commit qui les porte.
 
 Avant le merge de Paul d'une PR qui touche un garde-fou, une revue contradictoire est exigée : un relecteur
