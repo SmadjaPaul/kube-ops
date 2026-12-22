@@ -1,7 +1,11 @@
-# PLT-1021 : entree limitee aux sondes du noeud ; aucun pod, aucune Gateway. Sortie : DNS, PostgreSQL et
+# PLT-1021 : entree depuis le noeud local seul (entite host) ; aucun pod, aucune Gateway. Sortie : DNS, PostgreSQL et
 # JWKS d'Authentik (VIP de la Gateway interne, puis serveur Authentik). egressDeny ferme l'API Kubernetes
 # et 10.0.0.0/8 (modele grist). DNS : deux noms exacts, pour ne pas exfiltrer par des noms arbitraires.
 # clusterwide-dns-kubeapi ouvre encore DNS "*" : le contrat exige d'en exclure orilue-api a l'activation.
+# host couvre tout processus du noeud et ses pods hostNetwork, pas le seul kubelet : Cilium n'a pas de
+# selecteur plus etroit pour les sondes, et l'autorise deja par defaut. Le jeton reste exige.
+# Le deny 10.0.0.0/8 ne coupe ni kube-dns, ni PostgreSQL, ni Authentik : par defaut, un CIDR ne selectionne
+# pas les pods geres par Cilium. Le contrat refuse policyCIDRMatchMode, qui changerait cette regle.
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata: {name: orilue-api, namespace: orilue}

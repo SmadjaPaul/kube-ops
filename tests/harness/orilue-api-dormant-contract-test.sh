@@ -61,10 +61,11 @@ analyze() { # <racine>
   check literal-secret '[.spec.template.spec.containers[0].env[] | select(.name | test("(?i)password|secret|token|key$"))] | length == 0' "$tmp/deployment.yaml"
   check wrong-login '[select(.kind == "ExternalSecret")][0].spec.target.template.data | (.PGUSER == "orilue_api" and .PGPASSWORD == "{{ .password }}")' <(yq 'select(.kind == "ExternalSecret")' "$tmp/app.yaml")
 
-  # Reseau : entree des seules sondes, sortie en liste fermee, API Kubernetes et LAN refuses.
+  # Reseau : entree du seul noeud local (sondes), sortie en liste fermee, API Kubernetes et LAN refuses.
   check ingress-open '(.spec.ingress | length) == 1 and (.spec.ingress[0].fromEntities | join(",")) == "host" and .spec.ingress[0].fromEndpoints == null and .spec.ingress[0].fromCIDRSet == null' "$tmp/cnp.yaml"
   check egress-open '(.spec.egress | length) == 4 and ([.spec.egress[] | select(.toEntities != null or .toFQDNs != null or .toCIDR != null or .toPorts == null)] | length) == 0 and ([.spec.egress[].toCIDRSet[]?.cidr] | join(",")) == "10.0.20.192/32" and ([.spec.egress[].toEndpoints[]?.matchLabels."k8s:io.kubernetes.pod.namespace"] | join(",")) == "kube-system,databases,auth"' "$tmp/cnp.yaml"
   check no-egress-deny '([.spec.egressDeny[].toEntities[]?] | join(",")) == "kube-apiserver" and ([.spec.egressDeny[].toCIDRSet[]? | .cidr + "-" + (.except | join(","))] | join(";")) == "10.0.0.0/8-10.0.20.192/32"' "$tmp/cnp.yaml"
+  if grep -rqE '^[^#]*(policyCIDRMatchMode|policy-cidr-match-mode)' "$root/k8s/infrastructure/network/cilium" --include='*.yaml' --exclude-dir=charts 2>/dev/null; then violation cidr-matches-pods; fi
   check dns-open '([.spec.egress[].toPorts[].rules.dns[]? | (.matchName // "pattern")] | join(",")) == "pg-shared-homelab-rw.databases.svc.cluster.local,auth.smadja.dev"' "$tmp/cnp.yaml"
   check dns-search-list '[.spec.template.spec.dnsConfig.options[] | select(.name == "ndots" and .value == "1")] | length == 1' "$tmp/deployment.yaml"
   # Cote base : une seule source (les pods de l'API), un seul cluster, le seul port PostgreSQL.
@@ -133,6 +134,7 @@ expect_refused ingress-open "$cnp" 's/fromEntities: \[host\]/fromEntities: [host
 expect_refused egress-open "$cnp" 's|toCIDRSet: \[{cidr: 10.0.20.192/32}\]|toCIDRSet: [{cidr: 0.0.0.0/0}]|'
 expect_refused no-egress-deny "$cnp" 's/\[kube-apiserver\]/[health]/'
 expect_refused clusterwide-dns k8s/applications/platform/orilue/kustomization.yaml 'resources: [../../../optional/orilue-api]'
+expect_refused cidr-matches-pods k8s/infrastructure/network/cilium/values.yaml 'policyCIDRMatchMode: [pods]'
 expect_refused dns-open "$cnp" 's/{matchName: auth.smadja.dev}/{matchPattern: "*"}/'
 expect_refused dns-search-list "$deploy" 's/value: "1"}\]/value: "5"}]/'
 expect_refused database-policy "$api/database/networkpolicy.yaml" 's/cluster: pg-shared-homelab/cluster: autre/'
