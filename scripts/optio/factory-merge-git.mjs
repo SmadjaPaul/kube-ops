@@ -74,8 +74,11 @@ export function mergeTree({ remote, main, head, token }) {
       const [base, mode, , , status] = raw[i].split(" ");
       const filename = raw[i + 1];
       const { additions, deletions } = sizes.get(filename);
+      // `patch` d'un manifeste : fichier entier en contexte, pour que son contenu soit jugé, pas les seules lignes changées.
+      const patch = /\.(ya?ml|json)$/i.test(filename) ? read(git("--literal-pathspecs", "diff-tree", "-r", "-p", "--no-commit-id", "--no-renames",
+        "--no-ext-diff", "--no-textconv", "--no-color", "--unified=1000000", main, tree, "--", filename)) : undefined;
       files.push({ filename, removed: status === "D", mode, baseMode: base.slice(1), binary: additions === "-",
-        additions: Number(additions) || 0, deletions: Number(deletions) || 0 });
+        additions: Number(additions) || 0, deletions: Number(deletions) || 0, ...(patch === undefined ? {} : { patch }) });
     }
     return { files, overlap: overlaps((...args) => read(git(...args)), main, head) };
   } finally {

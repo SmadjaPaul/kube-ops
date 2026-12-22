@@ -15,13 +15,15 @@ const REPO = POLICY.repo;
 const check = (name, app, extra = {}) => ({ id: 10, name, head_sha: HEAD, app: { id: app }, check_suite: { id: app }, status: "completed",
   conclusion: "success", output: { title: `${name}: pass` }, ...extra });
 
+// Auteurs admis sur kube-ops : worker Optio (optio/) et agents, compte SmadjaPaul (claude/).
+const [WORKER, AGENT] = POLICY.workers;
 // Un monde mergeable ; chaque cas en casse une seule chose.
-function world() {
+function world(author = WORKER) {
   const required = Object.entries(POLICY.checks).map(([context, id]) => ({ context, integration_id: id }));
   const files = [{ filename: "docs/architecture/note.md", removed: false, mode: "100644", binary: false, additions: 2, deletions: 1 }];
   return {
     pull: { number: 7, state: "open", merged: false, draft: false, title: "docs: note", body: null,
-      mergeable: true, mergeable_state: "blocked", user: { ...POLICY.worker }, head: { sha: HEAD, ref: "optio/task-1", repo: { full_name: REPO } },
+      mergeable: true, mergeable_state: "blocked", user: { login: author.login, id: author.id }, head: { sha: HEAD, ref: `${author.prefix}task-1`, repo: { full_name: REPO } },
       base: { ref: "main", repo: { full_name: REPO } } },
     main: MAIN,
     compare: { status: "diverged", behind_by: 3, total_commits: 1, commits: [{ sha: HEAD, parents: [{ sha: MAIN }] }] },
@@ -40,6 +42,15 @@ const file = (w, filename, extra = {}) => { w.merge.files[0] = { ...w.merge.file
 const verdict = (w) => w.checks.find((c) => c.name === "factory-review");
 const required = (w, name) => w.checks.find((c) => c.name === name);
 
+test("positif : auteurs admis de kube-ops, chacun sur sa branche", () => {
+  assert.deepEqual(POLICY.workers, [{ login: "homelab-optio-factory[bot]", id: 361336813, prefix: "optio/" }, { login: "SmadjaPaul", id: 42036416, prefix: "claude/" }]);
+  for (const author of POLICY.workers) {
+    const w = world(author);
+    assert.deepEqual(evaluate(w), []);
+    file(w, "k8s/applications/x/deployment.yaml", { patch: " kind: Deployment\n+a: 1" });
+    assert.deepEqual(evaluate(w), []);
+  }
+});
 test("positif : mergeable, et une relance verte dans la même suite remplace un échec", () => {
   assert.deepEqual(evaluate(world()), []);
   const w = world();
@@ -86,7 +97,12 @@ const refused = {
   merge_conflict: [(w) => { w.merge = null; }],
   base_changed: [(w) => { w.events = [{ event: "base_ref_changed" }]; }, (w) => { w.events = [{ event: "automatic_base_change_succeeded" }]; }],
   changes_requested_elsewhere: [(w) => { w.others = [{ reviews: [review(1, "CHANGES_REQUESTED")], events: [] }]; }],
-  not_factory_author: [(w) => { w.pull.user = { login: POLICY.worker.login, id: 1 }; }],
+  not_factory_author: [(w) => { w.pull.user.id = 1; }, (w) => { w.pull.user.login = "someone"; }, (w) => { w.pull.user = null; }],
+  not_factory_branch: [(w) => { w.pull.head.ref = "renovate/x"; }, (w) => { w.pull.head.ref = "claude-x"; }, (w) => { w.pull.head.ref = "x/claude/optio/y"; },
+    // Branche au préfixe de l'autre auteur.
+    (w) => { w.pull.head.ref = `${w.pull.user.login === AGENT.login ? WORKER.prefix : AGENT.prefix}x`; }],
+  not_open: [(w) => { w.pull.state = "closed"; }],
+  draft: [(w) => { w.pull.draft = true; }, (w) => { delete w.pull.draft; }],
   fork: [(w) => { w.pull.head.repo.full_name = "x/kube-ops"; }],
   wrong_base: [(w) => { w.pull.base.ref = "release"; }],
   owner_reserved: [(w) => { w.pull.body = "MANDAT 12"; }, (w) => { w.pull.title = "docs: sous-mandat"; },
@@ -101,7 +117,11 @@ const refused = {
   // son test dans le même diff n'est pas mergée par script (merge humain).
   out_of_scope: [(w) => file(w, "docs/architecture/a.md", { additions: 401 }),
     (w) => file(w, "scripts/optio/factory-review-publish.mjs"), // juge
-    (w) => file(w, "tests/harness/factory-review-publish-test.sh")], // test du juge
+    (w) => file(w, "tests/harness/factory-review-publish-test.sh"), // test du juge
+    (w) => file(w, "k8s/infrastructure/auth/x.yaml", { patch: "+a: 1" }), (w) => file(w, "renovate.json", { patch: "+{}" }),
+    // Objet RBAC : par contenu, quel que soit le nom ; contenu inconnu = réservé.
+    (w) => file(w, "k8s/applications/x/app.yaml", { patch: " kind: ClusterRoleBinding\n+a: 1" }),
+    (w) => file(w, "k8s/applications/x/app.yaml")],
   // PLT-982 : une skill et un test ou une éval dans le même diff : pas de merge automatique.
   skill_and_test: [
     ...[[".agents/skills/x/SKILL.md", "evals/scenarios/x.json"], ["plugins/p/skills/x/SKILL.md", "agents/eval/skillopt/skills.json"],
@@ -150,11 +170,11 @@ const refused = {
   "rule_missing:pull_request": [(w) => { w.rules.splice(1, 1); }],
 };
 for (const [code, cases] of Object.entries(refused)) {
-  test(`refus ${code} (${cases.length})`, () => {
-    cases.forEach((mutate, index) => {
-      const w = world();
+  test(`refus ${code} (${cases.length}), pour chaque auteur admis`, () => {
+    for (const author of POLICY.workers) cases.forEach((mutate, index) => {
+      const w = world(author);
       mutate(w);
-      assert.ok(evaluate(w).includes(code), `${code} cas ${index}: ${JSON.stringify(evaluate(w))}`);
+      assert.ok(evaluate(w).includes(code), `${author.login} ${code} cas ${index}: ${JSON.stringify(evaluate(w))}`);
     });
   });
 }
@@ -232,6 +252,19 @@ test("exécutable déjà exécutable dans main : accepté ; ajouté ou rendu ex�
   assert.equal(judge(({ write }) => write("scripts/plain.sh", "echo 2\n", 0o755)).refused, true); // rendu exécutable
   assert.equal(judge(({ write }) => write("scripts/new.sh", "echo 2\n", 0o755)).refused, true); // nouvel exécutable
   assert.equal(judge(({ git }) => git("mv", "scripts/run.sh", "scripts/moved.sh")).refused, true); // renommage = ajout
+});
+test("RBAC jugé sur le fichier entier du merge réel : ligne éloignée, ajout, suppression, renommage", (t) => {
+  const pad = "# x\n".repeat(40);
+  // `rules:` : sans lui, git recopie `kind: Role` dans l'en-tête du bloc et un contexte court suffirait.
+  const role = `kind: Role\nrules:\n${pad}verbs: [get]\n`;
+  const seed = { "k8s/a/app.yaml": role, "k8s/a/web.yaml": `kind: Deployment\n${pad}replicas: 1\n` };
+  const reserved = (change) => evaluate({ ...world(AGENT), merge: mergeTree(repository(t, { seed, change })) }).includes("out_of_scope");
+  assert.equal(reserved(({ write }) => write("k8s/a/app.yaml", role.replace("[get]", "[get, list]"))), true);
+  assert.equal(reserved(({ write }) => write("k8s/a/new.yml", "kind: ClusterRole\n")), true);
+  assert.equal(reserved(({ write }) => write("k8s/a/new.json", '{"kind": "RoleBinding"}\n')), true);
+  assert.equal(reserved(({ git }) => git("rm", "-q", "k8s/a/app.yaml")), true);
+  assert.equal(reserved(({ git }) => git("mv", "k8s/a/app.yaml", "k8s/a/app.txt")), true);
+  assert.equal(reserved(({ write }) => write("k8s/a/web.yaml", `kind: Deployment\n${pad}replicas: 2\n`)), false);
 });
 test("conflit : aucun résultat ; binaire signalé", (t) => {
   assert.equal(mergeTree(repository(t, { change: edit, moved: ({ write }) => write("docs/a.md", "main\n") })), null);

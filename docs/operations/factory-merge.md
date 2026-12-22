@@ -61,7 +61,10 @@ Consigner dans la PR le SHA, les cinq checks et, le cas échéant, l'accord de P
 
 Un seul moteur pour tous les dépôts du registre (section suivante). Une PR par passage, tous dépôts confondus ; squash avec `sha` = tête jugée et message fixé (jamais celui du worker). Conditions de kube-ops ci-dessous ; les autres dépôts en diffèrent comme indiqué dans « Extension aux autres dépôts ». Toutes les conditions, sinon refus :
 
-- auteur `homelab-optio-factory[bot]`, branche `optio/`, du dépôt, base `main`, prête, sans conflit, sans `MANDAT` ;
+- auteur et branche, du dépôt, base `main`, prête, sans conflit, sans `MANDAT` : `homelab-optio-factory[bot]` sur `optio/`, ou
+  `SmadjaPaul` (agents de Paul) sur `claude/` (22/12/2026, décision de Paul). Mêmes conditions pour les deux. Une PR
+  d'agent prête est donc candidate au merge : la garder en brouillon jusqu'au GO de sa relecture, ou écrire `MANDAT`
+  dans son titre ou sa description pour réserver le merge à Paul ;
 - historique linéaire : un commit de `main..tête` à plusieurs parents = refus (un commit de merge fabriqué annule
   du contenu de `main` sans le montrer) ; « Update branch » en crée un : ouvrir une PR neuve ;
 - fichiers jugés = résultat réel du merge, calculé dans le pod : `git merge-tree --write-tree <main> <tête>` puis
@@ -80,8 +83,10 @@ Un seul moteur pour tous les dépôts du registre (section suivante). Une PR par
 - base jamais changée (timeline) : sinon les checks exigés n'ont pas tourné contre `main` ;
 - aucune demande de changement sur une autre PR, ouverte ou fermée, portant la même tête (recherche GitHub) ;
 - mandat (élargi le 17/12/2026, décision de Paul, mode autonome) : tout chemin non réservé, hors fichiers cachés, `MANDAT`, `AGENTS.md`, `CLAUDE.md` et documents qu'ils citent ;
-  `pr-scope-check.sh` du commit épinglé (`--strict` : 400 lignes, 15 fichiers, sans exclusion ni justification, chemins réservés). `docs/operations/` est exclu :
-  des agents admins y suivent des commandes. Élargir ce mandat demande une PR relue ;
+  `pr-gate.sh --strict` du commit épinglé (400 lignes, 15 fichiers, sans exclusion ni justification, chemins réservés,
+  RBAC par contenu), jugé sur le merge réel et de la même façon pour chaque auteur : un manifeste qui contient un objet RBAC est réservé, même si
+  la PR n'en change pas cette partie. `docs/operations/` est exclu : des agents admins y suivent des commandes.
+  Élargir ce mandat demande une PR relue ;
 - garde-fou de l'improver (PLT-982) : une PR qui modifie une skill et un test ou une éval dans le même diff est
   refusée (`skill_and_test`). Un chemin réservé l'est aussi (`out_of_scope`, `path_outside_mandate`) : son merge
   reste à Paul ;
@@ -142,7 +147,7 @@ est refusée (`policy_invalid`).
 
 Jugement des chemins, `paths.mode` :
 
-- `kube-ops-scope` : règles de ce dépôt (consignes d'agents, `pr-scope-check.sh`) ; réservé à kube-ops ;
+- `kube-ops-scope` : règles de ce dépôt (consignes d'agents, `pr-gate.sh`) ; réservé à kube-ops ;
 - `reserved-list` : `reserved` (liste, vide permise : le socle reste), `maxFiles`, `maxLines`. Une entrée, avec ou sans « / » final, protège le
   fichier ET le répertoire de ce nom (`infra` interdit `infra` et `infra/main.tf` ; `tofu/` interdit `tofu` et `tofu/x`).
   Joker repris des listes existantes (comparateur écrit à la main, sans expression régulière construite) : `*` reste dans un segment, `**` (segment entier) couvre zéro ou plusieurs segments (`plugins/*/hooks/`, `renovate.json*`, `**/package.json`) ; une
@@ -192,8 +197,7 @@ la tête jugée, chemins réservés du dépôt et socle, une PR par passage, tra
 | terraform-provider-aiostreams | public | `provider-go-tests`, `workflow-integrity` | aucun (socle) ; protection classique stricte : une PR en retard est `not_mergeable` |
 | Atlas | privé | aucun check (CI suspendue) | refusé (`repo_not_qualified`) jusqu'à la reprise de la CI |
 
-Différences avec kube-ops : `protection: none`, `review: none`, auteurs `homelab-optio-factory[bot]` sur `optio/` et
-`SmadjaPaul` (Claude Code) sur `claude/` ; `maxFiles` 100, `maxLines` 4000. Tout autre check de la tête doit aussi être
+Différences avec kube-ops : `protection: none`, `review: none` ; `maxFiles` 100, `maxLines` 4000. Tout autre check de la tête doit aussi être
 terminé et vert (`check_failed_or_pending`), y compris les checks conditionnels (chemins).
 
 Prérequis par dépôt, hors code : App `smadja-factory-merger` (6107916) installée avec ses permissions exactes
@@ -298,9 +302,8 @@ npm run check:documentation && node scripts/check-documentation-integrity.mjs --
 ```
 
 Puis une PR ordinaire. Un conflit, ou un diff non vide : `main` a changé ces fichiers depuis ; corriger à la main.
-Sur kube-ops, le mergeur ne merge jamais la PR d'un agent local (elle est écartée avant évaluation) : elle suit « Qui merge quoi »
-(agent admin du Mac après revue indépendante et checks verts, ou Paul). Un revert ouvert par un worker Optio (branche
-`optio/`) est une PR factory comme une autre : le mergeur peut le merger si toutes ses conditions sont réunies. Si la
+Un revert ouvert par un agent (`claude/`) ou un worker Optio (`optio/`) est une PR comme une autre : le mergeur peut le
+merger si toutes ses conditions sont réunies. Un revert du mergeur touche des chemins réservés : il suit « Qui merge quoi ». Si la
 cause est le mergeur lui-même, poser d'abord `suspend: true`.
 
 Qualification du 08/12 sur `8250b211` (#2546), clone jetable, sans écriture GitHub : arbre identique à `8250b211^`

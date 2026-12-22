@@ -21,7 +21,7 @@ function world(policy, number = 7) {
   const required = Object.entries(policy.checks).map(([context, id]) => ({ context, integration_id: id }));
   return { policy, number, mergeSha: MERGE, after: null, mergeStatus: 200,
     pull: { number, state: "open", merged: false, draft: false, title: "docs: note", body: null, mergeable: true, mergeable_state: "blocked",
-      user: { ...policy.worker }, head: { sha: HEAD, ref: `${policy.prefix}PLT-639-task`, repo: { full_name: policy.repo } },
+      user: { ...policy.workers[0] }, head: { sha: HEAD, ref: `${policy.workers[0].prefix}PLT-639-task`, repo: { full_name: policy.repo } },
       base: { ref: "main", sha: MAIN, repo: { full_name: policy.repo } } },
     checks: required.map((c) => ({ id: 10, name: c.context, head_sha: HEAD, app: { id: c.integration_id }, check_suite: { id: c.integration_id },
       status: "completed", conclusion: "success", output: { title: `${c.context}: pass` } })),
@@ -100,8 +100,8 @@ test("au plus une PR mergée par passage, tous dépôts confondus ; jeton limit�
   assert.equal(writes.length, 1);
   const line = done[0];
   assert.deepEqual([line.pr, line.head, line.merge_sha, line.worker, line.branch, line.ticket, line.post_merge],
-    [7, HEAD, MERGE, POLICY.worker.login, "optio/PLT-639-task", "PLT-639", "PASS"]);
-  assert.deepEqual(writes[0].body.commit_message.split("\n").slice(2), ["Merged-By-Agent: factory-merge", `Worker: ${POLICY.worker.login}`,
+    [7, HEAD, MERGE, POLICY.workers[0].login, "optio/PLT-639-task", "PLT-639", "PASS"]);
+  assert.deepEqual(writes[0].body.commit_message.split("\n").slice(2), ["Merged-By-Agent: factory-merge", `Worker: ${POLICY.workers[0].login}`,
     `PR: ${POLICY.repo}#7`, `Head: ${HEAD}`, "Ticket: PLT-639"]);
   assert.equal(calls.filter((c) => c.pathname.includes("/other/")).length, 0, "kube-ops mergé : le second dépôt n'est pas touché");
 });

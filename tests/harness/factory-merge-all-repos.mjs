@@ -67,9 +67,10 @@ test("registre : tous les dépôts activés sauf Atlas (aucun check), sans porte
     assert.deepEqual([e.protection, e.review, "factory-review" in e.checks], ["none", "none", false], e.repo);
     assert.deepEqual(e.workers.map((w) => [w.login, w.prefix]), [[OPTIO.login, "optio/"], [CLAUDE.login, "claude/"]], e.repo);
   }
-  // kube-ops inchangé : porte, rulesets, worker Optio seul.
+  // kube-ops : porte et rulesets ; mêmes auteurs que les autres dépôts (22/12/2026).
   const k = policyFor("SmadjaPaul/kube-ops");
-  assert.deepEqual([k.protection, k.checks["factory-review"], k.workers.length], ["rulesets", 6102460, 1]);
+  assert.deepEqual([k.protection, k.checks["factory-review"], k.workers.map((w) => [w.login, w.prefix])],
+    ["rulesets", 6102460, [[OPTIO.login, "optio/"], [CLAUDE.login, "claude/"]]]);
 });
 
 test("dépôt privé : merge-tree lu avec le jeton d'installation ; dépôt public : sans jeton ; trace et trailers", async () => {

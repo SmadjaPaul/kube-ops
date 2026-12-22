@@ -52,7 +52,7 @@ export const policyFor = (repo, registry = REGISTRY) => {
 // Politique de référence, exportée sous ce nom pour les tests historiques.
 export const POLICY = policyFor(REGISTRY.reference);
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
-const SCOPE = path.join(ROOT, "scripts/optio/pr-scope-check.sh");
+const GATE = path.join(ROOT, "scripts/optio/pr-gate.sh");
 const same = (a, b) => String(a).toLowerCase() === String(b).toLowerCase();
 
 // Documents que les agents suivent comme des consignes : tout docs/…md cité par les points d'entrée et .agents/.
@@ -72,10 +72,10 @@ const TEST_FILE = /(^|\/)(tests?|evals|agents\/eval)\/|\.test\.[^/]+$/;
 const touches = (files, kind) => files.some((f) => kind.test(f.filename.toLowerCase()));
 
 // Mandat élargi (décision de Paul du 17/12/2026, mode autonome) : tout chemin non réservé. Les chemins réservés sont
-// refusés par pr-scope-check.sh --strict (inScope) ; restent exclus ici : chemins non ASCII, fichiers cachés, MANDAT,
+// refusés par pr-gate.sh --strict (inScope) ; restent exclus ici : chemins non ASCII, fichiers cachés, MANDAT,
 // consignes d'agents (AGENTS.md, CLAUDE.md et documents qu'ils citent).
 // `paths` : jugement des chemins de la politique du dépôt. kube-ops-scope : règles de ce dépôt (consignes d'agents,
-// pr-scope-check.sh). reserved-list : tout chemin hors liste de chemins réservés (préfixe si « / » final, sinon nom exact).
+// pr-gate.sh). reserved-list : tout chemin hors liste de chemins réservés (préfixe si « / » final, sinon nom exact).
 // Socle réservé de tout mode reserved-list, non retirable par le registre : propriété du code, consignes d'agents,
 // décisions, workflows et le mergeur lui-même.
 function baseReserved(p) {
@@ -140,11 +140,15 @@ function inScope(files, paths) {
   if (paths.mode === "reserved-list") {
     return files.length <= paths.maxFiles && files.reduce((n, f) => n + f.additions + f.deletions, 0) <= paths.maxLines;
   }
+  // Porte pr-gate.sh, donc pr-scope-check.sh --strict puis RBAC par contenu. Auteur et branche fixés : tout auteur du
+  // registre est jugé comme une PR factory, sans revue transmise, donc sans dérogation. Le `patch` vient du merge réel ;
+  // absent sur un manifeste, la porte tient le fichier pour réservé.
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "factory-merge-"));
   try {
-    const list = files.map((f) => ({ path: f.filename, additions: f.additions, deletions: f.deletions }));
-    fs.writeFileSync(path.join(dir, "files.json"), JSON.stringify(list));
-    return spawnSync("bash", [SCOPE, "--strict", "--files", path.join(dir, "files.json")], { stdio: "ignore" }).status === 0;
+    const [pull, list] = ["pull.json", "files.json"].map((name) => path.join(dir, name));
+    fs.writeFileSync(pull, JSON.stringify({ user: { login: "factory-merge" }, head: { ref: "optio/factory-merge" } }));
+    fs.writeFileSync(list, JSON.stringify(files.map(({ filename, additions, deletions, patch }) => ({ filename, additions, deletions, patch }))));
+    return spawnSync("bash", [GATE, "--strict", "--pull", pull, "--files", list], { stdio: "ignore" }).status === 0;
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

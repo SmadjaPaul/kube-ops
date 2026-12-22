@@ -15,7 +15,7 @@ function world() {
   return {
     permissions: { contents: "write", pull_requests: "write", checks: "read", metadata: "read" },
     pull: { number: 7, state: "open", merged: false, draft: false, title: "docs: note [skip ci]", body: null, changed_files: 1,
-      mergeable: true, mergeable_state: "blocked", user: { ...POLICY.worker }, head: { sha: HEAD, ref: "optio/task-1", repo: { full_name: REPO } },
+      mergeable: true, mergeable_state: "blocked", user: { ...POLICY.workers[0] }, head: { sha: HEAD, ref: "optio/task-1", repo: { full_name: REPO } },
       base: { ref: "main", sha: MAIN, repo: { full_name: REPO } } },
     main: MAIN,
     files: [doc], // pulls/7/files : suit la base courante de la PR
@@ -79,7 +79,7 @@ test("positif : un seul merge, SHA attendu, message fixé, jeton borné au dép�
   const { done, writes, grants } = await pass(world());
   assert.equal(done[0].decision, "merged", JSON.stringify(done));
   assert.deepEqual(writes, [{ method: "PUT", pathname: `/repos/${REPO}/pulls/7/merge`, body: { sha: HEAD, merge_method: "squash",
-    commit_title: "docs(factory): PR #7 mergée par factory-merge (PLT-694)", commit_message: `PR #7, tête ${HEAD}.\n\nMerged-By-Agent: factory-merge\nWorker: ${POLICY.worker.login}\nPR: ${REPO}#7\nHead: ${HEAD}` } }]);
+    commit_title: "docs(factory): PR #7 mergée par factory-merge (PLT-694)", commit_message: `PR #7, tête ${HEAD}.\n\nMerged-By-Agent: factory-merge\nWorker: ${POLICY.workers[0].login}\nPR: ${REPO}#7\nHead: ${HEAD}` } }]);
   assert.deepEqual(grants[0], { repositories: ["kube-ops"], permissions: { checks: "read", contents: "write", pull_requests: "write" } });
 });
 test("base changée pendant la lecture des fichiers : le contenu face à main est jugé", async () => {
@@ -144,8 +144,20 @@ test("refus écarté par un bot (événements lus) et liste de checks tronquée 
     assert.deepEqual([done[0].reasons, writes.length], [[code], 0]);
   }
 });
-test("hors candidats : autre auteur, brouillon, autre branche", async () => {
-  for (const mutate of [(w) => { w.pull.user.login = "SmadjaPaul"; }, (w) => { w.pull.draft = true; }, (w) => { w.pull.head.ref = "claude/x"; }]) {
+// PR d'un agent : compte SmadjaPaul, branche claude/.
+const agent = (w) => { w.pull.user = { login: "SmadjaPaul", id: 42036416 }; w.pull.head.ref = "claude/x"; return w; };
+test("PR d'un agent sur claude/ : mergée aux mêmes conditions, refusée si la tête change", async () => {
+  const { done, writes } = await pass(agent(world()));
+  assert.equal(done[0].decision, "merged", JSON.stringify(done));
+  assert.match(writes[0].body.commit_message, /^Worker: SmadjaPaul$/m);
+  for (const [read, code] of [[2, "head_moved"], [3, "changed_before_merge"]]) {
+    const moved = await pass(agent(world()), { at: { [read]: (w) => { w.pull.head.sha = "b".repeat(40); } } });
+    assert.deepEqual([moved.done[0].reasons, moved.writes.length], [[code], 0]);
+  }
+});
+test("hors candidats : autre auteur, brouillon, branche d'un autre auteur", async () => {
+  for (const mutate of [(w) => { w.pull.user.login = "SmadjaPaul"; }, (w) => { w.pull.draft = true; }, (w) => { w.pull.head.ref = "claude/x"; },
+    (w) => { agent(w).pull.draft = true; }, (w) => { agent(w).pull.head.ref = "optio/x"; }, (w) => { agent(w).pull.user.login = "someone"; }]) {
     const w = world();
     mutate(w);
     const { done, writes } = await pass(w);
