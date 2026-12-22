@@ -7,6 +7,8 @@ import os from "node:os";
 import path from "node:path";
 
 const SHA = /^[0-9a-f]{40}$/;
+// Limite de fichiers de pr-gate.sh --strict, qui refuse au-delà : le contenu n'est alors pas lu.
+const MAX_FILES = 15;
 
 // Recouvrement : `main` a modifié, depuis la base de fusion, un fichier que la PR modifie. `--no-renames` : les deux
 // chemins d'un renommage comptent. `git` rend la sortie et lève une erreur sur échec. Partagé avec la porte.
@@ -75,7 +77,7 @@ export function mergeTree({ remote, main, head, token }) {
       const filename = raw[i + 1];
       const { additions, deletions } = sizes.get(filename);
       // `patch` d'un manifeste : fichier entier en contexte, pour que son contenu soit jugé, pas les seules lignes changées.
-      const patch = /\.(ya?ml|json)$/i.test(filename) ? read(git("--literal-pathspecs", "diff-tree", "-r", "-p", "--no-commit-id", "--no-renames",
+      const patch = raw.length / 2 <= MAX_FILES && /\.(ya?ml|json)$/i.test(filename) ? read(git("--literal-pathspecs", "diff-tree", "-r", "-p", "--no-commit-id", "--no-renames",
         "--no-ext-diff", "--no-textconv", "--no-color", "--unified=1000000", main, tree, "--", filename)) : undefined;
       files.push({ filename, removed: status === "D", mode, baseMode: base.slice(1), binary: additions === "-",
         additions: Number(additions) || 0, deletions: Number(deletions) || 0, ...(patch === undefined ? {} : { patch }) });

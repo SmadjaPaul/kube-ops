@@ -38,6 +38,7 @@ function world(author = WORKER) {
 
 const review = (id, state, login = "someone") => ({ id, state, user: { login } });
 const dismissed = (id, state, type) => ({ event: "review_dismissed", actor: type && { type }, dismissed_review: { review_id: id, state } });
+const comment = (body, type = "User") => ({ event: "commented", body, user: { login: "x", type } });
 const file = (w, filename, extra = {}) => { w.merge.files[0] = { ...w.merge.files[0], filename, ...extra }; };
 const verdict = (w) => w.checks.find((c) => c.name === "factory-review");
 const required = (w, name) => w.checks.find((c) => c.name === name);
@@ -75,6 +76,17 @@ test("recommandation ne réserve rien ; un run annulé puis rejoué vert ne juge
   assert.deepEqual(evaluate(w), []);
 });
 
+test("retenue : les comptes rendus des bots et le vocabulaire courant ne retiennent rien", () => {
+  for (const author of POLICY.workers) {
+    const w = world(author);
+    w.pull.title = "docs: fusionner deux notes";
+    w.pull.body = "Recommandation : ne pas mergerait rien. Merge déterministe ; ne pas toucher au merge.";
+    w.events = [comment("| Chemin réservé / MANDAT | PASS | aucun MANDAT dans le titre |", "Bot"), comment("Mandatory review done.", "Bot"),
+      comment("Relu : prêt à merger. Recommandation suivie."), { event: "labeled" }, { ...comment(null), event: "reviewed" }, { event: "review_dismissed", body: "MANDAT" }];
+    assert.deepEqual(evaluate(w), []);
+  }
+});
+
 test("une annulation postérieure au vert, ou sans remplaçant vert, refuse toujours", () => {
   for (const extra of [{ id: 11, conclusion: "cancelled" }, { id: 9, conclusion: "failure" }]) {
     const w = world();
@@ -106,7 +118,15 @@ const refused = {
   fork: [(w) => { w.pull.head.repo.full_name = "x/kube-ops"; }],
   wrong_base: [(w) => { w.pull.base.ref = "release"; }],
   owner_reserved: [(w) => { w.pull.body = "MANDAT 12"; }, (w) => { w.pull.title = "docs: sous-mandat"; },
-    (w) => { w.pull.body = "voir le_mandat"; }],
+    (w) => { w.pull.body = "voir le_mandat"; },
+    ...["ne pas merger", "NE PAS FUSIONNER", "**Do not merge** yet", "Ne **pas**\nmerger"].flatMap((text) => [
+      (w) => { w.pull.title = `docs: ${text}`; }, (w) => { w.pull.body = `Note. ${text} avant #1.`; },
+      (w) => { w.events = [comment(text)]; }, (w) => { w.events = [comment(text, "Bot")]; }]),
+    (w) => { w.events = [comment("MANDAT requis")]; }, (w) => { w.events = [comment("Reste soumise à mandat.")]; },
+    (w) => { w.events = [comment("Relu.\n\n> **MANDAT requis**", "Bot")]; },
+    // Un commentaire postérieur ne libère pas ; un texte illisible retient.
+    (w) => { w.events = [comment("MANDAT requis"), comment("MANDAT levé, GO"), comment("ok")]; },
+    (w) => { w.events = [comment(undefined)]; }, (w) => { w.events = [{ ...comment("Ne pas merger."), event: "reviewed" }]; }],
   not_mergeable: [(w) => { w.pull.mergeable = null; }, (w) => { w.pull.mergeable_state = "dirty"; }, (w) => { w.pull.mergeable_state = "behind"; }],
   base_behind: [(w) => { w.rules[3].parameters.strict_required_status_checks_policy = true; }],
   compare_unexpected: [(w) => { w.compare.status = "identical"; }, (w) => { w.main = undefined; }],
@@ -266,6 +286,13 @@ test("RBAC jugé sur le fichier entier du merge réel : ligne éloignée, ajout,
   assert.equal(reserved(({ git }) => git("rm", "-q", "k8s/a/app.yaml")), true);
   assert.equal(reserved(({ git }) => git("mv", "k8s/a/app.yaml", "k8s/a/app.txt")), true);
   assert.equal(reserved(({ write }) => write("k8s/a/web.yaml", `kind: Deployment\n${pad}replicas: 2\n`)), false);
+});
+test("au-delà de 15 fichiers : refus, contenu des manifestes non lu ; à 15 il est lu", (t) => {
+  for (const count of [15, 16]) {
+    const merge = mergeTree(repository(t, { change: ({ write }) => { for (let i = 0; i < count; i += 1) write(`k8s/a/f${i}.yaml`, "kind: Deployment\n"); } }));
+    assert.deepEqual([merge.files.length, merge.files.every((f) => "patch" in f), merge.files.some((f) => "patch" in f)], [count, count === 15, count === 15]);
+    assert.equal(evaluate({ ...world(AGENT), merge }).includes("out_of_scope"), count === 16);
+  }
 });
 test("conflit : aucun résultat ; binaire signalé", (t) => {
   assert.equal(mergeTree(repository(t, { change: edit, moved: ({ write }) => write("docs/a.md", "main\n") })), null);

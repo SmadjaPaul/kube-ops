@@ -205,6 +205,22 @@ function history({ compare }) {
   return reasons;
 }
 
+// PR retenue pour Paul par son titre, sa description un commentaire ou une revue. Un texte ne peut que retenir, jamais libérer.
+// Début de mot seulement : « recommandation » ne réserve rien. Les bots citent `MANDAT` dans leurs comptes rendus
+// (« aucun MANDAT ») : chez eux, seule compte une ligne qui commence par ce mot.
+const MANDATE = /(?<!\p{L})mandat/iu;
+const BOT_MANDATE = /^[\s>#*_`-]*MANDAT(?!\p{L})/mu;
+const NO_MERGE = /(?<!\p{L})(?:ne[\s*_]+pas[\s*_]+(?:merger|fusionner)|do[\s*_]+not[\s*_]+merge)(?!\p{L})/iu;
+function held(pull, events) {
+  const own = `${pull.title}\n${pull.body ?? ""}`;
+  if (MANDATE.test(own) || NO_MERGE.test(own)) return true;
+  // `reviewed` : texte d'une revue, souvent vide. Un commentaire sans texte lisible retient.
+  return events.filter((e) => ["commented", "reviewed"].includes(e.event)).some(({ event, body, user }) => {
+    const text = event === "reviewed" ? body ?? "" : body;
+    return typeof text !== "string" || NO_MERGE.test(text) || (user?.type === "Bot" ? BOT_MANDATE : MANDATE).test(text);
+  });
+}
+
 export function evaluate(snapshot, policy = POLICY) {
   const { pull, main, compare, merge, reviews, events, others, checks, rules, rulesets } = snapshot;
   const { reasons, required } = protections(rules, rulesets, policy);
@@ -216,8 +232,7 @@ export function evaluate(snapshot, policy = POLICY) {
   // Auteur admis (login et id) et branche au préfixe de CET auteur : un humain sur `optio/` n'est pas un worker.
   if (!policy.workers.some((w) => w.login === pull.user?.login && pull.head?.ref?.startsWith(w.prefix))) no("not_factory_branch");
   if (!policy.workers.some((w) => w.login === pull.user?.login && w.id === pull.user?.id)) no("not_factory_author");
-  // Début de mot seulement : « recommandation » ne réserve rien.
-  if (/(?<!\p{L})mandat/iu.test(`${pull.title}\n${pull.body ?? ""}`)) no("owner_reserved");
+  if (held(pull, events)) no("owner_reserved");
   // « blocked » est attendu : le verrou `update` s'affiche ainsi ; GitHub applique les autres règles au merge.
   if (pull.mergeable !== true || !["clean", "blocked"].includes(pull.mergeable_state)) no("not_mergeable");
   const strict = (rules ?? []).some((r) => r.parameters?.strict_required_status_checks_policy === true);
