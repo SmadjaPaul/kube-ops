@@ -313,6 +313,21 @@ FAKE
 
 # --- helpers -----------------------------------------------------------------
 
+prom_vector() { printf '{"status":"success","data":{"resultType":"vector","result":%s}}\n' "$1"; }
+
+# prom_quota <api_status_code ou -> <statut 5h> <% 5h> <statut hebdo> <% hebdo> : les séries du quota MiniMax.
+prom_quota() {
+  jq -nr --arg api "$1" --arg s5 "$2" --arg u5 "$3" --arg sw "$4" --arg uw "$5" '
+    def m($n; $w; $v; $extra): {metric: ({__name__: $n, model: "general"} + (if $w == "" then {} else {window: $w} end) + $extra),
+                              value: [1, $v]};
+    [if $api == "-" then empty else m("minimax_quota_api_status_code"; ""; $api; {}) end,
+     m("minimax_quota_status"; "5h"; $s5; {}), m("minimax_quota_status"; "weekly"; $sw; {}),
+     m("minimax_quota_end_time_ms"; "5h"; "1797724800000"; {}),
+     m("minimax_quota_end_time_ms"; "weekly"; "1797811200000"; {}),
+     m("minimax_quota_usage_info"; "5h"; "1"; {used_percent: ($u5 + "%")}),
+     m("minimax_quota_usage_info"; "weekly"; "1"; {used_percent: ($uw + "%")})] | map(tojson) | join(",")'
+}
+
 # setup_case <nom> <fixture linear> <fixture travaux> <fixture pulls>
 setup_case() {
   local name=$1 linear_fixture=$2 tasks_fixture=$3 pulls_fixture=$4
@@ -345,9 +360,15 @@ setup_case() {
   printf '{"data":{"issues":{"nodes":[]}}}\n' >"$dir/linear-verify.json"
   printf '{"data":{"issues":{"nodes":[]}}}\n' >"$dir/linear-stale.json"
   printf '{"data":{"issues":{"nodes":[]}}}\n' >"$dir/linear-canceled.json"
+  # PLT-993 : métriques saines par défaut (fenêtres sans limite : aucun frein) ; un fichier retiré simule une mesure absente.
+  prom_vector "[$(prom_quota 0 3 0 3 0)]" >"$dir/prom.json"
+  prom_vector '[{"metric":{},"value":[1,"1000000"]}]' >"$dir/prom-tokens.json"
+  prom_vector '[{"metric":{},"value":[1,"5"]}]' >"$dir/prom-eur.json"
   # Les routes sont ordonnées : /retry et /cancel avant /api/tasks.
   {
     printf '%s\n' 'POST https://api.linear.app/graphql linear.json'
+    printf '%s\n' 'GET client_token_usage_sum prom-tokens.json' 'GET billing_cost_eur prom-eur.json'
+    printf '%s\n' 'GET /api/v1/query prom.json'
     printf '%s\n' 'GET /reviews?per_page= github-reviews.json'
     printf '%s\n' 'GET /comments?per_page= github-comments.json'
     printf '%s\n' 'GET https://api.github.com/repos/smadjapaul/kube-ops/pulls github-pulls.json'
@@ -386,6 +407,7 @@ run_dispatch() {
   else
     args=(--instructions "$intake")
   fi
+  [ ! -d "$dir/breaker-deduction" ] || args+=(--pi-breaker-dir "$dir/breaker-deduction")
   RC=0
   PATH="$dir/bin:$PATH" \
     OPTIO_DISPATCH_FAKE_DIR="$dir" \
@@ -897,9 +919,9 @@ set_repo() {
   grep -Fq "Dépôt: $2" "$1/linear.json" || fail "reason=fixture_without_repo_line case=$1"
 }
 
-# Dix PR en attente ne prennent aucune place : le ticket est créé, aucune REVUE (PLT-915).
+# Dix PR en attente (le seuil de la file de revue, PLT-993) ne prennent aucune place : le ticket est créé, aucune REVUE (PLT-915).
 dir="$(setup_case waiting-prs linear-one-ticket.json optio-tasks-empty.json github-pulls-new-head.json)"
-write_tasks "$dir" '[range(1; 11) as $i | task("w\($i)"; "[PLT-\(800 + $i)] travail"; "pr_opened") | with_pr(100 + $i)]
+write_tasks "$dir" '[range(1; 10) as $i | task("w\($i)"; "[PLT-\(800 + $i)] travail"; "pr_opened") | with_pr(100 + $i)]
   + [task("w42"; "[PLT-842] travail"; "pr_opened") | with_pr(42)]'
 run_dispatch "$dir" --apply
 expect_rc "$dir" 0 waiting-prs
@@ -1309,9 +1331,19 @@ gate_case_begin "18 bis. PLT-603 : garde quota"
 # quota_case <nom> <âge de l'échec en s> [travaux ajoutés] : un ticket à prendre et une
 # tâche en échec sur le quota ; l'horodatage est relatif à maintenant.
 QUOTA_ERROR='API Error: Request rejected (429) · The Token Plan usage limit has been reached.'
+# no_measure <dossier> : sans mesure MiniMax, seule la déduction par échecs est jugée ici ; le plafond d'une
+# tâche sans mesure (PLT-993, « unknown_slots ») est neutralisé et testé à part (reg-absent).
+no_measure() {
+  rm "$1/prom.json"
+  mkdir "$1/breaker-deduction"
+  cp "$repo_root/scripts/optio/pi-breaker.sh" "$repo_root/scripts/optio/pi-breaker-lifts.json" "$1/breaker-deduction/"
+  jq '.throttle.unknown_slots = 3' "$repo_root/scripts/optio/pi-breaker-policy.json" >"$1/breaker-deduction/pi-breaker-policy.json"
+}
+
 quota_case() {
   local d
   d="$(setup_case "$1" linear-one-ticket.json optio-tasks-empty.json github-pulls-empty.json)"
+  no_measure "$d"
   write_tasks "$d" "def ago(\$s): now - \$s | floor | todate;
     [task(\"q1\"; \"[PLT-801] travail\"; \"failed\") + {errorMessage: \"$QUOTA_ERROR\", completedAt: ago($2)}]
     + [${3:-}]"
@@ -1476,6 +1508,7 @@ cases=$((cases + 1))
 # Deux échecs de quota du runner Pi ne fatiguent pas le ticket : la dernière tâche est reprise
 # (PLT-681), sous le plafond du quota Claude Code.
 dir="$(setup_case quota-pi-attempts linear-one-ticket.json optio-tasks-empty.json github-pulls-empty.json)"
+no_measure "$dir"
 write_tasks "$dir" 'def ago($s): now - $s | floor | todate;
   [task("p1"; "[PLT-900] Reprise du graphique de latence"; "failed")
    + {agentType: "pi", completedAt: ago(7200),
@@ -1579,6 +1612,7 @@ cases=$((cases + 1))
 pool_case() { # <nom> <modèle de la tâche en échec>
   local d
   d="$(setup_case "$1" linear-opus-and-text.json optio-tasks-empty.json github-pulls-empty.json)"
+  no_measure "$d"
   write_tasks "$d" "def ago(\$s): now - \$s | floor | todate;
     [task(\"q1\"; \"[PLT-801] travail\"; \"failed\") + {errorMessage: \"$QUOTA_ERROR\", completedAt: ago(300),
       metadata: {agentOptions: {claudeModel: \"$2\"}}}]"
@@ -1622,26 +1656,15 @@ prom_case() {
   else
     d="$(setup_case "$name" linear-one-ticket.json optio-tasks-empty.json github-pulls-empty.json)"
   fi
-  jq -n --arg api "$api" --arg s5 "$3" --arg u5 "$4" --arg sw "$5" --arg uw "$6" '
-    def m($n; $w; $v; $extra): {metric: ({__name__: $n, model: "general"} + (if $w == "" then {} else {window: $w} end) + $extra),
-                              value: [1, $v]};
-    {status: "success", data: {resultType: "vector", result:
-      (if $api == "none" then [] else
-        ([if $api == "-" then empty else m("minimax_quota_api_status_code"; ""; $api; {}) end]
-         + [m("minimax_quota_status"; "5h"; $s5; {}), m("minimax_quota_status"; "weekly"; $sw; {}),
-            m("minimax_quota_end_time_ms"; "5h"; "1797724800000"; {}),
-            m("minimax_quota_end_time_ms"; "weekly"; "1797811200000"; {}),
-            m("minimax_quota_usage_info"; "5h"; "1"; {used_percent: ($u5 + "%")}),
-            m("minimax_quota_usage_info"; "weekly"; "1"; {used_percent: ($uw + "%")})]) end)}}' >"$d/prom.json"
-  printf '%s\n' 'GET /api/v1/query prom.json' >>"$d/routes.tsv"
+  if [ "$api" = none ]; then prom_vector '[]'; else prom_vector "[$(prom_quota "$api" "${@:3:4}")]"; fi >"$d/prom.json"
   printf '%s' "$d"
 }
 
 # Tout actif : une création, même avec un échec de quota récent (la mesure remplace la déduction).
-dir="$(prom_case prom-active 0 1 57 1 40 recent)"
+dir="$(prom_case prom-active 0 1 40 1 40 recent)"
 check_quota prom-active 1 0
 no_quota_skip
-if grep -q "une seule place" "$dir/err"; then fail "reason=unexpected_single_slot case=prom-active"; fi
+grep -Fq "régulation : quota MiniMax 5h à 40 % -> aucun frein" "$dir/err" || fail "reason=missing_journal_line case=prom-active"
 cases=$((cases + 1))
 
 # Fenêtre 5 h épuisée : aucun lancement, reset publié dans le journal.
@@ -1657,17 +1680,72 @@ check_quota prom-weekly-out 0 0
 quota_skip "quota MiniMax weekly épuisé jusqu'à 2026-12-21T00:00:00Z"
 cases=$((cases + 1))
 
-# Places : 5 h à 85 % ou hebdomadaire à 95 % : une seule place ; 79 % et 89 % : inchangé.
-dir="$(prom_case prom-5h-high 0 1 85 1 40)"
-check_quota prom-5h-high 1 0
-grep -q "une seule place" "$dir/err" || fail "reason=missing_single_slot case=prom-5h-high"
-dir="$(prom_case prom-weekly-high 0 1 40 1 95)"
-check_quota prom-weekly-high 1 0
-grep -q "une seule place" "$dir/err" || fail "reason=missing_single_slot case=prom-weekly-high"
-dir="$(prom_case prom-below 0 1 79 1 89)"
-check_quota prom-below 1 0
-if grep -q "une seule place" "$dir/err"; then fail "reason=unexpected_single_slot case=prom-below"; fi
+# PLT-993 : paliers mesurés avec trois tickets en file. three <dossier> [priorités] : PLT-900 à PLT-902.
+three() {
+  jq --argjson prio "${2:-[3,3,3]}" '.data.issues.nodes[0] as $n
+    | .data.issues.nodes = [range(3) as $i | $n + {id: "uuid-90\($i)", identifier: "PLT-90\($i)", priority: $prio[$i],
+        title: (["Travail A", "Preuve de restauration", "Vérifier le tableau"][$i])}]' "$1/linear.json" >"$1/linear.tmp"
+  mv "$1/linear.tmp" "$1/linear.json"
+}
+journal() { grep -Fq "régulation : $1" "$dir/err" || fail "reason=missing_journal_line text=$1 err=$(cat "$dir/err")"; }
+regulated() { # <nom> <% 5h> <% hebdo> <créations> <ligne de journal>
+  dir="$(prom_case "$1" 0 1 "$2" 1 "$3")"
+  three "$dir"
+  check_quota "$1" "$4" 0
+  journal "$5"
+  cases=$((cases + 1))
+}
+regulated reg-free 49 79 3 "quota MiniMax 5h à 49 % -> aucun frein"
+regulated reg-two 50 10 2 "quota MiniMax 5h à 50 % -> 2 tâche(s) au plus"
+regulated reg-one 69 25 1 "quota MiniMax 5h à 69 % -> 1 tâche(s) au plus"
+regulated reg-zero 91 25 0 "quota MiniMax 5h à 91 % -> 0 tâche(s) au plus"
+regulated reg-weekly 10 80 1 "quota MiniMax weekly à 80 % -> 1 tâche(s) au plus"
+
+# Les tâches déjà lancées comptent : à 50 % (deux au plus), une en vol n'en laisse qu'une.
+dir="$(prom_case reg-busy 0 1 50 1 10)"
+three "$dir"
+write_tasks "$dir" '[task("b1"; "[PLT-700] travail"; "running")]'
+check_quota reg-busy 1 0
+quota_skip "2 tâche.s. au plus .1 en vol"
 cases=$((cases + 1))
+
+# Mesure MiniMax absente, sans échec récent : une seule tâche, et le journal le dit.
+dir="$(prom_case reg-absent none 1 10 1 10)"
+three "$dir"
+check_quota reg-absent 1 0
+journal "quota MiniMax : mesure absente, illisible ou périmée -> 1 tâche(s) au plus"
+cases=$((cases + 1))
+
+# Budget plateforme : au-delà de 80 % de 20 €, priorité haute ou urgente seulement ; sans mesure, aucun frein.
+for setup in "16|1" "15.9|3" "absent|3" "NaN|3"; do
+  IFS='|' read -r eur want <<<"$setup"
+  dir="$(prom_case "reg-eur-$eur" 0 1 10 1 10)"
+  three "$dir" '[2,3,0]'
+  if [ "$eur" = absent ]; then rm "$dir/prom-eur.json"; else prom_vector "[{\"metric\":{},\"value\":[1,\"$eur\"]}]" >"$dir/prom-eur.json"; fi
+  check_quota "reg-eur-$eur" "$want" 0
+  case "$eur" in
+    16) journal "budget plateforme prévu à 16 € : priorité haute"
+      jq -e 'any(.skipped[]; .id == "PLT-901" and (.reason | test("priorité haute")))' <<<"$(actions_of "$dir")" >/dev/null || fail "reason=missing_priority_skip" ;;
+    15.9) journal "budget plateforme prévu à 15.9 € -> aucun frein" ;;
+    *) journal "budget plateforme : mesure absente, illisible ou périmée -> aucun frein" ;;
+  esac
+  cases=$((cases + 1))
+done
+
+# File de revue : au-delà du seuil, ni ticket ni reprise de développement ; preuve et vérification passent.
+for setup in "needs_attention|6|2|0" "needs_attention|5|3|1" "pr_opened|11|2|0"; do
+  IFS='|' read -r state count want retries <<<"$setup"
+  dir="$(prom_case "reg-$state-$count" 0 1 10 1 10)"
+  three "$dir"
+  write_tasks "$dir" "[range($count) | task(\"r\(.)\"; \"[PLT-6\(. + 10)] travail\"; \"$state\") + {prNumber: (. + 10), prUrl: \"https://github.com/smadjapaul/kube-ops/pull/\(. + 10)\"}]
+    + [task(\"d1\"; \"[PLT-800] travail\"; \"failed\") + {errorMessage: \"Timed out waiting for pod\", completedAt: (now - 7200 | floor | todate)}]"
+  run_dispatch "$dir" --slots 4
+  expect_rc "$dir" 0 "reg-$state-$count"
+  jq -e --argjson want "$want" --argjson retries "$retries" '(.tasks | length) == $want and (.retries | length) == $retries' \
+    <<<"$(actions_of "$dir")" >/dev/null || fail "reason=review_queue case=$state-$count actions=$(actions_of "$dir")"
+  if [ "$retries" = 0 ]; then journal "file de revue pleine"; else journal "file de revue : Needs you $count"; fi
+  cases=$((cases + 1))
+done
 
 # api_status_code non nul : mesure écartée, repli sur la déduction (échec récent : aucun lancement).
 dir="$(prom_case prom-api-error 1016 1 57 1 40 recent)"
@@ -3374,6 +3452,21 @@ for bad in "2026-06-01T00:00:00Z someone-else" "2999-01-01T00:00:00Z SmadjaPaul"
 done
 cases=$((cases + 1))
 
+# PLT-993 : budget de jetons de la clé optio-pi. Il ne retient que Pi : le ticket n'est ni pris ni déplacé.
+for setup in "81000000|0|épuisé : 81 M sur 80 M en 24 h -> 0" "70000000|0| : 70 M sur 80 M en 24 h -> 0" "50000000|1| : 50 M sur 80 M en 24 h -> 2" "absent|1| : mesure absente, illisible ou périmée -> 1"; do
+  IFS='|' read -r tokens want text <<<"$setup"
+  dir="$(breaker_case "reg-tokens-$tokens" "[]")"
+  if [ "$tokens" = absent ]; then rm "$dir/prom-tokens.json"; else prom_vector "[{\"metric\":{},\"value\":[1,\"$tokens\"]}]" >"$dir/prom-tokens.json"; fi
+  run_dispatch "$dir" --pi-release "$dir/release.json" --pi-breaker-dir "$dir/breaker"
+  expect_rc "$dir" 0 "reg-tokens-$tokens"
+  jq -e --argjson want "$want" '[.tasks[] | .agentType] == (if $want == 1 then ["pi"] else [] end)' <<<"$(actions_of "$dir")" >/dev/null ||
+    fail "reason=pi_token_budget case=$tokens actions=$(actions_of "$dir")"
+  [ "$want" = 1 ] || quota_skip "budget de jetons optio-pi"
+  grep -Eq "régulation : budget de jetons optio-pi.*$text tâche" "$dir/err" ||
+    fail "reason=missing_token_line case=$tokens err=$(cat "$dir/err")"
+  cases=$((cases + 1))
+done
+
 # Échec fermé : politique cassée ou levées absentes, Pi est désactivé pour le passage et l'erreur comptée.
 dir="$(breaker_case breaker-bad-policy "[$f1]")"
 printf '{}\n' >"$dir/breaker/pi-breaker-policy.json"
@@ -3381,6 +3474,11 @@ run_dispatch "$dir" --pi-release "$dir/release.json" --pi-breaker-dir "$dir/brea
 expect_rc "$dir" 1 breaker-bad-policy
 jq -e '(.tasks[0].agentType // "claude-code") != "pi"' <<<"$(actions_of "$dir")" >/dev/null ||
   fail "reason=pi_kept_with_broken_policy"
+grep -Fq "régulation illisible, une tâche au plus" "$dir/err" || fail "reason=missing_fallback_line case=breaker-bad-policy"
+# Politique illisible et fenêtre épuisée : aucun lancement.
+prom_vector "[$(prom_quota 0 2 100 1 10)]" >"$dir/prom.json"
+run_dispatch "$dir" --pi-release "$dir/release.json" --pi-breaker-dir "$dir/breaker"
+jq -e '.tasks == []' <<<"$(actions_of "$dir")" >/dev/null || fail "reason=launch_with_broken_policy_and_empty_window"
 dir="$(breaker_case breaker-no-lifts "[$f1]")"
 rm "$dir/breaker/pi-breaker-lifts.json"
 run_dispatch "$dir" --pi-release "$dir/release.json" --pi-breaker-dir "$dir/breaker"

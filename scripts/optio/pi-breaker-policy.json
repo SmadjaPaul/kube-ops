@@ -9,6 +9,17 @@
   "max_age_days": 7,
   "window": { "size": 10, "max_failures": 5 },
   "lift_by": ["SmadjaPaul"],
+  "throttle": {
+    "unknown_slots": 1,
+    "minimax": {
+      "percent_per_task": 10,
+      "5h": [{"used": 50, "slots": 2}, {"used": 65, "slots": 1}],
+      "weekly": [{"used": 80, "slots": 1}]
+    },
+    "pi_tokens": {"limit": 80000000, "per_task": 12000000},
+    "platform_eur": {"high_only_from": 16},
+    "review": {"needs_you_max": 5, "in_review_max": 10, "proof_title": "^(preuve|prouver|vérification|vérifier)( |$)"}
+  },
   "admission_rejections": [
     {
       "repo": "agent-harness",
