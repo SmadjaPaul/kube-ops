@@ -28,6 +28,32 @@ test('Polyfin reste en revue manuelle', () => {
   assert.equal(polyfin.automerge, false);
 });
 
+test('ghcr.io et quay.io : lots etales, sans automerge, le reste visible en attente', () => {
+  const noDate = /^(ghcr|quay)\.io\//;
+  const optional = cfg.packageRules.filter((r) => r.minimumReleaseAgeBehaviour === 'timestamp-optional');
+  assert.equal(cfg.minimumReleaseAgeBehaviour, undefined, 'jamais en reglage general');
+  assert.ok(optional.length >= 13);
+  const nights = new Map();
+  for (const r of optional) {
+    for (const name of r.matchPackageNames) assert.match(name.replace(/[\\/^]/g, (c) => (c === '/' ? '/' : '')).replace(/^\//, ''), noDate);
+    assert.ok(!r.matchUpdateTypes?.includes('major') && !r.matchUpdateTypes?.includes('digest'), r.description);
+    assert.notEqual(r.automerge, true);
+    if (!r.description.startsWith('Lot étalé')) continue;
+    assert.equal(r.updateNotScheduled, false);
+    assert.match(r.prBodyNotes.join(), /au moins 3 jours/);
+    nights.set(r.schedule[0], (nights.get(r.schedule[0]) ?? 0) + 1);
+  }
+  for (const [night, count] of nights) assert.ok(count <= 2, night);
+  // Etat ou effet sur le DNS du LAN : un lot chacun.
+  for (const name of ['ghcr.io/viren070/aiostreams', 'ghcr.io/home-operations/external-dns-unifi-webhook']) {
+    const lots = optional.filter((r) => r.description.startsWith('Lot étalé') && r.matchPackageNames.includes(name));
+    assert.deepEqual(lots.map((r) => r.matchPackageNames), [[name]]);
+  }
+  const waiting = cfg.packageRules.filter((r) => /ghcr et quay à examiner$/.test(r.groupName ?? ''));
+  assert.equal(waiting.length, 2);
+  for (const r of waiting) assert.equal(r.minimumReleaseAgeBehaviour, undefined);
+});
+
 test('composants critiques en PR individuelles, apres les groupes', () => {
   const names = cfg.packageRules.filter((r) => r.description?.startsWith('Composant critique'));
   assert.ok(names.length >= 8);
@@ -180,4 +206,42 @@ test('chaine d outils : vale et yq montent d un bloc', () => {
   assert.ok(majeurs > 0);
   assert.ok(cfg.packageRules.indexOf(vale) < majeurs);
   assert.ok(cfg.packageRules.indexOf(yq) < majeurs);
+});
+
+test('BookOrbit et SparkyFitness : PR proposee sans attente cachee, avec checklist', () => {
+  const rule = (name) => cfg.packageRules.find((r) => r.matchPackageNames?.includes(name));
+  const bookorbit = rule('ghcr.io/bookorbit/bookorbit');
+  // ghcr.io ne donne pas de date : sans ce reglage, la mise a jour attend sans fin.
+  assert.equal(bookorbit.minimumReleaseAgeBehaviour, 'timestamp-optional');
+  assert.equal(bookorbit.groupName, null);
+  const sparky = rule('codewithcj/sparkyfitness_server');
+  assert.equal(sparky.groupName, 'SparkyFitness');
+  for (const r of [bookorbit, sparky]) {
+    assert.deepEqual(r.schedule, ['at any time']);
+    assert.notEqual(r.enabled, false);
+    assert.ok(!r.dependencyDashboardApproval);
+    assert.match(r.prBodyNotes.join('\n'), /Node[^]*Migrations[^]*Sauvegarde/);
+  }
+  assert.match(bookorbit.prBodyNotes.join(), /au moins 3 jours/);
+  assert.match(sparky.prBodyNotes.join(), /quatre versions/);
+});
+
+test('SparkyFitness : le chart et les trois images sont lus par les gestionnaires regex', async () => {
+  const file = 'k8s/bootstrap/argocd-root/personal-sparkyfitness-application.yaml';
+  const text = await readFile(new URL(`../${file}`, import.meta.url), 'utf8');
+  const found = new Set();
+  for (const m of cfg.customManagers) {
+    if (!m.managerFilePatterns.some((p) => new RegExp(p.slice(1, -1)).test(file))) continue;
+    for (const s of m.matchStrings) {
+      for (const hit of text.matchAll(new RegExp(s, 'g'))) found.add(hit.groups.depName);
+    }
+  }
+  const images = text.match(/^\s+digest: sha256:/gm).length;
+  assert.equal(images, 3);
+  assert.deepEqual([...found].sort(), [
+    'CodeWithCJ/SparkyFitness',
+    'codewithcj/sparkyfitness',
+    'codewithcj/sparkyfitness_garmin',
+    'codewithcj/sparkyfitness_server',
+  ]);
 });

@@ -80,6 +80,8 @@ tests/harness/lasuite-secrets-contract-test.sh
 # PLT-1005 : la restauration par dump vers un serveur sans les roles cites garde donnees et droits
 # (PostgreSQL jetable, donnees fictives).
 tests/harness/pg-shared-app-restore-grants-test.sh
+# PLT-1018 : cible de drill orilue inerte, aucun mot de passe dans les journaux (PostgreSQL jetable).
+tests/harness/orilue-restore-drill-logs-test.sh
 # Gardes d'acces des agents (PLT-633) : la CI joue desormais ces gardes comme la porte
 # locale, une CI verte les prouve.
 tests/agent-guard/kubectl-rw-exec-test.sh
@@ -221,3 +223,5 @@ tests/harness/ci-write-measurement-test.sh
 tests/harness/mise-args-no-shell-reinterpretation-test.sh
 # PLT-1021 : la CI rend l'API de lecture Orilue et refuse tout import sans image epinglee par digest.
 tests/harness/orilue-api-dormant-contract-test.sh
+# PLT-997 : la CI joue le contrat de l'alerte de remplissage du cache de providers OpenTofu.
+tests/harness/ci-tf-plugin-cache-test.sh

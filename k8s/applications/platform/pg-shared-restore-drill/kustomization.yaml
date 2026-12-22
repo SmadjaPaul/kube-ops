@@ -1,14 +1,9 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: pg-shared-restore-drill
-# Isolated recovery of the shared cluster for the Optio encryption-key rotation drill.
+# Drill de rotation termine (29/11). Retrait en trois PR (protection, ressources, dossier). Etape 2 :
+# les ressources sortent du rendu. La politique reseau reste tant que des pods de la copie existent ;
+# l'etape 3 retire le dossier.
 resources:
   - namespace.yaml
-  - externalsecrets.yaml
-  - role-secret.yaml
-  - objectstore.yaml
-  - cluster.yaml
   - networkpolicy.yaml
-  - verify-job.yaml
-  - optio-rotation-keys.yaml
-  - optio-rotation-job.yaml

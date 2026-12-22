@@ -54,21 +54,21 @@ d'un autre hôte est signalé ABSENT, pas installé.
 | Outil | Version | Hôte de l'artefact | État |
 |---|---|---|---|
 | `jq` | 1.8.2 | github.com | installé |
-| `yq` | 4.54.3 | github.com | installé |
+| `yq` | 4.55.1 | github.com | installé |
 | `just` | 1.59.0 | github.com | installé |
 | `kustomize` | 5.8.3 | github.com | installé |
-| `shellcheck` | 0.11.0 | github.com | installé |
-| `python` | 3.12.13 | github.com | installé (site-packages) |
+| `shellcheck` | 0.12.0 | github.com | installé |
+| `python` | 3.15.3 | github.com | installé (site-packages) |
 | `kubeconform` | 0.8.0 | github.com | installé |
-| `ripgrep` | 14.1.1 | github.com | installé (binaire `rg`) |
-| `prek` | 0.5.11 | github.com | installé |
-| `vale` | 3.28.1 | github.com | installé |
+| `ripgrep` | 16.0.0 | github.com | installé (binaire `rg`) |
+| `prek` | 0.6.1 | github.com | installé |
+| `vale` | 3.32.0 | github.com | installé |
 | `gitleaks` | 8.30.1 | github.com | installé par la recette (PLT-596 ; non vérifié dans un pod) |
 | `kyverno` | 1.20.0 | github.com | installé |
-| `pyyaml` | 6.0.2 | pypi.org, files.pythonhosted.org | installé (module du python épinglé) |
-| `node` | 26.14.0 | nodejs.org | installé s'il est absent (l'image du pod l'embarque déjà) |
-| `helm` | 4.3.2 | get.helm.sh | installé |
-| `kubectl` | 1.37.2 | dl.k8s.io | installé |
+| `pyyaml` | 6.0.5 | pypi.org, files.pythonhosted.org | installé (module du python épinglé) |
+| `node` | 26.15.1 | nodejs.org | installé s'il est absent (l'image du pod l'embarque déjà) |
+| `helm` | 4.3.3 | get.helm.sh | installé |
+| `kubectl` | 1.37.4 | dl.k8s.io | installé |
 
 `gitleaks` sert au hook pre-commit et à `mise run check` : `scripts/gitleaks-scan.sh` scanne l'index Git avec
 `.gitleaks.toml` et échoue si le binaire manque. La CI hébergée ne l'exécute pas encore (PLT-583).

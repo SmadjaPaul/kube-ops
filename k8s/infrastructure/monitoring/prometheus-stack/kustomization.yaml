@@ -19,6 +19,8 @@ resources:
   # PLT-935: tableau de bord des ecritures CI, des OOM et des evictions (mesures Prometheus).
   - grafana-ci-writes.yaml
   - ci-writes-rules.yaml
+  # PLT-997: remplissage du cache de providers OpenTofu des jobs homelab-infra.
+  - ci-tf-plugin-cache-rules.yaml
   - nvme-endurance-rules.yaml
   - proxmox-updates-rules.yaml
   - ups-thermal-rules.yaml

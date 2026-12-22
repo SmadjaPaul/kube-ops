@@ -168,7 +168,9 @@ if true; then
   if ! command -v kustomize >/dev/null; then
     [[ $PHASE == runtime ]] || for id in $IDS; do res "$id" static BLOCKED "outil manquant: kustomize"; done
   elif ! render_dir "$APP_DIR" >"$DOCS" || ! jq -e 'length > 0' "$DOCS" >/dev/null 2>&1; then
-    msg="$(tail -1 "$work/render.err" 2>/dev/null | tr -d '\n' | cut -c1-100)"
+    # kustomize termine par la commande helm : la cause utile est apres le dernier « Error: » (PLT-935).
+    msg="$(sed -n 's/.*Error: //p' "$work/render.err" 2>/dev/null | head -1 | cut -c1-200)"
+    [[ -n $msg ]] || msg="$(tail -1 "$work/render.err" 2>/dev/null | tr -d '\n' | cut -c1-100)"
     scope_err="rendu kustomize impossible: ${msg:-vide}"
     [[ $PHASE == runtime ]] || for id in $IDS; do res "$id" static BLOCKED "$scope_err"; done
   else

@@ -71,6 +71,11 @@ pas. Le tableau le montre.
 | Script de rapport | `scripts/ci-write-measurement.sh` |
 | Contrats | `tests/harness/ci-writes-dashboard-test.sh`, `tests/harness/ci-write-measurement-test.sh`, `tests/harness/ci-writes-promtool-test.sh` (comportement des règles, joué par `v1-contract.yaml`) |
 
+Ce document ne couvre pas le cache de providers OpenTofu des jobs
+`homelab-infra` (volume `homelab-infra-ci-tf-plugin-cache`) : son alerte de
+remplissage et sa procédure de purge sont dans
+[ci-tf-plugin-cache.md](ci-tf-plugin-cache.md) (PLT-997).
+
 Les six règles d'enregistrement lues par le tableau de bord :
 
 | Série | Sens |
@@ -120,7 +125,7 @@ valeurs réellement lues.
 | Écritures Longhorn | somme sur 24 h de la jauge `longhorn_volume_write_throughput` (octets/s) relevée toutes les 30 s (le pas de collecte de Longhorn), multipliée par 30 ; un volume vu par deux longhorn-manager compte une fois |
 | Couche conteneur | `increase(container_fs_writes_bytes_total{...}[1d])`, pseudo-conteneur `POD` exclu (les écritures du pod sont déjà celles de ses conteneurs) |
 | Attribution par workload | le nom du pod runner porte le nom du scale set (`<scale-set>-...`), celui du PVC éphémère aussi (`<scale-set>-runner-<id>-<work\|tmp>`) |
-| OOM | `max_over_time(kube_pod_container_status_last_terminated_reason{reason="OOMKilled"}[1d]) > 0`, compté par pod |
+| OOM | `max_over_time(kube_pod_container_status_terminated_reason{reason="OOMKilled"}[1d]) > 0`, compté par pod |
 | Évictions | `max_over_time(kube_pod_status_reason{reason="Evicted"}[1d]) > 0`, compté par pod |
 
 L'attribution par workload ne peut pas passer par les séries de
@@ -144,6 +149,8 @@ porte pas sur 24 h.
 
 ## Limites connues
 
+- OOM et évictions : kube-state-metrics est relevé toutes les 45 s. Un pod supprimé juste après
+  son arrêt peut n'avoir aucun relevé : le compte est un minimum, zéro ne prouve pas l'absence d'OOM.
 - Le volume Longhorn est une estimation : la jauge du moteur ne porte que sur la
   dernière seconde et elle est relevée toutes les 30 s. Une rafale entre deux relevés
   échappe ou est surestimée ; un pod de moins de 30 s peut n'avoir aucun relevé.

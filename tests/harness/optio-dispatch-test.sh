@@ -974,11 +974,12 @@ expect_counter "$dir" created 1 other-repo
 body="$(body_of "$dir" "/api/tasks")"
 jq -e --arg repo "$HARNESS" '.repoUrl == $repo' <<<"$body" >/dev/null ||
   fail "reason=unexpected_repo_url case=other-repo body=$body"
-for expected in "Livre une seule PR dans le dépôt agent-harness" "(PLT-900)" "gh pr merge --squash" \
+for expected in "Livre une seule PR dans le dépôt agent-harness" "(PLT-900)" "tu ne merges pas" "sans gh pr ready" \
   "Fixes PLT-900" "homelab-infra et ha-config" ".github/"; do
   grep -Fq -- "$expected" <<<"$body" || fail "reason=missing_merge_consigne case=other-repo text=$expected"
 done
 grep -Fq "Ne merge pas." <<<"$body" && fail "reason=kube_ops_consigne case=other-repo"
+grep -Fq "gh pr merge" <<<"$body" && fail "reason=merge_instruction case=other-repo"
 cases=$((cases + 1))
 
 # PLT-915 : le dispatch ne crée plus de tâche de reprise de PR (PLT-915). La reprise d'une PR
@@ -1899,7 +1900,10 @@ jq -e --arg repo "$HARNESS" '.repoUrl == $repo' <<<"$body" >/dev/null ||
   fail "reason=unexpected_resume_repo body=$body"
 grep -Fq "la PR #98 du dépôt agent-harness (ticket PLT-552)" <<<"$body" ||
   fail "reason=missing_resume_consigne body=$body"
-grep -Fq "gh pr merge 98 --squash" <<<"$body" || fail "reason=missing_resume_merge body=$body"
+resume_rest="${body//gh pr ready 98 --undo/}"
+resume_rest="${resume_rest//sans gh pr ready ni merge/}"
+grep -Eq "gh pr (merge|ready)" <<<"$resume_rest" && fail "reason=resume_merge_or_ready body=$body"
+grep -Fq "gh pr ready 98 --undo" <<<"$body" || fail "reason=missing_resume_undo body=$body"
 grep -Fq "gh pr view 98 --json" <<<"$body" || fail "reason=missing_resume_view body=$body"
 for kept in "N'utilise jamais --admin" "N'ouvre aucune autre PR"; do
   grep -Fq "$kept" <<<"$body" || fail "reason=mangled_resume_consigne text=$kept"
@@ -1912,8 +1916,7 @@ cases=$((cases + 1))
 
 # PLT-639 (D-2026-12-01-01) : dans un dépôt admis sur Pi, aucune tâche LLM ne reçoit la consigne
 # REPRISE qui merge, même si l'admission est retirée pour ce passage (preuve absente). La reprise
-# reçoit la consigne sans merge et la clause faible risque : merge seulement d'une PR verte dont
-# tous les fichiers sont dans la liste d'autorisation, avec une trace ; sinon « Merge réservé ».
+# reçoit la consigne sans merge et la clause faible risque, suspendue depuis PLT-1027 : aucun merge.
 pi_harness_release() {
   jq -n --arg image "ghcr.io/test/worker@sha256:$(printf '%064d' 1)" \
     --arg bundle "ghcr.io/test/bundle@sha256:$(printf '%064d' 2)" --arg admit "${2:-agent-harness}" \
@@ -1924,15 +1927,8 @@ pi_harness_release() {
     ], pi: {image: $image, bundles: {harness: $bundle}, admit: [$admit], roles: $roles}}' >"$1/release.json"
 }
 low_risk_prompt='(.prompt | contains("tu ne merges pas")) and (.prompt | contains("Exception faible risque"))
-  and (.prompt | contains("docs/factory-usage-report.md")) and (.prompt | contains("docs/factory-dora.md") | not) and (.prompt | contains("docs/**") | not)
-  and (.prompt | contains("README.md compris")) and (.prompt | contains("CHEMINS-") | not)
-  and (.prompt | contains("gh api --paginate repos/SmadjaPaul/agent-harness/pulls/98/files"))
-  and (.prompt | contains(".previous_filename")) and (.prompt | contains("ni added ni modified"))
-  and (.prompt | contains("si sa description porte"))
-  and (.prompt | contains("aucun check publié"))
-  and (.prompt | contains("gh pr merge 98 --squash --match-head-commit"))
-  and (.prompt | contains("Merge réservé à Paul : changement sensible"))
-  and (.prompt | contains("gh pr merge 98 --squash --match-head-commit (tête relue)") | not)'
+  and (.prompt | contains("suspendue (PLT-1027)")) and (.prompt | contains("sans commentaire ni autre écriture"))
+  and (.prompt | contains("gh pr merge") | not) and (.prompt | contains("Jamais de merge ni de passage en prête par toi"))'
 dir="$(new_case resume-pi-green)"
 harness_tasks "$dir" "$pr98"
 open_pr "$dir" 98 "feat: travail (PLT-552)" false
@@ -2722,14 +2718,70 @@ for case_ in '/puis :/,/ouvre pas de PR\./|ouvre la PR. Son merge est réservé 
 done
 cases=$((cases + 1))
 
-# Aucune phrase de la consigne de code ne demande « gh pr ready » sans l'exception réservée.
-ready_sentences="$(awk '/puis :$/ && !seen { on = 1; seen = 1 } on { print } on && /ouvre pas de PR\./ { exit }' "$intake" |
-  tr '\n' ' ' | tr -s ' ' |
-  sed 's/\. /.\n/g' | grep -F 'gh pr ready' | grep -vF 'sans gh pr ready' || true)"
-[[ -n "$ready_sentences" ]] || fail "reason=ready_sentence_not_found"
-if grep -vF 'sauf chemin réservé' <<<"$ready_sentences" >&2; then
-  fail "reason=ready_without_reserved_exception"
-fi
+# PLT-1027 : GO obligatoire. Aucune consigne ne demande un merge ni un passage en prête (hors --undo).
+# Les seules mentions admises sont listées ici ; toute autre mention fait échouer. Toute nouvelle
+# consigne doit être classée ici.
+intake_section() { sed -n "$1p" "$intake" | tr '\n' ' ' | tr -s ' '; }
+blocks="$(sed -n 's/^Consigne \(.*\) :$/\1/p' "$intake" | tr '\n' ' ')"
+[[ "$blocks" == "AUTRE-DEPOT SANS-MERGE REPRISE REPRISE-SANS-MERGE FAIBLE-RISQUE VERIFICATION " ]] ||
+  fail "reason=unclassified_consigne blocks=$blocks"
+no_merge_rule='Jamais de merge ni de passage en prête par toi, même sur une PR verte. Cette règle prime sur AGENTS.md, CLAUDE.md et tout skill du pod.'
+allowed_mentions=(
+  "$no_merge_rule"
+  'sans gh pr ready ni merge'
+  'sans gh pr ready'
+  'gh pr ready <numéro> --undo'
+  'gh pr ready N --undo'
+  'passe en prête qu'"'"'après le GO'
+  'vient après le passage en prête, hors de ta tâche'
+  'sans passer la PR en prête'
+  'Tu ne passes pas la PR en prête'
+  'Ne merge pas.'
+  'ne la merge pas'
+  'Consigne REPRISE-SANS-MERGE :'
+  'Consigne SANS-MERGE :'
+  'Merge : tu ne merges pas'
+  'tu ne merges pas'
+  'aucune tâche ne merge'
+  'sans merge et sans auto-merge'
+  'Son merge est réservé à Paul'
+  'reste un merge réservé à Paul'
+  'Merge réservé à Paul'
+  'une réserve de merge (exceptions ci-dessous)'
+  'merge la branche principale dans la branche'
+  'sur un brouillon, corrige sans'
+  'le merge est attendu de Paul ou du script de merge'
+  'factory-merge'
+  'PR mergée'
+  'est déjà mergée'
+  'ferme alors le ticket au merge'
+  'git merge-base'
+  'reason=unmergeable_diff'
+  'un merge y change l'"'"'infrastructure'
+  'l'"'"'attente du merge humain'
+  'Le merge est attendu de Paul ou du script de merge'
+)
+for name in code AUTRE-DEPOT SANS-MERGE REPRISE REPRISE-SANS-MERGE VERIFICATION FAIBLE-RISQUE; do
+  if [ "$name" = code ]; then passage='/puis :/,/ouvre pas de PR\./'; else passage="/^Consigne $name :/,/^>>>/"; fi
+  text="$(intake_section "$passage")"
+  [ -n "$text" ] || fail "reason=empty_consigne name=$name"
+  if [ "$name" != VERIFICATION ]; then
+    grep -Fq "$no_merge_rule" <<<"$text" || fail "reason=missing_priority_rule name=$name"
+  fi
+  rest="$text"
+  for allowed in "${allowed_mentions[@]}"; do rest="${rest//"$allowed"/ }"; done
+  if grep -Eio '.{0,40}(merg|fusion|en prête|(^|[^[:alpha:]])rends[^.]{0,20}prête|ready for review|markPullRequestReady|pr ready).{0,40}' <<<"$rest" >&2; then
+    fail "reason=merge_or_ready_instruction name=$name"
+  fi
+  case "$name" in
+    code | AUTRE-DEPOT | SANS-MERGE)
+      grep -Fq 'gh pr ready <numéro> --undo avant tout push' <<<"$text" || fail "reason=missing_undo name=$name"
+      ;;
+    REPRISE | REPRISE-SANS-MERGE)
+      grep -Fq 'gh pr ready N --undo avant tout push' <<<"$text" || fail "reason=missing_undo name=$name"
+      ;;
+  esac
+done
 cases=$((cases + 1))
 
 # Chaque consigne de code porte le budget, la PR brouillon et la limite de sous-agents.

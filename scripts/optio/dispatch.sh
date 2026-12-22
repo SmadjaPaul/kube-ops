@@ -181,8 +181,7 @@ readonly NATIVE_RESUME_REASON='reprise native Optio (autoResume, PLT-773)'
 # les politiques de docs/ et tout nouveau fichier restent sensibles.
 readonly LOW_RISK_JSON='{"agent-harness": {"allow": [
   "docs/eval-rejeu-2026-11-24.md",
-  "docs/factory-usage-report.md", "docs/proof-parallel-2026-11-22.md",
-  "docs/replay-candidates.md", "docs/replay-scope.md"]}}'
+  "docs/factory-usage-report.md", "docs/proof-parallel-2026-11-22.md"]}}'
 readonly NO_RETRY_REASON='relance refusée : la consigne enregistrée d une tâche Claude Code d un dépôt admis sur Pi peut ordonner un merge (PLT-639) ; reprendre le ticket par une tâche neuve'
 readonly NO_CHECKS_DELAY=900
 readonly NO_PR_PATTERN='did not open a pull request'

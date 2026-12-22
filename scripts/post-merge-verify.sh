@@ -152,5 +152,12 @@ case $PM_DECISION in
   NONE) ;;
 esac
 if [[ $PM_DECISION == NONE ]]; then echo "POST_MERGE=PASS"; exit 0; fi
-if [[ $PM_DECISION == NOTIFY ]]; then echo "POST_MERGE=BLOCKED"; exit 0; fi
+if [[ $PM_DECISION == NOTIFY ]]; then
+  # Non prouve n'est pas un succes : le job reste vert (aucun revert), l'avis se voit sur la page du run.
+  if [[ ${GITHUB_ACTIONS:-} == true ]]; then
+    echo "::warning title=Post-merge NON PROUVE::${short}: ${PM_REASON}"
+    [[ -z ${GITHUB_STEP_SUMMARY:-} ]] || printf '## Post-merge NON PROUVE\n\nCommit `%s` : `%s`. Ce job vert ne prouve pas le deploiement.\n' "$short" "$PM_REASON" >>"$GITHUB_STEP_SUMMARY"
+  fi
+  echo "POST_MERGE=BLOCKED"; exit 0
+fi
 echo "POST_MERGE=FAIL"; exit 1
