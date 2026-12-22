@@ -7,7 +7,10 @@
 # politique est `clusterwide-dns-kubeapi` est un besoin sans regle precise.
 #
 # Usage : bash scripts/arc-runner-flows.sh [MINUTES] [INTERVALLE_S]     (defaut 60 et 10)
-#   KUBECTL_RO=<commande>  remplace scripts/kubectl-ro.sh (tests)
+#   MINUTES : duree totale du releve ; INTERVALLE_S : pause entre deux lectures.
+#   KUBECTL_RO_SCRIPT=<chemin> remplace scripts/kubectl-ro.sh (tests seulement).
+# Droits : identite agent-operator de scripts/kubectl-ro.sh. Ouvre un port-forward vers hubble-relay ;
+# aucun exec, aucun objet cree ou modifie dans le cluster.
 # Sortie : COVERAGE par lecture sur stderr ; tableau TSV et FLOW_SURVEY=... sur stdout.
 # PARTIAL : une lecture a echoue, a atteint 1000 lignes, ou le tampon est plus court que l'intervalle :
 # l'absence d'un flux n'est alors pas une preuve. Codes : 0 COMPLETE, 1 PARTIAL, 2 usage.
@@ -15,21 +18,23 @@ set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 minutes=${1:-60}; every=${2:-10}
 [[ $minutes =~ ^[0-9]+$ && $every =~ ^[1-9][0-9]*$ ]] || { echo "usage: arc-runner-flows.sh [MINUTES] [INTERVALLE_S]" >&2; exit 2; }
-ro() { if [[ -n ${KUBECTL_RO:-} ]]; then "$KUBECTL_RO" "$@"; else bash "$here/kubectl-ro.sh" "$@"; fi; }
+# shellcheck source=scripts/lib/kube-read.sh
+. "$here/lib/kube-read.sh"
 from=()
 for ns in arc-runners arc-runners-agent-harness arc-runners-atlas arc-runners-ha-config \
   arc-runners-kube-ops arc-runners-kube-ops-pr arc-runners-website; do from+=(--from-namespace "$ns"); done
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+kro_session_begin "$tmp" # un seul preflight par session, renouvele a son expiration
 : >"$tmp/all"; reads=0; bad=0; min_cover=""
 start=$(date +%s); end=$((start + minutes * 60)); last=$start
 while :; do
   reads=$((reads + 1)); now=$(date +%s); gap=$((now - last)); last=$now
   # Couverture reelle = taille du tampon / debit : « Current/Max Flows: 4,095/4,095 », « Flows/s: 41.2 ».
-  ro hubble status >"$tmp/status" 2>/dev/null || : >"$tmp/status"
+  kro hubble status >"$tmp/status" 2>/dev/null || : >"$tmp/status"
   size=$(tr -d , <"$tmp/status" | sed -nE 's#.*Max Flows: *[0-9]+/([0-9]+).*#\1#p')
   rate=$(tr -d , <"$tmp/status" | sed -nE 's#.*Flows/s: *([0-9.]+).*#\1#p')
   cover=$(awk -v m="${size:-0}" -v r="${rate:-0}" 'BEGIN {if (m > 0 && r > 0) printf "%d", m / r}')
-  if ! ro hubble observe "${from[@]}" --type policy-verdict --traffic-direction egress --to-ip 10.0.0.0/8 --last 1000 --output jsonpb >"$tmp/one" 2>"$tmp/err"; then
+  if ! kro hubble observe "${from[@]}" --type policy-verdict --traffic-direction egress --to-ip 10.0.0.0/8 --last 1000 --output jsonpb >"$tmp/one" 2>"$tmp/err"; then
     bad=$((bad + 1)); echo "READ=FAIL n=$reads $(tail -1 "$tmp/err" | cut -c1-160)" >&2
   elif (( $(wc -l <"$tmp/one") >= 1000 )); then bad=$((bad + 1)); echo "READ=TRUNCATED n=$reads" >&2; fi
   jq -c 'select(.flow != null) | .flow' "$tmp/one" >>"$tmp/all" 2>/dev/null || bad=$((bad + 1))

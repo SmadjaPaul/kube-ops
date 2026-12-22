@@ -72,6 +72,10 @@ def errors(base, policies, clusterwide, rollback):
                             for v in values for port in ports if (s, v, port) not in allowed]
                 if not any(k.startswith("to") and k != "toPorts" for k in rule):
                     out.append(f"{p['metadata']['name']}: egress rule without destination")
+    # Seul acces prive sans autre garde : les jobs Home Assistant en dependent.
+    if not any("homelab-iac-pilot-arc" in targets(p) and "host" in (r.get("toEntities") or []) and "8123" in str(r.get("toPorts"))
+               for p in policies for r in p["spec"].get("egress") or []):
+        out.append("homelab-iac-pilot-arc: Home Assistant rule missing")
     out += [f"{s}: no DNS rule with the DNS proxy" for s in sorted(set(sets) - dns)]
     back = set(rollback["spec"]["endpointSelector"]["matchExpressions"][0]["values"])
     if back != runner_ns:
@@ -96,11 +100,12 @@ def anywhere(b, p, c, r): p[-1]["spec"]["egress"].append({"toPorts": [{"ports": 
 def node(b, p, c, r): p[-1]["spec"]["egress"].append({"toEntities": ["host"]})
 def no_dns(b, p, c, r):
     for x in p: x["spec"]["egress"] = [e for e in x["spec"]["egress"] if "53" not in str(e.get("toPorts"))]
+def no_ha(b, p, c, r): p[:] = [x for x in p if x["metadata"]["name"] != "arc-runners-homelab-iac-pilot-home-assistant"]
 def other_global(b, p, c, r): c.append({"kind": b["kind"], "metadata": {"name": "x"}, "spec": {"endpointSelector": {}, "egress": [{"toEntities": ["all"]}]}})
 def stale_rollback(b, p, c, r): r["spec"]["endpointSelector"]["matchExpressions"][0]["values"].pop()
-for m in (no_exclusion, wide, anywhere, node, no_dns, other_global, stale_rollback):
+for m in (no_exclusion, wide, anywhere, node, no_dns, no_ha, other_global, stale_rollback):
     assert mutate(m), f"self-test: {m.__name__} accepted"
-print(f"ARC_RUNNERS_NETWORK=PASS scale_sets={len(sets)} namespaces={len(runner_ns)} mutations=7")
+print(f"ARC_RUNNERS_NETWORK=PASS scale_sets={len(sets)} namespaces={len(runner_ns)} mutations=8")
 PY
 python3 -I "$tmp/check.py"
 
@@ -113,7 +118,7 @@ if [[ $2 == status ]]; then echo "Current/Max Flows: 4,095/4,095 (100.00%)"; ech
 f='{"flow":{"uuid":"%s","verdict":"FORWARDED","IP":{"destination":"10.0.20.51"},"l4":{"TCP":{"destination_port":8006}},"source":{"namespace":"arc-runners","labels":["k8s:actions.github.com/scale-set-name=homelab-infra-ci-arc"]},"destination":{"labels":["reserved:world"]},"egress_allowed_by":[{"name":"clusterwide-dns-kubeapi"}]}}\n'
 printf "$f" a; printf "$f" a; printf "$f" b
 SH
-chmod +x "$tmp/ro"; export KUBECTL_RO="$tmp/ro"
+chmod +x "$tmp/ro"; export KUBECTL_RO_SCRIPT="$tmp/ro"
 out=$(bash scripts/arc-runner-flows.sh 0 1 2>/dev/null)
 grep -qxF "$(printf '2\tarc-runners\thomelab-infra-ci-arc\t10.0.20.51 reserved:world\t8006\tFORWARDED\tclusterwide-dns-kubeapi')" <<<"$out" || { echo "FAIL: flow table"; echo "$out"; exit 1; }
 grep -q '^FLOW_SURVEY=COMPLETE reads=1 .*min_buffer_s=390$' <<<"$out" || { echo "FAIL: coverage"; echo "$out"; exit 1; }
