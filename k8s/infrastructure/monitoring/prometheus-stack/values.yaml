@@ -82,6 +82,10 @@ defaultRules:
   # a labelled series with an unlabelled one and return nothing.
   # The kubelet alerts read `kubernetesSystem` (group kubernetes-system-kubelet); the chart
   # key `kubelet` only covers the recording rules of kubelet.rules, so it is left out.
+  # `kubeApiserverBurnrate` is active and left out on purpose: in the pinned chart (96.2.1) its
+  # group renders 15 recording rules (apiserver_request:burnrate*) and 0 alerts. The alerts that
+  # read them (KubeAPIErrorBudgetBurn) belong to `kubeApiserverSlos`, labelled below and off.
+  # alertmanager-watchdog-promtool-test.sh fails if a group left out renders an alert.
   additionalRuleGroupLabels:
     alertmanager: {automation: investigate}
     configReloaders: {automation: investigate}
@@ -118,7 +122,7 @@ defaultRules:
     # deliberately tight on the single node. Throttling stays visible in dashboards.
     cpuThrottlingHigh: false
     kubeApiserverAvailability: false
-    kubeApiserverBurnrate: true
+    kubeApiserverBurnrate: true # recording rules only, no alert: no `automation` label
     kubeApiserverSlos: false
     # Revue séries 2026-11-23: recording rules with no reader in any rule,
     # alert or dashboard (~1.9k series). Raw cAdvisor/apiserver metrics stay.
