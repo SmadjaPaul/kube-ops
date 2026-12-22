@@ -50,6 +50,6 @@ gw=k8s/infrastructure/network/gateway/gw-external.yaml
 [[ "$(yq '[.spec.listeners[].allowedRoutes.namespaces | select(.from != "Selector" or .selector.matchExpressions[0].key != "smadja.dev/preview" or .selector.matchExpressions[0].operator != "NotIn")] | length' $gw)" == 0 ]] || bad "Gateway external: a listener admits preview namespaces"
 
 # 6. le patch HTTPRoute de l'ApplicationSet force Gateway/internal (tant que Access n'est pas prouve)
-yq '.spec.template.spec.sources[0].kustomize.patches[] | select(.target.kind == "HTTPRoute") | .patch' $set_dir/previews-applicationset.yaml | grep -q 'name: internal' || bad "previews appset: HTTPRoute parent is not internal"
+grep -q 'name: internal' < <(yq '.spec.template.spec.sources[0].kustomize.patches[] | select(.target.kind == "HTTPRoute") | .patch' $set_dir/previews-applicationset.yaml) || bad "previews appset: HTTPRoute parent is not internal"
 
 exit $fail
