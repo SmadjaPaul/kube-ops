@@ -54,12 +54,14 @@ agentgateway_json="$(mktemp)"
 ci_writes_json="$(mktemp)"
 dashboards_json="$(mktemp)"
 factory_dashboard_json="$(mktemp)"
+factory_prometheus_json="$(mktemp)"
+mutated_json="$(mktemp)"
 agentgateway_dashboard_json="$(mktemp)"
 agentgateway_app_json="$(mktemp)"
 agentgateway_config_yaml="$(mktemp)"
 agentgateway_podmonitor_json="$(mktemp)"
 trap 'rm -f "$catalog_json" "$factory_json" "$agentgateway_json" "$ci_writes_json" "$dashboards_json" \
-  "$factory_dashboard_json" "$agentgateway_dashboard_json" "$agentgateway_app_json" \
+  "$factory_dashboard_json" "$factory_prometheus_json" "$mutated_json" "$agentgateway_dashboard_json" "$agentgateway_app_json" \
   "$agentgateway_config_yaml" "$agentgateway_podmonitor_json"' EXIT
 
 yq -o=json eval-all '[select(.kind == "ConfigMap")]' "$catalog" >"$catalog_json"
@@ -277,7 +279,73 @@ check_no_invented_label() { # <dashboard json> <metric prefix> <dashboard name> 
   done <<<"$(jq -r '[.panels[].targets[]?.expr | select(test("^minimax_quota_") | not)] | .[]' "$dashboard")"
 }
 
-check_no_invented_label "$factory_dashboard_json" 'optio_' 'Factory Optio' 'Optio 0.26.4'
+# --- Factory Optio, delivery indicators (PLT-578) ----------------------------
+# The only Loki queries this dashboard may hold: the `factory_dora_*` lines that
+# the factory-dora CronJob prints in its own log, read through ${DS_LOKI}, in one
+# fixed query shape. The metrics and the labels below are the ones emitted by
+# scripts/factory_dora.py of agent-harness at the commit pinned by the CronJob.
+# Every other Loki target is refused; every other target keeps the check above.
+split_delivery_targets() { # <dashboard json> -> the dashboard without its admitted Loki targets
+  jq -e '
+    {
+      window_end_timestamp_seconds: [], deployments_per_day: [], lead_time_median_seconds: [],
+      change_failure_ratio: [], recovery_time_median_seconds: [], rework_ratio: [], ci_first_pass_ratio: [],
+      cost_per_delivered_ticket_usd: ["basis", "label", "estimate"],
+      status: ["indicator", "status"],
+      case: ["indicator", "repo", "pr", "result"]
+    } as $emitted |
+    {type: "loki", uid: "${DS_LOKI}"} as $source |
+    ("^last_over_time\\(\\{namespace=\"monitoring\", container=\"factory-dora\"\\} " +
+      "\\|~ \"\\^factory_dora_(?<metric>[a-z_]+)\\[\\{ \\]\"" +
+      "(?<stages>( \\| regexp `(?<l>[a-z]+)=\"\\(\\?P<\\k<l>>\\[\\^\"\\]\\*\\)\"`| \\| indicator=`[a-z_]+`)*)" +
+      " \\| regexp ` \\(\\?P<value>\\[0-9\\.e\\+-\\]\\+\\)\\$` \\| unwrap value \\[26h\\]\\)" +
+      " by \\((?<by>[a-z,]+)\\)( \\* 1000)?$") as $shape |
+    def delivery:
+      (.expr // "") as $expr |
+      (has("datasource") | not) and ($expr | test($shape)) and
+      ($expr | capture($shape)) as $q |
+      [$q.stages | scan("\\?P<([a-z]+)>") | .[0]] as $read |
+      ($emitted | has($q.metric)) and
+      ($read - $emitted[$q.metric] == []) and
+      (($q.by | split(",")) - $read - ["container"] == []);
+    def loki: tostring | test("loki"; "i");
+    ([.templating.list[] | select(.name == "DS_LOKI")] | length == 1 and all(.type == "datasource" and .query == "loki")) as $named |
+    .panels |= map(.datasource as $panel | if has("targets") then
+      .targets |= map(select(($named and $panel == $source and delivery) | not))
+    else . end) |
+    [.panels[] | .datasource as $panel | .targets[]? | select((.datasource // $panel) | loki) | .expr] as $refused |
+    if $refused == [] then . else
+      error("the Factory Optio dashboard has a Loki query outside the delivery indicators: " + ($refused | join(" ; ")))
+    end
+  ' "$1"
+}
+
+split_delivery_targets "$factory_dashboard_json" >"$factory_prometheus_json" || exit 1
+check_no_invented_label "$factory_prometheus_json" 'optio_' 'Factory Optio' 'Optio 0.26.4'
+
+# Negative cases: each change must be refused, or the exception above is too wide.
+refuse_delivery() { # <case> <jq change of the Factory Optio dashboard>
+  jq "(.panels[] | select(.title == \"CI green on first pass\")) |= ($2)" "$factory_dashboard_json" >"$mutated_json"
+  if cmp -s <(jq -S . "$factory_dashboard_json") <(jq -S . "$mutated_json"); then
+    echo "the negative case changes nothing: $1" >&2
+    exit 1
+  fi
+  if (split_delivery_targets "$mutated_json" >"$factory_prometheus_json" &&
+    check_no_invented_label "$factory_prometheus_json" 'optio_' 'Factory Optio' 'Optio 0.26.4') 2>/dev/null; then
+    echo "the Factory Optio dashboard contract accepts: $1" >&2
+    exit 1
+  fi
+}
+refuse_delivery 'another Loki source' '.datasource.uid = "other-loki"'
+refuse_delivery 'a source set on the target' '.targets[0].datasource = {type: "loki", uid: "other-loki"}'
+refuse_delivery 'the delivery query on Prometheus' '.datasource = {type: "prometheus", uid: "prometheus"}'
+refuse_delivery 'the logs of another container' '.targets[0].expr |= sub("factory-dora"; "optio-api")'
+refuse_delivery 'the logs of another namespace' '.targets[0].expr |= sub("monitoring"; "optio")'
+refuse_delivery 'a metric the job does not emit' '.targets[0].expr |= sub("ci_first_pass_ratio"; "invented_ratio")'
+refuse_delivery 'a label the metric does not carry' '.targets[0].expr |= sub("by \\(container\\)"; "by (repo)")'
+refuse_delivery 'a raw log query' '.targets[0].expr = "{namespace=\"monitoring\", container=\"factory-dora\"}"'
+refuse_delivery 'a Loki query that names an Optio metric' '.targets[0].expr = "{namespace=\"optio\"} |= \"optio_tasks_total\""'
+refuse_delivery 'a second query added to an admitted one' '.targets[0].expr += " or vector(0)"'
 
 # PLT-949: the MiniMax quota panels read json_exporter series. Each one must exist in the exporter
 # configuration (metric name, or metric name followed by the key of its `values`).
@@ -415,6 +483,15 @@ jq -e '
 }
 
 check_no_invented_label "$agentgateway_dashboard_json" 'agentgateway_' 'Agentgateway' 'Agentgateway v1.6.0'
+
+# The Loki exception stops at Factory Optio (PLT-578): this dashboard refuses the same panel.
+jq --slurpfile factory "$factory_dashboard_json" \
+  '.panels += [$factory[0].panels[] | select(.title == "CI green on first pass")]' \
+  "$agentgateway_dashboard_json" >"$mutated_json"
+if (check_no_invented_label "$mutated_json" 'agentgateway_' 'Agentgateway' 'Agentgateway v1.6.0') 2>/dev/null; then
+  echo "the Agentgateway dashboard contract accepts a delivery indicator query" >&2
+  exit 1
+fi
 
 # The source of the metrics must exist in the repository, otherwise the panels
 # stay empty: the custom field `api_key`, the scraped port and its network
