@@ -94,8 +94,8 @@ spec:
         createdb: false
         createrole: false
         passwordSecret: {name: pg-orilue--src}
-      # PLT-1022 : preuve d'isolation d'un jour (docs/operations/orilue-api.md). Sans inRoles ici : la
-      # migration 0001 d'Orilue refuse un membre de orilue_runtime.
+      # PLT-1022 : preuve d'isolation d'un jour (docs/operations/orilue-api.md). inRoles est ajoute apres les
+      # migrations : la 0001 d'Orilue refuse un membre de orilue_runtime.
       - name: orilue_owner
         ensure: present
         login: false
@@ -121,6 +121,7 @@ spec:
         createdb: false
         createrole: false
         passwordSecret: {name: pg-orilue--api}
+        inRoles: [orilue_runtime]
       - name: freelance
         ensure: present
         login: true

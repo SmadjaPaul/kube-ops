@@ -5,3 +5,4 @@ resources:
   - networkpolicy.yaml
   - pipeline.yaml
   - alerts.yaml
+  - ../../../optional/orilue-api  # PLT-1022

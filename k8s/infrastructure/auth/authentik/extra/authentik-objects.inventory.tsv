@@ -135,3 +135,9 @@ outpost	authentik Embedded Outpost
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/services-media/prowlarr
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/services-media/radarr
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/services-media/sonarr
+application	orilue-api
+provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/platform/orilue-api
+application	orilue-proof-agent
+provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/platform/orilue-proof-agent
+application	orilue-proof-other
+provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/platform/orilue-proof-other

@@ -9,7 +9,7 @@ metadata:
   labels: {app.kubernetes.io/name: orilue-api, app.kubernetes.io/part-of: orilue}
   annotations: {secret.reloader.stakater.com/reload: orilue-api-db}
 spec:
-  replicas: 0
+  replicas: 1
   revisionHistoryLimit: 2
   selector: {matchLabels: {app.kubernetes.io/name: orilue-api}}
   template:
@@ -27,15 +27,16 @@ spec:
       imagePullSecrets: [{name: orilue-api-ghcr-pull}]
       containers:
         - name: api
-          image: ghcr.io/smadjapaul/orilue-api:f54a3b6fe84cdb1e31657d1300781f6d9850aaaa@sha256:6eb7403ad12f233e22842cda7204ae378bacaed6700bc05f211fee3125997000
+          image: ghcr.io/smadjapaul/orilue-api:c5e6869d75e8f29a2d1ca71294e9fc52708b25d3@sha256:0e48fb23939b6a752d330a2478b738b2cce87fbb2838eac78553f53225701f70
           ports: [{name: http, containerPort: 8080, protocol: TCP}]
           # Noms lus par l'image (src/orilue/entrypoints/api/settings.py) ; libpq lit PG* (Secret).
-          # ORILUE_OIDC_DELEGATED_PARTIES est absent : tout jeton d'agent est refuse.
+          # PLT-1022 : seul le client agent FICTIF est delegue ; la PR de retrait l'enleve.
           env:
             - {name: ORILUE_OIDC_ISSUER, value: "https://auth.smadja.dev/application/o/orilue-api/"}
             - {name: ORILUE_OIDC_AUDIENCE, value: orilue-api}
             - {name: ORILUE_OIDC_JWKS_URL, value: "https://auth.smadja.dev/application/o/orilue-api/jwks/"}
             - {name: ORILUE_OIDC_AUTHORIZED_PARTIES, value: orilue-api}
+            - {name: ORILUE_OIDC_DELEGATED_PARTIES, value: orilue-proof-agent}
             - {name: ORILUE_READ_SCOPE, value: orilue.read}
             - {name: PYTHONDONTWRITEBYTECODE, value: "1"}
           envFrom: [{secretRef: {name: orilue-api-db}}]

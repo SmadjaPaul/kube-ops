@@ -89,4 +89,6 @@ configMapGenerator:
       - ./blueprints/apps-lasuite-drive.yaml
       - ./blueprints/apps-lasuite-e2e.yaml
       - ./blueprints/apps-librechat.dormant.yaml
+      # PLT-1022 : TEMPORAIRE, preuve d'isolation d'un jour. La PR de retrait met tout en state: absent.
+      - ./blueprints/apps-orilue-proof.yaml
       - ./blueprints/apps-retired.yaml
