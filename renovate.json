@@ -345,7 +345,7 @@
       "groupName": null
     },
     {
-      "description": "BookOrbit : PR individuelle, sans attendre le lot du week-end. ghcr.io ne donne pas de date de publication : avec `minimumReleaseAge` et le comportement par défaut, la mise à jour reste en attente sans fin, et sort du lot sans trace. D'où `timestamp-optional`.",
+      "description": "BookOrbit : PR individuelle, sans attendre le lot du week-end. ghcr.io ne donne pas de date de publication : avec `minimumReleaseAge` et le comportement par défaut, la mise à jour reste en attente sans fin, et sort du lot sans trace. D'où `timestamp-optional` : le délai de 3 jours n'est plus imposé, la checklist le demande.",
       "matchPackageNames": [
         "ghcr.io/bookorbit/bookorbit"
       ],
@@ -355,7 +355,7 @@
       ],
       "minimumReleaseAgeBehaviour": "timestamp-optional",
       "prBodyNotes": [
-        "### Checklist avant merge (application à état)\n\n- [ ] Version de Node de l'image relevée, égale ou supérieure à celle de `.nvmrc`\n- [ ] Migrations de base entre les deux versions lues\n- [ ] Sauvegarde récente de la base et des fichiers vérifiée\n- [ ] Retour arrière décrit (une migration jouée ne se défait pas toujours)"
+        "### Checklist avant merge (application à état)\n\n- [ ] Version publiée depuis au moins 3 jours, sauf correctif de sécurité (Renovate n'attend plus ce délai ici)\n- [ ] Version de Node dans l'image relevée ; refuser 26.0.0 à 26.15.0 ; changement de majeure examiné\n- [ ] Migrations de base entre les deux versions lues\n- [ ] Sauvegarde récente de la base et des fichiers vérifiée\n- [ ] Retour arrière décrit (une migration jouée ne se défait pas toujours)"
       ]
     },
     {
@@ -371,7 +371,7 @@
         "at any time"
       ],
       "prBodyNotes": [
-        "### Checklist avant merge (application à état)\n\n- [ ] Version de Node de l'image relevée, égale ou supérieure à celle de `.nvmrc`\n- [ ] Migrations de base entre les deux versions lues\n- [ ] Sauvegarde récente de la base et des fichiers vérifiée\n- [ ] Retour arrière décrit (une migration jouée ne se défait pas toujours)"
+        "### Checklist avant merge (application à état)\n\n- [ ] Les quatre versions (tag Git et trois images) sont égales\n- [ ] Version de Node dans l'image relevée ; refuser 26.0.0 à 26.15.0 ; changement de majeure examiné\n- [ ] Migrations de base entre les deux versions lues\n- [ ] Sauvegarde récente de la base et des fichiers vérifiée\n- [ ] Retour arrière décrit (une migration jouée ne se défait pas toujours)"
       ]
     },
     {

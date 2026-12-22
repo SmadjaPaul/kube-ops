@@ -196,6 +196,8 @@ test('BookOrbit et SparkyFitness : PR proposee sans attente cachee, avec checkli
     assert.ok(!r.dependencyDashboardApproval);
     assert.match(r.prBodyNotes.join('\n'), /Node[^]*Migrations[^]*Sauvegarde/);
   }
+  assert.match(bookorbit.prBodyNotes.join(), /au moins 3 jours/);
+  assert.match(sparky.prBodyNotes.join(), /quatre versions/);
 });
 
 test('SparkyFitness : le chart et les trois images sont lus par les gestionnaires regex', async () => {
