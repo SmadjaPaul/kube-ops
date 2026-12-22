@@ -1,8 +1,8 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: pg-shared-restore-drill
-# Drill de rotation termine (29/11). Retrait en trois PR : celle-ci retire les Jobs et leurs cles, et
-# leve Prune=false,Delete=false du Cluster ; la suivante reduit le rendu ; la derniere retire le dossier.
+# Drill de rotation termine (29/11). Retrait en trois PR (protection, ressources, dossier). Etape 1 :
+# Prune=false,Delete=false leve sur le Cluster ; Job de rotation retire (spec.template immuable).
 resources:
   - namespace.yaml
   - externalsecrets.yaml
@@ -10,3 +10,5 @@ resources:
   - objectstore.yaml
   - cluster.yaml
   - networkpolicy.yaml
+  - verify-job.yaml
+  - optio-rotation-keys.yaml
