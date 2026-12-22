@@ -137,6 +137,8 @@ tests/harness/optio-clusterwide-exclusion-test.sh
 tests/harness/optio-metrics-contract-test.sh
 tests/harness/optio-triage-watch-test.sh
 tests/harness/optio-select-actions-test.sh
+# PLT-979 : garde de la sortie bornée du passage hebdomadaire /harness-triage.
+tests/harness/optio-harness-triage-guard-test.sh
 tests/harness/optio-ticket-quality-audit-test.sh
 tests/harness/optio-pr-scope-check-test.sh
 tests/harness/optio-pr-scope-preflight-test.sh
