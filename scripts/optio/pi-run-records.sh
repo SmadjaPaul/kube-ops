@@ -8,11 +8,13 @@
 #
 # Le journal contient aussi la sortie de l'agent : une ligne n'est donc pas crue.
 # Seuls les champs du contrat sortent, validés un à un (listes fermées, motifs,
-# entiers), et `task_id` doit être celui de la tâche lue. Une ligne invalide est
-# comptée, jamais affichée.
+# entiers), et `task_id` doit être celui de la tâche lue. `repo` et `ticket` viennent
+# de la tâche Optio, pas du journal ; `branch` ne sort que si elle est celle de la tâche
+# (`optio/task-<id>`), car l'API ne la donne pas. Un préfixe de jeton connu fait
+# refuser la ligne. Une ligne refusée est comptée, jamais affichée.
 #
-# Issue : un run `completed` devient `pr_merged` ou `pr_refused` quand Optio donne la
-# PR de la tâche mergée ou fermée ; l'émetteur laisse ces deux valeurs au collecteur.
+# Issue : le dernier run `completed` d'une tâche devient `pr_merged` ou `pr_refused`
+# quand Optio donne sa PR mergée ou fermée. Une PR compte donc une fois par tâche.
 #
 # Usage : bash scripts/optio/pi-run-records.sh [--hours N] [--api-url URL]
 #   --hours N   tâches Pi actives depuis N heures (168 par défaut).
@@ -29,6 +31,8 @@ set -euo pipefail
 readonly DEFAULT_API_URL="http://optio-api.optio.svc.cluster.local:4000"
 readonly TASK_LIMIT=200
 readonly LOG_LIMIT=100
+# Un run réel coûte bien moins ; au-delà, la ligne est refusée.
+readonly MAX_USD=100
 
 warn() { echo "pi-run-records: $*" >&2; }
 die_usage() {
@@ -81,7 +85,11 @@ jq -c --argjson hours "$hours" --argjson limit "$TASK_LIMIT" '
   | map(. + {at: ((.updatedAt | epoch) // (.createdAt | epoch))}) as $all
   | {truncated: (($all | length) >= $limit and ([$all[].at | numbers] | (length == 0 or min > $since))),
      tasks: [$all[] | select(.agentType == "pi" and (.at == null or .at >= $since))
-       | {id: (.id // "" | tostring), pr: (.prState // null)}
+       | {id: (.id // "" | tostring), pr: (.prState // null),
+          repo: ((.repoUrl // "" | tostring | sub("/+\\z"; "") | sub("\\.git\\z"; "") | split("/") | last // "")
+            | if test("\\A[A-Za-z0-9][A-Za-z0-9._-]{0,63}\\z") then . else null end),
+          ticket: ([(.ticketExternalId // "" | tostring | capture("\\A(?<t>(?:PLT|PRD)-[0-9]{1,7})\\z")?),
+            (.title // "" | tostring | capture("\\[(?<t>(?:PLT|PRD)-[0-9]{1,7})\\]")?)] | first | .t?)}
        | select(.id | test("\\A[A-Za-z0-9][A-Za-z0-9._-]{0,63}\\z"))]}
 ' "$work_dir/tasks.json" >"$work_dir/selection.json" 2>/dev/null ||
   { warn "task list malformed"; exit 1; }
@@ -97,6 +105,15 @@ readonly EXTRACT='
   def id: "[A-Za-z0-9][A-Za-z0-9._:-]{0,63}";
   def when: "[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z";
   def name: "[a-z][a-z0-9-]{0,31}";
+  # Liste de agent-harness, factory/harnesses/pi/extensions/failure-cause.mjs ; un code
+  # inconnu devient runner_exception, comme chez l emetteur.
+  def cause: . as $v | ["no_assistant_message", "not_settled", "aborted", "max_turns", "max_tool_calls",
+    "output_truncated", "model_timeout", "quota_exhausted", "gateway_auth", "gateway_unreachable",
+    "model_server_error", "model_error", "rate_limited", "output_not_json", "schema_invalid_after_repair",
+    "no_assistant_event", "terminated", "killed", "runner_exception"]
+    | if index([$v]) != null then $v else "runner_exception" end;
+  def no_token: if any(.. | strings; test("(?<![A-Za-z0-9])(?:gh[pousr]_|github_pat_|glpat-|sk-|xox[abeprs]-|AKIA|ASIA|AIza|dp\\.[a-z]+\\.|lin_|npm_|hv[sb]\\.|eyJ)"))
+    then error("token") else . end;
   def event:
     .attrs.failure_cause as $cause
     | (.attrs.outcome | oneof(["completed", "error", "error_max_turns"])) as $outcome
@@ -109,10 +126,10 @@ readonly EXTRACT='
         source: (.source | oneof(["optio"])),
         actor: {kind: "agent", id: "pi-runner"},
         correlation: ({
-          ticket: (.correlation.ticket | m("(?:PLT|PRD)-[0-9]{1,7}")),
-          task_id: (.correlation.task_id | oneof([$task])),
-          repo: (.correlation.repo | m("[A-Za-z0-9][A-Za-z0-9._-]{0,63}")),
-          branch: (.correlation.branch | m("[A-Za-z0-9][A-Za-z0-9._/-]{0,99}")),
+          ticket: $of.ticket,
+          task_id: (.correlation.task_id | oneof([$of.id])),
+          repo: $of.repo,
+          branch: (.correlation.branch | if . == "optio/task-" + $of.id then . else null end),
           session_id: (.correlation.session_id | m(id))
         } | compact),
         model: {
@@ -123,27 +140,26 @@ readonly EXTRACT='
         usage: (.usage | {input_tokens: (.input_tokens | n), output_tokens: (.output_tokens | n),
           cache_read_tokens: (.cache_read_tokens | n), cache_write_tokens: (.cache_write_tokens | n)}),
         cost: {
-          amount_usd: (.cost.amount_usd | if . == null or (type == "number" and . >= 0) then . else error("cost") end),
+          amount_usd: (.cost.amount_usd | if . == null or (type == "number" and . >= 0 and . <= $max_usd) then . else error("cost") end),
           basis: (.cost.basis | oneof(["imputed_subscription", "api_list_price_estimate"])),
           estimate: true
         },
         attrs: ({
           harness: "pi",
-          outcome: (if $outcome != "completed" then $outcome
-            elif $pr == "merged" then "pr_merged" elif $pr == "closed" then "pr_refused" else $outcome end),
+          outcome: $outcome,
           turns: (.attrs.turns | n),
           skills: [.attrs.skills | arrays | .[] | m("[a-z0-9][a-z0-9-]{0,31}") | strings][:24],
           corrections: (.attrs.corrections | n),
           tool_calls: (.attrs.tool_calls | n),
           tool_errors: (.attrs.tool_errors | n),
           session_mode: (.attrs.session_mode | oneof(["new", "resumed"])),
-          run_id: (.attrs.run_id | m(id)),
+          run_id: (.attrs.run_id | oneof([$of.id, null])),
           role: (.attrs.role | m(name)),
           profile: (.attrs.profile | m(name)),
           bundle_ref: (.attrs.bundle_ref | m("[A-Za-z0-9][A-Za-z0-9._:/@-]{0,127}"))
         } | compact
-          | .failure_cause = (if $outcome == "completed" then null else ($cause | m("[a-z][a-z0-9_]{0,63}") | req) end))
-      };
+          | .failure_cause = (if $outcome == "completed" then null else ($cause | cause) end))
+      } | no_token;
   .logs | if type != "array" then error("logs") else .[] end
   | .content | strings | select(startswith("FACTORY_PI_RECORD="))
   | (try (ltrimstr("FACTORY_PI_RECORD=") | fromjson | event) catch null)
@@ -152,26 +168,33 @@ readonly EXTRACT='
 : >"$work_dir/lines.ndjson"
 unread=0
 full=0
-while IFS=$'\t' read -r task pr; do
-  [ -n "$task" ] || continue
+while IFS= read -r of; do
+  task="$(jq -r .id <<<"$of")"
   if ! http_get "$api_url/api/tasks/$task/logs?search=FACTORY_PI_RECORD&limit=$LOG_LIMIT" "$work_dir/log.json" ||
-    ! jq -c --arg task "$task" --arg pr "$pr" "$EXTRACT" "$work_dir/log.json" >"$work_dir/one.ndjson" 2>/dev/null; then
+    ! jq -c --argjson of "$of" --argjson max_usd "$MAX_USD" "$EXTRACT" "$work_dir/log.json" >"$work_dir/one.ndjson" 2>/dev/null; then
     unread=$((unread + 1))
     continue
   fi
   cat "$work_dir/one.ndjson" >>"$work_dir/lines.ndjson"
   if [ "$(jq '.logs | length' "$work_dir/log.json")" -ge "$LOG_LIMIT" ]; then full=$((full + 1)); fi
-done < <(jq -r '.tasks[] | [.id, (.pr // "")] | @tsv' "$work_dir/selection.json")
+done < <(jq -c '.tasks[]' "$work_dir/selection.json")
 
 # Un rejeu du même run porte le même event_id : la ligne la plus récente gagne. La tâche
 # est dans la clé pour qu'une tâche ne puisse pas remplacer l'événement d'une autre.
-jq -cs 'map(objects) | group_by([.correlation.task_id, .event_id]) | map(max_by(.occurred_at))
+jq -cs --slurpfile s "$work_dir/selection.json" '
+  ($s[0].tasks | map({(.id): .pr}) | add // {}) as $pr
+  | map(objects) | group_by([.correlation.task_id, .event_id]) | map(max_by(.occurred_at))
+  | group_by(.correlation.task_id) | map(
+      ({merged: "pr_merged", closed: "pr_refused"}[$pr[.[0].correlation.task_id] // ""]) as $final
+      | ([.[] | select(.attrs.outcome == "completed")] | max_by(.occurred_at) | .event_id?) as $last
+      | .[] | if $final != null and .event_id == $last then .attrs.outcome = $final else . end)
   | sort_by(.occurred_at, .event_id) | .[]' "$work_dir/lines.ndjson" >"$work_dir/events.ndjson"
 cat "$work_dir/events.ndjson"
 
 summary="$(jq -cn --slurpfile s "$work_dir/selection.json" --slurpfile l "$work_dir/lines.ndjson" \
   --slurpfile e "$work_dir/events.ndjson" --argjson unread "$unread" --argjson full "$full" '
-  {tasks: ($s[0].tasks | length), records: ($e | length), rejected: ([$l[] | select(. == null)] | length),
+  {tasks: ($s[0].tasks | length), records: ($e | length),
+   prs: ([$e[] | select(.attrs.outcome | startswith("pr_")) | .correlation.task_id] | unique | length), rejected: ([$l[] | select(. == null)] | length),
    unread_logs: $unread, full_logs: $full, list_truncated: $s[0].truncated}')"
 echo "$summary" >&2
 if jq -e '.unread_logs > 0 or .full_logs > 0 or .list_truncated' <<<"$summary" >/dev/null; then
