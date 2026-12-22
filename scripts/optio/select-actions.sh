@@ -400,7 +400,8 @@ def dead_ticket_task:
   and (.state == "needs_attention" or (.state == "failed" and .agentType == "pi"));
 
 # PLT-603, assoupli : un budget de requêtes épuisé repart une fois à neuf ; au second, ticket à découper.
-def turns_hit: ((.errorMessage // "") | tostring | test("error_max_turns"));
+# Nommé dans la cause, avant la fin de stderr : même règle que dispatch.sh et triage.py.
+def turns_hit: ((((.errorMessage // "") | tostring | split("Agent stderr"))[0] // "") | test("error_max_turns"));
 
 # D-2026-12-17-01 : arrêts sur le budget de la tranche en cours. Une tâche qui a une PR ne compte pas ; le
 # dispatch met à 0 (turnStops) les tâches d'une tranche livrée depuis.

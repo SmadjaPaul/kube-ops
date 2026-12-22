@@ -1451,6 +1451,7 @@ class TriageTest(unittest.TestCase):
         cases = {
             "one stop": ([delivered, stopped(2, 3)], {}, False),
             "stopped before the delivery": ([stopped(1, 1), delivered, stopped(2, 3)], {}, False),
+            "two stops before the delivery": ([stopped(1, 1), stopped(3, 1), delivered, stopped(2, 3)], {}, False),
             "no stop": ([delivered], {}, False),
             "retried in place": ([delivered, stopped(2, 3)], {"t2": retried}, True),
             "two tasks": ([delivered, stopped(2, 3), stopped(3, 4)], {}, True),

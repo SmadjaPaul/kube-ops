@@ -278,6 +278,8 @@ ${1}" '{works: [range(2) | {name: "[PLT-900] Travail", state: "failed", agentTyp
 pi_echo 'error: test failed' 0
 pi_echo '{"event":"pi_runner_error","message":"rate_limited: gateway 429 (usage limit)"}' 1
 pi_echo 'error: test failed' 1 "You've hit your weekly limit · resets Dec 6, 5am (UTC)"
+# Même règle que dispatch.sh et triage.py : error_max_turns cité après « Agent stderr » ne dépense pas le budget.
+pi_echo 'grep error_max_turns' 1 "You've hit your weekly limit · resets Dec 6, 5am (UTC)"
 
 # PLT-603, assoupli : une tâche Pi finie sur error_max_turns repart une fois à neuf ;
 # après deux, plus aucune tentative.

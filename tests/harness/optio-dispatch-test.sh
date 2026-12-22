@@ -4052,6 +4052,7 @@ old_stop='task("t0"; "[PLT-642] Suite"; "needs_attention") + {createdAt: "2026-0
 # étiquette | tâches | exécutions de t2 | relances sur place | tâches neuves
 for variant in "first-stop|$delivered, $stopped|turns|1|0" "second-stop|$delivered, $stopped|turns turns|0|0" \
   "stop-before-delivery|$old_stop, $delivered, $stopped|turns|1|0" \
+  "two-stops-before-delivery|$old_stop, $old_stop + {id: \"t9\"}, $delivered, $stopped|turns|1|0" \
   "outages-then-turns|$delivered, $stopped|quota quota turns|0|1" \
   "normal|$delivered|turns|0|1"; do
   IFS='|' read -r label list causes retried created <<<"${variant//$'\n'/ }"
