@@ -150,8 +150,8 @@ jq -rn \
           "the Hermes key admits models beyond personal/default"),
     check(([ (($personal_admitted[0] // {}).budgets // [])[] | select(.name == "hermes-personal-t-6e91c2a8-daily-tokens" and .onBudgetExceeded == "Block" and .window.rolling == "24h" and .limit.unit == "Tokens" and .limit.amount == $personal_budget) ] | length) != 1;
           "the Hermes key budget does not match dailyTokenBudget in the tenant registry"),
-    check(([ $keys[] | select(.metadata.name == "optio") | .allowedModels[] | select(. == "text/fast" or . == "text/strong" or . == "code/frontier") ] | length) != 3;
-          "the optio key no longer admits the aliases it admitted before (text/fast, text/strong, code/frontier)"),
+    check(([ $keys[] | select(.metadata.name == "optio") | .allowedModels[] ] | sort) != ["text/fast", "text/strong", "text/strongest"];
+          "the optio key does not admit exactly text/fast, text/strong and text/strongest (no paid alias)"),
     check(([ $keys[] | select(.metadata.name == "optio") | .budgets[]?.name ] | sort) != ["optio-daily-tokens", "optio-daily-usd"];
           "the optio key does not keep exactly its token and USD budgets (a MiniMax model is not billed per token)") ] +
   # PLT-746: Engineering has a single subscription route, dedicated key and blocking cap.
