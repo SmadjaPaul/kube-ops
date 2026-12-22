@@ -65,7 +65,8 @@ supprime rien, ne merge rien et n'écrit rien dans Optio (requêtes `GET` seulem
    dans un résumé normal ne compte pas.
    Après un premier `error_max_turns` (D-2026-12-17-01), le ticket est libéré pour une seule relance : `/retry`
    par le dispatch (tâche Pi en échec) ou tentative neuve. Au second (deux tâches, ou une tâche relancée sur place,
-   lue dans `GET /api/tasks/:id/events`) : `Needs-operator`. Historique illisible : aucune écriture.
+   lue dans `GET /api/tasks/:id/events`) : `Needs-operator`. Historique illisible : erreur comptée et aucune écriture,
+   sauf `Needs-operator` si le plafond de tentatives est déjà atteint.
    **Plafonds du runner Pi** (PLT-667) — le runner nomme le plafond atteint : `max_turns: Pi turn limit reached
    (<n>) (error_max_turns)` et `max_tool_calls: Pi tool call limit reached (<n>)`. Le premier est classé « budget
    de requêtes épuisé », le second « plafond d'appels d'outils » ; un plafond est un budget épuisé et non un

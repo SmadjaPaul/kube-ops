@@ -1404,10 +1404,26 @@ class TriageTest(unittest.TestCase):
                 self.assertEqual([("id-PLT-1", "l-Needs-operator")], self.labelled(world))
                 self.assertIn("tentatives épuisées", world.writes[0][1]["input"]["body"])
 
-    def test_unreadable_retry_history_writes_nothing(self):
-        world = self.turns_pass([self.dead("PLT-1", 1, "failed", error=self.TURNS)], {"t1": 500})
-        self.assertEqual([], world.writes)
-        self.assertIn("historique des reprises illisible", self.output)
+    def test_unreadable_retry_history_is_an_error_and_writes_nothing(self):
+        for name, reply in (("HTTP 500", 500), ("events is not a list", {})):
+            with self.subTest(name):
+                world = self.turns_pass([self.dead("PLT-1", 1, "failed", error=self.TURNS)], {"t1": reply})
+                self.assertEqual([], world.writes)
+                self.assertEqual(1, self.summary["errors"])
+
+    def test_unreadable_retry_history_does_not_hold_back_an_exhausted_ticket(self):
+        tasks = [self.dead("PLT-1", 1), self.dead("PLT-1", 2, "failed", error=self.TURNS)]
+        world = self.turns_pass(tasks, {"t2": 500})
+        self.assertEqual([("id-PLT-1", "l-Needs-operator")], self.labelled(world))
+        self.assertEqual(1, self.summary["errors"])
+
+    def test_exhausted_note_counts_the_retry_in_place(self):
+        # A task left needs_attention may carry a retry too : its history is read.
+        for state in ("failed", "needs_attention"):
+            with self.subTest(state):
+                world = self.turns_pass([self.dead("PLT-1", 1, state, error=self.TURNS)],
+                                        {"t1": [{"trigger": "user_retry"}]})
+                self.assertIn("(1 hors quota, 1 relance(s) sur place)", world.writes[0][1]["input"]["body"])
 
     def test_pi_ceiling_failures_are_classified_by_their_ceiling(self):
         # PLT-667: the Pi runner names the ceiling it stopped at (agent-harness#135) :

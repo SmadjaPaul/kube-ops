@@ -530,11 +530,12 @@ deux relances.
 * **Consigne** (code, AUTRE-DEPOT, SANS-MERGE) : 150 requêtes au plus (budget Pi `repo-worker`, PLT-958), repli vers la 125e, plus petite tranche d'abord, PR en brouillon
   dès le premier commit, `gh pr ready` quand le travail est vérifié, 2 sous-agents au plus. C'est une consigne : le
   script ne compte pas les requêtes. Les consignes de revue, correction, reprise et vérification ne changent pas.
-* **Une seule relance** (D-2026-12-17-01) : une tâche de ticket en échec `error_max_turns` est relancée une fois,
-  sur place (`/retry`, tâche Pi) ou par une tentative neuve (PLT-533), jamais les deux. Au second
-  `error_max_turns`, plus de relance : commentaire et `Needs-operator`. Exception : une tâche Claude Code en échec
-  d'un dépôt admis sur Pi n'est pas relancée (PLT-639). Une reprise de PR (`[REPRISE …]`) arrêtée par ce budget
-  n'est pas recréée sur la même tête. Les corrections (3 au plus) et les vérifications (3 au plus) gardent leur
+* **Une seule relance** (D-2026-12-17-01) : le budget de tours est compté par ticket, sur les tâches sans PR.
+  Après un premier `error_max_turns`, une relance : sur place (`/retry`, tâche Pi en échec) ou par une tentative
+  neuve (PLT-533), jamais les deux. Au second, le dispatch ne relance plus et commente une tâche en échec ; le
+  triage (une passe par heure, `5 * * * *`) pose `Needs-operator`. Exception : une tâche Claude Code en échec d'un
+  dépôt admis sur Pi n'est pas relancée (PLT-639). Une reprise de PR (`[REPRISE …]`) arrêtée par ce budget n'est
+  pas recréée sur la même tête. Les corrections (3 au plus) et les vérifications (3 au plus) gardent leur
   règle.
 * **Revue** (PLT-603) : la consigne REVUE vise 30 requêtes, lit la PR par `gh pr view/diff/checks`, sans clone,
   test ni skill de tâche ; ce qu'elle ne peut pas juger est un défaut. C'est une consigne, pas un plafond.

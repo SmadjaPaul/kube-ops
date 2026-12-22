@@ -2570,6 +2570,44 @@ for retries in 0 1; do
   cases=$((cases + 1))
 done
 
+# Budget compté par ticket : après une tâche déjà arrêtée par le budget, la « tentative 2 » Pi arrêtée de même
+# n'est ni relancée sur place ni doublée. Dispatch avant le triage (In Progress, Todo), puis après lui.
+turns_two='def m: {completedAt: "2026-01-01T01:30:00.000Z",
+    errorMessage: "max_turns: Pi turn limit reached (150) (error_max_turns)"};
+  [task("t1"; "[PLT-900] Reprise du graphique de latence"; "needs_attention") + m,
+   task("t2"; "[PLT-900] Reprise du graphique de latence (tentative 2)"; "failed") + m + {agentType: "pi"}]'
+for order in started todo triaged; do
+  dir="$(setup_case "turns-ticket-$order" linear-one-ticket.json optio-tasks-empty.json github-pulls-empty.json)"
+  jq --arg o "$order" '.data.issues.nodes[0] |= (
+      .state = (if $o == "started" then {type: "started", name: "In Progress"}
+                else {type: "unstarted", name: "Todo"} end)
+      | if $o == "triaged" then .labels.nodes += [{name: "Needs-operator"}] else . end)' \
+    "$dir/linear.json" >"$dir/linear-retry.json"
+  [ "$order" != triaged ] || cp "$dir/linear-retry.json" "$dir/linear.json"
+  write_tasks "$dir" "$turns_two"
+  run_dispatch "$dir" --apply
+  expect_rc "$dir" 0 "turns-ticket-$order"
+  expect_counter "$dir" retried 0 "turns-ticket-$order"
+  expect_counter "$dir" created 0 "turns-ticket-$order"
+  expect_posts "$dir" "/retry" 0 "turns-ticket-$order"
+  cases=$((cases + 1))
+done
+
+# Reprises ou historique illisibles : ni relance, ni tâche neuve.
+for unread in linear-retry.json optio-events.json; do
+  dir="$(setup_case "turns-unread-${unread%.json}" linear-one-ticket.json optio-tasks-empty.json github-pulls-empty.json)"
+  jq '.data.issues.nodes[0].state = {type: "unstarted", name: "Todo"}' "$dir/linear.json" >"$dir/linear-retry.json"
+  printf '500\n' >"$dir/$unread.status"
+  write_tasks "$dir" '[task("p1"; "[PLT-900] Reprise du graphique de latence"; "failed")
+    + {agentType: "pi", completedAt: "2026-01-01T01:30:00.000Z",
+       errorMessage: "max_turns: Pi turn limit reached (150) (error_max_turns)"}]'
+  run_dispatch "$dir" --apply
+  expect_counter "$dir" retried 0 "turns-unread-$unread"
+  expect_counter "$dir" created 0 "turns-unread-$unread"
+  expect_posts "$dir" "/api/tasks" 0 "turns-unread-$unread"
+  cases=$((cases + 1))
+done
+
 # PR d'un autre dépôt laissée en brouillon : ni reprise ni silence.
 dir="$(new_case draft-other-repo)"
 harness_tasks "$dir" "$pr98"

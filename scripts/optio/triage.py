@@ -1057,10 +1057,10 @@ class Triage:
             if not TURNS_ERROR.search(str(task.get("errorMessage") or "")):
                 continue
             spent += 1
-            if (task.get("state") or "").lower() != "failed":
-                continue
             try:
                 events = self.optio(f"/api/tasks/{urllib.parse.quote(str(task.get('id')), safe='')}/events")["events"]
+                if not isinstance(events, list):
+                    return None
                 retries = sum(1 for event in events if event.get("trigger") == "user_retry")
                 spent += max(retries, int(task.get("retryCount") or 0))
             except (TriageError, ValueError, KeyError, TypeError, AttributeError):
@@ -1093,16 +1093,24 @@ class Triage:
         wrote = False
         # D-2026-12-17-01 : one relaunch after a spent turn budget (dispatch /retry or a new attempt), never two.
         spent = self.spent_turn_budgets(own)
+        exhausted = attempts >= MAX_TICKET_ATTEMPTS or len(own) >= MAX_TICKET_TASKS
+        in_place = 0
         if spent is None:
-            self.log(identifier, "historique des reprises illisible : ticket inchangé, relu au prochain passage")
-            return False
-        if spent >= 2 or attempts >= MAX_TICKET_ATTEMPTS or len(own) >= MAX_TICKET_TASKS:
+            self.counts["errors"] += 1
+            self.log(identifier, "historique des reprises illisible : relu au prochain passage")
+            if not exhausted:
+                return False
+        else:
+            in_place = spent - sum(1 for t in own if TURNS_ERROR.search(str(t.get("errorMessage") or "")))
+            exhausted = exhausted or spent >= 2
+        if exhausted:
             key = f"tentatives épuisées {task_id}"
             if self.seen(issue, key):
                 self.log(identifier, "tentatives épuisées, Needs-operator retiré : le dispatch ne crée plus de "
                          "tentative ; découper le ticket ou en créer un nouveau")
                 return False
-            self.comment(issue, f"{key} : {len(own)} tâches finies sans PR ({attempts} hors quota), la dernière "
+            retried = f", {in_place} relance(s) sur place" if in_place else ""
+            self.comment(issue, f"{key} : {len(own)} tâches finies sans PR ({attempts} hors quota{retried}), la dernière "
                          f"le {when}. Causes : {causes}. Geste attendu : lire la dernière session Optio, puis "
                          "préciser le critère de fin ou découper le ticket, et retirer Needs-operator ; le "
                          "dispatch ne crée plus de tentative pour ce ticket.", "block")

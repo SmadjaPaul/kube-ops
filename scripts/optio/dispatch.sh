@@ -25,8 +25,8 @@
 # le verdict que la tâche écrit dans ses journaux (ligne OPTIO_VERIF=) est posté dans
 # Linear par ce script, qui passe le ticket à Done si chaque critère est prouvé.
 #
-# PLT-603 : budget par tâche. Une tâche arrêtée par error_max_turns est relancée une fois
-# à neuf, jamais deux ; elle ne compte pas dans le breaker Pi (sorte neutre « budget ») ; une PR laissée en brouillon n'est pas relue et son ticket est prévenu une fois.
+# PLT-603, D-2026-12-17-01 : budget de tours. Un ticket arrêté par error_max_turns a une seule relance,
+# sur place (/retry) ou par une tâche neuve, jamais les deux ; elle ne compte pas dans le breaker Pi (sorte neutre « budget ») ; une PR laissée en brouillon n'est pas relue et son ticket est prévenu une fois.
 #
 # PLT-580 : une PR de kube-ops refusée par le seul check « pr-scope-check » (plafond de taille,
 # ligne « Taille justifiée : » absente (un gh pr edit de la description suffit), chemin réservé, ligne « Reste : ») ne reçoit ni correction, ni revue, ni reprise : aucun
@@ -1415,19 +1415,31 @@ plan_retries() {
   jq -s -c --argjson max "$MAX_RETRIES" --argjson limit_max "$MAX_LIMIT_RETRIES" \
     --argjson delay "$LIMIT_RETRY_DELAY" --argjson infra_max "$MAX_INFRA_RETRIES" \
     --argjson infra_delay "$INFRA_RETRY_DELAY" --arg turns_reason "$TURNS_REASON" \
-    --argjson pi_admit "$pi_admit_json" --arg noretry_reason "$NO_RETRY_REASON" '
+    --argjson pi_admit "$pi_admit_json" --arg noretry_reason "$NO_RETRY_REASON" \
+    --slurpfile tasks "$work_dir/tasks.json" --arg turns "$TURNS_ERROR_PATTERN" --arg suffix "$VERIFY_SUFFIX" '
     def age: (try (now - (sub("\\.[0-9]+"; "") | fromdateiso8601)) catch null);
-    map(((.repo // "") | ascii_downcase) as $r
+    def ticket_id: [match("^\\[([A-Za-z][A-Za-z0-9]*-[0-9]+)\\]")] | (.[0].captures[0].string // "") | ascii_upcase;
+    def verification: startswith((split("]")[0]) + "]" + $suffix);
+    # Le budget de tours est celui du ticket : une autre tâche sans PR arrêtée de même a consommé la relance.
+    [$tasks[0][]
+      | select(((.prUrl // "") == "") and (((.prNumber // 0) | tostring) == "0"))
+      | select((.errorMessage // "" | tostring) | test($turns))
+      | select((.title // "") | verification | not)
+      | {id: (.id | tostring), ticket: (.title // "" | ticket_id)}] as $spent
+    | map(((.repo // "") | ascii_downcase) as $r
         | . + {noretry: (.kind == "ticket" and .agentType != "pi"
                          and ($pi_admit | index($r)) != null)}
         | . + {count: ([.retryCount, .events] | max)}
+        | . as $c
+        | . + {again: (.turns and (.count >= 1 or ((.name | verification | not)
+            and any($spent[]; .id != $c.id and .ticket == ($c.name | ticket_id)))))}
         | . + {ceiling: (if .limit then $limit_max elif .infra then $infra_max else $max end),
                wait: (if .limit then (.limitRetryDelay // $delay) elif .infra then $infra_delay else 0 end)}
         | (.failedAt | age) as $age
         | . + {skip:
             (if .ticket != null then .ticket + " : pas de reprise"
              elif .noretry then $noretry_reason
-             elif .turns and .count >= 1 then $turns_reason
+             elif .again then $turns_reason
              elif .events < 0 then "historique des reprises illisible"
              elif .count >= .ceiling then
                "reprise au plafond : " + (.count | tostring) + " reprises déjà faites"
@@ -1443,13 +1455,13 @@ plan_retries() {
     | {eligible: map(select(.skip == null)),
        skipped: map(select(.skip != null) | {id: .name, reason: .skip}),
        # Budget de tours : la relance unique est consommée (ou son historique illisible) ; pas de tâche neuve.
-       turnsRetried: map(select(.turns and (.count >= 1 or (.ticket == null and .events < 0))) | .name),
-       pending: map(select(.ticket == null and ((.turns and .count >= 1) | not) and (.noretry | not) and (.events < 0 or .count < .ceiling))
+       turnsRetried: map(select(.turns and (.count >= 1 or .events < 0)) | .name),
+       pending: map(select(.ticket == null and (.again | not) and (.noretry | not) and (.events < 0 or .count < .ceiling))
                     | .name),
-       blocked: map(select(.kind == "ticket" and .ticket == null and (.noretry or (.turns and .count >= 1) or (.events >= 0 and .count >= .ceiling)))
+       blocked: map(select(.kind == "ticket" and .ticket == null and (.noretry or .again or (.events >= 0 and .count >= .ceiling)))
                     | ([.name | match("^\\[([A-Za-z][A-Za-z0-9]*-[0-9]+)\\]")] | .[0].captures[0].string) as $i
                     | {identifier: $i, key: ($i + " " + .id), prUrl: "",
-                       reason: (if .noretry then $noretry_reason elif .turns and .count >= 1 then $turns_reason
+                       reason: (if .noretry then $noretry_reason elif .again then $turns_reason
                                 else "tâche Optio en échec, " + (.count | tostring) + " reprises déjà faites"
                                 end)})}
   ' "$work_dir/retries.ndjson" >"$work_dir/retries.json"
