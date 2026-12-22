@@ -32,53 +32,65 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  validate:
-    # Stable, unique check-run name for eventual GitHub branch protection.
-    name: v1-contract
+  # PLT-1037 : les controles tournent dans trois jobs paralleles ; `v1-contract`, seul requis, les attend tous.
+  npm-check:
+    name: npm check ${{ matrix.part }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1/2, 2/2]
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
 
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - &node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
 
-      - name: Verify the installed Node matches the repository contract
+      - &node-check
+        name: Verify the installed Node matches the repository contract
         run: |
           node --version
           node scripts/check-node-toolchain.mjs
 
-      - name: Install Helm
+      - &helm
+        name: Install Helm
         run: |
           curl --retry 5 --retry-all-errors --retry-delay 2 -fsSLo /tmp/helm.tgz https://get.helm.sh/helm-v4.3.0-linux-amd64.tar.gz
           tar -xzf /tmp/helm.tgz -C /tmp
           sudo install -m 0755 /tmp/linux-amd64/helm /usr/local/bin/helm
           helm version --short
 
-      - name: Install Kustomize
+      - &kustomize
+        name: Install Kustomize
         run: |
           curl --retry 5 --retry-all-errors --retry-delay 2 -fsSLo /tmp/kustomize.tgz https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2Fv5.8.1/kustomize_v5.8.1_linux_amd64.tar.gz
           tar -xzf /tmp/kustomize.tgz -C /tmp
           sudo install -m 0755 /tmp/kustomize /usr/local/bin/kustomize
           kustomize version
 
-      - name: Install yq
+      - &yq
+        name: Install yq
         run: |
           curl --retry 5 --retry-all-errors --retry-delay 2 -fsSLo /tmp/yq https://github.com/mikefarah/yq/releases/download/v4.54.1/yq_linux_amd64
           sudo install -m 0755 /tmp/yq /usr/local/bin/yq
           yq --version
 
-      - name: Install Kubeconform
+      - &kubeconform
+        name: Install Kubeconform
         run: |
           curl --retry 5 --retry-all-errors --retry-delay 2 -fsSLo /tmp/kubeconform.tgz https://github.com/yannh/kubeconform/releases/download/v0.8.0/kubeconform-linux-amd64.tar.gz
           tar -xzf /tmp/kubeconform.tgz -C /tmp
           sudo install -m 0755 /tmp/kubeconform /usr/local/bin/kubeconform
           kubeconform -v
 
-      - name: Install Kyverno CLI (pinned, sha256 from the v1.20.0 release digest)
+      - &kyverno
+        name: Install Kyverno CLI (pinned, sha256 from the v1.20.0 release digest)
         run: |
           curl --retry 5 --retry-all-errors --retry-delay 2 -fsSLo /tmp/kyverno.tgz https://github.com/kyverno/kyverno/releases/download/v1.20.0/kyverno-cli_v1.20.0_linux_x86_64.tar.gz
           echo "06b8f3ca7b5626473be8fb4d343ad54ab84e317142766f72420e7d44b80942e2  /tmp/kyverno.tgz" | sha256sum -c -
@@ -91,7 +103,8 @@ jobs:
 
       # These offline contract checks parse YAML with PyYAML. Keep the
       # dependency explicit in CI instead of silently passing on developer envs.
-      - name: Install pinned PyYAML for contract checks
+      - &pyyaml
+        name: Install pinned PyYAML for contract checks
         run: |
           python3 -m venv /tmp/kube-ops-contract-venv
           /tmp/kube-ops-contract-venv/bin/python -m pip install --disable-pip-version-check PyYAML==6.0.3
@@ -108,7 +121,24 @@ jobs:
       - name: Validate V1 desired state and backup coverage
         env:
           V1_CONTRACT_ROOTS: ${{ steps.scope.outputs.roots }}
-        run: npm run check
+          CHECK_SHARD: ${{ matrix.part }}
+          # Les plus longs partent en premier, repartis entre les deux parts.
+          FIRST: tests/harness/optio-dispatch-verify-test.sh,tests/harness/optio-dispatch-quota-test.sh,tests/harness/optio-dispatch-test.sh,tests/harness/scaffold-app-secrets-test.sh
+        run: npm run check -- --first "$FIRST"
+
+  contrats:
+    name: contrats
+    runs-on: ubuntu-latest
+    steps:
+      - *checkout
+      - *node
+      - *node-check
+      - *helm
+      - *kustomize
+      - *yq
+      - *kubeconform
+      - *kyverno
+      - *pyyaml
 
       - name: App-test static on the apps touched by the diff (PLT-390, ratchet policy/app-test-baseline.tsv)
         env:
@@ -141,9 +171,9 @@ jobs:
       - name: Validate Argo AppProject namespace contract (rendered and nested Application namespaces)
         run: bash tests/harness/argo-project-namespaces-contract-test.sh
 
-      - name: Validate argocd-app.yaml descriptors (schema, extraPaths, render equivalence, single generator)
+      # scripts/check-argo-app-descriptors.sh est joue par `npm run check` (check:argo-app-descriptors).
+      - name: Validate argocd-app.yaml descriptors contract and OKE capacity
         run: |
-          bash scripts/check-argo-app-descriptors.sh
           bash tests/harness/argo-app-descriptors-contract-test.sh
           bash tests/harness/oke-capacity-contract-test.sh
 
@@ -191,3 +221,19 @@ jobs:
 
       - name: Validate bootstrap shell
         run: bash -n scripts/bootstrap-cluster.sh
+
+  validate:
+    # Stable, unique check-run name for eventual GitHub branch protection.
+    name: v1-contract
+    needs: [npm-check, contrats]
+    # Sans always(), un job en echec ferait sauter celui-ci, et GitHub compte un check saute comme vert.
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Exiger la reussite de chaque partie
+        env:
+          NPM_CHECK: ${{ needs.npm-check.result }}
+          CONTRATS: ${{ needs.contrats.result }}
+        run: |
+          echo "npm-check=$NPM_CHECK contrats=$CONTRATS"
+          [[ "$NPM_CHECK" == success && "$CONTRATS" == success ]]
