@@ -20,6 +20,8 @@ Ce drill mesure les deux chemins. Étude de référence : section 4 de
 | `scripts/pg-shared-app-restore-proof.sh` | Drill : dry-run par défaut, exécution gardée, mesure RTO/RPO, nettoyage |
 | `docs/operations/pg-shared-app-restore-drill.md` | Ce runbook |
 | `tests/harness/pg-shared-app-restore-grants-test.sh` | Données et droits restaurés vers un serveur sans les rôles (PLT-1005) ni les extensions (PLT-1018) |
+| `k8s/optional/orilue-restore-drill/` | Cible GitOps préparée pour `orilue`, **non activée** (section « Cible orilue préparée ») |
+| `tests/harness/orilue-restore-drill-logs-test.sh` | La cible reste inerte ; aucun mot de passe dans les deux journaux |
 
 Le `.justfile` n'est pas touché : la commande n'y est
 pas branchée.
@@ -203,12 +205,87 @@ seule (`R2_CNPG_RESTORE_RO_*`, jamais le jeton écrivain), `ObjectStore` sur
 `s3://homelab-backup-cnpg/homelab/pg-shared`, `Cluster` `bootstrap.recovery` (`serverName:
 pg-shared-homelab`, base `app`, sans archiveur WAL, donc aucune écriture dans R2), Job
 `pg-shared-restore-verify` (attend la base, inventaire, `pg_dump -Fc` de la base cible, relecture
-`pg_restore --list`). Aucune écriture sur la base vivante : B1, B2, B4 sans objet. Aucun PVC
+`pg_restore --list`). Aucune écriture sur la base vivante : B1 et B2 sans objet. L'`ObjectStore` reste
+l'objet de B4 (section « Cible orilue préparée »). Aucun PVC
 supprimé par un agent (B6) : le retrait du drill par PR laisse Argo supprimer l'application ;
 les PVC résiduels éventuels sont listés en lecture seule.
 
 Mesure du RTO, en lecture seule : `Cluster.metadata.creationTimestamp` jusqu'à la condition `Ready`
 (`kubectl-ro.sh get cluster -n pg-shared-restore-drill pg-shared-restore -o json`).
+
+## Cible orilue préparée (PLT-1018), non activée
+
+Statut : **`NOT_TESTED` sur le cluster.** `k8s/optional/orilue-restore-drill/` n'est référencé par
+aucune Application Argo : sa présence dans `main` ne crée rien et ne lit aucune sauvegarde.
+
+**Activation interdite sans un nouvel accord explicite de Paul.** La voie déclare un `ObjectStore`
+en lecture seule dans le namespace du drill : c'est l'objet de B4. Paul a refusé B4 le 22/12/2026
+pour la cible `orilue` (comme B1 et B2) ; le drill Optio existant est antérieur au refus. La portée
+réelle de la clé `R2_CNPG_RESTORE_RO_*` reste `NOT_PROVEN`.
+
+Elle restaure `pg-shared-homelab` depuis R2 dans le namespace `orilue-restore-drill`, puis le Job
+`orilue-restore-verify` fait `pg_dump -Fc` de la copie, `pg_restore` dans la base `orilue_relu` de
+la même copie et compare les comptes par table. La copie active le superutilisateur
+(`enableSuperuserAccess`) et le Job s'y connecte avec le Secret `orilue-restore-superuser`. Aucune
+écriture sur la base vivante ni dans R2.
+
+### Journaux de la cible
+
+Les journaux des pods sont collectés (Alloy vers Loki, 168 h ; constat du 22/12 dans kube-ops#2868).
+La cible coupe la fuite à la source :
+
+| Journal | Protection |
+| --- | --- |
+| Serveur PostgreSQL restauré (csvlog) | `log_min_error_statement: panic`, `log_statement: none`, durées désactivées |
+| Sessions du Job | `PGOPTIONS` répète ces réglages et l'échantillonnage à zéro : un `ALTER DATABASE` ou `ALTER ROLE … SET` restauré ne les annule pas |
+| Job `orilue-restore-verify` | sortie de `psql`, `pg_dump` et `pg_restore` jetée ; seuls les comptes et le verdict sortent |
+
+Les sessions hors du Job restent soumises à un tel réglage restauré. Un échec ne donne que
+`ORILUE_RESTORE=FAIL reason=<étape>` ; diagnostiquer sur un serveur jetable avec des données
+fictives. Le mot de passe reste dans le catalogue de la copie et, pendant le Job, dans le dump sur
+`emptyDir`. Cette protection ne couvre pas la voie impérative du script.
+
+### Activation (après le nouvel accord)
+
+**PR préalable, réseau.** La politique et le drill appartiennent à deux Applications Argo
+distinctes : l'ordre de synchronisation n'est pas garanti dans une seule PR.
+
+1. `orilue-restore-drill` ajouté à la liste `NotIn` de `clusterwide-dns-kubeapi`
+   (`k8s/infrastructure/network/policies/clusterwide/allow-cluster-essentials.yaml`) et à la boucle de
+   `tests/harness/optio-clusterwide-exclusion-test.sh`. Sans cela, la copie a l'egress 10.0.0.0/8.
+2. Namespace ajouté au regex d'exclusion de `cnpg-podmonitor.yaml`.
+3. Contrôle « inerte » de `tests/harness/orilue-restore-drill-logs-test.sh` adapté à ces deux fichiers.
+
+Après la fusion, vérifier en lecture seule que la politique appliquée porte l'exclusion. Ensuite
+seulement, **PR de l'Application** :
+
+4. `k8s/applications/platform/orilue-restore-drill/` : `kustomization.yaml` avec
+   `resources: [../../../optional/orilue-restore-drill]`, `argocd-app.yaml` et `app-test.yaml`
+   (modèle : `pg-shared-restore-drill`) ; ligne dans `k8s/applications/platform/kustomization.yaml`.
+5. Dossier ajouté à `active_drill_roots` (`scripts/restore-drill-readonly-contract.sh`). Le volume
+   est déjà classé `DRILL` dans `backup-coverage-classes.tsv`.
+6. Date `homelab/expires-at` mise à jour (`namespace.yaml`, `cluster.yaml`) ; contrôle « inerte »
+   adapté.
+
+La fusion de cette PR synchronise : lecture de R2, copie de **toutes** les bases de
+`pg-shared-homelab` (volume de 20 Gi), puis Job.
+
+### Retrait, dès la preuve faite
+
+Supprimer l'Application ne supprime rien : l'ApplicationSet `apps` porte
+`preserveResourcesOnDeletion: true`. Le Cluster, les PVC, les Secrets et le namespace resteraient.
+
+1. **PR 1** : garder `argocd-app.yaml` ; copier `namespace.yaml` dans
+   `k8s/applications/platform/orilue-restore-drill/` et réduire sa `kustomization.yaml` à
+   `resources: [namespace.yaml]`. `prune: true` supprime le reste. Jamais un rendu vide.
+2. Vérifier en lecture seule que le drill a disparu : Cluster et PVC (`get cluster,pvc -n
+   orilue-restore-drill`), PV (`get pv`, aucun `claimRef` de ce namespace) et volume Longhorn
+   (`get volumes.longhorn.io -n longhorn-system`). La classe `longhorn-drill` est en `Delete`.
+3. **PR 2** : retirer le dossier de l'application et sa ligne dans la kustomization `platform`.
+4. Le namespace vide reste ; sa suppression est un geste de Paul.
+
+Verdicts : `PASS` (comptes égaux, copie relue par le rôle `orilue`), `FAIL`, ou `NOT_PROVEN
+reason=no_table` si `orilue` n'a aucune table (attendu tant que le pipeline n'a jamais tourné).
 
 ## Preuves
 

@@ -24,7 +24,7 @@
 set -uo pipefail
 
 # Source unique des outils : SHA complet de dev-toolchain, jamais une branche.
-readonly DEV_TOOLCHAIN_SHA="086a9c38d801d69ea6220951b2a330f2006891dc"
+readonly DEV_TOOLCHAIN_SHA="6cf6e157a130c4e4a56126fc53753b4d95a2c65f"
 readonly DEV_TOOLCHAIN_MODULES=(base kube python node ci)
 
 # mise : version et sommes de controle de la release (SHASUMS256.txt de la release).
