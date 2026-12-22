@@ -58,8 +58,19 @@ sont pas commentés. Les zones ne sont pas assouplies : le filtre reste une rech
 description, même en simple mention (« garde de secrets », chemin cité en passant), comme dit dans
 [optio-triage.md](optio-triage.md). Reformuler la mention ou traiter le ticket hors Optio est un choix de Paul.
 
-Ordre de prise (PLT-562, comme Atlas `priorities.yaml`) : priorité Linear, puis palier, puis nombre de tickets
-ouverts débloqués, puis ancienneté. Une relation bloquante entrante se lit dans `inverseRelations.issue`.
+Ordre de prise (PLT-1058), dans cet ordre :
+
+1. les tickets Urgent (dommage en cours) ;
+2. les tickets avec le label Linear `Rangé`, dans l'ordre manuel de Linear (`sortOrder`), puis priorité et ancienneté ;
+3. tous les autres : priorité, palier, nombre de tickets ouverts débloqués, ancienneté.
+
+Pour ranger : ouvrir une vue Linear filtrée sur `Rangé` avec le tri « Manual » et glisser les tickets. Poser le label
+fait entrer un ticket dans la liste, le retirer l'en sort. Chaque ticket a une position manuelle, même jamais rangé :
+c'est le label qui dit qu'elle compte. L'ordre manuel est commun à tout l'espace Linear
+([Display options](https://linear.app/docs/display-options)). Un ticket rangé mais bloqué ou réservé est toujours écarté.
+
+Le seul tri est celui de `select-actions.sh` ; `triage.py` le lui demande avec `--order`. Une relation bloquante
+entrante se lit dans `inverseRelations.issue`.
 
 Les revues et corrections ne concernent que les PR de `--repo-url` (kube-ops). Les PR des autres dépôts ne donnent
 ni revue ni correction : elles ont les reprises et les clôtures décrites plus bas. Leur tâche de code reçoit la consigne AUTRE-DEPOT

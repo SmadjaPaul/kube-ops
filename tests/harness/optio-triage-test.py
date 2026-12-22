@@ -10,7 +10,9 @@ import io
 import json
 import os
 import pathlib
+import shutil
 import stat
+import subprocess
 import tempfile
 import unittest
 
@@ -1537,12 +1539,77 @@ class FilterMetricsTest(unittest.TestCase):
 
 
 class OrderTest(unittest.TestCase):
-    def test_priority_palier_unblocks_age(self):
+    """PLT-1058 : un seul tri, celui du sélecteur ; le triage le demande avec --order."""
+
+    def engine(self, tickets, selector=ROOT / "scripts/optio/select-actions.sh"):
+        engine = triage.Triage(triage.parse_args([]), {"PATH": os.environ["PATH"]})
+        self.addCleanup(shutil.rmtree, engine.work)
+        engine.selector, engine.issues = str(selector), tickets
+        engine.read_order()
+        return engine
+
+    def ranked(self, tickets):
+        """L'ordre du triage, prouvé égal à celui des tâches que le dispatch créerait."""
+        for ticket in tickets:
+            ticket["description"] = "Texte.\nDépôt: kube-ops"
+        engine = self.engine(tickets)
+        self.assertEqual(0, engine.counts["errors"], engine.journal)
+        order = [t["identifier"] for t in sorted(tickets, key=engine.order)]
+        pathlib.Path(engine.work, "none.json").write_text("[]")
+        done = subprocess.run(["bash", engine.selector, "--linear", os.path.join(engine.work, "order.json"), "--work",
+                               os.path.join(engine.work, "none.json"), "--all-eligible"], capture_output=True, text=True, check=True)
+        self.assertEqual(order, [t["identifier"] for t in json.loads(done.stdout)["create_tasks"]])
+        return order
+
+    def test_without_the_label_the_previous_order_is_kept(self):
+        """Priorité, palier, tickets débloqués, ancienneté ; sortOrder seul ne compte pas."""
         unblocking = {"nodes": [{"type": "blocks", "relatedIssue": {"identifier": "X", "state": {"type": "backlog"}}}]}
-        tickets = [issue("PLT-4", priority=0), issue("PLT-3", labels=["J5"]),
-                   issue("PLT-2", labels=["J5"], relations=unblocking), issue("PLT-1", labels=["J2"])]
-        self.assertEqual(["PLT-1", "PLT-2", "PLT-3", "PLT-4"],
-                         [i["identifier"] for i in sorted(tickets, key=triage.order_key)])
+        older = "2026-01-01T00:00:00.000Z"
+        self.assertEqual(["PLT-1", "PLT-2", "PLT-5", "PLT-3", "PLT-4"], self.ranked([
+            issue("PLT-4", priority=0, sortOrder=-900.5), issue("PLT-3", labels=["J5"], sortOrder=-800),
+            issue("PLT-5", labels=["J5"], createdAt=older, sortOrder=4),
+            issue("PLT-2", labels=["J5"], relations=unblocking, sortOrder=3), issue("PLT-1", labels=["J2"], sortOrder=9)]))
+
+    def test_urgent_then_the_manual_order_then_the_others(self):
+        self.assertEqual(["PLT-7", "PLT-6", "PLT-5", "PLT-4", "PLT-3", "PLT-2", "PLT-1"], self.ranked([
+            issue("PLT-1", priority=2, sortOrder=-999),
+            issue("PLT-2", priority=2, labels=["P0"], sortOrder=-998),
+            issue("PLT-3", priority=2, labels=["Rangé", "J1"], sortOrder=12.5),
+            issue("PLT-4", priority=4, labels=["Rangé", "J7"], sortOrder=0),
+            issue("PLT-5", priority=0, labels=["rangé"], sortOrder=-3.25),
+            issue("PLT-6", priority=1, sortOrder=50),
+            issue("PLT-7", priority=1, labels=["Rangé"], sortOrder=60)]))
+
+    def test_same_manual_position_falls_back_to_priority_then_age(self):
+        older = "2026-01-01T00:00:00.000Z"
+        self.assertEqual(["PLT-3", "PLT-2", "PLT-1"], self.ranked([
+            issue("PLT-1", labels=["Rangé"], sortOrder=1), issue("PLT-2", labels=["Rangé"], sortOrder=1, createdAt=older),
+            issue("PLT-3", priority=2, labels=["Rangé"], sortOrder=1)]))
+
+    def test_unreadable_position_falls_back_to_the_previous_order(self):
+        self.assertEqual(["PLT-2", "PLT-1", "PLT-3"], self.ranked([
+            issue("PLT-1", labels=["Rangé"]), issue("PLT-2", priority=2), issue("PLT-3", priority=4, labels=["Rangé"], sortOrder="x")]))
+
+    def test_a_ticket_refused_by_the_dispatch_has_a_place_too(self):
+        engine = self.engine([issue("PLT-1"), issue("PLT-2", labels=["Rangé", "Needs-operator"], sortOrder=1)])
+        self.assertEqual({"PLT-2": 0, "PLT-1": 1}, engine.rank)
+
+    def test_failed_selector_is_a_visible_error_and_does_not_stop(self):
+        with tempfile.TemporaryDirectory() as folder:
+            for name, text in (("echec", "exit 2"), ("vide", "echo '{}'"), ("illisible", "echo non")):
+                with self.subTest(name):
+                    script = pathlib.Path(folder, name)
+                    script.write_text(text + "\n")
+                    tickets = [issue("PLT-2"), issue("PLT-1", priority=1)]
+                    engine = self.engine(tickets, script)
+                    self.assertEqual(1, engine.counts["errors"])
+                    self.assertIn("ordre de prise illisible", engine.journal[0])
+                    self.assertEqual(tickets, sorted(tickets, key=engine.order))
+
+    def test_both_queries_read_the_manual_order(self):
+        intake = (ROOT / "scripts/optio/dispatch.sh").read_text(encoding="utf-8").split("query OptioIntake", 1)[1]
+        for query in (triage.ISSUES_QUERY, intake.split("}'", 1)[0]):
+            self.assertRegex(query, r"\bsortOrder\b")
 
 
 class RejudgeTest(unittest.TestCase):
