@@ -1,0 +1,84 @@
+# HARNESS_COMMIT : merge d'agent-harness#318 (définitions version 2).
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: factory-dora
+  namespace: monitoring
+  labels: {app.kubernetes.io/name: factory-dora, app.kubernetes.io/part-of: monitoring}
+spec:
+  schedule: "40 4 * * *"
+  timeZone: Europe/Paris
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 21600
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 6000
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels: {app.kubernetes.io/name: factory-dora, app.kubernetes.io/part-of: monitoring}
+        spec:
+          restartPolicy: Never
+          serviceAccountName: factory-dora
+          automountServiceAccountToken: true
+          enableServiceLinks: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65534
+            runAsGroup: 65534
+            fsGroup: 65534
+            fsGroupChangePolicy: OnRootMismatch
+            seccompProfile: {type: RuntimeDefault}
+          volumes:
+            - name: work
+              emptyDir: {sizeLimit: 512Mi}
+          containers:
+            - name: factory-dora
+              image: python:3.14.5-alpine3.22@sha256:1a5f0303fd8941565b5bbda3fac2345148a9fd8245d575c2971ccefcd77c78f6
+              imagePullPolicy: IfNotPresent
+              workingDir: /work
+              command: [sh, -euc]
+              args:
+                - |
+                  python3 -I - <<'PY'
+                  import io, os, tarfile, urllib.request
+                  url = "https://api.github.com/repos/SmadjaPaul/agent-harness/tarball/" + os.environ["HARNESS_COMMIT"]
+                  request = urllib.request.Request(url)
+                  # Non transmis lors de la redirection vers l'archive signée.
+                  request.add_unredirected_header("Authorization", "Bearer " + os.environ["GITHUB_TOKEN"])
+                  with urllib.request.urlopen(request, timeout=60) as response:
+                      tarfile.open(fileobj=io.BytesIO(response.read())).extractall("/work/src", filter="data")
+                  PY
+                  cd /work/src/*/
+                  # Un collecteur par dépôt, en parallèle : à la suite, 15 jours dépassent la vie du jeton GitHub (1 h).
+                  # Une source en échec : aucune métrique (un relevé partiel donnerait un faux 0) et le Job échoue.
+                  collected=0
+                  pids=""
+                  for repo in kube-ops homelab-infra agent-harness website Atlas; do
+                    FACTORY_REPOS="$repo" python3 scripts/factory_collector.py --dir /work/events --since-hours 360 \
+                      --sources github,arc,post-merge &
+                    pids="$pids $!"
+                  done
+                  python3 scripts/factory_collector.py --dir /work/events --sources argocd || collected=1
+                  for pid in $pids; do wait "$pid" || collected=1; done
+                  [ "$collected" -eq 0 ] || exit 1
+                  python3 scripts/factory_dora.py --dir /work/events --format prometheus
+              env:
+                - {name: HOME, value: /work}
+                - {name: PYTHONDONTWRITEBYTECODE, value: "1"}
+                - {name: HARNESS_COMMIT, value: "af5f80c54a3569713098344c4d5fdc645c8c103d"}
+                - {name: FACTORY_CLUSTER, value: homelab}
+                - name: GITHUB_TOKEN
+                  valueFrom: {secretKeyRef: {name: factory-dora-github-token, key: token}}
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: {drop: [ALL]}
+              resources:
+                requests: {cpu: 50m, memory: 256Mi}
+                limits: {cpu: "1", memory: 1Gi}
+              volumeMounts:
+                - {name: work, mountPath: /work}
