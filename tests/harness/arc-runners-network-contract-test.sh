@@ -152,14 +152,27 @@ if [[ \$3 == status ]]; then [[ \$mode != down ]]; exit; fi
 case \$mode in
   lost) echo '{"lost_events":{"source":"HUBBLE_RING_BUFFER","num_events_lost":"7"}}' ;;
   node) echo '{"node_status":{"state_change":"NODE_UNAVAILABLE"}}' ;;
-  cut) printf '{"flow":{"uuid":"tronq'; exit 1 ;;
+  cut) printf '{"flow":{"uuid":"tronq'; touch "$tmp/written"; exit 1 ;;
 esac
-exec sleep 30
+touch "$tmp/written"; exec /bin/sleep 60
 SH
-chmod +x "$tmp/hbin/hubble"
+# Horloge fictive : `date` avance d'un pas par appel, `sleep` attend que le faux hubble ait ecrit. Rien ne depend
+# de la vitesse de la machine.
+cat >"$tmp/hbin/date" <<SH
+#!/usr/bin/env bash
+step=1; [[ \$(cat "$tmp/mode") != stall ]] || step=40
+n=\$((\$(cat "$tmp/clock") + step)); echo "\$n" >"$tmp/clock"; echo "\$n"
+SH
+cat >"$tmp/hbin/sleep" <<SH
+#!/usr/bin/env bash
+for ((i = 0; i < 100; i++)); do [[ ! -e "$tmp/written" ]] || break; /bin/sleep 0.1; done
+[[ \$(cat "$tmp/mode") != cut ]] || rm -f "$tmp/written"
+/bin/sleep 0.3
+SH
+chmod +x "$tmp/hbin"/*
 follow() { # MODE CODE ATTENDU
-  echo "$1" >"$tmp/mode"; : >"$tmp/hubble.log"; rc=0
-  out=$(PATH="$tmp/hbin:$PATH" HUBBLE_SERVER=ailleurs:1 ARC_FLOWS_SECONDS=2 ARC_FLOWS_TICK=1 bash scripts/arc-runner-flows.sh --follow 127.0.0.1:4245 5 2>/dev/null) || rc=$?
+  echo "$1" >"$tmp/mode"; echo 0 >"$tmp/clock"; rm -f "$tmp/written"; : >"$tmp/hubble.log"; rc=0
+  out=$(PATH="$tmp/hbin:$PATH" HUBBLE_SERVER=ailleurs:1 ARC_FLOWS_SECONDS=${SECS:-6} ARC_FLOWS_TICK=1 bash scripts/arc-runner-flows.sh --follow 127.0.0.1:4245 5 2>/dev/null) || rc=$?
   [[ $rc == "$2" && $out == *"$3"* ]] || { echo "FAIL: follow $1 (rc=$rc)"; echo "$out"; exit 1; }
 }
 follow ok 0 'FLOW_SURVEY=COMPLETE mode=follow flows=3 cuts=0 stalls=0 lost_events=0 node_errors=0'
@@ -167,6 +180,7 @@ grep -qxF "$(printf '2\tarc-runners\thomelab-infra-ci-arc\t10.0.20.51 reserved:w
 [[ $(grep -c -- --follow "$tmp/hubble.log") == 1 ]] || { echo "FAIL: one connection expected"; exit 1; }
 follow lost 1 'FLOW_SURVEY=PARTIAL mode=follow flows=3 cuts=0 stalls=0 lost_events=7'
 follow node 1 'node_errors=1'
+SECS=200 follow stall 1 'cuts=0 stalls='; [[ $out != *stalls=0* ]] || { echo "FAIL: a sleeping host must be PARTIAL"; exit 1; }
 follow cut 1 'FLOW_SURVEY=PARTIAL'
 [[ $(grep -c -- --follow "$tmp/hubble.log") -ge 2 && $out == *$'\n2\tarc-runners\t'* ]] || { echo "FAIL: a cut stream must resume and keep its flows"; echo "$out"; exit 1; }
 follow down 2 ''
