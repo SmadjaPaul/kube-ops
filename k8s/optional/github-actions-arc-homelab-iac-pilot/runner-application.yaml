@@ -58,7 +58,7 @@ spec:
                         requests: {storage: 5Gi}
             containers:
               - name: runner
-                image: ghcr.io/smadjapaul/arc-ci-runner:tools1-ed6f7ac@sha256:08b2cb2b324054c562eee1b287e7c7bf86898d398fbcafd9fb062064d2a311ca
+                image: ghcr.io/smadjapaul/arc-ci-runner:tools1-38f83f3@sha256:072849088dbd78771c02d66a0967ae6f79ab148a21803493620aeb8c61a5376d
                 command: ["/home/runner/run.sh"]
                 volumeMounts:
                   - {name: work, mountPath: /home/runner/_work}
