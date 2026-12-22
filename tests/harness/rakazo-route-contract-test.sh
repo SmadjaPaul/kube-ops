@@ -35,6 +35,8 @@ rules_ok() {
              "/api/v1/plugin%2Dsubmissions", "/api/%761/plugin-submissions",
              "/api/v1/x/../plugin-submissions", "/api/v1/./plugin-submissions",
              "/api/v1/x/%2e%2E/plugin-submissions", "/api/v1\\plugin-submissions",
+             "/api/v1%2Fplugin-submissions", "/api%2Fv1/plugin-submissions",
+             "/api//v1/plugin-submissions", "/api/v1//plugin-submissions",
              "/api/v1/plugin-submissions#x"); . as $p | $m | blocks($p))
       and all(("/", "/api/v1/models", "/api/v1/bots/a%20b", "/api/mcp", "/rpc/bots/list",
                "/api/auth/callback/oidc", "/assets/a..b.js",

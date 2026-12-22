@@ -1,6 +1,6 @@
 # PLT-985 : worker (file graphile dans PostgreSQL, WAKEUP_DRIVER=graphile). Meme image que l'API.
-# Pas de port ni de Service : le worker n'est joint par personne. L'affinite le place sur le noeud
-# de l'API pour le volume RWO partage. Arret propre : RUN_DRAIN_ENABLED laisse finir les tours.
+# Pas de port ni de Service : le worker n'est joint par personne. Une affinite reciproque le garde sur
+# le noeud de l'API pour le volume RWO partage. Arret propre : RUN_DRAIN_ENABLED laisse finir les tours.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -15,7 +15,7 @@ spec:
     matchLabels: {app: rakazo-worker}
   template:
     metadata:
-      labels: {app: rakazo-worker}
+      labels: {app: rakazo-worker, smadja.dev/rakazo-data: "true"}
     spec:
       automountServiceAccountToken: false
       serviceAccountName: rakazo
@@ -30,12 +30,14 @@ spec:
         fsGroupChangePolicy: OnRootMismatch
         seccompProfile: {type: RuntimeDefault}
       terminationGracePeriodSeconds: 3000
+      # API et worker partagent le volume RWO : affinite reciproque par une etiquette commune. Le premier pod
+      # satisfait sa propre regle, donc aucun blocage au demarrage ; une recreation suit l'autre pod.
       affinity:
         podAffinity:
           requiredDuringSchedulingIgnoredDuringExecution:
             - topologyKey: kubernetes.io/hostname
               labelSelector:
-                matchLabels: {app: rakazo-api}
+                matchLabels: {smadja.dev/rakazo-data: "true"}
       containers:
         - name: worker
           image: ghcr.io/elie222/rakazo/app:v0.39.0@sha256:29e58cf3393939f650f9c848f3372e81c9795f28a5e20bbbc2b59cb727f32adc

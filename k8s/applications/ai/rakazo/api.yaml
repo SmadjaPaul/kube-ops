@@ -15,7 +15,7 @@ spec:
     matchLabels: {app: rakazo-api}
   template:
     metadata:
-      labels: {app: rakazo-api}
+      labels: {app: rakazo-api, smadja.dev/rakazo-data: "true"}
     spec:
       automountServiceAccountToken: false
       serviceAccountName: rakazo
@@ -30,6 +30,14 @@ spec:
         fsGroupChangePolicy: OnRootMismatch
         seccompProfile: {type: RuntimeDefault}
       terminationGracePeriodSeconds: 60
+      # API et worker partagent le volume RWO : affinite reciproque par une etiquette commune. Le premier pod
+      # satisfait sa propre regle, donc aucun blocage au demarrage ; une recreation suit l'autre pod.
+      affinity:
+        podAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - topologyKey: kubernetes.io/hostname
+              labelSelector:
+                matchLabels: {smadja.dev/rakazo-data: "true"}
       containers:
         - name: api
           image: ghcr.io/elie222/rakazo/app:v0.39.0@sha256:29e58cf3393939f650f9c848f3372e81c9795f28a5e20bbbc2b59cb727f32adc

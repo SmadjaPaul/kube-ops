@@ -97,6 +97,17 @@ cette PR sont écrites pour être valides en mode enforce.
   `/ready`, `TRUSTED_PROXIES` derrière la Gateway Cilium (laissé au défaut amont `local-networks`), idempotence du
   Job bootstrap, migration sous un rôle sans CREATEROLE.
 
+## Retour arrière (procédure NOT_TESTED)
+
+Ne pas commencer par un revert : l'ApplicationSet garde les ressources (`preserveResourcesOnDeletion`). Les pods
+continueraient, et le revert de l'exclusion `clusterwide-dns-kubeapi` leur ouvrirait le LAN et l'API Kubernetes.
+
+1. Arrêt, suffisant pour un incident : PR avec `replicas: 0` sur `rakazo-api`, `rakazo-worker` et `rakazo-web`.
+2. Retrait : PR qui ne laisse que `namespace.yaml` et `pvc.yaml` dans la kustomization ; attendre qu'il n'y ait plus aucun pod.
+3. Ensuite seulement, revert de la fusion par une PR ordinaire.
+
+Le volume `rakazo-data`, la base, les rôles et leurs mots de passe restent. Leur suppression est une décision séparée.
+
 ## Points de l'audit amont (PLT-984), état dans cette PR
 
 - Version : tag de release `v0.39.0`, images `app` (et `computer`, phase 2) du même tag, par digest. L'exemple amont
@@ -107,7 +118,7 @@ cette PR sont écrites pour être valides en mode enforce.
   (jeton agent expiré) : NOT_PROVEN ; seule la phase 2 (`ValidatingAdmissionPolicy`, Kubernetes 1.35+) en dépend.
 - Rôles PostgreSQL : trois rôles CNPG (`rakazo`, `rakazo_app` NOLOGIN sans BYPASSRLS, `rakazo_runtime`). Le contrôle
   de la sécurité par ligne se prouve en RUNTIME (Reste).
-- `DATA_DIR` partagé : API et worker sur un seul nœud (affinité requise du worker, volume RWO, une réplique chacun).
+- `DATA_DIR` partagé : API et worker sur un seul nœud (affinité requise réciproque, volume RWO, une réplique chacun).
 - Migrations : vers l'avant seulement ; `RAKAZO_DEPLOYED_MIGRATIONS` (jobs.yaml) est vide pour l'installation neuve et
   doit suivre la dernière release déployée à chaque mise à jour, dans la même PR que le digest (le hook Argo CD
   `BeforeHookCreation` recrée le Job). Pas de retour arrière du schéma : le rollback passe par la restauration.
