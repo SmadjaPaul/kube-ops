@@ -20,6 +20,9 @@
 #   PG_PROOF_OBJECTSTORE  ObjectStore barman-cloud en LECTURE SEULE, dans le namespace de drill (pitr)
 #   PG_PROOF_WRITE_BIN  binaire d'écriture approuvé ; absent = échec fermé (blocant B1)
 #
+# Mode dump (PLT-1005) : le dump garde les GRANT, mais un cluster neuf n'a pas les rôles qu'ils
+# citent. Le Job graine les relève sur la source et le cluster temporaire les crée en NOLOGIN.
+#
 # Garanties : aucun `delete` de PVC (refusé dans drill_write) ; cluster temporaire supprimé
 # sur EXIT/INT/TERM ; PVC résiduels listés en lecture seule pour décision de Paul.
 set -uo pipefail
@@ -40,6 +43,12 @@ TEMP_QUERY="${PG_PROOF_TEMP_QUERY:-$TEMP_QUERY_DEFAULT}"
 # Requête de fingerprint : somme md5 des tables publiques, hors table de marques du drill.
 # shellcheck disable=SC2016  # SQL littéral : $q$ est du dollar-quoting PostgreSQL, pas une expansion shell
 FP_SQL='select coalesce(md5(string_agg(table_name||$q$:$q$||n, $q$,$q$ order by table_name)),$q$none$q$) from (select table_name, (xpath($q$/row/c/text()$q$, query_to_xml(format($q$select count(*) as c from %I$q$, table_name), false, true, $q$$q$)))[1]::text as n from information_schema.tables where table_schema=$q$public$q$ and table_type=$q$BASE TABLE$q$ and table_name<>$q$restore_drill_marks$q$) s'
+
+# Rôles cités par un droit ('a') ou une politique RLS ('r') dans la base testée. Les droits sur la
+# base elle-même (dbid = 0) ne sont pas dans un dump sans -C ; les propriétaires sont écartés par
+# pg_restore --no-owner.
+# shellcheck disable=SC2016  # SQL littéral : dollar-quoting PostgreSQL
+ROLES_SQL='select distinct $q$GRANT_ROLE=$q$||r.rolname from pg_shdepend d join pg_roles r on r.oid=d.refobjid where d.refclassid=$q$pg_authid$q$::regclass and d.dbid=(select oid from pg_database where datname=current_database()) and d.deptype in ($q$a$q$,$q$r$q$) and r.rolname !~ $q$^pg_$q$ and r.rolname not in ($q$postgres$q$,current_user)'
 
 usage() { sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; }
 die() {
@@ -225,7 +234,7 @@ Cluster temporaire : $RESTORE dans le namespace $NS
   2. Lecture : cluster $SRC Ready (kubectl-ro).
   3. Empreintes témoins avant (Job seed, lecture seule sur les témoins) et graine :
      table restore_drill_marks dans $ALL_DBS, T_W = epoch du commit (blocant B2).
-  4. $([ "$MODE" = pitr ] && echo "Attente archivage WAL ${ARCHIVE_WAIT_S} s, puis Cluster $RESTORE (bootstrap.recovery, barman-cloud, serverName $SRC, targetTime = T_W + ${MARGIN_S} s)." || echo "Cluster initdb $RESTORE, puis Job pg_dump -Fc $APP | pg_restore vers $RESTORE_HOST.")
+  4. $([ "$MODE" = pitr ] && echo "Attente archivage WAL ${ARCHIVE_WAIT_S} s, puis Cluster $RESTORE (bootstrap.recovery, barman-cloud, serverName $SRC, targetTime = T_W + ${MARGIN_S} s)." || echo "Cluster initdb $RESTORE (rôles cités par les droits de $APP créés en NOLOGIN), puis Job pg_dump -Fc $APP | pg_restore vers $RESTORE_HOST.")
   5. RTO = création -> Ready (mesuré).
   6. Vérification (Job verify sur $RESTORE_HOST) : lignes et epoch max des marques de $APP.
   7. RPO = T_W - epoch max restauré (mesuré seulement).
@@ -296,6 +305,10 @@ done
 echo "T_W_EPOCH=$(psql -X -At -v ON_ERROR_STOP=1 -d '@APP@' -c 'select extract(epoch from max(committed_at)) from restore_drill_marks')"
 BODY
 )
+if [ "$MODE" = dump ]; then
+  SEED_BODY+=$'\n'"psql -X -At -v ON_ERROR_STOP=1 -d '@APP@' -c '@ROLES_SQL@'"
+fi
+SEED_BODY=${SEED_BODY//@ROLES_SQL@/$ROLES_SQL}
 SEED_BODY=${SEED_BODY//@DBS@/$ALL_DBS}
 SEED_BODY=${SEED_BODY//@APP@/$APP}
 SEED_BODY=${SEED_BODY//@FP_SQL@/$FP_SQL}
@@ -363,6 +376,15 @@ spec:
       owner: $PG_PROOF_DB_USER
 EOF
   )
+  # Le nom vient des logs : refusé s'il sort de la forme attendue, avant toute création.
+  ROLE_SQL_LIST=""
+  while IFS= read -r role; do
+    [ -n "$role" ] || continue
+    [[ "$role" =~ ^[a-z_][a-z0-9_]{0,62}$ ]] || die "nom de rôle non pris en charge dans les droits de $APP: $role"
+    echo "ROLE_NOLOGIN=$role"
+    ROLE_SQL_LIST+=$'\n'"      - 'CREATE ROLE \"$role\" NOLOGIN'"
+  done < <(printf '%s\n' "$SEED_LOG" | sed -n 's/^GRANT_ROLE=//p')
+  [ -z "$ROLE_SQL_LIST" ] || MANIFEST+=$'\n'"      postInitSQL:$ROLE_SQL_LIST"
 fi
 MANIFEST_FILE="$WORK/cluster.yaml"
 printf '%s\n' "$MANIFEST" >"$MANIFEST_FILE"

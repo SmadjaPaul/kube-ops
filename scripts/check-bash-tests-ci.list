@@ -75,6 +75,9 @@ tests/harness/db-storage-tier-guard-test.sh
 tests/harness/pg-shared-homelab-app-database-contract-test.sh
 # PRD-146 : cartographie des cles Doppler de La Suite, controle de presence, qualification CNPG/Valkey.
 tests/harness/lasuite-secrets-contract-test.sh
+# PLT-1005 : la restauration par dump vers un serveur sans les roles cites garde donnees et droits
+# (PostgreSQL jetable, donnees fictives).
+tests/harness/pg-shared-app-restore-grants-test.sh
 # Gardes d'acces des agents (PLT-633) : la CI joue desormais ces gardes comme la porte
 # locale, une CI verte les prouve.
 tests/agent-guard/kubectl-rw-exec-test.sh
