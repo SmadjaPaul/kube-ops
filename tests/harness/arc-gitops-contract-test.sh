@@ -51,11 +51,11 @@ done
 # (bulk tier, reclaimPolicy Delete; longhorn-bulk is Retain and would leak one
 # volume per job), and /tmp plus the runner's heavy dirs must not be the container layer.
 scratch_contract() {
-  local file=$1 name classes tmp_mounted
+  local file=$1 tmp_volume=${2:-tmp} name classes tmp_mounted
   name="$(yq eval '.metadata.name' "$file")"
   classes="$(yq eval '[.spec.source.helm.valuesObject.template.spec.volumes[] | select(has("ephemeral")) | .ephemeral.volumeClaimTemplate.spec.storageClassName] | unique | join(",")' "$file")"
   tmp_mounted="$(yq eval '[.spec.source.helm.valuesObject.template.spec.containers[] | select(.name == "runner") | .volumeMounts[] | select(.mountPath == "/tmp") | .name] | join(",")' "$file")"
-  [[ "$classes" == 'longhorn-bulk-scratch' && "$tmp_mounted" == 'tmp' ]] || {
+  [[ "$classes" == 'longhorn-bulk-scratch' && "$tmp_mounted" == "$tmp_volume" ]] || {
     printf 'ARC_GITOPS_CONTRACT=FAIL scratch app=%s classes=%s tmp_mounted=%s\n' "$name" "$classes" "$tmp_mounted" >&2
     exit 1
   }
@@ -73,7 +73,10 @@ scratch_scale_sets=(
   github-actions-arc-kube-ops-pr/runner-application.yaml
 )
 for runner_file in "${scratch_scale_sets[@]}"; do
-  scratch_contract "$repo_root/k8s/optional/$runner_file"
+  # PLT-935: the agent-harness CI scale set mounts /tmp from its single `work` volume.
+  tmp_volume=tmp
+  [[ "$runner_file" != github-actions-arc-agent-harness/runner-application.yaml ]] || tmp_volume=work
+  scratch_contract "$repo_root/k8s/optional/$runner_file" "$tmp_volume"
 done
 scratch_class="$repo_root/k8s/infrastructure/storage/longhorn/scratch-storageclass.yaml"
 [[ "$(yq eval '[.reclaimPolicy, .parameters.diskSelector, .volumeBindingMode] | join(",")' "$scratch_class")" == 'Delete,bulk,WaitForFirstConsumer' ]] || {
@@ -253,9 +256,13 @@ assert_yq_ah "$ah_values | .template.spec.automountServiceAccountToken" 'false'
 ah_agents_values='select(.kind == "Application" and .metadata.name == "apps-arc-agent-harness-agents") | .spec.source.helm.valuesObject'
 for v in "$ah_values" "$ah_agents_values"; do
   assert_yq_ah "$v | .template.spec.containers[0] | has(\"envFrom\")" 'false'
-  assert_yq_ah "$v | [.template.spec.containers[0].volumeMounts[].name] | join(\",\")" 'work,tmp'
   assert_yq_ah "$v | .githubConfigUrl" 'https://github.com/SmadjaPaul/agent-harness'
 done
+assert_yq_ah "$ah_agents_values | [.template.spec.containers[0].volumeMounts[].name] | join(\",\")" 'work,tmp'
+# PLT-935: CI scale set, one per-pod volume, two distinct subPaths. Under 16Gi: from there mkfs.ext4
+# writes a 128 MB journal instead of 64 MB, which cancels the gain.
+assert_yq_ah "$ah_values | [.template.spec.volumes[] | .name + \"=\" + .ephemeral.volumeClaimTemplate.spec.resources.requests.storage] | join(\",\")" 'work=15Gi'
+assert_yq_ah "$ah_values | [.template.spec.containers[0].volumeMounts[] | .name + \":\" + .subPath + \"=\" + .mountPath] | join(\",\")" 'work:work=/home/runner/_work,work:tmp=/tmp'
 assert_yq_ah "$ah_agents_values | .maxRunners" '1'
 assert_yq_ah 'select(.kind == "Application" and .metadata.name == "apps-arc-agent-harness-sentinel") | .spec.source.helm.valuesObject.maxRunners' '1'
 # PLT-607: the namespace quota admits exactly the sum of the maxRunners (5 + 1 + 1 pods; TEMPORARY PLT-637, was 3 + 1 + 1).
