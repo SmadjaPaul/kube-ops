@@ -94,33 +94,11 @@ spec:
         createdb: false
         createrole: false
         passwordSecret: {name: pg-orilue--src}
-      # PLT-1022 : preuve d'isolation d'un jour (docs/operations/orilue-api.md). Sans inRoles ici : la
-      # migration 0001 d'Orilue refuse un membre de orilue_runtime.
-      - name: orilue_owner
-        ensure: present
-        login: false
-        superuser: false
-        createdb: false
-        createrole: false
-      - name: orilue_runtime
-        ensure: present
-        login: false
-        superuser: false
-        createdb: false
-        createrole: false
-      - name: orilue_ingestion
-        ensure: present
-        login: false
-        superuser: false
-        createdb: false
-        createrole: false
-      - name: orilue_api
-        ensure: present
-        login: true
-        superuser: false
-        createdb: false
-        createrole: false
-        passwordSecret: {name: pg-orilue--api}
+      # PLT-1022 : preuve terminee. CNPG supprime ces roles (scripts/proof_day.py teardown les a liberes).
+      - {name: orilue_owner, ensure: absent}
+      - {name: orilue_runtime, ensure: absent}
+      - {name: orilue_ingestion, ensure: absent}
+      - {name: orilue_api, ensure: absent}
       - name: freelance
         ensure: present
         login: true
