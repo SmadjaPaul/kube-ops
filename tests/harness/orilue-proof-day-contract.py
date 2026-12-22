@@ -24,8 +24,17 @@ OBJECTS = {
     *(("authentik_core.application", "slug", client) for client in CLIENTS),
 }
 BINDING = "authentik_policies.policybinding"
+SCOPEMAPPING = "authentik_providers_oauth2.scopemapping"
+APPLICATION_IDS = {
+    "orilue-api": ("orilue_api", "Orilue API"),
+    "orilue-proof-other": ("orilue_other", "Orilue preuve, autre client"),
+    "orilue-proof-agent": ("orilue_agent", "Orilue preuve, client agent"),
+}
+# Entrees des seuls ports ouverts : la sonde du noeud pour l'API, rien pour le pipeline.
+PIPELINE_INGRESS = [{}]
+API_INGRESS = [{"fromEntities": ["host"], "toPorts": [{"ports": [{"port": "8080", "protocol": "TCP"}]}]}]
 FORBIDDEN_KINDS = {
-    "Service", "Ingress", "HTTPRoute", "GRPCRoute", "TCPRoute", "TLSRoute", "UDPRoute", "DNSEndpoint",
+    "NetworkPolicy", "Service", "Ingress", "HTTPRoute", "GRPCRoute", "TCPRoute", "TLSRoute", "UDPRoute", "DNSEndpoint",
 }
 
 
@@ -41,6 +50,88 @@ def absent(entries):
 def not_removed(proof, retired):
     """Objects of the activation that no file declares absent."""
     return sorted(OBJECTS - absent(proof) - absent(retired))
+
+
+def user(username, name, **attrs):
+    return {
+        "model": "authentik_core.user",
+        "identifiers": {"username": username},
+        "attrs": {"name": name, **attrs, "path": "users/orilue-proof"},
+    }
+
+
+def expected_blueprint():
+    """Le blueprint entier, hors expression du mapping : tout ecart est refuse."""
+    member = {"type": "external", "groups": ["orilue_proof_group"]}
+    entries = [
+        {
+            "id": "orilue_proof_group",
+            "model": "authentik_core.group",
+            "identifiers": {"name": GROUP},
+            "attrs": {"is_superuser": False},
+        },
+        user("orilue-proof-alice", "Orilue proof Alice (fictive)", **member),
+        user("orilue-proof-bob", "Orilue proof Bob (fictif)", **member),
+        user("orilue-proof-agent", "Orilue proof agent (fictif)", type="service_account", is_active=False),
+        {
+            "id": "orilue_proof_read_scope",
+            "model": SCOPEMAPPING,
+            "identifiers": {"name": MAPPING},
+            "attrs": {"name": MAPPING, "scope_name": "orilue.read"},
+        },
+    ]
+    flow = "authentik_flows.flow"
+    for client, (prefix, title) in APPLICATION_IDS.items():
+        entries.append({
+            "id": f"{prefix}_provider",
+            "model": PROOF,
+            "identifiers": {"name": f"k8s.smadja.dev/platform/{client}"},
+            "attrs": {
+                "authorization_flow": [flow, ["slug", "default-provider-authorization-implicit-consent"]],
+                "invalidation_flow": [flow, ["slug", "default-provider-invalidation-flow"]],
+                "signing_key": [
+                    "authentik_crypto.certificatekeypair",
+                    ["name", "authentik Self-signed Certificate"],
+                ],
+                "client_type": "public",
+                "client_id": client,
+                "grant_types": ["authorization_code"],
+                "redirect_uris": [{"url": "http://127.0.0.1:8459/callback", "matching_mode": "strict"}],
+                "issuer_mode": "per_provider",
+                "sub_mode": "hashed_user_id",
+                "access_token_validity": "minutes=5",
+                "property_mappings": [
+                    [SCOPEMAPPING, ["scope_name", "openid"]],
+                    "orilue_proof_read_scope",
+                ],
+            },
+        })
+        entries.append({
+            "id": f"{prefix}_application",
+            "model": "authentik_core.application",
+            "identifiers": {"slug": client},
+            "attrs": {
+                "name": title,
+                "group": "Platform",
+                "provider": f"{prefix}_provider",
+                "policy_engine_mode": "any",
+            },
+        })
+        # Meme fichier que l'application : Authentik l'applique en une transaction, donc
+        # l'application n'existe jamais sans sa liaison.
+        entries.append({
+            "model": BINDING,
+            "identifiers": {"target": f"{prefix}_application", "group": "orilue_proof_group"},
+            "attrs": {"order": 10},
+        })
+    return entries
+
+
+def without_code(entry):
+    if entry.get("model") != SCOPEMAPPING:
+        return entry
+    attrs = {k: v for k, v in entry["attrs"].items() if k not in ("expression", "description")}
+    return {**entry, "attrs": attrs}
 
 
 def evaluate(expression, client, member, variant):
@@ -121,32 +212,24 @@ def main(stage, folder):
         errors.append("the pipeline CronJob must stay suspended")
     deployments = [d for d in app if d and d["kind"] == "Deployment"]
 
+    policies = {
+        d["metadata"]["name"]: d["spec"].get("ingress")
+        for d in app
+        if d and d["kind"] == "CiliumNetworkPolicy" and "specs" not in d
+    }
+    opened = {"orilue-app": PIPELINE_INGRESS} | ({"orilue-api": API_INGRESS} if stage == "active" else {})
+    if policies != opened or len([d for d in app if d and d["kind"] == "CiliumNetworkPolicy"]) != len(opened):
+        errors.append(f"unexpected ingress: {policies}")
+
     if stage == "active":
         declared = [e for e in proof if e["model"] != BINDING]
         found = {key(e) for e in declared}
         if found != OBJECTS or len(declared) != len(OBJECTS):
             errors.append(f"blueprint and list differ: {sorted(found ^ OBJECTS)}")
-        if any(e.get("state", "present") != "present" for e in proof):
-            errors.append("an entry is not present")
-        bindings = [e for e in proof if e["model"] == BINDING]
-        groups = [e["identifiers"].get("group") for e in bindings]
-        if groups != ["orilue_proof_group"] * len(CLIENTS):
-            errors.append(f"bindings must name the fictive group only: {groups}")
-        providers = [e["attrs"] for e in proof if e["model"] == PROOF]
-        for attrs in providers:
-            if not (
-                attrs["client_id"] in CLIENTS
-                and attrs["client_type"] == "public"
-                and "client_secret" not in attrs
-                and attrs["grant_types"] == ["authorization_code"]
-                and attrs["access_token_validity"] == "minutes=5"
-                and attrs["sub_mode"] == "hashed_user_id"
-                and attrs["issuer_mode"] == "per_provider"
-                and [u["url"] for u in attrs["redirect_uris"]] == ["http://127.0.0.1:8459/callback"]
-            ):
-                errors.append(f"provider {attrs.get('client_id')}")
-        if any("password" in e.get("attrs", {}) for e in proof):
-            errors.append("a password in Git")
+        actual, expected = [without_code(e) for e in proof], expected_blueprint()
+        if actual != expected:
+            differ = [e for e in actual if e not in expected] or [e for e in expected if e not in actual]
+            errors.append(f"blueprint differs from the expected one: {differ[:2] or 'order'}")
         mappings = [e for e in proof if e["model"].endswith("scopemapping")]
         check_mapping(mappings[0]["attrs"]["expression"], errors.append)
         if len(deployments) != 1 or deployments[0]["spec"]["replicas"] != 1:
@@ -156,8 +239,17 @@ def main(stage, folder):
                 e["name"]: e.get("value")
                 for e in deployments[0]["spec"]["template"]["spec"]["containers"][0]["env"]
             }
-            if env.get("ORILUE_OIDC_DELEGATED_PARTIES") != "orilue-proof-agent":
-                errors.append("ORILUE_OIDC_DELEGATED_PARTIES")
+            settings = {
+                "ORILUE_OIDC_ISSUER": ISSUER,
+                "ORILUE_OIDC_JWKS_URL": f"{ISSUER}jwks/",
+                "ORILUE_OIDC_AUDIENCE": "orilue-api",
+                "ORILUE_OIDC_AUTHORIZED_PARTIES": "orilue-api",
+                "ORILUE_OIDC_DELEGATED_PARTIES": "orilue-proof-agent",
+                "ORILUE_READ_SCOPE": "orilue.read",
+            }
+            for name, value in settings.items():
+                if env.get(name) != value:
+                    errors.append(name)
         for name in ROLES:
             if roles.get(name, {}).get("ensure") != "present":
                 errors.append(f"role {name} must be present")

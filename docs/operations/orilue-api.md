@@ -6,7 +6,10 @@ jour même, même si la preuve échoue. Un `ISOLATION_PASS` n'ouvre rien ; les a
 Le déroulé du jour est dans le dépôt Orilue, `docs/runbooks/isolation-proof-day.md` (`scripts/proof_day.py`). Il remplace
 les gestes SQL ci-dessous. Différences avec l'activation durable décrite plus bas :
 
-- image `c5e6869` (même code d'API que `f54a3b6`, avec l'outil de preuve) ;
+- image `c5e6869`, même code d'API que `f54a3b6`. L'image ne contient pas l'outil de preuve (`.dockerignore`) : il tourne
+  depuis le Mac ;
+- `database/` est importé par `pg-shared-homelab` depuis la première PR ;
+- trois clients publics, sans secret. L'outil utilise PKCE ; Authentik ne l'impose pas ;
 - blueprint temporaire `apps-orilue-proof.yaml` (groupe `orilue-proof`, trois clients), à la place de celui de
   `authentik-blueprint.staged.yaml`, qui n'est pas chargé ;
 - `ORILUE_OIDC_DELEGATED_PARTIES=orilue-proof-agent`, un client fictif ;
