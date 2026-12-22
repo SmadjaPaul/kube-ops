@@ -10,6 +10,7 @@ import io
 import json
 import os
 import pathlib
+import re
 import shutil
 import stat
 import subprocess
@@ -1636,7 +1637,8 @@ class OrderTest(unittest.TestCase):
 
     def test_failed_selector_is_a_visible_error_and_does_not_stop(self):
         with tempfile.TemporaryDirectory() as folder:
-            for name, text in (("echec", "exit 2"), ("vide", "echo '{}'"), ("illisible", "echo non")):
+            for name, text in (("echec", "exit 2"), ("vide", "echo '{}'"), ("illisible", "echo non"),
+                               ("liste", "echo '[]'"), ("nul", "echo '{\"order\":null}'")):
                 with self.subTest(name):
                     script = pathlib.Path(folder, name)
                     script.write_text(text + "\n")
@@ -1645,6 +1647,19 @@ class OrderTest(unittest.TestCase):
                     self.assertEqual(1, engine.counts["errors"])
                     self.assertIn("ordre de prise illisible", engine.journal[0])
                     self.assertEqual(tickets, sorted(tickets, key=engine.order))
+
+    def test_the_label_is_read_beyond_twenty_labels(self):
+        """Linear coupe la liste des labels à la taille demandée par la requête."""
+        limit = int(re.search(r"\blabels\(first: (\d+)\)", triage.ISSUES_QUERY).group(1))
+        names = [f"autre-{number}" for number in range(20)] + ["Rangé"]
+        engine = self.engine([issue("PLT-1", priority=2), issue("PLT-2", labels=names[:limit], sortOrder=1)])
+        self.assertEqual({"PLT-2": 0, "PLT-1": 1}, engine.rank)
+
+    def test_the_intake_prompt_asks_for_the_fields_it_sorts_on(self):
+        intake = (ROOT / "docs/operations/optio-intake.md").read_text(encoding="utf-8")
+        fields = intake.split("Champs demandés :", 1)[1].split("bloquent", 1)[0]
+        for field in ("sortOrder", "createdAt"):
+            self.assertIn(field, fields)
 
     def test_both_queries_read_the_manual_order(self):
         intake = (ROOT / "scripts/optio/dispatch.sh").read_text(encoding="utf-8").split("query OptioIntake", 1)[1]

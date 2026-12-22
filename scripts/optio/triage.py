@@ -150,7 +150,7 @@ ISSUES_QUERY = """query OptioTriage($after: String) {
       id identifier title description priority sortOrder createdAt startedAt url
       team { id key }
       state { id type name }
-      labels(first: 20) { nodes { id name } }
+      labels(first: 50) { nodes { id name } }
       assignee { id }
       parent { identifier }
       children(first: 20) { nodes { identifier state { type } } }
@@ -589,7 +589,7 @@ class Triage:
             if result.returncode != 0:
                 raise ValueError(result.stderr)
             self.rank = {identifier: place for place, identifier in enumerate(json.loads(result.stdout)["order"])}
-        except (OSError, ValueError, KeyError, subprocess.TimeoutExpired) as error:
+        except (OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired) as error:
             self.counts["errors"] += 1
             self.journal.append(f"ordre de prise illisible, ordre de Linear gardé : {clean(str(error), 200)}")
 

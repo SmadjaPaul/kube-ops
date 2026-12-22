@@ -56,7 +56,7 @@ mémoire partagée, même quand tu t'arrêtes sans travail. Un passage ne modifi
    Authorization égal à la variable LINEAR_API_KEY (sans préfixe Bearer). Requête de lecture seule, filtrée
    côté serveur, celle-ci mot pour mot :
    issues(filter: { labels: { name: { eq: "wip:optio" } }, state: { type: { in: ["backlog", "unstarted"] } } }, first: 50)
-   Champs demandés : identifier, title, description, priority, url, labels, assignee, et les relations qui les
+   Champs demandés : identifier, title, description, priority, sortOrder, createdAt, url, labels, assignee, et les relations qui les
    bloquent avec le statut du ticket bloquant. Toute autre requête Linear est interdite, et aucune pagination
    au-delà de 50.
 2. Écarte un ticket si : il a un assigné ; il est bloqué par un ticket non terminé ; il porte Needs-operator,
