@@ -17,6 +17,7 @@ spec:
           for: 10m
           labels:
             severity: warning
+            automation: human
           annotations:
             summary: "Proxmox host CPU Tctl is above 85 C"
             description: >-
@@ -30,6 +31,7 @@ spec:
           for: 2m
           labels:
             severity: critical
+            automation: human
           annotations:
             summary: "Proxmox host CPU Tctl is above 95 C"
             description: >-

@@ -31,6 +31,7 @@ spec:
           for: 10m
           labels:
             severity: warning
+            automation: investigate
           annotations:
             runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#factorytempodown
             summary: "Tempo trace backend unavailable"

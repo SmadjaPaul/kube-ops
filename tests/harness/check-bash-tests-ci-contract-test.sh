@@ -42,11 +42,13 @@ grep -qx 'tests/harness/check-bash-tests-ci-contract-test.sh' "$local_list" ||
 [[ -f "$contract" ]] || fail "reason=missing_contract path=scripts/check-bash-tests-ci-contract.sh"
 [[ -f "$ci_list" ]] || fail "reason=missing_ci_list path=scripts/check-bash-tests-ci.list"
 
-# --- la liste CI declare les onze tests Optio ---------------------------------------
+# --- la liste CI declare les tests Optio --------------------------------------------
 # La liste est explicite : un nouveau test Optio n'y entre que par decision.
 optio_tests=(
   tests/harness/optio-clusterwide-exclusion-test.sh
   tests/harness/optio-dispatch-test.sh
+  tests/harness/optio-dispatch-quota-test.sh
+  tests/harness/optio-dispatch-verify-test.sh
   tests/harness/optio-factory-report-test.sh
   tests/harness/optio-metrics-contract-test.sh
   tests/harness/optio-pi-image-test.sh

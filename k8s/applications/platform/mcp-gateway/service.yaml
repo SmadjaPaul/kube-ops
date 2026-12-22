@@ -7,3 +7,5 @@ spec:
   selector: {app: mcp-gateway}
   ports:
     - {name: mcp, port: 3000, targetPort: mcp}
+    # Cloudflare MCP portal: private hostname on the standard HTTP port (no port in the URL).
+    - {name: http, port: 80, targetPort: mcp}

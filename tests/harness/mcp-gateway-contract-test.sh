@@ -163,10 +163,26 @@ logged = config["frontendPolicies"]["accessLog"]["add"]
 if not {"write_tool", "write_ticket", "write_fields"} <= set(logged):
     errors.append("journal des ecritures Linear (outil, ticket, champs) absent")
 routes = [r for b in config["binds"] for l in b["listeners"] for r in l["routes"]]
-# PLT-961: `optio` is the one route without an Authentik client (static key, checked below).
-STATIC_KEY_ROUTES = {"optio"}
+# Routes without an Authentik client (static key, checked below): `optio` (PLT-961) and `claude-cloud`
+# (Cloudflare MCP portal). Route -> the only key identity admitted on it.
+STATIC_KEY_ROUTES = {"optio": "optio-agents", "claude-cloud": "claude-cloud-portal"}
+EMPTY_LISTINGS = {"conditional": [{
+    "condition": 'json(request.body).method in ["prompts/list", "resources/list", "resources/templates/list"]',
+    "response": {"body": (
+        r'string(response.body).contains("\"error\":{\"code\":-32601,") '
+        r'? "event: message\ndata: " + toJson({"jsonrpc": "2.0", "id": json(request.body).id, '
+        r'"result": {{"prompts/list": "prompts", "resources/list": "resources", '
+        r'"resources/templates/list": "resourceTemplates"}[json(request.body).method]: []}}) + "\n\n" '
+        r': string(response.body)')}}]}
 if {f"mcp-{r['name']}" for r in routes if r["name"] not in STATIC_KEY_ROUTES} != set(REDIRECTS):
     errors.append("profils MCP differents des clients OAuth declares")
+def occurrences(node, key):
+    if isinstance(node, dict):
+        return (key in node) + sum(occurrences(v, key) for v in node.values())
+    return sum(occurrences(v, key) for v in node) if isinstance(node, list) else 0
+# Ailleurs que dans les policies d'une route (backends[], targets[], listener...), la boucle ci-dessous ne la verrait pas.
+if occurrences(config, "transformations") != sum("transformations" in r["policies"] for r in routes):
+    errors.append("transformations admise dans les seules policies de route, jamais dans un backend ou un target")
 audiences = []
 for route in routes:
     name, pol = route["name"], route["policies"]
@@ -178,10 +194,10 @@ for route in routes:
         if api_key.get("mode") != "strict" or auth or len(keys) != 1 \
                 or set(keys[0]) != {"keyHash", "metadata"} \
                 or not re.fullmatch(r"sha256:[0-9a-f]{64}", str(keys[0].get("keyHash"))) \
-                or keys[0]["metadata"].get("name") != "optio-agents":
-            errors.append(f"{name}: cle statique stricte (keyHash sha256 seul, identite optio-agents) exigee")
-        if [m.get("path") for m in route["matches"]] != [{"exact": "/optio/mcp"}]:
-            errors.append(f"{name}: un seul chemin /optio/mcp, sans decouverte OAuth")
+                or keys[0]["metadata"].get("name") != STATIC_KEY_ROUTES[name]:
+            errors.append(f"{name}: cle statique stricte (keyHash sha256 seul, identite {STATIC_KEY_ROUTES[name]}) exigee")
+        if [m.get("path") for m in route["matches"]] != [{"exact": f"/{name}/mcp"}]:
+            errors.append(f"{name}: un seul chemin /{name}/mcp, sans decouverte OAuth")
     else:
         if auth.get("mode") != "strict":
             errors.append(f"{name}: authentification stricte absente")
@@ -215,9 +231,16 @@ for route in routes:
                                   "list_comments", "list_milestones", "get_milestone"},
                        "github": {"get_file_contents", "list_branches", "list_commits", "list_pull_requests", "pull_request_read", "list_issues", "issue_read", "search_repositories", "search_code"},
                        "rhdh": RHDH_TOOLS}
-                      if name == "optio" else {t: READ[t] | WRITE[t] for t in READ})
+                      if name == "optio" else
+                      {"argo": {"list_applications", "get_application"},
+                       "optio": {"optio_list_work", "optio_get_work", "optio_list_runs"},
+                       "rhdh": RHDH_TOOLS}
+                      if name == "claude-cloud" else {t: READ[t] | WRITE[t] for t in READ})
     if allowed != expected_tools:
         errors.append(f"{name}: liste d'outils differente de la liste revue")
+    # Seule reecriture admise : les listes prompts/resources que les amonts n'ont pas (portail MCP Cloudflare).
+    if pol.get("transformations") != (EMPTY_LISTINGS if name == "claude-cloud" else None):
+        errors.append(f"{name}: transformation de reponse absente ou differente de la reecriture revue")
     processors = (pol.get("mcpGuardrails") or {}).get("processors") or []
     engineering_guards = [
         "mcp.params.name.endsWith(\"save_issue\") && !(has(mcp.params.arguments) && ((has(mcp.params.arguments.team) && mcp.params.arguments.team in [\"Platform\", \"Products\", \"PLT\", \"PRD\"] && has(mcp.params.arguments.title) && has(mcp.params.arguments.description) && mcp.params.arguments.all(k, k in [\"team\", \"title\", \"description\", \"priority\"])) || (has(mcp.params.arguments.id) && mcp.params.arguments.id.matches(r\"^(PLT|PRD)-[0-9]+$\") && mcp.params.arguments.all(k, k in [\"id\", \"state\", \"priority\", \"milestone\", \"project\", \"dueDate\", \"addLabels\", \"removeLabels\", \"blocks\", \"blockedBy\", \"removeBlocks\", \"removeBlockedBy\", \"patch\"]))))",
@@ -229,7 +252,8 @@ for route in routes:
         "mcp.params.name.endsWith(\"list_comments\") && !(has(mcp.params.arguments) && has(mcp.params.arguments.limit) && int(mcp.params.arguments.limit) >= 1 && int(mcp.params.arguments.limit) <= 10)",
     ]
     expected_guards = (engineering_guards if name == "engineering"
-                       else [engineering_guards[-1]] if name == "optio" else GUARDRAILS)
+                       else [engineering_guards[-1]] if name == "optio"
+                       else [engineering_guards[-2]] if name == "claude-cloud" else GUARDRAILS)
     if [" ".join(g.get("condition", "").split()) for g in processors] != expected_guards \
             or any(g.get("kind") != "expression" or g.get("methods") != {"tools/call": "request"} or not g.get("reject")
                    for g in processors):
@@ -340,6 +364,14 @@ for route in routes:
                              "github": ("https://api.githubcopilot.com/mcp/", {"file": "/secrets/engineering-github/token"}),
                              "rhdh": RHDH_TARGET}:
             errors.append("optio: seuls Linear lecture, GitHub lecture et RHDH lecture (jeton agent), credentials amont dedies a la lecture")
+    if name == "claude-cloud":
+        # Portail Cloudflare : observation seule, credentials amont lecture deja montes, aucune ecriture.
+        cloud_targets = {t["name"]: (t["mcp"]["host"], t.get("policies", {}).get("backendAuth", {}).get("key", {}).get("value"))
+                         for t in targets}
+        if cloud_targets != {"argo": ("http://argocd-mcp.agent-observers.svc.cluster.local:3000/mcp", {"file": "/secrets/engineering-argo/token"}),
+                             "optio": ("http://optio-api.optio.svc.cluster.local:4000/api/mcp", {"file": "/secrets/engineering-optio/token"}),
+                             "rhdh": RHDH_TARGET}:
+            errors.append("claude-cloud: seuls Argo CD, Optio et RHDH en lecture, credentials amont dedies a la lecture")
     for target in targets:
         value = target.get("policies", {}).get("backendAuth", {}).get("key", {}).get("value")
         if not isinstance(value, dict) or set(value) != {"file"}:
@@ -464,6 +496,12 @@ if {"toEndpoints": [{"matchLabels": {"k8s:io.kubernetes.pod.namespace": "mcp-gat
 gateway_ingress = load(f"{app}/network-policy.yaml")[0]["spec"]["ingress"]
 if {"fromEndpoints": [{"matchLabels": {"k8s:io.kubernetes.pod.namespace": "optio", "managed-by": "optio"}}], "toPorts": [{"ports": [{"port": "3000", "protocol": "TCP"}]}]} not in gateway_ingress:
     errors.append("optio: entree de la passerelle depuis les pods d'agent absente")
+
+# Cloudflare MCP portal: the homelab tunnel pods only, on the gateway port only.
+if {"fromEndpoints": [{"matchLabels": {"k8s:io.kubernetes.pod.namespace": "cloudflared", "app": "cloudflared"}}], "toPorts": [{"ports": [{"port": "3000", "protocol": "TCP"}]}]} not in gateway_ingress:
+    errors.append("claude-cloud: entree depuis les pods cloudflared du homelab absente ou differente")
+if len(gateway_ingress) != 4:
+    errors.append("entree de la passerelle : quatre sources revues (Gateway interne, monitoring, optio, cloudflared)")
 
 http_route = load(f"{app}/http-route.yaml")
 parents = [(p.get("name"), p.get("namespace")) for d in http_route for p in d["spec"]["parentRefs"]]

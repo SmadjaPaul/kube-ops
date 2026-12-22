@@ -19,6 +19,8 @@ resources:
   # PLT-935: tableau de bord des ecritures CI, des OOM et des evictions (mesures Prometheus).
   - grafana-ci-writes.yaml
   - ci-writes-rules.yaml
+  # PLT-997: remplissage du cache de providers OpenTofu des jobs homelab-infra.
+  - ci-tf-plugin-cache-rules.yaml
   - nvme-endurance-rules.yaml
   - proxmox-updates-rules.yaml
   - ups-thermal-rules.yaml
@@ -35,6 +37,8 @@ resources:
   - home-assistant-token-rules.yaml
   # PRD-205 : rappels des echeances declarees (source de verite : token-deadlines.json).
   - token-deadlines-rules.yaml
+  # Alertes Authentik, à la place de celles du chart.
+  - authentik-rules.yaml
 
 # PRD-205 : le registre des echeances est publie dans le cluster (lecture sans Git).
 configMapGenerator:
@@ -68,7 +72,7 @@ patches:
 helmCharts:
   - name: kube-prometheus-stack
     repo: https://prometheus-community.github.io/helm-charts
-    version: 94.5.0
+    version: 96.2.1
     releaseName: kube-prometheus-stack
     namespace: monitoring
     valuesFile: values.yaml

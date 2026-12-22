@@ -74,6 +74,36 @@ kubeProxy:
 # criteria: rule evaluation > 30s, working set > 1.6Gi or PVC reads > 50 MB/s
 # -> set kubeApiserverBurnrate back to false.
 defaultRules:
+  # PLT-992: the chart rules carry the same `automation` label as the local ones
+  # (levels: docs/operations/alert-runbooks.md). Watchdog also gets it; its severity
+  # `none` keeps it out of the relay to Grafana (severity=critical only).
+  # Alert groups only, never `additionalRuleLabels`: it also labels the recording
+  # rules, and instance:node_load1_per_cpu:ratio or cluster:node_cpu:ratio then join
+  # a labelled series with an unlabelled one and return nothing.
+  # The kubelet alerts read `kubernetesSystem` (group kubernetes-system-kubelet); the chart
+  # key `kubelet` only covers the recording rules of kubelet.rules, so it is left out.
+  # `kubeApiserverBurnrate` is active and left out on purpose: in the pinned chart (96.2.1) its
+  # group renders 15 recording rules (apiserver_request:burnrate*) and 0 alerts. The alerts that
+  # read them (KubeAPIErrorBudgetBurn) belong to `kubeApiserverSlos`, labelled below and off.
+  # alertmanager-watchdog-promtool-test.sh fails if a group left out renders an alert.
+  additionalRuleGroupLabels:
+    alertmanager: {automation: investigate}
+    configReloaders: {automation: investigate}
+    etcd: {automation: investigate}
+    general: {automation: investigate}
+    kubeApiserverSlos: {automation: investigate}
+    kubeControllerManager: {automation: investigate}
+    kubeProxy: {automation: investigate}
+    kubeSchedulerAlerting: {automation: investigate}
+    kubeStateMetrics: {automation: investigate}
+    kubernetesApps: {automation: investigate}
+    kubernetesResources: {automation: investigate}
+    kubernetesStorage: {automation: investigate}
+    kubernetesSystem: {automation: investigate}
+    network: {automation: investigate}
+    nodeExporterAlerting: {automation: investigate}
+    prometheus: {automation: investigate}
+    prometheusOperator: {automation: investigate}
   # PLT-470: KubeQuotaFullyUsed is replaced by quota-rules.yaml (same expression,
   # arc-runners* excluded: a runner quota at 100% is the concurrency bound working).
   # PLT-664: KubeJobFailed, KubeJobNotCompleted and KubePdbNotEnoughHealthyPods
@@ -92,7 +122,7 @@ defaultRules:
     # deliberately tight on the single node. Throttling stays visible in dashboards.
     cpuThrottlingHigh: false
     kubeApiserverAvailability: false
-    kubeApiserverBurnrate: true
+    kubeApiserverBurnrate: true # recording rules only, no alert: no `automation` label
     kubeApiserverSlos: false
     # Revue séries 2026-11-23: recording rules with no reader in any rule,
     # alert or dashboard (~1.9k series). Raw cAdvisor/apiserver metrics stay.
@@ -217,13 +247,24 @@ kube-state-metrics:
       http:
         interval: 45s
       # PLT-470: ephemeral ARC runner pods (one per job) and their per-pod
-      # series churn ~5k series per 2 h in the head. No rule reads them;
-      # runner concurrency is read from kube_resourcequota and gha_* (Alloy).
+      # series churn ~5k series per 2 h in the head; runner concurrency is
+      # read from kube_resourcequota and gha_* (Alloy).
+      # PLT-1000: ci-writes-rules.yaml reads two of them, OOMKilled containers
+      # and Evicted pods. RE2 has no negation: mark these two, drop the other
+      # kube_pod_* series, remove the mark.
       metricRelabelings:
-        - action: drop
-          sourceLabels: [__name__, namespace]
+        - action: replace
+          sourceLabels: [__name__, namespace, reason]
           separator: ";"
-          regex: "kube_pod_.*;arc-runners.*"
+          regex: "kube_pod_container_status_terminated_reason;arc-runners.*;OOMKilled|kube_pod_status_reason;arc-runners.*;Evicted"
+          targetLabel: ci_reason_kept
+          replacement: "1"
+        - action: drop
+          sourceLabels: [__name__, namespace, ci_reason_kept]
+          separator: ";"
+          regex: "kube_pod_.*;arc-runners.*;"
+        - action: labeldrop
+          regex: ci_reason_kept
   # PLT-212 lot 1: families with no consumer in live rules or in the repo
   # (rules, dashboards, scripts). kube_replicaset_owner, kube_pod_status_*
   # used by alerts and kube_pod_container_status_* stay exported.
@@ -247,7 +288,7 @@ kube-state-metrics:
     # Revue séries 2026-11-23 (lot 2): ~9.5k series with no reader (kube_secret_*
     # also exposes Secret metadata). Alerts keep kube_pod_status_*,
     # kube_pod_container_status_{ready,restarts_total,waiting_reason,
-    # last_terminated_reason}, kube_job_status_*, kube_deployment_status_*.
+    # terminated_reason,last_terminated_reason}, kube_job_status_*, kube_deployment_status_*.
     # The regex is matched unanchored by kube-state-metrics: without the final
     # `$`, `pod_container_status_waiting` also dropped `..._waiting_reason`
     # (KubePodCrashLooping, KubeContainerWaiting) and `deployment_status_replicas`

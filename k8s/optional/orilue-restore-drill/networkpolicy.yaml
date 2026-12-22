@@ -1,0 +1,40 @@
+# Cette politique seule n'ouvre que DNS, R2, l'API Kubernetes, le namespace et le port de statut de
+# l'opérateur CNPG (leçon PLT-249). Elle ne suffit pas : tant que le namespace n'est pas exclu de
+# `clusterwide-dns-kubeapi`, il hérite aussi de l'egress 10.0.0.0/8. L'exclusion est une étape
+# d'activation (docs/operations/pg-shared-app-restore-drill.md).
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: orilue-restore-drill
+  namespace: orilue-restore-drill
+spec:
+  endpointSelector: {}
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: orilue-restore-drill
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: cnpg-system
+            app.kubernetes.io/name: cloudnative-pg
+      toPorts:
+        - ports: [{port: "8000", protocol: TCP}]
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: orilue-restore-drill
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s:k8s-app: kube-dns
+      toPorts:
+        - ports: [{port: "53", protocol: TCP}, {port: "53", protocol: UDP}]
+          rules:
+            dns:
+              - matchPattern: "*"
+    - toEntities: [kube-apiserver]
+    - toFQDNs:
+        - matchPattern: "*.eu.r2.cloudflarestorage.com"
+        - matchPattern: "homelab-backup-cnpg.*.eu.r2.cloudflarestorage.com"
+      toPorts:
+        - ports: [{port: "443", protocol: TCP}]

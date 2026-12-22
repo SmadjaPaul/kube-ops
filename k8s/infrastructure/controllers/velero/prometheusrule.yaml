@@ -21,6 +21,7 @@ spec:
           for: 0m
           labels:
             severity: warning
+            automation: human
         - alert: VeleroBackupPartialFailure
           annotations:
             runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#velerobackuppartialfailure
@@ -33,6 +34,7 @@ spec:
           for: 0m
           labels:
             severity: warning
+            automation: human
         - alert: VeleroBackupNotRunRecently
           annotations:
             runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#velerobackupnotrunrecently
@@ -51,6 +53,7 @@ spec:
           for: 5m
           labels:
             severity: critical
+            automation: human
         - alert: VeleroScheduleNeverSucceeded
           annotations:
             runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#veleroscheduleneversucceeded
@@ -74,6 +77,7 @@ spec:
           for: 30m
           labels:
             severity: critical
+            automation: human
 ---
 # PLT-506 : alerte sur les volumes sautés (compteur Alloy).
 apiVersion: monitoring.coreos.com/v1
@@ -102,6 +106,7 @@ spec:
           for: 0m
           labels:
             severity: warning
+            automation: human
         - alert: VeleroBackupWithoutPodVolumes
           annotations:
             runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#velerobackupwithoutpodvolumes
@@ -111,35 +116,48 @@ spec:
               PodVolumeBackup Completed n'a été observé : les volumes attendus n'ont
               pas été sauvegardés (pod absent au moment du backup, volume non demandé).
           # PLT-737 : invoice-ninja est retiré (zéro pod) ; son planning ne sauvegarde plus que les objets.
+          # PLT-995 : auth n'a aucun volume à copier (emptyDir shm et media exclus, base dans CNPG) ; prouvé sur le rendu par le test.
           # PLT-666 : un backup réussi d'un Schedule qui attend des volumes, sans
           # aucun PodVolumeBackup terminé. Deux compteurs Velero 1.18.2 :
           #   - velero_backup_success_total{schedule} : serveur Velero, la série
           #     existe avant le backup (N-1 puis N) ;
           #   - podVolume_pod_volume_operation_latency_seconds_count{backupName} :
           #     node-agent, la série est NÉE À 1 par l'observation elle-même et
-          #     n'augmente plus : increase() y vaut toujours 0. Un PVB récent se
-          #     détecte par le nombre de séries PVB (une par PodVolumeBackup)
-          #     comparé à celui d'il y a 2 h ; backupName vaut
+          #     n'augmente plus : increase() y vaut toujours 0 ; backupName vaut
           #     "velero/<schedule>-<horodatage>" (label_replace).
+          # PLT-995 : on compare les séries, pas leur nombre. Un redémarrage du
+          # node-agent efface toutes ses séries : leur nombre baisse alors que le
+          # backup est bon. Une série est neuve si elle a été vue dans les 2 h et
+          # jamais dans les 6 h d'avant (une plage, pas un instant : un trou de
+          # collecte ne doit pas faire passer d'anciennes séries pour neuves).
+          # Il faut autant de backups avec une série neuve que de backups réussis
+          # en 2 h : le premier de deux backups proches ne couvre pas le second.
+          # floor() : increase() extrapole vers le haut, jamais vers le bas.
           expr: |-
             (
               sum by (schedule) (
-                increase(velero_backup_success_total{schedule=~"velero-daily-.+", schedule!="velero-daily-databases", schedule!="velero-daily-invoice-ninja"}[1h])
+                increase(velero_backup_success_total{schedule=~"velero-daily-.+", schedule!="velero-daily-databases", schedule!="velero-daily-invoice-ninja", schedule!="velero-daily-auth"}[1h])
               ) > 0
             )
             unless on (schedule)
             (
-              count by (schedule) (label_replace(podVolume_pod_volume_operation_latency_seconds_count, "schedule", "$1", "backupName", "velero/(.+)-[0-9]{14}"))
-              -
-              (
-                count by (schedule) (label_replace(podVolume_pod_volume_operation_latency_seconds_count offset 2h, "schedule", "$1", "backupName", "velero/(.+)-[0-9]{14}"))
-                or
-                count by (schedule) (label_replace(podVolume_pod_volume_operation_latency_seconds_count, "schedule", "$1", "backupName", "velero/(.+)-[0-9]{14}")) * 0
+              count by (schedule) (
+                count by (schedule, backupName) (
+                  label_replace(
+                    present_over_time(podVolume_pod_volume_operation_latency_seconds_count[2h])
+                    unless on (backupName, pod_volume_backup)
+                    present_over_time(podVolume_pod_volume_operation_latency_seconds_count[6h] offset 2h),
+                    "schedule", "$1", "backupName", "velero/(.+)-[0-9]{14}"
+                  )
+                )
               )
-            ) > 0
+              >= on (schedule)
+              floor(sum by (schedule) (increase(velero_backup_success_total{schedule=~"velero-daily-.+"}[2h])))
+            )
           # 15 min : le compteur du node-agent et celui du serveur ne sont pas
           # scrapes au meme instant ; sans ce delai, l'alerte peut sonner entre
           # les deux scrapes.
           for: 15m
           labels:
             severity: warning
+            automation: human

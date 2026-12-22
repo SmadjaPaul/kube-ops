@@ -19,8 +19,11 @@ Ce drill mesure les deux chemins. Étude de référence : section 4 de
 | --- | --- |
 | `scripts/pg-shared-app-restore-proof.sh` | Drill : dry-run par défaut, exécution gardée, mesure RTO/RPO, nettoyage |
 | `docs/operations/pg-shared-app-restore-drill.md` | Ce runbook |
+| `tests/harness/pg-shared-app-restore-grants-test.sh` | Données et droits restaurés vers un serveur sans les rôles (PLT-1005) ni les extensions (PLT-1018) |
+| `k8s/optional/orilue-restore-drill/` | Cible GitOps préparée pour `orilue`, **non activée** (section « Cible orilue préparée ») |
+| `tests/harness/orilue-restore-drill-logs-test.sh` | La cible reste inerte ; aucun mot de passe dans les deux journaux |
 
-Aucun autre fichier n'est modifié. Le `.justfile` n'est pas touché : la commande n'y est
+Le `.justfile` n'est pas touché : la commande n'y est
 pas branchée.
 
 ## Garanties du script
@@ -72,6 +75,76 @@ de WAL à rejouer ; la littérature interne cite 3 à 29 min sur des clusters is
 
 Les noms des variables sont à remplir par Paul. Aucune valeur de secret n'est écrite dans
 ce document ni dans le script.
+
+## Droits sur un cluster neuf (PLT-1005)
+
+Un dump garde les `GRANT`. Un cluster neuf n'a pas les rôles qu'ils citent : le dump de
+`miniflux` cite `orilue_src_miniflux`. Reproduit le 21/12/2026 sur PostgreSQL 18.4 jetable
+avec des données fictives : `pg_restore --no-owner` restaure les données, affiche
+`role "orilue_src_miniflux" does not exist` et sort en code 1. Le Job de dump échoue donc.
+
+En mode `dump`, le script relève sur la source les rôles cités par un droit ou une politique
+RLS de la base testée (`GRANT_ROLE=` dans les logs du Job graine). Le cluster temporaire les
+crée en `NOLOGIN` par `bootstrap.initdb.postInitSQL` (`ROLE_NOLOGIN=` dans la sortie). Les
+droits sont restaurés sans `--no-privileges`. Un nom hors `[a-z_][a-z0-9_]*` arrête le drill
+avant la création du cluster.
+
+Même principe pour les extensions que le rôle applicatif ne peut pas créer (PLT-1018) : la base
+`orilue` utilise `postgres_fdw`, posée en production par la ressource CNPG `Database`. Le script
+relève ces extensions et le droit `USAGE` du rôle sur les foreign data wrappers, puis le cluster
+temporaire les pose par `postInitApplicationSQL` (`EXTENSION_SUPERUSER=` dans la sortie). Une
+extension installée hors du schéma `public` n'est pas couverte.
+
+Les commentaires SQL (`COMMENT ON`) ne sont pas restaurés : `pg_restore` tourne avec
+`--no-comments`, car `COMMENT ON EXTENSION` exige d'être propriétaire de l'extension et ferait
+sortir la commande en code 1. Toute autre erreur de `pg_restore` arrête toujours le drill.
+
+Le mode `pitr` restaure le cluster entier, rôles compris : il n'est pas concerné.
+
+Restauration manuelle d'un dump quotidien (`dump-cronjob.yaml`) vers un serveur neuf : créer
+d'abord les rôles cités, sinon `pg_restore` sort en code 1. Pour `miniflux`, en superutilisateur :
+
+```sql
+CREATE ROLE orilue_src_miniflux NOLOGIN;
+```
+
+Pour `orilue`, en superutilisateur dans la base `orilue` :
+
+```sql
+CREATE EXTENSION postgres_fdw;
+GRANT USAGE ON FOREIGN DATA WRAPPER postgres_fdw TO orilue;
+```
+
+Puis restaurer sous le rôle applicatif, propriétaire de la base cible (ici `orilue`) :
+
+```
+pg_restore --no-owner --no-comments --role=<rôle applicatif> -d <base> <fichier.dump>
+```
+
+Piège : lancé par le superutilisateur sans `--role`, `pg_restore` rend 0, mais les objets
+appartiennent à `postgres` et l'application reçoit `permission denied for schema landing`. Un code 0
+ne suffit donc pas : lire une table avec le rôle applicatif.
+
+Le rôle `orilue_src_miniflux` reste sans connexion tant que la configuration GitOps (`managed.roles` de `cluster.yaml`)
+ne l'a pas repris. Les droits sur la base (`GRANT CONNECT ON DATABASE`) ne sont pas restaurés
+par `pg_restore` sans `--create` : le Job de `orilue-database.yaml` les réapplique.
+
+Limite : les `ALTER DEFAULT PRIVILEGES FOR ROLE <autre rôle>` et les droits accordés par un rôle
+autre que le propriétaire ne sont pas couverts par le test.
+
+Limite : le mode `dump` ne gère pas une extension qui dépend d'une autre extension
+(`CREATE EXTENSION` sans `CASCADE`, par ordre alphabétique).
+
+Limite : un dump d'`orilue`, en mode `dump` comme au dump quotidien (`pgdump`, superutilisateur), contient le
+`USER MAPPING` vers `miniflux` avec son mot de passe en clair. Traiter le dump et la cible du drill
+comme sensibles, ne pas afficher leur contenu, et supprimer la cible après la preuve (nettoyage :
+« Garanties du script » ; PVC résiduels : B6).
+Une restauration en échec peut recopier cette commande, mot de passe compris, dans le journal du Job :
+ne pas afficher ni copier ce journal.
+
+Test de non-régression : `tests/harness/pg-shared-app-restore-grants-test.sh`. Il joue le script
+en mode `dump` contre des serveurs jetables, sans cluster. Il demande les binaires serveur
+PostgreSQL (`PG_BINDIR` s'ils ne sont pas trouvés), l'extension `postgres_fdw` (contrib), `jq` et `yq`.
 
 ## Résultats attendus et critères
 
@@ -132,12 +205,87 @@ seule (`R2_CNPG_RESTORE_RO_*`, jamais le jeton écrivain), `ObjectStore` sur
 `s3://homelab-backup-cnpg/homelab/pg-shared`, `Cluster` `bootstrap.recovery` (`serverName:
 pg-shared-homelab`, base `app`, sans archiveur WAL, donc aucune écriture dans R2), Job
 `pg-shared-restore-verify` (attend la base, inventaire, `pg_dump -Fc` de la base cible, relecture
-`pg_restore --list`). Aucune écriture sur la base vivante : B1, B2, B4 sans objet. Aucun PVC
+`pg_restore --list`). Aucune écriture sur la base vivante : B1 et B2 sans objet. L'`ObjectStore` reste
+l'objet de B4 (section « Cible orilue préparée »). Aucun PVC
 supprimé par un agent (B6) : le retrait du drill par PR laisse Argo supprimer l'application ;
 les PVC résiduels éventuels sont listés en lecture seule.
 
 Mesure du RTO, en lecture seule : `Cluster.metadata.creationTimestamp` jusqu'à la condition `Ready`
 (`kubectl-ro.sh get cluster -n pg-shared-restore-drill pg-shared-restore -o json`).
+
+## Cible orilue préparée (PLT-1018), non activée
+
+Statut : **`NOT_TESTED` sur le cluster.** `k8s/optional/orilue-restore-drill/` n'est référencé par
+aucune Application Argo : sa présence dans `main` ne crée rien et ne lit aucune sauvegarde.
+
+**Activation interdite sans un nouvel accord explicite de Paul.** La voie déclare un `ObjectStore`
+en lecture seule dans le namespace du drill : c'est l'objet de B4. Paul a refusé B4 le 22/12/2026
+pour la cible `orilue` (comme B1 et B2) ; le drill Optio existant est antérieur au refus. La portée
+réelle de la clé `R2_CNPG_RESTORE_RO_*` reste `NOT_PROVEN`.
+
+Elle restaure `pg-shared-homelab` depuis R2 dans le namespace `orilue-restore-drill`, puis le Job
+`orilue-restore-verify` fait `pg_dump -Fc` de la copie, `pg_restore` dans la base `orilue_relu` de
+la même copie et compare les comptes par table. La copie active le superutilisateur
+(`enableSuperuserAccess`) et le Job s'y connecte avec le Secret `orilue-restore-superuser`. Aucune
+écriture sur la base vivante ni dans R2.
+
+### Journaux de la cible
+
+Les journaux des pods sont collectés (Alloy vers Loki, 168 h ; constat du 22/12 dans kube-ops#2868).
+La cible coupe la fuite à la source :
+
+| Journal | Protection |
+| --- | --- |
+| Serveur PostgreSQL restauré (csvlog) | `log_min_error_statement: panic`, `log_statement: none`, durées désactivées |
+| Sessions du Job | `PGOPTIONS` répète ces réglages et l'échantillonnage à zéro : un `ALTER DATABASE` ou `ALTER ROLE … SET` restauré ne les annule pas |
+| Job `orilue-restore-verify` | sortie de `psql`, `pg_dump` et `pg_restore` jetée ; seuls les comptes et le verdict sortent |
+
+Les sessions hors du Job restent soumises à un tel réglage restauré. Un échec ne donne que
+`ORILUE_RESTORE=FAIL reason=<étape>` ; diagnostiquer sur un serveur jetable avec des données
+fictives. Le mot de passe reste dans le catalogue de la copie et, pendant le Job, dans le dump sur
+`emptyDir`. Cette protection ne couvre pas la voie impérative du script.
+
+### Activation (après le nouvel accord)
+
+**PR préalable, réseau.** La politique et le drill appartiennent à deux Applications Argo
+distinctes : l'ordre de synchronisation n'est pas garanti dans une seule PR.
+
+1. `orilue-restore-drill` ajouté à la liste `NotIn` de `clusterwide-dns-kubeapi`
+   (`k8s/infrastructure/network/policies/clusterwide/allow-cluster-essentials.yaml`) et à la boucle de
+   `tests/harness/optio-clusterwide-exclusion-test.sh`. Sans cela, la copie a l'egress 10.0.0.0/8.
+2. Namespace ajouté au regex d'exclusion de `cnpg-podmonitor.yaml`.
+3. Contrôle « inerte » de `tests/harness/orilue-restore-drill-logs-test.sh` adapté à ces deux fichiers.
+
+Après la fusion, vérifier en lecture seule que la politique appliquée porte l'exclusion. Ensuite
+seulement, **PR de l'Application** :
+
+4. `k8s/applications/platform/orilue-restore-drill/` : `kustomization.yaml` avec
+   `resources: [../../../optional/orilue-restore-drill]`, `argocd-app.yaml` et `app-test.yaml`
+   (modèle : `pg-shared-restore-drill`) ; ligne dans `k8s/applications/platform/kustomization.yaml`.
+5. Dossier ajouté à `active_drill_roots` (`scripts/restore-drill-readonly-contract.sh`). Le volume
+   est déjà classé `DRILL` dans `backup-coverage-classes.tsv`.
+6. Date `homelab/expires-at` mise à jour (`namespace.yaml`, `cluster.yaml`) ; contrôle « inerte »
+   adapté.
+
+La fusion de cette PR synchronise : lecture de R2, copie de **toutes** les bases de
+`pg-shared-homelab` (volume de 20 Gi), puis Job.
+
+### Retrait, dès la preuve faite
+
+Supprimer l'Application ne supprime rien : l'ApplicationSet `apps` porte
+`preserveResourcesOnDeletion: true`. Le Cluster, les PVC, les Secrets et le namespace resteraient.
+
+1. **PR 1** : garder `argocd-app.yaml` ; copier `namespace.yaml` dans
+   `k8s/applications/platform/orilue-restore-drill/` et réduire sa `kustomization.yaml` à
+   `resources: [namespace.yaml]`. `prune: true` supprime le reste. Jamais un rendu vide.
+2. Vérifier en lecture seule que le drill a disparu : Cluster et PVC (`get cluster,pvc -n
+   orilue-restore-drill`), PV (`get pv`, aucun `claimRef` de ce namespace) et volume Longhorn
+   (`get volumes.longhorn.io -n longhorn-system`). La classe `longhorn-drill` est en `Delete`.
+3. **PR 2** : retirer le dossier de l'application et sa ligne dans la kustomization `platform`.
+4. Le namespace vide reste ; sa suppression est un geste de Paul.
+
+Verdicts : `PASS` (comptes égaux, copie relue par le rôle `orilue`), `FAIL`, ou `NOT_PROVEN
+reason=no_table` si `orilue` n'a aucune table (attendu tant que le pipeline n'a jamais tourné).
 
 ## Preuves
 

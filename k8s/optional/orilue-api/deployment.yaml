@@ -1,0 +1,47 @@
+# PLT-1021 : zero replica et aucun import par Argo CD. Le contrat impose les deux, et une image epinglee par
+# digest, jusqu'a la PR d'activation (docs/operations/orilue-api.md).
+# Pas de Service : aucun client dans le cluster. La preuve PLT-1022 passe par un port-forward.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: orilue-api
+  namespace: orilue
+  labels: {app.kubernetes.io/name: orilue-api, app.kubernetes.io/part-of: orilue}
+  annotations: {secret.reloader.stakater.com/reload: orilue-api-db}
+spec:
+  replicas: 0
+  revisionHistoryLimit: 2
+  selector: {matchLabels: {app.kubernetes.io/name: orilue-api}}
+  template:
+    metadata: {labels: {app.kubernetes.io/name: orilue-api, app.kubernetes.io/part-of: orilue}}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      # Nom absolu d'abord : la politique DNS refuse les noms completes par les domaines de recherche.
+      dnsConfig: {options: [{name: ndots, value: "1"}]}
+      hostNetwork: false
+      hostPID: false
+      hostIPC: false
+      securityContext: {runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, fsGroup: 10001, fsGroupChangePolicy: OnRootMismatch, seccompProfile: {type: RuntimeDefault}}
+      # Paquet prive ; identifiant lu par le kubelet seul (externalsecret.yaml).
+      imagePullSecrets: [{name: orilue-api-ghcr-pull}]
+      containers:
+        - name: api
+          image: ghcr.io/smadjapaul/orilue-api:f54a3b6fe84cdb1e31657d1300781f6d9850aaaa@sha256:6eb7403ad12f233e22842cda7204ae378bacaed6700bc05f211fee3125997000
+          ports: [{name: http, containerPort: 8080, protocol: TCP}]
+          # Noms lus par l'image (src/orilue/entrypoints/api/settings.py) ; libpq lit PG* (Secret).
+          # ORILUE_OIDC_DELEGATED_PARTIES est absent : tout jeton d'agent est refuse.
+          env:
+            - {name: ORILUE_OIDC_ISSUER, value: "https://auth.smadja.dev/application/o/orilue-api/"}
+            - {name: ORILUE_OIDC_AUDIENCE, value: orilue-api}
+            - {name: ORILUE_OIDC_JWKS_URL, value: "https://auth.smadja.dev/application/o/orilue-api/jwks/"}
+            - {name: ORILUE_OIDC_AUTHORIZED_PARTIES, value: orilue-api}
+            - {name: ORILUE_READ_SCOPE, value: orilue.read}
+            - {name: PYTHONDONTWRITEBYTECODE, value: "1"}
+          envFrom: [{secretRef: {name: orilue-api-db}}]
+          # Les trois routes exigent un jeton : les sondes testent le port, ouvert apres le controle de la base.
+          readinessProbe: {tcpSocket: {port: http}, periodSeconds: 10, timeoutSeconds: 3}
+          livenessProbe: {tcpSocket: {port: http}, periodSeconds: 30, timeoutSeconds: 3}
+          # Pic mesure par Orilue pour une requete : 290 Mio (ADR 0012).
+          resources: {requests: {cpu: 10m, memory: 96Mi}, limits: {cpu: "1", memory: 512Mi}}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}

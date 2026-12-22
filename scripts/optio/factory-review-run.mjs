@@ -101,7 +101,7 @@ export function diffRange(git, base, head) {
 export const CONTEXT_LIMIT = 200_000;
 // Chemins sensibles, jugés sur le nom de fichier seul, sans tenir compte de la casse : jamais envoyés au modèle, ni
 // en fichier modifié ni en extrait d'un fichier citant. Liste minimale ; le contenu des autres fichiers reste à gitleaks.
-// `*secret*` et `*credentials*` épargnent les fichiers de code évidents (secret-scan.mjs, credentials.py) : ce sont
+// `*secret*` et `*credentials*` épargnent les fichiers de code évidents (secret-loader.mjs, credentials.py) : ce sont
 // des noms de code, pas des valeurs ; un manifeste, un JSON, un YAML ou un texte de ce nom est exclu.
 const SENSITIVE = [/(^|\.)env(rc)?($|[._~-]|\d)/, /^\.(npmrc|netrc|pgpass)$/, /service[-_]?account.*\.json$/, /\.(pem|key|p12|pfx|tfstate|tfvars)(\.|$)/, /kubeconfig/, /^id_rsa/, /^id_ed25519/];
 const SENSITIVE_NAME = [/credentials/, /secret/];

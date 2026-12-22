@@ -24,7 +24,7 @@
 set -uo pipefail
 
 # Source unique des outils : SHA complet de dev-toolchain, jamais une branche.
-readonly DEV_TOOLCHAIN_SHA="086a9c38d801d69ea6220951b2a330f2006891dc"
+readonly DEV_TOOLCHAIN_SHA="ac0f0d0e7150b1f3bf262335f88bc839701e03bc"
 readonly DEV_TOOLCHAIN_MODULES=(base kube python node ci)
 
 # mise : version et sommes de controle de la release (SHASUMS256.txt de la release).
@@ -32,9 +32,9 @@ readonly MISE_VERSION="2026.12.2"
 readonly MISE_SHA256_LINUX_X64="dac16fb5eb713f043378f016d1c0b62119e19023e6a469e56504f0f10cb1bab5"
 readonly MISE_SHA256_LINUX_ARM64="66c361edebb8c9d348db2772b6d585fbe1d8aaf28bf35786773a5fbe012420f7"
 
-# PyYAML : meme version que scripts/policy-check.sh et .github/workflows/stateful-plan.yaml.
+# PyYAML : meme version que scripts/optio/preflight.sh ; un paquet precompile doit exister pour le Python du module (3.15).
 readonly PYYAML_PACKAGE="pyyaml"
-readonly PYYAML_VERSION="6.0.2"
+readonly PYYAML_VERSION="6.0.5"
 
 BIN_DIR="${OPTIO_SETUP_BIN_DIR:-$HOME/.local/bin}"
 DEADLINE_SECONDS="${OPTIO_SETUP_DEADLINE:-240}"

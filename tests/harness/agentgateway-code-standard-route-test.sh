@@ -47,7 +47,7 @@ admitted="$(jq -r --arg a "$alias_name" '[.policies.apiKey.keys[] | select(.allo
 [[ "$admitted" == "optio-pi" ]] || fail "$alias_name must be admitted by optio-pi only (found: ${admitted:-none})"
 [[ "$(jq -c '.policies.apiKey.keys[] | select(.metadata.name == "optio-pi") | .allowedModels' "$work/llm.json")" == '["text/strong","code/standard","code/strong"]' ]] \
   || fail "optio-pi must admit exactly text/strong, code/standard and code/strong"
-[[ "$(jq -r '.policies.apiKey.keys[] | select(.metadata.name == "optio-pi") | .budgets[0].limit.amount' "$work/llm.json")" == 60000000 ]] \
+[[ "$(jq -r '.policies.apiKey.keys[] | select(.metadata.name == "optio-pi") | .budgets[0].limit.amount' "$work/llm.json")" == 80000000 ]] \
   || fail "optio-pi token budget must stay unchanged"
 [[ "$(jq -r '.models[] | select(.name == "text/strong") | .params.model' "$work/llm.json")" == MiniMax-M3 ]] || fail "text/strong must stay MiniMax-M3"
 

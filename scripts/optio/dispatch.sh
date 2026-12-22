@@ -148,9 +148,11 @@ def task_pool:
 # passage ; la déduction ci-dessous ne sert plus que de repli (mesure absente) et à l'abonnement.
 readonly DEFAULT_PROMETHEUS_URL="http://kube-prometheus-stack-prometheus.monitoring.svc.cluster.local:9090"
 readonly QUOTA_PROM_QUERY='{__name__=~"minimax_quota_(status|end_time_ms|usage_info)",model="general"} or minimax_quota_api_status_code'
-# Places réduites à une quand la fenêtre 5 h est utilisée à 80 % ou plus, ou l'hebdomadaire à 90 %.
-readonly QUOTA_5H_LOW_PERCENT=80
-readonly QUOTA_WEEKLY_LOW_PERCENT=90
+# PLT-993 : jetons de la clé optio-pi sur 24 h (la condition « and on() » rend la mesure absente quand la
+# collecte s'arrête : increase() seul resterait figé) et coût prévu du mois, même requête que l'alerte
+# « Budget plateforme » (homelab-infra budget-rules.tf). Les seuils sont dans pi-breaker-policy.json.
+readonly PI_TOKENS_PROM_QUERY='sum(increase(agentgateway_gen_ai_client_token_usage_sum{api_key="optio-pi",gen_ai_token_type=~"input|output"}[24h])) and on() (count(agentgateway_gen_ai_client_token_usage_sum{api_key="optio-pi"}) > 0)'
+readonly PLATFORM_EUR_PROM_QUERY='sum(last_over_time(billing_cost_eur{kind="forecast",provider!~"anthropic|gemini"}[2d]))'
 readonly QUOTA_COOLDOWN=1800
 readonly QUOTA_PROBE_PROOF=900
 readonly QUOTA_MEMORY=21600
@@ -179,8 +181,7 @@ readonly NATIVE_RESUME_REASON='reprise native Optio (autoResume, PLT-773)'
 # les politiques de docs/ et tout nouveau fichier restent sensibles.
 readonly LOW_RISK_JSON='{"agent-harness": {"allow": [
   "docs/eval-rejeu-2026-11-24.md",
-  "docs/factory-usage-report.md", "docs/proof-parallel-2026-11-22.md",
-  "docs/replay-candidates.md", "docs/replay-scope.md"]}}'
+  "docs/factory-usage-report.md", "docs/proof-parallel-2026-11-22.md"]}}'
 readonly NO_RETRY_REASON='relance refusée : la consigne enregistrée d une tâche Claude Code d un dépôt admis sur Pi peut ordonner un merge (PLT-639) ; reprendre le ticket par une tâche neuve'
 readonly NO_CHECKS_DELAY=900
 readonly NO_PR_PATTERN='did not open a pull request'
@@ -277,6 +278,8 @@ quota_reason=""
 quota_caps='{}'
 # PLT-950 : verdict de la mesure Prometheus (vide : mesure absente, repli sur la déduction).
 quota_measured=""
+# PLT-993 : décision de « pi-breaker.sh throttle » (plafonds par réserve, retenue des tickets).
+regulation='{}'
 applied=0
 # PLT-750 : le module jq partagé (reconnaissance d'un quota épuisé) et son contenu.
 quota_module_path=""
@@ -539,6 +542,8 @@ http_request() {
   local -a args=(-sS -o "$out" -w '%{http_code}' -X "$method")
   if [ -n "$headers" ]; then args+=(-H "@$headers"); fi
   if [ -n "$body" ]; then args+=(--data-binary "@$body"); fi
+  # PLT-993 : un Prometheus muet ne retient pas le passage.
+  case "$url" in */api/v1/query\?*) args+=(--max-time 10) ;; esac
   args+=("$url")
   local rc=0
   HTTP_CODE="$(curl "${args[@]}" 2>"$err")" || rc=$?
@@ -1291,6 +1296,7 @@ linear_retry_query='query OptioRetry($filter: IssueFilter!) {
   issues(filter: $filter, first: 50, includeArchived: true) {
     nodes {
       identifier
+      priority
       archivedAt
       state { type name }
       labels { nodes { name } }
@@ -1504,7 +1510,7 @@ count_places() {
 # périmée (Prometheus ne sert plus un échantillon de plus de 5 min), api_status_code différent
 # de 0 ou pourcentage illisible : aucune mesure, la déduction PLT-603 reste en vigueur.
 # Avec mesure : fenêtre épuisée (statut 2) = aucun lancement ni reprise de la réserve passerelle
-# jusqu'au reset ; fenêtre 5 h >= 80 % ou hebdomadaire >= 90 % : une seule place.
+# jusqu'au reset ; les autres paliers sont ceux de la régulation (PLT-993).
 fetch_quota_metrics() {
   quota_measured=""
   local prom_url="${PROMETHEUS_URL:-$DEFAULT_PROMETHEUS_URL}" encoded
@@ -1525,7 +1531,7 @@ fetch_quota_metrics() {
           end: ([$r[] | select(.metric.__name__ == "minimax_quota_end_time_ms" and .metric.window == $w) | val] | first),
           used: ([$r[] | select(.metric.__name__ == "minimax_quota_usage_info" and .metric.window == $w) | pct] | first)}]) as $win
       | if $api == null or ($api | val) != 0 then null
-        elif any($win[]; .status == null or (.status != 3 and .used == null)
+        elif any($win[]; (.status | IN(1, 2, 3) | not) or (.status != 3 and .used == null)
                          or (.status == 2 and .end == null)) then null
         else {windows: $win} end
     end' "$HTTP_BODY" 2>/dev/null)" || verdict=""
@@ -1534,14 +1540,63 @@ fetch_quota_metrics() {
     return 0
   fi
   quota_measured="$verdict"
-  local low
-  low="$(jq -r --argjson l5 "$QUOTA_5H_LOW_PERCENT" --argjson lw "$QUOTA_WEEKLY_LOW_PERCENT" '
-    [.windows[] | select(.status == 1 and ((.w == "5h" and .used >= $l5) or (.w == "weekly" and .used >= $lw)))]
-    | length > 0' <<<"$quota_measured")"
-  if [ "$low" = "true" ] && [ "$slots" -gt 1 ]; then
-    warn "quota MiniMax : fenêtre presque épuisée, une seule place au lieu de $slots"
-    slots=1
+}
+
+# Valeur d'une requête Prometheus à un seul résultat ; « null » si elle est absente ou illisible.
+prom_scalar() {
+  local value=""
+  if http_request GET "${PROMETHEUS_URL:-$DEFAULT_PROMETHEUS_URL}/api/v1/query?query=$(jq -rn --arg q "$1" '$q | @uri')"; then
+    value="$(jq -c 'if .status == "success" and (.data.result | length) == 1 then .data.result[0].value[1]
+        | if type == "string" and test("\\A[0-9]+(\\.[0-9]+)?(e[+-]?[0-9]+)?\\z") then tonumber else null end
+      else null end' "$HTTP_BODY" 2>/dev/null)" || value=""
   fi
+  printf '%s' "${value:-null}"
+}
+
+# PLT-993 : régulation du passage. Les signaux sont lus ici, la décision est celle de « pi-breaker.sh
+# throttle », les seuils ceux de sa politique. Une politique ou des signaux illisibles laissent une tâche
+# au plus sur la passerelle (aucune si une fenêtre est épuisée) et l'erreur est comptée.
+regulate() {
+  local line
+  jq -n --argjson slots "$slots" --argjson max "$MAX_STALE_RELEASED" --argjson minimax "${quota_measured:-null}" \
+    --argjson tokens "$(prom_scalar "$PI_TOKENS_PROM_QUERY")" --argjson eur "$(prom_scalar "$PLATFORM_EUR_PROM_QUERY")" \
+    --slurpfile stale "$work_dir/stale.json" --slurpfile tasks "$work_dir/tasks.json" "$JQ_QUOTA_POOL"'
+    def st: (.state // "") | ascii_downcase;
+    ([$stale[0][] | .id] | .[0:$max]) as $released
+    | [$tasks[0][] | select(st | IN("completed", "cancelled", "canceled", "failed", "pr_opened", "needs_attention", "waiting_on_deps") | not)
+       | select(((.id // "") | tostring) as $id | $released | index($id) == null)] as $busy
+    | {slots: $slots, minimax: $minimax, pi_tokens: $tokens, platform_eur: $eur,
+       busy: {passerelle: ([$busy[] | select(task_pool == "passerelle")] | length),
+              pi: ([$busy[] | select((.agentType // "") == "pi")] | length)},
+       needs_you: ([$tasks[0][] | select(st == "needs_attention")] | length),
+       in_review: ([$tasks[0][] | select(st == "pr_opened")] | length)}' >"$work_dir/signals.json"
+  if { [ -z "$pi_breaker_path" ] && ! resolve_pi_breaker; } \
+    || ! regulation="$(bash "$pi_breaker_path/pi-breaker.sh" throttle --signals "$work_dir/signals.json" \
+      --policy "$pi_breaker_path/pi-breaker-policy.json" 2>"$work_dir/throttle-err")"; then
+    errors=$((errors + 1))
+    regulation="$(jq -c '([.minimax.windows[]? | select(.status == 2)] | length) as $out
+      | "régulation illisible, une tâche au plus sur la passerelle" as $why
+      | {caps: {passerelle: {cap: (if $out > 0 then 0 else [1 - .busy.passerelle, 0] | max end), reason: $why}}, lines: [$why]}' \
+      "$work_dir/signals.json")"
+    warn "$(tr '\n' ' ' <"$work_dir/throttle-err" 2>/dev/null | cut -c1-200)"
+  fi
+  while IFS= read -r line; do warn "régulation : $line"; done < <(jq -r '.lines[]' <<<"$regulation")
+  # Tickets et reprises retenus : écartés avant l'attribution des places. Une vérification RUNTIME passe toujours.
+  jq --argjson reg "$regulation" --arg suffix "$VERIFY_SUFFIX" --slurpfile linear "$work_dir/linear.json" \
+    --slurpfile retried "$work_dir/retry-tickets.json" '
+    def why($title; $priority):
+      if $reg.high_only != null and ($priority | IN(1, 2) | not) then $reg.high_only
+      elif $reg.hold_dev != null and ($title | test($reg.proof_title; "i") | not) then $reg.hold_dev else null end;
+    [$linear[0].data.issues.nodes[]? | {id: .identifier, priority, reason: why(.title // ""; .priority)}] as $tickets
+    | [.eligible[] | select(.kind == "ticket" and (.name | contains($suffix) | not))
+       | {id: (.name | ltrimstr("[") | split("]")[0]), title: (.name | sub("^[^]]*\\] *"; ""))} as $n
+       | {id: .name, reason: why($n.title; ([$retried[0][] | select(.identifier == ($n.id | ascii_upcase)) | .priority] | first))}
+       | select(.reason != null)] as $retries
+    | .held = [$tickets[] | select(.reason != null) | .id]
+    | .eligible |= map(select(.name as $n | any($retries[]; .id == $n) | not))
+    | .skipped += [($tickets[], $retries[]) | select(.reason != null) | {id, reason}]' \
+    <"$work_dir/retries.json" >"$work_dir/retries.tmp" || return 1
+  mv "$work_dir/retries.tmp" "$work_dir/retries.json"
 }
 
 # PLT-659 : la garde est tenue par réserve de quota (JQ_QUOTA_POOL) : l'abonnement Claude
@@ -1606,54 +1661,54 @@ apply_quota_guard() {
        | select($g != null) | {key: $p, value: $g}] | from_entries' \
     --argjson pools "$guard_pools" "$work_dir/tasks.json")"; then
     warn "the model quota state could not be read: the quota guard is skipped"
-    return 0
+    guard='{}' # les plafonds de la régulation restent appliqués
   fi
-  # PLT-950 : réserve passerelle (MiniMax) mesurée : la mesure remplace la déduction.
-  if [ -n "$quota_measured" ]; then
-    local measured_cap
-    measured_cap="$(jq -c '
-      [.windows[] | select(.status == 2)] as $out
-      | if ($out | length) == 0 then {}
-        else {passerelle: {cap: 0, reason: ($out | map("quota MiniMax " + .w + " épuisé jusqu\u0027à "
-              + ((.end / 1000) | floor | todate)) | join(" ; "))}} end' <<<"$quota_measured")"
-    guard="$(jq -c --argjson m "$measured_cap" '. + $m' <<<"$guard")"
-  fi
+  [ "$guard" = '{}' ] || warn "$(jq -r 'to_entries | map(.key + " : " + .value.reason) | join(" ; ")' <<<"$guard")"
+  # PLT-993 : plafonds de la régulation ; le plus strict gagne.
+  guard="$(jq -c --argjson reg "$regulation" 'reduce ($reg.caps // {} | to_entries[]) as $c (.;
+    if .[$c.key] == null or .[$c.key].cap > $c.value.cap then .[$c.key] = $c.value else . end)' <<<"$guard")"
   quota_caps="$guard"
   [ "$quota_caps" != '{}' ] || return 0
   quota_reason="$(jq -r 'to_entries | map(.key + " : " + .value.reason) | join(" ; ")' <<<"$quota_caps")"
-  warn "$quota_reason"
 }
 
 # PLT-659 : plafond de chaque réserve vide, appliqué aux lancements du plan dans l'ordre où ils
 # sont écrits (reprises de revue et de correction, revues, corrections, reprises de PR,
 # vérifications, reprises de ticket, tickets). Au-delà du plafond, le lancement est écarté avec
-# sa raison ; il n'est jamais déplacé vers une autre réserve.
+# sa raison ; il n'est jamais déplacé vers une autre réserve. Une tâche Pi compte dans deux plafonds :
+# la passerelle et la clé optio-pi (« pi », PLT-993).
+# PLT-993 : « tasks » porte tous les tickets éligibles. Les places sont données ici, après les
+# plafonds : un ticket retenu, ou un lancement écarté avant lui, laisse sa place au suivant.
 apply_quota_caps() {
-  [ "$quota_caps" != '{}' ] || return 0
   jq --argjson caps "$quota_caps" --slurpfile tasks "$work_dir/tasks.json" "$JQ_QUOTA_POOL"'
-    def entry_pool: if (.agentType // "") == "pi" then "passerelle"
-      elif ((.model // "") | IN("sonnet", "opus")) then "abonnement" else "passerelle" end;
+    def entry_pool: if (.agentType // "") == "pi" then ["passerelle", "pi"]
+      elif ((.model // "") | IN("sonnet", "opus")) then ["abonnement"] else ["passerelle"] end;
     def retry_pool: (.id | tostring) as $i
-      | (([$tasks[0][] | select((.id | tostring) == $i)] | .[0]) // {}) | task_pool;
+      | (([$tasks[0][] | select((.id | tostring) == $i)] | .[0]) // {})
+      | if (.agentType // "") == "pi" then ["passerelle", "pi"] else [task_pool] end;
     . as $plan
     | [(("resumes", "verifications") as $s
         | ($plan[$s] // []) | to_entries[] | {s: $s, i: .key, p: (.value | entry_pool), n: .value.name}),
        (.retries // [] | to_entries[] | select(.value.kind == "ticket")
         | {s: "retries", i: .key, p: (.value | retry_pool), n: .value.name}),
        (.tasks // [] | to_entries[] | {s: "tasks", i: .key, p: (.value | entry_pool), n: .value.name})]
-    | (reduce .[] as $e ({used: {}, drop: []};
-        if $caps[$e.p] == null then .
-        elif (.used[$e.p] // 0) < $caps[$e.p].cap then .used[$e.p] = ((.used[$e.p] // 0) + 1)
-        else .drop += [$e] end)) as $r
+    | (reduce .[] as $e ({used: {}, drop: [], kept: 0, places: ($plan.task_places // 0)};
+        .used as $u
+        | ([$e.p[] | select($caps[.] != null and ($u[.] // 0) >= $caps[.].cap)] | first) as $full
+        | if $e.s == "tasks" and .kept >= ([.places, $plan.task_max // 0] | min) then .drop += [$e + {p: null}]
+          elif $full != null then .drop += [$e + {p: $full}] | if $e.s == "tasks" then . else .places += 1 end
+          else reduce $e.p[] as $k (.; .used[$k] = ((.used[$k] // 0) + 1))
+            | if $e.s == "tasks" then .kept += 1 else . end end)) as $r
     | $plan
     | reduce $r.drop[] as $d (.; .[$d.s][$d.i] = null)
     | .tasks |= map(select(. != null)) | .resumes |= map(select(. != null))
     | .verifications |= map(select(. != null)) | .retries |= map(select(. != null))
-    | .skipped += [$r.drop[] | {id: .n, reason: ("quota " + .p + " : " + $caps[.p].reason)}]' \
-    "$work_dir/plan.json" >"$work_dir/plan.tmp" || {
+    | del(.task_places, .task_max)
+    | .skipped += [$r.drop[] | select(.p != null) | {id: .n, reason: ("quota " + .p + " : " + $caps[.p].reason)}]' \
+    <"$work_dir/plan.json" >"$work_dir/plan.tmp" || {
     warn "the quota caps could not be applied: nothing is launched in this pass"
     errors=$((errors + 1))
-    jq '.tasks = [] | .resumes = [] | .verifications = [] | .retries = []' \
+    jq '.tasks = [] | .resumes = [] | .verifications = [] | .retries = [] | del(.task_places, .task_max)' \
       "$work_dir/plan.json" >"$work_dir/plan.tmp"
   }
   mv "$work_dir/plan.tmp" "$work_dir/plan.json"
@@ -1661,16 +1716,14 @@ apply_quota_caps() {
 
 # Le sélecteur ne reçoit pas les tickets d'une réserve d'abonnement fermée (cap 0) : ils ne
 # prennent pas les places des autres tickets. Leur écart est dit par la ligne « quota ».
+# PLT-993 : ni les tickets retenus par la régulation.
 selector_linear() {
-  if jq -e --argjson caps "$quota_caps" '($caps.abonnement.cap // 1) == 0' -n >/dev/null; then
-    jq '.data.issues.nodes |= map(select(([(.labels.nodes // [])[] | (.name // "") | ascii_downcase]
-         | (index("agent:claude") != null or index("agent:opus") != null)) | not))' \
-      "$work_dir/linear.json" >"$work_dir/linear-select.json" && {
-      printf '%s' "$work_dir/linear-select.json"
-      return 0
-    }
-  fi
-  printf '%s' "$work_dir/linear.json"
+  jq --argjson caps "$quota_caps" --slurpfile retries "$work_dir/retries.json" '
+    (($caps.abonnement.cap // 1) == 0) as $closed
+    | .data.issues.nodes |= map(select(.identifier as $i | ($retries[0].held // []) | index($i) == null)
+        | select($closed and any((.labels.nodes // [])[]; (.name // "") | ascii_downcase | IN("agent:claude", "agent:opus")) | not))' \
+    <"$work_dir/linear.json" >"$work_dir/linear-select.json" || return 1
+  printf '%s' "$work_dir/linear-select.json"
 }
 
 # --- décision ----------------------------------------------------------------
@@ -1771,6 +1824,7 @@ run_decision() {
     --linear "$(selector_linear)" \
     --work "$work_dir/work-open.json" \
     --slots "$((slots - resume_places))" \
+    --all-eligible \
     --repos "$configured_repos" \
     --main-repo "$repo_url" >"$work_dir/decision.json" 2>"$work_dir/decision-error"; then
     warn "the selection failed: $(tr '\n' ' ' <"$work_dir/decision-error" | cut -c1-200)"
@@ -2629,9 +2683,12 @@ def sha8($s):
 | {
     verifications: $verifs,
     verdicts: $verdicts[0],
-    tasks: ([$cand_tasks[] | . as $c | select(.name as $n | ($names | index($n)) == null)
-             | select(.identifier as $i | ($verif_ids | index($i)) == null)]
-            | .[0:$task_places]),
+    # Les places sont données par apply_quota_caps.
+    tasks: (if $free == 0 then [] else
+            [$cand_tasks[] | . as $c | select(.name as $n | ($names | index($n)) == null)
+             | select(.identifier as $i | ($verif_ids | index($i)) == null)] end),
+    task_places: $task_places,
+    task_max: $d.max_per_pass,
     resumes: [$cand_resumes[] | . as $c | select(.name as $n | ($names | index($n)) == null)
               | {name, identifier, repo, repoUrl, prNumber, prUrl, sha8}],
     closures: $closures[0],
@@ -3493,6 +3550,12 @@ main() {
     return 1
   fi
   fetch_quota_metrics
+  if ! regulate; then
+    warn "the regulation could not be applied: nothing is launched in this pass"
+    errors=$((errors + 1))
+    emit_output
+    return 1
+  fi
   count_places
   mark_next_tranches
   if ! run_decision; then

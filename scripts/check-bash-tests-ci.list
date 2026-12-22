@@ -4,6 +4,10 @@
 # scripts/check-bash-tests.list : controle scripts/check-bash-tests-ci-contract.sh.
 tests/harness/optio-clusterwide-exclusion-test.sh
 tests/harness/optio-dispatch-test.sh
+tests/harness/optio-dispatch-quota-test.sh
+tests/harness/optio-dispatch-verify-test.sh
+tests/harness/eso-generated-secrets-contract-test.sh
+tests/harness/scaffold-app-secrets-test.sh
 tests/harness/node-toolchain-contract-test.sh
 tests/harness/optio-factory-report-test.sh
 # PLT-718 : le rapport de l'entonnoir Linear sur fixtures ; la CI le joue.
@@ -43,6 +47,8 @@ tests/harness/velero-image-qualification-test.sh
 tests/harness/velero-skipped-volumes-alert-test.sh
 # PLT-666 : contrat de l'alerte VeleroBackupWithoutPodVolumes.
 tests/harness/velero-backup-without-pod-volumes-alert-test.sh
+# PLT-995 : un relabeling keep/drop sans sourceLabels jette tout ou rien, sans erreur.
+tests/harness/relabel-source-labels-test.sh
 tests/harness/verify-delivery-test.sh
 tests/harness/verify-revision-test.sh
 # Contrats de sauvegarde, de stockage et de mise a l'echelle (PLT-632) : la CI joue desormais
@@ -75,6 +81,11 @@ tests/harness/db-storage-tier-guard-test.sh
 tests/harness/pg-shared-homelab-app-database-contract-test.sh
 # PRD-146 : cartographie des cles Doppler de La Suite, controle de presence, qualification CNPG/Valkey.
 tests/harness/lasuite-secrets-contract-test.sh
+# PLT-1005 : la restauration par dump vers un serveur sans les roles cites garde donnees et droits
+# (PostgreSQL jetable, donnees fictives).
+tests/harness/pg-shared-app-restore-grants-test.sh
+# PLT-1018 : cible de drill orilue inerte, aucun mot de passe dans les journaux (PostgreSQL jetable).
+tests/harness/orilue-restore-drill-logs-test.sh
 # Gardes d'acces des agents (PLT-633) : la CI joue desormais ces gardes comme la porte
 # locale, une CI verte les prouve.
 tests/agent-guard/kubectl-rw-exec-test.sh
@@ -110,6 +121,12 @@ tests/harness/ma-spotify-covers-policy-contract-test.sh
 # PRD-158 : diagnostic de disponibilite Polyfin/Jellyfin (instance qualifiee, champ `available`).
 
 tests/harness/ma-polyfin-availability-test.sh
+# PRD-98 : le plancher de version stable de Music Assistant (2.11.1, ferme la fuite
+# de l'api_key Polyfin) est joue par la CI.
+tests/harness/ma-stable-version-contract-test.sh
+# PRD-98 : l'url de correspondance construite par le parsers.py deploye ne porte pas
+# l'api_key Polyfin (execution du code deploye, temoin negatif 2.10.8).
+tests/harness/ma-api-key-leak-test.sh
 tests/harness/optio-pi-breaker-test.sh
 tests/harness/optio-pi-merge-test.sh
 # PLT-768 : publieur strict du check factory-review.
@@ -120,7 +137,6 @@ tests/harness/optio-review-isolation-test.sh
 tests/harness/factory-merge-probe-test.sh
 tests/harness/optio-review-job-test.sh
 tests/harness/optio-review-manifests-test.sh
-tests/harness/optio-review-runner-test.sh
 tests/harness/factory-merge-test.sh
 tests/harness/arc-ci-runner-drift-test.sh
 tests/harness/arc-ci-runner-drift-publisher-test.sh
@@ -209,3 +225,58 @@ tests/harness/pr-size-warning-test.sh
 tests/harness/ci-writes-dashboard-test.sh
 tests/harness/ci-write-measurement-test.sh
 tests/harness/mise-args-no-shell-reinterpretation-test.sh
+# PLT-1021 : la CI rend l'API de lecture Orilue et refuse tout import sans image epinglee par digest.
+tests/harness/orilue-api-dormant-contract-test.sh
+# PLT-997 : la CI joue le contrat de l'alerte de remplissage du cache de providers OpenTofu.
+tests/harness/ci-tf-plugin-cache-test.sh
+# Audit des tests : contrats joués seulement en local jusque-là. Les deux plus longs sont en tête de liste.
+tests/agent-guard/agent-operator-view-optio-test.sh
+tests/harness/aiostreams-egress-global-exclusion-contract-test.sh
+tests/harness/aiostreams-oidc-dormant-contract-test.sh
+tests/harness/aiostreams-sqlite-restore-test.sh
+tests/harness/aiostreams-staged-contract-test.sh
+tests/harness/arc-runners-no-talos-egress-test.sh
+tests/harness/argo-health-prune-contract-test.sh
+tests/harness/argo-orphan-contract-test.sh
+tests/harness/argo-terminate-stuck-sync-test.sh
+tests/harness/argocd-notifications-contract-test.sh
+tests/harness/bookorbit-staged-contract-test.sh
+tests/harness/cluster-reality-test.sh
+tests/harness/dns-exact-resolver-contract-test.sh
+tests/harness/egress-why-test.sh
+tests/harness/fleet-mysql-frm-orphan-check-test.sh
+tests/harness/fleet-public-route-contract-test.sh
+tests/harness/freelance-database-contract-test.sh
+tests/harness/github-queued-runs-check-test.sh
+tests/harness/grafana-tctl-contract-test.sh
+tests/harness/grist-contract-test.sh
+tests/harness/ha-agent-mcp-smoke-render-test.sh
+tests/harness/ha-agent-mcp-smoke-test.sh
+tests/harness/ha-agent-music-smoke-test.sh
+tests/harness/ha-mcp-token-rotate-test.sh
+tests/harness/ha-restore-drill-test.sh
+tests/harness/hass-openid-patch-test.sh
+tests/harness/incident-sentinel-rbac-test.sh
+tests/harness/invoice-restore-isolation-test.sh
+tests/harness/kube-preflight-test.sh
+tests/harness/longhorn-workspace-storageclass-contract-test.sh
+tests/harness/ma-jellyfin-patch-test.sh
+tests/harness/ma-reconcile-test.sh
+tests/harness/mcp-gateway-contract-test.sh
+tests/harness/oke-bootstrap-test.sh
+tests/harness/optio-canceled-pagination-test.sh
+tests/harness/optio-orphan-pvc-janitor-test.sh
+tests/harness/optio-triage-watch-test.sh
+tests/harness/orilue-sql-first-contract-test.sh
+tests/harness/pg-shared-homelab-isolation-guard-test.sh
+tests/harness/plan-replay-retry-test.sh
+tests/harness/polyfin-pre-bump-backup-retirement-contract-test.sh
+tests/harness/polyfin-private-pilot-admission-test.sh
+tests/harness/preview-isolation-contract-test.sh
+tests/harness/previews-appset-descriptors-test.sh
+tests/harness/prometheus-rule-contract-test.sh
+tests/harness/run-checks-parallel-test.sh
+tests/harness/runtime-inventory-test.sh
+tests/harness/runtime-smoke-test.sh
+tests/harness/trilium-probe-test.sh
+tests/harness/v1-contract-scope-test.sh

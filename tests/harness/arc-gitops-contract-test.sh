@@ -51,11 +51,11 @@ done
 # (bulk tier, reclaimPolicy Delete; longhorn-bulk is Retain and would leak one
 # volume per job), and /tmp plus the runner's heavy dirs must not be the container layer.
 scratch_contract() {
-  local file=$1 name classes tmp_mounted
+  local file=$1 tmp_volume=${2:-tmp} name classes tmp_mounted
   name="$(yq eval '.metadata.name' "$file")"
   classes="$(yq eval '[.spec.source.helm.valuesObject.template.spec.volumes[] | select(has("ephemeral")) | .ephemeral.volumeClaimTemplate.spec.storageClassName] | unique | join(",")' "$file")"
   tmp_mounted="$(yq eval '[.spec.source.helm.valuesObject.template.spec.containers[] | select(.name == "runner") | .volumeMounts[] | select(.mountPath == "/tmp") | .name] | join(",")' "$file")"
-  [[ "$classes" == 'longhorn-bulk-scratch' && "$tmp_mounted" == 'tmp' ]] || {
+  [[ "$classes" == 'longhorn-bulk-scratch' && "$tmp_mounted" == "$tmp_volume" ]] || {
     printf 'ARC_GITOPS_CONTRACT=FAIL scratch app=%s classes=%s tmp_mounted=%s\n' "$name" "$classes" "$tmp_mounted" >&2
     exit 1
   }
@@ -73,7 +73,10 @@ scratch_scale_sets=(
   github-actions-arc-kube-ops-pr/runner-application.yaml
 )
 for runner_file in "${scratch_scale_sets[@]}"; do
-  scratch_contract "$repo_root/k8s/optional/$runner_file"
+  # PLT-935: the agent-harness CI scale set mounts /tmp from its single `work` volume.
+  tmp_volume=tmp
+  [[ "$runner_file" != github-actions-arc-agent-harness/runner-application.yaml ]] || tmp_volume=work
+  scratch_contract "$repo_root/k8s/optional/$runner_file" "$tmp_volume"
 done
 scratch_class="$repo_root/k8s/infrastructure/storage/longhorn/scratch-storageclass.yaml"
 [[ "$(yq eval '[.reclaimPolicy, .parameters.diskSelector, .volumeBindingMode] | join(",")' "$scratch_class")" == 'Delete,bulk,WaitForFirstConsumer' ]] || {
@@ -110,7 +113,7 @@ assert_yq "$homelab_runner_values | [.template.spec.volumes[] | select(has(\"per
 assert_yq "$homelab_runner_values | [.template.spec.containers[0].volumeMounts[] | select(.name == \"tf-plugin-cache\") | .mountPath] | join(\",\")" '/opt/tf-plugin-cache'
 assert_yq "$homelab_runner_values | .template.spec.containers[0].name" 'runner'
 assert_yq "$homelab_runner_values | .template.spec.containers[0].image" \
-  'ghcr.io/smadjapaul/arc-ci-runner:tools1-ed6f7ac@sha256:08b2cb2b324054c562eee1b287e7c7bf86898d398fbcafd9fb062064d2a311ca'
+  'ghcr.io/smadjapaul/arc-ci-runner:tools1-8c92d83@sha256:cae8e21a222d67682c5d3d18e50adcc53d6bf84941244073cdf5e4241ca91c5f'
 assert_yq "$homelab_runner_values | .template.spec.containers[0].securityContext.allowPrivilegeEscalation" 'false'
 assert_yq "$homelab_runner_values | .template.spec.containers[0].securityContext.seccompProfile.type" 'RuntimeDefault'
 
@@ -225,7 +228,7 @@ grep -F -- 'path: k8s/optional/github-actions-arc-website' \
   exit 1
 }
 
-# agent-harness scale sets: own namespace, repository scope, ephemeral (min 0; CI max 5 TEMPORARY, agents and
+# agent-harness scale sets: own namespace, repository scope, ephemeral (min 0; CI max 3, agents and
 # sentinel max 1, PLT-607), no secret in the CI runner nor in the agents runner (PLT-499).
 agent_harness_rendered="$(mktemp)"
 kubectl kustomize "$repo_root/k8s/optional/github-actions-arc-agent-harness" >"$agent_harness_rendered"
@@ -245,7 +248,7 @@ assert_yq_ah 'select(.kind == "Application" and .metadata.name == "apps-arc-agen
 assert_yq_ah 'select(.kind == "Application" and .metadata.name == "apps-arc-agent-harness-agents") | .spec.destination.namespace' 'arc-runners-agent-harness'
 assert_yq_ah "$ah_values | .githubConfigUrl" 'https://github.com/SmadjaPaul/agent-harness'
 assert_yq_ah "$ah_values | .minRunners" '0'
-assert_yq_ah "$ah_values | .maxRunners" '5'
+assert_yq_ah "$ah_values | .maxRunners" '3'
 assert_yq_ah "$ah_values | .template.spec.automountServiceAccountToken" 'false'
 # PLT-490 / PLT-499: neither the common CI scale set (pull_request jobs run PR code) nor the agents
 # scale set carries a secret; the pr-triage Agentgateway key is retired and its copy is not rendered.
@@ -253,13 +256,17 @@ assert_yq_ah "$ah_values | .template.spec.automountServiceAccountToken" 'false'
 ah_agents_values='select(.kind == "Application" and .metadata.name == "apps-arc-agent-harness-agents") | .spec.source.helm.valuesObject'
 for v in "$ah_values" "$ah_agents_values"; do
   assert_yq_ah "$v | .template.spec.containers[0] | has(\"envFrom\")" 'false'
-  assert_yq_ah "$v | [.template.spec.containers[0].volumeMounts[].name] | join(\",\")" 'work,tmp'
   assert_yq_ah "$v | .githubConfigUrl" 'https://github.com/SmadjaPaul/agent-harness'
 done
+assert_yq_ah "$ah_agents_values | [.template.spec.containers[0].volumeMounts[].name] | join(\",\")" 'work,tmp'
+# PLT-935: CI scale set, one per-pod volume, two distinct subPaths. Under 16Gi: from there mkfs.ext4
+# writes a 128 MB journal instead of 64 MB, which cancels the gain.
+assert_yq_ah "$ah_values | [.template.spec.volumes[] | .name + \"=\" + .ephemeral.volumeClaimTemplate.spec.resources.requests.storage] | join(\",\")" 'work=15Gi'
+assert_yq_ah "$ah_values | [.template.spec.containers[0].volumeMounts[] | .name + \":\" + .subPath + \"=\" + .mountPath] | join(\",\")" 'work:work=/home/runner/_work,work:tmp=/tmp'
 assert_yq_ah "$ah_agents_values | .maxRunners" '1'
 assert_yq_ah 'select(.kind == "Application" and .metadata.name == "apps-arc-agent-harness-sentinel") | .spec.source.helm.valuesObject.maxRunners' '1'
-# PLT-607: the namespace quota admits exactly the sum of the maxRunners (5 + 1 + 1 pods; TEMPORARY PLT-637, was 3 + 1 + 1).
-assert_yq_ah 'select(.kind == "ResourceQuota") | .spec.hard | [.pods, .["requests.cpu"], .["requests.memory"], .["requests.ephemeral-storage"], .["limits.cpu"], .["limits.memory"], .["limits.ephemeral-storage"]] | join(",")' '7,1750m,4Gi,4Gi,14,14Gi,28Gi'
+# PLT-607: the namespace quota admits exactly the sum of the maxRunners (3 + 1 + 1 pods).
+assert_yq_ah 'select(.kind == "ResourceQuota") | .spec.hard | [.pods, .["requests.cpu"], .["requests.memory"], .["requests.ephemeral-storage"], .["limits.cpu"], .["limits.memory"], .["limits.ephemeral-storage"]] | join(",")' '5,1250m,2560Mi,2560Mi,10,10Gi,20Gi'
 assert_yq_ah "$ah_values | .template.spec.containers[0] | has(\"env\")" 'false'
 assert_yq_ah "$ah_agents_values | .template.spec.containers[0] | has(\"env\")" 'false'
 assert_yq_ah '[select(.kind == "ExternalSecret" and .metadata.name == "pr-triage-agentgateway")] | length' '0'

@@ -20,8 +20,8 @@ et son namespace est celui des pods runner.
 | `kube-ops` | `kube-ops-ci-arc` | `arc-runners-kube-ops` |
 
 Le namespace `arc-runners` héberge aussi le scale set `homelab-iac-pilot-arc`
-et le namespace `arc-runners-agent-harness` le scale set
-`agent-harness-agents-arc` : aucun des deux n'est l'un des cinq workloads
+et le namespace `arc-runners-agent-harness` les scale sets
+`agent-harness-agents-arc` et `agent-harness-sentinel-arc` : aucun n'est l'un des cinq workloads
 mesurés. Le rapport les montre par namespace, il ne les attribue pas à un
 workload : le total par namespace dépasse donc le total par workload, c'est
 attendu.
@@ -30,11 +30,37 @@ attendu.
 
 | Base | Valeur | Rôle |
 | --- | --- | --- |
-| Référence | 134 Go/jour | niveau de comparaison du volume des cinq workloads réunis |
-| Plafond | 290 Go/jour | seuil au-delà duquel l'alerte `CIRunnerWritesAboveCeiling` se déclenche |
+| Référence | 134 Go/jour | **par CI** (chaque workload) : seuil de l'alerte `CIRunnerWritesAboveReference`, qui nomme la CI au-dessus |
+| Plafond | 290 Go/jour | **pour le total** des cinq workloads : seuil de l'alerte `CIRunnerWritesAboveCeiling` |
 
 1 Go = 10^9 octets. Les deux bases viennent de PLT-885 et sont reprises par
 PLT-935 ; la valeur comparée à ces bases vient de Prometheus, pas de l'hôte.
+
+**Métrique d'origine.** Les bases ont été relevées sur les volumes Longhorn
+(`longhorn_volume_write_throughput`), le 2026-12-14 : 133,3 Go pour le namespace
+`arc-runners` (homelab-infra-ci) et 290,0 Go pour website. Les alertes
+`CIRunnerWritesAboveReference` et `CIRunnerWritesAboveCeiling` lisent donc cette
+métrique. Jusqu'au 2026-12-22, les alertes les comparaient à la
+couche conteneur (cAdvisor), qui ne rend qu'une fraction de ces octets : elles
+étaient aveugles aux volumes.
+
+**Couche conteneur.** Elle garde deux alertes distinctes aux mêmes valeurs et mêmes portées,
+`CIRunnerContainerWritesAboveReference` et `CIRunnerContainerWritesAboveCeiling`. Ici
+134 et 290 Go/jour sont des garde-fous, pas des bases mesurées : website n'a plus de
+volume, un emballement n'apparaîtrait que dans cette couche.
+
+**Par workload ou pour le total.** PLT-885 a relevé chaque base pour un seul
+workload (134 : homelab-infra-ci, 290 : website avant le passage de ses dossiers en
+RAM, kube-ops#2708). Les règles, le tableau et cette fiche les appliquent depuis leur
+création (kube-ops#2794) au total des cinq workloads. Depuis PLT-935, chaque base a sa
+portée :
+
+- la référence vaut par CI, comme à son origine : une CI qui dérive seule sonne avec son
+  nom (label `workload`), une journée chargée mais répartie ne sonne pas ;
+- le plafond vaut pour le total : il voit plusieurs CI moyennes qui s'additionnent.
+
+En contrepartie, un total entre 134 et 290 Go sans aucune CI au-dessus de 134 ne sonne
+pas. Le tableau le montre.
 
 ## Où la mesure vit
 
@@ -43,21 +69,40 @@ PLT-935 ; la valeur comparée à ces bases vient de Prometheus, pas de l'hôte.
 | Tableau de bord | `CI Writes & Stability` (uid `ci-writes-stability`), dossier `40 — Software Factory`, ConfigMap `grafana-ci-writes-dashboard` |
 | Règles Prometheus | `k8s/infrastructure/monitoring/prometheus-stack/ci-writes-rules.yaml` |
 | Script de rapport | `scripts/ci-write-measurement.sh` |
-| Contrats | `tests/harness/ci-writes-dashboard-test.sh`, `tests/harness/ci-write-measurement-test.sh` |
+| Contrats | `tests/harness/ci-writes-dashboard-test.sh`, `tests/harness/ci-write-measurement-test.sh`, `tests/harness/ci-writes-promtool-test.sh` (comportement des règles, joué par `v1-contract.yaml`) |
 
-Les quatre règles d'enregistrement lues par le tableau de bord :
+Ce document ne couvre pas le cache de providers OpenTofu des jobs
+`homelab-infra` (volume `homelab-infra-ci-tf-plugin-cache`) : son alerte de
+remplissage et sa procédure de purge sont dans
+[ci-tf-plugin-cache.md](ci-tf-plugin-cache.md) (PLT-997).
+
+Les six règles d'enregistrement lues par le tableau de bord :
 
 | Série | Sens |
 | --- | --- |
-| `kubeops:ci_writes_bytes:1d` | octets écrits sur 24 h par workload |
-| `kubeops:ci_writes_bytes_namespace:1d` | octets écrits sur 24 h par namespace (référence) |
+| `kubeops:ci_longhorn_writes_bytes:1d` | octets écrits sur les volumes Longhorn en 24 h, par workload ; **série comparée aux bases** |
+| `kubeops:ci_longhorn_writes_bytes_namespace:1d` | même volume par namespace `arc-*`, tous scale sets compris |
+| `kubeops:ci_container_writes_bytes:1d` | octets écrits par la couche conteneur (cAdvisor) en 24 h, par workload |
+| `kubeops:ci_container_writes_bytes_namespace:1d` | même volume par namespace |
 | `kubeops:ci_oom_kills:1d` | conteneurs runner OOMKilled par workload |
 | `kubeops:ci_evictions:1d` | pods runner évincés par workload |
 
-Les cinq alertes : `CIRunnerWritesAboveReference` (warning, 134 Go/jour),
-`CIRunnerWritesAboveCeiling` (critical, 290 Go/jour), `CIRunnerWritesUnattributed`
-(warning : un namespace écrit alors que son workload n'a aucune série attribuée, les
-deux alertes de volume sous-estiment alors le total), `CIRunnerOOMKilled`,
+Une septième règle, `kubeops:ci_longhorn_write_bytes:rate`, est intermédiaire : le
+débit par namespace et par scale set, relevé toutes les 30 s. Les fenêtres de 24 h
+lisent ces quelques séries au lieu de centaines de PVC éphémères par jour.
+
+Les séries `kubeops:ci_writes_bytes:1d` et `kubeops:ci_writes_bytes_namespace:1d`
+n'existent plus : leur nom ne disait pas la couche. Elles s'appellent
+`kubeops:ci_container_writes_bytes:1d` et `..._namespace:1d`.
+
+Les sept alertes : `CIRunnerWritesAboveReference` (warning, 134 Go/jour par CI) et
+`CIRunnerWritesAboveCeiling` (critical, 290 Go/jour au total) sur les volumes Longhorn,
+`CIRunnerContainerWritesAboveReference` (warning, 134 Go/jour par CI) et
+`CIRunnerContainerWritesAboveCeiling` (critical, 290 Go/jour au total) sur la couche conteneur, `CIRunnerWritesUnattributed`
+(warning : plus de 1 Go en 24 h vient de pods ou de PVC dont le nom ne porte aucun
+scale set connu, même si d'autres runners du workload restent attribués ; le label
+`layer` dit dans quelle couche, les deux alertes de cette couche sous-estiment
+alors le total), `CIRunnerOOMKilled`,
 `CIRunnerEvicted`.
 
 ## Produire le rapport versionné
@@ -77,9 +122,10 @@ valeurs réellement lues.
 
 | Mesure | Source |
 | --- | --- |
-| Écritures | `increase(container_fs_writes_bytes_total{...}[1d])`, pseudo-conteneur `POD` exclu (les écritures du pod sont déjà celles de ses conteneurs) |
-| Attribution par workload | le nom du pod runner porte le nom du scale set (`<scale-set>-...`) |
-| OOM | `max_over_time(kube_pod_container_status_last_terminated_reason{reason="OOMKilled"}[1d]) > 0`, compté par pod |
+| Écritures Longhorn | somme sur 24 h de la jauge `longhorn_volume_write_throughput` (octets/s) relevée toutes les 30 s (le pas de collecte de Longhorn), multipliée par 30 ; un volume vu par deux longhorn-manager compte une fois |
+| Couche conteneur | `increase(container_fs_writes_bytes_total{...}[1d])`, pseudo-conteneur `POD` exclu (les écritures du pod sont déjà celles de ses conteneurs) |
+| Attribution par workload | le nom du pod runner porte le nom du scale set (`<scale-set>-...`), celui du PVC éphémère aussi (`<scale-set>-runner-<id>-<work\|tmp>`) |
+| OOM | `max_over_time(kube_pod_container_status_terminated_reason{reason="OOMKilled"}[1d]) > 0`, compté par pod |
 | Évictions | `max_over_time(kube_pod_status_reason{reason="Evicted"}[1d]) > 0`, compté par pod |
 
 L'attribution par workload ne peut pas passer par les séries de
@@ -87,8 +133,42 @@ kube-state-metrics : un runner qui a terminé n'existe plus, ses écritures
 restent pourtant dans l'historique cAdvisor. Le nom du pod, lui, reste dans
 l'étiquette de la série.
 
+### Pourquoi les deux couches ne sont pas additionnées
+
+Rien ne prouve qu'elles ne comptent pas deux fois les mêmes octets : cAdvisor lit
+les écritures du cgroup par périphérique, et le système de fichiers d'un volume
+Longhorn est monté dans le même pod. Le 2026-12-14, website écrivait 134 Go côté
+conteneur et 290 Go côté Longhorn ; kube-ops-pr n'a de valeur que côté Longhorn. Les
+deux séries restent donc séparées.
+
+### Pourquoi une somme d'échantillons
+
+La source est une jauge : `increase` ne s'y applique pas. `avg_over_time(...) * 86400`
+serait faux aussi, car un PVC de runner ne vit que quelques minutes et sa moyenne ne
+porte pas sur 24 h.
+
 ## Limites connues
 
+- OOM et évictions : kube-state-metrics est relevé toutes les 45 s. Un pod supprimé juste après
+  son arrêt peut n'avoir aucun relevé : le compte est un minimum, zéro ne prouve pas l'absence d'OOM.
+- Le volume Longhorn est une estimation : la jauge du moteur ne porte que sur la
+  dernière seconde et elle est relevée toutes les 30 s. Une rafale entre deux relevés
+  échappe ou est surestimée ; un pod de moins de 30 s peut n'avoir aucun relevé.
+  Incertitude estimée : environ 30 Go sur 200 pour le 2026-12-21, avec les relevés
+  toutes les 60 s de Grafana Cloud (racine de la somme des carrés des relevés x 60 s,
+  relevés supposés indépendants) ; un relevé toutes les 30 s la réduit. Un
+  dépassement d'une base de quelques Go n'est donc pas significatif. Ce sont des octets logiques, pas l'usure du
+  disque. Un arrêt de Prometheus fait sous-estimer la fenêtre.
+- Après la création de `kubeops:ci_longhorn_write_bytes:rate`, la fenêtre de 24 h se
+  remplit en 24 h : les alertes et le tableau sous-estiment pendant ce temps. Le script
+  lit la jauge brute et n'a pas cette limite.
+- website n'a plus de volume : son absence de série Longhorn est normale. Le rapport
+  affiche « sans volume (RAM) » et ne rend pas le total partiel pour autant.
+- Le cache `homelab-infra-ci-tf-plugin-cache` est un PVC partagé, pas celui d'un
+  runner : il compte dans son namespace, pas dans le workload, et ne déclenche pas
+  l'alerte « non attribué ».
+- `arc-runners-ha-config` et `arc-runners-atlas` ne font pas partie des cinq workloads :
+  le tableau les montre par namespace, les alertes ne les comptent pas.
 - Une série absente sur la fenêtre (workload ou namespace) s'affiche « aucune
   série » : c'est une absence, pas un zéro mesuré. Un zéro est un zéro observé.
 - L'attribution par workload repose sur la convention de nom du pod runner
@@ -98,10 +178,12 @@ l'étiquette de la série.
   namespaces écrivent (le nom du pod ne porte pas le scale set) ; les valeurs
   par namespace font alors foi. Une fenêtre sans aucune écriture s'annonce
   « aucune mesure ».
-- Le total ne somme que les workloads qui ont une série. Avec moins de cinq, il
-  s'affiche « Total CI partiel (k/5) » et un verdict « sous » une base est non
+- Le total ne somme que les workloads qui ont une série. S'il manque un workload qui
+  a un volume, il s'affiche « Total CI Longhorn partiel (k/n) » et un verdict « sous » une base est non
   conclusif ; sans aucune série, ni total ni verdict (« non mesuré »). Une réponse
   Prometheus en erreur, du cluster ou d'un fichier `--input`, sort en 3.
+- Le rapport compare le plus gros workload à la référence, nomme tous ceux qui la
+  dépassent, et compare le total au plafond.
 - La fenêtre par défaut est 24 h, celle des bases de PLT-885. Avec `--days N`,
   les Go/jour affichés et comparés aux bases sont le volume de la fenêtre
   divisé par N ; le total de la fenêtre reste affiché à côté.
@@ -112,7 +194,7 @@ l'étiquette de la série.
 
 | Niveau | Ce que ce niveau établit | Comment |
 | --- | --- | --- |
-| STATIC | les règles, le tableau de bord, le script et leurs contrats | `tests/harness/ci-writes-dashboard-test.sh`, `tests/harness/ci-write-measurement-test.sh` |
+| STATIC | les règles, le tableau de bord, le script et leurs contrats | `tests/harness/ci-writes-dashboard-test.sh`, `tests/harness/ci-write-measurement-test.sh`, `tests/harness/ci-writes-promtool-test.sh` |
 | RECONCILED | Argo a appliqué les règles et le tableau de bord | `just verify-delivery homelab infra-monitoring-prometheus-stack` |
 | RUNTIME | les valeurs réelles par workload | `bash scripts/ci-write-measurement.sh` (lecture Prometheus) |
 | USER | — | sans objet : aucune action utilisateur dans ce ticket |

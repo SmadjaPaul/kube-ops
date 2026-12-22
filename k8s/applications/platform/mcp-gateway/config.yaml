@@ -417,6 +417,88 @@ binds:
                             value: {file: /secrets/rhdh/token}
                         http:
                           requestTimeout: 30s
+          # Read-only route for the Claude cloud sessions, reached through the Cloudflare MCP portal
+          # (homelab-infra terraform/cloudflare/mcp-portal.tf). The portal authenticates Paul, then
+          # presents this static key; it is the only holder of the key. The path is private: the
+          # tunnel reaches the Service directly, mcp.smadja.dev stays on Gateway/internal.
+          # Only the SHA-256 of the key is here, never the key. Closing the access = put 64 zeros back:
+          # the all-zero hash matches no known key, so every call is refused.
+          # GitHub and Linear are absent on purpose: a cloud session already has its own access.
+          - name: claude-cloud
+            matches:
+              - path: {exact: /claude-cloud/mcp}
+            policies:
+              apiKey:
+                mode: strict
+                keys:
+                  - keyHash: "sha256:7ab5b9ae98bcc6820d12e19693b2631a22ce2b6226af9edc6db611455e4ec566"
+                    metadata: {name: claude-cloud-portal, owner: paul}
+              mcpAuthorization:
+                rules:
+                  - allow: >-
+                      mcp.tool.target == "argo" && mcp.tool.name in ["list_applications", "get_application"]
+                  - allow: >-
+                      mcp.tool.target == "optio" && mcp.tool.name in ["optio_list_work", "optio_get_work", "optio_list_runs"]
+                  - allow: >-
+                      mcp.tool.target == "rhdh" && mcp.tool.name in ["software-catalog-mcp-extras.query-catalog-entities", "techdocs-mcp-extras.fetch-techdocs", "techdocs-mcp-extras.retrieve-techdocs-content", "techdocs-mcp-extras.analyze-techdocs-coverage", "search.query"]
+              mcpGuardrails:
+                processors:
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      mcp.params.name.endsWith("list_applications") &&
+                      !(has(mcp.params.arguments) && has(mcp.params.arguments.limit) &&
+                        int(mcp.params.arguments.limit) >= 1 && int(mcp.params.arguments.limit) <= 10)
+                    reject: list_applications needs a limit between 1 and 10
+              # agentgateway 1.8.1 always advertises prompts and resources, but no upstream here has any:
+              # it then relays their "Method not found" (-32601), and the portal sync fails with 0 tools.
+              # Answer these three listings with an empty list; any other answer stays unchanged.
+              transformations:
+                conditional:
+                  - condition: 'json(request.body).method in ["prompts/list", "resources/list", "resources/templates/list"]'
+                    response:
+                      body: >-
+                        string(response.body).contains("\"error\":{\"code\":-32601,")
+                        ? "event: message\ndata: " + toJson({"jsonrpc": "2.0", "id": json(request.body).id,
+                        "result": {{"prompts/list": "prompts", "resources/list": "resources",
+                        "resources/templates/list": "resourceTemplates"}[json(request.body).method]: []}}) + "\n\n"
+                        : string(response.body)
+              localRateLimit: *limits
+              requestHeaderModifier: *headers
+              timeout: *timeouts
+            backends:
+              - mcp:
+                  statefulMode: stateless
+                  prefixMode: always
+                  targets:
+                    # Same read-scoped upstream credentials as the engineering route (mounted once).
+                    - name: argo
+                      mcp:
+                        host: http://argocd-mcp.agent-observers.svc.cluster.local:3000/mcp
+                      policies:
+                        backendAuth:
+                          key:
+                            value: {file: /secrets/engineering-argo/token}
+                        http:
+                          requestTimeout: 30s
+                    - name: optio
+                      mcp:
+                        host: http://optio-api.optio.svc.cluster.local:4000/api/mcp
+                      policies:
+                        backendAuth:
+                          key:
+                            value: {file: /secrets/engineering-optio/token}
+                        http:
+                          requestTimeout: 30s
+                    - name: rhdh
+                      mcp:
+                        host: http://rhdh-poc-developer-hub.rhdh-poc.svc.cluster.local:7007/api/mcp-actions/v1
+                      policies:
+                        backendAuth:
+                          key:
+                            value: {file: /secrets/rhdh/token}
+                        http:
+                          requestTimeout: 30s
           - name: engineering
             matches:
               - path: {exact: /engineering/mcp}

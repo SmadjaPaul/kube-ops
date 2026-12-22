@@ -179,6 +179,9 @@ metrics:
       release: kube-prometheus-stack
     # Une seule famille est lue (le compteur de PodVolumeBackup termines) :
     # une serie par PodVolumeBackup suffit, pas une par histogramme.
+    # PLT-995 : sans sourceLabels, la regex est comparee a une chaine vide et
+    # `keep` jette toutes les series.
     metricRelabelings:
-      - action: keep
+      - sourceLabels: [__name__]
+        action: keep
         regex: podVolume_pod_volume_operation_latency_seconds_count

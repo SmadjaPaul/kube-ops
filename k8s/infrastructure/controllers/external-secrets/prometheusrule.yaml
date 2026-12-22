@@ -21,6 +21,7 @@ spec:
           for: 15m
           labels:
             severity: warning
+            automation: investigate
             root_cause_layer: secrets
           annotations:
             summary: "ExternalSecret {{ $labels.namespace }}/{{ $labels.name }} is not Ready"

@@ -14,7 +14,7 @@ data:
     CREATE FOREIGN TABLE IF NOT EXISTS fdw.miniflux_entries (id bigint, feed_id bigint, published_at timestamptz, title text, url text) SERVER miniflux OPTIONS (schema_name 'public', table_name 'entries');
     CREATE TABLE IF NOT EXISTS landing.miniflux_entries (id bigint, feed_id bigint, published_at timestamptz, title text, url text, source_id text NOT NULL, extracted_at timestamptz NOT NULL DEFAULT now());
     BEGIN;
-    DELETE FROM landing.miniflux_entries WHERE published_at >= now() - interval '90 days';
+    DELETE FROM landing.miniflux_entries WHERE published_at >= now() - interval '90 days' OR id IN (SELECT id FROM fdw.miniflux_entries WHERE published_at >= now() - interval '90 days');
     INSERT INTO landing.miniflux_entries (id, feed_id, published_at, title, url, source_id) SELECT id, feed_id, published_at, title, url, 'miniflux' FROM fdw.miniflux_entries WHERE published_at >= now() - interval '90 days';
     COMMIT;
   transform.sql: |

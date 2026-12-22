@@ -5,7 +5,9 @@
 # évictions) se mesurent depuis les métriques du cluster, jamais depuis une
 # mesure physique de l'hôte (PLT-885). Ce script rend le rapport versionné :
 # une ligne par workload CI, le total comparé aux bases de 134 et 290 Go/jour,
-# les OOM et les évictions de la fenêtre.
+# les OOM et les évictions de la fenêtre. Les bases viennent des volumes
+# Longhorn : seule cette mesure leur est comparée. La couche conteneur (cAdvisor)
+# est une colonne à part, jamais additionnée (double compte non exclu).
 #
 # Source des valeurs : Prometheus, par le proxy de lecture de
 # scripts/kubectl-ro.sh (scripts/lib/kube-read.sh). Aucune écriture, aucun
@@ -24,10 +26,12 @@
 #
 # Options :
 #   --days N        fenêtre de mesure, en jours (1 par défaut) ; les Go/jour
-#                   sont le volume de la fenêtre divisé par N.
+#                   sont le volume de la fenêtre divisé par N. Au-delà de la
+#                   rétention de Prometheus (10 jours), le volume est sous-estimé.
 #   --cluster C     cluster lu (homelab par défaut, oracle-a1 possible).
 #   --input F       réponses Prometheus locales (JSON) au lieu du cluster : le
-#                   fichier contient les clés writes, writes_namespace, oom et
+#                   fichier contient les clés writes (Longhorn), writes_namespace
+#                   (Longhorn), writes_container (cAdvisor), oom et
 #                   evictions (une réponse vector Prometheus par clé). Mode
 #                   hors ligne, utilisé par les tests ; le rapport annonce alors
 #                   le fichier comme source, jamais le cluster.
@@ -54,8 +58,13 @@ WORKLOADS=(
   'kube-ops|kube-ops-ci-arc|arc-runners-kube-ops'
 )
 
+# Scale sets sans volume Longhorn : dossiers de travail en RAM (kube-ops#2708).
+# Leur absence de série est attendue, elle ne rend pas le total partiel. Le
+# contrat ci-writes-dashboard-test.sh vérifie cette liste contre Git.
+NO_VOLUME_WORKLOADS=(website)
+
 usage() {
-  sed -n '2,40p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+  sed -n '2,/^set -uo/{/^#/p}' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
 }
 
 die_usage() {
@@ -152,12 +161,24 @@ attribute_workload() { # attribute_workload <vecteur>
   printf '%s' "$out"
 }
 
+# Octets sur les volumes Longhorn. La source est une jauge (octets/s) relevée à
+# pas fixe : somme des échantillons x 30 s, le pas de collecte de Longhorn. La sous-requête lit la jauge brute,
+# pas la règle kubeops:ci_longhorn_write_bytes:rate : le rapport reste exact
+# pendant les 24 h qui suivent la création de la règle. À n'exécuter que sur le
+# Prometheus du cluster : Grafana Cloud ne marque pas la fin des séries fédérées
+# et une sous-requête y compte plusieurs fois le même échantillon.
+longhorn_volume() { # longhorn_volume <agrégat instantané>
+  printf 'sum_over_time((%s)[%sd:30s]) * 30' "$1" "$days"
+}
+# Le nom du PVC éphémère est `<pod runner>-<volume>` : mêmes suffixes que le pod.
+longhorn_vector="label_replace(max by (volume, pvc_namespace, pvc) (longhorn_volume_write_throughput{pvc_namespace=~\"${ns_regex}\",pvc=~\"(${pod_regex})-runner-.+\"}), \"pod\", \"\$1\", \"pvc\", \"(.+)\")"
 writes_vector="increase(container_fs_writes_bytes_total{namespace=~\"${ns_regex}\",pod=~\"(${pod_regex})-.+\",container!=\"\",container!=\"POD\"}[${days}d])"
-oom_vector="max_over_time(kube_pod_container_status_last_terminated_reason{reason=\"OOMKilled\",namespace=~\"${ns_regex}\",pod=~\"(${pod_regex})-.+\"}[${days}d])"
+oom_vector="max_over_time(kube_pod_container_status_terminated_reason{reason=\"OOMKilled\",namespace=~\"${ns_regex}\",pod=~\"(${pod_regex})-.+\"}[${days}d])"
 evictions_vector="max_over_time(kube_pod_status_reason{reason=\"Evicted\",namespace=~\"${ns_regex}\",pod=~\"(${pod_regex})-.+\"}[${days}d])"
 
-query_writes_workload="sum by (workload) ($(attribute_workload "$writes_vector"))"
-query_writes_namespace="sum by (namespace) (increase(container_fs_writes_bytes_total{namespace=~\"${ns_regex}\",container!=\"\",container!=\"POD\"}[${days}d]))"
+query_writes_workload="$(longhorn_volume "sum by (workload) ($(attribute_workload "$longhorn_vector"))")"
+query_writes_container="sum by (workload) ($(attribute_workload "$writes_vector"))"
+query_writes_namespace="$(longhorn_volume "sum by (namespace) (label_replace(max by (volume, pvc_namespace, pvc) (longhorn_volume_write_throughput{pvc_namespace=~\"${ns_regex}\"}), \"namespace\", \"\$1\", \"pvc_namespace\", \"(.+)\"))")"
 query_oom="count by (workload) ($(attribute_workload "$oom_vector > 0"))"
 query_evictions="count by (workload) ($(attribute_workload "$evictions_vector > 0"))"
 
@@ -201,6 +222,7 @@ read_prom() { # read_prom <clé> <promql> -> fichier JSON de la réponse
 
 read_prom writes "$query_writes_workload"
 read_prom writes_namespace "$query_writes_namespace"
+read_prom writes_container "$query_writes_container"
 read_prom oom "$query_oom"
 read_prom evictions "$query_evictions"
 
@@ -257,11 +279,12 @@ percent_of() { # percent_of <valeur> <base> -> "+8,7" ou "-49,8"
 
 total_bytes=0
 measured=0
-declare -A WRITES OOM EVICTIONS
+declare -A WRITES CONTAINER OOM EVICTIONS
 for entry in "${WORKLOADS[@]}"; do
   IFS='|' read -r workload scale_set namespace <<<"$entry"
   raw="$(value_for writes "$workload")"
   WRITES["$workload"]="$raw"
+  CONTAINER["$workload"]="$(value_for writes_container "$workload")"
   OOM["$workload"]="$(count_for oom "$workload")"
   EVICTIONS["$workload"]="$(count_for evictions "$workload")"
   if [[ -n "$raw" ]]; then
@@ -271,16 +294,25 @@ for entry in "${WORKLOADS[@]}"; do
 done
 workload_count=${#WORKLOADS[@]}
 
+has_no_volume() { # has_no_volume <workload> : sans volume déclaré et sans série
+  [[ " ${NO_VOLUME_WORKLOADS[*]} " == *" $1 "* && -z "${WRITES[$1]:-}" ]]
+}
+# Les workloads dont une série est attendue.
+expected=$workload_count
+for workload in "${NO_VOLUME_WORKLOADS[@]}"; do
+  if has_no_volume "$workload"; then expected=$((expected - 1)); fi
+done
+
 # Le total ne somme que les workloads qui ont une série : il n'est complet
-# qu'avec les cinq. Un total partiel ne conclut « sous » une base que pour les
+# qu'avec tous ceux qui ont un volume. Un total partiel ne conclut « sous » une base que pour les
 # workloads mesurés ; aucun workload mesuré = aucun verdict.
 base_verdict() { # base_verdict <octets/jour> <base en octets> <au-dessus> <sous>
   if [[ "$measured" -eq 0 ]]; then
     printf 'non mesuré (aucune série)'
   elif awk -v a="$1" -v b="$2" 'BEGIN { exit !(a > b) }'; then
     printf '%s' "$3"
-  elif [[ "$measured" -lt "$workload_count" ]]; then
-    printf '%s pour %s/%s workloads, non conclusif (les autres sans série)' "$4" "$measured" "$workload_count"
+  elif [[ "$measured" -lt "$expected" ]]; then
+    printf '%s pour %s/%s workloads, non conclusif (les autres sans série)' "$4" "$measured" "$expected"
   else
     printf '%s' "$4"
   fi
@@ -322,6 +354,24 @@ if [[ "$attribution_ok" == 'établie' ]]; then
   fi
 fi
 
+# La référence vaut pour chaque workload : le plus gros porte l'écart, le verdict
+# nomme tous ceux qui dépassent. Le plafond vaut pour le total.
+top_workload=''
+top_day_bytes=0
+over_reference=''
+for entry in "${WORKLOADS[@]}"; do
+  IFS='|' read -r workload scale_set namespace <<<"$entry"
+  [[ -n "${WRITES[$workload]}" ]] || continue
+  day_bytes="$(per_day "${WRITES[$workload]}")"
+  if [[ -z "$top_workload" ]] || awk -v a="$day_bytes" -v b="$top_day_bytes" 'BEGIN { exit !(a > b) }'; then
+    top_workload="$workload"
+    top_day_bytes="$day_bytes"
+  fi
+  if awk -v a="$day_bytes" -v b="$reference_bytes" 'BEGIN { exit !(a > b) }'; then
+    over_reference+="${over_reference:+, }$workload ($(go_format "$day_bytes"))"
+  fi
+done
+
 now="$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
 total_day_bytes="$(per_day "$total_bytes")"
 
@@ -331,7 +381,7 @@ if [[ -n "$input" ]]; then
   source_line="- Source : fichier local \`$(basename "$input")\` (réponses Prometheus enregistrées, mode hors ligne \`--input\`). Ce n'est pas une lecture du cluster : ce rapport ne prouve rien au niveau RUNTIME."
   origin_line="- Valeurs non relues sur le cluster \`$cluster\` : elles valent ce que vaut le fichier."
 else
-  source_line="- Source : Prometheus (cAdvisor \`container_fs_writes_bytes_total\`, kube-state-metrics \`kube_pod_container_status_last_terminated_reason\` et \`kube_pod_status_reason\`), cluster \`$cluster\`, via le proxy de lecture \`scripts/kubectl-ro.sh\`."
+  source_line="- Source : Prometheus (volumes Longhorn \`longhorn_volume_write_throughput\`, couche conteneur cAdvisor \`container_fs_writes_bytes_total\`, kube-state-metrics \`kube_pod_container_status_terminated_reason\` et \`kube_pod_status_reason\`), cluster \`$cluster\`, via le proxy de lecture \`scripts/kubectl-ro.sh\`."
   origin_line="- Aucune mesure physique de l'hôte : les valeurs viennent des métriques du cluster."
 fi
 
@@ -342,40 +392,42 @@ render() {
 - Fenêtre : $days jour(s) se terminant le $now
 $source_line
 $origin_line
+- Écritures Longhorn : estimation (jauge relevée toutes les 30 s), seule mesure comparée aux bases, qui en viennent. Couche conteneur : mesure séparée, non additionnée (un double compte des mêmes octets n'est pas exclu).
 - Écritures en Go/jour : volume de la fenêtre divisé par $days jour(s). 1 Go = 10^9 octets.
 
 ## Écritures, OOM et évictions par workload
 
-| Workload | Scale set | Namespace | Écritures (Go/jour) | OOMKilled (fenêtre) | Évictions (fenêtre) |
-| --- | --- | --- | --- | --- | --- |
+| Workload | Scale set | Namespace | Écritures Longhorn (Go/jour) | Couche conteneur (Go/jour) | OOMKilled (fenêtre) | Évictions (fenêtre) |
+| --- | --- | --- | --- | --- | --- | --- |
 EOF
   for entry in "${WORKLOADS[@]}"; do
     IFS='|' read -r workload scale_set namespace <<<"$entry"
     cell="$(go_day_cell "${WRITES[$workload]}")"
-    printf '| %s | `%s` | `%s` | %s | %s | %s |\n' \
-      "$workload" "$scale_set" "$namespace" "$cell" "${OOM[$workload]}" "${EVICTIONS[$workload]}"
+    if has_no_volume "$workload"; then cell='sans volume (RAM)'; fi
+    printf '| %s | `%s` | `%s` | %s | %s | %s | %s |\n' \
+      "$workload" "$scale_set" "$namespace" "$cell" "$(go_day_cell "${CONTAINER[$workload]}")" "${OOM[$workload]}" "${EVICTIONS[$workload]}"
   done
   if [[ "$measured" -eq 0 ]]; then
-    printf '\n**Total CI : non mesuré** (aucun des %s workloads n\x27a de série sur la fenêtre)\n\n' "$workload_count"
-  elif [[ "$measured" -lt "$workload_count" ]]; then
-    printf '\n**Total CI partiel (%s/%s workloads avec série) : %s Go/jour** (%s Go sur la fenêtre)\n\n' \
-      "$measured" "$workload_count" "$(go_format "$total_day_bytes")" "$(go_format "$total_bytes")"
+    printf '\n**Total CI Longhorn : non mesuré** (aucun des %s workloads n\x27a de série sur la fenêtre)\n\n' "$workload_count"
+  elif [[ "$measured" -lt "$expected" ]]; then
+    printf '\n**Total CI Longhorn partiel (%s/%s workloads avec série) : %s Go/jour** (%s Go sur la fenêtre)\n\n' \
+      "$measured" "$expected" "$(go_format "$total_day_bytes")" "$(go_format "$total_bytes")"
   else
-    printf '\n**Total CI (%s workloads) : %s Go/jour** (%s Go sur la fenêtre)\n\n' \
+    printf '\n**Total CI Longhorn (%s workloads) : %s Go/jour** (%s Go sur la fenêtre)\n\n' \
       "$workload_count" "$(go_format "$total_day_bytes")" "$(go_format "$total_bytes")"
   fi
 
   cat <<EOF
 ## Rappel des bases (PLT-885, reprises par PLT-935)
 
-| Base | Valeur | Écart du total CI | Verdict |
-| --- | --- | --- | --- |
-| Référence | $BASE_REFERENCE_GO Go/jour | $(percent_of "$total_day_bytes" "$reference_bytes") % | $(base_verdict "$total_day_bytes" "$reference_bytes" 'au-dessus de la référence' 'sous la référence') |
-| Plafond | $BASE_CEILING_GO Go/jour | $(percent_of "$total_day_bytes" "$ceiling_bytes") % | $(base_verdict "$total_day_bytes" "$ceiling_bytes" 'au-dessus du plafond' 'sous le plafond') |
+| Base | Valeur | Valeur comparée (Go/jour) | Écart | Verdict |
+| --- | --- | --- | --- | --- |
+| Référence, par workload | $BASE_REFERENCE_GO Go/jour | ${top_workload:-aucun workload} : $(go_format "$top_day_bytes") | $(percent_of "$top_day_bytes" "$reference_bytes") % | $(base_verdict "$top_day_bytes" "$reference_bytes" "au-dessus de la référence : $over_reference" 'sous la référence') |
+| Plafond, total CI | $BASE_CEILING_GO Go/jour | total : $(go_format "$total_day_bytes") | $(percent_of "$total_day_bytes" "$ceiling_bytes") % | $(base_verdict "$total_day_bytes" "$ceiling_bytes" 'au-dessus du plafond' 'sous le plafond') |
 
 ## Contrôle des namespaces (référence)
 
-| Namespace | Écritures (Go/jour) |
+| Namespace | Écritures Longhorn (Go/jour) |
 | --- | --- |
 EOF
   for entry in "${WORKLOADS[@]}"; do
@@ -386,7 +438,8 @@ EOF
 
 Attribution par workload : $attribution_ok. Les namespaces \`arc-runners\` et
 \`arc-runners-agent-harness\` hébergent aussi des scale sets qui ne sont pas l'un des cinq workloads
-mesurés (\`homelab-iac-pilot-arc\`, \`agent-harness-agents-arc\`) : le total par namespace dépasse
+mesurés (\`homelab-iac-pilot-arc\`, \`agent-harness-agents-arc\`,
+\`agent-harness-sentinel-arc\`) : le total par namespace dépasse
 donc le total par workload, c'est attendu. L'attribution n'est pas établie quand un workload
 dépasse son propre namespace, ni quand aucun workload n'est attribué alors que les namespaces
 écrivent (le nom du pod ne porte pas le scale set) : les valeurs par namespace font alors foi.
@@ -399,6 +452,7 @@ observé.
 \`\`\`
 $query_writes_workload
 $query_writes_namespace
+$query_writes_container
 $query_oom
 $query_evictions
 \`\`\`

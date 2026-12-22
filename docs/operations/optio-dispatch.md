@@ -73,11 +73,12 @@ même sans fichier de release. L'agent ouvre la PR et fournit les preuves requis
 
 **Dépôts admis sur Pi et classe faible risque (PLT-639, D-2026-12-01-01).** Les dépôts de `pi.admit` dans
 `pi-release.json` rejoignent cette liste dès la lecture de la release : aucune tâche LLM ne reçoit la consigne
-AUTRE-DEPOT ou REPRISE qui merge. Pour un dépôt
-de `LOW_RISK_JSON` (aujourd'hui agent-harness : cinq comptes rendus et notices d'outils de `docs/`, cités un par un ;
-`README.md`, les politiques et tout nouveau fichier sont sensibles), la consigne FAIBLE-RISQUE ([optio-intake.md](optio-intake.md)) s'ajoute : une PR verte dont tous
-les fichiers sont dans la liste est mergée par la tâche ou sa reprise, avec un commentaire de trace ; toute autre PR
-est sensible et reçoit « Merge réservé à Paul ». Une PR verte de ce dépôt est donc reprise une fois par tête.
+AUTRE-DEPOT ou REPRISE. Aucune consigne ne demande de merge ni de passage en prête
+(PLT-1027). Pour un dépôt
+de `LOW_RISK_JSON` (aujourd'hui agent-harness : trois comptes rendus et notices d'outils de `docs/`, cités un par un ;
+`README.md`, les politiques et tout nouveau fichier sont sensibles), la consigne FAIBLE-RISQUE ([optio-intake.md](optio-intake.md)) s'ajoute encore. Son merge est suspendu (PLT-1027, restriction
+de D-2026-12-01-01) : la reprise d'une PR verte, créée une fois par tête, s'arrête sans écriture. Retrait du code :
+suite séparée.
 Atlas n'y figure pas : sans CI hébergée, aucune PR n'y est verte pour un merge de la factory.
 
 * Une tâche de ticket Claude Code d'un dépôt de `pi.admit` n'est jamais relancée par `/retry` : Optio rejouerait la
@@ -87,7 +88,7 @@ Atlas n'y figure pas : sans CI hébergée, aucune PR n'y est verte pour un merge
 * Dépendance : la règle n'existe que si le passage lit la release. Le travail planifié « Orchestrateur sans LLM »
   (Optio, ae417dc8) télécharge `pi-release.json` depuis `main` et s'arrête si le téléchargement échoue
   (`curl -f … || exit 1`), puis lance `dispatch.sh --apply --pi-release`. Sans `--pi-release`, ou avec `pi.admit`
-  vide, agent-harness retombe sur les consignes AUTRE-DEPOT et REPRISE (merge par la tâche, sauf exceptions).
+  vide, agent-harness retombe sur les consignes AUTRE-DEPOT et REPRISE (sans merge depuis PLT-1027).
   « Admission retirée » désigne seulement le retrait pour un passage par `dispatch.sh` (preuve, credential).
 
 **Risque temporairement accepté, pas une sécurité validée** (D-2026-12-01-01, durcissement PLT-694). Le jeton
@@ -193,11 +194,21 @@ que la reprise native doublerait. Le dispatch ne crée aucune `[REPRISE …]` su
 la reprise d'une PR rouge ou en conflit d'une tâche qui n'a pas le drapeau (créée avant lui), les relances et
 le claim ; `autoMerge` reste `false`.
 
+La reprise native ignore le brouillon (PLT-1027, Optio 0.26.12, `decideFromPrStatus` : conflit, CI rouge, « Request
+changes »). Elle reçoit le prompt amont (sans `gh pr ready` ni merge), puis la consigne d'origine de la tâche : une
+tâche créée avant PLT-1027 garde l'ancienne. Avant de corriger la branche d'une PR en local : `optio_list_work`
+(`kind: run`), puis `optio_control_run` `cancel` sur chaque tâche de ce `prUrl` (et `[REPRISE <dépôt>#N …]`) qui n'est
+ni `completed`, ni `failed`, ni `cancelled`, `pr_opened` compris ; relire la liste. Une tâche `cancelled` n'est plus
+reprise (`reconcile-repo.ts`, `cancelled_no_intent`). Limites : `cancel` ne ferme pas la PR et ne supprime pas la
+branche ; il est refusé en `pending` et `provisioning` (attendre `queued` ou `running`) ; l'arrêt est asynchrone, donc
+vérifier ensuite que la tête de la PR ne bouge plus.
+
 Coupe-circuit, deux variables distinctes :
 
 - `OPTIO_NATIVE_RESUME_REPOS=""` dans le job dispatch : plus de tâche native créée. Les tâches déjà créées
   avec `autoResume=true` restent réservées à Optio et ne sont pas reprises par le dispatch. Le transfert au
-  dispatch n'est sûr qu'après avoir mis explicitement `autoResume=false` sur la tâche Optio.
+  dispatch n'est sûr qu'après avoir annulé la tâche Optio (l'API 0.26.12 ne modifie pas `autoResume` d'une tâche
+  existante).
 - `OPTIO_MAX_AUTO_RESUMES` (déploiement Optio) : plafond par défaut, surchargé par le plafond du dépôt dans Optio
   (`maxAutoResumes`). L'UI du dépôt agent-harness n'expose pas cette valeur : plafond effectif 3 NOT_PROVEN tant
   qu'il n'est pas confirmé dans une vue qui la montre. `0` ne coupe pas un dépôt qui a sa valeur ; il ne rend
@@ -273,12 +284,39 @@ requête `GET /api/v1/query`) : `minimax_quota_status`, `minimax_quota_end_time_
 |---|---|
 | une fenêtre au statut 2 (épuisée) | aucun lancement ni reprise ; ligne `quota MiniMax <fenêtre> épuisé jusqu'à <reset ISO>` dans le journal et dans `skipped` ; reprise au premier passage après le reset |
 | fenêtres au statut 1 ou 3 | la déduction par échecs n'est plus lue pour cette réserve (un échec récent ne bloque plus) |
-| 5 h utilisée à 80 % ou plus, ou hebdomadaire à 90 % ou plus (statut 1) | une seule place (les autres cas gardent `--slots`, 3 par défaut) |
+| paliers sous l'épuisement (statut 1) | régulation PLT-993, ci-dessous |
 
 **Échec fermé.** Réponse illisible, métrique absente ou périmée (Prometheus ne sert plus un échantillon de plus de
 5 min), `api_status_code` absent ou non nul, pourcentage illisible : aucune mesure, la garde PLT-603 ci-dessus reste en
-vigueur à l'identique (et les places par défaut). La réserve « abonnement » (Claude Code) n'a pas de métrique : elle
+vigueur à l'identique, avec une tâche au plus sur la passerelle (PLT-993). La réserve « abonnement » (Claude Code) n'a pas de métrique : elle
 garde la déduction par échecs dans tous les cas.
+
+## Régulation par les métriques (PLT-993)
+
+Un seul mécanisme avec le coupe-circuit Pi : `pi-breaker.sh throttle` décide, `pi-breaker-policy.json` (`throttle`) porte
+tous les seuils, le dispatch lit les signaux et applique. Sans modèle ; une ligne `régulation : …` par signal et par
+passage sur stderr. Un frein ne fait qu'ôter des lancements ; il ne change jamais le moteur ni la réserve d'une tâche.
+
+| Signal | Frein | Mesure absente, illisible ou périmée |
+|---|---|---|
+| fenêtre MiniMax 5 h | tâches en vol sur la passerelle : 2 dès 50 %, 1 dès 65 %, et au plus (100 − utilisé) / 10 : aucune au-delà de 90 % | 1 tâche au plus |
+| fenêtre MiniMax hebdomadaire | 1 dès 80 % (seuil de `MiniMaxQuotaWeeklyHigh`) | 1 tâche au plus |
+| jetons `optio-pi` sur 24 h | tâches Pi en vol : (80 M − consommé) / 12 M ; budget nommé dans le journal ; un ticket Pi attend, il ne passe pas sur Claude Code | 1 tâche Pi au plus |
+| coût prévu du mois (`billing_cost_eur`) | dès 16 € (80 % de 20 €) : tickets et reprises de priorité haute ou urgente seulement | aucun frein, comme l'alerte Grafana ; dit dans le journal |
+| file de revue | plus de 5 tâches `needs_attention` ou plus de 10 `pr_opened` dans Optio : seulement les titres « Preuve », « Prouver », « Vérification », « Vérifier » | sans objet : `/api/tasks` illisible arrête le passage |
+
+Les tâches déjà lancées comptent dans ces plafonds (les figées rendent leur place, comme plus haut). Mesure du 21/12 :
+trois tâches lancées à 69 % ont vidé la fenêtre avant le relevé suivant, d'où 10 % par tâche ; une tâche Pi a consommé
+12,8 M de jetons, d'où 12 M. Les vérifications RUNTIME et les reprises de PR passent malgré la file de revue et le coût :
+elles vident la file. Politique `throttle` illisible : 1 tâche au plus sur la passerelle, 0 si une fenêtre est
+épuisée, erreur comptée. La priorité d'une reprise est lue avec son ticket (état « started » compris) ; sans priorité,
+la reprise attend au-delà de 16 €. Chaque requête Prometheus a un délai de 10 s. Le test vérifie que 80 M est aussi le
+budget de `agentgateway/resources.yaml`.
+
+Limites : `billing_cost_eur` n'a pas encore de collecteur (homelab-infra `budget-rules.tf`), ce frein est donc inactif ; la
+file « In Review » est lue par les PR ouvertes d'Optio, pas par l'état Linear ; la reprise native d'Optio (`autoResume`) et
+les travaux planifiés ne passent pas par le dispatch ; `increase()` ignore les jetons du premier relevé après un
+redémarrage de la passerelle.
 
 ## Garde quota (PLT-603)
 
@@ -308,16 +346,19 @@ données, et le transmet au sélecteur : la garde, la reprise et la sélection r
 `passerelle` : tout le reste, MiniMax `text/strong` de Claude Code et Pi, qui passent par la même passerelle et le
 même fournisseur. Un échec de quota ne retient que les lancements de sa réserve (essai compris) : un abonnement vide
 ne bloque plus les tickets MiniMax (constaté après kube-ops#2342), et inversement. Les tickets d'un abonnement fermé
-ne sont pas donnés au sélecteur (ils ne prennent pas les places des autres) ; les autres lancements d'une réserve
-au plafond sont écartés après le plan, dans l'ordre d'écriture. Aucun lancement ne change de réserve : jamais vers
-MiniMax, jamais vers une clé payante.
+ne sont pas donnés au sélecteur. Les autres lancements d'une réserve au plafond sont écartés après le plan, dans
+l'ordre d'écriture. Le sélecteur rend tous les tickets éligibles (`--all-eligible`) et les places sont données après
+les plafonds (PLT-993) : un lancement écarté laisse sa place au ticket suivant d'une autre réserve, dans l'ordre de
+priorité, 5 tickets au plus par passage. Aucun lancement ne change de réserve : jamais vers MiniMax, jamais vers une
+clé payante.
 
 Annulations, clôtures, verdicts et commentaires Linear continuent. L'action écartée apparaît dans `skipped` avec
 `id` `quota` (raison préfixée par la réserve) et, pour chaque lancement retiré, son nom et la raison
 « quota <réserve> : … » ; la raison est aussi écrite sur stderr. Le code de retour ne change pas.
 
 **La file ne reste pas bloquée** : un échec est oublié après 6 h (la fenêtre du forfait est de 5 h) ; une date
-illisible ou située plus de 5 min dans le futur est ignorée ; si le calcul échoue, la garde est sautée.
+illisible ou située plus de 5 min dans le futur est ignorée ; si le calcul échoue, la garde est sautée, et les
+plafonds de la régulation restent appliqués.
 
 Limites : les messages ne donnent pas l'heure de retour du quota, le délai est donc fixe. Une tâche reprise perd son
 `errorMessage` : si elle portait le seul échec connu, la garde s'ouvre au passage suivant. Optio v0.26.4 passe en
@@ -498,7 +539,9 @@ Mesure du 29/11 : médiane 64 requêtes par tâche, p90 163 ; PLT-483 a fait 396
 deux relances.
 
 * **Consigne** (code, AUTRE-DEPOT, SANS-MERGE) : 150 requêtes au plus (budget Pi `repo-worker`, PLT-958), repli vers la 125e, plus petite tranche d'abord, PR en brouillon
-  dès le premier commit, `gh pr ready` quand le travail est vérifié, 2 sous-agents au plus. C'est une consigne : le
+  dès le premier commit, laissée en brouillon sans `gh pr ready` ni merge (GO d'une relecture indépendante
+  obligatoire, PLT-1027), 2 sous-agents au plus. Une reprise repasse une PR prête en brouillon avant tout push et
+  ne merge jamais. C'est une consigne : le
   script ne compte pas les requêtes. Les consignes de revue, correction, reprise et vérification ne changent pas.
 * **Pas de relance à neuf** : une tâche de ticket en échec `error_max_turns` n'est pas reprise ; le ticket reçoit un
   commentaire, une fois. Une reprise de PR (`[REPRISE …]`) arrêtée de même n'est pas recréée sur la même tête. Les
@@ -508,7 +551,8 @@ deux relances.
   test ni skill de tâche ; ce qu'elle ne peut pas juger est un défaut. C'est une consigne, pas un plafond.
 * **Brouillon** : une PR en brouillon n'est jamais relue. Quand plus aucun travail du ticket n'est actif, le ticket
   reçoit un commentaire, une fois (kube-ops : pas de revue `[REVUE PR-N …]` existante ; autres dépôts : la PR n'est
-  pas reprise). La suite est un geste humain.
+  pas reprise). La suite revient à l'orchestrateur local : relecture indépendante, puis
+  « Ready for review » après GO.
 * **Limite connue** : Optio v0.26.4 passe en `pr_opened`, sans message d'erreur, toute tâche en échec qui a une PR.
   Une tâche coupée (429, budget) après l'ouverture du brouillon n'est donc pas reprise : elle donne ce commentaire.
 
@@ -637,10 +681,26 @@ L'API GitHub non authentifiée est limitée à 60 requêtes par heure et par adr
 réseau : deux passages sur 59 ont échoué en HTTP 403 le 26/11. Un passage normal n'y fait plus aucun appel. Le
 script n'écrit pas sur GitHub.
 
+### Plafonds : proposition d'une source unique (PLT-981)
+
+L'inventaire du 21/12 compte quatre budgets disjoints : `budget.py` (agent-harness), le budget du lanceur
+`launcher.py` (agent-harness), les plafonds de SkillOpt (agent-harness) et `scripts/optio/quota.jq` ici, qui
+ne porte aucun plafond mais la seule reconnaissance d'un quota épuisé (PLT-750). Kube-ops écrit ses propres
+plafonds à deux endroits : les budgets des clés Agentgateway (`budgets`, `onBudgetExceeded: Block`, dans
+`k8s/applications/platform/agentgateway/resources.yaml`) et les bornes de ce dispatcher (150 requêtes par
+tâche, repli à la 125e, `TURNS_REASON`).
+
+Proposition : un seul fichier déclare les plafonds numériques (requêtes par tâche, reprises, jetons et
+dollars par 24 h) et chaque consommateur le lit, sans recopie. Kube-ops garderait les budgets de ses propres
+clés passerelle, lus par le générateur de leur configuration ; `quota.jq` resterait un module de
+reconnaissance sans plafond. Aucune décision n'est prise ici : elle relève de `docs/decisions-active.md`
+(homelab-infra).
+
 ## Tests
 
 `tests/harness/optio-dispatch-test.sh` (hors réseau : un faux `curl` sert des fixtures locales, dans
-`tests/fixtures/optio-dispatch/`). Les cas couvrent : file vide, un ticket (une création en `--apply`, aucune
+`tests/fixtures/optio-dispatch/`). La porte joue ses trois parties en parallèle (`-test`, `-quota-test`,
+`-verify-test`) ; `bash tests/harness/optio-dispatch-test.sh all` les joue toutes. Les cas couvrent : file vide, un ticket (une création en `--apply`, aucune
 sans), labels `agent:opus` et `agent:claude` (abonnement Claude, `owner: workspace`), ticket assigné (aucun travail), second passage sans
 doublon, PR fermée ou mergée (aucune revue, aucune correction, annulation des travaux encore actifs), nouvelle
 tête de PR (nouvelle revue), tâche échouée (une reprise, puis le plafond), état de la tâche changé entre deux

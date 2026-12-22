@@ -23,6 +23,7 @@ spec:
           for: 10m
           labels:
             severity: warning
+            automation: investigate
           annotations:
             runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#etcdwalfsyncslow
             summary: "etcd WAL fsync p99 is {{ $value | humanizeDuration }}"
@@ -40,6 +41,7 @@ spec:
           for: 1h
           labels:
             severity: info
+            automation: human
           annotations:
             runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#etcddatabasefragmented
             summary: "etcd database is more than 50 % free space inside the file"
@@ -52,6 +54,7 @@ spec:
           for: 5m
           labels:
             severity: warning
+            automation: investigate
           annotations:
             runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#controlplanecomponentrestarting
             summary: "{{ $labels.pod }} restarted {{ $value | humanize }} times in 1 h"

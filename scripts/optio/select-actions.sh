@@ -10,7 +10,7 @@
 # Usage :
 #   bash scripts/optio/select-actions.sh --linear FILE --work FILE [--slots N]
 #                                 [--repos a,b] [--main-repo URL]
-#                                 [--hold-label LABEL --hold-reason TEXT]
+#                                 [--hold-label LABEL --hold-reason TEXT] [--all-eligible]
 #
 # Entrées :
 #   --linear FILE  réponse GraphQL Linear, data.issues.nodes : identifier,
@@ -35,6 +35,9 @@
 #   --main-repo URL  seul dépôt dont les PR donnent des revues et corrections
 #                  (défaut : github.com/smadjapaul/kube-ops). Un travail
 #                  sans repoUrl est rattaché à ce dépôt.
+#   --all-eligible PLT-993 : « create_tasks » porte tous les tickets éligibles, dans l'ordre, sans
+#                  limite de places, avec « max_per_pass » : le dispatch applique les places
+#                  après les plafonds de quota.
 #
 # Sortie (stdout, une ligne JSON) :
 #   {"create_tasks":[...],
@@ -91,6 +94,7 @@ readonly FORBIDDEN_ZONES='[{"term": "apply Proxmox ou Talos",
 # PLT-533 : tentatives d'un ticket dont les tâches finissent sans PR.
 readonly MAX_TICKET_ATTEMPTS=2
 readonly MAX_TICKET_TASKS=6
+readonly MAX_PER_PASS=5
 # PLT-750 : la reconnaissance d'un quota épuisé est partagée (scripts/optio/quota.jq).
 # Le dispatch transmet le verdict qu'il a calculé à la lecture (quotaFailure) ; le
 # sélecteur seul le recalcule avec le même module.
@@ -129,6 +133,7 @@ repos_given=false
 main_repo="github.com/smadjapaul/kube-ops"
 hold_label=""
 hold_reason=""
+all_eligible=false
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -162,6 +167,10 @@ while [ "$#" -gt 0 ]; do
       [ "$#" -ge 2 ] || die "--hold-reason needs a text"
       hold_reason=$2
       shift 2
+      ;;
+    --all-eligible)
+      all_eligible=true
+      shift
       ;;
     --main-repo)
       [ "$#" -ge 2 ] || die "--main-repo needs an url"
@@ -493,8 +502,7 @@ def quota_failure:
 | ([$decided[] | select(.skip_reason == null)]) as $eligible
 | ($eligible | sort_by([(.priority | prio_rank), (.labels | palier_rank), (- .unblocks),
                         .createdAt, .identifier])) as $ordered
-| ($ordered[0:5]) as $capped_tasks
-| ($capped_tasks[0:$remaining]) as $tasks
+| (if $all_eligible then $ordered else $ordered[0:$max_per_pass][0:$remaining] end) as $tasks
 
 # --- sortie stable ---------------------------------------------------------
 
@@ -518,6 +526,7 @@ def quota_failure:
                  + (if .skip_rule != null then {rule: .skip_rule, motif: .skip_motif} else {} end)]
               | sort_by(.id))
   }
+  + (if $all_eligible then {max_per_pass: $max_per_pass} else {} end)
 JQ
 
 decision="$(jq -c -n \
@@ -532,6 +541,8 @@ decision="$(jq -c -n \
   --arg main_repo "$main_repo" \
   --argjson max_attempts "$MAX_TICKET_ATTEMPTS" \
   --argjson max_tasks "$MAX_TICKET_TASKS" \
+  --argjson max_per_pass "$MAX_PER_PASS" \
+  --argjson all_eligible "$all_eligible" \
   --arg hold_label "$hold_label" \
   --arg hold_reason "$hold_reason" \
   "$quota_lib

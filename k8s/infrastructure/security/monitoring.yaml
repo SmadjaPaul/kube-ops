@@ -67,6 +67,7 @@ spec:
           for: 5m
           labels:
             severity: critical
+            automation: investigate
           annotations:
             runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#kyvernoadmissionnoreadyreplica
             summary: "Kyverno admission controller: aucun pod Ready (les déploiements peuvent être bloqués)"
@@ -76,6 +77,7 @@ spec:
           for: 15m
           labels:
             severity: warning
+            automation: investigate
           annotations:
             runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#kyvernoadmissionreplicasdegraded
             summary: "Kyverno admission controller: moins de 2 réplicas Ready (cible 3, PLT-400)"
@@ -85,24 +87,66 @@ spec:
           for: 10m
           labels:
             severity: warning
+            automation: investigate
           annotations:
             runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#kyvernoadmissionpodrestarting
             summary: "Kyverno: pod {{ $labels.pod }} redémarre plus de 3 fois par heure"
             action: "kubectl-ro logs -n kyverno {{ $labels.pod }} --previous --tail=100 ; cause des exits (exitCode 0 observé)"
+        # PLT-1030: the counter of a webhook appears with its first failure, already
+        # at 1, and increase() cannot see that step. The `unless ... offset` part
+        # counts a series that is new in the window.
         - alert: KyvernoWebhookFailOpen
-          expr: sum by (name) (increase(apiserver_admission_webhook_fail_open_count{name=~".*kyverno.*"}[15m])) > 0
+          expr: |-
+            sum by (name) (increase(apiserver_admission_webhook_fail_open_count{name=~".*kyverno.*"}[15m])) > 0
+              or sum by (name) (apiserver_admission_webhook_fail_open_count{name=~".*kyverno.*"} unless apiserver_admission_webhook_fail_open_count{name=~".*kyverno.*"} offset 15m) > 0
           for: 5m
           labels:
             severity: warning
+            automation: investigate
           annotations:
             runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#kyvernowebhookfailopen
             summary: "Webhook Kyverno {{ $labels.name }} en fail-open : les politiques ne sont pas appliquées"
             action: "le webhook ne répond pas : voir KyvernoAdmissionNoReadyReplica / KyvernoAdmissionPodRestarting ; vérifier les politiques vpol platform-baseline après retour"
+        # PLT-1030: phone notification only when the interruption lasts. One brief
+        # interruption keeps the 15 min window positive for less than 15 min plus
+        # its own duration, so `for: 25m` needs calls that failed over at least
+        # 10 min, continuously or repeated with gaps under 15 min. No label is
+        # kept: one notification for all webhooks, not one per policy.
+        - alert: KyvernoWebhookFailOpenSustained
+          expr: sum(increase(apiserver_admission_webhook_fail_open_count{name=~".*kyverno.*"}[15m])) > 0
+          for: 25m
+          labels:
+            severity: critical
+            automation: investigate
+          annotations:
+            runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#kyvernowebhookfailopensustained
+            summary: "Webhooks Kyverno en fail-open depuis au moins 10 min, en continu ou à répétition"
+            action: "kubectl-ro get pods -n kyverno ; kubectl-ro events -n kyverno ; lire la charge du nœud et les alertes etcd avant de toucher à Kyverno"
+        # PLT-1030: short interruptions that come back. The 5 min window is
+        # positive during an episode and zero between two; resets() counts the
+        # episodes that ended in the last 2 h. Two episodes stay silent. New
+        # series count too, as above (first failure, API server restart).
+        - alert: KyvernoWebhookFailOpenRepeated
+          expr: |-
+            resets((
+              (
+                (sum(increase(apiserver_admission_webhook_fail_open_count{name=~".*kyverno.*"}[5m])) or vector(0))
+                + (sum(apiserver_admission_webhook_fail_open_count{name=~".*kyverno.*"} unless apiserver_admission_webhook_fail_open_count{name=~".*kyverno.*"} offset 5m) or vector(0))
+              ) > bool 0
+            )[2h:1m]) >= 3
+          labels:
+            severity: critical
+            automation: investigate
+          annotations:
+            runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#kyvernowebhookfailopenrepeated
+            summary: "Webhooks Kyverno en fail-open : au moins trois épisodes en 2 h"
+            action: "kubectl-ro get pods -n kyverno ; kubectl-ro events -n kyverno ; lire la charge du nœud et les alertes etcd avant de toucher à Kyverno"
         - alert: KyvernoWebhookLatencyHigh
           expr: histogram_quantile(0.99, sum by (le, name) (rate(apiserver_admission_webhook_admission_duration_seconds_bucket{name=~".*kyverno.*"}[10m]))) > 2
           for: 15m
           labels:
             severity: warning
+            automation: investigate
           annotations:
             runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#kyvernowebhooklatencyhigh
             summary: "Webhook Kyverno {{ $labels.name }}: p99 > 2 s (ralentit chaque création de pod)"
@@ -112,6 +156,7 @@ spec:
           for: 5m
           labels:
             severity: warning
+            automation: investigate
           annotations:
             runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#kyvernopolicyrejectionsrising
             summary: "Kyverno refuse plus de 10 requêtes en 30 min"
@@ -121,6 +166,7 @@ spec:
           for: 15m
           labels:
             severity: warning
+            automation: investigate
           annotations:
             runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#kyvernobackgroundcontrollerdown
             summary: "Kyverno {{ $labels.component }}-controller : aucun pod Ready depuis 15 min (rapports et nettoyage à l'arrêt)"

@@ -26,3 +26,4 @@ spec:
           for: 24h
           labels:
             severity: warning
+            automation: human

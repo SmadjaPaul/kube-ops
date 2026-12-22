@@ -13,7 +13,7 @@ Rôle source `orilue_src_miniflux` : `CONNECT`, `USAGE`, `SELECT` sur les seules
 
 ## 3. Lineage, correction, suppression, fraîcheur
 
-Chaque ligne matérialisée porte `source_id` et `extracted_at` (`mart.source_freshness`). Le rejeu est idempotent : le job refait la fenêtre glissante de 90 jours dans une transaction (`DELETE` puis `INSERT`), donc une correction amont est reprise, une suppression amont disparaît ; hors fenêtre, les lignes sont gelées (pas de synchronisation incrémentale sans besoin démontré).
+Chaque ligne matérialisée porte `source_id` et `extracted_at` (`mart.source_freshness`). Le rejeu est idempotent : le job refait la fenêtre glissante de 90 jours dans une transaction (`DELETE` puis `INSERT`), donc une correction amont est reprise, une suppression amont disparaît ; hors fenêtre, les lignes sont gelées (pas de synchronisation incrémentale sans besoin démontré). Exception : une entrée gelée redatée en amont dans la fenêtre remplace sa copie gelée (PLT-1004). Le SQL livré est exécuté sur un PostgreSQL 18 jetable avec des données fictives (`tests/harness/orilue-pipeline-pg-e2e-test.sh`, niveau CI).
 
 Le mart `miniflux_daily.entries_90d` filtre lui aussi la fenêtre glissante `[now() - 90 jours, now()]` : les lignes anciennes conservées dans `landing` et les timestamps futurs ne gonflent pas l'indicateur.
 

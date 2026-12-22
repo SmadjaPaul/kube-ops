@@ -1,0 +1,9 @@
+# PLT-1021 : PostgreSQL accepte l'API Orilue. pg-shared-homelab-orilue n'admet que le pipeline.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: pg-shared-homelab-orilue-api, namespace: databases}
+spec:
+  endpointSelector: {matchLabels: {cnpg.io/cluster: pg-shared-homelab}}
+  ingress:
+    - fromEndpoints: [{matchLabels: {k8s:io.kubernetes.pod.namespace: orilue, app.kubernetes.io/name: orilue-api}}]
+      toPorts: [{ports: [{protocol: TCP, port: "5432"}]}]

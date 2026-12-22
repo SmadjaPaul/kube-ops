@@ -44,6 +44,7 @@ spec:
           for: 15m
           labels:
             severity: warning
+            automation: investigate
           annotations:
             runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#kubejobfailed
             summary: "Job en echec"
@@ -56,6 +57,7 @@ spec:
             (time() - max by (namespace, job_name, cluster) (kube_job_status_start_time{job="kube-state-metrics"}) < 86400)
           labels:
             severity: warning
+            automation: investigate
           annotations:
             runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#kubejobnotcompleted
             summary: "Job bloque"
@@ -69,6 +71,7 @@ spec:
           for: 15m
           labels:
             severity: warning
+            automation: investigate
           annotations:
             runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#kubepdbnotenoughhealthypods
             summary: "PDB : moins de pods healthy que le minimum"

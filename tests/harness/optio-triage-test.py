@@ -1280,6 +1280,44 @@ class TriageTest(unittest.TestCase):
         self.run_pass(again)
         self.assertEqual([], again.writes)
 
+    # PLT-955 : appel d'outil MiniMax rendu en texte par Claude Code (données fictives).
+    PARSE_SUMMARY = 'Je modifie le fichier.\n]<]minimax[>[<invoke name="Edit">SECRET-summary]<]minimax[>[</invoke>\n'
+
+    def test_unparsed_tool_call_is_classified_and_released_once(self):
+        task = dict(self.dead("PLT-1", 1, agent="claude-code"), resultSummary=self.PARSE_SUMMARY)
+        world = World([issue("PLT-1", state="started", labels=["wip:optio"])], tasks=[task])
+        self.run_pass(world)
+        self.assertEqual(["commentCreate", "issueUpdate"], self.names(world))
+        body = world.writes[0][1]["input"]["body"]
+        self.assertIn("Cause : appel d'outil rendu en texte (model_tool_parse)", body)
+        self.assertNotIn("agent arrêté sans PR", body)
+        self.assertNotIn("SECRET", body)
+        self.assertIn("tentative 2", body)
+
+    def test_second_unparsed_tool_call_waits_for_paul(self):
+        tasks = [dict(self.dead("PLT-1", n, agent="claude-code"), resultSummary=self.PARSE_SUMMARY) for n in (1, 2)]
+        world = World([issue("PLT-1", state="started", labels=["wip:optio"])], tasks=tasks)
+        self.run_pass(world)
+        self.assertEqual(["commentCreate", "issueAddLabel", "issueUpdate"], self.names(world))
+        body = world.writes[0][1]["input"]["body"]
+        self.assertIn("Causes : appel d'outil rendu en texte (model_tool_parse).", body)
+        self.assertNotIn("SECRET", body)
+        self.assertEqual([("id-PLT-1", "l-Needs-operator")], self.labelled(world))
+
+    def test_tool_call_marker_does_not_replace_another_cause(self):
+        turns = {"errorMessage": "error_max_turns", "resultSummary": self.PARSE_SUMMARY}
+        self.assertEqual("budget de requêtes épuisé (error_max_turns)", triage.failure_cause(turns))
+
+    def test_quoted_tool_call_marker_is_not_a_failure(self):
+        # Une revue ou une vérification réussie finit aussi sans PR et peut citer le marqueur.
+        for summary in ("Le motif ]<]minimax[>[</invoke> est classé.\nOPTIO_VERIF=PASS", None, ""):
+            task = {"errorMessage": "did not open a pull request", "resultSummary": summary}
+            self.assertEqual(triage.NO_PR_CAUSE, triage.failure_cause(task))
+
+    def test_tool_call_end_is_plain_ascii(self):
+        # Octets lus sur trois tâches réelles : aucun caractère invisible (U+200B) dans la fermeture.
+        self.assertEqual("5d3c5d6d696e696d61785b3e5b3c2f696e766f6b653e", triage.TOOL_PARSE_END.encode().hex())
+
     def test_quota_failures_do_not_count_as_attempts(self):
         world = World([issue("PLT-1", labels=["wip:optio"])],
                       tasks=[self.dead("PLT-1", 1, "failed", error="provider rejected (429)"),

@@ -405,7 +405,8 @@ redis:
 
 prometheus:
   rules:
-    enabled: true
+    # Règles du dépôt : monitoring/prometheus-stack/authentik-rules.yaml.
+    enabled: false
 
 metrics:
   # -- deploy metrics service
