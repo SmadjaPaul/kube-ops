@@ -1594,6 +1594,46 @@ class OrderTest(unittest.TestCase):
         engine = self.engine([issue("PLT-1"), issue("PLT-2", labels=["Rangé", "Needs-operator"], sortOrder=1)])
         self.assertEqual({"PLT-2": 0, "PLT-1": 1}, engine.rank)
 
+    def test_the_first_ticket_of_the_view_is_the_first_taken(self):
+        """La vue Linear « manual » affiche sortOrder croissant : monter un ticket, c'est baisser sa valeur."""
+        view = [("PLT-9", -20.5), ("PLT-3", -1), ("PLT-6", 0), ("PLT-1", 7.25)]  # de haut en bas
+        ticket = lambda name, position: issue(name, labels=["Rangé"], sortOrder=position)
+        self.assertEqual([name for name, _ in view], self.ranked([ticket(*row) for row in reversed(view)]))
+        view[3] = ("PLT-1", -30)  # glissé tout en haut
+        self.assertEqual(["PLT-1", "PLT-9", "PLT-3", "PLT-6"], self.ranked([ticket(*row) for row in view]))
+
+    def test_the_label_lifts_no_block(self):
+        """Tout en haut de la vue, un ticket bloqué garde le même refus que sans le label Rangé."""
+        blocker = {"nodes": [{"type": "blocks", "issue": {"identifier": "PLT-99", "state": {"type": "started"}}}]}
+        # (motif du triage, refusé aussi par le sélecteur du dispatch, champs du ticket)
+        cases = [
+            ("blocking_label", True, {"labels": ["Needs-operator"]}), ("blocking_label", True, {"labels": ["Différé"]}),
+            ("blocking_label", True, {"labels": ["Attend:décision"]}), ("assignee", True, {"assignee": {"id": "u"}}),
+            ("blocker", True, {"inverseRelations": blocker}),
+            # Le dispatch ne lit que les tickets wip:optio à faire : ces refus viennent du triage et de cette lecture.
+            ("exec_local_label", False, {"labels": ["exec:local"]}), ("wip_label", False, {"labels": ["wip:claude-abc"]}),
+            ("research_label", False, {"labels": ["Research"]}), ("state", False, {"state": "started"}),
+            ("open_child", False, {"children": {"nodes": [{"state": {"type": "backlog"}}]}}),
+        ]
+        for reason, refused_by_dispatch, fields in cases:
+            with self.subTest(reason, **fields):
+                decisions = []
+                for extra in ([], ["Rangé"]):
+                    blocked = issue("PLT-1", priority=1, sortOrder=-999, description="Texte.\nDépôt: kube-ops",
+                                    **{**fields, "labels": fields.get("labels", []) + extra})
+                    engine = self.engine([blocked, issue("PLT-2")])
+                    engine.tasks, engine.repos = [], ["kube-ops"]
+                    self.assertEqual(["PLT-2"], [t["identifier"] for t in engine.candidates()])
+                    event = json.loads(next(line.split("=", 1)[1] for line in engine.journal
+                                            if line.startswith("triage_candidate_filters=")))
+                    self.assertEqual(1, event["excluded"][reason])
+                    decisions.append(engine.select([blocked]))
+                self.assertEqual(decisions[0], decisions[1])
+                self.assertEqual(refused_by_dispatch, "PLT-1" in decisions[1])
+        intake = (ROOT / "scripts/optio/dispatch.sh").read_text(encoding="utf-8").split("query OptioIntake", 1)[1]
+        self.assertIn('labels: { name: { eq: "wip:optio" } }, state: { type: { in: ["backlog", "unstarted"] } }',
+                      intake.split("nodes", 1)[0])
+
     def test_failed_selector_is_a_visible_error_and_does_not_stop(self):
         with tempfile.TemporaryDirectory() as folder:
             for name, text in (("echec", "exit 2"), ("vide", "echo '{}'"), ("illisible", "echo non")):
