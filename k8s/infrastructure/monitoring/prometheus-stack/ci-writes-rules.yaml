@@ -193,7 +193,7 @@ spec:
                   ) > 1000000000,
                   "workload", "homelab-infra-ci", "namespace", "arc-runners"),
                 "workload", "$1", "namespace", "arc-runners-(website|agent-harness|kube-ops-pr|kube-ops)"),
-              "layer", "longhorn", "", "")
+              "layer", "longhorn", "namespace", ".+")
             or
             label_replace(
               label_replace(
@@ -203,7 +203,7 @@ spec:
                   ) > 1000000000,
                   "workload", "homelab-infra-ci", "namespace", "arc-runners"),
                 "workload", "$1", "namespace", "arc-runners-(website|agent-harness|kube-ops-pr|kube-ops)"),
-              "layer", "container", "", "")
+              "layer", "container", "namespace", ".+")
           for: 30m
           labels:
             severity: warning

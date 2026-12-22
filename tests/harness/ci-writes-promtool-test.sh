@@ -281,7 +281,7 @@ mutate sans-dedoublonnage 'name: serie-dupliquee' 'max by (volume, pvc_namespace
 
 # L'ancien garde : une série attribuée suffit à masquer le reste.
 mutate garde-unless 'name: renommage-partiel' \
-  '"layer", "longhorn", "", "")' '"layer", "longhorn", "", "") unless on (workload) kubeops:ci_longhorn_writes_bytes:1d'
+  '"layer", "longhorn", "namespace", ".+")' '"layer", "longhorn", "namespace", ".+") unless on (workload) kubeops:ci_longhorn_writes_bytes:1d'
 # Le cache partagé pris pour une attribution perdue.
 mutate cache-non-exclu 'name: cache-partage' '|homelab-infra-ci-tf-plugin-cache"' '"'
 
