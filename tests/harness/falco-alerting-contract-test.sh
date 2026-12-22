@@ -5,7 +5,8 @@
 #   - la route FalcoCritical existe, avant la route generale, et reste sous la duree des alertes ;
 #   - son receiver envoie une alerte par message, avec la regle, le namespace et le pod seulement ;
 #   - la NetworkPolicy de falcosidekick suit les labels et les ports rendus ;
-#   - les regles locales sont montees dans un dossier que Falco lit, trois au plus.
+#   - les regles locales sont montees dans un dossier que Falco lit : trois critical au plus, et une
+#     NOTICE qui garde dans Loki l'activite connue des conteneurs.
 # Outils : kustomize, helm, yq, jq. FALCO_BIN=<chemin> et FALCO_RULES=<falco_rules.yaml> ajoutent la
 # validation par le binaire Falco et le declenchement de chaque regle sur une capture rejouee
 # (tests/harness/falco-capture.py) ; sans eux ils sont annonces NOT_TESTED, jamais PASS.
@@ -105,8 +106,9 @@ yq -o=json -I=0 'select(.kind == "ConfigMap" and .metadata.name == "falco") | .d
   fail "Falco ne lit pas /etc/falco/rules.d"
 
 yq -o=json '.' "$work/homelab_rules.yaml" >"$work/rules.json"
-jq -e '[.[] | select(.rule)] | length >= 1 and length <= 3 and all(.[]; .priority == "CRITICAL")' "$work/rules.json" >/dev/null ||
-  fail "regles locales : 1 a 3, toutes CRITICAL"
+jq -e '[.[] | select(.rule)] | ([.[] | select(.priority == "CRITICAL")] | length >= 1 and length <= 3)
+  and ([.[] | select(.priority != "CRITICAL") | [.rule, .priority]] == [["Known container stream on network socket", "NOTICE"]])' \
+  "$work/rules.json" >/dev/null || fail "regles locales : 1 a 3 CRITICAL, et la NOTICE de l'activite connue"
 
 if [[ -n "${FALCO_BIN:-}" && -n "${FALCO_RULES:-}" ]]; then
   cat >"$work/falco.yaml" <<YAML
@@ -132,8 +134,9 @@ YAML
 
   # Declenchement : Falco rejoue une capture d'un seul appel systeme et applique toutes les regles,
   # amont comprises. fired <cas> <namespace> affiche « priorite|regle » ; rien si aucune regle ne part.
+  # Arguments 3 et suivants : fichier de regles (vide = regles locales), options de la capture.
   fired() {
-    python3 -I tests/harness/falco-capture.py "$1" "$work/$1.scap" "$2"
+    python3 -I tests/harness/falco-capture.py "$1" "$work/$1.scap" "$2" "${@:4}"
     "$FALCO_BIN" -c "$work/falco.yaml" -o engine.kind=replay -o "engine.replay.capture_file=$work/$1.scap" \
       -o "rules_files[]=$FALCO_RULES" -o "rules_files[]=${3:-$work/homelab_rules.yaml}" 2>/dev/null |
       jq -rR --arg ns "$2" 'fromjson? | select(.rule) | "\(.priority)|\(.rule)|\(.output_fields["k8s.ns.name"] == $ns)"'
@@ -155,6 +158,46 @@ YAML
   expect new-binary optio-autre "Critical|Drop and execute new binary in container|true"
   expect new-binary optio ""
   expect new-binary arc-runners-essai ""
+
+  # Activite connue : NOTICE pour le cas mesure, critical des qu'un seul element change.
+  # stream <priorite attendue> <cas> <namespace> <options de falco-capture.py...>
+  stream() {
+    local want="$1" case="$2" ns="$3" rule="$stdout_rule" got
+    shift 3
+    [[ "$want" == Critical ]] || rule="Known container stream on network socket"
+    got="$(fired "$case" "$ns" "" "$@")" || fail "Falco ne rejoue pas la capture $case"
+    [[ "$got" == "$want|$rule|true" ]] || fail "flux $ns $* : obtenu '$got', attendu '$want|$rule'"
+  }
+  ha=(home-assistant --container home-assistant --exe /bin/busybox --parent python3)
+  stream Notice raw-socket "${ha[@]}" --process ping
+  stream Critical stdout-socket "${ha[@]}" --process ping
+  stream Critical raw-socket "${ha[@]}" --process sh
+  stream Critical raw-socket "${ha[@]}" --process ping --exe /tmp/ping
+  stream Critical raw-socket "${ha[@]}" --process ping --parent bash
+  stream Critical raw-socket "${ha[@]}" --process ping --container matter-server
+  stream Critical stdout-socket home-assistant --container home-assistant --parent python3
+
+  lh=(longhorn-system --container instance-manager --parent longhorn-instan)
+  stream Notice stdout-socket "${lh[@]}" --process longhorn --server 10.244.0.9:10500
+  stream Notice stdout-socket "${lh[@]}" --process longhorn-instan --server 10.244.0.9:8501
+  stream Critical stdout-socket "${lh[@]}" --process bash --server 10.244.0.9:10500
+  stream Critical stdout-socket "${lh[@]}" --process longhorn --server 10.244.0.9:4444
+  stream Critical stdout-socket "${lh[@]}" --process longhorn --server 192.0.2.10:10500
+
+  romm=(romm --container romm --parent bash)
+  stream Notice stdout-socket "${romm[@]}" --client 127.0.0.1 --server 127.0.0.1:6379
+  stream Notice stdout-socket "${romm[@]}" --client 10.244.0.5 --server 10.244.0.5:5000
+  stream Critical stdout-socket "${romm[@]}" --server 192.0.2.10:6379
+  stream Critical stdout-socket "${romm[@]}" --server 10.244.0.9:6379
+  stream Critical stdout-socket "${romm[@]}" --client 127.0.0.1 --server 127.0.0.1:4444
+
+  rhdh=(rhdh-poc --container wait-for-db --parent timeout)
+  stream Notice stdout-socket "${rhdh[@]}" --server 10.96.3.4:5432
+  stream Notice stdout-socket "${rhdh[@]}" --server 10.244.0.9:5432
+  stream Critical stdout-socket "${rhdh[@]}" --server 192.0.2.10:5432
+  stream Critical stdout-socket "${rhdh[@]}" --server 10.96.3.4:4444
+  stream Critical stdout-socket "${rhdh[@]}" --parent bash --server 10.96.3.4:5432
+
   # Cas negatif : sans les regles locales, la meme capture ne donne pas d'evenement critical.
   echo '[]' >"$work/none.yaml"
   expect stdout-socket demo "Notice|$stdout_rule|true" "$work/none.yaml"

@@ -73,6 +73,60 @@ customRules:
       override:
         priority: replace
 
+    # Known container activity that also puts a socket on a standard stream,
+    # measured over 7 days (PLT-1030). Each case is limited to its container,
+    # process, parent and destination. It is not dropped: the NOTICE rule below
+    # keeps it in Loki. Anything else in the same container stays critical.
+    #
+    # Home Assistant ping: busybox puts its ICMP socket on stdin. That socket has
+    # no peer address, unlike a connected TCP socket.
+    - macro: known_stream_home_assistant_ping
+      condition: >
+        (k8s.ns.name = "home-assistant" and container.name = "home-assistant"
+         and proc.name = "ping" and proc.exepath = "/bin/busybox" and proc.pname = "python3"
+         and not fd.sip exists)
+
+    # Longhorn data path between instance managers. Process names are cut to 15
+    # characters by the kernel. 10.244.0.0/16 is the pod network.
+    - macro: known_stream_longhorn
+      condition: >
+        (k8s.ns.name = "longhorn-system" and container.name in ("instance-manager", "longhorn-manager")
+         and (proc.name = "longhorn" or proc.name startswith "longhorn-instan" or proc.name startswith "longhorn-manage")
+         and (proc.pname = "longhorn" or proc.pname startswith "longhorn-instan" or proc.pname startswith "longhorn-manage")
+         and fd.snet in ("10.244.0.0/16")
+         and (fd.sport in (6060, 8500, 8501, 8502, 8503) or (fd.sport >= 10000 and fd.sport <= 30000)))
+
+    # RomM start script waits for its own two ports: same address on both sides.
+    - macro: known_stream_romm_self
+      condition: >
+        (k8s.ns.name = "romm" and container.name = "romm"
+         and proc.name = "bash" and proc.pname = "bash"
+         and fd.sip = val(fd.cip) and fd.sport in (5000, 6379))
+
+    # RHDH init container waits for PostgreSQL, on the pod or Service network.
+    - macro: known_stream_rhdh_wait_for_db
+      condition: >
+        (k8s.ns.name = "rhdh-poc" and container.name = "wait-for-db"
+         and proc.name = "bash" and proc.pname = "timeout"
+         and fd.snet in ("10.244.0.0/16", "10.96.0.0/12") and fd.sport = 5432)
+
+    - macro: user_known_stand_streams_redirect_activities
+      condition: >
+        (known_stream_home_assistant_ping or known_stream_longhorn
+         or known_stream_romm_self or known_stream_rhdh_wait_for_db)
+      override:
+        condition: replace
+
+    - rule: Known container stream on network socket
+      desc: Measured container activity that the critical rule on standard streams leaves out. Kept for investigation, without notification.
+      condition: >
+        evt.type in (dup, dup2, dup3) and container
+        and evt.rawres in (0, 1, 2) and fd.type in (ipv4, ipv6)
+        and user_known_stand_streams_redirect_activities
+      output: Known container stream on network socket | connection=%fd.name process=%proc.name proc_exepath=%proc.exepath parent=%proc.pname command=%proc.cmdline
+      priority: NOTICE
+      tags: [homelab, container, network]
+
     - rule: Service account token read by command line tool
       desc: A command line tool reads the Kubernetes service account token of its container. Applications read it through their client library.
       condition: >
