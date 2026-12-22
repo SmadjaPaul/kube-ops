@@ -265,6 +265,9 @@ cp "$FAKE_DIR/pods-after.json" "$FAKE_DIR/pods.json"
 FAKE_RW
 cat >"$tmp/probe.sh" <<'FAKE_PROBE_SH'
 #!/usr/bin/env bash
+echo x >>"$FAKE_DIR/probe.log"
+# FAKE_WAKE_AFTER : les N premieres sondes ne repondent pas (code FAKE_WAKE_CODE, 000 par defaut)
+if [[ -n ${FAKE_WAKE_AFTER:-} ]] && (($(wc -l <"$FAKE_DIR/probe.log") <= FAKE_WAKE_AFTER)); then echo "${FAKE_WAKE_CODE:-000} "; exit 0; fi
 # FAKE_PROBE : code pour tout hostname ; FAKE_PROBE_HOSTS : hotnames qui repondent 200 (aucune auth)
 if [[ -n ${FAKE_PROBE_HOSTS:-} && " ${FAKE_PROBE_HOSTS} " == *" $1 "* ]]; then echo "200 "; else echo "${FAKE_PROBE:-401 }"; fi
 FAKE_PROBE_SH
@@ -308,6 +311,29 @@ grep -q '^CHECK renovate SKIP ' "$tmp/out" || fail "runtime seul: renovate doit 
 rt_setup; FAKE_PROBE="200 " run_rt good; expect "GET sans cookie => 200" oidc FAIL 1
 rt_setup; FAKE_PROBE="302 https://auth.smadja.dev/application/o/authorize/" run_rt good; expect "302 Authentik" oidc PASS 0
 rt_setup; FAKE_PROBE="302 https://evil.example/" run_rt good; expect "302 hors Authentik" oidc FAIL 1
+
+# --- reveil KEDA : attente reservee a une app a zero pod au depart --------------------------
+asleep() { # zero pod de l'app (celui de l'autre app du namespace reste) + ScaledObject a zero
+  rt_setup; jq '.items |= .[1:]' "$FAKE_DIR/pods.json" | sponge_to "$FAKE_DIR/pods.json"
+  jq -n --argjson min "${1:-0}" --arg target "${2:-$A}" '{items:[{spec:{minReplicaCount:$min,scaleTargetRef:{name:$target}}}]}' >"$FAKE_DIR/so.json"
+  rm -f "$FAKE_DIR/probe.log"
+}
+probes() { wc -l <"$FAKE_DIR/probe.log" | tr -d ' '; }
+export APP_TEST_WAKE_INTERVAL=0
+asleep; FAKE_WAKE_AFTER=3 run_rt good; expect "reveil lent (000)" oidc PASS 0
+grep -qE '^CHECK oidc PASS .*\(reveil KEDA: [0-9]+ s\)$' "$tmp/out" || fail "le temps de reveil doit etre affiche"
+[[ $(probes) == 4 ]] || fail "reveil lent : 4 sondes attendues ($(probes))"
+asleep; FAKE_WAKE_AFTER=2 FAKE_WAKE_CODE=503 run_rt good; expect "reveil lent (503)" oidc PASS 0
+asleep; APP_TEST_WAKE_INTERVAL=1 APP_TEST_WAKE_MAX=2 FAKE_PROBE="000 " run_rt good; expect "jamais de reponse" oidc FAIL 1
+grep -qE '^CHECK oidc FAIL .*000 inattendu \(KEDA a zero: aucune reponse en [0-9]+ s\)$' "$tmp/out" || fail "l'attente doit etre affichee dans le FAIL"
+(($(probes) >= 2)) || fail "jamais de reponse : la sonde doit etre rejouee"
+asleep; FAKE_WAKE_AFTER=1 FAKE_PROBE="200 " run_rt good; expect "reveil puis 200 sans cookie" oidc FAIL 1
+once() { [[ $(probes) == 1 ]] || fail "$1 : une seule sonde attendue ($(probes))"; }
+rt_setup; rm -f "$FAKE_DIR/probe.log"; FAKE_WAKE_AFTER=1 run_rt good; expect "app eveillee sans reponse" oidc FAIL 1; once "app eveillee"
+asleep; rm "$FAKE_DIR/so.json"; FAKE_WAKE_AFTER=1 run_rt good; expect "zero pod sans KEDA" oidc FAIL 1; once "zero pod sans KEDA"
+asleep 1; FAKE_WAKE_AFTER=1 run_rt good; expect "KEDA sans mise a zero" oidc FAIL 1; once "KEDA sans mise a zero"
+asleep 0 other; FAKE_WAKE_AFTER=1 run_rt good; expect "ScaledObject d'une autre app" oidc FAIL 1; once "ScaledObject d'une autre app"
+asleep; rm "$FAKE_DIR/pods.json"; FAKE_WAKE_AFTER=1 run_rt good; expect "pods illisibles" oidc FAIL 1; once "pods illisibles"
 rt_setup; jq --arg t "$(now_minus_h 40)" '.items[0].status.completionTimestamp = $t' "$FAKE_DIR/vb.json" | sponge_to "$FAKE_DIR/vb.json"
 run_rt good; expect "backup de 40 h" backup FAIL 1
 rt_setup; jq '.data.result[0].value[1] = "0"' "$FAKE_DIR/up.json" | sponge_to "$FAKE_DIR/up.json"; run_rt good

@@ -51,7 +51,8 @@
 #
 # Variables : APP_TEST_ROOT (racine du depot, tests hors ligne), APP_TEST_RESTART_MAX (3),
 # APP_TEST_BACKUP_MAX_AGE_H (26), APP_TEST_PUBLIC_PROBE (commande de test : prend un hostname,
-# affiche "CODE LOCATION" ou "nodns"), KUBECTL_RO_SCRIPT / KUBECTL_RW_SCRIPT (wrappers factices).
+# affiche "CODE LOCATION" ou "nodns"), KUBECTL_RO_SCRIPT / KUBECTL_RW_SCRIPT (wrappers factices), APP_TEST_WAKE_MAX (120 s : attente
+# maximale du reveil d'une app KEDA a zero pod au depart), APP_TEST_WAKE_INTERVAL (5 s entre deux sondes).
 set -o pipefail
 
 SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -398,7 +399,7 @@ if [[ $PHASE != static ]]; then
     ip="$(curl -sS --max-time 8 -H 'accept: application/dns-json' "https://cloudflare-dns.com/dns-query?name=$1&type=A" 2>/dev/null \
       | jq -r '[.Answer[]? | select(.type == 1) | .data][0] // empty' 2>/dev/null)"
     [[ -n $ip ]] || { echo nodns; return; }
-    curl -sS -o /dev/null --max-time 10 --resolve "$1:443:$ip" -w '%{http_code} %{redirect_url}' "https://$1${2:-/}" 2>/dev/null || echo "000 curl-error"
+    curl -sS -o /dev/null --max-time "${PROBE_MAX_TIME:-10}" --resolve "$1:443:$ip" -w '%{http_code} %{redirect_url}' "https://$1${2:-/}" 2>/dev/null || echo "000 curl-error"
   }
   PROBE_OK=yes
   command -v curl >/dev/null || PROBE_OK=no
@@ -444,8 +445,8 @@ if [[ $PHASE != static ]]; then
                       and ($w.sel | to_entries | all($p.metadata.labels[.key] == .value)))
                   or any(($p.metadata.ownerReferences // [])[]; .kind == "Cluster" and (.name | IN($sc[0].cnpg[]))) ) ]}' "$1"
     }
-    if kget pods -n "$NS" >"$work/pods-all.json"; then scope_pods "$work/pods-all.json" >"$work/pods.json"
-    else rr selfheal BLOCKED "lecture pods impossible: $(kerr)"; echo '{"items":[]}' >"$work/pods.json"; fi
+    if kget pods -n "$NS" >"$work/pods-all.json"; then scope_pods "$work/pods-all.json" >"$work/pods.json"; pods_read=yes
+    else pods_read=no; rr selfheal BLOCKED "lecture pods impossible: $(kerr)"; echo '{"items":[]}' >"$work/pods.json"; fi
     kget services -n "$NS" >"$work/svc-all.json" || echo '{"items":[]}' >"$work/svc-all.json"
     jq --slurpfile sc "$work/scope.json" '{items: [ .items[] | select(.metadata.name | IN($sc[0].svcs[])) ]}' "$work/svc-all.json" >"$work/svc.json"
     kget httproutes.gateway.networking.k8s.io -n "$NS" >"$work/routes-all.json" 2>/dev/null || echo '{"items":[]}' >"$work/routes-all.json"
@@ -456,14 +457,33 @@ if [[ $PHASE != static ]]; then
     auth_mode="$(jq -r '.auth // ""' "$EXC")"
     auth_probe="$(jq -r '.auth_probe // "/"' "$EXC")"
 
+    keda_scales_to_zero() { # un ScaledObject (minReplicaCount 0) vise un workload de l'app
+      kget scaledobjects.keda.sh -n "$NS" 2>/dev/null | jq -e --slurpfile sc "$work/scope.json" '[.items[] | select((.spec.minReplicaCount // 1) == 0 and (.spec.scaleTargetRef.name | IN($sc[0].wls[].name)))] | length > 0' >/dev/null 2>&1
+    }
+    # Reveil KEDA : une app a zero pod au depart repond apres le demarrage de son pod. Pour elle seule, une
+    # sonde sans reponse (000) ou 502/503/504 est rejouee dans un budget commun a ses hostnames, puis FAIL.
+    # Toute autre reponse est jugee telle quelle : un 200 sans cookie reste un FAIL.
+    wake_max="${APP_TEST_WAKE_MAX:-120}"; asleep=no; wake=""
+    if [[ $pods_read == yes && $(jq '.items | length' "$work/pods.json") == 0 ]] && keda_scales_to_zero; then asleep=yes; fi
+    no_answer() { [[ $1 == 000 || $1 == 502 || $1 == 503 || $1 == 504 ]]; }
+
     # 1. oidc
     if [[ -z $ext_hosts ]]; then rr oidc SKIP "aucune route externe parmi les routes de l'app"
     elif [[ $auth_mode == none ]]; then rr oidc SKIP "exception auth none: $(exc_reason auth)"
     elif [[ $PROBE_OK == no ]]; then rr oidc BLOCKED "curl absent: sonde publique impossible"
     else
-      bad=(); okn=0; unk=()
+      bad=(); okn=0; unk=(); wake_start=$SECONDS
       for h in $ext_hosts; do
         out="$(public_probe "$h" "$auth_probe")"; code="${out%% *}"; loc="${out#* }"
+        if [[ $asleep == yes ]] && no_answer "$code"; then
+          while no_answer "$code" && ((SECONDS - wake_start < wake_max)); do
+            sleep "${APP_TEST_WAKE_INTERVAL:-5}"
+            left=$((wake_max - SECONDS + wake_start)); ((left > 0)) || break
+            out="$(PROBE_MAX_TIME=$((left < 10 ? left : 10)) public_probe "$h" "$auth_probe")"; code="${out%% *}"; loc="${out#* }"
+          done
+          if no_answer "$code"; then wake=" (KEDA a zero: aucune reponse en $((SECONDS - wake_start)) s)"
+          else wake=" (reveil KEDA: $((SECONDS - wake_start)) s)"; fi
+        fi
         case "$code" in
           301|302|303|307|308) if [[ $loc == *authentik* || $loc == *auth.smadja.dev* || $loc == *"/application/o/"* ]]; then okn=$((okn + 1)); else bad+=("$h $code vers $(printf '%s' "$loc" | cut -c1-40)"); fi ;;
           401|403) okn=$((okn + 1)) ;;
@@ -472,9 +492,9 @@ if [[ $PHASE != static ]]; then
           *) bad+=("$h $code inattendu") ;;
         esac
       done
-      if ((${#bad[@]} > 0)); then rr oidc FAIL "$(printf '%s; ' "${bad[@]}" | sed 's/; $//' | cut -c1-200)"
+      if ((${#bad[@]} > 0)); then rr oidc FAIL "$(printf '%s; ' "${bad[@]}" | sed 's/; $//' | cut -c1-200)$wake"
       elif ((${#unk[@]} > 0 && okn == 0)); then rr oidc BLOCKED "${unk[0]}"
-      else rr oidc PASS "$okn hostname(s): 302 Authentik ou 401/403"; fi
+      else rr oidc PASS "$okn hostname(s): 302 Authentik ou 401/403$wake"; fi
     fi
 
     # 2. exposure
@@ -565,7 +585,7 @@ if [[ $PHASE != static ]]; then
         # dossier sans workload (RBAC, template, ressources seules) : rien a auto-reparer
         rr selfheal SKIP "l'app ne declare aucun workload ni Cluster CNPG"
       elif [[ $n == 0 ]]; then
-        if kget scaledobjects.keda.sh -n "$NS" 2>/dev/null | jq -e --slurpfile sc "$work/scope.json" '[.items[] | select((.spec.minReplicaCount // 1) == 0 and (.spec.scaleTargetRef.name | IN($sc[0].wls[].name)))] | length > 0' >/dev/null 2>&1; then
+        if keda_scales_to_zero; then
           rr selfheal SKIP "scale a zero (KEDA): aucun pod a evaluer"
         else rr_fail selfheal "aucun pod de l app dans $NS"; fi
       elif [[ -n $nr ]]; then deploy_kind=broken; rr_fail selfheal "pods non Ready: $nr"
