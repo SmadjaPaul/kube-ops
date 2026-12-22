@@ -6,7 +6,7 @@
 #   - son receiver envoie une alerte par message, avec la regle, le namespace et le pod seulement ;
 #   - la NetworkPolicy de falcosidekick suit les labels et les ports rendus ;
 #   - les regles locales sont montees dans un dossier que Falco lit : trois critical au plus, et une
-#     NOTICE qui garde dans Loki l'activite connue des conteneurs.
+#     NOTICE qui gardent dans Loki l'activite connue des conteneurs et des runners.
 # Outils : kustomize, helm, yq, jq. FALCO_BIN=<chemin> et FALCO_RULES=<falco_rules.yaml> ajoutent la
 # validation par le binaire Falco et le declenchement de chaque regle sur une capture rejouee
 # (tests/harness/falco-capture.py) ; sans eux ils sont annonces NOT_TESTED, jamais PASS.
@@ -106,9 +106,16 @@ yq -o=json -I=0 'select(.kind == "ConfigMap" and .metadata.name == "falco") | .d
   fail "Falco ne lit pas /etc/falco/rules.d"
 
 yq -o=json '.' "$work/homelab_rules.yaml" >"$work/rules.json"
-jq -e '[.[] | select(.rule)] | ([.[] | select(.priority == "CRITICAL")] | length >= 1 and length <= 3)
-  and ([.[] | select(.priority != "CRITICAL") | [.rule, .priority]] == [["Known container stream on network socket", "NOTICE"]])' \
-  "$work/rules.json" >/dev/null || fail "regles locales : 1 a 3 CRITICAL, et la NOTICE de l'activite connue"
+# Les runners sortent de la regle amont « Drop and execute » : leurs evenements restent en NOTICE.
+runner_rule="Drop and execute new binary in runner container"
+jq -e --arg rule "$runner_rule" 'any(.[]; .rule == $rule and .priority == "NOTICE"
+    and (.condition | gsub("\\s+"; " ") | sub(" $"; ""))
+      == "spawned_process and container and proc.is_exe_upper_layer=true and known_drop_and_execute_activities")' \
+  "$work/rules.json" >/dev/null || fail "runners : aucune regle NOTICE ne garde les evenements « Drop and execute »"
+jq -e --arg rule "$runner_rule" '[.[] | select(.rule)] | ([.[] | select(.priority == "CRITICAL")] | length >= 1 and length <= 3)
+  and ([.[] | select(.priority != "CRITICAL") | [.rule, .priority]]
+    == [[$rule, "NOTICE"], ["Known container stream on network socket", "NOTICE"]])' \
+  "$work/rules.json" >/dev/null || fail "regles locales : 1 a 3 CRITICAL, et les deux NOTICE"
 
 if [[ -n "${FALCO_BIN:-}" && -n "${FALCO_RULES:-}" ]]; then
   cat >"$work/falco.yaml" <<YAML
@@ -153,11 +160,11 @@ YAML
     expect miner "$ns" "Critical|Cryptocurrency miner in container|true"
   done
   expect other-fd-socket demo ""
-  # Regle amont « Drop and execute » : active partout, sauf pour l'activite mesuree des runners.
+  # Regle amont « Drop and execute » : critical partout ; NOTICE dans les runners.
   expect new-binary demo "Critical|Drop and execute new binary in container|true"
   expect new-binary optio-autre "Critical|Drop and execute new binary in container|true"
-  expect new-binary optio ""
-  expect new-binary arc-runners-essai ""
+  expect new-binary optio "Notice|$runner_rule|true"
+  expect new-binary arc-runners-essai "Notice|$runner_rule|true"
 
   # Activite connue : NOTICE pour le cas mesure, critical des qu'un seul element change.
   # stream <priorite attendue> <cas> <namespace> <options de falco-capture.py...>

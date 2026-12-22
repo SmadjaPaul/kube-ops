@@ -58,12 +58,23 @@ serviceMonitor:
 # (tests/harness/falco-alerting-contract-test.sh).
 customRules:
   homelab_rules.yaml: |-
-    # Measured normal activity of the CI and Optio runners for this upstream rule
-    # (PLT-212, PLT-1030). The other rules do not use this macro.
+    # The CI and Optio runners install tools at run time (measured, PLT-212,
+    # PLT-1030). For them this upstream rule does not fire: the NOTICE rule below
+    # keeps the same events in Loki. The other rules do not use this macro.
     - macro: known_drop_and_execute_activities
       condition: (k8s.ns.name startswith "arc-runners" or k8s.ns.name = "optio")
       override:
         condition: replace
+
+    - rule: Drop and execute new binary in runner container
+      desc: Same event as the upstream drop and execute rule, in the CI and Optio runners. Kept for investigation, without notification.
+      condition: >
+        spawned_process and container
+        and proc.is_exe_upper_layer=true
+        and known_drop_and_execute_activities
+      output: Executing binary not part of base image in runner | proc_exe=%proc.exe proc_sname=%proc.sname gparent=%proc.aname[2] proc_cwd=%proc.cwd user=%user.name process=%proc.name proc_exepath=%proc.exepath parent=%proc.pname command=%proc.cmdline
+      priority: NOTICE
+      tags: [homelab, container, process]
 
     # Falco stops at the first rule that matches an event (rule_matching: first),
     # and upstream rules load first. So the upstream reverse shell rule gets the
