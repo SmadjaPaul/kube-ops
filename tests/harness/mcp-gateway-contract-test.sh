@@ -144,6 +144,9 @@ RHDH_TOOLS = {"software-catalog-mcp-extras.query-catalog-entities", "techdocs-mc
               "techdocs-mcp-extras.retrieve-techdocs-content", "techdocs-mcp-extras.analyze-techdocs-coverage", "search.query"}
 RHDH_TARGET = ("http://rhdh-poc-developer-hub.rhdh-poc.svc.cluster.local:7007/api/mcp-actions/v1", {"file": "/secrets/rhdh/token"})
 REDIRECTS = {
+    "mcp-paul-agent": [
+        {"matching_mode": "strict", "url": "http://127.0.0.1:8459/callback"},
+    ],
     "mcp-paul-claude-code": [
         {"matching_mode": "strict", "url": "http://localhost:8456/callback"},
     ],
@@ -235,7 +238,9 @@ for route in routes:
                       {"argo": {"list_applications", "get_application"},
                        "optio": {"optio_list_work", "optio_get_work", "optio_list_runs"},
                        "rhdh": RHDH_TOOLS}
-                      if name == "claude-cloud" else {t: READ[t] | WRITE[t] for t in READ})
+                      if name == "claude-cloud" else
+                      {"ha": READ["ha"] | WRITE["ha"]}
+                      if name == "paul-agent" else {t: READ[t] | WRITE[t] for t in READ})
     if allowed != expected_tools:
         errors.append(f"{name}: liste d'outils differente de la liste revue")
     # Seule reecriture admise : les listes prompts/resources que les amonts n'ont pas (portail MCP Cloudflare).
@@ -336,6 +341,9 @@ for route in routes:
         if list_rejects({"limit": 10}) or not all(list_rejects(x) for x in [{}, {"limit": 0}, {"limit": 100}]):
             errors.append("engineering: list_applications et list_comments doivent exiger une limite de 1 a 10")
     targets = [t for be in route["backends"] for t in be["mcp"]["targets"]]
+    # PLT-796 (D-2026-12-22-09): health and documents stay closed to Paul's new agent.
+    if name == "paul-agent" and [t["name"] for t in targets] != ["ha"]:
+        errors.append("paul-agent: seul Home Assistant admis, ni SparkyFitness ni Paperless")
     if name == "engineering":
         expected_targets = {"linear": ("https://mcp.linear.app/mcp/readonly", "/secrets/engineering-linear/api-key"),
                             "linearwrite": ("https://mcp.linear.app/mcp", "/secrets/engineering-linear-write/api-key"),
@@ -379,6 +387,8 @@ for route in routes:
 if len(audiences) != len(set(audiences)):
     errors.append("audience partagee entre profils")
 
+if "paul-agent" not in [r["name"] for r in routes]:
+    errors.append("paul-agent: route de l'agent personnel absente")
 entries = blueprint["entries"]
 for route in routes:
     if route["name"] in STATIC_KEY_ROUTES:
