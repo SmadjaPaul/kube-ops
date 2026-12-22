@@ -7,6 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { sensitive } from "./factory-merge-sensitive.mjs";
 
 // Registre des politiques (PLT-639) : une entrée par dépôt, en données (factory-merge-policy.json). Seule une entrée
 // `enabled: true` et complète qualifie un dépôt ; le reste est refusé. `checks` est le plancher : exigé même si un
@@ -251,6 +252,8 @@ export function evaluate(snapshot, policy = POLICY) {
   // exécutable. Liens symboliques et sous-modules restent refusés.
   if (files.some((f) => !f.removed && f.mode !== "100644" && !(f.mode === "100755" && f.baseMode === "100755"))) no("file_mode");
   if (files.length && !inScope(files, policy.paths)) no("out_of_scope");
+  // Sujets sensibles réservés à Paul (PLT-1064), jugés sur le contenu du merge réel, pas sur le nom des fichiers.
+  if (policy.paths.mode === "kube-ops-scope") for (const subject of sensitive(files)) no(`sensitive:${subject}`);
   if (touches(files, SKILL_FILE) && touches(files, TEST_FILE)) no("skill_and_test");
 
   if (changesRequested(reviews, events)) no("changes_requested");

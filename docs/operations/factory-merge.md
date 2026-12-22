@@ -89,6 +89,11 @@ Un seul moteur pour tous les dépôts du registre (section suivante). Une PR par
   RBAC par contenu), jugé sur le merge réel et de la même façon pour chaque auteur : un manifeste qui contient un objet RBAC est réservé, même si
   la PR n'en change pas cette partie. `docs/operations/` est exclu : des agents admins y suivent des commandes.
   Élargir ce mandat demande une PR relue ;
+- sujets sensibles (PLT-1064, `sensitive:<sujet>`) : réservés à Paul, jugés sur le contenu des fichiers avant et après le
+  merge réel (`factory-merge-sensitive.mjs`), pas sur leur nom. Sujets : `acces` (secrets et accès), `donnees`
+  (suppression), `depenses`, `exposition`, `factory` (règles, scripts, outils de contrôle). `doute` (type, champ ou
+  chemin non reconnu, code embarqué) et `illisible` retiennent aussi. Seul un changement reconnu comme ordinaire
+  passe : version d'une même image, réglage courant, documentation, test modifié ou ajouté. La relecture reste exigée ;
 - garde-fou de l'improver (PLT-982) : une PR qui modifie une skill et un test ou une éval dans le même diff est
   refusée (`skill_and_test`). Un chemin réservé l'est aussi (`out_of_scope`, `path_outside_mandate`) : son merge
   reste à Paul ;

@@ -48,7 +48,8 @@ test("positif : auteurs admis de kube-ops, chacun sur sa branche", () => {
   for (const author of POLICY.workers) {
     const w = world(author);
     assert.deepEqual(evaluate(w), []);
-    file(w, "k8s/applications/x/deployment.yaml", { patch: " kind: Deployment\n+a: 1" });
+    const text = (n) => `apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: demo}\nspec: {replicas: ${n}}\n`;
+    file(w, "k8s/applications/x/deployment.yaml", { patch: " kind: Deployment\n+a: 1", before: text(1), after: text(2) });
     assert.deepEqual(evaluate(w), []);
   }
 });
@@ -286,6 +287,22 @@ test("RBAC jugé sur le fichier entier du merge réel : ligne éloignée, ajout,
   assert.equal(reserved(({ git }) => git("rm", "-q", "k8s/a/app.yaml")), true);
   assert.equal(reserved(({ git }) => git("mv", "k8s/a/app.yaml", "k8s/a/app.txt")), true);
   assert.equal(reserved(({ write }) => write("k8s/a/web.yaml", `kind: Deployment\n${pad}replicas: 2\n`)), false);
+});
+test("sujet sensible : jugé sur le contenu du merge réel, pour les deux auteurs ; une PR ordinaire passe", (t) => {
+  const deployment = (image, extra = "") => `apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: demo}\nspec: {image: "${image}"${extra}}\n`;
+  const route = "apiVersion: gateway.networking.k8s.io/v1\nkind: HTTPRoute\nmetadata: {name: demo}\n";
+  const seed = { "k8s/a/app.yaml": deployment("x/demo:1"), "k8s/a/data.yaml": "apiVersion: v1\nkind: PersistentVolumeClaim\nmetadata: {name: demo}\n" };
+  const judge = (change) => {
+    const merge = mergeTree(repository(t, { seed, change }));
+    const [first, second] = POLICY.workers.map((author) => evaluate({ ...world(author), merge }));
+    assert.deepEqual(first, second);
+    return first;
+  };
+  assert.deepEqual(judge(({ write }) => write("k8s/a/app.yaml", deployment("x/demo:2"))), []);
+  assert.deepEqual(judge(({ write }) => write("k8s/a/app.yaml", deployment("x/demo:1", ", secretName: a"))), ["sensitive:acces"]);
+  assert.deepEqual(judge(({ write }) => write("k8s/a/neutral.yaml", route)), ["sensitive:exposition"]);
+  assert.deepEqual(judge(({ git }) => git("rm", "-q", "k8s/a/data.yaml")), ["sensitive:donnees"]);
+  assert.deepEqual(judge(({ write }) => write("k8s/a/broken.yaml", "a: [\n")), ["sensitive:illisible"]);
 });
 test("au-delà de 15 fichiers : refus, contenu des manifestes non lu ; à 15 il est lu", (t) => {
   for (const count of [15, 16]) {
