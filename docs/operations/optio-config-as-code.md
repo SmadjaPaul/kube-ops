@@ -3,7 +3,7 @@
 ## Conclusion
 
 Les réglages des 9 `Repo` d'Optio vivent dans Git : `k8s/applications/platform/optio/config/repo-*.yaml`,
-servis par la ConfigMap `optio-manifests` et lus chaque minute par l'API (`configAsCode`, Optio 0.26.12).
+servis par la ConfigMap `optio-manifests` et lus chaque minute par l'API (`configAsCode`, Optio 0.30.0).
 Les manifestes reprennent l'état lu le 20/12/2026, plus `maxConcurrentTasks: 1` (décision du 22/12/2026). Niveau : STATIC.
 RUNTIME : NOT_TESTED (aucun diff contre l'instance avant le merge, voir « Preuve »).
 

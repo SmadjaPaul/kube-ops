@@ -2,7 +2,7 @@
 
 ## Composants
 
-Namespace `optio`. Chart `oci://ghcr.io/jonwiggins/optio` v0.26.12, Argo CD.
+Namespace `optio`. Chart `oci://ghcr.io/jonwiggins/optio` v0.30.0, Argo CD.
 Pods : `optio-api` (API port 4000 + conteneur `web` port 3000), Redis in-cluster (sans TLS ni auth,
 accès limité par CiliumNetworkPolicy), pods d'agents créés à la demande (label `managed-by=optio`,
 quota 2).
@@ -61,38 +61,74 @@ Argo CD avec `selfHeal`. Modifier `values.yaml` ou `kustomization.yaml` sur une 
 `mise run check` → PR → merge → Argo réconcilie. Vérifier : `just verify-delivery homelab optio`.
 Effet de `rbac.clusterRole.create: false` sur les pages de vue d'ensemble du cluster : **NON VÉRIFIÉ**.
 
-## Version 0.26.12 (0.26.9 → 0.26.12, PLT-773)
+## Version 0.30.0 (0.26.12 → 0.30.0)
 
-Statut : STATIC (rendu `kustomize build --enable-helm` comparé : labels de version, images API/web, tag
-d'agent, image Redis, somme de contrôle de la ConfigMap). RUNTIME : NOT_TESTED.
+Statut : STATIC, plus un essai local (images officielles, base PostgreSQL 18 jetable). RUNTIME : NOT_TESTED.
 
-| Pin | 0.26.9 | 0.26.12 |
+| Pin | 0.26.12 | 0.30.0 |
 |---|---|---|
-| chart `optio` | `3bc5bf3c…` | `5eb539f6…` |
-| `optio-api` (API, `optio-secret-sync`, `optio-triage-watch`, drill de rotation) | `5848e948…` | `ce2f4bc7…` |
-| `optio-web` | `2701f261…` | `bbeb0c48…` |
-| `optio-agent-base` (tag seul ; digest en commentaire de `values.yaml`) | `5b71eece…` | `26777a45…` |
-| Redis (défaut du chart) | `redis:7-alpine` `6ba19c50…` | `redis:7.4.12-alpine3.22` `7f7d30b7…` |
+| chart `optio` | `5eb539f6…` | `2d58a318…` |
+| `optio-api` (API, `optio-secret-sync`, `optio-triage-watch`) | `ce2f4bc7…` | `439cc6a4…` |
+| `optio-web` | `bbeb0c48…` | `0a2a4b8f…` |
+| `optio-agent-base` (tag seul ; digest en commentaire de `values.yaml`) | `26777a45…` | `556ebd05…` |
 
-Ce qui change pour nous : 0.26.10 reprend une tâche dont la CI est rouge quand le suivi de PR la voit en
-premier (reprise native, active seulement sur les tâches `autoResume: true` d'agent-harness, PLT-773), recrée un pod de dépôt
-dont le StatefulSet a été supprimé, et ajoute **une migration** (colonne d'espace de travail des
-fournisseurs de tickets, appliquée au démarrage). 0.26.11 et 0.26.12 : correctifs de sécurité, aucune
-migration. Redis n'a pas de persistance : son redémarrage vide la file, le réconciliateur la reconstruit
-(NOT_TESTED).
+**Rendu.** Seuls changent les labels de version, les images, le tag d'agent, la somme de contrôle et sept
+variables nouvelles qui gardent le comportement actuel (un pod par dépôt, aucun groupe requis à la connexion).
+Rôles, volumes et Redis sont identiques.
 
-Preuve Pi : `dispatch.sh` n'accepte qu'une preuve enregistrée sous `0.26.12`. `pi-release.json` n'en porte
-aucune : l'admission de `agent-harness` ne change pas. L'image Pi dérive toujours d'`optio-agent-node:0.26.4`.
+**Base.** 22 migrations, appliquées au démarrage de l'API. Elles ajoutent des tables et des colonnes ; aucune
+table ni colonne n'est supprimée. PostgreSQL 18 du chart ne nous concerne pas (base CNPG externe).
 
-Changement de comportement : à partir de 0.26.10, une tâche dont la CI est rouge peut passer en
-`needs_attention` même avec `autoResume: false` (aucune reprise lancée) ; sur une tâche `autoResume: true`, Optio reprend d'abord (plafond), puis `needs_attention`.
+**Ruptures amont sans effet lu ici.** Connexion Codex par app-server retirée ; CLI Optio sur Node 22.12 au moins ;
+filtres de commentaires GitHub en syntaxe RE2 ; webhooks signés. Nous n'utilisons aucun webhook entrant.
 
-Avant le merge : dump logique de la base `optio` du jour (Job `pg-shared-homelab-dump` `Complete`, ligne
-`uploaded pg-shared-homelab/optio/<horodatage>.dump` dans ses journaux), aucune tâche `running`.
-Après : `just verify-delivery homelab optio`, connexion OIDC, un passage du dispatch en succès.
+**Changement de comportement.** Une tâche dont l'agent travaille encore sur sa PR n'est plus signalée ni reprise en
+double. Un check GitHub `neutral` compte comme réussi ; la 0.26.12 le lit comme un échec et peut relancer un agent.
 
-Retour arrière : `git revert <commit de montée>` (un seul commit). La colonne ajoutée par la migration
-reste en base ; l'API 0.26.9 ne la lit pas (NOT_TESTED). En cas d'échec, restaurer la seule base `optio`
-depuis le dump quotidien (`k8s/infrastructure/database/pg-shared-homelab/dump-cronjob.yaml`, bucket
-`homelab-backup-pgdump`, rétention 14 jours, `pg_restore`, NOT_TESTED). Les écritures postérieures au dump
-sont perdues : geste destructif, accord de Paul.
+**`neutral` n'est pas un verdict.** `factory-review-attempt` en `neutral` veut dire « essai sans verdict ».
+
+- Fusion par Optio : non. Le dispatch crée chaque tâche avec `autoMerge: false`, qui prime sur le réglage du dépôt.
+- Fin de tâche : non. Optio ne termine une tâche que sur une PR mergée (code 0.30.0 exécuté : `noop` si elle est ouverte).
+- Fusion par factory-merge sur kube-ops : refusée, le check `factory-review` doit être `success`
+  (`tests/harness/optio-neutral-check-test.sh`).
+- Effet restant : le dispatch peut écrire « PR prête, merge attendu » dans Linear avant le verdict. Se fier au check
+  `factory-review` de la PR.
+
+### Essai local
+
+| Étape | Résultat |
+|---|---|
+| base créée par l'API 0.26.12, avec un dépôt, un secret, une tâche et un Job | PASS, 142 migrations |
+| API 0.30.0 sur la même base | PASS, 164 migrations, mêmes données relues, tâche créée |
+| retour à l'API 0.26.12 sur la base migrée | PASS, données relues, tâche créée, réglage de dépôt écrit |
+| scripts de `optio-secret-sync` et `optio-triage-watch` avant, après et au retour | mêmes sorties |
+| `config/repo-*.yaml` lus par l'API 0.30.0 | PASS, neuf dépôts à `maxConcurrentTasks: 1` |
+
+Limite : petite base neuve, sans cluster, sans connexion OIDC et sans pod d'agent.
+
+### Avant le merge
+
+1. Désactiver le travail « Orchestrateur sans LLM » dans Optio ; attendre qu'aucune tâche ne tourne.
+2. **Sauvegarde obligatoire** : dump logique de la base `optio` du jour. Preuve : ligne
+   `uploaded pg-shared-homelab/optio/<horodatage>.dump` du Job `pg-shared-homelab-dump` (04:20, R2, 14 jours).
+   La sauvegarde continue CNPG existe aussi, mais elle restaure tout le cluster partagé. Lecture seule :
+
+   ```bash
+   bash scripts/kubectl-ro.sh get cronjob pg-shared-homelab-dump -n databases -o jsonpath='{.status.lastSuccessfulTime}'
+   job="$(bash scripts/kubectl-ro.sh get jobs -n databases -o name --sort-by=.metadata.creationTimestamp |
+     grep pg-shared-homelab-dump | tail -n 1)"
+   bash scripts/kubectl-ro.sh logs "$job" -n databases -c upload | grep 'uploaded pg-shared-homelab/optio/'
+   ```
+
+### Après le merge
+
+1. `just verify-delivery homelab optio`, connexion OIDC, dernier Job `optio-secret-sync` en succès.
+2. Une tâche réelle Pi jusqu'à sa PR : l'image Pi dérive toujours d'`optio-agent-node:0.26.4`.
+3. Réactiver le travail « Orchestrateur sans LLM ».
+
+### Retour arrière
+
+1. Désactiver le travail « Orchestrateur sans LLM », attendre la fin des tâches, puis `git revert` du commit de
+   montée. La base reste migrée : l'API 0.26.12 l'accepte (essai local).
+2. En dernier recours, restaurer la seule base `optio` depuis le dump (`pg_restore`, NOT_TESTED sur `optio`). Les
+   écritures postérieures au dump sont perdues : geste destructif, accord de Paul.

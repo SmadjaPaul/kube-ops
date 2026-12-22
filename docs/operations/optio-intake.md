@@ -18,7 +18,7 @@ Un nettoyage des verrous périmés ne doit pas retirer `wip:optio`.
 | Connexion privée | `linear-lecture`, `linearKey` = `${{LINEAR_INTAKE_KEY}}`, sans affectation |
 | Travail | Job planifié, propriétaire « moi », `claude-code`, `text/strong`, contexte 200k, effort `medium` |
 | Réglages du travail | accès contrôleur `manage`, connexion `linear-lecture` ajoutée |
-| Planification | `0 0 1 1 *` tant que le test n'a pas réussi, puis `*/10 * * * *` (Europe/Paris) |
+| Planification | `0 0 1 1 *` tant que le test n'a pas réussi, puis `*/30 * * * *` (Europe/Paris) une fois les plafonds en service (`*/10` avant) ; réglé dans Optio, un travail privé ne se déclare pas en Git |
 | Dépôt kube-ops | 1 agent à la fois ([optio-capacite.md](optio-capacite.md)) ; mémoire 2 à 8 Gi, CPU 0,5 à 4 |
 
 La connexion privée de la passerelle (affectation globale) s'applique aussi à ce travail.
