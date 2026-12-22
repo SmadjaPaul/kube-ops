@@ -15,6 +15,9 @@ kind: Connection
 metadata:
   name: passerelle-lecture
 spec:
+  # Coupee : aucun mandat ne nomme cet acces apres le 31/12/2026. Garder ce fichier : `prune: false`, le retirer
+  # laisserait la connexion active dans Optio.
+  enabled: false
   provider: custom-mcp
   config:
     command: sh

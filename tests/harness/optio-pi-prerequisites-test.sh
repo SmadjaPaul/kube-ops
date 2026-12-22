@@ -45,7 +45,6 @@ const store = new Map();
 const initial = process.env.CASE_EXISTING;
 if (initial) store.set("OPENAI_API_KEY|user", initial);
 if (process.env.CASE_MCP_GLOBAL) store.set("OPTIO_MCP_KEY|global", process.env.CASE_MCP_GLOBAL);
-if (process.env.CASE_MCP_USER) store.set("OPTIO_MCP_KEY|user", process.env.CASE_MCP_USER);
 globalThis.fakeSecrets = {
   retrieveSecret: async (name, scope) => {
     if (process.env.CASE_MCP_BROKEN && name === "OPTIO_MCP_KEY" && scope === "global") throw new Error("decrypt");
@@ -72,9 +71,7 @@ JS
 
 new_key="$(printf 'a%.0s' {1..48})"
 old_key="$(printf 'b%.0s' {1..48})"
-# Cle MCP globale presente par defaut ; CASE_MCP_GLOBAL, CASE_MCP_USER, CASE_MCP_BROKEN la modifient.
-# Un echec de la copie MCP termine le Job en erreur (apres le nettoyage) : le code est ignore ici, il est
-# verifie par mcp_case.
+# Cle MCP globale presente par defaut ; CASE_MCP_GLOBAL et CASE_MCP_BROKEN la modifient.
 run_case() { # existing pi_key
   CASE_MCP_GLOBAL="${CASE_MCP_GLOBAL-mcp-global-value}" CASE_EXISTING="$1" PI_GATEWAY_KEY="$2" \
     OPTIO_GATEWAY_USER_ID=user GATEWAY_KEY=gatewayvalue \
@@ -101,22 +98,21 @@ out="$(run_case "" "")"
 refuse "$out" "OPENAI_API_KEY"
 expect "$out" "JANITOR_STATUS=PASS"
 
-# PLT-963 lot 2 : cle MCP de lecture. Copie unique de portee user (jamais de portee depot), supprimee si la
-# cle globale manque ou ne se dechiffre plus, Job en echec visible apres le nettoyage.
-out="$(run_case "" "")"
-expect "$out" "SYNC_STATUS=PASS OPTIO_MCP_KEY written"
-expect "$out" "STORE OPTIO_MCP_KEY"
-refuse "$out" "mcp-global-value"
-out="$(CASE_MCP_USER=mcp-global-value run_case "" "")"
-expect "$out" "SYNC_STATUS=PASS OPTIO_MCP_KEY unchanged"
-refuse "$out" "STORE OPTIO_MCP_KEY"
-if CASE_MCP_GLOBAL="" CASE_MCP_USER=old run_case "" "" >"$tmp/gone.out" 2>&1; then fail "cle globale absente : le Job doit echouer"; fi
-expect "$(cat "$tmp/gone.out")" "SYNC_STATUS=FAIL OPTIO_MCP_KEY global key unreadable"
-expect "$(cat "$tmp/gone.out")" "DELETE OPTIO_MCP_KEY"
-expect "$(cat "$tmp/gone.out")" "JANITOR_STATUS=PASS"
-if CASE_MCP_BROKEN=1 CASE_MCP_USER=old run_case "" "" >"$tmp/broken.out" 2>&1; then fail "cle globale illisible : le Job doit echouer"; fi
-expect "$(cat "$tmp/broken.out")" "DELETE OPTIO_MCP_KEY"
-if grep -q "scope-depot\|repo_url" "$tmp/sync.js"; then fail "la cle MCP ne doit jamais etre copiee par depot"; fi
+# Acces sans mandat apres le 31/12/2026 : ni la cle MCP de lecture ni le jeton GitHub de lecture ne sont copies.
+# La cle globale absente ou illisible ne fait plus echouer le Job : elle peut donc etre supprimee dans Optio.
+for state in present absent illisible; do
+  case "$state" in
+    present) out="$(TRIAGE_GITHUB_KEY=github-read-value run_case "" "")" ;;
+    absent) out="$(CASE_MCP_GLOBAL="" run_case "" "")" || fail "cle MCP globale absente : le Job doit reussir" ;;
+    illisible) out="$(CASE_MCP_BROKEN=1 run_case "" "")" || fail "cle MCP globale illisible : le Job doit reussir" ;;
+  esac
+  refuse "$out" "OPTIO_MCP_KEY"
+  refuse "$out" "TRIAGE_GITHUB_READ_TOKEN"
+  expect "$out" "JANITOR_STATUS=PASS"
+done
+if grep -q 'optio-triage-github' "$optio"/*.yaml; then fail "optio-triage-github : acces retire"; fi
+[ "$(yq -r '.spec.enabled' "$optio/config/connection-passerelle-lecture.yaml")" = false ] ||
+  fail "passerelle-lecture doit rester coupee (enabled: false)"
 
 # PLT-963: failed and cancelled are released natively (retention env of the API); the janitor keeps
 # only the states Optio does not cover. Both halves are asserted so neither can drift alone.

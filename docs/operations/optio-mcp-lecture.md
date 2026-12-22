@@ -7,6 +7,19 @@ Les pods d'agent Optio peuvent lire GitHub et Linear par la route `optio` de `mc
 (`optio-agents`), jamais celle de Hermes. Décision de Paul, 19/12/2026 ; durcissement plus tard si besoin.
 Niveau atteint : STATIC. Le niveau RUNTIME reste à prouver (voir « Preuve »).
 
+## Accès coupé (essai d'Optio de janvier 2027)
+
+Aucun mandat ne nomme cet accès après le 31/12/2026. La connexion `passerelle-lecture` est à `enabled: false` et
+`optio-secret-sync` ne copie plus `OPTIO_MCP_KEY`. Le reste de ce document décrit l'accès tel qu'il était.
+Ordre à respecter :
+
+1. Merger la PR qui coupe la connexion et la copie ; attendre un `optio-secret-sync` en succès après le merge.
+2. Paul supprime dans Optio le secret global `OPTIO_MCP_KEY` et sa copie privée.
+
+Dans l'autre ordre, l'ancien `optio-secret-sync` échoue et `OptioMaintenanceStale` se déclenche au bout d'une heure.
+Ne pas supprimer le manifeste : avec `prune: false`, la connexion resterait telle quelle dans Optio.
+Restent en place, sans clé utilisable côté Optio : la route `optio` de `mcp-gateway` et ses règles réseau.
+
 ## Authentification
 
 Une clé statique vérifiée par la passerelle (`apiKey`, mode `strict`). Git ne contient que son

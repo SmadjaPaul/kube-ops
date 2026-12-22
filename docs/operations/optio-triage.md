@@ -136,7 +136,7 @@ premières règles. Pour forcer un nouveau jugement : modifier la description.
 | Élément | Valeur |
 |---|---|
 | Type | travail de commande (`shell`), propriétaire « moi » |
-| Secrets de pod | `LINEAR_INTAKE_KEY`, `OPTIO_API_TOKEN`, `OPTIO_GATEWAY_URL`, `OPTIO_GATEWAY_KEY` (existants) ; `TRIAGE_GITHUB_READ_TOKEN` (facultatif, voir « Jeton GitHub de lecture ») |
+| Secrets de pod | `LINEAR_INTAKE_KEY`, `OPTIO_API_TOKEN`, `OPTIO_GATEWAY_URL`, `OPTIO_GATEWAY_KEY` (existants) |
 | Planification | `5 * * * *` (une passe sans candidat ni ticket bloqué n'appelle pas le modèle) |
 | Instances | 1 pod, 1 exécution à la fois, aucune reprise |
 
@@ -151,21 +151,15 @@ Le script lit le sélecteur et la consigne depuis `main`. Sans `--apply`, il n'�
 Les mandats 35 et 36 (homelab-infra) ne nomment que le pod de l'orchestrateur pour la clé Linear et le jeton
 Optio : ce second pod est une demande de Paul du 27/11, à consigner dans le journal des décisions.
 
-## Jeton GitHub de lecture (facultatif, PLT-533)
+## Jeton GitHub de lecture (retiré)
 
-Sans lui, la lecture est anonyme : un dépôt privé répond 404 et ne se ferme pas par le triage. Avec lui,
-le triage lit le corps des PR privées. Le script ne l'envoie qu'à `api.github.com` ; le modèle ne le reçoit pas.
+`TRIAGE_GITHUB_READ_TOKEN` n'est nommé par aucun mandat après le 31/12/2026 : `optio-secret-sync` ne le copie plus et
+l'ExternalSecret `optio-triage-github` est retiré. La lecture est anonyme : un dépôt privé répond 404 et ne se ferme
+pas par le triage.
 
-1. Jeton GitHub à granularité fine : dépôts de la factory, permission « Pull requests : read » seule, avec expiration.
-2. Doppler `cluster/prd` : `APP_OPTIO_GITHUB_READ_TOKEN`. À faire **avant** le merge qui ajoute
-   l'ExternalSecret : sans la clé, `ExternalSecretSyncFailingLong` (critical) se déclenche après 1 h.
-3. `optio-secret-sync` écrit le secret privé `TRIAGE_GITHUB_READ_TOKEN`
-   (journal : `SYNC_STATUS=PASS TRIAGE_GITHUB_READ_TOKEN`).
-4. Après ce `PASS` seulement : ajouter le nom aux secrets de pod du travail de triage.
-
-Un jeton refusé (401) ou mal formé donne une erreur au passage ; les dépôts publics restent lus sans jeton,
-et un 404 anonyme n'est alors pas retenu : la PR sera relue avec un jeton valide.
-Retirer : enlever le nom des secrets de pod, supprimer le secret privé et la clé Doppler, révoquer le jeton.
+Gestes de Paul après le merge : enlever ce nom des secrets de pod de chaque travail (sinon Optio refuse
+d'enregistrer le travail), supprimer le secret privé, puis la clé Doppler `APP_OPTIO_GITHUB_READ_TOKEN`, et révoquer
+le jeton sur GitHub.
 
 Une PR liée par son seul corps et illisible à ce passage laisse le ticket inchangé : aucune règle
 « orphelin » ne s'applique.
