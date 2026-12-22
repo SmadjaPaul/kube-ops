@@ -164,7 +164,7 @@ PLT-664 (top 5 du bruit d'alertes, 30/11/2026) : `ArgoCDOrphanedResourcesPresent
 - **Action** : traiter la cause (lease perdue, etcd lent). Vérifier les webhooks en fail-open.
 
 ### FalcoCritical
-- **Signal** : Falco a vu un événement de priorité critical ou plus dans un conteneur ou sur le nœud. La notification donne la règle, le namespace et le pod. Le détail (commande, utilisateur, connexion) reste dans Loki. Envoyée par falcosidekick, sans règle Prometheus (PLT-1030).
+- **Signal** : Falco a vu un événement de priorité critical ou plus dans un conteneur ou sur le nœud. La notification donne la règle, le namespace et un des pods du groupe, pas toujours le dernier. La liste complète et le détail (commande, utilisateur, connexion) restent dans Loki. Envoyée par falcosidekick, sans règle Prometheus (PLT-1030).
 - **Première vérification** : lire l'événement complet dans Loki (`{namespace="falco"}` avec le nom de la règle), puis `describe pod` et `logs`. Chercher un déploiement, une session d'administration ou une tâche connue à la même heure. Un script qui teste un port avec `echo > /dev/tcp/hôte/port` déclenche aussi la règle « Redirect STDOUT/STDIN » : c'est un faux positif connu.
 - **Action** : si l'événement est attendu, exclure ce cas précis dans `customRules` (`k8s/infrastructure/security/falco/falco-values.yaml`), jamais la règle entière. S'il est inexpliqué, isoler l'application (NetworkPolicy ou zéro réplica par Git), garder les journaux, renouveler ses secrets.
 

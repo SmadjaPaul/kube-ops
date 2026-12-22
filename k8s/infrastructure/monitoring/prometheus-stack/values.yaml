@@ -536,7 +536,7 @@ alertmanager:
                     instance: '{{ (index .Alerts 0).Labels.k8s_pod_name | toJson }}'
                   annotations:
                     summary: '{{ (index .Alerts 0).Labels.rule | toJson }}'
-                    description: '{{ printf "namespace %s, pod %s" (index .Alerts 0).Labels.k8s_ns_name (index .Alerts 0).Labels.k8s_pod_name | toJson }}'
+                    description: '{{ printf "namespace %s. Un des pods du groupe : %s. Liste complète dans Loki." (index .Alerts 0).Labels.k8s_ns_name (index .Alerts 0).Labels.k8s_pod_name | toJson }}'
                   generatorURL: ''
                   startsAt: '{{ (index .Alerts 0).StartsAt.Format "2006-01-02T15:04:05Z07:00" | toJson }}'
     templates:
