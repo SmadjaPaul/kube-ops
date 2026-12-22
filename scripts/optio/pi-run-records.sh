@@ -159,7 +159,7 @@ readonly EXTRACT='
           run_id: (.attrs.run_id | oneof([$of.id, null])),
           role: (.attrs.role | m(name)),
           profile: (.attrs.profile | m(name)),
-          bundle_ref: (.attrs.bundle_ref | m("[A-Za-z0-9][A-Za-z0-9._:/@-]{0,127}"))
+          bundle_ref: (.attrs.bundle_ref | m("[a-z0-9][a-z0-9._/-]{0,127}@sha256:[0-9a-f]{64}"))
         } | compact
           | .failure_cause = (if $outcome == "completed" then null else ($cause | cause) end))
       } | no_token;

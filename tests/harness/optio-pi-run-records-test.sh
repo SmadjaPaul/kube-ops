@@ -89,6 +89,7 @@ echo "FACTORY_PI_RECORD=$(record t-closed b 11)" | logs t-closed
 } | logs t-retry
 # Lignes écrites par un agent : douze refusées, deux nettoyées, une citée et donc ignorée.
 # Les faux jetons sont assemblés ici pour ne pas ressembler à un secret dans Git.
+digest="$(printf 'c%.0s' {1..64})"
 gh_token="gh""p_LEAK0123456789"
 sk_token="s""k-leak-0123456789"
 {
@@ -104,7 +105,7 @@ sk_token="s""k-leak-0123456789"
     | .attrs.skills = ["memory", "LEAK x", 3] | .cost.estimate = false')"
   echo "FACTORY_PI_RECORD=$(record t-hostile 7 15 '.cost.amount_usd = 100.01')"
   echo "FACTORY_PI_RECORD=$(record t-hostile 8 15 '.cost.amount_usd = "LEAK"')"
-  echo "FACTORY_PI_RECORD=$(record t-hostile 9 15 ".attrs.bundle_ref = \"ghcr.io/x/$gh_token\"")"
+  echo "FACTORY_PI_RECORD=$(record t-hostile 9 15 ".attrs.bundle_ref = \"ghcr.io/x/${gh_token,,}@sha256:$digest\"")"
   echo "FACTORY_PI_RECORD=$(record t-hostile b 15 ".correlation.session_id = \"x_$gh_token\"")"
   echo "FACTORY_PI_RECORD=$(record t-hostile c 15 ".attrs.skills = [\"$sk_token\"]")"
   echo "FACTORY_PI_RECORD=$(record t-hostile d 15 '.attrs.run_id = "t-merged"')"
@@ -176,5 +177,19 @@ RC=0
 env OPTIO_API_URL=https://api.example.com PATH="$tmp/bin:$PATH" FAKE_DIR="$tmp/api" OPTIO_API_TOKEN=fixture-token \
   bash "$script" >/dev/null 2>&1 || RC=$?
 [ "$RC" -eq 2 ] && [ ! -s "$tmp/api/calls.log" ] || fail "OPTIO_API_URL non admise: exit $RC"
+
+# bundle_ref : seule une image nommée par son condensat sort ; toute autre forme est retirée.
+jq -n --arg now "$now" '{tasks: [{id: "t-bundle", agentType: "pi", updatedAt: $now}]}' >"$tmp/api/tasks.json"
+bundle() { # <valeur>, affiche le champ rendu ou null
+  echo "FACTORY_PI_RECORD=$(record t-bundle a 15 ".attrs.bundle_ref = \"$1\"")" | logs t-bundle
+  run
+  [ "$RC" -eq 0 ] || fail "bundle_ref $1: exit $RC"
+  jq -r '.attrs.bundle_ref' "$tmp/out"
+}
+[ "$(bundle "ghcr.io/x/bundles@sha256:$digest")" = "ghcr.io/x/bundles@sha256:$digest" ] || fail "bundle_ref valide retirée"
+for ref in ghcr.io/x/bundles:latest "ghcr.io/x/bundles@sha256:${digest%?}" "ghcr.io/x/bundles@sha256:${digest}0" \
+  "texte ghcr.io/x/bundles@sha256:$digest" "sha256:$digest"; do
+  [ "$(bundle "$ref")" = null ] || fail "bundle_ref acceptée: $ref"
+done
 
 echo "PI_RUN_RECORDS=PASS"
