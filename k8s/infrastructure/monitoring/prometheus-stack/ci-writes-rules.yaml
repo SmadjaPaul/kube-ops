@@ -7,11 +7,64 @@ metadata:
     release: kube-prometheus-stack
 spec:
   groups:
+    # PLT-935 : octets écrits par les runners CI sur les volumes Longhorn (`work`
+    # et `tmp`, classe `longhorn-bulk-scratch`). Les bases de 134 et 290 Go/jour
+    # viennent de cette métrique (PLT-885, valeurs du 2026-12-14).
+    #
+    # La source est une jauge (octets/s), pas un compteur : `increase` ne
+    # s'applique pas. Le groupe la relève toutes les 30 s, le pas de collecte
+    # de Longhorn ; un volume est donc la somme des relevés x 30 s. Chaque relevé
+    # ne porte que sur la dernière seconde : le total est une estimation (voir la
+    # doc). `interval: 30s` et le facteur 30 vont ensemble : changer l'un sans l'autre fausse les volumes.
+    # `avg_over_time(...) * 86400` serait faux : un PVC de runner vit quelques
+    # minutes, sa moyenne ne porte pas sur 24 h.
+    - name: ci.writes.longhorn
+      interval: 30s
+      rules:
+        # Règle intermédiaire : une série par scale set au lieu d'une par PVC
+        # éphémère (`<scale-set>-runner-<id>-<work|tmp>`, plusieurs centaines par
+        # jour). Les fenêtres de 24 h ne lisent que ces séries. Le cache
+        # OpenTofu partagé porte son propre nom, un autre PVC hors de cette forme
+        # garde un `scale_set` vide. Un
+        # volume monté qui n'écrit pas vaut 0 ; sans volume, pas de série.
+        # `max by (volume, ...)` : un volume vu par deux longhorn-manager (reprise,
+        # redémarrage) ne compte qu'une fois.
+        - record: kubeops:ci_longhorn_write_bytes:rate
+          expr: |
+            sum by (namespace, scale_set) (
+              label_replace(
+                label_replace(
+                  label_replace(
+                    max by (volume, pvc_namespace, pvc) (longhorn_volume_write_throughput{pvc_namespace=~"arc-.+"}),
+                    "namespace", "$1", "pvc_namespace", "(.+)"),
+                  "scale_set", "$1", "pvc", "^(.+)-runner-.+$"),
+                "scale_set", "$1", "pvc", "^(homelab-infra-ci-tf-plugin-cache)$")
+            )
+        - record: kubeops:ci_longhorn_writes_bytes:1d
+          expr: |
+            sum by (workload) (
+              label_replace(
+                label_replace(
+                  sum_over_time(kubeops:ci_longhorn_write_bytes:rate{namespace=~"arc-runners|arc-runners-website|arc-runners-agent-harness|arc-runners-kube-ops-pr|arc-runners-kube-ops",scale_set=~"homelab-infra-ci-arc|website-ci-arc|agent-harness-ci-arc|kube-ops-pr-ci-arc|kube-ops-ci-arc"}[1d]) * 30,
+                  "workload", "$1", "scale_set", "^(homelab-infra-ci)-arc$"),
+                "workload", "$1", "scale_set", "^(website|agent-harness|kube-ops-pr|kube-ops)-ci-arc$")
+            )
+        # Même volume par namespace, tous scale sets ARC compris (`arc-.+`) : la
+        # référence qui ne dépend d'aucune convention de nom.
+        - record: kubeops:ci_longhorn_writes_bytes_namespace:1d
+          expr: |
+            sum by (namespace) (
+              sum_over_time(kubeops:ci_longhorn_write_bytes:rate[1d]) * 30
+            )
     - name: ci.writes
       rules:
         # PLT-935 : écritures, OOM et évictions des runners CI, mesurés depuis
         # Prometheus (cAdvisor et kube-state-metrics). Jamais de mesure physique
         # de l'hôte.
+        #
+        # Couche conteneur (cAdvisor), mesurée à part, avec ses propres alertes
+        # (`CIRunnerContainerWrites*`). Elle n'est pas additionnée aux volumes Longhorn :
+        # rien ne prouve que les deux ne comptent pas en partie les mêmes octets.
         #
         # L'attribution par workload passe par le nom du pod runner, qui porte le
         # nom du scale set ARC (`<scale-set>-...`). Les séries de
@@ -19,7 +72,7 @@ spec:
         # n'existe plus, ses écritures restent dans l'historique cAdvisor.
         # Deux formes de scale set coexistent : `<workload>-arc` (homelab-infra)
         # et `<workload>-ci-arc` (les autres dépôts).
-        - record: kubeops:ci_writes_bytes:1d
+        - record: kubeops:ci_container_writes_bytes:1d
           expr: |
             sum by (workload) (
               label_replace(
@@ -31,7 +84,7 @@ spec:
         # Même volume par namespace : la référence qui ne dépend d'aucune
         # convention de nom. `arc-runners` héberge aussi le scale set
         # `homelab-iac-pilot-arc`, hors des cinq workloads mesurés.
-        - record: kubeops:ci_writes_bytes_namespace:1d
+        - record: kubeops:ci_container_writes_bytes_namespace:1d
           expr: |
             sum by (namespace) (
               increase(container_fs_writes_bytes_total{namespace=~"arc-runners|arc-runners-website|arc-runners-agent-harness|arc-runners-kube-ops-pr|arc-runners-kube-ops",container!="",container!="POD"}[1d])
@@ -57,54 +110,101 @@ spec:
                   "workload", "$1", "pod", "^(homelab-infra-ci)-arc-.+$"),
                 "workload", "$1", "pod", "^(website|agent-harness|kube-ops-pr|kube-ops)-ci-arc-.+$")
             )
-        # Bases de PLT-885 reprises par PLT-935 : 134 Go/jour (référence) et
-        # 290 Go/jour (plafond) pour les cinq workloads CI réunis.
+        # Bases de PLT-885 reprises par PLT-935, sur la métrique Longhorn dont elles
+        # viennent. Référence, 134 Go/jour : pour chaque workload, une alerte par CI
+        # au-dessus, qui la nomme (label `workload`). Plafond, 290 Go/jour : pour les
+        # cinq workloads réunis, il voit plusieurs CI moyennes qui s'additionnent.
         - alert: CIRunnerWritesAboveReference
-          expr: sum(kubeops:ci_writes_bytes:1d) > 134000000000
+          expr: kubeops:ci_longhorn_writes_bytes:1d > 134000000000
           for: 30m
           labels:
             severity: warning
             automation: investigate
           annotations:
-            summary: "CI writes above the 134 Go/day reference"
+            summary: "CI {{ $labels.workload }} writes above the 134 Go/day reference"
             description: >-
-              The five CI workloads wrote {{ $value | humanize }}B in 24 h, above
-              the 134 Go/day reference of PLT-885. Check the biggest writer in
-              the CI Writes & Stability dashboard before the 290 Go/day ceiling
-              is reached.
+              The CI workload {{ $labels.workload }} alone wrote
+              {{ $value | humanize }}B to its Longhorn volumes in 24 h, above
+              the 134 Go/day reference of PLT-885. Check what changed in this CI
+              before the five workloads together reach the 290 Go/day ceiling.
             runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/ci-writes.md
         - alert: CIRunnerWritesAboveCeiling
-          expr: sum(kubeops:ci_writes_bytes:1d) > 290000000000
+          expr: sum(kubeops:ci_longhorn_writes_bytes:1d) > 290000000000
           for: 30m
           labels:
             severity: critical
             automation: investigate
           annotations:
-            summary: "CI writes above the 290 Go/day ceiling"
+            summary: "CI writes above the 290 Go/day ceiling, all CI together"
             description: >-
-              The five CI workloads wrote {{ $value | humanize }}B in 24 h, above
-              the 290 Go/day ceiling of PLT-885. The runners write to the
+              The five CI workloads together wrote {{ $value | humanize }}B to
+              their Longhorn volumes in 24 h, above the 290 Go/day ceiling of PLT-885. The runners write to the
               Longhorn bulk scratch tier (PLT-417), but the volume still weighs
               on the storage budget: find the writer before the next merge
               window.
             runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/ci-writes.md
-        # Les deux alertes de volume ne somment que les workloads attribués : un
-        # workload qui écrit sans série attribuée (nom de pod changé) les ferait
-        # sous-estimer. Cette alerte le signale : le namespace d'un workload
-        # écrit plus de 1 Go en 24 h hors des scale sets connus non mesurés
-        # (`homelab-iac-pilot-arc`, `agent-harness-agents-arc`) alors que le
-        # workload n'a aucune série. Les alertes de volume sont alors à relire
-        # sur le tableau par namespace.
+        # Couche conteneur : mêmes valeurs et mêmes portées, alertes distinctes. Les bases ne viennent
+        # pas de cette métrique, ce sont ici des garde-fous : un workload sans volume
+        # (website) n'écrit que dans cette couche.
+        - alert: CIRunnerContainerWritesAboveReference
+          expr: kubeops:ci_container_writes_bytes:1d > 134000000000
+          for: 30m
+          labels:
+            severity: warning
+            automation: investigate
+          annotations:
+            summary: "CI {{ $labels.workload }} container-layer writes above 134 Go/day"
+            description: >-
+              The CI workload {{ $labels.workload }} alone wrote
+              {{ $value | humanize }}B to the container layer in 24 h, above
+              134 Go/day. This layer is not the Longhorn volumes: look for a
+              runner that writes outside `work` and `tmp`, or one without
+              volumes (website).
+            runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/ci-writes.md
+        - alert: CIRunnerContainerWritesAboveCeiling
+          expr: sum(kubeops:ci_container_writes_bytes:1d) > 290000000000
+          for: 30m
+          labels:
+            severity: critical
+            automation: investigate
+          annotations:
+            summary: "CI container-layer writes above 290 Go/day, all CI together"
+            description: >-
+              The five CI workloads together wrote {{ $value | humanize }}B to the
+              container layer in 24 h, above 290 Go/day. This layer is not the
+              Longhorn volumes: look for a runner that writes outside `work` and
+              `tmp`, or one without volumes (website). Find the writer in the CI
+              Writes & Stability dashboard.
+            runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/ci-writes.md
+        # Les alertes de volume ne somment que les workloads attribués : un pod ou un
+        # PVC dont le nom change les ferait sous-estimer. Cette alerte mesure
+        # directement les octets non attribués, pour chaque couche (label `layer`) :
+        # plus de 1 Go en 24 h dans le namespace d'un workload, hors des cinq scale
+        # sets mesurés, des scale sets connus non mesurés (`homelab-iac-pilot-arc`,
+        # `agent-harness-agents-arc`, `agent-harness-sentinel-arc`) et du cache
+        # OpenTofu partagé. Un renommage partiel se voit donc aussi, même quand
+        # d'autres runners du workload restent attribués.
         - alert: CIRunnerWritesUnattributed
           expr: |
             label_replace(
               label_replace(
-                sum by (namespace) (
-                  increase(container_fs_writes_bytes_total{namespace=~"arc-runners|arc-runners-website|arc-runners-agent-harness|arc-runners-kube-ops-pr|arc-runners-kube-ops",pod!~"(homelab-iac-pilot-arc|agent-harness-agents-arc)-.+",container!="",container!="POD"}[1d])
-                ) > 1000000000,
-                "workload", "homelab-infra-ci", "namespace", "arc-runners"),
-              "workload", "$1", "namespace", "arc-runners-(website|agent-harness|kube-ops-pr|kube-ops)")
-            unless on (workload) kubeops:ci_writes_bytes:1d
+                label_replace(
+                  sum by (namespace) (
+                    sum_over_time(kubeops:ci_longhorn_write_bytes:rate{namespace=~"arc-runners|arc-runners-website|arc-runners-agent-harness|arc-runners-kube-ops-pr|arc-runners-kube-ops",scale_set!~"homelab-infra-ci-arc|website-ci-arc|agent-harness-ci-arc|kube-ops-pr-ci-arc|kube-ops-ci-arc|homelab-iac-pilot-arc|agent-harness-agents-arc|agent-harness-sentinel-arc|homelab-infra-ci-tf-plugin-cache"}[1d]) * 30
+                  ) > 1000000000,
+                  "workload", "homelab-infra-ci", "namespace", "arc-runners"),
+                "workload", "$1", "namespace", "arc-runners-(website|agent-harness|kube-ops-pr|kube-ops)"),
+              "layer", "longhorn", "namespace", ".+")
+            or
+            label_replace(
+              label_replace(
+                label_replace(
+                  sum by (namespace) (
+                    increase(container_fs_writes_bytes_total{namespace=~"arc-runners|arc-runners-website|arc-runners-agent-harness|arc-runners-kube-ops-pr|arc-runners-kube-ops",pod!~"(homelab-infra-ci-arc|website-ci-arc|agent-harness-ci-arc|kube-ops-pr-ci-arc|kube-ops-ci-arc|homelab-iac-pilot-arc|agent-harness-agents-arc|agent-harness-sentinel-arc)-.+",container!="",container!="POD"}[1d])
+                  ) > 1000000000,
+                  "workload", "homelab-infra-ci", "namespace", "arc-runners"),
+                "workload", "$1", "namespace", "arc-runners-(website|agent-harness|kube-ops-pr|kube-ops)"),
+              "layer", "container", "namespace", ".+")
           for: 30m
           labels:
             severity: warning
@@ -113,10 +213,11 @@ spec:
             summary: "CI writes not attributed to their workload"
             description: >-
               Namespace {{ $labels.namespace }} wrote {{ $value | humanize }}B in
-              24 h but the workload {{ $labels.workload }} has no attributed
-              series: the runner pod name no longer carries the scale set. The
-              134 and 290 Go/day alerts undercount until the attribution is
-              fixed; read the per-namespace panel.
+              24 h ({{ $labels.layer }} layer) from pods or PVCs whose name
+              carries no known scale set (expected workload:
+              {{ $labels.workload }}). The 134 and 290 Go/day alerts of this layer
+              undercount until the attribution is fixed; read the per-namespace
+              panel.
             runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/ci-writes.md
         - alert: CIRunnerOOMKilled
           expr: sum(kubeops:ci_oom_kills:1d) > 0
