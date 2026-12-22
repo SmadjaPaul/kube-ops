@@ -24,6 +24,7 @@ spec:
           for: 5m
           labels:
             severity: warning
+            automation: human
         - alert: PgSharedHomelabDumpStale
           annotations:
             runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#pgsharedhomelabdumpstale
@@ -38,3 +39,4 @@ spec:
           for: 15m
           labels:
             severity: critical
+            automation: human

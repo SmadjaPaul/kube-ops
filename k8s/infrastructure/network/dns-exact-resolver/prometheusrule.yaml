@@ -20,6 +20,7 @@ spec:
           for: 5m
           labels:
             severity: warning
+            automation: investigate
           annotations:
             runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#dnsexactresolverdown
             summary: "dns-exact-resolver n'est plus scrapé ou est indisponible"
@@ -31,6 +32,7 @@ spec:
           for: 10m
           labels:
             severity: warning
+            automation: investigate
           annotations:
             runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#dnsexactresolverservfail
             summary: "dns-exact-resolver renvoie des SERVFAIL (> 5 %)"
@@ -41,6 +43,7 @@ spec:
           for: 10m
           labels:
             severity: warning
+            automation: investigate
           annotations:
             runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#dnsexactresolverhighlatency
             summary: "dns-exact-resolver : latence p95 > 500 ms"

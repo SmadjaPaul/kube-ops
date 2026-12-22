@@ -170,6 +170,7 @@ prometheusRule:
       for: 1h
       labels:
         severity: warning
+        automation: investigate
       annotations:
         runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#kyvernowebhookcertexpiring
         summary: "Le certificat du webhook Kyverno expire dans moins de 7 jours"
@@ -179,6 +180,7 @@ prometheusRule:
       for: 2h
       labels:
         severity: warning
+        automation: investigate
       annotations:
         runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#kyvernowebhookcertprobefailed
         summary: "La sonde TLS du webhook Kyverno échoue depuis 2 h"
@@ -188,6 +190,7 @@ prometheusRule:
       for: 10m
       labels:
         severity: warning
+        automation: investigate
       annotations:
         runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#v1userreadysyntheticprobefailed
         summary: "V1 user-ready synthetic probe is failing"
@@ -197,6 +200,7 @@ prometheusRule:
       for: 10m
       labels:
         severity: warning
+        automation: investigate
         service: aiostreams
         root_cause_layer: gateway_or_public_network
       annotations:

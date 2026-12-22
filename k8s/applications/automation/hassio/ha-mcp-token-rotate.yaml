@@ -171,6 +171,7 @@ spec:
           for: 5m
           labels:
             severity: warning
+            automation: investigate
         - alert: HaMcpTokenRotateStale
           annotations:
             runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#hamcptokenrotatestale
@@ -194,3 +195,4 @@ spec:
           for: 1h
           labels:
             severity: warning
+            automation: investigate

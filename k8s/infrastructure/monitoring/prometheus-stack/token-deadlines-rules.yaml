@@ -21,6 +21,7 @@ spec:
             vector(1827014400 - time()) <= 30 * 86400
           labels:
             severity: warning
+            automation: human
           annotations:
             runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#mahomeassistanttokenexpiring
             summary: The Music Assistant token held by Home Assistant expires in less than 30 days or has already expired.

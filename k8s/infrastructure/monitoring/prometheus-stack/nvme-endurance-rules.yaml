@@ -15,6 +15,7 @@ spec:
           for: 5m
           labels:
             severity: critical
+            automation: human
           annotations:
             summary: "NVMe {{ $labels.device }} reports a SMART critical warning"
             description: >-
@@ -30,6 +31,7 @@ spec:
           for: 5m
           labels:
             severity: critical
+            automation: human
           annotations:
             summary: "NVMe {{ $labels.device }} spare capacity reached its threshold"
             description: >-
@@ -41,6 +43,7 @@ spec:
           for: 1h
           labels:
             severity: critical
+            automation: human
           annotations:
             summary: "NVMe {{ $labels.device }} has used 90 % of its rated endurance"
             description: >-
@@ -54,6 +57,7 @@ spec:
           for: 1h
           labels:
             severity: warning
+            automation: human
           annotations:
             summary: "NVMe {{ $labels.device }} has used half of its rated endurance"
             description: >-
@@ -65,6 +69,7 @@ spec:
           for: 15m
           labels:
             severity: warning
+            automation: human
           annotations:
             summary: "NVMe {{ $labels.device }} logged new media or data-integrity errors"
             description: >-
@@ -76,6 +81,7 @@ spec:
           for: 15m
           labels:
             severity: warning
+            automation: human
           annotations:
             summary: "NVMe {{ $labels.device }} is above 70 C"
             description: >-
@@ -91,6 +97,7 @@ spec:
           for: 1h
           labels:
             severity: info
+            automation: investigate
           annotations:
             summary: "Host NVMe writes exceed 0.5 TB/day"
             description: >-
@@ -104,6 +111,7 @@ spec:
           for: 6h
           labels:
             severity: info
+            automation: human
           annotations:
             summary: "NVMe {{ $labels.device }} could reach 100 % used within 90 days at the current rate"
             description: >-
@@ -114,6 +122,7 @@ spec:
           expr: increase(nvme_unsafe_shutdowns_total{job="proxmox-host"}[1d]) > 0
           labels:
             severity: info
+            automation: human
           annotations:
             summary: "NVMe {{ $labels.device }} recorded an unsafe shutdown in the last 24 h"
             description: >-
@@ -130,6 +139,7 @@ spec:
           for: 1h
           labels:
             severity: warning
+            automation: investigate
           annotations:
             summary: "NVMe health metrics are missing or stale on the Proxmox host"
             description: >-

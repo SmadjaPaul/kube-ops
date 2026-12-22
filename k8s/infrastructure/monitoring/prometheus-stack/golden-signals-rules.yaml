@@ -126,6 +126,7 @@ spec:
           for: 1h
           labels:
             severity: critical
+            automation: investigate
           annotations:
             runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#externalsecretsyncfailinglong
             summary: "ExternalSecret {{ $labels.exported_namespace }}/{{ $labels.name }} en erreur depuis plus d'une heure"
@@ -146,6 +147,7 @@ spec:
           for: 6h
           labels:
             severity: critical
+            automation: human
           annotations:
             runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#veleroschedulenosuccess
             summary: "Velero : le Schedule {{ $labels.schedule }} n'a aucune sauvegarde réussie"
@@ -166,6 +168,7 @@ spec:
           for: 15m
           labels:
             severity: critical
+            automation: investigate
           annotations:
             runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#arcrunnerlistenerdown
             summary: "ARC : listener ou contrôleur des runners GitHub hors service ({{ $labels.pod }})"
@@ -183,6 +186,7 @@ spec:
           for: 5m
           labels:
             severity: critical
+            automation: investigate
           annotations:
             runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#cloudflaretunneldown
             summary: "Tunnel Cloudflare : aucun pod cloudflared Ready"
@@ -197,6 +201,7 @@ spec:
           for: 5m
           labels:
             severity: critical
+            automation: investigate
           annotations:
             runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#cloudflaretunnelnoconnection
             summary: "Tunnel Cloudflare : aucune connexion HA vers le bord"
@@ -212,6 +217,7 @@ spec:
           for: 15m
           labels:
             severity: critical
+            automation: investigate
           annotations:
             runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#hostdiskwritelatencyhigh
             summary: "Latence d'écriture {{ $labels.job }}/{{ $labels.device }} à {{ $value | humanizeDuration }}"
@@ -224,6 +230,7 @@ spec:
           for: 30m
           labels:
             severity: critical
+            automation: investigate
           annotations:
             runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#hostiowaithigh
             summary: "iowait {{ $labels.job }} à {{ $value | humanizePercentage }}"
