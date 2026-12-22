@@ -50,21 +50,40 @@ for key in ("collectors", "metricAllowlist"):
         bad.append(f"{key} surcharge : controle a etendre")
 monitor = ksm.get("prometheus", {}).get("monitor", {})
 rules = monitor.get("http", {}).get("metricRelabelings") or monitor.get("metricRelabelings") or []
+def apply_rules(rules, labels):
+    labels = dict(labels)
+    for rule in rules:
+        action = rule.get("action", "replace")
+        if action == "labeldrop":
+            pattern = rule.get("regex", "(.*)")
+            labels = {k: v for k, v in labels.items() if re.fullmatch(pattern, k) is None}
+            continue
+        sources = rule.get("sourceLabels") or []
+        value = rule.get("separator", ";").join(labels.get(l, "") for l in sources)
+        matched = re.fullmatch(rule.get("regex", "(.*)"), value) is not None
+        if action == "replace":
+            target = rule.get("targetLabel")
+            if target and matched:
+                labels[target] = rule.get("replacement", "$1")
+        elif action == "drop":
+            if matched:
+                return None
+        elif action == "keep":
+            if not matched:
+                return None
+        else:
+            return "unsupported"
+    return labels
+
 for name in names:
     for pattern in ksm.get("metricDenylist") or []:
         if re.search(pattern, name):
             bad.append(f"{name} : ecartee par metricDenylist")
-    for rule in rules:
-        if rule.get("action") not in ("drop", "keep"):
-            continue
-        labels = {"__name__": name, "namespace": "orilue"}
-        if not set(rule["sourceLabels"]) <= set(labels):
-            bad.append(f"relabeling sur {rule['sourceLabels']} : controle a etendre")
-            continue
-        value = rule.get("separator", ";").join(labels[l] for l in rule["sourceLabels"])
-        matched = re.fullmatch(rule.get("regex", "(.*)"), value) is not None
-        if matched == (rule["action"] == "drop"):
-            bad.append(f"{name} : ecartee par metricRelabelings")
+    labels = apply_rules(rules, {"__name__": name, "namespace": "orilue"})
+    if labels == "unsupported":
+        bad.append(f"{name} : action de relabeling non simulee")
+    elif labels is None:
+        bad.append(f"{name} : ecartee par metricRelabelings")
 print("\n".join(bad))
 sys.exit(1 if bad else 0)
 PY
