@@ -32,7 +32,7 @@ test('ghcr.io et quay.io : lots etales, sans automerge, le reste visible en atte
   const noDate = /^(ghcr|quay)\.io\//;
   const optional = cfg.packageRules.filter((r) => r.minimumReleaseAgeBehaviour === 'timestamp-optional');
   assert.equal(cfg.minimumReleaseAgeBehaviour, undefined, 'jamais en reglage general');
-  assert.ok(optional.length >= 11);
+  assert.ok(optional.length >= 13);
   const nights = new Map();
   for (const r of optional) {
     for (const name of r.matchPackageNames) assert.match(name.replace(/[\\/^]/g, (c) => (c === '/' ? '/' : '')).replace(/^\//, ''), noDate);
@@ -44,6 +44,11 @@ test('ghcr.io et quay.io : lots etales, sans automerge, le reste visible en atte
     nights.set(r.schedule[0], (nights.get(r.schedule[0]) ?? 0) + 1);
   }
   for (const [night, count] of nights) assert.ok(count <= 2, night);
+  // Etat ou effet sur le DNS du LAN : un lot chacun.
+  for (const name of ['ghcr.io/viren070/aiostreams', 'ghcr.io/home-operations/external-dns-unifi-webhook']) {
+    const lots = optional.filter((r) => r.description.startsWith('Lot étalé') && r.matchPackageNames.includes(name));
+    assert.deepEqual(lots.map((r) => r.matchPackageNames), [[name]]);
+  }
   const waiting = cfg.packageRules.filter((r) => /ghcr et quay à examiner$/.test(r.groupName ?? ''));
   assert.equal(waiting.length, 2);
   for (const r of waiting) assert.equal(r.minimumReleaseAgeBehaviour, undefined);

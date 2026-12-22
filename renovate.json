@@ -507,10 +507,48 @@
       ]
     },
     {
+      "description": "Lot étalé AIOStreams : au plus deux nouveaux lots ghcr ou quay par nuit, mise à jour de la branche dans la même fenêtre.",
+      "matchPackageNames": [
+        "ghcr.io/viren070/aiostreams"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
+      "groupName": "AIOStreams",
+      "schedule": [
+        "* 0-5 * * 1"
+      ],
+      "updateNotScheduled": false,
+      "minimumReleaseAgeBehaviour": "timestamp-optional",
+      "automerge": false,
+      "prBodyNotes": [
+        "### Checklist avant merge (image sans date de publication)\n\n- [ ] Version publiée depuis au moins 3 jours, sauf correctif de sécurité (Renovate ne peut pas le vérifier sur ce registre)\n- [ ] Notes de version lues : changements incompatibles, migrations de base\n- [ ] Application à état : sauvegarde récente vérifiée\n- [ ] Retour arrière décrit"
+      ]
+    },
+    {
+      "description": "Lot étalé External-DNS UniFi : au plus deux nouveaux lots ghcr ou quay par nuit, mise à jour de la branche dans la même fenêtre.",
+      "matchPackageNames": [
+        "ghcr.io/home-operations/external-dns-unifi-webhook"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
+      "groupName": "External-DNS UniFi",
+      "schedule": [
+        "* 0-5 * * 6"
+      ],
+      "updateNotScheduled": false,
+      "minimumReleaseAgeBehaviour": "timestamp-optional",
+      "automerge": false,
+      "prBodyNotes": [
+        "### Checklist avant merge (image sans date de publication)\n\n- [ ] Version publiée depuis au moins 3 jours, sauf correctif de sécurité (Renovate ne peut pas le vérifier sur ce registre)\n- [ ] Notes de version lues : changements incompatibles, migrations de base\n- [ ] Application à état : sauvegarde récente vérifiée\n- [ ] Retour arrière décrit"
+      ]
+    },
+    {
       "description": "Lot étalé Images ghcr et quay sans état : au plus deux nouveaux lots ghcr ou quay par nuit, mise à jour de la branche dans la même fenêtre.",
       "matchPackageNames": [
-        "ghcr.io/home-operations/external-dns-unifi-webhook",
-        "ghcr.io/viren070/aiostreams",
         "quay.io/curl/curl"
       ],
       "matchUpdateTypes": [
