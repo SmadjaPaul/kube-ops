@@ -63,9 +63,9 @@ reste utile tout de suite pour séparer les pods (moins de surface), mais ne lè
 
 Deux namespaces, pour qu'un droit de créer des Jobs ne donne accès à aucun secret du runner.
 
-- `factory-review-control` : le CronJob déterministe `review-runner`. Il est seul à détenir la clé de l'App
-  relecteur et la clé privée Ed25519 des enveloppes (Secrets de ce namespace, jamais ailleurs). Le dispatcher
-  ne signe pas les enveloppes de ce chemin.
+- `factory-review-control` : la porte de revue `factory-review-gate` (PLT-768). Le CronJob `review-runner`,
+  retiré par PLT-1002, y détenait la clé de l'App relecteur et la clé privée Ed25519 des enveloppes (Secrets de
+  ce namespace, jamais ailleurs). Le dispatcher ne signe pas les enveloppes de ce chemin.
 - `factory-review` : uniquement les pods des Jobs de revue. Seul Secret présent : la clé Agentgateway des
   revues. Le Role du runner y donne `create` sur `jobs` et `configmaps`, `get`/`list` sur `pods` et
   `get` sur `pods/log` : un Job qu'il crée ne peut monter aucun autre Secret, puisqu'il n'y en a pas.
