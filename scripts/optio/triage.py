@@ -1048,10 +1048,30 @@ class Triage:
         self.log(identifier, "orphelin remis en Todo")
         return True
 
+    def spent_turn_budgets(self, tasks):
+        """Turn budgets spent without a pull request. The dispatch retries a failed task in place (/retry), which
+        keeps one task : each retry is one more budget, counted like dispatch.sh (the greater of retryCount and the
+        user_retry events). None when a history is unreadable."""
+        spent = 0
+        for task in tasks:
+            if not TURNS_ERROR.search(str(task.get("errorMessage") or "")):
+                continue
+            spent += 1
+            if (task.get("state") or "").lower() != "failed":
+                continue
+            try:
+                events = self.optio(f"/api/tasks/{urllib.parse.quote(str(task.get('id')), safe='')}/events")["events"]
+                retries = sum(1 for event in events if event.get("trigger") == "user_retry")
+                spent += max(retries, int(task.get("retryCount") or 0))
+            except (TriageError, ValueError, KeyError, TypeError, AttributeError):
+                return None
+        return spent
+
     def bounded_retry(self, issue, started):
         """PLT-533: every task of the ticket ended without a pull request. The ticket is released with a dated
         comment (cause category only) and the dispatch makes a new attempt « (tentative N) »; after 2 attempts
         outside quota failures (6 tasks in all) it waits for Paul: Needs-operator and the expected action.
+        D-2026-12-17-01 : a spent turn budget gets one relaunch, the second one waits for Paul.
         None when the rule does not apply; each comment is posted once (key = task id)."""
         identifier, names = issue["identifier"], label_names(issue)
         own = self.ticket_tasks(identifier)
@@ -1071,9 +1091,12 @@ class Triage:
         causes = ", ".join(sorted({failure_cause(t) for t in own}))
         todo = self.state_id(issue, "unstarted", "Todo")
         wrote = False
-        # PLT-603: a spent turn budget is never restarted from scratch, the selector refuses it too.
-        spent = any(TURNS_ERROR.search(str(t.get("errorMessage") or "")) for t in own)
-        if spent or attempts >= MAX_TICKET_ATTEMPTS or len(own) >= MAX_TICKET_TASKS:
+        # D-2026-12-17-01 : one relaunch after a spent turn budget (dispatch /retry or a new attempt), never two.
+        spent = self.spent_turn_budgets(own)
+        if spent is None:
+            self.log(identifier, "historique des reprises illisible : ticket inchangé, relu au prochain passage")
+            return False
+        if spent >= 2 or attempts >= MAX_TICKET_ATTEMPTS or len(own) >= MAX_TICKET_TASKS:
             key = f"tentatives épuisées {task_id}"
             if self.seen(issue, key):
                 self.log(identifier, "tentatives épuisées, Needs-operator retiré : le dispatch ne crée plus de "
@@ -1090,9 +1113,11 @@ class Triage:
         else:
             key = f"reprise {task_id}"
             if not self.seen(issue, key):
+                follow = ("une seule relance au prochain passage du dispatch ; un second error_max_turns attend Paul."
+                          if spent else f"tentative {len(own) + 1} au prochain passage du dispatch "
+                          f"({MAX_TICKET_ATTEMPTS} tentatives au plus hors quota).")
                 self.comment(issue, f"{key} : tâche « {clean(last.get('title'), 120)} » finie sans PR le {when}. "
-                             f"Cause : {failure_cause(last)}. Ticket libéré : tentative {len(own) + 1} au "
-                             f"prochain passage du dispatch ({MAX_TICKET_ATTEMPTS} tentatives au plus hors quota).")
+                             f"Cause : {failure_cause(last)}. Ticket libéré : {follow}")
                 self.counts["noted"] += 1
                 wrote = True
         if started and todo:

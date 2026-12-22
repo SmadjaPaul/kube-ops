@@ -298,6 +298,13 @@ bash "$script" --linear "$pi_turns/linear.json" --work "$pi_turns/work.json" >"$
   fail "reason=script_failed case=pi-turns-2"
 jq -e '(.create_tasks | length) == 0 and (.skipped | length) == 1' "$pi_turns/out.json" >/dev/null ||
   fail "reason=relaunched_after_turn_cap out=$(cat "$pi_turns/out.json")"
+# D-2026-12-17-01 : la relance sur place (/retry) a consommé l'unique relance, pas de tentative 2.
+jq -n '{works: [{name: "[PLT-900] Travail", state: "failed", agentType: "pi", turnsRetried: true,
+  errorMessage: "max_turns: Pi turn limit reached (150) (error_max_turns)"}]}' >"$pi_turns/work.json"
+bash "$script" --linear "$pi_turns/linear.json" --work "$pi_turns/work.json" >"$pi_turns/out.json" ||
+  fail "reason=script_failed case=pi-turns-retried"
+jq -e '(.create_tasks | length) == 0 and (.skipped[0].reason | test("error_max_turns"))' "$pi_turns/out.json" >/dev/null ||
+  fail "reason=second_relaunch_after_retry out=$(cat "$pi_turns/out.json")"
 
 # --repos limite les tickets aux dépôts configurés dans Optio.
 jq -n '{data: {issues: {nodes: [

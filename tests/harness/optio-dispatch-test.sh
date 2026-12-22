@@ -2553,6 +2553,23 @@ expect_posts "$dir" "/api/tasks" 0 turns-resume
 expect_counter "$dir" notices 1 turns-resume
 cases=$((cases + 1))
 
+# D-2026-12-17-01, chaîne dispatch puis sélecteur, ticket rendu par le triage : la tâche Pi est relancée
+# sur place une fois, jamais doublée d'une « tentative 2 », avant comme après ce second échec.
+for retries in 0 1; do
+  dir="$(setup_case "turns-pi-$retries" linear-one-ticket.json optio-tasks-empty.json github-pulls-empty.json)"
+  jq '.data.issues.nodes[0].state = {type: "unstarted", name: "Todo"}' "$dir/linear.json" >"$dir/linear-retry.json"
+  jq -n --argjson n "$retries" '{events: [range(0; $n) | {trigger: "user_retry"}]}' >"$dir/optio-events.json"
+  write_tasks "$dir" '[task("p1"; "[PLT-900] Reprise du graphique de latence"; "failed")
+    + {agentType: "pi", completedAt: "2026-01-01T01:30:00.000Z",
+       errorMessage: "max_turns: Pi turn limit reached (150) (error_max_turns)"}]'
+  run_dispatch "$dir" --apply
+  expect_rc "$dir" 0 "turns-pi-$retries"
+  expect_counter "$dir" retried "$((1 - retries))" "turns-pi-$retries"
+  expect_counter "$dir" created 0 "turns-pi-$retries"
+  expect_posts "$dir" "/api/tasks" 0 "turns-pi-$retries"
+  cases=$((cases + 1))
+done
+
 # PR d'un autre dépôt laissée en brouillon : ni reprise ni silence.
 dir="$(new_case draft-other-repo)"
 harness_tasks "$dir" "$pr98"

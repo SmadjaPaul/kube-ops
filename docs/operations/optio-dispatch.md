@@ -530,10 +530,12 @@ deux relances.
 * **Consigne** (code, AUTRE-DEPOT, SANS-MERGE) : 150 requêtes au plus (budget Pi `repo-worker`, PLT-958), repli vers la 125e, plus petite tranche d'abord, PR en brouillon
   dès le premier commit, `gh pr ready` quand le travail est vérifié, 2 sous-agents au plus. C'est une consigne : le
   script ne compte pas les requêtes. Les consignes de revue, correction, reprise et vérification ne changent pas.
-* **Pas de relance à neuf** : une tâche de ticket en échec `error_max_turns` n'est pas reprise ; le ticket reçoit un
-  commentaire, une fois. Une reprise de PR (`[REPRISE …]`) arrêtée de même n'est pas recréée sur la même tête. Les
-  corrections (3 au plus) et les vérifications (3 au plus) gardent leur règle. La reprise bornée d’un ticket (PLT-533) suit la même
-  règle : aucune tentative neuve après `error_max_turns`.
+* **Une seule relance** (D-2026-12-17-01) : une tâche de ticket en échec `error_max_turns` est relancée une fois,
+  sur place (`/retry`, tâche Pi) ou par une tentative neuve (PLT-533), jamais les deux. Au second
+  `error_max_turns`, plus de relance : commentaire et `Needs-operator`. Exception : une tâche Claude Code en échec
+  d'un dépôt admis sur Pi n'est pas relancée (PLT-639). Une reprise de PR (`[REPRISE …]`) arrêtée par ce budget
+  n'est pas recréée sur la même tête. Les corrections (3 au plus) et les vérifications (3 au plus) gardent leur
+  règle.
 * **Revue** (PLT-603) : la consigne REVUE vise 30 requêtes, lit la PR par `gh pr view/diff/checks`, sans clone,
   test ni skill de tâche ; ce qu'elle ne peut pas juger est un défaut. C'est une consigne, pas un plafond.
 * **Brouillon** : une PR en brouillon n'est jamais relue. Quand plus aucun travail du ticket n'est actif, le ticket
@@ -736,7 +738,7 @@ vert. Aucun appel réseau, aucun accès cluster, aucun travail Optio créé par 
 
 ## Natif d'abord (17/12/2026)
 
-- Un `error_max_turns` repart une fois à neuf ; au second, le ticket est à découper. Il ne compte plus dans le
+- Un `error_max_turns` est relancé une fois ; au second, le ticket est à découper. Il ne compte plus dans le
   breaker Pi : sorte neutre `budget`.
 - La reprise native d'Optio (`autoResume`) couvre tous les dépôts de `pi-release.json` par défaut
   (`OPTIO_NATIVE_RESUME_REPOS`), et depuis PLT-915 les tâches Claude Code de ticket des dépôts qui n'en font

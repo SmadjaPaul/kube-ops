@@ -54,6 +54,7 @@ class World:
         self.closed = list(closed)  # closed tickets returned by the OptioRecurring query
         self.writes, self.calls = [], []
         self.github_auth, self.auth_leaks = [], []
+        self.events = {}  # task id -> Optio history ; int = HTTP status of a failed read
         self.prom = None  # PLT-962 : samples of the Prometheus result ; int = HTTP status of a failed read
 
     def http(self, method, url, headers, body=None):
@@ -88,6 +89,12 @@ class World:
                 self.writes.append((name, request["variables"]))
                 data = {name: {"success": True, "issue": {"id": "n", "identifier": "PLT-900"}}}
             return 200, json.dumps({"data": data})
+        if url.endswith("/events") and "/api/tasks/" in url:
+            assert method == "GET"
+            found = self.events.get(url.split("/")[-2], [])
+            if isinstance(found, int):
+                return found, "{}"
+            return 200, json.dumps({"events": found})
         if "/api/tasks" in url:
             assert method == "GET"
             return 200, json.dumps({"tasks": self.tasks})
@@ -1366,14 +1373,41 @@ class TriageTest(unittest.TestCase):
         self.assertIn("aucun verdict du superviseur", again.writes[0][1]["input"]["body"])
         self.assertIn("Needs-operator retiré", self.output)
 
-    def test_spent_turn_budget_is_never_released_for_a_new_attempt(self):
-        # PLT-603: one attempt is enough, the ticket waits to be split.
-        task = self.dead("PLT-1", 1, "failed", error="max_turns: Pi turn limit reached (150) (error_max_turns)")
-        world = World([issue("PLT-1", state="started", labels=["wip:optio"])], tasks=[task])
+    TURNS = "max_turns: Pi turn limit reached (150) (error_max_turns)"
+
+    def turns_pass(self, tasks, events=None):
+        world = World([issue("PLT-1", state="started", labels=["wip:optio", "wip:claude-abc"])], tasks=tasks)
+        world.events = events or {}
         self.run_pass(world)
-        self.assertEqual(["commentCreate", "issueAddLabel", "issueUpdate"], self.names(world))
-        self.assertIn("tentatives épuisées t1", world.writes[0][1]["input"]["body"])
-        self.assertEqual([("id-PLT-1", "l-Needs-operator")], self.labelled(world))
+        return world
+
+    def test_first_spent_turn_budget_is_released_for_one_relaunch(self):
+        # D-2026-12-17-01 (replaces the PLT-603 « no new attempt » rule) : one relaunch, no Needs-operator yet.
+        for state, agent in (("failed", "pi"), ("needs_attention", "claude-code")):
+            with self.subTest(state=state):
+                world = self.turns_pass([self.dead("PLT-1", 1, state, agent, self.TURNS)])
+                self.assertEqual(["commentCreate", "issueUpdate", "issueRemoveLabel"], self.names(world))
+                self.assertEqual([], self.labelled(world))
+                self.assertIn("une seule relance", world.writes[0][1]["input"]["body"])
+
+    def test_second_spent_turn_budget_waits_for_paul(self):
+        # The second budget is either a new attempt, or the same task retried in place by the dispatch.
+        retried = [{"trigger": "user_retry"}]
+        cases = {
+            "two attempts": ([self.dead("PLT-1", n, error=self.TURNS) for n in (1, 2)], {}),
+            "retried in place": ([self.dead("PLT-1", 1, "failed", error=self.TURNS)], {"t1": retried}),
+            "retryCount": ([dict(self.dead("PLT-1", 1, "failed", error=self.TURNS), retryCount=1)], {}),
+        }
+        for name, (tasks, events) in cases.items():
+            with self.subTest(name):
+                world = self.turns_pass(tasks, events)
+                self.assertEqual([("id-PLT-1", "l-Needs-operator")], self.labelled(world))
+                self.assertIn("tentatives épuisées", world.writes[0][1]["input"]["body"])
+
+    def test_unreadable_retry_history_writes_nothing(self):
+        world = self.turns_pass([self.dead("PLT-1", 1, "failed", error=self.TURNS)], {"t1": 500})
+        self.assertEqual([], world.writes)
+        self.assertIn("historique des reprises illisible", self.output)
 
     def test_pi_ceiling_failures_are_classified_by_their_ceiling(self):
         # PLT-667: the Pi runner names the ceiling it stopped at (agent-harness#135) :

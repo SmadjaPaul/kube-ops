@@ -372,6 +372,8 @@ def norm_work:
                 or ($url | startswith($main + "/")))),
     headSha8: ((.headSha8 // "") | tostring),
     retryPending: ((.retryPending // false) | truthy),
+    # D-2026-12-17-01 : la relance sur place du dispatch a déjà consommé l'unique relance du budget de tours.
+    turnsRetried: ((.turnsRetried // false) | truthy),
     name: ((.name // "") | tostring),
     state: (.state | norm_state),
     prNumber: pr_number,
@@ -474,7 +476,7 @@ def quota_failure:
         {reason: (if $hold_reason != "" then $hold_reason else "label en attente : " + $hold_label end)}
       elif $reprise and ($attempts >= $max_attempts or ($own | length) >= $max_tasks) then
         {reason: ("tentatives épuisées : " + ($own | length | tostring) + " tâches finies sans PR")}
-      elif $reprise and ([$own[] | select(turns_hit)] | length) >= 2 then
+      elif $reprise and ([$own[] | select(turns_hit) | if .turnsRetried then 2 else 1 end] | add // 0) >= 2 then
         {reason: "budget de requêtes épuisé deux fois (error_max_turns) : ticket à découper"}
       elif $reprise then null
       elif $next and $no_pr >= $max_attempts then {reason: "plafond de tâches sans PR atteint"}

@@ -1442,6 +1442,8 @@ plan_retries() {
              else null end)})
     | {eligible: map(select(.skip == null)),
        skipped: map(select(.skip != null) | {id: .name, reason: .skip}),
+       # Budget de tours : la relance unique est consommée (ou son historique illisible) ; pas de tâche neuve.
+       turnsRetried: map(select(.turns and (.count >= 1 or (.ticket == null and .events < 0))) | .name),
        pending: map(select(.ticket == null and ((.turns and .count >= 1) | not) and (.noretry | not) and (.events < 0 or .count < .ceiling))
                     | .name),
        blocked: map(select(.kind == "ticket" and .ticket == null and (.noretry or (.turns and .count >= 1) or (.events >= 0 and .count >= .ceiling)))
@@ -1806,6 +1808,7 @@ run_decision() {
     --arg repo "$repo_url" '
       def norm: (ascii_downcase | sub("/+$"; "") | sub("\\.git$"; "") | sub("/+$"; ""));
       ($retries[0].pending) as $pending
+      | ($retries[0].turnsRetried // []) as $turns_retried
       | $works[0]
       | map(. as $w
             | ((.prNumber // ((.prUrl // "") | split("/") | last)) | tostring) as $n
@@ -1816,7 +1819,8 @@ run_decision() {
             | (if ($u == "" or $u == ($repo | norm)) and $p != null
                then .headSha8 = (($p.head.sha // "") | .[0:8]) | .draft = ($p.draft == true)
                else .prNumber = null | .prUrl = "" end)
-            | .retryPending = (($pending | index($w.name)) != null))' >"$work_dir/work-open.json"; then
+            | .retryPending = (($pending | index($w.name)) != null)
+            | .turnsRetried = (($turns_retried | index($w.name)) != null))' >"$work_dir/work-open.json"; then
     warn "the work list could not be filtered"
     errors=$((errors + 1))
     return 1
