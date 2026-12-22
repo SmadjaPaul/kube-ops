@@ -128,7 +128,8 @@ for guard in scripts/optio/pr-gate.sh scripts/optio/pr-scope-check.sh scripts/op
   tests/harness/factory-review-publish-test.sh tests/harness/factory-merge-decide.mjs \
   tests/harness/optio-pr-scope-check-test.sh tests/harness/local-review-sign-test.sh \
   tests/agent-guard/secret-helpers-test.sh \
-  tests/harness/optio-pi-merge-test.sh tests/harness/optio-pr-scope-preflight-test.sh \
+  tests/harness/optio-pi-merge-test.sh tests/harness/optio-pi-breaker-test.sh \
+  tests/harness/optio-pr-scope-preflight-test.sh \
   tests/policies/externalsecret-contract/x.yaml; do
   run_case "guard-${guard##*/}" "[{\"path\":\"$guard\",\"additions\":1,\"deletions\":0}]"
   expect_rc 1 "guard-${guard##*/}"

@@ -118,10 +118,16 @@ test("chemins réservés du dépôt : refus path_outside_mandate ; policy-check 
     "tests/test_mcp_secret.py", "tests/test_optio_pod_git_guard.py", "tests/test_factory_main_guard.py",
     "factory/tests/fixtures/review-corpus.json", "factory/tests/guard-parity.test.mjs",
     "factory/bench/worker-bench-corpus.json", "factory/scripts/worker-bench.mjs",
+    "codex/hooks.json", "scripts/optio_pod/x.py", "scripts/factory_main_guard.py", "factory/harnesses/pi/turn-budget.mjs",
+    "factory/harnesses/pi/review-verdict.mjs", "factory/harnesses/pi/review-job.mjs", "factory/harnesses/pi/review-context.mjs",
+    "factory/agents/pr-reviewer/agent.yaml", "factory/agents/sre-incident-responder/evals/x.json",
     ".claude/settings.json", ".mcp.json", ".github/workflows/policy-check.yml", "AGENTS.md"]) {
     assert.equal(allowedPath(f, harness), false, f);
   }
-  for (const f of ["docs/headless-profile.md", "plugins/harness-core/skills/etat/SKILL.md", "factory/harnesses/pi/other.mjs", "tests/x.sh"]) {
+  for (const f of ["docs/headless-profile.md", "plugins/harness-core/skills/etat/SKILL.md", "factory/harnesses/pi/other.mjs", "tests/x.sh",
+    // Le joker reste dans son segment et respecte le début et la fin du nom.
+    "factory/harnesses/pi/preview-job.mjs", "factory/harnesses/pi/review-job.md", "factory/harnesses/pi/review-x/a.mjs",
+    "factory/agents/sre-incident-responder/agent.yaml", "factory/agents/a/b/evals.md"]) {
     assert.equal(allowedPath(f, harness), true, f);
   }
   assert.equal(allowedPath("terraform/github/kube-ops-main-ruleset.tf", policyFor("SmadjaPaul/homelab-infra").paths), false);

@@ -83,9 +83,8 @@ Un seul moteur pour tous les dépôts du registre (section suivante). Une PR par
   `pr-scope-check.sh` du commit épinglé (`--strict` : 400 lignes, 15 fichiers, sans exclusion ni justification, chemins réservés). `docs/operations/` est exclu :
   des agents admins y suivent des commandes. Élargir ce mandat demande une PR relue ;
 - garde-fou de l'improver (PLT-982) : une PR qui modifie une skill et un test ou une éval dans le même diff est
-  refusée (`skill_and_test`). Les jeux d'éval et tâches tenues à l'écart, les juges et leurs tests, les seuils d'adoption
-  (McNemar, taille), les hooks, les permissions et les budgets sont des chemins réservés (`out_of_scope`,
-  `path_outside_mandate`) : leur merge reste à Paul ;
+  refusée (`skill_and_test`). Un chemin réservé l'est aussi (`out_of_scope`, `path_outside_mandate`) : son merge
+  reste à Paul ;
 - `factory-review` : dernière exécution de l'App 6102460 sur la tête exacte, `success`, titre `factory-review: pass` ;
 - les quatre checks de PLT-131 et tout check requis au vert dans **chaque** suite de la tête (une relance dans sa
   suite remplace) ; aucun check en cours ou en échec. Un run rouge ou annulé d'une autre suite : nouveau commit ;
@@ -96,10 +95,9 @@ Un seul moteur pour tous les dépôts du registre (section suivante). Une PR par
 
 ## Garde-fous de l'improver (PLT-982)
 
-Ce moteur ne merge une PR de la boucle d'amélioration (`/harness-improve`) que si elle ne touche aucun garde-fou
-de sa propre évaluation : jeux d'éval et tâches tenues à l'écart, juges, seuils d'adoption (McNemar, taille),
-hooks, permissions et budgets, ni les tests qui les gardent (`pr-scope-check.sh` pour kube-ops, `reserved` du
-registre pour les autres dépôts). Les branches `skillopt/` ne passent pas par ce moteur : leur préfixe n'est pas
+Ce moteur ne merge une PR de la boucle d'amélioration (`/harness-improve`) que si elle ne touche aucun chemin
+réservé. La liste exacte est `RESERVED_PATHS` de `scripts/optio/pr-scope-check.sh` pour kube-ops et `reserved` de
+`scripts/optio/factory-merge-policy.json` pour les autres dépôts. Les branches `skillopt/` ne passent pas par ce moteur : leur préfixe n'est pas
 dans le registre.
 
 Une PR qui modifie une skill et un test ou une éval (`tests/`, `test/`, `evals/`, `agents/eval/`, `*.test.*`) dans
