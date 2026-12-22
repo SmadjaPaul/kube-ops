@@ -1,8 +1,9 @@
 # PLT-985 : migration puis creation du premier proprietaire, en hooks Argo CD.
 # - rakazo-migrate (hook Sync, vague -1, apres les Secrets) applique schema, file graphile et droits
 #   du role d'execution avec le role PROPRIETAIRE ; seul ce Job porte DATABASE_MIGRATION_URL.
-# - rakazo-bootstrap (PostSync) cree le compte du proprietaire sans ouvrir les inscriptions. Idempotence
-#   a verifier au premier passage (Reste).
+# - rakazo-bootstrap (PostSync) cree le compte du proprietaire sans ouvrir les inscriptions. Rejouable a
+#   chaque synchronisation (lu dans v0.39.0) : compte deja verifie = aucune creation ; organisation, Space et
+#   membres sont inseres avec skipDuplicates. Preuve STATIC, pas encore observee a l'execution.
 # RAKAZO_DEPLOYED_MIGRATIONS est vide : installation neuve (a renseigner a chaque mise a jour, voir
 # docs/self-host-upgrading.md amont).
 apiVersion: batch/v1

@@ -1,6 +1,8 @@
 # PLT-985 : Rakazo (qualification). Route interne uniquement ; connexion locale du proprietaire
 # (inscriptions fermees), OIDC Authentik natif et route externe protegee sont des etapes ulterieures
 # (docs/operations/rakazo-plt-985.md).
+# Volontairement sans cle `auth` : sans route external, le controle oidc rend SKIP (APP_TEST=PASS).
+# La PR qui activera la route external devra declarer l'authentification (auth: oidc + auth_probe).
 admin: true
 exceptions:
   observability: "Rakazo n'expose pas de /metrics documente ; couverture generique kube-prometheus-stack (KubePodCrashLooping, KubePodNotReady)"
