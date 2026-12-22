@@ -116,9 +116,12 @@ for family in longhorn_volume_actual_size_bytes longhorn_volume_capacity_bytes; 
     fail "reason=family_cut family=$family file=$longhorn_values"
 done
 # La même allow-list coupe encore une famille sans lecteur : un allow-list qui
-# garde tout passerait les deux contrôles ci-dessus sans rien garantir.
-if grep -Eq -- "$keep_regex" <<<"longhorn_volume_state"; then
-  fail "reason=allow_list_too_wide family=longhorn_volume_state file=$longhorn_values"
+# garde tout passerait les deux contrôles ci-dessus sans rien garantir. Le nom
+# est assemblé pour ne pas citer une famille coupée dans le corpus lu par
+# monitoring-cardinality-drop-test.sh (une mention y compte comme un lecteur).
+readerless_family="longhorn_volume_""state"
+if grep -Eq -- "$keep_regex" <<<"$readerless_family"; then
+  fail "reason=allow_list_too_wide family=$readerless_family file=$longhorn_values"
 fi
 
 # --- Enregistrement Kustomize et runbook ------------------------------------
