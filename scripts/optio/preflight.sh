@@ -35,9 +35,9 @@ REPO_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 MISE_TOML="$REPO_ROOT/mise.toml"
 MISE_LOCK="$REPO_ROOT/mise.lock"
 
-# Meme version que scripts/policy-check.sh et .github/workflows/stateful-plan.yaml.
+# Meme version que .optio/setup.sh.
 readonly PYYAML_PACKAGE="yaml"
-readonly PYYAML_VERSION="6.0.2"
+readonly PYYAML_VERSION="6.0.5"
 
 # Outils sans lesquels les controles du depot ne peuvent pas tourner.
 readonly REQUIRED_TOOLS=(jq yq kustomize shellcheck just yaml)
