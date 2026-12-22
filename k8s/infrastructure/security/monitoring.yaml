@@ -92,8 +92,13 @@ spec:
             runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#kyvernoadmissionpodrestarting
             summary: "Kyverno: pod {{ $labels.pod }} redémarre plus de 3 fois par heure"
             action: "kubectl-ro logs -n kyverno {{ $labels.pod }} --previous --tail=100 ; cause des exits (exitCode 0 observé)"
+        # PLT-1030: the counter of a webhook appears with its first failure, already
+        # at 1, and increase() cannot see that step. The `unless ... offset` part
+        # counts a series that is new in the window.
         - alert: KyvernoWebhookFailOpen
-          expr: sum by (name) (increase(apiserver_admission_webhook_fail_open_count{name=~".*kyverno.*"}[15m])) > 0
+          expr: |-
+            sum by (name) (increase(apiserver_admission_webhook_fail_open_count{name=~".*kyverno.*"}[15m])) > 0
+              or sum by (name) (apiserver_admission_webhook_fail_open_count{name=~".*kyverno.*"} unless apiserver_admission_webhook_fail_open_count{name=~".*kyverno.*"} offset 15m) > 0
           for: 5m
           labels:
             severity: warning
@@ -119,9 +124,16 @@ spec:
             action: "kubectl-ro get pods -n kyverno ; kubectl-ro events -n kyverno ; lire la charge du nœud et les alertes etcd avant de toucher à Kyverno"
         # PLT-1030: short interruptions that come back. The 5 min window is
         # positive during an episode and zero between two; resets() counts the
-        # episodes that ended in the last 2 h. Two episodes stay silent.
+        # episodes that ended in the last 2 h. Two episodes stay silent. New
+        # series count too, as above (first failure, API server restart).
         - alert: KyvernoWebhookFailOpenRepeated
-          expr: resets((sum(increase(apiserver_admission_webhook_fail_open_count{name=~".*kyverno.*"}[5m])) > bool 0)[2h:1m]) >= 3
+          expr: |-
+            resets((
+              (
+                (sum(increase(apiserver_admission_webhook_fail_open_count{name=~".*kyverno.*"}[5m])) or vector(0))
+                + (sum(apiserver_admission_webhook_fail_open_count{name=~".*kyverno.*"} unless apiserver_admission_webhook_fail_open_count{name=~".*kyverno.*"} offset 5m) or vector(0))
+              ) > bool 0
+            )[2h:1m]) >= 3
           labels:
             severity: critical
             automation: investigate

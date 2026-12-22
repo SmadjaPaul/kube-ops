@@ -121,6 +121,59 @@ tests:
       - {eval_time: 25m, alertname: KyvernoWebhookFailOpenRepeated, exp_alerts: []}
       - {eval_time: 45m, alertname: KyvernoWebhookFailOpenRepeated, exp_alerts: []}
       - {eval_time: 90m, alertname: KyvernoWebhookFailOpenRepeated, exp_alerts: []}
+  # La serie n'existe pas avant le premier echec : elle apparait deja a 1. Le premier episode compte.
+  - name: serie-absente-avant-le-premier-echec
+    interval: 1m
+    input_series:
+      - series: 'apiserver_admission_webhook_fail_open_count{name="vpol.validate.kyverno.svc-a"}'
+        values: '_x10 1x19 2x19 3x80'
+    alert_rule_test:
+      - eval_time: 17m
+        alertname: KyvernoWebhookFailOpen
+        exp_alerts:
+          - exp_labels: {name: vpol.validate.kyverno.svc-a, severity: warning, automation: investigate}
+      - {eval_time: 40m, alertname: KyvernoWebhookFailOpenRepeated, exp_alerts: []}
+      - eval_time: 60m
+        alertname: KyvernoWebhookFailOpenRepeated
+        exp_alerts:
+          - exp_labels: {severity: critical, automation: investigate}
+  # Meme depart, deux episodes seulement : silence.
+  - name: serie-absente-deux-episodes
+    interval: 1m
+    input_series:
+      - series: 'apiserver_admission_webhook_fail_open_count{name="vpol.validate.kyverno.svc-a"}'
+        values: '_x10 1x19 2x100'
+    alert_rule_test:
+      - {eval_time: 45m, alertname: KyvernoWebhookFailOpenRepeated, exp_alerts: []}
+      - {eval_time: 90m, alertname: KyvernoWebhookFailOpenRepeated, exp_alerts: []}
+  # L'API redemarre entre les coupures : le compteur disparait, puis revient a 1.
+  - name: api-redemarree-entre-les-coupures
+    interval: 1m
+    input_series:
+      - series: 'apiserver_admission_webhook_fail_open_count{name="vpol.validate.kyverno.svc-a"}'
+        values: '_x10 1x12 _x8 1x12 _x8 1x60'
+    alert_rule_test:
+      - {eval_time: 40m, alertname: KyvernoWebhookFailOpenRepeated, exp_alerts: []}
+      - eval_time: 70m
+        alertname: KyvernoWebhookFailOpenRepeated
+        exp_alerts:
+          - exp_labels: {severity: critical, automation: investigate}
+  # Trois webhooks differents, chacun en echec pour la premiere fois.
+  - name: trois-webhooks-neufs
+    interval: 1m
+    input_series:
+      - series: 'apiserver_admission_webhook_fail_open_count{name="vpol.validate.kyverno.svc-a"}'
+        values: '_x10 1x100'
+      - series: 'apiserver_admission_webhook_fail_open_count{name="gpol.validate.kyverno.svc-b"}'
+        values: '_x30 1x80'
+      - series: 'apiserver_admission_webhook_fail_open_count{name="mpol.mutate.kyverno.svc-c"}'
+        values: '_x50 1x60'
+    alert_rule_test:
+      - {eval_time: 48m, alertname: KyvernoWebhookFailOpenRepeated, exp_alerts: []}
+      - eval_time: 65m
+        alertname: KyvernoWebhookFailOpenRepeated
+        exp_alerts:
+          - exp_labels: {severity: critical, automation: investigate}
   # Trois episodes sur plus de 2 h : jamais trois dans la fenetre, silence.
   - name: trois-episodes-etales
     interval: 1m
@@ -157,5 +210,10 @@ refuse '(.groups[].rules[] | select(.alert == "KyvernoWebhookFailOpenSustained")
   "une regle qui notifie une coupure breve a ete acceptee" KyvernoWebhookFailOpenSustained
 refuse '(.groups[].rules[] | select(.alert == "KyvernoWebhookFailOpenRepeated")).expr |= sub(">= 3", ">= 2")' \
   "une regle qui notifie deux episodes a ete acceptee" KyvernoWebhookFailOpenRepeated
+# Sans la partie « serie neuve », le premier episode serait perdu dans les deux alertes.
+refuse '(.groups[].rules[] | select(.alert == "KyvernoWebhookFailOpenRepeated")).expr |= sub("offset 5m", "offset 0m")' \
+  "une regle qui ignore les series neuves a ete acceptee" KyvernoWebhookFailOpenRepeated
+refuse '(.groups[].rules[] | select(.alert == "KyvernoWebhookFailOpen")).expr |= sub("offset 15m", "offset 0m")' \
+  "un warning qui ignore les series neuves a ete accepte" 'KyvernoWebhookFailOpen,'
 
 echo "KYVERNO_FAIL_OPEN_PROMTOOL=PASS"
