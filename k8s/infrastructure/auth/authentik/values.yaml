@@ -406,6 +406,9 @@ redis:
 prometheus:
   rules:
     enabled: true
+    # Label attendu par le ruleSelector de kube-prometheus-stack.
+    labels:
+      release: kube-prometheus-stack
 
 metrics:
   # -- deploy metrics service
