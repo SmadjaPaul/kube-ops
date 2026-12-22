@@ -69,7 +69,7 @@ printf '#!/usr/bin/env bash\necho jq-1.8.2\n' >"$fx/installs/jq/bin/jq"
 cat >"$fx/installs/python/bin/python3" <<'EOF'
 #!/usr/bin/env bash
 # Faux python3 : PyYAML deja present a la bonne version.
-case "$*" in *yaml*) echo 6.0.2 ;; *) echo "Python 3.12.13" ;; esac
+case "$*" in *yaml*) echo 6.0.5 ;; *) echo "Python 3.12.13" ;; esac
 EOF
 chmod +x "$fx/mise" "$fx/installs/jq/bin/jq" "$fx/installs/python/bin/python3"
 for m in base kube python node ci; do printf '[tools]\n' >"$fx/toolchain/modules/$m.toml"; done
@@ -114,7 +114,7 @@ code=$?
 [ "$code" -eq 0 ] || fail "reason=nonzero_exit code=$code"
 assert_contains "$output" "SETUP_TOOL=OK tool=jq version=1.8.2 state=installed"
 assert_contains "$output" "SETUP_TOOL=OK tool=python version=3.12.13 state=installed"
-assert_contains "$output" "SETUP_TOOL=OK tool=pyyaml version=6.0.2 state=already_present"
+assert_contains "$output" "SETUP_TOOL=OK tool=pyyaml version=6.0.5 state=already_present"
 assert_contains "$output" "SETUP_SUMMARY=DONE"
 assert_contains "$output" "source=dev-toolchain"
 [ -x "$tmp/bin-ok/mise" ] || fail "reason=mise_not_installed"
