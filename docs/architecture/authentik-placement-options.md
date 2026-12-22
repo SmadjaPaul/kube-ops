@@ -3,7 +3,7 @@
 > **Statut :** dossier de décision. **La décision appartient à Paul et n'est pas prise** (§8).
 > **Autorité :** homelab-infra `docs/decisions.md` > ce document. D-2026-12-07-01 et D-2026-12-07-05 : aucune cible présumée, aucune bascule avant la décision de Paul.
 > **Portée :** document seul. Aucune migration, aucun changement de configuration, aucun secret lu.
-> **Relevé :** 22/12/2026. kube-ops `b9085a4d4`, homelab-infra `d269f32e`. Mesures OKE : Grafana Cloud, lecture seule.
+> **Relevé :** 22/12/2026. kube-ops `f413ddb3a`, homelab-infra `c8d5684`. Mesures OKE : Grafana Cloud, lecture seule.
 > **Étiquettes :** **[M]** mesuré (RUNTIME, daté) ; **[S]** lu dans le code ou le journal (STATIC) ; **[D]** documentation du fournisseur ; **[H]** hypothèse, non testée.
 
 ## 1. Conclusion
@@ -13,6 +13,7 @@
 3. **L'option 2 n'est pas une haute disponibilité.** Un réplica PostgreSQL est en lecture seule et sa promotion est un geste volontaire **[D]**. Sans promotion, elle ne sert aucune connexion quand le homelab tombe **[H]**. La promotion ne suffit pas : `auth.smadja.dev` pointe vers le tunnel du homelab, et le chemin normal pour le changer (OpenTofu par ARC) tourne sur le homelab **[S]**. Homelab mort, il reste le bris de glace local, escaladé à Paul (§5).
 4. **L'option 3 a deux variantes.** Les applications Access « famille » actuelles n'acceptent qu'Authentik comme fournisseur d'identité **[S]**. Les copier sur OKE garderait la dépendance au homelab. Il faut une méthode de connexion indépendante (variante 3b).
 5. **Un préalable manque aux options 1 et 2.** La base est restaurable **[M]**, mais la reprise applicative (connexion OIDC, champs chiffrés) est `NOT_TESTED`.
+6. **Pas de verrouillage circulaire trouvé entre Authentik et l'accès d'administration à OKE.** Aucun maillon déclaré en code ne passe par Authentik **[S]**. Le fournisseur de connexion du compte NetBird n'est pas lisible dans les dépôts : `NOT_PROVEN` (§3.6).
 
 Avis de l'agent, non décisionnel : garder Authentik sur Talos et retenir 3b pour la première application OKE qui a besoin d'une connexion humaine. Rouvrir le choix sur un des signaux du §7.
 
@@ -109,6 +110,33 @@ Source **[D]** : [Replica clusters](https://github.com/cloudnative-pg/cloudnativ
 - Si le homelab est déjà tombé, le jeton ne peut pas être produit **[H]** : une promotion d'urgence impose de reconstruire la base du homelab au retour.
 - Authentik envoie ses écritures au primaire, même avec des réplicas de lecture **[D]**. Une connexion écrit une session en base, donc un Authentik branché sur le seul réplica ne devrait pas ouvrir de session **[H]**.
 
+### 3.6 Accès d'administration à OKE et risque de verrouillage circulaire
+
+Question : si Authentik tourne sur OKE et tombe, peut-on encore entrer dans OKE pour le réparer ?
+
+**Réponse : oui d'après le code, `NOT_PROVEN` au niveau du compte NetBird.** Le chemin est : Mac de Paul, NetBird, routeur NetBird dans OKE, API privée d'OKE.
+
+| Maillon | Dépend d'Authentik ? | Niveau | Source |
+| --- | --- | --- | --- |
+| Connexion à l'API OKE | Non : kubeconfig et jeton viennent de la CLI OCI, avec la clé API de Paul lue dans Doppler. API jointe par adresse IP | [S] | `scripts/oke-admin.sh` |
+| Plan de contrôle NetBird | Non : NetBird Cloud, hors du homelab et d'OKE | [S] | homelab-infra `terraform/netbird/` |
+| Règle d'accès à l'API (TCP 6443) | Non : groupe `Admin`, pair du Mac désigné par son identifiant, aucun objet IdP | [S] | homelab-infra `terraform/netbird/` |
+| Routeur NetBird d'OKE | Non : clé d'installation à usage unique, état conservé sur le nœud | [S] | `k8s/clusters/oracle-a1/netbird-router/` |
+| Client NetBird, OCI ou Doppler dans Authentik | Aucun déclaré | [S] | `k8s/infrastructure/auth/authentik/extra/blueprints/` |
+| Argo CD d'OKE | Non : sans ingress ni SSO, administrateur local par redirection de port | [S] | `k8s/clusters/oracle-a1/bootstrap/values.yaml` |
+| Connexion de Paul à son compte NetBird | **`NOT_PROVEN`** : fournisseur et offre du compte absents des dépôts | — | à lire par Paul dans la console NetBird |
+
+Ce qui est connu sur le dernier maillon :
+
+- Un IdP OIDC comme Authentik demande l'offre Team de NetBird ; l'offre gratuite passe par Google, Microsoft ou GitHub **[D]** ([NetBird](https://docs.netbird.io/manage/team/single-sign-on)). homelab-infra `docs/operations/fleet-android-grapheneos.md` retient l'offre gratuite, sans preuve lue sur le compte.
+- La session du Mac expire : pair `login_expired: true` au relevé du 13/12 **[M]** (homelab-infra, run 49164118240). Une nouvelle connexion est donc nécessaire avant une intervention. Si elle passait par Authentik, la panne bloquerait l'accès.
+
+Risques à retenir :
+
+1. **La boucle serait créée par un changement de compte.** Authentik sur OKE, plus NetBird connecté par Authentik : Authentik en panne ferme le VPN qui sert à le réparer. Avec l'option 1, et l'option 2 après promotion, ne pas prendre Authentik comme IdP de NetBird, d'OCI ou de Doppler.
+2. **Une autre boucle existe déjà, sans lien avec Authentik.** Le routeur NetBird tourne dans le cluster qu'il ouvre : si OKE ou ce pod tombe, le chemin NetBird tombe aussi **[S]**. Après un remplacement du nœud, il faut une nouvelle clé d'installation. Avec l'option 1, cette panne coupe en même temps la connexion de toutes les applications.
+3. **La sortie de secours est OCI Bastion**, `homelab-bastion`, indépendant de NetBird, du cluster, du homelab et d'Authentik **[S]** (homelab-infra `terraform/netbird/README.md`). Ce README le dit testé, mais aucune preuve datée d'une session n'a été trouvée sur le cluster recréé le 21/11 : `NOT_TESTED` pour ce cluster.
+
 ## 4. Comparaison
 
 « SSO » = nouvelle connexion par Authentik. Sauf mention, les effets sont déduits du code et de la documentation (**[H]**), aucune panne n'a été jouée. PLT-762 (test « homelab éteint ») a été abandonné le 17/12.
@@ -121,6 +149,7 @@ Source **[D]** : [Replica clusters](https://github.com/cloudnative-pg/cloudnativ
 | CPU, mémoire, pods OKE | 500m / 1,5 Gio / 3 pods : **dépasse les pods** | 1 pod au repos, 3 après promotion : **dépasse les pods** | 0 | 0 |
 | Volume OKE | Au moins 1 (50 Go minimum) | Au moins 1 (50 Go minimum) | 0 | 0 |
 | Complexité et dette | Élevée une fois : outpost distant, DNS LAN, politiques réseau, garde-fou d'état | **Élevée en continu** : deux déploiements à la même version, retard du réplica à surveiller, procédure de promotion et de bascule du nom à rejouer | Faible | Faible à moyenne : liste d'accès hors Authentik |
+| Accès d'administration à OKE si Authentik tombe | Pas de dépendance trouvée en code ; compte NetBird `NOT_PROVEN` (§3.6) | Idem | Idem | Idem |
 | Réversibilité | Retour par CNAME ; les écritures faites sur OKE sont perdues sans synchronisation inverse | Bonne avant promotion ; après promotion d'urgence, base homelab à reconstruire et CNAME à remettre | Forte | Forte |
 | Restauration prouvée | Base PASS (homelab) ; reprise applicative et OKE NOT_TESTED : **bloquant** | Idem : **bloquant** | Non requise pour ce choix | Non requise pour ce choix |
 | Coupure du login pendant la bascule | 15 à 30 min estimées, non mesurées | Aucune à la mise en place ; coupure à chaque promotion | Aucune | Aucune |
@@ -133,11 +162,42 @@ Source **[D]** : [Replica clusters](https://github.com/cloudnative-pg/cloudnativ
 ### Option 1
 
 - Elle inverse la dépendance : une panne d'OKE coupe la connexion d'Argo CD homelab, de Grafana, de Home Assistant et des applications famille. Les accès de secours (kubeconfig Talos, administrateur local Argo CD) sont à tester avant.
-- 25 fichiers de kube-ops ouvrent une sortie réseau vers `auth.smadja.dev` (13) ou vers le namespace `auth` (24), 12 font les deux **[S]**. Parmi ceux qui ne citent pas le nom : RomM, Immich, médias, Karakeep, PinePods, Home Assistant, Matrix. C'est un majorant : `k8s/optional/` et les previews sont comptés, et le but de chaque règle n'a pas été vérifié. Le plan du 15/11 (homelab-infra `docs/architecture/oke-migration-plan.md` §1) comptait 17 politiques et 10 fichiers `hostAliases`.
+- **28 fichiers clients ouvrent une sortie réseau vers Authentik** **[S]** : 17 par le nom `auth.smadja.dev`, 27 par le namespace `auth`, 16 par les deux. Ils sont à reprendre ; la liste et la méthode sont dans « Inventaire réseau » ci-dessous. Le plan du 15/11 (homelab-infra `docs/architecture/oke-migration-plan.md` §1) comptait 17 politiques et 10 fichiers `hostAliases`.
 - Les pods Polyfin et BookOrbit résolvent `auth.smadja.dev` vers la Gateway interne par `hostAliases` **[S]**. Tous ces chemins sont à reprendre un par un.
 - La mise en place demande aussi la règle d'ingress du tunnel OKE et la bascule du CNAME, par ARC, donc avec le homelab allumé. Une fois faite, une panne du homelab ne demande plus de changer le nom.
 - Sur le LAN, les connexions passeraient par Internet et Cloudflare.
 - Rappel des conditions en vigueur (D-2026-11-15-14, D-2026-12-07-05) : répétition réussie, retour arrière écrit, aucun apply parallèle, gel des changements Authentik, preuve USER, retrait du homelab réservé à Paul.
+
+#### Inventaire réseau
+
+Commande, depuis la racine de kube-ops (révision `f413ddb3a`) :
+
+```bash
+git grep -lE 'matchName"?: *"?auth\.smadja\.dev|io\.kubernetes\.pod\.namespace"?: *"?auth"?([ ,}]|$)' -- 'k8s/*.yaml' 'k8s/*.yml' 'k8s/*.json'
+```
+
+Elle rend **32 fichiers**. Le sens de chaque règle (entrée ou sortie) a ensuite été lu.
+
+| Groupe | Fichiers |
+| --- | --- |
+| Clients, sortie vers Authentik | **28** |
+| Côté Authentik, à ne pas compter comme clients | 3 |
+| Garde-fou des previews | 1 |
+
+Clients (chemins sous `k8s/`) :
+
+- applications (11) : `applications/catalog/grist/app.yaml`, `applications/catalog/miniflux/networkpolicy.yaml`, `applications/catalog/silverbullet/networkpolicy.yaml`, `applications/games/romm/networkpolicy.yaml`, `applications/media/aiostreams/networkpolicy.yaml`, `applications/media/bookorbit/networkpolicy.yaml`, `applications/media/polyfin/kustomization.yaml`, `applications/media/polyfin/networkpolicy.yaml`, `applications/platform/matrix/networkpolicy.yaml`, `applications/platform/mcp-gateway/network-policy.yaml`, `applications/platform/optio/networkpolicy.yaml` ;
+- politiques centrales et sondes (7) : `infrastructure/monitoring/blackbox/networkpolicy.yaml`, `infrastructure/network/policies/clusterwide/allow-matrix-mas-oidc-egress.yaml`, et sous `infrastructure/network/policies/applications/` : `ai/karakeep/allow-karakeep-access.yaml`, `automation/home-assistant/allow-home-assistant-access.yaml`, `media/immich/allow-immich-access.yaml`, `media/media/allow-media-access.yaml`, `web/pinepods/allow-pinepods-access.yaml` ;
+- Hermes (4) : `bootstrap/argocd-root/hermes-engineering-application.yaml`, `bootstrap/argocd-root/hermes-personal-tenants-applicationset.yaml`, et leurs sources `optional/hermes-engineering/values.json`, `optional/hermes-personal/applicationset.template.json` ;
+- autres fichiers de `optional/` (6) : `optional/lasuite/networkpolicy.yaml`, `optional/lasuite-e2e/networkpolicy.yaml`, `optional/orilue-api/networkpolicy.yaml`, `optional/personal-ai-2026/librechat/networkpolicy.yaml`, `optional/rustical/networkpolicy.yaml`, `optional/sparkyfitness/networkpolicy.yaml`.
+
+Côté Authentik (3) : `infrastructure/network/policies/auth/allow-authentik-access.yaml` (Authentik lui-même), `infrastructure/network/policies/database/allow-postgresql-access.yaml` (entrée vers la base), `infrastructure/monitoring/hubble/ciliumnetworkpolicy.yaml` (entrée depuis l'outpost). Previews (1) : `previews/guardrails/network-policy.yaml`.
+
+Limites :
+
+- ce sont des fichiers, pas des applications : Hermes, Matrix et Polyfin en ont plusieurs. L'état actif ou dormant de chacun n'a pas été vérifié ;
+- la commande ne voit que les règles qui nomment Authentik. Mealie, Sure, Vikunja, Paperless, Invoice Ninja, Argo CD, Grafana et RHDH citent l'émetteur `auth.smadja.dev` sans règle nominative : ce sont aussi des clients à tester ;
+- plusieurs politiques ouvrent en plus l'adresse de la Gateway interne (`10.0.20.192/32`), à revoir si le nom ne passe plus par elle.
 
 ### Option 2
 
@@ -167,6 +227,8 @@ Source **[D]** : [Replica clusters](https://github.com/cloudnative-pg/cloudnativ
 | Au moins 1 pod libéré (3 demandés, 2 libres, pod de mise à jour déjà réservé) | 1 et 2 | choix de ce qui sort d'OKE | Paul |
 | Séparation des identités R2 et des secrets d'OKE | 1 et 2 | PLT-763 | agent local |
 | Bascule de `auth.smadja.dev` vers OKE avec ARC indisponible : règle d'ingress, CNAME, connexion réelle, retour, délai mesuré | 2 | procédure écrite, puis répétition sur un nom de test par le bris de glace | Paul (bris de glace, exposition) ; agent pour la procédure |
+| Fournisseur de connexion et offre du compte NetBird | 1 et 2 (verrouillage circulaire, §3.6) | lecture de la console NetBird, sans changement | Paul |
+| Session OCI Bastion jusqu'à l'API du cluster actuel, NetBird coupé | 1 et 2 | une session, lecture seule, date et durée notées | Paul ou agent mandaté |
 | Tenue de 3b sans homelab | 3b | première application réelle, connexion avec Authentik indisponible | agent, puis Paul (USER) |
 
 ## 7. Signaux pour rouvrir le choix
