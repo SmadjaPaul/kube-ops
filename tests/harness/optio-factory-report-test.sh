@@ -602,6 +602,27 @@ expect_contains "- Tickets revenus : 0" weekly-revue
 expect_missing "agent arrêté sans PR" weekly-revue
 cases=$((cases + 1))
 
+# PLT-955 : un appel d'outil MiniMax rendu en texte dans le résumé n'est pas « sans PR »,
+# même pour une revue. Une vérification réussie qui cite le marqueur (p-3) n'est pas un blocage. Données fictives.
+cat >"$tmp/tool-parse.json" <<'JSON'
+[{"id": "p-1", "title": "[PLT-904] x", "state": "needs_attention", "ticketExternalId": "PLT-904",
+  "errorMessage": "needs_attention, did not open a pull request",
+  "resultSummary": "Je modifie.\n]<]minimax[>[<invoke name=\"Edit\">x]<]minimax[>[</invoke>\n", "updatedAt": "2026-11-29T10:00:00.000Z"},
+ {"id": "p-2", "title": "[REVUE PR-2223 4a7a5a56]", "state": "needs_attention", "ticketExternalId": "PLT-905",
+  "errorMessage": "needs_attention, did not open a pull request",
+  "resultSummary": "]<]minimax[>[<invoke name=\"Read\">x]<]minimax[>[</invoke>", "updatedAt": "2026-11-29T11:00:00.000Z"},
+ {"id": "p-3", "title": "[PLT-906] vérification RUNTIME", "state": "needs_attention", "ticketExternalId": "PLT-906",
+  "errorMessage": "needs_attention, did not open a pull request",
+  "resultSummary": "Le motif ]<]minimax[>[</invoke> est classé.\nOPTIO_VERIF=PASS", "updatedAt": "2026-11-29T12:00:00.000Z"}]
+JSON
+
+run_report --weekly --input "$tmp/tool-parse.json" --hours 1000000
+expect_rc 0 weekly-tool-parse
+expect_contains "- Blocages : 2" weekly-tool-parse
+expect_contains "| model_tool_parse | 2 | PLT-904, PLT-905 | non |" weekly-tool-parse
+expect_missing "agent arrêté sans PR" weekly-tool-parse
+cases=$((cases + 1))
+
 # Un bilan vide : aucune section ne ment sur une absence.
 run_report --weekly --input "$fixture_dir/tasks-empty.json"
 expect_rc 0 weekly-empty
