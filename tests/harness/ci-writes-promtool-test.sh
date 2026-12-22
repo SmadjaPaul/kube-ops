@@ -6,8 +6,8 @@
 # jamais additionner les deux.
 #
 # Cas couverts : normal, dépassement des deux bases, workload sans volume
-# (website, dossiers en RAM), séries absentes, pod court, PVC non attribué, sortie de
-# fenêtre. Puis trois mutations des règles : chacune doit faire échouer le test.
+# (website, dossiers en RAM), séries absentes, pod court, PVC non attribué, série
+# dupliquée, sortie de fenêtre. Puis cinq mutations des règles : chacune doit faire échouer le test.
 #
 # Outils : yq, python3, promtool (PROMTOOL=<chemin> pour surcharger).
 # Sans promtool : BLOCKED (code 2), jamais un succès silencieux.
@@ -30,36 +30,38 @@ fail() {
 work="$(mktemp -d "${TMPDIR:-/tmp}/ci-writes-promtool.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
 
-yq '.spec | del(.groups[].rules[].annotations)' \
+# Le label `automation` (kube-ops#2850) est retiré : prometheus-rule-contract-test.sh
+# le vérifie, et ce test reste vrai avec ou sans lui.
+yq '.spec | del(.groups[].rules[].annotations) | del(.groups[].rules[].labels.automation)' \
   "$repo_root/k8s/infrastructure/monitoring/prometheus-stack/ci-writes-rules.yaml" >"$work/ci.rules.yaml"
 
 # Un PVC de runner vit quelques minutes puis disparaît (`stale`).
-# `100000000x9 stale` : 100 Mo/s relevés 10 fois à 60 s d'écart = 60 Go.
+# `100000000x19 stale` : 100 Mo/s relevés 20 fois à 30 s d'écart = 60 Go.
 cat >"$work/ci.test.yaml" <<'YAML'
 rule_files: [ci.rules.yaml]
 # promtool évalue tous les groupes à ce pas et ignore leur `interval` : il doit
-# valoir l'`interval: 1m` du groupe Longhorn, vérifié par
+# valoir l'`interval: 30s` du groupe Longhorn, vérifié par
 # ci-writes-dashboard-test.sh.
-evaluation_interval: 1m
+evaluation_interval: 30s
 tests:
   # Volume sous les bases, réparti sur `work` et `tmp`. La couche conteneur
   # écrit 100 Go : additionnée aux 70 Go Longhorn, elle dépasserait 134 Go.
   - name: normal
-    interval: 1m
+    interval: 30s
     input_series:
       - series: 'longhorn_volume_write_throughput{namespace="longhorn-system",volume="pvc-1",pvc_namespace="arc-runners-agent-harness",pvc="agent-harness-ci-arc-runner-aaaaa-work"}'
-        values: '100000000x9 stale'
+        values: '100000000x19 stale'
       - series: 'longhorn_volume_write_throughput{namespace="longhorn-system",volume="pvc-2",pvc_namespace="arc-runners-agent-harness",pvc="agent-harness-ci-arc-runner-aaaaa-tmp"}'
-        values: '0x4 50000000x1 0x2 stale'
+        values: '0x9 50000000x3 0x5 stale'
       - series: 'longhorn_volume_write_throughput{namespace="longhorn-system",volume="pvc-3",pvc_namespace="arc-runners",pvc="homelab-infra-ci-arc-runner-bbbbb-tmp"}'
-        values: '_x20 50000000x0 stale'
+        values: '_x40 50000000x1 stale'
       # Un pilote non mesuré et un volume applicatif : hors du total.
       - series: 'longhorn_volume_write_throughput{namespace="longhorn-system",volume="pvc-4",pvc_namespace="arc-runners",pvc="homelab-iac-pilot-arc-runner-ccccc-tmp"}'
-        values: '1000000000x9 stale'
+        values: '1000000000x19 stale'
       - series: 'longhorn_volume_write_throughput{namespace="longhorn-system",volume="pvc-5",pvc_namespace="media",pvc="romm-data"}'
-        values: '1000000000x200'
+        values: '1000000000x400'
       - series: 'container_fs_writes_bytes_total{namespace="arc-runners-agent-harness",pod="agent-harness-ci-arc-runner-aaaaa",container="runner"}'
-        values: '0+10000000000x10'
+        values: '0+5000000000x20'
     promql_expr_test:
       - expr: kubeops:ci_longhorn_writes_bytes:1d
         eval_time: 2h
@@ -74,19 +76,20 @@ tests:
     alert_rule_test:
       - {eval_time: 2h, alertname: CIRunnerWritesAboveReference, exp_alerts: []}
       - {eval_time: 2h, alertname: CIRunnerWritesAboveCeiling, exp_alerts: []}
+      - {eval_time: 2h, alertname: CIRunnerContainerWritesAboveReference, exp_alerts: []}
       - {eval_time: 2h, alertname: CIRunnerWritesUnattributed, exp_alerts: []}
 
   # 180 Go sur deux workloads, aucun au-dessus de 134 Go seul, 1 Go côté
   # conteneur : la forme du 21/12, où l'ancien calcul restait muet.
   - name: depassement-reference
-    interval: 1m
+    interval: 30s
     input_series:
       - series: 'longhorn_volume_write_throughput{pvc_namespace="arc-runners-agent-harness",pvc="agent-harness-ci-arc-runner-aaaaa-work"}'
-        values: '200000000x9 stale'
+        values: '200000000x19 stale'
       - series: 'longhorn_volume_write_throughput{pvc_namespace="arc-runners",pvc="homelab-infra-ci-arc-runner-bbbbb-tmp"}'
-        values: '100000000x9 stale'
+        values: '100000000x19 stale'
       - series: 'container_fs_writes_bytes_total{namespace="arc-runners",pod="homelab-infra-ci-arc-runner-bbbbb",container="runner"}'
-        values: '0+100000000x10'
+        values: '0+50000000x20'
     alert_rule_test:
       - eval_time: 2h
         alertname: CIRunnerWritesAboveReference
@@ -97,10 +100,10 @@ tests:
 
   # 300 Go : les deux bases sont dépassées.
   - name: depassement-plafond
-    interval: 1m
+    interval: 30s
     input_series:
       - series: 'longhorn_volume_write_throughput{pvc_namespace="arc-runners-kube-ops-pr",pvc="kube-ops-pr-ci-arc-runner-ddddd-work"}'
-        values: '500000000x9 stale'
+        values: '500000000x19 stale'
     alert_rule_test:
       - eval_time: 2h
         alertname: CIRunnerWritesAboveReference
@@ -109,35 +112,41 @@ tests:
         alertname: CIRunnerWritesAboveCeiling
         exp_alerts: [{exp_labels: {severity: critical}}]
 
-  # website : dossiers en RAM, aucun volume. 200 Go côté conteneur ne se
-  # comparent pas aux bases ; pas de série Longhorn, donc pas de zéro inventé,
-  # et pas d'alerte « non attribué ».
+  # website : dossiers en RAM, aucun volume. 300 Go côté conteneur
+  # déclenchent les alertes de cette couche, pas celles des volumes. Pas de série
+  # Longhorn, donc pas de zéro inventé ni d'alerte « non attribué ».
   - name: workload-sans-volume
-    interval: 1m
+    interval: 30s
     input_series:
       - series: 'container_fs_writes_bytes_total{namespace="arc-runners-website",pod="website-ci-arc-runner-eeeee",container="runner"}'
-        values: '0+10000000000x20'
+        values: '0+7500000000x40'
       - series: 'longhorn_volume_write_throughput{pvc_namespace="arc-runners-kube-ops",pvc="kube-ops-ci-arc-runner-fffff-work"}'
-        values: '0x9 stale'
+        values: '0x19 stale'
     promql_expr_test:
       # Un volume monté qui n'écrit pas est un zéro observé.
       - expr: kubeops:ci_longhorn_writes_bytes:1d
         eval_time: 1h
         exp_samples:
           - {labels: 'kubeops:ci_longhorn_writes_bytes:1d{workload="kube-ops"}', value: 0}
-      - expr: count by (workload) (kubeops:ci_container_writes_bytes:1d > 199000000000)
+      - expr: count by (workload) (kubeops:ci_container_writes_bytes:1d > 299000000000)
         eval_time: 1h
         exp_samples: [{labels: '{workload="website"}', value: 1}]
     alert_rule_test:
       - {eval_time: 1h, alertname: CIRunnerWritesAboveReference, exp_alerts: []}
+      - eval_time: 1h
+        alertname: CIRunnerContainerWritesAboveReference
+        exp_alerts: [{exp_labels: {severity: warning}}]
+      - eval_time: 1h
+        alertname: CIRunnerContainerWritesAboveCeiling
+        exp_alerts: [{exp_labels: {severity: critical}}]
       - {eval_time: 1h, alertname: CIRunnerWritesUnattributed, exp_alerts: []}
 
   # Aucune série CI : aucune valeur, aucune alerte.
   - name: series-absentes
-    interval: 1m
+    interval: 30s
     input_series:
       - series: 'longhorn_volume_write_throughput{pvc_namespace="media",pvc="romm-data"}'
-        values: '1000000000x120'
+        values: '1000000000x240'
     promql_expr_test:
       - {expr: 'kubeops:ci_longhorn_writes_bytes:1d', eval_time: 2h, exp_samples: []}
       - {expr: 'kubeops:ci_container_writes_bytes:1d', eval_time: 2h, exp_samples: []}
@@ -147,10 +156,10 @@ tests:
 
   # Pod de deux minutes : 12 Go. Une moyenne étendue à 24 h en ferait 8 640 Go.
   - name: pod-court
-    interval: 1m
+    interval: 30s
     input_series:
       - series: 'longhorn_volume_write_throughput{pvc_namespace="arc-runners-kube-ops",pvc="kube-ops-ci-arc-runner-ggggg-work"}'
-        values: '_x30 100000000x1 stale'
+        values: '_x60 100000000x3 stale'
     promql_expr_test:
       - expr: kubeops:ci_longhorn_writes_bytes:1d
         eval_time: 2h
@@ -162,18 +171,34 @@ tests:
 
   # Convention de nom changée : chaque couche signale son propre trou.
   - name: non-attribue
-    interval: 1m
+    interval: 30s
     input_series:
       - series: 'longhorn_volume_write_throughput{pvc_namespace="arc-runners",pvc="renamed-runner-hhhhh-tmp"}'
-        values: '100000000x9 stale'
+        values: '100000000x19 stale'
       - series: 'container_fs_writes_bytes_total{namespace="arc-runners-website",pod="renamed-iiiii",container="runner"}'
-        values: '0+1000000000x10'
+        values: '0+500000000x20'
     alert_rule_test:
       - eval_time: 2h
         alertname: CIRunnerWritesUnattributed
         exp_alerts:
           - exp_labels: {severity: warning, layer: longhorn, namespace: arc-runners, workload: homelab-infra-ci}
           - exp_labels: {severity: warning, layer: container, namespace: arc-runners-website, workload: website}
+
+  # Le même volume vu par deux longhorn-manager (reprise) : 80 Go, pas 160.
+  - name: serie-dupliquee
+    interval: 30s
+    input_series:
+      - series: 'longhorn_volume_write_throughput{pod="longhorn-manager-a",volume="pvc-9",pvc_namespace="arc-runners",pvc="homelab-infra-ci-arc-runner-jjjjj-tmp"}'
+        values: '133333333x19 stale'
+      - series: 'longhorn_volume_write_throughput{pod="longhorn-manager-b",volume="pvc-9",pvc_namespace="arc-runners",pvc="homelab-infra-ci-arc-runner-jjjjj-tmp"}'
+        values: '133333333x19 stale'
+    promql_expr_test:
+      - expr: kubeops:ci_longhorn_writes_bytes:1d
+        eval_time: 2h
+        exp_samples:
+          - {labels: 'kubeops:ci_longhorn_writes_bytes:1d{workload="homelab-infra-ci"}', value: 79999999800}
+    alert_rule_test:
+      - {eval_time: 2h, alertname: CIRunnerWritesAboveReference, exp_alerts: []}
 YAML
 
 (cd "$work" && "$promtool" check rules ci.rules.yaml >/dev/null) || fail "reason=invalid_rules"
@@ -211,5 +236,11 @@ mutate ancien-calcul-cadvisor depassement-reference "$total" 'sum(kubeops:ci_con
 mutate couches-additionnees 'name: normal' "$total" \
   '(sum(kubeops:ci_longhorn_writes_bytes:1d) + sum(kubeops:ci_container_writes_bytes:1d)) >'
 # Une moyenne étendue à 24 h au lieu d'une somme d'échantillons.
-mutate moyenne-24h pod-court 'sum_over_time(' 'avg_over_time(' '[1d]) * 60' '[1d]) * 86400'
-echo 'CI_WRITES_PROMTOOL=PASS (7 cas, 3 mutations)'
+mutate moyenne-24h pod-court 'sum_over_time(' 'avg_over_time(' '[1d]) * 30' '[1d]) * 86400'
+# La couche conteneur sans seuil : website pourrait écrire sans limite.
+mutate conteneur-sans-seuil CIRunnerContainerWritesAboveCeiling \
+  'sum(kubeops:ci_container_writes_bytes:1d) >' 'sum(kubeops:ci_longhorn_writes_bytes:1d) >'
+# Un volume vu deux fois compté deux fois.
+mutate sans-dedoublonnage 'name: serie-dupliquee' 'max by (volume, pvc_namespace, pvc)' 'sum by (volume, pvc_namespace, pvc)'
+
+echo 'CI_WRITES_PROMTOOL=PASS (8 cas, 5 mutations)'

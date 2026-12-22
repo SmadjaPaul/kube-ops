@@ -162,23 +162,23 @@ attribute_workload() { # attribute_workload <vecteur>
 }
 
 # Octets sur les volumes Longhorn. La source est une jauge (octets/s) relevée à
-# pas fixe : somme des échantillons x 60 s. La sous-requête lit la jauge brute,
+# pas fixe : somme des échantillons x 30 s, le pas de collecte de Longhorn. La sous-requête lit la jauge brute,
 # pas la règle kubeops:ci_longhorn_write_bytes:rate : le rapport reste exact
 # pendant les 24 h qui suivent la création de la règle. À n'exécuter que sur le
 # Prometheus du cluster : Grafana Cloud ne marque pas la fin des séries fédérées
 # et une sous-requête y compte plusieurs fois le même échantillon.
 longhorn_volume() { # longhorn_volume <agrégat instantané>
-  printf 'sum_over_time((%s)[%sd:1m]) * 60' "$1" "$days"
+  printf 'sum_over_time((%s)[%sd:30s]) * 30' "$1" "$days"
 }
 # Le nom du PVC éphémère est `<pod runner>-<volume>` : mêmes suffixes que le pod.
-longhorn_vector="label_replace(longhorn_volume_write_throughput{pvc_namespace=~\"${ns_regex}\",pvc=~\"(${pod_regex})-runner-.+\"}, \"pod\", \"\$1\", \"pvc\", \"(.+)\")"
+longhorn_vector="label_replace(max by (volume, pvc_namespace, pvc) (longhorn_volume_write_throughput{pvc_namespace=~\"${ns_regex}\",pvc=~\"(${pod_regex})-runner-.+\"}), \"pod\", \"\$1\", \"pvc\", \"(.+)\")"
 writes_vector="increase(container_fs_writes_bytes_total{namespace=~\"${ns_regex}\",pod=~\"(${pod_regex})-.+\",container!=\"\",container!=\"POD\"}[${days}d])"
 oom_vector="max_over_time(kube_pod_container_status_last_terminated_reason{reason=\"OOMKilled\",namespace=~\"${ns_regex}\",pod=~\"(${pod_regex})-.+\"}[${days}d])"
 evictions_vector="max_over_time(kube_pod_status_reason{reason=\"Evicted\",namespace=~\"${ns_regex}\",pod=~\"(${pod_regex})-.+\"}[${days}d])"
 
 query_writes_workload="$(longhorn_volume "sum by (workload) ($(attribute_workload "$longhorn_vector"))")"
 query_writes_container="sum by (workload) ($(attribute_workload "$writes_vector"))"
-query_writes_namespace="$(longhorn_volume "sum by (namespace) (label_replace(longhorn_volume_write_throughput{pvc_namespace=~\"${ns_regex}\"}, \"namespace\", \"\$1\", \"pvc_namespace\", \"(.+)\"))")"
+query_writes_namespace="$(longhorn_volume "sum by (namespace) (label_replace(max by (volume, pvc_namespace, pvc) (longhorn_volume_write_throughput{pvc_namespace=~\"${ns_regex}\"}), \"namespace\", \"\$1\", \"pvc_namespace\", \"(.+)\"))")"
 query_oom="count by (workload) ($(attribute_workload "$oom_vector > 0"))"
 query_evictions="count by (workload) ($(attribute_workload "$evictions_vector > 0"))"
 
@@ -374,7 +374,7 @@ render() {
 - Fenêtre : $days jour(s) se terminant le $now
 $source_line
 $origin_line
-- Écritures Longhorn : seule mesure comparée aux bases, qui en viennent. Couche conteneur : mesure séparée, non additionnée (un double compte des mêmes octets n'est pas exclu).
+- Écritures Longhorn : estimation (jauge relevée toutes les 30 s), seule mesure comparée aux bases, qui en viennent. Couche conteneur : mesure séparée, non additionnée (un double compte des mêmes octets n'est pas exclu).
 - Écritures en Go/jour : volume de la fenêtre divisé par $days jour(s). 1 Go = 10^9 octets.
 
 ## Écritures, OOM et évictions par workload

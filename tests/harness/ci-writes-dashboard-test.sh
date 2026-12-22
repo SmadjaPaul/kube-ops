@@ -83,6 +83,7 @@ for record in 'kubeops:ci_longhorn_writes_bytes:1d' 'kubeops:ci_longhorn_writes_
 done
 
 for alert in CIRunnerWritesAboveReference CIRunnerWritesAboveCeiling CIRunnerWritesUnattributed \
+  CIRunnerContainerWritesAboveReference CIRunnerContainerWritesAboveCeiling \
   CIRunnerOOMKilled CIRunnerEvicted; do
   jq -e --arg alert "$alert" \
     '[.[0].spec.groups[].rules[] | select(.alert == $alert) | .labels.severity] | length == 1' \
@@ -103,18 +104,28 @@ for base in 134000000000 290000000000; do
     "$rules_json" >/dev/null || fail "reason=alert_without_baseline base=$base"
 done
 
-# Les bases viennent de la métrique Longhorn : aucune expression qui porte une
-# base (alerte ou panneau) ne lit la couche conteneur.
-for file in "$rules_json" "$json"; do
-  jq -e '[.. | .expr? // empty | strings
-      | select((contains("134000000000") or contains("290000000000")) and (startswith("vector(") | not))]
-    | length >= 2 and all(contains("kubeops:ci_longhorn_writes_bytes:1d") and (contains("container") | not))' \
-    "$file" >/dev/null || fail "reason=baseline_on_wrong_metric file=$file"
-done
+# Les bases viennent de la métrique Longhorn : les alertes de référence et de
+# plafond et les panneaux la lisent. La couche conteneur garde ses deux alertes
+# distinctes, aux mêmes valeurs.
+jq -e '[.[0].spec.groups[].rules[] | select(.alert // "" | contains("Above")) | {(.alert): .expr}] | add == {
+    CIRunnerWritesAboveReference: "sum(kubeops:ci_longhorn_writes_bytes:1d) > 134000000000",
+    CIRunnerWritesAboveCeiling: "sum(kubeops:ci_longhorn_writes_bytes:1d) > 290000000000",
+    CIRunnerContainerWritesAboveReference: "sum(kubeops:ci_container_writes_bytes:1d) > 134000000000",
+    CIRunnerContainerWritesAboveCeiling: "sum(kubeops:ci_container_writes_bytes:1d) > 290000000000"
+  }' "$rules_json" >/dev/null || fail "reason=baseline_on_wrong_metric file=$rules"
+jq -e '[.panels[].targets[]?.expr
+    | select((contains("134000000000") or contains("290000000000")) and (startswith("vector(") | not))]
+  | length >= 2 and all(contains("kubeops:ci_longhorn_writes_bytes:1d") and (contains("container") | not))' \
+  "$json" >/dev/null || fail "reason=baseline_on_wrong_metric file=$dashboard"
 
-# Le facteur 60 des volumes vaut l'intervalle du groupe qui échantillonne.
+# Le facteur 30 des volumes vaut l'intervalle du groupe qui relève la jauge, et
+# le pas de collecte de Longhorn.
 jq -e '[.[0].spec.groups[] | select(any(.rules[]; .record == "kubeops:ci_longhorn_write_bytes:rate")) | .interval]
-  == ["1m"]' "$rules_json" >/dev/null || fail "reason=sampling_interval"
+  == ["30s"]' "$rules_json" >/dev/null || fail "reason=sampling_interval"
+jq -e '[.[0].spec.groups[].rules[].expr | select(contains("sum_over_time(")) | contains("[1d]) * 30")]
+  | length == 3 and all' "$rules_json" >/dev/null || fail "reason=sampling_factor"
+[[ "$(yq -r '.metrics.serviceMonitor.interval' k8s/infrastructure/storage/longhorn/values.yaml)" == 30s ]] ||
+  fail "reason=longhorn_scrape_interval"
 
 # Les quatre familles de métriques mesurées (Longhorn, cAdvisor et
 # kube-state-metrics).

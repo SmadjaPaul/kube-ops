@@ -90,7 +90,7 @@ printf '%s\n' "$queries" | grep -qF 'kube_pod_status_reason' ||
   fail "reason=query_missing_evictions"
 printf '%s\n' "$queries" | grep -q 'sum by (workload) (label_replace' ||
   fail "reason=no_workload_attribution"
-[[ "$(printf '%s\n' "$queries" | grep -c 'sum_over_time((sum by .*longhorn_volume_write_throughput.*)\[1d:1m\]) \* 60$')" -eq 2 ]] ||
+[[ "$(printf '%s\n' "$queries" | grep -c 'sum_over_time((sum by .*longhorn_volume_write_throughput.*)\[1d:30s\]) \* 30$')" -eq 2 ]] ||
   fail "reason=longhorn_query_shape"
 printf '%s\n' "$queries" | grep -q 'count by (workload) (label_replace' ||
   fail "reason=no_workload_attribution_events"

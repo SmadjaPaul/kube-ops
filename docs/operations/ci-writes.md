@@ -38,10 +38,16 @@ PLT-935 ; la valeur comparée à ces bases vient de Prometheus, pas de l'hôte.
 
 **Métrique d'origine.** Les bases ont été relevées sur les volumes Longhorn
 (`longhorn_volume_write_throughput`), le 2026-12-14 : 133,3 Go pour le namespace
-`arc-runners` (homelab-infra-ci) et 290,0 Go pour website. Seule cette métrique
-leur est donc comparée. Jusqu'au 2026-12-22, les alertes les comparaient à la
+`arc-runners` (homelab-infra-ci) et 290,0 Go pour website. Les alertes
+`CIRunnerWritesAboveReference` et `CIRunnerWritesAboveCeiling` lisent donc cette
+métrique. Jusqu'au 2026-12-22, les alertes les comparaient à la
 couche conteneur (cAdvisor), qui ne rend qu'une fraction de ces octets : elles
-étaient aveugles.
+étaient aveugles aux volumes.
+
+**Couche conteneur.** Elle garde deux alertes distinctes aux mêmes valeurs,
+`CIRunnerContainerWritesAboveReference` et `CIRunnerContainerWritesAboveCeiling`. Ici
+134 et 290 Go/jour sont des garde-fous, pas des bases mesurées : website n'a plus de
+volume, un emballement n'apparaîtrait que dans cette couche.
 
 **Par workload ou pour le total.** PLT-885 a relevé chaque base pour un seul
 workload (134 : homelab-infra-ci, 290 : website avant le passage de ses dossiers en
@@ -64,7 +70,7 @@ Les six règles d'enregistrement lues par le tableau de bord :
 
 | Série | Sens |
 | --- | --- |
-| `kubeops:ci_longhorn_writes_bytes:1d` | octets écrits sur les volumes Longhorn en 24 h, par workload ; **seule série comparée aux bases** |
+| `kubeops:ci_longhorn_writes_bytes:1d` | octets écrits sur les volumes Longhorn en 24 h, par workload ; **série comparée aux bases** |
 | `kubeops:ci_longhorn_writes_bytes_namespace:1d` | même volume par namespace `arc-*`, tous scale sets compris |
 | `kubeops:ci_container_writes_bytes:1d` | octets écrits par la couche conteneur (cAdvisor) en 24 h, par workload |
 | `kubeops:ci_container_writes_bytes_namespace:1d` | même volume par namespace |
@@ -72,18 +78,20 @@ Les six règles d'enregistrement lues par le tableau de bord :
 | `kubeops:ci_evictions:1d` | pods runner évincés par workload |
 
 Une septième règle, `kubeops:ci_longhorn_write_bytes:rate`, est intermédiaire : le
-débit par namespace et par scale set, relevé toutes les 60 s. Les fenêtres de 24 h
+débit par namespace et par scale set, relevé toutes les 30 s. Les fenêtres de 24 h
 lisent ces quelques séries au lieu de centaines de PVC éphémères par jour.
 
 Les séries `kubeops:ci_writes_bytes:1d` et `kubeops:ci_writes_bytes_namespace:1d`
 n'existent plus : leur nom ne disait pas la couche. Elles s'appellent
 `kubeops:ci_container_writes_bytes:1d` et `..._namespace:1d`.
 
-Les cinq alertes : `CIRunnerWritesAboveReference` (warning, 134 Go/jour),
-`CIRunnerWritesAboveCeiling` (critical, 290 Go/jour), `CIRunnerWritesUnattributed`
+Les sept alertes : `CIRunnerWritesAboveReference` (warning, 134 Go/jour) et
+`CIRunnerWritesAboveCeiling` (critical, 290 Go/jour) sur les volumes Longhorn,
+`CIRunnerContainerWritesAboveReference` (warning, 134 Go/jour) et
+`CIRunnerContainerWritesAboveCeiling` (critical, 290 Go/jour) sur la couche conteneur, `CIRunnerWritesUnattributed`
 (warning : un namespace écrit alors que son workload n'a aucune série attribuée ; le
-label `layer` dit dans quelle couche, et avec `layer="longhorn"` les deux alertes de
-volume sous-estiment le total), `CIRunnerOOMKilled`,
+label `layer` dit dans quelle couche, les deux alertes de cette couche sous-estiment
+alors le total), `CIRunnerOOMKilled`,
 `CIRunnerEvicted`.
 
 ## Produire le rapport versionné
@@ -103,7 +111,7 @@ valeurs réellement lues.
 
 | Mesure | Source |
 | --- | --- |
-| Écritures Longhorn | somme sur 24 h de la jauge `longhorn_volume_write_throughput` (octets/s) relevée toutes les 60 s, multipliée par 60 |
+| Écritures Longhorn | somme sur 24 h de la jauge `longhorn_volume_write_throughput` (octets/s) relevée toutes les 30 s (le pas de collecte de Longhorn), multipliée par 30 ; un volume vu par deux longhorn-manager compte une fois |
 | Couche conteneur | `increase(container_fs_writes_bytes_total{...}[1d])`, pseudo-conteneur `POD` exclu (les écritures du pod sont déjà celles de ses conteneurs) |
 | Attribution par workload | le nom du pod runner porte le nom du scale set (`<scale-set>-...`), celui du PVC éphémère aussi (`<scale-set>-runner-<id>-<work\|tmp>`) |
 | OOM | `max_over_time(kube_pod_container_status_last_terminated_reason{reason="OOMKilled"}[1d]) > 0`, compté par pod |
@@ -130,9 +138,13 @@ porte pas sur 24 h.
 
 ## Limites connues
 
-- Le volume Longhorn est une estimation : la jauge est instantanée et relevée toutes
-  les 60 s. Une rafale entre deux relevés échappe ou est surestimée ; un pod de moins
-  d'une minute peut n'avoir aucun relevé. Ce sont des octets logiques, pas l'usure du
+- Le volume Longhorn est une estimation : la jauge du moteur ne porte que sur la
+  dernière seconde et elle est relevée toutes les 30 s. Une rafale entre deux relevés
+  échappe ou est surestimée ; un pod de moins de 30 s peut n'avoir aucun relevé.
+  Incertitude estimée : environ 30 Go sur 200 pour le 2026-12-21, avec les relevés
+  toutes les 60 s de Grafana Cloud (racine de la somme des carrés des relevés x 60 s,
+  relevés supposés indépendants) ; un relevé toutes les 30 s la réduit. Un
+  dépassement de 134 Go de quelques Go n'est donc pas significatif. Ce sont des octets logiques, pas l'usure du
   disque. Un arrêt de Prometheus fait sous-estimer la fenêtre.
 - Après la création de `kubeops:ci_longhorn_write_bytes:rate`, la fenêtre de 24 h se
   remplit en 24 h : les alertes et le tableau sous-estiment pendant ce temps. Le script
