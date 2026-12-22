@@ -1021,6 +1021,8 @@ class Triage:
                 self.touched.add(identifier)
                 self.log(identifier, f"Done, {proof}")
                 return True
+            if self.slice_budget_spent(issue, started):
+                return True
             if verdict in ("blocked", "said", "transient"):
                 return self.unreadable_proof(issue, attachment, verdict, detail) or wrote
             if self.verifying(tasks, identifier):
@@ -1080,6 +1082,44 @@ class Triage:
             except (TriageError, ValueError, KeyError, TypeError, AttributeError):
                 return None
         return stops
+
+    def slice_budget_spent(self, issue, started):
+        """D-2026-12-17-01, next slice (PLT-642) : the pull request is merged and does not close the ticket. The
+        turn budget is counted on the ticket tasks without a pull request created after its last task with one ;
+        a second stop waits for Paul. True when the ticket was written."""
+        identifier = issue["identifier"]
+        if "wip:optio" not in label_names(issue):
+            return False
+        own = self.ticket_tasks(identifier)
+        delivered = max((t.get("createdAt") or "" for t in own if t.get("prUrl") or t.get("prNumber")), default="")
+        current = [t for t in own if not t.get("prUrl") and not t.get("prNumber")
+                   and not (t.get("title") or "").startswith(f"[{identifier}]{VERIFY_SUFFIX}")
+                   and not (t.get("createdAt") and t["createdAt"] < delivered)]
+        current.sort(key=lambda t: t.get("completedAt") or t.get("updatedAt") or "")
+        stops = self.turn_stops(current)
+        if stops is None:
+            self.counts["errors"] += 1
+            self.log(identifier, "historique des reprises illisible : relu au prochain passage")
+            return False
+        if sum(stops) < 2:
+            return False
+        key = f"tentatives épuisées {clean(current[-1].get('id'), 40)}"
+        if self.seen(issue, key):
+            return False
+        self.comment(issue, f"{key} : budget de requêtes épuisé deux fois (error_max_turns) sur la tranche suivante. "
+                     "Geste attendu : lire la dernière session Optio, puis préciser le critère de fin ou découper le "
+                     "ticket, et retirer Needs-operator ; le dispatch ne crée plus de tâche pour cette tranche.", "block")
+        self.add_label(issue, "Needs-operator")
+        todo = self.state_id(issue, "unstarted", "Todo")
+        if started and todo:
+            self.update(issue, {"stateId": todo, "assigneeId": None})
+            for label in nodes(issue.get("labels")):
+                if label["name"].startswith("wip:") and label["name"] != "wip:optio":
+                    self.remove_label(issue, label["id"])
+        self.counts["blocked"] += 1
+        self.touched.add(identifier)
+        self.log(identifier, "budget de tours épuisé sur la tranche suivante : attend Paul")
+        return True
 
     def bounded_retry(self, issue, started):
         """PLT-533: every task of the ticket ended without a pull request. The ticket is released with a dated

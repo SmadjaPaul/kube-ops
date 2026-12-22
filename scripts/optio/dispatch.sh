@@ -1463,14 +1463,21 @@ plan_retries() {
                ($task.retryCount // 0 | tonumber? // 0)] | max) as $retries
           | ([$n, 1] | max) + ([0, $retries + 1 - ([($ends | length), 1] | max)] | max)
         end;
+    def has_no_pr: ((.prUrl // "") == "") and (((.prNumber // 0) | tostring) == "0");
     (reduce $histories[] as $h ({}; .[$h.id] = $h)) as $read
-    # Une entrée par tâche ; le budget de tours est celui du ticket, sur ses tâches sans PR.
+    # Dernière tâche à PR de chaque ticket : elle clôt la tranche (PLT-642).
+    | (reduce ($tasks[0][] | select(has_no_pr | not)) as $p ({};
+        ($p.title // "" | ticket_id) as $t
+        | if $t == "" then . else .[$t] = ([.[$t] // "", ($p.createdAt // "")] | max) end)) as $delivered
+    # Une entrée par tâche ; le budget de tours est celui de la tranche : les tâches sans PR du ticket créées
+    # après sa dernière tâche à PR. Date inconnue : la tâche compte.
     | [$tasks[0][]
         | (.id | tostring) as $id | $read[$id] as $h
         | {id: $id, name: (.title // ""), ticket: (.title // "" | ticket_id),
            unread: ($h != null and $h.events == null),
-           counted: (((.prUrl // "") == "") and (((.prNumber // 0) | tostring) == "0")
-                     and ((.title // "") | verification | not)),
+           counted: (has_no_pr and ((.title // "") | verification | not)
+                     and (((.createdAt // "") != ""
+                           and .createdAt < ($delivered[.title // "" | ticket_id] // "")) | not)),
            stops: turn_stops(.; $h.events // [])}] as $all
     | ([$all[] | select(.unread) | .ticket]) as $blind
     | map(((.repo // "") | ascii_downcase) as $r
@@ -1507,13 +1514,15 @@ plan_retries() {
     | {eligible: map(select(.skip == null)),
        skipped: map(select(.skip != null) | {id: .name, reason: .skip}),
        # Le sélecteur compte les mêmes exécutions, par tâche.
-       turnStops: (reduce $all[] as $a ({}; .[$a.id] = $a.stops)),
+       turnStops: (reduce $all[] as $a ({}; .[$a.id] = (if $a.counted then $a.stops else 0 end))),
        # Historique illisible, ou tâche arrêtée sur ce budget dont le ticket n a pas pu être vérifié : le ticket
        # attend le passage suivant, sans tâche neuve.
        pending: (map(select((.ticket == null and (.again | not) and (.noretry | not) and (.events < 0 or .count < .ceiling))
                             or (.turns and .events < 0))
                      | .name) + [$all[] | select(.unread) | .name] | unique),
-       blocked: map(select(.kind == "ticket" and .ticket == null and (.noretry or .again or (.events >= 0 and .count >= .ceiling)))
+       blocked: map(select(.kind == "ticket" and .ticket == null and (.noretry or .again or (.events >= 0 and .count >= .ceiling
+                            # Arrêt sur le budget dont la relance reste due : une tâche neuve peut partir.
+                            and ((.turns and .agentType == "pi") | not))))
                     | ([.name | match("^\\[([A-Za-z][A-Za-z0-9]*-[0-9]+)\\]")] | .[0].captures[0].string) as $i
                     | {identifier: $i, key: ($i + " " + .id), prUrl: "",
                        reason: (if .noretry then $noretry_reason elif .again then $turns_reason

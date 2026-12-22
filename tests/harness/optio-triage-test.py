@@ -1439,6 +1439,32 @@ class TriageTest(unittest.TestCase):
         world = self.turns_pass(tasks, {"t1": earlier})
         self.assertEqual([("id-PLT-1", "l-Needs-operator")], self.labelled(world))
 
+    def test_next_slice_turn_budget_waits_for_paul(self):
+        # D-2026-12-17-01 : slice 1 delivered (merged pull request), the budget is counted on the slice after it.
+        delivered = dict(task("PLT-1"), id="t0", createdAt="2026-11-02T00:00:00.000Z")
+
+        def stopped(number, day):
+            return dict(self.dead("PLT-1", number, "failed", error=self.TURNS),
+                        createdAt=f"2026-11-{day:02d}T00:00:00.000Z")
+
+        retried = [{"trigger": "user_retry"}]
+        cases = {
+            "one stop": ([delivered, stopped(2, 3)], {}, False),
+            "stopped before the delivery": ([stopped(1, 1), delivered, stopped(2, 3)], {}, False),
+            "no stop": ([delivered], {}, False),
+            "retried in place": ([delivered, stopped(2, 3)], {"t2": retried}, True),
+            "two tasks": ([delivered, stopped(2, 3), stopped(3, 4)], {}, True),
+        }
+        for state in ("unstarted", "started"):
+            for name, (tasks, events, waits) in cases.items():
+                with self.subTest(name, state=state):
+                    ticket = issue("PLT-1", state=state, labels=["wip:optio"],
+                                   attachments={"nodes": [pr("PLT-1", kind="contributes")]})
+                    world = World([ticket], tasks=tasks, prs={"1": "merged"})
+                    world.events = events
+                    self.run_pass(world)
+                    self.assertEqual(waits, ("id-PLT-1", "l-Needs-operator") in self.labelled(world))
+
     def test_unreadable_retry_history_is_an_error_and_writes_nothing(self):
         for name, reply in (("HTTP 500", 500), ("events is not a list", {})):
             with self.subTest(name):

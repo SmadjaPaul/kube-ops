@@ -402,6 +402,13 @@ def dead_ticket_task:
 # PLT-603, assoupli : un budget de requêtes épuisé repart une fois à neuf ; au second, ticket à découper.
 def turns_hit: ((.errorMessage // "") | tostring | test("error_max_turns"));
 
+# D-2026-12-17-01 : arrêts sur le budget de la tranche en cours. Une tâche qui a une PR ne compte pas ; le
+# dispatch met à 0 (turnStops) les tâches d'une tranche livrée depuis.
+def turn_budgets_spent:
+  [.[] | select((.name | test("^\\[[^]]*\\] vérification RUNTIME") | not)
+      and (.hadPr | not) and .prUrl == "" and .prNumber == null)
+    | .turnStops // (if turns_hit then 1 else 0 end)] | add // 0;
+
 # PLT-750 : le verdict de quota. Le dispatch le transmet (quotaFailure) ; sinon il est
 # recalculé ici, sur le message d'origine, avec le module partagé.
 def quota_failure:
@@ -476,7 +483,7 @@ def quota_failure:
         {reason: (if $hold_reason != "" then $hold_reason else "label en attente : " + $hold_label end)}
       elif $reprise and ($attempts >= $max_attempts or ($own | length) >= $max_tasks) then
         {reason: ("tentatives épuisées : " + ($own | length | tostring) + " tâches finies sans PR")}
-      elif $reprise and ([$own[] | .turnStops // (if turns_hit then 1 else 0 end)] | add // 0) >= 2 then
+      elif ($reprise or $next) and ($own | turn_budgets_spent) >= 2 then
         {reason: "budget de requêtes épuisé deux fois (error_max_turns) : ticket à découper"}
       elif $reprise then null
       elif $next and $no_pr >= $max_attempts then {reason: "plafond de tâches sans PR atteint"}

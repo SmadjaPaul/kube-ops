@@ -2634,10 +2634,16 @@ for variant in "outage-then-turns;quota turns;1;0" "turns-then-turns;turns turns
   # shellcheck disable=SC2086
   runs $causes >"$dir/optio-events.json"
   write_tasks "$dir" "[$pi_turns_task]"
+  followup "$dir" unstarted none
+  sed -i.bak 's/PLT-552/PLT-900/g' "$dir/linear-followup.json"
   run_dispatch "$dir" --apply
   expect_rc "$dir" 0 "turns-history-$label"
   expect_counter "$dir" retried "$retried" "turns-history-$label"
   expect_counter "$dir" created "$created" "turns-history-$label"
+  # Commentaire seulement quand rien ne repart : une tâche neuve partie n'est pas annoncée comme un arrêt.
+  noticed=0
+  case "$label" in turns-then-turns | cause-unknown) noticed=1 ;; esac
+  expect_counter "$dir" notices "$noticed" "turns-history-$label"
   cases=$((cases + 1))
 done
 
@@ -3888,6 +3894,35 @@ expect_posts "$dir" "/api/tasks" 1 tranche
 jq -e '.title == "[PLT-642] Suite (tranche 2)"' <<<"$(body_of "$dir" "/api/tasks")" >/dev/null ||
   fail "reason=unexpected_tranche_title body=$(body_of "$dir" "/api/tasks")"
 cases=$((cases + 1))
+
+# D-2026-12-17-01, tranche suivante : tranche 1 livrée. Un arrêt de la tranche 2 donne une relance ; au second,
+# aucune relance ni tâche neuve. Un arrêt d'une tranche livrée depuis ne compte plus.
+delivered='task("t1"; "[PLT-642] Suite"; "completed") + {createdAt: "2026-01-02T00:00:00.000Z",
+  prNumber: 440, prUrl: "https://github.com/SmadjaPaul/kube-ops/pull/440"}'
+stopped='task("t2"; "[PLT-642] Suite (tranche 2)"; "failed") + {agentType: "pi",
+  createdAt: "2026-01-03T00:00:00.000Z", completedAt: "2026-01-03T01:00:00.000Z",
+  errorMessage: "max_turns: Pi turn limit reached (150) (error_max_turns)"}'
+old_stop='task("t0"; "[PLT-642] Suite"; "needs_attention") + {createdAt: "2026-01-01T00:00:00.000Z",
+  errorMessage: "max_turns: Pi turn limit reached (150) (error_max_turns)"}'
+# étiquette | tâches | exécutions de t2 | relances sur place | tâches neuves
+for variant in "first-stop|$delivered, $stopped|turns|1|0" "second-stop|$delivered, $stopped|turns turns|0|0" \
+  "stop-before-delivery|$old_stop, $delivered, $stopped|turns|1|0" \
+  "outages-then-turns|$delivered, $stopped|quota quota turns|0|1" \
+  "normal|$delivered|turns|0|1"; do
+  IFS='|' read -r label list causes retried created <<<"${variant//$'\n'/ }"
+  dir="$(tranche_case "tranche-turns-$label" "$partial" true)"
+  write_tasks "$dir" "[$list]"
+  # shellcheck disable=SC2086
+  runs $causes >"$dir/optio-events.json"
+  jq '.data.issues.nodes[0] | {data: {issues: {nodes: [{identifier, priority, archivedAt: null, assignee: null,
+    state: {type: "unstarted", name: "Todo"}, labels: {nodes: [{name: "wip:optio"}]}, relations: {nodes: []},
+    inverseRelations: {nodes: []}}]}}}' "$dir/linear.json" >"$dir/linear-retry.json"
+  run_dispatch "$dir" --apply
+  expect_rc "$dir" 0 "tranche-turns-$label"
+  expect_counter "$dir" retried "$retried" "tranche-turns-$label"
+  expect_posts "$dir" "/api/tasks" "$created" "tranche-turns-$label"
+  cases=$((cases + 1))
+done
 
 # Refus : « Fixes », pas de « Reste : », PR non mergée, ticket en cours, autre claim,
 # deuxième PR jointe illisible ou attachments paginés (échec fermé).

@@ -67,6 +67,8 @@ supprime rien, ne merge rien et n'écrit rien dans Optio (requêtes `GET` seulem
    par le dispatch (tâche Pi en échec) ou tentative neuve. Au second (deux tâches, ou une tâche relancée sur place) :
    `Needs-operator`. Seules comptent les exécutions arrêtées par ce budget, lues dans `GET /api/tasks/:id/events` ;
    la règle et le cas de la cause inconnue sont dans [optio-dispatch.md](optio-dispatch.md#budget-par-tâche-plt-603).
+   Tranche suivante (PLT-642) : le budget se compte par tranche ; après une PR mergée qui ne ferme pas le ticket,
+   un second arrêt des tâches créées depuis pose aussi `Needs-operator`.
    Historique illisible : erreur comptée et aucune écriture,
    sauf `Needs-operator` si le plafond de tentatives est déjà atteint.
    **Plafonds du runner Pi** (PLT-667) — le runner nomme le plafond atteint : `max_turns: Pi turn limit reached

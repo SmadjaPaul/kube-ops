@@ -537,6 +537,9 @@ deux relances.
   dépôt admis sur Pi n'est pas relancée (PLT-639). Une reprise de PR (`[REPRISE …]`) arrêtée par ce budget n'est
   pas recréée sur la même tête. Les corrections (3 au plus) et les vérifications (3 au plus) gardent leur
   règle.
+  **Par tranche** : une PR livrée clôt la tranche (PLT-642). Le budget compte les tâches sans PR du ticket créées
+  après sa dernière tâche à PR ; la tranche livrée ne compte pas. Au second arrêt de la tranche suivante, aucune
+  relance ni tâche neuve ; quand la PR précédente est mergée, le triage pose `Needs-operator`.
   **Ce qui compte** : une exécution dont la cause nomme `error_max_turns` avant la fin de stderr. Une panne de
   quota ou de pod ne consomme rien, même après plusieurs reprises. Optio efface `errorMessage` à la reprise : la
   cause des exécutions passées est lue dans le `message` des événements `failed` et `needs_attention` de chaque

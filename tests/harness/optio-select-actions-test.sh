@@ -307,6 +307,26 @@ jq -e '(.create_tasks | length) == 0 and (.skipped[0].reason | test("error_max_t
   fail "reason=second_relaunch_after_retry out=$(cat "$pi_turns/out.json")"
 
 # --repos limite les tickets aux dépôts configurés dans Optio.
+# D-2026-12-17-01, tranche suivante (PLT-642) : le budget de tours se compte par tranche. La tranche livrée ne
+# compte pas ; au second arrêt de la tranche en cours, aucune tâche neuve.
+next_turns="$tmp/next-turns"
+mkdir -p "$next_turns"
+jq -n '{data: {issues: {nodes: [{identifier: "PLT-900", title: "Reprise", description: "Dépôt: kube-ops",
+  priority: 2, labels: {nodes: [{name: "wip:optio"}]},
+  nextTranche: ["https://github.com/SmadjaPaul/kube-ops/pull/1"]}]}}}' >"$next_turns/linear.json"
+# nom | arrêts de la tranche livrée | arrêts de la tranche suivante (- : pas de tâche) | tâches attendues
+for variant in "delivered-only|0|-|1" "delivered-had-stops|2|-|1" "first-stop|0|1|1" "second-stop|0|2|0"; do
+  IFS='|' read -r label first second want <<<"$variant"
+  jq -n --argjson first "$first" --arg second "$second" '{works: ([{name: "[PLT-900] Reprise", state: "completed",
+      hadPr: true, turnStops: $first, errorMessage: (if $first > 0 then "(error_max_turns)" else "" end)}]
+    + if $second == "-" then [] else [{name: "[PLT-900] Reprise (tranche 2)", state: "failed", agentType: "pi",
+      turnStops: ($second | tonumber), errorMessage: "(error_max_turns)"}] end)}' >"$next_turns/work.json"
+  bash "$script" --linear "$next_turns/linear.json" --work "$next_turns/work.json" >"$next_turns/out.json" ||
+    fail "reason=script_failed case=next-turns-$label"
+  jq -e --argjson want "$want" '(.create_tasks | length) == $want' "$next_turns/out.json" >/dev/null ||
+    fail "reason=next_tranche_turn_budget case=$label out=$(cat "$next_turns/out.json")"
+done
+
 jq -n '{data: {issues: {nodes: [
   {identifier: "PLT-950", title: "Site", description: "Dépôt: website\n", priority: 1},
   {identifier: "PLT-951", title: "Atlas", description: "Dépôt: Atlas\n", priority: 1}
