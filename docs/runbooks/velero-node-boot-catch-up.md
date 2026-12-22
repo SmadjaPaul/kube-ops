@@ -37,7 +37,7 @@ Deux alertes couvrent les volumes disparus. Elles ne se remplacent pas.
 
 Cette seconde alerte couvre ce que la première ignore — un pod absent au moment du backup (réplicas à 0, objet supprimé), un volume non demandé (annotation `backup.velero.io/backup-volumes` retirée), une ligne de log perdue (Alloy arrêté puis recréé avant lecture) : le backup est `Completed` sans `PodVolumeBackup` et sans avertissement Velero.
 
-Elle ne couvre pas un backup manuel au nom arbitraire (ses `PodVolumeBackup` ne sont pas rattachables à un Schedule : l'alerte peut sonner à tort dans les 2 h qui suivent) ni un Schedule qui n'attend aucun volume (`velero-daily-databases`, exclu).
+Elle ne couvre pas un backup manuel au nom arbitraire (ses `PodVolumeBackup` ne sont pas rattachables à un Schedule : l'alerte peut sonner à tort dans les 2 h qui suivent) ni un Schedule qui n'attend aucun volume (`velero-daily-databases`, `velero-daily-invoice-ninja` et `velero-daily-auth`, exclus).
 
 Le compteur Alloy est retiré 25 h après le dernier volume sauté, ou au redémarrage d'Alloy.
 

@@ -238,3 +238,32 @@ jobs:
             done
           done
           images/arc-ci-runner/check-pins.sh "$repos"
+
+  # Image reellement deployee : `--local` lit le manifeste du runner, absent d'un
+  # runner heberge. Scale set sans jeton Kubernetes et aucun secret (PLT-442).
+  local:
+    runs-on: kube-ops-pr-ci-arc
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compare kube-ops with the running runner image
+        shell: bash
+        run: |
+          set -euo pipefail
+          manifest=/etc/arc-ci-runner/tools.json
+          # drift.py --local rend 0 meme en cas de derive ou de comparaison ignoree :
+          # seule une sortie vide prouve l'absence de derive.
+          if ! out="$(python3 -I /usr/local/share/arc-ci-runner/drift.py --local . --manifest "$manifest" 2>&1)"; then
+            printf '%s\n' "$out"
+            echo '::error title=ARC_DRIFT_LOCAL::arret anormal de drift.py, voir le message ci-dessus.'
+            exit 1
+          fi
+          if [ -n "$out" ]; then
+            printf '%s\n' "$out"
+            echo '::error title=ARC_DRIFT_LOCAL::derive ou comparaison ignoree, voir le message ci-dessus.'
+            exit 1
+          fi
+          tools="$(python3 -I -c 'import json, sys; print(len(json.load(open(sys.argv[1]))))' "$manifest")"
+          echo "ARC_DRIFT_LOCAL=PASS aucune derive, depot compare aux $tools outils de $manifest"

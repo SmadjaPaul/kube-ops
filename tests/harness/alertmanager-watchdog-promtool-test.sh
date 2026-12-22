@@ -34,6 +34,24 @@ trap 'rm -rf "$work"' EXIT
 
 rendered="$(render_root k8s/infrastructure/monitoring/prometheus-stack)" || fail "rendu kustomize impossible"
 
+# PLT-992 : toute alerte rendue porte `automation`, aucune recording rule ne le porte (un label
+# sur une serie enregistree casse les jointures du chart).
+bad="$(yq -o=json -I=0 'select(.kind == "PrometheusRule")' "$rendered" | jq -r '
+  .spec.groups[].rules[]
+  | if .alert then select(.labels.automation == null) | "alerte sans label : " + .alert
+    else select(.labels.automation != null) | "recording rule etiquetee : " + .record end')"
+[[ -z "$bad" ]] || fail "$bad"
+
+# PLT-992 : kubeApiserverBurnrate est actif mais absent de additionalRuleGroupLabels. L'exclusion
+# ne vaut que si son groupe rendu contient des recording rules et aucune alerte ; un groupe
+# renomme ou une alerte ajoutee par une montee du chart fait echouer ce controle.
+burnrate="$(yq -o=json -I=0 'select(.kind == "PrometheusRule")' "$rendered" | jq -rs '
+  [.[].spec.groups[] | select(.name == "kube-apiserver-burnrate.rules") | .rules[]]
+  | "alertes=\([.[] | select(.alert)] | length) recording=\([.[] | select(.record)] | length)"')"
+[[ "$burnrate" == "alertes=0 recording="[1-9]* ]] ||
+  fail "kube-apiserver-burnrate.rules sans label automation : $burnrate"
+echo "AUTOMATION_LABEL_EXCLUSION=PASS kube-apiserver-burnrate.rules $burnrate"
+
 # Toutes les regles rendues nommees Watchdog, sans leurs annotations (texte
 # amont, hors contrat).
 yq eval-all '
@@ -57,16 +75,18 @@ tests:
         exp_alerts:
           - exp_labels:
               severity: none
+              automation: investigate
       - eval_time: 24h
         alertname: Watchdog
         exp_alerts:
           - exp_labels:
               severity: none
+              automation: investigate
     promql_expr_test:
       - expr: ALERTS{alertname="Watchdog"}
         eval_time: 1h
         exp_samples:
-          - labels: ALERTS{alertname="Watchdog", alertstate="firing", severity="none"}
+          - labels: ALERTS{alertname="Watchdog", alertstate="firing", automation="investigate", severity="none"}
             value: 1
 YAML
 

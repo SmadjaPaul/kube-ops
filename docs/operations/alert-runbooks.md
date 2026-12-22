@@ -4,6 +4,17 @@ Chaque alerte d'une règle locale porte un `runbook_url` : ici, sur son ancre, q
 
 Routage : `critical` va sur ntfy (téléphone). `warning` et `info` vont sur le receiver `null` : elles sont visibles dans Prometheus et Alertmanager, pas notifiées, sauf les `warning` `Optio.*` et `LonghornBackupOrphans`, envoyées sur ntfy. `InfoInhibitor` ne notifie jamais : sa règle du chart est désactivée (PLT-664), elle n'a aucune action ; l'inhibition réelle est celle d'Alertmanager (`inhibit_rules`), inchangée.
 
+Niveau d'automatisation (PLT-992, D-2026-12-21-02 de homelab-infra) : chaque alerte porte un label `automation`, contrôlé par `tests/harness/prometheus-rule-contract-test.sh`.
+
+| Niveau | Qui agit |
+|---|---|
+| `reflex` | une action fixe et réversible, sans LLM (ex. garde quota du dispatch pour `MiniMaxQuotaWindowExhausted`) |
+| `investigate` | une investigation Grafana Assistant en lecture seule, puis un ticket ; niveau par défaut des règles du chart |
+| `runbook:<nom>` | un correctif connu, par PR ou par une skill existante ; aucune alerte aujourd'hui (rotation des jetons : PLT-994) |
+| `human` | Paul : geste physique, jeton à recréer, achat, suppression ou décision. Une sauvegarde en échec n'est jamais relancée automatiquement |
+
+Le label décrit le niveau voulu ; il ne déclenche rien par lui-même. Vers Grafana : Alloy exporte déjà `ALERTS{alertstate="firing"}` avec tous les labels. Une seule règle Grafana Cloud relira les alertes `severity="critical"` et `automation="investigate"` (homelab-infra `terraform/grafana-cloud`, PLT-975). Aucun récepteur Alertmanager n'est ajouté.
+
 PLT-664 (top 5 du bruit d'alertes, 30/11/2026) : `ArgoCDOrphanedResourcesPresent` et `InfoInhibitor` sont retirées (état permanent sans action possible). `KubeJobFailed`, `KubeJobNotCompleted` et `KubePdbNotEnoughHealthyPods` sont portées par `k8s/infrastructure/monitoring/prometheus-stack/batch-pdb-rules.yaml` : même métrique, fenêtre utile au lieu d'un état permanent.
 
 ### LonghornBackupOrphans
@@ -193,11 +204,12 @@ PLT-664 (top 5 du bruit d'alertes, 30/11/2026) : `ArgoCDOrphanedResourcesPresent
 - **Action** : remettre le pod Running, puis lancer un backup depuis le Schedule ou attendre le passage suivant. Vérifier un `PodVolumeBackup` `Completed` par volume attendu. L'alerte s'éteint 25 h après le dernier volume sauté, ou au redémarrage d'Alloy : son extinction ne prouve pas un backup complet. Détail et limites : [velero-node-boot-catch-up.md](../runbooks/velero-node-boot-catch-up.md).
 
 ### VeleroBackupWithoutPodVolumes
-- **Signal** : un backup réussi d'un Schedule qui attend des volumes (tous les Schedule de `velero` sauf `velero-daily-databases` et `velero-daily-invoice-ninja` (retiré, PLT-737), qui ne sauvegardent que des ressources Kubernetes) est `Completed` sans aucun `PodVolumeBackup` terminé. Les volumes attendus ne sont pas sauvegardés : le pod était absent au moment du backup, ou son volume n'a pas été demandé.
+- **Signal** : un backup réussi d'un Schedule qui attend des volumes (tous les Schedule de `velero` sauf `velero-daily-databases`, `velero-daily-invoice-ninja` (retiré, PLT-737) et `velero-daily-auth` (seuls volumes : des `emptyDir` exclus ; base dans CNPG, PLT-995), qui ne sauvegardent que des ressources Kubernetes) est `Completed` sans aucun `PodVolumeBackup` terminé. Les volumes attendus ne sont pas sauvegardés : le pod était absent au moment du backup, ou son volume n'a pas été demandé.
 - **Première vérification** : `get backups -n velero` (dernier backup `Completed` du Schedule), puis `get podvolumebackups -n velero -l velero.io/backup-name=<backup>` (aucun objet) et `get pods -n <ns>` (pod absent, ou `Pending`/`Unknown`).
 - **Action** : remettre le pod Running, puis relancer un backup du Schedule (`velero backup create --from-schedule <schedule>`) et vérifier qu'un `PodVolumeBackup` `Completed` est créé par volume attendu. Un backup `Completed` sans `PodVolumeBackup` n'est pas une sauvegarde des volumes.
 - **Limites** :
-  - Le compteur des `PodVolumeBackup` vient du node-agent : sans PodMonitor `node-agent`, aucune série n'est scrapée et l'alerte sonne sur chaque backup réussi. Vérifier le scrape avant de traiter l'alerte.
+  - Le compteur des `PodVolumeBackup` vient du node-agent : sans PodMonitor `node-agent`, aucune série n'est scrapée et l'alerte sonne sur chaque backup réussi. Vérifier le scrape avant de traiter l'alerte. Une cible `up` ne suffit pas : `scrape_samples_post_metric_relabeling{job="velero/node-agent"}` doit être supérieur à 0 après un backup (PLT-995).
+  - Un `emptyDir` copié compte comme un `PodVolumeBackup` : si un PVC manque mais qu'un `emptyDir` du même Schedule est copié, l'alerte reste muette.
   - Un `PodVolumeBackup` récent se détecte par le nombre de séries PVB (une par `PodVolumeBackup`) comparé à celui d'il y a 2 h : un backup manuel des 2 h précédentes fait taire l'alerte, et un backup manuel au nom arbitraire (hors convention `<schedule>-<horodatage>`) produit des `PodVolumeBackup` non attribuables à un Schedule : l'alerte peut sonner à tort dans les 2 h qui suivent ce backup.
   - Détail et limites : [velero-node-boot-catch-up.md](../runbooks/velero-node-boot-catch-up.md).
 
