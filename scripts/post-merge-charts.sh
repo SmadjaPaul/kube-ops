@@ -18,7 +18,7 @@ roots() { # SHA [BASE] : dossiers d'apps homelab touchees dont une kustomization
   while read -r app; do
     for dir in k8s/applications/*/"$app"; do
       [[ -d $dir ]] || continue
-      if find "$dir" -name 'kustomization.y*ml' -not -path '*/charts/*' -exec grep -lE '^[[:space:]]*helmCharts:' {} + | grep -q .; then
+      if [[ -n $(find "$dir" -name 'kustomization.y*ml' -not -path '*/charts/*' -exec grep -lE '^[[:space:]]*helmCharts:' {} +) ]]; then
         printf '%s\n' "$dir"
       fi
     done
@@ -47,6 +47,9 @@ case "${1:-}" in
     tar -tzf "$2" | awk '!/^k8s\/applications\/[^\/]+\/([^\/]+\/)+charts\// || /(^|\/)\.\.(\/|$)/ {bad=1} END {exit bad || NR == 0}' ||
       { echo "ERROR: chemin inattendu dans l'archive des charts" >&2; exit 1; }
     tar -tvzf "$2" | awk '!/^[-d]/ {bad=1} END {exit bad}' || { echo "ERROR: lien ou type inattendu dans l'archive des charts" >&2; exit 1; }
+    # Plafond avant extraction (valeurs du runner : 50 Mo extraits, 5000 entrees).
+    tar --numeric-owner -tvzf "$2" | awk -v b="${CHARTS_MAX_BYTES:-52428800}" -v n="${CHARTS_MAX_ENTRIES:-5000}" '{s += $3} s > b || NR > n {bad=1; exit} END {exit bad}' ||
+      { echo "ERROR: archive des charts trop grande" >&2; exit 1; }
     tar -xzf "$2" --no-same-owner; echo "CHARTS_UNPACKED=yes" ;;
   *) sed -n '9,12s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
 esac

@@ -120,6 +120,8 @@ jobs:
             # before..after: every commit of the push counts, not only the tip (PLT-398).
             bash scripts/post-merge-verify.sh --only-cluster homelab "$GITHUB_SHA" --timeout 600 --base "$EVENT_BEFORE" || true
           fi
+          # A crash writes no decision: fail, so that `alert` notifies (a FAIL verdict has a decision and its own path).
+          grep -q '^decision=.' "$GITHUB_OUTPUT" || { echo "::error::post-merge-verify stopped without a decision"; exit 1; }
   verify-oke:
     if: ${{ vars.POST_MERGE_VERIFY_ENABLED == 'true' }}
     runs-on: kube-ops-oke-arc
@@ -154,6 +156,8 @@ jobs:
           else
             bash scripts/post-merge-verify.sh --only-cluster oracle-a1 "$GITHUB_SHA" --timeout 600 --base "$EVENT_BEFORE" || true
           fi
+          # A crash writes no decision: fail, so that `alert` notifies (a FAIL verdict has a decision and its own path).
+          grep -q '^decision=.' "$GITHUB_OUTPUT" || { echo "::error::post-merge-verify stopped without a decision"; exit 1; }
   revert:
     needs: verify
     if: ${{ github.event_name == 'push' && needs.verify.outputs.decision == 'REVERT' }}

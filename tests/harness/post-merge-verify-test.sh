@@ -184,8 +184,17 @@ bash scripts/post-merge-charts.sh unpack "$tmp/good.tgz" >/dev/null; [[ -f k8s/a
 rm -rf k8s/applications/media/withchart/sub/charts
 tar -czf "$tmp/bad.tgz" -C "$a" k8s/applications/media/withchart/sub/charts scripts/app-test.sh
 ln -s /etc/passwd "$a/k8s/applications/media/withchart/sub/charts/x-1/x/link"; tar -czf "$tmp/link.tgz" -C "$a" k8s/applications/media/withchart/sub/charts
-for bad in bad link; do
-  if bash scripts/post-merge-charts.sh unpack "$tmp/$bad.tgz" >/dev/null 2>&1; then echo "FAIL: archive $bad accepted"; exit 1; fi
+# `..` : le chemin commence sous charts/ puis en sort ; -P et --transform gardent le nom tel quel.
+rm "$a/k8s/applications/media/withchart/sub/charts/x-1/x/link"
+tar -P -czf "$tmp/dotdot.tgz" --transform 's#^scripts/#k8s/applications/media/withchart/sub/charts/../../../../../../scripts/#' -C "$a" scripts/app-test.sh
+grep -qF 'charts/../../' <<<"$(tar -tPzf "$tmp/dotdot.tgz")" || { echo "FAIL: dotdot fixture lost its path"; exit 1; }
+# Plafonds : la bonne archive est refusee des qu'elle depasse la taille ou le nombre d'entrees.
+if CHARTS_MAX_BYTES=2 bash scripts/post-merge-charts.sh unpack "$tmp/good.tgz" >/dev/null 2>&1; then echo "FAIL: size cap ignored"; exit 1; fi
+if CHARTS_MAX_ENTRIES=2 bash scripts/post-merge-charts.sh unpack "$tmp/good.tgz" >/dev/null 2>&1; then echo "FAIL: entry cap ignored"; exit 1; fi
+for bad in bad:chemin link:lien dotdot:chemin; do
+  why=${bad#*:}; bad=${bad%%:*}
+  if out=$(bash scripts/post-merge-charts.sh unpack "$tmp/$bad.tgz" 2>&1); then echo "FAIL: archive $bad accepted"; exit 1; fi
+  expect "ERROR: $why" # notre garde, pas seulement celle de tar
   [[ ! -e k8s/applications/media/withchart/sub/charts && ! -e scripts/app-test.sh ]] || { echo "FAIL: archive $bad extracted"; exit 1; }
 done
 # Un resultat non prouve laisse un avis sur le run ; un PASS n'en laisse pas.
@@ -193,6 +202,26 @@ export GITHUB_ACTIONS=true GITHUB_STEP_SUMMARY="$tmp/summary"; : >"$GITHUB_STEP_
 FX_APPTEST=PASS run 0 --dry-run "$nc_sha"; refute "::warning"; [[ ! -s $GITHUB_STEP_SUMMARY ]]
 FX_APPTEST=BLOCKED run 0 --dry-run "$nc_sha"; expect "::warning title=Post-merge NON PROUVE::"; expect "POST_MERGE=BLOCKED"; grep -q 'app_test_BLOCKED_no_revert' "$GITHUB_STEP_SUMMARY"
 unset GITHUB_ACTIONS GITHUB_STEP_SUMMARY
+# Un arret sans decision fait echouer le job (sinon `alert` ne previent pas) ; un FAIL decide le laisse vert.
+python3 -I - "$repo_root/.github/workflows/post-merge-verify.yaml" "$tmp" <<'PY'
+import sys, yaml
+jobs = yaml.safe_load(open(sys.argv[1]))["jobs"]
+for job in ("verify", "verify-oke"):
+    steps = [s["run"] for s in jobs[job]["steps"] if "post-merge-verify.sh" in s.get("run", "")]
+    assert len(steps) == 1, job
+    open(f"{sys.argv[2]}/step-{job}.sh", "w").write(steps[0])
+PY
+w="$tmp/wf"; mkdir -p "$w/scripts"
+for s in ci-install-tools kubectl-ro; do echo 'exit 0' >"$w/scripts/$s.sh"; done
+for job in verify verify-oke; do
+  for case in crash:1 decided:0; do
+    if [[ $case == crash:1 ]]; then echo 'exit 2' >"$w/scripts/post-merge-verify.sh"
+    else echo 'echo decision=ESCALATE >>"$GITHUB_OUTPUT"; exit 1' >"$w/scripts/post-merge-verify.sh"; fi
+    : >"$tmp/wf-output"; rc=0
+    out=$(cd "$w" && GITHUB_OUTPUT="$tmp/wf-output" GITHUB_EVENT_NAME=push GITHUB_SHA=x EVENT_BEFORE=y RUNNER_TEMP="$tmp" bash -e "$tmp/step-$job.sh" 2>&1) || rc=$?
+    [[ $rc == "${case#*:}" ]] || { echo "FAIL: $job $case rc=$rc"; echo "$out"; exit 1; }
+  done
+done
 
 # --- OKE (PLT-407): argocd-app.oracle-a1.yaml -> app-<name>, cluster=oracle-a1, checked on oracle-a1, never reverted
 echo o1 >>k8s/applications/tools/okeapp/d.yaml; oke=$(commit "feat(tools): okeapp")
