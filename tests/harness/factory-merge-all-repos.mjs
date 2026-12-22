@@ -110,6 +110,10 @@ test("chemins réservés du dépôt : refus path_outside_mandate ; policy-check 
   const harness = policyFor("SmadjaPaul/agent-harness").paths;
   for (const f of ["plugins/harness-core/hooks/secret-output-guard.py", "plugins/x/hooks/a.sh", "policy.yml", "scripts/policy_check.py",
     "renovate.json5", "factory/contracts/a.json", "factory/harnesses/pi/role-envelope.mjs", "plugins/harness-core/bin/mcp-secret.py",
+    "factory/role-release.json", "factory/scripts/measure-review.sh", "factory/scripts/review-eval.mjs",
+    "agents/eval/skillopt/loop.py", "agents/eval/corpus/alerts.json", "evals/scenarios/friction-add.json", "evals/run.py",
+    "scripts/verify_adoption.py", "tests/test_skillopt_loop.py", "tests/test_verify_adoption.py", "tests/test_budget.py",
+    "tests/budget.test.sh",
     ".claude/settings.json", ".mcp.json", ".github/workflows/policy-check.yml", "AGENTS.md"]) {
     assert.equal(allowedPath(f, harness), false, f);
   }

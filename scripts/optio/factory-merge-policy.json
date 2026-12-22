@@ -19,7 +19,10 @@
         "factory/harnesses/pi/extensions/bash-and-path-guard.mjs", "factory/harnesses/pi/extensions/deny-all-tools.mjs",
         "factory/harnesses/pi/extensions/git-command-guard.mjs", "factory/harnesses/pi/extensions/loop-and-budget-guard.mjs",
         "factory/harnesses/pi/extensions/secret-output-guard.mjs", "factory/harnesses/pi/review-verdict.mjs",
-        "factory/harnesses/pi/role-envelope.mjs", "factory/contracts/"] }
+        "factory/harnesses/pi/role-envelope.mjs", "factory/contracts/",
+        "factory/role-release.json", "factory/scripts/measure-review.sh", "factory/scripts/review-eval.mjs",
+        "agents/eval/", "evals/", "scripts/verify_adoption.py", "tests/test_skillopt_loop.py", "tests/test_verify_adoption.py",
+        "tests/test_budget.py", "tests/budget.test.sh"] }
     },
     {
       "repo": "SmadjaPaul/website", "base": "main", "enabled": true, "protection": "none", "review": "none",

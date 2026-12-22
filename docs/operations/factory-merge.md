@@ -82,6 +82,10 @@ Un seul moteur pour tous les dépôts du registre (section suivante). Une PR par
 - mandat (élargi le 17/12/2026, décision de Paul, mode autonome) : tout chemin non réservé, hors fichiers cachés, `MANDAT`, `AGENTS.md`, `CLAUDE.md` et documents qu'ils citent ;
   `pr-scope-check.sh` du commit épinglé (`--strict` : 400 lignes, 15 fichiers, sans exclusion ni justification, chemins réservés). `docs/operations/` est exclu :
   des agents admins y suivent des commandes. Élargir ce mandat demande une PR relue ;
+- garde-fou de l'improver (PLT-982) : une PR qui modifie une skill et un test ou une éval dans le même diff est
+  refusée (`skill_and_test`). Les jeux d'éval et tâches tenues à l'écart, les juges et leurs tests, les seuils d'adoption
+  (McNemar, taille), les hooks, les permissions et les budgets sont des chemins réservés (`out_of_scope`,
+  `path_outside_mandate`) : leur merge reste à Paul ;
 - `factory-review` : dernière exécution de l'App 6102460 sur la tête exacte, `success`, titre `factory-review: pass` ;
 - les quatre checks de PLT-131 et tout check requis au vert dans **chaque** suite de la tête (une relance dans sa
   suite remplace) ; aucun check en cours ou en échec. Un run rouge ou annulé d'une autre suite : nouveau commit ;
@@ -89,6 +93,26 @@ Un seul moteur pour tous les dépôts du registre (section suivante). Une PR par
 - protections vues par son propre jeton : verrou `update` présent et isolé, contournable par lui en mode
   `pull_request` ; **tout autre ruleset `current_user_can_bypass: never`** ; sinon il ne merge rien ;
 - permissions de l'App inchangées. Seconde lecture complète, puis PR (base, SHA, tête) et `main` relus avant le merge.
+
+## Garde-fous de l'improver (PLT-982)
+
+Ce moteur ne merge une PR de la boucle d'amélioration (`/harness-improve`) que si elle ne touche aucun garde-fou
+de sa propre évaluation : jeux d'éval et tâches tenues à l'écart, juges, seuils d'adoption (McNemar, taille),
+hooks, permissions et budgets, ni les tests qui les gardent (`pr-scope-check.sh` pour kube-ops, `reserved` du
+registre pour les autres dépôts). Les branches `skillopt/` ne passent pas par ce moteur : leur préfixe n'est pas
+dans le registre.
+
+Une PR qui modifie une skill et un test ou une éval (`tests/`, `test/`, `evals/`, `agents/eval/`, `*.test.*`) dans
+le même diff est aussi refusée (`skill_and_test`). La règle juge une PR à la fois : deux PR successives relèvent
+de la revue.
+
+La liste `reserved` d'agent-harness a une jumelle, `policy.yml` de ce dépôt. Tout ajout ici demande une PR jumelle
+là-bas, réservée à Paul elle aussi. Ces règles prennent effet quand `MERGE_COMMIT`
+(`k8s/optional/factory-review/merge-cronjob.yaml`) avance sur un commit qui les porte.
+
+Avant le merge de Paul d'une PR qui touche un garde-fou, une revue contradictoire est exigée : un relecteur
+autre que l'auteur relit le diff avec pour but de montrer comment il affaiblit le garde-fou, et écrit sa
+conclusion dans la PR. Sans cette revue, Paul ne merge pas.
 
 ## Registre des politiques (PLT-639)
 
