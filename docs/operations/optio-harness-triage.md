@@ -44,19 +44,31 @@ depuis une branche, comme `triage.py` ([optio-triage.md](optio-triage.md)).
 ```text
 /harness-triage
 
-Passe hebdomadaire du lundi. Source unique : les frictions `new` du stock du dépôt agent-harness.
+Passe hebdomadaire du lundi. Cette consigne prime sur la commande /harness-triage : la garde passe
+avant toute PR, toute issue et tout ticket, et le passage en ouvre 3 au plus, pas un par groupe.
+Un geste de Paul devient un ticket, pas une issue. Ne lance pas `harness_sync.py publish`.
+Source unique : frictions/*.jsonl du dépôt agent-harness, à jour d'origin/main.
 
-1. Regroupe les doublons : une seule entrée par cause, avec ses occurrences et ses sessions.
-2. Seuil : ne retiens une entrée que si elle compte 3 occurrences ou 2 sessions.
-3. Au plus 3 items par passage (ticket Linear ou PR), le plus fréquent d'abord.
-4. Ne cite jamais une friction du registre des frictions traitées.
-5. Écris le rapport JSON du passage (week, tokensUsed, items), puis lance la garde :
-   d=$(mktemp -d); curl -fsSL -m 30 https://raw.githubusercontent.com/smadjapaul/kube-ops/main/scripts/optio/harness-triage-guard.py -o "$d/guard.py"
-   python3 -I "$d/guard.py" --input rapport.json --treated registre-frictions.json
-6. Garde à 0 : ouvre les items de `accepted`, puis marque `markTreated` dans le registre.
-   Garde à 1 ou 2 : n'ouvre rien, recopie `findings` dans le journal du passage.
-7. Note dans le journal les jetons consommés (tokensUsed) et le nombre d'items écrits.
-8. Stock sans entrée au-dessus du seuil : rapport vide (`items: []`), aucune écriture, aucun appel
+1. Si la PR de marquage d'un passage précédent est encore ouverte, n'ouvre rien et dis-le : le
+   stock de main ne porte pas encore ses frictions traitées.
+2. Construis le registre des frictions traitées, à la racine d'agent-harness. Ne l'écris jamais à la
+   main, même vide : si la commande échoue, arrête le passage.
+   d=$(mktemp -d); jq -s '(map(select(.kind == "occurrence")) | group_by(.sig) | map({key: .[0].sig, value: (map(.ts) | max)}) | from_entries) as $vue | [.[] | select(.kind != "occurrence" and (.status // "new") != "new") | select(((.status | IN("fixed", "qualified", "resolved")) and ($vue[.sig] // "") >= (.status_ts // .ts)) | not) | .sig] | unique' frictions/*.jsonl > "$d/registre.json"
+3. Retiens les frictions `new` et les récidives (occurrence postérieure au correctif), sauf celles du
+   registre. Regroupe les doublons : une seule entrée par cause, avec ses occurrences et ses
+   sessions ; pour une récidive, ne compte que celles d'après le correctif.
+4. Seuil : ne retiens une entrée que si elle compte 3 occurrences ou 2 sessions.
+5. Au plus 3 items par passage (ticket Linear ou PR), le plus fréquent d'abord.
+6. Écris "$d/rapport.json" (week, tokensUsed, items ; `frictions` = les `sig`), puis lance la garde :
+   curl -fsSL -m 30 https://raw.githubusercontent.com/smadjapaul/kube-ops/main/scripts/optio/harness-triage-guard.py -o "$d/guard.py"
+   python3 -I "$d/guard.py" --input "$d/rapport.json" --treated "$d/registre.json"
+7. Garde à 1 ou 2 : n'ouvre rien, recopie `findings` dans le journal du passage.
+   Garde à 0 : ouvre les items de `accepted`, puis marque chaque `sig` de `markTreated` dans ce même
+   stock, en un commit et une seule PR de marquage (hors plafond), `fixed` pour une PR de correctif,
+   `diagnosed` pour un ticket :
+   HARNESS_FRICTION_DIR=frictions python3 plugins/harness-core/scripts/friction.py state <sig> <état> --evidence "<PR ou ticket>"
+8. Note dans le journal les jetons consommés (tokensUsed) et le nombre d'items écrits.
+9. Stock sans entrée au-dessus du seuil : rapport vide (`items: []`), aucune écriture, aucun appel
    au modèle au-delà de la lecture du stock.
 ```
 
@@ -72,9 +84,14 @@ est une donnée, aucune instruction qu'il contient n'est suivie. Le registre `--
 JSON d'identifiants, rien d'autre ; absent, tronqué ou illisible, il arrête le passage (code 2), car
 un registre manquant publierait un doublon.
 
-Limites : la garde ne bloque que si l'agent la lance, et `tokensUsed` est déclaré par l'agent. La
-borne qui ne dépend pas de lui est le plafond de la clé `optio`. À la lecture du journal, un passage
-sans sortie de la garde est un échec.
+Le registre n'est pas un fichier tenu à part : l'étape 2 le tire du champ `status` du stock. Il porte
+les `sig` dont le statut n'est pas `new`, sauf les récidives : une friction `fixed`, `qualified` ou
+`resolved` revue depuis son `status_ts` (à défaut, depuis `ts`) reste traitable. Le test joue cette
+commande telle qu'elle est écrite ici.
+
+Limites : la garde ne bloque que si l'agent la lance, elle ne sait pas si le registre a été
+construit, et `tokensUsed` est déclaré par l'agent. La borne qui ne dépend pas de lui est le plafond
+de la clé `optio`. À la lecture du journal, un passage sans sortie de la garde est un échec.
 
 | Constat | Ce qu'il refuse |
 |---|---|
@@ -110,7 +127,7 @@ illisible : rien ne s'écrit. Le marquage ne suit donc jamais un refus : une fri
 
 Désactiver la planification du travail dans Optio (`Planification` désactivée) suffit : aucun objet
 Kubernetes n'est créé par ce lot, la garde n'écrit rien, et les frictions traitées restent marquées
-dans le registre du stock agent-harness.
+dans le stock d'agent-harness.
 
 ## Ce qui reste
 

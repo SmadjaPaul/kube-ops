@@ -197,4 +197,40 @@ for bad in '["F-7", "F-8"' '{"treated":["F-7"]' '{"treated": ["F-7"]}' 'F-7' '[7
   expect_rc 2
 done
 
+# 10. Registre construit par la commande du document, jouée telle quelle sur un stock synthétique :
+# ni `new`, ni récidive (occurrence après le correctif) ; `diagnosed`, `issue` et `garde` y restent.
+filtre="$(sed -n "s/^ *d=\$(mktemp -d); jq -s '\(.*\)' frictions\/\*\.jsonl > .*/\1/p" "$doc")"
+[[ -n "$filtre" ]] || fail "reason=registry_command_missing"
+cat >"$tmp/stock.jsonl" <<'JSONL'
+{"sig":"neuve","ts":"2026-12-01T00:00:00Z","status":"new"}
+{"sig":"neuve","ts":"2026-12-02T00:00:00Z","kind":"occurrence"}
+{"sig":"sans-date","ts":"2026-12-01T00:00:00Z","status":"fixed"}
+{"sig":"calme","ts":"2026-12-01T00:00:00Z","status":"fixed","status_ts":"2026-12-05T00:00:00Z"}
+{"sig":"calme","ts":"2026-12-04T00:00:00Z","kind":"occurrence"}
+{"sig":"recidive","ts":"2026-12-01T00:00:00Z","status":"fixed","status_ts":"2026-12-05T00:00:00Z"}
+{"sig":"recidive","ts":"2026-12-04T00:00:00Z","kind":"occurrence"}
+{"sig":"recidive","ts":"2026-12-06T00:00:00Z","kind":"occurrence"}
+{"sig":"ticket","ts":"2026-12-01T00:00:00Z","status":"diagnosed","status_ts":"2026-12-05T00:00:00Z"}
+{"sig":"ticket","ts":"2026-12-06T00:00:00Z","kind":"occurrence"}
+{"sig":"issue","ts":"2026-12-01T00:00:00Z","status":"issue"}
+{"sig":"garde","ts":"2026-12-01T00:00:00Z","status":"garde"}
+JSONL
+jq -s "$filtre" "$tmp/stock.jsonl" >"$tmp/registre.json" || fail "reason=registry_command_failed"
+jq -e '. == ["calme", "garde", "issue", "sans-date", "ticket"]' "$tmp/registre.json" >/dev/null ||
+  fail "reason=registry_content got=$(jq -c . "$tmp/registre.json")"
+jq '.items[0].frictions = ["recidive", "neuve"]' "$tmp/clean.json" >"$tmp/recidive.json"
+run_guard "$tmp/recidive.json" "$tmp/registre.json"
+expect_rc 0
+jq '.items[0].frictions = ["ticket"]' "$tmp/clean.json" >"$tmp/deja.json"
+run_guard "$tmp/deja.json" "$tmp/registre.json"
+expect_rc 1
+expect_finding friction-deja-traitee
+# Un stock illisible ne donne pas un registre vide : la garde refuse le fichier produit.
+printf '{"sig":\n' >"$tmp/casse.jsonl"
+if jq -s "$filtre" "$tmp/casse.jsonl" >"$tmp/registre-casse.json" 2>/dev/null; then
+  fail "reason=broken_stock_accepted"
+fi
+run_guard "$tmp/clean.json" "$tmp/registre-casse.json"
+expect_rc 2
+
 echo "OPTIO_HARNESS_TRIAGE_GUARD=PASS"
