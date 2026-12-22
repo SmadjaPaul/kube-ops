@@ -1,15 +1,13 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
-# PLT-676 (option B) : revues Pi hors d'Optio. Synchronisé par Argo (lot 5a) mais inerte : CronJob suspendu. Lot 5c : Secrets
-# `factory-review-github-app` et `factory-review-role-key` montés (créés par Paul, absents de Git), RUNNER_COMMIT
-# épinglé sur le runner câblé (5b). Activation (`suspend: false`) = PR séparée, après canari relu
-# (docs/operations/optio-review-job.md). Seul Secret géré ici : la clé Agentgateway des revues (ExternalSecret, lot 4).
+# PLT-676 (option B) : revues Pi hors d'Optio. PLT-1002 : le CronJob suspendu `review-runner`, son compte, son Role et
+# ses scripts sont retirés ; la porte de revue `factory-review-gate` (PLT-768) porte les revues. Restent les deux
+# namespaces, le compte `review-job`, les politiques réseau et les ExternalSecrets (la clé Agentgateway des revues,
+# lot 4, et l'identifiant de tirage de l'image privée). Voir docs/operations/optio-review-job.md.
 resources:
   - namespaces.yaml
   - serviceaccounts.yaml
-  - review-runner-rbac.yaml
   - networkpolicy.yaml
-  - review-runner-cronjob.yaml
   - gate-cronjob.yaml
   - merge-cronjob.yaml
   - externalsecret.yaml

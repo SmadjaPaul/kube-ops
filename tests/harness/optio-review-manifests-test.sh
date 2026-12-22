@@ -120,13 +120,9 @@ admitted_refs() {
   for v in factory-review factory-review factory-review factory-review-control factory-review factory-review-control; do
     echo "$proj: $v"
   done
-  # PLT-683 : Job manuel du CronJob review-runner (identité agent-operator), voir cronjob-run.tsv.
+  # PLT-1002 : plus aucun objet agent-operator dans factory-review-control (Role, RoleBinding, VAP retirés).
   echo "$root/infrastructure-project.yaml: factory-review-control"
   echo "$root/apps-project.yaml: !factory-review-control"
-  local ao='./k8s/infrastructure/security/agent-operator'
-  for v in factory-review-control factory-review-control; do echo "$ao/cronjob-run-infra.yaml: $v"; done
-  for v in factory-review-control factory-review-control; do echo "$ao/validatingadmissionpolicy.yaml: $v"; done
-  echo "$ao/validatingadmissionpolicy.yaml: ['factory-review-control/review-runner', 'home-assistant/ha-agent-mcp-smoke', 'home-assistant/ha-agent-music-smoke', 'home-assistant/ha-mcp-token-rotate', 'music-assistant/ma-reconcile-apply', 'music-assistant/ma-reconcile-plan', 'music-assistant/ma-sync', 'velero/ha-restore-drill']"
   for v in factory-review-job-guard factory-review-job-guard factory-review-job-guard factory-review; do echo "$vap: $v"; done
   yq -r 'select(.kind == "ValidatingAdmissionPolicy") | .spec.validations[] | (.expression, .message)
     | select(. != null) | select(contains("factory-review")) | sub("\n"; " ")' "$repo_root/${vap#./}" |
@@ -154,8 +150,8 @@ jq -e '.spec.template.spec.project == "factory-review"
   and [.spec.generators[].git.directories[].path] == ["k8s/optional/factory-review"]
   and .spec.syncPolicy.preserveResourcesOnDeletion == true' "$tmp/appset.json" >/dev/null || fail "case=appset-bounds"
 cases=$((cases + 3))
-# Lot 5a : le CronJob du runner reste suspendu. PLT-768 : porte active. PLT-694 : mergeur en dry-run.
-has '[.[] | select(.kind == "CronJob") | [.metadata.name, .spec.suspend]] | sort == [["factory-merge", false], ["factory-review-gate", false], ["review-runner", true]]' cronjob-suspended
+# PLT-1002 : le CronJob du relecteur est retiré. PLT-768 : porte active. PLT-694 : mergeur en dry-run.
+has '[.[] | select(.kind == "CronJob") | [.metadata.name, .spec.suspend]] | sort == [["factory-merge", false], ["factory-review-gate", false]]' cronjob-suspended
 # ExternalSecret de revue : jamais de spec.dataFrom (une seule clé nommée, pas d'extraction en bloc).
 # Sans ExternalSecret rendu (avant #2260), la garde est vide ; l'auto-test prouve qu'elle détecte.
 no_data_from='[.[] | select(.kind == "ExternalSecret") | .spec | has("dataFrom")] | any | not'
@@ -210,7 +206,7 @@ for ns in factory-review factory-review-control; do
     "$cw" >/dev/null 2>&1 || fail "case=clusterwide-exclusion ns=$ns"
   cases=$((cases + 1))
 done
-has '[.[].kind] | unique == ["CiliumNetworkPolicy", "CronJob", "ExternalSecret", "Namespace", "Role", "RoleBinding", "ServiceAccount"]' kinds
+has '[.[].kind] | unique == ["CiliumNetworkPolicy", "CronJob", "ExternalSecret", "Namespace", "ServiceAccount"]' kinds
 # Lot 4 : une seule source de Secret, la clé Agentgateway des revues, générée dans le cluster.
 has '[.[] | select(.kind == "ExternalSecret" and .spec.target.name == "factory-review-llm")] | length == 1 and .[0].metadata.namespace == "factory-review"
   and .[0].spec.secretStoreRef == {"kind": "ClusterSecretStore", "name": "k8s-agentgateway"}
@@ -223,20 +219,14 @@ has '[.[] | select(.kind == "ExternalSecret" and .spec.target.name == "factory-r
   and all(.spec.secretStoreRef == {"kind": "ClusterSecretStore", "name": "doppler-cluster"}
     and .spec.data == [{"secretKey": "token", "remoteRef": {"key": "APP_FACTORY_ARC_GHCR_READ_TOKEN"}}]
     and .spec.target.template.type == "kubernetes.io/dockerconfigjson")' ghcr-pull-secrets
-has '[.[] | select(.kind == "CronJob") | .spec.jobTemplate.spec.template.spec.imagePullSecrets] == [range(3) | [{"name": "factory-review-ghcr-pull"}]]' runner-pull-secret
+has '[.[] | select(.kind == "CronJob") | .spec.jobTemplate.spec.template.spec.imagePullSecrets] == [range(2) | [{"name": "factory-review-ghcr-pull"}]]' runner-pull-secret
 # Pod Security « restricted » sur les deux namespaces.
 has '[.[] | select(.kind == "Namespace") | .metadata.labels["pod-security.kubernetes.io/enforce"]] == ["restricted", "restricted"]' psa
 has '[.[] | select(.kind == "Namespace") | .metadata.name] | sort == ["factory-review", "factory-review-control"]' namespaces
 # Comptes de service : aucun jeton monté par défaut.
 has '[.[] | select(.kind == "ServiceAccount") | .automountServiceAccountToken] | all(. == false)' sa-no-token
-# Runner : droits bornés dans factory-review, aucun sur les Secrets, aucune suppression ni modification.
-has '[.[] | select(.kind == "Role")] | length == 2 and ([.[].metadata.namespace] | sort == ["factory-review", "factory-review-control"])' two-roles
-has '[.[] | select(.kind == "Role") | .rules[] | .resources[]] | index("secrets") == null' no-secrets
-has '[.[] | select(.kind == "Role" and .metadata.namespace == "factory-review") | .rules[] | .verbs[]] | all(IN("create", "get", "list", "watch"))' verbs
-# Registre : seul droit du runner dans factory-review-control, limité à une ConfigMap nommée (create sans nom, update nommé).
-has '[.[] | select(.kind == "Role" and .metadata.namespace == "factory-review-control") | .rules] == [[{"apiGroups": [""], "resources": ["configmaps"], "verbs": ["create"]}, {"apiGroups": [""], "resources": ["configmaps"], "resourceNames": ["factory-review-registry"], "verbs": ["get", "update"]}]]' registry-role
-has '[.[] | select(.kind == "Role") | .rules[] | select(.resources | index("pods/log")) | .verbs] == [["get"]]' pods-log
-has '[.[] | select(.kind == "RoleBinding") | .subjects] == [[{"kind": "ServiceAccount", "name": "review-runner", "namespace": "factory-review-control"}], [{"kind": "ServiceAccount", "name": "review-runner", "namespace": "factory-review-control"}]]' binding
+# PLT-1002 : plus aucun Role ni RoleBinding dans le dossier (ceux du relecteur sont retirés).
+has '[.[] | select(.kind == "Role" or .kind == "RoleBinding")] | length == 0' no-rbac
 # Réseau : refus par défaut dans les deux namespaces ; pods de revue vers DNS et Agentgateway seulement.
 has '[.[] | select(.kind == "CiliumNetworkPolicy") | select(.spec.endpointSelector == {}) | .metadata.namespace] | sort == ["factory-review", "factory-review-control"]' default-deny
 has '[.[] | select(.kind == "CiliumNetworkPolicy" and .metadata.namespace == "factory-review") | .spec.egress[]
@@ -295,10 +285,10 @@ has '[.[] | select(.kind == "CronJob") | select([.spec.jobTemplate.spec.template
 grep -qF 'les deux jobs `revert` et `merge-revert`' "$repo_root/docs/operations/factory-merge.md" || fail "case=revert-environment-jobs"
 cases=$((cases + 1))
 
-# PLT-683 : le projet Argo `infrastructure` autorise `factory-review-control` mais pas ses types. Seuls le Role et le
-# RoleBinding `agent-operator-cronjob-run` (Job manuel du relecteur) peuvent y être déployés depuis k8s/infrastructure.
+# PLT-1002 : plus aucun objet agent-operator dans factory-review-control ; le namespace ne garde que l'exclusion
+# réseau des essentiels du cluster.
 infra_files=$( (cd "$repo_root" && grep -rl 'factory-review-control' k8s/infrastructure || true) | LC_ALL=C sort | tr '\n' ' ')
-[ "$infra_files" = "k8s/infrastructure/network/policies/clusterwide/allow-cluster-essentials.yaml k8s/infrastructure/security/agent-operator/cronjob-run-infra.yaml k8s/infrastructure/security/agent-operator/cronjob-run.tsv k8s/infrastructure/security/agent-operator/validatingadmissionpolicy.yaml " ] ||
+[ "$infra_files" = "k8s/infrastructure/network/policies/clusterwide/allow-cluster-essentials.yaml " ] ||
   fail "case=infra-factory-review-control files=$infra_files"
 # Dans cronjob-run-infra.yaml, seuls des Role et RoleBinding (le VAP est un objet de cluster nommé par admitted-refs).
 infra_kinds=$(grep -h '^kind:' "$repo_root/k8s/infrastructure/security/agent-operator/cronjob-run-infra.yaml" | LC_ALL=C sort -u | tr '\n' ' ')
