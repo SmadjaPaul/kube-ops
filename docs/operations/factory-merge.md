@@ -109,6 +109,7 @@ Limites :
 
 - la règle juge une PR à la fois : deux PR successives relèvent de la revue ;
 - `skill_and_test` ne reconnaît une skill que sous un dossier `skills/` ;
+- `tests/harness/optio-pr-gate-test.sh` suit la revue ordinaire (PLT-609, décision de Paul du 02/12/2026) ;
 - `metrics/` d'agent-harness n'est pas réservé : des passages automatiques y écrivent leurs mesures ;
 - la revue contradictoire ci-dessous est une règle, aucun contrôle ne la vérifie.
 

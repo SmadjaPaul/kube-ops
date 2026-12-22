@@ -115,7 +115,8 @@ test("chemins réservés du dépôt : refus path_outside_mandate ; policy-check 
     "scripts/verify_adoption.py", "tests/test_skillopt_loop.py", "tests/test_verify_adoption.py", "tests/test_budget.py",
     "tests/budget.test.sh", "tests/test_evals_runner.py", "tests/evals-runner.test.sh", "tests/git-guard.test.sh",
     "tests/secret-output-guard.test.sh", "tests/test_ha_guard.py", "tests/test_policy.py", "tests/policy.test.sh",
-    "tests/test_mcp_secret.py", "factory/tests/fixtures/review-corpus.json", "factory/tests/guard-parity.test.mjs",
+    "tests/test_mcp_secret.py", "tests/test_optio_pod_git_guard.py", "tests/test_factory_main_guard.py",
+    "factory/tests/fixtures/review-corpus.json", "factory/tests/guard-parity.test.mjs",
     "factory/bench/worker-bench-corpus.json", "factory/scripts/worker-bench.mjs",
     ".claude/settings.json", ".mcp.json", ".github/workflows/policy-check.yml", "AGENTS.md"]) {
     assert.equal(allowedPath(f, harness), false, f);

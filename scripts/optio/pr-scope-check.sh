@@ -175,7 +175,6 @@ readonly RESERVED_PATHS=(
   'tests/harness/optio-review*'
   'tests/harness/local-review*'
   'tests/harness/review-runner*'
-  'tests/harness/optio-pr-gate*'
   'tests/harness/optio-pi-merge*'
   'tests/harness/optio-pr-scope*'
   'tests/agent-guard/'
