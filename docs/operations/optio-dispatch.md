@@ -537,6 +537,14 @@ deux relances.
   dépôt admis sur Pi n'est pas relancée (PLT-639). Une reprise de PR (`[REPRISE …]`) arrêtée par ce budget n'est
   pas recréée sur la même tête. Les corrections (3 au plus) et les vérifications (3 au plus) gardent leur
   règle.
+  **Ce qui compte** : une exécution dont la cause nomme `error_max_turns` avant la fin de stderr. Une panne de
+  quota ou de pod ne consomme rien, même après plusieurs reprises. Optio efface `errorMessage` à la reprise : la
+  cause des exécutions passées est lue dans le `message` des événements `failed` et `needs_attention` de chaque
+  tâche sans PR du ticket (`GET /api/tasks/:id/events`). Même règle dans `dispatch.sh` et `triage.py`. Cause
+  inconnue : quand la tâche elle-même est arrêtée par ce budget, une exécution passée sans cause enregistrée
+  compte aussi (pas de relance). Historique illisible : rien n'est relancé ni créé pour le ticket à ce passage.
+  Une reprise manuelle par Paul est une exécution comme une autre : seule sa cause compte. Les plafonds de
+  reprises sur place (2 ou 6) restent : après des pannes, la relance due peut passer par une tâche neuve.
 * **Revue** (PLT-603) : la consigne REVUE vise 30 requêtes, lit la PR par `gh pr view/diff/checks`, sans clone,
   test ni skill de tâche ; ce qu'elle ne peut pas juger est un défaut. C'est une consigne, pas un plafond.
 * **Brouillon** : une PR en brouillon n'est jamais relue. Quand plus aucun travail du ticket n'est actif, le ticket
@@ -661,7 +669,7 @@ En mode `--apply`, la première ligne décrit les actions **effectuées** ; en m
 | API Optio (`GET /api/repos`) | 1 par passage | jeton, en-tête |
 | API Optio (`GET /api/pull-requests`) | 1 par passage, 1 de plus avant les écritures | jeton, en-tête |
 | API Optio (`GET /api/pull-requests/status`) | 1 par PR à reprendre ou à clore | jeton, en-tête |
-| API Optio (`GET /api/tasks/:id/events`) | 1 par tâche en échec candidate | jeton, en-tête |
+| API Optio (`GET /api/tasks/:id/events`) | 1 par tâche en échec candidate et par autre tâche sans PR finie d'un ticket à faire | jeton, en-tête |
 | API Optio (`POST /api/tasks`, `/retry`, `/cancel`) | 1 par action | jeton, en-tête |
 | `raw.githubusercontent.com` (consignes, sélecteur) | 0 à 2 par passage | aucune, hors quota API |
 | API GitHub (`GET /repos/.../pulls`) | repli seulement | aucune, lecture publique |

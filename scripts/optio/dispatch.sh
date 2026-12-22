@@ -638,6 +638,7 @@ fetch_optio_tasks() {
   fi
   mv "$work_dir/tasks.tmp" "$work_dir/tasks.json"
   jq --arg pi_cause "$PI_QUOTA_CAUSE" "$quota_module"'[.[] | {
+        id: ((.id // "") | tostring),
         name: (.title // ""),
         state: (.state // ""),
         repoUrl: (.repoUrl // ""),
@@ -1251,7 +1252,7 @@ def has_pr:
 # PLT-750 : le verdict de quota est celui calculé à la lecture (quotaFailure).
 def limit_hit: (.quotaFailure // false);
 def infra_hit: ((.errorMessage // "") | tostring | test($infra_pattern; "i"));
-def turns_hit: ((.errorMessage // "") | tostring | test($turns_pattern));
+def turns_hit: ((((.errorMessage // "") | tostring | split("Agent stderr"))[0] // "") | test($turns_pattern));
 def candidate($kind; $pr; $sha):
   (.completedAt // .updatedAt // "") as $failed
   | (.errorMessage // "" | tostring) as $message
@@ -1376,6 +1377,39 @@ mark_retry_tickets() {
   mv "$work_dir/candidates.tmp" "$work_dir/candidates.json"
 }
 
+# D-2026-12-17-01 : écrit histories.ndjson, l'historique de chaque tâche à reprendre et des autres tâches sans PR
+# d'un ticket encore à faire : un budget de tours consommé par une exécution passée ne se lit que là (Optio efface
+# errorMessage à la reprise). Un historique illisible vaut null.
+read_retry_histories() {
+  : >"$work_dir/histories.ndjson"
+  local id
+  while IFS= read -r id; do
+    [ -n "$id" ] || continue
+    if ! http_request GET "$api_url/api/tasks/$id/events" "$work_dir/optio-headers"; then
+      api_error "Optio" "$HTTP_ERROR"
+    elif ! jq -e '(.events? | type) == "array"' "$HTTP_BODY" >/dev/null 2>&1; then
+      api_error "Optio" "the task history has an unexpected shape"
+    else
+      jq -c --arg id "$id" '{id: $id, events: .events}' "$HTTP_BODY" >>"$work_dir/histories.ndjson"
+      continue
+    fi
+    jq -n -c --arg id "$id" '{id: $id, events: null}' >>"$work_dir/histories.ndjson"
+  done < <(jq -r -n --slurpfile candidates "$work_dir/candidates.json" --slurpfile tasks "$work_dir/tasks.json" \
+    --slurpfile linear "$work_dir/linear.json" --arg suffix "$VERIFY_SUFFIX" "$JQ_COMMON"'
+    [$candidates[0][] | select((.ticket // "") == "")] as $c
+    | ([$linear[0].data.issues.nodes[]?.identifier]
+       + [$c[] | .name | ltrimstr("[") | split("]")[0] | ascii_upcase]) as $ids
+    | [$c[].id] + [$tasks[0][]
+        | select(st == "failed" or st == "needs_attention" or st == "cancelled")
+        | select(((.prUrl // "") == "") and (((.prNumber // 0) | tostring) == "0"))
+        | (.title // "") as $title
+        | select([$title | match("^\\[([A-Za-z][A-Za-z0-9]*-[0-9]+)\\]")] | .[0].captures[0].string // ""
+                 | ascii_upcase | . as $i | $ids | index($i) != null)
+        | select($title | startswith((split("]")[0]) + "]" + $suffix) | not)
+        | .id]
+    | map(tostring) | unique | .[]')
+}
+
 # Le nombre de reprises vient de l'historique de la tâche : Optio v0.26.4
 # n'incrémente pas retryCount quand une tâche de dépôt est reprise par l'API.
 # Sans historique lisible, la tâche n'est pas reprise.
@@ -1390,24 +1424,19 @@ plan_retries() {
     errors=$((errors + 1))
     echo '[]' >"$work_dir/candidates.json"
   fi
+  read_retry_histories
   : >"$work_dir/retries.ndjson"
-  local entry id count
+  local entry count
   while IFS= read -r entry; do
     [ -n "$entry" ] || continue
-    id="$(jq -r '.id' <<<"$entry")"
     count=-1
     # PLT-681 : une tâche Pi suit les mêmes plafonds qu'une tâche Claude Code.
     # Un ticket qui ne peut plus être travaillé : son historique n'est pas lu.
     if [ "$(jq -r '.ticket // ""' <<<"$entry")" = "" ]; then
-      if ! http_request GET "$api_url/api/tasks/$id/events" "$work_dir/optio-headers"; then
-        api_error "Optio" "$HTTP_ERROR"
-      elif ! jq -e '(.events? | type) == "array"' "$HTTP_BODY" >/dev/null 2>&1; then
-        api_error "Optio" "the task history has an unexpected shape"
-      else
-        count="$(jq '[.events[] | select(.trigger == "user_retry")] | length' "$HTTP_BODY")"
-      fi
+      count="$(jq --arg id "$(jq -r '.id' <<<"$entry")" 'select(.id == $id) | if .events == null then -1
+                 else [.events[] | select(.trigger == "user_retry")] | length end' "$work_dir/histories.ndjson")"
     fi
-    jq -c --argjson events "$count" '. + {events: $events}' <<<"$entry" >>"$work_dir/retries.ndjson"
+    jq -c --argjson events "${count:--1}" '. + {events: $events}' <<<"$entry" >>"$work_dir/retries.ndjson"
   done < <(jq -c '.[]' "$work_dir/candidates.json")
 
   # eligible : reprise possible ; skipped : écartée avec sa raison ;
@@ -1416,23 +1445,46 @@ plan_retries() {
     --argjson delay "$LIMIT_RETRY_DELAY" --argjson infra_max "$MAX_INFRA_RETRIES" \
     --argjson infra_delay "$INFRA_RETRY_DELAY" --arg turns_reason "$TURNS_REASON" \
     --argjson pi_admit "$pi_admit_json" --arg noretry_reason "$NO_RETRY_REASON" \
-    --slurpfile tasks "$work_dir/tasks.json" --arg turns "$TURNS_ERROR_PATTERN" --arg suffix "$VERIFY_SUFFIX" '
+    --slurpfile tasks "$work_dir/tasks.json" --arg turns "$TURNS_ERROR_PATTERN" --arg suffix "$VERIFY_SUFFIX" \
+    --slurpfile histories "$work_dir/histories.ndjson" '
     def age: (try (now - (sub("\\.[0-9]+"; "") | fromdateiso8601)) catch null);
     def ticket_id: [match("^\\[([A-Za-z][A-Za-z0-9]*-[0-9]+)\\]")] | (.[0].captures[0].string // "") | ascii_upcase;
     def verification: startswith((split("]")[0]) + "]" + $suffix);
-    # Le budget de tours est celui du ticket : une autre tâche sans PR arrêtée de même a consommé la relance.
-    [$tasks[0][]
-      | select(((.prUrl // "") == "") and (((.prNumber // 0) | tostring) == "0"))
-      | select((.errorMessage // "" | tostring) | test($turns))
-      | select((.title // "") | verification | not)
-      | {id: (.id | tostring), ticket: (.title // "" | ticket_id)}] as $spent
+    # D-2026-12-17-01 : seules comptent les exécutions arrêtées sur le budget de tours, nommé dans la cause avant
+    # la fin de stderr. Même règle que turn_stops de triage.py. Tâche elle-même arrêtée ainsi : une exécution
+    # passée sans cause enregistrée compte aussi, l inconnu ne vaut jamais une relance.
+    def stopped_on_turns: (((. // "") | tostring | split("Agent stderr"))[0] // "") | test($turns);
+    def turn_stops($task; $events):
+      [$events[] | select(.toState == "cancelled"
+          or ((.toState == "failed" or .toState == "needs_attention") and (.message // "") != ""))] as $ends
+      | ([$ends[] | select(.toState != "cancelled" and (.message | stopped_on_turns))] | length) as $n
+      | if ($task.errorMessage | stopped_on_turns) | not then $n
+        else ([([$events[] | select(.trigger == "user_retry")] | length),
+               ($task.retryCount // 0 | tonumber? // 0)] | max) as $retries
+          | ([$n, 1] | max) + ([0, $retries + 1 - ([($ends | length), 1] | max)] | max)
+        end;
+    (reduce $histories[] as $h ({}; .[$h.id] = $h)) as $read
+    # Une entrée par tâche ; le budget de tours est celui du ticket, sur ses tâches sans PR.
+    | [$tasks[0][]
+        | (.id | tostring) as $id | $read[$id] as $h
+        | {id: $id, name: (.title // ""), ticket: (.title // "" | ticket_id),
+           unread: ($h != null and $h.events == null),
+           counted: (((.prUrl // "") == "") and (((.prNumber // 0) | tostring) == "0")
+                     and ((.title // "") | verification | not)),
+           stops: turn_stops(.; $h.events // [])}] as $all
+    | ([$all[] | select(.unread) | .ticket]) as $blind
     | map(((.repo // "") | ascii_downcase) as $r
         | . + {noretry: (.kind == "ticket" and .agentType != "pi"
                          and ($pi_admit | index($r)) != null)}
         | . + {count: ([.retryCount, .events] | max)}
         | . as $c
-        | . + {again: (.turns and (.count >= 1 or ((.name | verification | not)
-            and any($spent[]; .id != $c.id and .ticket == ($c.name | ticket_id)))))}
+        | ($c.name | ticket_id) as $t
+        # Historique d une autre tâche du ticket illisible : le budget est inconnu, rien n est relancé.
+        | . + (if any($blind[]; . == $t and $t != "") then {events: -1} else {} end)
+        | . + {again: (.turns and (if .name | verification
+                       then ([$all[] | select(.id == $c.id) | .stops] | add // 0)
+                       else ([$all[] | select(.id == $c.id or (.counted and .ticket == $t)) | .stops] | add // 0)
+                       end) >= 2)}
         | . + {ceiling: (if .limit then $limit_max elif .infra then $infra_max else $max end),
                wait: (if .limit then (.limitRetryDelay // $delay) elif .infra then $infra_delay else 0 end)}
         | (.failedAt | age) as $age
@@ -1454,10 +1506,13 @@ plan_retries() {
              else null end)})
     | {eligible: map(select(.skip == null)),
        skipped: map(select(.skip != null) | {id: .name, reason: .skip}),
-       # Budget de tours : la relance unique est consommée (ou son historique illisible) ; pas de tâche neuve.
-       turnsRetried: map(select(.turns and (.count >= 1 or .events < 0)) | .name),
-       pending: map(select(.ticket == null and (.again | not) and (.noretry | not) and (.events < 0 or .count < .ceiling))
-                    | .name),
+       # Le sélecteur compte les mêmes exécutions, par tâche.
+       turnStops: (reduce $all[] as $a ({}; .[$a.id] = $a.stops)),
+       # Historique illisible, ou tâche arrêtée sur ce budget dont le ticket n a pas pu être vérifié : le ticket
+       # attend le passage suivant, sans tâche neuve.
+       pending: (map(select((.ticket == null and (.again | not) and (.noretry | not) and (.events < 0 or .count < .ceiling))
+                            or (.turns and .events < 0))
+                     | .name) + [$all[] | select(.unread) | .name] | unique),
        blocked: map(select(.kind == "ticket" and .ticket == null and (.noretry or .again or (.events >= 0 and .count >= .ceiling)))
                     | ([.name | match("^\\[([A-Za-z][A-Za-z0-9]*-[0-9]+)\\]")] | .[0].captures[0].string) as $i
                     | {identifier: $i, key: ($i + " " + .id), prUrl: "",
@@ -1820,7 +1875,7 @@ run_decision() {
     --arg repo "$repo_url" '
       def norm: (ascii_downcase | sub("/+$"; "") | sub("\\.git$"; "") | sub("/+$"; ""));
       ($retries[0].pending) as $pending
-      | ($retries[0].turnsRetried // []) as $turns_retried
+      | ($retries[0].turnStops // {}) as $turn_stops
       | $works[0]
       | map(. as $w
             | ((.prNumber // ((.prUrl // "") | split("/") | last)) | tostring) as $n
@@ -1832,7 +1887,7 @@ run_decision() {
                then .headSha8 = (($p.head.sha // "") | .[0:8]) | .draft = ($p.draft == true)
                else .prNumber = null | .prUrl = "" end)
             | .retryPending = (($pending | index($w.name)) != null)
-            | .turnsRetried = (($turns_retried | index($w.name)) != null))' >"$work_dir/work-open.json"; then
+            | .turnStops = $turn_stops[$w.id // ""])' >"$work_dir/work-open.json"; then
     warn "the work list could not be filtered"
     errors=$((errors + 1))
     return 1

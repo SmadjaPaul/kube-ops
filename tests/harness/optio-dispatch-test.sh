@@ -2608,6 +2608,70 @@ for unread in linear-retry.json optio-events.json; do
   cases=$((cases + 1))
 done
 
+# D-2026-12-17-01 : seul un arrêt réel sur le budget de tours compte. Optio efface errorMessage à chaque
+# reprise ; la cause de chaque exécution reste dans le message de ses événements de fin.
+# runs <cause>… : historique d'une tâche, une exécution par cause (turns, quota, none), une reprise entre deux.
+runs() {
+  jq -n --args '{turns: "max_turns: Pi turn limit reached (150) (error_max_turns)",
+      quota: "rate_limited: gateway 429\n\nAgent stderr (last 8 KB):\ngrep error_max_turns", none: null} as $m
+    | {events: ([$ARGS.positional[] | [{trigger: "user_retry", toState: "queued"},
+        {trigger: "agent_failure", toState: "failed", message: $m[.]}]] | add // [] | .[1:])}' "$@"
+}
+todo_case() {
+  local d
+  d="$(setup_case "$1" linear-one-ticket.json optio-tasks-empty.json github-pulls-empty.json)"
+  jq '.data.issues.nodes[0].state = {type: "unstarted", name: "Todo"}' "$d/linear.json" >"$d/linear-retry.json"
+  printf '%s' "$d"
+}
+pi_turns_task='task("p1"; "[PLT-900] Reprise du graphique de latence"; "failed")
+  + {agentType: "pi", completedAt: "2026-01-01T01:30:00.000Z",
+     errorMessage: "max_turns: Pi turn limit reached (150) (error_max_turns)"}'
+# étiquette ; exécutions ; relances sur place ; tâches neuves
+for variant in "outage-then-turns;quota turns;1;0" "turns-then-turns;turns turns;0;0" \
+  "outages-then-turns;quota quota turns;0;1" "cause-unknown;none turns;0;0"; do
+  IFS=';' read -r label causes retried created <<<"$variant"
+  dir="$(todo_case "turns-history-$label")"
+  # shellcheck disable=SC2086
+  runs $causes >"$dir/optio-events.json"
+  write_tasks "$dir" "[$pi_turns_task]"
+  run_dispatch "$dir" --apply
+  expect_rc "$dir" 0 "turns-history-$label"
+  expect_counter "$dir" retried "$retried" "turns-history-$label"
+  expect_counter "$dir" created "$created" "turns-history-$label"
+  cases=$((cases + 1))
+done
+
+# Historique long (1000 reprises sur panne) : le filtre tient, la relance reste due (tâche neuve, plafond sur place).
+dir="$(todo_case turns-history-long)"
+read -r -a long <<<"$(printf 'quota %.0s' {1..1000})"
+runs "${long[@]}" turns >"$dir/optio-events.json"
+write_tasks "$dir" "[$pi_turns_task]"
+run_dispatch "$dir" --apply
+expect_rc "$dir" 0 turns-history-long
+expect_counter "$dir" created 1 turns-history-long
+cases=$((cases + 1))
+
+# Budget compté par ticket, historique des autres tâches compris : t1 (arrêt sur le budget, puis reprise finie
+# sans PR) a consommé un budget. La « tentative 2 » arrêtée sur le budget n'est pas relancée. Historique de t1
+# illisible : ni relance, ni tâche neuve.
+for t1 in read unread; do
+  dir="$(todo_case "turns-sibling-$t1")"
+  runs turns none | jq '.events[-1] |= (.toState = "needs_attention" | .message = "no pull request")' \
+    >"$dir/t1-events.json"
+  [ "$t1" = read ] || printf '500\n' >"$dir/t1-events.json.status"
+  sed -i.bak 's|^GET /events |GET /api/tasks/t1/events t1-events.json\n&|' "$dir/routes.tsv"
+  runs turns >"$dir/optio-events.json"
+  write_tasks "$dir" "[task(\"t1\"; \"[PLT-900] Reprise du graphique de latence\"; \"needs_attention\")
+      + {errorMessage: \"no pull request\", completedAt: \"2026-01-01T01:00:00.000Z\"},
+    $pi_turns_task + {id: \"t2\", title: \"[PLT-900] Reprise du graphique de latence (tentative 2)\"}]"
+  run_dispatch "$dir" --apply
+  # L'erreur d'API est comptée : code de retour non nul.
+  expect_rc "$dir" "$([ "$t1" = read ] && echo 0 || echo 1)" "turns-sibling-$t1"
+  expect_counter "$dir" retried 0 "turns-sibling-$t1"
+  expect_counter "$dir" created 0 "turns-sibling-$t1"
+  cases=$((cases + 1))
+done
+
 # PR d'un autre dépôt laissée en brouillon : ni reprise ni silence.
 dir="$(new_case draft-other-repo)"
 harness_tasks "$dir" "$pr98"

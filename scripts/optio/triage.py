@@ -355,6 +355,24 @@ def trusted_cause(task):
     return head + separator + PI_QUOTA_CAUSE.pattern
 
 
+def stopped_on_turns(message):
+    """D-2026-12-17-01 : a run stopped on the turn budget names it in its cause, before the untrusted stderr tail."""
+    return bool(TURNS_ERROR.search(str(message or "").split("Agent stderr")[0]))
+
+
+def turn_stops(task, events):
+    """Runs of one task stopped on the turn budget. If the task itself is stopped on it, an earlier run with no
+    recorded cause counts too : unknown never earns a relaunch."""
+    ends = [e for e in events if e.get("toState") == "cancelled"
+            or (e.get("toState") in ("failed", "needs_attention") and e.get("message"))]
+    stops = sum(1 for e in ends if e.get("toState") != "cancelled" and stopped_on_turns(e.get("message")))
+    if not stopped_on_turns(task.get("errorMessage")):
+        return stops
+    retries = sum(1 for e in events if e.get("trigger") == "user_retry")
+    retries = max(retries, int(task.get("retryCount") or 0))
+    return max(stops, 1) + max(0, retries + 1 - max(len(ends), 1))
+
+
 def failure_cause(task):
     if quota_failure(task):
         return QUOTA_CAUSE
@@ -1048,24 +1066,20 @@ class Triage:
         self.log(identifier, "orphelin remis en Todo")
         return True
 
-    def spent_turn_budgets(self, tasks):
-        """Turn budgets spent without a pull request. The dispatch retries a failed task in place (/retry), which
-        keeps one task : each retry is one more budget, counted like dispatch.sh (the greater of retryCount and the
-        user_retry events). None when a history is unreadable."""
-        spent = 0
+    def turn_stops(self, tasks):
+        """For each task of a ticket, the number of its runs stopped on the turn budget. The dispatch retries a
+        failed task in place (/retry), which clears errorMessage : each run end keeps its cause in the message of
+        its event. Same rule as dispatch.sh (turn_stops). None when a history is unreadable."""
+        stops = []
         for task in tasks:
-            if not TURNS_ERROR.search(str(task.get("errorMessage") or "")):
-                continue
-            spent += 1
             try:
                 events = self.optio(f"/api/tasks/{urllib.parse.quote(str(task.get('id')), safe='')}/events")["events"]
                 if not isinstance(events, list):
                     return None
-                retries = sum(1 for event in events if event.get("trigger") == "user_retry")
-                spent += max(retries, int(task.get("retryCount") or 0))
+                stops.append(turn_stops(task, events))
             except (TriageError, ValueError, KeyError, TypeError, AttributeError):
                 return None
-        return spent
+        return stops
 
     def bounded_retry(self, issue, started):
         """PLT-533: every task of the ticket ended without a pull request. The ticket is released with a dated
@@ -1092,16 +1106,17 @@ class Triage:
         todo = self.state_id(issue, "unstarted", "Todo")
         wrote = False
         # D-2026-12-17-01 : one relaunch after a spent turn budget (dispatch /retry or a new attempt), never two.
-        spent = self.spent_turn_budgets(own)
+        stops = self.turn_stops(own)
         exhausted = attempts >= MAX_TICKET_ATTEMPTS or len(own) >= MAX_TICKET_TASKS
         in_place = 0
-        if spent is None:
+        if stops is None:
             self.counts["errors"] += 1
             self.log(identifier, "historique des reprises illisible : relu au prochain passage")
             if not exhausted:
                 return False
         else:
-            in_place = spent - sum(1 for t in own if TURNS_ERROR.search(str(t.get("errorMessage") or "")))
+            spent = sum(stops)
+            in_place = sum(n - 1 for n in stops if n > 1)
             exhausted = exhausted or spent >= 2
         if exhausted:
             key = f"tentatives épuisées {task_id}"
@@ -1122,7 +1137,7 @@ class Triage:
             key = f"reprise {task_id}"
             if not self.seen(issue, key):
                 follow = ("une seule relance au prochain passage du dispatch ; un second error_max_turns attend Paul."
-                          if spent else f"tentative {len(own) + 1} au prochain passage du dispatch "
+                          if stops and sum(stops) else f"tentative {len(own) + 1} au prochain passage du dispatch "
                           f"({MAX_TICKET_ATTEMPTS} tentatives au plus hors quota).")
                 self.comment(issue, f"{key} : tâche « {clean(last.get('title'), 120)} » finie sans PR le {when}. "
                              f"Cause : {failure_cause(last)}. Ticket libéré : {follow}")

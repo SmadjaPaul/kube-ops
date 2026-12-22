@@ -1404,6 +1404,41 @@ class TriageTest(unittest.TestCase):
                 self.assertEqual([("id-PLT-1", "l-Needs-operator")], self.labelled(world))
                 self.assertIn("tentatives épuisées", world.writes[0][1]["input"]["body"])
 
+    def test_only_runs_stopped_on_the_turn_budget_spend_it(self):
+        # D-2026-12-17-01 : Optio clears errorMessage on a retry, each run end keeps its cause in its event.
+        quota = "rate_limited: gateway 429\n\nAgent stderr (last 8 KB):\ngrep error_max_turns"
+
+        def runs(*causes):
+            events = []
+            for cause in causes:
+                events += [{"trigger": "user_retry", "toState": "queued"},
+                           {"trigger": "agent_failure", "toState": "failed", "message": cause}]
+            return events[1:]
+
+        task = self.dead("PLT-1", 1, "failed", error=self.TURNS)
+        cases = {
+            "outage then turns": (runs(quota, self.TURNS), False),
+            "several outages then turns": (runs(quota, quota, quota, self.TURNS), False),
+            "long history": (runs(*[quota] * 1000, self.TURNS), False),
+            "turns then turns": (runs(self.TURNS, self.TURNS), True),
+            "turns, outage, turns": (runs(self.TURNS, quota, self.TURNS), True),
+            "earlier cause unknown": (runs(None, self.TURNS), True),
+        }
+        for name, (events, waits) in cases.items():
+            with self.subTest(name):
+                world = self.turns_pass([task], {"t1": events})
+                self.assertEqual([("id-PLT-1", "l-Needs-operator")] if waits else [], self.labelled(world))
+
+    def test_turn_budget_of_an_earlier_run_counts_for_the_ticket(self):
+        # t1 stopped on the budget, its retry ended otherwise : the next stop, on t2, is the second one.
+        earlier = [{"trigger": "agent_failure", "toState": "failed", "message": self.TURNS},
+                   {"trigger": "user_retry", "toState": "queued"},
+                   {"trigger": "agent_failure", "toState": "failed", "message": "x"}]
+        earlier[-1]["message"] = "rate_limited: gateway 429"
+        tasks = [self.dead("PLT-1", 1, error="rate_limited: gateway 429"), self.dead("PLT-1", 2, error=self.TURNS)]
+        world = self.turns_pass(tasks, {"t1": earlier})
+        self.assertEqual([("id-PLT-1", "l-Needs-operator")], self.labelled(world))
+
     def test_unreadable_retry_history_is_an_error_and_writes_nothing(self):
         for name, reply in (("HTTP 500", 500), ("events is not a list", {})):
             with self.subTest(name):
