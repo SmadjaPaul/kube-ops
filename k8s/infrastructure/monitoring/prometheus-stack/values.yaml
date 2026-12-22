@@ -80,6 +80,8 @@ defaultRules:
   # Alert groups only, never `additionalRuleLabels`: it also labels the recording
   # rules, and instance:node_load1_per_cpu:ratio or cluster:node_cpu:ratio then join
   # a labelled series with an unlabelled one and return nothing.
+  # The kubelet alerts read `kubernetesSystem` (group kubernetes-system-kubelet); the chart
+  # key `kubelet` only covers the recording rules of kubelet.rules, so it is left out.
   additionalRuleGroupLabels:
     alertmanager: {automation: investigate}
     configReloaders: {automation: investigate}

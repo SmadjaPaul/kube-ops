@@ -18,7 +18,8 @@
 #   4. chaque metrique lue par les regles concernees survit aux relabelings qui
 #      les suppriment (PodMonitor cnpg-instances, kube-state-metrics) ;
 #   5. chaque alerte de k8s/, chemins reserves et values Helm compris, porte un label
-#      `automation` valide (PLT-992, D-2026-12-21-02), et les regles du chart aussi ;
+#      `automation` valide (PLT-992, D-2026-12-21-02) ; les regles du chart sont controlees
+#      au rendu par alertmanager-watchdog-promtool-test.sh ;
 #      une alerte de sauvegarde reste `human`.
 #
 # Exemptions : k8s/infrastructure/auth/ et k8s/infrastructure/security/ sont des
@@ -62,7 +63,7 @@ check_automation() {
         then "alerte \(.alert) : une sauvegarde reste human"
         else empty end')" || { echo "yq n'a pas pu lire ${file#"$root"/}" >&2; return 1; }
     [ -z "$bad" ] || { printf '%s\n' "$bad" >&2; failed=1; }
-  done < <(grep -rlE --include='*.yaml' --include='*.yml' '(^|[[:space:]{,"])alert"?:[[:space:]]' "$root/k8s" | sort)
+  done < <(grep -rlE --include='*.yaml' --include='*.yml' '(^|[[:space:]{,])(alert:[[:space:]]|"alert"[[:space:]]*:)' "$root/k8s" | sort)
   # Regles du chart : le rendu est controle par alertmanager-watchdog-promtool-test.sh. Ici, seul
   # le piege connu : additionalRuleLabels etiquette aussi les recording rules et vide des series.
   if yq -e '.defaultRules | has("additionalRuleLabels")' \
@@ -329,6 +330,8 @@ expect_failure 'ReservedAuthAlert : label automation invalide (auto)' "un niveau
 sed -i.bak 's/automation: auto/automation: investigate/' "$fixture/k8s/infrastructure/auth/reserved.yaml"
 printf 'groups: [{name: g, rules: [{expr: up == 0, alert: CompactAlert}]}]\n' >"$fixture/k8s/compact.yaml"
 expect_failure 'CompactAlert : label automation invalide (absent)' "une alerte en forme compacte"
+printf '{"groups":[{"name":"g","rules":[{"alert":"JsonAlert","expr":"up == 0"}]}]}\n' >"$fixture/k8s/compact.yaml"
+expect_failure 'JsonAlert : label automation invalide (absent)' "une alerte en JSON compact"
 rm "$fixture/k8s/compact.yaml"
 values="$fixture/k8s/infrastructure/monitoring/prometheus-stack/values.yaml"
 yq -i '.defaultRules.additionalRuleLabels.automation = "investigate"' "$values"
