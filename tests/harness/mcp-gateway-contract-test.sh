@@ -178,7 +178,7 @@ EMPTY_LISTINGS = {"conditional": [{
         r'"resources/templates/list": "resourceTemplates"}[json(request.body).method]: []}}) + "\n\n" '
         r': string(response.body)')}}]}
 # PLT-796 : une identite est appliquee avant sa route (la passerelle lit son JWKS au chargement).
-IDENTITIES_FIRST = ["paul-agent"]
+IDENTITIES_FIRST = []
 oauth_names = list(dict.fromkeys([r["name"] for r in routes if r["name"] not in STATIC_KEY_ROUTES] + IDENTITIES_FIRST))
 if {f"mcp-{n}" for n in oauth_names} != set(REDIRECTS):
     errors.append("profils MCP differents des clients OAuth declares")
