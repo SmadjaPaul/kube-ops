@@ -34,9 +34,11 @@ spec:
             sum by (namespace, scale_set) (
               label_replace(
                 label_replace(
-                  max by (volume, pvc_namespace, pvc) (longhorn_volume_write_throughput{pvc_namespace=~"arc-.+"}),
-                  "namespace", "$1", "pvc_namespace", "(.+)"),
-                "scale_set", "$1$2", "pvc", "^(?:(.+)-runner-.+|(homelab-infra-ci-tf-plugin-cache))$")
+                  label_replace(
+                    max by (volume, pvc_namespace, pvc) (longhorn_volume_write_throughput{pvc_namespace=~"arc-.+"}),
+                    "namespace", "$1", "pvc_namespace", "(.+)"),
+                  "scale_set", "$1", "pvc", "^(.+)-runner-.+$"),
+                "scale_set", "$1", "pvc", "^(homelab-infra-ci-tf-plugin-cache)$")
             )
         - record: kubeops:ci_longhorn_writes_bytes:1d
           expr: |
@@ -108,25 +110,23 @@ spec:
                   "workload", "$1", "pod", "^(homelab-infra-ci)-arc-.+$"),
                 "workload", "$1", "pod", "^(website|agent-harness|kube-ops-pr|kube-ops)-ci-arc-.+$")
             )
-        # Bases de PLT-885 reprises par PLT-935 : 134 Go/jour (référence) et
-        # 290 Go/jour (plafond), appliquées aux cinq workloads CI réunis et à la
-        # métrique Longhorn dont elles viennent. PLT-885 les avait relevées par
-        # workload (134 : homelab-infra-ci, 290 : website). Le total est au moins
-        # égal à chaque workload : aucun dépassement par workload n'échappe.
+        # Bases de PLT-885 reprises par PLT-935, sur la métrique Longhorn dont elles
+        # viennent. Référence, 134 Go/jour : pour chaque workload, une alerte par CI
+        # au-dessus, qui la nomme (label `workload`). Plafond, 290 Go/jour : pour les
+        # cinq workloads réunis, il voit plusieurs CI moyennes qui s'additionnent.
         - alert: CIRunnerWritesAboveReference
-          expr: sum(kubeops:ci_longhorn_writes_bytes:1d) > 134000000000
+          expr: kubeops:ci_longhorn_writes_bytes:1d > 134000000000
           for: 30m
           labels:
             severity: warning
             automation: investigate
           annotations:
-            summary: "CI writes above the 134 Go/day reference"
+            summary: "CI {{ $labels.workload }} writes above the 134 Go/day reference"
             description: >-
-              The five CI workloads wrote {{ $value | humanize }}B to their Longhorn
-              volumes in 24 h, above
-              the 134 Go/day reference of PLT-885. Check the biggest writer in
-              the CI Writes & Stability dashboard before the 290 Go/day ceiling
-              is reached.
+              The CI workload {{ $labels.workload }} alone wrote
+              {{ $value | humanize }}B to its Longhorn volumes in 24 h, above
+              the 134 Go/day reference of PLT-885. Check what changed in this CI
+              before the five workloads together reach the 290 Go/day ceiling.
             runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/ci-writes.md
         - alert: CIRunnerWritesAboveCeiling
           expr: sum(kubeops:ci_longhorn_writes_bytes:1d) > 290000000000
@@ -135,32 +135,31 @@ spec:
             severity: critical
             automation: investigate
           annotations:
-            summary: "CI writes above the 290 Go/day ceiling"
+            summary: "CI writes above the 290 Go/day ceiling, all CI together"
             description: >-
-              The five CI workloads wrote {{ $value | humanize }}B to their Longhorn
-              volumes in 24 h, above
-              the 290 Go/day ceiling of PLT-885. The runners write to the
+              The five CI workloads together wrote {{ $value | humanize }}B to
+              their Longhorn volumes in 24 h, above the 290 Go/day ceiling of PLT-885. The runners write to the
               Longhorn bulk scratch tier (PLT-417), but the volume still weighs
               on the storage budget: find the writer before the next merge
               window.
             runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/ci-writes.md
-        # Couche conteneur : mêmes valeurs, alertes distinctes. Les bases ne viennent
+        # Couche conteneur : mêmes valeurs et mêmes portées, alertes distinctes. Les bases ne viennent
         # pas de cette métrique, ce sont ici des garde-fous : un workload sans volume
         # (website) n'écrit que dans cette couche.
         - alert: CIRunnerContainerWritesAboveReference
-          expr: sum(kubeops:ci_container_writes_bytes:1d) > 134000000000
+          expr: kubeops:ci_container_writes_bytes:1d > 134000000000
           for: 30m
           labels:
             severity: warning
             automation: investigate
           annotations:
-            summary: "CI container-layer writes above 134 Go/day"
+            summary: "CI {{ $labels.workload }} container-layer writes above 134 Go/day"
             description: >-
-              The five CI workloads wrote {{ $value | humanize }}B to the
-              container layer in 24 h, above 134 Go/day. This layer is not the
-              Longhorn volumes: look for a runner that writes outside `work` and
-              `tmp`, or one without volumes (website). Find the writer in the CI
-              Writes & Stability dashboard.
+              The CI workload {{ $labels.workload }} alone wrote
+              {{ $value | humanize }}B to the container layer in 24 h, above
+              134 Go/day. This layer is not the Longhorn volumes: look for a
+              runner that writes outside `work` and `tmp`, or one without
+              volumes (website).
             runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/ci-writes.md
         - alert: CIRunnerContainerWritesAboveCeiling
           expr: sum(kubeops:ci_container_writes_bytes:1d) > 290000000000
@@ -169,9 +168,9 @@ spec:
             severity: critical
             automation: investigate
           annotations:
-            summary: "CI container-layer writes above 290 Go/day"
+            summary: "CI container-layer writes above 290 Go/day, all CI together"
             description: >-
-              The five CI workloads wrote {{ $value | humanize }}B to the
+              The five CI workloads together wrote {{ $value | humanize }}B to the
               container layer in 24 h, above 290 Go/day. This layer is not the
               Longhorn volumes: look for a runner that writes outside `work` and
               `tmp`, or one without volumes (website). Find the writer in the CI

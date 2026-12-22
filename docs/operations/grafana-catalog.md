@@ -82,7 +82,7 @@ catalogue now holds ten:
 | 30 — Observability | Telemetry Pipeline | `homeops-logs-efficiency` | merge Prometheus/Loki/Tempo/Alloy operations |
 | 40 — Software Factory | Factory Optio | `factory-optio` | later addition (PLT-528): read-only view of the Optio API metrics (queue, tasks, duration, tokens, estimated cost) |
 | 40 — Software Factory | Agentgateway | `agentgateway` | later addition (PLT-536): read-only view of the model consumption through the gateway (tokens per API key and per day, tokens per model, estimated cost, rate of 429) |
-| 40 — Software Factory | CI Writes & Stability | `ci-writes-stability` | later addition (PLT-935): read-only view of the CI runner writes (Go/day per workload and per namespace), OOM kills and evictions, measured from Prometheus; the 134 and 290 Go/day baselines apply to the Longhorn volume writes, the container layer is shown apart |
+| 40 — Software Factory | CI Writes & Stability | `ci-writes-stability` | later addition (PLT-935): read-only view of the CI runner writes (Go/day per workload and per namespace), OOM kills and evictions, measured from Prometheus; the Longhorn volume writes are compared with the 134 Go/day reference per workload and the 290 Go/day ceiling in total, the container layer is shown apart |
 | 90 — Advanced Diagnostics | Prometheus & Scrape Diagnostics | `9fa0d141-d019-4ad7-8bc5-42196ee308bd` | preserve useful Prometheus Overview URL |
 
 The first nine are the operational target. The tenth is intentionally an

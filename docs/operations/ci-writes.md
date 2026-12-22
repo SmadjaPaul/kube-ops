@@ -30,8 +30,8 @@ attendu.
 
 | Base | Valeur | Rôle |
 | --- | --- | --- |
-| Référence | 134 Go/jour | seuil de l'alerte `CIRunnerWritesAboveReference`, pour les cinq workloads réunis |
-| Plafond | 290 Go/jour | seuil au-delà duquel l'alerte `CIRunnerWritesAboveCeiling` se déclenche |
+| Référence | 134 Go/jour | **par CI** (chaque workload) : seuil de l'alerte `CIRunnerWritesAboveReference`, qui nomme la CI au-dessus |
+| Plafond | 290 Go/jour | **pour le total** des cinq workloads : seuil de l'alerte `CIRunnerWritesAboveCeiling` |
 
 1 Go = 10^9 octets. Les deux bases viennent de PLT-885 et sont reprises par
 PLT-935 ; la valeur comparée à ces bases vient de Prometheus, pas de l'hôte.
@@ -44,7 +44,7 @@ métrique. Jusqu'au 2026-12-22, les alertes les comparaient à la
 couche conteneur (cAdvisor), qui ne rend qu'une fraction de ces octets : elles
 étaient aveugles aux volumes.
 
-**Couche conteneur.** Elle garde deux alertes distinctes aux mêmes valeurs,
+**Couche conteneur.** Elle garde deux alertes distinctes aux mêmes valeurs et mêmes portées,
 `CIRunnerContainerWritesAboveReference` et `CIRunnerContainerWritesAboveCeiling`. Ici
 134 et 290 Go/jour sont des garde-fous, pas des bases mesurées : website n'a plus de
 volume, un emballement n'apparaîtrait que dans cette couche.
@@ -52,10 +52,15 @@ volume, un emballement n'apparaîtrait que dans cette couche.
 **Par workload ou pour le total.** PLT-885 a relevé chaque base pour un seul
 workload (134 : homelab-infra-ci, 290 : website avant le passage de ses dossiers en
 RAM, kube-ops#2708). Les règles, le tableau et cette fiche les appliquent depuis leur
-création (kube-ops#2794) au total des cinq workloads. Ce choix est conservé : le total
-est au moins égal à chaque workload, donc aucun dépassement par workload n'échappe.
-En contrepartie, l'alerte de référence peut se déclencher sans qu'aucun workload ne
-dépasse 134 Go. Appliquer les bases par workload serait une autre décision.
+création (kube-ops#2794) au total des cinq workloads. Depuis PLT-935, chaque base a sa
+portée :
+
+- la référence vaut par CI, comme à son origine : une CI qui dérive seule sonne avec son
+  nom (label `workload`), une journée chargée mais répartie ne sonne pas ;
+- le plafond vaut pour le total : il voit plusieurs CI moyennes qui s'additionnent.
+
+En contrepartie, un total entre 134 et 290 Go sans aucune CI au-dessus de 134 ne sonne
+pas. Le tableau le montre.
 
 ## Où la mesure vit
 
@@ -85,10 +90,10 @@ Les séries `kubeops:ci_writes_bytes:1d` et `kubeops:ci_writes_bytes_namespace:1
 n'existent plus : leur nom ne disait pas la couche. Elles s'appellent
 `kubeops:ci_container_writes_bytes:1d` et `..._namespace:1d`.
 
-Les sept alertes : `CIRunnerWritesAboveReference` (warning, 134 Go/jour) et
-`CIRunnerWritesAboveCeiling` (critical, 290 Go/jour) sur les volumes Longhorn,
-`CIRunnerContainerWritesAboveReference` (warning, 134 Go/jour) et
-`CIRunnerContainerWritesAboveCeiling` (critical, 290 Go/jour) sur la couche conteneur, `CIRunnerWritesUnattributed`
+Les sept alertes : `CIRunnerWritesAboveReference` (warning, 134 Go/jour par CI) et
+`CIRunnerWritesAboveCeiling` (critical, 290 Go/jour au total) sur les volumes Longhorn,
+`CIRunnerContainerWritesAboveReference` (warning, 134 Go/jour par CI) et
+`CIRunnerContainerWritesAboveCeiling` (critical, 290 Go/jour au total) sur la couche conteneur, `CIRunnerWritesUnattributed`
 (warning : plus de 1 Go en 24 h vient de pods ou de PVC dont le nom ne porte aucun
 scale set connu, même si d'autres runners du workload restent attribués ; le label
 `layer` dit dans quelle couche, les deux alertes de cette couche sous-estiment
@@ -145,7 +150,7 @@ porte pas sur 24 h.
   Incertitude estimée : environ 30 Go sur 200 pour le 2026-12-21, avec les relevés
   toutes les 60 s de Grafana Cloud (racine de la somme des carrés des relevés x 60 s,
   relevés supposés indépendants) ; un relevé toutes les 30 s la réduit. Un
-  dépassement de 134 Go de quelques Go n'est donc pas significatif. Ce sont des octets logiques, pas l'usure du
+  dépassement d'une base de quelques Go n'est donc pas significatif. Ce sont des octets logiques, pas l'usure du
   disque. Un arrêt de Prometheus fait sous-estimer la fenêtre.
 - Après la création de `kubeops:ci_longhorn_write_bytes:rate`, la fenêtre de 24 h se
   remplit en 24 h : les alertes et le tableau sous-estiment pendant ce temps. Le script
@@ -170,6 +175,8 @@ porte pas sur 24 h.
   a un volume, il s'affiche « Total CI Longhorn partiel (k/n) » et un verdict « sous » une base est non
   conclusif ; sans aucune série, ni total ni verdict (« non mesuré »). Une réponse
   Prometheus en erreur, du cluster ou d'un fichier `--input`, sort en 3.
+- Le rapport compare le plus gros workload à la référence, nomme tous ceux qui la
+  dépassent, et compare le total au plafond.
 - La fenêtre par défaut est 24 h, celle des bases de PLT-885. Avec `--days N`,
   les Go/jour affichés et comparés aux bases sont le volume de la fenêtre
   divisé par N ; le total de la fenêtre reste affiché à côté.

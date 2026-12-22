@@ -106,17 +106,27 @@ done
 
 # Les bases viennent de la métrique Longhorn : les alertes de référence et de
 # plafond et les panneaux la lisent. La couche conteneur garde ses deux alertes
-# distinctes, aux mêmes valeurs.
+# distinctes, aux mêmes valeurs. La référence vaut par CI, le plafond au total.
 jq -e '[.[0].spec.groups[].rules[] | select(.alert // "" | contains("Above")) | {(.alert): .expr}] | add == {
-    CIRunnerWritesAboveReference: "sum(kubeops:ci_longhorn_writes_bytes:1d) > 134000000000",
+    CIRunnerWritesAboveReference: "kubeops:ci_longhorn_writes_bytes:1d > 134000000000",
     CIRunnerWritesAboveCeiling: "sum(kubeops:ci_longhorn_writes_bytes:1d) > 290000000000",
-    CIRunnerContainerWritesAboveReference: "sum(kubeops:ci_container_writes_bytes:1d) > 134000000000",
+    CIRunnerContainerWritesAboveReference: "kubeops:ci_container_writes_bytes:1d > 134000000000",
     CIRunnerContainerWritesAboveCeiling: "sum(kubeops:ci_container_writes_bytes:1d) > 290000000000"
   }' "$rules_json" >/dev/null || fail "reason=baseline_on_wrong_metric file=$rules"
-jq -e '[.panels[].targets[]?.expr
-    | select((contains("134000000000") or contains("290000000000")) and (startswith("vector(") | not))]
-  | length >= 2 and all(contains("kubeops:ci_longhorn_writes_bytes:1d") and (contains("container") | not))' \
-  "$json" >/dev/null || fail "reason=baseline_on_wrong_metric file=$dashboard"
+jq -e '[.[0].spec.groups[].rules[] | select(.alert // "" | endswith("AboveReference"))
+    | [.annotations.summary, .annotations.description]]
+  | length == 2 and all(.[]; all(contains("{{ $labels.workload }}")))' \
+  "$rules_json" >/dev/null || fail "reason=reference_without_workload_name"
+# Chaque panneau qui porte une base lit la bonne portée : par CI pour 134, la
+# somme pour 290, jamais la couche conteneur.
+jq -e '
+  def reads($base): [.panels[] | select(any(.targets[]?.expr; contains($base)))
+    | [.targets[].expr | select(startswith("vector(") | not)]];
+  (reads("134000000000") | length == 2 and all(.[]; length == 1 and all(
+      contains("kubeops:ci_longhorn_writes_bytes:1d") and (contains("sum(") | not)))) and
+  (reads("290000000000") | length == 2 and all(.[]; length == 1 and all(
+      startswith("sum(kubeops:ci_longhorn_writes_bytes:1d)"))))
+' "$json" >/dev/null || fail "reason=baseline_on_wrong_scope file=$dashboard"
 
 # Le facteur 30 des volumes vaut l'intervalle du groupe qui relève la jauge, et
 # le pas de collecte de Longhorn.

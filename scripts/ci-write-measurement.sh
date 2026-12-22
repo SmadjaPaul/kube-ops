@@ -354,6 +354,24 @@ if [[ "$attribution_ok" == 'établie' ]]; then
   fi
 fi
 
+# La référence vaut pour chaque workload : le plus gros porte l'écart, le verdict
+# nomme tous ceux qui dépassent. Le plafond vaut pour le total.
+top_workload=''
+top_day_bytes=0
+over_reference=''
+for entry in "${WORKLOADS[@]}"; do
+  IFS='|' read -r workload scale_set namespace <<<"$entry"
+  [[ -n "${WRITES[$workload]}" ]] || continue
+  day_bytes="$(per_day "${WRITES[$workload]}")"
+  if [[ -z "$top_workload" ]] || awk -v a="$day_bytes" -v b="$top_day_bytes" 'BEGIN { exit !(a > b) }'; then
+    top_workload="$workload"
+    top_day_bytes="$day_bytes"
+  fi
+  if awk -v a="$day_bytes" -v b="$reference_bytes" 'BEGIN { exit !(a > b) }'; then
+    over_reference+="${over_reference:+, }$workload ($(go_format "$day_bytes"))"
+  fi
+done
+
 now="$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
 total_day_bytes="$(per_day "$total_bytes")"
 
@@ -402,10 +420,10 @@ EOF
   cat <<EOF
 ## Rappel des bases (PLT-885, reprises par PLT-935)
 
-| Base | Valeur | Écart du total CI | Verdict |
-| --- | --- | --- | --- |
-| Référence | $BASE_REFERENCE_GO Go/jour | $(percent_of "$total_day_bytes" "$reference_bytes") % | $(base_verdict "$total_day_bytes" "$reference_bytes" 'au-dessus de la référence' 'sous la référence') |
-| Plafond | $BASE_CEILING_GO Go/jour | $(percent_of "$total_day_bytes" "$ceiling_bytes") % | $(base_verdict "$total_day_bytes" "$ceiling_bytes" 'au-dessus du plafond' 'sous le plafond') |
+| Base | Valeur | Valeur comparée (Go/jour) | Écart | Verdict |
+| --- | --- | --- | --- | --- |
+| Référence, par workload | $BASE_REFERENCE_GO Go/jour | ${top_workload:-aucun workload} : $(go_format "$top_day_bytes") | $(percent_of "$top_day_bytes" "$reference_bytes") % | $(base_verdict "$top_day_bytes" "$reference_bytes" "au-dessus de la référence : $over_reference" 'sous la référence') |
+| Plafond, total CI | $BASE_CEILING_GO Go/jour | total : $(go_format "$total_day_bytes") | $(percent_of "$total_day_bytes" "$ceiling_bytes") % | $(base_verdict "$total_day_bytes" "$ceiling_bytes" 'au-dessus du plafond' 'sous le plafond') |
 
 ## Contrôle des namespaces (référence)
 

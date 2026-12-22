@@ -5,9 +5,14 @@
 # doivent donc lire cette métrique, pas la couche conteneur (cAdvisor), et ne
 # jamais additionner les deux.
 #
-# Cas couverts : normal, dépassement des deux bases, workload sans volume
+# La référence (134) vaut par CI et nomme la fautive, le plafond (290) vaut pour
+# le total.
+#
+# Cas couverts : normal, une CI au-dessus, deux puis trois CI moyennes,
+# dépassement des deux bases, workload sans volume
 # (website, dossiers en RAM), séries absentes, pod court, PVC non attribué, série
-# dupliquée, renommage partiel, cache partagé, sortie de fenêtre. Puis sept mutations des règles : chacune doit faire échouer le test.
+# dupliquée, renommage partiel, cache partagé, sortie de fenêtre.
+# Puis douze mutations des règles : chacune doit faire échouer le test.
 #
 # Outils : yq, python3, promtool (PROMTOOL=<chemin> pour surcharger).
 # Sans promtool : BLOCKED (code 2), jamais un succès silencieux.
@@ -45,7 +50,8 @@ rule_files: [ci.rules.yaml]
 evaluation_interval: 30s
 tests:
   # Volume sous les bases, réparti sur `work` et `tmp`. La couche conteneur
-  # écrit 100 Go : additionnée aux 70 Go Longhorn, elle dépasserait 134 Go.
+  # d'agent-harness écrit 100 Go : additionnée à ses 66 Go Longhorn, elle
+  # dépasserait 134 Go.
   - name: normal
     interval: 30s
     input_series:
@@ -79,13 +85,14 @@ tests:
       - {eval_time: 2h, alertname: CIRunnerContainerWritesAboveReference, exp_alerts: []}
       - {eval_time: 2h, alertname: CIRunnerWritesUnattributed, exp_alerts: []}
 
-  # 180 Go sur deux workloads, aucun au-dessus de 134 Go seul, 1 Go côté
-  # conteneur : la forme du 21/12, où l'ancien calcul restait muet.
-  - name: depassement-reference
+  # Une CI seule à 150 Go, une autre à 60 : l'alerte nomme la première, le total
+  # (210 Go) reste sous le plafond. 1 Go côté conteneur, où l'ancien calcul restait
+  # muet.
+  - name: une-ci-au-dessus
     interval: 30s
     input_series:
       - series: 'longhorn_volume_write_throughput{pvc_namespace="arc-runners-agent-harness",pvc="agent-harness-ci-arc-runner-aaaaa-work"}'
-        values: '200000000x19 stale'
+        values: '250000000x19 stale'
       - series: 'longhorn_volume_write_throughput{pvc_namespace="arc-runners",pvc="homelab-infra-ci-arc-runner-bbbbb-tmp"}'
         values: '100000000x19 stale'
       - series: 'container_fs_writes_bytes_total{namespace="arc-runners",pod="homelab-infra-ci-arc-runner-bbbbb",container="runner"}'
@@ -93,12 +100,58 @@ tests:
     alert_rule_test:
       - eval_time: 2h
         alertname: CIRunnerWritesAboveReference
-        exp_alerts: [{exp_labels: {severity: warning}}]
+        exp_alerts: [{exp_labels: {severity: warning, workload: agent-harness}}]
       - {eval_time: 2h, alertname: CIRunnerWritesAboveCeiling, exp_alerts: []}
       # Les écritures sortent de la fenêtre de 24 h : l'alerte s'éteint.
       - {eval_time: 25h, alertname: CIRunnerWritesAboveReference, exp_alerts: []}
 
-  # 300 Go : les deux bases sont dépassées.
+  # Deux CI à 100 Go dans chaque couche (200 Go au total par couche) : aucune ne
+  # dépasse seule, aucune alerte.
+  - name: deux-ci-moyennes
+    interval: 30s
+    input_series:
+      - series: 'longhorn_volume_write_throughput{pvc_namespace="arc-runners",pvc="homelab-infra-ci-arc-runner-ooooo-work"}'
+        values: '166666667x19 stale'
+      - series: 'container_fs_writes_bytes_total{namespace="arc-runners",pod="homelab-infra-ci-arc-runner-ooooo",container="runner"}'
+        values: '0+5000000000x20'
+      - series: 'longhorn_volume_write_throughput{pvc_namespace="arc-runners-agent-harness",pvc="agent-harness-ci-arc-runner-ooooo-work"}'
+        values: '166666667x19 stale'
+      - series: 'container_fs_writes_bytes_total{namespace="arc-runners-agent-harness",pod="agent-harness-ci-arc-runner-ooooo",container="runner"}'
+        values: '0+5000000000x20'
+    alert_rule_test:
+      - {eval_time: 2h, alertname: CIRunnerWritesAboveReference, exp_alerts: []}
+      - {eval_time: 2h, alertname: CIRunnerContainerWritesAboveReference, exp_alerts: []}
+      - {eval_time: 2h, alertname: CIRunnerWritesAboveCeiling, exp_alerts: []}
+      - {eval_time: 2h, alertname: CIRunnerContainerWritesAboveCeiling, exp_alerts: []}
+
+  # Trois CI à 100 Go dans chaque couche (300 Go) : le plafond sonne sur le total,
+  # la référence reste muette.
+  - name: trois-ci-moyennes
+    interval: 30s
+    input_series:
+      - series: 'longhorn_volume_write_throughput{pvc_namespace="arc-runners",pvc="homelab-infra-ci-arc-runner-ooooo-work"}'
+        values: '166666667x19 stale'
+      - series: 'container_fs_writes_bytes_total{namespace="arc-runners",pod="homelab-infra-ci-arc-runner-ooooo",container="runner"}'
+        values: '0+5000000000x20'
+      - series: 'longhorn_volume_write_throughput{pvc_namespace="arc-runners-agent-harness",pvc="agent-harness-ci-arc-runner-ooooo-work"}'
+        values: '166666667x19 stale'
+      - series: 'container_fs_writes_bytes_total{namespace="arc-runners-agent-harness",pod="agent-harness-ci-arc-runner-ooooo",container="runner"}'
+        values: '0+5000000000x20'
+      - series: 'longhorn_volume_write_throughput{pvc_namespace="arc-runners-kube-ops-pr",pvc="kube-ops-pr-ci-arc-runner-ooooo-work"}'
+        values: '166666667x19 stale'
+      - series: 'container_fs_writes_bytes_total{namespace="arc-runners-kube-ops-pr",pod="kube-ops-pr-ci-arc-runner-ooooo",container="runner"}'
+        values: '0+5000000000x20'
+    alert_rule_test:
+      - {eval_time: 2h, alertname: CIRunnerWritesAboveReference, exp_alerts: []}
+      - {eval_time: 2h, alertname: CIRunnerContainerWritesAboveReference, exp_alerts: []}
+      - eval_time: 2h
+        alertname: CIRunnerWritesAboveCeiling
+        exp_alerts: [{exp_labels: {severity: critical}}]
+      - eval_time: 2h
+        alertname: CIRunnerContainerWritesAboveCeiling
+        exp_alerts: [{exp_labels: {severity: critical}}]
+
+  # Une CI seule à 300 Go : les deux bases sont dépassées.
   - name: depassement-plafond
     interval: 30s
     input_series:
@@ -107,7 +160,7 @@ tests:
     alert_rule_test:
       - eval_time: 2h
         alertname: CIRunnerWritesAboveReference
-        exp_alerts: [{exp_labels: {severity: warning}}]
+        exp_alerts: [{exp_labels: {severity: warning, workload: kube-ops-pr}}]
       - eval_time: 2h
         alertname: CIRunnerWritesAboveCeiling
         exp_alerts: [{exp_labels: {severity: critical}}]
@@ -135,7 +188,7 @@ tests:
       - {eval_time: 1h, alertname: CIRunnerWritesAboveReference, exp_alerts: []}
       - eval_time: 1h
         alertname: CIRunnerContainerWritesAboveReference
-        exp_alerts: [{exp_labels: {severity: warning}}]
+        exp_alerts: [{exp_labels: {severity: warning, workload: website}}]
       - eval_time: 1h
         alertname: CIRunnerContainerWritesAboveCeiling
         exp_alerts: [{exp_labels: {severity: critical}}]
@@ -243,11 +296,13 @@ YAML
   fail "reason=rules_behaviour"
 }
 
-# Mutations : le même test doit échouer sur chaque règle fautive.
-mkdir "$work/mutant"
-cp "$work/ci.test.yaml" "$work/mutant/"
+# Mutations : le même test doit échouer sur chaque règle fautive. Chacune a son
+# dossier et tourne en parallèle.
 mutate() { # mutate <nom> <texte attendu dans l'échec> (<ancien> <nouveau>)+
-  python3 - "$work/ci.rules.yaml" "$work/mutant/ci.rules.yaml" "${@:3}" <<'PY' || fail "reason=mutation_not_applied mutation=$1"
+  local dir="$work/mutant-$1"
+  mkdir "$dir"
+  cp "$work/ci.test.yaml" "$dir/"
+  python3 - "$work/ci.rules.yaml" "$dir/ci.rules.yaml" "${@:3}" <<'PY' || fail "reason=mutation_not_applied mutation=$1"
 import sys
 src, dst, *pairs = sys.argv[1:]
 text = open(src).read()
@@ -257,32 +312,49 @@ for old, new in zip(pairs[::2], pairs[1::2]):
     text = text.replace(old, new)
 open(dst, "w").write(text)
 PY
-  (cd "$work/mutant" && "$promtool" check rules ci.rules.yaml >/dev/null) ||
+  (cd "$dir" && "$promtool" check rules ci.rules.yaml >/dev/null) ||
     fail "reason=mutant_invalid mutation=$1"
-  if (cd "$work/mutant" && "$promtool" test rules ci.test.yaml) >"$work/mutant/out" 2>&1; then
+  if (cd "$dir" && "$promtool" test rules ci.test.yaml) >"$dir/out" 2>&1; then
     fail "reason=mutation_survived mutation=$1"
   fi
-  grep -qF "$2" "$work/mutant/out" || fail "reason=mutation_failed_elsewhere mutation=$1"
+  grep -qF "$2" "$dir/out" || fail "reason=mutation_failed_elsewhere mutation=$1"
+}
+pids=()
+start() {
+  mutate "$@" &
+  pids+=("$!")
 }
 
-total='sum(kubeops:ci_longhorn_writes_bytes:1d) >'
+longhorn='kubeops:ci_longhorn_writes_bytes:1d'
+container='kubeops:ci_container_writes_bytes:1d'
 # L'ancien calcul : les bases Longhorn comparées à la couche conteneur.
-mutate ancien-calcul-cadvisor depassement-reference "$total" 'sum(kubeops:ci_container_writes_bytes:1d) >'
+start ancien-calcul-cadvisor 'name: une-ci-au-dessus' "$longhorn > 134" "$container > 134" \
+  "sum($longhorn) > 290" "sum($container) > 290"
+# La référence sur le total : deux CI moyennes la feraient sonner, sans nom.
+start reference-au-total 'name: deux-ci-moyennes' "$longhorn > 134" "sum($longhorn) > 134"
+start reference-conteneur-au-total 'name: deux-ci-moyennes' "$container > 134" "sum($container) > 134"
+# La référence par CI, mais sans le nom de la CI.
+start reference-sans-nom 'name: une-ci-au-dessus' "$longhorn > 134" "max($longhorn) > 134"
+# Le plafond par CI : trois CI moyennes ne le feraient plus sonner.
+start plafond-par-ci 'name: trois-ci-moyennes' "sum($longhorn) > 290" "$longhorn > 290"
+start plafond-conteneur-par-ci 'name: trois-ci-moyennes' "sum($container) > 290" "$container > 290"
 # Les deux couches additionnées.
-mutate couches-additionnees 'name: normal' "$total" \
-  '(sum(kubeops:ci_longhorn_writes_bytes:1d) + sum(kubeops:ci_container_writes_bytes:1d)) >'
+start couches-additionnees 'name: normal' "$longhorn > 134" "($longhorn + $container) > 134"
 # Une moyenne étendue à 24 h au lieu d'une somme d'échantillons.
-mutate moyenne-24h pod-court 'sum_over_time(' 'avg_over_time(' '[1d]) * 30' '[1d]) * 86400'
+start moyenne-24h pod-court 'sum_over_time(' 'avg_over_time(' '[1d]) * 30' '[1d]) * 86400'
 # La couche conteneur sans seuil : website pourrait écrire sans limite.
-mutate conteneur-sans-seuil CIRunnerContainerWritesAboveCeiling \
-  'sum(kubeops:ci_container_writes_bytes:1d) >' 'sum(kubeops:ci_longhorn_writes_bytes:1d) >'
+start conteneur-sans-seuil 'name: workload-sans-volume' "$container > 134" "$longhorn > 134" \
+  "sum($container) > 290" "sum($longhorn) > 290"
 # Un volume vu deux fois compté deux fois.
-mutate sans-dedoublonnage 'name: serie-dupliquee' 'max by (volume, pvc_namespace, pvc)' 'sum by (volume, pvc_namespace, pvc)'
-
+start sans-dedoublonnage 'name: serie-dupliquee' 'max by (volume, pvc_namespace, pvc)' 'sum by (volume, pvc_namespace, pvc)'
 # L'ancien garde : une série attribuée suffit à masquer le reste.
-mutate garde-unless 'name: renommage-partiel' \
+start garde-unless 'name: renommage-partiel' \
   '"layer", "longhorn", "namespace", ".+")' '"layer", "longhorn", "namespace", ".+") unless on (workload) kubeops:ci_longhorn_writes_bytes:1d'
 # Le cache partagé pris pour une attribution perdue.
-mutate cache-non-exclu 'name: cache-partage' '|homelab-infra-ci-tf-plugin-cache"' '"'
+start cache-non-exclu 'name: cache-partage' '|homelab-infra-ci-tf-plugin-cache"' '"'
 
-echo 'CI_WRITES_PROMTOOL=PASS (10 cas, 7 mutations)'
+rc=0
+for pid in "${pids[@]}"; do wait "$pid" || rc=1; done
+[[ "$rc" -eq 0 ]] || fail "reason=mutations"
+
+echo "CI_WRITES_PROMTOOL=PASS (12 cas, ${#pids[@]} mutations)"

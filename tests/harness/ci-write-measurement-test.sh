@@ -184,7 +184,7 @@ grep -qF '| homelab-infra-ci | `homelab-infra-ci-arc` | `arc-runners` | aucune s
 # Total partiel : il ne conclut pas « sous » une base pour les cinq workloads.
 grep -qF 'Total CI Longhorn partiel (1/5 workloads avec série) : 2,00 Go/jour' "$work/partial.md" ||
   fail "reason=partial_total_not_flagged"
-grep -qF '| Plafond | 290 Go/jour | -99,3 % | sous le plafond pour 1/5 workloads, non conclusif (les autres sans série) |' \
+grep -qF '| Plafond, total CI | 290 Go/jour | total : 2,00 | -99,3 % | sous le plafond pour 1/5 workloads, non conclusif (les autres sans série) |' \
   "$work/partial.md" || fail "reason=partial_verdict_conclusive"
 grep -qF 'Total CI Longhorn (5 workloads)' "$work/partial.md" && fail "reason=partial_total_claims_five"
 
@@ -195,10 +195,35 @@ bash "$script" --input "$work/ram.json" --sortie "$work/ram.md" >/dev/null 2>&1 
 grep -qF '| website | `website-ci-arc` | `arc-runners-website` | sans volume (RAM) | 5,55 | 1 | 0 |' "$work/ram.md" ||
   fail "reason=ram_row"
 grep -qF 'Total CI Longhorn (5 workloads) : 16,40 Go/jour' "$work/ram.md" || fail "reason=ram_total_partial"
-grep -qF -- '-87,8 % | sous la référence |' "$work/ram.md" || fail "reason=ram_verdict"
+grep -qF '| Référence, par workload | 134 Go/jour | homelab-infra-ci : 13,40 | -90,0 % | sous la référence |' "$work/ram.md" || fail "reason=ram_verdict"
 jq '.writes.data.result |= map(select(.metric.workload != "kube-ops"))' "$work/ram.json" >"$work/ram-gap.json"
 bash "$script" --input "$work/ram-gap.json" --sortie "$work/ram-gap.md" >/dev/null 2>&1 || fail "reason=ram_gap_script_failed"
 grep -qF 'Total CI Longhorn partiel (3/4 workloads avec série)' "$work/ram-gap.md" || fail "reason=ram_gap_not_partial"
+
+# Référence par workload, plafond sur le total. Valeurs en Go/jour.
+bases() { # bases <nom> <homelab-infra-ci> <agent-harness> <kube-ops-pr>
+  jq --arg a "$2" --arg b "$3" --arg c "$4" '.writes.data.result |= map(
+      {"homelab-infra-ci": $a, "agent-harness": $b, "kube-ops-pr": $c}[.metric.workload] as $go
+      | if $go then .value[1] = $go + "000000000" else .value[1] = "0" end)' \
+    "$work/fixture.json" >"$work/$1.json"
+  bash "$script" --input "$work/$1.json" --sortie "$work/$1.md" >/dev/null 2>&1 || fail "reason=bases_script_failed case=$1"
+}
+# Une CI seule à 150 Go : nommée ; total 160, sous le plafond.
+bases one 5 150 5
+grep -qF '| agent-harness : 150,00 | +11,9 % | au-dessus de la référence : agent-harness (150,00) |' "$work/one.md" ||
+  fail "reason=reference_does_not_name_workload"
+grep -qF '| total : 160,00 | -44,8 % | sous le plafond |' "$work/one.md" || fail "reason=ceiling_one"
+# Deux CI à 100 Go : rien. Trois : le plafond seul.
+bases two 100 100 0
+grep -qF '| -25,4 % | sous la référence |' "$work/two.md" || fail "reason=reference_on_total"
+grep -qF '| total : 200,00 | -31,0 % | sous le plafond |' "$work/two.md" || fail "reason=ceiling_two"
+bases three 100 100 100
+grep -qF '| -25,4 % | sous la référence |' "$work/three.md" || fail "reason=reference_on_total_three"
+grep -qF '| total : 300,00 | +3,4 % | au-dessus du plafond |' "$work/three.md" || fail "reason=ceiling_not_on_total"
+# Deux CI au-dessus : les deux sont nommées.
+bases both 140 150 0
+grep -qF 'au-dessus de la référence : homelab-infra-ci (140,00), agent-harness (150,00) |' "$work/both.md" ||
+  fail "reason=reference_names_one_of_two"
 
 # Aucune série : aucun total chiffré ni verdict.
 cat >"$work/empty.json" <<'JSON'
@@ -214,7 +239,7 @@ bash "$script" --input "$work/empty.json" --sortie "$work/empty.md" >/dev/null 2
   fail "reason=empty_script_failed"
 grep -qF "**Total CI Longhorn : non mesuré** (aucun des 5 workloads n'a de série sur la fenêtre)" "$work/empty.md" ||
   fail "reason=empty_total_not_unmeasured"
-grep -qF '| Référence | 134 Go/jour | -100,0 % | non mesuré (aucune série) |' "$work/empty.md" ||
+grep -qF '| Référence, par workload | 134 Go/jour | aucun workload : 0,00 | -100,0 % | non mesuré (aucune série) |' "$work/empty.md" ||
   fail "reason=empty_verdict_conclusive"
 grep -qF 'sous la référence' "$work/empty.md" && fail "reason=empty_claims_below"
 
@@ -260,7 +285,7 @@ grep -qF '| homelab-infra-ci | `homelab-infra-ci-arc` | `arc-runners` | 1,91 | 1
 grep -qF 'Total CI Longhorn (5 workloads) : 2,63 Go/jour** (18,40 Go sur la fenêtre)' "$work/week.md" ||
   fail "reason=week_total_not_per_day"
 grep -qF '| `arc-runners` | 2,86 |' "$work/week.md" || fail "reason=week_namespace_not_per_day"
-grep -qF '| Référence | 134 Go/jour | -98,0 % | sous la référence |' "$work/week.md" ||
+grep -qF '| Référence, par workload | 134 Go/jour | homelab-infra-ci : 1,91 | -98,6 % | sous la référence |' "$work/week.md" ||
   fail "reason=week_reference_not_per_day"
 
 # Provenance : un fichier --input n'est jamais présenté comme une lecture du
