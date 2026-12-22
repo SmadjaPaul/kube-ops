@@ -129,6 +129,8 @@ tests/harness/velero-skipped-volumes-alert-test.sh
 # PLT-666 : contrat de l'alerte VeleroBackupWithoutPodVolumes (backup Completed
 # sans PodVolumeBackup alors que des volumes sont attendus).
 tests/harness/velero-backup-without-pod-volumes-alert-test.sh
+# PLT-995 : un relabeling keep/drop sans sourceLabels jette tout ou rien, sans erreur.
+tests/harness/relabel-source-labels-test.sh
 tests/harness/optio-clusterwide-exclusion-test.sh
 tests/harness/optio-metrics-contract-test.sh
 tests/harness/optio-triage-watch-test.sh
