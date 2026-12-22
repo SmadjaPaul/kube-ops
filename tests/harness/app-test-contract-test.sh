@@ -325,6 +325,8 @@ rt_setup; FAKE_PROBE="302 https://evil.example/" run_rt good; expect "302 hors A
 asleep() { # zero pod de l'app (celui de l'autre app du namespace reste) + ScaledObject a zero
   rt_setup; jq '.items |= .[1:]' "$FAKE_DIR/pods.json" | sponge_to "$FAKE_DIR/pods.json"
   jq -n --argjson min "${1:-0}" --arg target "${2:-$A}" '{items:[{spec:{minReplicaCount:$min,scaleTargetRef:{name:$target}}}]}' >"$FAKE_DIR/so.json"
+  # route externe vers l'intercepteur KEDA
+  jq --arg a "$A" '(.items[] | select(.metadata.name == $a) | .spec.rules) = [{backendRefs:[{name:"keda-add-ons-http-interceptor-proxy",namespace:"keda",port:8080}]}]' "$FAKE_DIR/routes.json" | sponge_to "$FAKE_DIR/routes.json"
   rm -f "$FAKE_DIR/probe.log" "$FAKE_DIR"/pods-* "$FAKE_DIR/pods.log" "$FAKE_DIR"/up-*
 }
 woken_pod() { # READY RESTARTS : pod de l'app apres le reveil
@@ -363,6 +365,13 @@ grep -q '^CHECK oidc PASS .*reveil KEDA' "$tmp/out" || fail "base allumee, app a
 grep -q '^CHECK selfheal PASS 2 pod(s) Ready' "$tmp/out" || fail "les pods doivent etre relus apres le reveil ; $(grep '^CHECK selfheal' "$tmp/out")"
 asleep; pods_seq "$(db_pod True)$(woken_pod True 0)"; rm -f "$FAKE_DIR/probe.log"; FAKE_WAKE_AFTER=1 run_rt dbapp; once "base et app allumees"
 asleep; pods_seq "$(db_pod True)" "$(db_pod False)$(woken_pod True 0)"; run_rt dbapp; expect "base cassee pendant le reveil" selfheal FAIL 1; deploy "base cassee" FAIL
+A=good
+# serveur toujours allume avec route directe, annexe KEDA a zero (Immich) : aucune attente
+mk_app twin; sed -n '1,/^---$/p' "$(app twin)/app.yaml" | sed '$d; s/name: twin, namespace: twin/name: twin-ml, namespace: twin/; s/app: twin }/app: twin-ml }/g' >"$tmp/ml.yaml"; { echo ---; cat "$tmp/ml.yaml"; } >>"$(app twin)/app.yaml"
+A=twin; direct() { asleep 0 twin-ml; jq '(.items[].spec.rules) = [{backendRefs:[{name:"twin",port:80}]}]' "$FAKE_DIR/routes.json" | sponge_to "$FAKE_DIR/routes.json"; pods_seq "$(woken_pod True 0)"; }
+direct; FAKE_WAKE_AFTER=1 FAKE_WAKE_CODE=502 run_rt twin; grep -q '^CHECK oidc FAIL .* 502 inattendu' "$tmp/out" || fail "serveur allume, annexe en veille : FAIL attendu ; $(grep '^CHECK oidc' "$tmp/out")"; once "serveur allume, annexe en veille"
+# controle : la meme app routee vers KEDA est bien vue en veille
+asleep 0 twin-ml; pods_seq "$(woken_pod True 0)"; FAKE_WAKE_AFTER=1 run_rt twin; [[ $(probes) == 2 ]] || fail "annexe routee par KEDA : 2 sondes attendues ($(probes))"
 A=good
 # apres le reveil, les pods demarres sont juges
 asleep; pods_seq "" "$(woken_pod False 0)" "$(woken_pod True 0)"; run_rt good; expect "pod Ready apres attente" selfheal PASS 0; deploy "pod Ready apres attente" PASS

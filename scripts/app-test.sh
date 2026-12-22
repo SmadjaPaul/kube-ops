@@ -477,6 +477,10 @@ if [[ $PHASE != static ]]; then
         "$work/pods.json" >"$work/sleepers.json" 2>/dev/null || echo '[]' >"$work/sleepers.json"
       [[ $(jq 'length' "$work/sleepers.json") == 0 ]] || asleep=yes
     fi
+    via_keda() { # HOST : une HTTPRoute externe de l'app envoie ce hostname au namespace keda
+      jq -e --arg h "$1" 'any(.items[]; any(.spec.parentRefs[]?; .name == "external") and (.spec.hostnames // [] | index($h)) != null
+        and any(.spec.rules[]?.backendRefs[]?; .namespace == "keda"))' "$work/routes.json" >/dev/null
+    }
     no_answer() { [[ $1 == 000 || $1 == 502 || $1 == 503 || $1 == 504 ]]; }
     # Etat des pods reveilles. loop : non Ready apres au moins 2 redemarrages. unsure : Ready mais deja 2 redemarrages.
     woken_state() { # -> pending|loop|unsure (noms separes par des virgules)
@@ -495,8 +499,11 @@ if [[ $PHASE != static ]]; then
     else
       bad=(); okn=0; unk=(); wake_start=$SECONDS
       for h in $ext_hosts; do
-        probed=yes; out="$(public_probe "$h" "$auth_probe")"; code="${out%% *}"; loc="${out#* }"
-        if [[ $asleep == yes ]] && no_answer "$code"; then
+        # Seul un hostname route vers l'intercepteur KEDA attend un reveil : un serveur toujours allume garde une
+        # seule sonde, meme si une annexe de l'app (ex. immich-machine-learning) est a zero.
+        waits=no; [[ $asleep == no ]] || ! via_keda "$h" || { waits=yes; probed=yes; }
+        out="$(public_probe "$h" "$auth_probe")"; code="${out%% *}"; loc="${out#* }"
+        if [[ $waits == yes ]] && no_answer "$code"; then
           while no_answer "$code" && ((SECONDS - wake_start < wake_max)); do
             sleep "$wake_step"
             left=$((wake_max - SECONDS + wake_start)); ((left > 0)) || break
@@ -601,7 +608,7 @@ if [[ $PHASE != static ]]; then
       tot="$(jq '.data.result | length' "$work/up.json")"; down="$(jq -r '[.data.result[] | select(.value[1] != "1") | .metric.job // .metric.pod // "?"] | unique | join(",")' "$work/up.json")"
     }
     # Pod reveille a l'instant : Prometheus peut ne pas l'avoir encore collecte.
-    if [[ $asleep == yes && -z $pending$looping && -z $(exc_reason observability) && $CLUSTER != oracle-a1 && $(jq '.items | length' "$work/pods.json") != 0 ]]; then
+    if [[ $asleep == yes && $probed == yes && -z $pending$looping && -z $(exc_reason observability) && $CLUSTER != oracle-a1 && $(jq '.items | length' "$work/pods.json") != 0 ]]; then
       up_start=$SECONDS
       while up_read && { ((tot == 0)) || [[ -n $down ]]; } && ((SECONDS - up_start < ready_max)); do sleep "$wake_step"; done
     fi
