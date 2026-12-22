@@ -27,7 +27,7 @@ spec:
       imagePullSecrets: [{name: orilue-api-ghcr-pull}]
       containers:
         - name: api
-          image: ghcr.io/smadjapaul/orilue-api:f72ec2594cce2f57fe90565273aff3fe5f59ab49@sha256:776d241e7b2eb5a265f363b471b1cf9087fdb61c605afa794f0fa02315398609
+          image: ghcr.io/smadjapaul/orilue-api:f54a3b6fe84cdb1e31657d1300781f6d9850aaaa@sha256:6eb7403ad12f233e22842cda7204ae378bacaed6700bc05f211fee3125997000
           ports: [{name: http, containerPort: 8080, protocol: TCP}]
           # Noms lus par l'image (src/orilue/entrypoints/api/settings.py) ; libpq lit PG* (Secret).
           # ORILUE_OIDC_DELEGATED_PARTIES est absent : tout jeton d'agent est refuse.
@@ -42,5 +42,6 @@ spec:
           # Les trois routes exigent un jeton : les sondes testent le port, ouvert apres le controle de la base.
           readinessProbe: {tcpSocket: {port: http}, periodSeconds: 10, timeoutSeconds: 3}
           livenessProbe: {tcpSocket: {port: http}, periodSeconds: 30, timeoutSeconds: 3}
-          resources: {requests: {cpu: 10m, memory: 96Mi}, limits: {cpu: "1", memory: 256Mi}}
+          # Pic mesure par Orilue pour une requete : 290 Mio (ADR 0012).
+          resources: {requests: {cpu: 10m, memory: 96Mi}, limits: {cpu: "1", memory: 512Mi}}
           securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}

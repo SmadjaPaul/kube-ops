@@ -4,7 +4,7 @@ Statut : **DORMANT**. Aucune racine Argo CD n'importe `k8s/optional/orilue-api`.
 zéro replica. L'image est publiée et épinglée par digest. Rien n'a tourné dans le cluster : `NOT_TESTED`.
 La preuve d'isolation est le ticket PLT-1022.
 
-Sources, dans le dépôt Orilue au commit `f72ec25` : `docs/architecture/api-image.md`, `settings.py` et `app.py` de
+Sources, dans le dépôt Orilue au commit `f54a3b6` : `docs/architecture/api-image.md`, `settings.py` et `app.py` de
 `src/orilue/entrypoints/api/`, `db/migrations/`, ADR 0011 et 0012.
 
 ## Contenu
@@ -45,7 +45,7 @@ et la version installée n'est pas vérifiée. Si `azp` manque, l'API refuse cha
 
 Trois routes `GET`, sans paramètre, avec le même jeton et les mêmes lignes visibles (ADR 0012) :
 
-- `/v1/private-records` : JSON, 100 enregistrements au plus par propriétaire ;
+- `/v1/private-records` : JSON, 100 enregistrements au plus par propriétaire, 1000 et 20 Mio au plus par page ;
 - `/v1/private-records/export` : la même page en CSV ;
 - `/v1/private-records/summary` : nombre, date la plus ancienne et la plus récente.
 
@@ -66,8 +66,8 @@ jeton avant la base. Un CronJob ne répond pas à une requête, et l'ADR 0011 é
 PostgreSQL ou dans la passerelle.
 
 - Avant l'activation : 0 pod, 0 Mio.
-- Après : un pod, 96 Mio demandés, 256 Mio au plus, 10m CPU demandés. Orilue mesure environ 50 Mio à l'import ;
-  la charge n'est pas mesurée. Aucun volume, aucune sauvegarde de plus.
+- Après : un pod, 96 Mio demandés, 512 Mio au plus, 10m CPU demandés. Orilue mesure environ 50 Mio à l'import et
+  un pic de 290 Mio pour une requête extrême (ADR 0012). Le nombre de requêtes simultanées n'est pas limité. Aucun volume, aucune sauvegarde de plus.
 - Si PLT-1022 échoue ou si aucun client n'arrive : revenir à zéro replica.
 
 ## Activation (décision de Paul)
@@ -87,7 +87,7 @@ La production utilise PostgreSQL 18 ; la CI d'Orilue y joue les mêmes migration
    (`k8s/infrastructure/network/policies/clusterwide/allow-cluster-essentials.yaml`). Les politiques Cilium s'additionnent :
    sans cette exclusion, l'API garde le DNS ouvert à tout nom. Le contrat la refuse.
 
-### 2. Migrations `0001` à `0008`
+### 2. Migrations `0001` à `0009`
 
 Un administrateur les passe après la synchronisation de la première PR, dans une session superuser de l'instance, sur la base `orilue`.
 
@@ -100,9 +100,11 @@ Un administrateur les passe après la synchronisation de la première PR, dans u
    GRANT CONNECT, CREATE ON DATABASE orilue TO orilue_migration;
    ```
 
-2. Dans une même session `psql` avec `ON_ERROR_STOP=1`, exécuter `SET SESSION AUTHORIZATION orilue_migration`, puis les huit fichiers de
+2. Dans une même session `psql` avec `ON_ERROR_STOP=1`, exécuter `SET SESSION AUTHORIZATION orilue_migration`, puis les neuf fichiers de
    `db/migrations/`, une seule fois et dans l'ordre. Prendre les fichiers au commit qui sert de tag à l'image. Chaque fichier est une
    transaction : après une erreur, corriger la cause et reprendre au fichier qui a échoué.
+   Les passer toutes avant de démarrer l'API : l'image lit la colonne `exported_bytes` de la `0009`. La `0009` réécrit la table
+   `private_record` et échoue si une ligne stockée dépasse la limite de taille.
 3. Ouvrir la base au rôle de service, car `PUBLIC` a perdu ce droit : `GRANT CONNECT ON DATABASE orilue TO orilue_api`.
 4. Retirer l'identité de migration : `REVOKE CONNECT, CREATE ON DATABASE orilue FROM orilue_migration`, puis `DROP ROLE orilue_migration`.
    Les tables appartiennent à `orilue_owner` et restent.
@@ -127,7 +129,7 @@ Il n'y a ni Service ni route. PLT-1022 joint le pod par `port-forward`.
 - Après, image fautive : remettre dans Git la référence précédente, digest compris. Pour la première image, il n'y en a pas :
   `replicas: 0`.
 - Migrations : aucun script de retour. Les laisser en place : sans pod, rien ne les utilise. L'ADR 0012 décrit le retrait des
-  objets des `0007` et `0008`.
+  objets des `0007` à `0009`.
 - Après, retrait complet :
   1. Retirer l'import de l'API. Argo CD supprime le Deployment, l'ExternalSecret et la politique réseau.
   2. Déclarer l'application et le provider `state: absent` dans `apps-retired.yaml`. Retirer le blueprint ne suffit pas.

@@ -142,7 +142,7 @@ expect_refused unexpected-kind "$api/externalsecret.yaml" 's/^kind: ExternalSecr
 expect_refused run-as-root "$deploy" 's/runAsNonRoot: true/runAsNonRoot: false/'
 expect_refused weak-container "$deploy" 's/readOnlyRootFilesystem: true/readOnlyRootFilesystem: false/'
 expect_refused service-account-token "$deploy" 's/automountServiceAccountToken: false/automountServiceAccountToken: true/'
-expect_refused no-resources "$deploy" 's/, memory: 256Mi//'
+expect_refused no-resources "$deploy" 's/, memory: 512Mi//'
 expect_refused literal-secret "$deploy" 's/PYTHONDONTWRITEBYTECODE/PGPASSWORD/'
 expect_refused wrong-login "$api/externalsecret.yaml" 's/PGUSER: orilue_api/PGUSER: orilue/'
 expect_refused ingress-open "$cnp" 's/fromEntities: \[host\]/fromEntities: [host, ingress]/'
