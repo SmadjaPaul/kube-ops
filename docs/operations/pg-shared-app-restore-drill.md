@@ -137,6 +137,8 @@ Limite : un dump d'`orilue`, en mode `dump` comme au dump quotidien (`pgdump`, s
 `USER MAPPING` vers `miniflux` avec son mot de passe en clair. Traiter le dump et la cible du drill
 comme sensibles, ne pas afficher leur contenu, et supprimer la cible après la preuve (nettoyage :
 « Garanties du script » ; PVC résiduels : B6).
+Une restauration en échec peut recopier cette commande, mot de passe compris, dans le journal du Job :
+ne pas afficher ni copier ce journal.
 
 Test de non-régression : `tests/harness/pg-shared-app-restore-grants-test.sh`. Il joue le script
 en mode `dump` contre des serveurs jetables, sans cluster. Il demande les binaires serveur

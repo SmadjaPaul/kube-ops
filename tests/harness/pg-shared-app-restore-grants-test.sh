@@ -204,6 +204,14 @@ if run_case orilue-cible-neuve 1 orilue temoin_orilue; then fail "reason=orilue_
 grep -qF 'permission denied to create extension "postgres_fdw"' "$work/orilue-cible-neuve/pg-proof-dump-t1.log" ||
   fail "reason=orilue_negative_control_wrong_error"
 
+# --- orilue : le dump rejoue GRANT USAGE sur le FDW, sous un rôle qui n'en est pas propriétaire.
+# PostgreSQL n'en fait pas une erreur quand ce rôle a déjà le droit (posé par postInitApplicationSQL) :
+# le cas nominal ci-dessous le prouve, code 0 et aucune ligne « error: ». Sans cette ligne dans le
+# dump, il ne prouverait rien.
+"$bindir/pg_dump" -Fc -h "$work/source/sock" -U orilue -d orilue | "$bindir/pg_restore" -f - >"$work/orilue.sql"
+grep -qE '^GRANT .* ON FOREIGN DATA WRAPPER postgres_fdw TO orilue;' "$work/orilue.sql" ||
+  fail "reason=orilue_dump_without_fdw_grant"
+
 # --- orilue, cas nominal : COMMENT ON EXTENSION ne fait plus sortir pg_restore en code 1
 run_case orilue 0 orilue temoin_orilue || {
   cat "$work/orilue/out" "$work/orilue/"*.log >&2
