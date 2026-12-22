@@ -82,30 +82,29 @@ grep -qF '290 Go/jour' "$report" || fail "reason=missing_ceiling"
 # mesure par workload n'existe pas et les valeurs ne sont pas par workload.
 queries="$(awk '/^## Requêtes/{inside=1} inside && /^```/{fence++; next} inside && fence==1 {print}' "$report")"
 [[ "$(printf '%s\n' "$queries" | wc -l)" -eq 5 ]] || fail "reason=query_count"
-printf '%s\n' "$queries" | grep -qF 'container_fs_writes_bytes_total' ||
+grep -qF 'container_fs_writes_bytes_total' <<<"$queries" ||
   fail "reason=query_missing_writes"
-printf '%s\n' "$queries" | grep -qF 'kube_pod_container_status_terminated_reason' ||
+grep -qF 'kube_pod_container_status_terminated_reason' <<<"$queries" ||
   fail "reason=query_missing_oom"
-printf '%s\n' "$queries" | grep -qF 'kube_pod_status_reason' ||
+grep -qF 'kube_pod_status_reason' <<<"$queries" ||
   fail "reason=query_missing_evictions"
-printf '%s\n' "$queries" | grep -q 'sum by (workload) (label_replace' ||
+grep -q 'sum by (workload) (label_replace' <<<"$queries" ||
   fail "reason=no_workload_attribution"
 [[ "$(printf '%s\n' "$queries" | grep -c 'sum_over_time((sum by .*longhorn_volume_write_throughput.*)\[1d:30s\]) \* 30$')" -eq 2 ]] ||
   fail "reason=longhorn_query_shape"
-printf '%s\n' "$queries" | grep -q 'count by (workload) (label_replace' ||
+grep -q 'count by (workload) (label_replace' <<<"$queries" ||
   fail "reason=no_workload_attribution_events"
-printf '%s\n' "$queries" |
-  grep -qF 'pod=~"(homelab-infra-ci-arc|website-ci-arc|agent-harness-ci-arc|kube-ops-pr-ci-arc|kube-ops-ci-arc)-.+' ||
+grep -qF 'pod=~"(homelab-infra-ci-arc|website-ci-arc|agent-harness-ci-arc|kube-ops-pr-ci-arc|kube-ops-ci-arc)-.+' <<<"$queries" ||
   fail "reason=query_missing_scale_sets"
 # Les deux formes de scale set sont attribuées : `homelab-infra-ci-arc` se
 # termine aussi par `-ci-arc` comme chaîne, une seule forme ne l'attribuerait
 # jamais.
-printf '%s\n' "$queries" | grep -qF '^(homelab-infra-ci)-arc-.+$' ||
+grep -qF '^(homelab-infra-ci)-arc-.+$' <<<"$queries" ||
   fail "reason=no_arc_scale_set_attribution"
-printf '%s\n' "$queries" | grep -qF '^(website|agent-harness|kube-ops-pr|kube-ops)-ci-arc-.+$' ||
+grep -qF '^(website|agent-harness|kube-ops-pr|kube-ops)-ci-arc-.+$' <<<"$queries" ||
   fail "reason=no_ci_arc_scale_set_attribution"
 # Aucune requête vide : une requête sans sélecteur ne renvoie rien.
-if printf '%s\n' "$queries" | grep -qE '\([[:space:]]*\)'; then
+if grep -qE '\([[:space:]]*\)' <<<"$queries"; then
   fail "reason=empty_query"
 fi
 
