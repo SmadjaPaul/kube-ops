@@ -147,6 +147,17 @@ elif [[ "$args" == *"contents/.node-version?ref=0123456789abcdef0123456789abcdef
     500) echo 'gh: Internal Server Error (HTTP 500)' >&2; exit 1 ;;
     network) echo 'network request failed' >&2; exit 1 ;;
   esac
+elif [[ "$args" == *"contents/.github/workflows?ref="* && "${GH_FAKE_WORKFLOWS:-404}" == ok ]]; then
+  printf '%s\n' .github/workflows/ci.yml .github/workflows/README.md '.github/workflows/../x.yml'
+elif [[ "$args" == *"contents/.github/workflows?ref="* && "${GH_FAKE_WORKFLOWS:-404}" == 500 ]]; then
+  echo 'gh: Internal Server Error (HTTP 500)' >&2
+  exit 1
+elif [[ "$args" == *"contents/.github/workflows/ci.yml?ref="* ]]; then
+  printf '          python-version: "3.15.9"\n'
+elif [[ "$args" == *"contents/scripts/agent-iac.sh?ref="* && "${GH_FAKE_WORKFLOWS:-404}" == ok ]]; then
+  printf 'opentofu:*)\n  tool=tofu\n  version=1.13.9\n  ;;\n'
+elif [[ "$args" == *"contents/scripts/visual/playwright-version.txt?ref="* && "${GH_FAKE_WORKFLOWS:-404}" == ok ]]; then
+  echo 1.99.0
 elif [[ "$args" == *"contents/"* ]]; then
   echo 'gh: Not Found (HTTP 404)' >&2
   exit 1
@@ -171,12 +182,32 @@ for file in config.toml mise.lock; do
     { echo "shared template file not read: $file" >&2; exit 1; }
 done
 for mode in 403 429 500 network; do
-  rm -f "$tmp/fake-repo"/*
+  rm -rf "$tmp/fake-repo" && mkdir "$tmp/fake-repo"
   if GH_FAKE_MODE="$mode" arc_ci_runner_read_repository kube-ops "$tmp/fake-repo" >/dev/null; then
     echo "incomplete GitHub read $mode allowed inventory/pruning" >&2
     exit 1
   fi
 done
+if GH_FAKE_WORKFLOWS=500 arc_ci_runner_read_repository kube-ops "$tmp/fake-repo" >/dev/null; then
+  echo 'unreadable workflow list allowed inventory/pruning' >&2
+  exit 1
+fi
+# Workflow, script and Playwright pins read from GitHub reach the drift result.
+: >"$tmp/fake-gh.log"
+mkdir -p "$tmp/fake-pins" "$tmp/fake-image"
+printf '[tools]\npython = "3.15.3"\n' >"$tmp/fake-image/mise.toml"
+GH_FAKE_WORKFLOWS=ok arc_ci_runner_read_repository website "$tmp/fake-pins"
+if grep -E 'README\.md|\.\./x\.yml' "$tmp/fake-gh.log" >/dev/null; then
+  echo 'a file that is not a plain workflow name was read' >&2
+  exit 1
+fi
+python3 -I "$script" --image-toml "$tmp/fake-image/mise.toml" --repo-dir "$tmp/fake-pins" --json >"$tmp/fake-pins.json"
+python3 -I - "$tmp/fake-pins.json" <<'PY'
+import json, sys
+
+items = {(item["tool"], item["version"]) for item in json.load(open(sys.argv[1]))}
+assert items == {("python", "3.15.9"), ("opentofu", "1.13.9"), ("playwright", "1.99.0")}, items
+PY
 echo 'GITHUB_CONTENT_READ_ERRORS=PASS fake_gh=404,403,429,500,network snapshot=pinned-sha'
 
 actual="$(python3 -I "$script" --image-toml "$tmp/image/mise.toml" --repo-dir "$tmp/repo" --repo-dir "$tmp/homelab" --repo-dir "$tmp/harness")"
