@@ -4,7 +4,8 @@
 # serveur (les deux sont collectés).
 #
 # Le test joue le vrai script du Job contre un PostgreSQL jetable (socket Unix, aucun port) démarré
-# avec les réglages du Cluster rendu. Données et mot de passe fictifs, aucun accès cluster. Deux
+# avec les réglages du Cluster rendu et le journal au format CNPG (collecteur, csvlog). Données et
+# mot de passe fictifs, aucun accès cluster. Des
 # mutations prouvent que chaque protection porte : sans elle, le mot de passe fictif apparaît.
 #
 # Prérequis : binaires serveur PostgreSQL (PG_BINDIR, sinon pg_config, sinon /usr/lib/postgresql),
@@ -32,11 +33,27 @@ fi
 command -v kustomize >/dev/null 2>&1 || fail "reason=kustomize_missing"
 command -v yq >/dev/null 2>&1 || fail "reason=yq_missing"
 
-# --- inerte : rien de suivi par Argo ne nomme le dossier
+# --- inerte : rien de suivi par Argo ne nomme le dossier, aucun générateur ne le ramasse
 outside=$(grep -rl "orilue-restore-drill" "$repo_root/k8s" | grep -v "^$drill/" || true)
 if [ -n "$outside" ]; then
   fail "reason=drill_referenced_outside_its_directory"
 fi
+# $@ : manifestes. Vrai si un chemin de générateur git d'un ApplicationSet couvre le dossier.
+generator_covers_drill() {
+  local pattern candidate
+  while IFS= read -r pattern; do
+    for candidate in "$drill" "$drill"/*; do
+      # shellcheck disable=SC2053  # motif voulu, « * » couvre aussi « / » (prudent)
+      [[ "${candidate#"$repo_root"/}" == $pattern ]] && return 0
+    done
+  done < <(yq -r 'select(.kind == "ApplicationSet") | .. | select(tag == "!!map") |
+    ((.directories // []) + (.files // []))[] | select(.exclude != true) | .path' "$@" | grep -v '^---$')
+  return 1
+}
+appsets=()
+while IFS= read -r file; do appsets+=("$file"); done < <(grep -rlE --include='*.yaml' '^kind: ApplicationSet' "$repo_root/k8s")
+[ "${#appsets[@]}" -gt 0 ] || fail "reason=no_applicationset_found"
+if generator_covers_drill "${appsets[@]}"; then fail "reason=drill_covered_by_a_generator"; fi
 
 bash "$repo_root/scripts/restore-drill-readonly-contract.sh" "$drill" >/dev/null || fail "reason=readonly_contract"
 
@@ -58,19 +75,31 @@ cleanup() {
 }
 trap cleanup EXIT
 
+printf 'kind: ApplicationSet\nspec:\n  generators:\n    - git:\n        directories:\n          - path: k8s/optional/*\n' >"$work/appset.mutant.yaml"
+generator_covers_drill "$work/appset.mutant.yaml" || fail "reason=generator_mutation_not_detected"
+
 kustomize build "$drill" >"$work/render.yaml"
 yq -r 'select(.kind == "Cluster") | .spec.postgresql.parameters | to_entries | .[] | .key + "=" + .value' \
   "$work/render.yaml" >"$work/parameters"
 yq -r 'select(.kind == "Job") | .spec.template.spec.containers[0].args[0]' "$work/render.yaml" >"$work/job.sh"
-[ -s "$work/parameters" ] && [ -s "$work/job.sh" ] || fail "reason=render_incomplete"
+{ [ -s "$work/parameters" ] && [ -s "$work/job.sh" ]; } || fail "reason=render_incomplete"
+# longhorn-fast est en Retain : la copie survivrait au retrait du drill.
+[ "$(yq -r 'select(.kind == "Cluster") | .spec.storage.storageClass' "$work/render.yaml")" = longhorn-drill ] ||
+  fail "reason=copy_survives_removal"
+# Un PGOPTIONS redéfini doit reprendre les réglages de journal.
+# shellcheck disable=SC2016  # texte littéral du script du Job
+if grep 'PGOPTIONS=' "$work/job.sh" | grep -v -e '"\$PGOPTIONS ' -e 'log_min_error_statement=panic' | grep . >/dev/null; then
+  fail "reason=pgoptions_overwritten"
+fi
 
 # Tirée à chaque passage : aucune valeur dans le dépôt.
 secret="fictif-$$-$RANDOM"
 
 # $1 cas, $2 sabotage (1 : la cible a déjà le mapping, le CREATE USER MAPPING du dump échoue),
-# $3 fichier de réglages, $4 script du Job. Laisse out, server.log et rc dans $work/$1.
+# $3 fichier de réglages, $4 script du Job, $5 réglage de rôle restauré qui rétablit le texte au
+# journal (1). Laisse out, rc et data/ (journaux) dans $work/$1.
 run_case() {
-  local case_dir="$work/$1" sabotage="$2" line opts="" rc=0
+  local case_dir="$work/$1" sabotage="$2" override="$5" line opts="" rc=0
   mkdir -p "$case_dir/sock" "$case_dir/data" "$case_dir/shim"
   [ "${#as_pg[@]}" = 0 ] || chown -R nobody:nogroup "$case_dir"
   while IFS= read -r line; do opts="$opts -c $line"; done <"$3"
@@ -78,7 +107,8 @@ run_case() {
     cd "$case_dir"
     "${as_pg[@]+"${as_pg[@]}"}" "$bindir/initdb" -D "$case_dir/data" -U postgres -A trust --no-sync >initdb.log
     "${as_pg[@]+"${as_pg[@]}"}" "$bindir/pg_ctl" -D "$case_dir/data" -w -l "$case_dir/data/server.log" \
-      -o "-k $case_dir/sock -c listen_addresses= -c fsync=off $opts" start >/dev/null
+      -o "-k $case_dir/sock -c listen_addresses= -c fsync=off -c logging_collector=on -c log_destination=csvlog $opts" \
+      start >/dev/null
   )
   sql() { "$bindir/psql" -X -q -v ON_ERROR_STOP=1 -h "$case_dir/sock" -U postgres "$@"; }
   sql -c 'create role orilue login' -c 'create database orilue owner orilue'
@@ -92,6 +122,9 @@ create user mapping for orilue server miniflux options (user 'lecteur_fictif', p
 create table articles (id int primary key);
 insert into articles values (1), (2), (3);
 SQL
+  if [ "$override" = 1 ]; then
+    sql -c "alter role postgres set log_min_error_statement = 'error'" -c "alter role postgres set log_statement = 'all'"
+  fi
   if [ "$sabotage" = 1 ]; then
     cat >"$case_dir/shim/pg_restore" <<SHIM
 #!/usr/bin/env bash
@@ -108,33 +141,51 @@ SHIM
     bash -ec "$(cat "$4")" >"$case_dir/out" 2>&1 || rc=$?
   echo "$rc" >"$case_dir/rc"
   "${as_pg[@]+"${as_pg[@]}"}" "$bindir/pg_ctl" -D "$case_dir/data" -m fast stop >/dev/null
+  cat "$case_dir/data/server.log" "$case_dir"/data/log/*.csv >"$case_dir/server.all"
 }
 rc_of() { cat "$work/$1/rc"; }
 leaks() { grep -qF "$secret" "$1"; }
+# $1 cas en échec : l'erreur est réelle et elle est dans le journal csv.
+failed_on_restore() {
+  { [ "$(rc_of "$1")" != 0 ] && grep -qx "ORILUE_RESTORE=FAIL reason=pg_restore" "$work/$1/out"; } ||
+    fail "reason=$1_did_not_fail_on_pg_restore"
+  grep -qF 'user mapping for ""orilue"" already exists' "$work/$1/server.all" ||
+    fail "reason=$1_server_log_without_the_expected_error"
+}
+
+# Script du Job sans ses PGOPTIONS : les réglages du serveur restent seuls.
+sed "s|^export PGOPTIONS=.*|export PGOPTIONS=''|" "$work/job.sh" >"$work/job.no-options.sh"
+if cmp -s "$work/job.sh" "$work/job.no-options.sh"; then fail "reason=options_mutation_did_not_apply"; fi
 
 # --- cas nominal : la restauration réussit et les comptes sortent
-run_case ok 0 "$work/parameters" "$work/job.sh"
+run_case ok 0 "$work/parameters" "$work/job.sh" 0
 { [ "$(rc_of ok)" = 0 ] && grep -qx "ORILUE_RESTORE=PASS" "$work/ok/out" &&
   grep -qx "public.articles=3" "$work/ok/out"; } || fail "reason=nominal $(tail -1 "$work/ok/out")"
 
-# --- restauration en échec : l'erreur est réelle, aucun des deux journaux ne porte le mot de passe
-run_case echec 1 "$work/parameters" "$work/job.sh"
-{ [ "$(rc_of echec)" != 0 ] && grep -qx "ORILUE_RESTORE=FAIL reason=pg_restore" "$work/echec/out"; } ||
-  fail "reason=failure_case_did_not_fail_on_pg_restore"
-grep -qF 'ERROR:  user mapping for "orilue" already exists' "$work/echec/data/server.log" ||
-  fail "reason=server_log_without_the_expected_error"
+# --- restauration en échec avec un réglage de rôle hostile : aucun journal ne porte le mot de passe
+run_case echec 1 "$work/parameters" "$work/job.sh" 1
+failed_on_restore echec
 if leaks "$work/echec/out"; then fail "reason=password_in_job_log"; fi
-if leaks "$work/echec/data/server.log"; then fail "reason=password_in_server_log"; fi
+if leaks "$work/echec/server.all"; then fail "reason=password_in_server_log"; fi
 
-# --- mutation 1 : sans log_min_error_statement, le journal serveur porte le mot de passe
+# --- les réglages du serveur suffisent sans PGOPTIONS, tant que rien ne les annule
+run_case serveur-seul 1 "$work/parameters" "$work/job.no-options.sh" 0
+failed_on_restore serveur-seul
+if leaks "$work/serveur-seul/server.all"; then fail "reason=password_with_server_settings_only"; fi
+
+# --- mutation 1 : sans log_min_error_statement au serveur ni PGOPTIONS, le journal fuit
 grep -v '^log_min_error_statement=' "$work/parameters" >"$work/parameters.mutant"
-run_case mutation-serveur 1 "$work/parameters.mutant" "$work/job.sh"
-leaks "$work/mutation-serveur/data/server.log" || fail "reason=server_mutation_not_detected"
+run_case mutation-serveur 1 "$work/parameters.mutant" "$work/job.no-options.sh" 0
+leaks "$work/mutation-serveur/server.all" || fail "reason=server_mutation_not_detected"
 
-# --- mutation 2 : sortie de pg_restore non jetée, le journal du Job porte le mot de passe
+# --- mutation 2 : sans PGOPTIONS, le réglage de rôle restauré fait fuir le journal
+run_case mutation-options 1 "$work/parameters" "$work/job.no-options.sh" 1
+leaks "$work/mutation-options/server.all" || fail "reason=options_mutation_not_detected"
+
+# --- mutation 3 : sortie de pg_restore non jetée, le journal du Job porte le mot de passe
 sed '/^pg_restore /s| >/dev/null 2>&1| |' "$work/job.sh" >"$work/job.mutant.sh"
 if cmp -s "$work/job.sh" "$work/job.mutant.sh"; then fail "reason=job_mutation_did_not_apply"; fi
-run_case mutation-job 1 "$work/parameters" "$work/job.mutant.sh"
+run_case mutation-job 1 "$work/parameters" "$work/job.mutant.sh" 0
 leaks "$work/mutation-job/out" || fail "reason=job_mutation_not_detected"
 
 echo "ORILUE_RESTORE_DRILL_LOGS=PASS server=$("$bindir/postgres" --version | awk '{print $3}')"

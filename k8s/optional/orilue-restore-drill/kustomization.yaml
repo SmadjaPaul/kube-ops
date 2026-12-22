@@ -1,6 +1,7 @@
 # PLT-1018 : restauration d'`orilue` depuis R2 dans une cible isolée. INERTE : aucune Application
 # Argo, aucun ApplicationSet et aucune kustomization suivie ne référence ce dossier. L'activation
-# est une PR séparée que Paul décide : docs/operations/pg-shared-app-restore-drill.md, section
+# est une PR séparée, interdite sans un nouvel accord de Paul (ObjectStore = B4, refusé le 22/12) :
+# docs/operations/pg-shared-app-restore-drill.md, section
 # « Cible orilue préparée ». Contrats : scripts/restore-drill-readonly-contract.sh et
 # tests/harness/orilue-restore-drill-logs-test.sh.
 apiVersion: kustomize.config.k8s.io/v1beta1

@@ -205,7 +205,8 @@ seule (`R2_CNPG_RESTORE_RO_*`, jamais le jeton écrivain), `ObjectStore` sur
 `s3://homelab-backup-cnpg/homelab/pg-shared`, `Cluster` `bootstrap.recovery` (`serverName:
 pg-shared-homelab`, base `app`, sans archiveur WAL, donc aucune écriture dans R2), Job
 `pg-shared-restore-verify` (attend la base, inventaire, `pg_dump -Fc` de la base cible, relecture
-`pg_restore --list`). Aucune écriture sur la base vivante : B1, B2, B4 sans objet. Aucun PVC
+`pg_restore --list`). Aucune écriture sur la base vivante : B1 et B2 sans objet. L'`ObjectStore` reste
+l'objet de B4 (section « Cible orilue préparée »). Aucun PVC
 supprimé par un agent (B6) : le retrait du drill par PR laisse Argo supprimer l'application ;
 les PVC résiduels éventuels sont listés en lecture seule.
 
@@ -215,18 +216,18 @@ Mesure du RTO, en lecture seule : `Cluster.metadata.creationTimestamp` jusqu'à 
 ## Cible orilue préparée (PLT-1018), non activée
 
 Statut : **`NOT_TESTED` sur le cluster.** `k8s/optional/orilue-restore-drill/` n'est référencé par
-aucune Application Argo : sa présence dans `main` ne crée rien et ne lit aucune sauvegarde.
-Décision de Paul du 22/12/2026 : non à B1, B2 et B4 ; préparer la voie GitOps.
+aucune Application ni aucun générateur Argo : sa présence dans `main` ne crée rien et ne lit aucune
+sauvegarde.
+
+**Activation interdite sans un nouvel accord explicite de Paul.** La voie déclare un `ObjectStore`
+en lecture seule dans le namespace du drill : c'est l'objet de B4, et Paul a refusé B4 le
+22/12/2026 (comme B1 et B2). La portée réelle de la clé `R2_CNPG_RESTORE_RO_*` reste `NOT_PROVEN`.
 
 Elle restaure `pg-shared-homelab` depuis R2 dans le namespace `orilue-restore-drill`, puis le Job
 `orilue-restore-verify` fait `pg_dump -Fc` de la copie, `pg_restore` dans la base `orilue_relu` de
-la même copie et compare les comptes par table. Aucune écriture sur la base vivante ni dans R2 (B1
-et B2 sans objet).
-
-**B4 : accord à donner à l'activation.** La voie déclare un `ObjectStore` avec la clé
-`R2_CNPG_RESTORE_RO_*` dans le namespace du drill. La section « Drill GitOps » le classe « sans
-objet » parce que Git le porte, mais c'est l'objet que décrit B4. Si le « non » à B4 couvre cet
-objet, ne pas activer.
+la même copie et compare les comptes par table. La copie active le superutilisateur
+(`enableSuperuserAccess`) et le Job s'y connecte avec le Secret `orilue-restore-superuser`. Aucune
+écriture sur la base vivante ni dans R2.
 
 ### Journaux de la cible
 
@@ -241,29 +242,37 @@ La cible coupe la fuite à la source, sans changer la collecte :
 
 | Journal | Protection |
 | --- | --- |
-| Serveur PostgreSQL restauré | `log_min_error_statement: panic`, `log_statement: none`, durées désactivées, `log_error_verbosity: terse` |
+| Serveur PostgreSQL restauré (csvlog) | `log_min_error_statement: panic`, `log_statement: none`, durées désactivées |
+| Sessions du Job | `PGOPTIONS` répète les deux premiers réglages : un `ALTER DATABASE` ou `ALTER ROLE … SET` restauré ne les annule pas |
 | Job `orilue-restore-verify` | sortie de `psql`, `pg_dump` et `pg_restore` jetée ; seuls les comptes et le verdict sortent |
 
-Conséquence : un échec ne donne que `ORILUE_RESTORE=FAIL reason=<étape>`. Pour le diagnostic,
-reproduire sur un serveur jetable avec des données fictives. Le mot de passe reste dans le catalogue
-de la copie et, pendant le Job, dans le dump sur `emptyDir` : supprimer la cible après la preuve.
-Cette protection ne couvre pas la voie impérative du script.
+Les sessions hors du Job restent soumises à un tel réglage restauré. Un échec ne donne que
+`ORILUE_RESTORE=FAIL reason=<étape>` ; diagnostiquer sur un serveur jetable avec des données
+fictives. Le mot de passe reste dans le catalogue de la copie et, pendant le Job, dans le dump sur
+`emptyDir`. Cette protection ne couvre pas la voie impérative du script.
 
-### Activation (geste séparé, décision de Paul)
+### Activation (après le nouvel accord)
 
-Une PR distincte :
+Une seule PR distincte, qui porte tout :
 
 1. `k8s/applications/platform/orilue-restore-drill/` : `kustomization.yaml` avec
    `resources: [../../../optional/orilue-restore-drill]`, `argocd-app.yaml` et `app-test.yaml`
    (modèle : `pg-shared-restore-drill`) ; ligne dans `k8s/applications/platform/kustomization.yaml`.
 2. Namespace ajouté aux destinations de `k8s/bootstrap/argocd-root/applications-project.yaml`.
-3. Dossier ajouté à `active_drill_roots` (`scripts/restore-drill-readonly-contract.sh`). Le volume
+3. **Réseau** : `orilue-restore-drill` ajouté à la liste `NotIn` de `clusterwide-dns-kubeapi`
+   (`k8s/infrastructure/network/policies/clusterwide/allow-cluster-essentials.yaml`) et à la boucle de
+   `tests/harness/optio-clusterwide-exclusion-test.sh`. Sans cela, la copie a l'egress 10.0.0.0/8.
+4. Namespace ajouté au regex d'exclusion de `cnpg-podmonitor.yaml`.
+5. Dossier ajouté à `active_drill_roots` (`scripts/restore-drill-readonly-contract.sh`). Le volume
    est déjà classé `DRILL` dans `backup-coverage-classes.tsv`.
-4. Mettre à jour le contrôle « inerte » de `tests/harness/orilue-restore-drill-logs-test.sh`.
+6. Date `homelab/expires-at` mise à jour (`namespace.yaml`, `cluster.yaml`) ; contrôle « inerte » de
+   `tests/harness/orilue-restore-drill-logs-test.sh` adapté.
 
 La fusion de cette PR synchronise : lecture de R2, copie de **toutes** les bases de
-`pg-shared-homelab` (volume de 20 Gi), puis Job. Retrait : une PR inverse ; Argo supprime la cible.
-Lister ensuite les PVC en lecture seule (B6).
+`pg-shared-homelab` (volume de 20 Gi), puis Job. Retrait, dès la preuve faite : une PR inverse ; Argo
+supprime la cible. Puis lister en lecture seule, et vérifier qu'il ne reste rien du drill : PVC
+(`get pvc -n orilue-restore-drill`), PV (`get pv`, `claimRef` de ce namespace) et volume Longhorn
+(`get volumes.longhorn.io -n longhorn-system`). La classe `longhorn-drill` est en `Delete`.
 
 Verdicts : `PASS` (comptes égaux, copie relue par le rôle `orilue`), `FAIL`, ou `NOT_PROVEN
 reason=no_table` si `orilue` n'a aucune table (attendu tant que le pipeline n'a jamais tourné).

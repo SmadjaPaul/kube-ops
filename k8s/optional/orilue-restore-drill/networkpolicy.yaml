@@ -1,6 +1,7 @@
-# Deny-all sauf DNS, R2, l'API Kubernetes et le port de statut de l'opérateur CNPG
-# (leçon PLT-249). Aucun flux vers la base vivante : le serveur étranger `miniflux` restauré avec `orilue`
-# pointe sur `databases`, que cette politique ne permet pas de joindre.
+# Cette politique seule n'ouvre que DNS, R2, l'API Kubernetes, le namespace et le port de statut de
+# l'opérateur CNPG (leçon PLT-249). Elle ne suffit pas : tant que le namespace n'est pas exclu de
+# `clusterwide-dns-kubeapi`, il hérite aussi de l'egress 10.0.0.0/8. L'exclusion est une étape
+# d'activation (docs/operations/pg-shared-app-restore-drill.md).
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:

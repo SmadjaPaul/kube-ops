@@ -15,12 +15,12 @@ spec:
   postgresql:
     parameters:
       # Le journal serveur est collecté (Alloy -> Loki, 168 h). Un `CREATE USER MAPPING` en échec
-      # porte un mot de passe : ces réglages retirent le texte des instructions du journal.
+      # porte un mot de passe : ces réglages retirent le texte des instructions du journal. Le Job les
+      # répète par PGOPTIONS, qui prime sur un ALTER DATABASE ou ROLE restauré.
       log_statement: none
       log_min_error_statement: panic
       log_min_duration_statement: "-1"
       log_min_duration_sample: "-1"
-      log_error_verbosity: terse
   bootstrap:
     recovery:
       source: pg-shared-live
@@ -33,7 +33,10 @@ spec:
         parameters:
           barmanObjectName: pg-shared-homelab-r2-ro
           serverName: pg-shared-homelab
-  storage: {size: 20Gi, storageClass: longhorn-fast}
+  # longhorn-drill : le volume disparaît avec le PVC, aucune sauvegarde Longhorn.
+  storage: {size: 20Gi, storageClass: longhorn-drill}
+  inheritedMetadata:
+    labels: {homelab/expires-at: "2026-12-31"}
   resources:
     requests: {cpu: 50m, memory: 256Mi}
     limits: {cpu: "1", memory: 1Gi}

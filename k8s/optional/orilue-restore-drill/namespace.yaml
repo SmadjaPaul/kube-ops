@@ -4,4 +4,5 @@ metadata:
   name: orilue-restore-drill
   labels:
     backup.smadja.dev/restore-drill: "true"
+    homelab/expires-at: "2026-12-31"
     pod-security.kubernetes.io/enforce: restricted
