@@ -190,7 +190,24 @@ expect_finding jetons-absents
 jq -n '{tokensUsed: 1000, items: []}' >"$tmp/no-week.json"
 run_guard "$tmp/no-week.json" "$tmp/stock.jsonl"
 expect_rc 1
-expect_finding semaine-absente
+expect_finding semaine-invalide
+for week in '"semaine prochaine"' '"2026-W00"' '"2025-W53"' '"2026-W2"' '"2026-W02\n"' 202602; do
+  jq --argjson week "$week" '.week = $week' "$tmp/clean.json" >"$tmp/week.json"
+  run_guard "$tmp/week.json" "$tmp/stock.jsonl"
+  expect_rc 1
+  expect_finding semaine-invalide
+  expect_nothing_written
+done
+jq '.week = "2026-W53"' "$tmp/clean.json" >"$tmp/week.json"
+run_guard "$tmp/week.json" "$tmp/stock.jsonl"
+expect_rc 0
+for repo in null '""' '"  "' '"a b"' '".."' 3; do
+  jq --argjson repo "$repo" '.items[0].repo = $repo' "$tmp/clean.json" >"$tmp/repo.json"
+  run_guard "$tmp/repo.json" "$tmp/stock.jsonl"
+  expect_rc 1
+  expect_finding depot-invalide
+  expect_nothing_written
+done
 
 # Un passage sans rien au-dessus du seuil est valide : rien à écrire, rien à marquer.
 jq -n '{week: "2026-W02", tokensUsed: 900, items: []}' >"$tmp/empty.json"

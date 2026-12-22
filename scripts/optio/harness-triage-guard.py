@@ -19,7 +19,9 @@ findings}. Un seul défaut et « accepted » et « markTreated » restent vides 
 """
 
 import argparse
+import datetime
 import json
+import re
 import sys
 
 MAX_ITEMS = 3
@@ -28,6 +30,7 @@ MIN_OCCURRENCES = 3
 MIN_SESSIONS = 2
 TARGETS = ("ticket", "pr")
 REOPENABLE = ("fixed", "qualified", "resolved")
+REPO = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9._-]*")
 
 
 def finding(item, code, detail):
@@ -71,6 +74,15 @@ def is_count(value):
     return isinstance(value, int) and not isinstance(value, bool) and value >= 0
 
 
+def is_week(value):
+    """Semaine ISO réelle, écrite AAAA-Wnn : 2026-W53 existe, 2025-W53 non."""
+    match = re.fullmatch(r"([0-9]{4})-W([0-9]{2})", value) if isinstance(value, str) else None
+    try:
+        return bool(match and datetime.date.fromisocalendar(int(match[1]), int(match[2]), 1))
+    except ValueError:
+        return False
+
+
 def check_item(index, item, stock, seen, args):
     """Constats d'un item, ses frictions, et ses occurrences et sessions comptées dans le stock."""
     found = []
@@ -84,6 +96,10 @@ def check_item(index, item, stock, seen, args):
     target = item.get("target")
     if target not in TARGETS:
         found.append(finding(index, "cible-inconnue", "cible %r hors de %s" % (target, list(TARGETS))))
+
+    repo = item.get("repo")
+    if not isinstance(repo, str) or not REPO.fullmatch(repo):
+        found.append(finding(index, "depot-invalide", "nom de dépôt absent ou invalide"))
 
     raw = item.get("frictions")
     if not isinstance(raw, list) or not raw:
@@ -155,8 +171,8 @@ def main(argv=None):
 
     findings = []
     week = report.get("week")
-    if not isinstance(week, str) or not week.strip():
-        findings.append(finding(None, "semaine-absente", "semaine du passage absente"))
+    if not is_week(week):
+        findings.append(finding(None, "semaine-invalide", "semaine ISO attendue, par exemple 2026-W52"))
     tokens = report.get("tokensUsed")
     if not is_count(tokens) or tokens == 0:
         findings.append(finding(None, "jetons-absents",
@@ -177,7 +193,7 @@ def main(argv=None):
         findings.extend(item_findings)
         if item_findings:
             continue
-        valid.append({"title": item["title"], "repo": item.get("repo"), "target": item["target"],
+        valid.append({"title": item["title"], "repo": item["repo"], "target": item["target"],
                       "frictions": ids, "occurrences": occurrences, "sessions": sessions})
         marked.update(ids)
 
