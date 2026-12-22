@@ -34,8 +34,8 @@ pattern='just (kube-access-check|kube-access-sync|kubectl)([^a-z-]|$)'
 violations=0
 for file in "${files[@]}"; do
   while IFS= read -r line; do
-    if printf '%s\n' "$line" | grep -qE "$pattern"; then
-      if ! { printf '%s\n' "$line" | grep -qF 'reserved to Paul' && printf '%s\n' "$line" | grep -qF 'operator identity'; }; then
+    if grep -qE "$pattern" <<<"$line"; then
+      if ! { grep -qF 'reserved to Paul' <<<"$line" && grep -qF 'operator identity' <<<"$line"; }; then
         echo "  $file: $line" >&2
         violations=$((violations + 1))
       fi

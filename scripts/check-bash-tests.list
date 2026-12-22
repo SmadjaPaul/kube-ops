@@ -293,3 +293,5 @@ tests/harness/invoice-restore-isolation-test.sh
 tests/harness/pg-shared-homelab-isolation-guard-test.sh
 tests/harness/rakazo-route-contract-test.sh
 tests/harness/rakazo-sync-order-contract-test.sh
+# PLT-1044 : pas de variable envoyee a grep -q par un tuyau (echec au hasard sous pipefail).
+tests/harness/grep-q-pipe-form-test.sh
