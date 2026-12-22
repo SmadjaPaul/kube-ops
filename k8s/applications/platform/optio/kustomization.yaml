@@ -85,7 +85,8 @@ patches:
         name: optio-api
         annotations:
           secret.reloader.stakater.com/reload: "optio-github-app"
-  # MANDAT 35: 10 repository agents in parallel (upstream default 5; no chart value for it).
+  # Two repository agents at most in parallel, all repositories together (Paul, 2026-12-22; upstream
+  # default 5; no chart value for it). One agent per repository: maxConcurrentTasks in config/repo-*.yaml.
   - target: {group: apps, version: v1, kind: Deployment, name: optio-api}
     patch: |-
       apiVersion: apps/v1
@@ -98,7 +99,7 @@ patches:
             containers:
               - name: api
                 env:
-                  - {name: OPTIO_MAX_CONCURRENT, value: "10"}
+                  - {name: OPTIO_MAX_CONCURRENT, value: "2"}
                   # PLT-515: 15 min (upstream default 5). A long test command prints nothing and
                   # was killed as stalled on 26/11. The per-repository column has no API.
                   - {name: OPTIO_STALL_THRESHOLD_MS, value: "900000"}

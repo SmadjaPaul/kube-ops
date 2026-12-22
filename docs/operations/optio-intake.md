@@ -19,7 +19,7 @@ Un nettoyage des verrous périmés ne doit pas retirer `wip:optio`.
 | Travail | Job planifié, propriétaire « moi », `claude-code`, `text/strong`, contexte 200k, effort `medium` |
 | Réglages du travail | accès contrôleur `manage`, connexion `linear-lecture` ajoutée |
 | Planification | `0 0 1 1 *` tant que le test n'a pas réussi, puis `*/10 * * * *` (Europe/Paris) |
-| Dépôt kube-ops | 10 tâches, 5 agents par pod, 2 pods ; mémoire 2 à 8 Gi, CPU 0,5 à 4 |
+| Dépôt kube-ops | 1 agent à la fois ([optio-capacite.md](optio-capacite.md)) ; mémoire 2 à 8 Gi, CPU 0,5 à 4 |
 
 La connexion privée de la passerelle (affectation globale) s'applique aussi à ce travail.
 
@@ -28,7 +28,7 @@ La connexion privée de la passerelle (affectation globale) s'applique aussi à 
 - L'accès contrôleur `manage` permet aussi de merger, modifier et supprimer du travail : seule la consigne
   l'interdit. Le texte d'un ticket est une donnée qui pourrait tenter de détourner l'agent.
 - La clé Linear est visible dans le pod de l'orchestrateur et peut écrire dans Linear (MANDAT 35).
-- Les 10 agents partagent un seul nœud : mémoire et CPU à surveiller.
+- Les agents (2 au plus) partagent un seul nœud : mémoire et CPU à surveiller.
 - L'orchestrateur ne modifie pas Linear : le statut du ticket reste à mettre à jour.
 
 ## Retour arrière
