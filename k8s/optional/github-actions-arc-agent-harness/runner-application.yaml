@@ -18,13 +18,12 @@ spec:
         githubConfigUrl: https://github.com/SmadjaPaul/agent-harness
         # Used only by the controller and listener; never mounted in the runner.
         githubConfigSecret: arc-github-app
-        # Ephemeral runner pods, none idle; nothing is shared between them. Two at a time, down from
-        # five (PLT-935): over 14 days the control-plane restarts follow the number of CI runner
-        # volumes. This limits the peak only, not the total. Correlation, not a proven cause: check
-        # the restarts and the CI queue after a few busy days, then keep two or go back to three
-        # (PLT-607), with the quota in runner-quota.yaml and arc-gitops-contract-test.sh.
+        # Ephemeral runner pods, none idle; nothing is shared between them. Three at a time (PLT-607),
+        # back from a temporary five (PLT-637): over 14 days the control-plane restarts follow the
+        # number of CI runner volumes. Correlation, not a proven cause. This limits the peak, not the
+        # total. Change it together with runner-quota.yaml and arc-gitops-contract-test.sh.
         minRunners: 0
-        maxRunners: 2
+        maxRunners: 3
         controllerServiceAccount:
           namespace: arc-systems
           name: arc-gha-rs-controller
