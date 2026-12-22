@@ -280,3 +280,5 @@ tests/harness/runtime-inventory-test.sh
 tests/harness/runtime-smoke-test.sh
 tests/harness/trilium-probe-test.sh
 tests/harness/v1-contract-scope-test.sh
+# PLT-1044 : pas de variable envoyee a grep -q par un tuyau (echec au hasard sous pipefail).
+tests/harness/grep-q-pipe-form-test.sh

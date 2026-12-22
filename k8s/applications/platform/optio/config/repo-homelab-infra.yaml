@@ -8,3 +8,4 @@ spec:
   reviewTrigger: on_ci_pass
   cautiousMode: false
   maxAutoResumes: null
+  maxConcurrentTasks: 1
