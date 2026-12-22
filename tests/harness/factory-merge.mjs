@@ -21,7 +21,7 @@ function world() {
     files: [doc], // pulls/7/files : suit la base courante de la PR
     merge: { files: [doc], overlap: false }, // git merge-tree(main, tête) : contenu réellement mergé
     commits: [{ sha: HEAD, parents: [{ sha: MAIN }] }], closed: [{ number: 7 }], queries: [] /* la PR jugée est dans la recherche */, merges: [],
-    reviews: [], events: [],
+    reviews: [], events: [], comments: [],
     checks: required.map((c) => ({ id: 10, name: c.context, head_sha: HEAD, app: { id: c.integration_id }, check_suite: { id: c.integration_id },
       status: "completed", conclusion: "success", output: { title: `${c.context}: pass` } })),
     rules: [{ type: "update", ruleset_id: 3 }, { type: "pull_request", ruleset_id: 1 }, { type: "non_fast_forward", ruleset_id: 2 },
@@ -50,6 +50,7 @@ async function pass(w, { mode = "enabled", appId = POLICY.mergerAppId, at = {} }
     if (pathname.endsWith("/git/ref/heads/main")) return reply({ object: { sha: w.main } });
     if (pathname.endsWith("/pulls/6/reviews")) return reply(w.closedReviews);
     if (pathname.endsWith("/reviews")) return reply(w.reviews);
+    if (/\/pulls\/\d+\/comments$/.test(pathname)) return reply(w.comments);
     if (pathname.endsWith("/timeline")) return reply(pathname.includes("/issues/6/") ? [] : w.events);
     if (pathname === "/search/issues") {
       w.queries.push(searchParams.get("q"));
@@ -100,6 +101,8 @@ test("commit de merge fabriqué (2e page), conflit, git en panne, base changée,
   broken.merge = "broken";
   const retargeted = world();
   retargeted.events = [{ event: "base_ref_changed" }];
+  const onDiff = world();
+  onDiff.comments = [{ body: "Ne pas merger.", user: { type: "User" } }];
   const reopened = world();
   reopened.closed = [{ number: 6 }, { number: 7 }];
   reopened.closedReviews = [{ id: 1, state: "CHANGES_REQUESTED", user: { login: "x" } }];
@@ -108,7 +111,7 @@ test("commit de merge fabriqué (2e page), conflit, git en panne, base changée,
   const partial = world();
   partial.partial = true;
   for (const [w, code] of [[crafted, "merge_commit_in_branch"], [cut, "list_incomplete"], [conflict, "merge_conflict,files_missing"], [broken, "git_failed"],
-    [retargeted, "base_changed"], [reopened, "changes_requested_elsewhere"], [partial, "list_incomplete"], [unindexed, "pr_not_in_search"]]) {
+    [retargeted, "base_changed"], [onDiff, "owner_reserved"], [reopened, "changes_requested_elsewhere"], [partial, "list_incomplete"], [unindexed, "pr_not_in_search"]]) {
     const { done, writes } = await pass(w);
     assert.deepEqual([done[0].reasons.join(), writes.length], [code, 0], code);
   }

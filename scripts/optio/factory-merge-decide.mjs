@@ -207,9 +207,10 @@ function history({ compare }) {
 
 // PR retenue pour Paul par son titre, sa description, un commentaire ou une revue. Un texte ne peut que retenir, jamais
 // libérer. Le brouillon reste la règle principale : ces motifs couvrent les consignes usuelles, pas toute formulation.
-// `RESERVED` : ligne officielle (docs/operations/optio-intake.md), avec ou sans « : », en début de ligne ;
+// `RESERVED` : ligne officielle (docs/operations/optio-intake.md), avec ou sans « : », en début de ligne,
+// après une puce, une case, un numéro, un guillemet ou un symbole ;
 // citée dans une phrase, elle ne compte pas.
-const RESERVED = /^[ \t>#*_-]*Merge réservé à Paul(?!\p{L})/imu;
+const RESERVED = /^[^\p{L}\n]{0,20}(?:\[x\][^\p{L}\n]{0,20})?Merge\s{1,3}réservé\s{1,3}à[\s*_]{1,5}Paul(?!\p{L})/imu;
 const NO_MERGE = /(?<!\p{L})(?:ne[\s*_]{1,9}pas[\s*_]{1,9}(?:\p{L}+[\s*_]{1,9})?(?:merger|fusionner)|(?:do[\s*_-]{1,9}not|don['’]t)[\s*_-]{1,9}(?:\p{L}+[\s*_-]{1,9})?merge)(?!\p{L})/iu;
 // Début de mot seulement : « recommandation » ne réserve rien.
 const MANDATE = /(?<!\p{L})mandat/iu;
@@ -217,17 +218,17 @@ const MANDATE = /(?<!\p{L})mandat/iu;
 // après « aucun » ou « sans », et une ligne qui commence par `MANDAT`.
 const BOT_MANDATE = [/^[ \t>#*_`-]*MANDAT(?!\p{L})/mu,
   /(?<!\p{L})(?<!(?<!\p{L})(?:aucun|sans)[\s*_`]{1,9})mandat[\s*_`]{1,9}requis(?!\p{L})/iu];
-function held(pull, events) {
+function held(pull, events, comments) {
   // Un texte illisible retient.
   const holds = (text, mandate) => typeof text !== "string" || [RESERVED, NO_MERGE, ...mandate].some((re) => re.test(text.normalize("NFC")));
   if (holds(`${pull.title}\n${pull.body ?? ""}`, [MANDATE])) return true;
-  // `reviewed` : texte d'une revue, souvent vide ; `line-commented` : commentaires sur le diff, regroupés.
-  return events.flatMap((e) => (e.event === "line-commented" ? e.comments ?? [{}] : ["commented", "reviewed"].includes(e.event) ? [e] : []))
+  // `reviewed` : texte d'une revue, souvent vide. `comments` : commentaires sur le diff, absents de la chronologie.
+  return !Array.isArray(comments) || [...events.filter((e) => ["commented", "reviewed"].includes(e.event)), ...comments]
     .some(({ event, body, user }) => holds(event === "reviewed" ? body ?? "" : body, user?.type === "Bot" ? BOT_MANDATE : [MANDATE]));
 }
 
 export function evaluate(snapshot, policy = POLICY) {
-  const { pull, main, compare, merge, reviews, events, others, checks, rules, rulesets } = snapshot;
+  const { pull, main, compare, merge, reviews, events, comments, others, checks, rules, rulesets } = snapshot;
   const { reasons, required } = protections(rules, rulesets, policy);
   const no = (code) => reasons.push(code);
   if (pull.state !== "open" || pull.merged !== false) no("not_open");
@@ -237,7 +238,7 @@ export function evaluate(snapshot, policy = POLICY) {
   // Auteur admis (login et id) et branche au préfixe de CET auteur : un humain sur `optio/` n'est pas un worker.
   if (!policy.workers.some((w) => w.login === pull.user?.login && pull.head?.ref?.startsWith(w.prefix))) no("not_factory_branch");
   if (!policy.workers.some((w) => w.login === pull.user?.login && w.id === pull.user?.id)) no("not_factory_author");
-  if (held(pull, events)) no("owner_reserved");
+  if (held(pull, events, comments)) no("owner_reserved");
   // « blocked » est attendu : le verrou `update` s'affiche ainsi ; GitHub applique les autres règles au merge.
   if (pull.mergeable !== true || !["clean", "blocked"].includes(pull.mergeable_state)) no("not_mergeable");
   const strict = (rules ?? []).some((r) => r.parameters?.strict_required_status_checks_policy === true);

@@ -64,7 +64,7 @@ Un seul moteur pour tous les dépôts du registre (section suivante). Une PR par
 - auteur et branche, du dépôt, base `main`, prête, sans conflit, sans `MANDAT` : `homelab-optio-factory[bot]` sur `optio/`, ou
   `SmadjaPaul` (agents de Paul) sur `claude/` (22/12/2026, décision de Paul). Mêmes conditions pour les deux. Une PR
   d'agent prête est donc candidate au merge : la garder en brouillon jusqu'au GO de sa relecture, ou réserver le merge à
-  Paul dans son titre, sa description, un commentaire ou une revue : ligne « Merge réservé à Paul : <raison> »
+  Paul dans son titre, sa description, un commentaire (sur le diff aussi) ou une revue : ligne « Merge réservé à Paul : <raison> »
   (forme officielle, en début de ligne), `MANDAT`, « ne pas merger », « ne pas fusionner » ou « do not merge ». Les
   autres formulations ne sont pas toutes reconnues : le brouillon reste la règle. Un texte retient, il ne libère
   jamais : le retirer lève la retenue. D'un compte humain, tout `MANDAT` retient, même « aucun MANDAT » ; d'un bot,

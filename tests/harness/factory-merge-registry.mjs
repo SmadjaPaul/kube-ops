@@ -46,7 +46,7 @@ async function pass(worlds, { repos, mode = "enabled", missing = [], elevated = 
     if (pathname.endsWith("/pulls")) return reply([w.pull]);
     if (pathname.endsWith(`/pulls/${w.number}`)) return reply(w.merged ? { ...w.pull, merged: true, merge_commit_sha: w.after ?? w.mergeSha } : w.pull);
     if (pathname.includes("/git/ref/heads/")) return reply({ object: { sha: MAIN } });
-    if (pathname.includes("/reviews") || pathname.endsWith("/timeline")) return reply([]);
+    if (pathname.includes("/reviews") || pathname.endsWith("/timeline") || /\/pulls\/\d+\/comments$/.test(pathname)) return reply([]);
     if (pathname.includes("/rulesets/")) return reply(w.rulesets[pathname.split("/").pop()]);
     if (pathname.includes("/rules/branches/")) return reply(w.rules);
     if (pathname.includes("/check-runs")) return reply({ total_count: w.checks.length, check_runs: w.checks });
@@ -127,7 +127,7 @@ test("isolation : un dépôt n'hérite ni des checks ni des chemins d'un autre",
   // Les checks de kube-ops ne satisfont pas le plancher de l'autre dépôt, et inversement.
   const snap = world(POLICY);
   const snapshot = { pull: snap.pull, main: MAIN, compare: { status: "ahead", behind_by: 0, total_commits: 1, commits: [{ sha: HEAD, parents: [{ sha: MAIN }] }] },
-    merge: { files: [doc] }, reviews: [], events: [], others: [], checks: snap.checks, rules: snap.rules, rulesets: snap.rulesets };
+    merge: { files: [doc] }, reviews: [], events: [], comments: [], others: [], checks: snap.checks, rules: snap.rules, rulesets: snap.rulesets };
   assert.deepEqual(evaluate(snapshot, POLICY), []);
   const reasons = evaluate(snapshot, b);
   assert.ok(["not_factory_branch", "not_factory_author", "rule_missing:ci-other", "check_not_green:ci-other"].every((r) => reasons.includes(r)), reasons.join());
@@ -149,7 +149,7 @@ test("liste réservée : plafonds de fichiers et de lignes du dépôt", () => {
   const b = reg.entries.get(OTHER);
   const w = world(b);
   const snapshot = { pull: w.pull, main: MAIN, compare: { status: "ahead", behind_by: 0, total_commits: 1, commits: [{ sha: HEAD, parents: [{ sha: MAIN }] }] },
-    merge: { files: [doc] }, reviews: [], events: [], others: [], checks: w.checks, rules: w.rules, rulesets: w.rulesets };
+    merge: { files: [doc] }, reviews: [], events: [], comments: [], others: [], checks: w.checks, rules: w.rules, rulesets: w.rulesets };
   assert.deepEqual(evaluate(snapshot, b), []);
   assert.ok(evaluate({ ...snapshot, merge: { files: [{ ...doc, additions: 500 }] } }, b).includes("out_of_scope"));
   assert.ok(evaluate({ ...snapshot, merge: { files: [{ ...doc, filename: ".github/workflows/x.yaml" }] } }, b).includes("path_outside_mandate"));

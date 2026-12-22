@@ -46,7 +46,7 @@ async function pass(worlds, { repos, missing = [] } = {}) {
     if (pathname.endsWith("/pulls")) return reply([w.pull]);
     if (pathname.endsWith("/pulls/7")) return reply(w.merged ? { ...w.pull, merged: true, merge_commit_sha: MERGE } : w.pull);
     if (pathname.includes("/git/ref/heads/")) return reply({ object: { sha: MAIN } });
-    if (pathname.includes("/reviews") || pathname.endsWith("/timeline")) return reply([]);
+    if (pathname.includes("/reviews") || pathname.endsWith("/timeline") || /\/pulls\/\d+\/comments$/.test(pathname)) return reply([]);
     if (pathname.includes("/rules/") || pathname.includes("/rulesets/")) return new Response("{}", { status: 403 });
     if (pathname.includes("/check-runs")) return reply({ total_count: w.checks.length, check_runs: w.checks });
     if (pathname.includes("/compare/")) return reply({ status: "ahead", behind_by: 0, total_commits: 1, commits: [{ sha: HEAD, parents: [{ sha: MAIN }] }] });
@@ -196,7 +196,7 @@ test("workers : Claude Code admis sur claude/, refusÃ© sur optio/ ; Optio refusÃ
   const judge = (author, ref) => {
     const w = world("SmadjaPaul/mes-mots", { author, ref });
     return evaluate({ pull: w.pull, main: MAIN, compare: { status: "ahead", behind_by: 0, total_commits: 1, commits: [{ sha: HEAD, parents: [{ sha: MAIN }] }] },
-      merge: { files: [doc] }, reviews: [], events: [], others: [], checks: w.checks, rules: [], rulesets: {} }, policy);
+      merge: { files: [doc] }, reviews: [], events: [], comments: [], others: [], checks: w.checks, rules: [], rulesets: {} }, policy);
   };
   assert.deepEqual(judge(CLAUDE, "optio/x"), ["not_factory_branch"]);
   assert.deepEqual(judge(OPTIO, "claude/x"), ["not_factory_branch"]);

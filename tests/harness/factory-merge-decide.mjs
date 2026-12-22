@@ -28,7 +28,7 @@ function world(author = WORKER) {
     main: MAIN,
     compare: { status: "diverged", behind_by: 3, total_commits: 1, commits: [{ sha: HEAD, parents: [{ sha: MAIN }] }] },
     merge: { files, overlap: false }, // résultat réel du merge (git merge-tree), seule liste de fichiers jugée
-    reviews: [], events: [], others: [],
+    reviews: [], events: [], comments: [], others: [],
     checks: required.map((c) => check(c.context, c.integration_id)),
     rules: [{ type: "update", ruleset_id: 3 }, { type: "pull_request", ruleset_id: 1 }, { type: "non_fast_forward", ruleset_id: 2 },
       { type: "required_status_checks", ruleset_id: 1, parameters: { required_status_checks: required } }],
@@ -83,7 +83,7 @@ test("retenue : les comptes rendus des bots et le vocabulaire courant ne retienn
     w.pull.body = "Recommandation : ne pas mergerait rien. Merge déterministe ; ne pas toucher au merge.";
     w.events = [comment("| Chemin réservé / MANDAT | PASS | aucun MANDAT dans le titre |", "Bot"), comment("Mandatory review done.", "Bot"),
       comment("Aucun MANDAT requis. Fusion sans **mandat** requis.", "Bot"), comment("La description doit porter la ligne « Merge réservé à Paul : raison »."),
-      comment("Le merge réservé à Paul reste rare.", "Bot"), { event: "line-commented", comments: [comment("ok")] },
+      comment("Le merge réservé à Paul reste rare.", "Bot"), 
       comment("Relu : prêt à merger. Recommandation suivie."), { event: "labeled" }, { ...comment(null), event: "reviewed" }, { event: "review_dismissed", body: "MANDAT" }];
     assert.deepEqual(evaluate(w), []);
   }
@@ -136,11 +136,15 @@ const refused = {
     (w) => { w.events = [comment("MANDAT requis")]; }, (w) => { w.events = [comment("Reste soumise à mandat.")]; },
     (w) => { w.events = [comment("Relu.\n\n> **MANDAT requis**", "Bot")]; },
     // Ligne officielle « Merge réservé à Paul : », partout, d'un humain ou d'un bot.
-    ...["Merge réservé à Paul : chemin réservé", "Fait.\n\n**Merge réservé à Paul** : secret", "- merge réservé à paul: x", "**Merge réservé à Paul** (chemin)", "Merge réservé à Paul."].flatMap((text) => [
+    ...["Merge réservé à Paul : chemin réservé", "Fait.\n\n**Merge réservé à Paul** : secret", "- merge réservé à paul: x", "**Merge réservé à Paul** (chemin)", "Merge réservé à Paul.",
+      "⚠️ Merge réservé à Paul : x", "1. Merge réservé à Paul", "- [x] Merge réservé à Paul", "- [ ] **Merge réservé à Paul**", "« Merge réservé à Paul : x »",
+      "| `Merge réservé à Paul` |", "Merge\u00a0réservé à\u202fPaul\u00a0: x", "Merge réservé à **Paul**", "Merge réservé à Paul : x".normalize("NFD")].flatMap((text) => [
       (w) => { w.pull.body = text; }, ...["User", "Bot"].map((type) => (w) => { w.events = [comment(text, type)]; })]),
     (w) => { w.pull.title = "Merge réservé à Paul : docs"; },
     ...["⚠️ MANDAT requis", "Mandat requis", "- [ ] MANDAT requis", "PR ouverte : **MANDAT** requis"].map((text) => (w) => { w.events = [comment(text, "Bot")]; }),
-    (w) => { w.events = [{ event: "line-commented", comments: [comment("ok"), comment("Ne pas merger.")] }]; },
+    // Commentaires sur le diff (`pulls/{n}/comments`) ; non lus, ils retiennent.
+    (w) => { w.comments = [{ body: "ok", user: { type: "User" } }, { body: "Ne pas merger.", user: { type: "User" } }]; },
+    (w) => { w.comments = [{ body: "Merge réservé à Paul : secret", user: { type: "Bot" } }]; }, (w) => { w.comments = undefined; },
     // Un commentaire postérieur ne libère pas ; un texte illisible retient.
     (w) => { w.events = [comment("MANDAT requis"), comment("MANDAT levé, GO"), comment("ok")]; },
     (w) => { w.events = [comment(undefined)]; }, (w) => { w.events = [{ ...comment("Ne pas merger."), event: "reviewed" }]; }],

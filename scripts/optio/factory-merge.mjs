@@ -88,6 +88,7 @@ async function snapshot(api, ctx, number, mergeTreeImpl) {
     others: await elsewhere(api, ctx, number, head),
     reviews: await pages(api, `${root}/pulls/${number}/reviews`),
     events: await pages(api, `${root}/issues/${number}/timeline`),
+    comments: await pages(api, `${root}/pulls/${number}/comments`),
     checks: await pages(api, `${root}/commits/${head}/check-runs?filter=all`, "check_runs"),
   };
 }
