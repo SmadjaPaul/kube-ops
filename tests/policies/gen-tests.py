@@ -15,6 +15,7 @@ import yaml
 HERE = os.path.dirname(os.path.abspath(__file__))
 BASELINE = "../../../k8s/infrastructure/security/policies/platform-baseline.yaml"
 STATIC = "../../../policy/static/repo-contract.yaml"
+SENSITIVE = "../../../policy/static/sensitive.yaml"
 ADMISSION = "../../../k8s/infrastructure/security/policies/eso-k8s-store-guard.yaml"
 PREVIEW = "../../../k8s/infrastructure/previews/admission-policy.yaml"
 DIGEST = "sha256:" + "a" * 64
@@ -467,6 +468,79 @@ PREVIEW_CASES = [
 PREVIEW_RULES = {"namespace-guard": PREVIEW_CASES}
 
 
+RBAC, GATEWAY = "rbac.authorization.k8s.io/v1", "gateway.networking.k8s.io/v1"
+
+
+def obj(api, kind, **body):
+    return {"apiVersion": api, "kind": kind, "metadata": {"name": "x", "namespace": "demo"}, **body}
+
+
+def role(groups, resources, verbs, kind="Role"):
+    return obj(RBAC, kind, rules=[{"apiGroups": ["batch"], "resources": ["jobs"], "verbs": ["get"]},
+                                  {"apiGroups": groups, "resources": resources, "verbs": verbs}])
+
+
+def route(*parents, kind="HTTPRoute"):
+    return obj(GATEWAY, kind, spec={"parentRefs": list(parents)})
+
+
+INTERNAL = {"name": "internal", "namespace": "gateway"}
+# Objets sensibles (PLT-1064) : `fail` = a inscrire au registre policy/sensitive.tsv.
+SENSITIVE_RULES = {
+    "rbac-rule": [
+        ("read-configmaps", P, role([""], ["configmaps", "pods"], ["get", "list", "watch"])),
+        ("empty-role", P, obj(RBAC, "Role", rules=[])),
+        ("wildcard-verb", F, role([""], ["configmaps"], ["*"])),
+        ("wildcard-resource", F, role([""], ["*"], ["get"], "ClusterRole")),
+        ("wildcard-group", F, role(["*"], ["configmaps"], ["get"])),
+        ("read-secrets", F, role([""], ["secrets"], ["get"])),
+        ("exec", F, role([""], ["pods/exec"], ["create"])),
+        ("wildcard-subresource", F, role([""], ["pods/*"], ["create"])),
+        ("write-rbac", F, role(["rbac.authorization.k8s.io"], ["roles"], ["patch"])),
+        ("write-workload", F, role(["apps"], ["deployments"], ["patch"])),
+        ("impersonate", F, role([""], ["users"], ["impersonate"])),
+        ("aggregation", F, obj(RBAC, "ClusterRole", aggregationRule={"clusterRoleSelectors": []}, rules=[])),
+    ],
+    "rbac-binding": [
+        ("rolebinding", F, obj(RBAC, "RoleBinding", roleRef={"apiGroup": "rbac.authorization.k8s.io", "kind": "Role", "name": "r"})),
+        ("clusterrolebinding", F, obj(RBAC, "ClusterRoleBinding", roleRef={"apiGroup": "rbac.authorization.k8s.io", "kind": "ClusterRole", "name": "r"})),
+    ],
+    "public-route": [
+        ("internal", P, route(INTERNAL)),
+        ("external", F, route({"name": "external", "namespace": "gateway"})),
+        ("internal-and-external", F, route(INTERNAL, {"name": "external", "namespace": "gateway"})),
+        ("other-namespace", F, route({"name": "internal", "namespace": "demo"})),
+        ("without-namespace", F, route({"name": "internal"})),
+        ("without-parent", F, route()),
+        ("grpc-external", F, route({"name": "external", "namespace": "gateway"}, kind="GRPCRoute")),
+    ],
+    "public-entry": [
+        ("gateway", F, obj(GATEWAY, "Gateway", spec={"gatewayClassName": "cilium", "listeners": []})),
+        ("ingress", F, obj("networking.k8s.io/v1", "Ingress", spec={})),
+    ],
+    "service-exposed": [
+        ("clusterip", P, svc("ClusterIP")),
+        ("loadbalancer", F, svc("LoadBalancer")),
+        ("nodeport", F, svc("NodePort")),
+    ],
+    "policy-exception": [
+        ("exception", F, obj("policies.kyverno.io/v1", "PolicyException", spec={"policyRefs": []})),
+    ],
+    "paid-volume": [
+        ("local-class", P, obj("v1", "PersistentVolumeClaim", spec={"storageClassName": "longhorn-fast"})),
+        ("oci-class", F, obj("v1", "PersistentVolumeClaim", spec={"storageClassName": "oci-bv"})),
+    ],
+    "paid-key": [
+        ("ordinary-key", P, obj("external-secrets.io/v1", "ExternalSecret", spec={"data": [{"secretKey": "A", "remoteRef": {"key": "APP_DEMO_PASSWORD"}}]})),
+        ("llm-key", F, obj("external-secrets.io/v1", "ExternalSecret", spec={"data": [{"secretKey": "A", "remoteRef": {"key": "APP_DEMO_LLM_KEY"}}]})),
+        ("find-by-name", F, obj("external-secrets.io/v1", "ExternalSecret", spec={"dataFrom": [{"find": {"name": {"regexp": ".*"}}}]})),
+        ("llm-key-extract", F, obj("external-secrets.io/v1", "ExternalSecret", spec={"dataFrom": [{"extract": {"key": "llm-demo"}}]})),
+    ],
+}
+# Regles qui signalent tout objet de leur type : aucun cas `pass` possible.
+ALWAYS = {"rbac-binding", "public-entry", "policy-exception"}
+
+
 def render(rule, cases, policy_file, prefix):
     pol = f"{prefix}-{rule}"
     res, results = [], []
@@ -491,11 +565,12 @@ def render(rule, cases, policy_file, prefix):
 def main():
     check = "--check" in sys.argv
     stale = []
-    for table, pf, prefix in ((RULES, BASELINE, "platform-baseline"), (STATIC_RULES, STATIC, "repo-contract"), (ADMISSION_RULES, ADMISSION, "eso"), (PREVIEW_RULES, PREVIEW, "preview")):
+    for table, pf, prefix in ((RULES, BASELINE, "platform-baseline"), (STATIC_RULES, STATIC, "repo-contract"), (ADMISSION_RULES, ADMISSION, "eso"), (PREVIEW_RULES, PREVIEW, "preview"),
+                              (SENSITIVE_RULES, SENSITIVE, "sensitive")):
         for rule, cases in table.items():
             got = {c[1] for c in cases}
-            assert F in got and (P in got or S in got), f"{rule}: il faut un cas fail et un cas pass ou skip"
-            d = os.path.join(HERE, rule)
+            assert F in got and (P in got or S in got or rule in ALWAYS), f"{rule}: il faut un cas fail et un cas pass ou skip"
+            d = os.path.join(HERE, f"sensitive-{rule}" if prefix == "sensitive" else rule)
             for name, content in render(rule, cases, pf, prefix).items():
                 path = os.path.join(d, name)
                 if check:

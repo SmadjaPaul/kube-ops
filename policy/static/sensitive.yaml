@@ -1,0 +1,188 @@
+# Objets sensibles du rendu Git (PLT-1064) : droits, routes publiques, exceptions de politique, ressources payantes.
+# Un objet signale n'est pas une faute : il doit figurer dans policy/sensitive.tsv par l'empreinte de son contenu.
+# Ce registre est un chemin reserve : ajouter ou modifier un tel objet passe donc par le merge de Paul.
+# Le retrait de stockage est juge par scripts/plan/plan_diff.py (check stateful-plan).
+# Applique uniquement par scripts/policy-check.sh. Ne pas deployer ce fichier via Argo CD.
+---
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: sensitive-rbac-rule
+  annotations:
+    description: "Role ou ClusterRole a droits forts : joker, Secrets, RBAC et admission, execution, charges, agregation."
+spec:
+  validationActions: [Audit]
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["rbac.authorization.k8s.io"]
+        apiVersions: ["*"]
+        operations: [CREATE, UPDATE]
+        resources: [roles, clusterroles]
+  variables:
+    - name: rules
+      expression: "has(object.rules) && object.rules != null ? object.rules : []"
+    - name: strongVerbs
+      expression: "['*', 'escalate', 'bind', 'impersonate']"
+    - name: strongResources
+      expression: "['*', 'secrets', 'pods/exec', 'pods/attach', 'pods/portforward', 'pods/ephemeralcontainers', 'serviceaccounts/token', 'services/proxy', 'nodes/proxy', 'pods/proxy']"
+    - name: strongGroups
+      expression: "['*', 'rbac.authorization.k8s.io', 'admissionregistration.k8s.io', 'policies.kyverno.io', 'kyverno.io', 'external-secrets.io', 'argoproj.io']"
+    - name: workloads
+      expression: "['pods', 'deployments', 'statefulsets', 'daemonsets', 'replicasets', 'jobs', 'cronjobs']"
+    - name: writes
+      expression: "['create', 'update', 'patch', 'delete', 'deletecollection']"
+  validations:
+    - expression: >-
+        !has(object.aggregationRule) && variables.rules.all(r, has(r.verbs)
+        && !r.verbs.exists(v, v in variables.strongVerbs)
+        && !(has(r.resources) && r.resources.exists(x, x in variables.strongResources || x.endsWith('/*')))
+        && !(has(r.apiGroups) && r.apiGroups.exists(g, g == '*'))
+        && !(r.verbs.exists(v, v in variables.writes) && (
+          (has(r.apiGroups) && r.apiGroups.exists(g, g in variables.strongGroups))
+          || (has(r.resources) && r.resources.exists(x, x in variables.workloads)))))
+      message: "Droits forts : objet a inscrire dans policy/sensitive.tsv. (sensitive-rbac-rule)"
+---
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: sensitive-rbac-binding
+  annotations:
+    description: "Toute liaison donne des droits a une identite."
+spec:
+  validationActions: [Audit]
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["rbac.authorization.k8s.io"]
+        apiVersions: ["*"]
+        operations: [CREATE, UPDATE]
+        resources: [rolebindings, clusterrolebindings]
+  validations:
+    - expression: "false"
+      message: "Liaison de droits : objet a inscrire dans policy/sensitive.tsv. (sensitive-rbac-binding)"
+---
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: sensitive-public-route
+  annotations:
+    description: "Route rattachee a une autre passerelle que gateway/internal."
+spec:
+  validationActions: [Audit]
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["gateway.networking.k8s.io"]
+        apiVersions: ["*"]
+        operations: [CREATE, UPDATE]
+        resources: [httproutes, grpcroutes, tlsroutes, tcproutes, udproutes]
+  validations:
+    - expression: >-
+        has(object.spec.parentRefs) && size(object.spec.parentRefs) > 0 && object.spec.parentRefs.all(p,
+        p.name == 'internal' && has(p.namespace) && p.namespace == 'gateway' && (!has(p.kind) || p.kind == 'Gateway'))
+      message: "Route publique : objet a inscrire dans policy/sensitive.tsv. (sensitive-public-route)"
+---
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: sensitive-public-entry
+  annotations:
+    description: "Autres points d'entree : Gateway, Ingress."
+spec:
+  validationActions: [Audit]
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["gateway.networking.k8s.io"]
+        apiVersions: ["*"]
+        operations: [CREATE, UPDATE]
+        resources: [gateways]
+      - apiGroups: ["networking.k8s.io"]
+        apiVersions: ["*"]
+        operations: [CREATE, UPDATE]
+        resources: [ingresses]
+  validations:
+    - expression: "false"
+      message: "Point d'entree : objet a inscrire dans policy/sensitive.tsv. (sensitive-public-entry)"
+---
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: sensitive-service-exposed
+  annotations:
+    description: "Service LoadBalancer (payant sur OKE), NodePort ou externalIPs."
+spec:
+  validationActions: [Audit]
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: [CREATE, UPDATE]
+        resources: [services]
+  validations:
+    - expression: "!(has(object.spec.type) && object.spec.type in ['LoadBalancer', 'NodePort']) && !has(object.spec.externalIPs)"
+      message: "Service expose : objet a inscrire dans policy/sensitive.tsv. (sensitive-service-exposed)"
+---
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: sensitive-policy-exception
+  annotations:
+    description: "Exception a une politique d'admission."
+spec:
+  validationActions: [Audit]
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["policies.kyverno.io", "kyverno.io"]
+        apiVersions: ["*"]
+        operations: [CREATE, UPDATE]
+        resources: [policyexceptions]
+  validations:
+    - expression: "false"
+      message: "Exception de politique : objet a inscrire dans policy/sensitive.tsv. (sensitive-policy-exception)"
+---
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: sensitive-paid-volume
+  annotations:
+    description: "Volume sur une classe de stockage facturee par le fournisseur (oci-*)."
+spec:
+  validationActions: [Audit]
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: [CREATE, UPDATE]
+        resources: [persistentvolumeclaims]
+  validations:
+    - expression: "!(has(object.spec.storageClassName) && object.spec.storageClassName.startsWith('oci'))"
+      message: "Volume facture : objet a inscrire dans policy/sensitive.tsv. (sensitive-paid-volume)"
+---
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: sensitive-paid-key
+  annotations:
+    description: "ExternalSecret qui lit une cle de service facture a l'usage (modeles de langage, recherche)."
+spec:
+  validationActions: [Audit]
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["external-secrets.io"]
+        apiVersions: ["*"]
+        operations: [CREATE, UPDATE]
+        resources: [externalsecrets]
+  variables:
+    - name: paid
+      expression: "'(?i)(^|_|-)(llm|litellm|anthropic|openai|openrouter|minimax|mistral|gemini|groq|deepseek|deepgram|tavily)(_|-|$)'"
+  validations:
+    - expression: >-
+        !(has(object.spec.data) && object.spec.data.exists(d, has(d.remoteRef) && has(d.remoteRef.key) && d.remoteRef.key.matches(variables.paid)))
+        && !(has(object.spec.dataFrom) && object.spec.dataFrom.exists(d, has(d.find) || has(d.extract) && has(d.extract.key) && d.extract.key.matches(variables.paid)))
+      message: "Cle de service facture : objet a inscrire dans policy/sensitive.tsv. (sensitive-paid-key)"

@@ -1,0 +1,34 @@
+# Généré par tests/policies/gen-tests.py : ne pas éditer à la main.
+apiVersion: cli.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: sensitive-paid-key
+policies:
+- ../../../policy/static/sensitive.yaml
+resources:
+- resources.yaml
+results:
+- isValidatingPolicy: true
+  kind: ExternalSecret
+  policy: sensitive-paid-key
+  resources:
+  - ordinary-key
+  result: pass
+- isValidatingPolicy: true
+  kind: ExternalSecret
+  policy: sensitive-paid-key
+  resources:
+  - llm-key
+  result: fail
+- isValidatingPolicy: true
+  kind: ExternalSecret
+  policy: sensitive-paid-key
+  resources:
+  - find-by-name
+  result: fail
+- isValidatingPolicy: true
+  kind: ExternalSecret
+  policy: sensitive-paid-key
+  resources:
+  - llm-key-extract
+  result: fail

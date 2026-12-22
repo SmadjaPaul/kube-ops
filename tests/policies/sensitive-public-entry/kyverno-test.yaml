@@ -1,0 +1,22 @@
+# Généré par tests/policies/gen-tests.py : ne pas éditer à la main.
+apiVersion: cli.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: sensitive-public-entry
+policies:
+- ../../../policy/static/sensitive.yaml
+resources:
+- resources.yaml
+results:
+- isValidatingPolicy: true
+  kind: Gateway
+  policy: sensitive-public-entry
+  resources:
+  - gateway
+  result: fail
+- isValidatingPolicy: true
+  kind: Ingress
+  policy: sensitive-public-entry
+  resources:
+  - ingress
+  result: fail

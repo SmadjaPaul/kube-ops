@@ -1,0 +1,22 @@
+# Généré par tests/policies/gen-tests.py : ne pas éditer à la main.
+apiVersion: cli.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: sensitive-paid-volume
+policies:
+- ../../../policy/static/sensitive.yaml
+resources:
+- resources.yaml
+results:
+- isValidatingPolicy: true
+  kind: PersistentVolumeClaim
+  policy: sensitive-paid-volume
+  resources:
+  - local-class
+  result: pass
+- isValidatingPolicy: true
+  kind: PersistentVolumeClaim
+  policy: sensitive-paid-volume
+  resources:
+  - oci-class
+  result: fail

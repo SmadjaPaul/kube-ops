@@ -1,0 +1,16 @@
+# Généré par tests/policies/gen-tests.py : ne pas éditer à la main.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: local-class
+  namespace: demo
+spec:
+  storageClassName: longhorn-fast
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: oci-class
+  namespace: demo
+spec:
+  storageClassName: oci-bv

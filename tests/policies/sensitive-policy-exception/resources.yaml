@@ -1,0 +1,8 @@
+# Généré par tests/policies/gen-tests.py : ne pas éditer à la main.
+apiVersion: policies.kyverno.io/v1
+kind: PolicyException
+metadata:
+  name: exception
+  namespace: demo
+spec:
+  policyRefs: []

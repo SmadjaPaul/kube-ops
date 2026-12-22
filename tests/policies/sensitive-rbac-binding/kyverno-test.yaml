@@ -1,0 +1,22 @@
+# Généré par tests/policies/gen-tests.py : ne pas éditer à la main.
+apiVersion: cli.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: sensitive-rbac-binding
+policies:
+- ../../../policy/static/sensitive.yaml
+resources:
+- resources.yaml
+results:
+- isValidatingPolicy: true
+  kind: RoleBinding
+  policy: sensitive-rbac-binding
+  resources:
+  - rolebinding
+  result: fail
+- isValidatingPolicy: true
+  kind: ClusterRoleBinding
+  policy: sensitive-rbac-binding
+  resources:
+  - clusterrolebinding
+  result: fail
