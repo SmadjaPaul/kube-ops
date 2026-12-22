@@ -145,8 +145,8 @@ data:
                     rolling: 24h
                   onBudgetExceeded: Block
             # PLT-339 (D-2026-11-25-05, MANDAT 30): Optio agent pods, workspace "passerelle". Generated
-            # key, see optio-key.yaml. text/strong = MiniMax (mechanical tickets, builder fallback);
-            # code/frontier = Claude API (PR review, model:frontier tickets).
+            # key, see optio-key.yaml. text/strong = MiniMax (mechanical tickets, builder fallback).
+            # No paid alias: code/frontier (Claude API) was removed for the January 2027 trial (PAYG cap 10 EUR/month).
             - key: "$OPTIO_AGENTGATEWAY_KEY"
               metadata:
                 name: optio
@@ -158,7 +158,6 @@ data:
                 - text/fast
                 - text/strong
                 - text/strongest
-                - code/frontier
               budgets:
                 - name: optio-daily-tokens
                   limit:
@@ -167,7 +166,7 @@ data:
                   window:
                     rolling: 24h
                   onBudgetExceeded: Block
-                # PLT-515: caps the paid Claude API. The gateway prices code/frontier only (no cost
+                # PLT-515: guard, kept although the key admits no paid alias. The gateway prices code/frontier only (no cost
                 # for the MiniMax custom provider, so it is not charged here). Once exceeded, the
                 # whole key is blocked until the window resets, text/strong included.
                 - name: optio-daily-usd
