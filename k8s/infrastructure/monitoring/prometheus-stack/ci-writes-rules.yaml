@@ -23,8 +23,9 @@ spec:
       rules:
         # Règle intermédiaire : une série par scale set au lieu d'une par PVC
         # éphémère (`<scale-set>-runner-<id>-<work|tmp>`, plusieurs centaines par
-        # jour). Les fenêtres de 24 h ne lisent que ces séries. Un PVC hors de
-        # cette forme (cache OpenTofu partagé) garde un `scale_set` vide. Un
+        # jour). Les fenêtres de 24 h ne lisent que ces séries. Le cache
+        # OpenTofu partagé porte son propre nom, un autre PVC hors de cette forme
+        # garde un `scale_set` vide. Un
         # volume monté qui n'écrit pas vaut 0 ; sans volume, pas de série.
         # `max by (volume, ...)` : un volume vu par deux longhorn-manager (reprise,
         # redémarrage) ne compte qu'une fois.
@@ -35,7 +36,7 @@ spec:
                 label_replace(
                   max by (volume, pvc_namespace, pvc) (longhorn_volume_write_throughput{pvc_namespace=~"arc-.+"}),
                   "namespace", "$1", "pvc_namespace", "(.+)"),
-                "scale_set", "$1", "pvc", "^(.+)-runner-.+$")
+                "scale_set", "$1$2", "pvc", "^(?:(.+)-runner-.+|(homelab-infra-ci-tf-plugin-cache))$")
             )
         - record: kubeops:ci_longhorn_writes_bytes:1d
           expr: |
@@ -174,36 +175,34 @@ spec:
               `tmp`, or one without volumes (website). Find the writer in the CI
               Writes & Stability dashboard.
             runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/ci-writes.md
-        # Les alertes de volume ne somment que les workloads attribués : un
-        # workload qui écrit sans série attribuée (nom de pod ou de PVC changé) les
-        # ferait sous-estimer. Cette alerte le signale, pour chaque couche (label
-        # `layer`) : le namespace d'un workload écrit plus de 1 Go en 24 h hors des
-        # scale sets connus non mesurés (`homelab-iac-pilot-arc`,
-        # `agent-harness-agents-arc`, `agent-harness-sentinel-arc`) alors que le
-        # workload n'a aucune série dans cette couche. Un workload sans volume
-        # (website, dossiers en RAM) n'écrit rien sur Longhorn : pas d'alerte.
+        # Les alertes de volume ne somment que les workloads attribués : un pod ou un
+        # PVC dont le nom change les ferait sous-estimer. Cette alerte mesure
+        # directement les octets non attribués, pour chaque couche (label `layer`) :
+        # plus de 1 Go en 24 h dans le namespace d'un workload, hors des cinq scale
+        # sets mesurés, des scale sets connus non mesurés (`homelab-iac-pilot-arc`,
+        # `agent-harness-agents-arc`, `agent-harness-sentinel-arc`) et du cache
+        # OpenTofu partagé. Un renommage partiel se voit donc aussi, même quand
+        # d'autres runners du workload restent attribués.
         - alert: CIRunnerWritesUnattributed
           expr: |
             label_replace(
               label_replace(
                 label_replace(
                   sum by (namespace) (
-                    sum_over_time(kubeops:ci_longhorn_write_bytes:rate{namespace=~"arc-runners|arc-runners-website|arc-runners-agent-harness|arc-runners-kube-ops-pr|arc-runners-kube-ops",scale_set!~"homelab-iac-pilot-arc|agent-harness-agents-arc|agent-harness-sentinel-arc"}[1d]) * 30
+                    sum_over_time(kubeops:ci_longhorn_write_bytes:rate{namespace=~"arc-runners|arc-runners-website|arc-runners-agent-harness|arc-runners-kube-ops-pr|arc-runners-kube-ops",scale_set!~"homelab-infra-ci-arc|website-ci-arc|agent-harness-ci-arc|kube-ops-pr-ci-arc|kube-ops-ci-arc|homelab-iac-pilot-arc|agent-harness-agents-arc|agent-harness-sentinel-arc|homelab-infra-ci-tf-plugin-cache"}[1d]) * 30
                   ) > 1000000000,
                   "workload", "homelab-infra-ci", "namespace", "arc-runners"),
-                "workload", "$1", "namespace", "arc-runners-(website|agent-harness|kube-ops-pr|kube-ops)")
-              unless on (workload) kubeops:ci_longhorn_writes_bytes:1d,
+                "workload", "$1", "namespace", "arc-runners-(website|agent-harness|kube-ops-pr|kube-ops)"),
               "layer", "longhorn", "", "")
             or
             label_replace(
               label_replace(
                 label_replace(
                   sum by (namespace) (
-                    increase(container_fs_writes_bytes_total{namespace=~"arc-runners|arc-runners-website|arc-runners-agent-harness|arc-runners-kube-ops-pr|arc-runners-kube-ops",pod!~"(homelab-iac-pilot-arc|agent-harness-agents-arc|agent-harness-sentinel-arc)-.+",container!="",container!="POD"}[1d])
+                    increase(container_fs_writes_bytes_total{namespace=~"arc-runners|arc-runners-website|arc-runners-agent-harness|arc-runners-kube-ops-pr|arc-runners-kube-ops",pod!~"(homelab-infra-ci-arc|website-ci-arc|agent-harness-ci-arc|kube-ops-pr-ci-arc|kube-ops-ci-arc|homelab-iac-pilot-arc|agent-harness-agents-arc|agent-harness-sentinel-arc)-.+",container!="",container!="POD"}[1d])
                   ) > 1000000000,
                   "workload", "homelab-infra-ci", "namespace", "arc-runners"),
-                "workload", "$1", "namespace", "arc-runners-(website|agent-harness|kube-ops-pr|kube-ops)")
-              unless on (workload) kubeops:ci_container_writes_bytes:1d,
+                "workload", "$1", "namespace", "arc-runners-(website|agent-harness|kube-ops-pr|kube-ops)"),
               "layer", "container", "", "")
           for: 30m
           labels:
@@ -212,10 +211,11 @@ spec:
             summary: "CI writes not attributed to their workload"
             description: >-
               Namespace {{ $labels.namespace }} wrote {{ $value | humanize }}B in
-              24 h ({{ $labels.layer }} layer) but the workload
-              {{ $labels.workload }} has no attributed series: the runner pod or
-              PVC name no longer carries the scale set. The 134 and 290 Go/day
-              alerts of this layer undercount until the attribution is fixed; read the per-namespace panel.
+              24 h ({{ $labels.layer }} layer) from pods or PVCs whose name
+              carries no known scale set (expected workload:
+              {{ $labels.workload }}). The 134 and 290 Go/day alerts of this layer
+              undercount until the attribution is fixed; read the per-namespace
+              panel.
             runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/ci-writes.md
         - alert: CIRunnerOOMKilled
           expr: sum(kubeops:ci_oom_kills:1d) > 0

@@ -90,12 +90,12 @@ for alert in CIRunnerWritesAboveReference CIRunnerWritesAboveCeiling CIRunnerWri
     "$rules_json" >/dev/null || fail "reason=missing_alert alert=$alert"
 done
 
-# Une écriture de namespace sans série attribuée au workload alerte : sans
-# elle, les alertes de volume sous-estimeraient le total en silence.
+# Les octets non attribués alertent directement : un garde sur l'existence d'une
+# série du workload masquerait un renommage partiel.
 jq -e '[.[0].spec.groups[].rules[] | select(.alert == "CIRunnerWritesUnattributed") | .expr]
-  | length == 1 and (.[0] | contains("unless on (workload) kubeops:ci_longhorn_writes_bytes:1d")
-      and contains("unless on (workload) kubeops:ci_container_writes_bytes:1d"))' \
-  "$rules_json" >/dev/null || fail "reason=unattributed_alert_without_workload_guard"
+  | length == 1 and (.[0] | contains("scale_set!~") and contains("pod!~")
+      and contains("homelab-infra-ci-tf-plugin-cache") and (contains("unless") | not))' \
+  "$rules_json" >/dev/null || fail "reason=unattributed_alert_shape"
 
 # Les bases de PLT-885 dans les expressions d'alerte.
 for base in 134000000000 290000000000; do

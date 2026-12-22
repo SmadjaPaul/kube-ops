@@ -7,7 +7,7 @@
 #
 # Cas couverts : normal, dépassement des deux bases, workload sans volume
 # (website, dossiers en RAM), séries absentes, pod court, PVC non attribué, série
-# dupliquée, sortie de fenêtre. Puis cinq mutations des règles : chacune doit faire échouer le test.
+# dupliquée, renommage partiel, cache partagé, sortie de fenêtre. Puis sept mutations des règles : chacune doit faire échouer le test.
 #
 # Outils : yq, python3, promtool (PROMTOOL=<chemin> pour surcharger).
 # Sans promtool : BLOCKED (code 2), jamais un succès silencieux.
@@ -184,6 +184,42 @@ tests:
           - exp_labels: {severity: warning, layer: longhorn, namespace: arc-runners, workload: homelab-infra-ci}
           - exp_labels: {severity: warning, layer: container, namespace: arc-runners-website, workload: website}
 
+  # Renommage partiel : un runner reste attribué, l'autre non. Le total ne
+  # compte que le premier, l'alerte doit le dire pour les deux couches.
+  - name: renommage-partiel
+    interval: 30s
+    input_series:
+      - series: 'longhorn_volume_write_throughput{volume="v1",pvc_namespace="arc-runners",pvc="homelab-infra-ci-arc-runner-kkkkk-tmp"}'
+        values: '10000000x19 stale'
+      - series: 'longhorn_volume_write_throughput{volume="v2",pvc_namespace="arc-runners",pvc="renamed-runner-lllll-tmp"}'
+        values: '100000000x19 stale'
+      - series: 'container_fs_writes_bytes_total{namespace="arc-runners-website",pod="website-ci-arc-runner-mmmmm",container="runner"}'
+        values: '0+50000000x20'
+      - series: 'container_fs_writes_bytes_total{namespace="arc-runners-website",pod="renamed-nnnnn",container="runner"}'
+        values: '0+500000000x20'
+    alert_rule_test:
+      - eval_time: 2h
+        alertname: CIRunnerWritesUnattributed
+        exp_alerts:
+          - exp_labels: {severity: warning, layer: longhorn, namespace: arc-runners, workload: homelab-infra-ci}
+          - exp_labels: {severity: warning, layer: container, namespace: arc-runners-website, workload: website}
+
+  # Le cache OpenTofu partagé écrit 60 Go sans aucun runner attribué : il compte
+  # dans son namespace, il n'est ni un workload ni une attribution perdue.
+  - name: cache-partage
+    interval: 30s
+    input_series:
+      - series: 'longhorn_volume_write_throughput{volume="v3",pvc_namespace="arc-runners",pvc="homelab-infra-ci-tf-plugin-cache"}'
+        values: '100000000x19 stale'
+    promql_expr_test:
+      - {expr: 'kubeops:ci_longhorn_writes_bytes:1d', eval_time: 2h, exp_samples: []}
+      - expr: kubeops:ci_longhorn_writes_bytes_namespace:1d
+        eval_time: 2h
+        exp_samples:
+          - {labels: 'kubeops:ci_longhorn_writes_bytes_namespace:1d{namespace="arc-runners"}', value: 60000000000}
+    alert_rule_test:
+      - {eval_time: 2h, alertname: CIRunnerWritesUnattributed, exp_alerts: []}
+
   # Le même volume vu par deux longhorn-manager (reprise) : 80 Go, pas 160.
   - name: serie-dupliquee
     interval: 30s
@@ -243,4 +279,10 @@ mutate conteneur-sans-seuil CIRunnerContainerWritesAboveCeiling \
 # Un volume vu deux fois compté deux fois.
 mutate sans-dedoublonnage 'name: serie-dupliquee' 'max by (volume, pvc_namespace, pvc)' 'sum by (volume, pvc_namespace, pvc)'
 
-echo 'CI_WRITES_PROMTOOL=PASS (8 cas, 5 mutations)'
+# L'ancien garde : une série attribuée suffit à masquer le reste.
+mutate garde-unless 'name: renommage-partiel' \
+  '"layer", "longhorn", "", "")' '"layer", "longhorn", "", "") unless on (workload) kubeops:ci_longhorn_writes_bytes:1d'
+# Le cache partagé pris pour une attribution perdue.
+mutate cache-non-exclu 'name: cache-partage' '|homelab-infra-ci-tf-plugin-cache"' '"'
+
+echo 'CI_WRITES_PROMTOOL=PASS (10 cas, 7 mutations)'

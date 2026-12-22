@@ -89,8 +89,9 @@ Les sept alertes : `CIRunnerWritesAboveReference` (warning, 134 Go/jour) et
 `CIRunnerWritesAboveCeiling` (critical, 290 Go/jour) sur les volumes Longhorn,
 `CIRunnerContainerWritesAboveReference` (warning, 134 Go/jour) et
 `CIRunnerContainerWritesAboveCeiling` (critical, 290 Go/jour) sur la couche conteneur, `CIRunnerWritesUnattributed`
-(warning : un namespace écrit alors que son workload n'a aucune série attribuée ; le
-label `layer` dit dans quelle couche, les deux alertes de cette couche sous-estiment
+(warning : plus de 1 Go en 24 h vient de pods ou de PVC dont le nom ne porte aucun
+scale set connu, même si d'autres runners du workload restent attribués ; le label
+`layer` dit dans quelle couche, les deux alertes de cette couche sous-estiment
 alors le total), `CIRunnerOOMKilled`,
 `CIRunnerEvicted`.
 
@@ -152,7 +153,8 @@ porte pas sur 24 h.
 - website n'a plus de volume : son absence de série Longhorn est normale. Le rapport
   affiche « sans volume (RAM) » et ne rend pas le total partiel pour autant.
 - Le cache `homelab-infra-ci-tf-plugin-cache` est un PVC partagé, pas celui d'un
-  runner : il compte dans son namespace, pas dans le workload.
+  runner : il compte dans son namespace, pas dans le workload, et ne déclenche pas
+  l'alerte « non attribué ».
 - `arc-runners-ha-config` et `arc-runners-atlas` ne font pas partie des cinq workloads :
   le tableau les montre par namespace, les alertes ne les comptent pas.
 - Une série absente sur la fenêtre (workload ou namespace) s'affiche « aucune
