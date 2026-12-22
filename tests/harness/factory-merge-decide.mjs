@@ -111,7 +111,8 @@ const refused = {
   base_behind: [(w) => { w.rules[3].parameters.strict_required_status_checks_policy = true; }],
   compare_unexpected: [(w) => { w.compare.status = "identical"; }, (w) => { w.main = undefined; }],
   path_outside_mandate: [(w) => { w.merge.files.push({ ...w.merge.files[0], filename: "AGENTS.md", removed: true }); },
-    (w) => file(w, "docs/operations/factory-merge.md"), (w) => file(w, ".github/x.md"),
+    (w) => file(w, "docs/operations/factory-merge.md"), (w) => file(w, "docs/operations/nouveau.md"),
+    (w) => file(w, "Docs/Operations/sous/dossier.txt"), (w) => file(w, "docs/operations/nouveau.md", { removed: true }), (w) => file(w, ".github/x.md"),
     (w) => file(w, "docs/architecture/\u017Fecrets-migration-spec.md"), (w) => file(w, "docs/architecture/\u212Aey.md")],
   // PLT-982 : une PR d'improver factice qui touche un juge, le test d'un juge, ou une skill avec
   // son test dans le même diff n'est pas mergée par script (merge humain).

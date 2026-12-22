@@ -73,7 +73,7 @@ const touches = (files, kind) => files.some((f) => kind.test(f.filename.toLowerC
 
 // Mandat élargi (décision de Paul du 17/12/2026, mode autonome) : tout chemin non réservé. Les chemins réservés sont
 // refusés par pr-gate.sh --strict (inScope) ; restent exclus ici : chemins non ASCII, fichiers cachés, MANDAT,
-// consignes d'agents (AGENTS.md, CLAUDE.md et documents qu'ils citent).
+// consignes d'agents (AGENTS.md, CLAUDE.md et documents qu'ils citent), docs/operations/.
 // `paths` : jugement des chemins de la politique du dépôt. kube-ops-scope : règles de ce dépôt (consignes d'agents,
 // pr-gate.sh). reserved-list : tout chemin hors liste de chemins réservés (préfixe si « / » final, sinon nom exact).
 // Socle réservé de tout mode reserved-list, non retirable par le registre : propriété du code, consignes d'agents,
@@ -132,7 +132,8 @@ export function allowedPath(file, paths = { mode: "kube-ops-scope" }) {
   // existantes, ex. policy.yml d'agent-harness) : reservedBy.
   if (paths.mode === "reserved-list") return !baseReserved(p) && !paths.reserved.some((r) => reservedBy(r.toLowerCase(), p));
   if (paths.mode !== "kube-ops-scope") return false;
-  if (INSTRUCTIONS.has(p)) return false;
+  // docs/operations/ : procédures que des agents admins exécutent.
+  if (INSTRUCTIONS.has(p) || p.startsWith("docs/operations/")) return false;
   return true;
 }
 
