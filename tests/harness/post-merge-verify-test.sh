@@ -134,7 +134,8 @@ echo w >>k8s/applications/tools/it-tools/d.yaml; commit "fix(tools): newer" >/de
 FX_DEPLOY=FAIL FX_APPTEST=FAIL run 1 --dry-run "$pass_sha";  expect "newer_commit_touches_same_app"; expect "DECISION=ESCALATE"; refute "DRY_RUN git switch"
 FX_DEPLOY=FAIL FX_APPTEST=FAIL run 0 --dry-run "$s3";        expect "no_app_touched"   # platform-only commit: not an app, nothing to revert
 # API unreachable: NOT_TESTED, never a green and never a revert, with or without an app of that cluster.
-export PM_API_MAX_WAIT=1 PM_API_RETRY_DELAY=0.3
+# `SECONDS` compte en secondes entières : 1 peut expirer pendant le premier essai, 2 laisse toujours plus d'une seconde.
+export PM_API_MAX_WAIT=2 PM_API_RETRY_DELAY=0.3
 for api in down client-only; do for args in "$pass_sha" "--only-cluster homelab $pass_sha" "--only-cluster oracle-a1 $pass_sha" "--only-cluster oracle-a1 $s3"; do
   : >"$GITHUB_OUTPUT"; : >"$tmp/api.log"
   # shellcheck disable=SC2086
