@@ -269,7 +269,7 @@ reserved_file_rule() {
   local path=$1
   local base=${path##*/}
   local pattern
-  base=${base,,} # Kustomize accepte un nom en majuscules.
+  base=$(printf '%s' "$base" | tr '[:upper:]' '[:lower:]') # Kustomize accepte un nom en majuscules (bash 3.2 compris).
   case "$base" in
     *.yaml | *.yml) ;;
     *) return 1 ;;

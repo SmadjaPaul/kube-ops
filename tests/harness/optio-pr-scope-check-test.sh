@@ -160,6 +160,20 @@ for exception in k8s/applications/ai/opencode/policy-exception.yaml k8s/applicat
   cases=$((cases + 1))
 done
 
+# bash 3.2 (/bin/bash sur macOS) : le script n'emploie pas d'expansion de casse propre à bash 4, et le refus par
+# nom tient avec le bash du système.
+if grep -nE '\$\{[A-Za-z_][A-Za-z0-9_]*(\[[^]]*\])?(,,?|\^\^?)\}' <<<"$source_text" >&2; then
+  fail "reason=bash4_case_expansion"
+fi
+cases=$((cases + 1))
+printf '%s\n' '[{"path":"k8s/applications/x/PolicyException.yaml","additions":1,"deletions":0}]' >"$tmp/bash-system.json"
+RC=0
+OUT="$(/bin/bash "$script" --files "$tmp/bash-system.json" 2>"$tmp/bash-system.err")" || RC=$?
+ERR="$(cat "$tmp/bash-system.err")"
+expect_rc 1 bash-system
+expect_out "fichier réservé" bash-system
+cases=$((cases + 1))
+
 # 1 quater. Verrou étroit (PLT-609) : chemins réservés avant le 02/12, désormais libres. Les contrôles du dépôt
 #           sont de nouveau réservés (PLT-1064, décision de Paul du 22/12/2026).
 for open_path in scripts/optio/dispatch.sh scripts/optio/triage.py scripts/optio/select-actions.sh \
