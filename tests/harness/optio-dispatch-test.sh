@@ -612,6 +612,27 @@ note_of() {
   grep -l 'mutation OptioNote' "$1"/body.[0-9]* | head -n 1 | xargs cat
 }
 
+# Aides des cas de budget de tours, communes aux parties 2 et 3.
+# D-2026-12-17-01 : seul un arrêt réel sur le budget de tours compte. Optio efface errorMessage à chaque
+# reprise ; la cause de chaque exécution reste dans le message de ses événements de fin.
+# runs <cause>… : historique d'une tâche, une exécution par cause (turns, quota, none), une reprise entre deux.
+runs() {
+  jq -n --args '{turns: "max_turns: Pi turn limit reached (150) (error_max_turns)",
+      quota: "rate_limited: gateway 429\n\nAgent stderr (last 8 KB):\ngrep error_max_turns", none: null,
+      infra: "Timed out waiting for pod"} as $m
+    | {events: ([$ARGS.positional[] | [{trigger: "user_retry", toState: "queued"},
+        {trigger: "agent_failure", toState: "failed", message: $m[.]}]] | add // [] | .[1:])}' "$@"
+}
+todo_case() {
+  local d
+  d="$(setup_case "$1" linear-one-ticket.json optio-tasks-empty.json github-pulls-empty.json)"
+  jq '.data.issues.nodes[0].state = {type: "unstarted", name: "Todo"}' "$d/linear.json" >"$d/linear-retry.json"
+  printf '%s' "$d"
+}
+pi_turns_task='task("p1"; "[PLT-900] Reprise du graphique de latence"; "failed")
+  + {agentType: "pi", completedAt: "2026-01-01T01:30:00.000Z",
+     errorMessage: "max_turns: Pi turn limit reached (150) (error_max_turns)"}'
+
 if in_part 1; then
 
 # --- 1. file vide : aucune écriture ------------------------------------------
@@ -2625,25 +2646,6 @@ for unread in linear-retry.json optio-events.json; do
   cases=$((cases + 1))
 done
 
-# D-2026-12-17-01 : seul un arrêt réel sur le budget de tours compte. Optio efface errorMessage à chaque
-# reprise ; la cause de chaque exécution reste dans le message de ses événements de fin.
-# runs <cause>… : historique d'une tâche, une exécution par cause (turns, quota, none), une reprise entre deux.
-runs() {
-  jq -n --args '{turns: "max_turns: Pi turn limit reached (150) (error_max_turns)",
-      quota: "rate_limited: gateway 429\n\nAgent stderr (last 8 KB):\ngrep error_max_turns", none: null,
-      infra: "Timed out waiting for pod"} as $m
-    | {events: ([$ARGS.positional[] | [{trigger: "user_retry", toState: "queued"},
-        {trigger: "agent_failure", toState: "failed", message: $m[.]}]] | add // [] | .[1:])}' "$@"
-}
-todo_case() {
-  local d
-  d="$(setup_case "$1" linear-one-ticket.json optio-tasks-empty.json github-pulls-empty.json)"
-  jq '.data.issues.nodes[0].state = {type: "unstarted", name: "Todo"}' "$d/linear.json" >"$d/linear-retry.json"
-  printf '%s' "$d"
-}
-pi_turns_task='task("p1"; "[PLT-900] Reprise du graphique de latence"; "failed")
-  + {agentType: "pi", completedAt: "2026-01-01T01:30:00.000Z",
-     errorMessage: "max_turns: Pi turn limit reached (150) (error_max_turns)"}'
 # étiquette ; exécutions ; relances sur place ; tâches neuves
 for variant in "outage-then-turns;quota turns;1;0" "turns-then-turns;turns turns;0;0" \
   "outages-then-turns;quota quota turns;0;1" "cause-unknown;none turns;0;0"; do
