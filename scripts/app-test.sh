@@ -52,7 +52,8 @@
 # Variables : APP_TEST_ROOT (racine du depot, tests hors ligne), APP_TEST_RESTART_MAX (3),
 # APP_TEST_BACKUP_MAX_AGE_H (26), APP_TEST_PUBLIC_PROBE (commande de test : prend un hostname,
 # affiche "CODE LOCATION" ou "nodns"), KUBECTL_RO_SCRIPT / KUBECTL_RW_SCRIPT (wrappers factices), APP_TEST_WAKE_MAX (120 s : attente
-# maximale du reveil d'une app KEDA a zero pod au depart), APP_TEST_WAKE_INTERVAL (5 s entre deux sondes).
+# maximale du reveil d'une app KEDA a zero pod au depart), APP_TEST_WAKE_INTERVAL (5 s entre deux lectures),
+# APP_TEST_READY_MAX (60 s : attente maximale de l'etat Ready, puis des cibles Prometheus, apres un reveil).
 set -o pipefail
 
 SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -460,12 +461,32 @@ if [[ $PHASE != static ]]; then
     keda_scales_to_zero() { # un ScaledObject (minReplicaCount 0) vise un workload de l'app
       kget scaledobjects.keda.sh -n "$NS" 2>/dev/null | jq -e --slurpfile sc "$work/scope.json" '[.items[] | select((.spec.minReplicaCount // 1) == 0 and (.spec.scaleTargetRef.name | IN($sc[0].wls[].name)))] | length > 0' >/dev/null 2>&1
     }
-    # Reveil KEDA : une app a zero pod au depart repond apres le demarrage de son pod. Pour elle seule, une
-    # sonde sans reponse (000) ou 502/503/504 est rejouee dans un budget commun a ses hostnames, puis FAIL.
-    # Toute autre reponse est jugee telle quelle : un 200 sans cookie reste un FAIL.
-    wake_max="${APP_TEST_WAKE_MAX:-120}"; asleep=no; wake=""
-    if [[ $pods_read == yes && $(jq '.items | length' "$work/pods.json") == 0 ]] && keda_scales_to_zero; then asleep=yes; fi
+    # Reveil KEDA : un workload vise par un ScaledObject a zero et sans pod au depart demarre a la premiere requete.
+    # Seuls ses pods comptent : une base CNPG ou un cache toujours allumes ne cachent pas la veille. Pour ces apps
+    # seulement, une sonde sans reponse (000, 502, 503, 504) est rejouee dans un budget commun a ses hostnames, puis
+    # FAIL. Toute autre reponse est jugee telle quelle : un 200 sans cookie reste un FAIL.
+    wake_max="${APP_TEST_WAKE_MAX:-120}"; ready_max="${APP_TEST_READY_MAX:-60}"; wake_step="${APP_TEST_WAKE_INTERVAL:-5}"
+    asleep=no; probed=no; wake=""; woke_read=yes; echo '[]' >"$work/sleepers.json"
+    WPODS='def wpods($w): [ .items[] | select($w.sel | length > 0) | . as $p
+        | select(any($p.metadata.ownerReferences[]?; .kind != "Cluster" and (.name == $w.name or (.name | startswith($w.name + "-"))))
+                 and ($w.sel | to_entries | all($p.metadata.labels[.key] == .value))) ];'
+    if [[ $pods_read == yes ]] && kget scaledobjects.keda.sh -n "$NS" >"$work/so.json" 2>/dev/null; then
+      jq --slurpfile sc "$work/scope.json" --slurpfile so "$work/so.json" "$WPODS"'
+        ([ $so[0].items[] | select((.spec.minReplicaCount // 1) == 0) | .spec.scaleTargetRef.name ]) as $z
+        | . as $d | [ $sc[0].wls[] | select(.name | IN($z[])) | . as $w | select(($d | wpods($w) | length) == 0) ]' \
+        "$work/pods.json" >"$work/sleepers.json" 2>/dev/null || echo '[]' >"$work/sleepers.json"
+      [[ $(jq 'length' "$work/sleepers.json") == 0 ]] || asleep=yes
+    fi
     no_answer() { [[ $1 == 000 || $1 == 502 || $1 == 503 || $1 == 504 ]]; }
+    # Etat des pods reveilles. loop : non Ready apres au moins 2 redemarrages. unsure : Ready mais deja 2 redemarrages.
+    woken_state() { # -> pending|loop|unsure (noms separes par des virgules)
+      jq -r --slurpfile sl "$work/sleepers.json" "$WPODS"'
+        def ready: any(.status.conditions[]?; .type == "Ready" and .status == "True");
+        def restarts: [ (.status.initContainerStatuses // [])[], (.status.containerStatuses // [])[] | .restartCount // 0 ] | max // 0;
+        def names: map(.metadata.name) | join(",");
+        . as $d | [ $sl[0][] as $w | $d | wpods($w)[] ] | unique_by(.metadata.name)
+        | "\(map(select((ready | not) and restarts < 2)) | names)|\(map(select((ready | not) and restarts >= 2)) | names)|\(map(select(ready and restarts >= 2)) | names)"' "$work/pods.json"
+    }
 
     # 1. oidc
     if [[ -z $ext_hosts ]]; then rr oidc SKIP "aucune route externe parmi les routes de l'app"
@@ -474,12 +495,14 @@ if [[ $PHASE != static ]]; then
     else
       bad=(); okn=0; unk=(); wake_start=$SECONDS
       for h in $ext_hosts; do
-        out="$(public_probe "$h" "$auth_probe")"; code="${out%% *}"; loc="${out#* }"
+        probed=yes; out="$(public_probe "$h" "$auth_probe")"; code="${out%% *}"; loc="${out#* }"
         if [[ $asleep == yes ]] && no_answer "$code"; then
           while no_answer "$code" && ((SECONDS - wake_start < wake_max)); do
-            sleep "${APP_TEST_WAKE_INTERVAL:-5}"
+            sleep "$wake_step"
             left=$((wake_max - SECONDS + wake_start)); ((left > 0)) || break
-            out="$(PROBE_MAX_TIME=$((left < 10 ? left : 10)) public_probe "$h" "$auth_probe")"; code="${out%% *}"; loc="${out#* }"
+            out="$(PROBE_MAX_TIME=$((left < 10 ? left : 10)) public_probe "$h" "$auth_probe")"
+            # une resolution DNS manquee pendant le reveil est une absence de reponse : le dernier code reste
+            [[ $out == nodns ]] || { code="${out%% *}"; loc="${out#* }"; }
           done
           if no_answer "$code"; then wake=" (KEDA a zero: aucune reponse en $((SECONDS - wake_start)) s)"
           else wake=" (reveil KEDA: $((SECONDS - wake_start)) s)"; fi
@@ -495,6 +518,22 @@ if [[ $PHASE != static ]]; then
       if ((${#bad[@]} > 0)); then rr oidc FAIL "$(printf '%s; ' "${bad[@]}" | sed 's/; $//' | cut -c1-200)$wake"
       elif ((${#unk[@]} > 0 && okn == 0)); then rr oidc BLOCKED "${unk[0]}"
       else rr oidc PASS "$okn hostname(s): 302 Authentik ou 401/403$wake"; fi
+    fi
+
+    # Apres un reveil, selfheal et observability jugent les pods demarres, pas la lecture faite pendant la veille.
+    # Un pod qui demarre a ready_max secondes pour etre Ready ; l'attente s'arrete si une boucle est etablie.
+    pending=""; looping=""; unsure=""
+    if [[ $asleep == yes && $probed == yes ]]; then
+      ready_start=$SECONDS
+      while :; do
+        if kget pods -n "$NS" >"$work/pods-woken.json" && scope_pods "$work/pods-woken.json" >"$work/pods-woken-app.json"; then
+          woke_read=yes; mv "$work/pods-woken-app.json" "$work/pods.json"
+          ws="$(woken_state)"; pending="${ws%%|*}"; ws="${ws#*|}"; looping="${ws%%|*}"; unsure="${ws#*|}"
+          [[ -n $pending && -z $looping ]] || break
+        else woke_read=no; fi
+        ((SECONDS - ready_start < ready_max)) || break
+        sleep "$wake_step"
+      done
     fi
 
     # 2. exposure
@@ -550,10 +589,8 @@ if [[ $PHASE != static ]]; then
     prom='/api/v1/namespaces/monitoring/services/kube-prometheus-stack-prometheus:9090/proxy/api/v1/query?query='
     q="$(jq -rn --arg ns "$NS" '"up{namespace=\"\($ns)\"}" | @uri')"
     npods="$(jq '[.items[] | select(.status.phase != "Succeeded")] | length' "$work/pods.json" 2>/dev/null)"; npods=${npods:-0}
-    # OKE (PLT-407) : pas de Prometheus local (kube-state-metrics + Alloy exportent vers Grafana Cloud) ; la
-    # presence de l'app dans ces series est prouvee par scripts/verify-delivery.sh, pas par une requete locale.
-    if [[ $CLUSTER == oracle-a1 ]]; then rr observability SKIP "oracle-a1 : pas de Prometheus local (export Grafana Cloud, voir verify-delivery.sh)"
-    elif kro get --raw "$prom$q" >"$work/up-all.json" 2>"$work/kget.err" && jq -e '.status == "success"' "$work/up-all.json" >/dev/null 2>&1; then
+    up_read() { # -> up.json, tot, down ; echec si Prometheus ne repond pas
+      kro get --raw "$prom$q" >"$work/up-all.json" 2>"$work/kget.err" && jq -e '.status == "success"' "$work/up-all.json" >/dev/null 2>&1 || return 1
       # cibles de l'app seulement : pod de l'app, ou service/job portant le nom d'un Service rendu de l'app
       jq --slurpfile sc "$work/scope.json" --slurpfile pd "$work/pods.json" '
         ([ $pd[0].items[].metadata.name ]) as $pods
@@ -562,6 +599,16 @@ if [[ $PHASE != static ]]; then
                      or (($m.service // "") as $v | $v != "" and ($sc[0].svcs | index($v)) != null)
                      or (($m.job // "") as $v | $v != "" and ($sc[0].svcs | index($v)) != null)) ]}}' "$work/up-all.json" >"$work/up.json"
       tot="$(jq '.data.result | length' "$work/up.json")"; down="$(jq -r '[.data.result[] | select(.value[1] != "1") | .metric.job // .metric.pod // "?"] | unique | join(",")' "$work/up.json")"
+    }
+    # Pod reveille a l'instant : Prometheus peut ne pas l'avoir encore collecte.
+    if [[ $asleep == yes && -z $pending$looping && -z $(exc_reason observability) && $CLUSTER != oracle-a1 && $(jq '.items | length' "$work/pods.json") != 0 ]]; then
+      up_start=$SECONDS
+      while up_read && { ((tot == 0)) || [[ -n $down ]]; } && ((SECONDS - up_start < ready_max)); do sleep "$wake_step"; done
+    fi
+    # OKE (PLT-407) : pas de Prometheus local (kube-state-metrics + Alloy exportent vers Grafana Cloud) ; la
+    # presence de l'app dans ces series est prouvee par scripts/verify-delivery.sh, pas par une requete locale.
+    if [[ $CLUSTER == oracle-a1 ]]; then rr observability SKIP "oracle-a1 : pas de Prometheus local (export Grafana Cloud, voir verify-delivery.sh)"
+    elif up_read; then
       if ((tot == 0)); then
         if [[ $npods == 0 ]]; then rr observability SKIP "aucun pod (scale a zero), aucune cible"
         else rr_fail observability "aucune cible up de l app dans $NS (pods/services rendus de l app)"; fi
@@ -572,24 +619,29 @@ if [[ $PHASE != static ]]; then
     # 6. selfheal
     deploy_kind=unknown
     if [[ -s $work/pods.json ]]; then
-      sh="$(jq -r --argjson max "$restart_max" '
+      sh="$(jq -r --argjson max "$restart_max" --arg pending "$pending" '
         [.items[] | select(.status.phase != "Succeeded")] as $p
         | ($p | length) as $n
-        | ($p | map(select(any(.status.conditions[]?; .type == "Ready" and .status == "True") | not) | .metadata.name) | .[0:3] | join(",")) as $nr
+        | ($p | map(select(any(.status.conditions[]?; .type == "Ready" and .status == "True") | not) | .metadata.name | select(IN($pending | split(",")[]) | not)) | .[0:3] | join(",")) as $nr
         | ([ $p[] | .metadata.name as $pn | .status.containerStatuses[]? | select(.restartCount > $max)
              | select(((.lastState.terminated.finishedAt // "1970-01-01T00:00:00Z") | fromdateiso8601) > (now - 86400))
              | "\($pn)/\(.name) \(.restartCount) restarts" ] | .[0:3] | join(",")) as $rs
         | "\($n)|\($nr)|\($rs)"' "$work/pods.json")"
       n="${sh%%|*}"; rest="${sh#*|}"; nr="${rest%%|*}"; rs="${rest#*|}"
-      if [[ $n == 0 && $(jq '(.wls | length) + (.cnpg | length)' "$work/scope.json") == 0 ]]; then
+      if [[ $woke_read == no ]]; then rr selfheal BLOCKED "lecture des pods impossible apres le reveil KEDA: $(kerr)"
+      elif [[ $n == 0 && $(jq '(.wls | length) + (.cnpg | length)' "$work/scope.json") == 0 ]]; then
         # dossier sans workload (RBAC, template, ressources seules) : rien a auto-reparer
         rr selfheal SKIP "l'app ne declare aucun workload ni Cluster CNPG"
       elif [[ $n == 0 ]]; then
         if keda_scales_to_zero; then
           rr selfheal SKIP "scale a zero (KEDA): aucun pod a evaluer"
         else rr_fail selfheal "aucun pod de l app dans $NS"; fi
+      elif [[ -n $looping ]]; then deploy_kind=broken; rr_fail selfheal "redemarrages en boucle apres le reveil KEDA: $looping"
       elif [[ -n $nr ]]; then deploy_kind=broken; rr_fail selfheal "pods non Ready: $nr"
       elif [[ -n $rs ]]; then deploy_kind=broken; rr_fail selfheal "restarts recents > $restart_max: $rs"
+      # Demarrage non conclu : ni sain, ni casse. DEPLOY_HEALTH reste UNKNOWN, donc aucun revert.
+      elif [[ -n $pending ]]; then rr selfheal BLOCKED "pods reveilles pas encore Ready: $pending"
+      elif [[ -n $unsure ]]; then rr selfheal BLOCKED "pods reveilles Ready apres plusieurs redemarrages: $unsure"
       else
         deploy_kind=healthy
         rr selfheal PASS "$n pod(s) Ready, restarts <= $restart_max"

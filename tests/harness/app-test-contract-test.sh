@@ -251,6 +251,14 @@ cat >"$tmp/fake-ro.sh" <<'FAKE_RO'
 #!/usr/bin/env bash
 [[ -z ${FAKE_FAIL:-} ]] || { echo "connection refused" >&2; exit 1; }
 a="$*"; f=""
+# pods-1.json, pods-2.json... : lectures successives des pods ; la derniere se repete
+if [[ $a == *"get pods"* && -f $FAKE_DIR/pods-1.json ]]; then
+  echo x >>"$FAKE_DIR/pods.log"; n=$(wc -l <"$FAKE_DIR/pods.log"); while [[ ! -f $FAKE_DIR/pods-$((n)).json ]]; do n=$((n - 1)); done
+  [[ ! -f $FAKE_DIR/pods-fail-after || $(wc -l <"$FAKE_DIR/pods.log") -le $(cat "$FAKE_DIR/pods-fail-after") ]] || { echo "connection refused" >&2; exit 1; }
+  cat "$FAKE_DIR/pods-$((n)).json"; exit 0
+fi
+if [[ $a == *"get --raw"* && -f $FAKE_DIR/up-late.json ]]; then mv "$FAKE_DIR/up-late.json" "$FAKE_DIR/up-next.json"; echo '{"status":"success","data":{"result":[]}}'; exit 0; fi
+if [[ $a == *"get --raw"* && -f $FAKE_DIR/up-next.json ]]; then cat "$FAKE_DIR/up-next.json"; exit 0; fi
 case "$a" in
   *"get namespace"*) f=ns ;; *"get pods"*) f=pods ;; *"get services"*) f=svc ;; *"get httproutes"*) f=routes ;;
   *"get pvc"*) f=pvc ;; *"get clusters.postgresql"*) f=cnpg ;; *"get backups.velero"*) f=vb ;;
@@ -268,6 +276,7 @@ cat >"$tmp/probe.sh" <<'FAKE_PROBE_SH'
 echo x >>"$FAKE_DIR/probe.log"
 # FAKE_WAKE_AFTER : les N premieres sondes ne repondent pas (code FAKE_WAKE_CODE, 000 par defaut)
 if [[ -n ${FAKE_WAKE_AFTER:-} ]] && (($(wc -l <"$FAKE_DIR/probe.log") <= FAKE_WAKE_AFTER)); then echo "${FAKE_WAKE_CODE:-000} "; exit 0; fi
+if [[ -n ${FAKE_THEN_NODNS:-} ]]; then echo nodns; exit 0; fi
 # FAKE_PROBE : code pour tout hostname ; FAKE_PROBE_HOSTS : hotnames qui repondent 200 (aucune auth)
 if [[ -n ${FAKE_PROBE_HOSTS:-} && " ${FAKE_PROBE_HOSTS} " == *" $1 "* ]]; then echo "200 "; else echo "${FAKE_PROBE:-401 }"; fi
 FAKE_PROBE_SH
@@ -316,8 +325,18 @@ rt_setup; FAKE_PROBE="302 https://evil.example/" run_rt good; expect "302 hors A
 asleep() { # zero pod de l'app (celui de l'autre app du namespace reste) + ScaledObject a zero
   rt_setup; jq '.items |= .[1:]' "$FAKE_DIR/pods.json" | sponge_to "$FAKE_DIR/pods.json"
   jq -n --argjson min "${1:-0}" --arg target "${2:-$A}" '{items:[{spec:{minReplicaCount:$min,scaleTargetRef:{name:$target}}}]}' >"$FAKE_DIR/so.json"
-  rm -f "$FAKE_DIR/probe.log"
+  rm -f "$FAKE_DIR/probe.log" "$FAKE_DIR"/pods-* "$FAKE_DIR/pods.log" "$FAKE_DIR"/up-*
 }
+woken_pod() { # READY RESTARTS : pod de l'app apres le reveil
+  jq -n --arg a "$A" --arg r "$1" --argjson n "$2" '{metadata:{name:($a+"-new-1"),labels:{app:$a},ownerReferences:[{kind:"ReplicaSet",name:($a+"-new")}]},status:{phase:"Running",conditions:[{type:"Ready",status:$r}],containerStatuses:[{name:$a,restartCount:$n}]}}'
+}
+db_pod() { # READY : pod CNPG, proprietaire Cluster <app>-db
+  jq -n --arg a "$A" --arg r "$1" '{metadata:{name:($a+"-db-1"),labels:{app:$a},ownerReferences:[{kind:"Cluster",name:($a+"-db")}]},status:{phase:"Running",conditions:[{type:"Ready",status:$r}],containerStatuses:[{name:"postgres",restartCount:0}]}}'
+}
+pods_seq() { # une liste JSON de pods par lecture
+  local i=0 l; for l in "$@"; do i=$((i + 1)); jq -s '{items: .}' <<<"$l" >"$FAKE_DIR/pods-$i.json"; done
+}
+deploy() { grep -q "^DEPLOY_HEALTH=$2\$" "$tmp/out" || fail "$1 : DEPLOY_HEALTH=$2 attendu ; $(grep '^DEPLOY_HEALTH' "$tmp/out")"; }
 probes() { wc -l <"$FAKE_DIR/probe.log" | tr -d ' '; }
 export APP_TEST_WAKE_INTERVAL=0
 asleep; FAKE_WAKE_AFTER=3 run_rt good; expect "reveil lent (000)" oidc PASS 0
@@ -334,6 +353,29 @@ asleep; rm "$FAKE_DIR/so.json"; FAKE_WAKE_AFTER=1 run_rt good; expect "zero pod 
 asleep 1; FAKE_WAKE_AFTER=1 run_rt good; expect "KEDA sans mise a zero" oidc FAIL 1; once "KEDA sans mise a zero"
 asleep 0 other; FAKE_WAKE_AFTER=1 run_rt good; expect "ScaledObject d'une autre app" oidc FAIL 1; once "ScaledObject d'une autre app"
 asleep; rm "$FAKE_DIR/pods.json"; FAKE_WAKE_AFTER=1 run_rt good; expect "pods illisibles" oidc FAIL 1; once "pods illisibles"
+asleep; FAKE_WAKE_AFTER=1 FAKE_THEN_NODNS=1 APP_TEST_WAKE_INTERVAL=1 APP_TEST_WAKE_MAX=2 run_rt good
+expect "nodns pendant le reveil : le dernier code reste" oidc FAIL 1; grep -q '^CHECK oidc FAIL .* 000 inattendu' "$tmp/out" || fail "nodns ne doit pas remplacer le dernier code"
+# base CNPG toujours allumee, app a zero : la veille est vue
+mk_app dbapp; printf -- '---\napiVersion: postgresql.cnpg.io/v1\nkind: Cluster\nmetadata: { name: dbapp-db, namespace: dbapp }\nspec: { instances: 1 }\n' >>"$(app dbapp)/app.yaml"
+A=dbapp
+asleep; pods_seq "$(db_pod True)" "$(db_pod True)$(woken_pod True 0)"; FAKE_WAKE_AFTER=2 run_rt dbapp
+grep -q '^CHECK oidc PASS .*reveil KEDA' "$tmp/out" || fail "base allumee, app a zero : reveil attendu ; $(grep '^CHECK oidc' "$tmp/out")"
+grep -q '^CHECK selfheal PASS 2 pod(s) Ready' "$tmp/out" || fail "les pods doivent etre relus apres le reveil ; $(grep '^CHECK selfheal' "$tmp/out")"
+asleep; pods_seq "$(db_pod True)$(woken_pod True 0)"; rm -f "$FAKE_DIR/probe.log"; FAKE_WAKE_AFTER=1 run_rt dbapp; once "base et app allumees"
+asleep; pods_seq "$(db_pod True)" "$(db_pod False)$(woken_pod True 0)"; run_rt dbapp; expect "base cassee pendant le reveil" selfheal FAIL 1; deploy "base cassee" FAIL
+A=good
+# apres le reveil, les pods demarres sont juges
+asleep; pods_seq "" "$(woken_pod False 0)" "$(woken_pod True 0)"; run_rt good; expect "pod Ready apres attente" selfheal PASS 0; deploy "pod Ready apres attente" PASS
+asleep; pods_seq "" "$(woken_pod False 0)" "$(woken_pod False 2)"; run_rt good; expect "boucle de redemarrages" selfheal FAIL 1; deploy "boucle de redemarrages" FAIL
+grep -q '^CHECK selfheal FAIL .*redemarrages en boucle' "$tmp/out" || fail "la boucle doit etre nommee"
+export APP_TEST_READY_MAX=0
+asleep; pods_seq "" "$(woken_pod False 0)"; run_rt good; expect "pod pas encore Ready" selfheal BLOCKED 2; deploy "pod pas encore Ready" UNKNOWN
+asleep; pods_seq "" "$(woken_pod False 1)"; run_rt good; expect "un seul redemarrage" selfheal BLOCKED 2; deploy "un seul redemarrage" UNKNOWN
+asleep; pods_seq "" "$(woken_pod True 2)"; run_rt good; expect "Ready apres deux redemarrages" selfheal BLOCKED 2; deploy "Ready apres deux redemarrages" UNKNOWN
+asleep; pods_seq "" "$(woken_pod True 0)"; echo 1 >"$FAKE_DIR/pods-fail-after"; run_rt good; expect "relecture impossible" selfheal BLOCKED 2; deploy "relecture impossible" UNKNOWN
+unset APP_TEST_READY_MAX
+asleep; pods_seq "" "$(woken_pod True 0)"; cp "$FAKE_DIR/up.json" "$FAKE_DIR/up-late.json"; run_rt good; expect "cible Prometheus en retard" observability PASS 0
+rm -f "$FAKE_DIR"/pods-* "$FAKE_DIR/pods.log" "$FAKE_DIR"/up-*
 rt_setup; jq --arg t "$(now_minus_h 40)" '.items[0].status.completionTimestamp = $t' "$FAKE_DIR/vb.json" | sponge_to "$FAKE_DIR/vb.json"
 run_rt good; expect "backup de 40 h" backup FAIL 1
 rt_setup; jq '.data.result[0].value[1] = "0"' "$FAKE_DIR/up.json" | sponge_to "$FAKE_DIR/up.json"; run_rt good
