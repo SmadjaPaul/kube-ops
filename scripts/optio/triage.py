@@ -94,6 +94,10 @@ PI_QUOTA_HEAD = re.compile(r"\s*rate_limited: gateway 429")
 PI_QUOTA_LINE = re.compile(r"\s*(?:Pi run aborted: )?rate_limited: gateway 429\b")
 NO_PR_CAUSE = "agent arrêté sans PR"
 QUOTA_CAUSE = "quota du modèle (429)"
+# PLT-955 : Claude Code rend parfois un appel d'outil MiniMax en texte : aucun outil ne s'exécute et la tâche
+# finit sans PR. Seule la présence du marqueur dans resultSummary est lue, jamais le texte (non fiable).
+TOOL_PARSE_MARKER = "]<]minimax[>["
+TOOL_PARSE_CAUSE = "appel d'outil rendu en texte (model_tool_parse)"
 # The cause is a category, never a log excerpt: the task logs are untrusted and may hold a value.
 # PLT-667: the Pi runner names the ceiling it stopped at (agent-harness#135) : the turn ceiling
 # (error_max_turns) and the tool call ceiling (max_tool_calls) are two budgets of the same kind :
@@ -354,7 +358,10 @@ def failure_cause(task):
     if quota_failure(task):
         return QUOTA_CAUSE
     message = str(task.get("errorMessage") or "").split("Agent stderr")[0]
-    return next((name for name, pattern in CAUSES if pattern.search(message)), "autre : lire la session Optio")
+    cause = next((name for name, pattern in CAUSES if pattern.search(message)), "autre : lire la session Optio")
+    if cause == NO_PR_CAUSE and TOOL_PARSE_MARKER in str(task.get("resultSummary") or ""):
+        return TOOL_PARSE_CAUSE
+    return cause
 
 
 def no_pr_title(task):
