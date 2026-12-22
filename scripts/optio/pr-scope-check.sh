@@ -123,10 +123,12 @@ readonly RESERVED_PATHS=(
   # scripts de contrôle lus par la CI et leurs tests. Les exceptions suivent RESERVED_FILE_PATTERNS.
   'policy/'
   'k8s/infrastructure/security/policies/'
+  'k8s/infrastructure/security/kyverno/'
   'k8s/infrastructure/previews/'
   'k8s/infrastructure/controllers/velero-ha-restore-drill/admission.yaml'
   'package.json'
   'scripts/policy-check.sh'
+  'scripts/gitleaks-scan.sh'
   'scripts/app-test*'
   'scripts/plan/'
   'scripts/check-*.sh'
@@ -143,6 +145,7 @@ readonly RESERVED_PATHS=(
   'tests/harness/argo-app-descriptors*'
   'tests/harness/argo-project-namespaces*'
   'tests/harness/check-*'
+  'tests/harness/gitleaks-scan*'
   'tests/harness/harness-test-registration*'
   'tests/harness/plan-replay*'
   'tests/harness/render-cache*'
@@ -219,10 +222,11 @@ readonly RESERVED_FILE_PATTERNS=(
   'secretstore'
   'secret-store'
   # Exceptions aux contrôles (PLT-1064) et politiques d'admission, à côté des applications.
-  'policy-exception'
-  'policyexception'
+  'exception'
   'admissionpolicy'
+  'admission-policy'
   'app-test.yaml'
+  'app-test.yml'
 )
 
 usage() {
@@ -265,6 +269,7 @@ reserved_file_rule() {
   local path=$1
   local base=${path##*/}
   local pattern
+  base=${base,,} # Kustomize accepte un nom en majuscules.
   case "$base" in
     *.yaml | *.yml) ;;
     *) return 1 ;;

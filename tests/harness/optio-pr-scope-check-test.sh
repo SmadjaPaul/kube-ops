@@ -105,7 +105,7 @@ expect_no_out "FAIL" doc-pr
 cases=$((cases + 1))
 
 # 1 bis. Les garde-fous d'agents restent réservés (MANDAT 42, point 3 ; verrou étroit PLT-609).
-for guard in scripts/optio/pr-gate.sh scripts/optio/pr-scope-check.sh scripts/optio/pi-merge.sh \
+for guard in k8s/infrastructure/security/kyverno/values.yaml scripts/gitleaks-scan.sh tests/harness/gitleaks-scan-test.sh scripts/optio/pr-gate.sh scripts/optio/pr-scope-check.sh scripts/optio/pi-merge.sh \
   scripts/optio/pi-merge-policy.json scripts/optio/pi-release.json scripts/optio/pi-breaker.sh \
   scripts/optio/pi-breaker-policy.json scripts/optio/pi-breaker-lifts.json scripts/optio/review-verdict-check.mjs \
   scripts/optio/role-envelope.mjs scripts/optio/factory-review-publish.mjs scripts/optio/factory-review-run.mjs scripts/optio/factory-review-gate.mjs scripts/optio/factory-merge.mjs scripts/optio/factory-merge-decide.mjs docs/operations/factory-merge.md k8s/optional/factory-review/gate-cronjob.yaml scripts/optio/review-runner.mjs scripts/optio/review-runner-lib.mjs \
@@ -151,7 +151,9 @@ done
 
 # 1 ter. Exceptions et politiques d'admission à côté des applications (PLT-1064) : refus par le nom de fichier.
 for exception in k8s/applications/ai/opencode/policy-exception.yaml k8s/applications/x/policyexception-y.yml \
-  k8s/applications/x/validatingadmissionpolicy.yaml k8s/applications/x/app-test.yaml; do
+  k8s/applications/x/validatingadmissionpolicy.yaml k8s/applications/x/app-test.yaml k8s/applications/x/app-test.yml \
+  k8s/applications/x/exception.yaml k8s/applications/x/PolicyException.yaml k8s/applications/x/kyverno-exception.YAML \
+  k8s/applications/x/validating-admission-policy.yaml; do
   run_case "exception-${exception##*/}" "[{\"path\":\"$exception\",\"additions\":1,\"deletions\":0}]"
   expect_rc 1 "exception-${exception##*/}"
   expect_out "fichier réservé" "exception-${exception##*/}"
@@ -165,7 +167,7 @@ for open_path in scripts/optio/dispatch.sh scripts/optio/triage.py scripts/optio
   tests/fixtures/optio-select/x.json .claude/skills/x/SKILL.md .justfile docs/AGENTS.md scripts/check-bash-tests.list scripts/check-bash-tests-ci.list tests/harness/x-test.sh \
   CODEOWNERS policies/x.yaml golden-paths/x.md docs/decisions.md \
   k8s/clusters/oracle-a1/media/x.yaml k8s/clusters/oracle-a1/README.md k8s/charts/platform-app/values.yaml \
-  k8s/infrastructure/security/kyverno/x.yaml k8s/infrastructure/network/x.yaml k8s/infrastructure/controllers/keda/kustomization.yaml; do
+  k8s/infrastructure/security/falco/x.yaml k8s/infrastructure/network/x.yaml k8s/infrastructure/controllers/keda/kustomization.yaml; do
   run_case "open-${open_path//\//-}" "[{\"path\":\"$open_path\",\"additions\":1,\"deletions\":0}]"
   expect_rc 0 "open-${open_path//\//-}"
   expect_out "OK" "open-${open_path//\//-}"
@@ -501,7 +503,7 @@ for keyword in rbac role rolebinding 'policy exception' 'admission policy' app-t
   grep -Fq -- "$keyword" <<<"$tail_part" ||
     fail "reason=consigne_category_missing keyword=$keyword"
 done
-for pattern in rbac role secretstore secret-store policy-exception policyexception admissionpolicy app-test.yaml; do
+for pattern in rbac role secretstore secret-store exception admissionpolicy admission-policy app-test.yaml app-test.yml; do
   grep -Fq -- "'$pattern'" "$script" ||
     fail "reason=reserved_file_pattern_missing pattern=$pattern"
 done
