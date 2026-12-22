@@ -81,6 +81,7 @@ CASES = {
     # 2 = PPM_EXE_UPPER_LAYER : le binaire n'est pas dans l'image du conteneur.
     "new-binary": lambda: execve("outil", ["outil"], flags=2),
     "miner": lambda: execve("xmrig", ["xmrig", "-o", "stratum+tcp://192.0.2.10:3333"]),
+    "miner-upper-layer": lambda: execve("xmrig", ["xmrig", "-o", "stratum+tcp://192.0.2.10:3333"], flags=2),
 }
 
 

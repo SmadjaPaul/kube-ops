@@ -108,13 +108,21 @@ yq -o=json -I=0 'select(.kind == "ConfigMap" and .metadata.name == "falco") | .d
 yq -o=json '.' "$work/homelab_rules.yaml" >"$work/rules.json"
 # Les runners sortent de la regle amont « Drop and execute » : leurs evenements restent en NOTICE.
 runner_rule="Drop and execute new binary in runner container"
+# rule_matching first : une regle CRITICAL placee apres la NOTICE des runners ne partirait pas chez eux.
+jq -e --arg rule "$runner_rule" '[.[] | select(.rule)] | (map(.rule) | index($rule)) as $notice
+  | $notice != null and ([to_entries[] | select(.value.priority == "CRITICAL") | .key] | all(. < $notice))' \
+  "$work/rules.json" >/dev/null || fail "runners : la regle NOTICE doit venir apres toutes les regles CRITICAL"
+# L'exclusion couvre ces seuls namespaces, et aucun autre.
+jq -e '[.[] | select(.macro == "known_drop_and_execute_activities") | .condition]
+  == ["(k8s.ns.name startswith \"arc-runners\" or k8s.ns.name = \"optio\")"]' \
+  "$work/rules.json" >/dev/null || fail "runners : contenu de la macro d'exclusion inattendu"
 jq -e --arg rule "$runner_rule" 'any(.[]; .rule == $rule and .priority == "NOTICE"
     and (.condition | gsub("\\s+"; " ") | sub(" $"; ""))
       == "spawned_process and container and proc.is_exe_upper_layer=true and known_drop_and_execute_activities")' \
   "$work/rules.json" >/dev/null || fail "runners : aucune regle NOTICE ne garde les evenements « Drop and execute »"
 jq -e --arg rule "$runner_rule" '[.[] | select(.rule)] | ([.[] | select(.priority == "CRITICAL")] | length >= 1 and length <= 3)
   and ([.[] | select(.priority != "CRITICAL") | [.rule, .priority]]
-    == [[$rule, "NOTICE"], ["Known container stream on network socket", "NOTICE"]])' \
+    == [["Known container stream on network socket", "NOTICE"], [$rule, "NOTICE"]])' \
   "$work/rules.json" >/dev/null || fail "regles locales : 1 a 3 CRITICAL, et les deux NOTICE"
 
 if [[ -n "${FALCO_BIN:-}" && -n "${FALCO_RULES:-}" ]]; then
@@ -165,6 +173,10 @@ YAML
   expect new-binary optio-autre "Critical|Drop and execute new binary in container|true"
   expect new-binary optio "Notice|$runner_rule|true"
   expect new-binary arc-runners-essai "Notice|$runner_rule|true"
+  # Un mineur hors image reste critical chez les runners.
+  for ns in optio arc-runners-essai; do
+    expect miner-upper-layer "$ns" "Critical|Cryptocurrency miner in container|true"
+  done
 
   # Activite connue : NOTICE pour le cas mesure, critical des qu'un seul element change.
   # stream <priorite attendue> <cas> <namespace> <options de falco-capture.py...>
