@@ -82,9 +82,19 @@ test("retenue : les comptes rendus des bots et le vocabulaire courant ne retienn
     w.pull.title = "docs: fusionner deux notes";
     w.pull.body = "Recommandation : ne pas mergerait rien. Merge déterministe ; ne pas toucher au merge.";
     w.events = [comment("| Chemin réservé / MANDAT | PASS | aucun MANDAT dans le titre |", "Bot"), comment("Mandatory review done.", "Bot"),
+      comment("Aucun MANDAT requis. Fusion sans **mandat** requis.", "Bot"), comment("La description doit porter la ligne « Merge réservé à Paul : raison »."),
+      comment("Le merge réservé à Paul reste rare.", "Bot"), { event: "line-commented", comments: [comment("ok")] },
       comment("Relu : prêt à merger. Recommandation suivie."), { event: "labeled" }, { ...comment(null), event: "reviewed" }, { event: "review_dismissed", body: "MANDAT" }];
     assert.deepEqual(evaluate(w), []);
   }
+});
+
+test("retenue : temps borné sur un long texte", () => {
+  const w = world();
+  w.events = [comment(`${"\n".repeat(65_000)}x`, "Bot"), comment(`${"ne ".repeat(20_000)}x`, "Bot"), comment(" ".repeat(60_000), "Bot")];
+  const start = performance.now();
+  assert.deepEqual(evaluate(w), []);
+  assert.ok(performance.now() - start < 1500);
 });
 
 test("une annulation postérieure au vert, ou sans remplaçant vert, refuse toujours", () => {
@@ -119,11 +129,18 @@ const refused = {
   wrong_base: [(w) => { w.pull.base.ref = "release"; }],
   owner_reserved: [(w) => { w.pull.body = "MANDAT 12"; }, (w) => { w.pull.title = "docs: sous-mandat"; },
     (w) => { w.pull.body = "voir le_mandat"; },
-    ...["ne pas merger", "NE PAS FUSIONNER", "**Do not merge** yet", "Ne **pas**\nmerger"].flatMap((text) => [
+    ...["ne pas merger", "NE PAS FUSIONNER", "**Do not merge** yet", "Ne **pas**\nmerger", "Don't merge", "Don’t merge", "DO-NOT-MERGE",
+      "Ne pas encore merger", "Ne pas la merger"].flatMap((text) => [
       (w) => { w.pull.title = `docs: ${text}`; }, (w) => { w.pull.body = `Note. ${text} avant #1.`; },
       (w) => { w.events = [comment(text)]; }, (w) => { w.events = [comment(text, "Bot")]; }]),
     (w) => { w.events = [comment("MANDAT requis")]; }, (w) => { w.events = [comment("Reste soumise à mandat.")]; },
     (w) => { w.events = [comment("Relu.\n\n> **MANDAT requis**", "Bot")]; },
+    // Ligne officielle « Merge réservé à Paul : », partout, d'un humain ou d'un bot.
+    ...["Merge réservé à Paul : chemin réservé", "Fait.\n\n**Merge réservé à Paul** : secret", "- merge réservé à paul: x", "**Merge réservé à Paul** (chemin)", "Merge réservé à Paul."].flatMap((text) => [
+      (w) => { w.pull.body = text; }, ...["User", "Bot"].map((type) => (w) => { w.events = [comment(text, type)]; })]),
+    (w) => { w.pull.title = "Merge réservé à Paul : docs"; },
+    ...["⚠️ MANDAT requis", "Mandat requis", "- [ ] MANDAT requis", "PR ouverte : **MANDAT** requis"].map((text) => (w) => { w.events = [comment(text, "Bot")]; }),
+    (w) => { w.events = [{ event: "line-commented", comments: [comment("ok"), comment("Ne pas merger.")] }]; },
     // Un commentaire postérieur ne libère pas ; un texte illisible retient.
     (w) => { w.events = [comment("MANDAT requis"), comment("MANDAT levé, GO"), comment("ok")]; },
     (w) => { w.events = [comment(undefined)]; }, (w) => { w.events = [{ ...comment("Ne pas merger."), event: "reviewed" }]; }],

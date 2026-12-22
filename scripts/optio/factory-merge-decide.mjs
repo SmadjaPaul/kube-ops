@@ -205,20 +205,25 @@ function history({ compare }) {
   return reasons;
 }
 
-// PR retenue pour Paul par son titre, sa description un commentaire ou une revue. Un texte ne peut que retenir, jamais libérer.
-// Début de mot seulement : « recommandation » ne réserve rien. Les bots citent `MANDAT` dans leurs comptes rendus
-// (« aucun MANDAT ») : chez eux, seule compte une ligne qui commence par ce mot.
+// PR retenue pour Paul par son titre, sa description, un commentaire ou une revue. Un texte ne peut que retenir, jamais
+// libérer. Le brouillon reste la règle principale : ces motifs couvrent les consignes usuelles, pas toute formulation.
+// `RESERVED` : ligne officielle (docs/operations/optio-intake.md), avec ou sans « : », en début de ligne ;
+// citée dans une phrase, elle ne compte pas.
+const RESERVED = /^[ \t>#*_-]*Merge réservé à Paul(?!\p{L})/imu;
+const NO_MERGE = /(?<!\p{L})(?:ne[\s*_]{1,9}pas[\s*_]{1,9}(?:\p{L}+[\s*_]{1,9})?(?:merger|fusionner)|(?:do[\s*_-]{1,9}not|don['’]t)[\s*_-]{1,9}(?:\p{L}+[\s*_-]{1,9})?merge)(?!\p{L})/iu;
+// Début de mot seulement : « recommandation » ne réserve rien.
 const MANDATE = /(?<!\p{L})mandat/iu;
-const BOT_MANDATE = /^[\s>#*_`-]*MANDAT(?!\p{L})/mu;
-const NO_MERGE = /(?<!\p{L})(?:ne[\s*_]+pas[\s*_]+(?:merger|fusionner)|do[\s*_]+not[\s*_]+merge)(?!\p{L})/iu;
+// Les bots citent `MANDAT` dans leurs comptes rendus (« aucun MANDAT ») : chez eux comptent « MANDAT requis », sauf
+// après « aucun » ou « sans », et une ligne qui commence par `MANDAT`.
+const BOT_MANDATE = [/^[ \t>#*_`-]*MANDAT(?!\p{L})/mu,
+  /(?<!\p{L})(?<!(?<!\p{L})(?:aucun|sans)[\s*_`]{1,9})mandat[\s*_`]{1,9}requis(?!\p{L})/iu];
 function held(pull, events) {
-  const own = `${pull.title}\n${pull.body ?? ""}`;
-  if (MANDATE.test(own) || NO_MERGE.test(own)) return true;
-  // `reviewed` : texte d'une revue, souvent vide. Un commentaire sans texte lisible retient.
-  return events.filter((e) => ["commented", "reviewed"].includes(e.event)).some(({ event, body, user }) => {
-    const text = event === "reviewed" ? body ?? "" : body;
-    return typeof text !== "string" || NO_MERGE.test(text) || (user?.type === "Bot" ? BOT_MANDATE : MANDATE).test(text);
-  });
+  // Un texte illisible retient.
+  const holds = (text, mandate) => typeof text !== "string" || [RESERVED, NO_MERGE, ...mandate].some((re) => re.test(text.normalize("NFC")));
+  if (holds(`${pull.title}\n${pull.body ?? ""}`, [MANDATE])) return true;
+  // `reviewed` : texte d'une revue, souvent vide ; `line-commented` : commentaires sur le diff, regroupés.
+  return events.flatMap((e) => (e.event === "line-commented" ? e.comments ?? [{}] : ["commented", "reviewed"].includes(e.event) ? [e] : []))
+    .some(({ event, body, user }) => holds(event === "reviewed" ? body ?? "" : body, user?.type === "Bot" ? BOT_MANDATE : [MANDATE]));
 }
 
 export function evaluate(snapshot, policy = POLICY) {
