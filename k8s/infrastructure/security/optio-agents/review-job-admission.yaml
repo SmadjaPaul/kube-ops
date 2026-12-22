@@ -81,7 +81,7 @@ spec:
         (has(e.valueFrom) && !has(e.value)) : (!has(e.valueFrom) && has(e.value) &&
         (e.name in variables.fixedEnv ? e.value == variables.fixedEnv[e.name] :
         e.name == 'FACTORY_TASK_ID' ? e.value == object.metadata.name :
-        e.name == 'FACTORY_MODEL_CAPABILITY' ? e.value in ['text/strong'] :
+        e.name == 'FACTORY_MODEL_CAPABILITY' ? e.value in ['text/strong', 'code/frontier'] :
         e.name == 'FACTORY_BUNDLE_SHA256' ? e.value.matches('^[0-9a-f]{64}$') :
         e.name == 'FACTORY_REVIEW_MERGE_BASE' && e.value.matches('^[0-9a-f]{40}$')))))
       message: "Valeur de variable refusée : valeurs figées ou formats du rendu seulement."
