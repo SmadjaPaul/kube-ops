@@ -160,9 +160,13 @@ const accept = ["application/vnd.oci.image.index.v1+json", "application/vnd.oci.
 
 // Seulement du https vers un nom public, à chaque redirection aussi : un registre ne choisit pas une adresse interne.
 const testRegistry = process.env.SUPPLY_CHAIN_HTTP_REGISTRY;
-const publicName = /^(?!.*\.(?:local|localhost|internal|lan|home|arpa|svc)\.?$)[\w-]+(?:\.[\w-]+)*\.[a-z][\w-]*\.?$/i;
+const internalSuffixes = new Set(["local", "localhost", "internal", "lan", "home", "arpa", "svc"]);
+function isPublic(hostname) { // une adresse IP finit par un chiffre ou un crochet
+  const labels = hostname.replace(/\.$/, "").split(".");
+  return labels.length > 1 && /^[a-z]/.test(labels.at(-1)) && !internalSuffixes.has(labels.at(-1));
+}
 async function request(url, options = {}, hops = 3) {
-  if (!(url.protocol === "https:" && publicName.test(url.hostname)) && !(url.protocol === "http:" && url.host === testRegistry)) return { status: "ADRESSE_REFUSEE" };
+  if (!(url.protocol === "https:" && isPublic(url.hostname)) && !(url.protocol === "http:" && url.host === testRegistry)) return { status: "ADRESSE_REFUSEE" };
   const res = await fetch(url, { ...options, redirect: "manual", signal: AbortSignal.timeout(15000) });
   const location = res.status >= 300 && res.status < 400 && res.headers.get("location");
   if (!location || !hops) return res;

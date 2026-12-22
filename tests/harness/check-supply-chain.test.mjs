@@ -106,7 +106,8 @@ for (const [name, path, text] of [
 ]) test(`image sans tag, ${name} : FAIL`, () => verdict({ [path]: text() }, 1, /failures=1[\s\S]*image sans tag ni digest/));
 for (const name of ["interne", "nom", "renvoi"])
   test(`adresse non publique, ${name} : jamais jointe, FAIL`, () => verdict({ "k8s/app.yaml": manifest(`${host}/${name}/app:1.0`) }, 1, /répond ADRESSE_REFUSEE/));
-test("registre non public : FAIL", () => verdict({ "k8s/app.yaml": manifest("10.0.0.1:5000/app:1.0") }, 1, /répond ADRESSE_REFUSEE/));
+for (const name of ["10.0.0.1:5000", "localhost:5000", "harbor.lan", "HARBOR.LAN.", "registre.apps.svc"])
+  test(`registre non public, ${name} : FAIL`, () => verdict({ "k8s/app.yaml": manifest(`${name}/app:1.0`) }, 1, /répond ADRESSE_REFUSEE/));
 test("realm illisible : FAIL", () => verdict({ "k8s/app.yaml": manifest(`${host}/illisible/app:1.0`) }, 1, /répond ERR_INVALID_URL/));
 test("aucun commit de comparaison : FAIL", async () => {
   const result = await check({}, { SUPPLY_CHAIN_BASE: "" });
