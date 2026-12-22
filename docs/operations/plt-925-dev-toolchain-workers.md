@@ -26,7 +26,7 @@ Recommandation : A.
 ## Contenu STATIC prêt
 
 - `bin/mise` : retiré de cette PR (revue `factory-review` : repli sur un binaire du cache sans somme de contrôle, `bin/mise:23`). Il revient avec la PR de `.optio/setup.sh`, après décision sur ce point. Version à épingler : mise 2026.12.2 (le lock de dev-toolchain est au format 5, illisible par 2026.11.7).
-- `images/arc-ci-runner/Dockerfile` : télécharge dev-toolchain au SHA `6cf6e157a130c4e4a56126fc53753b4d95a2c65f` (`DEV_TOOLCHAIN_SHA`), puis `mise install --locked` des modules `base kube iac python node ci` dans le dossier partagé. Aucune version recopiée. La liste historique de `mise.toml` (multi-versions, pilotée par `drift.py`) reste le cache des dépôts non migrés ; elle se vide à mesure que chaque dépôt inclut les modules.
+- `images/arc-ci-runner/Dockerfile` : télécharge dev-toolchain au SHA `ac0f0d0e7150b1f3bf262335f88bc839701e03bc` (`DEV_TOOLCHAIN_SHA`), puis `mise install --locked` des modules `base kube iac python node ci` dans le dossier partagé. Aucune version recopiée. La liste historique de `mise.toml` (multi-versions, pilotée par `drift.py`) reste le cache des dépôts non migrés ; elle se vide à mesure que chaque dépôt inclut les modules.
 - dev-toolchain (PR #5 mergée) : module `ci` (terraform, yamllint, markdownlint-cli2, zizmor, kyverno, vale, prek, ruby).
 
 ## Limites connues (revue adverse du 2026-12-19, PASS conditionnel)
