@@ -102,6 +102,21 @@ spec:
             runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#kyvernowebhookfailopen
             summary: "Webhook Kyverno {{ $labels.name }} en fail-open : les politiques ne sont pas appliquées"
             action: "le webhook ne répond pas : voir KyvernoAdmissionNoReadyReplica / KyvernoAdmissionPodRestarting ; vérifier les politiques vpol platform-baseline après retour"
+        # PLT-1030: phone notification only when the interruption lasts. One brief
+        # interruption keeps the 15 min window positive for less than 15 min plus
+        # its own duration, so `for: 25m` needs calls that failed over at least
+        # 10 min, continuously or repeated with gaps under 15 min. No label is
+        # kept: one notification for all webhooks, not one per policy.
+        - alert: KyvernoWebhookFailOpenSustained
+          expr: sum(increase(apiserver_admission_webhook_fail_open_count{name=~".*kyverno.*"}[15m])) > 0
+          for: 25m
+          labels:
+            severity: critical
+            automation: investigate
+          annotations:
+            runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#kyvernowebhookfailopensustained
+            summary: "Webhooks Kyverno en fail-open depuis au moins 10 min, en continu ou à répétition"
+            action: "kubectl-ro get pods -n kyverno ; kubectl-ro events -n kyverno ; lire la charge du nœud et les alertes etcd avant de toucher à Kyverno"
         - alert: KyvernoWebhookLatencyHigh
           expr: histogram_quantile(0.99, sum by (le, name) (rate(apiserver_admission_webhook_admission_duration_seconds_bucket{name=~".*kyverno.*"}[10m]))) > 2
           for: 15m

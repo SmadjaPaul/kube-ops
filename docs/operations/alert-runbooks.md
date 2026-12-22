@@ -178,6 +178,11 @@ PLT-664 (top 5 du bruit d'alertes, 30/11/2026) : `ArgoCDOrphanedResourcesPresent
 - **Première vérification** : `get validatingwebhookconfigurations` et l'état des pods admission.
 - **Action** : rétablir les pods admission. Pendant la panne, aucune création de ressource n'est contrôlée : traiter en priorité.
 
+### KyvernoWebhookFailOpenSustained
+- **Signal** : des appels aux webhooks Kyverno passent en fail-open depuis au moins 10 min, en continu ou à répétition (écarts de moins de 15 min). Critical : notification téléphone. Une coupure brève (redémarrage d'un pod) reste dans le warning `KyvernoWebhookFailOpen`.
+- **Première vérification** : `get pods -n kyverno` et `events -n kyverno`. Si `kube-scheduler`, `kube-controller-manager` et les contrôleurs CSI redémarrent aux mêmes heures, la cause est l'API ou etcd, pas Kyverno : lire `etcd_server_slow_apply_total`, `etcd_disk_wal_fsync_duration_seconds` et la charge du nœud.
+- **Action** : réduire la charge du nœud, ou rétablir les pods admission si eux seuls sont en cause. Après le retour, contrôler les ressources créées pendant la coupure (rapports des politiques).
+
 ### KyvernoWebhookLatencyHigh
 - **Signal** : p99 du webhook Kyverno au-dessus de 2 s pendant 15 min ; chaque création de pod est ralentie.
 - **Première vérification** : charge des pods admission et politiques coûteuses.
