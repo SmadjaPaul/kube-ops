@@ -3,11 +3,13 @@
 
     ma_reconcile.py --plan  [--desired desired.json]   diff, aucune ecriture
     ma_reconcile.py --apply [--prune]                  applique, puis re-plan (doit etre vide)
+    ma_reconcile.py --resync-credentials DOMAINE       renvoie les identifiants d'un fournisseur existant (sur demande)
     ma_reconcile.py --sync                             lance music/sync, attend les taches, affiche music/tracks/count
 
 Etat desire : JSON (stdlib, pas de PyYAML dans l'image). Les secrets y sont des references
 {"secret_env": "NOM"} lues dans l'environnement ; ils ne sont jamais affiches (plan, erreurs).
-MA ne relit pas ses secrets : un champ secret n'est envoye qu'a la creation d'un fournisseur.
+MA ne relit pas ses secrets : un champ secret n'est envoye qu'a la creation d'un fournisseur, ou sur demande
+par --resync-credentials apres un changement de mot de passe (l'instance et sa bibliotheque sont gardees).
 
 Codes de sortie : 0 aucun ecart, 2 ecarts (plan) , 1 erreur, refus ou ecart residuel apres apply.
 
@@ -19,6 +21,10 @@ controllers/webserver/auth.py) :
   config/providers/save(provider_domain, values, instance_id), config/providers/remove(instance_id)
   creation : config/providers/setup(provider_domain) -> etape de flux {flow_id, type, entries},
              puis config/flows/submit(flow_id, values) jusqu'a type "finish" (config/flows/get pour "progress")
+  identifiants : config/providers/reconfigure(instance_id) -> meme flux sur une instance existante. MA recharge le
+             fournisseur avec les nouvelles valeurs et remet les anciennes si la connexion echoue. config/providers/save
+             ne convient pas : il ignore les cles que le fournisseur ne declare pas (jellyfin n'en declare aucune).
+             config/flows/abort(flow_id) ferme un flux refuse.
   config/players(include_values=True), config/players/save(player_id, values)
   auth/users, auth/user/create(username, password, role), auth/user/update(user_id, role)
   auth/tokens(user_id?) : jetons de l'appelant (ou d'un autre utilisateur avec users.manage)
@@ -51,6 +57,7 @@ import urllib.request
 EXIT_OK, EXIT_ERROR, EXIT_DRIFT = 0, 1, 2
 TOKEN_ENV = "APP_MA_RECONCILE_TOKEN"
 MAX_FLOW_STEPS = 10
+FLOW_TIMEOUT_SECONDS = 150  # MA attend jusqu'a 120 s l'etape suivante d'un flux (NEXT_STEP_TIMEOUT)
 SYNC_POLL_SECONDS = 5
 SYNC_TIMEOUT_SECONDS = 480
 SYNC_ACTIVE = ("idle", "pending", "running")
@@ -365,41 +372,86 @@ def pending(plan):
     return [i for i in plan if i["action"] in ("create", "update", "remove")]
 
 
+def plain(values):
+    """Valeurs a envoyer a MA : les secrets resolus par resolve() y sont en clair."""
+    return {k: (v["secret"] if isinstance(v, dict) and "secret" in v else v) for k, v in values.items()}
+
+
+def run_flow(client, domain, res, values):
+    """Mene un flux de configuration jusqu'a "finish" -> (instance_id, cles envoyees)."""
+    submitted = set()
+    for _ in range(MAX_FLOW_STEPS):
+        step = res.get("type") if isinstance(res, dict) else None
+        if step == "finish":
+            return (res.get("result") or {}).get("instance_id"), submitted
+        if step == "abort":
+            raise ReconcileError(f"provider/{domain}: flux abandonne ({res.get('reason')})")
+        if res.get("errors"):
+            raise ReconcileError(f"provider/{domain}: formulaire refuse {sorted(res['errors'].items())}")
+        if step == "form":
+            keys = {e.get("key") for e in res.get("entries") or []}
+            send = {k: v for k, v in values.items() if k in keys}
+            submitted |= set(send)
+            res = client.call("config/flows/submit", flow_id=res["flow_id"], values=send)
+        elif step == "progress":
+            time.sleep(1)
+            res = client.call("config/flows/get", flow_id=res["flow_id"])
+        else:
+            raise ReconcileError(f"provider/{domain}: etape de flux inattendue '{step}'")
+    raise ReconcileError(f"provider/{domain}: flux de configuration non termine")
+
+
+def resync_credentials(client, desired, domain, env, redact):
+    """Renvoie les valeurs declarees (secrets compris) a UNE instance existante, une seule fois, sans la recreer."""
+    wanted = next((p for p in desired["providers"] if p["domain"] == domain), None)
+    if wanted is None:
+        raise ReconcileError(f"provider/{domain}: non declare dans desired")
+    raw = wanted.get("values") or {}
+    if not any(is_secret(v) for v in raw.values()):
+        raise ReconcileError(f"provider/{domain}: aucun secret declare, rien a renvoyer")
+    values = plain(resolve(raw, env, redact))
+    found = [c for c in client.call("config/providers", include_values=False) or [] if c.get("domain") == domain]
+    if len(found) != 1:
+        raise ReconcileError(f"provider/{domain}: {len(found)} instance(s), une seule attendue ; rien n'est ecrit")
+    if found[0].get("enabled") is False:
+        raise ReconcileError(f"provider/{domain}: instance desactivee ; rien n'est ecrit")
+    inst = found[0]["instance_id"]
+    client.timeout = FLOW_TIMEOUT_SECONDS
+    res = client.call("config/providers/reconfigure", instance_id=inst)
+    flow_id = res.get("flow_id") if isinstance(res, dict) else None
+    try:
+        _, submitted = run_flow(client, domain, res, values)
+    except ReconcileError:
+        try:  # un formulaire refuse laisse le flux ouvert : le fermer, sans nouvel essai de connexion
+            client.call("config/flows/abort", flow_id=flow_id)
+        except ReconcileError:
+            pass  # flux deja termine par MA
+        raise
+    missing = sorted(k for k, v in raw.items() if is_secret(v) and k not in submitted)
+    if missing:
+        raise ReconcileError(f"provider/{domain}: le flux n'a pas demande {missing} ; identifiants non mis a jour")
+    after = [c for c in client.call("config/providers", include_values=False) or [] if c.get("domain") == domain]
+    if [c.get("instance_id") for c in after] != [inst] or after[0].get("last_error"):
+        raise ReconcileError(f"provider/{domain}: fournisseur en erreur ou instance changee apres la reconnexion")
+    print(f"provider/{domain}: identifiants renvoyes, fournisseur recharge, instance inchangee")
+    return EXIT_OK
+
+
 def apply_item(client, it, env, redact):
     p, kind, act = it["payload"], it["kind"], it["action"]
     if kind == "core":
         client.call("config/core/save", domain=p["domain"], values=p["values"])
     elif kind == "provider" and act == "create":
-        values = {k: (v["secret"] if isinstance(v, dict) and "secret" in v else v) for k, v in p["values"].items()}
+        values = plain(p["values"])
         res = client.call("config/providers/setup", provider_domain=p["domain"])
-        submitted = set()
-        for _ in range(MAX_FLOW_STEPS):
-            step = res.get("type") if isinstance(res, dict) else None
-            if step == "finish":
-                # Un fournisseur sans flux (Sonos, Chromecast) est cree vide : les valeurs que
-                # aucun formulaire n'a recues passent par config/providers/save.
-                rest = {k: v for k, v in values.items() if k not in submitted}
-                inst = (res.get("result") or {}).get("instance_id")
-                if rest and inst:
-                    client.call("config/providers/save", provider_domain=p["domain"], instance_id=inst, values=rest)
-                return
-            if step == "abort":
-                raise ReconcileError(f"provider/{p['domain']}: flux abandonne ({res.get('reason')})")
-            if res.get("errors"):
-                raise ReconcileError(f"provider/{p['domain']}: formulaire refuse {sorted(res['errors'].items())}")
-            if step == "form":
-                keys = {e.get("key") for e in res.get("entries") or []}
-                send = {k: v for k, v in values.items() if k in keys}
-                submitted |= set(send)
-                res = client.call("config/flows/submit", flow_id=res["flow_id"], values=send)
-            elif step == "progress":
-                time.sleep(1)
-                res = client.call("config/flows/get", flow_id=res["flow_id"])
-            else:
-                raise ReconcileError(f"provider/{p['domain']}: etape de flux inattendue '{step}'")
-        raise ReconcileError(f"provider/{p['domain']}: flux de configuration non termine")
+        # Un fournisseur sans flux (Sonos, Chromecast) est cree vide : les valeurs que
+        # aucun formulaire n'a recues passent par config/providers/save.
+        inst, submitted = run_flow(client, p["domain"], res, values)
+        rest = {k: v for k, v in values.items() if k not in submitted}
+        if rest and inst:
+            client.call("config/providers/save", provider_domain=p["domain"], instance_id=inst, values=rest)
     elif kind == "provider" and act == "update":
-        values = {k: (v["secret"] if isinstance(v, dict) and "secret" in v else v) for k, v in p["values"].items()}
+        values = plain(p["values"])
         if p.get("enable"):
             values["enabled"] = True
         client.call("config/providers/save", provider_domain=p["domain"], instance_id=p["instance_id"], values=values)
@@ -472,6 +524,7 @@ def main(argv=None, env=None):
     mode.add_argument("--plan", action="store_true")
     mode.add_argument("--apply", action="store_true")
     mode.add_argument("--sync", action="store_true", help="lance music/sync (scope library.manage) et attend")
+    mode.add_argument("--resync-credentials", metavar="DOMAINE", help="renvoie les identifiants d'un fournisseur existant, sans le recreer")
     ap.add_argument("--desired", default="/config/desired.json")
     ap.add_argument("--prune", action="store_true", help="supprime les fournisseurs non declares de prune_domains")
     ap.add_argument("--url", help="remplace ma_url (tests)")
@@ -489,6 +542,8 @@ def main(argv=None, env=None):
         client = Client(args.url or desired["ma_url"], token, redact)
         if args.sync:
             return sync(client)
+        if args.resync_credentials:
+            return resync_credentials(client, desired, args.resync_credentials, env, redact)
         plan = build_plan(client, desired, env, redact, args.prune)
         print(render(plan, redact))
         blocked = [i for i in plan if i["action"] == "blocked"]

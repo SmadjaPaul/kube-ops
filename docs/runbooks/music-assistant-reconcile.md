@@ -8,7 +8,7 @@ read -rs MA_TOKEN && kubectl -n music-assistant create secret generic ma-reconci
 
 `APP_MA_POLYFIN_PASSWORD` (compte `svc-music-assistant`, PRD-85) reste dans Doppler `cluster/prd` via l'ExternalSecret `ma-reconcile`, car le provider OpenTofu polyfin (ARC), hors cluster, le consomme aussi.
 
-Aucun déclenchement automatique : les CronJobs `ma-reconcile-plan` et `ma-reconcile-apply` sont `suspend: true`.
+Aucun déclenchement automatique : les CronJobs `ma-reconcile-plan`, `ma-reconcile-apply` et `ma-reconcile-resync` sont `suspend: true`.
 
 ```bash
 # Dérive (aucune écriture ; sortie 0 = aucun écart, 2 = écarts, 1 = erreur ou refus)
@@ -18,7 +18,7 @@ kubectl -n music-assistant create job --from=cronjob/ma-reconcile-apply ma-recon
 kubectl -n music-assistant logs job/<nom>
 ```
 
-Règles : jamais de suppression sans `--prune` et sans que le domaine soit listé dans `prune_domains` ; un champ secret n'est envoyé qu'à la création d'un fournisseur (MA ne le relit pas) ; aucun secret dans les sorties. Un utilisateur absent sans `password_env` ni `password_generated` bloque le plan (création manuelle ; reste le cas de `svc-ma-reconcile`, l'amorce).
+Règles : jamais de suppression sans `--prune` et sans que le domaine soit listé dans `prune_domains` ; un champ secret n'est envoyé qu'à la création d'un fournisseur (MA ne le relit pas), ou sur demande par `ma-reconcile-resync` ; aucun secret dans les sorties. Un utilisateur absent sans `password_env` ni `password_generated` bloque le plan (création manuelle ; reste le cas de `svc-ma-reconcile`, l'amorce).
 
 Noms de commandes et de clés vérifiés dans le code de MA 2.11.1 (PRD-83) : liste `config/providers` avec `include_values` (`config/providers/get` exige `instance_id`, d'où le HTTP 500 du premier plan), clé `manual_discovery_ip_addresses` (liste) pour Sonos et Chromecast, création via `config/providers/setup` puis `config/flows/submit` (un fournisseur sans flux est créé vide puis complété par `config/providers/save`). Limite connue : le fournisseur `jellyfin` ne déclare aucune entrée de configuration (`get_config_entries()` vide), donc `config/providers` ne renvoie pas `url` ni `username` stockés ; le plan les marque « non lisibles » et ne les compare pas (le mot de passe n'est jamais lu). Changer `url` ou `username` dans `desired.json` n'est donc pas détecté : supprimer l'instance (`prune`) ou la modifier à la main. À contrôler au premier `plan` réel ; en cas d'écart, `/api-docs/commands.json` de l'instance fait foi. Les jetons longue durée MA expirent après un an. Repli : sauvegarde Velero de `/data`.
 
@@ -30,7 +30,7 @@ Niveau STATIC : lecture des sources du tag `2.11.1` de `music-assistant/server` 
 |---|---|
 | `config/core/get(domain)`, `config/core/save(domain, values)` | `controllers/config/core.py` |
 | `config/providers(include_values)`, `config/providers/save(provider_domain, values, instance_id)`, `config/providers/remove(instance_id)` | `controllers/config/providers.py` |
-| `config/providers/setup(provider_domain)`, `config/flows/submit(flow_id, values)`, `config/flows/get(flow_id)` | `controllers/config/flows.py` |
+| `config/providers/setup(provider_domain)`, `config/providers/reconfigure(instance_id)`, `config/flows/submit(flow_id, values)`, `config/flows/get(flow_id)`, `config/flows/abort(flow_id)` | `controllers/config/flows.py` |
 | `config/players(include_values)`, `config/players/save(player_id, values)` | `controllers/config/players.py` |
 | `auth/users`, `auth/user/create(username, password, role)`, `auth/user/update(user_id, role)`, `auth/tokens`, `auth/token/create(name, user_id)` | `controllers/webserver/auth.py` |
 | `music/sync`, `music/item_by_uri` | `controllers/music/controller.py` |
@@ -38,6 +38,34 @@ Niveau STATIC : lecture des sources du tag `2.11.1` de `music-assistant/server` 
 | `tasks/get(task_id)` | `controllers/tasks/controller.py` |
 | clé `manual_discovery_ip_addresses` | `constants.py`, `providers/sonos`, `providers/chromecast` |
 | `get_config_entries()` vide pour `jellyfin` | `providers/jellyfin/__init__.py` |
+
+## Changement du mot de passe Polyfin (PLT-1001)
+
+Le CronJob suspendu `ma-reconcile-resync` lance `ma_reconcile.py --resync-credentials jellyfin`. Il renvoie `url`, `username` et le mot de passe à l'instance existante (`config/providers/reconfigure`), une seule fois. L'instance et son identifiant sont gardés, donc aucun titre n'est à repeupler. Si la connexion échoue, MA remet les anciennes valeurs et le job sort en erreur.
+
+`ma-reconcile-apply` ne convient pas : `config/providers/save` ignore les clés que `jellyfin` ne déclare pas. Le plan ne signale rien non plus tant que MA n'a pas rechargé le fournisseur. Ne pas lancer `apply` pour réparer un mot de passe : il refait un essai avec l'ancien.
+
+Ordre, une fois le nouveau mot de passe actif dans Polyfin et écrit dans Doppler (`scripts/doppler-safe.sh set`). Identité opérateur, depuis `../homelab-infra` :
+
+```bash
+# 1. Demander une lecture immédiate de Doppler (sinon : jusqu'à 1 h), puis attendre une lecture postérieure à la demande.
+t0="$(date -u +%Y-%m-%dT%H:%M:%SZ)"; sleep 1
+just kubectl -n music-assistant annotate externalsecret ma-reconcile force-sync="$(date +%s)" --overwrite
+just kubectl -n music-assistant get externalsecret ma-reconcile \
+  -o jsonpath='{.status.refreshTime}{" "}{.status.conditions[?(@.type=="Ready")].status}{"\n"}'
+echo "demande : $t0"   # continuer seulement si refreshTime >= demande ET Ready = True
+# 2. Reconnecter, puis lire le résultat.
+job="ma-reconcile-resync-$(date +%s)"
+just kubectl -n music-assistant create job --from=cronjob/ma-reconcile-resync "$job"
+just kubectl -n music-assistant wait --for=condition=complete --timeout=300s "job/$job"
+just kubectl -n music-assistant logs "job/$job"
+```
+
+Attendu : `provider/jellyfin: identifiants renvoyes, fournisseur recharge, instance inchangee`, sortie 0. Aucune de ces commandes n'affiche la valeur.
+
+En cas d'échec, ne pas relancer en boucle. Un essai raté fait deux connexions refusées : la nouvelle valeur, puis l'ancienne que MA remet. Polyfin peut bloquer pendant 15 minutes l'adresse de MA pour ce compte ; un administrateur Polyfin lève le blocage avec « Unblock ». Corriger d'abord la valeur dans Doppler, refaire l'étape 1, puis l'étape 2.
+
+Preuve : essai du script contre MA 2.11.1 et Polyfin 0.130.0 dans des conteneurs jetables (création, changement du mot de passe, valeur périmée refusée, renvoi, redémarrage de MA). RUNTIME sur l'instance : NOT_TESTED.
 
 ## Synchronisation de la bibliothèque (PRD-82)
 
