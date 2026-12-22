@@ -6,6 +6,7 @@
 # No secrets here: [env] only carries non-sensitive tool settings.
 [env]
 MISE_AUTO_UPDATE = "false"
+_.path = ["{{env.HOME}}/.cache/kube-ops-venv/bin"]  # PyYAML venv of `mise run setup`; ignored when absent
 
 [tools]
 node = "26.15.1"        # .nvmrc, package.json engines (bundles npm)
@@ -53,11 +54,29 @@ shell = "bash -euo pipefail -c"
 description = "Print compact active desired-state roots and routes"
 run = "node scripts/inventory.mjs"
 
+[tasks.setup]
+shell = "bash -euo pipefail -c"
+description = "Prerequisites of `mise run check` outside mise.lock: pinned PyYAML venv (same version as CI), presence of sqlite3 and rsync"
+run = '''
+venv="$HOME/.cache/kube-ops-venv"
+base="$(PATH="${PATH//"$venv/bin:"/}" command -v python3)"
+probe='import sys, yaml; print(sys.version, yaml.__version__)'
+want="$("$base" -c 'import sys; print(sys.version, "6.0.3")')"
+[ "$("$venv/bin/python" -c "$probe" 2>/dev/null)" = "$want" ] || {
+  "$base" -m venv --clear "$venv"
+  "$venv/bin/pip" install --quiet --disable-pip-version-check PyYAML==6.0.3
+}
+missing=""
+for t in sqlite3 rsync; do command -v "$t" >/dev/null || missing="$missing $t"; done
+[ -z "$missing" ] || { echo "SETUP=BLOCKED missing_system_tools:$missing (Debian/Ubuntu: apt-get install sqlite3 rsync)" >&2; exit 2; }
+echo "SETUP=PASS"
+'''
+
 [tasks.check]
 shell = "bash -euo pipefail -c"
 description = "Run deterministic clusterless V1 + backup validation"
 run = [
-  "python3 -c 'import yaml' 2>/dev/null || { echo 'CHECK=BLOCKED missing_python_module=yaml : voir docs/runbooks/agent-tooling-notes.md (PyYAML)' >&2; exit 2; }",
+  "python3 -c 'import yaml' 2>/dev/null || { echo 'CHECK=BLOCKED missing_python_module=yaml : lancer mise run setup' >&2; exit 2; }",
   "npm run check:local",
 ]
 
