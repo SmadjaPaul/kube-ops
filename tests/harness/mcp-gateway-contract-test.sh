@@ -187,6 +187,18 @@ def occurrences(node, key):
 if occurrences(config, "transformations") != sum("transformations" in r["policies"] for r in routes):
     errors.append("transformations admise dans les seules policies de route, jamais dans un backend ou un target")
 audiences = []
+if "paul-agent" not in [r["name"] for r in routes]:
+    errors.append("paul-agent: route de l'agent personnel absente")
+# PLT-796 : liste propre a cet agent. Un outil ajoute aux autres profils ne s'ouvre pas ici sans revue.
+PAUL_AGENT_HA = set((
+    "homeassistant__GetLiveContext llm__GetDateTime todo__get_items media_player__search_media "
+    "intent__HassTurnOn intent__HassTurnOff light__HassLightSet todo__HassListAddItem todo__HassListCompleteItem "
+    "media_player__HassMediaPause media_player__HassMediaUnpause media_player__HassMediaNext "
+    "media_player__HassMediaPrevious media_player__HassSetVolume media_player__HassSetVolumeRelative "
+    "media_player__HassMediaPlayerMute media_player__HassMediaPlayerUnmute vacuum__HassVacuumStart "
+    "vacuum__HassVacuumReturnToBase vacuum__HassVacuumCleanArea script__maison_musique_jouer "
+    "script__maison_musique_pause script__maison_musique_reprendre script__maison_musique_transferer "
+    "script__maison_musique_volume").split())
 for route in routes:
     name, pol = route["name"], route["policies"]
     auth = pol.get("mcpAuthentication") or {}
@@ -239,7 +251,7 @@ for route in routes:
                        "optio": {"optio_list_work", "optio_get_work", "optio_list_runs"},
                        "rhdh": RHDH_TOOLS}
                       if name == "claude-cloud" else
-                      {"ha": READ["ha"] | WRITE["ha"]}
+                      {"ha": PAUL_AGENT_HA}
                       if name == "paul-agent" else {t: READ[t] | WRITE[t] for t in READ})
     if allowed != expected_tools:
         errors.append(f"{name}: liste d'outils differente de la liste revue")
@@ -344,6 +356,20 @@ for route in routes:
     # PLT-796 (D-2026-12-22-09): health and documents stay closed to Paul's new agent.
     if name == "paul-agent" and [t["name"] for t in targets] != ["ha"]:
         errors.append("paul-agent: seul Home Assistant admis, ni SparkyFitness ni Paperless")
+    if name == "paul-agent":
+        meta = auth.get("resourceMetadata") or {}
+        if set(claims) != {"exp", "sub", "aud", "iss"}:
+            errors.append("paul-agent: claims exp, sub, aud et iss exiges sur chaque appel")
+        if pol.get("localRateLimit") != [{"maxTokens": 120, "tokensPerFill": 120, "fillInterval": "60s", "type": "requests"}]:
+            errors.append("paul-agent: limite de debit differente")
+        if meta.get("resource") != "https://mcp.smadja.dev/paul-agent/mcp" \
+                or meta.get("scopesSupported") != ["openid", "offline_access"] \
+                or meta.get("bearerMethodsSupported") != ["header"]:
+            errors.append("paul-agent: metadonnees de ressource differentes")
+        if route["matches"] != [{"path": p} for p in ({"exact": "/paul-agent/mcp"},
+                {"exact": "/.well-known/oauth-protected-resource/paul-agent/mcp"},
+                {"pathPrefix": "/.well-known/oauth-authorization-server/paul-agent/mcp"})]:
+            errors.append("paul-agent: chemins differents")
     if name == "engineering":
         expected_targets = {"linear": ("https://mcp.linear.app/mcp/readonly", "/secrets/engineering-linear/api-key"),
                             "linearwrite": ("https://mcp.linear.app/mcp", "/secrets/engineering-linear-write/api-key"),
@@ -387,8 +413,6 @@ for route in routes:
 if len(audiences) != len(set(audiences)):
     errors.append("audience partagee entre profils")
 
-if "paul-agent" not in [r["name"] for r in routes]:
-    errors.append("paul-agent: route de l'agent personnel absente")
 entries = blueprint["entries"]
 for route in routes:
     if route["name"] in STATIC_KEY_ROUTES:
