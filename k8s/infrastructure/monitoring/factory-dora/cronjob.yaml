@@ -1,4 +1,4 @@
-# HARNESS_COMMIT : tête d'agent-harness#321 ; à remplacer par son commit de merge avant de fusionner.
+# HARNESS_COMMIT : commit de merge d'agent-harness#321 (PLT-578).
 apiVersion: batch/v1
 kind: CronJob
 metadata:
@@ -70,7 +70,7 @@ spec:
               env:
                 - {name: HOME, value: /work}
                 - {name: PYTHONDONTWRITEBYTECODE, value: "1"}
-                - {name: HARNESS_COMMIT, value: "53773ef2b551ddd9f423b8cf1f3a0c4d5577126d"}
+                - {name: HARNESS_COMMIT, value: "beb0d7b76bf5940f7c5267811213baefc3ae4e05"}
                 - {name: FACTORY_CLUSTER, value: homelab}
                 - name: GITHUB_TOKEN
                   valueFrom: {secretKeyRef: {name: factory-dora-github-token, key: token}}
