@@ -102,18 +102,22 @@ class Client:
         self.url = base_url.rstrip("/") + "/api"
         self.token = token
         self.redact = redact
-        self.timeout = timeout
+        self.call_timeout = timeout
         self.deadline = None  # time.monotonic() : borne la duree totale des appels
 
+    @property
+    def timeout(self):
+        """Delai du prochain appel, sans depasser la duree totale."""
+        if self.deadline is None:
+            return self.call_timeout
+        return min(self.call_timeout, self.deadline - time.monotonic())
+
     def with_token(self, token):
-        return Client(self.url[: -len("/api")], token, self.redact, self.timeout)
+        return Client(self.url[: -len("/api")], token, self.redact, self.call_timeout)
 
     def call(self, command, **args):
-        timeout = self.timeout
-        if self.deadline is not None:
-            timeout = min(timeout, self.deadline - time.monotonic())
-            if timeout <= 0:
-                raise ReconcileError(f"{command}: duree totale depassee, appel non envoye")
+        if self.timeout < 1:
+            raise ReconcileError(f"{command}: duree totale depassee, appel non envoye")
         req = urllib.request.Request(
             self.url,
             data=json.dumps({"command": command, "args": args}).encode(),
@@ -124,7 +128,7 @@ class Client:
             method="POST",
         )
         try:
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
+            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
                 body = resp.read()
         except urllib.error.HTTPError as e:
             detail = ""
@@ -426,14 +430,14 @@ def resync_credentials(client, desired, domain, env, redact):
     if found[0].get("enabled") is False:
         raise ReconcileError(f"provider/{domain}: instance desactivee ; rien n'est ecrit")
     inst = found[0]["instance_id"]
-    client.timeout = FLOW_TIMEOUT_SECONDS
+    client.call_timeout = FLOW_TIMEOUT_SECONDS
     res = client.call("config/providers/reconfigure", instance_id=inst)
     flow_id = res.get("flow_id") if isinstance(res, dict) else None
     try:
         _, submitted = run_flow(client, domain, res, values)
     except ReconcileError:
         # Formulaire refuse ou delai depasse : le flux reste ouvert dans MA. Le fermer, sans nouvel essai de connexion.
-        client.deadline, client.timeout = None, FLOW_ABORT_TIMEOUT_SECONDS
+        client.deadline, client.call_timeout = None, FLOW_ABORT_TIMEOUT_SECONDS
         try:
             client.call("config/flows/abort", flow_id=flow_id)
         except ReconcileError:

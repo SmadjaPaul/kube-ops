@@ -383,8 +383,8 @@ class TestResyncCredentials(Base):
 
     def test_total_duration_is_bounded_and_flow_closed(self):
         args = self.start("state-converged.json")
-        self.fake.state["flow_delay"] = 1.5
-        with mock.patch.object(ma, "RESYNC_BUDGET_SECONDS", 0.5):
+        self.fake.state["flow_delay"] = 3
+        with mock.patch.object(ma, "RESYNC_BUDGET_SECONDS", 2):
             code, out, err = run(self.CMD + args)
         self.assertEqual(code, ma.EXIT_ERROR)
         self.assertEqual(self.fake.calls[-1], "config/flows/abort")
