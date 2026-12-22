@@ -16,9 +16,6 @@ passerelle, pod `mcp-gateway-7f4c48d584-5lbsn`) :
 
 `NOT_TESTED` : refus d'une mauvaise clé depuis un pod admis.
 
-**À remettre** : l'exigence `amr = mfa` du portail est retirée temporairement depuis le 22/12/2026, à la demande de
-Paul. La politique Access est gérée par homelab-infra.
-
 ## Contrat
 
 | Sujet | Valeur |
