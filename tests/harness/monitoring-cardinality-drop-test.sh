@@ -163,13 +163,16 @@ LONGHORN_CUT = (
     "longhorn_replica_state",
     "longhorn_rest_client_request_duration_seconds_bucket",
     "longhorn_setting",
-    "longhorn_volume_actual_size_bytes",
     "longhorn_volume_frontend",
     "longhorn_volume_replica_count",
     "longhorn_volume_state",
 )
 LONGHORN_KEPT = (
     "longhorn_backup_state",
+    # PLT-997 : le niveau de remplissage du cache de providers OpenTofu des
+    # jobs homelab-infra (ci-tf-plugin-cache-rules.yaml).
+    "longhorn_volume_actual_size_bytes",
+    "longhorn_volume_capacity_bytes",
     "longhorn_volume_read_throughput",
     "longhorn_volume_robustness",
     "longhorn_volume_write_throughput",
