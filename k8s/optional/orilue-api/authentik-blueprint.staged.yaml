@@ -1,0 +1,50 @@
+# yaml-language-server: $schema=https://goauthentik.io/blueprints/schema.json
+# yamllint disable-file
+# PLT-1021 : NON CHARGE par Authentik. A l'activation, deplacer vers
+# k8s/infrastructure/auth/authentik/extra/blueprints/apps-orilue-api.yaml (docs/operations/orilue-api.md).
+# Client public avec PKCE : aucun secret. Pas de refresh token : la duree du jeton d'acces est le delai
+# reel de revocation (ADR 0011 d'Orilue : 10 minutes au plus). Redirection locale : outil de preuve PLT-1022.
+---
+version: 1
+metadata:
+  name: Apps - Orilue API
+entries:
+  # Seul ce client porte la portee de lecture.
+  - id: orilue_api_read_scope
+    model: authentik_providers_oauth2.scopemapping
+    identifiers: {name: "Orilue API: orilue.read"}
+    attrs:
+      name: "Orilue API: orilue.read"
+      scope_name: orilue.read
+      description: Read your own Orilue records
+      expression: return {}
+  - id: orilue_api_provider
+    model: authentik_providers_oauth2.oauth2provider
+    identifiers: {name: k8s.smadja.dev/platform/orilue-api}
+    attrs:
+      authorization_flow: !Find [authentik_flows.flow, [slug, "default-provider-authorization-explicit-consent"]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, "default-provider-invalidation-flow"]]
+      signing_key: !Find [authentik_crypto.certificatekeypair, [name, "authentik Self-signed Certificate"]]
+      client_type: public
+      client_id: orilue-api
+      grant_types: [authorization_code]
+      redirect_uris:
+        - {url: "http://127.0.0.1:8459/callback", matching_mode: strict}
+      issuer_mode: per_provider
+      sub_mode: hashed_user_id
+      access_token_validity: minutes=5
+      property_mappings:
+        - !Find [authentik_providers_oauth2.scopemapping, [scope_name, "openid"]]
+        - !KeyOf orilue_api_read_scope
+  - id: orilue_api_application
+    model: authentik_core.application
+    identifiers: {slug: orilue-api}
+    attrs:
+      name: Orilue API
+      group: Platform
+      provider: !KeyOf orilue_api_provider
+      policy_engine_mode: any
+  # Identites fictives seulement (qa-agent-e2e.yaml). Ouvrir a `family` est une decision de Paul.
+  - model: authentik_policies.policybinding
+    identifiers: {target: !KeyOf orilue_api_application, group: !Find [authentik_core.group, [name, "test-users"]]}
+    attrs: {order: 10}
