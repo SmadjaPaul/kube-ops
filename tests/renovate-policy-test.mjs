@@ -181,3 +181,39 @@ test('chaine d outils : vale et yq montent d un bloc', () => {
   assert.ok(cfg.packageRules.indexOf(vale) < majeurs);
   assert.ok(cfg.packageRules.indexOf(yq) < majeurs);
 });
+
+test('BookOrbit et SparkyFitness : PR proposee sans attente cachee, avec checklist', () => {
+  const rule = (name) => cfg.packageRules.find((r) => r.matchPackageNames?.includes(name));
+  const bookorbit = rule('ghcr.io/bookorbit/bookorbit');
+  // ghcr.io ne donne pas de date : sans ce reglage, la mise a jour attend sans fin.
+  assert.equal(bookorbit.minimumReleaseAgeBehaviour, 'timestamp-optional');
+  assert.equal(bookorbit.groupName, null);
+  const sparky = rule('codewithcj/sparkyfitness_server');
+  assert.equal(sparky.groupName, 'SparkyFitness');
+  for (const r of [bookorbit, sparky]) {
+    assert.deepEqual(r.schedule, ['at any time']);
+    assert.notEqual(r.enabled, false);
+    assert.ok(!r.dependencyDashboardApproval);
+    assert.match(r.prBodyNotes.join('\n'), /Node[^]*Migrations[^]*Sauvegarde/);
+  }
+});
+
+test('SparkyFitness : le chart et les trois images sont lus par les gestionnaires regex', async () => {
+  const file = 'k8s/bootstrap/argocd-root/personal-sparkyfitness-application.yaml';
+  const text = await readFile(new URL(`../${file}`, import.meta.url), 'utf8');
+  const found = new Set();
+  for (const m of cfg.customManagers) {
+    if (!m.managerFilePatterns.some((p) => new RegExp(p.slice(1, -1)).test(file))) continue;
+    for (const s of m.matchStrings) {
+      for (const hit of text.matchAll(new RegExp(s, 'g'))) found.add(hit.groups.depName);
+    }
+  }
+  const images = text.match(/^\s+digest: sha256:/gm).length;
+  assert.equal(images, 3);
+  assert.deepEqual([...found].sort(), [
+    'CodeWithCJ/SparkyFitness',
+    'codewithcj/sparkyfitness',
+    'codewithcj/sparkyfitness_garmin',
+    'codewithcj/sparkyfitness_server',
+  ]);
+});

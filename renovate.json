@@ -58,6 +58,16 @@
         "ARG\\s+\\w+=(?<currentValue>[\\w+\\.\\-]*)['\\\"]?\\s*#\\s?renovate:\\s+datasource=(?<datasource>\\S+)\\s+depName=(?<depName>\\S+)(?:\\s+versioning=(?<versioning>\\S+))?",
         "ARG\\s+\\w+=(?<currentValue>[\\w+\\.\\-]*)['\\\"]?\\s*#\\s?renovate:\\s+(?<datasource>[\\w-]+)=(?<depName>[^\\s=]+)(?:\\s+versioning=(?<versioning>\\S+))?\\s*$"
       ]
+    },
+    {
+      "description": "Image Helm en ligne d'une Application Argo : annotation au-dessus de `tag`, digest sur la ligne suivante",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^k8s/bootstrap/argocd-root/.+\\.yaml$/"
+      ],
+      "matchStrings": [
+        "#\\s?renovate:\\s+datasource=(?<datasource>\\S+)\\s+depName=(?<depName>\\S+)\\s+tag:\\s+(?<currentValue>\\S+)\\s+digest:\\s+(?<currentDigest>sha256:[a-f0-9]{64})"
+      ]
     }
   ],
   "packageRules": [
@@ -333,6 +343,36 @@
         "major"
       ],
       "groupName": null
+    },
+    {
+      "description": "BookOrbit : PR individuelle, sans attendre le lot du week-end. ghcr.io ne donne pas de date de publication : avec `minimumReleaseAge` et le comportement par défaut, la mise à jour reste en attente sans fin, et sort du lot sans trace. D'où `timestamp-optional`.",
+      "matchPackageNames": [
+        "ghcr.io/bookorbit/bookorbit"
+      ],
+      "groupName": null,
+      "schedule": [
+        "at any time"
+      ],
+      "minimumReleaseAgeBehaviour": "timestamp-optional",
+      "prBodyNotes": [
+        "### Checklist avant merge (application à état)\n\n- [ ] Version de Node de l'image relevée, égale ou supérieure à celle de `.nvmrc`\n- [ ] Migrations de base entre les deux versions lues\n- [ ] Sauvegarde récente de la base et des fichiers vérifiée\n- [ ] Retour arrière décrit (une migration jouée ne se défait pas toujours)"
+      ]
+    },
+    {
+      "description": "SparkyFitness : le chart (tag Git) et les trois images montent ensemble, sans attendre le lot du week-end.",
+      "matchPackageNames": [
+        "CodeWithCJ/SparkyFitness",
+        "codewithcj/sparkyfitness",
+        "codewithcj/sparkyfitness_server",
+        "codewithcj/sparkyfitness_garmin"
+      ],
+      "groupName": "SparkyFitness",
+      "schedule": [
+        "at any time"
+      ],
+      "prBodyNotes": [
+        "### Checklist avant merge (application à état)\n\n- [ ] Version de Node de l'image relevée, égale ou supérieure à celle de `.nvmrc`\n- [ ] Migrations de base entre les deux versions lues\n- [ ] Sauvegarde récente de la base et des fichiers vérifiée\n- [ ] Retour arrière décrit (une migration jouée ne se défait pas toujours)"
+      ]
     },
     {
       "description": "Composant critique Cilium : PR individuelle, 7 jours, revue",
