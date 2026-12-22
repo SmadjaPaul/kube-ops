@@ -78,6 +78,9 @@ tests/harness/db-storage-tier-guard-test.sh
 tests/harness/pg-shared-homelab-app-database-contract-test.sh
 # PRD-146 : cartographie des cles Doppler de La Suite, controle de presence, qualification CNPG/Valkey.
 tests/harness/lasuite-secrets-contract-test.sh
+# PLT-1005 : la restauration par dump vers un serveur sans les roles cites garde donnees et droits
+# (PostgreSQL jetable, donnees fictives).
+tests/harness/pg-shared-app-restore-grants-test.sh
 tests/harness/velero-node-boot-wait-test.sh
 # PLT-883 : qualification des images Velero (core v1.18.5, plugin AWS v1.14.5),
 # digest, rendu du chart et absence de doublon des variables AWS_*_CHECKSUM.
@@ -249,6 +252,8 @@ tests/harness/silverbullet-contract-test.sh
 tests/harness/grist-contract-test.sh
 # PLT-821 : contrat de la fondation SQL-first d'Orilue (sources, projections, droits de lecture, echelle Cilium).
 tests/harness/orilue-sql-first-contract-test.sh
+# PLT-1021 : API de lecture Orilue dormante (aucun import sans digest, client Authentik coherent, reseau ferme).
+tests/harness/orilue-api-dormant-contract-test.sh
 # PLT-835 : contrat de la base `freelance` du cluster partage (role genere dans le cluster,
 # isolation PUBLIC, entree limitee au namespace consommateur, aucun schema applicatif).
 tests/harness/freelance-database-contract-test.sh

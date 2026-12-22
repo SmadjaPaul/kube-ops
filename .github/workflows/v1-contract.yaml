@@ -182,5 +182,9 @@ jobs:
       - name: Validate agent-operator identity contract
         run: bash tests/agent-guard/agent-operator-identity-test.sh
 
+      # PLT-1004 : Docker ou l'image PostgreSQL absents = echec, jamais un saut.
+      - name: Execute the delivered Orilue SQL on a disposable PostgreSQL 18 (PLT-1004)
+        run: bash tests/harness/orilue-pipeline-pg-e2e-test.sh
+
       - name: Validate bootstrap shell
         run: bash -n scripts/bootstrap-cluster.sh

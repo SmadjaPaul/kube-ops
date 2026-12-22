@@ -421,8 +421,8 @@ binds:
           # (homelab-infra terraform/cloudflare/mcp-portal.tf). The portal authenticates Paul, then
           # presents this static key; it is the only holder of the key. The path is private: the
           # tunnel reaches the Service directly, mcp.smadja.dev stays on Gateway/internal.
-          # FAIL CLOSED: the all-zero hash matches no known key, so every call is refused until the
-          # activation PR puts the real SHA-256 here. Closing the access = put the zeros back.
+          # Only the SHA-256 of the key is here, never the key. Closing the access = put 64 zeros back:
+          # the all-zero hash matches no known key, so every call is refused.
           # GitHub and Linear are absent on purpose: a cloud session already has its own access.
           - name: claude-cloud
             matches:
@@ -431,7 +431,7 @@ binds:
               apiKey:
                 mode: strict
                 keys:
-                  - keyHash: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+                  - keyHash: "sha256:7ab5b9ae98bcc6820d12e19693b2631a22ce2b6226af9edc6db611455e4ec566"
                     metadata: {name: claude-cloud-portal, owner: paul}
               mcpAuthorization:
                 rules:

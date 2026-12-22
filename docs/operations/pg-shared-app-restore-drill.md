@@ -19,8 +19,9 @@ Ce drill mesure les deux chemins. Étude de référence : section 4 de
 | --- | --- |
 | `scripts/pg-shared-app-restore-proof.sh` | Drill : dry-run par défaut, exécution gardée, mesure RTO/RPO, nettoyage |
 | `docs/operations/pg-shared-app-restore-drill.md` | Ce runbook |
+| `tests/harness/pg-shared-app-restore-grants-test.sh` | Données et droits restaurés vers un serveur sans les rôles (PLT-1005) |
 
-Aucun autre fichier n'est modifié. Le `.justfile` n'est pas touché : la commande n'y est
+Le `.justfile` n'est pas touché : la commande n'y est
 pas branchée.
 
 ## Garanties du script
@@ -72,6 +73,39 @@ de WAL à rejouer ; la littérature interne cite 3 à 29 min sur des clusters is
 
 Les noms des variables sont à remplir par Paul. Aucune valeur de secret n'est écrite dans
 ce document ni dans le script.
+
+## Droits sur un cluster neuf (PLT-1005)
+
+Un dump garde les `GRANT`. Un cluster neuf n'a pas les rôles qu'ils citent : le dump de
+`miniflux` cite `orilue_src_miniflux`. Reproduit le 21/12/2026 sur PostgreSQL 18.4 jetable
+avec des données fictives : `pg_restore --no-owner` restaure les données, affiche
+`role "orilue_src_miniflux" does not exist` et sort en code 1. Le Job de dump échoue donc.
+
+En mode `dump`, le script relève sur la source les rôles cités par un droit ou une politique
+RLS de la base testée (`GRANT_ROLE=` dans les logs du Job graine). Le cluster temporaire les
+crée en `NOLOGIN` par `bootstrap.initdb.postInitSQL` (`ROLE_NOLOGIN=` dans la sortie). Les
+droits sont restaurés sans `--no-privileges`. Un nom hors `[a-z_][a-z0-9_]*` arrête le drill
+avant la création du cluster.
+
+Le mode `pitr` restaure le cluster entier, rôles compris : il n'est pas concerné.
+
+Restauration manuelle d'un dump quotidien (`dump-cronjob.yaml`) vers un serveur neuf : créer
+d'abord les rôles cités, sinon `pg_restore` sort en code 1. Pour `miniflux`, en superutilisateur :
+
+```sql
+CREATE ROLE orilue_src_miniflux NOLOGIN;
+```
+
+Le rôle reste sans connexion tant que la configuration GitOps (`managed.roles` de `cluster.yaml`)
+ne l'a pas repris. Les droits sur la base (`GRANT CONNECT ON DATABASE`) ne sont pas restaurés
+par `pg_restore` sans `--create` : le Job de `orilue-database.yaml` les réapplique.
+
+Limite : les `ALTER DEFAULT PRIVILEGES FOR ROLE <autre rôle>` et les droits accordés par un rôle
+autre que le propriétaire ne sont pas couverts par le test.
+
+Test de non-régression : `tests/harness/pg-shared-app-restore-grants-test.sh`. Il joue le script
+en mode `dump` contre des serveurs jetables, sans cluster. Il demande les binaires serveur
+PostgreSQL (`PG_BINDIR` s'ils ne sont pas trouvés), `jq` et `yq`.
 
 ## Résultats attendus et critères
 
