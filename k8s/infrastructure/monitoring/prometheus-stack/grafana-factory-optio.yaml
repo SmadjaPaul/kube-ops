@@ -554,38 +554,12 @@ data:
               "unit": "percentunit",
               "noValue": "No data"
             },
-            "overrides": [
-              {
-                "matcher": {
-                  "id": "byFrameRefID",
-                  "options": "B"
-                },
-                "properties": [
-                  {
-                    "id": "unit",
-                    "value": "short"
-                  },
-                  {
-                    "id": "mappings",
-                    "value": [
-                      {
-                        "type": "value",
-                        "options": {
-                          "1": {
-                            "text": "status",
-                            "index": 0
-                          }
-                        }
-                      }
-                    ]
-                  }
-                ]
-              }
-            ]
+            "overrides": []
           },
           "options": {
-            "textMode": "value_and_name",
+            "textMode": "value",
             "reduceOptions": {
+              "fields": "/^(Value #A|status)$/",
               "calcs": [
                 "lastNotNull"
               ]

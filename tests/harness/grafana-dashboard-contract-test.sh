@@ -307,6 +307,8 @@ split_delivery_targets() { # <dashboard json> -> the dashboard without its admit
         [$q.stages | scan("\\?P<([a-z]+)>") | .[0]] as $read |
         (($emitted | has($q.metric)) and
           (($read - $emitted[$q.metric]) == []) and
+          (($q.stages | test("indicator=`") | not) or ($read | index("indicator") != null)) and
+          (($expr | endswith(" * 1000") | not) or $q.metric == "window_end_timestamp_seconds") and
           ((($q.by | split(",")) - $read - ["container"]) == []))
       end;
     ([.templating.list[] | select(.name == "DS_LOKI")] | length == 1 and all(.type == "datasource" and .query == "loki")) as $named |

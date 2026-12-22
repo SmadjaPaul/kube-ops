@@ -15,7 +15,7 @@ spec:
   jobTemplate:
     spec:
       backoffLimit: 0 # une relance immédiate doublerait les requêtes GitHub
-      activeDeadlineSeconds: 3000
+      activeDeadlineSeconds: 2100 # jeton d'une heure, âgé de 20 min au plus au départ
       ttlSecondsAfterFinished: 86400
       template:
         metadata:
