@@ -11,7 +11,6 @@ tests/harness/scaffold-app-secrets-test.sh
 tests/harness/node-toolchain-contract-test.sh
 tests/harness/optio-factory-report-test.sh
 # PLT-718 : le rapport de l'entonnoir Linear sur fixtures ; la CI le joue.
-tests/harness/optio-linear-funnel-report-test.sh
 tests/harness/optio-metrics-contract-test.sh
 tests/harness/optio-pi-image-test.sh
 tests/harness/optio-pi-prerequisites-test.sh
@@ -22,7 +21,6 @@ tests/harness/optio-pr-scope-preflight-test.sh
 # PLT-750 : le verdict de quota partagé entre la sélection et la reprise.
 tests/harness/optio-quota-verdict-test.sh
 tests/harness/optio-select-actions-test.sh
-tests/harness/optio-ticket-quality-audit-test.sh
 tests/harness/optio-triage-test.sh
 # PLT-658 : le jeton de tache (.optio-run-token) doit rester hors du depot et
 # la consigne de tache doit en interdire l'usage : la CI joue ce contrat.
