@@ -77,6 +77,13 @@
 # (même règle dans scripts/optio/dispatch.sh). pending, queued, provisioning, état inconnu,
 # date absente, illisible ou future : la tâche garde sa place.
 #
+# PLT-1058, ordre des tickets : Urgent, rang du chantier (chantiers.json, label Linear
+# « Chantier › <id> »), priorité, tickets débloqués, ancienneté. Sans chantier connu : dernier
+# rang, trié comme avant (priorité, palier, débloqués, ancienneté). Le fichier est lu à côté du
+# sélecteur, ou par OPTIO_CHANTIERS. Illisible ou invalide : ordre d'avant pour tous les tickets,
+# message sur stderr et champ « chantiers_error » dans la sortie. Un label du groupe absent de la
+# liste est nommé dans « chantiers_unknown ». Même ordre dans triage.py (order_key).
+#
 # Codes de retour : 0 succès, 2 usage ou entrée invalide.
 set -euo pipefail
 
@@ -99,6 +106,7 @@ readonly MAX_PER_PASS=5
 # Le dispatch transmet le verdict qu'il a calculé à la lecture (quotaFailure) ; le
 # sélecteur seul le recalcule avec le même module.
 readonly QUOTA_MODULE_NAME="quota.jq"
+readonly CHANTIERS_NAME="chantiers.json"
 
 readonly ALLOWED_REPOS=(
   kube-ops
@@ -204,6 +212,25 @@ script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 quota_module="${OPTIO_QUOTA_MODULE:-$script_dir/$QUOTA_MODULE_NAME}"
 [ -r "$quota_module" ] || die "the shared quota module is missing: $quota_module"
 quota_lib="$(cat "$quota_module")"
+
+# PLT-1058 : {"ranks": {id: rang}} ou {"error": cause}. Une liste invalide n'arrête jamais la sélection.
+chantiers_file="${OPTIO_CHANTIERS:-$script_dir/$CHANTIERS_NAME}"
+chantiers_json="$(jq -c -s '
+  def bad($m): {ranks: {}, error: $m};
+  if length != 1 or (.[0] | type) != "object" or (.[0].chantiers | type) != "array" or (.[0].chantiers | length) == 0
+  then bad("liste « chantiers » absente ou vide")
+  else .[0].chantiers as $c
+    | if ($c | all(type == "object" and (.id | type) == "string" and (.id | test("^[a-z0-9]+(-[a-z0-9]+)*$"))
+                   and (.rang | type) == "number" and .rang >= 1 and .rang == (.rang | floor)) | not)
+      then bad("entrée sans id ou rang valide")
+      elif ($c | map(.id) | unique | length) != ($c | length) then bad("id en double")
+      elif ($c | map(.rang) | unique | length) != ($c | length) then bad("rang en double")
+      else {ranks: ($c | map({key: .id, value: .rang}) | from_entries), error: null} end
+  end' "$chantiers_file" 2>/dev/null)" || chantiers_json=""
+[ -n "$chantiers_json" ] || chantiers_json='{"ranks":{},"error":"fichier absent ou illisible"}'
+chantiers_error="$(jq -r '.error // empty' <<<"$chantiers_json")"
+[ -z "$chantiers_error" ] ||
+  echo "optio-select-actions: chantiers ignorés, ordre par priorité et palier : $chantiers_error" >&2
 
 forbidden_json=$FORBIDDEN_ZONES
 
@@ -340,6 +367,28 @@ def blockers_of:
 def palier_rank:
   ([.[] | if . == "P0" then 0 elif test("^J[1-7]$") then (.[1:] | tonumber) else empty end] | min) // 8;
 
+# PLT-1058 : noms du groupe Linear « Chantier ». L'API rend le nom court et le groupe dans parent :
+# sans le parent, « Domaine › donnees » passerait pour un chantier.
+def chantier_names:
+  (if type == "object" then (.nodes? // []) else . end)
+  | [(if type == "array" then .[] else empty end)
+     | (if type == "object" then . else {name: .} end)
+     | ((.name // "") | tostring) as $name
+     | (((.parent? // {}) | .name? // "") | tostring | lc) as $group
+     | if $group == "chantier" then $name
+       elif ($name | lc | startswith("chantier › ")) then ($name | .[("chantier › " | length):])
+       else empty end
+     | lc];
+
+# Clé de tri d'un ticket normalisé. Le palier ne compte que sans chantier connu.
+def order_key:
+  ([.chantiers[] | $chantiers.ranks[.] // empty] | min) as $rank
+  | [(if .priority == 1 then 0 else 1 end),
+     (if $rank == null then 1 else 0 end), ($rank // 0),
+     (.priority | prio_rank),
+     (if $rank == null then (.labels | palier_rank) else 0 end),
+     (- .unblocks), .createdAt, .identifier];
+
 def unblocks_count:
   [(((.relations? // {}) | (.nodes? // [])) | if type == "array" then . else [] end)[]
    | select(((.type // "") | rel_type) == "blocks")
@@ -356,6 +405,7 @@ def norm_issue:
     createdAt: ((.createdAt // "") | tostring),
     url: ((.url // "") | tostring),
     labels: (.labels | norm_labels),
+    chantiers: (.labels | chantier_names),
     assigned: has_assignee,
     nextTranche: (.nextTranche // []),
     blockers: blockers_of,
@@ -500,8 +550,10 @@ def quota_failure:
 
 | $free_slots as $remaining
 | ([$decided[] | select(.skip_reason == null)]) as $eligible
-| ($eligible | sort_by([(.priority | prio_rank), (.labels | palier_rank), (- .unblocks),
-                        .createdAt, .identifier])) as $ordered
+| ($eligible | sort_by(order_key)) as $ordered
+| (if $chantiers.error != null then []
+   else [$eligible[] | .identifier as $id | .chantiers[] | select($chantiers.ranks[.] == null) | $id + " : " + .] | sort
+   end) as $unknown
 | (if $all_eligible then $ordered else $ordered[0:$max_per_pass][0:$remaining] end) as $tasks
 
 # --- sortie stable ---------------------------------------------------------
@@ -527,6 +579,8 @@ def quota_failure:
               | sort_by(.id))
   }
   + (if $all_eligible then {max_per_pass: $max_per_pass} else {} end)
+  + (if $chantiers.error != null then {chantiers_error: $chantiers.error} else {} end)
+  + (if ($unknown | length) > 0 then {chantiers_unknown: $unknown} else {} end)
 JQ
 
 decision="$(jq -c -n \
@@ -542,6 +596,7 @@ decision="$(jq -c -n \
   --argjson max_attempts "$MAX_TICKET_ATTEMPTS" \
   --argjson max_tasks "$MAX_TICKET_TASKS" \
   --argjson max_per_pass "$MAX_PER_PASS" \
+  --argjson chantiers "$chantiers_json" \
   --argjson all_eligible "$all_eligible" \
   --arg hold_label "$hold_label" \
   --arg hold_reason "$hold_reason" \

@@ -114,6 +114,8 @@ readonly PI_QUOTA_CAUSE='rate_limited: gateway 429'
 # le module est lu une fois, à la lecture des données, et le verdict (quotaFailure)
 # est transmis au sélecteur ; le sélecteur seul le recalcule avec le même module.
 readonly QUOTA_MODULE_PATH="scripts/optio/quota.jq"
+# PLT-1058 : la liste ordonnée des chantiers, lue par le sélecteur.
+readonly CHANTIERS_PATH="scripts/optio/chantiers.json"
 # PLT-671 (agent-harness#170) : le code de cause Pi « quota_exhausted: … » (jeton ou quota
 # du fournisseur épuisé) vaut comme le quota, aux deux mêmes endroits ancrés : attente,
 # puis reprise après le délai, jamais de relance à neuf. « rate_limited » reste inchangé.
@@ -578,7 +580,7 @@ linear_query='query OptioIntake {
       createdAt
       url
       team { states(first: 20) { nodes { id name type } } }
-      labels { nodes { name } }
+      labels(first: 25) { nodes { name parent { name } } }
       comments(first: 20, filter: { body: { contains: "optio-dispatch, écarté" } }) { nodes { body } }
       assignee { id name }
       relations(first: 50) { nodes { type relatedIssue { identifier state { type name } } } }
@@ -1776,6 +1778,14 @@ resolve_select_actions() {
   return 0
 }
 
+# PLT-1058 : la liste des chantiers. Absente, le sélecteur garde l'ordre d'avant et le signale.
+resolve_chantiers() {
+  chantiers_path="$script_dir/chantiers.json"
+  [ ! -e "$chantiers_path" ] || return 0
+  chantiers_path="$work_dir/chantiers.json"
+  download_to "$GITHUB_RAW_BASE/$CHANTIERS_PATH" "$chantiers_path" || true
+}
+
 download_to() {
   local url=$1 target=$2
   write_github_headers
@@ -1788,7 +1798,7 @@ download_to() {
 }
 
 run_decision() {
-  local select_actions
+  local select_actions chantiers_error chantiers_unknown
   if ! resolve_select_actions; then
     return 1
   fi
@@ -1797,6 +1807,7 @@ run_decision() {
     api_error "Optio" "the selection script is not readable: $select_actions"
     return 1
   fi
+  resolve_chantiers
   # Le travail d'une PR fermée ou mergée reste, sans sa PR ; les numéros de PR d'un
   # autre dépôt ne sont jamais comparés à ceux du dépôt principal.
   if ! jq -n --slurpfile works "$work_dir/work.json" \
@@ -1820,7 +1831,7 @@ run_decision() {
     errors=$((errors + 1))
     return 1
   fi
-  if ! OPTIO_QUOTA_MODULE="$quota_module_path" bash "$select_actions" \
+  if ! OPTIO_QUOTA_MODULE="$quota_module_path" OPTIO_CHANTIERS="$chantiers_path" bash "$select_actions" \
     --linear "$(selector_linear)" \
     --work "$work_dir/work-open.json" \
     --slots "$((slots - resume_places))" \
@@ -1836,6 +1847,14 @@ run_decision() {
     errors=$((errors + 1))
       return 1
   fi
+  # PLT-1058 : la prise continue dans l'ordre d'avant, mais le passage finit en erreur.
+  chantiers_error="$(jq -r '.chantiers_error // empty' "$work_dir/decision.json")"
+  if [ -n "$chantiers_error" ]; then
+    warn "chantiers ignorés, ordre par priorité et palier : $chantiers_error"
+    errors=$((errors + 1))
+  fi
+  chantiers_unknown="$(jq -r '(.chantiers_unknown // []) | join(", ")' "$work_dir/decision.json" | tr -d '\000-\037' | cut -c1-300)"
+  [ -z "$chantiers_unknown" ] || warn "chantier absent de la liste, ticket classé au dernier rang : $chantiers_unknown"
   return 0
 }
 

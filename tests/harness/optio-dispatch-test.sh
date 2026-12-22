@@ -952,6 +952,34 @@ if grep -Fq "raw.githubusercontent.com" "$dir/calls.log"; then
 fi
 cases=$((cases + 1))
 
+# --- 13 quater. liste des chantiers invalide ou absente : la prise continue, l'erreur est comptée (PLT-1058) ---
+gate_case_begin "13 quater. liste des chantiers invalide ou absente"
+
+real_script=$script
+chantiers_copy="$tmp/chantiers-copy"
+cp -R "$repo_root/scripts/optio" "$chantiers_copy"
+script="$chantiers_copy/dispatch.sh"
+printf '%s\n' '{"chantiers":[{"id":"mesure","rang":1},{"id":"contenu","rang":1}]}' >"$chantiers_copy/chantiers.json"
+dir="$(setup_case chantiers-invalid linear-one-ticket.json optio-tasks-empty.json github-pulls-empty.json)"
+run_dispatch "$dir" --apply
+expect_rc "$dir" 1 chantiers-invalid
+expect_counter "$dir" created 1 chantiers-invalid
+expect_counter "$dir" errors 1 chantiers-invalid
+grep -Fq 'chantiers ignorés, ordre par priorité et palier : rang en double' "$dir/err" ||
+  fail "reason=missing_chantiers_error case=chantiers-invalid err=$(tr '\n' ' ' <"$dir/err")"
+cases=$((cases + 1))
+
+# Le fichier local manque et le téléchargement échoue (aucune route ne sert l'URL de main).
+rm "$chantiers_copy/chantiers.json"
+dir="$(setup_case chantiers-absent linear-one-ticket.json optio-tasks-empty.json github-pulls-empty.json)"
+run_dispatch "$dir" --apply
+expect_rc "$dir" 1 chantiers-absent
+expect_counter "$dir" created 1 chantiers-absent
+grep -Fq 'scripts/optio/chantiers.json' "$dir/calls.log" || fail "reason=chantiers_not_downloaded case=chantiers-absent"
+grep -Fq 'chantiers ignorés' "$dir/err" || fail "reason=missing_chantiers_error case=chantiers-absent"
+script=$real_script
+cases=$((cases + 1))
+
 # --- 14. secret : jamais dans la sortie ni dans la ligne de commande ------------
 gate_case_begin "14. secret : jamais dans la sortie ni dans la ligne de commande"
 

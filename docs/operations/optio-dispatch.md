@@ -58,8 +58,17 @@ sont pas commentés. Les zones ne sont pas assouplies : le filtre reste une rech
 description, même en simple mention (« garde de secrets », chemin cité en passant), comme dit dans
 [optio-triage.md](optio-triage.md). Reformuler la mention ou traiter le ticket hors Optio est un choix de Paul.
 
-Ordre de prise (PLT-562, comme Atlas `priorities.yaml`) : priorité Linear, puis palier, puis nombre de tickets
-ouverts débloqués, puis ancienneté. Une relation bloquante entrante se lit dans `inverseRelations.issue`.
+Ordre de prise (PLT-1058) : Urgent (dommage en cours), puis rang du chantier, priorité Linear, nombre de tickets
+ouverts débloqués, ancienneté. Une relation bloquante entrante se lit dans `inverseRelations.issue`.
+
+- La liste ordonnée des chantiers est `scripts/optio/chantiers.json` (`id`, `rang`). Changer l'ordre = une PR sur ce fichier.
+- Le chantier d'un ticket est son label Linear `Chantier › <id>` (groupe `Chantier`).
+- Sans ce label, ou avec un label du groupe absent de la liste : dernier rang, dans l'ordre d'avant (priorité, palier,
+  tickets débloqués, ancienneté). Un label absent de la liste est nommé dans un avertissement du passage.
+- Fichier illisible, rang ou id en double : l'ordre d'avant vaut pour tous les tickets, la prise continue, et le
+  passage finit en erreur (`errors`, code 1) avec la cause.
+- Le même ordre est codé dans `select-actions.sh` (prise) et `triage.py` (triage) ; `optio-chantiers-test.sh` prouve
+  qu'ils sont égaux. Retour arrière : annuler la PR suffit, les paliers sont toujours lus.
 
 Les revues et corrections ne concernent que les PR de `--repo-url` (kube-ops). Les PR des autres dépôts ne donnent
 ni revue ni correction : elles ont les reprises et les clôtures décrites plus bas. Leur tâche de code reçoit la consigne AUTRE-DEPOT

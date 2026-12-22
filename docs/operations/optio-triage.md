@@ -76,7 +76,7 @@ supprime rien, ne merge rien et n'écrit rien dans Optio (requêtes `GET` seulem
    de Linear (équipe > Workflow > « Parent auto-close ») clôt le parent quand tous ses sous-tickets sont Done.
 3. **Candidats** — Backlog ou Todo, sans assigné, sans `exec:local` ni ligne `Exécutant: agent local` (PLT-659), sans `wip:*`, sans `Needs-operator`, `Différé`, `Attend:*` ni
    `Research`, sans bloqueur ouvert, sans sous-ticket ouvert, sans tâche Optio à son nom, et pas déjà jugé.
-   Ordre : priorité Linear, palier, nombre de tickets débloqués, ancienneté (Atlas `priorities.yaml`).
+   Ordre : celui de la prise ([optio-dispatch.md](optio-dispatch.md), « Ordre de prise »).
 4. **Modèle** — seulement s'il reste une place dans la file (15 tickets `wip:optio` en attente au plus) et au moins
    un candidat : un appel par passage, 12 tickets au plus. Sinon aucun jeton consommé.
 5. **Écritures** — `take` : ligne `Dépôt:` si elle manque, puis `wip:optio` ; le sélecteur du dispatch doit
@@ -117,8 +117,8 @@ supprime rien, ne merge rien et n'écrit rien dans Optio (requêtes `GET` seulem
 ## Ne pas reprendre sans fin
 
 Chaque jugement laisse un commentaire `optio-triage [empreinte] (palier|priorité|état|verdict)`. Le triage ne
-filtre pas par palier ni par priorité : tous les tickets prenables entrent dans la file, triés par priorité, palier,
-tickets débloqués, ancienneté. Quand les tickets prioritaires sont écartés ou déjà jugés, le lot du passage est donc
+filtre pas par palier ni par priorité : tous les tickets prenables entrent dans la file, triés dans
+l'ordre de prise. Quand les tickets prioritaires sont écartés ou déjà jugés, le lot du passage est donc
 rempli par les paliers et priorités inférieurs.
 
 Un ticket est rejugé :

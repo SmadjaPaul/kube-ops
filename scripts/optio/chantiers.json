@@ -1,0 +1,14 @@
+{
+  "chantiers": [
+    { "id": "mesure", "rang": 1 },
+    { "id": "autonomie-sure", "rang": 2 },
+    { "id": "fusion-auto", "rang": 3 },
+    { "id": "selecteur-unique", "rang": 4 },
+    { "id": "factory-fiable", "rang": 5 },
+    { "id": "entreprises", "rang": 6 },
+    { "id": "demandes", "rang": 7 },
+    { "id": "amelioration", "rang": 8 },
+    { "id": "donnees", "rang": 9 },
+    { "id": "contenu", "rang": 10 }
+  ]
+}

@@ -66,8 +66,9 @@ mémoire partagée, même quand tu t'arrêtes sans travail. Un passage ne modifi
    pour lequel un travail dont le nom commence par "[IDENTIFIANT]" existe déjà, quel que soit son état.
 4. Compte les tâches de dépôt en file, en préparation ou en cours (pas celles dont la PR est ouverte ou qui
    attendent une intervention). Places libres = 5 moins ce nombre.
-5. Prends au plus 5 tickets par passage, sans dépasser les places libres : la priorité la plus haute d'abord
-   (1 avant 4, 0 en dernier), puis le palier (P0, J1 à J7), le nombre de tickets débloqués et le plus ancien. N'en prends pas deux qui modifient les mêmes fichiers.
+5. Prends au plus 5 tickets par passage, sans dépasser les places libres : les Urgent d'abord, puis le rang du
+   chantier (`scripts/optio/chantiers.json`), la priorité (1 avant 4, 0 en dernier), le nombre de tickets débloqués et le plus
+   ancien. Sans chantier : après les autres, par priorité, palier (P0, J1 à J7), tickets débloqués et ancienneté. N'en prends pas deux qui modifient les mêmes fichiers.
 6. Pour chacun, crée une tâche avec optio_create_work :
    - name : "[IDENTIFIANT] titre du ticket" ;
    - when : manual ;

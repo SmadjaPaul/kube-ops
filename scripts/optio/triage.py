@@ -34,6 +34,7 @@ DEFAULT_API_URL = "http://optio-api.optio.svc.cluster.local:4000"
 RAW_BASE = "https://raw.githubusercontent.com/smadjapaul/kube-ops/main"
 SELECTOR_PATH = "scripts/optio/select-actions.sh"
 QUOTA_MODULE_PATH = "scripts/optio/quota.jq"  # PLT-750 : le sélecteur le lit à côté de lui
+CHANTIERS_PATH = "scripts/optio/chantiers.json"  # PLT-1058 : liste ordonnée, lue aussi par le sélecteur
 INSTRUCTIONS_PATH = "docs/operations/optio-triage.md"
 OWNER = "smadjapaul"
 ALLOWED_REPOS = (
@@ -150,7 +151,7 @@ ISSUES_QUERY = """query OptioTriage($after: String) {
       id identifier title description priority createdAt startedAt url
       team { id key }
       state { id type name }
-      labels(first: 20) { nodes { id name } }
+      labels(first: 20) { nodes { id name parent { name } } }
       assignee { id }
       parent { identifier }
       children(first: 20) { nodes { identifier state { type } } }
@@ -314,10 +315,48 @@ def palier_rank(issue):
     return 8
 
 
-def order_key(issue):
-    """Atlas priorities.yaml: priority, palier, number of tickets unblocked, age."""
+def parse_chantiers(text):
+    """{id: rank} from chantiers.json, or ValueError. Same rules as select-actions.sh (PLT-1058)."""
+    data = json.loads(text)
+    entries = data.get("chantiers") if isinstance(data, dict) else None
+    if not isinstance(entries, list) or not entries:
+        raise ValueError("liste « chantiers » absente ou vide")
+    ranks = {}
+    for entry in entries:
+        ident, rank = (entry.get("id"), entry.get("rang")) if isinstance(entry, dict) else (None, None)
+        if (not isinstance(ident, str) or not re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", ident)
+                or type(rank) not in (int, float) or not rank >= 1 or rank % 1 != 0):
+            raise ValueError("entrée sans id ou rang valide")
+        if ident in ranks:
+            raise ValueError("id en double")
+        ranks[ident] = rank
+    if len(set(ranks.values())) != len(ranks):
+        raise ValueError("rang en double")
+    return ranks
+
+
+def chantier_rank(issue, ranks):
+    """Rank of the Linear label « Chantier › <id> », or None. The API returns the short name and its group in
+    `parent`: without the group, « Domaine › donnees » would be read as a chantier."""
+    found = []
+    for label in nodes(issue.get("labels")):
+        name, group = label["name"].lower(), ((label.get("parent") or {}).get("name") or "").lower()
+        if group != "chantier":
+            if not name.startswith("chantier › "):
+                continue
+            name = name.removeprefix("chantier › ")
+        if name in ranks:
+            found.append(ranks[name])
+    return min(found, default=None)
+
+
+def order_key(issue, ranks=None):
+    """PLT-1058, same order as select-actions.sh: urgent, chantier rank, priority, number of tickets unblocked, age.
+    Without a known chantier: last rank, with the previous order (priority, palier, tickets unblocked, age)."""
     priority = issue.get("priority") or 0
-    return (priority if priority in (1, 2, 3, 4) else 5, palier_rank(issue),
+    rank = chantier_rank(issue, ranks or {})
+    return (priority != 1, rank is None, rank or 0, priority if priority in (1, 2, 3, 4) else 5,
+            palier_rank(issue) if rank is None else 0,
             -unblocks(issue), issue.get("createdAt") or "", issue["identifier"])
 
 
@@ -500,6 +539,8 @@ def already_triaged(issue, now=None):
 
 
 class Triage:
+    chantiers = {}  # PLT-1058: no list read yet, previous order
+
     def __init__(self, args, env, transport=http, now=None):
         self.args = args
         self.env = env
@@ -595,6 +636,20 @@ class Triage:
         with open(target, "w", encoding="utf-8") as handle:
             handle.write(text)
         return target
+
+    def read_chantiers(self):
+        """PLT-1058: an unreadable or invalid list keeps the previous order and is a visible error, never a stop."""
+        try:
+            path = (os.path.join(os.path.dirname(self.args.select_actions), "chantiers.json")
+                    if self.args.select_actions else self.download(None, CHANTIERS_PATH, "chantiers.json"))
+            with open(path, encoding="utf-8") as handle:
+                self.chantiers = parse_chantiers(handle.read())
+        except (TriageError, OSError, ValueError) as error:
+            self.counts["errors"] += 1
+            self.journal.append(f"chantiers ignorés, ordre par priorité et palier : {clean(error, 200)}")
+
+    def order(self, issue):
+        return order_key(issue, self.chantiers)
 
     def select(self, issues):
         """Runs the dispatch selector: what it would refuse is never labelled. {id: reason}."""
@@ -902,7 +957,7 @@ class Triage:
 
     def reconcile(self):
         written = 0
-        for issue in sorted(self.issues, key=order_key):
+        for issue in sorted(self.issues, key=self.order):
             identifier, names = issue["identifier"], label_names(issue)
             started = issue["state"]["type"] == "started"
             if not started and "wip:optio" not in names:
@@ -1248,7 +1303,7 @@ class Triage:
                 excluded["already_triaged"] += 1
                 continue
             pool.append(issue)
-        pool.sort(key=order_key)
+        pool.sort(key=self.order)
         self.journal.append("triage_candidate_filters=" + json.dumps({
             "mode": "rejudge" if rejudge else "new", "total": len(self.issues),
             "excluded": excluded, "eligible": len(pool), "linked_task_tickets": linked_task_tickets},
@@ -1548,7 +1603,7 @@ class Triage:
             if self.pr_live(issue):
                 continue
             pool.append(issue)
-        pool.sort(key=order_key)
+        pool.sort(key=self.order)
         return pool[:MAX_SUPERVISE]
 
     def pr_live(self, issue):
@@ -1674,7 +1729,7 @@ class Triage:
         """PLT-659: one notice on a parent in progress, or split by the triage, whose sub-tickets are all finished.
         Before reconcile(), which puts an old parent back to Todo as an orphan. Never a closure: the native Linear setting « Parent auto-close » is the only automatic one."""
         sent = 0
-        for issue in sorted(self.issues, key=order_key):
+        for issue in sorted(self.issues, key=self.order):
             kinds = [c["state"]["type"] for c in nodes(issue.get("children"))]
             split = any(verdict_of(m) == "split" for m in triage_comments(issue))
             if (not kinds or len(kinds) >= 20 or "completed" not in kinds or sent >= MAX_PARENT_NOTICES  # 20: one page
@@ -1698,6 +1753,7 @@ class Triage:
         self.selector = self.download(self.args.select_actions, SELECTOR_PATH, "select-actions.sh")
         if not self.args.select_actions:
             self.download(None, QUOTA_MODULE_PATH, "quota.jq")  # même répertoire que le sélecteur téléchargé
+        self.read_chantiers()
         instructions_file = self.download(self.args.instructions, INSTRUCTIONS_PATH, "instructions.md")
         with open(instructions_file, encoding="utf-8") as handle:
             block = re.search(r"Consigne TRIAGE :\s*\n<<<\n(.*?)\n>>>", handle.read(), re.S)
