@@ -66,7 +66,7 @@ d'un autre hôte est signalé ABSENT, pas installé.
 | `gitleaks` | 8.30.1 | github.com | installé par la recette (PLT-596 ; non vérifié dans un pod) |
 | `kyverno` | 1.20.0 | github.com | installé |
 | `pyyaml` | 6.0.2 | pypi.org, files.pythonhosted.org | installé (module du python épinglé) |
-| `node` | 26.14.0 | nodejs.org | installé s'il est absent (l'image du pod l'embarque déjà) |
+| `node` | 26.15.1 | nodejs.org | installé s'il est absent (l'image du pod l'embarque déjà) |
 | `helm` | 4.3.2 | get.helm.sh | installé |
 | `kubectl` | 1.37.2 | dl.k8s.io | installé |
 
