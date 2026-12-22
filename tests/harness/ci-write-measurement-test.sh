@@ -84,7 +84,7 @@ queries="$(awk '/^## Requêtes/{inside=1} inside && /^```/{fence++; next} inside
 [[ "$(printf '%s\n' "$queries" | wc -l)" -eq 5 ]] || fail "reason=query_count"
 printf '%s\n' "$queries" | grep -qF 'container_fs_writes_bytes_total' ||
   fail "reason=query_missing_writes"
-printf '%s\n' "$queries" | grep -qF 'kube_pod_container_status_last_terminated_reason' ||
+printf '%s\n' "$queries" | grep -qF 'kube_pod_container_status_terminated_reason' ||
   fail "reason=query_missing_oom"
 printf '%s\n' "$queries" | grep -qF 'kube_pod_status_reason' ||
   fail "reason=query_missing_evictions"

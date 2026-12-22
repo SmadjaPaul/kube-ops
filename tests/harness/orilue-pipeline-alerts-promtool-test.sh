@@ -40,8 +40,10 @@ yq -r '.groups[].rules[].expr' "$work/orilue.rules.yaml" |
 [[ -s "$work/metrics" ]] || fail "aucune metrique extraite des regles"
 
 collected() { # <ksm.json> <liste de metriques>
-  python3 -I - "$1" "$2" <<'PY'
+  python3 -I - "$1" "$2" "$repo_root/tests/lib" <<'PY'
 import json, re, sys
+sys.path.insert(0, sys.argv[3])
+from metric_relabel import relabel
 ksm = json.load(open(sys.argv[1]))
 names = open(sys.argv[2]).read().split()
 bad = []
@@ -54,17 +56,8 @@ for name in names:
     for pattern in ksm.get("metricDenylist") or []:
         if re.search(pattern, name):
             bad.append(f"{name} : ecartee par metricDenylist")
-    for rule in rules:
-        if rule.get("action") not in ("drop", "keep"):
-            continue
-        labels = {"__name__": name, "namespace": "orilue"}
-        if not set(rule["sourceLabels"]) <= set(labels):
-            bad.append(f"relabeling sur {rule['sourceLabels']} : controle a etendre")
-            continue
-        value = rule.get("separator", ";").join(labels[l] for l in rule["sourceLabels"])
-        matched = re.fullmatch(rule.get("regex", "(.*)"), value) is not None
-        if matched == (rule["action"] == "drop"):
-            bad.append(f"{name} : ecartee par metricRelabelings")
+    if relabel(rules, {"__name__": name, "namespace": "orilue"}) is None:
+        bad.append(f"{name} : ecartee par metricRelabelings")
 print("\n".join(bad))
 sys.exit(1 if bad else 0)
 PY
