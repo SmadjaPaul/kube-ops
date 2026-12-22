@@ -5,6 +5,21 @@ driver:
     leastPrivileged: true
 falcosidekick:
   enabled: true
+  # PLT-1030: critical events and above go to the existing Alertmanager, which
+  # already owns the phone receiver (no extra secret here). The dedicated route
+  # `alertname = FalcoCritical` lives in monitoring/prometheus-stack/values.yaml.
+  # Each event becomes a distinct alert (the event time is a label), so the
+  # route limits the rate, not falcosidekick. expireafter (2 h) stays above the
+  # route group_interval (1 h): an event that arrives between two sends is still
+  # firing at the next one. API v1 no longer exists in Alertmanager.
+  config:
+    alertmanager:
+      hostport: http://kube-prometheus-stack-alertmanager.monitoring.svc.cluster.local:9093
+      endpoint: /api/v2/alerts
+      minimumpriority: critical
+      expireafter: "7200"
+      extralabels: "alertname:FalcoCritical,automation:human"
+      extraannotations: "runbook_url:https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#falcocritical"
   podSecurityContext:
     runAsNonRoot: true
     runAsUser: 65534
@@ -39,3 +54,61 @@ serviceMonitor:
   selector:
     matchLabels:
       app.kubernetes.io/name: falco
+# PLT-1030: local rules, mounted by the chart in /etc/falco/rules.d and loaded
+# after falco_rules.yaml. Validated with the Falco binary of the deployed chart
+# (tests/harness/falco-alerting-contract-test.sh).
+customRules:
+  homelab_rules.yaml: |-
+    # CI runners (ARC) download and execute tools by design (154k events in 6 h
+    # measured in PLT-212): the two critical rules that match this normal work
+    # skip them. Every other rule, container escape included, still covers them.
+    - macro: arc_runner
+      condition: (k8s.ns.name startswith "arc-runners")
+
+    - macro: known_drop_and_execute_activities
+      condition: (arc_runner)
+      override:
+        condition: replace
+
+    - macro: known_memfd_execution_processes
+      condition: or arc_runner
+      override:
+        condition: append
+
+    - rule: Shell connected to network in container
+      desc: A shell in a container has its standard input or output redirected to a network socket (reverse shell pattern).
+      condition: >
+        evt.type in (dup, dup2, dup3) and container
+        and evt.rawres in (0, 1, 2)
+        and fd.type in (ipv4, ipv6)
+        and proc.name in (shell_binaries)
+        and not arc_runner
+      output: Shell connected to network in container | connection=%fd.name user=%user.name process=%proc.name parent=%proc.pname command=%proc.cmdline
+      priority: CRITICAL
+      tags: [homelab, container, network, mitre_execution, T1059]
+
+    - rule: Service account token read by command line tool
+      desc: A command line tool reads the Kubernetes service account token of its container. Applications read it through their client library.
+      condition: >
+        open_read and container
+        and (fd.name startswith /var/run/secrets/kubernetes.io/serviceaccount
+             or fd.name startswith /run/secrets/kubernetes.io/serviceaccount)
+        and fd.name endswith /token
+        and proc.name in (cat, head, tail, grep, sed, awk, base64, xxd, od, strings, cp, dd, tar, curl, wget, nc, ncat, socat)
+        and not arc_runner
+      output: Service account token read by command line tool | file=%fd.name user=%user.name process=%proc.name parent=%proc.pname command=%proc.cmdline
+      priority: CRITICAL
+      tags: [homelab, container, k8s, mitre_credential_access, T1528]
+
+    - rule: Cryptocurrency miner in container
+      desc: A container starts a known miner, or a process whose arguments use the Stratum mining protocol.
+      condition: >
+        spawned_process and container
+        and (proc.name in (xmrig, xmr-stak, minerd, cpuminer, ethminer, nbminer, lolMiner)
+             or ((proc.cmdline contains "stratum+tcp:" or proc.cmdline contains "stratum+ssl:"
+                  or proc.cmdline contains "stratum2+tcp:" or proc.cmdline contains "stratum2+ssl:")
+                 and not proc.name in (shell_binaries, grep, rg, sed, awk, git)))
+        and not arc_runner
+      output: Cryptocurrency miner in container | user=%user.name process=%proc.name parent=%proc.pname command=%proc.cmdline
+      priority: CRITICAL
+      tags: [homelab, container, process, mitre_impact, T1496]

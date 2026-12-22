@@ -280,3 +280,5 @@ tests/harness/runtime-inventory-test.sh
 tests/harness/runtime-smoke-test.sh
 tests/harness/trilium-probe-test.sh
 tests/harness/v1-contract-scope-test.sh
+# PLT-1030 : Falco vers Alertmanager (sortie, route, regles locales chargees), lu dans le rendu des charts.
+tests/harness/falco-alerting-contract-test.sh

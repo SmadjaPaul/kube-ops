@@ -163,6 +163,11 @@ PLT-664 (top 5 du bruit d'alertes, 30/11/2026) : `ArgoCDOrphanedResourcesPresent
 - **Première vérification** : `logs --previous` du pod.
 - **Action** : traiter la cause (lease perdue, etcd lent). Vérifier les webhooks en fail-open.
 
+### FalcoCritical
+- **Signal** : Falco a vu un événement de priorité critical ou plus dans un conteneur ou sur le nœud. Le titre de l'alerte est le nom de la règle ; la description donne le namespace, le pod et la commande. Envoyée par falcosidekick, sans règle Prometheus (PLT-1030) : un message immédiat par règle et namespace, puis au plus un par heure.
+- **Première vérification** : identifier le pod et la commande, puis `describe pod` et `logs`. Chercher un déploiement, une session d'administration ou une tâche connue à la même heure.
+- **Action** : si l'événement est attendu, exclure ce cas précis dans `customRules` (`k8s/infrastructure/security/falco/falco-values.yaml`), jamais la règle entière. S'il est inexpliqué, isoler l'application (NetworkPolicy ou zéro réplica par Git), garder les journaux, renouveler ses secrets.
+
 ### KyvernoWebhookCertExpiring
 - **Signal** : le certificat TLS du webhook Kyverno (`kyverno-svc`) expire dans moins de 7 jours (sonde blackbox, PLT-470).
 - **Première vérification** : `get pods -n kyverno` ; les contrôleurs Kyverno renouvellent ce certificat seuls : vérifier que le contrôleur d'admission tourne et que ses journaux ne montrent pas d'erreur de renouvellement.

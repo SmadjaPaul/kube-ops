@@ -473,6 +473,14 @@ alertmanager:
         # exported to Grafana Cloud); only their duplicate notification stops.
         - receiver: 'null'
           matchers: ['alertname =~ "VeleroBackupNotRunRecently|VeleroScheduleNeverSucceeded|VeleroScheduleNoSuccess"']
+        # PLT-1030: Falco events pushed by falcosidekick (critical and above). The
+        # labels carry the event time, so each event is a new alert: one message
+        # at once per rule and namespace, then at most one per hour.
+        - receiver: ntfy-critical
+          matchers: ['alertname = FalcoCritical']
+          group_by: [alertname, rule, k8s_ns_name]
+          group_interval: 1h
+          repeat_interval: 12h
         - receiver: ntfy-critical
           matchers: ['severity = critical']
           group_by: [namespace, alertname]
