@@ -133,7 +133,7 @@ Le digest effectivement chargé reste à vérifier par un observateur autorisé 
 `agentType: "pi"`, `metadata.agentOptions.piModel` et
 `metadata.agentOptions.credential: "secret:<id>"` à l'API Optio. `autoMerge` reste à
 `false` (`autoResume` aussi, sauf la reprise native d'agent-harness ci-dessous), et `maxRetries` vaut `0`. La session Pi ouvre une PR sans la fusionner. Pi reçoit les mêmes alias
-Agentgateway `text/strong` et `code/frontier` que les tâches existantes.
+Agentgateway (`text/strong`) que les tâches existantes ; `code/frontier` n'est admis par aucune clé Optio.
 L'export Atlas peut ajouter des exceptions de merge humain, y compris pour les tâches qui restent sur Claude.
 
 **Admission et observation runtime**
