@@ -1,9 +1,6 @@
-# TEMPORARY (PLT-637, 2026-12-01; return to the PLT-607 values 5 / 1250m / 3Gi / 3Gi / 10 / 12Gi / 20Gi
-# with maxRunners 3, review by 2026-12-15): seven runner pods at most (CI scale set 5, agents 1,
-# sentinel 1), same per-pod sizes. PLT-607: five runner pods at most (CI scale set 3, agents 1, sentinel 1), each 250m / 512Mi
-# requested, 2 CPU / 2Gi / 4Gi ephemeral limits. CPU requests, CPU limits, pod count and the
-# ephemeral limit are the exact sum; memory and ephemeral requests already cover five pods.
-# The former 750m cap dated from the resource constraint lifted by D-2026-11-20-03.
+# Four runner pods at most (CI scale set 2, agents 1, sentinel 1), each 250m / 512Mi / 512Mi ephemeral
+# requested and 2 CPU / 2Gi / 4Gi ephemeral limits: every value is the exact sum.
+# Change it together with the maxRunners of the three scale sets.
 apiVersion: v1
 kind: ResourceQuota
 metadata:
@@ -13,10 +10,10 @@ metadata:
     argocd.argoproj.io/sync-wave: "5"
 spec:
   hard:
-    pods: "7"
-    requests.cpu: 1750m
-    requests.memory: 4Gi
-    limits.cpu: "14"
-    limits.memory: 14Gi
-    requests.ephemeral-storage: 4Gi
-    limits.ephemeral-storage: 28Gi
+    pods: "4"
+    requests.cpu: "1"
+    requests.memory: 2Gi
+    limits.cpu: "8"
+    limits.memory: 8Gi
+    requests.ephemeral-storage: 2Gi
+    limits.ephemeral-storage: 16Gi
