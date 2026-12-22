@@ -24,6 +24,8 @@
 #   - un sous-check qui ne peut pas demarrer ne rend jamais la porte verte ;
 #   - compteur et durees par cas sont lus et publies (bilan, manifeste JSON, GATE_MANIFEST) ;
 #     un compteur incoherent fait rester la porte rouge ;
+#   - une sortie longue lue lentement par un tube arrive entiere, resume et manifeste compris, et le
+#     code de retour reste celui des sous-checks ;
 #   - l'union des parts de la CI est la liste entiere, sans doublon ; une part invalide ou vide est rouge ;
 #   - le check requis `v1-contract` attend tous les jobs et refuse tout resultat autre que success.
 set -euo pipefail
@@ -376,6 +378,25 @@ done
 run_launcher env CHECK_SHARD=3/3 node "$tmp/scripts/run-checks-parallel.mjs" --bash-list checks.list
 expect_rc 1
 
+# Une sortie plus longue que le tampon d'un tube, lue lentement : rien n'est perdu.
+printf 'head -c 300000 /dev/zero | tr "\\0" x | fold -w 100\necho\n' >"$tmp/tests/long.sh"
+for last in 0 3; do
+  printf 'echo MARK dernier\nexit %s\n' "$last" >"$tmp/tests/dernier.sh"
+  printf 'tests/long.sh\ntests/dernier.sh\n' >"$tmp/long.list"
+  rc=0
+  (cd "$tmp" && node scripts/run-checks-parallel.mjs --bash-list long.list) 2>&1 | { sleep 1; cat; } >"$tmp/long.out" || rc=$?
+  [[ "$rc" == "$((last > 0))" ]] || fail "reason=long_output_rc got=$rc last=$last"
+  grep -qx 'MARK dernier' "$tmp/long.out" || fail "reason=long_output_truncated missing=last_check"
+  grep -q '^total wall ' "$tmp/long.out" || fail "reason=long_output_truncated missing=summary"
+  [[ "$(tail -n 1 "$tmp/long.out")" == '::endgroup::' ]] || fail "reason=long_output_truncated missing=manifest_end"
+done
+
+# Un manifeste demande mais impossible a ecrire rend la porte rouge, meme si tout passe.
+printf 'tests/dernier.sh\n' >"$tmp/long.list"
+printf 'true\n' >"$tmp/tests/dernier.sh"
+run_launcher env GATE_MANIFEST="$tmp/package.json/manifest.json" node "$tmp/scripts/run-checks-parallel.mjs" --bash-list long.list
+expect_rc 1
+
 # Le check requis `v1-contract` attend tous les autres jobs et refuse tout resultat autre que success.
 [[ "$(yq -r '.jobs.validate.name, .jobs.validate["if"]' "$workflow")" == $'v1-contract\nalways()' ]] || fail "reason=final_job_conditional"
 [[ "$(yq -r '.jobs.validate.needs[]' "$workflow" | sort)" == "$(yq -r '.jobs | keys | .[] | select(. != "validate")' "$workflow" | sort)" ]] ||
@@ -394,4 +415,4 @@ if command -v shellcheck >/dev/null; then
   shellcheck -s bash "$test_file" || fail "reason=shellcheck_failed"
 fi
 
-echo "RUN_CHECKS_PARALLEL=PASS cases=19"
+echo "RUN_CHECKS_PARALLEL=PASS cases=22"
