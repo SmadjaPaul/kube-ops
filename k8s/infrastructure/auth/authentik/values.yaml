@@ -405,10 +405,8 @@ redis:
 
 prometheus:
   rules:
-    enabled: true
-    # Label attendu par le ruleSelector de kube-prometheus-stack.
-    labels:
-      release: kube-prometheus-stack
+    # Règles du dépôt : monitoring/prometheus-stack/authentik-rules.yaml.
+    enabled: false
 
 metrics:
   # -- deploy metrics service

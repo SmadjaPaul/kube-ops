@@ -114,3 +114,7 @@ PROMTOOL="$promtool" bash tests/harness/velero-backup-without-pod-volumes-promto
 # PLT-1013 : meme raison : le test promtool des alertes du pipeline Orilue n'a
 # pas d'autre etape CI ou promtool est installe.
 PROMTOOL="$promtool" bash tests/harness/orilue-pipeline-alerts-promtool-test.sh
+
+# Même raison : le test promtool des alertes Authentik n'a pas d'autre étape CI
+# où promtool est installé.
+PROMTOOL="$promtool" bash tests/harness/authentik-alerts-promtool-test.sh

@@ -1,0 +1,49 @@
+# Alertes Authentik. Elles remplacent celles du chart (`prometheus.rules`), qui ne portent ni
+# `automation` ni `runbook_url`. Écarts avec le chart 2026.11.0 :
+#   - PendingMigrations absente : Authentik n'exporte pas django_migrations_unapplied_total ;
+#   - FailedSystemTasks en warning, éteinte 30 min après la dernière erreur ;
+#   - recording rules absentes : rien ne les lit dans ce dépôt.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: authentik
+  namespace: monitoring
+  labels:
+    release: kube-prometheus-stack
+spec:
+  groups:
+    - name: authentik
+      rules:
+        - alert: NoWorkersConnected
+          expr: max (authentik_tasks_workers) < 1
+          for: 10m
+          labels:
+            severity: critical
+            automation: investigate
+          annotations:
+            runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#noworkersconnected
+            summary: Aucun worker Authentik connecté
+            description: Authentik ne voit aucun worker depuis 10 min. Les tâches de fond ne tournent plus.
+        - alert: DisconnectedOutposts
+          expr: sum by (outpost) (max without (pid) (authentik_outposts_connected{uid!~"specific.*"})) < 1
+          for: 30m
+          labels:
+            severity: critical
+            automation: investigate
+          annotations:
+            runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#disconnectedoutposts
+            summary: Outpost Authentik {{ $labels.outpost }} déconnecté
+            description: L'outpost {{ $labels.outpost }} n'a aucune instance connectée depuis 30 min.
+        # Une erreur dans les 30 dernières minutes et une autre dans les 90 minutes d'avant. Un
+        # `for: 2h` repartirait de zéro entre deux échecs d'une tâche horaire.
+        - alert: FailedSystemTasks
+          expr: >-
+            sum by (actor_name) (increase(authentik_tasks_errors_total[30m])) > 0
+            and sum by (actor_name) (increase(authentik_tasks_errors_total[90m] offset 30m)) > 0
+          labels:
+            severity: warning
+            automation: investigate
+          annotations:
+            runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#failedsystemtasks
+            summary: Tâche Authentik {{ $labels.actor_name }} en échec répété
+            description: La tâche {{ $labels.actor_name }} a échoué dans les 30 dernières minutes et déjà dans les 90 minutes d'avant.
