@@ -82,6 +82,8 @@ tests:
     input_series:
       - series: 'velero_backup_success_total{namespace="velero",schedule="velero-daily-databases",pod="velero-0"}'
         values: '0 1x30'
+      - series: 'velero_backup_success_total{namespace="velero",schedule="velero-daily-auth",pod="velero-0"}'
+        values: '0 1x30'
     alert_rule_test:
       - eval_time: 30m
         alertname: VeleroBackupWithoutPodVolumes
