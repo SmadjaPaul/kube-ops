@@ -141,7 +141,11 @@ mémoire partagée, même quand tu t'arrêtes sans travail. Un passage ne modifi
    k8s/infrastructure/security/agent-operator/, k8s/infrastructure/security/rhdh-readonly/, k8s/clusters/*/agent-operator/,
    k8s/clusters/*/agent-token-renewer/, k8s/clusters/*/guardrails/,
    k8s/applications/platform/optio/networkpolicy.yaml, k8s/applications/platform/optio/argocd-app.yaml,
-   k8s/applications/platform/optio/values.yaml, any rbac, role, rolebinding or secret store file).
+   k8s/applications/platform/optio/values.yaml, tests/harness/factory-review*, tests/harness/factory-merge*,
+   tests/harness/optio-review*, tests/harness/local-review*, tests/harness/review-runner*,
+   tests/harness/optio-pi-merge*, tests/harness/optio-pi-breaker-test.sh, tests/harness/optio-pr-scope*,
+   tests/agent-guard/, tests/policies/,
+   any rbac, role, rolebinding or secret store file).
 8. N'utilise aucun autre outil d'écriture : ni merge, ni suppression, ni modification, ni contrôle, ni message.
 9. Termine par un compte rendu court en français : tickets lus, tickets écartés avec la raison, tâche créée
    avec leurs identifiants, ou "aucune". Si une étape échoue, dis laquelle et ne crée rien de plus.

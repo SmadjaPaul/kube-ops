@@ -18,8 +18,15 @@
         "renovate.json*", "policy.yml", "scripts/policy_check.py", "scripts/budget.py",
         "factory/harnesses/pi/extensions/bash-and-path-guard.mjs", "factory/harnesses/pi/extensions/deny-all-tools.mjs",
         "factory/harnesses/pi/extensions/git-command-guard.mjs", "factory/harnesses/pi/extensions/loop-and-budget-guard.mjs",
-        "factory/harnesses/pi/extensions/secret-output-guard.mjs", "factory/harnesses/pi/review-verdict.mjs",
-        "factory/harnesses/pi/role-envelope.mjs", "factory/contracts/"] }
+        "factory/harnesses/pi/extensions/secret-output-guard.mjs", "factory/harnesses/pi/review-*.mjs", "factory/harnesses/pi/turn-budget.mjs",
+        "factory/harnesses/pi/role-envelope.mjs", "factory/contracts/",
+        "factory/role-release.json", "factory/scripts/measure-review.sh", "factory/scripts/review-eval.mjs",
+        "agents/eval/", "evals/", "scripts/verify_adoption.py", "tests/test_skillopt_loop.py", "tests/test_verify_adoption.py",
+        "tests/test_budget.py", "tests/budget.test.sh", "tests/test_evals_runner.py", "tests/evals-runner.test.sh",
+        "tests/*-guard.test.sh", "tests/test_ha_guard.py", "tests/test_policy.py", "tests/policy.test.sh", "tests/test_mcp_secret.py",
+        "tests/test_optio_pod_git_guard.py", "tests/test_factory_main_guard.py",
+        "factory/tests/", "factory/bench/worker-bench-corpus.json", "factory/scripts/worker-bench.mjs",
+        "codex/hooks.json", "scripts/optio_pod/", "scripts/factory_main_guard.py", "factory/agents/pr-reviewer/", "factory/agents/*/evals/"] }
     },
     {
       "repo": "SmadjaPaul/website", "base": "main", "enabled": true, "protection": "none", "review": "none",

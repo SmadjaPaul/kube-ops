@@ -167,6 +167,19 @@ readonly RESERVED_PATHS=(
   'k8s/applications/platform/optio/networkpolicy.yaml'
   'k8s/applications/platform/optio/argocd-app.yaml'
   'k8s/applications/platform/optio/values.yaml'
+  # Garde-fous de l’improver (PLT-982) : les tests qui gardent juges, mergeur et garde-fous
+  # d’agents sont réservés au merge humain, comme les garde-fous eux-mêmes.
+  # Les évals, juges, seuils d’adoption, hooks, permissions et budgets le sont déjà plus haut.
+  'tests/harness/factory-review*'
+  'tests/harness/factory-merge*'
+  'tests/harness/optio-review*'
+  'tests/harness/local-review*'
+  'tests/harness/review-runner*'
+  'tests/harness/optio-pi-merge*'
+  'tests/harness/optio-pi-breaker-test.sh'
+  'tests/harness/optio-pr-scope*'
+  'tests/agent-guard/'
+  'tests/policies/'
 )
 
 # Même consigne REVUE, dernière entrée : « any rbac, role, rolebinding or secret store file ».

@@ -110,10 +110,24 @@ test("chemins réservés du dépôt : refus path_outside_mandate ; policy-check 
   const harness = policyFor("SmadjaPaul/agent-harness").paths;
   for (const f of ["plugins/harness-core/hooks/secret-output-guard.py", "plugins/x/hooks/a.sh", "policy.yml", "scripts/policy_check.py",
     "renovate.json5", "factory/contracts/a.json", "factory/harnesses/pi/role-envelope.mjs", "plugins/harness-core/bin/mcp-secret.py",
+    "factory/role-release.json", "factory/scripts/measure-review.sh", "factory/scripts/review-eval.mjs",
+    "agents/eval/skillopt/loop.py", "agents/eval/corpus/alerts.json", "evals/scenarios/friction-add.json", "evals/run.py",
+    "scripts/verify_adoption.py", "tests/test_skillopt_loop.py", "tests/test_verify_adoption.py", "tests/test_budget.py",
+    "tests/budget.test.sh", "tests/test_evals_runner.py", "tests/evals-runner.test.sh", "tests/git-guard.test.sh",
+    "tests/secret-output-guard.test.sh", "tests/test_ha_guard.py", "tests/test_policy.py", "tests/policy.test.sh",
+    "tests/test_mcp_secret.py", "tests/test_optio_pod_git_guard.py", "tests/test_factory_main_guard.py",
+    "factory/tests/fixtures/review-corpus.json", "factory/tests/guard-parity.test.mjs",
+    "factory/bench/worker-bench-corpus.json", "factory/scripts/worker-bench.mjs",
+    "codex/hooks.json", "scripts/optio_pod/x.py", "scripts/factory_main_guard.py", "factory/harnesses/pi/turn-budget.mjs",
+    "factory/harnesses/pi/review-verdict.mjs", "factory/harnesses/pi/review-job.mjs", "factory/harnesses/pi/review-context.mjs",
+    "factory/agents/pr-reviewer/agent.yaml", "factory/agents/sre-incident-responder/evals/x.json",
     ".claude/settings.json", ".mcp.json", ".github/workflows/policy-check.yml", "AGENTS.md"]) {
     assert.equal(allowedPath(f, harness), false, f);
   }
-  for (const f of ["docs/headless-profile.md", "plugins/harness-core/skills/etat/SKILL.md", "factory/harnesses/pi/other.mjs", "tests/x.sh"]) {
+  for (const f of ["docs/headless-profile.md", "plugins/harness-core/skills/etat/SKILL.md", "factory/harnesses/pi/other.mjs", "tests/x.sh",
+    // Le joker reste dans son segment et respecte le début et la fin du nom.
+    "factory/harnesses/pi/preview-job.mjs", "factory/harnesses/pi/review-job.md", "factory/harnesses/pi/review-x/a.mjs",
+    "factory/agents/sre-incident-responder/agent.yaml", "factory/agents/a/b/evals.md"]) {
     assert.equal(allowedPath(f, harness), true, f);
   }
   assert.equal(allowedPath("terraform/github/kube-ops-main-ruleset.tf", policyFor("SmadjaPaul/homelab-infra").paths), false);
