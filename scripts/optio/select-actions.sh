@@ -10,11 +10,11 @@
 # Usage :
 #   bash scripts/optio/select-actions.sh --linear FILE --work FILE [--slots N]
 #                                 [--repos a,b] [--main-repo URL]
-#                                 [--hold-label LABEL --hold-reason TEXT] [--all-eligible]
+#                                 [--hold-label LABEL --hold-reason TEXT] [--all-eligible | --order]
 #
 # Entrées :
 #   --linear FILE  réponse GraphQL Linear, data.issues.nodes : identifier,
-#                  title, description, priority, createdAt, url, labels,
+#                  title, description, priority, sortOrder, createdAt, url, labels,
 #                  assignee, relations bloquantes et état du ticket bloquant.
 #                  Une relation de type blockedBy (dans relations) ou de type
 #                  blocks (dans inverseRelations) désigne le ticket bloquant.
@@ -38,6 +38,13 @@
 #   --all-eligible PLT-993 : « create_tasks » porte tous les tickets éligibles, dans l'ordre, sans
 #                  limite de places, avec « max_per_pass » : le dispatch applique les places
 #                  après les plafonds de quota.
+#   --order        PLT-1058 : rend seulement {"order":[...]}, tous les tickets de --linear dans
+#                  l'ordre de prise, sans filtre. C'est le seul tri : triage.py l'appelle.
+#
+# Ordre de prise (PLT-1058) : Urgent d'abord ; puis les tickets que Paul a rangés (label Linear
+# « Rangé »), dans l'ordre manuel de Linear (sortOrder, le plus petit d'abord), puis priorité et
+# ancienneté ; puis tous les autres par priorité, palier, tickets débloqués et ancienneté.
+# sortOrder existe pour chaque ticket : sans le label, il ne dit rien d'un choix de Paul.
 #
 # Sortie (stdout, une ligne JSON) :
 #   {"create_tasks":[...],
@@ -133,6 +140,7 @@ main_repo="github.com/smadjapaul/kube-ops"
 hold_label=""
 hold_reason=""
 all_eligible=false
+order_only=false
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -169,6 +177,10 @@ while [ "$#" -gt 0 ]; do
       ;;
     --all-eligible)
       all_eligible=true
+      shift
+      ;;
+    --order)
+      order_only=true
       shift
       ;;
     --main-repo)
@@ -346,12 +358,22 @@ def unblocks_count:
    | select((.state | norm_state | finished_state) | not)]
   | length;
 
+# PLT-1058 : seul tri des tickets, sur un ticket normalisé (voir « Ordre de prise » en tête).
+def order_key:
+  (.sortOrder != null and (.labels | map(lc) | index("rangé")) != null) as $ranked
+  | [(if .priority == 1 then 0 else 1 end),
+     (if $ranked then 0 else 1 end), (if $ranked then .sortOrder else 0 end),
+     (.priority | prio_rank),
+     (if $ranked then 0 else (.labels | palier_rank) end),
+     (if $ranked then 0 else (- .unblocks) end), .createdAt, .identifier];
+
 def norm_issue:
   {
     identifier: ((.identifier // "") | tostring),
     title: ((.title // "") | tostring),
     description: ((.description // "") | tostring),
     priority: ((.priority | as_int) // 0),
+    sortOrder: (.sortOrder | if type == "number" then . else null end),
     createdAt: ((.createdAt // "") | tostring),
     url: ((.url // "") | tostring),
     labels: (.labels | norm_labels),
@@ -418,7 +440,8 @@ def quota_failure:
 | (if ($raw_issues | type) == "object" then ($raw_issues.nodes // [])
    elif ($raw_issues | type) == "array" then $raw_issues
    else [] end) as $issue_nodes
-| (if ($W | type) == "array" then $W
+| if $order_only then {order: ([$issue_nodes[] | norm_issue] | sort_by(order_key) | map(.identifier))} else (
+  (if ($W | type) == "array" then $W
    elif ($W | type) == "object" then ($W.works // [])
    else [] end) as $work_nodes
 | ([$work_nodes[] | norm_work]) as $works
@@ -499,8 +522,7 @@ def quota_failure:
 
 | $free_slots as $remaining
 | ([$decided[] | select(.skip_reason == null)]) as $eligible
-| ($eligible | sort_by([(.priority | prio_rank), (.labels | palier_rank), (- .unblocks),
-                        .createdAt, .identifier])) as $ordered
+| ($eligible | sort_by(order_key)) as $ordered
 | (if $all_eligible then $ordered else $ordered[0:$max_per_pass][0:$remaining] end) as $tasks
 
 # --- sortie stable ---------------------------------------------------------
@@ -526,6 +548,7 @@ def quota_failure:
               | sort_by(.id))
   }
   + (if $all_eligible then {max_per_pass: $max_per_pass} else {} end)
+) end
 JQ
 
 decision="$(jq -c -n \
@@ -541,6 +564,7 @@ decision="$(jq -c -n \
   --argjson max_attempts "$MAX_TICKET_ATTEMPTS" \
   --argjson max_tasks "$MAX_TICKET_TASKS" \
   --argjson max_per_pass "$MAX_PER_PASS" \
+  --argjson order_only "$order_only" \
   --argjson all_eligible "$all_eligible" \
   --arg hold_label "$hold_label" \
   --arg hold_reason "$hold_reason" \

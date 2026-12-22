@@ -146,10 +146,10 @@ ISSUES_QUERY = """query OptioTriage($after: String) {
       state: { type: { in: ["backlog", "unstarted", "started"] } } }) {
     pageInfo { hasNextPage endCursor }
     nodes {
-      id identifier title description priority createdAt startedAt url
+      id identifier title description priority sortOrder createdAt startedAt url
       team { id key }
       state { id type name }
-      labels(first: 20) { nodes { id name } }
+      labels(first: 50) { nodes { id name } }
       assignee { id }
       parent { identifier }
       children(first: 20) { nodes { identifier state { type } } }
@@ -294,30 +294,6 @@ def open_blockers(issue):
         if relation.get("type") == "blocks" and (other.get("state") or {}).get("type") in OPEN_TYPES + ("triage",):
             found.append(other.get("identifier"))
     return found
-
-
-def unblocks(issue):
-    return sum(
-        1 for relation in nodes(issue.get("relations"))
-        if relation.get("type") == "blocks"
-        and ((relation.get("relatedIssue") or {}).get("state") or {}).get("type") in OPEN_TYPES
-    )
-
-
-def palier_rank(issue):
-    for name in label_names(issue):
-        if name == "P0":
-            return 0
-        if re.fullmatch(r"J[1-7]", name):
-            return int(name[1])
-    return 8
-
-
-def order_key(issue):
-    """Atlas priorities.yaml: priority, palier, number of tickets unblocked, age."""
-    priority = issue.get("priority") or 0
-    return (priority if priority in (1, 2, 3, 4) else 5, palier_rank(issue),
-            -unblocks(issue), issue.get("createdAt") or "", issue["identifier"])
 
 
 def pi_quota(message):
@@ -499,6 +475,8 @@ def already_triaged(issue, now=None):
 
 
 class Triage:
+    rank = {}  # PLT-1058: ticket -> place in the selector order
+
     def __init__(self, args, env, transport=http, now=None):
         self.args = args
         self.env = env
@@ -594,6 +572,28 @@ class Triage:
         with open(target, "w", encoding="utf-8") as handle:
             handle.write(text)
         return target
+
+    def read_order(self):
+        """PLT-1058: the only sort is the selector's (select-actions.sh --order). A failure is a visible error and
+        keeps the order Linear returned."""
+        linear_file, work_file = (os.path.join(self.work, name) for name in ("order.json", "order-work.json"))
+        with open(linear_file, "w", encoding="utf-8") as handle:
+            json.dump({"data": {"issues": {"nodes": self.issues}}}, handle)
+        with open(work_file, "w", encoding="utf-8") as handle:
+            handle.write("[]")
+        try:
+            result = subprocess.run(
+                ["bash", self.selector, "--linear", linear_file, "--work", work_file, "--order"],
+                capture_output=True, text=True, timeout=120, env={"PATH": self.env.get("PATH", os.defpath)})
+            if result.returncode != 0:
+                raise ValueError(result.stderr)
+            self.rank = {identifier: place for place, identifier in enumerate(json.loads(result.stdout)["order"])}
+        except (OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired) as error:
+            self.counts["errors"] += 1
+            self.journal.append(f"ordre de prise illisible, ordre de Linear gardé : {clean(str(error), 200)}")
+
+    def order(self, issue):
+        return self.rank.get(issue["identifier"], len(self.rank))
 
     def select(self, issues):
         """Runs the dispatch selector: what it would refuse is never labelled. {id: reason}."""
@@ -901,7 +901,7 @@ class Triage:
 
     def reconcile(self):
         written = 0
-        for issue in sorted(self.issues, key=order_key):
+        for issue in sorted(self.issues, key=self.order):
             identifier, names = issue["identifier"], label_names(issue)
             started = issue["state"]["type"] == "started"
             if not started and "wip:optio" not in names:
@@ -1247,7 +1247,7 @@ class Triage:
                 excluded["already_triaged"] += 1
                 continue
             pool.append(issue)
-        pool.sort(key=order_key)
+        pool.sort(key=self.order)
         self.journal.append("triage_candidate_filters=" + json.dumps({
             "mode": "rejudge" if rejudge else "new", "total": len(self.issues),
             "excluded": excluded, "eligible": len(pool), "linked_task_tickets": linked_task_tickets},
@@ -1547,7 +1547,7 @@ class Triage:
             if self.pr_live(issue):
                 continue
             pool.append(issue)
-        pool.sort(key=order_key)
+        pool.sort(key=self.order)
         return pool[:MAX_SUPERVISE]
 
     def pr_live(self, issue):
@@ -1673,7 +1673,7 @@ class Triage:
         """PLT-659: one notice on a parent in progress, or split by the triage, whose sub-tickets are all finished.
         Before reconcile(), which puts an old parent back to Todo as an orphan. Never a closure: the native Linear setting « Parent auto-close » is the only automatic one."""
         sent = 0
-        for issue in sorted(self.issues, key=order_key):
+        for issue in sorted(self.issues, key=self.order):
             kinds = [c["state"]["type"] for c in nodes(issue.get("children"))]
             split = any(verdict_of(m) == "split" for m in triage_comments(issue))
             if (not kinds or len(kinds) >= 20 or "completed" not in kinds or sent >= MAX_PARENT_NOTICES  # 20: one page
@@ -1705,6 +1705,7 @@ class Triage:
         with open(instructions_file, encoding="utf-8") as handle:
             supervisor = re.search(r"Consigne SUPERVISEUR :\s*\n<<<\n(.*?)\n>>>", handle.read(), re.S)
         self.fetch()
+        self.read_order()
         self.finished_parents()
         self.reconcile()
         self.quota_hold = self.read_quota()
