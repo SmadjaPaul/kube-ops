@@ -173,7 +173,7 @@ longhorn_volume() { # longhorn_volume <agrégat instantané>
 # Le nom du PVC éphémère est `<pod runner>-<volume>` : mêmes suffixes que le pod.
 longhorn_vector="label_replace(max by (volume, pvc_namespace, pvc) (longhorn_volume_write_throughput{pvc_namespace=~\"${ns_regex}\",pvc=~\"(${pod_regex})-runner-.+\"}), \"pod\", \"\$1\", \"pvc\", \"(.+)\")"
 writes_vector="increase(container_fs_writes_bytes_total{namespace=~\"${ns_regex}\",pod=~\"(${pod_regex})-.+\",container!=\"\",container!=\"POD\"}[${days}d])"
-oom_vector="max_over_time(kube_pod_container_status_last_terminated_reason{reason=\"OOMKilled\",namespace=~\"${ns_regex}\",pod=~\"(${pod_regex})-.+\"}[${days}d])"
+oom_vector="max_over_time(kube_pod_container_status_terminated_reason{reason=\"OOMKilled\",namespace=~\"${ns_regex}\",pod=~\"(${pod_regex})-.+\"}[${days}d])"
 evictions_vector="max_over_time(kube_pod_status_reason{reason=\"Evicted\",namespace=~\"${ns_regex}\",pod=~\"(${pod_regex})-.+\"}[${days}d])"
 
 query_writes_workload="$(longhorn_volume "sum by (workload) ($(attribute_workload "$longhorn_vector"))")"
@@ -381,7 +381,7 @@ if [[ -n "$input" ]]; then
   source_line="- Source : fichier local \`$(basename "$input")\` (réponses Prometheus enregistrées, mode hors ligne \`--input\`). Ce n'est pas une lecture du cluster : ce rapport ne prouve rien au niveau RUNTIME."
   origin_line="- Valeurs non relues sur le cluster \`$cluster\` : elles valent ce que vaut le fichier."
 else
-  source_line="- Source : Prometheus (volumes Longhorn \`longhorn_volume_write_throughput\`, couche conteneur cAdvisor \`container_fs_writes_bytes_total\`, kube-state-metrics \`kube_pod_container_status_last_terminated_reason\` et \`kube_pod_status_reason\`), cluster \`$cluster\`, via le proxy de lecture \`scripts/kubectl-ro.sh\`."
+  source_line="- Source : Prometheus (volumes Longhorn \`longhorn_volume_write_throughput\`, couche conteneur cAdvisor \`container_fs_writes_bytes_total\`, kube-state-metrics \`kube_pod_container_status_terminated_reason\` et \`kube_pod_status_reason\`), cluster \`$cluster\`, via le proxy de lecture \`scripts/kubectl-ro.sh\`."
   origin_line="- Aucune mesure physique de l'hôte : les valeurs viennent des métriques du cluster."
 fi
 

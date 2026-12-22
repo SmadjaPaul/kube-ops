@@ -247,13 +247,24 @@ kube-state-metrics:
       http:
         interval: 45s
       # PLT-470: ephemeral ARC runner pods (one per job) and their per-pod
-      # series churn ~5k series per 2 h in the head. No rule reads them;
-      # runner concurrency is read from kube_resourcequota and gha_* (Alloy).
+      # series churn ~5k series per 2 h in the head; runner concurrency is
+      # read from kube_resourcequota and gha_* (Alloy).
+      # PLT-1000: ci-writes-rules.yaml reads two of them, OOMKilled containers
+      # and Evicted pods. RE2 has no negation: mark these two, drop the other
+      # kube_pod_* series, remove the mark.
       metricRelabelings:
-        - action: drop
-          sourceLabels: [__name__, namespace]
+        - action: replace
+          sourceLabels: [__name__, namespace, reason]
           separator: ";"
-          regex: "kube_pod_.*;arc-runners.*"
+          regex: "kube_pod_container_status_terminated_reason;arc-runners.*;OOMKilled|kube_pod_status_reason;arc-runners.*;Evicted"
+          targetLabel: ci_reason_kept
+          replacement: "1"
+        - action: drop
+          sourceLabels: [__name__, namespace, ci_reason_kept]
+          separator: ";"
+          regex: "kube_pod_.*;arc-runners.*;"
+        - action: labeldrop
+          regex: ci_reason_kept
   # PLT-212 lot 1: families with no consumer in live rules or in the repo
   # (rules, dashboards, scripts). kube_replicaset_owner, kube_pod_status_*
   # used by alerts and kube_pod_container_status_* stay exported.
@@ -277,7 +288,7 @@ kube-state-metrics:
     # Revue séries 2026-11-23 (lot 2): ~9.5k series with no reader (kube_secret_*
     # also exposes Secret metadata). Alerts keep kube_pod_status_*,
     # kube_pod_container_status_{ready,restarts_total,waiting_reason,
-    # last_terminated_reason}, kube_job_status_*, kube_deployment_status_*.
+    # terminated_reason,last_terminated_reason}, kube_job_status_*, kube_deployment_status_*.
     # The regex is matched unanchored by kube-state-metrics: without the final
     # `$`, `pod_container_status_waiting` also dropped `..._waiting_reason`
     # (KubePodCrashLooping, KubeContainerWaiting) and `deployment_status_replicas`

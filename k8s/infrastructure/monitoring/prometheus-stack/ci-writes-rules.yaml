@@ -89,14 +89,15 @@ spec:
             sum by (namespace) (
               increase(container_fs_writes_bytes_total{namespace=~"arc-runners|arc-runners-website|arc-runners-agent-harness|arc-runners-kube-ops-pr|arc-runners-kube-ops",container!="",container!="POD"}[1d])
             )
-        # OOMKilled : la raison du dernier conteneur terminé est une jauge, on
-        # retient le maximum de la fenêtre puis on compte les pods.
+        # OOMKilled : la raison de fin du conteneur est une jauge, on retient le
+        # maximum de la fenêtre puis on compte les pods. Un runner ne redémarre pas
+        # (restartPolicy Never) : `last_terminated_reason` n'existe jamais pour lui.
         - record: kubeops:ci_oom_kills:1d
           expr: |
             count by (workload) (
               label_replace(
                 label_replace(
-                  max_over_time(kube_pod_container_status_last_terminated_reason{reason="OOMKilled",namespace=~"arc-runners|arc-runners-website|arc-runners-agent-harness|arc-runners-kube-ops-pr|arc-runners-kube-ops",pod=~"(homelab-infra-ci-arc|website-ci-arc|agent-harness-ci-arc|kube-ops-pr-ci-arc|kube-ops-ci-arc)-.+"}[1d]) > 0,
+                  max_over_time(kube_pod_container_status_terminated_reason{reason="OOMKilled",namespace=~"arc-runners|arc-runners-website|arc-runners-agent-harness|arc-runners-kube-ops-pr|arc-runners-kube-ops",pod=~"(homelab-infra-ci-arc|website-ci-arc|agent-harness-ci-arc|kube-ops-pr-ci-arc|kube-ops-ci-arc)-.+"}[1d]) > 0,
                   "workload", "$1", "pod", "^(homelab-infra-ci)-arc-.+$"),
                 "workload", "$1", "pod", "^(website|agent-harness|kube-ops-pr|kube-ops)-ci-arc-.+$")
             )

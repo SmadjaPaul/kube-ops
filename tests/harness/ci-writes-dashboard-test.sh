@@ -17,6 +17,7 @@ cd "$repo_root"
 dashboard='k8s/infrastructure/monitoring/prometheus-stack/grafana-ci-writes.yaml'
 rules='k8s/infrastructure/monitoring/prometheus-stack/ci-writes-rules.yaml'
 kustomization='k8s/infrastructure/monitoring/prometheus-stack/kustomization.yaml'
+prom_values='k8s/infrastructure/monitoring/prometheus-stack/values.yaml'
 arc_root='k8s/optional'
 
 fail() {
@@ -32,7 +33,8 @@ command -v jq >/dev/null || fail "reason=jq_required"
 
 json="$(mktemp)"
 rules_json="$(mktemp)"
-trap 'rm -f "$json" "$rules_json"' EXIT
+relabel_json="$(mktemp)"
+trap 'rm -f "$json" "$rules_json" "$relabel_json"' EXIT
 
 yq -r '.data["ci-writes.json"]' "$dashboard" >"$json"
 yq -o=json eval-all '[select(.kind == "PrometheusRule")]' "$rules" >"$rules_json"
@@ -140,11 +142,42 @@ jq -e '[.[0].spec.groups[].rules[].expr | select(contains("sum_over_time(")) | c
 # Les quatre familles de métriques mesurées (Longhorn, cAdvisor et
 # kube-state-metrics).
 for family in longhorn_volume_write_throughput container_fs_writes_bytes_total \
-  kube_pod_container_status_last_terminated_reason kube_pod_status_reason; do
+  kube_pod_container_status_terminated_reason kube_pod_status_reason; do
   jq -e --arg family "$family" \
     '[.[0].spec.groups[].rules[] | select(.record != null) | .expr] | any(contains($family))' \
     "$rules_json" >/dev/null || fail "reason=missing_metric_family family=$family"
 done
+
+# PLT-1000 : la collecte garde, dans arc-runners*, les deux séries lues ci-dessus et rien d'autre
+# de kube_pod_* ; les autres namespaces ne changent pas.
+yq -o=json '."kube-state-metrics".prometheus.monitor.metricRelabelings // ."kube-state-metrics".prometheus.monitor.http.metricRelabelings' \
+  "$prom_values" >"$relabel_json"
+python3 -I - "$repo_root/tests/lib" "$relabel_json" <<'PY' || fail "reason=scrape_relabeling file=$prom_values"
+import json, sys
+sys.path.insert(0, sys.argv[1])
+from metric_relabel import relabel
+
+rules = json.load(open(sys.argv[2]))
+OOM, POD = "kube_pod_container_status_terminated_reason", "kube_pod_status_reason"
+cases = [  # métrique, namespace, raison, gardée
+    (OOM, "arc-runners", "OOMKilled", True),
+    (OOM, "arc-runners-kube-ops-pr", "OOMKilled", True),
+    (OOM, "arc-runners", "Completed", False),
+    (POD, "arc-runners-website", "Evicted", True),
+    (POD, "arc-runners", "NodeLost", False),
+    ("kube_pod_info", "arc-runners", "", False),
+    ("kube_pod_info", "media", "", True),
+    (OOM, "media", "Error", True),
+    ("kube_job_failed", "arc-runners", "", True),
+]
+bad = []
+for name, namespace, reason, kept in cases:
+    series = {"__name__": name, "namespace": namespace, "reason": reason, "pod": "p"}
+    if relabel(rules, series) != (series if kept else None):
+        bad.append(f"{name} {namespace} {reason}")
+print("\n".join(bad))
+sys.exit(bool(bad))
+PY
 
 # Les deux formes de scale set doivent être attribuées : le scale set
 # `homelab-infra-ci-arc` se termine aussi par `-ci-arc` comme chaîne, une
