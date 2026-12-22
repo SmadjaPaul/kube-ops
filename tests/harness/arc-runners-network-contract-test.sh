@@ -141,4 +141,38 @@ grep -qxF "$(printf '2\tarc-runners\thomelab-infra-ci-arc\t10.0.20.51 reserved:w
 grep -q '^FLOW_SURVEY=COMPLETE reads=1 .*min_buffer_s=390$' <<<"$out" || { echo "FAIL: coverage"; echo "$out"; exit 1; }
 rc=0; out=$(FX_FAIL=1 bash scripts/arc-runner-flows.sh 0 1 2>/dev/null) || rc=$?
 [[ $rc == 1 && $out == *FLOW_SURVEY=PARTIAL* ]] || { echo "FAIL: a failed read must be PARTIAL"; exit 1; }
+# Lecture continue : meme tableau, duree bornee, PARTIAL si evenements perdus, flux coupe ou noeud indisponible.
+mkdir -p "$tmp/hbin"; cat >"$tmp/hbin/hubble" <<SH
+#!/usr/bin/env bash
+mode=\$(cat "$tmp/mode"); echo "\$*" >>"$tmp/hubble.log"
+[[ \$1 == --server && \$2 == 127.0.0.1:4245 && -z \${HUBBLE_SERVER:-} ]] || exit 9
+if [[ \$3 == status ]]; then [[ \$mode != down ]]; exit; fi
+[[ " \$* " == *" --follow "* && " \$* " == *" --to-ip 10.0.0.0/8 "* && " \$* " == *" --from-namespace arc-runners-website "* ]] || exit 9
+"$tmp/ro" hubble observe --from-namespace arc-runners-website --to-ip 10.0.0.0/8 x
+case \$mode in
+  lost) echo '{"lost_events":{"source":"HUBBLE_RING_BUFFER","num_events_lost":"7"}}' ;;
+  node) echo '{"node_status":{"state_change":"NODE_UNAVAILABLE"}}' ;;
+  cut) printf '{"flow":{"uuid":"tronq'; exit 1 ;;
+esac
+exec sleep 30
+SH
+chmod +x "$tmp/hbin/hubble"
+follow() { # MODE CODE ATTENDU
+  echo "$1" >"$tmp/mode"; : >"$tmp/hubble.log"; rc=0
+  out=$(PATH="$tmp/hbin:$PATH" HUBBLE_SERVER=ailleurs:1 ARC_FLOWS_SECONDS=2 ARC_FLOWS_TICK=1 bash scripts/arc-runner-flows.sh --follow 127.0.0.1:4245 5 2>/dev/null) || rc=$?
+  [[ $rc == "$2" && $out == *"$3"* ]] || { echo "FAIL: follow $1 (rc=$rc)"; echo "$out"; exit 1; }
+}
+follow ok 0 'FLOW_SURVEY=COMPLETE mode=follow flows=3 cuts=0 stalls=0 lost_events=0 node_errors=0'
+grep -qxF "$(printf '2\tarc-runners\thomelab-infra-ci-arc\t10.0.20.51 reserved:world\t8006\tFORWARDED\tclusterwide-dns-kubeapi')" <<<"$out" || { echo "FAIL: follow table"; echo "$out"; exit 1; }
+[[ $(grep -c -- --follow "$tmp/hubble.log") == 1 ]] || { echo "FAIL: one connection expected"; exit 1; }
+follow lost 1 'FLOW_SURVEY=PARTIAL mode=follow flows=3 cuts=0 stalls=0 lost_events=7'
+follow node 1 'node_errors=1'
+follow cut 1 'FLOW_SURVEY=PARTIAL'
+[[ $(grep -c -- --follow "$tmp/hubble.log") -ge 2 && $out == *$'\n2\tarc-runners\t'* ]] || { echo "FAIL: a cut stream must resume and keep its flows"; echo "$out"; exit 1; }
+follow down 2 ''
+for bad in "10.0.0.1:4245 5" "127.0.0.1:4245 0" "127.0.0.1:4245 999" "127.0.0.1 5"; do
+  # shellcheck disable=SC2086 # deux arguments
+  rc=0; PATH="$tmp/hbin:$PATH" bash scripts/arc-runner-flows.sh --follow $bad >/dev/null 2>&1 || rc=$?
+  [[ $rc == 2 ]] || { echo "FAIL: --follow $bad accepted"; exit 1; }
+done
 echo "ARC_RUNNER_FLOWS=PASS"

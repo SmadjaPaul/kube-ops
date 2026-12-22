@@ -12,6 +12,19 @@ Le premier nombre est la durée totale en minutes, le second la pause entre deux
 
 Hubble garde ses événements en mémoire, dans un tampon commun à tout le nœud. Sa durée dépend du débit : le script l'affiche à chaque lecture (`COVERAGE buffer_seconds`). `FLOW_SURVEY=PARTIAL` : un flux absent du tableau n'est pas la preuve qu'il n'existe pas.
 
+### Lecture continue
+
+Quand `COVERAGE buffer_seconds` est plus court qu'une lecture, le premier mode rend toujours `PARTIAL`. Utiliser alors une seule connexion continue. `scripts/kubectl-ro.sh` refuse `--follow` : ce mode est réservé à un agent admin mandaté par Paul, qui ouvre le tunnel par la voie d'administration (AGENTS.md, « Cluster access ») et le ferme après.
+
+```bash
+# Terminal 1, depuis homelab-infra
+just kubectl port-forward -n kube-system svc/hubble-relay --address 127.0.0.1 4245:80
+# Terminal 2, depuis kube-ops ; caffeinate garde le Mac éveillé
+caffeinate -i bash scripts/arc-runner-flows.sh --follow 127.0.0.1:4245 120 > arc-flows.tsv
+```
+
+Lancer les jobs après la ligne `FOLLOW=STARTED`. Le script n'ouvre aucun accès : il lit le tunnel local, 240 minutes au plus. Il rend `PARTIAL` si des événements sont perdus (`lost_events`), si le flux est coupé (`cuts`), si le poste s'endort (`stalls`) ou si un nœud ne répond plus (`node_errors`).
+
 Un relevé ne voit que les jobs qui tournent. Il doit couvrir un plan de chaque racine locale : Proxmox, UniFi, Home Assistant, Polyfin et AIOStreams, puis l'export quotidien de Home Assistant.
 
 Avant de fusionner un retrait d'accès :
