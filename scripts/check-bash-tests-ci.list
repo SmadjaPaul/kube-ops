@@ -217,6 +217,9 @@ tests/harness/pr-size-warning-test.sh
 # ecritures CI.
 tests/harness/ci-writes-dashboard-test.sh
 tests/harness/ci-write-measurement-test.sh
+# PLT-1000 : la CI joue le contrat des series kube_pod_* gardees a la collecte
+# pour les regles CI (CIRunnerOOMKilled, CIRunnerEvicted).
+tests/harness/ci-rules-scrape-drop-contract-test.sh
 tests/harness/mise-args-no-shell-reinterpretation-test.sh
 # PLT-1021 : la CI rend l'API de lecture Orilue et refuse tout import sans image epinglee par digest.
 tests/harness/orilue-api-dormant-contract-test.sh

@@ -217,13 +217,29 @@ kube-state-metrics:
       http:
         interval: 45s
       # PLT-470: ephemeral ARC runner pods (one per job) and their per-pod
-      # series churn ~5k series per 2 h in the head. No rule reads them;
-      # runner concurrency is read from kube_resourcequota and gha_* (Alloy).
+      # series churn ~5k series per 2 h in the head; runner concurrency is
+      # read from kube_resourcequota and gha_* (Alloy).
+      # PLT-1000: CIRunnerOOMKilled and CIRunnerEvicted read two of those
+      # series in arc-runners.* (ci-writes-rules.yaml):
+      # kube_pod_container_status_last_terminated_reason{reason="OOMKilled"}
+      # and kube_pod_status_reason{reason="Evicted"}. They are the only ones
+      # kept; every other kube_pod_*. series of arc-runners.* stays dropped.
+      # Contract: tests/harness/ci-rules-scrape-drop-contract-test.sh.
       metricRelabelings:
-        - action: drop
-          sourceLabels: [__name__, namespace]
+        # RE2 has no negative match, so the two read series are marked first,
+        # the rest of kube_pod_* is dropped, then the marker is removed.
+        - action: replace
+          sourceLabels: [__name__, namespace, reason]
           separator: ";"
-          regex: "kube_pod_.*;arc-runners.*"
+          regex: "kube_pod_container_status_last_terminated_reason;arc-runners.*;OOMKilled|kube_pod_status_reason;arc-runners.*;Evicted"
+          targetLabel: plt1000_kept_ci_reason
+          replacement: "1"
+        - action: drop
+          sourceLabels: [__name__, namespace, plt1000_kept_ci_reason]
+          separator: ";"
+          regex: "kube_pod_.*;arc-runners.*;"
+        - action: labeldrop
+          regex: "plt1000_kept_ci_reason"
   # PLT-212 lot 1: families with no consumer in live rules or in the repo
   # (rules, dashboards, scripts). kube_replicaset_owner, kube_pod_status_*
   # used by alerts and kube_pod_container_status_* stay exported.
