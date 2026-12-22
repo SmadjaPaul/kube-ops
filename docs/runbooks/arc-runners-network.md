@@ -27,32 +27,17 @@ Lancer les jobs après la ligne `FOLLOW=STARTED`. Le script n'ouvre aucun accès
 
 Un relevé ne voit que les jobs qui tournent. Il doit couvrir un plan de chaque racine locale : Proxmox, UniFi, Home Assistant, Polyfin et AIOStreams, puis l'export quotidien de Home Assistant.
 
-Avant de fusionner un retrait d'accès :
+La colonne `port` donne `icmp4/TYPE` pour un message ICMP. Un message ICMP vers le DNS n'est pas une requête DNS : chaque scale set a déjà sa règle DNS (TCP et UDP 53), exigée par le test.
 
-- chaque tranche du relevé finit par `FLOW_SURVEY=COMPLETE` ;
-- aucune ligne n'a `clusterwide-dns-kubeapi` seule dans `allowed_by`. Une telle ligne bloque la fusion : ajouter d'abord la règle précise, puis refaire le relevé.
+## Retirer un accès
 
-## Accès fermés : API Talos et SSH Proxmox
+Un ajout de règle se fait sans relevé. Un retrait passe par une PR séparée, pour un seul scale set à la fois, avec dans la même PR :
 
-Aucune règle n'ouvre l'API Talos (TCP 50000) aux runners. Un `plan` de `terraform/proxmox` ne la contacte pas ; un `apply` qui change la configuration des nœuds ou renouvelle le kubeconfig la contacte. Aucune règle n'ouvre non plus SSH (TCP 22) vers l'hôte Proxmox : le provider peut s'en servir pendant un `apply`, par exemple pour créer un disque de VM depuis une image. Avant un tel `apply` par la CI, ajouter une règle précise au scale set et la déclarer dans le test.
+- un relevé des jobs de ce scale set qui finit par `FLOW_SURVEY=COMPLETE` ; un relevé `PARTIAL` montre des flux, il ne prouve pas l'absence des autres ;
+- une explication pour chaque ligne qui n'a que `clusterwide-dns-kubeapi` dans `allowed_by` : une règle précise si un job en a besoin, sinon la raison ;
+- un retour arrière qui marche sans runner : les politiques Cilium s'additionnent, donc un manifeste temporaire séparé rend l'accès sans modifier l'objet géré par Argo CD ;
+- après la synchronisation Argo CD : un job réussi et aucun refus (`DROPPED`) pour ce scale set, avant de passer au suivant.
 
-## Retour arrière sans runner
+## API Talos et SSH Proxmox
 
-Les politiques Cilium s'additionnent. Un manifeste séparé rend l'ancien accès sans modifier l'objet géré par Argo CD, que `selfHeal` rétablirait. Geste réservé à Paul ou à un agent Mac mandaté :
-
-```bash
-git fetch origin main   # si GitHub ne répond pas, continuer avec la dernière copie locale
-f=$(mktemp)
-git show origin/main:docs/runbooks/arc-runners-network-rollback.yaml > "$f"
-cd ../homelab-infra
-just kubectl apply --dry-run=server -f "$f"   # doit réussir avant la suite
-just kubectl apply -f "$f"
-```
-
-L'essai `--dry-run=server` se fait aussi une fois avant la fusion, depuis la branche : il prouve que l'API accepte le manifeste.
-
-Ensuite, revert de la PR dans GitHub. Argo CD lit Git directement, sans runner. Quand le revert est synchronisé, supprimer le manifeste temporaire :
-
-```bash
-just kubectl delete ciliumclusterwidenetworkpolicy arc-runners-network-rollback
-```
+Les politiques des scale sets ne déclarent ni l'API Talos (TCP 50000) ni SSH (TCP 22) vers l'hôte Proxmox. Un `plan` de `terraform/proxmox` ne s'en sert pas. Un `apply` Talos depuis la CI est interdit (D-2026-11-24) et `tests/harness/arc-runners-no-talos-egress-test.sh` refuse toute règle vers cette API. Un `apply` Proxmox peut se servir de SSH, par exemple pour créer un disque de VM depuis une image : ajouter d'abord une règle précise au scale set et la déclarer dans le test.

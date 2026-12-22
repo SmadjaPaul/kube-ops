@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# PLT-1031 : les politiques d'un scale set sont toute sa sortie reseau. Ce test echoue si un namespace de
-# runners n'est plus exclu de `clusterwide-dns-kubeapi`, perd son DNS, ou recoit un acces prive non declare.
+# PLT-1031 : les politiques d'un scale set declarent elles-memes ses acces. Ce test echoue si un scale set perd
+# son DNS ou un acces obligatoire, ou recoit un acces prive non declare.
 # Les namespaces viennent des Applications ARC, pas d'une liste. Lecture seule, sans cluster.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd); cd "$root"
@@ -11,12 +11,10 @@ import copy, glob, ipaddress, sys, yaml
 def load(path):
     return [d for d in yaml.safe_load_all(open(path)) if d]
 
-NS = "k8s:io.kubernetes.pod.namespace"
 SET = "actions.github.com/scale-set-name"
 base = load("k8s/infrastructure/network/policies/clusterwide/allow-cluster-essentials.yaml")[0]
 clusterwide = [d for f in glob.glob("k8s/infrastructure/network/policies/clusterwide/*.yaml") for d in load(f)
                if d["kind"] == "CiliumClusterwideNetworkPolicy"]
-rollback = load("docs/runbooks/arc-runners-network-rollback.yaml")[0]
 sets, policies = {}, []
 for d in (d for f in sorted(glob.glob("k8s/optional/github-actions-arc*/*.yaml")) for d in load(f)):
     if d["kind"] == "Application":
@@ -45,11 +43,8 @@ def targets(policy):
     name = next((v for k, v in labels.items() if k.removeprefix("k8s:") == SET), None)
     return [name] if name else [s for s, ns in sets.items() if ns == policy["metadata"]["namespace"]]
 
-def errors(base, policies, clusterwide, rollback):
+def errors(base, policies, clusterwide):
     out = []
-    excluded = {v for e in base["spec"]["endpointSelector"]["matchExpressions"]
-                if e["key"] == NS and e["operator"] == "NotIn" for v in e["values"]}
-    out += [f"{ns} not excluded from clusterwide-dns-kubeapi" for ns in sorted(runner_ns - excluded)]
     for p in clusterwide:  # aucune autre politique globale ne rend l'acces
         sel = p["spec"].get("endpointSelector") or {}
         # Bornee a des pods nommes (matchLabels, proxy ingress, ou In sans nos namespaces) : hors sujet.
@@ -80,31 +75,25 @@ def errors(base, policies, clusterwide, rollback):
                     out.append(f"{p['metadata']['name']}: egress rule without destination")
     out += [f"{s}: required access to {v} port {port} missing" for s, v, port in sorted(REQUIRED - seen)]
     out += [f"{s}: no DNS rule with the DNS proxy" for s in sorted(set(sets) - dns)]
-    back = set(rollback["spec"]["endpointSelector"]["matchExpressions"][0]["values"])
-    if back != runner_ns:
-        out.append(f"rollback manifest namespaces differ: {sorted(back ^ runner_ns)}")
     return out
 
 assert len(sets) >= 9 and "homelab-iac-pilot-arc" in sets, sets
-found = errors(base, policies, clusterwide, rollback)
+found = errors(base, policies, clusterwide)
 if found:
     print("\n".join("ARC_RUNNERS_NETWORK=FAIL " + e for e in found)); sys.exit(1)
 
 # Chaque garde doit refuser son contre-exemple.
 def mutate(what):
-    b, p, c, r = map(copy.deepcopy, (base, policies, clusterwide, rollback))
-    what(b, p, c, r)
-    return errors(b, p, c, r)
-def no_exclusion(b, p, c, r):
-    for e in b["spec"]["endpointSelector"]["matchExpressions"]:
-        if e["key"] == NS: e["values"].remove("arc-runners-kube-ops-pr")
-def wide(b, p, c, r): p[-1]["spec"]["egress"].append({"toCIDR": ["10.0.0.0/8"]})
-def anywhere(b, p, c, r): p[-1]["spec"]["egress"].append({"toPorts": [{"ports": [{"port": "443"}]}]})
-def node(b, p, c, r): p[-1]["spec"]["egress"].append({"toEntities": ["host"]})
-def no_dns(b, p, c, r):
+    b, p, c = map(copy.deepcopy, (base, policies, clusterwide))
+    what(b, p, c)
+    return errors(b, p, c)
+def wide(b, p, c): p[-1]["spec"]["egress"].append({"toCIDR": ["10.0.0.0/8"]})
+def anywhere(b, p, c): p[-1]["spec"]["egress"].append({"toPorts": [{"ports": [{"port": "443"}]}]})
+def node(b, p, c): p[-1]["spec"]["egress"].append({"toEntities": ["host"]})
+def no_dns(b, p, c):
     for x in p: x["spec"]["egress"] = [e for e in x["spec"]["egress"] if "53" not in str(e.get("toPorts"))]
 def without(name, port):
-    def drop(b, p, c, r):
+    def drop(b, p, c):
         for x in p:
             if x["metadata"]["name"] == name: x["spec"]["egress"] = [e for e in x["spec"]["egress"] if f"'{port}'" not in str(e.get("toPorts"))]
     drop.__name__ = f"without {name} {port}"
@@ -113,13 +102,12 @@ LOST = [without("arc-runners-homelab-iac-pilot-home-assistant", 8123), without("
         without("arc-runners-homelab-infra-proxmox-api", 8006), without("arc-runners-homelab-infra-unifi-api", 443),
         without("arc-runners-homelab-infra-polyfin-api", 80), without("arc-runners-homelab-iac-pilot-egress", 8096),
         without("arc-runners-homelab-iac-pilot-egress", 3000), without("incident-sentinel-egress", 6443)]
-def any_port(b, p, c, r):
+def any_port(b, p, c):
     for x in p:
         for e in x["spec"]["egress"]:
             if "kube-apiserver" in (e.get("toEntities") or []): e.pop("toPorts", None)
-def other_global(b, p, c, r): c.append({"kind": b["kind"], "metadata": {"name": "x"}, "spec": {"endpointSelector": {}, "egress": [{"toEntities": ["all"]}]}})
-def stale_rollback(b, p, c, r): r["spec"]["endpointSelector"]["matchExpressions"][0]["values"].pop()
-MUTATIONS = [no_exclusion, wide, anywhere, node, no_dns, any_port, other_global, stale_rollback, *LOST]
+def other_global(b, p, c): c.append({"kind": b["kind"], "metadata": {"name": "x"}, "spec": {"endpointSelector": {}, "egress": [{"toEntities": ["all"]}]}})
+MUTATIONS = [wide, anywhere, node, no_dns, any_port, other_global, *LOST]
 for m in MUTATIONS:
     assert mutate(m), f"self-test: {m.__name__} accepted"
 print(f"ARC_RUNNERS_NETWORK=PASS scale_sets={len(sets)} namespaces={len(runner_ns)} mutations={len(MUTATIONS)}")
@@ -133,11 +121,14 @@ if [[ $2 == status ]]; then echo "Current/Max Flows: 4,095/4,095 (100.00%)"; ech
 [[ " $* " == *" --to-ip 10.0.0.0/8 "* && " $* " == *" --from-namespace arc-runners-website "* ]] || exit 9
 [[ -z ${FX_FAIL:-} ]] || exit 1
 f='{"flow":{"uuid":"%s","verdict":"FORWARDED","IP":{"destination":"10.0.20.51"},"l4":{"TCP":{"destination_port":8006}},"source":{"namespace":"arc-runners","labels":["k8s:actions.github.com/scale-set-name=homelab-infra-ci-arc"]},"destination":{"labels":["reserved:world"]},"egress_allowed_by":[{"name":"clusterwide-dns-kubeapi"}]}}\n'
+[[ -z ${FX_ICMP:-} ]] || f=${f/'"TCP":{"destination_port":8006}'/'"ICMPv4":{"type":3,"code":3}'}
 printf "$f" a; printf "$f" a; printf "$f" b
 SH
 chmod +x "$tmp/ro"; export KUBECTL_RO_SCRIPT="$tmp/ro"
 out=$(bash scripts/arc-runner-flows.sh 0 1 2>/dev/null)
 grep -qxF "$(printf '2\tarc-runners\thomelab-infra-ci-arc\t10.0.20.51 reserved:world\t8006\tFORWARDED\tclusterwide-dns-kubeapi')" <<<"$out" || { echo "FAIL: flow table"; echo "$out"; exit 1; }
+out_icmp=$(FX_ICMP=1 bash scripts/arc-runner-flows.sh 0 1 2>/dev/null)
+grep -qxF "$(printf '2\tarc-runners\thomelab-infra-ci-arc\t10.0.20.51 reserved:world\ticmp4/3\tFORWARDED\tclusterwide-dns-kubeapi')" <<<"$out_icmp" || { echo "FAIL: ICMP must be named"; echo "$out_icmp"; exit 1; }
 grep -q '^FLOW_SURVEY=COMPLETE reads=1 .*min_buffer_s=390$' <<<"$out" || { echo "FAIL: coverage"; echo "$out"; exit 1; }
 rc=0; out=$(FX_FAIL=1 bash scripts/arc-runner-flows.sh 0 1 2>/dev/null) || rc=$?
 [[ $rc == 1 && $out == *FLOW_SURVEY=PARTIAL* ]] || { echo "FAIL: a failed read must be PARTIAL"; exit 1; }

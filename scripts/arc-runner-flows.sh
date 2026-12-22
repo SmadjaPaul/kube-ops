@@ -4,7 +4,8 @@
 # Hubble garde ses evenements dans un tampon circulaire en memoire, commun a tout le noeud : une seule
 # lecture ne couvre que quelques instants. Ce script lit donc en boucle, dedoublonne par uuid, puis regroupe
 # par namespace, scale set, destination, port, verdict et politiques qui autorisent. Une ligne dont la seule
-# politique est `clusterwide-dns-kubeapi` est un besoin sans regle precise.
+# politique est `clusterwide-dns-kubeapi` n'a pas de regle precise : a expliquer avant tout retrait. La colonne port
+# donne `icmp4/TYPE` pour un message ICMP et `-` pour un flux sans protocole lu.
 #
 # Usage : bash scripts/arc-runner-flows.sh [MINUTES] [INTERVALLE_S]     (defaut 60 et 10)
 #   MINUTES : duree totale du releve ; INTERVALLE_S : pause entre deux lectures.
@@ -45,7 +46,8 @@ table() { # flux JSON (un par ligne) dans $tmp/all
       set: ([.source.labels[]? | select(test("actions.github.com/scale-set-name=")) | sub(".*="; "")] | first // "-"),
       dst: (if (.destination.namespace // "") != "" then .destination.namespace + "/" + (.destination.workloads[0].name // .destination.pod_name // "-")
             else .IP.destination + " " + ([.destination.labels[]? | select(startswith("reserved:"))] | join(",")) end),
-      port: ((.l4.TCP // .l4.UDP // {}).destination_port // "-" | tostring),
+      port: (.l4 // {} | if (.TCP // .UDP) then ((.TCP // .UDP).destination_port // "-" | tostring)
+             elif .ICMPv4 then "icmp4/\(.ICMPv4.type // 0)" elif .ICMPv6 then "icmp6/\(.ICMPv6.type // 0)" else "-" end),
       verdict: .verdict,
       by: ([.egress_allowed_by[]?, .egress_denied_by[]? | .name] | unique | join(",") | if . == "" then "-" else . end)})
     | group_by(.)[] | [length, .[0].ns, .[0].set, .[0].dst, .[0].port, .[0].verdict, .[0].by] | @tsv' "$tmp/all" | sort -rn
