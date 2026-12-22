@@ -70,7 +70,7 @@ spec:
                   claimName: homelab-infra-ci-tf-plugin-cache
             containers:
               - name: runner
-                image: ghcr.io/smadjapaul/arc-ci-runner:tools1-8c92d83@sha256:cae8e21a222d67682c5d3d18e50adcc53d6bf84941244073cdf5e4241ca91c5f
+                image: ghcr.io/smadjapaul/arc-ci-runner:tools1-a9dfb6a@sha256:896e342b0531e1e1897f2b7569599443924d774c4c9c93a0107fd511b3c0d8df
                 command: ["/home/runner/run.sh"]
                 volumeMounts:
                   - {name: work, mountPath: /home/runner/_work}

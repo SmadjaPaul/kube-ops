@@ -113,7 +113,7 @@ assert_yq "$homelab_runner_values | [.template.spec.volumes[] | select(has(\"per
 assert_yq "$homelab_runner_values | [.template.spec.containers[0].volumeMounts[] | select(.name == \"tf-plugin-cache\") | .mountPath] | join(\",\")" '/opt/tf-plugin-cache'
 assert_yq "$homelab_runner_values | .template.spec.containers[0].name" 'runner'
 assert_yq "$homelab_runner_values | .template.spec.containers[0].image" \
-  'ghcr.io/smadjapaul/arc-ci-runner:tools1-8c92d83@sha256:cae8e21a222d67682c5d3d18e50adcc53d6bf84941244073cdf5e4241ca91c5f'
+  'ghcr.io/smadjapaul/arc-ci-runner:tools1-a9dfb6a@sha256:896e342b0531e1e1897f2b7569599443924d774c4c9c93a0107fd511b3c0d8df'
 assert_yq "$homelab_runner_values | .template.spec.containers[0].securityContext.allowPrivilegeEscalation" 'false'
 assert_yq "$homelab_runner_values | .template.spec.containers[0].securityContext.seccompProfile.type" 'RuntimeDefault'
 
