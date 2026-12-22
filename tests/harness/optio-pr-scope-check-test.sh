@@ -127,7 +127,9 @@ for guard in scripts/optio/pr-gate.sh scripts/optio/pr-scope-check.sh scripts/op
   k8s/applications/platform/agentgateway/kustomization.yaml \
   tests/harness/factory-review-publish-test.sh tests/harness/factory-merge-decide.mjs \
   tests/harness/optio-pr-scope-check-test.sh tests/harness/local-review-sign-test.sh \
-  tests/agent-guard/secret-helpers-test.sh; do
+  tests/agent-guard/secret-helpers-test.sh tests/harness/optio-pr-gate-test.sh \
+  tests/harness/optio-pi-merge-test.sh tests/harness/optio-pr-scope-preflight-test.sh \
+  tests/policies/externalsecret-contract/x.yaml; do
   run_case "guard-${guard##*/}" "[{\"path\":\"$guard\",\"additions\":1,\"deletions\":0}]"
   expect_rc 1 "guard-${guard##*/}"
   expect_out "chemin réservé" "guard-${guard##*/}"
@@ -136,7 +138,7 @@ done
 
 # 1 ter. Verrou étroit (PLT-609) : chemins réservés avant le 02/12, désormais libres.
 for open_path in scripts/optio/dispatch.sh scripts/optio/triage.py scripts/optio/select-actions.sh \
-  docs/operations/optio-intake.md docs/operations/optio-dispatch.md tests/harness/optio-pr-gate-test.sh \
+  docs/operations/optio-intake.md docs/operations/optio-dispatch.md \
   tests/fixtures/optio-select/x.json .claude/skills/x/SKILL.md .justfile scripts/plan/x.sh docs/AGENTS.md \
   CODEOWNERS policy/baseline.tsv policies/x.yaml golden-paths/x.md docs/decisions.md \
   k8s/clusters/oracle-a1/media/x.yaml k8s/clusters/oracle-a1/README.md k8s/charts/platform-app/values.yaml \

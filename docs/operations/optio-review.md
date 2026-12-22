@@ -80,7 +80,7 @@ workflows et `renovate.json`, la racine Argo CD (`k8s/bootstrap/`, `k8s/clusters
 son contrôleur (`controllers/argocd/`, route comprise), l'authentification, les secrets (`external-secrets/`,
 `eso-k8s-store-guard.yaml`, manifestes de store de secrets), les fichiers RBAC (motifs de nom `rbac`, `role`, et par contenu : tout manifeste dont le patch contient
 `kind: (Cluster)Role(Binding)`, ou sans patch), les
-kustomizations parentes de ces dossiers, `policy/static/repo-contract.yaml` et les garde-fous d'agents : porte de merge
+kustomizations parentes de ces dossiers, `policy/static/repo-contract.yaml` et les garde-fous d'agents, avec leurs tests (PLT-982) : porte de merge
 et liste réservée, politiques de merge, d'admission et de disjoncteur, revue (`review-runner*`, motif gardé après le retrait de ces scripts par PLT-1002, `review-job-render.sh`, `review-bundle-render.sh`, verdict, cette page),
 enveloppe de rôle, `.claude/settings*`, `.optio/`, `argocd-app.yaml` et `values.yaml` d'Optio, isolation des pods d'agent, `agent-operator`, `agent-token-renewer` et `guardrails` par
 cluster, `renovate.json*`. La liste exacte est `RESERVED_PATHS` de `scripts/optio/pr-scope-check.sh`. Les autres chemins suivent la revue

@@ -143,7 +143,8 @@ mémoire partagée, même quand tu t'arrêtes sans travail. Un passage ne modifi
    k8s/applications/platform/optio/networkpolicy.yaml, k8s/applications/platform/optio/argocd-app.yaml,
    k8s/applications/platform/optio/values.yaml, tests/harness/factory-review*, tests/harness/factory-merge*,
    tests/harness/optio-review*, tests/harness/local-review*, tests/harness/review-runner*,
-   tests/harness/optio-pr-scope-check-test.sh, tests/agent-guard/,
+   tests/harness/optio-pr-gate*, tests/harness/optio-pi-merge*, tests/harness/optio-pr-scope*,
+   tests/agent-guard/, tests/policies/,
    any rbac, role, rolebinding or secret store file).
 8. N'utilise aucun autre outil d'écriture : ni merge, ni suppression, ni modification, ni contrôle, ni message.
 9. Termine par un compte rendu court en français : tickets lus, tickets écartés avec la raison, tâche créée

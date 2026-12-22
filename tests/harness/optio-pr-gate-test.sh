@@ -219,7 +219,7 @@ for guard in scripts/optio/pr-gate.sh scripts/optio/pr-scope-check.sh scripts/op
   fcheck "guard-${guard##*/}" 1 "$held" "[{\"filename\":\"$guard\",\"additions\":1,\"deletions\":0}]" '[]'
 done
 # PLT-609 : chemins ordinaires, réservés avant le 02/12, libres sans approbation.
-for open_path in scripts/optio/dispatch.sh docs/operations/optio-intake.md tests/harness/optio-pr-gate-test.sh \
+for open_path in scripts/optio/dispatch.sh docs/operations/optio-intake.md \
   docs/AGENTS.md k8s/infrastructure/security/kyverno/x.yaml k8s/clusters/oracle-a1/media/x.yaml; do
   fcheck "open-${open_path##*/}" 0 'périmètre factory : OK' "[{\"filename\":\"$open_path\",\"additions\":1,\"deletions\":0,\"patch\":\"@@ -1 +1 @@\\n-a: 1\\n+a: 2\"}]" '[]'
 done

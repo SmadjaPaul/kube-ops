@@ -103,8 +103,14 @@ registre pour les autres dépôts). Les branches `skillopt/` ne passent pas par 
 dans le registre.
 
 Une PR qui modifie une skill et un test ou une éval (`tests/`, `test/`, `evals/`, `agents/eval/`, `*.test.*`) dans
-le même diff est aussi refusée (`skill_and_test`). La règle juge une PR à la fois : deux PR successives relèvent
-de la revue.
+le même diff est aussi refusée (`skill_and_test`).
+
+Limites :
+
+- la règle juge une PR à la fois : deux PR successives relèvent de la revue ;
+- `skill_and_test` ne reconnaît une skill que sous un dossier `skills/` ;
+- `metrics/` d'agent-harness n'est pas réservé : des passages automatiques y écrivent leurs mesures ;
+- la revue contradictoire ci-dessous est une règle, aucun contrôle ne la vérifie.
 
 La liste `reserved` d'agent-harness a une jumelle, `policy.yml` de ce dépôt. Tout ajout ici demande une PR jumelle
 là-bas, réservée à Paul elle aussi. Ces règles prennent effet quand `MERGE_COMMIT`
