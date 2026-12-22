@@ -1,0 +1,46 @@
+# Restauration isolée de databases/pg-shared-homelab depuis R2. Pas d'archiveur WAL (spec.plugins
+# absent) : le drill n'écrit rien dans R2. Jamais la base vivante.
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: orilue-restore
+  namespace: orilue-restore-drill
+  labels:
+    backup.smadja.dev/restore-drill: "true"
+spec:
+  instances: 1
+  imageName: ghcr.io/cloudnative-pg/postgresql:18.4-standard-trixie@sha256:ebf3919504d7523a63e8e2fee9b051211de714644b36469275558c624afd50ec
+  # pg_dump d'orilue sous superutilisateur : CNPG génère orilue-restore-superuser, propre à la copie.
+  enableSuperuserAccess: true
+  postgresql:
+    parameters:
+      # Le journal serveur est collecté (Alloy -> Loki, 168 h). Un `CREATE USER MAPPING` en échec
+      # porte un mot de passe : ces réglages retirent le texte des instructions du journal. Le Job les
+      # répète par PGOPTIONS, qui prime sur un ALTER DATABASE ou ROLE restauré.
+      log_statement: none
+      log_min_error_statement: panic
+      log_min_duration_statement: "-1"
+      log_min_duration_sample: "-1"
+  bootstrap:
+    recovery:
+      source: pg-shared-live
+      database: app
+      owner: app
+  externalClusters:
+    - name: pg-shared-live
+      plugin:
+        name: barman-cloud.cloudnative-pg.io
+        parameters:
+          barmanObjectName: pg-shared-homelab-r2-ro
+          serverName: pg-shared-homelab
+  # longhorn-drill : le volume disparaît avec le PVC, aucune sauvegarde Longhorn.
+  storage: {size: 20Gi, storageClass: longhorn-drill}
+  inheritedMetadata:
+    labels: {homelab/expires-at: "2026-12-31"}
+  resources:
+    requests: {cpu: 50m, memory: 256Mi}
+    limits: {cpu: "1", memory: 1Gi}
+  monitoring:
+    enablePodMonitor: false
+  affinity:
+    enablePodAntiAffinity: false
