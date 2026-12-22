@@ -12,6 +12,8 @@ tests/harness/node-toolchain-contract-test.sh
 tests/harness/optio-factory-report-test.sh
 # PLT-718 : le rapport de l'entonnoir Linear sur fixtures ; la CI le joue.
 tests/harness/optio-linear-funnel-report-test.sh
+# PLT-980 : la collecte des enregistrements de run Pi, sur un faux curl.
+tests/harness/optio-pi-run-records-test.sh
 tests/harness/optio-metrics-contract-test.sh
 tests/harness/optio-pi-image-test.sh
 tests/harness/optio-pi-prerequisites-test.sh

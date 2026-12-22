@@ -151,6 +151,8 @@ tests/harness/optio-triage-test.sh
 tests/harness/optio-factory-report-test.sh
 # PLT-718 : le rapport de l'entonnoir Linear sur fixtures.
 tests/harness/optio-linear-funnel-report-test.sh
+# PLT-980 : la collecte des enregistrements de run Pi, sur un faux curl.
+tests/harness/optio-pi-run-records-test.sh
 tests/harness/optio-run-token-ignore-test.sh
 tests/harness/optio-setup-test.sh
 tests/harness/plan-replay-retry-test.sh
