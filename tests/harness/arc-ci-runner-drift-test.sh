@@ -453,6 +453,12 @@ assert "permission-pull-requests: write" in workflow
 assert "git push --force" not in workflow
 assert "persist-credentials: false" in workflow
 assert "publish-drift-pr.sh" in workflow
+# PLT-442 : --local lit l'image deployee, sur le scale set sans jeton et sans secret.
+local_job = re.split(r"(?m)^  [A-Za-z0-9_-]+:\s*$", workflow.split("\n  local:\n", 1)[1])[0]
+assert "runs-on: kube-ops-pr-ci-arc" in local_job
+assert "/usr/local/share/arc-ci-runner/drift.py --local ." in local_job
+assert "test -s /etc/arc-ci-runner/tools.json" in local_job and "'drift: ignore'*)" in local_job
+assert "secrets." not in local_job and "permissions:" not in local_job
 assert "kubectl talosctl vale ruff; do" in dockerfile
 assert 'expected_ruff="$(MISE_OFFLINE=1 MISE_AUTO_INSTALL=false MISE_EXEC_AUTO_INSTALL=false mise exec -- ruff --version)"' in dockerfile
 assert 'test "$(ruff --version)" = "$expected_ruff"' in dockerfile
