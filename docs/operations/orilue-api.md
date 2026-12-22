@@ -1,32 +1,38 @@
 # API de lecture Orilue : préparée, dormante (PLT-1021)
 
 Statut : **DORMANT**. Aucune racine Argo CD n'importe `k8s/optional/orilue-api`. Le Deployment porte
-zéro replica. Aucune image de l'API n'est publiée. La preuve d'isolation est le ticket PLT-1022.
+zéro replica. L'image est publiée et épinglée par digest. Rien n'a tourné dans le cluster : `NOT_TESTED`.
+La preuve d'isolation est le ticket PLT-1022.
 
-Source des réglages : `create_app` et `OidcSettings` du dépôt Orilue, son ADR 0011 et son contrat OIDC
-(commit `f069b90`).
+Sources, dans le dépôt Orilue au commit `f72ec25` : `docs/architecture/api-image.md`, `settings.py` et `app.py` de
+`src/orilue/entrypoints/api/`, `db/migrations/`, ADR 0011 et 0012.
 
 ## Contenu
 
 | Fichier | Rôle à l'activation |
 |---|---|
-| `kustomization.yaml` | Deployment, ExternalSecret et politique réseau (namespace `orilue`) |
+| `kustomization.yaml` | Deployment, deux ExternalSecret (base, tirage de l'image) et politique réseau (namespace `orilue`) |
 | `database/` | mot de passe du rôle `orilue_api` et accès à PostgreSQL (namespace `databases`) |
 | `authentik-blueprint.staged.yaml` | client Authentik `orilue-api`, portée `orilue.read`, groupe `test-users` |
 
-Le contrat `tests/harness/orilue-api-dormant-contract-test.sh` joue en CI. Il refuse un import ou un
-replica tant que l'image n'a pas de digest. Il compare aussi les réglages de l'API et le client Authentik.
+Le contrat `tests/harness/orilue-api-dormant-contract-test.sh` joue en CI. Il exige toujours une image épinglée par digest.
+Tant que sa variable `dormant` vaut 1, il refuse tout import et tout replica. Il compare aussi les réglages de l'API et le
+client Authentik.
 
 ## Réglages
 
-| Argument Orilue | Variable proposée | Valeur |
+| Argument Orilue | Variable lue par l'image | Valeur |
 |---|---|---|
 | `issuer` | `ORILUE_OIDC_ISSUER` | `https://auth.smadja.dev/application/o/orilue-api/` |
 | `audience` | `ORILUE_OIDC_AUDIENCE` | `orilue-api` |
 | `jwks_url` | `ORILUE_OIDC_JWKS_URL` | `https://auth.smadja.dev/application/o/orilue-api/jwks/` |
 | `authorized_parties` (`azp`) | `ORILUE_OIDC_AUTHORIZED_PARTIES` | `orilue-api` |
 | `read_scope` | `ORILUE_READ_SCOPE` | `orilue.read` |
-| `database_conninfo` | variables `PG*` de libpq | Secret `orilue-api-db` |
+| `delegated_parties` | `ORILUE_OIDC_DELEGATED_PARTIES` | absente : tout jeton d'agent est refusé |
+| `database_conninfo` (vide) | `PGHOST`, `PGDATABASE`, `PGUSER`, `PGSSLMODE` ; `PGPORT`, `PGPASSWORD` | Secret `orilue-api-db` |
+
+Sauf `ORILUE_OIDC_DELEGATED_PARTIES`, `PGPORT` et `PGPASSWORD`, une variable absente ou vide arrête le processus (code 1).
+Au démarrage, l'API se connecte à PostgreSQL et refuse un rôle qui a une autre appartenance que `orilue_runtime`.
 
 `algorithms` (RS256) et `leeway_seconds` (0) gardent leur valeur par défaut. Le jeton d'accès dure 5 minutes,
 sans refresh token. L'ADR 0011 accepte 10 minutes au plus.
@@ -34,6 +40,23 @@ sans refresh token. L'ADR 0011 accepte 10 minutes au plus.
 **À confirmer dans PLT-1022, en premier** : le code source actuel d'Authentik ajoute `azp` au jeton d'accès, avec
 l'identifiant du client (`IDToken.to_access_token`, lu pendant la relecture de la PR). Sa documentation n'en parle pas,
 et la version installée n'est pas vérifiée. Si `azp` manque, l'API refuse chaque jeton (401).
+
+## Routes
+
+Trois routes `GET`, sans paramètre, avec le même jeton et les mêmes lignes visibles (ADR 0012) :
+
+- `/v1/private-records` : JSON, 100 enregistrements au plus par propriétaire ;
+- `/v1/private-records/export` : la même page en CSV ;
+- `/v1/private-records/summary` : nombre, date la plus ancienne et la plus récente.
+
+Il n'y a pas de route de santé : les sondes testent le port 8080.
+
+## Accès au registre
+
+Le paquet `ghcr.io/smadjapaul/orilue-api` refuse la lecture anonyme (vérifié le 22/12/2026). L'ExternalSecret `orilue-api-ghcr-pull`
+reprend le modèle de `factory-review` et d'`optio` : clé Doppler existante `APP_FACTORY_ARC_GHCR_READ_TOKEN`, aucun secret à créer.
+`NOT_TESTED` : le droit de ce jeton sur ce paquet. Si le pod reste en `ImagePullBackOff`, Paul contrôle que ce jeton a
+`read:packages` et que son compte lit le paquet.
 
 ## Pourquoi un service permanent, et son coût
 
@@ -47,50 +70,53 @@ PostgreSQL ou dans la passerelle.
   la charge n'est pas mesurée. Aucun volume, aucune sauvegarde de plus.
 - Si PLT-1022 échoue ou si aucun client n'arrive : revenir à zéro replica.
 
-## Ce qui manque avant l'activation
-
-Dans Orilue :
-
-1. un point d'entrée qui lit les variables ci-dessus et appelle `create_app` ;
-2. un serveur ASGI épinglé dans les dépendances (aucun aujourd'hui), à l'écoute sur le port 8080, sans journal
-   d'accès avec la query string (ADR 0011) ;
-3. un Dockerfile : utilisateur non root numérique, racine en lecture seule, certificats racine publics ;
-4. une publication `ghcr.io/smadjapaul/orilue-api`, `linux/amd64`, que le cluster peut tirer. Si le paquet est privé, ajouter
-   un `imagePullSecret`.
-
-Dans la base `orilue`, non préparé ici :
-
-1. une identité de migration dédiée, membre de `orilue_owner` avec `SET TRUE, INHERIT FALSE`. Le champ
-   `inRoles` de CNPG ne règle pas ces options ;
-2. les migrations `0001` à `0005`, dans l'ordre ;
-3. `GRANT CONNECT ON DATABASE orilue TO orilue_api`, car `PUBLIC` a perdu ce droit.
-
 ## Activation (décision de Paul)
 
-Première PR, base de données :
+Tout ce qui suit est `NOT_TESTED` dans le cluster. La séquence SQL a passé sur un PostgreSQL 16 local jetable, sans données.
+La production utilise PostgreSQL 18 ; la CI d'Orilue y joue les mêmes migrations.
 
-1. Ajouter `../../../optional/orilue-api/database` à `k8s/infrastructure/database/pg-shared-homelab/kustomization.yaml`.
-2. Ajouter `pg-orilue--api` aux `resourceNames` de `eso-k8s-reader-rbac.yaml`, même dossier.
-3. Ajouter à `cluster.yaml` les rôles `orilue_owner` et `orilue_runtime` (`login: false`), puis `orilue_api` (`login: true`,
-   `passwordSecret: {name: pg-orilue--api}`), tous sans `superuser`, `createdb` ni `createrole`.
-4. Passer les migrations.
-5. Ajouter ensuite `inRoles: [orilue_runtime]` à `orilue_api`. La migration `0001` refuse cette appartenance si elle existe déjà.
+### 1. Première PR : rôles et réseau
 
-6. Ajouter `orilue-api` à la liste `app.kubernetes.io/name` exclue par `clusterwide-dns-kubeapi`
+1. Mettre `dormant=0` dans le contrat : c'est la levée visible du verrou. Garder `replicas: 0`.
+2. Ajouter `../../../optional/orilue-api/database` à `k8s/infrastructure/database/pg-shared-homelab/kustomization.yaml`.
+3. Ajouter `pg-orilue--api` aux `resourceNames` de `eso-k8s-reader-rbac.yaml`, même dossier.
+4. Ajouter à `cluster.yaml` les rôles `orilue_owner`, `orilue_runtime` et `orilue_ingestion` (`login: false`), puis `orilue_api`
+   (`login: true`, `passwordSecret: {name: pg-orilue--api}`), tous sans `superuser`, `createdb` ni `createrole`, et sans `inRoles` :
+   la migration `0001` refuse un membre de `orilue_runtime`. La `0006` exige `orilue_ingestion`, même sans ingestion.
+5. Ajouter `orilue-api` à la liste `app.kubernetes.io/name` exclue par `clusterwide-dns-kubeapi`
    (`k8s/infrastructure/network/policies/clusterwide/allow-cluster-essentials.yaml`). Les politiques Cilium s'additionnent :
    sans cette exclusion, l'API garde le DNS ouvert à tout nom. Le contrat la refuse.
 
-Le contrat traite l'étape 1 comme un import : l'image doit donc déjà avoir son digest dans `deployment.yaml`.
+### 2. Migrations `0001` à `0008`
 
-Seconde PR, client et API :
+Un administrateur les passe après la synchronisation de la première PR, dans une session superuser de l'instance, sur la base `orilue`.
 
-1. Déplacer le blueprint vers `k8s/infrastructure/auth/authentik/extra/blueprints/apps-orilue-api.yaml`, l'ajouter à
+1. Créer l'identité de migration en SQL, **hors** de `managed.roles` : CNPG retire à un rôle qu'il gère toute appartenance absente
+   de `inRoles`, et `inRoles` ne règle pas `SET` ni `INHERIT`.
+
+   ```sql
+   CREATE ROLE orilue_migration NOLOGIN;
+   GRANT orilue_owner TO orilue_migration WITH ADMIN FALSE, SET TRUE, INHERIT FALSE;
+   GRANT CONNECT, CREATE ON DATABASE orilue TO orilue_migration;
+   ```
+
+2. Dans une même session `psql` avec `ON_ERROR_STOP=1`, exécuter `SET SESSION AUTHORIZATION orilue_migration`, puis les huit fichiers de
+   `db/migrations/`, une seule fois et dans l'ordre. Prendre les fichiers au commit qui sert de tag à l'image. Chaque fichier est une
+   transaction : après une erreur, corriger la cause et reprendre au fichier qui a échoué.
+3. Ouvrir la base au rôle de service, car `PUBLIC` a perdu ce droit : `GRANT CONNECT ON DATABASE orilue TO orilue_api`.
+4. Retirer l'identité de migration : `REVOKE CONNECT, CREATE ON DATABASE orilue FROM orilue_migration`, puis `DROP ROLE orilue_migration`.
+   Les tables appartiennent à `orilue_owner` et restent.
+
+### 3. Seconde PR : client et API
+
+1. Ajouter `inRoles: [orilue_runtime]` à `orilue_api` dans `cluster.yaml`. Sans cette appartenance, l'API refuse de démarrer.
+2. Déplacer le blueprint vers `k8s/infrastructure/auth/authentik/extra/blueprints/apps-orilue-api.yaml`, l'ajouter à
    `extra/kustomization.yml`, et ajouter ses deux objets à `authentik-objects.inventory.tsv` : l'application `orilue-api` et le
    provider `k8s.smadja.dev/platform/orilue-api`.
-2. Ajouter `../../../optional/orilue-api` à `k8s/applications/platform/orilue/kustomization.yaml` et
+3. Ajouter `../../../optional/orilue-api` à `k8s/applications/platform/orilue/kustomization.yaml` et
    `extraPaths: [k8s/optional/orilue-api]` à `argocd-app.yaml`, même dossier.
-3. Mettre `replicas: 1`.
-4. Mettre à jour la raison d'observabilité dans `app-test.yaml` : elle dit « aucun service servi ».
+4. Mettre `replicas: 1`.
+5. Mettre à jour la raison d'observabilité dans `app-test.yaml` : elle dit « aucun service servi ».
 
 Il n'y a ni Service ni route. PLT-1022 joint le pod par `port-forward`.
 
@@ -98,10 +124,14 @@ Il n'y a ni Service ni route. PLT-1022 joint le pod par `port-forward`.
 
 - Avant l'activation : revert de la PR. Aucun objet du cluster ne change.
 - Après, arrêt immédiat : `replicas: 0`, fusionné dans Git. Argo CD supprime le pod.
+- Après, image fautive : remettre dans Git la référence précédente, digest compris. Pour la première image, il n'y en a pas :
+  `replicas: 0`.
+- Migrations : aucun script de retour. Les laisser en place : sans pod, rien ne les utilise. L'ADR 0012 décrit le retrait des
+  objets des `0007` et `0008`.
 - Après, retrait complet :
   1. Retirer l'import de l'API. Argo CD supprime le Deployment, l'ExternalSecret et la politique réseau.
   2. Déclarer l'application et le provider `state: absent` dans `apps-retired.yaml`. Retirer le blueprint ne suffit pas.
-  3. Révoquer `CONNECT` au rôle `orilue_api`, le mettre à `ensure: absent`, puis retirer l'import de `database/`. Le Secret `pg-orilue--api` reste
+  3. Révoquer `CONNECT` au rôle `orilue_api` (sinon PostgreSQL refuse de le supprimer), le mettre à `ensure: absent`, puis retirer l'import de `database/`. Le Secret `pg-orilue--api` reste
      (`Orphan`) : le supprimer à la main.
 - Couper une seule personne : supprimer sa ligne `external_identity`. L'effet est immédiat à la requête suivante.
 - Les données ne sont jamais supprimées : l'API lit seulement.

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # PLT-1021 : contrat de l'API de lecture Orilue, preparee mais dormante (docs/operations/orilue-api.md).
-# 1. Import par une racine, replica ou client Authentik charge : refuse sans image epinglee par digest.
+# 1. Image epinglee par digest, toujours. Import par une racine, replica ou client Authentik charge : refuse.
 # 2. Client Authentik et reglages de l'API coherents (emetteur, audience, azp, portee, duree).
 # 3. Pod durci, reseau ferme, aucune route ni secret en clair.
 # Statique, sans cluster ni reseau ; fixtures en mktemp, chacune refusee pour son propre code.
@@ -15,6 +15,8 @@ tmp="$(mktemp -d "${TMPDIR:-/tmp}/orilue-api.XXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
 api=k8s/optional/orilue-api
 clusterwide=k8s/infrastructure/network/policies/clusterwide/allow-cluster-essentials.yaml
+# 1 = dormante. Seule la PR d'activation decidee par Paul met 0 ; les autres regles restent.
+dormant=1
 loaded=k8s/infrastructure/auth/authentik/extra/blueprints/apps-orilue-api.yaml
 
 violation() { echo "VIOLATION $1" >>"$tmp/violations.txt"; }
@@ -32,19 +34,20 @@ analyze() { # <racine>
 
   # Liste fermee des objets : ni Service, ni route, ni RBAC, ni Secret, ni PVC.
   kinds="$(yq eval-all -r '.kind' "$tmp/app.yaml" "$tmp/db.yaml" | grep -v '^---$' | sort | tr '\n' ' ')"
-  [ "$kinds" = "CiliumNetworkPolicy CiliumNetworkPolicy Deployment ExternalSecret ExternalSecret Password " ] || violation "unexpected-kind"
+  [ "$kinds" = "CiliumNetworkPolicy CiliumNetworkPolicy Deployment ExternalSecret ExternalSecret ExternalSecret Password " ] || violation "unexpected-kind"
 
   yq 'select(.kind == "Deployment")' "$tmp/app.yaml" >"$tmp/deployment.yaml"
   yq 'select(.kind == "CiliumNetworkPolicy")' "$tmp/app.yaml" >"$tmp/cnp.yaml"
 
   # Dormance : toute reference au dossier (hors lui-meme, k8s/optional/kustomization.yaml compris) ou
   # generateur large sur k8s/optional.
-  if grep -rlE 'optional/(orilue-api|\*)|orilue-api/|^[[:space:]]*-[[:space:]].*orilue-api' "$root/k8s" --include='*.yaml' --include='*.yml' |
+  if grep -rlE 'optional/(orilue-api|\*)|orilue-api/|^[[:space:]]*-[[:space:]].*orilue-api' "$root/k8s" --include='*.yaml' --include='*.yml' --include='*.json' --include='*.tmpl' |
     grep -vF "$root/$api/" >"$tmp/references.txt"; then wired=1; fi
   image="$(yq -r '.spec.template.spec.containers[0].image' "$tmp/deployment.yaml")"
-  if ! [[ "$image" =~ ^ghcr\.io/smadjapaul/orilue-api(:[A-Za-z0-9._-]+)?@sha256:[0-9a-f]{64}$ ]]; then
-    [ "$wired" = 0 ] || violation wired-without-digest
-    check replicas-without-digest '.spec.replicas == 0' "$tmp/deployment.yaml"
+  [[ "$image" =~ ^ghcr\.io/smadjapaul/orilue-api(:[A-Za-z0-9._-]+)?@sha256:[0-9a-f]{64}$ ]] || violation image-not-pinned
+  if [ "$dormant" = 1 ]; then
+    [ "$wired" = 0 ] || violation wired-while-dormant
+    check replicas-while-dormant '.spec.replicas == 0' "$tmp/deployment.yaml"
   fi
   # Les politiques Cilium s'additionnent : sans cette exclusion, DNS "*" reste ouvert malgre la liste ci-dessous.
   if [ "$wired" = 1 ]; then
@@ -59,11 +62,16 @@ analyze() { # <racine>
   check service-account-token '.spec.template.spec.automountServiceAccountToken == false' "$tmp/deployment.yaml"
   check no-resources '.spec.template.spec.containers[0].resources | (.requests.cpu != null and .requests.memory != null and .limits.cpu != null and .limits.memory != null)' "$tmp/deployment.yaml"
   check literal-secret '[.spec.template.spec.containers[0].env[] | select(.name | test("(?i)password|secret|token|key$"))] | length == 0' "$tmp/deployment.yaml"
-  check wrong-login '[select(.kind == "ExternalSecret")][0].spec.target.template.data | (.PGUSER == "orilue_api" and .PGPASSWORD == "{{ .password }}")' <(yq 'select(.kind == "ExternalSecret")' "$tmp/app.yaml")
+  check wrong-login '[select(.kind == "ExternalSecret")][0].spec.target.template.data | (.PGUSER == "orilue_api" and .PGPASSWORD == "{{ .password }}")' <(yq 'select(.kind == "ExternalSecret" and .metadata.name == "orilue-api-db")' "$tmp/app.yaml")
+  # Image privee : meme cle Doppler que factory-review, lue par le kubelet seul.
+  check pull-secret '.spec.template.spec | ((.imagePullSecrets | map(.name) | join(",")) == "orilue-api-ghcr-pull" and (.volumes == null) and ([.containers[0].envFrom[].secretRef.name] | join(",")) == "orilue-api-db")' "$tmp/deployment.yaml"
+  check pull-secret '.spec | (.secretStoreRef.name == "doppler-cluster" and .target.name == "orilue-api-ghcr-pull" and .target.template.type == "kubernetes.io/dockerconfigjson" and (.data | length) == 1 and .data[0].remoteRef.key == "APP_FACTORY_ARC_GHCR_READ_TOKEN")' <(yq 'select(.kind == "ExternalSecret" and .metadata.name == "orilue-api-ghcr-pull")' "$tmp/app.yaml")
 
   # Reseau : entree du seul noeud local (sondes), sortie en liste fermee, API Kubernetes et LAN refuses.
   check ingress-open '(.spec.ingress | length) == 1 and (.spec.ingress[0].fromEntities | join(",")) == "host" and .spec.ingress[0].fromEndpoints == null and .spec.ingress[0].fromCIDRSet == null' "$tmp/cnp.yaml"
   check egress-open '(.spec.egress | length) == 4 and ([.spec.egress[] | select(.toEntities != null or .toFQDNs != null or .toCIDR != null or .toPorts == null)] | length) == 0 and ([.spec.egress[].toCIDRSet[]?.cidr] | join(",")) == "10.0.20.192/32" and ([.spec.egress[].toEndpoints[]?.matchLabels."k8s:io.kubernetes.pod.namespace"] | join(",")) == "kube-system,databases,auth"' "$tmp/cnp.yaml"
+  # Le serveur Authentik seul, ni worker ni autre composant (modele mcp-gateway).
+  check authentik-component '[.spec.egress[].toEndpoints[]?.matchLabels | select(."k8s:io.kubernetes.pod.namespace" == "auth") | ."app.kubernetes.io/component"] | join(",") == "server"' "$tmp/cnp.yaml"
   check no-egress-deny '([.spec.egressDeny[].toEntities[]?] | join(",")) == "kube-apiserver" and ([.spec.egressDeny[].toCIDRSet[]? | .cidr + "-" + (.except | join(","))] | join(";")) == "10.0.0.0/8-10.0.20.192/32"' "$tmp/cnp.yaml"
   if grep -rqE '^[^#]*(policyCIDRMatchMode|policy-cidr-match-mode)' "$root/k8s/infrastructure/network/cilium" --include='*.yaml' --exclude-dir=charts 2>/dev/null; then violation cidr-matches-pods; fi
   check dns-open '([.spec.egress[].toPorts[].rules.dns[]? | (.matchName // "pattern")] | join(",")) == "pg-shared-homelab-rw.databases.svc.cluster.local,auth.smadja.dev"' "$tmp/cnp.yaml"
@@ -94,7 +102,7 @@ expect_refused() { # <code> <fichier> <expression sed>
   mkdir -p "$tmp/bad/k8s/optional"
   cp -R "$repo_root/$api" "$tmp/bad/k8s/optional/"
   # Etat dormant de reference, quel que soit l'etat reel du depot.
-  sed -i.bak -E 's|^( *image: ).*|\1ghcr.io/smadjapaul/orilue-api:image-non-publiee|; s|^( *replicas: ).*|\10|' "$tmp/bad/$api/deployment.yaml"
+  sed -i.bak -E 's|^( *replicas: ).*|\10|' "$tmp/bad/$api/deployment.yaml"
   [ -f "$tmp/bad/$api/authentik-blueprint.staged.yaml" ] ||
     cp "$repo_root/$loaded" "$tmp/bad/$api/authentik-blueprint.staged.yaml"
   mkdir -p "$tmp/bad/$(dirname "$2")"
@@ -116,13 +124,20 @@ if [ -s "$tmp/violations.txt" ]; then
   echo "ORILUE_API=FAIL" >&2
   exit 1
 fi
-real_state="$state"
+real_state="dormant=$dormant $state"
+dormant=1 # les contre-exemples jugent toujours les regles de dormance
 
 deploy="$api/deployment.yaml" cnp="$api/networkpolicy.yaml" bp="$api/authentik-blueprint.staged.yaml"
-expect_refused wired-without-digest k8s/applications/platform/orilue/kustomization.yaml 'resources: [../../../optional/orilue-api]'
-expect_refused wired-without-digest k8s/bootstrap/argocd-root/x-applicationset.yaml '- path: k8s/optional/*'
-expect_refused wired-without-digest k8s/optional/kustomization.yaml '  - orilue-api'
-expect_refused replicas-without-digest "$deploy" 's/replicas: 0/replicas: 1/'
+expect_refused wired-while-dormant k8s/applications/platform/orilue/kustomization.yaml 'resources: [../../../optional/orilue-api]'
+expect_refused wired-while-dormant k8s/bootstrap/argocd-root/x-applicationset.yaml '- path: k8s/optional/*'
+expect_refused wired-while-dormant k8s/optional/kustomization.yaml '  - orilue-api'
+expect_refused wired-while-dormant k8s/applications/platform/x/applicationset.template.json '{"path": "k8s/optional/orilue-api"}'
+expect_refused wired-while-dormant k8s/applications/platform/x/applicationset.tmpl 'path: k8s/optional/orilue-api'
+expect_refused replicas-while-dormant "$deploy" 's/replicas: 0/replicas: 1/'
+expect_refused image-not-pinned "$deploy" 's/@sha256:[0-9a-f]*//'
+expect_refused pull-secret "$deploy" '/imagePullSecrets:/d'
+expect_refused pull-secret "$api/externalsecret.yaml" 's/APP_FACTORY_ARC_GHCR_READ_TOKEN/AUTRE_CLE/'
+expect_refused authentik-component "$cnp" 's/, app.kubernetes.io\/component: server//'
 expect_refused unexpected-kind "$api/externalsecret.yaml" 's/^kind: ExternalSecret/kind: HTTPRoute/'
 expect_refused run-as-root "$deploy" 's/runAsNonRoot: true/runAsNonRoot: false/'
 expect_refused weak-container "$deploy" 's/readOnlyRootFilesystem: true/readOnlyRootFilesystem: false/'
