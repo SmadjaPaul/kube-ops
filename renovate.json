@@ -319,7 +319,7 @@
       ],
       "minimumReleaseAgeBehaviour": "timestamp-optional",
       "prBodyNotes": [
-        "### Checklist avant merge (image sans date de publication)\n\n- [ ] Version publiée depuis au moins 3 jours (Renovate ne peut pas le vérifier sur ce registre)\n- [ ] Notes de version lues : changements incompatibles, migrations de base\n- [ ] Application à état : sauvegarde récente vérifiée\n- [ ] Retour arrière décrit"
+        "### Checklist avant merge (image sans date de publication)\n\n- [ ] Version publiée depuis au moins 3 jours, sauf correctif de sécurité (Renovate ne peut pas le vérifier sur ce registre)\n- [ ] Notes de version lues : changements incompatibles, migrations de base\n- [ ] Application à état : sauvegarde récente vérifiée\n- [ ] Retour arrière décrit"
       ]
     },
     {
@@ -340,7 +340,7 @@
       "minimumReleaseAgeBehaviour": "timestamp-optional",
       "automerge": false,
       "prBodyNotes": [
-        "### Checklist avant merge (image sans date de publication)\n\n- [ ] Version publiée depuis au moins 3 jours (Renovate ne peut pas le vérifier sur ce registre)\n- [ ] Notes de version lues : changements incompatibles, migrations de base\n- [ ] Application à état : sauvegarde récente vérifiée\n- [ ] Retour arrière décrit"
+        "### Checklist avant merge (image sans date de publication)\n\n- [ ] Version publiée depuis au moins 3 jours, sauf correctif de sécurité (Renovate ne peut pas le vérifier sur ce registre)\n- [ ] Notes de version lues : changements incompatibles, migrations de base\n- [ ] Application à état : sauvegarde récente vérifiée\n- [ ] Retour arrière décrit"
       ],
       "prPriority": 5
     },
@@ -361,7 +361,7 @@
       "minimumReleaseAgeBehaviour": "timestamp-optional",
       "automerge": false,
       "prBodyNotes": [
-        "### Checklist avant merge (image sans date de publication)\n\n- [ ] Version publiée depuis au moins 3 jours (Renovate ne peut pas le vérifier sur ce registre)\n- [ ] Notes de version lues : changements incompatibles, migrations de base\n- [ ] Application à état : sauvegarde récente vérifiée\n- [ ] Retour arrière décrit"
+        "### Checklist avant merge (image sans date de publication)\n\n- [ ] Version publiée depuis au moins 3 jours, sauf correctif de sécurité (Renovate ne peut pas le vérifier sur ce registre)\n- [ ] Notes de version lues : changements incompatibles, migrations de base\n- [ ] Application à état : sauvegarde récente vérifiée\n- [ ] Retour arrière décrit"
       ]
     },
     {
@@ -381,7 +381,7 @@
       "minimumReleaseAgeBehaviour": "timestamp-optional",
       "automerge": false,
       "prBodyNotes": [
-        "### Checklist avant merge (image sans date de publication)\n\n- [ ] Version publiée depuis au moins 3 jours (Renovate ne peut pas le vérifier sur ce registre)\n- [ ] Notes de version lues : changements incompatibles, migrations de base\n- [ ] Application à état : sauvegarde récente vérifiée\n- [ ] Retour arrière décrit"
+        "### Checklist avant merge (image sans date de publication)\n\n- [ ] Version publiée depuis au moins 3 jours, sauf correctif de sécurité (Renovate ne peut pas le vérifier sur ce registre)\n- [ ] Notes de version lues : changements incompatibles, migrations de base\n- [ ] Application à état : sauvegarde récente vérifiée\n- [ ] Retour arrière décrit"
       ]
     },
     {
@@ -401,7 +401,7 @@
       "minimumReleaseAgeBehaviour": "timestamp-optional",
       "automerge": false,
       "prBodyNotes": [
-        "### Checklist avant merge (image sans date de publication)\n\n- [ ] Version publiée depuis au moins 3 jours (Renovate ne peut pas le vérifier sur ce registre)\n- [ ] Notes de version lues : changements incompatibles, migrations de base\n- [ ] Application à état : sauvegarde récente vérifiée\n- [ ] Retour arrière décrit"
+        "### Checklist avant merge (image sans date de publication)\n\n- [ ] Version publiée depuis au moins 3 jours, sauf correctif de sécurité (Renovate ne peut pas le vérifier sur ce registre)\n- [ ] Notes de version lues : changements incompatibles, migrations de base\n- [ ] Application à état : sauvegarde récente vérifiée\n- [ ] Retour arrière décrit"
       ]
     },
     {
@@ -421,7 +421,7 @@
       "minimumReleaseAgeBehaviour": "timestamp-optional",
       "automerge": false,
       "prBodyNotes": [
-        "### Checklist avant merge (image sans date de publication)\n\n- [ ] Version publiée depuis au moins 3 jours (Renovate ne peut pas le vérifier sur ce registre)\n- [ ] Notes de version lues : changements incompatibles, migrations de base\n- [ ] Application à état : sauvegarde récente vérifiée\n- [ ] Retour arrière décrit"
+        "### Checklist avant merge (image sans date de publication)\n\n- [ ] Version publiée depuis au moins 3 jours, sauf correctif de sécurité (Renovate ne peut pas le vérifier sur ce registre)\n- [ ] Notes de version lues : changements incompatibles, migrations de base\n- [ ] Application à état : sauvegarde récente vérifiée\n- [ ] Retour arrière décrit"
       ]
     },
     {
@@ -442,7 +442,7 @@
       "minimumReleaseAgeBehaviour": "timestamp-optional",
       "automerge": false,
       "prBodyNotes": [
-        "### Checklist avant merge (image sans date de publication)\n\n- [ ] Version publiée depuis au moins 3 jours (Renovate ne peut pas le vérifier sur ce registre)\n- [ ] Notes de version lues : changements incompatibles, migrations de base\n- [ ] Application à état : sauvegarde récente vérifiée\n- [ ] Retour arrière décrit"
+        "### Checklist avant merge (image sans date de publication)\n\n- [ ] Version publiée depuis au moins 3 jours, sauf correctif de sécurité (Renovate ne peut pas le vérifier sur ce registre)\n- [ ] Notes de version lues : changements incompatibles, migrations de base\n- [ ] Application à état : sauvegarde récente vérifiée\n- [ ] Retour arrière décrit"
       ]
     },
     {
@@ -462,7 +462,7 @@
       "minimumReleaseAgeBehaviour": "timestamp-optional",
       "automerge": false,
       "prBodyNotes": [
-        "### Checklist avant merge (image sans date de publication)\n\n- [ ] Version publiée depuis au moins 3 jours (Renovate ne peut pas le vérifier sur ce registre)\n- [ ] Notes de version lues : changements incompatibles, migrations de base\n- [ ] Application à état : sauvegarde récente vérifiée\n- [ ] Retour arrière décrit"
+        "### Checklist avant merge (image sans date de publication)\n\n- [ ] Version publiée depuis au moins 3 jours, sauf correctif de sécurité (Renovate ne peut pas le vérifier sur ce registre)\n- [ ] Notes de version lues : changements incompatibles, migrations de base\n- [ ] Application à état : sauvegarde récente vérifiée\n- [ ] Retour arrière décrit"
       ]
     },
     {
@@ -482,7 +482,7 @@
       "minimumReleaseAgeBehaviour": "timestamp-optional",
       "automerge": false,
       "prBodyNotes": [
-        "### Checklist avant merge (image sans date de publication)\n\n- [ ] Version publiée depuis au moins 3 jours (Renovate ne peut pas le vérifier sur ce registre)\n- [ ] Notes de version lues : changements incompatibles, migrations de base\n- [ ] Application à état : sauvegarde récente vérifiée\n- [ ] Retour arrière décrit"
+        "### Checklist avant merge (image sans date de publication)\n\n- [ ] Version publiée depuis au moins 3 jours, sauf correctif de sécurité (Renovate ne peut pas le vérifier sur ce registre)\n- [ ] Notes de version lues : changements incompatibles, migrations de base\n- [ ] Application à état : sauvegarde récente vérifiée\n- [ ] Retour arrière décrit"
       ]
     },
     {
@@ -503,7 +503,7 @@
       "minimumReleaseAgeBehaviour": "timestamp-optional",
       "automerge": false,
       "prBodyNotes": [
-        "### Checklist avant merge (image sans date de publication)\n\n- [ ] Version publiée depuis au moins 3 jours (Renovate ne peut pas le vérifier sur ce registre)\n- [ ] Notes de version lues : changements incompatibles, migrations de base\n- [ ] Application à état : sauvegarde récente vérifiée\n- [ ] Retour arrière décrit"
+        "### Checklist avant merge (image sans date de publication)\n\n- [ ] Version publiée depuis au moins 3 jours, sauf correctif de sécurité (Renovate ne peut pas le vérifier sur ce registre)\n- [ ] Notes de version lues : changements incompatibles, migrations de base\n- [ ] Application à état : sauvegarde récente vérifiée\n- [ ] Retour arrière décrit"
       ]
     },
     {
@@ -525,7 +525,7 @@
       "minimumReleaseAgeBehaviour": "timestamp-optional",
       "automerge": false,
       "prBodyNotes": [
-        "### Checklist avant merge (image sans date de publication)\n\n- [ ] Version publiée depuis au moins 3 jours (Renovate ne peut pas le vérifier sur ce registre)\n- [ ] Notes de version lues : changements incompatibles, migrations de base\n- [ ] Application à état : sauvegarde récente vérifiée\n- [ ] Retour arrière décrit"
+        "### Checklist avant merge (image sans date de publication)\n\n- [ ] Version publiée depuis au moins 3 jours, sauf correctif de sécurité (Renovate ne peut pas le vérifier sur ce registre)\n- [ ] Notes de version lues : changements incompatibles, migrations de base\n- [ ] Application à état : sauvegarde récente vérifiée\n- [ ] Retour arrière décrit"
       ]
     },
     {
