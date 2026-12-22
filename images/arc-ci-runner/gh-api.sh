@@ -33,7 +33,9 @@ arc_ci_runner_read_repository() {
     return 1
   fi
 
-  for file in .node-version .nvmrc .terraform-version .tool-versions mise.toml mise.lock package.json; do
+  mkdir -p "$destination/.config/mise"
+  for file in .node-version .nvmrc .terraform-version .tool-versions mise.toml mise.lock \
+    .config/mise/config.toml .config/mise/mise.lock package.json; do
     if error="$(gh api "$api/contents/$file?ref=$commit" -H 'Accept: application/vnd.github.raw' 2>&1 > "$destination/$file")"; then
       ok=1
     else

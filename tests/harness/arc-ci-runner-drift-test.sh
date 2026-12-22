@@ -166,6 +166,10 @@ if grep -v 'ref=0123456789abcdef0123456789abcdef01234567' "$tmp/fake-gh.log" | g
   echo 'version files were read from different/unpinned revisions' >&2
   exit 1
 fi
+for file in config.toml mise.lock; do
+  grep -q "contents/.config/mise/$file?ref=" "$tmp/fake-gh.log" ||
+    { echo "shared template file not read: $file" >&2; exit 1; }
+done
 for mode in 403 429 500 network; do
   rm -f "$tmp/fake-repo"/*
   if GH_FAKE_MODE="$mode" arc_ci_runner_read_repository kube-ops "$tmp/fake-repo" >/dev/null; then
@@ -281,6 +285,25 @@ EOF
 arms="$(python3 -I "$script" --image-toml "$tmp/executed-image/mise.toml" --repo-dir "$tmp/arms")"
 test "$arms" = '[{"tool": "terraform", "version": "1.12.2"}, {"tool": "terraform", "version": "1.17.1"}]' ||
   { echo "agent-iac arms: $arms" >&2; exit 1; }
+# The shared template lives in .config/mise. A tool declared at the root replaces
+# the template's version, so the replaced version is not a requirement.
+mkdir -p "$tmp/template/.config/mise"
+printf '[tools]\nruff = "0.8.6"\n' >"$tmp/template/mise.toml"
+printf '[[tools.ruff]]\nversion = "0.8.6"\n' >"$tmp/template/mise.lock"
+printf '[tools]\nruff = "0.17.8"\npython = "3.15.2"\n' >"$tmp/template/.config/mise/config.toml"
+printf '[[tools.ruff]]\nversion = "0.17.8"\n[[tools.python]]\nversion = "3.15.2"\n' >"$tmp/template/.config/mise/mise.lock"
+template="$(python3 -I "$script" --image-toml "$tmp/executed-image/mise.toml" --repo-dir "$tmp/template")"
+test "$template" = '[{"tool": "python", "version": "3.15.2"}, {"tool": "ruff", "version": "0.8.6"}]' ||
+  { echo "shared template: $template" >&2; exit 1; }
+# --prune keeps an image version that only the template still asks for.
+printf '[tools]\npython = ["3.15.2", "3.12.13"]\n' >"$tmp/template/image.toml"
+python3 -I "$script" --apply --prune --image-toml "$tmp/template/image.toml" --repo-dir "$tmp/template" >/dev/null 2>&1
+grep -qx 'python = "3.15.2"' "$tmp/template/image.toml"
+printf '[[tools.python]]\nversion = "3.12.13"\n' >"$tmp/template/.config/mise/mise.lock"
+if python3 -I "$script" --image-toml "$tmp/image/mise.toml" --repo-dir "$tmp/template" >/dev/null 2>&1; then
+  echo 'template config/lock mismatch was not rejected' >&2
+  exit 1
+fi
 # Two lock keys with the same short name (pnpm, npm:pnpm) are both legitimate.
 mkdir -p "$tmp/shortname"
 printf '[tools]\n"npm:pnpm" = "10.34.9"\npnpm = "10.34.10"\n' >"$tmp/shortname/mise.toml"
