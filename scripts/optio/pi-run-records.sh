@@ -80,14 +80,15 @@ http_get "$api_url/api/tasks?limit=$TASK_LIMIT" "$work_dir/tasks.json" ||
   { warn "task list unreadable"; exit 1; }
 
 # Tâches Pi de la période, une par ligne : identifiant et état de la PR. Une tâche sans
-# date lisible est gardée. `truncated` : la liste est pleine et n'atteint pas le début de la période.
+# date lisible est gardée. `truncated` : la liste est pleine et n'atteint pas le début de la période,
+# ou une tâche sans date empêche de le savoir.
 jq -c --argjson hours "$hours" --argjson limit "$TASK_LIMIT" '
   def epoch: (. // "" | tostring | sub("\\.[0-9]+"; "") | sub("\\+00:00\\z"; "Z") | fromdateiso8601?) // null;
   (if type == "array" then . else .tasks end)
   | if type != "array" then error("tasks") else . end
   | (now - $hours * 3600) as $since
   | map(. + {at: ((.updatedAt | epoch) // (.createdAt | epoch))}) as $all
-  | {truncated: (($all | length) >= $limit and ([$all[].at | numbers] | (length == 0 or min > $since))),
+  | {truncated: (($all | length) >= $limit and (any($all[]; .at == null) or ([$all[].at] | min) > $since)),
      tasks: [$all[] | select(.agentType == "pi" and (.at == null or .at >= $since))
        | {id: (.id // "" | tostring), pr: (.prState // null),
           repo: ((.repoUrl // "" | tostring | sub("/+\\z"; "") | sub("\\.git\\z"; "") | split("/") | last // "")
@@ -166,7 +167,7 @@ readonly EXTRACT='
       } | no_token;
   .logs | if type != "array" then error("logs") else .[] end
   | .content | strings | select(startswith("FACTORY_PI_RECORD="))
-  | (try (ltrimstr("FACTORY_PI_RECORD=") | fromjson | event) catch null)
+  | (try (ltrimstr("FACTORY_PI_RECORD=") | fromjson | no_token | event) catch null)
 '
 
 : >"$work_dir/lines.ndjson"
@@ -187,10 +188,10 @@ done < <(jq -c '.tasks[]' "$work_dir/selection.json")
 # est dans la clé pour qu'une tâche ne puisse pas remplacer l'événement d'une autre.
 jq -cs --slurpfile s "$work_dir/selection.json" '
   ($s[0].tasks | map({(.id): .pr}) | add // {}) as $pr
-  | map(objects) | group_by([.correlation.task_id, .event_id]) | map(max_by(.occurred_at))
+  | map(objects) | group_by([.correlation.task_id, .event_id]) | map(max_by([.occurred_at, .observed_at]))
   | group_by(.correlation.task_id) | map(
       ({merged: "pr_merged", closed: "pr_refused"}[$pr[.[0].correlation.task_id] // ""]) as $final
-      | ([.[] | select(.attrs.outcome == "completed")] | max_by(.occurred_at) | .event_id?) as $last
+      | ([.[] | select(.attrs.outcome == "completed")] | max_by([.occurred_at, .observed_at]) | .event_id?) as $last
       | .[] | if $final != null and .event_id == $last then .attrs.outcome = $final else . end)
   | sort_by(.occurred_at, .event_id) | .[]' "$work_dir/lines.ndjson" >"$work_dir/events.ndjson"
 cat "$work_dir/events.ndjson"

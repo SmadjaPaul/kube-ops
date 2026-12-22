@@ -85,9 +85,11 @@ echo "FACTORY_PI_RECORD=$(record t-closed b 11)" | logs t-closed
   echo "FACTORY_PI_RECORD=$(record t-retry c 12 "$failed")"
   echo "FACTORY_PI_RECORD=$(record t-retry d 14 '.attrs.turns = 9')"
   echo "FACTORY_PI_RECORD=$(record t-retry d 13)"
+  # Même heure d'événement, lu plus tôt : l'ordre des lignes ne compte pas, `observed_at` départage.
+  echo "FACTORY_PI_RECORD=$(record t-retry d 14 '.attrs.turns = 8 | .observed_at = "2026-12-20T13:59:00.000Z"')"
   echo "FACTORY_PI_RECORD=$(record t-retry e 12)"
 } | logs t-retry
-# Lignes écrites par un agent : douze refusées, deux nettoyées, une citée et donc ignorée.
+# Lignes écrites par un agent : treize refusées, deux nettoyées, une citée et donc ignorée.
 # Les faux jetons sont assemblés ici pour ne pas ressembler à un secret dans Git.
 digest="$(printf 'c%.0s' {1..64})"
 gh_token="gh""p_LEAK0123456789"
@@ -108,6 +110,8 @@ sk_token="s""k-leak-0123456789"
   echo "FACTORY_PI_RECORD=$(record t-hostile 9 15 ".attrs.bundle_ref = \"ghcr.io/x/${gh_token,,}@sha256:$digest\"")"
   echo "FACTORY_PI_RECORD=$(record t-hostile b 15 ".correlation.session_id = \"x_$gh_token\"")"
   echo "FACTORY_PI_RECORD=$(record t-hostile c 15 ".attrs.skills = [\"$sk_token\"]")"
+  # Un jeton dans un champ que le script retire fait aussi refuser la ligne.
+  echo "FACTORY_PI_RECORD=$(record t-hostile e 15 ".prompt = \"$gh_token\"")"
   echo "FACTORY_PI_RECORD=$(record t-hostile d 15 '.attrs.run_id = "t-merged"')"
   echo "cité : FACTORY_PI_RECORD=$(record t-hostile 6 15)"
 } | logs t-hostile
@@ -128,7 +132,7 @@ expect '[.[] | select(.correlation.task_id == "t-hostile")] | length == 2
   and (.[1] | .cost.estimate == true and .attrs.skills == ["memory"] and .attrs.outcome == "completed"
     and (.attrs | has("bundle_ref") | not) and (.correlation | keys == ["task_id"]))' \
   "ligne nettoyée"
-[ "$(summary)" = '{"tasks":5,"records":7,"prs":3,"rejected":12,"unread_logs":0,"full_logs":0,"list_truncated":false}' ] ||
+[ "$(summary)" = '{"tasks":5,"records":7,"prs":3,"rejected":13,"unread_logs":0,"full_logs":0,"list_truncated":false}' ] ||
   fail "compte rendu: $(cat "$tmp/err")"
 if grep -qi leak "$tmp/out" "$tmp/err"; then fail "du texte d'agent sort"; fi
 if grep -q fixture-token "$tmp/api/calls.log" "$tmp/out" "$tmp/err"; then fail "le jeton sort"; fi
@@ -149,6 +153,13 @@ jq -n --arg now "$now" '[range(200) | {id: "c-\(.)", agentType: "claude-code", u
 run
 [ "$RC" -eq 3 ] || fail "liste pleine: exit $RC"
 [ "$(summary | jq .list_truncated)" = true ] || fail "liste pleine non signalée"
+# Liste pleine qui remonte assez loin : complète ; avec une tâche sans date, on ne peut pas le savoir.
+jq '.[0].updatedAt = "2020-01-01T00:00:00Z"' "$tmp/api/tasks.json" >"$tmp/api/t" && mv "$tmp/api/t" "$tmp/api/tasks.json"
+run
+[ "$RC" -eq 0 ] || fail "liste pleine et complète: exit $RC"
+jq 'del(.[1].updatedAt)' "$tmp/api/tasks.json" >"$tmp/api/t" && mv "$tmp/api/t" "$tmp/api/tasks.json"
+run
+[ "$RC" -eq 3 ] || fail "liste pleine avec une tâche sans date: exit $RC"
 
 # Erreurs : liste absente ou mal formée, usage, jeton absent.
 echo '{}' >"$tmp/api/tasks.json"
