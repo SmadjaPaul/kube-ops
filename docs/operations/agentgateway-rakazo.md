@@ -10,7 +10,8 @@ Configuration: `k8s/applications/platform/agentgateway/resources.yaml` (key `rak
 
 While a MiniMax fallback exists, the MCP identity of this agent (`mcp-paul-agent`, route `paul-agent`) must not
 receive mail, finance or health services. Paperless is refused too, because it can hold such documents.
-`tests/harness/agentgateway-rakazo-route-test.sh` fails if the route gets one of them.
+`tests/harness/agentgateway-rakazo-route-test.sh` admits Home Assistant only, on every MCP route that is not in
+its list of routes of the other agents.
 
 ## What triggers the fallback
 
@@ -20,15 +21,22 @@ receive mail, finance or health services. Paperless is refused too, because it c
 | 402 | Same request served by MiniMax |
 | 400 with `You have reached your specified API usage limits` (or `workspace API usage limits`) | Same request served by MiniMax |
 | 400 with `credit balance is too low` | Same request served by MiniMax |
-| Any other 400 | Error visible, no fallback |
+| Any other 400 | Error visible, no fallback. The gateway sends the request twice to Claude |
 | 401, 403 | Error visible, no fallback |
 | 5xx, 529 | Error visible, no fallback |
+| Connection failure | Sent again to Claude once, then error visible, no fallback |
 
 Two native mechanisms work together. The `health` policy evicts Claude, so the next requests go directly to
 MiniMax. The `retry` policy sends the refused request again, so the client does not see the error.
 
-- The gateway replays request bodies up to 64 KiB. Above this size, the first request returns the Claude error
-  and the next one goes to MiniMax.
+- The gateway replays request bodies up to 64 KiB. Above this size, the refused request returns the Claude error
+  and the next one goes to MiniMax. This repeats at the end of each eviction, as long as the budget is exhausted:
+  the first long request returns the error again. An agent with tools reaches this size quickly, so its client
+  must retry on these errors.
+- The retry uses status codes only, because its route serves every key. A policy that reads the response body there
+  would hold back the streams of all the keys. The drill measures this.
+- Rakazo alone receives each answer in one block, not as a stream: the `health` policy of its Claude target reads
+  the body to recognize a budget error.
 - The eviction lasts 60 s, multiplied by the number of successive evictions. After a long exhaustion, the return
   to Claude can take hours. A restart of the gateway resets it.
 - The texts come from the [Claude API errors](https://platform.claude.com/docs/en/api/errors), the

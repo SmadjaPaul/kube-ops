@@ -428,7 +428,9 @@ data:
                 - {model: personal/rakazo-claude, priority: 0}
                 - {model: personal/rakazo-minimax, priority: 1}
     # PLT-985: replays the refused request on MiniMax. Without it, only the next request is served.
-    # Same conditions as `unhealthyExpression`. The gateway replays bodies up to 64 KiB only.
+    # Status codes only: this route serves every key, and an expression that reads the response body would hold
+    # back their streams. An invalid request (400) is thus sent twice to Claude, never to MiniMax, because
+    # `unhealthyExpression` does not evict on it. The gateway replays bodies up to 64 KiB only.
     policies:
       - name: {name: rakazo-retry, namespace: internal}
         target: {route: {name: "llm:request", namespace: internal}}
@@ -437,8 +439,7 @@ data:
             attempts: 1
             backoff: 100ms
             precondition: 'apiKey.name == "rakazo"'
-            codes: [429, 402]
-            condition: 'response.code == 400 && string(response.body).matches("You have reached your specified (workspace )?API usage limits|credit balance is too low")'
+            codes: [429, 402, 400]
     frontendPolicies:
       tracing:
         host: alloy.monitoring.svc.cluster.local:4318

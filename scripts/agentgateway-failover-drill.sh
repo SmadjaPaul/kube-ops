@@ -6,6 +6,7 @@
 #
 # Expected: 429, 402 and the two budget errors are served by MiniMax in the same request; an invalid
 # request (400), a refused credential (401) and an outage (500) stay visible and never reach MiniMax.
+# Every other key keeps its stream: the first event arrives long before the last one.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 bin="${AGENTGATEWAY_BIN:?path of the agentgateway binary}"
@@ -17,7 +18,7 @@ cleanup() { local p; for p in ${pids[@]+"${pids[@]}"}; do kill "$p" 2>/dev/null 
 trap cleanup EXIT
 
 cat >"$work/fake.py" <<'PY'
-import json, sys
+import json, sys, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 work = sys.argv[1]
 LIMIT = "You have reached your specified %sAPI usage limits. You will regain access on 2027-01-01 at 00:00 UTC."
@@ -68,9 +69,12 @@ def handler(role):
                 data = (claude if role == "claude" else minimax)(body["model"], stream)
             self.send_response(status)
             self.send_header("content-type", "text/event-stream" if stream else "application/json")
-            self.send_header("content-length", str(len(data)))
+            if mode != "slow": self.send_header("content-length", str(len(data)))
             self.end_headers()
-            self.wfile.write(data.encode())
+            events = data.split("\n\n") if mode == "slow" else [data]
+            for event in events:
+                self.wfile.write((event + "\n\n" if mode == "slow" else event).encode()); self.wfile.flush()
+                if mode == "slow": time.sleep(0.5)
     return Fake
 if __name__ == "__main__":
     import socket, threading
@@ -97,12 +101,17 @@ yq 'select(.kind == "ConfigMap" and .metadata.name == "agentgateway-config") | .
   | yq -o=json '.' | jq --arg key "$client_key" --slurpfile p "$work/ports" '$p[0] as $p
       | .config.adminAddr = "127.0.0.1:\($p.admin)" | .config.statsAddr = "127.0.0.1:\($p.stats)"
       | .config.readinessAddr = "127.0.0.1:\($p.ready)" | .config.database.url = "sqlite://data.db"
-      | if .gateways then .gateways[].port = $p.llm else .llm.port = $p.llm end
+      | if .gateways then . else error("gateways expected") end
+      | .gateways |= map_values(.port = $p.llm | .bindAddress = "127.0.0.1")
       | del(.frontendPolicies)
       | .llm.policies.apiKey.keys |= map(.key = "\($key)-\(.metadata.name)")
       | .llm.models |= map(.params.apiKey = "drill" | .params.baseUrl =
           (if .provider == "anthropic" then "http://127.0.0.1:\($p.claude)" else "http://127.0.0.1:\($p.minimax)/v1" end))
     ' >"$work/config.yaml"
+# Read now: the gateway can rewrite its configuration file.
+jq -r '.llm.policies.apiKey.keys[] | select(.metadata.name != "rakazo") | [.metadata.name, .allowedModels[0]] | @tsv' \
+  "$work/config.yaml" >"$work/other-keys.tsv"
+[[ -s "$work/other-keys.tsv" ]] || { echo "FAIL stream: no other key to measure"; exit 1; }
 
 failures=0
 ask() { # <stream> -> "<status> <model>"
@@ -112,23 +121,47 @@ ask() { # <stream> -> "<status> <model>"
     -d "{\"model\":\"personal/rakazo\",\"stream\":$1,\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}]}")" || true
   echo "$code $(grep -oE 'claude-sonnet-5-6|MiniMax-M4' "$work/out" | head -1 || true)"
 }
-scenario() { # <mode> <stream> <expected answer> <expected upstream calls>
-  local gw got calls
+gw=""
+start_gateway() { # <mode>
   echo "$1" >"$work/mode"; : >"$work/calls"; rm -f "$work"/data.db*
   (cd "$work" && exec "$bin" -f config.yaml) >"$work/gateway.log" 2>&1 & gw=$!; pids+=("$gw")
   for _ in $(seq 100); do curl -s -o /dev/null "http://127.0.0.1:$(port ready)" && break; sleep 0.1; done
   sleep 0.3
+}
+stop_gateway() { kill "$gw"; wait "$gw" 2>/dev/null || true; }
+scenario() { # <mode> <stream> <expected answer> <expected upstream calls>
+  local got calls
+  start_gateway "$1"
   got="$(ask "$2")"; calls="$(paste -sd' ' "$work/calls")"
-  kill "$gw"; wait "$gw" 2>/dev/null || true
+  stop_gateway
   if [[ "${got% }" == "$3" && "$calls" == "$4" ]]; then echo "PASS $1 stream=$2: $got (upstreams: $calls)"
   else echo "FAIL $1 stream=$2: got '$got' ($calls), expected '$3' ($4)"; tail -3 "$work/gateway.log"; failures=$((failures + 1)); fi
 }
 for stream in false true; do
   scenario ok "$stream" "200 claude-sonnet-5-6" "claude"
   for mode in quota billing budget workspace-budget credit; do scenario "$mode" "$stream" "200 MiniMax-M4" "claude minimax"; done
-  scenario invalid "$stream" "400" "claude"
+  scenario invalid "$stream" "400" "claude claude" # replayed by the status code, never sent to MiniMax
   scenario auth "$stream" "401" "claude"
   scenario outage "$stream" "500" "claude"
 done
+# Delay between the first and the last event of a slow stream, for each key other than rakazo.
+cat >"$work/stream.py" <<'PY'
+import json, sys, time, urllib.request
+port, key, name, model = sys.argv[1:]
+body = {"model": model, "stream": True, "messages": [{"role": "user", "content": "hi"}]}
+request = urllib.request.Request(f"http://127.0.0.1:{port}/v1/chat/completions", json.dumps(body).encode(),
+                                 {"authorization": f"Bearer {key}-{name}", "content-type": "application/json"})
+with urllib.request.urlopen(request, timeout=20) as response:
+    times = [time.monotonic() for line in response if line.startswith(b"data:")]
+spread = times[-1] - times[0] if times else 0
+print(f"{spread:.1f} s between the first and the last event ({name}, {model})")
+sys.exit(spread < 0.3)
+PY
+start_gateway slow
+while IFS=$'\t' read -r name model; do
+  if got="$(python3 "$work/stream.py" "$(port llm)" "$client_key" "$name" "$model" 2>&1)"; then echo "PASS stream: $got"
+  else echo "FAIL stream: $(tail -1 <<<"$got")"; failures=$((failures + 1)); fi
+done <"$work/other-keys.tsv"
+stop_gateway
 ((failures == 0)) || { echo "AGENTGATEWAY_FAILOVER_DRILL=FAIL ($failures)"; exit 1; }
 echo "AGENTGATEWAY_FAILOVER_DRILL=PASS"

@@ -7,8 +7,10 @@
 #   - une cle `rakazo` qui admet un autre alias, un alias admis par une autre cle, un budget absent ;
 #   - une cible du repli visible des clients, un ordre autre que Claude puis MiniMax ;
 #   - une bascule sur une erreur d'authentification ou une requete invalide ;
-#   - une route MCP `paul-agent` qui sert les courriels, les finances ou la sante tant que le repli
-#     MiniMax existe. Paperless est refuse aussi : il peut porter des documents de ces trois domaines.
+#   - une politique commune qui lit le corps des reponses : elle retiendrait le flux de toutes les cles ;
+#   - tant que le repli MiniMax existe, toute cible MCP autre que Home Assistant, quel que soit le nom de
+#     la route (ni courriels, ni finances, ni sante, ni Paperless). Seules les routes des autres agents,
+#     listees plus bas, y echappent ; une nouvelle route pour un autre agent s'y ajoute apres relecture.
 # La bascule elle-meme s'essaie avec scripts/agentgateway-failover-drill.sh.
 #
 # Statique : aucun reseau, aucune ecriture dans le depot.
@@ -26,7 +28,10 @@ yq -o=json 'explode(.)' "$mcp" >"$work/mcp.json"
 
 jq -rn --slurpfile config "$work/config.json" --slurpfile mcp "$work/mcp.json" '
   def check($ok; $msg): if $ok then empty else $msg end;
-  $config[0] as $c | $c.llm as $llm
+  # Routes of the other agents, each with its own identity. Any other route is held to the allowlist.
+  ["paul-claude-code", "paul-hermes", "optio", "claude-cloud", "engineering"] as $others
+  | ["ha", "http://10.0.20.60:8123/api/mcp/assist"] as $ha
+  | $config[0] as $c | $c.llm as $llm
   | $llm.policies.apiKey.keys as $keys
   | [$keys[] | select(.metadata.name == "rakazo")] as $rakazo
   | ([$llm.virtualModels[]? | select(.name == "personal/rakazo")][0].routing.failover.targets // []) as $targets
@@ -36,8 +41,9 @@ jq -rn --slurpfile config "$work/config.json" --slurpfile mcp "$work/mcp.json" '
   | ([$c.policies[]? | select(.name.name == "rakazo-retry")][0].policy.retry // {}) as $retry
   | check(($rakazo | length) == 1 and $rakazo[0].allowedModels == ["personal/rakazo"];
       "the rakazo key must exist once and admit personal/rakazo only"),
-    check($rakazo[0].budgets[0].limit.unit == "Tokens" and $rakazo[0].budgets[0].onBudgetExceeded == "Block";
-      "the rakazo key must have a blocking token budget"),
+    check(($rakazo[0].budgets | map(del(.name))) == [{limit: {unit: "Tokens", amount: 5000000},
+        window: {rolling: "24h"}, onBudgetExceeded: "Block"}];
+      "the rakazo key must have one blocking budget of 5,000,000 tokens per rolling 24 h"),
     check([$keys[] | select((.allowedModels // []) | any(startswith("personal/rakazo"))) | .metadata.name] == ["rakazo"];
       "personal/rakazo must be admitted by the rakazo key only"),
     check(($targets | sort_by(.priority) | map(.model)) == ["personal/rakazo-claude", "personal/rakazo-minimax"]
@@ -51,13 +57,22 @@ jq -rn --slurpfile config "$work/config.json" --slurpfile mcp "$work/mcp.json" '
     check((($claude.health.unhealthyExpression // "") | gsub("\\s+"; " ") | sub(" $"; ""))
         == "response.code == 429 || response.code == 402 || (\($spent))";
       "only 429, 402 and the two budget messages may evict Claude"),
-    check(($retry.codes | sort) == [402, 429] and $retry.condition == $spent
+    check(($retry.codes | sort) == [400, 402, 429] and ($retry | has("condition") | not)
         and $retry.precondition == "apiKey.name == \"rakazo\"";
-      "the retry must follow the eviction conditions, for the rakazo key only"),
+      "the retry must use the codes 429, 402 and 400 only, for the rakazo key only"),
+    check([$c.policies[]? | tostring | select(contains("response.body"))] == [];
+      "a shared policy must not read the response body: it would hold back the streams of every key"),
     ( if ($targets | any(.model == "personal/rakazo-minimax")) then
-        $mcp[0].binds[].listeners[].routes[] | select(.name == "paul-agent") | .backends[].mcp.targets[]
-        | select("\(.name) \(.mcp.host)" | test("mail|imap|sure|invoice|bank|sparky|wellness|health|paperless"; "i"))
-        | "the MCP route paul-agent serves \(.name) while a MiniMax fallback exists"
+        check($mcp[0] | has("mcp") | not; "MCP targets must be declared on a named route"),
+        ( $mcp[0] | .. | objects | select(has("backends")) | .name as $route
+        | if ($others | index($route)) != null then
+            select(tostring | test("mcp-paul-agent|rakazo"; "i"))
+            | "the MCP route \($route) must not admit the identity of the personal agent"
+          else
+            .backends[] | if .mcp.targets then .mcp.targets[] else . end
+            | select([.name, .mcp.host] != $ha)
+            | "the MCP route \($route) serves \(.name // "another backend"): only Home Assistant is admitted while a MiniMax fallback exists"
+          end )
       else empty end )
 ' >"$work/errors.txt"
 
