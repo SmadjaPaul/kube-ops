@@ -6,9 +6,7 @@
     "docker:enableMajor",
     "mergeConfidence:all-badges"
   ],
-  "dependencyDashboard": {
-    "enabled": true
-  },
+  "dependencyDashboard": true,
   "automerge": false,
   "timezone": "Europe/Paris",
   "prConcurrentLimit": 8,
