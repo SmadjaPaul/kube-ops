@@ -22,8 +22,9 @@ metadata:
 # Rule: only static-ci.yml (permissions: contents: read, no secret) may point
 # TF_PLUGIN_CACHE_DIR here; no job with a secret or OIDC may read it
 # (homelab-infra tests/tf-plugin-cache-guard-static.sh enforces it).
-# Growth: one entry per provider version, never pruned by OpenTofu. Resize
-# (allowVolumeExpansion) or recreate when it fills.
+# Growth: one entry per provider version, never pruned by OpenTofu. When it
+# fills, purge its content (docs/operations/ci-tf-plugin-cache.md); do not
+# recreate the volume.
 # longhorn-fast is Retain: deleting this PVC leaves a Released PV and a Longhorn
 # volume. Delete both after recreating it (record it in docs/registre-operations.md).
 spec:

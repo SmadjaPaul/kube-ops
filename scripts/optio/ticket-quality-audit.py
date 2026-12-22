@@ -38,7 +38,7 @@ from collections import Counter
 
 # Dépôts désignables (même liste que select-actions.sh), comparés en minuscules comme le dispatch.
 ADMITTED_REPOS = ("kube-ops", "agent-harness", "website", "homelab-infra", "atlas", "ha-config",
-                  "terraform-provider-polyfin", "terraform-provider-aiostreams", "content-factory")
+                  "terraform-provider-polyfin", "terraform-provider-aiostreams")
 # Échelle de preuve du dépôt : STATIC < CI < RECONCILED < RUNTIME < USER.
 PROOF_LEVELS = ("STATIC", "CI", "RECONCILED", "RUNTIME", "USER")
 FINISHED_STATES = ("completed", "cancelled", "canceled", "done")

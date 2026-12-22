@@ -1,0 +1,38 @@
+# PLT-997: the OpenTofu provider cache of the homelab-infra CI jobs is never
+# purged by OpenTofu; a job fails once the 10 Gi volume is full. The volume is
+# mounted only while a job runs: kubelet_volume_stats_* (the chart's
+# KubePersistentVolumeFillingUp, 3% free) is absent when no pod mounts it and
+# has no 80% threshold. Longhorn publishes these two families for the volume
+# whether it is attached or not, so the rule sees the fill level at rest.
+# Capacity: runbook docs/operations/ci-tf-plugin-cache.md.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: ci-tf-plugin-cache
+  namespace: monitoring
+  labels:
+    release: kube-prometheus-stack
+spec:
+  groups:
+    - name: ci-tf-plugin-cache.rules
+      rules:
+        - alert: CITfPluginCacheNearlyFull
+          expr: |-
+            max by (pvc, pvc_namespace) (
+              longhorn_volume_actual_size_bytes{pvc="homelab-infra-ci-tf-plugin-cache", pvc_namespace="arc-runners"}
+            )
+            / max by (pvc, pvc_namespace) (
+              longhorn_volume_capacity_bytes{pvc="homelab-infra-ci-tf-plugin-cache", pvc_namespace="arc-runners"}
+            )
+            >= 0.8
+          for: 1h
+          labels:
+            severity: warning
+            automation: human
+          annotations:
+            runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/ci-tf-plugin-cache.md
+            summary: The OpenTofu provider cache of homelab-infra CI is 80% full.
+            description: >-
+              Volume homelab-infra-ci-tf-plugin-cache (namespace arc-runners) holds
+              {{ $value | humanizePercentage }} of its capacity for 1 hour. Purge the
+              cache before the next static-ci job runs out of space.

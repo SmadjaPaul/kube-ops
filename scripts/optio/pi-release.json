@@ -57,22 +57,22 @@
     }
   ],
   "pi": {
-    "image": "ghcr.io/smadjapaul/factory-optio-pi@sha256:ba8756d55f8364c8df316209845890d38959c8a8012b3b5128f206283abbb616",
+    "image": "ghcr.io/smadjapaul/factory-optio-pi@sha256:a307c8e2cca4e335d1a59024e33b71ac62ca270e48ae8994d75cc6aaa94a77c4",
     "bundles": {
-      "harness": "ghcr.io/smadjapaul/factory-bundles@sha256:d0bef7519d3acd91dab3baad73f31935e018dadcc6f7706d21287a1bbe589ffb",
-      "atlas": "ghcr.io/smadjapaul/factory-bundles@sha256:d0bef7519d3acd91dab3baad73f31935e018dadcc6f7706d21287a1bbe589ffb",
-      "gitops": "ghcr.io/smadjapaul/factory-bundles@sha256:d0bef7519d3acd91dab3baad73f31935e018dadcc6f7706d21287a1bbe589ffb",
-      "web": "ghcr.io/smadjapaul/factory-bundles@sha256:d0bef7519d3acd91dab3baad73f31935e018dadcc6f7706d21287a1bbe589ffb",
-      "iac": "ghcr.io/smadjapaul/factory-bundles@sha256:d0bef7519d3acd91dab3baad73f31935e018dadcc6f7706d21287a1bbe589ffb",
-      "home-assistant": "ghcr.io/smadjapaul/factory-bundles@sha256:d0bef7519d3acd91dab3baad73f31935e018dadcc6f7706d21287a1bbe589ffb",
-      "go-provider": "ghcr.io/smadjapaul/factory-bundles@sha256:d0bef7519d3acd91dab3baad73f31935e018dadcc6f7706d21287a1bbe589ffb",
-      "content": "ghcr.io/smadjapaul/factory-bundles@sha256:d0bef7519d3acd91dab3baad73f31935e018dadcc6f7706d21287a1bbe589ffb"
+      "harness": "ghcr.io/smadjapaul/factory-bundles@sha256:b4ce4670f7b48b53cbc7a17b85ad6e23476d0b583fb0c6fec6c3c66c367a43cd",
+      "atlas": "ghcr.io/smadjapaul/factory-bundles@sha256:b4ce4670f7b48b53cbc7a17b85ad6e23476d0b583fb0c6fec6c3c66c367a43cd",
+      "gitops": "ghcr.io/smadjapaul/factory-bundles@sha256:b4ce4670f7b48b53cbc7a17b85ad6e23476d0b583fb0c6fec6c3c66c367a43cd",
+      "web": "ghcr.io/smadjapaul/factory-bundles@sha256:b4ce4670f7b48b53cbc7a17b85ad6e23476d0b583fb0c6fec6c3c66c367a43cd",
+      "iac": "ghcr.io/smadjapaul/factory-bundles@sha256:b4ce4670f7b48b53cbc7a17b85ad6e23476d0b583fb0c6fec6c3c66c367a43cd",
+      "home-assistant": "ghcr.io/smadjapaul/factory-bundles@sha256:b4ce4670f7b48b53cbc7a17b85ad6e23476d0b583fb0c6fec6c3c66c367a43cd",
+      "go-provider": "ghcr.io/smadjapaul/factory-bundles@sha256:b4ce4670f7b48b53cbc7a17b85ad6e23476d0b583fb0c6fec6c3c66c367a43cd",
+      "content": "ghcr.io/smadjapaul/factory-bundles@sha256:b4ce4670f7b48b53cbc7a17b85ad6e23476d0b583fb0c6fec6c3c66c367a43cd"
     },
     "models": [
       "text/strong",
       "code/standard",
       "code/strong"
     ],
-    "admit": ["agent-harness", "website", "kube-ops", "Atlas", "homelab-infra", "ha-config", "terraform-provider-polyfin", "terraform-provider-aiostreams", "content-factory"]
+    "admit": ["agent-harness", "website", "kube-ops", "Atlas", "homelab-infra", "ha-config", "terraform-provider-polyfin", "terraform-provider-aiostreams"]
   }
 }

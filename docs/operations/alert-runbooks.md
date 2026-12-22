@@ -2,7 +2,7 @@
 
 Chaque alerte d'une règle locale porte un `runbook_url` : ici, sur son ancre, quand le runbook est dans ce document ; dans un autre document d'exploitation quand il est ailleurs (NVMe, UPS, Django, homelab-infra). Format par alerte : **Signal** (ce que l'alerte mesure), **Première vérification** (commande en lecture seule via `scripts/kubectl-ro.sh`), **Action** (ce qui corrige la cause). Une alerte sans action possible doit être retirée ou passée en `info`.
 
-Routage : `critical` va sur ntfy (téléphone). `warning` et `info` vont sur le receiver `null` : elles sont visibles dans Prometheus et Alertmanager, pas notifiées, sauf les `warning` `Optio.*` et `LonghornBackupOrphans`, envoyées sur ntfy. `InfoInhibitor` ne notifie jamais : sa règle du chart est désactivée (PLT-664), elle n'a aucune action ; l'inhibition réelle est celle d'Alertmanager (`inhibit_rules`), inchangée.
+Routage : `critical` va sur ntfy (téléphone), sauf trois alertes Velero envoyées à `null` et couvertes par Grafana Cloud (PLT-759, voir leur section). `warning` et `info` vont sur le receiver Alertmanager `null`, sauf les `warning` `Optio.*` et `LonghornBackupOrphans`, envoyées aussi sur ntfy. Le receiver `null` ne rend pas un `warning` muet : la règle Grafana Cloud `local_warnings_digest` (homelab-infra `terraform/grafana-cloud`) relit toutes les `ALERTS` locales `severity="warning"` actives et les envoie au digest du téléphone, groupé toutes les 12 h. N'ajoute donc pas de route Alertmanager pour un `warning` : ce serait un doublon, justifié seulement si 12 h est trop long. `info` n'est pas notifiée : elle est visible dans Prometheus et Alertmanager. `InfoInhibitor` ne notifie jamais : sa règle du chart est désactivée (PLT-664), elle n'a aucune action ; l'inhibition réelle est celle d'Alertmanager (`inhibit_rules`), inchangée.
 
 Niveau d'automatisation (PLT-992, D-2026-12-21-02 de homelab-infra) : chaque alerte porte un label `automation`, contrôlé par `tests/harness/prometheus-rule-contract-test.sh`.
 
@@ -178,6 +178,16 @@ PLT-664 (top 5 du bruit d'alertes, 30/11/2026) : `ArgoCDOrphanedResourcesPresent
 - **Première vérification** : `get validatingwebhookconfigurations` et l'état des pods admission.
 - **Action** : rétablir les pods admission. Pendant la panne, aucune création de ressource n'est contrôlée : traiter en priorité.
 
+### KyvernoWebhookFailOpenSustained
+- **Signal** : des appels aux webhooks Kyverno passent en fail-open depuis au moins 10 min, en continu ou à répétition (écarts de moins de 15 min). Critical : notification téléphone. Une coupure brève (redémarrage d'un pod) reste dans le warning `KyvernoWebhookFailOpen`.
+- **Première vérification** : `get pods -n kyverno` et `events -n kyverno`. Si `kube-scheduler`, `kube-controller-manager` et les contrôleurs CSI redémarrent aux mêmes heures, la cause est l'API ou etcd, pas Kyverno : lire `etcd_server_slow_apply_total`, `etcd_disk_wal_fsync_duration_seconds` et la charge du nœud.
+- **Action** : réduire la charge du nœud, ou rétablir les pods admission si eux seuls sont en cause. Après le retour, contrôler les ressources créées pendant la coupure (rapports des politiques).
+
+### KyvernoWebhookFailOpenRepeated
+- **Signal** : au moins trois épisodes de fail-open des webhooks Kyverno sont terminés dans les 2 dernières heures, même brefs. Deux échecs séparés de moins de 5 min comptent pour un seul épisode. Critical : notification téléphone. L'alerte se ferme quand il reste moins de trois épisodes dans la fenêtre.
+- **Première vérification** : vérifier d'abord si la mesure a été coupée (Prometheus redémarré ou cible API absente). Ensuite, la même que `KyvernoWebhookFailOpenSustained`. Comparer les heures des épisodes aux redémarrages de `kube-scheduler`, `kube-controller-manager` et Kyverno.
+- **Action** : la même que `KyvernoWebhookFailOpenSustained`.
+
 ### KyvernoWebhookLatencyHigh
 - **Signal** : p99 du webhook Kyverno au-dessus de 2 s pendant 15 min ; chaque création de pod est ralentie.
 - **Première vérification** : charge des pods admission et politiques coûteuses.
@@ -210,7 +220,9 @@ PLT-664 (top 5 du bruit d'alertes, 30/11/2026) : `ArgoCDOrphanedResourcesPresent
 - **Limites** :
   - Le compteur des `PodVolumeBackup` vient du node-agent : sans PodMonitor `node-agent`, aucune série n'est scrapée et l'alerte sonne sur chaque backup réussi. Vérifier le scrape avant de traiter l'alerte. Une cible `up` ne suffit pas : `scrape_samples_post_metric_relabeling{job="velero/node-agent"}` doit être supérieur à 0 après un backup (PLT-995).
   - Un `emptyDir` copié compte comme un `PodVolumeBackup` : si un PVC manque mais qu'un `emptyDir` du même Schedule est copié, l'alerte reste muette.
-  - Un `PodVolumeBackup` récent se détecte par le nombre de séries PVB (une par `PodVolumeBackup`) comparé à celui d'il y a 2 h : un backup manuel des 2 h précédentes fait taire l'alerte, et un backup manuel au nom arbitraire (hors convention `<schedule>-<horodatage>`) produit des `PodVolumeBackup` non attribuables à un Schedule : l'alerte peut sonner à tort dans les 2 h qui suivent ce backup.
+  - Une série PVB est neuve si elle a été vue dans les 2 h et jamais dans les 6 h d'avant. Il faut autant de backups avec une série neuve que de backups réussis en 2 h. Un redémarrage du node-agent, avant ou après le backup, ne fait donc plus sonner l'alerte (PLT-995).
+  - L'alerte peut encore sonner à tort si le node-agent redémarre avant le premier scrape (30 s) d'un `PodVolumeBackup`, ou dans les 2 h qui suivent un backup manuel au nom arbitraire (hors convention `<schedule>-<horodatage>`) : vérifier `get podvolumebackups -n velero`.
+  - Elle peut rester muette si Prometheus n'a rien collecté pendant les 6 h d'avant alors que le node-agent tournait, ou si un backup non réussi du même Schedule a produit un `PodVolumeBackup` dans les 2 h (ce backup a sa propre alerte, `VeleroBackupPartialFailure` ou `VeleroBackupFailure`).
   - Détail et limites : [velero-node-boot-catch-up.md](../runbooks/velero-node-boot-catch-up.md).
 
 ### VeleroBackupPartialFailure
@@ -314,16 +326,6 @@ PLT-664 (top 5 du bruit d'alertes, 30/11/2026) : `ArgoCDOrphanedResourcesPresent
 - **Première vérification** : `get cronjob optio-secret-sync -n optio -o yaml` (`lastScheduleTime`, `suspend`), `get jobs -n optio`, puis `logs job/<job> -n optio`.
 - **Action** : relancer le CronJob et corriger la cause : c'est la cause amont des deux alertes ci-dessus. Détail : [optio-alerts.md](optio-alerts.md).
 
-### OptioTriageUnhealthy
-- **Signal** : le dernier passage fini du triage horaire est `failed`, ou aucun passage n'a réussi depuis 150 minutes (travail désactivé compris). Propriétaire : Paul.
-- **Première vérification** : `logs job/<job optio-triage-watch> -n optio` (`TRIAGE_WATCH=FAIL reason=…` ou `BLOCKED`), puis le travail « Triage des tickets (triage.py) » dans Optio et le journal de son dernier passage. Après un arrêt du homelab, l'alerte se résout au premier passage réussi (:05).
-- **Action** : corriger la cause (revert du commit de `scripts/optio/triage.py` si besoin). Arrêt voulu du triage : poser un silence. Détail : [optio-triage.md](optio-triage.md).
-
-### OptioTriageWatchAbsent
-- **Signal** : la veille du triage (`optio-triage-watch`) n'a aucun succès visible depuis 30 minutes : le triage n'est pas surveillé. Propriétaire : Paul.
-- **Première vérification** : `get cronjob,jobs -n optio`, puis `logs job/<job optio-triage-watch> -n optio`.
-- **Action** : corriger la cause (base, politique réseau, image) dans `k8s/applications/platform/optio/triage-watch.yaml`.
-
 ### MiniMaxQuotaWindowExhausted
 - **Signal** : l'API officielle du forfait MiniMax Token Plan donne le statut 2 (épuisé) pour la fenêtre `window` (`5h` ou `weekly`) de la clé partagée de la Factory. L'heure de reset est dans l'annotation.
 - **Première vérification** : [docs/operations/minimax-quota.md](minimax-quota.md) ; `minimax_quota_status`, `minimax_quota_end_time_ms` et `minimax_quota_usage_info` dans Prometheus.
@@ -338,3 +340,18 @@ PLT-664 (top 5 du bruit d'alertes, 30/11/2026) : `ArgoCDOrphanedResourcesPresent
 - **Signal** : `json_exporter` ne lit plus l'API `remains_percent` (scrape en échec 15 min, ou `base_resp.status_code` différent de 0 : 1016 clé invalide, 1003 refus).
 - **Première vérification** : `bash scripts/kubectl-ro.sh -n agentgateway logs deploy/minimax-quota-exporter` ; la clé est `MINIMAX_API_KEY` du Secret `agentgateway-runtime` (ne jamais l'afficher).
 - **Action** : 1016 : la clé Doppler `APP_MINIMAX_TOKEN_PLAN_API_KEY` est invalide, geste de Paul. Sinon vérifier la politique Cilium `minimax-quota-exporter` (egress `api.minimax.io:443`).
+
+### NoWorkersConnected
+- **Signal** : Authentik ne voit aucun worker depuis 10 min ; les tâches de fond (synchronisations, e-mails, blueprints) sont arrêtées.
+- **Première vérification** : `bash scripts/kubectl-ro.sh get pods -n auth`, puis `logs` et `describe` du pod `authentik-worker`.
+- **Action** : corriger la cause du pod arrêté dans Git (image, ressources, configuration) ou rétablir la base `authentik-postgresql-restored` s'il ne la joint pas.
+
+### DisconnectedOutposts
+- **Signal** : un outpost Authentik n'a aucune instance connectée depuis 30 min ; les applications protégées par cet outpost peuvent refuser l'accès.
+- **Première vérification** : `bash scripts/kubectl-ro.sh get pods -n auth`, puis les `logs` de l'outpost nommé dans l'alerte et de `authentik-server`.
+- **Action** : rétablir le pod ou sa liaison avec `authentik-server` par Git. Un outpost retiré volontairement se supprime aussi dans la configuration d'Authentik.
+
+### FailedSystemTasks
+- **Signal** : une tâche Authentik a échoué dans les 30 dernières minutes et déjà dans les 90 minutes d'avant. L'alerte s'éteint 30 min après la dernière erreur. Une tâche qui échoue une seule fois ne sonne pas ; une tâche qui échoue à tous ses essais peut sonner brièvement environ 30 min après le premier.
+- **Première vérification** : `bash scripts/kubectl-ro.sh logs -n auth deploy/authentik-worker --since=2h`, en cherchant le nom `actor_name` de l'alerte.
+- **Action** : corriger la cause de l'erreur (blueprint, source distante, envoi d'e-mail) dans Git, puis vérifier que la tâche réussit au passage suivant.

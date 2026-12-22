@@ -41,7 +41,7 @@ ligne de commande, et que les trois en-têtes sont bien présents.
 
 Un ticket est éligible avec une ligne exacte `Dépôt: <nom>` ; noms admis (liste `ALLOWED_REPOS` du sélecteur) :
 kube-ops, agent-harness, website, homelab-infra, Atlas, ha-config, terraform-provider-polyfin,
-terraform-provider-aiostreams, content-factory. Deux dépôts différents dans un ticket l'écartent. La tâche n'est créée que si le
+terraform-provider-aiostreams. Deux dépôts différents dans un ticket l'écartent. La tâche n'est créée que si le
 dépôt figure dans `GET /api/repos` (`{"repos":[{"repoUrl":…}]}`), sous le même propriétaire que `--repo-url` ;
 si cette liste est illisible, aucun ticket n'est pris et l'erreur est comptée. Une seule exclusion par le
 texte (décision de Paul du 30/11) : le ticket cite Proxmox ou Talos et aussi un apply, OpenTofu ou Terraform ; les adresses http(s) et les jetons `outil@version` (`terraform@1.17.3`) sont retirés avant la recherche (PLT-639). Un
@@ -73,11 +73,12 @@ même sans fichier de release. L'agent ouvre la PR et fournit les preuves requis
 
 **Dépôts admis sur Pi et classe faible risque (PLT-639, D-2026-12-01-01).** Les dépôts de `pi.admit` dans
 `pi-release.json` rejoignent cette liste dès la lecture de la release : aucune tâche LLM ne reçoit la consigne
-AUTRE-DEPOT ou REPRISE qui merge. Pour un dépôt
-de `LOW_RISK_JSON` (aujourd'hui agent-harness : cinq comptes rendus et notices d'outils de `docs/`, cités un par un ;
-`README.md`, les politiques et tout nouveau fichier sont sensibles), la consigne FAIBLE-RISQUE ([optio-intake.md](optio-intake.md)) s'ajoute : une PR verte dont tous
-les fichiers sont dans la liste est mergée par la tâche ou sa reprise, avec un commentaire de trace ; toute autre PR
-est sensible et reçoit « Merge réservé à Paul ». Une PR verte de ce dépôt est donc reprise une fois par tête.
+AUTRE-DEPOT ou REPRISE. Aucune consigne ne demande de merge ni de passage en prête
+(PLT-1027). Pour un dépôt
+de `LOW_RISK_JSON` (aujourd'hui agent-harness : trois comptes rendus et notices d'outils de `docs/`, cités un par un ;
+`README.md`, les politiques et tout nouveau fichier sont sensibles), la consigne FAIBLE-RISQUE ([optio-intake.md](optio-intake.md)) s'ajoute encore. Son merge est suspendu (PLT-1027, restriction
+de D-2026-12-01-01) : la reprise d'une PR verte, créée une fois par tête, s'arrête sans écriture. Retrait du code :
+suite séparée.
 Atlas n'y figure pas : sans CI hébergée, aucune PR n'y est verte pour un merge de la factory.
 
 * Une tâche de ticket Claude Code d'un dépôt de `pi.admit` n'est jamais relancée par `/retry` : Optio rejouerait la
@@ -87,7 +88,7 @@ Atlas n'y figure pas : sans CI hébergée, aucune PR n'y est verte pour un merge
 * Dépendance : la règle n'existe que si le passage lit la release. Le travail planifié « Orchestrateur sans LLM »
   (Optio, ae417dc8) télécharge `pi-release.json` depuis `main` et s'arrête si le téléchargement échoue
   (`curl -f … || exit 1`), puis lance `dispatch.sh --apply --pi-release`. Sans `--pi-release`, ou avec `pi.admit`
-  vide, agent-harness retombe sur les consignes AUTRE-DEPOT et REPRISE (merge par la tâche, sauf exceptions).
+  vide, agent-harness retombe sur les consignes AUTRE-DEPOT et REPRISE (sans merge depuis PLT-1027).
   « Admission retirée » désigne seulement le retrait pour un passage par `dispatch.sh` (preuve, credential).
 
 **Risque temporairement accepté, pas une sécurité validée** (D-2026-12-01-01, durcissement PLT-694). Le jeton
@@ -132,7 +133,7 @@ Le digest effectivement chargé reste à vérifier par un observateur autorisé 
 `agentType: "pi"`, `metadata.agentOptions.piModel` et
 `metadata.agentOptions.credential: "secret:<id>"` à l'API Optio. `autoMerge` reste à
 `false` (`autoResume` aussi, sauf la reprise native d'agent-harness ci-dessous), et `maxRetries` vaut `0`. La session Pi ouvre une PR sans la fusionner. Pi reçoit les mêmes alias
-Agentgateway `text/strong` et `code/frontier` que les tâches existantes.
+Agentgateway (`text/strong`) que les tâches existantes ; `code/frontier` n'est admis par aucune clé Optio.
 L'export Atlas peut ajouter des exceptions de merge humain, y compris pour les tâches qui restent sur Claude.
 
 **Admission et observation runtime**
@@ -193,11 +194,21 @@ que la reprise native doublerait. Le dispatch ne crée aucune `[REPRISE …]` su
 la reprise d'une PR rouge ou en conflit d'une tâche qui n'a pas le drapeau (créée avant lui), les relances et
 le claim ; `autoMerge` reste `false`.
 
+La reprise native ignore le brouillon (PLT-1027, Optio 0.26.12, `decideFromPrStatus` : conflit, CI rouge, « Request
+changes »). Elle reçoit le prompt amont (sans `gh pr ready` ni merge), puis la consigne d'origine de la tâche : une
+tâche créée avant PLT-1027 garde l'ancienne. Avant de corriger la branche d'une PR en local : `optio_list_work`
+(`kind: run`), puis `optio_control_run` `cancel` sur chaque tâche de ce `prUrl` (et `[REPRISE <dépôt>#N …]`) qui n'est
+ni `completed`, ni `failed`, ni `cancelled`, `pr_opened` compris ; relire la liste. Une tâche `cancelled` n'est plus
+reprise (`reconcile-repo.ts`, `cancelled_no_intent`). Limites : `cancel` ne ferme pas la PR et ne supprime pas la
+branche ; il est refusé en `pending` et `provisioning` (attendre `queued` ou `running`) ; l'arrêt est asynchrone, donc
+vérifier ensuite que la tête de la PR ne bouge plus.
+
 Coupe-circuit, deux variables distinctes :
 
 - `OPTIO_NATIVE_RESUME_REPOS=""` dans le job dispatch : plus de tâche native créée. Les tâches déjà créées
   avec `autoResume=true` restent réservées à Optio et ne sont pas reprises par le dispatch. Le transfert au
-  dispatch n'est sûr qu'après avoir mis explicitement `autoResume=false` sur la tâche Optio.
+  dispatch n'est sûr qu'après avoir annulé la tâche Optio (l'API 0.26.12 ne modifie pas `autoResume` d'une tâche
+  existante).
 - `OPTIO_MAX_AUTO_RESUMES` (déploiement Optio) : plafond par défaut, surchargé par le plafond du dépôt dans Optio
   (`maxAutoResumes`). L'UI du dépôt agent-harness n'expose pas cette valeur : plafond effectif 3 NOT_PROVEN tant
   qu'il n'est pas confirmé dans une vue qui la montre. `0` ne coupe pas un dépôt qui a sa valeur ; il ne rend
@@ -218,7 +229,7 @@ Ajouter un dépôt ou changer une image : PR réservée avec les références é
 Correspondance dépôt → profil → bundle : le champ `factory_profile` de `repos` (export Atlas) choisit la clé de `pi.bundles`.
 Admis (PLT-960, décision de Paul du 19/12 : tous les dépôts du catalogue, durcissement ensuite) : `agent-harness` (profil
 `harness`), `website` (`web`), `kube-ops` (`gitops`), `Atlas` (`atlas`), `homelab-infra` (`iac`), `ha-config` (`home-assistant`), `terraform-provider-polyfin` et
-`terraform-provider-aiostreams` (`go-provider`), `content-factory` (`content`), tous avec un bundle publié (agent-harness#294).
+`terraform-provider-aiostreams` (`go-provider`), tous avec un bundle publié (agent-harness#294). `content-factory` est retiré (D-2026-12-22-05, condition 8).
 Risque connu : le durcissement (kube-ops#2781, #2779) n'est pas fait, et yamllint est absent du profil `home-assistant` (NOT_PROVEN). La liste du
 sélecteur de `pi-image.yaml` est exactement `pi.admit` (mutation et garde), vérifiée par `optio-pi-image-test.sh`.
 Aucun dépôt rattachable du catalogue n'est hors admission. Un dépôt du catalogue sans `factory_profile` (Orilue, mes-mots, dev-toolchain) n'est pas rattachable.
@@ -528,7 +539,9 @@ Mesure du 29/11 : médiane 64 requêtes par tâche, p90 163 ; PLT-483 a fait 396
 deux relances.
 
 * **Consigne** (code, AUTRE-DEPOT, SANS-MERGE) : 150 requêtes au plus (budget Pi `repo-worker`, PLT-958), repli vers la 125e, plus petite tranche d'abord, PR en brouillon
-  dès le premier commit, `gh pr ready` quand le travail est vérifié, 2 sous-agents au plus. C'est une consigne : le
+  dès le premier commit, laissée en brouillon sans `gh pr ready` ni merge (GO d'une relecture indépendante
+  obligatoire, PLT-1027), 2 sous-agents au plus. Une reprise repasse une PR prête en brouillon avant tout push et
+  ne merge jamais. C'est une consigne : le
   script ne compte pas les requêtes. Les consignes de revue, correction, reprise et vérification ne changent pas.
 * **Pas de relance à neuf** : une tâche de ticket en échec `error_max_turns` n'est pas reprise ; le ticket reçoit un
   commentaire, une fois. Une reprise de PR (`[REPRISE …]`) arrêtée de même n'est pas recréée sur la même tête. Les
@@ -538,7 +551,8 @@ deux relances.
   test ni skill de tâche ; ce qu'elle ne peut pas juger est un défaut. C'est une consigne, pas un plafond.
 * **Brouillon** : une PR en brouillon n'est jamais relue. Quand plus aucun travail du ticket n'est actif, le ticket
   reçoit un commentaire, une fois (kube-ops : pas de revue `[REVUE PR-N …]` existante ; autres dépôts : la PR n'est
-  pas reprise). La suite est un geste humain.
+  pas reprise). La suite revient à l'orchestrateur local : relecture indépendante, puis
+  « Ready for review » après GO.
 * **Limite connue** : Optio v0.26.4 passe en `pr_opened`, sans message d'erreur, toute tâche en échec qui a une PR.
   Une tâche coupée (429, budget) après l'ouverture du brouillon n'est donc pas reprise : elle donne ce commentaire.
 
@@ -685,7 +699,8 @@ reconnaissance sans plafond. Aucune décision n'est prise ici : elle relève de 
 ## Tests
 
 `tests/harness/optio-dispatch-test.sh` (hors réseau : un faux `curl` sert des fixtures locales, dans
-`tests/fixtures/optio-dispatch/`). Les cas couvrent : file vide, un ticket (une création en `--apply`, aucune
+`tests/fixtures/optio-dispatch/`). La porte joue ses trois parties en parallèle (`-test`, `-quota-test`,
+`-verify-test`) ; `bash tests/harness/optio-dispatch-test.sh all` les joue toutes. Les cas couvrent : file vide, un ticket (une création en `--apply`, aucune
 sans), labels `agent:opus` et `agent:claude` (abonnement Claude, `owner: workspace`), ticket assigné (aucun travail), second passage sans
 doublon, PR fermée ou mergée (aucune revue, aucune correction, annulation des travaux encore actifs), nouvelle
 tête de PR (nouvelle revue), tâche échouée (une reprise, puis le plafond), état de la tâche changé entre deux

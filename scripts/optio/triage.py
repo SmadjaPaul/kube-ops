@@ -39,7 +39,6 @@ OWNER = "smadjapaul"
 ALLOWED_REPOS = (
     "kube-ops", "agent-harness", "website", "homelab-infra", "Atlas", "ha-config",
     "terraform-provider-polyfin", "terraform-provider-aiostreams",
-    "content-factory",
 )
 MODEL = "text/strong"
 STOCK = 15

@@ -81,6 +81,8 @@ tests/harness/lasuite-secrets-contract-test.sh
 # PLT-1005 : la restauration par dump vers un serveur sans les roles cites garde donnees et droits
 # (PostgreSQL jetable, donnees fictives).
 tests/harness/pg-shared-app-restore-grants-test.sh
+# PLT-1018 : cible de drill orilue inerte, aucun mot de passe dans les journaux (PostgreSQL jetable).
+tests/harness/orilue-restore-drill-logs-test.sh
 tests/harness/velero-node-boot-wait-test.sh
 # PLT-883 : qualification des images Velero (core v1.18.5, plugin AWS v1.14.5),
 # digest, rendu du chart et absence de doublon des variables AWS_*_CHECKSUM.
@@ -135,11 +137,15 @@ tests/harness/optio-clusterwide-exclusion-test.sh
 tests/harness/optio-metrics-contract-test.sh
 tests/harness/optio-triage-watch-test.sh
 tests/harness/optio-select-actions-test.sh
+# PLT-979 : garde de la sortie bornée du passage hebdomadaire /harness-triage.
+tests/harness/optio-harness-triage-guard-test.sh
 tests/harness/optio-ticket-quality-audit-test.sh
 tests/harness/optio-pr-scope-check-test.sh
 tests/harness/optio-pr-scope-preflight-test.sh
 tests/harness/optio-pr-gate-test.sh
 tests/harness/optio-dispatch-test.sh
+tests/harness/optio-dispatch-quota-test.sh
+tests/harness/optio-dispatch-verify-test.sh
 # PLT-750 : le verdict de quota partagé entre la sélection et la reprise.
 tests/harness/optio-quota-verdict-test.sh
 tests/harness/optio-canceled-pagination-test.sh
@@ -147,6 +153,8 @@ tests/harness/optio-triage-test.sh
 tests/harness/optio-factory-report-test.sh
 # PLT-718 : le rapport de l'entonnoir Linear sur fixtures.
 tests/harness/optio-linear-funnel-report-test.sh
+# PLT-980 : la collecte des enregistrements de run Pi, sur un faux curl.
+tests/harness/optio-pi-run-records-test.sh
 tests/harness/optio-run-token-ignore-test.sh
 tests/harness/optio-setup-test.sh
 tests/harness/plan-replay-retry-test.sh
@@ -155,6 +163,7 @@ tests/harness/agentgateway-cost-catalog-test.sh
 # l abonnement existant, aucun defaut deplace) et son tarif publie.
 tests/harness/agentgateway-m4-route-test.sh
 tests/harness/agentgateway-code-standard-route-test.sh
+tests/harness/agentgateway-rakazo-route-test.sh
 tests/harness/mcp-gateway-contract-test.sh
 tests/harness/run-checks-parallel-test.sh
 # PLT-867 : le contrat d'instrumentation que la porte lit (durees par cas).
@@ -283,3 +292,9 @@ tests/harness/ci-write-measurement-test.sh
 tests/harness/mise-args-no-shell-reinterpretation-test.sh
 # PLT-942 : le janitor de PVC orphelins Optio ne supprime que l'orphelin propre (gardes, relecture, aucun quota).
 tests/harness/optio-orphan-pvc-janitor-test.sh
+# PLT-997 : alerte a 80 % du cache de providers OpenTofu des jobs homelab-infra (series Longhorn, allow-list, purge).
+tests/harness/ci-tf-plugin-cache-test.sh
+tests/harness/invoice-restore-isolation-test.sh
+tests/harness/pg-shared-homelab-isolation-guard-test.sh
+# PLT-1044 : pas de variable envoyee a grep -q par un tuyau (echec au hasard sous pipefail).
+tests/harness/grep-q-pipe-form-test.sh

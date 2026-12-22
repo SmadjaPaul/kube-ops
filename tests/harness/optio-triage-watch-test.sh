@@ -47,11 +47,18 @@ yq -e 'select(.kind == "CiliumNetworkPolicy" and .metadata.name == "pg-shared-ho
   "$ROOT/k8s/infrastructure/database/pg-shared-homelab/optio-database.yaml" >/dev/null ||
   fail "la base n'admet pas le pod optio-triage-watch"
 
+# Veille et alertes vont ensemble : suspendue, aucune alerte ne la lit (sinon elle sonne) ; active, les deux
+# alertes critiques la lisent.
 rules="$ROOT/k8s/infrastructure/monitoring/prometheus-stack/optio-rules.yaml"
-for alert in OptioTriageUnhealthy OptioTriageWatchAbsent; do
-  yq -e ".spec.groups[].rules[] | select(.alert == \"$alert\" and .labels.severity == \"critical\")
-    | .expr | test(\"cronjob=\\\"optio-triage-watch\\\"\")" "$rules" >/dev/null ||
-    fail "$alert absente, non critique ou sans le CronJob de veille"
-done
+suspended="$(yq -r 'select(.kind == "CronJob") | .spec.suspend // false' "$watch")"
+if [ "$suspended" = true ]; then
+  if grep -q 'optio-triage-watch' "$rules"; then fail "veille suspendue mais une alerte la lit encore"; fi
+else
+  for alert in OptioTriageUnhealthy OptioTriageWatchAbsent; do
+    yq -e ".spec.groups[].rules[] | select(.alert == \"$alert\" and .labels.severity == \"critical\")
+      | .expr | test(\"cronjob=\\\"optio-triage-watch\\\"\")" "$rules" >/dev/null ||
+      fail "$alert absente, non critique ou sans le CronJob de veille"
+  done
+fi
 
 echo "PASS: veille du triage horaire Optio"

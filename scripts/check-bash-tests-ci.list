@@ -4,10 +4,16 @@
 # scripts/check-bash-tests.list : controle scripts/check-bash-tests-ci-contract.sh.
 tests/harness/optio-clusterwide-exclusion-test.sh
 tests/harness/optio-dispatch-test.sh
+tests/harness/optio-dispatch-quota-test.sh
+tests/harness/optio-dispatch-verify-test.sh
+tests/harness/eso-generated-secrets-contract-test.sh
+tests/harness/scaffold-app-secrets-test.sh
 tests/harness/node-toolchain-contract-test.sh
 tests/harness/optio-factory-report-test.sh
 # PLT-718 : le rapport de l'entonnoir Linear sur fixtures ; la CI le joue.
 tests/harness/optio-linear-funnel-report-test.sh
+# PLT-980 : la collecte des enregistrements de run Pi, sur un faux curl.
+tests/harness/optio-pi-run-records-test.sh
 tests/harness/optio-metrics-contract-test.sh
 tests/harness/optio-pi-image-test.sh
 tests/harness/optio-pi-prerequisites-test.sh
@@ -18,6 +24,8 @@ tests/harness/optio-pr-scope-preflight-test.sh
 # PLT-750 : le verdict de quota partagé entre la sélection et la reprise.
 tests/harness/optio-quota-verdict-test.sh
 tests/harness/optio-select-actions-test.sh
+# PLT-979 : garde de la sortie bornée du passage hebdomadaire /harness-triage.
+tests/harness/optio-harness-triage-guard-test.sh
 tests/harness/optio-ticket-quality-audit-test.sh
 tests/harness/optio-triage-test.sh
 # PLT-658 : le jeton de tache (.optio-run-token) doit rester hors du depot et
@@ -63,6 +71,7 @@ tests/harness/backup-audit-contract-test.sh
 tests/harness/agentgateway-cost-catalog-test.sh
 tests/harness/agentgateway-m4-route-test.sh
 tests/harness/agentgateway-code-standard-route-test.sh
+tests/harness/agentgateway-rakazo-route-test.sh
 tests/harness/vikunja-mcp-fixture-contract-test.sh
 tests/harness/miniflux-agent-fixture-contract-test.sh
 tests/harness/mealie-agentgateway-openapi-fixture-test.sh
@@ -80,6 +89,8 @@ tests/harness/lasuite-secrets-contract-test.sh
 # PLT-1005 : la restauration par dump vers un serveur sans les roles cites garde donnees et droits
 # (PostgreSQL jetable, donnees fictives).
 tests/harness/pg-shared-app-restore-grants-test.sh
+# PLT-1018 : cible de drill orilue inerte, aucun mot de passe dans les journaux (PostgreSQL jetable).
+tests/harness/orilue-restore-drill-logs-test.sh
 # Gardes d'acces des agents (PLT-633) : la CI joue desormais ces gardes comme la porte
 # locale, une CI verte les prouve.
 tests/agent-guard/kubectl-rw-exec-test.sh
@@ -221,3 +232,58 @@ tests/harness/ci-write-measurement-test.sh
 tests/harness/mise-args-no-shell-reinterpretation-test.sh
 # PLT-1021 : la CI rend l'API de lecture Orilue et refuse tout import sans image epinglee par digest.
 tests/harness/orilue-api-dormant-contract-test.sh
+# PLT-997 : la CI joue le contrat de l'alerte de remplissage du cache de providers OpenTofu.
+tests/harness/ci-tf-plugin-cache-test.sh
+# Audit des tests : contrats joués seulement en local jusque-là. Les deux plus longs sont en tête de liste.
+tests/agent-guard/agent-operator-view-optio-test.sh
+tests/harness/aiostreams-egress-global-exclusion-contract-test.sh
+tests/harness/aiostreams-oidc-dormant-contract-test.sh
+tests/harness/aiostreams-sqlite-restore-test.sh
+tests/harness/aiostreams-staged-contract-test.sh
+tests/harness/arc-runners-no-talos-egress-test.sh
+tests/harness/argo-health-prune-contract-test.sh
+tests/harness/argo-orphan-contract-test.sh
+tests/harness/argo-terminate-stuck-sync-test.sh
+tests/harness/argocd-notifications-contract-test.sh
+tests/harness/bookorbit-staged-contract-test.sh
+tests/harness/cluster-reality-test.sh
+tests/harness/dns-exact-resolver-contract-test.sh
+tests/harness/egress-why-test.sh
+tests/harness/fleet-mysql-frm-orphan-check-test.sh
+tests/harness/fleet-public-route-contract-test.sh
+tests/harness/freelance-database-contract-test.sh
+tests/harness/github-queued-runs-check-test.sh
+tests/harness/grafana-tctl-contract-test.sh
+tests/harness/grist-contract-test.sh
+tests/harness/ha-agent-mcp-smoke-render-test.sh
+tests/harness/ha-agent-mcp-smoke-test.sh
+tests/harness/ha-agent-music-smoke-test.sh
+tests/harness/ha-mcp-token-rotate-test.sh
+tests/harness/ha-restore-drill-test.sh
+tests/harness/hass-openid-patch-test.sh
+tests/harness/incident-sentinel-rbac-test.sh
+tests/harness/invoice-restore-isolation-test.sh
+tests/harness/kube-preflight-test.sh
+tests/harness/longhorn-workspace-storageclass-contract-test.sh
+tests/harness/ma-jellyfin-patch-test.sh
+tests/harness/ma-reconcile-test.sh
+tests/harness/mcp-gateway-contract-test.sh
+tests/harness/oke-bootstrap-test.sh
+tests/harness/optio-canceled-pagination-test.sh
+tests/harness/optio-orphan-pvc-janitor-test.sh
+tests/harness/optio-triage-watch-test.sh
+tests/harness/orilue-sql-first-contract-test.sh
+tests/harness/pg-shared-homelab-isolation-guard-test.sh
+tests/harness/plan-replay-retry-test.sh
+tests/harness/polyfin-pre-bump-backup-retirement-contract-test.sh
+tests/harness/polyfin-private-pilot-admission-test.sh
+tests/harness/preview-isolation-contract-test.sh
+tests/harness/previews-appset-descriptors-test.sh
+tests/harness/prometheus-rule-contract-test.sh
+tests/harness/run-checks-parallel-test.sh
+tests/harness/runtime-inventory-test.sh
+tests/harness/runtime-smoke-test.sh
+tests/harness/trilium-probe-test.sh
+tests/harness/v1-contract-scope-test.sh
+# PLT-1044 : pas de variable envoyee a grep -q par un tuyau (echec au hasard sous pipefail).
+tests/harness/grep-q-pipe-form-test.sh
