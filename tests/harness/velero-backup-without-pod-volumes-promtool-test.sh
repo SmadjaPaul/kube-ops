@@ -240,6 +240,26 @@ tests:
         alertname: VeleroBackupWithoutPodVolumes
         exp_alerts:
           - exp_labels: {schedule: velero-daily-romm, severity: warning, automation: human}
+  # Deux backups proches : deux volumes copies par le premier, aucun par le
+  # second. On compte des backups, pas des volumes : alerte.
+  - name: deux-volumes-puis-aucun
+    interval: 1m
+    input_series:
+      - series: 'velero_backup_success_total{namespace="velero",schedule="velero-daily-romm",pod="velero-0"}'
+        values: '5x569 6x29 7x200'
+      - series: 'podVolume_pod_volume_operation_latency_seconds_count{namespace="velero",node="talos-1",pod="node-agent-a",backupName="velero/velero-daily-romm-20261222013000",pod_volume_backup="velero-daily-romm-20261222013000-a",operation="op-a"}'
+        values: '_x568 1x230'
+      - series: 'podVolume_pod_volume_operation_latency_seconds_count{namespace="velero",node="talos-1",pod="node-agent-a",backupName="velero/velero-daily-romm-20261222013000",pod_volume_backup="velero-daily-romm-20261222013000-b",operation="op-b"}'
+        values: '_x569 1x230'
+    alert_rule_test:
+      - eval_time: 625m
+        alertname: VeleroBackupWithoutPodVolumes
+        exp_alerts:
+          - exp_labels: {schedule: velero-daily-romm, severity: warning, automation: human}
+      - eval_time: 655m
+        alertname: VeleroBackupWithoutPodVolumes
+        exp_alerts:
+          - exp_labels: {schedule: velero-daily-romm, severity: warning, automation: human}
   # Backup de plus de 2 h : le premier volume est ancien, le dernier est neuf. Aucune alerte.
   - name: backup-long
     interval: 1m
@@ -297,6 +317,7 @@ instant="$left unless on (schedule) $(by_schedule "$pvb unless on (backupName, p
 mutate "series neuves lues a un instant" redemarrage-apres-backup "$instant"
 mutate "series anciennes lues a un instant" panne-et-trou-de-collecte "$instant"
 mutate "anciennes series non retirees" redemarrage-et-panne "${good/\[6h\] offset 2h/[1m] offset 30d}"
+mutate "volumes comptes au lieu des backups" deux-volumes-puis-aucun "${good/(schedule, backupName)/(schedule, backupName, pod_volume_backup)}"
 mutate "backups non comptes" deux-backups-proches "${good/>= on (schedule)*/> 0)}"
 
 echo "VELERO_BACKUP_WITHOUT_POD_VOLUMES_PROMTOOL=PASS"
