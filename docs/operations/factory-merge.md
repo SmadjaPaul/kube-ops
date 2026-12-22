@@ -1,6 +1,6 @@
 # Mergeur déterministe des PR factory (PLT-694)
 
-État : **`enabled`, tout chemin non réservé** (17/12/2026, mode autonome décidé par Paul ; avant : `docs/architecture/` seul) (décision de Paul, homelab-infra D-2026-12-08-05), mergeur épinglé sur `a8ece6fd` (#2783, moteur multi-dépôts, 7 dépôts de plus : l'App est installée sur les 8 dépôts le 18/12/2026), porte sur `749223ff`.
+État : **`enabled`, tout chemin non réservé** (17/12/2026, mode autonome décidé par Paul ; avant : `docs/architecture/` seul) (décision de Paul, homelab-infra D-2026-12-08-05), mergeur épinglé sur `aba2e032` (#2931, chemins réservés de homelab-infra et garde-fous de l'improver ; avant : `a8ece6fd`, #2783, 7 dépôts de plus : l'App est installée sur les 8 dépôts le 18/12/2026), porte sur `749223ff`.
 Extension aux autres dépôts (18/12/2026, décision de Paul, sans les durcissements reportés à PLT-921) : registre activé
 pour agent-harness, website, homelab-infra, mes-mots, ha-config et les deux providers ; Atlas refusé (aucun check).
 Effective après l'épinglage de `MERGE_COMMIT` (PR séparée) et l'installation de l'App sur chaque dépôt ; d'ici là
