@@ -114,15 +114,40 @@ readonly RESERVED_PATHS=(
   # Secrets : protections inchangées (D-2026-12-01-01, point 5).
   'k8s/infrastructure/controllers/external-secrets/'
   'k8s/clusters/*/external-secrets/'
-  'k8s/infrastructure/security/policies/eso-k8s-store-guard.yaml'
   # Kustomizations parentes des dossiers réservés : retirer une entrée désactive le dossier.
   'k8s/infrastructure/kustomization.yaml'
   'k8s/infrastructure/controllers/kustomization.yaml'
   'k8s/infrastructure/security/kustomization.yaml'
-  'k8s/infrastructure/security/policies/kustomization.yaml'
   'k8s/applications/platform/optio/kustomization.yaml'
-  # Contrat statique du dépôt, lu par la CI.
-  'policy/static/repo-contract.yaml'
+  # Contrôles du dépôt (PLT-1064) : politiques Kyverno et d'admission, listes de référence,
+  # scripts de contrôle lus par la CI et leurs tests. Les exceptions suivent RESERVED_FILE_PATTERNS.
+  'policy/'
+  'k8s/infrastructure/security/policies/'
+  'k8s/infrastructure/previews/'
+  'k8s/infrastructure/controllers/velero-ha-restore-drill/admission.yaml'
+  'package.json'
+  'scripts/policy-check.sh'
+  'scripts/app-test*'
+  'scripts/plan/'
+  'scripts/check-*.sh'
+  'scripts/check-*.mjs'
+  'scripts/check-bash-tests.exemptions.tsv'
+  'scripts/argo-project-namespaces.baseline.tsv'
+  'scripts/backup-*contract*'
+  'scripts/backup-coverage-static.py'
+  'scripts/select-*'
+  'scripts/run-checks-parallel.mjs'
+  'scripts/lib/render-cache.sh'
+  'tests/plan/'
+  'tests/harness/app-test*'
+  'tests/harness/argo-app-descriptors*'
+  'tests/harness/argo-project-namespaces*'
+  'tests/harness/check-*'
+  'tests/harness/harness-test-registration*'
+  'tests/harness/plan-replay*'
+  'tests/harness/render-cache*'
+  'tests/harness/run-checks-parallel*'
+  'tests/harness/v1-contract*'
   # Garde-fous des agents (sans apostrophe ici : le test lit les entrées entre quotes) :
   # porte de merge, liste des chemins réservés elle-même, politiques de merge, admission
   # et disjoncteur, revue (consigne, exécution, verdict), enveloppe de rôle.
@@ -182,7 +207,8 @@ readonly RESERVED_PATHS=(
   'tests/policies/'
 )
 
-# Même consigne REVUE, dernière entrée : « any rbac, role, rolebinding or secret store file ».
+# Même consigne REVUE, dernière entrée : « any rbac, role, rolebinding,
+# policy exception, admission policy, app-test.yaml or secret store file ».
 # Ces catégories n'ont pas de chemin fixe : le seul signal déterministe dans ce dépôt est
 # le nom du fichier. Les motifs ci-dessous sont donc des sous-chaînes du nom de fichier,
 # appliquées aux manifestes Kubernetes (.yaml, .yml), seuls fichiers qui portent ces objets.
@@ -192,6 +218,11 @@ readonly RESERVED_FILE_PATTERNS=(
   'role'
   'secretstore'
   'secret-store'
+  # Exceptions aux contrôles (PLT-1064) et politiques d'admission, à côté des applications.
+  'policy-exception'
+  'policyexception'
+  'admissionpolicy'
+  'app-test.yaml'
 )
 
 usage() {

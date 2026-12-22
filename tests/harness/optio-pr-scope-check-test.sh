@@ -130,22 +130,42 @@ for guard in scripts/optio/pr-gate.sh scripts/optio/pr-scope-check.sh scripts/op
   tests/agent-guard/secret-helpers-test.sh \
   tests/harness/optio-pi-merge-test.sh tests/harness/optio-pi-breaker-test.sh \
   tests/harness/optio-pr-scope-preflight-test.sh \
-  tests/policies/externalsecret-contract/x.yaml; do
+  tests/policies/externalsecret-contract/x.yaml \
+  policy/baseline.tsv policy/app-test-baseline.tsv k8s/infrastructure/security/policies/platform-baseline.yaml \
+  k8s/infrastructure/previews/admission-policy.yaml \
+  k8s/infrastructure/controllers/velero-ha-restore-drill/admission.yaml package.json scripts/policy-check.sh \
+  scripts/app-test.sh scripts/app-test-changed.sh scripts/plan/plan_diff.py scripts/plan/roots.txt \
+  scripts/check-v1-active-contract.sh scripts/check-supply-chain.mjs scripts/check-bash-tests.exemptions.tsv \
+  scripts/argo-project-namespaces.baseline.tsv scripts/backup-static-contract.sh scripts/backup-offsite-contract.py \
+  scripts/backup-coverage-static.py scripts/select-v1-contract-roots.sh scripts/run-checks-parallel.mjs \
+  scripts/lib/render-cache.sh tests/plan/test_plan_diff.py tests/harness/app-test-contract-test.sh \
+  tests/harness/argo-app-descriptors-contract-test.sh tests/harness/argo-project-namespaces-contract-test.sh \
+  tests/harness/check-supply-chain.test.mjs tests/harness/harness-test-registration-test.sh \
+  tests/harness/plan-replay-retry-test.sh tests/harness/render-cache-retry-test.sh \
+  tests/harness/run-checks-parallel-test.sh tests/harness/v1-contract-scope-test.sh; do
   run_case "guard-${guard##*/}" "[{\"path\":\"$guard\",\"additions\":1,\"deletions\":0}]"
   expect_rc 1 "guard-${guard##*/}"
   expect_out "chemin réservé" "guard-${guard##*/}"
   cases=$((cases + 1))
 done
 
-# 1 ter. Verrou étroit (PLT-609) : chemins réservés avant le 02/12, désormais libres.
+# 1 ter. Exceptions et politiques d'admission à côté des applications (PLT-1064) : refus par le nom de fichier.
+for exception in k8s/applications/ai/opencode/policy-exception.yaml k8s/applications/x/policyexception-y.yml \
+  k8s/applications/x/validatingadmissionpolicy.yaml k8s/applications/x/app-test.yaml; do
+  run_case "exception-${exception##*/}" "[{\"path\":\"$exception\",\"additions\":1,\"deletions\":0}]"
+  expect_rc 1 "exception-${exception##*/}"
+  expect_out "fichier réservé" "exception-${exception##*/}"
+  cases=$((cases + 1))
+done
+
+# 1 quater. Verrou étroit (PLT-609) : chemins réservés avant le 02/12, désormais libres. Les contrôles du dépôt
+#           sont de nouveau réservés (PLT-1064, décision de Paul du 22/12/2026).
 for open_path in scripts/optio/dispatch.sh scripts/optio/triage.py scripts/optio/select-actions.sh \
   docs/operations/optio-intake.md docs/operations/optio-dispatch.md tests/harness/optio-pr-gate-test.sh \
-  tests/fixtures/optio-select/x.json .claude/skills/x/SKILL.md .justfile scripts/plan/x.sh docs/AGENTS.md \
-  CODEOWNERS policy/baseline.tsv policies/x.yaml golden-paths/x.md docs/decisions.md \
+  tests/fixtures/optio-select/x.json .claude/skills/x/SKILL.md .justfile docs/AGENTS.md scripts/check-bash-tests.list scripts/check-bash-tests-ci.list tests/harness/x-test.sh \
+  CODEOWNERS policies/x.yaml golden-paths/x.md docs/decisions.md \
   k8s/clusters/oracle-a1/media/x.yaml k8s/clusters/oracle-a1/README.md k8s/charts/platform-app/values.yaml \
-  k8s/infrastructure/security/kyverno/x.yaml k8s/infrastructure/security/policies/platform-baseline.yaml \
-  k8s/infrastructure/network/x.yaml k8s/infrastructure/controllers/keda/kustomization.yaml \
-  k8s/applications/ai/opencode/policy-exception.yaml; do
+  k8s/infrastructure/security/kyverno/x.yaml k8s/infrastructure/network/x.yaml k8s/infrastructure/controllers/keda/kustomization.yaml; do
   run_case "open-${open_path//\//-}" "[{\"path\":\"$open_path\",\"additions\":1,\"deletions\":0}]"
   expect_rc 0 "open-${open_path//\//-}"
   expect_out "OK" "open-${open_path//\//-}"
@@ -206,8 +226,8 @@ run_body() {
   printf '%s\n' "$body" >"$tmp/$name/body.txt"
   run_case "$name" "$json" --body "$tmp/$name/body.txt" "$@"
 }
-code_file='[{"path":"scripts/plan/x.sh","additions":450,"deletions":0}]'
-code_hard='[{"path":"scripts/plan/x.sh","additions":1501,"deletions":0}]'
+code_file='[{"path":"scripts/demo/x.sh","additions":450,"deletions":0}]'
+code_hard='[{"path":"scripts/demo/x.sh","additions":1501,"deletions":0}]'
 
 # 5. Au-dessus de 400 lignes sans justification : refus ; sans description : refus aussi.
 run_case diff-too-large "$code_file"
@@ -232,7 +252,7 @@ expect_rc 0 diff-justified-bold
 cases=$((cases + 2))
 
 # 6. Plus de 15 fichiers : même règle (avertissement, justification exigée).
-too_many_json="$(jq -nc '[range(0;16) as $i | {path: ("scripts/plan/f" + ($i | tostring) + ".sh"), additions: 1, deletions: 0}]')"
+too_many_json="$(jq -nc '[range(0;16) as $i | {path: ("scripts/demo/f" + ($i | tostring) + ".sh"), additions: 1, deletions: 0}]')"
 run_case too-many-files "$too_many_json"
 expect_rc 1 too-many-files
 expect_out "au-dessus du seuil" too-many-files
@@ -242,7 +262,7 @@ expect_rc 0 too-many-files-justified
 cases=$((cases + 2))
 
 # 7. Sous les seuils (exactement 15 fichiers, 400 lignes) : OK, sans avertissement de taille.
-at_limits_json="$(jq -nc '[range(0;15) as $i | {path: ("scripts/plan/f" + ($i | tostring) + ".sh"), additions: (if $i == 0 then 36 else 26 end), deletions: 0}]')"
+at_limits_json="$(jq -nc '[range(0;15) as $i | {path: ("scripts/demo/f" + ($i | tostring) + ".sh"), additions: (if $i == 0 then 36 else 26 end), deletions: 0}]')"
 run_case at-limits "$at_limits_json"
 expect_rc 0 at-limits
 expect_out "OK" at-limits
@@ -255,12 +275,12 @@ run_body hard-justified "$code_hard" 'Taille justifiée : tout est lié'
 expect_rc 1 hard-justified
 expect_out "FAIL: plafond dur dépassé" hard-justified
 expect_out "1501" hard-justified
-hard_files_json="$(jq -nc '[range(0;51) as $i | {path: ("scripts/plan/f" + ($i | tostring) + ".sh"), additions: 1, deletions: 0}]')"
+hard_files_json="$(jq -nc '[range(0;51) as $i | {path: ("scripts/demo/f" + ($i | tostring) + ".sh"), additions: 1, deletions: 0}]')"
 run_body hard-files "$hard_files_json" 'Taille justifiée : tout est lié'
 expect_rc 1 hard-files
 expect_out "FAIL: plafond dur dépassé" hard-files
 # Exactement au plafond : accepté avec justification.
-run_body at-hard "[{\"path\":\"scripts/plan/x.sh\",\"additions\":1500,\"deletions\":0}]" 'Taille justifiée : lot unique'
+run_body at-hard "[{\"path\":\"scripts/demo/x.sh\",\"additions\":1500,\"deletions\":0}]" 'Taille justifiée : lot unique'
 expect_rc 0 at-hard
 cases=$((cases + 3))
 
@@ -288,7 +308,7 @@ cases=$((cases + 3))
 gen_json='[
   {"path":"package-lock.json","additions":2500,"deletions":300},
   {"path":"tests/fixtures/optio-select/big.json","additions":900,"deletions":0},
-  {"path":"scripts/plan/x.sh","additions":20,"deletions":0}
+  {"path":"scripts/demo/x.sh","additions":20,"deletions":0}
 ]'
 run_case generated-excluded "$gen_json"
 expect_rc 0 generated-excluded
@@ -317,7 +337,7 @@ cases=$((cases + 3))
 # 7 quinquies. Changement sensible à faible volume : signalé (revue renforcée), sans refus.
 for sensitive in "k8s/applications/x/networkpolicy-db.yaml:réseau" "k8s/applications/x/backup-schedule.yaml:sauvegardes" \
   "k8s/applications/x/pvc-data.yaml:stockage" "k8s/applications/x/serviceaccount.yaml:permissions" \
-  "k8s/infrastructure/security/kyverno/x.yaml:sécurité" "k8s/applications/x/oidc-client.yaml:identité"; do
+  "k8s/infrastructure/security/falco/x.yaml:sécurité" "k8s/applications/x/oidc-client.yaml:identité"; do
   path=${sensitive%%:*}
   category=${sensitive##*:}
   run_case "sensitive-${path##*/}" "[{\"path\":\"$path\",\"additions\":2,\"deletions\":1}]"
@@ -337,9 +357,9 @@ cases=$((cases + 1))
 
 # 8. Configuration personnalisée (options) : les deux raisons de seuil ; plafond personnalisé.
 three_json='[
-  {"path":"scripts/plan/a.sh","additions":20,"deletions":0},
-  {"path":"scripts/plan/b.sh","additions":20,"deletions":0},
-  {"path":"scripts/plan/c.sh","additions":20,"deletions":0}
+  {"path":"scripts/demo/a.sh","additions":20,"deletions":0},
+  {"path":"scripts/demo/b.sh","additions":20,"deletions":0},
+  {"path":"scripts/demo/c.sh","additions":20,"deletions":0}
 ]'
 run_case custom-limits "$three_json" --max-lines 30 --max-files 2
 expect_rc 1 custom-limits
@@ -470,13 +490,18 @@ if ! diff -u <(printf '%s\n' "$doc_paths" | sort) <(printf '%s\n' "$script_paths
   cat "$tmp/reserved.diff" >&2
   fail "reason=reserved_list_out_of_sync file=docs/operations/optio-intake.md"
 fi
+# CODEOWNERS porte les mêmes chemins (PLT-1064) ; il reste sans effet tant qu'aucun ruleset ne l'exige.
+while IFS= read -r reserved; do
+  grep -Fxq -- "/$reserved @SmadjaPaul" "$repo_root/.github/CODEOWNERS" ||
+    fail "reason=reserved_path_missing_in_codeowners path=$reserved"
+done <<<"$script_paths"
 # PLT-915 : la consigne CORRECTION (seconde copie de la liste) est retirée avec les tâches
 # [CORRIGE] ; la liste de l'étape 7 reste la seule copie vérifiée.
-for keyword in rbac role rolebinding 'secret store'; do
+for keyword in rbac role rolebinding 'policy exception' 'admission policy' app-test.yaml 'secret store'; do
   grep -Fq -- "$keyword" <<<"$tail_part" ||
     fail "reason=consigne_category_missing keyword=$keyword"
 done
-for pattern in rbac role secretstore secret-store; do
+for pattern in rbac role secretstore secret-store policy-exception policyexception admissionpolicy app-test.yaml; do
   grep -Fq -- "'$pattern'" "$script" ||
     fail "reason=reserved_file_pattern_missing pattern=$pattern"
 done
