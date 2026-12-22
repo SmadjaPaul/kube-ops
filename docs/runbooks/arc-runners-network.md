@@ -1,6 +1,6 @@
 # Réseau des runners CI
 
-Les politiques d'un scale set (`k8s/optional/github-actions-arc*/`) décrivent sa sortie réseau, DNS compris. Le test `tests/harness/arc-runners-network-contract-test.sh` liste les accès privés admis, avec leur port, et exige leur présence ; un nouvel accès s'ajoute dans la politique du scale set et dans ce test.
+Les politiques d'un scale set (`k8s/optional/github-actions-arc*/`) décrivent sa sortie réseau, DNS compris. Le test `tests/harness/arc-runners-network-contract-test.sh` liste les accès privés admis (adresse, entité, pod), avec leur port, et exige leur présence ; il ne contrôle pas l'adresse que donne un nom DNS admis ; un nouvel accès s'ajoute dans la politique du scale set et dans ce test.
 
 ## Relevé des flux (lecture seule)
 
@@ -34,7 +34,7 @@ La colonne `port` donne `icmp4/TYPE` pour un message ICMP. Un message ICMP vers 
 Un ajout de règle se fait sans relevé. Un retrait passe par une PR séparée, pour un seul scale set à la fois, avec dans la même PR :
 
 - un relevé des jobs de ce scale set qui finit par `FLOW_SURVEY=COMPLETE` ; un relevé `PARTIAL` montre des flux, il ne prouve pas l'absence des autres ;
-- une explication pour chaque ligne qui n'a que `clusterwide-dns-kubeapi` dans `allowed_by` : une règle précise si un job en a besoin, sinon la raison ;
+- une explication pour chaque ligne sans règle propre au scale set dans `allowed_by` : une règle précise si un job en a besoin, sinon la raison ;
 - un retour arrière qui marche sans runner : les politiques Cilium s'additionnent, donc un manifeste temporaire séparé rend l'accès sans modifier l'objet géré par Argo CD ;
 - après la synchronisation Argo CD : un job réussi et aucun refus (`DROPPED`) pour ce scale set, avant de passer au suivant.
 

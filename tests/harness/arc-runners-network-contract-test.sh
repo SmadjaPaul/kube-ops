@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # PLT-1031 : les politiques d'un scale set declarent elles-memes ses acces. Ce test echoue si un scale set perd
-# son DNS ou un acces obligatoire, ou recoit un acces prive non declare.
+# son DNS ou un acces obligatoire, ou recoit un acces prive non declare : adresse IPv4 ou IPv6, entite, pod.
+# Une forme de regle inconnue est refusee. Non couvert : l'adresse que donne un nom DNS admis par toFQDNs.
 # Les namespaces viennent des Applications ARC, pas d'une liste. Lecture seule, sans cluster.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd); cd "$root"
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 cat >"$tmp/check.py" <<'PY'
-import copy, glob, ipaddress, sys, yaml
+import copy, glob, ipaddress, re, sys, yaml
 
 def load(path):
     return [d for d in yaml.safe_load_all(open(path)) if d]
@@ -33,8 +34,14 @@ CIDR = {("homelab-infra-ci-arc", "10.0.20.51/32", "8006"), ("homelab-infra-ci-ar
 ENTITY = {("homelab-infra-ci-arc", "host", "8123"), ("homelab-infra-ci-arc", "remote-node", "8123"),
           ("homelab-iac-pilot-arc", "host", "8123"), ("homelab-iac-pilot-arc", "remote-node", "8123"),
           ("kube-ops-ci-arc", "kube-apiserver", "6443"), ("agent-harness-sentinel-arc", "kube-apiserver", "6443")}
-APP = {("homelab-infra-ci-arc", "polyfin", "80"), ("homelab-iac-pilot-arc", "polyfin", "80"),
-       ("homelab-iac-pilot-arc", "polyfin", "8096"), ("homelab-iac-pilot-arc", "aiostreams", "3000")}
+APP = {("homelab-infra-ci-arc", "media/polyfin", "80"), ("homelab-iac-pilot-arc", "media/polyfin", "80"),
+       ("homelab-iac-pilot-arc", "media/polyfin", "8096"), ("homelab-iac-pilot-arc", "media/aiostreams", "3000"),
+       ("agent-harness-sentinel-arc", "ntfy/ntfy", "8080")}
+APP |= {(s, "agentgateway/agentgateway", "4000") for s, ns in sets.items() if ns == "arc-runners-agent-harness"}
+DNS = "kube-system/kube-dns"
+PRIVATE = [ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10",
+                                             "169.254.0.0/16", "127.0.0.0/8", "fc00::/7", "fe80::/10", "::1/128")]
+KINDS = {"toCIDR", "toCIDRSet", "toEntities", "toEndpoints", "toFQDNs", "toPorts"}
 # Tout acces declare ci-dessus est aussi obligatoire : sans lui, des jobs echouent.
 REQUIRED = CIDR | ENTITY | APP
 
@@ -43,9 +50,24 @@ def targets(policy):
     name = next((v for k, v in labels.items() if k.removeprefix("k8s:") == SET), None)
     return [name] if name else [s for s, ns in sets.items() if ns == policy["metadata"]["namespace"]]
 
+def is_public(cidr):
+    try:
+        net = ipaddress.ip_network(cidr, strict=False)
+    except ValueError:  # groupe d'adresses ou valeur inconnue
+        return False
+    return not any(net.version == n.version and net.overlaps(n) for n in PRIVATE)
+
+def app_id(endpoint):
+    """namespace/app quand le selecteur nomme exactement un namespace et une app ; sinon le selecteur, jamais admis."""
+    labels = {k.removeprefix("k8s:"): v for k, v in (endpoint.get("matchLabels") or {}).items()}
+    ns = labels.pop("io.kubernetes.pod.namespace", None)
+    if set(endpoint) == {"matchLabels"} and ns and len(labels) == 1 and set(labels) <= {"app.kubernetes.io/name", "app", "k8s-app"}:
+        return f"{ns}/{next(iter(labels.values()))}"
+    return f"selector {endpoint}"
+
 def errors(base, policies, clusterwide):
     out = []
-    for p in clusterwide:  # aucune autre politique globale ne rend l'acces
+    for p in clusterwide:  # aucune autre politique globale n'ouvre la sortie a tous les pods
         sel = p["spec"].get("endpointSelector") or {}
         # Bornee a des pods nommes (matchLabels, proxy ingress, ou In sans nos namespaces) : hors sujet.
         if p["metadata"]["name"] == base["metadata"]["name"] or sel.get("matchLabels") or any(
@@ -58,17 +80,23 @@ def errors(base, policies, clusterwide):
         if p["metadata"]["namespace"] not in runner_ns:
             continue
         for rule in p["spec"].get("egress") or []:
-            ports = [str(x["port"]) for tp in rule.get("toPorts") or [] for x in tp.get("ports") or []] or ["*"]
+            entries = [x for tp in rule.get("toPorts") or [] for x in tp.get("ports") or []]
+            ports = [str(x["port"]) for x in entries] or ["*"]
+            out += [f"{p['metadata']['name']}: unsupported rule {k}" for k in sorted(set(rule) - KINDS)]
+            out += [f"{p['metadata']['name']}: port range {x['port']}-{x['endPort']}" for x in entries if x.get("endPort")]
+            # Un motif se termine par deux noms ecrits en entier : ni "*", ni "*.com".
+            out += [f"{p['metadata']['name']}: DNS pattern {f['matchPattern']} too wide" for f in rule.get("toFQDNs") or []
+                    if "matchPattern" in f and not re.search(r"(^|\.)[a-z0-9-]+\.[a-z0-9-]+$", f["matchPattern"])]
             for s in targets(p):
                 if any(m.get("matchPattern") == "*" for tp in rule.get("toPorts") or []
                        for m in (tp.get("rules") or {}).get("dns") or []) and "53" in ports:
                     dns.add(s)
-                nets = list(rule.get("toCIDR") or []) + [c["cidr"] for c in rule.get("toCIDRSet") or []]
-                private = [c for c in nets if any(ipaddress.ip_network(c).overlaps(ipaddress.ip_network(n))
-                           for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))]
-                apps = [e["matchLabels"].get("k8s:app.kubernetes.io/name") for e in rule.get("toEndpoints") or [] if e.get("matchLabels")]
+                nets = list(rule.get("toCIDR") or []) + [c.get("cidr", str(c)) for c in rule.get("toCIDRSet") or []]
+                private = [c for c in nets if not is_public(c)]
+                apps = [app_id(e) for e in rule.get("toEndpoints") or []]
                 seen |= {(s, v, port) for v in nets + (rule.get("toEntities") or []) + apps for port in ports}
-                for kind, values, allowed in (("cidr", private, CIDR), ("entity", rule.get("toEntities") or [], ENTITY)):
+                for kind, values, allowed in (("cidr", private, CIDR), ("entity", rule.get("toEntities") or [], ENTITY),
+                                              ("app", apps, APP | {(s, DNS, "53")})):
                     out += [f"{p['metadata']['name']}: undeclared {kind} {v} port {port} for {s}"
                             for v in values for port in ports if (s, v, port) not in allowed]
                 if not any(k.startswith("to") and k != "toPorts" for k in rule):
@@ -89,6 +117,26 @@ def mutate(what):
     return errors(b, p, c)
 def wide(b, p, c): p[-1]["spec"]["egress"].append({"toCIDR": ["10.0.0.0/8"]})
 def anywhere(b, p, c): p[-1]["spec"]["egress"].append({"toPorts": [{"ports": [{"port": "443"}]}]})
+def extra(name, rule):
+    def add(b, p, c): p[-1]["spec"]["egress"].append(rule)
+    add.__name__ = name
+    return add
+def tcp(port, **more): return [{"ports": [{"port": port, "protocol": "TCP", **more}]}]
+def pod(**labels): return [{"matchLabels": {"k8s:io.kubernetes.pod.namespace": "authentik", **labels}}]
+def port_range(b, p, c):
+    for x in p:
+        if x["metadata"]["name"] == "arc-runners-homelab-infra-proxmox-api": x["spec"]["egress"][0]["toPorts"][0]["ports"][0]["endPort"] = 9000
+WIDER = [port_range,
+         extra("undeclared app", {"toEndpoints": pod(**{"k8s:app.kubernetes.io/name": "authentik"}), "toPorts": tcp("9000")}),
+         extra("whole namespace", {"toEndpoints": pod(), "toPorts": tcp("9000")}),
+         extra("every pod", {"toEndpoints": [{}]}),
+         extra("DNS server, other port", {"toEndpoints": [{"matchLabels": {"k8s:io.kubernetes.pod.namespace": "kube-system", "k8s:k8s-app": "kube-dns"}}], "toPorts": tcp("9153")}),
+         extra("service", {"toServices": [{"k8sService": {"serviceName": "x", "namespace": "authentik"}}]}),
+         extra("private IPv6", {"toCIDR": ["fd00::/8"], "toPorts": tcp("443")}),
+         extra("all IPv6", {"toCIDR": ["::/0"], "toPorts": tcp("443")}),
+         extra("address group", {"toCIDRSet": [{"cidrGroupRef": "x"}], "toPorts": tcp("443")}),
+         extra("any name", {"toFQDNs": [{"matchPattern": "*"}], "toPorts": tcp("443")}),
+         extra("any .dev name", {"toFQDNs": [{"matchPattern": "*.dev"}], "toPorts": tcp("443")})]
 def node(b, p, c): p[-1]["spec"]["egress"].append({"toEntities": ["host"]})
 def no_dns(b, p, c):
     for x in p: x["spec"]["egress"] = [e for e in x["spec"]["egress"] if "53" not in str(e.get("toPorts"))]
@@ -107,7 +155,7 @@ def any_port(b, p, c):
         for e in x["spec"]["egress"]:
             if "kube-apiserver" in (e.get("toEntities") or []): e.pop("toPorts", None)
 def other_global(b, p, c): c.append({"kind": b["kind"], "metadata": {"name": "x"}, "spec": {"endpointSelector": {}, "egress": [{"toEntities": ["all"]}]}})
-MUTATIONS = [wide, anywhere, node, no_dns, any_port, other_global, *LOST]
+MUTATIONS = [wide, anywhere, node, no_dns, any_port, other_global, *LOST, *WIDER]
 for m in MUTATIONS:
     assert mutate(m), f"self-test: {m.__name__} accepted"
 print(f"ARC_RUNNERS_NETWORK=PASS scale_sets={len(sets)} namespaces={len(runner_ns)} mutations={len(MUTATIONS)}")
