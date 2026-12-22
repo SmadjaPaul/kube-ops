@@ -73,11 +73,12 @@ même sans fichier de release. L'agent ouvre la PR et fournit les preuves requis
 
 **Dépôts admis sur Pi et classe faible risque (PLT-639, D-2026-12-01-01).** Les dépôts de `pi.admit` dans
 `pi-release.json` rejoignent cette liste dès la lecture de la release : aucune tâche LLM ne reçoit la consigne
-AUTRE-DEPOT ou REPRISE qui merge. Pour un dépôt
+AUTRE-DEPOT ou REPRISE. Aucune consigne ne demande de merge ni de passage en prête
+(PLT-1027). Pour un dépôt
 de `LOW_RISK_JSON` (aujourd'hui agent-harness : cinq comptes rendus et notices d'outils de `docs/`, cités un par un ;
-`README.md`, les politiques et tout nouveau fichier sont sensibles), la consigne FAIBLE-RISQUE ([optio-intake.md](optio-intake.md)) s'ajoute : une PR verte dont tous
-les fichiers sont dans la liste est mergée par la tâche ou sa reprise, avec un commentaire de trace ; toute autre PR
-est sensible et reçoit « Merge réservé à Paul ». Une PR verte de ce dépôt est donc reprise une fois par tête.
+`README.md`, les politiques et tout nouveau fichier sont sensibles), la consigne FAIBLE-RISQUE ([optio-intake.md](optio-intake.md)) s'ajoute encore. Son merge est suspendu (PLT-1027, restriction
+de D-2026-12-01-01) : la reprise d'une PR verte, créée une fois par tête, s'arrête sans écriture. Retrait du code :
+suite séparée.
 Atlas n'y figure pas : sans CI hébergée, aucune PR n'y est verte pour un merge de la factory.
 
 * Une tâche de ticket Claude Code d'un dépôt de `pi.admit` n'est jamais relancée par `/retry` : Optio rejouerait la
@@ -87,7 +88,7 @@ Atlas n'y figure pas : sans CI hébergée, aucune PR n'y est verte pour un merge
 * Dépendance : la règle n'existe que si le passage lit la release. Le travail planifié « Orchestrateur sans LLM »
   (Optio, ae417dc8) télécharge `pi-release.json` depuis `main` et s'arrête si le téléchargement échoue
   (`curl -f … || exit 1`), puis lance `dispatch.sh --apply --pi-release`. Sans `--pi-release`, ou avec `pi.admit`
-  vide, agent-harness retombe sur les consignes AUTRE-DEPOT et REPRISE (merge par la tâche, sauf exceptions).
+  vide, agent-harness retombe sur les consignes AUTRE-DEPOT et REPRISE (sans merge depuis PLT-1027).
   « Admission retirée » désigne seulement le retrait pour un passage par `dispatch.sh` (preuve, credential).
 
 **Risque temporairement accepté, pas une sécurité validée** (D-2026-12-01-01, durcissement PLT-694). Le jeton
@@ -198,7 +199,9 @@ changes »). Elle reçoit le prompt amont (sans `gh pr ready` ni merge), puis la
 tâche créée avant PLT-1027 garde l'ancienne. Avant de corriger la branche d'une PR en local : `optio_list_work`
 (`kind: run`), puis `optio_control_run` `cancel` sur chaque tâche de ce `prUrl` (et `[REPRISE <dépôt>#N …]`) qui n'est
 ni `completed`, ni `failed`, ni `cancelled`, `pr_opened` compris ; relire la liste. Une tâche `cancelled` n'est plus
-reprise (`reconcile-repo.ts`, `cancelled_no_intent`).
+reprise (`reconcile-repo.ts`, `cancelled_no_intent`). Limites : `cancel` ne ferme pas la PR et ne supprime pas la
+branche ; il est refusé en `pending` et `provisioning` (attendre `queued` ou `running`) ; l'arrêt est asynchrone, donc
+vérifier ensuite que la tête de la PR ne bouge plus.
 
 Coupe-circuit, deux variables distinctes :
 
@@ -537,8 +540,8 @@ deux relances.
 
 * **Consigne** (code, AUTRE-DEPOT, SANS-MERGE) : 150 requêtes au plus (budget Pi `repo-worker`, PLT-958), repli vers la 125e, plus petite tranche d'abord, PR en brouillon
   dès le premier commit, laissée en brouillon sans `gh pr ready` ni merge (GO d'une relecture indépendante
-  obligatoire, PLT-1027), 2 sous-agents au plus. Une reprise repasse une PR prête en brouillon avant tout push, et
-  ne merge qu'avec un commentaire GO de SmadjaPaul sur la tête. C'est une consigne : le
+  obligatoire, PLT-1027), 2 sous-agents au plus. Une reprise repasse une PR prête en brouillon avant tout push et
+  ne merge jamais. C'est une consigne : le
   script ne compte pas les requêtes. Les consignes de revue, correction, reprise et vérification ne changent pas.
 * **Pas de relance à neuf** : une tâche de ticket en échec `error_max_turns` n'est pas reprise ; le ticket reçoit un
   commentaire, une fois. Une reprise de PR (`[REPRISE …]`) arrêtée de même n'est pas recréée sur la même tête. Les
