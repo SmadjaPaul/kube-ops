@@ -172,6 +172,9 @@ jobs:
       - name: Validate the Watchdog dead-man switch rule with promtool (PLT-584)
         run: bash tests/harness/alertmanager-watchdog-promtool-test.sh
 
+      - name: Validate the CI writes rules with promtool (PLT-935)
+        run: bash tests/harness/ci-writes-promtool-test.sh
+
       - name: Validate Authentik human accounts contract (PLT-176)
         run: bash tests/harness/authentik-human-users-contract-test.sh
       - name: Validate Authentik friends access contract (PLT-176)
