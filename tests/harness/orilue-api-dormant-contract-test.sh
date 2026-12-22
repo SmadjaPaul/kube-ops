@@ -16,7 +16,7 @@ trap 'rm -rf "$tmp"' EXIT
 api=k8s/optional/orilue-api
 clusterwide=k8s/infrastructure/network/policies/clusterwide/allow-cluster-essentials.yaml
 # 1 = dormante. Seule la PR d'activation decidee par Paul met 0 ; les autres regles restent.
-dormant=0
+dormant=1
 loaded=k8s/infrastructure/auth/authentik/extra/blueprints/apps-orilue-api.yaml
 
 violation() { echo "VIOLATION $1" >>"$tmp/violations.txt"; }

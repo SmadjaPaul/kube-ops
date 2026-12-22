@@ -13,7 +13,7 @@ done
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/orilue-proof.XXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
 # La PR de retrait met retired.
-stage=active
+stage=retired
 blueprints=k8s/infrastructure/auth/authentik/extra/blueprints
 
 yq -o=json "$blueprints/apps-orilue-proof.yaml" >"$tmp/proof.json"

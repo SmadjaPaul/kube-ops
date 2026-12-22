@@ -1,16 +1,9 @@
-# API de lecture Orilue : activée un jour (PLT-1021, PLT-1022)
+# API de lecture Orilue : dormante (PLT-1021, PLT-1022)
 
-Statut : **ACTIVATION TEMPORAIRE** pour la preuve d'isolation (PLT-1022), identités fictives seulement. Retrait le
-jour même, même si la preuve échoue. Un `ISOLATION_PASS` n'ouvre rien ; les agents réels restent fermés.
-
-Le déroulé du jour est dans le dépôt Orilue, `docs/runbooks/isolation-proof-day.md` (`scripts/proof_day.py`). Il remplace
-les gestes SQL ci-dessous. Différences avec l'activation durable décrite plus bas :
-
-- image `c5e6869` (même code d'API que `f54a3b6`, avec l'outil de preuve) ;
-- blueprint temporaire `apps-orilue-proof.yaml` (groupe `orilue-proof`, trois clients), à la place de celui de
-  `authentik-blueprint.staged.yaml`, qui n'est pas chargé ;
-- `ORILUE_OIDC_DELEGATED_PARTIES=orilue-proof-agent`, un client fictif ;
-- contrat `tests/harness/orilue-proof-day-contract-test.sh`.
+Statut : **DORMANT** depuis le retrait de la preuve d'isolation (PLT-1022). Zéro replica, aucun import, et chaque objet
+temporaire est déclaré `state: absent` (blueprints) ou `ensure: absent` (rôles). La disparition réelle se prouve avec
+`python scripts/proof_day.py check` (dépôt Orilue) ; sans cette sortie `GONE`, elle est `NOT_PROVEN`. Les agents réels
+restent fermés.
 
 Sources, dans le dépôt Orilue au commit `f54a3b6` : `docs/architecture/api-image.md`, `settings.py` et `app.py` de
 `src/orilue/entrypoints/api/`, `db/migrations/`, ADR 0011 et 0012.

@@ -1,129 +1,24 @@
 # yaml-language-server: $schema=https://goauthentik.io/blueprints/schema.json
 # yamllint disable-file
-# PLT-1022 : reglages TEMPORAIRES de la preuve d'isolation d'un jour. La PR de retrait met chaque objet
-# en `state: absent` le meme jour (docs/operations/orilue-api.md). Comptes et clients fictifs seulement.
-# Aucun mot de passe ni secret en Git : Paul donne un mot de passe a Alice et Bob dans Authentik.
+# PLT-1022 : RETRAIT des reglages temporaires. Retirer ce fichier ne supprimerait rien : garder `state: absent`.
+# Applications et providers sont dans apps-retired.yaml.
 ---
 version: 1
 metadata:
   name: Apps - Orilue isolation proof
 entries:
-  - id: orilue_proof_group
-    model: authentik_core.group
-    identifiers: {name: orilue-proof}
-    attrs: {is_superuser: false}
   - model: authentik_core.user
+    state: absent
     identifiers: {username: orilue-proof-alice}
-    attrs: {name: Orilue proof Alice (fictive), type: external, path: users/orilue-proof, groups: [!KeyOf orilue_proof_group]}
   - model: authentik_core.user
+    state: absent
     identifiers: {username: orilue-proof-bob}
-    attrs: {name: Orilue proof Bob (fictif), type: external, path: users/orilue-proof, groups: [!KeyOf orilue_proof_group]}
-  # Seul son identifiant sert (claim act.sub) : desactive, sans mot de passe ni jeton.
   - model: authentik_core.user
+    state: absent
     identifiers: {username: orilue-proof-agent}
-    attrs: {name: Orilue proof agent (fictif), type: service_account, path: users/orilue-proof, is_active: false}
-  # Les variantes sont ecrites en dur et reservees au groupe fictif. Le parametre du client ne fait que
-  # choisir parmi elles. aud et iss valent toujours orilue-api ou une valeur refusee partout : aucun de ces
-  # jetons n'est accepte par une autre application, malgre la cle de signature partagee.
-  - id: orilue_proof_read_scope
-    model: authentik_providers_oauth2.scopemapping
+  - model: authentik_providers_oauth2.scopemapping
+    state: absent
     identifiers: {name: "Orilue proof: orilue.read"}
-    attrs:
-      name: "Orilue proof: orilue.read"
-      scope_name: orilue.read
-      description: Read your own Orilue records
-      expression: |
-        from time import time
-
-        if not ak_is_group_member(request.user, name="orilue-proof"):
-            return {}
-        variant = request.http_request.POST.get("orilue_proof_variant", "")
-        if provider.client_id == "orilue-api":
-            if variant == "wrong-audience":
-                return {"aud": "orilue-proof-wrong-audience"}
-            if variant == "wrong-issuer":
-                return {"iss": "https://orilue-proof.invalid/"}
-            return {}
-        if provider.client_id not in ("orilue-proof-other", "orilue-proof-agent"):
-            return {}
-        claims = {"aud": "orilue-api", "iss": "https://auth.smadja.dev/application/o/orilue-api/"}
-        if provider.client_id == "orilue-proof-agent" and variant != "without-act":
-            claims["act"] = {"sub": ak_user_by(username="orilue-proof-agent").uid}
-            if variant == "long-lived":
-                claims["exp"] = int(time()) + 660
-        return claims
-  - id: orilue_api_provider
-    model: authentik_providers_oauth2.oauth2provider
-    identifiers: {name: k8s.smadja.dev/platform/orilue-api}
-    attrs:
-      authorization_flow: !Find [authentik_flows.flow, [slug, "default-provider-authorization-implicit-consent"]]
-      invalidation_flow: !Find [authentik_flows.flow, [slug, "default-provider-invalidation-flow"]]
-      signing_key: !Find [authentik_crypto.certificatekeypair, [name, "authentik Self-signed Certificate"]]
-      client_type: public
-      client_id: orilue-api
-      grant_types: [authorization_code]
-      redirect_uris:
-        - {url: "http://127.0.0.1:8459/callback", matching_mode: strict}
-      issuer_mode: per_provider
-      sub_mode: hashed_user_id
-      access_token_validity: minutes=5
-      property_mappings:
-        - !Find [authentik_providers_oauth2.scopemapping, [scope_name, "openid"]]
-        - !KeyOf orilue_proof_read_scope
-  - id: orilue_api_application
-    model: authentik_core.application
-    identifiers: {slug: orilue-api}
-    attrs: {name: "Orilue API", group: Platform, provider: !KeyOf orilue_api_provider, policy_engine_mode: any}
-  - model: authentik_policies.policybinding
-    identifiers: {target: !KeyOf orilue_api_application, group: !KeyOf orilue_proof_group}
-    attrs: {order: 10}
-  - id: orilue_other_provider
-    model: authentik_providers_oauth2.oauth2provider
-    identifiers: {name: k8s.smadja.dev/platform/orilue-proof-other}
-    attrs:
-      authorization_flow: !Find [authentik_flows.flow, [slug, "default-provider-authorization-implicit-consent"]]
-      invalidation_flow: !Find [authentik_flows.flow, [slug, "default-provider-invalidation-flow"]]
-      signing_key: !Find [authentik_crypto.certificatekeypair, [name, "authentik Self-signed Certificate"]]
-      client_type: public
-      client_id: orilue-proof-other
-      grant_types: [authorization_code]
-      redirect_uris:
-        - {url: "http://127.0.0.1:8459/callback", matching_mode: strict}
-      issuer_mode: per_provider
-      sub_mode: hashed_user_id
-      access_token_validity: minutes=5
-      property_mappings:
-        - !Find [authentik_providers_oauth2.scopemapping, [scope_name, "openid"]]
-        - !KeyOf orilue_proof_read_scope
-  - id: orilue_other_application
-    model: authentik_core.application
-    identifiers: {slug: orilue-proof-other}
-    attrs: {name: "Orilue preuve, autre client", group: Platform, provider: !KeyOf orilue_other_provider, policy_engine_mode: any}
-  - model: authentik_policies.policybinding
-    identifiers: {target: !KeyOf orilue_other_application, group: !KeyOf orilue_proof_group}
-    attrs: {order: 10}
-  - id: orilue_agent_provider
-    model: authentik_providers_oauth2.oauth2provider
-    identifiers: {name: k8s.smadja.dev/platform/orilue-proof-agent}
-    attrs:
-      authorization_flow: !Find [authentik_flows.flow, [slug, "default-provider-authorization-implicit-consent"]]
-      invalidation_flow: !Find [authentik_flows.flow, [slug, "default-provider-invalidation-flow"]]
-      signing_key: !Find [authentik_crypto.certificatekeypair, [name, "authentik Self-signed Certificate"]]
-      client_type: public
-      client_id: orilue-proof-agent
-      grant_types: [authorization_code]
-      redirect_uris:
-        - {url: "http://127.0.0.1:8459/callback", matching_mode: strict}
-      issuer_mode: per_provider
-      sub_mode: hashed_user_id
-      access_token_validity: minutes=5
-      property_mappings:
-        - !Find [authentik_providers_oauth2.scopemapping, [scope_name, "openid"]]
-        - !KeyOf orilue_proof_read_scope
-  - id: orilue_agent_application
-    model: authentik_core.application
-    identifiers: {slug: orilue-proof-agent}
-    attrs: {name: "Orilue preuve, client agent", group: Platform, provider: !KeyOf orilue_agent_provider, policy_engine_mode: any}
-  - model: authentik_policies.policybinding
-    identifiers: {target: !KeyOf orilue_agent_application, group: !KeyOf orilue_proof_group}
-    attrs: {order: 10}
+  - model: authentik_core.group
+    state: absent
+    identifiers: {name: orilue-proof}
