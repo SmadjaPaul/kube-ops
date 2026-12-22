@@ -120,6 +120,7 @@ supprime rien, ne merge rien et n'écrit rien dans Optio (requêtes `GET` seulem
 du dispatch : il lance `select-actions.sh` et n'a aucun tri à lui. Il n'écrit rien et ne réserve rien : l'agent pose
 ensuite son verrou `wip:` comme d'habitude. Accès : `LINEAR_API_KEY`, une clé Linear avec la seule permission « Read ».
 Il ne lit pas Optio : un ticket confié à Optio est reconnu à son label `wip:optio` seulement.
+Un ticket au label `Research` n'est pas proposé, comme au triage.
 
 ## Ne pas reprendre sans fin
 

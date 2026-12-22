@@ -60,7 +60,7 @@ class NextTicketTest(unittest.TestCase):
             ticket("PLT-3", state="started"), ticket("PLT-4", assignee={"id": "u"}),
             ticket("PLT-5", labels=["Needs-operator"]), ticket("PLT-6", inverseRelations=blocker),
             ticket("PLT-7", children=child), ticket("PLT-8", description="sans dépôt"),
-            ticket("PLT-10", labels=["Différé"]), ticket("PLT-11", labels=["Attend:tiers"]), ticket("PLT-9", 4)]
+            ticket("PLT-12", 1, labels=["Research"]), ticket("PLT-10", labels=["Différé"]), ticket("PLT-11", labels=["Attend:tiers"]), ticket("PLT-9", 4)]
         self.assertEqual(["PLT-9"], self.names(tickets))
         for position, blocked in enumerate(tickets[:-1]):  # rangé tout en haut, un ticket pris ou bloqué le reste
             blocked["labels"]["nodes"].append({"name": "Rangé"})
@@ -84,6 +84,19 @@ class NextTicketTest(unittest.TestCase):
             self.assertEqual(("POST", tool.triage.LINEAR_URL), (method, url))
             self.assertTrue(body["query"].startswith("query "))
             self.assertNotIn("mutation", body["query"])
+
+    def test_a_ticket_seen_on_two_pages_is_given_once(self):
+        self.assertEqual(["PLT-1", "PLT-2"], self.names([ticket("PLT-1", 2)], [ticket("PLT-1", 2), ticket("PLT-2", 4)]))
+
+    def test_malformed_decision_is_reported_without_a_traceback(self):
+        original = tool.select
+        self.addCleanup(setattr, tool, "select", original)
+        for decision in ([], {}, {"create_tasks": None}, {"create_tasks": [{}]}):
+            with self.subTest(decision=decision):
+                tool.select = lambda issues, decision=decision: decision
+                code, out, err = self.run_tool([ticket("PLT-1")])
+                self.assertEqual((1, None), (code, out))
+                self.assertIn("optio-next-ticket:", err)
 
     def test_no_ticket_is_a_success(self):
         self.assertEqual([], self.names([]))
