@@ -6,9 +6,7 @@
     "docker:enableMajor",
     "mergeConfidence:all-badges"
   ],
-  "dependencyDashboard": {
-    "enabled": true
-  },
+  "dependencyDashboard": true,
   "automerge": false,
   "timezone": "Europe/Paris",
   "prConcurrentLimit": 8,
@@ -794,6 +792,13 @@
       "minimumReleaseAge": "7 days",
       "automerge": false,
       "separateMajorMinor": true
+    },
+    {
+      "description": "Headwind MDM : Tomcat borne a la ligne 9.0. L application 5.41.4 ne demarre pas sous Tomcat 10.1 (echec du build de #2835). Lever la borne quand Headwind prend en charge Tomcat 10",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["tomcat"],
+      "matchFileNames": ["images/headwind-mdm/**"],
+      "allowedVersions": "/^9\\.0[.-]/"
     },
     {
       "description": "Composant critique Meilisearch (index Karakeep) : bloque en 1.46.x, toute mineure exige une migration manuelle de la base (MEILI_UPGRADE_DB ou reconstruction), voir k8s/applications/ai/karakeep/meilisearch-statefulset.yaml",
