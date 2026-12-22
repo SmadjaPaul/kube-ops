@@ -2,12 +2,13 @@
 //   1. un package.json suivi par Git sans lockfile à côté ;
 //   2. un paquet npm exécuté ou installé sans version exacte (npx, npm exec, npm install, tag flottant) ;
 //   3. une image ajoutée ou changée dont le tag ou le digest n'existe pas dans son registre.
-// Règle 3 : registre injoignable, 429 ou accès refusé = NOT_TESTED affiché, jamais PASS. Aucun identifiant n'est
-// envoyé, aucune image ni aucun paquet n'est téléchargé.
+// Règle 3 : hôte introuvable ou accès refusé = FAIL, sauf les dépôts privés de PRIVATE. 429, 5xx, délai ou coupure =
+// second essai, puis NOT_TESTED affiché, jamais PASS. Tag et digest qui diffèrent = avertissement. Aucun identifiant
+// n'est envoyé, aucune image ni aucun paquet n'est téléchargé.
 //
 // Usage : node scripts/check-supply-chain.mjs [racine]
 //   SUPPLY_CHAIN_BASE : commit de comparaison (défaut : merge-base avec origin/main, sinon le commit précédent).
-//   SUPPLY_CHAIN_HTTP_REGISTRY : hôte joint en http, pour le test seulement.
+//   SUPPLY_CHAIN_HTTP_REGISTRY, SUPPLY_CHAIN_RETRY_MS : hôte joint en http et pause du second essai, pour le test.
 // Sortie : SUPPLY_CHAIN=PASS (0) | NOT_TESTED (0, avec un avertissement par image) | FAIL (1).
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
@@ -16,12 +17,22 @@ import { join } from "node:path";
 const root = process.argv[2] ?? new URL("..", import.meta.url).pathname;
 const run = (cmd, args, input) => execFileSync(cmd, args, { cwd: root, encoding: "utf8", input, stdio: ["pipe", "pipe", "pipe"], maxBuffer: 1 << 28 });
 const lines = (text) => text.split("\n").filter(Boolean);
+try { run("yq", ["--version"]); } catch { console.error("SUPPLY_CHAIN=FAIL reason=yq_absent"); process.exit(1); }
 const tryRun = (...args) => { try { return run(...args); } catch { return null; } };
 
 const tracked = lines(run("git", ["ls-files", "--cached", "--others", "--exclude-standard"])).filter((f) => existsSync(join(root, f)));
 const read = (file) => readFileSync(join(root, file), "utf8");
 const failures = [];
 const untested = [];
+const notes = [];
+
+// Images privées de ce dépôt : la CI ne peut pas les lire, leur existence reste NOT_TESTED.
+const PRIVATE = new Set(["ghcr.io/smadjapaul/factory-optio-pi", "ghcr.io/smadjapaul/orilue-api"]);
+// Exceptions de la règle 2 : fichier → raison. Une exception devenue inutile est refusée.
+const EXCEPTIONS = new Map([
+  ["images/gpt-researcher-nextjs/Dockerfile", "le projet amont ne fournit pas de lockfile ; aucun manifeste n'utilise cette image"],
+]);
+const usedExceptions = new Set();
 
 // --- 1. lockfiles -------------------------------------------------------------
 const lockNames = ["package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock"];
@@ -61,7 +72,10 @@ for (const file of tracked.filter((f) => executed.test(f) && !/\.(md|tgz|png|svg
     // Forme liste YAML : « - npx » puis un argument par ligne.
     .replace(/^\s*- ["']?(npx|bunx)["']?[ \t]*\n((?:\s*- .*\n?)+)/gm, (_, cmd, rest) => `${cmd} ${rest.replace(/^\s*- /gm, "").replace(/\n/g, " ")}\n`)
     .replace(/["'`,[\]]/g, " ");
-  const refuse = (what, why) => failures.push(`${file} : « ${what.trim().replace(/\s+/g, " ").slice(0, 100)} » ${why}`);
+  const refuse = (what, why) => {
+    if (EXCEPTIONS.has(file)) return usedExceptions.add(file);
+    return failures.push(`${file} : « ${what.trim().replace(/\s+/g, " ").slice(0, 100)} » ${why}`);
+  };
   for (const line of text.split("\n")) {
     if (floatingTag.test(line)) { refuse(line.match(floatingTag)[0], "suit un tag flottant"); continue; }
     for (const [cmd, args] of [...line.matchAll(/(?:^|[\s;&|(=:])(?:npx|bunx|pnpm dlx|yarn dlx|npm exec)\s+([^;&|)]+)/g)]) {
@@ -78,8 +92,13 @@ for (const file of tracked.filter((f) => executed.test(f) && !/\.(md|tgz|png|svg
   }
 }
 
+for (const [file, reason] of EXCEPTIONS) {
+  if (usedExceptions.has(file)) notes.push(`EXCEPTION ${file} : ${reason}`);
+  else if (tracked.includes(file)) failures.push(`${file} : exception devenue inutile, la retirer`);
+}
+
 // --- 3. images changées -------------------------------------------------------
-function imagesOf(file, text) {
+function imagesOf(file, text) { // null : illisible
   const refs = new Set();
   if (/(^|\/)Dockerfile(\.[\w-]+)?$/.test(file)) {
     for (const [, ref] of text.matchAll(/^FROM\s+(?:--\S+\s+)*(\S+)/gim)) if (/[:@]/.test(ref) && !ref.includes("$")) refs.add(ref);
@@ -87,16 +106,21 @@ function imagesOf(file, text) {
   }
   const json = tryRun("yq", ["-o=json", "-I=0", "."], text);
   if (json === null) return null;
-  const join3 = (name, tag, digest) => `${name}${tag ? `:${tag}` : ""}${digest ? `@${digest}` : ""}`;
+  // Un tag peut déjà porter son digest (« 1.2@sha256:… ») : le champ `digest` n'est alors pas collé derrière.
+  const join3 = (name, tag, digest) => `${name}${tag ? `:${tag}` : ""}${digest && !String(tag ?? "").includes("@") ? `@${digest}` : ""}`;
+  const addRef = (name, tag, digest) => {
+    refs.add(join3(name, tag, digest));
+    if (digest && String(tag ?? "").includes("@") && !tag.endsWith(`@${digest}`)) refs.add(join3(name, "", digest));
+  };
   const visit = (node, key = "") => {
     if (Array.isArray(node)) {
       for (const item of node) {
-        if (key === "images" && item?.name && (item.newTag || item.digest)) refs.add(join3(item.newName ?? item.name, item.newTag, item.digest));
+        if (key === "images" && item?.name && (item.newTag || item.digest)) addRef(item.newName ?? item.name, item.newTag, item.digest);
         visit(item, key);
       }
     } else if (node && typeof node === "object") {
       if (node.tag || node.digest) {
-        if (typeof node.repository === "string") refs.add(join3((node.registry ? `${node.registry}/` : "") + node.repository, node.tag, node.digest));
+        if (typeof node.repository === "string") addRef((node.registry ? `${node.registry}/` : "") + node.repository, node.tag, node.digest);
         else if (/image$/i.test(key)) refs.add(`?${join3("", node.tag, node.digest)}`);
       }
       for (const [k, v] of Object.entries(node)) {
@@ -121,13 +145,13 @@ function parseRef(ref) {
     host = "registry-1.docker.io";
     if (!name.includes("/")) name = `library/${name}`;
   }
-  return { host, name, wanted: [tag, digest].filter(Boolean) };
+  return { host, name, tag, digest, wanted: [tag, digest].filter(Boolean) };
 }
 
 const accept = ["application/vnd.oci.image.index.v1+json", "application/vnd.oci.image.manifest.v1+json",
   "application/vnd.docker.distribution.manifest.list.v2+json", "application/vnd.docker.distribution.manifest.v2+json"].join(", ");
 
-async function manifestStatus(host, name, reference) {
+async function manifest(host, name, reference) {
   const scheme = host === process.env.SUPPLY_CHAIN_HTTP_REGISTRY ? "http" : "https";
   const head = (token) => fetch(`${scheme}://${host}/v2/${name}/manifests/${reference}`, {
     method: "HEAD", signal: AbortSignal.timeout(15000), headers: { accept, ...(token ? { authorization: `Bearer ${token}` } : {}) },
@@ -135,16 +159,26 @@ async function manifestStatus(host, name, reference) {
   let res = await head();
   if (res.status === 401) {
     const challenge = Object.fromEntries([...(res.headers.get("www-authenticate") ?? "").matchAll(/(\w+)="([^"]*)"/g)].map((m) => [m[1], m[2]]));
-    if (!challenge.realm) return 401;
+    if (!challenge.realm) return { status: 401 };
     const url = new URL(challenge.realm);
     if (challenge.service) url.searchParams.set("service", challenge.service);
     url.searchParams.set("scope", `repository:${name}:pull`);
     const auth = await fetch(url, { signal: AbortSignal.timeout(15000) });
-    if (!auth.ok) return auth.status;
+    if (!auth.ok) return { status: auth.status };
     const body = await auth.json();
     res = await head(body.token ?? body.access_token);
   }
-  return res.status;
+  return { status: res.status, digest: res.headers.get("docker-content-digest") };
+}
+
+const transient = (status) => status === 429 || status >= 500 || (typeof status === "string" && status !== "ENOTFOUND");
+async function lookup(...args) {
+  for (let attempt = 1; ; attempt++) {
+    let result;
+    try { result = await manifest(...args); } catch (error) { result = { status: error.cause?.code ?? error.name }; }
+    if (!transient(result.status) || attempt === 2) return result;
+    await new Promise((resolve) => setTimeout(resolve, Number(process.env.SUPPLY_CHAIN_RETRY_MS ?? 5000)));
+  }
 }
 
 const head = run("git", ["rev-parse", "HEAD"]).trim();
@@ -160,7 +194,7 @@ else {
     .filter((f) => /^(k8s|images|\.github)\//.test(f) && !/\/charts\//.test(f) && /\.ya?ml$|(^|\/)Dockerfile(\.[\w-]+)?$/.test(f));
   for (const file of new Set(candidates)) {
     const now = imagesOf(file, read(file));
-    if (now === null) { untested.push(`${file} : YAML illisible, images non lues`); continue; }
+    if (now === null) { failures.push(`${file} : YAML illisible, images non lues`); continue; }
     const before = tryRun("git", ["show", `${base}:${file}`]);
     const old = (before !== null && imagesOf(file, before)) || new Set();
     for (const ref of now) if (!old.has(ref)) changed.set(ref, file);
@@ -172,13 +206,16 @@ await Promise.all([...changed].map(async ([ref, file]) => {
   const image = parseRef(ref);
   if (!image) return failures.push(`${file} : référence d'image illisible ${ref}`);
   for (const wanted of image.wanted) {
-    let status;
-    try { status = await manifestStatus(image.host, image.name, wanted); } catch (error) { status = error.cause?.code ?? error.name; }
+    const { status, digest } = await lookup(image.host, image.name, wanted);
+    const answer = `${file} : ${ref}, ${image.host} répond ${status} pour « ${wanted} »`;
     if (status === 404) failures.push(`${file} : ${ref}, « ${wanted} » n'existe pas dans ${image.host}`);
-    else if (status !== 200) untested.push(`${file} : ${ref}, ${image.host} répond ${status} pour « ${wanted} »`);
+    else if (transient(status) || (PRIVATE.has(`${image.host}/${image.name}`) && [401, 403].includes(status))) untested.push(answer);
+    else if (status !== 200) failures.push(answer);
+    else if (wanted === image.tag && image.digest && digest && digest !== image.digest) notes.push(`${file} : ${ref}, le tag désigne maintenant ${digest}`);
   }
 }));
 
+for (const message of notes) console.log(`::warning title=Chaîne d'approvisionnement::${message}`);
 for (const message of untested) console.log(`::warning title=Image non vérifiée::NOT_TESTED ${message}`);
 for (const message of failures) console.error(`FAIL ${message}`);
 const verdict = failures.length ? "FAIL" : untested.length ? "NOT_TESTED" : "PASS";
