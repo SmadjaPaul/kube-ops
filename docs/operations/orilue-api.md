@@ -102,11 +102,19 @@ Un administrateur les passe après la synchronisation de la première PR, dans u
 
 2. Dans une même session `psql` avec `ON_ERROR_STOP=1`, exécuter `SET SESSION AUTHORIZATION orilue_migration`, puis les neuf fichiers de
    `db/migrations/`, une seule fois et dans l'ordre. Prendre les fichiers au commit qui sert de tag à l'image. Chaque fichier est une
-   transaction : après une erreur, corriger la cause et reprendre au fichier qui a échoué.
+   transaction : après une erreur, corriger la cause et reprendre au fichier qui a échoué, avec le même `SET`.
    Les passer toutes avant de démarrer l'API : l'image lit la colonne `exported_bytes` de la `0009`. La `0009` réécrit la table
    `private_record` et échoue si une ligne stockée dépasse la limite de taille.
-3. Ouvrir la base au rôle de service, car `PUBLIC` a perdu ce droit : `GRANT CONNECT ON DATABASE orilue TO orilue_api`.
-4. Retirer l'identité de migration : `REVOKE CONNECT, CREATE ON DATABASE orilue FROM orilue_migration`, puis `DROP ROLE orilue_migration`.
+3. Revenir au superuser, puis ouvrir la base au rôle de service, car `PUBLIC` a perdu ce droit. Sans le `RESET`, le `GRANT` n'a
+   aucun effet : `psql` affiche un simple avertissement et rend le code 0. La requête de contrôle doit donner `t`.
+
+   ```sql
+   RESET SESSION AUTHORIZATION;
+   GRANT CONNECT ON DATABASE orilue TO orilue_api;
+   SELECT has_database_privilege('orilue_api', 'orilue', 'CONNECT');
+   ```
+
+4. Toujours en superuser, retirer l'identité de migration : `REVOKE CONNECT, CREATE ON DATABASE orilue FROM orilue_migration`, puis `DROP ROLE orilue_migration`.
    Les tables appartiennent à `orilue_owner` et restent.
 
 ### 3. Seconde PR : client et API
