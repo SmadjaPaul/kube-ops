@@ -71,6 +71,11 @@ pas. Le tableau le montre.
 | Script de rapport | `scripts/ci-write-measurement.sh` |
 | Contrats | `tests/harness/ci-writes-dashboard-test.sh`, `tests/harness/ci-write-measurement-test.sh`, `tests/harness/ci-writes-promtool-test.sh` (comportement des règles, joué par `v1-contract.yaml`) |
 
+Ce document ne couvre pas le cache de providers OpenTofu des jobs
+`homelab-infra` (volume `homelab-infra-ci-tf-plugin-cache`) : son alerte de
+remplissage et sa procédure de purge sont dans
+[ci-tf-plugin-cache.md](ci-tf-plugin-cache.md) (PLT-997).
+
 Les six règles d'enregistrement lues par le tableau de bord :
 
 | Série | Sens |
