@@ -10,6 +10,7 @@ trap 'rm -rf "$tmp"' EXIT
 # check`). On l'isole dans le bac a sable du test, sinon la CI ecrit 136 lignes
 # decision=/reason=/stateful=/sha= dans la sortie du step, ce que le local ne fait jamais.
 export GITHUB_OUTPUT="$tmp/github-output"
+unset GITHUB_ACTIONS GITHUB_STEP_SUMMARY
 r="$tmp/repo"; mkdir -p "$r/scripts/lib" "$tmp/bin"
 cp "$repo_root"/scripts/post-merge-*.sh "$r/scripts/"; cp "$repo_root/scripts/lib/post-merge-decision.sh" "$r/scripts/lib/"
 cd "$r"
@@ -159,6 +160,67 @@ run 2 --bogus
 # GUARD_UNKNOWN on the runner, hence ESCALATE instead of REVERT (PLT-398 dry-run drill, 21/11).
 for tool in gh kubectl jq yq kustomize helm; do
   grep -q "^need $tool " "$repo_root/scripts/ci-install-tools.sh" || { echo "FAIL: ci-install-tools.sh does not install $tool"; exit 1; }
+done
+
+# --- charts prepares hors du cluster (PLT-935)
+cd "$repo_root"
+# Le runner du cluster porte une identite de lecture : aucun depot de charts du repo dans sa sortie reseau.
+policy=k8s/optional/github-actions-arc-kube-ops/egress-networkpolicy.yaml
+hosts=$(git grep -lE '^[[:space:]]*helmCharts:' -- 'k8s/**/kustomization.yaml' | xargs sed -nE 's#^[[:space:]]*(- )?repo:[[:space:]]*"?(https|oci)://([^/"]+).*#\3#p' | sort -u)
+grep -qx charts.bitnami.com <<<"$hosts" || { echo "FAIL: chart hosts not computed from the repository"; exit 1; }
+while read -r h; do
+  if grep -qF "matchName: $h" "$policy"; then echo "FAIL: $policy opens the chart repository $h (use the charts job)"; exit 1; fi
+done <<<"$hosts"
+cd "$r"
+mkdir -p k8s/applications/media/withchart/sub; printf 'resources: [sub]\n' >k8s/applications/media/withchart/kustomization.yaml
+printf 'helmCharts:\n- name: x\n' >k8s/applications/media/withchart/sub/kustomization.yaml; wc_sha=$(commit "feat(media): app with a nested chart")
+[[ $(bash scripts/post-merge-charts.sh roots "$wc_sha") == k8s/applications/media/withchart ]] || { echo "FAIL: nested chart root not found"; exit 1; }
+echo z >>k8s/applications/tools/it-tools/d.yaml; nc_sha=$(commit "feat(tools): app without chart")
+out=$(bash scripts/post-merge-charts.sh pack "$tmp/none.tgz" "$nc_sha"); expect "CHARTS=none"; grep -qx present=false "$GITHUB_OUTPUT"
+a="$tmp/arch"; mkdir -p "$a/k8s/applications/media/withchart/sub/charts/x-1/x" "$a/scripts"
+echo ok >"$a/k8s/applications/media/withchart/sub/charts/x-1/x/Chart.yaml"; echo evil >"$a/scripts/app-test.sh"
+tar -czf "$tmp/good.tgz" -C "$a" k8s/applications/media/withchart/sub/charts
+bash scripts/post-merge-charts.sh unpack "$tmp/good.tgz" >/dev/null; [[ -f k8s/applications/media/withchart/sub/charts/x-1/x/Chart.yaml ]] || { echo "FAIL: charts not unpacked"; exit 1; }
+rm -rf k8s/applications/media/withchart/sub/charts
+tar -czf "$tmp/bad.tgz" -C "$a" k8s/applications/media/withchart/sub/charts scripts/app-test.sh
+ln -s /etc/passwd "$a/k8s/applications/media/withchart/sub/charts/x-1/x/link"; tar -czf "$tmp/link.tgz" -C "$a" k8s/applications/media/withchart/sub/charts
+# `..` : le chemin commence sous charts/ puis en sort ; -P et --transform gardent le nom tel quel.
+rm "$a/k8s/applications/media/withchart/sub/charts/x-1/x/link"
+tar -P -czf "$tmp/dotdot.tgz" --transform 's#^scripts/#k8s/applications/media/withchart/sub/charts/../../../../../../scripts/#' -C "$a" scripts/app-test.sh
+grep -qF 'charts/../../' <<<"$(tar -tPzf "$tmp/dotdot.tgz")" || { echo "FAIL: dotdot fixture lost its path"; exit 1; }
+# Plafonds : la bonne archive est refusee des qu'elle depasse la taille ou le nombre d'entrees.
+if CHARTS_MAX_BYTES=2 bash scripts/post-merge-charts.sh unpack "$tmp/good.tgz" >/dev/null 2>&1; then echo "FAIL: size cap ignored"; exit 1; fi
+if CHARTS_MAX_ENTRIES=2 bash scripts/post-merge-charts.sh unpack "$tmp/good.tgz" >/dev/null 2>&1; then echo "FAIL: entry cap ignored"; exit 1; fi
+for bad in bad:chemin link:lien dotdot:chemin; do
+  why=${bad#*:}; bad=${bad%%:*}
+  if out=$(bash scripts/post-merge-charts.sh unpack "$tmp/$bad.tgz" 2>&1); then echo "FAIL: archive $bad accepted"; exit 1; fi
+  expect "ERROR: $why" # notre garde, pas seulement celle de tar
+  [[ ! -e k8s/applications/media/withchart/sub/charts && ! -e scripts/app-test.sh ]] || { echo "FAIL: archive $bad extracted"; exit 1; }
+done
+# Un resultat non prouve laisse un avis sur le run ; un PASS n'en laisse pas.
+export GITHUB_ACTIONS=true GITHUB_STEP_SUMMARY="$tmp/summary"; : >"$GITHUB_STEP_SUMMARY"
+FX_APPTEST=PASS run 0 --dry-run "$nc_sha"; refute "::warning"; [[ ! -s $GITHUB_STEP_SUMMARY ]]
+FX_APPTEST=BLOCKED run 0 --dry-run "$nc_sha"; expect "::warning title=Post-merge NON PROUVE::"; expect "POST_MERGE=BLOCKED"; grep -q 'app_test_BLOCKED_no_revert' "$GITHUB_STEP_SUMMARY"
+unset GITHUB_ACTIONS GITHUB_STEP_SUMMARY
+# Un arret sans decision fait echouer le job (sinon `alert` ne previent pas) ; un FAIL decide le laisse vert.
+python3 -I - "$repo_root/.github/workflows/post-merge-verify.yaml" "$tmp" <<'PY'
+import sys, yaml
+jobs = yaml.safe_load(open(sys.argv[1]))["jobs"]
+for job in ("verify", "verify-oke"):
+    steps = [s["run"] for s in jobs[job]["steps"] if "post-merge-verify.sh" in s.get("run", "")]
+    assert len(steps) == 1, job
+    open(f"{sys.argv[2]}/step-{job}.sh", "w").write(steps[0])
+PY
+w="$tmp/wf"; mkdir -p "$w/scripts"
+for s in ci-install-tools kubectl-ro; do echo 'exit 0' >"$w/scripts/$s.sh"; done
+for job in verify verify-oke; do
+  for case in crash:1 decided:0; do
+    if [[ $case == crash:1 ]]; then echo 'exit 2' >"$w/scripts/post-merge-verify.sh"
+    else echo 'echo decision=ESCALATE >>"$GITHUB_OUTPUT"; exit 1' >"$w/scripts/post-merge-verify.sh"; fi
+    : >"$tmp/wf-output"; rc=0
+    out=$(cd "$w" && GITHUB_OUTPUT="$tmp/wf-output" GITHUB_EVENT_NAME=push GITHUB_SHA=x EVENT_BEFORE=y RUNNER_TEMP="$tmp" bash -e "$tmp/step-$job.sh" 2>&1) || rc=$?
+    [[ $rc == "${case#*:}" ]] || { echo "FAIL: $job $case rc=$rc"; echo "$out"; exit 1; }
+  done
 done
 
 # --- OKE (PLT-407): argocd-app.oracle-a1.yaml -> app-<name>, cluster=oracle-a1, checked on oracle-a1, never reverted
