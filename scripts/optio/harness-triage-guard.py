@@ -55,7 +55,7 @@ def load_stock(paths):
                                                     for key in ("sig", "ts")):
                     raise ValueError("%s ligne %d : objet avec sig et ts attendu" % (path, number))
                 for key in ("ts", "status_ts"):
-                    if row.get(key) and datetime.datetime.strptime(row[key], TIMESTAMP).strftime(TIMESTAMP) != row[key]:
+                    if row.get(key) is not None and datetime.datetime.strptime(row[key], TIMESTAMP).strftime(TIMESTAMP) != row[key]:
                         raise ValueError("%s ligne %d : %s au format AAAA-MM-JJTHH:MM:SSZ attendu" % (path, number, key))
                 lines.setdefault(row["sig"], []).append(row)
     if not lines:

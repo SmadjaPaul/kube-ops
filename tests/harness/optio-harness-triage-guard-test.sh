@@ -231,7 +231,8 @@ for bad in '' '{"sig":' '["F-7"]' '7' '{"sig":"F-101"}' '{"ts":"2026-12-01T00:00
   '{"sig":"F-101","ts":"2026-12-01T00:00:00Z","correlation":"x"}' \
   '{"sig":"F-7","ts":"2026-12-09T02:00:00+02:00","kind":"occurrence"}' '{"sig":"F-7","ts":"hier","kind":"occurrence"}' \
   '{"sig":"F-7","ts":"2026-12-9T00:00:00Z","kind":"occurrence"}' \
-  '{"sig":"F-7","ts":"2026-12-01T00:00:00Z","status":"fixed","status_ts":"2026-12-05"}'; do
+  '{"sig":"F-7","ts":"2026-12-01T00:00:00Z","status":"fixed","status_ts":"2026-12-05"}' \
+  '{"sig":"F-7","ts":"2026-12-01T00:00:00Z","status":"fixed","status_ts":0}'; do
   n=$((n + 1))
   { cat "$tmp/stock.jsonl"; printf '%s\n' "$bad"; } >"$tmp/stock-bad-$n.jsonl"
   [[ -n "$bad" ]] || : >"$tmp/stock-bad-$n.jsonl"
