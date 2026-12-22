@@ -53,13 +53,15 @@ binds:
               mcpAuthorization: &paul_rules
                 rules:
                   # Home Assistant, read.
-                  - allow: >-
+                  - &ha_read
+                    allow: >-
                       mcp.tool.target == "ha" && mcp.tool.name in [
                       "homeassistant__GetLiveContext", "llm__GetDateTime", "todo__get_items",
                       "media_player__search_media"]
                   # Home Assistant, routine writes (reversible). Intents reach only the entities
                   # exposed to Assist; the music scripts reach any media_player (see below).
-                  - allow: >-
+                  - &ha_write
+                    allow: >-
                       mcp.tool.target == "ha" && mcp.tool.name in [
                       "intent__HassTurnOn", "intent__HassTurnOff", "light__HassLightSet",
                       "todo__HassListAddItem", "todo__HassListCompleteItem",
@@ -288,7 +290,8 @@ binds:
                   prefixMode: always
                   failureMode: failOpen
                   targets:
-                    - name: ha
+                    - &ha_target
+                      name: ha
                       mcp:
                         host: http://10.0.20.60:8123/api/mcp/assist
                       policies:
@@ -344,6 +347,39 @@ binds:
               requestHeaderModifier: *headers
               timeout: *timeouts
             backends: *paul_backends
+          # PLT-796 (D-2026-12-22-09): Paul's new personal agent, its own identity. Home Assistant
+          # only. Mail, finance and health (SparkyFitness, Paperless) are closed for this agent:
+          # neither their rules nor their upstreams are on this route.
+          - name: paul-agent
+            matches:
+              - path: {exact: /paul-agent/mcp}
+              - path: {exact: /.well-known/oauth-protected-resource/paul-agent/mcp}
+              - path: {pathPrefix: /.well-known/oauth-authorization-server/paul-agent/mcp}
+            policies:
+              mcpAuthentication:
+                mode: strict
+                provider: {authentik: {}}
+                issuer: https://auth.smadja.dev/application/o/mcp-paul-agent/
+                audiences: [mcp-paul-agent]
+                clientId: mcp-paul-agent
+                jwtValidationOptions:
+                  requiredClaims: [exp, sub, aud, iss]
+                resourceMetadata:
+                  resource: https://mcp.smadja.dev/paul-agent/mcp
+                  scopesSupported: [openid, offline_access]
+                  bearerMethodsSupported: [header]
+              mcpAuthorization:
+                rules: [*ha_read, *ha_write]
+              mcpGuardrails: *paul_guardrails
+              localRateLimit: *limits
+              requestHeaderModifier: *headers
+              timeout: *timeouts
+            backends:
+              - mcp:
+                  statefulMode: stateless
+                  prefixMode: always
+                  failureMode: failOpen
+                  targets: [*ha_target]
           # Engineering is a separate audience, owner group and upstream credential. The owner group is
           # enforced by Authentik at token issuance (application policy binding); this gateway then
           # requires exp, sub, aud=mcp-engineering and iss on every call (strict mode).
