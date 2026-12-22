@@ -62,9 +62,9 @@ e2e="$authentik/blueprints/qa-e2e-user.yaml"
 for u in e2e-user e2e-user-secondary; do
   blk=$(awk -v u="$u" '$0 ~ "id: "u"$" {f=1; next} f && /^  - id:/ {exit} f' "$e2e")
   [ -n "$blk" ] || fail "compte $u absent de qa-e2e-user.yaml"
-  printf '%s\n' "$blk" | grep -Fq 'is_active: true' || fail "$u : compte actif requis"
-  printf '%s\n' "$blk" | grep -Fq 'name, "family"' || fail "$u : groupe family requis"
-  printf '%s\n' "$blk" | grep -Eq 'password: !Env ' || fail "$u : mot de passe depuis l'environnement uniquement"
+  grep -Fq 'is_active: true' <<<"$blk" || fail "$u : compte actif requis"
+  grep -Fq 'name, "family"' <<<"$blk" || fail "$u : groupe family requis"
+  grep -Eq 'password: !Env ' <<<"$blk" || fail "$u : mot de passe depuis l'environnement uniquement"
 done
 
 # PRD-155 : depot public, un job de PR lit tout ce que son runner monte. Aucun nom e2e dans un scale
