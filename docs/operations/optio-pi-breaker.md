@@ -73,6 +73,12 @@ Le test fige la politique livrée en entier : changer un seuil ou une sorte exig
 | `admission_rejected` | Rejet historique du lanceur Pi approuvé par Paul dans `pi-breaker-policy.json` |
 | `success` | PR de la tâche mergée |
 
+## Régulation du passage (PLT-993)
+
+`pi-breaker.sh throttle --signals FILE` réduit les lancements selon les quotas, les budgets et la file de revue. Ses seuils
+sont la section `throttle` de la politique, indépendante des suspensions : une section invalide ne suspend aucun dépôt.
+Règles et comportement sans mesure : [optio-dispatch.md](optio-dispatch.md#régulation-par-les-métriques-plt-993).
+
 ## Décision C3 : le dispatcher recalcule, sans état ni compte de service
 
 `dispatch.sh` tourne dans un travail Optio sans accès à l'API Kubernetes et sans jeton GitHub d'écriture. Un

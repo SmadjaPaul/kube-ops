@@ -23,7 +23,10 @@
 #   pi-breaker.sh evaluate --events FILE --now ISO8601 --state FILE [--lifts FILE] [--policy FILE]
 #       écrit le nouvel état JSON sur stdout ;
 #   pi-breaker.sh filter --admit FILE --state FILE
-#       écrit la sous-liste admise (admit moins les dépôts suspendus) sur stdout.
+#       écrit la sous-liste admise (admit moins les dépôts suspendus) sur stdout ;
+#   pi-breaker.sh throttle --signals FILE [--policy FILE]
+#       PLT-993 : régulation du passage par les métriques (seuils : « throttle » de la politique). Écrit
+#       {caps: {<réserve>: {cap, reason}}, high_only, hold_dev, lines} ; une ligne de journal par signal.
 #
 # Entrées :
 #   --events  [{"repo","task_id","finished_at","observed_at"?,"kind","source","detail"}] ; un événement
@@ -33,7 +36,9 @@
 #   --state   {"schema":1,"suspended":{"<dépôt>":{"since","rule","reason","tasks"}}} ; obligatoire :
 #             un état perdu ne vaut jamais « aucune suspension » (initialisation : {"schema":1,"suspended":{}}) ;
 #   --lifts   {"schema":1,"lifts":[{"repo","at","by"}]} ; absent : aucune levée ;
-#   --admit   tableau de noms de dépôts (pi.admit de pi-release.json).
+#   --admit   tableau de noms de dépôts (pi.admit de pi-release.json) ;
+#   --signals {"slots", "busy": {"passerelle","pi"}, "minimax": {"windows":[…]}|null, "pi_tokens": n|null,
+#             "platform_eur": n|null, "needs_you": n, "in_review": n} ; null = absente, illisible ou périmée.
 # Échec fermé : toute entrée illisible, sorte d'événement inconnue ou horodatage invalide donne le
 # code 2 sans état ; « filter » écrit alors [] (aucun dépôt admis sur Pi).
 # Codes de retour : 0 succès, 2 usage ou entrée invalide.
@@ -42,7 +47,7 @@ set -euo pipefail
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 mode=${1:-}
 [ "$#" -gt 0 ] && shift
-policy="$script_dir/pi-breaker-policy.json" events="" state="" lifts="" now="" admit=""
+policy="$script_dir/pi-breaker-policy.json" events="" state="" lifts="" now="" admit="" signals=""
 
 die() {
   [ "$mode" = filter ] && echo '[]'
@@ -50,14 +55,14 @@ die() {
   exit 2
 }
 
-case "$mode" in evaluate|filter) ;; *) die "usage: pi-breaker.sh evaluate|filter [options]" ;; esac
+case "$mode" in evaluate|filter|throttle) ;; *) die "usage: pi-breaker.sh evaluate|filter|throttle [options]" ;; esac
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    --policy|--events|--state|--lifts|--now|--admit)
+    --policy|--events|--state|--lifts|--now|--admit|--signals)
       [ "$#" -ge 2 ] || die "$1 needs a value"
       case "$1" in
         --policy) policy=$2 ;; --events) events=$2 ;; --state) state=$2 ;;
-        --lifts) lifts=$2 ;; --now) now=$2 ;; --admit) admit=$2 ;;
+        --lifts) lifts=$2 ;; --now) now=$2 ;; --admit) admit=$2 ;; --signals) signals=$2 ;;
       esac
       shift 2 ;;
     *) die "unknown argument $1" ;;
@@ -80,6 +85,69 @@ load() { # load <fichier> <défaut> <sortie>
     "$1" >"$3" 2>/dev/null; then :
   else die "unreadable JSON: $1"; fi
 }
+
+if [ "$mode" = throttle ]; then
+  [ -n "$signals" ] || die "--signals required"
+  load "$signals" 'null' "$work/signals.json"
+  load "$policy" 'null' "$work/policy.json"
+  jq -e '
+    def pos: type == "number" and . > 0;
+    def count: type == "number" and . >= 0 and . == floor;
+    def tiers: type == "array" and all(.[]; (.used | pos) and (.slots | count));
+    .schema == 1 and (.throttle
+      | (.unknown_slots | count) and (.minimax | (.percent_per_task | pos) and (."5h" | tiers) and (.weekly | tiers))
+        and (.pi_tokens | (.limit | pos) and (.per_task | pos)) and (.platform_eur.high_only_from | pos)
+        and (.review | (.needs_you_max | count) and (.in_review_max | count)
+             and (.proof_title | type == "string" and length > 0 and ((. as $re | "" | test($re)) | not))))
+    ' "$work/policy.json" >/dev/null 2>&1 || die "invalid throttle policy"
+  jq -e '
+    def count: type == "number" and . >= 0 and . == floor;
+    def measure: . == null or (type == "number" and . >= 0);
+    (.slots | count) and (.busy.passerelle | count) and (.busy.pi | count) and (.needs_you | count) and (.in_review | count)
+    and has("pi_tokens") and (.pi_tokens | measure) and has("platform_eur") and (.platform_eur | measure)
+    and has("minimax") and (.minimax == null or (.minimax.windows | type == "array" and (map(.w) | sort) == ["5h", "weekly"]
+      and all(.[]; (.status == 1 and (.used | type == "number")) or (.status == 2 and (.end | type == "number")) or .status == 3)))
+    ' "$work/signals.json" >/dev/null 2>&1 || die "invalid signals"
+  jq -c --slurpfile p "$work/policy.json" '
+    $p[0].throttle as $t | . as $s
+    | def least: map(select(. != null)) | min;
+      def room($left; $each): [($left / $each | floor), 0] | max;
+      def tasks: "\(.) tâche(s) au plus";
+      def millions: "\(. / 100000 | round / 10) M";
+      def window:
+        if .status == 2 then {limit: 0, reason: "quota MiniMax \(.w) épuisé jusqu\u0027à \(.end / 1000 | floor | todate)"}
+        elif .status == 3 then {limit: null, reason: "quota MiniMax \(.w) sans limite"}
+        else . as $w
+          # Une tâche lancée consomme avant le relevé suivant : le reste de la fenêtre borne le total en vol.
+          | ([$t.minimax[$w.w][] | select($w.used >= .used) | .slots]
+             + [if $w.w == "5h" then room(100 - $w.used; $t.minimax.percent_per_task) else null end] | least) as $limit
+          | {limit: $limit, reason: "quota MiniMax \($w.w) à \($w.used) %"}
+        end;
+      (if $s.minimax == null then [{limit: $t.unknown_slots, reason: "quota MiniMax : mesure absente, illisible ou périmée"}]
+       else [$s.minimax.windows[] | window] end) as $minimax
+    | (if $s.pi_tokens == null then {limit: $t.unknown_slots, reason: "budget de jetons optio-pi : mesure absente, illisible ou périmée"}
+       else {limit: room($t.pi_tokens.limit - $s.pi_tokens; $t.pi_tokens.per_task),
+             reason: ("budget de jetons optio-pi " + (if $s.pi_tokens >= $t.pi_tokens.limit then "épuisé : " else ": " end)
+                      + "\($s.pi_tokens | millions) sur \($t.pi_tokens.limit | millions) en 24 h")} end) as $tokens
+    | def cap($busy):
+        if .limit == null or .limit >= $s.slots then null
+        else {cap: ([.limit - $busy, 0] | max), reason: "\(.reason), \(.limit | tasks) (\($busy) en vol)"} end;
+      def line: .reason + " -> " + (if .limit == null or .limit >= $s.slots then "aucun frein" else (.limit | tasks) end);
+      ($minimax | map(select(.limit != null)) | min_by(.limit) // {limit: null}) as $tight
+    | (if $s.platform_eur != null and $s.platform_eur >= $t.platform_eur.high_only_from
+       then "budget plateforme prévu à \($s.platform_eur) € : priorité haute ou urgente seulement" else null end) as $high
+    | (if $s.needs_you > $t.review.needs_you_max or $s.in_review > $t.review.in_review_max
+       then "file de revue pleine (Needs you \($s.needs_you), PR ouvertes \($s.in_review)) : preuve ou vérification seulement"
+       else null end) as $hold
+    | {caps: ({passerelle: ($tight | cap($s.busy.passerelle)), pi: ($tokens | cap($s.busy.pi))} | with_entries(select(.value != null))),
+       high_only: $high, hold_dev: $hold, proof_title: $t.review.proof_title,
+       lines: ([$minimax[] | line] + [($tokens | line),
+         ($high // (if $s.platform_eur == null then "budget plateforme : mesure absente, illisible ou périmée -> aucun frein"
+                    else "budget plateforme prévu à \($s.platform_eur) € -> aucun frein" end)),
+         ($hold // "file de revue : Needs you \($s.needs_you), PR ouvertes \($s.in_review) -> aucun frein")])}
+    ' <"$work/signals.json" || die "throttle failed"
+  exit 0
+fi
 
 [ -n "$state" ] || die "--state required (a missing state never means no suspension)"
 load "$state" 'null' "$work/state.json"
