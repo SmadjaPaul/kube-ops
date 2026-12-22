@@ -16,8 +16,10 @@ RUN git clone --depth 1 --branch "v${IMAGE_VERSION}" \
 
 WORKDIR /src/frontend/nextjs
 
-# No lock file in upstream; --legacy-peer-deps matches upstream Dockerfile.dev
-RUN npm install --legacy-peer-deps
+# Upstream has no lock file: ours is generated from its package.json at IMAGE_VERSION. npm ci fails if they differ.
+# After a version bump: npm install --package-lock-only --ignore-scripts --legacy-peer-deps
+COPY package-lock.json ./
+RUN npm ci --legacy-peer-deps
 
 ###############################################################################
 # Stage 1: runtime
