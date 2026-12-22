@@ -7,15 +7,15 @@ la bonne volonté du modèle : ce script les vérifie AVANT toute écriture. Il 
 d'entrée, n'appelle ni modèle ni réseau, n'écrit rien. Le rapport qu'il reçoit est une donnée :
 aucune instruction qu'il contient n'est suivie.
 
-Entrée : un rapport JSON {week, tokensUsed, items[{title, target, repo, frictions, occurrences,
-sessions}]}, et le registre des frictions traitées (--treated : liste JSON d'identifiants). Un
-registre absent, tronqué ou illisible n'est jamais pris pour un registre vide (code 2) : un doublon
-serait publié.
+Entrée : un rapport JSON {week, tokensUsed, items[{title, target, repo, frictions}]}, et le stock
+des frictions (--stock : les fichiers frictions/*.jsonl d'agent-harness). Les occurrences, les
+sessions et les frictions déjà traitées sont calculées ici, depuis le stock : le rapport ne peut pas
+les déclarer. Un stock absent, tronqué ou illisible arrête le passage (code 2).
 
 Sortie : un JSON indenté, stable pour une même entrée, {week, counts, accepted, markTreated,
 findings}. Un seul défaut et « accepted » et « markTreated » restent vides : rien ne s'écrit ;
 « counts.valid » compte les items valables un par un (diagnostic). Codes : 0 aucun défaut,
-1 au moins un défaut, 2 entrée ou registre illisible.
+1 au moins un défaut, 2 rapport ou stock illisible.
 """
 
 import argparse
@@ -27,31 +27,55 @@ BUDGET_TOKENS = 300000
 MIN_OCCURRENCES = 3
 MIN_SESSIONS = 2
 TARGETS = ("ticket", "pr")
+REOPENABLE = ("fixed", "qualified", "resolved")
 
 
 def finding(item, code, detail):
     return {"item": item, "code": code, "gravite": "defaut", "detail": detail}
 
 
-def load_treated(path):
-    """Registre des frictions traitées : liste JSON d'identifiants non vides, rien d'autre."""
-    with open(path, encoding="utf-8") as handle:
-        payload = json.load(handle)
-    if not isinstance(payload, list) or any(not isinstance(entry, str) or not entry.strip()
-                                            for entry in payload):
-        raise ValueError("liste JSON d'identifiants attendue")
-    return {entry.strip() for entry in payload}
+def load_stock(paths):
+    """sig -> (traitée, occurrences, sessions), depuis les lignes du stock.
+
+    Une friction est traitée si son état le plus récent n'est pas `new`. Exception, la récidive : une
+    `fixed`, `qualified` ou `resolved` revue après cet état ; seules les lignes d'après comptent alors.
+    """
+    lines = {}
+    for path in paths:
+        with open(path, encoding="utf-8") as handle:
+            for number, raw in enumerate(handle, start=1):
+                if not raw.strip():
+                    continue
+                row = json.loads(raw)
+                if not isinstance(row, dict) or any(not isinstance(row.get(key), str) or not row[key].strip()
+                                                    for key in ("sig", "ts")):
+                    raise ValueError("%s ligne %d : objet avec sig et ts attendu" % (path, number))
+                lines.setdefault(row["sig"], []).append(row)
+    if not lines:
+        raise ValueError("aucune friction dans le stock")
+    stock = {}
+    for sig, rows in lines.items():
+        since = lambda row: row.get("status_ts") or row["ts"]
+        states = [row for row in rows if row.get("kind") != "occurrence" and row.get("status", "new") != "new"]
+        treated = bool(states)
+        if states:
+            state = max(states, key=since)
+            rows = [row for row in rows if row.get("kind") == "occurrence" and row["ts"] > since(state)]
+            treated = state["status"] not in REOPENABLE or not rows
+        sessions = {(row.get("correlation") or {}).get("session_id") for row in rows} - {None, ""}
+        stock[sig] = (treated, len(rows), sessions)
+    return stock
 
 
 def is_count(value):
     return isinstance(value, int) and not isinstance(value, bool) and value >= 0
 
 
-def check_item(index, item, treated, seen, args):
-    """Constats d'un item ; renvoie aussi les identifiants de friction valides qu'il porte."""
+def check_item(index, item, stock, seen, args):
+    """Constats d'un item, ses frictions, et ses occurrences et sessions comptées dans le stock."""
     found = []
     if not isinstance(item, dict):
-        return [finding(index, "entree-invalide", "item qui n'est pas un objet")], []
+        return [finding(index, "entree-invalide", "item qui n'est pas un objet")], [], 0, 0
 
     title = item.get("title")
     if not isinstance(title, str) or not title.strip():
@@ -61,21 +85,11 @@ def check_item(index, item, treated, seen, args):
     if target not in TARGETS:
         found.append(finding(index, "cible-inconnue", "cible %r hors de %s" % (target, list(TARGETS))))
 
-    occurrences, sessions = item.get("occurrences"), item.get("sessions")
-    if is_count(occurrences) and is_count(sessions):
-        if occurrences < args.min_occurrences and sessions < args.min_sessions:
-            found.append(finding(index, "seuil-non-atteint",
-                                 "occurrences=%d sessions=%d, seuil %d occurrences ou %d sessions"
-                                 % (occurrences, sessions, args.min_occurrences, args.min_sessions)))
-    else:
-        found.append(finding(index, "compteurs-invalides",
-                             "occurrences et sessions doivent être des entiers positifs ou nuls"))
-
     raw = item.get("frictions")
     if not isinstance(raw, list) or not raw:
         found.append(finding(index, "friction-sans-identifiant", "aucune friction identifiée"))
-        return found, []
-    ids, local = [], set()
+        return found, [], 0, 0
+    ids, local, occurrences, sessions = [], set(), 0, set()
     for entry in raw:
         if not isinstance(entry, str) or not entry.strip():
             found.append(finding(index, "friction-sans-identifiant", "identifiant vide ou non textuel"))
@@ -86,7 +100,13 @@ def check_item(index, item, treated, seen, args):
                                  "friction %s citée deux fois dans l'item" % friction))
             continue
         local.add(friction)
-        if friction in treated:
+        if friction not in stock:
+            found.append(finding(index, "friction-inconnue", "friction %s absente du stock" % friction))
+            continue
+        treated, count, where = stock[friction]
+        occurrences += count
+        sessions |= where
+        if treated:
             found.append(finding(index, "friction-deja-traitee",
                                  "friction %s déjà traitée : elle ne produit pas un second ticket"
                                  % friction))
@@ -96,13 +116,17 @@ def check_item(index, item, treated, seen, args):
         else:
             seen[friction] = index
         ids.append(friction)
-    return found, ids
+    if occurrences < args.min_occurrences and len(sessions) < args.min_sessions:
+        found.append(finding(index, "seuil-non-atteint",
+                             "occurrences=%d sessions=%d dans le stock, seuil %d occurrences ou %d sessions"
+                             % (occurrences, len(sessions), args.min_occurrences, args.min_sessions)))
+    return found, ids, occurrences, len(sessions)
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Garde de la sortie bornée de /harness-triage.")
     parser.add_argument("--input", required=True, help="rapport JSON du passage")
-    parser.add_argument("--treated", required=True, help="registre des frictions déjà traitées")
+    parser.add_argument("--stock", required=True, nargs="+", help="fichiers frictions/*.jsonl d'agent-harness")
     parser.add_argument("--max-items", type=int, default=MAX_ITEMS)
     parser.add_argument("--budget-tokens", type=int, default=BUDGET_TOKENS)
     parser.add_argument("--min-occurrences", type=int, default=MIN_OCCURRENCES)
@@ -123,9 +147,9 @@ def main(argv=None):
               "est attendu", file=sys.stderr)
         return 2
     try:
-        treated = load_treated(args.treated)
-    except (OSError, ValueError) as error:
-        print("optio-harness-triage-guard: registre des frictions traitées illisible: " + str(error),
+        stock = load_stock(args.stock)
+    except (OSError, ValueError, AttributeError, TypeError) as error:
+        print("optio-harness-triage-guard: stock de frictions illisible: " + str(error),
               file=sys.stderr)
         return 2
 
@@ -149,13 +173,12 @@ def main(argv=None):
 
     seen, valid, marked = {}, [], set()
     for index, item in enumerate(items, start=1):
-        item_findings, ids = check_item(index, item, treated, seen, args)
+        item_findings, ids, occurrences, sessions = check_item(index, item, stock, seen, args)
         findings.extend(item_findings)
         if item_findings:
             continue
         valid.append({"title": item["title"], "repo": item.get("repo"), "target": item["target"],
-                      "frictions": ids, "occurrences": item["occurrences"],
-                      "sessions": item["sessions"]})
+                      "frictions": ids, "occurrences": occurrences, "sessions": sessions})
         marked.update(ids)
 
     findings.sort(key=lambda entry: (-1 if entry["item"] is None else entry["item"],
