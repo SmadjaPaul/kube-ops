@@ -58,9 +58,10 @@ serviceMonitor:
 # (tests/harness/falco-alerting-contract-test.sh).
 customRules:
   homelab_rules.yaml: |-
-    # Measured normal activity of the CI runners for this upstream rule (PLT-212).
+    # Measured normal activity of the CI and Optio runners for this upstream rule
+    # (PLT-212, PLT-1030). The other rules do not use this macro.
     - macro: known_drop_and_execute_activities
-      condition: (k8s.ns.name startswith "arc-runners")
+      condition: (k8s.ns.name startswith "arc-runners" or k8s.ns.name = "optio")
       override:
         condition: replace
 

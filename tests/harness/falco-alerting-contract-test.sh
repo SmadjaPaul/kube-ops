@@ -49,9 +49,12 @@ yq -o=json -I=0 'select(.kind == "Secret") | select(.data["alertmanager.yaml"]) 
   jq -r '.["alertmanager.yaml"] | @base64d' | yq -o=json '.' >"$work/am.json"
 jq -e '
   .route.routes as $r
-  | ([$r[] | (.matchers // []) | any(test("FalcoCritical"))] | index(true)) as $falco
+  | ([$r[] | .matchers == ["alertname = FalcoCritical"]] | index(true)) as $falco
+  | ([$r[] | .matchers == ["alertname = FalcoCritical", "rule = \"Drop and execute new binary in container\"", "k8s_ns_name = \"\""]] | index(true)) as $muet
   | ([$r[] | (.matchers // []) == ["severity = critical"]] | index(true)) as $general
-  | $falco != null and $general != null and $falco < $general
+  | ([$r[] | select((.matchers // []) | any(test("FalcoCritical")))] | length) == 2
+    and $muet != null and $muet < $falco and $r[$muet].receiver == "null"
+    and $falco != null and $general != null and $falco < $general
     and $r[$falco].receiver == "ntfy-falco"
     and ($r[$falco].group_by | sort) == ["alertname", "k8s_ns_name", "rule"]
     and $r[$falco].group_interval == "1h"' "$work/am.json" >/dev/null ||
@@ -147,6 +150,11 @@ YAML
     expect miner "$ns" "Critical|Cryptocurrency miner in container|true"
   done
   expect other-fd-socket demo ""
+  # Regle amont « Drop and execute » : active partout, sauf pour l'activite mesuree des runners.
+  expect new-binary demo "Critical|Drop and execute new binary in container|true"
+  expect new-binary optio-autre "Critical|Drop and execute new binary in container|true"
+  expect new-binary optio ""
+  expect new-binary arc-runners-essai ""
   # Cas negatif : sans les regles locales, la meme capture ne donne pas d'evenement critical.
   echo '[]' >"$work/none.yaml"
   expect stdout-socket demo "Notice|$stdout_rule|true" "$work/none.yaml"

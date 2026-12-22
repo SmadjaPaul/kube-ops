@@ -473,6 +473,10 @@ alertmanager:
         # exported to Grafana Cloud); only their duplicate notification stops.
         - receiver: 'null'
           matchers: ['alertname =~ "VeleroBackupNotRunRecently|VeleroScheduleNeverSucceeded|VeleroScheduleNoSuccess"']
+        # PLT-1030: an event of this rule without namespace cannot be tied to a
+        # workload. It stays in Loki, without a phone message.
+        - receiver: 'null'
+          matchers: ['alertname = FalcoCritical', 'rule = "Drop and execute new binary in container"', 'k8s_ns_name = ""']
         # PLT-1030: Falco events pushed by falcosidekick (critical and above). The
         # labels carry the event time, so each event is a new alert: group them
         # by rule and namespace.

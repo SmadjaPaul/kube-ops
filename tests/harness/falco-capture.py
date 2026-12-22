@@ -50,12 +50,12 @@ def tcp_socket(fd):
     return block(0x218, struct.pack("<Q", 100) + struct.pack("<I", len(body) + 4) + body)
 
 
-def execve(comm, args):
+def execve(comm, args, flags=0):
     zero32, zero64 = struct.pack("<I", 0), struct.pack("<Q", 0)
     pid, path = struct.pack("<q", 100), b"/bin/" + comm.encode() + b"\0"
     name, argv = comm.encode() + b"\0", b"".join(a.encode() + b"\0" for a in args)
     return event(2, EXECVE, zero64, name, argv, pid, pid, struct.pack("<q", 1), b"/\0", struct.pack("<Q", 1024),
-                 zero64, zero64, zero32, zero32, zero32, name, CGROUPS, b"", zero32, pid, zero32, zero32, zero64,
+                 zero64, zero64, zero32, zero32, zero32, name, CGROUPS, b"", zero32, pid, zero32, struct.pack("<I", flags), zero64,
                  zero64, zero64, struct.pack("<Q", 1), zero64, zero64, zero32, path, pid, zero32, path)
 
 
@@ -77,6 +77,8 @@ CASES = {
     "other-fd-socket": lambda: event(2, DUP2, *(struct.pack("<q", fd) for fd in (7, 5, 7))),
     "token-read": lambda: event(2, OPENAT, struct.pack("<q", 9), struct.pack("<q", -100), TOKEN,
                                 *(struct.pack("<I", v) for v in (1, 0, 0)), struct.pack("<Q", 1)),
+    # 2 = PPM_EXE_UPPER_LAYER : le binaire n'est pas dans l'image du conteneur.
+    "new-binary": lambda: execve("outil", ["outil"], flags=2),
     "miner": lambda: execve("xmrig", ["xmrig", "-o", "stratum+tcp://192.0.2.10:3333"]),
 }
 
