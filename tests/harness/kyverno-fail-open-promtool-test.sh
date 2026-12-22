@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # PLT-1030 : une coupure breve des webhooks Kyverno reste un warning ; une coupure qui dure
-# ou se repete donne une seule alerte critical.
+# ou se repete donne une alerte critical ; trois episodes brefs en 2 h aussi, deux jamais.
 # Outils : yq, promtool (PROMTOOL=<chemin> pour surcharger).
 # Sans promtool : BLOCKED (code 2), jamais un succes silencieux.
 set -euo pipefail
@@ -92,6 +92,44 @@ tests:
         alertname: KyvernoWebhookFailOpenSustained
         exp_alerts:
           - exp_labels: {severity: critical, automation: investigate}
+  # Quatre coupures breves espacees de 17 a 24 min : critical des la fin de la troisieme, une seule
+  # alerte, puis retour au calme quand il reste moins de trois episodes dans les 2 h.
+  - name: quatre-episodes-espaces
+    interval: 1m
+    input_series:
+      - series: 'apiserver_admission_webhook_fail_open_count{name="vpol.validate.kyverno.svc-a"}'
+        values: '0x9 1x23 2x16 3x20 4x160'
+    alert_rule_test:
+      - {eval_time: 48m, alertname: KyvernoWebhookFailOpenRepeated, exp_alerts: []}
+      - eval_time: 60m
+        alertname: KyvernoWebhookFailOpenRepeated
+        exp_alerts:
+          - exp_labels: {severity: critical, automation: investigate}
+      - {eval_time: 60m, alertname: KyvernoWebhookFailOpenSustained, exp_alerts: []}
+      - eval_time: 120m
+        alertname: KyvernoWebhookFailOpenRepeated
+        exp_alerts:
+          - exp_labels: {severity: critical, automation: investigate}
+      - {eval_time: 190m, alertname: KyvernoWebhookFailOpenRepeated, exp_alerts: []}
+  # Deux episodes en 2 h, meme avec plusieurs echecs rapproches dans chacun : silence.
+  - name: deux-episodes
+    interval: 1m
+    input_series:
+      - series: 'apiserver_admission_webhook_fail_open_count{name="vpol.validate.kyverno.svc-a"}'
+        values: '0x9 1 1 2 2 3x20 4 4 5x100'
+    alert_rule_test:
+      - {eval_time: 25m, alertname: KyvernoWebhookFailOpenRepeated, exp_alerts: []}
+      - {eval_time: 45m, alertname: KyvernoWebhookFailOpenRepeated, exp_alerts: []}
+      - {eval_time: 90m, alertname: KyvernoWebhookFailOpenRepeated, exp_alerts: []}
+  # Trois episodes sur plus de 2 h : jamais trois dans la fenetre, silence.
+  - name: trois-episodes-etales
+    interval: 1m
+    input_series:
+      - series: 'apiserver_admission_webhook_fail_open_count{name="vpol.validate.kyverno.svc-a"}'
+        values: '0x9 1x69 2x69 3x60'
+    alert_rule_test:
+      - {eval_time: 100m, alertname: KyvernoWebhookFailOpenRepeated, exp_alerts: []}
+      - {eval_time: 158m, alertname: KyvernoWebhookFailOpenRepeated, exp_alerts: []}
   # Un webhook d'un autre produit ne compte pas.
   - name: autre-webhook
     interval: 1m
@@ -100,14 +138,24 @@ tests:
         values: '0+1x90'
     alert_rule_test:
       - {eval_time: 60m, alertname: KyvernoWebhookFailOpenSustained, exp_alerts: []}
+      - {eval_time: 60m, alertname: KyvernoWebhookFailOpenRepeated, exp_alerts: []}
 YAML
 
 (cd "$work" && "$promtool" test rules kyverno.test.yaml) || fail "les regles ne se comportent pas comme attendu"
 
-# Cas negatif : sans duree d'attente, une coupure breve notifierait. Le test doit le refuser.
-yq -i '(.groups[].rules[] | select(.alert == "KyvernoWebhookFailOpenSustained")).for = "1m"' "$work/kyverno.rules.yaml"
-if (cd "$work" && "$promtool" test rules kyverno.test.yaml) >"$work/negative.log" 2>&1; then
-  fail "self-test : une regle qui notifie une coupure breve a ete acceptee"
-fi
+# Cas negatifs : sans duree d'attente une coupure breve notifierait, et a partir de deux episodes le
+# seuil serait trop bas. Le test doit refuser les deux.
+refuse() {
+  yq "$1" "$work/kyverno.rules.yaml" >"$work/bad.rules.yaml"
+  sed 's/kyverno.rules.yaml/bad.rules.yaml/' "$work/kyverno.test.yaml" >"$work/bad.test.yaml"
+  if (cd "$work" && "$promtool" test rules bad.test.yaml) >"$work/negative.log" 2>&1; then
+    fail "self-test : $2"
+  fi
+  grep -q "$3" "$work/negative.log" || fail "self-test : refus pour une autre raison ($2)"
+}
+refuse '(.groups[].rules[] | select(.alert == "KyvernoWebhookFailOpenSustained")).for = "1m"' \
+  "une regle qui notifie une coupure breve a ete acceptee" KyvernoWebhookFailOpenSustained
+refuse '(.groups[].rules[] | select(.alert == "KyvernoWebhookFailOpenRepeated")).expr |= sub(">= 3", ">= 2")' \
+  "une regle qui notifie deux episodes a ete acceptee" KyvernoWebhookFailOpenRepeated
 
 echo "KYVERNO_FAIL_OPEN_PROMTOOL=PASS"
