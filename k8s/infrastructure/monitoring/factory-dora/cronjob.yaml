@@ -1,4 +1,4 @@
-# HARNESS_COMMIT : merge d'agent-harness#318 (définitions version 2).
+# HARNESS_COMMIT : tête d'agent-harness#321 ; à remplacer par son commit de merge avant de fusionner.
 apiVersion: batch/v1
 kind: CronJob
 metadata:
@@ -14,8 +14,8 @@ spec:
   failedJobsHistoryLimit: 2
   jobTemplate:
     spec:
-      backoffLimit: 1
-      activeDeadlineSeconds: 6000
+      backoffLimit: 0 # une relance immédiate doublerait les requêtes GitHub
+      activeDeadlineSeconds: 3000
       ttlSecondsAfterFinished: 86400
       template:
         metadata:
@@ -53,13 +53,14 @@ spec:
                       tarfile.open(fileobj=io.BytesIO(response.read())).extractall("/work/src", filter="data")
                   PY
                   cd /work/src/*/
+                  # --checks-hours : lecture légère. Le quota GitHub (5 000 requêtes par heure) est partagé avec mcp-gateway.
                   # Un collecteur par dépôt, en parallèle : à la suite, 15 jours dépassent la vie du jeton GitHub (1 h).
                   # Une source en échec : aucune métrique (un relevé partiel donnerait un faux 0) et le Job échoue.
                   collected=0
                   pids=""
                   for repo in kube-ops homelab-infra agent-harness website Atlas; do
                     FACTORY_REPOS="$repo" python3 scripts/factory_collector.py --dir /work/events --since-hours 360 \
-                      --sources github,arc,post-merge &
+                      --checks-hours 192 --min-remaining 2000 --sources github,arc,post-merge &
                     pids="$pids $!"
                   done
                   python3 scripts/factory_collector.py --dir /work/events --sources argocd || collected=1
@@ -69,7 +70,7 @@ spec:
               env:
                 - {name: HOME, value: /work}
                 - {name: PYTHONDONTWRITEBYTECODE, value: "1"}
-                - {name: HARNESS_COMMIT, value: "af5f80c54a3569713098344c4d5fdc645c8c103d"}
+                - {name: HARNESS_COMMIT, value: "53773ef2b551ddd9f423b8cf1f3a0c4d5577126d"}
                 - {name: FACTORY_CLUSTER, value: homelab}
                 - name: GITHUB_TOKEN
                   valueFrom: {secretKeyRef: {name: factory-dora-github-token, key: token}}
