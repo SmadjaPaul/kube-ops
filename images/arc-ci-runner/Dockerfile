@@ -7,13 +7,13 @@
 #   - apt : libatomic1 (Node 26+), xz-utils, python3/pip/venv, curl, unzip.
 #   - mise : mise.toml + mise.lock de ce dossier (shellcheck, jq, yq, gh, tofu,
 #     tflint, pre-commit, gitleaks, zizmor, helm, kustomize, kubeconform,
-#     kyverno, pnpm, Node 22/24/26, ruby...), installes en mode --locked dans
+#     kyverno, pnpm, Node 24/26, ruby...), installes en mode --locked dans
 #     /usr/local/share/mise/installs. mise lit ce dossier partage a l'execution :
 #     `mise install --locked` d'un depot dont le mise.lock est identique est un
 #     no-op ; une version differente ne telecharge que l'outil modifie.
 #   - liens dans /usr/local/bin pour les jobs sans mise (agent-harness, website).
 #   - Node dans /opt/hostedtoolcache : actions/setup-node le trouve sans
-#     telechargement (versions 22, 24, 26).
+#     telechargement (versions 24, 26).
 #   - Chromium de Playwright (website) et le CLI claude (agent-harness).
 #   - drift.py dans /usr/local/share/arc-ci-runner (derive lue par les jobs, sans
 #     telechargement).
@@ -131,11 +131,11 @@ RUN set -eux; \
     cd /opt/ci-build; \
     MISE_OFFLINE=1 MISE_TRUSTED_CONFIG_PATHS=/opt/ci-build mise install --locked; \
     (cd /opt/dev-toolchain && MISE_OFFLINE=1 MISE_TRUSTED_CONFIG_PATHS=/opt/dev-toolchain mise install --locked); \
-    shellcheck --version | grep -q 0.11.0; \
+    shellcheck --version | grep -q 0.12.0; \
     node --version | grep -q '^v24\.22\.3$'; \
     test -s /etc/arc-ci-runner/tools.json; \
     # Le cache d'outils est sous l'arch que setup-node calcule (process.arch).
-    test -x "$AGENT_TOOLSDIRECTORY/node/22.23.5/$(node -p process.arch)/bin/node"; \
+    test -x "$AGENT_TOOLSDIRECTORY/node/24.22.3/$(node -p process.arch)/bin/node"; \
     python3 /usr/local/share/arc-ci-runner/drift.py --local /opt/ci-build; \
     # Chaine ou liste : le lien /usr/local/bin/pnpm suit la premiere version (mise which). \
     pnpm --version | grep -qx "$(sed -n 's/^"npm:pnpm" = \[*"\([^"]*\)".*/\1/p' /opt/ci-build/mise.toml)"; \

@@ -41,7 +41,7 @@ ligne de commande, et que les trois en-têtes sont bien présents.
 
 Un ticket est éligible avec une ligne exacte `Dépôt: <nom>` ; noms admis (liste `ALLOWED_REPOS` du sélecteur) :
 kube-ops, agent-harness, website, homelab-infra, Atlas, ha-config, terraform-provider-polyfin,
-terraform-provider-aiostreams, content-factory. Deux dépôts différents dans un ticket l'écartent. La tâche n'est créée que si le
+terraform-provider-aiostreams. Deux dépôts différents dans un ticket l'écartent. La tâche n'est créée que si le
 dépôt figure dans `GET /api/repos` (`{"repos":[{"repoUrl":…}]}`), sous le même propriétaire que `--repo-url` ;
 si cette liste est illisible, aucun ticket n'est pris et l'erreur est comptée. Une seule exclusion par le
 texte (décision de Paul du 30/11) : le ticket cite Proxmox ou Talos et aussi un apply, OpenTofu ou Terraform ; les adresses http(s) et les jetons `outil@version` (`terraform@1.17.3`) sont retirés avant la recherche (PLT-639). Un
@@ -133,7 +133,7 @@ Le digest effectivement chargé reste à vérifier par un observateur autorisé 
 `agentType: "pi"`, `metadata.agentOptions.piModel` et
 `metadata.agentOptions.credential: "secret:<id>"` à l'API Optio. `autoMerge` reste à
 `false` (`autoResume` aussi, sauf la reprise native d'agent-harness ci-dessous), et `maxRetries` vaut `0`. La session Pi ouvre une PR sans la fusionner. Pi reçoit les mêmes alias
-Agentgateway `text/strong` et `code/frontier` que les tâches existantes.
+Agentgateway (`text/strong`) que les tâches existantes ; `code/frontier` n'est admis par aucune clé Optio.
 L'export Atlas peut ajouter des exceptions de merge humain, y compris pour les tâches qui restent sur Claude.
 
 **Admission et observation runtime**
@@ -229,7 +229,7 @@ Ajouter un dépôt ou changer une image : PR réservée avec les références é
 Correspondance dépôt → profil → bundle : le champ `factory_profile` de `repos` (export Atlas) choisit la clé de `pi.bundles`.
 Admis (PLT-960, décision de Paul du 19/12 : tous les dépôts du catalogue, durcissement ensuite) : `agent-harness` (profil
 `harness`), `website` (`web`), `kube-ops` (`gitops`), `Atlas` (`atlas`), `homelab-infra` (`iac`), `ha-config` (`home-assistant`), `terraform-provider-polyfin` et
-`terraform-provider-aiostreams` (`go-provider`), `content-factory` (`content`), tous avec un bundle publié (agent-harness#294).
+`terraform-provider-aiostreams` (`go-provider`), tous avec un bundle publié (agent-harness#294). `content-factory` est retiré (D-2026-12-22-05, condition 8).
 Risque connu : le durcissement (kube-ops#2781, #2779) n'est pas fait, et yamllint est absent du profil `home-assistant` (NOT_PROVEN). La liste du
 sélecteur de `pi-image.yaml` est exactement `pi.admit` (mutation et garde), vérifiée par `optio-pi-image-test.sh`.
 Aucun dépôt rattachable du catalogue n'est hors admission. Un dépôt du catalogue sans `factory_profile` (Orilue, mes-mots, dev-toolchain) n'est pas rattachable.
