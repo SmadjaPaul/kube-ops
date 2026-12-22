@@ -175,6 +175,9 @@ jobs:
       - name: Validate the CI writes rules with promtool (PLT-935)
         run: bash tests/harness/ci-writes-promtool-test.sh
 
+      - name: Validate the Velero missing-PodVolumeBackup rule with promtool (PLT-995)
+        run: bash tests/harness/velero-backup-without-pod-volumes-promtool-test.sh
+
       - name: Validate Authentik human accounts contract (PLT-176)
         run: bash tests/harness/authentik-human-users-contract-test.sh
       - name: Validate Authentik friends access contract (PLT-176)

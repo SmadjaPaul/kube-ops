@@ -210,7 +210,9 @@ PLT-664 (top 5 du bruit d'alertes, 30/11/2026) : `ArgoCDOrphanedResourcesPresent
 - **Limites** :
   - Le compteur des `PodVolumeBackup` vient du node-agent : sans PodMonitor `node-agent`, aucune série n'est scrapée et l'alerte sonne sur chaque backup réussi. Vérifier le scrape avant de traiter l'alerte. Une cible `up` ne suffit pas : `scrape_samples_post_metric_relabeling{job="velero/node-agent"}` doit être supérieur à 0 après un backup (PLT-995).
   - Un `emptyDir` copié compte comme un `PodVolumeBackup` : si un PVC manque mais qu'un `emptyDir` du même Schedule est copié, l'alerte reste muette.
-  - Un `PodVolumeBackup` récent se détecte par le nombre de séries PVB (une par `PodVolumeBackup`) comparé à celui d'il y a 2 h : un backup manuel des 2 h précédentes fait taire l'alerte, et un backup manuel au nom arbitraire (hors convention `<schedule>-<horodatage>`) produit des `PodVolumeBackup` non attribuables à un Schedule : l'alerte peut sonner à tort dans les 2 h qui suivent ce backup.
+  - Une série PVB est neuve si elle a été vue dans les 2 h et jamais dans les 6 h d'avant. Il faut autant de backups avec une série neuve que de backups réussis en 2 h. Un redémarrage du node-agent, avant ou après le backup, ne fait donc plus sonner l'alerte (PLT-995).
+  - L'alerte peut encore sonner à tort si le node-agent redémarre avant le premier scrape (30 s) d'un `PodVolumeBackup`, ou dans les 2 h qui suivent un backup manuel au nom arbitraire (hors convention `<schedule>-<horodatage>`) : vérifier `get podvolumebackups -n velero`.
+  - Elle peut rester muette si Prometheus n'a rien collecté pendant les 6 h d'avant alors que le node-agent tournait, ou si un backup non réussi du même Schedule a produit un `PodVolumeBackup` dans les 2 h (ce backup a sa propre alerte, `VeleroBackupPartialFailure` ou `VeleroBackupFailure`).
   - Détail et limites : [velero-node-boot-catch-up.md](../runbooks/velero-node-boot-catch-up.md).
 
 ### VeleroBackupPartialFailure
