@@ -8,7 +8,7 @@ sont ceux du dispatch : ce script lance select-actions.sh et n'a aucun tri à lu
 les tickets commencés, réservés (label wip:…, dont wip:optio) ou dont un sous-ticket est ouvert.
 
 Accès : une clé Linear avec la seule permission « Read ». Elle n'est jamais affichée ni passée en argument.
-Sortie : une ligne JSON {"next": [...], "skipped": n}, plus les avis du sélecteur (chantiers_*) s'il en donne.
+Sortie : une ligne JSON {"next": [...], "skipped": n}.
 Codes de retour : 0 succès (liste vide comprise), 1 lecture ou sélection impossible, 2 usage ou clé absente.
 Le titre d'un ticket est une donnée non sûre. Lire un ticket ne le réserve pas."""
 import argparse
@@ -87,9 +87,7 @@ def main(argv=None, env=None, transport=triage.http):
     chosen = [{"identifier": t["identifier"], "repo": t["repo"], "priority": t["priority"],
                "title": triage.clean(t["title"], 200), "url": t["url"]}
               for t in decision["create_tasks"][:args.limit]]
-    notes = {name: value for name, value in decision.items() if name.startswith("chantiers_")}
-    print(json.dumps({"next": chosen, "skipped": len(issues) - len(decision["create_tasks"]), **notes},
-                     ensure_ascii=False))
+    print(json.dumps({"next": chosen, "skipped": len(issues) - len(decision["create_tasks"])}, ensure_ascii=False))
     return 0
 
 

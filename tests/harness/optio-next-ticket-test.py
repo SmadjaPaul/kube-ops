@@ -8,7 +8,6 @@ import pathlib
 import subprocess
 import tempfile
 import unittest
-from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 SPEC = importlib.util.spec_from_file_location("next_ticket", ROOT / "scripts/optio/next-ticket.py")
@@ -63,7 +62,7 @@ class NextTicketTest(unittest.TestCase):
             ticket("PLT-7", children=child), ticket("PLT-8", description="sans dépôt"), ticket("PLT-9", 4)]))
 
     def test_order_is_the_selector_order(self):
-        tickets = [ticket(f"PLT-{i}", i % 5, ["J2"] if i % 3 else [], day=1 + i % 7) for i in range(1, 30)]
+        tickets = [ticket(f"PLT-{i}", i % 5, [["J2"], ["Rangé"], []][i % 3], day=1 + i % 7, sortOrder=-i) for i in range(1, 30)]
         with tempfile.TemporaryDirectory() as folder:
             linear, work = pathlib.Path(folder, "l.json"), pathlib.Path(folder, "w.json")
             linear.write_text(json.dumps({"data": {"issues": {"nodes": tickets}}}))
@@ -97,11 +96,6 @@ class NextTicketTest(unittest.TestCase):
         self.assertEqual(2, self.run_tool([], env={})[0])
         self.assertEqual(2, self.run_tool([], argv=["--limit", "0"])[0])
         self.assertEqual([], self.calls)
-
-    def test_selector_notices_are_visible(self):
-        decision = {"create_tasks": [], "skipped": [], "chantiers_error": "rang en double"}
-        with mock.patch.object(tool, "select", return_value=decision):
-            self.assertEqual("rang en double", self.run_tool([])[1]["chantiers_error"])
 
 
 if __name__ == "__main__":
