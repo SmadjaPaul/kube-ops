@@ -1,0 +1,122 @@
+#!/usr/bin/env bash
+# PLT-1031 : les politiques d'un scale set sont toute sa sortie reseau. Ce test echoue si un namespace de
+# runners n'est plus exclu de `clusterwide-dns-kubeapi`, perd son DNS, ou recoit un acces prive non declare.
+# Les namespaces viennent des Applications ARC, pas d'une liste. Lecture seule, sans cluster.
+set -euo pipefail
+root=$(cd "$(dirname "$0")/../.." && pwd); cd "$root"
+tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+cat >"$tmp/check.py" <<'PY'
+import copy, glob, ipaddress, sys, yaml
+
+def load(path):
+    return [d for d in yaml.safe_load_all(open(path)) if d]
+
+NS = "k8s:io.kubernetes.pod.namespace"
+SET = "actions.github.com/scale-set-name"
+base = load("k8s/infrastructure/network/policies/clusterwide/allow-cluster-essentials.yaml")[0]
+clusterwide = [d for f in glob.glob("k8s/infrastructure/network/policies/clusterwide/*.yaml") for d in load(f)
+               if d["kind"] == "CiliumClusterwideNetworkPolicy"]
+rollback = load("docs/runbooks/arc-runners-network-rollback.yaml")[0]
+sets, policies = {}, []
+for d in (d for f in sorted(glob.glob("k8s/optional/github-actions-arc*/*.yaml")) for d in load(f)):
+    if d["kind"] == "Application":
+        src = d["spec"].get("source") or d["spec"]["sources"][0]
+        if "gha-runner-scale-set-controller" in str(src.get("chart", "")) + str(src.get("repoURL", "")):
+            continue
+        helm = src["helm"]
+        values = helm.get("valuesObject") or yaml.safe_load(helm.get("values") or "{}")
+        sets[values.get("runnerScaleSetName") or helm.get("releaseName") or d["metadata"]["name"]] = d["spec"]["destination"]["namespace"]
+    elif d["kind"] == "CiliumNetworkPolicy":
+        policies.append(d)
+runner_ns = set(sets.values())
+
+# Acces prives admis, chacun lie a un scale set. Une destination nouvelle se justifie ici.
+CIDR = {("homelab-infra-ci-arc", "10.0.20.51/32", "8006"), ("homelab-infra-ci-arc", "10.0.20.1/32", "443")}
+ENTITY = {("homelab-infra-ci-arc", "host", "8123"), ("homelab-infra-ci-arc", "remote-node", "8123"),
+          ("homelab-iac-pilot-arc", "host", "8123"), ("homelab-iac-pilot-arc", "remote-node", "8123"),
+          ("kube-ops-ci-arc", "kube-apiserver", "*"), ("agent-harness-sentinel-arc", "kube-apiserver", "*")}
+
+def targets(policy):
+    labels = (policy["spec"].get("endpointSelector") or {}).get("matchLabels") or {}
+    name = next((v for k, v in labels.items() if k.removeprefix("k8s:") == SET), None)
+    return [name] if name else [s for s, ns in sets.items() if ns == policy["metadata"]["namespace"]]
+
+def errors(base, policies, clusterwide, rollback):
+    out = []
+    excluded = {v for e in base["spec"]["endpointSelector"]["matchExpressions"]
+                if e["key"] == NS and e["operator"] == "NotIn" for v in e["values"]}
+    out += [f"{ns} not excluded from clusterwide-dns-kubeapi" for ns in sorted(runner_ns - excluded)]
+    for p in clusterwide:  # aucune autre politique globale ne rend l'acces
+        sel = p["spec"].get("endpointSelector") or {}
+        # Bornee a des pods nommes (matchLabels, proxy ingress, ou In sans nos namespaces) : hors sujet.
+        if p["metadata"]["name"] == base["metadata"]["name"] or sel.get("matchLabels") or any(
+                e["key"] == "reserved:ingress" and e["operator"] == "Exists"
+                or e["operator"] == "In" and not runner_ns & set(e["values"]) for e in sel.get("matchExpressions") or []):
+            continue
+        out += [f"{p['metadata']['name']} opens egress to every endpoint" for r in p["spec"].get("egress") or [] if r]
+    dns = set()
+    for p in policies:
+        if p["metadata"]["namespace"] not in runner_ns:
+            continue
+        for rule in p["spec"].get("egress") or []:
+            ports = [str(x["port"]) for tp in rule.get("toPorts") or [] for x in tp.get("ports") or []] or ["*"]
+            for s in targets(p):
+                if any(m.get("matchPattern") == "*" for tp in rule.get("toPorts") or []
+                       for m in (tp.get("rules") or {}).get("dns") or []) and "53" in ports:
+                    dns.add(s)
+                nets = list(rule.get("toCIDR") or []) + [c["cidr"] for c in rule.get("toCIDRSet") or []]
+                private = [c for c in nets if any(ipaddress.ip_network(c).overlaps(ipaddress.ip_network(n))
+                           for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))]
+                for kind, values, allowed in (("cidr", private, CIDR), ("entity", rule.get("toEntities") or [], ENTITY)):
+                    out += [f"{p['metadata']['name']}: undeclared {kind} {v} port {port} for {s}"
+                            for v in values for port in ports if (s, v, port) not in allowed]
+                if not any(k.startswith("to") and k != "toPorts" for k in rule):
+                    out.append(f"{p['metadata']['name']}: egress rule without destination")
+    out += [f"{s}: no DNS rule with the DNS proxy" for s in sorted(set(sets) - dns)]
+    back = set(rollback["spec"]["endpointSelector"]["matchExpressions"][0]["values"])
+    if back != runner_ns:
+        out.append(f"rollback manifest namespaces differ: {sorted(back ^ runner_ns)}")
+    return out
+
+assert len(sets) >= 9 and "homelab-iac-pilot-arc" in sets, sets
+found = errors(base, policies, clusterwide, rollback)
+if found:
+    print("\n".join("ARC_RUNNERS_NETWORK=FAIL " + e for e in found)); sys.exit(1)
+
+# Chaque garde doit refuser son contre-exemple.
+def mutate(what):
+    b, p, c, r = map(copy.deepcopy, (base, policies, clusterwide, rollback))
+    what(b, p, c, r)
+    return errors(b, p, c, r)
+def no_exclusion(b, p, c, r):
+    for e in b["spec"]["endpointSelector"]["matchExpressions"]:
+        if e["key"] == NS: e["values"].remove("arc-runners-kube-ops-pr")
+def wide(b, p, c, r): p[-1]["spec"]["egress"].append({"toCIDR": ["10.0.0.0/8"]})
+def anywhere(b, p, c, r): p[-1]["spec"]["egress"].append({"toPorts": [{"ports": [{"port": "443"}]}]})
+def node(b, p, c, r): p[-1]["spec"]["egress"].append({"toEntities": ["host"]})
+def no_dns(b, p, c, r):
+    for x in p: x["spec"]["egress"] = [e for e in x["spec"]["egress"] if "53" not in str(e.get("toPorts"))]
+def other_global(b, p, c, r): c.append({"kind": b["kind"], "metadata": {"name": "x"}, "spec": {"endpointSelector": {}, "egress": [{"toEntities": ["all"]}]}})
+def stale_rollback(b, p, c, r): r["spec"]["endpointSelector"]["matchExpressions"][0]["values"].pop()
+for m in (no_exclusion, wide, anywhere, node, no_dns, other_global, stale_rollback):
+    assert mutate(m), f"self-test: {m.__name__} accepted"
+print(f"ARC_RUNNERS_NETWORK=PASS scale_sets={len(sets)} namespaces={len(runner_ns)} mutations=7")
+PY
+python3 -I "$tmp/check.py"
+
+# Releve des flux : regroupement, dedoublonnage, et PARTIAL quand le tampon ne couvre pas l'intervalle.
+cat >"$tmp/ro" <<'SH'
+#!/usr/bin/env bash
+if [[ $2 == status ]]; then echo "Current/Max Flows: 4,095/4,095 (100.00%)"; echo "Flows/s: ${FX_RATE:-10.5}"; exit 0; fi
+[[ " $* " == *" --to-ip 10.0.0.0/8 "* && " $* " == *" --from-namespace arc-runners-website "* ]] || exit 9
+[[ -z ${FX_FAIL:-} ]] || exit 1
+f='{"flow":{"uuid":"%s","verdict":"FORWARDED","IP":{"destination":"10.0.20.51"},"l4":{"TCP":{"destination_port":8006}},"source":{"namespace":"arc-runners","labels":["k8s:actions.github.com/scale-set-name=homelab-infra-ci-arc"]},"destination":{"labels":["reserved:world"]},"egress_allowed_by":[{"name":"clusterwide-dns-kubeapi"}]}}\n'
+printf "$f" a; printf "$f" a; printf "$f" b
+SH
+chmod +x "$tmp/ro"; export KUBECTL_RO="$tmp/ro"
+out=$(bash scripts/arc-runner-flows.sh 0 1 2>/dev/null)
+grep -qxF "$(printf '2\tarc-runners\thomelab-infra-ci-arc\t10.0.20.51 reserved:world\t8006\tFORWARDED\tclusterwide-dns-kubeapi')" <<<"$out" || { echo "FAIL: flow table"; echo "$out"; exit 1; }
+grep -q '^FLOW_SURVEY=COMPLETE reads=1 .*min_buffer_s=390$' <<<"$out" || { echo "FAIL: coverage"; echo "$out"; exit 1; }
+rc=0; out=$(FX_FAIL=1 bash scripts/arc-runner-flows.sh 0 1 2>/dev/null) || rc=$?
+[[ $rc == 1 && $out == *FLOW_SURVEY=PARTIAL* ]] || { echo "FAIL: a failed read must be PARTIAL"; exit 1; }
+echo "ARC_RUNNER_FLOWS=PASS"

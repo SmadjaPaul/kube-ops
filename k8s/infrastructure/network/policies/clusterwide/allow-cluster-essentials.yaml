@@ -66,6 +66,16 @@ spec:
           # PLT-645: read-only observer MCP servers that hold Argo CD and Grafana tokens. Their own
           # policies (k8s/infrastructure/controllers/{argocd,grafana}-mcp/) are their whole egress.
           - agent-observers
+          # PLT-1031: CI runner namespaces. The policies of each scale set
+          # (k8s/optional/github-actions-arc*/) are its whole egress, DNS included.
+          # Guarded by tests/harness/arc-runners-network-contract-test.sh.
+          - arc-runners
+          - arc-runners-agent-harness
+          - arc-runners-atlas
+          - arc-runners-ha-config
+          - arc-runners-kube-ops
+          - arc-runners-kube-ops-pr
+          - arc-runners-website
   enableDefaultDeny:
     ingress: false
     egress: false

@@ -1,0 +1,38 @@
+# Retour arriere temporaire du reseau des runners CI (PLT-1031). Mode d'emploi : arc-runners-network.md.
+# Hors de tout root Kustomize : jamais applique par Argo CD.
+apiVersion: cilium.io/v2
+kind: CiliumClusterwideNetworkPolicy
+metadata:
+  name: arc-runners-network-rollback
+spec:
+  description: "Temporary rollback for the CI runners (PLT-1031). Delete after the Git revert is synced."
+  endpointSelector:
+    matchExpressions:
+      - key: k8s:io.kubernetes.pod.namespace
+        operator: In
+        values:
+          - arc-runners
+          - arc-runners-agent-harness
+          - arc-runners-atlas
+          - arc-runners-ha-config
+          - arc-runners-kube-ops
+          - arc-runners-kube-ops-pr
+          - arc-runners-website
+  enableDefaultDeny:
+    ingress: false
+    egress: false
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s:k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - {port: "53", protocol: UDP}
+            - {port: "53", protocol: TCP}
+          rules:
+            dns:
+              - matchPattern: "*"
+    - toEntities:
+        - kube-apiserver
+    - toCIDR: ["10.0.0.0/8"]
