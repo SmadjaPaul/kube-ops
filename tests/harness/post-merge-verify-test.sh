@@ -54,7 +54,19 @@ echo "$*" >>"${FX_VREV_LOG:-/dev/null}"
 if [[ ${FX_REV:-ok} == degraded ]]; then echo "ARGO=Synced/Degraded"; echo "HEALTH=Degraded"; echo "REVISION=PROVEN"; echo "VERIFY_REVISION=PASS"
 elif [[ ${FX_REV:-ok} == ok ]]; then echo "ARGO=Synced/Healthy"; echo "REVISION=PROVEN"; echo "VERIFY_REVISION=PASS"; else echo "REVISION=NOT_PROVEN"; echo "LAST_ERROR=timeout"; exit 1; fi
 SH
+# kubectl-ro: the API answers, unless FX_API=down (never) or FX_API=late (from the third try on).
+cat >"$tmp/bin/kro" <<'SH'
+#!/usr/bin/env bash
+echo "$*" >>"${FX_API_LOG:-/dev/null}"
+case ${FX_API:-up} in
+  down) echo '{"clientVersion":{}}'; echo "dial tcp: i/o timeout" >&2; exit 1 ;;
+  client-only) echo '{"clientVersion":{}}'; exit 0 ;;
+  late) [[ $(wc -l <"$FX_API_LOG") -ge 3 ]] || exit 1 ;;
+esac
+echo '{"clientVersion":{},"serverVersion":{"gitVersion":"v1"}}'
+SH
 chmod +x "$tmp/bin"/*
+export KUBECTL_RO_SCRIPT="$tmp/bin/kro" PM_API_RETRY_DELAY=0
 run() { # want_exit args...
   local want=$1; shift; set +e
   out=$(JUST_BIN="$tmp/bin/just" GH_BIN="$tmp/bin/gh" VERIFY_REVISION_BIN="$tmp/bin/vrev" PM_MAIN_REF=HEAD bash scripts/post-merge-verify.sh "$@" 2>&1); got=$?
@@ -121,6 +133,23 @@ FX_REV=degraded FX_APPTEST=PASS run 0 --dry-run "$pass_sha"; expect "DECISION=NO
 echo w >>k8s/applications/tools/it-tools/d.yaml; commit "fix(tools): newer" >/dev/null
 FX_DEPLOY=FAIL FX_APPTEST=FAIL run 1 --dry-run "$pass_sha";  expect "newer_commit_touches_same_app"; expect "DECISION=ESCALATE"; refute "DRY_RUN git switch"
 FX_DEPLOY=FAIL FX_APPTEST=FAIL run 0 --dry-run "$s3";        expect "no_app_touched"   # platform-only commit: not an app, nothing to revert
+# API unreachable: NOT_TESTED, never a green and never a revert, with or without an app of that cluster.
+for api in down client-only; do for args in "$pass_sha" "--only-cluster homelab $pass_sha" "--only-cluster oracle-a1 $pass_sha" "--only-cluster oracle-a1 $s3"; do
+  : >"$GITHUB_OUTPUT"; : >"$tmp/api.log"
+  # shellcheck disable=SC2086
+  FX_API=$api FX_API_LOG="$tmp/api.log" GITHUB_ACTIONS=true FX_DEPLOY=FAIL FX_APPTEST=FAIL run 2 $args
+  expect "DECISION=NOT_TESTED"; expect "REASON=cluster_api_unreachable"; expect "POST_MERGE=NOT_TESTED"; expect "::error title=Post-merge NOT_TESTED"
+  refute "POST_MERGE=PASS"; refute "DECISION=REVERT"; refute "DRY_RUN git switch"; refute "CHECK app-test"
+  # The workflow fails the job on a missing decision; `revert` needs decision == REVERT.
+  ! grep -q '^decision=' "$GITHUB_OUTPUT" || { echo "FAIL: NOT_TESTED wrote a decision output (the job would stay green)"; exit 1; }
+  [[ $(wc -l <"$tmp/api.log") -eq 3 ]] || { echo "FAIL: the API must be tried three times"; exit 1; }
+done; done
+: >"$tmp/api.log"; FX_API=late FX_API_LOG="$tmp/api.log" run 0 --dry-run --only-cluster oracle-a1 "$s3"; expect "CHECK api cluster=oracle-a1 API=PASS"; expect "DECISION=NONE"
+grep -q -- '--cluster oracle-a1 version' "$tmp/api.log" || { echo "FAIL: the API of oracle-a1 was not probed"; exit 1; }
+# The workflow keeps both halves of that contract.
+wf="$repo_root/.github/workflows/post-merge-verify.yaml"
+[[ $(grep -c "grep -q '^decision=.' \"\$GITHUB_OUTPUT\" || .*exit 1" "$wf") -eq 2 ]] || { echo "FAIL: verify and verify-oke must fail without a decision"; exit 1; }
+[[ $(grep -c "needs.verify.outputs.decision == 'REVERT'" "$wf") -ge 1 ]] || { echo "FAIL: the revert job must require decision == REVERT"; exit 1; }
 # revert of a revert: refused
 echo q >>k8s/applications/media/prowlarr/app.yaml; rv=$(commit "revert: feat(media): two apps (post-merge abcdef123456)")
 FX_DEPLOY=FAIL FX_APPTEST=FAIL run 1 --dry-run "$rv";        expect "revert_of_revert_refused"; refute "DRY_RUN git switch"

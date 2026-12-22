@@ -17,6 +17,7 @@ Cible PLT-394 : une Application par app (`app-<name>`) declaree par `argocd-app.
 
 | Situation | Decision |
 |---|---|
+| the Kubernetes API of the cluster does not answer (three tries), app touched or not | NOT_TESTED `cluster_api_unreachable`: the job fails and `alert` notifies, no revert |
 | no app touched | NONE |
 | revision not proven in 10 min (any verdict) | NOTIFY, no revert |
 | `APP_TEST=PASS` | NONE |
