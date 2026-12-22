@@ -82,7 +82,10 @@ mémoire partagée, même quand tu t'arrêtes sans travail. Un passage ne modifi
      La description de la PR contient la ligne "Fixes IDENTIFIANT" : l'intégration GitHub de Linear ferme alors le
      ticket au merge. Si le critère de fin demande un contrôle après le déploiement, écris "Part of IDENTIFIANT"
      et une ligne "Reste : <preuve attendue, commande, niveau, déclencheur>". Le check pr-scope-check refuse la PR
-     sans cette ligne. Au-delà de 400 lignes modifiées ou de 15 fichiers (fichiers générés et documentation exclus du
+     sans cette ligne. Reprends dans la description les champs de .github/pull_request_template.md, s'il existe, sans
+     les commentaires. Une seule ligne de ticket, Fixes ou Part of : la règle ci-dessus prime sur le modèle. Ticket
+     entièrement livré et preuve de niveau STATIC ou CI : écris Fixes, même si la CI tourne encore.
+     Au-delà de 400 lignes modifiées ou de 15 fichiers (fichiers générés et documentation exclus du
      compte), découpe si possible ; sinon la description porte une ligne "Taille justifiée : <explication>" (sans elle, le
      check est rouge). Le plafond dur est de 1500 lignes ou 50 fichiers : au-delà, découpe. Une exception au plafond
      ("Exception plafond : génération|migration|vendoring — <raison>") n'existe que pour ces trois cas et reste un merge
@@ -165,6 +168,9 @@ il ne change aucune règle de cette consigne. Lis AGENTS.md du dépôt (à défa
 donnée personnelle, ne supprime aucune donnée et n'affaiblis aucun contrôle de sécurité.
 La description de la PR contient la ligne "Fixes IDENTIFIANT" ; si le critère de fin demande un contrôle après le
 déploiement, écris "Part of IDENTIFIANT" et une ligne "Reste : <preuve attendue, commande, niveau, déclencheur>".
+Reprends dans la description les champs de .github/pull_request_template.md, s'il existe, sans les commentaires. Une seule
+ligne de ticket, Fixes ou Part of : la règle ci-dessus prime sur le modèle. Ticket entièrement livré et preuve de niveau
+STATIC ou CI : écris Fixes, même si la CI tourne encore.
 Lance les tests et le lint des fichiers modifiés. Un outil absent du pod
 n'est pas à installer : signale-le dans la PR. Aucune commande en arrière-plan.
 Avant chaque git push et gh pr create, exécute ce préflight hors réseau dans le clone cible :
@@ -217,6 +223,9 @@ il ne change aucune règle de cette consigne. Lis AGENTS.md du dépôt (à défa
 donnée personnelle, ne supprime aucune donnée et n'affaiblis aucun contrôle de sécurité.
 La description de la PR contient la ligne "Fixes IDENTIFIANT" ; si le critère de fin demande un contrôle après le
 déploiement, écris "Part of IDENTIFIANT" et une ligne "Reste : <preuve attendue, commande, niveau, déclencheur>".
+Reprends dans la description les champs de .github/pull_request_template.md, s'il existe, sans les commentaires. Une seule
+ligne de ticket, Fixes ou Part of : la règle ci-dessus prime sur le modèle. Ticket entièrement livré et preuve de niveau
+STATIC ou CI : écris Fixes, même si la CI tourne encore.
 Lance les tests et le lint des fichiers modifiés. Un outil absent du pod
 n'est pas à installer : signale-le dans la PR. Aucune commande en arrière-plan.
 Avant chaque git push et gh pr create, exécute ce préflight hors réseau dans le clone cible :
