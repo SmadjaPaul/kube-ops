@@ -183,6 +183,104 @@ tests:
     alert_rule_test:
       - {eval_time: 100m, alertname: KyvernoWebhookFailOpenRepeated, exp_alerts: []}
       - {eval_time: 158m, alertname: KyvernoWebhookFailOpenRepeated, exp_alerts: []}
+  # Compteur deja a 4, puis remise a zero ou absence sans nouvel echec : jamais de critical.
+  # (Les premieres minutes sont celles de l'apparition de la serie.)
+  - name: remise-a-zero-stable
+    interval: 1m
+    input_series:
+      - series: 'apiserver_admission_webhook_fail_open_count{name="vpol.validate.kyverno.svc-a"}'
+        values: '4x20 0x130'
+    alert_rule_test:
+      - {eval_time: 26m, alertname: KyvernoWebhookFailOpenSustained, exp_alerts: []}
+      - {eval_time: 26m, alertname: KyvernoWebhookFailOpenRepeated, exp_alerts: []}
+      - {eval_time: 35m, alertname: KyvernoWebhookFailOpenSustained, exp_alerts: []}
+      - {eval_time: 35m, alertname: KyvernoWebhookFailOpenRepeated, exp_alerts: []}
+      - {eval_time: 50m, alertname: KyvernoWebhookFailOpenSustained, exp_alerts: []}
+      - {eval_time: 50m, alertname: KyvernoWebhookFailOpenRepeated, exp_alerts: []}
+      - {eval_time: 65m, alertname: KyvernoWebhookFailOpenSustained, exp_alerts: []}
+      - {eval_time: 65m, alertname: KyvernoWebhookFailOpenRepeated, exp_alerts: []}
+      - {eval_time: 80m, alertname: KyvernoWebhookFailOpenSustained, exp_alerts: []}
+      - {eval_time: 80m, alertname: KyvernoWebhookFailOpenRepeated, exp_alerts: []}
+      - {eval_time: 95m, alertname: KyvernoWebhookFailOpenSustained, exp_alerts: []}
+      - {eval_time: 95m, alertname: KyvernoWebhookFailOpenRepeated, exp_alerts: []}
+      - {eval_time: 110m, alertname: KyvernoWebhookFailOpenSustained, exp_alerts: []}
+      - {eval_time: 110m, alertname: KyvernoWebhookFailOpenRepeated, exp_alerts: []}
+      - {eval_time: 125m, alertname: KyvernoWebhookFailOpenSustained, exp_alerts: []}
+      - {eval_time: 125m, alertname: KyvernoWebhookFailOpenRepeated, exp_alerts: []}
+      - {eval_time: 140m, alertname: KyvernoWebhookFailOpenSustained, exp_alerts: []}
+      - {eval_time: 140m, alertname: KyvernoWebhookFailOpenRepeated, exp_alerts: []}
+  - name: absences-de-3-min-puis-zero
+    interval: 1m
+    input_series:
+      - series: 'apiserver_admission_webhook_fail_open_count{name="vpol.validate.kyverno.svc-a"}'
+        values: '4x20 _x3 0x20 _x3 0x20 _x3 0x20 _x3 0x60'
+    alert_rule_test:
+      - {eval_time: 26m, alertname: KyvernoWebhookFailOpenSustained, exp_alerts: []}
+      - {eval_time: 26m, alertname: KyvernoWebhookFailOpenRepeated, exp_alerts: []}
+      - {eval_time: 35m, alertname: KyvernoWebhookFailOpenSustained, exp_alerts: []}
+      - {eval_time: 35m, alertname: KyvernoWebhookFailOpenRepeated, exp_alerts: []}
+      - {eval_time: 50m, alertname: KyvernoWebhookFailOpenSustained, exp_alerts: []}
+      - {eval_time: 50m, alertname: KyvernoWebhookFailOpenRepeated, exp_alerts: []}
+      - {eval_time: 65m, alertname: KyvernoWebhookFailOpenSustained, exp_alerts: []}
+      - {eval_time: 65m, alertname: KyvernoWebhookFailOpenRepeated, exp_alerts: []}
+      - {eval_time: 80m, alertname: KyvernoWebhookFailOpenSustained, exp_alerts: []}
+      - {eval_time: 80m, alertname: KyvernoWebhookFailOpenRepeated, exp_alerts: []}
+      - {eval_time: 95m, alertname: KyvernoWebhookFailOpenSustained, exp_alerts: []}
+      - {eval_time: 95m, alertname: KyvernoWebhookFailOpenRepeated, exp_alerts: []}
+      - {eval_time: 110m, alertname: KyvernoWebhookFailOpenSustained, exp_alerts: []}
+      - {eval_time: 110m, alertname: KyvernoWebhookFailOpenRepeated, exp_alerts: []}
+      - {eval_time: 125m, alertname: KyvernoWebhookFailOpenSustained, exp_alerts: []}
+      - {eval_time: 125m, alertname: KyvernoWebhookFailOpenRepeated, exp_alerts: []}
+      - {eval_time: 140m, alertname: KyvernoWebhookFailOpenSustained, exp_alerts: []}
+      - {eval_time: 140m, alertname: KyvernoWebhookFailOpenRepeated, exp_alerts: []}
+  - name: absences-de-8-min-puis-zero
+    interval: 1m
+    input_series:
+      - series: 'apiserver_admission_webhook_fail_open_count{name="vpol.validate.kyverno.svc-a"}'
+        values: '4x20 _x8 0x20 _x8 0x20 _x8 0x20 _x8 0x60'
+    alert_rule_test:
+      - {eval_time: 26m, alertname: KyvernoWebhookFailOpenSustained, exp_alerts: []}
+      - {eval_time: 26m, alertname: KyvernoWebhookFailOpenRepeated, exp_alerts: []}
+      - {eval_time: 35m, alertname: KyvernoWebhookFailOpenSustained, exp_alerts: []}
+      - {eval_time: 35m, alertname: KyvernoWebhookFailOpenRepeated, exp_alerts: []}
+      - {eval_time: 50m, alertname: KyvernoWebhookFailOpenSustained, exp_alerts: []}
+      - {eval_time: 50m, alertname: KyvernoWebhookFailOpenRepeated, exp_alerts: []}
+      - {eval_time: 65m, alertname: KyvernoWebhookFailOpenSustained, exp_alerts: []}
+      - {eval_time: 65m, alertname: KyvernoWebhookFailOpenRepeated, exp_alerts: []}
+      - {eval_time: 80m, alertname: KyvernoWebhookFailOpenSustained, exp_alerts: []}
+      - {eval_time: 80m, alertname: KyvernoWebhookFailOpenRepeated, exp_alerts: []}
+      - {eval_time: 95m, alertname: KyvernoWebhookFailOpenSustained, exp_alerts: []}
+      - {eval_time: 95m, alertname: KyvernoWebhookFailOpenRepeated, exp_alerts: []}
+      - {eval_time: 110m, alertname: KyvernoWebhookFailOpenSustained, exp_alerts: []}
+      - {eval_time: 110m, alertname: KyvernoWebhookFailOpenRepeated, exp_alerts: []}
+      - {eval_time: 125m, alertname: KyvernoWebhookFailOpenSustained, exp_alerts: []}
+      - {eval_time: 125m, alertname: KyvernoWebhookFailOpenRepeated, exp_alerts: []}
+      - {eval_time: 140m, alertname: KyvernoWebhookFailOpenSustained, exp_alerts: []}
+      - {eval_time: 140m, alertname: KyvernoWebhookFailOpenRepeated, exp_alerts: []}
+  - name: absence-definitive
+    interval: 1m
+    input_series:
+      - series: 'apiserver_admission_webhook_fail_open_count{name="vpol.validate.kyverno.svc-a"}'
+        values: '4x20 _x130'
+    alert_rule_test:
+      - {eval_time: 26m, alertname: KyvernoWebhookFailOpenSustained, exp_alerts: []}
+      - {eval_time: 26m, alertname: KyvernoWebhookFailOpenRepeated, exp_alerts: []}
+      - {eval_time: 35m, alertname: KyvernoWebhookFailOpenSustained, exp_alerts: []}
+      - {eval_time: 35m, alertname: KyvernoWebhookFailOpenRepeated, exp_alerts: []}
+      - {eval_time: 50m, alertname: KyvernoWebhookFailOpenSustained, exp_alerts: []}
+      - {eval_time: 50m, alertname: KyvernoWebhookFailOpenRepeated, exp_alerts: []}
+      - {eval_time: 65m, alertname: KyvernoWebhookFailOpenSustained, exp_alerts: []}
+      - {eval_time: 65m, alertname: KyvernoWebhookFailOpenRepeated, exp_alerts: []}
+      - {eval_time: 80m, alertname: KyvernoWebhookFailOpenSustained, exp_alerts: []}
+      - {eval_time: 80m, alertname: KyvernoWebhookFailOpenRepeated, exp_alerts: []}
+      - {eval_time: 95m, alertname: KyvernoWebhookFailOpenSustained, exp_alerts: []}
+      - {eval_time: 95m, alertname: KyvernoWebhookFailOpenRepeated, exp_alerts: []}
+      - {eval_time: 110m, alertname: KyvernoWebhookFailOpenSustained, exp_alerts: []}
+      - {eval_time: 110m, alertname: KyvernoWebhookFailOpenRepeated, exp_alerts: []}
+      - {eval_time: 125m, alertname: KyvernoWebhookFailOpenSustained, exp_alerts: []}
+      - {eval_time: 125m, alertname: KyvernoWebhookFailOpenRepeated, exp_alerts: []}
+      - {eval_time: 140m, alertname: KyvernoWebhookFailOpenSustained, exp_alerts: []}
+      - {eval_time: 140m, alertname: KyvernoWebhookFailOpenRepeated, exp_alerts: []}
   # Un webhook d'un autre produit ne compte pas.
   - name: autre-webhook
     interval: 1m

@@ -185,7 +185,7 @@ PLT-664 (top 5 du bruit d'alertes, 30/11/2026) : `ArgoCDOrphanedResourcesPresent
 
 ### KyvernoWebhookFailOpenRepeated
 - **Signal** : au moins trois épisodes de fail-open des webhooks Kyverno sont terminés dans les 2 dernières heures, même brefs. Deux échecs séparés de moins de 5 min comptent pour un seul épisode. Critical : notification téléphone. L'alerte se ferme quand il reste moins de trois épisodes dans la fenêtre.
-- **Première vérification** : la même que `KyvernoWebhookFailOpenSustained`. Comparer les heures des épisodes aux redémarrages de `kube-scheduler`, `kube-controller-manager` et Kyverno.
+- **Première vérification** : vérifier d'abord si la mesure a été coupée (Prometheus redémarré ou cible API absente). Ensuite, la même que `KyvernoWebhookFailOpenSustained`. Comparer les heures des épisodes aux redémarrages de `kube-scheduler`, `kube-controller-manager` et Kyverno.
 - **Action** : la même que `KyvernoWebhookFailOpenSustained`.
 
 ### KyvernoWebhookLatencyHigh
