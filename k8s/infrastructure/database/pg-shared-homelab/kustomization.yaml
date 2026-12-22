@@ -16,6 +16,7 @@ resources:
   - optio-database.yaml
   - miniflux-database.yaml
   - orilue-database.yaml
+  - ../../../optional/orilue-api/database  # PLT-1022
   - metrics-connect.yaml
   - pg-freelance.yaml
   - freelance-database.yaml

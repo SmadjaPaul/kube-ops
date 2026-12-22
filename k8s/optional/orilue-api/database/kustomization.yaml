@@ -1,4 +1,4 @@
-# PLT-1021 : cote base de l'API Orilue, DORMANT comme le dossier parent (docs/operations/orilue-api.md).
+# PLT-1021 : cote base de l'API Orilue (docs/operations/orilue-api.md). PLT-1022 : importe par pg-shared-homelab.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: databases
