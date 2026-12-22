@@ -67,8 +67,9 @@
 /k8s/clusters/*/cloudflared/ @SmadjaPaul
 
 # --- Chemins reserves du merge automatique (PLT-1064) ----------------------------------------------
-# Miroir de RESERVED_PATHS et RESERVED_FILE_PATTERNS (scripts/optio/pr-scope-check.sh) ; un test compare
-# les deux. Non exige : aucun ruleset ne demande la revue des code owners.
+# Miroir de RESERVED_PATHS et RESERVED_FILE_PATTERNS (scripts/optio/pr-scope-check.sh) ; un test verifie
+# que chaque entree de RESERVED_PATHS figure ici. Non exige : aucun ruleset ne demande la revue des code
+# owners.
 /renovate.json* @SmadjaPaul
 /.renovaterc* @SmadjaPaul
 /k8s/clusters/*/argocd-root/ @SmadjaPaul
