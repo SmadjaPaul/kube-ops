@@ -10,7 +10,7 @@
 
 1. **Aucune application OKE n'utilise Authentik aujourd'hui.** La seule application déclarée sur OKE est `whoami`, protégée par un jeton de service Cloudflare Access **[S]**. Le besoin du ticket est donc futur.
 2. **OKE n'a plus la place prévue par le ticket.** Il reste 2 pods libres au budget, pas « environ 10 » **[S]**. Les options 1 et 2 en demandent 3 pour servir des connexions. Il faut d'abord libérer de la place.
-3. **L'option 2 n'est pas une haute disponibilité.** Un réplica PostgreSQL est en lecture seule et sa promotion est un geste volontaire **[D]**. Sans promotion, elle ne sert aucune connexion quand le homelab tombe **[H]**.
+3. **L'option 2 n'est pas une haute disponibilité.** Un réplica PostgreSQL est en lecture seule et sa promotion est un geste volontaire **[D]**. Sans promotion, elle ne sert aucune connexion quand le homelab tombe **[H]**. La promotion ne suffit pas : `auth.smadja.dev` pointe vers le tunnel du homelab, et le chemin normal pour le changer (OpenTofu par ARC) tourne sur le homelab **[S]**. Homelab mort, il reste le bris de glace local, escaladé à Paul (§5).
 4. **L'option 3 a deux variantes.** Les applications Access « famille » actuelles n'acceptent qu'Authentik comme fournisseur d'identité **[S]**. Les copier sur OKE garderait la dépendance au homelab. Il faut une méthode de connexion indépendante (variante 3b).
 5. **Un préalable manque aux options 1 et 2.** La base est restaurable **[M]**, mais la reprise applicative (connexion OIDC, champs chiffrés) est `NOT_TESTED`.
 
@@ -21,7 +21,7 @@ Avis de l'agent, non décisionnel : garder Authentik sur Talos et retenir 3b pou
 | | Description |
 | --- | --- |
 | **1. Déplacer** | Serveur, worker et base CNPG sur OKE. Le homelab devient client d'OKE. Même issuer `auth.smadja.dev`. |
-| **2. Répliquer** | Le homelab reste primaire. OKE garde une base en réplica depuis l'archive R2. Serveur et worker OKE à 0, démarrés après promotion (actif-passif). |
+| **2. Répliquer** | Le homelab reste primaire. OKE garde une base en réplica depuis l'archive R2. Serveur et worker OKE à 0, démarrés après promotion (actif-passif), puis bascule de `auth.smadja.dev` vers le tunnel d'OKE. |
 | **3a. Maintenir, Access avec Authentik** | Authentik reste sur Talos. Access protège les applications OKE avec l'IdP Authentik existant. |
 | **3b. Maintenir, Access indépendant** | Authentik reste sur Talos. Access protège les applications OKE avec une méthode sans homelab : code à usage unique par e-mail, autre IdP, ou jeton de service pour les machines. |
 
@@ -68,12 +68,14 @@ Le commentaire du 13/12 du ticket note la restauration `NOT_TESTED`. C'est exact
 
 Contrôle live **[M]**, 22/12 : 30 pods avec conteneur actif, 2,6 Gio utilisés, pic de 2,7 Gio sur 7 jours. Le budget compte en plus les places du runner et des CronJobs : c'est lui qui fait foi en CI.
 
-| Besoin | Pods | CPU / mémoire (estimation du ticket, NOT_TESTED) | Tient aujourd'hui ? |
+| Besoin | Pods | CPU / mémoire (estimation, NOT_TESTED) | Tient aujourd'hui ? |
 | --- | --- | --- | --- |
 | Option 1 | 3 (serveur, worker, base) | 500m / 1,5 Gio | CPU et mémoire oui ; **pods non** (3 pour 2) |
 | Option 2 au repos | 1 (base réplica) | non estimé séparément | oui |
 | Option 2 après promotion | 3 | 500m / 1,5 Gio | **pods non** |
 | Option 3 | 0 | 0 | oui |
+
+Le ticket donne 500m / 1,5 Gio pour l'option 2 seulement. Le même ordre de grandeur est repris ici pour l'option 1. Les 2 pods libres sont calculés après la réserve d'un pod de mise à jour (`reserve.surge.pods: 1`) : elle n'est pas à compter une seconde fois.
 
 Autres contraintes :
 
@@ -86,6 +88,11 @@ Autres contraintes :
 | Fait | Niveau | Source |
 | --- | --- | --- |
 | `auth.smadja.dev` est un CNAME proxifié vers le tunnel du homelab, sans Access devant | [S] | homelab-infra `terraform/cloudflare/modules/tunnel/main.tf`, `docs/operations/public-routes-inventory.md` |
+| Ce CNAME est explicite : il change par une PR homelab-infra et un apply de la racine `cloudflare`, pas par kube-ops | [S] | même module, ressource `auth_smadja_dev` |
+| Le tunnel d'OKE est distinct et n'a pas de joker : chaque nom demande une règle d'ingress explicite, sinon 404. Aucune règle pour `auth.smadja.dev` | [S] | homelab-infra `terraform/cloudflare/oracle-a1.tf` |
+| Tout apply Cloudflare passe par ARC ; l'apply local est un bris de glace, ARC en panne, escaladé à Paul | [S] | D-2026-11-14-04, D-2026-11-25-02 |
+| Les runners de homelab-infra (`homelab-infra-ci-arc`, `homelab-iac-pilot-arc`) tournent sur le homelab ; le runner d'OKE ne sert que kube-ops | [S] | `k8s/optional/github-actions-arc-homelab-infra/`, `k8s/optional/github-actions-arc-homelab-iac-pilot/`, `k8s/clusters/oracle-a1/arc-runner/values.yaml` |
+| L'état OpenTofu de la racine `cloudflare` est sur OCI Object Storage, hors homelab | [S] | homelab-infra `terraform/cloudflare/backend.tf` |
 | Les applications Access « famille » ont `allowed_idps` = Authentik seul | [S] | homelab-infra `terraform/cloudflare/access-family.tf` |
 | Access accepte plusieurs IdP en même temps, et un code à usage unique sans IdP | [D] | [IdP](https://developers.cloudflare.com/cloudflare-one/integrations/identity-providers/), [code à usage unique](https://developers.cloudflare.com/cloudflare-one/integrations/identity-providers/one-time-pin/) |
 | Une session Access valide n'appelle pas l'IdP ; 24 h par défaut | [D] | [sessions](https://developers.cloudflare.com/cloudflare-one/access-controls/access-settings/session-management/) |
@@ -108,13 +115,13 @@ Source **[D]** : [Replica clusters](https://github.com/cloudnative-pg/cloudnativ
 
 | Critère | 1. Déplacer | 2. Répliquer | 3a. Access + Authentik | 3b. Access indépendant |
 | --- | --- | --- | --- | --- |
-| Homelab éteint : applications OKE | SSO disponible | SSO coupé jusqu'à la promotion manuelle, puis disponible | Nouvelles connexions coupées ; sessions Access en cours valides | **Connexions disponibles** |
+| Homelab éteint : applications OKE | SSO disponible | **SSO coupé** tant que ces gestes ne sont pas tous faits : promotion de la base, démarrage du serveur et du worker, règle d'ingress du tunnel OKE, bascule du CNAME. Le dernier passe par le bris de glace de Paul ; délai NOT_TESTED | Nouvelles connexions coupées ; sessions Access en cours valides | **Connexions disponibles** |
 | OKE tombe : applications homelab | **SSO coupé pour toutes** | Aucun effet, sauf si OKE est promu | Aucun effet | Aucun effet |
 | Surface d'exposition | IdP, base et secrets clients OIDC sur OKE, domaine à surface supérieure (PLT-763) | Mêmes données et secrets copiés sur OKE ; l'IdP existe à deux endroits | Inchangée pour l'IdP ; une application Access par service OKE | Comme 3a, plus une seconde méthode de connexion à gérer |
 | CPU, mémoire, pods OKE | 500m / 1,5 Gio / 3 pods : **dépasse les pods** | 1 pod au repos, 3 après promotion : **dépasse les pods** | 0 | 0 |
 | Volume OKE | Au moins 1 (50 Go minimum) | Au moins 1 (50 Go minimum) | 0 | 0 |
-| Complexité et dette | Élevée une fois : outpost distant, DNS LAN, politiques réseau, garde-fou d'état | **Élevée en continu** : deux déploiements à la même version, retard du réplica à surveiller, procédure de promotion à rejouer | Faible | Faible à moyenne : liste d'accès hors Authentik |
-| Réversibilité | Retour par CNAME ; les écritures faites sur OKE sont perdues sans synchronisation inverse | Bonne avant promotion ; après promotion d'urgence, base homelab à reconstruire | Forte | Forte |
+| Complexité et dette | Élevée une fois : outpost distant, DNS LAN, politiques réseau, garde-fou d'état | **Élevée en continu** : deux déploiements à la même version, retard du réplica à surveiller, procédure de promotion et de bascule du nom à rejouer | Faible | Faible à moyenne : liste d'accès hors Authentik |
+| Réversibilité | Retour par CNAME ; les écritures faites sur OKE sont perdues sans synchronisation inverse | Bonne avant promotion ; après promotion d'urgence, base homelab à reconstruire et CNAME à remettre | Forte | Forte |
 | Restauration prouvée | Base PASS (homelab) ; reprise applicative et OKE NOT_TESTED : **bloquant** | Idem : **bloquant** | Non requise pour ce choix | Non requise pour ce choix |
 | Coupure du login pendant la bascule | 15 à 30 min estimées, non mesurées | Aucune à la mise en place ; coupure à chaque promotion | Aucune | Aucune |
 | Redirect URIs | Inchangées si l'issuer reste `auth.smadja.dev` | Idem | Une seule, déjà déclarée (callback Access) | Aucune côté Authentik |
@@ -126,13 +133,20 @@ Source **[D]** : [Replica clusters](https://github.com/cloudnative-pg/cloudnativ
 ### Option 1
 
 - Elle inverse la dépendance : une panne d'OKE coupe la connexion d'Argo CD homelab, de Grafana, de Home Assistant et des applications famille. Les accès de secours (kubeconfig Talos, administrateur local Argo CD) sont à tester avant.
-- 14 fichiers de politique réseau citent `auth.smadja.dev`, et les pods Polyfin et BookOrbit le résolvent vers la Gateway interne **[S]**. Ces chemins sont à reprendre un par un.
+- 25 fichiers de kube-ops ouvrent une sortie réseau vers `auth.smadja.dev` (13) ou vers le namespace `auth` (24), 12 font les deux **[S]**. Parmi ceux qui ne citent pas le nom : RomM, Immich, médias, Karakeep, PinePods, Home Assistant, Matrix. C'est un majorant : `k8s/optional/` et les previews sont comptés, et le but de chaque règle n'a pas été vérifié. Le plan du 15/11 (homelab-infra `docs/architecture/oke-migration-plan.md` §1) comptait 17 politiques et 10 fichiers `hostAliases`.
+- Les pods Polyfin et BookOrbit résolvent `auth.smadja.dev` vers la Gateway interne par `hostAliases` **[S]**. Tous ces chemins sont à reprendre un par un.
+- La mise en place demande aussi la règle d'ingress du tunnel OKE et la bascule du CNAME, par ARC, donc avec le homelab allumé. Une fois faite, une panne du homelab ne demande plus de changer le nom.
 - Sur le LAN, les connexions passeraient par Internet et Cloudflare.
 - Rappel des conditions en vigueur (D-2026-11-15-14, D-2026-12-07-05) : répétition réussie, retour arrière écrit, aucun apply parallèle, gel des changements Authentik, preuve USER, retrait du homelab réservé à Paul.
 
 ### Option 2
 
 - Elle protège surtout les données et le délai de reprise. Or l'archive R2 donne déjà une base restaurée en environ 8 min sur le homelab **[M]**.
+- **Promouvoir la base ne rétablit pas la connexion.** Homelab éteint, le nom pointe encore vers un tunnel sans origine. Il faut aussi :
+  1. une règle d'ingress `auth.smadja.dev` vers le service Authentik d'OKE sur le tunnel `oracle-a1`. Elle peut être posée d'avance par ARC : sans CNAME vers ce tunnel, elle ne reçoit pas de trafic **[H]** ;
+  2. le CNAME `auth.smadja.dev` vers le tunnel d'OKE. Il ne peut pas être changé d'avance sans couper le homelab.
+- **Chemin d'application quand le homelab est mort.** ARC pour homelab-infra est mort avec lui. Il reste `scripts/live-tofu.sh` ou `just apply` depuis le poste de Paul, en bris de glace escaladé à Paul (D-2026-11-14-04). L'état OpenTofu et Doppler sont hors du homelab, donc ce chemin paraît praticable **[H]** ; il n'a jamais été joué dans ce scénario (NOT_TESTED). PLT-766 (chemin de secours sans homelab) est ouvert et ne couvre pas la racine `cloudflare`.
+- L'option 2 n'est donc pas une reprise autonome : elle dépend de la présence de Paul, et le retour du homelab demande de remettre le CNAME.
 - Promouvoir OKE pendant une coupure courte coûte plus cher que d'attendre : l'ancien primaire est à reconstruire.
 - Risque propre : deux Authentik actifs sur deux bases divergentes, si le homelab revient sans être rétrogradé.
 
@@ -150,8 +164,9 @@ Source **[D]** : [Replica clusters](https://github.com/cloudnative-pg/cloudnativ
 | Reprise applicative (OP-011) : connexion OIDC, champs chiffrés, en 2026.11.0 | 1 et 2, et la reprise du homelab dans tous les cas | Extension du drill isolé, sans exposition | agent mandaté ; la clé `AUTHENTIK_SECRET_KEY` impose un accord |
 | Mémoire et CPU en 2026.11.0 | 1 et 2 | Prometheus du homelab, lecture seule | agent |
 | Requests réelles des pods gérés par OKE | 1 et 2 | relevé, puis `capacity.yaml` | agent |
-| Au moins 1 pod libéré, 2 avec un pod de mise à jour du serveur | 1 et 2 | choix de ce qui sort d'OKE | Paul |
+| Au moins 1 pod libéré (3 demandés, 2 libres, pod de mise à jour déjà réservé) | 1 et 2 | choix de ce qui sort d'OKE | Paul |
 | Séparation des identités R2 et des secrets d'OKE | 1 et 2 | PLT-763 | agent local |
+| Bascule de `auth.smadja.dev` vers OKE avec ARC indisponible : règle d'ingress, CNAME, connexion réelle, retour, délai mesuré | 2 | procédure écrite, puis répétition sur un nom de test par le bris de glace | Paul (bris de glace, exposition) ; agent pour la procédure |
 | Tenue de 3b sans homelab | 3b | première application réelle, connexion avec Authentik indisponible | agent, puis Paul (USER) |
 
 ## 7. Signaux pour rouvrir le choix
