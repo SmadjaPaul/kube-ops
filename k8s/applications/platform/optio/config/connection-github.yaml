@@ -1,0 +1,13 @@
+# PLT-1066 : aligner les connexions d'Optio sur la liste declaree (D-2026-12-22-05).
+# Declare la connexion existante `GitHub`, desactivee. La lecture GitHub des agents passe par
+# `passerelle-lecture`. Aucune valeur ici : sans `config`, la valeur enregistree dans Optio est conservee.
+# Meme nom et meme fournisseur : Optio adopte l'objet existant. Un autre fournisseur le recreerait.
+apiVersion: optio/v1
+kind: Connection
+metadata:
+  name: GitHub
+spec:
+  provider: github-enhanced
+  enabled: false
+  assignments:
+    - permission: read
