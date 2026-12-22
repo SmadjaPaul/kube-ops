@@ -343,6 +343,7 @@ jq -e '
     test("estimation") and
     test("MiniMax") and
     test("4 USD/M \\| 20 USD/M \\| 0.20 USD/M") and
+    test("2 USD/M \\| 10 USD/M \\| 0.10 USD/M") and
     test("0.30 USD/M \\| 1.20 USD/M \\| 0.06 USD/M") and
     test("0.15 USD/M \\| 0.60 USD/M \\| 0.015 USD/M") and
     test("0.80 USD/M \\| 3.10 USD/M \\| 0.05 USD/M") and
@@ -372,10 +373,14 @@ done
 # and its contract test carry the detail.
 jq -e '
   [.panels[] | select(.title == "Estimated cost per model (estimation, not an invoice)") | .targets[].expr] as $exprs |
-  ($exprs | length == 15) and
+  ($exprs | length == 18) and
   ($exprs | any(test("\\* 4 / 1000000"))) and
   ($exprs | any(test("\\* 20 / 1000000"))) and
   ($exprs | any(test("\\* 0.20 / 1000000"))) and
+  ($exprs | any(test("personal/rakazo-claude\\|claude-sonnet-5-6"))) and
+  ($exprs | any(test("\\* 2 / 1000000"))) and
+  ($exprs | any(test("\\* 10 / 1000000"))) and
+  ($exprs | any(test("\\* 0.10 / 1000000"))) and
   ($exprs | any(test("\\* 0.30 / 1000000"))) and
   ($exprs | any(test("\\* 1.20 / 1000000"))) and
   ($exprs | any(test("\\* 0.06 / 1000000"))) and

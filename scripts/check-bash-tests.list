@@ -161,6 +161,7 @@ tests/harness/agentgateway-cost-catalog-test.sh
 # l abonnement existant, aucun defaut deplace) et son tarif publie.
 tests/harness/agentgateway-m4-route-test.sh
 tests/harness/agentgateway-code-standard-route-test.sh
+tests/harness/agentgateway-rakazo-route-test.sh
 tests/harness/mcp-gateway-contract-test.sh
 tests/harness/run-checks-parallel-test.sh
 # PLT-867 : le contrat d'instrumentation que la porte lit (durees par cas).
