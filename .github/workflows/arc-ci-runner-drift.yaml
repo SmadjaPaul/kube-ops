@@ -252,13 +252,18 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          # drift.py --local est fail-open : une comparaison ignoree n'est pas une preuve.
-          test -s /etc/arc-ci-runner/tools.json
-          out="$(python3 -I /usr/local/share/arc-ci-runner/drift.py --local .)"
-          printf '%s\n' "$out"
-          case "$out" in
-            'drift: ignore'*)
-              echo '::error title=ARC_DRIFT_LOCAL::comparaison ignoree, voir le message ci-dessus.'
-              exit 1
-              ;;
-          esac
+          manifest=/etc/arc-ci-runner/tools.json
+          # drift.py --local rend 0 meme en cas de derive ou de comparaison ignoree :
+          # seule une sortie vide prouve l'absence de derive.
+          if ! out="$(python3 -I /usr/local/share/arc-ci-runner/drift.py --local . --manifest "$manifest" 2>&1)"; then
+            printf '%s\n' "$out"
+            echo '::error title=ARC_DRIFT_LOCAL::arret anormal de drift.py, voir le message ci-dessus.'
+            exit 1
+          fi
+          if [ -n "$out" ]; then
+            printf '%s\n' "$out"
+            echo '::error title=ARC_DRIFT_LOCAL::derive ou comparaison ignoree, voir le message ci-dessus.'
+            exit 1
+          fi
+          tools="$(python3 -I -c 'import json, sys; print(len(json.load(open(sys.argv[1]))))' "$manifest")"
+          echo "ARC_DRIFT_LOCAL=PASS aucune derive, depot compare aux $tools outils de $manifest"

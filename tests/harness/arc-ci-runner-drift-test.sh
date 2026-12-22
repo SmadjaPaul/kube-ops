@@ -428,7 +428,7 @@ test "$engines" = '[{"tool": "opentofu", "version": "1.13.1"}, {"tool": "opentof
 echo 'UNSUPPORTED_TOOL_AND_ENGINE=PASS skipped=reported engine=honoured' 
 
 python3 -I - "$root" <<'PY'
-import re, sys, tomllib
+import os, re, subprocess, sys, tempfile, textwrap, tomllib
 from pathlib import Path
 
 root = Path(sys.argv[1])
@@ -456,9 +456,36 @@ assert "publish-drift-pr.sh" in workflow
 # PLT-442 : --local lit l'image deployee, sur le scale set sans jeton et sans secret.
 local_job = re.split(r"(?m)^  [A-Za-z0-9_-]+:\s*$", workflow.split("\n  local:\n", 1)[1])[0]
 assert "runs-on: kube-ops-pr-ci-arc" in local_job
-assert "/usr/local/share/arc-ci-runner/drift.py --local ." in local_job
-assert "test -s /etc/arc-ci-runner/tools.json" in local_job and "'drift: ignore'*)" in local_job
 assert "secrets." not in local_job and "permissions:" not in local_job
+assert not re.search(r"(?m)^\s*(?:- )?['\"]?(?:if|continue-on-error)['\"]?\s*:", local_job), "the local job must always run and be able to fail"
+# Run the real block: only the two image paths are replaced.
+assert local_job.count("run:") == 1 and "        shell: bash\n        run: |\n" in local_job
+block = textwrap.dedent(local_job.split("        run: |\n", 1)[1])
+real = (root / "images/arc-ci-runner/drift.py").read_text()
+tools = '{"node": [{"version": "26.13.1"}]}'
+cases = (
+    ("no-drift", "", tools, True),
+    ("drift", "print('- vale 3.32.0: outil telecharge')", tools, False),
+    ("ignored", "print('drift: ignore (x)')", tools, False),
+    ("crash", "raise SystemExit(3)", tools, False),
+    ("real-empty-manifest", real, "{}", False),
+    ("real-unreadable-manifest", real, "", False),
+)
+with tempfile.TemporaryDirectory() as directory:
+    fake, manifest = Path(directory, "drift.py"), Path(directory, "tools.json")
+    for path, replacement in (("/usr/local/share/arc-ci-runner/drift.py", fake), ("/etc/arc-ci-runner/tools.json", manifest)):
+        assert block.count(path) == 1, path
+        block = block.replace(path, str(replacement))
+    env = {k: v for k, v in os.environ.items() if k != "GITHUB_STEP_SUMMARY"}
+    for case, script, content, green in cases:
+        fake.write_text(script)
+        manifest.write_text(content)
+        run = subprocess.run(["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", block], cwd=root, env=env, capture_output=True, text=True)
+        detail = (case, run.returncode, run.stdout, run.stderr)
+        assert (run.returncode == 0) == green, detail
+        assert ("::error title=ARC_DRIFT_LOCAL::" in run.stdout) != green, detail
+        assert ("ARC_DRIFT_LOCAL=PASS aucune derive, depot compare aux 1 outils" in run.stdout) == green, detail
+print("LOCAL_JOB_BLOCK=PASS no-drift=green drift,ignored,crash,empty-manifest,unreadable-manifest=red")
 assert "kubectl talosctl vale ruff; do" in dockerfile
 assert 'expected_ruff="$(MISE_OFFLINE=1 MISE_AUTO_INSTALL=false MISE_EXEC_AUTO_INSTALL=false mise exec -- ruff --version)"' in dockerfile
 assert 'test "$(ruff --version)" = "$expected_ruff"' in dockerfile
