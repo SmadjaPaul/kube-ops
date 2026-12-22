@@ -162,4 +162,19 @@ RC=0
 env -u OPTIO_API_TOKEN bash "$script" >/dev/null 2>&1 || RC=$?
 [ "$RC" -eq 2 ] || fail "jeton absent: exit $RC"
 
+# Le jeton ne part vers aucun autre hôte : refus avant tout appel. Un port-forward local passe.
+for url in https://api.example.com http://optio-api.optio.svc.cluster.local:4000.example.com \
+  http://127.0.0.1:4000@example.com http://127.0.0.1.example.com:4000 http://optio-api.optio.svc.cluster.local:4000/x; do
+  run --api-url "$url"
+  [ "$RC" -eq 2 ] || fail "hôte non admis $url: exit $RC"
+  [ ! -s "$tmp/api/calls.log" ] || fail "appel vers un hôte non admis: $url"
+done
+run --api-url http://127.0.0.1:4000
+[ "$RC" -eq 1 ] && [ -s "$tmp/api/calls.log" ] || fail "port-forward local refusé: exit $RC"
+RC=0
+: >"$tmp/api/calls.log"
+env OPTIO_API_URL=https://api.example.com PATH="$tmp/bin:$PATH" FAKE_DIR="$tmp/api" OPTIO_API_TOKEN=fixture-token \
+  bash "$script" >/dev/null 2>&1 || RC=$?
+[ "$RC" -eq 2 ] && [ ! -s "$tmp/api/calls.log" ] || fail "OPTIO_API_URL non admise: exit $RC"
+
 echo "PI_RUN_RECORDS=PASS"

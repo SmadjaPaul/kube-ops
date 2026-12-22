@@ -51,6 +51,9 @@ while [ $# -gt 0 ]; do
   esac
 done
 [[ "$hours" =~ ^[1-9][0-9]{0,4}$ ]] || die_usage "--hours must be a positive integer"
+# Le jeton ne part que vers le service Optio du cluster ou un port-forward local.
+[[ "$api_url" == "$DEFAULT_API_URL" || "$api_url" =~ ^http://(127\.0\.0\.1|localhost):[0-9]{1,5}$ ]] ||
+  die_usage "API URL must be the in-cluster Optio service or http://127.0.0.1:<port>"
 [ -n "${OPTIO_API_TOKEN:-}" ] || die_usage "OPTIO_API_TOKEN is required"
 command -v jq >/dev/null 2>&1 || die_usage "jq is required"
 

@@ -28,6 +28,8 @@ pas le déposer dans ce dépôt, qui est public.
 - Le dernier run `completed` d'une tâche devient `pr_merged` ou `pr_refused` quand Optio donne sa PR mergée ou
   fermée : une PR compte une fois par `task_id`, même avec plusieurs runs (`prs` dans le compte rendu).
 - Un run rejoué porte le même `event_id` : la ligne la plus récente est gardée.
+- `--api-url` et `OPTIO_API_URL` n'acceptent que le service Optio du cluster ou `http://127.0.0.1:<port>`
+  (`localhost` aussi) : le jeton ne part vers aucun autre hôte.
 
 ## Limites
 
