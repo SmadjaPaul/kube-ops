@@ -17,3 +17,28 @@ Alertes (`k8s/infrastructure/monitoring/prometheus-stack/minimax-quota-rules.yam
 Un 429 `Token Plan usage limit has been reached (2067)` côté passerelle ne dit pas quelle fenêtre est atteinte : le statut 2 de la fenêtre concernée le dit, et `end_time` donne son retour.
 
 Consommateur (PLT-950) : `scripts/optio/dispatch.sh` lit `status`, `end_time_ms`, `used_percent` (modèle `general`) et `api_status_code` en tête de passage ; une fenêtre épuisée arrête les lancements jusqu'au reset, les paliers réduisent les places (PLT-993), une mesure absente ou périmée remet la garde par échecs et laisse une tâche au plus ([optio-dispatch.md](optio-dispatch.md)).
+
+## Réserve pour `factory-review`
+
+Une seule clé sert aux agents Optio et à la porte `factory-review`. Quota vide, la porte ne rend aucun verdict, donc aucune PR n'est fusionnée. Le dispatch arrête ses lancements avant : dès 70 % de la fenêtre de 5 h ou 85 % de la semaine. Les seuils sont les paliers `throttle.minimax` de `scripts/optio/pi-breaker-policy.json`.
+
+- **5 h : 20 % gardés.** Une tâche consomme environ 10 % (trois tâches ont vidé 31 % le 21/12). Les paliers bornent donc l'usage à 80 % une fois les tâches en vol terminées. Le besoin de la porte est borné par son budget passerelle, 10 M jetons par 24 h, moins qu'une tâche Pi mesurée (12,8 M).
+- **Semaine : environ 13 % gardés.** Du 21 au 22/12, quatre fenêtres de 5 h ont été vidées sans atteindre 80 % de la semaine : une tâche y pèse donc 2 % au plus.
+- **Tâche en cours** : jamais arrêtée. Elle finit et peut entamer la réserve si elle dépasse 10 %.
+- **Mesure absente ou périmée** : une tâche au plus, comme avant. La réserve n'est alors pas garantie.
+- **Retour du quota** : les lancements reprennent au premier passage après le reset.
+
+Limites : seul le dispatch s'arrête. Hermes, LibreChat, le triage, les travaux planifiés et la reprise native d'Optio peuvent encore prendre la réserve. La passerelle ne sait pas la garantir : ses budgets sont en jetons et par clé, sans part réservée, alors que MiniMax compte en pourcentage. Un jeton M4 (la porte) peut peser plus qu'un jeton M3 (les agents) : non mesuré.
+
+Qui consomme (Prometheus du homelab, ces séries ne vont pas dans Grafana Cloud) :
+
+```promql
+# Jetons par client sur 24 h
+sort_desc(sum by (api_key) (increase(agentgateway_gen_ai_client_token_usage_sum{gen_ai_token_type=~"input|output"}[24h])))
+# Jetons par client et par modèle sur une fenêtre de 5 h : évaluer à l'heure du reset
+sort_desc(sum by (api_key, gen_ai_request_model) (increase(agentgateway_gen_ai_client_token_usage_sum{gen_ai_token_type=~"input|output"}[5h])))
+# Pourcentage utilisé des deux fenêtres
+max by (window, used_percent) (minimax_quota_usage_info{model="general"})
+```
+
+Retour arrière : revert de la PR ; le dispatch suivant relit la politique.
