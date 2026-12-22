@@ -3,15 +3,22 @@
 Ce document fait foi pour le nombre d'agents Optio simultanés sur `homelab` (namespace `optio`, chart
 `oci://ghcr.io/jonwiggins/optio` 0.26.12). Exploitation : `docs/operations/optio.md`, tickets : `docs/operations/optio-intake.md`.
 
-## Trois plafonds
+## Plafonds natifs
 
 | Plafond | Valeur | Où le changer |
 |---|---|---|
-| Agents simultanés | `OPTIO_MAX_CONCURRENT=10` | `k8s/applications/platform/optio/kustomization.yaml` (patch du Deployment `optio-api`, conteneur `api`) |
+| Agents simultanés, tous dépôts | `OPTIO_MAX_CONCURRENT=2` | `k8s/applications/platform/optio/kustomization.yaml` (patch du Deployment `optio-api`, conteneur `api`) |
+| Agent par dépôt | `maxConcurrentTasks: 1` | `k8s/applications/platform/optio/config/repo-*.yaml` |
 | Reprises automatiques par tâche | `OPTIO_MAX_AUTO_RESUMES=3` | idem, même patch |
-| Tâches en file, agents par pod du dépôt `kube-ops` | 10 tâches, 5 agents par pod, 2 pods | réglages du dépôt dans l'interface Optio : hors Git (travail privé) |
+| Agents par pod et pods du dépôt `kube-ops` | 5 agents par pod, 2 pods | réglages du dépôt dans l'interface Optio : hors Git (travail privé) |
 
-Le chart 0.26.4 n'expose aucune valeur pour ces deux variables (amont : 5 agents, 10 reprises) : le patch les pose.
+Le chart 0.26.12 n'expose aucune valeur pour les deux variables `OPTIO_MAX_*` (amont : 5 agents, 10 reprises) : le
+patch les pose.
+
+Le worker compte les tâches `provisioning` et `running` et retient la plus petite limite du dépôt :
+`maxConcurrentTasks`, ou agents par pod × pods (`apps/api/src/workers/task-worker.ts`, v0.26.12). Une tâche en trop
+reste en file dans Optio. Optio ne distingue pas lecture et écriture : une tâche en lecture seule prend aussi la
+place de son dépôt. Les Jobs planifiés (dispatch, triage) ont leur propre limite et ne comptent pas.
 
 ## Quotas du namespace `optio` (`k8s/applications/platform/optio/quota.yaml`)
 
@@ -29,7 +36,7 @@ moins les PVC orphelins conservés (PLT-661), qui occupent aussi le quota.
 ## Dépôts admis sur Pi
 
 Les dépôts de `pi.admit` (`scripts/optio/pi-release.json`) n'ont pas de quota propre : leurs pods de dépôt
-sont comptés par le quota `optio-agent-pods` (10 agents au plus) comme ceux des autres dépôts. Admettre
+sont comptés par le quota `optio-agent-pods` (10 pods au plus) comme ceux des autres dépôts. Admettre
 `website` (profil `web`, merge humain inchangé) ouvre un dépôt de plus à la file, pas une capacité de plus.
 Le coupe-circuit Pi (PLT-691) peut suspendre une admission après des échecs qualifiés, sans modifier aucun
 fichier Git.
@@ -54,8 +61,18 @@ du PVC home : elle ne change pas le nombre de pods d'agents que le quota autoris
 1. `k8s/applications/platform/optio/quota.yaml` **avant** `OPTIO_MAX_CONCURRENT` : sinon l'API server
    refuse le pod (`Forbidden: exceeded quota`) et Optio cesse de prendre du travail en silence.
 2. `OPTIO_MAX_CONCURRENT` et `OPTIO_MAX_AUTO_RESUMES` dans `k8s/applications/platform/optio/kustomization.yaml`.
-3. Les réglages par dépôt (tâches en file, agents par pod) sont dans l'interface Optio : hors de la boucle Git → Argo.
+3. `maxConcurrentTasks` dans `config/repo-*.yaml` ; agents par pod et pods restent dans l'interface Optio.
 4. `mise run check` → PR → merge → Argo réconcilie ; retour arrière : revert du commit.
+
+Le manifeste l'emporte sur la valeur déjà en base et sur l'interface. Retirer `maxConcurrentTasks` d'un manifeste
+ne remet pas l'ancienne valeur : elle reste à 1. Pour l'augmenter, écrire la nouvelle valeur dans le manifeste.
+
+Changer `OPTIO_MAX_CONCURRENT` redémarre l'API. D'après le code, les tâches en cours continuent dans leur pod et l'API les
+reprend ; si elles dépassent le plafond, aucune n'est arrêtée, les suivantes attendent.
+
+Essai local (image 0.26.12, base jetable, 22/12/2026) : trois dépôts à 10 en base passent à 1 dès la lecture des
+manifestes. Une deuxième tâche du même dépôt reste en file (`Repo concurrency saturated`, `max: 1`) ; une troisième
+tâche, sur un autre dépôt, aussi (`Global concurrency saturated`).
 
 Les volumes d'agents sont conservés avec leur StatefulSet (PLT-661,
 `k8s/infrastructure/security/optio-agents/volume-retention.yaml`) : le travail non poussé d'une tâche
