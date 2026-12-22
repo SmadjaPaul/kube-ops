@@ -4,7 +4,9 @@ Option retenue pour isoler les revues Pi (étude : `docs/operations/optio-pi-iso
 revue tourne dans un Job neuf du namespace `factory-review`. Le pod a un seul conteneur, sans jeton
 Kubernetes ni GitHub et sans volume partagé ; il lit un paquet en lecture seule, lié au SHA. Le tout reste
 désactivé : Argo synchronise les manifestes (lot 5a), le CronJob est suspendu (activation au lot 5d), les
-Secrets de l'App et de la clé de rôle sont créés par Paul, jamais par Argo ni par un agent.
+Secrets de l'App et de la clé de rôle sont créés par Paul, jamais par Argo ni par un agent. PLT-1002 : le
+CronJob suspendu `review-runner`, son compte, son Role et ses scripts sont retirés ; la porte de revue
+`factory-review-gate` (PLT-768) porte les revues.
 
 ## Deux namespaces
 
@@ -90,7 +92,9 @@ aucun Secret. Le test refuse toute autre référence au dossier et aux namespace
   donnerait sinon 10.0.0.0/8, l'API Kubernetes et le DNS « * » par addition. `allow-gateway-http` reste
   additif (entrée host et ingress en 80/443) : les pods de revue n'écoutent sur aucun port.
 
-## Runner (lot 2b)
+## Runner (lot 2b) — retiré par PLT-1002
+
+Ce lot est conservé pour mémoire ; le code du relecteur n'existe plus (voir plus bas).
 
 CronJob `review-runner` (`factory-review-control`), **suspendu** : ServiceAccount sans montage automatique,
 jeton Kubernetes projeté explicitement (une heure, monté en lecture seule), `ndots: 1`, image `pi.image`,
@@ -202,29 +206,32 @@ Les lectures et créations de Secrets ci-dessous s'exécutent depuis `homelab-in
    Vérifier que le verdict est lié au SHA exact, publié par `homelab-optio-reviewer[bot]` et lisible par `pr-gate.sh`. Aucun commit ni push du runner. Tant qu'aucun canari n'a été relu, le runner reste suspendu.
 7. **Activer** (lot 5d, PR distincte, non préparée ici) : ne définir `suspend: false` qu'après le canari relu et la décision de poursuivre. `"apply": false` reste en place dans `pi-merge-policy.json` jusqu'à une preuve RUNTIME complète et un changement distinct par Paul. Le runner ne doit pas être activé si l'App, un des Secrets ou la preuve du canari manque.
 
-## Déclencheur dormant : suppression en attente du registre (PLT-981)
+## Déclencheur dormant retiré (PLT-981, PLT-1002)
 
-`review-runner` est le seul déclencheur périodique de la revue Pi dans ce dépôt. `suspend: true` depuis le
-lot 2b, il ne déclenche rien : le planificateur ne crée aucun Job, et le lancement manuel `run-cronjob` reste
-le seul chemin. PLT-981 retire les déclencheurs dormants. Supprimer ce CronJob est une suppression : elle
-demande une entrée dans le registre des opérations d'Atlas (`docs/registre-operations.md`) et l'accord de Paul.
+`review-runner` était le seul déclencheur périodique de la revue Pi dans ce dépôt. `suspend: true` depuis le
+lot 2b, il ne déclenchait rien : le planificateur ne créait aucun Job. PLT-981 a instruit le retrait, PLT-1002
+l'a fait dans Git ; la porte de revue `factory-review-gate` (PLT-768) porte désormais les revues.
 
 **Registre illisible** le 21/12 depuis le pod Optio : Atlas est privé, `docs/registre-operations.md` n'est pas
-lisible (réponse HTTP 404). Aucune suppression n'est faite par la PR PLT-981 de ce dépôt. Ligne à inscrire au
-registre avant la suppression :
+lisible (réponse HTTP 404). Le retrait du CronJob par Argo est une suppression : il demande une entrée dans le
+registre des opérations d'Atlas et l'accord de Paul (chemin réservé). Ligne à inscrire au registre avant de
+déclarer l'action finie :
 
 | Date | Ticket | Dépôt | Opération | Preuve avant | Preuve après |
 |---|---|---|---|---|---|
-| 2026-12-21 | PLT-981 | kube-ops | supprimer le CronJob `factory-review-control/review-runner` (`suspend: true`, aucun passage) | STATIC : `suspend: true` dans `k8s/optional/factory-review/review-runner-cronjob.yaml` | RUNTIME : Argo `Synced` à la révision, CronJob absent du cluster, ligne retirée de `cronjob-run.tsv` |
+| 2026-12-21 | PLT-1002 | kube-ops | supprimer le CronJob `factory-review-control/review-runner` (`suspend: true`, aucun passage) | STATIC : `suspend: true` dans `k8s/optional/factory-review/review-runner-cronjob.yaml` | RUNTIME : Argo `Synced` à la révision, CronJob absent du cluster, compte `review-runner` absent |
 
-Ce que la suppression emporte, pour la décision de Paul : `review-runner-cronjob.yaml` (109 lignes) et
-`review-runner-rbac.yaml` (67 lignes), le compte `review-runner` de `serviceaccounts.yaml`, leur entrée dans
-`kustomization.yaml`, la ligne `factory-review-control/review-runner` de
-`k8s/infrastructure/security/agent-operator/cronjob-run.tsv` et l'entrée correspondante de la VAP
-`agent-operator-cronjob-run`, les assertions de `tests/harness/optio-review-manifests-test.sh`, puis le code du
-runner (`scripts/optio/review-runner*.mjs`, `scripts/optio/factory-review-run.mjs`) et ses tests. Sans CronJob
-de référence, `run-cronjob` n'a plus de pod template admis : la revue Pi n'a plus de chemin de lancement dans
-ce dépôt. Les sondes Optio de PLT-739 et PLT-699 ne sont pas dans Git (interface Optio) : aucune ligne ici.
+Ce que le retrait emporte : `review-runner-cronjob.yaml` (109 lignes) et `review-runner-rbac.yaml` (67 lignes),
+le compte `review-runner` de `serviceaccounts.yaml`, leurs entrées dans `kustomization.yaml`, la ligne
+`factory-review-control/review-runner` de `k8s/infrastructure/security/agent-operator/cronjob-run.tsv`,
+l'entrée correspondante de la VAP `agent-operator-cronjob-run` et son Role/RoleBinding de
+`cronjob-run-infra.yaml`, les assertions de `tests/harness/optio-review-manifests-test.sh`, puis le code du
+relecteur (`scripts/optio/review-runner*.mjs`) et ses tests (`tests/harness/optio-review-runner-test.sh`,
+`tests/harness/review-runner-cycle.mjs`). `scripts/optio/factory-review-run.mjs` reste : la porte de revue
+l'utilise. `factory-review-gate` et `factory-merge` ne montaient ni le compte `review-runner`, ni ses Secrets, ni
+son Role : ils gardent la politique réseau de base et les ExternalSecrets partagés. Sans CronJob de référence,
+`run-cronjob` n'a plus de pod template admis : la revue Pi n'a plus de chemin de lancement dans ce dépôt. Les
+sondes Optio de PLT-739 et PLT-699 ne sont pas dans Git (interface Optio) : aucune ligne ici.
 
 ## Retour arrière
 
