@@ -45,7 +45,7 @@ spec:
               emptyDir: {sizeLimit: 1Gi}
           initContainers:
             - name: fetch-scripts
-              image: &image ghcr.io/smadjapaul/factory-optio-pi@sha256:4844736b3ad009bf3aff9f75fb964b8c05e4efe44658ad946f993d2979ff158a
+              image: &image ghcr.io/smadjapaul/factory-optio-pi@sha256:a307c8e2cca4e335d1a59024e33b71ac62ca270e48ae8994d75cc6aaa94a77c4
               command:
                 - sh
                 - -c
@@ -86,7 +86,7 @@ spec:
                 - {name: FACTORY_REVIEW_MODEL, value: review/default}
                 # Révision du relecteur : début du digest de l'image, puis .N si la consigne ou le contexte changent
                 # (GATE_COMMIT) sans nouvelle image. Un changement relit une fois chaque refus ouvert.
-                - {name: FACTORY_REVIEW_REVISION, value: "4844736b3ad0.3"}
+                - {name: FACTORY_REVIEW_REVISION, value: "a307c8e2cca4"}
                 # PLT-768 : contexte borné au SHA (pr-context.json) pour TOUTES les revues de la porte, filtre de chemins
                 # sensibles inclus (GATE_COMMIT = merge de #2750). Fermé : si le producteur échoue, aucun verdict
                 # (review_context_*). Retour arrière : revert de la PR d'activation ; la revue reprend sur le diff seul.
