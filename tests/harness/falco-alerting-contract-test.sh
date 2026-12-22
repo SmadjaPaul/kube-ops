@@ -3,10 +3,12 @@
 # rendu reel des deux charts.
 #   - falcosidekick vise le Service Alertmanager rendu, en API v2, a partir de critical ;
 #   - la route FalcoCritical existe, avant la route generale, et reste sous la duree des alertes ;
-#   - les regles locales sont montees dans un dossier que Falco lit, trois au plus, et les
-#     runners ARC sont exclus.
+#   - son receiver envoie une alerte par message, avec la regle, le namespace et le pod seulement ;
+#   - la NetworkPolicy de falcosidekick suit les labels et les ports rendus ;
+#   - les regles locales sont montees dans un dossier que Falco lit, trois au plus.
 # Outils : kustomize, helm, yq, jq. FALCO_BIN=<chemin> et FALCO_RULES=<falco_rules.yaml> ajoutent la
-# validation par le binaire Falco ; sans eux elle est annoncee NOT_TESTED, jamais PASS.
+# validation par le binaire Falco et le declenchement de chaque regle sur une capture rejouee
+# (tests/harness/falco-capture.py) ; sans eux ils sont annonces NOT_TESTED, jamais PASS.
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -50,13 +52,42 @@ jq -e '
   | ([$r[] | (.matchers // []) | any(test("FalcoCritical"))] | index(true)) as $falco
   | ([$r[] | (.matchers // []) == ["severity = critical"]] | index(true)) as $general
   | $falco != null and $general != null and $falco < $general
-    and $r[$falco].receiver == $r[$general].receiver
+    and $r[$falco].receiver == "ntfy-falco"
     and ($r[$falco].group_by | sort) == ["alertname", "k8s_ns_name", "rule"]
     and $r[$falco].group_interval == "1h"' "$work/am.json" >/dev/null ||
   fail "route FalcoCritical absente, mal placee ou mal groupee"
+# Receiver : meme fichier d'URL que la route generale, une alerte par message, et aucun autre champ
+# d'evenement que la regle, le namespace et le pod.
+jq -e '
+  def hook(n): [.receivers[] | select(.name == n) | .webhook_configs[]];
+  hook("ntfy-falco") as $f | hook("ntfy-critical") as $c
+  | ($f | length) == 1 and ($c | length) == 1 and $f[0].url_file == $c[0].url_file
+    and $f[0].max_alerts == 1 and $f[0].send_resolved == false
+    and ([$f[0].payload | .. | strings | scan("(?:Labels|Annotations|CommonLabels|CommonAnnotations|GroupLabels)[.a-z0-9_]*")] | unique)
+      == ["Labels.alertname", "Labels.k8s_ns_name", "Labels.k8s_pod_name", "Labels.rule", "Labels.severity"]' \
+  "$work/am.json" >/dev/null || fail "receiver ntfy-falco : URL, taille ou contenu inattendu"
 # Une alerte doit vivre plus longtemps que group_interval (1 h), sinon un evenement arrive entre deux
 # envois serait deja resolu au suivant.
 (($(get EXPIRESAFTER) > 3600)) || fail "expireafter $(get EXPIRESAFTER) s <= group_interval"
+
+# NetworkPolicy : elle selectionne le pod falcosidekick rendu, n'admet que les pods Falco rendus sur
+# le port rendu, et laisse sortir vers le port du pod Alertmanager et le DNS, rien d'autre.
+labels() { yq -o=json -I=0 "select(.kind == \"$1\" and .metadata.name == \"$2\") | .spec.template.metadata.labels" "$falco"; }
+port="$(yq -o=json -I=0 'select(.kind == "Deployment" and .metadata.name == "falco-falcosidekick") | .spec.template.spec.containers[0].ports' "$falco" |
+  jq -r '.[] | select(.name == "http") | .containerPort')"
+yq -o=json -I=0 'select(.kind == "CiliumNetworkPolicy" and .metadata.name == "falcosidekick")' "$falco" |
+  jq -e --argjson target "$(labels Deployment falco-falcosidekick)" --argjson source "$(labels DaemonSet falco)" --arg port "$port" '
+    def ports: [.toPorts[].ports[] | "\(.port)/\(.protocol)"];
+    def peer(k): [.[k][].matchLabels] | if length == 1 then .[0] else error("un seul pair attendu") end;
+    def within($l): with_entries(select(.key | startswith("k8s:") | not)) | to_entries | length > 0 and all(.[]; $l[.key] == .value);
+    .metadata.namespace == "falco"
+    and (.spec.endpointSelector.matchLabels | within($target) and (within($source) | not))
+    and (.spec.ingress | length == 1 and (.[0] | keys == ["fromEndpoints", "toPorts"]
+      and (peer("fromEndpoints") | within($source)) and ports == [$port + "/TCP"]))
+    and (.spec.egress | length == 2
+      and (.[0] | peer("toEndpoints") == {"k8s:io.kubernetes.pod.namespace": "monitoring", "app.kubernetes.io/name": "alertmanager"} and ports == ["9093/TCP"])
+      and (.[1] | peer("toEndpoints")["k8s:k8s-app"] == "kube-dns" and ports == ["53/UDP", "53/TCP"]))' >/dev/null ||
+  fail "NetworkPolicy falcosidekick absente ou differente du rendu"
 
 # Regles locales : montees la ou Falco les lit.
 yq -o=json -I=0 'select(.kind == "ConfigMap" and .metadata.name == "falco-rules") | .data' "$falco" |
@@ -71,19 +102,17 @@ yq -o=json -I=0 'select(.kind == "ConfigMap" and .metadata.name == "falco") | .d
   fail "Falco ne lit pas /etc/falco/rules.d"
 
 yq -o=json '.' "$work/homelab_rules.yaml" >"$work/rules.json"
-jq -e '[.[] | select(.rule)] | length >= 1 and length <= 3
-  and all(.[]; .priority == "CRITICAL" and (.condition | test("and not arc_runner\\s*$")))' "$work/rules.json" >/dev/null ||
-  fail "regles locales : 1 a 3, CRITICAL, chacune avec l'exclusion arc_runner"
-jq -e '[.[] | select(.macro == "known_drop_and_execute_activities" or .macro == "known_memfd_execution_processes")
-  | select(.condition | test("arc_runner"))] | length == 2' "$work/rules.json" >/dev/null ||
-  fail "exclusion des runners ARC absente des regles amont"
+jq -e '[.[] | select(.rule)] | length >= 1 and length <= 3 and all(.[]; .priority == "CRITICAL")' "$work/rules.json" >/dev/null ||
+  fail "regles locales : 1 a 3, toutes CRITICAL"
 
 if [[ -n "${FALCO_BIN:-}" && -n "${FALCO_RULES:-}" ]]; then
   cat >"$work/falco.yaml" <<YAML
 engine: {kind: nodriver}
 rules_files: []
 json_output: true
+stdout_output: {enabled: true}
 load_plugins: [container]
+append_output: $(yq -o=json -I=0 'select(.kind == "ConfigMap" and .metadata.name == "falco") | .data["falco.yaml"]' "$falco" | jq -r '.' | yq -o=json -I=0 '.append_output')
 plugins:
   - name: container
     library_path: ${FALCO_CONTAINER_PLUGIN:-/usr/share/falco/plugins/libcontainer.so}
@@ -97,8 +126,33 @@ YAML
   sed 's/priority: CRITICAL/priority: HIGH/' "$work/homelab_rules.yaml" >"$work/bad.yaml"
   if validate "$work/bad.yaml"; then fail "self-test : une regle invalide a ete acceptee"; fi
   echo "FALCO_RULES_VALIDATE=PASS"
+
+  # Declenchement : Falco rejoue une capture d'un seul appel systeme et applique toutes les regles,
+  # amont comprises. fired <cas> <namespace> affiche « priorite|regle » ; rien si aucune regle ne part.
+  fired() {
+    python3 -I tests/harness/falco-capture.py "$1" "$work/$1.scap" "$2"
+    "$FALCO_BIN" -c "$work/falco.yaml" -o engine.kind=replay -o "engine.replay.capture_file=$work/$1.scap" \
+      -o "rules_files[]=$FALCO_RULES" -o "rules_files[]=${3:-$work/homelab_rules.yaml}" 2>/dev/null |
+      jq -rR --arg ns "$2" 'fromjson? | select(.rule) | "\(.priority)|\(.rule)|\(.output_fields["k8s.ns.name"] == $ns)"'
+  }
+  expect() {
+    local got
+    got="$(fired "$1" "$2" "${4:-}")" || fail "Falco ne rejoue pas la capture $1"
+    [[ "$got" == "$3" ]] || fail "declenchement $1 ($2) : obtenu '$got', attendu '$3'"
+  }
+  stdout_rule="Redirect STDOUT/STDIN to Network Connection in Container"
+  for ns in demo arc-runners-essai; do
+    expect stdout-socket "$ns" "Critical|$stdout_rule|true"
+    expect token-read "$ns" "Critical|Service account token read by command line tool|true"
+    expect miner "$ns" "Critical|Cryptocurrency miner in container|true"
+  done
+  expect other-fd-socket demo ""
+  # Cas negatif : sans les regles locales, la meme capture ne donne pas d'evenement critical.
+  echo '[]' >"$work/none.yaml"
+  expect stdout-socket demo "Notice|$stdout_rule|true" "$work/none.yaml"
+  echo "FALCO_RULES_FIRE=PASS"
 else
-  echo "FALCO_RULES_VALIDATE=NOT_TESTED reason=FALCO_BIN_or_FALCO_RULES_unset"
+  echo "FALCO_RULES_VALIDATE=NOT_TESTED FALCO_RULES_FIRE=NOT_TESTED reason=FALCO_BIN_or_FALCO_RULES_unset"
 fi
 
 echo "FALCO_ALERTING=PASS"

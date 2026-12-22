@@ -9,9 +9,8 @@ falcosidekick:
   # already owns the phone receiver (no extra secret here). The dedicated route
   # `alertname = FalcoCritical` lives in monitoring/prometheus-stack/values.yaml.
   # Each event becomes a distinct alert (the event time is a label), so the
-  # route limits the rate, not falcosidekick. expireafter (2 h) stays above the
-  # route group_interval (1 h): an event that arrives between two sends is still
-  # firing at the next one. API v1 no longer exists in Alertmanager.
+  # route groups them, not falcosidekick. expireafter (2 h) stays above the
+  # route group_interval (1 h). API v1 no longer exists in Alertmanager.
   config:
     alertmanager:
       hostport: http://kube-prometheus-stack-alertmanager.monitoring.svc.cluster.local:9093
@@ -59,33 +58,19 @@ serviceMonitor:
 # (tests/harness/falco-alerting-contract-test.sh).
 customRules:
   homelab_rules.yaml: |-
-    # CI runners (ARC) download and execute tools by design (154k events in 6 h
-    # measured in PLT-212): the two critical rules that match this normal work
-    # skip them. Every other rule, container escape included, still covers them.
-    - macro: arc_runner
-      condition: (k8s.ns.name startswith "arc-runners")
-
+    # Measured normal activity of the CI runners for this upstream rule (PLT-212).
     - macro: known_drop_and_execute_activities
-      condition: (arc_runner)
+      condition: (k8s.ns.name startswith "arc-runners")
       override:
         condition: replace
 
-    - macro: known_memfd_execution_processes
-      condition: or arc_runner
-      override:
-        condition: append
-
-    - rule: Shell connected to network in container
-      desc: A shell in a container has its standard input or output redirected to a network socket (reverse shell pattern).
-      condition: >
-        evt.type in (dup, dup2, dup3) and container
-        and evt.rawres in (0, 1, 2)
-        and fd.type in (ipv4, ipv6)
-        and proc.name in (shell_binaries)
-        and not arc_runner
-      output: Shell connected to network in container | connection=%fd.name user=%user.name process=%proc.name parent=%proc.pname command=%proc.cmdline
+    # Falco stops at the first rule that matches an event (rule_matching: first),
+    # and upstream rules load first. So the upstream reverse shell rule gets the
+    # critical priority; a second local rule would never run.
+    - rule: Redirect STDOUT/STDIN to Network Connection in Container
       priority: CRITICAL
-      tags: [homelab, container, network, mitre_execution, T1059]
+      override:
+        priority: replace
 
     - rule: Service account token read by command line tool
       desc: A command line tool reads the Kubernetes service account token of its container. Applications read it through their client library.
@@ -95,7 +80,6 @@ customRules:
              or fd.name startswith /run/secrets/kubernetes.io/serviceaccount)
         and fd.name endswith /token
         and proc.name in (cat, head, tail, grep, sed, awk, base64, xxd, od, strings, cp, dd, tar, curl, wget, nc, ncat, socat)
-        and not arc_runner
       output: Service account token read by command line tool | file=%fd.name user=%user.name process=%proc.name parent=%proc.pname command=%proc.cmdline
       priority: CRITICAL
       tags: [homelab, container, k8s, mitre_credential_access, T1528]
@@ -108,7 +92,6 @@ customRules:
              or ((proc.cmdline contains "stratum+tcp:" or proc.cmdline contains "stratum+ssl:"
                   or proc.cmdline contains "stratum2+tcp:" or proc.cmdline contains "stratum2+ssl:")
                  and not proc.name in (shell_binaries, grep, rg, sed, awk, git)))
-        and not arc_runner
       output: Cryptocurrency miner in container | user=%user.name process=%proc.name parent=%proc.pname command=%proc.cmdline
       priority: CRITICAL
       tags: [homelab, container, process, mitre_impact, T1496]

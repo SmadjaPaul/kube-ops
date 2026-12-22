@@ -474,9 +474,9 @@ alertmanager:
         - receiver: 'null'
           matchers: ['alertname =~ "VeleroBackupNotRunRecently|VeleroScheduleNeverSucceeded|VeleroScheduleNoSuccess"']
         # PLT-1030: Falco events pushed by falcosidekick (critical and above). The
-        # labels carry the event time, so each event is a new alert: one message
-        # at once per rule and namespace, then at most one per hour.
-        - receiver: ntfy-critical
+        # labels carry the event time, so each event is a new alert: group them
+        # by rule and namespace.
+        - receiver: ntfy-falco
           matchers: ['alertname = FalcoCritical']
           group_by: [alertname, rule, k8s_ns_name]
           group_interval: 1h
@@ -510,6 +510,31 @@ alertmanager:
           - url_file: /etc/alertmanager/secrets/alertmanager-ntfy-url/url
             send_resolved: true
             max_alerts: 10
+      # PLT-1030: same ntfy URL. One alert per message keeps a burst under the
+      # ntfy size limit. The payload keeps the Alertmanager webhook shape that
+      # ntfy reads, with the rule, namespace and pod only: the other event fields
+      # (command line, user, connection) stay in Loki. toJson keeps each value a
+      # string (Alertmanager parses rendered payload values as YAML).
+      - name: ntfy-falco
+        webhook_configs:
+          - url_file: /etc/alertmanager/secrets/alertmanager-ntfy-url/url
+            send_resolved: false
+            max_alerts: 1
+            payload:
+              version: "4"
+              status: '{{ .Status }}'
+              receiver: ntfy-falco
+              alerts:
+                - status: '{{ (index .Alerts 0).Status }}'
+                  labels:
+                    alertname: '{{ (index .Alerts 0).Labels.alertname }}'
+                    severity: '{{ (index .Alerts 0).Labels.severity }}'
+                    instance: '{{ (index .Alerts 0).Labels.k8s_pod_name | toJson }}'
+                  annotations:
+                    summary: '{{ (index .Alerts 0).Labels.rule | toJson }}'
+                    description: '{{ printf "namespace %s, pod %s" (index .Alerts 0).Labels.k8s_ns_name (index .Alerts 0).Labels.k8s_pod_name | toJson }}'
+                  generatorURL: ''
+                  startsAt: '{{ (index .Alerts 0).StartsAt.Format "2006-01-02T15:04:05Z07:00" | toJson }}'
     templates:
       - /etc/alertmanager/config/*.tmpl
   alertmanagerSpec:
