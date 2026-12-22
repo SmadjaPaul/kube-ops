@@ -5,8 +5,6 @@ kind: Cluster
 metadata:
   name: pg-shared-restore
   namespace: pg-shared-restore-drill
-  annotations:
-    argocd.argoproj.io/sync-options: Prune=false,Delete=false
   labels:
     backup.smadja.dev/restore-drill: "true"
 spec:
