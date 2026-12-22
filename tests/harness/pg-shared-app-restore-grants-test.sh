@@ -7,7 +7,7 @@
 # port), chaque Job exécute son corps contre ces serveurs. Données fictives, aucun accès cluster.
 #
 # Prérequis : binaires serveur PostgreSQL (PG_BINDIR, sinon pg_config, sinon /usr/lib/postgresql),
-# jq et yq. Absents = FAIL, jamais un test sauté.
+# jq, yq et l'extension postgres_fdw (contrib). Absents = FAIL, jamais un test sauté.
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -96,6 +96,11 @@ case "$1" in
       db=$(yq -r .spec.bootstrap.initdb.database "$manifest")
       su_psql -c "create role \"$owner\" login"
       su_psql -c "create database \"$db\" owner \"$owner\""
+      # postInitApplicationSQL : superutilisateur, dans la base applicative.
+      if [ "$DROP_POST_INIT" = 0 ]; then
+        yq -r '.spec.bootstrap.initdb.postInitApplicationSQL // [] | .[]' "$manifest" |
+          while IFS= read -r sql; do su_psql -d "$db" -c "$sql"; done
+      fi
     else
       name=$(yq -r .metadata.name "$manifest")
       # Les noms de Service deviennent les sockets des deux serveurs.
@@ -134,14 +139,28 @@ alter table feeds enable row level security;
 create policy lecture_fictive on feeds for select to politique_seule using (true);
 SQL
 
-# run_case <nom> <1 = ignorer postInitSQL> : joue le drill, sortie dans $work/<nom>/out
+# PLT-1018 : base du rôle orilue comme en production, extension et USAGE posés en superutilisateur.
+src -U postgres -c 'create role orilue login' \
+  -c 'create database orilue owner orilue' -c 'create database temoin_orilue owner orilue'
+src -U postgres -d orilue -c 'create extension postgres_fdw' \
+  -c 'grant usage on foreign data wrapper postgres_fdw to orilue'
+src -U orilue -d orilue <<'SQL'
+create server miniflux foreign data wrapper postgres_fdw options (host 'exemple.invalid', dbname 'miniflux');
+create table articles (id bigint primary key, titre text);
+comment on table articles is 'commentaire fictif';
+insert into articles select n, 'article fictif ' || n from generate_series(1, 3) n;
+SQL
+
+# run_case <nom> <1 = ignorer postInit*SQL> [<base> <témoin>] : joue le drill, sortie dans
+# $work/<nom>/out. Le rôle de connexion porte le nom de la base.
 run_case() {
+  local app="${3:-miniflux}" other="${4:-temoin}"
   mkdir -p "$work/$1"
   CASE="$1" DROP_POST_INIT="$2" \
     PG_PROOF_RO_BIN="$work/kube.sh" PG_PROOF_WRITE_BIN="$work/kube.sh" \
-    PG_PROOF_IMAGE="postgres@sha256:0000" PG_PROOF_DB_SECRET=fictif PG_PROOF_DB_USER=miniflux \
-    bash "$repo_root/scripts/pg-shared-app-restore-proof.sh" --mode dump --app miniflux \
-    --other-db temoin --source-namespace src --namespace drill-drill --id t1 \
+    PG_PROOF_IMAGE="postgres@sha256:0000" PG_PROOF_DB_SECRET=fictif PG_PROOF_DB_USER="$app" \
+    bash "$repo_root/scripts/pg-shared-app-restore-proof.sh" --mode dump --app "$app" \
+    --other-db "$other" --source-namespace src --namespace drill-drill --id t1 \
     --execute --confirm I-APPROVE-PG-SHARED-APP-RESTORE-DRILL >"$work/$1/out" 2>&1
 }
 
@@ -178,5 +197,26 @@ eq no_table_select "select has_table_privilege('orilue_src_miniflux', 'entries',
 eq second_role "select has_table_privilege('rapport_lecture', 'feeds', 'select')" t
 
 eq rls_policy "select array_to_string(roles, ',') from pg_policies where tablename = 'feeds' and policyname = 'lecture_fictive'" politique_seule
+
+# --- orilue (PLT-1018), témoin négatif : cible neuve sans l'extension. --no-comments ne masque
+# pas cette erreur de pg_restore.
+if run_case orilue-cible-neuve 1 orilue temoin_orilue; then fail "reason=orilue_negative_control_passed"; fi
+grep -qF 'permission denied to create extension "postgres_fdw"' "$work/orilue-cible-neuve/pg-proof-dump-t1.log" ||
+  fail "reason=orilue_negative_control_wrong_error"
+
+# --- orilue, cas nominal : COMMENT ON EXTENSION ne fait plus sortir pg_restore en code 1
+run_case orilue 0 orilue temoin_orilue || {
+  cat "$work/orilue/out" "$work/orilue/"*.log >&2
+  fail "reason=orilue_drill_failed"
+}
+grep -q '^STATUS=PASS ' "$work/orilue/out" || fail "reason=orilue_status_not_pass"
+if grep -q 'error:' "$work/orilue/pg-proof-dump-t1.log"; then fail "reason=orilue_restore_error"; fi
+dst() { "$bindir/psql" -X -At -v ON_ERROR_STOP=1 -h "$work/orilue/restore/sock" -U postgres -d orilue -c "$1"; }
+eq orilue_data "select string_agg(id || ':' || titre, ',' order by id) from articles" \
+  "1:article fictif 1,2:article fictif 2,3:article fictif 3"
+eq orilue_server "select srvname || ':' || srvowner::regrole from pg_foreign_server" miniflux:orilue
+eq orilue_fdw_usage "select has_foreign_data_wrapper_privilege('orilue', 'postgres_fdw', 'usage')" t
+# Limite documentée dans le runbook : les commentaires SQL ne sont pas restaurés.
+eq orilue_no_comment "select obj_description('articles'::regclass, 'pg_class') is null" t
 
 echo "PG_SHARED_RESTORE_GRANTS=PASS server=$("$bindir/postgres" --version | awk '{print $3}')"

@@ -19,7 +19,7 @@ Ce drill mesure les deux chemins. Étude de référence : section 4 de
 | --- | --- |
 | `scripts/pg-shared-app-restore-proof.sh` | Drill : dry-run par défaut, exécution gardée, mesure RTO/RPO, nettoyage |
 | `docs/operations/pg-shared-app-restore-drill.md` | Ce runbook |
-| `tests/harness/pg-shared-app-restore-grants-test.sh` | Données et droits restaurés vers un serveur sans les rôles (PLT-1005) |
+| `tests/harness/pg-shared-app-restore-grants-test.sh` | Données et droits restaurés vers un serveur sans les rôles (PLT-1005) ni les extensions (PLT-1018) |
 
 Le `.justfile` n'est pas touché : la commande n'y est
 pas branchée.
@@ -87,6 +87,16 @@ crée en `NOLOGIN` par `bootstrap.initdb.postInitSQL` (`ROLE_NOLOGIN=` dans la s
 droits sont restaurés sans `--no-privileges`. Un nom hors `[a-z_][a-z0-9_]*` arrête le drill
 avant la création du cluster.
 
+Même principe pour les extensions que le rôle applicatif ne peut pas créer (PLT-1018) : la base
+`orilue` utilise `postgres_fdw`, posée en production par la ressource CNPG `Database`. Le script
+relève ces extensions et le droit `USAGE` du rôle sur les foreign data wrappers, puis le cluster
+temporaire les pose par `postInitApplicationSQL` (`EXTENSION_SUPERUSER=` dans la sortie). Une
+extension installée hors du schéma `public` n'est pas couverte.
+
+Les commentaires SQL (`COMMENT ON`) ne sont pas restaurés : `pg_restore` tourne avec
+`--no-comments`, car `COMMENT ON EXTENSION` exige d'être propriétaire de l'extension et ferait
+sortir la commande en code 1. Toute autre erreur de `pg_restore` arrête toujours le drill.
+
 Le mode `pitr` restaure le cluster entier, rôles compris : il n'est pas concerné.
 
 Restauration manuelle d'un dump quotidien (`dump-cronjob.yaml`) vers un serveur neuf : créer
@@ -96,7 +106,14 @@ d'abord les rôles cités, sinon `pg_restore` sort en code 1. Pour `miniflux`, e
 CREATE ROLE orilue_src_miniflux NOLOGIN;
 ```
 
-Le rôle reste sans connexion tant que la configuration GitOps (`managed.roles` de `cluster.yaml`)
+Pour `orilue`, en superutilisateur dans la base `orilue`, puis `pg_restore --no-owner --no-comments` :
+
+```sql
+CREATE EXTENSION postgres_fdw;
+GRANT USAGE ON FOREIGN DATA WRAPPER postgres_fdw TO orilue;
+```
+
+Le rôle `orilue_src_miniflux` reste sans connexion tant que la configuration GitOps (`managed.roles` de `cluster.yaml`)
 ne l'a pas repris. Les droits sur la base (`GRANT CONNECT ON DATABASE`) ne sont pas restaurés
 par `pg_restore` sans `--create` : le Job de `orilue-database.yaml` les réapplique.
 
