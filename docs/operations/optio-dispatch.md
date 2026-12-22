@@ -683,8 +683,8 @@ script n'écrit pas sur GitHub.
 
 ### Plafonds : proposition d'une source unique (PLT-981)
 
-L'inventaire du 21/12 compte quatre budgets disjoints : `budget.py` (agent-harness), le budget du lanceur
-`launcher.py` (agent-harness), les plafonds de SkillOpt (agent-harness) et `scripts/optio/quota.jq` ici, qui
+L'inventaire du 21/12, moins le lanceur local retiré le 22/12 (agent-harness#319), compte trois budgets
+disjoints : `budget.py` (agent-harness), les plafonds de SkillOpt (agent-harness) et `scripts/optio/quota.jq` ici, qui
 ne porte aucun plafond mais la seule reconnaissance d'un quota épuisé (PLT-750). Kube-ops écrit ses propres
 plafonds à deux endroits : les budgets des clés Agentgateway (`budgets`, `onBudgetExceeded: Block`, dans
 `k8s/applications/platform/agentgateway/resources.yaml`) et les bornes de ce dispatcher (150 requêtes par
