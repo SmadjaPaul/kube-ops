@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
-# PLT-995 : tout relabeling Prometheus `keep` ou `drop` de k8s/ nomme ses
-# labels sources.
+# PLT-995 : un relabeling Prometheus `keep` ou `drop` de k8s/ sans labels
+# sources n'est admis que si sa regex accepte la chaine vide.
 #
 # Pourquoi : sans `sourceLabels`, Prometheus compare la regex a une chaine vide.
 # Un `keep` jette alors toutes les series de la cible et un `drop` n'en jette
 # aucune, sans erreur : la cible reste `up`. Cas reel : le PodMonitor du
 # node-agent Velero, donc une alerte de sauvegarde qui sonnait chaque nuit.
+# Une regex qui accepte la chaine vide (`.*`, ou absente : c'est le defaut) est
+# un choix lisible : `drop` jette tout, `keep` garde tout. Elle est admise.
 #
 # Perimetre : fichiers YAML/JSON suivis par Git (valeurs Helm, moniteurs, patchs
 # JSON6902, YAML imbrique dans une chaine) et blocs `rule { }` d'Alloy. Les
@@ -32,11 +34,21 @@ LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
 ALLOY_RULE = re.compile(r"\brule\s*\{(.*?)\n\s*\}", re.S)
 
 
+def conforming(sources, regex):
+    """Labels sources presents, ou regex (ancree, defaut `(.*)`) qui accepte la chaine vide."""
+    if sources:
+        return True
+    try:
+        return re.fullmatch("(.*)" if regex is None else str(regex), "") is not None
+    except re.error:
+        return False  # syntaxe RE2 inconnue de Python : dans le doute, refuse
+
+
 def walk(node, inside, where, found):
     """Ajoute a found (emplacement, conforme) pour chaque keep/drop de relabeling."""
     if isinstance(node, dict):
         if inside and str(node.get("action", "")).lower() in ("keep", "drop"):
-            found.append((where, bool(node.get("sourceLabels") or node.get("source_labels"))))
+            found.append((where, conforming(node.get("sourceLabels") or node.get("source_labels"), node.get("regex"))))
         # Patch JSON6902 : le nom du champ est dans `path`, la regle dans `value`.
         patched = "relabel" in str(node.get("path", "")).lower()
         for key, value in node.items():
@@ -59,7 +71,9 @@ def scan(text):
     for match in ALLOY_RULE.finditer(text):
         if re.search(r'\baction\s*=\s*"(keep|drop)"', match.group(1)):
             line = text.count("\n", 0, match.start()) + 1
-            found.append(("ligne %d" % line, bool(re.search(r"\bsource_labels\s*=\s*\[\s*\"", match.group(1)))))
+            sources = re.search(r"\bsource_labels\s*=\s*\[\s*\"", match.group(1))
+            regex = re.search(r'\bregex\s*=\s*"((?:[^"\\]|\\.)*)"', match.group(1))
+            found.append(("ligne %d" % line, conforming(sources, regex and regex.group(1))))
     if "relabel" in text.lower():
         for doc in yaml.load_all(text, Loader=LOADER):
             walk(doc, False, "", found)
@@ -79,6 +93,18 @@ for name, (template, fix) in CASES.items():
         print("RELABEL_SOURCE_LABELS=FAIL self-test : %s" % name, file=sys.stderr)
         sys.exit(1)
 
+# Sans labels sources : seule une regex qui accepte la chaine vide est admise.
+for action in ("keep", "drop"):
+    for regex, expected in (("", True), ("regex: .*", True), ("regex: (a|b)?", True), ("regex: a.*", False), ("regex: .+", False)):
+        text = "metricRelabelings:\n  - action: %s\n%s" % (action, "    %s\n" % regex if regex else "")
+        if [ok for _, ok in scan(text)] != [expected]:
+            print("RELABEL_SOURCE_LABELS=FAIL self-test : %s %s" % (action, regex or "sans regex"), file=sys.stderr)
+            sys.exit(1)
+    for regex, expected in ((".*", True), ("a.*", False)):
+        if [ok for _, ok in scan('rule {\n  action = "%s"\n  regex = "%s"\n}\n' % (action, regex))] != [expected]:
+            print("RELABEL_SOURCE_LABELS=FAIL self-test : Alloy %s %s" % (action, regex), file=sys.stderr)
+            sys.exit(1)
+
 files = subprocess.run(
     ["git", "-C", str(ROOT), "ls-files", "-z", "--", "k8s"], check=True, capture_output=True, text=True
 ).stdout.split("\0")
@@ -93,7 +119,7 @@ for name in files:
         problems.append("%s : YAML illisible, relabelings non verifies" % name)
         continue
     total += len(found)
-    problems += ["%s %s : keep/drop sans sourceLabels" % (name, where) for where, ok in found if not ok]
+    problems += ["%s %s : keep/drop sans sourceLabels, avec une regex qui refuse la chaine vide" % (name, where) for where, ok in found if not ok]
 if not total:
     problems.append("aucun relabeling keep/drop trouve : le controle ne lit plus rien")
 for problem in problems:

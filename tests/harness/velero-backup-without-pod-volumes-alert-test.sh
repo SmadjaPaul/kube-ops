@@ -104,6 +104,10 @@ def auth_docs():
 
 def auth_copied_volumes(docs, template):
     """Volumes que le Schedule auth copierait (fs-backup par defaut) ; vide = aucun attendu."""
+    if template.get("includedNamespaces") != ["auth"] or template.get("excludedNamespaces"):
+        return ["namespaces du Schedule differents de [auth] : preuve a refaire"]
+    if template.get("orLabelSelectors"):
+        return ["orLabelSelectors ajoute au Schedule : preuve a refaire"]
     selector = template.get("labelSelector") or {}
     if selector != {"matchExpressions": [{"key": "cnpg.io/cluster", "operator": "DoesNotExist"}]}:
         return ["labelSelector du Schedule modifie : preuve a refaire"]
@@ -250,6 +254,23 @@ for relabeling in without_source["metrics"]["nodeAgentPodMonitor"]["metricRelabe
 for doc, vals, why in ((without_alert, values, "une regle absente"), (rule_doc, without_monitor, "un node-agent non scrape"), (rule_doc, without_source, "un keep sans sourceLabels")):
     if not check(doc, vals, sched, anchor_set):
         print("VELERO_BACKUP_WITHOUT_POD_VOLUMES=FAIL self-test : %s a ete accepte" % why, file=sys.stderr)
+        sys.exit(1)
+
+# La preuve de auth tombe si le Schedule vise autre chose que le seul namespace auth.
+auth_template = next(
+    d["spec"]["template"] for p in sorted(SCHEDULE_DIR.glob("*.yaml")) for d in documents(p)
+    if d.get("kind") == "Schedule" and d["metadata"]["name"] == AUTH_SCHEDULE
+)
+auth_objects = auth_docs()
+if auth_copied_volumes(auth_objects, auth_template):
+    print("VELERO_BACKUP_WITHOUT_POD_VOLUMES=FAIL self-test : la preuve de auth ne tient plus", file=sys.stderr)
+    sys.exit(1)
+for change in (
+    {"includedNamespaces": ["auth", "immich"]}, {"includedNamespaces": ["*"]}, {"includedNamespaces": None},
+    {"excludedNamespaces": ["immich"]}, {"labelSelector": None}, {"orLabelSelectors": [{"matchLabels": {"a": "b"}}]},
+):
+    if not auth_copied_volumes(auth_objects, {**auth_template, **change}):
+        print("VELERO_BACKUP_WITHOUT_POD_VOLUMES=FAIL self-test : Schedule auth accepte avec %s" % change, file=sys.stderr)
         sys.exit(1)
 
 print("VELERO_BACKUP_WITHOUT_POD_VOLUMES=PASS schedules=%d" % len(sched))
