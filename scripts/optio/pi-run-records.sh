@@ -71,7 +71,8 @@ trap 'rm -rf "$work_dir"' EXIT
 
 http_get() {
   local code
-  code="$(curl -sS -m 30 -o "$2" -w '%{http_code}' -H "@$work_dir/headers" "$1" 2>/dev/null)" || return 1
+  # -q (en premier) ignore ~/.curlrc ; --noproxy : un proxy lirait le jeton, l'adresse étant en http.
+  code="$(curl -q -sS --noproxy '*' -m 30 -o "$2" -w '%{http_code}' -H "@$work_dir/headers" "$1" 2>/dev/null)" || return 1
   [[ "$code" =~ ^2[0-9][0-9]$ ]]
 }
 
@@ -159,7 +160,7 @@ readonly EXTRACT='
           run_id: (.attrs.run_id | oneof([$of.id, null])),
           role: (.attrs.role | m(name)),
           profile: (.attrs.profile | m(name)),
-          bundle_ref: (.attrs.bundle_ref | m("[a-z0-9][a-z0-9._/-]{0,127}@sha256:[0-9a-f]{64}"))
+          bundle_ref: (.attrs.bundle_ref | m("[a-z0-9][a-z0-9._:/-]{0,127}@sha256:[0-9a-f]{64}"))
         } | compact
           | .failure_cause = (if $outcome == "completed" then null else ($cause | cause) end))
       } | no_token;

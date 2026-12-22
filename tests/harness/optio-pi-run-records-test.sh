@@ -22,7 +22,7 @@ out="" url=""
 while [ $# -gt 0 ]; do
   case "$1" in
     -o) out=$2; shift 2 ;;
-    -m | -w | -H) shift 2 ;;
+    -m | -w | -H | --noproxy) shift 2 ;;
     -*) shift ;;
     *) url=$1; shift ;;
   esac
@@ -186,7 +186,11 @@ bundle() { # <valeur>, affiche le champ rendu ou null
   [ "$RC" -eq 0 ] || fail "bundle_ref $1: exit $RC"
   jq -r '.attrs.bundle_ref' "$tmp/out"
 }
-[ "$(bundle "ghcr.io/x/bundles@sha256:$digest")" = "ghcr.io/x/bundles@sha256:$digest" ] || fail "bundle_ref valide retirée"
+for ref in "ghcr.io/x/bundles@sha256:$digest" "registre.example:5000/x/bundles:v1@sha256:$digest"; do
+  [ "$(bundle "$ref")" = "$ref" ] || fail "bundle_ref valide retirée: $ref"
+done
+# Aucun appel ne lit ~/.curlrc ni ne passe par un proxy.
+if grep -Ev '^-q .*--noproxy \* ' "$tmp/api/calls.log"; then fail "appel sans -q ou sans --noproxy"; fi
 for ref in ghcr.io/x/bundles:latest "ghcr.io/x/bundles@sha256:${digest%?}" "ghcr.io/x/bundles@sha256:${digest}0" \
   "texte ghcr.io/x/bundles@sha256:$digest" "sha256:$digest"; do
   [ "$(bundle "$ref")" = null ] || fail "bundle_ref acceptée: $ref"

@@ -31,6 +31,7 @@ pas le déposer dans ce dépôt, qui est public.
 - `bundle_ref` ne sort que sous la forme `dépôt@sha256:<64 caractères hexadécimaux>`.
 - `--api-url` et `OPTIO_API_URL` n'acceptent que le service Optio du cluster ou `http://127.0.0.1:<port>`
   (`localhost` aussi) : le jeton ne part vers aucun autre hôte.
+  Les variables de proxy et `~/.curlrc` sont ignorés.
 
 ## Limites
 
