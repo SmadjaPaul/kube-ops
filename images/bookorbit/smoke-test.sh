@@ -18,7 +18,9 @@ work=$(mktemp -d)
 
 cleanup() {
     rc=$?
-    [ "$rc" = 0 ] || docker logs --tail 80 "$name-app" || true
+    if [ "$rc" != 0 ] && docker inspect "$name-app" >/dev/null 2>&1; then
+        docker logs --tail 80 "$name-app" >&2 || true
+    fi
     docker rm -f "$name-app" "$name-db" >/dev/null 2>&1 || true
     docker volume rm "$name" >/dev/null 2>&1 || true
     docker network rm "$name" >/dev/null 2>&1 || true
