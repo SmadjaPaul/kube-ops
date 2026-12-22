@@ -1,0 +1,23 @@
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: arc-runners-homelab-iac-pilot-home-assistant
+  namespace: arc-runners
+  annotations:
+    argocd.argoproj.io/sync-wave: "5"
+  labels:
+    app.kubernetes.io/part-of: github-actions-arc
+    policy-type: github-actions-arc
+spec:
+  description: "Allow the homelab-iac-pilot runner to reach Home Assistant (hostNetwork pod, TCP 8123 only) for terraform/home-assistant and the daily snapshot (PLT-1031). Same model as arc-runners-homelab-infra-home-assistant."
+  endpointSelector:
+    matchLabels:
+      k8s:actions.github.com/scale-set-name: homelab-iac-pilot-arc
+  egress:
+    - toEntities:
+        - host
+        - remote-node
+      toPorts:
+        - ports:
+            - port: "8123"
+              protocol: TCP
