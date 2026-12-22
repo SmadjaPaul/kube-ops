@@ -284,4 +284,26 @@ jobs_with() { awk -v want="$1" '/^jobs:/ {in_jobs=1; next} in_jobs && /^  [a-z-]
   "$repo_root/.github/workflows/post-merge-verify.yaml" | tr -d ':' | tr '\n' ' '; }
 [[ $(jobs_with 'secrets.REVERT_BOT_PRIVATE_KEY') == "revert merge-revert " && $(jobs_with 'environment: post-merge-revert') == "revert merge-revert " ]] \
   || { echo "FAIL: revert bot key outside the environment: key=[$(jobs_with 'secrets.REVERT_BOT_PRIVATE_KEY')] env=[$(jobs_with 'environment: post-merge-revert')]"; exit 1; }
+# ntfy URL during an API outage: the read is retried and bounded, a refusal is final, the URL is never printed.
+mkdir -p "$tmp/nbin" "$tmp/sa"; echo t >"$tmp/sa/token"; echo c >"$tmp/sa/ca.crt"
+cat >"$tmp/nbin/kubectl" <<'SH'
+#!/usr/bin/env bash
+echo x >>"$FX_READS"
+(( $(wc -l <"$FX_READS") > ${FX_READ_FAILS:-0} )) || { echo "${FX_READ_ERR:-dial tcp: i/o timeout}" >&2; exit 1; }
+printf 'https://ntfy.example/secret-topic' | base64
+SH
+printf '#!/usr/bin/env bash\ncat >/dev/null; printf 200\n' >"$tmp/nbin/curl"; chmod +x "$tmp/nbin"/*
+notify() { # want_exit want_reads
+  : >"$tmp/reads"; set +e
+  out=$(PATH="$tmp/nbin:$PATH" FX_READS="$tmp/reads" KUBECTL_RO_IN_CLUSTER=1 KUBECTL_RO_SA_DIR="$tmp/sa" bash "$repo_root/scripts/post-merge-notify.sh" t high m 2>&1); got=$?
+  set -e; reads=$(wc -l <"$tmp/reads")
+  [[ $got -eq $1 ]] || { echo "FAIL: notify exit $got, want $1"; echo "$out"; exit 1; }
+  (( reads >= $2 )) || { echo "FAIL: $reads reads of the ntfy URL, want $2"; exit 1; }
+  refute "secret-topic"
+}
+export PM_NTFY_RETRY_DELAY=0.3
+FX_READ_FAILS=2 notify 0 3; expect "NOTIFY=SENT"
+PM_NTFY_MAX_WAIT=1 FX_READ_FAILS=999 notify 2 2; expect "ntfy_secret_unreadable"
+FX_READ_FAILS=999 FX_READ_ERR='Error from server (Forbidden)' notify 2 1
+[[ $reads -eq 1 ]] || { echo "FAIL: a refused read was retried"; exit 1; }
 echo "post-merge verify test: PASS"
