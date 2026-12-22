@@ -298,7 +298,9 @@ Les tâches déjà lancées comptent dans ces plafonds (les figées rendent leur
 trois tâches lancées à 69 % ont vidé la fenêtre avant le relevé suivant, d'où 10 % par tâche ; une tâche Pi a consommé
 12,8 M de jetons, d'où 12 M. Les vérifications RUNTIME et les reprises de PR passent malgré la file de revue et le coût :
 elles vident la file. Politique `throttle` illisible : 1 tâche au plus sur la passerelle, 0 si une fenêtre est
-épuisée, erreur comptée. Le test vérifie que 80 M est aussi le budget de `agentgateway/resources.yaml`.
+épuisée, erreur comptée. La priorité d'une reprise est lue avec son ticket (état « started » compris) ; sans priorité,
+la reprise attend au-delà de 16 €. Chaque requête Prometheus a un délai de 10 s. Le test vérifie que 80 M est aussi le
+budget de `agentgateway/resources.yaml`.
 
 Limites : `billing_cost_eur` n'a pas encore de collecteur (homelab-infra `budget-rules.tf`), ce frein est donc inactif ; la
 file « In Review » est lue par les PR ouvertes d'Optio, pas par l'état Linear ; la reprise native d'Optio (`autoResume`) et
@@ -333,16 +335,19 @@ données, et le transmet au sélecteur : la garde, la reprise et la sélection r
 `passerelle` : tout le reste, MiniMax `text/strong` de Claude Code et Pi, qui passent par la même passerelle et le
 même fournisseur. Un échec de quota ne retient que les lancements de sa réserve (essai compris) : un abonnement vide
 ne bloque plus les tickets MiniMax (constaté après kube-ops#2342), et inversement. Les tickets d'un abonnement fermé
-ne sont pas donnés au sélecteur (ils ne prennent pas les places des autres) ; les autres lancements d'une réserve
-au plafond sont écartés après le plan, dans l'ordre d'écriture. Aucun lancement ne change de réserve : jamais vers
-MiniMax, jamais vers une clé payante.
+ne sont pas donnés au sélecteur. Les autres lancements d'une réserve au plafond sont écartés après le plan, dans
+l'ordre d'écriture. Le sélecteur rend tous les tickets éligibles (`--all-eligible`) et les places sont données après
+les plafonds (PLT-993) : un lancement écarté laisse sa place au ticket suivant d'une autre réserve, dans l'ordre de
+priorité, 5 tickets au plus par passage. Aucun lancement ne change de réserve : jamais vers MiniMax, jamais vers une
+clé payante.
 
 Annulations, clôtures, verdicts et commentaires Linear continuent. L'action écartée apparaît dans `skipped` avec
 `id` `quota` (raison préfixée par la réserve) et, pour chaque lancement retiré, son nom et la raison
 « quota <réserve> : … » ; la raison est aussi écrite sur stderr. Le code de retour ne change pas.
 
 **La file ne reste pas bloquée** : un échec est oublié après 6 h (la fenêtre du forfait est de 5 h) ; une date
-illisible ou située plus de 5 min dans le futur est ignorée ; si le calcul échoue, la garde est sautée.
+illisible ou située plus de 5 min dans le futur est ignorée ; si le calcul échoue, la garde est sautée, et les
+plafonds de la régulation restent appliqués.
 
 Limites : les messages ne donnent pas l'heure de retour du quota, le délai est donc fixe. Une tâche reprise perd son
 `errorMessage` : si elle portait le seul échec connu, la garde s'ouvre au passage suivant. Optio v0.26.4 passe en

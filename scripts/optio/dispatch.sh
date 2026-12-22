@@ -543,6 +543,8 @@ http_request() {
   local -a args=(-sS -o "$out" -w '%{http_code}' -X "$method")
   if [ -n "$headers" ]; then args+=(-H "@$headers"); fi
   if [ -n "$body" ]; then args+=(--data-binary "@$body"); fi
+  # PLT-993 : un Prometheus muet ne retient pas le passage.
+  case "$url" in */api/v1/query\?*) args+=(--max-time 10) ;; esac
   args+=("$url")
   local rc=0
   HTTP_CODE="$(curl "${args[@]}" 2>"$err")" || rc=$?
@@ -1295,6 +1297,7 @@ linear_retry_query='query OptioRetry($filter: IssueFilter!) {
   issues(filter: $filter, first: 50, includeArchived: true) {
     nodes {
       identifier
+      priority
       archivedAt
       state { type name }
       labels { nodes { name } }
@@ -1580,14 +1583,16 @@ regulate() {
   fi
   while IFS= read -r line; do warn "régulation : $line"; done < <(jq -r '.lines[]' <<<"$regulation")
   # Tickets et reprises retenus : écartés avant l'attribution des places. Une vérification RUNTIME passe toujours.
-  jq --argjson reg "$regulation" --arg suffix "$VERIFY_SUFFIX" --slurpfile linear "$work_dir/linear.json" '
+  jq --argjson reg "$regulation" --arg suffix "$VERIFY_SUFFIX" --slurpfile linear "$work_dir/linear.json" \
+    --slurpfile retried "$work_dir/retry-tickets.json" '
     def why($title; $priority):
       if $reg.high_only != null and ($priority | IN(1, 2) | not) then $reg.high_only
       elif $reg.hold_dev != null and ($title | test($reg.proof_title; "i") | not) then $reg.hold_dev else null end;
     [$linear[0].data.issues.nodes[]? | {id: .identifier, priority, reason: why(.title // ""; .priority)}] as $tickets
     | [.eligible[] | select(.kind == "ticket" and (.name | contains($suffix) | not))
        | {id: (.name | ltrimstr("[") | split("]")[0]), title: (.name | sub("^[^]]*\\] *"; ""))} as $n
-       | {id: .name, reason: why($n.title; ([$tickets[] | select(.id == $n.id) | .priority] | first))} | select(.reason != null)] as $retries
+       | {id: .name, reason: why($n.title; ([$retried[0][] | select(.identifier == ($n.id | ascii_upcase)) | .priority] | first))}
+       | select(.reason != null)] as $retries
     | .held = [$tickets[] | select(.reason != null) | .id]
     | .eligible |= map(select(.name as $n | any($retries[]; .id == $n) | not))
     | .skipped += [($tickets[], $retries[]) | select(.reason != null) | {id, reason}]' \
@@ -1657,7 +1662,7 @@ apply_quota_guard() {
        | select($g != null) | {key: $p, value: $g}] | from_entries' \
     --argjson pools "$guard_pools" "$work_dir/tasks.json")"; then
     warn "the model quota state could not be read: the quota guard is skipped"
-    return 0
+    guard='{}' # les plafonds de la régulation restent appliqués
   fi
   [ "$guard" = '{}' ] || warn "$(jq -r 'to_entries | map(.key + " : " + .value.reason) | join(" ; ")' <<<"$guard")"
   # PLT-993 : plafonds de la régulation ; le plus strict gagne.
@@ -1673,8 +1678,9 @@ apply_quota_guard() {
 # vérifications, reprises de ticket, tickets). Au-delà du plafond, le lancement est écarté avec
 # sa raison ; il n'est jamais déplacé vers une autre réserve. Une tâche Pi compte dans deux plafonds :
 # la passerelle et la clé optio-pi (« pi », PLT-993).
+# PLT-993 : « tasks » porte tous les tickets éligibles. Les places sont données ici, après les
+# plafonds : un ticket retenu, ou un lancement écarté avant lui, laisse sa place au suivant.
 apply_quota_caps() {
-  [ "$quota_caps" != '{}' ] || return 0
   jq --argjson caps "$quota_caps" --slurpfile tasks "$work_dir/tasks.json" "$JQ_QUOTA_POOL"'
     def entry_pool: if (.agentType // "") == "pi" then ["passerelle", "pi"]
       elif ((.model // "") | IN("sonnet", "opus")) then ["abonnement"] else ["passerelle"] end;
@@ -1687,20 +1693,23 @@ apply_quota_caps() {
        (.retries // [] | to_entries[] | select(.value.kind == "ticket")
         | {s: "retries", i: .key, p: (.value | retry_pool), n: .value.name}),
        (.tasks // [] | to_entries[] | {s: "tasks", i: .key, p: (.value | entry_pool), n: .value.name})]
-    | (reduce .[] as $e ({used: {}, drop: []};
+    | (reduce .[] as $e ({used: {}, drop: [], kept: 0, places: ($plan.task_places // 0)};
         .used as $u
         | ([$e.p[] | select($caps[.] != null and ($u[.] // 0) >= $caps[.].cap)] | first) as $full
-        | if $full != null then .drop += [$e + {p: $full}]
-          else reduce $e.p[] as $k (.; .used[$k] = ((.used[$k] // 0) + 1)) end)) as $r
+        | if $e.s == "tasks" and .kept >= ([.places, $plan.task_max // 0] | min) then .drop += [$e + {p: null}]
+          elif $full != null then .drop += [$e + {p: $full}] | if $e.s == "tasks" then . else .places += 1 end
+          else reduce $e.p[] as $k (.; .used[$k] = ((.used[$k] // 0) + 1))
+            | if $e.s == "tasks" then .kept += 1 else . end end)) as $r
     | $plan
     | reduce $r.drop[] as $d (.; .[$d.s][$d.i] = null)
     | .tasks |= map(select(. != null)) | .resumes |= map(select(. != null))
     | .verifications |= map(select(. != null)) | .retries |= map(select(. != null))
-    | .skipped += [$r.drop[] | {id: .n, reason: ("quota " + .p + " : " + $caps[.p].reason)}]' \
+    | del(.task_places, .task_max)
+    | .skipped += [$r.drop[] | select(.p != null) | {id: .n, reason: ("quota " + .p + " : " + $caps[.p].reason)}]' \
     <"$work_dir/plan.json" >"$work_dir/plan.tmp" || {
     warn "the quota caps could not be applied: nothing is launched in this pass"
     errors=$((errors + 1))
-    jq '.tasks = [] | .resumes = [] | .verifications = [] | .retries = []' \
+    jq '.tasks = [] | .resumes = [] | .verifications = [] | .retries = [] | del(.task_places, .task_max)' \
       "$work_dir/plan.json" >"$work_dir/plan.tmp"
   }
   mv "$work_dir/plan.tmp" "$work_dir/plan.json"
@@ -1816,6 +1825,7 @@ run_decision() {
     --linear "$(selector_linear)" \
     --work "$work_dir/work-open.json" \
     --slots "$((slots - resume_places))" \
+    --all-eligible \
     --repos "$configured_repos" \
     --main-repo "$repo_url" >"$work_dir/decision.json" 2>"$work_dir/decision-error"; then
     warn "the selection failed: $(tr '\n' ' ' <"$work_dir/decision-error" | cut -c1-200)"
@@ -2674,9 +2684,12 @@ def sha8($s):
 | {
     verifications: $verifs,
     verdicts: $verdicts[0],
-    tasks: ([$cand_tasks[] | . as $c | select(.name as $n | ($names | index($n)) == null)
-             | select(.identifier as $i | ($verif_ids | index($i)) == null)]
-            | .[0:$task_places]),
+    # Les places sont données par apply_quota_caps.
+    tasks: (if $free == 0 then [] else
+            [$cand_tasks[] | . as $c | select(.name as $n | ($names | index($n)) == null)
+             | select(.identifier as $i | ($verif_ids | index($i)) == null)] end),
+    task_places: $task_places,
+    task_max: $d.max_per_pass,
     resumes: [$cand_resumes[] | . as $c | select(.name as $n | ($names | index($n)) == null)
               | {name, identifier, repo, repoUrl, prNumber, prUrl, sha8}],
     closures: $closures[0],
