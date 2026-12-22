@@ -23,6 +23,7 @@ before(async () => {
     if (realm) return reply(401, { "www-authenticate": `Bearer realm="${realm}"` });
     if (req.url.startsWith("/v2/renvoi/")) return reply(307, { location: "http://127.0.0.1:1/" });
     if (req.headers.authorization !== "Bearer anonyme") return reply(401, { "www-authenticate": `Bearer realm="http://${host}/token",service="faux"` });
+    if (req.url.startsWith("/v2/lent/")) return; // accepte et ne répond jamais
     if (req.url.startsWith("/v2/limite/")) { limited += 1; return reply(429); }
     if (req.url.startsWith("/v2/reprise/")) { limited += 1; return reply(limited % 2 ? 503 : 200); }
     if (req.url.startsWith("/v2/prive/")) return reply(403);
@@ -132,7 +133,7 @@ const exempted = "images/gpt-researcher-nextjs/Dockerfile";
 test("exception nommée : affichée avec sa raison", () => verdict({ [exempted]: "RUN npm install --legacy-peer-deps\n" }, 0, /EXCEPTION images\/gpt-researcher-nextjs\/Dockerfile : .+/));
 test("exception devenue inutile : refusée", () => verdict({ [exempted]: "RUN npm ci\n" }, 1, /exception devenue inutile/));
 
-for (const [name, image, env] of [["429", () => `${host}/limite/app:1.0`], ["connexion refusée", () => "127.0.0.1:1/app:1.0", { SUPPLY_CHAIN_HTTP_REGISTRY: "127.0.0.1:1" }]])
+for (const [name, image, env] of [["429", () => `${host}/limite/app:1.0`], ["délai dépassé", () => `${host}/lent/app:1.0`, { SUPPLY_CHAIN_TIMEOUT_MS: "200" }], ["connexion refusée", () => "127.0.0.1:1/app:1.0", { SUPPLY_CHAIN_HTTP_REGISTRY: "127.0.0.1:1" }]])
   test(`${name} : NOT_TESTED, jamais PASS`, async () => {
     const result = await check({ "k8s/app.yaml": manifest(image()) }, env);
     assert.equal(result.code, 0, result.out);

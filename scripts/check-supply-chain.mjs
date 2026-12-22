@@ -8,7 +8,8 @@
 //
 // Usage : node scripts/check-supply-chain.mjs [racine]
 //   SUPPLY_CHAIN_BASE : commit de comparaison (défaut : merge-base avec origin/main ; sur main, le commit précédent).
-//   SUPPLY_CHAIN_HTTP_REGISTRY, SUPPLY_CHAIN_RETRY_MS : hôte joint en http et pause du second essai, pour le test.
+//   SUPPLY_CHAIN_HTTP_REGISTRY, SUPPLY_CHAIN_RETRY_MS, SUPPLY_CHAIN_TIMEOUT_MS : hôte joint en http, pause du second essai
+//   et délai de réponse, pour le test.
 // Sortie : SUPPLY_CHAIN=PASS (0) | NOT_TESTED (0, avec un avertissement par image) | FAIL (1).
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
@@ -167,7 +168,7 @@ function isPublic(hostname) { // une adresse IP finit par un chiffre ou un croch
 }
 async function request(url, options = {}, hops = 3) {
   if (!(url.protocol === "https:" && isPublic(url.hostname)) && !(url.protocol === "http:" && url.host === testRegistry)) return { status: "ADRESSE_REFUSEE" };
-  const res = await fetch(url, { ...options, redirect: "manual", signal: AbortSignal.timeout(15000) });
+  const res = await fetch(url, { ...options, redirect: "manual", signal: AbortSignal.timeout(Number(process.env.SUPPLY_CHAIN_TIMEOUT_MS ?? 15000)) });
   const location = res.status >= 300 && res.status < 400 && res.headers.get("location");
   if (!location || !hops) return res;
   const next = new URL(location, url);
@@ -197,7 +198,7 @@ const transient = (status) => status === 429 || status >= 500 || (typeof status 
 async function lookup(...args) {
   for (let attempt = 1; ; attempt++) {
     let result;
-    try { result = await manifest(...args); } catch (error) { result = { status: error.cause?.code ?? error.code ?? error.name }; }
+    try { result = await manifest(...args); } catch (error) { result = { status: error.cause?.code ?? (typeof error.code === "string" ? error.code : error.name) }; }
     if (!transient(result.status) || attempt === 2) return result;
     await new Promise((resolve) => setTimeout(resolve, Number(process.env.SUPPLY_CHAIN_RETRY_MS ?? 5000)));
   }
