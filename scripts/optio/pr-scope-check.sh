@@ -513,8 +513,8 @@ fi
 # Lignes de la description : « Taille justifiée : … » et « Exception plafond : … ».
 justified=0
 # Gabarit non rempli « <explication> » : refusé, comme une ligne vide.
-if grep -iE '^[[:space:]>*_#-]*taille[[:space:]]+justifi(é|e)e[[:space:]*_]*:[[:space:]*_]*[^[:space:]*_]' <<<"$body" \
-  | grep -qviE ':[[:space:]*_]*<[[:space:]]*explication[[:space:]]*>[[:space:]*_.]*$'; then
+if taille_lines=$(grep -iE '^[[:space:]>*_#-]*taille[[:space:]]+justifi(é|e)e[[:space:]*_]*:[[:space:]*_]*[^[:space:]*_]' <<<"$body") \
+  && grep -qviE ':[[:space:]*_]*<[[:space:]]*explication[[:space:]]*>[[:space:]*_.]*$' <<<"$taille_lines"; then
   justified=1
 fi
 exception_type=""

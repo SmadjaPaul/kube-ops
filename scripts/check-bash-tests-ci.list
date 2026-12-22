@@ -12,6 +12,8 @@ tests/harness/node-toolchain-contract-test.sh
 tests/harness/optio-factory-report-test.sh
 # PLT-718 : le rapport de l'entonnoir Linear sur fixtures ; la CI le joue.
 tests/harness/optio-linear-funnel-report-test.sh
+# PLT-980 : la collecte des enregistrements de run Pi, sur un faux curl.
+tests/harness/optio-pi-run-records-test.sh
 tests/harness/optio-metrics-contract-test.sh
 tests/harness/optio-pi-image-test.sh
 tests/harness/optio-pi-prerequisites-test.sh
@@ -280,3 +282,5 @@ tests/harness/runtime-inventory-test.sh
 tests/harness/runtime-smoke-test.sh
 tests/harness/trilium-probe-test.sh
 tests/harness/v1-contract-scope-test.sh
+# PLT-1044 : pas de variable envoyee a grep -q par un tuyau (echec au hasard sous pipefail).
+tests/harness/grep-q-pipe-form-test.sh
