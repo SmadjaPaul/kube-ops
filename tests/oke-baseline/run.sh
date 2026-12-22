@@ -54,7 +54,7 @@ alloy="$(yq ea -r 'select(.kind == "ConfigMap" and .metadata.name == "alloy") | 
 if [[ "$(grep -c 'targets = discovery\.kubernetes\.nodes\.targets' <<<"$alloy")" == 2 ]] && ! grep -qE 'discovery\.kubernetes\.[a-z_]+\.output' <<<"$alloy"; then echo "PASS: alloy lit discovery.kubernetes.*.targets"; else echo "FAIL: alloy lit un export inexistant de discovery.kubernetes"; bad=1; fi
 if [[ "$(yq ea -r 'select(.kind == "ClusterRole" and .metadata.name == "alloy") | .rules[] | select(.resources[] == "nodes/proxy") | .verbs | join(",")' "$out/observability.yaml")" == get ]]; then echo "PASS: alloy a get nodes/proxy"; else echo "FAIL: alloy sans get nodes/proxy (ou plus que get)"; bad=1; fi
 for m in last_available_backup_timestamp last_failed_backup_timestamp first_recoverability_point; do
-  if grep -E '^ *regex += "up\|' <<<"$alloy" | grep -q "barman_cloud_cloudnative_pg_io_$m"; then echo "PASS: barman $m admise"; else echo "FAIL: barman $m absente de la liste admise"; bad=1; fi
+  if grep -q "barman_cloud_cloudnative_pg_io_$m" <<<"$(grep -E '^ *regex += "up\|' <<<"$alloy")"; then echo "PASS: barman $m admise"; else echo "FAIL: barman $m absente de la liste admise"; bad=1; fi
 done
 
 [[ $bad -eq 0 ]] && echo "STATIC=PASS"

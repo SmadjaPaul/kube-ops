@@ -1,4 +1,4 @@
-# MANDAT 35: 10 agents in parallel. The agent limit is OPTIO_MAX_CONCURRENT (kustomization.yaml) and
+# Two agents in parallel, one per repository. The agent limit is OPTIO_MAX_CONCURRENT (kustomization.yaml) and
 # the repository settings in Optio; one pod hosts several agents. These quotas only bound the namespace:
 # pods without a PriorityClass (api, redis, agent and job pods; the maintenance CronJob has one).
 apiVersion: v1
