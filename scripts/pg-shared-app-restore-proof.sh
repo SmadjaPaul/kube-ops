@@ -22,6 +22,8 @@
 #
 # Mode dump (PLT-1005) : le dump garde les GRANT, mais un cluster neuf n'a pas les rôles qu'ils
 # citent. Le Job graine les relève sur la source et le cluster temporaire les crée en NOLOGIN.
+# Même principe pour les extensions réservées au superutilisateur, ex. postgres_fdw (PLT-1018).
+# Les commentaires SQL ne sont pas restaurés (pg_restore --no-comments).
 #
 # Garanties : aucun `delete` de PVC (refusé dans drill_write) ; cluster temporaire supprimé
 # sur EXIT/INT/TERM ; PVC résiduels listés en lecture seule pour décision de Paul.
@@ -49,6 +51,13 @@ FP_SQL='select coalesce(md5(string_agg(table_name||$q$:$q$||n, $q$,$q$ order by 
 # pg_restore --no-owner.
 # shellcheck disable=SC2016  # SQL littéral : dollar-quoting PostgreSQL
 ROLES_SQL='select distinct $q$GRANT_ROLE=$q$||r.rolname from pg_shdepend d join pg_roles r on r.oid=d.refobjid where d.refclassid=$q$pg_authid$q$::regclass and d.dbid=(select oid from pg_database where datname=current_database()) and d.deptype in ($q$a$q$,$q$r$q$) and r.rolname !~ $q$^pg_$q$ and r.rolname not in ($q$postgres$q$,current_user)'
+
+# Extensions que le rôle applicatif ne peut pas créer lui-même (non « trusted »), et foreign data
+# wrappers qu'il peut utiliser : en production, CNPG les pose en superutilisateur (ressource Database).
+# shellcheck disable=SC2016  # SQL littéral : dollar-quoting PostgreSQL
+EXTENSIONS_SQL='select $q$EXTENSION=$q$||e.extname from pg_extension e where not exists (select 1 from pg_available_extension_versions v where v.name=e.extname and v.version=e.extversion and v.trusted) order by 1'
+# shellcheck disable=SC2016  # SQL littéral : dollar-quoting PostgreSQL
+FDW_SQL='select $q$FDW_USAGE=$q$||fdwname from pg_foreign_data_wrapper where has_foreign_data_wrapper_privilege(oid, $q$usage$q$) order by 1'
 
 usage() { sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; }
 die() {
@@ -234,7 +243,7 @@ Cluster temporaire : $RESTORE dans le namespace $NS
   2. Lecture : cluster $SRC Ready (kubectl-ro).
   3. Empreintes témoins avant (Job seed, lecture seule sur les témoins) et graine :
      table restore_drill_marks dans $ALL_DBS, T_W = epoch du commit (blocant B2).
-  4. $([ "$MODE" = pitr ] && echo "Attente archivage WAL ${ARCHIVE_WAIT_S} s, puis Cluster $RESTORE (bootstrap.recovery, barman-cloud, serverName $SRC, targetTime = T_W + ${MARGIN_S} s)." || echo "Cluster initdb $RESTORE (rôles cités par les droits de $APP créés en NOLOGIN), puis Job pg_dump -Fc $APP | pg_restore vers $RESTORE_HOST.")
+  4. $([ "$MODE" = pitr ] && echo "Attente archivage WAL ${ARCHIVE_WAIT_S} s, puis Cluster $RESTORE (bootstrap.recovery, barman-cloud, serverName $SRC, targetTime = T_W + ${MARGIN_S} s)." || echo "Cluster initdb $RESTORE (rôles cités par les droits de $APP créés en NOLOGIN, extensions réservées au superutilisateur posées), puis Job pg_dump -Fc $APP | pg_restore vers $RESTORE_HOST.")
   5. RTO = création -> Ready (mesuré).
   6. Vérification (Job verify sur $RESTORE_HOST) : lignes et epoch max des marques de $APP.
   7. RPO = T_W - epoch max restauré (mesuré seulement).
@@ -306,9 +315,11 @@ echo "T_W_EPOCH=$(psql -X -At -v ON_ERROR_STOP=1 -d '@APP@' -c 'select extract(e
 BODY
 )
 if [ "$MODE" = dump ]; then
-  SEED_BODY+=$'\n'"psql -X -At -v ON_ERROR_STOP=1 -d '@APP@' -c '@ROLES_SQL@'"
+  SEED_BODY+=$'\n'"psql -X -At -v ON_ERROR_STOP=1 -d '@APP@' -c '@ROLES_SQL@' -c '@EXTENSIONS_SQL@' -c '@FDW_SQL@'"
 fi
 SEED_BODY=${SEED_BODY//@ROLES_SQL@/$ROLES_SQL}
+SEED_BODY=${SEED_BODY//@EXTENSIONS_SQL@/$EXTENSIONS_SQL}
+SEED_BODY=${SEED_BODY//@FDW_SQL@/$FDW_SQL}
 SEED_BODY=${SEED_BODY//@DBS@/$ALL_DBS}
 SEED_BODY=${SEED_BODY//@APP@/$APP}
 SEED_BODY=${SEED_BODY//@FP_SQL@/$FP_SQL}
@@ -385,6 +396,20 @@ EOF
     ROLE_SQL_LIST+=$'\n'"      - 'CREATE ROLE \"$role\" NOLOGIN'"
   done < <(printf '%s\n' "$SEED_LOG" | sed -n 's/^GRANT_ROLE=//p')
   [ -z "$ROLE_SQL_LIST" ] || MANIFEST+=$'\n'"      postInitSQL:$ROLE_SQL_LIST"
+  # postInitApplicationSQL : superutilisateur, dans la base $APP, après création du propriétaire.
+  APP_SQL_LIST=""
+  while IFS= read -r ext; do
+    [ -n "$ext" ] || continue
+    [[ "$ext" =~ ^[a-z_][a-z0-9_-]{0,62}$ ]] || die "nom d'extension non pris en charge dans $APP: $ext"
+    echo "EXTENSION_SUPERUSER=$ext"
+    APP_SQL_LIST+=$'\n'"      - 'CREATE EXTENSION \"$ext\"'"
+  done < <(printf '%s\n' "$SEED_LOG" | sed -n 's/^EXTENSION=//p')
+  while IFS= read -r fdw; do
+    [ -n "$fdw" ] || continue
+    [[ "$fdw" =~ ^[a-z_][a-z0-9_]{0,62}$ ]] || die "nom de foreign data wrapper non pris en charge dans $APP: $fdw"
+    APP_SQL_LIST+=$'\n'"      - 'GRANT USAGE ON FOREIGN DATA WRAPPER \"$fdw\" TO \"$PG_PROOF_DB_USER\"'"
+  done < <(printf '%s\n' "$SEED_LOG" | sed -n 's/^FDW_USAGE=//p')
+  [ -z "$APP_SQL_LIST" ] || MANIFEST+=$'\n'"      postInitApplicationSQL:$APP_SQL_LIST"
 fi
 MANIFEST_FILE="$WORK/cluster.yaml"
 printf '%s\n' "$MANIFEST" >"$MANIFEST_FILE"
@@ -416,7 +441,7 @@ if [ "$MODE" = dump ]; then
 set -euo pipefail
 echo "DUMP_START_EPOCH=$(date +%s)"
 PGHOST='@SRC_HOST@' PGPASSWORD="$PGPASSWORD" pg_dump -Fc -d '@APP@' \
-  | PGHOST='@RESTORE_HOST@' PGPASSWORD="$DST_PASSWORD" pg_restore --no-owner -d '@APP@'
+  | PGHOST='@RESTORE_HOST@' PGPASSWORD="$DST_PASSWORD" pg_restore --no-owner --no-comments -d '@APP@'
 echo "DUMP_DONE"
 BODY
   )
