@@ -326,16 +326,6 @@ PLT-664 (top 5 du bruit d'alertes, 30/11/2026) : `ArgoCDOrphanedResourcesPresent
 - **Première vérification** : `get cronjob optio-secret-sync -n optio -o yaml` (`lastScheduleTime`, `suspend`), `get jobs -n optio`, puis `logs job/<job> -n optio`.
 - **Action** : relancer le CronJob et corriger la cause : c'est la cause amont des deux alertes ci-dessus. Détail : [optio-alerts.md](optio-alerts.md).
 
-### OptioTriageUnhealthy
-- **Signal** : le dernier passage fini du triage horaire est `failed`, ou aucun passage n'a réussi depuis 150 minutes (travail désactivé compris). Propriétaire : Paul.
-- **Première vérification** : `logs job/<job optio-triage-watch> -n optio` (`TRIAGE_WATCH=FAIL reason=…` ou `BLOCKED`), puis le travail « Triage des tickets (triage.py) » dans Optio et le journal de son dernier passage. Après un arrêt du homelab, l'alerte se résout au premier passage réussi (:05).
-- **Action** : corriger la cause (revert du commit de `scripts/optio/triage.py` si besoin). Arrêt voulu du triage : poser un silence. Détail : [optio-triage.md](optio-triage.md).
-
-### OptioTriageWatchAbsent
-- **Signal** : la veille du triage (`optio-triage-watch`) n'a aucun succès visible depuis 30 minutes : le triage n'est pas surveillé. Propriétaire : Paul.
-- **Première vérification** : `get cronjob,jobs -n optio`, puis `logs job/<job optio-triage-watch> -n optio`.
-- **Action** : corriger la cause (base, politique réseau, image) dans `k8s/applications/platform/optio/triage-watch.yaml`.
-
 ### MiniMaxQuotaWindowExhausted
 - **Signal** : l'API officielle du forfait MiniMax Token Plan donne le statut 2 (épuisé) pour la fenêtre `window` (`5h` ou `weekly`) de la clé partagée de la Factory. L'heure de reset est dans l'annotation.
 - **Première vérification** : [docs/operations/minimax-quota.md](minimax-quota.md) ; `minimax_quota_status`, `minimax_quota_end_time_ms` et `minimax_quota_usage_info` dans Prometheus.

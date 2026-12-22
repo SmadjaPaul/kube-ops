@@ -187,12 +187,11 @@ avec la même mesure que le dispatcher (PLT-950, `fetch_quota_metrics` de `scrip
   succès. Le marqueur `seen` du lot est déjà écrit : le ticket est rejugé 7 jours plus tard (3 jugements au plus en 21 jours).
 - Toute autre erreur du modèle reste une erreur (`errors`, sortie 1).
 
-## Alerte (PLT-759)
+## Alerte (PLT-759) : arrêtée pour l'essai de janvier 2027
 
-Le CronJob `optio-triage-watch` lit les passages du travail toutes les 3 minutes (lecture seule de la base
-Optio). Il échoue si le dernier passage fini est `failed` ou si aucun passage créé depuis 150 minutes n'a réussi.
-`OptioTriageUnhealthy` (critical, ntfy) suit en moins de 10 minutes ; elle reste active sans répétition
-avant 12 h et se résout au premier passage réussi. Si le travail est recréé, mettre à jour `TRIAGE_WORK_ID`.
+Le triage n'a plus de planification : il se lance à la demande. Le CronJob de veille `optio-triage-watch` est suspendu, et
+les alertes `OptioTriageUnhealthy` et `OptioTriageWatchAbsent` sont retirées avec lui. Un passage à la demande en échec se
+voit dans Optio seulement. Pour remettre un triage planifié : revenir sur ce commit après avoir réactivé la planification.
 
 ## Arrêter
 
