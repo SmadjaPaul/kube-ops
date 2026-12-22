@@ -291,3 +291,5 @@ tests/harness/optio-orphan-pvc-janitor-test.sh
 tests/harness/ci-tf-plugin-cache-test.sh
 tests/harness/invoice-restore-isolation-test.sh
 tests/harness/pg-shared-homelab-isolation-guard-test.sh
+tests/harness/rakazo-route-contract-test.sh
+tests/harness/rakazo-route-contract-test.sh

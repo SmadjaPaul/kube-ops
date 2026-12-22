@@ -110,6 +110,8 @@ cette PR sont écrites pour être valides en mode enforce.
   `BeforeHookCreation` recrée le Job). Pas de retour arrière du schéma : le rollback passe par la restauration.
 - OIDC Authentik (étape suivante) : issuer avec `/` final, `OIDC_DISCOVERY_URL` si besoin, redirect URI exacte
   `https://ai.smadja.dev/api/auth/callback/oidc`, `matching_mode: strict`, client confidentiel.
-- `POST /api/v1/plugin-submissions` écrit en base sans authentification amont : la route de cette PR est interne
-  (LAN/NetBird). Avant toute route externe, Cloudflare Access doit couvrir tout le nom d'hôte, ou ce chemin doit être
-  bloqué à la Gateway ; condition du MANDAT.
+- `/api/v1/plugin-submissions` : route publique amont, inutile ici, qui écrit en base. Tout le préfixe est bloqué à la
+  Gateway, route interne comprise : une règle sans backend répond 500 (`service-route.yaml`, même règle dans la route
+  externe dormante, garde `tests/harness/rakazo-route-contract-test.sh`). Le reste de Rakazo ne change pas.
+- À prouver en RUNTIME avant tout MANDAT externe : ce chemin est refusé, variantes d'écriture comprises (NOT_PROVEN).
+  Une route externe exige en plus Cloudflare Access sur tout le nom d'hôte : le blocage ne le remplace pas.
